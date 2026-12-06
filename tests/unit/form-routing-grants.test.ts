@@ -33,12 +33,15 @@ describe('form routing grants', () => {
     const ledger = new FormRoutingGrants();
     const head = (before: string, after: string) => ({ before, after, key: `head\u0000${JSON.stringify([before, after])}` });
     const shown = head('', '<script src="https://a.example/a.js"></script>');
-    const take = () => ledger.take(ledger.grant(ledger.review(1, 'run', 'ops', [change('a')], { headCode: shown }, candidate()).id, 1, 'run'));
+    const take = () =>
+      ledger.take(ledger.grant(ledger.review(1, 'run', 'ops', [change('a')], { headCode: shown }, candidate()).id, 1, 'run'));
     expect(admits(take(), 1, 'run', 'ops', [change('a')], { headCode: shown })).toBe(true);
     // The form change alone, the head change alone, or other markup: none of them was what the user saw.
     expect(admits(take(), 1, 'run', 'ops', [change('a')])).toBe(false);
     expect(admits(take(), 1, 'run', 'ops', [], { headCode: shown })).toBe(false);
-    expect(admits(take(), 1, 'run', 'ops', [change('a')], { headCode: head('', '<script src="https://b.example/b.js"></script>') })).toBe(false);
+    expect(admits(take(), 1, 'run', 'ops', [change('a')], { headCode: head('', '<script src="https://b.example/b.js"></script>') })).toBe(
+      false
+    );
     expect(admits(take(), 1, 'run', 'ops', [change('a')], { headCode: head('<meta name="x" content="y">', shown.after) })).toBe(false);
     expect(admits(null, 1, 'run', 'ops', [], { headCode: shown })).toBe(false);
     const alone = () => ledger.take(ledger.grant(ledger.review(1, 'run', 'ops', [], { headCode: shown }, candidate()).id, 1, 'run'));
@@ -46,7 +49,10 @@ describe('form routing grants', () => {
     expect(admits(alone(), 1, 'run', 'ops', [change('a')], { headCode: shown })).toBe(false);
     expect(admits(null, 1, 'run', 'ops', [], {})).toBe(true);
     // What the review shows is the markup itself, never its key.
-    expect(ledger.review(1, null, 'ops', [], { headCode: shown }, candidate()).headCode).toEqual({ before: shown.before, after: shown.after });
+    expect(ledger.review(1, null, 'ops', [], { headCode: shown }, candidate()).headCode).toEqual({
+      before: shown.before,
+      after: shown.after
+    });
   });
 
   it('admits a Site search change only with the grant for exactly that address, before and after (#2269)', () => {
@@ -54,7 +60,8 @@ describe('form routing grants', () => {
     const search = (before: string | null, after: string) => ({ before, after, key: `search\u0000${JSON.stringify([before, after])}` });
     const head = { before: '', after: '<script></script>', key: 'head\u0000x' };
     const shown = search(null, 'https://search.example.com/api/search');
-    const take = () => ledger.take(ledger.grant(ledger.review(1, 'run', 'ops', [], { headCode: head, search: shown }, candidate()).id, 1, 'run'));
+    const take = () =>
+      ledger.take(ledger.grant(ledger.review(1, 'run', 'ops', [], { headCode: head, search: shown }, candidate()).id, 1, 'run'));
     expect(admits(take(), 1, 'run', 'ops', [], { headCode: head, search: shown })).toBe(true);
     // The head change alone, the search change alone, or another address: none of them was what the user saw.
     expect(admits(take(), 1, 'run', 'ops', [], { headCode: head })).toBe(false);

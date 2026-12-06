@@ -24,21 +24,84 @@ import { _electron as electron } from 'playwright';
 import type { ElectronApplication, ElementHandle, Page } from 'playwright';
 import { MockOpenAIServer } from '../unit/mock-openai-server.ts';
 import { parseAction, runAction } from './act.ts';
-import { AssistantTracker, Script, journalInMain, liveSettings, liveSetup, parseLive, writeLiveKey, parseObserveArgs, parseScript, parseWaitArgs as parseAssistantWaitArgs, readChat, rendered, scrubAssistant, settledState, shownTurn } from './assistant.ts';
+import {
+  AssistantTracker,
+  Script,
+  journalInMain,
+  liveSettings,
+  liveSetup,
+  parseLive,
+  writeLiveKey,
+  parseObserveArgs,
+  parseScript,
+  parseWaitArgs as parseAssistantWaitArgs,
+  readChat,
+  rendered,
+  scrubAssistant,
+  settledState,
+  shownTurn
+} from './assistant.ts';
 import type { JournalCall, LiveSetup, RawRecord, RunView, ShownChat } from './assistant.ts';
 import { desktopInMain, inMain, invokeMenuInMain, listSessionFolder, menuTreeInMain, resolveAnswer, stageImport } from './desktop.ts';
 import type { Area } from './desktop.ts';
-import { CLASS_OF, CLIP, Journal, LogKeeper, REPLAY_KIND, REPLAY_VERSION, clipJson, hideDeep, machineRoots, pathHider, scrubAll, scrubText } from './evidence.ts';
+import {
+  CLASS_OF,
+  CLIP,
+  Journal,
+  LogKeeper,
+  REPLAY_KIND,
+  REPLAY_VERSION,
+  clipJson,
+  hideDeep,
+  machineRoots,
+  pathHider,
+  scrubAll,
+  scrubText
+} from './evidence.ts';
 import type { EntryOutcome, JournalEntry, ReplayRecord, TargetDescriptor } from './evidence.ts';
-import { SECRET_INPUTS, elementFor, frameSecrets, parseLocateArgs, parseSnapshotArgs, parseWaitArgs, uiLocate, uiSnapshot, waitFor } from './observe.ts';
+import {
+  SECRET_INPUTS,
+  elementFor,
+  frameSecrets,
+  parseLocateArgs,
+  parseSnapshotArgs,
+  parseWaitArgs,
+  uiLocate,
+  uiSnapshot,
+  waitFor
+} from './observe.ts';
 import type { ObserveEnv, Shots, SnapshotResult } from './observe.ts';
-import { inspectExport, judgeApp, judgeContext, judgeLocate, judgeTerminal, parseCondition, parseInspectArgs, probeApp, readProjectDocs, toSessionPath } from './outcomes.ts';
+import {
+  inspectExport,
+  judgeApp,
+  judgeContext,
+  judgeLocate,
+  judgeTerminal,
+  parseCondition,
+  parseInspectArgs,
+  probeApp,
+  readProjectDocs,
+  toSessionPath
+} from './outcomes.ts';
 import type { AppProbe, Checkpoint, Condition, ExportBrief, LocateSample, Verdict } from './outcomes.ts';
 import { keepAtFullSpeed } from './full-speed.ts';
 import { killTree, killTreeSync, ownedEntries, processTable } from './processes.ts';
 import type { ProcessEntry } from './processes.ts';
 import { DriverError, PROTOCOL_VERSION, errorInfo, failure, frameIdentity, parseRequest, success } from './protocol.ts';
-import type { Capability, CloseArgs, CloseResult, FixtureName, KeepArtifacts, LocateArgs, Reply, ReplyContext, Request, SessionEvent, StartArgs, WindowRef } from './protocol.ts';
+import type {
+  Capability,
+  CloseArgs,
+  CloseResult,
+  FixtureName,
+  KeepArtifacts,
+  LocateArgs,
+  Reply,
+  ReplyContext,
+  Request,
+  SessionEvent,
+  StartArgs,
+  WindowRef
+} from './protocol.ts';
 import { DEFAULT_STARTUP_MS, OPERATIONS, capabilities } from './operations.ts';
 import type { OpSpec } from './operations.ts';
 import { RefRegistry, scrubDeep, scrubber } from './snapshot.ts';
@@ -88,7 +151,19 @@ const FIXTURES: Record<Exclude<FixtureName, 'welcome'>, { name: string; starter:
   'business-v1': { name: 'Fixture Business', starter: 'business', sampleImages: false }
 };
 
-export type StartPhase = 'build' | 'root' | 'provider' | 'app.spawned' | 'app.launched' | 'window' | 'isolation' | 'welcome' | 'provider.settings' | 'fixture.created' | 'fixture.ready' | 'ready';
+export type StartPhase =
+  | 'build'
+  | 'root'
+  | 'provider'
+  | 'app.spawned'
+  | 'app.launched'
+  | 'window'
+  | 'isolation'
+  | 'welcome'
+  | 'provider.settings'
+  | 'fixture.created'
+  | 'fixture.ready'
+  | 'ready';
 
 export interface SessionHooks {
   /** Called as starting reaches each phase; a returned promise holds the start there (tests use it as a barrier). */
@@ -129,8 +204,12 @@ export async function readSavedImage(
   captured: { bytes: number; sha256: string },
   limit = MAX_EVIDENCE_BYTES
 ): Promise<{ bytes: number; sha256: string; data: string }> {
-  const moved = () => new DriverError('OP_FAILED', `The screenshot ${id} is no longer where the session saved it.`, { details: { reason: 'moved' } });
-  const tooLarge = (bytes: number) => new DriverError('OP_FAILED', `The screenshot ${id} is ${bytes} bytes, more than evidence.read returns (${limit}).`, { details: { reason: 'too-large', bytes, limit } });
+  const moved = () =>
+    new DriverError('OP_FAILED', `The screenshot ${id} is no longer where the session saved it.`, { details: { reason: 'moved' } });
+  const tooLarge = (bytes: number) =>
+    new DriverError('OP_FAILED', `The screenshot ${id} is ${bytes} bytes, more than evidence.read returns (${limit}).`, {
+      details: { reason: 'too-large', bytes, limit }
+    });
   const artifacts = await realpath(artifactsDir).catch(() => null);
   const folder = await realpath(dirname(path)).catch(() => null);
   if (!artifacts || !folder || !isInside(artifacts, folder)) throw moved();
@@ -149,7 +228,10 @@ export async function readSavedImage(
     if (png.length > limit) throw tooLarge(png.length);
     // Only the bytes it captured: a file changed or put in its place since (by any path) is not that screenshot.
     const sha256 = createHash('sha256').update(png).digest('hex');
-    if (png.length !== captured.bytes || sha256 !== captured.sha256) throw new DriverError('OP_FAILED', `The screenshot ${id} has changed since the session saved it.`, { details: { reason: 'changed' } });
+    if (png.length !== captured.bytes || sha256 !== captured.sha256)
+      throw new DriverError('OP_FAILED', `The screenshot ${id} has changed since the session saved it.`, {
+        details: { reason: 'changed' }
+      });
     return { bytes: png.length, sha256, data: png.toString('base64') };
   } finally {
     await file.close().catch(() => undefined);
@@ -252,7 +334,11 @@ export interface SessionPaths {
 /** The environment a session's app runs with: an allowlist of the caller's, then the session's own folders. */
 export function sessionEnv(
   paths: SessionPaths,
-  { headed = false, base = process.env, platform = process.platform }: { headed?: boolean; base?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}
+  {
+    headed = false,
+    base = process.env,
+    platform = process.platform
+  }: { headed?: boolean; base?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) if (v !== undefined && passesOn(k, platform)) env[k] = v;
@@ -318,7 +404,12 @@ let launchesSettling = 0;
 /** How this process was told to treat unhandled rejections (`--unhandled-rejections`); Node's default is `throw`. */
 function rejectionMode(): string {
   const flags = [...process.execArgv, ...(process.env.NODE_OPTIONS ?? '').split(/\s+/)];
-  return flags.map((f) => /^--unhandled-rejections=(\S+)$/.exec(f)?.[1]).filter((m): m is string => !!m).pop() ?? 'throw';
+  return (
+    flags
+      .map((f) => /^--unhandled-rejections=(\S+)$/.exec(f)?.[1])
+      .filter((m): m is string => !!m)
+      .pop() ?? 'throw'
+  );
 }
 function onUnhandledRejection(reason: unknown) {
   if (reason instanceof Error && reason.message === PLAYWRIGHT_LAUNCH_FAILED) return;
@@ -371,7 +462,13 @@ async function startElectron(opts: ElectronStart): Promise<ElectronApplication> 
   subscribe('child_process', onMessage);
   const release = tolerateStrayLaunchFailures();
   try {
-    const app = await electron.launch({ args: ['.', ...(opts.args ?? []), token], cwd: opts.cwd, env: definedEnv(opts.env), timeout: opts.timeoutMs, ...(opts.artifactsDir ? { artifactsDir: opts.artifactsDir } : {}) });
+    const app = await electron.launch({
+      args: ['.', ...(opts.args ?? []), token],
+      cwd: opts.cwd,
+      env: definedEnv(opts.env),
+      timeout: opts.timeoutMs,
+      ...(opts.artifactsDir ? { artifactsDir: opts.artifactsDir } : {})
+    });
     // Its window is never shown, so Windows would throttle it (full-speed.ts).
     const pid = app.process().pid;
     if (pid) app.once('close', keepAtFullSpeed(pid));
@@ -390,7 +487,11 @@ async function identify(pid: number): Promise<ProcessEntry | null> {
 }
 
 /** Wait for the app's editor window: the first window at the editor's address, skipping any other (hidden) window. */
-export async function editorWindow(app: ElectronApplication, timeoutMs: number, isEditor: (url: string) => boolean = isEditorUrl): Promise<Page> {
+export async function editorWindow(
+  app: ElectronApplication,
+  timeoutMs: number,
+  isEditor: (url: string) => boolean = isEditorUrl
+): Promise<Page> {
   return new Promise<Page>((resolvePage, reject) => {
     let done = false;
     const timer = setTimeout(() => finish(null, new Error(`No editor window appeared within ${timeoutMs / 1000}s.`)), timeoutMs);
@@ -507,7 +608,9 @@ async function listFiles(dir: string): Promise<string[]> {
 }
 
 function git(args: string[], cwd: string): Promise<string | null> {
-  return new Promise((done) => execFile('git', args, { cwd, timeout: 5000, windowsHide: true }, (err, stdout) => done(err ? null : stdout)));
+  return new Promise((done) =>
+    execFile('git', args, { cwd, timeout: 5000, windowsHide: true }, (err, stdout) => done(err ? null : stdout))
+  );
 }
 
 export async function buildIdentity(root = REPO_ROOT): Promise<BuildIdentity> {
@@ -523,7 +626,10 @@ export async function buildIdentity(root = REPO_ROOT): Promise<BuildIdentity> {
     hash.update(await readFile(join(outDir, name)));
     hash.update('\0');
   }
-  const pkg = await readFile(join(root, 'package.json'), 'utf8').then((t) => JSON.parse(t) as { version?: string }, () => null);
+  const pkg = await readFile(join(root, 'package.json'), 'utf8').then(
+    (t) => JSON.parse(t) as { version?: string },
+    () => null
+  );
   const head = (await git(['rev-parse', 'HEAD'], root))?.trim();
   const status = head ? await git(['status', '--porcelain', '--untracked-files=no'], root) : null;
   return {
@@ -569,7 +675,11 @@ export interface Description {
     paths: SessionPaths | null;
     fixture: FixtureName | null;
     project: string | null;
-    provider: { kind: 'scripted'; baseURL: string } | { kind: 'none' } | { kind: 'configured'; provider: string; model: string | null; maxTurns: number; timeoutMs: number } | null;
+    provider:
+      | { kind: 'scripted'; baseURL: string }
+      | { kind: 'none' }
+      | { kind: 'configured'; provider: string; model: string | null; maxTurns: number; timeoutMs: number }
+      | null;
     headless: boolean;
     keepArtifacts: KeepArtifacts;
     /** The app's main process, and every process the session owns now (it first, then what it started). */
@@ -592,23 +702,32 @@ export function parseStartArgs(args: Record<string, unknown> | undefined, contai
   const known = new Set(['fixture', 'provider', 'live', 'keepArtifacts', 'artifactsDir', 'headed']);
   for (const key of Object.keys(a)) if (!known.has(key)) throw new DriverError('BAD_REQUEST', `session.start does not take "${key}".`);
   for (const key of ['headed', 'artifactsDir'])
-    if (contained && a[key] !== undefined) throw new DriverError('BAD_REQUEST', `session.start does not take "${key}" here: this session keeps its window hidden and its artifacts inside the session.`);
+    if (contained && a[key] !== undefined)
+      throw new DriverError(
+        'BAD_REQUEST',
+        `session.start does not take "${key}" here: this session keeps its window hidden and its artifacts inside the session.`
+      );
   if (a.fixture !== undefined) {
-    if (a.fixture !== 'welcome' && !(typeof a.fixture === 'string' && Object.hasOwn(FIXTURES, a.fixture))) throw new DriverError('BAD_REQUEST', `Unknown fixture "${String(a.fixture)}": use welcome or ${Object.keys(FIXTURES).join(', ')}.`);
+    if (a.fixture !== 'welcome' && !(typeof a.fixture === 'string' && Object.hasOwn(FIXTURES, a.fixture)))
+      throw new DriverError('BAD_REQUEST', `Unknown fixture "${String(a.fixture)}": use welcome or ${Object.keys(FIXTURES).join(', ')}.`);
     out.fixture = a.fixture as FixtureName;
   }
   if (a.provider !== undefined) {
-    if (a.provider !== 'scripted' && a.provider !== 'none' && a.provider !== 'configured') throw new DriverError('BAD_REQUEST', '"provider" is "scripted", "none" or "configured".');
+    if (a.provider !== 'scripted' && a.provider !== 'none' && a.provider !== 'configured')
+      throw new DriverError('BAD_REQUEST', '"provider" is "scripted", "none" or "configured".');
     out.provider = a.provider;
   }
-  if ((a.provider === 'configured') !== (a.live !== undefined)) throw new DriverError('BAD_REQUEST', 'A configured provider is named in "live", and "live" goes only with provider "configured".');
+  if ((a.provider === 'configured') !== (a.live !== undefined))
+    throw new DriverError('BAD_REQUEST', 'A configured provider is named in "live", and "live" goes only with provider "configured".');
   if (a.live !== undefined) out.live = parseLive(a.live);
   if (a.keepArtifacts !== undefined) {
-    if (!KEEP.includes(a.keepArtifacts as KeepArtifacts)) throw new DriverError('BAD_REQUEST', `"keepArtifacts" is one of ${KEEP.join(', ')}.`);
+    if (!KEEP.includes(a.keepArtifacts as KeepArtifacts))
+      throw new DriverError('BAD_REQUEST', `"keepArtifacts" is one of ${KEEP.join(', ')}.`);
     out.keepArtifacts = a.keepArtifacts as KeepArtifacts;
   }
   if (a.artifactsDir !== undefined) {
-    if (typeof a.artifactsDir !== 'string' || !isAbsolute(a.artifactsDir)) throw new DriverError('BAD_REQUEST', '"artifactsDir" is an absolute folder path.');
+    if (typeof a.artifactsDir !== 'string' || !isAbsolute(a.artifactsDir))
+      throw new DriverError('BAD_REQUEST', '"artifactsDir" is an absolute folder path.');
     out.artifactsDir = a.artifactsDir;
   }
   if (a.headed !== undefined) {
@@ -620,8 +739,10 @@ export function parseStartArgs(args: Record<string, unknown> | undefined, contai
 
 export function parseCloseArgs(args: Record<string, unknown> | undefined): CloseArgs {
   const a = args ?? {};
-  for (const key of Object.keys(a)) if (key !== 'keepArtifacts' && key !== 'failed') throw new DriverError('BAD_REQUEST', `session.close does not take "${key}".`);
-  if (a.keepArtifacts !== undefined && !KEEP.includes(a.keepArtifacts as KeepArtifacts)) throw new DriverError('BAD_REQUEST', `"keepArtifacts" is one of ${KEEP.join(', ')}.`);
+  for (const key of Object.keys(a))
+    if (key !== 'keepArtifacts' && key !== 'failed') throw new DriverError('BAD_REQUEST', `session.close does not take "${key}".`);
+  if (a.keepArtifacts !== undefined && !KEEP.includes(a.keepArtifacts as KeepArtifacts))
+    throw new DriverError('BAD_REQUEST', `"keepArtifacts" is one of ${KEEP.join(', ')}.`);
   if (a.failed !== undefined && typeof a.failed !== 'boolean') throw new DriverError('BAD_REQUEST', '"failed" is true or false.');
   return a as CloseArgs;
 }
@@ -629,7 +750,9 @@ export function parseCloseArgs(args: Record<string, unknown> | undefined): Close
 /** A reply that hands out a screenshot or an evidence id. */
 function carriesEvidence(op: string, result: unknown): boolean {
   const r = (result ?? {}) as { data?: unknown; screenshots?: Shots };
-  return (op === 'evidence.read' && typeof r.data === 'string') || (op === 'ui.snapshot' && !!(r.screenshots?.editor || r.screenshots?.preview));
+  return (
+    (op === 'evidence.read' && typeof r.data === 'string') || (op === 'ui.snapshot' && !!(r.screenshots?.editor || r.screenshots?.preview))
+  );
 }
 
 /** An operation that takes no arguments refuses any, as every other refuses one it does not know. */
@@ -773,7 +896,10 @@ export class Session {
   /** Every credential the session's observations have seen: kept out of everything else it reports. */
   private readonly secrets = new Set<string>();
   /** Every screenshot saved this session, by evidence id, for `evidence.read`. */
-  private readonly evidence = new Map<string, { surface: 'editor' | 'preview'; path: string; width: number; height: number; bytes: number; sha256: string }>();
+  private readonly evidence = new Map<
+    string,
+    { surface: 'editor' | 'preview'; path: string; width: number; height: number; bytes: number; sha256: string }
+  >();
   /** Begins this session's evidence ids. */
   private readonly evidenceTag = randomBytes(3).toString('hex');
   private starting: Promise<unknown> | null = null;
@@ -814,9 +940,12 @@ export class Session {
       return reply;
     };
     try {
-      if (!spec) throw new DriverError('UNKNOWN_OP', `There is no operation "${request.op}".`, { details: { ops: Object.keys(OPERATIONS) } });
-      if (request.op !== 'session.close' && this.inFlight) throw new DriverError('BUSY', `Request "${this.inFlight}" is still running; requests run one at a time.`, { retryable: true });
-      if (request.op !== 'session.close' && request.op !== 'session.describe' && (this.state === 'closing' || this.state === 'closed')) throw new DriverError('CLOSED', 'The session is closed.');
+      if (!spec)
+        throw new DriverError('UNKNOWN_OP', `There is no operation "${request.op}".`, { details: { ops: Object.keys(OPERATIONS) } });
+      if (request.op !== 'session.close' && this.inFlight)
+        throw new DriverError('BUSY', `Request "${this.inFlight}" is still running; requests run one at a time.`, { retryable: true });
+      if (request.op !== 'session.close' && request.op !== 'session.describe' && (this.state === 'closing' || this.state === 'closed'))
+        throw new DriverError('CLOSED', 'The session is closed.');
       if (spec.needsApp && this.state !== 'ready') throw new DriverError('NOT_STARTED', 'Start the session first (session.start).');
     } catch (e) {
       return done(failure(request, e, await this.replyContext(began)));
@@ -831,7 +960,8 @@ export class Session {
       const ctx = await this.replyContext(began);
       // Preparing the reply can wait (a page error's scrub reads the saved keys): a close in that time has the last word
       // over anything that hands out evidence, which the close has just forgotten.
-      if (this.state !== 'ready' && carriesEvidence(request.op, result)) return done(failure(request, new DriverError('CLOSED', 'The session closed before the reply was sent.'), ctx));
+      if (this.state !== 'ready' && carriesEvidence(request.op, result))
+        return done(failure(request, new DriverError('CLOSED', 'The session closed before the reply was sent.'), ctx));
       return done(success(request, result, ctx));
     } catch (e) {
       return done(failure(request, e, await this.replyContext(began)));
@@ -860,7 +990,12 @@ export class Session {
         }
         // A wait cut short still says what it was waiting for and what it saw last.
         const waited = request.op === 'wait.for' && this.waiting ? this.cutShort(this.waiting) : {};
-        reject(new DriverError('TIMEOUT', `${request.op} did not finish within ${timeoutMs / 1000}s.`, { retryable: request.op === 'wait.for', details: { phase: request.op, sessionState: terminal ? 'closing' : this.state, ...waited } }));
+        reject(
+          new DriverError('TIMEOUT', `${request.op} did not finish within ${timeoutMs / 1000}s.`, {
+            retryable: request.op === 'wait.for',
+            details: { phase: request.op, sessionState: terminal ? 'closing' : this.state, ...waited }
+          })
+        );
       }, timeoutMs);
     });
     try {
@@ -877,7 +1012,10 @@ export class Session {
         const checkpoint = await this.takeCheckpoint(entry?.seq ?? this.journal.last);
         // Reading the app took time: an input whose request ran out of it, or whose session is closing, is not sent.
         aborted(signal);
-        if (Date.now() >= deadline) throw new DriverError('TIMEOUT', `${request.op} ran out of time before anything was sent.`, { details: { phase: request.op, dispatched: 'none' } });
+        if (Date.now() >= deadline)
+          throw new DriverError('TIMEOUT', `${request.op} ran out of time before anything was sent.`, {
+            details: { phase: request.op, dispatched: 'none' }
+          });
         if (this.closeRequested) throw new DriverError('CLOSED', 'The session is closing; nothing was sent.');
         try {
           const result = await this.runOp(request, signal, deadline, entry);
@@ -930,12 +1068,14 @@ export class Session {
           result = await uiSnapshot(this.observer(this.windowFor(request), signal), args, ++this.observations);
         } catch (e) {
           // A capture that failed because the session closed under it (its folder gone) says so.
-          if (args.screenshot && this.state !== 'ready') throw new DriverError('CLOSED', 'The session closed while the screenshots were taken.');
+          if (args.screenshot && this.state !== 'ready')
+            throw new DriverError('CLOSED', 'The session closed while the screenshots were taken.');
           throw e;
         }
         // Nothing is published by a capture that ran out of time, or that finished while the session closed: no id is
         // handed out that evidence.read would not know.
-        if (result.screenshots && (result.screenshots.editor || result.screenshots.preview) && this.state !== 'ready') throw new DriverError('CLOSED', 'The session closed while the screenshots were taken.');
+        if (result.screenshots && (result.screenshots.editor || result.screenshots.preview) && this.state !== 'ready')
+          throw new DriverError('CLOSED', 'The session closed while the screenshots were taken.');
         if (!signal.aborted) this.keepEvidence(result.screenshots);
         return result;
       }
@@ -988,9 +1128,12 @@ export class Session {
         return this.present(await inspectExport(this.areas(), parseInspectArgs(request.args), signal));
       case 'evidence.log': {
         const a = request.args ?? {};
-        for (const k of Object.keys(a)) if (k !== 'after' && k !== 'limit') throw new DriverError('BAD_REQUEST', `evidence.log does not take "${k}".`);
-        if (a.after !== undefined && (!Number.isInteger(a.after) || (a.after as number) < 0)) throw new DriverError('BAD_REQUEST', '"after" is a cursor: a whole number from 0.');
-        if (a.limit !== undefined && (!Number.isInteger(a.limit) || (a.limit as number) < 1 || (a.limit as number) > 200)) throw new DriverError('BAD_REQUEST', '"limit" is a whole number from 1 to 200.');
+        for (const k of Object.keys(a))
+          if (k !== 'after' && k !== 'limit') throw new DriverError('BAD_REQUEST', `evidence.log does not take "${k}".`);
+        if (a.after !== undefined && (!Number.isInteger(a.after) || (a.after as number) < 0))
+          throw new DriverError('BAD_REQUEST', '"after" is a cursor: a whole number from 0.');
+        if (a.limit !== undefined && (!Number.isInteger(a.limit) || (a.limit as number) < 1 || (a.limit as number) > 200))
+          throw new DriverError('BAD_REQUEST', '"limit" is a whole number from 1 to 200.');
         // Up to the request reading it: its own entry is not finished yet.
         const read = this.journal.read(a.after as number | undefined, (a.limit as number | undefined) ?? 100, entry?.seq ?? Infinity);
         return this.present({ ...read, entries: this.presentEntries(read.entries) }, true);
@@ -998,7 +1141,8 @@ export class Session {
       case 'evidence.save': {
         const a = request.args ?? {};
         for (const k of Object.keys(a)) if (k !== 'screenshot') throw new DriverError('BAD_REQUEST', `evidence.save does not take "${k}".`);
-        if (a.screenshot !== undefined && typeof a.screenshot !== 'boolean') throw new DriverError('BAD_REQUEST', '"screenshot" is true or false.');
+        if (a.screenshot !== undefined && typeof a.screenshot !== 'boolean')
+          throw new DriverError('BAD_REQUEST', '"screenshot" is true or false.');
         return this.saveReplay(signal, a.screenshot !== false);
       }
       case 'assistant.script': {
@@ -1016,13 +1160,18 @@ export class Session {
       case 'assistant.observe':
       case 'assistant.wait':
         try {
-          if (request.op === 'assistant.observe') return this.scrubbed(await this.observeAssistant(parseObserveArgs(request.args), deadline));
+          if (request.op === 'assistant.observe')
+            return this.scrubbed(await this.observeAssistant(parseObserveArgs(request.args), deadline));
           return this.scrubbed(await this.waitAssistant(parseAssistantWaitArgs(request.args), signal, deadline));
         } catch (e) {
           // A failure can quote what it was given (a run ID) or what it read: nothing known as a credential goes back,
           // whether it is the driver's own failure or one from the app or Playwright.
           if (!this.secrets.size) throw e;
-          if (e instanceof DriverError) throw new DriverError(e.code, this.scrubbed(e.message), { retryable: e.retryable, ...(e.details ? { details: this.scrubbed(e.details) } : {}) });
+          if (e instanceof DriverError)
+            throw new DriverError(e.code, this.scrubbed(e.message), {
+              retryable: e.retryable,
+              ...(e.details ? { details: this.scrubbed(e.details) } : {})
+            });
           throw new DriverError('OP_FAILED', this.scrubbed(e instanceof Error ? e.message : String(e)));
         }
       default:
@@ -1036,7 +1185,15 @@ export class Session {
   private keepEvidence(shots: Shots | undefined) {
     for (const surface of ['editor', 'preview'] as const) {
       const shot = shots?.[surface];
-      if (shot) this.evidence.set(shot.id, { surface, path: shot.path, width: shot.width, height: shot.height, bytes: shot.bytes, sha256: shot.sha256 });
+      if (shot)
+        this.evidence.set(shot.id, {
+          surface,
+          path: shot.path,
+          width: shot.width,
+          height: shot.height,
+          bytes: shot.bytes,
+          sha256: shot.sha256
+        });
     }
   }
 
@@ -1048,13 +1205,25 @@ export class Session {
   private async readEvidence(args: Record<string, unknown> | undefined): Promise<Evidence> {
     const a = args ?? {};
     for (const key of Object.keys(a)) if (key !== 'id') throw new DriverError('BAD_REQUEST', `evidence.read does not take "${key}".`);
-    if (typeof a.id !== 'string' || !a.id) throw new DriverError('BAD_REQUEST', '"id" is an evidence id from a screenshot: screenshots.editor.id or screenshots.preview.id.');
+    if (typeof a.id !== 'string' || !a.id)
+      throw new DriverError('BAD_REQUEST', '"id" is an evidence id from a screenshot: screenshots.editor.id or screenshots.preview.id.');
     const found = this.evidence.get(a.id);
     if (!found)
-      throw new DriverError('BAD_REQUEST', 'No screenshot of this session has that id: ids come from ui.snapshot\'s screenshots, and last until the session closes.', {
-        details: { known: [...this.evidence.keys()].slice(-20) }
-      });
-    const out: Evidence = { id: a.id, surface: found.surface, mimeType: 'image/png', width: found.width, height: found.height, path: found.path };
+      throw new DriverError(
+        'BAD_REQUEST',
+        "No screenshot of this session has that id: ids come from ui.snapshot's screenshots, and last until the session closes.",
+        {
+          details: { known: [...this.evidence.keys()].slice(-20) }
+        }
+      );
+    const out: Evidence = {
+      id: a.id,
+      surface: found.surface,
+      mimeType: 'image/png',
+      width: found.width,
+      height: found.height,
+      path: found.path
+    };
     const page = this.bound && !this.bound.closed ? this.bound.page : null;
     // A credential seen here is remembered, frame by frame as each is read, as one an observation sees is: later replies
     // scrub it too, even when another frame could not be read. Saved keys are read whatever the frames do.
@@ -1062,15 +1231,27 @@ export class Session {
     // One already known settles it: the frames are still read, briefly and as far as they can be, so a credential shown
     // there now is learned before this reply (and any page error it carries) is scrubbed.
     if (this.secrets.size) {
-      if (page) await bounded(frameSecrets(page, { found: remember }).catch((): string[] => []), 1000, []);
+      if (page)
+        await bounded(
+          frameSecrets(page, { found: remember }).catch((): string[] => []),
+          1000,
+          []
+        );
       if (this.state !== 'ready') throw new DriverError('CLOSED', 'The session closed while the screenshot was read.');
       return { ...out, withheld: 'A credential is known in this session, and the image could show it.' };
     }
     const clear = async () => {
-      const [shown, stored] = await Promise.all([page ? frameSecrets(page, { strict: true, found: remember }) : Promise.resolve([]), this.storedSecrets(true)]);
+      const [shown, stored] = await Promise.all([
+        page ? frameSecrets(page, { strict: true, found: remember }) : Promise.resolve([]),
+        this.storedSecrets(true)
+      ]);
       return !this.secrets.size && !stored.length && !shown.length;
     };
-    const withheld = !(await bounded(clear().catch(() => false), 3000, false));
+    const withheld = !(await bounded(
+      clear().catch(() => false),
+      3000,
+      false
+    ));
     // A close that began meanwhile has the last word, whatever the read found.
     const closed = () => new DriverError('CLOSED', 'The session closed while the screenshot was read.');
     if (this.state !== 'ready') throw closed();
@@ -1089,7 +1270,12 @@ export class Session {
   // -- the assistant (#495) ------------------------------------------------------
 
   private scripted(): Script {
-    if (!this.script) throw new DriverError('OP_FAILED', `Only a scripted session has a script; this one's provider is ${this.args.provider ?? 'scripted'}.`, { details: { reason: 'not-scripted' } });
+    if (!this.script)
+      throw new DriverError(
+        'OP_FAILED',
+        `Only a scripted session has a script; this one's provider is ${this.args.provider ?? 'scripted'}.`,
+        { details: { reason: 'not-scripted' } }
+      );
     return this.script;
   }
 
@@ -1105,7 +1291,8 @@ export class Session {
    * Nothing is started with no time left.
    */
   private async within<T>(start: () => Promise<T>, deadline: number, what: string): Promise<T> {
-    const late = () => new DriverError('TIMEOUT', `${what} did not finish in time.`, { details: { phase: what, sessionState: this.state } });
+    const late = () =>
+      new DriverError('TIMEOUT', `${what} did not finish in time.`, { details: { phase: what, sessionState: this.state } });
     const ms = deadline - Date.now();
     if (ms <= 0) throw late();
     const work = start();
@@ -1131,7 +1318,11 @@ export class Session {
         this.pullUntil = Math.max(this.pullUntil, deadline);
         this.pulling ??= (async () => {
           for (let i = 0; i < 100 && Date.now() < this.pullUntil; i++) {
-            const page = (await inMain(this.app!, journalInMain, { op: 'read', after: this.assistant.cursor, limit: 1000 } as JournalCall)) as { records: RawRecord[]; next: number; latest: number; missed: number };
+            const page = (await inMain(this.app!, journalInMain, {
+              op: 'read',
+              after: this.assistant.cursor,
+              limit: 1000
+            } as JournalCall)) as { records: RawRecord[]; next: number; latest: number; missed: number };
             this.assistant.ingest(page.records, page.missed);
             if (!page.records.length || page.next >= page.latest) return;
           }
@@ -1156,13 +1347,23 @@ export class Session {
   /** A live session's limits, as the app keeps them, and what is used of them. */
   private async budget(deadline: number) {
     if (!this.live) return undefined;
-    const turns = (await this.within(() => inMain(this.app!, journalInMain, { op: 'turns' } as JournalCall), deadline, 'reading the limits').catch(() => null)) as {
+    const turns = (await this.within(
+      () => inMain(this.app!, journalInMain, { op: 'turns' } as JournalCall),
+      deadline,
+      'reading the limits'
+    ).catch(() => null)) as {
       used: number;
       limit: number | null;
       deadline: number | null;
       spent: boolean;
     } | null;
-    return { maxTurns: this.live.maxTurns, turnsUsed: turns?.used ?? null, timeoutMs: this.live.timeoutMs, ...(turns?.deadline ? { until: new Date(turns.deadline).toISOString() } : {}), spent: turns?.spent ?? null };
+    return {
+      maxTurns: this.live.maxTurns,
+      turnsUsed: turns?.used ?? null,
+      timeoutMs: this.live.timeoutMs,
+      ...(turns?.deadline ? { until: new Date(turns.deadline).toISOString() } : {}),
+      spent: turns?.spent ?? null
+    };
   }
 
   private async observeAssistant(a: { after?: number; limit?: number; runId?: string; conversationId?: string }, deadline: number) {
@@ -1185,9 +1386,22 @@ export class Session {
     // Kept back from the request's deadline to say where the run stood: a fifth of a short wait, at most 750 ms.
     const end = deadline - Math.min(750, (deadline - Date.now()) / 5);
     const timedOut = (run: RunView) =>
-      new DriverError('TIMEOUT', `Run ${a.runId} neither finished nor asked the author anything in time (it is ${run.state}${run.status ? `, ${run.status}` : ''}).`, {
-        details: { phase: 'assistant.wait', sessionState: this.state, runId: a.runId, state: run.state, status: run.status, lastSeq: run.lastSeq, next: this.assistant.cursor, ...(run.gap ? { gap: true } : {}) }
-      });
+      new DriverError(
+        'TIMEOUT',
+        `Run ${a.runId} neither finished nor asked the author anything in time (it is ${run.state}${run.status ? `, ${run.status}` : ''}).`,
+        {
+          details: {
+            phase: 'assistant.wait',
+            sessionState: this.state,
+            runId: a.runId,
+            state: run.state,
+            status: run.status,
+            lastSeq: run.lastSeq,
+            next: this.assistant.cursor,
+            ...(run.gap ? { gap: true } : {})
+          }
+        }
+      );
     let run: RunView | null = null;
     let settled: ReturnType<typeof settledState>;
     let shown: ShownChat | null = null;
@@ -1201,17 +1415,35 @@ export class Session {
         throw e;
       }
       run = this.assistant.runView(a.runId);
-      if (!run) throw new DriverError('TARGET_NOT_FOUND', `No run "${a.runId}" is known to this session: never seen, or let go after many newer runs.`, { details: { runId: a.runId, hint: 'Take a runId from a run.started entry of assistant.observe.' } });
+      if (!run)
+        throw new DriverError(
+          'TARGET_NOT_FOUND',
+          `No run "${a.runId}" is known to this session: never seen, or let go after many newer runs.`,
+          { details: { runId: a.runId, hint: 'Take a runId from a run.started entry of assistant.observe.' } }
+        );
       settled = settledState(run, a.after);
       // After a gap in the journal, the panel says where the run is: its very question waiting, or its finished card.
       if (!settled && run.gap) {
         shown = await this.shownChat(end);
         const card = shown ? shownTurn(shown, run)?.reply.result : undefined;
-        if (shown && run.state === 'input' && (a.after === undefined || run.question!.askedSeq > a.after) && rendered(shown, run, 'input')) settled = { reason: 'input' };
+        if (shown && run.state === 'input' && (a.after === undefined || run.question!.askedSeq > a.after) && rendered(shown, run, 'input'))
+          settled = { reason: 'input' };
         else if (card) {
           // The journal lost its end; the panel shows it. The run is reported as over, with what its card says.
           settled = { reason: 'terminal' };
-          run = { ...run, state: 'terminal', status: card.status || run.status, question: null, result: run.result ?? { status: card.status, summary: card.summary, changes: card.changes ?? [], canUndo: card.buttons.includes('Undo turn'), ...(card.status === 'partial' ? { incomplete: true } : {}) } };
+          run = {
+            ...run,
+            state: 'terminal',
+            status: card.status || run.status,
+            question: null,
+            result: run.result ?? {
+              status: card.status,
+              summary: card.summary,
+              changes: card.changes ?? [],
+              canUndo: card.buttons.includes('Undo turn'),
+              ...(card.status === 'partial' ? { incomplete: true } : {})
+            }
+          };
         }
       }
       if (settled) break;
@@ -1224,7 +1456,13 @@ export class Session {
     // shows the run where it stands, so the author's next action finds it there.
     shown ??= await this.shownChat(end);
     const until = Math.min(end, Date.now() + 5000);
-    while (shown?.visible && shown.conversationId === run.conversationId && !rendered(shown, run, settled.reason) && Date.now() + POLL < until && !signal.aborted) {
+    while (
+      shown?.visible &&
+      shown.conversationId === run.conversationId &&
+      !rendered(shown, run, settled.reason) &&
+      Date.now() + POLL < until &&
+      !signal.aborted
+    ) {
       await new Promise((r) => setTimeout(r, POLL));
       shown = await this.shownChat(end);
     }
@@ -1280,7 +1518,17 @@ export class Session {
     if (args && request.op === 'desktop.setAnswers' && Array.isArray(args.answers) && this.paths) {
       // Absolute session paths as session paths, which mean the same in a fresh session.
       const logical = (p: unknown) => (typeof p === 'string' && isAbsolute(p) ? (toSessionPath(this.areas(), p) ?? p) : p);
-      args.answers = (args.answers as unknown[]).map((x) => (x && typeof x === 'object' ? { ...(x as Record<string, unknown>), ...('paths' in x && Array.isArray((x as { paths: unknown[] }).paths) ? { paths: (x as { paths: unknown[] }).paths.map(logical) } : {}), ...('path' in x ? { path: logical((x as { path: unknown }).path) } : {}) } : x));
+      args.answers = (args.answers as unknown[]).map((x) =>
+        x && typeof x === 'object'
+          ? {
+              ...(x as Record<string, unknown>),
+              ...('paths' in x && Array.isArray((x as { paths: unknown[] }).paths)
+                ? { paths: (x as { paths: unknown[] }).paths.map(logical) }
+                : {}),
+              ...('path' in x ? { path: logical((x as { path: unknown }).path) } : {})
+            }
+          : x
+      );
     }
     if (request.op === 'wait.for' && request.args?.within !== undefined) unreplayable ??= 'it searches within a ref of this session';
     const entry = this.journal.admit({
@@ -1293,8 +1541,10 @@ export class Session {
       ...(request.timeoutMs !== undefined ? { timeoutMs: request.timeoutMs } : {}),
       ...(unreplayable ? { unreplayable } : {})
     });
-    if (request.op === 'ui.fill' || request.op === 'ui.type') this.heldText.set(entry, { key: 'text', value: typeof request.args?.text === 'string' ? request.args.text : '' });
-    if (request.op === 'ui.press' && printableKey(request.args?.key)) this.heldText.set(entry, { key: 'key', value: String(request.args?.key) });
+    if (request.op === 'ui.fill' || request.op === 'ui.type')
+      this.heldText.set(entry, { key: 'text', value: typeof request.args?.text === 'string' ? request.args.text : '' });
+    if (request.op === 'ui.press' && printableKey(request.args?.key))
+      this.heldText.set(entry, { key: 'key', value: String(request.args?.key) });
     return entry;
   }
 
@@ -1302,7 +1552,14 @@ export class Session {
 
   /** Record how a request ended, and what the evidence keeps of it. */
   private record(entry: JournalEntry, request: Request, reply: Reply) {
-    const outcome: EntryOutcome = reply.ok ? { ok: true } : { ok: false, code: reply.error.code, message: reply.error.message, ...(typeof reply.error.details?.dispatched === 'string' ? { dispatched: reply.error.details.dispatched } : {}) };
+    const outcome: EntryOutcome = reply.ok
+      ? { ok: true }
+      : {
+          ok: false,
+          code: reply.error.code,
+          message: reply.error.message,
+          ...(typeof reply.error.details?.dispatched === 'string' ? { dispatched: reply.error.details.dispatched } : {})
+        };
     if (reply.ok) {
       const summary = this.summarize(request, reply.result);
       if (summary) outcome.summary = summary;
@@ -1315,10 +1572,12 @@ export class Session {
     const held = this.heldText.get(entry);
     if (held) {
       const secret = !!this.secrets.size && scrubber([...this.secrets])(held.value) !== held.value;
-      if (held.key === 'text' && reply.ok && !secret && held.value.length <= ARG_CLIP.string) entry.args = { ...entry.args, text: held.value };
+      if (held.key === 'text' && reply.ok && !secret && held.value.length <= ARG_CLIP.string)
+        entry.args = { ...entry.args, text: held.value };
       else {
         entry.args = { ...entry.args, [held.key === 'text' ? 'textLeftOut' : 'keyLeftOut']: { length: [...held.value].length } };
-        entry.unreplayable ??= held.key === 'text' ? 'its typed text was left out of the record' : 'its printable key was left out of the record';
+        entry.unreplayable ??=
+          held.key === 'text' ? 'its typed text was left out of the record' : 'its printable key was left out of the record';
       }
       this.heldText.delete(entry);
     }
@@ -1332,8 +1591,16 @@ export class Session {
     switch (request.op) {
       case 'ui.snapshot': {
         const snap = r as SnapshotResult;
-        this.lastObservation = clipJson({ id: snap.id, context: snap.context, editor: snap.editor, preview: snap.preview }, OBSERVATION_CLIP);
-        return { observation: snap.id, screen: snap.context.screen, preview: snap.context.preview.state, dialog: snap.context.dialog?.name ?? null };
+        this.lastObservation = clipJson(
+          { id: snap.id, context: snap.context, editor: snap.editor, preview: snap.preview },
+          OBSERVATION_CLIP
+        );
+        return {
+          observation: snap.id,
+          screen: snap.context.screen,
+          preview: snap.context.preview.state,
+          dialog: snap.context.dialog?.name ?? null
+        };
       }
       case 'ui.locate': {
         const a = request.args ?? {};
@@ -1341,7 +1608,13 @@ export class Session {
         // Remembered while it is the search's one answer: a replay repeats the search rather than guess one from the tree.
         if (ref && typeof a.role === 'string' && a.ref === undefined && a.within === undefined) {
           this.recipes.delete(ref);
-          this.recipes.set(ref, { scope: r.scope, role: a.role, ...(typeof a.name === 'string' ? { name: a.name } : {}), ...(a.exact === false ? { exact: false } : {}), ...(typeof a.region === 'string' ? { region: a.region } : {}) });
+          this.recipes.set(ref, {
+            scope: r.scope,
+            role: a.role,
+            ...(typeof a.name === 'string' ? { name: a.name } : {}),
+            ...(a.exact === false ? { exact: false } : {}),
+            ...(typeof a.region === 'string' ? { region: a.region } : {})
+          });
           if (this.recipes.size > 2000) this.recipes.delete(this.recipes.keys().next().value as string);
         }
         return { ref, role: r.node?.role, name: r.node?.name };
@@ -1358,7 +1631,11 @@ export class Session {
           ...(typeof r.count === 'number' ? { count: r.count } : {})
         };
       case 'project.summary':
-        return { revision: r.revision, ...(r.project ? { site: r.project.site?.name ?? null } : {}), ...(r.project?.find ? { found: r.project.find.matches.length, complete: r.project.find.complete } : {}) };
+        return {
+          revision: r.revision,
+          ...(r.project ? { site: r.project.site?.name ?? null } : {}),
+          ...(r.project?.find ? { found: r.project.find.matches.length, complete: r.project.find.complete } : {})
+        };
       case 'assistant.wait':
         // How the run's wait ended, and what it answered, by its hash and length: the record says which answer was read
         // without keeping what the assistant wrote, which can be anything the project holds.
@@ -1366,14 +1643,29 @@ export class Session {
           reason: r.reason,
           status: r.run?.status,
           ...(typeof r.run?.result?.ask === 'boolean' ? { ask: r.run.result.ask } : {}),
-          ...(typeof r.run?.text === 'string' ? { textSha256: createHash('sha256').update(r.run.text).digest('hex'), textLength: [...r.run.text].length } : {})
+          ...(typeof r.run?.text === 'string'
+            ? { textSha256: createHash('sha256').update(r.run.text).digest('hex'), textLength: [...r.run.text].length }
+            : {})
         };
       case 'exports.inspect':
-        return { type: r.type, ...(typeof r.files === 'number' ? { files: r.files } : {}), ...(r.find ? { found: r.find.matches.length, complete: r.find.complete } : typeof r.complete === 'boolean' ? { complete: r.complete } : {}) };
+        return {
+          type: r.type,
+          ...(typeof r.files === 'number' ? { files: r.files } : {}),
+          ...(r.find
+            ? { found: r.find.matches.length, complete: r.find.complete }
+            : typeof r.complete === 'boolean'
+              ? { complete: r.complete }
+              : {})
+        };
       case 'evidence.save':
         return { file: 'replay.json' };
       default:
-        if (OPERATIONS[request.op]?.kind === 'act') return { ...(r.dispatched ? { dispatched: r.dispatched } : {}), ...(r.target ? { target: { surface: r.target.surface, role: r.target.role, name: r.target.name, tag: r.target.tag } } : {}), ...(r.status ? { status: r.status } : {}) };
+        if (OPERATIONS[request.op]?.kind === 'act')
+          return {
+            ...(r.dispatched ? { dispatched: r.dispatched } : {}),
+            ...(r.target ? { target: { surface: r.target.surface, role: r.target.role, name: r.target.name, tag: r.target.tag } } : {}),
+            ...(r.status ? { status: r.status } : {})
+          };
         return undefined;
     }
   }
@@ -1394,7 +1686,15 @@ export class Session {
       if (recipe) out.push({ at, ...recipe, ...(position ? { position } : {}), replayable: true });
       else if (b) {
         const region = b.regions?.length ? b.regions[b.regions.length - 1] : undefined;
-        out.push({ at, scope: b.scope, role: b.role, ...(b.name ? { name: b.name } : {}), ...(region ? { region } : {}), ...(position ? { position } : {}), replayable: true });
+        out.push({
+          at,
+          scope: b.scope,
+          role: b.role,
+          ...(b.name ? { name: b.name } : {}),
+          ...(region ? { region } : {}),
+          ...(position ? { position } : {}),
+          replayable: true
+        });
       } else out.push({ at, replayable: false, reason: 'a ref this session does not know' });
     }
     return out;
@@ -1403,7 +1703,13 @@ export class Session {
   /** The app as it is now, for conditions that ask what an input changed: bounded, and marked unknown when unread. */
   private async takeCheckpoint(seq: number): Promise<Checkpoint> {
     const b = this.bound && !this.bound.closed && !this.appExited ? this.bound : null;
-    const probe = b ? await bounded(probeApp(b.page).catch(() => null), 2000, null) : null;
+    const probe = b
+      ? await bounded(
+          probeApp(b.page).catch(() => null),
+          2000,
+          null
+        )
+      : null;
     return {
       seq,
       // With no window there is nothing to read, and nothing is unknown: no project is open.
@@ -1435,7 +1741,12 @@ export class Session {
 
   private hider(): (s: string) => string {
     this.hide ??= pathHider([
-      ...(this.paths ? [{ path: this.paths.root, label: '<session>' }, ...(this.artifactsOutside ? [{ path: this.paths.artifacts, label: '<artifacts>' }] : [])] : []),
+      ...(this.paths
+        ? [
+            { path: this.paths.root, label: '<session>' },
+            ...(this.artifactsOutside ? [{ path: this.paths.artifacts, label: '<artifacts>' }] : [])
+          ]
+        : []),
       { path: this.appRoot, label: '<repo>' },
       ...machineRoots()
     ]);
@@ -1457,7 +1768,10 @@ export class Session {
     if (!(e instanceof DriverError) || !this.secrets.size) return e;
     const secrets = [...this.secrets];
     // The protocol's own words in the details (a role, a reason, a ref) are kept as they are.
-    return new DriverError(e.code, scrubText(e.message, secrets), { retryable: e.retryable, ...(e.details ? { details: scrubDeep(e.details, secrets) } : {}) });
+    return new DriverError(e.code, scrubText(e.message, secrets), {
+      retryable: e.retryable,
+      ...(e.details ? { details: scrubDeep(e.details, secrets) } : {})
+    });
   }
 
   /** A probe as a client sees it: the project folder and export paths as session paths. */
@@ -1473,7 +1787,13 @@ export class Session {
    * Run a look with its own stop, for at most `ms`: one that takes longer is told to stop and is waited for before the
    * next request observes (it could still replace what the page's last snapshot holds). Null when it did not finish.
    */
-  private async boundedLook<T>(look: (signal: AbortSignal) => Promise<T>, ms: number, parent: AbortSignal, keep?: (e: unknown) => boolean, tracked = true): Promise<T | null> {
+  private async boundedLook<T>(
+    look: (signal: AbortSignal) => Promise<T>,
+    ms: number,
+    parent: AbortSignal,
+    keep?: (e: unknown) => boolean,
+    tracked = true
+  ): Promise<T | null> {
     const ctl = new AbortController();
     const stop = () => ctl.abort();
     if (parent.aborted) return null;
@@ -1513,7 +1833,8 @@ export class Session {
     this.waiting = progress;
     // What a wait still needs once it stops looking: a last look, an observation and the errors, before its deadline.
     const reserve = Math.min(3000, Math.max(500, Math.floor(((deadline - began) * 2) / 5)));
-    const met = (verdict: Verdict) => this.present({ condition: c.condition, met: true, waitedMs: Date.now() - began, samples: progress.samples, ...verdict.value });
+    const met = (verdict: Verdict) =>
+      this.present({ condition: c.condition, met: true, waitedMs: Date.now() - began, samples: progress.samples, ...verdict.value });
     const look = async (sig: AbortSignal): Promise<{ verdict: Verdict; last: unknown }> => {
       try {
         return await this.sample(c, request, sig, base, since);
@@ -1525,7 +1846,10 @@ export class Session {
         const info = errorInfo(e);
         // Scrubbed whole before it is cut, so no part of a credential it quotes is left.
         const said = scrubText(info.message, [...this.secrets]);
-        return { verdict: { met: false, pending: `the last look was cut short (${said.split('\n')[0].slice(0, 200)})` }, last: { error: { code: info.code, message: said.slice(0, 300) } } };
+        return {
+          verdict: { met: false, pending: `the last look was cut short (${said.split('\n')[0].slice(0, 200)})` },
+          last: { error: { code: info.code, message: said.slice(0, 300) } }
+        };
       }
     };
     try {
@@ -1553,11 +1877,16 @@ export class Session {
         progress.samples++;
         // Met in time, by a session still open: it counts.
         if (final.verdict.met && Date.now() < deadline && !this.closeRequested) return met(final.verdict);
-        if (!final.verdict.met) Object.assign(details, this.present({ pending: final.verdict.pending ?? details.pending, last: final.last }, true));
+        if (!final.verdict.met)
+          Object.assign(details, this.present({ pending: final.verdict.pending ?? details.pending, last: final.last }, true));
         details.samples = progress.samples;
       }
       details.waitedMs = Date.now() - began;
-      throw new DriverError('TIMEOUT', `${c.condition} did not hold within ${Math.round((deadline - began) / 100) / 10}s: ${String(details.pending)}.`, { retryable: true, details });
+      throw new DriverError(
+        'TIMEOUT',
+        `${c.condition} did not hold within ${Math.round((deadline - began) / 100) / 10}s: ${String(details.pending)}.`,
+        { retryable: true, details }
+      );
     } finally {
       if (this.waiting === progress) this.waiting = null;
     }
@@ -1572,14 +1901,24 @@ export class Session {
         samples: w.samples,
         last: w.last,
         observation: this.lastObservation ? { earlier: true, ...(this.lastObservation as object) } : null,
-        errors: { page: this.latestErrors(this.pageErrorsSince(w.since)), pageTotal: this.pageErrorCount - w.since, log: this.appLog.troubles(8) }
+        errors: {
+          page: this.latestErrors(this.pageErrorsSince(w.since)),
+          pageTotal: this.pageErrorCount - w.since,
+          log: this.appLog.troubles(8)
+        }
       },
       true
     );
   }
 
   /** One look at what a condition needs, judged. A window that closed or an app that ended fails the wait at once. */
-  private async sample(c: Condition, request: Request, signal: AbortSignal, base: Checkpoint | null, since: number): Promise<{ verdict: Verdict; last: unknown }> {
+  private async sample(
+    c: Condition,
+    request: Request,
+    signal: AbortSignal,
+    base: Checkpoint | null,
+    since: number
+  ): Promise<{ verdict: Verdict; last: unknown }> {
     switch (c.condition) {
       case 'ui.present':
       case 'ui.absent': {
@@ -1594,7 +1933,16 @@ export class Session {
           aborted(signal);
           s = { ok: false, error: errorInfo(e) };
         }
-        const last = s.ok ? { found: { ref: s.located.node.ref, role: s.located.node.role, name: s.located.node.name, region: s.located.region } } : { search: { code: s.error.code, message: s.error.message, ...(s.error.details?.preview ? { preview: s.error.details.preview } : {}), ...(s.error.details?.count ? { count: s.error.details.count } : {}) } };
+        const last = s.ok
+          ? { found: { ref: s.located.node.ref, role: s.located.node.role, name: s.located.node.name, region: s.located.region } }
+          : {
+              search: {
+                code: s.error.code,
+                message: s.error.message,
+                ...(s.error.details?.preview ? { preview: s.error.details.preview } : {}),
+                ...(s.error.details?.count ? { count: s.error.details.count } : {})
+              }
+            };
         // A search within a ref covers that ref's own scope; any other, the scopes it names.
         const within = c.within ? this.refs.get(c.within)?.scope : undefined;
         return { verdict: judgeLocate(c, s, within ? within === 'preview' : c.scope !== 'editor'), last };
@@ -1614,20 +1962,47 @@ export class Session {
         const verdict = judgeApp(c, probe, base);
         // What met it names files as session paths, as everything else a client gets does.
         const exported = verdict.value?.export as ExportBrief | undefined;
-        if (exported) verdict.value = { ...verdict.value, export: { ...exported, path: toSessionPath(this.areas(), exported.path) ?? exported.path } };
+        if (exported)
+          verdict.value = { ...verdict.value, export: { ...exported, path: toSessionPath(this.areas(), exported.path) ?? exported.path } };
         return { verdict, last: { app: this.publicProbe(probe) } };
       }
       case 'outcome.terminal': {
         const alive = this.bound && !this.bound.closed && !this.appExited ? this.bound.page : null;
-        const probe = alive ? await bounded(probeApp(alive).catch(() => null), 2000, null) : null;
-        const state = { appExited: this.appExited, windowClosed: !this.appExited && (!this.bound || this.bound.closed), pageErrors: this.latestErrors(this.pageErrorsSince(since), 20), runtime: probe?.runtime ?? null };
-        return { verdict: judgeTerminal(state), last: { appExited: state.appExited, windowClosed: state.windowClosed, pageErrors: state.pageErrors.length, runtime: state.runtime } };
+        const probe = alive
+          ? await bounded(
+              probeApp(alive).catch(() => null),
+              2000,
+              null
+            )
+          : null;
+        const state = {
+          appExited: this.appExited,
+          windowClosed: !this.appExited && (!this.bound || this.bound.closed),
+          pageErrors: this.latestErrors(this.pageErrorsSince(since), 20),
+          runtime: probe?.runtime ?? null
+        };
+        return {
+          verdict: judgeTerminal(state),
+          last: {
+            appExited: state.appExited,
+            windowClosed: state.windowClosed,
+            pageErrors: state.pageErrors.length,
+            runtime: state.runtime
+          }
+        };
       }
     }
   }
 
   /** What a wait that ran out of time reports: the condition, the last sample, an observation now, and the errors. */
-  private async waitEvidence(progress: { condition: Condition; samples: number; pending: string; last: unknown }, request: Request, signal: AbortSignal, deadline: number, since: number, began: number) {
+  private async waitEvidence(
+    progress: { condition: Condition; samples: number; pending: string; last: unknown },
+    request: Request,
+    signal: AbortSignal,
+    deadline: number,
+    since: number,
+    began: number
+  ) {
     const left = () => Math.max(0, deadline - Date.now() - 200);
     const page = this.bound && !this.bound.closed && !this.appExited ? this.bound.page : null;
     let observation: unknown = null;
@@ -1636,7 +2011,11 @@ export class Session {
       const snap = await this.boundedLook((sig) => this.observeForEvidence(page, sig, 40, false), Math.floor(left() * 0.8), signal);
       // One that cannot be taken in time leaves the latest one there is, saying it is older.
       observation = snap ?? (this.lastObservation ? { earlier: true, ...(this.lastObservation as object) } : null);
-      probe = await bounded(probeApp(page).catch(() => null), left(), null);
+      probe = await bounded(
+        probeApp(page).catch(() => null),
+        left(),
+        null
+      );
     }
     const errors = {
       page: this.latestErrors(this.pageErrorsSince(since)),
@@ -1674,8 +2053,10 @@ export class Session {
 
   private async projectSummary(request: Request, signal: AbortSignal) {
     const a = request.args ?? {};
-    for (const k of Object.keys(a)) if (k !== 'find') throw new DriverError('BAD_REQUEST', `project.summary does not take "${k.slice(0, 100)}".`);
-    if (a.find !== undefined && (typeof a.find !== 'string' || !a.find || a.find.length > 1000)) throw new DriverError('BAD_REQUEST', '"find" is the text to look for in the documents (at most 1000 characters).');
+    for (const k of Object.keys(a))
+      if (k !== 'find') throw new DriverError('BAD_REQUEST', `project.summary does not take "${k.slice(0, 100)}".`);
+    if (a.find !== undefined && (typeof a.find !== 'string' || !a.find || a.find.length > 1000))
+      throw new DriverError('BAD_REQUEST', '"find" is the text to look for in the documents (at most 1000 characters).');
     const page = this.windowFor(request);
     const probe = await probeApp(page);
     const app = this.publicProbe(probe);
@@ -1683,7 +2064,10 @@ export class Session {
     // Only a project inside the session's own folders is read.
     const dir = await realpath(probe.dir).catch(() => null);
     const at = dir ? toSessionPath(this.areas(), dir) : null;
-    if (!dir || !at) throw new DriverError('OP_FAILED', 'The open project is not in the session\'s folders, so it is not read.', { details: { reason: 'outside' } });
+    if (!dir || !at)
+      throw new DriverError('OP_FAILED', "The open project is not in the session's folders, so it is not read.", {
+        details: { reason: 'outside' }
+      });
     const docs = await readProjectDocs(dir, { ...(a.find !== undefined ? { find: a.find as string } : {}), signal });
     return this.present({ ...app, project: { path: at, ...docs } });
   }
@@ -1698,7 +2082,12 @@ export class Session {
       version: REPLAY_VERSION,
       savedAt: now(),
       build: b ? { fingerprint: b.fingerprint, files: b.files, builtAt: b.builtAt, packageVersion: b.packageVersion, git: b.git } : null,
-      platform: { os: process.platform, arch: process.arch, electron: this.appIdentity?.electron ?? null, chrome: this.appIdentity?.chrome ?? null },
+      platform: {
+        os: process.platform,
+        arch: process.arch,
+        electron: this.appIdentity?.electron ?? null,
+        chrome: this.appIdentity?.chrome ?? null
+      },
       scenario: { fixture: this.args.fixture ?? 'welcome', provider: this.args.provider ?? 'scripted' },
       steps: this.presentEntries(this.journal.entries()),
       dropped: this.journal.dropped,
@@ -1711,7 +2100,15 @@ export class Session {
         log: this.appLog.troubles(8)
       },
       // A file still being written (a new copy about to replace app.log) is not among them.
-      artifacts: [...new Set([...artifacts.filter((n) => n !== OWNER_MARK && !/\.[0-9a-f]{12}\.tmp$/.test(n)).sort().slice(0, 200), 'replay.json'])].sort()
+      artifacts: [
+        ...new Set([
+          ...artifacts
+            .filter((n) => n !== OWNER_MARK && !/\.[0-9a-f]{12}\.tmp$/.test(n))
+            .sort()
+            .slice(0, 200),
+          'replay.json'
+        ])
+      ].sort()
     };
     return this.present(record, true);
   }
@@ -1727,10 +2124,19 @@ export class Session {
         observation = this.lastObservation;
         const shot = snap.screenshots;
         const rel = (p: string | undefined) => (p && this.paths ? relative(this.paths.artifacts, p).split('\\').join('/') : undefined);
-        if (shot) screenshots = { ...(shot.editor ? { editor: rel(shot.editor.path) } : {}), ...(shot.preview ? { preview: rel(shot.preview.path) } : {}), ...(shot.withheld ? { withheld: shot.withheld } : {}) };
+        if (shot)
+          screenshots = {
+            ...(shot.editor ? { editor: rel(shot.editor.path) } : {}),
+            ...(shot.preview ? { preview: rel(shot.preview.path) } : {}),
+            ...(shot.withheld ? { withheld: shot.withheld } : {})
+          };
       }
     }
-    const artifacts = this.paths ? (await readdir(this.paths.artifacts, { recursive: true }).catch(() => [] as string[])).slice(0, 1000).map((n) => String(n).split('\\').join('/')) : [];
+    const artifacts = this.paths
+      ? (await readdir(this.paths.artifacts, { recursive: true }).catch(() => [] as string[]))
+          .slice(0, 1000)
+          .map((n) => String(n).split('\\').join('/'))
+      : [];
     return this.recordFrom(observation, screenshots, artifacts);
   }
 
@@ -1763,8 +2169,16 @@ export class Session {
     return entries.map((e) => {
       // The entry's own fields keep their keys; what the caller sent is scrubbed in its keys too.
       const { args, targets, ...own } = e;
-      const shown: JournalEntry = { ...this.present(own, true), ...(args ? { args: this.present(args, true, true) } : {}), ...(targets ? { targets: this.present(targets, true, true) } : {}) };
-      if (shown.unreplayable || JSON.stringify([e.args ?? null, e.targets ?? null]) === JSON.stringify([shown.args ?? null, shown.targets ?? null])) return shown;
+      const shown: JournalEntry = {
+        ...this.present(own, true),
+        ...(args ? { args: this.present(args, true, true) } : {}),
+        ...(targets ? { targets: this.present(targets, true, true) } : {})
+      };
+      if (
+        shown.unreplayable ||
+        JSON.stringify([e.args ?? null, e.targets ?? null]) === JSON.stringify([shown.args ?? null, shown.targets ?? null])
+      )
+        return shown;
       return { ...shown, unreplayable: 'its arguments held a credential or a host path, which the record leaves out' };
     });
   }
@@ -1802,8 +2216,13 @@ export class Session {
   /** Wait (a bounded time) for operations that ran out of time to stop before observing again; BUSY if they will not. */
   private async settled(maxMs = 10_000) {
     if (!this.lingering.size) return;
-    const done = await bounded(Promise.all([...this.lingering]).then(() => true), Math.min(10_000, maxMs), false);
-    if (!done) throw new DriverError('BUSY', 'An earlier request that ran out of time is still stopping; try again shortly.', { retryable: true });
+    const done = await bounded(
+      Promise.all([...this.lingering]).then(() => true),
+      Math.min(10_000, maxMs),
+      false
+    );
+    if (!done)
+      throw new DriverError('BUSY', 'An earlier request that ran out of time is still stopping; try again shortly.', { retryable: true });
   }
 
   /**
@@ -1828,7 +2247,12 @@ export class Session {
 
   /** The reply's context: with a page error waiting, once the saved keys it could quote are known (bounded). */
   private async replyContext(began: number): Promise<ReplyContext> {
-    if (this.events.some((e) => e.type === 'page.error')) await bounded(this.storedSecrets().catch(() => undefined), 2000, undefined);
+    if (this.events.some((e) => e.type === 'page.error'))
+      await bounded(
+        this.storedSecrets().catch(() => undefined),
+        2000,
+        undefined
+      );
     return this.context(began);
   }
 
@@ -1859,14 +2283,24 @@ export class Session {
     if (this.appExited) throw new DriverError('APP_EXITED', 'The app is no longer running.');
     const b = this.bound;
     if (!b) throw new DriverError('WINDOW_CLOSED', 'The app has no editor window.', { retryable: true });
-    if (b.closed) throw new DriverError('WINDOW_CLOSED', `Editor window ${b.ref.generation} closed and no other has replaced it.`, { retryable: true, details: { generation: b.ref.generation } });
+    if (b.closed)
+      throw new DriverError('WINDOW_CLOSED', `Editor window ${b.ref.generation} closed and no other has replaced it.`, {
+        retryable: true,
+        details: { generation: b.ref.generation }
+      });
     if (request.expectWindow !== undefined && request.expectWindow !== b.ref.generation)
-      throw new DriverError('WINDOW_REPLACED', `The editor window is generation ${b.ref.generation}, not ${request.expectWindow}.`, { details: { from: request.expectWindow, to: b.ref.generation, nativeId: b.ref.nativeId } });
+      throw new DriverError('WINDOW_REPLACED', `The editor window is generation ${b.ref.generation}, not ${request.expectWindow}.`, {
+        details: { from: request.expectWindow, to: b.ref.generation, nativeId: b.ref.nativeId }
+      });
     if (b.ref.generation !== this.acknowledged) {
       if (request.expectWindow !== b.ref.generation)
-        throw new DriverError('WINDOW_REPLACED', `Editor window ${this.acknowledged} was replaced by window ${b.ref.generation}; send expectWindow: ${b.ref.generation} to use it.`, {
-          details: { from: this.acknowledged, to: b.ref.generation, nativeId: b.ref.nativeId }
-        });
+        throw new DriverError(
+          'WINDOW_REPLACED',
+          `Editor window ${this.acknowledged} was replaced by window ${b.ref.generation}; send expectWindow: ${b.ref.generation} to use it.`,
+          {
+            details: { from: this.acknowledged, to: b.ref.generation, nativeId: b.ref.nativeId }
+          }
+        );
       this.acknowledged = b.ref.generation;
     }
     return b.page;
@@ -1902,10 +2336,12 @@ export class Session {
   private async invokeMenu(request: Request) {
     const a = request.args ?? {};
     for (const k of Object.keys(a)) if (k !== 'path') throw new DriverError('BAD_REQUEST', `menu.invoke does not take "${k}".`);
-    if (!Array.isArray(a.path) || !a.path.length || !a.path.every((l) => typeof l === 'string' && l)) throw new DriverError('BAD_REQUEST', '"path" is the item\'s labels from the menu bar down, such as ["File", "Open Project…"].');
+    if (!Array.isArray(a.path) || !a.path.length || !a.path.every((l) => typeof l === 'string' && l))
+      throw new DriverError('BAD_REQUEST', '"path" is the item\'s labels from the menu bar down, such as ["File", "Open Project…"].');
     let window: number | null = null;
     if (this.appExited) throw new DriverError('APP_EXITED', 'The app is no longer running.');
-    if ((this.bound && !this.bound.closed) || request.expectWindow !== undefined) window = (this.windowFor(request), this.bound!.ref.nativeId);
+    if ((this.bound && !this.bound.closed) || request.expectWindow !== undefined)
+      window = (this.windowFor(request), this.bound!.ref.nativeId);
     const [done] = await inMain(this.app!, invokeMenuInMain, { paths: [a.path as string[]], window, request: request.id });
     return { ...done, status: 'dispatched' as const };
   }
@@ -1915,7 +2351,8 @@ export class Session {
     for (const k of Object.keys(a)) if (k !== 'answers') throw new DriverError('BAD_REQUEST', `desktop.setAnswers does not take "${k}".`);
     if (!Array.isArray(a.answers)) throw new DriverError('BAD_REQUEST', '"answers" is a list ([] clears them).');
     const answers = await Promise.all(a.answers.map((x) => resolveAnswer(this.areas(), x)));
-    const set = (await inMain(this.app!, desktopInMain, { op: 'setAnswers', answers, request: request.id })) as { ids: string[] } | { error: string };
+    const set = (await inMain(this.app!, desktopInMain, { op: 'setAnswers', answers, request: request.id })) as
+      { ids: string[] } | { error: string };
     // A malformed answer changes nothing: the app says which one and why.
     if ('error' in set) throw new DriverError('BAD_REQUEST', set.error);
     return { answers: set.ids };
@@ -1923,23 +2360,42 @@ export class Session {
 
   private async desktopEvents(args: Record<string, unknown> | undefined) {
     const a = args ?? {};
-    for (const k of Object.keys(a)) if (k !== 'after' && k !== 'limit') throw new DriverError('BAD_REQUEST', `desktop.events does not take "${k}".`);
-    if (a.after !== undefined && (!Number.isInteger(a.after) || (a.after as number) < 0)) throw new DriverError('BAD_REQUEST', '"after" is a cursor: a whole number from 0.');
-    if (a.limit !== undefined && (!Number.isInteger(a.limit) || (a.limit as number) < 1 || (a.limit as number) > 1000)) throw new DriverError('BAD_REQUEST', '"limit" is a whole number from 1 to 1000.');
+    for (const k of Object.keys(a))
+      if (k !== 'after' && k !== 'limit') throw new DriverError('BAD_REQUEST', `desktop.events does not take "${k}".`);
+    if (a.after !== undefined && (!Number.isInteger(a.after) || (a.after as number) < 0))
+      throw new DriverError('BAD_REQUEST', '"after" is a cursor: a whole number from 0.');
+    if (a.limit !== undefined && (!Number.isInteger(a.limit) || (a.limit as number) < 1 || (a.limit as number) > 1000))
+      throw new DriverError('BAD_REQUEST', '"limit" is a whole number from 1 to 1000.');
     return inMain(this.app!, desktopInMain, { op: 'events', after: a.after as number | undefined, limit: a.limit as number | undefined });
   }
 
   private async windowInfo(page: Page) {
     const ref = this.bound!.ref;
     const handle = await this.app!.browserWindow(page);
-    const native = (await handle.evaluate((w: any) => ({ id: w.id, visible: w.isVisible(), focused: w.isFocused(), bounds: w.getBounds(), title: w.getTitle() }))) as {
+    const native = (await handle.evaluate((w: any) => ({
+      id: w.id,
+      visible: w.isVisible(),
+      focused: w.isFocused(),
+      bounds: w.getBounds(),
+      title: w.getTitle()
+    }))) as {
       id: number;
       visible: boolean;
       focused: boolean;
       bounds: { x: number; y: number; width: number; height: number };
       title: string;
     };
-    return { generation: ref.generation, nativeId: native.id, url: page.url(), title: native.title, visible: native.visible, focused: native.focused, bounds: native.bounds, viewport: page.viewportSize(), pageErrors: this.pageErrors.length };
+    return {
+      generation: ref.generation,
+      nativeId: native.id,
+      url: page.url(),
+      title: native.title,
+      visible: native.visible,
+      focused: native.focused,
+      bounds: native.bounds,
+      viewport: page.viewportSize(),
+      pageErrors: this.pageErrors.length
+    };
   }
 
   /** Bind `page` if it is an editor window: the first one, or one that appears after (replaces) the bound one. */
@@ -1951,7 +2407,8 @@ export class Session {
       .then((h) => h.evaluate((w: any) => w.id as number))
       .catch(() => null);
     if (nativeId === null || page.isClosed() || this.bound?.page === page) return;
-    if (this.options.viewport !== null) await page.setViewportSize(this.options.viewport ?? { width: 1440, height: 900 }).catch(() => undefined);
+    if (this.options.viewport !== null)
+      await page.setViewportSize(this.options.viewport ?? { width: 1440, height: 900 }).catch(() => undefined);
     if (page.isClosed() || this.bound?.page === page) return;
     const previous = this.bound;
     const ref: WindowRef = { generation: ++this.generations, nativeId };
@@ -1980,7 +2437,11 @@ export class Session {
    * processes killed, its data removed, artifacts kept on failure unless told otherwise) and throws.
    */
   async start(args: StartArgs = {}, { timeoutMs = DEFAULT_STARTUP_MS }: { timeoutMs?: number } = {}): Promise<Description> {
-    if (this.state !== 'new') throw new DriverError(this.state === 'closing' || this.state === 'closed' ? 'CLOSED' : 'ALREADY_STARTED', 'This session was already started; each session starts once.');
+    if (this.state !== 'new')
+      throw new DriverError(
+        this.state === 'closing' || this.state === 'closed' ? 'CLOSED' : 'ALREADY_STARTED',
+        'This session was already started; each session starts once.'
+      );
     const parsed = parseStartArgs(args as Record<string, unknown>, this.options.contained);
     // Refused before anything is made: a live session needs the host's own say-so and key.
     this.live = parsed.live ? liveSetup(parsed.live, process.env) : null;
@@ -1991,7 +2452,10 @@ export class Session {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = Date.now() + timeoutMs;
     const stopped = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new DriverError('TIMEOUT', `The session did not start within ${timeoutMs / 1000}s (it was at ${phase}).`)), timeoutMs);
+      timer = setTimeout(
+        () => reject(new DriverError('TIMEOUT', `The session did not start within ${timeoutMs / 1000}s (it was at ${phase}).`)),
+        timeoutMs
+      );
       this.abortStart = reject;
     });
     stopped.catch(() => undefined);
@@ -2012,14 +2476,26 @@ export class Session {
       const err =
         e instanceof DriverError
           ? e
-          : new DriverError('LAUNCH_FAILED', `The app did not start (at ${phase}): ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`, { details: { phase } });
+          : new DriverError(
+              'LAUNCH_FAILED',
+              `The app did not start (at ${phase}): ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`,
+              { details: { phase } }
+            );
       // Bounded: the app is still running until the close below, and Playwright's own deadline is not far off.
-      if (!interrupted && this.args.keepArtifacts !== 'never') await bounded(this.writeEvidence(err).catch(() => undefined), 3000, undefined);
+      if (!interrupted && this.args.keepArtifacts !== 'never')
+        await bounded(
+          this.writeEvidence(err).catch(() => undefined),
+          3000,
+          undefined
+        );
       const closed = await this.close({ failed: !interrupted }).catch((c: unknown) => c);
       // A failure that names its own phase knows better than the last phase reached.
       const details: Record<string, unknown> = { ...err.details, phase: err.details?.phase ?? phase, sessionState: 'closed' };
-      if (closed && typeof closed === 'object' && 'processes' in closed) Object.assign(details, { artifacts: (closed as CloseResult).artifacts, processes: (closed as CloseResult).processes });
-      else details.cleanup = closed instanceof DriverError ? { code: closed.code, message: closed.message, ...closed.details } : String(closed);
+      if (closed && typeof closed === 'object' && 'processes' in closed)
+        Object.assign(details, { artifacts: (closed as CloseResult).artifacts, processes: (closed as CloseResult).processes });
+      else
+        details.cleanup =
+          closed instanceof DriverError ? { code: closed.code, message: closed.message, ...closed.details } : String(closed);
       throw new DriverError(err.code, err.message, { retryable: err.retryable, details });
     } finally {
       clearTimeout(timer);
@@ -2076,7 +2552,7 @@ export class Session {
         this.pid = child.pid!;
         void identify(child.pid!).then((e) => e && this.seen.set(e.pid, e));
         // A live session's app talks to a real provider: what it prints is not kept, in case it quotes the key.
-        if (this.live) this.appLog.write('The app\'s output is not kept in a session with a configured provider.\n');
+        if (this.live) this.appLog.write("The app's output is not kept in a session with a configured provider.\n");
         else {
           child.stdout?.on('data', (d) => this.appLog.write(d));
           child.stderr?.on('data', (d) => this.appLog.write(d));
@@ -2110,7 +2586,8 @@ export class Session {
     if (fixture !== 'welcome') await this.createFixture(page, fixture, left, reach);
     // A live session's time runs from here, kept by the app: past it nothing reaches a provider, and the app stops
     // what is running.
-    if (this.live) await inMain(this.app!, journalInMain, { op: 'limitTurns', max: this.live.maxTurns, withinMs: this.live.timeoutMs } as JournalCall);
+    if (this.live)
+      await inMain(this.app!, journalInMain, { op: 'limitTurns', max: this.live.maxTurns, withinMs: this.live.timeoutMs } as JournalCall);
     await reach('ready');
   }
 
@@ -2125,7 +2602,10 @@ export class Session {
     await page.reload({ timeout: left() });
     await page.waitForSelector('.welcome', { timeout: left() });
     const ai = (await page.evaluate(() => (globalThis as any).builder.app.getSettings().then((s: any) => s.ai))) as { provider: string };
-    if (ai.provider !== live.provider) throw new DriverError('LAUNCH_FAILED', `The app did not take the configured provider (it uses ${ai.provider}).`, { details: { phase: 'provider.settings' } });
+    if (ai.provider !== live.provider)
+      throw new DriverError('LAUNCH_FAILED', `The app did not take the configured provider (it uses ${ai.provider}).`, {
+        details: { phase: 'provider.settings' }
+      });
   }
 
   private async waitForWindow(timeoutMs: number): Promise<Page> {
@@ -2165,30 +2645,72 @@ export class Session {
   private checkIsolation(identity: AppIdentity) {
     const p = this.paths!;
     const wrong = (['userData', 'sessionData', 'documents'] as const).filter((k) => !isInside(p.root, identity.paths[k]));
-    if (wrong.length) throw new DriverError('LAUNCH_FAILED', `The app is not using the session's own folders (${wrong.map((k) => `${k}: ${identity.paths[k]}`).join(', ')}).`, { details: { phase: 'isolation', paths: identity.paths } });
+    if (wrong.length)
+      throw new DriverError(
+        'LAUNCH_FAILED',
+        `The app is not using the session's own folders (${wrong.map((k) => `${k}: ${identity.paths[k]}`).join(', ')}).`,
+        { details: { phase: 'isolation', paths: identity.paths } }
+      );
     // A build that would show its own native dialogs could put one on the person's screen.
-    if (!identity.desktopFixtures) throw new DriverError('LAUNCH_FAILED', 'The app does not answer its native choosers from the test: it predates desktop fixtures. Rebuild it (npm run build).', { details: { phase: 'isolation' } });
+    if (!identity.desktopFixtures)
+      throw new DriverError(
+        'LAUNCH_FAILED',
+        'The app does not answer its native choosers from the test: it predates desktop fixtures. Rebuild it (npm run build).',
+        { details: { phase: 'isolation' } }
+      );
   }
 
   private async useScriptedProvider(page: Page, baseURL: string, left: () => number) {
-    await page.evaluate((url) => (globalThis as any).builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: url, allowRemote: false, toolMode: 'constrained-json' } } }), baseURL);
+    await page.evaluate(
+      (url) =>
+        (globalThis as any).builder.app.setSettings({
+          ai: {
+            provider: 'local',
+            models: { local: 'test-model' },
+            local: { baseURL: url, allowRemote: false, toolMode: 'constrained-json' }
+          }
+        }),
+      baseURL
+    );
     await page.reload({ timeout: left() });
     await page.waitForSelector('.welcome', { timeout: left() });
-    const ai = (await page.evaluate(() => (globalThis as any).builder.app.getSettings().then((s: any) => s.ai))) as { provider: string; local: { baseURL: string } };
-    if (ai.provider !== 'local' || ai.local.baseURL !== baseURL) throw new DriverError('LAUNCH_FAILED', `The app did not take the scripted provider (it uses ${ai.provider} at ${ai.local?.baseURL}).`, { details: { phase: 'provider.settings' } });
+    const ai = (await page.evaluate(() => (globalThis as any).builder.app.getSettings().then((s: any) => s.ai))) as {
+      provider: string;
+      local: { baseURL: string };
+    };
+    if (ai.provider !== 'local' || ai.local.baseURL !== baseURL)
+      throw new DriverError(
+        'LAUNCH_FAILED',
+        `The app did not take the scripted provider (it uses ${ai.provider} at ${ai.local?.baseURL}).`,
+        { details: { phase: 'provider.settings' } }
+      );
   }
 
-  private async createFixture(page: Page, name: Exclude<FixtureName, 'welcome'>, left: () => number, reach: (p: StartPhase) => Promise<void>) {
+  private async createFixture(
+    page: Page,
+    name: Exclude<FixtureName, 'welcome'>,
+    left: () => number,
+    reach: (p: StartPhase) => Promise<void>
+  ) {
     const spec = FIXTURES[name];
     const parentDir = this.paths!.projects;
-    const res = (await page.evaluate((o) => (globalThis as any).builder.projects.create(o), { ...spec, parentDir })) as { ok: boolean; message?: string };
-    if (!res.ok) throw new DriverError('LAUNCH_FAILED', `The ${name} fixture could not be created: ${res.message ?? 'no reason given'}`, { details: { phase: 'fixture.created' } });
+    const res = (await page.evaluate((o) => (globalThis as any).builder.projects.create(o), { ...spec, parentDir })) as {
+      ok: boolean;
+      message?: string;
+    };
+    if (!res.ok)
+      throw new DriverError('LAUNCH_FAILED', `The ${name} fixture could not be created: ${res.message ?? 'no reason given'}`, {
+        details: { phase: 'fixture.created' }
+      });
     const made = (await readdir(parentDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => join(parentDir, e.name));
     this.fixtureProject = made.length === 1 ? made[0] : null;
     await page.waitForSelector('.editor', { timeout: left() });
     await reach('fixture.created');
     const frame = page.frameLocator('.frame-box iframe');
-    await frame.locator(spec.starter === 'blank' ? 'body *' : 'h1').first().waitFor({ timeout: left() });
+    await frame
+      .locator(spec.starter === 'blank' ? 'body *' : 'h1')
+      .first()
+      .waitFor({ timeout: left() });
     // The selection bridge loads after hydration; until then the preview is not ready to work with.
     await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: left() });
     // And the page has taken the editor's mode: from here, observations call the preview ready.
@@ -2225,13 +2747,16 @@ export class Session {
         tmp: join(root, 'tmp'),
         artifacts
       };
-      for (const dir of [paths.profile, paths.projects, paths.imports, paths.exports, paths.home, paths.tmp, paths.artifacts]) await mkdir(dir, { recursive: true });
+      for (const dir of [paths.profile, paths.projects, paths.imports, paths.exports, paths.home, paths.tmp, paths.artifacts])
+        await mkdir(dir, { recursive: true });
       return paths;
     } catch (e) {
       // Nothing else knows these folders yet: they were made just now, by this call.
       await rm(root, { recursive: true, force: true }).catch(() => undefined);
       if (outside) await rm(outside, { recursive: true, force: true }).catch(() => undefined);
-      throw new DriverError('LAUNCH_FAILED', `The session's folders could not be made: ${e instanceof Error ? e.message : String(e)}`, { details: { phase: 'root' } });
+      throw new DriverError('LAUNCH_FAILED', `The session's folders could not be made: ${e instanceof Error ? e.message : String(e)}`, {
+        details: { phase: 'root' }
+      });
     }
   }
 
@@ -2250,7 +2775,13 @@ export class Session {
     const provider = this.mock
       ? { kind: 'scripted' as const, baseURL: this.mock.baseURL }
       : this.live
-        ? { kind: 'configured' as const, provider: this.live.provider, model: this.live.model ?? null, maxTurns: this.live.maxTurns, timeoutMs: this.live.timeoutMs }
+        ? {
+            kind: 'configured' as const,
+            provider: this.live.provider,
+            model: this.live.model ?? null,
+            maxTurns: this.live.maxTurns,
+            timeoutMs: this.live.timeoutMs
+          }
         : this.state === 'new'
           ? null
           : { kind: 'none' as const };
@@ -2314,12 +2845,22 @@ export class Session {
     // written in time (an earlier save still stuck), it is written from what the session holds, and is the last word.
     if (this.keeping && this.reachedReady && this.paths) {
       const stop = new AbortController();
-      const saved = await bounded(this.saveReplay(stop.signal, true).then(() => true, () => false), RECORD_OBSERVATION_MS + 4000, false);
+      const saved = await bounded(
+        this.saveReplay(stop.signal, true).then(
+          () => true,
+          () => false
+        ),
+        RECORD_OBSERVATION_MS + 4000,
+        false
+      );
       this.recordSealed = true;
       if (!saved) {
         stop.abort();
         const artifacts = await readdir(this.paths.artifacts).catch(() => [] as string[]);
-        await writeWhole(join(this.paths.artifacts, 'replay.json'), JSON.stringify(this.recordFrom(this.lastObservation, undefined, artifacts), null, 2)).catch(() => undefined);
+        await writeWhole(
+          join(this.paths.artifacts, 'replay.json'),
+          JSON.stringify(this.recordFrom(this.lastObservation, undefined, artifacts), null, 2)
+        ).catch(() => undefined);
       }
     }
     if (this.keeping && this.bound && !this.bound.closed && !this.appExited) {
@@ -2327,10 +2868,25 @@ export class Session {
       // As with every screenshot the session takes, none while any credential is known (or that cannot be told in
       // time), and credential fields masked in every frame.
       const mask = page.frames().map((f) => f.locator(SECRET_INPUTS));
-      const clear = async () => !this.secrets.size && !(await this.storedSecrets(true)).length && !(await frameSecrets(page, { strict: true })).length;
-      if (await bounded(clear().catch(() => false), 3000, false)) {
+      const clear = async () =>
+        !this.secrets.size && !(await this.storedSecrets(true)).length && !(await frameSecrets(page, { strict: true })).length;
+      if (
+        await bounded(
+          clear().catch(() => false),
+          3000,
+          false
+        )
+      ) {
         const png = await page.screenshot({ timeout: 5000, mask }).catch(() => null);
-        if (png && (await bounded(clear().catch(() => false), 3000, false))) await writeFile(join(this.paths!.artifacts, 'final.png'), png).catch(() => undefined);
+        if (
+          png &&
+          (await bounded(
+            clear().catch(() => false),
+            3000,
+            false
+          ))
+        )
+          await writeFile(join(this.paths!.artifacts, 'final.png'), png).catch(() => undefined);
       }
     }
     let ended: CloseResult['ended'] = !wasStarted || !this.pid ? 'not-started' : this.appExited ? 'already-exited' : 'quit';
@@ -2367,7 +2923,11 @@ export class Session {
     };
     await sweep(false);
     // A launch or start still in flight settles once its process is gone; anything it spawned meanwhile is swept.
-    const settled = await bounded(Promise.all([this.launching, this.starting]).then(() => true), SETTLE_MS, false);
+    const settled = await bounded(
+      Promise.all([this.launching, this.starting]).then(() => true),
+      SETTLE_MS,
+      false
+    );
     if (!settled) problems.push(`the start did not settle within ${SETTLE_MS / 1000}s`);
     const survivors = await sweep(true);
     if (survivors.length) problems.push(`processes ${survivors.map((e) => e.pid).join(', ')} did not end`);
@@ -2382,9 +2942,13 @@ export class Session {
       // may hold the key if the app ended mid-write.
       const copies = await readdir(profile).then(
         (names) => names.filter((n) => /^\.?api-keys\.json/.test(n) || /^\.[0-9a-f]+\.tmp$/.test(n)),
-        (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : (problems.push(`the profile could not be listed to remove the live key (${String(e)})`), []))
+        (e: NodeJS.ErrnoException) =>
+          e.code === 'ENOENT' ? [] : (problems.push(`the profile could not be listed to remove the live key (${String(e)})`), [])
       );
-      for (const name of copies) await rm(join(profile, name), { force: true }).catch((e: unknown) => problems.push(`the live key in ${join(profile, name)} could not be removed (${String(e)})`));
+      for (const name of copies)
+        await rm(join(profile, name), { force: true }).catch((e: unknown) =>
+          problems.push(`the live key in ${join(profile, name)} could not be removed (${String(e)})`)
+        );
     }
     await this.mock?.stop().catch(() => undefined);
     // The app's output, once it can write no more: kept with the artifacts, or with a run folder that stays as evidence.
@@ -2392,7 +2956,8 @@ export class Session {
     this.logTimer = null;
     // A flush still writing finishes first, so the last word in app.log is this one.
     await this.flushing;
-    if (this.paths && (this.keeping || problems.length)) await writeWhole(join(this.paths.artifacts, 'app.log'), this.logText()).catch(() => undefined);
+    if (this.paths && (this.keeping || problems.length))
+      await writeWhole(join(this.paths.artifacts, 'app.log'), this.logText()).catch(() => undefined);
     this.state = 'closed';
     if (problems.length) {
       throw new DriverError('CLEANUP_FAILED', `The run folder ${this.paths?.root ?? '(none)'} was kept: ${problems.join('; ')}.`, {
@@ -2404,7 +2969,11 @@ export class Session {
       return { artifacts, removed, processes, ended };
     } catch (e) {
       if (e instanceof DriverError) throw e;
-      throw new DriverError('CLEANUP_FAILED', `The run folder ${this.paths?.root} could not be removed: ${e instanceof Error ? e.message : String(e)}`, { details: { processes, root: this.paths?.root ?? null } });
+      throw new DriverError(
+        'CLEANUP_FAILED',
+        `The run folder ${this.paths?.root} could not be removed: ${e instanceof Error ? e.message : String(e)}`,
+        { details: { processes, root: this.paths?.root ?? null } }
+      );
     }
   }
 
@@ -2451,14 +3020,19 @@ export class Session {
       (t) => JSON.parse(t) as { sessionId?: string },
       () => null
     );
-    if (mark?.sessionId !== this.id) throw new DriverError('CLEANUP_FAILED', `${dir} does not carry this session's mark; it was left in place.`, { details: { dir } });
+    if (mark?.sessionId !== this.id)
+      throw new DriverError('CLEANUP_FAILED', `${dir} does not carry this session's mark; it was left in place.`, { details: { dir } });
   }
 
   /** What a failed start leaves for whoever looks into it. */
   private async writeEvidence(error: DriverError) {
     if (!this.paths) return;
     const description = await this.describe().catch(() => null);
-    const evidence = { error: { code: error.code, message: error.message, details: error.details }, description, pageErrors: this.pageErrors };
+    const evidence = {
+      error: { code: error.code, message: error.message, details: error.details },
+      description,
+      pageErrors: this.pageErrors
+    };
     const secrets = [...this.secrets, ...(await this.storedSecrets().catch((): string[] => []))];
     await writeFile(join(this.paths.artifacts, 'session.json'), JSON.stringify(scrubDeep(evidence, secrets), null, 2));
   }
@@ -2494,7 +3068,11 @@ export class Session {
       try {
         writeWholeSync(join(p.artifacts, 'app.log'), this.logText());
         // The record of the run from what is held now: no observation can be taken on the way out.
-        if (this.reachedReady) writeWholeSync(join(p.artifacts, 'replay.json'), JSON.stringify(this.recordFrom(this.lastObservation, undefined, readdirSync(p.artifacts)), null, 2));
+        if (this.reachedReady)
+          writeWholeSync(
+            join(p.artifacts, 'replay.json'),
+            JSON.stringify(this.recordFrom(this.lastObservation, undefined, readdirSync(p.artifacts)), null, 2)
+          );
       } catch {
         // The process is exiting: the evidence is kept as far as it can be.
       }
@@ -2502,7 +3080,8 @@ export class Session {
     try {
       if (p && ours(p.root)) {
         if (keeping && !this.artifactsOutside) {
-          for (const name of readdirSync(p.root)) if (name !== 'artifacts' && name !== OWNER_MARK) rmSync(join(p.root, name), { recursive: true, force: true, maxRetries: 3 });
+          for (const name of readdirSync(p.root))
+            if (name !== 'artifacts' && name !== OWNER_MARK) rmSync(join(p.root, name), { recursive: true, force: true, maxRetries: 3 });
         } else rmSync(p.root, { recursive: true, force: true, maxRetries: 3 });
       }
       if (p && this.artifactsOutside && !keeping && ours(p.artifacts)) rmSync(p.artifacts, { recursive: true, force: true, maxRetries: 3 });

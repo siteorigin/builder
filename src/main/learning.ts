@@ -112,7 +112,7 @@ function realPath(path: string): string {
 
 /** The project folder that holds `path` (it, or a folder above it, is a Builder project), or null when none does. */
 export function projectHolding(path: string): string | null {
-  for (let at = realPath(path); ; ) {
+  for (let at = realPath(path); ;) {
     try {
       if (statSync(join(at, PROJECT_MARKER)).isFile()) return at;
     } catch {
@@ -169,7 +169,12 @@ export class LearningRecorder implements ChatRecorder {
       // The chat's own project, as the run names it: refused even while it lacks the file that marks it a project.
       if (typeof record.project === 'string' && isWithin(this.opts.dir, record.project)) {
         this.refused.add(conversationId);
-        this.fail(new RefusedFolder(`Learning mode does not write to ${this.opts.dir}: it is inside the project ${record.project}, and its recordings must stay outside every project. Chats go on unrecorded.`), this.opts.dir);
+        this.fail(
+          new RefusedFolder(
+            `Learning mode does not write to ${this.opts.dir}: it is inside the project ${record.project}, and its recordings must stay outside every project. Chats go on unrecorded.`
+          ),
+          this.opts.dir
+        );
         return;
       }
       if (typeof record.runId === 'string') this.runs.set(record.runId, conversationId);
@@ -223,7 +228,13 @@ export class LearningRecorder implements ChatRecorder {
     try {
       line = JSON.stringify({ ...record, conversationId, time: time.toISOString() });
     } catch (e) {
-      line = JSON.stringify({ type: 'unrecordable', step: record.type, error: String((e as Error)?.message ?? e), conversationId, time: time.toISOString() });
+      line = JSON.stringify({
+        type: 'unrecordable',
+        step: record.type,
+        error: String((e as Error)?.message ?? e),
+        conversationId,
+        time: time.toISOString()
+      });
     }
     return redact(line);
   }
@@ -282,7 +293,10 @@ export class LearningRecorder implements ChatRecorder {
     const { dir } = this.opts;
     // Looked for as each conversation's file is opened, so a folder that has come to be in a project since is refused.
     const holder = projectHolding(dir);
-    if (holder) throw new RefusedFolder(`Learning mode does not write to ${dir}: it is inside the project ${holder}, and its recordings must stay outside every project. Chats go on unrecorded.`);
+    if (holder)
+      throw new RefusedFolder(
+        `Learning mode does not write to ${dir}: it is inside the project ${holder}, and its recordings must stay outside every project. Chats go on unrecorded.`
+      );
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const suffix = `-${fileKey(conversationId)}.jsonl`;
     // Only a file of the folder's own: never one a link points to elsewhere.
@@ -293,11 +307,21 @@ export class LearningRecorder implements ChatRecorder {
     const file = join(dir, existing ?? `${fileStamp(time)}${suffix}`);
     try {
       // A new file is made only when none is there: `wx` never replaces one.
-      if (!existing) await writeFile(file, '', { flag: 'wx', mode: 0o600 }).catch((e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? undefined : Promise.reject(e)));
+      if (!existing)
+        await writeFile(file, '', { flag: 'wx', mode: 0o600 }).catch((e: NodeJS.ErrnoException) =>
+          e.code === 'EEXIST' ? undefined : Promise.reject(e)
+        );
       // One an earlier launch may have left part way through a line is looked at before it is added to.
       else this.torn.add(file);
       const { name, version, commit } = this.opts.app;
-      const header = { type: 'header', conversationId, time: time.toISOString(), continued: !!existing, labels: this.opts.labels, app: { name, version, commit } };
+      const header = {
+        type: 'header',
+        conversationId,
+        time: time.toISOString(),
+        continued: !!existing,
+        labels: this.opts.labels,
+        app: { name, version, commit }
+      };
       await this.append(file, redact(JSON.stringify(header)));
     } catch (e) {
       throw Object.assign(e as Error, { learningFile: file });
@@ -309,7 +333,11 @@ export class LearningRecorder implements ChatRecorder {
   private fail(e: unknown, key: string) {
     if (this.warned.has(key)) return;
     this.warned.add(key);
-    this.report(e instanceof RefusedFolder ? e.message : `Learning mode could not write to ${key}: ${(e as Error)?.message ?? e}. Chats go on unrecorded where it cannot write.`);
+    this.report(
+      e instanceof RefusedFolder
+        ? e.message
+        : `Learning mode could not write to ${key}: ${(e as Error)?.message ?? e}. Chats go on unrecorded where it cannot write.`
+    );
   }
 
   private report(message: string) {

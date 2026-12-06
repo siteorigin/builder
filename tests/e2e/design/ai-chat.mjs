@@ -64,7 +64,14 @@ async function shot(state, check, { themes = THEMES, full = false, optional = fa
     await win.mouse.move(700, 450);
     await pause(150);
     // A busy machine can take a moment to settle what the last event pushed: wait for it, then refuse if it never came.
-    const visible = await win.locator(check).first().waitFor({ state: 'visible', timeout: 6000 }).then(() => true, () => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .waitFor({ state: 'visible', timeout: 6000 })
+      .then(
+        () => true,
+        () => false
+      );
     // The run strip and a waiting question are pushed through several events; on a loaded machine one can be missed.
     // Those states are marked optional: skipped, never written, and listed at the end.
     if (!visible && optional) {
@@ -89,13 +96,17 @@ async function emit(e) {
 }
 
 const openAiTab = async () => {
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await pause(300);
 };
 
 // ---- A project to work in ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -136,15 +147,24 @@ const heroConversation = {
   createdAt: t(50),
   messages: [
     ...turn('Rewrite the home page hero to sound warmer and more confident', home, 'Split hero', {
-      activities: [done('a1', `Reading ${home.title}`), done('a2', 'Inspecting the selected element'), done('a3', 'Updating content'), done('a4', 'Checking the result')],
-      ...result('completed', 'I rewrote the hero so it speaks directly to homeowners. The heading now leads with **what they get**, and the intro is one sentence shorter.', {
-        changes: [
-          { label: `Edited Heading content on ${home.title}`, pageId: home.id },
-          { label: `Edited Intro content on ${home.title}`, pageId: home.id }
-        ],
-        validation: ['Project structure, links and references are valid.', 'All components build without errors.'],
-        canUndo: true
-      })
+      activities: [
+        done('a1', `Reading ${home.title}`),
+        done('a2', 'Inspecting the selected element'),
+        done('a3', 'Updating content'),
+        done('a4', 'Checking the result')
+      ],
+      ...result(
+        'completed',
+        'I rewrote the hero so it speaks directly to homeowners. The heading now leads with **what they get**, and the intro is one sentence shorter.',
+        {
+          changes: [
+            { label: `Edited Heading content on ${home.title}`, pageId: home.id },
+            { label: `Edited Intro content on ${home.title}`, pageId: home.id }
+          ],
+          validation: ['Project structure, links and references are valid.', 'All components build without errors.'],
+          canUndo: true
+        }
+      )
     }),
     ...turn('Make the button say “Book a consultation” instead', home, 'Button', {
       activities: [done('a5', 'Inspecting the selected element'), done('a6', 'Updating content'), done('a7', 'Checking the result')],
@@ -155,23 +175,43 @@ const heroConversation = {
       })
     }),
     ...turn('Add a Services page with three service cards and link it from the header', home, null, {
-      activities: [done('a8', 'Reading the project'), done('a9', 'Looking for card components'), done('a10', 'Adding Services page'), done('a11', 'Adding sections'), done('a12', 'Updating shared navigation'), done('a13', 'Checking Services at phone width'), done('a14', 'Checking the result')],
-      ...result('completed', 'I added a **Services** page with a card grid for interior styling, renovation planning and colour consultations, and linked it from the header after About.', {
-        changes: [
-          { label: 'Added page “Services” (/services)', pageId: about.id },
-          { label: 'Added Card grid to Services', pageId: about.id },
-          // A shared header change links to the header, as the report gives it one.
-          { label: 'Updated the shared header navigation', owner: { kind: 'shell', id: 'header' }, nodeId: 'n_header' }
-        ],
-        validation: ['Fits the screen at phone width.', 'Content is wider than the screen at tablet width.', 'Project structure, links and references are valid.', 'All components build without errors.'],
-        canUndo: true
-      })
+      activities: [
+        done('a8', 'Reading the project'),
+        done('a9', 'Looking for card components'),
+        done('a10', 'Adding Services page'),
+        done('a11', 'Adding sections'),
+        done('a12', 'Updating shared navigation'),
+        done('a13', 'Checking Services at phone width'),
+        done('a14', 'Checking the result')
+      ],
+      ...result(
+        'completed',
+        'I added a **Services** page with a card grid for interior styling, renovation planning and colour consultations, and linked it from the header after About.',
+        {
+          changes: [
+            { label: 'Added page “Services” (/services)', pageId: about.id },
+            { label: 'Added Card grid to Services', pageId: about.id },
+            // A shared header change links to the header, as the report gives it one.
+            { label: 'Updated the shared header navigation', owner: { kind: 'shell', id: 'header' }, nodeId: 'n_header' }
+          ],
+          validation: [
+            'Fits the screen at phone width.',
+            'Content is wider than the screen at tablet width.',
+            'Project structure, links and references are valid.',
+            'All components build without errors.'
+          ],
+          canUndo: true
+        }
+      )
     }),
     ...turn('Does the About page need anything else before launch?', about, null, {
       activities: [done('a15', `Reading ${about.title}`)],
       // Advice, as a model really writes it: the prompt asks for plain sentences, but advice often comes back as two
       // short paragraphs and a list, with bold. The panel has to read well either way.
-      ...result('no-changes', 'It’s in good shape for launch. The story is clear, the team section feels personal, and every link works.\n\nTwo things I’d still consider:\n\n- Add one line about your **service area**, so visitors outside Auckland know whether you’ll travel.\n- Swap the second team photo (`team-2.jpg`) for one taken on site; it’s the only studio shot on the page.\n\nI haven’t changed anything. Ask me to make either change.')
+      ...result(
+        'no-changes',
+        'It’s in good shape for launch. The story is clear, the team section feels personal, and every link works.\n\nTwo things I’d still consider:\n\n- Add one line about your **service area**, so visitors outside Auckland know whether you’ll travel.\n- Swap the second team photo (`team-2.jpg`) for one taken on site; it’s the only studio shot on the page.\n\nI haven’t changed anything. Ask me to make either change.'
+      )
     })
   ]
 };
@@ -182,9 +222,19 @@ const troubleConversation = {
   createdAt: t(20),
   messages: [
     ...turn('Add an FAQ section to the Contact page', contact, null, {
-      activities: [done('b1', `Reading ${contact.title}`), done('b2', 'Adding sections'), { id: 'b3', label: 'Checking the result', status: 'error', detail: 'FaqList.svelte: Unexpected token at line 14.' }, done('b4', 'Fixing a problem'), { id: 'b5', label: 'Checking the result', status: 'error', detail: 'FaqList.svelte: Unexpected token at line 14.' }],
+      activities: [
+        done('b1', `Reading ${contact.title}`),
+        done('b2', 'Adding sections'),
+        { id: 'b3', label: 'Checking the result', status: 'error', detail: 'FaqList.svelte: Unexpected token at line 14.' },
+        done('b4', 'Fixing a problem'),
+        { id: 'b5', label: 'Checking the result', status: 'error', detail: 'FaqList.svelte: Unexpected token at line 14.' }
+      ],
       // A rolled-back run reports no changes: the project is back to how it was.
-      ...result('failed', 'The changes introduced errors that could not be repaired. The project was restored to how it was before this request.', { error: 'FaqList.svelte: Unexpected token at line 14.' })
+      ...result(
+        'failed',
+        'The changes introduced errors that could not be repaired. The project was restored to how it was before this request.',
+        { error: 'FaqList.svelte: Unexpected token at line 14.' }
+      )
     }),
     ...turn('Try again with a simpler accordion', contact, null, {
       activities: [done('b6', `Reading ${contact.title}`), { id: 'b7', label: 'Adding sections', status: 'error' }],
@@ -192,11 +242,15 @@ const troubleConversation = {
     }),
     ...turn('Add the FAQ as plain headings and paragraphs', contact, 'Contact form', {
       activities: [done('b8', 'Inspecting the selected element'), done('b9', 'Adding sections')],
-      ...result('conflicted', 'I added the questions under the form. A file was changed outside the app, so the AI changes were kept for you to review.', {
-        changes: [{ label: `Added Text to ${contact.title}`, pageId: contact.id }],
-        error: 'conflict',
-        canUndo: false
-      })
+      ...result(
+        'conflicted',
+        'I added the questions under the form. A file was changed outside the app, so the AI changes were kept for you to review.',
+        {
+          changes: [{ label: `Added Text to ${contact.title}`, pageId: contact.id }],
+          error: 'conflict',
+          canUndo: false
+        }
+      )
     })
   ]
 };
@@ -227,18 +281,29 @@ const partialConversation = {
   title: 'Build out a Pricing page and link it everywhere',
   createdAt: t(16),
   messages: turn('Build out a Pricing page with three plans and link it from the header and footer', home, null, {
-    activities: [done('p1', 'Reading the project'), done('p2', 'Adding Pricing page'), done('p3', 'Adding sections'), done('p4', 'Updating shared navigation'), { id: 'p5', label: 'Checking Pricing at phone width', status: 'error', detail: 'Content is wider than the screen.' }, done('p6', 'Checking the result')],
-    ...result('partial', 'I added the **Pricing** page with three plans and linked it from the header. I ran out of steps before linking it from the footer.', {
-      changes: [
-        { label: 'Added page “Pricing” (/pricing)', pageId: about.id },
-        { label: 'Added Plan cards to Pricing', pageId: about.id },
-        { label: 'Updated the shared header navigation', owner: { kind: 'shell', id: 'header' }, nodeId: 'n_header' }
-      ],
-      validation: partialChecks.map((c) => c.text),
-      checks: partialChecks,
-      incomplete: true,
-      canUndo: true
-    })
+    activities: [
+      done('p1', 'Reading the project'),
+      done('p2', 'Adding Pricing page'),
+      done('p3', 'Adding sections'),
+      done('p4', 'Updating shared navigation'),
+      { id: 'p5', label: 'Checking Pricing at phone width', status: 'error', detail: 'Content is wider than the screen.' },
+      done('p6', 'Checking the result')
+    ],
+    ...result(
+      'partial',
+      'I added the **Pricing** page with three plans and linked it from the header. I ran out of steps before linking it from the footer.',
+      {
+        changes: [
+          { label: 'Added page “Pricing” (/pricing)', pageId: about.id },
+          { label: 'Added Plan cards to Pricing', pageId: about.id },
+          { label: 'Updated the shared header navigation', owner: { kind: 'shell', id: 'header' }, nodeId: 'n_header' }
+        ],
+        validation: partialChecks.map((c) => c.text),
+        checks: partialChecks,
+        incomplete: true,
+        canUndo: true
+      }
+    )
   })
 };
 n = 40;
@@ -249,10 +314,19 @@ const askConversation = {
   createdAt: t(12),
   messages: turn('Where do I change the phone number in the footer?', home, null, {
     activities: [done('q1', 'Reading the shared footer')],
-    ...result('no-changes', 'The phone number is in the shared **footer**, under Contact details, so changing it there updates every page at once. It currently reads “09 555 0142”.', {
-      ask: true,
-      locations: [{ destination: { kind: 'prop', owner: { kind: 'shell', id: 'footer' }, nodeId: 'n_footer_contact', prop: 'phone' }, path: ['Footer', 'Contact details', 'Phone number'] }]
-    })
+    ...result(
+      'no-changes',
+      'The phone number is in the shared **footer**, under Contact details, so changing it there updates every page at once. It currently reads “09 555 0142”.',
+      {
+        ask: true,
+        locations: [
+          {
+            destination: { kind: 'prop', owner: { kind: 'shell', id: 'footer' }, nodeId: 'n_footer_contact', prop: 'phone' },
+            path: ['Footer', 'Contact details', 'Phone number']
+          }
+        ]
+      }
+    )
   }).map((m) => (m.role === 'user' ? { ...m, context: { ...m.context, mode: 'ask' } } : m))
 };
 n = 50;
@@ -275,10 +349,21 @@ const longConversation = {
   createdAt: t(8),
   messages: longTurns.flatMap(([ask, change], i) =>
     turn(ask, home, i % 3 === 0 ? 'Section' : null, {
-      activities: [done(`z${i}a`, `Reading ${home.title}`), ...(change ? [done(`z${i}b`, 'Updating content')] : []), done(`z${i}c`, 'Checking the result')],
+      activities: [
+        done(`z${i}a`, `Reading ${home.title}`),
+        ...(change ? [done(`z${i}b`, 'Updating content')] : []),
+        done(`z${i}c`, 'Checking the result')
+      ],
       ...(change
-        ? result('completed', `Done. ${change} on ${home.title}, and everything else is as it was.`, { changes: [{ label: `${change} on ${home.title}`, pageId: home.id }], validation: ['Project structure, links and references are valid.', 'All components build without errors.'], canUndo: true })
-        : result('no-changes', 'Home fits at phone width: nothing scrolls sideways and every section stacks cleanly. The one tight spot is the hero heading, “Calm, considered interiors for real family homes”, which wraps to three lines at 390px. Shortening it, or reducing its size on phones, would keep the photo in view.'))
+        ? result('completed', `Done. ${change} on ${home.title}, and everything else is as it was.`, {
+            changes: [{ label: `${change} on ${home.title}`, pageId: home.id }],
+            validation: ['Project structure, links and references are valid.', 'All components build without errors.'],
+            canUndo: true
+          })
+        : result(
+            'no-changes',
+            'Home fits at phone width: nothing scrolls sideways and every section stacks cleanly. The one tight spot is the hero heading, “Calm, considered interiors for real family homes”, which wraps to three lines at 390px. Shortening it, or reducing its size on phones, would keep the photo in view.'
+          ))
     })
   )
 };
@@ -298,30 +383,70 @@ const followupConversation = {
   createdAt: t(2),
   messages: [
     ...turn('Can you make that button not solid green?', contact, 'Header', {
-      activities: [done('f1', 'Reading the shared header'), done('f2', 'Inspecting the selected element'), done('f3', 'Waiting for your answer')],
-      questions: [{ id: 'q_seedfill', text: 'This header doesn’t let me remove the green fill from the “Book a call 🔔” button. Would you like me to turn it into a regular navigation link in the shared header instead?', choices: ['Turn it into a navigation link', 'Keep the button as-is'], answered: 'Keep the button as-is' }],
+      activities: [
+        done('f1', 'Reading the shared header'),
+        done('f2', 'Inspecting the selected element'),
+        done('f3', 'Waiting for your answer')
+      ],
+      questions: [
+        {
+          id: 'q_seedfill',
+          text: 'This header doesn’t let me remove the green fill from the “Book a call 🔔” button. Would you like me to turn it into a regular navigation link in the shared header instead?',
+          choices: ['Turn it into a navigation link', 'Keep the button as-is'],
+          answered: 'Keep the button as-is'
+        }
+      ],
       ...result('no-changes', 'I left the “Book a call 🔔” button as it is.')
     }),
     ...turn('Okay, wait. Rather a nav link then.', contact, 'Header', {
-      activities: [done('f4', 'Reading the shared header'), done('f5', 'Updating shared navigation'), done('f6', 'Checking Contact at phone width'), done('f7', 'Checking Contact at tablet width'), done('f8', 'Checking the result')],
-      ...result('completed', 'I replaced the solid green “Book a call 🔔” button with a regular link in the shared header. It still goes to the Contact page.', {
-        changes: [{ label: 'Changed the navigation, action label and action link of the shared header', owner: { kind: 'shell', id: 'header' }, nodeId: 'n_header' }],
-        validation: followupChecks.map((c) => c.text),
-        checks: followupChecks,
-        canUndo: true
-      })
+      activities: [
+        done('f4', 'Reading the shared header'),
+        done('f5', 'Updating shared navigation'),
+        done('f6', 'Checking Contact at phone width'),
+        done('f7', 'Checking Contact at tablet width'),
+        done('f8', 'Checking the result')
+      ],
+      ...result(
+        'completed',
+        'I replaced the solid green “Book a call 🔔” button with a regular link in the shared header. It still goes to the Contact page.',
+        {
+          changes: [
+            {
+              label: 'Changed the navigation, action label and action link of the shared header',
+              owner: { kind: 'shell', id: 'header' },
+              nodeId: 'n_header'
+            }
+          ],
+          validation: followupChecks.map((c) => c.text),
+          checks: followupChecks,
+          canUndo: true
+        }
+      )
     }),
     ...turn('No wait, I want an outline link.', contact, 'Header', {
-      activities: [done('f9', 'Reading the shared header'), done('f10', 'Inspecting the selected element'), done('f11', 'Looking for button styles')],
-      ...result('no-changes', 'I left “Book a call 🔔” as a regular link to Contact. This header supports plain links and a solid button, but it doesn’t offer an outline style.')
+      activities: [
+        done('f9', 'Reading the shared header'),
+        done('f10', 'Inspecting the selected element'),
+        done('f11', 'Looking for button styles')
+      ],
+      ...result(
+        'no-changes',
+        'I left “Book a call 🔔” as a regular link to Contact. This header supports plain links and a solid button, but it doesn’t offer an outline style.'
+      )
     }),
     ...turn('Sorry an outline button.', contact, 'Header', {
       activities: [done('f12', 'Inspecting the selected element')],
-      ...result('no-changes', 'This header only supports a solid button, not an outline button. I left “Book a call 🔔” as a regular link to Contact.')
+      ...result(
+        'no-changes',
+        'This header only supports a solid button, not an outline button. I left “Book a call 🔔” as a regular link to Contact.'
+      )
     }),
     ...turn('Why is that?', contact, 'Header', {
       activities: [done('f13', 'Reading the shared header')],
-      ...result('no-changes', 'The theme’s Header has two built-in styles: plain navigation links and a solid action button. The editor lets me change the button’s label and destination, but it doesn’t expose controls for its fill or border, so I can’t make it an outline button in this header.\n\nIf an outline button matters, I can copy the Header into your project as its own component, where its button style can be changed. That changes the header on every page, so I’d ask before doing it.')
+      ...result(
+        'no-changes',
+        'The theme’s Header has two built-in styles: plain navigation links and a solid action button. The editor lets me change the button’s label and destination, but it doesn’t expose controls for its fill or border, so I can’t make it an outline button in this header.\n\nIf an outline button matters, I can copy the Header into your project as its own component, where its button style can be changed. That changes the header on every page, so I’d ask before doing it.'
+      )
     })
   ]
 };
@@ -330,8 +455,19 @@ const followupConversation = {
 heroConversation.messages.forEach((m, i) => (m.time = t(240 + i)));
 const chatDir = join(projectDir, '.siteorigin', 'sessions', 'chat');
 mkdirSync(chatDir, { recursive: true });
-for (const c of [heroConversation, troubleConversation, colourConversation, partialConversation, askConversation, longConversation, followupConversation]) writeFileSync(join(chatDir, `${c.id}.json`), JSON.stringify(c));
-const libraryImages = Object.values(snap.state.assets.assets).filter((a) => a.kind === 'image').slice(0, 3);
+for (const c of [
+  heroConversation,
+  troubleConversation,
+  colourConversation,
+  partialConversation,
+  askConversation,
+  longConversation,
+  followupConversation
+])
+  writeFileSync(join(chatDir, `${c.id}.json`), JSON.stringify(c));
+const libraryImages = Object.values(snap.state.assets.assets)
+  .filter((a) => a.kind === 'image')
+  .slice(0, 3);
 if (libraryImages.length < 3) throw new Error('the sample project has fewer than three images to attach and offer');
 
 /** Open a seeded conversation from the history menu. */
@@ -345,8 +481,16 @@ async function openConversation(title) {
 /** Tell the renderer this run is the newest step in undo history, through the channel the project reports on. */
 async function markUndoable(undoRunId) {
   const s = await win.evaluate(() => window.builder.project.snapshot());
-  const history = { ...s.history, canUndo: true, entries: [...s.history.entries, { id: 'h_seedundo', label: 'AI edit', source: 'ai', time: t(59), applied: true, runId: undoRunId }] };
-  await app.evaluate(({ BrowserWindow }, next) => BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: next.revision, snapshot: next }), { ...s, history });
+  const history = {
+    ...s.history,
+    canUndo: true,
+    entries: [...s.history.entries, { id: 'h_seedundo', label: 'AI edit', source: 'ai', time: t(59), applied: true, runId: undoRunId }]
+  };
+  await app.evaluate(
+    ({ BrowserWindow }, next) =>
+      BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: next.revision, snapshot: next }),
+    { ...s, history }
+  );
   await pause(250);
 }
 
@@ -398,7 +542,9 @@ await win.locator('.chat-log').evaluate((el) => (el.scrollTop = 0));
 await pause(200);
 await shot('conversation-problems', '.chat-log .result-card.failed');
 // The stopped turn between the failed one and the one kept for review.
-await win.locator('.chat-log .msg-user', { hasText: 'Try again with a simpler accordion' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+await win
+  .locator('.chat-log .msg-user', { hasText: 'Try again with a simpler accordion' })
+  .evaluate((el) => el.scrollIntoView({ block: 'start' }));
 await pause(250);
 await shot('problems-stopped', '.chat-log .result-card.cancelled');
 
@@ -488,7 +634,9 @@ await shot('ready-narrow', '.chat-empty .suggestion');
 await setDockWidth(340);
 const ta = win.getByRole('textbox', { name: 'Message' });
 await ta.click();
-await ta.pressSequentially('Make this heading shorter and more confident, and keep the line about family-run. Use sentence case.', { delay: 0 });
+await ta.pressSequentially('Make this heading shorter and more confident, and keep the line about family-run. Use sentence case.', {
+  delay: 0
+});
 await pause(300);
 await shot('draft', '.chat textarea:focus');
 await ta.fill('');
@@ -524,7 +672,14 @@ await openAiTab();
 // shows a run's messages only in the conversation they are tagged with.
 const convId = (await win.evaluate(() => window.builder.ai.conversations())).active.id;
 const runId = 'r_live';
-const liveUser = { id: 'm_lu', role: 'user', text: 'Make the hero heading shorter and more confident', time: t(58), context: ctx(home, 'Heading'), runId };
+const liveUser = {
+  id: 'm_lu',
+  role: 'user',
+  text: 'Make the hero heading shorter and more confident',
+  time: t(58),
+  context: ctx(home, 'Heading'),
+  runId
+};
 // A run records the model it went to when it starts, so the composer has no reason to warn about a switch.
 const liveAi = { id: 'm_la', role: 'assistant', text: '', time: t(58), runId, model: MODEL, activities: [] };
 await emit({ runId, conversationId: convId, kind: 'status', status: 'preparing' });
@@ -534,15 +689,47 @@ await pause(300);
 await shot('thinking', '.chat-log >> text=Make the hero heading shorter');
 
 await emit({ runId, conversationId: convId, kind: 'status', status: 'running' });
-await emit({ runId, conversationId: convId, kind: 'message', message: { ...liveAi, activities: [done('l1', `Reading ${home.title}`), done('l2', 'Inspecting the selected element'), { id: 'l3', label: 'Updating content', status: 'running' }] } });
-await emit({ runId, conversationId: convId, kind: 'text', text: 'The heading “Calm, considered interiors for real family homes” runs to three lines on phones. I’ll tighten it to one clear promise and keep' });
+await emit({
+  runId,
+  conversationId: convId,
+  kind: 'message',
+  message: {
+    ...liveAi,
+    activities: [
+      done('l1', `Reading ${home.title}`),
+      done('l2', 'Inspecting the selected element'),
+      { id: 'l3', label: 'Updating content', status: 'running' }
+    ]
+  }
+});
+await emit({
+  runId,
+  conversationId: convId,
+  kind: 'text',
+  text: 'The heading “Calm, considered interiors for real family homes” runs to three lines on phones. I’ll tighten it to one clear promise and keep'
+});
 await pause(300);
 // The step under way is named in the run strip; the log keeps the steps already taken.
 await shot('working', '.run-strip >> text=Updating content', { optional: true });
 
 // Later phases of the same run, with enough steps to fold the earlier ones.
 await emit({ runId, conversationId: convId, kind: 'status', status: 'validating' });
-await emit({ runId, conversationId: convId, kind: 'message', message: { ...liveAi, activities: [done('l1', `Reading ${home.title}`), done('l2', 'Inspecting the selected element'), done('l3', 'Updating content'), done('l5', 'Checking Home at phone width'), done('l6', 'Checking Home at tablet width'), { id: 'l7', label: 'Checking the result', status: 'running' }] } });
+await emit({
+  runId,
+  conversationId: convId,
+  kind: 'message',
+  message: {
+    ...liveAi,
+    activities: [
+      done('l1', `Reading ${home.title}`),
+      done('l2', 'Inspecting the selected element'),
+      done('l3', 'Updating content'),
+      done('l5', 'Checking Home at phone width'),
+      done('l6', 'Checking Home at tablet width'),
+      { id: 'l7', label: 'Checking the result', status: 'running' }
+    ]
+  }
+});
 await pause(300);
 await shot('checking', '.run-strip >> text=Checking the result', { optional: true });
 await emit({ runId, conversationId: convId, kind: 'status', status: 'stopping' });
@@ -557,8 +744,19 @@ await emit({
   message: {
     ...liveAi,
     text: '',
-    activities: [done('l1', `Reading ${home.title}`), done('l2', 'Inspecting the selected element'), { id: 'l4', label: 'Waiting for your answer', status: 'running' }],
-    questions: [{ id: 'q_seedwiden', text: 'The shorter heading reads better without the small line above it. Can I change things outside the heading?', choices: ['Yes, allow changes across the whole site', 'No, only change the selection'], widen: true }]
+    activities: [
+      done('l1', `Reading ${home.title}`),
+      done('l2', 'Inspecting the selected element'),
+      { id: 'l4', label: 'Waiting for your answer', status: 'running' }
+    ],
+    questions: [
+      {
+        id: 'q_seedwiden',
+        text: 'The shorter heading reads better without the small line above it. Can I change things outside the heading?',
+        choices: ['Yes, allow changes across the whole site', 'No, only change the selection'],
+        widen: true
+      }
+    ]
   }
 });
 await pause(300);
@@ -577,8 +775,19 @@ await emit({
   message: {
     ...liveAi,
     text: '',
-    activities: [done('l1', `Reading ${home.title}`), done('l2', 'Inspecting the selected element'), { id: 'l4', label: 'Waiting for your answer', status: 'running' }],
-    questions: [{ id: 'q_seedimage', text: 'Which photo should lead the hero?', choices: ['Keep the current photo'], images: libraryImages.map((a) => ({ assetId: a.id, name: a.name })) }]
+    activities: [
+      done('l1', `Reading ${home.title}`),
+      done('l2', 'Inspecting the selected element'),
+      { id: 'l4', label: 'Waiting for your answer', status: 'running' }
+    ],
+    questions: [
+      {
+        id: 'q_seedimage',
+        text: 'Which photo should lead the hero?',
+        choices: ['Keep the current photo'],
+        images: libraryImages.map((a) => ({ assetId: a.id, name: a.name }))
+      }
+    ]
   }
 });
 await pause(400);
@@ -592,8 +801,23 @@ await emit({
     ...liveAi,
     text: '',
     activities: [done('l1', `Reading ${home.title}`), done('l2', 'Inspecting the selected element')],
-    questions: [{ id: 'q_seedwiden', text: 'The shorter heading reads better without the small line above it. Can I change things outside the heading?', choices: ['Yes, allow changes across the whole site', 'No, only change the selection'], widen: true, answered: 'Yes, allow changes across the whole site' }],
-    result: { status: 'failed', summary: 'The AI provider rejected the API key. Update it in Settings.', changes: [], validation: [], canUndo: false, error: 'Incorrect API key provided.' }
+    questions: [
+      {
+        id: 'q_seedwiden',
+        text: 'The shorter heading reads better without the small line above it. Can I change things outside the heading?',
+        choices: ['Yes, allow changes across the whole site', 'No, only change the selection'],
+        widen: true,
+        answered: 'Yes, allow changes across the whole site'
+      }
+    ],
+    result: {
+      status: 'failed',
+      summary: 'The AI provider rejected the API key. Update it in Settings.',
+      changes: [],
+      validation: [],
+      canUndo: false,
+      error: 'Incorrect API key provided.'
+    }
   }
 });
 await emit({ runId, conversationId: convId, kind: 'status', status: 'failed' });

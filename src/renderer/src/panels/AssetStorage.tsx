@@ -22,7 +22,10 @@ export function useProjectStorage(): { info: StorageInfo | null; refresh: () => 
   // Saving or deleting a version changes what versions take without touching the documents.
   const versions = useStore((s) => `${s.snapshot?.versions?.list.length ?? 0}:${s.snapshot?.versions?.bytes ?? 0}`);
   // What else can change the figures or whether space can be freed: the AI, conflicts, the lock, files found missing.
-  const busy = useStore((s) => `${!!s.snapshot?.aiBusy}:${s.snapshot?.conflicts.length ?? 0}:${!!s.snapshot?.readOnly}:${JSON.stringify(s.snapshot?.missingAssets ?? [])}`);
+  const busy = useStore(
+    (s) =>
+      `${!!s.snapshot?.aiBusy}:${s.snapshot?.conflicts.length ?? 0}:${!!s.snapshot?.readOnly}:${JSON.stringify(s.snapshot?.missingAssets ?? [])}`
+  );
   const [got, setGot] = useState<{ opening: string; info: StorageInfo } | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -52,7 +55,11 @@ const partOf = (part: number, whole: number, say: (n: number) => string) => (par
 let breakdownOpen = false;
 
 /** Where focus goes when the button that opened Free up space is gone: the footer's toggle, or Add when the footer went too. */
-const focusStorageFooter = () => (document.querySelector<HTMLElement>('[data-testid="asset-storage"] .asset-storage-toggle') ?? document.querySelector<HTMLElement>('.side-panel-view:not([hidden]) .asset-add'))?.focus();
+const focusStorageFooter = () =>
+  (
+    document.querySelector<HTMLElement>('[data-testid="asset-storage"] .asset-storage-toggle') ??
+    document.querySelector<HTMLElement>('.side-panel-view:not([hidden]) .asset-add')
+  )?.focus();
 
 /**
  * The footer of the Assets panel, under every tab: its heading is the total, and a disclosure for the breakdown: what
@@ -72,7 +79,13 @@ export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: ()
     <section className="asset-storage" aria-labelledby="asset-storage-title" data-testid="asset-storage">
       <div className="asset-storage-head">
         <h4 id="asset-storage-title">
-          <button type="button" className="asset-storage-toggle" aria-expanded={shown} aria-controls="asset-storage-details" onClick={() => setOpen(!shown)}>
+          <button
+            type="button"
+            className="asset-storage-toggle"
+            aria-expanded={shown}
+            aria-controls="asset-storage-details"
+            onClick={() => setOpen(!shown)}
+          >
             <DisclosureMark />
             Storage <span className="asset-storage-total">{formatBytes(total)}</span>
           </button>
@@ -103,7 +116,8 @@ export function StorageSummary({ info, onFree }: { info: StorageInfo; onFree: ()
             <div>
               <dt>Versions</dt>
               <dd>
-                {info.versions.count > 0 ? plural(info.versions.count, 'version', 'versions') : 'Version history'} · {formatBytes(info.versions.bytes)}
+                {info.versions.count > 0 ? plural(info.versions.count, 'version', 'versions') : 'Version history'} ·{' '}
+                {formatBytes(info.versions.bytes)}
               </dd>
             </div>
           )}
@@ -151,10 +165,28 @@ function consequence(plan: ReclaimPlan, total: number): string {
   const undo = plan.undo.length;
   const redo = plan.redo.length;
   const lost = [
-    !undo ? '' : plan.keptUndo ? (undo === 1 ? 'your oldest Undo step' : `your ${undo} oldest Undo steps`) : undo === 1 ? 'your only Undo step' : `all ${undo} Undo steps`,
-    !redo ? '' : plan.keptRedo ? (redo === 1 ? 'the furthest Redo step' : `the ${redo} furthest Redo steps`) : redo === 1 ? 'your only Redo step' : `all ${redo} Redo steps`
+    !undo
+      ? ''
+      : plan.keptUndo
+        ? undo === 1
+          ? 'your oldest Undo step'
+          : `your ${undo} oldest Undo steps`
+        : undo === 1
+          ? 'your only Undo step'
+          : `all ${undo} Undo steps`,
+    !redo
+      ? ''
+      : plan.keptRedo
+        ? redo === 1
+          ? 'the furthest Redo step'
+          : `the ${redo} furthest Redo steps`
+        : redo === 1
+          ? 'your only Redo step'
+          : `all ${redo} Redo steps`
   ].filter(Boolean);
-  const what = plan.files.files ? `permanently deletes ${files(plan.files.files)} already removed from Assets` : 'permanently trims Undo history';
+  const what = plan.files.files
+    ? `permanently deletes ${files(plan.files.files)} already removed from Assets`
+    : 'permanently trims Undo history';
   return `Freeing ${formatBytes(total)} ${what}.${lost.length ? ` You’ll also lose ${lost.join(' and ')}.` : ''}`;
 }
 
@@ -218,7 +250,11 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
       // When freeing empties the footer too (nothing else in Assets or saved), focus goes straight to Add.
       close(true, !shown.media.files && !shown.versions.count && plan.files.files === shown.kept.files);
     } else {
-      setError(r ? { text: r.message ?? 'The space could not be freed.', refused: true } : { text: 'Whether the space was freed couldn’t be confirmed. Check the new figures before trying again.', refused: false });
+      setError(
+        r
+          ? { text: r.message ?? 'The space could not be freed.', refused: true }
+          : { text: 'Whether the space was freed couldn’t be confirmed. Check the new figures before trying again.', refused: false }
+      );
       if (!r) setChecking(true);
       refresh();
       // Free was focused and went disabled while it worked: focus goes back to the safe choice.
@@ -229,11 +265,19 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
   const showNew = () => {
     setShown(info);
     setError(null);
-    setSaid(info.reclaim ? `The new figures are shown. Freeing now frees ${formatBytes(info.reclaim.files.bytes + info.reclaim.historyBytes)}.` : 'The new figures are shown. There are no removed files to delete now.');
+    setSaid(
+      info.reclaim
+        ? `The new figures are shown. Freeing now frees ${formatBytes(info.reclaim.files.bytes + info.reclaim.historyBytes)}.`
+        : 'The new figures are shown. There are no removed files to delete now.'
+    );
     requestAnimationFrame(() => safe.current?.focus());
   };
   const keptFiles = plan ? partOf(plan.files.files, shown.kept.files, files) : '';
-  const keptBytes = plan ? (plan.files.bytes !== shown.kept.bytes ? `${formatBytes(plan.files.bytes)} of ${formatBytes(shown.kept.bytes)}` : formatBytes(shown.kept.bytes)) : '';
+  const keptBytes = plan
+    ? plan.files.bytes !== shown.kept.bytes
+      ? `${formatBytes(plan.files.bytes)} of ${formatBytes(shown.kept.bytes)}`
+      : formatBytes(shown.kept.bytes)
+    : '';
   const steps = plan ? plan.undo.length + plan.redo.length : 0;
   return (
     <Modal
@@ -262,8 +306,13 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
             <button ref={safe} className="btn" data-autofocus onClick={() => close()} disabled={busy}>
               Cancel
             </button>
-            <button className="btn btn-danger-fill" onClick={() => void free()} disabled={busy || checking || !plan || changed || !!info.blocked}>
-              {busy ? <Spinner decorative /> : <Trash2 aria-hidden="true" />} {busy ? 'Freeing…' : plan ? `Free ${formatBytes(total)}` : 'Free up space'}
+            <button
+              className="btn btn-danger-fill"
+              onClick={() => void free()}
+              disabled={busy || checking || !plan || changed || !!info.blocked}
+            >
+              {busy ? <Spinner decorative /> : <Trash2 aria-hidden="true" />}{' '}
+              {busy ? 'Freeing…' : plan ? `Free ${formatBytes(total)}` : 'Free up space'}
             </button>
           </>
         ) : (
@@ -281,7 +330,9 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
           {changed && (
             <div className="scope-note info">
               <Info aria-hidden="true" />
-              <span className="grow">The project changed since these figures were worked out. Review the new ones before freeing space.</span>
+              <span className="grow">
+                The project changed since these figures were worked out. Review the new ones before freeing space.
+              </span>
               <button className="link" onClick={showNew} disabled={busy}>
                 Show the new figures
               </button>
@@ -320,7 +371,11 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
                   <tr>
                     <th scope="row">Undo history</th>
                     <td>{partOf(steps, shown.history.steps, (n) => plural(n, 'step', 'steps'))}</td>
-                    <td>{plan.historyBytes !== shown.history.bytes ? `${formatBytes(plan.historyBytes)} of ${formatBytes(shown.history.bytes)}` : formatBytes(shown.history.bytes)}</td>
+                    <td>
+                      {plan.historyBytes !== shown.history.bytes
+                        ? `${formatBytes(plan.historyBytes)} of ${formatBytes(shown.history.bytes)}`
+                        : formatBytes(shown.history.bytes)}
+                    </td>
                   </tr>
                 )}
                 <tr className="storage-total">
@@ -393,7 +448,8 @@ export function FreeSpaceDialog({ info, onClose, refresh }: { info: StorageInfo;
           <div id="free-space-lead" className="storage-nothing">
             <p className="confirm-lead">There are no removed files to delete right now.</p>
             <p className="muted">
-              When you remove an image, font, document, video or recording from Assets, its files are kept so Undo can bring it back. Once there are some, you can delete them here to free space.
+              When you remove an image, font, document, video or recording from Assets, its files are kept so Undo can bring it back. Once
+              there are some, you can delete them here to free space.
               {shown.versions.count > 0 &&
                 (shown.versions.bytes - (shown.versions.historyBytes ?? 0) > 0
                   ? ` Saved versions take ${formatBytes(shown.versions.bytes)}; delete the ones you no longer need in History.`

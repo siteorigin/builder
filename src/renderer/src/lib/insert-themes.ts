@@ -67,11 +67,14 @@ export function settledView(view: ThemeView, packs: ThemePack[], siteThemeId: st
 export function foreignRootRefusal(spec: InsertSpec, plan: { role: InsertRole; at: InsertAt | null }): string | null {
   const { role, at } = plan;
   if (!spec.packId || role !== 'element' || !at || at.parentId) return null;
-  return at.owner.kind === 'page' || at.owner.kind === 'component' ? null : 'A block from another theme goes inside a section or a slot here.';
+  return at.owner.kind === 'page' || at.owner.kind === 'component'
+    ? null
+    : 'A block from another theme goes inside a section or a slot here.';
 }
 
 /** Whether a theme's components show while browsing in `view`. */
-export const viewShows = (view: ThemeView, packId: string, siteThemeId: string): boolean => (view === ALL_VIEW ? true : view === SITE_VIEW ? packId === siteThemeId : packId === view);
+export const viewShows = (view: ThemeView, packId: string, siteThemeId: string): boolean =>
+  view === ALL_VIEW ? true : view === SITE_VIEW ? packId === siteThemeId : packId === view;
 
 /**
  * Each offered theme's sections and blocks, then (when asked for) each variant option on its own, pictured as it
@@ -83,13 +86,17 @@ export function themeComponentItems(state: ProjectState, packs: ThemePack[], sho
   return packs.flatMap((pack) => {
     const own = pack.id === state.site.themeId;
     const theme = { id: pack.id, name: pack.name, own };
-    return pack.components
-      .filter((c) => c.category !== 'shell')
-      .flatMap((c) => componentItems(state, pack, c, theme, showVariants));
+    return pack.components.filter((c) => c.category !== 'shell').flatMap((c) => componentItems(state, pack, c, theme, showVariants));
   });
 }
 
-function componentItems(state: ProjectState, pack: ThemePack, c: ComponentDefinition, theme: ThemeComponentItem['theme'], showVariants: boolean): ThemeComponentItem[] {
+function componentItems(
+  state: ProjectState,
+  pack: ThemePack,
+  c: ComponentDefinition,
+  theme: ThemeComponentItem['theme'],
+  showVariants: boolean
+): ThemeComponentItem[] {
   const shots = pack.previews?.[c.componentId];
   // As it would go in: the project's installed copy decides, once there is one (see catalogueRole).
   const block = catalogueRole(state, c.componentId, theme.own ? undefined : pack.id) === 'element';
@@ -131,6 +138,10 @@ function componentItems(state: ProjectState, pack: ThemePack, c: ComponentDefini
   );
   // The theme's default look, named where its options have names of their own (Page introduction: Soft background).
   const named = axes.map(([, a]) => a.options[a.default]?.label).filter((l): l is string => !!l && l.trim().toLowerCase() !== 'default');
-  const shipped: ThemeComponentItem = { ...base, hay: `${base.hay} theme default ${named.join(' ')}`.toLowerCase().trim(), ...(named.length ? { defaults: named.join(' · ') } : {}) };
+  const shipped: ThemeComponentItem = {
+    ...base,
+    hay: `${base.hay} theme default ${named.join(' ')}`.toLowerCase().trim(),
+    ...(named.length ? { defaults: named.join(' · ') } : {})
+  };
   return [shipped, ...options];
 }

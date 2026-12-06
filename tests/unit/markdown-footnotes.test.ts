@@ -5,7 +5,8 @@ import { emptyReport, htmlToRichText } from '../../src/main/posts-import/html';
 import { markdownRichText } from '../../src/main/sources/richtext';
 import { looksLikeMarkdown, markdownToHtml, pastedMarkdownHtml } from '../../src/shared/markdown-html';
 
-const blocks = (md: string) => htmlToRichText(markdownToHtml(md), { image: () => null, link: (h, t) => linkFromTarget(h, {}, t) }, emptyReport());
+const blocks = (md: string) =>
+  htmlToRichText(markdownToHtml(md), { image: () => null, link: (h, t) => linkFromTarget(h, {}, t) }, emptyReport());
 /** The endnotes' items, as HTML. */
 const items = (html: string) => [...(html.split('<h2>Footnotes</h2>\n<ol>')[1] ?? '').matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1]);
 
@@ -15,13 +16,18 @@ describe('Markdown footnotes', () => {
     const html = markdownToHtml(md);
     expect(html).toContain('<p>The kernel docs[1] say so[2].</p>');
     expect(html).toContain('<h2>Footnotes</h2>');
-    expect(items(html)).toEqual(['See the scheduler chapter.', '<a href="https://docs.kernel.org/scheduler/index.html">https://docs.kernel.org/scheduler/index.html</a>']);
+    expect(items(html)).toEqual([
+      'See the scheduler chapter.',
+      '<a href="https://docs.kernel.org/scheduler/index.html">https://docs.kernel.org/scheduler/index.html</a>'
+    ]);
     expect(html).not.toContain('^');
     expect(html).not.toContain('>^2</a>');
   });
 
   it('links a note that is only an http address too', () => {
-    expect(items(markdownToHtml('A[^a]\n\n[^a]: http://example.com/x  '))).toEqual(['<a href="http://example.com/x">http://example.com/x</a>']);
+    expect(items(markdownToHtml('A[^a]\n\n[^a]: http://example.com/x  '))).toEqual([
+      '<a href="http://example.com/x">http://example.com/x</a>'
+    ]);
   });
 
   it('numbers by first marker, whatever the labels and wherever the notes are defined', () => {
@@ -34,10 +40,14 @@ describe('Markdown footnotes', () => {
   });
 
   it('keeps a note of several paragraphs, a list and code as one item', () => {
-    const md = 'Text[^1] and[^2].\n\n[^1]: First *line*\nrun on lazily.\n\n    Second paragraph.\n\n    - a\n    - b\n\n    ```\n    x < 1\n      y\n    ```\n[^2]:\n    Starts below.\n\nAfter the notes.';
+    const md =
+      'Text[^1] and[^2].\n\n[^1]: First *line*\nrun on lazily.\n\n    Second paragraph.\n\n    - a\n    - b\n\n    ```\n    x < 1\n      y\n    ```\n[^2]:\n    Starts below.\n\nAfter the notes.';
     const html = markdownToHtml(md);
     expect(html).toContain('<p>After the notes.</p>\n<h2>Footnotes</h2>');
-    expect(items(html)).toEqual(['First <em>line</em>\nrun on lazily.<br>Second paragraph.<br>a<br>b<br><code>x &lt; 1</code><br><code>  y</code>', 'Starts below.']);
+    expect(items(html)).toEqual([
+      'First <em>line</em>\nrun on lazily.<br>Second paragraph.<br>a<br>b<br><code>x &lt; 1</code><br><code>  y</code>',
+      'Starts below.'
+    ]);
     const list = blocks(md).at(-1)!;
     expect(list.type).toBe('ol');
     expect('items' in list && list.items.length).toBe(2);
@@ -88,7 +98,9 @@ describe('Markdown footnotes', () => {
     expect(listed).toContain('<pre>[^a]: Inside code.</pre>');
     expect(items(listed)).toEqual(['Actual note.']);
     expect(markdownToHtml('<pre>\n[^n]: sample text\nKeep this line.\n</pre>')).toBe('<pre>\n[^n]: sample text\nKeep this line.\n</pre>');
-    expect(markdownToHtml('Intro.\n\n[^unused]: Note.\n\n    ```\n    sample\n    ```\nBack to the article.')).toBe('<p>Intro.</p>\n<p>Back to the article.</p>');
+    expect(markdownToHtml('Intro.\n\n[^unused]: Note.\n\n    ```\n    sample\n    ```\nBack to the article.')).toBe(
+      '<p>Intro.</p>\n<p>Back to the article.</p>'
+    );
     expect(markdownToHtml('- Item\n  [^n]: note words\n    [r]: https://example.com\n\n[word][r]')).not.toContain('Item[word]');
   });
 
@@ -119,7 +131,8 @@ describe('Markdown footnotes', () => {
   });
 
   it('keeps pictures, quoted ">" in tags, hard breaks, tabs and empty code lines inside one item', () => {
-    const md = 'A[^a] B[^b] C[^c] D[^d]\n\n[^a]: before ![the photo](https://example.com/x.jpg) after.\n[^b]: <div title="a > b">word</div>\n[^c]: first  \n    second\n[^d]:\n    ```\n    a\n\n    \tb\n    ```';
+    const md =
+      'A[^a] B[^b] C[^c] D[^d]\n\n[^a]: before ![the photo](https://example.com/x.jpg) after.\n[^b]: <div title="a > b">word</div>\n[^c]: first  \n    second\n[^d]:\n    ```\n    a\n\n    \tb\n    ```';
     const html = markdownToHtml(md);
     expect(items(html)).toEqual(['before the photo after.', 'word', 'first<br>\nsecond', '<code>a</code><br><br><code>\tb</code>']);
     const list = markdownRichText(md).at(-1)!;
@@ -136,7 +149,10 @@ describe('Markdown footnotes', () => {
   });
 
   it('reads many markers and notes in reasonable time, within the text’s limit', () => {
-    const many = Array.from({ length: 5000 }, (_v, k) => `w[^${k}]`).join(' ') + '\n\n' + Array.from({ length: 5000 }, (_v, k) => `[^${k}]: note ${k}`).join('\n');
+    const many =
+      Array.from({ length: 5000 }, (_v, k) => `w[^${k}]`).join(' ') +
+      '\n\n' +
+      Array.from({ length: 5000 }, (_v, k) => `[^${k}]: note ${k}`).join('\n');
     const start = performance.now();
     expect(items(markdownToHtml(many))).toHaveLength(5000);
     markdownToHtml('[^a]: x\n' + '\n'.repeat(100_000) + 'end');

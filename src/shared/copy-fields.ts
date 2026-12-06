@@ -13,7 +13,8 @@ const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined 
 
 /** Why one schema is not copy a Copy Editor can hold, or null when it is. */
 function copyTypeProblem(schema: PropSchema, what: string): string | null {
-  if (schema.type === 'richtext') return schema.codeForm === 'blocks' ? null : `${what} is rich text the code receives as paragraphs, not blocks.`;
+  if (schema.type === 'richtext')
+    return schema.codeForm === 'blocks' ? null : `${what} is rich text the code receives as paragraphs, not blocks.`;
   return schema.type === 'string' || schema.type === 'image' ? null : `${what} is ${schema.type}, not text, rich text or a picture.`;
 }
 
@@ -25,7 +26,11 @@ export function copyFieldProblem(properties: ComponentDefinition['properties'], 
   if (!schema) return `“${prop.slice(0, 60)}” is not one of the component’s properties.`;
   if (field === undefined) {
     if (schema.type === 'list') return `“${prop}” is a list: name each field of its items as “${prop}.field”.`;
-    if ((ENTRY_QUERY_PROPS as readonly string[]).includes(prop) && Object.values(properties).some((p) => p.type === 'list' && p.feed === 'entries')) return `“${prop}” chooses the entries the component’s list shows.`;
+    if (
+      (ENTRY_QUERY_PROPS as readonly string[]).includes(prop) &&
+      Object.values(properties).some((p) => p.type === 'list' && p.feed === 'entries')
+    )
+      return `“${prop}” chooses the entries the component’s list shows.`;
     return copyTypeProblem(schema, `“${prop}”`);
   }
   if (schema.type !== 'list') return `“${prop}” is not a list, so it has no “${field.slice(0, 60)}” field.`;
@@ -41,7 +46,8 @@ export function copyFieldsProblems(def: Pick<ComponentDefinition, 'kind' | 'prop
   const fields = def.copyFields;
   if (fields === undefined) return [];
   if (def.kind !== 'code') return ['only a code component declares copyFields; a managed design marks its properties copyEditable.'];
-  if (!Array.isArray(fields) || !fields.every((f) => typeof f === 'string')) return ['copyFields must be a list of property names and “list.field” paths.'];
+  if (!Array.isArray(fields) || !fields.every((f) => typeof f === 'string'))
+    return ['copyFields must be a list of property names and “list.field” paths.'];
   const seen = new Set<string>();
   const out: string[] = [];
   for (const path of fields as string[]) {

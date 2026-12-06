@@ -38,7 +38,17 @@ const pageId = (await snapshot()).state.site.homePageId;
 const owner = { kind: 'page', id: pageId };
 const [made] = await apply([{ type: 'component.create', name: 'Pricing switch' }], 'Make a component');
 const defId = made.definitionId;
-await apply([{ type: 'component.setPropSchema', definitionId: defId, prop: 'monthly', schema: { type: 'string', label: 'Monthly label', default: 'Monthly' } }], 'Add Monthly label');
+await apply(
+  [
+    {
+      type: 'component.setPropSchema',
+      definitionId: defId,
+      prop: 'monthly',
+      schema: { type: 'string', label: 'Monthly label', default: 'Monthly' }
+    }
+  ],
+  'Add Monthly label'
+);
 const [first] = await apply([{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: defId }], 'Place it');
 const [second] = await apply([{ type: 'node.insert', owner, parentId: null, index: 1, definitionId: defId }], 'Place it again');
 await apply([{ type: 'instance.setProp', owner, nodeId: second.nodeId, prop: 'monthly', value: '' }], 'Clear the second label');
@@ -56,7 +66,10 @@ await openInspector(win);
 const compSection = inspector.getByRole('button', { name: /^Component\b/ });
 if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
 await win.getByRole('button', { name: 'Edit everywhere…' }).click();
-await win.locator('.modal').getByRole('button', { name: /^(Edit everywhere|Edit design)$/ }).click();
+await win
+  .locator('.modal')
+  .getByRole('button', { name: /^(Edit everywhere|Edit design)$/ })
+  .click();
 await win.locator('.mode-band').waitFor();
 const properties = inspector.locator('.section', { has: win.getByRole('button', { name: /^Properties\b/ }) });
 await properties.waitFor();
@@ -64,9 +77,17 @@ const requiredSwitch = properties.getByRole('switch', { name: 'Monthly label req
 assert.equal(await requiredSwitch.getAttribute('aria-checked'), 'false', 'Monthly label starts optional');
 const revisionBefore = (await snapshot()).revision;
 await requiredSwitch.click();
-await eventually(async () => assert.equal((await snapshot()).state.components[defId].properties.monthly.required, true, 'the schema now requires it'));
+await eventually(async () =>
+  assert.equal((await snapshot()).state.components[defId].properties.monthly.required, true, 'the schema now requires it')
+);
 await eventually(async () => assert.equal(await requiredSwitch.getAttribute('aria-checked'), 'true'));
-await eventually(async () => assert.match(await properties.getByRole('status').innerText(), /One placement is missing Monthly label now/, 'the switch says how many placements are missing it'));
+await eventually(async () =>
+  assert.match(
+    await properties.getByRole('status').innerText(),
+    /One placement is missing Monthly label now/,
+    'the switch says how many placements are missing it'
+  )
+);
 assert.equal((await snapshot()).revision, revisionBefore + 1, 'one change');
 assert.equal((await snapshot()).state.pages[pageId].nodes[second.nodeId].props.monthly, '', 'the empty label stays');
 assert.deepEqual(await errorToasts(), [], 'turning it on is not refused');
@@ -100,20 +121,36 @@ await finding.waitFor();
 assert.equal(await finding.count(), 1, 'only the placement still missing it');
 await finding.getByRole('button', { name: 'Go to field' }).click();
 await win.locator('.modal').waitFor({ state: 'detached' });
-await eventually(async () => assert.equal(await placementRow(second.nodeId).getAttribute('aria-selected'), 'true', 'the placement missing it is selected'));
+await eventually(async () =>
+  assert.equal(await placementRow(second.nodeId).getAttribute('aria-selected'), 'true', 'the placement missing it is selected')
+);
 const missingLabel = inspector.getByLabel('Monthly label, required', { exact: true });
 await eventually(async () => assert.equal(await missingLabel.evaluate((el) => el === document.activeElement), true, 'its field has focus'));
 assert.equal(await missingLabel.inputValue(), '');
-assert.match(await inspector.locator('[data-field="monthly"] .field-error').innerText(), /Required, but empty: it needs some text\./, 'the field says it needs a value');
+assert.match(
+  await inspector.locator('[data-field="monthly"] .field-error').innerText(),
+  /Required, but empty: it needs some text\./,
+  'the field says it needs a value'
+);
 await win.screenshot({ path: join(SHOTS, 'required-3-health.png') });
 
 step('one Undo takes the rule and the finding away');
 // Undo in a text field undoes its typing: the project's Undo is asked for with the field left.
 await missingLabel.evaluate((el) => el.blur());
 await undo();
-await eventually(async () => assert.equal((await snapshot()).state.components[defId].properties.monthly.required, undefined, 'the schema no longer requires it'));
-await eventually(async () => assert.deepEqual((await snapshot()).diagnostics.filter((d) => d.code === 'PROP_REQUIRED_EMPTY'), [], 'nothing is reported'));
-await eventually(async () => assert.equal(await inspector.getByLabel('Monthly label', { exact: true }).count(), 1, 'the field is no longer marked required'));
+await eventually(async () =>
+  assert.equal((await snapshot()).state.components[defId].properties.monthly.required, undefined, 'the schema no longer requires it')
+);
+await eventually(async () =>
+  assert.deepEqual(
+    (await snapshot()).diagnostics.filter((d) => d.code === 'PROP_REQUIRED_EMPTY'),
+    [],
+    'nothing is reported'
+  )
+);
+await eventually(async () =>
+  assert.equal(await inspector.getByLabel('Monthly label', { exact: true }).count(), 1, 'the field is no longer marked required')
+);
 await expectInheritedLabel();
 
 assert.deepEqual(errors, [], 'no page errors');

@@ -50,7 +50,23 @@ export interface HtmlReport {
   ticked: number;
 }
 
-export const emptyReport = (): HtmlReport => ({ scripts: 0, embeds: [], embedLinks: 0, forms: 0, tables: 0, shortcodes: [], galleries: [], galleryOverflow: 0, droppedLinks: 0, raised: 0, struck: 0, ticked: 0, footnotes: 0, lostFootnotes: 0, inPostLinks: 0 });
+export const emptyReport = (): HtmlReport => ({
+  scripts: 0,
+  embeds: [],
+  embedLinks: 0,
+  forms: 0,
+  tables: 0,
+  shortcodes: [],
+  galleries: [],
+  galleryOverflow: 0,
+  droppedLinks: 0,
+  raised: 0,
+  struck: 0,
+  ticked: 0,
+  footnotes: 0,
+  lostFootnotes: 0,
+  inPostLinks: 0
+});
 
 /** A block-editor footnote: its ID, as the text's number names it, and its text as HTML. */
 export interface Footnote {
@@ -165,14 +181,32 @@ function eachPair(text: string, open: RegExp, close: RegExp, fn: (whole: string)
 }
 
 /** Shortcodes WordPress and its common plugins write without a closing tag. */
-export const LONE_SHORTCODES = new Set(['gallery', 'video', 'audio', 'playlist', 'embed', 'contact-form', 'contact-form-7', 'gravityform', 'wpforms', 'ninja_form', 'instagram-feed', 'mc4wp_form']);
+export const LONE_SHORTCODES = new Set([
+  'gallery',
+  'video',
+  'audio',
+  'playlist',
+  'embed',
+  'contact-form',
+  'contact-form-7',
+  'gravityform',
+  'wpforms',
+  'ninja_form',
+  'instagram-feed',
+  'mc4wp_form'
+]);
 
 /**
  * WordPress shortcodes: [caption] around a picture becomes a figure with its caption, [embed] becomes its address, and
  * every other shortcode is removed (the text it wraps stays) and named in the report. A word in square brackets that
  * is no shortcode ("[sic]") stays as written.
  */
-export function readShortcodes(html: string, report: HtmlReport, gallery?: GalleryPictures, budget = { left: MAX_POST_GALLERY_PICTURES }): string {
+export function readShortcodes(
+  html: string,
+  report: HtmlReport,
+  gallery?: GalleryPictures,
+  budget = { left: MAX_POST_GALLERY_PICTURES }
+): string {
   if (!html.includes('[')) return html;
   // Names that close somewhere are shortcodes, as are the usual lone ones and plugin names (with _ or -).
   const closing = new Set([...html.matchAll(/\[\/([a-z][a-z0-9_-]{0,40})\]/gi)].map((m) => m[1].toLowerCase()));
@@ -199,25 +233,30 @@ export function readShortcodes(html: string, report: HtmlReport, gallery?: Galle
   // they say (a description with "[audio]" in it) is read as a shortcode.
   // The [audio] and [video] players read as links, whose closing tags close them and are no shortcode removed.
   const players = { audio: 0, video: 0 };
-  return text.replace(/\[(\/?)([a-z][a-z0-9_-]{0,40})\b((?:[^\]["']|"[^"\][]{0,12000}"|'[^'\][]{0,12000}'){0,12000})\]/gi, (whole, slash: string, name: string, attrs: string) => {
-    const n = name.toLowerCase();
-    if (n === 'gallery' && gallery && !slash) return galleryFigures(attrs, gallery, report, budget);
-    // An [audio] or [video] player becomes a link to each file it plays (#3876), which the import brings with the post.
-    if (n === 'audio' || n === 'video') {
-      if (slash && players[n] > 0) {
-        players[n]--;
-        return '';
+  return text.replace(
+    /\[(\/?)([a-z][a-z0-9_-]{0,40})\b((?:[^\]["']|"[^"\][]{0,12000}"|'[^'\][]{0,12000}'){0,12000})\]/gi,
+    (whole, slash: string, name: string, attrs: string) => {
+      const n = name.toLowerCase();
+      if (n === 'gallery' && gallery && !slash) return galleryFigures(attrs, gallery, report, budget);
+      // An [audio] or [video] player becomes a link to each file it plays (#3876), which the import brings with the post.
+      if (n === 'audio' || n === 'video') {
+        if (slash && players[n] > 0) {
+          players[n]--;
+          return '';
+        }
+        const files = slash
+          ? []
+          : playerSources([...shortcodeAttrs(attrs)].filter(([k]) => k === 'src' || PLAYER_FORMATS.has(k)).map(([, v]) => v));
+        if (files.length) {
+          players[n]++;
+          return `<p>${files.map((f) => `<a href="${escapeAttr(f)}">${escapeHtml(fileLabel(f))}</a>`).join(' ')}</p>`;
+        }
       }
-      const files = slash ? [] : playerSources([...shortcodeAttrs(attrs)].filter(([k]) => k === 'src' || PLAYER_FORMATS.has(k)).map(([, v]) => v));
-      if (files.length) {
-        players[n]++;
-        return `<p>${files.map((f) => `<a href="${escapeAttr(f)}">${escapeHtml(fileLabel(f))}</a>`).join(' ')}</p>`;
-      }
+      if (!isShortcode(n)) return whole;
+      note(n);
+      return '';
     }
-    if (!isShortcode(n)) return whole;
-    note(n);
-    return '';
-  });
+  );
 }
 
 /** The most pictures one post's galleries bring, together. */
@@ -275,7 +314,11 @@ function fileLabel(src: string): string {
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const attachmentIds = (list: string | null) => (list ?? '').split(',').map((id) => id.trim()).filter((id) => /^\d{1,20}$/.test(id));
+const attachmentIds = (list: string | null) =>
+  (list ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter((id) => /^\d{1,20}$/.test(id));
 
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -328,13 +371,84 @@ interface HElement {
 }
 type HNode = HElement | string;
 
-const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr', 'keygen']);
+const VOID = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+  'keygen'
+]);
 /** Elements whose content is text up to their own end tag, never markup. */
 const RAW = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext']);
 /** Elements dropped with everything inside them. */
-const DROP = new Set(['head', 'template', 'svg', 'math', 'object', 'video', 'audio', 'canvas', 'form', 'select', 'button', 'input', 'embed', 'map', 'applet', 'frameset', 'frame', 'dialog', 'picture-source', 'link', 'meta', 'base']);
+const DROP = new Set([
+  'head',
+  'template',
+  'svg',
+  'math',
+  'object',
+  'video',
+  'audio',
+  'canvas',
+  'form',
+  'select',
+  'button',
+  'input',
+  'embed',
+  'map',
+  'applet',
+  'frameset',
+  'frame',
+  'dialog',
+  'picture-source',
+  'link',
+  'meta',
+  'base'
+]);
 /** Starting one of these ends an open paragraph, as it does in a browser. */
-const CLOSES_P = new Set(['address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul', 'dd', 'dt']);
+const CLOSES_P = new Set([
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'details',
+  'div',
+  'dl',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hr',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'pre',
+  'section',
+  'table',
+  'ul',
+  'dd',
+  'dt'
+]);
 /** An element that ends the one before it at the same level, within its container. */
 const SIBLING_ENDS: Record<string, { ends: string[]; within: string[] }> = {
   li: { ends: ['li'], within: ['ul', 'ol'] },
@@ -375,7 +489,10 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
     // Read as each came, each once.
     const files = player.srcs;
     if (!files.length) noteEmbed(report, '');
-    player.el.children = files.flatMap((f, k): HNode[] => [...(k ? [' '] : []), { tag: 'a', attrs: { href: f }, children: [fileLabel(f)] }]);
+    player.el.children = files.flatMap((f, k): HNode[] => [
+      ...(k ? [' '] : []),
+      { tag: 'a', attrs: { href: f }, children: [fileLabel(f)] }
+    ]);
     player = null;
   };
   const top = () => stack[stack.length - 1];
@@ -398,7 +515,8 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
   };
   const dropCount = (tag: string, attrs: Record<string, string>) => {
     if (tag === 'form' || tag === 'button' || tag === 'input' || tag === 'select') report.forms++;
-    else if (['object', 'video', 'audio', 'embed', 'applet', 'frameset', 'frame'].includes(tag)) noteEmbed(report, attrs.src ?? attrs.data ?? '');
+    else if (['object', 'video', 'audio', 'embed', 'applet', 'frameset', 'frame'].includes(tag))
+      noteEmbed(report, attrs.src ?? attrs.data ?? '');
   };
 
   let i = 0;
@@ -414,7 +532,15 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
       const end = html.indexOf('-->', i + 4);
       // Where WordPress shows the post's footnotes: never in code the post shows as text.
       // The post shows its footnotes: a footnotes block, never one in code the post shows as text.
-      if (post && scan && !dropping && end >= 0 && /^\s*wp:footnotes\b/.test(html.slice(i + 4, Math.min(end, i + 64))) && !stack.some((e) => e.tag === 'pre' || e.tag === 'code')) scan.block = true;
+      if (
+        post &&
+        scan &&
+        !dropping &&
+        end >= 0 &&
+        /^\s*wp:footnotes\b/.test(html.slice(i + 4, Math.min(end, i + 64))) &&
+        !stack.some((e) => e.tag === 'pre' || e.tag === 'code')
+      )
+        scan.block = true;
       i = end < 0 ? n : end + 3;
       continue;
     }
@@ -564,9 +690,61 @@ function noteEmbed(report: HtmlReport, src: string) {
 // ---------------------------------------------------------------------------
 
 /** Kept as they are: the reader knows them. */
-const KEEP = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'strong', 'b', 'em', 'i', 'br', 'section', 'article', 'header', 'footer', 'code', 'kbd', 'samp', 'tt', 'pre', 'hr', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th']);
+const KEEP = new Set([
+  'p',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'strong',
+  'b',
+  'em',
+  'i',
+  'br',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'code',
+  'kbd',
+  'samp',
+  'tt',
+  'pre',
+  'hr',
+  'table',
+  'caption',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'td',
+  'th'
+]);
 /** Blocks the reader has no kind of its own for: their words stay, as paragraphs. */
-const AS_BLOCK = new Set(['main', 'aside', 'nav', 'address', 'details', 'summary', 'dl', 'dt', 'dd', 'figcaption', 'fieldset', 'legend', 'center', 'hgroup', 'menu']);
+const AS_BLOCK = new Set([
+  'main',
+  'aside',
+  'nav',
+  'address',
+  'details',
+  'summary',
+  'dl',
+  'dt',
+  'dd',
+  'figcaption',
+  'fieldset',
+  'legend',
+  'center',
+  'hgroup',
+  'menu'
+]);
 
 /** Blocks that hold the lines of a quote's words: paragraphs, and an attribution's footer or line of its own. */
 const QUOTE_LINE = new Set(['p', 'div', 'section', 'article', 'header', 'footer']);
@@ -584,7 +762,8 @@ function quoteLines(nodes: RichDomNode[]): RichDomNode[] {
     if (line.some((n) => /\S/.test(textOfDom(n)))) lines.push(line);
     line = [];
   };
-  const inline = (n: RichDomNode): boolean => typeof n === 'string' || (!QUOTE_LINE.has(n.tag) && !KEEP_BLOCK.has(n.tag) && !n.image && n.children.every(inline));
+  const inline = (n: RichDomNode): boolean =>
+    typeof n === 'string' || (!QUOTE_LINE.has(n.tag) && !KEEP_BLOCK.has(n.tag) && !n.image && n.children.every(inline));
   const read = (list: RichDomNode[]): boolean => {
     for (const n of list) {
       if (typeof n !== 'string' && QUOTE_LINE.has(n.tag)) {
@@ -622,7 +801,29 @@ function dropEndBreak(nodes: RichDomNode[]): 'dropped' | 'shown' | 'none' {
 }
 
 /** Tags that make blocks of their own, which no line of a quote holds. */
-const KEEP_BLOCK = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'pre', 'hr', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'figure']);
+const KEEP_BLOCK = new Set([
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'pre',
+  'hr',
+  'table',
+  'caption',
+  'thead',
+  'tbody',
+  'tfoot',
+  'tr',
+  'td',
+  'th',
+  'figure'
+]);
 
 function textOfDom(n: RichDomNode): string {
   return typeof n === 'string' ? n : n.children.map(textOfDom).join('');
@@ -650,7 +851,8 @@ function descendants(el: HElement, tag: string, out: HElement[] = []): HElement[
 }
 
 /** The text of a node, leaving out its captions. */
-const textBesideCaptions = (n: HNode): string => (typeof n === 'string' ? n : n.tag === 'figcaption' ? '' : n.children.map(textBesideCaptions).join(''));
+const textBesideCaptions = (n: HNode): string =>
+  typeof n === 'string' ? n : n.tag === 'figcaption' ? '' : n.children.map(textBesideCaptions).join('');
 
 /** The address an embedded post or video shows: a WordPress embed block's own (its wrapper's, never its caption's), or its frame's. */
 function embedAddress(el: HElement): string | null {
@@ -695,7 +897,25 @@ function withinPost(places: PostPlaces, href: string | undefined): 'note' | 'pla
 }
 
 /** Blocks a footnote's text has no room for: one note is one item of the list, its paragraphs kept apart by line breaks. */
-const NOTE_BLOCKS = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'section', 'article', 'header', 'footer', 'figure']);
+const NOTE_BLOCKS = new Set([
+  'p',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'figure'
+]);
 
 function inlineOnly(nodes: RichDomNode[]): RichDomNode[] {
   const out: RichDomNode[] = [];
@@ -808,12 +1028,29 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       if (imgs.length) {
         // Several pictures share no caption: it is left out, and so is what it held. In a block-editor gallery, a figure
         // of figures, each picture's own figure holds one of its own (#2230): the innermost one, read last.
-        const own = new Map(imgs.length > 1 ? descendants(node, 'figure').flatMap((f) => (descendants(f, 'img').length === 1 ? [[descendants(f, 'img')[0], f] as const] : [])) : []);
+        const own = new Map(
+          imgs.length > 1
+            ? descendants(node, 'figure').flatMap((f) =>
+                descendants(f, 'img').length === 1 ? [[descendants(f, 'img')[0], f] as const] : []
+              )
+            : []
+        );
         for (const img of imgs) {
           const holder = imgs.length === 1 ? node : own.get(img);
-          const caption = holder ? oneLine(descendants(holder, 'figcaption').map((c) => lineText(c, report)).join(' ')) : '';
+          const caption = holder
+            ? oneLine(
+                descendants(holder, 'figcaption')
+                  .map((c) => lineText(c, report))
+                  .join(' ')
+              )
+            : '';
           const key = opts.image({ src: img.attrs.src ?? '', alt: oneLine(img.attrs.alt ?? '') });
-          if (key) out.push({ tag: 'figure', image: { assetId: key, alt: oneLine(img.attrs.alt ?? ''), ...(caption ? { caption } : {}) }, children: [] });
+          if (key)
+            out.push({
+              tag: 'figure',
+              image: { assetId: key, alt: oneLine(img.attrs.alt ?? ''), ...(caption ? { caption } : {}) },
+              children: []
+            });
         }
       } else {
         const url = embedAddress(node);
@@ -837,7 +1074,13 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
     } else if (tag === 'a') {
       const href = node.attrs.href;
       const rel = relsFromAttribute(node.attrs.rel);
-      out.push({ tag: 'a', ...(href !== undefined ? { href } : {}), ...(node.attrs.target === '_blank' ? { newTab: true } : {}), ...(rel.length ? { rel } : {}), children: kids() });
+      out.push({
+        tag: 'a',
+        ...(href !== undefined ? { href } : {}),
+        ...(node.attrs.target === '_blank' ? { newTab: true } : {}),
+        ...(rel.length ? { rel } : {}),
+        children: kids()
+      });
     } else if (tag === 'sup' && places && Object.hasOwn(node.attrs, 'data-fn')) {
       // A block-editor footnote's number: it reads "[1]" rather than as a superscript, its note listed under Footnotes.
       out.push({ tag: 'span', children: ['[', ...kids(), ']'] });
@@ -849,8 +1092,7 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       // A Markdown task list (markdown.ts): a check list, which shows no item as done.
       report.ticked += node.children.filter((c) => typeof c !== 'string' && c.tag === 'li' && hasClass(c, 'so-task-done')).length;
       out.push({ tag, check: true, children: kids() });
-    }
-    else if (tag === 'pre' || tag === 'code') {
+    } else if (tag === 'pre' || tag === 'code') {
       const lang = classLang(node);
       out.push({ tag, ...(lang ? { lang } : {}), children: kids() });
     } else if (tag === 'blockquote') out.push({ tag, children: quoteLines(kids()) });
@@ -891,7 +1133,13 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
  * its code, then, with `paragraphs`, its paragraphs written. Each piece is made ready so once, and the pieces are then
  * read together with neither.
  */
-export function wordpressHtml(html: string, report: HtmlReport, gallery: GalleryPictures | undefined, paragraphs: boolean, budget?: { left: number }): string {
+export function wordpressHtml(
+  html: string,
+  report: HtmlReport,
+  gallery: GalleryPictures | undefined,
+  paragraphs: boolean,
+  budget?: { left: number }
+): string {
   const read = outsideCode(html, (t) => readShortcodes(t, report, gallery, budget));
   return paragraphs ? autop(read) : read;
 }
@@ -916,7 +1164,9 @@ function postPlaces(tree: HNode[], footnotes: Footnote[], report: HtmlReport, sc
   const shown = footnotes.length > 0 && (scan.block || footnotes.some((f) => scan.numbered.has(f.id)));
   // Notes the post doesn't show are never read: nothing of theirs reaches it. Each is an item of the post's text.
   if (shown && (scan.nodes += footnotes.length) > MAX_NODES) throw new Error('it is too long to read.');
-  const notes = shown ? footnotes.map((f) => parseHtml(opts.shortcodes ? readShortcodes(f.content, report) : f.content, report, scan, false, true)) : null;
+  const notes = shown
+    ? footnotes.map((f) => parseHtml(opts.shortcodes ? readShortcodes(f.content, report) : f.content, report, scan, false, true))
+    : null;
   // At the post's end, where WordPress puts its footnotes block: nothing after them, so no list there can join theirs
   // (entries keep lists side by side as one) and no block moves past them.
   if (shown) tree.push({ tag: FOOTNOTES, attrs: {}, children: [] });

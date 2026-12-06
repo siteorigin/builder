@@ -16,7 +16,12 @@ const browserInstalled = existsSync(chromium.executablePath());
 const HOST = 'http://localhost:4717';
 const SITE = 'http://127.0.0.1:4717';
 const HEADING = 'Harbour Lane Studio';
-const PARAGRAPHS = ['First paragraph stays.', 'The second paragraph has a word to change.', 'Teams co<strong>oper</strong>ate on the third.', 'Fourth paragraph stays too.'];
+const PARAGRAPHS = [
+  'First paragraph stays.',
+  'The second paragraph has a word to change.',
+  'Teams co<strong>oper</strong>ate on the third.',
+  'Fourth paragraph stays too.'
+];
 const FRAME = `<!doctype html><html><head><style>body{margin:0;font:20px/1.4 sans-serif}h1,p,div{margin:0;padding:6px}</style></head><body>
 <main data-so-node="s" data-so-ctx="page:p">
   <h1 data-so-node="h" data-so-ctx="page:p">${HEADING}</h1>
@@ -40,7 +45,8 @@ const messages = () => page.evaluate<Message[]>(`window.seen`);
 /** Whether an edit started or not, out of everything else the bridge reports meanwhile (geometry, focus). */
 const EDIT_MESSAGES = new Set(['textEditStarted', 'textCancel', 'textCommit']);
 const editMessages = (ms: Message[]) => ms.filter((m) => EDIT_MESSAGES.has(m.type)).map((m) => m.type);
-const selected = () => frame.evaluate<{ text: string; collapsed: boolean }>(`({ text: getSelection().toString(), collapsed: getSelection().isCollapsed })`);
+const selected = () =>
+  frame.evaluate<{ text: string; collapsed: boolean }>(`({ text: getSelection().toString(), collapsed: getSelection().isCollapsed })`);
 const html = (node: string) => frame.innerHTML(`[data-so-node="${node}"]`);
 const editable = (node: string) => frame.getAttribute(`[data-so-node="${node}"]`, 'contenteditable');
 
@@ -79,7 +85,9 @@ async function answer(dbl: Message, hit: string | null = dbl.payload.hit ?? null
   const editId = `e-${Math.random().toString(36).slice(2)}`;
   const before = (await messages()).length;
   await post('beginTextEdit', { desc: { ctx: desc.ctx, node: desc.node, items: desc.items }, editId, hit });
-  await expect.poll(async () => (await messages()).slice(before).some((m) => m.type === 'textEditStarted' || m.type === 'textCancel'), WAIT).toBe(true);
+  await expect
+    .poll(async () => (await messages()).slice(before).some((m) => m.type === 'textEditStarted' || m.type === 'textCancel'), WAIT)
+    .toBe(true);
   return editId;
 }
 
@@ -102,12 +110,16 @@ async function commit() {
 
 /** Puts HTML and its plain text on the browser's own clipboard. */
 async function copy(htmlText: string, plain: string) {
-  await page.evaluate(`navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([${JSON.stringify(htmlText)}], { type: 'text/html' }), 'text/plain': new Blob([${JSON.stringify(plain)}], { type: 'text/plain' }) })])`);
+  await page.evaluate(
+    `navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([${JSON.stringify(htmlText)}], { type: 'text/html' }), 'text/plain': new Blob([${JSON.stringify(plain)}], { type: 'text/plain' }) })])`
+  );
 }
 
 /** A message from the editor to the frame. */
 async function post(type: string, payload: unknown) {
-  await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+  await page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 }
 
 /** Pastes markup straight from another app: a paste event no browser clipboard has cleaned. */
@@ -128,8 +140,16 @@ async function command(name: string) {
 
 /** The site's pages, as the editor reads a link's route back to its page. */
 const PAGES = { pg_about: { id: 'pg_about', route: '/about/' } };
-const p = (...spans: Array<string | Record<string, unknown>>) => ({ type: 'p', spans: spans.map((x) => (typeof x === 'string' ? { text: x } : x)) });
-const untouched = [p('First paragraph stays.'), p('The second paragraph has a word to change.'), p('Teams co', { text: 'oper', strong: true }, 'ate on the third.'), p('Fourth paragraph stays too.')];
+const p = (...spans: Array<string | Record<string, unknown>>) => ({
+  type: 'p',
+  spans: spans.map((x) => (typeof x === 'string' ? { text: x } : x))
+});
+const untouched = [
+  p('First paragraph stays.'),
+  p('The second paragraph has a word to change.'),
+  p('Teams co', { text: 'oper', strong: true }, 'ate on the third.'),
+  p('Fourth paragraph stays too.')
+];
 
 describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
   beforeAll(async () => {
@@ -140,10 +160,16 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:900px;height:500px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:900px;height:500px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     cdp = await context.newCDPSession(page);
   }, 30000);
   afterAll(async () => {
@@ -208,7 +234,12 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       const second = await doubleClick('h', 'Studio');
       const before = (await messages()).length;
       const stale = await answer(first);
-      expect((await messages()).slice(before).filter((m) => EDIT_MESSAGES.has(m.type)).map((m) => [m.type, m.payload.editId])).toEqual([['textCancel', stale]]);
+      expect(
+        (await messages())
+          .slice(before)
+          .filter((m) => EDIT_MESSAGES.has(m.type))
+          .map((m) => [m.type, m.payload.editId])
+      ).toEqual([['textCancel', stale]]);
       expect(await editable('r')).toBeNull();
       await answer(second);
       await expect.poll(() => editable('h'), WAIT).toBe('plaintext-only');
@@ -228,7 +259,9 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     it('starts nothing when the words double-clicked changed before the editor answered', async () => {
       const dbl = await doubleClick('r', 'word');
       // The page updates the same text in place: the word under the pointer is now another.
-      await frame.evaluate(`(() => { const t = [...document.querySelectorAll('[data-so-node="r"] p')][1].firstChild; t.nodeValue = 'New: ' + t.nodeValue; })()`);
+      await frame.evaluate(
+        `(() => { const t = [...document.querySelectorAll('[data-so-node="r"] p')][1].firstChild; t.nodeValue = 'New: ' + t.nodeValue; })()`
+      );
       const before = (await messages()).length;
       await answer(dbl);
       expect(editMessages((await messages()).slice(before))).toEqual(['textCancel']);
@@ -268,26 +301,47 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
   });
 
   it('sends back what the page’s links say about their sites when the words beside them change (#582)', async () => {
-    await frame.evaluate(`document.querySelector('[data-so-node="r"]').innerHTML = ${JSON.stringify('<p>Read <a href="https://shop.example/" class="so-link" target="_blank" rel="noopener noreferrer sponsored ugc">the shop</a> and <a href="https://cite.example/" class="so-link" rel="nofollow">this</a> today.</p>')}`);
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="r"]').innerHTML = ${JSON.stringify('<p>Read <a href="https://shop.example/" class="so-link" target="_blank" rel="noopener noreferrer sponsored ugc">the shop</a> and <a href="https://cite.example/" class="so-link" rel="nofollow">this</a> today.</p>')}`
+    );
     await editAt('r', 'today');
     await page.keyboard.type('tonight');
     expect(await commit()).toEqual([
-      p('Read ', { text: 'the shop', link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored', 'ugc'] } }, ' and ', { text: 'this', link: { type: 'url', target: 'https://cite.example/', rel: ['nofollow'] } }, ' tonight.')
+      p(
+        'Read ',
+        { text: 'the shop', link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored', 'ugc'] } },
+        ' and ',
+        { text: 'this', link: { type: 'url', target: 'https://cite.example/', rel: ['nofollow'] } },
+        ' tonight.'
+      )
     ]);
   });
 
   it('sends back which links have their clicks counted, and under what name, when the words beside them change (#3614)', async () => {
-    await frame.evaluate(`document.querySelector('[data-so-node="r"]').innerHTML = ${JSON.stringify('<p>Read <a href="https://shop.example/" class="so-link" data-siteorigin-event="Shop visit">the shop</a>, <a href="https://cite.example/" class="so-link" data-siteorigin-event=""><strong>the</strong> <em>source</em></a> and <a href="https://cite.example/" class="so-link">this</a> today.</p>')}`);
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="r"]').innerHTML = ${JSON.stringify('<p>Read <a href="https://shop.example/" class="so-link" data-siteorigin-event="Shop visit">the shop</a>, <a href="https://cite.example/" class="so-link" data-siteorigin-event=""><strong>the</strong> <em>source</em></a> and <a href="https://cite.example/" class="so-link">this</a> today.</p>')}`
+    );
     await editAt('r', 'today');
     await page.keyboard.type('tonight');
     const cited = { type: 'url', target: 'https://cite.example/', count: {} };
     expect(await commit()).toEqual([
-      p('Read ', { text: 'the shop', link: { type: 'url', target: 'https://shop.example/', count: { event: 'Shop visit' } } }, ', ', { text: 'the', strong: true, link: cited }, ' ', { text: 'source', em: true, link: cited }, ' and ', { text: 'this', link: { type: 'url', target: 'https://cite.example/' } }, ' tonight.')
+      p(
+        'Read ',
+        { text: 'the shop', link: { type: 'url', target: 'https://shop.example/', count: { event: 'Shop visit' } } },
+        ', ',
+        { text: 'the', strong: true, link: cited },
+        ' ',
+        { text: 'source', em: true, link: cited },
+        ' and ',
+        { text: 'this', link: { type: 'url', target: 'https://cite.example/' } },
+        ' tonight.'
+      )
     ]);
   });
 
   describe('pasting', () => {
-    const COPIED = '<meta charset="utf-8"><p>See <b>our studio</b> or <a href="https://example.com/shop" target="_blank">the shop</a>.</p><ul><li>One</li><li>Two</li></ul>';
+    const COPIED =
+      '<meta charset="utf-8"><p>See <b>our studio</b> or <a href="https://example.com/shop" target="_blank">the shop</a>.</p><ul><li>One</li><li>Two</li></ul>';
 
     it('brings bold words, links and lists from formatted text', async () => {
       await copy(COPIED, 'See our studio or the shop.\nOne\nTwo');
@@ -295,14 +349,24 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       await page.keyboard.press('ControlOrMeta+A');
       await command('paste');
       expect(await commit()).toEqual([
-        p('See ', { text: 'our studio', strong: true }, ' or ', { text: 'the shop', link: { type: 'url', target: 'https://example.com/shop', newTab: true } }, '.'),
+        p(
+          'See ',
+          { text: 'our studio', strong: true },
+          ' or ',
+          { text: 'the shop', link: { type: 'url', target: 'https://example.com/shop', newTab: true } },
+          '.'
+        ),
         { type: 'ul', items: [[{ text: 'One' }], [{ text: 'Two' }]] }
       ]);
     });
 
     it('keeps what each link says about its site, two links to one address apart, and none of a new tab’s tokens (#582)', async () => {
-      const paid = '<a href="https://shop.example/" target="_blank" rel="Sponsored noopener noreferrer"><b>Paid</b></a><a href="https://shop.example/" target="_blank" rel="ugc"><i>review</i></a>';
-      await copy(`<meta charset="utf-8"><p>${paid} and <a href="https://plain.example/" target="_blank" rel="noopener">plain</a> or <a href="https://cite.example/" rel="nofollow">cited</a></p>`, 'Paid review and plain or cited');
+      const paid =
+        '<a href="https://shop.example/" target="_blank" rel="Sponsored noopener noreferrer"><b>Paid</b></a><a href="https://shop.example/" target="_blank" rel="ugc"><i>review</i></a>';
+      await copy(
+        `<meta charset="utf-8"><p>${paid} and <a href="https://plain.example/" target="_blank" rel="noopener">plain</a> or <a href="https://cite.example/" rel="nofollow">cited</a></p>`,
+        'Paid review and plain or cited'
+      );
       await editAt('r', 'Fourth');
       await page.keyboard.press('ControlOrMeta+A');
       await command('paste');
@@ -319,7 +383,10 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     });
 
     it('brings headings, quotes, numbered lists and line breaks', async () => {
-      await copy('<meta charset="utf-8"><h2>Title</h2><h5>Small</h5><blockquote>A quote</blockquote><ol><li>First</li><li>Second</li></ol><p>12 Quay Street<br>Port Town</p>', 'Title');
+      await copy(
+        '<meta charset="utf-8"><h2>Title</h2><h5>Small</h5><blockquote>A quote</blockquote><ol><li>First</li><li>Second</li></ol><p>12 Quay Street<br>Port Town</p>',
+        'Title'
+      );
       await editAt('r', 'Fourth');
       await page.keyboard.press('ControlOrMeta+A');
       await command('paste');
@@ -333,14 +400,25 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     });
 
     it('puts a formatted phrase in place of the selected word, inside its paragraph', async () => {
-      await copy('<meta charset="utf-8"><span style="font-weight:600">bold</span> <span style="font-style:italic">words</span>', 'bold words');
+      await copy(
+        '<meta charset="utf-8"><span style="font-weight:600">bold</span> <span style="font-style:italic">words</span>',
+        'bold words'
+      );
       await editAt('r', 'word');
       await command('paste');
-      expect(await commit()).toEqual([untouched[0], p('The second paragraph has a ', { text: 'bold', strong: true }, ' ', { text: 'words', em: true }, ' to change.'), untouched[2], untouched[3]]);
+      expect(await commit()).toEqual([
+        untouched[0],
+        p('The second paragraph has a ', { text: 'bold', strong: true }, ' ', { text: 'words', em: true }, ' to change.'),
+        untouched[2],
+        untouched[3]
+      ]);
     });
 
     it('reads Google Docs’ bold, which it marks with a style inside a wrapper that is not bold', async () => {
-      await copy('<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:400">Plain then </span><span style="font-weight:700">bold</span></p><ul><li dir="ltr"><p dir="ltr"><span>Item</span></p></li></ul></b>', 'Plain then bold\nItem');
+      await copy(
+        '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:400">Plain then </span><span style="font-weight:700">bold</span></p><ul><li dir="ltr"><p dir="ltr"><span>Item</span></p></li></ul></b>',
+        'Plain then bold\nItem'
+      );
       await editAt('r', 'Fourth');
       await page.keyboard.press('ControlOrMeta+A');
       await command('paste');
@@ -369,7 +447,12 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       const inserted = await html('r');
       expect(inserted).toContain('<strong>bold</strong>');
       expect(inserted).not.toMatch(/<(img|script|style|iframe|a|button|svg|math)\b|steal|on\w+=|style=|Buy now|Company logo|Formula/);
-      expect(await commit()).toEqual([untouched[0], p('The second paragraph has a Safe ', { text: 'bold', strong: true }, 'plain file far call to change.'), untouched[2], untouched[3]]);
+      expect(await commit()).toEqual([
+        untouched[0],
+        p('The second paragraph has a Safe ', { text: 'bold', strong: true }, 'plain file far call to change.'),
+        untouched[2],
+        untouched[3]
+      ]);
     });
 
     it('keeps a quote’s paragraphs and a nested list’s items apart, in reading order, and a link to the site’s own page', async () => {
@@ -391,7 +474,10 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     it('reads blocks inside quotes and list items line by line, breaks included', async () => {
       await editAt('r', 'Fourth');
       await page.keyboard.press('ControlOrMeta+A');
-      await pasteRaw('<blockquote><p>A</p><p></p>B</blockquote><blockquote><p>Ends<br><br></p></blockquote><ul><li>One<blockquote><ul><li>Inner</li></ul>after</blockquote>tail</li></ul>', 'A B');
+      await pasteRaw(
+        '<blockquote><p>A</p><p></p>B</blockquote><blockquote><p>Ends<br><br></p></blockquote><ul><li>One<blockquote><ul><li>Inner</li></ul>after</blockquote>tail</li></ul>',
+        'A B'
+      );
       expect(await commit()).toEqual([
         { type: 'blockquote', spans: [{ text: 'A' }] },
         { type: 'blockquote', spans: [{ text: 'B' }] },
@@ -410,7 +496,10 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     it('reads comments as the browser does, so no words after one are lost', async () => {
       await editAt('r', 'Fourth');
       await page.keyboard.press('ControlOrMeta+A');
-      await pasteRaw('<p>Keep</p><p title="<!--">After a marker in an attribute</p><!--><p>After a short comment</p><<!---->style>Shown</style>', 'Keep');
+      await pasteRaw(
+        '<p>Keep</p><p title="<!--">After a marker in an attribute</p><!--><p>After a short comment</p><<!---->style>Shown</style>',
+        'Keep'
+      );
       expect(await commit()).toEqual([p('Keep'), p('After a marker in an attribute'), p('After a short comment'), p('<style>Shown')]);
     });
 
@@ -441,7 +530,12 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       await copy(COPIED, 'See our studio or the shop.');
       await editAt('r', 'word');
       await command('pasteAndMatchStyle');
-      expect(await commit()).toEqual([untouched[0], p('The second paragraph has a See our studio or the shop. to change.'), untouched[2], untouched[3]]);
+      expect(await commit()).toEqual([
+        untouched[0],
+        p('The second paragraph has a See our studio or the shop. to change.'),
+        untouched[2],
+        untouched[3]
+      ]);
     });
 
     it('pastes words alone, on one line, into plain text', async () => {
@@ -469,7 +563,12 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       await copy('<img src="/x.png">', 'picture caption');
       await editAt('r', 'word');
       await command('paste');
-      expect(await commit()).toEqual([untouched[0], p('The second paragraph has a picture caption to change.'), untouched[2], untouched[3]]);
+      expect(await commit()).toEqual([
+        untouched[0],
+        p('The second paragraph has a picture caption to change.'),
+        untouched[2],
+        untouched[3]
+      ]);
     });
 
     it('leaves the selection alone when there is nothing to paste', async () => {

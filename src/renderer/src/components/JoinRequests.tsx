@@ -28,7 +28,8 @@ export function useBusy() {
 }
 
 /** Let a waiting guest in with a role. */
-export const admitGuest = (run: LiveRun, guest: WaitingGuest, role: GuestRole) => liveCommand(run, (r) => api.live.admit(r, guest.guestId, role, null));
+export const admitGuest = (run: LiveRun, guest: WaitingGuest, role: GuestRole) =>
+  liveCommand(run, (r) => api.live.admit(r, guest.guestId, role, null));
 
 /** How long an answer sent waits for the roster to show it before it is offered again. */
 const ANSWER_GIVE_UP_MS = 10_000;
@@ -47,13 +48,19 @@ export type Answer = { answer: 'admitted' | 'declined'; name: string; at: number
 
 /** What became of an answered request, as the roster showed it once the guest left the queue. */
 export type Outcome = 'admitted' | 'declined' | 'left';
-export const OUTCOME_WORDS: Readonly<Record<Outcome, string>> = { admitted: 'Admitted as viewer', declined: 'Declined', left: 'Left before joining' };
-export const outcomeOf = (sent: Answer, admittedNow: boolean): Outcome => (admittedNow ? 'admitted' : sent.answer === 'declined' ? 'declined' : 'left');
+export const OUTCOME_WORDS: Readonly<Record<Outcome, string>> = {
+  admitted: 'Admitted as viewer',
+  declined: 'Declined',
+  left: 'Left before joining'
+};
+export const outcomeOf = (sent: Answer, admittedNow: boolean): Outcome =>
+  admittedNow ? 'admitted' : sent.answer === 'declined' ? 'declined' : 'left';
 /**
  * The guests still to be answered: one whose answer is on its way is off the count (the Share badge, the queue's
  * heading, Admit all) until the roster lets them go, or until the answer is offered again.
  */
-export const unanswered = (waiting: WaitingGuest[], sent: ReadonlyMap<string, Answer>): WaitingGuest[] => waiting.filter((g) => !sent.get(g.guestId) || !!sent.get(g.guestId)!.unconfirmed);
+export const unanswered = (waiting: WaitingGuest[], sent: ReadonlyMap<string, Answer>): WaitingGuest[] =>
+  waiting.filter((g) => !sent.get(g.guestId) || !!sent.get(g.guestId)!.unconfirmed);
 
 /**
  * A button that acts on a fresh press: Enter acts as it is let go (as Space does), so a held key's repeats never answer
@@ -121,7 +128,8 @@ export async function sendAnswer(run: LiveRun, guest: WaitingGuest, answer: Answ
   if (before && !before.unconfirmed) return true;
   const at = Date.now();
   setAnswer(guest.guestId, { answer, name: guest.displayName, at });
-  const ok = answer === 'admitted' ? await admitGuest(run, guest, 'viewer') : await liveCommand(run, (r) => api.live.decline(r, guest.guestId));
+  const ok =
+    answer === 'admitted' ? await admitGuest(run, guest, 'viewer') : await liveCommand(run, (r) => api.live.decline(r, guest.guestId));
   if (!ok) setAnswer(guest.guestId, null);
   else
     setTimeout(() => {
@@ -136,16 +144,39 @@ export async function sendAnswer(run: LiveRun, guest: WaitingGuest, answer: Answ
  * the one obvious answer, lets them in as a viewer (the safe role; editing is given in the roster), and Decline is
  * the quiet other. `autoFocus` marks Admit as where the popover starts.
  */
-export function JoinAnswers({ run, guest, disabled, autoFocus }: { run: LiveRun; guest: WaitingGuest; disabled?: boolean; autoFocus?: boolean }) {
+export function JoinAnswers({
+  run,
+  guest,
+  disabled,
+  autoFocus
+}: {
+  run: LiveRun;
+  guest: WaitingGuest;
+  disabled?: boolean;
+  autoFocus?: boolean;
+}) {
   const sent = useAnswers().get(guest.guestId);
   const pending = !!disabled || (!!sent && !sent.unconfirmed);
   const [press] = useState(freshPress);
   return (
     <span className="live-answers" role="group" aria-label={`Answer ${guest.displayName}`}>
-      <button type="button" className="btn btn-sm btn-primary" data-autofocus={autoFocus || undefined} disabled={pending} onClick={() => void sendAnswer(run, guest, 'admitted')} {...press}>
+      <button
+        type="button"
+        className="btn btn-sm btn-primary"
+        data-autofocus={autoFocus || undefined}
+        disabled={pending}
+        onClick={() => void sendAnswer(run, guest, 'admitted')}
+        {...press}
+      >
         Admit as viewer
       </button>
-      <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => void sendAnswer(run, guest, 'declined')} {...press}>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost"
+        disabled={pending}
+        onClick={() => void sendAnswer(run, guest, 'declined')}
+        {...press}
+      >
         Decline
       </button>
     </span>
@@ -212,10 +243,16 @@ export function JoinRequests() {
     if (document.activeElement && document.activeElement !== document.body) return;
     // Review in Share: Share is opening and takes focus itself, so none is sent anywhere first.
     if (getState().shareOpen) return;
-    const reachable = (el: HTMLElement | null | undefined): el is HTMLElement => !!el && el.isConnected && el.offsetParent !== null && !el.closest('[inert]') && !el.matches(':disabled');
+    const reachable = (el: HTMLElement | null | undefined): el is HTMLElement =>
+      !!el && el.isConnected && el.offsetParent !== null && !el.closest('[inert]') && !el.matches(':disabled');
     const dialog = [...document.querySelectorAll<HTMLElement>('.modal')].at(-1);
     // The first of them that really takes focus.
-    for (const el of [cameFrom.current, document.querySelector<HTMLElement>('.toolbar .share-btn'), dialog?.querySelector<HTMLElement>('[data-autofocus]:not(:disabled), button:not(:disabled)'), dialog]) {
+    for (const el of [
+      cameFrom.current,
+      document.querySelector<HTMLElement>('.toolbar .share-btn'),
+      dialog?.querySelector<HTMLElement>('[data-autofocus]:not(:disabled), button:not(:disabled)'),
+      dialog
+    ]) {
       if (!reachable(el)) continue;
       el.focus();
       if (document.activeElement === el) return;
@@ -239,7 +276,9 @@ export function JoinRequests() {
           if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) hadFocus.current = false;
         }}
       >
-        {!shareOpen && <JoinRequestList live={live} hidden={hidden} settling={!!settling} onHide={(ids) => setHidden((h) => new Set([...h, ...ids]))} />}
+        {!shareOpen && (
+          <JoinRequestList live={live} hidden={hidden} settling={!!settling} onHide={(ids) => setHidden((h) => new Set([...h, ...ids]))} />
+        )}
       </div>
     </>
   );
@@ -251,7 +290,17 @@ export function JoinRequests() {
  * vanishes from under the host's hand: an answer would not reach the relay, so its buttons give way to a line that
  * says when they come back, as they do under a dialog.
  */
-export function JoinRequestList({ live, hidden, settling, onHide }: { live: LiveHostState; hidden?: ReadonlySet<string>; settling?: boolean; onHide?: (guestIds: string[]) => void }) {
+export function JoinRequestList({
+  live,
+  hidden,
+  settling,
+  onHide
+}: {
+  live: LiveHostState;
+  hidden?: ReadonlySet<string>;
+  settling?: boolean;
+  onHide?: (guestIds: string[]) => void;
+}) {
   const pressedHide = useRef<EventTarget | null>(null);
   const pressedReview = useRef<EventTarget | null>(null);
   const sentAnswers = useAnswers();
@@ -275,7 +324,10 @@ export function JoinRequestList({ live, hidden, settling, onHide }: { live: Live
   // pointer that answered.
   const open = unanswered(waiting, sentAnswers);
   const answering = (['admitted', 'declined'] as const)
-    .map((answer) => ({ answer, names: waiting.filter((g) => !open.includes(g) && sentAnswers.get(g.guestId)?.answer === answer).map((g) => g.displayName) }))
+    .map((answer) => ({
+      answer,
+      names: waiting.filter((g) => !open.includes(g) && sentAnswers.get(g.guestId)?.answer === answer).map((g) => g.displayName)
+    }))
     .filter((a) => a.names.length)
     .map((a) => `${a.answer === 'admitted' ? 'Admitting' : 'Declining'} ${namesOf(a.names)}…`)
     .join(' ');

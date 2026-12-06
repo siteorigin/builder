@@ -183,7 +183,8 @@ export class DriverError extends Error {
 }
 
 export function errorInfo(e: unknown): ErrorInfo {
-  if (e instanceof DriverError) return { code: e.code, message: e.message, retryable: e.retryable, ...(e.details ? { details: e.details } : {}) };
+  if (e instanceof DriverError)
+    return { code: e.code, message: e.message, retryable: e.retryable, ...(e.details ? { details: e.details } : {}) };
   return { code: 'OP_FAILED', message: e instanceof Error ? e.message : String(e), retryable: false };
 }
 
@@ -207,15 +208,24 @@ export function parseRequest(frame: unknown): Request {
   }
   if (!isRecord(frame)) throw new DriverError('BAD_REQUEST', 'A request is a JSON object.');
   if (frame.v !== PROTOCOL_VERSION) {
-    if (typeof frame.v === 'number') throw new DriverError('UNSUPPORTED_VERSION', `This session speaks protocol version ${PROTOCOL_VERSION}, not ${frame.v}.`, { details: { supported: [PROTOCOL_VERSION] } });
+    if (typeof frame.v === 'number')
+      throw new DriverError('UNSUPPORTED_VERSION', `This session speaks protocol version ${PROTOCOL_VERSION}, not ${frame.v}.`, {
+        details: { supported: [PROTOCOL_VERSION] }
+      });
     throw new DriverError('BAD_REQUEST', `A request names its protocol version in "v" (${PROTOCOL_VERSION}).`);
   }
-  if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 200) throw new DriverError('BAD_REQUEST', 'A request has an "id": a non-empty string of at most 200 characters.');
-  if (typeof frame.op !== 'string' || !/^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/.test(frame.op)) throw new DriverError('BAD_REQUEST', 'A request has an "op" such as "session.describe".');
+  if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 200)
+    throw new DriverError('BAD_REQUEST', 'A request has an "id": a non-empty string of at most 200 characters.');
+  if (typeof frame.op !== 'string' || !/^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)+$/.test(frame.op))
+    throw new DriverError('BAD_REQUEST', 'A request has an "op" such as "session.describe".');
   if (frame.args !== undefined && !isRecord(frame.args)) throw new DriverError('BAD_REQUEST', '"args" is a JSON object when given.');
-  if (frame.timeoutMs !== undefined && (!Number.isInteger(frame.timeoutMs) || (frame.timeoutMs as number) <= 0 || (frame.timeoutMs as number) > MAX_TIMEOUT_MS))
+  if (
+    frame.timeoutMs !== undefined &&
+    (!Number.isInteger(frame.timeoutMs) || (frame.timeoutMs as number) <= 0 || (frame.timeoutMs as number) > MAX_TIMEOUT_MS)
+  )
     throw new DriverError('BAD_REQUEST', `"timeoutMs" is a whole number of milliseconds from 1 to ${MAX_TIMEOUT_MS}.`);
-  if (frame.expectWindow !== undefined && (!Number.isInteger(frame.expectWindow) || (frame.expectWindow as number) < 1)) throw new DriverError('BAD_REQUEST', '"expectWindow" is a window generation: a whole number from 1.');
+  if (frame.expectWindow !== undefined && (!Number.isInteger(frame.expectWindow) || (frame.expectWindow as number) < 1))
+    throw new DriverError('BAD_REQUEST', '"expectWindow" is a window generation: a whole number from 1.');
   const request: Request = { v: PROTOCOL_VERSION, id: frame.id, op: frame.op };
   if (frame.args !== undefined) request.args = frame.args as Record<string, unknown>;
   if (frame.timeoutMs !== undefined) request.timeoutMs = frame.timeoutMs as number;
@@ -231,11 +241,31 @@ export interface ReplyContext {
 }
 
 export function success<T>(request: Pick<Request, 'id' | 'op'>, result: T, ctx: ReplyContext): Success<T> {
-  return { v: PROTOCOL_VERSION, id: request.id, op: request.op, ok: true, sessionId: ctx.sessionId, window: ctx.window, elapsedMs: ctx.elapsedMs, events: ctx.events, result };
+  return {
+    v: PROTOCOL_VERSION,
+    id: request.id,
+    op: request.op,
+    ok: true,
+    sessionId: ctx.sessionId,
+    window: ctx.window,
+    elapsedMs: ctx.elapsedMs,
+    events: ctx.events,
+    result
+  };
 }
 
 export function failure(request: { id: string | null; op: string | null }, error: unknown, ctx: ReplyContext): Failure {
-  return { v: PROTOCOL_VERSION, id: request.id, op: request.op, ok: false, sessionId: ctx.sessionId, window: ctx.window, elapsedMs: ctx.elapsedMs, events: ctx.events, error: errorInfo(error) };
+  return {
+    v: PROTOCOL_VERSION,
+    id: request.id,
+    op: request.op,
+    ok: false,
+    sessionId: ctx.sessionId,
+    window: ctx.window,
+    elapsedMs: ctx.elapsedMs,
+    events: ctx.events,
+    error: errorInfo(error)
+  };
 }
 
 /** One operation's entry in `session.describe`. */

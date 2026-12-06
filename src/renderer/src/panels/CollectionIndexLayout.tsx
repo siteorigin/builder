@@ -6,14 +6,38 @@
  */
 import './PagesPanel.css';
 import { useState, type ReactNode } from 'react';
-import { ARCHIVE_COLUMNS, ARCHIVE_IMAGE_SHAPES, ARCHIVE_LAYOUTS, ARCHIVE_LAYOUT_OPTIONS, ARCHIVE_SHOWN, resolveArchivePreset, type ArchiveColumns, type ArchiveImageShape, type ArchiveLayoutId, type ArchivePreset, type ArchiveShown } from '@shared/archive-presets';
+import {
+  ARCHIVE_COLUMNS,
+  ARCHIVE_IMAGE_SHAPES,
+  ARCHIVE_LAYOUTS,
+  ARCHIVE_LAYOUT_OPTIONS,
+  ARCHIVE_SHOWN,
+  resolveArchivePreset,
+  type ArchiveColumns,
+  type ArchiveImageShape,
+  type ArchiveLayoutId,
+  type ArchivePreset,
+  type ArchiveShown
+} from '@shared/archive-presets';
 import { collectionKind } from '@shared/collections';
 import type { CollectionDoc } from '@shared/types';
 import { commitOps, confirmDialog, getState, toast, useStore } from '../store';
 import { Field } from '../components/ui';
 
-const SHAPE_LABEL: Record<ArchiveImageShape, string> = { '16/9': 'Wide (16:9)', '3/2': 'Photo (3:2)', '4/3': 'Classic (4:3)', '1/1': 'Square', '3/4': 'Portrait (3:4)' };
-const SHOWN_LABEL: Record<ArchiveShown, string> = { excerpt: 'Excerpt', date: 'Date', author: 'Author', categories: 'Categories', readMore: 'Read more' };
+const SHAPE_LABEL: Record<ArchiveImageShape, string> = {
+  '16/9': 'Wide (16:9)',
+  '3/2': 'Photo (3:2)',
+  '4/3': 'Classic (4:3)',
+  '1/1': 'Square',
+  '3/4': 'Portrait (3:4)'
+};
+const SHOWN_LABEL: Record<ArchiveShown, string> = {
+  excerpt: 'Excerpt',
+  date: 'Date',
+  author: 'Author',
+  categories: 'Categories',
+  readMore: 'Read more'
+};
 
 /** What the layout drawn does that its name alone does not say. */
 function layoutNote(chosen: ArchiveLayoutId, drawn: ArchiveLayoutId): string | undefined {
@@ -84,7 +108,12 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
     const dropDesign = confirmed !== undefined;
     if (!dropDesign && JSON.stringify(archivePreset) === JSON.stringify(now.archivePreset)) return;
     setSending({ used });
-    void commitOps([{ type: 'collection.update', collectionId, ...(dropDesign ? { archiveTemplate: null } : {}), archivePreset }], label, undefined, confirmed).then((r) => setSending(r?.ok ? { revision: r.revision, used } : null));
+    void commitOps(
+      [{ type: 'collection.update', collectionId, ...(dropDesign ? { archiveTemplate: null } : {}), archivePreset }],
+      label,
+      undefined,
+      confirmed
+    ).then((r) => setSending(r?.ok ? { revision: r.revision, used } : null));
   };
 
   const choose = async (layout: ArchiveLayoutId) => {
@@ -99,7 +128,14 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
     <div className="pages-collection-layout" aria-busy={busy || undefined}>
       <div className="pages-collection-lead">
         <Field label="Layout">
-          <select className="select sm" data-testid={`index-layout-${collectionId}`} value={designed ? '' : preset.chosen} {...lock('layout')} aria-describedby={hint ? hintId : undefined} onChange={(e) => void choose(e.target.value as ArchiveLayoutId)}>
+          <select
+            className="select sm"
+            data-testid={`index-layout-${collectionId}`}
+            value={designed ? '' : preset.chosen}
+            {...lock('layout')}
+            aria-describedby={hint ? hintId : undefined}
+            onChange={(e) => void choose(e.target.value as ArchiveLayoutId)}
+          >
             {designed && (
               <option value="" disabled>
                 Your own design
@@ -123,7 +159,18 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
       {!designed && options.columns && (
         <div className="pages-collection-size">
           <Field label="Columns">
-            <select className="select sm" value={String(preset.columns)} {...lock('columns')} onChange={(e) => commit('columns', { columns: Number(e.target.value) as ArchiveColumns }, `Show ${e.target.value} columns on the ${name} index`)}>
+            <select
+              className="select sm"
+              value={String(preset.columns)}
+              {...lock('columns')}
+              onChange={(e) =>
+                commit(
+                  'columns',
+                  { columns: Number(e.target.value) as ArchiveColumns },
+                  `Show ${e.target.value} columns on the ${name} index`
+                )
+              }
+            >
               {ARCHIVE_COLUMNS.map((n) => (
                 <option key={n} value={n}>
                   {n}
@@ -136,7 +183,14 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
       {!designed && preset.shape && (
         <div className="pages-collection-size">
           <Field label="Image shape">
-            <select className="select sm" value={preset.shape} {...lock('shape')} onChange={(e) => commit('shape', { imageShape: e.target.value as ArchiveImageShape }, `Change the picture shape on the ${name} index`)}>
+            <select
+              className="select sm"
+              value={preset.shape}
+              {...lock('shape')}
+              onChange={(e) =>
+                commit('shape', { imageShape: e.target.value as ArchiveImageShape }, `Change the picture shape on the ${name} index`)
+              }
+            >
               {ARCHIVE_IMAGE_SHAPES.map((shape) => (
                 <option key={shape} value={shape}>
                   {SHAPE_LABEL[shape]}
@@ -157,7 +211,18 @@ export function CollectionIndexLayout(props: { collectionId: string; name: strin
                     type="checkbox"
                     checked={preset.show[part]}
                     {...lock(`show:${part}`)}
-                    onChange={(e) => commit(`show:${part}`, { show: { ...(getState().snapshot?.state.collections[collectionId]?.settings.archivePreset?.show ?? {}), [part]: e.target.checked } }, `${e.target.checked ? 'Show' : 'Hide'} ${SHOWN_LABEL[part]} on the ${name} index`)}
+                    onChange={(e) =>
+                      commit(
+                        `show:${part}`,
+                        {
+                          show: {
+                            ...(getState().snapshot?.state.collections[collectionId]?.settings.archivePreset?.show ?? {}),
+                            [part]: e.target.checked
+                          }
+                        },
+                        `${e.target.checked ? 'Show' : 'Hide'} ${SHOWN_LABEL[part]} on the ${name} index`
+                      )
+                    }
                   />
                   <span className="grow">{SHOWN_LABEL[part]}</span>
                 </label>

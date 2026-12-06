@@ -9,7 +9,13 @@ import type { ChoicesProp, InstanceNode, ListItem, OwnerRef, ProjectState } from
 import type { EditOperation } from '@shared/ops';
 import { normalizeCollectionQuery, queryCollection, type CollectionQuery } from '@shared/collection-query';
 import { rowFieldSchemas } from '@shared/collection-rows';
-import { DEFAULT_CHOICE_LABEL_FIELD, choiceConnectionProblem, choiceLabelProblem, choiceSourceOf, connectedChoices } from '@shared/form-choice-sources';
+import {
+  DEFAULT_CHOICE_LABEL_FIELD,
+  choiceConnectionProblem,
+  choiceLabelProblem,
+  choiceSourceOf,
+  connectedChoices
+} from '@shared/form-choice-sources';
 import { queryProblem } from '@engine/collection-sources';
 import { applyOps } from '../store';
 import { ChoiceField, Field } from '../components/ui';
@@ -17,12 +23,31 @@ import { QueryControls } from './CollectionListControls';
 import { ScalarField } from './PropEditors';
 import './CollectionListControls.css';
 
-const EXTRAS: ChoicesProp = { type: 'choices', label: 'Extra choices', default: [], description: 'Offered after the entries, such as “Help me choose”.' };
+const EXTRAS: ChoicesProp = {
+  type: 'choices',
+  label: 'Extra choices',
+  default: [],
+  description: 'Offered after the entries, such as “Help me choose”.'
+};
 
 /** The question's label, for history and messages. */
 const questionWords = (item: ListItem) => (typeof item.label === 'string' && item.label.trim() ? `“${item.label.trim()}”` : 'the question');
 
-export function FormChoiceSource({ state, owner, node, item, manual, readOnly }: { state: ProjectState; owner: OwnerRef; node: InstanceNode; item: ListItem; manual: ReactNode; readOnly?: boolean }) {
+export function FormChoiceSource({
+  state,
+  owner,
+  node,
+  item,
+  manual,
+  readOnly
+}: {
+  state: ProjectState;
+  owner: OwnerRef;
+  node: InstanceNode;
+  item: ListItem;
+  manual: ReactNode;
+  readOnly?: boolean;
+}) {
   const id = useId();
   const connection = choiceSourceOf(node, item.id);
   const collections = Object.values(state.collections ?? {}).sort((a, b) => a.settings.name.localeCompare(b.settings.name));
@@ -44,17 +69,23 @@ export function FormChoiceSource({ state, owner, node, item, manual, readOnly }:
       onChange={(v) => {
         if (v === mode || readOnly) return;
         if (v === 'own') return void send(null, `Type in the choices of ${words}`);
-        void send({ query: { collectionId: collections[0].settings.id }, labelField: DEFAULT_CHOICE_LABEL_FIELD }, `Offer a collection's entries as the choices of ${words}`);
+        void send(
+          { query: { collectionId: collections[0].settings.id }, labelField: DEFAULT_CHOICE_LABEL_FIELD },
+          `Offer a collection's entries as the choices of ${words}`
+        );
       }}
     />
   );
-  if (!connection) return (
-    <div className="cq-source" data-choice-source={item.id}>
-      {toggle}
-      {manual}
-    </div>
-  );
-  const query: CollectionQuery = normalizeCollectionQuery(connection.query) ?? { collectionId: String((connection.query as { collectionId?: unknown } | undefined)?.collectionId ?? '') };
+  if (!connection)
+    return (
+      <div className="cq-source" data-choice-source={item.id}>
+        {toggle}
+        {manual}
+      </div>
+    );
+  const query: CollectionQuery = normalizeCollectionQuery(connection.query) ?? {
+    collectionId: String((connection.query as { collectionId?: unknown } | undefined)?.collectionId ?? '')
+  };
   const collection = queryCollection(state, query);
   const labels = collection ? Object.entries(rowFieldSchemas(collection)).filter(([f]) => !choiceLabelProblem(collection, f)) : [];
   const problem = choiceConnectionProblem(state, connection) ?? queryProblem(state, owner, query);
@@ -77,8 +108,16 @@ export function FormChoiceSource({ state, owner, node, item, manual, readOnly }:
         note={<p className="insp-note faint">{problem ? null : found === 1 ? 'Offers 1 entry now.' : `Offers ${found} entries now.`}</p>}
       />
       <Field label="Each choice shows" controlId={`${id}-label`}>
-        <select id={`${id}-label`} className="select sm" value={connection.labelField} disabled={readOnly} onChange={(e) => void send({ labelField: e.target.value }, `Choose what the choices of ${words} show`)}>
-          {!labels.some(([f]) => f === connection.labelField) && <option value={connection.labelField}>{connection.labelField} (missing)</option>}
+        <select
+          id={`${id}-label`}
+          className="select sm"
+          value={connection.labelField}
+          disabled={readOnly}
+          onChange={(e) => void send({ labelField: e.target.value }, `Choose what the choices of ${words} show`)}
+        >
+          {!labels.some(([f]) => f === connection.labelField) && (
+            <option value={connection.labelField}>{connection.labelField} (missing)</option>
+          )}
           {labels.map(([f, s]) => (
             <option key={f} value={f}>
               {s.label}
@@ -86,9 +125,17 @@ export function FormChoiceSource({ state, owner, node, item, manual, readOnly }:
           ))}
         </select>
       </Field>
-      <ScalarField schema={EXTRAS} value={extras} state={state} onChange={(v) => send({ extras: Array.isArray(v) ? v : [] }, `Change the extra choices of ${words}`)} />
+      <ScalarField
+        schema={EXTRAS}
+        value={extras}
+        state={state}
+        onChange={(v) => send({ extras: Array.isArray(v) ? v : [] }, `Change the extra choices of ${words}`)}
+      />
       {problem && <p className="insp-note error">{problem}</p>}
-      <p className="insp-note faint">Each entry is sent as the label it shows. The choices typed into the question are kept: they show again when its choices are typed in.</p>
+      <p className="insp-note faint">
+        Each entry is sent as the label it shows. The choices typed into the question are kept: they show again when its choices are typed
+        in.
+      </p>
     </div>
   );
 }

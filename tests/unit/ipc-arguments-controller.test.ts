@@ -66,14 +66,37 @@ describe('new project requests (#1856)', () => {
     c.send = (channel: string) => void sent.push(channel);
     const parentDir = temp('parent');
     const good = { name: 'Harbour Lights', parentDir, starter: 'blank', sampleImages: false };
-    for (const opts of [null, undefined, 'Harbour', 7, {}, { ...good, name: null }, { ...good, parentDir: 123 }, { ...good, starter: 5 }, { ...good, starter: 'x'.repeat(81) }, { ...good, sampleImages: 'yes' }, { ...good, sampleImages: null }, { ...good, themeId: 5 }, { ...good, attempt: {} }])
-      expect(await c.create(opts as never)).toEqual({ ok: false, message: 'The project could not be created: no name, folder or starter was given.' });
+    for (const opts of [
+      null,
+      undefined,
+      'Harbour',
+      7,
+      {},
+      { ...good, name: null },
+      { ...good, parentDir: 123 },
+      { ...good, starter: 5 },
+      { ...good, starter: 'x'.repeat(81) },
+      { ...good, sampleImages: 'yes' },
+      { ...good, sampleImages: null },
+      { ...good, themeId: 5 },
+      { ...good, attempt: {} }
+    ])
+      expect(await c.create(opts as never)).toEqual({
+        ok: false,
+        message: 'The project could not be created: no name, folder or starter was given.'
+      });
     // The starting points are the theme's own (its site kits), so a starter it does not have is refused by name.
-    for (const starter of ['nope', '__proto__']) expect(await c.create({ ...good, starter } as never)).toEqual({ ok: false, message: `The Foundation theme has no starting point "${starter}". Choose another.` });
+    for (const starter of ['nope', '__proto__'])
+      expect(await c.create({ ...good, starter } as never)).toEqual({
+        ok: false,
+        message: `The Foundation theme has no starting point "${starter}". Choose another.`
+      });
     expect(sent).toEqual([]);
     expect(readdirSync(parentDir)).toEqual([]);
     // Without sample images is without them: the request is made as the e2e scripts send it.
-    const made = vi.spyOn(partOf<{ createProject(o: unknown): Promise<unknown> }>(c, 'lifecycle'), 'createProject').mockResolvedValue({ ok: true });
+    const made = vi
+      .spyOn(partOf<{ createProject(o: unknown): Promise<unknown> }>(c, 'lifecycle'), 'createProject')
+      .mockResolvedValue({ ok: true });
     const { sampleImages: _none, ...noSamples } = good;
     expect(await c.create(noSamples as never)).toEqual({ ok: true });
     expect(await c.create(good as never)).toEqual({ ok: true });
@@ -96,8 +119,16 @@ describe('edits (#1856)', () => {
   it('refuses a batch with no list of operations, with or without a project open', async () => {
     const bare = controller();
     for (const batch of [null, undefined, 'x', {}, { operations: 'x' }]) {
-      expect(await bare.apply(batch as never, null as never)).toMatchObject({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT' } });
-      expect(await bare.saveWhileAsking(batch as never, null as never)).toMatchObject({ ok: false, revision: 0, error: { code: 'INVALID_ARGUMENT' } });
+      expect(await bare.apply(batch as never, null as never)).toMatchObject({
+        ok: false,
+        revision: 0,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
+      expect(await bare.saveWhileAsking(batch as never, null as never)).toMatchObject({
+        ok: false,
+        revision: 0,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
     }
     const { c, session } = await opened();
     expect((await c.apply(rename('First') as never)).ok).toBe(true);
@@ -105,7 +136,11 @@ describe('edits (#1856)', () => {
     expect(revision).toBeGreaterThan(0);
     for (const batch of [null, { operations: { 0: 'x' } }]) {
       expect(await c.apply(batch as never, null as never)).toMatchObject({ ok: false, revision, error: { code: 'INVALID_ARGUMENT' } });
-      expect(await c.saveWhileAsking(batch as never, null as never)).toMatchObject({ ok: false, revision, error: { code: 'INVALID_ARGUMENT' } });
+      expect(await c.saveWhileAsking(batch as never, null as never)).toMatchObject({
+        ok: false,
+        revision,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
     }
     expect(session.revision).toBe(revision);
     expect(session.state.site.name).toBe('First');
@@ -140,8 +175,14 @@ describe('edits (#1856)', () => {
   it('refuses a held save sent with no options object, or a non-text opening, without admitting it', async () => {
     const { c, session } = await opened();
     const admit = vi.spyOn(c as unknown as { admitSave(runId: string): unknown }, 'admitSave');
-    expect(await c.saveWhileAsking(rename('Held') as never, null as never)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    expect(await c.saveWhileAsking(rename('Held') as never, { runId: 'run', base: [], opening: null } as never)).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(await c.saveWhileAsking(rename('Held') as never, null as never)).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT' }
+    });
+    expect(await c.saveWhileAsking(rename('Held') as never, { runId: 'run', base: [], opening: null } as never)).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT' }
+    });
     expect(admit).not.toHaveBeenCalled();
     expect(session.state.site.name).toBe('Argument Checks');
     expect(existsSync(session.dir)).toBe(true);

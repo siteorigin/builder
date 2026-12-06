@@ -7,7 +7,8 @@ import type { Appearance } from './api';
  */
 
 /** A saved Appearance as one the editor knows: anything but Light or Dark is System. */
-export const knownAppearance = (appearance: unknown): Appearance => (appearance === 'light' || appearance === 'dark' ? appearance : 'system');
+export const knownAppearance = (appearance: unknown): Appearance =>
+  appearance === 'light' || appearance === 'dark' ? appearance : 'system';
 
 /** The scheme the editor is drawn in: the one chosen, or this computer's for System (and anything unknown). */
 export function editorScheme(appearance: unknown, systemDark: boolean): 'light' | 'dark' {

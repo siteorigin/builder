@@ -23,12 +23,17 @@ export const HANDOVER_HEADING = '## Handover: services and accounts';
 /** What the section's first paragraph starts with, which tells the app's section from one the owner wrote under the same heading. */
 export const HANDOVER_INTRO = 'To make routine edits without the terminal, open this folder';
 
-
 /** The host a project publishes to straight from SiteOrigin Builder (#2492): its provider, kind of target and, when known, name there. */
 export type HandoverHost = Pick<HostingBinding, 'provider' | 'kind'> & { siteName?: string };
 
 /** Each kind of target as a sentence names it. */
-const TARGET_NAMES: Record<HostingTargetKind, string> = { site: 'site', pages: 'Pages project', worker: 'Worker', folder: 'folder', app: 'Node.js app' };
+const TARGET_NAMES: Record<HostingTargetKind, string> = {
+  site: 'site',
+  pages: 'Pages project',
+  worker: 'Worker',
+  folder: 'folder',
+  app: 'Node.js app'
+};
 
 /** Text as one line of inline code, with nothing in it that could end the span. */
 const code = (text: string): string => `\`${text.replace(/[`\r\n]+/g, ' ').trim()}\``;
@@ -141,7 +146,12 @@ function grouped(uses: readonly Use[]): string[] {
  * the host the project publishes to, when it has one: a publish there writes that host's own redirect and caching rules,
  * whatever the Redirects setting names (#2642).
  */
-export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; label: string }>, bound: HandoverHost | null = null, published: HandoverPublication | null = state.handover?.published ?? null): string {
+export function projectHandover(
+  state: ProjectState,
+  trees: ReadonlyArray<{ tree: NodeTree; label: string }>,
+  bound: HandoverHost | null = null,
+  published: HandoverPublication | null = state.handover?.published ?? null
+): string {
   const { site } = state;
   const lines: string[] = [HANDOVER_HEADING, ''];
   lines.push(
@@ -150,14 +160,24 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
   );
   const url = publicUrl(site);
   const folder = url ? '' : siteMount(site);
-  lines.push(`- Public URL: ${url ? code(url) : folder ? `no address yet; the site is served from the folder ${code(folder)} (Site settings › Site details)` : 'not set yet (Site settings › Site details)'}`);
-  lines.push(`- Deployment: ${runsOnNode(site) ? 'a Node.js server (`node build/index.js`)' : 'a static website (the contents of `build/`)'}`);
+  lines.push(
+    `- Public URL: ${url ? code(url) : folder ? `no address yet; the site is served from the folder ${code(folder)} (Site settings › Site details)` : 'not set yet (Site settings › Site details)'}`
+  );
+  lines.push(
+    `- Deployment: ${runsOnNode(site) ? 'a Node.js server (`node build/index.js`)' : 'a static website (the contents of `build/`)'}`
+  );
   if (bound) {
     const target = `${HOSTING_PROVIDER_LABELS[bound.provider]}${bound.siteName ? `, the ${TARGET_NAMES[bound.kind]} ${code(bound.siteName)}` : ''}`;
     lines.push(`- Published to: ${target}${runsOnNode(site) ? '' : ', with that host’s own redirect and caching rules'}`);
   }
-  if (!runsOnNode(site)) lines.push(`- Redirect and caching rules${bound ? ' in this folder, for a build of its own,' : ''} are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)`);
-  if (published) lines.push(`- Published at: ${publicationSummary(published)}. To publish to the same site rather than make a second one, connect that host in Publish and choose it there; the account that holds it may need to invite whoever takes over.`);
+  if (!runsOnNode(site))
+    lines.push(
+      `- Redirect and caching rules${bound ? ' in this folder, for a build of its own,' : ''} are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)`
+    );
+  if (published)
+    lines.push(
+      `- Published at: ${publicationSummary(published)}. To publish to the same site rather than make a second one, connect that host in Publish and choose it there; the account that holds it may need to invite whoever takes over.`
+    );
   lines.push('');
 
   const { forms, embeds, maps, videos } = reaches(state, trees);
@@ -169,7 +189,12 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
           'Where each form sends its inquiries, by page (the header and footer are shown on the pages that use them), by the service’s host: the full address is in the form’s settings in SiteOrigin Builder. The service’s account receives them, so it must be handed over too:',
           '',
           ...grouped(forms),
-          ...(forms.some((f) => f.what.endsWith('’s check')) ? ['', 'Cloudflare Turnstile’s widget is in the Cloudflare account that made it, with the hostnames it works on. Hand that account over too, or make a new widget, put its site key in the form’s settings and its secret key in the form service’s.'] : [])
+          ...(forms.some((f) => f.what.endsWith('’s check'))
+            ? [
+                '',
+                'Cloudflare Turnstile’s widget is in the Cloudflare account that made it, with the hostnames it works on. Hand that account over too, or make a new widget, put its site key in the form’s settings and its secret key in the form service’s.'
+              ]
+            : [])
         ]
       : ['No form on this site sends inquiries to an outside service.']),
     ''
@@ -183,16 +208,34 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
     for (const { integration, settings } of analytics) {
       // A site that asks holds every integration for the visitor's yes (publishedHeadParts), cookieless ones included.
       // Advertising says what its cookies are for either way.
-      const cookies = setsCookies(integration, settings) ? `sets cookies${integration.advertising ? ' for advertising' : ''}` : 'sets no cookies';
-      const held = asksConsent(site) ? `; it ${cookies}, and loads only after a visitor agrees` : integration.advertising ? `; it ${cookies}` : '';
-      lines.push(`- ${integration.name}: the service’s own account holds the data${integration.handover ? `; ${integration.handover}` : ''}${held}`);
+      const cookies = setsCookies(integration, settings)
+        ? `sets cookies${integration.advertising ? ' for advertising' : ''}`
+        : 'sets no cookies';
+      const held = asksConsent(site)
+        ? `; it ${cookies}, and loads only after a visitor agrees`
+        : integration.advertising
+          ? `; it ${cookies}`
+          : '';
+      lines.push(
+        `- ${integration.name}: the service’s own account holds the data${integration.handover ? `; ${integration.handover}` : ''}${held}`
+      );
     }
-    for (const name of verified) lines.push(`- ${name}: verification tag on every page; the site is verified under the account that set it up`);
+    for (const name of verified)
+      lines.push(`- ${name}: verification tag on every page; the site is verified under the account that set it up`);
   }
   lines.push('');
 
-  const third = [...grouped(embeds).map((l) => `${l}: embedded content`), ...grouped(maps).map((l) => `${l}: map`), ...grouped(videos).map((l) => `${l}: hosted video`)];
-  lines.push('### Third-party maps, embeds and video', '', ...(third.length ? third : ['None: the site loads no embedded content, map or hosted video from another service.']), '');
+  const third = [
+    ...grouped(embeds).map((l) => `${l}: embedded content`),
+    ...grouped(maps).map((l) => `${l}: map`),
+    ...grouped(videos).map((l) => `${l}: hosted video`)
+  ];
+  lines.push(
+    '### Third-party maps, embeds and video',
+    '',
+    ...(third.length ? third : ['None: the site loads no embedded content, map or hosted video from another service.']),
+    ''
+  );
 
   const sources = Object.values(state.sources ?? {});
   lines.push('### External data sources', '');

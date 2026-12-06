@@ -76,13 +76,18 @@ async function bundle(): Promise<string> {
     logLevel: 'silent',
     mode: 'production',
     oxc: { jsx: { runtime: 'automatic', development: false } },
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [
       {
         name: 'component-thumb',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -107,7 +112,10 @@ describe.skipIf(!browserInstalled)('component thumbnails in Insert', { timeout: 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>.component-thumb { display: block; height: 80px; }</style><body style="margin:0"><div id="root"></div><div id="saved"></div><div id="variants"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>.component-thumb { display: block; height: 80px; }</style><body style="margin:0"><div id="root"></div><div id="saved"></div><div id="variants"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   }, 120_000);
@@ -237,9 +245,13 @@ describe.skipIf(!browserInstalled)('component thumbnails in Insert', { timeout: 
       { id: 'v', have: null, variants: { layout: 'wide', tone: 'dark' } }
     ]);
     // Each tile shows its own selection's picture.
-    const srcs: string[] = await page.evaluate(`[...document.querySelectorAll('[data-definition-id="v"] img')].map((i) => i.getAttribute('src'))`);
+    const srcs: string[] = await page.evaluate(
+      `[...document.querySelectorAll('[data-definition-id="v"] img')].map((i) => i.getAttribute('src'))`
+    );
     expect(srcs).toEqual([await pic(7), await pic(8), await pic(9)]);
-    expect(await page.evaluate(`[...document.querySelectorAll('[data-definition-id="v"]')].map((t) => t.getAttribute('data-variants'))`)).toEqual([null, '[["tone","dark"]]', '[["layout","wide"],["tone","dark"]]']);
+    expect(
+      await page.evaluate(`[...document.querySelectorAll('[data-definition-id="v"]')].map((t) => t.getAttribute('data-variants'))`)
+    ).toEqual([null, '[["tone","dark"]]', '[["layout","wide"],["tone","dark"]]']);
     // After a change, each asks again with the key of its own picture.
     await page.evaluate("so.revision(41, 'opening-variants')");
     await settle();

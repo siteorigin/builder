@@ -86,8 +86,16 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     const out = (await build({
       configFile: false,
       logLevel: 'silent',
-      resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])) },
-      build: { write: false, minify: false, lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' } }
+      resolve: {
+        alias: Object.fromEntries(
+          ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'runtime'].map((d) => [`@${d}`, resolve(`src/${d}`)])
+        )
+      },
+      build: {
+        write: false,
+        minify: false,
+        lib: { entry: resolve('src/renderer/src/lib/post-dom.ts'), formats: ['iife'], name: 'postDom' }
+      }
     })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
     script = (Array.isArray(out) ? out[0] : out).output[0].code;
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
@@ -99,10 +107,25 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
 
   it('draws each as the site does and reads it back to the same text', async () => {
     const body: RichText = [
-      { type: 'p', spans: [{ text: 'Use ' }, { text: 'npm ci', code: true }, { text: ' and ' }, { text: 'go', code: true, link: { type: 'page', target: 'about' } }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Use ' },
+          { text: 'npm ci', code: true },
+          { text: ' and ' },
+          { text: 'go', code: true, link: { type: 'page', target: 'about' } }
+        ]
+      },
       { type: 'pre', spans: [{ text: 'if (a) {\n\treturn  b;\n}\n\n// done' }] },
       { type: 'hr' },
-      { type: 'table', head: true, rows: [[[{ text: 'A' }], [{ text: 'B' }]], [[], [{ text: 'two\nlines' }]]] },
+      {
+        type: 'table',
+        head: true,
+        rows: [
+          [[{ text: 'A' }], [{ text: 'B' }]],
+          [[], [{ text: 'two\nlines' }]]
+        ]
+      },
       { type: 'ul', items: [[{ text: 'One' }]] },
       { type: 'ol', depth: 1, items: [[{ text: 'Inner' }], []] },
       { type: 'check', depth: 2, items: [[{ text: 'Deep' }]] },
@@ -112,8 +135,12 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await writer({ body });
     expect(await read()).toEqual(body);
     const drawn = await html();
-    expect(drawn).toContain('<pre>if (a) {\n\treturn  b;\n}\n\n// done</pre><hr><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td><br></td><td>two<br>lines</td></tr></tbody></table>');
-    expect(drawn).toContain('<ul><li>One<ol><li>Inner</li><li><br><ul class="so-rich--check"><li>Deep</li></ul></li></ol></li><li>Two</li></ul>');
+    expect(drawn).toContain(
+      '<pre>if (a) {\n\treturn  b;\n}\n\n// done</pre><hr><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td><br></td><td>two<br>lines</td></tr></tbody></table>'
+    );
+    expect(drawn).toContain(
+      '<ul><li>One<ol><li>Inner</li><li><br><ul class="so-rich--check"><li>Deep</li></ul></li></ol></li><li>Two</li></ul>'
+    );
     // Room to type after a block of code that ends the text.
     expect(drawn.endsWith('<pre data-lang="bash">last</pre><p><br></p>')).toBe(true);
   });
@@ -171,7 +198,11 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
   it('puts a list item inside the one before it with Tab, and takes it out again with Shift+Tab', async () => {
     await writer({ html: '<ol><li>One</li><li>Two</li><li>Three</li></ol>' }, 'Two');
     await page.keyboard.press('Tab');
-    expect(await read()).toEqual([{ type: 'ol', items: [[{ text: 'One' }]] }, { type: 'ol', depth: 1, items: [[{ text: 'Two' }]] }, { type: 'ol', items: [[{ text: 'Three' }]] }]);
+    expect(await read()).toEqual([
+      { type: 'ol', items: [[{ text: 'One' }]] },
+      { type: 'ol', depth: 1, items: [[{ text: 'Two' }]] },
+      { type: 'ol', items: [[{ text: 'Three' }]] }
+    ]);
     // Typing goes on where the caret was.
     await page.keyboard.type('!');
     expect(await html()).toBe('<ol><li>One<ol><li>Two!</li></ol></li><li>Three</li></ol>');
@@ -202,11 +233,31 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await page.keyboard.type('$3');
     await page.keyboard.press('Tab');
     await page.keyboard.type('Cake');
-    expect(await read()).toEqual([{ type: 'table', head: true, rows: [[[{ text: 'Name' }], [{ text: 'Price' }]], [[{ text: 'Tea' }], [{ text: '$3' }]], [[{ text: 'Cake' }], []]] }]);
+    expect(await read()).toEqual([
+      {
+        type: 'table',
+        head: true,
+        rows: [
+          [[{ text: 'Name' }], [{ text: 'Price' }]],
+          [[{ text: 'Tea' }], [{ text: '$3' }]],
+          [[{ text: 'Cake' }], []]
+        ]
+      }
+    ]);
     // Shift+Tab goes back a cell, its words chosen, so typing replaces them.
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.type('$4');
-    expect(await read()).toEqual([{ type: 'table', head: true, rows: [[[{ text: 'Name' }], [{ text: 'Price' }]], [[{ text: 'Tea' }], [{ text: '$4' }]], [[{ text: 'Cake' }], []]] }]);
+    expect(await read()).toEqual([
+      {
+        type: 'table',
+        head: true,
+        rows: [
+          [[{ text: 'Name' }], [{ text: 'Price' }]],
+          [[{ text: 'Tea' }], [{ text: '$4' }]],
+          [[{ text: 'Cake' }], []]
+        ]
+      }
+    ]);
   });
 
   it('makes chosen words code, and the code the caret is in words again', async () => {
@@ -234,7 +285,9 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
     expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(false);
     await page.keyboard.type(' now');
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'Run ' }, { text: 'veld snapshot create', code: true }, { text: ' now' }] }]);
+    expect(await read()).toEqual([
+      { type: 'p', spans: [{ text: 'Run ' }, { text: 'veld snapshot create', code: true }, { text: ' now' }] }
+    ]);
     // Code already there: the caret at its end leaves it, the code stays whole.
     await writer({ html: '<p>Use <code>veld snapshot create</code></p>' }, 'create');
     expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
@@ -280,7 +333,9 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'x run' }, { text: 'cmd', code: true }] }]);
     // Words chosen inside code.
     await writer({ html: '<p><code>npm run build</code></p>' });
-    await page.evaluate(`(() => { const t = document.querySelector('#body code').firstChild; const r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 7); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
+    await page.evaluate(
+      `(() => { const t = document.querySelector('#body code').firstChild; const r = document.createRange(); r.setStart(t, 4); r.setEnd(t, 7); getSelection().removeAllRanges(); getSelection().addRange(r); })()`
+    );
     expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
     // The spaces at code's edges are read as the words' own, as ever.
     expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'npm', code: true }, { text: ' run ' }, { text: 'build', code: true }] }]);
@@ -363,11 +418,20 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await paste('', '', '<p><b>bold</b></p>')).toBe(false);
     await writer({ html: '<ul><li>A<ul><li>B</li></ul></li></ul>' }, 'B');
     expect(await paste('', '', '<ul><li>X</li></ul><p>after</p>')).toBe(true);
-    expect(await read()).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }], [{ text: 'X' }]] }, p('after')]);
+    expect(await read()).toEqual([
+      { type: 'ul', items: [[{ text: 'A' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: 'B' }], [{ text: 'X' }]] },
+      p('after')
+    ]);
     // Items pasted after another block start at the top, side by side.
     await writer({ html: '<ul><li>A<ul><li>B</li></ul></li></ul>' }, 'B');
     expect(await paste('', '', '<h2>Title</h2><ul><li>X</li><li>Y</li></ul>')).toBe(true);
-    expect(await read()).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }]] }, { type: 'h2', spans: [{ text: 'Title' }] }, { type: 'ul', items: [[{ text: 'X' }], [{ text: 'Y' }]] }]);
+    expect(await read()).toEqual([
+      { type: 'ul', items: [[{ text: 'A' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: 'B' }]] },
+      { type: 'h2', spans: [{ text: 'Title' }] },
+      { type: 'ul', items: [[{ text: 'X' }], [{ text: 'Y' }]] }
+    ]);
     // After a pasted block of code, typing goes on below it.
     await writer({ html: '<p><br></p>' });
     expect(await paste('', '', '<pre>abc</pre>')).toBe(true);
@@ -376,7 +440,13 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
   });
 
   it('finds words in a table cell and a list inside an item where Find counts them', async () => {
-    await writer({ body: [{ type: 'ul', items: [[{ text: 'Same' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'Same' }]] }, { type: 'table', rows: [[[{ text: 'Same' }], [{ text: 'Same' }]]] }] });
+    await writer({
+      body: [
+        { type: 'ul', items: [[{ text: 'Same' }]] },
+        { type: 'ul', depth: 1, items: [[{ text: 'Same' }]] },
+        { type: 'table', rows: [[[{ text: 'Same' }], [{ text: 'Same' }]]] }
+      ]
+    });
     const at = (block: number, item: number) =>
       page.evaluate<string>(`(() => {
         const el = postDom.revealWords(document.getElementById('body'), { block: ${block}, item: ${item}, start: 0, end: 4, words: 'Same' });
@@ -386,9 +456,17 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await at(2, 1)).toBe('TD:1:outer');
     // Nor is an empty item that holds only a list of empty items.
     await writer({ html: '<ul><li><br><ul><li><br></li></ul></li><li>B</li></ul><p>Same</p><p>Same</p>' });
-    expect(await page.evaluate<number>(`(() => { const el = postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' }); return [...el.parentElement.children].indexOf(el); })()`)).toBe(2);
+    expect(
+      await page.evaluate<number>(
+        `(() => { const el = postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' }); return [...el.parentElement.children].indexOf(el); })()`
+      )
+    ).toBe(2);
     // A list of empty items is no block of the stored text.
     await writer({ html: '<ul><li>A<ul><li><br></li></ul></li></ul><h2>Same</h2><blockquote>Same</blockquote>' });
-    expect(await page.evaluate<string>(`postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' })?.tagName`)).toBe('BLOCKQUOTE');
+    expect(
+      await page.evaluate<string>(
+        `postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' })?.tagName`
+      )
+    ).toBe('BLOCKQUOTE');
   });
 });

@@ -26,7 +26,11 @@ describe('Vite’s debug output in the preview’s process (#3416)', () => {
       '2026-12-05T10:00:00.003Z vite:time 2ms /',
       '2026-12-05T10:00:00.004Z vite:time 1ms /a'
     ]);
-    expect(written).toEqual(['Error: a real failure\n    at somewhere\n', '2026-12-05T10:00:00.001Z ERROR database connection failed\n', '2026-12-05T10:00:00.001Z vite:x hex']);
+    expect(written).toEqual([
+      'Error: a real failure\n    at somewhere\n',
+      '2026-12-05T10:00:00.001Z ERROR database connection failed\n',
+      '2026-12-05T10:00:00.001Z vite:x hex'
+    ]);
     // What it passes on reaches stderr as written: its encoding too.
     expect(calls[2]).toEqual(['2026-12-05T10:00:00.001Z vite:x hex', 'hex']);
     restore();

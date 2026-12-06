@@ -19,10 +19,27 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 
 const enc = new TextEncoder();
 const frame = (v: unknown) => `data: ${JSON.stringify(v)}\n\n`;
-const sse = (...frames: string[]) => new Response(new ReadableStream({ start: (c) => (frames.forEach((f) => c.enqueue(enc.encode(f))), c.close()) }), { status: 200, headers: { 'content-type': 'text/event-stream' } });
-const toolCall = (id: string, name: string, args: unknown) => sse(frame({ choices: [{ delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: null }] }), frame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }), 'data: [DONE]\n\n');
+const sse = (...frames: string[]) =>
+  new Response(new ReadableStream({ start: (c) => (frames.forEach((f) => c.enqueue(enc.encode(f))), c.close()) }), {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' }
+  });
+const toolCall = (id: string, name: string, args: unknown) =>
+  sse(
+    frame({
+      choices: [
+        {
+          delta: { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] },
+          finish_reason: null
+        }
+      ]
+    }),
+    frame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }),
+    'data: [DONE]\n\n'
+  );
 const text = (t: string) => sse(frame({ choices: [{ delta: { content: t }, finish_reason: 'stop' }] }), 'data: [DONE]\n\n');
-const refusal = (status: number, code: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) => new Response(JSON.stringify({ error: { code, ...extra } }), { status, headers: { 'content-type': 'application/json', ...headers } });
+const refusal = (status: number, code: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify({ error: { code, ...extra } }), { status, headers: { 'content-type': 'application/json', ...headers } });
 
 const auth = (): SiteOriginAuth => ({ token: async () => 'tok-orchestrator-0000', rejected: () => undefined });
 
@@ -50,7 +67,13 @@ async function setup(replies: Response[]) {
   });
   const header = session.state.site.shell.header.rootIds[0];
   const run = async (message: string) => {
-    const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+    const ctx: ChatContext = {
+      pageId: session.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280
+    };
     const r = await orch.send(message, ctx);
     expect(r.ok).toBe(true);
     await expect.poll(() => orch.busy || busy, { timeout: 15_000, interval: 5 }).toBe(false);
@@ -62,11 +85,15 @@ async function setup(replies: Response[]) {
   return { session, header, run, sent, fetch, orch, activity };
 }
 
-const headerName = (session: ProjectSession, header: string) => (session.state.site.shell.header.nodes[header] as { props: Record<string, unknown> }).props.siteName;
+const headerName = (session: ProjectSession, header: string) =>
+  (session.state.site.shell.header.nodes[header] as { props: Record<string, unknown> }).props.siteName;
 
 describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
   it('runs a streamed tool call, sends its result back under the service’s ID, and finishes', async () => {
-    const { session, header, run, sent } = await setup([toolCall('call_svc_1', 'update_site_brand', { siteName: 'Harbor Coffee' }), text('Renamed the site.')]);
+    const { session, header, run, sent } = await setup([
+      toolCall('call_svc_1', 'update_site_brand', { siteName: 'Harbor Coffee' }),
+      text('Renamed the site.')
+    ]);
     const { result, turn } = await run('Rename the site to Harbor Coffee');
     expect(result).toMatchObject({ status: 'completed', summary: 'Renamed the site.' });
     expect(headerName(session, header)).toBe('Harbor Coffee');
@@ -79,7 +106,9 @@ describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
   });
 
   it('ends at a used-up allowance after one request, pointing at Settings rather than a billing page', async () => {
-    const { session, header, run, fetch } = await setup([refusal(429, 'quota_exhausted', { reset_at: '2026-12-07T00:00:00Z' }, { 'retry-after': '43200' })]);
+    const { session, header, run, fetch } = await setup([
+      refusal(429, 'quota_exhausted', { reset_at: '2026-12-07T00:00:00Z' }, { 'retry-after': '43200' })
+    ]);
     const before = headerName(session, header);
     const { result } = await run('Rename the site to Harbor Coffee');
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -109,9 +138,17 @@ describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
 
   it('waits out a rate limit longer than other providers’ retries take, in full, when the run has the time', async () => {
     const { orch, fetch, activity, session } = await setup([refusal(429, 'rate_limited', {}, { 'retry-after': '25' })]);
-    const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+    const ctx: ChatContext = {
+      pageId: session.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280
+    };
     expect((await orch.send('Rename the site to Harbor Coffee', ctx)).ok).toBe(true);
-    await expect.poll(activity, { timeout: 5_000, interval: 10 }).toContain('SiteOrigin AI is rate limiting requests. Retrying in 25 seconds…');
+    await expect
+      .poll(activity, { timeout: 5_000, interval: 10 })
+      .toContain('SiteOrigin AI is rate limiting requests. Retrying in 25 seconds…');
     // The wait is the service's 25 seconds, not cut to the 20 other providers' retries are held to, and nothing is sent
     // again while it lasts.
     await new Promise((r) => setTimeout(r, 300));
@@ -122,7 +159,11 @@ describe('the orchestrator on the free SiteOrigin AI tier (#3865)', () => {
   });
 
   it('retries a short rate limit as it would any provider', async () => {
-    const { session, header, run, fetch } = await setup([refusal(429, 'rate_limited', {}, { 'retry-after': '0' }), toolCall('c1', 'update_site_brand', { siteName: 'Harbor Coffee' }), text('Renamed.')]);
+    const { session, header, run, fetch } = await setup([
+      refusal(429, 'rate_limited', {}, { 'retry-after': '0' }),
+      toolCall('c1', 'update_site_brand', { siteName: 'Harbor Coffee' }),
+      text('Renamed.')
+    ]);
     const { result } = await run('Rename the site to Harbor Coffee');
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(result).toMatchObject({ status: 'completed' });

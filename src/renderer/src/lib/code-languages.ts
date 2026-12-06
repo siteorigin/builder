@@ -5,7 +5,24 @@
 import { LanguageSupport, StreamLanguage } from '@codemirror/language';
 import { jsonLanguage } from '@codemirror/lang-json';
 
-const GRAPHQL_KEYWORDS = new Set(['query', 'mutation', 'subscription', 'fragment', 'on', 'schema', 'type', 'interface', 'union', 'enum', 'input', 'scalar', 'directive', 'extend', 'implements', 'repeatable']);
+const GRAPHQL_KEYWORDS = new Set([
+  'query',
+  'mutation',
+  'subscription',
+  'fragment',
+  'on',
+  'schema',
+  'type',
+  'interface',
+  'union',
+  'enum',
+  'input',
+  'scalar',
+  'directive',
+  'extend',
+  'implements',
+  'repeatable'
+]);
 
 interface GraphqlState {
   /** Inside a block string ("""…"""), which runs across lines. */
@@ -98,7 +115,11 @@ export function variablesProblem(text: string): { line: number; at: number; text
     // The slip is the first thing after it that can be seen, not the space before it; past the last, the last thing.
     if (at >= 0) while (at < text.length && /\s/.test(text.charAt(at))) at++;
     if (at < 0 || at >= text.trimEnd().length) at = Math.max(0, text.trimEnd().length - 1);
-    return { line: lineAt(at), at, text: 'This can’t be read as JSON. The slip may be here or just before it: a missing comma, quote or bracket.' };
+    return {
+      line: lineAt(at),
+      at,
+      text: 'This can’t be read as JSON. The slip may be here or just before it: a missing comma, quote or bracket.'
+    };
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     const at = text.length - text.trimStart().length;

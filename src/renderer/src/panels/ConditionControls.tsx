@@ -2,7 +2,19 @@ import { useEffect, useId, useRef } from 'react';
 import type { ComponentDefinition, ConditionValue, GraphNode, OwnerRef } from '@shared/types';
 import { applyOps } from '../store';
 import { DraftInput, Section, SwitchRow } from '../components/ui';
-import { bindingName, comparisonInput, conditionSources, readRule, ruleOp, sourceKey, startValue, type ConditionField, type ConditionRule, type ConditionSource, type ConditionTest } from '../lib/conditions';
+import {
+  bindingName,
+  comparisonInput,
+  conditionSources,
+  readRule,
+  ruleOp,
+  sourceKey,
+  startValue,
+  type ConditionField,
+  type ConditionRule,
+  type ConditionSource,
+  type ConditionTest
+} from '../lib/conditions';
 
 const ROW_LABEL: Record<ConditionField, string> = { when: 'Show when…', unless: 'Hide when…' };
 const NONE_LABEL: Record<ConditionField, string> = { when: 'Always shown', unless: 'Never hidden' };
@@ -29,7 +41,12 @@ export function ConditionControls({ def, node, level }: { def: ComponentDefiniti
           checked={collapse}
           label="Hide container when all items inside are hidden"
           hint="Leaves the container out, spacing and background too, when the rules of the items inside hide them all. A repeat counts as shown while its list has items and its own rules show it."
-          onChange={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'collapseEmpty', value: v }], v ? 'Hide empty container' : 'Always show container')}
+          onChange={(v) =>
+            void applyOps(
+              [{ type: 'node.setContent', owner, nodeId: node.id, field: 'collapseEmpty', value: v }],
+              v ? 'Hide empty container' : 'Always show container'
+            )
+          }
         />
       )}
     </Section>
@@ -122,10 +139,17 @@ function ConditionRow({
         )}
         {missing && <option value={sourceKey(rule.binding)}>{name} (missing)</option>}
       </select>
-      {missing && <div className="field-error">This reads “{name}”, which the component no longer has here. Choose another, or clear it.</div>}
+      {missing && (
+        <div className="field-error">This reads “{name}”, which the component no longer has here. Choose another, or clear it.</div>
+      )}
       {rule && source && (
         <div className="insp-condition-test">
-          <select className="select" aria-label={`${ROW_LABEL[field].replace('…', '')} test`} value={rule.test} onChange={(e) => pickTest(e.target.value as ConditionTest)}>
+          <select
+            className="select"
+            aria-label={`${ROW_LABEL[field].replace('…', '')} test`}
+            value={rule.test}
+            onChange={(e) => pickTest(e.target.value as ConditionTest)}
+          >
             <option value="set">{source.activeItem ? 'is this item' : 'has a value'}</option>
             {/* A hand edit's comparison of the active item, which validation refuses: shown as it is, so choosing "is this item" saves the plain test. */}
             {source.activeItem && rule.test !== 'set' && <option value={rule.test}>is compared with a value (not allowed)</option>}
@@ -148,20 +172,44 @@ function ConditionRow({
 }
 
 /** The value a comparison reads: on or off, one of a choice's options, a number, or text. */
-export function ConditionValueInput({ source, value, label, onChange, testId }: { source: ConditionSource; value: ConditionValue | undefined; label: string; onChange: (v: ConditionValue) => void; testId?: string }) {
+export function ConditionValueInput({
+  source,
+  value,
+  label,
+  onChange,
+  testId
+}: {
+  source: ConditionSource;
+  value: ConditionValue | undefined;
+  label: string;
+  onChange: (v: ConditionValue) => void;
+  testId?: string;
+}) {
   const input = comparisonInput(source.schema);
   if (!input) return null;
   switch (input.kind) {
     case 'boolean':
       return (
-        <select className="select" aria-label={label} data-testid={testId} value={value === false ? 'off' : 'on'} onChange={(e) => onChange(e.target.value === 'on')}>
+        <select
+          className="select"
+          aria-label={label}
+          data-testid={testId}
+          value={value === false ? 'off' : 'on'}
+          onChange={(e) => onChange(e.target.value === 'on')}
+        >
           <option value="on">on</option>
           <option value="off">off</option>
         </select>
       );
     case 'choice':
       return (
-        <select className="select" aria-label={label} data-testid={testId} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)}>
+        <select
+          className="select"
+          aria-label={label}
+          data-testid={testId}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(e) => onChange(e.target.value)}
+        >
           {typeof value === 'string' && !input.options.some((o) => o.value === value) && <option value={value}>{value}</option>}
           {input.options.map((o) => (
             <option key={o.value} value={o.value}>
@@ -187,7 +235,16 @@ export function ConditionValueInput({ source, value, label, onChange, testId }: 
     case 'text': {
       // Text with several lines (an answer, a description) is compared whole, line breaks and all.
       const multiline = source.schema.type === 'string' && !!source.schema.multiline;
-      return <DraftInput ariaLabel={label} multiline={multiline} rows={multiline ? 2 : undefined} value={typeof value === 'string' ? value : ''} placeholder="Text to compare with" onCommit={(v) => onChange(v)} />;
+      return (
+        <DraftInput
+          ariaLabel={label}
+          multiline={multiline}
+          rows={multiline ? 2 : undefined}
+          value={typeof value === 'string' ? value : ''}
+          placeholder="Text to compare with"
+          onCommit={(v) => onChange(v)}
+        />
+      );
     }
   }
 }

@@ -42,7 +42,8 @@ function kind(dir: string, rel: string): 'file' | 'folder' | null {
 function resolveEntry(dir: string, entry: string): string | null {
   const at = kind(dir, entry);
   if (at === 'file') return entry;
-  if (at === 'folder' && MODULE_EXTENSIONS.some((x) => kind(dir, `${entry}/index${x}`) === 'file')) return resolveEntry(dir, `${entry}/index`);
+  if (at === 'folder' && MODULE_EXTENSIONS.some((x) => kind(dir, `${entry}/index${x}`) === 'file'))
+    return resolveEntry(dir, `${entry}/index`);
   const slash = entry.lastIndexOf('/');
   const [parent, base] = [entry.slice(0, slash), entry.slice(slash + 1)];
   if (kind(dir, parent) !== 'folder') return null;
@@ -58,7 +59,14 @@ function resolveEntry(dir: string, entry: string): string | null {
 
 /** An expression with what TypeScript wraps around it taken off: `{ … } satisfies ParamMatchers`, `{ … } as const`. */
 function unwrapped(n: Node | null | undefined): Node | null {
-  while (n && (n.type === 'TSSatisfiesExpression' || n.type === 'TSAsExpression' || n.type === 'TSNonNullExpression' || n.type === 'ParenthesizedExpression')) n = n.expression as Node;
+  while (
+    n &&
+    (n.type === 'TSSatisfiesExpression' ||
+      n.type === 'TSAsExpression' ||
+      n.type === 'TSNonNullExpression' ||
+      n.type === 'ParenthesizedExpression')
+  )
+    n = n.expression as Node;
   return n ?? null;
 }
 
@@ -74,7 +82,9 @@ const isFunction = (n: Node | null) => n?.type === 'ArrowFunctionExpression' || 
 export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<string, boolean> | null {
   let body: Node[];
   try {
-    body = ((language === 'ts' ? TSParser : Parser).parse(text, { ecmaVersion: 'latest', sourceType: 'module' }) as unknown as { body: Node[] }).body;
+    body = (
+      (language === 'ts' ? TSParser : Parser).parse(text, { ecmaVersion: 'latest', sourceType: 'module' }) as unknown as { body: Node[] }
+    ).body;
   } catch {
     return null;
   }
@@ -82,7 +92,13 @@ export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<s
   const defineParams = new Set<string>();
   for (const n of body) {
     if (n.type === 'ImportDeclaration' && (n.source as Node).value === '@sveltejs/kit/params' && n.importKind !== 'type')
-      for (const s of n.specifiers as Node[]) if (s.type === 'ImportSpecifier' && s.importKind !== 'type' && ((s.imported as Node).name ?? (s.imported as Node).value) === 'defineParams') defineParams.add((s.local as Node).name as string);
+      for (const s of n.specifiers as Node[])
+        if (
+          s.type === 'ImportSpecifier' &&
+          s.importKind !== 'type' &&
+          ((s.imported as Node).name ?? (s.imported as Node).value) === 'defineParams'
+        )
+          defineParams.add((s.local as Node).name as string);
     const decl = n.type === 'ExportNamedDeclaration' ? (n.declaration as Node | null) : n;
     if (decl?.type !== 'VariableDeclaration') continue;
     for (const d of decl.declarations as Node[]) {
@@ -95,7 +111,11 @@ export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<s
     if (n.type === 'ExportAllDeclaration' && n.exportKind !== 'type') return null;
     if (n.type !== 'ExportNamedDeclaration' || n.exportKind === 'type') continue;
     const decl = n.declaration as Node | null;
-    if (decl?.type === 'VariableDeclaration' && (decl.declarations as Node[]).some((d) => (d.id as Node).type === 'Identifier' && (d.id as Node).name === 'params')) value = declared.get('params');
+    if (
+      decl?.type === 'VariableDeclaration' &&
+      (decl.declarations as Node[]).some((d) => (d.id as Node).type === 'Identifier' && (d.id as Node).name === 'params')
+    )
+      value = declared.get('params');
     for (const s of (n.specifiers as Node[] | undefined) ?? []) {
       const exported = s.exported as Node;
       if ((exported.name ?? exported.value) !== 'params' || s.exportKind === 'type') continue;
@@ -108,7 +128,12 @@ export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<s
   if (value === undefined) return new Map();
   let object = value;
   let defined = false;
-  if (value?.type === 'CallExpression' && (value.callee as Node).type === 'Identifier' && defineParams.has((value.callee as Node).name as string) && (value.arguments as Node[]).length === 1) {
+  if (
+    value?.type === 'CallExpression' &&
+    (value.callee as Node).type === 'Identifier' &&
+    defineParams.has((value.callee as Node).name as string) &&
+    (value.arguments as Node[]).length === 1
+  ) {
     object = unwrapped((value.arguments as Node[])[0]);
     defined = true;
   }
@@ -123,13 +148,19 @@ export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<s
     // defineParams takes a function or a schema: a number, text or list is neither. Outside it, a getter's value is what
     // it returns, which may be a schema, but a plain function or method is no matcher on its own.
     const v = unwrapped(p.value as Node);
-    keys.set(name, defined ? !['Literal', 'TemplateLiteral', 'ArrayExpression'].includes(v?.type ?? '') : p.kind !== 'init' || !(p.method || isFunction(v)));
+    keys.set(
+      name,
+      defined
+        ? !['Literal', 'TemplateLiteral', 'ArrayExpression'].includes(v?.type ?? '')
+        : p.kind !== 'init' || !(p.method || isFunction(v))
+    );
   }
   return keys;
 }
 
 /** How a matcher is defined, for a message that asks for one. */
-const EXAMPLE = (name: string) => `import { defineParams } from '@sveltejs/kit/params'; export const params = defineParams({ ${/^[A-Za-z_$][\w$]*$/.test(name) ? name : `'${name}'`}: (param) => (/^\\d+$/.test(param) ? Number(param) : undefined) })`;
+const EXAMPLE = (name: string) =>
+  `import { defineParams } from '@sveltejs/kit/params'; export const params = defineParams({ ${/^[A-Za-z_$][\w$]*$/.test(name) ? name : `'${name}'`}: (param) => (/^\\d+$/.test(param) ? Number(param) : undefined) })`;
 
 /**
  * Why a new endpoint at `route` cannot have the matchers it names (`[id=integer]`), or null when it names none or the
@@ -141,11 +172,15 @@ export function endpointMatcherProblem(dir: string, route: string): string | nul
   const matchers = [...new Set(newEndpointParams(route).flatMap((p) => (p.matcher ? [p.matcher] : [])))];
   if (!matchers.length) return null;
   const file = resolveEntry(dir, 'src/params');
-  if (!file) return `${route} uses the matcher ${matchers[0]}, and the site has no params module to define it: add src/params.ts with ${EXAMPLE(matchers[0])}, or leave the matcher out.`;
+  if (!file)
+    return `${route} uses the matcher ${matchers[0]}, and the site has no params module to define it: add src/params.ts with ${EXAMPLE(matchers[0])}, or leave the matcher out.`;
   const defined = paramsModuleMatchers(readFileSync(join(dir, file), 'utf8'), file.endsWith('.ts') ? 'ts' : 'js');
   if (!defined) return null;
   const missing = matchers.find((m) => !defined.has(m));
-  if (missing) return `${route} uses the matcher ${missing}, which ${file} does not define: add it to the params it exports (${EXAMPLE(missing)}), or leave the matcher out.`;
+  if (missing)
+    return `${route} uses the matcher ${missing}, which ${file} does not define: add it to the params it exports (${EXAMPLE(missing)}), or leave the matcher out.`;
   const plain = matchers.find((m) => !defined.get(m));
-  return plain ? `The matcher ${plain} in ${file} is not one SvelteKit can run: define it with defineParams, as a function or a schema (${EXAMPLE(plain)}).` : null;
+  return plain
+    ? `The matcher ${plain} in ${file} is not one SvelteKit can run: define it with defineParams, as a function or a schema (${EXAMPLE(plain)}).`
+    : null;
 }

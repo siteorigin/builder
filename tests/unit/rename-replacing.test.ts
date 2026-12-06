@@ -176,7 +176,12 @@ describe('staged writes (#962)', () => {
     for (const s of staged.slice(0, 50)) expect(await s.replace()).toBe(true);
     await Promise.all(staged.slice(50).map((s) => s.discard()));
     await syncStaged(staged);
-    expect(readdirSync(dir).sort()).toEqual(files.slice(0, 50).map((f) => f.path.slice(dir.length + 1)).sort());
+    expect(readdirSync(dir).sort()).toEqual(
+      files
+        .slice(0, 50)
+        .map((f) => f.path.slice(dir.length + 1))
+        .sort()
+    );
     expect(readFileSync(files[7].path, 'utf8')).toBe('7\n');
   });
 
@@ -184,7 +189,10 @@ describe('staged writes (#962)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-stage-'));
     dirs.push(dir);
     writeFileSync(join(dir, 'blocker'), 'a file, not a folder');
-    const files = [...Array.from({ length: 20 }, (_, i) => ({ path: join(dir, `f${i}.json`), data: 'x' })), { path: join(dir, 'blocker', 'inside.json'), data: 'x' }];
+    const files = [
+      ...Array.from({ length: 20 }, (_, i) => ({ path: join(dir, `f${i}.json`), data: 'x' })),
+      { path: join(dir, 'blocker', 'inside.json'), data: 'x' }
+    ];
     await expect(stageWrites(files)).rejects.toThrow();
     expect(readdirSync(dir)).toEqual(['blocker']);
   });

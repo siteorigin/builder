@@ -33,7 +33,12 @@ const REPORTED_CHUNK = 1024 * 1024;
  * one byte past the limit is read to tell. With `onBytes`, it is read a piece at a time and told the bytes read so far
  * after each.
  */
-export async function readAtMost(handle: FileHandle, size: number, maxBytes: number, onBytes?: (read: number) => void): Promise<Buffer | null> {
+export async function readAtMost(
+  handle: FileHandle,
+  size: number,
+  maxBytes: number,
+  onBytes?: (read: number) => void
+): Promise<Buffer | null> {
   const buf = Buffer.alloc(Math.min(size, maxBytes) + 1);
   let n = 0;
   for (let r = 1; r > 0 && n < buf.length; n += r) {

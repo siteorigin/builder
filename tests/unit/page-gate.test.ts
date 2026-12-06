@@ -156,7 +156,19 @@ describe('which page messages the gate holds (#755)', () => {
   });
 
   it('lets an inline text commit already in flight through, with everything else the page says', () => {
-    for (const type of ['textCommit', 'textCancel', 'textFocus', 'revisionApplied', 'runtimeError', 'navigated', 'ready', 'hover', 'link', 'measured']) expect(gatedPick(type, 'edit')).toBeNull();
+    for (const type of [
+      'textCommit',
+      'textCancel',
+      'textFocus',
+      'revisionApplied',
+      'runtimeError',
+      'navigated',
+      'ready',
+      'hover',
+      'link',
+      'measured'
+    ])
+      expect(gatedPick(type, 'edit')).toBeNull();
   });
 
   it('gates nothing in Preview', () => {
@@ -185,7 +197,11 @@ describe('the page gate for a host’s project in a live session (#766)', () => 
     const editor = { revision: 3 };
     const time = fakeClock();
     let remote = true;
-    const gate = createPageGate(() => editor.revision, time.clock, () => (remote ? Infinity : PAGE_CATCH_UP_MS));
+    const gate = createPageGate(
+      () => editor.revision,
+      time.clock,
+      () => (remote ? Infinity : PAGE_CATCH_UP_MS)
+    );
     gate.shown(3);
     gate.took(++editor.revision);
     const picks: string[] = [];

@@ -1,15 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { previewHostLabel } from '@shared/live/crypto';
 import { isPreviewTarget } from '@shared/live/preview';
-import { checkRelayUrl, DEFAULT_RELAY_URL, formatInviteLink, parseInviteLink, RELAY_URL_ENV, relaySocketUrl, resolveRelayUrl, roomPreviewOrigin, roomSocketPath, HOST_SOCKET_PATH, PREVIEW_ADMISSION_PATH } from '@shared/live/relay-url';
+import {
+  checkRelayUrl,
+  DEFAULT_RELAY_URL,
+  formatInviteLink,
+  parseInviteLink,
+  RELAY_URL_ENV,
+  relaySocketUrl,
+  resolveRelayUrl,
+  roomPreviewOrigin,
+  roomSocketPath,
+  HOST_SOCKET_PATH,
+  PREVIEW_ADMISSION_PATH
+} from '@shared/live/relay-url';
 
 const ROOM = 'abcdefghijkmnpqrstuvwxyz';
 
 describe('relay URL resolution', () => {
   it('reads SITEORIGIN_LIVE_RELAY_URL first, then the setting, then the production relay', () => {
     expect(RELAY_URL_ENV).toBe('SITEORIGIN_LIVE_RELAY_URL');
-    expect(resolveRelayUrl({ env: 'http://127.0.0.1:8787', setting: 'https://collaborate.siteorigin.com' })).toEqual({ ok: true, url: 'http://127.0.0.1:8787', source: 'env' });
-    expect(resolveRelayUrl({ setting: 'https://collaborate.siteorigin.com' })).toEqual({ ok: true, url: 'https://collaborate.siteorigin.com', source: 'setting' });
+    expect(resolveRelayUrl({ env: 'http://127.0.0.1:8787', setting: 'https://collaborate.siteorigin.com' })).toEqual({
+      ok: true,
+      url: 'http://127.0.0.1:8787',
+      source: 'env'
+    });
+    expect(resolveRelayUrl({ setting: 'https://collaborate.siteorigin.com' })).toEqual({
+      ok: true,
+      url: 'https://collaborate.siteorigin.com',
+      source: 'setting'
+    });
     expect(resolveRelayUrl({})).toEqual({ ok: true, url: DEFAULT_RELAY_URL, source: 'default' });
     expect(DEFAULT_RELAY_URL).toBe('https://siteorigin.link');
   });
@@ -38,7 +58,14 @@ describe('relay URL resolution', () => {
   });
 
   it('rejects non-HTTP(S) schemes', () => {
-    for (const bad of ['ws://127.0.0.1:8787', 'wss://siteorigin.link', 'file:///tmp/relay', 'ftp://siteorigin.link', 'javascript:alert(1)', 'data:text/plain,hi'])
+    for (const bad of [
+      'ws://127.0.0.1:8787',
+      'wss://siteorigin.link',
+      'file:///tmp/relay',
+      'ftp://siteorigin.link',
+      'javascript:alert(1)',
+      'data:text/plain,hi'
+    ])
       expect(checkRelayUrl(bad)).toMatchObject({ ok: false });
   });
 
@@ -124,7 +151,18 @@ describe('relay routes', () => {
     expect(relaySocketUrl('http://127.0.0.1:8787/', roomSocketPath(ROOM))).toBe(`ws://127.0.0.1:8787/s/${ROOM}/ws`);
     expect(() => relaySocketUrl('ftp://x', HOST_SOCKET_PATH)).toThrow();
     // Only the relay's own sockets: never a path glued onto the host name, or a room that is not one.
-    for (const bad of ['ws/host', '', '/ws/host/', `/s/${ROOM}/ws/x`, '/s/BAD/ws', `/s/${ROOM}`, `/S/${ROOM}/ws`, `/s/${ROOM}/WS`, '/WS/HOST']) expect(() => relaySocketUrl('https://relay.example', bad), bad).toThrow();
+    for (const bad of [
+      'ws/host',
+      '',
+      '/ws/host/',
+      `/s/${ROOM}/ws/x`,
+      '/s/BAD/ws',
+      `/s/${ROOM}`,
+      `/S/${ROOM}/ws`,
+      `/s/${ROOM}/WS`,
+      '/WS/HOST'
+    ])
+      expect(() => relaySocketUrl('https://relay.example', bad), bad).toThrow();
   });
 });
 
@@ -142,7 +180,9 @@ describe('room preview origins', () => {
   });
 
   it('keeps the relay’s scheme and port, and refuses a relay on an IP address, which has no subdomains', async () => {
-    expect(await roomPreviewOrigin('http://relay.localhost:8787', ROOM)).toBe(`http://${await previewHostLabel(ROOM)}.relay.localhost:8787`);
+    expect(await roomPreviewOrigin('http://relay.localhost:8787', ROOM)).toBe(
+      `http://${await previewHostLabel(ROOM)}.relay.localhost:8787`
+    );
     // `p-….localhost` and `localhost` are different sites, so the viewer's cookie would never reach the preview.
     await expect(roomPreviewOrigin('http://localhost:8787', ROOM)).rejects.toThrow(/with a dot/);
     await expect(roomPreviewOrigin('http://127.0.0.1:8787', ROOM)).rejects.toThrow(/IP address/);

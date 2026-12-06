@@ -27,13 +27,27 @@ describe('benchmark fixtures', () => {
     // Published posts, and every project component placed once, showing a library image.
     const posts = Object.values((state.collections as Record<string, { entries: Record<string, { draft?: boolean }> }>).posts.entries);
     expect(posts.filter((e) => e.draft === false)).toHaveLength(500);
-    const projectIds = new Set(Object.values(state.components).filter((c) => c.owner === 'project').map((c) => c.id));
-    const placed = JSON.stringify(state.pages).match(/"definitionId":"([^"]+)"/g)!.map((x) => x.slice(16, -1)).filter((id) => projectIds.has(id));
+    const projectIds = new Set(
+      Object.values(state.components)
+        .filter((c) => c.owner === 'project')
+        .map((c) => c.id)
+    );
+    const placed = JSON.stringify(state.pages)
+      .match(/"definitionId":"([^"]+)"/g)!
+      .map((x) => x.slice(16, -1))
+      .filter((id) => projectIds.has(id));
     expect(new Set(placed).size).toBe(30);
-    const images = Object.values(state.components).filter((c) => c.owner === 'project').map((c) => JSON.stringify(c).match(/"assetId":"(img-\d+)"/)?.[1]);
+    const images = Object.values(state.components)
+      .filter((c) => c.owner === 'project')
+      .map((c) => JSON.stringify(c).match(/"assetId":"(img-\d+)"/)?.[1]);
     expect(images.every((id) => !!id && Object.hasOwn(state.assets.assets, id))).toBe(true);
     // The small one is the Business starter as a new project has it.
-    expect(fixtureFacts(FIXTURES.small, fixtureState(FIXTURES.small).state)).toMatchObject({ pages: 3, entries: 0, assets: 0, projectComponents: 0 });
+    expect(fixtureFacts(FIXTURES.small, fixtureState(FIXTURES.small).state)).toMatchObject({
+      pages: 3,
+      entries: 0,
+      assets: 0,
+      projectComponents: 0
+    });
   });
 
   it('seed IDs only while a fixture is made, and leave the random source exactly as it was', () => {
@@ -41,7 +55,11 @@ describe('benchmark fixtures', () => {
     const inside = [seeded('s', () => newId()), seeded('s', () => newId())];
     expect(inside[0]).toBe(inside[1]);
     expect(seeded('t', () => newId())).not.toBe(inside[0]);
-    expect(() => seeded('s', () => { throw new Error('boom'); })).toThrow('boom');
+    expect(() =>
+      seeded('s', () => {
+        throw new Error('boom');
+      })
+    ).toThrow('boom');
     expect(globalThis.crypto.getRandomValues).toBe(original);
     // Nested, the outer seed's sequence carries on after the inner one.
     expect(seeded('s', () => [newId(), seeded('x', () => newId()), newId()])[2]).toBe(seeded('s', () => [newId(), newId()])[1]);

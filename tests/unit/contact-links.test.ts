@@ -25,7 +25,9 @@ const fresh = () => withManagedContact(release());
 const contactPage = (s: ProjectState) => s.site.pageOrder.find((id) => s.pages[id].route === '/contact/')!;
 const details = (s: ProjectState) => {
   const page = s.pages[contactPage(s)];
-  return page.rootIds.map((id) => page.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'contact.details')!;
+  return page.rootIds
+    .map((id) => page.nodes[id] as InstanceNode)
+    .find((n) => s.components[n.definitionId]?.componentId === 'contact.details')!;
 };
 const items = (s: ProjectState) => details(s).props.items as ListItem[];
 const item = (s: ProjectState, icon: string) => items(s).find((i) => i.icon === icon)!;
@@ -63,7 +65,21 @@ describe('contact text and links', () => {
     // A slash between two whole numbers lists two of them; a slash after an area code is one number.
     expect(contactInText('030 / 123 456 78')).toEqual({ kind: 'tel', digits: '03012345678' });
     expect(contactInText('021 555 0142 / 082 555 0199')).toBeNull();
-    for (const label of ['Call reception', 'Email us', '', 'Monday to Friday, 9am – 5pm', '12 Harbour Lane, Millbrook', '911', '2026', '+1 202 555 0142 ext 4', 'a@b', 'design@kloof.example?subject=Hi', '1234 5678 9012 3456', '911\n988\n211', '2026\t05\t31'])
+    for (const label of [
+      'Call reception',
+      'Email us',
+      '',
+      'Monday to Friday, 9am – 5pm',
+      '12 Harbour Lane, Millbrook',
+      '911',
+      '2026',
+      '+1 202 555 0142 ext 4',
+      'a@b',
+      'design@kloof.example?subject=Hi',
+      '1234 5678 9012 3456',
+      '911\n988\n211',
+      '2026\t05\t31'
+    ])
       expect(contactInText(label), label).toBeNull();
   });
 
@@ -87,7 +103,9 @@ describe('contact text and links', () => {
   });
 
   it('moves a link only from text that showed it to text that shows something else', () => {
-    expect(followText('design@kloof.example', 'bookings@kloof.example', email('design@kloof.example'))).toEqual(email('bookings@kloof.example'));
+    expect(followText('design@kloof.example', 'bookings@kloof.example', email('design@kloof.example'))).toEqual(
+      email('bookings@kloof.example')
+    );
     expect(followText('+1 555 0134', '+1 202 555 0142', tel('+15550134'))).toEqual(tel('+12025550142'));
     // A deliberate label, a pair that already disagreed, and a change of formatting leave the link alone.
     expect(followText('+1 555 0134', 'Call reception', tel('+15550134'))).toBeNull();
@@ -114,7 +132,13 @@ describe('contact text and links', () => {
   });
 
   it('keeps what the link adds when it moves', () => {
-    expect(followText('design@kloof.example', 'bookings@kloof.example', { type: 'email', target: 'design@kloof.example?subject=Booking%20request', newTab: true })).toEqual({ type: 'email', target: 'bookings@kloof.example?subject=Booking%20request', newTab: true });
+    expect(
+      followText('design@kloof.example', 'bookings@kloof.example', {
+        type: 'email',
+        target: 'design@kloof.example?subject=Booking%20request',
+        newTab: true
+      })
+    ).toEqual({ type: 'email', target: 'bookings@kloof.example?subject=Booking%20request', newTab: true });
     // A number written for home keeps the country code its link dialled, when it is the same shape of number.
     expect(followText('(202) 555-0142', '(202) 555-0199', tel('+12025550142'))).toEqual(tel('+12025550199'));
     expect(followText('020 7946 0018', '020 7946 0999', tel('+442079460018'))).toEqual(tel('+442079460999'));
@@ -130,7 +154,9 @@ describe('contact text and links', () => {
     expect(followText('555-0142', '555-0199', tel('+12025550142'))).toEqual(tel('+12025550199'));
     expect(followText('+1 555 0134', '+1\u00a0202\u00a0555\u00a00142', tel('+15550134'))).toEqual(tel('+12025550142'));
     // A subject an older document stored raw is escaped, so the moved link stays valid.
-    expect(followText('design@kloof.example', 'bookings@kloof.example', email('design@kloof.example?subject=Ask @reception'))).toEqual(email('bookings@kloof.example?subject=Ask%20%40reception'));
+    expect(followText('design@kloof.example', 'bookings@kloof.example', email('design@kloof.example?subject=Ask @reception'))).toEqual(
+      email('bookings@kloof.example?subject=Ask%20%40reception')
+    );
   });
 
   it('joins the lines of one-line text, unless each line is an address or number of its own', () => {
@@ -141,24 +167,45 @@ describe('contact text and links', () => {
   });
 
   it('changes the kind of link when the text changes kind', () => {
-    expect(followText('design@kloof.example', '+1 202 555 0142', { type: 'email', target: 'design@kloof.example?subject=Hi' })).toEqual(tel('+12025550142'));
+    expect(followText('design@kloof.example', '+1 202 555 0142', { type: 'email', target: 'design@kloof.example?subject=Hi' })).toEqual(
+      tel('+12025550142')
+    );
     expect(followText('+1 555 0134', 'bookings@kloof.example', tel('+15550134'))).toEqual(email('bookings@kloof.example'));
   });
 
   it('reports a mismatch only between two real addresses or numbers', () => {
-    expect(contactMismatch('bookings@kloof.example', email('design@kloof.example'))).toEqual({ kind: 'email', shown: 'bookings@kloof.example', opens: 'mailto:design@kloof.example', repair: email('bookings@kloof.example') });
-    expect(contactMismatch('+1 202 555 0142', tel('+15550134'))).toEqual({ kind: 'tel', shown: '+1 202 555 0142', opens: 'tel:+15550134', repair: tel('+12025550142') });
-    expect(contactMismatch('+1 202 555 0142', email('design@kloof.example'))).toMatchObject({ kind: 'tel', opens: 'mailto:design@kloof.example', repair: tel('+12025550142') });
+    expect(contactMismatch('bookings@kloof.example', email('design@kloof.example'))).toEqual({
+      kind: 'email',
+      shown: 'bookings@kloof.example',
+      opens: 'mailto:design@kloof.example',
+      repair: email('bookings@kloof.example')
+    });
+    expect(contactMismatch('+1 202 555 0142', tel('+15550134'))).toEqual({
+      kind: 'tel',
+      shown: '+1 202 555 0142',
+      opens: 'tel:+15550134',
+      repair: tel('+12025550142')
+    });
+    expect(contactMismatch('+1 202 555 0142', email('design@kloof.example'))).toMatchObject({
+      kind: 'tel',
+      opens: 'mailto:design@kloof.example',
+      repair: tel('+12025550142')
+    });
     expect(contactMismatch('bookings@kloof.example', email('design@kloof.example'))?.opens).toBe('mailto:design@kloof.example');
     // A link target is read exactly as the export dials it: a stored trunk zero is left out from abroad, and kept
     // where numbers keep it, so only the second is a different number.
     expect(contactMismatch('+44 20 7946 0018', tel('+44 (0)20 7946 0018'))).toBeNull();
     expect(contactMismatch('+27 21 555 0100', tel('+27 (0)21 555-0100'))).toBeNull();
-    expect(contactMismatch('+39 6 3691 2666', tel('+39 (0)6 3691 2666'))).toMatchObject({ opens: 'tel:+390636912666', repair: tel('+39636912666') });
+    expect(contactMismatch('+39 6 3691 2666', tel('+39 (0)6 3691 2666'))).toMatchObject({
+      opens: 'tel:+390636912666',
+      repair: tel('+39636912666')
+    });
     expect(contactMismatch('+39 (0)6 3691 2666', tel('+390699990000'))?.repair).toEqual(tel('+390636912666'));
     expect(contactMismatch('+44 (0)20 7946 0018', tel('+442079460999'))?.repair).toEqual(tel('+442079460018'));
     // A repair keeps an email link's subject.
-    expect(contactMismatch('bookings@kloof.example', email('design@kloof.example?subject=Hi'))?.repair).toEqual(email('bookings@kloof.example?subject=Hi'));
+    expect(contactMismatch('bookings@kloof.example', email('design@kloof.example?subject=Hi'))?.repair).toEqual(
+      email('bookings@kloof.example?subject=Hi')
+    );
     for (const [text, link] of [
       ['Call reception', tel('+15550134')],
       ['Email us', email('design@kloof.example')],
@@ -183,7 +230,10 @@ describe('contact details keep their link with the visible address or number', (
   it('moves an email link that matched the visible address to the edited address, in the export too', () => {
     let s = fresh();
     const email = item(s, 'mail');
-    s = apply(s, [setField(s, email.id, 'value', 'design@kloof.example'), setField(s, email.id, 'link', { type: 'email', target: 'design@kloof.example' })]);
+    s = apply(s, [
+      setField(s, email.id, 'value', 'design@kloof.example'),
+      setField(s, email.id, 'link', { type: 'email', target: 'design@kloof.example' })
+    ]);
     s = apply(s, [setField(s, email.id, 'value', 'bookings@kloof.example')]);
     expect(item(s, 'mail').value).toBe('bookings@kloof.example');
     expect(item(s, 'mail').link).toEqual({ type: 'email', target: 'bookings@kloof.example' });
@@ -213,11 +263,31 @@ describe('contact details keep their link with the visible address or number', (
     let s = fresh();
     const f = footer(s);
     const mail = (f.props.contact as ListItem[]).find((i) => (i.link as LinkValue).type === 'email')!;
-    s = apply(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: f.id, prop: 'contact', itemId: mail.id, field: 'label', value: 'bookings@kloof.example' }]);
+    s = apply(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'footer' },
+        nodeId: f.id,
+        prop: 'contact',
+        itemId: mail.id,
+        field: 'label',
+        value: 'bookings@kloof.example'
+      }
+    ]);
     const after = (footer(s).props.contact as ListItem[]).find((i) => i.id === mail.id)!;
     expect(after.link).toEqual({ type: 'email', target: 'bookings@kloof.example' });
     const call = (footer(s).props.contact as ListItem[]).find((i) => (i.link as LinkValue).type === 'tel')!;
-    s = apply(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: f.id, prop: 'contact', itemId: call.id, field: 'label', value: '+1 202 555 0142' }]);
+    s = apply(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'footer' },
+        nodeId: f.id,
+        prop: 'contact',
+        itemId: call.id,
+        field: 'label',
+        value: '+1 202 555 0142'
+      }
+    ]);
     const layout = generateProject(s).get('src/routes/+layout.svelte')!;
     expect(layout).toContain('"label":"bookings@kloof.example","link":{"href":"mailto:bookings@kloof.example"}');
     expect(layout).toContain('"label":"+1 202 555 0142","link":{"href":"tel:+12025550142"}');
@@ -227,7 +297,9 @@ describe('contact details keep their link with the visible address or number', (
     const s = fresh();
     const mail = item(s, 'mail');
     // Written before links were validated: the engine would refuse this target today.
-    (s.pages[contactPage(s)].nodes[details(s).id] as InstanceNode).props.items = items(s).map((i) => (i.id === mail.id ? { ...i, link: email('hello@example.com?subject=Ask @reception') } : i));
+    (s.pages[contactPage(s)].nodes[details(s).id] as InstanceNode).props.items = items(s).map((i) =>
+      i.id === mail.id ? { ...i, link: email('hello@example.com?subject=Ask @reception') } : i
+    );
     const r = applyOperations(s, [setField(s, mail.id, 'value', 'bookings@kloof.example')]);
     expect(item(r.state, 'mail').link).toEqual(email('bookings@kloof.example?subject=Ask%20%40reception'));
     expect(r.results).toEqual([{ followed: ['link'] }]);
@@ -246,7 +318,16 @@ describe('contact details keep their link with the visible address or number', (
   it('follows an item patch that names the text but not the link, and says which link moved', () => {
     const s = fresh();
     const phone = item(s, 'phone');
-    const r = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: contactPage(s) }, nodeId: details(s).id, prop: 'items', itemId: phone.id, value: { value: '+1 202 555 0142' } }]);
+    const r = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: contactPage(s) },
+        nodeId: details(s).id,
+        prop: 'items',
+        itemId: phone.id,
+        value: { value: '+1 202 555 0142' }
+      }
+    ]);
     expect(item(r.state, 'phone').link).toEqual(tel('+12025550142'));
     expect(r.results).toEqual([{ followed: ['link'] }]);
     // A formatting change keeps the stored link and moves nothing.
@@ -286,8 +367,18 @@ describe('contact details keep their link with the visible address or number', (
     const mail = item(base, 'mail');
     const phone = item(base, 'phone');
     const page = { kind: 'page' as const, id: contactPage(base) };
-    const patch = (itemId: string, value: Record<string, unknown>): EditOperation => ({ type: 'instance.setProp', owner: page, nodeId: details(base).id, prop: 'items', itemId, value });
-    const keepLink = [setField(base, mail.id, 'link', email('design@kloof.example')), patch(mail.id, { link: email('design@kloof.example') })];
+    const patch = (itemId: string, value: Record<string, unknown>): EditOperation => ({
+      type: 'instance.setProp',
+      owner: page,
+      nodeId: details(base).id,
+      prop: 'items',
+      itemId,
+      value
+    });
+    const keepLink = [
+      setField(base, mail.id, 'link', email('design@kloof.example')),
+      patch(mail.id, { link: email('design@kloof.example') })
+    ];
     const newText = [setField(base, mail.id, 'value', 'bookings@kloof.example'), patch(mail.id, { value: 'bookings@kloof.example' })];
     for (const k of keepLink)
       for (const t of newText)
@@ -312,7 +403,9 @@ describe('contact details keep their link with the visible address or number', (
     s = apply(s, [{ type: 'component.makeUnique', owner, nodeId, name: 'Kloof contact' }]);
     const node = () => s.pages[owner.id].nodes[nodeId] as InstanceNode;
     expect(s.components[node().definitionId].owner).toBe('project');
-    s = apply(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: mail.id, field: 'value', value: 'bookings@kloof.example' }]);
+    s = apply(s, [
+      { type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: mail.id, field: 'value', value: 'bookings@kloof.example' }
+    ]);
     expect((node().props.items as ListItem[]).find((i) => i.id === mail.id)!.link).toEqual(email('bookings@kloof.example'));
   });
 });
@@ -322,11 +415,15 @@ describe('contact links in AI edits', () => {
     const s = fresh();
     const ops: EditOperation[] = [setField(s, item(s, 'mail').id, 'value', 'bookings@kloof.example')];
     const r = applyOperations(s, ops);
-    expect(describeOps(ops, s, r.state, r.results).map((c) => c.label)).toEqual(['Changed the value in contact methods and link in contact methods of Contact details on Contact']);
+    expect(describeOps(ops, s, r.state, r.results).map((c) => c.label)).toEqual([
+      'Changed the value in contact methods and link in contact methods of Contact details on Contact'
+    ]);
     // A label typed over the address leaves the link, and the report says only what changed.
     const label: EditOperation[] = [setField(s, item(s, 'mail').id, 'value', 'Email reception')];
     const r2 = applyOperations(s, label);
-    expect(describeOps(label, s, r2.state, r2.results).map((c) => c.label)).toEqual(['Changed the value in contact methods of Contact details on Contact']);
+    expect(describeOps(label, s, r2.state, r2.results).map((c) => c.label)).toEqual([
+      'Changed the value in contact methods of Contact details on Contact'
+    ]);
   });
 
   it('carries the link of an item a page rewrite sends without it', () => {
@@ -334,21 +431,50 @@ describe('contact links in AI edits', () => {
     const def = s.components[details(s).definitionId];
     const stored = items(s);
     const schema = def.properties.items as Extract<(typeof def.properties)[string], { type: 'list' }>;
-    const sent = [{ label: 'Email', value: 'bookings@kloof.example' }, { label: 'Phone', value: 'Call reception' }, { label: 'Studio', value: '1 Dock Road' }, { label: 'Hours', value: 'Daily' }];
+    const sent = [
+      { label: 'Email', value: 'bookings@kloof.example' },
+      { label: 'Phone', value: 'Call reception' },
+      { label: 'Studio', value: '1 Dock Road' },
+      { label: 'Hours', value: 'Daily' }
+    ];
     const merged = withStoredFields(schema, sent, stored);
-    const moved = merged.ids.map((id, i) => followStoredLinks(def, 'items', stored.find((x) => x.id === id), sent[i], merged.items[i]));
+    const moved = merged.ids.map((id, i) =>
+      followStoredLinks(
+        def,
+        'items',
+        stored.find((x) => x.id === id),
+        sent[i],
+        merged.items[i]
+      )
+    );
     expect(moved).toEqual([['link'], [], [], []]);
     expect((merged.items[0] as ListItem).link).toEqual(email('bookings@kloof.example'));
     expect((merged.items[1] as ListItem).link).toEqual(tel('+15550134'));
     // A one-line value is compared as it will be stored, with its lines joined.
     const phone = [{ label: 'Phone', value: '+1 202\n555 0142' }];
     const m1 = withStoredFields(schema, phone, stored);
-    expect(followStoredLinks(def, 'items', stored.find((x) => x.id === m1.ids[0]), phone[0], m1.items[0])).toEqual(['link']);
+    expect(
+      followStoredLinks(
+        def,
+        'items',
+        stored.find((x) => x.id === m1.ids[0]),
+        phone[0],
+        m1.items[0]
+      )
+    ).toEqual(['link']);
     expect((m1.items[0] as ListItem).link).toEqual(tel('+12025550142'));
     // Two numbers on two lines are a list, not one number to dial.
     const two = [{ label: 'Phone', value: '+1 555 0134\n+1 202 555 0142' }];
     const m3 = withStoredFields(schema, two, stored);
-    expect(followStoredLinks(def, 'items', stored.find((x) => x.id === m3.ids[0]), two[0], m3.items[0])).toEqual([]);
+    expect(
+      followStoredLinks(
+        def,
+        'items',
+        stored.find((x) => x.id === m3.ids[0]),
+        two[0],
+        m3.items[0]
+      )
+    ).toEqual([]);
     expect((m3.items[0] as ListItem).link).toEqual(tel('+15550134'));
     // A link the rewrite sends is its own.
     const own = [{ label: 'Email', value: 'bookings@kloof.example', link: email('design@kloof.example') }];
@@ -367,7 +493,10 @@ describe('contact link edits undo as one step', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, fresh());
     const mail = item(session.state, 'mail');
-    const r = await session.apply({ operations: [setField(session.state, mail.id, 'value', 'bookings@kloof.example')] }, { label: 'Edit Value' });
+    const r = await session.apply(
+      { operations: [setField(session.state, mail.id, 'value', 'bookings@kloof.example')] },
+      { label: 'Edit Value' }
+    );
     expect(r.ok).toBe(true);
     expect(item(session.state, 'mail').link).toEqual({ type: 'email', target: 'bookings@kloof.example' });
     await session.undo();
@@ -388,7 +517,10 @@ describe('contact link edits undo as one step', () => {
     await session.apply({ operations: [setField(session.state, mail.id, 'value', 'bookings@kloof.example')] }, { label: 'Edit Value' });
     const mismatch = contactMismatch(item(session.state, 'mail').value, item(session.state, 'mail').link)!;
     expect(mismatch).toMatchObject({ shown: 'bookings@kloof.example', opens: 'mailto:design@kloof.example' });
-    await session.apply({ operations: [setField(session.state, mail.id, 'link', mismatch.repair)] }, { label: 'Use displayed email as destination' });
+    await session.apply(
+      { operations: [setField(session.state, mail.id, 'link', mismatch.repair)] },
+      { label: 'Use displayed email as destination' }
+    );
     expect(item(session.state, 'mail').link).toEqual(email('bookings@kloof.example'));
     expect(exported(session.state)).toContain('"value":"bookings@kloof.example","link":{"href":"mailto:bookings@kloof.example"}');
     await session.undo();
@@ -434,7 +566,17 @@ describe('contact links in the shipped theme', () => {
     let s = release();
     const f = footer(s);
     const mail = (f.props.contact as ListItem[]).find((i) => (i.link as LinkValue).type === 'email')!;
-    s = apply(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: f.id, prop: 'contact', itemId: mail.id, field: 'label', value: 'bookings@kloof.example' }]);
+    s = apply(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'footer' },
+        nodeId: f.id,
+        prop: 'contact',
+        itemId: mail.id,
+        field: 'label',
+        value: 'bookings@kloof.example'
+      }
+    ]);
     expect((footer(s).props.contact as ListItem[]).find((i) => i.id === mail.id)!.link).toEqual(email('bookings@kloof.example'));
   });
 
@@ -445,17 +587,35 @@ describe('contact links in the shipped theme', () => {
         label: 'List',
         itemLabel: 'Item',
         default: [],
-        fields: Object.fromEntries(fields.map((k): [string, PropSchema] => [k, ['link', 'url', 'alt'].includes(k) ? { type: 'link', label: k, default: { type: 'none', target: '' } } : { type: 'string', label: k, default: '' }]))
+        fields: Object.fromEntries(
+          fields.map((k): [string, PropSchema] => [
+            k,
+            ['link', 'url', 'alt'].includes(k)
+              ? { type: 'link', label: k, default: { type: 'none', target: '' } }
+              : { type: 'string', label: k, default: '' }
+          ])
+        )
       }) as PropSchema;
-    const code = (lines: string[]) => ({ ...release().components[details(release()).definitionId], owner: 'project', properties: { ways: list(['text', 'link', 'alt', 'note']), rows: list(['text', 'link']) }, source: lines.join('\n') }) as ComponentDefinition;
+    const code = (lines: string[]) =>
+      ({
+        ...release().components[details(release()).definitionId],
+        owner: 'project',
+        properties: { ways: list(['text', 'link', 'alt', 'note']), rows: list(['text', 'link']) },
+        source: lines.join('\n')
+      }) as ComponentDefinition;
     const pairs = (lines: string[]) => [itemLinkPairs(code(lines), 'ways'), itemLinkPairs(code(lines), 'rows')];
     const marked = (attrs: string, content = '{way.text}') => [`{#each ways as way (way.id)}<SoLink ${attrs}>${content}</SoLink>{/each}`];
     // The marker names the list and field; the link and the text are the same item's.
-    expect(pairs(marked(`class="v" data-so-text={so_text?.('ways.text', way.id)} link={ way . link } aria-label={way.note}`, '\n  { way.text }\n'))).toEqual([[{ text: 'text', link: 'link' }], []]);
+    expect(
+      pairs(
+        marked(`class="v" data-so-text={so_text?.('ways.text', way.id)} link={ way . link } aria-label={way.note}`, '\n  { way.text }\n')
+      )
+    ).toEqual([[{ text: 'text', link: 'link' }], []]);
     expect(pairs(marked(`data-so-text={so_text?.("rows.text", way.id)} link={way.link}`))).toEqual([[], [{ text: 'text', link: 'link' }]]);
     // A snippet that lays the text out (an address with places it may break) still shows that field (#3184); one that
     // ignores what it is given shows other words, and one the source never defines is not known to show it.
-    const rendered = (snippet: string, content: string) => pairs([snippet, ...marked(`data-so-text={so_text?.('ways.text', way.id)} link={way.link}`, content)]);
+    const rendered = (snippet: string, content: string) =>
+      pairs([snippet, ...marked(`data-so-text={so_text?.('ways.text', way.id)} link={way.link}`, content)]);
     const breaks = '{#snippet shown(copy)}{#each copy.split(/(?=[.])/) as part, i (i)}{#if i}<wbr />{/if}{part}{/each}{/snippet}';
     expect(rendered(breaks, '{@render shown( way.text )}')).toEqual([[{ text: 'text', link: 'link' }], []]);
     expect(rendered(breaks, '{@render shown(row.text)}')).toEqual([[], []]);
@@ -467,28 +627,65 @@ describe('contact links in the shipped theme', () => {
     expect(rendered(breaks, '{@render other(way.text)}')).toEqual([[], []]);
     expect(rendered(breaks, '{@html way.text}')).toEqual([[], []]);
     // No marker, a marker for another field or item, or a link or text of another item, pairs nothing.
-    for (const attrs of [`link={way.link}`, `data-so-text={so_text?.('ways.note', way.id)} link={way.link}`, `data-so-text={so_text?.('ways.text', row.id)} link={way.link}`, `data-so-text={so_text?.('ways.text', way.id)} link={row.link}`])
+    for (const attrs of [
+      `link={way.link}`,
+      `data-so-text={so_text?.('ways.note', way.id)} link={way.link}`,
+      `data-so-text={so_text?.('ways.text', row.id)} link={way.link}`,
+      `data-so-text={so_text?.('ways.text', way.id)} link={row.link}`
+    ])
       expect(pairs(marked(attrs)), attrs).toEqual([[], []]);
     expect(pairs(marked(`data-so-text={so_text?.('ways.text', way.id)} link={way.link}`, '{row.text}'))).toEqual([[], []]);
     // What a quoted attribute says is not where the link goes; one with expressions in it is not read at all.
-    expect(pairs(marked(`data-note="opens link=way.link" data-so-text={so_text?.('ways.text', way.id)} link={way.alt}`))).toEqual([[{ text: 'text', link: 'alt' }], []]);
+    expect(pairs(marked(`data-note="opens link=way.link" data-so-text={so_text?.('ways.text', way.id)} link={way.alt}`))).toEqual([
+      [{ text: 'text', link: 'alt' }],
+      []
+    ]);
     expect(pairs(marked(`data-note="opens {way.note}" data-so-text={so_text?.('ways.text', way.id)} link={way.alt}`))).toEqual([[], []]);
     // Spread attributes can replace the link, so what it opens is not known, wherever they sit and whatever comes before.
-    for (const attrs of [`data-so-text={so_text?.('ways.text', way.id)} link={way.link} {...to}`, `{...to} data-so-text={so_text?.('ways.text', way.id)} link={way.link}`, `data-debug="{"x"}" data-so-text={so_text?.('ways.text', way.id)} link={way.link} {...to}`])
+    for (const attrs of [
+      `data-so-text={so_text?.('ways.text', way.id)} link={way.link} {...to}`,
+      `{...to} data-so-text={so_text?.('ways.text', way.id)} link={way.link}`,
+      `data-debug="{"x"}" data-so-text={so_text?.('ways.text', way.id)} link={way.link} {...to}`
+    ])
       expect(pairs(marked(attrs)), attrs).toEqual([[], []]);
     // A quoted value with expressions in it can hide where the tag ends; an href or click handler decides the destination.
-    for (const attrs of [`data-so-text={so_text?.('ways.text', way.id)} link={way.link} title="{" >{way.text}</SoLink>"}" {...{ link: way.alt }}`, `data-so-text={so_text?.('ways.text', way.id)} link={way.link} href={way.alt?.href}`, `data-so-text={so_text?.('ways.text', way.id)} link={way.link} onclick={go}`])
+    for (const attrs of [
+      `data-so-text={so_text?.('ways.text', way.id)} link={way.link} title="{" >{way.text}</SoLink>"}" {...{ link: way.alt }}`,
+      `data-so-text={so_text?.('ways.text', way.id)} link={way.link} href={way.alt?.href}`,
+      `data-so-text={so_text?.('ways.text', way.id)} link={way.link} onclick={go}`
+    ])
       expect(pairs(marked(attrs)), attrs).toEqual([[], []]);
     // Comments and scripts draw no links, and an item made in the markup is not the stored one.
     const good = `<SoLink data-so-text={so_text?.('ways.text', way.id)} link={way.link}>{way.text}</SoLink>`;
-    expect(pairs([`<!-- {#each ways as way}<SoLink data-so-text={so_text?.('ways.text', way.id)} link={way.alt}>{way.text}</SoLink>{/each} -->`, `{#each ways as way}${good}{/each}`])).toEqual([[{ text: 'text', link: 'link' }], []]);
-    expect(pairs([`<script>const s = '<SoLink title="';</script>`, `{#each ways as way}${good}{/each}`])).toEqual([[{ text: 'text', link: 'link' }], []]);
+    expect(
+      pairs([
+        `<!-- {#each ways as way}<SoLink data-so-text={so_text?.('ways.text', way.id)} link={way.alt}>{way.text}</SoLink>{/each} -->`,
+        `{#each ways as way}${good}{/each}`
+      ])
+    ).toEqual([[{ text: 'text', link: 'link' }], []]);
+    expect(pairs([`<script>const s = '<SoLink title="';</script>`, `{#each ways as way}${good}{/each}`])).toEqual([
+      [{ text: 'text', link: 'link' }],
+      []
+    ]);
     expect(pairs([`{#each ways as row}{@const way = { ...row, link: row.alt }}${good}{/each}`])).toEqual([[], []]);
     // One destination shown by two texts belongs to neither.
-    expect(itemLinkPairs(code([`{#each ways as way}<SoLink data-so-text={so_text?.('ways.text', way.id)} link={way.link}>{way.text}</SoLink><SoLink data-so-text={so_text?.('ways.note', way.id)} link={way.link}>{way.note}</SoLink>{/each}`]), 'ways')).toEqual([]);
+    expect(
+      itemLinkPairs(
+        code([
+          `{#each ways as way}<SoLink data-so-text={so_text?.('ways.text', way.id)} link={way.link}>{way.text}</SoLink><SoLink data-so-text={so_text?.('ways.note', way.id)} link={way.link}>{way.note}</SoLink>{/each}`
+        ]),
+        'ways'
+      )
+    ).toEqual([]);
     // Markup made to be slow reads in one pass.
     const spent = await cpuTime(() => {
-      for (const lines of [[`<p title="${'<SoLink '.repeat(7000)}"></p>`], [`${"<SoLink a={'".repeat(5000)}`], [`${'<SoLink a="b">'.repeat(4000)}</SoLink>`], [`<SoLink link={${'{'.repeat(50000)}`]]) itemLinkPairs(code(lines), 'ways');
+      for (const lines of [
+        [`<p title="${'<SoLink '.repeat(7000)}"></p>`],
+        [`${"<SoLink a={'".repeat(5000)}`],
+        [`${'<SoLink a="b">'.repeat(4000)}</SoLink>`],
+        [`<SoLink link={${'{'.repeat(50000)}`]
+      ])
+        itemLinkPairs(code(lines), 'ways');
     });
     expect(spent).toBeLessThan(300);
   });

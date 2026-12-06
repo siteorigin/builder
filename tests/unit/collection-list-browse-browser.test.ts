@@ -52,13 +52,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'collection-list-browse',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -81,11 +86,31 @@ function project(browse: boolean): { s: ProjectState; owner: OwnerRef; grid: str
     return r.results[0]?.nodeId as string;
   };
   apply(
-    { type: 'collection.create', collectionId: 'homes', name: 'Homes', kind: 'structured', route: '/homes/', fields: { garden: { type: 'boolean', label: 'Garden' }, opens: { type: 'date', label: 'Opens' } } } as EditOperation,
-    { type: 'entry.create', collectionId: 'homes', entryId: 'en_cliff', title: 'Cliff Cottage', draft: false, values: { garden: true } } as EditOperation
+    {
+      type: 'collection.create',
+      collectionId: 'homes',
+      name: 'Homes',
+      kind: 'structured',
+      route: '/homes/',
+      fields: { garden: { type: 'boolean', label: 'Garden' }, opens: { type: 'date', label: 'Opens' } }
+    } as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'homes',
+      entryId: 'en_cliff',
+      title: 'Cliff Cottage',
+      draft: false,
+      values: { garden: true }
+    } as EditOperation
   );
   const grid = apply({ type: 'node.insert', owner, parentId: null, componentId: 'team.grid' });
-  apply({ type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: QUERY, fields: { name: 'title' }, ...(browse ? { browse: true as const } : {}) } });
+  apply({
+    type: 'instance.setListSource',
+    owner,
+    nodeId: grid,
+    prop: 'people',
+    source: { query: QUERY, fields: { name: 'title' }, ...(browse ? { browse: true as const } : {}) }
+  });
   const box = apply({ type: 'node.insert', owner, parentId: null, primitive: 'container' });
   const loop = apply({ type: 'node.insert', owner, parentId: box, primitive: 'repeat', query: QUERY });
   if (browse) apply({ type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: QUERY, browse: true } });
@@ -115,7 +140,10 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -130,7 +158,8 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     return { s, owner, grid, loop };
   };
   const saved = () => page.evaluate<EditOperation[]>('window.saved');
-  const toggle = (area: string) => page.getByRole('region', { name: area }).getByRole('switch', { name: 'Visitors can search, filter and sort' });
+  const toggle = (area: string) =>
+    page.getByRole('region', { name: area }).getByRole('switch', { name: 'Visitors can search, filter and sort' });
 
   it('turns browsing on beside the query of a connected list and of a loop, leaving the query as it is', async () => {
     const { owner, grid, loop } = await show(false);
@@ -140,7 +169,13 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     await toggle('Loop').click();
     await expect.poll(() => saved().then((ops) => ops.length)).toBe(2);
     expect(await saved()).toEqual([
-      { type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: QUERY, fields: { name: 'title' }, browse: true } },
+      {
+        type: 'instance.setListSource',
+        owner,
+        nodeId: grid,
+        prop: 'people',
+        source: { query: QUERY, fields: { name: 'title' }, browse: true }
+      },
       { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: QUERY, browse: true } }
     ]);
   });
@@ -157,7 +192,13 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     await toggle('Loop').click();
     await expect.poll(() => saved().then((ops) => ops.length)).toBe(2);
     expect(await saved()).toEqual([
-      { type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: QUERY, fields: { name: 'title', role: 'title' }, browse: true } },
+      {
+        type: 'instance.setListSource',
+        owner,
+        nodeId: grid,
+        prop: 'people',
+        source: { query: QUERY, fields: { name: 'title', role: 'title' }, browse: true }
+      },
       { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: QUERY } }
     ]);
   });
@@ -172,14 +213,23 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     await field('Loop').press('Enter');
     await expect.poll(() => saved().then((ops) => ops.length)).toBe(2);
     expect(await saved()).toEqual([
-      { type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: QUERY, fields: { name: 'title' }, browse: true, empty: 'Nobody yet.' } },
+      {
+        type: 'instance.setListSource',
+        owner,
+        nodeId: grid,
+        prop: 'people',
+        source: { query: QUERY, fields: { name: 'title' }, browse: true, empty: 'Nobody yet.' }
+      },
       { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: QUERY, browse: true, empty: 'Rien pour le moment.' } }
     ]);
   });
 
   it('keeps the message while browsing or the query changes, and clears it when emptied (#2870)', async () => {
     const { s, owner, grid, loop } = project(true);
-    const nodes = s.pages[owner.id].nodes as Record<string, { listSources?: Record<string, Record<string, unknown>>; list?: Record<string, unknown> }>;
+    const nodes = s.pages[owner.id].nodes as Record<
+      string,
+      { listSources?: Record<string, Record<string, unknown>>; list?: Record<string, unknown> }
+    >;
     nodes[grid].listSources!.people.empty = 'Nobody yet.';
     nodes[loop].list!.empty = 'Nothing yet.';
     await page.evaluate(`window.show(${JSON.stringify(s)}, ${JSON.stringify(owner)}, ${JSON.stringify(grid)}, ${JSON.stringify(loop)})`);
@@ -191,8 +241,19 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     await field('Loop').press('Enter');
     await expect.poll(() => saved().then((ops) => ops.length)).toBe(3);
     expect(await saved()).toEqual([
-      { type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: QUERY, fields: { name: 'title' }, empty: 'Nobody yet.' } },
-      { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: { ...QUERY, limit: 2 }, browse: true, empty: 'Nothing yet.' } },
+      {
+        type: 'instance.setListSource',
+        owner,
+        nodeId: grid,
+        prop: 'people',
+        source: { query: QUERY, fields: { name: 'title' }, empty: 'Nobody yet.' }
+      },
+      {
+        type: 'node.setRepeatSource',
+        owner,
+        nodeId: loop,
+        source: { $query: { ...QUERY, limit: 2 }, browse: true, empty: 'Nothing yet.' }
+      },
       { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: QUERY, browse: true } }
     ]);
   });
@@ -200,7 +261,10 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
   it('compares a date filter with today however the word is typed, and says it can (#2266)', async () => {
     const { s, owner, grid, loop } = project(false);
     const fixed = { ...QUERY, where: [{ field: 'field.opens', op: 'gte', value: '2026-05-01' }] };
-    s.pages[owner.id].nodes[loop] = { ...s.pages[owner.id].nodes[loop], list: { $query: fixed } } as (typeof s.pages)[string]['nodes'][string];
+    s.pages[owner.id].nodes[loop] = {
+      ...s.pages[owner.id].nodes[loop],
+      list: { $query: fixed }
+    } as (typeof s.pages)[string]['nodes'][string];
     await page.evaluate(`window.show(${JSON.stringify(s)}, ${JSON.stringify(owner)}, ${JSON.stringify(grid)}, ${JSON.stringify(loop)})`);
     const loop$ = page.getByRole('region', { name: 'Loop' });
     const value = loop$.getByRole('textbox', { name: 'Filter 1 value' });
@@ -212,6 +276,13 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     await value.fill(' Today ');
     await value.press('Enter');
     await expect.poll(() => saved().then((ops) => ops.length)).toBe(1);
-    expect(await saved()).toEqual([{ type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: { ...fixed, where: [{ field: 'field.opens', op: 'gte', value: 'today' }] } } }]);
+    expect(await saved()).toEqual([
+      {
+        type: 'node.setRepeatSource',
+        owner,
+        nodeId: loop,
+        source: { $query: { ...fixed, where: [{ field: 'field.opens', op: 'gte', value: 'today' }] } }
+      }
+    ]);
   });
 });

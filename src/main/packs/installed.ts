@@ -25,7 +25,11 @@ let devScan: { dirs: string[]; found: FoundPack[] } | null = null;
  * theme that is not installed, unless a development folder brings it.
  */
 export function packRoots(resources: string, userData: string, devDirs: readonly string[] = []): PackRoot[] {
-  return [...bundledPackRoots(resources), ...devDirs.map((dir): PackRoot => ({ dir, source: 'dev' })), { dir: join(userData, 'packs'), source: 'user' }];
+  return [
+    ...bundledPackRoots(resources),
+    ...devDirs.map((dir): PackRoot => ({ dir, source: 'dev' })),
+    { dir: join(userData, 'packs'), source: 'user' }
+  ];
 }
 
 /** The folders of the packs the app ships: Foundation's release, then the development fixtures'. */
@@ -64,16 +68,27 @@ export async function preparePacks(roots: PackRoot[], opts: { rescanDev?: boolea
   const read = await scanPacks(roots.filter((r) => r.source !== 'dev' || !last?.dirs.includes(r.dir)));
   const kept = last ? last.found.filter((f) => devDirs.includes(f.root.dir)) : [];
   const order = (f: FoundPack) => (f.root.source === 'dev' ? devDirs.indexOf(f.root.dir) : -1);
-  const found = [...read.filter((f) => f.root.source !== 'dev'), ...[...read.filter((f) => f.root.source === 'dev'), ...kept].sort((a, b) => order(a) - order(b))];
+  const found = [
+    ...read.filter((f) => f.root.source !== 'dev'),
+    ...[...read.filter((f) => f.root.source === 'dev'), ...kept].sort((a, b) => order(a) - order(b))
+  ];
   const { packs, refused, shipped: code } = resolvePacks(found);
   const userDir = roots.find((r) => r.source === 'user')?.dir ?? '';
   // A development release of the app's own theme stands in for it for the launch that named its folder.
-  const builtInMissing = !packs.some((p) => (p.pack.source === 'bundled' || (p.pack.source === 'dev' && BUNDLED_PACK_IDS.includes(p.pack.id))) && !p.pack.devOnly);
+  const builtInMissing = !packs.some(
+    (p) => (p.pack.source === 'bundled' || (p.pack.source === 'dev' && BUNDLED_PACK_IDS.includes(p.pack.id))) && !p.pack.devOnly
+  );
   if (builtInMissing) refused.unshift({ dir: roots[0]?.dir ?? '', reason: 'Missing from this installation of SiteOrigin Builder.' });
   for (const r of refused) console.warn(`Theme pack refused (${r.dir}): ${r.reason}`);
   // A development checkout has Foundation committed, checked by a script; a person reinstalls instead (StartupFailure.tsx says so).
-  if (builtInMissing) console.warn('Run "npm run build:packs -- --committed" to check the committed Foundation release against resources/packs.lock.json.');
-  return { catalogue: { packs: packs.map((p) => p.pack), refused, userDir, devDirs }, packs, shipped: code, dev: { dirs: devDirs, found: found.filter((f) => f.root.source === 'dev') } };
+  if (builtInMissing)
+    console.warn('Run "npm run build:packs -- --committed" to check the committed Foundation release against resources/packs.lock.json.');
+  return {
+    catalogue: { packs: packs.map((p) => p.pack), refused, userDir, devDirs },
+    packs,
+    shipped: code,
+    dev: { dirs: devDirs, found: found.filter((f) => f.root.source === 'dev') }
+  };
 }
 
 /** Make prepared packs the ones every lookup reads. */

@@ -107,7 +107,8 @@ function tokenGraph(tokens: TokenDef[], overrides: Record<string, string> = {}) 
       if (seen.has(cur) || !byId.has(cur)) return null;
       seen.add(cur);
       const v = byId.get(cur);
-      if (v && typeof v === 'object' && 'token' in v && typeof (v as { token: unknown }).token === 'string') cur = (v as { token: string }).token;
+      if (v && typeof v === 'object' && 'token' in v && typeof (v as { token: unknown }).token === 'string')
+        cur = (v as { token: string }).token;
       else return typeof v === 'string' && v.trim() ? v.trim() : null;
     }
   };
@@ -115,7 +116,12 @@ function tokenGraph(tokens: TokenDef[], overrides: Record<string, string> = {}) 
 }
 
 /** The pairs' results for these tokens. `overrides` evaluates the pairs as if those tokens had those values. */
-export function evaluatePairs(tokens: TokenDef[], pairs: readonly ContrastPair[], read: ColorReader = parseColor, overrides: Record<string, string> = {}): PairResult[] {
+export function evaluatePairs(
+  tokens: TokenDef[],
+  pairs: readonly ContrastPair[],
+  read: ColorReader = parseColor,
+  overrides: Record<string, string> = {}
+): PairResult[] {
   const graph = tokenGraph(tokens, overrides);
   const white: Rgba = { r: 255, g: 255, b: 255, a: 1 };
   const pageCss = graph.css(BACKDROP);
@@ -170,7 +176,12 @@ export interface ForegroundSuggestion {
  * one ground would only undo another, and the offers would trade places. Null for a pair whose foreground is not
  * the author's to change, and when no choice helps.
  */
-export function suggestForeground(tokens: TokenDef[], pairs: readonly ContrastPair[], failing: FailingPair, read: ColorReader = parseColor): ForegroundSuggestion | null {
+export function suggestForeground(
+  tokens: TokenDef[],
+  pairs: readonly ContrastPair[],
+  failing: FailingPair,
+  read: ColorReader = parseColor
+): ForegroundSuggestion | null {
   const { pair } = failing;
   if (pair.fixable === false) return null;
   const group = pairs.filter((p) => p.group === pair.group && p.fg === pair.fg);
@@ -184,10 +195,20 @@ export function suggestForeground(tokens: TokenDef[], pairs: readonly ContrastPa
       .sort((a, b) => a.ratio - b.ratio);
     // What read well and would not weighs most; a pair that only becomes measurable, and fails, breaks a tie.
     const spoiled = breaks.filter((r) => before.get(r.pair.id) === 'pass').length;
-    return { value, after, breaks, spoiled, fixed: after.find((r) => r.pair.id === pair.id)?.status === 'pass', everyState: after.every((r) => r.status === 'pass') };
+    return {
+      value,
+      after,
+      breaks,
+      spoiled,
+      fixed: after.find((r) => r.pair.id === pair.id)?.status === 'pass',
+      everyState: after.every((r) => r.status === 'pass')
+    };
   });
   const fewest = <T extends { breaks: unknown[]; spoiled: number }>(list: T[]): T | undefined =>
-    list.reduce<T | undefined>((best, t) => (!best || t.spoiled < best.spoiled || (t.spoiled === best.spoiled && t.breaks.length < best.breaks.length) ? t : best), undefined);
+    list.reduce<T | undefined>(
+      (best, t) => (!best || t.spoiled < best.spoiled || (t.spoiled === best.spoiled && t.breaks.length < best.breaks.length) ? t : best),
+      undefined
+    );
   const lone = pair.state === 'rest' && group.filter((p) => p.state === 'rest').length === 1;
   const best = fewest(tries.filter((t) => t.everyState)) ?? (lone ? fewest(tries.filter((t) => t.fixed)) : undefined);
   return best ? { token: pair.fg, value: best.value, after: best.after, everyState: best.everyState, breaks: best.breaks } : null;
@@ -199,7 +220,7 @@ export function suggestForeground(tokens: TokenDef[], pairs: readonly ContrastPa
  */
 export function pairsOf(pairs: readonly ContrastPair[], tokenId: string, tokens: readonly TokenDef[] = []): ContrastPair[] {
   const affects = new Set([tokenId]);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const t of tokens) {
       const v = t.value;

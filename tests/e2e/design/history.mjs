@@ -37,7 +37,12 @@ async function clip() {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 24));
   const y = Math.max(0, Math.floor(box.y - 24));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 48)), height: Math.min(size.height - y, Math.ceil(box.height + 48)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + 48)),
+    height: Math.min(size.height - y, Math.ceil(box.height + 48))
+  };
 }
 
 /** Capture History in each theme; `check` must be visible inside it. `hover` keeps the pointer where it is. */
@@ -48,7 +53,8 @@ async function shot(state, check, { themes = BOTH, full = false, hover = false }
     if (!hover) await win.mouse.move(4, 4);
     await pause(280);
     const target = typeof check === 'string' ? history.locator(check).first() : check;
-    if (!(await target.isVisible().catch(() => false))) throw new Error(`"${state}" (${theme}): ${check} is not on screen; refusing to write`);
+    if (!(await target.isVisible().catch(() => false)))
+      throw new Error(`"${state}" (${theme}): ${check} is not on screen; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await clip() }) });
     written.push(path);
@@ -61,7 +67,12 @@ const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 /** Show the project as `change` makes it, through the channel the project reports its snapshot on. */
 async function show(change) {
   const s = await snapshot();
-  const send = (next) => app.evaluate(({ BrowserWindow }, n) => BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: n.revision, snapshot: n }), next);
+  const send = (next) =>
+    app.evaluate(
+      ({ BrowserWindow }, n) =>
+        BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: n.revision, snapshot: n }),
+      next
+    );
   const next = change(s);
   await send(next);
   // Sent again once the project's own late reports (a save settling) have gone by, so they can't replace it.
@@ -86,7 +97,11 @@ const close = async () => {
   await history.waitFor({ state: 'detached' });
   await pause(150);
 };
-const tab = (name) => history.getByRole('tab', { name }).or(history.getByRole('button', { name, exact: true })).first();
+const tab = (name) =>
+  history
+    .getByRole('tab', { name })
+    .or(history.getByRole('button', { name, exact: true }))
+    .first();
 async function toTab(name) {
   await tab(name).click();
   await pause(400);
@@ -138,7 +153,15 @@ function longHistory(s, n, undone) {
   for (let i = 0; i < n; i++) {
     const [label, source, guestName] = LABELS[i % LABELS.length];
     const age = (n - i) * (n > 40 ? 1.6 : 2.2) * H;
-    entries.push({ id: `h_cap${i}`, label, source, time: new Date(now - age).toISOString(), revision: i + 1, applied: i < n - undone, ...(guestName ? { guestName } : {}) });
+    entries.push({
+      id: `h_cap${i}`,
+      label,
+      source,
+      time: new Date(now - age).toISOString(),
+      revision: i + 1,
+      applied: i < n - undone,
+      ...(guestName ? { guestName } : {})
+    });
   }
   return { ...s.history, canUndo: n - undone > 0, canRedo: undone > 0, entries };
 }
@@ -159,7 +182,14 @@ function yourHistory(s, undone) {
   const labels = RUNS.flatMap(([label, n]) => Array.from({ length: n }, () => label));
   labels.forEach((label, i) => {
     const age = (labels.length - i) * 0.04 * H;
-    entries.push({ id: `h_you${i}`, label, source: 'user', time: new Date(now - age).toISOString(), revision: i + 1, applied: i < labels.length - undone });
+    entries.push({
+      id: `h_you${i}`,
+      label,
+      source: 'user',
+      time: new Date(now - age).toISOString(),
+      revision: i + 1,
+      applied: i < labels.length - undone
+    });
   });
   return { ...s.history, canUndo: labels.length - undone > 0, canRedo: undone > 0, entries };
 }
@@ -184,7 +214,13 @@ if (await runToggle.count()) {
 await show((s) => ({ ...s, history: yourHistory(s, 8) }));
 await shot('changes-repeats-undone', repeats);
 // Every change undone: History stands before them all.
-await show((s) => ({ ...s, history: yourHistory(s, RUNS.reduce((n, [, k]) => n + k, 0)) }));
+await show((s) => ({
+  ...s,
+  history: yourHistory(
+    s,
+    RUNS.reduce((n, [, k]) => n + k, 0)
+  )
+}));
 await shot('changes-all-undone', history.locator('.history-start'), { themes: ['light'] });
 // At the latest change of a long, mixed History.
 await show((s) => ({ ...s, history: longHistory(s, 36, 0) }));
@@ -208,7 +244,11 @@ await win.keyboard.press('ArrowDown');
 await shot('changes-focus', '.history-step:focus-visible', { themes: ['light'] });
 // A step History can't make (this list is shown, not the project's own): the reason is said as a failure.
 await history.locator('.history-step').nth(5).click();
-await history.locator('.history-said-failed, .history-said.failed').first().waitFor({ timeout: 10000 }).catch(() => undefined);
+await history
+  .locator('.history-said-failed, .history-said.failed')
+  .first()
+  .waitFor({ timeout: 10000 })
+  .catch(() => undefined);
 await shot('changes-step-failed', '.history-said-failed, .history-said.failed', { themes: ['light'] });
 // The full hundred, scrolled to the oldest.
 await show((s) => ({ ...s, history: longHistory(s, 100, 0) }));
@@ -219,7 +259,14 @@ await shot('changes-scrolled', '.history-step', { themes: ['light'] });
 await show((s) => ({ ...s, aiBusy: true, aiRunId: 'r_capture', history: longHistory(s, 36, 0) }));
 await shot('changes-ai-busy', '.history-step');
 // Read-only.
-await show((s) => ({ ...s, readOnly: { reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.', canUnlock: true }, history: longHistory(s, 36, 0) }));
+await show((s) => ({
+  ...s,
+  readOnly: {
+    reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.',
+    canUnlock: true
+  },
+  history: longHistory(s, 36, 0)
+}));
 await shot('changes-read-only', '.history-step', { themes: ['light'] });
 // No changes yet.
 await show((s) => ({ ...s, history: { ...s.history, canUndo: false, canRedo: false, entries: [] } }));
@@ -232,9 +279,24 @@ await shot('versions-real', '.versions-list');
 const extra = (s, n) => {
   const base = s.versions.list;
   const more = [];
-  const names = ['Before the colour refresh', 'Launch day', 'First draft from the starter', 'Before importing the blog posts', 'Client review round 2', 'Before swapping the hero photos'];
+  const names = [
+    'Before the colour refresh',
+    'Launch day',
+    'First draft from the starter',
+    'Before importing the blog posts',
+    'Client review round 2',
+    'Before swapping the hero photos'
+  ];
   for (let i = 0; i < n; i++) {
-    more.push({ ...base[base.length - 1], id: `v_cap${i}`, name: names[i % names.length], time: new Date(now - (i + 1) * 31 * H).toISOString(), auto: i === 1, bytes: 180000 + i * 41000, pages: 4 + (i % 3) });
+    more.push({
+      ...base[base.length - 1],
+      id: `v_cap${i}`,
+      name: names[i % names.length],
+      time: new Date(now - (i + 1) * 31 * H).toISOString(),
+      auto: i === 1,
+      bytes: 180000 + i * 41000,
+      pages: 4 + (i % 3)
+    });
   }
   return { ...s.versions, list: [...base, ...more] };
 };
@@ -246,12 +308,22 @@ await pause(200);
 await shot('versions-scrolled', '.versions-list', { themes: ['light'] });
 await show((s) => ({ ...s, aiBusy: true, aiRunId: 'r_capture', versions: extra(s, 2) }));
 await shot('versions-ai-busy', '.versions-list');
-await show((s) => ({ ...s, readOnly: { reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.', canUnlock: true }, versions: extra(s, 2) }));
+await show((s) => ({
+  ...s,
+  readOnly: {
+    reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.',
+    canUnlock: true
+  },
+  versions: extra(s, 2)
+}));
 await shot('versions-read-only', '.versions-list', { themes: ['light'] });
 await show((s) => ({ ...s, versions: { list: [], bytes: 0 } }));
 await shot('versions-empty', '.modal-body');
 // The saved versions could not be read: a failure, said as one.
-await show((s) => ({ ...s, versions: { list: [], bytes: 0, problem: 'The saved versions could not be read: versions/index.json is damaged.' } }));
+await show((s) => ({
+  ...s,
+  versions: { list: [], bytes: 0, problem: 'The saved versions could not be read: versions/index.json is damaged.' }
+}));
 await shot('versions-problem', '.scope-note.danger', { themes: ['light'] });
 await real();
 // A name being typed.
@@ -271,7 +343,11 @@ if (await renameButton.count()) {
   await pause(200);
   if (!(await history.isVisible())) throw new Error('Escape in the rename field closed History');
 } else console.log('skipped versions-renaming: no Rename action');
-await history.locator('.versions-list li', { hasText: 'Approved by client' }).getByRole('button', { name: /Review|Restore/ }).first().click();
+await history
+  .locator('.versions-list li', { hasText: 'Approved by client' })
+  .getByRole('button', { name: /Review|Restore/ })
+  .first()
+  .click();
 await history.getByTestId('version-review').locator('ul, .scope-note, p').last().waitFor();
 await history.getByRole('button', { name: /Restore this version/ }).waitFor();
 await pause(500);

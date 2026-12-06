@@ -73,7 +73,11 @@ async function shot(state, sels, { themes = BOTH, checks = sels, pad = 12 } = {}
     await setTheme(theme);
     await pause(150);
     for (const check of [].concat(checks)) {
-      const visible = await win.locator(check).first().isVisible().catch(() => false);
+      const visible = await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     }
     const clip = await regionOf([].concat(sels), pad);
@@ -103,7 +107,8 @@ async function scrollTo(sel, offset = 140) {
       const el = document.querySelector(s);
       if (!el) throw new Error(`nothing matches ${s}`);
       let box = el.parentElement;
-      while (box && !(box.scrollHeight > box.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+      while (box && !(box.scrollHeight > box.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(box).overflowY)))
+        box = box.parentElement;
       if (!box) return;
       box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - o;
     },
@@ -113,7 +118,11 @@ async function scrollTo(sel, offset = 140) {
 }
 
 /** The editor's own picker: the swatch is a button that opens it. Without it the swatch opens the system's dialog. */
-const ownPicker = async (swatch) => (await win.locator(swatch).first().evaluate((el) => el.tagName)) === 'BUTTON';
+const ownPicker = async (swatch) =>
+  (await win
+    .locator(swatch)
+    .first()
+    .evaluate((el) => el.tagName)) === 'BUTTON';
 
 /** Open the picker of `swatch`, check it, capture it over `around`, then close it with Escape. */
 async function pickerShot(state, swatch, around, { themes = BOTH, before } = {}) {
@@ -129,11 +138,23 @@ async function pickerShot(state, swatch, around, { themes = BOTH, before } = {})
   await shot(state, [POP, around], { themes, checks: [POP] });
   await win.keyboard.press('Escape');
   await pause(250);
-  if (await win.locator(POP).first().isVisible().catch(() => false)) throw new Error(`${state}: Escape did not close the picker`);
+  if (
+    await win
+      .locator(POP)
+      .first()
+      .isVisible()
+      .catch(() => false)
+  )
+    throw new Error(`${state}: Escape did not close the picker`);
 }
 
 // ---- A populated business site, open in the editor ----
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 await pause(1200);
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const colorIds = await win.evaluate(async () => {
@@ -163,7 +184,10 @@ const swatchOf = (id) => `${rowSel(id)} .color-pick`;
 await win.locator(rowSel('color.brand')).first().waitFor({ timeout: 15000 });
 await scrollTo(rowSel('color.brand'));
 // The swatch in each state it has: plain (Brand), white (Text on brand color), followed (Accent), see-through (Muted).
-await shot('ss-swatches', [rowSel('color.brand'), rowSel('color.accent')], { checks: [swatchOf('color.brand'), swatchOf('color.accent')], pad: 6 });
+await shot('ss-swatches', [rowSel('color.brand'), rowSel('color.accent')], {
+  checks: [swatchOf('color.brand'), swatchOf('color.accent')],
+  pad: 6
+});
 await scrollTo(rowSel('color.muted'), 200);
 await shot('ss-alpha', [rowSel('color.muted')], { checks: [swatchOf('color.muted')], pad: 8 });
 
@@ -193,18 +217,25 @@ if (await ownPicker(swatchOf('color.brand'))) {
   await pause(200);
   await win.keyboard.press('Shift+Tab');
   await pause(300);
-  const tabbedBack = await win.evaluate((s) => document.activeElement === document.querySelector(s) && !document.querySelector('.color-pop'), swatchOf('color.brand'));
+  const tabbedBack = await win.evaluate(
+    (s) => document.activeElement === document.querySelector(s) && !document.querySelector('.color-pop'),
+    swatchOf('color.brand')
+  );
   if (!tabbedBack) throw new Error('pop-keyboard: Shift+Tab out of the picker did not return to the swatch');
   // Tab forward from the site colours (the last stop), from the first and from one chosen with the arrows, does the same.
   for (const arrows of [0, 2]) {
     await win.keyboard.press('Enter');
     await win.locator(POP).first().waitFor({ timeout: 5000 });
     await pause(200);
-    for (let i = 0; i < 12 && !(await win.evaluate(() => document.activeElement?.classList.contains('color-pop-preset'))); i++) await win.keyboard.press('Tab');
+    for (let i = 0; i < 12 && !(await win.evaluate(() => document.activeElement?.classList.contains('color-pop-preset'))); i++)
+      await win.keyboard.press('Tab');
     for (let i = 0; i < arrows; i++) await win.keyboard.press('ArrowDown');
     await win.keyboard.press('Tab');
     await pause(300);
-    const forward = await win.evaluate((s) => document.activeElement === document.querySelector(s) && !document.querySelector('.color-pop'), swatchOf('color.brand'));
+    const forward = await win.evaluate(
+      (s) => document.activeElement === document.querySelector(s) && !document.querySelector('.color-pop'),
+      swatchOf('color.brand')
+    );
     if (!forward) throw new Error(`pop-keyboard: Tab out of the site colours (${arrows} down) did not return to the swatch`);
   }
 } else skipped.push('pop-keyboard');
@@ -214,21 +245,40 @@ const own = `${STYLES} .ss-custom-row`;
 {
   const head = win.locator(`${STYLES} .section-head`, { hasText: 'Your styles' }).first();
   if ((await head.count()) && (await head.getAttribute('aria-expanded')) === 'false') await head.click();
-  await win.locator(own).first().waitFor({ timeout: 5000 }).catch(() => {});
+  await win
+    .locator(own)
+    .first()
+    .waitFor({ timeout: 5000 })
+    .catch(() => {});
 }
 if (await win.locator(own).count()) {
   await scrollTo(own, 200);
   await shot('custom-row', [own], { themes: LIGHT, pad: 8 });
   await pickerShot('pop-custom', `${own} .color-pick`, own, { themes: LIGHT });
-} else console.log('skip custom-row: no colour of the owner\'s own showed in Your styles');
+} else console.log("skip custom-row: no colour of the owner's own showed in Your styles");
 
 // ---- Inspector → Style: the colour controls on the hero heading ----
 const s = await snapshot();
 const page = s.state.pages[s.state.site.homePageId];
 const hero = page.rootIds.map((id) => page.nodes[id]).find((n) => s.state.components[n.definitionId]?.componentId === 'hero.split');
 if (!hero) throw new Error('the business starter has no split hero');
-const setStyle = (partId, property, value) => ({ type: 'node.setStyle', owner: { kind: 'page', id: page.id }, nodeId: hero.id, partId, scope: 'base', property, value });
-await apply([setStyle('heading', 'color', 'rgb(209 65 49 / 0.8)'), setStyle('root', 'color', 'rgb(209 65 49 / 0.8)'), setStyle('root', 'background', { token: 'color.surface' })], 'Design capture: hero colours');
+const setStyle = (partId, property, value) => ({
+  type: 'node.setStyle',
+  owner: { kind: 'page', id: page.id },
+  nodeId: hero.id,
+  partId,
+  scope: 'base',
+  property,
+  value
+});
+await apply(
+  [
+    setStyle('heading', 'color', 'rgb(209 65 49 / 0.8)'),
+    setStyle('root', 'color', 'rgb(209 65 49 / 0.8)'),
+    setStyle('root', 'background', { token: 'color.surface' })
+  ],
+  'Design capture: hero colours'
+);
 await frame.locator('h1').first().click();
 await openInspector(win);
 const head = win.locator(`${INSPECT} .section-head`, { hasText: 'Style' }).first();

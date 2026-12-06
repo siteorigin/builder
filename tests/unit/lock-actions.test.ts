@@ -29,7 +29,8 @@ let session: ProjectSession;
 const opening = 'opening#locks';
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) => session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) =>
+      session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh),
     saveLocalState: async () => {}
   },
   ai: { stop: async () => {} },
@@ -58,10 +59,22 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
   deleteLayers: () => Promise<void>;
   heldByLock: (st: ProjectState, ref: ElementRef | null, group: { owner: OwnerRef; ids: string[] } | null) => boolean;
 };
-const locks = (await load('../../src/renderer/src/lib/locks')) as { lockCommand: (st: ProjectState, ref: ElementRef | null) => Lock; selectionLock: (st: ProjectState, ref: ElementRef | null) => { own: boolean; node: { id: string } } | null };
+const locks = (await load('../../src/renderer/src/lib/locks')) as {
+  lockCommand: (st: ProjectState, ref: ElementRef | null) => Lock;
+  selectionLock: (st: ProjectState, ref: ElementRef | null) => { own: boolean; node: { id: string } } | null;
+};
 
 function refresh<T>(r: T): T {
-  store.setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+  store.setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -70,7 +83,14 @@ beforeEach(async () => {
   const dir = mkdtempSync(join(tmpdir(), 'so-lock-actions-'));
   dirs.push(dir);
   session = await ProjectSession.create(dir, page());
-  store.setState({ toasts: [], selection: null, layerSet: null, pageId: session.state.site.homePageId, definitionMode: null, mode: 'edit' });
+  store.setState({
+    toasts: [],
+    selection: null,
+    layerSet: null,
+    pageId: session.state.site.homePageId,
+    definitionMode: null,
+    mode: 'edit'
+  });
   refresh(null);
 });
 afterEach(async () => {

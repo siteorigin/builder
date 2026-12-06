@@ -2,14 +2,20 @@ import type { CodePropsTaken, SourceManifest } from '@shared/api';
 import { api, getState } from '../store';
 
 /** `props`: what the saved code takes from $props(), when the check read the code that is saved (not an automatic fix). */
-export type SaveOutcome = { ok: true; source: string; fixed?: string; warnings?: string[]; props?: CodePropsTaken | null } | { ok: false; problems: string[] };
+export type SaveOutcome =
+  { ok: true; source: string; fixed?: string; warnings?: string[]; props?: CodePropsTaken | null } | { ok: false; problems: string[] };
 
 /**
  * Every code save goes through the app's checks. When they find problems and an AI provider is set up,
  * the code-fixing agent repairs the code first; the repaired version is checked again before saving.
  * Broken code is never saved, and nothing is saved once `alive()` says the editor was closed.
  */
-export async function prepareCodeForSave(source: string, onStatus: (s: string | null) => void, alive: () => boolean = () => true, manifest?: SourceManifest): Promise<SaveOutcome> {
+export async function prepareCodeForSave(
+  source: string,
+  onStatus: (s: string | null) => void,
+  alive: () => boolean = () => true,
+  manifest?: SourceManifest
+): Promise<SaveOutcome> {
   onStatus('Checking your code…');
   const check = await api.project.validateSource(source, manifest);
   // The editor was closed while checking: start nothing more.
@@ -37,5 +43,10 @@ export async function prepareCodeForSave(source: string, onStatus: (s: string | 
     return { ok: false, problems: [...check.errors, ...(fix.message ? [`The automatic fix did not work: ${fix.message}`] : [])] };
   }
   onStatus(null);
-  return { ok: false, problems: aiOn ? [...check.errors, 'Connect an AI provider in App settings to have problems like these fixed automatically.'] : check.errors };
+  return {
+    ok: false,
+    problems: aiOn
+      ? [...check.errors, 'Connect an AI provider in App settings to have problems like these fixed automatically.']
+      : check.errors
+  };
 }

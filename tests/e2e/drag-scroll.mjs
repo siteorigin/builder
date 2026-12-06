@@ -7,7 +7,12 @@ import { createProject, eventually, launch, scratch, step } from './harness.mjs'
 
 const { WORK, SHOTS, cleanup } = scratch('drag-scroll');
 const { app, win, errors } = await launch(WORK);
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 
 const roots = () =>
   win.evaluate(async () => {
@@ -55,7 +60,11 @@ await grab();
 let v = await view();
 await win.mouse.move(v.x, v.bottom - 6, { steps: 6 });
 const atEdge = await scrollY();
-await eventually(async () => assert.ok((await scrollY()) > atEdge + 400, 'the page scrolls down while the drag is held at the bottom edge'), 4000, 100);
+await eventually(
+  async () => assert.ok((await scrollY()) > atEdge + 400, 'the page scrolls down while the drag is held at the bottom edge'),
+  4000,
+  100
+);
 const later = await scrollY();
 await wait(500);
 assert.ok((await scrollY()) > later, 'and keeps scrolling while it is held there');
@@ -83,7 +92,8 @@ await win.evaluate(() => {
   const w = window;
   w.__lineGone = 0;
   w.__lineWatch = new MutationObserver((list) => {
-    for (const m of list) for (const n of m.removedNodes) if (n instanceof Element && n.matches('[data-testid="insert-drop-line"]')) w.__lineGone++;
+    for (const m of list)
+      for (const n of m.removedNodes) if (n instanceof Element && n.matches('[data-testid="insert-drop-line"]')) w.__lineGone++;
   });
   w.__lineWatch.observe(document.querySelector('.frame-wrap'), { childList: true, subtree: true });
 });
@@ -122,7 +132,11 @@ await win.mouse.move(v.x, v.bottom - 6, { steps: 6 });
 await eventually(async () => assert.ok((await scrollY()) > 600, 'down first'), 4000, 100);
 await win.mouse.move(v.x, v.top + 4, { steps: 6 });
 const high = await scrollY();
-await eventually(async () => assert.ok((await scrollY()) < high - 200, 'the page scrolls up while the drag is held at the top edge'), 4000, 100);
+await eventually(
+  async () => assert.ok((await scrollY()) < high - 200, 'the page scrolls up while the drag is held at the top edge'),
+  4000,
+  100
+);
 await win.keyboard.press('Escape');
 await wait(200);
 const stopped = await scrollY();

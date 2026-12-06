@@ -52,7 +52,14 @@ const FAQ = {
   fields: {
     question: { type: 'string', label: 'Question', required: true },
     answer: { type: 'richtext', label: 'Answer' },
-    level: { type: 'enum', label: 'Level', options: [{ value: 'basic', label: 'Basic level' }, { value: 'advanced', label: 'Advanced level' }] },
+    level: {
+      type: 'enum',
+      label: 'Level',
+      options: [
+        { value: 'basic', label: 'Basic level' },
+        { value: 'advanced', label: 'Advanced level' }
+      ]
+    },
     free: { type: 'boolean', label: 'Free' },
     photo: { type: 'image', label: 'Photo' },
     guide: { type: 'link', label: 'Guide' },
@@ -68,7 +75,14 @@ function studio(): ProjectState {
     createStarterState('business', 'Harbour Studio', false),
     { type: 'asset.add', asset: asset('a_room', 'image') },
     { type: 'asset.add', asset: asset('d_guide', 'document') },
-    { type: 'collection.create', collectionId: 'services', kind: 'structured', singularName: 'Service', route: '/services/', fields: { faqs: FAQ, note: { type: 'string', label: 'Note' } } } as unknown as EditOperation,
+    {
+      type: 'collection.create',
+      collectionId: 'services',
+      kind: 'structured',
+      singularName: 'Service',
+      route: '/services/',
+      fields: { faqs: FAQ, note: { type: 'string', label: 'Note' } }
+    } as unknown as EditOperation,
     {
       type: 'entry.create',
       collectionId: 'services',
@@ -77,12 +91,28 @@ function studio(): ProjectState {
       draft: false,
       values: {
         faqs: [
-          { id: 'i_cost', question: 'What does painting cost?', answer: 'It depends on the size.', level: 'basic', free: true, photo: 'a_room', guide: 'document:d_guide', clip: { url: 'https://example.com/a.mp3' } },
+          {
+            id: 'i_cost',
+            question: 'What does painting cost?',
+            answer: 'It depends on the size.',
+            level: 'basic',
+            free: true,
+            photo: 'a_room',
+            guide: 'document:d_guide',
+            clip: { url: 'https://example.com/a.mp3' }
+          },
           { id: 'i_time', question: 'How long does painting take?', level: 'advanced' }
         ]
       }
     } as unknown as EditOperation,
-    { type: 'entry.create', collectionId: 'services', entryId: 'en_sand', title: 'Sanding', draft: false, values: { faqs: [{ id: 'i_cost', question: 'Is sanding dusty?', level: 'advanced' }] } } as unknown as EditOperation,
+    {
+      type: 'entry.create',
+      collectionId: 'services',
+      entryId: 'en_sand',
+      title: 'Sanding',
+      draft: false,
+      values: { faqs: [{ id: 'i_cost', question: 'Is sanding dusty?', level: 'advanced' }] }
+    } as unknown as EditOperation,
     { type: 'entry.create', collectionId: 'services', entryId: 'en_plaster', title: 'Plastering', draft: false }
   );
 }
@@ -91,7 +121,9 @@ function studio(): ProjectState {
 function withRepeat(s: ProjectState = studio()) {
   const r = applyOperations(s, [{ type: 'node.insert', owner: SERVICES, parentId: null, primitive: 'container' }]);
   const section = r.results[0].nodeId as string;
-  const ins = applyOperations(r.state, [{ type: 'node.insert', owner: SERVICES, parentId: section, primitive: 'repeat', entryList: 'field.faqs' }]);
+  const ins = applyOperations(r.state, [
+    { type: 'node.insert', owner: SERVICES, parentId: section, primitive: 'repeat', entryList: 'field.faqs' }
+  ]);
   const repeat = ins.results[0].nodeId as string;
   const kids = applyOperations(ins.state, [
     { type: 'node.insert', owner: SERVICES, parentId: repeat, primitive: 'heading' },
@@ -103,7 +135,8 @@ function withRepeat(s: ProjectState = studio()) {
     { type: 'node.insert', owner: SERVICES, parentId: repeat, primitive: 'paragraph' }
   ]);
   const [heading, level, answer, image, button, player, free] = kids.results.map((x) => x.nodeId as string);
-  const bind = (nodeId: string, field: string, cell: string, extra: Record<string, unknown> = {}): EditOperation => ({ type: 'node.setBinding', owner: SERVICES, nodeId, field, binding: { $item: cell }, ...extra }) as EditOperation;
+  const bind = (nodeId: string, field: string, cell: string, extra: Record<string, unknown> = {}): EditOperation =>
+    ({ type: 'node.setBinding', owner: SERVICES, nodeId, field, binding: { $item: cell }, ...extra }) as EditOperation;
   const state = run(
     kids.state,
     bind(heading, 'text', 'question'),
@@ -121,7 +154,8 @@ function withRepeat(s: ProjectState = studio()) {
   return { state, section, repeat, heading, level, answer, image, button, player, free };
 }
 
-const page = (files: Map<string, string>, slug: string) => serverHtml(files, 'entry-list-repeat-', `src/routes/services/${slug}/+page.svelte`);
+const page = (files: Map<string, string>, slug: string) =>
+  serverHtml(files, 'entry-list-repeat-', `src/routes/services/${slug}/+page.svelte`);
 
 describe('a repeat over an entry’s list field', () => {
   it('is inserted and configured in a collection’s layout, its elements showing each row’s cells', () => {
@@ -129,31 +163,45 @@ describe('a repeat over an entry’s list field', () => {
     expect((state.collections.services.settings.template.nodes[repeat] as RepeatNode).list).toEqual({ $entry: 'field.faqs' });
     expect(errors(state)).toEqual([]);
     // A repeat over a query in the same layout can be turned into one over the list, and back.
-    const q = applyOperations(state, [{ type: 'node.insert', owner: SERVICES, parentId: null, primitive: 'repeat', query: { collectionId: 'services' } }]);
+    const q = applyOperations(state, [
+      { type: 'node.insert', owner: SERVICES, parentId: null, primitive: 'repeat', query: { collectionId: 'services' } }
+    ]);
     const loop = q.results[0].nodeId as string;
     const turned = run(q.state, { type: 'node.setRepeatSource', owner: SERVICES, nodeId: loop, source: { $entry: 'field.faqs' } });
     expect((turned.collections.services.settings.template.nodes[loop] as RepeatNode).list).toEqual({ $entry: 'field.faqs' });
     expect(errors(turned)).toEqual([]);
-    const back = run(turned, { type: 'node.setRepeatSource', owner: SERVICES, nodeId: loop, source: { $query: { collectionId: 'services' } } });
+    const back = run(turned, {
+      type: 'node.setRepeatSource',
+      owner: SERVICES,
+      nodeId: loop,
+      source: { $query: { collectionId: 'services' } }
+    });
     expect((back.collections.services.settings.template.nodes[loop] as RepeatNode).list).toEqual({ $query: { collectionId: 'services' } });
     // One whose rows' elements read a cell the entries do not have is refused, and the repeat keeps its list.
-    expect(refusal(state, { type: 'node.setRepeatSource', owner: SERVICES, nodeId: repeat, source: { $query: { collectionId: 'services' } } })).toMatch(/do not have/);
+    expect(
+      refusal(state, { type: 'node.setRepeatSource', owner: SERVICES, nodeId: repeat, source: { $query: { collectionId: 'services' } } })
+    ).toMatch(/do not have/);
   });
 
   it('refuses a field that is not a list, one the entries lack, mixed sources, and any place but a collection’s layout', () => {
     const { state, repeat } = withRepeat();
-    const setSource = (source: Record<string, unknown>, owner = SERVICES, nodeId = repeat) => refusal(state, { type: 'node.setRepeatSource', owner, nodeId, source } as unknown as EditOperation);
+    const setSource = (source: Record<string, unknown>, owner = SERVICES, nodeId = repeat) =>
+      refusal(state, { type: 'node.setRepeatSource', owner, nodeId, source } as unknown as EditOperation);
     expect(setSource({ $entry: 'field.note' })).toMatch(/repeats “Note”, which is not a list field/);
     expect(setSource({ $entry: 'field.nothing' })).toMatch(/repeats "field.nothing", which entries of .* do not have/);
     expect(setSource({ $entry: 'title' })).toMatch(/do not have/);
     expect(setSource({ $entry: 'field.faqs', $archive: true })).toMatch(/one of them/);
     const home: OwnerRef = { kind: 'page', id: state.site.homePageId };
-    expect(refusal(state, { type: 'node.insert', owner: home, parentId: null, primitive: 'repeat', entryList: 'field.faqs' })).toMatch(/only a collection's layout has/);
+    expect(refusal(state, { type: 'node.insert', owner: home, parentId: null, primitive: 'repeat', entryList: 'field.faqs' })).toMatch(
+      /only a collection's layout has/
+    );
     // Nor in its archive layout, whose entries are many.
     const archive: OwnerRef = { kind: 'archive', id: 'services' };
     const node = { id: 'n_arch', kind: 'repeat', list: { $entry: 'field.faqs' }, children: [] } as unknown as RepeatNode;
     expect(loopProblem(state, archive, { rootIds: [node.id], nodes: { [node.id]: node } }, node)).toMatch(/only a collection's layout has/);
-    expect(refusal(state, { type: 'node.insert', owner: SERVICES, parentId: null, primitive: 'repeat', entryList: 'field.faqs', archive: true })).toMatch(/one of them/);
+    expect(
+      refusal(state, { type: 'node.insert', owner: SERVICES, parentId: null, primitive: 'repeat', entryList: 'field.faqs', archive: true })
+    ).toMatch(/one of them/);
     // Written by hand on a page, it is reported.
     const hand = structuredClone(state);
     const pageTree = hand.pages[hand.site.homePageId];
@@ -165,8 +213,12 @@ describe('a repeat over an entry’s list field', () => {
 
   it('refuses a repeat inside it or around it', () => {
     const { state, repeat, section } = withRepeat();
-    expect(refusal(state, { type: 'node.insert', owner: SERVICES, parentId: repeat, primitive: 'repeat', entryList: 'field.faqs' })).toMatch(/another list/);
-    expect(refusal(state, { type: 'node.insert', owner: SERVICES, parentId: repeat, primitive: 'repeat', query: { collectionId: 'services' } })).toMatch(/another list/);
+    expect(
+      refusal(state, { type: 'node.insert', owner: SERVICES, parentId: repeat, primitive: 'repeat', entryList: 'field.faqs' })
+    ).toMatch(/another list/);
+    expect(
+      refusal(state, { type: 'node.insert', owner: SERVICES, parentId: repeat, primitive: 'repeat', query: { collectionId: 'services' } })
+    ).toMatch(/another list/);
     // A loop placed around it.
     const hand = structuredClone(state);
     const nodes = hand.collections.services.settings.template.nodes;
@@ -177,7 +229,8 @@ describe('a repeat over an entry’s list field', () => {
 
   it('refuses binding a cell the rows lack, of a kind the place cannot show, or compared with a value of another kind', () => {
     const { state, heading, image } = withRepeat();
-    const bind = (nodeId: string, field: string, cell: string, extra: Record<string, unknown> = {}) => refusal(state, { type: 'node.setBinding', owner: SERVICES, nodeId, field, binding: { $item: cell }, ...extra } as EditOperation);
+    const bind = (nodeId: string, field: string, cell: string, extra: Record<string, unknown> = {}) =>
+      refusal(state, { type: 'node.setBinding', owner: SERVICES, nodeId, field, binding: { $item: cell }, ...extra } as EditOperation);
     expect(bind(heading, 'text', 'title')).toMatch(/Rows of “Questions” have no field "title"/);
     expect(bind(heading, 'text', 'photo')).toMatch(/cannot be shown as the text/);
     expect(bind(image, 'image', 'question')).toMatch(/cannot be shown as the image/);
@@ -195,7 +248,13 @@ describe('a repeat over an entry’s list field', () => {
     const { state } = withRepeat();
     const { photo: _photo, ...fields } = FAQ.fields;
     void _photo;
-    expect(refusal(state, { type: 'collection.update', collectionId: 'services', fields: { faqs: { ...FAQ, fields }, note: { type: 'string', label: 'Note' } } } as unknown as EditOperation)).toMatch(/photo/i);
+    expect(
+      refusal(state, {
+        type: 'collection.update',
+        collectionId: 'services',
+        fields: { faqs: { ...FAQ, fields }, note: { type: 'string', label: 'Note' } }
+      } as unknown as EditOperation)
+    ).toMatch(/photo/i);
   });
 
   it('writes each entry’s own rows in order, and nothing for an entry with none', async () => {
@@ -234,10 +293,16 @@ describe('a repeat over an entry’s list field', () => {
   it('is inserted from the Insert panel as a list of the entry’s rows, each showing its title cell', () => {
     const s = studio();
     const root = s.collections.services.settings.template.rootIds[0];
-    const ops = insertOps({ owner: SERVICES, parentId: root }, { primitive: 'stack', rows: { field: 'field.faqs', title: 'question' } }, 'element');
+    const ops = insertOps(
+      { owner: SERVICES, parentId: root },
+      { primitive: 'stack', rows: { field: 'field.faqs', title: 'question' } },
+      'element'
+    );
     const after = run(s, ...ops);
     const nodes = after.collections.services.settings.template.nodes;
-    const repeat = Object.values(nodes).find((n) => n.kind === 'repeat' && !Object.hasOwn(s.collections.services.settings.template.nodes, n.id)) as RepeatNode;
+    const repeat = Object.values(nodes).find(
+      (n) => n.kind === 'repeat' && !Object.hasOwn(s.collections.services.settings.template.nodes, n.id)
+    ) as RepeatNode;
     expect(repeat.list).toEqual({ $entry: 'field.faqs' });
     expect(nodes[repeat.children[0]]).toMatchObject({ text: { $item: 'question' }, when: { $item: 'question' } });
     expect(errors(after)).toEqual([]);
@@ -246,13 +311,32 @@ describe('a repeat over an entry’s list field', () => {
     expect((nodes[root] as { children: string[] }).children).toContain(stack.id);
     expect(stack).toMatchObject({ collapseEmpty: true });
     const c = after.collections.services;
-    expect((materializeTemplate(after, c, c.entries.en_plaster, {}).nodes[root] as { children: string[] }).children).not.toContain(stack.id);
+    expect((materializeTemplate(after, c, c.entries.en_plaster, {}).nodes[root] as { children: string[] }).children).not.toContain(
+      stack.id
+    );
     expect((materializeTemplate(after, c, c.entries.en_paint, {}).nodes[root] as { children: string[] }).children).toContain(stack.id);
     // A list of pictures alone starts with its picture.
-    const pics = run(s, { type: 'collection.update', collectionId: 'services', fields: { faqs: FAQ, note: { type: 'string', label: 'Note' }, shots: { type: 'list', label: 'Shots', fields: { shot: { type: 'image', label: 'Shot' } } } } } as unknown as EditOperation);
-    const withPics = run(pics, ...insertOps({ owner: SERVICES, parentId: pics.collections.services.settings.template.rootIds[0] }, { primitive: 'stack', rows: { field: 'field.shots', image: 'shot' } }, 'element'));
+    const pics = run(s, {
+      type: 'collection.update',
+      collectionId: 'services',
+      fields: {
+        faqs: FAQ,
+        note: { type: 'string', label: 'Note' },
+        shots: { type: 'list', label: 'Shots', fields: { shot: { type: 'image', label: 'Shot' } } }
+      }
+    } as unknown as EditOperation);
+    const withPics = run(
+      pics,
+      ...insertOps(
+        { owner: SERVICES, parentId: pics.collections.services.settings.template.rootIds[0] },
+        { primitive: 'stack', rows: { field: 'field.shots', image: 'shot' } },
+        'element'
+      )
+    );
     const picNodes = withPics.collections.services.settings.template.nodes;
-    const picRepeat = Object.values(picNodes).find((n) => n.kind === 'repeat' && !Object.hasOwn(pics.collections.services.settings.template.nodes, n.id)) as RepeatNode;
+    const picRepeat = Object.values(picNodes).find(
+      (n) => n.kind === 'repeat' && !Object.hasOwn(pics.collections.services.settings.template.nodes, n.id)
+    ) as RepeatNode;
     expect(picRepeat.list).toEqual({ $entry: 'field.shots' });
     expect(picNodes[picRepeat.children[0]]).toMatchObject({ kind: 'image', image: { $item: 'shot' }, when: { $item: 'shot' } });
     expect(errors(withPics)).toEqual([]);
@@ -272,14 +356,20 @@ describe('a record’s default layout and a list field', () => {
     const tree = s.collections.services.settings.template;
     const repeat = Object.values(tree.nodes).find((n) => n.kind === 'repeat') as RepeatNode | undefined;
     expect(repeat?.list).toEqual({ $entry: 'field.faqs' });
-    const block = Object.values(tree.nodes).find((n) => (n as { children?: string[] }).children?.some((c) => tree.nodes[c]?.kind === 'element' && (tree.nodes[c] as { children?: string[] }).children?.includes(repeat!.id)));
+    const block = Object.values(tree.nodes).find((n) =>
+      (n as { children?: string[] }).children?.some(
+        (c) => tree.nodes[c]?.kind === 'element' && (tree.nodes[c] as { children?: string[] }).children?.includes(repeat!.id)
+      )
+    );
     expect(block).toMatchObject({ name: 'Questions', when: { $entry: 'field.faqs' } });
     // Each row: its title cell as its heading, then its other cells, each read from the row and shown while it holds.
     const row = tree.nodes[repeat!.children[0]] as { tag: string; children: string[] };
     expect(row.tag).toBe('li');
     const cells = row.children.map((id) => tree.nodes[id] as unknown as Record<string, unknown>);
     expect(cells[0]).toMatchObject({ kind: 'text', tag: 'h3', text: { $item: 'question' }, when: { $item: 'question' } });
-    expect(cells.map((c) => (c.text ?? c.image ?? c.link ?? (c.props as { audio?: unknown } | undefined)?.audio ?? c.when) as unknown)).toEqual([
+    expect(
+      cells.map((c) => (c.text ?? c.image ?? c.link ?? (c.props as { audio?: unknown } | undefined)?.audio ?? c.when) as unknown)
+    ).toEqual([
       { $item: 'question' },
       { $item: 'answer' },
       { $item: 'level' },
@@ -303,12 +393,22 @@ describe('a record’s default layout and a list field', () => {
   });
 
   it('gains a list field’s block when one is added to a collection whose layout is still its default', () => {
-    let s = run(
-      createStarterState('business', 'Harbour Studio', false),
-      { type: 'collection.create', collectionId: 'services', kind: 'structured', route: '/services/', fields: { note: { type: 'string', label: 'Note' } } } as unknown as EditOperation
-    );
+    let s = run(createStarterState('business', 'Harbour Studio', false), {
+      type: 'collection.create',
+      collectionId: 'services',
+      kind: 'structured',
+      route: '/services/',
+      fields: { note: { type: 'string', label: 'Note' } }
+    } as unknown as EditOperation);
     expect(Object.values(s.collections.services.settings.template.nodes).some((n) => n.kind === 'repeat')).toBe(false);
-    s = run(s, { type: 'collection.update', collectionId: 'services', fields: { note: { type: 'string', label: 'Note' }, steps: { type: 'list', label: 'Steps', fields: { step: { type: 'string', label: 'Step' } } } } } as unknown as EditOperation);
+    s = run(s, {
+      type: 'collection.update',
+      collectionId: 'services',
+      fields: {
+        note: { type: 'string', label: 'Note' },
+        steps: { type: 'list', label: 'Steps', fields: { step: { type: 'string', label: 'Step' } } }
+      }
+    } as unknown as EditOperation);
     const repeat = Object.values(s.collections.services.settings.template.nodes).find((n) => n.kind === 'repeat') as RepeatNode | undefined;
     expect(repeat?.list).toEqual({ $entry: 'field.steps' });
     expect(errors(s)).toEqual([]);

@@ -20,7 +20,15 @@ import { currentOwner } from '../lib/actions';
 import { insertLanding } from '../lib/command-inserts';
 import { ownerLabel } from '@shared/model';
 import { usageOf } from '../lib/component-library';
-import { closeComponentPreview, comparedVariants, focusPickedCard, insertPreviewed, previewSubject, previewVariants, subjectSpec } from '../lib/component-open';
+import {
+  closeComponentPreview,
+  comparedVariants,
+  focusPickedCard,
+  insertPreviewed,
+  previewSubject,
+  previewVariants,
+  subjectSpec
+} from '../lib/component-open';
 import { canDuplicate } from '../lib/duplicate-component';
 import { REBUILD_LABEL, openRebuild, rebuildSaid } from '../lib/theme-rebuild';
 import { SWITCH_LABEL, openSwitch, switchVersions } from '../lib/switch-placements';
@@ -37,7 +45,17 @@ const COMPACT = 220;
 const GAP = 16;
 const CAPTION = 24;
 
-export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { url: string | null; viewport: number; scheme?: PaletteScheme; bottom?: number }) {
+export function ComponentPreviewPane({
+  url,
+  viewport,
+  scheme,
+  bottom = 0
+}: {
+  url: string | null;
+  viewport: number;
+  scheme?: PaletteScheme;
+  bottom?: number;
+}) {
   const uid = useId();
   const shown = useStore((s) => s.componentPreview);
   const st = useStore((s) => s.snapshot?.state);
@@ -50,7 +68,9 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
   const hold = useProjectBlock('insert it');
   // Make it my own (#3478), as the AI is offered here now (the remote role, AI features and content mode all count):
   // null when it isn't shown, '' when it can be used, else why it can't.
-  const rebuildSays = useStore((s) => rebuildSaid(s, s.componentPreview && s.snapshot ? previewSubject(s.snapshot.state, s.componentPreview.id)?.def : null));
+  const rebuildSays = useStore((s) =>
+    rebuildSaid(s, s.componentPreview && s.snapshot ? previewSubject(s.snapshot.state, s.componentPreview.id)?.def : null)
+  );
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -131,7 +151,12 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
   // Where Insert here puts it: the page (or design) first, unless the words already name it, then where on it.
   const owner = currentOwner();
   const ownerName = owner ? ownerLabel(st, owner) : '';
-  const goes = 'where' in landing ? (ownerName && !landing.where.includes(ownerName) ? `Goes on ${ownerName}, ${landing.where}` : `Goes ${landing.where}`) : '';
+  const goes =
+    'where' in landing
+      ? ownerName && !landing.where.includes(ownerName)
+        ? `Goes on ${ownerName}, ${landing.where}`
+        : `Goes ${landing.where}`
+      : '';
   const sizeId = `${uid}-size`;
   const choose = (axis: string, option: string) => {
     const now = getState().componentPreview;
@@ -147,7 +172,8 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
       setBusy(false);
     }
   };
-  const copy = () => setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } });
+  const copy = () =>
+    setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } });
   const compareWith = (id: string) => {
     const now = getState().componentPreview;
     if (now !== shown) return;
@@ -156,9 +182,25 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
   };
   // Refused, it stays where the author looks for it and says why, rather than vanishing.
   const rebuildIt = () => (rebuild?.problem ? toast(rebuild.problem, 'info') : openRebuild(def));
-  const where = usage ? (usage.status === 'used' ? `${usage.short}: ${usage.places.slice(0, 4).join(', ')}${usage.places.length > 4 ? ` and ${usage.places.length - 4} more` : ''}` : usage.status === 'needed' ? 'Not placed, but needed by code' : 'Not used anywhere yet') : 'Not on this site yet';
+  const where = usage
+    ? usage.status === 'used'
+      ? `${usage.short}: ${usage.places.slice(0, 4).join(', ')}${usage.places.length > 4 ? ` and ${usage.places.length - 4} more` : ''}`
+      : usage.status === 'needed'
+        ? 'Not placed, but needed by code'
+        : 'Not used anywhere yet'
+    : 'Not on this site yet';
   return (
-    <div className="cmp-preview" ref={ref} tabIndex={-1} role="region" aria-labelledby={headingId} data-testid="component-preview" data-component={def.id} data-installed={installed} style={bottom ? { bottom } : undefined}>
+    <div
+      className="cmp-preview"
+      ref={ref}
+      tabIndex={-1}
+      role="region"
+      aria-labelledby={headingId}
+      data-testid="component-preview"
+      data-component={def.id}
+      data-installed={installed}
+      style={bottom ? { bottom } : undefined}
+    >
       {/* A bar of its own over the canvas: what it is and what can be done with it, each action with its note; then its
           options, where the site uses it, and its size. */}
       <div className="cmp-preview-top">
@@ -178,7 +220,13 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
           <span className="cmp-preview-actions">
             {copyable && (
               <span className="cmp-preview-act">
-                <button type="button" className="btn btn-sm" data-preview-copy aria-describedby={code && !dev ? `${uid}-needs` : undefined} onClick={copy}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  data-preview-copy
+                  aria-describedby={code && !dev ? `${uid}-needs` : undefined}
+                  onClick={copy}
+                >
                   <Copy aria-hidden="true" />
                   {code && !dev ? 'How to make an editable copy…' : 'Make an editable copy…'}
                 </button>
@@ -192,8 +240,18 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
             )}
             {rebuild && (
               <span className="cmp-preview-act">
-                <Tooltip label={rebuild.problem ? 'Can’t be made your own' : 'The AI rebuilds it as a design of your own'} state={rebuild.problem ?? undefined}>
-                  <button type="button" className="btn btn-sm" data-preview-rebuild aria-disabled={rebuild.problem ? true : undefined} aria-describedby={rebuild.problem ? `${uid}-rebuild` : undefined} onClick={rebuildIt}>
+                <Tooltip
+                  label={rebuild.problem ? 'Can’t be made your own' : 'The AI rebuilds it as a design of your own'}
+                  state={rebuild.problem ?? undefined}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    data-preview-rebuild
+                    aria-disabled={rebuild.problem ? true : undefined}
+                    aria-describedby={rebuild.problem ? `${uid}-rebuild` : undefined}
+                    onClick={rebuildIt}
+                  >
                     <Sparkles aria-hidden="true" />
                     {REBUILD_LABEL}
                   </button>
@@ -208,7 +266,12 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
             {switchable && (
               <span className="cmp-preview-act">
                 <Tooltip label="Show your design in place of this one, where you choose">
-                  <button type="button" className="btn btn-sm" data-preview-switch onClick={() => openSwitch(def.id, compare?.id ?? versions[0].id, shown.start)}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    data-preview-switch
+                    onClick={() => openSwitch(def.id, compare?.id ?? versions[0].id, shown.start)}
+                  >
                     <ArrowRightLeft aria-hidden="true" />
                     {SWITCH_LABEL}
                   </button>
@@ -216,11 +279,22 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
               </span>
             )}
             <span className="cmp-preview-act">
-              <button type="button" className="btn btn-sm btn-primary" data-preview-insert disabled={!!refused || !!hold || busy} aria-describedby={`${uid}-landing`} onClick={() => void insertIt()}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                data-preview-insert
+                disabled={!!refused || !!hold || busy}
+                aria-describedby={`${uid}-landing`}
+                onClick={() => void insertIt()}
+              >
                 <Plus aria-hidden="true" />
                 {busy ? 'Inserting…' : 'Insert here'}
               </button>
-              <span className="cmp-preview-note cmp-preview-landing" id={`${uid}-landing`} data-refused={refused || hold ? true : undefined}>
+              <span
+                className="cmp-preview-note cmp-preview-landing"
+                id={`${uid}-landing`}
+                data-refused={refused || hold ? true : undefined}
+              >
                 {hold ? hold.text : refused ? `Can’t go here: ${refused}` : goes}
               </span>
             </span>
@@ -230,7 +304,12 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
           {axes.map(([axis, a]) => (
             <label key={axis} className="cmp-preview-axis">
               <span>{a.label || axis}</span>
-              <select className="select sm" data-preview-axis={axis} value={variants[axis] ?? a.default} onChange={(e) => choose(axis, e.target.value)}>
+              <select
+                className="select sm"
+                data-preview-axis={axis}
+                value={variants[axis] ?? a.default}
+                onChange={(e) => choose(axis, e.target.value)}
+              >
                 {Object.entries(a.options).map(([option, o]) => (
                   <option key={option} value={option}>
                     {o.label || option}
@@ -260,7 +339,12 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
           {shrunk && (
             <span className="cmp-preview-size">
               <label htmlFor={sizeId}>Preview size</label>
-              <select id={sizeId} className="select sm" value={actual ? 'actual' : 'fit'} onChange={(e) => setActual(e.target.value === 'actual')}>
+              <select
+                id={sizeId}
+                className="select sm"
+                value={actual ? 'actual' : 'fit'}
+                onChange={(e) => setActual(e.target.value === 'actual')}
+              >
                 <option value="fit">Fit to the room ({Math.round(fitted * 100)}%)</option>
                 <option value="actual">Actual size (100%)</option>
               </select>
@@ -276,12 +360,44 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
               {/* A frame of its own for each component: one opened in its place lets the last one go at once, rather
                   once its own preview arrives. A variant chosen refreshes it. Only as tall as the component is, so a short
                   one is not lost at the top of an empty page. */}
-              <IsolatedFrame key={`${shown.opening}:${shown.id}`} spec={spec} title={`${def.name}, live preview`} what="This component" url={url} revision={revision} viewport={viewport} scale={scale} height={height} scheme={scheme} prefix="cmp-preview" interactive fit onMeasured={(h) => setCompact((c) => (c?.id === def.id ? c : { id: def.id, is: h <= COMPACT }))} />
+              <IsolatedFrame
+                key={`${shown.opening}:${shown.id}`}
+                spec={spec}
+                title={`${def.name}, live preview`}
+                what="This component"
+                url={url}
+                revision={revision}
+                viewport={viewport}
+                scale={scale}
+                height={height}
+                scheme={scheme}
+                prefix="cmp-preview"
+                interactive
+                fit
+                onMeasured={(h) => setCompact((c) => (c?.id === def.id ? c : { id: def.id, is: h <= COMPACT }))}
+              />
             </figure>
             {compare && (
               <figure className="cmp-preview-sheet" data-preview-sheet="compare" style={{ width: Math.round(viewport * scale) }}>
                 <figcaption className="cmp-preview-caption">Your design: {compare.name}</figcaption>
-                <IsolatedFrame key={`${shown.opening}:${compare.id}`} spec={{ definitionId: compare.id, ...(compareVariants && Object.keys(compareVariants).length ? { variants: compareVariants } : {}) }} title={`${compare.name}, live preview`} what="Your design" url={url} revision={revision} viewport={viewport} scale={scale} height={height} scheme={scheme} prefix="cmp-preview" interactive fit />
+                <IsolatedFrame
+                  key={`${shown.opening}:${compare.id}`}
+                  spec={{
+                    definitionId: compare.id,
+                    ...(compareVariants && Object.keys(compareVariants).length ? { variants: compareVariants } : {})
+                  }}
+                  title={`${compare.name}, live preview`}
+                  what="Your design"
+                  url={url}
+                  revision={revision}
+                  viewport={viewport}
+                  scale={scale}
+                  height={height}
+                  scheme={scheme}
+                  prefix="cmp-preview"
+                  interactive
+                  fit
+                />
               </figure>
             )}
           </div>

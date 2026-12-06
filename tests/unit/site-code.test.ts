@@ -123,13 +123,17 @@ describe('head code', () => {
 
   it('is written without its comments, so none can be taken for one of Svelte’s markers', () => {
     expect(headCodeWithoutComments(GA)).toBe(GA.replace('<!-- Google tag (gtag.js) -->\n', ''));
-    expect(headCodeWithoutComments('<meta name="a" content="b">\n<!--1uha8ag-->\n<meta name="c" content="d">')).toBe('<meta name="a" content="b">\n<meta name="c" content="d">');
+    expect(headCodeWithoutComments('<meta name="a" content="b">\n<!--1uha8ag-->\n<meta name="c" content="d">')).toBe(
+      '<meta name="a" content="b">\n<meta name="c" content="d">'
+    );
     // A comment inside a script or style is the script's own, as is every line of what it holds.
     expect(headCodeWithoutComments('<style>/* <!-- x --> */</style>')).toBe('<style>/* <!-- x --> */</style>');
     const script = '<script>const text = `one\n\n\ntwo`;</script>';
     expect(headCodeWithoutComments(script)).toBe(script);
     // A comment followed by more than a short run of space before its line ends still goes with its line.
-    expect(headCodeWithoutComments(`<meta name="a" content="b">\n<!-- x -->${' '.repeat(80)}\n<meta name="c" content="d">`)).toBe('<meta name="a" content="b">\n<meta name="c" content="d">');
+    expect(headCodeWithoutComments(`<meta name="a" content="b">\n<!-- x -->${' '.repeat(80)}\n<meta name="c" content="d">`)).toBe(
+      '<meta name="a" content="b">\n<meta name="c" content="d">'
+    );
   });
 });
 
@@ -186,7 +190,9 @@ describe('custom CSS', () => {
     const unreadable = '@media (min-width: 40re) { a { color: red } } b { color: blue }';
     expect(globalCssProblem(unreadable)).toBeNull();
     expect(() => transform({ filename: 'global.css', code: Buffer.from(unreadable), minify: true })).toThrow();
-    expect(transform({ filename: 'global.css', code: Buffer.from(unreadable), minify: true, errorRecovery: true }).code.toString()).toContain('b{color:#00f}');
+    expect(
+      transform({ filename: 'global.css', code: Buffer.from(unreadable), minify: true, errorRecovery: true }).code.toString()
+    ).toContain('b{color:#00f}');
     // Vite hands the website's css.lightningcss options to its minifier.
     const config = readFileSync(join(__dirname, '../../templates/sveltekit-brochure/files/vite.config.js'), 'utf8');
     expect(config).toContain('css: { lightningcss: { errorRecovery: true } },');
@@ -229,7 +235,7 @@ describe('custom CSS', () => {
       ['@namespace xlink "http://www.w3.org/1999/xlink";', /@namespace/],
       ['@charset "UTF-8"; a { color: red }', /UTF-8 already/],
       // The build moves "@import" out of a string, wherever it is.
-      [".tip::before { content: '@import \"theme.css\";' }", /@import/],
+      ['.tip::before { content: \'@import "theme.css";\' }', /@import/],
       ['@im\\70ort "missing.css";', /cannot hold an escape/],
       ['a { background: image-set("icon.png" 1x) }', /in image-set\(\)/],
       ['a { background: url(https:images/logo.svg) }', /https:\/\//],
@@ -277,13 +283,23 @@ describe('custom CSS', () => {
     expect(globalCssProblem(`a { --x: ${'a\\61 '.repeat(12000)}; }`)).toBeNull();
     expect(globalCssProblem(`[a${'\\31'.repeat(40)}!] { color: red }`)?.message).toMatch(/attribute selector/);
     // The longest stylesheet kept, of many small rules.
-    const many = Array.from({ length: 2400 }, (_, i) => `.c${i} { color: red; margin: 0 }`).join('\n').slice(0, 65000);
+    const many = Array.from({ length: 2400 }, (_, i) => `.c${i} { color: red; margin: 0 }`)
+      .join('\n')
+      .slice(0, 65000);
     expect(globalCssProblem(many.slice(0, many.lastIndexOf('}') + 1))).toBeNull();
     expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it('refuses each stylesheet that stops lightningcss, the build’s minifier', () => {
-    for (const css of ['a > > b{color:red}', 'a{*zoom:1}', 'a{color: red !importantx}', 'a!!b{color:red}', 'a,{color:red}', 'a{color:red;}}', 'a{color}']) {
+    for (const css of [
+      'a > > b{color:red}',
+      'a{*zoom:1}',
+      'a{color: red !importantx}',
+      'a!!b{color:red}',
+      'a,{color:red}',
+      'a{color:red;}}',
+      'a{color}'
+    ]) {
       expect(() => transform({ filename: 'global.css', code: Buffer.from(css), minify: true }), css).toThrow();
       expect(globalCssProblem(css), css).not.toBeNull();
     }
@@ -306,17 +322,37 @@ describe('site.update', () => {
   });
 
   it('takes the new fields only as the operation’s schema allows', () => {
-    expect(validateOperation({ type: 'site.update', headCode: GA, globalCss: 'a{}', integrations: { fathom: { siteId: 'ABCDEFGH' } } }).ok).toBe(true);
+    expect(
+      validateOperation({ type: 'site.update', headCode: GA, globalCss: 'a{}', integrations: { fathom: { siteId: 'ABCDEFGH' } } }).ok
+    ).toBe(true);
     expect(validateOperation({ type: 'site.update', integrations: { fathom: null } }).ok).toBe(true);
-    for (const bad of [{ headCode: 1 }, { globalCss: ['a{}'] }, { headCode: 'x'.repeat(HEAD_CODE_MAX + 1) }, { integrations: { plausible: { domain: 'x' } } }, { integrations: { mixpanel: { token: 'x' } } }, { privacyConsent: 'yes' }, { integrations: { fathom: { siteId: 'ABCDEFGH', extra: 1 } } }, { integrations: { fathom: { siteId: 'A'.repeat(17) } } }])
+    for (const bad of [
+      { headCode: 1 },
+      { globalCss: ['a{}'] },
+      { headCode: 'x'.repeat(HEAD_CODE_MAX + 1) },
+      { integrations: { plausible: { domain: 'x' } } },
+      { integrations: { mixpanel: { token: 'x' } } },
+      { privacyConsent: 'yes' },
+      { integrations: { fathom: { siteId: 'ABCDEFGH', extra: 1 } } },
+      { integrations: { fathom: { siteId: 'A'.repeat(17) } } }
+    ])
       expect(validateOperation({ type: 'site.update', ...bad }).ok, JSON.stringify(bad).slice(0, 80)).toBe(false);
   });
 
   it('refuses code that does not pass its check, saying where, and changes nothing in the batch', () => {
     const s = fresh();
-    expect(refusal(s, { type: 'site.update', headCode: '<meta name="a" content="b">\n<div>' })).toBe('Head code, line 2, column 1: <div> cannot go in the head. Head code holds only <meta>, <link>, <script> and <style> elements, and comments.');
-    expect(refusal(s, { type: 'site.update', globalCss: 'a {\n  color red;\n}' })).toMatch(/^Custom CSS, line 2, column 3: “color” needs a colon/);
-    expect(() => applyOperations(s, [{ type: 'site.update', name: 'Renamed' }, { type: 'site.update', globalCss: 'a {' }])).toThrow();
+    expect(refusal(s, { type: 'site.update', headCode: '<meta name="a" content="b">\n<div>' })).toBe(
+      'Head code, line 2, column 1: <div> cannot go in the head. Head code holds only <meta>, <link>, <script> and <style> elements, and comments.'
+    );
+    expect(refusal(s, { type: 'site.update', globalCss: 'a {\n  color red;\n}' })).toMatch(
+      /^Custom CSS, line 2, column 3: “color” needs a colon/
+    );
+    expect(() =>
+      applyOperations(s, [
+        { type: 'site.update', name: 'Renamed' },
+        { type: 'site.update', globalCss: 'a {' }
+      ])
+    ).toThrow();
     expect(s.site.name).toBe('Riverside Studio');
   });
 
@@ -327,7 +363,9 @@ describe('site.update', () => {
     // An update that leaves the integrations out leaves them alone.
     s = run(s, { type: 'site.update', name: 'Riverside' });
     expect(fathomSiteId(s.site)).toBe('ABCDEFGH');
-    expect(refusal(s, { type: 'site.update', integrations: { fathom: { siteId: 'not an id!' } } })).toMatch(/^Fathom Analytics: A Fathom site ID is a short code/);
+    expect(refusal(s, { type: 'site.update', integrations: { fathom: { siteId: 'not an id!' } } })).toMatch(
+      /^Fathom Analytics: A Fathom site ID is a short code/
+    );
     expect(refusal(s, { type: 'site.update', integrations: { fathom: { siteId: '' } } })).toMatch(/Enter the site ID/);
     s = run(s, { type: 'site.update', integrations: { fathom: { siteId: 'a1B2c3D4' } } });
     expect(fathomSiteId(s.site)).toBe('a1B2c3D4');
@@ -341,16 +379,31 @@ describe('site.update', () => {
   it('needs Developer mode to change the head code or CSS, and not to add an integration', () => {
     const s = fresh();
     expect(developerModeRefusal(s, [{ type: 'site.update', headCode: '<meta name="a" content="b">' }])).toMatch(/Developer mode/);
-    expect(developerModeRefusal(s, [{ type: 'site.update', name: 'A' }, { type: 'site.update', globalCss: '' }])).toMatch(/Developer mode/);
+    expect(
+      developerModeRefusal(s, [
+        { type: 'site.update', name: 'A' },
+        { type: 'site.update', globalCss: '' }
+      ])
+    ).toMatch(/Developer mode/);
     expect(developerModeRefusal(s, [{ type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' } } }])).toBeNull();
     expect(developerModeRefusal(s, [{ type: 'site.update', name: 'A' }])).toBeNull();
     // Known without walking the batch, whatever comes before the code edit.
-    expect(developerModeCheck(s, [{ type: 'page.remove', pageId: 'missing' }, { type: 'site.update', globalCss: 'a{}' }])).toBe('The site’s head code and custom CSS need Developer mode.');
+    expect(
+      developerModeCheck(s, [
+        { type: 'page.remove', pageId: 'missing' },
+        { type: 'site.update', globalCss: 'a{}' }
+      ])
+    ).toBe('The site’s head code and custom CSS need Developer mode.');
     expect(developerModeCheck(s, [{ type: 'site.update', integrations: { fathom: null } }])).toBeNull();
   });
 
   it('holds an edit typed while the AI changes the same setting, and only that one', () => {
-    const s = run(fresh(), { type: 'site.update', headCode: '<meta name="a" content="b">', globalCss: 'a{}', integrations: { fathom: { siteId: 'ABCDEFGH' } } });
+    const s = run(fresh(), {
+      type: 'site.update',
+      headCode: '<meta name="a" content="b">',
+      globalCss: 'a{}',
+      integrations: { fathom: { siteId: 'ABCDEFGH' } }
+    });
     const css: EditOperation = { type: 'site.update', globalCss: 'b{}' };
     const fathom: EditOperation = { type: 'site.update', integrations: { fathom: { siteId: 'HGFEDCBA' } } };
     const base = (op: EditOperation) => readFields(s, [op])!.map((r) => (r.found ? r.value : undefined));
@@ -369,15 +422,25 @@ describe('the AI', () => {
   const host = (state: ProjectState) => ({ state: () => state, revision: () => 7 }) as unknown as ToolHost;
 
   it('is told how much code the site has and which integrations, and reads the code whole, alone', async () => {
-    const s = run(fresh(), { type: 'site.update', headCode: GA, globalCss: 'a { color: red }', integrations: { fathom: { siteId: 'ABCDEFGH' } } });
+    const s = run(fresh(), {
+      type: 'site.update',
+      headCode: GA,
+      globalCss: 'a { color: red }',
+      integrations: { fathom: { siteId: 'ABCDEFGH' } }
+    });
     expect(projectSummary(s, 1).site.siteCode).toEqual({ headCode: { characters: GA.length }, globalCss: { characters: 16 } });
     // Integrations are settings, not code: told beside the code, in the shape update_site_seo takes them.
     expect((projectSummary(s, 1).site as Record<string, unknown>).integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
     expect(projectSummary(fresh(), 1).site).not.toHaveProperty('siteCode');
-    const read = (await executeTool('read_project', JSON.stringify({ sections: ['siteCode'] }), host(s), 'c1')).content as Record<string, unknown>;
+    const read = (await executeTool('read_project', JSON.stringify({ sections: ['siteCode'] }), host(s), 'c1')).content as Record<
+      string,
+      unknown
+    >;
     expect(read).toEqual({ ok: true, revision: 7, siteCode: { headCode: GA, globalCss: 'a { color: red }' } });
     // Read on its own, never beside sections it would leave out.
-    const mixed = (await executeTool('read_project', JSON.stringify({ sections: ['tokens', 'siteCode'] }), host(s), 'c3')).content as { error?: { message: string } };
+    const mixed = (await executeTool('read_project', JSON.stringify({ sections: ['tokens', 'siteCode'] }), host(s), 'c3')).content as {
+      error?: { message: string };
+    };
     expect(mixed.error?.message).toMatch(/Read siteCode on its own/);
   });
 
@@ -388,18 +451,36 @@ describe('the AI', () => {
     const css = lines(1000);
     expect(head.length < SITE_CODE_READ_MAX && css.length < SITE_CODE_READ_MAX).toBe(true);
     const s = run(fresh(), { type: 'site.update', headCode: head, globalCss: css });
-    const read = (await executeTool('read_project', JSON.stringify({ sections: ['siteCode'] }), host(s), 'c1')).content as unknown as { siteCode: Record<string, unknown> };
+    const read = (await executeTool('read_project', JSON.stringify({ sections: ['siteCode'] }), host(s), 'c1')).content as unknown as {
+      siteCode: Record<string, unknown>;
+    };
     expect(typeof read.siteCode.headCode).toBe('object');
-    const replaced = (await executeTool('apply_operations', JSON.stringify({ expectedRevision: 7, operations: [{ type: 'site.update', headCode: '<meta name="a" content="b">' }] }), host(s), 'c2')).content as { error?: { message: string } };
+    const replaced = (
+      await executeTool(
+        'apply_operations',
+        JSON.stringify({ expectedRevision: 7, operations: [{ type: 'site.update', headCode: '<meta name="a" content="b">' }] }),
+        host(s),
+        'c2'
+      )
+    ).content as { error?: { message: string } };
     expect(replaced.error?.message).toMatch(/^The site's head code is \d+ characters/);
   });
 
   it('never replaces code longer than it can read whole', async () => {
     const long = `/* ${'x'.repeat(SITE_CODE_READ_MAX)} */ a { color: red }`;
     const s = run(fresh(), { type: 'site.update', globalCss: long });
-    const read = (await executeTool('read_project', JSON.stringify({ sections: ['siteCode'] }), host(s), 'c1')).content as unknown as { siteCode: { globalCss: { characters: number } } };
+    const read = (await executeTool('read_project', JSON.stringify({ sections: ['siteCode'] }), host(s), 'c1')).content as unknown as {
+      siteCode: { globalCss: { characters: number } };
+    };
     expect(read.siteCode.globalCss.characters).toBe(long.length);
-    const replaced = (await executeTool('apply_operations', JSON.stringify({ expectedRevision: 7, operations: [{ type: 'site.update', globalCss: 'a{}' }] }), host(s), 'c2')).content as { error?: { message: string } };
+    const replaced = (
+      await executeTool(
+        'apply_operations',
+        JSON.stringify({ expectedRevision: 7, operations: [{ type: 'site.update', globalCss: 'a{}' }] }),
+        host(s),
+        'c2'
+      )
+    ).content as { error?: { message: string } };
     expect(replaced.error?.message).toMatch(/^The site's custom CSS is \d+ characters, more than a run reads whole/);
   });
 });
@@ -415,7 +496,13 @@ describe('Builder’s own hidden windows', () => {
 });
 
 describe('the website and the editor’s preview', () => {
-  const coded = () => run(fresh(), { type: 'site.update', headCode: GA, globalCss: '.so-btn { border-radius: 0 }', integrations: { fathom: { siteId: 'ABCDEFGH' } } });
+  const coded = () =>
+    run(fresh(), {
+      type: 'site.update',
+      headCode: GA,
+      globalCss: '.so-btn { border-radius: 0 }',
+      integrations: { fathom: { siteId: 'ABCDEFGH' } }
+    });
 
   it('writes the head code and integrations into the published layout alone, under SvelteKit’s production flag', () => {
     const clean = generateProject(coded()).get(LAYOUT)!;
@@ -424,7 +511,9 @@ describe('the website and the editor’s preview', () => {
     expect(tags).not.toBeNull();
     // Fathom's script, following page changes made without a reload, and what tells it of each form sent (#3613), then
     // the head code without its comment, then what records a click on a counted link in Fathom (#3614).
-    expect(JSON.parse(tags![1])).toBe(`<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>\n${formEventsScript(coded().site)}\n${GA.replace('<!-- Google tag (gtag.js) -->\n', '')}\n${linkEventsScript(coded().site)}`);
+    expect(JSON.parse(tags![1])).toBe(
+      `<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>\n${formEventsScript(coded().site)}\n${GA.replace('<!-- Google tag (gtag.js) -->\n', '')}\n${linkEventsScript(coded().site)}`
+    );
     // The tags come last in the head, after everything the website writes there itself.
     expect(clean.indexOf('{#if !dev}')).toBeGreaterThan(clean.indexOf('og:site_name'));
     expect(clean.indexOf('{#if !dev}')).toBeLessThan(clean.indexOf('</svelte:head>'));
@@ -438,9 +527,14 @@ describe('the website and the editor’s preview', () => {
   });
 
   it('compiles, with the markup kept as data however it is written', () => {
-    const s = run(fresh(), { type: 'site.update', headCode: '<script>if (a < b && c > d) { console.log(`{x}`, "</sty" + "le>") }</script>\n<style>body::after { content: "{@html}" }</style>' });
+    const s = run(fresh(), {
+      type: 'site.update',
+      headCode:
+        '<script>if (a < b && c > d) { console.log(`{x}`, "</sty" + "le>") }</script>\n<style>body::after { content: "{@html}" }</style>'
+    });
     const clean = generateProject(s).get(LAYOUT)!;
-    for (const generate of ['server', 'client'] as const) expect(() => compile(clean, { generate, filename: '+layout.svelte' })).not.toThrow();
+    for (const generate of ['server', 'client'] as const)
+      expect(() => compile(clean, { generate, filename: '+layout.svelte' })).not.toThrow();
     const literal = /\{@html ("(?:[^"\\]|\\.)*")\}/.exec(clean)![1];
     expect(literal).not.toContain('<');
     expect(JSON.parse(literal)).toBe(s.site.headCode);
@@ -452,7 +546,9 @@ describe('the website and the editor’s preview', () => {
       const layout = files.get(LAYOUT)!;
       const styles = [...layout.matchAll(/import '\.\.\/lib\/siteorigin\/styles\/([^']+)';/g)].map((m) => m[1]);
       expect(styles).toEqual(['tokens.css', 'theme.css', 'components.css', 'site.css', GLOBAL_CSS_FILE]);
-      expect(files.get(CSS_FILE)).toMatch(/^\/\* The site's own CSS, from Site settings > Custom code[^\n]*\*\/\n\.so-btn \{ border-radius: 0 \}\n$/);
+      expect(files.get(CSS_FILE)).toMatch(
+        /^\/\* The site's own CSS, from Site settings > Custom code[^\n]*\*\/\n\.so-btn \{ border-radius: 0 \}\n$/
+      );
     }
     // Without any, the file is there with its first line alone, so adding some changes no import.
     expect(generateProject(fresh()).get(CSS_FILE)).toMatch(/^\/\*[^\n]*\*\/\n$/);
@@ -485,13 +581,31 @@ describe('the website and the editor’s preview', () => {
     const codes = (edit: (s: ProjectState) => void) => {
       const s = fresh();
       edit(s);
-      return validateState(s).filter((d) => d.code === 'SITE_CODE_INVALID' || d.code === 'INTEGRATION_INVALID').map((d) => `${d.code}@${d.site}`);
+      return validateState(s)
+        .filter((d) => d.code === 'SITE_CODE_INVALID' || d.code === 'INTEGRATION_INVALID')
+        .map((d) => `${d.code}@${d.site}`);
     };
     expect(codes((s) => (s.site.globalCss = 'a {'))).toEqual(['SITE_CODE_INVALID@globalCss']);
     expect(codes((s) => (s.site.headCode = 5 as unknown as string))).toEqual(['SITE_CODE_INVALID@headCode']);
-    for (const bad of ['x', 3, null, []]) expect(codes((s) => (s.site.integrations = bad as never)), JSON.stringify(bad)).toEqual(['INTEGRATION_INVALID@integrations']);
-    for (const bad of [null, 'x', {}, { siteId: 1 }, { siteId: '   ' }]) expect(codes((s) => (s.site.integrations = { fathom: bad } as never)), JSON.stringify(bad)).toEqual(['INTEGRATION_INVALID@integrations.fathom']);
-    expect(codes((s) => Object.assign(s.site, { headCode: '<meta name="a" content="b">', globalCss: '  ', integrations: { fathom: { siteId: 'ABCDEFGH' } } }))).toEqual([]);
+    for (const bad of ['x', 3, null, []])
+      expect(
+        codes((s) => (s.site.integrations = bad as never)),
+        JSON.stringify(bad)
+      ).toEqual(['INTEGRATION_INVALID@integrations']);
+    for (const bad of [null, 'x', {}, { siteId: 1 }, { siteId: '   ' }])
+      expect(
+        codes((s) => (s.site.integrations = { fathom: bad } as never)),
+        JSON.stringify(bad)
+      ).toEqual(['INTEGRATION_INVALID@integrations.fathom']);
+    expect(
+      codes((s) =>
+        Object.assign(s.site, {
+          headCode: '<meta name="a" content="b">',
+          globalCss: '  ',
+          integrations: { fathom: { siteId: 'ABCDEFGH' } }
+        })
+      )
+    ).toEqual([]);
     expect(codes(() => undefined)).toEqual([]);
     // A usable field is still written beside one that is not.
     const mixed = fresh();
@@ -503,7 +617,10 @@ describe('the website and the editor’s preview', () => {
     const cache = new GenerationCache();
     const check = (state: ProjectState) => {
       const made: Record<'clean' | 'dev', string[]> = { clean: [], dev: [] };
-      for (const [mode, opts] of [['clean', {}], ['dev', { instrument: true }]] as const) {
+      for (const [mode, opts] of [
+        ['clean', {}],
+        ['dev', { instrument: true }]
+      ] as const) {
         const incremental = generateProject(state, opts, cache);
         made[mode] = cache.made.slice();
         expect([...incremental]).toEqual([...generateProject(state, opts)]);

@@ -38,7 +38,11 @@ const servicesGrid = (s: ProjectState) =>
       items: P.list(
         'Cards',
         'Card',
-        { icon: P.icon('Icon', 'sparkles'), title: P.str('Title', 'Service'), description: P.text('Description', 'Describe what this service includes.') },
+        {
+          icon: P.icon('Icon', 'sparkles'),
+          title: P.str('Title', 'Service'),
+          description: P.text('Description', 'Describe what this service includes.')
+        },
         [
           { icon: 'compass', title: 'Planning', description: 'Clear priorities and a realistic budget.' },
           { icon: 'pen-tool', title: 'Design', description: 'Drawings your builder can price.' },
@@ -59,11 +63,19 @@ const servicesGrid = (s: ProjectState) =>
         b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
         b.el('grid', 'ul', { name: 'Card grid', styles: { layout: 'grid', columns: 1, gap: tok('space.lg') } }, [
           b.repeat('cards', 'items', [
-            b.el('card', 'li', { name: 'Card', styles: { layout: 'stack', gap: tok('space.md'), paddingBlock: tok('space.xl'), background: tok('color.surface') } }, [
-              b.icon('card-icon', item('icon'), { name: 'Icon' }),
-              b.text('card-title', 'h3', item('title'), { name: 'Title' }),
-              b.text('card-text', 'p', item('description'), { name: 'Description' })
-            ])
+            b.el(
+              'card',
+              'li',
+              {
+                name: 'Card',
+                styles: { layout: 'stack', gap: tok('space.md'), paddingBlock: tok('space.xl'), background: tok('color.surface') }
+              },
+              [
+                b.icon('card-icon', item('icon'), { name: 'Icon' }),
+                b.text('card-title', 'h3', item('title'), { name: 'Title' }),
+                b.text('card-text', 'p', item('description'), { name: 'Description' })
+              ]
+            )
           ])
         ])
       ])
@@ -123,7 +135,19 @@ function styledGrid(): ProjectState {
   ]);
 }
 
-const blue = (s: ProjectState, itemId: string) => apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: grid(s).id, partId: 'card', itemId, scope: 'base', property: 'background', value: '#dbeeff' }]);
+const blue = (s: ProjectState, itemId: string) =>
+  apply(s, [
+    {
+      type: 'node.setStyle',
+      owner: owner(s),
+      nodeId: grid(s).id,
+      partId: 'card',
+      itemId,
+      scope: 'base',
+      property: 'background',
+      value: '#dbeeff'
+    }
+  ]);
 
 describe('styling one repeated item', () => {
   it('styles one card without restyling its siblings or their content (#81)', () => {
@@ -170,7 +194,18 @@ describe('styling one repeated item', () => {
     let s = styledGrid();
     const poetry = cards(s)[1].id;
     s = blue(s, poetry);
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: grid(s).id, partId: 'card', itemId: poetry, scope: 'phone', property: 'radius', value: '0px' }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: grid(s).id,
+        partId: 'card',
+        itemId: poetry,
+        scope: 'phone',
+        property: 'radius',
+        value: '0px'
+      }
+    ]);
     // A range reset leaves the item's other ranges.
     s = apply(s, [{ type: 'node.resetStyles', owner: owner(s), nodeId: grid(s).id, partId: 'card', itemId: poetry, scope: 'phone' }]);
     expect(grid(s).itemOverrides?.card.items[poetry]).toEqual({ base: { background: '#dbeeff' } });
@@ -192,10 +227,43 @@ describe('styling one repeated item', () => {
     let s = styledGrid();
     const first = cards(s)[0].id;
     s = blue(s, first);
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: grid(s).id, partId: 'card', itemId: first, scope: 'base', property: 'radius', value: '0px' }]);
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: grid(s).id, partId: 'card', itemId: first, scope: 'base', property: 'background', value: null }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: grid(s).id,
+        partId: 'card',
+        itemId: first,
+        scope: 'base',
+        property: 'radius',
+        value: '0px'
+      }
+    ]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: grid(s).id,
+        partId: 'card',
+        itemId: first,
+        scope: 'base',
+        property: 'background',
+        value: null
+      }
+    ]);
     expect(grid(s).itemOverrides?.card.items[first]).toEqual({ base: { radius: '0px' } });
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: grid(s).id, partId: 'card', itemId: first, scope: 'base', property: 'radius', value: null }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: grid(s).id,
+        partId: 'card',
+        itemId: first,
+        scope: 'base',
+        property: 'radius',
+        value: null
+      }
+    ]);
     expect(grid(s).itemOverrides).toBeUndefined();
   });
 
@@ -204,7 +272,18 @@ describe('styling one repeated item', () => {
     s = applyOperations(s, [{ type: 'token.create', group: 'color', label: 'Pale blue', value: '#dbeeff' }]).state;
     const token = s.tokens.custom[s.tokens.custom.length - 1].id;
     const poetry = cards(s)[1].id;
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: grid(s).id, partId: 'card', itemId: poetry, scope: 'base', property: 'background', value: { token } }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: grid(s).id,
+        partId: 'card',
+        itemId: poetry,
+        scope: 'base',
+        property: 'background',
+        value: { token }
+      }
+    ]);
     // The item's style is the token's only use: once the item is gone, the token can go in the same batch.
     expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: token }])).toThrow(/used/);
     s = apply(s, [
@@ -219,7 +298,9 @@ describe('styling one repeated item', () => {
     let s = styledGrid();
     const [a, b, c] = cards(s);
     for (const it of [a, b, c]) s = blue(s, it.id);
-    s = apply(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: grid(s).id, prop: 'items', value: [{ ...b }, { title: 'New card' }] }]);
+    s = apply(s, [
+      { type: 'instance.setProp', owner: owner(s), nodeId: grid(s).id, prop: 'items', value: [{ ...b }, { title: 'New card' }] }
+    ]);
     expect(Object.keys(grid(s).itemOverrides!.card.items)).toEqual([b.id]);
   });
 
@@ -232,13 +313,20 @@ describe('styling one repeated item', () => {
     rejects(() => apply(s, [{ ...base, partId: 'heading', itemId: item }]), /not shown once per list item/);
     rejects(() => apply(s, [{ ...base, partId: 'card', itemId: 'i_missing' }]), /has no item "i_missing"/);
     rejects(() => apply(s, [{ ...base, partId: 'nope', itemId: item }]), /has no part "nope"/);
-    rejects(() => apply(s, [{ type: 'node.resetStyles', owner: owner(s), nodeId: g.id, partId: 'heading', itemId: item }]), /not shown once per list item/);
+    rejects(
+      () => apply(s, [{ type: 'node.resetStyles', owner: owner(s), nodeId: g.id, partId: 'heading', itemId: item }]),
+      /not shown once per list item/
+    );
     // Inside a design, where the grid is placed for every placement of that design to share.
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: g.id, name: 'Services band' }]);
     const band = made.state.components[made.results[0].definitionId as string];
     const placedGrid = band.tree!.nodes[band.tree!.rootIds[0]];
     expect(placedGrid).toMatchObject({ kind: 'instance', definitionId: g.definitionId });
-    rejects(() => apply(made.state, [{ ...base, owner: { kind: 'component', id: band.id }, nodeId: placedGrid.id, partId: 'card', itemId: item }]), /placement on a page/);
+    rejects(
+      () =>
+        apply(made.state, [{ ...base, owner: { kind: 'component', id: band.id }, nodeId: placedGrid.id, partId: 'card', itemId: item }]),
+      /placement on a page/
+    );
   });
 
   it('moves item styles to the new item IDs of a copy, and keeps the original', () => {
@@ -246,7 +334,9 @@ describe('styling one repeated item', () => {
     const poetry = cards(s)[1].id;
     s = blue(s, poetry);
     const to = otherPage(s);
-    const r = applyOperations(s, [{ type: 'node.copy', owner: owner(s), nodeId: grid(s).id, toOwner: { kind: 'page', id: to }, parentId: null, index: 0 }]);
+    const r = applyOperations(s, [
+      { type: 'node.copy', owner: owner(s), nodeId: grid(s).id, toOwner: { kind: 'page', id: to }, parentId: null, index: 0 }
+    ]);
     const copy = r.state.pages[to].nodes[r.results[0].nodeId as string] as InstanceNode;
     const copied = (copy.props.items as ListItem[])[1].id;
     expect(copied).not.toBe(poetry);
@@ -262,14 +352,19 @@ describe('styling one repeated item', () => {
     const defaultId = (inherited.components[g.definitionId].properties.items as { default: ListItem[] }).default[0].id;
     g.itemOverrides = { card: { list: 'items', items: { [defaultId]: { base: { background: '#dbeeff' } } } } };
     const copied2 = applyOperations(inherited, [{ type: 'node.duplicate', owner: owner(inherited), nodeId: g.id }]);
-    expect((home(copied2.state).nodes[copied2.results[0].nodeId as string] as InstanceNode).itemOverrides?.card.items[defaultId]).toBeDefined();
+    expect(
+      (home(copied2.state).nodes[copied2.results[0].nodeId as string] as InstanceNode).itemOverrides?.card.items[defaultId]
+    ).toBeDefined();
   });
 
   it('refuses to move item styles into a component, where every placement shares its items', () => {
     let s = styledGrid();
     s = blue(s, cards(s)[1].id);
     rejects(() => applyOperations(s, [{ type: 'component.convertToCode', owner: owner(s), nodeId: grid(s).id }]), /styled on its own/);
-    rejects(() => applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: grid(s).id, name: 'Event cards' }]), /styled on its own/);
+    rejects(
+      () => applyOperations(s, [{ type: 'component.createFromNode', owner: owner(s), nodeId: grid(s).id, name: 'Event cards' }]),
+      /styled on its own/
+    );
   });
 
   it('keeps item styles through make unique, and stops applying them when the part no longer repeats over their list', () => {
@@ -297,9 +392,20 @@ describe('styling one repeated item', () => {
     const poetry = (g.props.items as ListItem[])[1].id;
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', scope: 'base', property: 'background', value: '#fff5cc' },
-      { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: poetry, scope: 'base', property: 'background', value: '#dbeeff' }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: g.id,
+        partId: 'card',
+        itemId: poetry,
+        scope: 'base',
+        property: 'background',
+        value: '#dbeeff'
+      }
     ]);
-    expect(placedOf(s, 'features.grid').itemOverrides).toEqual({ card: { list: 'items', items: { [poetry]: { base: { background: '#dbeeff' } } } } });
+    expect(placedOf(s, 'features.grid').itemOverrides).toEqual({
+      card: { list: 'items', items: { [poetry]: { base: { background: '#dbeeff' } } } }
+    });
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     const files = generateProject(s);
     const cls = itemOverrideClass(g.id, 'card', poetry);
@@ -318,10 +424,23 @@ describe('styling one repeated item', () => {
     s = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, componentId: 'pricing.plans' }]).state;
     const plan = placedOf(s, 'pricing.plans');
     const featured = (plan.props.plans as ListItem[])[1].id;
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: plan.id, partId: 'plan', itemId: featured, scope: 'base', property: 'border', value: { token: 'border.strong' } }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: plan.id,
+        partId: 'plan',
+        itemId: featured,
+        scope: 'base',
+        property: 'border',
+        value: { token: 'border.strong' }
+      }
+    ]);
     const files = generateProject(s);
     const planCls = itemOverrideClass(plan.id, 'plan', featured);
-    expect(files.get('src/lib/siteorigin/styles/site.css')).toContain(`${`.${planCls}`.repeat(4)} {\n\tborder: var(--so-border-strong) !important;\n}`);
+    expect(files.get('src/lib/siteorigin/styles/site.css')).toContain(
+      `${`.${planCls}`.repeat(4)} {\n\tborder: var(--so-border-strong) !important;\n}`
+    );
     expect(files.get('src/routes/+page.svelte')).toContain(`so_oi={${JSON.stringify({ [featured]: { plan: planCls } })}}`);
     expect(files.get(defFile(s.components[plan.definitionId]))).toContain('so_oi?.[plan.id]?.plan');
   });
@@ -336,8 +455,26 @@ describe('styling one repeated item', () => {
     const large = items.find((i) => i.featured)!.id;
     const regular = items.find((i) => !i.featured)!.id;
     s = apply(s, [
-      { type: 'node.setStyle', owner: owner(s), nodeId: quotes.id, partId: 'card', itemId: regular, scope: 'base', property: 'background', value: { token: 'color.surface-alt' } },
-      { type: 'node.setStyle', owner: owner(s), nodeId: quotes.id, partId: 'featuredCard', itemId: large, scope: 'base', property: 'shadow', value: { token: 'shadow.md' } }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: quotes.id,
+        partId: 'card',
+        itemId: regular,
+        scope: 'base',
+        property: 'background',
+        value: { token: 'color.surface-alt' }
+      },
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: quotes.id,
+        partId: 'featuredCard',
+        itemId: large,
+        scope: 'base',
+        property: 'shadow',
+        value: { token: 'shadow.md' }
+      }
     ]);
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     const files = generateProject(s);
@@ -346,7 +483,9 @@ describe('styling one repeated item', () => {
     const css = files.get('src/lib/siteorigin/styles/site.css')!;
     expect(css).toContain(`${`.${cardCls}`.repeat(4)} {\n\tbackground: var(--so-color-surface-alt) !important;\n}`);
     expect(css).toContain(`${`.${largeCls}`.repeat(4)} {`);
-    expect(files.get('src/routes/+page.svelte')).toContain(`so_oi={${JSON.stringify({ [regular]: { card: cardCls }, [large]: { featuredCard: largeCls } })}}`);
+    expect(files.get('src/routes/+page.svelte')).toContain(
+      `so_oi={${JSON.stringify({ [regular]: { card: cardCls }, [large]: { featuredCard: largeCls } })}}`
+    );
     // The theme's code gives each card the class the page hands it by the card's ID, from the part its card is drawn as.
     const code = files.get(defFile(def))!;
     expect(code).toContain('item.featured ? so_oi?.[item.id]?.featuredCard : so_oi?.[item.id]?.card');
@@ -359,7 +498,16 @@ describe('styling one repeated item', () => {
     const item = cards(s)[0].id;
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', scope: 'phone', property: 'hidden', value: true },
-      { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: item, scope: 'phone', property: 'hidden', value: false }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: g.id,
+        partId: 'card',
+        itemId: item,
+        scope: 'phone',
+        property: 'hidden',
+        value: false
+      }
     ]);
     const cls = itemOverrideClass(g.id, 'card', item);
     const css = siteCss(s);
@@ -374,7 +522,16 @@ describe('styling one repeated item', () => {
     const item = cards(s)[0].id;
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', scope: 'phone', property: 'hidden', value: true },
-      { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: item, scope: 'base', property: 'layout', value: 'grid' }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: g.id,
+        partId: 'card',
+        itemId: item,
+        scope: 'base',
+        property: 'layout',
+        value: 'grid'
+      }
     ]);
     const cls = itemOverrideClass(g.id, 'card', item);
     const css = siteCss(s);
@@ -389,7 +546,18 @@ describe('styling one repeated item', () => {
     s = blue(s, poetry);
     // As if the repeat had been pointed at another list since: the styles are for "items", which the part left.
     grid(s).itemOverrides!.card.list = 'archived';
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: grid(s).id, partId: 'card', itemId: poetry, scope: 'base', property: 'background', value: null }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: grid(s).id,
+        partId: 'card',
+        itemId: poetry,
+        scope: 'base',
+        property: 'background',
+        value: null
+      }
+    ]);
     expect(grid(s).itemOverrides?.card).toEqual({ list: 'archived', items: { [poetry]: { base: { background: '#dbeeff' } } } });
   });
 
@@ -400,7 +568,9 @@ describe('styling one repeated item', () => {
     expect(cards(s)[1].id).toBe('toString');
     s = blue(s, 'toString');
     expect(Object.hasOwn(grid(s).itemOverrides!.card.items, 'toString')).toBe(true);
-    expect(generateProject(s).get('src/routes/+page.svelte')).toContain(`so_oi={${JSON.stringify({ toString: { card: itemOverrideClass(grid(s).id, 'card', 'toString') } })}}`);
+    expect(generateProject(s).get('src/routes/+page.svelte')).toContain(
+      `so_oi={${JSON.stringify({ toString: { card: itemOverrideClass(grid(s).id, 'card', 'toString') } })}}`
+    );
     // A hand-edited record that is not styles is reported, and never blocks other edits.
     (grid(s).itemOverrides!.card.items as Record<string, unknown>)['toString'] = null;
     expect(validateState(s).some((d) => d.code === 'ITEM_STYLES_INVALID')).toBe(true);
@@ -412,22 +582,32 @@ describe('styling one repeated item', () => {
     let s = fresh();
     const list = cards(s).map((c, i) => (i === 0 ? { ...c, id: 'events,design' } : i === 1 ? { ...c, id: 'design' } : c));
     s = apply(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: grid(s).id, prop: 'items', value: list }]);
-    expect(cards(s).slice(0, 2).map((c) => c.id)).toEqual(['events,design', 'design']);
+    expect(
+      cards(s)
+        .slice(0, 2)
+        .map((c) => c.id)
+    ).toEqual(['events,design', 'design']);
     const g = grid(s);
     const def = s.components[g.definitionId];
     // The preview writes each item ID encoded; the editor reads the same item back from what was clicked.
-    expect(generateProject(s, { instrument: true }).get(defFile(def))).toContain("data-so-items={[(item.id + '').replaceAll('%', '%25').replaceAll(',', '%2C')].join(',')}");
+    expect(generateProject(s, { instrument: true }).get(defFile(def))).toContain(
+      "data-so-items={[(item.id + '').replaceAll('%', '%25').replaceAll(',', '%2C')].join(',')}"
+    );
     const ref = { owner: owner(s), instancePath: [g.id], nodeId: def.parts.card.nodeId, partId: 'card', itemPath: ['events,design'] };
     expect(descOf(s, ref).items).toBe('events%2Cdesign');
     expect(selectionFromChain(s, [descOf(s, ref)], null, true)?.itemPath).toEqual(['events,design']);
     // Only "%" and "," are escaped: other characters, an unpaired surrogate included, pass through and come back.
-    for (const id of ['50%,off', '\uD800', 'café ✨']) expect(selectionFromChain(s, [descOf(s, { ...ref, itemPath: [id] })], null, true)?.itemPath).toEqual([id]);
+    for (const id of ['50%,off', '\uD800', 'café ✨'])
+      expect(selectionFromChain(s, [descOf(s, { ...ref, itemPath: [id] })], null, true)?.itemPath).toEqual([id]);
   });
 
   it('styles a part in a nested component’s slot for every item only', () => {
     const def = {
       kind: 'managed',
-      properties: { items: { type: 'list', label: 'Cards', itemLabel: 'Card', fields: {}, default: [] }, tags: { type: 'list', label: 'Tags', itemLabel: 'Tag', fields: {}, default: [] } },
+      properties: {
+        items: { type: 'list', label: 'Cards', itemLabel: 'Card', fields: {}, default: [] },
+        tags: { type: 'list', label: 'Tags', itemLabel: 'Tag', fields: {}, default: [] }
+      },
       parts: { card: { nodeId: 'card', label: 'Card' }, tag: { nodeId: 'tag', label: 'Tag' } },
       tree: {
         rootIds: ['root'],
@@ -473,7 +653,10 @@ describe('styling one repeated item', () => {
     expect(contractConflicts(inherited, def, def)).toEqual([]);
     expect(contractConflicts(inherited, def, renumbered).join(' ')).toMatch(/single item/);
     // And a theme change that keeps them does not prune them as departed items.
-    expect(grid(applyOperations(inherited, [{ type: 'node.rename', owner: owner(inherited), nodeId: g.id, name: 'Events' }]).state).itemOverrides?.card.items[defaults[0].id]).toBeDefined();
+    expect(
+      grid(applyOperations(inherited, [{ type: 'node.rename', owner: owner(inherited), nodeId: g.id, name: 'Events' }]).state).itemOverrides
+        ?.card.items[defaults[0].id]
+    ).toBeDefined();
   });
 
   it('refuses a misspelled item argument from the AI rather than styling every card', () => {
@@ -510,7 +693,16 @@ describe('styling one repeated item', () => {
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', scope: 'base', property: 'hidden', value: true },
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', scope: 'phone', property: 'layout', value: 'grid' },
-      { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: item, scope: 'base', property: 'background', value: '#dbeeff' }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: g.id,
+        partId: 'card',
+        itemId: item,
+        scope: 'base',
+        property: 'background',
+        value: '#dbeeff'
+      }
     ]);
     const cls = itemOverrideClass(g.id, 'card', item);
     const css = siteCss(s);
@@ -537,7 +729,16 @@ describe('styling one repeated item', () => {
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', scope: 'base', property: 'hidden', value: true },
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', scope: 'phone', property: 'layout', value: 'grid' },
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', scope: 'tablet', property: 'hidden', value: false },
-      { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: item, scope: 'base', property: 'layout', value: 'row' }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: g.id,
+        partId: 'card',
+        itemId: item,
+        scope: 'base',
+        property: 'layout',
+        value: 'row'
+      }
     ]);
     const cls = itemOverrideClass(g.id, 'card', item);
     const css = siteCss(s);
@@ -555,7 +756,16 @@ describe('styling one repeated item', () => {
     const item = (g.props.items as ListItem[])[0].id;
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: id, partId: 'card', scope: 'phone', property: 'hidden', value: false },
-      { type: 'node.setStyle', owner: owner(s), nodeId: id, partId: 'card', itemId: item, scope: 'base', property: 'background', value: '#dbeeff' }
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: id,
+        partId: 'card',
+        itemId: item,
+        scope: 'base',
+        property: 'background',
+        value: '#dbeeff'
+      }
     ]);
     const cls = itemOverrideClass(id, 'card', item);
     const css = siteCss(s);
@@ -568,9 +778,22 @@ describe('styling one repeated item', () => {
     s = applyOperations(s, [{ type: 'component.makeUnique', owner: owner(s), nodeId: id }]).state;
     const node = home(s).nodes[id] as InstanceNode;
     (node.props.items as ListItem[])[0].id = 'events,design';
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: id, partId: 'card', itemId: 'events,design', scope: 'base', property: 'background', value: '#dbeeff' }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: id,
+        partId: 'card',
+        itemId: 'events,design',
+        scope: 'base',
+        property: 'background',
+        value: '#dbeeff'
+      }
+    ]);
     const def = s.components[(home(s).nodes[id] as InstanceNode).definitionId];
-    s = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: def.id, prop: 'items', schema: { ...def.properties.items, label: 'Events' } }]).state;
+    s = applyOperations(s, [
+      { type: 'component.setPropSchema', definitionId: def.id, prop: 'items', schema: { ...def.properties.items, label: 'Events' } }
+    ]).state;
     const after = home(s).nodes[id] as InstanceNode;
     expect((after.props.items as ListItem[])[0].id).toBe('events,design');
     expect(after.itemOverrides?.card.items['events,design']).toEqual({ base: { background: '#dbeeff' } });

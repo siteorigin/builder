@@ -1,0 +1,39 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "entry": [
+    "src/main/sources/{standalone-entry,worker}.ts",
+    "src/generator/commerce/*.{svelte,js}",
+    "relay/viewer/{preview-bridge,viewer}.js",
+    "scripts/app-icon/*.mjs",
+    "scripts/{build-samples,extract-icons,icon-brands,shot}.{ts,mjs}",
+    "scripts/packs/theme-capture.ts",
+    "scripts/samples/electron-shim.ts",
+    "tests/e2e/*.mjs",
+    "tests/e2e/design/*.{mjs,ts}",
+    ".agents/skills/{release,screencast}/scripts/*.mjs"
+  ],
+  "project": [
+    "*.{ts,mjs}",
+    ".agents/skills/{release,screencast}/scripts/*.mjs",
+    "{build,relay,scripts,signin,src,tests}/**/*.{ts,cts,tsx,js,cjs,mjs,svelte}",
+    "!**/*.d.{ts,cts}",
+    "!tests/unit/fixtures/**"
+  ],
+  "include": ["files", "dependencies", "devDependencies", "unlisted", "binaries", "unresolved"],
+  "ignoreDependencies": [
+    // The font builder resolves these from catalogue data. Netlify's bundler resolves its bootstrap by path.
+    "@fontsource-variable/*",
+    "@netlify/serverless-functions-api"
+  ],
+  "ignoreBinaries": ["codex", "ffmpeg", "iconutil", "openssl", "sips", "swift"],
+  "ignoreIssues": {
+    // The exported site installs its own dependencies and supplies the generated commerce modules.
+    "templates/sveltekit-brochure/files/vite.config.js": ["unlisted"],
+    "src/generator/commerce/*.{svelte,js}": ["unresolved"],
+    "src/runtime/bridge/commands.js": ["unresolved"]
+  },
+  "ignoreUnresolved": [
+    // These imports resolve in the generated SvelteKit site or its Vite dev server.
+    "/@vite/client"
+  ]
+}

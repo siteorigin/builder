@@ -63,8 +63,20 @@ describe('dropLineBox (#904)', () => {
   });
 
   it('draws a gap the canvas shows exactly where it is, as it always was', () => {
-    expect(dropLineBox({ left: 20, top: 100, width: 600, height: 0 }, shown)).toEqual({ left: 27, top: 99, width: 591, height: 2, vertical: false });
-    expect(dropLineBox({ left: 300, top: 20, width: 0, height: 200 }, shown)).toEqual({ left: 299, top: 27, width: 2, height: 191, vertical: true });
+    expect(dropLineBox({ left: 20, top: 100, width: 600, height: 0 }, shown)).toEqual({
+      left: 27,
+      top: 99,
+      width: 591,
+      height: 2,
+      vertical: false
+    });
+    expect(dropLineBox({ left: 300, top: 20, width: 0, height: 200 }, shown)).toEqual({
+      left: 299,
+      top: 27,
+      width: 2,
+      height: 191,
+      vertical: true
+    });
   });
 
   it('cuts a line to the part of it the canvas shows', () => {

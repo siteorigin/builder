@@ -32,7 +32,11 @@ const previews = new StaticPreviews();
  * A built page: its sections in the layout's main element, and SvelteKit's start script, which names its global and
  * starts the page from /client/<name>.js; or, built without it, no script at all.
  */
-const page = (name: string, sections = '<section class="hero"><h1>Welcome</h1></section><section class="loop"><p>Loop count 0</p></section>', start = true) =>
+const page = (
+  name: string,
+  sections = '<section class="hero"><h1>Welcome</h1></section><section class="loop"><p>Loop count 0</p></section>',
+  start = true
+) =>
   `<!doctype html><html><head><meta charset="utf-8"><title>${name}</title></head><body><div style="display: contents"><a href="#main">Skip</a><header>Site</header><main id="main">${sections}</main><footer>Footer</footer></div>${start ? `<script>{ __sveltekit_1x2y3z = { base: '/client' }; import('/client/${name}.js'); }</script>` : ''}</body></html>`;
 
 /** What SvelteKit adds once it has hydrated the page and run its first navigation callbacks. */
@@ -45,7 +49,11 @@ const script = (then: string) => `await import('/client/app.js');\n${then}\n`;
 beforeAll(async () => {
   // It answers for SvelteKit's app files only, a moment late, as a slow CDN serving them would.
   hold = createServer((req, res) => {
-    const late = (ms: number, cause: string) => setTimeout(() => res.writeHead(200, { 'content-type': 'text/javascript' }).end(`console.error(new Error('${cause}')); ${ERROR_PAGE}`), ms);
+    const late = (ms: number, cause: string) =>
+      setTimeout(
+        () => res.writeHead(200, { 'content-type': 'text/javascript' }).end(`console.error(new Error('${cause}')); ${ERROR_PAGE}`),
+        ms
+      );
     if (req.url === '/_app/late.js') late(300, 'Failed in a late chunk');
     // Past the time a page that keeps asking for scripts is given to start.
     else if (req.url === '/_app/slow.js') late(2500, 'Failed in a slow chunk');
@@ -68,36 +76,73 @@ beforeAll(async () => {
   // SvelteKit has said it started, and its scripts are quiet, before an awaited error hook answers and the error page is shown.
   route('late', `${STARTED} setTimeout(() => { console.error(new Error('A late failure')); ${ERROR_PAGE} }, 100);`);
   // SvelteKit takes the failed content away, then waits on the project's own error hook before showing the error page.
-  route('emptied', `console.error(new Error('Failed while starting')); document.querySelector('main#main').innerHTML = ''; ${STARTED} setTimeout(() => { ${ERROR_PAGE} }, 400);`);
+  route(
+    'emptied',
+    `console.error(new Error('Failed while starting')); document.querySelector('main#main').innerHTML = ''; ${STARTED} setTimeout(() => { ${ERROR_PAGE} }, 400);`
+  );
   // A header image from a host that never answers: the page never finishes loading, and fails all the same.
-  route('slow-image', `console.error(new Error(${JSON.stringify(LOOP)})); ${ERROR_PAGE} ${STARTED}`, `<img src="${held}" alt=""><section class="hero"><h1>Welcome</h1></section>`);
+  route(
+    'slow-image',
+    `console.error(new Error(${JSON.stringify(LOOP)})); ${ERROR_PAGE} ${STARTED}`,
+    `<img src="${held}" alt=""><section class="hero"><h1>Welcome</h1></section>`
+  );
   // A component that gives the page's only section the error page's class, as a page of its own may: it works.
-  route('own-only', `document.querySelector('main#main > section').classList.add('${ERROR_SECTION_CLASS}'); ${STARTED}`, '<section class="hours"><h1>Opening hours</h1></section>');
+  route(
+    'own-only',
+    `document.querySelector('main#main > section').classList.add('${ERROR_SECTION_CLASS}'); ${STARTED}`,
+    '<section class="hours"><h1>Opening hours</h1></section>'
+  );
   // A page that asks to be printed as it starts: the hidden window opens no print dialog (the page fails when it would).
   route('prints', `if (String(window.print).includes('[native code]')) { ${ERROR_PAGE} } else window.print(); ${STARTED}`);
   // A component that puts plain text in place of the page's only section, as it may once it has started: it works.
-  route('text-only', `document.querySelector('main#main').textContent = 'Open every day'; ${STARTED}`, '<section class="hours"><p>Loading…</p></section>');
+  route(
+    'text-only',
+    `document.querySelector('main#main').textContent = 'Open every day'; ${STARTED}`,
+    '<section class="hours"><p>Loading…</p></section>'
+  );
   // A healthy page that asks another host for a script that never arrives, once it has started: it works.
-  route('slow-remote', `${STARTED} const s = document.createElement('script'); s.src = '${held.replace('hero.png', 'widget.js')}'; document.head.append(s);`);
+  route(
+    'slow-remote',
+    `${STARTED} const s = document.createElement('script'); s.src = '${held.replace('hero.png', 'widget.js')}'; document.head.append(s);`
+  );
   // A page whose app files come from another host (SvelteKit's paths.assets), one of which arrives late and fails.
-  route('cdn-chunk', `${STARTED} const s = document.createElement('script'); s.src = '${held.replace('hero.png', '_app/late.js')}'; document.head.append(s);`);
+  route(
+    'cdn-chunk',
+    `${STARTED} const s = document.createElement('script'); s.src = '${held.replace('hero.png', '_app/late.js')}'; document.head.append(s);`
+  );
   // A healthy page that keeps asking for a script of its own: it is taken as working once it has had time to start.
-  route('polling', `${STARTED} setInterval(() => { const s = document.createElement('script'); s.src = '/client/app.js?' + Math.random(); document.head.append(s); }, 40);`);
+  route(
+    'polling',
+    `${STARTED} setInterval(() => { const s = document.createElement('script'); s.src = '/client/app.js?' + Math.random(); document.head.append(s); }, 40);`
+  );
   // A page whose app file arrives only after the time a polling page is given, and fails.
-  route('slow-chunk', `${STARTED} const s = document.createElement('script'); s.src = '${held.replace('hero.png', '_app/slow.js')}'; document.head.append(s);`);
+  route(
+    'slow-chunk',
+    `${STARTED} const s = document.createElement('script'); s.src = '${held.replace('hero.png', '_app/slow.js')}'; document.head.append(s);`
+  );
   // A healthy page with a frame of the site's own whose script never arrives.
   put('frame/index.html', `<!doctype html><html><body><script src="${held.replace('hero.png', '_app/never.js')}"></script></body></html>`);
   route('framed', STARTED, '<section class="hero"><h1>Welcome</h1><iframe src="/client/frame/"></iframe></section>');
   // A page that logs more errors than a check keeps before the one that broke it.
-  route('chatty', `for (let i = 0; i < 30; i++) console.error('Could not load widget ' + i); console.error(new Error(${JSON.stringify(LOOP)})); ${ERROR_PAGE} ${STARTED}`);
+  route(
+    'chatty',
+    `for (let i = 0; i < 30; i++) console.error('Could not load widget ' + i); console.error(new Error(${JSON.stringify(LOOP)})); ${ERROR_PAGE} ${STARTED}`
+  );
   // A page that logs an error of its own (a fetch it could not make) and goes on showing its content.
   route('noisy', `console.error('Could not load the opening hours'); ${STARTED}`);
   // An earlier error of the page's own is not what broke it: the one logged last before the error page is.
-  route('earlier', `console.error('Could not load the opening hours'); await new Promise((r) => setTimeout(r, 30)); console.error(new Error(${JSON.stringify(LOOP)})); ${ERROR_PAGE} ${STARTED}`);
+  route(
+    'earlier',
+    `console.error('Could not load the opening hours'); await new Promise((r) => setTimeout(r, 30)); console.error(new Error(${JSON.stringify(LOOP)})); ${ERROR_PAGE} ${STARTED}`
+  );
   // An error the browser is never told of (the project's own error hook keeps it to itself).
   route('silent', `${ERROR_PAGE} ${STARTED}`);
   // A page whose own content is a section of that class, among others, still fails when the error page takes its place.
-  route('own-class', `console.error(new Error('Broken')); ${ERROR_PAGE} ${STARTED}`, `<section class="${ERROR_SECTION_CLASS}"><p>Our own</p></section><section class="hero"><h1>Welcome</h1></section>`);
+  route(
+    'own-class',
+    `console.error(new Error('Broken')); ${ERROR_PAGE} ${STARTED}`,
+    `<section class="${ERROR_SECTION_CLASS}"><p>Our own</p></section><section class="hero"><h1>Welcome</h1></section>`
+  );
   // A page built showing nothing but a section of that class cannot be told from one that failed: it is not failed.
   route('built-so', STARTED, `<section class="${ERROR_SECTION_CLASS}"><div><h1>Error 500</h1></div></section>`);
   // A page whose script never says it has started.
@@ -122,7 +167,15 @@ async function session(): Promise<{ cdp: CdpPage; close: () => Promise<void> }> 
   const p = await context.newPage();
   const s: CDPSession = await context.newCDPSession(p);
   const listeners = new Set<(method: string, params: Record<string, unknown>) => void>();
-  const events = ['Network.requestWillBeSent', 'Network.responseReceived', 'Network.loadingFinished', 'Network.loadingFailed', 'Page.loadEventFired', 'Runtime.consoleAPICalled', 'Runtime.exceptionThrown'] as const;
+  const events = [
+    'Network.requestWillBeSent',
+    'Network.responseReceived',
+    'Network.loadingFinished',
+    'Network.loadingFailed',
+    'Page.loadEventFired',
+    'Runtime.consoleAPICalled',
+    'Runtime.exceptionThrown'
+  ] as const;
   for (const name of events) s.on(name, (params: unknown) => listeners.forEach((l) => l(name, params as Record<string, unknown>)));
   return {
     cdp: {
@@ -156,7 +209,10 @@ describe.skipIf(!browserInstalled)('opening a built page in a browser', () => {
     expect(await check('nowhere')).toEqual({ status: 'unchecked', detail: 'The website’s preview answered 404 for this page.' });
     expect(await check('nowhere', { status: 404 })).toEqual({ status: 'working' });
     // A page answered 200 where another answer is expected is not the page it should be.
-    expect(await check('working', { status: 503 })).toEqual({ status: 'unchecked', detail: 'The website’s preview answered 200 for this page.' });
+    expect(await check('working', { status: 503 })).toEqual({
+      status: 'unchecked',
+      detail: 'The website’s preview answered 200 for this page.'
+    });
   });
 
   it('takes a page that still shows what was built once it started as working', async () => {
@@ -164,7 +220,11 @@ describe.skipIf(!browserInstalled)('opening a built page in a browser', () => {
   });
 
   it('watches a page a moment after it says it started, for an error page an awaited error hook brings', async () => {
-    expect(await check('late')).toMatchObject({ status: 'error-page', heading: 'Error 500', cause: expect.stringContaining('A late failure') });
+    expect(await check('late')).toMatchObject({
+      status: 'error-page',
+      heading: 'Error 500',
+      cause: expect.stringContaining('A late failure')
+    });
   });
 
   it('watches a page its content was taken from until the error page comes', async () => {
@@ -188,7 +248,10 @@ describe.skipIf(!browserInstalled)('opening a built page in a browser', () => {
   });
 
   it('waits for SvelteKit’s app files from another host, and finds the error page one of them brings', async () => {
-    expect(await check('cdn-chunk', { timeoutMs: 3000 })).toMatchObject({ status: 'error-page', cause: expect.stringContaining('Failed in a late chunk') });
+    expect(await check('cdn-chunk', { timeoutMs: 3000 })).toMatchObject({
+      status: 'error-page',
+      cause: expect.stringContaining('Failed in a late chunk')
+    });
   });
 
   it('takes a page that keeps asking for scripts of its own as working once it has had time to start', async () => {
@@ -196,7 +259,10 @@ describe.skipIf(!browserInstalled)('opening a built page in a browser', () => {
   });
 
   it('waits for an app file still on its way, past the time a page that keeps asking for scripts is given', async () => {
-    expect(await check('slow-chunk', { timeoutMs: 5000 })).toMatchObject({ status: 'error-page', cause: expect.stringContaining('Failed in a slow chunk') });
+    expect(await check('slow-chunk', { timeoutMs: 5000 })).toMatchObject({
+      status: 'error-page',
+      cause: expect.stringContaining('Failed in a slow chunk')
+    });
   });
 
   it('is not held up by a script one of the page’s frames is waiting for', async () => {
@@ -267,6 +333,8 @@ describe('the site’s error page, as the check knows it', () => {
   it('is the generated error page’s section, with its "Error" heading, in the layout’s main element', () => {
     expect(ERROR_PAGE_SVELTE).toContain(`<section class="${ERROR_SECTION_CLASS}">`);
     expect(ERROR_PAGE_SVELTE).toContain('<h1>Error {page.status}</h1>');
-    expect(generateLayout(createStarterState('business', 'Harbour Lane', false), {})).toMatch(/<main id="main">\s*\{@render children\(\)\}\s*<\/main>/);
+    expect(generateLayout(createStarterState('business', 'Harbour Lane', false), {})).toMatch(
+      /<main id="main">\s*\{@render children\(\)\}\s*<\/main>/
+    );
   });
 });

@@ -6,19 +6,60 @@ import { collectionTranslationClashes, collectionClashMessage } from '@shared/la
 import { sourceUpsert, sourceRemove, finishSourceSync } from '@engine/sources';
 import { remapShopifyBinding } from '@engine/shopify-bindings';
 import { shopifyConnectionProblem, type ShopifyConnection, type ShopifyBinding } from '@shared/shopify/connection';
-import { collectionCreate, collectionUpdate, collectionRemove, entryCreate, entryUpdate, entryReorder, entryRemove, entryAddressesInUse, archivesAtStartOf, syncedEntryChange } from '@engine/collections';
+import {
+  collectionCreate,
+  collectionUpdate,
+  collectionRemove,
+  entryCreate,
+  entryUpdate,
+  entryReorder,
+  entryRemove,
+  entryAddressesInUse,
+  archivesAtStartOf,
+  syncedEntryChange
+} from '@engine/collections';
 import { termCreate, termRename, termRemove } from '@engine/terms';
 import { getTheme } from '@catalogue/index';
 import { batchTagProblem } from '@engine/semantic-tags';
 import { menuBefore, keepHeaderOrder, pageHeaderMenu, dropPageHeaderLinks, followsPageOrder } from '@engine/header-order';
 import { instanceSetListSource, instanceSetChoiceSource, nodeSetRepeatSource, collectionSourceProblems } from '@engine/collection-sources';
-import { shellMenus, isSubItem, fail, settledRoot, subtreeIds, getNode, getTree, instancesOf, EngineError, displayName } from '@engine/tree';
+import {
+  shellMenus,
+  isSubItem,
+  fail,
+  settledRoot,
+  subtreeIds,
+  getNode,
+  getTree,
+  instancesOf,
+  EngineError,
+  displayName
+} from '@engine/tree';
 import { refuseLocked, lockedViews, refuseLockedDrift, lockableOwner } from '@engine/locks';
 import { placedItemIndex, installedDefinition } from '@engine/install';
 import { refuseTopLevelGrowth, requireValue } from '@engine/values';
 import { itemStateProblems } from '@engine/schema';
 import { applyVariation } from '@engine/theme-content';
-import { nodeSetBinding, nodeSetStateAction, replaceProperties, declareCodeNames, componentRemove, setPropSchema, removePropSchema, orderProperties, setPropDefault, setPart, removePart, setVariant, removeVariant, setSlot, removeSlot, setState, removeState, directDependencies } from '@engine/definitions';
+import {
+  nodeSetBinding,
+  nodeSetStateAction,
+  replaceProperties,
+  declareCodeNames,
+  componentRemove,
+  setPropSchema,
+  removePropSchema,
+  orderProperties,
+  setPropDefault,
+  setPart,
+  removePart,
+  setVariant,
+  removeVariant,
+  setSlot,
+  removeSlot,
+  setState,
+  removeState,
+  directDependencies
+} from '@engine/definitions';
 import { themeRefresh } from '@engine/theme-updates';
 import { detachInstance } from './detach';
 import { containerToSlot } from './container-to-slot';
@@ -26,14 +67,80 @@ import { importComponentPackage } from '@engine/component-package';
 import { componentUpsert } from '@engine/upsert';
 import { peek, draftOf, finished } from '@engine/draft';
 import type { ApplyContext, OpResult } from '@engine/apply-types';
-import { editableTree, instanceTarget, listTarget, own, projectDef, refuseBound, removeNode, sourceHash, variantOption } from '@engine/apply-helpers';
+import {
+  editableTree,
+  instanceTarget,
+  listTarget,
+  own,
+  projectDef,
+  refuseBound,
+  removeNode,
+  sourceHash,
+  variantOption
+} from '@engine/apply-helpers';
 import { redirectAdd, redirectRemove, redirectUpdate } from '@engine/apply-redirects';
-import { addIndexToMenus, addToHeaderNavigation, copySubtree, indexNavLabel, pageCreate, pageSetHome, pageUpdate, relabelIndexLinks, shellLocalize, shellUnlocalize } from '@engine/apply-pages';
+import {
+  addIndexToMenus,
+  addToHeaderNavigation,
+  copySubtree,
+  indexNavLabel,
+  pageCreate,
+  pageSetHome,
+  pageUpdate,
+  relabelIndexLinks,
+  shellLocalize,
+  shellUnlocalize
+} from '@engine/apply-pages';
 import { pageDuplicate, pageRemove } from './page-edits';
-import { ROOT_IS_COMPONENT, dependsOn, dropDepartedItemStyles, dropRemovedFromDesign, followRoot, instanceSwap, nodeCopy, nodeDuplicate, nodeInsert, nodeMove, nodePaste, nodeRemoveKeepContent, nodeResetStyles, nodeSetContent, nodeSetHoverPreset, nodeSetStyle, nodeUnwrap, nodeWrap, patternInsert } from '@engine/apply-nodes';
+import {
+  ROOT_IS_COMPONENT,
+  dependsOn,
+  dropDepartedItemStyles,
+  dropRemovedFromDesign,
+  followRoot,
+  instanceSwap,
+  nodeCopy,
+  nodeDuplicate,
+  nodeInsert,
+  nodeMove,
+  nodePaste,
+  nodeRemoveKeepContent,
+  nodeResetStyles,
+  nodeSetContent,
+  nodeSetHoverPreset,
+  nodeSetStyle,
+  nodeUnwrap,
+  nodeWrap,
+  patternInsert
+} from '@engine/apply-nodes';
 import { explicitItemFields, instanceResetProp, instanceSetProp, keepingFormKeys, listInsert, tableEdit } from '@engine/apply-instances';
-import { briefUpdate, customToken, dropNotFoundLinks, handoverUpdate, siteUpdate, taskOp, tokenCreate, tokenRemove, tokenReplace, tokenResetAll, tokenSet, tokenSetColorScheme, tokenSetDark, tokenSetMotion } from '@engine/apply-site';
-import { componentCreate, copyDefinition, createCode, createFromNode, ensureProjectOwned, forkPlacements, makeUnique, mayPlaceClass, storefrontCustomize } from '@engine/apply-components';
+import {
+  briefUpdate,
+  customToken,
+  dropNotFoundLinks,
+  handoverUpdate,
+  siteUpdate,
+  taskOp,
+  tokenCreate,
+  tokenRemove,
+  tokenReplace,
+  tokenResetAll,
+  tokenSet,
+  tokenSetColorScheme,
+  tokenSetDark,
+  tokenSetMotion
+} from '@engine/apply-site';
+import {
+  componentCreate,
+  copyDefinition,
+  createCode,
+  createFromNode,
+  ensureProjectOwned,
+  forkPlacements,
+  makeUnique,
+  mayPlaceClass,
+  storefrontCustomize
+} from '@engine/apply-components';
 import { convertToCode } from './convert-to-code';
 import { themeApply } from '@engine/apply-themes';
 import { assetAdd, assetRelink, assetRemove, assetReplace, assetUpdate } from '@engine/apply-assets';
@@ -76,7 +183,8 @@ export function applyOperation(state: ProjectState, op: EditOperation, ctx: Appl
   for (const menu of shellMenus(state, 'header')) {
     const was = shown.get(menu.node.id);
     const links = menu.node.props.links;
-    if (was && Array.isArray(links)) refuseTopLevelGrowth(menu.schema, was, links, `${state.components[menu.node.definitionId]?.name ?? 'Header'} → ${menu.schema.label}`);
+    if (was && Array.isArray(links))
+      refuseTopLevelGrowth(menu.schema, was, links, `${state.components[menu.node.definitionId]?.name ?? 'Header'} → ${menu.schema.label}`);
   }
   return result;
 }
@@ -102,7 +210,11 @@ function headerTopLevelMarks(state: ProjectState): Map<string, Array<{ sub: bool
   for (const menu of shellMenus(state, 'header')) {
     if (menu.schema.maxTopLevel === undefined) continue;
     const links = menu.node.props.links ?? menu.schema.default;
-    if (Array.isArray(links)) out.set(menu.node.id, links.map((it) => ({ sub: isSubItem(it) })));
+    if (Array.isArray(links))
+      out.set(
+        menu.node.id,
+        links.map((it) => ({ sub: isSubItem(it) }))
+      );
   }
   return out;
 }
@@ -118,7 +230,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'page.reorder': {
       const ids = op.pageIds;
       // Read without copying every page: the engine then lists each page's subpages straight after it (#2716).
-      if (ids.length !== state.site.pageOrder.length || !ids.every((id) => Object.hasOwn(state.pages, id)) || new Set(ids).size !== ids.length)
+      if (
+        ids.length !== state.site.pageOrder.length ||
+        !ids.every((id) => Object.hasOwn(state.pages, id)) ||
+        new Set(ids).size !== ids.length
+      )
         fail('page.reorder must list every existing page exactly once.');
       state.site.pageOrder = [...ids];
       return {};
@@ -166,7 +282,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'node.copy':
       return nodeCopy(state, op);
     case 'node.paste':
-      return nodePaste(state, op, ctx.clipboards?.find((c) => c.id === op.clipboardId));
+      return nodePaste(
+        state,
+        op,
+        ctx.clipboards?.find((c) => c.id === op.clipboardId)
+      );
     case 'node.rename': {
       const n = getNode(editableTree(state, op.owner), op.nodeId);
       if (op.name.trim()) n.name = op.name.trim();
@@ -211,15 +331,27 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         const at = placedItemIndex(list, op.owner, node.id, op.itemId);
         if (at < 0) fail(`Item "${op.itemId}" not found in ${schema.label}.`);
         if (schema.min !== undefined && list.length <= schema.min) fail(`${schema.label} needs at least ${schema.min} items.`);
-        node.props[op.prop] = requireValue(schema, list.filter((_, i) => i !== at), `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`);
+        node.props[op.prop] = requireValue(
+          schema,
+          list.filter((_, i) => i !== at),
+          `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`
+        );
         return {};
       });
     case 'instance.listMove':
       return keepingFormKeys(state, op, () => {
         const { node, schema } = listTarget(state, op.owner, op.nodeId, op.prop);
         // A link moved by hand in a menu that follows the pages would be put back by the next edit: it is refused.
-        if (followsPageOrder(state) && op.owner.kind === 'shell' && op.owner.id === 'header' && op.prop === 'links' && shellMenus(state, 'header').some((m) => m.node.id === node.id))
-          fail('The header menu follows the page order, so its links move with the pages. Set the header menu order to "own" (site.update headerMenuOrder) to move its links by hand.');
+        if (
+          followsPageOrder(state) &&
+          op.owner.kind === 'shell' &&
+          op.owner.id === 'header' &&
+          op.prop === 'links' &&
+          shellMenus(state, 'header').some((m) => m.node.id === node.id)
+        )
+          fail(
+            'The header menu follows the page order, so its links move with the pages. Set the header menu order to "own" (site.update headerMenuOrder) to move its links by hand.'
+          );
         const list = [...((node.props[op.prop] as ListItem[]) ?? [])];
         const from = placedItemIndex(list, op.owner, node.id, op.itemId);
         if (from < 0) fail(`Item "${op.itemId}" not found in ${schema.label}.`);
@@ -295,7 +427,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'component.create':
       return componentCreate(state, op);
     case 'component.upsert':
-      return componentUpsert(state, op, { setStyle: (st, o) => void nodeSetStyle(st, o), dependsOn: (st, defId, targetId) => dependsOn(st, defId, targetId), placesClass: (d) => mayPlaceClass(d) });
+      return componentUpsert(state, op, {
+        setStyle: (st, o) => void nodeSetStyle(st, o),
+        dependsOn: (st, defId, targetId) => dependsOn(st, defId, targetId),
+        placesClass: (d) => mayPlaceClass(d)
+      });
     case 'component.createFromNode':
       return createFromNode(state, op);
     case 'component.makeUnique':
@@ -334,11 +470,15 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'component.updateSource': {
       const def = projectDef(state, op.definitionId);
       if (def.kind !== 'code') fail(`"${def.name}" is a managed component. Convert a copy to code before editing source.`);
-      if (op.expectedHash && op.expectedHash !== sourceHash(def.source ?? '')) throw new EngineError('CONFLICT', 'The source changed since it was read. Read it again before patching.');
+      if (op.expectedHash && op.expectedHash !== sourceHash(def.source ?? ''))
+        throw new EngineError('CONFLICT', 'The source changed since it was read. Read it again before patching.');
       if (op.renames?.length && !op.properties) fail('renames needs the whole new schema in properties.');
       // A whole schema edited from an older one (undo or an outside edit landed meanwhile) would silently replace the newer.
       if (op.expectedPropertiesHash !== undefined && op.expectedPropertiesHash !== propertiesHash(def.properties))
-        throw new EngineError('CONFLICT', `The properties of "${def.name}" changed since they were opened. Review them again before saving.`);
+        throw new EngineError(
+          'CONFLICT',
+          `The properties of "${def.name}" changed since they were opened. Review them again before saving.`
+        );
       if (op.properties) replaceProperties(state, def, op.properties, op.renames);
       def.source = op.source;
       const names = ctx.codeNames?.(op.source);
@@ -351,7 +491,9 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const input = ctx.componentImport;
       if (!input || input.id !== op.importId) fail('That component package is no longer open. Import it again.');
       // A site style may name a font the package's own project has, whose file stays there (#1418): it lands as it is.
-      const r = importComponentPackage(state, input, { setToken: (st, tokenId, value) => void tokenSet(st, { type: 'token.set', tokenId, value }, input.pkg.fonts) });
+      const r = importComponentPackage(state, input, {
+        setToken: (st, tokenId, value) => void tokenSet(st, { type: 'token.set', tokenId, value }, input.pkg.fonts)
+      });
       const place = input.place;
       if (!place) return r;
       // Placed in the same change (a saved component inserted from the personal library): where Insert would put it,
@@ -359,8 +501,21 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const definitionId = r.definitionId as string;
       const at = { owner: place.owner, parentId: place.parentId, slot: place.slot, index: place.index };
       if (place.role === 'element' && place.owner.kind === 'page' && !place.parentId) {
-        const section = nodeInsert(state, { type: 'node.insert', owner: place.owner, parentId: null, index: place.index, componentId: 'layout.section' });
-        nodeInsert(state, { type: 'node.insert', newNodeId: place.nodeId, owner: place.owner, parentId: section.nodeId as string, slot: 'content', definitionId });
+        const section = nodeInsert(state, {
+          type: 'node.insert',
+          owner: place.owner,
+          parentId: null,
+          index: place.index,
+          componentId: 'layout.section'
+        });
+        nodeInsert(state, {
+          type: 'node.insert',
+          newNodeId: place.nodeId,
+          owner: place.owner,
+          parentId: section.nodeId as string,
+          slot: 'content',
+          definitionId
+        });
       } else nodeInsert(state, { type: 'node.insert', newNodeId: place.nodeId, ...at, definitionId });
       return { ...r, nodeId: place.nodeId };
     }
@@ -413,7 +568,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const before = own(state.collections, op.collectionId)?.settings.name;
       const made = collectionUpdate(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart);
       const after = state.collections[op.collectionId].settings.name;
-      if (before !== undefined && after !== before) relabelIndexLinks(state, op.collectionId, indexNavLabel(op.collectionId, before), indexNavLabel(op.collectionId, after));
+      if (before !== undefined && after !== before)
+        relabelIndexLinks(state, op.collectionId, indexNavLabel(op.collectionId, before), indexNavLabel(op.collectionId, after));
       return made;
     }
     case 'collection.remove': {
@@ -445,7 +601,15 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const problem = shopifyConnectionProblem(op.connection);
       if (problem) fail(`The Shopify connection cannot be saved: ${problem}`);
       const c = op.connection as unknown as ShopifyConnection;
-      state.site.shopify = { connectionId: c.connectionId, provider: c.provider, mode: c.mode, shopDomain: c.shopDomain, apiVersion: c.apiVersion, ...(c.publicToken !== undefined ? { publicToken: c.publicToken } : {}), ...(c.market !== undefined ? { market: { country: c.market.country, language: c.market.language } } : {}) };
+      state.site.shopify = {
+        connectionId: c.connectionId,
+        provider: c.provider,
+        mode: c.mode,
+        shopDomain: c.shopDomain,
+        apiVersion: c.apiVersion,
+        ...(c.publicToken !== undefined ? { publicToken: c.publicToken } : {}),
+        ...(c.market !== undefined ? { market: { country: c.market.country, language: c.market.language } } : {})
+      };
       return {};
     }
     case 'shopify.disconnect':
@@ -471,7 +635,12 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
  * before it leave it. Returns the first reason `check` gives, or null: also where the engine refuses the batch, which
  * then applies nothing anyway. The project is copied only when there is a later operation to check.
  */
-export function walkOperations(state: ProjectState, ops: EditOperation[], check: (state: ProjectState, op: EditOperation) => string | null, ctx: ApplyContext = {}): string | null {
+export function walkOperations(
+  state: ProjectState,
+  ops: EditOperation[],
+  check: (state: ProjectState, op: EditOperation) => string | null,
+  ctx: ApplyContext = {}
+): string | null {
   return walkChecks(state, ops, [check], ctx)[0];
 }
 
@@ -479,14 +648,26 @@ export function walkOperations(state: ProjectState, ops: EditOperation[], check:
  * `walkOperations` for several checks at once, in one walk of the batch: each check is given exactly what a walk of
  * its own would give it, and its first reason (or null) is in its place in what is returned.
  */
-export function walkChecks(state: ProjectState, given: EditOperation[], checks: ReadonlyArray<(state: ProjectState, op: EditOperation) => string | null>, ctx: ApplyContext = {}): Array<string | null> {
+export function walkChecks(
+  state: ProjectState,
+  given: EditOperation[],
+  checks: ReadonlyArray<(state: ProjectState, op: EditOperation) => string | null>,
+  ctx: ApplyContext = {}
+): Array<string | null> {
   // The batch's own copy: what an operation brings is put in the project as it is, and a later one may change it there.
   const ops = structuredClone(given);
   const reasons: Array<string | null> = checks.map(() => null);
   const open = new Set(checks.keys());
   let draft: ProjectState | null = null;
   const assetUses: NonNullable<ApplyContext['assetUses']> = {};
-  const batch: ApplyContext = { ...ctx, explicitItemFields: explicitItemFields(ops), assetUses, addressesAtStart: ctx.addressesAtStart ?? addressesInUse(state), entryAddressesAtStart: new Map(ctx.entryAddressesAtStart ?? entryAddressesInUse(state)), archivesAtStart: ctx.archivesAtStart ?? archivesAtStartOf(state) };
+  const batch: ApplyContext = {
+    ...ctx,
+    explicitItemFields: explicitItemFields(ops),
+    assetUses,
+    addressesAtStart: ctx.addressesAtStart ?? addressesInUse(state),
+    entryAddressesAtStart: new Map(ctx.entryAddressesAtStart ?? entryAddressesInUse(state)),
+    archivesAtStart: ctx.archivesAtStart ?? archivesAtStartOf(state)
+  };
   for (const [i, op] of ops.entries()) {
     for (const c of [...open]) {
       const reason = checks[c](draft ?? state, op);
@@ -511,7 +692,8 @@ export function walkChecks(state: ProjectState, given: EditOperation[], checks: 
 /** The addresses in use in `state`, lowercased: its pages' routes and the old addresses it keeps working. */
 function addressesInUse(state: ProjectState): Set<string> {
   const out = new Set<string>(Object.values(state.pages).map((p) => p.route.toLowerCase()));
-  for (const r of Array.isArray(state.site.redirects) ? (state.site.redirects as unknown[]) : []) if (typeof (r as { from?: unknown })?.from === 'string') out.add((r as { from: string }).from.toLowerCase());
+  for (const r of Array.isArray(state.site.redirects) ? (state.site.redirects as unknown[]) : [])
+    if (typeof (r as { from?: unknown })?.from === 'string') out.add((r as { from: string }).from.toLowerCase());
   return out;
 }
 
@@ -530,7 +712,11 @@ function recordCreator(before: ProjectState, draft: ProjectState, author: 'user'
   }
 }
 
-export function applyOperations(state: ProjectState, given: EditOperation[], ctx: ApplyContext = {}): { state: ProjectState; results: OpResult[] } {
+export function applyOperations(
+  state: ProjectState,
+  given: EditOperation[],
+  ctx: ApplyContext = {}
+): { state: ProjectState; results: OpResult[] } {
   // The batch's own copy: what an operation brings is put in the project as it is, and a later one may change it
   // there, so it must not be an object the caller (or the state, which the new one shares) still holds.
   const ops = ctx.ownOperations ? given : structuredClone(given);
@@ -538,7 +724,14 @@ export function applyOperations(state: ProjectState, given: EditOperation[], ctx
   const working = draftOf(state);
   const results: OpResult[] = [];
   const assetUses: NonNullable<ApplyContext['assetUses']> = {};
-  const batch: ApplyContext = { ...ctx, explicitItemFields: explicitItemFields(ops), assetUses, addressesAtStart: ctx.addressesAtStart ?? addressesInUse(state), entryAddressesAtStart: new Map(ctx.entryAddressesAtStart ?? entryAddressesInUse(state)), archivesAtStart: ctx.archivesAtStart ?? archivesAtStartOf(state) };
+  const batch: ApplyContext = {
+    ...ctx,
+    explicitItemFields: explicitItemFields(ops),
+    assetUses,
+    addressesAtStart: ctx.addressesAtStart ?? addressesInUse(state),
+    entryAddressesAtStart: new Map(ctx.entryAddressesAtStart ?? entryAddressesInUse(state)),
+    archivesAtStart: ctx.archivesAtStart ?? archivesAtStartOf(state)
+  };
   const span = ctx.span ?? (() => UNTIMED);
   for (const [i, op] of ops.entries()) {
     // Any edit but a removal may move an asset's uses: the next removal counts them again.
@@ -590,7 +783,10 @@ export function applyOperations(state: ProjectState, given: EditOperation[], ctx
       ? [{ owner: op.owner, nodeId: op.nodeId, i, type: op.type }]
       : op.type === 'component.upsert'
         ? [{ owner: { kind: 'component', id: String(results[i].definitionId) }, i, type: op.type }]
-        : op.type === 'node.wrap' || op.type === 'node.unwrap' || op.type === 'node.removeKeepContent' || op.type === 'instance.swapComponent'
+        : op.type === 'node.wrap' ||
+            op.type === 'node.unwrap' ||
+            op.type === 'node.removeKeepContent' ||
+            op.type === 'instance.swapComponent'
           ? [{ owner: op.owner, i, type: op.type }]
           : // What a container held now renders as each placement's own content, through the design's new slot.
             op.type === 'component.containerToSlot'
@@ -598,19 +794,35 @@ export function applyOperations(state: ProjectState, given: EditOperation[], ctx
             : []
   );
   if (retagged.length) {
-    const problem = batchTagProblem(state, draft, retagged.map(({ owner }) => owner));
+    const problem = batchTagProblem(
+      state,
+      draft,
+      retagged.map(({ owner }) => owner)
+    );
     // Named by the edit that retagged the node out of place (or built the design it is in), when one did; else it is
     // where the batch leaves it.
-    const sameOwner = (o: unknown) => !!o && typeof o === 'object' && (o as OwnerRef).kind === problem?.owner.kind && (o as OwnerRef).id === problem?.owner.id;
+    const sameOwner = (o: unknown) =>
+      !!o && typeof o === 'object' && (o as OwnerRef).kind === problem?.owner.kind && (o as OwnerRef).id === problem?.owner.id;
     // A design built whole is named only while no later operation of the batch edits it.
     const editedAfter = (i: number) =>
       ops.slice(i + 1).some((o) => {
         const r = o as { owner?: unknown; toOwner?: unknown; definitionId?: unknown };
-        return sameOwner(r.owner) || sameOwner(r.toOwner) || (typeof r.definitionId === 'string' && sameOwner({ kind: 'component', id: r.definitionId }));
+        return (
+          sameOwner(r.owner) ||
+          sameOwner(r.toOwner) ||
+          (typeof r.definitionId === 'string' && sameOwner({ kind: 'component', id: r.definitionId }))
+        );
       });
-    const by = problem ? retagged.findLast((r) => (r.nodeId === undefined ? !editedAfter(r.i) : r.nodeId === problem.nodeId) && sameOwner(r.owner)) : undefined;
+    const by = problem
+      ? retagged.findLast((r) => (r.nodeId === undefined ? !editedAfter(r.i) : r.nodeId === problem.nodeId) && sameOwner(r.owner))
+      : undefined;
     // The node is named in details too, so a caller that built the design can point at the node it described.
-    if (problem) throw new EngineError('INVALID_ARGUMENT', ops.length > 1 && by ? `Operation ${by.i + 1} (${by.type}): ${problem.message}` : problem.message, { owner: problem.owner, nodeId: problem.nodeId });
+    if (problem)
+      throw new EngineError(
+        'INVALID_ARGUMENT',
+        ops.length > 1 && by ? `Operation ${by.i + 1} (${by.type}): ${problem.message}` : problem.message,
+        { owner: problem.owner, nodeId: problem.nodeId }
+      );
   }
   // An item state's buttons and what they show must stay inside repeats of its list, and the list must stay one: an
   // edit that moves them out, repeats another list there, or removes or retypes the list is refused, whichever
@@ -623,7 +835,11 @@ export function applyOperations(state: ProjectState, given: EditOperation[], ctx
     if (!after.size) continue;
     const was = Object.hasOwn(state.components, d.id) ? itemStateProblems(state.components[d.id]) : new Map<string, unknown>();
     const added = [...after].find(([key]) => !was.has(key))?.[1];
-    if (added) throw new EngineError('INVALID_ARGUMENT', `${d.name}: ${added.message}`, { owner: { kind: 'component', id: d.id }, ...(added.nodeId ? { nodeId: added.nodeId } : {}) });
+    if (added)
+      throw new EngineError('INVALID_ARGUMENT', `${d.name}: ${added.message}`, {
+        owner: { kind: 'component', id: d.id },
+        ...(added.nodeId ? { nodeId: added.nodeId } : {})
+      });
   }
   // A list connected to a collection, a collection loop or what its elements read that the batch leaves broken (its
   // collection removed, a field it reads retyped, the list property renamed) is refused, whichever operation did it.
@@ -631,11 +847,17 @@ export function applyOperations(state: ProjectState, given: EditOperation[], ctx
   // assets changes no tree, list or collection, so a batch of only those skips the walk.
   step();
   step = span('apply.collectionSources');
-  const sourcesAfter = ops.every((op) => op.type === 'asset.add' || op.type === 'asset.update' || op.type === 'asset.remove') ? [] : collectionSourceProblems(draft);
+  const sourcesAfter = ops.every((op) => op.type === 'asset.add' || op.type === 'asset.update' || op.type === 'asset.remove')
+    ? []
+    : collectionSourceProblems(draft);
   if (sourcesAfter.length) {
     const before = new Set(collectionSourceProblems(state).map((p) => p.key));
     const added = sourcesAfter.find((p) => !before.has(p.key));
-    if (added) throw new EngineError('INVALID_ARGUMENT', `${added.label}: ${displayName(draft, added.node)} ${added.message}`, { owner: added.owner, nodeId: added.nodeId });
+    if (added)
+      throw new EngineError('INVALID_ARGUMENT', `${added.label}: ${displayName(draft, added.node)} ${added.message}`, {
+        owner: added.owner,
+        nodeId: added.nodeId
+      });
   }
   step();
   // A theme update changes no project component, not even this derived field.

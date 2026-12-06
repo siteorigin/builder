@@ -8,4 +8,5 @@
  * - `unavailable`: not now (the preview is not running, the component changed meanwhile, or the project did); the
  *   editor keeps what it shows and asks again when something changes.
  */
-export type ComponentThumb = { state: 'ready'; key: string; url?: string } | { state: 'failed'; key: string; message: string } | { state: 'unavailable' };
+export type ComponentThumb =
+  { state: 'ready'; key: string; url?: string } | { state: 'failed'; key: string; message: string } | { state: 'unavailable' };

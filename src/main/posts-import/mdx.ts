@@ -61,7 +61,11 @@ export function readMdx(source: string): MdxText {
   /** `contained`: inside a quote or a list, whose lines carry a mark of their own that stays. */
   const read = (n: Node, contained: boolean, margin: number): string => {
     if (n.type === 'mdxjsEsm') {
-      statements += source.slice(start(n), end(n)).split('\n').filter((l) => /^(?:import|export)\b/.test(l)).length || 1;
+      statements +=
+        source
+          .slice(start(n), end(n))
+          .split('\n')
+          .filter((l) => /^(?:import|export)\b/.test(l)).length || 1;
       return '';
     }
     if (n.type === 'mdxFlowExpression' || n.type === 'mdxTextExpression') {
@@ -74,7 +78,8 @@ export function readMdx(source: string): MdxText {
     }
     const inside = contained || n.type === 'blockquote' || n.type === 'list';
     const children = n.children ?? [];
-    if (n.type !== 'mdxJsxFlowElement' && n.type !== 'mdxJsxTextElement') return children.length ? splice(start(n), end(n), children, inside, margin) : dedent(source.slice(start(n), end(n)), margin);
+    if (n.type !== 'mdxJsxFlowElement' && n.type !== 'mdxJsxTextElement')
+      return children.length ? splice(start(n), end(n), children, inside, margin) : dedent(source.slice(start(n), end(n)), margin);
 
     const first = children[0];
     const last = children[children.length - 1];
@@ -122,7 +127,9 @@ export function readMdx(source: string): MdxText {
   if (components.size) {
     const named = [...components].slice(0, NAMED).map((c) => `<${c.slice(0, 60)}>`);
     const rest = components.size - named.length;
-    left.push(`the ${components.size === 1 ? 'component' : 'components'} ${named.join(', ')}${rest ? ` and ${rest} more` : ''} (any words inside ${components.size === 1 ? 'it' : 'them'} are kept)`);
+    left.push(
+      `the ${components.size === 1 ? 'component' : 'components'} ${named.join(', ')}${rest ? ` and ${rest} more` : ''} (any words inside ${components.size === 1 ? 'it' : 'them'} are kept)`
+    );
   }
   if (statements) left.push(plural(statements, 'import or export line', 'import or export lines'));
   if (expressions) left.push(plural(expressions, 'value written as code', 'values written as code'));

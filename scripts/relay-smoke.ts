@@ -22,7 +22,15 @@
 import { generateHostKeyPair, signHostChallenge } from '../src/shared/live/crypto';
 import { LIVE_CLOSE_CODES } from '../src/shared/live/close-codes';
 import { encodeFrame, type Direction, type Frame, type FrameOf } from '../src/shared/live/messages';
-import { checkRelayUrl, formatInviteLink, HOST_SOCKET_PATH, PREVIEW_ADMISSION_PATH, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '../src/shared/live/relay-url';
+import {
+  checkRelayUrl,
+  formatInviteLink,
+  HOST_SOCKET_PATH,
+  PREVIEW_ADMISSION_PATH,
+  relaySocketUrl,
+  roomPreviewOrigin,
+  roomSocketPath
+} from '../src/shared/live/relay-url';
 
 type Incoming = 'relay-to-host' | 'relay-to-guest';
 type Outgoing = 'host-to-relay' | 'guest-to-relay';
@@ -93,7 +101,11 @@ class Peer<In extends Incoming, Out extends Outgoing> {
   }
 
   /** Take the first queued frame of `type` that `matches`, waiting for one to arrive. */
-  async next<T extends FrameOf<In>['type']>(type: T, matches: (frame: Frame<In, T>) => boolean = () => true, timeoutMs = TIMEOUT_MS): Promise<Frame<In, T>> {
+  async next<T extends FrameOf<In>['type']>(
+    type: T,
+    matches: (frame: Frame<In, T>) => boolean = () => true,
+    timeoutMs = TIMEOUT_MS
+  ): Promise<Frame<In, T>> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const at = this.frames.findIndex((frame) => frame.type === type && matches(frame as Frame<In, T>));
@@ -102,7 +114,8 @@ class Peer<In extends Incoming, Out extends Outgoing> {
       const refused = this.frames.find((frame) => frame.type === 'protocol:error');
       if (refused) throw new Error(`the relay refused a frame: ${JSON.stringify(refused)}`);
       if (this.closed) throw new Error(`Socket closed (${this.closed.code} ${this.closed.reason}) while waiting for ${type}`);
-      if (Date.now() > deadline) throw new Error(`No matching ${type} within ${timeoutMs} ms; got: ${this.frames.map((f) => f.type).join(', ') || 'nothing'}`);
+      if (Date.now() > deadline)
+        throw new Error(`No matching ${type} within ${timeoutMs} ms; got: ${this.frames.map((f) => f.type).join(', ') || 'nothing'}`);
       await wait(20);
     }
   }
@@ -188,7 +201,8 @@ async function main(): Promise<void> {
       expectStatus(response, 200, `viewer script ${script}`);
       const type = response.headers.get('content-type') ?? '';
       const body = await response.text();
-      if (!/javascript/.test(type) || !body.trim()) throw new Error(`viewer script ${script} is not JavaScript (${type}, ${body.length} bytes)`);
+      if (!/javascript/.test(type) || !body.trim())
+        throw new Error(`viewer script ${script} is not JavaScript (${type}, ${body.length} bytes)`);
     });
 
     if (previews)
@@ -198,7 +212,10 @@ async function main(): Promise<void> {
         expectStatus(response, 401, 'preview without a cookie');
       });
 
-    const guest: GuestPeer = await Peer.open<'relay-to-guest', 'guest-to-relay'>(relaySocketUrl(relay, roomSocketPath(room)), 'guest-to-relay');
+    const guest: GuestPeer = await Peer.open<'relay-to-guest', 'guest-to-relay'>(
+      relaySocketUrl(relay, roomSocketPath(room)),
+      'guest-to-relay'
+    );
     const joined = await check('guest joins and waits', async () => {
       guest.send({ type: 'guest:join', version: 3, displayName: 'Smoke test' });
       const status = await guest.next('guest:status');
@@ -220,7 +237,11 @@ async function main(): Promise<void> {
     const cookie = !previews
       ? null
       : await check('ticket redeemed on the preview origin for the preview cookie', async () => {
-          const response = await request(`${preview}${PREVIEW_ADMISSION_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket }) });
+          const response = await request(`${preview}${PREVIEW_ADMISSION_PATH}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ticket })
+          });
           await response.arrayBuffer();
           expectStatus(response, 204, 'ticket redemption');
           const value = response.headers.get('set-cookie')?.split(';')[0];
@@ -236,7 +257,12 @@ async function main(): Promise<void> {
         const asked = await host!.next('preview:request', (f) => f.target === page);
         const sent = `<!doctype html><title>smoke</title><p>${crypto.randomUUID()}</p>`;
         const body = new TextEncoder().encode(sent);
-        host!.send({ type: 'preview:response-head', requestId: asked.requestId, status: 200, headers: [['content-type', 'text/plain; charset=utf-8']] });
+        host!.send({
+          type: 'preview:response-head',
+          requestId: asked.requestId,
+          status: 200,
+          headers: [['content-type', 'text/plain; charset=utf-8']]
+        });
         host!.send({ type: 'preview:response-chunk', requestId: asked.requestId, seq: 0, data: Buffer.from(body).toString('base64url') });
         host!.send({ type: 'preview:response-end', requestId: asked.requestId, totalBytes: body.length });
         const response = await pending;
@@ -264,7 +290,8 @@ async function main(): Promise<void> {
       if (status.status !== 'ended') throw new Error(`expected ended, got ${status.status}`);
       const guestClose = await guest.waitClosed();
       const hostClose = await host!.waitClosed();
-      if (guestClose.code !== LIVE_CLOSE_CODES.ENDED || hostClose.code !== LIVE_CLOSE_CODES.ENDED) throw new Error(`closed with ${guestClose.code} (guest) and ${hostClose.code} (host), not ${LIVE_CLOSE_CODES.ENDED}`);
+      if (guestClose.code !== LIVE_CLOSE_CODES.ENDED || hostClose.code !== LIVE_CLOSE_CODES.ENDED)
+        throw new Error(`closed with ${guestClose.code} (guest) and ${hostClose.code} (host), not ${LIVE_CLOSE_CODES.ENDED}`);
       if (!cookie) return;
       // The address that was just served, with the same cookie: the room is gone, so the relay has nothing there.
       const response = await request(`${preview}${page}`, { headers: { cookie } });

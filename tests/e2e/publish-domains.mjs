@@ -15,7 +15,13 @@ const APEX = 'harbourlane.studio';
 const WWW = `www.${APEX}`;
 
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
-const fake = () => app.evaluate(() => ({ calls: globalThis.__fakeDomains.calls, deploys: globalThis.__fakeDomains.deploys, html: globalThis.__fakeDomains.html, domains: [...globalThis.__fakeDomains.domains.values()] }));
+const fake = () =>
+  app.evaluate(() => ({
+    calls: globalThis.__fakeDomains.calls,
+    deploys: globalThis.__fakeDomains.deploys,
+    html: globalThis.__fakeDomains.html,
+    domains: [...globalThis.__fakeDomains.domains.values()]
+  }));
 
 try {
   await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
@@ -25,13 +31,27 @@ try {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
     // Who runs the domain's DNS, as its nameservers would say (#3330).
-    hook.dnsManager(async (names) => ({ zone: names[0].replace(/^www\./, ''), companies: [{ name: 'Namecheap', help: 'https://www.namecheap.com/support/' }], nameservers: [] }));
+    hook.dnsManager(async (names) => ({
+      zone: names[0].replace(/^www\./, ''),
+      companies: [{ name: 'Namecheap', help: 'https://www.namecheap.com/support/' }],
+      nameservers: []
+    }));
     const account = { id: 'acc-1', name: 'Harbour Lane' };
     const sites = [{ id: 'site-1', name: 'harbour-lane', accountId: 'acc-1', kind: 'site', url: 'https://harbour-lane.netlify.app/' }];
     // The domains the host has for the one site, as it reports them: a bare domain waits until its DNS is at the host.
     const host = (globalThis.__fakeDomains = { domains: new Map(), calls: [], deploys: 0, html: '', live: null });
     // A static site on Netlify has its page asked for as a visitor would (#2815): each address the fake serves answers with a page.
-    hook.smokeFetch(async (url) => ((host.asked ??= []).push(String(url)), new URL(url).pathname === '/' ? new Response('<!doctype html><title>Harbour Lane</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })));
+    hook.smokeFetch(
+      async (url) => (
+        (host.asked ??= []).push(String(url)),
+        new URL(url).pathname === '/'
+          ? new Response('<!doctype html><title>Harbour Lane</title>', {
+              status: 200,
+              headers: { 'content-type': 'text/html; charset=utf-8' }
+            })
+          : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })
+      )
+    );
     const copy = (d) => structuredClone(d);
     host.progress = (name, status) => Object.assign(host.domains.get(name), { status, records: [], needsManagedDns: false });
     hook.use('netlify', {
@@ -57,7 +77,12 @@ try {
         host.calls.push(['add', name]);
         if (!host.domains.has(name)) {
           const apex = name.split('.').length === 2;
-          host.domains.set(name, { name, status: 'waiting-dns', records: apex ? [] : [{ type: 'CNAME', name, value: 'harbour-lane.netlify.app' }], needsManagedDns: apex });
+          host.domains.set(name, {
+            name,
+            status: 'waiting-dns',
+            records: apex ? [] : [{ type: 'CNAME', name, value: 'harbour-lane.netlify.app' }],
+            needsManagedDns: apex
+          });
         }
         return copy(host.domains.get(name));
       },
@@ -74,7 +99,14 @@ try {
 
   step('the project publishes to the fake site, connected and chosen through the controller');
   assert.equal((await hosting('hostingConnect', 'netlify', TOKEN)).ok, true);
-  const bound = await hosting('hostingSetBinding', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'harbour-lane', mode: 'static' });
+  const bound = await hosting('hostingSetBinding', {
+    provider: 'netlify',
+    accountId: 'acc-1',
+    kind: 'site',
+    siteId: 'site-1',
+    siteName: 'harbour-lane',
+    mode: 'static'
+  });
   assert.equal(bound.ok, true, `bound: ${JSON.stringify(bound)}`);
 
   // A project that publishes to a host has Publish changes in the toolbar (#2650): the shortcut opens the dialog.
@@ -125,12 +157,21 @@ try {
   assert.match(await choices.getByTestId('publish-domain-email-warning').innerText(), /MX, SPF, DKIM and DMARC/);
   assert.equal(await choices.getByRole('button', { name: 'Open Netlify dashboard' }).count(), 1);
   await choices.getByRole('radio', { name: 'Use www instead' }).click();
-  assert.match(await choices.getByTestId('publish-domain-choice-www').innerText(), new RegExp(`forwarding from ${APEX.replace('.', '\\.')} to https://${WWW.replace(/\./g, '\\.')}`));
+  assert.match(
+    await choices.getByTestId('publish-domain-choice-www').innerText(),
+    new RegExp(`forwarding from ${APEX.replace('.', '\\.')} to https://${WWW.replace(/\./g, '\\.')}`)
+  );
 
   step('www is added at the host, its CNAME record shown to copy');
   await choices.getByRole('button', { name: `Add ${WWW}` }).click();
   await eventually(async () => assert.equal(await status(WWW), 'Record needed'), 30000);
-  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'add'), [['add', APEX], ['add', WWW]]);
+  assert.deepEqual(
+    (await fake()).calls.filter((c) => c[0] === 'add'),
+    [
+      ['add', APEX],
+      ['add', WWW]
+    ]
+  );
   assert.equal(await status(APEX), 'Not used');
   await unfold(APEX);
   assert.match(await domain(APEX).getByTestId('publish-domain-text').innerText(), new RegExp(`Forward ${APEX.replace('.', '\\.')}`));
@@ -143,7 +184,12 @@ try {
   await record.getByRole('button', { name: 'Copy the value of the CNAME record' }).click();
   await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), ['harbour-lane.netlify.app']));
   assert.match(await domain(WWW).getByTestId('publish-domain-text').innerText(), /up to 48 hours/);
-  await eventually(async () => assert.match(await domain(WWW).getByTestId('publish-domain-text').innerText(), new RegExp(`^Add this record at Namecheap, where ${APEX.replace('.', '\\.')}’s DNS is managed\\.`)));
+  await eventually(async () =>
+    assert.match(
+      await domain(WWW).getByTestId('publish-domain-text').innerText(),
+      new RegExp(`^Add this record at Namecheap, where ${APEX.replace('.', '\\.')}’s DNS is managed\\.`)
+    )
+  );
   assert.equal(await domain(WWW).getByRole('button', { name: 'Namecheap DNS help' }).count(), 1);
   assert.match(await section.getByTestId('publish-domains-auto').innerText(), /^Checks automatically · last checked /);
 
@@ -151,11 +197,18 @@ try {
   const line = section.getByTestId('publish-domains-line');
   const beforeManual = Number(await line.getAttribute('data-check'));
   await choose(WWW, 'Check now');
-  await eventually(async () => {
-    assert.ok(Number(await line.getAttribute('data-check')) > beforeManual, 'Check now recorded a new check');
-    assert.equal(await section.getByTestId('publish-domains-found').innerText(), 'Nothing new.');
-    assert.match(await section.getByTestId('publish-domains-announce').innerText(), new RegExp(`${WWW.replace(/\./g, '\\.')}: Checked at .+: Netlify hasn’t seen the record yet\\.`));
-  }, 4000, 100);
+  await eventually(
+    async () => {
+      assert.ok(Number(await line.getAttribute('data-check')) > beforeManual, 'Check now recorded a new check');
+      assert.equal(await section.getByTestId('publish-domains-found').innerText(), 'Nothing new.');
+      assert.match(
+        await section.getByTestId('publish-domains-announce').innerText(),
+        new RegExp(`${WWW.replace(/\./g, '\\.')}: Checked at .+: Netlify hasn’t seen the record yet\\.`)
+      );
+    },
+    4000,
+    100
+  );
 
   step('waiting, the section checks again on its own, and Check now asks at once');
   await app.evaluate((_electron, name) => globalThis.__fakeDomains.progress(name, 'issuing-certificate'), WWW);
@@ -183,13 +236,27 @@ try {
   await question.waitFor();
   await question.getByRole('button', { name: 'Use it and publish' }).click();
   await eventually(async () => assert.equal((await fake()).deploys, initialDeploys + 1), 300000);
-  await withTimeout(eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 300000, 500), 310000, 'The publish with the new Public URL');
+  await withTimeout(
+    eventually(async () => assert.equal(await outcome.getAttribute('data-outcome'), 'live'), 300000, 500),
+    310000,
+    'The publish with the new Public URL'
+  );
   assert.equal(await publicUrl(), `https://${WWW}`, 'the Public URL is the live domain');
   const { deploys, html } = await fake();
   assert.equal(deploys, initialDeploys + 1, 'published once with the new address');
-  assert.match(html, new RegExp(`<link[^>]+rel="canonical"[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"|<link[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"[^>]+rel="canonical"`), 'the home page’s canonical link is the new address');
+  assert.match(
+    html,
+    new RegExp(
+      `<link[^>]+rel="canonical"[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"|<link[^>]+href="https://${WWW.replace(/\./g, '\\.')}/?"[^>]+rel="canonical"`
+    ),
+    'the home page’s canonical link is the new address'
+  );
   await eventually(async () => assert.equal(await status(WWW), 'Live · Website address'));
-  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [], 'nothing was taken off the host');
+  assert.deepEqual(
+    (await fake()).calls.filter((c) => c[0] === 'remove'),
+    [],
+    'nothing was taken off the host'
+  );
 
   step('a domain can be removed from the dialog after confirmation');
   await choose(APEX, 'Remove…');
@@ -199,12 +266,19 @@ try {
   await removeConfirm.getByRole('button', { name: 'Cancel' }).click();
   await removeConfirm.waitFor({ state: 'hidden' });
   assert.equal(await domain(APEX).count(), 1, 'cancelling leaves the domain attached');
-  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [], 'cancelling sends no remove to the host');
+  assert.deepEqual(
+    (await fake()).calls.filter((c) => c[0] === 'remove'),
+    [],
+    'cancelling sends no remove to the host'
+  );
   await choose(APEX, 'Remove…');
   await removeConfirm.waitFor();
   await removeConfirm.getByRole('button', { name: 'Remove domain' }).click();
   await eventually(async () => assert.equal(await domain(APEX).count(), 0), 10000, 100);
-  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [['remove', APEX]]);
+  assert.deepEqual(
+    (await fake()).calls.filter((c) => c[0] === 'remove'),
+    [['remove', APEX]]
+  );
 
   // Removing the live Public URL domain warns about visitor access and Public URL, leaves the saved Public URL alone, and refreshes the live address to the host fallback.
   await choose(WWW, 'Remove…');
@@ -216,9 +290,19 @@ try {
   assert.match(liveConfirmText, /set as the website’s Public URL/);
   await liveRemoveConfirm.getByRole('button', { name: 'Remove domain' }).click();
   await eventually(async () => assert.equal(await domain(WWW).count(), 0), 10000, 100);
-  assert.deepEqual((await fake()).calls.filter((c) => c[0] === 'remove'), [['remove', APEX], ['remove', WWW]]);
+  assert.deepEqual(
+    (await fake()).calls.filter((c) => c[0] === 'remove'),
+    [
+      ['remove', APEX],
+      ['remove', WWW]
+    ]
+  );
   assert.equal(await publicUrl(), `https://${WWW}`, 'removing a domain does not overwrite the saved Public URL');
-  await eventually(async () => assert.match(await dialog.getByTestId('publish-url-mismatch').innerText(), /harbour-lane\.netlify\.app/), 10000, 100);
+  await eventually(
+    async () => assert.match(await dialog.getByTestId('publish-url-mismatch').innerText(), /harbour-lane\.netlify\.app/),
+    10000,
+    100
+  );
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\npublish-domains: ok');

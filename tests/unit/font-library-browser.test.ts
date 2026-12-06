@@ -31,7 +31,7 @@ const ENTRY = [
   'window.reopen = () => useStore.setState({ snapshot: { workspaceKey: "opening-2", state } });',
   'window.chosen = [];',
   'function Host() {',
-  "  const [stack, setStack] = useState(\"system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif\");",
+  '  const [stack, setStack] = useState("system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif");',
   "  return h(FontSelect, { id: 'font', label: 'Display font', importable: 'Display font', exclude: window.__exclude, state, stack, onChoose: (next) => { window.chosen.push(next); setStack(next); } });",
   '}',
   "createRoot(document.getElementById('root')).render(h(Host));"
@@ -79,13 +79,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'font-library',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -133,7 +138,10 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__exclude = ${JSON.stringify(exclude ?? null) ?? 'null'} ?? undefined;</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__exclude = ${JSON.stringify(exclude ?? null) ?? 'null'} ?? undefined;</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('#font').waitFor();
@@ -147,7 +155,9 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
 
   it('offers the library’s families the project lacks, monospace among them, and adds and uses the one chosen', async () => {
     await open();
-    const offered = await page.evaluate<string[]>(`[...document.querySelectorAll('#font optgroup[label="Font library (added when chosen)"] option')].map((o) => o.textContent)`);
+    const offered = await page.evaluate<string[]>(
+      `[...document.querySelectorAll('#font optgroup[label="Font library (added when chosen)"] option')].map((o) => o.textContent)`
+    );
     expect(offered).toEqual(FONT_LIBRARY.filter((f) => f.name !== 'JetBrains Mono').map((f) => `${f.name} (${f.category})`));
     expect(offered).toContain('Fira Code (monospace)');
     await page.locator('#font').selectOption({ label: 'Outfit (sans-serif)' });
@@ -205,7 +215,9 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
 
   it('never offers the family being replaced, in the list or the library dialog, under its own name or a theme font’s (#2328)', async () => {
     await open('Fira Code');
-    expect(await page.locator('#font optgroup[label^="Font library"] option').allTextContents()).not.toContainEqual(expect.stringContaining('Fira Code'));
+    expect(await page.locator('#font optgroup[label^="Font library"] option').allTextContents()).not.toContainEqual(
+      expect.stringContaining('Fira Code')
+    );
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = () => page.getByRole('dialog', { name: 'Font library' });
     await dialog().waitFor();
@@ -229,7 +241,12 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await open();
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });
-    const ids = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
+    const ids = () =>
+      dialog
+        .locator('[data-font-library]')
+        .evaluateAll((rows) =>
+          rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library'))
+        );
     await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'Monospace' }).click();
     expect(await ids()).toEqual(FONT_LIBRARY.filter((f) => f.category === 'monospace').map((f) => f.id));
     // The sample is the family's own until the author types theirs, and again once it is cleared.
@@ -238,13 +255,17 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await dialog.getByRole('textbox', { name: 'Preview text' }).fill('Acme & Co. 2026');
     await expect.poll(() => sample.textContent()).toBe('Acme & Co. 2026');
     // The files those words need are asked for once typing stops, and the family stays drawn meanwhile.
-    await expect.poll(() => page.evaluate<Array<[string, string | null]>>('window.previews')).toContainEqual(['jetbrains-mono', 'Acme & Co. 2026']);
-    expect(await sample.evaluate((el) => {
-      const { document } = globalThis as unknown as { document: { fonts: Iterable<{ family: string; status: string }> } };
-      // The family's own face, first in its stack (the app's font follows for characters it lacks).
-      const family = (el as unknown as { style: { fontFamily: string } }).style.fontFamily.split(',')[0].trim().replace(/"/g, '');
-      return [...document.fonts].some((f) => f.family.replace(/"/g, '') === family && f.status === 'loaded');
-    })).toBe(true);
+    await expect
+      .poll(() => page.evaluate<Array<[string, string | null]>>('window.previews'))
+      .toContainEqual(['jetbrains-mono', 'Acme & Co. 2026']);
+    expect(
+      await sample.evaluate((el) => {
+        const { document } = globalThis as unknown as { document: { fonts: Iterable<{ family: string; status: string }> } };
+        // The family's own face, first in its stack (the app's font follows for characters it lacks).
+        const family = (el as unknown as { style: { fontFamily: string } }).style.fontFamily.split(',')[0].trim().replace(/"/g, '');
+        return [...document.fonts].some((f) => f.family.replace(/"/g, '') === family && f.status === 'loaded');
+      })
+    ).toBe(true);
     await dialog.getByRole('textbox', { name: 'Preview text' }).fill('');
     await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
     // Fontsource's handwriting families; a filter and a search together.
@@ -256,8 +277,12 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await dialog.getByRole('searchbox', { name: 'Search fonts' }).fill('');
     await dialog.getByRole('radiogroup', { name: 'Kind of font' }).getByRole('radio', { name: 'All', exact: true }).click();
     // A shipped family whose included copy has every script Fontsource lists is the app's own, offline.
-    await expect.poll(() => dialog.locator('[data-font-library="fira-code"] .font-library-detail').textContent()).toContain('Works offline');
-    expect(await dialog.locator('[data-font-library="source-code-pro"] .font-library-detail').textContent()).toContain('More scripts online');
+    await expect
+      .poll(() => dialog.locator('[data-font-library="fira-code"] .font-library-detail').textContent())
+      .toContain('Works offline');
+    expect(await dialog.locator('[data-font-library="source-code-pro"] .font-library-detail').textContent()).toContain(
+      'More scripts online'
+    );
     // The theme's own Inter is served already, and says so: choosing it uses the theme's stack and adds nothing.
     await expect.poll(() => dialog.locator('[data-font-library="inter"] .badge').textContent()).toBe('In your theme');
     await dialog.locator('[data-font-library="inter"]').click();
@@ -271,7 +296,12 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await open();
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });
-    const ids = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
+    const ids = () =>
+      dialog
+        .locator('[data-font-library]')
+        .evaluateAll((rows) =>
+          rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library'))
+        );
     const search = dialog.getByRole('searchbox', { name: 'Search fonts' });
     const kinds = dialog.getByRole('radiogroup', { name: 'Kind of font' });
     const serifs = FONT_LIBRARY.filter((f) => f.category === 'serif').map((f) => f.id);
@@ -301,7 +331,9 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await expect.poll(ids).toEqual(['zeta-sans']);
     expect(await dialog.getByRole('radio', { name: 'All of Fontsource' }).isChecked()).toBe(true);
     expect(await kinds.getByRole('radio', { name: 'All', exact: true }).isChecked()).toBe(true);
-    expect(await search.evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)).toBe(true);
+    expect(
+      await search.evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)
+    ).toBe(true);
     // Listed by name rather than by popularity, so the rows below are in the listing's own order.
     await dialog.getByRole('combobox', { name: 'Order' }).selectOption('name');
     await search.focus();
@@ -314,8 +346,18 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     const all = ['alpha-serif', 'zeta-sans', 'noto-sans-jp', 'source-code-pro', 'fira-code', 'hand-script', 'inter', 'lora'];
     await expect.poll(ids).toEqual(all);
     const pressed = () => dialog.locator('[aria-pressed="true"][data-font-library]').getAttribute('data-font-library');
-    const stops = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.filter((r) => (r as unknown as { tabIndex: number }).tabIndex >= 0).map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
-    const focused = () => page.evaluate<string | null>('document.activeElement?.getAttribute("data-font-library") ?? document.activeElement?.textContent ?? null');
+    const stops = () =>
+      dialog
+        .locator('[data-font-library]')
+        .evaluateAll((rows) =>
+          rows
+            .filter((r) => (r as unknown as { tabIndex: number }).tabIndex >= 0)
+            .map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library'))
+        );
+    const focused = () =>
+      page.evaluate<string | null>(
+        'document.activeElement?.getAttribute("data-font-library") ?? document.activeElement?.textContent ?? null'
+      );
     // From the search box the arrows move the choice and the typing goes on there.
     expect(await pressed()).toBe('alpha-serif');
     await search.press('ArrowDown');
@@ -324,7 +366,9 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await expect.poll(pressed).toBe('noto-sans-jp');
     await search.press('ArrowUp');
     await expect.poll(pressed).toBe('zeta-sans');
-    expect(await search.evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)).toBe(true);
+    expect(
+      await search.evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)
+    ).toBe(true);
     // The list is one Tab stop, the row chosen; in it the arrows, Home and End move the choice and focus together.
     expect(await stops()).toEqual(['zeta-sans']);
     await dialog.locator('[data-font-library="zeta-sans"]').focus();
@@ -362,7 +406,9 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
 
   it('chooses and focuses the first family Show more lists (#2285)', async () => {
     await open();
-    await page.evaluate("window.extraFamilies = Array.from({ length: 130 }, (_, i) => ({ id: 'bulk-' + (i + 100), family: 'Bulk ' + (i + 100), category: 'display', subsets: ['latin'], italic: false, weights: [400] }))");
+    await page.evaluate(
+      "window.extraFamilies = Array.from({ length: 130 }, (_, i) => ({ id: 'bulk-' + (i + 100), family: 'Bulk ' + (i + 100), category: 'display', subsets: ['latin'], italic: false, weights: [400] }))"
+    );
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });
     await dialog.getByRole('radio', { name: 'All of Fontsource' }).click();

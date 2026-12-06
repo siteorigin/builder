@@ -1,6 +1,35 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleHelp, FileText, Globe, Info, Lock, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Sparkles, Square } from 'lucide-react';
-import { LIVE_AI_GROUP_MAX, LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, LIVE_AI_TERMINAL, NO_AI_ACCESS, type LiveAiAbout, type LiveAiAnswerValue, type LiveAiChange, type LiveAiContext, type LiveAiLocation, type LiveAiTurn } from '@shared/live/ai';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  FileText,
+  Globe,
+  Info,
+  Lock,
+  MessageCircleQuestionMark,
+  MousePointerClick,
+  PanelBottom,
+  PanelTop,
+  Pencil,
+  Sparkles,
+  Square
+} from 'lucide-react';
+import {
+  LIVE_AI_GROUP_MAX,
+  LIVE_AI_LABEL_MAX,
+  LIVE_AI_TEXT_MAX,
+  LIVE_AI_TERMINAL,
+  NO_AI_ACCESS,
+  type LiveAiAbout,
+  type LiveAiAnswerValue,
+  type LiveAiChange,
+  type LiveAiContext,
+  type LiveAiLocation,
+  type LiveAiTurn
+} from '@shared/live/ai';
 import { choiceDescription, type ChatChange, type ChatMode, type FieldLocation } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
@@ -21,7 +50,21 @@ import { Tooltip } from '../components/Tooltip';
 import { CopyText } from '../components/CopyText';
 import { ImageChoices, MissingImageChoices } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
-import { boundaryOf, FOLLOW_PX, markScrolled, measureQuestion, selectsPart, widenNoteFor, Locations, Md, openChange, outcome, PHASE, sizeToFit, StripParts } from './Chat';
+import {
+  boundaryOf,
+  FOLLOW_PX,
+  markScrolled,
+  measureQuestion,
+  selectsPart,
+  widenNoteFor,
+  Locations,
+  Md,
+  openChange,
+  outcome,
+  PHASE,
+  sizeToFit,
+  StripParts
+} from './Chat';
 import './Chat.css';
 import './RemoteChat.css';
 
@@ -94,7 +137,13 @@ export function RemoteChat() {
   // (remote-session's unsentIn). So is an answer being written to the host's AI, while the panel holds it.
   const unsentText = useRef({ text, answerText: answerDraft.text });
   unsentText.current = { text, answerText: answerDraft.text };
-  useEffect(() => registerUnsent(() => (unsentText.current.answerText.trim() ? { label: 'Answer to the AI', text: unsentText.current.answerText } : null)), []);
+  useEffect(
+    () =>
+      registerUnsent(() =>
+        unsentText.current.answerText.trim() ? { label: 'Answer to the AI', text: unsentText.current.answerText } : null
+      ),
+    []
+  );
   // What the request being written is about is fixed when the guest starts writing or chooses again: the reach, and the
   // page and selection it was then. Until then, it follows what is chosen and selected. Clearing the box lets it go.
   const pinnedNow = useRef(pinned);
@@ -165,20 +214,30 @@ export function RemoteChat() {
       const ended = lastRun.current ? turns.find((t) => t.runId === lastRun.current) : undefined;
       if (!ended?.result) return;
       lastRun.current = null;
-      say(`${ended.runId}:end`, `${ended.ask ? 'Your question' : 'Your request'}: ${outcome({ status: ended.result.status, ask: !!ended.ask, incomplete: !!ended.result.incomplete }).label.replace(' · ', ', ')}.`);
+      say(
+        `${ended.runId}:end`,
+        `${ended.ask ? 'Your question' : 'Your request'}: ${outcome({ status: ended.result.status, ask: !!ended.ask, incomplete: !!ended.result.incomplete }).label.replace(' · ', ', ')}.`
+      );
       return;
     }
     lastRun.current = running.runId;
-    if (asking) say(`${running.runId}:q:${asking.question.id}`, `The AI needs your answer. ${asking.question.text}${asking.question.widen ? ` ${widenNoteFor(asking.question, true)}` : ''}`);
-    else if (stoppingNow) say(`${running.runId}:stopping`, running.ask ? 'Stopping the question.' : 'Stopping. Its changes are being undone.');
+    if (asking)
+      say(
+        `${running.runId}:q:${asking.question.id}`,
+        `The AI needs your answer. ${asking.question.text}${asking.question.widen ? ` ${widenNoteFor(asking.question, true)}` : ''}`
+      );
+    else if (stoppingNow)
+      say(`${running.runId}:stopping`, running.ask ? 'Stopping the question.' : 'Stopping. Its changes are being undone.');
     // Answered, it goes back to work, and says how far it may now reach when the answer widened it.
     else if (running.answers?.length) {
       // How far it may reach is said when it widens, once; any later answer only says the work goes on.
       const widens = running.widened && !announced.current.has(`${running.runId}:widened`);
       if (widens) announced.current.add(`${running.runId}:widened`);
-      say(`${running.runId}:resume:${running.answers.length}`, widens ? 'Answer received. This request may now change the whole site.' : 'Answer received. The host’s AI is working again.');
-    }
-    else say(`${running.runId}:start`, running.ask ? 'The host’s AI is reading the site.' : 'The host’s AI started on your request.');
+      say(
+        `${running.runId}:resume:${running.answers.length}`,
+        widens ? 'Answer received. This request may now change the whole site.' : 'Answer received. The host’s AI is working again.'
+      );
+    } else say(`${running.runId}:start`, running.ask ? 'The host’s AI is reading the site.' : 'The host’s AI started on your request.');
   }, [running?.runId, stoppingNow, asking?.question.id, running?.answers?.length, running?.widened, last?.result]);
   // The last request ending takes the box away when nothing is written in it: focus goes to the note that says so.
   const spentIdle = !!mine?.access.allowed && mine.access.turnsLeft === 0 && !running && !text.trim();
@@ -277,7 +336,8 @@ export function RemoteChat() {
               <Lock aria-hidden="true" /> AI editing is off
             </h3>
             <p>
-              The host hasn’t allowed you to use AI in this session. They can turn on <strong>Allow AI editing</strong> for you in their Share menu.
+              The host hasn’t allowed you to use AI in this session. They can turn on <strong>Allow AI editing</strong> for you in their
+              Share menu.
             </p>
           </div>
         </div>
@@ -294,10 +354,17 @@ export function RemoteChat() {
   const shared = sharedSelection(selection, pageId);
   // Layers of the page selected together with it, as Layers shows them now (#2064), each named by its ID.
   const together = shared && snapshot ? liveGroup({ snapshot, selection, layerSet, pageId, definitionMode: null }) : null;
-  const others = together && shared?.owner.kind === 'page' ? together.ids.filter((id) => id !== shared.nodeId).map((nodeId) => ({ owner: { kind: 'page' as const, id: shared.owner.id }, instancePath: [], nodeId })) : [];
+  const others =
+    together && shared?.owner.kind === 'page'
+      ? together.ids
+          .filter((id) => id !== shared.nodeId)
+          .map((nodeId) => ({ owner: { kind: 'page' as const, id: shared.owner.id }, instancePath: [], nodeId }))
+      : [];
   // The whole reference, part and all: another part of the same placement is another target. So is another set of
   // layers selected with it.
-  const selectionKey = shared ? `${refKey(shared)}|${shared.partId ?? ''}${others.length ? `|${others.map((r) => r.nodeId).join(',')}` : ''}` : null;
+  const selectionKey = shared
+    ? `${refKey(shared)}|${shared.partId ?? ''}${others.length ? `|${others.map((r) => r.nodeId).join(',')}` : ''}`
+    : null;
   const page = pageId && snapshot?.state.pages[pageId] ? snapshot.state.pages[pageId] : null;
   const st = snapshot?.state;
   const selLabel = shared && st ? (together && others.length ? groupName(st, together) : refLabel(st, shared)) : null;
@@ -308,14 +375,34 @@ export function RemoteChat() {
   const selName = ask ? selLabel : (boundary ?? selLabel);
   const shell = shared?.owner.kind === 'shell' ? (shared.owner.id === 'footer' ? 'shared footer' : 'shared header') : null;
   /** What the next request would be about, if the guest started writing now. */
-  const liveScope: Scope = ask ? (shared && reach === 'selection' ? 'selection' : 'page') : reach === 'selection' ? (shared ? 'selection' : 'page') : reach;
-  const pinNow = (scope: Scope): Pin => ({ scope, pageId, selection: scope === 'selection' ? selectionKey : null, label: scope === 'selection' ? selName : null, pageTitle: page?.title ?? null, where: scope === 'selection' ? (shell ?? page?.title ?? null) : null, shell: scope === 'selection' && !!shell });
+  const liveScope: Scope = ask
+    ? shared && reach === 'selection'
+      ? 'selection'
+      : 'page'
+    : reach === 'selection'
+      ? shared
+        ? 'selection'
+        : 'page'
+      : reach;
+  const pinNow = (scope: Scope): Pin => ({
+    scope,
+    pageId,
+    selection: scope === 'selection' ? selectionKey : null,
+    label: scope === 'selection' ? selName : null,
+    pageTitle: page?.title ?? null,
+    where: scope === 'selection' ? (shell ?? page?.title ?? null) : null,
+    shell: scope === 'selection' && !!shell
+  });
   const target: Scope = pinned?.scope ?? liveScope;
   // A selection chosen for the request that has gone (the host removed it, say) is never quietly taken for the page,
   // nor is a request written about one page or element sent about another the guest has moved to since. A request
   // about the whole site only starts from the page shown.
   const lostSelection = target === 'selection' && !shared;
-  const moved = !lostSelection && !!pinned && pinned.scope !== 'site' && (pinned.pageId !== pageId || (pinned.scope === 'selection' && pinned.selection !== selectionKey));
+  const moved =
+    !lostSelection &&
+    !!pinned &&
+    pinned.scope !== 'site' &&
+    (pinned.pageId !== pageId || (pinned.scope === 'selection' && pinned.selection !== selectionKey));
   // A whole-site request starts from the page it was written on: one the host has since removed is never quietly
   // swapped for the page shown now, which a request like "make the others match this one" depends on.
   const lostPage = target === 'site' && !!pinned?.pageId && !(st && Object.hasOwn(st.pages, pinned.pageId));
@@ -343,41 +430,125 @@ export function RemoteChat() {
   };
   const focusComposer = () => requestAnimationFrame(() => taRef.current?.focus());
   /** The page a whole-site request starts from: the one it was written on, while the site still has it. */
-  const fromPage = target === 'site' && pinned?.pageId && st && Object.hasOwn(st.pages, pinned.pageId) ? { id: pinned.pageId, title: st.pages[pinned.pageId].title } : page && pageId ? { id: pageId, title: page.title } : null;
+  const fromPage =
+    target === 'site' && pinned?.pageId && st && Object.hasOwn(st.pages, pinned.pageId)
+      ? { id: pinned.pageId, title: st.pages[pinned.pageId].title }
+      : page && pageId
+        ? { id: pageId, title: page.title }
+        : null;
 
   type Choice = { value: Scope; label: string; description: string; icon: ReactNode; title: string; chip: string; where?: string };
   const choices: Choice[] = page
     ? [
-        ...(selName ? [{ value: 'selection' as const, label: selName, description: partOnly ? 'Only this part of the component' : boundary ? `The component that holds ${selLabel}` : others.length ? 'Only these layers' : 'Only this element', icon: <MousePointerClick />, title: partOnly ? `Only ${boundary}` : boundary ? `Only ${boundary}, the component containing ${selLabel}` : `Only ${selLabel}`, chip: selName, where: shell ?? page.title }] : []),
-        { value: 'page' as const, label: 'This page', description: `${page.title}: its sections and settings`, icon: <FileText />, title: `This page · ${page.title}`, chip: page.title },
-        { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, and styles', icon: <Globe />, title: `Whole site · from ${page.title}`, chip: 'Whole site', where: `from ${page.title}` }
+        ...(selName
+          ? [
+              {
+                value: 'selection' as const,
+                label: selName,
+                description: partOnly
+                  ? 'Only this part of the component'
+                  : boundary
+                    ? `The component that holds ${selLabel}`
+                    : others.length
+                      ? 'Only these layers'
+                      : 'Only this element',
+                icon: <MousePointerClick />,
+                title: partOnly
+                  ? `Only ${boundary}`
+                  : boundary
+                    ? `Only ${boundary}, the component containing ${selLabel}`
+                    : `Only ${selLabel}`,
+                chip: selName,
+                where: shell ?? page.title
+              }
+            ]
+          : []),
+        {
+          value: 'page' as const,
+          label: 'This page',
+          description: `${page.title}: its sections and settings`,
+          icon: <FileText />,
+          title: `This page · ${page.title}`,
+          chip: page.title
+        },
+        {
+          value: 'site' as const,
+          label: 'Whole site',
+          description: 'Any page, the header and footer, and styles',
+          icon: <Globe />,
+          title: `Whole site · from ${page.title}`,
+          chip: 'Whole site',
+          where: `from ${page.title}`
+        }
       ]
     : [];
   let current = ask
     ? // A question changes nothing, so what it is about is shown, not chosen.
       target === 'selection' && selLabel && page
-      ? { value: 'selection' as const, label: selLabel, description: '', icon: <MousePointerClick />, title: `${selLabel} on ${page.title}`, chip: selLabel, where: shell ?? page.title }
+      ? {
+          value: 'selection' as const,
+          label: selLabel,
+          description: '',
+          icon: <MousePointerClick />,
+          title: `${selLabel} on ${page.title}`,
+          chip: selLabel,
+          where: shell ?? page.title
+        }
       : page
-        ? { value: 'page' as const, label: 'This page', description: '', icon: <FileText />, title: `This page · ${page.title}`, chip: page.title }
+        ? {
+            value: 'page' as const,
+            label: 'This page',
+            description: '',
+            icon: <FileText />,
+            title: `This page · ${page.title}`,
+            chip: page.title
+          }
         : null
     : (choices.find((c) => c.value === target) ?? choices.find((c) => c.value === 'page') ?? null);
-  if (current?.value === 'site' && fromPage && fromPage.title !== page?.title) current = { ...current, title: `Whole site · from ${fromPage.title}`, where: `from ${fromPage.title}` };
+  if (current?.value === 'site' && fromPage && fromPage.title !== page?.title)
+    current = { ...current, title: `Whole site · from ${fromPage.title}`, where: `from ${fromPage.title}` };
   // Words that wait to be about something again still say what they were written about, never what is shown now, by
   // the names those things had when the guest started writing.
-  const pinnedPage = pinned?.pageTitle ?? (pinned?.pageId && st && Object.hasOwn(st.pages, pinned.pageId) ? st.pages[pinned.pageId].title : null);
+  const pinnedPage =
+    pinned?.pageTitle ?? (pinned?.pageId && st && Object.hasOwn(st.pages, pinned.pageId) ? st.pages[pinned.pageId].title : null);
   if (blocked && pinned && pinnedPage)
     current =
       pinned.scope === 'site'
-        ? { value: 'site' as const, label: 'Whole site', description: '', icon: <Globe />, title: `Whole site · from ${pinnedPage}`, chip: 'Whole site', where: `from ${pinnedPage}` }
+        ? {
+            value: 'site' as const,
+            label: 'Whole site',
+            description: '',
+            icon: <Globe />,
+            title: `Whole site · from ${pinnedPage}`,
+            chip: 'Whole site',
+            where: `from ${pinnedPage}`
+          }
         : pinned.scope === 'selection'
-          ? { value: 'selection' as const, label: pinned.label ?? 'Selection', description: '', icon: <MousePointerClick />, title: `${pinned.label ?? 'The selection'} on ${pinnedPage}`, chip: pinned.label ?? 'Selection', where: pinned.where ?? pinnedPage }
-          : { value: 'page' as const, label: 'This page', description: '', icon: <FileText />, title: `This page · ${pinnedPage}`, chip: pinnedPage };
+          ? {
+              value: 'selection' as const,
+              label: pinned.label ?? 'Selection',
+              description: '',
+              icon: <MousePointerClick />,
+              title: `${pinned.label ?? 'The selection'} on ${pinnedPage}`,
+              chip: pinned.label ?? 'Selection',
+              where: pinned.where ?? pinnedPage
+            }
+          : {
+              value: 'page' as const,
+              label: 'This page',
+              description: '',
+              icon: <FileText />,
+              title: `This page · ${pinnedPage}`,
+              chip: pinnedPage
+            };
   // The chip says how far an edit reaches in the house hues, always with its words: amber for the whole site, green
   // for the shared header or footer. A question changes nothing, so it stays neutral.
   // A draft waiting to be about something again takes its hue from what it was written about, not the canvas now.
   const shared_ = blocked && pinned ? pinned.shell : !!shell;
   const tone = ask || !current ? '' : current.value === 'site' ? ' site' : current.value === 'selection' && shared_ ? ' shared' : '';
-  const scopeName = current ? `${ask ? 'Your question is about' : 'What the AI may change'}: ${current.chip}${current.where ? ` · ${current.where}` : ''}` : '';
+  const scopeName = current
+    ? `${ask ? 'Your question is about' : 'What the AI may change'}: ${current.chip}${current.where ? ` · ${current.where}` : ''}`
+    : '';
   const openScopeMenu = (el: HTMLElement, focusLast = false) =>
     scopeMenu.openAt(
       el,
@@ -402,8 +573,20 @@ export function RemoteChat() {
     modeMenu.openAt(
       el,
       [
-        { label: 'Edit', description: 'Makes the changes you describe', icon: <Pencil />, checked: !ask, onSelect: () => (pickMode('edit'), focusComposer()) },
-        { label: 'Ask', description: 'Answers without changing anything', icon: <MessageCircleQuestionMark />, checked: ask, onSelect: () => (pickMode('ask'), focusComposer()) }
+        {
+          label: 'Edit',
+          description: 'Makes the changes you describe',
+          icon: <Pencil />,
+          checked: !ask,
+          onSelect: () => (pickMode('edit'), focusComposer())
+        },
+        {
+          label: 'Ask',
+          description: 'Answers without changing anything',
+          icon: <MessageCircleQuestionMark />,
+          checked: ask,
+          onSelect: () => (pickMode('ask'), focusComposer())
+        }
       ],
       'What your next request does',
       { focusLast, above: true }
@@ -443,7 +626,8 @@ export function RemoteChat() {
           // they stay in the box.
           // Read from the store, not this panel: it may have gone and come back meanwhile (#1841).
           const draftNow = getState().remoteAiDraft;
-          if (draftNow?.joinId === remote.joinId && draftNow.text === text && draftNow.pinned === pinned) patchDraft(remote.joinId, { text: '', pinned: null });
+          if (draftNow?.joinId === remote.joinId && draftNow.text === text && draftNow.pinned === pinned)
+            patchDraft(remote.joinId, { text: '', pinned: null });
         }
       } else toast(sent.message, 'error');
     } catch (e) {
@@ -470,7 +654,10 @@ export function RemoteChat() {
         // Worth trying again only while the question still waits: not once its request is stopping or has moved on.
         const now = getState().remoteAi?.turns.find((t) => t.runId === turn.runId);
         const waits = now?.question?.id === question.id && !now.result && now.status !== 'stopping' && stopSent.current !== turn.runId;
-        toast(waits ? 'Your answer couldn’t be sent. Try again.' : 'That question is no longer waiting for an answer.', waits ? 'error' : 'info');
+        toast(
+          waits ? 'Your answer couldn’t be sent. Try again.' : 'That question is no longer waiting for an answer.',
+          waits ? 'error' : 'info'
+        );
       });
   };
 
@@ -481,7 +668,17 @@ export function RemoteChat() {
     const waiting = !!asking;
     const stopping = stoppingNow;
     const step = [...running.activities].reverse().find((a) => a.status === 'running')?.label;
-    const phase = stopping ? (runAsk ? 'Stopping' : 'Stopping · undoing changes') : waiting ? (answerPending === answerKey ? 'Sending your answer…' : PHASE['awaiting-input']) : runAsk ? (step ?? 'Reading the site') : (step ?? PHASE[running.status ?? ''] ?? 'Thinking');
+    const phase = stopping
+      ? runAsk
+        ? 'Stopping'
+        : 'Stopping · undoing changes'
+      : waiting
+        ? answerPending === answerKey
+          ? 'Sending your answer…'
+          : PHASE['awaiting-input']
+        : runAsk
+          ? (step ?? 'Reading the site')
+          : (step ?? PHASE[running.status ?? ''] ?? 'Thinking');
     const about = aboutOf(running);
     strip = (
       <div className={`run-strip${waiting ? ' waiting' : ''}${stopping ? ' stopping' : ''}`}>
@@ -492,7 +689,20 @@ export function RemoteChat() {
         {about && (
           <span className={`run-target${about.reach ? ` ${about.reach}` : ''}`}>
             <span className="sr-only">{runAsk ? 'About: ' : 'May change: '}</span>
-            <StripParts text={runAsk ? `Read only · ${about.text}` : about.text} lead={about.reach === 'site' ? <Globe aria-hidden="true" /> : about.reach === 'shared' ? running.about?.shell === 'footer' ? <PanelBottom aria-hidden="true" /> : <PanelTop aria-hidden="true" /> : null} />
+            <StripParts
+              text={runAsk ? `Read only · ${about.text}` : about.text}
+              lead={
+                about.reach === 'site' ? (
+                  <Globe aria-hidden="true" />
+                ) : about.reach === 'shared' ? (
+                  running.about?.shell === 'footer' ? (
+                    <PanelBottom aria-hidden="true" />
+                  ) : (
+                    <PanelTop aria-hidden="true" />
+                  )
+                ) : null
+              }
+            />
           </span>
         )}
         {/* Stopping an edit puts the site back as it was before the request, so the button says so. */}
@@ -505,28 +715,28 @@ export function RemoteChat() {
         ) : (
           <span className="run-actions">
             <Tooltip state={runAsk ? 'Stops this question' : 'Stops this request and undoes its changes'}>
-            <button
-              className="btn btn-sm btn-ghost run-stop"
-              onClick={() => {
-                const id = running.runId;
-                focusComposer();
-                if (stopSent.current === id) return;
-                stopSent.current = id;
-                setStopAsked(id);
-                void api.remote
-                  .aiStop(remote.joinId, id)
-                  .catch(() => false)
-                  .then((ok) => {
-                    stopSent.current = null;
-                    if (ok || getState().remoteAi?.activeRunId !== id) return;
-                    // Not stopped: its question, if it has one, can be answered again.
-                    setStopAsked((s) => (s === id ? null : s));
-                    toast('It couldn’t be stopped. Try again.', 'error');
-                  });
-              }}
-            >
-              <Square fill="currentColor" aria-hidden="true" /> {runAsk ? 'Stop' : 'Stop and undo'}
-            </button>
+              <button
+                className="btn btn-sm btn-ghost run-stop"
+                onClick={() => {
+                  const id = running.runId;
+                  focusComposer();
+                  if (stopSent.current === id) return;
+                  stopSent.current = id;
+                  setStopAsked(id);
+                  void api.remote
+                    .aiStop(remote.joinId, id)
+                    .catch(() => false)
+                    .then((ok) => {
+                      stopSent.current = null;
+                      if (ok || getState().remoteAi?.activeRunId !== id) return;
+                      // Not stopped: its question, if it has one, can be answered again.
+                      setStopAsked((s) => (s === id ? null : s));
+                      toast('It couldn’t be stopped. Try again.', 'error');
+                    });
+                }}
+              >
+                <Square fill="currentColor" aria-hidden="true" /> {runAsk ? 'Stop' : 'Stop and undo'}
+              </button>
             </Tooltip>
           </span>
         )}
@@ -549,10 +759,24 @@ export function RemoteChat() {
           ? 'The host’s AI is busy with another request. You can send once it’s free.'
           : null;
   const composerText = asking ? answerText : text;
-  const remoteHint = asking ? [questionHint({ choices: asking.question.choices, widen: asking.question.widen }), text.trim() ? 'Your unsent request is kept for afterwards.' : ''].filter(Boolean).join(' ') : '';
+  const remoteHint = asking
+    ? [
+        questionHint({ choices: asking.question.choices, widen: asking.question.widen }),
+        text.trim() ? 'Your unsent request is kept for afterwards.' : ''
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
   const canSend = !!text.trim() && !!page && !sending && !running && !blocked && !hostBusy && !hostAway && !spent;
-  const sendTitle = running ? 'You can send once this request finishes' : hostBusy ? 'You can send once the host’s AI is free' : hostAway ? 'You can send once the host is back' : 'Send';
-  const leftText = left === null ? 'No request limit' : spent ? 'No requests left' : left === 1 ? '1 request left' : `${left} requests left`;
+  const sendTitle = running
+    ? 'You can send once this request finishes'
+    : hostBusy
+      ? 'You can send once the host’s AI is free'
+      : hostAway
+        ? 'You can send once the host is back'
+        : 'Send';
+  const leftText =
+    left === null ? 'No request limit' : spent ? 'No requests left' : left === 1 ? '1 request left' : `${left} requests left`;
 
   return (
     <div className="chat remote-chat">
@@ -597,26 +821,29 @@ export function RemoteChat() {
                 />
               )}
               {asking.question.choices.length > 0 && (
-              <div className="choices">
-                {/* A widening question's first choice allows it. It is listed after the answer that keeps the request
+                <div className="choices">
+                  {/* A widening question's first choice allows it. It is listed after the answer that keeps the request
                     where it was, so the quickest click never widens it, and it carries the site-wide globe. */}
-                {(asking.question.widen ? asking.question.choices.map((c, i) => ({ c, i })).reverse() : asking.question.choices.map((c, i) => ({ c, i }))).map(({ c, i }) => {
-                  const widens = !!asking.question.widen && i === 0;
-                  const keeps = !!asking.question.widen && i === asking.question.choices.length - 1;
-                  return (
-                    <QuestionChoice
-                      key={`${i}:${c}`}
-                      label={c}
-                      description={asking.question.widen ? null : choiceDescription(asking.question, i)}
-                      widens={widens}
-                      keeps={keeps}
-                      scopeId={asking.question.widen && !keeps ? 'remote-question-scope' : undefined}
-                      disabled={answerPending === answerKey}
-                      onChoose={() => (answer(c), focusComposer())}
-                    />
-                  );
-                })}
-              </div>
+                  {(asking.question.widen
+                    ? asking.question.choices.map((c, i) => ({ c, i })).reverse()
+                    : asking.question.choices.map((c, i) => ({ c, i }))
+                  ).map(({ c, i }) => {
+                    const widens = !!asking.question.widen && i === 0;
+                    const keeps = !!asking.question.widen && i === asking.question.choices.length - 1;
+                    return (
+                      <QuestionChoice
+                        key={`${i}:${c}`}
+                        label={c}
+                        description={asking.question.widen ? null : choiceDescription(asking.question, i)}
+                        widens={widens}
+                        keeps={keeps}
+                        scopeId={asking.question.widen && !keeps ? 'remote-question-scope' : undefined}
+                        disabled={answerPending === answerKey}
+                        onChoose={() => (answer(c), focusComposer())}
+                      />
+                    );
+                  })}
+                </div>
               )}
               {!!asking.question.images?.length && <MissingImageChoices images={asking.question.images} />}
             </div>
@@ -647,7 +874,11 @@ export function RemoteChat() {
                     focusComposer();
                   }}
                 >
-                  {lostPage ? 'Start it from this page' : liveScope === 'selection' && selName ? `Make it about ${selName}` : 'Make it about this page'}
+                  {lostPage
+                    ? 'Start it from this page'
+                    : liveScope === 'selection' && selName
+                      ? `Make it about ${selName}`
+                      : 'Make it about this page'}
                 </button>
               </>
             )}
@@ -681,9 +912,23 @@ export function RemoteChat() {
           <textarea
             ref={taRef}
             value={composerText}
-            placeholder={asking ? 'Type your answer…' : running ? (spent ? 'That was your last request' : 'Draft your next request…') : ask ? 'What would you like to know?' : 'What would you like to change?'}
+            placeholder={
+              asking
+                ? 'Type your answer…'
+                : running
+                  ? spent
+                    ? 'That was your last request'
+                    : 'Draft your next request…'
+                  : ask
+                    ? 'What would you like to know?'
+                    : 'What would you like to change?'
+            }
             aria-label={asking ? 'Your answer' : ask ? 'Your question for the host’s AI' : 'Your request to the host’s AI'}
-            aria-describedby={asking ? `remote-question-text${asking.question.widen ? ' remote-question-scope' : ''}${remoteHint ? ' remote-question-hint' : ''}` : undefined}
+            aria-describedby={
+              asking
+                ? `remote-question-text${asking.question.widen ? ' remote-question-scope' : ''}${remoteHint ? ' remote-question-hint' : ''}`
+                : undefined
+            }
             maxLength={LIVE_AI_TEXT_MAX}
             rows={1}
             // An answer on its way stays as it was sent, to read, until the host takes it or it has to be sent again.
@@ -706,7 +951,16 @@ export function RemoteChat() {
             onKeyDown={(e) => {
               // ArrowUp in an empty box brings back the last request this guest sent, to edit and send again (#1806),
               // about what the composer shows now.
-              if (e.key === 'ArrowUp' && !asking && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !isImeComposing(e) && e.currentTarget.value === '') {
+              if (
+                e.key === 'ArrowUp' &&
+                !asking &&
+                !e.shiftKey &&
+                !e.altKey &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !isImeComposing(e) &&
+                e.currentTarget.value === ''
+              ) {
                 const before = [...turns].reverse().find((t) => t.request.trim())?.request;
                 if (!before) return;
                 e.preventDefault();
@@ -733,23 +987,23 @@ export function RemoteChat() {
             <div className="composer-context">
               {!ask && choices.length > 1 ? (
                 <Tooltip label="Change what the AI may change" state={current.title}>
-                <button
-                  type="button"
-                  className={`chip scope-chip${tone}`}
-                  aria-label={scopeName}
-                  {...scopeMenu.triggerProps()}
-                  onClick={(e) => openScopeMenu(e.currentTarget)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                    e.preventDefault();
-                    openScopeMenu(e.currentTarget, e.key === 'ArrowUp');
-                  }}
-                >
-                  {current.icon}
-                  <span className="ellipsis">{current.chip}</span>
-                  {current.where && <span className="scope-where ellipsis">{current.where}</span>}
-                  <ChevronDown className="caret" aria-hidden="true" />
-                </button>
+                  <button
+                    type="button"
+                    className={`chip scope-chip${tone}`}
+                    aria-label={scopeName}
+                    {...scopeMenu.triggerProps()}
+                    onClick={(e) => openScopeMenu(e.currentTarget)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                      e.preventDefault();
+                      openScopeMenu(e.currentTarget, e.key === 'ArrowUp');
+                    }}
+                  >
+                    {current.icon}
+                    <span className="ellipsis">{current.chip}</span>
+                    {current.where && <span className="scope-where ellipsis">{current.where}</span>}
+                    <ChevronDown className="caret" aria-hidden="true" />
+                  </button>
                 </Tooltip>
               ) : (
                 <Tooltip state={current.title}>
@@ -766,35 +1020,52 @@ export function RemoteChat() {
           <div className="composer-foot">
             {!asking && (
               // Edit or Ask, as one quiet menu button: the current mode is on it, the other one a click away.
-              <Tooltip label="Change mode" state={ask ? 'Ask is a read-only question: the AI reads the site and changes nothing.' : 'Edit: the AI makes the changes you describe.'}>
-              <button
-                type="button"
-                className={`btn btn-sm btn-ghost composer-mode${ask ? ' ask' : ''}`}
-                aria-label={`What your next request does: ${ask ? 'Ask, a read-only question' : 'Edit'}`}
-                {...modeMenu.triggerProps()}
-                onClick={(e) => openModeMenu(e.currentTarget)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-                  e.preventDefault();
-                  openModeMenu(e.currentTarget, e.key === 'ArrowUp');
-                }}
+              <Tooltip
+                label="Change mode"
+                state={
+                  ask
+                    ? 'Ask is a read-only question: the AI reads the site and changes nothing.'
+                    : 'Edit: the AI makes the changes you describe.'
+                }
               >
-                {ask ? <MessageCircleQuestionMark /> : <Pencil />}
-                {ask ? 'Ask' : 'Edit'}
-                <ChevronDown className="caret" aria-hidden="true" />
-              </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm btn-ghost composer-mode${ask ? ' ask' : ''}`}
+                  aria-label={`What your next request does: ${ask ? 'Ask, a read-only question' : 'Edit'}`}
+                  {...modeMenu.triggerProps()}
+                  onClick={(e) => openModeMenu(e.currentTarget)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                    e.preventDefault();
+                    openModeMenu(e.currentTarget, e.key === 'ArrowUp');
+                  }}
+                >
+                  {ask ? <MessageCircleQuestionMark /> : <Pencil />}
+                  {ask ? 'Ask' : 'Edit'}
+                  <ChevronDown className="caret" aria-hidden="true" />
+                </button>
               </Tooltip>
             )}
             <span className="grow" />
             {asking ? (
               <Tooltip label={answerPending === answerKey ? 'Sending your answer…' : 'Send answer'}>
-                <button className="send-btn" disabled={!answerText.trim() || answerPending === answerKey} aria-label={answerPending === answerKey ? 'Sending your answer' : 'Send answer'} onClick={(e) => e.detail <= 1 && (answer(answerText), focusComposer())}>
+                <button
+                  className="send-btn"
+                  disabled={!answerText.trim() || answerPending === answerKey}
+                  aria-label={answerPending === answerKey ? 'Sending your answer' : 'Send answer'}
+                  onClick={(e) => e.detail <= 1 && (answer(answerText), focusComposer())}
+                >
                   <ArrowUp aria-hidden="true" />
                 </button>
               </Tooltip>
             ) : (
               <Tooltip label="Send" state={sendTitle === 'Send' ? undefined : sendTitle}>
-                <button className="send-btn" disabled={!canSend} aria-label={canSend || !running ? 'Send' : 'Send (available when the current request finishes)'} onClick={(e) => e.detail <= 1 && (void send(), focusComposer())}>
+                <button
+                  className="send-btn"
+                  disabled={!canSend}
+                  aria-label={canSend || !running ? 'Send' : 'Send (available when the current request finishes)'}
+                  onClick={(e) => e.detail <= 1 && (void send(), focusComposer())}
+                >
                   <ArrowUp aria-hidden="true" />
                 </button>
               </Tooltip>
@@ -803,7 +1074,9 @@ export function RemoteChat() {
         </div>
       )}
       {/* Where requests run, said once under the box before the first one. */}
-      {turns.length === 0 && !spent && <p className="chat-privacy chat-footnote">Requests run on the host’s computer, with their AI provider and quota.</p>}
+      {turns.length === 0 && !spent && (
+        <p className="chat-privacy chat-footnote">Requests run on the host’s computer, with their AI provider and quota.</p>
+      )}
       <div className="sr-only" role="status" aria-live="polite">
         {said}
       </div>
@@ -822,14 +1095,32 @@ function Empty({ ask }: { ask: boolean }) {
           <Sparkles aria-hidden="true" />
           {ask ? 'Ask how the site works' : 'Describe a change to the site'}
         </h3>
-        <p>{ask ? 'It reads the site and answers without changing anything.' : 'The host’s AI makes it, and the host can undo anything it changes.'}</p>
+        <p>
+          {ask
+            ? 'It reads the site and answers without changing anything.'
+            : 'The host’s AI makes it, and the host can undo anything it changes.'}
+        </p>
       </div>
     </div>
   );
 }
 
 /** This guest's requests, oldest first, in one polite log that is there before the first one is sent. */
-function TurnLog({ turns, logRef, busy, empty, onScroll, onContinue }: { turns: LiveAiTurn[]; logRef: React.RefObject<HTMLDivElement | null>; busy: boolean; empty: ReactNode; onScroll: (below: number) => void; onContinue?: (() => void) | null }) {
+function TurnLog({
+  turns,
+  logRef,
+  busy,
+  empty,
+  onScroll,
+  onContinue
+}: {
+  turns: LiveAiTurn[];
+  logRef: React.RefObject<HTMLDivElement | null>;
+  busy: boolean;
+  empty: ReactNode;
+  onScroll: (below: number) => void;
+  onContinue?: (() => void) | null;
+}) {
   return (
     <div
       className="chat-log remote-chat-log"
@@ -847,7 +1138,11 @@ function TurnLog({ turns, logRef, busy, empty, onScroll, onContinue }: { turns: 
         onScroll(el.scrollHeight - el.scrollTop - el.clientHeight);
       }}
     >
-      {turns.length ? turns.map((turn, i) => <Turn key={turn.runId} turn={turn} latest={i === turns.length - 1} onContinue={i === turns.length - 1 ? onContinue : null} />) : empty}
+      {turns.length
+        ? turns.map((turn, i) => (
+            <Turn key={turn.runId} turn={turn} latest={i === turns.length - 1} onContinue={i === turns.length - 1 ? onContinue : null} />
+          ))
+        : empty}
     </div>
   );
 }
@@ -891,13 +1186,30 @@ function Turn({ turn, latest, onContinue }: { turn: LiveAiTurn; latest: boolean;
 }
 
 /** How a request ended, headed as Chat heads it: one icon and one word, never colour alone. */
-function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; result: NonNullable<LiveAiTurn['result']>; latest: boolean; onContinue?: (() => void) | null }) {
+function Outcome({
+  turn,
+  result: r,
+  latest,
+  onContinue
+}: {
+  turn: LiveAiTurn;
+  result: NonNullable<LiveAiTurn['result']>;
+  latest: boolean;
+  onContinue?: (() => void) | null;
+}) {
   const head = outcome({ status: r.status, ask: !!turn.ask, incomplete: !!r.incomplete });
   const words = r.summary.trim();
   // A stop the summary only names ("Stopped.") says what happened to the site instead; the host may have pressed it.
   // Nothing more is claimed about the site than the host said: a guest's change list cannot tell an undone failure from
   // one whose changes could not all be undone.
-  const summary = r.status === 'cancelled' && /^stopped\.?$/i.test(words) ? (turn.ask ? '' : 'Anything it changed was undone.') : r.setupFailure ? `${words} It didn’t use up one of your requests.` : words;
+  const summary =
+    r.status === 'cancelled' && /^stopped\.?$/i.test(words)
+      ? turn.ask
+        ? ''
+        : 'Anything it changed was undone.'
+      : r.setupFailure
+        ? `${words} It didn’t use up one of your requests.`
+        : words;
   // Where a change or a located field is, as this guest can go there now: its page, or the shared header or footer on
   // a page that shows it. Anything else of the host's is only words.
   const state = useStore((s) => s.snapshot?.state ?? null);
@@ -964,8 +1276,14 @@ function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; re
  * shared header or footer while a page shows it. Opening it checks again, as Chat's does, and says so when it has gone.
  */
 function changeShown(c: LiveAiChange, state: ProjectState): ChatChange | null {
-  if (c.pageId) return guestReachesOwner(state, { kind: 'page', id: c.pageId }) ? { label: c.label, pageId: c.pageId, ...(c.nodeId ? { nodeId: c.nodeId } : {}) } : null;
-  if (c.shell && c.nodeId) return guestReachesOwner(state, { kind: 'shell', id: c.shell }) ? { label: c.label, owner: { kind: 'shell', id: c.shell }, nodeId: c.nodeId } : null;
+  if (c.pageId)
+    return guestReachesOwner(state, { kind: 'page', id: c.pageId })
+      ? { label: c.label, pageId: c.pageId, ...(c.nodeId ? { nodeId: c.nodeId } : {}) }
+      : null;
+  if (c.shell && c.nodeId)
+    return guestReachesOwner(state, { kind: 'shell', id: c.shell })
+      ? { label: c.label, owner: { kind: 'shell', id: c.shell }, nodeId: c.nodeId }
+      : null;
   return null;
 }
 

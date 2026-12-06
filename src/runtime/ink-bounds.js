@@ -16,17 +16,31 @@ export function inkBounds() {
     !clear(cs.backgroundColor) ||
     cs.backgroundImage !== 'none' ||
     cs.boxShadow !== 'none' ||
-    ['Top', 'Right', 'Bottom', 'Left'].some((s) => parseFloat(cs[`border${s}Width`]) > 0 && cs[`border${s}Style`] !== 'none' && !clear(cs[`border${s}Color`]));
+    ['Top', 'Right', 'Bottom', 'Left'].some(
+      (s) => parseFloat(cs[`border${s}Width`]) > 0 && cs[`border${s}Style`] !== 'none' && !clear(cs[`border${s}Color`])
+    );
   const generated = (el, which) => {
     const ps = getComputedStyle(el, which);
     const content = ps.content;
     // Text it adds (not "", a clearfix's), an image, or a box it paints.
-    return !!content && content !== 'none' && content !== 'normal' && ps.display !== 'none' && (painted(ps) || /^(["'])(?!\1$)/.test(content) || /url\(/.test(content));
+    return (
+      !!content &&
+      content !== 'none' &&
+      content !== 'normal' &&
+      ps.display !== 'none' &&
+      (painted(ps) || /^(["'])(?!\1$)/.test(content) || /url\(/.test(content))
+    );
   };
   /** `r` cut to `clip` (null: nothing cuts it), as { x, y, right, bottom }, or null when nothing of it is left. */
   const cut = (r, clip) => {
     const out = { x: r.left, y: r.top, right: r.right, bottom: r.bottom };
-    if (clip) Object.assign(out, { x: Math.max(out.x, clip.x), y: Math.max(out.y, clip.y), right: Math.min(out.right, clip.right), bottom: Math.min(out.bottom, clip.bottom) });
+    if (clip)
+      Object.assign(out, {
+        x: Math.max(out.x, clip.x),
+        y: Math.max(out.y, clip.y),
+        right: Math.min(out.right, clip.right),
+        bottom: Math.min(out.bottom, clip.bottom)
+      });
     return out.right - out.x >= 1 && out.bottom - out.y >= 1 ? out : null;
   };
   let box = null;
@@ -35,7 +49,13 @@ export function inkBounds() {
     const c = r && cut(r, clip);
     if (!c) return;
     if (!box) box = c;
-    else Object.assign(box, { x: Math.min(box.x, c.x), y: Math.min(box.y, c.y), right: Math.max(box.right, c.right), bottom: Math.max(box.bottom, c.bottom) });
+    else
+      Object.assign(box, {
+        x: Math.min(box.x, c.x),
+        y: Math.min(box.y, c.y),
+        right: Math.max(box.right, c.right),
+        bottom: Math.max(box.bottom, c.bottom)
+      });
   };
   const visit = (el, shown, clip) => {
     for (const child of el.childNodes) {
@@ -52,11 +72,12 @@ export function inkBounds() {
         const r = child.getBoundingClientRect();
         // A fixed box is cut only by the viewport, whatever holds it.
         const own = cs.position === 'fixed' ? null : clip;
-        if (visible && (MEDIA.has(child.localName) || painted(cs) || generated(child, '::before') || generated(child, '::after'))) add(r, own);
+        if (visible && (MEDIA.has(child.localName) || painted(cs) || generated(child, '::before') || generated(child, '::after')))
+          add(r, own);
         if (MEDIA.has(child.localName)) continue;
         // What overflows a box that clips is not seen.
         const clips = (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') && r.width + r.height > 0;
-        visit(child, visible, clips ? cut(r, own) ?? { x: 0, y: 0, right: 0, bottom: 0 } : own);
+        visit(child, visible, clips ? (cut(r, own) ?? { x: 0, y: 0, right: 0, bottom: 0 }) : own);
       }
     }
   };

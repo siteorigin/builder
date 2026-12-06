@@ -17,9 +17,37 @@ import { inGenerationRun } from './structured-data';
 import { type GenerateOptions, propLocals, propKey, js, RUNTIME_DIR, HEADER_NOTE, indentBlock } from './primitives';
 import { defFile } from '@shared/component-paths';
 import { type ResolveContext, valueExpr } from './resolve';
-import { stateLocals, repeatFilters, appearPlumbing, designFileCss, emitRules, definitionRules, filterCss, drawsBand, bandCss, saysWhenEmpty, listEmptyCss } from './style-rules';
+import {
+  stateLocals,
+  repeatFilters,
+  appearPlumbing,
+  designFileCss,
+  emitRules,
+  definitionRules,
+  filterCss,
+  drawsBand,
+  bandCss,
+  saysWhenEmpty,
+  listEmptyCss
+} from './style-rules';
 import { variantProp } from '@shared/component-names';
-import { type EmitCtx, stateWidgets, emitNodes, filterScript, slotLocal, treeTakesEager, treeRowNeeds, overlayScript, useImport, itemListExpr, conditionExpr, renderImports, editingState, hotBoundary, type PlacedEntrance } from './markup';
+import {
+  type EmitCtx,
+  stateWidgets,
+  emitNodes,
+  filterScript,
+  slotLocal,
+  treeTakesEager,
+  treeRowNeeds,
+  overlayScript,
+  useImport,
+  itemListExpr,
+  conditionExpr,
+  renderImports,
+  editingState,
+  hotBoundary,
+  type PlacedEntrance
+} from './markup';
 import { slotIdent } from '@shared/component-names';
 
 function propDefaultExpr(name: string, schema: PropSchema, ctx: ResolveContext): string {
@@ -28,12 +56,22 @@ function propDefaultExpr(name: string, schema: PropSchema, ctx: ResolveContext):
   return valueExpr(name, schema, schema.default, ctx);
 }
 
-export function generateManagedComponent(state: ProjectState, def: ComponentDefinition, opts: GenerateOptions, standalone?: EmitCtx['standalone']): string {
+export function generateManagedComponent(
+  state: ProjectState,
+  def: ComponentDefinition,
+  opts: GenerateOptions,
+  standalone?: EmitCtx['standalone']
+): string {
   // One run, also when asked for alone: what every node asks of the whole site is worked out once (perRun).
   return inGenerationRun(() => managedComponent(state, def, opts, standalone));
 }
 
-function managedComponent(state: ProjectState, def: ComponentDefinition, opts: GenerateOptions, standalone?: EmitCtx['standalone']): string {
+function managedComponent(
+  state: ProjectState,
+  def: ComponentDefinition,
+  opts: GenerateOptions,
+  standalone?: EmitCtx['standalone']
+): string {
   const file = defFile(def);
   // A collection loop in a design shows the same entries wherever the design is placed: its rows are written in.
   const { tree, loops } = prepareLoops(state, def.tree!, { state }, true);
@@ -75,7 +113,13 @@ function managedComponent(state: ProjectState, def: ComponentDefinition, opts: G
   propDecls.push(`\t\tso_o = undefined,`);
   if (Object.keys(def.parts).some((pid) => repeatedPartList(def, pid))) propDecls.push(`\t\tso_oi = undefined,`);
   propDecls.push(`\t\tso_id = undefined,`);
-  if (appearPlumbing(state) && !standalone) propDecls.push(`\t\tso_appear = undefined,`, `\t\tso_appear_from = undefined,`, `\t\tso_appear_delay = undefined,`, `\t\tso_stagger = undefined,`);
+  if (appearPlumbing(state) && !standalone)
+    propDecls.push(
+      `\t\tso_appear = undefined,`,
+      `\t\tso_appear_from = undefined,`,
+      `\t\tso_appear_delay = undefined,`,
+      `\t\tso_stagger = undefined,`
+    );
   // A converted copy is generated before its source exists, so its markup decides, not the source.
   if (treeTakesEager(state, def, new Map(), new Set())) propDecls.push(`\t\tso_eager = false,`);
   // A converted copy is generated before its source exists, so its tree decides, as for `so_eager`.
@@ -94,8 +138,12 @@ function managedComponent(state: ProjectState, def: ComponentDefinition, opts: G
         useImport(ctx, '{ activeItem }', `${RUNTIME_DIR}/util.js`);
         return `\tlet ${s.local} = $state(null);\n\tconst ${s.item} = $derived(activeItem(${itemListExpr(ctx, s)}, ${s.local}, ${js(s.schema.initial)}));\n`;
       }
-      const gone = ctx.widgets?.gates.get(name)?.map(({ value, gate }) => `(${s.local} === ${js(value)} && !(${conditionExpr(ctx, gate, false)}))`);
-      const shown = gone?.length ? `\tconst ${s.local}_shown = $derived(${gone.join(' || ')} ? ${js(s.schema.initial)} : ${s.local});\n` : '';
+      const gone = ctx.widgets?.gates
+        .get(name)
+        ?.map(({ value, gate }) => `(${s.local} === ${js(value)} && !(${conditionExpr(ctx, gate, false)}))`);
+      const shown = gone?.length
+        ? `\tconst ${s.local}_shown = $derived(${gone.join(' || ')} ? ${js(s.schema.initial)} : ${s.local});\n`
+        : '';
       return `\tlet ${s.local} = $state(${js(s.schema.initial)});\n${shown}`;
     })
     .join('');
@@ -119,6 +167,13 @@ export function generateStandaloneComponent(state: ProjectState, def: ComponentD
   const body = generateManagedComponent(state, def, { instrument: false }, entrance);
   // A category filter's hiding and print rules, and the decorative dividers' layout, come along, as the site's own
   // stylesheet has them only for designs.
-  const css = [emitRules(definitionRules(state, def, true)), repeatFilters(def).length ? filterCss(true) : '', drawsBand(def.tree) ? bandCss(true) : '', saysWhenEmpty(def.tree) ? listEmptyCss(true) : ''].filter(Boolean).join('\n');
+  const css = [
+    emitRules(definitionRules(state, def, true)),
+    repeatFilters(def).length ? filterCss(true) : '',
+    drawsBand(def.tree) ? bandCss(true) : '',
+    saysWhenEmpty(def.tree) ? listEmptyCss(true) : ''
+  ]
+    .filter(Boolean)
+    .join('\n');
   return css ? `${body}\n<style>\n${indentBlock(css)}\n</style>\n` : body;
 }

@@ -3,7 +3,15 @@ import { isHeadingLevel } from '../../lib/component-contract';
 import { type PropGroup } from '@shared/fields';
 
 /** Names the field it holds, so a search result can open the inspector at that field. Takes no space of its own. */
-function FieldSlot({ name, children, after }: { name: string; children: ReactNode; /** The first loose field after a block, which a rule sets apart from it. */ after?: boolean }) {
+function FieldSlot({
+  name,
+  children,
+  after
+}: {
+  name: string;
+  children: ReactNode;
+  /** The first loose field after a block, which a rule sets apart from it. */ after?: boolean;
+}) {
   return after ? (
     <div data-field={name} className="field-after-block">
       {children}
@@ -25,7 +33,8 @@ const ownRule = <T,>(g: PropGroup<T>) => !!g.title || titlesItself(g.items[0].sc
 const isBlock = <T,>(g: PropGroup<T>) => ownRule(g) || g.items[0].schema.type === 'list' || g.items[0].schema.type === 'table';
 
 /** A declared group holding one field that titles itself ("Media" around one picture) is drawn as that field alone. */
-const unwrap = <T,>(g: PropGroup<T>): PropGroup<T> => (g.title && !g.groups && g.items.length === 1 && titlesItself(g.items[0].schema.type) ? { items: g.items } : g);
+const unwrap = <T,>(g: PropGroup<T>): PropGroup<T> =>
+  g.title && !g.groups && g.items.length === 1 && titlesItself(g.items[0].schema.type) ? { items: g.items } : g;
 
 /**
  * Renders grouped fields. Every group is a block: its title over a rule, at the same left edge and width as a field
@@ -34,7 +43,13 @@ const unwrap = <T,>(g: PropGroup<T>): PropGroup<T> => (g.title && !g.groups && g
  * last; one right after a list or table stays with it (a table's "first column as row headings"), and a heading level,
  * which sets the page outline rather than anything above it, always stands apart.
  */
-export function FieldGroups<T>({ groups: given, render }: { groups: Array<PropGroup<T>>; render: (item: PropGroup<T>['items'][number]) => ReactNode }) {
+export function FieldGroups<T>({
+  groups: given,
+  render
+}: {
+  groups: Array<PropGroup<T>>;
+  render: (item: PropGroup<T>['items'][number]) => ReactNode;
+}) {
   const groups = given.map(unwrap);
   return (
     <div className="field-groups">
@@ -63,7 +78,11 @@ export function FieldGroups<T>({ groups: given, render }: { groups: Array<PropGr
             </fieldset>
           )
         ) : (
-          <FieldSlot key={g.items[0].key} name={g.items[0].key} after={gi > 0 && !ownRule(g) && (isBlock(g) || isHeadingLevel(g.items[0].schema) || ownRule(groups[gi - 1]))}>
+          <FieldSlot
+            key={g.items[0].key}
+            name={g.items[0].key}
+            after={gi > 0 && !ownRule(g) && (isBlock(g) || isHeadingLevel(g.items[0].schema) || ownRule(groups[gi - 1]))}
+          >
             {render(g.items[0])}
           </FieldSlot>
         )

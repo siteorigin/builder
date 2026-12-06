@@ -14,35 +14,46 @@ const frame = await createProject(win, { name: 'Artist profiles', parentDir: joi
 await win.evaluate(() => {
   window.__shownRevisions = [];
   window.addEventListener('message', (e) => {
-    if (e.data?.type === 'revisionApplied' && Number.isSafeInteger(e.data.payload?.revision)) window.__shownRevisions.push(e.data.payload.revision);
+    if (e.data?.type === 'revisionApplied' && Number.isSafeInteger(e.data.payload?.revision))
+      window.__shownRevisions.push(e.data.payload.revision);
   });
 });
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const undo = async () => {
   const r = await win.evaluate(() => window.builder.project.undo());
   assert.equal(r.ok, true);
-  await eventually(async () => assert.ok(await win.evaluate((at) => window.__shownRevisions.includes(at), r.revision), `the preview has applied Undo ${r.revision}`), 30000);
+  await eventually(
+    async () =>
+      assert.ok(await win.evaluate((at) => window.__shownRevisions.includes(at), r.revision), `the preview has applied Undo ${r.revision}`),
+    30000
+  );
   return r;
 };
 /** The newest change History holds (it trims old ones by size, so they are not counted). */
-const newest = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1) ?? null);
+const newest = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1) ?? null);
 const panel = win.locator('.side-panel-view:not([hidden])');
 const strip = panel.locator('.insert-where-next');
 const projectTile = (name) => panel.locator('.insert-tile.project', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
-const sectionTile = (name) => panel.locator('.insert-tile.section', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) }).first();
+const sectionTile = (name) =>
+  panel.locator('.insert-tile.section', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) }).first();
 const basicTile = (name) => panel.locator('.insert-tile.basic', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
 const dropLabel = win.locator('[data-testid="insert-drop-label"]');
 const dropLine = win.locator('[data-testid="insert-drop-line"]');
 const dropTarget = win.locator('[data-testid="insert-drop-target"]');
 const openInsert = async () => {
-  if (!(await panel.locator('.insert-group[data-group="basics"]').isVisible())) await win.getByRole('button', { name: 'Insert', exact: true }).click();
+  if (!(await panel.locator('.insert-group[data-group="basics"]').isVisible()))
+    await win.getByRole('button', { name: 'Insert', exact: true }).click();
   await panel.locator('.insert-group[data-group="basics"]').waitFor();
 };
 
@@ -98,7 +109,13 @@ const watchArrival = () =>
       if (!el || window.arrivalSeen) return;
       const r = el.getBoundingClientRect();
       const css = getComputedStyle(el);
-      window.arrivalSeen = { top: r.top, bottom: r.bottom, first: el === document.querySelector('.ov-selected'), animation: css.animationName, background: css.backgroundColor };
+      window.arrivalSeen = {
+        top: r.top,
+        bottom: r.bottom,
+        first: el === document.querySelector('.ov-selected'),
+        animation: css.animationName,
+        background: css.backgroundColor
+      };
     };
     window.arrivalWatch = new MutationObserver(watch);
     window.arrivalWatch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
@@ -123,7 +140,10 @@ const [{ nodeId: first }, { nodeId: second }] = await apply(
   ],
   'Insert sections'
 );
-const [{ nodeId: grid }] = await apply([{ type: 'node.insert', owner, parentId: first, slot: 'content', primitive: 'grid' }], 'Insert grid');
+const [{ nodeId: grid }] = await apply(
+  [{ type: 'node.insert', owner, parentId: first, slot: 'content', primitive: 'grid' }],
+  'Insert grid'
+);
 const [{ nodeId: stack }] = await apply([{ type: 'node.insert', owner, parentId: grid, primitive: 'stack' }], 'Insert stack');
 await apply(
   [
@@ -132,7 +152,10 @@ await apply(
   ],
   'Fill sections'
 );
-const [{ nodeId: card, definitionId: cardDef }] = await apply([{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Exhibitor card' }], 'Create Exhibitor card');
+const [{ nodeId: card, definitionId: cardDef }] = await apply(
+  [{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Exhibitor card' }],
+  'Create Exhibitor card'
+);
 assert.equal((await snapshot()).components[cardDef].insertAs, 'element', 'a card made inside a grid inserts as an element');
 await frame.locator('p', { hasText: 'Hall A, stand 12' }).first().waitFor();
 
@@ -140,7 +163,13 @@ step('with the card selected, its tile names the grid before the click, and inse
 await selectIn(frame.locator('p', { hasText: 'Hall A, stand 12' }).first(), /Exhibitor card/);
 await openInsert();
 await projectTile('Exhibitor card').hover();
-await eventually(async () => assert.match((await strip.innerText()).replace(/\s+/g, ' ').trim(), /^Exhibitor card (goes )?after Exhibitor card in Grid$/i, 'the strip names the grid the card goes into'));
+await eventually(async () =>
+  assert.match(
+    (await strip.innerText()).replace(/\s+/g, ' ').trim(),
+    /^Exhibitor card (goes )?after Exhibitor card in Grid$/i,
+    'the strip names the grid the card goes into'
+  )
+);
 assert.equal(await strip.locator('.tgt').innerText(), 'Exhibitor card in Grid', 'and shows it');
 const rootsBefore = (await home()).rootIds;
 const before = await newest();
@@ -160,14 +189,23 @@ await undo();
 await eventually(async () => assert.deepEqual((await home()).nodes[grid].children, [card], 'one Undo takes the second card away'));
 
 step('a component made from a whole section still goes after the section holding the selection');
-const [{ nodeId: band, definitionId: bandDef }] = await apply([{ type: 'component.createFromNode', owner, nodeId: second, name: 'Closing band' }], 'Create Closing band');
+const [{ nodeId: band, definitionId: bandDef }] = await apply(
+  [{ type: 'component.createFromNode', owner, nodeId: second, name: 'Closing band' }],
+  'Create Closing band'
+);
 assert.equal((await snapshot()).components[bandDef].insertAs, 'section');
 await selectIn(frame.locator('p', { hasText: 'Hall A, stand 12' }).first(), /Exhibitor card/);
 await openInsert();
 // Away from the tiles, the strip follows the one with keyboard focus.
 await win.mouse.move(5, 500);
 await projectTile('Closing band').focus();
-await eventually(async () => assert.match((await strip.innerText()).replace(/\s+/g, ' ').trim(), /^Closing band (goes )?after Section/i, 'the strip says it goes after the section'));
+await eventually(async () =>
+  assert.match(
+    (await strip.innerText()).replace(/\s+/g, ' ').trim(),
+    /^Closing band (goes )?after Section/i,
+    'the strip says it goes after the section'
+  )
+);
 await projectTile('Closing band').click();
 await eventually(async () => {
   const page = await home();
@@ -214,8 +252,16 @@ for (const [where, locator, fy, index, label] of [
   await eventually(async () => {
     const page = await home();
     assert.equal(page.rootIds.length, 3, `Gallery is added (${where})`);
-    assert.deepEqual(page.rootIds.filter((_, i) => i !== index), roots, `the other sections keep their order (${where})`);
-    assert.equal((await snapshot()).components[page.nodes[page.rootIds[index]].definitionId]?.name, 'Gallery', `Gallery is ${where} the sections`);
+    assert.deepEqual(
+      page.rootIds.filter((_, i) => i !== index),
+      roots,
+      `the other sections keep their order (${where})`
+    );
+    assert.equal(
+      (await snapshot()).components[page.nodes[page.rootIds[index]].definitionId]?.name,
+      'Gallery',
+      `Gallery is ${where} the sections`
+    );
   });
   assert.notEqual((await newest()).id, changes?.id);
   assert.equal((await newest()).label, 'Insert Gallery on Home', `one change (${where})`);
@@ -226,7 +272,9 @@ for (const [where, locator, fy, index, label] of [
   const undone = await undo();
   assert.equal(undone.ok, true);
   await eventually(async () => assert.deepEqual((await home()).rootIds, roots, `one Undo takes it away (${where})`));
-  await eventually(async () => assert.equal(await frame.locator(`[data-so-node="${insertedId}"]`).count(), 0, `the preview has also taken Gallery away (${where})`));
+  await eventually(async () =>
+    assert.equal(await frame.locator(`[data-so-node="${insertedId}"]`).count(), 0, `the preview has also taken Gallery away (${where})`)
+  );
 }
 
 step('a Paragraph drags between two cards in the grid');
@@ -236,7 +284,9 @@ await secondCard.waitFor();
 {
   const changes = await newest();
   await dragTo(basicTile('Paragraph'), secondCard, 0.15, 0.5);
-  await eventually(async () => assert.match(await dropLabel.innerText(), /Paragraph after Exhibitor card in Grid/, 'the label names the grid'));
+  await eventually(async () =>
+    assert.match(await dropLabel.innerText(), /Paragraph after Exhibitor card in Grid/, 'the label names the grid')
+  );
   assert.ok(await dropTarget.isVisible(), 'the grid is outlined');
   assert.ok(await dropLine.isVisible(), 'a line shows the gap between the cards');
   await win.screenshot({ path: join(SHOTS, 'insert-destination-drag-element.png') });
@@ -281,7 +331,9 @@ step('the Exhibitor card drags between the two cards, and a Paragraph between se
   // Just inside the first section's bottom edge: between the sections.
   const before = await home();
   await dragTo(basicTile('Paragraph'), firstBox, 0.5, 1, -3);
-  await eventually(async () => assert.match(await dropLabel.innerText(), /Paragraph in a new section after Section/, 'the label says a new section holds it'));
+  await eventually(async () =>
+    assert.match(await dropLabel.innerText(), /Paragraph in a new section after Section/, 'the label says a new section holds it')
+  );
   await win.mouse.up();
   await eventually(async () => {
     const page = await home();
@@ -319,7 +371,17 @@ const [{ nodeId: one }, { nodeId: two }] = await apply(
   'Fill row'
 );
 await apply([{ type: 'node.setStyle', owner, nodeId: one, scope: 'base', property: 'order', value: 1 }], 'Order');
-await eventually(async () => assert.ok(await win.evaluate((at) => window.__shownRevisions.includes(at), (await win.evaluate(() => window.builder.project.snapshot())).revision), 'the preview has applied the Order style'), 30000);
+await eventually(
+  async () =>
+    assert.ok(
+      await win.evaluate(
+        (at) => window.__shownRevisions.includes(at),
+        (await win.evaluate(() => window.builder.project.snapshot())).revision
+      ),
+      'the preview has applied the Order style'
+    ),
+  30000
+);
 const shownLast = frame.locator('p', { hasText: 'Shown second' }).first();
 await shownLast.waitFor();
 {
@@ -373,7 +435,10 @@ step('a Gallery inserted at the end of a tall page is scrolled to as the page mo
     const k = f.width / r.vw;
     return { top: f.y + r.y * k, bottom: f.y + (r.y + r.height) * k };
   };
-  const tall = await apply([0, 1, 2].map(() => ({ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' })), 'Insert tall sections');
+  const tall = await apply(
+    [0, 1, 2].map(() => ({ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' })),
+    'Insert tall sections'
+  );
   await apply(
     [
       ...tall.map(({ nodeId }) => ({ type: 'node.setStyle', owner, nodeId, scope: 'base', property: 'minHeight', value: '1000px' })),
@@ -382,7 +447,9 @@ step('a Gallery inserted at the end of a tall page is scrolled to as the page mo
     'Make them tall'
   );
   const lastTall = drawn(tall[2].nodeId);
-  await eventually(async () => assert.ok((await lastTall.evaluate((el) => el.getBoundingClientRect().height)) >= 1000, 'the sections are tall'));
+  await eventually(async () =>
+    assert.ok((await lastTall.evaluate((el) => el.getBoundingClientRect().height)) >= 1000, 'the sections are tall')
+  );
   // Text in the last section selected, so a section goes after that section, at the end; then the page back at its top.
   const farDown = frame.locator('p', { hasText: 'Far down the page' }).first();
   await farDown.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -413,7 +480,9 @@ step('a Gallery inserted at the end of a tall page is scrolled to as the page mo
     assert.ok(v.top >= 0 && v.top < v.height && v.bottom > 0, `Gallery shows in the frame (top ${v.top} of ${v.height})`);
   });
   // Selected and outlined where it shows, and the outline arrived with the cue there.
-  await eventually(async () => assert.match((await win.locator('.ov-chip .label').allInnerTexts()).join(' '), /Gallery/, 'Gallery is selected'));
+  await eventually(async () =>
+    assert.match((await win.locator('.ov-chip .label').allInnerTexts()).join(' '), /Gallery/, 'Gallery is selected')
+  );
   // Both measured afresh each time: the page may still be scrolling smoothly to it.
   await eventually(async () => {
     const at = await onScreen(gallery);
@@ -425,7 +494,10 @@ step('a Gallery inserted at the end of a tall page is scrolled to as the page mo
   // still be scrolling to it), never off-screen.
   assert.equal(seen.animation, 'ov-arrive', 'the cue is animated');
   const f = await win.locator('.frame-box iframe').boundingBox();
-  assert.ok(seen.top < f.y + f.height && seen.bottom > f.y, `the cue starts in view (${seen.top}-${seen.bottom} in ${f.y}-${f.y + f.height})`);
+  assert.ok(
+    seen.top < f.y + f.height && seen.bottom > f.y,
+    `the cue starts in view (${seen.top}-${seen.bottom} in ${f.y}-${f.y + f.height})`
+  );
   await win.screenshot({ path: join(SHOTS, 'insert-destination-arrival.png') });
   // It is brief.
   await eventually(async () => assert.equal(await win.locator('.ov-selected.arriving').count(), 0, 'the cue ends'), 4000);
@@ -460,7 +532,9 @@ step('a click on a tile names the page in History, and the confirmation’s Undo
   const confirmUndo = panel.locator('.insert-where.added .insert-undo');
   await confirmUndo.waitFor();
   await confirmUndo.click();
-  await eventually(async () => assert.deepEqual((await home()).rootIds, afterFirst, 'the confirmation’s Undo takes away the second, and only it'));
+  await eventually(async () =>
+    assert.deepEqual((await home()).rootIds, afterFirst, 'the confirmation’s Undo takes away the second, and only it')
+  );
   assert.equal((await newest()).id, first.id, 'the first insert stays applied');
 }
 

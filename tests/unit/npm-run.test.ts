@@ -15,7 +15,8 @@ let obeys: 'term' | 'kill' | 'never';
 function fake(): Fake {
   const c = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() }) as Fake;
   c.kill = vi.fn((sig?: NodeJS.Signals) => {
-    if (obeys === 'term' || (obeys === 'kill' && sig === 'SIGKILL')) queueMicrotask(() => (c.emit('exit', null, sig), c.emit('close', null, sig)));
+    if (obeys === 'term' || (obeys === 'kill' && sig === 'SIGKILL'))
+      queueMicrotask(() => (c.emit('exit', null, sig), c.emit('close', null, sig)));
     return true;
   });
   return c;
@@ -38,7 +39,16 @@ const spawn = vi.fn((command: string, args: string[], options: Record<string, un
 });
 
 const run = (extra: { signal?: AbortSignal; platform?: NodeJS.Platform; onLine?: (l: string) => void } = {}) =>
-  runNpmProcess({ execPath: '/node', args: ['npm-cli.js', 'ci'], cwd: '/project', env: {}, onLine: extra.onLine ?? (() => undefined), signal: extra.signal, platform: extra.platform ?? 'linux', spawn: spawn as unknown as SpawnFn });
+  runNpmProcess({
+    execPath: '/node',
+    args: ['npm-cli.js', 'ci'],
+    cwd: '/project',
+    env: {},
+    onLine: extra.onLine ?? (() => undefined),
+    signal: extra.signal,
+    platform: extra.platform ?? 'linux',
+    spawn: spawn as unknown as SpawnFn
+  });
 
 /** How a promise has settled so far, without waiting for it. */
 function state<T>(p: Promise<T>) {
@@ -84,7 +94,10 @@ describe('an npm run (#3835)', () => {
     child.stderr.emit('data', 'npm warn deprecated something@1.0.0\n');
     await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs / 2);
     // A failed attempt is no progress, but it is what the report says.
-    child.stderr.emit('data', 'npm http fetch GET https://registry.example/a.tgz?X-Amz-Signature=secret attempt 1 failed with ECONNRESET\n');
+    child.stderr.emit(
+      'data',
+      'npm http fetch GET https://registry.example/a.tgz?X-Amz-Signature=secret attempt 1 failed with ECONNRESET\n'
+    );
     await vi.advanceTimersByTimeAsync(NPM_LIMITS.stallMs / 2 - 1);
     expect(killGroup).not.toHaveBeenCalled();
     // npm ignores the polite request: it is forced, then no longer waited for.
@@ -93,12 +106,17 @@ describe('an npm run (#3835)', () => {
     await vi.advanceTimersByTimeAsync(NPM_LIMITS.graceMs - 1);
     expect(killGroup.mock.calls).toEqual([[-4242, 'SIGTERM']]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(killGroup.mock.calls).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGKILL']]);
+    expect(killGroup.mock.calls).toEqual([
+      [-4242, 'SIGTERM'],
+      [-4242, 'SIGKILL']
+    ]);
     expect(s.done).toBe(false);
     await vi.advanceTimersByTimeAsync(NPM_LIMITS.graceMs);
     expect(s.done).toBe(true);
     expect(s.error?.code).toBe(NPM_STALLED);
-    expect(s.error?.message).toBe('npm made no progress for 6 minutes, so it was stopped. Its last output: npm warn deprecated something@1.0.0 npm http fetch GET https://registry.example/a.tgz attempt 1 failed with ECONNRESET');
+    expect(s.error?.message).toBe(
+      'npm made no progress for 6 minutes, so it was stopped. Its last output: npm warn deprecated something@1.0.0 npm http fetch GET https://registry.example/a.tgz attempt 1 failed with ECONNRESET'
+    );
   });
 
   it('counts each answered request as progress, never a failed one, and never passes request lines on', async () => {
@@ -210,7 +228,10 @@ describe('an npm run (#3835)', () => {
 
   it('tells an ordinary failure by what npm said of it, never by a retry before it', async () => {
     const p = run();
-    child.stderr.emit('data', 'npm http fetch GET https://registry.npmjs.org/a attempt 1 failed with ECONNRESET\nnpm error code ENOSPC\nnpm error nospc no space left on device\n');
+    child.stderr.emit(
+      'data',
+      'npm http fetch GET https://registry.npmjs.org/a attempt 1 failed with ECONNRESET\nnpm error code ENOSPC\nnpm error nospc no space left on device\n'
+    );
     child.emit('close', 1);
     const e = (await p.catch((x) => x)) as NpmError;
     expect(e.code).toBe('ENOSPC');

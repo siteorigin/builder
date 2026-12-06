@@ -13,23 +13,34 @@ const frame = await createProject(win, { name: 'Nested Studio', parentDir: join(
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 // The project records a change's History step just after its documents, so a read can see the one before the other.
-const history = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
+const history = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
 /** The newest History entry, applied or not. */
-const newest = () => win.evaluate(async () => (({ label, applied }) => ({ label, applied }))((await window.builder.project.snapshot()).history.entries.at(-1)));
+const newest = () =>
+  win.evaluate(async () =>
+    (({ label, applied }) => ({ label, applied }))((await window.builder.project.snapshot()).history.entries.at(-1))
+  );
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const menu = win.getByRole('menu');
 const row = (id) => win.locator(`.layers-tree [data-node="${id}"]`);
-const selected = () => win.locator('.layers-tree [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.node));
+const selected = () =>
+  win.locator('.layers-tree [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.node));
 const question = win.getByRole('dialog', { name: 'Delete “Split”?' });
 /** The notice saying exactly `text`. */
 const toastFor = (text) => win.locator('.toast').filter({ has: win.getByText(text, { exact: true }) });
 /** Every value with its keys in order, so two reads of the same project compare equal however it lists them. */
-const canonical = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
+const canonical = (v) =>
+  JSON.stringify(v, (_, x) =>
+    x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x
+  );
 
 step('a Split holding a heading, a configured Card and a Stack, in a Section between two paragraphs, and an empty Section');
 const pageId = (await snapshot()).site.homePageId;
@@ -48,16 +59,38 @@ await apply(
     { type: 'component.setSlot', definitionId: split, slot: 'right', label: 'Right' },
     { type: 'node.insert', owner: { kind: 'component', id: split }, parentId: made.rootNodeId, primitive: 'slot', bind: 'left' },
     { type: 'node.insert', owner: { kind: 'component', id: split }, parentId: made.rootNodeId, primitive: 'slot', bind: 'right' },
-    { type: 'node.insert', owner: { kind: 'component', id: card.definitionId }, parentId: card.rootNodeId, primitive: 'heading', text: 'Card title' }
+    {
+      type: 'node.insert',
+      owner: { kind: 'component', id: card.definitionId },
+      parentId: card.rootNodeId,
+      primitive: 'heading',
+      text: 'Card title'
+    }
   ],
   'Design the components'
 );
 await apply(
   [
     { type: 'node.insert', newNodeId: 'n_section', owner, componentId: 'layout.section' },
-    { type: 'node.insert', newNodeId: 'n_before', owner, parentId: 'n_section', slot: 'content', primitive: 'paragraph', text: 'Before the split' },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_before',
+      owner,
+      parentId: 'n_section',
+      slot: 'content',
+      primitive: 'paragraph',
+      text: 'Before the split'
+    },
     { type: 'node.insert', newNodeId: 'n_split', owner, parentId: 'n_section', slot: 'content', definitionId: split },
-    { type: 'node.insert', newNodeId: 'n_after', owner, parentId: 'n_section', slot: 'content', primitive: 'paragraph', text: 'After the split' },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_after',
+      owner,
+      parentId: 'n_section',
+      slot: 'content',
+      primitive: 'paragraph',
+      text: 'After the split'
+    },
     { type: 'node.insert', newNodeId: 'n_heading', owner, parentId: 'n_split', slot: 'left', primitive: 'heading', text: 'Our story' },
     { type: 'node.insert', newNodeId: 'n_card', owner, parentId: 'n_split', slot: 'left', definitionId: card.definitionId },
     { type: 'node.setStyle', owner, nodeId: 'n_card', scope: 'base', property: 'background', value: '#e8f0ff' },
@@ -74,7 +107,8 @@ const content = async () => (await snapshot()).pages[pageId].nodes.n_section.slo
 const before = await page();
 const libraryBefore = await library();
 
-if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Layers"]').click();
 /** Select the Split in Layers, opening its Section's branch first, with the keyboard on its row. */
 const pickSplit = async () => {
   await row('n_section').waitFor();
@@ -99,7 +133,8 @@ await question.getByText('It holds 3 items. Delete them with it, or keep them wh
 await question.getByText('Delete all removes it and everything inside it, including a placed component with its own content.').waitFor();
 await question.getByText('Remove wrapper & keep content puts those 3 items in its place.').waitFor();
 await question.getByText('Reusable component definitions stay in the library.').waitFor();
-for (const name of ['Cancel', 'Delete all', 'Remove wrapper & keep content']) await question.getByRole('button', { name, exact: true }).waitFor();
+for (const name of ['Cancel', 'Delete all', 'Remove wrapper & keep content'])
+  await question.getByRole('button', { name, exact: true }).waitFor();
 const cancel = question.getByRole('button', { name: 'Cancel', exact: true });
 await eventually(async () => assert.ok(await cancel.evaluate((b) => b === document.activeElement), 'the safe choice has the focus'));
 await win.screenshot({ path: join(SHOTS, 'delete-nested-question.png') });
@@ -139,7 +174,9 @@ applied = await history();
 await row('n_split').click({ button: 'right' });
 await menu.getByRole('menuitem', { name: /^Delete/ }).click();
 await question.getByRole('button', { name: 'Remove wrapper & keep content', exact: true }).click();
-await eventually(async () => assert.deepEqual(await content(), ['n_before', 'n_heading', 'n_card', 'n_stack', 'n_after'], 'its content takes its place, in order'));
+await eventually(async () =>
+  assert.deepEqual(await content(), ['n_before', 'n_heading', 'n_card', 'n_stack', 'n_after'], 'its content takes its place, in order')
+);
 await toastFor('Removed Split and kept 3 items').hover();
 const kept = (await snapshot()).pages[pageId].nodes;
 assert.equal(kept.n_split, undefined, 'the Split itself is gone');

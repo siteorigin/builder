@@ -125,7 +125,12 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
   const pages = pageChoices(state);
   add(
     'Pages',
-    pages.map((p) => ({ key: `page:${p.id}`, label: text(p.title, 'Untitled page'), detail: p.address, mention: { kind: 'page', pageId: p.id, label: text(p.title, 'Untitled page') } }))
+    pages.map((p) => ({
+      key: `page:${p.id}`,
+      label: text(p.title, 'Untitled page'),
+      detail: p.address,
+      mention: { kind: 'page', pageId: p.id, label: text(p.title, 'Untitled page') }
+    }))
   );
 
   // The page shown first, then those the message names, each once.
@@ -140,7 +145,12 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
       return roots.map((nodeId, i) => {
         const node = page.nodes[nodeId];
         const label = text(displayName(state, node), 'Section');
-        return { key: `section:${pageId}/${nodeId}`, label, detail: `${title} · section ${i + 1} of ${roots.length}`, mention: { kind: 'section', pageId, nodeId, label } };
+        return {
+          key: `section:${pageId}/${nodeId}`,
+          label,
+          detail: `${title} · section ${i + 1} of ${roots.length}`,
+          mention: { kind: 'section', pageId, nodeId, label }
+        };
       });
     })
   );
@@ -149,9 +159,14 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
     'Components',
     withTwinIds(
       Object.values(state.components)
-      .filter((d) => d && d.owner === 'project')
-      .sort((a, b) => text(a.name, '').localeCompare(text(b.name, '')))
-      .map((d) => ({ key: `component:${d.id}`, label: text(d.name, 'Untitled component'), detail: d.kind === 'code' ? 'Code component' : 'Component', mention: { kind: 'component', definitionId: d.id, label: text(d.name, 'Untitled component') } })),
+        .filter((d) => d && d.owner === 'project')
+        .sort((a, b) => text(a.name, '').localeCompare(text(b.name, '')))
+        .map((d) => ({
+          key: `component:${d.id}`,
+          label: text(d.name, 'Untitled component'),
+          detail: d.kind === 'code' ? 'Code component' : 'Component',
+          mention: { kind: 'component', definitionId: d.id, label: text(d.name, 'Untitled component') }
+        })),
       'definitionId'
     )
   );
@@ -162,7 +177,12 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
     collections.map(([id, c]) => {
       const count = Object.keys(c.entries).length;
       const name = text(c.settings.name, id);
-      return { key: `collection:${id}`, label: name, detail: `${count} ${count === 1 ? 'entry' : 'entries'}`, mention: { kind: 'collection', collectionId: id, label: name } };
+      return {
+        key: `collection:${id}`,
+        label: name,
+        detail: `${count} ${count === 1 ? 'entry' : 'entries'}`,
+        mention: { kind: 'collection', collectionId: id, label: name }
+      };
     })
   );
   add(
@@ -174,19 +194,34 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
         .map((e) => {
           const label = text(e.title, 'Untitled');
           const route = entryRoute(c, e);
-          return { key: `entry:${id}/${e.id}`, label, detail: route ? `${name} · ${route}` : name, mention: { kind: 'entry', collectionId: id, entryId: e.id, label } };
+          return {
+            key: `entry:${id}/${e.id}`,
+            label,
+            detail: route ? `${name} · ${route}` : name,
+            mention: { kind: 'entry', collectionId: id, entryId: e.id, label }
+          };
         });
     })
   );
 
   add(
     'Images and documents',
-    withTwinIds(Object.values(state.assets?.assets ?? {}).flatMap((a) => {
-      const ref = attachableRef(a);
-      // A font file can be attached to a message (#2021), but it is never something to name in one.
-      if (!ref || ref.kind === 'font') return [];
-      return [{ key: `asset:${ref.assetId}`, label: ref.name, detail: ref.kind === 'document' ? (ref.format ?? 'Document') : 'Image', mention: { kind: 'asset', assetId: ref.assetId, label: ref.name } as ChatMention }];
-    }), 'assetId')
+    withTwinIds(
+      Object.values(state.assets?.assets ?? {}).flatMap((a) => {
+        const ref = attachableRef(a);
+        // A font file can be attached to a message (#2021), but it is never something to name in one.
+        if (!ref || ref.kind === 'font') return [];
+        return [
+          {
+            key: `asset:${ref.assetId}`,
+            label: ref.name,
+            detail: ref.kind === 'document' ? (ref.format ?? 'Document') : 'Image',
+            mention: { kind: 'asset', assetId: ref.assetId, label: ref.name } as ChatMention
+          }
+        ];
+      }),
+      'assetId'
+    )
   );
 
   const out: MentionOption[] = [];

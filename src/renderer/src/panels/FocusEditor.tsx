@@ -3,7 +3,18 @@ import { Crosshair, Monitor, Smartphone, Tablet } from 'lucide-react';
 import type { ResponsiveScope, ResponsiveStyles, StyleScope, StyleValue } from '@shared/types';
 import { isContainerScope } from '@shared/types';
 import { CONTAINER_SCOPE_LABEL } from '@shared/styles';
-import { FOCUS_CENTER, FocusCommits, coverCrop, cropAxis, describeFocus, focusFromPoint, formatFocus, parseFocus, sameFocus, type FocalPoint } from '@shared/focus';
+import {
+  FOCUS_CENTER,
+  FocusCommits,
+  coverCrop,
+  cropAxis,
+  describeFocus,
+  focusFromPoint,
+  formatFocus,
+  parseFocus,
+  sameFocus,
+  type FocalPoint
+} from '@shared/focus';
 import { DraftInput, type DraftHandle } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { useStore } from '../store';
@@ -137,7 +148,10 @@ export function FocusEditor({
   // Set while Enter is committing a coordinate, so only Enter (never a click elsewhere) brings focus back to it.
   const entered = useRef<'x' | 'y' | null>(null);
   // Each field's handle, so an arrow key puts its step in the field and saves it as typing it would.
-  const handles: Record<'x' | 'y', RefObject<DraftHandle | null>> = { x: useRef<DraftHandle | null>(null), y: useRef<DraftHandle | null>(null) };
+  const handles: Record<'x' | 'y', RefObject<DraftHandle | null>> = {
+    x: useRef<DraftHandle | null>(null),
+    y: useRef<DraftHandle | null>(null)
+  };
   // Escape cancels a drag: the pad never has focus, so it listens on the window for the drag's lifetime.
   const escape = useRef<((e: KeyboardEvent) => void) | null>(null);
   const stopEscape = () => {
@@ -155,7 +169,8 @@ export function FocusEditor({
   storedRef.current = stored;
   const revisionRef = useRef(revision);
   revisionRef.current = revision;
-  const newCommits = (t: string) => new FocusCommits(() => (targetRef.current === t ? { point: storedRef.current, revision: revisionRef.current } : null));
+  const newCommits = (t: string) =>
+    new FocusCommits(() => (targetRef.current === t ? { point: storedRef.current, revision: revisionRef.current } : null));
   const commits = useRef<FocusCommits | null>(null);
   const target = `${scope}|${src ?? ''}|${label}`;
   const targetRef = useRef(target);
@@ -178,7 +193,8 @@ export function FocusEditor({
   const point = draft ?? latest;
   // Only a picture that is really showing can be cropped here.
   const showing = !!image && !!src && failed !== src && !image.missing;
-  const cropped = showing && !unreached && fit !== 'contain' && ratio !== null && sourceRatio !== null ? cropAxis(sourceRatio, ratio) : null;
+  const cropped =
+    showing && !unreached && fit !== 'contain' && ratio !== null && sourceRatio !== null ? cropAxis(sourceRatio, ratio) : null;
   const crop = cropped && sourceRatio !== null && ratio !== null ? coverCrop(sourceRatio, ratio, point) : null;
   // Choosing a ratio, fit or size that starts a crop grows the editor from a small reference into the full picture:
   // bring it into view if it grew past the panel's edge. Not when another element is selected or its picture loads.
@@ -302,7 +318,11 @@ export function FocusEditor({
   // A container width applies in a container that wide at every size, so its crop is the previewed size's there.
   const range = isContainerScope(scope) ? scope : undefined;
   const rangeName = range ? CONTAINER_SCOPE_LABEL[range] : undefined;
-  const where = rangeName ? `In a ${rangeName.toLowerCase()}` : scope === 'base' && previewed ? `In the ${sizeName} preview` : `On ${sizeName}`;
+  const where = rangeName
+    ? `In a ${rangeName.toLowerCase()}`
+    : scope === 'base' && previewed
+      ? `In the ${sizeName} preview`
+      : `On ${sizeName}`;
   const ratioPct = crop ? Math.round((cropped === 'y' ? crop.h : crop.w) * 100) : 0;
 
   let caption: string;
@@ -331,11 +351,14 @@ export function FocusEditor({
       : previewed
         ? 'The crop shows here once the preview has drawn this picture.'
         : `The crop shows here while the preview is at ${sizeName} size.`;
-  else if (!cropped && uncertain) caption = `${where}, its height is set, so the site may crop it. Choose an aspect ratio to see and control the crop.`;
-  else if (!cropped && ratio !== null) caption = `${where}, the aspect ratio matches the picture, so the whole picture shows. Choose a different one to crop it.`;
+  else if (!cropped && uncertain)
+    caption = `${where}, its height is set, so the site may crop it. Choose an aspect ratio to see and control the crop.`;
+  else if (!cropped && ratio !== null)
+    caption = `${where}, the aspect ratio matches the picture, so the whole picture shows. Choose a different one to crop it.`;
   else if (!cropped) caption = `${where}, the whole picture shows. Choose an aspect ratio to crop it.`;
   // Which way the crop can move, so it is clear which of Across and Down changes it here.
-  else caption = `${where}, ${ratioPct}% of the picture’s ${cropped === 'y' ? 'height shows, so Down moves the crop' : 'width shows, so Across moves the crop'}.`;
+  else
+    caption = `${where}, ${ratioPct}% of the picture’s ${cropped === 'y' ? 'height shows, so Down moves the crop' : 'width shows, so Across moves the crop'}.`;
   // Under All sizes, a previewed size that keeps its own focus is why another size's crop is shown.
   if (caption && scope === 'base' && !previewed && !unreached && !image?.missing) caption += ' The size in the preview keeps its own.';
   if (caption && custom) caption += ' Custom CSS also sets the crop, so the site may differ.';
@@ -364,7 +387,8 @@ export function FocusEditor({
       )}
     </p>
   );
-  const described = (axis: 'x' | 'y') => [caption ? captionId : '', hintId, bad[axis] !== undefined ? `${errorId}-${axis}` : ''].filter(Boolean).join(' ');
+  const described = (axis: 'x' | 'y') =>
+    [caption ? captionId : '', hintId, bad[axis] !== undefined ? `${errorId}-${axis}` : ''].filter(Boolean).join(' ');
   // Set at this size (or being placed): a solid point. Shown through from elsewhere, or the default: a hollow one.
   const markSet = setHere || !!live;
   const stage = showing && (
@@ -395,8 +419,21 @@ export function FocusEditor({
           />
           {/* What stays in view, in full colour over the dimmed picture. */}
           {crop && (
-            <div className="focus-window" style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}>
-              <img src={src} alt="" draggable={false} style={{ left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%`, width: `${100 / crop.w}%`, height: `${100 / crop.h}%` }} />
+            <div
+              className="focus-window"
+              style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
+            >
+              <img
+                src={src}
+                alt=""
+                draggable={false}
+                style={{
+                  left: `${(-crop.x / crop.w) * 100}%`,
+                  top: `${(-crop.y / crop.h) * 100}%`,
+                  width: `${100 / crop.w}%`,
+                  height: `${100 / crop.h}%`
+                }}
+              />
             </div>
           )}
         </div>
@@ -413,7 +450,15 @@ export function FocusEditor({
         entered.current = e.key === 'Enter' ? axis : null;
         // Up and Down step the percentage, as the crop's and a colour's arrow keys do: Shift for ten.
         const input = e.target;
-        if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && input instanceof HTMLInputElement && !input.readOnly) {
+        if (
+          (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          !e.nativeEvent.isComposing &&
+          input instanceof HTMLInputElement &&
+          !input.readOnly
+        ) {
           e.preventDefault();
           const from = readPercent(input.value) ?? point[axis];
           const next = stepPercent(input.value, point[axis], (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
@@ -463,28 +508,37 @@ export function FocusEditor({
       {/* With no picture and no point set here, there is nothing to place yet: the caption says so, and the fields wait
           for a picture (a keyword can still be chosen in the row's menu). */}
       {(!!src || value !== undefined) && (
-      <div ref={fields} className="focus-fields" role="group" aria-label={`${label} as percentages`}>
-        {!crop && (
-          <span className="focus-saved" id={hintId}>
-            {unreached ? (
-              <>
-                A size uses this point once its own <strong>{label.toLowerCase()}</strong> is reset.
-              </>
-            ) : (
-              <>
-                If cropped, this point stays in view {setWord} <strong>{scopeName}</strong>.
-              </>
-            )}
-          </span>
-        )}
-        {field('x', 'Across', 'across, percent from the left')}
-        {field('y', 'Down', 'down, percent from the top')}
-        <Tooltip label="Center" state={`Puts the center of the picture in the middle${scope === 'base' ? '' : rangeName ? ` for ${rangeName}` : ` on ${sizeName}`}`}>
-          <button type="button" className="btn btn-sm focus-center" aria-label="Center" disabled={isCenter} onClick={() => commit(() => formatFocus(FOCUS_CENTER))}>
-            <Crosshair aria-hidden="true" />
-          </button>
-        </Tooltip>
-      </div>
+        <div ref={fields} className="focus-fields" role="group" aria-label={`${label} as percentages`}>
+          {!crop && (
+            <span className="focus-saved" id={hintId}>
+              {unreached ? (
+                <>
+                  A size uses this point once its own <strong>{label.toLowerCase()}</strong> is reset.
+                </>
+              ) : (
+                <>
+                  If cropped, this point stays in view {setWord} <strong>{scopeName}</strong>.
+                </>
+              )}
+            </span>
+          )}
+          {field('x', 'Across', 'across, percent from the left')}
+          {field('y', 'Down', 'down, percent from the top')}
+          <Tooltip
+            label="Center"
+            state={`Puts the center of the picture in the middle${scope === 'base' ? '' : rangeName ? ` for ${rangeName}` : ` on ${sizeName}`}`}
+          >
+            <button
+              type="button"
+              className="btn btn-sm focus-center"
+              aria-label="Center"
+              disabled={isCenter}
+              onClick={() => commit(() => formatFocus(FOCUS_CENTER))}
+            >
+              <Crosshair aria-hidden="true" />
+            </button>
+          </Tooltip>
+        </div>
       )}
       {(['x', 'y'] as const).map((axis) => {
         const text = bad[axis];

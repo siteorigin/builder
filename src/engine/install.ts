@@ -1,4 +1,12 @@
-import { isBinding, type ComponentDefinition, type InstanceNode, type ListItem, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
+import {
+  isBinding,
+  type ComponentDefinition,
+  type InstanceNode,
+  type ListItem,
+  type OwnerRef,
+  type ProjectState,
+  type PropSchema
+} from '@shared/types';
 import { findTheme, getTheme } from '@catalogue/index';
 import { newId, stableHash } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
@@ -134,7 +142,11 @@ export function inheritsDefault(def: ComponentDefinition, prop: string, props: R
   return !isBinding(props[prop]);
 }
 
-export function makeInstance(def: ComponentDefinition, props: Record<string, unknown> = {}, variants?: string | Record<string, string>): InstanceNode {
+export function makeInstance(
+  def: ComponentDefinition,
+  props: Record<string, unknown> = {},
+  variants?: string | Record<string, string>
+): InstanceNode {
   const merged = { ...startingProps(def), ...clone(props) };
   const node: InstanceNode = {
     id: newId('n'),

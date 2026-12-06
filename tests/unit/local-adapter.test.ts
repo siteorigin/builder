@@ -2,7 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { contextOverflow, discoverLocalContext, LocalAdapter, listLocalModels, openLocalAdapter, testLocal, type LocalAdapterOptions, type LocalEndpoint } from '@agent/local';
+import {
+  contextOverflow,
+  discoverLocalContext,
+  LocalAdapter,
+  listLocalModels,
+  openLocalAdapter,
+  testLocal,
+  type LocalAdapterOptions,
+  type LocalEndpoint
+} from '@agent/local';
 import { envelopeSchema, parseEnvelope, partialStatus, signature } from '@agent/constrained';
 import { dropEnumTypes, findForbiddenShapes, inlineDefinitions, OPEN_VALUE_KEY, toStrictSchema } from '@agent/strict-schema';
 import { constrainedToolSets } from './fixtures/constrained-tools';
@@ -13,16 +22,44 @@ import { createStarterState } from '@catalogue/starters';
 import { P, prop } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
 import { fixComponentSource } from '@agent/fixer';
-import { checkLocalBaseURL, LOCAL_CONTEXT_MAX, LOCAL_CONTEXT_MIN, LOCAL_PRESETS, localContextWindow, localKeyProblem, parseContextSize } from '@shared/local';
+import {
+  checkLocalBaseURL,
+  LOCAL_CONTEXT_MAX,
+  LOCAL_CONTEXT_MIN,
+  LOCAL_PRESETS,
+  localContextWindow,
+  localKeyProblem,
+  parseContextSize
+} from '@shared/local';
 import type { CanonicalModelRequest, ModelEvent, ToolDefinition } from '@agent/types';
-import { closedPort, DONE, envelopeReply, MockOpenAIServer, renderStrictTemplate, sseChunk, textReply, toolCallReply } from './mock-openai-server';
+import {
+  closedPort,
+  DONE,
+  envelopeReply,
+  MockOpenAIServer,
+  renderStrictTemplate,
+  sseChunk,
+  textReply,
+  toolCallReply
+} from './mock-openai-server';
 
 const TOOLS: ToolDefinition[] = [
-  { name: 'read_page', description: 'Read a page', parameters: { type: 'object', properties: { pageId: { type: 'string' } }, required: ['pageId'] } },
+  {
+    name: 'read_page',
+    description: 'Read a page',
+    parameters: { type: 'object', properties: { pageId: { type: 'string' } }, required: ['pageId'] }
+  },
   { name: 'set_value', description: 'Set a value', parameters: { type: 'object', properties: { value: {} }, required: ['value'] } }
 ];
 
-const request = (over: Partial<CanonicalModelRequest> = {}): CanonicalModelRequest => ({ model: 'test-model', system: 'You edit websites.', items: [{ kind: 'user', text: 'Hello' }], tools: TOOLS, maxOutputTokens: 4000, ...over });
+const request = (over: Partial<CanonicalModelRequest> = {}): CanonicalModelRequest => ({
+  model: 'test-model',
+  system: 'You edit websites.',
+  items: [{ kind: 'user', text: 'Hello' }],
+  tools: TOOLS,
+  maxOutputTokens: 4000,
+  ...over
+});
 
 async function collect(stream: AsyncIterable<ModelEvent>): Promise<ModelEvent[]> {
   const out: ModelEvent[] = [];
@@ -39,9 +76,12 @@ beforeEach(async () => {
 });
 afterEach(() => server.stop());
 
-const adapter = (endpoint: Partial<LocalEndpoint> = {}, opts: LocalAdapterOptions = {}) => new LocalAdapter({ baseURL: server.baseURL, model: 'test-model', ...endpoint }, opts);
-const native = (opts: LocalAdapterOptions = {}, endpoint: Partial<LocalEndpoint> = {}) => adapter({ toolMode: 'native', ...endpoint }, opts);
-const run = (a: LocalAdapter, over: Partial<CanonicalModelRequest> = {}, signal = new AbortController().signal) => collect(a.streamTurn(request(over), signal));
+const adapter = (endpoint: Partial<LocalEndpoint> = {}, opts: LocalAdapterOptions = {}) =>
+  new LocalAdapter({ baseURL: server.baseURL, model: 'test-model', ...endpoint }, opts);
+const native = (opts: LocalAdapterOptions = {}, endpoint: Partial<LocalEndpoint> = {}) =>
+  adapter({ toolMode: 'native', ...endpoint }, opts);
+const run = (a: LocalAdapter, over: Partial<CanonicalModelRequest> = {}, signal = new AbortController().signal) =>
+  collect(a.streamTurn(request(over), signal));
 const posts = () => server.requests.filter((r) => r.method === 'POST');
 
 describe('streaming', () => {
@@ -64,7 +104,9 @@ describe('streaming', () => {
 
   it('reads frames split across chunks, CRLF line endings and multi-byte characters', async () => {
     const frame = (content: string) => `data: ${JSON.stringify(sseChunk({ content }))}\r\n\r\n`;
-    const bytes = Buffer.from(frame('héllo ') + frame('wörld 🌍') + `data: ${JSON.stringify(sseChunk({}, 'stop'))}\r\n\r\ndata: [DONE]\r\n\r\n`);
+    const bytes = Buffer.from(
+      frame('héllo ') + frame('wörld 🌍') + `data: ${JSON.stringify(sseChunk({}, 'stop'))}\r\n\r\ndata: [DONE]\r\n\r\n`
+    );
     const fetch = (async () =>
       new Response(
         new ReadableStream({
@@ -86,19 +128,27 @@ describe('streaming', () => {
   });
 
   it('reports the prompt tokens a server reused from the request before, when it says (#977)', async () => {
-    server.script(textReply('some', { usage: { prompt_tokens: 4000, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 3800 } } }));
+    server.script(
+      textReply('some', { usage: { prompt_tokens: 4000, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 3800 } } })
+    );
     expect(doneOf(await run(native(), { tools: [] })).usage).toEqual({ inputTokens: 4000, outputTokens: 3, cachedInputTokens: 3800 });
   });
 
   it('asks again after a garbled frame, which may have held part of a call', async () => {
-    server.script({ frames: [sseChunk({ content: 'Good' }), 'data: {not json\n\n', sseChunk({ content: ' reply' }), sseChunk({}, 'stop'), DONE] }, textReply('Whole reply'));
+    server.script(
+      { frames: [sseChunk({ content: 'Good' }), 'data: {not json\n\n', sseChunk({ content: ' reply' }), sseChunk({}, 'stop'), DONE] },
+      textReply('Whole reply')
+    );
     expect(doneOf(await run(native(), { tools: [] })).text).toBe('Whole reply');
     expect(posts()).toHaveLength(2);
   });
 
   it('reads CR-only line endings and a named error event', async () => {
     const frame = (v: unknown) => `data: ${JSON.stringify(v)}\r\r`;
-    server.script({ frames: [frame(sseChunk({ content: 'cr' })), frame(sseChunk({}, 'stop')), 'data: [DONE]\r\r'] }, { frames: [sseChunk({ content: 'x' }), sseChunk({}, 'stop'), 'event: error\ndata: {"message":"slot crashed"}\n\n', DONE] });
+    server.script(
+      { frames: [frame(sseChunk({ content: 'cr' })), frame(sseChunk({}, 'stop')), 'data: [DONE]\r\r'] },
+      { frames: [sseChunk({ content: 'x' }), sseChunk({}, 'stop'), 'event: error\ndata: {"message":"slot crashed"}\n\n', DONE] }
+    );
     expect(doneOf(await run(native(), { tools: [] })).text).toBe('cr');
     const events = await run(native(), { tools: [] });
     expect(doneOf(events)).toBeUndefined();
@@ -118,14 +168,22 @@ describe('streaming', () => {
   });
 
   it('rejects reasoning or an empty finish reason after the reply ended', async () => {
-    server.script({ frames: [sseChunk({ content: 'x' }), sseChunk({}, 'stop'), sseChunk({ reasoning_content: 'more' }), DONE] }, { frames: [sseChunk({ content: 'x' }), sseChunk({}, 'stop'), sseChunk({}, ''), DONE] });
+    server.script(
+      { frames: [sseChunk({ content: 'x' }), sseChunk({}, 'stop'), sseChunk({ reasoning_content: 'more' }), DONE] },
+      { frames: [sseChunk({ content: 'x' }), sseChunk({}, 'stop'), sseChunk({}, ''), DONE] }
+    );
     expect(doneOf(await run(native(), { tools: [] }))).toBeUndefined();
     expect(doneOf(await run(native(), { tools: [] }))).toBeUndefined();
   });
 
   it('never treats a reply without a recognized finish as complete', async () => {
     const call = sseChunk({ tool_calls: [{ index: 0, id: 'a', function: { name: 'read_page', arguments: '{"pageId":"p"}' } }] });
-    server.script({ frames: [call, DONE] }, { frames: [call, sseChunk({}, 'error'), DONE] }, { frames: [call, sseChunk({}, 'stop'), sseChunk({}, 'length'), DONE] }, { frames: [call, sseChunk({}, 'stop'), sseChunk({ content: 'more' }), DONE] });
+    server.script(
+      { frames: [call, DONE] },
+      { frames: [call, sseChunk({}, 'error'), DONE] },
+      { frames: [call, sseChunk({}, 'stop'), sseChunk({}, 'length'), DONE] },
+      { frames: [call, sseChunk({}, 'stop'), sseChunk({ content: 'more' }), DONE] }
+    );
     for (let i = 0; i < 4; i++) {
       const events = await run(native());
       expect(doneOf(events), `case ${i}`).toBeUndefined();
@@ -135,7 +193,7 @@ describe('streaming', () => {
 
   it('does not let empty fragments keep a stalled turn alive', async () => {
     const empty = sseChunk({ tool_calls: [{}] });
-    server.script({ frames: [sseChunk({ content: 'x' }), empty, empty, empty, empty] , keepOpen: true });
+    server.script({ frames: [sseChunk({ content: 'x' }), empty, empty, empty, empty], keepOpen: true });
     const a = native({ firstTokenTimeoutMs: 2000, idleTimeoutMs: 60 });
     expect(errorOf(await run(a, { tools: [] })).message).toMatch(/stopped responding/);
   });
@@ -161,8 +219,11 @@ describe('streaming', () => {
   });
 
   it('times out a stalled stream on a transport that ignores the signal', async () => {
-    const stalled = (async () => new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'text/event-stream' } })) as typeof globalThis.fetch;
-    expect(errorOf(await run(native({ fetch: stalled, firstTokenTimeoutMs: 40 }), { tools: [] })).message).toMatch(/did not start responding/);
+    const stalled = (async () =>
+      new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'text/event-stream' } })) as typeof globalThis.fetch;
+    expect(errorOf(await run(native({ fetch: stalled, firstTokenTimeoutMs: 40 }), { tools: [] })).message).toMatch(
+      /did not start responding/
+    );
   });
 
   it('completes when a server never closes the stream after the finish reason', async () => {
@@ -184,7 +245,7 @@ describe('streaming', () => {
     expect(doneOf(events).text).toBe('Hello there.');
   });
 
-  it('holds a reasoning model\'s text until its reply ends when no think block closes, then gives it whole', async () => {
+  it("holds a reasoning model's text until its reply ends when no think block closes, then gives it whole", async () => {
     server.script(textReply('Hello there.', { size: 3 }));
     const events = await run(native(), { tools: [], model: 'Qwen3-4B-Q4_K_M.gguf' });
     expect(textOf(events)).toBe('');
@@ -223,7 +284,10 @@ describe('native tool calls', () => {
   });
 
   it('never reuses a server tool call ID, which the session would treat as a replayed edit', async () => {
-    server.script(toolCallReply('read_page', { pageId: 'a' }, { id: 'call_0' }), toolCallReply('read_page', { pageId: 'b' }, { id: 'call_0' }));
+    server.script(
+      toolCallReply('read_page', { pageId: 'a' }, { id: 'call_0' }),
+      toolCallReply('read_page', { pageId: 'b' }, { id: 'call_0' })
+    );
     const a = native();
     const first = doneOf(await run(a)).toolCalls[0].id;
     const second = doneOf(await run(a)).toolCalls[0].id;
@@ -265,7 +329,12 @@ describe('native tool calls', () => {
   it('keeps calls apart when a server reuses one ID across indexes', async () => {
     server.script({
       frames: [
-        sseChunk({ tool_calls: [{ index: 0, id: 'call_0', function: { name: 'read_page', arguments: '{"pageId":"a"}' } }, { index: 1, id: 'call_0', function: { name: 'read_page', arguments: '{"pageId":"b"}' } }] }),
+        sseChunk({
+          tool_calls: [
+            { index: 0, id: 'call_0', function: { name: 'read_page', arguments: '{"pageId":"a"}' } },
+            { index: 1, id: 'call_0', function: { name: 'read_page', arguments: '{"pageId":"b"}' } }
+          ]
+        }),
         sseChunk({}, 'tool_calls'),
         DONE
       ]
@@ -278,7 +347,12 @@ describe('native tool calls', () => {
       frames: [
         sseChunk({ tool_calls: [{ index: 0, id: 'a', function: { name: 'read_page', arguments: '{"pageId":' } }] }),
         sseChunk({ tool_calls: [{ index: 0, id: 'b', function: { name: 'read_page', arguments: '{"pageId":' } }] }),
-        sseChunk({ tool_calls: [{ index: 0, function: { arguments: '"one"}' } }, { index: 0, id: 'b', function: { arguments: '"two"}' } }] }),
+        sseChunk({
+          tool_calls: [
+            { index: 0, function: { arguments: '"one"}' } },
+            { index: 0, id: 'b', function: { arguments: '"two"}' } }
+          ]
+        }),
         sseChunk({}, 'tool_calls'),
         DONE
       ]
@@ -298,7 +372,11 @@ describe('native tool calls', () => {
       const unbridged = [
         { role: 'system', content: 'You edit websites.' },
         { role: 'user', content: 'Read both pages' },
-        { role: 'assistant', content: '', tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } }))
+        },
         { role: 'tool', tool_call_id: 'aaaaaaaa1', content: '{"page":"one"}' },
         { role: 'tool', tool_call_id: 'aaaaaaaa2', content: '{"page":"two"}' },
         { role: 'user', content: NOTE }
@@ -389,8 +467,22 @@ describe('native tool calls', () => {
 
   it.each([
     ['a nameless call', [{ index: 0, id: 'a', function: { arguments: '{}' } }]],
-    ['a conflicting name', [{ index: 0, id: 'a', function: { name: 'read_page', arguments: '{' } }, null, { index: 0, id: 'a', function: { name: 'set_value', arguments: '}' } }]],
-    ['mixed argument encodings', [{ index: 0, id: 'a', function: { name: 'read_page', arguments: '{"x"' } }, null, { index: 0, id: 'a', function: { arguments: { value: 1 } } }]]
+    [
+      'a conflicting name',
+      [
+        { index: 0, id: 'a', function: { name: 'read_page', arguments: '{' } },
+        null,
+        { index: 0, id: 'a', function: { name: 'set_value', arguments: '}' } }
+      ]
+    ],
+    [
+      'mixed argument encodings',
+      [
+        { index: 0, id: 'a', function: { name: 'read_page', arguments: '{"x"' } },
+        null,
+        { index: 0, id: 'a', function: { arguments: { value: 1 } } }
+      ]
+    ]
   ])('asks again instead of running %s', async (_label, fragments) => {
     const frames = fragments.filter(Boolean).map((f) => sseChunk({ tool_calls: [f] }));
     server.script({ frames: [...frames, sseChunk({}, 'tool_calls'), DONE] }, textReply('Recovered.'));
@@ -409,7 +501,13 @@ describe('native tool calls', () => {
     const a = native();
     const done = doneOf(await run(a));
     expect(done.toolCalls[0].arguments).toBe('{"pageId": "unterminated');
-    await run(a, { items: [{ kind: 'user', text: 'Hi' }, { kind: 'assistant', text: '', toolCalls: done.toolCalls }, { kind: 'tool_result', callId: done.toolCalls[0].id, name: 'read_page', content: '{"error":"bad"}', isError: true }] });
+    await run(a, {
+      items: [
+        { kind: 'user', text: 'Hi' },
+        { kind: 'assistant', text: '', toolCalls: done.toolCalls },
+        { kind: 'tool_result', callId: done.toolCalls[0].id, name: 'read_page', content: '{"error":"bad"}', isError: true }
+      ]
+    });
     const replayed = posts()[1].body.messages[2];
     expect(replayed.tool_calls[0].function.arguments).toBe('{}');
     expect(posts()[1].body.messages[3]).toMatchObject({ role: 'tool', tool_call_id: done.toolCalls[0].id, name: 'read_page' });
@@ -434,11 +532,20 @@ describe('failures', () => {
     const slow = createServer((_req, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       res.write(`data: ${JSON.stringify(sseChunk({ role: 'assistant' }))}\n\n`);
-      setTimeout(() => res.end(`data: ${JSON.stringify(sseChunk({ content: 'late' }))}\n\ndata: ${JSON.stringify(sseChunk({}, 'stop'))}\n\ndata: [DONE]\n\n`), 150);
+      setTimeout(
+        () =>
+          res.end(
+            `data: ${JSON.stringify(sseChunk({ content: 'late' }))}\n\ndata: ${JSON.stringify(sseChunk({}, 'stop'))}\n\ndata: [DONE]\n\n`
+          ),
+        150
+      );
     });
     await new Promise<void>((r) => slow.listen(0, '127.0.0.1', r));
     const baseURL = `http://127.0.0.1:${(slow.address() as AddressInfo).port}/v1`;
-    const events = await run(new LocalAdapter({ baseURL, model: 'm', toolMode: 'native' }, { firstTokenTimeoutMs: 2000, idleTimeoutMs: 40 }), { tools: [] });
+    const events = await run(
+      new LocalAdapter({ baseURL, model: 'm', toolMode: 'native' }, { firstTokenTimeoutMs: 2000, idleTimeoutMs: 40 }),
+      { tools: [] }
+    );
     slow.closeAllConnections();
     await new Promise((r) => slow.close(r));
     expect(doneOf(events).text).toBe('late');
@@ -500,7 +607,10 @@ describe('failures', () => {
     );
     const a = native();
     expect(errorOf(await run(a, { tools: [] }))).toMatchObject({ code: 'overloaded', message: expect.stringMatching(/still loading/) });
-    expect(errorOf(await run(a, { tools: [] }))).toMatchObject({ code: 'invalid_request', message: expect.stringMatching(/context window/) });
+    expect(errorOf(await run(a, { tools: [] }))).toMatchObject({
+      code: 'invalid_request',
+      message: expect.stringMatching(/context window/)
+    });
     expect(errorOf(await run(a, { tools: [] }))).toMatchObject({ code: 'auth' });
     expect(errorOf(await run(a, { tools: [] }))).toMatchObject({ code: 'invalid_request', message: expect.stringMatching(/ghost/) });
   });
@@ -543,22 +653,48 @@ describe('failures', () => {
 });
 
 describe('where a request may go', () => {
-  it.each(['http://127.0.0.1:8080/v1', 'http://localhost:1234/v1', 'http://[::1]:8080/v1', 'http://127.1.2.3/v1', 'http://2130706433:8080/v1', 'http://[::ffff:127.0.0.1]:8080/v1'])('allows loopback %s', (url) => {
+  it.each([
+    'http://127.0.0.1:8080/v1',
+    'http://localhost:1234/v1',
+    'http://[::1]:8080/v1',
+    'http://127.1.2.3/v1',
+    'http://2130706433:8080/v1',
+    'http://[::ffff:127.0.0.1]:8080/v1'
+  ])('allows loopback %s', (url) => {
     expect(checkLocalBaseURL(url)).toMatchObject({ ok: true, remote: false });
   });
 
-  it.each(['http://192.168.1.20:8080/v1', 'http://example.com/v1', 'http://127.0.0.1.nip.io/v1', 'http://localhost.example.com/v1', 'http://[::ffff:8.8.8.8]/v1', 'http://0.0.0.0:8080/v1'])('refuses %s by default, and allows it only when asked', (url) => {
+  it.each([
+    'http://192.168.1.20:8080/v1',
+    'http://example.com/v1',
+    'http://127.0.0.1.nip.io/v1',
+    'http://localhost.example.com/v1',
+    'http://[::ffff:8.8.8.8]/v1',
+    'http://0.0.0.0:8080/v1'
+  ])('refuses %s by default, and allows it only when asked', (url) => {
     expect(checkLocalBaseURL(url)).toMatchObject({ ok: false, message: expect.stringMatching(/not on this computer/) });
     expect(checkLocalBaseURL(url, true)).toMatchObject({ ok: true, remote: true });
   });
 
-  it.each(['not a url', 'ftp://127.0.0.1/v1', 'file:///etc/passwd', 'http://user:pass@127.0.0.1/v1', 'http://127.0.0.1/v1?x=1', 'http://127.0.0.1/v1#a'])('rejects %s', (url) => {
+  it.each([
+    'not a url',
+    'ftp://127.0.0.1/v1',
+    'file:///etc/passwd',
+    'http://user:pass@127.0.0.1/v1',
+    'http://127.0.0.1/v1?x=1',
+    'http://127.0.0.1/v1#a'
+  ])('rejects %s', (url) => {
     expect(checkLocalBaseURL(url, true).ok).toBe(false);
   });
 
   describe('localhost', () => {
     const port = () => new URL(server.baseURL).port;
-    const endpoint = () => ({ baseURL: `http://localhost:${port()}/v1`, model: 'test-model', apiKey: 'local-secret', toolMode: 'native' as const });
+    const endpoint = () => ({
+      baseURL: `http://localhost:${port()}/v1`,
+      model: 'test-model',
+      apiKey: 'local-secret',
+      toolMode: 'native' as const
+    });
     /** A fetch that counts its calls and stands in for the server, since `localhost` itself is never resolved here. */
     function counting() {
       const targets: string[] = [];
@@ -570,7 +706,11 @@ describe('where a request may go', () => {
     }
 
     it('keeps the name in the address, so proxy exclusions and certificates for it still apply', () => {
-      expect(checkLocalBaseURL(`http://LOCALHOST:${port()}/v1/`)).toEqual({ ok: true, url: `http://localhost:${port()}/v1`, remote: false });
+      expect(checkLocalBaseURL(`http://LOCALHOST:${port()}/v1/`)).toEqual({
+        ok: true,
+        url: `http://localhost:${port()}/v1`,
+        remote: false
+      });
     });
 
     it('sends to localhost once every address it resolves to is this computer', async () => {
@@ -586,7 +726,10 @@ describe('where a request may go', () => {
       const { fetch, targets } = counting();
       const stalled = () => new Promise<Array<{ address: string }>>(() => undefined);
       const started = Date.now();
-      expect(await listLocalModels(endpoint(), { fetch, lookup: stalled })).toMatchObject({ ok: false, message: expect.stringMatching(/could not be looked up/) });
+      expect(await listLocalModels(endpoint(), { fetch, lookup: stalled })).toMatchObject({
+        ok: false,
+        message: expect.stringMatching(/could not be looked up/)
+      });
       expect(Date.now() - started).toBeLessThan(4000);
       const stop = new AbortController();
       const turn = run(new LocalAdapter(endpoint(), { fetch, lookup: stalled }), { tools: [] }, stop.signal);
@@ -597,10 +740,17 @@ describe('where a request may go', () => {
 
     it.each([
       ['points somewhere else', async () => [{ address: '127.0.0.1' }, { address: '203.0.113.7' }], /points to 203\.0\.113\.7/],
-      ['cannot be looked up', async (): Promise<Array<{ address: string }>> => Promise.reject(new Error('ENOTFOUND')), /could not be looked up/]
+      [
+        'cannot be looked up',
+        async (): Promise<Array<{ address: string }>> => Promise.reject(new Error('ENOTFOUND')),
+        /could not be looked up/
+      ]
     ])('sends nothing when localhost %s', async (_label, lookup, message) => {
       const { fetch, targets } = counting();
-      expect(errorOf(await run(new LocalAdapter(endpoint(), { fetch, lookup }), { tools: [] }))).toMatchObject({ code: 'invalid_request', message: expect.stringMatching(message) });
+      expect(errorOf(await run(new LocalAdapter(endpoint(), { fetch, lookup }), { tools: [] }))).toMatchObject({
+        code: 'invalid_request',
+        message: expect.stringMatching(message)
+      });
       expect(await listLocalModels(endpoint(), { fetch, lookup })).toMatchObject({ ok: false, message: expect.stringMatching(message) });
       expect(await testLocal(endpoint(), { fetch, lookup })).toMatchObject({ ok: false, message: expect.stringMatching(message) });
       expect(targets).toEqual([]);
@@ -628,12 +778,25 @@ describe('where a request may go', () => {
     expect(localKeyProblem(key)).toContain(`an ${provider} API key`);
   });
 
-  it.each(['', '   ', 'local-secret', 'ollama', 'lm-studio', 'sk-no-key-required', 'sk-local-dev', 'sk-proj-local', 'lab:sk-proj-local', 'sk-ant-mine', `sk-ant-${'a'.repeat(32)}`, `sk-proj-${'a'.repeat(29)}`, 'sk-1234567890abcdefghijkl', `sk-${'0123456789abcdef'.repeat(2)}`, `sk-${'x9'.repeat(30)}`])(
-    'accepts the local key "%s"',
-    (key) => {
-      expect(localKeyProblem(key)).toBeNull();
-    }
-  );
+  it.each([
+    '',
+    '   ',
+    'local-secret',
+    'ollama',
+    'lm-studio',
+    'sk-no-key-required',
+    'sk-local-dev',
+    'sk-proj-local',
+    'lab:sk-proj-local',
+    'sk-ant-mine',
+    `sk-ant-${'a'.repeat(32)}`,
+    `sk-proj-${'a'.repeat(29)}`,
+    'sk-1234567890abcdefghijkl',
+    `sk-${'0123456789abcdef'.repeat(2)}`,
+    `sk-${'x9'.repeat(30)}`
+  ])('accepts the local key "%s"', (key) => {
+    expect(localKeyProblem(key)).toBeNull();
+  });
 
   it.each([
     ['on this computer', () => server.baseURL, fake('sk-ant-api03-'), 'Anthropic'],
@@ -646,7 +809,10 @@ describe('where a request may go', () => {
     }) as typeof globalThis.fetch;
     const endpoint = { baseURL: baseURL(), model: 'test-model', apiKey, allowRemote: true };
     const refused = expect.stringContaining(`an ${provider} API key`);
-    expect(errorOf(await run(new LocalAdapter(endpoint, { fetch }), { tools: [] }))).toMatchObject({ code: 'invalid_request', message: refused });
+    expect(errorOf(await run(new LocalAdapter(endpoint, { fetch }), { tools: [] }))).toMatchObject({
+      code: 'invalid_request',
+      message: refused
+    });
     expect(await listLocalModels(endpoint, { fetch })).toMatchObject({ ok: false, message: refused });
     expect(await testLocal(endpoint, { fetch })).toMatchObject({ ok: false, message: refused });
     expect(calls).toBe(0);
@@ -663,7 +829,9 @@ describe('where a request may go', () => {
       calls++;
       return new Response('');
     }) as typeof globalThis.fetch;
-    const events = await run(new LocalAdapter({ baseURL: 'http://example.com/v1', model: 'm', allowRemote: 'false' as unknown as boolean }, { fetch }));
+    const events = await run(
+      new LocalAdapter({ baseURL: 'http://example.com/v1', model: 'm', allowRemote: 'false' as unknown as boolean }, { fetch })
+    );
     expect(errorOf(events).message).toMatch(/not on this computer/);
     expect(calls).toBe(0);
   });
@@ -723,14 +891,26 @@ describe('model discovery', () => {
 
   it('explains a server that is not running', async () => {
     const port = await closedPort();
-    expect(await listLocalModels({ baseURL: `http://127.0.0.1:${port}/v1` })).toMatchObject({ ok: false, models: [], message: expect.stringMatching(/Is your local server running/) });
+    expect(await listLocalModels({ baseURL: `http://127.0.0.1:${port}/v1` })).toMatchObject({
+      ok: false,
+      models: [],
+      message: expect.stringMatching(/Is your local server running/)
+    });
   });
 
   it('tests a connection with one short chat request to the chosen model, or the first listed', async () => {
     server.models = { data: [{ id: 'first-model' }, { id: 'test-model' }] };
     server.script(textReply('OK'), textReply('OK'));
-    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ ok: true, model: 'test-model', message: 'Connected. test-model answered a test chat request.' });
-    expect(await testLocal({ baseURL: server.baseURL, model: '' })).toEqual({ ok: true, model: 'first-model', message: 'Connected. first-model answered a test chat request.' });
+    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' })).toEqual({
+      ok: true,
+      model: 'test-model',
+      message: 'Connected. test-model answered a test chat request.'
+    });
+    expect(await testLocal({ baseURL: server.baseURL, model: '' })).toEqual({
+      ok: true,
+      model: 'first-model',
+      message: 'Connected. first-model answered a test chat request.'
+    });
     expect(posts().map((p) => [p.url, p.body.model])).toEqual([
       ['/v1/chat/completions', 'test-model'],
       ['/v1/chat/completions', 'first-model']
@@ -743,10 +923,22 @@ describe('model discovery', () => {
 
   it('sends no chat request when nothing answers, the model is not listed, or none is loaded', async () => {
     const port = await closedPort();
-    expect(await testLocal({ baseURL: `http://127.0.0.1:${port}/v1`, model: '' })).toMatchObject({ ok: false, stage: 'server', message: expect.stringMatching(/Is your local server running/) });
-    expect(await testLocal({ baseURL: server.baseURL, model: 'ghost' })).toMatchObject({ ok: false, stage: 'server', message: expect.stringContaining('ghost') });
+    expect(await testLocal({ baseURL: `http://127.0.0.1:${port}/v1`, model: '' })).toMatchObject({
+      ok: false,
+      stage: 'server',
+      message: expect.stringMatching(/Is your local server running/)
+    });
+    expect(await testLocal({ baseURL: server.baseURL, model: 'ghost' })).toMatchObject({
+      ok: false,
+      stage: 'server',
+      message: expect.stringContaining('ghost')
+    });
     server.models = { data: [] };
-    expect(await testLocal({ baseURL: server.baseURL, model: '' })).toMatchObject({ ok: false, stage: 'server', message: expect.stringMatching(/no models/) });
+    expect(await testLocal({ baseURL: server.baseURL, model: '' })).toMatchObject({
+      ok: false,
+      stage: 'server',
+      message: expect.stringMatching(/no models/)
+    });
     expect(posts()).toHaveLength(0);
   });
 
@@ -754,25 +946,42 @@ describe('model discovery', () => {
     server.models = { data: [{ id: 'studio-b' }] };
     server.script({ status: 400, body: JSON.stringify({ error: { message: 'studio-b cannot generate chat completions' } }) });
     const r = await testLocal({ baseURL: server.baseURL, model: 'studio-b' });
-    expect(r).toEqual({ ok: false, stage: 'chat', model: 'studio-b', message: 'The server lists studio-b, but a test chat request failed: studio-b cannot generate chat completions' });
+    expect(r).toEqual({
+      ok: false,
+      stage: 'chat',
+      model: 'studio-b',
+      message: 'The server lists studio-b, but a test chat request failed: studio-b cannot generate chat completions'
+    });
     expect(posts()).toHaveLength(1);
   });
 
   it('passes a reply cut off at the small budget, which a reasoning model spends thinking, and says so', async () => {
     // No usage chunk: not every server reports one, and the reply still came from the model.
-    server.script({ frames: [sseChunk({ role: 'assistant' }), sseChunk({ reasoning_content: 'The user wants' }), sseChunk({}, 'length'), DONE] });
-    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ ok: true, model: 'test-model', message: 'Connected. test-model started answering a test chat request.' });
+    server.script({
+      frames: [sseChunk({ role: 'assistant' }), sseChunk({ reasoning_content: 'The user wants' }), sseChunk({}, 'length'), DONE]
+    });
+    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' })).toEqual({
+      ok: true,
+      model: 'test-model',
+      message: 'Connected. test-model started answering a test chat request.'
+    });
   });
 
   it('names the size a run will use, which a smaller size set in Settings holds it to', async () => {
     server.script(textReply('OK'));
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 32768 } } };
-    expect((await testLocal({ baseURL: server.baseURL, model: 'test-model', contextWindow: 4096 })).message).toMatch(/held to the 4,096-token context set in Settings\. The assistant works best with 32,768 tokens/);
+    expect((await testLocal({ baseURL: server.baseURL, model: 'test-model', contextWindow: 4096 })).message).toMatch(
+      /held to the 4,096-token context set in Settings\. The assistant works best with 32,768 tokens/
+    );
   });
 
   it('fails a model that declines the test request', async () => {
     server.script(textReply('', { finish: 'content_filter' }));
-    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' })).toMatchObject({ ok: false, stage: 'chat', message: expect.stringMatching(/declined it/) });
+    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' })).toMatchObject({
+      ok: false,
+      stage: 'chat',
+      message: expect.stringMatching(/declined it/)
+    });
   });
 
   it('ends within its deadline however slowly the reply trickles in', async () => {
@@ -787,14 +996,20 @@ describe('model discovery', () => {
   it('stops when asked: before anything is sent, or in the middle of the chat request', async () => {
     const stopped = new AbortController();
     stopped.abort();
-    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' }, { signal: stopped.signal })).toMatchObject({ ok: false, message: 'The test was stopped.' });
+    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' }, { signal: stopped.signal })).toMatchObject({
+      ok: false,
+      message: 'The test was stopped.'
+    });
     expect(server.requests).toHaveLength(0);
 
     server.script({ ...textReply('OK'), delayMs: 5000 });
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 100);
     const started = Date.now();
-    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' }, { signal: stop.signal })).toMatchObject({ ok: false, message: 'The test was stopped.' });
+    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' }, { signal: stop.signal })).toMatchObject({
+      ok: false,
+      message: 'The test was stopped.'
+    });
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
@@ -839,7 +1054,11 @@ describe('what a chat request shows about the setup', () => {
   });
 
   it('treats a refusal sent inside the stream like the same refusal as a status, by number or by name', async () => {
-    server.script({ frames: [sseChunk({ role: 'assistant' }), { error: { code: 404, message: 'model not found' } }, DONE] }, { frames: [sseChunk({ role: 'assistant' }), { error: { code: 'model_not_found', message: 'no such model' } }, DONE] }, { frames: [sseChunk({ role: 'assistant' }), { error: { type: 'invalid_request_error', message: 'Input prompt too large' } }, DONE] });
+    server.script(
+      { frames: [sseChunk({ role: 'assistant' }), { error: { code: 404, message: 'model not found' } }, DONE] },
+      { frames: [sseChunk({ role: 'assistant' }), { error: { code: 'model_not_found', message: 'no such model' } }, DONE] },
+      { frames: [sseChunk({ role: 'assistant' }), { error: { type: 'invalid_request_error', message: 'Input prompt too large' } }, DONE] }
+    );
     const { checks, a } = reported();
     expect(errorOf(await run(a))).toMatchObject({ setup: 'chat', message: expect.stringMatching(/model not found/) });
     expect(errorOf(await run(a))).toMatchObject({ setup: 'chat', message: expect.stringMatching(/no such model/) });
@@ -850,7 +1069,7 @@ describe('what a chat request shows about the setup', () => {
     ]);
   });
 
-  it('says nothing about a request too large for the server, which is the request\'s own', async () => {
+  it("says nothing about a request too large for the server, which is the request's own", async () => {
     server.script({ status: 413, body: JSON.stringify({ error: { message: 'Payload too large' } }) });
     const { checks, a } = reported();
     expect(errorOf(await run(a)).setup).toBeUndefined();
@@ -858,7 +1077,11 @@ describe('what a chat request shows about the setup', () => {
   });
 
   it("says nothing about a busy or loading server, or a conversation too long for the model: they are not the setup's", async () => {
-    server.script({ status: 429, body: '{}' }, { status: 503, body: JSON.stringify({ error: { message: 'Loading model' } }) }, { status: 400, body: JSON.stringify({ error: { message: 'the request exceeds the available context size' } }) });
+    server.script(
+      { status: 429, body: '{}' },
+      { status: 503, body: JSON.stringify({ error: { message: 'Loading model' } }) },
+      { status: 400, body: JSON.stringify({ error: { message: 'the request exceeds the available context size' } }) }
+    );
     const { checks, a } = reported();
     const errors = [errorOf(await run(a)), errorOf(await run(a)), errorOf(await run(a))];
     expect(errors.map((e) => e.setup)).toEqual([undefined, undefined, undefined]);
@@ -873,8 +1096,15 @@ describe('capability profiles', () => {
   it('defaults every unknown model to constrained JSON', () => {
     expect(localModelProfile('some-model-q4.gguf')).toEqual(DEFAULT_LOCAL_PROFILE);
     expect(DEFAULT_LOCAL_PROFILE.toolCalling).toBe('constrained-json');
-    expect(adapter().capabilities()).toMatchObject({ toolCalling: 'constrained-json', strictSchemas: true, contextWindowTokens: DEFAULT_LOCAL_PROFILE.contextWindow });
-    expect(modelInfo('local', 'anything')).toMatchObject({ contextWindow: DEFAULT_LOCAL_PROFILE.contextWindow, maxOutput: DEFAULT_LOCAL_PROFILE.maxOutput });
+    expect(adapter().capabilities()).toMatchObject({
+      toolCalling: 'constrained-json',
+      strictSchemas: true,
+      contextWindowTokens: DEFAULT_LOCAL_PROFILE.contextWindow
+    });
+    expect(modelInfo('local', 'anything')).toMatchObject({
+      contextWindow: DEFAULT_LOCAL_PROFILE.contextWindow,
+      maxOutput: DEFAULT_LOCAL_PROFILE.maxOutput
+    });
   });
 
   it.each([
@@ -892,8 +1122,17 @@ describe('capability profiles', () => {
     'qwen3.5:2b-q4_K_M',
     'hf.co/unsloth/Qwen3.5-2B-GGUF:Q4_K_M'
   ])('gives Qwen3.5-2B its own context and reply budget, as %s', (id) => {
-    expect(localModelProfile(id)).toMatchObject({ toolCalling: 'constrained-json', contextWindow: 131_072, maxOutput: 16_384, temperature: DEFAULT_LOCAL_PROFILE.temperature });
-    expect(adapter({ model: id }).capabilities()).toMatchObject({ contextWindowTokens: 131_072, maxOutputTokens: 16_384, contextWindowKnown: false });
+    expect(localModelProfile(id)).toMatchObject({
+      toolCalling: 'constrained-json',
+      contextWindow: 131_072,
+      maxOutput: 16_384,
+      temperature: DEFAULT_LOCAL_PROFILE.temperature
+    });
+    expect(adapter({ model: id }).capabilities()).toMatchObject({
+      contextWindowTokens: 131_072,
+      maxOutputTokens: 16_384,
+      contextWindowKnown: false
+    });
     expect(modelInfo('local', id)).toMatchObject({ contextWindow: 131_072, maxOutput: 16_384 });
   });
 
@@ -925,11 +1164,28 @@ describe('capability profiles', () => {
     ['/Users/me/models/Qwen3.5-4B-Instruct-Q4_K_M.gguf', 65_536, 'Qwen3.5-4B'],
     ['qwen_3.5_4b', 65_536, 'Qwen3.5-4B']
   ] as const)('gives %s its own context and reply budget', (id, contextWindow, name) => {
-    expect(localModelProfile(id)).toMatchObject({ toolCalling: 'constrained-json', contextWindow, maxOutput: 16_384, capacity: { name, tokens: 262_144 } });
+    expect(localModelProfile(id)).toMatchObject({
+      toolCalling: 'constrained-json',
+      contextWindow,
+      maxOutput: 16_384,
+      capacity: { name, tokens: 262_144 }
+    });
     expect(modelInfo('local', id)).toMatchObject({ contextWindow, maxOutput: 16_384 });
   });
 
-  it.each(['notqwen3.5-0.8b', 'notqwen3.5-4b', '/models/Qwen3.5-0.8B/llama-3.2-1b.gguf', 'qwen3.5-0.8bx', 'qwen3.5-10.8b', 'qwen3.5-0x8b', 'qwen3.5-0.8billion', 'qwen3.5-14b', 'qwen3.5-4b2', 'qwen3-4b', '/models/Qwen3.5-4B/Qwen3.5-27B.gguf'])('does not take %s for Qwen3.5-0.8B or 4B', (id) => {
+  it.each([
+    'notqwen3.5-0.8b',
+    'notqwen3.5-4b',
+    '/models/Qwen3.5-0.8B/llama-3.2-1b.gguf',
+    'qwen3.5-0.8bx',
+    'qwen3.5-10.8b',
+    'qwen3.5-0x8b',
+    'qwen3.5-0.8billion',
+    'qwen3.5-14b',
+    'qwen3.5-4b2',
+    'qwen3-4b',
+    '/models/Qwen3.5-4B/Qwen3.5-27B.gguf'
+  ])('does not take %s for Qwen3.5-0.8B or 4B', (id) => {
     expect(localModelProfile(id)).toEqual(DEFAULT_LOCAL_PROFILE);
   });
 
@@ -955,7 +1211,8 @@ describe('capability profiles', () => {
   });
 
   it('holds Qwen3.5-2B to the smaller of Settings and the server, and to its profile only with neither', () => {
-    const window = (endpoint: Partial<LocalEndpoint>, windowTokens?: number) => adapter({ model: 'qwen3.5:2b', ...endpoint }, { context: windowTokens ? { windowTokens } : {} }).capabilities();
+    const window = (endpoint: Partial<LocalEndpoint>, windowTokens?: number) =>
+      adapter({ model: 'qwen3.5:2b', ...endpoint }, { context: windowTokens ? { windowTokens } : {} }).capabilities();
     expect(window({}, 8192)).toMatchObject({ contextWindowTokens: 8192, contextWindowKnown: true, maxOutputTokens: 16_384 });
     // A server that loaded more than the profile assumes is believed.
     expect(window({}, 262_144).contextWindowTokens).toBe(262_144);
@@ -965,7 +1222,8 @@ describe('capability profiles', () => {
   });
 
   it("names Qwen3.5-2B's own capacity in the steps for a server that loaded it with less than its profile", () => {
-    const help = (model: string, windowTokens?: number) => adapter({ model }, { context: { server: 'ollama', ...(windowTokens ? { windowTokens } : {}) } }).contextHelp(32_768);
+    const help = (model: string, windowTokens?: number) =>
+      adapter({ model }, { context: { server: 'ollama', ...(windowTokens ? { windowTokens } : {}) } }).contextHelp(32_768);
     const small = help('qwen3.5:2b', 8192);
     expect(small).toMatch(/^Qwen3\.5-2B itself takes up to 262,144 tokens\. /);
     expect(small).toContain('OLLAMA_CONTEXT_LENGTH=32768');
@@ -978,7 +1236,10 @@ describe('capability profiles', () => {
   });
 
   it('a model is added as one entry, and the first match wins', () => {
-    const profiles = [{ match: /^our-model/, profile: { contextWindow: 16384 } }, { match: /our/, profile: { contextWindow: 1 } }];
+    const profiles = [
+      { match: /^our-model/, profile: { contextWindow: 16384 } },
+      { match: /our/, profile: { contextWindow: 1 } }
+    ];
     expect(localModelProfile('our-model-4b', profiles)).toEqual({ ...DEFAULT_LOCAL_PROFILE, contextWindow: 16384 });
     expect(localModelProfile('other', profiles)).toEqual(DEFAULT_LOCAL_PROFILE);
   });
@@ -987,7 +1248,8 @@ describe('capability profiles', () => {
     expect(DEFAULT_LOCAL_PROFILE.prompt).toBe('full');
     expect(adapter().capabilities().prompt).toBeUndefined();
     const tuned = { ...DEFAULT_LOCAL_PROFILE, prompt: 'minimal' as const };
-    for (const toolMode of ['auto', 'native', 'constrained-json'] as const) expect(adapter({ toolMode }, { profile: tuned }).capabilities().prompt, toolMode).toBe('minimal');
+    for (const toolMode of ['auto', 'native', 'constrained-json'] as const)
+      expect(adapter({ toolMode }, { profile: tuned }).capabilities().prompt, toolMode).toBe('minimal');
   });
 
   it('auto follows the profile and an explicit mode overrides it', () => {
@@ -1019,7 +1281,10 @@ describe('constrained JSON', () => {
   });
 
   it('builds a compilable envelope for the real tool set', () => {
-    for (const opts of [{ codeEnabled: true, definitionOps: true }, { codeEnabled: false, definitionOps: false }]) {
+    for (const opts of [
+      { codeEnabled: true, definitionOps: true },
+      { codeEnabled: false, definitionOps: false }
+    ]) {
       const tools = toolDefinitions(opts);
       const schema = envelopeSchema(tools);
       expect(findForbiddenShapes(schema)).toEqual([]);
@@ -1069,7 +1334,10 @@ describe('constrained JSON', () => {
     expect(messages[3].content).toContain('Result of set_value:\n{"ok":true}');
     expect(messages[3].content).toContain('Validation found new errors.');
     expect(messages[3].content.indexOf('Result of set_value')).toBeLessThan(messages[3].content.indexOf('Validation found new errors.'));
-    expect(JSON.parse(messages[2].content)).toEqual({ brief_status: done.text, action: { tool: 'set_value', args: { value: { $json: '[1]' } } } });
+    expect(JSON.parse(messages[2].content)).toEqual({
+      brief_status: done.text,
+      action: { tool: 'set_value', args: { value: { $json: '[1]' } } }
+    });
   });
 
   it('replays an earlier request’s answer as a finish envelope, never as prose (#195)', async () => {
@@ -1108,7 +1376,12 @@ describe('constrained JSON', () => {
 
   it('labels a failed tool result as an error', async () => {
     server.script(envelopeReply('finish', { message: 'Done.' }));
-    await run(adapter(), { items: [{ kind: 'assistant', text: 's', toolCalls: [{ id: 'c', name: 'read_page', arguments: '{}' }] }, { kind: 'tool_result', callId: 'c', name: 'read_page', content: 'nope', isError: true }] });
+    await run(adapter(), {
+      items: [
+        { kind: 'assistant', text: 's', toolCalls: [{ id: 'c', name: 'read_page', arguments: '{}' }] },
+        { kind: 'tool_result', callId: 'c', name: 'read_page', content: 'nope', isError: true }
+      ]
+    });
     expect(posts()[0].body.messages.at(-1).content).toContain('Error from read_page:');
   });
 
@@ -1158,7 +1431,13 @@ describe('constrained JSON', () => {
     server.script(envelopeReply('finish', { message: 'All done.' }), envelopeReply('finish', { message: 'Fixed.' }));
     const a = adapter();
     const done = doneOf(await run(a));
-    await run(a, { items: [{ kind: 'user', text: 'Hi' }, { kind: 'assistant', text: done.text, toolCalls: [], providerData: done.providerData }, { kind: 'user', text: 'Validation found new errors.' }] });
+    await run(a, {
+      items: [
+        { kind: 'user', text: 'Hi' },
+        { kind: 'assistant', text: done.text, toolCalls: [], providerData: done.providerData },
+        { kind: 'user', text: 'Validation found new errors.' }
+      ]
+    });
     expect(JSON.parse(posts()[1].body.messages[2].content).action.tool).toBe('finish');
   });
 
@@ -1172,7 +1451,11 @@ describe('constrained JSON', () => {
   it('runs the answer after prompt-opened reasoning, never a draft inside it', () => {
     const draft = JSON.stringify({ brief_status: 'draft', action: { tool: 'apply_operations', args: { operations: [] } } });
     const env = JSON.stringify({ brief_status: 'Reading', action: { tool: 'read_page', args: { pageId: 'p' } } });
-    expect(parseEnvelope(`Maybe ${draft}? No, read first.\n</think>\n\n${env}`)).toMatchObject({ ok: true, tool: 'read_page', status: 'Reading' });
+    expect(parseEnvelope(`Maybe ${draft}? No, read first.\n</think>\n\n${env}`)).toMatchObject({
+      ok: true,
+      tool: 'read_page',
+      status: 'Reading'
+    });
     expect(parseEnvelope(`Maybe ${draft}? No, read first.`).ok).toBe(false);
     // Reasoning that opens with a draft object is still reasoning once a close follows it.
     expect(parseEnvelope(`${draft}\nNo, read first.\n</think>\n${env}`)).toMatchObject({ ok: true, tool: 'read_page' });
@@ -1184,14 +1467,18 @@ describe('constrained JSON', () => {
 
   it('shows no status from a draft that opens prompt-opened reasoning', async () => {
     const env = JSON.stringify({ brief_status: 'Reading the home page', action: { tool: 'read_page', args: { pageId: 'pg_home' } } });
-    server.script(textReply(`{"brief_status":"Drafting a long plan of edits","action":{}}\nNo, read it first.\n</think>\n${env}`, { size: 5 }));
+    server.script(
+      textReply(`{"brief_status":"Drafting a long plan of edits","action":{}}\nNo, read it first.\n</think>\n${env}`, { size: 5 })
+    );
     const events = await run(adapter({ model: 'qwen3.5:0.8b' }), { model: 'qwen3.5:0.8b' });
     expect(textOf(events)).toBe('Reading the home page');
     expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
   });
 
   it('shows the status of a direct answer that opens after blank lines, in small chunks', async () => {
-    server.script(textReply(`\n\n   ${JSON.stringify({ brief_status: 'Reading', action: { tool: 'read_page', args: { pageId: 'p' } } })}`, { size: 1 }));
+    server.script(
+      textReply(`\n\n   ${JSON.stringify({ brief_status: 'Reading', action: { tool: 'read_page', args: { pageId: 'p' } } })}`, { size: 1 })
+    );
     const events = await run(adapter());
     expect(textOf(events)).toBe('Reading');
     expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
@@ -1200,7 +1487,15 @@ describe('constrained JSON', () => {
   it('shows the status of a reasoning model whose server sends the reasoning on its own', async () => {
     const env = JSON.stringify({ brief_status: 'Reading', action: { tool: 'read_page', args: { pageId: 'p' } } });
     const pieces = env.match(/.{1,4}/gs) ?? [];
-    server.script({ frames: [sseChunk({ role: 'assistant' }), sseChunk({ reasoning_content: 'Read it first.' }), ...pieces.map((content) => sseChunk({ content })), sseChunk({}, 'stop'), DONE] });
+    server.script({
+      frames: [
+        sseChunk({ role: 'assistant' }),
+        sseChunk({ reasoning_content: 'Read it first.' }),
+        ...pieces.map((content) => sseChunk({ content })),
+        sseChunk({}, 'stop'),
+        DONE
+      ]
+    });
     const events = await run(adapter({ model: 'qwen3.5:2b' }), { model: 'qwen3.5:2b' });
     expect(textOf(events)).toBe('Reading');
     expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
@@ -1214,7 +1509,7 @@ describe('constrained JSON', () => {
     expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
   });
 
-  it('acts on prompt-opened reasoning in one request and shows only the answer\'s status', async () => {
+  it("acts on prompt-opened reasoning in one request and shows only the answer's status", async () => {
     const env = JSON.stringify({ brief_status: 'Reading the home page', action: { tool: 'read_page', args: { pageId: 'pg_home' } } });
     const draft = '{"brief_status":"Drafting something else","action":';
     server.script(textReply(`${'Thinking it over. '.repeat(150)}${draft}\n</think>\n\`\`\`json\n${env}\n\`\`\``, { size: 7 }));
@@ -1225,7 +1520,11 @@ describe('constrained JSON', () => {
   });
 
   it('honors a structured error parameter over the wording', async () => {
-    server.script({ status: 400, body: JSON.stringify({ error: { message: 'Invalid model name grammar-local', param: 'model' } }) }, { status: 400, body: JSON.stringify({ error: { message: 'bad value', param: 'response_format.json_schema' } }) }, envelopeReply('read_page', { pageId: 'p' }));
+    server.script(
+      { status: 400, body: JSON.stringify({ error: { message: 'Invalid model name grammar-local', param: 'model' } }) },
+      { status: 400, body: JSON.stringify({ error: { message: 'bad value', param: 'response_format.json_schema' } }) },
+      envelopeReply('read_page', { pageId: 'p' })
+    );
     expect(errorOf(await run(adapter())).code).toBe('invalid_request');
     expect(posts()).toHaveLength(1);
     expect(doneOf(await run(adapter())).toolCalls).toHaveLength(1);
@@ -1234,7 +1533,10 @@ describe('constrained JSON', () => {
   });
 
   it('takes a structured parameter over wording that would otherwise step down', async () => {
-    server.script({ status: 400, body: JSON.stringify({ error: { message: 'Failed to parse grammar for model', param: 'model' } }) }, { status: 400, body: JSON.stringify({ error: { message: 'JSON schema conversion failed: $ref', param: 'model' } }) });
+    server.script(
+      { status: 400, body: JSON.stringify({ error: { message: 'Failed to parse grammar for model', param: 'model' } }) },
+      { status: 400, body: JSON.stringify({ error: { message: 'JSON schema conversion failed: $ref', param: 'model' } }) }
+    );
     expect(errorOf(await run(adapter())).code).toBe('invalid_request');
     expect(errorOf(await run(adapter())).code).toBe('invalid_request');
     expect(posts()).toHaveLength(2);
@@ -1245,23 +1547,36 @@ describe('constrained JSON', () => {
     server.script(refusal, refusal);
     expect(errorOf(await run(adapter())).code).toBe('invalid_request');
     // The full schema is exactly what was sent before compact schemas; a model name is no reason to drop the grammar.
-    expect(posts().map((p) => p.body.response_format?.json_schema?.schema)).toEqual([envelopeSchema(TOOLS, { compact: true }), envelopeSchema(TOOLS)]);
+    expect(posts().map((p) => p.body.response_format?.json_schema?.schema)).toEqual([
+      envelopeSchema(TOOLS, { compact: true }),
+      envelopeSchema(TOOLS)
+    ]);
   });
 
   it('still gives up the format when its refusal mentions the context window, as before', async () => {
-    server.script({ status: 400, body: JSON.stringify({ error: { message: 'response_format is unsupported for this context window' } }) }, envelopeReply('read_page', { pageId: 'p' }));
+    server.script(
+      { status: 400, body: JSON.stringify({ error: { message: 'response_format is unsupported for this context window' } }) },
+      envelopeReply('read_page', { pageId: 'p' })
+    );
     expect(doneOf(await run(adapter())).toolCalls[0].name).toBe('read_page');
     expect(posts().map((r) => r.body.response_format?.type)).toEqual(['json_schema', 'json_object']);
   });
 
   it('skips the full schema when the wording refuses the format itself', async () => {
-    server.script({ status: 400, body: JSON.stringify({ error: { message: 'response_format of type json_schema is not supported' } }) }, envelopeReply('read_page', { pageId: 'p' }));
+    server.script(
+      { status: 400, body: JSON.stringify({ error: { message: 'response_format of type json_schema is not supported' } }) },
+      envelopeReply('read_page', { pageId: 'p' })
+    );
     expect(doneOf(await run(adapter())).toolCalls[0].name).toBe('read_page');
     expect(posts().map((r) => r.body.response_format?.type)).toEqual(['json_schema', 'json_object']);
   });
 
   it('gives up the grammar at once when the server refuses the format itself', async () => {
-    server.script({ status: 400, body: JSON.stringify({ error: { message: 'bad value', param: 'response_format' } }) }, { status: 400, body: JSON.stringify({ error: { message: 'response_format type not supported' } }) }, envelopeReply('read_page', { pageId: 'p' }));
+    server.script(
+      { status: 400, body: JSON.stringify({ error: { message: 'bad value', param: 'response_format' } }) },
+      { status: 400, body: JSON.stringify({ error: { message: 'response_format type not supported' } }) },
+      envelopeReply('read_page', { pageId: 'p' })
+    );
     expect(doneOf(await run(adapter())).toolCalls[0].name).toBe('read_page');
     expect(posts().map((r) => r.body.response_format?.type)).toEqual(['json_schema', 'json_object', undefined]);
   });
@@ -1303,14 +1618,31 @@ describe('constrained JSON', () => {
     const fixed = '<script>\n  let { heading = "Hi" } = $props();\n</script>\n\n<h2>{heading}</h2>\n';
     server.script(textReply(`Replaced the old prop syntax.\n\`\`\`svelte\n${fixed}\`\`\``));
     const check = async (src: string) => (src.includes('export let') ? [{ severity: 'error', message: 'Use $props', line: 2 }] : []);
-    const r = await fixComponentSource(adapter(), 'test-model', '<script>\n  export let heading = "Hi";\n</script>\n\n<h2>{heading}</h2>\n', check, new AbortController().signal);
+    const r = await fixComponentSource(
+      adapter(),
+      'test-model',
+      '<script>\n  export let heading = "Hi";\n</script>\n\n<h2>{heading}</h2>\n',
+      check,
+      new AbortController().signal
+    );
     expect(r.ok).toBe(true);
     expect(r.source).toContain('$props');
     expect(posts()[0].body.response_format).toBeUndefined();
   });
 
   it('offers clearing the size in Settings only when the server reports its own, not one learned from an error', async () => {
-    server.script({ status: 400, body: JSON.stringify({ error: { code: 400, message: 'request (8200 tokens) exceeds the available context size (16384 tokens)', type: 'exceed_context_size_error', n_prompt_tokens: 8200, n_ctx: 16384 } }) });
+    server.script({
+      status: 400,
+      body: JSON.stringify({
+        error: {
+          code: 400,
+          message: 'request (8200 tokens) exceeds the available context size (16384 tokens)',
+          type: 'exceed_context_size_error',
+          n_prompt_tokens: 8200,
+          n_ctx: 16384
+        }
+      })
+    });
     const a = adapter({ contextWindow: 4096 });
     await run(a);
     expect(a.contextHelp(32768)).toMatch(/context size set in Settings, 4,096 tokens/);
@@ -1319,7 +1651,13 @@ describe('constrained JSON', () => {
 
   it('does not ask for a fix whose corrected copy cannot fit in one reply', async () => {
     const source = `<script>\n  export let heading = "Hi";\n</script>\n\n<p>${'words '.repeat(7000)}</p>\n`;
-    const r = await fixComponentSource(adapter({ contextWindow: 200_000 }), 'test-model', source, async () => [{ severity: 'error', message: 'Use $props' }], new AbortController().signal);
+    const r = await fixComponentSource(
+      adapter({ contextWindow: 200_000 }),
+      'test-model',
+      source,
+      async () => [{ severity: 'error', message: 'Use $props' }],
+      new AbortController().signal
+    );
     expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/write back in one reply.*limited to 8,192/) });
     expect(posts()).toHaveLength(0);
   });
@@ -1327,10 +1665,21 @@ describe('constrained JSON', () => {
   it('does not send a component a known window cannot hold twice, and fits the reply otherwise', async () => {
     const source = `<script>\n  export let heading = "Hi";\n</script>\n\n<h2>{heading}</h2>\n<p>${'words '.repeat(1500)}</p>\n`;
     const check = async (src: string) => (src.includes('export let') ? [{ severity: 'error', message: 'Use $props' }] : []);
-    const small = await fixComponentSource(adapter({ contextWindow: 4096 }, { context: { server: 'ollama', windowTokens: 4096 } }), 'test-model', source, check, new AbortController().signal);
-    expect(small).toMatchObject({ ok: false, message: expect.stringMatching(/too long to fix with the model's 4,096-token context.*OLLAMA_CONTEXT_LENGTH/) });
+    const small = await fixComponentSource(
+      adapter({ contextWindow: 4096 }, { context: { server: 'ollama', windowTokens: 4096 } }),
+      'test-model',
+      source,
+      check,
+      new AbortController().signal
+    );
+    expect(small).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/too long to fix with the model's 4,096-token context.*OLLAMA_CONTEXT_LENGTH/)
+    });
     expect(posts()).toHaveLength(0);
-    server.script(textReply(`Fixed.\n\`\`\`svelte\n${source.replace('export let heading = "Hi";', 'let { heading = "Hi" } = $props();')}\`\`\``));
+    server.script(
+      textReply(`Fixed.\n\`\`\`svelte\n${source.replace('export let heading = "Hi";', 'let { heading = "Hi" } = $props();')}\`\`\``)
+    );
     const roomy = await fixComponentSource(adapter({ contextWindow: 8192 }), 'test-model', source, check, new AbortController().signal);
     expect(roomy.ok).toBe(true);
     expect(posts()[0].body.max_tokens).toBeLessThan(DEFAULT_LOCAL_PROFILE.maxOutput);
@@ -1340,7 +1689,13 @@ describe('constrained JSON', () => {
   it('does not accept a fix from a reply that was cut off', async () => {
     const draft = '<script>\n  let { heading = "Hi" } = $props();\n</script>\n\n<h2>{heading}</h2>\n';
     server.script(textReply(`Fixed.\n\`\`\`svelte\n${draft}\`\`\`\nAlso`, { finish: 'length' }));
-    const r = await fixComponentSource(adapter(), 'test-model', '<script>\n  export let heading = "Hi";\n</script>\n', async (src) => (src.includes('export let') ? [{ severity: 'error', message: 'Use $props' }] : []), new AbortController().signal);
+    const r = await fixComponentSource(
+      adapter(),
+      'test-model',
+      '<script>\n  export let heading = "Hi";\n</script>\n',
+      async (src) => (src.includes('export let') ? [{ severity: 'error', message: 'Use $props' }] : []),
+      new AbortController().signal
+    );
     expect(r.ok).toBe(false);
   });
 
@@ -1362,7 +1717,15 @@ describe('constrained JSON', () => {
   });
 
   it('writes readable signatures', () => {
-    expect(signature(toStrictSchema({ type: 'object', properties: { a: { type: 'string' }, b: { type: 'array', items: { enum: ['x', 'y'] } }, c: {} }, required: ['a'] }))).toBe('{a!,b:(x|y)[],c:json}');
+    expect(
+      signature(
+        toStrictSchema({
+          type: 'object',
+          properties: { a: { type: 'string' }, b: { type: 'array', items: { enum: ['x', 'y'] } }, c: {} },
+          required: ['a']
+        })
+      )
+    ).toBe('{a!,b:(x|y)[],c:json}');
   });
 });
 
@@ -1379,26 +1742,67 @@ describe('the mock server', () => {
 });
 
 describe('the loaded context window', () => {
-  const llama = (prompt: number, ctx: number) => JSON.stringify({ error: { code: 400, message: `request (${prompt} tokens) exceeds the available context size (${ctx} tokens), try increasing it`, type: 'exceed_context_size_error', n_prompt_tokens: prompt, n_ctx: ctx } });
+  const llama = (prompt: number, ctx: number) =>
+    JSON.stringify({
+      error: {
+        code: 400,
+        message: `request (${prompt} tokens) exceeds the available context size (${ctx} tokens), try increasing it`,
+        type: 'exceed_context_size_error',
+        n_prompt_tokens: prompt,
+        n_ctx: ctx
+      }
+    });
   const vllm = (window: number, messages: number, completion: number) =>
-    JSON.stringify({ object: 'error', message: `This model's maximum context length is ${window} tokens. However, you requested ${messages + completion} tokens (${messages} in the messages, ${completion} in the completion). Please reduce the length of the messages or completion.`, type: 'BadRequestError', param: null, code: 400 });
+    JSON.stringify({
+      object: 'error',
+      message: `This model's maximum context length is ${window} tokens. However, you requested ${messages + completion} tokens (${messages} in the messages, ${completion} in the completion). Please reduce the length of the messages or completion.`,
+      type: 'BadRequestError',
+      param: null,
+      code: 400
+    });
 
   it("reads the numbers in each server's context error", () => {
     expect(contextOverflow(llama(8200, 4096))).toEqual({ windowTokens: 4096, promptTokens: 8200, server: 'llama.cpp' });
-    expect(contextOverflow(JSON.stringify({ error: { message: 'request (5000 tokens) exceeds the available context size (4096 tokens), try increasing it' } }))).toEqual({ windowTokens: 4096, promptTokens: 5000, server: 'llama.cpp' });
+    expect(
+      contextOverflow(
+        JSON.stringify({ error: { message: 'request (5000 tokens) exceeds the available context size (4096 tokens), try increasing it' } })
+      )
+    ).toEqual({ windowTokens: 4096, promptTokens: 5000, server: 'llama.cpp' });
     expect(contextOverflow(vllm(8192, 6000, 4000))).toEqual({ windowTokens: 8192, promptTokens: 6000, server: 'vllm' });
-    expect(contextOverflow(JSON.stringify({ object: 'error', message: "This model's maximum context length is 8192 tokens. However, your request has 6000 input tokens and asks for 4000 output tokens." }))).toEqual({ windowTokens: 8192, promptTokens: 6000, server: 'vllm' });
-    expect(contextOverflow(JSON.stringify({ error: 'Maximum context size is 4096, but 7302 tokens were provided' }))).toEqual({ windowTokens: 4096, promptTokens: 7302, server: 'lm-studio' });
+    expect(
+      contextOverflow(
+        JSON.stringify({
+          object: 'error',
+          message:
+            "This model's maximum context length is 8192 tokens. However, your request has 6000 input tokens and asks for 4000 output tokens."
+        })
+      )
+    ).toEqual({ windowTokens: 8192, promptTokens: 6000, server: 'vllm' });
+    expect(contextOverflow(JSON.stringify({ error: 'Maximum context size is 4096, but 7302 tokens were provided' }))).toEqual({
+      windowTokens: 4096,
+      promptTokens: 7302,
+      server: 'lm-studio'
+    });
     // "The first N tokens" are only what the server tried to keep, not the whole prompt.
-    const kept = contextOverflow(JSON.stringify({ error: 'Trying to keep the first 7302 tokens when context the overflows. However, the model is loaded with context length of only 4096 tokens, which is not enough.' }));
+    const kept = contextOverflow(
+      JSON.stringify({
+        error:
+          'Trying to keep the first 7302 tokens when context the overflows. However, the model is loaded with context length of only 4096 tokens, which is not enough.'
+      })
+    );
     expect(kept).toEqual({ windowTokens: 4096, server: 'lm-studio' });
-    expect(contextOverflow(JSON.stringify({ error: { message: 'the request exceeds the available context size' } }))).toEqual({ server: 'llama.cpp' });
+    expect(contextOverflow(JSON.stringify({ error: { message: 'the request exceeds the available context size' } }))).toEqual({
+      server: 'llama.cpp'
+    });
   });
 
   it("reads llama.cpp's loaded size from /props, not its training size", async () => {
     server.models = { data: [{ id: 'test-model', meta: { n_ctx_train: 131072 } }] };
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 4096 }, total_slots: 1 } };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 4096, server: 'llama.cpp' });
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({
+      windowTokens: 4096,
+      server: 'llama.cpp'
+    });
   });
 
   it('ignores /props when the server lists several models', async () => {
@@ -1408,20 +1812,40 @@ describe('the loaded context window', () => {
   });
 
   it("reads llama.cpp's per-model metadata and vLLM's max_model_len", async () => {
-    server.models = { data: [{ id: 'test-model', meta: { n_ctx: 16384, n_ctx_train: 131072 } }, { id: 'other', meta: { n_ctx: 2048 } }] };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 16384, server: 'llama.cpp' });
+    server.models = {
+      data: [
+        { id: 'test-model', meta: { n_ctx: 16384, n_ctx_train: 131072 } },
+        { id: 'other', meta: { n_ctx: 2048 } }
+      ]
+    };
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({
+      windowTokens: 16384,
+      server: 'llama.cpp'
+    });
     server.models = { data: [{ id: 'test-model', max_model_len: 8192 }] };
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 8192, server: 'vllm' });
   });
 
   it("reads LM Studio's loaded size, not the model's maximum", async () => {
-    server.routes['/api/v0/models/org%2Fmodel'] = { body: { id: 'org/model', state: 'loaded', max_context_length: 262144, loaded_context_length: 8192 } };
+    server.routes['/api/v0/models/org%2Fmodel'] = {
+      body: { id: 'org/model', state: 'loaded', max_context_length: 262144, loaded_context_length: 8192 }
+    };
     server.models = { data: [{ id: 'org/model' }] };
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'org/model' })).toEqual({ windowTokens: 8192, server: 'lm-studio' });
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'org/model' })).toEqual({
+      windowTokens: 8192,
+      server: 'lm-studio'
+    });
   });
 
   it("reads Ollama's running model, and only that model", async () => {
-    server.routes['/api/ps'] = { body: { models: [{ name: 'other:latest', model: 'other:latest', context_length: 65536 }, { name: 'test-model', model: 'test-model', context_length: 4096 }] } };
+    server.routes['/api/ps'] = {
+      body: {
+        models: [
+          { name: 'other:latest', model: 'other:latest', context_length: 65536 },
+          { name: 'test-model', model: 'test-model', context_length: 4096 }
+        ]
+      }
+    };
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({ windowTokens: 4096, server: 'ollama' });
     server.routes['/api/ps'] = { body: { models: [{ name: 'other:latest', context_length: 65536 }] } };
     expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' })).toEqual({});
@@ -1430,7 +1854,9 @@ describe('the loaded context window', () => {
   it('gives up on a slow report within its deadline, and sends the key only to the saved server', async () => {
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 4096 } }, delayMs: 2000 };
     const started = Date.now();
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model', apiKey: 'local-secret' }, { timeoutMs: 100 })).toEqual({});
+    expect(
+      await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model', apiKey: 'local-secret' }, { timeoutMs: 100 })
+    ).toEqual({});
     expect(Date.now() - started).toBeLessThan(1000);
     const gets = server.requests.filter((r) => r.method === 'GET');
     expect(gets.map((r) => r.url).sort()).toEqual(['/api/ps', '/api/v0/models/test-model', '/props', '/v1/models']);
@@ -1446,10 +1872,15 @@ describe('the loaded context window', () => {
     expect(server.requests).toEqual([]);
   });
 
-  it("keeps the localhost check within the discovery deadline", async () => {
+  it('keeps the localhost check within the discovery deadline', async () => {
     const stalled = () => new Promise<Array<{ address: string }>>(() => undefined);
     const started = Date.now();
-    expect(await discoverLocalContext({ baseURL: server.baseURL.replace('127.0.0.1', 'localhost'), model: 'test-model' }, { lookup: stalled, timeoutMs: 50 })).toEqual({});
+    expect(
+      await discoverLocalContext(
+        { baseURL: server.baseURL.replace('127.0.0.1', 'localhost'), model: 'test-model' },
+        { lookup: stalled, timeoutMs: 50 }
+      )
+    ).toEqual({});
     expect(Date.now() - started).toBeLessThan(1000);
     expect(server.requests).toEqual([]);
   });
@@ -1473,8 +1904,14 @@ describe('the loaded context window', () => {
   });
 
   it('uses the smaller of the size in Settings and the size the server reports', () => {
-    expect(adapter({ contextWindow: 32768 }, { context: { windowTokens: 4096 } }).capabilities()).toMatchObject({ contextWindowTokens: 4096, contextWindowKnown: true });
-    expect(adapter({ contextWindow: 8192 }, { context: { windowTokens: 32768 } }).capabilities()).toMatchObject({ contextWindowTokens: 8192, contextWindowKnown: true });
+    expect(adapter({ contextWindow: 32768 }, { context: { windowTokens: 4096 } }).capabilities()).toMatchObject({
+      contextWindowTokens: 4096,
+      contextWindowKnown: true
+    });
+    expect(adapter({ contextWindow: 8192 }, { context: { windowTokens: 32768 } }).capabilities()).toMatchObject({
+      contextWindowTokens: 8192,
+      contextWindowKnown: true
+    });
     expect(adapter({ contextWindow: 12288 }).capabilities()).toMatchObject({ contextWindowTokens: 12288, contextWindowKnown: true });
     // A guess is not knowledge: the profile's size is only an assumption.
     expect(adapter().capabilities()).toMatchObject({ contextWindowTokens: DEFAULT_LOCAL_PROFILE.contextWindow, contextWindowKnown: false });
@@ -1485,7 +1922,8 @@ describe('the loaded context window', () => {
     expect(localContextWindow(4096)).toBe(4096);
     expect(localContextWindow(LOCAL_CONTEXT_MIN)).toBe(LOCAL_CONTEXT_MIN);
     expect(localContextWindow(LOCAL_CONTEXT_MAX)).toBe(LOCAL_CONTEXT_MAX);
-    for (const bad of [null, undefined, '4096', 4096.5, LOCAL_CONTEXT_MIN - 1, LOCAL_CONTEXT_MAX + 1, -1, Number.NaN]) expect(localContextWindow(bad)).toBeNull();
+    for (const bad of [null, undefined, '4096', 4096.5, LOCAL_CONTEXT_MIN - 1, LOCAL_CONTEXT_MAX + 1, -1, Number.NaN])
+      expect(localContextWindow(bad)).toBeNull();
   });
 
   it('reads a typed size strictly', () => {
@@ -1493,7 +1931,8 @@ describe('the loaded context window', () => {
     expect(parseContextSize('  ')).toEqual({ ok: true, value: null });
     expect(parseContextSize(' 8192 ')).toEqual({ ok: true, value: 8192 });
     expect(parseContextSize('32,768')).toEqual({ ok: true, value: 32768 });
-    for (const bad of ['4096,5', ',', '8 192', '1,0000', '8192.0', '-8192', '512', 'auto']) expect(parseContextSize(bad)).toEqual({ ok: false });
+    for (const bad of ['4096,5', ',', '8 192', '1,0000', '8192.0', '-8192', '512', 'auto'])
+      expect(parseContextSize(bad)).toEqual({ ok: false });
   });
 
   it("opens a run's adapter with the server's only model and its loaded size", async () => {
@@ -1518,7 +1957,9 @@ describe('the loaded context window', () => {
     const ctl = new AbortController();
     const started = Date.now();
     setTimeout(() => ctl.abort(), 50);
-    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' }, { signal: ctl.signal, timeoutMs: 2000 })).toEqual({});
+    expect(await discoverLocalContext({ baseURL: server.baseURL, model: 'test-model' }, { signal: ctl.signal, timeoutMs: 2000 })).toEqual(
+      {}
+    );
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
@@ -1543,7 +1984,11 @@ describe('the loaded context window', () => {
     server.script({ status: 400, body: llama(8200, 4096) });
     const a = adapter();
     const error = errorOf(await run(a));
-    expect(error).toMatchObject({ code: 'invalid_request', message: expect.stringMatching(/context window/), context: { windowTokens: 4096, promptTokens: 8200 } });
+    expect(error).toMatchObject({
+      code: 'invalid_request',
+      message: expect.stringMatching(/context window/),
+      context: { windowTokens: 4096, promptTokens: 8200 }
+    });
     expect(error.message).not.toMatch(/new conversation/i);
     expect(posts()).toHaveLength(1);
     expect(a.capabilities()).toMatchObject({ contextWindowTokens: 4096, contextWindowKnown: true });
@@ -1552,13 +1997,19 @@ describe('the loaded context window', () => {
 
   it('retries a smaller reply only once', async () => {
     server.script({ status: 400, body: vllm(8192, 6000, 4000) }, { status: 400, body: vllm(8192, 6100, 2192) });
-    expect(errorOf(await run(native(), { tools: [] }))).toMatchObject({ code: 'invalid_request', context: { windowTokens: 8192, promptTokens: 6100 } });
+    expect(errorOf(await run(native(), { tools: [] }))).toMatchObject({
+      code: 'invalid_request',
+      context: { windowTokens: 8192, promptTokens: 6100 }
+    });
     expect(posts()).toHaveLength(2);
   });
 
   it('reports a context error sent inside the stream with its numbers', async () => {
     server.script({ frames: [`error: ${llama(5000, 4096).slice('{"error":'.length, -1)}\n\n`] });
-    expect(errorOf(await run(native(), { tools: [] }))).toMatchObject({ code: 'invalid_request', context: { windowTokens: 4096, promptTokens: 5000 } });
+    expect(errorOf(await run(native(), { tools: [] }))).toMatchObject({
+      code: 'invalid_request',
+      context: { windowTokens: 4096, promptTokens: 5000 }
+    });
   });
 
   it("explains each server's setting, or the one in Settings when that is what binds", () => {
@@ -1592,7 +2043,10 @@ describe('the loaded context window', () => {
     expect(posts().map((p) => p.body.max_tokens)).toEqual([4000, 2192]);
     // Once part of the reply has arrived, asking again would show it twice.
     server.script({ frames: [sseChunk({ content: 'Partial' }), streamed(tooLong)] });
-    expect(errorOf(await run(native(), { tools: [] }))).toMatchObject({ code: 'invalid_request', context: { windowTokens: 8192, promptTokens: 6000 } });
+    expect(errorOf(await run(native(), { tools: [] }))).toMatchObject({
+      code: 'invalid_request',
+      context: { windowTokens: 8192, promptTokens: 6000 }
+    });
     expect(posts()).toHaveLength(3);
   });
 
@@ -1600,7 +2054,10 @@ describe('the loaded context window', () => {
     server.script({ status: 400, body: vllm(10000, 7500, 3000) });
     const a = native({}, { contextWindow: 8192 });
     // 8,192 in Settings leaves 692 tokens beside the 7,500-token prompt: too little to be worth a retry.
-    expect(errorOf(await run(a, { tools: [], maxOutputTokens: 3000 }))).toMatchObject({ code: 'invalid_request', context: { windowTokens: 10000, promptTokens: 7500 } });
+    expect(errorOf(await run(a, { tools: [], maxOutputTokens: 3000 }))).toMatchObject({
+      code: 'invalid_request',
+      context: { windowTokens: 10000, promptTokens: 7500 }
+    });
     expect(posts()).toHaveLength(1);
     expect(a.capabilities().contextWindowTokens).toBe(8192);
   });
@@ -1634,29 +2091,76 @@ describe('the loaded context window', () => {
     // The test sends one short chat request each time (#83), then reads the size.
     server.script(textReply('OK'), textReply('OK'));
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 4096 } } };
-    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' })).toMatchObject({ ok: true, message: expect.stringMatching(/4,096-token context\. The assistant works best with 32,768 tokens or more/) });
+    expect(await testLocal({ baseURL: server.baseURL, model: 'test-model' })).toMatchObject({
+      ok: true,
+      message: expect.stringMatching(/4,096-token context\. The assistant works best with 32,768 tokens or more/)
+    });
     server.routes['/props'] = { body: { default_generation_settings: { n_ctx: 65536 } } };
-    expect((await testLocal({ baseURL: server.baseURL, model: 'test-model' })).message).toBe('Connected. test-model answered a test chat request, loaded with a 65,536-token context.');
+    expect((await testLocal({ baseURL: server.baseURL, model: 'test-model' })).message).toBe(
+      'Connected. test-model answered a test chat request, loaded with a 65,536-token context.'
+    );
     expect(posts()).toHaveLength(2);
   });
 });
 
 describe('compact schemas on the wire (#364)', () => {
-  const image = { type: 'object', properties: { assetId: { type: ['string', 'null'] }, alt: { type: 'string', maxLength: 300 } }, required: ['assetId', 'alt'] };
+  const image = {
+    type: 'object',
+    properties: { assetId: { type: ['string', 'null'] }, alt: { type: 'string', maxLength: 300 } },
+    required: ['assetId', 'alt']
+  };
   const tone = { type: 'string', enum: ['default', 'muted', 'inverse'] };
-  const SHARED: ToolDefinition[] = ['set_hero', 'set_logo', 'set_portrait'].map((name) => ({ name, description: name, parameters: { type: 'object', properties: { image, tone }, required: ['image'] } }));
+  const SHARED: ToolDefinition[] = ['set_hero', 'set_logo', 'set_portrait'].map((name) => ({
+    name,
+    description: name,
+    parameters: { type: 'object', properties: { image, tone }, required: ['image'] }
+  }));
   const schemaAt = (i: number) => posts()[i].body.response_format?.json_schema?.schema;
   const logo = { image: { assetId: null, alt: 'Logo' } };
 
   it.each([
-    ['llama.cpp', { error: { code: 400, message: 'JSON schema conversion failed:\nUnrecognized schema: {"$ref":"#/$defs/d0"}', type: 'invalid_request_error' } }],
-    ['vLLM (transform)', { object: 'error', message: 'Failed to transform json schema into a grammar: rule not found', type: 'BadRequestError', param: null, code: 400 }],
-    ['a server naming the format and the reference', { error: { message: 'response_format rejected schema type: unresolved $ref #/$defs/d0' } }],
-    ['vLLM', { object: 'error', message: 'The provided JSON schema contains features not supported by xgrammar.', type: 'BadRequestError', param: null, code: 400 }],
+    [
+      'llama.cpp',
+      {
+        error: {
+          code: 400,
+          message: 'JSON schema conversion failed:\nUnrecognized schema: {"$ref":"#/$defs/d0"}',
+          type: 'invalid_request_error'
+        }
+      }
+    ],
+    [
+      'vLLM (transform)',
+      {
+        object: 'error',
+        message: 'Failed to transform json schema into a grammar: rule not found',
+        type: 'BadRequestError',
+        param: null,
+        code: 400
+      }
+    ],
+    [
+      'a server naming the format and the reference',
+      { error: { message: 'response_format rejected schema type: unresolved $ref #/$defs/d0' } }
+    ],
+    [
+      'vLLM',
+      {
+        object: 'error',
+        message: 'The provided JSON schema contains features not supported by xgrammar.',
+        type: 'BadRequestError',
+        param: null,
+        code: 400
+      }
+    ],
     ['Ollama', { error: 'invalid JSON schema in format' }],
     ['a structured parameter', { error: { message: 'bad value', param: 'response_format.json_schema.schema' } }]
   ])('writes the schema out in full when %s refuses its shared definitions, and keeps it so', async (_server, refusal) => {
-    server.script({ status: 400, body: JSON.stringify(refusal) }, envelopeReply('set_logo', logo), envelopeReply('finish', { message: 'Done.' }));
+    server.script(
+      { status: 400, body: JSON.stringify(refusal) },
+      envelopeReply('set_logo', logo),
+      envelopeReply('finish', { message: 'Done.' })
+    );
     const a = adapter();
     expect(doneOf(await run(a, { tools: SHARED })).toolCalls[0]).toMatchObject({ name: 'set_logo', arguments: JSON.stringify(logo) });
     expect(Object.keys(schemaAt(0).$defs)).not.toHaveLength(0);
@@ -1671,13 +2175,27 @@ describe('compact schemas on the wire (#364)', () => {
 
   it('keeps the compact schema when a refusal is about something else', async () => {
     server.script(
-      { status: 400, body: JSON.stringify({ error: { code: 400, message: 'request (9000 tokens) exceeds the available context size (4096 tokens), try increasing it', type: 'exceed_context_size_error', n_prompt_tokens: 9000, n_ctx: 4096 } }) },
+      {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: 400,
+            message: 'request (9000 tokens) exceeds the available context size (4096 tokens), try increasing it',
+            type: 'exceed_context_size_error',
+            n_prompt_tokens: 9000,
+            n_ctx: 4096
+          }
+        })
+      },
       // Worded so it would also read as a schema refusal: the context check comes first.
       { status: 400, body: JSON.stringify({ error: { message: 'Context length exceeded after JSON schema conversion' } }) },
       envelopeReply('set_logo', logo)
     );
     const a = adapter();
-    expect(errorOf(await run(a, { tools: SHARED }))).toMatchObject({ code: 'invalid_request', context: { windowTokens: 4096, promptTokens: 9000 } });
+    expect(errorOf(await run(a, { tools: SHARED }))).toMatchObject({
+      code: 'invalid_request',
+      context: { windowTokens: 4096, promptTokens: 9000 }
+    });
     expect(errorOf(await run(a, { tools: SHARED })).code).toBe('invalid_request');
     expect(posts()).toHaveLength(2);
     // The same adapter still sends the compact form.
@@ -1696,7 +2214,21 @@ describe('compact schemas on the wire (#364)', () => {
   });
 
   it('shortens the reply, keeping the compact schema, when a context error happens to quote a reference', async () => {
-    server.script({ status: 400, body: JSON.stringify({ error: { code: 400, message: 'Context length exceeded. Prompt contains $ref.', type: 'exceed_context_size_error', n_ctx: 4096, n_prompt_tokens: 2800 } }) }, envelopeReply('set_logo', logo));
+    server.script(
+      {
+        status: 400,
+        body: JSON.stringify({
+          error: {
+            code: 400,
+            message: 'Context length exceeded. Prompt contains $ref.',
+            type: 'exceed_context_size_error',
+            n_ctx: 4096,
+            n_prompt_tokens: 2800
+          }
+        })
+      },
+      envelopeReply('set_logo', logo)
+    );
     expect(doneOf(await run(adapter(), { tools: SHARED, maxOutputTokens: 2048 })).toolCalls[0].name).toBe('set_logo');
     expect(posts().map((p) => [p.body.max_tokens, !!schemaAt(posts().indexOf(p)).$defs])).toEqual([
       [2048, true],
@@ -1713,7 +2245,12 @@ describe('compact schemas on the wire (#364)', () => {
   });
 
   it('writes the schema out in full when the stream reports it could not build the compact grammar', async () => {
-    server.script({ frames: [`data: ${JSON.stringify({ error: { code: 500, message: 'Failed to compile grammar: unresolved $ref #/$defs/d0' } })}\n\n`] }, envelopeReply('set_logo', logo));
+    server.script(
+      {
+        frames: [`data: ${JSON.stringify({ error: { code: 500, message: 'Failed to compile grammar: unresolved $ref #/$defs/d0' } })}\n\n`]
+      },
+      envelopeReply('set_logo', logo)
+    );
     expect(doneOf(await run(adapter(), { tools: SHARED })).toolCalls[0].name).toBe('set_logo');
     expect(schemaAt(0).$defs).toBeDefined();
     expect(schemaAt(1)).toEqual(envelopeSchema(SHARED));
@@ -1733,7 +2270,13 @@ describe('compact schemas on the wire (#364)', () => {
   });
 
   it('never asks again for a reply the stream had already started showing', async () => {
-    server.script({ frames: [sseChunk({ role: 'assistant' }), sseChunk({ content: '{"brief_status":"Setting' }), `data: ${JSON.stringify({ error: { code: 500, message: 'Failed to compile grammar: unresolved $ref' } })}\n\n`] });
+    server.script({
+      frames: [
+        sseChunk({ role: 'assistant' }),
+        sseChunk({ content: '{"brief_status":"Setting' }),
+        `data: ${JSON.stringify({ error: { code: 500, message: 'Failed to compile grammar: unresolved $ref' } })}\n\n`
+      ]
+    });
     expect(errorOf(await run(adapter(), { tools: SHARED }))).toBeDefined();
     expect(posts()).toHaveLength(1);
   });
@@ -1747,7 +2290,9 @@ describe('compact schemas on the wire (#364)', () => {
       envelopeReply('set_logo', logo)
     );
     expect(doneOf(await run(adapter(), { tools: SHARED })).toolCalls[0].name).toBe('set_logo');
-    expect(posts().map((p) => [p.body.response_format?.type, !!p.body.response_format?.json_schema?.schema.$defs, !!p.body.stream_options])).toEqual([
+    expect(
+      posts().map((p) => [p.body.response_format?.type, !!p.body.response_format?.json_schema?.schema.$defs, !!p.body.stream_options])
+    ).toEqual([
       ['json_schema', true, true],
       ['json_schema', true, false],
       ['json_schema', false, false],
@@ -1769,33 +2314,111 @@ describe('compact schemas on the wire (#364)', () => {
         name: 'Panel',
         properties: { heading: P.str('Heading', 'Hi') },
         parts: { root: { nodeId: 'root', label: 'Panel' }, heading: { nodeId: 'heading', label: 'Heading' } },
-        variantAxes: { tone: { label: 'Tone', default: 'default', options: { default: { label: 'Default' }, muted: { label: 'Soft background' } } } },
+        variantAxes: {
+          tone: { label: 'Tone', default: 'default', options: { default: { label: 'Default' }, muted: { label: 'Soft background' } } }
+        },
         build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h2', prop('heading'))])
       });
       const capabilities = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_000 };
-      return toolsForRun({ state, selection: null, capabilities, codeEnabled: false, definition: true, definitionOps: true, definitionTarget: { definitionId: def.id } }).tools;
+      return toolsForRun({
+        state,
+        selection: null,
+        capabilities,
+        codeEnabled: false,
+        definition: true,
+        definitionOps: true,
+        definitionTarget: { definitionId: def.id }
+      }).tools;
     };
     const tools = (label: string) => (label === 'definition' ? definitionTools() : sets.find((s) => s.label === label)!.tools);
     // A call per kind of run, with nested objects, lists, nulls, tokens and an encoded open value.
     const calls: Array<[string, string, Record<string, unknown>, Record<string, unknown>]> = [
-      ['site', 'upsert_page_with_sections', { slug: 'services', sections: [{ componentId: 'hero.split', variants: { tone: 'muted' }, props: { heading: 'Hi', image: { assetId: null, alt: 'A room' } } }] }, {}],
+      [
+        'site',
+        'upsert_page_with_sections',
+        {
+          slug: 'services',
+          sections: [
+            { componentId: 'hero.split', variants: { tone: 'muted' }, props: { heading: 'Hi', image: { assetId: null, alt: 'A room' } } }
+          ]
+        },
+        {}
+      ],
       // A whole component (#359): nested rows, unions of a literal or a binding, and a table property, none encoded.
       [
         'site component',
         'upsert_managed_component',
         {
           name: 'Hours',
-          properties: [{ type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } }, { type: 'list', name: 'notes', label: 'Notes', fields: [{ type: 'string', name: 'text', label: 'Text' }], default: [{ values: [{ field: 'text', value: 'Closed on holidays' }] }] }],
-          nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['title'], styles: [{ property: 'gap', value: { token: 'space.lg' } }, { property: 'gap', value: { token: 'space.xl' }, scope: 'desktop' }] }, { kind: 'text', id: 'title', tag: 'h2', text: 'Opening hours', when: { $prop: 'hours' } }],
-          variantAxes: [{ name: 'tone', label: 'Tone', options: [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark', styles: [{ nodeId: 'root', property: 'background', value: { token: 'color.inverse' } }] }] }],
+          properties: [
+            { type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } },
+            {
+              type: 'list',
+              name: 'notes',
+              label: 'Notes',
+              fields: [{ type: 'string', name: 'text', label: 'Text' }],
+              default: [{ values: [{ field: 'text', value: 'Closed on holidays' }] }]
+            }
+          ],
+          nodes: [
+            {
+              kind: 'element',
+              id: 'root',
+              tag: 'section',
+              children: ['title'],
+              styles: [
+                { property: 'gap', value: { token: 'space.lg' } },
+                { property: 'gap', value: { token: 'space.xl' }, scope: 'desktop' }
+              ]
+            },
+            { kind: 'text', id: 'title', tag: 'h2', text: 'Opening hours', when: { $prop: 'hours' } }
+          ],
+          variantAxes: [
+            {
+              name: 'tone',
+              label: 'Tone',
+              options: [
+                { id: 'light', label: 'Light' },
+                { id: 'dark', label: 'Dark', styles: [{ nodeId: 'root', property: 'background', value: { token: 'color.inverse' } }] }
+              ]
+            }
+          ],
           placeOnPage: { pageId: '/' }
         },
         {}
       ],
-      ['component', 'upsert_managed_component', { name: 'Badge', nodes: [{ kind: 'element', id: 'root', children: ['label'] }, { kind: 'text', id: 'label', tag: 'span', text: { $prop: 'label' } }], properties: [{ type: 'string', name: 'label', label: 'Label', default: 'New' }] }, {}],
+      [
+        'component',
+        'upsert_managed_component',
+        {
+          name: 'Badge',
+          nodes: [
+            { kind: 'element', id: 'root', children: ['label'] },
+            { kind: 'text', id: 'label', tag: 'span', text: { $prop: 'label' } }
+          ],
+          properties: [{ type: 'string', name: 'label', label: 'Label', default: 'New' }]
+        },
+        {}
+      ],
       ['selection', 'update_selected_props', { props: { heading: 'Sharper' }, variant: 'muted' }, {}],
-      ['part', 'style_selected_element', { scope: 'phone', styles: [{ property: 'paddingBlock', value: { token: 'space.lg' } }, { property: 'color', value: null }] }, {}],
-      ['ask', 'locate_field', { target: { kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'items', itemId: 'i_1', field: 'value' } }, {}],
+      [
+        'part',
+        'style_selected_element',
+        {
+          scope: 'phone',
+          styles: [
+            { property: 'paddingBlock', value: { token: 'space.lg' } },
+            { property: 'color', value: null }
+          ]
+        },
+        {}
+      ],
+      [
+        'ask',
+        'locate_field',
+        { target: { kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'items', itemId: 'i_1', field: 'value' } },
+        {}
+      ],
       // Any place the author can be pointed to (#1949): a site setting, a color, a page setting, an entry field.
       ['ask', 'locate_field', { target: { kind: 'site', field: 'favicon' } }, {}],
       ['ask', 'locate_field', { target: { kind: 'colors', scheme: 'dark', token: 'color.primary' } }, {}],
@@ -1807,21 +2430,55 @@ describe('compact schemas on the wire (#364)', () => {
       ['site', 'audit_seo', { pillar: 'technical' }, {}],
       ['page', 'audit_seo', { pageId: 'pg_1', linkOffset: 100 }, {}],
       ['general', 'audit_seo', { pageId: '/about/' }, {}],
-      ['definition', 'style_definition_element', { partId: 'heading', variant: { axis: 'tone', option: 'muted' }, scope: 'phone', styles: [{ property: 'gap', value: { token: 'space.lg' } }, { property: 'color', value: null }] }, {}],
+      [
+        'definition',
+        'style_definition_element',
+        {
+          partId: 'heading',
+          variant: { axis: 'tone', option: 'muted' },
+          scope: 'phone',
+          styles: [
+            { property: 'gap', value: { token: 'space.lg' } },
+            { property: 'color', value: null }
+          ]
+        },
+        {}
+      ],
       ['definition', 'bind_definition_field', { nodeId: 'heading', field: 'when', binding: { $prop: 'heading' }, eq: 'Hi' }, {}],
-      ['general (code)', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'items', value: { [OPEN_VALUE_KEY]: '[{"id":"i_1"}]' } }] }, { operations: [{ value: [{ id: 'i_1' }] }] }]
+      [
+        'general (code)',
+        'apply_operations',
+        {
+          expectedRevision: 0,
+          operations: [
+            {
+              type: 'instance.setProp',
+              owner: { kind: 'page', id: 'pg_1' },
+              nodeId: 'n_1',
+              prop: 'items',
+              value: { [OPEN_VALUE_KEY]: '[{"id":"i_1"}]' }
+            }
+          ]
+        },
+        { operations: [{ value: [{ id: 'i_1' }] }] }
+      ]
     ];
     const refusals = {
       compact: [],
       inline: [{ status: 400, body: JSON.stringify({ error: { message: 'Failed to parse grammar' } }) }],
       json_object: [{ status: 400, body: JSON.stringify({ error: { message: 'bad value', param: 'response_format' } }) }],
-      none: [{ status: 400, body: JSON.stringify({ error: { message: 'bad value', param: 'response_format' } }) }, { status: 400, body: JSON.stringify({ error: { message: 'response_format type not supported' } }) }]
+      none: [
+        { status: 400, body: JSON.stringify({ error: { message: 'bad value', param: 'response_format' } }) },
+        { status: 400, body: JSON.stringify({ error: { message: 'response_format type not supported' } }) }
+      ]
     };
 
     it.each(calls)('in a %s run: %s', async (label, name, wire, decodedPatch) => {
       const offered = tools(label);
       expect(offered.map((t) => t.name)).toContain(name);
-      const decoded = JSON.parse(JSON.stringify(wire, (k, v) => (v && typeof v === 'object' && OPEN_VALUE_KEY in v ? JSON.parse(v[OPEN_VALUE_KEY]) : v)));
+      const decoded = JSON.parse(
+        JSON.stringify(wire, (k, v) => (v && typeof v === 'object' && OPEN_VALUE_KEY in v ? JSON.parse(v[OPEN_VALUE_KEY]) : v))
+      );
       expect(decoded).toMatchObject(decodedPatch);
       const seen: Array<{ name: string; arguments: string }> = [];
       for (const level of Object.values(refusals)) {
@@ -1834,7 +2491,13 @@ describe('compact schemas on the wire (#364)', () => {
       seen.push({ name: nativeCall.name, arguments: nativeCall.arguments });
       expect(seen).toEqual(Array(5).fill({ name, arguments: JSON.stringify(decoded) }));
       // The levels were what they claim: compact, then the full schema, then JSON mode, then nothing.
-      const formats = posts().filter((p) => p.body.response_format || !p.body.tools).map((p) => [p.body.response_format?.type, !!p.body.response_format?.json_schema && JSON.stringify(p.body.response_format.json_schema.schema) === JSON.stringify(envelopeSchema(offered))]);
+      const formats = posts()
+        .filter((p) => p.body.response_format || !p.body.tools)
+        .map((p) => [
+          p.body.response_format?.type,
+          !!p.body.response_format?.json_schema &&
+            JSON.stringify(p.body.response_format.json_schema.schema) === JSON.stringify(envelopeSchema(offered))
+        ]);
       expect(formats).toEqual([
         ['json_schema', false],
         ['json_schema', false],

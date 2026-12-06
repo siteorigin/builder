@@ -101,7 +101,12 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
   const stat = await fs.stat(path);
   if (stat.isDirectory()) {
     // A project's own folder, whatever else is in it (Markdown notes, say), is opened, not imported.
-    if ((await fs.stat(join(path, MANIFEST)).catch(() => null))?.isFile()) return { kind: 'other', looks: `${name} is a SiteOrigin Builder project folder.`, instead: `To open it, choose ${openFolderCommand(platform)}` };
+    if ((await fs.stat(join(path, MANIFEST)).catch(() => null))?.isFile())
+      return {
+        kind: 'other',
+        looks: `${name} is a SiteOrigin Builder project folder.`,
+        instead: `To open it, choose ${openFolderCommand(platform)}`
+      };
     // Any other folder is read for Markdown posts, where a site keeps them; one without says so as it is read.
     return { kind: 'markdown' };
   }
@@ -122,14 +127,25 @@ async function binaryKind(path: string, bytes: Buffer): Promise<ImportKind | nul
   if (isDupArchive(bytes)) return dafKind(path);
   // A ZIP file (an empty one, or one of several parts, too): a project, a website, or an Office document are told by
   // the files they list. Nothing in it is extracted.
-  if (startsWith(bytes, 0x50, 0x4b) && (startsWith(bytes.subarray(2), 0x03, 0x04) || startsWith(bytes.subarray(2), 0x05, 0x06) || startsWith(bytes.subarray(2), 0x07, 0x08))) return zipKind(path);
+  if (
+    startsWith(bytes, 0x50, 0x4b) &&
+    (startsWith(bytes.subarray(2), 0x03, 0x04) || startsWith(bytes.subarray(2), 0x05, 0x06) || startsWith(bytes.subarray(2), 0x07, 0x08))
+  )
+    return zipKind(path);
   if (startsWith(bytes, 0x1f, 0x8b)) {
     // A gzipped database dump (`.sql.gz`) is read as it is; anything else gzipped is extracted first.
     const text = decodeHead(await gunzipHead(bytes));
     const sql = text === null ? null : sqlKind(path, text.trimStart());
-    return sql ?? { kind: 'other', looks: `${name} is a compressed (gzip) file.`, instead: 'Extract it with your computer’s own tools, then import what it holds.' };
+    return (
+      sql ?? {
+        kind: 'other',
+        looks: `${name} is a compressed (gzip) file.`,
+        instead: 'Extract it with your computer’s own tools, then import what it holds.'
+      }
+    );
   }
-  if (ascii(bytes, 0, '%PDF-')) return { kind: 'other', looks: `${name} looks like a PDF document.`, instead: 'A PDF for visitors to download is added in Assets.' };
+  if (ascii(bytes, 0, '%PDF-'))
+    return { kind: 'other', looks: `${name} looks like a PDF document.`, instead: 'A PDF for visitors to download is added in Assets.' };
   const picture =
     startsWith(bytes, 0x89, 0x50, 0x4e, 0x47) ||
     startsWith(bytes, 0xff, 0xd8, 0xff) ||
@@ -189,7 +205,11 @@ async function zipKind(path: string): Promise<ImportKind> {
     if (contents.kind === 'project') {
       // Open Project takes a project's ZIP file by its name: one renamed is named again first.
       const rename = /\.zip$/i.test(path) ? '' : ' Rename it to end in .zip first.';
-      return { kind: 'other', looks: `${name} is a SiteOrigin Builder project ZIP file.`, instead: `To open it, choose File › Open Project….${rename}` };
+      return {
+        kind: 'other',
+        looks: `${name} is a SiteOrigin Builder project ZIP file.`,
+        instead: `To open it, choose File › Open Project….${rename}`
+      };
     }
     // A Duplicator backup of a WordPress site (#3704), told by its files' names alone: nothing in it is read here.
     const backup = duplicatorFiles(archive);
@@ -204,9 +224,19 @@ async function zipKind(path: string): Promise<ImportKind> {
       }
       return { kind: 'other', ...problem };
     }
-    if (contents.kind === 'website') return { kind: 'other', looks: `${name} holds a finished website, which can’t be edited or imported.`, instead: 'Ask whoever made it for the editable project.' };
+    if (contents.kind === 'website')
+      return {
+        kind: 'other',
+        looks: `${name} holds a finished website, which can’t be edited or imported.`,
+        instead: 'Ask whoever made it for the editable project.'
+      };
     const has = (p: string) => !!archive.get(p) && !archive.get(p)!.directory;
-    if (has('[Content_Types].xml') && has('xl/workbook.xml')) return { kind: 'other', looks: `${name} looks like an Excel workbook.`, instead: 'In the spreadsheet, save it as “CSV UTF-8”, then import that file.' };
+    if (has('[Content_Types].xml') && has('xl/workbook.xml'))
+      return {
+        kind: 'other',
+        looks: `${name} looks like an Excel workbook.`,
+        instead: 'In the spreadsheet, save it as “CSV UTF-8”, then import that file.'
+      };
     if (has('[Content_Types].xml') && has('word/document.xml')) return { kind: 'other', looks: `${name} looks like a Word document.` };
     return await zipContents(name, archive, stamp);
   } finally {
@@ -243,11 +273,13 @@ async function dafKind(path: string): Promise<ImportKind> {
 }
 
 /** What Import takes in a ZIP file, said of one that holds something else. */
-const ZIP_TAKES = 'Import takes a ZIP file that holds a WordPress export (Tools → Export), with the site’s uploads folder for its pictures.';
+const ZIP_TAKES =
+  'Import takes a ZIP file that holds a WordPress export (Tools → Export), with the site’s uploads folder for its pictures.';
 /** The most members whose start is read to find a WordPress export among them. */
 const MAX_SNIFFED = 50;
 /** Files a WordPress export is never saved as, which are not read to find one. */
-const NOT_AN_EXPORT = /\.(?:jpe?g|png|gif|webp|avif|svg|heic|heif|bmp|tiff?|ico|pdf|zip|gz|tgz|bz2|7z|rar|mp[34]|m4[av]|mov|webm|wav|ogg|woff2?|ttf|otf|eot|exe|dmg|docx?|xlsx?|pptx?|md|mdx|markdown|csv|tsv|json|sql|php|js|css|html?)$/i;
+const NOT_AN_EXPORT =
+  /\.(?:jpe?g|png|gif|webp|avif|svg|heic|heif|bmp|tiff?|ico|pdf|zip|gz|tgz|bz2|7z|rar|mp[34]|m4[av]|mov|webm|wav|ogg|woff2?|ttf|otf|eot|exe|dmg|docx?|xlsx?|pptx?|md|mdx|markdown|csv|tsv|json|sql|php|js|css|html?)$/i;
 
 /** Whether text starts as WordPress's own export does: an RSS document naming the export's version or its namespace. */
 const isWordPressExport = (markup: string) => /<rss\b/i.test(markup) && (WXR_VERSION.test(markup) || WXR_NAMESPACE.test(markup));
@@ -321,7 +353,8 @@ const fileName = (m: ZipMember) => `“${m.path.slice(m.path.lastIndexOf('/') + 
  */
 async function zipContents(name: string, archive: ZipArchive, stamp: string, unopened?: (m: ZipMember) => boolean): Promise<ImportKind> {
   const files = archive.members.filter((m) => !m.directory && !m.special && !isSystemClutter(m.path));
-  if (!files.length) return { kind: 'other', looks: `${name} ${archive.members.length ? 'holds no files' : 'is an empty ZIP file'}.`, instead: ZIP_TAKES };
+  if (!files.length)
+    return { kind: 'other', looks: `${name} ${archive.members.length ? 'holds no files' : 'is an empty ZIP file'}.`, instead: ZIP_TAKES };
   // An export is at the top, or inside the one folder a computer's Compress command puts a folder's files in. Those
   // named as XML are read; only when none is an export, any other that may be text (an export renamed).
   const near = files.filter((m) => m.path.split('/').length <= 2 && !unopened?.(m));
@@ -332,7 +365,12 @@ async function zipContents(name: string, archive: ZipArchive, stamp: string, uno
   let locked = null as ZipMember | null;
   let damaged = null as ZipMember | null;
   // Past the most read, an export among them can't be told from the rest, nor one from several.
-  if (xml.length > MAX_SNIFFED) return { kind: 'other', looks: `${name} holds too many XML files at its top for a WordPress export to be found among them.`, instead: 'Put the export in a ZIP file of its own with the site’s uploads folder, then import that.' };
+  if (xml.length > MAX_SNIFFED)
+    return {
+      kind: 'other',
+      looks: `${name} holds too many XML files at its top for a WordPress export to be found among them.`,
+      instead: 'Put the export in a ZIP file of its own with the site’s uploads folder, then import that.'
+    };
   const sniff = async (candidates: ZipMember[]) => {
     for (const m of candidates) {
       if (archive.unreadable(m)) {
@@ -361,13 +399,27 @@ async function zipContents(name: string, archive: ZipArchive, stamp: string, uno
     return {
       kind: 'other',
       looks: `${name} holds ${exports.length} WordPress exports.`,
-      instead: 'Import them one at a time: put each in a ZIP file of its own with the site’s uploads folder, or extract the ZIP file and choose each export.'
+      instead:
+        'Import them one at a time: put each in a ZIP file of its own with the site’s uploads folder, or extract the ZIP file and choose each export.'
     };
   if (locked)
     return locked.encrypted
-      ? { kind: 'other', looks: `${name} holds ${fileName(locked)}, which is protected by a password, so it can’t be read.`, instead: 'If it is a WordPress export, make the ZIP file again without a password, or extract it and import the export.' }
-      : { kind: 'other', looks: `${name} holds ${fileName(locked)}, which is compressed in a way SiteOrigin Builder can’t read.`, instead: 'If it is a WordPress export, extract the ZIP file with your computer’s own tools and import the export.' };
-  if (damaged) return { kind: 'other', looks: `${name} holds ${fileName(damaged)}, which is damaged in the ZIP file, so it can’t be read.`, instead: 'Download or copy the ZIP file again, then try again.' };
+      ? {
+          kind: 'other',
+          looks: `${name} holds ${fileName(locked)}, which is protected by a password, so it can’t be read.`,
+          instead: 'If it is a WordPress export, make the ZIP file again without a password, or extract it and import the export.'
+        }
+      : {
+          kind: 'other',
+          looks: `${name} holds ${fileName(locked)}, which is compressed in a way SiteOrigin Builder can’t read.`,
+          instead: 'If it is a WordPress export, extract the ZIP file with your computer’s own tools and import the export.'
+        };
+  if (damaged)
+    return {
+      kind: 'other',
+      looks: `${name} holds ${fileName(damaged)}, which is damaged in the ZIP file, so it can’t be read.`,
+      instead: 'Download or copy the ZIP file again, then try again.'
+    };
   // Named by what it holds: its kinds of file, most first.
   const counts = new Map<string, { n: number; one: string; many: string }>();
   let others = 0;
@@ -387,7 +439,12 @@ async function zipContents(name: string, archive: ZipArchive, stamp: string, uno
   if (others) parts.push(counted(others, parts.length ? 'other file' : 'file', parts.length ? 'other files' : 'files'));
   // Its other files too many to read, it can't be said that none is an export.
   const looks = `${name} is a ZIP file of ${listed(parts)}${unread ? '' : ', with no WordPress export'}.`;
-  if (counts.has('Markdown file')) return { kind: 'other', looks, instead: 'Markdown posts come in as a folder: extract the ZIP file, then choose the folder that holds them.' };
+  if (counts.has('Markdown file'))
+    return {
+      kind: 'other',
+      looks,
+      instead: 'Markdown posts come in as a folder: extract the ZIP file, then choose the folder that holds them.'
+    };
   return { kind: 'other', looks, instead: ZIP_TAKES };
 }
 
@@ -412,14 +469,16 @@ const SQL_STATEMENT =
 const MYSQL_DUMP = /^(?:--|#|\/\*)[^\n]*\b(?:mysql|mariadb|phpmyadmin sql)\s+dump\b|^--\s*adminer\s+\S+\s+(?:mysql|mariadb)\b/im;
 /** PostgreSQL's and SQLite's own dumps, by what they say of themselves or the statements only they start with. */
 const OTHER_SQL_DUMP = /^(?:--|#|\/\*)[^\n]*\b(?:postgresql|sqlite)\b[^\n]*\bdump\b/im;
-const OTHER_SQL_STATEMENT = /^(?:pragma\s+\w|begin\s+transaction\b|set\s+(?:statement_timeout|lock_timeout|client_encoding|standard_conforming_strings)(?:\s*=|\s+to\b))/i;
+const OTHER_SQL_STATEMENT =
+  /^(?:pragma\s+\w|begin\s+transaction\b|set\s+(?:statement_timeout|lock_timeout|client_encoding|standard_conforming_strings)(?:\s*=|\s+to\b))/i;
 /** The text after any comments and blank lines it starts with, as SQL writes them. */
 const afterSqlComments = (text: string) => text.replace(/^(?:\s+|--[^\n]*(?:\n|$)|#[^\n]*(?:\n|$)|\/\*[^]*?\*\/;?)*/, '');
 /**
  * A post's own settings at the top of its text, as the Markdown import reads them: YAML (closed by --- or ...), or
  * Eleventy's JavaScript or JSON, between --- lines; or Hugo's TOML between +++ lines. Empty ones too.
  */
-const FRONT_MATTER = /^(?:---(?:[ \t]*(?:js|javascript|json))?[ \t]*\r?\n(?:[^]*?\r?\n)??(?:---|\.\.\.)|\+\+\+[ \t]*\r?\n(?:[^]*?\r?\n)??\+\+\+)[ \t]*(?:\r?\n|$)/;
+const FRONT_MATTER =
+  /^(?:---(?:[ \t]*(?:js|javascript|json))?[ \t]*\r?\n(?:[^]*?\r?\n)??(?:---|\.\.\.)|\+\+\+[ \t]*\r?\n(?:[^]*?\r?\n)??\+\+\+)[ \t]*(?:\r?\n|$)/;
 /** The start of a JSON document of records: an array (of anything JSON holds) or an object (of named values). */
 const JSON_START = /^(?:\[\s*(?:[[{"\]\-\d]|true\b|false\b|null\b)|\{\s*["}])/;
 
@@ -435,19 +494,30 @@ function textKind(path: string, bytes: Buffer): ImportKind {
     if (isWordPressExport(markup)) return { kind: 'wordpress' };
     if (/<!doctype\s+html\b|<html\b/i.test(markup)) return { kind: 'other', looks: `${name} looks like a web page (HTML).` };
     if (/<svg\b/i.test(markup)) return { kind: 'other', looks: `${name} looks like a picture.`, instead: 'Pictures are added in Assets.' };
-    if (/<rss\b|<feed\b/i.test(markup)) return { kind: 'other', looks: `${name} looks like a news feed, not a WordPress export.`, instead: WORDPRESS_EXPORT };
+    if (/<rss\b|<feed\b/i.test(markup))
+      return { kind: 'other', looks: `${name} looks like a news feed, not a WordPress export.`, instead: WORDPRESS_EXPORT };
     return { kind: 'other', looks: `${name} looks like an XML file, but not a WordPress export.`, instead: WORDPRESS_EXPORT };
   }
   if (JSON_START.test(start)) {
     // A project's own settings file is opened with its project, not imported as records.
-    if (basename(path) === MANIFEST && start.startsWith('{')) return { kind: 'other', looks: `${name} belongs to a SiteOrigin Builder project.`, instead: 'To open the project, choose File › Open Project….' };
+    if (basename(path) === MANIFEST && start.startsWith('{'))
+      return {
+        kind: 'other',
+        looks: `${name} belongs to a SiteOrigin Builder project.`,
+        instead: 'To open the project, choose File › Open Project….'
+      };
     return { kind: 'records', format: 'json' };
   }
   const sql = sqlKind(path, start);
   if (sql) return sql;
   // A post's own settings at its top (YAML, or Hugo's TOML) closed further down, or a Markdown file's name, once its
   // text says nothing else.
-  if (FRONT_MATTER.test(start) || /\.mdx?$/i.test(path)) return { kind: 'other', looks: `${name} looks like a single Markdown post.`, instead: 'Markdown posts come in as a folder: choose the folder that holds it.' };
+  if (FRONT_MATTER.test(start) || /\.mdx?$/i.test(path))
+    return {
+      kind: 'other',
+      looks: `${name} looks like a single Markdown post.`,
+      instead: 'Markdown posts come in as a folder: choose the folder that holds it.'
+    };
   // A spreadsheet's rows, or text saved as one (its name says so), which the records import reads, or says why it can't.
   if (isSpreadsheet(start) || /\.(?:csv|tsv)$/i.test(path)) return { kind: 'records', format: 'csv' };
   return { kind: 'other', looks: `${name} looks like a file of plain text.` };
@@ -465,7 +535,11 @@ function sqlKind(path: string, start: string): ImportKind | null {
   // Its own tool's banner says what it is first, whatever a later comment (a database's name) happens to say.
   if (MYSQL_DUMP.test(banner)) return { kind: 'wordpress', dump: true };
   if (OTHER_SQL_DUMP.test(banner) || OTHER_SQL_STATEMENT.test(statement))
-    return { kind: 'other', looks: `${quoted(path)} looks like a database dump, but not one of MySQL, which WordPress uses.`, instead: `Import reads a WordPress site’s MySQL dump (.sql or .sql.gz). ${WORDPRESS_EXPORT}` };
+    return {
+      kind: 'other',
+      looks: `${quoted(path)} looks like a database dump, but not one of MySQL, which WordPress uses.`,
+      instead: `Import reads a WordPress site’s MySQL dump (.sql or .sql.gz). ${WORDPRESS_EXPORT}`
+    };
   return { kind: 'wordpress', dump: true };
 }
 
@@ -487,6 +561,11 @@ function isSpreadsheet(text: string): boolean {
   if (!header || header.some((f) => f.length > MAX_HEADER_FIELD || /[\r\n]/.test(f))) return false;
   // A spreadsheet saves every row as wide as its header; a hand-made one may leave a row's last cells off, which its
   // header naming a column every collection has makes plain.
-  if (header.length >= 2) return !next || next.length === header.length || (next.length < header.length && header.some((f) => ONE_COLUMN.test(f.trim())) && header.every((f) => COLUMN_NAME.test(f.trim())));
+  if (header.length >= 2)
+    return (
+      !next ||
+      next.length === header.length ||
+      (next.length < header.length && header.some((f) => ONE_COLUMN.test(f.trim())) && header.every((f) => COLUMN_NAME.test(f.trim())))
+    );
   return text.startsWith('"') || ONE_COLUMN.test(header[0].trim());
 }

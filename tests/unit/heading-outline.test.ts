@@ -35,7 +35,8 @@ const own = (s: ProjectState, pageId: string) => headingOutline(s, pageId).filte
 const rows = (s: ProjectState, pageId: string) => own(s, pageId).map((h) => [h.level, h.text]);
 
 /** The project's own design of a spec, added the first time. */
-const designOf = (s: ProjectState, spec: DesignSpec) => s.components[FOUNDATION_AUTHOR.definitionId(spec.componentId)] ?? projectDesign(s, spec);
+const designOf = (s: ProjectState, spec: DesignSpec) =>
+  s.components[FOUNDATION_AUTHOR.definitionId(spec.componentId)] ?? projectDesign(s, spec);
 
 /**
  * The issue's page: the Contact page's introduction followed by a Centered hero. Foundation's sections are code
@@ -59,17 +60,32 @@ function contactWithHero(s = fresh()) {
 function releaseContactWithHero() {
   const s = fresh();
   const contact = pageAt(s, '/contact/');
-  const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'hero.centered', index: 1, props: { heading: HERO_HEADING } }]);
+  const r = applyOperations(s, [
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: contact.id },
+      componentId: 'hero.centered',
+      index: 1,
+      props: { heading: HERO_HEADING }
+    }
+  ]);
   return { s: r.state, pageId: contact.id };
 }
 
 /** A placement of a design added to a page's own content, last. */
 function placeOn(s: ProjectState, pageId: string, spec: DesignSpec, props: Record<string, unknown>) {
-  return applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, definitionId: designOf(s, spec).id, props }]).state;
+  return applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, definitionId: designOf(s, spec).id, props }])
+    .state;
 }
 
 /** A project component with a hand-built tree, installed into the project. */
-function projectDef(s: ProjectState, id: string, properties: ComponentDefinition['properties'], nodes: GraphNode[], extra: Partial<ComponentDefinition> = {}): ComponentDefinition {
+function projectDef(
+  s: ProjectState,
+  id: string,
+  properties: ComponentDefinition['properties'],
+  nodes: GraphNode[],
+  extra: Partial<ComponentDefinition> = {}
+): ComponentDefinition {
   const def: ComponentDefinition = {
     schemaVersion: 1,
     id,
@@ -110,7 +126,14 @@ describe('heading outline', () => {
       [1, HERO_HEADING]
     ]);
     // The hero's heading is a part of a section placed on the page, and its level is that placement's choice.
-    expect(main[1]).toMatchObject({ owner: { kind: 'page', id: pageId }, nodeId: heroId, defNodeId: 'heading', direct: true, levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] });
+    expect(main[1]).toMatchObject({
+      owner: { kind: 'page', id: pageId },
+      nodeId: heroId,
+      defNodeId: 'heading',
+      direct: true,
+      levelSource: { kind: 'prop', prop: 'headingLevel' },
+      levels: [1, 2, 3, 4, 5, 6]
+    });
   });
 
   it('lists the release’s page introduction and centered hero by their headings', () => {
@@ -120,7 +143,8 @@ describe('heading outline', () => {
       [1, HERO_HEADING]
     ]);
     // Both are read through the designs standing for their markup, each level its placement's choice.
-    for (const h of own(s, pageId).slice(0, 2)) expect(h).toMatchObject({ defNodeId: 'heading', direct: true, levelSource: { kind: 'prop', prop: 'headingLevel' } });
+    for (const h of own(s, pageId).slice(0, 2))
+      expect(h).toMatchObject({ defNodeId: 'heading', direct: true, levelSource: { kind: 'prop', prop: 'headingLevel' } });
   });
 
   it('flags the release’s centered hero as a second page title (#1404)', () => {
@@ -134,9 +158,18 @@ describe('heading outline', () => {
     const hero = own(s, pageId)[1];
     expect(hero).toMatchObject({ level: 1, nodeId: heroId, levelSource: { kind: 'prop', prop: 'headingLevel' } });
     // Selecting it selects the hero's heading part, as a click on the canvas does (#2304).
-    expect(headingTarget(s, hero)).toEqual({ owner: { kind: 'page', id: pageId }, instancePath: [heroId], nodeId: 'heading', partId: 'heading' });
-    expect(headingLevelOps(hero, 2)).toEqual([{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'headingLevel', value: 'h2' }]);
-    expect(headingWarnings(s)).toEqual([expect.objectContaining({ code: 'HEADING_MULTIPLE_H1', owner: { kind: 'page', id: pageId }, nodeId: heroId })]);
+    expect(headingTarget(s, hero)).toEqual({
+      owner: { kind: 'page', id: pageId },
+      instancePath: [heroId],
+      nodeId: 'heading',
+      partId: 'heading'
+    });
+    expect(headingLevelOps(hero, 2)).toEqual([
+      { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'headingLevel', value: 'h2' }
+    ]);
+    expect(headingWarnings(s)).toEqual([
+      expect.objectContaining({ code: 'HEADING_MULTIPLE_H1', owner: { kind: 'page', id: pageId }, nodeId: heroId })
+    ]);
     // The outline's row offers the fix in one step.
     const row = outline.rows[outline.review.titles[1]];
     expect(row).toMatchObject({ extraTitle: true, fix: 2 });
@@ -176,8 +209,24 @@ describe('heading outline', () => {
     const owner = { kind: 'page' as const, id: about.id };
     withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
     const r = applyOperations(s, [
-      { type: 'node.insert', owner, componentId: 'content.steps-media', props: { heading: 'Our process', steps: [{ id: 'a', title: 'Plan', description: 'First.' }] } },
-      { type: 'node.insert', owner, componentId: 'content.steps', props: { heading: 'Steps', steps: [{ id: 'b', title: 'Visit', description: 'Then.' }, { id: 'c', title: 'Build', description: 'Last.' }] } },
+      {
+        type: 'node.insert',
+        owner,
+        componentId: 'content.steps-media',
+        props: { heading: 'Our process', steps: [{ id: 'a', title: 'Plan', description: 'First.' }] }
+      },
+      {
+        type: 'node.insert',
+        owner,
+        componentId: 'content.steps',
+        props: {
+          heading: 'Steps',
+          steps: [
+            { id: 'b', title: 'Visit', description: 'Then.' },
+            { id: 'c', title: 'Build', description: 'Last.' }
+          ]
+        }
+      },
       { type: 'node.insert', owner, componentId: 'layout.section', props: {} },
       { type: 'node.insert', owner, componentId: 'layout.split', props: {} }
     ]).state;
@@ -193,7 +242,10 @@ describe('heading outline', () => {
     expect(pageOutline(r, about.id).uninspected).toBe(false);
     // A layout whose code was changed from the release's decides in that code what it shows.
     const split = r.pages[about.id].nodes[r.pages[about.id].rootIds.at(-1)!] as InstanceNode;
-    r.components[split.definitionId] = { ...r.components[split.definitionId], source: `${r.components[split.definitionId].source}\n<h1>Changed</h1>` };
+    r.components[split.definitionId] = {
+      ...r.components[split.definitionId],
+      source: `${r.components[split.definitionId].source}\n<h1>Changed</h1>`
+    };
     expect(pageOutline(r, about.id).uninspected).toBe(true);
   });
 
@@ -205,12 +257,22 @@ describe('heading outline', () => {
       { id: 'a', label: 'One', heading: '', copy: '' },
       { id: 'b', label: 'Two', heading: 'Second tab', copy: '' }
     ];
-    const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'tabs.showcase', props: { heading: '', tabs } }]).state;
+    const r = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'tabs.showcase', props: { heading: '', tabs } }
+    ]).state;
     // The second tab's heading is hidden until it is chosen, so it leaves no skipped level after the page's title.
     expect(rows(r, about.id)).toEqual([[1, 'About']]);
     expect(headingWarnings(r)).toEqual([]);
     const [, placed] = r.pages[about.id].rootIds;
-    const first = applyOperations(r, [{ type: 'instance.setProp', owner: { kind: 'page', id: about.id }, nodeId: placed, prop: 'tabs', value: [{ ...tabs[0], heading: 'First tab' }, tabs[1]] }]).state;
+    const first = applyOperations(r, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: about.id },
+        nodeId: placed,
+        prop: 'tabs',
+        value: [{ ...tabs[0], heading: 'First tab' }, tabs[1]]
+      }
+    ]).state;
     expect(rows(first, about.id)).toEqual([
       [1, 'About'],
       [3, 'First tab']
@@ -222,22 +284,54 @@ describe('heading outline', () => {
     const home = s.site.homePageId;
     const owner = { kind: 'page' as const, id: home };
     const r = applyOperations(s, [
-      { type: 'node.insert', owner, componentId: 'features.grid', props: { heading: 'Services', items: [{ id: 'a', title: 'Design', description: 'Pages.' }, { id: 'b', title: 'Build', description: 'Sites.' }] } },
+      {
+        type: 'node.insert',
+        owner,
+        componentId: 'features.grid',
+        props: {
+          heading: 'Services',
+          items: [
+            { id: 'a', title: 'Design', description: 'Pages.' },
+            { id: 'b', title: 'Build', description: 'Sites.' }
+          ]
+        }
+      },
       { type: 'node.insert', owner, componentId: 'team.grid', props: { heading: 'Team', people: [{ id: 'm', name: 'Ada', role: 'Lead' }] } }
     ]).state;
     const [grid, team] = r.pages[home].rootIds.slice(-2);
-    const at = (text: string) => headingTarget(r, own(r, home).find((h) => h.text === text)!);
+    const at = (text: string) =>
+      headingTarget(
+        r,
+        own(r, home).find((h) => h.text === text)!
+      );
     expect(at('Services')).toEqual({ owner, instancePath: [grid], nodeId: 'heading', partId: 'heading' });
     expect(at('Design')).toEqual({ owner, instancePath: [grid], nodeId: 'cardTitle', partId: 'cardTitle', itemPath: ['a'] });
     expect(at('Build')).toEqual({ owner, instancePath: [grid], nodeId: 'cardTitle', partId: 'cardTitle', itemPath: ['b'] });
     // A member's name heading sits inside the part that names them, picked for that member as the canvas picks it.
     expect(at('Ada')).toEqual({ owner, instancePath: [team], nodeId: 'name', partId: 'name', itemPath: ['m'] });
     // The section's level is still opened in the Inspector on its placement, now that its heading selects the part.
-    expect(levelField(r, own(r, home).find((h) => h.text === 'Services')!)).toEqual({ owner, nodeId: grid, prop: 'headingLevel', label: 'Heading level' });
+    expect(
+      levelField(
+        r,
+        own(r, home).find((h) => h.text === 'Services')!
+      )
+    ).toEqual({ owner, nodeId: grid, prop: 'headingLevel', label: 'Heading level' });
     // The plan comparison's heading, read from its code rather than a design, is its declared heading part too.
-    const compared = applyOperations(r, [{ type: 'node.insert', owner, componentId: 'pricing.compare', props: { heading: 'Compare plans', headingLevel: 'h2' } }]).state;
+    const compared = applyOperations(r, [
+      { type: 'node.insert', owner, componentId: 'pricing.compare', props: { heading: 'Compare plans', headingLevel: 'h2' } }
+    ]).state;
     const compare = compared.pages[home].rootIds.at(-1)!;
-    expect(headingTarget(compared, own(compared, home).find((h) => h.text === 'Compare plans')!)).toEqual({ owner, instancePath: [compare], nodeId: compared.components[(compared.pages[home].nodes[compare] as InstanceNode).definitionId].parts.heading.nodeId, partId: 'heading' });
+    expect(
+      headingTarget(
+        compared,
+        own(compared, home).find((h) => h.text === 'Compare plans')!
+      )
+    ).toEqual({
+      owner,
+      instancePath: [compare],
+      nodeId: compared.components[(compared.pages[home].nodes[compare] as InstanceNode).definitionId].parts.heading.nodeId,
+      partId: 'heading'
+    });
     // Cards a collection fills are its entries, which the canvas cannot pick one by one: the section is selected.
     const design = own(r, home).find((h) => h.text === 'Design')!;
     (r.pages[home].nodes[grid] as InstanceNode).listSources = { items: {} } as unknown as InstanceNode['listSources'];
@@ -261,9 +355,21 @@ describe('heading outline', () => {
     const s = fresh();
     const [placed] = s.site.shell.footer.rootIds;
     const owner = { kind: 'shell' as const, id: 'footer' };
-    const footerWords = (st: ProjectState) => headingOutline(st, pageAt(st, '/about/').id).filter((h) => h.owner.kind === 'shell').map((h) => h.text);
-    expect(footerWords(applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: placed, prop: 'contact', value: [] }]).state)).toEqual(['Explore']);
-    expect(footerWords(applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: placed, prop: 'links', value: [] }, { type: 'instance.setProp', owner, nodeId: placed, prop: 'contactHeading', value: 'Find us' }]).state)).toEqual(['Find us']);
+    const footerWords = (st: ProjectState) =>
+      headingOutline(st, pageAt(st, '/about/').id)
+        .filter((h) => h.owner.kind === 'shell')
+        .map((h) => h.text);
+    expect(
+      footerWords(applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: placed, prop: 'contact', value: [] }]).state)
+    ).toEqual(['Explore']);
+    expect(
+      footerWords(
+        applyOperations(s, [
+          { type: 'instance.setProp', owner, nodeId: placed, prop: 'links', value: [] },
+          { type: 'instance.setProp', owner, nodeId: placed, prop: 'contactHeading', value: 'Find us' }
+        ]).state
+      )
+    ).toEqual(['Find us']);
     // Its one-row layout hides both headings at every size.
     (s.site.shell.footer.nodes[placed] as InstanceNode).variants = { layout: 'minimal' };
     expect(footerWords(s)).toEqual([]);
@@ -275,7 +381,18 @@ describe('heading outline', () => {
     const owner = { kind: 'page' as const, id: about.id };
     withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
     const r = applyOperations(s, [
-      { type: 'node.insert', owner, componentId: 'features.grid', props: { heading: 'Services', items: [{ id: 'a', title: 'Design', description: 'Pages.' }, { id: 'b', title: 'Build', description: 'Sites.' }] } },
+      {
+        type: 'node.insert',
+        owner,
+        componentId: 'features.grid',
+        props: {
+          heading: 'Services',
+          items: [
+            { id: 'a', title: 'Design', description: 'Pages.' },
+            { id: 'b', title: 'Build', description: 'Sites.' }
+          ]
+        }
+      },
       { type: 'node.insert', owner, componentId: 'faq.list', props: { heading: 'Questions' } },
       { type: 'node.insert', owner, componentId: 'pricing.compare', props: { heading: 'Compare plans', headingLevel: 'h1' } }
     ]).state;
@@ -307,7 +424,11 @@ describe('heading outline', () => {
     // A footer designed in the editor, whose column heading the outline reads.
     const footer = makeInstance(designOf(s, FOOTER), {});
     s.site.shell.footer = { rootIds: [footer.id], nodes: { [footer.id]: footer } };
-    expect(headingOutline(s, about.id).filter((h) => h.owner.kind === 'shell').map((h) => [h.owner.id, h.level, h.text])).toEqual([['footer', 2, 'Visit the studio']]);
+    expect(
+      headingOutline(s, about.id)
+        .filter((h) => h.owner.kind === 'shell')
+        .map((h) => [h.owner.id, h.level, h.text])
+    ).toEqual([['footer', 2, 'Visit the studio']]);
     // The footer's headings come after the page's own.
     expect(headingOutline(s, about.id).map((h) => h.owner.kind)).toEqual(['page', 'shell']);
     s.pages[about.id].showFooter = false;
@@ -323,24 +444,45 @@ describe('heading outline', () => {
     ]);
     // A column heading cleared of its words is left out, as the footer's markup leaves it out.
     const [placed] = s.site.shell.footer.rootIds;
-    const r = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: placed, prop: 'linksHeading', value: ' ' }]).state;
-    expect(headingOutline(r, pageAt(r, '/about/').id).filter((h) => h.owner.kind === 'shell' && h.owner.id === 'footer').map((h) => h.text)).toEqual(['Contact']);
+    const r = applyOperations(s, [
+      { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: placed, prop: 'linksHeading', value: ' ' }
+    ]).state;
+    expect(
+      headingOutline(r, pageAt(r, '/about/').id)
+        .filter((h) => h.owner.kind === 'shell' && h.owner.id === 'footer')
+        .map((h) => h.text)
+    ).toEqual(['Contact']);
   });
 
   it('reads the heading of every column of the release’s footer that has links, in column order (#3274)', () => {
     const s = fresh();
     const [placed] = s.site.shell.footer.rootIds;
     const owner = { kind: 'shell' as const, id: 'footer' };
-    const link = (id: string, label: string, column: string) => ({ id, label, link: { type: 'url', target: `https://example.com/${id}` }, column });
+    const link = (id: string, label: string, column: string) => ({
+      id,
+      label,
+      link: { type: 'url', target: `https://example.com/${id}` },
+      column
+    });
     const r = applyOperations(s, [
-      { type: 'instance.setProp', owner, nodeId: placed, prop: 'links', value: [link('a', 'Policies link', '4'), link('b', 'About', '1'), link('c', 'Ledger', '2')] },
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: placed,
+        prop: 'links',
+        value: [link('a', 'Policies link', '4'), link('b', 'About', '1'), link('c', 'Ledger', '2')]
+      },
       { type: 'instance.setProp', owner, nodeId: placed, prop: 'linksHeading', value: 'Company' },
       { type: 'instance.setProp', owner, nodeId: placed, prop: 'links2Heading', value: 'Products' },
       { type: 'instance.setProp', owner, nodeId: placed, prop: 'links3Heading', value: 'Account' },
       { type: 'instance.setProp', owner, nodeId: placed, prop: 'links4Heading', value: 'Policies' }
     ]).state;
     // Account heads no links, so the footer shows no heading for it.
-    expect(headingOutline(r, pageAt(r, '/about/').id).filter((h) => h.owner.kind === 'shell' && h.owner.id === 'footer').map((h) => [h.level, h.text])).toEqual([
+    expect(
+      headingOutline(r, pageAt(r, '/about/').id)
+        .filter((h) => h.owner.kind === 'shell' && h.owner.id === 'footer')
+        .map((h) => [h.level, h.text])
+    ).toEqual([
       [2, 'Company'],
       [2, 'Products'],
       [2, 'Policies'],
@@ -350,7 +492,9 @@ describe('heading outline', () => {
 
   it('leaves out a heading whose words are cleared, as the site does', () => {
     const { s, pageId, heroId } = contactWithHero();
-    const r = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'heading', value: '' }]).state;
+    const r = applyOperations(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'heading', value: '' }
+    ]).state;
     expect(rows(r, pageId).filter(([level]) => level === 1)).toEqual([[1, 'Let’s talk']]);
     expect(headingWarnings(r)).toEqual([]);
   });
@@ -360,7 +504,13 @@ describe('heading outline', () => {
     const about = pageAt(s, '/about/');
     const owner = { kind: 'page' as const, id: about.id };
     withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
-    s = placeOn(s, about.id, TEXT, { heading: 'How we work', body: [{ type: 'h3', spans: [{ text: 'Listening first' }] }, { type: 'p', spans: [{ text: 'Words.' }] }] });
+    s = placeOn(s, about.id, TEXT, {
+      heading: 'How we work',
+      body: [
+        { type: 'h3', spans: [{ text: 'Listening first' }] },
+        { type: 'p', spans: [{ text: 'Words.' }] }
+      ]
+    });
     let r = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'contact.form', props: { heading: 'Write to us' } }]);
     r = applyOperations(r.state, [{ type: 'node.insert', owner, componentId: 'data.table', props: { heading: 'Opening hours' } }]);
     const tail = own(r.state, about.id).slice(-4);
@@ -380,8 +530,25 @@ describe('heading outline', () => {
   it('lists subheadings written in the release’s text section', () => {
     const s = fresh();
     const about = pageAt(s, '/about/');
-    const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'content.text', props: { heading: 'How the studio works', body: [{ type: 'h3', spans: [{ text: 'Listening first' }] }, { type: 'p', spans: [{ text: 'Words.' }] }] } }]);
-    expect(own(r.state, about.id).slice(-2).map((h) => [h.level, h.text, !!h.rich])).toEqual([
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: about.id },
+        componentId: 'content.text',
+        props: {
+          heading: 'How the studio works',
+          body: [
+            { type: 'h3', spans: [{ text: 'Listening first' }] },
+            { type: 'p', spans: [{ text: 'Words.' }] }
+          ]
+        }
+      }
+    ]);
+    expect(
+      own(r.state, about.id)
+        .slice(-2)
+        .map((h) => [h.level, h.text, !!h.rich])
+    ).toEqual([
       [2, 'How the studio works', false],
       [3, 'Listening first', true]
     ]);
@@ -441,20 +608,89 @@ describe('heading outline', () => {
 describe('a release section’s item titles under its heading (#2884)', () => {
   /** The release's card, list and plan sections, each with two items and the words of the titles its markup makes headings. */
   const SECTIONS: Array<{ componentId: string; props: Record<string, unknown>; titles: string[] }> = [
-    { componentId: 'features.grid', props: { items: [{ id: 'a', title: 'Circle', description: 'Round.' }, { id: 'b', title: 'Square', description: 'Even.' }] }, titles: ['Circle', 'Square'] },
+    {
+      componentId: 'features.grid',
+      props: {
+        items: [
+          { id: 'a', title: 'Circle', description: 'Round.' },
+          { id: 'b', title: 'Square', description: 'Even.' }
+        ]
+      },
+      titles: ['Circle', 'Square']
+    },
     {
       componentId: 'features.bento',
-      props: { featured: { title: 'Studio', description: 'Ours.' }, items: [{ id: 'a', title: 'Circle', description: 'Round.' }, { id: 'b', title: 'Square', description: 'Even.' }] },
+      props: {
+        featured: { title: 'Studio', description: 'Ours.' },
+        items: [
+          { id: 'a', title: 'Circle', description: 'Round.' },
+          { id: 'b', title: 'Square', description: 'Even.' }
+        ]
+      },
       titles: ['Studio', 'Circle', 'Square']
     },
-    { componentId: 'features.alternating', props: { items: [{ id: 'a', title: 'Circle', text: 'Round.' }, { id: 'b', title: 'Square', text: 'Even.' }] }, titles: ['Circle', 'Square'] },
+    {
+      componentId: 'features.alternating',
+      props: {
+        items: [
+          { id: 'a', title: 'Circle', text: 'Round.' },
+          { id: 'b', title: 'Square', text: 'Even.' }
+        ]
+      },
+      titles: ['Circle', 'Square']
+    },
     // Only the first tab's panel shows until another is chosen.
-    { componentId: 'tabs.showcase', props: { tabs: [{ id: 'a', label: 'One', heading: 'Circle', copy: '' }, { id: 'b', label: 'Two', heading: 'Square', copy: '' }] }, titles: ['Circle'] },
-    { componentId: 'content.steps', props: { steps: [{ id: 'a', title: 'Circle', description: 'Round.' }, { id: 'b', title: 'Square', description: 'Even.' }] }, titles: ['Circle', 'Square'] },
+    {
+      componentId: 'tabs.showcase',
+      props: {
+        tabs: [
+          { id: 'a', label: 'One', heading: 'Circle', copy: '' },
+          { id: 'b', label: 'Two', heading: 'Square', copy: '' }
+        ]
+      },
+      titles: ['Circle']
+    },
+    {
+      componentId: 'content.steps',
+      props: {
+        steps: [
+          { id: 'a', title: 'Circle', description: 'Round.' },
+          { id: 'b', title: 'Square', description: 'Even.' }
+        ]
+      },
+      titles: ['Circle', 'Square']
+    },
     // A name with a profile to go to is a link inside the heading every name has.
-    { componentId: 'team.grid', props: { people: [{ id: 'a', name: 'Circle', role: 'Lead' }, { id: 'b', name: 'Square', role: 'Lead', link: { type: 'url', target: 'https://example.com/square' } }] }, titles: ['Circle', 'Square'] },
-    { componentId: 'pricing.plans', props: { plans: [{ id: 'a', name: 'Circle' }, { id: 'b', name: 'Square' }] }, titles: ['Circle', 'Square'] },
-    { componentId: 'pricing.toggle', props: { plans: [{ id: 'a', name: 'Circle' }, { id: 'b', name: 'Square' }] }, titles: ['Circle', 'Square'] }
+    {
+      componentId: 'team.grid',
+      props: {
+        people: [
+          { id: 'a', name: 'Circle', role: 'Lead' },
+          { id: 'b', name: 'Square', role: 'Lead', link: { type: 'url', target: 'https://example.com/square' } }
+        ]
+      },
+      titles: ['Circle', 'Square']
+    },
+    {
+      componentId: 'pricing.plans',
+      props: {
+        plans: [
+          { id: 'a', name: 'Circle' },
+          { id: 'b', name: 'Square' }
+        ]
+      },
+      titles: ['Circle', 'Square']
+    },
+    {
+      componentId: 'pricing.toggle',
+      props: {
+        plans: [
+          { id: 'a', name: 'Circle' },
+          { id: 'b', name: 'Square' }
+        ]
+      },
+      titles: ['Circle', 'Square']
+    }
   ];
 
   /** The About page holding only `sections`, placed in turn. */
@@ -464,13 +700,29 @@ describe('a release section’s item titles under its heading (#2884)', () => {
     withHeadings(s, about.id, []);
     const r = applyOperations(
       s,
-      sections.map(({ componentId, props }) => ({ type: 'node.insert' as const, owner: { kind: 'page' as const, id: about.id }, componentId, props }))
+      sections.map(({ componentId, props }) => ({
+        type: 'node.insert' as const,
+        owner: { kind: 'page' as const, id: about.id },
+        componentId,
+        props
+      }))
     ).state;
     return { s: r, pageId: about.id };
   };
 
   it('opens a page with a Services grid at Heading 1 and its cards at Heading 2, with no skipped level', async () => {
-    const { s, pageId } = pageWith({ componentId: 'features.grid', props: { heading: 'Shapes', headingLevel: 'h1', items: [{ id: 'a', title: 'Circle', description: 'Round.' }, { id: 'b', title: 'Square', description: 'Even.' }, { id: 'c', title: 'Triangle', description: 'Sharp.' }] } });
+    const { s, pageId } = pageWith({
+      componentId: 'features.grid',
+      props: {
+        heading: 'Shapes',
+        headingLevel: 'h1',
+        items: [
+          { id: 'a', title: 'Circle', description: 'Round.' },
+          { id: 'b', title: 'Square', description: 'Even.' },
+          { id: 'c', title: 'Triangle', description: 'Sharp.' }
+        ]
+      }
+    });
     expect(rows(s, pageId)).toEqual([
       [1, 'Shapes'],
       [2, 'Circle'],
@@ -479,7 +731,10 @@ describe('a release section’s item titles under its heading (#2884)', () => {
     ]);
     expect(headingWarnings(s)).toEqual([]);
     // The exported page renders the same levels, the cards keeping their own look.
-    const html = (await serverHtml(generateProject(s), 'heading-outline-', 'src/routes/about/+page.svelte')).replace(/<!--[\s\S]*?-->/g, '');
+    const html = (await serverHtml(generateProject(s), 'heading-outline-', 'src/routes/about/+page.svelte')).replace(
+      /<!--[\s\S]*?-->/g,
+      ''
+    );
     expect([...html.matchAll(/<(h[1-6])\b[^>]*>([^<]*)<\/h[1-6]>/g)].map((m) => [m[1], m[2]])).toEqual([
       ['h1', 'Shapes'],
       ['h2', 'Circle'],
@@ -498,7 +753,10 @@ describe('a release section’s item titles under its heading (#2884)', () => {
       ['h6', 6, 6]
     ] as const) {
       const { s, pageId } = pageWith({ componentId, props: { ...props, heading: 'Shapes', ...(chosen ? { headingLevel: chosen } : {}) } });
-      expect(rows(s, pageId), `${componentId} at ${chosen ?? 'its default'}`).toEqual([[section, 'Shapes'], ...titles.map((t) => [item, t])]);
+      expect(rows(s, pageId), `${componentId} at ${chosen ?? 'its default'}`).toEqual([
+        [section, 'Shapes'],
+        ...titles.map((t) => [item, t])
+      ]);
     }
   });
 
@@ -506,7 +764,10 @@ describe('a release section’s item titles under its heading (#2884)', () => {
     const items = [{ id: 'a', title: 'Circle', description: 'Round.' }];
     const { s, pageId } = pageWith(
       { componentId: 'features.grid', props: { heading: '', headingLevel: 'h1', items } },
-      { componentId: 'features.grid', props: { heading: 'More', headingLevel: 'h3', items: [{ id: 'b', title: 'Square', description: 'Even.' }] } }
+      {
+        componentId: 'features.grid',
+        props: { heading: 'More', headingLevel: 'h3', items: [{ id: 'b', title: 'Square', description: 'Even.' }] }
+      }
     );
     // The first grid's heading has no words, so nothing renders for it; its cards still sit below the level it chooses.
     expect(rows(s, pageId)).toEqual([
@@ -517,7 +778,10 @@ describe('a release section’s item titles under its heading (#2884)', () => {
   });
 
   it('changes the titles with the section’s level, and offers no level of their own to change', () => {
-    const { s, pageId } = pageWith({ componentId: 'features.grid', props: { heading: 'Shapes', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] } });
+    const { s, pageId } = pageWith({
+      componentId: 'features.grid',
+      props: { heading: 'Shapes', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] }
+    });
     const [heading, card] = own(s, pageId);
     // The card's title is selected for that card, but its level is the section's: only the section's heading sets it.
     expect(card).toMatchObject({ level: 3, text: 'Circle', partId: 'cardTitle', itemPath: ['a'], levelFromSection: true });
@@ -535,7 +799,14 @@ describe('a release section’s item titles under its heading (#2884)', () => {
     const s = fresh();
     const about = pageAt(s, '/about/');
     withHeadings(s, about.id, [{ id: 'n_title', tag: 'h1', text: 'About' }]);
-    const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'features.grid', props: { heading: '', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] } }]).state;
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: about.id },
+        componentId: 'features.grid',
+        props: { heading: '', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] }
+      }
+    ]).state;
     expect(rows(r, about.id)).toEqual([
       [1, 'About'],
       [3, 'Circle']
@@ -544,7 +815,9 @@ describe('a release section’s item titles under its heading (#2884)', () => {
     expect(skip.code).toBe('HEADING_LEVEL_SKIP');
     expect(skip.message).toContain('Its level is one below its section’s heading, so set the section’s Heading level to Heading 1.');
     const grid = r.pages[about.id].rootIds[1];
-    const settled = applyOperations(r, [{ type: 'instance.setProp', owner: { kind: 'page', id: about.id }, nodeId: grid, prop: 'headingLevel', value: 'h1' }]).state;
+    const settled = applyOperations(r, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: about.id }, nodeId: grid, prop: 'headingLevel', value: 'h1' }
+    ]).state;
     expect(rows(settled, about.id)).toEqual([
       [1, 'About'],
       [2, 'Circle']
@@ -552,19 +825,35 @@ describe('a release section’s item titles under its heading (#2884)', () => {
     expect(headingWarnings(settled)).toEqual([]);
     // Below a Heading 2, the section's level that settles it is Heading 2.
     const deeper = applyOperations(s, [
-      { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'features.grid', props: { heading: 'Services', items: [] } },
-      { type: 'node.insert', owner: { kind: 'page', id: about.id }, componentId: 'features.grid', props: { heading: '', headingLevel: 'h3', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] } }
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: about.id },
+        componentId: 'features.grid',
+        props: { heading: 'Services', items: [] }
+      },
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: about.id },
+        componentId: 'features.grid',
+        props: { heading: '', headingLevel: 'h3', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] }
+      }
     ]).state;
-    expect(headingWarnings(deeper).map((d) => d.message)).toEqual([expect.stringContaining('set the section’s Heading level to Heading 2.')]);
+    expect(headingWarnings(deeper).map((d) => d.message)).toEqual([
+      expect.stringContaining('set the section’s Heading level to Heading 2.')
+    ]);
   });
 
   it('says a title’s level is its section’s only where the section is placed on the page itself', () => {
     const base = fresh();
-    const inserted = applyOperations(base, [{ type: 'node.insert', owner: { kind: 'page', id: base.site.homePageId }, componentId: 'features.grid', props: {} }]);
+    const inserted = applyOperations(base, [
+      { type: 'node.insert', owner: { kind: 'page', id: base.site.homePageId }, componentId: 'features.grid', props: {} }
+    ]);
     const s = inserted.state;
     const home = s.site.homePageId;
     const def = s.components[(s.pages[home].nodes[inserted.results[0].nodeId as string] as InstanceNode).definitionId];
-    const wrapper = projectDef(s, 'wrap_grid', {}, [makeInstance(def, { heading: '', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] })]);
+    const wrapper = projectDef(s, 'wrap_grid', {}, [
+      makeInstance(def, { heading: '', items: [{ id: 'a', title: 'Circle', description: 'Round.' }] })
+    ]);
     withHeadings(s, home, []);
     const placed = makeInstance(wrapper, {});
     s.pages[home].nodes = { [placed.id]: placed };
@@ -575,14 +864,31 @@ describe('a release section’s item titles under its heading (#2884)', () => {
   });
 
   it('reads a team member’s linked name as the heading it is inside', () => {
-    const { s, pageId } = pageWith({ componentId: 'team.grid', props: { heading: 'Team', headingLevel: 'h1', people: [{ id: 'a', name: 'Ada', role: 'Lead', link: { type: 'url', target: 'https://example.com/ada' } }] } });
+    const { s, pageId } = pageWith({
+      componentId: 'team.grid',
+      props: {
+        heading: 'Team',
+        headingLevel: 'h1',
+        people: [{ id: 'a', name: 'Ada', role: 'Lead', link: { type: 'url', target: 'https://example.com/ada' } }]
+      }
+    });
     const [, ada] = own(s, pageId);
-    expect(ada).toMatchObject({ level: 2, text: 'Ada', defNodeId: 'md-name-link', partId: 'name', itemPath: ['a'], levelFromSection: true });
+    expect(ada).toMatchObject({
+      level: 2,
+      text: 'Ada',
+      defNodeId: 'md-name-link',
+      partId: 'name',
+      itemPath: ['a'],
+      levelFromSection: true
+    });
     expect(headingTarget(s, ada)).toMatchObject({ partId: 'name', itemPath: ['a'] });
   });
 
   it('leaves out the step titles a tour shows as buttons, whatever its level', () => {
-    const { s, pageId } = pageWith({ componentId: 'content.steps-media', props: { heading: 'Shapes', headingLevel: 'h1', steps: [{ id: 'a', title: 'Circle', description: 'Round.' }] } });
+    const { s, pageId } = pageWith({
+      componentId: 'content.steps-media',
+      props: { heading: 'Shapes', headingLevel: 'h1', steps: [{ id: 'a', title: 'Circle', description: 'Round.' }] }
+    });
     expect(rows(s, pageId)).toEqual([[1, 'Shapes']]);
   });
 });
@@ -591,9 +897,16 @@ describe('headings as the generated site renders them', () => {
   it('reads a level a design hands on the way the nested heading renders it, and offers only levels it can render', () => {
     const s = fresh();
     const home = s.site.homePageId;
-    const level = (def: string, opts: string[]) => P.choice('Level', def, opts.map((o) => [o, o.toUpperCase()] as [string, string]));
+    const level = (def: string, opts: string[]) =>
+      P.choice(
+        'Level',
+        def,
+        opts.map((o) => [o, o.toUpperCase()] as [string, string])
+      );
     // The inner heading renders Heading 2 or 3, Heading 3 by default; its wrapper offers 1, 2 or 3 and forwards its choice.
-    projectDef(s, 'p_inner', { lvl: level('h3', ['h2', 'h3']), year: P.num('Year', 2026) }, [{ id: 'title', kind: 'text', tag: { $prop: 'lvl' }, text: { $prop: 'year' } }]);
+    projectDef(s, 'p_inner', { lvl: level('h3', ['h2', 'h3']), year: P.num('Year', 2026) }, [
+      { id: 'title', kind: 'text', tag: { $prop: 'lvl' }, text: { $prop: 'year' } }
+    ]);
     const wrapper = projectDef(s, 'p_wrap', { level: level('h2', ['h1', 'h2', 'h3']) }, [
       { id: 'root', kind: 'element', tag: 'div', children: ['first', 'second'] },
       { id: 'first', kind: 'instance', definitionId: 'p_inner', props: { lvl: { $prop: 'level' } } },
@@ -605,7 +918,13 @@ describe('headings as the generated site renders them', () => {
     s.pages[home].rootIds = [placed.id];
     const [first, second] = own(s, home);
     // "h1" is not one of the inner heading's levels: the site renders its default, Heading 3.
-    expect(first).toMatchObject({ level: 3, text: '2026', levelSource: { kind: 'prop', prop: 'level' }, levels: [2, 3], instancePath: [placed.id, 'first'] });
+    expect(first).toMatchObject({
+      level: 3,
+      text: '2026',
+      levelSource: { kind: 'prop', prop: 'level' },
+      levels: [2, 3],
+      instancePath: [placed.id, 'first']
+    });
     expect(second).toMatchObject({ level: 2, instancePath: [placed.id, 'second'] });
     expect(second.levelSource).toBeUndefined();
     // Each nested heading selects itself, not the wrapper they share.
@@ -632,7 +951,11 @@ describe('headings as the generated site renders them', () => {
     (s.pages[home].nodes.n_old as TextNode).styles = { base: { hidden: true }, tablet: { layout: 'row', hidden: true } };
     expect(headingWarnings(s)).toEqual([]);
     // Custom CSS shows it only by setting a display; a size's styles that are not an object (a hand-edited file) change nothing.
-    (s.pages[home].nodes.n_old as TextNode).styles = { base: { hidden: true }, phone: { customCss: 'color: red;' }, desktop: 'legacy' as never };
+    (s.pages[home].nodes.n_old as TextNode).styles = {
+      base: { hidden: true },
+      phone: { customCss: 'color: red;' },
+      desktop: 'legacy' as never
+    };
     expect(headingWarnings(s)).toEqual([]);
     (s.pages[home].nodes.n_old as TextNode).styles = { base: { hidden: true }, phone: { customCss: 'color: red; display: block;' } };
     expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
@@ -650,7 +973,12 @@ describe('headings as the generated site renders them', () => {
   it('cannot say a page with custom code has no title, since the code’s headings are unknown', () => {
     const s = fresh();
     const home = s.site.homePageId;
-    s.components.code_banner = { ...projectDef(s, 'code_banner', {}, [{ id: 'x', kind: 'divider' }]), kind: 'code', tree: undefined, source: '<h1>Welcome</h1>' };
+    s.components.code_banner = {
+      ...projectDef(s, 'code_banner', {}, [{ id: 'x', kind: 'divider' }]),
+      kind: 'code',
+      tree: undefined,
+      source: '<h1>Welcome</h1>'
+    };
     const code = makeInstance(s.components.code_banner, {});
     withHeadings(s, home, [{ id: 'n_a', tag: 'h2', text: 'Services' }]);
     expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
@@ -687,7 +1015,9 @@ describe('heading review in Project health', () => {
   it('warns about a second page title without blocking saving or export, and keeps the unlinked button warnings', () => {
     const { s, pageId, heroId } = contactWithHero();
     const found = headingWarnings(s);
-    expect(found).toEqual([expect.objectContaining({ severity: 'warning', code: 'HEADING_MULTIPLE_H1', owner: { kind: 'page', id: pageId }, nodeId: heroId })]);
+    expect(found).toEqual([
+      expect.objectContaining({ severity: 'warning', code: 'HEADING_MULTIPLE_H1', owner: { kind: 'page', id: pageId }, nodeId: heroId })
+    ]);
     expect(found[0].message).toBe(
       `Contact: 2 headings are Heading 1s (“Let’s talk” and “${HERO_HEADING}”), so screen readers announce more than one page title. Keep the page’s title as Heading 1 and make the others Heading 2, unless they are meant to be titles.`
     );
@@ -700,7 +1030,9 @@ describe('heading review in Project health', () => {
   it('clears the warning once the hero is a Heading 2, which keeps its look and renders an h2', async () => {
     const { s, pageId, heroId } = contactWithHero();
     const before = structuredClone(s.pages[pageId].nodes[heroId]);
-    const r = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'headingLevel', value: 'h2' }]).state;
+    const r = applyOperations(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'headingLevel', value: 'h2' }
+    ]).state;
     expect(rows(r, pageId).slice(0, 2)).toEqual([
       [1, 'Let’s talk'],
       [2, HERO_HEADING]
@@ -709,7 +1041,10 @@ describe('heading review in Project health', () => {
     // Only the level changed: no style override, variant or other content.
     expect(r.pages[pageId].nodes[heroId]).toEqual({ ...before, props: { ...(before as InstanceNode).props, headingLevel: 'h2' } });
     // The exported Contact page renders the hero's heading as an h2, and only the introduction's as an h1.
-    const html = (await serverHtml(generateProject(r), 'heading-outline-', 'src/routes/contact/+page.svelte')).replace(/<!--[\s\S]*?-->/g, '');
+    const html = (await serverHtml(generateProject(r), 'heading-outline-', 'src/routes/contact/+page.svelte')).replace(
+      /<!--[\s\S]*?-->/g,
+      ''
+    );
     expect(html).toMatch(new RegExp(`<h2[^>]*>${HERO_HEADING}</h2>`));
     expect([...html.matchAll(/<h1[^>]*>([^<]*)<\/h1>/g)].map((m) => m[1])).toEqual(['Let’s talk']);
   });
@@ -719,9 +1054,17 @@ describe('heading review in Project health', () => {
     const contact = { id: pageId };
     const s = applyOperations(withHero, [{ type: 'node.remove', owner: { kind: 'page', id: pageId }, nodeId: heroId }]).state;
     const intro = s.pages[contact.id].rootIds[0];
-    const r = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: intro, prop: 'headingLevel', value: 'h2' }]).state;
+    const r = applyOperations(s, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: intro, prop: 'headingLevel', value: 'h2' }
+    ]).state;
     expect(headingWarnings(r)).toEqual([
-      expect.objectContaining({ severity: 'warning', code: 'HEADING_MISSING_H1', owner: { kind: 'page', id: contact.id }, message: 'Contact: no heading is a Heading 1, so the page has no title for screen readers to announce. Make the page’s main heading Heading 1.' })
+      expect.objectContaining({
+        severity: 'warning',
+        code: 'HEADING_MISSING_H1',
+        owner: { kind: 'page', id: contact.id },
+        message:
+          'Contact: no heading is a Heading 1, so the page has no title for screen readers to announce. Make the page’s main heading Heading 1.'
+      })
     ]);
     withHeadings(r, contact.id, []);
     expect(headingWarnings(r)).toEqual([]);
@@ -743,8 +1086,17 @@ describe('heading review in Project health', () => {
       { index: 5, after: 2, suggest: 3 }
     ]);
     expect(headingWarnings(s)).toEqual([
-      expect.objectContaining({ severity: 'warning', code: 'HEADING_LEVEL_SKIP', nodeId: 'n_c', message: 'Home: “Planning” is a Heading 4 right after a Heading 2, so the outline skips a level. Make it Heading 3.' }),
-      expect.objectContaining({ code: 'HEADING_LEVEL_SKIP', nodeId: 'n_f', message: 'Home: “Hours” is a Heading 5 right after a Heading 2, so the outline skips a level. Make it Heading 3.' })
+      expect.objectContaining({
+        severity: 'warning',
+        code: 'HEADING_LEVEL_SKIP',
+        nodeId: 'n_c',
+        message: 'Home: “Planning” is a Heading 4 right after a Heading 2, so the outline skips a level. Make it Heading 3.'
+      }),
+      expect.objectContaining({
+        code: 'HEADING_LEVEL_SKIP',
+        nodeId: 'n_f',
+        message: 'Home: “Hours” is a Heading 5 right after a Heading 2, so the outline skips a level. Make it Heading 3.'
+      })
     ]);
   });
 
@@ -757,13 +1109,17 @@ describe('heading review in Project health', () => {
     // Foundation's sections under another theme's name, with its centered hero a design (Foundation's is code, whose
     // headings are not read here), and a site on that theme.
     const author = testPack('outline-theme');
-    const others = getTheme('foundation').components.filter((c) => c.componentId !== 'hero.centered').map((c) => author.adopt(c));
+    const others = getTheme('foundation')
+      .components.filter((c) => c.componentId !== 'hero.centered')
+      .map((c) => author.adopt(c));
     registerBeside(author.define([...others, author.managed(heroSpec())]));
     try {
       const site = createStarterState('blank', 'Test Studio', false, 'outline-theme');
       const pageId = site.site.homePageId;
       withHeadings(site, pageId, [{ id: 'n_intro', tag: 'h1', text: 'Let’s talk' }]);
-      const s = applyOperations(site, [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, componentId: 'hero.centered', index: 1 }]).state;
+      const s = applyOperations(site, [
+        { type: 'node.insert', owner: { kind: 'page', id: pageId }, componentId: 'hero.centered', index: 1 }
+      ]).state;
       const hero = s.components['outline-theme.hero.centered'];
       // The hero as installed before its heading level could be chosen.
       delete hero.properties.headingLevel;
@@ -795,7 +1151,15 @@ describe('page outline rows and fixes', () => {
       withHeadings(s, contact.id, []);
       const r = applyOperations(s, [{ type: 'node.insert', owner, componentId, props: { heading } }]).state;
       const nodeId = r.pages[contact.id].rootIds[0];
-      expect(own(r, contact.id)).toEqual([expect.objectContaining({ level, text: heading, nodeId, levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] })]);
+      expect(own(r, contact.id)).toEqual([
+        expect.objectContaining({
+          level,
+          text: heading,
+          nodeId,
+          levelSource: { kind: 'prop', prop: 'headingLevel' },
+          levels: [1, 2, 3, 4, 5, 6]
+        })
+      ]);
       expect(headingWarnings(r).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
       const { titleFix } = pageOutline(r, contact.id);
       const ops = headingLevelOps(titleFix!.heading, 1)!;
@@ -818,9 +1182,16 @@ describe('page outline rows and fixes', () => {
     expect(rows[0].fix).toBeUndefined();
     expect(rows[1]).toMatchObject({ extraTitle: true, fix: 2 });
     // Selecting the row selects the heading part of the hero placed on the page.
-    expect(headingTarget(s, rows[1].heading)).toEqual({ owner: { kind: 'page', id: pageId }, instancePath: [heroId], nodeId: 'heading', partId: 'heading' });
+    expect(headingTarget(s, rows[1].heading)).toEqual({
+      owner: { kind: 'page', id: pageId },
+      instancePath: [heroId],
+      nodeId: 'heading',
+      partId: 'heading'
+    });
     const ops = headingLevelOps(rows[1].heading, rows[1].fix!)!;
-    expect(ops).toEqual([{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'headingLevel', value: 'h2' }]);
+    expect(ops).toEqual([
+      { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'headingLevel', value: 'h2' }
+    ]);
     const after = applyOperations(s, ops).state;
     const next = pageOutline(after, pageId);
     expect(next.rows[1]).toMatchObject({ heading: { level: 2 } });
@@ -844,7 +1215,11 @@ describe('page outline rows and fixes', () => {
     const fixed = applyOperations(s, [...headingLevelOps(titleFix!.heading, 1)!, ...headingLevelOps(own[1].heading, 3)!]).state;
     expect(rows.length).toBe(pageOutline(fixed, home).rows.length);
     // Now a Heading 1 then a Heading 3: the skip moved, and its fix follows on from the new title.
-    expect(pageOutline(fixed, home).rows.filter((r) => r.heading.owner.kind === 'page').map((r) => [r.heading.level, r.fix ?? null])).toEqual([
+    expect(
+      pageOutline(fixed, home)
+        .rows.filter((r) => r.heading.owner.kind === 'page')
+        .map((r) => [r.heading.level, r.fix ?? null])
+    ).toEqual([
       [1, null],
       [3, 2]
     ]);
@@ -853,24 +1228,40 @@ describe('page outline rows and fixes', () => {
   it('offers no one-step fix for a level several headings share, which would change them all', () => {
     const s = fresh();
     const home = s.site.homePageId;
-    const def = projectDef(s, 'p_pair', { level: P.choice('Level', 'h1', [['h1', 'H1'], ['h2', 'H2']]) }, [
-      { id: 'root', kind: 'element', tag: 'div', children: ['one', 'two'] },
-      { id: 'one', kind: 'text', tag: { $prop: 'level' }, text: 'One' },
-      { id: 'two', kind: 'text', tag: { $prop: 'level' }, text: 'Two' }
-    ]);
+    const def = projectDef(
+      s,
+      'p_pair',
+      {
+        level: P.choice('Level', 'h1', [
+          ['h1', 'H1'],
+          ['h2', 'H2']
+        ])
+      },
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['one', 'two'] },
+        { id: 'one', kind: 'text', tag: { $prop: 'level' }, text: 'One' },
+        { id: 'two', kind: 'text', tag: { $prop: 'level' }, text: 'Two' }
+      ]
+    );
     const inst = makeInstance(def, {});
     withHeadings(s, home, []);
     s.pages[home].nodes = { [inst.id]: inst };
     s.pages[home].rootIds = [inst.id];
     const { rows } = pageOutline(s, home);
-    expect(rows.filter((r) => r.heading.owner.kind === 'page').map((r) => [r.title ?? false, r.extraTitle ?? false, r.fix ?? null])).toEqual([
+    expect(
+      rows.filter((r) => r.heading.owner.kind === 'page').map((r) => [r.title ?? false, r.extraTitle ?? false, r.fix ?? null])
+    ).toEqual([
       [true, false, null],
       [false, true, null]
     ]);
     // Below a title of the page's own, both skip a level at Heading 3, and still neither offers a fix.
     s.pages[home].nodes.n_top = { id: 'n_top', kind: 'text', tag: 'h1', text: 'Top' };
     s.pages[home].rootIds.unshift('n_top');
-    def.properties.level = P.choice('Level', 'h1', [['h1', 'H1'], ['h2', 'H2'], ['h3', 'H3']]);
+    def.properties.level = P.choice('Level', 'h1', [
+      ['h1', 'H1'],
+      ['h2', 'H2'],
+      ['h3', 'H3']
+    ]);
     (s.pages[home].nodes[inst.id] as InstanceNode).props.level = 'h3';
     const skipped = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
     expect(skipped.map((r) => [r.heading.level, r.skip?.suggest ?? null, r.fix ?? null])).toEqual([
@@ -884,11 +1275,21 @@ describe('page outline rows and fixes', () => {
     const s = fresh();
     const home = s.site.homePageId;
     // Shown now (h1), or shown only once the fix were made (h2).
-    const def = projectDef(s, 'p_cond', { level: P.choice('Level', 'h1', [['h1', 'H1'], ['h2', 'H2']]) }, [
-      { id: 'root', kind: 'element', tag: 'div', children: ['note', 'title'] },
-      { id: 'note', kind: 'text', tag: 'p', text: 'Shown for one level only', when: { ref: { $prop: 'level' }, eq: shownFor } },
-      { id: 'title', kind: 'text', tag: { $prop: 'level' }, text: 'Second' }
-    ]);
+    const def = projectDef(
+      s,
+      'p_cond',
+      {
+        level: P.choice('Level', 'h1', [
+          ['h1', 'H1'],
+          ['h2', 'H2']
+        ])
+      },
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['note', 'title'] },
+        { id: 'note', kind: 'text', tag: 'p', text: 'Shown for one level only', when: { ref: { $prop: 'level' }, eq: shownFor } },
+        { id: 'title', kind: 'text', tag: { $prop: 'level' }, text: 'Second' }
+      ]
+    );
     const inst = makeInstance(def, {});
     withHeadings(s, home, [{ id: 'n_a', tag: 'h1', text: 'First' }]);
     s.pages[home].nodes[inst.id] = inst;
@@ -902,11 +1303,16 @@ describe('page outline rows and fixes', () => {
     const s = fresh();
     const home = s.site.homePageId;
     projectDef(s, 'p_card', { t: P.str('Title', 'x') }, [{ id: 'title', kind: 'text', tag: 'h2', text: { $prop: 't' } }]);
-    const list = projectDef(s, 'p_list', { items: P.list('Items', 'Item', { title: P.str('Title', 'x') }, [{ title: 'One' }, { title: 'Two' }]) }, [
-      { id: 'root', kind: 'element', tag: 'div', children: ['each'] },
-      { id: 'each', kind: 'repeat', list: { $prop: 'items' }, children: ['card'] },
-      { id: 'card', kind: 'instance', definitionId: 'p_card', props: { t: { $item: 'title' } } }
-    ]);
+    const list = projectDef(
+      s,
+      'p_list',
+      { items: P.list('Items', 'Item', { title: P.str('Title', 'x') }, [{ title: 'One' }, { title: 'Two' }]) },
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['each'] },
+        { id: 'each', kind: 'repeat', list: { $prop: 'items' }, children: ['card'] },
+        { id: 'card', kind: 'instance', definitionId: 'p_card', props: { t: { $item: 'title' } } }
+      ]
+    );
     const inst = makeInstance(list, {});
     withHeadings(s, home, [{ id: 'n_a', tag: 'h1', text: 'Top' }]);
     s.pages[home].nodes[inst.id] = inst;
@@ -929,7 +1335,9 @@ describe('page outline rows and fixes', () => {
       { type: 'h4', spans: [{ text: 'Planning' }] },
       { type: 'blockquote', spans: [{ text: 'Said.' }] }
     ];
-    const placed = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'content.text', props: { heading: 'How we work', body } }]).state;
+    const placed = applyOperations(s, [
+      { type: 'node.insert', owner, componentId: 'content.text', props: { heading: 'How we work', body } }
+    ]).state;
     const before = pageOutline(placed, about.id).rows.filter((x) => x.heading.text === 'Planning');
     expect(before.map((x) => [x.skip?.suggest, x.fix])).toEqual([
       [3, 3],
@@ -949,13 +1357,26 @@ describe('page outline rows and fixes', () => {
     const s = fresh();
     const about = pageAt(s, '/about/');
     withHeadings(s, about.id, [{ id: 'n_title', tag: 'h2', text: 'About' }]);
-    const node: TextNode = { id: 'n_rich', kind: 'text', tag: 'div', rich: true, text: [{ type: 'p', spans: [{ text: 'Before.' }] }, { type: 'h4', spans: [{ text: 'Deep' }] }], styles: {} };
+    const node: TextNode = {
+      id: 'n_rich',
+      kind: 'text',
+      tag: 'div',
+      rich: true,
+      text: [
+        { type: 'p', spans: [{ text: 'Before.' }] },
+        { type: 'h4', spans: [{ text: 'Deep' }] }
+      ],
+      styles: {}
+    };
     s.pages[about.id].nodes[node.id] = node;
     s.pages[about.id].rootIds.push(node.id);
     const row = pageOutline(s, about.id).rows.find((x) => x.heading.text === 'Deep')!;
     expect(row.fix).toBe(3);
     const fixed = applyOperations(s, headingLevelOps(row.heading, 3)!).state;
-    expect((fixed.pages[about.id].nodes.n_rich as TextNode).text).toEqual([{ type: 'p', spans: [{ text: 'Before.' }] }, { type: 'h3', spans: [{ text: 'Deep' }] }]);
+    expect((fixed.pages[about.id].nodes.n_rich as TextNode).text).toEqual([
+      { type: 'p', spans: [{ text: 'Before.' }] },
+      { type: 'h3', spans: [{ text: 'Deep' }] }
+    ]);
   });
 
   it('changes a subheading in one list item’s text, in a list the placement shows from its design', () => {
@@ -966,11 +1387,24 @@ describe('page outline rows and fixes', () => {
       { id: 'i_one', copy: [{ type: 'h4', spans: [{ text: 'Deep' }] }] },
       { id: 'i_two', copy: [{ type: 'p', spans: [{ text: 'Kept.' }] }] }
     ];
-    const def = projectDef(s, 'p_list', { items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: { copy: { type: 'richtext', label: 'Copy', default: [] } }, default: items } }, [
-      { id: 'root', kind: 'element', tag: 'section', children: ['each'] } as GraphNode,
-      { id: 'each', kind: 'repeat', list: { $prop: 'items' }, children: ['copy'] } as GraphNode,
-      { id: 'copy', kind: 'text', tag: 'div', rich: true, text: { $item: 'copy' } } as GraphNode
-    ]);
+    const def = projectDef(
+      s,
+      'p_list',
+      {
+        items: {
+          type: 'list',
+          label: 'Items',
+          itemLabel: 'Item',
+          fields: { copy: { type: 'richtext', label: 'Copy', default: [] } },
+          default: items
+        }
+      },
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['each'] } as GraphNode,
+        { id: 'each', kind: 'repeat', list: { $prop: 'items' }, children: ['copy'] } as GraphNode,
+        { id: 'copy', kind: 'text', tag: 'div', rich: true, text: { $item: 'copy' } } as GraphNode
+      ]
+    );
     const inst = makeInstance(def, {});
     delete inst.props.items;
     s.pages[about.id].nodes[inst.id] = inst;
@@ -979,23 +1413,39 @@ describe('page outline rows and fixes', () => {
     expect(row.heading.textSource).toMatchObject({ kind: 'prop', prop: 'items', itemId: 'i_one', field: 'copy', block: 0 });
     expect(row.fix).toBe(3);
     const fixed = applyOperations(s, headingLevelOps(row.heading, 3)!).state;
-    expect((fixed.pages[about.id].nodes[inst.id] as InstanceNode).props.items).toEqual([{ id: 'i_one', copy: [{ type: 'h3', spans: [{ text: 'Deep' }] }] }, items[1]]);
+    expect((fixed.pages[about.id].nodes[inst.id] as InstanceNode).props.items).toEqual([
+      { id: 'i_one', copy: [{ type: 'h3', spans: [{ text: 'Deep' }] }] },
+      items[1]
+    ]);
   });
 
   it('changes a subheading an object shows from its property’s default, where the placement sets another field', () => {
     const s = fresh();
     const about = pageAt(s, '/about/');
     withHeadings(s, about.id, [{ id: 'n_title', tag: 'h2', text: 'About' }]);
-    const def = projectDef(s, 'p_card', { card: { type: 'object', label: 'Card', fields: { title: { type: 'string', label: 'Title', default: '' }, body: { type: 'richtext', label: 'Body', default: [] } }, default: { title: 'One', body: [{ type: 'h4', spans: [{ text: 'Inherited' }] }] } } }, [
-      { id: 'body', kind: 'text', tag: 'div', rich: true, text: { $prop: 'card', field: 'body' } } as GraphNode
-    ]);
+    const def = projectDef(
+      s,
+      'p_card',
+      {
+        card: {
+          type: 'object',
+          label: 'Card',
+          fields: { title: { type: 'string', label: 'Title', default: '' }, body: { type: 'richtext', label: 'Body', default: [] } },
+          default: { title: 'One', body: [{ type: 'h4', spans: [{ text: 'Inherited' }] }] }
+        }
+      },
+      [{ id: 'body', kind: 'text', tag: 'div', rich: true, text: { $prop: 'card', field: 'body' } } as GraphNode]
+    );
     const inst = { ...makeInstance(def, {}), props: { card: { title: 'Mine' } } } as InstanceNode;
     s.pages[about.id].nodes[inst.id] = inst;
     s.pages[about.id].rootIds.push(inst.id);
     const row = pageOutline(s, about.id).rows.find((x) => x.heading.text === 'Inherited')!;
     expect(row.fix).toBe(3);
     const fixed = applyOperations(s, headingLevelOps(row.heading, 3)!).state;
-    expect((fixed.pages[about.id].nodes[inst.id] as InstanceNode).props.card).toEqual({ title: 'Mine', body: [{ type: 'h3', spans: [{ text: 'Inherited' }] }] });
+    expect((fixed.pages[about.id].nodes[inst.id] as InstanceNode).props.card).toEqual({
+      title: 'Mine',
+      body: [{ type: 'h3', spans: [{ text: 'Inherited' }] }]
+    });
   });
 
   it('offers no one-click fix for text shown twice, or for a design’s own words', () => {
@@ -1003,12 +1453,17 @@ describe('page outline rows and fixes', () => {
     const about = pageAt(s, '/about/');
     withHeadings(s, about.id, [{ id: 'n_title', tag: 'h2', text: 'About' }]);
     const rich = (id: string, text: unknown) => ({ id, kind: 'text', tag: 'div', rich: true, text, styles: {} }) as GraphNode;
-    const def = projectDef(s, 'twice', { body: { type: 'richtext', label: 'Text', default: [{ type: 'h4', spans: [{ text: 'Twice' }] }] } }, [
-      { id: 'root', kind: 'element', tag: 'section', children: ['a', 'b', 'c'], styles: {} } as GraphNode,
-      rich('a', { $prop: 'body' }),
-      rich('b', { $prop: 'body' }),
-      rich('c', [{ type: 'h4', spans: [{ text: 'Own' }] }])
-    ]);
+    const def = projectDef(
+      s,
+      'twice',
+      { body: { type: 'richtext', label: 'Text', default: [{ type: 'h4', spans: [{ text: 'Twice' }] }] } },
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['a', 'b', 'c'], styles: {} } as GraphNode,
+        rich('a', { $prop: 'body' }),
+        rich('b', { $prop: 'body' }),
+        rich('c', [{ type: 'h4', spans: [{ text: 'Own' }] }])
+      ]
+    );
     const inst = makeInstance(def, {});
     s.pages[about.id].nodes[inst.id] = inst;
     s.pages[about.id].rootIds.push(inst.id);
@@ -1046,7 +1501,15 @@ describe('collection layouts (#2305)', () => {
   /** A team with an entry page and an index, each published, and its entry layout as a new collection has it. */
   function team() {
     const s = applyOperations(fresh(), [
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: true, pages: { detail: true, archive: true }, fields: { role: { type: 'string', label: 'Role' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: true,
+        pages: { detail: true, archive: true },
+        fields: { role: { type: 'string', label: 'Role' } }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: { role: 'Architect' } }
     ]).state;
     const layout = s.collections.team.settings.template!;
@@ -1080,7 +1543,8 @@ describe('collection layouts (#2305)', () => {
         code: 'HEADING_MISSING_H1',
         owner: template,
         nodeId: missing.title,
-        message: 'Team layout: no heading is a Heading 1, so the pages it shows have no title for screen readers to announce. Make the layout’s main heading Heading 1.'
+        message:
+          'Team layout: no heading is a Heading 1, so the pages it shows have no title for screen readers to announce. Make the layout’s main heading Heading 1.'
       })
     ]);
     // The outline offers the one-step fix, which settles the warning.
@@ -1090,13 +1554,20 @@ describe('collection layouts (#2305)', () => {
 
     const twice = team();
     addTo(twice.layout, twice.header, heading('n_again', 'h1', 'Meet the team'));
-    expect(headingWarnings(twice.s)).toEqual([expect.objectContaining({ code: 'HEADING_MULTIPLE_H1', owner: template, nodeId: 'n_again' })]);
+    expect(headingWarnings(twice.s)).toEqual([
+      expect.objectContaining({ code: 'HEADING_MULTIPLE_H1', owner: template, nodeId: 'n_again' })
+    ]);
     expect(headingWarnings(twice.s)[0].message).toContain('the entry’s title and “Meet the team”');
 
     const skip = team();
     addTo(skip.layout, skip.header, heading('n_deep', 'h4', 'Role'));
     expect(headingWarnings(skip.s)).toEqual([
-      expect.objectContaining({ code: 'HEADING_LEVEL_SKIP', owner: template, nodeId: 'n_deep', message: 'Team layout: “Role” is a Heading 4 right after a Heading 1, so the outline skips a level. Make it Heading 2.' })
+      expect.objectContaining({
+        code: 'HEADING_LEVEL_SKIP',
+        owner: template,
+        nodeId: 'n_deep',
+        message: 'Team layout: “Role” is a Heading 4 right after a Heading 1, so the outline skips a level. Make it Heading 2.'
+      })
     ]);
     const row = pageOutline(skip.s, template).rows.find((r) => r.heading.nodeId === 'n_deep')!;
     expect(row).toMatchObject({ skip: { after: 1, suggest: 2 }, fix: 2 });
@@ -1131,7 +1602,10 @@ describe('collection layouts (#2305)', () => {
 
   it('counts the index’s own Heading 1 above an index layout', () => {
     const { s } = team();
-    s.collections.team.settings.archiveTemplate = { rootIds: ['n_a', 'n_b'], nodes: { n_a: heading('n_a', 'h2', 'Our people'), n_b: heading('n_b', 'h3', 'Leadership') } };
+    s.collections.team.settings.archiveTemplate = {
+      rootIds: ['n_a', 'n_b'],
+      nodes: { n_a: heading('n_a', 'h2', 'Our people'), n_b: heading('n_b', 'h3', 'Leadership') }
+    };
     expect(headingWarnings(s)).toEqual([]);
 
     (s.collections.team.settings.archiveTemplate.nodes.n_a as TextNode).tag = 'h1';
@@ -1151,7 +1625,9 @@ describe('collection layouts (#2305)', () => {
 
     (s.collections.team.settings.archiveTemplate.nodes.n_a as TextNode).tag = 'h4';
     (s.collections.team.settings.archiveTemplate.nodes.n_b as TextNode).tag = 'h4';
-    expect(headingWarnings(s).map((d) => [d.code, d.nodeId, d.message.split(', so')[0]])).toEqual([['HEADING_LEVEL_SKIP', 'n_a', 'Team archive layout: “Our people” is a Heading 4 right after a Heading 1']]);
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId, d.message.split(', so')[0]])).toEqual([
+      ['HEADING_LEVEL_SKIP', 'n_a', 'Team archive layout: “Our people” is a Heading 4 right after a Heading 1']
+    ]);
   });
 
   it('leaves a layout no published entry or index page shows alone', () => {
@@ -1165,7 +1641,15 @@ describe('collection layouts (#2305)', () => {
 describe('a collection layout’s heading warning in Project health (#2305)', () => {
   it('leads to the heading, in the layout', () => {
     const s = applyOperations(fresh(), [
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: true, archive: false }, fields: {} },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: true, archive: false },
+        fields: {}
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, values: {} }
     ]).state;
     const layout = s.collections.team.settings.template!;
@@ -1175,8 +1659,14 @@ describe('a collection layout’s heading warning in Project health (#2305)', ()
     expect(destinationForDiagnostic(s, d)).toEqual({ kind: 'element', owner: { kind: 'template', id: 'team' }, nodeId: title });
     (layout.nodes[title] as TextNode).tag = 'h1';
     s.collections.team.settings.pages = { ...s.collections.team.settings.pages, archive: true } as never;
-    s.collections.team.settings.archiveTemplate = { rootIds: ['n_a'], nodes: { n_a: { id: 'n_a', kind: 'text', tag: 'h4', text: 'Our people' } } };
+    s.collections.team.settings.archiveTemplate = {
+      rootIds: ['n_a'],
+      nodes: { n_a: { id: 'n_a', kind: 'text', tag: 'h4', text: 'Our people' } }
+    };
     const [skip] = headingWarnings(s);
-    expect([skip.code, destinationForDiagnostic(s, skip)]).toEqual(['HEADING_LEVEL_SKIP', { kind: 'element', owner: { kind: 'archive', id: 'team' }, nodeId: 'n_a' }]);
+    expect([skip.code, destinationForDiagnostic(s, skip)]).toEqual([
+      'HEADING_LEVEL_SKIP',
+      { kind: 'element', owner: { kind: 'archive', id: 'team' }, nodeId: 'n_a' }
+    ]);
   });
 });

@@ -73,12 +73,29 @@ describe('the icons beside what can be inserted', () => {
     walk('src/renderer/src');
     const whole: string[] = [];
     for (const file of files) {
-      const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+      const source = ts.createSourceFile(
+        file,
+        readFileSync(file, 'utf8'),
+        ts.ScriptTarget.Latest,
+        false,
+        file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+      );
       for (const node of source.statements) {
-        if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier) || !node.moduleSpecifier.text.startsWith('lucide-react')) continue;
+        if (
+          !ts.isImportDeclaration(node) ||
+          !ts.isStringLiteral(node.moduleSpecifier) ||
+          !node.moduleSpecifier.text.startsWith('lucide-react')
+        )
+          continue;
         const bindings = node.importClause?.namedBindings;
         const names = bindings && ts.isNamedImports(bindings) ? bindings.elements.map((e) => (e.propertyName ?? e.name).text) : [];
-        if (node.moduleSpecifier.text !== 'lucide-react' || node.importClause?.name || (bindings && ts.isNamespaceImport(bindings)) || names.some((n) => n === 'icons' || n === 'DynamicIcon')) whole.push(file);
+        if (
+          node.moduleSpecifier.text !== 'lucide-react' ||
+          node.importClause?.name ||
+          (bindings && ts.isNamespaceImport(bindings)) ||
+          names.some((n) => n === 'icons' || n === 'DynamicIcon')
+        )
+          whole.push(file);
       }
     }
     expect(whole).toEqual([]);

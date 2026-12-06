@@ -18,14 +18,22 @@ export const SOURCE_SYNC_FILE = 'source-sync.json';
 /** The most the file is read at: far past what one record per source takes. */
 const MAX_FILE_BYTES = 256 * 1024;
 
-const ISO = z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v)));
+const ISO = z
+  .string()
+  .max(40)
+  .refine((v) => !Number.isNaN(Date.parse(v)));
 const COUNT = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const COUNTS_SCHEMA = z.object({ created: COUNT, updated: COUNT, unchanged: COUNT, unpublished: COUNT, removed: COUNT, kept: COUNT, images: COUNT }).strict();
+const COUNTS_SCHEMA = z
+  .object({ created: COUNT, updated: COUNT, unchanged: COUNT, unpublished: COUNT, removed: COUNT, kept: COUNT, images: COUNT })
+  .strict();
 const STATUS_SCHEMA = z
   .object({
     lastSuccessAt: ISO.optional(),
     lastCounts: COUNTS_SCHEMA.optional(),
-    lastFailure: z.object({ at: ISO, code: z.string().max(40) }).strict().optional()
+    lastFailure: z
+      .object({ at: ISO, code: z.string().max(40) })
+      .strict()
+      .optional()
   })
   .strict();
 const FILE_SCHEMA = z.object({ sources: z.record(z.string().max(64), STATUS_SCHEMA) }).strict();
@@ -58,7 +66,9 @@ export async function readSourceSyncStatus(path: string): Promise<{ statuses: Re
   const statuses: Record<string, SourceSyncStatus> = {};
   for (const [id, status] of Object.entries(read.data.sources)) {
     if (id === '__proto__') continue;
-    statuses[id] = status.lastFailure ? { ...status, lastFailure: { ...status.lastFailure, code: sourceSyncFailureCode(status.lastFailure.code) } } : status;
+    statuses[id] = status.lastFailure
+      ? { ...status, lastFailure: { ...status.lastFailure, code: sourceSyncFailureCode(status.lastFailure.code) } }
+      : status;
   }
   return { statuses };
 }
@@ -80,12 +90,33 @@ export const keptSyncResult = (r: SourceSyncResult): boolean => r.ok || (r.code 
  * `statuses` with source `sourceId`'s sync ended at `at` with result `r`: a success is its new last success and clears
  * any failure; a failure is kept beside the last success. Statuses of sources the project no longer has (`known`) go.
  */
-export function withSyncResult(statuses: Record<string, SourceSyncStatus>, known: ReadonlySet<string>, sourceId: string, r: SourceSyncResult, at: string): Record<string, SourceSyncStatus> {
+export function withSyncResult(
+  statuses: Record<string, SourceSyncStatus>,
+  known: ReadonlySet<string>,
+  sourceId: string,
+  r: SourceSyncResult,
+  at: string
+): Record<string, SourceSyncStatus> {
   const out: Record<string, SourceSyncStatus> = {};
   for (const [id, status] of Object.entries(statuses)) if (known.has(id) && id !== sourceId) out[id] = status;
   const was = Object.hasOwn(statuses, sourceId) ? statuses[sourceId] : {};
   out[sourceId] = r.ok
-    ? { lastSuccessAt: at, lastCounts: { created: r.created, updated: r.updated, unchanged: r.unchanged, unpublished: r.unpublished, removed: r.removed, kept: r.kept, images: r.images } }
-    : { ...(was.lastSuccessAt ? { lastSuccessAt: was.lastSuccessAt } : {}), ...(was.lastCounts ? { lastCounts: was.lastCounts } : {}), lastFailure: { at, code: sourceSyncFailureCode(r.code) } };
+    ? {
+        lastSuccessAt: at,
+        lastCounts: {
+          created: r.created,
+          updated: r.updated,
+          unchanged: r.unchanged,
+          unpublished: r.unpublished,
+          removed: r.removed,
+          kept: r.kept,
+          images: r.images
+        }
+      }
+    : {
+        ...(was.lastSuccessAt ? { lastSuccessAt: was.lastSuccessAt } : {}),
+        ...(was.lastCounts ? { lastCounts: was.lastCounts } : {}),
+        lastFailure: { at, code: sourceSyncFailureCode(r.code) }
+      };
   return out;
 }

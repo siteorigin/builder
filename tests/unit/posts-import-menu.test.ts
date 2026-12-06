@@ -30,7 +30,12 @@ class FakeWorker extends EventEmitter {
   }
 }
 
-const env = vi.hoisted(() => ({ userData: '', chosen: [] as unknown[], choose: null as string | null, gate: null as Promise<void> | null }));
+const env = vi.hoisted(() => ({
+  userData: '',
+  chosen: [] as unknown[],
+  choose: null as string | null,
+  gate: null as Promise<void> | null
+}));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -51,15 +56,37 @@ vi.mock('electron', () => ({
 // A picture's copies are made in a worker of the app's own: here it joins the library as its record alone.
 vi.mock('../../src/main/project/assets', async (original) => ({
   ...(await original<typeof import('../../src/main/project/assets')>()),
-  importPackageImage: async () => ({ existing: false, record: { id: 'a_oven', name: 'oven', file: 'static/assets/oven-1a2b3c4d.png', mime: 'image/png', bytes: 10, hash: 'oven', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' } })
+  importPackageImage: async () => ({
+    existing: false,
+    record: {
+      id: 'a_oven',
+      name: 'oven',
+      file: 'static/assets/oven-1a2b3c4d.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'oven',
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }
+  })
 }));
 vi.mock('../../src/main/posts-import/process', async () => {
   const { readMarkdownFolder } = await import('../../src/main/posts-import/folder');
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
   // A WordPress export's first read keeps its site for the review, as the reader's process does (#3699).
   type Keeping = Parameters<typeof readWordPress>[7];
-  const read = (kind: string, path: string, pages: Parameters<typeof readMarkdownFolder>[1], known: never, withPages?: boolean, postTypes?: string[], opts: { keeping?: Keeping } = {}) =>
-    kind === 'wordpress' ? readWordPress(path, pages, undefined, known, withPages, postTypes, undefined, opts.keeping) : readMarkdownFolder(path, pages);
+  const read = (
+    kind: string,
+    path: string,
+    pages: Parameters<typeof readMarkdownFolder>[1],
+    known: never,
+    withPages?: boolean,
+    postTypes?: string[],
+    opts: { keeping?: Keeping } = {}
+  ) =>
+    kind === 'wordpress'
+      ? readWordPress(path, pages, undefined, known, withPages, postTypes, undefined, opts.keeping)
+      : readMarkdownFolder(path, pages);
   return { postReader: { read }, stopPostReads: () => undefined };
 });
 
@@ -83,7 +110,8 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
-const links = (s: ProjectState) => (headerMenu(s)!.node.props.links ?? headerMenu(s)!.schema.default) as Array<{ label: string; link: unknown }>;
+const links = (s: ProjectState) =>
+  (headerMenu(s)!.node.props.links ?? headerMenu(s)!.schema.default) as Array<{ label: string; link: unknown }>;
 const titles = (s: ProjectState) => Object.values(s.collections.posts.entries).map((e) => e.title);
 
 /** A new Business site, open, with a review of one post that shows a picture: its picture is added before the blog is. */
@@ -94,14 +122,25 @@ async function reviewed({ picture = true, fullMenu = false, into = null as strin
   if (fullMenu) {
     const menu = headerMenu(site)!;
     // Its top level full, where the blog's link would go.
-    const value = Array.from({ length: menu.schema.maxTopLevel! }, (_, i) => ({ label: `Link ${i + 1}`, link: { type: 'page' as const, target: site.site.homePageId } }));
-    site = applyOperations(site, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id, prop: 'links', value }]).state;
+    const value = Array.from({ length: menu.schema.maxTopLevel! }, (_, i) => ({
+      label: `Link ${i + 1}`,
+      link: { type: 'page' as const, target: site.site.homePageId }
+    }));
+    site = applyOperations(site, [
+      { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: menu.node.id, prop: 'links', value }
+    ]).state;
   }
   await (await ProjectSession.create(dir, prepare(site))).close();
   const posts = tmp('so-import-posts-');
   mkdirSync(join(posts, 'images'));
-  writeFileSync(join(posts, 'images', 'oven.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
-  writeFileSync(join(posts, '2026-01-02-bread.md'), '---\ntitle: Bread\n---\nFresh today.\n' + (picture ? '\n![The oven](images/oven.png)\n' : ''));
+  writeFileSync(
+    join(posts, 'images', 'oven.png'),
+    Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+  );
+  writeFileSync(
+    join(posts, '2026-01-02-bread.md'),
+    '---\ntitle: Bread\n---\nFresh today.\n' + (picture ? '\n![The oven](images/oven.png)\n' : '')
+  );
   const c = new Controller(() => null);
   c.send = () => undefined;
   controllers.push(c);
@@ -153,7 +192,18 @@ describe('the header link of a blog an import makes (#1509)', () => {
 });
 
 describe('importing posts into a collection of articles other than Posts (#1917)', () => {
-  const notices = (s: ProjectState) => applyOperations(s, [{ type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/notices/' }]).state;
+  const notices = (s: ProjectState) =>
+    applyOperations(s, [
+      {
+        type: 'collection.create',
+        collectionId: 'notices',
+        name: 'Notices',
+        kind: 'editorial',
+        hasBody: true,
+        pages: { detail: true, archive: true },
+        route: '/notices/'
+      }
+    ]).state;
 
   it('reviews and imports into that collection, with no Blog link, and opens the first post there', async () => {
     const { c, review, commit } = await reviewed({ into: 'notices', prepare: notices });
@@ -176,19 +226,36 @@ describe('importing posts into a collection of articles other than Posts (#1917)
     const { c } = await reviewed({ into: 'notices', prepare: notices });
     const opening = c.snapshot()!.workspaceKey;
     env.chosen = [];
-    expect(await c.reviewContentImport(opening, { collectionId: 'gone' }, { choose: 'folder' })).toEqual({ ok: false, message: 'That collection is no longer in the project. Choose Import… in the collection to import into.' });
+    expect(await c.reviewContentImport(opening, { collectionId: 'gone' }, { choose: 'folder' })).toEqual({
+      ok: false,
+      message: 'That collection is no longer in the project. Choose Import… in the collection to import into.'
+    });
     // Each collection nothing can go into, refused with no chooser.
     const settings = c.snapshot()!.state.collections.notices.settings;
-    const change = async (to: object) => expect((await c.session!.apply({ operations: [{ type: 'collection.update', collectionId: 'notices', ...to } as EditOperation] }, { label: 'Change', source: 'user' })).ok).toBe(true);
+    const change = async (to: object) =>
+      expect(
+        (
+          await c.session!.apply(
+            { operations: [{ type: 'collection.update', collectionId: 'notices', ...to } as EditOperation] },
+            { label: 'Change', source: 'user' }
+          )
+        ).ok
+      ).toBe(true);
     await change({ pages: { detail: false, archive: false } });
-    expect(await c.reviewContentImport(opening, { collectionId: 'notices' }, { choose: 'folder' })).toMatchObject({ ok: false, message: expect.stringContaining('has no entry pages') });
+    expect(await c.reviewContentImport(opening, { collectionId: 'notices' }, { choose: 'folder' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('has no entry pages')
+    });
     expect(env.chosen).toEqual([]);
     expect((await c.session!.undo()).ok).toBe(true);
     // Posts read by path into a collection of records are refused before anything is read.
     await change({ kind: 'structured' });
     const posts = tmp('so-import-refused-');
     writeFileSync(join(posts, 'bread.md'), '# Bread');
-    expect(await c.reviewPostImport('markdown', opening, 'notices', posts)).toMatchObject({ ok: false, message: expect.stringContaining('holds records rather than articles') });
+    expect(await c.reviewPostImport('markdown', opening, 'notices', posts)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('holds records rather than articles')
+    });
     expect((await c.session!.undo()).ok).toBe(true);
     expect(c.snapshot()!.state.collections.notices.settings).toEqual(settings);
   });
@@ -203,7 +270,19 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
     writeFileSync(join(dir, 'menu.pdf'), '%PDF-1.7\n');
     return dir;
   }
-  const courses = (s: ProjectState) => applyOperations(s, [{ type: 'collection.create', collectionId: 'courses', name: 'Courses', kind: 'structured', hasBody: false, pages: { detail: true, archive: true }, route: '/courses/', fields: { code: { type: 'string', label: 'Code', default: '' } } }]).state;
+  const courses = (s: ProjectState) =>
+    applyOperations(s, [
+      {
+        type: 'collection.create',
+        collectionId: 'courses',
+        name: 'Courses',
+        kind: 'structured',
+        hasBody: false,
+        pages: { detail: true, archive: true },
+        route: '/courses/',
+        fields: { code: { type: 'string', label: 'Code', default: '' } }
+      }
+    ]).state;
 
   it('reviews a WordPress export and a Markdown folder by their contents, dropped or chosen, writing nothing', async () => {
     const { c, posts } = await reviewed({ prepare: courses });
@@ -264,7 +343,16 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
     await new Promise((r) => setTimeout(r, 0));
     env.gate = null;
     env.choose = null;
-    const records = { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'structured', hasBody: false, pages: { detail: true, archive: true }, route: '/posts/', fields: { code: { type: 'string', label: 'Code', default: '' } } };
+    const records = {
+      type: 'collection.create',
+      collectionId: 'posts',
+      name: 'Posts',
+      kind: 'structured',
+      hasBody: false,
+      pages: { detail: true, archive: true },
+      route: '/posts/',
+      fields: { code: { type: 'string', label: 'Code', default: '' } }
+    };
     expect((await c.session!.apply({ operations: [records as EditOperation] }, { label: 'Records', source: 'user' })).ok).toBe(true);
     release();
     expect(await asked).toMatchObject({ ok: true, kind: 'records', collectionId: 'posts' });
@@ -276,7 +364,10 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
       c.session!.readOnly = locked;
       return r;
     });
-    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'courses.csv') })).toEqual({ ok: false, message: locked.reason });
+    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'courses.csv') })).toEqual({
+      ok: false,
+      message: locked.reason
+    });
     spyRecords.mockRestore();
     c.session!.readOnly = null;
     // Or while an export is reviewed: its review is let go of, and can't be imported.
@@ -289,7 +380,10 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
       c.session!.readOnly = locked;
       return r;
     });
-    expect(await c.reviewContentImport(opening, { collectionId: null, pages: true }, { path: join(dir, 'backup.txt') })).toEqual({ ok: false, message: locked.reason });
+    expect(await c.reviewContentImport(opening, { collectionId: null, pages: true }, { path: join(dir, 'backup.txt') })).toEqual({
+      ok: false,
+      message: locked.reason
+    });
     spyPosts.mockRestore();
     c.session!.readOnly = null;
     expect(ids).toHaveLength(1);
@@ -306,21 +400,43 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
       collectionId: 'courses',
       table: { name: 'courses.csv', format: 'csv', columns: ['title', 'code'], rows: [['Botany', 'B-1']], rowNumbers: [2] }
     });
-    const elsewhere = { ok: false, message: '“courses.csv” looks like a spreadsheet of records. Records are imported into a collection of records: choose Import… in its options in Content.' };
+    const elsewhere = {
+      ok: false,
+      message:
+        '“courses.csv” looks like a spreadsheet of records. Records are imported into a collection of records: choose Import… in its options in Content.'
+    };
     expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'courses.csv') })).toEqual(elsewhere);
-    expect(await c.reviewContentImport(opening, { collectionId: null, pages: true }, { path: join(dir, 'courses.csv') })).toEqual(elsewhere);
+    expect(await c.reviewContentImport(opening, { collectionId: null, pages: true }, { path: join(dir, 'courses.csv') })).toEqual(
+      elsewhere
+    );
     // A WordPress export into a collection of records: why posts can't go there.
-    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'backup.txt') })).toMatchObject({ ok: false, message: expect.stringContaining('holds records rather than articles') });
-    expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'menu.pdf') })).toEqual({ ok: false, message: '“menu.pdf” looks like a PDF document. A PDF for visitors to download is added in Assets.' });
+    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'backup.txt') })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('holds records rather than articles')
+    });
+    expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'menu.pdf') })).toEqual({
+      ok: false,
+      message: '“menu.pdf” looks like a PDF document. A PDF for visitors to download is added in Assets.'
+    });
     writeFileSync(join(dir, 'notes.txt'), 'Read me first\n');
-    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'notes.txt') })).toEqual({ ok: false, message: '“notes.txt” looks like a file of plain text. Import takes a spreadsheet (.csv) or JSON file of records here.' });
-    expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'gone.xml') })).toEqual({ ok: false, message: '“gone.xml” can’t be read: it is no longer there.' });
-    expect(await c.reviewContentImport('another', { collectionId: null }, { path: join(dir, 'courses.csv') })).toEqual({ ok: false, message: 'The project was closed before the file could be read.' });
+    expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'notes.txt') })).toEqual({
+      ok: false,
+      message: '“notes.txt” looks like a file of plain text. Import takes a spreadsheet (.csv) or JSON file of records here.'
+    });
+    expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'gone.xml') })).toEqual({
+      ok: false,
+      message: '“gone.xml” can’t be read: it is no longer there.'
+    });
+    expect(await c.reviewContentImport('another', { collectionId: null }, { path: join(dir, 'courses.csv') })).toEqual({
+      ok: false,
+      message: 'The project was closed before the file could be read.'
+    });
   });
 });
 
 describe('a WordPress site’s menus (#3706)', () => {
-  const footerLinks = (s: ProjectState) => (shellMenu(s, 'footer')!.node.props.links ?? shellMenu(s, 'footer')!.schema.default) as Array<{ label: string; link: unknown }>;
+  const footerLinks = (s: ProjectState) =>
+    (shellMenu(s, 'footer')!.node.props.links ?? shellMenu(s, 'footer')!.schema.default) as Array<{ label: string; link: unknown }>;
 
   /** A new Business site, open, with a review of the Riverside export and its two menus. */
   async function reviewedExport() {
@@ -372,7 +488,10 @@ describe('a WordPress site’s menus (#3706)', () => {
   it('refuses a menu the review didn’t offer for that part, and imports nothing', async () => {
     const { c, opening, preview } = await reviewedExport();
     const before = links(c.snapshot()!.state);
-    expect(await c.commitPostImport(preview.id, opening, false, 'skip', { menus: { header: 'not-a-menu' } })).toMatchObject({ ok: false, message: expect.stringContaining('can’t go in the header') });
+    expect(await c.commitPostImport(preview.id, opening, false, 'skip', { menus: { header: 'not-a-menu' } })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('can’t go in the header')
+    });
     expect(c.snapshot()!.state.collections.posts).toBeUndefined();
     expect(links(c.snapshot()!.state)).toEqual(before);
   });

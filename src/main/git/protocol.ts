@@ -73,7 +73,9 @@ export interface Identity {
  * checks the very bytes it stores, and fails the write as `changed` when they are others, so a file replaced after the
  * caller looked at it is never saved under the caller's hash.
  */
-export type FileInput = ({ path: string; bytes: Uint8Array } | { path: string; source: string; sha256?: string } | { path: string; oid: Oid }) & {
+export type FileInput = (
+  { path: string; bytes: Uint8Array } | { path: string; source: string; sha256?: string } | { path: string; oid: Oid }
+) & {
   /** Git's mode for it: `100755` for a file that can be run; `100644`, the default, for any other. */
   mode?: '100644' | '100755';
 };
@@ -249,7 +251,8 @@ export type GitOp =
   | { op: 'remoteHead'; target: RemoteRepository };
 
 export type GitRequest = ({ id: number } & GitOp) | { id: number; op: 'cancel'; target: number };
-export type GitReply = { id: number; ok: true; value: unknown } | { id: number; ok: false; code: GitErrorCode; message: string; actual?: Oid | null };
+export type GitReply =
+  { id: number; ok: true; value: unknown } | { id: number; ok: false; code: GitErrorCode; message: string; actual?: Oid | null };
 
 /** The bytes a request carries itself, counted against the limits before it is sent. */
 export function inlineBytes(op: GitOp): number {
@@ -328,7 +331,8 @@ const MAX_URL_LENGTH = 2048;
  * named; and the address as written, without a trailing slash, so `/site.git` and `/site.git/` are one repository.
  */
 export function approveEndpoint(url: unknown): string {
-  if (typeof url !== 'string' || !url || url.length > MAX_URL_LENGTH) throw new GitError('invalid', 'A repository address is needed to publish to.');
+  if (typeof url !== 'string' || !url || url.length > MAX_URL_LENGTH)
+    throw new GitError('invalid', 'A repository address is needed to publish to.');
   let u: URL;
   try {
     u = new URL(url);
@@ -336,8 +340,10 @@ export function approveEndpoint(url: unknown): string {
     throw new GitError('invalid', 'That is not a web address.');
   }
   if (u.protocol !== 'https:') throw new GitError('invalid', 'A website is only published to an https:// address.');
-  if (u.username || u.password) throw new GitError('invalid', 'A repository address cannot carry a username or password: sign in with them instead.');
-  if (u.search || u.hash || url.includes('?') || url.includes('#')) throw new GitError('invalid', 'A repository address has no ? or # part.');
+  if (u.username || u.password)
+    throw new GitError('invalid', 'A repository address cannot carry a username or password: sign in with them instead.');
+  if (u.search || u.hash || url.includes('?') || url.includes('#'))
+    throw new GitError('invalid', 'A repository address has no ? or # part.');
   if (!u.hostname) throw new GitError('invalid', 'A repository address names a host.');
   const path = u.pathname.replace(/\/+$/, '');
   return `${u.origin}${path}`;
@@ -353,5 +359,12 @@ export function remoteAuthOk(auth: unknown): auth is RemoteAuth {
   const a = auth as RemoteAuth;
   // eslint-disable-next-line no-control-regex
   const plain = (s: unknown, max: number) => typeof s === 'string' && s.length > 0 && s.length <= max && !/[\u0000-\u001f\u007f]/.test(s);
-  return !!a && typeof a === 'object' && plain(a.username, MAX_REMOTE_USERNAME) && !a.username.includes(':') && plain(a.password, MAX_REMOTE_TOKEN) && a.password.length >= MIN_REMOTE_TOKEN;
+  return (
+    !!a &&
+    typeof a === 'object' &&
+    plain(a.username, MAX_REMOTE_USERNAME) &&
+    !a.username.includes(':') &&
+    plain(a.password, MAX_REMOTE_TOKEN) &&
+    a.password.length >= MIN_REMOTE_TOKEN
+  );
 }

@@ -46,19 +46,38 @@ function showcase(): ComponentDefinition {
     icon: 'component',
     properties: {
       heading: { type: 'string', label: 'Heading', default: 'Default heading' },
-      level: { type: 'enum', label: 'Level', default: 'h2', options: [{ value: 'h2', label: 'H2' }, { value: 'h3', label: 'H3' }] },
+      level: {
+        type: 'enum',
+        label: 'Level',
+        default: 'h2',
+        options: [
+          { value: 'h2', label: 'H2' },
+          { value: 'h3', label: 'H3' }
+        ]
+      },
       lead: { type: 'string', label: 'Lead', default: '' },
       showBadge: { type: 'boolean', label: 'Badge', default: false },
       items: {
         type: 'list',
         label: 'Items',
         itemLabel: 'Card',
-        fields: { title: { type: 'string', label: 'Title', default: '' }, featured: { type: 'boolean', label: 'Featured', default: false } },
+        fields: {
+          title: { type: 'string', label: 'Title', default: '' },
+          featured: { type: 'boolean', label: 'Featured', default: false }
+        },
         default: [{ id: 'd1', title: 'Default card', featured: false }]
       },
       cta: { type: 'link', label: 'Link', default: { type: 'url', target: 'https://example.com/default' } },
       ctaLabel: { type: 'string', label: 'Button', default: '' },
-      look: { type: 'enum', label: 'Look', default: 'primary', options: [{ value: 'primary', label: 'Primary' }, { value: 'secondary', label: 'Secondary' }] }
+      look: {
+        type: 'enum',
+        label: 'Look',
+        default: 'primary',
+        options: [
+          { value: 'primary', label: 'Primary' },
+          { value: 'secondary', label: 'Secondary' }
+        ]
+      }
     },
     parts: {
       root: { nodeId: 'root', label: 'Root' },
@@ -73,7 +92,10 @@ function showcase(): ComponentDefinition {
         default: 'default',
         options: {
           default: { label: 'Default', styles: { root: { base: { background: '#ffffff' } } } },
-          inverse: { label: 'Inverse', styles: { root: { base: { background: '#111111', color: '#ffffff' } }, title: { base: { color: '#eeeeee' } } } }
+          inverse: {
+            label: 'Inverse',
+            styles: { root: { base: { background: '#111111', color: '#ffffff' } }, title: { base: { color: '#eeeeee' } } }
+          }
         }
       },
       layout: {
@@ -88,8 +110,19 @@ function showcase(): ComponentDefinition {
     tree: {
       rootIds: ['root'],
       nodes: Object.fromEntries([
-        n('root', { kind: 'element', tag: 'section', name: 'Showcase root', children: ['heading', 'lead', 'nolead', 'badge', 'grid', 'extra', 'actions'], styles: { base: { paddingBlock: '32px' } } }),
-        n('heading', { kind: 'text', tag: { $prop: 'level' }, text: { $prop: 'heading' }, styles: { base: { color: '#222222' }, phone: { color: '#333333' } } }),
+        n('root', {
+          kind: 'element',
+          tag: 'section',
+          name: 'Showcase root',
+          children: ['heading', 'lead', 'nolead', 'badge', 'grid', 'extra', 'actions'],
+          styles: { base: { paddingBlock: '32px' } }
+        }),
+        n('heading', {
+          kind: 'text',
+          tag: { $prop: 'level' },
+          text: { $prop: 'heading' },
+          styles: { base: { color: '#222222' }, phone: { color: '#333333' } }
+        }),
         n('lead', { kind: 'text', tag: 'p', text: { $prop: 'lead' }, when: { $prop: 'lead' } }),
         n('nolead', { kind: 'text', tag: 'p', text: 'No lead', unless: { $prop: 'lead' } }),
         n('badge', { kind: 'text', tag: 'span', text: 'New', when: { $prop: 'showBadge' } }),
@@ -100,7 +133,13 @@ function showcase(): ComponentDefinition {
         n('flag', { kind: 'text', tag: 'span', text: 'Featured', when: { ref: { $item: 'featured' }, eq: true } }),
         n('extra', { kind: 'slot', slot: 'extra' }),
         n('actions', { kind: 'element', tag: 'div', collapseEmpty: true, children: ['cta'] }),
-        n('cta', { kind: 'link', link: { $prop: 'cta' }, label: { $prop: 'ctaLabel' }, appearance: { $prop: 'look' }, when: { $prop: 'ctaLabel' } })
+        n('cta', {
+          kind: 'link',
+          link: { $prop: 'cta' },
+          label: { $prop: 'ctaLabel' },
+          appearance: { $prop: 'look' },
+          when: { $prop: 'ctaLabel' }
+        })
       ])
     },
     provenance: { createdBy: 'user' },
@@ -150,7 +189,8 @@ function project() {
   return { s, target: target as InstanceNode };
 }
 
-const detach = (s: ProjectState, nodeId = 'n_target') => applyOperations(s, [{ type: 'component.detachInstance', owner: owner(s), nodeId } as EditOperation]);
+const detach = (s: ProjectState, nodeId = 'n_target') =>
+  applyOperations(s, [{ type: 'component.detachInstance', owner: owner(s), nodeId } as EditOperation]);
 
 /** The page nodes under one, depth first. */
 function descendants(s: ProjectState, id: string): GraphNode[] {
@@ -158,8 +198,10 @@ function descendants(s: ProjectState, id: string): GraphNode[] {
   if (!n) return [];
   return [n, ...(n.kind === 'element' ? n.children.flatMap((c) => descendants(s, c)) : [])];
 }
-const byText = (s: ProjectState, root: string, text: string) => descendants(s, root).find((n) => n.kind === 'text' && n.text === text) as TextNode;
-const parentOf = (s: ProjectState, id: string) => Object.values(home(s).nodes).find((n) => n.kind === 'element' && n.children.includes(id))!;
+const byText = (s: ProjectState, root: string, text: string) =>
+  descendants(s, root).find((n) => n.kind === 'text' && n.text === text) as TextNode;
+const parentOf = (s: ProjectState, id: string) =>
+  Object.values(home(s).nodes).find((n) => n.kind === 'element' && n.children.includes(id))!;
 /** What a single rule of these styles gives each size. */
 const perSize = (styles: ResponsiveStyles | undefined) => {
   const c = cascadeStyles([{ styles, strength: 1 }]);
@@ -215,7 +257,13 @@ describe('component.detachInstance (#373)', () => {
     for (const [id, p] of Object.entries(after.pages)) if (id !== after.site.homePageId) expect(p).toEqual(before.pages[id]);
 
     const root = page.nodes[rootId];
-    expect(root).toMatchObject({ kind: 'element', tag: 'section', name: 'Our showcase', anchor: 'work', detachedFrom: { component: defKey(DEF), node: 'root', options: { tone: 'inverse', layout: 'grid' } } });
+    expect(root).toMatchObject({
+      kind: 'element',
+      tag: 'section',
+      name: 'Our showcase',
+      anchor: 'work',
+      detachedFrom: { component: defKey(DEF), node: 'root', options: { tone: 'inverse', layout: 'grid' } }
+    });
     const nodes = descendants(after, rootId);
     // Nothing of the design's machinery is left: no bindings, conditions, repeats or slots.
     const json = JSON.stringify(nodes);
@@ -232,7 +280,13 @@ describe('component.detachInstance (#373)', () => {
     expect(byText(after, rootId, 'No lead')).toBeUndefined();
     // One card per item, in order, each with its own title, and the flag only where the item is featured.
     const cards = descendants(after, rootId).filter((n) => n.kind === 'element' && n.tag === 'article');
-    expect(cards.map((c) => descendants(after, c.id).filter((n) => n.kind === 'text').map((t) => (t as TextNode).text))).toEqual([['One'], ['Two', 'Featured']]);
+    expect(
+      cards.map((c) =>
+        descendants(after, c.id)
+          .filter((n) => n.kind === 'text')
+          .map((t) => (t as TextNode).text)
+      )
+    ).toEqual([['One'], ['Two', 'Featured']]);
     // The slot content in the slot's place, after the grid; the button with its link, label and look.
     const kids = (root as GraphNode & { kind: 'element' }).children;
     expect(kids.indexOf('n_slotted')).toBe(kids.indexOf(parentOf(after, cards[0].id).id) + 1);
@@ -254,8 +308,15 @@ describe('component.detachInstance (#373)', () => {
     const layers = (nodeId: string, partId?: string, item?: string): StyleLayer[] => {
       const design = designLayers(def, nodeId, target.variants);
       const out: StyleLayer[] = [...design];
-      if (partId && target.overrides?.[partId]) out.push({ styles: target.overrides[partId], strength: 3, wideColumns: true, unhides: design.map((l) => l.styles) });
-      if (partId && item) out.push({ styles: target.itemOverrides?.[partId]?.items[item], strength: 4, wideColumns: true, unhides: [...design.map((l) => l.styles), target.overrides?.[partId]] });
+      if (partId && target.overrides?.[partId])
+        out.push({ styles: target.overrides[partId], strength: 3, wideColumns: true, unhides: design.map((l) => l.styles) });
+      if (partId && item)
+        out.push({
+          styles: target.itemOverrides?.[partId]?.items[item],
+          strength: 4,
+          wideColumns: true,
+          unhides: [...design.map((l) => l.styles), target.overrides?.[partId]]
+        });
       return out;
     };
     const expectSame = (node: GraphNode, want: StyleLayer[]) => {
@@ -310,7 +371,10 @@ describe('component.detachInstance (#373)', () => {
     sessions.push(dir);
     const session = await ProjectSession.create(dir, s);
     const before = structuredClone(session.state);
-    const r = await session.apply({ operations: [{ type: 'component.detachInstance', owner: owner(s), nodeId: 'n_target' }] }, { label: 'Detach component' });
+    const r = await session.apply(
+      { operations: [{ type: 'component.detachInstance', owner: owner(s), nodeId: 'n_target' }] },
+      { label: 'Detach component' }
+    );
     expect(r.ok).toBe(true);
     const detached = structuredClone(session.state);
     expect(session.historyInfo().undoLabel).toBe('Detach component');
@@ -342,11 +406,27 @@ describe('component.detachInstance (#373)', () => {
     const { s } = project();
     const def = s.components[DEF];
     def.properties.look2 = { type: 'string', label: 'Look 2', default: '' };
-    def.properties.box = { type: 'object', label: 'Box', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: { label: 'From the object' } } as never;
+    def.properties.box = {
+      type: 'object',
+      label: 'Box',
+      fields: { label: { type: 'string', label: 'Label', default: '' } },
+      default: { label: 'From the object' }
+    } as never;
     const root = def.tree!.nodes.root as GraphNode & { kind: 'element' };
     root.children = ['hours', 'plain', 'boxed', 'extra'];
-    def.tree!.nodes.hours = { id: 'hours', kind: 'text', tag: 'p', text: [{ type: 'p', spans: [{ text: 'Hours' }] }] } as unknown as GraphNode;
-    def.tree!.nodes.plain = { id: 'plain', kind: 'link', link: { type: 'url', target: 'https://example.com' }, label: 'Plain words', appearance: { $prop: 'look2' } } as unknown as GraphNode;
+    def.tree!.nodes.hours = {
+      id: 'hours',
+      kind: 'text',
+      tag: 'p',
+      text: [{ type: 'p', spans: [{ text: 'Hours' }] }]
+    } as unknown as GraphNode;
+    def.tree!.nodes.plain = {
+      id: 'plain',
+      kind: 'link',
+      link: { type: 'url', target: 'https://example.com' },
+      label: 'Plain words',
+      appearance: { $prop: 'look2' }
+    } as unknown as GraphNode;
     def.tree!.nodes.boxed = { id: 'boxed', kind: 'text', tag: 'p', text: { $prop: 'box', field: 'label' } } as unknown as GraphNode;
     (home(s).nodes.n_target as InstanceNode).props.box = {};
     const r = detach(s);
@@ -362,14 +442,24 @@ describe('component.detachInstance (#373)', () => {
     def.properties.navTitle = { type: 'string', label: 'Nav title', default: 'Sections' };
     (def.tree!.nodes.root as GraphNode & { kind: 'element' }).children = ['nav', 'extra'];
     def.tree!.nodes.nav = { id: 'nav', kind: 'element', tag: 'nav', children: ['navHeading', 'cta'] } as GraphNode;
-    def.tree!.nodes.navHeading = { id: 'navHeading', kind: 'text', tag: 'h2', text: { $prop: 'navTitle' }, when: { $prop: 'navTitle' } } as GraphNode;
+    def.tree!.nodes.navHeading = {
+      id: 'navHeading',
+      kind: 'text',
+      tag: 'h2',
+      text: { $prop: 'navTitle' },
+      when: { $prop: 'navTitle' }
+    } as GraphNode;
     (home(s).nodes.n_target as InstanceNode).props.navTitle = 'On this page';
     let r = detach(s);
-    expect(descendants(r.state, r.results[0].nodeId as string).find((n) => n.kind === 'element' && n.tag === 'nav')).toMatchObject({ ariaLabel: 'On this page' });
+    expect(descendants(r.state, r.results[0].nodeId as string).find((n) => n.kind === 'element' && n.tag === 'nav')).toMatchObject({
+      ariaLabel: 'On this page'
+    });
     // A hidden heading: the landmark keeps the heading's default name, as the generated page gives it.
     (home(s).nodes.n_target as InstanceNode).props.navTitle = '';
     r = detach(s);
-    expect(descendants(r.state, r.results[0].nodeId as string).find((n) => n.kind === 'element' && n.tag === 'nav')).toMatchObject({ ariaLabel: 'Sections' });
+    expect(descendants(r.state, r.results[0].nodeId as string).find((n) => n.kind === 'element' && n.tag === 'nav')).toMatchObject({
+      ariaLabel: 'Sections'
+    });
   });
 
   it('refuses to leave elements in a slot that takes only components', () => {
@@ -382,10 +472,22 @@ describe('component.detachInstance (#373)', () => {
       parts: { root: { nodeId: 'h', label: 'Holder' } },
       variantAxes: undefined,
       slots: { main: { label: 'Main', categories: ['custom'] } },
-      tree: { rootIds: ['h'], nodes: { h: { id: 'h', kind: 'element', tag: 'div', children: ['m'] }, m: { id: 'm', kind: 'slot', slot: 'main' } } as Record<string, GraphNode> }
+      tree: {
+        rootIds: ['h'],
+        nodes: { h: { id: 'h', kind: 'element', tag: 'div', children: ['m'] }, m: { id: 'm', kind: 'slot', slot: 'main' } } as Record<
+          string,
+          GraphNode
+        >
+      }
     } as unknown as ComponentDefinition;
     const page = home(s);
-    page.nodes.n_holder = { id: 'n_holder', kind: 'instance', definitionId: 'proj.holder-aa1aa', props: {}, slots: { main: ['n_target'] } } as InstanceNode;
+    page.nodes.n_holder = {
+      id: 'n_holder',
+      kind: 'instance',
+      definitionId: 'proj.holder-aa1aa',
+      props: {},
+      slots: { main: ['n_target'] }
+    } as InstanceNode;
     page.rootIds = page.rootIds.map((id) => (id === 'n_target' ? 'n_holder' : id));
     expect(() => detach(s)).toThrow(/takes your own components, not a container\. Detaching “Our showcase” there/);
   });
@@ -408,8 +510,14 @@ describe('component.detachInstance (#373)', () => {
 
   it('refuses what it cannot detach: the shared header and footer, code components, a design inside a design', () => {
     const { s } = project();
-    expect(() => applyOperations(s, [{ type: 'component.detachInstance', owner: { kind: 'shell', id: 'header' }, nodeId: s.site.shell.header.rootIds[0] }])).toThrow(EngineError);
-    expect(() => applyOperations(s, [{ type: 'component.detachInstance', owner: { kind: 'component', id: DEF }, nodeId: 'heading' }])).toThrow(/inside another component/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'component.detachInstance', owner: { kind: 'shell', id: 'header' }, nodeId: s.site.shell.header.rootIds[0] }
+      ])
+    ).toThrow(EngineError);
+    expect(() =>
+      applyOperations(s, [{ type: 'component.detachInstance', owner: { kind: 'component', id: DEF }, nodeId: 'heading' }])
+    ).toThrow(/inside another component/);
     s.components[DEF] = { ...s.components[DEF], kind: 'code', tree: undefined, source: '<section></section>' } as ComponentDefinition;
     expect(() => detach(s)).toThrow(/code component/);
     // A placement whose settings show nothing has nothing to detach.
@@ -428,14 +536,41 @@ describe('component.detachInstance (#373)', () => {
       properties: { label: { type: 'string', label: 'Label', default: 'Badge' } },
       parts: { root: { nodeId: 'b', label: 'Badge' } },
       slots: undefined,
-      variantAxes: { size: { label: 'Size', default: 'small', options: { small: { label: 'Small', styles: { b: { base: { fontSize: '12px' } } } }, large: { label: 'Large', styles: { b: { base: { fontSize: '20px' } } } } } } },
-      tree: { rootIds: ['b'], nodes: { b: { id: 'b', kind: 'text', tag: 'span', text: { $prop: 'label' }, styles: { base: { color: '#000000' } } } as GraphNode } }
+      variantAxes: {
+        size: {
+          label: 'Size',
+          default: 'small',
+          options: {
+            small: { label: 'Small', styles: { b: { base: { fontSize: '12px' } } } },
+            large: { label: 'Large', styles: { b: { base: { fontSize: '20px' } } } }
+          }
+        }
+      },
+      tree: {
+        rootIds: ['b'],
+        nodes: { b: { id: 'b', kind: 'text', tag: 'span', text: { $prop: 'label' }, styles: { base: { color: '#000000' } } } as GraphNode }
+      }
     } as ComponentDefinition;
     s.components[inner.id] = inner;
     const def = s.components[DEF];
-    def.properties.size = { type: 'enum', label: 'Size', default: 'large', options: [{ value: 'small', label: 'Small' }, { value: 'large', label: 'Large' }] };
+    def.properties.size = {
+      type: 'enum',
+      label: 'Size',
+      default: 'large',
+      options: [
+        { value: 'small', label: 'Small' },
+        { value: 'large', label: 'Large' }
+      ]
+    };
     // Placed in each card, labelled with the item's title and sized from the outer placement.
-    def.tree!.nodes.pill = { id: 'pill', kind: 'instance', definitionId: inner.id, props: { label: { $item: 'title' } }, variants: { size: { $prop: 'size' } }, styles: { base: { color: '#00aa00', fontSize: '14px' } } } as unknown as GraphNode;
+    def.tree!.nodes.pill = {
+      id: 'pill',
+      kind: 'instance',
+      definitionId: inner.id,
+      props: { label: { $item: 'title' } },
+      variants: { size: { $prop: 'size' } },
+      styles: { base: { color: '#00aa00', fontSize: '14px' } }
+    } as unknown as GraphNode;
     def.tree!.nodes.card = { ...def.tree!.nodes.card, children: ['title', 'pill'] } as GraphNode;
     def.parts.pill = { nodeId: 'pill', label: 'Pill' };
     (home(s).nodes.n_target as InstanceNode).overrides!.pill = { phone: { color: '#0000ff' } };
@@ -474,16 +609,39 @@ describe('component.detachInstance (#373)', () => {
     page.rootIds = [];
     page.nodes = {};
     const ids = ['a_one', 'a_two', 'a_three'];
-    for (const id of ids) s.assets.assets[id] = { id, name: id, file: `static/assets/${id}.jpg`, mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' } as never;
-    const images = (prefix: string) => ids.map((id, i) => ({ id: `${prefix}${i}`, image: { assetId: id, alt: `Photo ${i}` }, caption: `Caption ${i}`, action: 'image', link: { type: 'none', target: '' } }));
+    for (const id of ids)
+      s.assets.assets[id] = {
+        id,
+        name: id,
+        file: `static/assets/${id}.jpg`,
+        mime: 'image/jpeg',
+        bytes: 1,
+        width: 10,
+        height: 10,
+        hash: 'x',
+        kind: 'image',
+        createdAt: ''
+      } as never;
+    const images = (prefix: string) =>
+      ids.map((id, i) => ({
+        id: `${prefix}${i}`,
+        image: { assetId: id, alt: `Photo ${i}` },
+        caption: `Caption ${i}`,
+        action: 'image',
+        link: { type: 'none', target: '' }
+      }));
     let placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'media.gallery' }]);
     let state = placed.state;
     const first = placed.results[0].nodeId as string;
-    state = applyOperations(state, [{ type: 'instance.setProp', owner: owner(state), nodeId: first, prop: 'images', value: images('x') }]).state;
+    state = applyOperations(state, [
+      { type: 'instance.setProp', owner: owner(state), nodeId: first, prop: 'images', value: images('x') }
+    ]).state;
     placed = applyOperations(state, [{ type: 'node.insert', owner: owner(state), componentId: 'media.gallery' }]);
     state = placed.state;
     const second = placed.results[0].nodeId as string;
-    state = applyOperations(state, [{ type: 'instance.setProp', owner: owner(state), nodeId: second, prop: 'images', value: images('y') }]).state;
+    state = applyOperations(state, [
+      { type: 'instance.setProp', owner: owner(state), nodeId: second, prop: 'images', value: images('y') }
+    ]).state;
     /** Each viewer link's group, numbered in order of first appearance: which images move through together. */
     const grouping = (html: string) => {
       const seen: string[] = [];
@@ -497,16 +655,29 @@ describe('component.detachInstance (#373)', () => {
     const r = applyOperations(state, [{ type: 'component.detachInstance', owner: owner(state), nodeId: first }]);
     expect(grouping(await renderHome(r.state))).toEqual(was);
     // A copy of the detached gallery is a gallery of its own.
-    const copied = applyOperations(r.state, [{ type: 'node.duplicate', owner: owner(r.state), nodeId: r.results[0].nodeId as string }]).state;
+    const copied = applyOperations(r.state, [
+      { type: 'node.duplicate', owner: owner(r.state), nodeId: r.results[0].nodeId as string }
+    ]).state;
     expect(grouping(await renderHome(copied))).toEqual([0, 0, 0, 1, 1, 1, 2, 2, 2]);
   });
 
   it('decides a field of an object property the placement leaves out by the object default, conditions included', () => {
     const { s } = project();
     const def = s.components[DEF];
-    def.properties.box = { type: 'object', label: 'Box', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: { label: 'Boxed' } } as never;
+    def.properties.box = {
+      type: 'object',
+      label: 'Box',
+      fields: { label: { type: 'string', label: 'Label', default: '' } },
+      default: { label: 'Boxed' }
+    } as never;
     (def.tree!.nodes.root as GraphNode & { kind: 'element' }).children = ['guarded', 'extra'];
-    def.tree!.nodes.guarded = { id: 'guarded', kind: 'text', tag: 'p', text: 'Has a label', when: { $prop: 'box', field: 'label' } } as unknown as GraphNode;
+    def.tree!.nodes.guarded = {
+      id: 'guarded',
+      kind: 'text',
+      tag: 'p',
+      text: 'Has a label',
+      when: { $prop: 'box', field: 'label' }
+    } as unknown as GraphNode;
     (home(s).nodes.n_target as InstanceNode).props.box = {};
     const r = detach(s);
     expect(descendants(r.state, r.results[0].nodeId as string).some((n) => n.kind === 'text' && n.text === 'Has a label')).toBe(true);
@@ -516,12 +687,63 @@ describe('component.detachInstance (#373)', () => {
     const { s } = project();
     const base = showcase();
     // C: sized by an option; only its default (small) sets a size.
-    s.components['proj.c-cc1cc'] = { ...base, id: 'proj.c-cc1cc', name: 'C', properties: { label: { type: 'string', label: 'Label', default: 'C' } }, parts: { root: { nodeId: 'c', label: 'C' } }, slots: undefined, variantAxes: { size: { label: 'Size', default: 'small', options: { small: { label: 'Small', styles: { c: { base: { fontSize: '12px' } } } }, large: { label: 'Large' } } } }, tree: { rootIds: ['c'], nodes: { c: { id: 'c', kind: 'text', tag: 'span', text: { $prop: 'label' } } as GraphNode } } } as ComponentDefinition;
+    s.components['proj.c-cc1cc'] = {
+      ...base,
+      id: 'proj.c-cc1cc',
+      name: 'C',
+      properties: { label: { type: 'string', label: 'Label', default: 'C' } },
+      parts: { root: { nodeId: 'c', label: 'C' } },
+      slots: undefined,
+      variantAxes: {
+        size: {
+          label: 'Size',
+          default: 'small',
+          options: { small: { label: 'Small', styles: { c: { base: { fontSize: '12px' } } } }, large: { label: 'Large' } }
+        }
+      },
+      tree: { rootIds: ['c'], nodes: { c: { id: 'c', kind: 'text', tag: 'span', text: { $prop: 'label' } } as GraphNode } }
+    } as ComponentDefinition;
     // B: places C at its root, large by its own property.
-    s.components['proj.b-bb1bb'] = { ...base, id: 'proj.b-bb1bb', name: 'B', properties: { sz: { type: 'enum', label: 'Size', default: 'large', options: [{ value: 'small', label: 'Small' }, { value: 'large', label: 'Large' }] } }, parts: { root: { nodeId: 'b', label: 'B' } }, slots: undefined, variantAxes: undefined, tree: { rootIds: ['b'], nodes: { b: { id: 'b', kind: 'instance', definitionId: 'proj.c-cc1cc', props: {}, variants: { size: { $prop: 'sz' } } } as unknown as GraphNode } } } as ComponentDefinition;
+    s.components['proj.b-bb1bb'] = {
+      ...base,
+      id: 'proj.b-bb1bb',
+      name: 'B',
+      properties: {
+        sz: {
+          type: 'enum',
+          label: 'Size',
+          default: 'large',
+          options: [
+            { value: 'small', label: 'Small' },
+            { value: 'large', label: 'Large' }
+          ]
+        }
+      },
+      parts: { root: { nodeId: 'b', label: 'B' } },
+      slots: undefined,
+      variantAxes: undefined,
+      tree: {
+        rootIds: ['b'],
+        nodes: {
+          b: {
+            id: 'b',
+            kind: 'instance',
+            definitionId: 'proj.c-cc1cc',
+            props: {},
+            variants: { size: { $prop: 'sz' } }
+          } as unknown as GraphNode
+        }
+      }
+    } as ComponentDefinition;
     const def = s.components[DEF];
     (def.tree!.nodes.root as GraphNode & { kind: 'element' }).children = ['pill', 'extra'];
-    def.tree!.nodes.pill = { id: 'pill', kind: 'instance', definitionId: 'proj.b-bb1bb', props: {}, styles: { base: { fontSize: '14px' } } } as unknown as GraphNode;
+    def.tree!.nodes.pill = {
+      id: 'pill',
+      kind: 'instance',
+      definitionId: 'proj.b-bb1bb',
+      props: {},
+      styles: { base: { fontSize: '14px' } }
+    } as unknown as GraphNode;
     const r = detach(s);
     const pill = descendants(r.state, r.results[0].nodeId as string).find((n): n is InstanceNode => n.kind === 'instance')!;
     // Large sets no size, so the design's own 14px was what showed.
@@ -531,22 +753,43 @@ describe('component.detachInstance (#373)', () => {
   it('fills an object field the placement and the object leave out from the field’s own default', () => {
     const { s } = project();
     const def = s.components[DEF];
-    def.properties.box = { type: 'object', label: 'Box', fields: { label: { type: 'string', label: 'Label', default: 'Field default' } }, default: {} } as never;
+    def.properties.box = {
+      type: 'object',
+      label: 'Box',
+      fields: { label: { type: 'string', label: 'Label', default: 'Field default' } },
+      default: {}
+    } as never;
     (def.tree!.nodes.root as GraphNode & { kind: 'element' }).children = ['guarded', 'extra'];
-    def.tree!.nodes.guarded = { id: 'guarded', kind: 'text', tag: 'p', text: { $prop: 'box', field: 'label' }, when: { $prop: 'box', field: 'label' } } as unknown as GraphNode;
+    def.tree!.nodes.guarded = {
+      id: 'guarded',
+      kind: 'text',
+      tag: 'p',
+      text: { $prop: 'box', field: 'label' },
+      when: { $prop: 'box', field: 'label' }
+    } as unknown as GraphNode;
     (home(s).nodes.n_target as InstanceNode).props.box = {};
     const r = detach(s);
     expect(descendants(r.state, r.results[0].nodeId as string).some((n) => n.kind === 'text' && n.text === 'Field default')).toBe(true);
     // A stored value that is not an object shows the defaults too.
     (home(s).nodes.n_target as InstanceNode).props.box = null;
     const none = detach(s);
-    expect(descendants(none.state, none.results[0].nodeId as string).some((n) => n.kind === 'text' && n.text === 'Field default')).toBe(true);
+    expect(descendants(none.state, none.results[0].nodeId as string).some((n) => n.kind === 'text' && n.text === 'Field default')).toBe(
+      true
+    );
   });
 
   it('keeps a page duplicate’s copy of a detached gallery one viewer group across its sections', () => {
     const { s } = project();
     const page = home(s);
-    const card = (id: string) => ({ id, kind: 'element', tag: 'figure', action: 'image', children: [], detachedFrom: { component: 'x', node: 'photo', group: 'g_one|photos' } }) as unknown as GraphNode;
+    const card = (id: string) =>
+      ({
+        id,
+        kind: 'element',
+        tag: 'figure',
+        action: 'image',
+        children: [],
+        detachedFrom: { component: 'x', node: 'photo', group: 'g_one|photos' }
+      }) as unknown as GraphNode;
     page.nodes.n_c1 = card('n_c1');
     page.nodes.n_c2 = card('n_c2');
     page.rootIds.push('n_c1', 'n_c2');
@@ -561,10 +804,27 @@ describe('component.detachInstance (#373)', () => {
 
   it('keeps a code component’s shown marker when a design shows its root again', () => {
     const { s } = project();
-    s.components['proj.code-dd1dd'] = { ...showcase(), id: 'proj.code-dd1dd', name: 'Code', kind: 'code', properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, slots: undefined, variantAxes: undefined, tree: undefined, source: '<div class={className}></div>' } as unknown as ComponentDefinition;
+    s.components['proj.code-dd1dd'] = {
+      ...showcase(),
+      id: 'proj.code-dd1dd',
+      name: 'Code',
+      kind: 'code',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Root' } },
+      slots: undefined,
+      variantAxes: undefined,
+      tree: undefined,
+      source: '<div class={className}></div>'
+    } as unknown as ComponentDefinition;
     const def = s.components[DEF];
     (def.tree!.nodes.root as GraphNode & { kind: 'element' }).children = ['coded', 'extra'];
-    def.tree!.nodes.coded = { id: 'coded', kind: 'instance', definitionId: 'proj.code-dd1dd', props: {}, overrides: { root: { base: { hidden: false } } } } as unknown as GraphNode;
+    def.tree!.nodes.coded = {
+      id: 'coded',
+      kind: 'instance',
+      definitionId: 'proj.code-dd1dd',
+      props: {},
+      overrides: { root: { base: { hidden: false } } }
+    } as unknown as GraphNode;
     const r = detach(s);
     const coded = descendants(r.state, r.results[0].nodeId as string).find((n): n is InstanceNode => n.kind === 'instance')!;
     expect(coded.overrides?.root?.base?.hidden).toBe(false);
@@ -584,7 +844,11 @@ describe('component.detachInstance (#373)', () => {
     (s.components[DEF].tree!.nodes.coded as InstanceNode).styles = { base: { hidden: true } };
     const shown = detach(s);
     const codedShown = descendants(shown.state, shown.results[0].nodeId as string).find((n): n is InstanceNode => n.kind === 'instance')!;
-    expect(codedShown.overrides?.root).toEqual({ phone: { customCss: 'display: revert' }, tablet: { hidden: true }, desktop: { hidden: true } });
+    expect(codedShown.overrides?.root).toEqual({
+      phone: { customCss: 'display: revert' },
+      tablet: { hidden: true },
+      desktop: { hidden: true }
+    });
   });
 
   it('refuses a component with UI state, and leaves a page button no state to change', () => {
@@ -604,12 +868,64 @@ describe('component.detachInstance (#373)', () => {
   it('chooses an option bound to a deeper design’s UI state at the value it starts at', () => {
     const { s } = project();
     const base = showcase();
-    s.components['proj.c-cc1cc'] = { ...base, id: 'proj.c-cc1cc', name: 'C', properties: { label: { type: 'string', label: 'Label', default: 'C' } }, parts: { root: { nodeId: 'c', label: 'C' } }, slots: undefined, variantAxes: { size: { label: 'Size', default: 'small', options: { small: { label: 'Small', styles: { c: { base: { fontSize: '12px' } } } }, large: { label: 'Large' } } } }, tree: { rootIds: ['c'], nodes: { c: { id: 'c', kind: 'text', tag: 'span', text: { $prop: 'label' } } as GraphNode } } } as ComponentDefinition;
+    s.components['proj.c-cc1cc'] = {
+      ...base,
+      id: 'proj.c-cc1cc',
+      name: 'C',
+      properties: { label: { type: 'string', label: 'Label', default: 'C' } },
+      parts: { root: { nodeId: 'c', label: 'C' } },
+      slots: undefined,
+      variantAxes: {
+        size: {
+          label: 'Size',
+          default: 'small',
+          options: { small: { label: 'Small', styles: { c: { base: { fontSize: '12px' } } } }, large: { label: 'Large' } }
+        }
+      },
+      tree: { rootIds: ['c'], nodes: { c: { id: 'c', kind: 'text', tag: 'span', text: { $prop: 'label' } } as GraphNode } }
+    } as ComponentDefinition;
     // B places C at its root, sized by B's own UI state, which starts large.
-    s.components['proj.b-bb1bb'] = { ...base, id: 'proj.b-bb1bb', name: 'B', properties: {}, state: { sz: { type: 'enum', label: 'Size', options: [{ value: 'small', label: 'Small' }, { value: 'large', label: 'Large' }], initial: 'large' } }, parts: { root: { nodeId: 'b', label: 'B' } }, slots: undefined, variantAxes: undefined, tree: { rootIds: ['b'], nodes: { b: { id: 'b', kind: 'instance', definitionId: 'proj.c-cc1cc', props: {}, variants: { size: { $state: 'sz' } } } as unknown as GraphNode } } } as ComponentDefinition;
+    s.components['proj.b-bb1bb'] = {
+      ...base,
+      id: 'proj.b-bb1bb',
+      name: 'B',
+      properties: {},
+      state: {
+        sz: {
+          type: 'enum',
+          label: 'Size',
+          options: [
+            { value: 'small', label: 'Small' },
+            { value: 'large', label: 'Large' }
+          ],
+          initial: 'large'
+        }
+      },
+      parts: { root: { nodeId: 'b', label: 'B' } },
+      slots: undefined,
+      variantAxes: undefined,
+      tree: {
+        rootIds: ['b'],
+        nodes: {
+          b: {
+            id: 'b',
+            kind: 'instance',
+            definitionId: 'proj.c-cc1cc',
+            props: {},
+            variants: { size: { $state: 'sz' } }
+          } as unknown as GraphNode
+        }
+      }
+    } as ComponentDefinition;
     const def = s.components[DEF];
     (def.tree!.nodes.root as GraphNode & { kind: 'element' }).children = ['pill', 'extra'];
-    def.tree!.nodes.pill = { id: 'pill', kind: 'instance', definitionId: 'proj.b-bb1bb', props: {}, styles: { base: { fontSize: '14px' } } } as unknown as GraphNode;
+    def.tree!.nodes.pill = {
+      id: 'pill',
+      kind: 'instance',
+      definitionId: 'proj.b-bb1bb',
+      props: {},
+      styles: { base: { fontSize: '14px' } }
+    } as unknown as GraphNode;
     const r = detach(s);
     const pill = descendants(r.state, r.results[0].nodeId as string).find((n): n is InstanceNode => n.kind === 'instance')!;
     // Large sets no size, so the design's own 14px was what showed.
@@ -630,9 +946,21 @@ describe('component.detachInstance (#373)', () => {
     target.appear = 'none';
     expect(rootOf(detach(s))).toMatchObject({ kind: 'element', appear: 'none' });
     // A design whose root places another design: that placement takes the choice, `none` included.
-    const inner = { ...showcase(), id: 'proj.inner-ee1ee', name: 'Inner', properties: {}, parts: { root: { nodeId: 'in', label: 'Root' } }, slots: undefined, variantAxes: undefined, tree: { rootIds: ['in'], nodes: { in: { id: 'in', kind: 'element', tag: 'div', children: [], appear: 'fade' } } } } as unknown as ComponentDefinition;
+    const inner = {
+      ...showcase(),
+      id: 'proj.inner-ee1ee',
+      name: 'Inner',
+      properties: {},
+      parts: { root: { nodeId: 'in', label: 'Root' } },
+      slots: undefined,
+      variantAxes: undefined,
+      tree: { rootIds: ['in'], nodes: { in: { id: 'in', kind: 'element', tag: 'div', children: [], appear: 'fade' } } }
+    } as unknown as ComponentDefinition;
     s.components[inner.id] = inner;
-    s.components[DEF].tree = { rootIds: ['wrap'], nodes: { wrap: { id: 'wrap', kind: 'instance', definitionId: inner.id, props: {} } as unknown as GraphNode } };
+    s.components[DEF].tree = {
+      rootIds: ['wrap'],
+      nodes: { wrap: { id: 'wrap', kind: 'instance', definitionId: inner.id, props: {} } as unknown as GraphNode }
+    };
     s.components[DEF].parts = { root: { nodeId: 'wrap', label: 'Root' } };
     s.components[DEF].slots = undefined;
     s.components[DEF].variantAxes = undefined;
@@ -688,7 +1016,11 @@ describe('flattenStyles', () => {
       { styles: { base: { gap: '8px' }, tablet: { gap: '20px' } }, strength: 1 },
       { styles: { base: { rowGap: '4px' } }, strength: 3, wideColumns: true }
     ];
-    expect(flattenStyles(gaps)).toEqual({ phone: { gap: '8px', rowGap: '4px' }, tablet: { gap: '20px', rowGap: '4px' }, desktop: { gap: '8px', rowGap: '4px' } });
+    expect(flattenStyles(gaps)).toEqual({
+      phone: { gap: '8px', rowGap: '4px' },
+      tablet: { gap: '20px', rowGap: '4px' },
+      desktop: { gap: '8px', rowGap: '4px' }
+    });
   });
 
   it('writes what stays beneath again only where nothing of its own beats it', () => {
@@ -703,21 +1035,48 @@ describe('flattenStyles', () => {
 
   it('decides display once, by the declaration that sets it last across every layer', () => {
     // A stronger hide beneath beats the result's own custom display: nothing of its own shows it.
-    expect(flattenStyles([{ styles: { base: { hidden: true } }, strength: 2 }, { styles: { base: { customCss: 'display: grid' } }, strength: 1 }], { beneath: 1, wideColumns: true })).toEqual({});
+    expect(
+      flattenStyles(
+        [
+          { styles: { base: { hidden: true } }, strength: 2 },
+          { styles: { base: { customCss: 'display: grid' } }, strength: 1 }
+        ],
+        { beneath: 1, wideColumns: true }
+      )
+    ).toEqual({});
     // The placement's custom display after the show's restoring display, in the same rule: it stays hidden on phones.
-    const hiddenAgain = flattenStyles([{ styles: { base: { hidden: true } }, strength: 1 }, { styles: { phone: { hidden: false, customCss: 'display: none' } }, strength: 3, wideColumns: true, unhides: [{ base: { hidden: true } }] }], { shownDisplay: () => 'revert' });
+    const hiddenAgain = flattenStyles(
+      [
+        { styles: { base: { hidden: true } }, strength: 1 },
+        {
+          styles: { phone: { hidden: false, customCss: 'display: none' } },
+          strength: 3,
+          wideColumns: true,
+          unhides: [{ base: { hidden: true } }]
+        }
+      ],
+      { shownDisplay: () => 'revert' }
+    );
     for (const sz of SIZES) expect(perSize(hiddenAgain)[sz].hidden, sz).toBe(true);
     // A stronger custom display beats a weaker hide: shown, with that display.
-    const block = flattenStyles([{ styles: { base: { hidden: true } }, strength: 1 }, { styles: { base: { customCss: 'display: block' } }, strength: 3, wideColumns: true }]);
+    const block = flattenStyles([
+      { styles: { base: { hidden: true } }, strength: 1 },
+      { styles: { base: { customCss: 'display: block' } }, strength: 3, wideColumns: true }
+    ]);
     expect(block).toEqual({ base: { customCss: 'display: block' } });
     // A template the stylesheet does not write makes no tablet-and-up rule: the later layout still shows it.
-    const invalid = flattenStyles([{ styles: { base: { gridTemplate: 'garbage', customCss: 'display: none' } }, strength: 2, wideColumns: true }, { styles: { base: { layout: 'block' } }, strength: 2, wideColumns: true }]);
+    const invalid = flattenStyles([
+      { styles: { base: { gridTemplate: 'garbage', customCss: 'display: none' } }, strength: 2, wideColumns: true },
+      { styles: { base: { layout: 'block' } }, strength: 2, wideColumns: true }
+    ]);
     for (const sz of SIZES) expect(perSize(invalid)[sz].hidden, sz).toBeUndefined();
     // A display value the browser does not take leaves the one before it in force.
     const bogus = flattenStyles([{ styles: { base: { customCss: 'display: none; display: bogus' } }, strength: 1 }]);
     for (const sz of SIZES) expect(perSize(bogus)[sz].hidden, sz).toBe(true);
     // Two keywords are one display value.
-    expect(flattenStyles([{ styles: { base: { customCss: 'display: none; display: inline flex' } }, strength: 1 }])).toEqual({ base: { customCss: 'display: inline flex' } });
+    expect(flattenStyles([{ styles: { base: { customCss: 'display: none; display: inline flex' } }, strength: 1 }])).toEqual({
+      base: { customCss: 'display: inline flex' }
+    });
   });
 
   it('refuses custom CSS that one element cannot hold, rather than dropping some of it', () => {
@@ -726,7 +1085,13 @@ describe('flattenStyles', () => {
       { styles: { base: { customCss: many('outline-width') } }, strength: 1 },
       { styles: { base: { customCss: many('outline-offset') } }, strength: 3, wideColumns: true }
     ];
-    expect(() => flattenStyles(layers, { tooMuch: () => { throw new Error('too much'); } })).toThrow('too much');
+    expect(() =>
+      flattenStyles(layers, {
+        tooMuch: () => {
+          throw new Error('too much');
+        }
+      })
+    ).toThrow('too much');
   });
 
   it('leaves a link’s custom background colour to it, as its background goes through the button variable', () => {
@@ -748,9 +1113,16 @@ describe('flattenStyles', () => {
   });
 
   it('writes the most common value for all sizes and the others as exceptions', () => {
-    expect(flattenStyles([{ styles: { phone: { opacity: 0.4 }, tablet: { opacity: 0.4 }, desktop: { opacity: 1 } }, strength: 1 }])).toEqual({ base: { opacity: 0.4 }, desktop: { opacity: 1 } });
-    expect(flattenStyles([{ styles: { phone: { opacity: 0.5 }, tablet: { opacity: 1 }, desktop: { opacity: 1 } }, strength: 1 }])).toEqual({ base: { opacity: 1 }, phone: { opacity: 0.5 } });
-    expect(flattenStyles([{ styles: { phone: { opacity: 0.2 }, tablet: { opacity: 0.5 }, desktop: { opacity: 0.8 } }, strength: 1 }])).toEqual({ base: { opacity: 0.8 }, phone: { opacity: 0.2 }, tablet: { opacity: 0.5 } });
+    expect(
+      flattenStyles([{ styles: { phone: { opacity: 0.4 }, tablet: { opacity: 0.4 }, desktop: { opacity: 1 } }, strength: 1 }])
+    ).toEqual({ base: { opacity: 0.4 }, desktop: { opacity: 1 } });
+    expect(flattenStyles([{ styles: { phone: { opacity: 0.5 }, tablet: { opacity: 1 }, desktop: { opacity: 1 } }, strength: 1 }])).toEqual({
+      base: { opacity: 1 },
+      phone: { opacity: 0.5 }
+    });
+    expect(
+      flattenStyles([{ styles: { phone: { opacity: 0.2 }, tablet: { opacity: 0.5 }, desktop: { opacity: 0.8 } }, strength: 1 }])
+    ).toEqual({ base: { opacity: 0.8 }, phone: { opacity: 0.2 }, tablet: { opacity: 0.5 } });
   });
 
   it('drops custom CSS a stronger shorthand sets, and keeps a custom shorthand a stronger property narrows', () => {
@@ -779,19 +1151,36 @@ describe('flattenStyles', () => {
   });
 
   it('lets a layer’s custom CSS win its own tablet-and-up values, as its rule writes it again there', () => {
-    const flat = flattenStyles([{ styles: { base: { layout: 'grid', columns: 3, customCss: 'grid-template-columns: 2fr 1fr' } }, strength: 2, wideColumns: true }]);
+    const flat = flattenStyles([
+      { styles: { base: { layout: 'grid', columns: 3, customCss: 'grid-template-columns: 2fr 1fr' } }, strength: 2, wideColumns: true }
+    ]);
     for (const sz of ['tablet', 'desktop'] as const) expect(perSize(flat)[sz].customCss, sz).toBe('grid-template-columns: 2fr 1fr');
   });
 
   it('writes no display for a show that undid no hide', () => {
-    expect(flattenStyles([{ styles: { base: { padding: '4px' } }, strength: 1 }, { styles: { base: { hidden: false } }, strength: 3, wideColumns: true, unhides: [{ base: { padding: '4px' } }] }], { shownDisplay: () => 'revert' })).toEqual({ base: { padding: '4px' } });
+    expect(
+      flattenStyles(
+        [
+          { styles: { base: { padding: '4px' } }, strength: 1 },
+          { styles: { base: { hidden: false } }, strength: 3, wideColumns: true, unhides: [{ base: { padding: '4px' } }] }
+        ],
+        { shownDisplay: () => 'revert' }
+      )
+    ).toEqual({ base: { padding: '4px' } });
   });
 
   it('keeps a grid template off phones, as a single rule would not', () => {
-    const layers: StyleLayer[] = [{ styles: { base: { layout: 'grid', columns: 1 } }, strength: 1 }, { styles: { base: { gridTemplate: '2fr 1fr' } }, strength: 2, wideColumns: true }];
+    const layers: StyleLayer[] = [
+      { styles: { base: { layout: 'grid', columns: 1 } }, strength: 1 },
+      { styles: { base: { gridTemplate: '2fr 1fr' } }, strength: 2, wideColumns: true }
+    ];
     const flat = flattenStyles(layers);
     expect(flat.base?.gridTemplate).toBeUndefined();
-    expect(cascadeStyles([{ styles: flat, strength: 1 }])).toMatchObject({ phone: { columns: 1 }, tablet: { gridTemplate: '2fr 1fr' }, desktop: { gridTemplate: '2fr 1fr' } });
+    expect(cascadeStyles([{ styles: flat, strength: 1 }])).toMatchObject({
+      phone: { columns: 1 },
+      tablet: { gridTemplate: '2fr 1fr' },
+      desktop: { gridTemplate: '2fr 1fr' }
+    });
   });
 });
 
@@ -806,12 +1195,22 @@ describe('detaching a placement that shows a copyright line (#828)', () => {
     // Detaching turns a design's tree into elements, so the footer is a managed design of its contract here, whose
     // copyright line shows the property.
     const release = s.components[footer.definitionId];
-    s.components[release.id] = foundationDesign({ componentId: 'shell.footer', name: 'Footer', properties: release.properties, parts: {}, build: (b) => b.el('root', 'footer', {}, [b.text('copyright', 'p', { $prop: 'copyright' })]) });
+    s.components[release.id] = foundationDesign({
+      componentId: 'shell.footer',
+      name: 'Footer',
+      properties: release.properties,
+      parts: {},
+      build: (b) => b.el('root', 'footer', {}, [b.text('copyright', 'p', { $prop: 'copyright' })])
+    });
     const placed = { ...structuredClone(footer), id: 'n_footer_copy' };
     home.nodes[placed.id] = placed;
     home.rootIds.push(placed.id);
-    const r = applyOperations(s, [{ type: 'component.detachInstance', owner: { kind: 'page', id: home.id }, nodeId: placed.id } as EditOperation]);
-    const texts = Object.values(r.state.pages[home.id].nodes).filter((n): n is TextNode => n.kind === 'text').map((n) => n.text);
+    const r = applyOperations(s, [
+      { type: 'component.detachInstance', owner: { kind: 'page', id: home.id }, nodeId: placed.id } as EditOperation
+    ]);
+    const texts = Object.values(r.state.pages[home.id].nodes)
+      .filter((n): n is TextNode => n.kind === 'text')
+      .map((n) => n.text);
     expect(texts).toContain(`© ${new Date().getFullYear()} Kloof.`);
     expect(JSON.stringify(texts)).not.toContain('{year}');
   });

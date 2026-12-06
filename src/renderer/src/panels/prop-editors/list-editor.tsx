@@ -8,7 +8,18 @@ import { Tooltip } from '../../components/Tooltip';
 import { RequiredMark, missingNote, DisclosureMark, FieldHome } from '../../components/ui';
 import { refusedWithin } from '../../lib/pending';
 import { announcementText } from '../../lib/announce';
-import { type MoveDirection, moveFocusTarget, moveAnnouncement, addLimitNote, topLevelFullNote, removeLimitNote, topLevelCountText, countText, topLevelCountLabel, countLabel } from '../../lib/list-editor';
+import {
+  type MoveDirection,
+  moveFocusTarget,
+  moveAnnouncement,
+  addLimitNote,
+  topLevelFullNote,
+  removeLimitNote,
+  topLevelCountText,
+  countText,
+  topLevelCountLabel,
+  countLabel
+} from '../../lib/list-editor';
 import { pickAnnouncement, sampleRows, startingSamples, pickRoom, emptyPickNote } from '../../lib/gallery-picks';
 import { AssetImage } from '../../components/AssetImage';
 import { contactMismatch } from '@shared/contact-links';
@@ -17,7 +28,16 @@ import { effectiveItem, teaserPage } from '@shared/page-teasers';
 import { listItemImage, listRowTitle, groupFields } from '@shared/fields';
 import { menuGroups, shownUnder, menuRoom } from '@engine/tree';
 import { ImagesPicker, missingKey } from '../ImagesPicker';
-import { MOVE_PENDING_MS, type LinkPairs, type ListFill, type ListItemNote, type ListOp, type ListOrder, type ListReveal, type ReadValue } from './shared';
+import {
+  MOVE_PENDING_MS,
+  type LinkPairs,
+  type ListFill,
+  type ListItemNote,
+  type ListOp,
+  type ListOrder,
+  type ListReveal,
+  type ReadValue
+} from './shared';
 import { useRevealedItem } from './use-revealed-item';
 import { FieldGroups } from './field-groups';
 import { ScalarField } from './scalar-field';
@@ -49,7 +69,8 @@ const openingWords = (text: string | undefined): string | undefined => {
 };
 
 /** "A", "A and B", "A, B and C". */
-const listWords = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? ''));
+const listWords = (names: string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
 
 /**
  * A repeatable list. Each row is a disclosure named by its item, with what is wrong with the item said under its name
@@ -62,12 +83,56 @@ const listWords = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1)
  * reason once the list is full or at its minimum. While the order is set elsewhere the rows have no moves at all,
  * and the note above them says why.
  */
-export function ListEditor({ name, schema, items, onList, read, itemAlive, state, openItem, annotate, hiddenFields, itemField, linkPairs, place, everywhere, pickImages, pickOnly, fill, order, refused, error }: { name: string; schema: ListProp; items: ListItem[]; onList: (op: ListOp) => unknown; read?: () => ReadValue | undefined; itemAlive?: (itemId: string, field: string) => () => boolean; state: ProjectState; openItem?: ListReveal; annotate?: (item: ListItem, index: number) => ListItemNote | undefined; hiddenFields?: (item: ListItem) => readonly string[]; itemField?: (item: ListItem, field: string, editor: ReactNode) => ReactNode; linkPairs?: LinkPairs; place?: ListPlace; everywhere?: boolean; pickImages?: string; /** Rows come only from Choose images… (an entry's gallery, whose every photo has its picture): no row to fill in by hand. */ pickOnly?: boolean; fill?: ListFill; order?: ListOrder; refused?: (at: { field?: string; itemId?: string }) => string | undefined; /** A problem with the list as a whole (a required list with no items, or a refused removal of its last). */ error?: string }) {
+export function ListEditor({
+  name,
+  schema,
+  items,
+  onList,
+  read,
+  itemAlive,
+  state,
+  openItem,
+  annotate,
+  hiddenFields,
+  itemField,
+  linkPairs,
+  place,
+  everywhere,
+  pickImages,
+  pickOnly,
+  fill,
+  order,
+  refused,
+  error
+}: {
+  name: string;
+  schema: ListProp;
+  items: ListItem[];
+  onList: (op: ListOp) => unknown;
+  read?: () => ReadValue | undefined;
+  itemAlive?: (itemId: string, field: string) => () => boolean;
+  state: ProjectState;
+  openItem?: ListReveal;
+  annotate?: (item: ListItem, index: number) => ListItemNote | undefined;
+  hiddenFields?: (item: ListItem) => readonly string[];
+  itemField?: (item: ListItem, field: string, editor: ReactNode) => ReactNode;
+  linkPairs?: LinkPairs;
+  place?: ListPlace;
+  everywhere?: boolean;
+  pickImages?: string;
+  /** Rows come only from Choose images… (an entry's gallery, whose every photo has its picture): no row to fill in by hand. */ pickOnly?: boolean;
+  fill?: ListFill;
+  order?: ListOrder;
+  refused?: (at: { field?: string; itemId?: string }) => string | undefined;
+  /** A problem with the list as a whole (a required list with no items, or a refused removal of its last). */ error?: string;
+}) {
   // Opens on the item of this list already revealed on the page (a part of it was selected, and the list is shown
   // now), so the page keeps that item open while the list takes it over.
   const [open, setOpen] = useState<string | null>(() => {
     const r = getState().revealedItem;
-    return place && r && r.list === place.list && refKey(r.ref) === refKey(place.ref) && items.some((x) => x.id === r.itemId) ? r.itemId : null;
+    return place && r && r.list === place.list && refKey(r.ref) === refKey(place.ref) && items.some((x) => x.id === r.itemId)
+      ? r.itemId
+      : null;
   });
   // "Open in inspector" opens an item as local state, so it then opens and closes as if the author had opened it.
   useEffect(() => {
@@ -75,7 +140,21 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
   }, [openItem?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   const labelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
-  const after = useRef<{ kind: 'added'; before: string[] } | { kind: 'removed'; focus: string | null } | { kind: 'moved'; id: string; direction: MoveDirection; index: number; from: number; title: string; at: number; parents: Map<string, string | null> } | null>(null);
+  const after = useRef<
+    | { kind: 'added'; before: string[] }
+    | { kind: 'removed'; focus: string | null }
+    | {
+        kind: 'moved';
+        id: string;
+        direction: MoveDirection;
+        index: number;
+        from: number;
+        title: string;
+        at: number;
+        parents: Map<string, string | null>;
+      }
+    | null
+  >(null);
   // Each row's submenu parent as last shown (a menu with submenus), so a move can say which links it regrouped.
   const parents = useRef(new Map<string, string | null>());
   // A row being dragged within this list, and where it would land: before the row at `at` (items.length: at the end).
@@ -104,7 +183,11 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
     const a = after.current;
     if (!a) return;
     const root = rootRef.current;
-    const focusRow = (id: string | null) => ((id && root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(id)}`)) || root?.querySelector<HTMLElement>('.insp-add, .insp-pick-open'))?.focus();
+    const focusRow = (id: string | null) =>
+      (
+        (id && root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(id)}`)) ||
+        root?.querySelector<HTMLElement>('.insp-add, .insp-pick-open')
+      )?.focus();
     if (a.kind === 'added') {
       const added = items.find((i) => !a.before.includes(i.id));
       if (!added) return;
@@ -113,7 +196,8 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
       // Opened and focused only from where Add left it: Add (or the page picker beside it), or nowhere (the page). An
       // author who has gone on to a field meanwhile, even in another row of this list, keeps it open and keeps their place.
       const active = document.activeElement;
-      const fromAdd = (el: Element | null) => !el || el === document.body || (!!root?.contains(el) && !!el.closest('.insp-add, .list-editor-add-page, .list-editor-add-under'));
+      const fromAdd = (el: Element | null) =>
+        !el || el === document.body || (!!root?.contains(el) && !!el.closest('.insp-add, .list-editor-add-page, .list-editor-add-under'));
       if (!fromAdd(active)) return;
       setOpen(added.id);
       requestAnimationFrame(() => fromAdd(document.activeElement) && focusRow(added.id));
@@ -131,16 +215,24 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
         // (that button was moved in the DOM or went disabled). Someone who has tabbed elsewhere keeps their place.
         const active = document.activeElement;
         if (active && active !== document.body && active.id !== `list-${a.direction}-${a.id}`) return;
-        const el = root?.querySelector<HTMLElement>(`#list-${target}-${CSS.escape(a.id)}`) ?? root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(a.id)}`);
+        const el =
+          root?.querySelector<HTMLElement>(`#list-${target}-${CSS.escape(a.id)}`) ??
+          root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(a.id)}`);
         el?.focus();
       });
       // Links whose submenu changed with the move: the one moved, or the ones after it it took into or out of a submenu.
       const regrouped = [...parents.current].filter(([id, under]) => a.parents.has(id) && a.parents.get(id) !== under);
-      const moved = [moveAnnouncement(nameOf(items[at], at), a.index, items.length), ...regrouped.map(([id, under]) => {
-        const t = titleOf(items.find((x) => x.id === id)!, items.findIndex((x) => x.id === id));
-        const parent = under ? items.find((x) => x.id === under) : undefined;
-        return parent ? `${t} now shows under ${titleOf(parent, items.indexOf(parent))}.` : `${t} now shows in the menu itself.`;
-      })].join(' ');
+      const moved = [
+        moveAnnouncement(nameOf(items[at], at), a.index, items.length),
+        ...regrouped.map(([id, under]) => {
+          const t = titleOf(
+            items.find((x) => x.id === id)!,
+            items.findIndex((x) => x.id === id)
+          );
+          const parent = under ? items.find((x) => x.id === under) : undefined;
+          return parent ? `${t} now shows under ${titleOf(parent, items.indexOf(parent))}.` : `${t} now shows in the menu itself.`;
+        })
+      ].join(' ');
       setSaid((p) => announcementText(moved, p.count) ?? p);
     } else {
       after.current = null;
@@ -246,7 +338,16 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
   const L = onList;
   const moveTo = (it: ListItem, i: number, index: number) => {
     if (locked || index === i || index < 0 || index >= items.length) return;
-    after.current = { kind: 'moved', id: it.id, direction: index < i ? 'up' : 'down', index, from: i, title: titleOf(it, i), at: Date.now(), parents: new Map(parents.current) };
+    after.current = {
+      kind: 'moved',
+      id: it.id,
+      direction: index < i ? 'up' : 'down',
+      index,
+      from: i,
+      title: titleOf(it, i),
+      at: Date.now(),
+      parents: new Map(parents.current)
+    };
     L({ kind: 'move', itemId: it.id, index });
   };
   const move = (it: ListItem, i: number, direction: MoveDirection) => moveTo(it, i, direction === 'up' ? i - 1 : i + 1);
@@ -267,7 +368,9 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
     const first = rows[0]?.getBoundingClientRect();
     const last = rows[rows.length - 1]?.getBoundingClientRect();
     const target = e.target as Element;
-    const off = !target.closest?.('.list-editor-item') && target.closest?.('.list-editor-order, .insp-add, .insp-link-row, .insp-note, .insp-pick-open, .insp-fill');
+    const off =
+      !target.closest?.('.list-editor-item') &&
+      target.closest?.('.list-editor-order, .insp-add, .insp-link-row, .insp-note, .insp-pick-open, .insp-fill');
     if (off || !first || !last || e.clientY < first.top - 8 || e.clientY >= last.bottom + 4) return 'off';
     const at = rows.filter((r) => {
       const b = r.getBoundingClientRect();
@@ -299,7 +402,9 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
   // A menu that limits its top level apart from its submenus (#1931): its count, and once the top level is full, Add
   // has no room there, while each link at the top level can still take one under it (addUnder).
   const room = schema.maxTopLevel !== undefined ? menuRoom(schema, items) : null;
-  const addNote = addLimitNote(items.length, schema.itemLabel, schema.max, schema.min) ?? (room ? topLevelFullNote(room.topLevel, room.maxTopLevel, schema.itemLabel, room.sub) : null);
+  const addNote =
+    addLimitNote(items.length, schema.itemLabel, schema.max, schema.min) ??
+    (room ? topLevelFullNote(room.topLevel, room.maxTopLevel, schema.itemLabel, room.sub) : null);
   const addUnder = !!room && !room.top && room.sub;
   const removeNote = removeLimitNote(items.length, schema.itemLabel, schema.min, schema.max);
   // A fixed-size list gives one reason for both actions.
@@ -308,7 +413,13 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
   // Settings that do nothing for an item are left out of its editor; what they hold stays for a switch back.
   const fieldsOf = (it: ListItem) => {
     const hidden = hiddenFields?.(it);
-    return hidden?.length ? groupFields(Object.entries(schema.fields).filter(([key]) => !hidden.includes(key)).map(([key, s]) => ({ key, schema: s, data: null }))) : fields;
+    return hidden?.length
+      ? groupFields(
+          Object.entries(schema.fields)
+            .filter(([key]) => !hidden.includes(key))
+            .map(([key, s]) => ({ key, schema: s, data: null }))
+        )
+      : fields;
   };
   return (
     <div
@@ -330,8 +441,14 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
           {schema.required && <RequiredMark />}
         </span>
         <span className="insp-count">
-          <span aria-hidden="true">{room?.maxTopLevel !== undefined ? `${topLevelCountText(room.topLevel, room.maxTopLevel)} · ` : ''}{countText(items.length, schema.max)}</span>
-          <span className="sr-only">{room?.maxTopLevel !== undefined ? `${topLevelCountLabel(room.topLevel, room.maxTopLevel)}, ` : ''}{countLabel(items.length, schema.itemLabel, schema.max)}</span>
+          <span aria-hidden="true">
+            {room?.maxTopLevel !== undefined ? `${topLevelCountText(room.topLevel, room.maxTopLevel)} · ` : ''}
+            {countText(items.length, schema.max)}
+          </span>
+          <span className="sr-only">
+            {room?.maxTopLevel !== undefined ? `${topLevelCountLabel(room.topLevel, room.maxTopLevel)}, ` : ''}
+            {countLabel(items.length, schema.itemLabel, schema.max)}
+          </span>
         </span>
       </div>
       {error && (
@@ -352,7 +469,13 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
         )}
         {pickImages && (
           <>
-            {!picking && (items.length === 0 || samplesOnly) && <p className="insp-note muted">{items.length ? `These are sample ${schema.itemLabel.toLowerCase()}s. Choose images from Assets to replace them.` : emptyPickNote(schema)}</p>}
+            {!picking && (items.length === 0 || samplesOnly) && (
+              <p className="insp-note muted">
+                {items.length
+                  ? `These are sample ${schema.itemLabel.toLowerCase()}s. Choose images from Assets to replace them.`
+                  : emptyPickNote(schema)}
+              </p>
+            )}
             {/* Stays while the picker is open, as the disclosure that shows and hides it. */}
             <button
               ref={pickBtn}
@@ -384,181 +507,246 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
           // A row with nothing to name it by says so, rather than passing its place in the list off as a title.
           const untitled = !thumb && !ownTitle(effectiveItem(state, schema, it));
           // Fields the component requires that this item leaves empty: the closed row says it is incomplete.
-          const empty = Object.entries(schema.fields).filter(([k, f]) => !hiddenFields?.(it).includes(k) && missingNote(f, Object.hasOwn(it, k) ? it[k] : f.default));
-          const required = empty.length ? `${listWords(empty.map(([, f]) => f.label))} ${empty.length === 1 ? 'is' : 'are'} required.` : undefined;
+          const empty = Object.entries(schema.fields).filter(
+            ([k, f]) => !hiddenFields?.(it).includes(k) && missingNote(f, Object.hasOwn(it, k) ? it[k] : f.default)
+          );
+          const required = empty.length
+            ? `${listWords(empty.map(([, f]) => f.label))} ${empty.length === 1 ? 'is' : 'are'} required.`
+            : undefined;
           const incomplete = required && `Incomplete: ${required}`;
           // An edit of one of its fields that was refused is said on the closed row too, until the row is opened.
-          const refusedHere = refused ? Object.keys(schema.fields).map((k) => refused({ itemId: it.id, field: k })).find(Boolean) : undefined;
+          const refusedHere = refused
+            ? Object.keys(schema.fields)
+                .map((k) => refused({ itemId: it.id, field: k }))
+                .find(Boolean)
+            : undefined;
           // A contact link that opens something other than its text is a caution; the rest are problems to fix.
           const mismatch = linkPairs?.map((p) => contactMismatch(it[p.text], it[p.link])).find(Boolean);
           // Where the link goes, as the open row's note words it (ContactMismatch): the visible text is already the name.
-          const caution = mismatch ? `${/^mailto:/i.test(mismatch.opens) ? 'Link emails' : /^tel:/i.test(mismatch.opens) ? 'Link calls' : 'Link opens'} ${mismatch.opens.replace(/^(mailto|tel):/i, '')}.` : undefined;
+          const caution = mismatch
+            ? `${/^mailto:/i.test(mismatch.opens) ? 'Link emails' : /^tel:/i.test(mismatch.opens) ? 'Link calls' : 'Link opens'} ${mismatch.opens.replace(/^(mailto|tel):/i, '')}.`
+            : undefined;
           const problem = refusedHere ?? note?.error;
           const flag = problem ?? caution ?? incomplete;
           // What the closed row says under its name, in words: red as its field says it once open, amber for a caution.
-          const says = [problem ? { text: problem, tone: 'error' } : caution ? { text: caution, tone: 'caution' } : null, required && required !== problem ? { text: required, tone: 'error' } : null].filter((x): x is { text: string; tone: string } => !!x);
+          const says = [
+            problem ? { text: problem, tone: 'error' } : caution ? { text: caution, tone: 'caution' } : null,
+            required && required !== problem ? { text: required, tone: 'error' } : null
+          ].filter((x): x is { text: string; tone: string } => !!x);
           // An item with nothing to name it by is told from others like it by the opening words of what it does have.
-          const excerpt = untitled ? openingWords(Object.entries(it).find(([k, v]) => k !== 'id' && k !== schema.titleField && schema.fields[k] && typeof v === 'string' && v.trim())?.[1] as string | undefined) : undefined;
+          const excerpt = untitled
+            ? openingWords(
+                Object.entries(it).find(
+                  ([k, v]) => k !== 'id' && k !== schema.titleField && schema.fields[k] && typeof v === 'string' && v.trim()
+                )?.[1] as string | undefined
+              )
+            : undefined;
           const isOpen = openId === it.id;
           return (
-          <div
-            key={it.id}
-            className={`list-editor-item${underOf[i] ? ' nested' : ''}`}
-            data-dragging={drag?.id === it.id || undefined}
-          >
-            <div
-              className="list-editor-head"
-              draggable={canDrag}
-              onDragStart={(e) => {
-                if (!canDrag) return;
-                e.dataTransfer.setData(LIST_DRAG, it.id);
-                e.dataTransfer.effectAllowed = 'move';
-                // The head alone, so an open row's form doesn't cover the places it could go.
-                e.dataTransfer.setDragImage(e.currentTarget, 16, 16);
-                setDrag({ id: it.id, at: null });
-              }}
-              onDragEnd={() => {
-                setDrag(null);
-                setDropTop(null);
-              }}
-            >
-              {/* The chevron and title are one disclosure button, so the whole leading area opens the item. */}
-              <button className="title" id={`list-head-${it.id}`} aria-expanded={openId === it.id} aria-controls={`list-item-${it.id}`} aria-describedby={flag ? `list-flag-${it.id}` : undefined} onClick={() => setOpen(openId === it.id ? null : it.id)}>
-                <DisclosureMark />
-                {thumb && devUrl && (
-                  <span className="list-editor-thumb" aria-hidden="true">
-                    <AssetImage key={missingKey(snapshot, thumb.id)} asset={thumb} devUrl={devUrl} cover alt="" loading="lazy" />
+            <div key={it.id} className={`list-editor-item${underOf[i] ? ' nested' : ''}`} data-dragging={drag?.id === it.id || undefined}>
+              <div
+                className="list-editor-head"
+                draggable={canDrag}
+                onDragStart={(e) => {
+                  if (!canDrag) return;
+                  e.dataTransfer.setData(LIST_DRAG, it.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  // The head alone, so an open row's form doesn't cover the places it could go.
+                  e.dataTransfer.setDragImage(e.currentTarget, 16, 16);
+                  setDrag({ id: it.id, at: null });
+                }}
+                onDragEnd={() => {
+                  setDrag(null);
+                  setDropTop(null);
+                }}
+              >
+                {/* The chevron and title are one disclosure button, so the whole leading area opens the item. */}
+                <button
+                  className="title"
+                  id={`list-head-${it.id}`}
+                  aria-expanded={openId === it.id}
+                  aria-controls={`list-item-${it.id}`}
+                  aria-describedby={flag ? `list-flag-${it.id}` : undefined}
+                  onClick={() => setOpen(openId === it.id ? null : it.id)}
+                >
+                  <DisclosureMark />
+                  {thumb && devUrl && (
+                    <span className="list-editor-thumb" aria-hidden="true">
+                      <AssetImage key={missingKey(snapshot, thumb.id)} asset={thumb} devUrl={devUrl} cover alt="" loading="lazy" />
+                    </span>
+                  )}
+                  {underOf[i] && <CornerDownRight size={12} className="list-editor-under" aria-hidden="true" />}
+                  <span className="list-editor-text">
+                    <span className={`list-editor-name${untitled ? ' untitled' : ''}`} dir="auto">
+                      {untitled ? `Untitled ${schema.itemLabel.toLowerCase()}` : title}
+                      {/* Its place in the list, which its move and remove buttons are named by. */}
+                      {untitled && <span className="sr-only">, {title}</span>}
+                    </span>
+                    {underOf[i] && (
+                      <span className="list-editor-meta">
+                        <span className="sr-only">, </span>Under {underOf[i]}
+                      </span>
+                    )}
+                    {twinRoute(it, i) && (
+                      <span className="list-editor-meta">
+                        <span className="sr-only">, </span>
+                        {twinRoute(it, i)}
+                      </span>
+                    )}
+                    {excerpt && (
+                      <span className="list-editor-meta list-editor-excerpt">
+                        <span className="sr-only">, </span>
+                        {excerpt}
+                      </span>
+                    )}
+                    {/* Read once, as the row's description (below); seen here while the row is closed. */}
+                    {!isOpen &&
+                      says.map((x) =>
+                        x.tone === 'error' ? (
+                          <span key={x.text} className="field-error list-editor-status" aria-hidden="true">
+                            {x.text}
+                          </span>
+                        ) : (
+                          <span key={x.text} className="insp-check list-editor-status" aria-hidden="true">
+                            <TriangleAlert />
+                            {x.text}
+                          </span>
+                        )
+                      )}
+                  </span>
+                </button>
+                {/* Outside the button, so the problem describes the row without becoming part of its name. */}
+                {flag && (
+                  <span className="sr-only" id={`list-flag-${it.id}`}>
+                    {says.map((x) => x.text).join(' ')}
                   </span>
                 )}
-                {underOf[i] && <CornerDownRight size={12} className="list-editor-under" aria-hidden="true" />}
-                <span className="list-editor-text">
-                  <span className={`list-editor-name${untitled ? ' untitled' : ''}`} dir="auto">
-                    {untitled ? `Untitled ${schema.itemLabel.toLowerCase()}` : title}
-                    {/* Its place in the list, which its move and remove buttons are named by. */}
-                    {untitled && <span className="sr-only">, {title}</span>}
-                  </span>
-                  {underOf[i] && (
-                    <span className="list-editor-meta">
-                      <span className="sr-only">, </span>Under {underOf[i]}
-                    </span>
-                  )}
-                  {twinRoute(it, i) && (
-                    <span className="list-editor-meta">
-                      <span className="sr-only">, </span>
-                      {twinRoute(it, i)}
-                    </span>
-                  )}
-                  {excerpt && (
-                    <span className="list-editor-meta list-editor-excerpt">
-                      <span className="sr-only">, </span>
-                      {excerpt}
-                    </span>
-                  )}
-                  {/* Read once, as the row's description (below); seen here while the row is closed. */}
-                  {!isOpen &&
-                    says.map((x) =>
-                      x.tone === 'error' ? (
-                        <span key={x.text} className="field-error list-editor-status" aria-hidden="true">
-                          {x.text}
-                        </span>
-                      ) : (
-                        <span key={x.text} className="insp-check list-editor-status" aria-hidden="true">
-                          <TriangleAlert />
-                          {x.text}
-                        </span>
-                      )
-                    )}
-                </span>
-              </button>
-              {/* Outside the button, so the problem describes the row without becoming part of its name. */}
-              {flag && (
-                <span className="sr-only" id={`list-flag-${it.id}`}>
-                  {says.map((x) => x.text).join(' ')}
-                </span>
-              )}
-              {/* While the order is set elsewhere, or the list has one item, there is no move to offer; a locked list's
+                {/* While the order is set elsewhere, or the list has one item, there is no move to offer; a locked list's
                   note above the rows says why. */}
-              {/* At either end the move there is unavailable but stays in the Tab order (aria-disabled), so a row that
+                {/* At either end the move there is unavailable but stays in the Tab order (aria-disabled), so a row that
                   reaches an end keeps the focus and says why the move is off. */}
-              {canDrag && (
-                <>
-                  <Tooltip label={i === 0 ? 'Already first' : 'Move up'}>
-                    <button className="icon-btn sm" aria-label={`Move ${nameOf(it, i)} up`} id={`list-up-${it.id}`} aria-disabled={i === 0 || undefined} onClick={() => i > 0 && move(it, i, 'up')}>
-                      <ArrowUp />
+                {canDrag && (
+                  <>
+                    <Tooltip label={i === 0 ? 'Already first' : 'Move up'}>
+                      <button
+                        className="icon-btn sm"
+                        aria-label={`Move ${nameOf(it, i)} up`}
+                        id={`list-up-${it.id}`}
+                        aria-disabled={i === 0 || undefined}
+                        onClick={() => i > 0 && move(it, i, 'up')}
+                      >
+                        <ArrowUp />
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={i === items.length - 1 ? 'Already last' : 'Move down'}>
+                      <button
+                        className="icon-btn sm"
+                        aria-label={`Move ${nameOf(it, i)} down`}
+                        id={`list-down-${it.id}`}
+                        aria-disabled={i === items.length - 1 || undefined}
+                        onClick={() => i < items.length - 1 && move(it, i, 'down')}
+                      >
+                        <ArrowDown />
+                      </button>
+                    </Tooltip>
+                  </>
+                )}
+                {/* A full top level still takes a link under each link there: at the end of its submenu. */}
+                {addUnder && underId[i] === null && (
+                  <Tooltip label={`Add a ${schema.itemLabel.toLowerCase()} under this one`}>
+                    <button
+                      className="icon-btn sm list-editor-add-under"
+                      aria-label={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`}
+                      aria-disabled={addPending || undefined}
+                      onClick={() => {
+                        // Its place is counted on the rows shown now: a second press waits until the first one's row shows.
+                        if (addPending) return;
+                        setAsked(ids);
+                        let end = i + 1;
+                        while (end < items.length && underId[end] !== null) end++;
+                        after.current = { kind: 'added', before: items.map((x) => x.id) };
+                        L({ kind: 'insert', item: { sub: true }, index: end });
+                      }}
+                    >
+                      <Plus />
                     </button>
                   </Tooltip>
-                  <Tooltip label={i === items.length - 1 ? 'Already last' : 'Move down'}>
-                    <button className="icon-btn sm" aria-label={`Move ${nameOf(it, i)} down`} id={`list-down-${it.id}`} aria-disabled={i === items.length - 1 || undefined} onClick={() => i < items.length - 1 && move(it, i, 'down')}>
-                      <ArrowDown />
-                    </button>
-                  </Tooltip>
-                </>
-              )}
-              {/* A full top level still takes a link under each link there: at the end of its submenu. */}
-              {addUnder && underId[i] === null && (
-                <Tooltip label={`Add a ${schema.itemLabel.toLowerCase()} under this one`}>
-                <button className="icon-btn sm list-editor-add-under" aria-label={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} aria-disabled={addPending || undefined} onClick={() => {
-                    // Its place is counted on the rows shown now: a second press waits until the first one's row shows.
-                    if (addPending) return;
-                    setAsked(ids);
-                    let end = i + 1;
-                    while (end < items.length && underId[end] !== null) end++;
-                    after.current = { kind: 'added', before: items.map((x) => x.id) };
-                    L({ kind: 'insert', item: { sub: true }, index: end });
-                  }}>
-                  <Plus />
-                </button>
-                </Tooltip>
-              )}
-              <Tooltip label="Remove">
-              <button className="icon-btn sm list-editor-remove" aria-label={`Remove ${nameOf(it, i)}`} aria-disabled={removeNote ? true : undefined} aria-describedby={removeNote ? (removeNoteShared ? addNoteId : removeNoteId) : undefined} onClick={() => {
-                  if (removeNote) return;
-                  after.current = { kind: 'removed', focus: (items[i + 1] ?? items[i - 1])?.id ?? null };
-                  L({ kind: 'remove', itemId: it.id, title: nameOf(it, i) });
-                }}>
-                <Trash2 />
-              </button>
-              </Tooltip>
-            </div>
-            {/* The controlled region always exists, so aria-controls resolves while the item is closed. */}
-            {/* Named by its row, so a field inside is heard as this item's. */}
-            <div className="list-editor-body" id={`list-item-${it.id}`} role="group" aria-labelledby={`list-head-${it.id}`} hidden={openId !== it.id} {...(openId === it.id ? reveal.handlers : {})}>
-              {openId === it.id && (
-                <>
-                  <FieldGroups
-                    groups={fieldsOf(it)}
-                    render={({ key, schema: fs, label }) => {
-                      const teaser = teaserFieldNote(state, schema, it, key);
-                      const editor = (
-                        <FieldHome key={key} part={`item:${it.id}:${key}`} alive={itemAlive?.(it.id, key)}>
-                          <ScalarField
-                            schema={fs as ScalarPropSchema}
-                            label={label}
-                            value={Object.hasOwn(it, key) ? it[key] : (fs as { default?: unknown }).default}
-                            onChange={(v, edit) => L({ kind: 'field', itemId: it.id, field: key, value: v, edit })}
-                            read={read && (() => readItemField(read(), it.id, key))}
-                            state={state}
-                            hint={note?.field === key ? note.hint : teaser?.hint}
-                            placeholder={teaser?.placeholder}
-                            error={refused?.({ itemId: it.id, field: key }) ?? (note?.field === key ? note.error : undefined)}
-                            action={note?.field === key ? note.action : undefined}
-                            onLive={fs.type === 'string' ? reveal.typed(key) : undefined}
-                            onRevert={fs.type === 'string' ? reveal.reverted(key) : undefined}
-                            notedBy={linkPairs?.some((p) => p.link === key && contactMismatch(it[p.text], it[p.link])) ? `contact-${it.id}-${key}` : undefined}
-                            everywhere={everywhere}
-                          />
-                        </FieldHome>
-                      );
-                      return itemField ? <Fragment key={key}>{itemField(it, key, editor)}</Fragment> : editor;
+                )}
+                <Tooltip label="Remove">
+                  <button
+                    className="icon-btn sm list-editor-remove"
+                    aria-label={`Remove ${nameOf(it, i)}`}
+                    aria-disabled={removeNote ? true : undefined}
+                    aria-describedby={removeNote ? (removeNoteShared ? addNoteId : removeNoteId) : undefined}
+                    onClick={() => {
+                      if (removeNote) return;
+                      after.current = { kind: 'removed', focus: (items[i + 1] ?? items[i - 1])?.id ?? null };
+                      L({ kind: 'remove', itemId: it.id, title: nameOf(it, i) });
                     }}
-                  />
-                  {linkPairs?.map((p) => (
-                    <ContactMismatch key={p.link} id={`contact-${it.id}-${p.link}`} field={p.link} text={it[p.text]} link={it[p.link]} onRepair={(link, label, revision) => L({ kind: 'repair', itemId: it.id, field: p.link, value: link, label, revision })} />
-                  ))}
-                </>
-              )}
+                  >
+                    <Trash2 />
+                  </button>
+                </Tooltip>
+              </div>
+              {/* The controlled region always exists, so aria-controls resolves while the item is closed. */}
+              {/* Named by its row, so a field inside is heard as this item's. */}
+              <div
+                className="list-editor-body"
+                id={`list-item-${it.id}`}
+                role="group"
+                aria-labelledby={`list-head-${it.id}`}
+                hidden={openId !== it.id}
+                {...(openId === it.id ? reveal.handlers : {})}
+              >
+                {openId === it.id && (
+                  <>
+                    <FieldGroups
+                      groups={fieldsOf(it)}
+                      render={({ key, schema: fs, label }) => {
+                        const teaser = teaserFieldNote(state, schema, it, key);
+                        const editor = (
+                          <FieldHome key={key} part={`item:${it.id}:${key}`} alive={itemAlive?.(it.id, key)}>
+                            <ScalarField
+                              schema={fs as ScalarPropSchema}
+                              label={label}
+                              value={Object.hasOwn(it, key) ? it[key] : (fs as { default?: unknown }).default}
+                              onChange={(v, edit) => L({ kind: 'field', itemId: it.id, field: key, value: v, edit })}
+                              read={read && (() => readItemField(read(), it.id, key))}
+                              state={state}
+                              hint={note?.field === key ? note.hint : teaser?.hint}
+                              placeholder={teaser?.placeholder}
+                              error={refused?.({ itemId: it.id, field: key }) ?? (note?.field === key ? note.error : undefined)}
+                              action={note?.field === key ? note.action : undefined}
+                              onLive={fs.type === 'string' ? reveal.typed(key) : undefined}
+                              onRevert={fs.type === 'string' ? reveal.reverted(key) : undefined}
+                              notedBy={
+                                linkPairs?.some((p) => p.link === key && contactMismatch(it[p.text], it[p.link]))
+                                  ? `contact-${it.id}-${key}`
+                                  : undefined
+                              }
+                              everywhere={everywhere}
+                            />
+                          </FieldHome>
+                        );
+                        return itemField ? <Fragment key={key}>{itemField(it, key, editor)}</Fragment> : editor;
+                      }}
+                    />
+                    {linkPairs?.map((p) => (
+                      <ContactMismatch
+                        key={p.link}
+                        id={`contact-${it.id}-${p.link}`}
+                        field={p.link}
+                        text={it[p.text]}
+                        link={it[p.link]}
+                        onRepair={(link, label, revision) =>
+                          L({ kind: 'repair', itemId: it.id, field: p.link, value: link, label, revision })
+                        }
+                      />
+                    ))}
+                  </>
+                )}
+              </div>
             </div>
-          </div>
           );
         })}
         {dropTop !== null && <div className="list-editor-drop" style={{ top: dropTop }} aria-hidden="true" />}
@@ -568,7 +756,19 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
             <div className="insp-link-row list-editor-add-page">
               {/* One page left: the button names it. Otherwise the page chooser the link editor uses, offering the pages
                   this list doesn't have yet. */}
-              {addable.length > 1 && <PagePicker key={ids} state={state} pages={addable} value={adding} label={`${schema.itemLabel} to add`} currentNote="chosen" describedBy={addNote ? addNoteId : undefined} onPick={setToAdd} onActive={setSearching} />}
+              {addable.length > 1 && (
+                <PagePicker
+                  key={ids}
+                  state={state}
+                  pages={addable}
+                  value={adding}
+                  label={`${schema.itemLabel} to add`}
+                  currentNote="chosen"
+                  describedBy={addNote ? addNoteId : undefined}
+                  onPick={setToAdd}
+                  onActive={setSearching}
+                />
+              )}
               {/* While the chooser is open, Add takes the page it highlights (Enter's choice), and a press keeps focus in
                   it so the list doesn't close and move Add out from under the pointer. */}
               <button
@@ -589,14 +789,21 @@ export function ListEditor({ name, schema, items, onList, read, itemAlive, state
               </button>
             </div>
           ) : (
-            <p className="insp-note muted">{items.length ? 'Every other page of the site is in this list.' : 'Add another page to the site to list it here.'}</p>
+            <p className="insp-note muted">
+              {items.length ? 'Every other page of the site is in this list.' : 'Add another page to the site to list it here.'}
+            </p>
           )
         ) : pickOnly ? null : (
-          <button className="btn btn-sm insp-add" aria-disabled={addNote ? true : undefined} aria-describedby={addNote ? addNoteId : undefined} onClick={() => {
+          <button
+            className="btn btn-sm insp-add"
+            aria-disabled={addNote ? true : undefined}
+            aria-describedby={addNote ? addNoteId : undefined}
+            onClick={() => {
               if (addNote) return;
               after.current = { kind: 'added', before: items.map((x) => x.id) };
               L({ kind: 'insert' });
-            }}>
+            }}
+          >
             {/* Beside Choose images…, this one adds a row to fill in by hand. */}
             <Plus /> Add {schema.itemLabel.toLowerCase()}
             {pickImages ? ' manually' : ''}

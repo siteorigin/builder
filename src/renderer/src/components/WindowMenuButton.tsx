@@ -19,9 +19,12 @@ import './WindowMenuButton.css';
  */
 
 /** What takes typing: a text field, a select, an editable region, or the preview's frame (whose own focus Edit acts on). */
-const TEXT_INPUT = 'input:not([type=button],[type=checkbox],[type=radio],[type=submit],[type=reset],[type=range],[type=color],[type=file],[type=image])';
+const TEXT_INPUT =
+  'input:not([type=button],[type=checkbox],[type=radio],[type=submit],[type=reset],[type=range],[type=color],[type=file],[type=image])';
 export const takesEditing = (el: Element): boolean =>
-  el instanceof HTMLIFrameElement || el.matches(`${TEXT_INPUT}, textarea, select`) || !!el.closest('[contenteditable]:not([contenteditable="false"])');
+  el instanceof HTMLIFrameElement ||
+  el.matches(`${TEXT_INPUT}, textarea, select`) ||
+  !!el.closest('[contenteditable]:not([contenteditable="false"])');
 
 /** Whether focus can go back to `el`: still in the page, not behind a dialog (inert), and drawn. */
 const refocusable = (el: HTMLElement) => el.isConnected && !el.closest('[inert]') && el.getClientRects().length > 0;

@@ -30,7 +30,10 @@ afterAll(async () => {
 });
 
 /** A picture `width` × `height` of one colour. */
-const picture = (width: number, height: number, r: number) => sharp({ create: { width, height, channels: 3, background: { r, g: 80, b: 160 } } }).png().toBuffer();
+const picture = (width: number, height: number, r: number) =>
+  sharp({ create: { width, height, channels: 3, background: { r, g: 80, b: 160 } } })
+    .png()
+    .toBuffer();
 
 describe.runIf(browserInstalled)('the offline review sheet in a browser', () => {
   it('opens from disk with no network and shows every picture, title, width and the edition ID', async () => {
@@ -38,7 +41,11 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
     const site = temp('site');
     writeFileSync(join(site, 'index.html'), '<h1>Home</h1>');
     // Each page and width its own picture, told apart by colour.
-    const pictures: Record<string, Buffer> = { '/ 1440': await picture(1440, 700, 200), '/ 390': await picture(390, 1200, 40), '/about/ 1440': await picture(1440, 500, 120) };
+    const pictures: Record<string, Buffer> = {
+      '/ 1440': await picture(1440, 700, 200),
+      '/ 390': await picture(390, 1200, 40),
+      '/about/ 1440': await picture(1440, 500, 120)
+    };
     const { manifest } = await writeReviewEdition({
       projectDir: project,
       site,
@@ -58,7 +65,17 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
       shoot: async (url, width) => {
         const key = `${new URL(url).pathname} ${width}`;
         if (!pictures[key]) return { ok: false, reason: 'fonts', detail: 'Brand Sans failed.' };
-        const copy = key === '/ 1440' ? { blocks: [{ type: 'heading' as const, level: 1 as const, text: 'Follow the covered route' }, { type: 'text' as const, text: 'Enter by the north gate and keep left under the canopy.' }, { type: 'item' as const, list: 0, ordered: true, text: 'Through the gate' }], complete: true } : { blocks: [{ type: 'text' as const, text: `Words of ${key}` }], complete: true };
+        const copy =
+          key === '/ 1440'
+            ? {
+                blocks: [
+                  { type: 'heading' as const, level: 1 as const, text: 'Follow the covered route' },
+                  { type: 'text' as const, text: 'Enter by the north gate and keep left under the canopy.' },
+                  { type: 'item' as const, list: 0, ordered: true, text: 'Through the gate' }
+                ],
+                complete: true
+              }
+            : { blocks: [{ type: 'text' as const, text: `Words of ${key}` }], complete: true };
         return { ok: true, png: pictures[key], height: (await sharp(pictures[key]).metadata()).height!, copy };
       },
       work: temp('work')
@@ -68,7 +85,9 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
     // The file alone, as it arrives in a client's Downloads.
     const downloads = temp('downloads');
     const file = join(downloads, 'review.html');
-    expect(await writeReviewSheet(file, reviewSheet(opened.manifest, opened.picture, opened.copy), { fresh: true, stillOpen: () => true })).toBe('written');
+    expect(
+      await writeReviewSheet(file, reviewSheet(opened.manifest, opened.picture, opened.copy), { fresh: true, stillOpen: () => true })
+    ).toBe('written');
     expect(readdirSync(downloads)).toEqual(['review.html']);
 
     const context = await browser.newContext({ offline: true, viewport: { width: 1600, height: 1000 } });
@@ -83,9 +102,22 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
       expect(res?.ok()).toBe(true);
       expect(await page.title()).toBe(`Bookshop – review ${manifest.editionId}`);
       const text = await page.locator('body').innerText();
-      for (const words of [manifest.editionId, 'Home', 'About us', 'Desktop', 'Phone', '1440 px', '390 px', REVIEW_SHEET_NOTE, 'Not pictured. A font did not load.']) expect(text).toContain(words);
+      for (const words of [
+        manifest.editionId,
+        'Home',
+        'About us',
+        'Desktop',
+        'Phone',
+        '1440 px',
+        '390 px',
+        REVIEW_SHEET_NOTE,
+        'Not pictured. A font did not load.'
+      ])
+        expect(text).toContain(words);
       // Every picture decoded, at the size it was taken, each the one taken of its page at its width.
-      const images = await page.evaluate<Array<{ complete: boolean; w: number; h: number; alt: string; red: number; shown: number }>>(`Promise.all([...document.images].map(async (i) => {
+      const images = await page.evaluate<
+        Array<{ complete: boolean; w: number; h: number; alt: string; red: number; shown: number }>
+      >(`Promise.all([...document.images].map(async (i) => {
         const c = document.createElement('canvas');
         c.width = c.height = 1;
         const g = c.getContext('2d');

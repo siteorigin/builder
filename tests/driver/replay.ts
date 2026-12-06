@@ -58,7 +58,20 @@ const UNSTABLE_SETTLE_MS = 300;
 const UNSTABLE_BUDGET_MS = 5000;
 
 /** Failures of an input that come before anything is sent: such a step changed nothing and is passed over. */
-const REFUSED_BEFORE_INPUT = new Set(['BAD_REQUEST', 'UNKNOWN_OP', 'BUSY', 'NOT_STARTED', 'CLOSED', 'STALE_REF', 'STALE_OBSERVATION', 'AMBIGUOUS_TARGET', 'TARGET_NOT_FOUND', 'WINDOW_CLOSED', 'WINDOW_REPLACED', 'APP_EXITED']);
+const REFUSED_BEFORE_INPUT = new Set([
+  'BAD_REQUEST',
+  'UNKNOWN_OP',
+  'BUSY',
+  'NOT_STARTED',
+  'CLOSED',
+  'STALE_REF',
+  'STALE_OBSERVATION',
+  'AMBIGUOUS_TARGET',
+  'TARGET_NOT_FOUND',
+  'WINDOW_CLOSED',
+  'WINDOW_REPLACED',
+  'APP_EXITED'
+]);
 
 /**
  * A name or region cut to length before it reached the record: by the accessibility snapshot (200 characters and an
@@ -72,26 +85,52 @@ function clipped(s: string | undefined): s is string {
 
 export function isReplayRecord(v: unknown): v is ReplayRecord {
   const r = v as Partial<ReplayRecord> | null;
-  return !!r && r.kind === REPLAY_KIND && r.version === REPLAY_VERSION && Array.isArray(r.steps) && !!r.scenario && typeof r.scenario.fixture === 'string' && (r.scenario.provider === 'scripted' || r.scenario.provider === 'none') && typeof r.complete === 'boolean';
+  return (
+    !!r &&
+    r.kind === REPLAY_KIND &&
+    r.version === REPLAY_VERSION &&
+    Array.isArray(r.steps) &&
+    !!r.scenario &&
+    typeof r.scenario.fixture === 'string' &&
+    (r.scenario.provider === 'scripted' || r.scenario.provider === 'none') &&
+    typeof r.complete === 'boolean'
+  );
 }
 
 /** What a repeated check or wait answered, in the terms the record keeps (its summary). */
 function factsOf(op: string, result: unknown): Record<string, unknown> {
   const r = result as Record<string, any> | null; // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!r) return {};
-  if (op === 'project.summary') return { ...(r.project ? { site: r.project.site?.name ?? null } : {}), ...(r.project?.find ? { found: r.project.find.matches.length, complete: r.project.find.complete } : {}) };
-  if (op === 'exports.inspect') return { ...(typeof r.files === 'number' ? { files: r.files } : {}), ...(r.find ? { found: r.find.matches.length, complete: r.find.complete } : typeof r.complete === 'boolean' ? { complete: r.complete } : {}) };
-  if (op === 'wait.for') return { ...(r.outcome ? { outcome: r.outcome } : {}), ...(typeof r.export?.kind === 'string' ? { kind: r.export.kind } : {}), ...(typeof r.count === 'number' ? { count: r.count } : {}) };
+  if (op === 'project.summary')
+    return {
+      ...(r.project ? { site: r.project.site?.name ?? null } : {}),
+      ...(r.project?.find ? { found: r.project.find.matches.length, complete: r.project.find.complete } : {})
+    };
+  if (op === 'exports.inspect')
+    return {
+      ...(typeof r.files === 'number' ? { files: r.files } : {}),
+      ...(r.find
+        ? { found: r.find.matches.length, complete: r.find.complete }
+        : typeof r.complete === 'boolean'
+          ? { complete: r.complete }
+          : {})
+    };
+  if (op === 'wait.for')
+    return {
+      ...(r.outcome ? { outcome: r.outcome } : {}),
+      ...(typeof r.export?.kind === 'string' ? { kind: r.export.kind } : {}),
+      ...(typeof r.count === 'number' ? { count: r.count } : {})
+    };
   return {};
 }
-
 
 /** Where a repeat differs from the recording: the same matches found, as completely; the same site name; the same way, and kind, an export ended. */
 function differs(e: JournalEntry, reply: Reply): string | null {
   if (!reply.ok) return null;
   const was = e.outcome?.summary ?? {};
   const now = factsOf(e.op, reply.result);
-  for (const k of ['found', 'complete', 'outcome', 'kind', 'count', 'files', 'site'] as const) if (k in was && was[k] !== now[k]) return `its ${k} is ${String(now[k])} where the recording had ${String(was[k])}`;
+  for (const k of ['found', 'complete', 'outcome', 'kind', 'count', 'files', 'site'] as const)
+    if (k in was && was[k] !== now[k]) return `its ${k} is ${String(now[k])} where the recording had ${String(was[k])}`;
   return null;
 }
 
@@ -100,20 +139,43 @@ export async function replay(record: unknown, opts: ReplayOptions = {}): Promise
   const session = opts.make ? opts.make() : new Session(opts.session);
   const steps: ReplayStep[] = [];
   let n = 0;
-  const call = (op: string, args?: Record<string, unknown>, extra: { timeoutMs?: number; expectWindow?: number } = {}) => session.call({ v: 1, id: `replay-${++n}`, op, ...(args ? { args } : {}), ...extra });
+  const call = (op: string, args?: Record<string, unknown>, extra: { timeoutMs?: number; expectWindow?: number } = {}) =>
+    session.call({ v: 1, id: `replay-${++n}`, op, ...(args ? { args } : {}), ...extra });
   const report = (ok: boolean): ReplayReport => ({ ok, steps, divergence: steps.find((s) => s.status === 'diverged') ?? null, session });
   const diverge = (e: JournalEntry, reason: string, reply?: Reply, unreplayable = false) => {
-    steps.push({ seq: e.seq, op: e.op, status: 'diverged', reason, ...(reply ? { reply } : {}), ...(unreplayable ? { unreplayable: true as const } : {}) });
+    steps.push({
+      seq: e.seq,
+      op: e.op,
+      status: 'diverged',
+      reason,
+      ...(reply ? { reply } : {}),
+      ...(unreplayable ? { unreplayable: true as const } : {})
+    });
     return report(false);
   };
 
   if (!record.complete) {
-    steps.push({ seq: 0, op: 'session.start', status: 'diverged', reason: `the record lost its first ${record.dropped} steps for space; it cannot be replayed from the start` });
+    steps.push({
+      seq: 0,
+      op: 'session.start',
+      status: 'diverged',
+      reason: `the record lost its first ${record.dropped} steps for space; it cannot be replayed from the start`
+    });
     return report(false);
   }
-  const started = await call('session.start', { fixture: record.scenario.fixture, provider: record.scenario.provider, ...opts.start }, { timeoutMs: 240_000 });
+  const started = await call(
+    'session.start',
+    { fixture: record.scenario.fixture, provider: record.scenario.provider, ...opts.start },
+    { timeoutMs: 240_000 }
+  );
   if (!started.ok) {
-    steps.push({ seq: 0, op: 'session.start', status: 'diverged', reason: `the fresh session did not start: ${started.error.code} ${started.error.message}`, reply: started });
+    steps.push({
+      seq: 0,
+      op: 'session.start',
+      status: 'diverged',
+      reason: `the fresh session did not start: ${started.error.code} ${started.error.message}`,
+      reply: started
+    });
     return report(false);
   }
   /** The window generation the recording had moved on to: each new one is acknowledged as the recording did. */
@@ -143,7 +205,21 @@ export async function replay(record: unknown, opts: ReplayOptions = {}): Promise
     const shown = (node.name ?? '').replace(/…$/, '');
     if (clipped(d.name) && !(shown.startsWith(kept) || (shown.length >= SNAPSHOT_NAME_CHARS - 1 && kept.startsWith(shown)))) {
       const { v, id, op, sessionId, window: w, elapsedMs, events } = located;
-      return { v, id, op, ok: false, sessionId, window: w, elapsedMs, events, error: { code: 'TARGET_NOT_FOUND', message: `The ${d.role} found does not begin with the part of its name the record kept.`, retryable: false } };
+      return {
+        v,
+        id,
+        op,
+        ok: false,
+        sessionId,
+        window: w,
+        elapsedMs,
+        events,
+        error: {
+          code: 'TARGET_NOT_FOUND',
+          message: `The ${d.role} found does not begin with the part of its name the record kept.`,
+          retryable: false
+        }
+      };
     }
     return { ref: node.ref };
   };
@@ -168,7 +244,10 @@ export async function replay(record: unknown, opts: ReplayOptions = {}): Promise
     }
     if (!e.outcome.ok && e.class !== 'observation') {
       // An input refused before anything was sent changed nothing; one that may have sent something cannot be repeated.
-      if (e.outcome.dispatched === 'none' || (e.outcome.code && REFUSED_BEFORE_INPUT.has(e.outcome.code) && e.outcome.dispatched !== 'partial')) {
+      if (
+        e.outcome.dispatched === 'none' ||
+        (e.outcome.code && REFUSED_BEFORE_INPUT.has(e.outcome.code) && e.outcome.dispatched !== 'partial')
+      ) {
         skip(`it was refused before anything was sent (${e.outcome.code})`);
         continue;
       }
@@ -181,11 +260,17 @@ export async function replay(record: unknown, opts: ReplayOptions = {}): Promise
       for (const d of e.targets ?? []) {
         if (!d.replayable) return diverge(e, `its ${d.at} cannot be found again: ${d.reason ?? 'no description'}`, undefined, true);
         const got = await resolve(e, d);
-        if ('ok' in got) return diverge(e, `its ${d.at} (${d.role}${d.name !== undefined ? ` "${d.name}"` : ''}${d.region ? ` in "${d.region}"` : ''}) was not found as one element`, got);
+        if ('ok' in got)
+          return diverge(
+            e,
+            `its ${d.at} (${d.role}${d.name !== undefined ? ` "${d.name}"` : ''}${d.region ? ` in "${d.region}"` : ''}) was not found as one element`,
+            got
+          );
         args[d.at] = { ref: got.ref, ...(d.position ? { position: d.position } : {}) };
       }
     }
-    const send = (timeoutMs = e.timeoutMs) => call(e.op, Object.keys(args).length ? args : undefined, { ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...on(e) });
+    const send = (timeoutMs = e.timeoutMs) =>
+      call(e.op, Object.keys(args).length ? args : undefined, { ...(timeoutMs !== undefined ? { timeoutMs } : {}), ...on(e) });
     const began = Date.now();
     let reply = await send();
     // A target still moving when the pointer arrived (a dialog settling) was not pressed, scrolled or dragged: at most the
@@ -193,7 +278,12 @@ export async function replay(record: unknown, opts: ReplayOptions = {}): Promise
     // within one budget, once it has had a moment to settle. Every other refusal stands.
     for (
       let again = 0;
-      again < UNSTABLE_RETRIES && e.class === 'input' && !reply.ok && reply.error.code === 'NOT_ACTIONABLE' && reply.error.details?.reason === 'unstable' && Date.now() - began + UNSTABLE_SETTLE_MS < UNSTABLE_BUDGET_MS;
+      again < UNSTABLE_RETRIES &&
+      e.class === 'input' &&
+      !reply.ok &&
+      reply.error.code === 'NOT_ACTIONABLE' &&
+      reply.error.details?.reason === 'unstable' &&
+      Date.now() - began + UNSTABLE_SETTLE_MS < UNSTABLE_BUDGET_MS;
       again++
     ) {
       await new Promise((r) => setTimeout(r, UNSTABLE_SETTLE_MS));
@@ -208,7 +298,8 @@ export async function replay(record: unknown, opts: ReplayOptions = {}): Promise
     if (!e.outcome.ok) {
       // A check or wait that failed in the recording (a control that was not there) fails the same way, or the run is not the same.
       if (reply.ok) return diverge(e, `it succeeded where the recording failed with ${e.outcome.code}`, reply);
-      if (reply.error.code !== e.outcome.code) return diverge(e, `it failed with ${reply.error.code} where the recording failed with ${e.outcome.code}`, reply);
+      if (reply.error.code !== e.outcome.code)
+        return diverge(e, `it failed with ${reply.error.code} where the recording failed with ${e.outcome.code}`, reply);
       steps.push({ seq: e.seq, op: e.op, status: 'replayed', reply });
       continue;
     }
@@ -225,8 +316,18 @@ export async function replay(record: unknown, opts: ReplayOptions = {}): Promise
     // An untargeted key reaches what it reached in the recording.
     const recorded = e.outcome.summary?.target as { role?: string; name?: string } | undefined;
     const reached = (reply.result as { target?: { role?: string; name?: string } } | null)?.target;
-    if (e.class === 'input' && !(e.targets ?? []).length && recorded && reached && (recorded.role !== reached.role || recorded.name !== reached.name))
-      return diverge(e, `it reached ${reached.role ?? '?'} "${reached.name ?? ''}" where the recording reached ${recorded.role ?? '?'} "${recorded.name ?? ''}"`, reply);
+    if (
+      e.class === 'input' &&
+      !(e.targets ?? []).length &&
+      recorded &&
+      reached &&
+      (recorded.role !== reached.role || recorded.name !== reached.name)
+    )
+      return diverge(
+        e,
+        `it reached ${reached.role ?? '?'} "${reached.name ?? ''}" where the recording reached ${recorded.role ?? '?'} "${recorded.name ?? ''}"`,
+        reply
+      );
     steps.push({ seq: e.seq, op: e.op, status: 'replayed', reply });
   }
   return report(true);

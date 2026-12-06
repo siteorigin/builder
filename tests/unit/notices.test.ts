@@ -44,20 +44,44 @@ describe('the package that owns a bundled module', () => {
   });
 
   it('records the packages of every chunk and asset of a build, sorted, for the notices to read', () => {
-    files({ 'node_modules/react/package.json': pkg('react', '19.3.1'), 'node_modules/@fontsource-variable/inter/package.json': pkg('@fontsource-variable/inter', '5.3.0', { license: 'OFL-1.1' }) });
+    files({
+      'node_modules/react/package.json': pkg('react', '19.3.1'),
+      'node_modules/@fontsource-variable/inter/package.json': pkg('@fontsource-variable/inter', '5.3.0', { license: 'OFL-1.1' })
+    });
     const out = join(root, '.tmp/notices/renderer.json');
-    files({ 'node_modules/vite/package.json': pkg('vite', '8.3.8'), 'node_modules/rolldown/package.json': pkg('rolldown', '1.2.19'), 'node_modules/x/node_modules/react/package.json': pkg('react', '19.3.1') });
+    files({
+      'node_modules/vite/package.json': pkg('vite', '8.3.8'),
+      'node_modules/rolldown/package.json': pkg('rolldown', '1.2.19'),
+      'node_modules/x/node_modules/react/package.json': pkg('react', '19.3.1')
+    });
     const plugin = notices.bundledPackagesPlugin('renderer', out);
     plugin.configResolved({ root: join(root, 'src/renderer') });
     plugin.buildStart();
     plugin.generateBundle(
       {},
       {
-        'index.js': { type: 'chunk', moduleIds: [join(root, 'src/App.tsx'), join(root, 'node_modules/react/index.js'), join(root, 'node_modules/react/cjs/react.js'), '\0vite/preload-helper.js'] },
+        'index.js': {
+          type: 'chunk',
+          moduleIds: [
+            join(root, 'src/App.tsx'),
+            join(root, 'node_modules/react/index.js'),
+            join(root, 'node_modules/react/cjs/react.js'),
+            '\0vite/preload-helper.js'
+          ]
+        },
         // Vite names an asset relative to the build's root.
         'inter.woff2': { type: 'asset', originalFileNames: ['../../node_modules/@fontsource-variable/inter/files/inter.woff2'] },
         // The bundler's own helpers come from virtual modules.
-        'vendor.js': { type: 'chunk', moduleIds: ['\0rolldown/runtime.js', '\0vite/preload-helper.js', '\0@oxc-project+runtime@0.156.0/helpers/esm/taggedTemplateLiteral.js', '\0@oxc-project+runtime@0.156.0/helpers/esm/defineProperty.js', '\0commonjsHelpers.js'] },
+        'vendor.js': {
+          type: 'chunk',
+          moduleIds: [
+            '\0rolldown/runtime.js',
+            '\0vite/preload-helper.js',
+            '\0@oxc-project+runtime@0.156.0/helpers/esm/taggedTemplateLiteral.js',
+            '\0@oxc-project+runtime@0.156.0/helpers/esm/defineProperty.js',
+            '\0commonjsHelpers.js'
+          ]
+        },
         // A second copy of one package version, nested elsewhere, is listed too: the notices merge their texts.
         'nested.js': { type: 'chunk', moduleIds: [join(root, 'node_modules/x/node_modules/react/index.js')] },
         // A module whose package is not installed where the id says is not listed.
@@ -76,7 +100,13 @@ describe('the package that owns a bundled module', () => {
     ]);
     // The oxc helpers are Babel's, under its MIT licence, carried with the build.
     const oxc = written.packages[1].notice;
-    expect([oxc.licence, oxc.missing, oxc.texts[0].text]).toEqual(['MIT', false, expect.stringMatching(/^MIT License\n\nCopyright \(c\) 2014-present Sebastian McKenzie and other contributors\n\nPermission is hereby granted/)]);
+    expect([oxc.licence, oxc.missing, oxc.texts[0].text]).toEqual([
+      'MIT',
+      false,
+      expect.stringMatching(
+        /^MIT License\n\nCopyright \(c\) 2014-present Sebastian McKenzie and other contributors\n\nPermission is hereby granted/
+      )
+    ]);
     // The notices read the bundle's packages back: a folder for an installed package, the notice itself for a helper.
     files({ '.tmp/notices/main.json': { target: 'main', packages: [] }, '.tmp/notices/preload.json': { target: 'preload', packages: [] } });
     mkdirSync(join(root, '.tmp/notices'), { recursive: true });
@@ -86,7 +116,10 @@ describe('the package that owns a bundled module', () => {
   });
 
   it('refuses to package when a bundle has not been built', () => {
-    files({ '.tmp/notices/main.json': { target: 'main', packages: [] }, '.tmp/notices/renderer.json': { target: 'renderer', packages: [] } });
+    files({
+      '.tmp/notices/main.json': { target: 'main', packages: [] },
+      '.tmp/notices/renderer.json': { target: 'renderer', packages: [] }
+    });
     expect(() => notices.bundledPackages(join(root, '.tmp/notices'))).toThrow(/preload\.json is missing: run electron-vite build/);
   });
 });
@@ -94,7 +127,10 @@ describe('the package that owns a bundled module', () => {
 describe('the licence text a package carries', () => {
   it('reads every licence file, however it is spelled, and vendored ones inside the package', () => {
     files({
-      'p/package.json': pkg('openai', '7.62.0', { license: 'Apache-2.0', repository: { url: 'git+https://github.com/openai/openai-node.git' } }),
+      'p/package.json': pkg('openai', '7.62.0', {
+        license: 'Apache-2.0',
+        repository: { url: 'git+https://github.com/openai/openai-node.git' }
+      }),
       'p/LICENSE': 'Apache License\r\nVersion 2.0',
       'p/NOTICE.md': 'Copyright OpenAI',
       'p/src/internal/qs/LICENSE.md': 'qs: BSD-3-Clause, Copyright Jordan Harband',
@@ -117,8 +153,20 @@ describe('the licence text a package carries', () => {
       ],
       missing: false
     });
-    for (const name of ['LICENCE', 'license.txt', 'LICENSE-MIT', 'COPYING', 'COPYRIGHT', 'ThirdPartyNotices.txt', 'third-party-notices.md', 'THIRD-PARTY-LICENSE', 'third_party_licenses.txt']) expect(notices.LICENCE_FILE.test(name), name).toBe(true);
-    for (const name of ['licensed.js', 'README.md', 'notices.cjs', 'package.json']) expect(notices.LICENCE_FILE.test(name), name).toBe(false);
+    for (const name of [
+      'LICENCE',
+      'license.txt',
+      'LICENSE-MIT',
+      'COPYING',
+      'COPYRIGHT',
+      'ThirdPartyNotices.txt',
+      'third-party-notices.md',
+      'THIRD-PARTY-LICENSE',
+      'third_party_licenses.txt'
+    ])
+      expect(notices.LICENCE_FILE.test(name), name).toBe(true);
+    for (const name of ['licensed.js', 'README.md', 'notices.cjs', 'package.json'])
+      expect(notices.LICENCE_FILE.test(name), name).toBe(false);
   });
 
   it('keeps a third-party licence file beside the package’s own, and leaves out code merely named like a licence', () => {
@@ -141,19 +189,29 @@ describe('the licence text a package carries', () => {
       'a/terms.txt': 'Terms of a',
       'a/README.md': '# a\n\n## License\n\nCopyright a, licensed under its README',
       'b/package.json': pkg('@img/sharp-libvips-darwin-arm64', '1.3.4', { license: 'LGPL-3.0-or-later' }),
-      'b/README.md': '# libvips\n\nPrebuilt binaries.\n\n## Licensing\n\nCopyright the libvips authors, licensed under LGPL-3.0-or-later.\n\n### Bundled\n\nlibpng, mozjpeg\n\n## Building\n\nnot this',
+      'b/README.md':
+        '# libvips\n\nPrebuilt binaries.\n\n## Licensing\n\nCopyright the libvips authors, licensed under LGPL-3.0-or-later.\n\n### Bundled\n\nlibpng, mozjpeg\n\n## Building\n\nnot this',
       'c/package.json': pkg('is-reference', '3.0.3'),
       'c/README.md': '# is-reference\n\nNo licence heading here.',
       'e/package.json': pkg('locate-character', '3.0.0'),
       'e/README.md': '# locate-character\n\n## License\n\nMIT',
       'f/package.json': pkg('@img/sharp-libvips-linux-x64', '1.3.4', { license: 'LGPL-3.0-or-later' }),
-      'f/README.md': '# libvips\n\n## Licensing\n\n| libimagequant | [BSD-2-Clause](https://github.com/lovell/libimagequant/blob/main/COPYRIGHT) |\n| zlib | https://zlib.net/COPYRIGHT |',
+      'f/README.md':
+        '# libvips\n\n## Licensing\n\n| libimagequant | [BSD-2-Clause](https://github.com/lovell/libimagequant/blob/main/COPYRIGHT) |\n| zlib | https://zlib.net/COPYRIGHT |',
       'd/package.json': { name: 'old', version: '0.1.0', licenses: [{ type: 'MIT' }, { type: 'Apache-2.0' }] }
     });
     const a = notices.readPackage(join(root, 'a'));
     expect([a.texts, a.missing]).toEqual([[{ file: 'terms.txt', text: 'Terms of a' }], false]);
     const b = notices.readPackage(join(root, 'b'));
-    expect([b.texts, b.missing]).toEqual([[{ file: 'README.md', text: '## Licensing\n\nCopyright the libvips authors, licensed under LGPL-3.0-or-later.\n\n### Bundled\n\nlibpng, mozjpeg' }], false]);
+    expect([b.texts, b.missing]).toEqual([
+      [
+        {
+          file: 'README.md',
+          text: '## Licensing\n\nCopyright the libvips authors, licensed under LGPL-3.0-or-later.\n\n### Bundled\n\nlibpng, mozjpeg'
+        }
+      ],
+      false
+    ]);
     // A section that only names the licence is kept, but the package still counts as carrying no licence text.
     const e = notices.readPackage(join(root, 'e'));
     expect([e.texts, e.missing]).toEqual([[{ file: 'README.md', text: '## License\n\nMIT' }], true]);
@@ -172,20 +230,43 @@ describe('the licence text a package carries', () => {
       'node_modules/.bin/x': '',
       'node_modules/not-a-package/index.js': ''
     });
-    expect(notices.packagesUnder(join(root, 'node_modules')).map((d) => d.slice(root.length + 1).split('\\').join('/'))).toEqual(['node_modules/@s/c', 'node_modules/a', 'node_modules/a/node_modules/b']);
+    expect(
+      notices.packagesUnder(join(root, 'node_modules')).map((d) =>
+        d
+          .slice(root.length + 1)
+          .split('\\')
+          .join('/')
+      )
+    ).toEqual(['node_modules/@s/c', 'node_modules/a', 'node_modules/a/node_modules/b']);
     expect(notices.packagesUnder(join(root, 'nowhere'))).toEqual([]);
   });
 
   it('takes the production packages from the lockfile, never the development-only ones', () => {
     files({
-      'package-lock.json': { packages: { '': {}, 'node_modules/svelte': {}, 'node_modules/react': { dev: true }, 'node_modules/@img/sharp-linux-x64': { optional: true }, 'node_modules/fsevents': { devOptional: true }, 'node_modules/@img/sharp-win32-x64': {} } },
+      'package-lock.json': {
+        packages: {
+          '': {},
+          'node_modules/svelte': {},
+          'node_modules/react': { dev: true },
+          'node_modules/@img/sharp-linux-x64': { optional: true },
+          'node_modules/fsevents': { devOptional: true },
+          'node_modules/@img/sharp-win32-x64': {}
+        }
+      },
       'node_modules/svelte/package.json': pkg('svelte', '5.59.1'),
       'node_modules/react/package.json': pkg('react', '19.3.1'),
       'node_modules/@img/sharp-linux-x64/package.json': pkg('@img/sharp-linux-x64', '0.35.5'),
       'node_modules/fsevents/package.json': pkg('fsevents', '2.3.3')
     });
     // A platform package that is not installed here is not shipped from here.
-    expect(notices.productionPackages(root).map((d) => d.slice(root.length + 1).split('\\').join('/'))).toEqual(['node_modules/@img/sharp-linux-x64', 'node_modules/svelte']);
+    expect(
+      notices.productionPackages(root).map((d) =>
+        d
+          .slice(root.length + 1)
+          .split('\\')
+          .join('/')
+      )
+    ).toEqual(['node_modules/@img/sharp-linux-x64', 'node_modules/svelte']);
   });
 
   it('adds the Public Suffix List’s own terms to the package built from it, which its licence file leaves out', () => {
@@ -236,7 +317,9 @@ describe('the licence text a package carries', () => {
 
   it('ships the bundled Git and every package it loads, none of them native code, with Git’s own licence text', () => {
     const repo = process.cwd();
-    const lock = JSON.parse(readFileSync(join(repo, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version?: string; dependencies?: Record<string, string> }> };
+    const lock = JSON.parse(readFileSync(join(repo, 'package-lock.json'), 'utf8')) as {
+      packages: Record<string, { version?: string; dependencies?: Record<string, string> }>;
+    };
     // What Node loads for isomorphic-git: each dependency from the nearest node_modules up from the package needing it.
     const closure = new Set<string>();
     const visit = (at: string) => {
@@ -244,24 +327,42 @@ describe('the licence text a package carries', () => {
       closure.add(at);
       for (const dep of Object.keys(lock.packages[at]?.dependencies ?? {})) {
         let from = at;
-        while (!lock.packages[`${from}/node_modules/${dep}`] && from.includes('/node_modules/')) from = from.slice(0, from.lastIndexOf('/node_modules/'));
+        while (!lock.packages[`${from}/node_modules/${dep}`] && from.includes('/node_modules/'))
+          from = from.slice(0, from.lastIndexOf('/node_modules/'));
         visit(lock.packages[`${from}/node_modules/${dep}`] ? `${from}/node_modules/${dep}` : `node_modules/${dep}`);
       }
     };
     visit('node_modules/isomorphic-git');
     // Pinned exactly, and what is installed is what the lockfile says.
-    const pinned = (JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies['isomorphic-git'];
+    const pinned = (JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies[
+      'isomorphic-git'
+    ];
     expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
     expect((lock.packages['node_modules/isomorphic-git'] as { version?: string }).version).toBe(pinned);
-    expect((JSON.parse(readFileSync(join(repo, 'node_modules', 'isomorphic-git', 'package.json'), 'utf8')) as { version: string }).version).toBe(pinned);
-    const shipped = notices.productionPackages(repo).map((d) => d.slice(repo.length + 1).split('\\').join('/'));
+    expect(
+      (JSON.parse(readFileSync(join(repo, 'node_modules', 'isomorphic-git', 'package.json'), 'utf8')) as { version: string }).version
+    ).toBe(pinned);
+    const shipped = notices.productionPackages(repo).map((d) =>
+      d
+        .slice(repo.length + 1)
+        .split('\\')
+        .join('/')
+    );
     expect(closure.size).toBeGreaterThan(10);
     expect(shipped).toEqual(expect.arrayContaining([...closure]));
-    for (const dir of closure) expect(readdirSync(join(repo, dir), { recursive: true }).map(String).filter((f) => /\.(node|dylib|dll|exe)$|\.so(\.\d+)*$/.test(f)), dir).toEqual([]);
+    for (const dir of closure)
+      expect(
+        readdirSync(join(repo, dir), { recursive: true })
+          .map(String)
+          .filter((f) => /\.(node|dylib|dll|exe)$|\.so(\.\d+)*$/.test(f)),
+        dir
+      ).toEqual([]);
     const { text } = notices.buildNotices({ parts: { shipped: [...closure].map((d) => join(repo, d)) } });
     const entry = text.split(`${'='.repeat(78)}\n`).find((e) => e.startsWith('isomorphic-git '));
     expect(entry?.startsWith(`isomorphic-git ${pinned}\n`)).toBe(true);
-    expect(entry).toMatch(/^isomorphic-git 1\.\d+\.\d+\nLicence: MIT\nSource: \S*isomorphic-git\S*\nIncluded in: shipped with the app\n\n--- LICENSE\.md ---\n\nCopyright 2017-\d+ the 'isomorphic-git' authors\n\nPermission is hereby granted/);
+    expect(entry).toMatch(
+      /^isomorphic-git 1\.\d+\.\d+\nLicence: MIT\nSource: \S*isomorphic-git\S*\nIncluded in: shipped with the app\n\n--- LICENSE\.md ---\n\nCopyright 2017-\d+ the 'isomorphic-git' authors\n\nPermission is hereby granted/
+    );
   });
 });
 
@@ -273,8 +374,29 @@ describe('the notices file', () => {
       'node_modules/svelte/package.json': pkg('svelte', '5.59.1'),
       'node_modules/svelte/LICENSE.md': 'Copyright (c) 2016 Svelte contributors',
       'node_modules/locate-character/package.json': pkg('locate-character', '3.0.0'),
-      'packs/foundation/pack.json': { name: 'Foundation', fonts: [{ name: 'Inter', family: 'Inter Variable', license: 'OFL-1.1', notice: 'Copyright 2020 The Inter Project Authors\r\nSIL OPEN FONT LICENSE Version 1.1' }] },
-      'packs/atlas/pack.json': { name: 'Atlas', fonts: [{ name: 'Inter', family: 'Inter Variable', license: 'OFL-1.1', notice: 'Copyright 2020 The Inter Project Authors\nSIL OPEN FONT LICENSE Version 1.1' }, { name: 'Fraunces', family: 'Fraunces Variable', license: 'OFL-1.1', notice: 'Copyright 2018 The Fraunces Project Authors' }] },
+      'packs/foundation/pack.json': {
+        name: 'Foundation',
+        fonts: [
+          {
+            name: 'Inter',
+            family: 'Inter Variable',
+            license: 'OFL-1.1',
+            notice: 'Copyright 2020 The Inter Project Authors\r\nSIL OPEN FONT LICENSE Version 1.1'
+          }
+        ]
+      },
+      'packs/atlas/pack.json': {
+        name: 'Atlas',
+        fonts: [
+          {
+            name: 'Inter',
+            family: 'Inter Variable',
+            license: 'OFL-1.1',
+            notice: 'Copyright 2020 The Inter Project Authors\nSIL OPEN FONT LICENSE Version 1.1'
+          },
+          { name: 'Fraunces', family: 'Fraunces Variable', license: 'OFL-1.1', notice: 'Copyright 2018 The Fraunces Project Authors' }
+        ]
+      },
       'packs/.staging/x/pack.json': { name: 'never', fonts: [{ name: 'Never', family: 'Never', license: 'OFL-1.1', notice: 'x' }] }
     });
     const nm = (n: string) => join(root, 'node_modules', n);
@@ -283,7 +405,16 @@ describe('the notices file', () => {
         renderer: [nm('react'), nm('svelte')],
         main: [nm('svelte')],
         shipped: [nm('svelte'), nm('locate-character')],
-        starter: [{ name: 'vite', version: '8.3.8', licence: 'MIT', repository: null, texts: [{ file: 'LICENSE.md', text: 'Copyright (c) 2019-present VoidZero Inc.' }], missing: false }]
+        starter: [
+          {
+            name: 'vite',
+            version: '8.3.8',
+            licence: 'MIT',
+            repository: null,
+            texts: [{ file: 'LICENSE.md', text: 'Copyright (c) 2019-present VoidZero Inc.' }],
+            missing: false
+          }
+        ]
       },
       packsDirs: [join(root, 'packs'), join(root, 'nowhere')]
     };
@@ -291,37 +422,82 @@ describe('the notices file', () => {
 
   it('lists each package version once with where it ships and its full licence text, then each font family', () => {
     const { text, missing } = notices.buildNotices(fixture());
-    expect(text).toMatch(/^SiteOrigin Builder: third-party notices\n\nSiteOrigin Builder is licensed under the Apache License, Version 2.0: see LICENSE.txt/);
+    expect(text).toMatch(
+      /^SiteOrigin Builder: third-party notices\n\nSiteOrigin Builder is licensed under the Apache License, Version 2.0: see LICENSE.txt/
+    );
     expect(text).toContain('Packages: 4. Font families: 2.');
     const rule = '='.repeat(78);
     const entries = text.split(`${rule}\n`).slice(1);
-    expect(entries.map((e) => e.split('\n')[0])).toEqual(['locate-character 3.0.0', 'react 19.3.1', 'svelte 5.59.1', 'vite 8.3.8', 'Font: Fraunces (Fraunces Variable)', 'Font: Inter (Inter Variable)']);
-    expect(entries[2]).toBe('svelte 5.59.1\nLicence: MIT\nIncluded in: compiled into the app; compiled into the editor; shipped with the app\n\n--- LICENSE.md ---\n\nCopyright (c) 2016 Svelte contributors\n\n');
+    expect(entries.map((e) => e.split('\n')[0])).toEqual([
+      'locate-character 3.0.0',
+      'react 19.3.1',
+      'svelte 5.59.1',
+      'vite 8.3.8',
+      'Font: Fraunces (Fraunces Variable)',
+      'Font: Inter (Inter Variable)'
+    ]);
+    expect(entries[2]).toBe(
+      'svelte 5.59.1\nLicence: MIT\nIncluded in: compiled into the app; compiled into the editor; shipped with the app\n\n--- LICENSE.md ---\n\nCopyright (c) 2016 Svelte contributors\n\n'
+    );
     expect(entries[0]).toContain('The package carries no licence text; its declared licence is above.');
     expect(entries[3]).toContain("Included in: the website starter's tools, shipped with the app");
     // One family with the same notice in two packs is listed once, with both packs.
-    expect(entries[5]).toBe('Font: Inter (Inter Variable)\nLicence: OFL-1.1\nIncluded in theme packs: Atlas, Foundation\n\nCopyright 2020 The Inter Project Authors\nSIL OPEN FONT LICENSE Version 1.1\n');
+    expect(entries[5]).toBe(
+      'Font: Inter (Inter Variable)\nLicence: OFL-1.1\nIncluded in theme packs: Atlas, Foundation\n\nCopyright 2020 The Inter Project Authors\nSIL OPEN FONT LICENSE Version 1.1\n'
+    );
     expect(missing).toEqual(['locate-character@3.0.0 (MIT)']);
   });
 
   it('lists each font library family the app ships with its package and full licence (#1916)', () => {
     const { text } = notices.buildNotices({ parts: {}, libraryDir: join(process.cwd(), 'resources', 'font-library') });
-    const library = JSON.parse(readFileSync(join(process.cwd(), 'resources', 'font-library', 'library.json'), 'utf8')) as Record<string, { family: string }>;
+    const library = JSON.parse(readFileSync(join(process.cwd(), 'resources', 'font-library', 'library.json'), 'utf8')) as Record<
+      string,
+      { family: string }
+    >;
     expect(text).toContain(`Packages: 0. Font families: ${Object.keys(library).length}.`);
     const mono = text.split(`${'='.repeat(78)}\n`).find((e) => e.startsWith('Font: JetBrains Mono '))!;
-    expect(mono).toMatch(/^Font: JetBrains Mono \(@fontsource-variable\/jetbrains-mono@5\.3\.0\)\nLicence: OFL-1\.1\nIncluded in: the font library\n\n.*SIL Open Font License/s);
+    expect(mono).toMatch(
+      /^Font: JetBrains Mono \(@fontsource-variable\/jetbrains-mono@5\.3\.0\)\nLicence: OFL-1\.1\nIncluded in: the font library\n\n.*SIL Open Font License/s
+    );
   });
 
   it('keeps every distinct notice of two copies of one package version', () => {
-    const copy = (texts: { file: string; text: string }[]) => ({ name: 'semver', version: '7.8.6', licence: 'ISC', repository: null, texts, missing: !texts.length });
-    const { text, missing } = notices.buildNotices({ parts: { shipped: [copy([{ file: 'LICENSE', text: 'ISC, Isaac Z. Schlueter' }])], npm: [copy([{ file: 'LICENSE', text: 'ISC, Isaac Z. Schlueter' }, { file: 'NOTICE', text: 'an extra notice' }]), copy([])] } });
-    expect(text.split('='.repeat(78) + '\n')[1]).toBe('semver 7.8.6\nLicence: ISC\nIncluded in: npm, which sets projects up; shipped with the app\n\n--- LICENSE ---\n\nISC, Isaac Z. Schlueter\n\n--- NOTICE ---\n\nan extra notice\n');
+    const copy = (texts: { file: string; text: string }[]) => ({
+      name: 'semver',
+      version: '7.8.6',
+      licence: 'ISC',
+      repository: null,
+      texts,
+      missing: !texts.length
+    });
+    const { text, missing } = notices.buildNotices({
+      parts: {
+        shipped: [copy([{ file: 'LICENSE', text: 'ISC, Isaac Z. Schlueter' }])],
+        npm: [
+          copy([
+            { file: 'LICENSE', text: 'ISC, Isaac Z. Schlueter' },
+            { file: 'NOTICE', text: 'an extra notice' }
+          ]),
+          copy([])
+        ]
+      }
+    });
+    expect(text.split('='.repeat(78) + '\n')[1]).toBe(
+      'semver 7.8.6\nLicence: ISC\nIncluded in: npm, which sets projects up; shipped with the app\n\n--- LICENSE ---\n\nISC, Isaac Z. Schlueter\n\n--- NOTICE ---\n\nan extra notice\n'
+    );
     expect(missing).toEqual(['semver@7.8.6 (ISC)']);
   });
 
   it('is the same file whatever order the packages and packs are read in', () => {
     const input = fixture();
-    const shuffled = { parts: Object.fromEntries(Object.entries(input.parts).reverse().map(([k, v]) => [k, [...v].reverse()])), packsDirs: [...input.packsDirs].reverse() };
+    const shuffled = {
+      parts: Object.fromEntries(
+        Object.entries(input.parts)
+          .reverse()
+          .map(([k, v]) => [k, [...v].reverse()])
+      ),
+      packsDirs: [...input.packsDirs].reverse()
+    };
     expect(notices.buildNotices(shuffled).text).toBe(notices.buildNotices(input).text);
   });
 
@@ -329,7 +505,9 @@ describe('the notices file', () => {
     const said: string[] = [];
     notices.warnMissing([], (m) => said.push(m));
     notices.warnMissing(['a@1.0.0 (MIT)', 'b@2.0.0 (ISC)'], (m) => said.push(m));
-    expect(said).toEqual(['Third-party notices: 2 package(s) carry no licence text, so only their declared licence is listed:\n  a@1.0.0 (MIT)\n  b@2.0.0 (ISC)']);
+    expect(said).toEqual([
+      'Third-party notices: 2 package(s) carry no licence text, so only their declared licence is listed:\n  a@1.0.0 (MIT)\n  b@2.0.0 (ISC)'
+    ]);
   });
 });
 
@@ -338,7 +516,21 @@ describe('Help > Third-Party Notices', () => {
     for (const platform of ['darwin', 'win32', 'linux'] as const)
       for (const open of [true, false]) {
         let opened = 0;
-        const menu = appMenuTemplate(platform, { projectOpen: open, developer: false }, { command: () => undefined, history: () => () => undefined, view: () => () => undefined, pastePlain: () => undefined, openLink: () => undefined, about: () => undefined, copyBuildDetails: () => undefined, showLog: () => undefined, openNotices: () => opened++ });
+        const menu = appMenuTemplate(
+          platform,
+          { projectOpen: open, developer: false },
+          {
+            command: () => undefined,
+            history: () => () => undefined,
+            view: () => () => undefined,
+            pastePlain: () => undefined,
+            openLink: () => undefined,
+            about: () => undefined,
+            copyBuildDetails: () => undefined,
+            showLog: () => undefined,
+            openNotices: () => opened++
+          }
+        );
         const help = menu.find((m) => m.label === 'Help');
         expect(help, `${platform} ${open}`).toBeTruthy();
         const item = (help!.submenu as MenuItemConstructorOptions[]).find((i) => i.label === 'Third-Party Notices')!;
@@ -352,7 +544,10 @@ describe('Help > Third-Party Notices', () => {
 
   it('opens the file beside LICENSE.txt in a packaged app, and the development build’s in the repository', () => {
     expect(NOTICES_FILE).toBe(notices.NOTICES_FILE);
-    expect(noticesFile(true, join('/Applications/SiteOrigin Builder.app/Contents/Resources'), '/ignored')).toBe(join('/Applications/SiteOrigin Builder.app/Contents/Resources', 'THIRD_PARTY_NOTICES.txt'));
-    for (const repo of [join('/repo'), join('/elsewhere/builder')]) expect(noticesFile(false, '/ignored', repo)).toBe(join(repo, '.tmp', 'notices', 'THIRD_PARTY_NOTICES.txt'));
+    expect(noticesFile(true, join('/Applications/SiteOrigin Builder.app/Contents/Resources'), '/ignored')).toBe(
+      join('/Applications/SiteOrigin Builder.app/Contents/Resources', 'THIRD_PARTY_NOTICES.txt')
+    );
+    for (const repo of [join('/repo'), join('/elsewhere/builder')])
+      expect(noticesFile(false, '/ignored', repo)).toBe(join(repo, '.tmp', 'notices', 'THIRD_PARTY_NOTICES.txt'));
   });
 });

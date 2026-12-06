@@ -32,9 +32,19 @@ export const CHAT_FOCUS_WAIT_MS = 3000;
  */
 export function chatFocusStep(
   req: ChatFocusRequest,
-  view: { now: number; workspaceKey: string | undefined; pageId: string | null; chatShown: boolean; box: boolean; boxForced: boolean; configured: boolean; asking: boolean }
+  view: {
+    now: number;
+    workspaceKey: string | undefined;
+    pageId: string | null;
+    chatShown: boolean;
+    box: boolean;
+    boxForced: boolean;
+    configured: boolean;
+    asking: boolean;
+  }
 ): 'drop' | 'show-box' | 'wait' | 'focus' {
-  if (view.now - req.at > CHAT_FOCUS_WAIT_MS || req.workspaceKey !== view.workspaceKey || req.pageId !== view.pageId || !view.chatShown) return 'drop';
+  if (view.now - req.at > CHAT_FOCUS_WAIT_MS || req.workspaceKey !== view.workspaceKey || req.pageId !== view.pageId || !view.chatShown)
+    return 'drop';
   if (!view.configured && !view.asking && !view.boxForced) return 'show-box';
   return view.box ? 'focus' : 'wait';
 }

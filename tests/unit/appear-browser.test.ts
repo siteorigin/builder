@@ -22,9 +22,21 @@ import { renderRoute } from './fixtures/render-route';
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
 withoutThemeMotion();
 
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 
-const CARD = { layout: 'stack', gap: tok('space.md'), paddingBlock: tok('space.xl'), paddingInline: tok('space.xl'), border: tok('border.default'), radius: tok('radius.lg') } as const;
+const CARD = {
+  layout: 'stack',
+  gap: tok('space.md'),
+  paddingBlock: tok('space.xl'),
+  paddingInline: tok('space.xl'),
+  border: tok('border.default'),
+  radius: tok('radius.lg')
+} as const;
 
 /** A section of cards from a list, as a design of the project's own. */
 function featuresDesign(s: ProjectState): ComponentDefinition {
@@ -41,14 +53,22 @@ function featuresDesign(s: ProjectState): ComponentDefinition {
     parts: { root: { nodeId: 'root', label: 'Features' } },
     build: (b) =>
       b.el('root', 'section', { name: 'Features', styles: { base: { paddingBlock: tok('space.3xl'), paddingInline: tok('space.lg') } } }, [
-        b.el('grid', 'ul', { name: 'Card grid', styles: { base: { layout: 'grid', columns: 1, gap: tok('space.lg') }, tablet: { columns: 2 }, desktop: { columns: 3 } } }, [
-          b.repeat('cards', 'items', [
-            b.el('card', 'li', { name: 'Card', styles: { base: CARD } }, [
-              b.text('card-title', 'h3', item('title'), { name: 'Title', styles: { base: { textStyle: tok('text.h3') } } }),
-              b.text('card-text', 'p', item('description'), { name: 'Description' })
+        b.el(
+          'grid',
+          'ul',
+          {
+            name: 'Card grid',
+            styles: { base: { layout: 'grid', columns: 1, gap: tok('space.lg') }, tablet: { columns: 2 }, desktop: { columns: 3 } }
+          },
+          [
+            b.repeat('cards', 'items', [
+              b.el('card', 'li', { name: 'Card', styles: { base: CARD } }, [
+                b.text('card-title', 'h3', item('title'), { name: 'Title', styles: { base: { textStyle: tok('text.h3') } } }),
+                b.text('card-text', 'p', item('description'), { name: 'Description' })
+              ])
             ])
-          ])
-        ])
+          ]
+        )
       ])
   });
 }
@@ -63,18 +83,29 @@ function site(): ProjectState {
   let s = createStarterState('business', 'Entrance Studio', false);
   const home = s.pages[s.site.homePageId];
   const o: OwnerRef = { kind: 'page', id: home.id };
-  const section = (componentId: string) => home.rootIds.map((id) => s.pages[home.id].nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === componentId)!;
+  const section = (componentId: string) =>
+    home.rootIds
+      .map((id) => s.pages[home.id].nodes[id] as InstanceNode)
+      .find((n) => s.components[n.definitionId]?.componentId === componentId)!;
   const features = featuresDesign(s);
   const banner = projectDesign(s, {
     componentId: 'project.banner',
     name: 'Banner',
-    properties: { heading: P.str('Heading', 'Ready to start?'), lead: P.text('Text', 'Tell us about your project and we will be in touch within a day.') },
+    properties: {
+      heading: P.str('Heading', 'Ready to start?'),
+      lead: P.text('Text', 'Tell us about your project and we will be in touch within a day.')
+    },
     parts: { root: { nodeId: 'root', label: 'Banner' } },
     build: (b) =>
-      b.el('root', 'section', { name: 'Banner', styles: { base: { layout: 'stack', gap: tok('space.md'), paddingBlock: tok('space.3xl'), paddingInline: tok('space.lg') } } }, [
-        b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
-        b.text('lead', 'p', prop('lead'), { name: 'Text' })
-      ])
+      b.el(
+        'root',
+        'section',
+        {
+          name: 'Banner',
+          styles: { base: { layout: 'stack', gap: tok('space.md'), paddingBlock: tok('space.3xl'), paddingInline: tok('space.lg') } }
+        },
+        [b.text('heading', 'h2', prop('heading'), { name: 'Heading' }), b.text('lead', 'p', prop('lead'), { name: 'Text' })]
+      )
   });
   // As tall as the screen, as a hero is, so the cards after it start below the screen.
   const heroDesign = projectDesign(s, {
@@ -82,7 +113,13 @@ function site(): ProjectState {
     name: 'Hero',
     properties: { heading: P.str('Heading', 'Homes built around the way you live') },
     parts: { root: { nodeId: 'root', label: 'Hero' } },
-    build: (b) => b.el('root', 'section', { name: 'Hero', styles: { base: { minHeight: '720px', paddingBlock: tok('space.3xl'), paddingInline: tok('space.lg') } } }, [b.text('heading', 'h1', prop('heading'), { name: 'Heading' })])
+    build: (b) =>
+      b.el(
+        'root',
+        'section',
+        { name: 'Hero', styles: { base: { minHeight: '720px', paddingBlock: tok('space.3xl'), paddingInline: tok('space.lg') } } },
+        [b.text('heading', 'h1', prop('heading'), { name: 'Heading' })]
+      )
   });
   /** Put a placement of the design where the starter placed the theme's section, and return it. */
   const replace = (componentId: string, def: ComponentDefinition): InstanceNode => {
@@ -98,7 +135,13 @@ function site(): ProjectState {
   const testimonials = replace('testimonials.grid', banner);
   const closing = replace('cta.banner', banner);
   const design: OwnerRef = { kind: 'component', id: features.id };
-  const set = (owner: OwnerRef, nodeId: string, field: 'appear' | 'appearStagger', value: unknown): EditOperation => ({ type: 'node.setContent', owner, nodeId, field, value });
+  const set = (owner: OwnerRef, nodeId: string, field: 'appear' | 'appearStagger', value: unknown): EditOperation => ({
+    type: 'node.setContent',
+    owner,
+    nodeId,
+    field,
+    value
+  });
   return applyOperations(s, [
     set(o, hero.id, 'appear', 'lift'),
     set(o, testimonials.id, 'appear', 'scale-subtle'),
@@ -128,15 +171,34 @@ function listsSite(): ProjectState {
     },
     parts: { root: { nodeId: 'root', label: 'Pair' } },
     build: (b) =>
-      b.el('root', 'section', { name: 'Pair', styles: { base: { layout: 'grid', columns: 2, gap: tok('space.lg'), paddingBlock: tok('space.xl') } } }, [
-        b.el('left-list', 'ul', { name: 'Left list' }, [b.repeat('left-items', 'left', [b.el('left-item', 'li', { name: 'Left item' }, [b.text('left-title', 'span', item('title'), { name: 'Title' })])])]),
-        b.el('right-list', 'ul', { name: 'Right list' }, [b.repeat('right-items', 'right', [b.el('right-item', 'li', { name: 'Right item' }, [b.text('right-title', 'span', item('title'), { name: 'Title' })])])])
-      ])
+      b.el(
+        'root',
+        'section',
+        { name: 'Pair', styles: { base: { layout: 'grid', columns: 2, gap: tok('space.lg'), paddingBlock: tok('space.xl') } } },
+        [
+          b.el('left-list', 'ul', { name: 'Left list' }, [
+            b.repeat('left-items', 'left', [
+              b.el('left-item', 'li', { name: 'Left item' }, [b.text('left-title', 'span', item('title'), { name: 'Title' })])
+            ])
+          ]),
+          b.el('right-list', 'ul', { name: 'Right list' }, [
+            b.repeat('right-items', 'right', [
+              b.el('right-item', 'li', { name: 'Right item' }, [b.text('right-title', 'span', item('title'), { name: 'Title' })])
+            ])
+          ])
+        ]
+      )
   });
   const placed = [makeInstance(pair, {}), makeInstance(features, {}), makeInstance(features, {})];
   home.nodes = Object.fromEntries(placed.map((n) => [n.id, n]));
   home.rootIds = placed.map((n) => n.id);
-  const set = (owner: OwnerRef, nodeId: string, field: 'appear' | 'appearStagger', value: unknown): EditOperation => ({ type: 'node.setContent', owner, nodeId, field, value });
+  const set = (owner: OwnerRef, nodeId: string, field: 'appear' | 'appearStagger', value: unknown): EditOperation => ({
+    type: 'node.setContent',
+    owner,
+    nodeId,
+    field,
+    value
+  });
   const pairs: OwnerRef = { kind: 'component', id: pair.id };
   const cards: OwnerRef = { kind: 'component', id: features.id };
   return applyOperations(s, [
@@ -188,9 +250,13 @@ describe('a theme section’s entrance, prerendered (#1790)', () => {
     const stats = home.rootIds.find((id) => s.components[(home.nodes[id] as InstanceNode).definitionId]?.componentId === 'stats.row')!;
     const route = pageFile(home);
     expect(await renderRoute(generateProject(s), route)).not.toContain('data-appear');
-    s = applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'page', id: home.id }, nodeId: stats, field: 'appear', value: 'lift' }]).state;
+    s = applyOperations(s, [
+      { type: 'node.setContent', owner: { kind: 'page', id: home.id }, nodeId: stats, field: 'appear', value: 'lift' }
+    ]).state;
     const html = await renderRoute(generateProject(s), route);
-    expect(html.match(/<section\b[^>]*>/g)!.filter((tag) => tag.includes('data-appear'))).toEqual([expect.stringMatching(/^<section [^>]*class="[^"]*\bstats\b[^"]*"[^>]*data-appear="lift"/)]);
+    expect(html.match(/<section\b[^>]*>/g)!.filter((tag) => tag.includes('data-appear'))).toEqual([
+      expect.stringMatching(/^<section [^>]*class="[^"]*\bstats\b[^"]*"[^>]*data-appear="lift"/)
+    ]);
     expect(html).not.toContain('data-appear-stagger');
   }, 60_000);
 });
@@ -200,7 +266,15 @@ if (!ENGINES.length) describe.skip('entrances in a browser (needs Chromium or We
 /*
  * What runs in the page is written as source, as in motion.test.ts: these tests compile without the DOM's types.
  */
-type Read = { state: string | null; step: string | null; opacity: string; animation: string; transform: string; translate: string; top: number };
+type Read = {
+  state: string | null;
+  step: string | null;
+  opacity: string;
+  animation: string;
+  transform: string;
+  translate: string;
+  top: number;
+};
 const q = (sel: string) => `document.querySelector(${JSON.stringify(sel)})`;
 /** The entrance state, opacity, animation and shifts of the element a selector finds. */
 const READ = (sel: string) =>
@@ -223,12 +297,26 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
   });
 
   /** The page with the observer started as the generated layout starts it, or without it (`script: false`). */
-  async function open(options: BrowserContextOptions & { instrument?: boolean; before?: string; extraCss?: string; script?: boolean; html?: string; styles?: string } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+  async function open(
+    options: BrowserContextOptions & {
+      instrument?: boolean;
+      before?: string;
+      extraCss?: string;
+      script?: boolean;
+      html?: string;
+      styles?: string;
+    } = {}
+  ): Promise<{ page: Page; close: () => Promise<void> }> {
     const { instrument, before = '', extraCss = '', script: run = true, html = body, styles = css, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
-    const script = run ? `<script type="module">${before}\n${appearJs(instrument)}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>` : '';
-    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${styles}\n${extraCss}</style></head><body><main id="main">${html}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
+    const script = run
+      ? `<script type="module">${before}\n${appearJs(instrument)}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>`
+      : '';
+    await page.setContent(
+      `<!doctype html><html><head><meta charset="utf-8"><style>${styles}\n${extraCss}</style></head><body><main id="main">${html}</main>${script}</body></html>`,
+      { waitUntil: 'domcontentloaded' }
+    );
     if (run) await page.waitForFunction('window.__ready === true');
     return { page, close: () => context.close() };
   }
@@ -247,7 +335,8 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
     // WebKit cannot open a page with JavaScript turned off here; leaving the observer out is the same page to it.
     const { page, close } = await open({ script: false, ...(name === 'webkit' ? {} : { javaScriptEnabled: false }) });
     try {
-      for (const sel of [HERO, BANNER, CARDS]) expect(await read(page, sel)).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+      for (const sel of [HERO, BANNER, CARDS])
+        expect(await read(page, sel)).toMatchObject({ state: null, opacity: '1', animation: 'none' });
     } finally {
       await close();
     }
@@ -278,7 +367,9 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
       const cards = Array.from({ length: count }, (_, i) => `${CARDS}:nth-child(${i + 1} of ${CARDS})`);
       expect((await read(page, cards[0])).state).toBe('waiting');
       await page.evaluate(`${q(CARDS)}.parentElement.scrollIntoView({ block: 'center' })`);
-      await page.waitForFunction(`[...document.querySelectorAll(${JSON.stringify(CARDS)})].every((el) => el.getAttribute('data-appear-state') === 'running')`);
+      await page.waitForFunction(
+        `[...document.querySelectorAll(${JSON.stringify(CARDS)})].every((el) => el.getAttribute('data-appear-state') === 'running')`
+      );
       const now = await Promise.all(cards.map((c) => read(page, c)));
       expect(now.map((c) => c.step)).toEqual(now.map((_, i) => (i ? String(Math.min(i, 4)) : null)));
       // The first is on its way up; the others wait out their delay at the start, unseen.
@@ -310,7 +401,9 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
       expect(before).toHaveLength(4);
       expect(before.flat().every(([state]) => state === 'waiting')).toBe(true);
       await page.evaluate(`window.scrollTo({ top: 1600, behavior: 'instant' })`);
-      await page.waitForFunction(`[...document.querySelectorAll('[data-appear-stagger]')].every((el) => el.getAttribute('data-appear-state') === 'running')`);
+      await page.waitForFunction(
+        `[...document.querySelectorAll('[data-appear-stagger]')].every((el) => el.getAttribute('data-appear-state') === 'running')`
+      );
       const lists = await page.evaluate<Array<Array<[string | null, string | null]>>>(STEPS);
       // Each list's first item starts at once, and the rest follow it, whatever the other lists do.
       expect(lists.map((l) => l.map(([, step]) => step))).toEqual(lists.map(() => [null, '1', '2']));
@@ -343,8 +436,14 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
     const fake = `window.__io = []; window.IntersectionObserver = class { constructor(cb) { this.cb = cb; window.__io.push(this); } observe() {} unobserve() {} disconnect() {} };`;
     const { page, close } = await open({ html, styles: '', before: fake });
     try {
-      const enter = (ids: string[]) => page.evaluate(`window.__io[0].cb(${JSON.stringify(ids)}.map((id) => ({ isIntersecting: true, target: document.getElementById(id) })))`);
-      const steps = (ids: string[]) => page.evaluate<Array<string | null>>(`${JSON.stringify(ids)}.map((id) => document.getElementById(id).getAttribute('data-appear-step'))`);
+      const enter = (ids: string[]) =>
+        page.evaluate(
+          `window.__io[0].cb(${JSON.stringify(ids)}.map((id) => ({ isIntersecting: true, target: document.getElementById(id) })))`
+        );
+      const steps = (ids: string[]) =>
+        page.evaluate<Array<string | null>>(
+          `${JSON.stringify(ids)}.map((id) => document.getElementById(id).getAttribute('data-appear-step'))`
+        );
       const together = keys.map(([id]) => id).filter((id) => !id.startsWith('f'));
       await enter(together);
       expect(await steps(together)).toEqual([null, '1', null, '1', null, null, '1', '2', null, '1', '2', '3', '4', '4', null]);

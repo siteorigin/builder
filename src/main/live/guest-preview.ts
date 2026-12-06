@@ -1,5 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { createServer, request as httpRequest, type ClientRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  request as httpRequest,
+  type ClientRequest,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse
+} from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { AddressInfo, LookupFunction, Socket } from 'node:net';
 import { MAX_HEADER_VALUE_LENGTH } from '@shared/live/limits';
@@ -39,7 +46,10 @@ interface Upstream {
  * system's resolver may not know. The local relay listens on 127.0.0.1.
  */
 const loopback: LookupFunction = (_hostname, options, callback) => {
-  if ((options as { all?: boolean }).all) (callback as unknown as (err: null, addresses: Array<{ address: string; family: number }>) => void)(null, [{ address: '127.0.0.1', family: 4 }]);
+  if ((options as { all?: boolean }).all)
+    (callback as unknown as (err: null, addresses: Array<{ address: string; family: number }>) => void)(null, [
+      { address: '127.0.0.1', family: 4 }
+    ]);
   else callback(null, '127.0.0.1', 4);
 };
 
@@ -49,10 +59,19 @@ function upstreamOf(origin: string): Upstream {
   const secure = url.protocol === 'https:';
   const hostname = url.hostname;
   const local = hostname === 'localhost' || hostname.endsWith('.localhost');
-  return { secure, hostname, port: url.port ? Number(url.port) : secure ? 443 : 80, host: url.host, ...(local ? { lookup: loopback } : {}) };
+  return {
+    secure,
+    hostname,
+    port: url.port ? Number(url.port) : secure ? 443 : 80,
+    host: url.host,
+    ...(local ? { lookup: loopback } : {})
+  };
 }
 
-function send(upstream: Upstream, options: { method: string; path: string; headers: Record<string, string>; signal?: AbortSignal }): ClientRequest {
+function send(
+  upstream: Upstream,
+  options: { method: string; path: string; headers: Record<string, string>; signal?: AbortSignal }
+): ClientRequest {
   const request = upstream.secure ? httpsRequest : httpRequest;
   return request({
     hostname: upstream.hostname,
@@ -82,7 +101,11 @@ export type RedeemResult = { ok: true; cookie: string } | { ok: false; message: 
  * Redeem an admitted guest's preview ticket on the room's preview origin for its preview cookie. The request carries
  * no Origin, as the relay expects of the app's own main process (relay/src/index.ts): the ticket is what it checks.
  */
-export function redeemPreviewTicket(previewOrigin: string, ticket: string, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<RedeemResult> {
+export function redeemPreviewTicket(
+  previewOrigin: string,
+  ticket: string,
+  options: { signal?: AbortSignal; timeoutMs?: number } = {}
+): Promise<RedeemResult> {
   return new Promise((resolve) => {
     let settled = false;
     const done = (result: RedeemResult) => {
@@ -94,7 +117,12 @@ export function redeemPreviewTicket(previewOrigin: string, ticket: string, optio
     let req: ClientRequest;
     try {
       const body = JSON.stringify({ ticket });
-      req = send(upstreamOf(previewOrigin), { method: 'POST', path: PREVIEW_ADMISSION_PATH, headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) }, ...(options.signal ? { signal: options.signal } : {}) });
+      req = send(upstreamOf(previewOrigin), {
+        method: 'POST',
+        path: PREVIEW_ADMISSION_PATH,
+        headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) },
+        ...(options.signal ? { signal: options.signal } : {})
+      });
       req.on('response', (res) => {
         res.resume();
         if (res.statusCode !== 204) return done({ ok: false, message: `The relay refused the preview ticket (${res.statusCode}).` });
@@ -203,7 +231,11 @@ export class GuestPreviewServer {
 
   private answer(res: ServerResponse, status: number, text: string): void {
     if (res.headersSent || res.writableEnded) return;
-    res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+    res.writeHead(status, {
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff'
+    });
     res.end(text);
   }
 
@@ -215,9 +247,11 @@ export class GuestPreviewServer {
     }
     // Only pages that reached this server by its own address: another name that resolves here (a site rebinding its
     // own domain to this computer) is not the canvas.
-    if (req.headers.host !== `127.0.0.1:${this.port}` || req.headers[REMOTE_PREVIEW_HEADER] !== this.secret) return this.answer(res, 403, 'Not this preview.');
+    if (req.headers.host !== `127.0.0.1:${this.port}` || req.headers[REMOTE_PREVIEW_HEADER] !== this.secret)
+      return this.answer(res, 403, 'Not this preview.');
     // A service worker would go on answering for the site after the guest's access ends.
-    if (req.headers['service-worker'] !== undefined) return this.answer(res, 403, 'A live session’s preview cannot install a service worker.');
+    if (req.headers['service-worker'] !== undefined)
+      return this.answer(res, 403, 'A live session’s preview cannot install a service worker.');
     const path = req.url ?? '/';
     if (!isPreviewTarget(path) || /[^\x21-\x7e]/.test(path)) return this.answer(res, 404, 'Not found.');
     const target = this.target;

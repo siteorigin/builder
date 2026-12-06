@@ -78,7 +78,10 @@ const openRail = async (name) => {
 async function insert(search, name) {
   await openRail('Insert');
   await win.getByLabel('Search items to add').fill(search);
-  await until(async () => new RegExp(`^${name}`).test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()), `the ${name} result`);
+  await until(
+    async () => new RegExp(`^${name}`).test(await win.getByRole('listbox', { name: 'Results' }).getByRole('option').first().innerText()),
+    `the ${name} result`
+  );
   await win.getByLabel('Search items to add').press('Enter');
   await insp.locator('.insp-name h3', { hasText: name }).waitFor({ timeout: 45000 });
   await pause(400);
@@ -89,16 +92,24 @@ async function setBody(markdown) {
   await win.evaluate(async (markdown) => {
     const s = await window.builder.project.snapshot();
     const page = s.state.pages[s.state.site.homePageId];
-    const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'content.text');
+    const node = Object.values(page.nodes).find(
+      (n) => n.kind === 'instance' && s.state.components[n.definitionId]?.componentId === 'content.text'
+    );
     if (!node) throw new Error('no text section on the home page');
-    const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop: 'body', value: markdown }] }, { label: 'Seed text' });
+    const r = await window.builder.project.apply(
+      { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: node.id, prop: 'body', value: markdown }] },
+      { label: 'Seed text' }
+    );
     if (!r.ok) throw new Error(JSON.stringify(r.error));
   }, markdown);
   await pause(400);
 }
 
 // ---- Project ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await frame.locator('h1').first().waitFor({ timeout: 180000 });
 await pause(1500);
@@ -156,7 +167,14 @@ await shot('words-selected', rich, async () => (await tool('Link').getAttribute(
 
 // The caret in a list item: the list is pressed and the item commands are on (Move up is off on the first).
 await caret('Listen to how', 0, 3);
-await shot('caret-in-list', rich, async () => (await tool('Bulleted list').getAttribute('aria-pressed')) === 'true' && (await tool('Move item up').getAttribute('aria-disabled')) === 'true', BOTH);
+await shot(
+  'caret-in-list',
+  rich,
+  async () =>
+    (await tool('Bulleted list').getAttribute('aria-pressed')) === 'true' &&
+    (await tool('Move item up').getAttribute('aria-disabled')) === 'true',
+  BOTH
+);
 
 // The caret in bold words: Bold is pressed.
 await caret('deliberately small', 0, 4);
@@ -173,16 +191,30 @@ await tool('Link').click();
 const row = rich.locator('.rich-link');
 await row.waitFor({ timeout: 8000 });
 const dest = row.getByRole('combobox', { name: /^Link destination/ }).or(row.getByRole('textbox', { name: /^Link destination/ }));
-await shot('link-new-empty', rich, async () => (await dest.inputValue()) === '' && (await dest.evaluate((el) => el === document.activeElement)), BOTH);
+await shot(
+  'link-new-empty',
+  rich,
+  async () => (await dest.inputValue()) === '' && (await dest.evaluate((el) => el === document.activeElement)),
+  BOTH
+);
 
 // Typed and not applied yet.
 await dest.fill('/contact/');
-await shot('link-new-typed', rich, async () => (await dest.inputValue()) === '/contact/' && (await row.locator('.field-error').count()) === 0, BOTH);
+await shot(
+  'link-new-typed',
+  rich,
+  async () => (await dest.inputValue()) === '/contact/' && (await row.locator('.field-error').count()) === 0,
+  BOTH
+);
 
 // Link on other words while this one is half typed: the row keeps it and says what to do.
 await caret('people you meet', 'people you meet'.length);
 await tool('Link').click();
-await shot('link-notice-other-words', rich, async () => (await row.locator('.rich-link-notice').innerText()).includes('Apply or cancel') && (await dest.inputValue()) === '/contact/');
+await shot(
+  'link-notice-other-words',
+  rich,
+  async () => (await row.locator('.rich-link-notice').innerText()).includes('Apply or cancel') && (await dest.inputValue()) === '/contact/'
+);
 await caret('free first visit', 'free first visit'.length);
 
 // A web address: the search engine ticks appear.
@@ -206,7 +238,12 @@ await row.waitFor({ state: 'detached', timeout: 5000 });
 await caret('how we work](', 0, 3);
 await tool('Edit link').click();
 await row.waitFor({ timeout: 8000 });
-await shot('link-edit-existing', rich, async () => (await dest.inputValue()).includes('about') && (await row.getByRole('button', { name: /^Remove/ }).count()) === 1, BOTH);
+await shot(
+  'link-edit-existing',
+  rich,
+  async () => (await dest.inputValue()).includes('about') && (await row.getByRole('button', { name: /^Remove/ }).count()) === 1,
+  BOTH
+);
 await dest.press('Escape');
 await row.waitFor({ state: 'detached', timeout: 5000 });
 
@@ -216,7 +253,9 @@ await area.press('Shift+Tab');
 await pause(150);
 await win.keyboard.press('ArrowRight');
 await win.keyboard.press('ArrowRight');
-await shot('toolbar-keyboard-focus', rich, () => win.evaluate(() => document.activeElement?.closest('.rich-tools') && document.activeElement.matches(':focus-visible')));
+await shot('toolbar-keyboard-focus', rich, () =>
+  win.evaluate(() => document.activeElement?.closest('.rich-tools') && document.activeElement.matches(':focus-visible'))
+);
 await win.evaluate(() => document.activeElement?.blur());
 
 // ---- The narrowest Inspector ----
@@ -228,7 +267,12 @@ await caret('people you meet', 'people you meet'.length);
 await tool('Link').click();
 await row.waitFor({ timeout: 8000 });
 await dest.fill('https://www.harbourlanestudio.example/first-visit');
-await shot('narrow-link-url', rich, async () => (await win.locator('.dock').boundingBox()).width <= 320 && (await row.locator('.link-rels').count()) === 1, BOTH);
+await shot(
+  'narrow-link-url',
+  rich,
+  async () => (await win.locator('.dock').boundingBox()).width <= 320 && (await row.locator('.link-rels').count()) === 1,
+  BOTH
+);
 await dest.press('Escape');
 await row.waitFor({ state: 'detached', timeout: 5000 });
 await caret('how we work](', 0, 3);
@@ -253,7 +297,12 @@ await shot('narrow-caret-in-list', rich, async () => (await tool('Bulleted list'
 // on, and off. The project saves marks in separate runs, so the state is set on the button here to show its drawing.
 await caret('people you meet', 'people you meet'.length);
 await tool('Bold').evaluate((b) => (b.setAttribute('aria-pressed', 'true'), b.setAttribute('aria-disabled', 'true')));
-await shot('pressed-and-off', rich, async () => (await tool('Bold').getAttribute('aria-pressed')) === 'true' && (await tool('Bold').getAttribute('aria-disabled')) === 'true', BOTH);
+await shot(
+  'pressed-and-off',
+  rich,
+  async () => (await tool('Bold').getAttribute('aria-pressed')) === 'true' && (await tool('Bold').getAttribute('aria-disabled')) === 'true',
+  BOTH
+);
 
 await app.close();
 rmSync(WORK, { recursive: true, force: true });

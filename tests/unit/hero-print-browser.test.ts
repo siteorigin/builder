@@ -33,7 +33,9 @@ describe.skipIf(!browserInstalled)("the split hero's printed layout", () => {
     page = await browser.newPage();
     // The site's header, as tall as Foundation's, above the page; the pictures and fonts are not served.
     await page.route('**/*', (route) => route.abort());
-    await page.setContent(`<!doctype html><html lang="en"><head><style>${css}</style></head><body><header style="height: 73px">Test Studio</header><main>${html}</main></body></html>`);
+    await page.setContent(
+      `<!doctype html><html lang="en"><head><style>${css}</style></head><body><header style="height: 73px">Test Studio</header><main>${html}</main></body></html>`
+    );
     await page.emulateMedia({ media: 'print' });
   }, 120_000);
   afterAll(async () => {
@@ -50,7 +52,9 @@ describe.skipIf(!browserInstalled)("the split hero's printed layout", () => {
     const sheet = Math.round((at.grid + at.hero) / 2);
     expect(at.heading).toBeLessThan(sheet);
     await page.addStyleTag({ content: `html { columns: ${SHEET_WIDTH}px; column-gap: 0; column-fill: auto; height: ${sheet}px; }` });
-    const heading = await page.evaluate<{ left: number; bottom: number; width: number; height: number }>(`document.querySelector('.hero h1').getBoundingClientRect().toJSON()`);
+    const heading = await page.evaluate<{ left: number; bottom: number; width: number; height: number }>(
+      `document.querySelector('.hero h1').getBoundingClientRect().toJSON()`
+    );
     // The first column is the first sheet: the heading prints on it, not one sheet along.
     expect(heading.width * heading.height).toBeGreaterThan(0);
     expect(heading.left).toBeLessThan(SHEET_WIDTH);
@@ -75,6 +79,8 @@ describe.each(['resources/packs/foundation/pack.json', 'resources/packs-dev/foun
   it('prints the stacked split hero as a column', () => {
     const pack = JSON.parse(readFileSync(file, 'utf8')) as { id: string; components: { id: string; source: string }[] };
     const hero = pack.components.find((c) => c.id === `${pack.id}.hero.split`)!;
-    expect(hero.source.replace(/\s+/g, ' ')).toContain('@media print and (not (min-width: 1024px)) { .hero__inner { display: flex; flex-direction: column; align-items: stretch; } }');
+    expect(hero.source.replace(/\s+/g, ' ')).toContain(
+      '@media print and (not (min-width: 1024px)) { .hero__inner { display: flex; flex-direction: column; align-items: stretch; } }'
+    );
   });
 });

@@ -4,7 +4,16 @@
  * collection's own fields in it. A layout nobody has edited is the collection's default, and keeps up with its fields,
  * its text and its kind as they change; once edited it is the author's.
  */
-import type { CollectionDoc, CollectionFieldSchema, ComponentDefinition, GraphNode, ListFieldSchema, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
+import type {
+  CollectionDoc,
+  CollectionFieldSchema,
+  ComponentDefinition,
+  GraphNode,
+  ListFieldSchema,
+  NodeTree,
+  ProjectState,
+  ResponsiveStyles
+} from '@shared/types';
 import { conditionRef, isEntryBinding } from '@shared/types';
 import { collectionHasBody, collectionKind } from '@shared/collections';
 import { newId } from '@shared/ids';
@@ -39,7 +48,17 @@ export function themeArticleTemplate(state: ProjectState): NodeTree {
 function keptStyles(styles: ResponsiveStyles, tokens: ReadonlySet<string>): ResponsiveStyles {
   const out: ResponsiveStyles = {};
   for (const [scope, props] of Object.entries(styles) as Array<[keyof ResponsiveStyles, Record<string, unknown>]>) {
-    const kept = Object.fromEntries(Object.entries(props ?? {}).filter(([, v]) => !(v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string' && !tokens.has((v as { token: string }).token))));
+    const kept = Object.fromEntries(
+      Object.entries(props ?? {}).filter(
+        ([, v]) =>
+          !(
+            v &&
+            typeof v === 'object' &&
+            typeof (v as { token?: unknown }).token === 'string' &&
+            !tokens.has((v as { token: string }).token)
+          )
+      )
+    );
     if (Object.keys(kept).length) out[scope] = kept as ResponsiveStyles[keyof ResponsiveStyles];
   }
   return out;
@@ -92,7 +111,9 @@ function reads(n: GraphNode, fields: ReadonlySet<string>): boolean {
 
 /** Whether a node shows one of `fields` of the entry, as its words, picture or link: a condition that tests one is not showing it. */
 function shows(n: GraphNode, fields: ReadonlySet<string>): boolean {
-  return bindingSlots(n).some((slot) => slot.field !== 'when' && slot.field !== 'unless' && isEntryBinding(slot.value) && fields.has(slot.value.$entry));
+  return bindingSlots(n).some(
+    (slot) => slot.field !== 'when' && slot.field !== 'unless' && isEntryBinding(slot.value) && fields.has(slot.value.$entry)
+  );
 }
 
 const childrenOf = (n: GraphNode | undefined): string[] | undefined => {
@@ -109,7 +130,7 @@ function removeNodes(tree: NodeTree, doomed: ReadonlySet<string>) {
     for (const c of childrenOf(tree.nodes[id]) ?? []) drop(c);
   };
   doomed.forEach(drop);
-  for (let emptied = true; emptied; ) {
+  for (let emptied = true; emptied;) {
     emptied = false;
     for (const [id, n] of Object.entries(tree.nodes)) {
       const children = childrenOf(n);
@@ -137,7 +158,13 @@ function parentOf(tree: NodeTree, id: string): GraphNode | undefined {
  * shows only while its field holds something, and is named after the field, so an author finds, moves or removes it by
  * name.
  */
-function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: Array<[id: string, label: string]>, styles: (s: ResponsiveStyles) => ResponsiveStyles, gallery: ComponentDefinition | undefined, player: ComponentDefinition | undefined) {
+function fieldBlocks(
+  fields: Record<string, CollectionFieldSchema>,
+  groupings: Array<[id: string, label: string]>,
+  styles: (s: ResponsiveStyles) => ResponsiveStyles,
+  gallery: ComponentDefinition | undefined,
+  player: ComponentDefinition | undefined
+) {
   const nodes: Record<string, GraphNode> = {};
   const add = (n: Record<string, unknown>) => {
     const id = newId('n');
@@ -155,16 +182,42 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
   // The facts: a description list as the theme's Key facts lays one out, each fact its label over its value under a
   // hairline, as many to a row as fit the column.
   const fact = (name: string, bound: { $entry: string }, value: string) => {
-    const term = add({ kind: 'text', tag: 'dt', name: 'Label', text: name, styles: { base: { textStyle: { token: 'text.body' }, color: { token: 'color.muted' } } } });
-    return add({ kind: 'element', tag: 'div', name, children: [term, value], when: bound, styles: { base: { layout: 'stack', gap: { token: 'space.2xs' }, paddingBlock: { token: 'space.sm' }, borderBlockStart: HAIRLINE } } });
+    const term = add({
+      kind: 'text',
+      tag: 'dt',
+      name: 'Label',
+      text: name,
+      styles: { base: { textStyle: { token: 'text.body' }, color: { token: 'color.muted' } } }
+    });
+    return add({
+      kind: 'element',
+      tag: 'div',
+      name,
+      children: [term, value],
+      when: bound,
+      styles: { base: { layout: 'stack', gap: { token: 'space.2xs' }, paddingBlock: { token: 'space.sm' }, borderBlockStart: HAIRLINE } }
+    });
   };
   const facts = of('fact').map(([name, f]) => {
     const bound = { $entry: `field.${name}` };
     // The entries a reference names are each a link to the page of its own one has (#1511), a description holding them.
     const value =
       f.type === 'reference'
-        ? add({ kind: 'element', tag: 'dd', name: 'Value', children: [add({ kind: 'text', tag: 'div', name: 'Entries', text: { $entry: `field.${name}.links` }, rich: true })], styles: { base: { textStyle: { token: 'text.body' } } } })
-        : add({ kind: 'text', tag: 'dd', name: 'Value', text: bound, ...(f.type === 'date' ? { datetime: bound } : {}), styles: { base: { textStyle: { token: 'text.body' } } } });
+        ? add({
+            kind: 'element',
+            tag: 'dd',
+            name: 'Value',
+            children: [add({ kind: 'text', tag: 'div', name: 'Entries', text: { $entry: `field.${name}.links` }, rich: true })],
+            styles: { base: { textStyle: { token: 'text.body' } } }
+          })
+        : add({
+            kind: 'text',
+            tag: 'dd',
+            name: 'Value',
+            text: bound,
+            ...(f.type === 'date' ? { datetime: bound } : {}),
+            styles: { base: { textStyle: { token: 'text.body' } } }
+          });
     return fact(label(f), bound, value);
   });
   // Its groupings after them, each a fact of its own: the names of the record's terms in it, separated by commas, each
@@ -172,7 +225,13 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
   for (const [id, name] of groupings) {
     const bound = { $entry: `terms.${id}` };
     const terms = add({ kind: 'text', tag: 'div', name: 'Terms', text: { $entry: `terms.${id}.links` }, rich: true });
-    facts.push(fact(name, bound, add({ kind: 'element', tag: 'dd', name: 'Value', children: [terms], styles: { base: { textStyle: { token: 'text.body' } } } })));
+    facts.push(
+      fact(
+        name,
+        bound,
+        add({ kind: 'element', tag: 'dd', name: 'Value', children: [terms], styles: { base: { textStyle: { token: 'text.body' } } } })
+      )
+    );
   }
   if (facts.length)
     lead.push(
@@ -184,7 +243,12 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
         collapseEmpty: true,
         styles: {
           // Columns of one width on every record, however many facts it has (auto-fill keeps the empty ones).
-          base: { layout: 'grid', gridTemplate: 'repeat(auto-fill, minmax(10rem, 1fr))', columnGap: { token: 'space.xl' }, marginBlockStart: { token: 'space.sm' } },
+          base: {
+            layout: 'grid',
+            gridTemplate: 'repeat(auto-fill, minmax(10rem, 1fr))',
+            columnGap: { token: 'space.xl' },
+            marginBlockStart: { token: 'space.sm' }
+          },
           // Two to a row on a phone, so a long list of facts does not push the picture down a whole screen; one on the
           // narrowest.
           phone: { gridTemplate: 'repeat(auto-fill, minmax(8.5rem, 1fr))', columnGap: { token: 'space.lg' } }
@@ -195,23 +259,96 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
   // Features: the name of each yes/no field that holds, side by side.
   const features = of('feature').map(([name, f]) => {
     const text = add({ kind: 'text', tag: 'span', name: 'Label', text: label(f) });
-    return add({ kind: 'element', tag: 'li', name: label(f), children: [text], when: { $entry: `field.${name}` }, styles: { base: { paddingBlock: { token: 'space.2xs' }, paddingInline: { token: 'space.sm' }, background: { token: 'color.surface' }, border: HAIRLINE, radius: { token: 'radius.pill' }, textStyle: { token: 'text.small' } } } });
+    return add({
+      kind: 'element',
+      tag: 'li',
+      name: label(f),
+      children: [text],
+      when: { $entry: `field.${name}` },
+      styles: {
+        base: {
+          paddingBlock: { token: 'space.2xs' },
+          paddingInline: { token: 'space.sm' },
+          background: { token: 'color.surface' },
+          border: HAIRLINE,
+          radius: { token: 'radius.pill' },
+          textStyle: { token: 'text.small' }
+        }
+      }
+    });
   });
-  if (features.length) lead.push(add({ kind: 'element', tag: 'ul', name: 'Features', children: features, collapseEmpty: true, styles: { base: { layout: 'row', wrap: true, gap: { token: 'space.xs' } } } }));
+  if (features.length)
+    lead.push(
+      add({
+        kind: 'element',
+        tag: 'ul',
+        name: 'Features',
+        children: features,
+        collapseEmpty: true,
+        styles: { base: { layout: 'row', wrap: true, gap: { token: 'space.xs' } } }
+      })
+    );
 
   // Links: one button for each, named as the field is.
-  const links = of('link').map(([name, f]) => add({ kind: 'link', name: label(f), link: { $entry: `field.${name}` }, label: label(f), appearance: 'secondary', when: { $entry: `field.${name}` } }));
-  if (links.length) lead.push(add({ kind: 'element', tag: 'div', name: 'Links', children: links, collapseEmpty: true, styles: { base: { layout: 'row', wrap: true, gap: { token: 'space.sm' } } } }));
+  const links = of('link').map(([name, f]) =>
+    add({
+      kind: 'link',
+      name: label(f),
+      link: { $entry: `field.${name}` },
+      label: label(f),
+      appearance: 'secondary',
+      when: { $entry: `field.${name}` }
+    })
+  );
+  if (links.length)
+    lead.push(
+      add({
+        kind: 'element',
+        tag: 'div',
+        name: 'Links',
+        children: links,
+        collapseEmpty: true,
+        styles: { base: { layout: 'row', wrap: true, gap: { token: 'space.sm' } } }
+      })
+    );
 
   // Pictures of its own, with its picture, the field's name standing for any that has no description.
   for (const [name, f] of of('picture'))
-    pictures.push(add({ kind: 'image', name: label(f), image: { $entry: `field.${name}` }, fallbackAlt: label(f), when: { $entry: `field.${name}` }, styles: { base: { width: 'fill', radius: { token: 'radius.md' } } } }));
+    pictures.push(
+      add({
+        kind: 'image',
+        name: label(f),
+        image: { $entry: `field.${name}` },
+        fallbackAlt: label(f),
+        when: { $entry: `field.${name}` },
+        styles: { base: { width: 'fill', radius: { token: 'radius.md' } } }
+      })
+    );
   // Passages: each under its own heading, after the text; a multi-line text keeps its line breaks.
   for (const [name, f] of of('passage')) {
     const bound = { $entry: `field.${name}` };
-    const heading = add({ kind: 'text', tag: 'h2', name: 'Heading', text: label(f), styles: { base: { textStyle: { token: 'text.h3' } } } });
-    const body = add(f.type === 'richtext' ? { kind: 'text', tag: 'div', name: 'Text', text: bound, rich: true } : { kind: 'text', tag: 'p', name: 'Text', text: bound, styles: { base: { customCss: 'white-space: pre-line' } } });
-    passages.push(add({ kind: 'element', tag: 'div', name: label(f), children: [heading, body], when: bound, styles: { base: { layout: 'stack', gap: { token: 'space.sm' } } } }));
+    const heading = add({
+      kind: 'text',
+      tag: 'h2',
+      name: 'Heading',
+      text: label(f),
+      styles: { base: { textStyle: { token: 'text.h3' } } }
+    });
+    const body = add(
+      f.type === 'richtext'
+        ? { kind: 'text', tag: 'div', name: 'Text', text: bound, rich: true }
+        : { kind: 'text', tag: 'p', name: 'Text', text: bound, styles: { base: { customCss: 'white-space: pre-line' } } }
+    );
+    passages.push(
+      add({
+        kind: 'element',
+        tag: 'div',
+        name: label(f),
+        children: [heading, body],
+        when: bound,
+        styles: { base: { layout: 'stack', gap: { token: 'space.sm' } } }
+      })
+    );
   }
   // Lists: each under its own heading, after the text, a row for each of the entry's rows (#2937) with its cells one
   // after another: its title cell as the row's heading, words, rich text, a picture, a link to follow, a yes/no cell's
@@ -221,18 +358,46 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
     // A list with nothing a row can show (a recording alone, in a theme with no player) gets no block at all.
     const cells = rowCells(f as ListFieldSchema, add, player);
     if (!cells.length) continue;
-    const heading = add({ kind: 'text', tag: 'h2', name: 'Heading', text: label(f), styles: { base: { textStyle: { token: 'text.h3' } } } });
-    const row = add({ kind: 'element', tag: 'li', name: typeof (f as ListFieldSchema).itemLabel === 'string' && (f as ListFieldSchema).itemLabel.trim() ? (f as ListFieldSchema).itemLabel.trim() : 'Item', children: cells, styles: { base: { layout: 'stack', gap: { token: 'space.xs' }, paddingBlock: { token: 'space.sm' }, borderBlockStart: HAIRLINE } } });
+    const heading = add({
+      kind: 'text',
+      tag: 'h2',
+      name: 'Heading',
+      text: label(f),
+      styles: { base: { textStyle: { token: 'text.h3' } } }
+    });
+    const row = add({
+      kind: 'element',
+      tag: 'li',
+      name:
+        typeof (f as ListFieldSchema).itemLabel === 'string' && (f as ListFieldSchema).itemLabel.trim()
+          ? (f as ListFieldSchema).itemLabel.trim()
+          : 'Item',
+      children: cells,
+      styles: { base: { layout: 'stack', gap: { token: 'space.xs' }, paddingBlock: { token: 'space.sm' }, borderBlockStart: HAIRLINE } }
+    });
     const repeat = add({ kind: 'repeat', name: 'Rows', list: bound, children: [row] });
     const list = add({ kind: 'element', tag: 'ul', name: 'List', children: [repeat], styles: { base: { layout: 'stack' } } });
-    passages.push(add({ kind: 'element', tag: 'div', name: label(f), children: [heading, list], when: bound, styles: { base: { layout: 'stack', gap: { token: 'space.sm' } } } }));
+    passages.push(
+      add({
+        kind: 'element',
+        tag: 'div',
+        name: label(f),
+        children: [heading, list],
+        when: bound,
+        styles: { base: { layout: 'stack', gap: { token: 'space.sm' } } }
+      })
+    );
   }
   // Recordings: the theme's audio player, named and titled as the field is, playing the entry's recording while it has
   // one. A theme without one plays none; an author can place a player of their own.
   if (player?.properties.audio?.type === 'audio')
     for (const [name, f] of of('recording')) {
       const bound = { $entry: `field.${name}` };
-      const props = { ...(player.properties.title?.type === 'string' ? { title: label(f) } : {}), ...(player.properties.artist?.type === 'string' ? { artist: '' } : {}), audio: bound };
+      const props = {
+        ...(player.properties.title?.type === 'string' ? { title: label(f) } : {}),
+        ...(player.properties.artist?.type === 'string' ? { artist: '' } : {}),
+        audio: bound
+      };
       passages.push(add({ kind: 'instance', name: label(f), definitionId: player.id, props, when: bound }));
     }
   // Galleries: the theme's Gallery, under the field's name, showing the entry's photos while it has any. A theme
@@ -257,7 +422,11 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
  */
 function rowCells(f: ListFieldSchema, add: (n: Record<string, unknown>) => string, player: ComponentDefinition | undefined): string[] {
   const cells = Object.entries(f.fields && typeof f.fields === 'object' ? f.fields : {}).filter(([, c]) => c && typeof c === 'object');
-  const title = typeof f.titleField === 'string' && cells.some(([k, c]) => k === f.titleField && (c.type === 'string' || c.type === 'number' || c.type === 'enum')) ? f.titleField : undefined;
+  const title =
+    typeof f.titleField === 'string' &&
+    cells.some(([k, c]) => k === f.titleField && (c.type === 'string' || c.type === 'number' || c.type === 'enum'))
+      ? f.titleField
+      : undefined;
   const named = (c: { label?: unknown }, k: string) => (typeof c.label === 'string' && c.label.trim() ? c.label.trim() : k);
   const ordered = title ? [...cells.filter(([k]) => k === title), ...cells.filter(([k]) => k !== title)] : cells;
   return ordered.flatMap(([k, c]): string[] => {
@@ -266,18 +435,53 @@ function rowCells(f: ListFieldSchema, add: (n: Record<string, unknown>) => strin
       case 'string':
       case 'number':
       case 'enum':
-        return [add({ kind: 'text', tag: k === title ? 'h3' : 'p', name: named(c, k), text: item, when: item, ...(k === title ? { styles: { base: { textStyle: { token: 'text.h4' } } } } : c.type === 'string' && c.multiline ? { styles: { base: { customCss: 'white-space: pre-line' } } } : {}) })];
+        return [
+          add({
+            kind: 'text',
+            tag: k === title ? 'h3' : 'p',
+            name: named(c, k),
+            text: item,
+            when: item,
+            ...(k === title
+              ? { styles: { base: { textStyle: { token: 'text.h4' } } } }
+              : c.type === 'string' && c.multiline
+                ? { styles: { base: { customCss: 'white-space: pre-line' } } }
+                : {})
+          })
+        ];
       case 'richtext':
         return [add({ kind: 'text', tag: 'div', name: named(c, k), text: item, rich: true, when: item })];
       case 'image':
-        return [add({ kind: 'image', name: named(c, k), image: item, fallbackAlt: named(c, k), when: item, styles: { base: { width: 'fill', radius: { token: 'radius.md' } } } })];
+        return [
+          add({
+            kind: 'image',
+            name: named(c, k),
+            image: item,
+            fallbackAlt: named(c, k),
+            when: item,
+            styles: { base: { width: 'fill', radius: { token: 'radius.md' } } }
+          })
+        ];
       case 'link':
         return [add({ kind: 'link', name: named(c, k), link: item, label: named(c, k), appearance: 'secondary', when: item })];
       case 'boolean':
-        return [add({ kind: 'text', tag: 'p', name: named(c, k), text: named(c, k), when: item, styles: { base: { textStyle: { token: 'text.small' } } } })];
+        return [
+          add({
+            kind: 'text',
+            tag: 'p',
+            name: named(c, k),
+            text: named(c, k),
+            when: item,
+            styles: { base: { textStyle: { token: 'text.small' } } }
+          })
+        ];
       case 'audio': {
         if (player?.properties.audio?.type !== 'audio') return [];
-        const props = { ...(player.properties.title?.type === 'string' ? { title: named(c, k) } : {}), ...(player.properties.artist?.type === 'string' ? { artist: '' } : {}), audio: item };
+        const props = {
+          ...(player.properties.title?.type === 'string' ? { title: named(c, k) } : {}),
+          ...(player.properties.artist?.type === 'string' ? { artist: '' } : {}),
+          audio: item
+        };
         return [add({ kind: 'instance', name: named(c, k), definitionId: player.id, props, when: item })];
       }
       default:
@@ -294,9 +498,22 @@ export function recordTemplate(state: ProjectState, settings: Pick<CollectionDoc
   const tree = themeArticleTemplate(state);
   const hasBody = collectionHasBody(settings);
   const unwanted = new Set([...BYLINE, ...AFTER_TEXT, ...(hasBody ? [] : ['body'])]);
-  removeNodes(tree, new Set(Object.values(tree.nodes).filter((n) => reads(n, unwanted)).map((n) => n.id)));
+  removeNodes(
+    tree,
+    new Set(
+      Object.values(tree.nodes)
+        .filter((n) => reads(n, unwanted))
+        .map((n) => n.id)
+    )
+  );
   const tokens = new Set(declaredTokens(state).map((t) => t.id));
-  const blocks = fieldBlocks(settings.fields ?? {}, groupingsToShow(tree, settings.taxonomies), (s) => keptStyles(s, tokens), themeGallery(state), themePlayer(state));
+  const blocks = fieldBlocks(
+    settings.fields ?? {},
+    groupingsToShow(tree, settings.taxonomies),
+    (s) => keptStyles(s, tokens),
+    themeGallery(state),
+    themePlayer(state)
+  );
   Object.assign(tree.nodes, blocks.nodes);
   const find = (field: string) => Object.values(tree.nodes).find((n) => reads(n, new Set([field])) && !Object.hasOwn(blocks.nodes, n.id));
   const insert = (ids: string[], at: { after: GraphNode }) => {
@@ -312,7 +529,14 @@ export function recordTemplate(state: ProjectState, settings: Pick<CollectionDoc
     // A theme without an article layout: the name, then the fields, one after another.
     const [root, title] = [newId('n'), newId('n')];
     tree.nodes[title] = { id: title, kind: 'text', tag: 'h1', name: 'Title', text: { $entry: 'title' } } as GraphNode;
-    tree.nodes[root] = { id: root, kind: 'element', tag: 'article', name: 'Article', children: [title, ...blocks.lead, ...blocks.pictures, ...blocks.passages], styles: keptStyles({ base: { layout: 'stack', gap: { token: 'space.xl' } } }, tokens) } as GraphNode;
+    tree.nodes[root] = {
+      id: root,
+      kind: 'element',
+      tag: 'article',
+      name: 'Article',
+      children: [title, ...blocks.lead, ...blocks.pictures, ...blocks.passages],
+      styles: keptStyles({ base: { layout: 'stack', gap: { token: 'space.xl' } } }, tokens)
+    } as GraphNode;
     tree.rootIds = [root, ...blocks.galleries];
     return tree;
   }
@@ -330,7 +554,12 @@ export function recordTemplate(state: ProjectState, settings: Pick<CollectionDoc
 }
 
 /** The bindings that show a grouping's terms: its own (names, or links), and the built-in ones categories and tags have. */
-const groupingBindings = (id: string): ReadonlySet<string> => new Set([`terms.${id}`, `terms.${id}.links`, ...(id === 'categories' ? ['categories', 'categories.links'] : id === 'tags' ? ['tags.links'] : [])]);
+const groupingBindings = (id: string): ReadonlySet<string> =>
+  new Set([
+    `terms.${id}`,
+    `terms.${id}.links`,
+    ...(id === 'categories' ? ['categories', 'categories.links'] : id === 'tags' ? ['tags.links'] : [])
+  ]);
 
 /**
  * The groupings a record's layout lists among its facts, by ID and name, in the collection's order: every one but
@@ -418,7 +647,15 @@ function shape(tree: NodeTree | undefined): string | null {
 
 /** JSON with every object's keys in order, so two values that say the same are written the same. */
 function stable(v: unknown): string {
-  return JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));
+  return JSON.stringify(v, (_k, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(
+          Object.keys(x)
+            .sort()
+            .map((k) => [k, (x as Record<string, unknown>)[k]])
+        )
+      : x
+  );
 }
 
 /** Whether a collection's layout is still the one it would start with as it is now: nobody has edited it. */

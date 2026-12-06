@@ -67,11 +67,14 @@ export function staticPageModule(page: Pick<PageDoc, 'route'>): string {
  * `npm run build:packs` writes the record and checks it against the releases, so no theme's digests are kept here. Any
  * edit to the code, by the author or a theme update, leaves it unchecked until it is looked at again.
  */
-const RECORDED: readonly StaticHtmlRow[] = Object.values((PACK_LOCK as unknown as { packs: Record<string, { staticHtml?: Record<string, StaticHtmlRow> }> }).packs).flatMap((p) =>
+const RECORDED: readonly StaticHtmlRow[] = Object.values(
+  (PACK_LOCK as unknown as { packs: Record<string, { staticHtml?: Record<string, StaticHtmlRow> }> }).packs
+).flatMap((p) =>
   // A row the lock should never hold (`npm run build:packs` refuses it) passes nothing, rather than stopping every load.
   Object.values(p?.staticHtml ?? {}).filter((r): r is StaticHtmlRow => !!r && typeof r === 'object')
 );
-const recordedDigests = (check: StaticHtmlCheck): ReadonlySet<string> => new Set(RECORDED.filter((r) => r.check === check).flatMap((r) => [r.shipped, r.unmarked]));
+const recordedDigests = (check: StaticHtmlCheck): ReadonlySet<string> =>
+  new Set(RECORDED.filter((r) => r.check === check).flatMap((r) => [r.shipped, r.unmarked]));
 
 /**
  * Foundation's site header (`header` checks): plain HTML everywhere but a sticky notice. Its phone menu is the browser's
@@ -117,9 +120,11 @@ function digestOf(source: string): string {
 }
 const checkedCode = (source: string): boolean => STATIC_DIGESTS.has(digestOf(source));
 /** Whether a component is the checked Logo strip (the recorded `ticker` code), under whatever ID and name. */
-const checkedTicker = (def: ComponentDefinition): boolean => def.kind === 'code' && typeof def.source === 'string' && TICKER_DIGESTS.has(digestOf(def.source));
+const checkedTicker = (def: ComponentDefinition): boolean =>
+  def.kind === 'code' && typeof def.source === 'string' && TICKER_DIGESTS.has(digestOf(def.source));
 /** Whether a component is the checked header (the recorded `header` code), under whatever ID and name. */
-const checkedHeader = (def: ComponentDefinition): boolean => def.kind === 'code' && typeof def.source === 'string' && HEADER_DIGESTS.has(digestOf(def.source));
+const checkedHeader = (def: ComponentDefinition): boolean =>
+  def.kind === 'code' && typeof def.source === 'string' && HEADER_DIGESTS.has(digestOf(def.source));
 
 /**
  * Whether a placement of the checked header sticks with a notice above its brand row. Only its script measures the
@@ -132,7 +137,8 @@ const checkedHeader = (def: ComponentDefinition): boolean => def.kind === 'code'
 function headerNotice(def: ComponentDefinition, node: InstanceNode): 'none' | 'notice' | 'unknown' {
   const props: unknown = node.props;
   const value = (key: string): unknown => {
-    const own: unknown = props && typeof props === 'object' && Object.hasOwn(props, key) ? (props as Record<string, unknown>)[key] : undefined;
+    const own: unknown =
+      props && typeof props === 'object' && Object.hasOwn(props, key) ? (props as Record<string, unknown>)[key] : undefined;
     if (own !== undefined && own !== null) return own;
     return Object.hasOwn(def.properties ?? {}, key) ? def.properties[key].default : undefined;
   };
@@ -153,7 +159,8 @@ function headerNotice(def: ComponentDefinition, node: InstanceNode): 'none' | 'n
     if (!styles || typeof styles !== 'object') return 'unknown';
     // Of the positions a style can choose, only sticky stays on screen; one it does not know may too.
     const { position } = styles as Record<string, unknown>;
-    if (position !== undefined && position !== null && position !== 'static' && position !== 'relative' && position !== 'absolute') return 'notice';
+    if (position !== undefined && position !== null && position !== 'static' && position !== 'relative' && position !== 'absolute')
+      return 'notice';
   }
   return 'none';
 }
@@ -244,7 +251,10 @@ class Checker {
     // In the order the page shows them: the header, the page's own content, the footer, each in the page's language
     // (src/shared/shell-languages.ts).
     const shell = state.site?.shell;
-    const shown = (tree: NodeTree | undefined) => (tree && typeof tree === 'object' && Array.isArray(tree.rootIds) && tree.nodes && typeof tree.nodes === 'object' ? shellFor(tree, pageLanguage(state.site, page), siteLanguage(state.site)) : tree);
+    const shown = (tree: NodeTree | undefined) =>
+      tree && typeof tree === 'object' && Array.isArray(tree.rootIds) && tree.nodes && typeof tree.nodes === 'object'
+        ? shellFor(tree, pageLanguage(state.site, page), siteLanguage(state.site))
+        : tree;
     const trees: Array<[NodeTree | undefined, ShellPart | undefined]> = [
       [shown(shell?.header), 'header'],
       [page, undefined],
@@ -266,7 +276,13 @@ class Checker {
   /** What keeps every page's scripts, whatever the page shows. */
   private siteBlocker(): Blocked | null {
     if (this.site === undefined) {
-      this.site = usesThemeToggle(this.state) ? { static: false, blocker: 'theme-toggle' } : offersSearchTool(this.state) ? { static: false, blocker: 'search-tool' } : sellsOnline(this.state) ? { static: false, blocker: 'cart' } : null;
+      this.site = usesThemeToggle(this.state)
+        ? { static: false, blocker: 'theme-toggle' }
+        : offersSearchTool(this.state)
+          ? { static: false, blocker: 'search-tool' }
+          : sellsOnline(this.state)
+            ? { static: false, blocker: 'cart' }
+            : null;
     }
     return this.site;
   }
@@ -275,15 +291,25 @@ class Checker {
   private addressesTaken(): Set<string> {
     if (!this.taken) {
       const { state } = this;
-      this.taken = new Set([...siteEntries(state).map((e) => entryFile(e.route)), ...liveRedirects(state).map((r) => redirectFile(r.from)), ...archivePages(state).map((a) => archiveFile(a.route))]);
+      this.taken = new Set([
+        ...siteEntries(state).map((e) => entryFile(e.route)),
+        ...liveRedirects(state).map((r) => redirectFile(r.from)),
+        ...archivePages(state).map((a) => archiveFile(a.route))
+      ]);
     }
     return this.taken;
   }
 
   /** The first thing in a tree that needs scripts, from its roots down, with the component it is in. */
-  private tree(tree: NodeTree | undefined, name: string | undefined, rootOff = false, def?: ComponentDefinition): { blocker: StaticHtmlBlocker; name?: string } | null {
+  private tree(
+    tree: NodeTree | undefined,
+    name: string | undefined,
+    rootOff = false,
+    def?: ComponentDefinition
+  ): { blocker: StaticHtmlBlocker; name?: string } | null {
     if (tree === undefined) return null;
-    if (!tree || typeof tree !== 'object' || !Array.isArray(tree.rootIds) || !tree.nodes || typeof tree.nodes !== 'object') return { blocker: 'missing', name };
+    if (!tree || typeof tree !== 'object' || !Array.isArray(tree.rootIds) || !tree.nodes || typeof tree.nodes !== 'object')
+      return { blocker: 'missing', name };
     const nodes = tree.nodes;
     /** The design's root, whose own entrance its placement turned off (`none`): it shows none, whatever the design says. */
     const rootId = rootOff ? tree.rootIds[0] : undefined;
@@ -300,7 +326,8 @@ class Checker {
       return null;
     };
     const visit = (id: unknown, at: string | undefined): { blocker: StaticHtmlBlocker; name?: string } | null => {
-      if (typeof id !== 'string' || !Object.hasOwn(nodes, id) || !nodes[id] || typeof nodes[id] !== 'object') return { blocker: 'missing', name: at };
+      if (typeof id !== 'string' || !Object.hasOwn(nodes, id) || !nodes[id] || typeof nodes[id] !== 'object')
+        return { blocker: 'missing', name: at };
       if (path.has(id)) return { blocker: 'cycle', name: at };
       if (done.has(id)) return done.get(id)!;
       path.add(id);
@@ -349,7 +376,10 @@ class Checker {
           // The design's fallback, shown while a placement gives the slot nothing (what it gives is the placement's).
           return all(slotFallback(n), at);
         case 'instance': {
-          const def = typeof n.definitionId === 'string' && Object.hasOwn(this.state.components, n.definitionId) ? this.state.components[n.definitionId] : undefined;
+          const def =
+            typeof n.definitionId === 'string' && Object.hasOwn(this.state.components, n.definitionId)
+              ? this.state.components[n.definitionId]
+              : undefined;
           if (!def || typeof def !== 'object') return no('missing');
           // A placement goes by its component's name, inside another component by that one's.
           const placed = at ?? defName(def) ?? here;
@@ -361,8 +391,12 @@ class Checker {
           const sources: unknown = n.listSources;
           if (sources !== undefined && sources !== null) {
             if (typeof sources !== 'object' || Array.isArray(sources)) return { blocker: 'unknown', name: placed };
-            for (const source of Object.values(sources)) if (source && typeof source === 'object' && (source as { browse?: unknown }).browse === true) return { blocker: 'filter', name: placed };
-            for (const source of Object.values(sources)) if (source && typeof source === 'object' && readsToday(this.state, (source as { query?: unknown }).query)) return { blocker: 'today', name: placed };
+            for (const source of Object.values(sources))
+              if (source && typeof source === 'object' && (source as { browse?: unknown }).browse === true)
+                return { blocker: 'filter', name: placed };
+            for (const source of Object.values(sources))
+              if (source && typeof source === 'object' && readsToday(this.state, (source as { query?: unknown }).query))
+                return { blocker: 'today', name: placed };
           }
           // What the placement puts in each slot is its own tree's content.
           const slots: unknown = n.slots;
@@ -421,7 +455,11 @@ class Checker {
     }
   }
 
-  private definitionNow(def: ComponentDefinition, name: string | undefined, rootOff: boolean): { blocker: StaticHtmlBlocker; name?: string } | null {
+  private definitionNow(
+    def: ComponentDefinition,
+    name: string | undefined,
+    rootOff: boolean
+  ): { blocker: StaticHtmlBlocker; name?: string } | null {
     if (def.kind === 'code') {
       // A design's file edited and converted is code too: it is called as the design, but what it runs is its own.
       if (typeof def.source === 'string' && checkedCode(def.source)) return null;
@@ -448,7 +486,8 @@ function readsToday(state: ProjectState, query: unknown): boolean {
 }
 
 /** A component's name, for the reason a page keeps its scripts. */
-const defName = (def: ComponentDefinition): string | undefined => (typeof def.name === 'string' && def.name.trim() ? def.name.trim() : undefined);
+const defName = (def: ComponentDefinition): string | undefined =>
+  typeof def.name === 'string' && def.name.trim() ? def.name.trim() : undefined;
 
 /** Whether a page would be served as plain HTML if it asked: or what keeps its scripts, the first found. */
 export function staticHtmlVerdict(state: ProjectState, pageId: string): StaticHtmlVerdict {

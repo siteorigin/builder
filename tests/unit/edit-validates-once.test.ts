@@ -78,7 +78,8 @@ function olderHeader() {
   return s;
 }
 
-const browserTitle = (s: InstanceType<typeof ProjectSession>, seoTitle: string) => s.apply({ operations: [{ type: 'page.update', pageId: s.state.site.homePageId, seoTitle }] }, { label: 'Edit browser title' });
+const browserTitle = (s: InstanceType<typeof ProjectSession>, seoTitle: string) =>
+  s.apply({ operations: [{ type: 'page.update', pageId: s.state.site.homePageId, seoTitle }] }, { label: 'Edit browser title' });
 
 const times = (list: ProjectState[], state: ProjectState) => list.filter((st) => st === state).length;
 
@@ -88,7 +89,10 @@ describe('an edit (#966)', () => {
     try {
       const before = s.state;
       const home = s.state.pages[s.state.site.homePageId];
-      const r = await s.apply({ operations: [{ type: 'page.update', pageId: home.id, seoTitle: 'Checked once' }] }, { label: 'Edit browser title' });
+      const r = await s.apply(
+        { operations: [{ type: 'page.update', pageId: home.id, seoTitle: 'Checked once' }] },
+        { label: 'Edit browser title' }
+      );
       expect(r.ok).toBe(true);
       expect(s.state).not.toBe(before);
       // The save gate has checked the new state; the snapshot adds the advice to it.
@@ -112,7 +116,10 @@ describe('an edit (#966)', () => {
       const owner = { kind: 'page' as const, id: s.state.site.homePageId };
       // A plan whose button goes to a section the page does not have: advice, which never stops the save.
       const plans = [{ id: 'i_0', name: 'Plan', price: '$1', actionLabel: 'Details', actionLink: '#missing' }];
-      const r = await s.apply({ operations: [{ type: 'node.insert', owner, componentId: 'pricing.plans', newNodeId: 'n_plans', props: { plans } }] }, { label: 'Add plans' });
+      const r = await s.apply(
+        { operations: [{ type: 'node.insert', owner, componentId: 'pricing.plans', newNodeId: 'n_plans', props: { plans } }] },
+        { label: 'Add plans' }
+      );
       expect(r.ok).toBe(true);
       const shown = s.diagnostics();
       expect(shown.some((d) => d.code === 'LINK_SECTION_MISSING')).toBe(true);
@@ -152,7 +159,10 @@ describe('an edit (#966)', () => {
   it('works the theme updates out again after a change beyond pages, entries and the site, or while there are some', async () => {
     const s = await opened();
     try {
-      expect((await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }] }, { label: 'Add style' })).ok).toBe(true);
+      expect(
+        (await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }] }, { label: 'Add style' }))
+          .ok
+      ).toBe(true);
       s.themeUpdates();
       expect(times(updated, s.state)).toBe(1);
     } finally {
@@ -197,15 +207,39 @@ describe('the whole check (#966)', () => {
     // Before the section links: a page whose language is not a language code.
     s.pages[home].language = 'not a language';
     // Between the section links and the rest of the advice: a site icon that is not a picture.
-    s.assets.assets.a_doc = { id: 'a_doc', name: 'Price list', kind: 'document', file: 'static/assets/price-list.pdf', mime: 'application/pdf', bytes: 100, hash: 'h', createdAt: '2026-01-01T00:00:00.000Z' } as (typeof s.assets.assets)[string];
+    s.assets.assets.a_doc = {
+      id: 'a_doc',
+      name: 'Price list',
+      kind: 'document',
+      file: 'static/assets/price-list.pdf',
+      mime: 'application/pdf',
+      bytes: 100,
+      hash: 'h',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    } as (typeof s.assets.assets)[string];
     s.site.favicon = 'a_doc';
     // After all of the advice: an image too large for a page.
-    s.assets.assets.a_big = { id: 'a_big', name: 'Huge photo', kind: 'image', file: 'static/assets/huge.png', mime: 'image/png', bytes: 2_000_000, hash: 'h2', createdAt: '2026-01-01T00:00:00.000Z' } as (typeof s.assets.assets)[string];
+    s.assets.assets.a_big = {
+      id: 'a_big',
+      name: 'Huge photo',
+      kind: 'image',
+      file: 'static/assets/huge.png',
+      mime: 'image/png',
+      bytes: 2_000_000,
+      hash: 'h2',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    } as (typeof s.assets.assets)[string];
     // A section link that goes nowhere, and a second Heading 1 on the page (the rest of the advice).
     const plans = [{ id: 'i_0', name: 'Plan', price: '$1', actionLabel: 'Details', actionLink: '#missing' }];
     // The shipped hero is code whose headings the review cannot read, so the page's title is a design of its own
     // whose Heading 1 the review sees, placed twice.
-    const title = projectDesign(s, { componentId: 'order.title', name: 'Page title', properties: { heading: P.str('Heading', 'Order') }, parts: {}, build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h1', prop('heading'))]) }).id;
+    const title = projectDesign(s, {
+      componentId: 'order.title',
+      name: 'Page title',
+      properties: { heading: P.str('Heading', 'Order') },
+      parts: {},
+      build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h1', prop('heading'))])
+    }).id;
     const state = applyOperations(s, [
       { type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'pricing.plans', newNodeId: 'n_plans', props: { plans } },
       { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, definitionId: title },

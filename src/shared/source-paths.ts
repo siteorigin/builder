@@ -68,7 +68,9 @@ const SECRET_RE = /\$\{secret:([A-Za-z][A-Za-z0-9_-]{0,63})\}/g;
  */
 export function secretTemplateProblem(text: string): string | null {
   const bare = text.replace(SECRET_RE, '');
-  return bare.includes('${') ? 'it names a secret in a way that cannot be read: write ${secret:NAME}, where NAME is a letter, then letters, numbers, hyphens and underscores.' : null;
+  return bare.includes('${')
+    ? 'it names a secret in a way that cannot be read: write ${secret:NAME}, where NAME is a letter, then letters, numbers, hyphens and underscores.'
+    : null;
 }
 
 /** The secrets `text` names with `${secret:NAME}`, once each. */

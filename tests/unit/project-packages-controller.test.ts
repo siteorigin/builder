@@ -54,13 +54,17 @@ vi.mock('../../src/main/runtime/manager', async () => {
   const { createHash } = await import('node:crypto');
   const marker = (dir: string) => join(dir, '.siteorigin', 'cache', 'deps.json');
   const read = (dir: string, f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
-  const lockHash = (dir: string) => createHash('sha256').update(read(dir, 'package-lock.json') + read(dir, 'package.json')).digest('hex');
+  const lockHash = (dir: string) =>
+    createHash('sha256')
+      .update(read(dir, 'package-lock.json') + read(dir, 'package.json'))
+      .digest('hex');
   return {
     nativeCheckStuck: () => false,
     npmCliPath: () => 'npm-cli.js',
     projectEnv: () => ({}),
     // Set up while the marker the install leaves is for the package files as they are, as the real check has it.
-    dependenciesReady: async (dir: string) => existsSync(marker(dir)) && JSON.parse(readFileSync(marker(dir), 'utf8')).lockHash === lockHash(dir),
+    dependenciesReady: async (dir: string) =>
+      existsSync(marker(dir)) && JSON.parse(readFileSync(marker(dir), 'utf8')).lockHash === lockHash(dir),
     prepareDependencies: async (dir: string) => {
       npm.installs++;
       npm.duringInstall?.(dir);
@@ -68,7 +72,13 @@ vi.mock('../../src/main/runtime/manager', async () => {
       mkdirSync(join(dir, '.siteorigin', 'cache'), { recursive: true });
       writeFileSync(marker(dir), JSON.stringify({ lockHash: lockHash(dir) }));
     },
-    resolvePackageFiles: async (files: Files & Record<string, unknown>, command: string, options: string[], spec: string, signal?: AbortSignal) => {
+    resolvePackageFiles: async (
+      files: Files & Record<string, unknown>,
+      command: string,
+      options: string[],
+      spec: string,
+      signal?: AbortSignal
+    ) => {
       npm.runs.push({ command, options, spec, files });
       // Stopped, it ends at once (npm's process is killed), held or not.
       if (npm.hold) await Promise.race([npm.hold, new Promise((stop) => signal?.addEventListener('abort', stop))]);
@@ -185,7 +195,12 @@ describe('changing the project’s npm packages (#1480)', () => {
     expect(r).toEqual({ ok: true, message: 'Added “zod” 4.1.0.' });
     // npm was asked for a registry install pinned to the version it gets, from the project's files as they were.
     expect(npm.runs).toHaveLength(1);
-    expect(npm.runs[0]).toMatchObject({ command: 'install', options: ['--save-exact', '--save-prod'], spec: 'zod@4.1.0', files: { 'package.json': before.pkg, 'package-lock.json': before.lock, '.npmrc': null } });
+    expect(npm.runs[0]).toMatchObject({
+      command: 'install',
+      options: ['--save-exact', '--save-prod'],
+      spec: 'zod@4.1.0',
+      files: { 'package.json': before.pkg, 'package-lock.json': before.lock, '.npmrc': null }
+    });
     const expected = addZod({ 'package.json': before.pkg, 'package-lock.json': before.lock });
     expect(read('package.json')).toBe(expected['package.json']);
     expect(read('package-lock.json')).toBe(expected['package-lock.json']);
@@ -197,10 +212,21 @@ describe('changing the project’s npm packages (#1480)', () => {
     const list = await c.projectPackages();
     expect(list.locked).toBeNull();
     expect(list.packages.find((p) => p.name === 'zod')).toMatchObject({ wanted: '4.1.0', section: 'dependencies', tool: false });
-    expect(list.packages.filter((p) => p.tool).map((p) => p.name)).toEqual(['@sveltejs/adapter-node', '@sveltejs/adapter-static', '@sveltejs/kit', '@sveltejs/vite-plugin-svelte', 'rolldown', 'svelte', 'vite']);
+    expect(list.packages.filter((p) => p.tool).map((p) => p.name)).toEqual([
+      '@sveltejs/adapter-node',
+      '@sveltejs/adapter-static',
+      '@sveltejs/kit',
+      '@sveltejs/vite-plugin-svelte',
+      'rolldown',
+      'svelte',
+      'vite'
+    ]);
     // A developer's code may now import it, as saved and as the code editor checks it.
     const source = `<script>\n\timport { z } from 'zod';\n\tconst name = z.string().parse('Hi');\n</script>\n\n<p>{name}</p>\n`;
-    const saved = await c.session!.apply({ operations: [{ type: 'component.createCode', name: 'Greeting', source }] }, { label: 'Create Greeting', codeAllowed: true });
+    const saved = await c.session!.apply(
+      { operations: [{ type: 'component.createCode', name: 'Greeting', source }] },
+      { label: 'Create Greeting', codeAllowed: true }
+    );
     expect(saved).toMatchObject({ ok: true });
   });
 
@@ -263,7 +289,10 @@ describe('changing the project’s npm packages (#1480)', () => {
       npm.hold = new Promise<void>((r) => (release = r));
       // The npm settings were there already: what they say changed, not whether there are any.
       if (file === '.npmrc') writeFileSync(join(dir, '.npmrc'), 'registry=https://registry.npmjs.org/\n');
-      const edited = file === 'package.json' ? read('package.json').replace('"private": true', '"private": true, "description": "mine"') : 'registry=https://registry.example.com/\n';
+      const edited =
+        file === 'package.json'
+          ? read('package.json').replace('"private": true', '"private": true, "description": "mine"')
+          : 'registry=https://registry.example.com/\n';
       const changing = c.changeProjectPackage({ add: 'zod@4.1.0' }, opening);
       await until(() => npm.runs.length === 1);
       writeFileSync(join(dir, file), edited);
@@ -279,7 +308,10 @@ describe('changing the project’s npm packages (#1480)', () => {
     const before = read('package.json');
     // npm settings of the author's own (save=false) leave the files as they were, and npm still succeeds.
     npm.answer = (files) => files;
-    expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({ ok: false, message: 'npm didn’t change the project’s package files for “zod”, so nothing was changed. Check the project’s npm settings (.npmrc).' });
+    expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({
+      ok: false,
+      message: 'npm didn’t change the project’s package files for “zod”, so nothing was changed. Check the project’s npm settings (.npmrc).'
+    });
     npm.answer = addZod;
     let release = () => {};
     npm.hold = new Promise<void>((r) => (release = r));
@@ -294,10 +326,15 @@ describe('changing the project’s npm packages (#1480)', () => {
   it('refuses an update npm settings would move to another part of package.json', async () => {
     const { c, dir, opening, read } = await opened();
     const pkg = JSON.parse(read('package.json'));
-    writeFileSync(join(dir, 'package.json'), `${JSON.stringify({ ...pkg, peerDependencies: { three: '0.170.0' }, peerDependenciesMeta: { three: { optional: true } } }, null, 2)}\n`);
+    writeFileSync(
+      join(dir, 'package.json'),
+      `${JSON.stringify({ ...pkg, peerDependencies: { three: '0.170.0' }, peerDependenciesMeta: { three: { optional: true } } }, null, 2)}\n`
+    );
     // Trusted as the author would trust it on reopening.
     const { createHash } = await import('node:crypto');
-    const config = ['package.json', 'package-lock.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js'].map((f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : ''));
+    const config = ['package.json', 'package-lock.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js'].map((f) =>
+      existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : ''
+    );
     settings.trusted.set(dir, createHash('sha256').update(config.join('\n--\n')).digest('hex'));
     const before = read('package.json');
     // `save-prod` in the author's npm settings: the optional peer becomes a dependency.
@@ -308,9 +345,14 @@ describe('changing the project’s npm packages (#1480)', () => {
       next.dependencies = { three: '0.171.0' };
       return { 'package.json': JSON.stringify(next), 'package-lock.json': files['package-lock.json'] };
     };
-    expect((await c.changeProjectPackage({ add: 'three@latest' }, opening)).message).toMatch(/npm would move “three” to another part of package\.json/);
+    expect((await c.changeProjectPackage({ add: 'three@latest' }, opening)).message).toMatch(
+      /npm would move “three” to another part of package\.json/
+    );
     // Kept optional, it is updated.
-    npm.answer = (files) => ({ 'package.json': files['package.json'].replace('"three": "0.170.0"', '"three": "0.171.0"'), 'package-lock.json': files['package-lock.json'] });
+    npm.answer = (files) => ({
+      'package.json': files['package.json'].replace('"three": "0.170.0"', '"three": "0.171.0"'),
+      'package-lock.json': files['package-lock.json']
+    });
     expect(await c.changeProjectPackage({ add: 'three@latest' }, opening)).toEqual({ ok: true, message: 'Updated “three” 0.171.0.' });
     expect(read('package.json')).toBe(before.replace('"three": "0.170.0"', '"three": "0.171.0"'));
   });
@@ -320,7 +362,10 @@ describe('changing the project’s npm packages (#1480)', () => {
     npm.answer = addZod;
     npm.duringInstall = (d) => writeFileSync(join(d, 'vite.config.js'), 'export default { plugins: [] };\n');
     expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
-    expect(c.snapshot()?.runtime).toMatchObject({ state: 'error', message: expect.stringMatching(/build settings changed outside SiteOrigin Builder/) });
+    expect(c.snapshot()?.runtime).toMatchObject({
+      state: 'error',
+      message: expect.stringMatching(/build settings changed outside SiteOrigin Builder/)
+    });
     expect(existsSync(join(dir, 'vite.config.js'))).toBe(true);
   });
 
@@ -350,9 +395,17 @@ describe('changing the project’s npm packages (#1480)', () => {
     const removing = c.changeProjectPackage({ remove: 'zod' }, opening);
     await until(() => npm.runs.length === 2);
     const source = `<script>\n\timport { z } from 'zod';\n</script>\n\n<p>{String(z)}</p>\n`;
-    expect(await c.session!.apply({ operations: [{ type: 'component.createCode', name: 'Late', source }] }, { label: 'Create Late', codeAllowed: true })).toMatchObject({ ok: true });
+    expect(
+      await c.session!.apply(
+        { operations: [{ type: 'component.createCode', name: 'Late', source }] },
+        { label: 'Create Late', codeAllowed: true }
+      )
+    ).toMatchObject({ ok: true });
     release();
-    expect(await removing).toEqual({ ok: false, message: '“zod” is still imported by the code component “Late”. Remove the import from it first.' });
+    expect(await removing).toEqual({
+      ok: false,
+      message: '“zod” is still imported by the code component “Late”. Remove the import from it first.'
+    });
     expect(JSON.parse(read('package.json')).dependencies).toEqual({ zod: '4.1.0' });
   });
 
@@ -361,13 +414,23 @@ describe('changing the project’s npm packages (#1480)', () => {
     npm.answer = addZod;
     expect((await c.changeProjectPackage({ add: 'zod@4.1.0' }, opening)).ok).toBe(true);
     const source = `<script>\n\timport { z } from 'zod';\n</script>\n\n<p>{String(z)}</p>\n`;
-    expect(await c.session!.apply({ operations: [{ type: 'component.createCode', name: 'Schema', source }] }, { label: 'Create Schema', codeAllowed: true })).toMatchObject({ ok: true });
+    expect(
+      await c.session!.apply(
+        { operations: [{ type: 'component.createCode', name: 'Schema', source }] },
+        { label: 'Create Schema', codeAllowed: true }
+      )
+    ).toMatchObject({ ok: true });
     const r = await c.changeProjectPackage({ remove: 'zod' }, opening);
     expect(r).toEqual({ ok: false, message: '“zod” is still imported by the code component “Schema”. Remove the import from it first.' });
     expect(npm.runs).toHaveLength(1);
     // Its import gone, it goes.
     const def = Object.values(c.session!.state.components).find((d) => d.name === 'Schema')!;
-    expect(await c.session!.apply({ operations: [{ type: 'component.updateSource', definitionId: def.id, source: '<p>Plain</p>\n' }] }, { label: 'Edit Schema', codeAllowed: true })).toMatchObject({ ok: true });
+    expect(
+      await c.session!.apply(
+        { operations: [{ type: 'component.updateSource', definitionId: def.id, source: '<p>Plain</p>\n' }] },
+        { label: 'Edit Schema', codeAllowed: true }
+      )
+    ).toMatchObject({ ok: true });
     npm.answer = (files) => {
       const pkg = JSON.parse(files['package.json']);
       delete pkg.dependencies;
@@ -392,12 +455,18 @@ describe('changing the project’s npm packages (#1480)', () => {
     expect(npm.aborted).toBe(1);
     release();
     expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before);
-    expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({ ok: false, message: 'The project was closed before its packages could be changed.' });
+    expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({
+      ok: false,
+      message: 'The project was closed before its packages could be changed.'
+    });
     // Opened again, it is another opening: a change asked in the one before changes nothing.
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await until(() => c.snapshot()?.runtime.state === 'ready');
     expect(c.snapshot()!.workspaceKey).not.toBe(opening);
-    expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({ ok: false, message: 'The project was closed before its packages could be changed.' });
+    expect(await c.changeProjectPackage({ add: 'zod' }, opening)).toEqual({
+      ok: false,
+      message: 'The project was closed before its packages could be changed.'
+    });
     expect(npm.runs).toHaveLength(1);
   });
 });
@@ -408,7 +477,12 @@ const addVitest = (files: Files): Files => {
   pkg.devDependencies = { ...pkg.devDependencies, vitest: '5.1.1' };
   const lock = JSON.parse(files['package-lock.json']);
   lock.packages[''].devDependencies = { ...lock.packages[''].devDependencies, vitest: '5.1.1' };
-  lock.packages['node_modules/vitest'] = { version: '5.1.1', resolved: 'https://registry.npmjs.org/vitest/-/vitest-5.1.1.tgz', dev: true, license: 'MIT' };
+  lock.packages['node_modules/vitest'] = {
+    version: '5.1.1',
+    resolved: 'https://registry.npmjs.org/vitest/-/vitest-5.1.1.tgz',
+    dev: true,
+    license: 'MIT'
+  };
   return { 'package.json': `${JSON.stringify(pkg, null, '\t')}\n`, 'package-lock.json': `${JSON.stringify(lock, null, '\t')}\n` };
 };
 
@@ -436,7 +510,12 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     await until(() => npm.runs.length === 1);
     // The file is made, and npm works Vitest in, pinned, as a dev dependency, with the script that runs it.
     expect(existsSync(join(dir, 'src/lib/helpers.test.ts'))).toBe(true);
-    expect(npm.runs[0]).toMatchObject({ command: 'install', options: ['--save-exact', '--save-dev'], spec: 'vitest@5.1.1', files: { 'package-lock.json': before.lock } });
+    expect(npm.runs[0]).toMatchObject({
+      command: 'install',
+      options: ['--save-exact', '--save-dev'],
+      spec: 'vitest@5.1.1',
+      files: { 'package-lock.json': before.lock }
+    });
     const asked = JSON.parse(npm.runs[0].files['package.json'] as string);
     expect(asked.scripts).toEqual({ ...JSON.parse(before.pkg).scripts, test: 'vitest run' });
     expect((npm.runs[0].files['package.json'] as string).startsWith('{\n\t"name"')).toBe(true);
@@ -469,11 +548,19 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     mkdirSync(join(dir, 'tests'), { recursive: true });
     writeFileSync(join(dir, 'tests', 'hello.spec.ts'), "import { expect, it } from 'vitest';\nit('adds', () => expect(1 + 1).toBe(2));\n");
     npm.answer = addVitest;
-    c.projectTestRunner = async (opts) => (opts.onOutput(['✓ tests/hello.spec.ts (1 test)']), { status: 'passed', exitCode: 0, summary: 'The tests passed.' });
+    c.projectTestRunner = async (opts) => (
+      opts.onOutput(['✓ tests/hello.spec.ts (1 test)']),
+      { status: 'passed', exitCode: 0, summary: 'The tests passed.' }
+    );
     const started = await c.runProjectCheck(opening, 'test');
     const run = await testRun(c, opening, started.ok ? started.run.runId : '');
     expect(run).toMatchObject({ status: 'passed' });
-    expect(run.lines).toEqual(['Setting up Vitest to run the project’s tests…', 'Added Vitest 5.1.1 and the test script "vitest run" to package.json.', '', '✓ tests/hello.spec.ts (1 test)']);
+    expect(run.lines).toEqual([
+      'Setting up Vitest to run the project’s tests…',
+      'Added Vitest 5.1.1 and the test script "vitest run" to package.json.',
+      '',
+      '✓ tests/hello.spec.ts (1 test)'
+    ]);
     expect(npm.runs).toHaveLength(1);
     expect(JSON.parse(read('package.json')).scripts.test).toBe('vitest run');
   });
@@ -481,7 +568,10 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
   it('installs nothing for a project with no test, one with a test script of its own, or one with a Vitest of its own', async () => {
     const plain = await opened();
     const started = await plain.c.runProjectCheck(plain.opening, 'test');
-    expect(await testRun(plain.c, plain.opening, started.ok ? started.run.runId : '')).toMatchObject({ status: 'not-started', summary: expect.stringMatching(/^No test files were found/) });
+    expect(await testRun(plain.c, plain.opening, started.ok ? started.run.runId : '')).toMatchObject({
+      status: 'not-started',
+      summary: expect.stringMatching(/^No test files were found/)
+    });
     // A file that is not a test brings nothing.
     expect(await plain.c.createCodeFile(plain.opening, 'src/lib/helpers.ts')).toEqual({ ok: true, path: 'src/lib/helpers.ts' });
     await plain.c.close();
@@ -509,7 +599,11 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     const before = { pkg: read('package.json'), lock: read('package-lock.json') };
     npm.fail = Object.assign(new Error('Installing dependencies failed (exit 1). npm error network'), { code: 'ENOTFOUND' });
     const made = await c.createCodeFile(opening, 'src/lib/helpers.test.ts');
-    expect(made).toMatchObject({ ok: true, path: 'src/lib/helpers.test.ts', warning: expect.stringContaining('The npm registry couldn’t be reached (ENOTFOUND)') });
+    expect(made).toMatchObject({
+      ok: true,
+      path: 'src/lib/helpers.test.ts',
+      warning: expect.stringContaining('The npm registry couldn’t be reached (ENOTFOUND)')
+    });
     expect(existsSync(join(dir, 'src/lib/helpers.test.ts'))).toBe(true);
     expect(read('package.json')).toBe(before.pkg);
     expect(read('package-lock.json')).toBe(before.lock);
@@ -529,7 +623,10 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     const runId = started.ok ? started.run.runId : '';
     await until(() => npm.runs.length === 1);
     // While npm works, the run says what it is doing.
-    expect((await c.projectChecks(opening)).find((r) => r.runId === runId)).toMatchObject({ status: 'running', lines: ['Setting up Vitest to run the project’s tests…'] });
+    expect((await c.projectChecks(opening)).find((r) => r.runId === runId)).toMatchObject({
+      status: 'running',
+      lines: ['Setting up Vitest to run the project’s tests…']
+    });
     await c.stopProjectCheck(opening, runId);
     expect(await testRun(c, opening, runId)).toMatchObject({ status: 'cancelled' });
     expect(npm.aborted).toBe(1);
@@ -554,7 +651,11 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     npm.answer = addVitest;
     npm.installFails = true;
     const made = await c.createCodeFile(opening, 'src/lib/helpers.test.ts');
-    expect(made).toMatchObject({ ok: true, path: 'src/lib/helpers.test.ts', warning: expect.stringContaining('the website tools couldn’t be set up for it yet') });
+    expect(made).toMatchObject({
+      ok: true,
+      path: 'src/lib/helpers.test.ts',
+      warning: expect.stringContaining('the website tools couldn’t be set up for it yet')
+    });
     // The package files changed as npm worked them out: the tools are set up for them once the download can be made.
     expect(JSON.parse(read('package.json')).devDependencies.vitest).toBe('5.1.1');
     // A test found outside the app in a project in the same state: the run says why it can't start.
@@ -562,7 +663,10 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     let runs = 0;
     other.c.projectTestRunner = async () => (runs++, { status: 'passed', exitCode: 0, summary: '' });
     const started = await other.c.runProjectCheck(other.opening, 'test');
-    expect(await testRun(other.c, other.opening, started.ok ? started.run.runId : '')).toMatchObject({ status: 'not-started', summary: expect.stringContaining('the website tools couldn’t be set up for it yet') });
+    expect(await testRun(other.c, other.opening, started.ok ? started.run.runId : '')).toMatchObject({
+      status: 'not-started',
+      summary: expect.stringContaining('the website tools couldn’t be set up for it yet')
+    });
     expect(runs).toBe(0);
     expect(existsSync(join(dir, 'src/lib/helpers.test.ts'))).toBe(true);
   });

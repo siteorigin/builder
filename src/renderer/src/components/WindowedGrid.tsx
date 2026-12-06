@@ -1,4 +1,14 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+  type Ref,
+  type RefObject
+} from 'react';
 import { flushSync } from 'react-dom';
 
 /**
@@ -64,11 +74,22 @@ function readLayout(grid: HTMLElement, scroller: HTMLElement): Layout | null {
   if (!grid.isConnected || !scroller.clientHeight || !grid.clientWidth) return null;
   const cs = getComputedStyle(grid);
   // Once laid out, the columns are told as one length each ("80px 80px 80px").
-  const tracks = cs.gridTemplateColumns.trim().split(/\s+/).filter((t) => /^[\d.]+px$/.test(t));
+  const tracks = cs.gridTemplateColumns
+    .trim()
+    .split(/\s+/)
+    .filter((t) => /^[\d.]+px$/.test(t));
   const cols = Math.max(1, tracks.length);
   const gap = parseFloat(cs.rowGap) || 0;
   const pad = parseFloat(cs.paddingTop) || 0;
-  const top = scroller === grid ? pad : grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop + scroller.scrollTop + grid.clientTop + pad;
+  const top =
+    scroller === grid
+      ? pad
+      : grid.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top -
+        scroller.clientTop +
+        scroller.scrollTop +
+        grid.clientTop +
+        pad;
   return { cols, gap, top, viewTop: scroller.scrollTop, viewBottom: scroller.scrollTop + scroller.clientHeight, width: grid.clientWidth };
 }
 
@@ -92,7 +113,12 @@ interface Win {
 const sameRanges = (a: Win['ranges'], b: Win['ranges']) => a.length === b.length && a.every((r, i) => r[0] === b[i][0] && r[1] === b[i][1]);
 
 /** `ranges` with the rows of the tiles kept, sorted and merged. */
-function withKept(ranges: ReadonlyArray<[number, number]>, keep: ReadonlyArray<number | null | undefined>, cols: number, count: number): Array<[number, number]> {
+function withKept(
+  ranges: ReadonlyArray<[number, number]>,
+  keep: ReadonlyArray<number | null | undefined>,
+  cols: number,
+  count: number
+): Array<[number, number]> {
   const all = ranges.map((r): [number, number] => [r[0], r[1]]);
   for (const i of keep) if (typeof i === 'number' && i >= 0 && i < count) all.push([Math.floor(i / cols), Math.floor(i / cols) + 1]);
   all.sort((x, y) => x[0] - y[0]);
@@ -106,7 +132,12 @@ function withKept(ranges: ReadonlyArray<[number, number]>, keep: ReadonlyArray<n
 }
 
 /** The rows in and around the view (half a view each side, a row at least), and the rows of the tiles kept. */
-export function windowFor(l: Layout, count: number, m: GridMeasures, keep: ReadonlyArray<number | null | undefined>): Array<[number, number]> {
+export function windowFor(
+  l: Layout,
+  count: number,
+  m: GridMeasures,
+  keep: ReadonlyArray<number | null | undefined>
+): Array<[number, number]> {
   const rows = Math.ceil(count / l.cols);
   if (!rows) return [];
   const tops = rowTops(rows, l.gap, m);
@@ -244,7 +275,8 @@ export function WindowedGrid({ count, tile, scroller, keep = [], measures, layou
     let end = 0;
     const spacer = (to: number) => {
       const h = tops[to] - tops[end] - win.gap;
-      if (h > 0) out.push(<div key={`gap-${end}-${to}`} {...{ [GAP_ATTR]: '' }} aria-hidden="true" style={{ gridColumn: '1 / -1', height: h }} />);
+      if (h > 0)
+        out.push(<div key={`gap-${end}-${to}`} {...{ [GAP_ATTR]: '' }} aria-hidden="true" style={{ gridColumn: '1 / -1', height: h }} />);
     };
     // The tiles kept are drawn in this render, wherever the list put them: one the focus is on never leaves the page,
     // even for the render that first shows a list in which it has moved.

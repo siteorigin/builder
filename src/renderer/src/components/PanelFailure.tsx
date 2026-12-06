@@ -89,7 +89,17 @@ export class PanelFailure extends Component<Props, State> {
   }
 }
 
-function PanelFailureView({ title, detail, heading, retry }: { title: string; detail?: string; heading: RefObject<HTMLHeadingElement | null>; retry: () => void }) {
+function PanelFailureView({
+  title,
+  detail,
+  heading,
+  retry
+}: {
+  title: string;
+  detail?: string;
+  heading: RefObject<HTMLHeadingElement | null>;
+  retry: () => void;
+}) {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (copied === 'idle') return;

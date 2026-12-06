@@ -40,17 +40,17 @@ const ENTRY = [
   "const root = createRoot(document.getElementById('root'));",
   // The Make unique dialog, opened as the Inspector opens it.
   "function Modals() { const m = useStore((s) => s.modal); return m?.kind === 'make-unique' ? h(MakeUniqueModal, m) : null; }",
-  "window.view = () => { const s = useStore.getState(); const d = s.definitionMode && s.snapshot.state.components[s.definitionMode.definitionId]; return { modal: s.modal, definitionMode: s.definitionMode, selection: s.selection, rightTab: s.rightTab, copy: d ? { name: d.name, root: d.tree?.rootIds[0] } : null }; };",
+  'window.view = () => { const s = useStore.getState(); const d = s.definitionMode && s.snapshot.state.components[s.definitionMode.definitionId]; return { modal: s.modal, definitionMode: s.definitionMode, selection: s.selection, rightTab: s.rightTab, copy: d ? { name: d.name, root: d.tree?.rootIds[0] } : null }; };',
   // An edit as the editor sees it: the project that changed arrives first, with the view kept to what it still has
   // (App.tsx, project:changed), and then the answer.
   // `window.delivery` turns the two around, or holds the answer back until `window.answer()`.
   'window.engineApply = async ({ operations }) => {',
-  "  const r = applyOperations(useStore.getState().snapshot.state, operations);",
-  "  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };",
+  '  const r = applyOperations(useStore.getState().snapshot.state, operations);',
+  '  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };',
   "  if (window.delivery === 'reply-first') setTimeout(publish, 50);",
-  "  else publish();",
+  '  else publish();',
   "  if (window.delivery === 'held') await new Promise((done) => { window.answer = done; });",
-  "  return { ok: true, revision: 2, results: r.results };",
+  '  return { ok: true, revision: 2, results: r.results };',
   '};',
   'window.select = (selection) => flushSync(() => useStore.setState({ selection }));',
   'window.pickSlot = (slotTarget) => flushSync(() => useStore.setState({ slotTarget }));',
@@ -58,7 +58,7 @@ const ENTRY = [
   // A later change arriving before the answer does, as an Undo can.
   'window.change = (operations) => { const s = useStore.getState(); const r = applyOperations(s.snapshot.state, operations); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 3, state: r.state }, ...keepViewValid(r.state, s) })); };',
   'window.selection = () => useStore.getState().selection;',
-  "window.readOnly = () => flushSync(() => useStore.setState((st) => ({ snapshot: { ...st.snapshot, readOnly: true } })));",
+  'window.readOnly = () => flushSync(() => useStore.setState((st) => ({ snapshot: { ...st.snapshot, readOnly: true } })));',
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection: null, leftTab: 'posts', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', null, h('div', { id: 'dock-panel-inspect' }, h(Inspector)), h(Modals))));",
@@ -78,13 +78,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-component-reach',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -141,7 +146,10 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -153,27 +161,56 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
 
   type Editor = { show: (s: unknown, p: unknown) => void; change: (ops: unknown) => void };
   const aboutRef = { owner: { kind: 'page', id: about }, instancePath: [], nodeId: placed };
-  const show = (st: ProjectState, patch: Record<string, unknown> = {}) => page.evaluate(([state, p]) => (globalThis as unknown as Editor).show(state, p), [st, { leftTab: null, pageId: about, selection: aboutRef, ...patch }] as const);
+  const show = (st: ProjectState, patch: Record<string, unknown> = {}) =>
+    page.evaluate(([state, p]) => (globalThis as unknown as Editor).show(state, p), [
+      st,
+      { leftTab: null, pageId: about, selection: aboutRef, ...patch }
+    ] as const);
   const scope = () => page.locator('#dock-panel-inspect .insp-head .insp-scope > .grow').first().textContent();
-  const contentNote = () => page.locator('#dock-panel-inspect .section').filter({ has: page.locator('.section-head', { hasText: /^Content/ }) }).locator('.section-body .insp-note').first().textContent();
+  const contentNote = () =>
+    page
+      .locator('#dock-panel-inspect .section')
+      .filter({ has: page.locator('.section-head', { hasText: /^Content/ }) })
+      .locator('.section-body .insp-note')
+      .first()
+      .textContent();
 
   it('says at the top where its design is used, and that settings here are this page’s alone', async () => {
     await show(s);
-    await expect.poll(scope).toBe('Shared component. Used on 3 pages: Home, About and Contact. Edit everywhere changes every one. Settings here are only on the About page.');
+    await expect
+      .poll(scope)
+      .toBe(
+        'Shared component. Used on 3 pages: Home, About and Contact. Edit everywhere changes every one. Settings here are only on the About page.'
+      );
   });
 
   it('follows the placements as they go, back to page-only once About holds the last one', async () => {
     await show(s);
-    const onPage = (id: string) => Object.values(s.pages[id].nodes).find((n) => n.kind === 'instance' && n.definitionId === definitionId)!.id;
-    await page.evaluate((ops) => (globalThis as unknown as Editor).change(ops), [{ type: 'node.remove', owner: { kind: 'page', id: contact }, nodeId: onPage(contact) }]);
-    await expect.poll(scope).toBe('Shared component. Used on 2 pages: Home and About. Edit everywhere changes every one. Settings here are only on the About page.');
-    await page.evaluate((ops) => (globalThis as unknown as Editor).change(ops), [{ type: 'node.remove', owner: { kind: 'page', id: s.site.homePageId }, nodeId: onPage(s.site.homePageId) }]);
+    const onPage = (id: string) =>
+      Object.values(s.pages[id].nodes).find((n) => n.kind === 'instance' && n.definitionId === definitionId)!.id;
+    await page.evaluate(
+      (ops) => (globalThis as unknown as Editor).change(ops),
+      [{ type: 'node.remove', owner: { kind: 'page', id: contact }, nodeId: onPage(contact) }]
+    );
+    await expect
+      .poll(scope)
+      .toBe(
+        'Shared component. Used on 2 pages: Home and About. Edit everywhere changes every one. Settings here are only on the About page.'
+      );
+    await page.evaluate(
+      (ops) => (globalThis as unknown as Editor).change(ops),
+      [{ type: 'node.remove', owner: { kind: 'page', id: s.site.homePageId }, nodeId: onPage(s.site.homePageId) }]
+    );
     await expect.poll(scope).toBe('Only on the About page');
   });
 
   it('points an empty Content at Edit everywhere and Make unique, not at Insert', async () => {
     await show(s);
-    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears, or Make unique… to change a copy for this placement alone.');
+    await expect
+      .poll(contentNote)
+      .toBe(
+        'This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears, or Make unique… to change a copy for this placement alone.'
+      );
     // The note's two actions are buttons beside it, no hunt through More actions (#3106).
     await expect.poll(() => page.getByRole('button', { name: 'Edit everywhere…' }).count()).toBeGreaterThan(0);
     expect(await page.getByText(/from Insert/).count()).toBe(0);
@@ -181,7 +218,8 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
 
   it('offers only to edit the design once this is its only placement (#3166)', async () => {
     await show(s);
-    const onPage = (id: string) => Object.values(s.pages[id].nodes).find((n) => n.kind === 'instance' && n.definitionId === definitionId)!.id;
+    const onPage = (id: string) =>
+      Object.values(s.pages[id].nodes).find((n) => n.kind === 'instance' && n.definitionId === definitionId)!.id;
     await page.evaluate(
       (ops) => (globalThis as unknown as Editor).change(ops),
       [
@@ -189,14 +227,25 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
         { type: 'node.remove', owner: { kind: 'page', id: s.site.homePageId }, nodeId: onPage(s.site.homePageId) }
       ]
     );
-    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change its design.');
+    await expect
+      .poll(contentNote)
+      .toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change its design.');
     // Nor a Make unique button beside the note (#3106).
-    const content = page.locator('#dock-panel-inspect .section').filter({ has: page.locator('.section-head', { hasText: /^Content/ }) }).locator('.section-body');
+    const content = page
+      .locator('#dock-panel-inspect .section')
+      .filter({ has: page.locator('.section-head', { hasText: /^Content/ }) })
+      .locator('.section-body');
     expect(await content.getByRole('button', { name: 'Edit everywhere…' }).count()).toBe(1);
     expect(await content.getByRole('button', { name: 'Make unique…' }).count()).toBe(0);
   });
 
-  type View = { modal: unknown; definitionMode: { definitionId: string; returnPageId: string } | null; selection: { owner: unknown; instancePath: string[]; nodeId: string } | null; rightTab: string; copy: { name: string; root: string } | null };
+  type View = {
+    modal: unknown;
+    definitionMode: { definitionId: string; returnPageId: string } | null;
+    selection: { owner: unknown; instancePath: string[]; nodeId: string } | null;
+    rightTab: string;
+    copy: { name: string; root: string } | null;
+  };
   const view = () => page.evaluate(() => (globalThis as unknown as { view: () => View }).view());
   const makeUnique = async (delivery?: string) => {
     await show(s, { modal: { kind: 'make-unique', owner: { kind: 'page', id: about }, nodeId: placed, definitionId } });
@@ -228,10 +277,9 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
     await makeUnique('held');
     await page.waitForFunction(() => typeof (globalThis as unknown as { answer?: unknown }).answer === 'function');
     // An Undo arriving first: the placement shows the original again.
-    await page.evaluate(
-      ([ops]) => (globalThis as unknown as Editor).change(ops),
-      [[{ type: 'instance.swapComponent', owner: { kind: 'page', id: about }, nodeId: placed, definitionId }]] as const
-    );
+    await page.evaluate(([ops]) => (globalThis as unknown as Editor).change(ops), [
+      [{ type: 'instance.swapComponent', owner: { kind: 'page', id: about }, nodeId: placed, definitionId }]
+    ] as const);
     await page.evaluate(() => (globalThis as unknown as { answer: () => void }).answer());
     await expect.poll(async () => (await view()).modal).toBeNull();
     expect((await view()).definitionMode).toBeNull();

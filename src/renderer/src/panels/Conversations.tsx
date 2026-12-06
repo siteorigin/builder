@@ -50,7 +50,17 @@ const missingFile = (message: string) => /ENOENT|no such file/i.test(message);
  * Newest first, under the day each was last added to, as History lists its changes. The list is one Tab stop: the
  * arrow keys move between rows (Up and Down, keeping the action) and along a row's actions (Left and Right).
  */
-export function ConversationsModal({ list, opening, onOpened, onClose }: { list: ConversationSummary[]; opening: string; onOpened: (c: Conversation) => void; onClose: () => void }) {
+export function ConversationsModal({
+  list,
+  opening,
+  onOpened,
+  onClose
+}: {
+  list: ConversationSummary[];
+  opening: string;
+  onOpened: (c: Conversation) => void;
+  onClose: () => void;
+}) {
   const [items, setItems] = useState(list);
   const [query, setQuery] = useState('');
   // The conversation being renamed, the name typed so far, and the name it started from.
@@ -116,10 +126,16 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
   }, [rows]);
 
   // The Tab stop stays on a row that is listed: the one last used, else the open conversation, else the first.
-  const tabStop = rows.some((r) => r.c.id === stop?.id) ? stop! : { id: rows.find((r) => r.c.id === openId)?.c.id ?? rows[0]?.c.id, col: 'open' as Col };
+  const tabStop = rows.some((r) => r.c.id === stop?.id)
+    ? stop!
+    : { id: rows.find((r) => r.c.id === openId)?.c.id ?? rows[0]?.c.id, col: 'open' as Col };
 
   // How many there are, said once typing pauses rather than on every key.
-  const count = searching ? (rows.length ? `Showing ${rows.length} of ${plural(items.length, 'conversation', 'conversations')}` : '') : plural(items.length, 'conversation', 'conversations');
+  const count = searching
+    ? rows.length
+      ? `Showing ${rows.length} of ${plural(items.length, 'conversation', 'conversations')}`
+      : ''
+    : plural(items.length, 'conversation', 'conversations');
   const spoken = searching && !rows.length ? `No conversation has “${query.trim()}” in its name, requests, replies or changes.` : count;
   const [said, setSaid] = useState(spoken);
   useEffect(() => {
@@ -135,12 +151,21 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
       target?.focus();
     });
   /** Back to a row's Rename button once its name field has gone; the search field when a search no longer shows it. */
-  const focusRename = (id: string) => requestAnimationFrame(() => (listRef.current?.querySelector<HTMLButtonElement>(`[data-rename="${CSS.escape(id)}"]`) ?? searchRef.current)?.focus());
+  const focusRename = (id: string) =>
+    requestAnimationFrame(() =>
+      (listRef.current?.querySelector<HTMLButtonElement>(`[data-rename="${CSS.escape(id)}"]`) ?? searchRef.current)?.focus()
+    );
 
   /** Back into a row's name field, after a rename that failed: the name typed is kept. */
-  const focusField = (id: string) => requestAnimationFrame(() => listRef.current?.querySelector<HTMLInputElement>(`li[data-conversation-id="${CSS.escape(id)}"] .conversation-rename input`)?.focus());
+  const focusField = (id: string) =>
+    requestAnimationFrame(() =>
+      listRef.current?.querySelector<HTMLInputElement>(`li[data-conversation-id="${CSS.escape(id)}"] .conversation-rename input`)?.focus()
+    );
   /** Back to a row's Delete button, after a delete that failed. */
-  const focusDelete = (id: string) => requestAnimationFrame(() => listRef.current?.querySelector<HTMLButtonElement>(`li[data-conversation-id="${CSS.escape(id)}"] .conversation-delete`)?.focus());
+  const focusDelete = (id: string) =>
+    requestAnimationFrame(() =>
+      listRef.current?.querySelector<HTMLButtonElement>(`li[data-conversation-id="${CSS.escape(id)}"] .conversation-delete`)?.focus()
+    );
   /** A conversation whose file has gone can't be opened, named or deleted from here: it leaves the list, and says so. */
   const gone = (c: ConversationSummary, what: string) => {
     const index = rows.findIndex((row) => row.c.id === c.id);
@@ -218,7 +243,11 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
     if (busy || editBlocked) return;
     const s = getState();
     // A follow-up queued in it (#1998) is unsent too.
-    const unsent = !!draftFor(s.chatDrafts, c.id).trim() || imagesFor(s.chatImages, c.id).length > 0 || textFilesFor(s.chatTextFiles, c.id).length > 0 || !!queuedFor(s.chatQueue, c.id);
+    const unsent =
+      !!draftFor(s.chatDrafts, c.id).trim() ||
+      imagesFor(s.chatImages, c.id).length > 0 ||
+      textFilesFor(s.chatTextFiles, c.id).length > 0 ||
+      !!queuedFor(s.chatQueue, c.id);
     const first = c.prompts[0];
     const yes = await confirmDialog({
       title: 'Delete this conversation?',
@@ -227,7 +256,9 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
       subjectNote: `${plural(c.prompts.length, 'request', 'requests')}, last active ${activityPhrase(c.updatedAt)}`,
       details: [
         // Two threads can share a title: what it starts with says which one this is.
-        ...(first && quoted(first) !== c.title && !cutFromRequest(c) ? [{ kind: 'note' as const, text: `It starts “${quoted(first)}”` }] : []),
+        ...(first && quoted(first) !== c.title && !cutFromRequest(c)
+          ? [{ kind: 'note' as const, text: `It starts “${quoted(first)}”` }]
+          : []),
         ...(unsent ? [{ kind: 'lose' as const, text: 'The message you haven’t sent in it goes too.' }] : []),
         { kind: 'keep' as const, text: 'Changes the AI made to your site stay, and you can still undo them.' },
         { kind: 'final' as const, text: 'A deleted conversation can’t be brought back.' }
@@ -294,7 +325,9 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
     if (!li || !listRef.current) return;
     // A row being renamed has no actions to land on: the keys pass over it.
     const actions = (row: HTMLLIElement) => [...row.querySelectorAll<HTMLButtonElement>('button[data-col]')];
-    const rowEls = [...listRef.current.querySelectorAll<HTMLLIElement>('li[data-conversation-id]')].filter((row) => row === li || actions(row).length);
+    const rowEls = [...listRef.current.querySelectorAll<HTMLLIElement>('li[data-conversation-id]')].filter(
+      (row) => row === li || actions(row).length
+    );
     const here = actions(li);
     const col = from.dataset.col as Col | undefined;
     const at = rowEls.indexOf(li);
@@ -340,236 +373,268 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
       }
     >
       <div className="conversation-body" onKeyDown={bodyKeys}>
-      <label className="conversation-search">
-        <Search aria-hidden="true" />
-        <input
-          ref={searchRef}
-          className="input"
-          type="search"
-          aria-label="Find a conversation"
-          placeholder="Find by name, request, reply or change"
-          data-autofocus
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            // Down goes into the list, to its Tab stop (the first row's Open when that row is being renamed).
-            if (e.key === 'ArrowDown' && !isImeComposing(e) && listRef.current) {
-              const target = listRef.current.querySelector<HTMLButtonElement>('button[data-col][tabindex="0"]') ?? listRef.current.querySelector<HTMLButtonElement>('button[data-col]');
-              if (target) (e.preventDefault(), target.focus());
-            }
-          }}
+        <label className="conversation-search">
+          <Search aria-hidden="true" />
+          <input
+            ref={searchRef}
+            className="input"
+            type="search"
+            aria-label="Find a conversation"
+            placeholder="Find by name, request, reply or change"
+            data-autofocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Down goes into the list, to its Tab stop (the first row's Open when that row is being renamed).
+              if (e.key === 'ArrowDown' && !isImeComposing(e) && listRef.current) {
+                const target =
+                  listRef.current.querySelector<HTMLButtonElement>('button[data-col][tabindex="0"]') ??
+                  listRef.current.querySelector<HTMLButtonElement>('button[data-col]');
+                if (target) (e.preventDefault(), target.focus());
+              }
+            }}
+          />
+        </label>
+        {/* Each hold is said as it comes and goes: the AI's often while the manager is open, read-only rarely. */}
+        <BlockedStatus
+          block={readOnly ? { kind: 'read-only', text: readOnly } : null}
+          lifted="You can rename or delete a conversation now."
         />
-      </label>
-      {/* Each hold is said as it comes and goes: the AI's often while the manager is open, read-only rarely. */}
-      <BlockedStatus block={readOnly ? { kind: 'read-only', text: readOnly } : null} lifted="You can rename or delete a conversation now." />
-      <BlockedStatus block={aiHolds ? { kind: 'ai', text: aiRunning(runStatus, 'rename or delete a conversation') } : null} lifted="You can rename or delete a conversation now." />
-      {readOnly && (
-        <BlockedNote block={{ kind: 'read-only', text: readOnly }} id={readOnlyNote} live={false} />
-      )}
-      {aiHolds && <BlockedNote block={{ kind: 'ai', text: aiRunning(runStatus, 'rename or delete a conversation') }} id={runningNote} live={false} />}
-      {error && (
-        <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
-          {error}
-        </HistoryNote>
-      )}
-      {rows.length === 0 ? (
-        <div className="empty-insp conversation-empty">
-          {items.length ? (
-            <>
-              <SearchX aria-hidden="true" />
-              <span>No conversation has “{query.trim()}” in its name, requests, replies or changes.</span>
-              <button type="button" className="link-btn" onClick={clearSearch}>
-                Clear search
-              </button>
-            </>
-          ) : (
-            <>
-              <MessagesSquare aria-hidden="true" />
-              <span>No saved conversations.</span>
-            </>
-          )}
-        </div>
-      ) : (
-        <div ref={listRef} className="conversation-days" role="group" aria-label="Conversations" aria-describedby={`${ids}-keys`} onKeyDown={listKeys}>
-          <span id={`${ids}-keys`} className="sr-only">
-            Arrow keys move between conversations, and along a conversation’s Open, Rename and Delete.
-          </span>
-          {days.map((day) => (
-            <section key={day.key} className="history-day" aria-labelledby={`${ids}-day-${day.key}`}>
-              <h3 className="history-day-head" id={`${ids}-day-${day.key}`}>
-                {day.name}
-              </h3>
-              <ul className="history-list conversation-list">
-                {day.rows.map(({ c, match, index }) => {
-                  const editing = renaming?.id === c.id;
-                  const current = c.id === openId;
-                  const first = c.prompts[0] ?? '';
-                  // A search's match when it is in a request, reply or change; otherwise the first request, when the title doesn't
-                  // already say all of it. A title cut from that request gives way to the request itself.
-                  const shown = match && match.in !== 'title' ? matchExcerpt(match) : null;
-                  const shownKind = match?.in === 'reply' ? 'Reply' : match?.in === 'change' ? 'Change' : null;
-                  const titleHit = match?.in === 'title' ? match : null;
-                  const cutFrom = !shown && cutFromRequest(c);
-                  const name = shownTitle(c);
-                  const titleText = cutFrom && (!titleHit || flat(first).slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end)) ? flat(first) : c.title;
-                  // While it is renamed, the whole request stays in sight to name it by.
-                  const showFirst = !shown && first && flat(first) !== c.title && (editing || titleText === c.title);
-                  // The row's controls are described by what tells it apart: its request and when it was last used.
-                  const about = `${ids}-${index}`;
-                  const errorId = `${ids}-${index}-error`;
-                  const tab = (col: Col) => (tabStop.id === c.id && tabStop.col === col ? 0 : -1);
-                  const focused = (col: Col) => () => setStop({ id: c.id, col });
-                  // A blocked action is described by the note that says why, as well as by its row.
-                  const describedBy = (note: string | null) => (note ? `${about} ${note}` : about);
-                  const editNote = readOnly ? readOnlyNote : running ? runningNote : null;
-                  return (
-                    <li key={c.id} aria-current={current ? 'true' : undefined} data-conversation-id={c.id} className={editing ? 'renaming' : undefined}>
-                      <span className="grow conversation-text">
-                        {editing ? (
-                          <>
-                            <form id={`${ids}-${index}-form`} className="conversation-rename" onSubmit={(e) => void rename(e)}>
-                              <input
-                                className="input"
-                                aria-label={`Name for “${name}”`}
-                                aria-invalid={tooLong || undefined}
-                                aria-describedby={tooLong ? errorId : undefined}
-                                autoFocus
-                                value={renaming.text}
-                                disabled={busy?.id === c.id}
-                                onChange={(e) => setRenaming((r) => r && { ...r, text: e.target.value })}
-                                onFocus={(e) => e.currentTarget.select()}
-                              />
-                            </form>
-                            {tooLong && (
-                              <small id={errorId} className="conversation-error">
-                                <CircleAlert aria-hidden="true" /> Up to {TITLE_MAX} characters. This name has {nameLength}.
-                              </small>
-                            )}
-                          </>
-                        ) : (
-                          // A name that matched wraps, so the match is never cut off at the row's end.
-                          <Tooltip label={titleHit ? undefined : titleText}>
-                          <span className={`conversation-title${titleHit ? '' : ' ellipsis'}`}>
-                            {titleHit && titleText.slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end) ? (
-                              <>
-                                {titleText.slice(0, titleHit.start)}
-                                <mark>{titleText.slice(titleHit.start, titleHit.end)}</mark>
-                                {titleText.slice(titleHit.end)}
-                              </>
-                            ) : (
-                              titleText
-                            )}
-                          </span>
-                          </Tooltip>
-                        )}
-                        <span id={about} className="conversation-about">
-                          {shown ? (
-                            <span className="conversation-prompt" data-testid="conversation-match">
-                              {shownKind && <span className="conversation-match-kind">{shownKind}: </span>}
-                              {shown.before}
-                              <mark>{shown.hit}</mark>
-                              {shown.after}
-                            </span>
-                          ) : showFirst ? (
-                            <span className="conversation-prompt">{first}</span>
-                          ) : null}
-                          <span className="conversation-meta">
-                            {current && <span className="badge accent">Current</span>}
-                            {runLabel(c.id, { status: runStatus, conversationId: runThread }) && (
-                              <span className={`badge ${runStatus === 'awaiting-input' ? 'amber' : 'accent'}`} data-testid="conversation-run">
-                                {runLabel(c.id, { status: runStatus, conversationId: runThread })}
+        <BlockedStatus
+          block={aiHolds ? { kind: 'ai', text: aiRunning(runStatus, 'rename or delete a conversation') } : null}
+          lifted="You can rename or delete a conversation now."
+        />
+        {readOnly && <BlockedNote block={{ kind: 'read-only', text: readOnly }} id={readOnlyNote} live={false} />}
+        {aiHolds && (
+          <BlockedNote
+            block={{ kind: 'ai', text: aiRunning(runStatus, 'rename or delete a conversation') }}
+            id={runningNote}
+            live={false}
+          />
+        )}
+        {error && (
+          <HistoryNote tone="danger" icon={<CircleAlert aria-hidden="true" />}>
+            {error}
+          </HistoryNote>
+        )}
+        {rows.length === 0 ? (
+          <div className="empty-insp conversation-empty">
+            {items.length ? (
+              <>
+                <SearchX aria-hidden="true" />
+                <span>No conversation has “{query.trim()}” in its name, requests, replies or changes.</span>
+                <button type="button" className="link-btn" onClick={clearSearch}>
+                  Clear search
+                </button>
+              </>
+            ) : (
+              <>
+                <MessagesSquare aria-hidden="true" />
+                <span>No saved conversations.</span>
+              </>
+            )}
+          </div>
+        ) : (
+          <div
+            ref={listRef}
+            className="conversation-days"
+            role="group"
+            aria-label="Conversations"
+            aria-describedby={`${ids}-keys`}
+            onKeyDown={listKeys}
+          >
+            <span id={`${ids}-keys`} className="sr-only">
+              Arrow keys move between conversations, and along a conversation’s Open, Rename and Delete.
+            </span>
+            {days.map((day) => (
+              <section key={day.key} className="history-day" aria-labelledby={`${ids}-day-${day.key}`}>
+                <h3 className="history-day-head" id={`${ids}-day-${day.key}`}>
+                  {day.name}
+                </h3>
+                <ul className="history-list conversation-list">
+                  {day.rows.map(({ c, match, index }) => {
+                    const editing = renaming?.id === c.id;
+                    const current = c.id === openId;
+                    const first = c.prompts[0] ?? '';
+                    // A search's match when it is in a request, reply or change; otherwise the first request, when the title doesn't
+                    // already say all of it. A title cut from that request gives way to the request itself.
+                    const shown = match && match.in !== 'title' ? matchExcerpt(match) : null;
+                    const shownKind = match?.in === 'reply' ? 'Reply' : match?.in === 'change' ? 'Change' : null;
+                    const titleHit = match?.in === 'title' ? match : null;
+                    const cutFrom = !shown && cutFromRequest(c);
+                    const name = shownTitle(c);
+                    const titleText =
+                      cutFrom &&
+                      (!titleHit || flat(first).slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end))
+                        ? flat(first)
+                        : c.title;
+                    // While it is renamed, the whole request stays in sight to name it by.
+                    const showFirst = !shown && first && flat(first) !== c.title && (editing || titleText === c.title);
+                    // The row's controls are described by what tells it apart: its request and when it was last used.
+                    const about = `${ids}-${index}`;
+                    const errorId = `${ids}-${index}-error`;
+                    const tab = (col: Col) => (tabStop.id === c.id && tabStop.col === col ? 0 : -1);
+                    const focused = (col: Col) => () => setStop({ id: c.id, col });
+                    // A blocked action is described by the note that says why, as well as by its row.
+                    const describedBy = (note: string | null) => (note ? `${about} ${note}` : about);
+                    const editNote = readOnly ? readOnlyNote : running ? runningNote : null;
+                    return (
+                      <li
+                        key={c.id}
+                        aria-current={current ? 'true' : undefined}
+                        data-conversation-id={c.id}
+                        className={editing ? 'renaming' : undefined}
+                      >
+                        <span className="grow conversation-text">
+                          {editing ? (
+                            <>
+                              <form id={`${ids}-${index}-form`} className="conversation-rename" onSubmit={(e) => void rename(e)}>
+                                <input
+                                  className="input"
+                                  aria-label={`Name for “${name}”`}
+                                  aria-invalid={tooLong || undefined}
+                                  aria-describedby={tooLong ? errorId : undefined}
+                                  autoFocus
+                                  value={renaming.text}
+                                  disabled={busy?.id === c.id}
+                                  onChange={(e) => setRenaming((r) => r && { ...r, text: e.target.value })}
+                                  onFocus={(e) => e.currentTarget.select()}
+                                />
+                              </form>
+                              {tooLong && (
+                                <small id={errorId} className="conversation-error">
+                                  <CircleAlert aria-hidden="true" /> Up to {TITLE_MAX} characters. This name has {nameLength}.
+                                </small>
+                              )}
+                            </>
+                          ) : (
+                            // A name that matched wraps, so the match is never cut off at the row's end.
+                            <Tooltip label={titleHit ? undefined : titleText}>
+                              <span className={`conversation-title${titleHit ? '' : ' ellipsis'}`}>
+                                {titleHit &&
+                                titleText.slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end) ? (
+                                  <>
+                                    {titleText.slice(0, titleHit.start)}
+                                    <mark>{titleText.slice(titleHit.start, titleHit.end)}</mark>
+                                    {titleText.slice(titleHit.end)}
+                                  </>
+                                ) : (
+                                  titleText
+                                )}
                               </span>
-                            )}
-                            <span>
-                              {plural(c.prompts.length, 'request', 'requests')} · Last active{' '}
-                              <Tooltip label={fullWhen(c.updatedAt)}>
-                                <time dateTime={c.updatedAt}>{clock(c.updatedAt)}</time>
-                              </Tooltip>
+                            </Tooltip>
+                          )}
+                          <span id={about} className="conversation-about">
+                            {shown ? (
+                              <span className="conversation-prompt" data-testid="conversation-match">
+                                {shownKind && <span className="conversation-match-kind">{shownKind}: </span>}
+                                {shown.before}
+                                <mark>{shown.hit}</mark>
+                                {shown.after}
+                              </span>
+                            ) : showFirst ? (
+                              <span className="conversation-prompt">{first}</span>
+                            ) : null}
+                            <span className="conversation-meta">
+                              {current && <span className="badge accent">Current</span>}
+                              {runLabel(c.id, { status: runStatus, conversationId: runThread }) && (
+                                <span
+                                  className={`badge ${runStatus === 'awaiting-input' ? 'amber' : 'accent'}`}
+                                  data-testid="conversation-run"
+                                >
+                                  {runLabel(c.id, { status: runStatus, conversationId: runThread })}
+                                </span>
+                              )}
+                              <span>
+                                {plural(c.prompts.length, 'request', 'requests')} · Last active{' '}
+                                <Tooltip label={fullWhen(c.updatedAt)}>
+                                  <time dateTime={c.updatedAt}>{clock(c.updatedAt)}</time>
+                                </Tooltip>
+                              </span>
                             </span>
                           </span>
                         </span>
-                      </span>
-                      <span className="conversation-actions">
-                        {editing ? (
-                          <>
-                            <Tooltip state={editBlocked ? `Can’t save: ${editBlocked}` : undefined}>
-                              <button
-                                className="btn btn-sm btn-primary"
-                                type="submit"
-                                form={`${ids}-${index}-form`}
-                                aria-disabled={!!editBlocked || undefined}
-                                aria-describedby={editNote ?? undefined}
-                                disabled={!!busy || !renaming.text.trim() || tooLong}
-                              >
-                                {busy?.what === 'rename' && busy.id === c.id ? <Spinner decorative /> : null} Save
-                              </button>
-                            </Tooltip>
-                            <button className="btn btn-sm btn-ghost" type="button" onClick={cancelRename} disabled={busy?.id === c.id}>
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              className="btn btn-sm conversation-open"
-                              data-col="open"
-                              tabIndex={tab('open')}
-                              onFocus={focused('open')}
-                              aria-label={`Open “${name}”`}
-                              aria-describedby={describedBy(null)}
-                              onClick={() => void open(c)}
-                              disabled={!!busy}
-                            >
-                              {busy?.what === 'open' && busy.id === c.id ? <Spinner decorative /> : null} Open
-                            </button>
-                            <span className="conversation-tools">
-                              <Tooltip label="Rename" state={editBlocked ? `Can’t rename: ${editBlocked}` : undefined}>
-                              <button
-                                className="icon-btn"
-                                data-col="rename"
-                                data-rename={c.id}
-                                tabIndex={tab('rename')}
-                                onFocus={focused('rename')}
-                                aria-label={`Rename “${name}”`}
-                                aria-describedby={describedBy(editNote)}
-                                aria-disabled={!!editBlocked || undefined}
-                                disabled={!!busy}
-                                onClick={() => {
-                                  if (editBlocked) return;
-                                  setError(null);
-                                  setRenaming({ id: c.id, text: startName(c), from: startName(c) });
-                                }}
-                              >
-                                <Pencil />
-                              </button>
+                        <span className="conversation-actions">
+                          {editing ? (
+                            <>
+                              <Tooltip state={editBlocked ? `Can’t save: ${editBlocked}` : undefined}>
+                                <button
+                                  className="btn btn-sm btn-primary"
+                                  type="submit"
+                                  form={`${ids}-${index}-form`}
+                                  aria-disabled={!!editBlocked || undefined}
+                                  aria-describedby={editNote ?? undefined}
+                                  disabled={!!busy || !renaming.text.trim() || tooLong}
+                                >
+                                  {busy?.what === 'rename' && busy.id === c.id ? <Spinner decorative /> : null} Save
+                                </button>
                               </Tooltip>
-                              <Tooltip label="Delete" state={editBlocked ? `Can’t delete: ${editBlocked}` : undefined}>
-                              <button
-                                className="icon-btn conversation-delete"
-                                data-col="delete"
-                                tabIndex={tab('delete')}
-                                onFocus={focused('delete')}
-                                aria-label={`Delete “${name}”`}
-                                aria-describedby={describedBy(editNote)}
-                                aria-disabled={!!editBlocked || undefined}
-                                disabled={!!busy}
-                                onClick={() => void remove(c, index)}
-                              >
-                                {busy?.what === 'delete' && busy.id === c.id ? <Spinner decorative /> : <Trash2 />}
+                              <button className="btn btn-sm btn-ghost" type="button" onClick={cancelRename} disabled={busy?.id === c.id}>
+                                Cancel
                               </button>
-                              </Tooltip>
-                            </span>
-                          </>
-                        )}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                className="btn btn-sm conversation-open"
+                                data-col="open"
+                                tabIndex={tab('open')}
+                                onFocus={focused('open')}
+                                aria-label={`Open “${name}”`}
+                                aria-describedby={describedBy(null)}
+                                onClick={() => void open(c)}
+                                disabled={!!busy}
+                              >
+                                {busy?.what === 'open' && busy.id === c.id ? <Spinner decorative /> : null} Open
+                              </button>
+                              <span className="conversation-tools">
+                                <Tooltip label="Rename" state={editBlocked ? `Can’t rename: ${editBlocked}` : undefined}>
+                                  <button
+                                    className="icon-btn"
+                                    data-col="rename"
+                                    data-rename={c.id}
+                                    tabIndex={tab('rename')}
+                                    onFocus={focused('rename')}
+                                    aria-label={`Rename “${name}”`}
+                                    aria-describedby={describedBy(editNote)}
+                                    aria-disabled={!!editBlocked || undefined}
+                                    disabled={!!busy}
+                                    onClick={() => {
+                                      if (editBlocked) return;
+                                      setError(null);
+                                      setRenaming({ id: c.id, text: startName(c), from: startName(c) });
+                                    }}
+                                  >
+                                    <Pencil />
+                                  </button>
+                                </Tooltip>
+                                <Tooltip label="Delete" state={editBlocked ? `Can’t delete: ${editBlocked}` : undefined}>
+                                  <button
+                                    className="icon-btn conversation-delete"
+                                    data-col="delete"
+                                    tabIndex={tab('delete')}
+                                    onFocus={focused('delete')}
+                                    aria-label={`Delete “${name}”`}
+                                    aria-describedby={describedBy(editNote)}
+                                    aria-disabled={!!editBlocked || undefined}
+                                    disabled={!!busy}
+                                    onClick={() => void remove(c, index)}
+                                  >
+                                    {busy?.what === 'delete' && busy.id === c.id ? <Spinner decorative /> : <Trash2 />}
+                                  </button>
+                                </Tooltip>
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
       </div>
     </Modal>
   );

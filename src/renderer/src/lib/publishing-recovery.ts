@@ -66,7 +66,9 @@ async function ask(opening: string, f: FormerPublishing, again = false): Promise
     return;
   }
   if (answer !== true) return;
-  const r = await api.project.publishingAdopt({ opening, copy: f.copy, host: f.host?.bindingId ?? null, git: f.git?.bindingId ?? null }).catch(() => null);
+  const r = await api.project
+    .publishingAdopt({ opening, copy: f.copy, host: f.host?.bindingId ?? null, git: f.git?.bindingId ?? null })
+    .catch(() => null);
   if (!still()) return;
   if (r?.ok) {
     toast(`This project publishes to ${formerTargetsText(f)} from this folder now.`, 'success');

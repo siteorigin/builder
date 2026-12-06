@@ -5,7 +5,8 @@
 import type { HostingFormTest } from '@shared/hosting';
 
 /** The pages to send a test from, in a sentence: "Contact (/contact/) and Quote (/quote/)". */
-export const listedPages = (pages: readonly string[]) => (pages.length === 1 ? pages[0] : `${pages.slice(0, -1).join(', ')} and ${pages[pages.length - 1]}`);
+export const listedPages = (pages: readonly string[]) =>
+  pages.length === 1 ? pages[0] : `${pages.slice(0, -1).join(', ')} and ${pages[pages.length - 1]}`;
 
 /** What a test from a form is called: an inquiry from a contact form, a signup from a signup form. */
 const TEST_NAMES = { contact: 'test inquiry', signup: 'test signup' } as const;

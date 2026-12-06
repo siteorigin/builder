@@ -8,7 +8,14 @@ import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { readField } from '@shared/held';
 import { ProjectSession } from '../../src/main/project/session';
-import { defaultReach, designContent, designContentOp, forwardedProp, propDefaultOp, reachText } from '../../src/renderer/src/lib/design-content';
+import {
+  defaultReach,
+  designContent,
+  designContentOp,
+  forwardedProp,
+  propDefaultOp,
+  reachText
+} from '../../src/renderer/src/lib/design-content';
 import { definitionView, descOf, placementsOn, throughPlacement } from '@shared/model';
 import { placeSplitHero, servicesGrid, testimonials } from './fixtures/definition-tools-designs';
 
@@ -45,7 +52,9 @@ describe('Edit everywhere offers the content a design owns', () => {
     const hero = forked('hero.split');
     const def = hero.def(hero.s);
     const node = (id: string) => def.tree!.nodes[id];
-    expect(designContent(def, node('heading'))).toMatchObject([{ field: 'text', source: 'default', prop: 'heading', value: def.properties.heading.default }]);
+    expect(designContent(def, node('heading'))).toMatchObject([
+      { field: 'text', source: 'default', prop: 'heading', value: def.properties.heading.default }
+    ]);
     expect(designContent(def, node('primary'))).toMatchObject([
       { field: 'label', source: 'default', prop: 'primaryLabel' },
       { field: 'link', source: 'default', prop: 'primaryLink' }
@@ -91,7 +100,13 @@ describe('Edit everywhere offers the content a design owns', () => {
     const session = await ProjectSession.create(dir, s);
     try {
       const op = designContentOp(hero.def(s), 'heading', 'text', 'Made by hand, shipped worldwide');
-      expect(op).toEqual({ type: 'node.setContent', owner: { kind: 'component', id: hero.defId }, nodeId: 'heading', field: 'text', value: 'Made by hand, shipped worldwide' });
+      expect(op).toEqual({
+        type: 'node.setContent',
+        owner: { kind: 'component', id: hero.defId },
+        nodeId: 'heading',
+        field: 'text',
+        value: 'Made by hand, shipped worldwide'
+      });
       const res = await session.apply({ operations: [op] }, { label: 'Edit Heading default', source: 'user' });
       expect(res.ok).toBe(true);
       let def = session.state.components[hero.defId];
@@ -116,10 +131,22 @@ describe('Edit everywhere offers the content a design owns', () => {
 
   it('changes a button’s default label and link, a default image, and an icon fixed in the design', () => {
     const hero = forked('hero.split');
-    const pic = { id: 'a_pic', name: 'Pic', file: 'static/assets/pic.png', mime: 'image/png', bytes: 10, hash: 'h', kind: 'image' as const, createdAt: 'now' };
+    const pic = {
+      id: 'a_pic',
+      name: 'Pic',
+      file: 'static/assets/pic.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'h',
+      kind: 'image' as const,
+      createdAt: 'now'
+    };
     let s = applyOperations(hero.s, [{ type: 'asset.add', asset: pic }]).state;
     const link = { type: 'url' as const, target: 'https://example.com/tour' };
-    s = applyOperations(s, [designContentOp(hero.def(s), 'primary', 'label', 'Book a tour'), designContentOp(hero.def(s), 'primary', 'link', link)]).state;
+    s = applyOperations(s, [
+      designContentOp(hero.def(s), 'primary', 'label', 'Book a tour'),
+      designContentOp(hero.def(s), 'primary', 'link', link)
+    ]).state;
     expect(hero.def(s).properties.primaryLabel.default).toBe('Book a tour');
     expect(hero.def(s).properties.primaryLink.default).toMatchObject(link);
     expect((hero.def(s).tree!.nodes.primary as LinkNode).label).toEqual({ $prop: 'primaryLabel' });
@@ -180,7 +207,12 @@ function nested() {
   const [cardA, cardB] = (outerDef.tree!.nodes[outerDef.tree!.rootIds[0]] as { children: string[] }).children;
   const defOwner = { kind: 'component' as const, id: outerId };
   s = applyOperations(s, [
-    { type: 'component.setPropSchema', definitionId: outerId, prop: 'title', schema: { type: 'string', label: 'Title', default: 'Welcome' } },
+    {
+      type: 'component.setPropSchema',
+      definitionId: outerId,
+      prop: 'title',
+      schema: { type: 'string', label: 'Title', default: 'Welcome' }
+    },
     { type: 'node.setBinding', owner: defOwner, nodeId: cardB, field: 'prop', prop: 'heading', binding: { $prop: 'title' } }
   ]).state;
   s = applyOperations(s, [{ type: 'node.duplicate', owner: o, nodeId: outer1 }]).state;
@@ -245,7 +277,9 @@ describe('a component placed in the design being edited everywhere', () => {
     expect(forwardedProp(cardB.props.heading)).toBe('title');
     expect(forwardedProp(cardB.props.missing)).toBeNull();
     // One of the two Outer placements shows the default; the other has its own title.
-    let s = applyOperations(t.s, [{ type: 'instance.setProp', owner: owner(t.s), nodeId: t.outer2, prop: 'title', value: 'Pricing' }]).state;
+    let s = applyOperations(t.s, [
+      { type: 'instance.setProp', owner: owner(t.s), nodeId: t.outer2, prop: 'title', value: 'Pricing' }
+    ]).state;
     delete (home(s).nodes[t.outer1] as InstanceNode).props.title;
     expect(defaultReach(s, t.outerId, 'title').showing.map((p) => p.node.id)).toEqual([t.outer1]);
     const op = propDefaultOp(t.outerId, 'title', 'Hello there');

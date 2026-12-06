@@ -21,19 +21,32 @@ export const MAX_MOTION_CHECKS = 2;
  * a transform, or, in its stylesheet or style attributes, an animation, a transition or content made transparent or
  * invisible. Code with none of these shows as it renders, and is not loaded for the check.
  */
-const SCRIPT_MOVES = /\s(?:transition|in|out|animate):[\w$]|svelte\/(?:transition|animate|motion)|\.animate\(|IntersectionObserver|\bdata-appear\b|\bstyle:(?:opacity|transform|translate|scale|rotate|visibility)\b|\sstyle=\{/;
-const CSS_MOVES = /@keyframes|\banimation(?:-name)?\s*:|\btransition(?:-property)?\s*:|\bopacity\s*:\s*0(?![.\d]*[1-9])|visibility\s*:\s*hidden/;
+const SCRIPT_MOVES =
+  /\s(?:transition|in|out|animate):[\w$]|svelte\/(?:transition|animate|motion)|\.animate\(|IntersectionObserver|\bdata-appear\b|\bstyle:(?:opacity|transform|translate|scale|rotate|visibility)\b|\sstyle=\{/;
+const CSS_MOVES =
+  /@keyframes|\banimation(?:-name)?\s*:|\btransition(?:-property)?\s*:|\bopacity\s*:\s*0(?![.\d]*[1-9])|visibility\s*:\s*hidden/;
 /** A stylesheet's text, and every style attribute's. */
-const styles = (source: string) => [...source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>|\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|\{([^}]*)\})/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').join('\n');
+const styles = (source: string) =>
+  [...source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>|\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|\{([^}]*)\})/g)]
+    .map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? '')
+    .join('\n');
 
-export const animates = (def: ComponentDefinition): boolean => def.kind === 'code' && !!def.source && (importsMotion(def) || SCRIPT_MOVES.test(def.source) || CSS_MOVES.test(styles(def.source)));
+export const animates = (def: ComponentDefinition): boolean =>
+  def.kind === 'code' && !!def.source && (importsMotion(def) || SCRIPT_MOVES.test(def.source) || CSS_MOVES.test(styles(def.source)));
 
 /** The code components a run's operations wrote or changed the source of, in the order it first did, that still move something. */
 export function changedMotionCode(ops: readonly EditOperation[], results: readonly unknown[], state: ProjectState): string[] {
   const ids: string[] = [];
   ops.forEach((op, i) => {
     const made = (results[i] as { definitionId?: unknown } | undefined)?.definitionId;
-    const id = op.type === 'component.updateSource' ? op.definitionId : op.type === 'component.createCode' || op.type === 'component.convertToCode' ? (typeof made === 'string' ? made : undefined) : undefined;
+    const id =
+      op.type === 'component.updateSource'
+        ? op.definitionId
+        : op.type === 'component.createCode' || op.type === 'component.convertToCode'
+          ? typeof made === 'string'
+            ? made
+            : undefined
+          : undefined;
     if (id && !ids.includes(id)) ids.push(id);
   });
   return ids.filter((id) => Object.hasOwn(state.components, id) && animates(state.components[id]));
@@ -45,16 +58,23 @@ export function changedMotionCode(ops: readonly EditOperation[], results: readon
  * shared header's or footer's on a page in the language that shows them. Pages in `prefer` (those the run changed) come
  * first, then the site's order. Null when no page shows it (on none yet, or only in a collection's layout).
  */
-export function motionPlacement(state: ProjectState, definitionId: string, prefer: readonly string[] = []): { pageId: string; targets: MotionTarget[] } | null {
+export function motionPlacement(
+  state: ProjectState,
+  definitionId: string,
+  prefer: readonly string[] = []
+): { pageId: string; targets: MotionTarget[] } | null {
   type Nodes = Record<string, { kind: string; definitionId?: string }>;
   // The components that show it, however deep: designs that place one (each placement marked inside them) and code that
   // imports one (drawing it inside its own markup, where its own placement is where to look).
   const holds = new Set([definitionId]);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const d of Object.values(state.components)) {
       if (holds.has(d.id)) continue;
-      const places = d.kind === 'managed' && !!d.tree && Object.values(d.tree.nodes as Nodes).some((n) => n.kind === 'instance' && !!n.definitionId && holds.has(n.definitionId));
+      const places =
+        d.kind === 'managed' &&
+        !!d.tree &&
+        Object.values(d.tree.nodes as Nodes).some((n) => n.kind === 'instance' && !!n.definitionId && holds.has(n.definitionId));
       if (places || [...holds].some((id) => codeImports(state, d, id))) {
         holds.add(d.id);
         grew = true;
@@ -73,7 +93,11 @@ export function motionPlacement(state: ProjectState, definitionId: string, prefe
   /** The shell's own node a nested target sits under: `shell:header|<node>|…`. */
   const topOf = (part: ShellPart, ctx: string) => ctx.slice(`shell:${part}|`.length).split('|')[0];
   /** Its placements in the shared part, each with the pages that show it (those in the language whose version holds it). */
-  const shell = (part: ShellPart) => find(state.site.shell[part].nodes as Nodes, `shell:${part}`, new Set()).map((t) => ({ t, pages: new Set(pagesShowing(state, part, t.ctx === `shell:${part}` ? t.node : topOf(part, t.ctx)).map((p) => p.id)) }));
+  const shell = (part: ShellPart) =>
+    find(state.site.shell[part].nodes as Nodes, `shell:${part}`, new Set()).map((t) => ({
+      t,
+      pages: new Set(pagesShowing(state, part, t.ctx === `shell:${part}` ? t.node : topOf(part, t.ctx)).map((p) => p.id))
+    }));
   const parts = [...shell('header'), ...shell('footer')];
   for (const id of [...prefer, ...state.site.pageOrder]) {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
@@ -97,8 +121,16 @@ export function motionFindings(name: string, pageTitle: string | null, result: M
   // On a page, or alone in its isolated preview with its starting content.
   const where = pageTitle === null ? 'in its preview, with its starting content,' : `on ${pageTitle}`;
   const At = pageTitle === null ? 'In its preview' : `On ${pageTitle}`;
-  if (result.status === 'unchecked') return { row: { status: 'unverified', text: `The motion of “${name}” was not checked: ${result.why}` }, problems: [] };
-  if (result.status === 'shown') return { row: { status: 'pass', text: `“${name}” shows its content ${where} once its motion settles, and with reduced motion. ${TIMING_NOT_CHECKED}` }, problems: [] };
+  if (result.status === 'unchecked')
+    return { row: { status: 'unverified', text: `The motion of “${name}” was not checked: ${result.why}` }, problems: [] };
+  if (result.status === 'shown')
+    return {
+      row: {
+        status: 'pass',
+        text: `“${name}” shows its content ${where} once its motion settles, and with reduced motion. ${TIMING_NOT_CHECKED}`
+      },
+      problems: []
+    };
   const problems = [
     ...(result.moving.length ? [`${At}, “${name}” still hides ${listed(result.moving)} once its motion has settled.`] : []),
     ...(result.reduced.length ? [`${At}, “${name}” hides ${listed(result.reduced)} from a visitor who asks for reduced motion.`] : [])

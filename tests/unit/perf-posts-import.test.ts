@@ -8,25 +8,61 @@ import { chainFor, type FixtureFacts, importedPostsDigest, POSTS_IMPORT_READINGS
 import { WP_DRAFT_EVERY, WP_DRAFTS, WP_PICTURES, WP_POSTS, wpContent, wpExport, wpPost } from '../../scripts/perf/wordpress';
 
 let seq = 0;
-const m = (name: string, t: number, extra: Partial<PerfRecord> = {}): PerfRecord => ({ kind: 'mark', name, t, proc: 'main', pid: 1, seq: ++seq, ...extra });
+const m = (name: string, t: number, extra: Partial<PerfRecord> = {}): PerfRecord => ({
+  kind: 'mark',
+  name,
+  t,
+  proc: 'main',
+  pid: 1,
+  seq: ++seq,
+  ...extra
+});
 const span = (name: string, t: number, ms: number, extra: Partial<PerfRecord> = {}) => m(name, t, { kind: 'span', ms, ...extra });
-const facts: FixtureFacts = { spec: FIXTURES.small, pages: 3, entries: 0, assets: 0, projectComponents: 0, homePageId: 'pg_home', homeRoute: '/', heroId: 'n_hero', heading: 'Welcome' };
+const facts: FixtureFacts = {
+  spec: FIXTURES.small,
+  pages: 3,
+  entries: 0,
+  assets: 0,
+  projectComponents: 0,
+  homePageId: 'pg_home',
+  homeRoute: '/',
+  heroId: 'n_hero',
+  heading: 'Welcome'
+};
 const MiB = 2 ** 20;
 
 const reading = (label: string, kind: 'rest' | 'peak', roles: Record<string, number>, heapMain?: number): MemoryReading => {
   const r = Object.fromEntries(Object.entries(roles).map(([k, v]) => [k, { processes: 1, bytes: v * MiB }]));
   const total = Object.values(r).reduce((n, x) => n + x.bytes, 0);
-  return { label, kind, at: 0, processes: [], roles: r, total, count: Object.keys(r).length, ...(heapMain !== undefined ? { heap: { main: heapMain * MiB, editor: 40 * MiB } } : {}), how: {} as MemoryReading['how'] };
+  return {
+    label,
+    kind,
+    at: 0,
+    processes: [],
+    roles: r,
+    total,
+    count: Object.keys(r).length,
+    ...(heapMain !== undefined ? { heap: { main: heapMain * MiB, editor: 40 * MiB } } : {}),
+    how: {} as MemoryReading['how']
+  };
 };
 
-const scenario = (name: string, t: number, extra: Record<string, unknown> = {}) => m(name, t, { attrs: { scenario: 'postsImport', ...extra } });
+const scenario = (name: string, t: number, extra: Record<string, unknown> = {}) =>
+  m(name, t, { attrs: { scenario: 'postsImport', ...extra } });
 
 describe('postsImport', () => {
   it('is a memory scenario run on its own after the launch', () => {
     expect([postsImport.memory, postsImport.after]).toEqual([true, 'launch']);
     expect(chainFor(['postsImport']).map((s) => s.name)).toEqual(['launch', 'postsImport']);
     expect(() => chainFor(['postsImport', 'open'])).toThrow('Memory scenarios (postsImport) are run on their own');
-    expect(POSTS_IMPORT_READINGS.map(([l, k]) => `${l}:${k}`)).toEqual(['canvas:rest', 'read:peak', 'review:rest', 'cancelled:rest', 'commit:peak', 'imported:rest']);
+    expect(POSTS_IMPORT_READINGS.map(([l, k]) => `${l}:${k}`)).toEqual([
+      'canvas:rest',
+      'read:peak',
+      'review:rest',
+      'cancelled:rest',
+      'commit:peak',
+      'imported:rest'
+    ]);
   });
 
   it('reports every reading, what the review, a cancelled review and the import left, the reader’s own peak and the review’s and import’s times', () => {
@@ -58,10 +94,33 @@ describe('postsImport', () => {
     const got = postsImport.measure(trace, facts, readings);
     expect(got.missing).toEqual([]);
     const v = (k: string) => got.metrics[k].value / (got.metrics[k].unit === 'memory' ? MiB : 1);
-    expect([v('memory.read.peak.mem.importReader'), v('memory.read.peak.mem.main'), v('memory.review.heap.main'), v('memory.commit.peak.mem.media')]).toEqual([260, 420, 110, 90]);
-    expect([v('memory.review.growth.heap.main'), v('memory.review.growth.mem.main'), v('memory.cancel.growth.heap.main'), v('memory.cancel.growth.mem.main'), v('memory.import.growth.heap.main')]).toEqual([50, 80, 1, 5, 80]);
-    expect([v('postsImport.readerPeakRss'), v('postsImport.readerMs'), v('postsImport.readMs'), v('postsImport.reviewMs'), v('postsImport.afterReadMs'), v('postsImport.reviewStallMax')]).toEqual([310, 700, 850, 2250, 1400, 420]);
-    expect([v('postsImport.commitMs'), v('postsImport.commitStallMax'), v('postsImport.reviewDigest'), v('postsImport.importedDigest')]).toEqual([3900, 90, 1234, 5678]);
+    expect([
+      v('memory.read.peak.mem.importReader'),
+      v('memory.read.peak.mem.main'),
+      v('memory.review.heap.main'),
+      v('memory.commit.peak.mem.media')
+    ]).toEqual([260, 420, 110, 90]);
+    expect([
+      v('memory.review.growth.heap.main'),
+      v('memory.review.growth.mem.main'),
+      v('memory.cancel.growth.heap.main'),
+      v('memory.cancel.growth.mem.main'),
+      v('memory.import.growth.heap.main')
+    ]).toEqual([50, 80, 1, 5, 80]);
+    expect([
+      v('postsImport.readerPeakRss'),
+      v('postsImport.readerMs'),
+      v('postsImport.readMs'),
+      v('postsImport.reviewMs'),
+      v('postsImport.afterReadMs'),
+      v('postsImport.reviewStallMax')
+    ]).toEqual([310, 700, 850, 2250, 1400, 420]);
+    expect([
+      v('postsImport.commitMs'),
+      v('postsImport.commitStallMax'),
+      v('postsImport.reviewDigest'),
+      v('postsImport.importedDigest')
+    ]).toEqual([3900, 90, 1234, 5678]);
     // A build whose reader never reported what it cost, or a reading not taken, is missing, never a zero.
     const lacking = postsImport.measure(new Trace(trace.records.filter((r) => r.name !== 'posts.reader')), facts, readings.slice(0, 5));
     expect(lacking.missing).toEqual(['memory reading imported', 'posts.reader']);
@@ -79,12 +138,21 @@ describe('postsImport', () => {
             entries: {
               old: { id: 'old', slug: 'kept', title: 'Kept', body: [] },
               [entryIds[0]]: { id: entryIds[0], slug: 'a', title: 'First', body: [{ type: 'image', assetId, alt: '' }] },
-              [entryIds[1]]: { id: entryIds[1], slug: 'b', title, body: [{ type: 'p', spans: [{ text: 'see', link: { type: 'entry', target: entryIds[0] } }] }] }
+              [entryIds[1]]: {
+                id: entryIds[1],
+                slug: 'b',
+                title,
+                body: [{ type: 'p', spans: [{ text: 'see', link: { type: 'entry', target: entryIds[0] } }] }]
+              }
             }
           }
         }
       }) as unknown as ProjectState;
-    const before = { site: {}, assets: { assets: {} }, collections: { posts: { settings: {}, entries: { old: { id: 'old' } } } } } as unknown as ProjectState;
+    const before = {
+      site: {},
+      assets: { assets: {} },
+      collections: { posts: { settings: {}, entries: { old: { id: 'old' } } } }
+    } as unknown as ProjectState;
     const one = importedPostsDigest(before, state(['en_1', 'en_2'], 'img_1'));
     expect(importedPostsDigest(before, state(['en_9', 'en_8'], 'img_7'))).toBe(one);
     expect(importedPostsDigest(before, state(['en_1', 'en_2'], 'img_1', 'Changed'))).not.toBe(one);

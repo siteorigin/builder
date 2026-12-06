@@ -8,7 +8,17 @@ import { STYLE_PROP_MAP, cascadeStyles, gridTemplateShares, styleToCss, tokenVar
 import { designLayers } from '@shared/variants';
 import type { FrameLayout, FrameRect, FrameSides } from './payload';
 import { treeFor } from '@shared/model';
-import { beaten, customSets, previewMedia, rulesAt, setsSide, spaceScale, type DragValue, type SpaceStop, type SpacingTarget } from './spacing-drag';
+import {
+  beaten,
+  customSets,
+  previewMedia,
+  rulesAt,
+  setsSide,
+  spaceScale,
+  type DragValue,
+  type SpaceStop,
+  type SpacingTarget
+} from './spacing-drag';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
 /** The sides of the selected box that hold its content in: its border and padding, in frame pixels. */
@@ -21,7 +31,8 @@ const finite = (n: number) => typeof n === 'number' && Number.isFinite(n);
 const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
 
 /** A value as the stylesheet writes it: a site style by its CSS variable, anything else as it is. */
-const cssOf = (value: StyleValue) => (typeof value === 'object' && value !== null ? (typeof value.token === 'string' ? `var(${tokenVar(value.token)})` : '') : String(value));
+const cssOf = (value: StyleValue) =>
+  typeof value === 'object' && value !== null ? (typeof value.token === 'string' ? `var(${tokenVar(value.token)})` : '') : String(value);
 
 /** The box inside the selected box's border and padding, in frame pixels: where the page says its content box is
  *  (a scrollbar on either side takes room from it), or else its border box less its border and padding. */
@@ -29,7 +40,12 @@ export function contentBox(layout: FrameLayout, edges: BoxEdges): FrameRect {
   const { box, inner } = layout;
   if (inner) return { ...inner };
   const { padding: p, border: b } = edges;
-  return { x: box.x + b.left + p.left, y: box.y + b.top + p.top, width: Math.max(0, box.width - b.left - b.right - p.left - p.right), height: Math.max(0, box.height - b.top - b.bottom - p.top - p.bottom) };
+  return {
+    x: box.x + b.left + p.left,
+    y: box.y + b.top + p.top,
+    width: Math.max(0, box.width - b.left - b.right - p.left - p.right),
+    height: Math.max(0, box.height - b.top - b.bottom - p.top - p.bottom)
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -58,7 +74,14 @@ const MAX_GUTTERS = 24;
  * A grid's columns (or rows) as the page lays them out: each one's start and size along the axis, in frame pixels,
  * in track order. Null where they cannot be placed for certain: spare room that alignment spreads or centres.
  */
-function trackSpans(sizes: number[], gap: number | null, start: number, end: number, packed: boolean, reverse: boolean): Array<{ from: number; size: number }> | null {
+function trackSpans(
+  sizes: number[],
+  gap: number | null,
+  start: number,
+  end: number,
+  packed: boolean,
+  reverse: boolean
+): Array<{ from: number; size: number }> | null {
   if (!sizes.length || gap === null) return null;
   const total = sum(sizes) + gap * (sizes.length - 1);
   if (!packed && Math.abs(total - (end - start)) > 1) return null;
@@ -91,11 +114,22 @@ const reach = (lo: number, hi: number, t: Track) => Math.min(hi, t.from + t.size
  * where it passes a track of the other axis (`along`, when known): a stretch no longer than the crossing of two
  * gutters is part of the other gutter. Null where no item spans it.
  */
-function openStretches(items: FrameRect[], axis: GapAxis, a: Track, b: Track, from: number, to: number, along: Track[] | null): Array<[number, number]> | null {
+function openStretches(
+  items: FrameRect[],
+  axis: GapAxis,
+  a: Track,
+  b: Track,
+  from: number,
+  to: number,
+  along: Track[] | null
+): Array<[number, number]> | null {
   const cuts = items
     .filter((r) => {
       const [lo, hi] = axis === 'x' ? [r.x, r.x + r.width] : [r.y, r.y + r.height];
-      const gap = { from: Math.min(a.from + a.size, b.from + b.size), size: Math.max(a.from, b.from) - Math.min(a.from + a.size, b.from + b.size) };
+      const gap = {
+        from: Math.min(a.from + a.size, b.from + b.size),
+        size: Math.max(a.from, b.from) - Math.min(a.from + a.size, b.from + b.size)
+      };
       return reach(lo, hi, gap) > 0.5 || (reach(lo, hi, a) > 0.5 && reach(lo, hi, b) > 0.5);
     })
     .map((r): [number, number] => (axis === 'x' ? [r.y, r.y + r.height] : [r.x, r.x + r.width]))
@@ -149,7 +183,10 @@ export function gutters(layout: FrameLayout, edges: BoxEdges, rtl: boolean): Gut
       const shared = Math.min(hi(a), hi(next)) - Math.max(lo(a), lo(next)) > 0;
       const top = shared ? Math.max(lo(a), lo(next)) : Math.min(lo(a), lo(next));
       const length = (shared ? Math.min(hi(a), hi(next)) : Math.max(hi(a), hi(next))) - top;
-      push(across ? 'x' : 'y', across ? { x: from, y: top, width: size, height: length } : { x: top, y: from, width: length, height: size });
+      push(
+        across ? 'x' : 'y',
+        across ? { x: from, y: top, width: size, height: length } : { x: top, y: from, width: length, height: size }
+      );
     }
     return out;
   }
@@ -157,14 +194,19 @@ export function gutters(layout: FrameLayout, edges: BoxEdges, rtl: boolean): Gut
   const c = contentBox(layout, edges);
   const cols = trackSpans(layout.cols, layout.columnGap, c.x, c.x + c.width, layout.packedCols, rtl);
   const rows = trackSpans(layout.rows, layout.rowGap, c.y, c.y + c.height, layout.packedRows, false);
-  const colsAcross = cols ? { from: Math.min(...cols.map((t) => t.from)), to: Math.max(...cols.map((t) => t.from + t.size)) } : { from: c.x, to: c.x + c.width };
-  const rowsDown = rows ? { from: rows[0].from, to: rows[rows.length - 1].from + rows[rows.length - 1].size } : { from: c.y, to: c.y + c.height };
+  const colsAcross = cols
+    ? { from: Math.min(...cols.map((t) => t.from)), to: Math.max(...cols.map((t) => t.from + t.size)) }
+    : { from: c.x, to: c.x + c.width };
+  const rowsDown = rows
+    ? { from: rows[0].from, to: rows[rows.length - 1].from + rows[rows.length - 1].size }
+    : { from: c.y, to: c.y + c.height };
   // A grid's gutters keep their track's number, so a column divider's handle edits the columns either side of it.
   const place = (axis: GapAxis, index: number, a: Track, b: Track, at: number, size: number) => {
     if (index >= MAX_GUTTERS) return;
     const span = axis === 'x' ? rowsDown : colsAcross;
     const stretches = openStretches(layout.items, axis, a, b, span.from, span.to, axis === 'x' ? rows : cols);
-    const rect = ([lo, hi]: [number, number]): FrameRect => (axis === 'x' ? { x: at, y: lo, width: size, height: hi - lo } : { x: lo, y: at, width: hi - lo, height: size });
+    const rect = ([lo, hi]: [number, number]): FrameRect =>
+      axis === 'x' ? { x: at, y: lo, width: size, height: hi - lo } : { x: lo, y: at, width: hi - lo, height: size };
     if (!stretches) return void out.push({ axis, index, rect: rect([span.from, span.to]) });
     if (!stretches.length) return;
     const pieces = stretches.map(rect);
@@ -201,20 +243,23 @@ export function planGap(axis: GapAxis, target: SpacingTarget, scope: ResponsiveS
   if (scope !== 'base' && scope !== shown) return null;
   const long = LONGHAND[axis];
   const offered = target.offered;
-  const keepsOwn = rulesAt(target.styles, scope)[long] !== undefined || (scope === 'base' && rulesAt(target.styles, shown)[long] !== undefined);
+  const keepsOwn =
+    rulesAt(target.styles, scope)[long] !== undefined || (scope === 'base' && rulesAt(target.styles, shown)[long] !== undefined);
   const order: Array<GapPlan['property']> = keepsOwn ? [long, 'gap'] : ['gap', long];
   const property = order.find((p) => offered.includes(p) && !beaten(target.styles, scope, shown, long, 'gap', p, GAP_NAMES[axis]));
   if (!property) return null;
   const axes: GapAxis[] = [axis];
   const other = OTHER[axis];
   if (property === 'gap' && !beaten(target.styles, scope, shown, LONGHAND[other], 'gap', 'gap', GAP_NAMES[other])) axes.push(other);
-  const cardKeeps = (own: SpacingTarget['styles']) => axes.some((a) => [rulesAt(own, 'base'), rulesAt(own, shown)].some((r) => setsSide(r, LONGHAND[a], 'gap', GAP_NAMES[a])));
+  const cardKeeps = (own: SpacingTarget['styles']) =>
+    axes.some((a) => [rulesAt(own, 'base'), rulesAt(own, shown)].some((r) => setsSide(r, LONGHAND[a], 'gap', GAP_NAMES[a])));
   if (target.everyItem && target.items && Object.values(target.items).some(cardKeeps)) return null;
   return { axis, property, label: STYLE_PROP_MAP[property]?.label ?? property, axes };
 }
 
 /** The CSS a gap preview gives the box: each gap that moves, set to the value. */
-export const gapDecls = (plan: GapPlan, value: StyleValue): Array<[string, string]> => plan.axes.map((a) => [LONGHAND_CSS[a], cssOf(value)]);
+export const gapDecls = (plan: GapPlan, value: StyleValue): Array<[string, string]> =>
+  plan.axes.map((a) => [LONGHAND_CSS[a], cssOf(value)]);
 
 // ---------------------------------------------------------------------------
 // Max width
@@ -230,12 +275,22 @@ export const WIDTH_STEP = 8;
  * its margins, with nothing set that would keep it where it is (a value of the size shown, Custom CSS, or a card's
  * own for a change to every card).
  */
-export function planWidth(target: SpacingTarget, scope: ResponsiveScope, shown: Size, layout: FrameLayout | null): { property: 'maxWidth'; label: string } | null {
+export function planWidth(
+  target: SpacingTarget,
+  scope: ResponsiveScope,
+  shown: Size,
+  layout: FrameLayout | null
+): { property: 'maxWidth'; label: string } | null {
   if (scope !== 'base' && scope !== shown) return null;
   if (!target.offered.includes('maxWidth') || !layout?.width?.centered) return null;
   const names = ['max-width'];
   if (beaten(target.styles, scope, shown, 'maxWidth', null, 'maxWidth', names)) return null;
-  if (target.everyItem && target.items && Object.values(target.items).some((own) => [rulesAt(own, 'base'), rulesAt(own, shown)].some((r) => setsSide(r, 'maxWidth', null, names)))) return null;
+  if (
+    target.everyItem &&
+    target.items &&
+    Object.values(target.items).some((own) => [rulesAt(own, 'base'), rulesAt(own, shown)].some((r) => setsSide(r, 'maxWidth', null, names)))
+  )
+    return null;
   return { property: 'maxWidth', label: STYLE_PROP_MAP.maxWidth?.label ?? 'Max width' };
 }
 
@@ -357,7 +412,14 @@ const GRID_NAMES = ['grid-template-columns', 'grid-template', 'grid'];
  * them (column sizes of the size shown under a change for All sizes, Custom CSS, or a card's own for a change to every
  * card).
  */
-export function planSplit(state: ProjectState, target: SpacingTarget, scope: ResponsiveScope, shown: Size, layout: FrameLayout | null, edges: BoxEdges): SplitPlan | null {
+export function planSplit(
+  state: ProjectState,
+  target: SpacingTarget,
+  scope: ResponsiveScope,
+  shown: Size,
+  layout: FrameLayout | null,
+  edges: BoxEdges
+): SplitPlan | null {
   if (scope === 'base' ? shown === 'phone' : scope !== shown) return null;
   if (!target.offered.includes('gridTemplate') || layout?.kind !== 'grid' || layout.columnGap === null) return null;
   const shares = shownShares(state, target, shown);
@@ -370,8 +432,14 @@ export function planSplit(state: ProjectState, target: SpacingTarget, scope: Res
   const own = (sc: ResponsiveScope) => rulesAt(target.styles, sc);
   if (scope === 'base' && (own(shown).gridTemplate !== undefined || customSets(own(shown).customCss, GRID_NAMES))) return null;
   if (customSets(own(scope).customCss, GRID_NAMES)) return null;
-  const cardKeeps = (r: Record<string, StyleValue>) => r.gridTemplate !== undefined || r.columns !== undefined || customSets(r.customCss, GRID_NAMES);
-  if (target.everyItem && target.items && Object.values(target.items).some((s) => cardKeeps(rulesAt(s, 'base')) || cardKeeps(rulesAt(s, shown)))) return null;
+  const cardKeeps = (r: Record<string, StyleValue>) =>
+    r.gridTemplate !== undefined || r.columns !== undefined || customSets(r.customCss, GRID_NAMES);
+  if (
+    target.everyItem &&
+    target.items &&
+    Object.values(target.items).some((s) => cardKeeps(rulesAt(s, 'base')) || cardKeeps(rulesAt(s, shown)))
+  )
+    return null;
   return { property: 'gridTemplate', label: STYLE_PROP_MAP.gridTemplate?.label ?? 'Column sizes', shares };
 }
 
@@ -399,7 +467,15 @@ export function sharesPercent(shares: number[]): string {
  * narrower one as 1fr (1fr 2fr, 1.5fr 1fr); otherwise each share is kept to four significant figures of the pair, so
  * the pair keeps its total and the split its ratio. Null when a column would get no share.
  */
-export function splitDragValue(shares: number[], index: number, a: number, b: number, travel: number, exact: boolean, rtl: boolean): { value: string; shares: number[] } | null {
+export function splitDragValue(
+  shares: number[],
+  index: number,
+  a: number,
+  b: number,
+  travel: number,
+  exact: boolean,
+  rtl: boolean
+): { value: string; shares: number[] } | null {
   if (index < 0 || index + 1 >= shares.length || !(a + b > 0)) return null;
   const d = (finite(travel) ? travel : 0) * (rtl ? -1 : 1);
   const from = a / (a + b);
@@ -449,7 +525,8 @@ export interface Spot {
 }
 /** Each handle's hit box in overlay pixels, as .ov-space-handle draws it: 24px square either way (WCAG 2.5.8). */
 const HIT = { x: { w: 24, h: 24 }, y: { w: 24, h: 24 } };
-const overlaps = (a: Spot, b: Spot) => Math.abs(a.x - b.x) * 2 < HIT[a.axis].w + HIT[b.axis].w && Math.abs(a.y - b.y) * 2 < HIT[a.axis].h + HIT[b.axis].h;
+const overlaps = (a: Spot, b: Spot) =>
+  Math.abs(a.x - b.x) * 2 < HIT[a.axis].w + HIT[b.axis].w && Math.abs(a.y - b.y) * 2 < HIT[a.axis].h + HIT[b.axis].h;
 
 /**
  * Where a handle can sit clear of those already placed, so a press always reaches the handle it was aimed at: at

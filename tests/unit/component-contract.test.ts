@@ -105,13 +105,26 @@ describe('making a field of the design one each placement fills in', () => {
     const plan = bindNewProperty(h.s, h.def(h.s), heading, 'text', 'Opening hours')!;
     expect(plan.prop).toBe('openingHours');
     expect(plan.operations).toEqual([
-      { type: 'component.setPropSchema', definitionId: h.defId, prop: 'openingHours', schema: { type: 'string', label: 'Opening hours', default: 'Summer hours' } },
-      { type: 'node.setBinding', owner: { kind: 'component', id: h.defId }, nodeId: 'n_head01', field: 'text', binding: { $prop: 'openingHours' } }
+      {
+        type: 'component.setPropSchema',
+        definitionId: h.defId,
+        prop: 'openingHours',
+        schema: { type: 'string', label: 'Opening hours', default: 'Summer hours' }
+      },
+      {
+        type: 'node.setBinding',
+        owner: { kind: 'component', id: h.defId },
+        nodeId: 'n_head01',
+        field: 'text',
+        binding: { $prop: 'openingHours' }
+      }
     ]);
     const s = apply(h.s, plan.operations);
     expect(errors(s)).toEqual([]);
     expect((h.node(s, 'n_head01') as TextNode).text).toEqual({ $prop: 'openingHours' });
-    expect(designContent(h.def(s), h.node(s, 'n_head01'))).toMatchObject([{ field: 'text', source: 'default', prop: 'openingHours', value: 'Summer hours' }]);
+    expect(designContent(h.def(s), h.node(s, 'n_head01'))).toMatchObject([
+      { field: 'text', source: 'default', prop: 'openingHours', value: 'Summer hours' }
+    ]);
     // Every placement shows it through the default: none was given a value, and each placement's Content lists it.
     for (const p of placed(s, h.defId)) expect(Object.hasOwn(p.props, 'openingHours')).toBe(false);
     expect(Object.keys(h.def(s).properties)).toContain('openingHours');
@@ -127,12 +140,24 @@ describe('making a field of the design one each placement fills in', () => {
     const h = heroWithFixedContent();
     const def = h.def(h.s);
     const para = h.node(h.s, 'n_para01');
-    expect(newPropSchema(para, 'text', (para as TextNode).text, 'Note')).toEqual({ type: 'string', label: 'Note', default: 'Open late\non Fridays', multiline: true });
+    expect(newPropSchema(para, 'text', (para as TextNode).text, 'Note')).toEqual({
+      type: 'string',
+      label: 'Note',
+      default: 'Open late\non Fridays',
+      multiline: true
+    });
     const rich = h.node(h.s, 'n_rich01');
     expect(newPropSchema(rich, 'text', (rich as TextNode).text, 'Body')).toMatchObject({ type: 'richtext', label: 'Body' });
     // A button label with a line break keeps it.
-    expect(newPropSchema(h.node(h.s, 'n_btn001'), 'label', 'Open\nFridays', 'Label')).toEqual({ type: 'string', label: 'Label', default: 'Open\nFridays', multiline: true });
-    const broken = apply(h.s, [{ type: 'node.setContent', owner: { kind: 'component', id: h.defId }, nodeId: 'n_btn001', field: 'label', value: 'Open\nFridays' }]);
+    expect(newPropSchema(h.node(h.s, 'n_btn001'), 'label', 'Open\nFridays', 'Label')).toEqual({
+      type: 'string',
+      label: 'Label',
+      default: 'Open\nFridays',
+      multiline: true
+    });
+    const broken = apply(h.s, [
+      { type: 'node.setContent', owner: { kind: 'component', id: h.defId }, nodeId: 'n_btn001', field: 'label', value: 'Open\nFridays' }
+    ]);
     const labelPlan = bindNewProperty(broken, h.def(broken), h.node(broken, 'n_btn001'), 'label', 'Label')!;
     expect(h.def(apply(broken, labelPlan.operations)).properties[labelPlan.prop].default).toBe('Open\nFridays');
     const btn = h.node(h.s, 'n_btn001');
@@ -208,7 +233,8 @@ describe('making a field of the design one each placement fills in', () => {
     const h = heroWithFixedContent();
     const s = structuredClone(h.s);
     const def = h.def(s);
-    for (let i = Object.keys(def.properties).length; i < 60; i++) def.properties[`extra${i}`] = { type: 'string', label: `Extra ${i}`, default: '' };
+    for (let i = Object.keys(def.properties).length; i < 60; i++)
+      def.properties[`extra${i}`] = { type: 'string', label: `Extra ${i}`, default: '' };
     expect(bindNewProperty(s, def, h.node(s, 'n_head01'), 'text', 'Heading')).toBeNull();
   });
 
@@ -237,7 +263,18 @@ describe('showing an existing property, and making a field the same everywhere a
   it('offers the properties whose type fits, and object fields, but not the one already shown', () => {
     const h = heroWithFixedContent();
     let s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Heading text')!.operations);
-    s = apply(s, [{ type: 'component.setPropSchema', definitionId: h.defId, prop: 'cta', schema: { type: 'object', label: 'Call to action', fields: { label: { type: 'string', label: 'Label' }, link: { type: 'link', label: 'Link' } } } }]);
+    s = apply(s, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: h.defId,
+        prop: 'cta',
+        schema: {
+          type: 'object',
+          label: 'Call to action',
+          fields: { label: { type: 'string', label: 'Label' }, link: { type: 'link', label: 'Link' } }
+        }
+      }
+    ]);
     const def = h.def(s);
     const heading = h.node(s, 'n_head01');
     const choices = bindChoices(s, def, heading, 'text');
@@ -262,7 +299,9 @@ describe('showing an existing property, and making a field the same everywhere a
     const shown = apply(s, [bindExistingOp(def, 'n_head01', 'text', lead.binding)]);
     expect((h.node(shown, 'n_head01') as TextNode).text).toEqual({ $prop: 'lead' });
     // Rich text is offered rich text properties, never a plain one.
-    const withBody = apply(s, [{ type: 'component.setPropSchema', definitionId: h.defId, prop: 'body', schema: { type: 'richtext', label: 'Body' } }]);
+    const withBody = apply(s, [
+      { type: 'component.setPropSchema', definitionId: h.defId, prop: 'body', schema: { type: 'richtext', label: 'Body' } }
+    ]);
     expect(bindChoices(withBody, h.def(withBody), h.node(withBody, 'n_rich01'), 'text').map((c) => c.binding.$prop)).toEqual(['body']);
     const field = choices.find((c) => c.binding.field === 'label')!;
     const t = apply(s, [bindExistingOp(def, 'n_head01', 'text', field.binding)]);
@@ -313,13 +352,30 @@ describe('the component’s properties', () => {
     expect(h.def(renamed).properties[plan.prop].label).toBe('Badge icon');
     expect((home(renamed).nodes[p.id] as InstanceNode).props[plan.prop]).toBe('retired-icon');
     // Fields in another order are another schema: the full write keeps the new order.
-    const withObject = apply(s, [{ type: 'component.setPropSchema', definitionId: hero.defId, prop: 'cta', schema: { type: 'object', label: 'Call to action', fields: { title: { type: 'string', label: 'Title' }, link: { type: 'link', label: 'Link' } } } }]);
+    const withObject = apply(s, [
+      {
+        type: 'component.setPropSchema',
+        definitionId: hero.defId,
+        prop: 'cta',
+        schema: {
+          type: 'object',
+          label: 'Call to action',
+          fields: { title: { type: 'string', label: 'Title' }, link: { type: 'link', label: 'Link' } }
+        }
+      }
+    ]);
     const cta = hero.def(withObject).properties.cta as unknown as { fields: Record<string, unknown> };
     const swapped = { ...cta, fields: { link: cta.fields.link, title: cta.fields.title } };
-    const reordered = apply(withObject, [{ type: 'component.setPropSchema', definitionId: hero.defId, prop: 'cta', schema: swapped as Record<string, unknown> }]);
+    const reordered = apply(withObject, [
+      { type: 'component.setPropSchema', definitionId: hero.defId, prop: 'cta', schema: swapped as Record<string, unknown> }
+    ]);
     expect(Object.keys((hero.def(reordered).properties.cta as unknown as { fields: object }).fields)).toEqual(['link', 'title']);
     // A real schema change still goes through the full checks.
-    expect(() => applyOperations(s, [{ type: 'component.setPropSchema', definitionId: hero.defId, prop: 'heading', schema: { type: 'image', label: 'Heading' } }])).toThrow(/Unbind it first/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'component.setPropSchema', definitionId: hero.defId, prop: 'heading', schema: { type: 'image', label: 'Heading' } }
+      ])
+    ).toThrow(/Unbind it first/);
   });
 
   it('reorders them, refusing an order that drops, repeats or invents one', () => {
@@ -334,13 +390,16 @@ describe('the component’s properties', () => {
     expect(placed(s, hero.defId)[0].props).toEqual(placed(hero.s, hero.defId)[0].props);
     expect(movePropOp(hero.def(s), shown[1], -1)).toBeNull();
     expect(movePropOp(hero.def(s), shown[shown.length - 1], 1)).toBeNull();
-    const order = (o: string[]) => () => applyOperations(hero.s, [{ type: 'component.orderProperties', definitionId: hero.defId, order: o }]);
+    const order = (o: string[]) => () =>
+      applyOperations(hero.s, [{ type: 'component.orderProperties', definitionId: hero.defId, order: o }]);
     expect(order(keys.slice(1))).toThrow(/leaves out/);
     expect(order([...keys, keys[0]])).toThrow(/twice/);
     expect(order([...keys.slice(0, -1), 'nope'])).toThrow(/no property "nope"/);
     expect(order([...keys.slice(0, -1), 'toString'])).toThrow(/no property "toString"/);
     const theme = Object.values(hero.s.components).find((d) => d.componentId === 'hero.split' && d.owner === 'theme')!;
-    expect(() => applyOperations(hero.s, [{ type: 'component.orderProperties', definitionId: theme.id, order: Object.keys(theme.properties) }])).toThrow(/Fork it first/);
+    expect(() =>
+      applyOperations(hero.s, [{ type: 'component.orderProperties', definitionId: theme.id, order: Object.keys(theme.properties) }])
+    ).toThrow(/Fork it first/);
   });
 
   it('lists them as placements do, and offers only moves placements show', () => {
@@ -393,7 +452,8 @@ describe('the component’s properties', () => {
     const hero = forked('hero.split');
     const s = structuredClone(hero.s);
     const def = hero.def(s);
-    for (let i = Object.keys(def.properties).length; i < 70; i++) def.properties[`extra${i}`] = { type: 'string', label: `Extra ${i}`, default: '' };
+    for (let i = Object.keys(def.properties).length; i < 70; i++)
+      def.properties[`extra${i}`] = { type: 'string', label: `Extra ${i}`, default: '' };
     const op = movePropOp(def, 'extra69', -1)!;
     expect(validateOperation(op)).toMatchObject({ ok: true });
     expect(placementOrder(hero.def(apply(s, [op]))).indexOf('extra69')).toBeLessThan(placementOrder(def).indexOf('extra69'));
@@ -403,7 +463,9 @@ describe('the component’s properties', () => {
     const hero = forked('hero.split');
     // The hero's heading shows it, and shows itself only when it is filled in.
     expect(propertyUses(hero.def(hero.s), 'heading')).toEqual(['Heading visibility', 'Heading text']);
-    expect(() => applyOperations(hero.s, [{ type: 'component.removePropSchema', definitionId: hero.defId, prop: 'heading' }])).toThrow(/still shown/);
+    expect(() => applyOperations(hero.s, [{ type: 'component.removePropSchema', definitionId: hero.defId, prop: 'heading' }])).toThrow(
+      /still shown/
+    );
     const h = heroWithFixedContent();
     const plan = bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Hours')!;
     let s = apply(h.s, plan.operations);
@@ -439,14 +501,39 @@ describe('the Required switch of a property or one of its fields', () => {
       photo: { type: 'image', label: 'Photo' },
       perks: { type: 'choices', label: 'Perks' },
       prices: { type: 'table', label: 'Prices' },
-      plans: { type: 'list', label: 'Plans', itemLabel: 'Plan', fields: { name: { type: 'string', label: 'Name', default: 'Plan' }, featured: { type: 'boolean', label: 'Featured' } }, default: [{ name: 'Basic' }, { name: 'Pro' }] },
+      plans: {
+        type: 'list',
+        label: 'Plans',
+        itemLabel: 'Plan',
+        fields: { name: { type: 'string', label: 'Name', default: 'Plan' }, featured: { type: 'boolean', label: 'Featured' } },
+        default: [{ name: 'Basic' }, { name: 'Pro' }]
+      },
       news: { type: 'list', label: 'News', itemLabel: 'Article', feed: 'entries', fields: { title: { type: 'string', label: 'Title' } } },
-      pages: { type: 'list', label: 'Pages', itemLabel: 'Card', pageTeaser: { link: 'link', title: 'title' }, fields: { link: { type: 'link', label: 'Link' }, title: { type: 'string', label: 'Title' }, note: { type: 'string', label: 'Note' } } },
-      action: { type: 'object', label: 'Action', fields: { label: { type: 'string', label: 'Label', default: 'Go' }, link: { type: 'link', label: 'Link' } } },
-      flagged: { type: 'object', label: 'Flagged', fields: { label: { type: 'string', label: 'Label' }, on: { type: 'boolean', label: 'On' } } }
+      pages: {
+        type: 'list',
+        label: 'Pages',
+        itemLabel: 'Card',
+        pageTeaser: { link: 'link', title: 'title' },
+        fields: {
+          link: { type: 'link', label: 'Link' },
+          title: { type: 'string', label: 'Title' },
+          note: { type: 'string', label: 'Note' }
+        }
+      },
+      action: {
+        type: 'object',
+        label: 'Action',
+        fields: { label: { type: 'string', label: 'Label', default: 'Go' }, link: { type: 'link', label: 'Link' } }
+      },
+      flagged: {
+        type: 'object',
+        label: 'Flagged',
+        fields: { label: { type: 'string', label: 'Label' }, on: { type: 'boolean', label: 'On' } }
+      }
     };
     let s = made.state;
-    for (const [prop, schema] of Object.entries(properties)) s = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defId, prop, schema }]).state;
+    for (const [prop, schema] of Object.entries(properties))
+      s = applyOperations(s, [{ type: 'component.setPropSchema', definitionId: defId, prop, schema }]).state;
     const owner = pageOwner(s);
     for (let i = 0; i < 3; i++) s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, definitionId: defId }]).state;
     const [other, second] = placed(s, defId);
@@ -457,7 +544,17 @@ describe('the Required switch of a property or one of its fields', () => {
       { type: 'instance.setProp', owner, nodeId: second.id, prop: 'plans', itemId: plans[1].id, field: 'name', value: '' }
     ]);
     // Another placement leaves one plan's name empty: each counts once.
-    s = apply(s, [{ type: 'instance.setProp', owner, nodeId: other.id, prop: 'plans', itemId: (other.props.plans as Array<{ id: string }>)[1].id, field: 'name', value: ' ' }]);
+    s = apply(s, [
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: other.id,
+        prop: 'plans',
+        itemId: (other.props.plans as Array<{ id: string }>)[1].id,
+        field: 'name',
+        value: ' '
+      }
+    ]);
     return { s, defId, def: (st: ProjectState) => st.components[defId], second: second.id, other: other.id };
   }
 
@@ -467,12 +564,23 @@ describe('the Required switch of a property or one of its fields', () => {
     const offered = Object.keys(d.properties).filter((p) => canRequire(d.properties[p]));
     expect(offered).toEqual(['monthly', 'annual', 'mark', 'body', 'cta', 'photo', 'perks', 'prices', 'plans', 'action']);
     // A yes/no field, a computed list's fields and a page list's fields that follow the linked page never are.
-    expect(requirableFields(d.properties.plans).map(([k]) => [k, canRequire(d.properties.plans, k)])).toEqual([['name', true], ['featured', false]]);
+    expect(requirableFields(d.properties.plans).map(([k]) => [k, canRequire(d.properties.plans, k)])).toEqual([
+      ['name', true],
+      ['featured', false]
+    ]);
     expect(requirableFields(d.properties.news)).toEqual([]);
-    expect(requirableFields(d.properties.pages).map(([k]) => [k, canRequire(d.properties.pages, k)])).toEqual([['link', true], ['title', false], ['note', true]]);
-    expect(requirableFields(d.properties.action).map(([k]) => [k, canRequire(d.properties.action, k)])).toEqual([['label', true], ['link', true]]);
+    expect(requirableFields(d.properties.pages).map(([k]) => [k, canRequire(d.properties.pages, k)])).toEqual([
+      ['link', true],
+      ['title', false],
+      ['note', true]
+    ]);
+    expect(requirableFields(d.properties.action).map(([k]) => [k, canRequire(d.properties.action, k)])).toEqual([
+      ['label', true],
+      ['link', true]
+    ]);
     expect(canRequire(d.properties.monthly, 'nope')).toBe(false);
-    for (const p of ['count', 'shown', 'accent', 'badge', 'size', 'news', 'pages', 'flagged']) expect(setRequiredOp(d, p, undefined, true)).toBeNull();
+    for (const p of ['count', 'shown', 'accent', 'badge', 'size', 'news', 'pages', 'flagged'])
+      expect(setRequiredOp(d, p, undefined, true)).toBeNull();
   });
 
   it('plans one schema change touching only the flag, counts the placements left missing it, and never refuses them', () => {
@@ -528,7 +636,9 @@ describe('the Required switch of a property or one of its fields', () => {
     (def(edited).properties.count as { required?: boolean }).required = true;
     expect(canRequire(def(edited).properties.count)).toBe(false);
     expect(setRequiredOp(def(edited), 'count', undefined, false)).toMatchObject({ prop: 'count', schema: { type: 'number' } });
-    expect((setRequiredOp(def(edited), 'count', undefined, false) as { schema: Record<string, unknown> }).schema).not.toHaveProperty('required');
+    expect((setRequiredOp(def(edited), 'count', undefined, false) as { schema: Record<string, unknown> }).schema).not.toHaveProperty(
+      'required'
+    );
   });
 });
 
@@ -547,12 +657,16 @@ describe('parts each placement styles', () => {
     const second = exposePartOp(s, h.def(s), h.node(s, 'n_para01'), 'Hours');
     expect(second).toMatchObject({ partId: 'hours2', label: 'Hours' });
     // Custom controls survive a rename.
-    s = apply(s, [{ type: 'component.setPart', definitionId: h.defId, partId: 'hours', nodeId: 'n_head01', label: 'Hours', styleControls: ['color'] }]);
+    s = apply(s, [
+      { type: 'component.setPart', definitionId: h.defId, partId: 'hours', nodeId: 'n_head01', label: 'Hours', styleControls: ['color'] }
+    ]);
     s = apply(s, [renamePartOp(h.def(s), 'hours', 'Opening hours')!]);
     expect(h.def(s).parts.hours).toEqual({ nodeId: 'n_head01', label: 'Opening hours', styleControls: ['color'] });
     // A placement styles it; removing the part removes those styles with it.
     const [first] = placed(s, h.defId);
-    s = apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId: first.id, partId: 'hours', scope: 'base', property: 'color', value: '#ff0000' }]);
+    s = apply(s, [
+      { type: 'node.setStyle', owner: pageOwner(s), nodeId: first.id, partId: 'hours', scope: 'base', property: 'color', value: '#ff0000' }
+    ]);
     expect((home(s).nodes[first.id] as InstanceNode).overrides?.hours).toBeTruthy();
     s = apply(s, [{ type: 'component.removePart', definitionId: h.defId, partId: 'hours' }]);
     expect(h.def(s).parts.hours).toBeUndefined();
@@ -567,8 +681,15 @@ describe('names older documents use', () => {
     const def = h.def(s);
     def.properties.Hero_Title = { type: 'string', label: 'Hero title', default: '' };
     def.parts['card-title'] = { nodeId: 'n_head01', label: 'Card title' };
-    def.variantAxes = { ...def.variantAxes, mood: { label: 'Mood', default: '2Col', options: { '2Col': { label: 'Two columns' }, plain: { label: 'Plain' } } } };
-    let t = apply(s, [renamePropOp(def, 'Hero_Title', 'Title')!, renamePartOp(def, 'card-title', 'Title')!, renameVariantOp(def, 'mood', '2Col', 'Wide')!]);
+    def.variantAxes = {
+      ...def.variantAxes,
+      mood: { label: 'Mood', default: '2Col', options: { '2Col': { label: 'Two columns' }, plain: { label: 'Plain' } } }
+    };
+    let t = apply(s, [
+      renamePropOp(def, 'Hero_Title', 'Title')!,
+      renamePartOp(def, 'card-title', 'Title')!,
+      renameVariantOp(def, 'mood', '2Col', 'Wide')!
+    ]);
     expect(h.def(t).properties.Hero_Title.label).toBe('Title');
     expect(h.def(t).parts['card-title'].label).toBe('Title');
     expect(h.def(t).variantAxes!.mood.options['2Col'].label).toBe('Wide');
@@ -577,8 +698,12 @@ describe('names older documents use', () => {
     t = apply(t, [defaultVariantOp(h.def(t), 'mood', '2Col')!]);
     expect(h.def(t).variantAxes!.mood).toMatchObject({ label: 'Layout mood', default: '2Col' });
     // A new one still needs a plain name.
-    expect(() => applyOperations(t, [{ type: 'component.setPart', definitionId: h.defId, partId: 'new-part', nodeId: 'n_para01', label: 'X' }])).toThrow(/camelCase/);
-    expect(() => applyOperations(t, [{ type: 'component.setVariant', definitionId: h.defId, axis: 'mood', variant: '3Col', label: 'X' }])).toThrow(/lowercase/);
+    expect(() =>
+      applyOperations(t, [{ type: 'component.setPart', definitionId: h.defId, partId: 'new-part', nodeId: 'n_para01', label: 'X' }])
+    ).toThrow(/camelCase/);
+    expect(() =>
+      applyOperations(t, [{ type: 'component.setVariant', definitionId: h.defId, axis: 'mood', variant: '3Col', label: 'X' }])
+    ).toThrow(/lowercase/);
   });
 
   it('never gives a new part or choice a name a placement still keeps styles or a choice under', () => {
@@ -606,15 +731,33 @@ describe('variants placements choose between', () => {
     let s = apply(h.s, [addVariantGroupOp(h.s, h.def(h.s), 'Mood', 'Dark')]);
     const tone = axesOf(h.def(s)).find(([a]) => !had.includes(a))!;
     expect(tone[0]).toBe('mood');
-    expect(tone[1]).toMatchObject({ label: 'Mood', default: 'default', options: { default: { label: 'Default' }, dark: { label: 'Dark' } } });
+    expect(tone[1]).toMatchObject({
+      label: 'Mood',
+      default: 'default',
+      options: { default: { label: 'Default' }, dark: { label: 'Dark' } }
+    });
     for (const p of placed(s, h.defId)) expect(p.variants?.mood).toBeUndefined();
     s = apply(s, [addVariantOp(s, h.def(s), 'mood', 'Dark')!]);
     expect(Object.keys(h.def(s).variantAxes!.mood.options)).toEqual(['default', 'dark', 'dark-2']);
     // A styled option keeps its styles through a rename and a new default.
-    s = apply(s, [{ type: 'node.setStyle', owner: { kind: 'component', id: h.defId }, nodeId: 'n_head01', variant: 'dark-2', axis: 'mood', scope: 'base', property: 'color', value: '#ffffff' }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'component', id: h.defId },
+        nodeId: 'n_head01',
+        variant: 'dark-2',
+        axis: 'mood',
+        scope: 'base',
+        property: 'color',
+        value: '#ffffff'
+      }
+    ]);
     s = apply(s, [renameVariantOp(h.def(s), 'mood', 'dark-2', 'Midnight')!, renameVariantGroupOp(h.def(s), 'mood', 'Feel')!]);
     expect(h.def(s).variantAxes!.mood.options['dark-2'].styles).toEqual({ n_head01: { base: { color: '#ffffff' } } });
-    expect(h.def(s).variantAxes!.mood).toMatchObject({ label: 'Feel', options: { 'dark-2': { label: 'Midnight' }, default: { label: 'Default' } } });
+    expect(h.def(s).variantAxes!.mood).toMatchObject({
+      label: 'Feel',
+      options: { 'dark-2': { label: 'Midnight' }, default: { label: 'Default' } }
+    });
     s = apply(s, [defaultVariantOp(h.def(s), 'mood', 'dark-2')!, defaultVariantOp(h.def(s), 'mood', 'dark')!]);
     expect(h.def(s).variantAxes!.mood.default).toBe('dark');
     expect(h.def(s).variantAxes!.mood.options['dark-2'].styles).toEqual({ n_head01: { base: { color: '#ffffff' } } });
@@ -629,7 +772,11 @@ describe('variants placements choose between', () => {
 
   it('never names a new option "default" or an inherited key, and finds a free choice name', () => {
     const h = heroWithFixedContent();
-    expect(addVariantGroupOp(h.s, h.def(h.s), 'Default', 'Default')).toMatchObject({ axis: 'style', variant: 'default-2', label: 'Default' });
+    expect(addVariantGroupOp(h.s, h.def(h.s), 'Default', 'Default')).toMatchObject({
+      axis: 'style',
+      variant: 'default-2',
+      label: 'Default'
+    });
     let s = apply(h.s, [addVariantGroupOp(h.s, h.def(h.s), 'Mood', 'Constructor')]);
     expect(Object.keys(h.def(s).variantAxes!.mood.options)).toContain('constructor-2');
     s = apply(s, [addVariantGroupOp(s, h.def(s), 'Mood', '123 Bold!')]);
@@ -658,7 +805,18 @@ describe('variants placements choose between', () => {
     expect(variantStylable(grid.def(grid.s), repeat)).toBe(false);
     expect(variantStylable(grid.def(grid.s), grid.def(grid.s).tree!.nodes.card)).toBe(true);
     const o = { kind: 'component' as const, id: h.defId };
-    s = apply(s, [{ type: 'node.setStyle', owner: o, nodeId: 'n_head01', variant: 'dark', axis: 'mood', scope: 'base', property: 'color', value: '#ffffff' }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: o,
+        nodeId: 'n_head01',
+        variant: 'dark',
+        axis: 'mood',
+        scope: 'base',
+        property: 'color',
+        value: '#ffffff'
+      }
+    ]);
     expect(h.def(s).variantAxes!.mood.options.dark.styles).toEqual({ n_head01: { base: { color: '#ffffff' } } });
     // The base design is unchanged.
     expect(h.node(s, 'n_head01').styles?.base?.color).toBeUndefined();

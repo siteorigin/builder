@@ -7,11 +7,22 @@
  */
 import { z } from 'zod';
 import type { ProjectState } from '@shared/types';
-import { BUDGETED_KINDS, PERFORMANCE_BUDGETS, reportFindings, type PagePerformance, type PerformanceFinding, type PerformanceStatus, type SampledResource } from '@shared/performance';
+import {
+  BUDGETED_KINDS,
+  PERFORMANCE_BUDGETS,
+  reportFindings,
+  type PagePerformance,
+  type PerformanceFinding,
+  type PerformanceStatus,
+  type SampledResource
+} from '@shared/performance';
 import { pageIdFor } from './context';
 
 export const AUDIT_PERFORMANCE_ARGS = z.object({
-  route: z.string().optional().describe("One page: a page's ID or route, or a post's or archive page's route. Leave out for the whole site."),
+  route: z
+    .string()
+    .optional()
+    .describe("One page: a page's ID or route, or a post's or archive page's route. Leave out for the whole site."),
   offset: z.number().int().min(0).optional().describe('More, from the nextOffset a previous call returned.')
 });
 
@@ -29,16 +40,17 @@ const TEXT_CHARS = 300;
 
 const NOT_MEASURED =
   'No website export has measured the site since the project was opened. Each page is measured as a website export opens it (what a first visit downloads at a 1280px window, and the pictures it shows), so ask the user to export the website (in the Publish dialog, Export files, then Website files, or Node.js server for a site that runs as a server) and audit again. You cannot export it yourself.';
-const STALE = 'The project has changed since the version this export was built from, so those changes are not in these numbers: after changing the site, ask the user to export it again to measure the result.';
+const STALE =
+  'The project has changed since the version this export was built from, so those changes are not in these numbers: after changing the site, ask the user to export it again to measure the result.';
 const CONTINUE = 'Call again with offset set to nextOffset for the next part.';
 /** What a finding's fix usually is, so the assistant acts on it rather than guessing. */
 const HOW = [
   'Bytes are uncompressed, as the website serves them before its host compresses them.',
   'These are download sizes and picture checks, not load times.',
-  'PERF_HERO_NOT_PRELOADED: the website preloads the first eagerly loaded library picture of a page\'s first section (of its second, when the first is a Page introduction), so move the picture into that section, or make it the first picture there; keep the page\'s sections otherwise. As a note (judged, not reported by the browser), check the page before acting on it.',
-  'PERF_SIZES_MISMATCH: the sizes a picture carries, which the code component of the project\'s that the message names writes (or leaves out), is far from the width the picture shows; when it names several, read each (read_source) to find the one showing that picture, then make the sizes its code writes say the width the picture shows. The website writes every other picture\'s sizes itself from its layout, and those are never reported. PERF_IMAGE_OVERSIZED: a library picture far wider than its space and with no smaller copies; a smaller picture (search_assets) downloads less. PERF_IMAGE_UNDERSIZED: a larger picture shows sharply.',
+  "PERF_HERO_NOT_PRELOADED: the website preloads the first eagerly loaded library picture of a page's first section (of its second, when the first is a Page introduction), so move the picture into that section, or make it the first picture there; keep the page's sections otherwise. As a note (judged, not reported by the browser), check the page before acting on it.",
+  "PERF_SIZES_MISMATCH: the sizes a picture carries, which the code component of the project's that the message names writes (or leaves out), is far from the width the picture shows; when it names several, read each (read_source) to find the one showing that picture, then make the sizes its code writes say the width the picture shows. The website writes every other picture's sizes itself from its layout, and those are never reported. PERF_IMAGE_OVERSIZED: a library picture far wider than its space and with no smaller copies; a smaller picture (search_assets) downloads less. PERF_IMAGE_UNDERSIZED: a larger picture shows sharply.",
   'PERF_OVER_BUDGET on images: fewer or smaller pictures above the fold; on scripts: fewer code components or interactive parts on the page.',
-  'PERF_CACHE_*: the host\'s headers are set outside the editor, in a file of the project\'s; tell the user what to add.'
+  "PERF_CACHE_*: the host's headers are set outside the editor, in a file of the project's; tell the user what to add."
 ].join(' ');
 
 const clip = (text: string) => {
@@ -49,8 +61,20 @@ const clip = (text: string) => {
 /** The most fonts one page lists. */
 const FONTS_SHOWN = 20;
 
-const finding = (f: PerformanceFinding) => ({ code: f.code, severity: f.severity, message: clip(f.message), ...(f.url ? { url: clip(f.url) } : {}), ...(f.assetId ? { assetId: f.assetId } : {}) });
-const file = (r: SampledResource) => ({ url: clip(r.url), kind: r.kind, bytes: r.bytes, ...(r.preloaded ? { preloaded: true } : {}), ...(r.own ? {} : { otherHost: true }) });
+const finding = (f: PerformanceFinding) => ({
+  code: f.code,
+  severity: f.severity,
+  message: clip(f.message),
+  ...(f.url ? { url: clip(f.url) } : {}),
+  ...(f.assetId ? { assetId: f.assetId } : {})
+});
+const file = (r: SampledResource) => ({
+  url: clip(r.url),
+  kind: r.kind,
+  bytes: r.bytes,
+  ...(r.preloaded ? { preloaded: true } : {}),
+  ...(r.own ? {} : { otherHost: true })
+});
 const overBudget = (p: PagePerformance) => BUDGETED_KINDS.filter((k) => p.totals[k] > PERFORMANCE_BUDGETS[k]);
 const warnings = (p: PagePerformance) => p.findings.filter((f) => f.severity === 'warning').length;
 
@@ -94,7 +118,13 @@ function pageFor(state: ProjectState, pages: readonly PagePerformance[], ref: st
 }
 
 /** The report for `args`, fitted to `room` characters of JSON, from the session's last measurement (`status`). */
-export function performanceReport(state: ProjectState, revision: number, status: PerformanceStatus | null, args: AuditPerformanceArgs, allowed: number): PerformanceReportResult {
+export function performanceReport(
+  state: ProjectState,
+  revision: number,
+  status: PerformanceStatus | null,
+  args: AuditPerformanceArgs,
+  allowed: number
+): PerformanceReportResult {
   const room = Math.min(allowed, PERFORMANCE_PART_CHARS);
   if (!status) return { ok: true, content: { revision, status: 'not_measured', note: NOT_MEASURED } };
   const { report, stale } = status;
@@ -109,14 +139,19 @@ export function performanceReport(state: ProjectState, revision: number, status:
   const offset = args.offset ?? 0;
 
   if (args.route !== undefined) {
-    if (!args.route.trim()) return { ok: false, message: 'route is empty: name a page by its ID or route, or leave route out for the whole site.' };
+    if (!args.route.trim())
+      return { ok: false, message: 'route is empty: name a page by its ID or route, or leave route out for the whole site.' };
     const page = pageFor(state, report.pages, args.route);
     if (!page) {
       const routes = report.pages.map((p) => p.route);
-      return { ok: false, message: `The last export measured no page "${args.route}". Measured: ${routes.slice(0, 20).join(', ')}${routes.length > 20 ? `, and ${routes.length - 20} more` : ''}` };
+      return {
+        ok: false,
+        message: `The last export measured no page "${args.route}". Measured: ${routes.slice(0, 20).join(', ')}${routes.length > 20 ? `, and ${routes.length - 20} more` : ''}`
+      };
     }
     const all = [...page.findings.filter((f) => f.severity === 'warning'), ...page.findings.filter((f) => f.severity === 'info')];
-    if (offset > 0 && offset >= all.length) return { ok: false, message: `This page has ${all.length} findings; offset ${offset} is past the last.` };
+    if (offset > 0 && offset >= all.length)
+      return { ok: false, message: `This page has ${all.length} findings; offset ${offset} is past the last.` };
     let shown = all.slice(offset, offset + PERFORMANCE_ROWS_PER_PART);
     let largest = page.largest.length;
     let fonts = Math.min(page.fonts.length, FONTS_SHOWN);
@@ -127,7 +162,14 @@ export function performanceReport(state: ProjectState, revision: number, status:
         scope: { route: clip(page.route) },
         page: {
           ...row(page),
-          ...(page.status === 'measured' ? { files: page.counts, largest: page.largest.slice(0, largest).map(file), fonts: page.fonts.slice(0, fonts).map(file), ...(fonts < page.fonts.length ? { moreFonts: page.fonts.length - fonts } : {}) } : {})
+          ...(page.status === 'measured'
+            ? {
+                files: page.counts,
+                largest: page.largest.slice(0, largest).map(file),
+                fonts: page.fonts.slice(0, fonts).map(file),
+                ...(fonts < page.fonts.length ? { moreFonts: page.fonts.length - fonts } : {})
+              }
+            : {})
         },
         total: all.length,
         findings: shown.map(finding),
@@ -147,9 +189,15 @@ export function performanceReport(state: ProjectState, revision: number, status:
   // The site: every page, those with the most warnings first (then the heaviest), and the website's own findings.
   const ranked = report.pages
     .map((p, i) => ({ p, i }))
-    .sort((a, b) => warnings(b.p) - warnings(a.p) || BUDGETED_KINDS.reduce((n, k) => n + b.p.totals[k], 0) - BUDGETED_KINDS.reduce((n, k) => n + a.p.totals[k], 0) || a.i - b.i)
+    .sort(
+      (a, b) =>
+        warnings(b.p) - warnings(a.p) ||
+        BUDGETED_KINDS.reduce((n, k) => n + b.p.totals[k], 0) - BUDGETED_KINDS.reduce((n, k) => n + a.p.totals[k], 0) ||
+        a.i - b.i
+    )
     .map(({ p }) => p);
-  if (offset > 0 && offset >= ranked.length) return { ok: false, message: `The report has ${ranked.length} pages; offset ${offset} is past the last.` };
+  if (offset > 0 && offset >= ranked.length)
+    return { ok: false, message: `The report has ${ranked.length} pages; offset ${offset} is past the last.` };
   const all = reportFindings(report);
   const counts = { warning: all.filter((f) => f.severity === 'warning').length, info: all.filter((f) => f.severity === 'info').length };
   const byCode: Record<string, number> = {};

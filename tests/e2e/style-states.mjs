@@ -70,7 +70,9 @@ assert.equal(await win.locator('.style-row[data-prop="paddingBlock"]').count(), 
 
 step('choose Hover and give the card a red hover background, the pointer staying in the dock');
 await stateRadio('Hover').click();
-await eventually(async () => assert.equal(await card.getAttribute('data-so-force-state'), 'hover', 'the canvas holds the selected card hovered'));
+await eventually(async () =>
+  assert.equal(await card.getAttribute('data-so-force-state'), 'hover', 'the canvas holds the selected card hovered')
+);
 // Only what a state can change is offered.
 assert.equal(await win.locator('.style-row[data-prop="paddingBlock"]').count(), 0, 'no padding row in a state');
 await setBackground('#ff0000');
@@ -101,7 +103,10 @@ await win.locator('.toolbar').getByRole('radio', { name: 'Edit', exact: true }).
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached' });
 await card.click({ modifiers: ['Alt'], position: { x: 6, y: 6 } });
 await pointerToDock();
-await eventually(async () => assert.equal(await stateRadio('Default').getAttribute('aria-checked'), 'true', 'Default is chosen again'), 15000);
+await eventually(
+  async () => assert.equal(await stateRadio('Default').getAttribute('aria-checked'), 'true', 'Default is chosen again'),
+  15000
+);
 assert.equal(await forcedOnPage(), 0);
 assert.equal(await bg(card), resting);
 await stateRadio('Hover').click();
@@ -126,14 +131,19 @@ await eventually(async () => assert.equal(await bg(card), 'rgb(0, 0, 255)', 'the
 await eventually(async () => assert.equal(await dot('Focus').count(), 1));
 await win.screenshot({ path: join(OUT, 'style-states-02-focus.png') });
 await win.getByRole('button', { name: 'Reset all states', exact: true }).click();
-await eventually(async () => assert.deepEqual(await cardStyles(), { base: RESTING }, 'every state change is gone, the resting one stays'), 15000);
+await eventually(
+  async () => assert.deepEqual(await cardStyles(), { base: RESTING }, 'every state change is gone, the resting one stays'),
+  15000
+);
 await eventually(async () => assert.equal(await bg(card), resting));
 assert.equal(await dot('Hover').count(), 0);
 assert.equal(await dot('Focus').count(), 0);
 
 step('selecting another card edits it at rest');
 await stateRadio('Focus').click();
-await eventually(async () => assert.equal(await card.getAttribute('data-so-force-state'), 'focus', 'the card is held focused before the selection moves'));
+await eventually(async () =>
+  assert.equal(await card.getAttribute('data-so-force-state'), 'focus', 'the card is held focused before the selection moves')
+);
 await other.scrollIntoViewIfNeeded();
 await other.click({ modifiers: ['Alt'], position: { x: 6, y: 6 } });
 await eventually(async () => assert.equal(await stateRadio('Default').getAttribute('aria-checked'), 'true', 'back to Default'));

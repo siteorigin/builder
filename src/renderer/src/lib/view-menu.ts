@@ -14,7 +14,23 @@ import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
 
 /** Derive the mounted editor's View menu state, or null when no project is open in the editor. */
-export function editorViewMenuSnapshot(s: Pick<State, 'screen' | 'snapshot' | 'remote' | 'leftTab' | 'workspace' | 'dockOpen' | 'rightTab' | 'aiOpen' | 'mode' | 'post' | 'postView' | 'focusWriting'>): EditorViewMenuSnapshot | null {
+export function editorViewMenuSnapshot(
+  s: Pick<
+    State,
+    | 'screen'
+    | 'snapshot'
+    | 'remote'
+    | 'leftTab'
+    | 'workspace'
+    | 'dockOpen'
+    | 'rightTab'
+    | 'aiOpen'
+    | 'mode'
+    | 'post'
+    | 'postView'
+    | 'focusWriting'
+  >
+): EditorViewMenuSnapshot | null {
   if (s.screen !== 'editor' || !s.snapshot?.workspaceKey) return null;
   const covered = canvasCovered(activeWorkspace(s));
   // Focus writing mode hides every panel (#3028): none is checked, and choosing one shows it.
@@ -50,7 +66,14 @@ function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Elemen
   // When opening AI closed the sidebar in a compact window, Editor's own focus fallback moves focus to `.rail`; still focus AI then.
   const active = document.activeElement;
   // Nor does the AI column's own heading, which takes focus as the column puts the right panel away (#2895).
-  if (active && active !== beforeFocus && active !== document.body && !(allowRailFocus && active.closest?.('.rail:not(.rail-right)')) && !active.closest?.('#editor-ai')) return;
+  if (
+    active &&
+    active !== beforeFocus &&
+    active !== document.body &&
+    !(allowRailFocus && active.closest?.('.rail:not(.rail-right)')) &&
+    !active.closest?.('#editor-ai')
+  )
+    return;
   const composer = document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea');
   if (composer) composer.focus();
   else document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true });
@@ -80,7 +103,8 @@ export function openAiFromViewMenu() {
   if (runPhase(editRunStatus(s)) === 'asking') {
     void openRunThread().then((shown) => {
       if (!shown || seq !== aiFocusSeq) return;
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus));
+      if (typeof requestAnimationFrame === 'function')
+        requestAnimationFrame(() => focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus));
       else focusAiIfStillCurrent(seq, opening, beforeFocus, allowRailFocus);
     });
     return;

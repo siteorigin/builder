@@ -14,7 +14,12 @@ import { postsHiddenProps } from './posts-section';
 import type { ComponentDefinition, InstanceNode, ProjectState } from './types';
 import { videoHiddenProps } from './video';
 
-export function contentHiddenProps(state: ProjectState, def: ComponentDefinition | undefined, props: Record<string, unknown>, variants: InstanceNode['variants']): string[] {
+export function contentHiddenProps(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  props: Record<string, unknown>,
+  variants: InstanceNode['variants']
+): string[] {
   return [
     ...(formServiceSetup(def, props, state.site)?.hidden ?? []),
     ...headerHiddenProps(state, def, props),

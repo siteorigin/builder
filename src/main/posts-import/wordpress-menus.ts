@@ -9,7 +9,14 @@ import type { SourceMenu, SourceMenuItem, SourceMenuTarget } from './source';
 import type { WordPressItem, WordPressSite } from './wordpress-site';
 
 /** The meta of a menu item a menu is made from: what it points at, its address, the item it is under, how it opens. */
-export const MENU_ITEM_META: ReadonlySet<string> = new Set(['_menu_item_type', '_menu_item_object', '_menu_item_object_id', '_menu_item_menu_item_parent', '_menu_item_url', '_menu_item_target']);
+export const MENU_ITEM_META: ReadonlySet<string> = new Set([
+  '_menu_item_type',
+  '_menu_item_object',
+  '_menu_item_object_id',
+  '_menu_item_menu_item_parent',
+  '_menu_item_url',
+  '_menu_item_target'
+]);
 
 /** The longest label read: a menu's own field shortens it further, and the review shows what it keeps. */
 const LABEL_CHARS = 200;
@@ -31,7 +38,13 @@ export interface MenuContext {
   home: string;
 }
 
-const plain = (html: string) => clipLabel(htmlToPlain(html.slice(0, LABEL_CHARS * 20)).replace(/\s+/g, ' ').trim(), LABEL_CHARS);
+const plain = (html: string) =>
+  clipLabel(
+    htmlToPlain(html.slice(0, LABEL_CHARS * 20))
+      .replace(/\s+/g, ' ')
+      .trim(),
+    LABEL_CHARS
+  );
 
 /** A path as a static site writes it: decoded, with a slash at each end. */
 function sitePath(pathname: string): string {
@@ -50,7 +63,11 @@ function sitePath(pathname: string): string {
  * items that are in no menu read. Read before the conversion lets go of the site's items: the titles a link with no
  * words of its own takes are looked up among them.
  */
-export function wordpressMenus(site: WordPressSite, items: readonly WordPressItem[], ctx: MenuContext): { menus: SourceMenu[]; left: number } {
+export function wordpressMenus(
+  site: WordPressSite,
+  items: readonly WordPressItem[],
+  ctx: MenuContext
+): { menus: SourceMenu[]; left: number } {
   // Each menu by its slug, in the order the site defines them; a menu its items name that the site doesn't define, after.
   const bySlug = new Map<string, { id: string; name: string; locations: string[]; items: WordPressItem[] }>();
   for (const t of site.terms) {
@@ -105,7 +122,13 @@ export function wordpressMenus(site: WordPressSite, items: readonly WordPressIte
     const read: SourceMenuItem[] = links.map(({ item, parent }) => {
       const { target, fallback } = targetOf(item, site, targets, ctx, origin, homePath);
       const label = plain(item.title) || fallback || 'Untitled';
-      return { id: item.id, ...(parent ? { parent } : {}), label, ...(meta(item, '_menu_item_target') === '_blank' ? { newTab: true as const } : {}), target };
+      return {
+        id: item.id,
+        ...(parent ? { parent } : {}),
+        label,
+        ...(meta(item, '_menu_item_target') === '_blank' ? { newTab: true as const } : {}),
+        target
+      };
     });
     out.push({ id: m.id, name: plain(m.name) || 'Untitled menu', locations: m.locations, items: read });
   }
@@ -130,7 +153,7 @@ function inMenuOrder(items: WordPressItem[]): Array<{ item: WordPressItem; paren
   // An item whose chain of parents comes back to itself is at the top level: the loop is broken there.
   for (const it of items) {
     const seen = new Set<WordPressItem>([it]);
-    for (let at = parentOf.get(it); at !== undefined; ) {
+    for (let at = parentOf.get(it); at !== undefined;) {
       const up = byId.get(at)!;
       if (seen.has(up)) {
         parentOf.delete(it);
@@ -164,7 +187,14 @@ function inMenuOrder(items: WordPressItem[]): Array<{ item: WordPressItem; paren
 }
 
 /** Where a menu item goes, and the words a link with none of its own takes (its target's title or name). */
-function targetOf(item: WordPressItem, site: WordPressSite, targets: ReadonlyMap<string, WordPressItem>, ctx: MenuContext, origin: string, homePath: string): { target: SourceMenuTarget; fallback?: string } {
+function targetOf(
+  item: WordPressItem,
+  site: WordPressSite,
+  targets: ReadonlyMap<string, WordPressItem>,
+  ctx: MenuContext,
+  origin: string,
+  homePath: string
+): { target: SourceMenuTarget; fallback?: string } {
   const type = meta(item, '_menu_item_type');
   const object = meta(item, '_menu_item_object');
   if (type === 'post_type') {
@@ -172,7 +202,8 @@ function targetOf(item: WordPressItem, site: WordPressSite, targets: ReadonlyMap
     const found = targets.get(id);
     const fallback = found ? plain(found.title) : undefined;
     if (!found) return { target: { kind: 'lost', why: 'what it links to is not in the export' } };
-    if (found.type === 'attachment') return { target: { kind: 'lost', why: 'it links to a media file, which the import doesn’t bring as a page' }, fallback };
+    if (found.type === 'attachment')
+      return { target: { kind: 'lost', why: 'it links to a media file, which the import doesn’t bring as a page' }, fallback };
     const kind = found.type === 'page' ? 'page' : 'post';
     const brought = ctx.imported(id);
     if (brought) return { target: { kind: brought.kind, postId: id, key: brought.key }, fallback };
@@ -203,7 +234,8 @@ function targetOf(item: WordPressItem, site: WordPressSite, targets: ReadonlyMap
   } catch {
     return { target: { kind: 'lost', why: `its address (${raw.slice(0, 80)}) is not one a link can keep` } };
   }
-  if (!/^https?:$/.test(url.protocol)) return { target: { kind: 'lost', why: `its address (${raw.slice(0, 80)}) is not one a link can keep` } };
+  if (!/^https?:$/.test(url.protocol))
+    return { target: { kind: 'lost', why: `its address (${raw.slice(0, 80)}) is not one a link can keep` } };
   // The old site's own pages are the imported ones: its address is the project's Home.
   if (origin && url.origin === origin && !url.search) {
     const path = sitePath(url.pathname);

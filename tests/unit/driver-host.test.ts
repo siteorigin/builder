@@ -132,7 +132,12 @@ describe('a session before it starts', () => {
 
   it('fingerprints the build by the bytes of its files', async () => {
     const first = await buildIdentity(appRoot);
-    expect(first).toMatchObject({ files: 2, packageVersion: '9.9.9', git: null, fingerprint: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) });
+    expect(first).toMatchObject({
+      files: 2,
+      packageVersion: '9.9.9',
+      git: null,
+      fingerprint: expect.stringMatching(/^sha256:[0-9a-f]{64}$/)
+    });
     expect((await buildIdentity(appRoot)).fingerprint).toBe(first.fingerprint);
     writeFileSync(join(appRoot, 'out', 'main', 'index.js'), '// main, rebuilt');
     try {
@@ -152,7 +157,10 @@ describe('a session before it starts', () => {
     const broken = err(await s.call('{"v":1,'));
     expect([broken.id, broken.error.code]).toEqual([null, 'BAD_REQUEST']);
     expect(err(await s.call(req('session.start', { args: { fixture: 'unknown' } }))).error.code).toBe('BAD_REQUEST');
-    expect(err(await s.call(req('session.start', { args: { fixture: 'constructor' } }))).error.code, 'not a fixture, though every object has one').toBe('BAD_REQUEST');
+    expect(
+      err(await s.call(req('session.start', { args: { fixture: 'constructor' } }))).error.code,
+      'not a fixture, though every object has one'
+    ).toBe('BAD_REQUEST');
     expect(err(await s.call(req('session.start', { args: { artifactsDir: 'relative/path' } }))).error.code).toBe('BAD_REQUEST');
     expect(err(await s.call(req('session.start', { args: { colour: 'red' } }))).error.code).toBe('BAD_REQUEST');
     expect(err(await s.call(req('session.start', { args: { provider: 'openai' } }))).error.code).toBe('BAD_REQUEST');
@@ -160,7 +168,10 @@ describe('a session before it starts', () => {
     expect(err(await s.call(req('ui.waitFor', { args: { role: 'dialog' } }))).error.code).toBe('NOT_STARTED');
     expect(err(await s.call(req('evidence.read', { args: { id: '0001-editor' } }))).error.code).toBe('NOT_STARTED');
     // An operation that takes no arguments refuses one, as the others refuse one they do not know.
-    expect(err(await s.call(req('session.describe', { args: { verbose: true } }))).error).toMatchObject({ code: 'BAD_REQUEST', message: 'session.describe does not take "verbose".' });
+    expect(err(await s.call(req('session.describe', { args: { verbose: true } }))).error).toMatchObject({
+      code: 'BAD_REQUEST',
+      message: 'session.describe does not take "verbose".'
+    });
     expect(ok(await s.call(req('session.describe', { args: {} }))).ok).toBe(true);
     expect(s.state).toBe('new');
   });
@@ -170,7 +181,10 @@ describe('a session before it starts', () => {
     const s = new Session({ appRoot, parentDir, contained: true });
     for (const args of [{ headed: true }, { headed: false }, { artifactsDir: parentDir }]) {
       const e = err(await s.call(req('session.start', { args }))).error;
-      expect([e.code, e.message]).toEqual(['BAD_REQUEST', `session.start does not take "${Object.keys(args)[0]}" here: this session keeps its window hidden and its artifacts inside the session.`]);
+      expect([e.code, e.message]).toEqual([
+        'BAD_REQUEST',
+        `session.start does not take "${Object.keys(args)[0]}" here: this session keeps its window hidden and its artifacts inside the session.`
+      ]);
     }
     expect([s.state, readdirSync(parentDir)]).toEqual(['new', []]);
     // However it is started: in process too, not only through call().
@@ -289,7 +303,17 @@ describe('starting', () => {
 
 describe('the app environment', () => {
   it('passes on only what an app needs to run, then the session’s own folders, headless', () => {
-    const paths = { root: '/r', profile: '/r/profile', workspace: '/r/workspace', projects: '/r/workspace/SiteOrigin', imports: '/r/imports', exports: '/r/exports', home: '/r/home', tmp: '/r/tmp', artifacts: '/r/artifacts' };
+    const paths = {
+      root: '/r',
+      profile: '/r/profile',
+      workspace: '/r/workspace',
+      projects: '/r/workspace/SiteOrigin',
+      imports: '/r/imports',
+      exports: '/r/exports',
+      home: '/r/home',
+      tmp: '/r/tmp',
+      artifacts: '/r/artifacts'
+    };
     const base = {
       PATH: '/bin',
       DISPLAY: ':0',
@@ -335,7 +359,17 @@ describe('the app environment', () => {
   });
 
   it('passes on what Windows needs whatever the case it names it in (its PATH is Path), and only there', () => {
-    const paths = { root: 'C:\\r', profile: 'C:\\r\\profile', workspace: 'C:\\r\\workspace', projects: 'C:\\r\\workspace\\SiteOrigin', imports: 'C:\\r\\imports', exports: 'C:\\r\\exports', home: 'C:\\r\\home', tmp: 'C:\\r\\tmp', artifacts: 'C:\\r\\artifacts' };
+    const paths = {
+      root: 'C:\\r',
+      profile: 'C:\\r\\profile',
+      workspace: 'C:\\r\\workspace',
+      projects: 'C:\\r\\workspace\\SiteOrigin',
+      imports: 'C:\\r\\imports',
+      exports: 'C:\\r\\exports',
+      home: 'C:\\r\\home',
+      tmp: 'C:\\r\\tmp',
+      artifacts: 'C:\\r\\artifacts'
+    };
     const base = {
       Path: 'C:\\Windows\\system32;C:\\Windows',
       SystemRoot: 'C:\\Windows',
@@ -363,7 +397,13 @@ describe('the app environment', () => {
       Lc_All: 'C'
     });
     // Elsewhere names are case-sensitive: only the exact spellings pass.
-    expect(passed('darwin')).toEqual({ SystemRoot: base.SystemRoot, windir: base.windir, ComSpec: base.ComSpec, PATHEXT: base.PATHEXT, 'ProgramFiles(x86)': base['ProgramFiles(x86)'] });
+    expect(passed('darwin')).toEqual({
+      SystemRoot: base.SystemRoot,
+      windir: base.windir,
+      ComSpec: base.ComSpec,
+      PATHEXT: base.PATHEXT,
+      'ProgramFiles(x86)': base['ProgramFiles(x86)']
+    });
   });
 });
 
@@ -391,7 +431,9 @@ describe('the stdio host', () => {
     const fake = fakeSession((frame) => reply(frame));
     const input = new PassThrough();
     const lines: string[] = [];
-    const ended = new Promise<string>((resolve) => serve({ session: fake.session, input, write: (line, done) => (lines.push(line), done()), onEnd: (reason) => resolve(reason) }));
+    const ended = new Promise<string>((resolve) =>
+      serve({ session: fake.session, input, write: (line, done) => (lines.push(line), done()), onEnd: (reason) => resolve(reason) })
+    );
     input.write('{"v":1,"id":"a","op":"session.describe"}\n\n   \n');
     input.write('{"v":1,"id":"b","op":"session.close"}\n');
     expect(await ended).toBe('closed');
@@ -405,7 +447,9 @@ describe('the stdio host', () => {
     const fake = fakeSession((frame) => new Promise<Reply>((r) => (finish = () => r(reply(frame)))));
     const input = new PassThrough();
     const lines: string[] = [];
-    const ended = new Promise<string>((resolve) => serve({ session: fake.session, input, write: (line, done) => (lines.push(line), done()), onEnd: (reason) => resolve(reason) }));
+    const ended = new Promise<string>((resolve) =>
+      serve({ session: fake.session, input, write: (line, done) => (lines.push(line), done()), onEnd: (reason) => resolve(reason) })
+    );
     let endedYet = false;
     void ended.then(() => (endedYet = true));
     input.write('{"v":1,"id":"a","op":"session.start"}\n');
@@ -420,9 +464,14 @@ describe('the stdio host', () => {
   });
 
   it('a close that ran ends the host even when it failed', async () => {
-    const fake = fakeSession((frame) => ({ ...reply(frame), ok: false as const, error: { code: 'OP_FAILED' as const, message: 'rm failed', retryable: false } }) as Reply);
+    const fake = fakeSession(
+      (frame) =>
+        ({ ...reply(frame), ok: false as const, error: { code: 'OP_FAILED' as const, message: 'rm failed', retryable: false } }) as Reply
+    );
     const input = new PassThrough();
-    const ended = new Promise<string>((resolve) => serve({ session: fake.session, input, write: (_line, done) => done(), onEnd: (reason) => resolve(reason) }));
+    const ended = new Promise<string>((resolve) =>
+      serve({ session: fake.session, input, write: (_line, done) => done(), onEnd: (reason) => resolve(reason) })
+    );
     input.write('{"v":1,"id":"a","op":"session.close"}\n');
     expect(await ended).toBe('closed');
   });
@@ -448,7 +497,9 @@ describe('the stdio host', () => {
   it('closes the session when its input fails, rather than throwing', async () => {
     const fake = fakeSession((frame) => reply(frame));
     const input = new PassThrough();
-    const ended = new Promise<string>((resolve) => serve({ session: fake.session, input, write: (_line, done) => done(), onEnd: (reason) => resolve(reason) }));
+    const ended = new Promise<string>((resolve) =>
+      serve({ session: fake.session, input, write: (_line, done) => done(), onEnd: (reason) => resolve(reason) })
+    );
     input.destroy(new Error('EIO: i/o error, read'));
     expect(await ended).toBe('disconnected');
     expect(fake.closes()).toBe(1);
@@ -457,7 +508,9 @@ describe('the stdio host', () => {
   it('a client disconnecting mid-start closes a real session and removes its folders', async () => {
     const { session, parentDir, atPhase } = heldSession('root');
     const input = new PassThrough();
-    const ended = new Promise<[string, unknown]>((resolve) => serve({ session, input, write: (_line, done) => done(), onEnd: (reason, error) => resolve([reason, error]) }));
+    const ended = new Promise<[string, unknown]>((resolve) =>
+      serve({ session, input, write: (_line, done) => done(), onEnd: (reason, error) => resolve([reason, error]) })
+    );
     input.write(`${JSON.stringify(req('session.start'))}\n`);
     await atPhase;
     expect(readdirSync(parentDir)).toHaveLength(1);
@@ -481,14 +534,18 @@ describe('the stdio host', () => {
   it('a deadline the host cannot accept is its BAD_REQUEST to answer, not a reason for the client to give up on it', async () => {
     const client = await connect({ stderr: 'ignore' });
     for (const timeoutMs of ['soon', 1e12, 2 ** 31, -5, 1.5])
-      expect(err(await client.request('session.describe', undefined, { timeoutMs: timeoutMs as number })).error.code, String(timeoutMs)).toBe('BAD_REQUEST');
+      expect(
+        err(await client.request('session.describe', undefined, { timeoutMs: timeoutMs as number })).error.code,
+        String(timeoutMs)
+      ).toBe('BAD_REQUEST');
     expect(ok(await client.request('session.describe')).ok).toBe(true);
     expect(await client.disconnect()).toEqual({ code: 0, signal: null });
   }, 30000);
 
   it('times a reply by the deadline asked for, when it is one the host accepts', () => {
     for (const t of [1, 5000, MAX_TIMEOUT_MS]) expect(askedDeadline(t)).toBe(t);
-    for (const t of [undefined, 0, -5, 1.5, MAX_TIMEOUT_MS + 1, 1e12, 'soon', NaN, Infinity]) expect(askedDeadline(t), String(t)).toBe(180_000);
+    for (const t of [undefined, 0, -5, 1.5, MAX_TIMEOUT_MS + 1, 1e12, 'soon', NaN, Infinity])
+      expect(askedDeadline(t), String(t)).toBe(180_000);
   });
 
   it('a contained host refuses a visible window', async () => {

@@ -8,7 +8,16 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { starterCollectionOps } from '@shared/content';
-import { emptyCollectionNote, emptyCollectionTitle, entryListAnnouncement, entryListCountLine, entryListNoMatch, entryListSort, entryListView, firstEntryLabel } from '../../src/renderer/src/lib/entry-list';
+import {
+  emptyCollectionNote,
+  emptyCollectionTitle,
+  entryListAnnouncement,
+  entryListCountLine,
+  entryListNoMatch,
+  entryListSort,
+  entryListView,
+  firstEntryLabel
+} from '../../src/renderer/src/lib/entry-list';
 
 const run = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -16,12 +25,34 @@ function site() {
   const s = createStarterState('business', 'Riverside Studio', false);
   return run(s, [
     ...starterCollectionOps(s, 'team')!.ops,
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana Ruiz', draft: false, values: { role: 'Associate Director' } },
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_ana',
+      title: 'Ana Ruiz',
+      draft: false,
+      values: { role: 'Associate Director' }
+    },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_ben', title: 'Ben Okafor', draft: false, values: { role: 'Potter' } },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_cleo', title: 'Cleo Tane', draft: true, values: { role: 'Studio Manager' } },
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_old', title: 'Winter hours', publishedAt: '2026-06-01', draft: false, excerpt: 'Closing early in July.' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_new', title: 'Spring open studio', publishedAt: '2026-11-02', draft: false },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_old',
+      title: 'Winter hours',
+      publishedAt: '2026-06-01',
+      draft: false,
+      excerpt: 'Closing early in July.'
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_new',
+      title: 'Spring open studio',
+      publishedAt: '2026-11-02',
+      draft: false
+    },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'A new kiln', publishedAt: '2026-11-20', draft: true }
   ]);
 }
@@ -37,8 +68,16 @@ describe('the collection entry list (Content’s main pane)', () => {
     expect(ids(entryListView(s.collections.posts, '', 'all', s.collections))).toEqual(['en_draft', 'en_new', 'en_old']);
     // An editorial order chosen for each: the records follow it, the articles still read newest first.
     const ordered = (c: ProjectState['collections'][string], entryOrder: string[]) => ({ ...c, settings: { ...c.settings, entryOrder } });
-    expect(ids(entryListView(ordered(s.collections.team, ['en_cleo', 'en_ana', 'en_ben']), '', 'all', s.collections))).toEqual(['en_cleo', 'en_ana', 'en_ben']);
-    expect(ids(entryListView(ordered(s.collections.posts, ['en_old', 'en_draft', 'en_new']), '', 'all', s.collections))).toEqual(['en_draft', 'en_new', 'en_old']);
+    expect(ids(entryListView(ordered(s.collections.team, ['en_cleo', 'en_ana', 'en_ben']), '', 'all', s.collections))).toEqual([
+      'en_cleo',
+      'en_ana',
+      'en_ben'
+    ]);
+    expect(ids(entryListView(ordered(s.collections.posts, ['en_old', 'en_draft', 'en_new']), '', 'all', s.collections))).toEqual([
+      'en_draft',
+      'en_new',
+      'en_old'
+    ]);
   });
 
   it('finds entries by title, ignoring case and accents, and by their address, excerpt and fields', () => {
@@ -107,16 +146,27 @@ describe('the collection entry list (Content’s main pane)', () => {
     const s = site();
     const none = { all: 0, published: 0, drafts: 0 };
     // Nothing anywhere: the find goes, the filter stays.
-    expect(entryListNoMatch(s.collections.team, ' zed ', 'all', none)).toEqual({ text: 'No team members match “zed”.', action: { label: 'Clear find', to: 'unfind' } });
-    expect(entryListNoMatch(s.collections.team, 'zed', 'drafts', none)).toEqual({ text: 'No team members match “zed”.', action: { label: 'Clear find', to: 'unfind' } });
+    expect(entryListNoMatch(s.collections.team, ' zed ', 'all', none)).toEqual({
+      text: 'No team members match “zed”.',
+      action: { label: 'Clear find', to: 'unfind' }
+    });
+    expect(entryListNoMatch(s.collections.team, 'zed', 'drafts', none)).toEqual({
+      text: 'No team members match “zed”.',
+      action: { label: 'Clear find', to: 'unfind' }
+    });
     // Matches under another status: they are shown, the find stays.
     expect(entryListNoMatch(s.collections.team, 'okafor', 'drafts', { all: 1, published: 1, drafts: 0 })).toEqual({
       text: 'No draft team members match “okafor”, but 1 published team member does.',
       action: { label: 'Show all matches', to: 'all' }
     });
-    expect(entryListNoMatch(s.collections.team, 'ana', 'published', { all: 2, published: 0, drafts: 2 }).text).toBe('No published team members match “ana”, but 2 draft team members do.');
+    expect(entryListNoMatch(s.collections.team, 'ana', 'published', { all: 2, published: 0, drafts: 2 }).text).toBe(
+      'No published team members match “ana”, but 2 draft team members do.'
+    );
     // A filter alone: the whole collection.
-    expect(entryListNoMatch(s.collections.posts, '', 'published', none)).toEqual({ text: 'No published posts yet.', action: { label: 'Show all posts', to: 'all' } });
+    expect(entryListNoMatch(s.collections.posts, '', 'published', none)).toEqual({
+      text: 'No published posts yet.',
+      action: { label: 'Show all posts', to: 'all' }
+    });
   });
 
   it('announces what a find or filter shows, and the whole list once neither narrows it', () => {
@@ -129,7 +179,9 @@ describe('the collection entry list (Content’s main pane)', () => {
     expect(entryListAnnouncement(team, '', 'published', none, 5, 7, true)).toBe('5 published team members');
     expect(entryListAnnouncement(team, 'zebra', 'all', none, 0, 7, true)).toBe('No team members match “zebra”.');
     // Matches under another status are said, as the no-match block says them: never a find that failed.
-    expect(entryListAnnouncement(team, 'okafor', 'drafts', { all: 1, published: 1, drafts: 0 }, 0, 7, true)).toBe('No draft team members match “okafor”, but 1 published team member does.');
+    expect(entryListAnnouncement(team, 'okafor', 'drafts', { all: 1, published: 1, drafts: 0 }, 0, 7, true)).toBe(
+      'No draft team members match “okafor”, but 1 published team member does.'
+    );
     // Cleared: said, so a list put back is never silent.
     expect(entryListAnnouncement(team, '', 'all', none, 7, 7, true)).toBe('All 7 team members shown');
     expect(entryListAnnouncement(team, '', 'all', none, 1, 1, true)).toBe('The 1 team member shown');
@@ -147,7 +199,11 @@ describe('the collection entry list (Content’s main pane)', () => {
     // Synced wins over whether this person could add one.
     expect(emptyCollectionNote(synced, false)).toBe('These FAQs come from an outside source, and show here once it syncs.');
     // Connected to a source whose first sync hasn't come in: named, when it is known.
-    expect(emptyCollectionNote(s.collections.faqs, true, true)).toBe('These FAQs come from an outside source, and show here once it syncs.');
-    expect(emptyCollectionNote(s.collections.faqs, true, true, 'Help desk feed')).toBe('FAQs come in from Help desk feed with its first sync.');
+    expect(emptyCollectionNote(s.collections.faqs, true, true)).toBe(
+      'These FAQs come from an outside source, and show here once it syncs.'
+    );
+    expect(emptyCollectionNote(s.collections.faqs, true, true, 'Help desk feed')).toBe(
+      'FAQs come in from Help desk feed with its first sync.'
+    );
   });
 });

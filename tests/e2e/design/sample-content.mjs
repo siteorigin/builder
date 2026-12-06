@@ -43,7 +43,12 @@ async function region(area) {
   if (area === 'status') {
     const b = await win.locator('.status-bar').boundingBox();
     // The right half, where the count is, at twice the height so it reads at the reviewer's size.
-    return { x: Math.floor(vp.width / 2), y: Math.floor(b.y - b.height - 1), width: Math.ceil(vp.width / 2), height: Math.ceil(b.height * 2 + 1) };
+    return {
+      x: Math.floor(vp.width / 2),
+      y: Math.floor(b.y - b.height - 1),
+      width: Math.ceil(vp.width / 2),
+      height: Math.ceil(b.height * 2 + 1)
+    };
   }
   if (area === 'modal') {
     const b = await win.locator('.modal').first().boundingBox();
@@ -104,7 +109,8 @@ await createProject(win, { name: 'Harbour Lane Studio', parentDir: sites, starte
 await pause(2500);
 // The scan has run once the bar asks for a review (#3763: placeholders are never counted there as warnings).
 await win.locator('.status-bar button.problems', { hasText: 'Review before publishing' }).waitFor({ timeout: 60000 });
-if (await win.locator('.status-bar button.problems .tally.warn').count()) throw new Error('a brand-new starter opens with warnings in the status bar');
+if (await win.locator('.status-bar button.problems .tally.warn').count())
+  throw new Error('a brand-new starter opens with warnings in the status bar');
 console.log('status bar:', (await win.locator('.status-bar button.problems').innerText()).replace(/\s+/g, ' '));
 
 await shot('sb-starter', '.status-bar button.problems', { area: 'status', text: 'Review before publishing' });
@@ -112,7 +118,8 @@ await shot('sb-starter', '.status-bar button.problems', { area: 'status', text: 
 await openHealth();
 await shot('health-starter', '.modal .health-summary', { area: 'modal' });
 await scrollTo(await sampleStart());
-if (await win.locator('.modal [data-group="samples"]').count()) await shot('health-starter-samples', '.modal [data-group="samples"] h3', { area: 'modal', text: 'Sample content' });
+if (await win.locator('.modal [data-group="samples"]').count())
+  await shot('health-starter-samples', '.modal [data-group="samples"] h3', { area: 'modal', text: 'Sample content' });
 else await shot('health-starter-samples', '.modal .health-row', { area: 'modal', text: /still (shows|says|holds)/ });
 // One page's sample content opened, when the group folds it by page.
 const firstFold = win.locator('.modal [data-group="samples"] .sample-area-toggle[aria-expanded="false"]').first();
@@ -131,7 +138,11 @@ if (await firstFold.count()) {
   await resumeChip.focus();
   await win.keyboard.press('Enter');
   await pause(900);
-  await shot('health-resume', '.modal [data-group="samples"] .health-row .btn:focus-visible', { area: 'modal', themes: LIGHT, keepPointer: true });
+  await shot('health-resume', '.modal [data-group="samples"] .health-row .btn:focus-visible', {
+    area: 'modal',
+    themes: LIGHT,
+    keepPointer: true
+  });
 } else skip('health-starter-page-open', 'sample content is not folded by page in this build');
 await closeHealth();
 
@@ -215,6 +226,8 @@ await app.close();
 cleanup();
 
 const count = readdirSync(OUT).filter((f) => f.endsWith('.png')).length;
-console.log(`sample content capture: ${written.length} written, ${count} PNGs in ${OUT}${skipped.length ? `; skipped ${skipped.join(', ')}` : ''}`);
+console.log(
+  `sample content capture: ${written.length} written, ${count} PNGs in ${OUT}${skipped.length ? `; skipped ${skipped.join(', ')}` : ''}`
+);
 if (errors.length) console.log('page errors:\n' + errors.join('\n'));
 if (count < written.length) throw new Error('fewer PNGs on disk than captures written');

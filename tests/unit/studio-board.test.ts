@@ -9,7 +9,13 @@ import { servicesGrid } from './fixtures/component-studio-designs';
 function withOptions(n: number): ComponentDefinition {
   const def = servicesGrid();
   const options = Object.fromEntries(Array.from({ length: n }, (_, i) => [`o${i}`, { label: `Option ${i}` }]));
-  return { ...def, variantAxes: { tone: { label: 'Tone', default: 'o0', options }, size: { label: 'Size', default: 'md', options: { md: { label: 'Medium' }, lg: { label: 'Large' } } } } };
+  return {
+    ...def,
+    variantAxes: {
+      tone: { label: 'Tone', default: 'o0', options },
+      size: { label: 'Size', default: 'md', options: { md: { label: 'Medium' }, lg: { label: 'Large' } } }
+    }
+  };
 }
 
 describe('Component Studio: the board of a variant axis', () => {
@@ -68,6 +74,9 @@ describe('Component Studio: the board of a variant axis', () => {
   it('returns to editing the chosen option, with the board closed', () => {
     const view = { ...NEW_STUDIO, variants: { size: 'lg' }, board: 'tone' };
     expect(studioBoardChoice(view, 'tone', 'o2')).toStrictEqual({ variants: { size: 'lg', tone: 'o2' }, board: undefined });
-    expect(studioBoardChoice({ ...view, variants: { tone: 'o2' } }, 'tone', 'o0')).toStrictEqual({ variants: { tone: 'o0' }, board: undefined });
+    expect(studioBoardChoice({ ...view, variants: { tone: 'o2' } }, 'tone', 'o0')).toStrictEqual({
+      variants: { tone: 'o0' },
+      board: undefined
+    });
   });
 });

@@ -41,10 +41,18 @@ describe('page addresses in other scripts', () => {
       { type: 'page.create', pageId: 'pg_cafe0002', title: 'ｶﾌｪ' },
       { type: 'page.create', pageId: 'pg_cafe0003', title: 'カフェ'.normalize('NFD') }
     ]);
-    expect(['pg_cafe0001', 'pg_cafe0002', 'pg_cafe0003'].map((id) => r.state.pages[id].route)).toEqual(['/カフェ/', '/カフェ-2/', '/カフェ-3/']);
+    expect(['pg_cafe0001', 'pg_cafe0002', 'pg_cafe0003'].map((id) => r.state.pages[id].route)).toEqual([
+      '/カフェ/',
+      '/カフェ-2/',
+      '/カフェ-3/'
+    ]);
     // Typed in another spelling, the address is the same one, and taken.
-    expect(() => applyOperations(r.state, [{ type: 'page.create', title: 'Menu', route: '/ｶﾌｪ/' }])).toThrow('Another page already uses /カフェ/.');
-    expect(() => applyOperations(r.state, [{ type: 'page.update', pageId: 'pg_cafe0002', route: '/ｶﾌｪ/' }])).toThrow('Another page already uses /カフェ/.');
+    expect(() => applyOperations(r.state, [{ type: 'page.create', title: 'Menu', route: '/ｶﾌｪ/' }])).toThrow(
+      'Another page already uses /カフェ/.'
+    );
+    expect(() => applyOperations(r.state, [{ type: 'page.update', pageId: 'pg_cafe0002', route: '/ｶﾌｪ/' }])).toThrow(
+      'Another page already uses /カフェ/.'
+    );
     expect(errors(r.state)).toEqual([]);
   });
 
@@ -54,13 +62,21 @@ describe('page addresses in other scripts', () => {
       { type: 'page.create', pageId: 'pg_cafe0001', title: 'Café & Bar!' },
       { type: 'page.create', pageId: 'pg_about002', title: 'About us' }
     ]);
-    expect(['pg_about001', 'pg_cafe0001', 'pg_about002'].map((id) => r.state.pages[id].route)).toEqual(['/about-us/', '/cafe-and-bar/', '/about-us-2/']);
+    expect(['pg_about001', 'pg_cafe0001', 'pg_about002'].map((id) => r.state.pages[id].route)).toEqual([
+      '/about-us/',
+      '/cafe-and-bar/',
+      '/about-us-2/'
+    ]);
   });
 
   it('refuses a stored address spelled another way', () => {
     const s = applyOperations(blank(), [{ type: 'page.create', pageId: 'pg_cafe0001', title: 'カフェ' }]).state;
     s.pages.pg_cafe0001.route = '/ｶﾌｪ/';
-    expect(errors(s).map((d) => d.message).join('\n')).toMatch(/must be written "カフェ"/);
+    expect(
+      errors(s)
+        .map((d) => d.message)
+        .join('\n')
+    ).toMatch(/must be written "カフェ"/);
   });
 
   it('generates the page at its address as written, escaping it only in absolute URLs', () => {
@@ -106,15 +122,24 @@ describe('collection entries in other scripts', () => {
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_hours001', title: 'Hours', slug: '営業時間' }
     ]);
     const entries = r.state.collections.posts.entries;
-    expect([entries.en_sale0001.slug, entries.en_sale0002.slug, entries.en_hours001.slug]).toEqual(['春のセール', '春のセール-2', '営業時間']);
-    expect(() => applyOperations(r.state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_hours001', slug: 'Not a slug!' }])).toThrow(/is not a slug/);
+    expect([entries.en_sale0001.slug, entries.en_sale0002.slug, entries.en_hours001.slug]).toEqual([
+      '春のセール',
+      '春のセール-2',
+      '営業時間'
+    ]);
+    expect(() =>
+      applyOperations(r.state, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_hours001', slug: 'Not a slug!' }])
+    ).toThrow(/is not a slug/);
     expect(errors(r.state)).toEqual([]);
     for (const e of Object.values(entries)) e.draft = false;
     r.state.site.baseUrl = 'https://example.com';
     let files = generateProject(r.state);
     expect(files.get('static/sitemap.xml')).toContain(`<loc>https://example.com${encodeURI('/お知らせ/春のセール/')}</loc>`);
     const canonical = `<link rel="canonical" href={${JSON.stringify(`https://example.com${encodeURI('/お知らせ/春のセール-2/')}`)}} />`;
-    expect([...files.values()].some((src) => src.includes(canonical)), 'an entry names its escaped address as canonical').toBe(true);
+    expect(
+      [...files.values()].some((src) => src.includes(canonical)),
+      'an entry names its escaped address as canonical'
+    ).toBe(true);
     // A slug stored in another spelling, or holding a folder, is refused, and given no page.
     r.state.collections.posts.entries.en_sale0002.slug = '春のｾｰﾙ';
     r.state.collections.posts.entries.en_hours001.slug = '営業/時間';
@@ -128,6 +153,8 @@ describe('collection entries in other scripts', () => {
 describe('the assistant', () => {
   it('is told page addresses may be in any script', () => {
     const apply = JSON.stringify(toolDefinitions().find((t) => t.name === 'apply_operations')!.parameters);
-    expect(apply).toContain('Static route such as \\"/services/\\" or \\"/お問い合わせ/\\": lowercase letters, numbers and hyphens, in any script.');
+    expect(apply).toContain(
+      'Static route such as \\"/services/\\" or \\"/お問い合わせ/\\": lowercase letters, numbers and hyphens, in any script.'
+    );
   });
 });

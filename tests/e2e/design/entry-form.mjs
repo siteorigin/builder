@@ -61,7 +61,16 @@ async function shot(state, verify, themes = BOTH, { pointer = { x: 4, y: 4 } } =
     await pause(250);
     if (!(await verify().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render; refusing to write`);
     // Images in the page are decoded before the capture, so a thumbnail never shows as a blank box.
-    const blankImages = () => win.evaluate(() => [...document.querySelectorAll('.post-page img')].filter((i) => i.getAttribute('src') && i.getClientRects().length && (i.loading !== 'lazy' || i.getBoundingClientRect().top < innerHeight)).filter((i) => !i.complete || !i.naturalWidth).length);
+    const blankImages = () =>
+      win.evaluate(
+        () =>
+          [...document.querySelectorAll('.post-page img')]
+            .filter(
+              (i) =>
+                i.getAttribute('src') && i.getClientRects().length && (i.loading !== 'lazy' || i.getBoundingClientRect().top < innerHeight)
+            )
+            .filter((i) => !i.complete || !i.naturalWidth).length
+      );
     await until(async () => (await blankImages()) === 0, `the images of "${state}"`, 8000).catch(() => undefined);
     const blank = await blankImages();
     if (blank) throw new Error(`state "${state}" (${theme}) has ${blank} image(s) that did not load; refusing to write`);
@@ -86,7 +95,10 @@ const apply = (operations, label = 'Seed') =>
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
 // ---- A business site with sample pictures, and the Team members starter made from the Content tab ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -98,7 +110,9 @@ await pause(600);
 const state = (await snapshot()).state;
 const pictures = Object.values(state.assets.assets).filter((a) => a.kind === 'image' || /\.(jpe?g|png|webp)$/i.test(a.file ?? ''));
 if (pictures.length < 3) throw new Error(`the starter has too few sample pictures: ${pictures.length}`);
-const portrait = (Object.values(state.assets.assets).find((a) => /portrait|person|team|people/i.test(`${a.name ?? ''} ${a.file ?? ''}`)) ?? pictures[0]).id;
+const portrait = (
+  Object.values(state.assets.assets).find((a) => /portrait|person|team|people/i.test(`${a.name ?? ''} ${a.file ?? ''}`)) ?? pictures[0]
+).id;
 const wide = pictures.find((p) => p.id !== portrait)?.id ?? pictures[1].id;
 
 await apply([
@@ -112,14 +126,54 @@ await apply([
     publishedAt: '2026-11-18',
     excerpt: 'Ana leads the studio’s residential work, from the first site visit to the last cushion, and has done for eleven years.',
     featuredImage: wide,
-    values: { role: 'Associate Director', department: 'Residential', photo: { assetId: portrait, alt: 'Ana Ruiz, smiling, in the studio' }, featured: true }
+    values: {
+      role: 'Associate Director',
+      department: 'Residential',
+      photo: { assetId: portrait, alt: 'Ana Ruiz, smiling, in the studio' },
+      featured: true
+    }
   }
 ]);
 // Testimonials (a quote over several lines, a person and a company) and Projects (a form above its text), with the
 // starters' own fields.
 await apply([
-  { type: 'collection.create', collectionId: 'testimonials', name: 'Testimonials', kind: 'structured', singularName: 'Testimonial', hasBody: false, pages: { detail: false, archive: false }, fields: { quote: { type: 'string', label: 'Quote', multiline: true, default: '' }, person: { type: 'string', label: 'Person', default: '' }, company: { type: 'string', label: 'Company', default: '' }, photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } } } },
-  { type: 'collection.create', collectionId: 'projects', name: 'Projects', kind: 'structured', singularName: 'Project', hasBody: true, pages: { detail: true, archive: true }, route: '/projects/', fields: { client: { type: 'string', label: 'Client', default: '' }, completed: { type: 'date', label: 'Completed', default: '' }, image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } }, website: { type: 'link', label: 'Website', default: { type: 'none', target: '' } } }, taxonomies: { categories: { label: 'Categories', terms: { civic: { label: 'Civic' }, housing: { label: 'Housing' }, retrofit: { label: 'Retrofit' } } } } }
+  {
+    type: 'collection.create',
+    collectionId: 'testimonials',
+    name: 'Testimonials',
+    kind: 'structured',
+    singularName: 'Testimonial',
+    hasBody: false,
+    pages: { detail: false, archive: false },
+    fields: {
+      quote: { type: 'string', label: 'Quote', multiline: true, default: '' },
+      person: { type: 'string', label: 'Person', default: '' },
+      company: { type: 'string', label: 'Company', default: '' },
+      photo: { type: 'image', label: 'Photo', default: { assetId: null, alt: '' } }
+    }
+  },
+  {
+    type: 'collection.create',
+    collectionId: 'projects',
+    name: 'Projects',
+    kind: 'structured',
+    singularName: 'Project',
+    hasBody: true,
+    pages: { detail: true, archive: true },
+    route: '/projects/',
+    fields: {
+      client: { type: 'string', label: 'Client', default: '' },
+      completed: { type: 'date', label: 'Completed', default: '' },
+      image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } },
+      website: { type: 'link', label: 'Website', default: { type: 'none', target: '' } }
+    },
+    taxonomies: {
+      categories: {
+        label: 'Categories',
+        terms: { civic: { label: 'Civic' }, housing: { label: 'Housing' }, retrofit: { label: 'Retrofit' } }
+      }
+    }
+  }
 ]);
 await apply([
   {
@@ -128,7 +182,12 @@ await apply([
     entryId: 'en_quote001',
     title: 'The Okafor family',
     publishedAt: '2026-10-04',
-    values: { quote: 'They listened to how we actually live, then drew a house around it. Two winters in, it is still the warmest, calmest place any of us has lived.', person: 'Chidi Okafor', company: 'Homeowner, Harbour Lane' }
+    values: {
+      quote:
+        'They listened to how we actually live, then drew a house around it. Two winters in, it is still the warmest, calmest place any of us has lived.',
+      person: 'Chidi Okafor',
+      company: 'Homeowner, Harbour Lane'
+    }
   },
   {
     type: 'entry.create',
@@ -138,7 +197,12 @@ await apply([
     publishedAt: '2026-09-14',
     excerpt: 'A Victorian corn exchange turned into a library with a reading room under the original roof.',
     featuredImage: wide,
-    values: { client: 'Harbour District Council', completed: '2026-08-29', image: { assetId: wide, alt: 'The reading room under the restored roof trusses' }, website: { type: 'url', target: 'https://harbourdistrict.example/library' } },
+    values: {
+      client: 'Harbour District Council',
+      completed: '2026-08-29',
+      image: { assetId: wide, alt: 'The reading room under the restored roof trusses' },
+      website: { type: 'url', target: 'https://harbourdistrict.example/library' }
+    },
     body: ['The corn exchange had stood empty for twenty years when the council asked us to make it a library.']
   }
 ]);
@@ -146,22 +210,33 @@ await pause(500);
 
 async function openCollection(id) {
   const back = win.locator('.posts-panel [aria-label="All collections"], .posts-panel .posts-back');
-  if (await back.first().isVisible().catch(() => false)) await back.first().click();
+  if (
+    await back
+      .first()
+      .isVisible()
+      .catch(() => false)
+  )
+    await back.first().click();
   const pick = win.locator(`.content-collection-open[data-collection="${id}"]`);
   if (await pick.isVisible().catch(() => false)) await pick.click();
   else {
     await win.locator('.posts-switch').click();
-    await win.locator('[role^="menuitem"]', { hasText: (await snapshot()).state.collections[id].settings.name }).first().click();
+    await win
+      .locator('[role^="menuitem"]', { hasText: (await snapshot()).state.collections[id].settings.name })
+      .first()
+      .click();
   }
   await win.locator('.posts-panel .post-row').first().waitFor();
 }
 async function openEntry(collectionId, title) {
   await openCollection(collectionId);
   await win.locator('.posts-panel .post-row', { hasText: title }).first().click({ timeout: 8000 });
-  await until(async () => (await win.locator('.post-title-input').inputValue()) === title, `the writer to show “${title}”`).catch(async (e) => {
-    await win.screenshot({ path: join(OUT, '..', 'entry-form-debug.png') });
-    throw e;
-  });
+  await until(async () => (await win.locator('.post-title-input').inputValue()) === title, `the writer to show “${title}”`).catch(
+    async (e) => {
+      await win.screenshot({ path: join(OUT, '..', 'entry-form-debug.png') });
+      throw e;
+    }
+  );
   await pause(600);
 }
 /** Tall enough that the whole page shows, so one capture is the whole form. */
@@ -183,10 +258,18 @@ await title.click();
 await win.keyboard.press('Meta+A');
 await win.keyboard.press('Backspace');
 await pause(400);
-await shot('team-title-empty', async () => (await title.inputValue()) === '' && (await win.locator('.post-title-note').isVisible()), LIGHT, { pointer: null });
+await shot(
+  'team-title-empty',
+  async () => (await title.inputValue()) === '' && (await win.locator('.post-title-note').isVisible()),
+  LIGHT,
+  { pointer: null }
+);
 await win.keyboard.press('Escape');
 await until(
-  async () => (await title.inputValue()) === 'Test Guy' && !(await win.locator('.post-title-note').count()) && !(await win.locator('.post-save-state.problem').count()),
+  async () =>
+    (await title.inputValue()) === 'Test Guy' &&
+    !(await win.locator('.post-title-note').count()) &&
+    !(await win.locator('.post-save-state.problem').count()),
   'Escape to put the saved name back, with nothing left marked'
 );
 await win.evaluate(() => document.activeElement?.blur());
@@ -202,7 +285,13 @@ await shot('team-filled', async () => (await form()) && (await win.locator('.pos
 // Keyboard focus in Role: Tab into it from the title, as a keyboard user arrives.
 await win.locator('.post-title-input').focus();
 await win.keyboard.press('Tab');
-await shot('team-focus', () => win.evaluate(() => !!document.activeElement?.closest('[data-entry-value="role"]') && document.activeElement.matches(':focus-visible')), LIGHT, { pointer: null });
+await shot(
+  'team-focus',
+  () =>
+    win.evaluate(() => !!document.activeElement?.closest('[data-entry-value="role"]') && document.activeElement.matches(':focus-visible')),
+  LIGHT,
+  { pointer: null }
+);
 await win.evaluate(() => document.activeElement?.blur());
 
 // Publishing open.

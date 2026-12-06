@@ -4,7 +4,18 @@ import type { Op } from '@shared/ops';
 import { normalizeRoute, normalizeFileAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
 import { siteEntries, findEntry, collectionRouteOwner, archiveRouteOwner } from '@shared/collections';
-import { isExternalRedirect, externalRedirectProblem, normalizeExternalRedirect, splitRedirectTarget, redirectTargetProblem, resolveRedirects, loopText, redirectSourceProblem, libraryFileAt, redirectTargetKey } from '@shared/redirects';
+import {
+  isExternalRedirect,
+  externalRedirectProblem,
+  normalizeExternalRedirect,
+  splitRedirectTarget,
+  redirectTargetProblem,
+  resolveRedirects,
+  loopText,
+  redirectSourceProblem,
+  libraryFileAt,
+  redirectTargetKey
+} from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { keptOwnerAt } from '@shared/published';
 import { isArchiveAddressOf, type EntryAddress } from './collections';
@@ -23,7 +34,8 @@ import { dropAddress, keptPublishedAt, own, redirectIndex } from './apply-helper
  */
 function typedSitePath(input: string, what: string, opts: { oldAddress?: boolean } = {}): string {
   const text = input.trim();
-  if (!text.startsWith('/') || text.startsWith('//')) fail(`${what} must be an address of this site starting with "/", such as /old-services/.`);
+  if (!text.startsWith('/') || text.startsWith('//'))
+    fail(`${what} must be an address of this site starting with "/", such as /old-services/.`);
   if (/[?#]/.test(text)) fail(`${what} cannot hold a query (“?”) or a section (“#”): write only the path, such as /old-services/.`);
   if (/\\|%2f|%5c/i.test(text)) fail(`${what} cannot hold a backslash, or a “/” written as an escape. Separate its parts with “/”.`);
   return normalizeRoute(text, opts);
@@ -39,15 +51,25 @@ function typedOldPath(input: string): string {
 }
 
 /** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
-function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redirect.update'>, from: string): Pick<SiteRedirect, 'pageId' | 'entryId' | 'to'> {
+function redirectTarget(
+  state: ProjectState,
+  op: Op<'redirect.add'> | Op<'redirect.update'>,
+  from: string
+): Pick<SiteRedirect, 'pageId' | 'entryId' | 'to'> {
   const given = [op.pageId, op.entryId, op.to].filter((v) => v !== undefined);
-  if (given.length !== 1) fail('Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).');
+  if (given.length !== 1)
+    fail('Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).');
   if (op.pageId !== undefined) {
     own(state.pages, op.pageId) ?? fail('The page to send visitors to does not exist.');
     return { pageId: op.pageId };
   }
   if (op.entryId !== undefined) {
-    if (!siteEntries(state).some((e) => e.entry.id === op.entryId)) fail(findEntry(state, op.entryId) ? 'That post has no page on the website, so nothing can be sent to it.' : 'The post to send visitors to does not exist.');
+    if (!siteEntries(state).some((e) => e.entry.id === op.entryId))
+      fail(
+        findEntry(state, op.entryId)
+          ? 'That post has no page on the website, so nothing can be sent to it.'
+          : 'The post to send visitors to does not exist.'
+      );
     return { entryId: op.entryId };
   }
   const typed = op.to!.trim();
@@ -58,11 +80,15 @@ function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redire
     // The site's own published address is an address of the site: a loop could not be told from there.
     const own = publicUrl(state.site);
     const ownUrl = own ? new URL(own) : null;
-    const under = ownUrl && ownUrl.origin === new URL(kept).origin && (ownUrl.pathname === '/' || new URL(kept).pathname.startsWith(ownUrl.pathname.replace(/\/?$/, '/')));
+    const under =
+      ownUrl &&
+      ownUrl.origin === new URL(kept).origin &&
+      (ownUrl.pathname === '/' || new URL(kept).pathname.startsWith(ownUrl.pathname.replace(/\/?$/, '/')));
     if (under) fail(`${typed}: That is an address of this site. Type it as an address starting with "/", such as /services/.`);
     return { to: kept };
   }
-  if (/^[a-z][a-z0-9+.-]*:/i.test(typed)) fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
+  if (/^[a-z][a-z0-9+.-]*:/i.test(typed))
+    fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
   const { path, query, hash } = splitRedirectTarget(typed);
   // The site's feed is a file, kept as it is spelled rather than as a page's folder (#3660).
   const route = path.toLowerCase() === RSS_HREF ? RSS_HREF : typedSitePath(path, 'Where it goes');
@@ -79,7 +105,10 @@ function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redire
  */
 function refuseRedirectLoop(state: ProjectState, from: string) {
   const problem = resolveRedirects(state, 'website').problems.find((p) => p.from.toLowerCase() === from.toLowerCase());
-  if (problem?.kind === 'loop') fail(`Sending ${from} there would make a loop of old addresses (${loopText(problem.cycle, from)}) that never arrives anywhere. Choose another address.`);
+  if (problem?.kind === 'loop')
+    fail(
+      `Sending ${from} there would make a loop of old addresses (${loopText(problem.cycle, from)}) that never arrives anywhere. Choose another address.`
+    );
   if (problem?.kind === 'self') fail(`${from} would only lead back to itself. Choose another address.`);
 }
 
@@ -93,11 +122,13 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   if (page) fail(`${from} is the address of the page “${page.title}”. Move the page first, or choose another address.`);
   const owner = collectionRouteOwner(state, from);
   // Imported category aliases within their own archive folder can use paths the collection never generates.
-  const ownedAlias = owner?.kind === 'collection' && owner.collectionId === op.archiveOf && !isArchiveAddressOf(state.collections[owner.collectionId], from);
+  const ownedAlias =
+    owner?.kind === 'collection' && owner.collectionId === op.archiveOf && !isArchiveAddressOf(state.collections[owner.collectionId], from);
   if (owner && !ownedAlias) fail(`${from} is the address of ${owner.label}. Choose another address.`);
   const asset = libraryFileAt(state, from);
   if (asset) fail(`${from} is the address of “${asset.name}” in Assets. Choose another address.`);
-  if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from)) fail(`${from} already sends visitors on. Change where it goes instead.`);
+  if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from))
+    fail(`${from} already sends visitors on. Change where it goes instead.`);
   const target = redirectTarget(state, op, from);
   // One leading to a collection's archive page can be the collection's (an import's old category and tag addresses),
   // which follows it when it moves (see SiteRedirect.archiveOf). An archive page's address is never an old address, so
@@ -105,11 +136,15 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   let archiveOf: { archiveOf: string } | undefined;
   if (op.archiveOf !== undefined) {
     const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
-    if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path)) fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
+    if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
+      fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
     archiveOf = { archiveOf: c.settings.id };
   }
   const temporary = op.temporary ? { temporary: true as const } : {};
-  state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect];
+  state.site.redirects = [
+    ...(Array.isArray(state.site.redirects) ? state.site.redirects : []),
+    { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect
+  ];
   if (!archiveOf) refuseRedirectLoop(state, from);
   return { from, ...target, ...temporary };
 }
@@ -150,15 +185,29 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   // An imported address inside its collection's archive folders still belongs to that archive.
   const owner = was.archiveOf === undefined ? undefined : archiveRouteOwner(state, was.from);
   const ownFolder = owner?.kind === 'collection' && owner.collectionId === was.archiveOf;
-  if (ownFolder && (target.to === undefined || !isArchiveAddressOf(state.collections[owner.collectionId], splitRedirectTarget(target.to).path))) {
+  if (
+    ownFolder &&
+    (target.to === undefined || !isArchiveAddressOf(state.collections[owner.collectionId], splitRedirectTarget(target.to).path))
+  ) {
     fail(`${was.from} is inside the collection's archive folders. Choose an address in that archive, or remove the redirect.`);
   }
   const sameArchivePage = target.to !== undefined && was.to !== undefined && redirectTargetKey(target.to) === redirectTargetKey(was.to);
-  const archiveOf = was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder) ? { archiveOf: was.archiveOf } : {};
+  const archiveOf =
+    was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder) ? { archiveOf: was.archiveOf } : {};
   const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
-  state.site.redirects![i] = { from: was.from, ...(was.custom ? { custom: true } : {}), ...target, ...temporary, ...archiveOf } as SiteRedirect;
+  state.site.redirects![i] = {
+    from: was.from,
+    ...(was.custom ? { custom: true } : {}),
+    ...target,
+    ...temporary,
+    ...archiveOf
+  } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
-  const recorded = keptOwnerAt(state, was.from, was.pageId !== undefined ? { pageId: was.pageId } : was.entryId !== undefined ? { entryId: was.entryId } : undefined);
+  const recorded = keptOwnerAt(
+    state,
+    was.from,
+    was.pageId !== undefined ? { pageId: was.pageId } : was.entryId !== undefined ? { entryId: was.entryId } : undefined
+  );
   const same = recorded && ('pageId' in recorded ? target.pageId === recorded.pageId : target.entryId === recorded.entryId);
   if (!same) dropAddress(state, was.from, recorded);
   // For the rest of the batch it is an old address of the entry it now sends visitors to, or of none.
@@ -181,7 +230,11 @@ function forgetEntryAddress(entriesAtStart: Map<string, EntryAddress> | undefine
 export function redirectRemove(state: ProjectState, input: string, entriesAtStart?: Map<string, EntryAddress>): OpResult {
   const kept = namedKeptAddress(state, input);
   if (kept) {
-    dropAddress(state, kept.from, kept.pageId !== undefined ? { pageId: kept.pageId } : kept.entryId !== undefined ? { entryId: kept.entryId } : undefined);
+    dropAddress(
+      state,
+      kept.from,
+      kept.pageId !== undefined ? { pageId: kept.pageId } : kept.entryId !== undefined ? { entryId: kept.entryId } : undefined
+    );
     // Removed, it is no old address of an entry's for the rest of the batch: an entry passing through it keeps nothing.
     forgetEntryAddress(entriesAtStart, kept.from);
     return { from: kept.from };
@@ -189,7 +242,15 @@ export function redirectRemove(state: ProjectState, input: string, entriesAtStar
   const i = namedRedirect(state, input);
   const [gone] = state.site.redirects!.splice(i, 1);
   if (!state.site.redirects!.length) delete state.site.redirects;
-  dropAddress(state, gone.from, keptOwnerAt(state, gone.from, gone.pageId !== undefined ? { pageId: gone.pageId } : gone.entryId !== undefined ? { entryId: gone.entryId } : undefined));
+  dropAddress(
+    state,
+    gone.from,
+    keptOwnerAt(
+      state,
+      gone.from,
+      gone.pageId !== undefined ? { pageId: gone.pageId } : gone.entryId !== undefined ? { entryId: gone.entryId } : undefined
+    )
+  );
   forgetEntryAddress(entriesAtStart, gone.from);
   return { from: gone.from };
 }

@@ -26,7 +26,10 @@ const NOT_FOUND_PAGE = /<section class="so-not-found"/;
 
 /** SvelteKit can serve a new route before Vite has updated the browser's node loaders for it. */
 async function clientNodesReady(html: string, pageUrl: URL, request: typeof fetch): Promise<boolean> {
-  const ids = html.match(/\bnode_ids:\s*\[([^\]]+)\]/)?.[1]?.match(/\d+/g)?.map(Number);
+  const ids = html
+    .match(/\bnode_ids:\s*\[([^\]]+)\]/)?.[1]
+    ?.match(/\d+/g)
+    ?.map(Number);
   const appPath = html.match(/\bimport\(["']([^"']*\/generated\/dev\/client\/app\.js)["']\)/)?.[1];
   if (!ids?.length || !appPath) return true;
   const appUrl = new URL(appPath, pageUrl);

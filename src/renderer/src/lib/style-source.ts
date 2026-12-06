@@ -1,6 +1,14 @@
 import type { ContainerScope, ResponsiveScope, ResponsiveStyles, StyleScope, StyleState, StyleValue } from '@shared/types';
 import { STYLE_STATES, isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
-import { cascadeStyles, columnSizesForAllSizes, cssRivals, isStateStyleProp, styleWinnerInRange, wideOnlyStyle, type StyleLayer } from '@shared/styles';
+import {
+  cascadeStyles,
+  columnSizesForAllSizes,
+  cssRivals,
+  isStateStyleProp,
+  styleWinnerInRange,
+  wideOnlyStyle,
+  type StyleLayer
+} from '@shared/styles';
 
 export interface StyleSourceInput {
   prop: string;
@@ -28,7 +36,10 @@ export function allSizesReach(prop: string, value: unknown, scope: ResponsiveSco
  * What shows through at the edited size when nothing is set there, and where it comes from: the element's own
  * All sizes value where the stylesheet applies it at that size, otherwise its design.
  */
-export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wideColumns }: StyleSourceInput): { value: StyleValue | undefined; from: 'all-sizes' | 'design' | undefined } {
+export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wideColumns }: StyleSourceInput): {
+  value: StyleValue | undefined;
+  from: 'all-sizes' | 'design' | undefined;
+} {
   // A placement's own values beat its design at every size. With the value at this size taken away, they are
   // cascaded the way the stylesheet writes them: one of them for All sizes may reach this size, or a property
   // writing the same CSS (a grid template, for columns) may win here, leaving nothing of this one to show.
@@ -43,18 +54,28 @@ export function styleUnder({ prop, scope, styles, inherited, designSizesWin, wid
     return { value: design, from: design !== undefined ? 'design' : undefined };
   }
   // The design's own column sizes for All sizes, as changed here, override its column count from tablet up.
-  if (designSizesWin && prop === 'columns' && (scope === 'tablet' || scope === 'desktop') && columnSizesForAllSizes({ base: { ...inherited?.base, ...styles?.base } }))
+  if (
+    designSizesWin &&
+    prop === 'columns' &&
+    (scope === 'tablet' || scope === 'desktop') &&
+    columnSizesForAllSizes({ base: { ...inherited?.base, ...styles?.base } })
+  )
     return { value: undefined, from: undefined };
   // Under All sizes, the design's value shows only where neither it is replaced at that size nor an own value writing
   // the same CSS wins there.
   if (!designSizesWin && cssRivals(prop).length && inherited?.base?.[prop] !== undefined) {
     const own = cascadeStyles([{ styles, strength: 1, wideColumns }]);
-    const shows = (['phone', 'tablet', 'desktop'] as const).some((s) => JSON.stringify(inherited[s]?.[prop]) === JSON.stringify(inherited.base![prop]) && !cssRivals(prop).some((r) => own[s]?.[r] !== undefined));
+    const shows = (['phone', 'tablet', 'desktop'] as const).some(
+      (s) =>
+        JSON.stringify(inherited[s]?.[prop]) === JSON.stringify(inherited.base![prop]) &&
+        !cssRivals(prop).some((r) => own[s]?.[r] !== undefined)
+    );
     if (!shows) return { value: undefined, from: undefined };
   }
   const designHere = scope !== 'base' ? inherited?.[scope]?.[prop] : undefined;
   const own = styles?.base?.[prop];
-  const allSizes = scope !== 'base' && !(designSizesWin && designHere !== undefined) && allSizesReach(prop, own, scope, wideColumns) ? own : undefined;
+  const allSizes =
+    scope !== 'base' && !(designSizesWin && designHere !== undefined) && allSizesReach(prop, own, scope, wideColumns) ? own : undefined;
   if (allSizes !== undefined) return { value: allSizes, from: 'all-sizes' };
   // A resolved size is complete: a property it leaves out is one the design gives nothing there (another property
   // writing the same CSS won, or the design's All sizes value skips that size). Only raw design scopes fall back.
@@ -88,7 +109,10 @@ export interface ContainerSourceInput {
  * placement's own Desktop value shows over its design's narrow container value. `size` is this element's own value
  * for the previewed size, `all-sizes` its value for every size.
  */
-export function containerUnder({ prop, range, preview, styles, layers, ownLayer, inherited, designSizesWin }: ContainerSourceInput): { value: StyleValue | undefined; from: 'all-sizes' | 'size' | 'design' | undefined } {
+export function containerUnder({ prop, range, preview, styles, layers, ownLayer, inherited, designSizesWin }: ContainerSourceInput): {
+  value: StyleValue | undefined;
+  from: 'all-sizes' | 'size' | 'design' | undefined;
+} {
   // The value being edited comes out of its rule. Editing a design everywhere, a change replaces the original value in
   // the same rule, so taking it away puts that back there.
   const original = designSizesWin ? inherited?.[range]?.[prop] : undefined;
@@ -110,7 +134,8 @@ export function containerUnder({ prop, range, preview, styles, layers, ownLayer,
 export const stateChangeCount = (styles: ResponsiveStyles | undefined, state: StyleState) =>
   Object.entries(styles ?? {}).reduce((n, [k, v]) => n + (parseStyleScopeKey(k)?.state === state ? Object.keys(v ?? {}).length : 0), 0);
 /** The interactive states a set of styles holds changes for, in the order the stylesheet writes them. */
-export const statesWithChanges = (styles: ResponsiveStyles | undefined): StyleState[] => STYLE_STATES.filter((st) => stateChangeCount(styles, st) > 0);
+export const statesWithChanges = (styles: ResponsiveStyles | undefined): StyleState[] =>
+  STYLE_STATES.filter((st) => stateChangeCount(styles, st) > 0);
 
 export interface StateSourceInput extends Omit<StyleSourceInput, 'scope'> {
   /** The size, or the container width range, being edited. */
@@ -138,7 +163,10 @@ export interface StateSourceInput extends Omit<StyleSourceInput, 'scope'> {
  * Under All sizes, the element's own values for this state at single sizes are listed as exceptions, so they are
  * left out here too.
  */
-export function stateUnder({ prop, scope, state, preview, styles, inherited, designSizesWin, layers }: StateSourceInput): { value: StyleValue | undefined; from: 'all-sizes' | 'size' | 'default' | 'design' | undefined } {
+export function stateUnder({ prop, scope, state, preview, styles, inherited, designSizesWin, layers }: StateSourceInput): {
+  value: StyleValue | undefined;
+  from: 'all-sizes' | 'size' | 'default' | 'design' | undefined;
+} {
   // A container range applies at whatever screen size the canvas shows, and beats it within one layer.
   const range = isContainerScope(scope) ? scope : undefined;
   const size = scope === 'base' || range ? preview : scope;
@@ -153,13 +181,22 @@ export function stateUnder({ prop, scope, state, preview, styles, inherited, des
       ]
     : ownAt >= 0
       ? layers!.map((l, i) => ({ styles: l.styles, strength: l.strength, own: i === ownAt, block: l.block }))
-      : [...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])).map((l) => ({ styles: l.styles, strength: l.strength, own: false, block: 'block' in l ? l.block : undefined })), { styles, strength: Infinity, own: true }];
+      : [
+          ...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])).map((l) => ({
+            styles: l.styles,
+            strength: l.strength,
+            own: false,
+            block: 'block' in l ? l.block : undefined
+          })),
+          { styles, strength: Infinity, own: true }
+        ];
   const edited = new Set<string>([styleScopeKey(scope, state), ...(scope === 'base' ? [styleScopeKey(size, state)] : [])]);
   let best: { value: StyleValue; rank: number[]; from: 'all-sizes' | 'size' | 'default' | 'design' } | undefined;
   sources.forEach((src, index) => {
     for (const [key, props] of Object.entries(src.styles ?? {})) {
       const at = parseStyleScopeKey(key);
-      if (!at || (at.scope !== 'base' && at.scope !== size && at.scope !== range) || (at.state !== undefined && at.state !== state)) continue;
+      if (!at || (at.scope !== 'base' && at.scope !== size && at.scope !== range) || (at.state !== undefined && at.state !== state))
+        continue;
       if (at.state && !isStateStyleProp(prop, at.state)) continue;
       const value = props?.[prop];
       if (value === undefined) continue;
@@ -167,12 +204,29 @@ export function stateUnder({ prop, scope, state, preview, styles, inherited, des
       if (src.own && edited.has(key)) continue;
       // Editing a design everywhere, a change replaces the original value in the same place; taking the edited one
       // away brings its original back.
-      if (designSizesWin && !src.own && key !== styleScopeKey(scope, state) && styles?.[key as keyof ResponsiveStyles]?.[prop] !== undefined) continue;
+      if (
+        designSizesWin &&
+        !src.own &&
+        key !== styleScopeKey(scope, state) &&
+        styles?.[key as keyof ResponsiveStyles]?.[prop] !== undefined
+      )
+        continue;
       // A selected rule is heavier than every resting rule, whatever layer either is in (the generator's SELECTED_WEIGHT).
-      const rank = [at.state === 'selected' ? 1 : 0, src.strength, src.block ?? 0, at.state ? 1 : 0, at.scope === 'base' ? 0 : at.scope === range ? 2 : 1, index];
+      const rank = [
+        at.state === 'selected' ? 1 : 0,
+        src.strength,
+        src.block ?? 0,
+        at.state ? 1 : 0,
+        at.scope === 'base' ? 0 : at.scope === range ? 2 : 1,
+        index
+      ];
       if (best && !rankAfter(rank, best.rank)) continue;
       // In a container range, this element's own value for the previewed screen size is named as that size's.
-      best = { value, rank, from: !src.own ? 'design' : range && at.state && at.scope === size ? 'size' : at.state ? 'all-sizes' : 'default' };
+      best = {
+        value,
+        rank,
+        from: !src.own ? 'design' : range && at.state && at.scope === size ? 'size' : at.state ? 'all-sizes' : 'default'
+      };
     }
   });
   return best ? { value: best.value, from: best.from } : { value: undefined, from: undefined };
@@ -200,10 +254,15 @@ export function styleReached(input: StyleSourceInput): StyleValue[] {
  * property's value at each). A row with a value there, or whose control is not on offer here, always shows.
  * Undefined for every other property.
  */
-export function refinementShown(prop: string, valuesOf: (prop: string) => StyleValue[], offered: (prop: string) => boolean): boolean | undefined {
+export function refinementShown(
+  prop: string,
+  valuesOf: (prop: string) => StyleValue[],
+  offered: (prop: string) => boolean
+): boolean | undefined {
   const any = (p: string) => valuesOf(p).length > 0;
   if (prop === 'transformOrigin') return any(prop) || any('scale') || any('rotate') || (!offered('scale') && !offered('rotate'));
-  if (prop === 'transitionDuration' || prop === 'transitionEasing') return any(prop) || valuesOf('transition').some((v) => v !== 'none') || !offered('transition');
+  if (prop === 'transitionDuration' || prop === 'transitionEasing')
+    return any(prop) || valuesOf('transition').some((v) => v !== 'none') || !offered('transition');
   return undefined;
 }
 

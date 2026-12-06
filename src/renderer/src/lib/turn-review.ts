@@ -35,7 +35,9 @@ export function reviewPlan(review: AiTurnReview, entries: readonly Entry[]): Tur
   const revert: TurnReviewPlan['revert'] = review.revert.ok
     ? {
         ok: true,
-        text: kept.length ? `Takes back what this turn changed and keeps the ${changes(kept.length)} made after it.` : 'Takes back what this turn changed.',
+        text: kept.length
+          ? `Takes back what this turn changed and keeps the ${changes(kept.length)} made after it.`
+          : 'Takes back what this turn changed.',
         keeps: kept,
         ...(review.redoable ? { lost: `${changes(review.redoable)} you undid can no longer be redone.` } : {})
       }

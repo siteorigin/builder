@@ -42,9 +42,24 @@ const front = (text: string) => {
 
 describe('entryMarkdown', () => {
   it('writes a published article’s standard fields in the keys the folder import reads', () => {
-    const { text, mediaOmitted } = copy({ updatedAt: '2026-03-09', author: 'Ana Ruiz', excerpt: 'A short summary.', terms: { categories: ['news', 'guides'], tags: ['clay'] } });
+    const { text, mediaOmitted } = copy({
+      updatedAt: '2026-03-09',
+      author: 'Ana Ruiz',
+      excerpt: 'A short summary.',
+      terms: { categories: ['news', 'guides'], tags: ['clay'] }
+    });
     expect(text.startsWith('---\ntitle: "Copy me"\nslug: "copy-me"\ndate: "2026-03-04"\ndraft: false\n')).toBe(true);
-    const expected = { title: 'Copy me', slug: 'copy-me', date: '2026-03-04', draft: false, updated: '2026-03-09', author: 'Ana Ruiz', excerpt: 'A short summary.', categories: ['News: "Latest"', 'Guides'], tags: ['clay'] };
+    const expected = {
+      title: 'Copy me',
+      slug: 'copy-me',
+      date: '2026-03-04',
+      draft: false,
+      updated: '2026-03-09',
+      author: 'Ana Ruiz',
+      excerpt: 'A short summary.',
+      categories: ['News: "Latest"', 'Guides'],
+      tags: ['clay']
+    };
     const { yaml, builder } = front(text);
     expect(yaml).toEqual(expected);
     expect(builder).toEqual(expected);
@@ -79,13 +94,33 @@ describe('entryMarkdown', () => {
   it('writes the text: headings, marks, links, nested and check lists, quotes, code, tables and rules', () => {
     const body: RichText = [
       { type: 'h2', spans: [{ text: 'Section' }] },
-      { type: 'p', spans: [{ text: 'Some ' }, { text: 'bold', strong: true }, { text: ', ' }, { text: 'italic', em: true }, { text: ' and ' }, { text: 'code', code: true }, { text: ' and ' }, { text: 'a site', link: { type: 'url', target: 'https://example.org/x' } }, { text: '.' }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Some ' },
+          { text: 'bold', strong: true },
+          { text: ', ' },
+          { text: 'italic', em: true },
+          { text: ' and ' },
+          { text: 'code', code: true },
+          { text: ' and ' },
+          { text: 'a site', link: { type: 'url', target: 'https://example.org/x' } },
+          { text: '.' }
+        ]
+      },
       { type: 'ul', items: [[{ text: 'one' }], [{ text: 'two' }]] },
       { type: 'ol', depth: 1, items: [[{ text: 'inner' }]] },
       { type: 'check', items: [[{ text: 'done' }]] },
       { type: 'blockquote', spans: [{ text: 'Quoted' }] },
       { type: 'pre', lang: 'js', spans: [{ text: 'const a = 1;' }] },
-      { type: 'table', head: true, rows: [[[{ text: 'A' }], [{ text: 'B' }]], [[{ text: '1' }], [{ text: '2' }]]] },
+      {
+        type: 'table',
+        head: true,
+        rows: [
+          [[{ text: 'A' }], [{ text: 'B' }]],
+          [[{ text: '1' }], [{ text: '2' }]]
+        ]
+      },
       { type: 'hr' }
     ];
     expect(copy({ body }).text.split('\n---\n').slice(1).join('\n---\n')).toBe(
@@ -153,14 +188,20 @@ describe('entryMarkdown', () => {
   });
 
   it('writes a second article’s own address, dates and groupings', () => {
-    const { yaml } = front(copy({ slug: 'second-one', publishedAt: '2025-12-31', updatedAt: '2026-01-02', terms: { categories: ['guides'] } }).text);
+    const { yaml } = front(
+      copy({ slug: 'second-one', publishedAt: '2025-12-31', updatedAt: '2026-01-02', terms: { categories: ['guides'] } }).text
+    );
     expect(yaml).toMatchObject({ slug: 'second-one', date: '2025-12-31', updated: '2026-01-02', categories: ['Guides'] });
   });
 
   it('leaves out a date that is no calendar day, and counts an entry with no draft flag a draft', () => {
     const { yaml } = front(copy({ publishedAt: undefined as unknown as string, updatedAt: '2026-02-30' }).text);
     expect(yaml).toEqual({ title: 'Copy me', slug: 'copy-me', draft: false });
-    expect(front(copy({ publishedAt: '', draft: undefined as unknown as boolean }).text).yaml).toEqual({ title: 'Copy me', slug: 'copy-me', draft: true });
+    expect(front(copy({ publishedAt: '', draft: undefined as unknown as boolean }).text).yaml).toEqual({
+      title: 'Copy me',
+      slug: 'copy-me',
+      draft: true
+    });
   });
 
   it('keeps a carriage return, backspace, form feed and the backslashes the text holds through the folder import', () => {
@@ -171,7 +212,24 @@ describe('entryMarkdown', () => {
   });
 
   it('takes every spelling of a loopback host for one, and nothing else', () => {
-    for (const u of ['http://localhost/', 'HTTP://LOCALHOST:5173/x', 'http://a@localhost/x', 'http://localhost./x', 'http://127.0.0.1:5173/', 'http://127.1/x', 'http://0x7f.1/', 'http://2130706433/', 'http://%6cocalhost/x', 'http://[::1]:3000/', 'http://[0:0:0:0:0:0:0:1]/', 'http://[::ffff:127.0.0.1]/', 'http://0.0.0.0:8080/', 'http://[::ffff:0.0.0.0]/', 'http://p-abc.relay.localhost:8787/', 'http://p-abc.relay.localhost.:8787/'])
+    for (const u of [
+      'http://localhost/',
+      'HTTP://LOCALHOST:5173/x',
+      'http://a@localhost/x',
+      'http://localhost./x',
+      'http://127.0.0.1:5173/',
+      'http://127.1/x',
+      'http://0x7f.1/',
+      'http://2130706433/',
+      'http://%6cocalhost/x',
+      'http://[::1]:3000/',
+      'http://[0:0:0:0:0:0:0:1]/',
+      'http://[::ffff:127.0.0.1]/',
+      'http://0.0.0.0:8080/',
+      'http://[::ffff:0.0.0.0]/',
+      'http://p-abc.relay.localhost:8787/',
+      'http://p-abc.relay.localhost.:8787/'
+    ])
       expect([u, isLoopback(u)]).toEqual([u, true]);
     for (const u of ['https://example.org/', 'https://localhost.example.org/', 'https://128.0.0.1/', 'mailto:a@localhost', 'not a url'])
       expect([u, isLoopback(u)]).toEqual([u, false]);

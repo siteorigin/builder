@@ -196,7 +196,13 @@ describe('the facts on index cards, in the schema dialog', () => {
         type: 'collection.create',
         collectionId: 'studies',
         kind: 'structured',
-        fields: { story: { type: 'string', label: 'Story', multiline: true }, client: { type: 'string', label: 'Client' }, credits: { type: 'string', label: 'Credits' }, done: { type: 'string', label: 'Completed' }, part: { type: 'string', label: 'Contribution' } }
+        fields: {
+          story: { type: 'string', label: 'Story', multiline: true },
+          client: { type: 'string', label: 'Client' },
+          credits: { type: 'string', label: 'Credits' },
+          done: { type: 'string', label: 'Completed' },
+          part: { type: 'string', label: 'Contribution' }
+        }
       }
     ] as EditOperation[]);
   const saved = (s: ProjectState, draft: SchemaDraft) => {
@@ -211,7 +217,10 @@ describe('the facts on index cards, in the schema dialog', () => {
     expect(draftCardFields(draft)).toBeUndefined();
     draft = { ...draft, ...draftChooseCards(draft, true) };
     expect(draftCardFields(draft)).toEqual(['client', 'credits', 'done']);
-    draft = { ...draft, fields: [...draft.fields, { name: '', schema: newFieldSchema('number', 'Year', 'studies'), added: true, key: 'new-1' }] };
+    draft = {
+      ...draft,
+      fields: [...draft.fields, { name: '', schema: newFieldSchema('number', 'Year', 'studies'), added: true, key: 'new-1' }]
+    };
     expect(draftCardFields({ ...draft, ...draftCardChoice(draft, 'new-1', true) })).toEqual(['client', 'credits', 'done']);
     draft = { ...draft, ...draftCardChoice(draft, 'credits', false) };
     draft = { ...draft, ...draftCardChoice(draft, 'new-1', true) };
@@ -221,20 +230,32 @@ describe('the facts on index cards, in the schema dialog', () => {
     const again = schemaDraftOf(after.collections.studies);
     expect(saved(after, again)).toBeNull();
     // Turned off, the cards go back to choosing for themselves.
-    expect(saved(after, { ...again, ...draftChooseCards(again, false) })).toEqual({ type: 'collection.update', collectionId: 'studies', cardFields: null });
+    expect(saved(after, { ...again, ...draftChooseCards(again, false) })).toEqual({
+      type: 'collection.update',
+      collectionId: 'studies',
+      cardFields: null
+    });
   });
 
   it('frees the place of a field that is removed or no longer a fact, and sends no choice for articles or an untouched one', () => {
     const start = studies();
     const s = run(start, [{ type: 'collection.update', collectionId: 'studies', cardFields: ['client', 'credits', 'done'] }]);
     const draft = schemaDraftOf(s.collections.studies);
-    const lines = { ...draft, fields: draft.fields.map((f) => (f.name === 'client' ? { ...f, schema: { ...f.schema, multiline: true } as typeof f.schema } : f)).filter((f) => f.name !== 'credits') };
+    const lines = {
+      ...draft,
+      fields: draft.fields
+        .map((f) => (f.name === 'client' ? { ...f, schema: { ...f.schema, multiline: true } as typeof f.schema } : f))
+        .filter((f) => f.name !== 'credits')
+    };
     expect(draftCardFields(lines)).toEqual(['done']);
     expect(saved(s, lines)!.cardFields).toEqual(['done']);
     const more = { ...lines, ...draftCardChoice(lines, 'part', true) };
     expect(draftCardFields(more)).toEqual(['done', 'part']);
     // The same edits in either order save the same: a row made several lines leaves the cards then, for good.
-    const retype = (d: SchemaDraft, multiline: true | undefined) => ({ ...d, ...draftFieldEdit(d, 1, { ...d.fields[1], schema: { ...d.fields[1].schema, multiline } as (typeof d.fields)[number]['schema'] }) });
+    const retype = (d: SchemaDraft, multiline: true | undefined) => ({
+      ...d,
+      ...draftFieldEdit(d, 1, { ...d.fields[1], schema: { ...d.fields[1].schema, multiline } as (typeof d.fields)[number]['schema'] })
+    });
     expect(draft.fields[1].name).toBe('client');
     expect(draftCardFields(retype(retype(draft, true), undefined))).toEqual(['credits', 'done']);
     // Down to none and back up from none: an empty choice is saved as one.
@@ -277,7 +298,11 @@ describe('the schema dialog', () => {
     const draft = schemaDraftOf(s.collections.team);
     expect(draft).toMatchObject({ language: '', linkTo: '', unlink: false });
     // A language alone is saved alone.
-    expect(schemaUpdateOp(s.collections.team, { ...draft, language: 'fr' })).toEqual({ type: 'collection.update', collectionId: 'team', language: 'fr' });
+    expect(schemaUpdateOp(s.collections.team, { ...draft, language: 'fr' })).toEqual({
+      type: 'collection.update',
+      collectionId: 'team',
+      language: 'fr'
+    });
     const op = schemaUpdateOp(s.collections.team, { ...draft, language: ' en-AU ', linkTo: 'equipo' });
     expect(op).toEqual({ type: 'collection.update', collectionId: 'team', language: 'en-AU', linkTranslationTo: 'equipo' });
     const linked = run(s, [op!]);
@@ -294,7 +319,9 @@ describe('the schema dialog', () => {
 
   it('puts records in the RSS feed only when chosen, keeps the choice through a change of kind, and can leave it to the kind', () => {
     // With a page for each entry, as the dialog shows the switch.
-    const s = run(team(), [{ type: 'collection.update', collectionId: 'team', pages: { detail: true, archive: false }, route: '/team/' } as EditOperation]);
+    const s = run(team(), [
+      { type: 'collection.update', collectionId: 'team', pages: { detail: true, archive: false }, route: '/team/' } as EditOperation
+    ]);
     const c = s.collections.team;
     const draft = schemaDraftOf(c);
     expect(draft.detail).toBe(true);
@@ -310,7 +337,12 @@ describe('the schema dialog', () => {
     const kindThenOff = { ...{ ...was, kind: 'editorial' as const }, ...draftFeedChoice(false) };
     for (const d of [offThenKind, kindThenOff]) {
       expect(draftInFeed(d)).toBe(false);
-      expect(schemaUpdateOp(opted.collections.team, d)).toEqual({ type: 'collection.update', collectionId: 'team', kind: 'editorial', rss: false });
+      expect(schemaUpdateOp(opted.collections.team, d)).toEqual({
+        type: 'collection.update',
+        collectionId: 'team',
+        kind: 'editorial',
+        rss: false
+      });
     }
     // Switched off and on again, the choice it opened with is saved as it was: nothing changes.
     expect(schemaUpdateOp(opted.collections.team, { ...was, ...draftFeedChoice(false), ...draftFeedChoice(true) })).toBeNull();
@@ -489,7 +521,11 @@ describe('the schema dialog', () => {
       {
         type: 'collection.update',
         collectionId: 'team',
-        fields: { ...structuredClone(s.collections.team.settings.fields), level: { type: 'enum', label: 'Level', default: 'junior', options: [{ value: 'junior', label: 'Junior' }] }, years: { type: 'number', label: 'Years', default: 8 } }
+        fields: {
+          ...structuredClone(s.collections.team.settings.fields),
+          level: { type: 'enum', label: 'Level', default: 'junior', options: [{ value: 'junior', label: 'Junior' }] },
+          years: { type: 'number', label: 'Years', default: 8 }
+        }
       } as EditOperation
     ]);
     const c = s.collections.team;
@@ -578,7 +614,11 @@ describe('the schema dialog', () => {
     for (const label of ['Return', 'To string', 'Public', 'Prototype', 'Constructor', 'Item', `Item ${'9'.repeat(40)}`, 'x'.repeat(80)]) {
       const name = fieldNameFor(label, []);
       expect(() => checkPropName(name, 'Field'), `${label} → ${name}`).not.toThrow();
-      expect(validateOperation({ type: 'collection.update', collectionId: 'team', fields: { [name]: { type: 'string', label, default: '' } } }).ok, `${label} → ${name}`).toBe(true);
+      expect(
+        validateOperation({ type: 'collection.update', collectionId: 'team', fields: { [name]: { type: 'string', label, default: '' } } })
+          .ok,
+        `${label} → ${name}`
+      ).toBe(true);
       expect(name in Object.prototype).toBe(false);
     }
   });
@@ -588,7 +628,13 @@ describe('what the schema dialog says entries are for search engines (#1913)', (
   const shop = () => {
     const s = createStarterState('business', 'Riverside Studio', false);
     return run(s, [
-      { type: 'collection.create', collectionId: 'shop', kind: 'structured', route: '/shop/', fields: { cost: { type: 'number', label: 'Cost' }, starts: { type: 'date', label: 'Starts' } } } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'shop',
+        kind: 'structured',
+        route: '/shop/',
+        fields: { cost: { type: 'number', label: 'Cost' }, starts: { type: 'date', label: 'Starts' } }
+      } as EditOperation,
       { type: 'entry.create', collectionId: 'shop', entryId: 'en_bowl1', title: 'Bowl', values: { cost: 12 } } as EditOperation
     ]);
   };
@@ -615,7 +661,11 @@ describe('what the schema dialog says entries are for search engines (#1913)', (
     const op = schemaUpdateOp(c, settled)!;
     expect(op.structuredData).toEqual({ type: 'Product', currency: 'EUR', fields: { Product: { price: 'cost', availability: 'stock' } } });
     const saved = run(s, [op]);
-    expect(saved.collections.shop.settings.structuredData).toEqual({ type: 'Product', currency: 'EUR', fields: { Product: { price: 'cost', availability: 'stock' } } });
+    expect(saved.collections.shop.settings.structuredData).toEqual({
+      type: 'Product',
+      currency: 'EUR',
+      fields: { Product: { price: 'cost', availability: 'stock' } }
+    });
     // Opened again and saved untouched, nothing changes.
     expect(schemaUpdateOp(saved.collections.shop, schemaDraftOf(saved.collections.shop))).toBeNull();
   });
@@ -624,7 +674,10 @@ describe('what the schema dialog says entries are for search engines (#1913)', (
     const c = shop().collections.shop;
     const draft = schemaDraftOf(c);
     expect(schemaUpdateOp(c, { ...draft, entryType: 'Person', currency: 'XYZ' })!.structuredData).toEqual({ type: 'Person' });
-    expect(schemaUpdateOp(c, { ...draft, entryType: 'Product', currency: 'uſd' })!.structuredData).toEqual({ type: 'Product', currency: 'uſd' });
+    expect(schemaUpdateOp(c, { ...draft, entryType: 'Product', currency: 'uſd' })!.structuredData).toEqual({
+      type: 'Product',
+      currency: 'uſd'
+    });
     expect(() => run(shop(), [schemaUpdateOp(c, { ...draft, entryType: 'Product', currency: 'uſd' })!])).toThrow(/not a currency code/);
   });
 
@@ -638,9 +691,13 @@ describe('what the schema dialog says entries are for search engines (#1913)', (
     expect(schemaDraftOf(saved.collections.shop).byPublisher).toBe(true);
     expect(schemaUpdateOp(saved.collections.shop, schemaDraftOf(saved.collections.shop))).toBeNull();
     // Turned off again, it is no setting at all.
-    expect(schemaUpdateOp(saved.collections.shop, { ...schemaDraftOf(saved.collections.shop), byPublisher: false })!.structuredData).toEqual({ type: 'Service' });
+    expect(
+      schemaUpdateOp(saved.collections.shop, { ...schemaDraftOf(saved.collections.shop), byPublisher: false })!.structuredData
+    ).toEqual({ type: 'Service' });
     // A choice saved while no type had a role (it shows no switch) isn't carried on to one that does.
-    const person = run(shop(), [{ type: 'collection.update', collectionId: 'shop', structuredData: { type: 'Person', byPublisher: true } } as EditOperation]).collections.shop;
+    const person = run(shop(), [
+      { type: 'collection.update', collectionId: 'shop', structuredData: { type: 'Person', byPublisher: true } } as EditOperation
+    ]).collections.shop;
     expect(schemaDraftOf(person).byPublisher).toBe(false);
     expect(schemaUpdateOp(person, { ...schemaDraftOf(person), entryType: 'Event' })!.structuredData).toEqual({ type: 'Event' });
     // A person has no such role, so the dialog doesn't show the choice and nothing is saved of it.
@@ -649,7 +706,11 @@ describe('what the schema dialog says entries are for search engines (#1913)', (
 
   it('maps the fields of a type an entry is set to, and drops a fact whose field is removed', () => {
     let s = run(shop(), [
-      { type: 'collection.update', collectionId: 'shop', structuredData: { type: 'Product', fields: { Product: { price: 'cost' }, Event: { startDate: 'starts' } } } } as EditOperation,
+      {
+        type: 'collection.update',
+        collectionId: 'shop',
+        structuredData: { type: 'Product', fields: { Product: { price: 'cost' }, Event: { startDate: 'starts' } } }
+      } as EditOperation,
       { type: 'entry.update', collectionId: 'shop', entryId: 'en_bowl1', structuredType: 'Event' } as EditOperation
     ]);
     const c = s.collections.shop;
@@ -685,14 +746,16 @@ describe('what a collection’s entries are called in a sentence', () => {
     expect(withArticle('utility')).toBe('a utility');
     expect(withArticle('R&D project')).toBe('an R&D project');
     // A name or initialism keeps its capitals inside a sentence.
-    const named = (singularName: string) => ({ settings: { id: 'c', name: 'C', singularName } }) as unknown as Parameters<typeof entryNounLower>[0];
+    const named = (singularName: string) =>
+      ({ settings: { id: 'c', name: 'C', singularName } }) as unknown as Parameters<typeof entryNounLower>[0];
     expect(entryNounLower(named('R&D project'))).toBe('R&D project');
     expect(entryNounLower(named('FAQ'))).toBe('FAQ');
     expect(entryNounLower(named('Essay'))).toBe('essay');
   });
 
   it('lowers every Title-Case word of a name inside a sentence, keeping acronyms and names (#1795)', () => {
-    const named = (singularName: string, name = 'C') => ({ settings: { id: 'c', name, singularName }, entries: {} }) as unknown as Parameters<typeof emptyCollectionNote>[0];
+    const named = (singularName: string, name = 'C') =>
+      ({ settings: { id: 'c', name, singularName }, entries: {} }) as unknown as Parameters<typeof emptyCollectionNote>[0];
     expect(entryNounLower(named('Case Study'))).toBe('case study');
     expect(entryNounLower(named('Team Member'))).toBe('team member');
     expect(entryNounLower(named('Follow-Up Note'))).toBe('follow-up note');
@@ -737,11 +800,15 @@ describe('what a collection’s entries are called in a sentence', () => {
 
   it('says what to do with nothing open: the first entry of an empty collection, else one to open', () => {
     const bare = createStarterState('business', 'Riverside Studio', false);
-    const journal = applyOperations(bare, [{ type: 'collection.create', collectionId: 'posts', name: 'Journal', singularName: 'Essay' }]).state;
+    const journal = applyOperations(bare, [
+      { type: 'collection.create', collectionId: 'posts', name: 'Journal', singularName: 'Essay' }
+    ]).state;
     // An empty collection's list says how to start, with the sidebar's verb, and the blog what its entries are.
     expect(emptyCollectionTitle(journal.collections.posts)).toBe('No essays yet');
     expect(firstEntryLabel(journal.collections.posts)).toBe('Write the first essay');
-    expect(emptyCollectionNote(journal.collections.posts)).toBe('Write articles, news and updates. Each essay gets a page of its own on the site.');
+    expect(emptyCollectionNote(journal.collections.posts)).toBe(
+      'Write articles, news and updates. Each essay gets a page of its own on the site.'
+    );
     // Someone who can't add one (a viewer, a project open read-only) is told where they come from.
     expect(emptyCollectionNote(journal.collections.posts, false)).toBe('Essays show here once they are added.');
     const advisors = applyOperations(journal, [
@@ -752,7 +819,9 @@ describe('what a collection’s entries are called in a sentence', () => {
     expect(nothingOpenStep(journal.collections.posts)).toBe('write one in Journal');
     expect(nothingOpenStep(advisors.collections.advisors)).toBe('open one from Advisors');
     const synced = { ...advisors.collections.advisors, settings: { ...advisors.collections.advisors.settings, sourceId: 'src_1' } };
-    expect(emptyCollectionNote({ ...synced, entries: {} })).toBe('These advisors come from an outside source, and show here once it syncs.');
+    expect(emptyCollectionNote({ ...synced, entries: {} })).toBe(
+      'These advisors come from an outside source, and show here once it syncs.'
+    );
     expect(nothingOpenStep(synced)).toBe('Advisors is changed at its source');
     expect(isArticleCollection(journal.collections.posts)).toBe(true);
     expect(isArticleCollection(advisors.collections.advisors)).toBe(false);
@@ -772,7 +841,11 @@ describe('a list field in the schema dialog (#2939)', () => {
     if (typeof settled === 'string') throw new Error(settled);
     return schemaUpdateOp(s.collections.team, settled);
   };
-  const relabelCell = (row: FieldRow, key: string | undefined, label: string) => rowWithCells(row, rowCells(row).map((c) => (c.key === key || c.name === key ? { ...c, schema: { ...c.schema, label } as ListFieldCellSchema } : c)));
+  const relabelCell = (row: FieldRow, key: string | undefined, label: string) =>
+    rowWithCells(
+      row,
+      rowCells(row).map((c) => (c.key === key || c.name === key ? { ...c, schema: { ...c.schema, label } as ListFieldCellSchema } : c))
+    );
   /** A new list field of the dialog with its cells labelled and made the kinds given. */
   const newList = (label: string, cells: Array<[string, ListCellType]>, key = 'new-1'): FieldRow => {
     let row = newFieldRow('list', label, 'team', key);
@@ -809,7 +882,17 @@ describe('a list field in the schema dialog (#2939)', () => {
       row,
       rowCells(row).map((c) =>
         c.key === level.key
-          ? { ...c, schema: { ...c.schema, options: [{ value: 'first', label: 'Easy' }, { value: 'second', label: 'Hard to say' }], default: 'second' } as ListFieldCellSchema }
+          ? {
+              ...c,
+              schema: {
+                ...c.schema,
+                options: [
+                  { value: 'first', label: 'Easy' },
+                  { value: 'second', label: 'Hard to say' }
+                ],
+                default: 'second'
+              } as ListFieldCellSchema
+            }
           : c.key === question.key
             ? { ...c, schema: { ...c.schema, multiline: true } as ListFieldCellSchema }
             : c
@@ -823,7 +906,14 @@ describe('a list field in the schema dialog (#2939)', () => {
     expect(field).toMatchObject({ type: 'list', label: 'Questions', itemLabel: 'Question', titleField: 'question', default: [] });
     expect(Object.keys(field.fields)).toEqual(['question', 'answer', 'popular', 'level']);
     expect(field.fields.question).toMatchObject({ type: 'string', multiline: true });
-    expect(field.fields.level).toMatchObject({ type: 'enum', default: 'hard-to-say', options: [{ value: 'easy', label: 'Easy' }, { value: 'hard-to-say', label: 'Hard to say' }] });
+    expect(field.fields.level).toMatchObject({
+      type: 'enum',
+      default: 'hard-to-say',
+      options: [
+        { value: 'easy', label: 'Easy' },
+        { value: 'hard-to-say', label: 'Hard to say' }
+      ]
+    });
     // Reopened, the dialog shows what was saved, in its order, and changing nothing saves nothing.
     const again = schemaDraftOf(after.collections.team);
     expect(rowCells(again.fields.find((f) => f.name === 'questions')!).map((c) => [c.name, c.added, c.schema.label])).toEqual([
@@ -847,7 +937,9 @@ describe('a list field in the schema dialog (#2939)', () => {
     expect(cellProblems(row).size).toBe(0);
     expect(cellProblems(relabelCell(row, b.key, '  label '))).toEqual(new Map([[b.key!, 'Another field is already called “label”.']]));
     expect(cellProblems(relabelCell(row, b.key, '  '))).toEqual(new Map([[b.key!, 'Give it a label.']]));
-    expect(settleDraft(s.collections.team, { ...draft, fields: [...draft.fields, relabelCell(row, b.key, 'LABEL')] })).toBe('Facts: Another field is already called “LABEL”.');
+    expect(settleDraft(s.collections.team, { ...draft, fields: [...draft.fields, relabelCell(row, b.key, 'LABEL')] })).toBe(
+      'Facts: Another field is already called “LABEL”.'
+    );
     const empty = rowWithCells(row, []);
     expect(cellProblems(empty)).toEqual(new Map([['', 'A list needs at least one field for its rows to fill in.']]));
     expect(settleDraft(s.collections.team, { ...draft, fields: [...draft.fields, empty] })).toMatch(/needs at least one field/);
@@ -873,7 +965,10 @@ describe('a list field in the schema dialog (#2939)', () => {
     const row = draft.fields[i];
     const [heading, detail] = rowCells(row);
     // Relabelled and swapped: the names stay, so entries' rows keep their values.
-    const moved = rowWithCells(relabelCell(row, 'detail', 'Body'), [{ ...detail, schema: { ...detail.schema, label: 'Body' } as ListFieldCellSchema }, heading]);
+    const moved = rowWithCells(relabelCell(row, 'detail', 'Body'), [
+      { ...detail, schema: { ...detail.schema, label: 'Body' } as ListFieldCellSchema },
+      heading
+    ]);
     const op = saved(s, { ...draft, fields: draft.fields.map((f, j) => (j === i ? moved : f)) })!;
     const fields = (op.fields as unknown as Record<string, ListFieldSchema>).steps.fields;
     expect(Object.keys(fields)).toEqual(['detail', 'heading']);
@@ -923,13 +1018,33 @@ describe('a list field in the schema dialog (#2939)', () => {
       ])
     );
     s = run(s, [
-      { type: 'entry.create', collectionId: 'team', entryId: 'en_bo001', title: 'Bo', values: { steps: [{ id: 'i_row1aaaa', heading: 'One', detail: 'First' }, { id: 'i_row2aaaa', heading: 'Two', detail: 'Second' }] } },
-      { type: 'entry.create', collectionId: 'team', entryId: 'en_cy001', title: 'Cy', values: { steps: [{ id: 'i_row3aaaa', heading: 'Three' }] } },
+      {
+        type: 'entry.create',
+        collectionId: 'team',
+        entryId: 'en_bo001',
+        title: 'Bo',
+        values: {
+          steps: [
+            { id: 'i_row1aaaa', heading: 'One', detail: 'First' },
+            { id: 'i_row2aaaa', heading: 'Two', detail: 'Second' }
+          ]
+        }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'team',
+        entryId: 'en_cy001',
+        title: 'Cy',
+        values: { steps: [{ id: 'i_row3aaaa', heading: 'Three' }] }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_di001', title: 'Di', values: {} }
     ] as EditOperation[]);
     const draft = schemaDraftOf(s.collections.team);
     const i = draft.fields.findIndex((f) => f.name === 'steps');
-    const edit = (cells: ReturnType<typeof rowCells>) => ({ ...draft, fields: draft.fields.map((f, j) => (j === i ? rowWithCells(f, cells) : f)) });
+    const edit = (cells: ReturnType<typeof rowCells>) => ({
+      ...draft,
+      fields: draft.fields.map((f, j) => (j === i ? rowWithCells(f, cells) : f))
+    });
     const [heading, detail] = rowCells(draft.fields[i]);
     const fresh = rowCells(addCell(draft.fields[i])).at(-1)!;
     expect(schemaLosses(s.collections.team, draft)).toEqual([]);
@@ -940,10 +1055,15 @@ describe('a list field in the schema dialog (#2939)', () => {
     expect(schemaLosses(s.collections.team, edit([heading, detail, fresh]))).toEqual([]);
     expect(schemaLosses(s.collections.team, edit([heading, detail]))).toEqual([]);
     // Removing the whole list says what it always said of a field.
-    expect(schemaLosses(s.collections.team, { ...draft, fields: draft.fields.filter((f) => f.name !== 'steps') })).toEqual(['Steps: the value 2 entries have']);
+    expect(schemaLosses(s.collections.team, { ...draft, fields: draft.fields.filter((f) => f.name !== 'steps') })).toEqual([
+      'Steps: the value 2 entries have'
+    ]);
     // Saved, the rows lose only that field.
     const after = run(s, [saved(s, edit([heading]))!]);
-    expect(after.collections.team.entries.en_bo001.values.steps).toEqual([{ id: 'i_row1aaaa', heading: 'One' }, { id: 'i_row2aaaa', heading: 'Two' }]);
+    expect(after.collections.team.entries.en_bo001.values.steps).toEqual([
+      { id: 'i_row1aaaa', heading: 'One' },
+      { id: 'i_row2aaaa', heading: 'Two' }
+    ]);
     expect(errors(after)).toEqual([]);
   });
 
@@ -957,7 +1077,21 @@ describe('a list field in the schema dialog (#2939)', () => {
 
   it('leaves a repeated label the project already has alone, and says one the author just gave', () => {
     const s = run(base(), [
-      { type: 'collection.update', collectionId: 'team', fields: { dates: { type: 'list', label: 'Dates', fields: { start: { type: 'string', label: 'Date' }, finish: { type: 'string', label: 'Date' }, note: { type: 'string', label: 'Note' } } } } } as EditOperation
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          dates: {
+            type: 'list',
+            label: 'Dates',
+            fields: {
+              start: { type: 'string', label: 'Date' },
+              finish: { type: 'string', label: 'Date' },
+              note: { type: 'string', label: 'Note' }
+            }
+          }
+        }
+      } as EditOperation
     ]);
     const draft = schemaDraftOf(s.collections.team);
     const i = draft.fields.findIndex((f) => f.name === 'dates');
@@ -983,7 +1117,14 @@ describe('a list field in the schema dialog (#2939)', () => {
     expect((yesNo.schema as ListFieldSchema).titleField).toBeUndefined();
     expect(rowTitleKey(rowWithCells(yesNo, [heading, done]))).toBe('');
     // A title the project already has on a saved yes or no is left as it is, and still shown among the choices.
-    const kept = { ...row, schema: { ...row.schema, titleField: 'done' } as FieldRow['schema'], cells: [{ name: 'heading', schema: heading.schema }, { name: 'done', schema: done.schema }] };
+    const kept = {
+      ...row,
+      schema: { ...row.schema, titleField: 'done' } as FieldRow['schema'],
+      cells: [
+        { name: 'heading', schema: heading.schema },
+        { name: 'done', schema: done.schema }
+      ]
+    };
     expect(rowTitleKey(rowWithCells(kept, rowCells(kept)))).toBe('done');
     expect(titleChoices(kept).map((c) => c.name)).toEqual(['heading', 'done']);
     // Another title chosen meanwhile, the saved one stays among the choices to go back to.
@@ -1000,7 +1141,13 @@ describe('a list field in the schema dialog (#2939)', () => {
         ['Detail', 'string']
       ])
     );
-    const withTitle = run(s, [{ type: 'collection.update', collectionId: 'team', fields: { ...s.collections.team.settings.fields, steps: { ...s.collections.team.settings.fields.steps, titleField: 'detail' } } } as EditOperation]);
+    const withTitle = run(s, [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: { ...s.collections.team.settings.fields, steps: { ...s.collections.team.settings.fields.steps, titleField: 'detail' } }
+      } as EditOperation
+    ]);
     const draft = schemaDraftOf(withTitle.collections.team);
     const i = draft.fields.findIndex((f) => f.name === 'steps');
     const [heading, detail] = rowCells(draft.fields[i]);
@@ -1008,21 +1155,62 @@ describe('a list field in the schema dialog (#2939)', () => {
     const back = rowWithCells(there, [heading, detail]);
     expect(saved(withTitle, { ...draft, fields: draft.fields.map((f, j) => (j === i ? back : f)) })).toBeNull();
     expect(saved(withTitle, { ...draft, fields: draft.fields.map((f, j) => (j === i ? there : f)) })).not.toBeNull();
-    const many = Array.from({ length: MAX_LIST_FIELD_CELLS + 1 }, (_, n) => ({ name: '', added: true, key: `cell-${n}`, schema: newCellSchema('string', `Field ${n}`) }));
-    expect(cellProblems(rowWithCells(newFieldRow('list', 'Big', 'team', 'new-1'), many)).get('')).toBe(`A row can have at most ${MAX_LIST_FIELD_CELLS} fields.`);
+    const many = Array.from({ length: MAX_LIST_FIELD_CELLS + 1 }, (_, n) => ({
+      name: '',
+      added: true,
+      key: `cell-${n}`,
+      schema: newCellSchema('string', `Field ${n}`)
+    }));
+    expect(cellProblems(rowWithCells(newFieldRow('list', 'Big', 'team', 'new-1'), many)).get('')).toBe(
+      `A row can have at most ${MAX_LIST_FIELD_CELLS} fields.`
+    );
   });
 
   it('saves a choice’s new option under a value of its own, never one a removed option had', () => {
     const s = run(base(), [
-      { type: 'collection.update', collectionId: 'team', fields: { steps: { type: 'list', label: 'Steps', fields: { level: { type: 'enum', label: 'Level', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], default: 'a' } } } } } as EditOperation
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          steps: {
+            type: 'list',
+            label: 'Steps',
+            fields: {
+              level: {
+                type: 'enum',
+                label: 'Level',
+                options: [
+                  { value: 'a', label: 'A' },
+                  { value: 'b', label: 'B' }
+                ],
+                default: 'a'
+              }
+            }
+          }
+        }
+      } as EditOperation
     ]);
     const draft = schemaDraftOf(s.collections.team);
     const i = draft.fields.findIndex((f) => f.name === 'steps');
     const [level] = rowCells(draft.fields[i]);
-    const swapped = rowWithCells(draft.fields[i], [{ ...level, schema: { ...level.schema, options: [{ value: 'a', label: 'A' }, { value: '~2', label: 'B' }] } as ListFieldCellSchema }]);
+    const swapped = rowWithCells(draft.fields[i], [
+      {
+        ...level,
+        schema: {
+          ...level.schema,
+          options: [
+            { value: 'a', label: 'A' },
+            { value: '~2', label: 'B' }
+          ]
+        } as ListFieldCellSchema
+      }
+    ]);
     const op = saved(s, { ...draft, fields: draft.fields.map((f, j) => (j === i ? swapped : f)) })!;
     const options = ((op.fields as unknown as Record<string, ListFieldSchema>).steps.fields.level as { options: unknown }).options;
-    expect(options).toEqual([{ value: 'a', label: 'A' }, { value: 'b-2', label: 'B' }]);
+    expect(options).toEqual([
+      { value: 'a', label: 'A' },
+      { value: 'b-2', label: 'B' }
+    ]);
   });
 
   it('adds a list in one collection.update', () => {

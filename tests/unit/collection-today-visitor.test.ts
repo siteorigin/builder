@@ -49,10 +49,24 @@ function site(): ProjectState {
     ['en_d', 'Delta Show', '2026-05-04'],
     ['en_e', 'Echo Talk', '']
   ];
-  for (const [entryId, title, when] of events) apply({ type: 'entry.create', collectionId: 'events', entryId, title, draft: false, values: { when, place: `${title} hall` } } as EditOperation);
+  for (const [entryId, title, when] of events)
+    apply({
+      type: 'entry.create',
+      collectionId: 'events',
+      entryId,
+      title,
+      draft: false,
+      values: { when, place: `${title} hall` }
+    } as EditOperation);
   const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
   const box = apply({ type: 'node.insert', owner: home, parentId: null, primitive: 'container' });
-  const next = { collectionId: 'events', where: [{ field: 'field.when', op: 'gte', value: 'today' }], sort: [{ field: 'field.when' }], offset: 1, limit: 1 };
+  const next = {
+    collectionId: 'events',
+    where: [{ field: 'field.when', op: 'gte', value: 'today' }],
+    sort: [{ field: 'field.when' }],
+    offset: 1,
+    limit: 1
+  };
   const loop = apply({ type: 'node.insert', owner: home, parentId: box, primitive: 'repeat', query: next });
   const heading = apply({ type: 'node.insert', owner: home, parentId: loop, primitive: 'heading', text: 'Title' });
   apply({ type: 'node.setBinding', owner: home, nodeId: heading, field: 'text', binding: { $item: 'title' } });
@@ -62,13 +76,22 @@ function site(): ProjectState {
     owner: home,
     nodeId: grid,
     prop: 'people',
-    source: { query: { collectionId: 'events', where: [{ field: 'field.when', op: 'lt', value: 'today' }], sort: [{ field: 'field.when', direction: 'desc' }] }, fields: { name: 'title', role: 'field.place' }, browse: true }
+    source: {
+      query: {
+        collectionId: 'events',
+        where: [{ field: 'field.when', op: 'lt', value: 'today' }],
+        sort: [{ field: 'field.when', direction: 'desc' }]
+      },
+      fields: { name: 'title', role: 'field.place' },
+      browse: true
+    }
   });
   return s;
 }
 
 const APP_STATE = 'export const page = { state: {} }; export const navigating = { type: null };\n';
-const NAVIGATION = 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {};';
+const NAVIGATION =
+  'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {};';
 const PATHS = 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";';
 
 const roots: string[] = [];
@@ -84,7 +107,11 @@ async function serverRender(files: Map<string, string>, route: string): Promise<
     writeFileSync(path, `${code}\n`);
     return JSON.stringify(path);
   };
-  const [paths, navigation, appState] = [stand('app-paths.js', PATHS), stand('app-navigation.js', NAVIGATION), stand('app-state.js', APP_STATE)];
+  const [paths, navigation, appState] = [
+    stand('app-paths.js', PATHS),
+    stand('app-navigation.js', NAVIGATION),
+    stand('app-state.js', APP_STATE)
+  ];
   for (const [path, source] of files) {
     if (!path.startsWith('src/') || !/\.(svelte|js)$/.test(path)) continue;
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
@@ -134,7 +161,11 @@ async function bundle(files: Map<string, string>, route: string): Promise<Map<st
         }
       }
     ],
-    build: { write: false, minify: false, rolldownOptions: { input: { app: '\0entry' }, output: { format: 'esm', entryFileNames: '[name].js', chunkFileNames: '[name].js' } } }
+    build: {
+      write: false,
+      minify: false,
+      rolldownOptions: { input: { app: '\0entry' }, output: { format: 'esm', entryFileNames: '[name].js', chunkFileNames: '[name].js' } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunks = new Map<string, string>();
   for (const o of (Array.isArray(out) ? out[0] : out).output) if (o.type === 'chunk') chunks.set(o.fileName, o.code);

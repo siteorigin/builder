@@ -1,6 +1,26 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { moveAttachedCopy } from './lib/chatCopiedComponent';
-import { api, applyAiEvent, detachedRun, getState, memoryRelease, persistChatState, persistPlaces, projectHistory, restoreLayout, restoreRightTab, saveLocal, savedAltReview, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
+import {
+  api,
+  applyAiEvent,
+  detachedRun,
+  getState,
+  memoryRelease,
+  persistChatState,
+  persistPlaces,
+  projectHistory,
+  restoreLayout,
+  restoreRightTab,
+  saveLocal,
+  savedAltReview,
+  setState,
+  showConversation,
+  claimNavigation,
+  toast,
+  transport,
+  useStore,
+  whenThemesReady
+} from './store';
 import { cleanDrafts, cleanGrants, cleanImages, cleanTextFiles, moveDraft, moveImages, moveTextFiles, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { Welcome } from './Welcome';
@@ -41,7 +61,14 @@ function historyContext(): HistoryContext {
   const s = getState();
   // Text being edited on the canvas or in the preview: neither, before the editor's code has loaded.
   const editor = editorModule();
-  return { editor: s.screen === 'editor', mode: s.mode, inlineEdit: editor?.inlineEdit.active ?? false, frameText: editor?.frameTextFocus.active ?? false, overlay: openDialogs.length > 0 || openMenus.count > 0, focus: focusedSurface(document.activeElement as HTMLElement | null) };
+  return {
+    editor: s.screen === 'editor',
+    mode: s.mode,
+    inlineEdit: editor?.inlineEdit.active ?? false,
+    frameText: editor?.frameTextFocus.active ?? false,
+    overlay: openDialogs.length > 0 || openMenus.count > 0,
+    focus: focusedSurface(document.activeElement as HTMLElement | null)
+  };
 }
 
 export function App() {
@@ -65,7 +92,10 @@ export function App() {
     traceEditor('screen', 'loading the editor code');
     loadEditor().then(
       (m) => (traceEditor('screen', 'editor code loaded'), live && setLoadedEditor(m)),
-      (e: unknown) => (traceEditor('error', () => `the editor code could not be loaded: ${reasonOf(e)}`), live && setEditorFailed(e instanceof Error ? e : new Error(String(e))))
+      (e: unknown) => (
+        traceEditor('error', () => `the editor code could not be loaded: ${reasonOf(e)}`),
+        live && setEditorFailed(e instanceof Error ? e : new Error(String(e)))
+      )
     );
     return () => {
       live = false;
@@ -74,8 +104,11 @@ export function App() {
   // From the click on a recent project (or, for an open that began with a chooser, from the project's arrival) until
   // the editor can show, the window shows the editor's outline: one loading screen, never Welcome standing in.
   const directOpen = useStore((s) => s.openingProject);
-  const shown: Presented = screen === 'editor' && ((editor && packsReady) || editorFailed) ? 'editor' : screen === 'editor' || directOpen ? 'opening' : 'welcome';
-  const openingName = useStore((s) => s.openingProject?.name ?? (s.screen === 'editor' && s.snapshot ? projectDisplayName(s.snapshot.state) : null));
+  const shown: Presented =
+    screen === 'editor' && ((editor && packsReady) || editorFailed) ? 'editor' : screen === 'editor' || directOpen ? 'opening' : 'welcome';
+  const openingName = useStore(
+    (s) => s.openingProject?.name ?? (s.screen === 'editor' && s.snapshot ? projectDisplayName(s.snapshot.state) : null)
+  );
   // Said once for each opening, when its wait shows: the project's arrival (which ends the click's outline and starts the
   // editor's), or a card shown between (setting up the website tools), does not say it again.
   const [openingSaid, setOpeningSaid] = useState('');
@@ -95,7 +128,11 @@ export function App() {
   }, [opening, openingName, openingSince, saidFor]);
   // Which screen shows, and why, for the app's trace (lib/trace.ts).
   useEffect(() => {
-    if (booted) traceEditor('screen', `${shown}${shown === 'opening' ? ` (editor code ${editor ? 'loaded' : editorFailed ? 'failed' : 'loading'}, themes ${packsReady ? 'ready' : 'waiting'})` : ''}`);
+    if (booted)
+      traceEditor(
+        'screen',
+        `${shown}${shown === 'opening' ? ` (editor code ${editor ? 'loaded' : editorFailed ? 'failed' : 'loading'}, themes ${packsReady ? 'ready' : 'waiting'})` : ''}`
+      );
   }, [booted, shown, !!editor, packsReady, !!editorFailed]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     presented = shown;
@@ -119,8 +156,14 @@ export function App() {
 
   useEffect(() => {
     // Both wait for the theme packs: when verifying them fails, the page shows why instead, and these go unanswered.
-    void api.app.getSettings().then((settings) => setState({ settings }), () => undefined);
-    void api.ai.providers().then((providers) => setState({ providers }), () => undefined);
+    void api.app.getSettings().then(
+      (settings) => setState({ settings }),
+      () => undefined
+    );
+    void api.ai.providers().then(
+      (providers) => setState({ providers }),
+      () => undefined
+    );
     // A project opened or closed before the first snapshot arrives is newer than that snapshot.
     let superseded = false;
     let unmounted = false;
@@ -155,7 +198,40 @@ export function App() {
         // Notices (an error stays until dismissed) belong to the project that closed.
         // A request still ending holds the app until it ends, but is filed in no thread of the project opened next.
         // An open from Welcome still on its way ends here too: its project closed before it could show.
-        setState({ toasts: [], screen: 'welcome', openingProject: null, openingSince: null, openingPage: false, frameReady: false, previewIssue: null, snapshot: null, selection: null, pagePlaces: {}, previewReturn: null, seoSubject: null, conversation: null, chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatCopiedComponent: {}, chatAnswer: { key: '', text: '' }, chatSiteGrants: {}, chatSetAside: {}, chatRequest: null, chatQueue: {}, definitionMode: null, templateMode: null, heldEdits: [], aiOutcome: null, ...detachedRun(), inspectorFocus: null, styleCopy: null, renameOffer: null, shareOpen: false, ...openingModalsClosed() });
+        setState({
+          toasts: [],
+          screen: 'welcome',
+          openingProject: null,
+          openingSince: null,
+          openingPage: false,
+          frameReady: false,
+          previewIssue: null,
+          snapshot: null,
+          selection: null,
+          pagePlaces: {},
+          previewReturn: null,
+          seoSubject: null,
+          conversation: null,
+          chatDrafts: {},
+          chatImages: {},
+          chatTextFiles: {},
+          chatCopiedComponent: {},
+          chatAnswer: { key: '', text: '' },
+          chatSiteGrants: {},
+          chatSetAside: {},
+          chatRequest: null,
+          chatQueue: {},
+          definitionMode: null,
+          templateMode: null,
+          heldEdits: [],
+          aiOutcome: null,
+          ...detachedRun(),
+          inspectorFocus: null,
+          styleCopy: null,
+          renameOffer: null,
+          shareOpen: false,
+          ...openingModalsClosed()
+        });
       }),
       // Before the project is closed, switched or the app quits: save what is being typed, or ask the author.
       api.on('lifecycle:request', ({ requestId }) => {
@@ -175,7 +251,8 @@ export function App() {
         setState({ runtime });
         // An open that failed once its project was attached closes it again, then says why here: Welcome, where the
         // author is back, has no preview to say it on.
-        if (runtime.state === 'error' && getState().screen === 'welcome' && /^The project could not be opened/.test(runtime.message)) toast(runtime.message, 'error');
+        if (runtime.state === 'error' && getState().screen === 'welcome' && /^The project could not be opened/.test(runtime.message))
+          toast(runtime.message, 'error');
       }),
       // Each assistant event timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
       api.on('ai:event', perfOn ? (e) => perfWork('chat.aiEvent', () => applyAiEvent(e), { kind: e.kind }) : applyAiEvent),
@@ -184,26 +261,42 @@ export function App() {
       // Asked for only while a project is open, so the editor's code is loaded or on its way (in order: a cancel follows
       // the request it cancels). Answered whatever happens: an editor whose code could not be loaded says so, rather
       // than leave the assistant waiting for an answer.
-      api.on('inspect:request', (req) =>
-        void loadEditor().then(
-          (m) => m.runInspection(req),
-          () => api.inspectResult(req.requestId, { error: 'The editor could not be loaded, so the preview could not be checked.' })
-        )
+      api.on(
+        'inspect:request',
+        (req) =>
+          void loadEditor().then(
+            (m) => m.runInspection(req),
+            () => api.inspectResult(req.requestId, { error: 'The editor could not be loaded, so the preview could not be checked.' })
+          )
       ),
-      api.on('component-preview:request', (req) =>
-        void loadEditor().then(
-          (m) => m.runComponentPreviews(req),
-          () => api.componentPreviewResult(req.requestId, [])
-        )
+      api.on(
+        'component-preview:request',
+        (req) =>
+          void loadEditor().then(
+            (m) => m.runComponentPreviews(req),
+            () => api.componentPreviewResult(req.requestId, [])
+          )
       ),
       // The assistant's set_preview (#1405), answered whatever happens, as an inspection is.
-      api.on('preview-control:request', (req) =>
-        void loadEditor().then(
-          (m) => m.runPreviewControl(req),
-          () => api.previewControlResult(req.requestId, { error: 'The editor could not be loaded, so the preview controls could not be changed.' })
-        )
+      api.on(
+        'preview-control:request',
+        (req) =>
+          void loadEditor().then(
+            (m) => m.runPreviewControl(req),
+            () =>
+              api.previewControlResult(req.requestId, {
+                error: 'The editor could not be loaded, so the preview controls could not be changed.'
+              })
+          )
       ),
-      api.on('component-preview:cancel', (req) => void loadEditor().then((m) => m.cancelComponentPreviews(req.requestId), () => undefined)),
+      api.on(
+        'component-preview:cancel',
+        (req) =>
+          void loadEditor().then(
+            (m) => m.cancelComponentPreviews(req.requestId),
+            () => undefined
+          )
+      ),
       api.on('menu:command', ({ cmd, id }) => {
         // A screen that failed cannot act on it: it waits, unconfirmed, for the screen that comes back (RenderFailure).
         if (renderFailed()) return;
@@ -238,7 +331,8 @@ export function App() {
       api.on('input:key', (k) => {
         // A tooltip showing over the editor takes Escape, as it does from the editor itself (components/Tooltip). Only
         // while the preview frame has focus: otherwise the editor sees this Escape too, and its tooltip takes it there.
-        if (k.key === 'Escape' && !k.meta && !k.ctrl && !k.alt && document.activeElement instanceof HTMLIFrameElement && dismissTooltip()) return;
+        if (k.key === 'Escape' && !k.meta && !k.ctrl && !k.alt && document.activeElement instanceof HTMLIFrameElement && dismissTooltip())
+          return;
         // Back and Forward step through the visitor's journey, never the project's history.
         const dir = forwardedVisitorStep(historyContext(), k, api.platform === 'darwin');
         // Keys come from the preview frame, which only the editor shows: its code is loaded by then.
@@ -248,7 +342,8 @@ export function App() {
           return;
         }
         const askAi = isAskAiKey(k);
-        if (forwardedKeyRuns(historyContext(), k.key, k.meta || k.ctrl, askAi)) editor?.handleShortcut(k.key, k.meta || k.ctrl, k.shift, askAi);
+        if (forwardedKeyRuns(historyContext(), k.key, k.meta || k.ctrl, askAi))
+          editor?.handleShortcut(k.key, k.meta || k.ctrl, k.shift, askAi);
       }),
       useStore.subscribe(persistChatState),
       useStore.subscribe(persistPlaces),
@@ -298,7 +393,10 @@ export function App() {
       {booted && (
         // Welcome and the outline over it are one screen to the boundary, so the outline coming and going never mounts
         // Welcome afresh: what started an open is still there to take focus back.
-        <RenderFailure key={shown === 'editor' ? 'editor' : 'welcome'} onCloseProject={shown === 'editor' ? () => void closeProject() : undefined}>
+        <RenderFailure
+          key={shown === 'editor' ? 'editor' : 'welcome'}
+          onCloseProject={shown === 'editor' ? () => void closeProject() : undefined}
+        >
           {shown !== 'editor' ? (
             <>
               <Welcome covered={shown === 'opening'} />
@@ -364,7 +462,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
   const local = snap.localState ?? {};
   forgetKeptDrafts();
   // A saved page that is not a page's ID (a hand-edited file) opens the home page.
-  const pageId = typeof local.pageId === 'string' && Object.hasOwn(snap.state.pages, local.pageId) ? local.pageId : snap.state.site.homePageId;
+  const pageId =
+    typeof local.pageId === 'string' && Object.hasOwn(snap.state.pages, local.pageId) ? local.pageId : snap.state.site.homePageId;
   // Each page's place is this opening's own; the page opens where the author left it, brought into view (see Canvas).
   const pagePlaces = readPlaces(snap.state, local.pagePlaces);
   const altReviews = readAltReviews(snap, local.altReviews);
@@ -427,8 +526,11 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     // What a Yes set aside was selected in the last opening (#2787).
     chatSetAside: {},
     keptSamples: Array.isArray(local.keptSamples) ? local.keptSamples.filter((v): v is string => typeof v === 'string') : [],
-    keptPublicUrl: typeof local.keptPublicUrl?.url === 'string' && typeof local.keptPublicUrl.live === 'string' ? local.keptPublicUrl : null,
-    keptSampleContent: Array.isArray(local.keptSampleContent) ? local.keptSampleContent.filter((v): v is string => typeof v === 'string') : [],
+    keptPublicUrl:
+      typeof local.keptPublicUrl?.url === 'string' && typeof local.keptPublicUrl.live === 'string' ? local.keptPublicUrl : null,
+    keptSampleContent: Array.isArray(local.keptSampleContent)
+      ? local.keptSampleContent.filter((v): v is string => typeof v === 'string')
+      : [],
     // Alt text checks left unfinished when the project closed are offered again (#1864).
     altReviews,
     // An Undo belongs to the project its keep was made in.
@@ -466,7 +568,13 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     ...openingModalsClosed()
   });
   // Checks let go as the project opened stay let go, whatever later brings back what ended them.
-  if (Array.isArray(local.altReviews) && local.altReviews.length !== altReviews.length && !snap.readOnly && !isRemoteOpening(snap.workspaceKey)) saveLocal({ altReviews: altReviews.map(savedAltReview) });
+  if (
+    Array.isArray(local.altReviews) &&
+    local.altReviews.length !== altReviews.length &&
+    !snap.readOnly &&
+    !isRemoteOpening(snap.workspaceKey)
+  )
+    saveLocal({ altReviews: altReviews.map(savedAltReview) });
   // The host's AI conversations are its own: a guest has none to restore (#766).
   if (isRemoteOpening(snap.workspaceKey)) opened++;
   else void restoreConversation(++opened, local.chatConversation);
@@ -480,7 +588,14 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
 function openingModalsClosed(): { modal?: null } {
   const kind = getState().modal?.kind;
   // So is the handover card: another opening's, not yet shown, still greets its owner when that project opens again.
-  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' || kind === 'import' || kind === 'import-site' || kind === 'handover' ? { modal: null } : {};
+  return kind === 'paste-style' ||
+    kind === 'removal-review' ||
+    kind === 'record-import' ||
+    kind === 'import' ||
+    kind === 'import-site' ||
+    kind === 'handover'
+    ? { modal: null }
+    : {};
 }
 
 /** The main process's requests to leave the project that this page has not answered yet. */
@@ -532,7 +647,14 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
     const kept = plan.kind === 'fresh' && conversation === active && active.messages.length > 0;
     const moved = () => {
       const s = getState();
-      return plan.kind === 'fresh' && !kept ? { chatDrafts: moveDraft(s.chatDrafts, plan.from, id), chatImages: moveImages(s.chatImages, plan.from, id), chatTextFiles: moveTextFiles(s.chatTextFiles, plan.from, id), chatCopiedComponent: moveAttachedCopy(s.chatCopiedComponent, plan.from, id) } : {};
+      return plan.kind === 'fresh' && !kept
+        ? {
+            chatDrafts: moveDraft(s.chatDrafts, plan.from, id),
+            chatImages: moveImages(s.chatImages, plan.from, id),
+            chatTextFiles: moveTextFiles(s.chatTextFiles, plan.from, id),
+            chatCopiedComponent: moveAttachedCopy(s.chatCopiedComponent, plan.from, id)
+          }
+        : {};
     };
     const opening = getState().snapshot?.workspaceKey;
     // Shown as main has it by its ID, with the request running in it: a window reloaded mid-run has missed both.

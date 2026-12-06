@@ -20,7 +20,13 @@ import { icoImages } from './ico';
 import { validateRoute } from '@shared/routes';
 import { heldAsMedia } from '../../src/main/project/versions';
 import { handleVariantRequest, renderSiteIcons } from '../../src/main/project/image-variants';
-import { setSiteIconRenderer, SiteIconMaker, siteIconTiming, SITE_ICON_PATHS, type SiteIconRenderer } from '../../src/main/project/site-icons';
+import {
+  setSiteIconRenderer,
+  SiteIconMaker,
+  siteIconTiming,
+  SITE_ICON_PATHS,
+  type SiteIconRenderer
+} from '../../src/main/project/site-icons';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const dirs: string[] = [];
@@ -52,7 +58,18 @@ function withFavicon(dir: string, bytes: Buffer, mime = 'image/png', name = 'log
   const s = fresh();
   mkdirSync(join(dir, 'static/assets'), { recursive: true });
   writeFileSync(join(dir, 'static/assets', name), bytes);
-  const record: AssetRecord = { id: 'as_logo', name: 'Logo', file: `static/assets/${name}`, mime, bytes: bytes.length, width: 64, height: 32, hash: 'x', kind: 'image', createdAt: '' };
+  const record: AssetRecord = {
+    id: 'as_logo',
+    name: 'Logo',
+    file: `static/assets/${name}`,
+    mime,
+    bytes: bytes.length,
+    width: 64,
+    height: 32,
+    hash: 'x',
+    kind: 'image',
+    createdAt: ''
+  };
   s.assets.assets[record.id] = record;
   s.site.favicon = record.id;
   return s;
@@ -61,7 +78,9 @@ function withFavicon(dir: string, bytes: Buffer, mime = 'image/png', name = 'log
 /** A 200×100 picture: a red bar across the middle on a see-through ground. */
 const wideLogo = () =>
   sharp({ create: { width: 200, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-    .composite([{ input: { create: { width: 200, height: 40, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 1 } } }, top: 30, left: 0 }])
+    .composite([
+      { input: { create: { width: 200, height: 40, channels: 4, background: { r: 255, g: 0, b: 0, alpha: 1 } } }, top: 30, left: 0 }
+    ])
     .png()
     .toBuffer();
 
@@ -99,7 +118,12 @@ function hugePng(): Buffer {
   ihdr.writeUInt32BE(20000, 0);
   ihdr.writeUInt32BE(20000, 4);
   ihdr.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', Buffer.from([0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01])), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', Buffer.from([0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01])),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
 }
 
 const inProcess: SiteIconRenderer = async (data, mime, icons, opts) => {
@@ -132,7 +156,9 @@ describe('the web app manifest', () => {
       ]
     });
     // The icons it names are the ones the editor draws.
-    expect(manifest.icons.map((i: { src: string }) => `static/${i.src}`)).toEqual(SITE_ICON_PATHS.filter((p) => !p.endsWith(APPLE_TOUCH_ICON) && !p.endsWith(FAVICON_ICO)));
+    expect(manifest.icons.map((i: { src: string }) => `static/${i.src}`)).toEqual(
+      SITE_ICON_PATHS.filter((p) => !p.endsWith(APPLE_TOUCH_ICON) && !p.endsWith(FAVICON_ICO))
+    );
     // The editor's preview has the same manifest, and a run that reuses earlier files gives the same bytes.
     expect(generateProject(s, { instrument: true }).get(`static/${WEB_MANIFEST}`)).toBe(files.get(`static/${WEB_MANIFEST}`));
     const cache = new GenerationCache();
@@ -262,7 +288,11 @@ describe('drawing the icons', () => {
   it('draws the monogram at each size, its letter showing, with the iOS icon opaque', async () => {
     const set = siteIconSet(fresh());
     const [apple, small, large] = await renderSiteIcons(Buffer.from(set.monogram), 'image/svg+xml', set.icons);
-    for (const [png, size] of [[apple, 180], [small, 192], [large, 512]] as const) {
+    for (const [png, size] of [
+      [apple, 180],
+      [small, 192],
+      [large, 512]
+    ] as const) {
       const meta = await sharp(png).metadata();
       expect(meta).toMatchObject({ format: 'png', width: size, height: size, space: 'srgb' });
       // Square corners in the brand colour, and the letter drawn in the text colour on brand.
@@ -287,7 +317,13 @@ describe('drawing the icons', () => {
     expect(monogram.map((i) => i.width)).toEqual([16, 32, 48]);
     for (const image of monogram) {
       expect(image).toMatchObject({ height: image.width, bitCount: 32 });
-      expect(await sharp(image.png).metadata()).toMatchObject({ format: 'png', width: image.width, height: image.width, depth: 'uchar', channels: 4 });
+      expect(await sharp(image.png).metadata()).toMatchObject({
+        format: 'png',
+        width: image.width,
+        height: image.width,
+        depth: 'uchar',
+        channels: 4
+      });
       expect(hex(await pixel(image.png, 1, 1))).toBe('#1f5a4c');
     }
     // A picture keeps its transparency, and one without an alpha channel is given one, as an ICO's PNGs must have.
@@ -298,10 +334,18 @@ describe('drawing the icons', () => {
       expect(middle).toMatchObject({ r: 255, g: 0, b: 0 });
       expect(middle.a).toBeGreaterThan(250);
     }
-    const jpeg = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#0000ff' } }).jpeg().toBuffer();
-    const grey = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#777777' } }).toColourspace('b-w').png().toBuffer();
+    const jpeg = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#0000ff' } })
+      .jpeg()
+      .toBuffer();
+    const grey = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#777777' } })
+      .toColourspace('b-w')
+      .png()
+      .toBuffer();
     expect((await sharp(grey).metadata()).channels).toBe(1);
-    for (const [data, mime] of [[jpeg, 'image/jpeg'], [grey, 'image/png']] as const) {
+    for (const [data, mime] of [
+      [jpeg, 'image/jpeg'],
+      [grey, 'image/png']
+    ] as const) {
       const images = await draw(data, mime);
       expect(images).toHaveLength(3);
       for (const image of images) {
@@ -322,10 +366,19 @@ describe('drawing the icons', () => {
 
   it('hands favicon.ico back from the worker among the other icons', async () => {
     const set = siteIconSet(fresh());
-    const reply = await handleVariantRequest({ id: 1, kind: 'icons', data: new Uint8Array(Buffer.from(set.monogram)), mime: 'image/svg+xml', width: 0, icons: set.icons });
+    const reply = await handleVariantRequest({
+      id: 1,
+      kind: 'icons',
+      data: new Uint8Array(Buffer.from(set.monogram)),
+      mime: 'image/svg+xml',
+      width: 0,
+      icons: set.icons
+    });
     const replied = reply.ok ? (reply.icons ?? []) : [];
     expect(replied).toHaveLength(set.icons.length);
-    expect(icoImages(Buffer.from(replied[set.icons.findIndex((i) => i.path === `static/${FAVICON_ICO}`)])).map((i) => i.width)).toEqual([16, 32, 48]);
+    expect(icoImages(Buffer.from(replied[set.icons.findIndex((i) => i.path === `static/${FAVICON_ICO}`)])).map((i) => i.width)).toEqual([
+      16, 32, 48
+    ]);
     // And through the maker, whose requests carry the sizes it is made at.
     setSiteIconRenderer(inProcess);
     const drawn = await new SiteIconMaker().make(tmp(), fresh());
@@ -346,20 +399,52 @@ describe('drawing the icons', () => {
   });
 
   it('takes the first frame of a moving picture, and says when a picture cannot be decoded', async () => {
-    const frame = (r: number, b: number) => sharp({ create: { width: 8, height: 8, channels: 4, background: { r, g: 0, b, alpha: 1 } } }).png().toBuffer();
-    const gif = await sharp([await frame(255, 0), await frame(0, 255)], { join: { animated: true } }).gif().toBuffer();
+    const frame = (r: number, b: number) =>
+      sharp({ create: { width: 8, height: 8, channels: 4, background: { r, g: 0, b, alpha: 1 } } })
+        .png()
+        .toBuffer();
+    const gif = await sharp([await frame(255, 0), await frame(0, 255)], { join: { animated: true } })
+      .gif()
+      .toBuffer();
     const [icon] = await renderSiteIcons(gif, 'image/gif', [{ size: 192 }]);
     expect(await pixel(icon, 96, 96)).toMatchObject({ r: 255, b: 0, a: 255 });
     const bytes = (b: Buffer) => new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
-    const ok = await handleVariantRequest({ id: 1, kind: 'icons', data: bytes(gif), mime: 'image/gif', width: 0, icons: [{ size: 180, background: '#ffffff' }, { size: 192 }] });
+    const ok = await handleVariantRequest({
+      id: 1,
+      kind: 'icons',
+      data: bytes(gif),
+      mime: 'image/gif',
+      width: 0,
+      icons: [{ size: 180, background: '#ffffff' }, { size: 192 }]
+    });
     expect(ok).toMatchObject({ id: 1, ok: true });
     const replied = ok.ok ? (ok.icons ?? []) : [];
     expect(replied).toHaveLength(2);
-    for (const [i, size] of [180, 192].entries()) expect(await sharp(Buffer.from(replied[i])).metadata()).toMatchObject({ format: 'png', width: size, height: size, hasAlpha: i === 1 });
-    const bad = await handleVariantRequest({ id: 2, kind: 'icons', data: bytes(Buffer.from('not a picture at all')), mime: 'image/png', width: 0, icons: [{ size: 192 }] });
+    for (const [i, size] of [180, 192].entries())
+      expect(await sharp(Buffer.from(replied[i])).metadata()).toMatchObject({
+        format: 'png',
+        width: size,
+        height: size,
+        hasAlpha: i === 1
+      });
+    const bad = await handleVariantRequest({
+      id: 2,
+      kind: 'icons',
+      data: bytes(Buffer.from('not a picture at all')),
+      mime: 'image/png',
+      width: 0,
+      icons: [{ size: 192 }]
+    });
     expect(bad).toMatchObject({ id: 2, ok: false, unreadable: true });
     // Too many pixels to decode is the picture's doing as well, so its icons come from the monogram.
-    const huge = await handleVariantRequest({ id: 3, kind: 'icons', data: bytes(hugePng()), mime: 'image/png', width: 0, icons: [{ size: 192 }] });
+    const huge = await handleVariantRequest({
+      id: 3,
+      kind: 'icons',
+      data: bytes(hugePng()),
+      mime: 'image/png',
+      width: 0,
+      icons: [{ size: 192 }]
+    });
     expect(huge).toMatchObject({ id: 3, ok: false, unreadable: true });
   });
 });
@@ -395,7 +480,12 @@ describe('a project’s icons', () => {
     // The new background is the one the iOS icon of a see-through favicon is filled with.
     const withPicture = withFavicon(dir, await wideLogo());
     withPicture.tokens.overrides['color.background'] = '#123456';
-    expect(await pixel((await maker.make(dir, withPicture)).files!.get('static/apple-touch-icon.png')!, 2, 2)).toEqual({ r: 0x12, g: 0x34, b: 0x56, a: 255 });
+    expect(await pixel((await maker.make(dir, withPicture)).files!.get('static/apple-touch-icon.png')!, 2, 2)).toEqual({
+      r: 0x12,
+      g: 0x34,
+      b: 0x56,
+      a: 255
+    });
   });
 
   it('are drawn from the favicon’s bytes as they are now, and from the monogram when its file cannot be used', async () => {
@@ -407,7 +497,12 @@ describe('a project’s icons', () => {
     expect(calls).toEqual(['image/png']);
     expect(await pixel(made.files!.get('static/icon-192.png')!, 96, 96)).toMatchObject({ r: 255, g: 0, b: 0 });
     // Replaced in place, with the record as it was: drawn again from the new bytes.
-    writeFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png'), await sharp({ create: { width: 10, height: 10, channels: 3, background: '#0000ff' } }).png().toBuffer());
+    writeFileSync(
+      join(dir, 'static/assets/logo-1a2b3c4d.png'),
+      await sharp({ create: { width: 10, height: 10, channels: 3, background: '#0000ff' } })
+        .png()
+        .toBuffer()
+    );
     const replaced = await maker.make(dir, s);
     expect(replaced.key).not.toBe(made.key);
     expect(await pixel(replaced.files!.get('static/icon-192.png')!, 96, 96)).toMatchObject({ r: 0, g: 0, b: 255 });
@@ -421,7 +516,10 @@ describe('a project’s icons', () => {
     calls.length = 0;
     expect((await maker.make(dir, s)).key).toBe(missing.key);
     expect(calls).toEqual([]);
-    writeFileSync(join(dir, 'static/assets/logo-1a2b3c4d.png'), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('damaged')]));
+    writeFileSync(
+      join(dir, 'static/assets/logo-1a2b3c4d.png'),
+      Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('damaged')])
+    );
     const refused = await maker.make(dir, s);
     expect(calls).toEqual(['image/png', 'image/svg+xml']);
     expect(hex(await pixel(refused.files!.get('static/icon-192.png')!, 1, 1))).toBe('#1f5a4c');
@@ -448,7 +546,8 @@ describe('a project’s icons', () => {
     expect((await new SiteIconMaker().input(dir, outside)).key).toBe(await monogram(outside));
     rmSync(join(dir, 'static/assets'));
     // SVG markup at a PNG's address is cleaned as an SVG; compressed or unknown bytes are not given to the decoder.
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10" fill="#00f"/></svg>';
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10" fill="#00f"/></svg>';
     const disguised = withFavicon(dir, Buffer.from(svg));
     const read = await new SiteIconMaker().input(dir, disguised);
     expect(read.mime).toBe('image/svg+xml');
@@ -456,12 +555,22 @@ describe('a project’s icons', () => {
     const gzipped = withFavicon(dir, Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0x00]));
     expect((await new SiteIconMaker().input(dir, gzipped)).key).toBe(await monogram(gzipped));
     // An AVIF is known by its brand, read from the first bytes only, whatever size its file-type box claims.
-    const box = (brand: string, size: number) => Buffer.concat([Buffer.from([size >>> 24, (size >>> 16) & 255, (size >>> 8) & 255, size & 255]), Buffer.from(`ftyp${brand}\0\0\0\0mif1`, 'latin1'), Buffer.alloc(1 << 20)]);
+    const box = (brand: string, size: number) =>
+      Buffer.concat([
+        Buffer.from([size >>> 24, (size >>> 16) & 255, (size >>> 8) & 255, size & 255]),
+        Buffer.from(`ftyp${brand}\0\0\0\0mif1`, 'latin1'),
+        Buffer.alloc(1 << 20)
+      ]);
     expect((await new SiteIconMaker().input(dir, withFavicon(dir, box('avif', 24)))).mime).toBe('image/avif');
     const claimsAll = withFavicon(dir, box('mif1', 0xffffffff));
     expect((await new SiteIconMaker().input(dir, claimsAll)).key).toBe(await monogram(claimsAll));
     // A JPEG kept under a PNG's record is drawn as the JPEG it is.
-    const jpeg = withFavicon(dir, await sharp({ create: { width: 8, height: 8, channels: 3, background: '#00ff00' } }).jpeg().toBuffer());
+    const jpeg = withFavicon(
+      dir,
+      await sharp({ create: { width: 8, height: 8, channels: 3, background: '#00ff00' } })
+        .jpeg()
+        .toBuffer()
+    );
     expect((await new SiteIconMaker().input(dir, jpeg)).mime).toBe('image/jpeg');
     // A link, or a pipe whose opening would wait for a writer, is never opened.
     rmSync(join(dir, 'static/assets/logo-1a2b3c4d.png'));
@@ -533,7 +642,10 @@ describe('a project’s icons', () => {
     const svg = withFavicon(other, Buffer.from('not markup'), 'image/svg+xml');
     await settled();
     expect((await maker.input(other, svg)).mime).toBe('image/svg+xml');
-    const png = { ...svg, assets: { ...svg.assets, assets: { ...svg.assets.assets, as_logo: { ...svg.assets.assets.as_logo, mime: 'image/png' } } } };
+    const png = {
+      ...svg,
+      assets: { ...svg.assets, assets: { ...svg.assets.assets, as_logo: { ...svg.assets.assets.as_logo, mime: 'image/png' } } }
+    };
     let refused!: Awaited<ReturnType<SiteIconMaker['input']>>;
     expect(await opens(async () => (refused = await maker.input(other, png)))).toBe(0);
     expect(refused.key).toBe((await maker.input(other, { ...png, site: { ...png.site, favicon: null } })).key);
@@ -548,7 +660,13 @@ describe('a project’s icons', () => {
     const dir = tmp();
     const gates: Array<() => void> = [];
     const drawn: string[] = [];
-    setSiteIconRenderer(async (data, mime, icons) => (drawn.push(data.toString().match(/>(.)<\/text>/)![1]), await new Promise<void>((r) => gates.push(r)), inProcess(data, mime, icons)));
+    setSiteIconRenderer(
+      async (data, mime, icons) => (
+        drawn.push(data.toString().match(/>(.)<\/text>/)![1]),
+        await new Promise<void>((r) => gates.push(r)),
+        inProcess(data, mime, icons)
+      )
+    );
     const maker = new SiteIconMaker();
     const named = (name: string) => {
       const s = fresh();
@@ -579,7 +697,9 @@ describe('a project’s icons', () => {
   it('count a picture drawn once more after the monogram stood in for it as a new set', async () => {
     const dir = tmp();
     let refuse = true;
-    const calls = counting(async (data, mime, icons, opts) => (refuse && mime === 'image/png' ? { ok: false, unreadable: true } : inProcess(data, mime, icons, opts)));
+    const calls = counting(async (data, mime, icons, opts) =>
+      refuse && mime === 'image/png' ? { ok: false, unreadable: true } : inProcess(data, mime, icons, opts)
+    );
     const maker = new SiteIconMaker();
     const s = withFavicon(dir, await wideLogo());
     const standIn = await maker.make(dir, s);
@@ -626,7 +746,8 @@ describe('a project’s icons', () => {
     const seen: Array<{ untrusted?: boolean }> = [];
     counting(async (data, mime, icons, opts) => (seen.push(opts ?? {}), inProcess(data, mime, icons, opts)));
     const dir = tmp();
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10" fill="#00f"/></svg>';
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10" fill="#00f"/></svg>';
     const s = withFavicon(dir, Buffer.from(svg), 'image/svg+xml', 'mark-1a2b3c4d.svg');
     const made = await new SiteIconMaker().make(dir, s);
     expect(seen).toEqual([{ untrusted: true }]);
@@ -634,8 +755,28 @@ describe('a project’s icons', () => {
     // The worker cleans it: one the importer would refuse is not drawn, and the monogram stands in for it.
     const bytes = (b: Buffer) => new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
     const entities = Buffer.from('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg"/>');
-    expect(await handleVariantRequest({ id: 1, kind: 'icons', data: bytes(entities), mime: 'image/svg+xml', width: 0, icons: [{ size: 192 }], untrusted: true })).toMatchObject({ ok: false, unreadable: true });
-    expect(await handleVariantRequest({ id: 2, kind: 'icons', data: bytes(Buffer.from(svg)), mime: 'image/svg+xml', width: 0, icons: [{ size: 192 }], untrusted: true })).toMatchObject({ ok: true });
+    expect(
+      await handleVariantRequest({
+        id: 1,
+        kind: 'icons',
+        data: bytes(entities),
+        mime: 'image/svg+xml',
+        width: 0,
+        icons: [{ size: 192 }],
+        untrusted: true
+      })
+    ).toMatchObject({ ok: false, unreadable: true });
+    expect(
+      await handleVariantRequest({
+        id: 2,
+        kind: 'icons',
+        data: bytes(Buffer.from(svg)),
+        mime: 'image/svg+xml',
+        width: 0,
+        icons: [{ size: 192 }],
+        untrusted: true
+      })
+    ).toMatchObject({ ok: true });
     // The monogram is the app's own, and is drawn as it is.
     seen.length = 0;
     await new SiteIconMaker().make(dir, fresh());

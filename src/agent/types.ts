@@ -100,7 +100,8 @@ export interface ContextOverflow {
  * `unreachable`: nothing answered at the server's address, so retrying at once will not help. `quota_exhausted`: a free
  * allowance is used up until it resets (the SiteOrigin AI tier), so retrying before then will not help either.
  */
-export type ModelErrorCode = 'auth' | 'rate_limit' | 'quota_exhausted' | 'overloaded' | 'network' | 'unreachable' | 'invalid_request' | 'cancelled' | 'unknown';
+export type ModelErrorCode =
+  'auth' | 'rate_limit' | 'quota_exhausted' | 'overloaded' | 'network' | 'unreachable' | 'invalid_request' | 'cancelled' | 'unknown';
 
 export type ModelEvent =
   | { type: 'text'; delta: string }
@@ -113,7 +114,18 @@ export type ModelEvent =
    * `stalled`: the model stopped answering (no first token, or a long gap in the reply); `malformed`: its replies were
    * not actions the app could use, however it was corrected. Either is the model's, which a stronger tier may not do (#3866).
    */
-  | { type: 'error'; code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ContextOverflow; setup?: 'server' | 'chat'; billing?: true; resetAt?: string; stalled?: true; malformed?: true };
+  | {
+      type: 'error';
+      code: ModelErrorCode;
+      message: string;
+      retryAfterMs?: number;
+      context?: ContextOverflow;
+      setup?: 'server' | 'chat';
+      billing?: true;
+      resetAt?: string;
+      stalled?: true;
+      malformed?: true;
+    };
 
 /**
  * Something an adapter did within one request that its events do not show (#1566): the request sent to the server
@@ -137,7 +149,8 @@ export interface AdapterOptions {
 }
 
 /** Never says "API key": the key is fine, and the account behind it is what needs credit (#3388). */
-const NO_CREDIT = 'The provider account has no remaining credit or quota, or has reached a spending limit. Check its billing page: a new account needs prepaid credit before its key can be used.';
+const NO_CREDIT =
+  'The provider account has no remaining credit or quota, or has reached a spending limit. Check its billing page: a new account needs prepaid credit before its key can be used.';
 const noCredit = () => ({ code: 'invalid_request' as const, message: NO_CREDIT, billing: true as const });
 /** OpenAI says it with a code; Anthropic with an ordinary `invalid_request_error` that only its words tell apart. */
 const NO_CREDIT_CODES = /insufficient_quota|billing|credit_balance|spend_limit/i;
@@ -163,15 +176,23 @@ export function withoutEnv<T>(names: string[], make: () => T): T {
  * Classify a provider error code or type that arrived without an HTTP status, such as an SSE `error` or
  * `response.failed` event after a 200 response. Returns null when the code says nothing useful.
  */
-export function classifyProviderCode(code: unknown, message?: string, retryAfterMs?: number): { code: ModelErrorCode; message: string; retryAfterMs?: number; billing?: true } | null {
+export function classifyProviderCode(
+  code: unknown,
+  message?: string,
+  retryAfterMs?: number
+): { code: ModelErrorCode; message: string; retryAfterMs?: number; billing?: true } | null {
   const c = String(code ?? '').toLowerCase();
   const msg = redact(String(message ?? ''));
   if (NO_CREDIT_CODES.test(c) || NO_CREDIT_WORDS.test(msg)) return noCredit();
   if (!c) return null;
-  if (/rate_limit|too_many_requests/.test(c)) return { code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs };
-  if (/overloaded|server_error|internal_error|api_error|service_unavailable|timeout|unavailable/.test(c)) return { code: 'overloaded', message: 'The provider is temporarily unavailable.', retryAfterMs };
-  if (/authentication|permission|invalid_api_key|unauthorized/.test(c)) return { code: 'auth', message: 'The API key was rejected. Check it in Settings.' };
-  if (/invalid_request|invalid_prompt|not_found|context_length|bad_request|unsupported/.test(c)) return { code: 'invalid_request', message: msg || c };
+  if (/rate_limit|too_many_requests/.test(c))
+    return { code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs };
+  if (/overloaded|server_error|internal_error|api_error|service_unavailable|timeout|unavailable/.test(c))
+    return { code: 'overloaded', message: 'The provider is temporarily unavailable.', retryAfterMs };
+  if (/authentication|permission|invalid_api_key|unauthorized/.test(c))
+    return { code: 'auth', message: 'The API key was rejected. Check it in Settings.' };
+  if (/invalid_request|invalid_prompt|not_found|context_length|bad_request|unsupported/.test(c))
+    return { code: 'invalid_request', message: msg || c };
   return null;
 }
 
@@ -188,7 +209,8 @@ export function checkFailure(e: unknown, model: string): ProviderTestResult {
   if (err.code === 'auth') return { ok: false, message: err.message, reason: 'key' };
   if (err.code === 'network' || err.code === 'unreachable') return { ok: false, message: err.message, reason: 'offline' };
   if (err.code === 'overloaded' || err.code === 'rate_limit') return { ok: false, message: err.message, reason: 'busy' };
-  if (err.code === 'invalid_request' && (e as { status?: number }).status === 404) return { ok: false, message: `The model ${model} isn’t available to this key.`, reason: 'model' };
+  if (err.code === 'invalid_request' && (e as { status?: number }).status === 404)
+    return { ok: false, message: `The model ${model} isn’t available to this key.`, reason: 'model' };
   if (err.code === 'invalid_request') return { ok: false, message: `${model}: ${err.message}` };
   return { ok: false, message: err.message };
 }
@@ -196,14 +218,20 @@ export function checkFailure(e: unknown, model: string): ProviderTestResult {
 /** Every structured code or type on an SDK error, joined, so a generic value never masks a specific one. */
 export function errorCodes(e: unknown): string {
   const err = e as { code?: unknown; type?: unknown; error?: { type?: unknown; code?: unknown; error?: { type?: unknown } } } | null;
-  return [err?.code, err?.type, err?.error?.code, err?.error?.type, err?.error?.error?.type].filter((x) => typeof x === 'string' && x).join(' ');
+  return [err?.code, err?.type, err?.error?.code, err?.error?.type, err?.error?.error?.type]
+    .filter((x) => typeof x === 'string' && x)
+    .join(' ');
 }
 
 /** A request the caller aborted, as opposed to a provider error whose text happens to mention aborting. */
 export function isAbort(e: unknown): boolean {
   const err = e as { name?: string; message?: string; status?: number } | null;
   if (err?.status) return false;
-  return err?.name === 'AbortError' || err?.name === 'APIUserAbortError' || /^(request was aborted|this operation was aborted|the operation was aborted)/i.test(String(err?.message ?? ''));
+  return (
+    err?.name === 'AbortError' ||
+    err?.name === 'APIUserAbortError' ||
+    /^(request was aborted|this operation was aborted|the operation was aborted)/i.test(String(err?.message ?? ''))
+  );
 }
 
 export function classifyHttpError(e: unknown): { code: ModelErrorCode; message: string; retryAfterMs?: number; billing?: true } {
@@ -221,10 +249,17 @@ export function classifyHttpError(e: unknown): { code: ModelErrorCode; message: 
   const msg = redact(String(err?.message ?? e));
   const codes = errorCodes(e);
   // Ahead of the status: no credit arrives as a 400, 402, 403 or 429, or inside a stream with none.
-  if (status === 402 || NO_CREDIT_CODES.test(codes) || ((!status || status === 400) && NO_CREDIT_WORDS.test(msg)) || (status === 429 && /insufficient_quota|spend_limit_reached/.test(msg))) return noCredit();
+  if (
+    status === 402 ||
+    NO_CREDIT_CODES.test(codes) ||
+    ((!status || status === 400) && NO_CREDIT_WORDS.test(msg)) ||
+    (status === 429 && /insufficient_quota|spend_limit_reached/.test(msg))
+  )
+    return noCredit();
   if (status === 401 || status === 403) return { code: 'auth', message: 'The API key was rejected. Check it in Settings.' };
   if (status === 429) return { code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs };
-  if (status === 529 || (status && status >= 500)) return { code: 'overloaded', message: 'The provider is temporarily unavailable.', retryAfterMs };
+  if (status === 529 || (status && status >= 500))
+    return { code: 'overloaded', message: 'The provider is temporarily unavailable.', retryAfterMs };
   if (status === 400 || status === 404 || status === 413 || status === 422) return { code: 'invalid_request', message: msg };
   // Errors delivered inside a stream carry a code or type instead of a status.
   if (!status) {
@@ -233,7 +268,11 @@ export function classifyHttpError(e: unknown): { code: ModelErrorCode; message: 
   }
   // The SDKs report a request that never reached the provider as "Connection error.", with the reason only in its cause.
   const cause = redact(String((e as { cause?: unknown } | null)?.cause ?? ''));
-  if (/fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up|network|terminated|timed out|^connection error/i.test(msg) || /fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up/i.test(cause)) return { code: 'network', message: 'Could not reach the provider. Check your network connection.' };
+  if (
+    /fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up|network|terminated|timed out|^connection error/i.test(msg) ||
+    /fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up/i.test(cause)
+  )
+    return { code: 'network', message: 'Could not reach the provider. Check your network connection.' };
   return { code: 'unknown', message: msg };
 }
 

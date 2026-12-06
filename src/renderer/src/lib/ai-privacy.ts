@@ -14,7 +14,9 @@ export interface AiPrivacyFact {
   sent: string;
 }
 
-export const AI_TEXT_FILE_FACTS: readonly AiPrivacyFact[] = [{ what: 'Text files you attach', sent: 'are sent with their names and contents.' }];
+export const AI_TEXT_FILE_FACTS: readonly AiPrivacyFact[] = [
+  { what: 'Text files you attach', sent: 'are sent with their names and contents.' }
+];
 
 export const AI_IMAGE_FACTS: readonly AiPrivacyFact[] = [
   { what: 'Image files and screenshots', sent: 'are not uploaded.' },

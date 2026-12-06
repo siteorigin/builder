@@ -27,7 +27,14 @@ function fakeDebugger(opts: { failAttach?: boolean; foreign?: boolean } = {}) {
   /** Called as each command is sent, before it is answered. */
   let onSend: ((s: Sent) => void) | null = null;
   const listeners = { message: new Set<(...a: never[]) => void>(), detach: new Set<(...a: never[]) => void>() };
-  const dbg: MotionDebugger & { sent: Sent[]; gates: Gate[]; onSend(fn: (s: Sent) => void): void; emit(method: string, params: unknown): void; lose(): void; listenerCount(): number } = {
+  const dbg: MotionDebugger & {
+    sent: Sent[];
+    gates: Gate[];
+    onSend(fn: (s: Sent) => void): void;
+    emit(method: string, params: unknown): void;
+    lose(): void;
+    listenerCount(): number;
+  } = {
     sent,
     gates,
     onSend: (fn) => void (onSend = fn),
@@ -72,7 +79,11 @@ function fakeDebugger(opts: { failAttach?: boolean; foreign?: boolean } = {}) {
   return dbg;
 }
 
-const frame = (sessionId: string, waitingForDebugger: boolean, type = 'iframe') => ({ sessionId, targetInfo: { type, url: '' }, waitingForDebugger });
+const frame = (sessionId: string, waitingForDebugger: boolean, type = 'iframe') => ({
+  sessionId,
+  targetInfo: { type, url: '' },
+  waitingForDebugger
+});
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const REDUCE = { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] };
 
@@ -84,13 +95,19 @@ describe('reduced-motion preview', () => {
     expect(dbg.isAttached()).toBe(true);
     expect(preview.isOn()).toBe(true);
     // The window's own session only follows its frames: nothing is emulated on the editor page itself.
-    expect(dbg.sent).toEqual([{ method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId: undefined }]);
+    expect(dbg.sent).toEqual([
+      { method: 'Target.setAutoAttach', params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId: undefined }
+    ]);
 
     // A frame made now waits: it is told, followed into its own frames, and only then goes on.
     dbg.emit('Target.attachedToTarget', frame('canvas', true));
     await settle();
     const forCanvas = dbg.sent.filter((s) => s.sessionId === 'canvas');
-    expect(forCanvas.map((s) => s.method)).toEqual(['Emulation.setEmulatedMedia', 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger']);
+    expect(forCanvas.map((s) => s.method)).toEqual([
+      'Emulation.setEmulatedMedia',
+      'Target.setAutoAttach',
+      'Runtime.runIfWaitingForDebugger'
+    ]);
     expect(forCanvas[0].params).toEqual(REDUCE);
     // Its own frames are held for the same telling before they run.
     expect(forCanvas[1].params).toEqual({ autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
@@ -98,7 +115,10 @@ describe('reduced-motion preview', () => {
     // A frame already there when it was turned on is told too, and is not waiting.
     dbg.emit('Target.attachedToTarget', frame('existing', false));
     await settle();
-    expect(dbg.sent.filter((s) => s.sessionId === 'existing').map((s) => s.method)).toEqual(['Emulation.setEmulatedMedia', 'Target.setAutoAttach']);
+    expect(dbg.sent.filter((s) => s.sessionId === 'existing').map((s) => s.method)).toEqual([
+      'Emulation.setEmulatedMedia',
+      'Target.setAutoAttach'
+    ]);
 
     // A worker is not a frame: it only goes on.
     dbg.emit('Target.attachedToTarget', frame('worker', true, 'worker'));
@@ -115,7 +135,9 @@ describe('reduced-motion preview', () => {
     expect(preview.isOn()).toBe(false);
     expect(dbg.listenerCount()).toBe(0);
     // Never a forced no-preference: the override is dropped, not reversed.
-    expect(dbg.sent.some((s) => s.method === 'Emulation.setEmulatedMedia' && JSON.stringify(s.params).includes('no-preference'))).toBe(false);
+    expect(dbg.sent.some((s) => s.method === 'Emulation.setEmulatedMedia' && JSON.stringify(s.params).includes('no-preference'))).toBe(
+      false
+    );
     // On again starts afresh.
     await preview.set(true);
     expect(dbg.isAttached()).toBe(true);

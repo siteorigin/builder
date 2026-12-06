@@ -4,7 +4,21 @@
 import type { ComponentDefinition, DividerShape, ProjectState } from '@shared/types';
 
 /** A basic element Insert adds. */
-export type Primitive = 'container' | 'stack' | 'row' | 'grid' | 'heading' | 'paragraph' | 'richtext' | 'image' | 'button' | 'icon' | 'divider' | 'badge' | 'figure' | 'slot';
+export type Primitive =
+  | 'container'
+  | 'stack'
+  | 'row'
+  | 'grid'
+  | 'heading'
+  | 'paragraph'
+  | 'richtext'
+  | 'image'
+  | 'button'
+  | 'icon'
+  | 'divider'
+  | 'badge'
+  | 'figure'
+  | 'slot';
 
 /**
  * What Insert adds. An element can start with its own text: a list's first items, in the rich text form. A Grid can
@@ -12,7 +26,24 @@ export type Primitive = 'container' | 'stack' | 'row' | 'grid' | 'heading' | 'pa
  * the layout starters (`starter`). A divider can start as one of the decorative shapes. A slot's placeholder, in the
  * design of the component being edited, names the declared slot it shows (`bind`).
  */
-export type InsertSpec = { componentId?: string; /** The installed theme `componentId` comes from, when it is not the site's own (#3797): placed with node.insert's `packId`. */ packId?: string; definitionId?: string; primitive?: Primitive; bind?: string; text?: string; columns?: number; starter?: LayoutStarter; shape?: DividerShape; variants?: Record<string, string>; /** A collection list: a Stack holding a loop over this collection's entries, each showing its title. */ loop?: string; /** In a collection's layout, a Stack repeating each row of the entry's list field (`field.<name>`), each showing its `title` cell when it has one. */ rows?: { field: string; title?: string; image?: string } };
+export type InsertSpec = {
+  componentId?: string;
+  /** The installed theme `componentId` comes from, when it is not the site's own (#3797): placed with node.insert's `packId`. */ packId?: string;
+  definitionId?: string;
+  primitive?: Primitive;
+  bind?: string;
+  text?: string;
+  columns?: number;
+  starter?: LayoutStarter;
+  shape?: DividerShape;
+  variants?: Record<string, string>;
+  /** A collection list: a Stack holding a loop over this collection's entries, each showing its title. */ loop?: string;
+  /** In a collection's layout, a Stack repeating each row of the entry's list field (`field.<name>`), each showing its `title` cell when it has one. */ rows?: {
+    field: string;
+    title?: string;
+    image?: string;
+  };
+};
 
 /**
  * A Grid that starts with uneven cells: a bento of a wide featured tile and a tall one, a main column beside a sidebar
@@ -44,17 +75,78 @@ export interface Basic {
  * beside a pinned sidebar, a wide-and-narrow split), then the Row and Grid to arrange content by hand.
  */
 export const BASICS: Basic[] = [
-  { id: 'columns-2', primitive: 'grid', columns: 2, name: '2 columns', icon: 'columns-2', tags: 'two columns 2-column two-column 2 col layout grid split side by side', layout: true },
-  { id: 'columns-3', primitive: 'grid', columns: 3, name: '3 columns', icon: 'columns-3', tags: 'three columns 3-column three-column 3 col layout grid side by side', layout: true },
-  { id: 'bento', primitive: 'grid', starter: 'bento', name: 'Bento grid', icon: 'layout-dashboard', tags: 'bento tiles featured tall feature grid asymmetric layout mosaic', layout: true },
-  { id: 'sidebar', primitive: 'grid', starter: 'sidebar', name: 'Sidebar + main', icon: 'panel-right', tags: 'sidebar main content aside sticky pinned two columns 2-column layout asymmetric', layout: true },
-  { id: 'split', primitive: 'grid', starter: 'split', name: 'Asymmetric split', icon: 'layout-panel-left', tags: 'asymmetric split uneven wide narrow 2:1 two columns 2-column layout side by side', layout: true },
-  { id: 'row', primitive: 'row', name: 'Row', icon: 'align-horizontal-space-around', tags: 'horizontal container group side by side', layout: true },
+  {
+    id: 'columns-2',
+    primitive: 'grid',
+    columns: 2,
+    name: '2 columns',
+    icon: 'columns-2',
+    tags: 'two columns 2-column two-column 2 col layout grid split side by side',
+    layout: true
+  },
+  {
+    id: 'columns-3',
+    primitive: 'grid',
+    columns: 3,
+    name: '3 columns',
+    icon: 'columns-3',
+    tags: 'three columns 3-column three-column 3 col layout grid side by side',
+    layout: true
+  },
+  {
+    id: 'bento',
+    primitive: 'grid',
+    starter: 'bento',
+    name: 'Bento grid',
+    icon: 'layout-dashboard',
+    tags: 'bento tiles featured tall feature grid asymmetric layout mosaic',
+    layout: true
+  },
+  {
+    id: 'sidebar',
+    primitive: 'grid',
+    starter: 'sidebar',
+    name: 'Sidebar + main',
+    icon: 'panel-right',
+    tags: 'sidebar main content aside sticky pinned two columns 2-column layout asymmetric',
+    layout: true
+  },
+  {
+    id: 'split',
+    primitive: 'grid',
+    starter: 'split',
+    name: 'Asymmetric split',
+    icon: 'layout-panel-left',
+    tags: 'asymmetric split uneven wide narrow 2:1 two columns 2-column layout side by side',
+    layout: true
+  },
+  {
+    id: 'row',
+    primitive: 'row',
+    name: 'Row',
+    icon: 'align-horizontal-space-around',
+    tags: 'horizontal container group side by side',
+    layout: true
+  },
   { id: 'grid', primitive: 'grid', name: 'Grid', icon: 'layout-grid', tags: 'columns container layout', layout: true },
   { id: 'heading', primitive: 'heading', name: 'Heading', icon: 'heading-1', tags: 'title text h1 h2' },
   { id: 'paragraph', primitive: 'paragraph', name: 'Paragraph', icon: 'pilcrow', tags: 'text copy body' },
-  { id: 'bulleted-list', primitive: 'richtext', text: '- First item\n- Second item\n- Third item', name: 'Bulleted list', icon: 'list', tags: 'list bullets bullet points unordered ul items text' },
-  { id: 'numbered-list', primitive: 'richtext', text: '1. First step\n2. Second step\n3. Third step', name: 'Numbered list', icon: 'list-ordered', tags: 'list numbers numbered ordered ol steps items text' },
+  {
+    id: 'bulleted-list',
+    primitive: 'richtext',
+    text: '- First item\n- Second item\n- Third item',
+    name: 'Bulleted list',
+    icon: 'list',
+    tags: 'list bullets bullet points unordered ul items text'
+  },
+  {
+    id: 'numbered-list',
+    primitive: 'richtext',
+    text: '1. First step\n2. Second step\n3. Third step',
+    name: 'Numbered list',
+    icon: 'list-ordered',
+    tags: 'list numbers numbered ordered ol steps items text'
+  },
   { id: 'button', primitive: 'button', name: 'Button', icon: 'rectangle-horizontal', tags: 'link action cta' },
   { id: 'image', primitive: 'image', name: 'Image', icon: 'image', tags: 'photo picture' },
   { id: 'stack', primitive: 'stack', name: 'Stack', icon: 'rows-3', tags: 'vertical container group' },
@@ -63,13 +155,40 @@ export const BASICS: Basic[] = [
   { id: 'divider', primitive: 'divider', name: 'Divider', icon: 'separator-horizontal', tags: 'line rule separator' },
   { id: 'badge', primitive: 'badge', name: 'Badge', icon: 'tag', tags: 'pill label eyebrow tag chip kicker' },
   { id: 'figure', primitive: 'figure', name: 'Figure', icon: 'book-image', tags: 'image photo picture caption figcaption captioned' },
-  { id: 'divider-angle', primitive: 'divider', shape: 'angle', name: 'Angled divider', icon: 'activity', tags: 'divider zigzag zig-zag chevron angle angular line rule separator decorative' },
-  { id: 'divider-wave', primitive: 'divider', shape: 'wave', name: 'Wave divider', icon: 'waves-horizontal', tags: 'divider wave wavy squiggle curve curvy line rule separator decorative' },
-  { id: 'divider-icon', primitive: 'divider', shape: 'icon', name: 'Divider with icon', icon: 'diamond', tags: 'divider line rule separator ornament hairline decorative' }
+  {
+    id: 'divider-angle',
+    primitive: 'divider',
+    shape: 'angle',
+    name: 'Angled divider',
+    icon: 'activity',
+    tags: 'divider zigzag zig-zag chevron angle angular line rule separator decorative'
+  },
+  {
+    id: 'divider-wave',
+    primitive: 'divider',
+    shape: 'wave',
+    name: 'Wave divider',
+    icon: 'waves-horizontal',
+    tags: 'divider wave wavy squiggle curve curvy line rule separator decorative'
+  },
+  {
+    id: 'divider-icon',
+    primitive: 'divider',
+    shape: 'icon',
+    name: 'Divider with icon',
+    icon: 'diamond',
+    tags: 'divider line rule separator ornament hairline decorative'
+  }
 ];
 
 /** What Insert adds for a basic element. */
-export const basicSpec = (b: Basic): InsertSpec => ({ primitive: b.primitive, ...(b.text ? { text: b.text } : {}), ...(b.columns ? { columns: b.columns } : {}), ...(b.starter ? { starter: b.starter } : {}), ...(b.shape ? { shape: b.shape } : {}) });
+export const basicSpec = (b: Basic): InsertSpec => ({
+  primitive: b.primitive,
+  ...(b.text ? { text: b.text } : {}),
+  ...(b.columns ? { columns: b.columns } : {}),
+  ...(b.starter ? { starter: b.starter } : {}),
+  ...(b.shape ? { shape: b.shape } : {})
+});
 
 /** How search reads a basic element: its name, its tags, and what it is. */
 export const basicHay = (b: Basic) => `${b.name} ${b.tags} element`.toLowerCase();
@@ -118,7 +237,11 @@ const finds = (text: string, word: string) => text.includes(word) || (WORD_FORMS
  * hold every word as typed ("Product price"), then those that hold another form; then description and tag matches. Ties keep the panel's own order. Nothing for an empty query.
  * `shown` is the name an item shows (a section in Variants adds its option's name); its own name ranks it too.
  */
-export function searchItems<T extends { name: string; hay: string }>(items: T[], q: string, shown: (it: T) => string = (it) => it.name): T[] {
+export function searchItems<T extends { name: string; hay: string }>(
+  items: T[],
+  q: string,
+  shown: (it: T) => string = (it) => it.name
+): T[] {
   const query = q.toLowerCase().trim();
   if (!query) return [];
   const words = query.split(/\s+/).filter(Boolean);

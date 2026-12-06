@@ -45,21 +45,30 @@ export function ownSiteTextFor(site: Pick<SiteDoc, 'siteText'>, language: string
 }
 
 /** Whether `language` is the site's own, whose name and description are the site's. */
-export const isSiteLanguage = (site: Pick<SiteDoc, 'language'>, language: string) => siteTextLanguage(language) === siteTextLanguage(siteLanguage(site));
+export const isSiteLanguage = (site: Pick<SiteDoc, 'language'>, language: string) =>
+  siteTextLanguage(language) === siteTextLanguage(siteLanguage(site));
 
 /** The author's wording a page in `language` uses for one piece: that language's, then its primary language's; empty when neither has any. */
 function localized(site: Pick<SiteDoc, 'language' | 'siteText'>, language: string, piece: SiteTextKey): string {
   if (typeof language !== 'string' || !language || isSiteLanguage(site, language)) return '';
   const code = siteTextLanguage(language);
   const primary = code.split('-')[0];
-  return ownSiteTextFor(site, code)[piece] || (primary !== code && !isSiteLanguage(site, primary) ? ownSiteTextFor(site, primary)[piece] : '') || '';
+  return (
+    ownSiteTextFor(site, code)[piece] ||
+    (primary !== code && !isSiteLanguage(site, primary) ? ownSiteTextFor(site, primary)[piece] : '') ||
+    ''
+  );
 }
 
 /**
  * What a page in `language` uses for one piece while that exact language has none of its own: its primary language's
  * ("ar" for "ar-EG"), else the site's own. Site settings shows it in the empty field.
  */
-export function inheritedSiteText(site: Pick<SiteDoc, 'name' | 'description' | 'language' | 'siteText'>, language: string, piece: SiteTextKey): string {
+export function inheritedSiteText(
+  site: Pick<SiteDoc, 'name' | 'description' | 'language' | 'siteText'>,
+  language: string,
+  piece: SiteTextKey
+): string {
   const code = siteTextLanguage(language);
   const primary = code.split('-')[0];
   const general = primary !== code && !isSiteLanguage(site, primary) ? ownSiteTextFor(site, primary)[piece] : '';
@@ -81,7 +90,10 @@ export function siteDescriptionIn(site: Pick<SiteDoc, 'description' | 'language'
  * The site's name in each of `languages` where it is not the site's own, by the code as given: what the generated site
  * looks up by the language of the page it is on. Empty while every one of them uses the site's own name.
  */
-export function localizedSiteNames(site: Pick<SiteDoc, 'name' | 'language' | 'siteText'>, languages: Iterable<string>): Record<string, string> {
+export function localizedSiteNames(
+  site: Pick<SiteDoc, 'name' | 'language' | 'siteText'>,
+  languages: Iterable<string>
+): Record<string, string> {
   const own = typeof site.name === 'string' ? site.name : '';
   const out: Record<string, string> = {};
   for (const language of languages) {
@@ -112,6 +124,12 @@ export function otherSiteLanguages(state: Pick<ProjectState, 'site' | 'pages' | 
   const stored = state.site.siteText;
   if (stored && typeof stored === 'object' && !Array.isArray(stored))
     for (const code of Object.keys(stored).sort())
-      if (isLanguageCode(code) && !isSiteLanguage(state.site, code) && Object.keys(ownSiteTextFor(state.site, code)).length && !out.some((l) => siteTextLanguage(l) === siteTextLanguage(code))) out.push(code);
+      if (
+        isLanguageCode(code) &&
+        !isSiteLanguage(state.site, code) &&
+        Object.keys(ownSiteTextFor(state.site, code)).length &&
+        !out.some((l) => siteTextLanguage(l) === siteTextLanguage(code))
+      )
+        out.push(code);
   return out;
 }

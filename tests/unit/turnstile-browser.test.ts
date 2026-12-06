@@ -66,7 +66,8 @@ function site(asks: boolean) {
 }
 
 async function bundle({ files, contact, signup }: ReturnType<typeof site>): Promise<string> {
-  const compiled = (source: string, filename: string) => compile(source, { filename, generate: 'client', css: 'injected', runes: true }).js.code;
+  const compiled = (source: string, filename: string) =>
+    compile(source, { filename, generate: 'client', css: 'injected', runes: true }).js.code;
   const modules: Record<string, string> = {
     '\0entry': `import { flushSync, mount, unmount } from 'svelte'; import Contact from '\0contact'; import Signup from '\0signup'; import Layout from '\0layout';
 mount(Layout, { target: document.body.appendChild(document.createElement('div')) });
@@ -76,7 +77,10 @@ window.unmountForm = (name) => unmount(forms[name]);
 for (const [name, props] of Object.entries(window.FORMS)) window.mountForm(name, props);`,
     '\0contact': compiled(files.get(contact)!, 'ContactForm.svelte'),
     '\0signup': compiled(files.get(signup)!, 'BlockSignup.svelte'),
-    '\0layout': compiled(`<script>\n\timport { keepDrafts } from '\\0drafts';\n\timport { visitorText } from '../runtime/visitor-text.js';\n\tkeepDrafts(visitorText());\n</script>\n`, 'Layout.svelte'),
+    '\0layout': compiled(
+      `<script>\n\timport { keepDrafts } from '\\0drafts';\n\timport { visitorText } from '../runtime/visitor-text.js';\n\tkeepDrafts(visitorText());\n</script>\n`,
+      'Layout.svelte'
+    ),
     '\0drafts': files.get(`${RUNTIME_DIR}/drafts.js`)!,
     '../runtime/visitor-text.js': files.get(`${RUNTIME_DIR}/visitor-text.js`)!,
     '../runtime/util.js': files.get(`${RUNTIME_DIR}/util.js`)!,
@@ -102,7 +106,8 @@ window.restoreSnapshots = (values) => [...kept].forEach((r, i) => r.restore(JSON
 }
 
 /** The layout's Svelte markup as a page in English shows it. */
-const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+const plain = (svelte: string) =>
+  svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
 
 describe.skipIf(!browserInstalled)('Turnstile’s check on the published website', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -121,7 +126,11 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
   beforeAll(async () => {
     const [asks, free] = [site(true), site(false)];
     head = publishedHead(asks.state);
-    const [bundledAsks, bundledFree, launched] = await Promise.allSettled([bundle(asks), bundle(free), chromium.launch({ headless: true })]);
+    const [bundledAsks, bundledFree, launched] = await Promise.allSettled([
+      bundle(asks),
+      bundle(free),
+      chromium.launch({ headless: true })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     for (const r of [bundledAsks, bundledFree, launched]) if (r.status === 'rejected') throw r.reason;
     scripts = { asks: (bundledAsks as PromiseFulfilledResult<string>).value, free: (bundledFree as PromiseFulfilledResult<string>).value };
@@ -139,7 +148,10 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     expect(errors).toEqual([]);
   });
 
-  async function open(forms: Record<string, Record<string, unknown>>, { asks = false, width = 800, hold }: { asks?: boolean; width?: number; hold?: Route[] } = {}) {
+  async function open(
+    forms: Record<string, Record<string, unknown>>,
+    { asks = false, width = 800, hold }: { asks?: boolean; width?: number; hold?: Route[] } = {}
+  ) {
     context = await browser.newContext({ viewport: { width, height: 900 } });
     context.setDefaultTimeout(5_000);
     tab = await context.newPage();
@@ -149,23 +161,30 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
       if (hold) return void hold.push(route);
       return loads ? route.fulfill({ contentType: 'text/javascript', body: TURNSTILE }) : route.abort();
     });
-    await context.route((url) => [SERVICE, WEB3FORMS].includes(url.origin), async (route) => {
-      const request = route.request();
-      const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] ?? '' } }).formData();
-      held.push(route);
-      posts.push({
-        to: new URL(request.url()).pathname.slice(1),
-        tokens: data.getAll('cf-turnstile-response').map(String),
-        email: String(data.get('email')),
-        respond: async (status) => {
-          held.splice(held.indexOf(route), 1);
-          await route.fulfill({ status, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{}' });
-        }
-      });
-    });
+    await context.route(
+      (url) => [SERVICE, WEB3FORMS].includes(url.origin),
+      async (route) => {
+        const request = route.request();
+        const data = await new Response(request.postDataBuffer(), {
+          headers: { 'content-type': request.headers()['content-type'] ?? '' }
+        }).formData();
+        held.push(route);
+        posts.push({
+          to: new URL(request.url()).pathname.slice(1),
+          tokens: data.getAll('cf-turnstile-response').map(String),
+          email: String(data.get('email')),
+          respond: async (status) => {
+            held.splice(held.indexOf(route), 1);
+            await route.fulfill({ status, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{}' });
+          }
+        });
+      }
+    );
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title>${asks ? `<style>${CONSENT_CSS}</style>${head}` : ''}</head><body>${asks ? plain(CONSENT_BANNER) : ''}<main id="main"><div id="contact"></div></main><footer><div id="signup"></div></footer>${asks ? plain(CONSENT_SETTINGS) : ''}<script>window.FORMS = ${JSON.stringify(forms)};</script><script src="/forms.js"></script></body></html>`;
     await context.route(`${SITE}/**`, (route) =>
-      new URL(route.request().url()).pathname === '/forms.js' ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: scripts[asks ? 'asks' : 'free'] }) : route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
+      new URL(route.request().url()).pathname === '/forms.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: scripts[asks ? 'asks' : 'free'] })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
     );
     // A load held back is given up on by a clock the test moves.
     if (hold) await tab.clock.install();
@@ -183,7 +202,8 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
   };
   /** The forms whose widgets are on the page, and the answer Turnstile gives one of them. */
   const widgets = () => tab.evaluate<string[]>('(window.widgets ?? []).map((w) => w.form).sort()');
-  const answer = (name: string, what: string) => tab.evaluate(`(() => { const w = window.widgets.find((w) => w.form === ${JSON.stringify(name)}); ${what} })()`);
+  const answer = (name: string, what: string) =>
+    tab.evaluate(`(() => { const w = window.widgets.find((w) => w.form === ${JSON.stringify(name)}); ${what} })()`);
   const pass = (name: string, token: string) => answer(name, `w.options.callback(${JSON.stringify(token)});`);
   const resets = (name: string) => tab.evaluate<number>(`window.widgets.find((w) => w.form === ${JSON.stringify(name)}).resets`);
   const settle = () => tab.waitForTimeout(200);
@@ -192,7 +212,10 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     await open({ contact: CONTACT, signup: SIGNUP });
     await expect.poll(widgets).toEqual(['contact', 'signup']);
     expect(asked).toEqual([`${CLOUDFLARE}/turnstile/v0/api.js?render=explicit&onload=soTurnstileReady`]);
-    expect(await tab.evaluate(`window.widgets.map((w) => [w.options.sitekey, w.options['response-field']])`)).toEqual([[KEY, false], [SIGNUP.turnstileSiteKey, false]]);
+    expect(await tab.evaluate(`window.widgets.map((w) => [w.options.sitekey, w.options['response-field']])`)).toEqual([
+      [KEY, false],
+      [SIGNUP.turnstileSiteKey, false]
+    ]);
     // A send before the check is done goes nowhere, and says so where the visitor lands.
     await send('contact');
     await expect.poll(() => box('contact').innerText()).toContain(words.formCheckNeeded);
@@ -216,7 +239,10 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     await button('contact').click();
     await send('signup', 'cleo@example.com');
     await expect.poll(() => posts.length).toBe(3);
-    expect(posts.slice(1).map((p) => [p.to, p.tokens])).toEqual([['contact', ['token-c2']], ['signup', ['token-s1']]]);
+    expect(posts.slice(1).map((p) => [p.to, p.tokens])).toEqual([
+      ['contact', ['token-c2']],
+      ['signup', ['token-s1']]
+    ]);
   });
 
   it('asks for a fresh token after a failed send, for a message the visitor comes back to while it is on its way too', async () => {
@@ -286,7 +312,9 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     await tab.evaluate(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
     await expect.poll(() => resets('contact')).toBe(3);
     await pass('contact', 'again');
-    await tab.evaluate(`(() => { const now = Date.now; Date.now = () => now() + 300000; document.dispatchEvent(new Event('visibilitychange')); })()`);
+    await tab.evaluate(
+      `(() => { const now = Date.now; Date.now = () => now() + 300000; document.dispatchEvent(new Event('visibilitychange')); })()`
+    );
     await expect.poll(() => resets('contact')).toBe(4);
     await button('contact').click();
     await settle();
@@ -390,7 +418,9 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     expect(await tab.evaluate(`document.activeElement === document.querySelector('#contact [data-so-check]')`)).toBe(true);
     await pass('contact', 'token-c1');
     // Woken with an old token and the choice withdrawn by then, the page asks Cloudflare for no other.
-    await tab.evaluate(`(() => { window.slept = Date.now; Date.now = () => window.slept() + 300000; document.dispatchEvent(new Event('visibilitychange')); document.documentElement.removeAttribute('data-so-consent-choice'); })()`);
+    await tab.evaluate(
+      `(() => { window.slept = Date.now; Date.now = () => window.slept() + 300000; document.dispatchEvent(new Event('visibilitychange')); document.documentElement.removeAttribute('data-so-consent-choice'); })()`
+    );
     await settle();
     expect(await resets('contact')).toBe(0);
     await tab.evaluate(`Date.now = window.slept; document.documentElement.setAttribute('data-so-consent-choice', 'accept');`);
@@ -406,7 +436,12 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
   });
 
   it('has nothing to do with a form sending elsewhere, or one without a key', async () => {
-    const elsewhere = [{ ...CONTACT, turnstileSiteKey: ' ' }, { ...CONTACT, provider: 'netlify', formName: 'contact' }, { ...CONTACT, endpoint: '/api/contact' }, { ...CONTACT, endpoint: '' }];
+    const elsewhere = [
+      { ...CONTACT, turnstileSiteKey: ' ' },
+      { ...CONTACT, provider: 'netlify', formName: 'contact' },
+      { ...CONTACT, endpoint: '/api/contact' },
+      { ...CONTACT, endpoint: '' }
+    ];
     for (const props of elsewhere) {
       await open({ contact: props });
       await settle();
@@ -428,12 +463,21 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
       const pointed = writeServerRichRuntime(dir, files, join(dir, 'app-paths.js'));
       const code = compile(files.get(contact)!, { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
       const file = join(dir, 'components', 'form.js');
-      writeFileSync(file, pointed(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
+      writeFileSync(
+        file,
+        pointed(code)
+          .replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js')))
+          .replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js')))
+      );
       const Form = ((await import(/* @vite-ignore */ file)) as { default: Component<Record<string, unknown>> }).default;
       const { body } = render(Form, { props: CONTACT });
       context = await browser.newContext({ javaScriptEnabled: false });
       tab = await context.newPage();
-      await context.route('**/*', (route) => (route.request().method() === 'POST' ? (errors.push('posted'), route.abort()) : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html lang="en"><body>${body}</body></html>` })));
+      await context.route('**/*', (route) =>
+        route.request().method() === 'POST'
+          ? (errors.push('posted'), route.abort())
+          : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html lang="en"><body>${body}</body></html>` })
+      );
       await tab.goto(`${SITE}/`);
       expect(await tab.locator('[data-so-check]').innerText()).toBe(words.formCheck);
       expect(await tab.locator('button[type="submit"]').isDisabled()).toBe(true);

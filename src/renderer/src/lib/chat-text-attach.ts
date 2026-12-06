@@ -36,7 +36,8 @@ export async function readDroppedTextFiles(files: readonly DroppedFile[]): Promi
     }
     try {
       // One too large is refused before anything of it is read.
-      const bytes = f.size > MAX_TEXT_FILE_BYTES ? new Uint8Array() : new Uint8Array(await f.slice(0, MAX_TEXT_FILE_BYTES + 1).arrayBuffer());
+      const bytes =
+        f.size > MAX_TEXT_FILE_BYTES ? new Uint8Array() : new Uint8Array(await f.slice(0, MAX_TEXT_FILE_BYTES + 1).arrayBuffer());
       const r = decodeTextFile(f.name, bytes, Math.max(f.size, bytes.byteLength));
       if ('error' in r) out.refused.push(r.error);
       else out.files.push({ name: f.name, text: r.text });
@@ -52,10 +53,16 @@ export async function readDroppedTextFiles(files: readonly DroppedFile[]): Promi
  * conversation it has moved to since. Nothing is attached when the project was closed or opened again meanwhile, or
  * the message was discarded. Says why any file was not attached. Returns how many were, and where.
  */
-export async function attachTextFilesToChat(reading: () => Promise<ReadTextFiles | null>, conversationId: string): Promise<{ added: number; to: string | null }> {
+export async function attachTextFilesToChat(
+  reading: () => Promise<ReadTextFiles | null>,
+  conversationId: string
+): Promise<{ added: number; to: string | null }> {
   const opening = getState().snapshot?.workspaceKey;
   return forDraft(conversationId, async (target) => {
-    const read = await reading().catch((e: unknown): ReadTextFiles => ({ files: [], refused: [`The files couldn’t be read: ${e instanceof Error ? e.message : String(e)}`] }));
+    const read = await reading().catch((e: unknown): ReadTextFiles => ({
+      files: [],
+      refused: [`The files couldn’t be read: ${e instanceof Error ? e.message : String(e)}`]
+    }));
     if (!read || !opening || getState().snapshot?.workspaceKey !== opening) return { added: 0, to: target() };
     const to = target();
     if (!to) {

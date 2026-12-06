@@ -27,7 +27,9 @@ class FakeRuntime extends EventEmitter {
 /** The media worker, run in this process by the code the real worker runs. */
 class InlineMediaWorker extends EventEmitter {
   postMessage(m: VariantRequest) {
-    void import('../../src/main/project/image-variants').then(({ handleVariantRequest }) => handleVariantRequest(m)).then((r) => this.emit('message', r));
+    void import('../../src/main/project/image-variants')
+      .then(({ handleVariantRequest }) => handleVariantRequest(m))
+      .then((r) => this.emit('message', r));
   }
   kill() {
     return true;
@@ -49,8 +51,12 @@ const { Controller } = await import('../../src/main/controller');
 const { createStarterState } = await import('@catalogue/starters');
 
 /** A whole PNG of one colour, `width` by `height`. */
-const png = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: { r: 40, g: 80, b: 60 } } }).png().toBuffer();
-const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" onload="alert(1)"><script>alert(2)</script><path d="M0 0h24v24H0z"/></svg>';
+const png = (width: number, height: number) =>
+  sharp({ create: { width, height, channels: 3, background: { r: 40, g: 80, b: 60 } } })
+    .png()
+    .toBuffer();
+const SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" onload="alert(1)"><script>alert(2)</script><path d="M0 0h24v24H0z"/></svg>';
 
 const dirs: string[] = [];
 const temp = (name: string) => {
@@ -85,11 +91,24 @@ const live = () => new AbortController().signal;
 
 describe('an image the assistant imports', () => {
   it('lands with its copies as the run’s own change, once however often it is imported', async () => {
-    const { s, dir, images } = await openRun({ 'https://kiln.example/oven.png': { bytes: await png(1600, 900), mime: 'image/png' }, 'https://cdn.example/same.png': { bytes: await png(1600, 900), mime: 'image/png' } });
+    const { s, dir, images } = await openRun({
+      'https://kiln.example/oven.png': { bytes: await png(1600, 900), mime: 'image/png' },
+      'https://cdn.example/same.png': { bytes: await png(1600, 900), mime: 'image/png' }
+    });
     const before = { revision: s.revision, entries: s.historyInfo().entries.length };
     const r = await images.add('run_1', { url: 'https://kiln.example/oven.png', fileName: 'Wood oven', alt: 'A wood-fired oven' }, live());
     if (!r.ok) throw new Error(r.message);
-    expect(r).toMatchObject({ existing: false, asset: { kind: 'image', mime: 'image/png', width: 1600, height: 900, altSuggestion: 'A wood-fired oven', file: expect.stringMatching(/^static\/assets\/wood-oven-[0-9a-f]{8}\.png$/) } });
+    expect(r).toMatchObject({
+      existing: false,
+      asset: {
+        kind: 'image',
+        mime: 'image/png',
+        width: 1600,
+        height: 900,
+        altSuggestion: 'A wood-fired oven',
+        file: expect.stringMatching(/^static\/assets\/wood-oven-[0-9a-f]{8}\.png$/)
+      }
+    });
     expect(r.ops).toEqual([{ type: 'asset.add', asset: r.asset }]);
     expect(r.asset.copiesPending).toBeUndefined();
     expect(r.asset.variants!.length).toBeGreaterThan(0);
@@ -98,7 +117,8 @@ describe('an image the assistant imports', () => {
     expect(s.revision).toBe(before.revision + 1);
     expect(s.historyInfo().entries).toHaveLength(before.entries);
     // Again, and from another address: the record the library has, as it is.
-    for (const url of ['https://kiln.example/oven.png', 'https://cdn.example/same.png']) expect(await images.add('run_1', { url, alt: 'Other words' }, live())).toEqual({ ok: true, asset: r.asset, existing: true, ops: [] });
+    for (const url of ['https://kiln.example/oven.png', 'https://cdn.example/same.png'])
+      expect(await images.add('run_1', { url, alt: 'Other words' }, live())).toEqual({ ok: true, asset: r.asset, existing: true, ops: [] });
     expect(s.revision).toBe(before.revision + 1);
     // One whose file has left the project folder is given it back.
     unlinkSync(join(dir, r.asset.file));
@@ -110,7 +130,10 @@ describe('an image the assistant imports', () => {
   });
 
   it('keeps an SVG without what no site image may have, and refuses a damaged picture in the importer’s words', async () => {
-    const { s, dir, images } = await openRun({ 'https://kiln.example/logo.svg': { bytes: Buffer.from(SVG), mime: 'image/svg+xml' }, 'https://kiln.example/cut.png': { bytes: (await png(64, 64)).subarray(0, 60), mime: 'image/png' } });
+    const { s, dir, images } = await openRun({
+      'https://kiln.example/logo.svg': { bytes: Buffer.from(SVG), mime: 'image/svg+xml' },
+      'https://kiln.example/cut.png': { bytes: (await png(64, 64)).subarray(0, 60), mime: 'image/png' }
+    });
     const r = await images.add('run_1', { url: 'https://kiln.example/logo.svg' }, live());
     if (!r.ok) throw new Error(r.message);
     expect(r.asset).toMatchObject({ mime: 'image/svg+xml', width: 24, height: 24 });
@@ -144,7 +167,11 @@ describe('an image the assistant imports', () => {
     expect(existsSync(join(dir, made.record.file))).toBe(false);
     // Nothing is written when the run ends as its files are compared.
     const stopped = temp('stopped');
-    await expect(importImageBytes(stopped, 'hall.png', large, [], undefined, () => { throw new Error('Canceled'); })).rejects.toThrow('Canceled');
+    await expect(
+      importImageBytes(stopped, 'hall.png', large, [], undefined, () => {
+        throw new Error('Canceled');
+      })
+    ).rejects.toThrow('Canceled');
     expect(existsSync(join(stopped, 'static'))).toBe(false);
   });
 
@@ -154,7 +181,9 @@ describe('an image the assistant imports', () => {
     const whileOwner = s.whileOwner.bind(s);
     s.whileOwner = (async (fn: () => Promise<void>) => (stop.abort(), whileOwner(fn))) as typeof s.whileOwner;
     expect(await images.add('run_1', { url: 'https://kiln.example/oven.png' }, stop.signal)).toEqual({ ok: false, message: 'Canceled' });
-    expect(existsSync(join(dir, 'static', 'assets')) ? readdirSync(join(dir, 'static', 'assets')).filter((f) => f.startsWith('oven')) : []).toEqual([]);
+    expect(
+      existsSync(join(dir, 'static', 'assets')) ? readdirSync(join(dir, 'static', 'assets')).filter((f) => f.startsWith('oven')) : []
+    ).toEqual([]);
     expect(s.state.assets.assets).toEqual({});
   });
 

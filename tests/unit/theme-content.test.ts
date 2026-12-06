@@ -17,11 +17,19 @@ import { restorePacks } from './fixtures/packs';
 
 const CONTENT: ThemeContent = {
   pageLayouts: [
-    pageLayout({ id: 'intro', name: 'Page introduction', description: 'A title and a lead.', category: 'other' }, (b) => [b.place('intro.page', { heading: '{pageTitle}' })]),
-    pageLayout({ id: 'cta-only', name: 'Call to action', description: 'One button to a page.', category: 'other' }, (b) => [b.place('content.media', { heading: 'Talk to us', actionLink: pageLink('contact') })]),
+    pageLayout({ id: 'intro', name: 'Page introduction', description: 'A title and a lead.', category: 'other' }, (b) => [
+      b.place('intro.page', { heading: '{pageTitle}' })
+    ]),
+    pageLayout({ id: 'cta-only', name: 'Call to action', description: 'One button to a page.', category: 'other' }, (b) => [
+      b.place('content.media', { heading: 'Talk to us', actionLink: pageLink('contact') })
+    ]),
     pageLayout({ id: 'about-test', name: 'About', description: 'Who we are.', category: 'about' }, (b) => [
       b.place('intro.page', { heading: 'About {siteName}' }),
-      b.place('content.media', { heading: 'Our story', image: sampleImage('room'), actionLabel: 'Get in touch', actionLink: pageLink('contact') }, { variant: { layout: 'media-end' } })
+      b.place(
+        'content.media',
+        { heading: 'Our story', image: sampleImage('room'), actionLabel: 'Get in touch', actionLink: pageLink('contact') },
+        { variant: { layout: 'media-end' } }
+      )
     ])
   ],
   patterns: [
@@ -34,7 +42,17 @@ const CONTENT: ThemeContent = {
     styleVariation({ id: 'ink', name: 'Ink', description: 'Dark accents.', tokens: { 'color.brand': '#112233' } }),
     styleVariation({ id: 'paper', name: 'Paper', description: 'A pale ground.', tokens: { 'color.surface': '#fafaf5' } })
   ],
-  media: [{ id: 'room', file: 'media/room.webp', name: 'A room', alt: 'A bright room with a long table', width: 1600, height: 1067, license: 'CC0-1.0' }],
+  media: [
+    {
+      id: 'room',
+      file: 'media/room.webp',
+      name: 'A room',
+      alt: 'A bright room with a long table',
+      width: 1600,
+      height: 1067,
+      license: 'CC0-1.0'
+    }
+  ],
   siteKits: [
     siteKit(
       {
@@ -44,10 +62,26 @@ const CONTENT: ThemeContent = {
         siteDescription: '{siteName} makes things.',
         variation: 'ink',
         pages: [
-          kitPage({ key: 'home', title: 'Home', route: '/' }, (b) => [b.place('hero.split', { heading: 'Welcome to {siteName}', primaryLabel: 'About us', primaryLink: pageLink('about'), secondaryLabel: 'Journal', secondaryLink: collectionLink('journal'), image: sampleImage('room') })]),
+          kitPage({ key: 'home', title: 'Home', route: '/' }, (b) => [
+            b.place('hero.split', {
+              heading: 'Welcome to {siteName}',
+              primaryLabel: 'About us',
+              primaryLink: pageLink('about'),
+              secondaryLabel: 'Journal',
+              secondaryLink: collectionLink('journal'),
+              image: sampleImage('room')
+            })
+          ]),
           kitPage({ key: 'about', title: 'About', route: '/about/', layout: 'about-test', description: 'About {siteName}.' })
         ],
-        collections: [{ key: 'journal', settings: { name: 'Journal', route: '/journal/', kind: 'editorial' }, entries: [{ title: 'First post', featuredImage: '@media:room' }], inMenu: true }]
+        collections: [
+          {
+            key: 'journal',
+            settings: { name: 'Journal', route: '/journal/', kind: 'editorial' },
+            entries: [{ title: 'First post', featuredImage: '@media:room' }],
+            inMenu: true
+          }
+        ]
       },
       { header: (b) => [b.place('shell.header')], footer: (b) => [b.place('shell.footer', { tagline: 'Made by {siteName}' })] }
     )
@@ -59,14 +93,23 @@ let original: ThemePack[];
 beforeAll(() => {
   original = listThemes();
   const foundation = getTheme('foundation');
-  registerPacks(original.map((p) => (p.id === foundation.id ? { ...p, ...CONTENT, switchFamily: 'foundation' } : p.id === 'foundation-alt' ? { ...p, switchFamily: 'foundation' } : p)));
+  registerPacks(
+    original.map((p) =>
+      p.id === foundation.id
+        ? { ...p, ...CONTENT, switchFamily: 'foundation' }
+        : p.id === 'foundation-alt'
+          ? { ...p, switchFamily: 'foundation' }
+          : p
+    )
+  );
 });
 afterAll(async () => {
   await restorePacks();
 });
 
 const blank = () => createStarterState('blank', 'Kowhai Studio', false, 'foundation');
-const instances = (s: ProjectState, pageId: string) => Object.values(s.pages[pageId].nodes).filter((n): n is InstanceNode => n.kind === 'instance');
+const instances = (s: ProjectState, pageId: string) =>
+  Object.values(s.pages[pageId].nodes).filter((n): n is InstanceNode => n.kind === 'instance');
 
 describe('page layouts', () => {
   it('places a layout on a new page, filling placeholders and clearing links to pages the site does not have', () => {
@@ -87,7 +130,23 @@ describe('page layouts', () => {
     let s = applyOperations(blank(), [{ type: 'page.create', title: 'Contact', route: '/contact/' }]).state;
     const contact = Object.values(s.pages).find((p) => p.route === '/contact/')!;
     const assetId = sampleAssetId('foundation', 'room');
-    s = applyOperations(s, [{ type: 'asset.add', asset: { id: assetId, name: 'A room', file: `static/assets/${assetId}.webp`, mime: 'image/webp', bytes: 10, width: 1600, height: 1067, hash: 'h', kind: 'image', createdAt: '2026-12-03T00:00:00.000Z' } }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'asset.add',
+        asset: {
+          id: assetId,
+          name: 'A room',
+          file: `static/assets/${assetId}.webp`,
+          mime: 'image/webp',
+          bytes: 10,
+          width: 1600,
+          height: 1067,
+          hash: 'h',
+          kind: 'image',
+          createdAt: '2026-12-03T00:00:00.000Z'
+        }
+      }
+    ]).state;
     const r = applyOperations(s, [{ type: 'page.create', title: 'About', route: '/about/', layoutId: 'about-test' }]);
     const media = instances(r.state, r.results[0].pageId as string).find((n) => n.definitionId === 'foundation.content.media')!;
     expect(media.props.actionLink).toEqual({ type: 'page', target: contact.id });
@@ -123,7 +182,9 @@ describe('patterns', () => {
   });
 
   it('is refused in the shared header', () => {
-    expect(() => applyOperations(blank(), [{ type: 'pattern.insert', owner: { kind: 'shell', id: 'header' }, patternId: 'cta-pair' }])).toThrow(/Patterns go on a page/);
+    expect(() =>
+      applyOperations(blank(), [{ type: 'pattern.insert', owner: { kind: 'shell', id: 'header' }, patternId: 'cta-pair' }])
+    ).toThrow(/Patterns go on a page/);
   });
 });
 
@@ -197,7 +258,9 @@ describe('placing theme content', () => {
 
   it('resolves placeholders inside nested values', () => {
     const s = blank();
-    expect(resolveRefs(s, getTheme('foundation'), { a: ['{siteName}', { b: '@page:home' }] }, { siteName: 'K' })).toEqual({ a: ['K', { b: s.site.homePageId }] });
+    expect(resolveRefs(s, getTheme('foundation'), { a: ['{siteName}', { b: '@page:home' }] }, { siteName: 'K' })).toEqual({
+      a: ['K', { b: s.site.homePageId }]
+    });
   });
 });
 
@@ -206,7 +269,20 @@ describe('theme families', () => {
     const s = blank();
     expect(applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state.site.themeId).toBe('foundation-alt');
     const other = getTheme('foundation');
-    registerPacks([...listThemes(), { ...other, id: 'lone', name: 'Lone', switchFamily: undefined, components: other.components.map((c) => ({ ...c, id: c.id.replace(/^foundation\./, 'lone.'), provenance: c.provenance ? { ...c.provenance, pack: 'lone' } : c.provenance })) }]);
+    registerPacks([
+      ...listThemes(),
+      {
+        ...other,
+        id: 'lone',
+        name: 'Lone',
+        switchFamily: undefined,
+        components: other.components.map((c) => ({
+          ...c,
+          id: c.id.replace(/^foundation\./, 'lone.'),
+          provenance: c.provenance ? { ...c.provenance, pack: 'lone' } : c.provenance
+        }))
+      }
+    ]);
     try {
       expect(() => applyOperations(s, [{ type: 'theme.apply', themeId: 'lone' }])).toThrow(/different design/);
     } finally {
@@ -224,7 +300,9 @@ describe('placing content, as the review found it', () => {
   });
 
   it('does not let pack data set an object’s prototype', () => {
-    const value = JSON.parse('{"link": {"__proto__": {"type": "page", "target": "pg_evil"}, "type": "url", "target": "https://example.com"}}');
+    const value = JSON.parse(
+      '{"link": {"__proto__": {"type": "page", "target": "pg_evil"}, "type": "url", "target": "https://example.com"}}'
+    );
     const out = resolveRefs(blank(), getTheme('foundation'), value, {}) as { link: Record<string, unknown> };
     expect(Object.getPrototypeOf(out.link)).toBe(Object.prototype);
     expect(out.link).toEqual({ type: 'url', target: 'https://example.com' });
@@ -249,10 +327,33 @@ describe('redesign (engine/redesign.ts)', () => {
       // And its journal's index: the same.
       { from: '/journal/', to: '/' }
     ];
-    old = applyOperations(old, [{ type: 'collection.create', collectionId: 'work', name: 'Work', route: '/work/', kind: 'editorial' }]).state;
+    old = applyOperations(old, [
+      { type: 'collection.create', collectionId: 'work', name: 'Work', route: '/work/', kind: 'editorial' }
+    ]).state;
     old.collections.work.settings.sourceId = 'feed';
-    old.sources = { feed: { schemaVersion: 1, id: 'feed', name: 'Feed', adapter: 'rest', collectionId: 'work', config: { url: 'https://example.com/feed.json' } as never } };
-    old.assets.assets.a_photo = { id: 'a_photo', name: 'Photo', file: 'static/assets/photo-1.jpg', variants: [{ width: 640, file: 'static/assets/photo-1-640.jpg' }], mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'h', kind: 'image', createdAt: '2026-12-03T00:00:00.000Z' };
+    old.sources = {
+      feed: {
+        schemaVersion: 1,
+        id: 'feed',
+        name: 'Feed',
+        adapter: 'rest',
+        collectionId: 'work',
+        config: { url: 'https://example.com/feed.json' } as never
+      }
+    };
+    old.assets.assets.a_photo = {
+      id: 'a_photo',
+      name: 'Photo',
+      file: 'static/assets/photo-1.jpg',
+      variants: [{ width: 640, file: 'static/assets/photo-1-640.jpg' }],
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 10,
+      height: 10,
+      hash: 'h',
+      kind: 'image',
+      createdAt: '2026-12-03T00:00:00.000Z'
+    };
 
     const fresh = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
     const carried = carryOver(fresh, old);

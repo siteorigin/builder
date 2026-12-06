@@ -52,7 +52,10 @@ function imported(file: string, text: string): string[] {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) name(node.moduleSpecifier);
     else if (ts.isExternalModuleReference(node)) name(node.expression);
     else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) name(node.argument.literal);
-    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require')))
+    else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+    )
       name(node.arguments[0]);
     else if (ts.isCallExpression(node) && node.expression.getText() === 'import.meta.glob')
       for (const arg of node.arguments) (ts.isArrayLiteralExpression(arg) ? arg.elements : [arg]).forEach(name);
@@ -123,7 +126,9 @@ describe('layering', () => {
       const f = import.meta.glob(['../generator/f.ts'], { eager: true });
       const g = import.meta.glob('/src/generator/g.ts');
       import { tree } from '@engine/tree';`;
-    const named = imported('src/engine/view.tsx', text).filter((specifier) => LAYERS['src/engine'].some((folder) => inFolder(target('src/engine/view.tsx', specifier), folder)));
+    const named = imported('src/engine/view.tsx', text).filter((specifier) =>
+      LAYERS['src/engine'].some((folder) => inFolder(target('src/engine/view.tsx', specifier), folder))
+    );
     expect(named.map((specifier) => specifier.replace(/\.(?:js|ts)$/, '').slice(-1))).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
   });
 

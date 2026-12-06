@@ -42,7 +42,13 @@ describe('a new project’s writes', () => {
     const done = (path: string) => events.indexOf(`done ${path}`);
     const firstPage = events.findIndex((e) => e.startsWith('begin siteorigin/pages'));
     expect(firstPage).toBeGreaterThan(0);
-    const core = ['siteorigin.project.json', 'siteorigin/site.json', 'siteorigin/tokens.json', 'siteorigin/assets.json', 'siteorigin/theme-lock.json'];
+    const core = [
+      'siteorigin.project.json',
+      'siteorigin/site.json',
+      'siteorigin/tokens.json',
+      'siteorigin/assets.json',
+      'siteorigin/theme-lock.json'
+    ];
     for (const path of core) {
       expect(done(path), path).toBeGreaterThanOrEqual(0);
       expect(done(path), path).toBeLessThan(firstPage);
@@ -60,7 +66,19 @@ describe('a new project’s writes', () => {
   it('write a collection’s settings before its entries, and the pages and components before both', async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-create-order-')));
     dirs.push(dir);
-    const ops = [{ type: 'collection.create', collectionId: 'posts' }, ...[1, 2, 3].map((i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_order${i}`, title: `Post ${i}`, publishedAt: '2026-01-0' + i, draft: false, excerpt: 'An entry.', body: ['Its body.'] }))] as EditOperation[];
+    const ops = [
+      { type: 'collection.create', collectionId: 'posts' },
+      ...[1, 2, 3].map((i) => ({
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: `en_order${i}`,
+        title: `Post ${i}`,
+        publishedAt: '2026-01-0' + i,
+        draft: false,
+        excerpt: 'An entry.',
+        body: ['Its body.']
+      }))
+    ] as EditOperation[];
     const state = applyOperations(createStarterState('business', 'Order Studio', false), ops).state;
     const events: string[] = [];
     const rel = (p: string) => relative(dir, p).split('\\').join('/');

@@ -24,7 +24,7 @@ export interface PropGroup<T> {
  */
 export function groupFields<T>(entries: Array<FieldEntry<T>>): Array<PropGroup<T>> {
   const out: Array<PropGroup<T>> = [];
-  for (let i = 0; i < entries.length; ) {
+  for (let i = 0; i < entries.length;) {
     const g = entries[i].schema.group;
     if (!g) {
       const run: Array<FieldEntry<T>> = [];
@@ -50,11 +50,23 @@ function pairFields<T>(entries: Array<FieldEntry<T>>, within?: string): Array<Pr
     const next = entries[i + 1];
     const m = /^(.*) label$/i.exec(e.schema.label);
     // A pair named after the group itself ("Action label" in "Action") is the group: its fields just shorten.
-    if (m && e.schema.type === 'string' && next && next.schema.type === 'link' && !(within && m[1].toLowerCase() === within.toLowerCase())) {
+    if (
+      m &&
+      e.schema.type === 'string' &&
+      next &&
+      next.schema.type === 'link' &&
+      !(within && m[1].toLowerCase() === within.toLowerCase())
+    ) {
       const prefix = m[1];
       const nl = next.schema.label.toLowerCase();
       if (nl === `${prefix} link`.toLowerCase() || nl === 'link') {
-        out.push({ title: prefix, items: [{ ...e, label: 'Label' }, { ...next, label: prefix.toLowerCase() === 'link' ? 'Destination' : 'Link' }] });
+        out.push({
+          title: prefix,
+          items: [
+            { ...e, label: 'Label' },
+            { ...next, label: prefix.toLowerCase() === 'link' ? 'Destination' : 'Link' }
+          ]
+        });
         i++;
         continue;
       }
@@ -74,13 +86,22 @@ function shorten(label: string, group: string): string | undefined {
  * shows (`imageName`, see listItemImage), else "Item 3". A page list's card is passed as it shows (`effectiveItem`),
  * so one with no title of its own is named by its page's.
  */
-export function listRowTitle(schema: Pick<ListProp, 'titleField' | 'itemLabel'>, item: ListItem, index: number, imageName?: string): string {
+export function listRowTitle(
+  schema: Pick<ListProp, 'titleField' | 'itemLabel'>,
+  item: ListItem,
+  index: number,
+  imageName?: string
+): string {
   const t = schema.titleField ? item[schema.titleField] : Object.values(item).find((v) => typeof v === 'string' && v && v !== item.id);
   return (typeof t === 'string' && t.trim()) || imageName?.trim() || `${schema.itemLabel} ${index + 1}`;
 }
 
 /** The library image a list item shows: the first of its image fields that holds an image still in `assets`. */
-export function listItemImage<A extends { kind: string }>(schema: Pick<ListProp, 'fields'>, item: ListItem, assets: Record<string, A>): A | undefined {
+export function listItemImage<A extends { kind: string }>(
+  schema: Pick<ListProp, 'fields'>,
+  item: ListItem,
+  assets: Record<string, A>
+): A | undefined {
   for (const [k, f] of Object.entries(schema.fields)) {
     if (f.type !== 'image') continue;
     const id = (item[k] as { assetId?: unknown } | null | undefined)?.assetId;

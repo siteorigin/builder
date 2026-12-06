@@ -48,7 +48,13 @@ export function StorefrontTemplates({ state }: { state: ProjectState }) {
               </span>
               {!guest && (
                 <div className="pages-collection-buttons">
-                  <button type="button" className="btn btn-sm" data-testid={`edit-template-${kind}`} aria-label={`Edit the ${TEMPLATE_NAMES[kind]}`} onClick={() => void editTemplate(state, kind)}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    data-testid={`edit-template-${kind}`}
+                    aria-label={`Edit the ${TEMPLATE_NAMES[kind]}`}
+                    onClick={() => void editTemplate(state, kind)}
+                  >
                     Edit template
                   </button>
                 </div>
@@ -69,7 +75,13 @@ const KEPT: ReadonlyArray<[seconds: number, label: string]> = [
 ];
 
 /** How the website makes its product and collection pages, for the way it is built. */
-export function StorefrontDelivery({ site, onChange }: { site: SiteDoc; onChange: (patch: { cacheSeconds?: number; prerender?: boolean }) => void }) {
+export function StorefrontDelivery({
+  site,
+  onChange
+}: {
+  site: SiteDoc;
+  onChange: (patch: { cacheSeconds?: number; prerender?: boolean }) => void;
+}) {
   if (!runsOnNode(site))
     return (
       <SwitchRow

@@ -10,7 +10,10 @@ import { DraftInput, Field, type DraftHandle } from './ui';
 
 /** What a change of address also does, when it does more than move the page: one line under the field, or nothing. */
 function addressNote(published: boolean, inside: number): string | undefined {
-  const parts = [published ? 'Old address still works' : '', inside ? `moves ${inside === 1 ? '1 page' : `${inside} pages`} inside` : ''].filter(Boolean);
+  const parts = [
+    published ? 'Old address still works' : '',
+    inside ? `moves ${inside === 1 ? '1 page' : `${inside} pages`} inside` : ''
+  ].filter(Boolean);
   if (!parts.length) return undefined;
   const line = parts.join(' · ');
   return line.charAt(0).toUpperCase() + line.slice(1);
@@ -46,7 +49,12 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
   const handle = useRef<DraftHandle | null>(null);
   const folder = routeFolder(page.route);
   // Inside another page, the field says where a name typed alone puts it (#3096).
-  const note = [addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length), folder ? `A name alone stays inside ${folder}` : ''].filter(Boolean).join(' · ');
+  const note = [
+    addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length),
+    folder ? `A name alone stays inside ${folder}` : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const hint = isHome ? 'The home page is always at /' : (lockedBecause ?? (note || undefined));
   return (
     <Field
@@ -60,7 +68,13 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
             </span>{' '}
             {/* The way back to the saved address, in sight wherever the refused text is kept (#3096): Esc does it too.
                 Pressed, it leaves the caret where it is, so a field still being typed in is never left (and saved) first. */}
-            <button type="button" className="link-btn field-fix" aria-label={`Put back ${page.route}`} onMouseDown={(e) => e.preventDefault()} onClick={() => handle.current?.discard()}>
+            <button
+              type="button"
+              className="link-btn field-fix"
+              aria-label={`Put back ${page.route}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handle.current?.discard()}
+            >
               Put it back
             </button>
           </span>

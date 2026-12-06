@@ -13,7 +13,8 @@ const frame = await createProject(win, { name: 'Bakery', parentDir: join(WORK, '
 await openInspector(win);
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
-const history = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
+const history = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).map((e) => e.label));
 const apply = (operations, label) =>
   win.evaluate(
     async ([operations, label]) => {
@@ -41,7 +42,8 @@ const dialog = win.getByRole('dialog', { name: 'Turn into slot' });
 const panel = win.locator('.side-panel-view:not([hidden])');
 const band = win.locator('.mode-band');
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 
 step('Home: a two-column Row made into a Split component, placed twice with different opening hours');
@@ -63,15 +65,30 @@ await apply(
   ],
   'Build the split'
 );
-const [{ definitionId: defId, nodeId: first }] = await apply([{ type: 'component.createFromNode', owner: page, nodeId: split, name: 'Split' }], 'Create Split');
+const [{ definitionId: defId, nodeId: first }] = await apply(
+  [{ type: 'component.createFromNode', owner: page, nodeId: split, name: 'Split' }],
+  'Create Split'
+);
 const made = (await snapshot()).components[defId];
 const column = Object.values(made.tree.nodes).find((n) => n.name === 'Side column').id;
 const [hoursProp, daysProp] = made.tree.nodes[column].children.map((id) => made.tree.nodes[id].text.$prop);
 const [{ nodeId: second }] = await apply(
-  [{ type: 'node.insert', owner: page, parentId: section, slot: 'content', definitionId: defId, props: { [hoursProp]: 'Weekend hours', [daysProp]: 'Sat, 9 to 1' } }],
+  [
+    {
+      type: 'node.insert',
+      owner: page,
+      parentId: section,
+      slot: 'content',
+      definitionId: defId,
+      props: { [hoursProp]: 'Weekend hours', [daysProp]: 'Sat, 9 to 1' }
+    }
+  ],
   'Place a second Split'
 );
-await eventually(async () => assert.equal(await frame.getByText('Weekend hours', { exact: true }).count(), 1, 'the second Split shows its own hours'), 30000);
+await eventually(
+  async () => assert.equal(await frame.getByText('Weekend hours', { exact: true }).count(), 1, 'the second Split shows its own hours'),
+  30000
+);
 const design = async () => JSON.stringify((await snapshot()).components[defId]);
 const pageDoc = async () => JSON.stringify((await snapshot()).pages[pageId]);
 const staticDesign = await design();
@@ -92,7 +109,10 @@ const row = (nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-ow
 const selectRow = async (nodeId) => {
   if (await row(nodeId).isVisible()) await row(nodeId).click();
   else await inStudio(` [data-so-node="${nodeId}"]`).first().dispatchEvent('click');
-  await eventually(async () => assert.equal(await row(nodeId).getAttribute('aria-selected'), 'true', `the ${nodeId} row is selected`), 15000);
+  await eventually(
+    async () => assert.equal(await row(nodeId).getAttribute('aria-selected'), 'true', `the ${nodeId} row is selected`),
+    15000
+  );
 };
 
 step('the Inspector turns the Side column into a slot, each placement keeping its own hours, in one change');
@@ -101,8 +121,15 @@ await inspector.getByRole('button', { name: /^More actions for / }).click();
 await menu.getByRole('menuitem', { name: 'Turn into slot…' }).click();
 await dialog.waitFor();
 assert.equal(await dialog.getByLabel('Slot name').inputValue(), 'Side column', 'the slot is named after the column');
-assert.equal(await dialog.getByRole('radio', { name: 'Move it into each placement' }).isChecked(), true, 'moving the content is the choice');
-assert.match(await dialog.innerText(), /Each of the 2 placements keeps its own copy of these 2 items\. New placements start with the slot empty\./);
+assert.equal(
+  await dialog.getByRole('radio', { name: 'Move it into each placement' }).isChecked(),
+  true,
+  'moving the content is the choice'
+);
+assert.match(
+  await dialog.innerText(),
+  /Each of the 2 placements keeps its own copy of these 2 items\. New placements start with the slot empty\./
+);
 await win.screenshot({ path: join(SHOTS, 'turn-into-slot-dialog.png') });
 const applied = (await history()).length;
 await dialog.getByRole('button', { name: 'Turn into slot' }).click();
@@ -158,7 +185,11 @@ await row(column).click({ button: 'right' });
 const unavailable = menu.getByRole('menuitem', { name: 'Turn into slot…' });
 await unavailable.waitFor();
 assert.equal(await unavailable.getAttribute('aria-disabled'), 'true', 'a column holding a slot can’t become one');
-assert.match(await unavailable.innerText(), /already holds the “Side column” slot\. Pick a container that holds no slot\./, 'and the menu says why');
+assert.match(
+  await unavailable.innerText(),
+  /already holds the “Side column” slot\. Pick a container that holds no slot\./,
+  'and the menu says why'
+);
 await win.keyboard.press('Escape');
 await menu.waitFor({ state: 'detached' });
 await win.locator('.mode-band-done').click();
@@ -189,7 +220,13 @@ await win.mouse.down();
 await win.mouse.move(tile.x + tile.width / 2 + 12, tile.y + tile.height / 2 + 4, { steps: 3 });
 const at = await pointIn(placeholder(first).first(), 0.5, 0.5);
 await win.mouse.move(at.x, at.y, { steps: 12 });
-await eventually(async () => assert.match(await win.locator('[data-testid="insert-drop-label"]').innerText(), /^Paragraph inside Split/, 'the drop names the placement it goes into'));
+await eventually(async () =>
+  assert.match(
+    await win.locator('[data-testid="insert-drop-label"]').innerText(),
+    /^Paragraph inside Split/,
+    'the drop names the placement it goes into'
+  )
+);
 await win.screenshot({ path: join(SHOTS, 'turn-into-slot-drop.png') });
 const beforeDrop = (await history()).length;
 await win.mouse.up();
@@ -203,7 +240,10 @@ await eventually(async () => {
   assert.notEqual((await history()).length, beforeDrop, 'and the drop is recorded');
 }, 30000);
 assert.equal((await history()).length, beforeDrop + 1, 'in one change');
-await eventually(async () => assert.equal(await placeholder(first).count(), 0, 'the filled slot shows its content, not the placeholder'), 20000);
+await eventually(
+  async () => assert.equal(await placeholder(first).count(), 0, 'the filled slot shows its content, not the placeholder'),
+  20000
+);
 assert.equal(await placeholder(second).count(), 1, 'the empty one still shows it');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

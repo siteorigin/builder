@@ -16,10 +16,31 @@
  * and the cards of page lists that lead to one are left out where the list is filled, before any design hands them
  * on; and a link to one keeps its words but not where it goes.
  */
-import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, TableValue } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  InstanceNode,
+  LinkValue,
+  NodeTree,
+  OwnerRef,
+  PageDoc,
+  ProjectState,
+  TableValue
+} from '@shared/types';
 import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
-import { fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichImageBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import {
+  fenceToMarkdown,
+  isImageBlock,
+  isListBlock,
+  isTableBlock,
+  toRichText,
+  type RichBlock,
+  type RichImageBlock,
+  type RichListType,
+  type RichSpan,
+  type RichText
+} from '@shared/richtext';
 import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
@@ -253,8 +274,14 @@ export function tableMarkdown(ctx: MarkdownContext, value: unknown): string {
   const cell = (v: unknown) => pipes(spansMarkdown(ctx, cellSpans(v)).join(' '));
   const row = (cells: string[]) => `| ${cells.map((c) => c || ' ').join(' | ')} |`;
   const rule = (c: unknown) => ({ start: '---', center: ':---:', end: '---:' })[columnAlign(c)];
-  const rows = (Array.isArray(table?.rows) ? table.rows : []).filter((r) => r && typeof r === 'object' && r.cells && typeof r.cells === 'object');
-  return [row(columns.map((c) => label(c.label))), row(columns.map(rule)), ...rows.map((r) => row(columns.map((c) => cell(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []))))].join('\n');
+  const rows = (Array.isArray(table?.rows) ? table.rows : []).filter(
+    (r) => r && typeof r === 'object' && r.cells && typeof r.cells === 'object'
+  );
+  return [
+    row(columns.map((c) => label(c.label))),
+    row(columns.map(rule)),
+    ...rows.map((r) => row(columns.map((c) => cell(Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []))))
+  ].join('\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -290,7 +317,11 @@ const endsOwnBlock = (block: string) => /^(>|[-+*] |\d+[.)] )/.test(block);
  * Empty when it shows no words. `page` is a page, or a layout read as one (an entry's page, a collection's index):
  * `owner` then names the layout, whose cards the site's card analysis keys by it.
  */
-export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick<PageDoc, 'id' | 'language'>>, owner: OwnerRef = { kind: 'page', id: page.id ?? '' }): string {
+export function pageMarkdown(
+  ctx: MarkdownContext,
+  page: NodeTree & Partial<Pick<PageDoc, 'id' | 'language'>>,
+  owner: OwnerRef = { kind: 'page', id: page.id ?? '' }
+): string {
   const { state } = ctx;
   const hidden = hiddenLayers(page);
   const root: Frame = { kind: 'root', blocks: [] };
@@ -349,7 +380,10 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
   };
 
   /** What is hidden at every size: the page's own layers, and a component's parts its design, options or placement hide. */
-  const pruned = (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) || shippedCodeHidden(state, n);
+  const pruned = (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) =>
+    hidden.has(reportId) ||
+    (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) ||
+    shippedCodeHidden(state, n);
 
   let broken: Set<string> | undefined;
   /** Whether the website renders an element as a card: one with a destination, and nothing interactive inside it. */
@@ -364,7 +398,8 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     // A card: the whole container is a link where the website makes it one (see engine/card-links.ts), while it goes
     // somewhere and no other action takes the click.
     const action = n.action === undefined || n.action === null ? undefined : evaluate(n.action, scope);
-    const href = isCard(n, def) && (action === undefined || action === 'link') ? markdownHref(ctx, evaluate(n.link, scope) as LinkValue) : null;
+    const href =
+      isCard(n, def) && (action === undefined || action === 'link') ? markdownHref(ctx, evaluate(n.link, scope) as LinkValue) : null;
     const link = href ? { link: href } : {};
     const tag = tagOf(n.tag, scope);
     if (tag === 'ul' || tag === 'ol') return { kind: 'list', ordered: tag === 'ol', items: [], ...link };
@@ -382,7 +417,13 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
         const lines = f.items.map((it, i) => {
           const marker = f.ordered ? `${i + 1}. ` : '- ';
           // Continuation lines sit under the item's words; a blank line stays blank.
-          return marker + it.split('\n').map((l, j) => (j === 0 || !l ? l : ' '.repeat(marker.length) + l)).join('\n');
+          return (
+            marker +
+            it
+              .split('\n')
+              .map((l, j) => (j === 0 || !l ? l : ' '.repeat(marker.length) + l))
+              .join('\n')
+          );
         });
         const to = sink();
         // A list inside a list's item is part of that item.
@@ -410,7 +451,10 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
           );
         return;
       case 'inline': {
-        const text = f.parts.join(' ').replace(/[ \t]+/g, ' ').trim();
+        const text = f.parts
+          .join(' ')
+          .replace(/[ \t]+/g, ' ')
+          .trim();
         if (text) add(f.bold && !/^\*\*.*\*\*$/s.test(text) ? `**${text}**` : text);
         return;
       }
@@ -430,7 +474,8 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
   /** How a rich text property reads text given as plain strings (its `plainAs`), as the website resolves it. */
   const plainAsOf = (b: unknown, scope: Scope, def: ComponentDefinition | undefined): RichListType | undefined => {
     if (!isBinding(b)) return undefined;
-    const schema = '$prop' in b ? (def ? propBindingSchema(def.properties, b) : undefined) : '$item' in b ? scope.fields?.[b.$item] : undefined;
+    const schema =
+      '$prop' in b ? (def ? propBindingSchema(def.properties, b) : undefined) : '$item' in b ? scope.fields?.[b.$item] : undefined;
     return schema?.type === 'richtext' ? schema.plainAs : undefined;
   };
 
@@ -452,7 +497,14 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     const chosen = selectedVariants(def, n.variants).highlight;
     const picked = typeof chosen === 'string' ? chosen : evaluate(chosen, scope);
     const highlight = axis && typeof picked === 'string' && Object.hasOwn(axis.options, picked) ? picked : axis?.default;
-    type Plan = { key: 'one' | 'two' | 'three'; name?: unknown; price?: unknown; period?: unknown; actionLabel?: unknown; actionLink?: unknown };
+    type Plan = {
+      key: 'one' | 'two' | 'three';
+      name?: unknown;
+      price?: unknown;
+      period?: unknown;
+      actionLabel?: unknown;
+      actionLink?: unknown;
+    };
     const plans: Plan[] = (['one', 'two', 'three'] as const)
       .map((key) => {
         const v = props[`plan${key[0].toUpperCase()}${key.slice(1)}`];
@@ -464,21 +516,31 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     const fields = schema?.type === 'list' ? schema.fields : {};
     // A list handed in by the design around it arrives as that design gives it.
     const filled = !isBinding(n.props.features);
-    const field = (r: Record<string, unknown>, k: string) => (Object.hasOwn(r, k) || !filled ? r[k] : Object.hasOwn(fields, k) ? (fields[k] as { default?: unknown }).default : undefined);
+    const field = (r: Record<string, unknown>, k: string) =>
+      Object.hasOwn(r, k) || !filled ? r[k] : Object.hasOwn(fields, k) ? (fields[k] as { default?: unknown }).default : undefined;
     // An icon says whether a plan includes a feature: its accessible name where it is given one, else its mark.
-    const value = (v: unknown) => (v === 'included' ? text(props.includedLabel) || '✓' : v === 'excluded' ? text(props.excludedLabel) || '—' : '');
-    const features = Array.isArray(props.features) ? (props.features as Array<Record<string, unknown>>).filter((r) => r && typeof r === 'object') : [];
+    const value = (v: unknown) =>
+      v === 'included' ? text(props.includedLabel) || '✓' : v === 'excluded' ? text(props.excludedLabel) || '—' : '';
+    const features = Array.isArray(props.features)
+      ? (props.features as Array<Record<string, unknown>>).filter((r) => r && typeof r === 'object')
+      : [];
     const shown = !hidden('plans');
     const recommended = text(props.highlightLabel);
     // Each value names its plan where the columns stack, so the names show with the plans' row hidden.
-    const header = ['', ...plans.map((p) => cell(p.name) + (shown && p.key === highlight && recommended ? ` (${inline(recommended)})` : ''))];
+    const header = [
+      '',
+      ...plans.map((p) => cell(p.name) + (shown && p.key === highlight && recommended ? ` (${inline(recommended)})` : ''))
+    ];
     const rows = [
       ['', ...plans.map((p) => (shown ? cell(hidden('price') ? '' : p.price, p.period) : ''))],
       ...features.map((r) => {
         const id = typeof r.id === 'string' ? r.id : undefined;
         const name = hidden('feature', id) ? '' : text(field(r, 'feature'));
         const detail = text(field(r, 'detail'));
-        return [inline(name && detail ? `${name}: ${detail}` : name || detail), ...plans.map((p) => cell(value(field(r, p.key)), field(r, `${p.key}Note`)))];
+        return [
+          inline(name && detail ? `${name}: ${detail}` : name || detail),
+          ...plans.map((p) => cell(value(field(r, p.key)), field(r, `${p.key}Note`)))
+        ];
       }),
       ['', ...plans.map((p) => linkText(inline(text(p.actionLabel)), p.actionLink as LinkValue | undefined))]
     ].filter((r) => r.some(Boolean));
@@ -501,7 +563,9 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
       const rows = group.items.map((it) => {
         const name = inline(it.name);
         const badges = it.badges.length ? `(${inline(it.badges.join(', '))})` : '';
-        return escapeLineStart([[name && `**${name}**`, inline(it.price)].filter(Boolean).join(' — '), inline(it.description), badges].filter(Boolean).join(' '));
+        return escapeLineStart(
+          [[name && `**${name}**`, inline(it.price)].filter(Boolean).join(' — '), inline(it.description), badges].filter(Boolean).join(' ')
+        );
       });
       const list = rows.filter(Boolean).map((row) => `- ${row}`);
       add(list.join('\n'));
@@ -537,12 +601,21 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     if (which === 'block.embed') return void addPlain(props.caption);
     // A product grid's own words; its products are the store's, read as the page opens.
     if (which === 'shop.product-grid') {
-      if (!codePartsHidden(def, n, ['root', 'heading'])) addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || 2);
+      if (!codePartsHidden(def, n, ['root', 'heading']))
+        addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || 2);
       if (!codePartsHidden(def, n, ['root', 'lead'])) addPlain(props.lead);
       return;
     }
     const audio = which === 'media.audio' || which === 'block.audio';
-    if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed' && !audio) return;
+    if (
+      which !== 'data.table' &&
+      !isFormContract(which) &&
+      which !== 'media.video' &&
+      which !== 'media.map' &&
+      which !== 'media.embed' &&
+      !audio
+    )
+      return;
     const words = (key: string) => (Array.isArray(props[key]) ? addRich(props[key]) : addPlain(props[key]));
     if (which !== 'block.audio') {
       words('eyebrow');
@@ -595,7 +668,10 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     link: (n, scope) => {
       const label = evaluate(n.label, scope);
       // A button that changes the component's state (a tab, a toggle) or goes nowhere says nothing of the page's content.
-      addLink(typeof label === 'string' || typeof label === 'number' ? inline(String(label)) : '', evaluate(n.link, scope) as LinkValue | undefined);
+      addLink(
+        typeof label === 'string' || typeof label === 'number' ? inline(String(label)) : '',
+        evaluate(n.link, scope) as LinkValue | undefined
+      );
     },
     code: (def, props, _reportId, _placement, n, scope) => code(def, props, n, scope)
   });

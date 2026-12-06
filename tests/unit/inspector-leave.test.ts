@@ -25,7 +25,7 @@ const ENTRY = [
   'window.plainBlurs = 0;',
   "const ref = (nodeId) => ({ owner: { kind: 'page', id: 'home' }, instancePath: [], nodeId });",
   // A project with nothing in it, but a project: what was typed is named from it as it is typed (#1462).
-  "const project = () => ({ pages: {}, components: {}, collections: {}, site: { shell: {} } });",
+  'const project = () => ({ pages: {}, components: {}, collections: {}, site: { shell: {} } });',
   "flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state: project() }, pageId: 'home', selection: ref('hero') }));",
   // Keyed as the Inspector keys what it shows: another selection, or with none another page, is another set of fields.
   'function Panel() {',
@@ -33,7 +33,7 @@ const ENTRY = [
   '  const pageId = useStore((s) => s.pageId);',
   "  const shows = selection ? selection.nodeId : 'page:' + pageId;",
   // What was saved, by which field, and what the editor had selected and open as it was saved.
-  "  const commit = (v) => void window.commits.push([shows, v, useStore.getState().selection?.nodeId ?? null, useStore.getState().pageId]);",
+  '  const commit = (v) => void window.commits.push([shows, v, useStore.getState().selection?.nodeId ?? null, useStore.getState().pageId]);',
   // A web address refused unless it starts https://: kept in the field, never sent.
   "  const check = (v) => (v.startsWith('https://') ? null : { message: 'Start it with https://' });",
   "  return h('div', { id: 'dock-panel-inspect' }, h('div', { key: JSON.stringify([selection, selection ? null : pageId]) },",
@@ -50,7 +50,7 @@ const ENTRY = [
   '  page: (pageId) => setState({ pageId }),',
   // The project changed on disk and took the selected element with it.
   "  removed: () => setState({ snapshot: { workspaceKey: 'w', state: project() }, selection: null }),",
-  "  notices: () => useStore.getState().toasts.map((t) => t.text),",
+  '  notices: () => useStore.getState().toasts.map((t) => t.text),',
   '};',
   'window.useStore = () => useStore.getState();'
 ].join('\n');
@@ -68,13 +68,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-leave',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -108,7 +113,10 @@ describe.skipIf(!browserInstalled)('Inspector text and a pick on the canvas (#89
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -197,8 +205,13 @@ describe.skipIf(!browserInstalled)('Inspector text and a pick on the canvas (#89
     await type('Heading', 'Still typing');
     await page.evaluate('window.typedIn = document.activeElement');
     // The field is left, if at all, as the store changes: checked at once, and again once React has drawn the change.
-    expect(await page.evaluate(`(so.pick("hero"), [useStore().selection.nodeId, document.activeElement.getAttribute('aria-label')])`)).toEqual(['hero', 'Heading']);
-    expect(await page.evaluate(`(so.page("about"), [useStore().pageId, document.activeElement.getAttribute('aria-label')])`)).toEqual(['about', 'Heading']);
+    expect(
+      await page.evaluate(`(so.pick("hero"), [useStore().selection.nodeId, document.activeElement.getAttribute('aria-label')])`)
+    ).toEqual(['hero', 'Heading']);
+    expect(await page.evaluate(`(so.page("about"), [useStore().pageId, document.activeElement.getAttribute('aria-label')])`)).toEqual([
+      'about',
+      'Heading'
+    ]);
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r)))');
     expect(await page.evaluate('window.typedIn === document.activeElement && window.typedIn.isConnected')).toBe(true);
     expect(await shown('Heading')).toBe('Still typing');

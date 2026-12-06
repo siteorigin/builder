@@ -22,25 +22,61 @@ function refused(fn: () => unknown) {
 
 describe('action requests', () => {
   it('reads each action with its defaults', () => {
-    expect(parseAction('ui.click', { target: { ref: REF } })).toEqual({ op: 'ui.click', target: { ref: REF }, button: 'left', count: 1, modifiers: [], waitMs: 3000 });
-    expect(parseAction('ui.click', { target: { ref: REF, position: { x: 4, y: 2 } }, count: 2, modifiers: ['Shift'], waitMs: 0 })).toMatchObject({ target: { ref: REF, position: { x: 4, y: 2 } }, count: 2, modifiers: ['Shift'], waitMs: 0 });
+    expect(parseAction('ui.click', { target: { ref: REF } })).toEqual({
+      op: 'ui.click',
+      target: { ref: REF },
+      button: 'left',
+      count: 1,
+      modifiers: [],
+      waitMs: 3000
+    });
+    expect(
+      parseAction('ui.click', { target: { ref: REF, position: { x: 4, y: 2 } }, count: 2, modifiers: ['Shift'], waitMs: 0 })
+    ).toMatchObject({ target: { ref: REF, position: { x: 4, y: 2 } }, count: 2, modifiers: ['Shift'], waitMs: 0 });
     expect(parseAction('ui.click', { target: POINT, button: 'right' })).toMatchObject({ target: POINT, button: 'right' });
     expect(parseAction('ui.hover', { target: POINT })).toMatchObject({ op: 'ui.hover', target: POINT });
     expect(parseAction('ui.fill', { target: { ref: REF }, text: '' })).toMatchObject({ op: 'ui.fill', text: '' });
     expect(parseAction('ui.type', { text: 'abc' })).toMatchObject({ op: 'ui.type', target: null, text: 'abc' });
-    expect(parseAction('ui.select', { target: { ref: REF }, option: { label: 'Heading 2' } })).toMatchObject({ option: { label: 'Heading 2' } });
+    expect(parseAction('ui.select', { target: { ref: REF }, option: { label: 'Heading 2' } })).toMatchObject({
+      option: { label: 'Heading 2' }
+    });
     expect(parseAction('ui.select', { target: { ref: REF }, option: { value: 'h2' } })).toMatchObject({ option: { value: 'h2' } });
-    expect(parseAction('ui.press', { key: 'Escape' })).toMatchObject({ op: 'ui.press', target: null, chord: { text: 'Escape', modifiers: [], key: 'Escape' } });
+    expect(parseAction('ui.press', { key: 'Escape' })).toMatchObject({
+      op: 'ui.press',
+      target: null,
+      chord: { text: 'Escape', modifiers: [], key: 'Escape' }
+    });
     expect(parseAction('ui.scroll', { target: { ref: REF }, deltaY: 300 })).toMatchObject({ deltaX: 0, deltaY: 300 });
-    expect(parseAction('ui.drag', { from: { ref: REF }, by: { x: 24, y: 0 } })).toEqual({ op: 'ui.drag', from: { ref: REF }, to: null, by: { x: 24, y: 0 }, steps: 12, waitMs: 3000 });
-    expect(parseAction('ui.type', { target: { ref: REF }, text: 'abc' })).toEqual({ op: 'ui.type', target: { ref: REF }, text: 'abc', waitMs: 3000 });
-    expect(parseAction('ui.press', { target: { ref: REF }, key: 'F2' })).toEqual({ op: 'ui.press', target: { ref: REF }, chord: { text: 'F2', modifiers: [], key: 'F2' }, waitMs: 3000 });
+    expect(parseAction('ui.drag', { from: { ref: REF }, by: { x: 24, y: 0 } })).toEqual({
+      op: 'ui.drag',
+      from: { ref: REF },
+      to: null,
+      by: { x: 24, y: 0 },
+      steps: 12,
+      waitMs: 3000
+    });
+    expect(parseAction('ui.type', { target: { ref: REF }, text: 'abc' })).toEqual({
+      op: 'ui.type',
+      target: { ref: REF },
+      text: 'abc',
+      waitMs: 3000
+    });
+    expect(parseAction('ui.press', { target: { ref: REF }, key: 'F2' })).toEqual({
+      op: 'ui.press',
+      target: { ref: REF },
+      chord: { text: 'F2', modifiers: [], key: 'F2' },
+      waitMs: 3000
+    });
     expect(parseAction('ui.scroll', { target: { ref: REF }, deltaX: -40 })).toMatchObject({ deltaX: -40, deltaY: 0 });
     // The ends of each range are in it.
     expect(parseAction('ui.click', { target: { ref: REF }, waitMs: 10_000 }).waitMs).toBe(10_000);
     expect(parseAction('ui.drag', { from: { ref: REF }, by: { x: 1, y: 0 }, steps: 1 })).toMatchObject({ steps: 1 });
     expect(parseAction('ui.drag', { from: { ref: REF }, by: { x: 1, y: 0 }, steps: 100 })).toMatchObject({ steps: 100 });
-    expect(parseAction('ui.drag', { from: POINT, to: { ...POINT, surface: 'preview' }, steps: 3 })).toMatchObject({ to: { surface: 'preview' }, by: null, steps: 3 });
+    expect(parseAction('ui.drag', { from: POINT, to: { ...POINT, surface: 'preview' }, steps: 3 })).toMatchObject({
+      to: { surface: 'preview' },
+      by: null,
+      steps: 3
+    });
   });
 
   it('refuses a request it could not carry out exactly, before anything is looked at', () => {
@@ -152,33 +188,73 @@ describe('key chords', () => {
 
 describe('a target a person could not act on', () => {
   it('says why, whether anything was sent, and whether the same request may work later', () => {
-    const covered = errorInfo(notActionable('obscured', { waitedMs: 3000, target: { surface: 'preview', ref: REF, role: 'heading', name: 'Welcome' }, blocker: { surface: 'editor', tag: 'div', role: 'toolbar', name: 'Split hero actions' } }));
-    expect(covered).toMatchObject({ code: 'NOT_ACTIONABLE', retryable: true, details: { reason: 'obscured', dispatched: 'none', waitedMs: 3000, blocker: { role: 'toolbar', name: 'Split hero actions' } } });
+    const covered = errorInfo(
+      notActionable('obscured', {
+        waitedMs: 3000,
+        target: { surface: 'preview', ref: REF, role: 'heading', name: 'Welcome' },
+        blocker: { surface: 'editor', tag: 'div', role: 'toolbar', name: 'Split hero actions' }
+      })
+    );
+    expect(covered).toMatchObject({
+      code: 'NOT_ACTIONABLE',
+      retryable: true,
+      details: { reason: 'obscured', dispatched: 'none', waitedMs: 3000, blocker: { role: 'toolbar', name: 'Split hero actions' } }
+    });
     expect(covered.message).toMatch(/heading "Welcome" is covered at the point by toolbar "Split hero actions"\. Nothing was sent\./);
     expect(covered.details!.hint).toMatch(/blocker/);
     const behind = errorInfo(notActionable('inert', { dialog: 'Settings', target: { surface: 'editor', role: 'button', name: 'Layers' } }));
     expect(behind.message).toMatch(/behind the dialog "Settings"/);
     expect(behind.details).toMatchObject({ dialog: 'Settings' });
     // Input already went out: never retried blindly.
-    expect(errorInfo(notActionable('obscured', { dispatched: 'partial' }))).toMatchObject({ retryable: false, details: { dispatched: 'partial' } });
+    expect(errorInfo(notActionable('obscured', { dispatched: 'partial' }))).toMatchObject({
+      retryable: false,
+      details: { dispatched: 'partial' }
+    });
     expect(errorInfo(notActionable('obscured', { dispatched: 'partial' })).message).toMatch(/Some input was sent/);
     // A gesture that does not fit the target cannot work later either.
-    for (const reason of ['not-a-select', 'option-ambiguous', 'position-outside', 'outside-window', 'no-movement'] as const) expect(errorInfo(notActionable(reason)).retryable, reason).toBe(false);
+    for (const reason of ['not-a-select', 'option-ambiguous', 'position-outside', 'outside-window', 'no-movement'] as const)
+      expect(errorInfo(notActionable(reason)).retryable, reason).toBe(false);
     // Scrolled into view before it failed: said so, with the target.
-    expect(errorInfo(notActionable('offscreen', { scrolled: true, target: { surface: 'editor', ref: REF, role: 'treeitem' } })).details).toMatchObject({ scrolled: true, target: { ref: REF, role: 'treeitem' } });
-    for (const reason of ['hidden', 'disabled', 'offscreen', 'unstable', 'not-editable'] as const) expect(errorInfo(notActionable(reason)).retryable, reason).toBe(true);
+    expect(
+      errorInfo(notActionable('offscreen', { scrolled: true, target: { surface: 'editor', ref: REF, role: 'treeitem' } })).details
+    ).toMatchObject({ scrolled: true, target: { ref: REF, role: 'treeitem' } });
+    for (const reason of ['hidden', 'disabled', 'offscreen', 'unstable', 'not-editable'] as const)
+      expect(errorInfo(notActionable(reason)).retryable, reason).toBe(true);
   });
 });
 
-const scene = (over: { editor?: Partial<Scene['editor']>; frame?: Partial<NonNullable<Scene['frame']>> | null; preview?: Partial<NonNullable<Scene['preview']>> | null } = {}): Scene => ({
+const scene = (
+  over: {
+    editor?: Partial<Scene['editor']>;
+    frame?: Partial<NonNullable<Scene['frame']>> | null;
+    preview?: Partial<NonNullable<Scene['preview']>> | null;
+  } = {}
+): Scene => ({
   editor: { doc: 'e1', opening: 'p1', viewport: { width: 1440, height: 900 }, dpr: 2, scroll: { x: 0, y: 0 }, ...over.editor },
-  frame: over.frame === null ? null : { x: 336, y: 94, width: 736, height: 750, offsetWidth: 1280, offsetHeight: 1304, origin: { x: 336, y: 94 }, scale: { x: 0.575, y: 0.575 }, ...over.frame },
+  frame:
+    over.frame === null
+      ? null
+      : {
+          x: 336,
+          y: 94,
+          width: 736,
+          height: 750,
+          offsetWidth: 1280,
+          offsetHeight: 1304,
+          origin: { x: 336, y: 94 },
+          scale: { x: 0.575, y: 0.575 },
+          ...over.frame
+        },
   preview: over.preview === null ? null : { doc: 'p-doc', viewport: { width: 1280, height: 1304 }, scroll: { x: 0, y: 0 }, ...over.preview }
 });
 
 describe('screenshot points', () => {
   it('that no longer hold say why, and are never retried as they are', () => {
-    expect(errorInfo(staleObservation('zoom', 'oa1b2c3-4'))).toMatchObject({ code: 'STALE_OBSERVATION', retryable: false, details: { observation: 'oa1b2c3-4', reason: 'zoom', hint: expect.stringMatching(/screenshot/) } });
+    expect(errorInfo(staleObservation('zoom', 'oa1b2c3-4'))).toMatchObject({
+      code: 'STALE_OBSERVATION',
+      retryable: false,
+      details: { observation: 'oa1b2c3-4', reason: 'zoom', hint: expect.stringMatching(/screenshot/) }
+    });
   });
 
   it('stop counting once anything they stand for changes, naming what', () => {
@@ -235,7 +311,14 @@ describe('screenshot points', () => {
 
   it('keep only the latest screenshot, until an action uses it up or it expires', () => {
     const shots = new ShotRegistry();
-    const record = (token: string, at = 0): ShotRecord => ({ token, at, generation: 1, scene: scene(), editor: { width: 1440, height: 900 }, preview: null });
+    const record = (token: string, at = 0): ShotRecord => ({
+      token,
+      at,
+      generation: 1,
+      scene: scene(),
+      editor: { width: 1440, height: 900 },
+      preview: null
+    });
     const first = shots.next();
     expect(looksLikeObservation(first)).toBe(true);
     shots.issue(record(first));

@@ -1,11 +1,42 @@
 import { describe, expect, it } from 'vitest';
-import { attribute, byRole, complete, electronRole, electronSource, growthMetrics, MEMORY_PROTOCOL, memorySource, mergeFacts, MemoryProbe, parseFootprints, parseMemoryTable, withFootprints, readingMetrics, startedMs, utilityRole, type AppFacts, type Clock, type MemoryReading, type MemoryRow, type MemorySource, type PeakHow, type RestHow } from '../../scripts/perf/memory';
+import {
+  attribute,
+  byRole,
+  complete,
+  electronRole,
+  electronSource,
+  growthMetrics,
+  MEMORY_PROTOCOL,
+  memorySource,
+  mergeFacts,
+  MemoryProbe,
+  parseFootprints,
+  parseMemoryTable,
+  withFootprints,
+  readingMetrics,
+  startedMs,
+  utilityRole,
+  type AppFacts,
+  type Clock,
+  type MemoryReading,
+  type MemoryRow,
+  type MemorySource,
+  type PeakHow,
+  type RestHow
+} from '../../scripts/perf/memory';
 import { Collector } from '../../scripts/perf/results';
 
 const MiB = 2 ** 20;
 const APP = '/apps/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder';
 const HELPER = '/apps/SiteOrigin Builder.app/Contents/Frameworks/SiteOrigin Builder Helper.app/Contents/MacOS/SiteOrigin Builder Helper';
-const row = (pid: number, ppid: number, mib: number, command = HELPER, started = `t${pid}`): MemoryRow => ({ pid, ppid, pgid: 1, bytes: mib * MiB, started, command });
+const row = (pid: number, ppid: number, mib: number, command = HELPER, started = `t${pid}`): MemoryRow => ({
+  pid,
+  ppid,
+  pgid: 1,
+  bytes: mib * MiB,
+  started,
+  command
+});
 
 /** An app with a project open: main 1, editor 2, preview 3, gpu 4, network 5, dev server 6 (and its esbuild 10), two
  *  media workers 7 and 8, the thumbnails' window 9, and npm run by the app's own executable 11. */
@@ -26,7 +57,19 @@ const facts: AppFacts = {
     { pid: 9, type: 'Tab', label: null }
   ]
 };
-const rows: MemoryRow[] = [row(1, 0, 190, APP), row(2, 1, 150), row(3, 1, 170), row(4, 1, 100), row(5, 1, 40), row(6, 1, 440), row(7, 1, 70), row(8, 1, 60), row(9, 1, 80), row(10, 6, 30, '/p/node_modules/@esbuild/darwin-arm64/bin/esbuild'), row(11, 1, 90, APP)];
+const rows: MemoryRow[] = [
+  row(1, 0, 190, APP),
+  row(2, 1, 150),
+  row(3, 1, 170),
+  row(4, 1, 100),
+  row(5, 1, 40),
+  row(6, 1, 440),
+  row(7, 1, 70),
+  row(8, 1, 60),
+  row(9, 1, 80),
+  row(10, 6, 30, '/p/node_modules/@esbuild/darwin-arm64/bin/esbuild'),
+  row(11, 1, 90, APP)
+];
 const known = (f: AppFacts, r: MemoryRow[] = rows) => mergeFacts([{ facts: f, rows: r }]);
 const roles = (r: MemoryRow[], f = known(facts, r), remembered?: Map<string, string>) => attribute(r, f, remembered).map((p) => p.role);
 
@@ -40,16 +83,44 @@ describe('the process table with memory', () => {
       '  104   101   101      - Thu Nov  6 09:01:02 2026 zombie'
     ].join('\n');
     expect(parseMemoryTable(text, 'darwin')).toEqual([
-      { pid: 101, ppid: 1, pgid: 101, bytes: 194560 * 1024, started: 'Wed Nov 26 20:41:00 2026', command: '/apps/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder' },
-      { pid: 102, ppid: 101, pgid: 101, bytes: 83200 * 1024, started: 'Thu Nov 6 09:01:02 2026', command: '/apps/X.app/Contents/Frameworks/Electron Helper (GPU).app/Contents/MacOS/Electron Helper (GPU)' },
+      {
+        pid: 101,
+        ppid: 1,
+        pgid: 101,
+        bytes: 194560 * 1024,
+        started: 'Wed Nov 26 20:41:00 2026',
+        command: '/apps/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder'
+      },
+      {
+        pid: 102,
+        ppid: 101,
+        pgid: 101,
+        bytes: 83200 * 1024,
+        started: 'Thu Nov 6 09:01:02 2026',
+        command: '/apps/X.app/Contents/Frameworks/Electron Helper (GPU).app/Contents/MacOS/Electron Helper (GPU)'
+      },
       { pid: 103, ppid: 101, pgid: 101, bytes: 0, started: 'Thu Nov 6 09:01:02 2026', command: 'esbuild' }
     ]);
     // Linux's comm is a short name; the columns are the same.
-    expect(parseMemoryTable('  7 1 7 2048 Mon Jan  5 10:00:00 2026 npm ci\n', 'linux')).toEqual([{ pid: 7, ppid: 1, pgid: 7, bytes: 2048 * 1024, started: 'Mon Jan 5 10:00:00 2026', command: 'npm ci' }]);
+    expect(parseMemoryTable('  7 1 7 2048 Mon Jan  5 10:00:00 2026 npm ci\n', 'linux')).toEqual([
+      { pid: 7, ppid: 1, pgid: 7, bytes: 2048 * 1024, started: 'Mon Jan 5 10:00:00 2026', command: 'npm ci' }
+    ]);
   });
 
   it('read each process’s footprint from top on macOS, in place of its RSS, keeping one top did not list as unknown', () => {
-    const top = ['Processes: 392 total', 'PhysMem: 34G used (3041M wired, 11G compressor), 1944M unused.', '', 'PID    MEM', '101    735M+', '102    3248K', '103    0B', '104    12G', '105    1.5M-', '106*   12M', '107-   2M'].join('\n');
+    const top = [
+      'Processes: 392 total',
+      'PhysMem: 34G used (3041M wired, 11G compressor), 1944M unused.',
+      '',
+      'PID    MEM',
+      '101    735M+',
+      '102    3248K',
+      '103    0B',
+      '104    12G',
+      '105    1.5M-',
+      '106*   12M',
+      '107-   2M'
+    ].join('\n');
     const footprints = parseFootprints(top);
     expect([...footprints]).toEqual([
       [101, 735 * MiB],
@@ -71,11 +142,20 @@ describe('the process table with memory', () => {
       [109, 0]
     ]);
     expect([complete(read), complete(read.slice(0, 2)), complete([])]).toEqual([false, true, false]);
-    expect(['darwin', 'linux', 'win32'].map((p) => memorySource(p as NodeJS.Platform))).toEqual(['top footprint', 'ps rss', 'CIM WorkingSetSize']);
+    expect(['darwin', 'linux', 'win32'].map((p) => memorySource(p as NodeJS.Platform))).toEqual([
+      'top footprint',
+      'ps rss',
+      'CIM WorkingSetSize'
+    ]);
   });
 
   it('read the working set in bytes and no group on Windows, skipping a row without its start', () => {
-    expect(parseMemoryTable('4 0 1024 638000000000000000 System\r\n2200 2100 199229440 638123456789012345 SiteOrigin Builder.exe\r\n2300 2200 1024  \r\n', 'win32')).toEqual([
+    expect(
+      parseMemoryTable(
+        '4 0 1024 638000000000000000 System\r\n2200 2100 199229440 638123456789012345 SiteOrigin Builder.exe\r\n2300 2200 1024  \r\n',
+        'win32'
+      )
+    ).toEqual([
       { pid: 4, ppid: 0, bytes: 1024, started: '638000000000000000', command: 'System' },
       { pid: 2200, ppid: 2100, bytes: 199229440, started: '638123456789012345', command: 'SiteOrigin Builder.exe' }
     ]);
@@ -84,9 +164,24 @@ describe('the process table with memory', () => {
 
 describe('process roles', () => {
   it('name the app’s helpers by what they are and Chromium’s by their service', () => {
-    expect(['SiteOrigin project runtime', 'SiteOrigin project build', 'SiteOrigin media', 'SiteOrigin import reader', 'SiteOrigin source sync', 'SiteOrigin font check'].map(utilityRole)).toEqual(['devServer', 'projectBuild', 'media', 'importReader', 'sourceSync', 'fontCheck']);
-    expect(['network.mojom.NetworkService', 'storage.mojom.StorageService', 'data_decoder.mojom.DataDecoderService', 'Video Capture', null].map(utilityRole)).toEqual(['network', 'storage', 'dataDecoder', 'videoCapture', 'utility']);
-    expect(['Browser', 'GPU', 'Tab', 'Zygote', 'Sandbox helper', 'Pepper Plugin'].map((type) => electronRole({ type, label: null }))).toEqual(['main', 'gpu', 'renderer', 'zygote', 'sandboxHelper', 'pepperPlugin']);
+    expect(
+      [
+        'SiteOrigin project runtime',
+        'SiteOrigin project build',
+        'SiteOrigin media',
+        'SiteOrigin import reader',
+        'SiteOrigin source sync',
+        'SiteOrigin font check'
+      ].map(utilityRole)
+    ).toEqual(['devServer', 'projectBuild', 'media', 'importReader', 'sourceSync', 'fontCheck']);
+    expect(
+      ['network.mojom.NetworkService', 'storage.mojom.StorageService', 'data_decoder.mojom.DataDecoderService', 'Video Capture', null].map(
+        utilityRole
+      )
+    ).toEqual(['network', 'storage', 'dataDecoder', 'videoCapture', 'utility']);
+    expect(
+      ['Browser', 'GPU', 'Tab', 'Zygote', 'Sandbox helper', 'Pepper Plugin'].map((type) => electronRole({ type, label: null }))
+    ).toEqual(['main', 'gpu', 'renderer', 'zygote', 'sandboxHelper', 'pepperPlugin']);
   });
 
   it('give every process a role, never a pid, and keep two workers of one role as two processes', () => {
@@ -119,7 +214,11 @@ describe('process roles', () => {
     expect(roles(later, known(closed, later), remembered)).toEqual(['devServer.esbuild', 'editor', 'main', 'preview']);
     // Never seen as anything: a renderer, and an orphan.
     const fresh = [row(1, 0, 1, APP), row(12, 1, 1), row(13, 99, 1, 'esbuild')];
-    expect(roles(fresh, known({ ...closed, processes: [...closed.processes, { pid: 12, type: 'Tab', label: null }] }, fresh))).toEqual(['main', 'orphan.esbuild', 'renderer']);
+    expect(roles(fresh, known({ ...closed, processes: [...closed.processes, { pid: 12, type: 'Tab', label: null }] }, fresh))).toEqual([
+      'main',
+      'orphan.esbuild',
+      'renderer'
+    ]);
   });
 
   it('count a preview that shares the editor’s process once, as the editor', () => {
@@ -142,7 +241,16 @@ describe('process roles', () => {
     const started = 'Wed Nov 26 20:41:00 2026';
     const at = new Date(2026, 10, 26, 20, 41, 0).getTime();
     const two = [row(1, 0, 190, APP, started), row(7, 1, 70, HELPER, started)];
-    const media = (created: number) => ({ ...facts, editor: null, preview: null, windows: [], processes: [{ pid: 1, type: 'Browser', label: null }, { pid: 7, type: 'Utility', label: 'SiteOrigin media', created }] });
+    const media = (created: number) => ({
+      ...facts,
+      editor: null,
+      preview: null,
+      windows: [],
+      processes: [
+        { pid: 1, type: 'Browser', label: null },
+        { pid: 7, type: 'Utility', label: 'SiteOrigin media', created }
+      ]
+    });
     // ps gives whole seconds: a creation within them is the same process.
     expect(roles(two, mergeFacts([{ facts: media(at + 900), rows: two }]))).toEqual(['main', 'media']);
     // A worker created a minute later is another process that the pid now names.
@@ -155,9 +263,18 @@ describe('process roles', () => {
     const main = row(1, 0, 190, APP, started);
     const answered = (created: number, sampled: MemoryRow[]) => mergeFacts([{ facts: media(created), rows: [main, ...sampled] }]);
     const roleOf = (r: MemoryRow, f: ReturnType<typeof mergeFacts>) => attribute([main, r], f).find((p) => p.pid === 7)!.role;
-    expect([roleOf(old, answered(at + 900, [old, next])), roleOf(next, answered(at + 900, [old, next]))]).toEqual(['media', 'main.siteoriginBuilderHelper']);
-    expect([roleOf(old, answered(at + 5000, [old, next])), roleOf(next, answered(at + 5000, [old, next]))]).toEqual(['main.siteoriginBuilderHelper', 'media']);
-    expect([roleOf(old, answered(at + 900, [old, near])), roleOf(near, answered(at + 900, [old, near]))]).toEqual(['main.siteoriginBuilderHelper', 'main.siteoriginBuilderHelper']);
+    expect([roleOf(old, answered(at + 900, [old, next])), roleOf(next, answered(at + 900, [old, next]))]).toEqual([
+      'media',
+      'main.siteoriginBuilderHelper'
+    ]);
+    expect([roleOf(old, answered(at + 5000, [old, next])), roleOf(next, answered(at + 5000, [old, next]))]).toEqual([
+      'main.siteoriginBuilderHelper',
+      'media'
+    ]);
+    expect([roleOf(old, answered(at + 900, [old, near])), roleOf(near, answered(at + 900, [old, near]))]).toEqual([
+      'main.siteoriginBuilderHelper',
+      'main.siteoriginBuilderHelper'
+    ]);
   });
 
   it('start no further call to the app once the probe is closed while a collection is under way', async () => {
@@ -191,7 +308,13 @@ describe('process roles', () => {
     win.evaluate = async () => (late.abort(), calls.push('frame name'), 'so-1');
     await expect(source.facts(late.signal)).rejects.toThrow('the memory probe was closed');
     const heap = new AbortController();
-    win.context = () => ({ newCDPSession: async () => (heap.abort(), calls.push('cdp'), { send: async () => (calls.push('send'), {}), detach: async () => void calls.push('detach') }) });
+    win.context = () => ({
+      newCDPSession: async () => (
+        heap.abort(),
+        calls.push('cdp'),
+        { send: async () => (calls.push('send'), {}), detach: async () => void calls.push('detach') }
+      )
+    });
     await expect(source.heap(heap.signal)).rejects.toThrow('the memory probe was closed');
     expect(calls).toEqual(['frame name', 'evaluate', 'cdp', 'detach']);
   });
@@ -201,7 +324,11 @@ describe('process roles', () => {
     const app = {
       evaluate: async (_fn: unknown, arg?: unknown) => {
         if (typeof arg === 'number') return void calls.push('main gc');
-        if (arg && typeof arg === 'object') return (calls.push(`facts for ${(arg as { editorUrl: string }).editorUrl || 'no editor'}`), { main: 1, editor: null, preview: null, windows: [], processes: [] });
+        if (arg && typeof arg === 'object')
+          return (
+            calls.push(`facts for ${(arg as { editorUrl: string }).editorUrl || 'no editor'}`),
+            { main: 1, editor: null, preview: null, windows: [], processes: [] }
+          );
         return (calls.push('main heap'), 40);
       }
     };
@@ -211,7 +338,9 @@ describe('process roles', () => {
       evaluate: async () => (calls.push('frame name'), null),
       frames: () => [],
       mainFrame: () => null,
-      context: () => ({ newCDPSession: async () => (calls.push('cdp'), { send: async () => ({ usedSize: 30 }), detach: async () => undefined }) })
+      context: () => ({
+        newCDPSession: async () => (calls.push('cdp'), { send: async () => ({ usedSize: 30 }), detach: async () => undefined })
+      })
     });
     let win = page(false);
     const source = electronSource(app as never, () => win as never);
@@ -236,7 +365,12 @@ describe('process roles', () => {
     const win = {
       isClosed: () => false,
       evaluate: async () => 1398,
-      context: () => ({ newCDPSession: async () => ({ send: async (m: string) => (sent.push(m), { documents: 3, nodes: 1733, jsEventListeners: 495 }), detach: async () => undefined }) })
+      context: () => ({
+        newCDPSession: async () => ({
+          send: async (m: string) => (sent.push(m), { documents: 3, nodes: 1733, jsEventListeners: 495 }),
+          detach: async () => undefined
+        })
+      })
     };
     const source = electronSource({} as never, () => win as never);
     expect(await source.dom!()).toEqual({ elements: 1398, nodes: 1733, listeners: 495 });
@@ -261,7 +395,12 @@ describe('process roles', () => {
   });
 });
 
-const reading = (label: string, roleMiB: Record<string, [number, number]>, heap?: [number, number], kind: 'rest' | 'peak' = 'rest'): MemoryReading => {
+const reading = (
+  label: string,
+  roleMiB: Record<string, [number, number]>,
+  heap?: [number, number],
+  kind: 'rest' | 'peak' = 'rest'
+): MemoryReading => {
   const r = Object.fromEntries(Object.entries(roleMiB).map(([k, [n, mib]]) => [k, { processes: n, bytes: mib * MiB }]));
   return {
     label,
@@ -275,7 +414,8 @@ const reading = (label: string, roleMiB: Record<string, [number, number]>, heap?
     how: { source: 'ps rss', protocol: 1, periodMs: 200, samples: 3, maxGapMs: 210, durationMs: 400, incomplete: 0 }
   };
 };
-const values = (m: Collector) => Object.fromEntries(Object.entries(m.metrics).map(([k, v]) => [k, `${v.unit === 'memory' ? v.value / MiB : v.value} ${v.unit}`]));
+const values = (m: Collector) =>
+  Object.fromEntries(Object.entries(m.metrics).map(([k, v]) => [k, `${v.unit === 'memory' ? v.value / MiB : v.value} ${v.unit}`]));
 
 describe('memory metrics', () => {
   it('report a reading’s total, count, each role and the heaps, a peak under its own name, and a missing reading as missing', () => {
@@ -305,14 +445,25 @@ describe('memory metrics', () => {
     const noWindow = { ...reading('noWindow', { main: [1, 200] }), heap: { main: 32 * MiB } };
     readingMetrics(none, 'noWindow', noWindow);
     growthMetrics(none, 'hidden', reading('canvas', { main: [1, 190] }, [30, 20]), noWindow);
-    expect(Object.keys(values(none)).filter((k) => k.includes('.heap.'))).toEqual(['memory.noWindow.heap.main', 'memory.hidden.growth.heap.main']);
+    expect(Object.keys(values(none)).filter((k) => k.includes('.heap.'))).toEqual([
+      'memory.noWindow.heap.main',
+      'memory.hidden.growth.heap.main'
+    ]);
   });
 
   it('report the editor’s DOM at rest, and its growth between two readings', () => {
     const m = new Collector();
-    const dom = (r: MemoryReading, elements: number, nodes: number, listeners: number): MemoryReading => ({ ...r, dom: { elements, nodes, listeners } });
+    const dom = (r: MemoryReading, elements: number, nodes: number, listeners: number): MemoryReading => ({
+      ...r,
+      dom: { elements, nodes, listeners }
+    });
     readingMetrics(m, 'canvas', dom(reading('canvas', { editor: [1, 100] }), 1800, 2100, 500));
-    growthMetrics(m, 'edits', dom(reading('edit1', { editor: [1, 100] }), 1800, 2100, 500), dom(reading('edit50', { editor: [1, 110] }), 1790, 2400, 520));
+    growthMetrics(
+      m,
+      'edits',
+      dom(reading('edit1', { editor: [1, 100] }), 1800, 2100, 500),
+      dom(reading('edit50', { editor: [1, 110] }), 1790, 2400, 520)
+    );
     expect(values(m)).toMatchObject({
       'memory.canvas.dom.editor.elements': '1800 count',
       'memory.canvas.dom.editor.nodes': '2100 count',
@@ -329,7 +480,12 @@ describe('memory metrics', () => {
 
   it('report growth as the signed difference of two readings, a role in one only counting as none in the other', () => {
     const m = new Collector();
-    growthMetrics(m, 'close', reading('welcome', { main: [1, 190], renderer: [1, 20] }, [30, 20]), reading('closed', { main: [1, 230], preview: [2, 120] }, [35, 18]));
+    growthMetrics(
+      m,
+      'close',
+      reading('welcome', { main: [1, 190], renderer: [1, 20] }, [30, 20]),
+      reading('closed', { main: [1, 230], preview: [2, 120] }, [35, 18])
+    );
     expect(values(m)).toEqual({
       'memory.close.growth.total': '140 memory',
       'memory.close.growth.processes': '1 count',
@@ -359,7 +515,11 @@ function fakeClock(): Clock & { t: number } {
 }
 
 /** A source whose table is a function of the clock (or of the call), logging what the probe asked of it and when. */
-function fakeSource(table: (t: number, call: number) => MemoryRow[], clock: { t: number }, f: (t: number, call: number) => AppFacts = () => facts) {
+function fakeSource(
+  table: (t: number, call: number) => MemoryRow[],
+  clock: { t: number },
+  f: (t: number, call: number) => AppFacts = () => facts
+) {
   const calls = { table: 0, facts: 0, collect: 0, heap: 0, log: [] as string[] };
   const src: MemorySource = {
     source: 'ps rss',
@@ -389,11 +549,15 @@ describe('a reading at rest', () => {
   it('fail a reading taken with the window in the other state than it expects', async () => {
     // With the editor's window: a reading that expects one is taken, one that expects none fails.
     const withEditor = fakeSource(() => welcomeRows, fakeClock());
-    await expect(new MemoryProbe(withEditor.src, fakeClock(), REST).rest('noWindow', { window: false })).rejects.toThrow("memory reading noWindow: the editor's window is open");
+    await expect(new MemoryProbe(withEditor.src, fakeClock(), REST).rest('noWindow', { window: false })).rejects.toThrow(
+      "memory reading noWindow: the editor's window is open"
+    );
     // Without it (the heap has no editor's): the reverse, so a window that closed by mistake never reads as a smaller app.
     const without = fakeSource(() => welcomeRows, fakeClock());
     without.src.heap = async () => ({ main: 31 * MiB });
-    await expect(new MemoryProbe(without.src, fakeClock(), REST).rest('closed')).rejects.toThrow("memory reading closed: the editor's window is not open");
+    await expect(new MemoryProbe(without.src, fakeClock(), REST).rest('closed')).rejects.toThrow(
+      "memory reading closed: the editor's window is not open"
+    );
     const r = await new MemoryProbe(without.src, fakeClock(), REST).rest('noWindow', { window: false });
     expect(r.heap).toEqual({ main: 31 * MiB });
   });
@@ -405,7 +569,16 @@ describe('a reading at rest', () => {
     const r = await probe.rest('welcome');
     expect(calls.log).toEqual(['table@3000', 'table@3500', 'collect×2@3500', 'heap@4500', 'table@4500']);
     expect(r).toMatchObject({ label: 'welcome', kind: 'rest', total: 480 * MiB, count: 4, heap: { main: 31 * MiB, editor: 20 * MiB } });
-    expect(r.how).toEqual({ source: 'ps rss', protocol: MEMORY_PROTOCOL, waitedMs: 4500, settledMs: 500, collected: ['main', 'editor'], gcPasses: 2, postGcMs: 1000, retries: 0 } satisfies RestHow);
+    expect(r.how).toEqual({
+      source: 'ps rss',
+      protocol: MEMORY_PROTOCOL,
+      waitedMs: 4500,
+      settledMs: 500,
+      collected: ['main', 'editor'],
+      gcPasses: 2,
+      postGcMs: 1000,
+      retries: 0
+    } satisfies RestHow);
     expect(Object.keys(r.roles)).toEqual(['editor', 'gpu', 'main', 'network']);
     expect(probe.readings).toEqual([r]);
     expect(probe.seen().map((k) => k.pid)).toEqual([1, 2, 4, 5]);
@@ -432,14 +605,20 @@ describe('a reading at rest', () => {
     src.dom = async () => {
       throw new Error('Target closed');
     };
-    await expect(new MemoryProbe(src, clock, REST).rest('closed')).rejects.toThrow("memory reading closed: the editor's DOM could not be read: Target closed");
+    await expect(new MemoryProbe(src, clock, REST).rest('closed')).rejects.toThrow(
+      "memory reading closed: the editor's DOM could not be read: Target closed"
+    );
   });
 
   it('keep the preview’s renderer as the preview while Chromium keeps it after the project closes', async () => {
     const clock = fakeClock();
     const open = [...welcomeRows, row(3, 1, 170)];
     // The frame is there for the canvas reading; after the close it is gone and its renderer stays on.
-    const { src } = fakeSource(() => open, clock, (t) => (t < 10_000 ? facts : { ...facts, preview: null }));
+    const { src } = fakeSource(
+      () => open,
+      clock,
+      (t) => (t < 10_000 ? facts : { ...facts, preview: null })
+    );
     const probe = new MemoryProbe(src, clock, REST);
     expect((await probe.rest('canvas')).roles.preview).toEqual({ processes: 1, bytes: 170 * MiB });
     clock.t = 20_000;
@@ -447,7 +626,15 @@ describe('a reading at rest', () => {
     expect(closed.processes.map((p) => p.role)).toEqual(['editor', 'gpu', 'main', 'network', 'preview']);
     // A new probe, never told it was the preview, calls it a renderer.
     clock.t = 20_000;
-    const fresh = new MemoryProbe(fakeSource(() => open, clock, () => ({ ...facts, preview: null })).src, clock, REST);
+    const fresh = new MemoryProbe(
+      fakeSource(
+        () => open,
+        clock,
+        () => ({ ...facts, preview: null })
+      ).src,
+      clock,
+      REST
+    );
     expect((await fresh.rest('closed')).roles.renderer).toEqual({ processes: 1, bytes: 170 * MiB });
   });
 
@@ -460,14 +647,21 @@ describe('a reading at rest', () => {
       return [...welcomeRows, { ...row(7, 1, 70), bytes: n === 2 || n === 4 ? NaN : 70 * MiB }];
     }, clock);
     const r = await new MemoryProbe(src, clock, REST).rest('canvas');
-    expect([(r.how as RestHow).retries, r.roles.media, r.processes.every((p) => Number.isFinite(p.bytes))]).toEqual([1, { processes: 1, bytes: 70 * MiB }, true]);
+    expect([(r.how as RestHow).retries, r.roles.media, r.processes.every((p) => Number.isFinite(p.bytes))]).toEqual([
+      1,
+      { processes: 1, bytes: 70 * MiB },
+      true
+    ]);
   });
 
   it('take the sample again when the processes changed during the collection, counting every attempt’s wait', async () => {
     const clock = fakeClock();
     // A media worker starts during the first collection and another during the second, then the set holds.
     let collections = 0;
-    const { src } = fakeSource(() => [...welcomeRows, ...(collections > 0 ? [row(7, 1, 70)] : []), ...(collections > 1 ? [row(8, 1, 60)] : [])], clock);
+    const { src } = fakeSource(
+      () => [...welcomeRows, ...(collections > 0 ? [row(7, 1, 70)] : []), ...(collections > 1 ? [row(8, 1, 60)] : [])],
+      clock
+    );
     const collect = src.collect;
     src.collect = async (n) => (collections++, collect(n));
     const r = await new MemoryProbe(src, clock, REST).rest('canvas');
@@ -515,13 +709,27 @@ describe('a reading at rest', () => {
 
 describe('a control reading', () => {
   /** Another Electron app (an empty window): its own main 21, window 22 and GPU 24, none of them the app's. */
-  const emptyFacts: AppFacts = { main: 21, editor: 22, preview: null, windows: [], processes: [{ pid: 21, type: 'Browser', label: null }, { pid: 22, type: 'Tab', label: null }, { pid: 24, type: 'GPU', label: 'GPU' }] };
+  const emptyFacts: AppFacts = {
+    main: 21,
+    editor: 22,
+    preview: null,
+    windows: [],
+    processes: [
+      { pid: 21, type: 'Browser', label: null },
+      { pid: 22, type: 'Tab', label: null },
+      { pid: 24, type: 'GPU', label: 'GPU' }
+    ]
+  };
   const emptyRows = [row(21, 0, 60, APP), row(22, 21, 30), row(24, 21, 50), ...welcomeRows];
 
   it('read another app as the app is read, keep it with the app’s readings, and give its processes to the caller alone', async () => {
     const clock = fakeClock();
     const app = fakeSource(() => welcomeRows, clock);
-    const other = fakeSource(() => emptyRows, clock, () => emptyFacts);
+    const other = fakeSource(
+      () => emptyRows,
+      clock,
+      () => emptyFacts
+    );
     const probe = new MemoryProbe(app.src, clock, REST);
     const welcome = await probe.rest('welcome');
     const seen: Parameters<MemoryProbe['control']>[2] = [];
@@ -539,7 +747,11 @@ describe('a control reading', () => {
   it('pass on a failure with the processes it saw, record nothing, and stop once the app’s probe is closed', async () => {
     const clock = fakeClock();
     const app = fakeSource(() => welcomeRows, clock);
-    const broken = fakeSource(() => emptyRows, clock, () => emptyFacts);
+    const broken = fakeSource(
+      () => emptyRows,
+      clock,
+      () => emptyFacts
+    );
     broken.src.heap = async () => {
       throw new Error('no heap');
     };
@@ -549,7 +761,11 @@ describe('a control reading', () => {
     expect([probe.readings, seen.map((k) => k.pid)]).toEqual([[], [21, 22, 24]]);
     // Closed while it waits for the other app's heaps: no reading, and no call to that app after.
     let heap: ((h: { main: number; editor: number }) => void) | null = null;
-    const slow = fakeSource(() => emptyRows, clock, () => emptyFacts);
+    const slow = fakeSource(
+      () => emptyRows,
+      clock,
+      () => emptyFacts
+    );
     slow.src.heap = () => new Promise((r) => (heap = r));
     const reading = probe.control('empty', slow.src, []);
     while (!heap) await turn();
@@ -584,7 +800,10 @@ describe('a peak', () => {
   const at = (main: number, dev: number, extra: MemoryRow[] = []) => [row(1, 0, main, APP), row(2, 1, 150), row(6, 1, dev), ...extra];
 
   it('keep the highest total and each role’s highest, which need not come at once, sampled through the work', async () => {
-    const { clock, src, calls, done } = peakSetup([at(190, 400), at(260, 400), at(200, 410), at(200, 520, [row(7, 1, 30), row(8, 1, 40)]), at(195, 430)], 5);
+    const { clock, src, calls, done } = peakSetup(
+      [at(190, 400), at(260, 400), at(200, 410), at(200, 520, [row(7, 1, 30), row(8, 1, 40)]), at(195, 430)],
+      5
+    );
     const probe = new MemoryProbe(src, clock, REST, 200);
     const result = await probe.peak('open', async () => {
       await done;
@@ -598,7 +817,15 @@ describe('a peak', () => {
     expect([r.total / MiB, r.count]).toEqual([940, 5]);
     // Five samples a period apart, and the last one as soon as the work is done.
     expect(calls.table).toBe(6);
-    expect(r.how).toEqual({ source: 'ps rss', protocol: MEMORY_PROTOCOL, periodMs: 200, samples: 6, maxGapMs: 200, durationMs: 800, incomplete: 0 } satisfies PeakHow);
+    expect(r.how).toEqual({
+      source: 'ps rss',
+      protocol: MEMORY_PROTOCOL,
+      periodMs: 200,
+      samples: 6,
+      maxGapMs: 200,
+      durationMs: 800,
+      incomplete: 0
+    } satisfies PeakHow);
   });
 
   it('leave out of the peak a sample in which a process had no figure, and count it', async () => {
@@ -610,7 +837,9 @@ describe('a peak', () => {
     expect([r.roles.main.bytes / MiB, r.total / MiB, (r.how as PeakHow).incomplete]).toEqual([200, 760, 1]);
     // No complete sample at all: no peak, never a zero one.
     const blind = peakSetup([[row(1, 0, 190, APP), unknown]], 3);
-    await expect(new MemoryProbe(blind.src, blind.clock, REST, 200).peak('open', () => blind.done)).rejects.toThrow('none of its 4 samples had every process');
+    await expect(new MemoryProbe(blind.src, blind.clock, REST, 200).peak('open', () => blind.done)).rejects.toThrow(
+      'none of its 4 samples had every process'
+    );
   });
 
   it('ask the app who a process is when one appears, and again for one that appears while it answers', async () => {
@@ -620,7 +849,11 @@ describe('a peak', () => {
     // Only the answers given while each was alive describe it: the worker and the import reader each come and go.
     const describe = (_t: number, call: number): AppFacts => ({
       ...plain,
-      processes: [...plain.processes.filter((p) => p.pid !== 7 && p.pid !== 8), ...(call === 1 ? [{ pid: 7, type: 'Utility', label: 'SiteOrigin media' }] : []), ...(call === 2 ? [{ pid: 12, type: 'Utility', label: 'SiteOrigin import reader' }] : [])]
+      processes: [
+        ...plain.processes.filter((p) => p.pid !== 7 && p.pid !== 8),
+        ...(call === 1 ? [{ pid: 7, type: 'Utility', label: 'SiteOrigin media' }] : []),
+        ...(call === 2 ? [{ pid: 12, type: 'Utility', label: 'SiteOrigin import reader' }] : [])
+      ]
     });
     const { clock, src, done } = peakSetup([at(190, 400), at(190, 400, [media]), at(190, 400, [reader]), at(190, 400)], 5, describe);
     let answering = 0;

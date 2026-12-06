@@ -9,7 +9,14 @@
  */
 import { constants as fsConstants, promises as fs, type BigIntStats } from 'node:fs';
 import { join } from 'node:path';
-import { MAX_CODE_FILE_BYTES, MAX_CODE_FILES, codePathProblem, isAppCodePath, type CodeFileEntry, type CodeFileRefusal } from '@shared/code-workspace';
+import {
+  MAX_CODE_FILE_BYTES,
+  MAX_CODE_FILES,
+  codePathProblem,
+  isAppCodePath,
+  type CodeFileEntry,
+  type CodeFileRefusal
+} from '@shared/code-workspace';
 import { RUNTIME_DIR, SITE_HANDLE, SITE_HANDLE_FILE } from '@generator/index';
 import { atomicWrite, sha, syncDir } from './fsutil';
 import { isPrivateFileName } from './private-files';
@@ -101,7 +108,8 @@ async function checkedFile(dir: string, path: string): Promise<{ ok: true; abs: 
       return refuse('gone', `${path} is no longer in the project.`);
     }
     const last = i === parts.length - 1;
-    if (st.isSymbolicLink()) return refuse('refused', `${path} is reached through a link, so the workspace does not open it. Open it in your own code editor.`);
+    if (st.isSymbolicLink())
+      return refuse('refused', `${path} is reached through a link, so the workspace does not open it. Open it in your own code editor.`);
     if (!last && !st.isDirectory()) return refuse('gone', `${path} is no longer in the project.`);
     if (last) return st.isFile() ? { ok: true, abs: at, st } : refuse('refused', `${path} is not a file the workspace can open.`);
   }
@@ -112,8 +120,10 @@ async function checkedFile(dir: string, path: string): Promise<{ ok: true; abs: 
 function policy(path: unknown, appWrites: AppWrites): Refused | null {
   const problem = codePathProblem(path);
   if (problem) return refuse('refused', problem);
-  if ((path as string).split('/').some(isPrivateFileName)) return refuse('refused', 'That file is named like a credential or key, so the workspace does not open it.');
-  if (appWrites(path as string)) return refuse('claimed', `SiteOrigin Builder writes ${path as string} from your pages, so it can’t be edited here.`);
+  if ((path as string).split('/').some(isPrivateFileName))
+    return refuse('refused', 'That file is named like a credential or key, so the workspace does not open it.');
+  if (appWrites(path as string))
+    return refuse('claimed', `SiteOrigin Builder writes ${path as string} from your pages, so it can’t be edited here.`);
   return null;
 }
 
@@ -130,7 +140,8 @@ async function readChecked(path: string, abs: string, st: BigIntStats): Promise<
   }
   try {
     const now = await handle.stat({ bigint: true });
-    if (!now.isFile() || now.dev !== st.dev || now.ino !== st.ino) return refuse('changed', `${path} changed while it was being read. Try again.`);
+    if (!now.isFile() || now.dev !== st.dev || now.ino !== st.ino)
+      return refuse('changed', `${path} changed while it was being read. Try again.`);
     // One byte more than a file may hold tells a file that grew past it since it was looked at.
     const buf = Buffer.alloc(MAX_CODE_FILE_BYTES + 1);
     let total = 0;
@@ -149,7 +160,8 @@ async function readChecked(path: string, abs: string, st: BigIntStats): Promise<
   }
 }
 
-const tooLarge = (path: string) => refuse('too-large', `${path} is larger than the workspace opens (${MAX_CODE_FILE_BYTES / 1024} KB). Open it in your own code editor.`);
+const tooLarge = (path: string) =>
+  refuse('too-large', `${path} is larger than the workspace opens (${MAX_CODE_FILE_BYTES / 1024} KB). Open it in your own code editor.`);
 
 const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -190,7 +202,11 @@ export async function codeFilePath(dir: string, path: unknown, appWrites: AppWri
 }
 
 /** Read one of the project's own code files for the editor. */
-export async function readCodeFile(dir: string, path: unknown, appWrites: AppWrites): Promise<{ ok: true; path: string; text: string; hash: string } | Refused> {
+export async function readCodeFile(
+  dir: string,
+  path: unknown,
+  appWrites: AppWrites
+): Promise<{ ok: true; path: string; text: string; hash: string } | Refused> {
   const refused = policy(path, appWrites);
   if (refused) return refused;
   const rel = path as string;
@@ -221,7 +237,13 @@ export interface SaveCodeFileOptions {
  * opening, that the app does not write the path, that the same file is there, and that it holds what was read. An
  * outside editor saving at that very moment can still be overtaken: the check and the replacement are two steps.
  */
-export async function saveCodeFile(dir: string, path: unknown, text: unknown, expectedHash: unknown, opts: SaveCodeFileOptions): Promise<{ ok: true; hash: string } | Refused> {
+export async function saveCodeFile(
+  dir: string,
+  path: unknown,
+  text: unknown,
+  expectedHash: unknown,
+  opts: SaveCodeFileOptions
+): Promise<{ ok: true; hash: string } | Refused> {
   if (typeof text !== 'string' || typeof expectedHash !== 'string') return refuse('refused', 'That is not a save the workspace can make.');
   // Saves of one file take turns, so two made from the same read can never both find it as read before either lands.
   return inTurn(dir, [path], () => saveNow(dir, path, text, expectedHash, opts));
@@ -251,7 +273,13 @@ async function inTurn<T>(dir: string, paths: unknown[], fn: () => Promise<T>): P
   }
 }
 
-async function saveNow(dir: string, path: unknown, text: string, expectedHash: string, opts: SaveCodeFileOptions): Promise<{ ok: true; hash: string } | Refused> {
+async function saveNow(
+  dir: string,
+  path: unknown,
+  text: string,
+  expectedHash: string,
+  opts: SaveCodeFileOptions
+): Promise<{ ok: true; hash: string } | Refused> {
   const refused = policy(path, opts.appWrites);
   if (refused) return refused;
   const rel = path as string;
@@ -295,7 +323,6 @@ async function saveNow(dir: string, path: unknown, text: string, expectedHash: s
 }
 
 const changedOnDisk = (path: string) => refuse('changed', `${path} changed on disk since it was opened, so it was not saved.`);
-
 
 /**
  * What a new file starts with: the server hook runs the site's beside its own, a test file has one to fill in (for
@@ -388,13 +415,26 @@ async function folderFor(dir: string, path: string, made: string[]): Promise<{ o
       } catch (e) {
         // Another spelling of the name already there (on a disk that ignores case), or a folder made meanwhile: looked at below.
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') return failed(e);
-        if (!(await fs.readdir(at).catch(() => [] as string[])).includes(part)) return ofName(refuse('refused', `${path} is spelled differently from a folder already in the project. Use the folder’s own spelling.`));
+        if (!(await fs.readdir(at).catch(() => [] as string[])).includes(part))
+          return ofName(
+            refuse('refused', `${path} is spelled differently from a folder already in the project. Use the folder’s own spelling.`)
+          );
       }
     }
     const st = await fs.lstat(next).catch(() => null);
     if (!st) return ofName(refuse('refused', `${path} could not be made: a folder on the way went missing.`));
-    if (st.isSymbolicLink()) return ofName(refuse('refused', `${path} is reached through a link, so the workspace does not make it. Use your own code editor.`));
-    if (!st.isDirectory()) return ofName(refuse('refused', `${path} can’t be made: ${next.slice(dir.length + 1).split(/[\\/]/).join('/')} is a file, not a folder.`));
+    if (st.isSymbolicLink())
+      return ofName(refuse('refused', `${path} is reached through a link, so the workspace does not make it. Use your own code editor.`));
+    if (!st.isDirectory())
+      return ofName(
+        refuse(
+          'refused',
+          `${path} can’t be made: ${next
+            .slice(dir.length + 1)
+            .split(/[\\/]/)
+            .join('/')} is a file, not a folder.`
+        )
+      );
     at = next;
   }
   return { ok: true, abs: at };
@@ -416,7 +456,11 @@ type FileId = { dev: bigint; ino: bigint };
 async function writeNew(abs: string, data: Buffer, mode?: number): Promise<FileId | false> {
   let handle: import('node:fs/promises').FileHandle;
   try {
-    handle = await fs.open(abs, fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0), mode ?? 0o666);
+    handle = await fs.open(
+      abs,
+      fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0),
+      mode ?? 0o666
+    );
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
     throw e;
@@ -470,7 +514,11 @@ export interface LandedFiles {
  * links and spelled as the disk spells them. A write that fails part way takes away what it made, and so does
  * `discard`, each file only while it is still the one written, holding what was written.
  */
-export async function landPackageFiles(dir: string, files: ReadonlyArray<{ path: string; text: string }>, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<({ ok: true } & LandedFiles) | Refused> {
+export async function landPackageFiles(
+  dir: string,
+  files: ReadonlyArray<{ path: string; text: string }>,
+  fence: (write: () => Promise<void>) => Promise<boolean>
+): Promise<({ ok: true } & LandedFiles) | Refused> {
   const mine = () => false;
   const fresh: Array<{ path: string; data: Buffer }> = [];
   for (const f of files) {
@@ -480,7 +528,8 @@ export async function landPackageFiles(dir: string, files: ReadonlyArray<{ path:
     if (found.ok) {
       const read = await readChecked(f.path, found.abs, found.st);
       if (!read.ok) return read;
-      if (editorText(read.bytes) !== f.text.replace(/\r\n?/g, '\n')) return refuse('exists', `${f.path} is already in this project, with other code. Rename or remove it, then import again.`);
+      if (editorText(read.bytes) !== f.text.replace(/\r\n?/g, '\n'))
+        return refuse('exists', `${f.path} is already in this project, with other code. Rename or remove it, then import again.`);
       continue;
     }
     if (found.reason !== 'gone') return found;
@@ -489,7 +538,12 @@ export async function landPackageFiles(dir: string, files: ReadonlyArray<{ path:
   const made: Array<{ abs: string; id: FileId; data: Buffer }> = [];
   const folders: string[] = [];
   // A file saved over since (in place, by another editor) is someone's work now, and stays.
-  const unchanged = async (m: { abs: string; id: FileId; data: Buffer }) => (await stillThere(m.abs, m.id)) && (await fs.readFile(m.abs).then((b) => b.equals(m.data), () => false));
+  const unchanged = async (m: { abs: string; id: FileId; data: Buffer }) =>
+    (await stillThere(m.abs, m.id)) &&
+    (await fs.readFile(m.abs).then(
+      (b) => b.equals(m.data),
+      () => false
+    ));
   const discard = async () => {
     for (const m of made.splice(0).reverse()) if (await unchanged(m)) await fs.rm(m.abs, { force: true }).catch(() => undefined);
     await unmake(folders.splice(0));
@@ -502,7 +556,11 @@ export async function landPackageFiles(dir: string, files: ReadonlyArray<{ path:
         if (!folder.ok) return void (outcome = folder);
         const abs = join(folder.abs, f.path.slice(f.path.lastIndexOf('/') + 1));
         const id = await writeNew(abs, f.data);
-        if (!id) return void (outcome = refuse('exists', `${f.path} was made in this project while the component was being imported. Import it again.`));
+        if (!id)
+          return void (outcome = refuse(
+            'exists',
+            `${f.path} was made in this project while the component was being imported. Import it again.`
+          ));
         made.push({ abs, id, data: f.data });
         await syncDir(folder.abs).catch(() => undefined);
       }
@@ -523,13 +581,20 @@ export async function landPackageFiles(dir: string, files: ReadonlyArray<{ path:
  * as starterText says. Checked again inside the fence, just before anything is made: the opening, and that the app
  * does not write the path.
  */
-export async function createCodeFile(dir: string, path: unknown, opts: CodeChangeOptions): Promise<{ ok: true; path: string; hash: string } | Refused> {
+export async function createCodeFile(
+  dir: string,
+  path: unknown,
+  opts: CodeChangeOptions
+): Promise<{ ok: true; path: string; hash: string } | Refused> {
   return inTurn(dir, [path], async () => {
     const refused = namePolicy(path, opts.appWrites);
     if (refused) return refused;
     const rel = path as string;
     const data = Buffer.from(starterText(rel, opts.ownTestRunner), 'utf8');
-    let outcome: { ok: true; path: string; hash: string } | Refused = refuse('closed', 'The project was closed before this file could be made.');
+    let outcome: { ok: true; path: string; hash: string } | Refused = refuse(
+      'closed',
+      'The project was closed before this file could be made.'
+    );
     const fenced = await opts.fence(async () => {
       if (!opts.open()) return;
       const again = namePolicy(rel, opts.appWrites);
@@ -561,7 +626,12 @@ export async function createCodeFile(dir: string, path: unknown, opts: CodeChang
  * `expectedHash` (what the editor read). `still` asks again, just before the change, that it is the same file holding
  * the same bytes, in an opening still open, and (unless `owned` is false) that it is still the project's own.
  */
-async function readForChange(dir: string, rel: string, expectedHash: string, opts: CodeChangeOptions): Promise<{ ok: true; abs: string; st: BigIntStats; bytes: Buffer; still: (owned?: boolean) => Promise<Refused | null> } | Refused> {
+async function readForChange(
+  dir: string,
+  rel: string,
+  expectedHash: string,
+  opts: CodeChangeOptions
+): Promise<{ ok: true; abs: string; st: BigIntStats; bytes: Buffer; still: (owned?: boolean) => Promise<Refused | null> } | Refused> {
   const found = await checkedFile(dir, rel);
   if (!found.ok) return found;
   const read = await readChecked(rel, found.abs, found.st);
@@ -591,7 +661,13 @@ async function readForChange(dir: string, rel: string, expectedHash: string, opt
  * rename put there; a rename that does not land takes away only the name it made, and only while that still holds it.
  * Refusals about the new name say so (`target`).
  */
-export async function renameCodeFile(dir: string, from: unknown, to: unknown, expectedHash: unknown, opts: CodeChangeOptions): Promise<{ ok: true; path: string } | Refused | RefusedName> {
+export async function renameCodeFile(
+  dir: string,
+  from: unknown,
+  to: unknown,
+  expectedHash: unknown,
+  opts: CodeChangeOptions
+): Promise<{ ok: true; path: string } | Refused | RefusedName> {
   if (typeof expectedHash !== 'string') return refuse('refused', 'That is not a change the workspace can make.');
   return inTurn(dir, [from, to], async () => {
     const refused = policy(from, opts.appWrites) ?? namePolicy(to, opts.appWrites);
@@ -691,7 +767,12 @@ const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', '
  * checked again just before it goes (a file saved over at that very moment goes to the Trash with it, where it can be
  * taken back). A Trash that cannot take it leaves it where it is.
  */
-export async function deleteCodeFile(dir: string, path: unknown, expectedHash: unknown, opts: CodeChangeOptions): Promise<{ ok: true } | Refused> {
+export async function deleteCodeFile(
+  dir: string,
+  path: unknown,
+  expectedHash: unknown,
+  opts: CodeChangeOptions
+): Promise<{ ok: true } | Refused> {
   if (typeof expectedHash !== 'string') return refuse('refused', 'That is not a change the workspace can make.');
   const trash = opts.trash;
   if (!trash) return refuse('refused', 'Files can’t be deleted from here.');

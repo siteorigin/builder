@@ -46,7 +46,11 @@ async function shot(state, check, { themes = ['light'], before } = {}) {
     if (before) await before();
     await win.mouse.move(2, 600);
     await pause(250);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path });
@@ -57,25 +61,32 @@ async function shot(state, check, { themes = ['light'], before } = {}) {
 }
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 const mustApply = async (operations, label) => {
   const r = await apply(operations, label);
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
   await pause(900);
 };
 const scrollTo = (fraction) =>
-  win.evaluate(([s, f]) => {
-    const el = document.querySelector(s);
-    el.scrollTop = (el.scrollHeight - el.clientHeight) * f;
-  }, [scroller, fraction]);
+  win.evaluate(
+    ([s, f]) => {
+      const el = document.querySelector(s);
+      el.scrollTop = (el.scrollHeight - el.clientHeight) * f;
+    },
+    [scroller, fraction]
+  );
 /** Scroll so `sel` sits `offset` pixels below the scroller's top edge. */
 const scrollToEl = (sel, offset = 24) =>
-  win.evaluate(([s, scr, o]) => {
-    const el = document.querySelector(s);
-    if (!el) throw new Error(`nothing matches ${s}`);
-    const box = document.querySelector(scr);
-    box.scrollTop = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-  }, [sel, scroller, offset]);
+  win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      box.scrollTop = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, scroller, offset]
+  );
 const blur = () => win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 
 /** Site settings, at Redirects. */
@@ -108,7 +119,10 @@ async function seed(dir, redirects) {
 
 // ---- A populated business site, with a published post or two ----
 // Only the editor is waited for: Site settings needs no preview, and a busy machine can take minutes to start one.
-const created = await win.evaluate((d) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: d, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+const created = await win.evaluate(
+  (d) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: d, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 if (!created?.ok) throw new Error(`project creation failed: ${created?.message}`);
 await win.waitForSelector('.editor', { timeout: 120000 });
 await pause(2500);
@@ -116,14 +130,33 @@ const first = await snapshot();
 const dir = first.dir;
 const pageId = (title) => {
   const p = Object.values(first.state.pages).find((x) => x.title === title);
-  if (!p) throw new Error(`no page called ${title}; pages: ${Object.values(first.state.pages).map((x) => x.title).join(', ')}`);
+  if (!p)
+    throw new Error(
+      `no page called ${title}; pages: ${Object.values(first.state.pages)
+        .map((x) => x.title)
+        .join(', ')}`
+    );
   return p.id;
 };
 await mustApply(
   [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter opening hours', publishedAt: '2026-11-14', draft: false },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_launch', title: 'Introducing the garden design studio', publishedAt: '2026-10-02', draft: false }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_winter',
+      title: 'Winter opening hours',
+      publishedAt: '2026-11-14',
+      draft: false
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_launch',
+      title: 'Introducing the garden design studio',
+      publishedAt: '2026-10-02',
+      draft: false
+    }
   ],
   'Design capture: posts'
 );
@@ -162,7 +195,10 @@ await seed(dir, POPULATED);
 await openRedirects();
 const healthy = `${card} .so-redirect`;
 await shot('populated', healthy, { themes: ['light', 'dark'], before: () => scrollTo(0) });
-await shot('populated-problems', `${card} .so-redirect.has-error`, { themes: ['light', 'dark'], before: () => scrollToEl(`${card} .so-redirect:is(.has-error, .has-warning)`, 60) });
+await shot('populated-problems', `${card} .so-redirect.has-error`, {
+  themes: ['light', 'dark'],
+  before: () => scrollToEl(`${card} .so-redirect:is(.has-error, .has-warning)`, 60)
+});
 await shot('populated-end', healthy, { before: () => scrollTo(1) });
 
 // ---- Narrowed to the ones that need attention ----
@@ -194,12 +230,17 @@ await pause(400);
 // ---- Changing one: an automatic redirect to a page, and an added one to an address ----
 await win.locator(`${card} [data-from="/get-in-touch/"] .so-redirect-edit`).click();
 await pause(400);
-await shot('edit-page', `${card} [data-from="/get-in-touch/"] .so-redirect-form`, { themes: ['light', 'dark'], before: () => scrollToEl(`${card} [data-from="/get-in-touch/"]`, 120) });
+await shot('edit-page', `${card} [data-from="/get-in-touch/"] .so-redirect-form`, {
+  themes: ['light', 'dark'],
+  before: () => scrollToEl(`${card} [data-from="/get-in-touch/"]`, 120)
+});
 await win.locator(`${card} .so-redirect-form button`, { hasText: 'Cancel' }).click();
 await pause(300);
 await win.locator(`${card} [data-from="/prices/"] .so-redirect-edit`).click();
 await pause(400);
-await shot('edit-problem', `${card} [data-from="/prices/"] .so-redirect-form`, { before: () => scrollToEl(`${card} [data-from="/prices/"]`, 160) });
+await shot('edit-problem', `${card} [data-from="/prices/"] .so-redirect-form`, {
+  before: () => scrollToEl(`${card} [data-from="/prices/"]`, 160)
+});
 await win.locator(`${card} .so-redirect-form button`, { hasText: 'Cancel' }).click();
 await pause(300);
 
@@ -221,8 +262,18 @@ const sections = ['news', 'services', 'projects', 'team', 'events', 'shop'];
 for (let i = 0; i < 84; i++) {
   const s = sections[i % sections.length];
   const auto = i % 5 === 0;
-  const target = i % 3 === 0 ? { pageId: [p1, p2, home][(i / 3) % 3] } : i % 3 === 1 ? { to: ['/about/', '/contact/', '/about/#team'][i % 3 === 1 ? ((i - 1) / 3) % 3 : 0] } : { entryId: i % 2 ? 'en_winter' : 'en_launch' };
-  LONG.push({ from: `/archive/${s}/${2014 + (i % 9)}/item-${String(i + 1).padStart(3, '0')}.html`, ...(auto ? {} : { custom: true }), ...target, ...(i % 11 === 4 ? { temporary: true } : {}) });
+  const target =
+    i % 3 === 0
+      ? { pageId: [p1, p2, home][(i / 3) % 3] }
+      : i % 3 === 1
+        ? { to: ['/about/', '/contact/', '/about/#team'][i % 3 === 1 ? ((i - 1) / 3) % 3 : 0] }
+        : { entryId: i % 2 ? 'en_winter' : 'en_launch' };
+  LONG.push({
+    from: `/archive/${s}/${2014 + (i % 9)}/item-${String(i + 1).padStart(3, '0')}.html`,
+    ...(auto ? {} : { custom: true }),
+    ...target,
+    ...(i % 11 === 4 ? { temporary: true } : {})
+  });
 }
 LONG.splice(37, 0, { from: '/archive/missing/', custom: true, to: '/nowhere-now/' });
 await seed(dir, LONG);

@@ -9,7 +9,19 @@ import { MOVE_PENDING_MS } from './shared';
  * Visible contact text and a link that open different addresses or numbers: both are shown, with one explicit
  * repair that points the link at what visitors see. Nothing shows for a deliberate label ("Call reception").
  */
-export function ContactMismatch({ text, link, onRepair, field, id }: { text: unknown; link: unknown; onRepair: (link: LinkValue, label: string, revision: number | undefined) => void; field?: string; id?: string }) {
+export function ContactMismatch({
+  text,
+  link,
+  onRepair,
+  field,
+  id
+}: {
+  text: unknown;
+  link: unknown;
+  onRepair: (link: LinkValue, label: string, revision: number | undefined) => void;
+  field?: string;
+  id?: string;
+}) {
   // The repair is planned on the project this render shows, and applies only to it.
   const revision = useStore((s) => s.snapshot?.revision);
   const note = useRef<HTMLDivElement>(null);
@@ -23,7 +35,8 @@ export function ContactMismatch({ text, link, onRepair, field, id }: { text: unk
     if (showing || !r) return;
     repaired.current = null;
     const at = document.activeElement;
-    if (field && Date.now() - r.at < MOVE_PENDING_MS && (!at || at === document.body)) r.host?.querySelector<HTMLElement>(`[data-field="${CSS.escape(field)}"] select`)?.focus();
+    if (field && Date.now() - r.at < MOVE_PENDING_MS && (!at || at === document.body))
+      r.host?.querySelector<HTMLElement>(`[data-field="${CSS.escape(field)}"] select`)?.focus();
   }, [showing, field]);
   if (!m) return null;
   const action = m.kind === 'email' ? 'Use displayed email as destination' : 'Use displayed number as destination';

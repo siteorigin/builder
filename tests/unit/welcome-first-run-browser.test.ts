@@ -3,27 +3,26 @@
  * settings first, and Cmd+N opens the New project dialog (⇧⌘N stays the File menu's). The real App and Welcome run in
  * a real browser over a stand-in for the preload with no recent projects.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
-import { build, type Rolldown } from "vite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Imported only so a change to Welcome or its styles reaches this test through the import graph (CI runs the tests a
 // pull request's changes reach). Vitest imports a stylesheet as nothing, so the page reads them from disk below.
-import "../../src/renderer/src/Welcome.css?raw";
-import "../../src/renderer/src/Welcome.tsx?raw";
+import '../../src/renderer/src/Welcome.css?raw';
+import '../../src/renderer/src/Welcome.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
-const SITE = "http://welcome-first-run.test";
-const renderer = (path: string) =>
-  JSON.stringify(resolve("src/renderer/src", path));
+const SITE = 'http://welcome-first-run.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
-  `import { App } from ${renderer("App")};`,
-  "createRoot(document.getElementById('root')).render(h(App));",
-].join("\n");
+  `import { App } from ${renderer('App')};`,
+  "createRoot(document.getElementById('root')).render(h(App));"
+].join('\n');
 
 /** The preload: no recent projects. */
 const BRIDGE = `
@@ -45,62 +44,50 @@ const BRIDGE = `
   );
 `;
 
-const css = [
-  ...["tokens", "reset", "primitives", "layout"].map((n) => `styles/${n}.css`),
-  "Welcome.css",
-]
-  .map((n) => readFileSync(resolve("src/renderer/src", n), "utf8"))
-  .join("\n");
+const css = [...['tokens', 'reset', 'primitives', 'layout'].map((n) => `styles/${n}.css`), 'Welcome.css']
+  .map((n) => readFileSync(resolve('src/renderer/src', n), 'utf8'))
+  .join('\n');
 
 async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
-    logLevel: "silent",
+    logLevel: 'silent',
     resolve: {
       alias: Object.fromEntries(
-        ["shared", "engine", "generator", "pipeline", "catalogue", "agent", "runtime"].map(
-          (n) => [`@${n}`, resolve("src", n)],
-        ),
-      ),
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
     },
-    define: { "process.env.NODE_ENV": '"development"' },
+    define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
-        name: "welcome-first-run",
-        enforce: "pre",
+        name: 'welcome-first-run',
+        enforce: 'pre',
         resolveId: (id, importer) => {
-          if (id === "\0entry") return id;
-          if (importer && /editor-module$/.test(id)) return "\0editor";
-          return id.endsWith(".css") &&
-            importer &&
-            existsSync(resolve(dirname(importer), id))
-            ? "\0empty"
-            : null;
+          if (id === '\0entry') return id;
+          if (importer && /editor-module$/.test(id)) return '\0editor';
+          return id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null;
         },
         load: (id) =>
-          id === "\0entry"
+          id === '\0entry'
             ? ENTRY
-            : id === "\0editor"
-              ? "export const editorModule = () => null; export const loadEditor = () => new Promise(() => {});"
-              : id === "\0empty"
-                ? ""
-                : null,
-      },
+            : id === '\0editor'
+              ? 'export const editorModule = () => null; export const loadEditor = () => new Promise(() => {});'
+              : id === '\0empty'
+                ? ''
+                : null
+      }
     ],
     build: {
       write: false,
       minify: false,
       rolldownOptions: {
-        input: "\0entry",
-        output: { format: "iife", codeSplitting: false },
-      },
-    },
+        input: '\0entry',
+        output: { format: 'iife', codeSplitting: false }
+      }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
-  const chunk = (Array.isArray(out) ? out[0] : out).output.find(
-    (o) => o.type === "chunk",
-  );
-  if (!chunk || chunk.type !== "chunk")
-    throw new Error("The app did not bundle");
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The app did not bundle');
   return chunk.code;
 }
 

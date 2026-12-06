@@ -14,8 +14,19 @@ export function attachableRef(a: AssetRecord | null | undefined): ChatImageRef |
   if (!a || typeof a.id !== 'string' || (a.kind !== 'image' && a.kind !== 'document' && a.kind !== 'font')) return null;
   const name = typeof a.name === 'string' ? a.name.trim() : '';
   if (a.kind === 'image') return { assetId: a.id, name: name || 'Untitled image' };
-  if (a.kind === 'font') return { assetId: a.id, name: name || 'Untitled font', kind: 'font', format: typeof a.font?.family === 'string' ? a.font.family : undefined };
-  return { assetId: a.id, name: name || 'Untitled document', kind: 'document', format: documentTypeLabel(a.mime, typeof a.originalName === 'string' ? a.originalName : a.file) };
+  if (a.kind === 'font')
+    return {
+      assetId: a.id,
+      name: name || 'Untitled font',
+      kind: 'font',
+      format: typeof a.font?.family === 'string' ? a.font.family : undefined
+    };
+  return {
+    assetId: a.id,
+    name: name || 'Untitled document',
+    kind: 'document',
+    format: documentTypeLabel(a.mime, typeof a.originalName === 'string' ? a.originalName : a.file)
+  };
 }
 
 /** Text files are documents in Assets, but a dropped one is never imported as one: it could be anything. */
@@ -76,7 +87,14 @@ export function moveDraft(drafts: ChatDrafts, from: string, to: string): ChatDra
  * Drafts written in a new conversation that was left before anything was sent. Such a conversation is never saved,
  * so these are listed with the earlier conversations, where the draft can be picked up again.
  */
-export function unsentDrafts(drafts: ChatDrafts, savedIds: string[], openId: string | null | undefined, images: ChatImages = {}, files: ChatTextFiles = {}, copies: Record<string, unknown> = {}): Array<{ id: string; text: string; images?: number }> {
+export function unsentDrafts(
+  drafts: ChatDrafts,
+  savedIds: string[],
+  openId: string | null | undefined,
+  images: ChatImages = {},
+  files: ChatTextFiles = {},
+  copies: Record<string, unknown> = {}
+): Array<{ id: string; text: string; images?: number }> {
   const saved = new Set(savedIds);
   // A message with only images, text files or a copied component (#3476) attached so far is a draft too; `images`
   // counts every attachment.
@@ -113,10 +131,18 @@ export function cleanGrants(raw: unknown): Record<string, true> {
  */
 export type RestorePlan = { kind: 'active' } | { kind: 'open'; id: string } | { kind: 'fresh'; from: string };
 
-export function restorePlan(remembered: string | undefined, activeId: string, savedIds: string[], drafts: ChatDrafts, images: ChatImages = {}, files: ChatTextFiles = {}): RestorePlan {
+export function restorePlan(
+  remembered: string | undefined,
+  activeId: string,
+  savedIds: string[],
+  drafts: ChatDrafts,
+  images: ChatImages = {},
+  files: ChatTextFiles = {}
+): RestorePlan {
   if (!remembered || remembered === activeId) return { kind: 'active' };
   if (savedIds.includes(remembered)) return { kind: 'open', id: remembered };
-  if (draftFor(drafts, remembered) || imagesFor(images, remembered).length || textFilesFor(files, remembered).length) return { kind: 'fresh', from: remembered };
+  if (draftFor(drafts, remembered) || imagesFor(images, remembered).length || textFilesFor(files, remembered).length)
+    return { kind: 'fresh', from: remembered };
   return { kind: 'active' };
 }
 
@@ -177,7 +203,11 @@ export function withImages(images: ChatImages, conversationId: string, ids: stri
 }
 
 /** Attach an image to a conversation's unsent message: once, and only while there is room. */
-export function attachImage(images: ChatImages, conversationId: string, assetId: string): { images: ChatImages; outcome: 'added' | 'already' | 'full' } {
+export function attachImage(
+  images: ChatImages,
+  conversationId: string,
+  assetId: string
+): { images: ChatImages; outcome: 'added' | 'already' | 'full' } {
   const ids = imagesFor(images, conversationId);
   if (ids.includes(assetId)) return { images, outcome: 'already' };
   if (ids.length >= MAX_CHAT_IMAGES) return { images, outcome: 'full' };
@@ -188,7 +218,11 @@ export function attachImage(images: ChatImages, conversationId: string, assetId:
  * Attach several images at once (files dropped on the composer, once imported), in the order given: each once, while
  * there is room. Says how many were added, were already attached, and did not fit.
  */
-export function attachImages(images: ChatImages, conversationId: string, assetIds: string[]): { images: ChatImages; added: string[]; already: number; full: number } {
+export function attachImages(
+  images: ChatImages,
+  conversationId: string,
+  assetIds: string[]
+): { images: ChatImages; added: string[]; already: number; full: number } {
   let next = images;
   const added: string[] = [];
   let already = 0;
@@ -249,7 +283,9 @@ export function droppedImagesNote(r: { added: number; already: number; full: num
   const parts = [
     r.added ? `Attached ${plural(r.added, noun, `${noun}s`)} to your message. ${r.added === 1 ? 'It is' : 'They are'} in Assets too.` : '',
     r.already ? `${plural(r.already, `${noun} is`, `${noun}s are`)} already in your message.` : '',
-    r.full ? `${plural(r.full, `${noun} is`, `${noun}s are`)} in Assets but not in your message: a message carries at most ${MAX_CHAT_IMAGES} ${noun === 'image' ? 'images' : 'images, documents and fonts'}.` : ''
+    r.full
+      ? `${plural(r.full, `${noun} is`, `${noun}s are`)} in Assets but not in your message: a message carries at most ${MAX_CHAT_IMAGES} ${noun === 'image' ? 'images' : 'images, documents and fonts'}.`
+      : ''
   ];
   return parts.filter(Boolean).join(' ');
 }
@@ -282,9 +318,22 @@ export function cleanImages(raw: unknown): ChatImages {
  * is cleared unless it has changed since. Text typed, or images attached, while the request was starting stay for the
  * next message, without the ones already sent.
  */
-export function afterSendMessage(drafts: ChatDrafts, images: ChatImages, conversationId: string, text: string, ids: string[]): { drafts: ChatDrafts; images: ChatImages } {
+export function afterSendMessage(
+  drafts: ChatDrafts,
+  images: ChatImages,
+  conversationId: string,
+  text: string,
+  ids: string[]
+): { drafts: ChatDrafts; images: ChatImages } {
   const sent = new Set(ids);
-  return { drafts: afterSend(drafts, conversationId, text), images: withImages(images, conversationId, imagesFor(images, conversationId).filter((id) => !sent.has(id))) };
+  return {
+    drafts: afterSend(drafts, conversationId, text),
+    images: withImages(
+      images,
+      conversationId,
+      imagesFor(images, conversationId).filter((id) => !sent.has(id))
+    )
+  };
 }
 
 /**
@@ -318,7 +367,11 @@ export const draftTextBytes = (files: ChatTextFiles): number => Object.values(fi
  * Attach text files, as read, to a conversation's unsent message, in the order given: each once, while the message
  * and the project's unsent messages have room. Says which were added, and why each other one was not.
  */
-export function attachTextFiles(files: ChatTextFiles, conversationId: string, read: ReadonlyArray<{ name: string; text: string }>): { files: ChatTextFiles; added: ChatTextFile[]; notes: string[] } {
+export function attachTextFiles(
+  files: ChatTextFiles,
+  conversationId: string,
+  read: ReadonlyArray<{ name: string; text: string }>
+): { files: ChatTextFiles; added: ChatTextFile[]; notes: string[] } {
   const held = [...textFilesFor(files, conversationId)];
   const elsewhere = draftTextBytes(files) - filesBytes(held);
   const added: ChatTextFile[] = [];
@@ -346,7 +399,11 @@ export function moveTextFiles(files: ChatTextFiles, from: string, to: string): C
 /** Clear a sent message's text files from its conversation: those it carried went with it; any attached since stay. */
 export function afterSendTextFiles(files: ChatTextFiles, conversationId: string, sentIds: readonly string[]): ChatTextFiles {
   const sent = new Set(sentIds);
-  return withTextFiles(files, conversationId, textFilesFor(files, conversationId).filter((f) => !sent.has(f.id)));
+  return withTextFiles(
+    files,
+    conversationId,
+    textFilesFor(files, conversationId).filter((f) => !sent.has(f.id))
+  );
 }
 
 /** Text files read from a workspace file: whole, readable ones with distinct IDs, at most a message's worth, keyed by a conversation ID. */

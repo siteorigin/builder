@@ -5,7 +5,18 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { CartLineView, CartView } from '@shared/shopify/cart';
-import { countryLanguages, lineName, marketCartChanges, marketCookie, marketFromCookies, marketText, marketWithin, offersMarkets, parseMarketText, sameMarket } from '@shared/shopify/market';
+import {
+  countryLanguages,
+  lineName,
+  marketCartChanges,
+  marketCookie,
+  marketFromCookies,
+  marketText,
+  marketWithin,
+  offersMarkets,
+  parseMarketText,
+  sameMarket
+} from '@shared/shopify/market';
 import type { CountryInfo, LanguageInfo, Localization } from '@shared/shopify/operations';
 import mockLocalization from './fixtures/shopify/localization.json';
 
@@ -29,7 +40,22 @@ describe('a market as the website keeps it', () => {
   it('is one word, read back only when Shopify knows its country and language', () => {
     expect(marketText({ country: 'CA', language: 'FR' })).toBe('CA-FR');
     expect(parseMarketText('BR-PT_BR')).toEqual({ country: 'BR', language: 'PT_BR' });
-    for (const wrong of ['', 'CA', '-FR', 'CA-', 'ca-fr', 'XX-EN', 'CA-XX', 'CA-FR-EN', 'CA-FR; Path=/', 42, null, undefined, 'C'.repeat(40)]) expect(parseMarketText(wrong), String(wrong)).toBeNull();
+    for (const wrong of [
+      '',
+      'CA',
+      '-FR',
+      'CA-',
+      'ca-fr',
+      'XX-EN',
+      'CA-XX',
+      'CA-FR-EN',
+      'CA-FR; Path=/',
+      42,
+      null,
+      undefined,
+      'C'.repeat(40)
+    ])
+      expect(parseMarketText(wrong), String(wrong)).toBeNull();
   });
 
   it('is read from a cookie by its name alone, and never from another cookie', () => {
@@ -67,15 +93,24 @@ describe('the markets a store offers', () => {
     // Canada in German: French is the merchant's first language there.
     expect(marketWithin(STORE, { country: 'CA', language: 'DE' })).toEqual({ country: 'CA', language: 'FR' });
     // The site's own language comes before it.
-    expect(marketWithin(STORE, { country: 'CA', language: 'DE' }, { country: 'US', language: 'EN' })).toEqual({ country: 'CA', language: 'EN' });
+    expect(marketWithin(STORE, { country: 'CA', language: 'DE' }, { country: 'US', language: 'EN' })).toEqual({
+      country: 'CA',
+      language: 'EN'
+    });
     // A country without a default named: its first.
     expect(marketWithin(STORE, { country: 'BR', language: 'EN' })).toEqual({ country: 'BR', language: 'PT_BR' });
   });
 
   it('moves a buyer from a country the store no longer sells in to the site’s own market, else the store’s', () => {
     // The buyer's language comes with them where the site's country is sold in it; the site's own language otherwise.
-    expect(marketWithin(STORE, { country: 'GB', language: 'EN' }, { country: 'CA', language: 'FR' })).toEqual({ country: 'CA', language: 'EN' });
-    expect(marketWithin(STORE, { country: 'GB', language: 'DE' }, { country: 'CA', language: 'FR' })).toEqual({ country: 'CA', language: 'FR' });
+    expect(marketWithin(STORE, { country: 'GB', language: 'EN' }, { country: 'CA', language: 'FR' })).toEqual({
+      country: 'CA',
+      language: 'EN'
+    });
+    expect(marketWithin(STORE, { country: 'GB', language: 'DE' }, { country: 'CA', language: 'FR' })).toEqual({
+      country: 'CA',
+      language: 'FR'
+    });
     expect(marketWithin(STORE, { country: 'GB', language: 'EN' })).toEqual({ country: 'US', language: 'EN' });
     expect(marketWithin(STORE, null)).toEqual({ country: 'US', language: 'EN' });
   });
@@ -135,18 +170,43 @@ describe('what moving a cart did to it', () => {
   });
 
   it('names the lines that cannot be bought now, or that Shopify took out of a cart read whole', () => {
-    const before = cart([line('l1', V1, money('25.0')), line('l2', V2, money('10.5')), line('l3', V3, money('3.25'), { availableForSale: false })]);
-    const after = cart([line('l1', V1, money('25.0'), { availableForSale: false }), line('l3', V3, money('3.25'), { availableForSale: false })]);
-    expect(marketCartChanges(before, after)).toEqual({ currency: null, unavailable: ['Candle (1001)', 'Candle (1002)'], repriced: [], zeroed: [] });
+    const before = cart([
+      line('l1', V1, money('25.0')),
+      line('l2', V2, money('10.5')),
+      line('l3', V3, money('3.25'), { availableForSale: false })
+    ]);
+    const after = cart([
+      line('l1', V1, money('25.0'), { availableForSale: false }),
+      line('l3', V3, money('3.25'), { availableForSale: false })
+    ]);
+    expect(marketCartChanges(before, after)).toEqual({
+      currency: null,
+      unavailable: ['Candle (1001)', 'Candle (1002)'],
+      repriced: [],
+      zeroed: []
+    });
     // A line missing from a cart not wholly read says nothing.
     expect(marketCartChanges(before, { ...after, complete: false }).unavailable).toEqual(['Candle (1001)']);
   });
 
   it('names a line Shopify kept with none of it left (#3556), and gives its ID now, still for sale or not', () => {
-    const before = cart([line('l1', V1, money('25.0')), line('l2', V2, money('10.5')), line('l3', V3, money('3.25'), { quantity: 0, total: money('0.00') })]);
-    const after = cart([line('l1', V1, money('25.0'), { quantity: 0, total: money('0.00') }), line('n2', V2, money('11.0'), { quantity: 0, total: money('0.00'), availableForSale: false }), line('l3', V3, money('3.25'), { quantity: 0, total: money('0.00') })]);
+    const before = cart([
+      line('l1', V1, money('25.0')),
+      line('l2', V2, money('10.5')),
+      line('l3', V3, money('3.25'), { quantity: 0, total: money('0.00') })
+    ]);
+    const after = cart([
+      line('l1', V1, money('25.0'), { quantity: 0, total: money('0.00') }),
+      line('n2', V2, money('11.0'), { quantity: 0, total: money('0.00'), availableForSale: false }),
+      line('l3', V3, money('3.25'), { quantity: 0, total: money('0.00') })
+    ]);
     // l3 had none before the move either: the move did nothing to it. l2 is followed by its variant, and not called repriced.
-    expect(marketCartChanges(before, after)).toEqual({ currency: null, unavailable: ['Candle (1001)', 'Candle (1002)'], repriced: [], zeroed: ['l1', 'n2'] });
+    expect(marketCartChanges(before, after)).toEqual({
+      currency: null,
+      unavailable: ['Candle (1001)', 'Candle (1002)'],
+      repriced: [],
+      zeroed: ['l1', 'n2']
+    });
   });
 
   it('names a line whose price for one changed in the same currency, whatever its quantity or the decimals', () => {
@@ -154,7 +214,12 @@ describe('what moving a cart did to it', () => {
     const after = cart([line('l1', V1, money('25.00'), { quantity: 3, total: money('75.00') }), line('l2', V2, money('11.00'))]);
     expect(marketCartChanges(before, after)).toEqual({ currency: null, unavailable: [], repriced: ['Candle (1002)'], zeroed: [] });
     // The same price for one is no change, wherever it goes.
-    expect(marketCartChanges(before, cart([line('l1', V1, money('25.00')), line('l2', V2, money('10.50'))]))).toEqual({ currency: null, unavailable: [], repriced: [], zeroed: [] });
+    expect(marketCartChanges(before, cart([line('l1', V1, money('25.00')), line('l2', V2, money('10.50'))]))).toEqual({
+      currency: null,
+      unavailable: [],
+      repriced: [],
+      zeroed: []
+    });
   });
 
   it('follows a line Shopify gave a new ID by its variant, when only one line holds it', () => {
@@ -169,10 +234,20 @@ describe('what moving a cart did to it', () => {
     const before = cart([line('l1', V1, money('10.0'))]);
     const after = cart([line('l2', V1, money('15.0'))], 'USD', false);
     expect(marketCartChanges(before, after)).toEqual({ currency: null, unavailable: [], repriced: [], zeroed: [] });
-    expect(marketCartChanges(before, { ...after, complete: true })).toEqual({ currency: null, unavailable: [], repriced: ['Candle (1001)'], zeroed: [] });
+    expect(marketCartChanges(before, { ...after, complete: true })).toEqual({
+      currency: null,
+      unavailable: [],
+      repriced: ['Candle (1001)'],
+      zeroed: []
+    });
     // Two lines of one variant, one kept by its ID with a new price.
     const two = cart([line('l1', V1, money('10.0')), line('l2', V1, money('10.0'))]);
-    expect(marketCartChanges(two, cart([line('l1', V1, money('12.0')), line('l2', V1, money('10.0'))]))).toEqual({ currency: null, unavailable: [], repriced: ['Candle (1001)'], zeroed: [] });
+    expect(marketCartChanges(two, cart([line('l1', V1, money('12.0')), line('l2', V1, money('10.0'))]))).toEqual({
+      currency: null,
+      unavailable: [],
+      repriced: ['Candle (1001)'],
+      zeroed: []
+    });
   });
 
   it('names a line by its product and its variant, when it has one', () => {

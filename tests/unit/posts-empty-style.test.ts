@@ -7,7 +7,9 @@ describe('Posts empty state styles', () => {
   it('wraps its add button’s words inside the button, and leaves the icon inside that button alone', () => {
     // The empty state is its words and its buttons, with no icon of its own: nothing restyles the button's own icon.
     expect(css).toMatch(/^\s*\.posts-empty p \{[^}]*margin: 0 0 2px;[^}]*overflow-wrap: anywhere;[^}]*\}$/m);
-    expect(css).toMatch(/^\s*:is\(\.posts-empty, \.posts-none\) \.btn \{[^}]*max-width: 100%;[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;[^}]*\}$/m);
+    expect(css).toMatch(
+      /^\s*:is\(\.posts-empty, \.posts-none\) \.btn \{[^}]*max-width: 100%;[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;[^}]*\}$/m
+    );
     expect(css).not.toMatch(/\.posts-empty[^{,]*\bsvg\b/);
   });
 });
@@ -38,7 +40,6 @@ describe('the collection settings dialog’s lists (#895)', () => {
     expect(dialog).not.toContain('{t.id}</code>');
   });
 });
-
 
 describe('the Blog header-menu checkbox in the Add a collection starters (#1314)', () => {
   const src = readFileSync('src/renderer/src/panels/AddCollection.tsx', 'utf8');

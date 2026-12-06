@@ -11,9 +11,27 @@
  */
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { iconTokenPlaces, iconTokens } from './image-uses';
-import type { AssetRecord, ComponentDefinition, GraphNode, OwnerRef, ProjectState, TextStyleValue, TokenDef, TokenGroup, TokenValue } from '@shared/types';
+import type {
+  AssetRecord,
+  ComponentDefinition,
+  GraphNode,
+  OwnerRef,
+  ProjectState,
+  TextStyleValue,
+  TokenDef,
+  TokenGroup,
+  TokenValue
+} from '@shared/types';
 import { COMPONENT_CATEGORIES } from '@shared/types';
-import { COMPONENT_PACKAGE_FORMAT, COMPONENT_PACKAGE_VERSION, MAX_PACKAGE_DEFINITIONS, MAX_PACKAGE_FONTS, PACKAGE_IMAGE_MIMES, type ComponentPackage, type PackageToken } from '@shared/component-package';
+import {
+  COMPONENT_PACKAGE_FORMAT,
+  COMPONENT_PACKAGE_VERSION,
+  MAX_PACKAGE_DEFINITIONS,
+  MAX_PACKAGE_FONTS,
+  PACKAGE_IMAGE_MIMES,
+  type ComponentPackage,
+  type PackageToken
+} from '@shared/component-package';
 import { definitionHash } from '@shared/definition-hash';
 import { sha256Hex } from '@shared/sha256';
 import { linkOf, tokenVar, validateStyleValue } from '@shared/styles';
@@ -56,7 +74,8 @@ const VAR_NAME = /--so-[A-Za-z0-9-]+/g;
 
 /** Site styles by the CSS variable the generator names them with. */
 type VarIndex = ReadonlyMap<string, { id: string; group: TokenGroup }>;
-const varIndex = (tokens: ReadonlyArray<{ id: string; group: TokenGroup }>): VarIndex => new Map(tokens.map((t) => [tokenVar(t.id), { id: t.id, group: t.group }]));
+const varIndex = (tokens: ReadonlyArray<{ id: string; group: TokenGroup }>): VarIndex =>
+  new Map(tokens.map((t) => [tokenVar(t.id), { id: t.id, group: t.group }]));
 
 /**
  * The site style a CSS variable is for, and the metric suffix after its name. The generator writes a text style as
@@ -144,7 +163,15 @@ const TEXT_LINK_KEYS = new Set([...ENTRY_LINK_KEYS, 'term']);
 // A link's rel is a list, and its count a set of settings: an object whose rel or count is anything else is no link (a
 // property of the author's own).
 const isSiteLink = (v: unknown, inText = false): boolean =>
-  isRecord(v) && SITE_LINKS.has(v.type as string) && typeof v.target === 'string' && (v.rel === undefined || Array.isArray(v.rel)) && (v.count === undefined || isRecord(v.count)) && (v.term === undefined || (isRecord(v.term) && typeof v.term.taxonomy === 'string' && typeof v.term.id === 'string')) && Object.keys(v).every((k) => (inText ? TEXT_LINK_KEYS : v.type === 'entry' ? ENTRY_LINK_KEYS : v.type === 'collection' ? COLLECTION_LINK_KEYS : LINK_KEYS).has(k));
+  isRecord(v) &&
+  SITE_LINKS.has(v.type as string) &&
+  typeof v.target === 'string' &&
+  (v.rel === undefined || Array.isArray(v.rel)) &&
+  (v.count === undefined || isRecord(v.count)) &&
+  (v.term === undefined || (isRecord(v.term) && typeof v.term.taxonomy === 'string' && typeof v.term.id === 'string')) &&
+  Object.keys(v).every((k) =>
+    (inText ? TEXT_LINK_KEYS : v.type === 'entry' ? ENTRY_LINK_KEYS : v.type === 'collection' ? COLLECTION_LINK_KEYS : LINK_KEYS).has(k)
+  );
 
 /**
  * Links to this site's own pages, collection entries and documents, which another project does not have. `drop` takes
@@ -177,7 +204,11 @@ const IMPORT_SPEC = /(?<![.$\w])(from|import)((?:\s|\(|\/\*(?:[^*]|\*(?!\/))*\*\
 /** The project file an import specifier in the file `fromFile` names, or null for a package import. */
 function resolveImport(spec: string, fromFile: string): string | null {
   const fromDir = fromFile.split('/').slice(0, -1).join('/');
-  return spec.startsWith('#lib/') ? normalizePath(`src/lib/${spec.slice(5)}`) : spec.startsWith('./') || spec.startsWith('../') ? normalizePath(`${fromDir}/${spec}`) : null;
+  return spec.startsWith('#lib/')
+    ? normalizePath(`src/lib/${spec.slice(5)}`)
+    : spec.startsWith('./') || spec.startsWith('../')
+      ? normalizePath(`${fromDir}/${spec}`)
+      : null;
 }
 
 /** Every import specifier a module's text names, in order: static, re-exported and fixed dynamic imports (#2233). */
@@ -200,7 +231,8 @@ function importedFiles(source: string, fromFile: string): string[] {
 // ---------------------------------------------------------------------------
 
 /** The CSS text a site style's value holds: the value itself, or a text style's metrics. */
-const cssStrings = (v: unknown): string[] => (typeof v === 'string' ? [v] : isRecord(v) ? Object.values(v).filter((x): x is string => typeof x === 'string') : []);
+const cssStrings = (v: unknown): string[] =>
+  typeof v === 'string' ? [v] : isRecord(v) ? Object.values(v).filter((x): x is string => typeof x === 'string') : [];
 
 /** A definition in the project, or one of its theme's that a theme component it has would install. */
 function findDefinition(state: ProjectState, id: string): ComponentDefinition | undefined {
@@ -222,10 +254,13 @@ export function packageClosure(state: ProjectState, rootId: string): ComponentDe
     if (out.size > MAX_PACKAGE_DEFINITIONS) fail(`It uses more than ${MAX_PACKAGE_DEFINITIONS} components, more than one package carries.`);
     const needs = new Set([...(def.kind === 'managed' ? directDependencies(def) : []), ...(def.dependencies ?? [])]);
     // A component a slot names by its own ID goes with it, so the slot takes something where it lands.
-    for (const decl of Object.values(def.slots ?? {})) for (const named of Array.isArray(decl?.componentIds) ? decl.componentIds : []) if (Object.hasOwn(state.components, named)) needs.add(named);
+    for (const decl of Object.values(def.slots ?? {}))
+      for (const named of Array.isArray(decl?.componentIds) ? decl.componentIds : [])
+        if (Object.hasOwn(state.components, named)) needs.add(named);
     if (def.kind === 'code') {
       const files = new Set(importedFiles(def.source ?? '', defFile(def)));
-      for (const other of Object.values(state.components)) if (other.id !== def.id && (codeImports(state, def, other.id) || files.has(defFile(other)))) needs.add(other.id);
+      for (const other of Object.values(state.components))
+        if (other.id !== def.id && (codeImports(state, def, other.id) || files.has(defFile(other)))) needs.add(other.id);
     }
     for (const dep of needs) {
       if (!findDefinition(state, dep)) fail(`${quoted(def.name)} uses a component that is no longer in this project ("${dep}").`);
@@ -247,7 +282,9 @@ function resolvedValue(tokens: readonly TokenDef[], t: TokenDef): string | TextS
       seen.add(cur.id);
       cur = tokens.find((x) => x.id === link);
     }
-    fail(`The site style ${quoted(start.label)} follows a style that does not exist, or follows itself in a loop. Give it a value of its own first.`);
+    fail(
+      `The site style ${quoted(start.label)} follows a style that does not exist, or follows itself in a loop. Give it a value of its own first.`
+    );
   };
   const v = follow(t);
   if (isRecord(v) && 'family' in v) {
@@ -274,7 +311,11 @@ function fontNames(families: readonly string[]): string {
  * The fonts a package's components use that `state` doesn't have (#1418): the families of the source project's own
  * fonts, which stay with it, that are neither among this project's fonts nor its theme's. Case is ignored, as in CSS.
  */
-export function missingPackageFonts(state: ProjectState, pkg: Pick<ComponentPackage, 'fonts'>, missingFiles: ReadonlySet<string> = new Set()): string[] {
+export function missingPackageFonts(
+  state: ProjectState,
+  pkg: Pick<ComponentPackage, 'fonts'>,
+  missingFiles: ReadonlySet<string> = new Set()
+): string[] {
   const key = (f: string) => f.toLowerCase();
   // A family of the project's own counts only while one of its files is still in the project folder.
   const own = projectFontFamilies(state).filter((f) => f.faces.some((a) => !missingFiles.has(a.id)));
@@ -286,7 +327,12 @@ export function missingPackageFonts(state: ProjectState, pkg: Pick<ComponentPack
  * What an import tells the author about the fonts the package's components use that the project doesn't have.
  * `missingFiles` are the IDs of the project's fonts whose files are gone.
  */
-export function missingFontNote(state: ProjectState, pkg: ComponentPackage, name: string, missingFiles?: ReadonlySet<string>): string | undefined {
+export function missingFontNote(
+  state: ProjectState,
+  pkg: ComponentPackage,
+  name: string,
+  missingFiles?: ReadonlySet<string>
+): string | undefined {
   const missing = missingPackageFonts(state, pkg, missingFiles);
   if (!missing.length) return undefined;
   const one = missing.length === 1;
@@ -319,20 +365,29 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     // A design's own file converted to code names the classes the design's ID makes, which take new names where the
     // package lands: its styles would not follow it.
     if (def.kind === 'code' && def.generatedFrom)
-      fail(`${quoted(def.name)} is a design's file edited outside SiteOrigin Builder, which still relies on that design's styles. Convert the design to code from the Inspector, then export that.`);
+      fail(
+        `${quoted(def.name)} is a design's file edited outside SiteOrigin Builder, which still relies on that design's styles. Convert the design to code from the Inspector, then export that.`
+      );
     // Code converted by an early version still leans on the original design's stylesheet, which a package can't carry.
     const from = def.provenance?.forkedFrom;
     if (def.kind === 'code' && from && def.source?.includes(`so-${defKey(from)}__`))
-      fail(`${quoted(def.name)} was converted to code by an earlier version and still relies on the original design's styles. Convert the design to code again, then export that.`);
+      fail(
+        `${quoted(def.name)} was converted to code by an earlier version and still relies on the original design's styles. Convert the design to code again, then export that.`
+      );
   }
   // Code that writes a library file's address shows a file the other site won't have, wherever it lands: a cropped
   // picture's source (#1932) too.
   const files = Object.values(state.assets.assets).flatMap((a) =>
-    [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : []), a?.edit?.source?.file].flatMap((f) => (typeof f === 'string' && f.startsWith('static/') ? [{ name: a.name, url: f.slice('static'.length) }] : []))
+    [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : []), a?.edit?.source?.file].flatMap((f) =>
+      typeof f === 'string' && f.startsWith('static/') ? [{ name: a.name, url: f.slice('static'.length) }] : []
+    )
   );
   for (const def of defs) {
     const hit = !fingerprint && def.kind === 'code' && files.find((f) => def.source?.includes(f.url));
-    if (hit) fail(`The code of ${quoted(def.name)} shows ${quoted(hit.name)} from this site's library by its address, which a package can't carry. Give the component an image property for it instead.`);
+    if (hit)
+      fail(
+        `The code of ${quoted(def.name)} shows ${quoted(hit.name)} from this site's library by its address, which a package can't carry. Give the component an image property for it instead.`
+      );
   }
   const notes: string[] = [];
   // A required link left with nowhere to go would make a package that no site can take; a problem the definitions
@@ -340,17 +395,28 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
   const had = new Set(definitionRequiredProblems(state, defs).map((p) => p.key));
   const links = fingerprint?.keepLinks ? 0 : defs.reduce((n, d) => n + siteLinks(d, true), 0);
   const emptied = links ? definitionRequiredProblems(state, defs).find((p) => !had.has(p.key)) : undefined;
-  if (emptied) fail(`${emptied.message} It goes to this site's own page or document, which a package can't carry. Give it a web address first, or make it optional.`);
-  if (links) notes.push(`${links === 1 ? 'A link' : `${links} links`} to this site's pages or documents ${links === 1 ? 'was' : 'were'} left out, as another site doesn't have them.`);
+  if (emptied)
+    fail(
+      `${emptied.message} It goes to this site's own page or document, which a package can't carry. Give it a web address first, or make it optional.`
+    );
+  if (links)
+    notes.push(
+      `${links === 1 ? 'A link' : `${links} links`} to this site's pages or documents ${links === 1 ? 'was' : 'were'} left out, as another site doesn't have them.`
+    );
   // Images: every one shown must be a picture still in the library.
   const images = new Map<string, AssetRecord>();
   for (const def of defs)
     mapAssetRefs(def, (id, asIcon) => {
       const a = own(state.assets.assets, id);
       if (!a) fail(`${quoted(def.name)} shows an image that is no longer in the library. Choose another image for it first.`);
-      if (asIcon && !isSvgIconAsset(a)) fail(`${quoted(def.name)} shows ${quoted(a.name)} as an icon, and it is not an SVG. Choose an SVG or a bundled icon for it first.`);
-      if (a.kind === 'video') fail(`${quoted(def.name)} plays ${quoted(a.name)} from this site's library, which a package can't carry. Give it the video's web address instead, or no video.`);
-      if (a.kind !== 'image' || !(PACKAGE_IMAGE_MIMES as readonly string[]).includes(a.mime)) fail(`${quoted(def.name)} uses ${quoted(a.name)}, which is not a picture a package can carry.`);
+      if (asIcon && !isSvgIconAsset(a))
+        fail(`${quoted(def.name)} shows ${quoted(a.name)} as an icon, and it is not an SVG. Choose an SVG or a bundled icon for it first.`);
+      if (a.kind === 'video')
+        fail(
+          `${quoted(def.name)} plays ${quoted(a.name)} from this site's library, which a package can't carry. Give it the video's web address instead, or no video.`
+        );
+      if (a.kind !== 'image' || !(PACKAGE_IMAGE_MIMES as readonly string[]).includes(a.mime))
+        fail(`${quoted(def.name)} uses ${quoted(a.name)}, which is not a picture a package can carry.`);
       images.set(id, a);
       return id;
     });
@@ -379,7 +445,9 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
   while (wanted.length) {
     const { id, by } = wanted.shift()!;
     if (carried.has(id)) continue;
-    const t = tokens.find((x) => x.id === id) ?? fail(`${quoted(by)} uses the site style "${id}", which this project no longer has. Choose another style for it first.`);
+    const t =
+      tokens.find((x) => x.id === id) ??
+      fail(`${quoted(by)} uses the site style "${id}", which this project no longer has. Choose another style for it first.`);
     const resolved = resolvedValue(tokens, t);
     const dark = darkOf(t, resolved);
     carried.set(id, {
@@ -405,16 +473,34 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
   }
   // The project's own fonts the components use stay behind (#1418): the package names them, so the project importing it
   // can say which it lacks, and the author is told to send the font files too.
-  const stacks = [...carried.values()].flatMap((t) => (t.group === 'font' && typeof t.resolved === 'string' ? [t.resolved] : t.group === 'text' && isRecord(t.resolved) && typeof t.resolved.family === 'string' ? [t.resolved.family] : []));
+  const stacks = [...carried.values()].flatMap((t) =>
+    t.group === 'font' && typeof t.resolved === 'string'
+      ? [t.resolved]
+      : t.group === 'text' && isRecord(t.resolved) && typeof t.resolved.family === 'string'
+        ? [t.resolved.family]
+        : []
+  );
   // A stack led by a family the project has no file for (a component imported without its font, say) needs it too:
   // only the family meant to show, which is the one a project taking the package checks. The project's own come first.
-  const strays = [...fontStacksIn(defs), ...stacks].flatMap((stack) => fontFamilies(stack).slice(0, 1)).filter((f) => FONT_FAMILY_RE.test(f) && !siteHasFamily(state, f));
+  const strays = [...fontStacksIn(defs), ...stacks]
+    .flatMap((stack) => fontFamilies(stack).slice(0, 1))
+    .filter((f) => FONT_FAMILY_RE.test(f) && !siteHasFamily(state, f));
   const seen = new Set<string>();
-  const fonts = [...familiesUsedBy(projectFontFamilies(state).map((f) => f.family), defs, stacks), ...strays]
+  const fonts = [
+    ...familiesUsedBy(
+      projectFontFamilies(state).map((f) => f.family),
+      defs,
+      stacks
+    ),
+    ...strays
+  ]
     .filter((f) => !seen.has(f.toLowerCase()) && !!seen.add(f.toLowerCase()))
     .slice(0, MAX_PACKAGE_FONTS)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  if (fonts.length) notes.push(`${fontNames(fonts)} ${fonts.length === 1 ? 'stays' : 'stay'} with this project. Send the font ${fonts.length === 1 ? 'file' : 'files'} too, to add in Assets → Fonts wherever it is imported.`);
+  if (fonts.length)
+    notes.push(
+      `${fontNames(fonts)} ${fonts.length === 1 ? 'stays' : 'stay'} with this project. Send the font ${fonts.length === 1 ? 'file' : 'files'} too, to add in Assets → Fonts wherever it is imported.`
+    );
   const pkg: ComponentPackage = {
     format: COMPONENT_PACKAGE_FORMAT,
     version: COMPONENT_PACKAGE_VERSION,
@@ -462,9 +548,11 @@ export function collectionsRead(state: ProjectState, defs: readonly ComponentDef
   feed(byId.get(rootId), {}, byId.get(rootId)?.name ?? '');
   for (const def of defs) {
     // Code converted from a design keeps its feeds' reads in its source, each naming what its placement chose.
-    if (typeof def.source === 'string') for (const { query } of codeEntryQueries(def.source)) named(query.collection || undefined, def.name);
+    if (typeof def.source === 'string')
+      for (const { query } of codeEntryQueries(def.source)) named(query.collection || undefined, def.name);
     for (const n of Object.values(def.tree?.nodes ?? {})) {
-      if (n?.kind === 'repeat' && isRecord(n.list) && Object.hasOwn(n.list, '$query')) add((n.list as { $query: unknown }).$query, def.name);
+      if (n?.kind === 'repeat' && isRecord(n.list) && Object.hasOwn(n.list, '$query'))
+        add((n.list as { $query: unknown }).$query, def.name);
       if (n?.kind !== 'instance') continue;
       feed(byId.get(n.definitionId), isRecord(n.props) ? n.props : {}, def.name);
       for (const c of Object.values(n.listSources ?? {})) add(c?.query, def.name);
@@ -524,7 +612,11 @@ const TEXT_KEYS = ['family', 'size', 'lineHeight', 'weight', 'tracking', 'transf
 const SAFE_NODE_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
 
 function pascal(name: string): string {
-  const words = name.replace(/[^a-zA-Z0-9]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const words = name
+    .replace(/[^a-zA-Z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   const out = words.map((w) => w[0].toUpperCase() + w.slice(1)).join('');
   return /^[A-Za-z]/.test(out) ? out : `Component${out}`;
 }
@@ -557,7 +649,13 @@ function relativeSpec(fromDir: string, to: string): string {
  * variants, part styles and shown parts keep reaching converted code. Every other import is left as it is: the save
  * checks refuse one that names a component the package didn't bring.
  */
-function relinkSource(source: string, fromFile: string, toFile: string, moved: ReadonlyMap<string, string>, keys: ReadonlyMap<string, string>): string {
+function relinkSource(
+  source: string,
+  fromFile: string,
+  toFile: string,
+  moved: ReadonlyMap<string, string>,
+  keys: ReadonlyMap<string, string>
+): string {
   const toDir = toFile.split('/').slice(0, -1).join('/');
   let out = source.replace(IMPORT_SPEC, (m, lead: string, gap: string, q: string, spec: string) => {
     const at = resolveImport(spec, fromFile);
@@ -567,7 +665,9 @@ function relinkSource(source: string, fromFile: string, toFile: string, moved: R
   });
   for (const [from, to] of keys) {
     const k = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`(?<![\\w-])so-${k}(__|--)`, 'g'), `so-${to}$1`).replace(new RegExp(`(?<![\\w-])so-shown--${k}(?![a-z0-9_]|-(?!-(?:phone|tablet|desktop)\\b))`, 'g'), `so-shown--${to}`);
+    out = out
+      .replace(new RegExp(`(?<![\\w-])so-${k}(__|--)`, 'g'), `so-${to}$1`)
+      .replace(new RegExp(`(?<![\\w-])so-shown--${k}(?![a-z0-9_]|-(?!-(?:phone|tablet|desktop)\\b))`, 'g'), `so-shown--${to}`);
   }
   return out;
 }
@@ -598,27 +698,48 @@ function checkShape(def: ComponentDefinition, inPackage: ReadonlySet<string>) {
   const name = quoted(def.name);
   const damaged = (what: string): never => fail(`${name} is damaged: ${what}.`);
   if (def.category === 'shell') fail(`${name} is part of a shared header or footer, which can't be imported.`);
-  if (!isRecord(def.parts) || !Object.values(def.parts).every((p) => isRecord(p) && typeof p.nodeId === 'string')) damaged('its parts are not in the expected form');
+  if (!isRecord(def.parts) || !Object.values(def.parts).every((p) => isRecord(p) && typeof p.nodeId === 'string'))
+    damaged('its parts are not in the expected form');
   if (!isRecord(def.properties)) damaged('its properties are not in the expected form');
   for (const [k, prop] of Object.entries(def.properties)) {
     const fields = (prop as { fields?: unknown }).fields;
-    if ((prop.type === 'list' || prop.type === 'object') && (!isRecord(fields) || !Object.values(fields).every((f) => isRecord(f) && typeof f.type === 'string'))) damaged(`its property "${k}" has no fields`);
-    for (const f of [prop, ...(isRecord(fields) ? Object.values(fields) : [])] as Array<{ type?: unknown; options?: unknown; published?: unknown }>) {
-      if (f.type === 'enum' && !(Array.isArray(f.options) && f.options.every((o) => isRecord(o) && typeof o.value === 'string' && typeof o.label === 'string'))) damaged(`its property "${k}" has no options`);
+    if (
+      (prop.type === 'list' || prop.type === 'object') &&
+      (!isRecord(fields) || !Object.values(fields).every((f) => isRecord(f) && typeof f.type === 'string'))
+    )
+      damaged(`its property "${k}" has no fields`);
+    for (const f of [prop, ...(isRecord(fields) ? Object.values(fields) : [])] as Array<{
+      type?: unknown;
+      options?: unknown;
+      published?: unknown;
+    }>) {
+      if (
+        f.type === 'enum' &&
+        !(Array.isArray(f.options) && f.options.every((o) => isRecord(o) && typeof o.value === 'string' && typeof o.label === 'string'))
+      )
+        damaged(`its property "${k}" has no options`);
       // A table's mark that it shows the whole table is kept as it is written, so it must be one the app reads.
       const published = publishedProblem(f, true, f !== prop);
       if (published) damaged(`its property "${k}" is marked wrongly: ${published}`);
     }
   }
   for (const [axis, a] of Object.entries(def.variantAxes ?? {}))
-    if (!isRecord(a) || typeof a.label !== 'string' || !isRecord(a.options) || !Object.values(a.options).every((o) => isRecord(o) && typeof o.label === 'string')) damaged(`its variant "${axis}" has no options`);
+    if (
+      !isRecord(a) ||
+      typeof a.label !== 'string' ||
+      !isRecord(a.options) ||
+      !Object.values(a.options).every((o) => isRecord(o) && typeof o.label === 'string')
+    )
+      damaged(`its variant "${axis}" has no options`);
   const axisProblem = codeAxisProblems(def)[0];
   if (axisProblem) damaged(axisProblem.message.replace(/\.$/, ''));
   if (def.kind === 'code') {
     if (typeof def.source !== 'string' || !def.source.trim()) fail(`${name} is a code component without its code.`);
     if (def.tree) fail(`${name} is a code component with a design as well, which no component has.`);
-    if (def.dependencies !== undefined && !isIdList(def.dependencies)) damaged('its list of components it needs is not in the expected form');
-    for (const dep of def.dependencies ?? []) if (!inPackage.has(dep)) fail(`${name} needs a component the package doesn't include ("${dep}").`);
+    if (def.dependencies !== undefined && !isIdList(def.dependencies))
+      damaged('its list of components it needs is not in the expected form');
+    for (const dep of def.dependencies ?? [])
+      if (!inPackage.has(dep)) fail(`${name} needs a component the package doesn't include ("${dep}").`);
     return;
   }
   const tree = def.tree;
@@ -627,13 +748,15 @@ function checkShape(def: ComponentDefinition, inPackage: ReadonlySet<string>) {
   // Each element sits in one place: one shared or nested in itself would be generated over and over.
   const parents = new Map<string, number>(tree.rootIds.map((r) => [r, 1]));
   for (const [id, n] of Object.entries(tree.nodes)) {
-    if (!SAFE_NODE_ID.test(id) || !isRecord(n) || n.id !== id || !NODE_KINDS.has(n.kind as string)) damaged(`the element "${id.slice(0, 40)}" is not one the design can hold`);
+    if (!SAFE_NODE_ID.test(id) || !isRecord(n) || n.id !== id || !NODE_KINDS.has(n.kind as string))
+      damaged(`the element "${id.slice(0, 40)}" is not one the design can hold`);
     if ((n.kind === 'element' || n.kind === 'repeat') && !isIdList(n.children)) damaged(`the element "${id}" has no list of children`);
     if (n.kind === 'slot' && n.children !== undefined && !isIdList(n.children)) damaged(`the slot "${id}" has damaged fallback content`);
     if (n.kind === 'instance') {
       if (!inPackage.has(String(n.definitionId))) fail(`${name} places a component the package doesn't include.`);
       if (n.props !== undefined && !isRecord(n.props)) damaged(`the component placed as "${id}" has no settings`);
-      if (n.slots !== undefined && (!isRecord(n.slots) || !Object.values(n.slots).every(isIdList))) damaged(`the component placed as "${id}" has damaged slots`);
+      if (n.slots !== undefined && (!isRecord(n.slots) || !Object.values(n.slots).every(isIdList)))
+        damaged(`the component placed as "${id}" has damaged slots`);
     }
     for (const list of childLists(n as GraphNode))
       for (const c of list.ids) {
@@ -645,7 +768,8 @@ function checkShape(def: ComponentDefinition, inPackage: ReadonlySet<string>) {
   for (const r of tree.rootIds) if (!Object.hasOwn(tree.nodes, r)) fail(`${name} has a damaged design.`);
   // Nor inside itself, even out of sight: an element that is its own ancestor is never one an edit can walk out of.
   const parentOf = new Map<string, string>();
-  for (const [id, n] of Object.entries(tree.nodes)) for (const list of childLists(n as GraphNode)) for (const c of list.ids) parentOf.set(c, id);
+  for (const [id, n] of Object.entries(tree.nodes))
+    for (const list of childLists(n as GraphNode)) for (const c of list.ids) parentOf.set(c, id);
   const clear = new Set<string>();
   for (const id of Object.keys(tree.nodes)) {
     const seen = new Set<string>();
@@ -686,9 +810,19 @@ export function packagedDefinitions(defs: readonly ComponentDefinition[]): Packa
   const packaged = new Set(defs.map((d) => d.id));
   // A component a slot names by its own ID is needed too: kept as the project's while that one lands as a copy, the
   // slot would name the project's version and refuse the copy.
-  const named = (d: ComponentDefinition) => Object.values(d.slots ?? {}).flatMap((decl) => (Array.isArray(decl?.componentIds) ? decl.componentIds : [])).filter((id) => id !== d.id && packaged.has(id));
+  const named = (d: ComponentDefinition) =>
+    Object.values(d.slots ?? {})
+      .flatMap((decl) => (Array.isArray(decl?.componentIds) ? decl.componentIds : []))
+      .filter((id) => id !== d.id && packaged.has(id));
   // A component its design places and its declared dependencies name too is one need, listed once.
-  return defs.map((d) => ({ id: d.id, owner: d.owner, kind: d.kind, name: d.name, hash: definitionHash(d), needs: [...new Set([...needsOf(d, byFile), ...named(d)])] }));
+  return defs.map((d) => ({
+    id: d.id,
+    owner: d.owner,
+    kind: d.kind,
+    name: d.name,
+    hash: definitionHash(d),
+    needs: [...new Set([...needsOf(d, byFile), ...named(d)])]
+  }));
 }
 
 /**
@@ -707,7 +841,7 @@ function reusedFromTheme(state: ProjectState, defs: readonly PackagedDefinition[
       })
       .map((d) => d.id)
   );
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const def of defs) if (reused.has(def.id) && def.needs.some((d) => !reused.has(d))) changed = reused.delete(def.id);
   }
@@ -734,7 +868,8 @@ export function importedCode(state: ProjectState, input: ComponentImport): Compo
 // ---------------------------------------------------------------------------
 
 /** The component whose design an import places what it lands in, if any (see reusedDefinitions). */
-const placedInside = (input: Pick<ComponentImport, 'place'>): string | undefined => (input.place?.owner.kind === 'component' ? input.place.owner.id : undefined);
+const placedInside = (input: Pick<ComponentImport, 'place'>): string | undefined =>
+  input.place?.owner.kind === 'component' ? input.place.owner.id : undefined;
 
 /** What deciding which of a package's components a project already has reads of the package. */
 export type PackageView = Pick<ComponentPackage, 'rootId' | 'definitions' | 'tokens' | 'images' | 'projectId'>;
@@ -825,7 +960,11 @@ export function contentFingerprint(pkg: FingerprintSource, rootId: string, theme
       const at = styles.push(null) - 1;
       // As tokenFor lands it: a theme style or a text style following another by what it shows, any other by its value.
       const value = !t.custom || (t.group === 'text' && linkOf(t.value)) ? t.resolved : t.value;
-      styles[at] = { group: t.group, value: styleValue(value, t.group), dark: typeof t.dark === 'string' ? mapVars(t.dark, byVar, style) : null };
+      styles[at] = {
+        group: t.group,
+        value: styleValue(value, t.group),
+        dark: typeof t.dark === 'string' ? mapVars(t.dark, byVar, style) : null
+      };
     }
     return label;
   }
@@ -842,9 +981,11 @@ export function contentFingerprint(pkg: FingerprintSource, rootId: string, theme
   }
   const shapes = order.map((def) => {
     const d = clone(def);
-    if (d.kind === 'code' && typeof d.source === 'string') d.source = relinkSource(d.source, defFile(def), file(reach(def.id)), moved, keys);
+    if (d.kind === 'code' && typeof d.source === 'string')
+      d.source = relinkSource(d.source, defFile(def), file(reach(def.id)), moved, keys);
     for (const n of Object.values(d.tree?.nodes ?? {})) if (n?.kind === 'instance') n.definitionId = reach(n.definitionId);
-    for (const decl of Object.values(d.slots ?? {})) if (Array.isArray(decl?.componentIds)) decl.componentIds = decl.componentIds.map(reach);
+    for (const decl of Object.values(d.slots ?? {}))
+      if (Array.isArray(decl?.componentIds)) decl.componentIds = decl.componentIds.map(reach);
     if (Array.isArray(d.dependencies)) d.dependencies = d.dependencies.map(reach).sort();
     if (typeof d.generatedFrom === 'string') d.generatedFrom = reach(d.generatedFrom);
     mapAssetRefs(d, (asset) => `sha256-${images.get(asset) ?? asset}`);
@@ -877,14 +1018,22 @@ const THEME_HERE: ThemeHere = { style: () => true, component: () => true };
 function fingerprintHere(state: ProjectState, defId: string, portable = false): string | undefined {
   try {
     const { pkg, images } = planComponentPackage(state, defId, undefined, { keepLinks: !portable });
-    return contentFingerprint({ definitions: pkg.definitions, tokens: pkg.tokens, images: images.map((a) => ({ id: a.id, hash: a.hash })) }, defId, THEME_HERE);
+    return contentFingerprint(
+      { definitions: pkg.definitions, tokens: pkg.tokens, images: images.map((a) => ({ id: a.id, hash: a.hash })) },
+      defId,
+      THEME_HERE
+    );
   } catch {
     return undefined;
   }
 }
 
 /** Each packaged component's fingerprint as the project `state` would take it, worked out once when first asked. */
-function incomingFingerprints(state: ProjectState, pkg: FingerprintSource, fromTheme: ReadonlySet<string>): (id: string) => string | undefined {
+function incomingFingerprints(
+  state: ProjectState,
+  pkg: FingerprintSource,
+  fromTheme: ReadonlySet<string>
+): (id: string) => string | undefined {
   const here = new Map(effectiveTokens(state).map((t) => [t.id, t.group]));
   const theme: ThemeHere = { style: (id, group) => here.get(id) === group, component: (id) => fromTheme.has(id) };
   const known = new Map<string, string | undefined>();
@@ -931,9 +1080,13 @@ function renders(state: ProjectState, defId: string, targetId: string, seen = ne
   if (seen.has(defId)) return false;
   seen.add(defId);
   const def = own(state.components, defId);
-  if (def?.kind === 'code') for (const other of Object.values(state.components)) if (codeImports(state, def, other.id) && (other.id === targetId || renders(state, other.id, targetId, seen))) return true;
+  if (def?.kind === 'code')
+    for (const other of Object.values(state.components))
+      if (codeImports(state, def, other.id) && (other.id === targetId || renders(state, other.id, targetId, seen))) return true;
   const tree = def?.tree ?? (def?.provenance?.forkedFrom ? own(state.components, def.provenance.forkedFrom)?.tree : undefined);
-  return Object.values(tree?.nodes ?? {}).some((n) => n.kind === 'instance' && (n.definitionId === targetId || renders(state, n.definitionId, targetId, seen)));
+  return Object.values(tree?.nodes ?? {}).some(
+    (n) => n.kind === 'instance' && (n.definitionId === targetId || renders(state, n.definitionId, targetId, seen))
+  );
 }
 
 /** What an import of a package leaves to what the project has already (see reusedDefinitions). */
@@ -1017,15 +1170,22 @@ export function reusedDefinitions(state: ProjectState, pkg: PackageView, replaci
     if (fromTheme.has(id) || (replacing !== undefined && id === pkg.rootId)) continue;
     const origin = originOf(def, pkg.projectId);
     const taken = new Set(fromProject.values());
-    const candidates = origin === undefined ? [] : mine.filter((d) => d.kind === def.kind && !taken.has(d.id) && originOf(d, here) === origin);
+    const candidates =
+      origin === undefined ? [] : mine.filter((d) => d.kind === def.kind && !taken.has(d.id) && originOf(d, here) === origin);
     const incoming = candidates.length ? fingerprint(id) : undefined;
-    const matches = incoming === undefined ? [] : candidates.filter((d) => same(d, incoming, id) && !(rendered.has(id) && rendersInside(d.id)));
+    const matches =
+      incoming === undefined ? [] : candidates.filter((d) => same(d, incoming, id) && !(rendered.has(id) && rendersInside(d.id)));
     if (!matches.length) continue;
-    const placed = new Set(packaged.filter((p) => p.needs.includes(id) && fromProject.has(p.id)).flatMap((p) => [...named(fromProject.get(p.id)!)]));
+    const placed = new Set(
+      packaged.filter((p) => p.needs.includes(id) && fromProject.has(p.id)).flatMap((p) => [...named(fromProject.get(p.id)!)])
+    );
     const rank = (d: ComponentDefinition) => (placed.has(d.id) ? 1 : 0);
-    fromProject.set(id, [...matches].sort((a, b) => rank(b) - rank(a) || used(b.id) - used(a.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0].id);
+    fromProject.set(
+      id,
+      [...matches].sort((a, b) => rank(b) - rank(a) || used(b.id) - used(a.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0].id
+    );
   }
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const def of packaged) {
       const to = fromProject.get(def.id);
@@ -1046,17 +1206,29 @@ export function reusedDefinitions(state: ProjectState, pkg: PackageView, replaci
 export function reusedComponent(state: ProjectState, pkg: PackageView): ComponentDefinition | undefined {
   const { fromTheme, fromProject } = reusedDefinitions(state, pkg);
   const id = fromProject.get(pkg.rootId);
-  if (id === undefined || !pkg.definitions.every((d) => fromProject.has(d.id) || (fromTheme.has(d.id) && Object.hasOwn(state.components, d.id)))) return undefined;
+  if (
+    id === undefined ||
+    !pkg.definitions.every((d) => fromProject.has(d.id) || (fromTheme.has(d.id) && Object.hasOwn(state.components, d.id)))
+  )
+    return undefined;
   return own(state.components, id);
 }
 
 /** A package style's value and stand-in in the form its kind takes: text for most kinds, metrics for a text style. */
 function tokenShapeOk(t: PackageToken): boolean {
-  const literal = (v: unknown) => (t.group === 'text' ? isRecord(v) && 'family' in v && TEXT_KEYS.every((k) => v[k] === undefined || typeof v[k] === 'string' || typeof v[k] === 'number' || (k === 'family' && isRecord(v[k]))) : typeof v === 'string');
+  const literal = (v: unknown) =>
+    t.group === 'text'
+      ? isRecord(v) &&
+        'family' in v &&
+        TEXT_KEYS.every(
+          (k) => v[k] === undefined || typeof v[k] === 'string' || typeof v[k] === 'number' || (k === 'family' && isRecord(v[k]))
+        )
+      : typeof v === 'string';
   // A text style may still follow another as a whole, as older sites stored it; it lands with the metrics it resolves to.
   const link = (v: unknown) => isRecord(v) && Object.keys(v).length === 1 && typeof v.token === 'string';
   // A dark colour is a colour's alone, with its links followed.
-  const dark = t.dark === undefined || (t.group === 'color' && typeof t.dark === 'string' && !validateStyleValue('color', normalizeColorText(t.dark)));
+  const dark =
+    t.dark === undefined || (t.group === 'color' && typeof t.dark === 'string' && !validateStyleValue('color', normalizeColorText(t.dark)));
   return t.id.startsWith(`${t.group}.`) && (literal(t.value) || link(t.value)) && literal(t.resolved) && dark;
 }
 
@@ -1065,7 +1237,13 @@ function tokenShapeOk(t: PackageToken): boolean {
  * components of an earlier import of the package that placements hold in a slot, which the slot still takes beside the
  * ones this import brings, so the content stays where it is. `origins` says where each packaged component came from.
  */
-function keepSlotChoices(state: ProjectState, was: ComponentDefinition, next: ComponentDefinition, ids: ReadonlyMap<string, string>, origins: ReadonlyMap<string, string>) {
+function keepSlotChoices(
+  state: ProjectState,
+  was: ComponentDefinition,
+  next: ComponentDefinition,
+  ids: ReadonlyMap<string, string>,
+  origins: ReadonlyMap<string, string>
+) {
   const origin = (id: string) => {
     const d = own(state.components, id);
     return d ? originOf(d, state.manifest.projectId) : undefined;
@@ -1102,7 +1280,10 @@ function placesForm(def: ComponentDefinition, lookup: (id: string) => ComponentD
   if (seen.has(def.id)) return false;
   seen.add(def.id);
   // What its design places, and what its code imports.
-  const inner = [...Object.values(def.tree?.nodes ?? {}).flatMap((n) => (n.kind === 'instance' ? [n.definitionId] : [])), ...(def.dependencies ?? [])];
+  const inner = [
+    ...Object.values(def.tree?.nodes ?? {}).flatMap((n) => (n.kind === 'instance' ? [n.definitionId] : [])),
+    ...(def.dependencies ?? [])
+  ];
   return inner.some((id) => {
     const d = lookup(id);
     return !!d && placesForm(d, lookup, seen);
@@ -1113,10 +1294,17 @@ function placesForm(def: ComponentDefinition, lookup: (id: string) => ComponentD
  * Whether an update would touch a contact form: where a form sends visitors' messages is the author's to set here, and a
  * package never brings it, so a component either version of which places a form is imported as a copy, never updated.
  */
-function updateTouchesForm(state: ProjectState, target: ComponentDefinition, pkg: Pick<ComponentPackage, 'rootId' | 'definitions'>): boolean {
+function updateTouchesForm(
+  state: ProjectState,
+  target: ComponentDefinition,
+  pkg: Pick<ComponentPackage, 'rootId' | 'definitions'>
+): boolean {
   const packaged = new Map(pkg.definitions.map((d) => [d.id, d]));
   const root = packaged.get(pkg.rootId);
-  return placesForm(target, (id) => own(state.components, id)) || (!!root && placesForm(root, (id) => packaged.get(id) ?? own(state.components, id)));
+  return (
+    placesForm(target, (id) => own(state.components, id)) ||
+    (!!root && placesForm(root, (id) => packaged.get(id) ?? own(state.components, id)))
+  );
 }
 
 /**
@@ -1132,7 +1320,14 @@ export function updatableComponent(state: ProjectState, pkg: PackageView): Compo
   if (reusedDefinitions(state, pkg).fromProject.has(pkg.rootId)) return undefined;
   const origin = originOf(root, pkg.projectId);
   if (origin === undefined) return undefined;
-  const same = Object.values(state.components).filter((d) => d.owner === 'project' && d.kind === 'managed' && !!d.tree && d.category !== 'shell' && originOf(d, state.manifest.projectId) === origin);
+  const same = Object.values(state.components).filter(
+    (d) =>
+      d.owner === 'project' &&
+      d.kind === 'managed' &&
+      !!d.tree &&
+      d.category !== 'shell' &&
+      originOf(d, state.manifest.projectId) === origin
+  );
   const eligible = same.filter((d) => !updateTouchesForm(state, d, pkg));
   if (!eligible.length) return undefined;
   const uses = (d: ComponentDefinition) => instancesOf(state, d.id).length;
@@ -1162,9 +1357,16 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
   if (input.replace !== undefined) {
     if (input.place) fail('A component package placed as it is imported never updates a component in place.');
     const root = defs.find((d) => d.id === pkg.rootId);
-    if (!target || target.owner !== 'project' || target.kind !== 'managed' || !target.tree || target.category === 'shell') fail('The component to update is no longer in this project. Import the package again.');
-    if (!root || root.kind !== 'managed' || fromTheme.has(root.id)) fail(`${quoted(root?.name ?? 'The component')} isn’t a design of a project’s own, so it can’t update ${quoted(target!.name)}. Import it as a separate copy.`);
-    if (updateTouchesForm(state, target!, pkg)) fail(`${quoted(target!.name)} or its new version places a contact form, whose messages only this project decides where to send, so it can't be updated in place. Import it as a separate copy.`);
+    if (!target || target.owner !== 'project' || target.kind !== 'managed' || !target.tree || target.category === 'shell')
+      fail('The component to update is no longer in this project. Import the package again.');
+    if (!root || root.kind !== 'managed' || fromTheme.has(root.id))
+      fail(
+        `${quoted(root?.name ?? 'The component')} isn’t a design of a project’s own, so it can’t update ${quoted(target!.name)}. Import it as a separate copy.`
+      );
+    if (updateTouchesForm(state, target!, pkg))
+      fail(
+        `${quoted(target!.name)} or its new version places a contact form, whose messages only this project decides where to send, so it can't be updated in place. Import it as a separate copy.`
+      );
   }
   const ids = new Map<string, string>();
   const keys = new Map<string, string>();
@@ -1177,7 +1379,8 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
   for (const def of defs) {
     // Two components naming one file would land as one: the package can't say which an import of it means.
     const was = normalizePath(defFile(def));
-    if (packagedFiles.has(was)) fail(`The package has two components saved as the same file ("${was.split('/').pop()}"), so it can't be imported.`);
+    if (packagedFiles.has(was))
+      fail(`The package has two components saved as the same file ("${was.split('/').pop()}"), so it can't be imported.`);
     packagedFiles.add(was);
     if (fromTheme.has(def.id)) {
       ids.set(def.id, def.id);
@@ -1205,7 +1408,10 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     let file: string;
     do {
       id = `${def.kind === 'code' ? 'code' : 'proj'}.${slugify(def.name) || 'component'}-${newId('x', 5).slice(2)}`;
-      file = def.kind === 'code' ? `${CUSTOM_DIR}/${pascal(def.name)}-${id.slice(-5).replace(/[^A-Za-z0-9]/g, '')}.svelte` : defFile({ ...def, id, sourcePath: undefined });
+      file =
+        def.kind === 'code'
+          ? `${CUSTOM_DIR}/${pascal(def.name)}-${id.slice(-5).replace(/[^A-Za-z0-9]/g, '')}.svelte`
+          : defFile({ ...def, id, sourcePath: undefined });
     } while (takenIds.has(id) || takenFiles.has(file.toLowerCase()));
     takenIds.add(id);
     takenFiles.add(file.toLowerCase());
@@ -1220,7 +1426,8 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
   for (const img of pkg.images) {
     const asset = own(input.images, img.id);
     const rec = asset ? own(state.assets.assets, asset) : undefined;
-    if (!rec || rec.kind !== 'image' || rec.hash !== img.hash) fail(`The image ${quoted(img.name)} is no longer in this project's library as it was packaged. Import the component again.`);
+    if (!rec || rec.kind !== 'image' || rec.hash !== img.hash)
+      fail(`The image ${quoted(img.name)} is no longer in this project's library as it was packaged. Import the component again.`);
   }
   // Site styles, decided as they are first needed, so a style only another (already here) would have followed is not made.
   const tokens = new Map(pkg.tokens.map((t) => [t.id, t]));
@@ -1241,7 +1448,8 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     reserved.add(id);
     return id;
   };
-  const same = (existing: TokenDef | undefined, group: TokenGroup, value: unknown) => !!existing && existing.group === group && canonical(existing.value) === canonical(value);
+  const same = (existing: TokenDef | undefined, group: TokenGroup, value: unknown) =>
+    !!existing && existing.group === group && canonical(existing.value) === canonical(value);
   /** Colours this import made, by their name here, whose dark colour lands once every style is decided (see landDark). */
   const darkToLand = new Map<string, PackageToken>();
   /**
@@ -1310,12 +1518,25 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     return light;
   };
   const make = (t: PackageToken, id: string, value: unknown) => {
-    if (state.tokens.custom.length >= MAX_CUSTOM_TOKENS) fail(`Importing it would give the site more than ${MAX_CUSTOM_TOKENS} styles of its own. Remove some in Site styles first.`);
-    const v = t.group === 'text' && isRecord(value) ? Object.fromEntries(TEXT_KEYS.filter((k) => value[k] !== undefined).map((k) => [k, value[k]])) : value;
-    const def: TokenDef = { id, label: t.label, group: t.group, value: v as TokenValue, ...(t.description ? { description: t.description } : {}) };
+    if (state.tokens.custom.length >= MAX_CUSTOM_TOKENS)
+      fail(`Importing it would give the site more than ${MAX_CUSTOM_TOKENS} styles of its own. Remove some in Site styles first.`);
+    const v =
+      t.group === 'text' && isRecord(value)
+        ? Object.fromEntries(TEXT_KEYS.filter((k) => value[k] !== undefined).map((k) => [k, value[k]]))
+        : value;
+    const def: TokenDef = {
+      id,
+      label: t.label,
+      group: t.group,
+      value: v as TokenValue,
+      ...(t.description ? { description: t.description } : {})
+    };
     state.tokens.custom.push(def);
     helpers.setToken(state, id, v);
-    here.set(id, state.tokens.custom.find((c) => c.id === id)!);
+    here.set(
+      id,
+      state.tokens.custom.find((c) => c.id === id)!
+    );
     created.push(id);
     if (t.group === 'color' && t.dark !== undefined) darkToLand.set(id, t);
   };
@@ -1397,16 +1618,19 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
   const names = new Set([...Object.values(state.components), ...installs].map((d) => nameKey(d.name)));
   for (const def of imported) {
     const id = ids.get(def.id)!;
-    if (siteLinks(def, false)) fail(`${quoted(def.name)} links to pages or documents of the site it came from, which this project doesn't have.`);
+    if (siteLinks(def, false))
+      fail(`${quoted(def.name)} links to pages or documents of the site it came from, which this project doesn't have.`);
     mapTokenRefs(def, byVar, (ref) => tokenFor(ref, def.name));
     mapAssetRefs(def, (asset, asIcon) => {
       const to = own(input.images, asset) ?? fail(`${quoted(def.name)} shows an image the package doesn't include.`);
-      if (asIcon && !isSvgIconAsset(own(state.assets.assets, to))) fail(`${quoted(def.name)} shows an icon the package carries as a picture that is not an SVG.`);
+      if (asIcon && !isSvgIconAsset(own(state.assets.assets, to)))
+        fail(`${quoted(def.name)} shows an icon the package carries as a picture that is not an SVG.`);
       return to;
     });
     for (const n of Object.values(def.tree?.nodes ?? {})) if (n.kind === 'instance') n.definitionId = ids.get(n.definitionId)!;
     // A slot naming a component the package brings names it by the ID it lands under; contract IDs stay as they are.
-    for (const decl of Object.values(def.slots ?? {})) if (Array.isArray(decl.componentIds)) decl.componentIds = [...new Set(decl.componentIds.map((c) => ids.get(c) ?? c))];
+    for (const decl of Object.values(def.slots ?? {}))
+      if (Array.isArray(decl.componentIds)) decl.componentIds = [...new Set(decl.componentIds.map((c) => ids.get(c) ?? c))];
     if (def.kind === 'code') {
       const file = fileOf.get(def.id)!;
       def.source = relinkSource(def.source ?? '', defFile(def), file, moved, keys);
@@ -1429,10 +1653,14 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
       ...(prov.componentId ? { componentId: prov.componentId } : {}),
       // Who made it is the package's word for a component new here; one it updates in place keeps who made it, or that
       // nobody said (#3461).
-      ...(target && id === target.id ? (target.provenance?.createdBy ? { createdBy: target.provenance.createdBy } : {}) : { createdBy: prov.createdBy === 'ai' ? 'ai' : 'user' }),
+      ...(target && id === target.id
+        ? target.provenance?.createdBy
+          ? { createdBy: target.provenance.createdBy }
+          : {}
+        : { createdBy: prov.createdBy === 'ai' ? 'ai' : 'user' }),
       // Where it first came from, so importing a newer version can update it (#2204) and the same one again is it
       // (#3468), with its content as packaged. The component an update replaces keeps where it came from.
-      ...(target && id === target.id ? originFields(target, state.manifest.projectId) : originFields(def, pkg.projectId)) ?? {},
+      ...((target && id === target.id ? originFields(target, state.manifest.projectId) : originFields(def, pkg.projectId)) ?? {}),
       ...(packaged ? { importedHash: packaged } : {})
     };
     def.id = id;
@@ -1461,14 +1689,15 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
   const all = [...landed, ...defs.filter((d) => fromTheme.has(d.id)), ...reusedHere];
   const destinations = new Map<string, Set<string>>();
   for (const d of all) if (sendsFormMessages(d)) destinations.set(d.id, new Set([...FORM_DESTINATIONS, TURNSTILE_PROP]));
-  for (let changed = true; changed; ) {
+  for (let changed = true; changed;) {
     changed = false;
     for (const d of all)
       for (const n of Object.values(d.tree?.nodes ?? {})) {
         if (n.kind !== 'instance') continue;
         for (const k of destinations.get(n.definitionId) ?? []) {
           const v = n.props?.[k];
-          if (isRecord(v) && v.field !== undefined) fail(`${quoted(d.name)} passes a contact form's destination on from part of a property, which a package can't bring.`);
+          if (isRecord(v) && v.field !== undefined)
+            fail(`${quoted(d.name)} passes a contact form's destination on from part of a property, which a package can't bring.`);
           if (!isRecord(v) || typeof v.$prop !== 'string' || !Object.hasOwn(d.properties, v.$prop)) continue;
           const mine = destinations.get(d.id) ?? new Set<string>();
           if (mine.has(v.$prop)) continue;
@@ -1479,9 +1708,14 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
   }
   // Code decides in its source what it passes on: a package's code never places a form, or what passes one on.
   const guarded = new Set([...destinations.keys()].map((id) => defFile(all.find((d) => d.id === id)!)));
-  for (const def of landed) if (def.kind === 'code' && !sendsFormMessages(def) && importedFiles(def.source ?? '', defFile(def)).some((f) => guarded.has(f))) fail(`The code of ${quoted(def.name)} places a contact form, which a package can't bring in code. Place the form in a design instead.`);
+  for (const def of landed)
+    if (def.kind === 'code' && !sendsFormMessages(def) && importedFiles(def.source ?? '', defFile(def)).some((f) => guarded.has(f)))
+      fail(
+        `The code of ${quoted(def.name)} places a contact form, which a package can't bring in code. Place the form in a design instead.`
+      );
   for (const def of landed) {
-    for (const k of destinations.get(def.id) ?? []) if (Object.hasOwn(def.properties, k) && 'default' in def.properties[k]) (def.properties[k] as { default: unknown }).default = '';
+    for (const k of destinations.get(def.id) ?? [])
+      if (Object.hasOwn(def.properties, k) && 'default' in def.properties[k]) (def.properties[k] as { default: unknown }).default = '';
     for (const n of Object.values(def.tree?.nodes ?? {})) {
       if (n.kind !== 'instance') continue;
       for (const k of destinations.get(n.definitionId) ?? []) {
@@ -1491,14 +1725,27 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     }
   }
   const updated = target ? landed.find((d) => d.id === target.id) : undefined;
-  if (target && updated) keepSlotChoices(state, target, updated, ids, new Map(pkg.definitions.flatMap((d) => { const o = originOf(d, pkg.projectId); return o === undefined ? [] : [[d.id, o] as const]; })));
+  if (target && updated)
+    keepSlotChoices(
+      state,
+      target,
+      updated,
+      ids,
+      new Map(
+        pkg.definitions.flatMap((d) => {
+          const o = originOf(d, pkg.projectId);
+          return o === undefined ? [] : [[d.id, o] as const];
+        })
+      )
+    );
   for (const def of installs) {
     const installed = installComponent(state, def.componentId);
     if (installed !== def.id) fail(`${quoted(def.name)} could not be installed from the theme.`);
   }
   // The components it places land first: the one it updates is moved to its new version with them in the project. One
   // of the package's that places it lands after, as its placements are made for the new version already.
-  const placesTarget = (d: ComponentDefinition) => !!target && Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && n.definitionId === target.id);
+  const placesTarget = (d: ComponentDefinition) =>
+    !!target && Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && n.definitionId === target.id);
   for (const def of landed) if (def.id !== target?.id && !placesTarget(def)) state.components[def.id] = def;
   if (updated) replaceDefinition(state, updated);
   for (const def of landed) if (def.id !== target?.id && placesTarget(def)) state.components[def.id] = def;
@@ -1514,5 +1761,13 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
         `This site’s own ${kept.length === 1 ? kept[0] : `${kept.slice(0, -1).join(', ')} and ${kept.at(-1)}`} ${kept.length === 1 ? 'is' : 'are'} used as ${kept.length === 1 ? 'it is' : 'they are'}, so the dark ${kept.length === 1 ? 'color' : 'colors'} from the project the component came from ${kept.length === 1 ? 'was' : 'were'} left out.`
       ]
     : [];
-  return { definitionId: ids.get(pkg.rootId), definitionIds: pkg.definitions.map((d) => ids.get(d.id)), tokenIds: created, guarded: [...destinations.keys()], ...(updated ? { updated: true } : {}), ...(fromProject.has(pkg.rootId) ? { reused: true } : {}), ...(notes.length ? { notes } : {}) };
+  return {
+    definitionId: ids.get(pkg.rootId),
+    definitionIds: pkg.definitions.map((d) => ids.get(d.id)),
+    tokenIds: created,
+    guarded: [...destinations.keys()],
+    ...(updated ? { updated: true } : {}),
+    ...(fromProject.has(pkg.rootId) ? { reused: true } : {}),
+    ...(notes.length ? { notes } : {})
+  };
 }

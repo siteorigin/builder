@@ -36,6 +36,7 @@ for (const f of FONT_LIBRARY) {
   console.log(`${f.name}: ${files.length} files, ${(bytes / 1024).toFixed(0)} KB (${plan.package})`);
 }
 // A family taken out of the library leaves nothing behind to ship.
-for (const name of readdirSync(dir)) if (name !== 'library.json' && !library[name]) rmSync(join(dir, name), { recursive: true, force: true });
+for (const name of readdirSync(dir))
+  if (name !== 'library.json' && !library[name]) rmSync(join(dir, name), { recursive: true, force: true });
 writeFileSync(join(dir, 'library.json'), JSON.stringify(library, null, '\t') + '\n');
 console.log(`Font library: ${FONT_LIBRARY.length} families, ${(total / 1024 / 1024).toFixed(1)} MB.`);

@@ -11,7 +11,12 @@ const mac = process.platform === 'darwin';
 const { WORK, SHOTS, cleanup } = scratch('preview-history');
 const { app, win, errors } = await launch(WORK);
 const nativeWindow = await app.browserWindow(win);
-const frame = await createProject(win, { name: 'Journey Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const frame = await createProject(win, {
+  name: 'Journey Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 await win.evaluate(() => {
   window.__previewHistoryRevisions = [];
   window.addEventListener('message', (event) => {
@@ -20,7 +25,8 @@ await win.evaluate(() => {
 });
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
 const revision = async () => (await snapshot()).revision;
 
 const pill = win.getByRole('group', { name: 'Preview', exact: true });
@@ -44,14 +50,24 @@ async function settledScroll() {
 /** Follow a link on the page as a visitor's click does, without first scrolling it into view, once the page has
  *  loaded and is in Preview (a link is picked, not followed, while editing). */
 async function follow(link) {
-  await eventually(async () => assert.equal(await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')), true, 'the page is ready for a visitor'));
+  await eventually(async () =>
+    assert.equal(
+      await frame.locator('html').evaluate((html) => document.readyState === 'complete' && !html.hasAttribute('data-so-editing')),
+      true,
+      'the page is ready for a visitor'
+    )
+  );
   await link.evaluate((a) => a.click());
 }
 
 /** The pill, the page in the frame and the toolbar all agree on where the visitor is. */
 async function at(where, page, { canBack, canForward }) {
   await eventually(async () => {
-    assert.equal(await address.evaluate((el) => (el.querySelector('.sr-only') ?? el).textContent.trim()), where, 'the pill gives the full address, #fragment included');
+    assert.equal(
+      await address.evaluate((el) => (el.querySelector('.sr-only') ?? el).textContent.trim()),
+      where,
+      'the pill gives the full address, #fragment included'
+    );
     assert.equal(await frameAt(), where, 'the frame is there');
     assert.match(await pageShown.innerText(), new RegExp(page), 'the toolbar follows the page');
     assert.equal(await back.isEnabled(), canBack, `Back is ${canBack ? 'enabled' : 'disabled'} at ${where}`);
@@ -70,7 +86,9 @@ const scrolledTo = (y, where) =>
 /** The browser's Back or Forward key, sent as native input while the preview frame has focus. */
 async function stepKey(dir) {
   await frame.locator('body').evaluate(() => window.focus());
-  await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'the preview frame has focus'));
+  await eventually(async () =>
+    assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'the preview frame has focus')
+  );
   await nativeWindow.evaluate(
     ({ webContents: wc }, { dir, mac }) => {
       const keyCode = mac ? (dir === 'back' ? '[' : ']') : dir === 'back' ? 'Left' : 'Right';
@@ -85,32 +103,67 @@ async function stepKey(dir) {
 step('Book a call goes to the studio hours on Contact; the FAQ has an anchor of its own');
 const s0 = (await snapshot()).state;
 const contact = Object.values(s0.pages).find((p) => p.title === 'Contact');
-const [{ definitionId: anchorSection }] = await apply([{ type: 'component.upsert', name: 'Anchor section',
-  properties: { heading: { type: 'string', label: 'Heading', default: 'Studio hours' } },
-  nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['heading'] },
-    { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'heading' } }]
-}], 'Make anchor section').then((r) => r.results);
-const [{ nodeId: details }, { nodeId: faq }] = await apply([
-  { type: 'node.insert', owner: { kind: 'page', id: contact.id }, parentId: null, definitionId: anchorSection },
-  { type: 'node.insert', owner: { kind: 'page', id: contact.id }, parentId: null, definitionId: anchorSection }
-], 'Place anchor sections').then((r) => r.results);
+const [{ definitionId: anchorSection }] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Anchor section',
+      properties: { heading: { type: 'string', label: 'Heading', default: 'Studio hours' } },
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'section', children: ['heading'] },
+        { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'heading' } }
+      ]
+    }
+  ],
+  'Make anchor section'
+).then((r) => r.results);
+const [{ nodeId: details }, { nodeId: faq }] = await apply(
+  [
+    { type: 'node.insert', owner: { kind: 'page', id: contact.id }, parentId: null, definitionId: anchorSection },
+    { type: 'node.insert', owner: { kind: 'page', id: contact.id }, parentId: null, definitionId: anchorSection }
+  ],
+  'Place anchor sections'
+).then((r) => r.results);
 const header = s0.site.shell.header.rootIds[0];
 for (const [ops, label] of [
-  [[{ type: 'node.setContent', owner: { kind: 'page', id: contact.id }, nodeId: details, field: 'anchor', value: 'studio-hours' }], 'Anchor'],
+  [
+    [{ type: 'node.setContent', owner: { kind: 'page', id: contact.id }, nodeId: details, field: 'anchor', value: 'studio-hours' }],
+    'Anchor'
+  ],
   [[{ type: 'node.setContent', owner: { kind: 'page', id: contact.id }, nodeId: faq, field: 'anchor', value: 'questions' }], 'Anchor'],
-  [[{ type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: faq, prop: 'heading', value: 'Questions' }], 'Question heading'],
-  [[{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'ctaLink', value: { type: 'page', target: contact.id, anchor: 'studio-hours' } }], 'Link']
+  [
+    [{ type: 'instance.setProp', owner: { kind: 'page', id: contact.id }, nodeId: faq, prop: 'heading', value: 'Questions' }],
+    'Question heading'
+  ],
+  [
+    [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: header,
+        prop: 'ctaLink',
+        value: { type: 'page', target: contact.id, anchor: 'studio-hours' }
+      }
+    ],
+    'Link'
+  ]
 ]) {
   const r = await apply(ops, label);
   assert.equal(r.ok, true, `${label}: ${r.error?.message}`);
 }
 const cta = frame.locator('header a.so-header__cta');
-await eventually(async () => assert.equal(await cta.getAttribute('href'), '/contact/#studio-hours', 'the header button links to the studio hours'));
+await eventually(async () =>
+  assert.equal(await cta.getAttribute('href'), '/contact/#studio-hours', 'the header button links to the studio hours')
+);
 const menuLink = (label) => frame.locator('header nav a', { hasText: label }).first();
 
 step('pages opened while editing are not part of the journey');
 await win.locator('.side-panel .list-item', { hasText: 'Contact' }).click();
-await eventually(async () => assert.equal(await frame.locator('#studio-hours').count(), 1, 'the anchored section is on Contact before the visitor follows its link'), 30000);
+await eventually(
+  async () =>
+    assert.equal(await frame.locator('#studio-hours').count(), 1, 'the anchored section is on Contact before the visitor follows its link'),
+  30000
+);
 await win.locator('.side-panel .list-item', { hasText: 'About' }).click();
 await eventually(async () => assert.equal(await frameAt(), '/about/'));
 await win.locator('.side-panel .list-item', { hasText: 'Home' }).click();
@@ -121,16 +174,44 @@ await at('/', 'Home', { canBack: false, canForward: false });
 step('Home → About → Book a call');
 await follow(menuLink('About'));
 await at('/about/', 'About', { canBack: true, canForward: false });
-await eventually(async () => assert.equal(await frame.getByRole('heading', { name: 'A small studio with a long view' }).count(), 1, 'About has replaced Home in the frame'), 30000);
+await eventually(
+  async () =>
+    assert.equal(
+      await frame.getByRole('heading', { name: 'A small studio with a long view' }).count(),
+      1,
+      'About has replaced Home in the frame'
+    ),
+  30000
+);
 await scrollTo(600);
 const atAbout = await settledScroll();
 const contactRevision = (await snapshot()).revision;
-await eventually(async () => assert.equal(await win.evaluate((revision) => window.builder.project.previewRouteReady('/contact/', revision), contactRevision), true, 'the newly generated Contact route is ready for visitor navigation'), 30000);
-await eventually(async () => assert.equal(await win.evaluate((revision) => window.__previewHistoryRevisions.includes(revision), contactRevision), true, 'the preview has applied the contact edit'), 30000);
+await eventually(
+  async () =>
+    assert.equal(
+      await win.evaluate((revision) => window.builder.project.previewRouteReady('/contact/', revision), contactRevision),
+      true,
+      'the newly generated Contact route is ready for visitor navigation'
+    ),
+  30000
+);
+await eventually(
+  async () =>
+    assert.equal(
+      await win.evaluate((revision) => window.__previewHistoryRevisions.includes(revision), contactRevision),
+      true,
+      'the preview has applied the contact edit'
+    ),
+  30000
+);
 const contactHtml = await frame.locator('html').evaluate(async () => (await fetch('/contact/')).text());
 assert.match(contactHtml, /Studio hours/, 'the Contact route serves its new content');
 assert.equal(await frameAt(), '/about/', 'About remains in the frame before the Contact link is followed');
-assert.equal(await frame.getByRole('heading', { name: 'A small studio with a long view' }).count(), 1, 'About content remains before the Contact link');
+assert.equal(
+  await frame.getByRole('heading', { name: 'A small studio with a long view' }).count(),
+  1,
+  'About content remains before the Contact link'
+);
 await follow(cta);
 await at('/contact/#studio-hours', 'Contact', { canBack: true, canForward: false });
 await eventually(async () => {
@@ -145,7 +226,10 @@ await eventually(async () => {
   assert.equal(destination.found, 1, `Contact's destination is rendered: ${JSON.stringify(destination)}`);
   assert.equal(new URL(destination.url).pathname, '/contact/', 'the frame stays on Contact');
   const top = destination.top;
-  assert.ok(top >= -2 && (top < 200 || (top < destination.innerHeight && destination.scrollY >= destination.maxScroll - 2)), `the page opened as far as possible toward the studio hours: ${JSON.stringify(destination)}`);
+  assert.ok(
+    top >= -2 && (top < 200 || (top < destination.innerHeight && destination.scrollY >= destination.maxScroll - 2)),
+    `the page opened as far as possible toward the studio hours: ${JSON.stringify(destination)}`
+  );
 });
 await win.screenshot({ path: join(SHOTS, 'preview-history.png') });
 
@@ -215,7 +299,12 @@ await at('/contact/', 'Contact', { canBack: false, canForward: true });
 
 step('another project starts with a fresh journey');
 const firstProject = (await snapshot()).workspaceKey;
-const created = await win.evaluate((o) => window.builder.projects.create(o), { name: 'Second Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const created = await win.evaluate((o) => window.builder.projects.create(o), {
+  name: 'Second Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 assert.equal(created.ok, true, `the second project opens: ${created.message}`);
 await eventually(async () => assert.notEqual((await snapshot()).workspaceKey, firstProject, 'the second project is open'), 120000);
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 120000 });

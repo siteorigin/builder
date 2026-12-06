@@ -2,7 +2,21 @@ import './Canvas.css';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, Ban, CircleHelp, Eye, ExternalLink, GripVertical, Image, Pencil, Plus, Sparkles, Square, TriangleAlert } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  CircleHelp,
+  Eye,
+  ExternalLink,
+  GripVertical,
+  Image,
+  Pencil,
+  Plus,
+  Sparkles,
+  Square,
+  TriangleAlert
+} from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { VIEWPORT_PRESETS } from '@shared/styles';
@@ -17,17 +31,59 @@ import { editLabel } from '../lib/edit-label';
 import type { ElementRef, OwnerRef } from '@shared/types';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
 import { canOpenInBrowser, openPreviewInBrowser, setPreviewAddress } from '../lib/open-in-browser';
-import { aiActivity, api, errorText, getOverlay, getState, markDraft, NO_MEASURES, openRunThread, overlayView, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useStore, type OverlayState, type Rect } from '../store';
+import {
+  aiActivity,
+  api,
+  errorText,
+  getOverlay,
+  getState,
+  markDraft,
+  NO_MEASURES,
+  openRunThread,
+  overlayView,
+  questionShownInChat,
+  saveLocal,
+  setOverlay,
+  setState,
+  setViewport,
+  stepHistory,
+  toast,
+  useStore,
+  type OverlayState,
+  type Rect
+} from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '../lib/bridge';
 import { selectedTextsOf, measuredRects, pointedAt, spaceSizes } from '../lib/payload';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
 import { insertOps, insertRole, whereText, type InsertAt, type Where } from '@shared/insert-at';
-import { dropRefusal, incomingOrder, insertDestination, measureIds, moveDestination, savingProblems, slotOfKey, type DropList, type ListSpec, type Measured, type MoveAim, type SlotSurface } from '../lib/insert-drop';
+import {
+  dropRefusal,
+  incomingOrder,
+  insertDestination,
+  measureIds,
+  moveDestination,
+  savingProblems,
+  slotOfKey,
+  type DropList,
+  type ListSpec,
+  type Measured,
+  type MoveAim,
+  type SlotSurface
+} from '../lib/insert-drop';
 import { setInsertDropTarget, type InsertDrag } from '../lib/insert-drag';
 import { setAssetDropTarget, type AssetDrag } from '../lib/asset-drag';
-import { aimKey, assetAim, descKey, imageDropTargets, imageInsertOps, resolveImageDrop, type AssetAim, type ImageTarget } from '../lib/image-drop';
+import {
+  aimKey,
+  assetAim,
+  descKey,
+  imageDropTargets,
+  imageInsertOps,
+  resolveImageDrop,
+  type AssetAim,
+  type ImageTarget
+} from '../lib/image-drop';
 import { askFrame, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
 import { setStylePreviewSink } from '../lib/style-preview';
@@ -35,14 +91,47 @@ import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { marksAnnouncement, marksNow, PeerMarks, SpotlightPrompts, trackedMarks, useCanvasMarks } from './CanvasMarks';
 import { presenceOf } from '../lib/live-host';
-import { definitionPick, descOf, designCtx, inDefinition, itemStep, needsStudio, placementsOn, refLabel, resolveRef, selectionFromChain, stepItem, studioDescOf, studioDesignCtx, studioPick, throughPlacement, toDefinitionRef, type BridgeDesc, type CodeTextTarget } from '@shared/model';
+import {
+  definitionPick,
+  descOf,
+  designCtx,
+  inDefinition,
+  itemStep,
+  needsStudio,
+  placementsOn,
+  refLabel,
+  resolveRef,
+  selectionFromChain,
+  stepItem,
+  studioDescOf,
+  studioDesignCtx,
+  studioPick,
+  throughPlacement,
+  toDefinitionRef,
+  type BridgeDesc,
+  type CodeTextTarget
+} from '@shared/model';
 import { NEW_STUDIO, StudioLoads, studioBoard, studioSpec, swapHold } from '@shared/studio';
 import { StudioBoard } from './StudioBoard';
 import { ComponentPreviewPane } from './ComponentPreviewPane';
 import { componentPreviewShown } from '../lib/component-open';
 import { titleOnlyPage } from '../lib/page-start';
 import { chipLeft } from '../lib/chip-place';
-import { setShownPageReturn, writePageWithAi, canInlineEdit, chromeCodeText, dropAsset, dropAssetAt, insertHere, moveLayers, setMode, selectOnPage, setStudioView, structuralTarget, takeUnscrolled } from '../lib/actions';
+import {
+  setShownPageReturn,
+  writePageWithAi,
+  canInlineEdit,
+  chromeCodeText,
+  dropAsset,
+  dropAssetAt,
+  insertHere,
+  moveLayers,
+  setMode,
+  selectOnPage,
+  setStudioView,
+  structuralTarget,
+  takeUnscrolled
+} from '../lib/actions';
 import { selectionLock, structuralLockWhy } from '../lib/locks';
 import { handleShortcut } from '../Editor';
 import { notePointerInput, openMenus, Spinner, useMenu } from '../components/ui';
@@ -80,7 +169,19 @@ import { contentMode } from '../lib/content-mode';
 import { traceEditor } from '../lib/trace';
 import { TemplateNoEntries, TemplateStrip, layoutScope, layoutTitle } from './canvas/TemplateStrip';
 import { packsGeneration } from '@catalogue/index';
-import { DragGhost, type DragPoint, TAG_MAX_W, TAG_TALL, addListHolds, chromeLabel, elideAddress, kindIcon, siblings, stepKey, wrapLabel } from './canvas/SelectionChrome';
+import {
+  DragGhost,
+  type DragPoint,
+  TAG_MAX_W,
+  TAG_TALL,
+  addListHolds,
+  chromeLabel,
+  elideAddress,
+  kindIcon,
+  siblings,
+  stepKey,
+  wrapLabel
+} from './canvas/SelectionChrome';
 import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNow, visitWanted } from './canvas/navigation';
 import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './canvas/inline-edit-state';
 import { canvasDraftBase, canvasView, releaseCanvasDrafts, restoreSeen, setLiveCanvasDrafts } from '../lib/canvas-drafts';
@@ -107,7 +208,9 @@ export function Canvas() {
   const viewport = useStore((s) => s.viewport);
   // On a site with a dark palette, the canvas can show either palette whatever this computer's setting: the frame's
   // own color scheme is what the page's prefers-color-scheme reads (see styles.css), never the editor's Appearance.
-  const frameScheme = useStore((s) => (s.previewScheme !== 'system' && hasDarkPalette(s.snapshot?.state.tokens) ? s.previewScheme : undefined));
+  const frameScheme = useStore((s) =>
+    s.previewScheme !== 'system' && hasDarkPalette(s.snapshot?.state.tokens) ? s.previewScheme : undefined
+  );
   // The page as a visitor who asks for reduced motion sees it (#3491), which the pictures kept of it never are.
   const reducedMotion = useStore((s) => s.previewReducedMotion);
   const zoomSetting = useStore((s) => s.zoom);
@@ -124,7 +227,9 @@ export function Canvas() {
   // Write with AI, only where the AI column is (AI features on, #3385).
   const writesWithAi = useStore(aiChatOffered);
   // A request the AI has started on, before its first status arrives (as Chat counts it).
-  const turnOpen = useStore((s) => !!s.activeRunId && !!s.conversation?.messages.some((m) => m.role === 'assistant' && m.runId === s.activeRunId && !m.result));
+  const turnOpen = useStore(
+    (s) => !!s.activeRunId && !!s.conversation?.messages.some((m) => m.role === 'assistant' && m.runId === s.activeRunId && !m.result)
+  );
   const reading = useStore((s) => s.runMode === 'ask');
   /** Capturing the client review edition the request asked for, its changes kept (#1984): Stop undoes nothing. */
   const capturing = useStore((s) => s.runCapturing);
@@ -172,7 +277,9 @@ export function Canvas() {
    * drawn (images, fonts), so nothing on it goes missing as the page takes over (#1766): the page is not taken as
    * ready until then, nor scrolled to the place it opens at.
    */
-  const keptHold = useRef<{ session: string; path: string; navigationId: string | undefined; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const keptHold = useRef<{ session: string; path: string; navigationId: string | undefined; timer: ReturnType<typeof setTimeout> } | null>(
+    null
+  );
   const [keptHolding, setKeptHolding] = useState(false);
   /** The frame's session as the latest render has it, for timers and handlers set up by an earlier one. */
   const sessionNow = useRef(session);
@@ -206,7 +313,11 @@ export function Canvas() {
    * (Open source), and the change that could have caused it (Revert), worked out from History as it was when the error
    * happened and offered only while that change is still History's newest.
    */
-  const [issueCause, setIssueCause] = useState<{ message: string; definitionId: string | null; revert: { id: string; label: string; key: string } | null } | null>(null);
+  const [issueCause, setIssueCause] = useState<{
+    message: string;
+    definitionId: string | null;
+    revert: { id: string; label: string; key: string } | null;
+  } | null>(null);
   /** The change the page had been told of, or the editor had made, when its error happened: showing it does not mend it. */
   const errorAt = useRef<number | null>(null);
   /**
@@ -242,7 +353,8 @@ export function Canvas() {
     healthyTimer.current = setTimeout(() => {
       healthyTimer.current = null;
       const now = getState();
-      if (now.previewIssue || now.snapshot?.workspaceKey !== workspaceKey || now.snapshot.revision !== at || previewTarget() !== target) return;
+      if (now.previewIssue || now.snapshot?.workspaceKey !== workspaceKey || now.snapshot.revision !== at || previewTarget() !== target)
+        return;
       healthy.current = { workspaceKey, target, steps };
     }, 1500);
   };
@@ -252,7 +364,12 @@ export function Canvas() {
    * (a change's update can reach the page before word of the change does), and either may be the cause. A component
    * preview names its own (`studio`): one prepared before the latest change cannot be put down to it.
    */
-  const noteIssue = (message: string, texts: Array<string | undefined>, revision: number | null, studio?: { definitionId: string; revision: number | undefined }) => {
+  const noteIssue = (
+    message: string,
+    texts: Array<string | undefined>,
+    revision: number | null,
+    studio?: { definitionId: string; revision: number | undefined }
+  ) => {
     if (healthyTimer.current) clearTimeout(healthyTimer.current);
     healthyTimer.current = null;
     const snap = getState().snapshot;
@@ -260,7 +377,15 @@ export function Canvas() {
     const base = healthy.current;
     const current = !studio || studio.revision === snap?.revision;
     const seen = current && base && snap && base.workspaceKey === snap.workspaceKey && base.target === previewTarget() ? base.steps : null;
-    setIssueCause(snap ? { message, definitionId: studio?.definitionId ?? errorComponent(texts, snap.state.components, snap.dir), revert: revertStep(snap.history, seen) } : null);
+    setIssueCause(
+      snap
+        ? {
+            message,
+            definitionId: studio?.definitionId ?? errorComponent(texts, snap.state.components, snap.dir),
+            revert: revertStep(snap.history, seen)
+          }
+        : null
+    );
   };
   useEffect(
     () => () => {
@@ -300,7 +425,16 @@ export function Canvas() {
   }
   const [dragging, setDragging] = useState(false);
   /** A frame resize in progress: the pointer, where it started, and the opening its width belongs to. */
-  const resizeDrag = useRef<{ el: HTMLDivElement; pointer: number; x: number; from: number; zoom: number; opening: string | undefined; changed: boolean; onKey: (e: KeyboardEvent) => void } | null>(null);
+  const resizeDrag = useRef<{
+    el: HTMLDivElement;
+    pointer: number;
+    x: number;
+    from: number;
+    zoom: number;
+    opening: string | undefined;
+    changed: boolean;
+    onKey: (e: KeyboardEvent) => void;
+  } | null>(null);
   /** Resizing the frame by a handle, which alone lights the handles (a section drag does not). */
   const [resizing, setResizing] = useState<'left' | 'right' | null>(null);
   /** An inline text edit is open on the page: the selection and chip say so, with a way to finish. */
@@ -398,7 +532,17 @@ export function Canvas() {
   /** While a tile from Insert, or the selection by its grip (`moving`), is dragged onto the page: what dropping where
    *  the pointer is does (in page pixels, the gap's line and the outline of the container it goes into; `refused` says
    *  why it can't go there). It changes only when what it draws does: the pointer itself is `insertPoint`. */
-  const [insertDrop, setInsertDrop] = useState<{ name: string; moving?: boolean; over: boolean; line: Rect | null; outline: Rect | null; label: string; refused: string | null; surfaces: SlotSurface[]; clip?: EdgeView | null } | null>(null);
+  const [insertDrop, setInsertDrop] = useState<{
+    name: string;
+    moving?: boolean;
+    over: boolean;
+    line: Rect | null;
+    outline: Rect | null;
+    label: string;
+    refused: string | null;
+    surfaces: SlotSurface[];
+    clip?: EdgeView | null;
+  } | null>(null);
   /** Where the pointer of a drag onto the page is, for what it carries beside the pointer (DragGhost), which follows it
    *  without the canvas rendering again. */
   const insertPoint = useRef<DragPoint>({ x: 0, y: 0, moved: null });
@@ -433,7 +577,20 @@ export function Canvas() {
    * puts it away). `empty`: why nothing fits, when its place is a slot that is full or takes nothing. `refused`: why the
    * last choice can't go there.
    */
-  const [adding, setAdding] = useState<{ point: AddPoint; trigger: HTMLElement; at: { left: number; top: number }; box: AddBox; anchor: { left: number; top: number; width: number; height: number }; items: QuickItem[]; empty: string | null; opening: string; view: string; revision: number; packs: object; refused: string | null } | null>(null);
+  const [adding, setAdding] = useState<{
+    point: AddPoint;
+    trigger: HTMLElement;
+    at: { left: number; top: number };
+    box: AddBox;
+    anchor: { left: number; top: number; width: number; height: number };
+    items: QuickItem[];
+    empty: string | null;
+    opening: string;
+    view: string;
+    revision: number;
+    packs: object;
+    refused: string | null;
+  } | null>(null);
   /** Set while a choice from it is being added, so a second Enter adds nothing more. */
   const choosing = useRef(false);
   /** An Add button has keyboard focus. One that goes away with it (its hover moved on, its section scrolled out of
@@ -448,7 +605,20 @@ export function Canvas() {
   useLayoutEffect(keepAddFocus);
   /** While an image from Assets is dragged: where the pointer is, the image a drop there changes (outlined, in page
    *  pixels; none where no image takes it), and what the strip says. */
-  const [imageDrop, setImageDrop] = useState<{ name: string; x: number; y: number; over: boolean; idle: boolean; outline: Rect | null; line: Rect | null; list: Rect | null; label: string; refused: string | null; surfaces: SlotSurface[]; clip: EdgeView | null } | null>(null);
+  const [imageDrop, setImageDrop] = useState<{
+    name: string;
+    x: number;
+    y: number;
+    over: boolean;
+    idle: boolean;
+    outline: Rect | null;
+    line: Rect | null;
+    list: Rect | null;
+    label: string;
+    refused: string | null;
+    surfaces: SlotSurface[];
+    clip: EdgeView | null;
+  } | null>(null);
   const assetDrag = useRef<{ end: (commit: boolean) => void; remeasure: () => void } | null>(null);
   /** The project revision the page shows: as it loads, the one the editor has; then each one it says it has applied. */
   const shownRevision = useRef(0);
@@ -510,11 +680,15 @@ export function Canvas() {
   const [studioRetry, setStudioRetry] = useState(0);
   const studioView = useStore((s) => (s.definitionMode?.studio ? s.definitionMode : null));
   const variantStyle = useStore((s) => s.variantStyle);
-  const studioDef = studioView && state && Object.hasOwn(state.components, studioView.definitionId) ? state.components[studioView.definitionId] : null;
+  const studioDef =
+    studioView && state && Object.hasOwn(state.components, studioView.definitionId) ? state.components[studioView.definitionId] : null;
   // A placement's content is read from the project as it is now: an edit to that placement (or its removal) is a new request.
   const studioPlacementState = studioView?.studio?.placement ? state : undefined;
   const studioRequest = useMemo(
-    () => (studioView?.studio && studioDef ? JSON.stringify(studioSpec(studioDef, studioView.studio, variantStyle, studioPlacementState ?? undefined)) : null),
+    () =>
+      studioView?.studio && studioDef
+        ? JSON.stringify(studioSpec(studioDef, studioView.studio, variantStyle, studioPlacementState ?? undefined))
+        : null,
     [studioView, studioDef, variantStyle, studioPlacementState]
   );
   // Component Studio's board (#3465): every option of one axis side by side, over the canvas, while editing with the
@@ -543,7 +717,10 @@ export function Canvas() {
     const id = s.definitionMode?.definitionId;
     return id && s.snapshot && Object.hasOwn(s.snapshot.state.components, id) ? s.snapshot.state.components[id].name : undefined;
   };
-  const initialSrc = useMemo(() => (url && studioAt.current?.url === url ? url + studioAt.current.path : url && initialRoute ? url + initialRoute : null), [url, session]); // eslint-disable-line react-hooks/exhaustive-deps
+  const initialSrc = useMemo(
+    () => (url && studioAt.current?.url === url ? url + studioAt.current.path : url && initialRoute ? url + initialRoute : null),
+    [url, session]
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   // A new frame (another server, or Try again) is not ready until it says so: nothing is sent to it before then.
   useEffect(() => {
     setState({ frameReady: false });
@@ -558,7 +735,8 @@ export function Canvas() {
     // last opening is shown at once when it fits it (#1766).
     // The width laid out, floored, less the scrollbar: zoomed, a canvas lands on fractions of a pixel, and clientWidth
     // rounds up past them, so Fit would draw the page a pixel too wide and the canvas would scroll sideways.
-    const measure = () => setSize({ w: Math.floor(el.getBoundingClientRect().width - Math.max(0, el.offsetWidth - el.clientWidth)), h: el.clientHeight });
+    const measure = () =>
+      setSize({ w: Math.floor(el.getBoundingClientRect().width - Math.max(0, el.offsetWidth - el.clientWidth)), h: el.clientHeight });
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -610,14 +788,16 @@ export function Canvas() {
   const focusInRun = useRef(false);
   focusInRun.current = !!runRef.current?.contains(document.activeElement);
   useLayoutEffect(() => {
-    if (focusInRun.current && !runRef.current?.contains(document.activeElement)) (getState().mode === 'preview' ? exitRef.current : canvasRef.current)?.focus({ preventScroll: true });
+    if (focusInRun.current && !runRef.current?.contains(document.activeElement))
+      (getState().mode === 'preview' ? exitRef.current : canvasRef.current)?.focus({ preventScroll: true });
   }, [runStatus, askedInView]);
   // When the bar closes with focus in it, focus moves to a control that stays. Read while rendering, because the
   // bar has already left the page by the time an effect runs.
   const focusInIssue = useRef(false);
   focusInIssue.current = !!issueRef.current?.contains(document.activeElement);
   useLayoutEffect(() => {
-    if (!issueShown && focusInIssue.current) (getState().mode === 'preview' ? exitRef.current : canvasRef.current)?.focus({ preventScroll: true });
+    if (!issueShown && focusInIssue.current)
+      (getState().mode === 'preview' ? exitRef.current : canvasRef.current)?.focus({ preventScroll: true });
   }, [issueShown]);
   // The panel and the page share the canvas above the bars below it: past this the panel scrolls, so the page keeps its
   // floor (PAGE_FLOOR at this zoom) with the pasteboard's padding and the frame's label above it and FOOT_CLEAR below.
@@ -675,8 +855,13 @@ export function Canvas() {
   const frameH = Math.max(foot.top ? PAGE_FLOOR : 300, (size.h - (footRoom ? 1 : 2) * PASTEBOARD_PAD - FRAME_LABEL) / zoom);
   // Said once on opening a collection's layout and once on leaving it, as editing a component everywhere is; stepping
   // through its entries says nothing.
-  const layoutKey = layoutBand && state && templateMode && Object.hasOwn(state.collections, templateMode.collectionId) ? `${layoutTitle(state, templateMode)}\n${layoutScope(state, templateMode)}` : null;
-  const layoutSaid = useTransitionAnnouncement(layoutKey, (prev, next) => (next ? `Editing the ${next.split('\n')[0]}. ${next.split('\n')[1]}.` : prev ? `Finished editing the ${prev.split('\n')[0]}` : null));
+  const layoutKey =
+    layoutBand && state && templateMode && Object.hasOwn(state.collections, templateMode.collectionId)
+      ? `${layoutTitle(state, templateMode)}\n${layoutScope(state, templateMode)}`
+      : null;
+  const layoutSaid = useTransitionAnnouncement(layoutKey, (prev, next) =>
+    next ? `Editing the ${next.split('\n')[0]}. ${next.split('\n')[1]}.` : prev ? `Finished editing the ${prev.split('\n')[0]}` : null
+  );
 
   // While editing, a page that never says it has opened (no reply, no error) is reported as a problem after a while,
   // so the canvas offers Try again instead of saying "Opening…" for ever with the page closed to picks. A restart
@@ -684,14 +869,17 @@ export function Canvas() {
   // own recovery: a visitor's own navigation is never timed.
   useEffect(() => {
     // Component Studio's preview is the editor's own to open, in Preview as in Edit: nothing there is a visitor's step.
-    if (!url || frameReady || runtime.state !== 'ready' || (mode !== 'edit' && !retrying && !studioView) || !(retrying || !frameError)) return;
+    if (!url || frameReady || runtime.state !== 'ready' || (mode !== 'edit' && !retrying && !studioView) || !(retrying || !frameError))
+      return;
     const t = setTimeout(() => {
       if (getState().frameReady) return;
       setRetrying(false);
       const s = getState();
       const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
       const name = s.definitionMode?.studio ? studioDefName() : undefined;
-      setFrameError(`${name ?? (shown?.template ? `The ${shown.title}` : shown ? `The ${shown.title} page` : 'The page')} took too long to open.`);
+      setFrameError(
+        `${name ?? (shown?.template ? `The ${shown.title}` : shown ? `The ${shown.title} page` : 'The page')} took too long to open.`
+      );
       markTimedOut(true);
     }, 20000);
     return () => clearTimeout(t);
@@ -704,7 +892,7 @@ export function Canvas() {
     const r = wrapRef.current?.getBoundingClientRect();
     if (!r) return;
     const d = window.devicePixelRatio || 1;
-    const frac = (v: number) => (((v * d) % 1) + 1) % 1 / d;
+    const frac = (v: number) => ((((v * d) % 1) + 1) % 1) / d;
     const x = frac(r.left + nudge.x);
     const y = frac(r.top + nudge.y);
     if (Math.abs(x - nudge.x) > 0.01 || Math.abs(y - nudge.y) > 0.01) setNudge({ x, y });
@@ -719,7 +907,8 @@ export function Canvas() {
   const [stripLeftW, setStripLeftW] = useState(0);
   const measureLabels = () => {
     const [short, full, note] = [...(labelMeasure.current?.children ?? [])].map((el) => (el as HTMLElement).offsetWidth);
-    if (short && full && (short !== labelW.short || full !== labelW.full || note !== labelW.note)) setLabelW({ short, full, note: note ?? 0 });
+    if (short && full && (short !== labelW.short || full !== labelW.full || note !== labelW.note))
+      setLabelW({ short, full, note: note ?? 0 });
     const left = stripLeft.current?.offsetWidth ?? 0;
     if (left !== stripLeftW) setStripLeftW(left);
   };
@@ -731,7 +920,8 @@ export function Canvas() {
   const emptyPage = mode === 'edit' && !definitionMode && !templateMode && !!page && page.rootIds.length === 0;
   /** A page with only its title (see titleOnlyPage): the strip offers the same first steps as an empty page. A project
    *  open read-only takes none of them. */
-  const titleOnly = mode === 'edit' && !definitionMode && !templateMode && !!page && !!state && !snapshot?.readOnly && titleOnlyPage(state, page);
+  const titleOnly =
+    mode === 'edit' && !definitionMode && !templateMode && !!page && !!state && !snapshot?.readOnly && titleOnlyPage(state, page);
   // Where the page keeps its room (the overlay's `empty`) is cleared only when the page changes or stops being empty, so
   // the card does not blink while the frame is resized.
   useEffect(() => setOverlay({ empty: null }), [session, pageId, emptyPage]);
@@ -755,7 +945,11 @@ export function Canvas() {
     if (!frameReady) return;
     const st = getState().snapshot?.state;
     if (!emptyPage || !page || !st) return post('emptySpace', { space: null });
-    const header = showsPart(page, 'header') ? st.site.shell.header.rootIds.flatMap((id) => descOf(st, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: id }) ?? []) : [];
+    const header = showsPart(page, 'header')
+      ? st.site.shell.header.rootIds.flatMap(
+          (id) => descOf(st, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: id }) ?? []
+        )
+      : [];
     post('emptySpace', { space: { key: page.id, height: emptyRoom, header } });
     // Said again to every page the frame loads or arrives at (formsView counts those), and after every change it shows.
   }, [emptyPage, emptyRoom, frameReady, pageId, formsView, snapshot?.revision, applied]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -770,7 +964,12 @@ export function Canvas() {
    */
   function holdForFirstScreen(path: string) {
     endKeptHold(false);
-    keptHold.current = { session, path, navigationId: frameView.current.view?.navigationId, timer: setTimeout(() => endKeptHold(true), KEPT_HOLD_MS) };
+    keptHold.current = {
+      session,
+      path,
+      navigationId: frameView.current.view?.navigationId,
+      timer: setTimeout(() => endKeptHold(true), KEPT_HOLD_MS)
+    };
     setKeptHolding(true);
     // Asked once the page has been told everything the frame's arrival tells it (Edit, the selection, the revealed
     // item), so its first screen is the one it shows from here.
@@ -790,10 +989,18 @@ export function Canvas() {
     if (!ready) return;
     const s = getState();
     const intended = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
-    const same = held.session === sessionNow.current && frameView.current.session === held.session && frameView.current.view?.navigationId === held.navigationId;
+    const same =
+      held.session === sessionNow.current &&
+      frameView.current.session === held.session &&
+      frameView.current.view?.navigationId === held.navigationId;
     // Never while Component Studio prepares a preview of its own. A page with a problem reported after it said it was
     // ready is ready as it would be without the picture, under its problem's card, so its recovery has a page to show.
-    const wanted = !frameLoadFailed.current && !s.definitionMode?.studio && frameAt.current === held.path && !!intended?.route && samePath(intended.route, held.path);
+    const wanted =
+      !frameLoadFailed.current &&
+      !s.definitionMode?.studio &&
+      frameAt.current === held.path &&
+      !!intended?.route &&
+      samePath(intended.route, held.path);
     if (same && wanted) setState({ frameReady: true });
   }
   const recoverRoute = (route: string, revision: number, openingSession: string) => {
@@ -816,32 +1023,40 @@ export function Canvas() {
       }
     })();
   };
-  useEffect(() => api.on('preview:load-failed', ({ url: failedUrl, frame: failedFrame }) => {
-    const frame = frameRef.current;
-    if (!origin || !frame || frame.name !== session) return;
-    // Only a failure the main process found in this frame is the canvas's: another frame's showing the same page (the
-    // code workspace's preview), or one it could not tell the frame of, never resets a canvas that may be fine.
-    if (failedFrame !== session) return;
-    let failed: URL;
-    try { failed = new URL(failedUrl); } catch { return; }
-    if (failed.origin !== origin) return;
-    const requested = nav.current.request?.path;
-    const loaded = frameAt.current;
-    const initial = new URL(frame.src).pathname;
-    if (![requested, loaded, initial].some((path) => path && samePath(failed.pathname, path))) return;
-    frameLoadFailed.current = true;
-    frameAt.current = null;
-    setState({ frameReady: false });
-    // The frame is Component Studio's: the page is not loaded into it. Try again prepares the preview anew.
-    if (showsStudio()) {
-      setFrameError(`${studioDefName() ?? 'The component'} couldn’t be loaded.`);
-      setRetrying(false);
-      return;
-    }
-    const s = getState();
-    const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
-    if (shown?.route) recoverRoute(shown.route, s.snapshot!.revision, session);
-  }), [origin, session]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(
+    () =>
+      api.on('preview:load-failed', ({ url: failedUrl, frame: failedFrame }) => {
+        const frame = frameRef.current;
+        if (!origin || !frame || frame.name !== session) return;
+        // Only a failure the main process found in this frame is the canvas's: another frame's showing the same page (the
+        // code workspace's preview), or one it could not tell the frame of, never resets a canvas that may be fine.
+        if (failedFrame !== session) return;
+        let failed: URL;
+        try {
+          failed = new URL(failedUrl);
+        } catch {
+          return;
+        }
+        if (failed.origin !== origin) return;
+        const requested = nav.current.request?.path;
+        const loaded = frameAt.current;
+        const initial = new URL(frame.src).pathname;
+        if (![requested, loaded, initial].some((path) => path && samePath(failed.pathname, path))) return;
+        frameLoadFailed.current = true;
+        frameAt.current = null;
+        setState({ frameReady: false });
+        // The frame is Component Studio's: the page is not loaded into it. Try again prepares the preview anew.
+        if (showsStudio()) {
+          setFrameError(`${studioDefName() ?? 'The component'} couldn’t be loaded.`);
+          setRetrying(false);
+          return;
+        }
+        const s = getState();
+        const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
+        if (shown?.route) recoverRoute(shown.route, s.snapshot!.revision, session);
+      }),
+    [origin, session]
+  ); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * The selection's outline while the page scrolls (#1307): the page draws it in its own document, which its compositor
@@ -947,7 +1162,10 @@ export function Canvas() {
   /** Unsaved change shows while an open edit's text differs from what it began as, as the page reports (#3768): not
    *  for an edit only opened, and no longer once the typing is taken back. */
   function markTypedEdits() {
-    markDraft(CANVAS_DRAFT, [...pendingEdits.current.values()].some((e) => e.changed));
+    markDraft(
+      CANVAS_DRAFT,
+      [...pendingEdits.current.values()].some((e) => e.changed)
+    );
   }
   /** The inline edit is over (committed, cancelled, or its page went away): shortcuts work again. */
   function endInlineEdit(editId?: string) {
@@ -966,7 +1184,14 @@ export function Canvas() {
   /** Start editing an element's text on the page (a double-click, or Edit text in its menu). A double-click passes
    *  its gesture id (`hit`) so the edit starts at the word clicked. Text a code placement's author marked (`code`) is
    *  edited where `desc` finds it, while `ref` (the placement, or its part) stays selected. */
-  function beginTextEdit(ref: ElementRef, desc: BridgeDesc, hit?: string, code?: CodeTextTarget, within?: BridgeDesc, restore?: { id: string; seed: { text: string } | { rich: unknown } }) {
+  function beginTextEdit(
+    ref: ElementRef,
+    desc: BridgeDesc,
+    hit?: string,
+    code?: CodeTextTarget,
+    within?: BridgeDesc,
+    restore?: { id: string; seed: { text: string } | { rich: unknown } }
+  ) {
     // A Component Studio preview made before the project's latest change shows text that may be gone: typing over it
     // would put it back. The next preview is on its way.
     if (showsStudio() && studioAt.current!.revision !== getState().snapshot?.revision) {
@@ -979,13 +1204,32 @@ export function Canvas() {
     const editId = restore?.id ?? Math.random().toString(36).slice(2);
     // Where it is typed, to keep its text through a crash (lib/canvas-drafts).
     const kept = canvasDraftBase(getState(), { ref, desc, code, within });
-    pendingEdits.current.set(editId, { ref, desc: editDescKey(desc), base: getState().snapshot, ai: aiActivity(), ...(code ? { code } : {}), ...(kept ? { kept } : {}), ...(restore ? { restored: true } : {}) });
+    pendingEdits.current.set(editId, {
+      ref,
+      desc: editDescKey(desc),
+      base: getState().snapshot,
+      ai: aiActivity(),
+      ...(code ? { code } : {}),
+      ...(kept ? { kept } : {}),
+      ...(restore ? { restored: true } : {})
+    });
     inlineEdit.active = true;
     setEditing(true);
     // Marked text is edited as the text its property is: the page refuses an element that shows it otherwise.
     // The canvas zoom, so the page draws its formatting toolbar at the editor's size, and the site's pages, which its
     // link field suggests (as the Inspector's does).
-    post('beginTextEdit', { desc, editId, hit, scale: currentZoom(), pages: linkPages(), ...(code ? { rich: code.rich } : {}), ...(within ? { within } : {}), ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}), ...(kept ? { keep: true } : {}), ...(restore ? { seed: restore.seed } : {}) });
+    post('beginTextEdit', {
+      desc,
+      editId,
+      hit,
+      scale: currentZoom(),
+      pages: linkPages(),
+      ...(code ? { rich: code.rich } : {}),
+      ...(within ? { within } : {}),
+      ...(copyGrant(getState().snapshot) ? { copyOnly: true } : {}),
+      ...(kept ? { keep: true } : {}),
+      ...(restore ? { seed: restore.seed } : {})
+    });
   }
   /**
    * A kept draft being put back on its element (lib/canvas-drafts): its edit begins, with the kept words in it, once the
@@ -1009,8 +1253,17 @@ export function Canvas() {
       const o = s.canvasDrafts.find((d) => d.id === canvasRestore.id && d.opening === canvasRestore.opening);
       if (s.canvasRestore !== canvasRestore || !o || s.snapshot?.workspaceKey !== canvasRestore.opening) return finish();
       const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode) : null;
-      const there = showsStudio() || (!!shown?.route && !!frameAt.current && samePath(frameAt.current, shown.route) && !nav.current.request);
-      if (!readyNow.current || s.mode !== 'edit' || canvasView(s) !== o.draft.view || !there || pageBehind() || inlineEdit.active || canvasCovered(activeWorkspace(s))) {
+      const there =
+        showsStudio() || (!!shown?.route && !!frameAt.current && samePath(frameAt.current, shown.route) && !nav.current.request);
+      if (
+        !readyNow.current ||
+        s.mode !== 'edit' ||
+        canvasView(s) !== o.draft.view ||
+        !there ||
+        pageBehind() ||
+        inlineEdit.active ||
+        canvasCovered(activeWorkspace(s))
+      ) {
         if (Date.now() - began < 10000) return;
         toast('That text could not be put back on the page. Copy it from its notice instead.', 'error');
         return finish();
@@ -1022,7 +1275,10 @@ export function Canvas() {
       }
       frameRef.current?.focus();
       // Begun before the wait ends, so the draft is never left neither on its way back nor in an edit (see restoringCanvasDraft).
-      beginTextEditNow.current(o.draft.ref, o.draft.desc, undefined, o.draft.code, o.draft.within, { id: o.id, seed: Array.isArray(o.draft.value) ? { rich: o.draft.rich } : { text: o.draft.value } });
+      beginTextEditNow.current(o.draft.ref, o.draft.desc, undefined, o.draft.code, o.draft.within, {
+        id: o.id,
+        seed: Array.isArray(o.draft.value) ? { rich: o.draft.rich } : { text: o.draft.value }
+      });
       finish();
     };
     // Not at once: the frame hears it is in Edit from an effect of this same render, which runs after this one.
@@ -1032,7 +1288,11 @@ export function Canvas() {
   /** The site's pages, in the editor's order, as the canvas link field suggests them. */
   function linkPages() {
     const live = getState().snapshot?.state;
-    return live ? live.site.pageOrder.filter((p) => Object.hasOwn(live.pages, p)).map((p) => ({ title: live.pages[p].title, route: live.pages[p].route })) : [];
+    return live
+      ? live.site.pageOrder
+          .filter((p) => Object.hasOwn(live.pages, p))
+          .map((p) => ({ title: live.pages[p].title, route: live.pages[p].route }))
+      : [];
   }
   /** Edit text from the editor's own controls (the chip's Edit text, or the menu's): the page takes focus for it,
    *  after a menu has closed and handed focus back, so the edit keeps the focus it is given. */
@@ -1129,40 +1389,37 @@ export function Canvas() {
     };
     // A single edit is prepared at once; a quick run of them, once it pauses (StudioLoads.settle).
     const wait = loads.settle(performance.now(), first);
-    const timer = setTimeout(
-      () => {
-        if (perfOn) perfMark('studio.prepareStart', { revision: revision ?? null });
-        api.project.prepareComponentPreview(spec).then(
-          (prepared) => {
-            if (!prepared.ok) return failed(prepared.message);
-            // Out of date already: released.
-            if (!loads.latest(request)) return void loads.prepared(request, prepared.key);
-            if (perfOn) perfMark('studio.prepared', { revision: revision ?? null });
-            // Taken (and the preview it replaces released) only as it goes in the frame: one made out of date while it
-            // waits is released instead.
-            const show = () => {
-              // An inline edit begun while it waited keeps the frame it is typed in: the preview is released.
-              if (inlineEdit.active) loads.supersede();
-              if (!loads.prepared(request, prepared.key)) return;
-              studioAt.current = { url: server, path: prepared.path, revision, definitionId: prepared.definitionId };
-              studioFrom.current = from;
-              // Each prepared preview is loaded in a frame of its own.
-              perfCount('studio.frames');
-              setSession(newSessionId());
-            };
-            // A component's first preview replaces a page, or another component, that has no save of this one to apply.
-            const hold = first ? 0 : swapHold(wait, revision, frameApplied.current);
-            if (hold === 0) return show();
-            // One waits at a time: one still waiting is out of date now, and goes (released) first.
-            swapStudio();
-            const held = setTimeout(swapStudio, hold);
-            studioSwap.current = { revision: revision!, show: () => (clearTimeout(held), show()) };
-          },
-          (e: unknown) => failed(`The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`)
-        );
-      },
-      wait
-    );
+    const timer = setTimeout(() => {
+      if (perfOn) perfMark('studio.prepareStart', { revision: revision ?? null });
+      api.project.prepareComponentPreview(spec).then(
+        (prepared) => {
+          if (!prepared.ok) return failed(prepared.message);
+          // Out of date already: released.
+          if (!loads.latest(request)) return void loads.prepared(request, prepared.key);
+          if (perfOn) perfMark('studio.prepared', { revision: revision ?? null });
+          // Taken (and the preview it replaces released) only as it goes in the frame: one made out of date while it
+          // waits is released instead.
+          const show = () => {
+            // An inline edit begun while it waited keeps the frame it is typed in: the preview is released.
+            if (inlineEdit.active) loads.supersede();
+            if (!loads.prepared(request, prepared.key)) return;
+            studioAt.current = { url: server, path: prepared.path, revision, definitionId: prepared.definitionId };
+            studioFrom.current = from;
+            // Each prepared preview is loaded in a frame of its own.
+            perfCount('studio.frames');
+            setSession(newSessionId());
+          };
+          // A component's first preview replaces a page, or another component, that has no save of this one to apply.
+          const hold = first ? 0 : swapHold(wait, revision, frameApplied.current);
+          if (hold === 0) return show();
+          // One waits at a time: one still waiting is out of date now, and goes (released) first.
+          swapStudio();
+          const held = setTimeout(swapStudio, hold);
+          studioSwap.current = { revision: revision!, show: () => (clearTimeout(held), show()) };
+        },
+        (e: unknown) => failed(`The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`)
+      );
+    }, wait);
     return () => clearTimeout(timer);
   }, [studioRequest, snapshot?.revision, url, workspaceKey, editing, studioRetry, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Revisions start again with another preview server.
@@ -1170,7 +1427,8 @@ export function Canvas() {
   // The studio's frame says it shows the component, as of the revision its preview was prepared from (scripts/perf:
   // studioEdit). Only once this frame's bridge has said so: until then `ready` is still the frame's before it.
   useEffect(() => {
-    if (perfOn && ready && readySession.current === session && showsStudio()) perfMark('studio.shown', { revision: studioAt.current!.revision ?? null });
+    if (perfOn && ready && readySession.current === session && showsStudio())
+      perfMark('studio.shown', { revision: studioAt.current!.revision ?? null });
   }, [ready, session]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the studio releases its preview, and the frame opens the page again.
   // An inline edit still open there is finished first (committed, or kept for the author when it no longer can be), so
@@ -1203,7 +1461,101 @@ export function Canvas() {
   };
 
   // Bridge messages
-  useBridgeMessages({ origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setForms, setFormsView, setLastSend, setPaged, setReady, setRetrying, setSelTexts, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt });
+  useBridgeMessages({
+    origin,
+    practice,
+    ready,
+    session,
+    view,
+    arrivals,
+    assetDrag,
+    errorAt,
+    frameApplied,
+    frameAt,
+    frameLoadFailed,
+    frameRef,
+    frameRevision,
+    frameView,
+    gate,
+    ghostKey,
+    heldHover,
+    hoverChain,
+    hoverTimed,
+    journeyRef,
+    keptShownRef,
+    lastReport,
+    liveRequestRef,
+    markBoxesSeen,
+    measureWaiters,
+    nav,
+    overTag,
+    pageMessage,
+    pendingEdits,
+    placeAsked,
+    readySession,
+    recoverySeq,
+    rectsFor,
+    selTextsAt,
+    sentReveal,
+    sentTyped,
+    shownRevision,
+    slotRectsSeen,
+    spacingSeen,
+    studioAt,
+    studioLoads,
+    studioPending,
+    studioSwap,
+    stylePort,
+    timedOut,
+    setApplied,
+    setArrival,
+    setForms,
+    setFormsView,
+    setLastSend,
+    setPaged,
+    setReady,
+    setRetrying,
+    setSelTexts,
+    setTagHidden,
+    arrivalScroll,
+    backToShownPage,
+    beginTextEdit,
+    currentZoom,
+    descFor,
+    endInlineEdit,
+    endKeptHold,
+    holdForFirstScreen,
+    keyboardAt,
+    markTimedOut,
+    noteIssue,
+    notePageWorking,
+    notePostPreviewAt,
+    noteSitePreviewAt,
+    openContextMenu,
+    openShownPage,
+    pageBehind,
+    pagePick,
+    pick,
+    post,
+    recoverRoute,
+    resolveHover,
+    setFrameError,
+    setJourney,
+    setLiveRequest,
+    showsStudio,
+    studioClicked,
+    studioDefName,
+    swapStudio,
+    syncForcedState,
+    syncGhost,
+    syncPage,
+    syncReveal,
+    syncTrack,
+    syncTypedText,
+    viewNow,
+    visit,
+    visitorAt
+  });
 
   /**
    * While a post is previewed, the address the frame is now on, for the toolbar and the Inspector to name (lib/posts
@@ -1238,9 +1590,20 @@ export function Canvas() {
     // link went on to from an index visited (View index) is followed as any link is, so the editor names it (#3102).
     if (to && 'templateMode' in to && visitWanted !== null && (samePath(visitWanted, path) || s.postView === 'preview')) return;
     // Another entry of the same collection keeps what is selected in its layout; another collection's starts afresh.
-    if (to && 'templateMode' in to) setState({ templateMode: to.templateMode, definitionMode: null, ...(to.templateMode.collectionId === s.templateMode?.collectionId ? {} : { selection: null }) });
+    if (to && 'templateMode' in to)
+      setState({
+        templateMode: to.templateMode,
+        definitionMode: null,
+        ...(to.templateMode.collectionId === s.templateMode?.collectionId ? {} : { selection: null })
+      });
     // A link followed in the preview: Pages shows the page it led to (pageReveal).
-    else if (to && (to.pageId !== s.pageId || s.templateMode)) setState({ pageId: to.pageId, templateMode: null, selection: null, ...(s.snapshot ? { pageReveal: { opening: s.snapshot.workspaceKey, pageId: to.pageId } } : {}) });
+    else if (to && (to.pageId !== s.pageId || s.templateMode))
+      setState({
+        pageId: to.pageId,
+        templateMode: null,
+        selection: null,
+        ...(s.snapshot ? { pageReveal: { opening: s.snapshot.workspaceKey, pageId: to.pageId } } : {})
+      });
   }
 
   /** Where the keyboard is, for whether it comes back from the page (lib/clip-keys). */
@@ -1331,7 +1694,13 @@ export function Canvas() {
     const st = s.snapshot?.state;
     if (!st) return;
     // With timing marks on, the page times its measuring too (the `canvas` scenario).
-    post('track', { selected: descFor(s.selection), hovered: descFor(getOverlay().hover, hoverPlacement.current), slots: trackedSlots(), marks: trackedMarks(st, marksNow(s).marks), ...(perfOn ? { timed: true } : {}) });
+    post('track', {
+      selected: descFor(s.selection),
+      hovered: descFor(getOverlay().hover, hoverPlacement.current),
+      slots: trackedSlots(),
+      marks: trackedMarks(st, marksNow(s).marks),
+      ...(perfOn ? { timed: true } : {})
+    });
   }
 
   /** The empty slots of the selected placement whose Add buttons are drawn on their own boxes (#657), for the page to
@@ -1374,7 +1743,16 @@ export function Canvas() {
     if (!now || refKey(now) !== timed.key) return void (hoverTimed.current = null);
     const want = descFor(now, hoverPlacement.current);
     const got = rectsFor.current.hovered;
-    if (!want || !got || got.ctx !== want.ctx || got.node !== want.node || (got.items || '') !== (want.items || '') || (got.part || '') !== (want.part || '') || got.slot !== want.slot) return;
+    if (
+      !want ||
+      !got ||
+      got.ctx !== want.ctx ||
+      got.node !== want.node ||
+      (got.items || '') !== (want.items || '') ||
+      (got.part || '') !== (want.part || '') ||
+      got.slot !== want.slot
+    )
+      return;
     if (!wrapRef.current?.querySelector('.ov-hover')) return;
     hoverTimed.current = null;
     requestAnimationFrame(() => perfMark('canvas.hoverOutlined', { movedAt: timed.at }));
@@ -1463,7 +1841,13 @@ export function Canvas() {
     const dm = s.definitionMode;
     const shown = !!st && !!r && s.mode === 'edit' && s.dockOpen && s.rightTab === 'inspect';
     const at = shown && !dm?.studio ? pageRefFor(r.ref) : null;
-    const ctx = !shown ? undefined : dm?.studio ? (studioDesignCtx(st, dm.definitionId, r.ref) ?? undefined) : at ? designCtx(st, at) : undefined;
+    const ctx = !shown
+      ? undefined
+      : dm?.studio
+        ? (studioDesignCtx(st, dm.definitionId, r.ref) ?? undefined)
+        : at
+          ? designCtx(st, at)
+          : undefined;
     const target = st && r && ctx ? revealTarget(st, r, ctx) : null;
     if (sameTarget(target, sentReveal.current)) return;
     sentReveal.current = target;
@@ -1722,13 +2106,16 @@ export function Canvas() {
     const asked = nav.current;
     const remote = isRemoteShell(s);
     perfMark('canvas.pageAsked', { navId, path: shown.route });
-    void api.project.previewRouteReady(shown.route, s.snapshot!.revision).catch(() => false).then((canServe) => {
-      // Another page asked for meanwhile, or another frame since: a late answer sends neither frame back here.
-      if (nav.current !== asked || asked.request?.id !== navId) return;
-      if (sendsFrame(canServe, remote)) post('navigate', { path: shown.route, navId, fullReload: true });
-      perfMark('canvas.pageNavigate', { navId, path: shown.route, canServe, sends: sendsFrame(canServe, remote) });
-      recoverRoute(shown.route!, s.snapshot!.revision, session);
-    });
+    void api.project
+      .previewRouteReady(shown.route, s.snapshot!.revision)
+      .catch(() => false)
+      .then((canServe) => {
+        // Another page asked for meanwhile, or another frame since: a late answer sends neither frame back here.
+        if (nav.current !== asked || asked.request?.id !== navId) return;
+        if (sendsFrame(canServe, remote)) post('navigate', { path: shown.route, navId, fullReload: true });
+        perfMark('canvas.pageNavigate', { navId, path: shown.route, canServe, sends: sendsFrame(canServe, remote) });
+        recoverRoute(shown.route!, s.snapshot!.revision, session);
+      });
   }
   // Navigate when the current page changes. A frame that has just become ready while a post is visited (the preview
   // restarted) stays on the post its 'ready' report asked for again.
@@ -1794,18 +2181,27 @@ export function Canvas() {
     // A remembered placement counts only while it is on the page the canvas shows.
     const page = s.pageId ? st.pages[s.pageId] : undefined;
     const isPlacement = (pl: ElementRef | null) => {
-      if (!pl || !page || (pl.owner.kind === 'page' ? pl.owner.id !== page.id : pl.owner.kind !== 'shell' || !isShellPart(pl.owner.id) || !showsPart(page, pl.owner.id))) return false;
+      if (
+        !pl ||
+        !page ||
+        (pl.owner.kind === 'page'
+          ? pl.owner.id !== page.id
+          : pl.owner.kind !== 'shell' || !isShellPart(pl.owner.id) || !showsPart(page, pl.owner.id))
+      )
+        return false;
       const n = resolveRef(st, pl).node;
       return n?.kind === 'instance' && n.definitionId === dm.definitionId;
     };
-    const placement = [via, placementRef.current].find(isPlacement) ?? (s.pageId ? placementsOn(st, dm.definitionId, s.pageId)[0] : undefined);
+    const placement =
+      [via, placementRef.current].find(isPlacement) ?? (s.pageId ? placementsOn(st, dm.definitionId, s.pageId)[0] : undefined);
     return placement ? throughPlacement(ref, placement) : null;
   }
 
   // The component being edited went away (its copy was undone): editing it everywhere ends. A snapshot that takes it
   // away ends the mode itself (keepViewValid); this covers a mode entered for a component that had already gone.
   useEffect(() => {
-    if (definitionMode && state && !state.components[definitionMode.definitionId]) setState({ definitionMode: null, pageId: definitionMode.returnPageId, selection: null });
+    if (definitionMode && state && !state.components[definitionMode.definitionId])
+      setState({ definitionMode: null, pageId: definitionMode.returnPageId, selection: null });
   }, [definitionMode, state]);
   // Editing everywhere a component the page no longer places (its last placement there removed or undone): Component
   // Studio shows it on its own, so the canvas still has it to edit. Not while previewing, where a visitor's link moves
@@ -1814,7 +2210,8 @@ export function Canvas() {
     const s = getState();
     // A request the AI is still working on can take a placement away and put it back (stopped, it is rolled back): the
     // view follows the project once it settles.
-    if (state && s.mode === 'edit' && !s.snapshot?.aiBusy && needsStudio(state, s.definitionMode, s.pageId)) setState({ definitionMode: { ...s.definitionMode!, studio: NEW_STUDIO } });
+    if (state && s.mode === 'edit' && !s.snapshot?.aiBusy && needsStudio(state, s.definitionMode, s.pageId))
+      setState({ definitionMode: { ...s.definitionMode!, studio: NEW_STUDIO } });
   }, [definitionMode, state, pageId, mode, snapshot?.aiBusy]);
   // A new component being edited starts without a remembered placement (declared first: it runs before the
   // effect below, which may set one).
@@ -1834,7 +2231,14 @@ export function Canvas() {
 
   /** See openCanvasContextMenu. */
   function openContextMenu(x: number, y: number, ref: ElementRef | null, trigger?: HTMLElement, focusLast?: boolean) {
-    openCanvasContextMenu({ state, mode, devMode, definitionMode, menu, wrapRef, canvasRef, startTextEditFromChrome, canEditTextFromChrome, announcedMove }, x, y, ref, trigger, focusLast);
+    openCanvasContextMenu(
+      { state, mode, devMode, definitionMode, menu, wrapRef, canvasRef, startTextEditFromChrome, canEditTextFromChrome, announcedMove },
+      x,
+      y,
+      ref,
+      trigger,
+      focusLast
+    );
   }
 
   /**
@@ -1846,14 +2250,44 @@ export function Canvas() {
     const el = scrollRef.current;
     if (!wrap || !el) return null;
     const r = el.getBoundingClientRect();
-    const scroller = { left: r.left + el.clientLeft, top: r.top + el.clientTop, right: r.left + el.clientLeft + el.clientWidth, bottom: r.top + el.clientTop + el.clientHeight };
-    const view = { left: Math.max(wrap.left, scroller.left), top: Math.max(wrap.top, scroller.top), right: Math.min(wrap.right, scroller.right), bottom: Math.min(wrap.bottom, scroller.bottom) };
-    return { wrap, scroller, view, clip: { left: view.left - wrap.left, top: view.top - wrap.top, right: view.right - wrap.left, bottom: view.bottom - wrap.top } };
+    const scroller = {
+      left: r.left + el.clientLeft,
+      top: r.top + el.clientTop,
+      right: r.left + el.clientLeft + el.clientWidth,
+      bottom: r.top + el.clientTop + el.clientHeight
+    };
+    const view = {
+      left: Math.max(wrap.left, scroller.left),
+      top: Math.max(wrap.top, scroller.top),
+      right: Math.min(wrap.right, scroller.right),
+      bottom: Math.min(wrap.bottom, scroller.bottom)
+    };
+    return {
+      wrap,
+      scroller,
+      view,
+      clip: { left: view.left - wrap.left, top: view.top - wrap.top, right: view.right - wrap.left, bottom: view.bottom - wrap.top }
+    };
   };
 
   /** See startSiblingReorder. */
   function startReorder(e: React.PointerEvent): Promise<void> {
-    return startSiblingReorder({ canvasRef, insertPoint, measureWaiters, setDragging, setReorder, pageBehind, post, descFor, shownFrame, currentZoom, announcedMove }, e);
+    return startSiblingReorder(
+      {
+        canvasRef,
+        insertPoint,
+        measureWaiters,
+        setDragging,
+        setReorder,
+        pageBehind,
+        post,
+        descFor,
+        shownFrame,
+        currentZoom,
+        announcedMove
+      },
+      e
+    );
   }
 
   /** The chip's grip: the selection moves anywhere on the page a drop can take it, or else among its siblings. */
@@ -1875,9 +2309,21 @@ export function Canvas() {
   function startMoveDrag(e: React.PointerEvent): 'started' | 'blocked' | 'unsupported' {
     const s = getState();
     const snap = s.snapshot;
-    if (!snap || snap.readOnly || snap.aiBusy || s.mode !== 'edit' || !s.frameReady || dragging || insertDrag.current || assetDrag.current || resizeDrag.current) return 'blocked';
+    if (
+      !snap ||
+      snap.readOnly ||
+      snap.aiBusy ||
+      s.mode !== 'edit' ||
+      !s.frameReady ||
+      dragging ||
+      insertDrag.current ||
+      assetDrag.current ||
+      resizeDrag.current
+    )
+      return 'blocked';
     const t = structuralTarget(s.selection);
-    if (!t || !s.selection || s.definitionMode || !s.pageId || s.selection.itemPath?.length || s.selection.instancePath.length) return 'unsupported';
+    if (!t || !s.selection || s.definitionMode || !s.pageId || s.selection.itemPath?.length || s.selection.instancePath.length)
+      return 'unsupported';
     // Locked (#2404), inside a locked layer or holding one: it stays where it is.
     if (structuralLockWhy(snap.state, t)) return 'blocked';
     const owner: OwnerRef = s.templateMode ? templateOwner(s.templateMode) : { kind: 'page', id: s.pageId };
@@ -1908,7 +2354,15 @@ export function Canvas() {
         aim: (lists, x, y, z, point) => {
           if (still(point)) return null;
           const a = dest.aim(lists, x, y, z);
-          return a && { at: a.op && { op: a.op, where: a.where }, refused: a.refused, line: a.line, outline: a.outline, label: a.refused ? `Can’t move ${name} here` : a.where ? `${name} ${whereText(a.where)}` : null };
+          return (
+            a && {
+              at: a.op && { op: a.op, where: a.where },
+              refused: a.refused,
+              line: a.line,
+              outline: a.outline,
+              label: a.refused ? `Can’t move ${name} here` : a.where ? `${name} ${whereText(a.where)}` : null
+            }
+          );
         },
         drop: ({ op, where }) =>
           void (async () => {
@@ -1962,7 +2416,10 @@ export function Canvas() {
               batch.forEach((_, i) => (out[from + i] = rects?.[i] ?? null));
               resolve();
             });
-            post('measure', { requestId, descs: batch.map((d) => ({ ctx: d.ctx, node: d.node, items: d.items, ...(d.slot !== undefined ? { slot: d.slot } : {}) })) });
+            post('measure', {
+              requestId,
+              descs: batch.map((d) => ({ ctx: d.ctx, node: d.node, items: d.items, ...(d.slot !== undefined ? { slot: d.slot } : {}) }))
+            });
           })
       )
     ).then(() => out);
@@ -2003,7 +2460,10 @@ export function Canvas() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let measured: Array<Measured | null> | null;
     try {
-      measured = await Promise.race([measureDescs(descs, requests), new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), 1500)))]);
+      measured = await Promise.race([
+        measureDescs(descs, requests),
+        new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), 1500)))
+      ]);
     } finally {
       clearTimeout(timer);
       for (const id of requests) measureWaiters.current.delete(id);
@@ -2013,9 +2473,19 @@ export function Canvas() {
     const now = getState();
     if (stepKey(now) !== asked) return;
     if (!current) measured = null;
-    const to = stepItem(info.parts, info.n, dir, measured?.map((m) => !!m));
+    const to = stepItem(
+      info.parts,
+      info.n,
+      dir,
+      measured?.map((m) => !!m)
+    );
     if (!to) {
-      if (measured) setStepBlocked((b) => ({ key: asked, prev: dir === -1 || (b?.key === asked && b.prev), next: dir === 1 || (b?.key === asked && b.next) }));
+      if (measured)
+        setStepBlocked((b) => ({
+          key: asked,
+          prev: dir === -1 || (b?.key === asked && b.prev),
+          next: dir === 1 || (b?.key === asked && b.next)
+        }));
       return;
     }
     setState({ selection: to });
@@ -2028,7 +2498,13 @@ export function Canvas() {
   const listDescs = (owner: OwnerRef, ids: string[]): BridgeDesc[] =>
     ids.map((id) => {
       const slot = slotOfKey(id);
-      return descFor(slot ? { owner, instancePath: [], nodeId: slot.parentId, slot: slot.slot } : { owner, instancePath: [], nodeId: id }) ?? { ctx: '', node: '', items: '' };
+      return (
+        descFor(slot ? { owner, instancePath: [], nodeId: slot.parentId, slot: slot.slot } : { owner, instancePath: [], nodeId: id }) ?? {
+          ctx: '',
+          node: '',
+          items: ''
+        }
+      );
     });
 
   /**
@@ -2042,7 +2518,19 @@ export function Canvas() {
   function startInsertDrag(drag: InsertDrag, start: { x: number; y: number; pointerId: number }): boolean {
     const s = getState();
     const snap = s.snapshot;
-    if (!snap || snap.readOnly || s.mode !== 'edit' || s.definitionMode || !s.pageId || !getState().frameReady || dragging || insertDrag.current || assetDrag.current || resizeDrag.current) return false;
+    if (
+      !snap ||
+      snap.readOnly ||
+      s.mode !== 'edit' ||
+      s.definitionMode ||
+      !s.pageId ||
+      !getState().frameReady ||
+      dragging ||
+      insertDrag.current ||
+      assetDrag.current ||
+      resizeDrag.current
+    )
+      return false;
     const st = snap.state;
     const owner: OwnerRef = s.templateMode ? templateOwner(s.templateMode) : { kind: 'page', id: s.pageId };
     const role = insertRole(st, drag.spec);
@@ -2058,12 +2546,21 @@ export function Canvas() {
         idle: (over) => (over ? `Placing ${drag.name}` : `Drag ${drag.name} onto the page`),
         aim: (lists, x, y, z) => {
           const t = dest.aim(lists, x, y, z);
-          return t && { at: t.at, refused: t.refused, line: t.line, outline: t.outline, label: t.refused ? `Can’t place ${drag.name} here` : t.where ? `${drag.name} ${whereText(t.where)}` : null };
+          return (
+            t && {
+              at: t.at,
+              refused: t.refused,
+              line: t.line,
+              outline: t.outline,
+              label: t.refused ? `Can’t place ${drag.name} here` : t.where ? `${drag.name} ${whereText(t.where)}` : null
+            }
+          );
         },
         // Planned on the project as the drag found it (see insertHere).
         drop: (at) => void insertHere(drag.spec, drag.name, role, at, snap, drag.tile),
         refuse: (why) => toast(`${drag.name} wasn’t added: ${why}`, 'info'),
-        unanswered: () => toast(`The page didn’t answer, so ${drag.name} can’t be dragged onto it now. Click its tile to add it instead.`, 'info')
+        unanswered: () =>
+          toast(`The page didn’t answer, so ${drag.name} can’t be dragged onto it now. Click its tile to add it instead.`, 'info')
       },
       start
     );
@@ -2090,7 +2587,13 @@ export function Canvas() {
       lists: (measured: Map<string, Measured | null>) => DropList[];
       surfaces: (lists: DropList[]) => SlotSurface[];
       idle: (over: boolean) => string;
-      aim: (lists: DropList[], x: number, y: number, scale: number, point: { x: number; y: number }) => { at: A | null; refused: string | null; line: Rect | null; outline: Rect | null; label: string | null } | null;
+      aim: (
+        lists: DropList[],
+        x: number,
+        y: number,
+        scale: number,
+        point: { x: number; y: number }
+      ) => { at: A | null; refused: string | null; line: Rect | null; outline: Rect | null; label: string | null } | null;
       drop: (at: A) => void;
       refuse: (why: string) => void;
       unanswered: () => void;
@@ -2138,7 +2641,17 @@ export function Canvas() {
       p.x = point.x;
       p.y = point.y;
       p.moved?.();
-      const shown = { name: d.name, ...(d.moving ? { moving: true } : {}), over, line, outline, label, refused: aim.refused, surfaces: lists ? surfaces : [], clip };
+      const shown = {
+        name: d.name,
+        ...(d.moving ? { moving: true } : {}),
+        over,
+        line,
+        outline,
+        label,
+        refused: aim.refused,
+        surfaces: lists ? surfaces : [],
+        clip
+      };
       const key = JSON.stringify(shown);
       if (key === drawn) return;
       drawn = key;
@@ -2380,8 +2893,22 @@ export function Canvas() {
     const items = offeredAt(snap.state, to, p.role, !!s.settings?.developerMode);
     // Nothing fits a placed component's slot that is full or takes nothing: the list says so, as the Inspector does.
     const parent = !items.length && to.parentId && to.slot !== undefined ? treeFor(snap.state, to.owner)?.nodes[to.parentId] : undefined;
-    const empty = parent?.kind === 'instance' ? (slotOverviews(snap.state, to.owner, parent).find((o) => o.slot === to.slot)?.closed ?? null) : null;
-    setAdding({ point: p, trigger, at, box, anchor: { left: r.left, top: r.top, width: r.width, height: r.height }, items, empty, opening: snap.workspaceKey, view: view.key, revision: snap.revision, packs: s.packs, refused: null });
+    const empty =
+      parent?.kind === 'instance' ? (slotOverviews(snap.state, to.owner, parent).find((o) => o.slot === to.slot)?.closed ?? null) : null;
+    setAdding({
+      point: p,
+      trigger,
+      at,
+      box,
+      anchor: { left: r.left, top: r.top, width: r.width, height: r.height },
+      items,
+      empty,
+      opening: snap.workspaceKey,
+      view: view.key,
+      revision: snap.revision,
+      packs: s.packs,
+      refused: null
+    });
   }
   /** Put the list away; `back` hands focus back to its button (or the canvas, once the button has gone). */
   function closeAdd(back: boolean) {
@@ -2391,7 +2918,8 @@ export function Canvas() {
     // Only focus the list left behind: anything that took focus meanwhile keeps it.
     requestAnimationFrame(() => {
       const a = document.activeElement;
-      if (!a || a === document.body) (trigger?.isConnected ? quietFocus(trigger, { preventScroll: true }) : canvasRef.current?.focus({ preventScroll: true }));
+      if (!a || a === document.body)
+        trigger?.isConnected ? quietFocus(trigger, { preventScroll: true }) : canvasRef.current?.focus({ preventScroll: true });
     });
   }
   /**
@@ -2428,7 +2956,17 @@ export function Canvas() {
       const a = document.activeElement;
       if (!a || a === document.body) canvasRef.current?.focus({ preventScroll: true });
     });
-  }, [adding, mode, snapshot?.workspaceKey, snapshot?.revision, snapshot?.aiBusy, snapshot?.readOnly, view?.key, definitionMode, loadedPacks]);
+  }, [
+    adding,
+    mode,
+    snapshot?.workspaceKey,
+    snapshot?.revision,
+    snapshot?.aiBusy,
+    snapshot?.readOnly,
+    view?.key,
+    definitionMode,
+    loadedPacks
+  ]);
   // The page now shows a newer version: what a drag measured on it is measured again.
   useEffect(() => insertDrag.current?.remeasure(), [applied]);
 
@@ -2446,7 +2984,20 @@ export function Canvas() {
   function startAssetDrag(drag: AssetDrag, start: { x: number; y: number; pointerId: number }): boolean {
     const s = getState();
     const snap = s.snapshot;
-    if (!snap || snap.readOnly || s.mode !== 'edit' || s.definitionMode || s.templateMode || !s.pageId || !getState().frameReady || dragging || insertDrag.current || assetDrag.current || resizeDrag.current) return false;
+    if (
+      !snap ||
+      snap.readOnly ||
+      s.mode !== 'edit' ||
+      s.definitionMode ||
+      s.templateMode ||
+      !s.pageId ||
+      !getState().frameReady ||
+      dragging ||
+      insertDrag.current ||
+      assetDrag.current ||
+      resizeDrag.current
+    )
+      return false;
     const st = snap.state;
     const opening = snap.workspaceKey;
     const revision = snap.revision;
@@ -2522,7 +3073,14 @@ export function Canvas() {
         const picture = pointed.picture ? { src: pointed.picture.src, own: pointed.picture.own, inside: pointed.picture.inside } : null;
         const hit = resolveImageDrop(st, targets, { chain: pointed.chain, picture }, showing);
         // On the image, the element under the pointer; off it, the empty image's box.
-        const outline = hit && 'target' in hit ? (hit.direct ? (hit.target.code ? (pointed.picture?.rect ?? null) : pointed.rect) : boxOf(hit.target)) : null;
+        const outline =
+          hit && 'target' in hit
+            ? hit.direct
+              ? hit.target.code
+                ? (pointed.picture?.rect ?? null)
+                : pointed.rect
+              : boxOf(hit.target)
+            : null;
         aim = assetAim(hit, outline, !!measured && !!lists, () => (lists ? dest.aim(lists, page.x, page.y, page.z) : null));
       }
       // Off the page nothing is shown to go anywhere.
@@ -2548,11 +3106,31 @@ export function Canvas() {
       document.documentElement.classList.toggle('drop-refused', !!ins?.refused);
       // The part of the page the canvas shows, so the line and the reason stay where they are seen (#904).
       const clip = shownFrame()?.clip ?? null;
-      setImageDrop({ name: word, x: point.x, y: point.y, over, idle, outline: aim.kind === 'image' ? aim.outline : null, line: ins?.line ?? null, list: ins?.outline ?? null, label, refused: ins?.refused ?? null, surfaces, clip });
+      setImageDrop({
+        name: word,
+        x: point.x,
+        y: point.y,
+        over,
+        idle,
+        outline: aim.kind === 'image' ? aim.outline : null,
+        line: ins?.line ?? null,
+        list: ins?.outline ?? null,
+        label,
+        refused: ins?.refused ?? null,
+        surfaces,
+        clip
+      });
     };
     // An image the page says is at the release point needs nothing measured; anywhere else, what was measured after the
     // page's answer about it (see `ask`).
-    const ready = () => released && fresh && !!pointed && pointed.at.x === point.x && pointed.at.y === point.y && !asking && (aim.kind === 'image' || (!!measured && !!lists));
+    const ready = () =>
+      released &&
+      fresh &&
+      !!pointed &&
+      pointed.at.x === point.x &&
+      pointed.at.y === point.y &&
+      !asking &&
+      (aim.kind === 'image' || (!!measured && !!lists));
     /** Ask the page what is under the pointer; one question on its way at a time, the latest place asked after it. */
     const ask = () => {
       if (done) return;
@@ -2756,7 +3334,16 @@ export function Canvas() {
       endResize();
     };
     window.addEventListener('keydown', onKey, true);
-    resizeDrag.current = { el: e.currentTarget, pointer: e.pointerId, x: e.clientX, from: getState().viewport, zoom, opening: getState().snapshot?.workspaceKey, changed: false, onKey };
+    resizeDrag.current = {
+      el: e.currentTarget,
+      pointer: e.pointerId,
+      x: e.clientX,
+      from: getState().viewport,
+      zoom,
+      opening: getState().snapshot?.workspaceKey,
+      changed: false,
+      onKey
+    };
     setDragging(true);
     setResizing(side);
   };
@@ -2790,29 +3377,29 @@ export function Canvas() {
   useEffect(() => () => endResize(), []); // eslint-disable-line react-hooks/exhaustive-deps
   const frameHandle = (side: FrameSide) => (
     <Tooltip label="Resize the preview" state="Drag, or use the arrow keys" side="top">
-    <div
-      // Only the edge being dragged lights up (a block reorder lights neither).
-      className={`frame-handle ${side}${resizing === side ? ' dragging' : ''}`}
-      tabIndex={0}
-      role="separator"
-      aria-orientation="vertical"
-      aria-valuenow={viewport}
-      aria-valuemin={VIEWPORT_LIMITS.min}
-      aria-valuemax={VIEWPORT_LIMITS.max}
-      aria-valuetext={`${viewport} pixels`}
-      aria-label={`Preview width, ${side} edge`}
-      onPointerDown={(e) => startResize(e, side)}
-      onPointerMove={(e) => moveResize(e, side)}
-      onPointerUp={(e) => endResize(e.pointerId)}
-      onPointerCancel={(e) => endResize(e.pointerId)}
-      onLostPointerCapture={(e) => endResize(e.pointerId)}
-      onKeyDown={(e) => {
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-        e.preventDefault();
-        const w = frameKeyResize(side, e.key, getState().viewport);
-        if (w !== null) setViewport(w);
-      }}
-    />
+      <div
+        // Only the edge being dragged lights up (a block reorder lights neither).
+        className={`frame-handle ${side}${resizing === side ? ' dragging' : ''}`}
+        tabIndex={0}
+        role="separator"
+        aria-orientation="vertical"
+        aria-valuenow={viewport}
+        aria-valuemin={VIEWPORT_LIMITS.min}
+        aria-valuemax={VIEWPORT_LIMITS.max}
+        aria-valuetext={`${viewport} pixels`}
+        aria-label={`Preview width, ${side} edge`}
+        onPointerDown={(e) => startResize(e, side)}
+        onPointerMove={(e) => moveResize(e, side)}
+        onPointerUp={(e) => endResize(e.pointerId)}
+        onPointerCancel={(e) => endResize(e.pointerId)}
+        onLostPointerCapture={(e) => endResize(e.pointerId)}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          e.preventDefault();
+          const w = frameKeyResize(side, e.key, getState().viewport);
+          if (w !== null) setViewport(w);
+        }}
+      />
     </Tooltip>
   );
 
@@ -2837,7 +3424,15 @@ export function Canvas() {
   // Never for a frame wider than the pasteboard shows (a set zoom), which would cut the picture short at its side.
   const keptFrameIn = (scheme: KeptFrame['scheme']): KeptFrame | null =>
     pageId && page && view?.route === page.route && viewport * zoom <= size.w - 56 + 0.5
-      ? { pageId, route: page.route, width: viewport, height: Math.round(frameH), scale: zoom * window.devicePixelRatio, dpr: window.devicePixelRatio, scheme }
+      ? {
+          pageId,
+          route: page.route,
+          width: viewport,
+          height: Math.round(frameH),
+          scale: zoom * window.devicePixelRatio,
+          dpr: window.devicePixelRatio,
+          scheme
+        }
       : null;
   // As the frame shows the page now: in the scheme it is given, the author's Light or Dark included.
   const keptNow = keptFrameIn(frameScheme ?? systemScheme);
@@ -2846,7 +3441,11 @@ export function Canvas() {
   // pictured by the main process at the frame it would be drawn in now, while the opening's snapshot says it still is.
   const starterAt = snapshot?.starterPage;
   const starterFrame = starterAt && keptNow && keptNow.pageId === starterAt.pageId && keptNow.route === starterAt.route ? keptNow : null;
-  const starterPicture = useStarterPicture(workspaceKey, starterFrame, firstOpening && !snapshot?.keptPage && !!starterAt && !reducedMotion);
+  const starterPicture = useStarterPicture(
+    workspaceKey,
+    starterFrame,
+    firstOpening && !snapshot?.keptPage && !!starterAt && !reducedMotion
+  );
   const standing = snapshot?.keptPage ?? (starterAt ? starterPicture?.info : undefined);
   const standingBitmap = snapshot?.keptPage ? keptBitmap : starterAt ? (starterPicture?.bitmap ?? null) : null;
   const firstWait = {
@@ -2858,7 +3457,14 @@ export function Canvas() {
     onPage: mode === 'edit' && !templateMode && !studioView,
     // Only with its picture in hand and drawn as the canvas is now: otherwise (none taken yet, reduced motion, another
     // frame, a layer selected) the setup keeps its card.
-    standIn: !!starterAt && !snapshot?.keptPage && !reducedMotion && !!starterPicture && !!keptNow && keptPageFits(starterPicture.info, keptNow) && keptPlaceFits(starterPicture.info, selection ? refKey(selection) : '')
+    standIn:
+      !!starterAt &&
+      !snapshot?.keptPage &&
+      !reducedMotion &&
+      !!starterPicture &&
+      !!keptNow &&
+      keptPageFits(starterPicture.info, keptNow) &&
+      keptPlaceFits(starterPicture.info, selection ? refKey(selection) : '')
   };
   const outlined = outlinesFirstPage(firstWait);
   // Pictured as this computer's setting shows the page: never in place of one shown with reduced motion (#3491).
@@ -2896,7 +3502,11 @@ export function Canvas() {
   }, [outlined]);
   // What the first page waits on, for the app's trace (lib/trace.ts).
   useEffect(
-    () => traceEditor('canvas', `outlined=${outlined} kept=${keptShown ? 'shown' : standing ? (standingBitmap ? 'unfit' : 'undecoded') : starterAt ? 'starter' : 'none'} pending=${!!workspaceKey && firstPageOf !== workspaceKey} runtime=${runtime.state} slow=${slowWait} frame=${frameShown ? 'given' : 'none'} ready=${frameReady} problem=${frameError ? JSON.stringify(frameError.slice(0, 120)) : 'none'} retrying=${retrying} mode=${mode}`),
+    () =>
+      traceEditor(
+        'canvas',
+        `outlined=${outlined} kept=${keptShown ? 'shown' : standing ? (standingBitmap ? 'unfit' : 'undecoded') : starterAt ? 'starter' : 'none'} pending=${!!workspaceKey && firstPageOf !== workspaceKey} runtime=${runtime.state} slow=${slowWait} frame=${frameShown ? 'given' : 'none'} ready=${frameReady} problem=${frameError ? JSON.stringify(frameError.slice(0, 120)) : 'none'} retrying=${retrying} mode=${mode}`
+      ),
     [outlined, keptShown, workspaceKey, firstPageOf, runtime.state, slowWait, frameShown, frameReady, frameError, retrying, mode] // eslint-disable-line react-hooks/exhaustive-deps
   );
   useEffect(() => traceEditor('canvas', `frame address ${initialSrc ?? 'none'} (session ${session})`), [initialSrc, session]);
@@ -2907,11 +3517,23 @@ export function Canvas() {
   // previews now.
   const keptReported = keptFrameIn(systemScheme);
   const keptReport =
-    frameReady && keptReported && mode === 'edit' && !templateMode && !studioView && workspaceKey && !isRemoteOpening(workspaceKey) && !snapshot?.readOnly ? JSON.stringify(keptReported) : null;
+    frameReady &&
+    keptReported &&
+    mode === 'edit' &&
+    !templateMode &&
+    !studioView &&
+    workspaceKey &&
+    !isRemoteOpening(workspaceKey) &&
+    !snapshot?.readOnly
+      ? JSON.stringify(keptReported)
+      : null;
   const keptRevision = snapshot?.revision;
   useEffect(() => {
     if (!keptReport || !workspaceKey) return;
-    const t = setTimeout(() => void api.project.keepPage(workspaceKey, JSON.parse(keptReport) as KeptFrame).catch(() => undefined), KEPT_REPORT_MS);
+    const t = setTimeout(
+      () => void api.project.keepPage(workspaceKey, JSON.parse(keptReport) as KeptFrame).catch(() => undefined),
+      KEPT_REPORT_MS
+    );
     return () => clearTimeout(t);
   }, [keptReport, workspaceKey, keptRevision]);
   // With it, the element the next opening selects again on this page (lib/page-place), and whether it shows on the
@@ -2921,7 +3543,8 @@ export function Canvas() {
   const pagePlaces = useStore((s) => s.pagePlaces);
   // Nor while it shows reduced motion, which can lay the page out otherwise than the picture (#3491).
   const keptPlace = keptReport && !frameScheme && !reducedMotion && state && pageId ? placeOn(state, pagePlaces, pageId) : null;
-  const keptPlaceKey = keptReport && !frameScheme && !reducedMotion && pageId ? `${keptReport}\n${keptPlace ? refKey(keptPlace) : ''}` : null;
+  const keptPlaceKey =
+    keptReport && !frameScheme && !reducedMotion && pageId ? `${keptReport}\n${keptPlace ? refKey(keptPlace) : ''}` : null;
   useEffect(() => {
     if (!keptPlaceKey || !keptReport || !workspaceKey) return;
     const frame = JSON.parse(keptReport) as KeptFrame;
@@ -2976,10 +3599,18 @@ export function Canvas() {
   // What the page's error can be put down to, while it still holds: the same error, the change still History's newest
   // and undoable (not while the AI works), the component still in the project.
   const cause = issueCause && issueCause.message === frameError && !slowPage ? issueCause : null;
-  const revertOffered = cause?.revert && snapshot?.history.canUndo && !snapshot.aiBusy && !snapshot.readOnly && stillNewest(snapshot.history, cause.revert.key) ? cause.revert : null;
+  const revertOffered =
+    cause?.revert && snapshot?.history.canUndo && !snapshot.aiBusy && !snapshot.readOnly && stillNewest(snapshot.history, cause.revert.key)
+      ? cause.revert
+      : null;
   const sourceOffered = cause?.definitionId && snapshot?.state.components[cause.definitionId] ? cause.definitionId : null;
   /** What went wrong, under the bar's own words, naming the component it was put down to (#1526). */
-  const issueDetail = cause && frameReady && !slowPage ? (sourceOffered ? `${snapshot!.state.components[sourceOffered].name}: ${cause.message}` : cause.message) : null;
+  const issueDetail =
+    cause && frameReady && !slowPage
+      ? sourceOffered
+        ? `${snapshot!.state.components[sourceOffered].name}: ${cause.message}`
+        : cause.message
+      : null;
   /** Load the page again, as Try again does. In Component Studio the preview is prepared again, from the project as it is now. */
   const restartPreview = () => {
     if (reverting) return;
@@ -3006,7 +3637,12 @@ export function Canvas() {
       }
     );
   };
-  const issueText = mode === 'edit' && slowPage && frameError ? frameError : frameReady ? 'Something on this page didn’t work.' : 'This page couldn’t be previewed.';
+  const issueText =
+    mode === 'edit' && slowPage && frameError
+      ? frameError
+      : frameReady
+        ? 'Something on this page didn’t work.'
+        : 'This page couldn’t be previewed.';
   const z = zoom;
   const frameW = viewport * z;
   // Edges land on device pixels, so a 1px keyline at a fractional zoom is one crisp pixel, not two faint ones.
@@ -3018,12 +3654,14 @@ export function Canvas() {
   };
   // The drop line keeps the same weight at any zoom (see dropLineBox), inside the part of the page the canvas shows
   // (`clip`, from the drag; the whole frame without one), so the place a drop takes is always seen (#904).
-  const dropBox = (r: Rect, clip?: EdgeView | null) => dropLineBox(toBox(r), clip ?? { left: 0, top: 0, right: frameW, bottom: frameH * z }, snap);
+  const dropBox = (r: Rect, clip?: EdgeView | null) =>
+    dropLineBox(toBox(r), clip ?? { left: 0, top: 0, right: frameW, bottom: frameH * z }, snap);
   // Text and other small parts get a few pixels of breathing room, so the outline (drawn inside its box) never
   // touches the glyphs. While editing everywhere, the component's own nodes are its parts; its root stands for
   // the whole design.
   const inDef = !!definitionMode && inDefinition(selection, definitionMode.definitionId);
-  const defRoot = inDef && !selection!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === selection!.nodeId;
+  const defRoot =
+    inDef && !selection!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === selection!.nodeId;
   const isPart = !!selection?.instancePath.length || (inDef && !defRoot);
   // Text and links placed straight on the page get the same room as parts: the ring is drawn inside the box.
   const textKind = (ref: ElementRef | null) => !!ref && !!state && ['text', 'link'].includes(resolveRef(state, ref).node?.kind ?? '');
@@ -3045,14 +3683,48 @@ export function Canvas() {
   // Whether the grip can drag the selection to another place on the page (see startMoveDrag): an element of the page's
   // own tree, inside a section, as the page shows it once.
   const canMoveSelection = (() => {
-    const t = state && mode === 'edit' && !definitionMode && !snapshot?.readOnly && !snapshot?.aiBusy && addOwner && selection && !selection.itemPath?.length && !selection.instancePath.length ? structuralTarget(selection, { state }) : null;
+    const t =
+      state &&
+      mode === 'edit' &&
+      !definitionMode &&
+      !snapshot?.readOnly &&
+      !snapshot?.aiBusy &&
+      addOwner &&
+      selection &&
+      !selection.itemPath?.length &&
+      !selection.instancePath.length
+        ? structuralTarget(selection, { state })
+        : null;
     if (!t || t.owner.kind !== addOwner!.kind || t.owner.id !== addOwner!.id || structuralLockWhy(state!, t)) return false;
     const tree = treeFor(state!, t.owner);
     return !!tree && !!findParent(tree, t.nodeId)?.parentId;
   })();
   // Content mode (#2403) adds nothing to a page: how it is arranged is protected.
-  const addReady = mode === 'edit' && !!state && !!addOwner && frameReady && !staleFrame && !stylesOpen && !definitionMode && !editing && !reorder && !resizing && !insertDrop && !dragging && !snapshot?.readOnly && !snapshot?.aiBusy && !menu.isOpen && !contentMode(snapshot);
-  const measuredFor = (a: BridgeDesc | null, b: BridgeDesc | null) => !!a && !!b && a.ctx === b.ctx && a.node === b.node && (a.items || '') === (b.items || '') && (a.part || '') === (b.part || '') && a.slot === b.slot;
+  const addReady =
+    mode === 'edit' &&
+    !!state &&
+    !!addOwner &&
+    frameReady &&
+    !staleFrame &&
+    !stylesOpen &&
+    !definitionMode &&
+    !editing &&
+    !reorder &&
+    !resizing &&
+    !insertDrop &&
+    !dragging &&
+    !snapshot?.readOnly &&
+    !snapshot?.aiBusy &&
+    !menu.isOpen &&
+    !contentMode(snapshot);
+  const measuredFor = (a: BridgeDesc | null, b: BridgeDesc | null) =>
+    !!a &&
+    !!b &&
+    a.ctx === b.ctx &&
+    a.node === b.node &&
+    (a.items || '') === (b.items || '') &&
+    (a.part || '') === (b.part || '') &&
+    a.slot === b.slot;
   const device = viewport < 768 ? 'Phone' : viewport < 1024 ? 'Tablet' : 'Desktop';
   const scalePct = Math.round(z * 100);
   const customWidth = viewport !== VIEWPORT_PRESETS.desktop && viewport !== VIEWPORT_PRESETS.tablet && viewport !== VIEWPORT_PRESETS.phone;
@@ -3074,7 +3746,13 @@ export function Canvas() {
   const aiWorking = !!runStatus || turnOpen;
   const writeWithAi = (className: string) =>
     snapshot?.readOnly || !writesWithAi ? null : (
-      <Tooltip state={aiWorking || runStatus === 'awaiting-input' ? aiRunning(runStatus, 'use this') : 'Opens the AI panel to paste copy for this page or describe what goes on it'}>
+      <Tooltip
+        state={
+          aiWorking || runStatus === 'awaiting-input'
+            ? aiRunning(runStatus, 'use this')
+            : 'Opens the AI panel to paste copy for this page or describe what goes on it'
+        }
+      >
         <button className={className} disabled={aiWorking} onClick={() => pageId && writePageWithAi(pageId)}>
           <Sparkles /> <span>Write with AI</span>
         </button>
@@ -3082,13 +3760,25 @@ export function Canvas() {
     );
   // The strip offers the first steps when there is no room for the card, or on a page that has only its title.
   // Where a drag of something new would go between content, the same for a tile from Insert and an image from Assets.
-  const between = insertDrop ?? (imageDrop && { outline: imageDrop.list, line: imageDrop.line, refused: imageDrop.refused, surfaces: imageDrop.surfaces, clip: imageDrop.clip });
+  const between =
+    insertDrop ??
+    (imageDrop && {
+      outline: imageDrop.list,
+      line: imageDrop.line,
+      refused: imageDrop.refused,
+      surfaces: imageDrop.surfaces,
+      clip: imageDrop.clip
+    });
   /** Where a refusal's reason hangs (#652): from the top edge of the place it is about, outside it, so what the pointer
    *  carries (below and right of the pointer, inside the place) never covers it; below the place where the shown page
    *  has no room above it, and just inside the top of the part of the place that shows where it has room for neither.
    *  It starts at the place's start, or ends at its end where the shown page's edge is nearer, so it stays on screen
    *  however narrow the place; it is measured in its own type, and past about 400px, or the page's width, it wraps. */
-  const reasonAt = (b: { left: number; top: number; width: number; height: number }, text: string, clip?: EdgeView | null): { style: React.CSSProperties; edge: 'above' | 'below' | 'inside' } => {
+  const reasonAt = (
+    b: { left: number; top: number; width: number; height: number },
+    text: string,
+    clip?: EdgeView | null
+  ): { style: React.CSSProperties; edge: 'above' | 'below' | 'inside' } => {
     const view = clip ?? { left: 0, top: 0, right: frameW, bottom: frameH * z };
     // The tag's glyph, gap and padding take 32px, each line 16px and its padding 6px; it stands 5px off the place.
     const most = Math.min(Math.max(b.width - 12, 400), view.right - view.left - 8);
@@ -3098,11 +3788,15 @@ export function Canvas() {
     const edge = b.top - view.top >= need ? 'above' : view.bottom - (b.top + b.height) >= need ? 'below' : 'inside';
     const inset = edge === 'inside' ? 6 : 0;
     const top = edge === 'above' ? b.top : edge === 'below' ? b.top + b.height + 5 : Math.max(b.top, view.top) + inset;
-    const left = b.left + inset + width <= view.right - 4 ? Math.max(view.left + 4, b.left + inset) : Math.max(view.left + 4, Math.min(b.left + b.width - inset, view.right - 4) - width);
+    const left =
+      b.left + inset + width <= view.right - 4
+        ? Math.max(view.left + 4, b.left + inset)
+        : Math.max(view.left + 4, Math.min(b.left + b.width - inset, view.right - 4) - width);
     return { edge, style: { top, left, width } };
   };
   // The empty slot under the pointer, among those lit, takes the place's filled name tag.
-  const sameBox = (a: Rect | null | undefined, b: Rect) => !!a && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1;
+  const sameBox = (a: Rect | null | undefined, b: Rect) =>
+    !!a && Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1;
   // The shared header or footer selected turns the canvas's marks green; placing something new on the page, which the
   // selection steps aside for, keeps the page's blue.
   const selShared = selection?.owner.kind === 'shell' && !definitionMode && !(insertDrop && !insertDrop.moving) && !imageDrop;
@@ -3147,7 +3841,14 @@ export function Canvas() {
   const chrome = ({ hover, rects, spacing, slots: slotRects, marks: markBoxes, empty: emptyArea }: OverlayState) => {
     // The page's report must be for this selection: one from before it changed measured something else.
     // A code component's marked part has no spacing handles: a report for its placement is never one for the part.
-    const spaceFor = !!spacing && !!spaceDesc && !spaceDesc.part && spaceDesc.slot === undefined && spacing.desc.ctx === spaceDesc.ctx && spacing.desc.node === spaceDesc.node && spacing.desc.items === spaceDesc.items;
+    const spaceFor =
+      !!spacing &&
+      !!spaceDesc &&
+      !spaceDesc.part &&
+      spaceDesc.slot === undefined &&
+      spacing.desc.ctx === spaceDesc.ctx &&
+      spacing.desc.node === spaceDesc.node &&
+      spacing.desc.items === spaceDesc.items;
     // The selection's own writing direction, from the page's report for it: its inside + goes in the trailing corner.
     const selRtl = spaceFor && !!spacing?.rtl;
     // Where the card goes, in page pixels: at the top of the empty page's room, below a header that covers its start.
@@ -3158,16 +3859,34 @@ export function Canvas() {
     const emptyEnd = emptyArea ? emptyArea.top + Math.max(emptyArea.height, emptyRoom) : 0;
     const emptyFits = emptyAt !== null && emptyAt * z + 24 + emptyCardH <= frameH * z && 24 + emptyCardH <= (emptyEnd - emptyAt) * z + 1;
     // While another page opens, what is outlined belongs to the page that is leaving: nothing is drawn on it.
-    const selBoxes = mode === 'edit' && !stylesOpen && !staleFrame ? rects.selected.map(toBox).map((b) => ({ left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 })) : [];
+    const selBoxes =
+      mode === 'edit' && !stylesOpen && !staleFrame
+        ? rects.selected
+            .map(toBox)
+            .map((b) => ({ left: b.left - selPad, top: b.top - selPad, width: b.width + selPad * 2, height: b.height + selPad * 2 }))
+        : [];
     // A hovered part gets the same room as a selected one, so its outline does not jump when it is clicked.
     const hovDef = !!definitionMode && inDefinition(hover, definitionMode.definitionId);
-    const hovPad = hover?.instancePath.length || textKind(hover) || (hovDef && !(!hover!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === hover!.nodeId)) ? 6 : 0;
+    const hovPad =
+      hover?.instancePath.length ||
+      textKind(hover) ||
+      (hovDef && !(!hover!.instancePath.length && state?.components[definitionMode!.definitionId]?.tree?.rootIds[0] === hover!.nodeId))
+        ? 6
+        : 0;
     // The hovered element's tag, as the page reports it: a code component's part has no node to tell its kind by.
     const hovTag = hover?.partId ? hoverChain.current?.find((d) => d.part === hover.partId)?.tag : undefined;
     // What the hover names is a leaf: text, a link, a picture, or a part of a component (whose own content is what it
     // shows). A leaf carries its name beside it, never over its words or its picture; a section or a group, inside.
-    const hovLeaf = !!hover && hover.slot === undefined && (textKind(hover) || !!hover.instancePath.length || (!!state && resolveRef(state, hover).node?.kind === 'image'));
-    const hovBoxes = mode === 'edit' && !staleFrame ? rects.hovered.map(toBox).map((b) => ({ left: b.left - hovPad, top: b.top - hovPad, width: b.width + hovPad * 2, height: b.height + hovPad * 2 })) : [];
+    const hovLeaf =
+      !!hover &&
+      hover.slot === undefined &&
+      (textKind(hover) || !!hover.instancePath.length || (!!state && resolveRef(state, hover).node?.kind === 'image'));
+    const hovBoxes =
+      mode === 'edit' && !staleFrame
+        ? rects.hovered
+            .map(toBox)
+            .map((b) => ({ left: b.left - hovPad, top: b.top - hovPad, width: b.width + hovPad * 2, height: b.height + hovPad * 2 }))
+        : [];
     // A part of a repeated item selected on the page, and outlined there, already marks its item: the item stays
     // revealed, without a second outline.
     const selShown = rects.selected.some((r) => r.y + r.height > 0 && r.y < frameH);
@@ -3176,8 +3895,21 @@ export function Canvas() {
     const firstSel = selBoxes[0];
     // What the page draws of the selection's outline while it scrolls: the plain outline only, as drawn below (no repeated
     // items dimmed, nothing moved, placed, typed or arriving), and not while a control on it is in use.
-    const plainInk = selBoxes.length > 0 && !!selection && !(selection.itemPath?.length && selBoxes.length > 1) && !insertDrop && !imageDrop && !reorder && !editing && !arriving && !adding && !dragging && !resizing;
-    ghostKey.current = plainInk ? JSON.stringify({ pad, z, dpr, shared: selection?.owner.kind === 'shell', defining: !!definitionMode }) : null;
+    const plainInk =
+      selBoxes.length > 0 &&
+      !!selection &&
+      !(selection.itemPath?.length && selBoxes.length > 1) &&
+      !insertDrop &&
+      !imageDrop &&
+      !reorder &&
+      !editing &&
+      !arriving &&
+      !adding &&
+      !dragging &&
+      !resizing;
+    ghostKey.current = plainInk
+      ? JSON.stringify({ pad, z, dpr, shared: selection?.owner.kind === 'shell', defining: !!definitionMode })
+      : null;
     // Only while the page's outline is drawn for what the editor would draw now: a change of zoom shows the editor's own
     // until the page has drawn the outline again for it.
     const inkPaged = plainInk && !!paged && paged === JSON.stringify([refKey(selection!), ghostKey.current]);
@@ -3186,7 +3918,20 @@ export function Canvas() {
     const chipShown = !!firstSel && !!selection;
     // A drag reads and previews the box at the canvas's screen size, so it has no handles while a container width is
     // being edited: that width's value shows wherever the element sits in a container that wide, not where it is dragged.
-    const spaceShown = selBoxes.length > 0 && spaceFor && !!state && !editing && !reorder && !insertDrop && !imageDrop && !resizing && !definitionMode && !snapshot?.aiBusy && !snapshot?.readOnly && !isContainerScope(styleScope) && !selectionLock(state, selection);
+    const spaceShown =
+      selBoxes.length > 0 &&
+      spaceFor &&
+      !!state &&
+      !editing &&
+      !reorder &&
+      !insertDrop &&
+      !imageDrop &&
+      !resizing &&
+      !definitionMode &&
+      !snapshot?.aiBusy &&
+      !snapshot?.readOnly &&
+      !isContainerScope(styleScope) &&
+      !selectionLock(state, selection);
     /** Where a selected placement's Add button is drawn: on the selection's box, or on its own slot's (onSlot), once the
      *  page has measured that slot for it. */
     const selectedBox = (p: AddPoint): AddBox | null => {
@@ -3198,23 +3943,26 @@ export function Canvas() {
     const addButtons: Array<{ p: AddPoint; box: AddBox; rtl?: boolean }> = adding
       ? [{ p: adding.point, box: adding.box }]
       : !addReady
-      ? []
-      : [
-          ...(rects.selected.length === 1 && measuredFor(rectsFor.current.selected, spaceDesc)
-            ? addPoints(state!, addOwner!, selection).flatMap((p) => {
-                const box = selectedBox(p);
-                return box ? [{ p, box, rtl: selRtl }] : [];
-              })
-            : []),
-          ...(hovering && rects.hovered.length === 1 && measuredFor(rectsFor.current.hovered, descFor(hover)) ? addPoints(state!, addOwner!, hover, true).map((p) => ({ p, box: toBox(rects.hovered[0]) })) : [])
-        ].filter((b, i, all) => all.findIndex((o) => o.p.key === b.p.key) === i);
+        ? []
+        : [
+            ...(rects.selected.length === 1 && measuredFor(rectsFor.current.selected, spaceDesc)
+              ? addPoints(state!, addOwner!, selection).flatMap((p) => {
+                  const box = selectedBox(p);
+                  return box ? [{ p, box, rtl: selRtl }] : [];
+                })
+              : []),
+            ...(hovering && rects.hovered.length === 1 && measuredFor(rectsFor.current.hovered, descFor(hover))
+              ? addPoints(state!, addOwner!, hover, true).map((p) => ({ p, box: toBox(rects.hovered[0]) }))
+              : [])
+          ].filter((b, i, all) => all.findIndex((o) => o.p.key === b.p.key) === i);
     // The shared header's boxes as the page shows them now: an edge's Add button keeps off them (see placeAdd).
     const headerBoxes = rects.headers.map(toBox);
     // The page's own elements are neither outlined nor named on the shared header (#1315): one scrolled under a header
     // that stays in view shows its outline only where the element shows. The header's own elements are outlined whole.
     // Told by what the boxes were measured for (a part of a header placement can be a component's in Edit Everywhere),
     // not what is picked now: until the page measures a new pick, the boxes drawn are still the last one's.
-    const headerOwned = (desc: BridgeDesc | null, ref: ElementRef | null) => (desc ? inHeader(desc.ctx) : ref?.owner.kind === 'shell' && ref.owner.id === 'header');
+    const headerOwned = (desc: BridgeDesc | null, ref: ElementRef | null) =>
+      desc ? inHeader(desc.ctx) : ref?.owner.kind === 'shell' && ref.owner.id === 'header';
     const selHeaders = headerOwned(rectsFor.current.selected, selection) ? [] : headerBoxes;
     const hovHeaders = headerOwned(rectsFor.current.hovered, hover) ? [] : headerBoxes;
     const placedAdds = placeAdds(
@@ -3228,11 +3976,21 @@ export function Canvas() {
     // fits. While the frame is being resized it always shows the live width in full. What the strip says on its left (a
     // page opening, a section moving) never takes the room the label needs.
     const chipView = scrollView;
-    const chipEnd = chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12 : 0;
+    const chipEnd =
+      chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel
+        ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12
+        : 0;
     const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
     const labelMode = resizing ? 'full' : customWidth && leftEnd + labelW.note <= frameW ? 'note' : 'gone';
     const stripRoom = Math.max(80, frameW - (resizing ? labelW.short : customWidth ? labelW.note : 0) - 12);
-    const stripStart = !staleFrame && !resizing && !reorder && !insertDrop && !imageDrop && !chipShown && ((emptyPage && emptyAt !== null && !emptyFits) || titleOnly);
+    const stripStart =
+      !staleFrame &&
+      !resizing &&
+      !reorder &&
+      !insertDrop &&
+      !imageDrop &&
+      !chipShown &&
+      ((emptyPage && emptyAt !== null && !emptyFits) || titleOnly);
     return {
       ghost: ghostKey.current,
       node: (
@@ -3245,7 +4003,15 @@ export function Canvas() {
             </div>
           )}
           {noEntries && state && templateMode && <TemplateNoEntries state={state} mode={templateMode} readOnly={!!snapshot?.readOnly} />}
-          <Tooltip label={labelMode === 'full' || labelMode === 'gone' ? undefined : scalePct !== 100 ? `${viewport} px wide, shown at ${scalePct}%` : `${viewport} px wide, shown at actual size`}>
+          <Tooltip
+            label={
+              labelMode === 'full' || labelMode === 'gone'
+                ? undefined
+                : scalePct !== 100
+                  ? `${viewport} px wide, shown at ${scalePct}%`
+                  : `${viewport} px wide, shown at actual size`
+            }
+          >
             <div className={`frame-width-label${labelMode === 'gone' ? ' gone' : ''}${resizing ? ' live' : ''}`}>
               {labelMode === 'full' && fullLabel}
               {labelMode === 'note' && noteLabel}
@@ -3269,7 +4035,12 @@ export function Canvas() {
             </div>
           )}
           {insertDrop && (
-            <div className={`ov-moving ov-placing${insertDrop.refused ? ' refused' : ''}`} ref={stripLeft} style={{ maxWidth: stripRoom }} data-testid="insert-drop-label">
+            <div
+              className={`ov-moving ov-placing${insertDrop.refused ? ' refused' : ''}`}
+              ref={stripLeft}
+              style={{ maxWidth: stripRoom }}
+              data-testid="insert-drop-label"
+            >
               {insertDrop.refused ? <Ban /> : insertDrop.moving ? <GripVertical /> : <Plus />}
               <span className="what">{insertDrop.label}</span>
               <span className="sep">·</span>
@@ -3277,7 +4048,12 @@ export function Canvas() {
             </div>
           )}
           {imageDrop && (
-            <div className={`ov-moving ov-placing${imageDrop.refused ? ' refused' : imageDrop.idle ? ' idle' : ''}`} ref={stripLeft} style={{ maxWidth: stripRoom }} data-testid="image-drop-label">
+            <div
+              className={`ov-moving ov-placing${imageDrop.refused ? ' refused' : imageDrop.idle ? ' idle' : ''}`}
+              ref={stripLeft}
+              style={{ maxWidth: stripRoom }}
+              data-testid="image-drop-label"
+            >
               {imageDrop.refused ? <Ban /> : <Image />}
               <span className="what">{imageDrop.label}</span>
               <span className="sep">·</span>
@@ -3285,7 +4061,12 @@ export function Canvas() {
             </div>
           )}
           {reorder && firstSel && (
-            <div className={`ov-moving${reorder.refused ? ' refused' : ''}`} ref={stripLeft} style={{ maxWidth: stripRoom }} aria-hidden="true">
+            <div
+              className={`ov-moving${reorder.refused ? ' refused' : ''}`}
+              ref={stripLeft}
+              style={{ maxWidth: stripRoom }}
+              aria-hidden="true"
+            >
               {reorder.refused ? <Ban /> : <GripVertical />}
               <span className="what">{reorder.refused ? `Can’t move ${reorder.name} here` : `Moving ${reorder.name}`}</span>
               <span className="sep">·</span>
@@ -3296,7 +4077,9 @@ export function Canvas() {
           <div className={`overlay-layer${inkPaged ? ' paged' : ''}`}>
             <div className="overlay-clip">
               {/* The others in a live session, under everything of the editor's own. */}
-              {!staleFrame && peerMarks.marks.length > 0 && marksOnFrame() && <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
+              {!staleFrame && peerMarks.marks.length > 0 && marksOnFrame() && (
+                <PeerMarks marks={peerMarks.marks} boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />
+              )}
               {hovering &&
                 hovBoxes.map((b, i) => {
                   // A tall container carries its name inside its top-left corner (kept in view when its top has
@@ -3310,27 +4093,41 @@ export function Canvas() {
                   const placed = i === 0 && !tagHidden ? tagPlace(b, tall, hovHeaders, right) : null;
                   // Only where the whole name fits: a tab that would show as a sliver at the frame's foot, or inside a
                   // box too narrow for a readable name, is left out and the outline stands alone.
-                  const tagTop = placed?.at === 'inside' ? b.top + placed.top : placed?.at === 'below' ? b.top + b.height - 2 : b.top + 2 - TAG_H;
+                  const tagTop =
+                    placed?.at === 'inside' ? b.top + placed.top : placed?.at === 'below' ? b.top + b.height - 2 : b.top + 2 - TAG_H;
                   const span = Math.min(b.left + b.width, frameW) - Math.max(b.left, 0) - 2;
-                  const place = placed && (tagTop < 0 || tagTop + TAG_H > frameH * z || (placed.at === 'inside' && span < 48)) ? null : placed;
+                  const place =
+                    placed && (tagTop < 0 || tagTop + TAG_H > frameH * z || (placed.at === 'inside' && span < 48)) ? null : placed;
                   const inside = place?.at === 'inside';
                   // A tab on the outline: its edge lies on the outline's inner (coloured) keyline, 1px in from the box,
                   // so the two read as one line. Inside, it hangs from the top edge (or, kept in view under a header,
                   // from the side edge alone: pinned); outside, it stands on the top edge or hangs from the bottom one.
                   const pinned = place?.at === 'inside' && place.top > 1;
                   // A part flush with the frame's edge is outlined a few pixels past it: the tab keeps inside the frame.
-                  const side = right ? { left: 'auto', right: Math.max(1, b.left + b.width - frameW + 1) } : { left: Math.max(1, 1 - b.left) };
+                  const side = right
+                    ? { left: 'auto', right: Math.max(1, b.left + b.width - frameW + 1) }
+                    : { left: Math.max(1, 1 - b.left) };
                   // Never wider than the frame leaves on its side (nor, inside, than its own box), so a long name ends
                   // in an ellipsis, not at an edge.
-                  const room = Math.min(TAG_MAX_W, inside ? span : Math.max(48, (right ? Math.min(b.left + b.width, frameW) : frameW - Math.max(b.left, 0)) - 2));
-                  const tagAt = { ...side, maxWidth: room, top: place?.at === 'inside' ? place.top : place?.at === 'above' ? 2 - TAG_H : b.height - 2 };
+                  const room = Math.min(
+                    TAG_MAX_W,
+                    inside ? span : Math.max(48, (right ? Math.min(b.left + b.width, frameW) : frameW - Math.max(b.left, 0)) - 2)
+                  );
+                  const tagAt = {
+                    ...side,
+                    maxWidth: room,
+                    top: place?.at === 'inside' ? place.top : place?.at === 'above' ? 2 - TAG_H : b.height - 2
+                  };
                   const tagClass = `ov-label${inside ? (pinned ? ' pinned' : '') : place?.at === 'above' ? ' outside' : ' outside below'}${right ? ' right' : ''}`;
                   return (
                     <div key={`h${i}`} className="ov-box ov-hover" style={{ ...b, clipPath: headerClip(hovHeaders, b) }}>
                       {place && (
                         // Outside its element the name is hoverable (WCAG 1.4.13): the pointer can rest on it without the
                         // hover moving on, and a click there selects what it names, as a click on the element would.
-                        <span className={tagClass} style={tagAt} onClick={
+                        <span
+                          className={tagClass}
+                          style={tagAt}
+                          onClick={
                             inside
                               ? undefined
                               : () => {
@@ -3357,53 +4154,59 @@ export function Canvas() {
                 <div key={`r${i}`} className="ov-box ov-revealed" style={{ ...b, clipPath: headerClip(selHeaders, b) }} />
               ))}
               {/* Placing something new, the selection steps aside: the marks are where it goes, not what is picked. */}
-              {!(insertDrop && !insertDrop.moving) && !imageDrop && selBoxes.map((b, i) => (
-                // The arrival cue's box is a new one, so the next insertion's cue starts from its beginning.
-                <div
-                  key={i === 0 && arriving ? `s0-${arrival.n}` : `s${i}`}
-                  className={`ov-box ov-selected${i > 0 && selection?.itemPath?.length ? ' dim' : ''}${i === 0 && (reorder || insertDrop?.moving) ? ' moving' : ''}${i === 0 && editing ? ' editing' : ''}${i === 0 && arriving ? ' arriving' : ''}${inkPaged ? ' paged' : ''}`}
-                  style={{ ...b, clipPath: headerClip(selHeaders, b) }}
-                />
-              ))}
+              {!(insertDrop && !insertDrop.moving) &&
+                !imageDrop &&
+                selBoxes.map((b, i) => (
+                  // The arrival cue's box is a new one, so the next insertion's cue starts from its beginning.
+                  <div
+                    key={i === 0 && arriving ? `s0-${arrival.n}` : `s${i}`}
+                    className={`ov-box ov-selected${i > 0 && selection?.itemPath?.length ? ' dim' : ''}${i === 0 && (reorder || insertDrop?.moving) ? ' moving' : ''}${i === 0 && editing ? ' editing' : ''}${i === 0 && arriving ? ' arriving' : ''}${inkPaged ? ' paged' : ''}`}
+                    style={{ ...b, clipPath: headerClip(selHeaders, b) }}
+                  />
+                ))}
               {placedAdds.map(({ p, box, at }) => {
                 const label = pointLabel(p);
                 return (
                   <span key={p.key} className="ov-add-at">
                     {/* Below a bottom edge's +, on the side the new section lands. */}
                     <Tooltip label={label} side={p.side === 'after' ? 'bottom' : undefined}>
-                    <button
-                      type="button"
-                      className={`ov-add ${p.side}`}
-                      style={at}
-                      aria-label={label}
-                      aria-haspopup="dialog"
-                      aria-expanded={!!adding}
-                      data-testid="canvas-add"
-                      data-side={p.side}
-                      data-node={p.nodeId}
-                      data-slot={p.slot}
-                      onPointerEnter={() => (overTag.current = true)}
-                      onPointerLeave={leaveHoverChrome}
-                      onFocus={() => (addFocused.current = true)}
-                      onBlur={(e) => {
-                        addFocused.current = false;
-                        // Gone with its focus (its hover moved on): focus goes to the canvas, as below.
-                        const el = e.currentTarget;
-                        requestAnimationFrame(() => {
-                          const a = document.activeElement;
-                          if (!el.isConnected && (!a || a === document.body)) canvasRef.current?.focus({ preventScroll: true });
-                        });
-                      }}
-                      onClick={(e) => (adding ? closeAdd(true) : openAdd(p, e.currentTarget, at, box))}
-                    >
-                      <Plus aria-hidden="true" />
-                    </button>
+                      <button
+                        type="button"
+                        className={`ov-add ${p.side}`}
+                        style={at}
+                        aria-label={label}
+                        aria-haspopup="dialog"
+                        aria-expanded={!!adding}
+                        data-testid="canvas-add"
+                        data-side={p.side}
+                        data-node={p.nodeId}
+                        data-slot={p.slot}
+                        onPointerEnter={() => (overTag.current = true)}
+                        onPointerLeave={leaveHoverChrome}
+                        onFocus={() => (addFocused.current = true)}
+                        onBlur={(e) => {
+                          addFocused.current = false;
+                          // Gone with its focus (its hover moved on): focus goes to the canvas, as below.
+                          const el = e.currentTarget;
+                          requestAnimationFrame(() => {
+                            const a = document.activeElement;
+                            if (!el.isConnected && (!a || a === document.body)) canvasRef.current?.focus({ preventScroll: true });
+                          });
+                        }}
+                        onClick={(e) => (adding ? closeAdd(true) : openAdd(p, e.currentTarget, at, box))}
+                      >
+                        <Plus aria-hidden="true" />
+                      </button>
                     </Tooltip>
                     {/* Where it lands, shown while the button is pointed at, focused or open: the edge it adds at, or the box it adds into. */}
                     {p.side === 'inside' ? (
                       <span className="ov-add-mark zone" style={box} aria-hidden="true" />
                     ) : underHeader(p.side === 'before' ? box.top : box.top + box.height, box, headerBoxes) ? null : (
-                      <span className="ov-add-mark line" style={{ left: box.left, top: p.side === 'before' ? box.top : box.top + box.height, width: box.width }} aria-hidden="true" />
+                      <span
+                        className="ov-add-mark line"
+                        style={{ left: box.left, top: p.side === 'before' ? box.top : box.top + box.height, width: box.width }}
+                        aria-hidden="true"
+                      />
                     )}
                   </span>
                 );
@@ -3442,14 +4245,32 @@ export function Canvas() {
               {reorder?.line &&
                 (() => {
                   const d = dropBox(reorder.line, reorder.clip);
-                  return <div className={`ov-drop${d.vertical ? ' vertical' : ''}`} style={{ left: d.left, top: d.top, width: d.width, height: d.height }} role="presentation" />;
+                  return (
+                    <div
+                      className={`ov-drop${d.vertical ? ' vertical' : ''}`}
+                      style={{ left: d.left, top: d.top, width: d.width, height: d.height }}
+                      role="presentation"
+                    />
+                  );
                 })()}
               {between?.surfaces.map((sf) => (
-                <div key={sf.key} className={`ov-box ov-slot-surface${!between.refused && sameBox(between.outline, sf.box) ? ' aimed' : ''}`} style={toBox(sf.box)} data-testid="insert-slot-surface" data-slot={sf.label}>
+                <div
+                  key={sf.key}
+                  className={`ov-box ov-slot-surface${!between.refused && sameBox(between.outline, sf.box) ? ' aimed' : ''}`}
+                  style={toBox(sf.box)}
+                  data-testid="insert-slot-surface"
+                  data-slot={sf.label}
+                >
                   <span>{sf.label}</span>
                 </div>
               ))}
-              {between?.outline && <div className={`ov-box ov-drop-target${between.refused ? ' refused' : ''}`} style={toBox(between.outline)} data-testid="insert-drop-target" />}
+              {between?.outline && (
+                <div
+                  className={`ov-box ov-drop-target${between.refused ? ' refused' : ''}`}
+                  style={toBox(between.outline)}
+                  data-testid="insert-drop-target"
+                />
+              )}
               {between?.outline &&
                 between.refused &&
                 (() => {
@@ -3462,18 +4283,38 @@ export function Canvas() {
                     </div>
                   );
                 })()}
-              {imageDrop?.outline && <div className="ov-box ov-image-drop" style={toBox(imageDrop.outline)} data-testid="image-drop-target" />}
+              {imageDrop?.outline && (
+                <div className="ov-box ov-image-drop" style={toBox(imageDrop.outline)} data-testid="image-drop-target" />
+              )}
               {between?.line &&
                 (() => {
                   const d = dropBox(between.line, between.clip);
-                  return <div className={`ov-drop${d.vertical ? ' vertical' : ''}`} style={{ left: d.left, top: d.top, width: d.width, height: d.height }} role="presentation" data-testid="insert-drop-line" />;
+                  return (
+                    <div
+                      className={`ov-drop${d.vertical ? ' vertical' : ''}`}
+                      style={{ left: d.left, top: d.top, width: d.width, height: d.height }}
+                      role="presentation"
+                      data-testid="insert-drop-line"
+                    />
+                  );
                 })()}
             </div>
             {emptyPage && !staleFrame && emptyFits && (
               <div className="canvas-empty" style={{ top: emptyAt! * z + 24 }}>
-                <div className="canvas-card empty-card" ref={emptyCardRef} role="group" aria-labelledby="canvas-empty-title" data-testid="canvas-empty-page">
+                <div
+                  className="canvas-card empty-card"
+                  ref={emptyCardRef}
+                  role="group"
+                  aria-labelledby="canvas-empty-title"
+                  data-testid="canvas-empty-page"
+                >
                   <h3 id="canvas-empty-title">This page has no sections yet</h3>
-                  <p>{snapshot?.readOnly || !writesWithAi ? 'Add a first section to start building it.' : 'Add a first section, or write it with AI.'} Visitors never see this note.</p>
+                  <p>
+                    {snapshot?.readOnly || !writesWithAi
+                      ? 'Add a first section to start building it.'
+                      : 'Add a first section, or write it with AI.'}{' '}
+                    Visitors never see this note.
+                  </p>
                   <div className="empty-actions">
                     <button className="btn btn-primary" onClick={openInsertSearch}>
                       <Plus /> Add a section
@@ -3491,7 +4332,15 @@ export function Canvas() {
                 view={chipView}
                 name={defRoot ? state.components[definitionMode!.definitionId].name : selLabel}
                 icon={kindIcon(state, selection)}
-                parent={isPart && !definitionMode ? chromeLabel(state, { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] }) : null}
+                parent={
+                  isPart && !definitionMode
+                    ? chromeLabel(state, {
+                        owner: selection.owner,
+                        instancePath: selection.instancePath.slice(0, -1),
+                        nodeId: selection.instancePath[selection.instancePath.length - 1]
+                      })
+                    : null
+                }
                 repeats={selBoxes.length}
                 item={itemStep(state, selection, templateMode ?? undefined)}
                 repeatsLabel={selLabel ? `${selLabel.toLowerCase()}${/s$/.test(selLabel) ? '' : 's'}` : 'items'}
@@ -3559,7 +4408,13 @@ export function Canvas() {
       <div ref={footRef} className="canvas-foot">
         {mode === 'preview' && (
           <div className="preview-pill" role="group" aria-label="Preview">
-            <Tooltip state={studioView ? 'The component works as it will for visitors. Links to other addresses stay here.' : 'Links and menus work as they will for visitors'}>
+            <Tooltip
+              state={
+                studioView
+                  ? 'The component works as it will for visitors. Links to other addresses stay here.'
+                  : 'Links and menus work as they will for visitors'
+              }
+            >
               <span className="pill-note">
                 <Eye aria-hidden="true" /> <span className="pill-word">Previewing</span>
               </span>
@@ -3571,45 +4426,55 @@ export function Canvas() {
               </Tooltip>
             ) : (
               <>
-            {/* Not natively disabled: a step that reaches the end of the journey keeps keyboard focus. */}
-            <Tooltip label="Back" shortcut="back" side="top">
-              <button className="pill-step" aria-label="Back" aria-disabled={!stepTarget(journey, 'back') || undefined} onClick={() => step('back')}>
-                <ArrowLeft />
-              </button>
-            </Tooltip>
-            <Tooltip label="Forward" shortcut="forward" side="top">
-              <button className="pill-step" aria-label="Forward" aria-disabled={!stepTarget(journey, 'forward') || undefined} onClick={() => step('forward')}>
-                <ArrowRight />
-              </button>
-            </Tooltip>
-            {/* The address the visitor is at, #section included. Stays mounted, so it is announced as it changes. One
+                {/* Not natively disabled: a step that reaches the end of the journey keeps keyboard focus. */}
+                <Tooltip label="Back" shortcut="back" side="top">
+                  <button
+                    className="pill-step"
+                    aria-label="Back"
+                    aria-disabled={!stepTarget(journey, 'back') || undefined}
+                    onClick={() => step('back')}
+                  >
+                    <ArrowLeft />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Forward" shortcut="forward" side="top">
+                  <button
+                    className="pill-step"
+                    aria-label="Forward"
+                    aria-disabled={!stepTarget(journey, 'forward') || undefined}
+                    onClick={() => step('forward')}
+                  >
+                    <ArrowRight />
+                  </button>
+                </Tooltip>
+                {/* The address the visitor is at, #section included. Stays mounted, so it is announced as it changes. One
                 that does not fit takes focus, which shows it in full for anyone not using a pointer. */}
-            <output
-              ref={addressRef}
-              className="pill-address"
-              aria-label="Page address"
-              tabIndex={elided ? 0 : undefined}
-              // The pointer resting on one that is cut short reads it whole too, as the keyboard's focus does.
-              onPointerEnter={(e) => e.pointerType !== 'touch' && setAddressOpen(!!elided)}
-              onPointerLeave={(e) => !e.currentTarget.matches(':focus-visible') && setAddressOpen(false)}
-              onFocus={(e) => setAddressOpen(e.currentTarget.matches(':focus-visible'))}
-              onKeyDown={(e) => {
-                if (e.key !== 'Escape' || !elided || !addressOpen) return;
-                // Escape puts the full address away with focus left where it is (WCAG 1.4.13); the next focus shows it again.
-                e.stopPropagation();
-                setAddressOpen(false);
-              }}
-              onBlur={() => setAddressOpen(false)}
-            >
-              {elided ? (
-                <>
-                  <span className="sr-only">{address}</span>
-                  <span aria-hidden="true">{elided}</span>
-                </>
-              ) : (
-                address
-              )}
-            </output>
+                <output
+                  ref={addressRef}
+                  className="pill-address"
+                  aria-label="Page address"
+                  tabIndex={elided ? 0 : undefined}
+                  // The pointer resting on one that is cut short reads it whole too, as the keyboard's focus does.
+                  onPointerEnter={(e) => e.pointerType !== 'touch' && setAddressOpen(!!elided)}
+                  onPointerLeave={(e) => !e.currentTarget.matches(':focus-visible') && setAddressOpen(false)}
+                  onFocus={(e) => setAddressOpen(e.currentTarget.matches(':focus-visible'))}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Escape' || !elided || !addressOpen) return;
+                    // Escape puts the full address away with focus left where it is (WCAG 1.4.13); the next focus shows it again.
+                    e.stopPropagation();
+                    setAddressOpen(false);
+                  }}
+                  onBlur={() => setAddressOpen(false)}
+                >
+                  {elided ? (
+                    <>
+                      <span className="sr-only">{address}</span>
+                      <span aria-hidden="true">{elided}</span>
+                    </>
+                  ) : (
+                    address
+                  )}
+                </output>
               </>
             )}
             {!studioView && canOpenInBrowser(getState()) && (
@@ -3635,7 +4500,9 @@ export function Canvas() {
         {/* Mounted before they have anything to say, so both are announced. The problem clears during a restart, so a
             restart that fails is announced again. */}
         <p className="sr-only" role="alert">
-          {issueShown && !retrying ? `${issueText}${issueDetail ? ` ${issueDetail}.` : ''} Your work is safe.` : stoppedAnnouncement(runtime)}
+          {issueShown && !retrying
+            ? `${issueText}${issueDetail ? ` ${issueDetail}.` : ''} Your work is safe.`
+            : stoppedAnnouncement(runtime)}
         </p>
         <p className="sr-only" role="status">
           {issueShown && retrying ? 'Reloading the page…' : ''}
@@ -3662,13 +4529,21 @@ export function Canvas() {
                 Project health
               </button>
               {sourceOffered && (
-                <button className="btn btn-sm btn-ghost" onClick={() => setState({ modal: { kind: 'source', definitionId: sourceOffered } })}>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setState({ modal: { kind: 'source', definitionId: sourceOffered } })}
+                >
                   Open source
                 </button>
               )}
               {revertOffered && (
                 <Tooltip label={`Undo “${revertOffered.label}”`} state="The change made before this problem started">
-                  <button className="btn btn-sm" aria-disabled={retrying || reverting || undefined} aria-label={`Revert “${revertOffered.label}”`} onClick={revertIssue}>
+                  <button
+                    className="btn btn-sm"
+                    aria-disabled={retrying || reverting || undefined}
+                    aria-label={`Revert “${revertOffered.label}”`}
+                    onClick={revertIssue}
+                  >
                     Revert
                   </button>
                 </Tooltip>
@@ -3715,8 +4590,19 @@ export function Canvas() {
           // toolbar's save state already say each phase, wherever focus is. It never takes focus; Stop (which undoes an
           // edit's changes, so it says so) and Answer are in the tab order, and Stop leaves once the AI is stopping, since
           // there is nothing left to press.
-          <div ref={runRef} className={`canvas-notice ai-run${runStatus === 'awaiting-input' ? ' attention' : runStatus === 'stopping' ? ' stopping' : ''}`} role="group" aria-label="AI at work">
-            <span className="canvas-notice-icon">{runStatus === 'awaiting-input' ? <CircleHelp aria-hidden="true" /> : <Spinner key={runStatus === 'stopping' ? 'stopping' : 'working'} decorative />}</span>
+          <div
+            ref={runRef}
+            className={`canvas-notice ai-run${runStatus === 'awaiting-input' ? ' attention' : runStatus === 'stopping' ? ' stopping' : ''}`}
+            role="group"
+            aria-label="AI at work"
+          >
+            <span className="canvas-notice-icon">
+              {runStatus === 'awaiting-input' ? (
+                <CircleHelp aria-hidden="true" />
+              ) : (
+                <Spinner key={runStatus === 'stopping' ? 'stopping' : 'working'} decorative />
+              )}
+            </span>
             <span className="canvas-notice-text">
               {runStatus === 'awaiting-input' ? (
                 <strong>The AI has a question for you.</strong>
@@ -3725,20 +4611,32 @@ export function Canvas() {
                   <strong>Stopping the question.</strong>
                 ) : (
                   <>
-                    <strong>The AI is reading the site to answer your question.</strong> <span className="canvas-notice-more">You can keep editing.</span>
+                    <strong>The AI is reading the site to answer your question.</strong>{' '}
+                    <span className="canvas-notice-more">You can keep editing.</span>
                   </>
                 )
               ) : runPhase(runStatus) === 'stopping' ? (
-                <strong>{capturing ? 'Stopping the review edition capture. The changes are kept.' : 'Stopping the AI and undoing its changes.'}</strong>
+                <strong>
+                  {capturing ? 'Stopping the review edition capture. The changes are kept.' : 'Stopping the AI and undoing its changes.'}
+                </strong>
               ) : (
                 <>
-                  <strong>{runPhase(runStatus) === 'checking' ? 'The AI is checking its changes.' : 'The AI is editing this site.'}</strong> <span className="canvas-notice-more">You can look around.</span>
+                  <strong>{runPhase(runStatus) === 'checking' ? 'The AI is checking its changes.' : 'The AI is editing this site.'}</strong>{' '}
+                  <span className="canvas-notice-more">You can look around.</span>
                 </>
               )}
             </span>
             {runStatus !== 'stopping' && (
               <span className="canvas-notice-actions">
-                <Tooltip state={reading ? 'Stops this question' : capturing ? 'Stops capturing the client review edition. The changes are kept.' : 'Stops this request and undoes its changes'}>
+                <Tooltip
+                  state={
+                    reading
+                      ? 'Stops this question'
+                      : capturing
+                        ? 'Stops capturing the client review edition. The changes are kept.'
+                        : 'Stops this request and undoes its changes'
+                  }
+                >
                   <button
                     className="btn btn-sm btn-ghost"
                     onClick={() => {
@@ -3760,7 +4658,14 @@ export function Canvas() {
                       // request once it shows.
                       const { snapshot: snap, pageId: page } = getState();
                       setState({ aiOpen: true });
-                      void openRunThread().then((shown) => shown && snap && page && getState().snapshot?.workspaceKey === snap.workspaceKey && setState({ chatFocus: { workspaceKey: snap.workspaceKey, pageId: page, at: Date.now() } }));
+                      void openRunThread().then(
+                        (shown) =>
+                          shown &&
+                          snap &&
+                          page &&
+                          getState().snapshot?.workspaceKey === snap.workspaceKey &&
+                          setState({ chatFocus: { workspaceKey: snap.workspaceKey, pageId: page, at: Date.now() } })
+                      );
                     }}
                   >
                     Answer in chat
@@ -3776,7 +4681,13 @@ export function Canvas() {
           entries. As wide as the frame within the canvas's margins, and at least wide enough for its words, so it is
           centred over a narrow frame. */}
       {layoutBand && state && templateMode && (
-        <TemplateStrip state={state} mode={templateMode} width={Math.max(0, Math.min(Math.max(frameW, TEMPLATE_BAND_MIN), size.w - 56))} left={size.w / 2} opening={opening} />
+        <TemplateStrip
+          state={state}
+          mode={templateMode}
+          width={Math.max(0, Math.min(Math.max(frameW, TEMPLATE_BAND_MIN), size.w - 56))}
+          left={size.w / 2}
+          opening={opening}
+        />
       )}
       {/* Above the canvas's foot, whose notices (the AI at work, a page problem) stay in view and in reach. */}
       {boardShown && <StudioBoard def={studioDef!} url={url} viewport={viewport} scheme={frameScheme} bottom={foot.top} />}
@@ -3784,7 +4695,11 @@ export function Canvas() {
       <div
         className="canvas-scroll"
         inert={boardShown || themeShown || undefined}
-        style={layoutBand || footRoom ? { top: layoutBand ? TEMPLATE_BAND_ROOM : undefined, bottom: footRoom || undefined, paddingBottom: footRoom ? 0 : undefined } : undefined}
+        style={
+          layoutBand || footRoom
+            ? { top: layoutBand ? TEMPLATE_BAND_ROOM : undefined, bottom: footRoom || undefined, paddingBottom: footRoom ? 0 : undefined }
+            : undefined
+        }
         ref={scrollRef}
         onScroll={measureScrollView}
         // Not through the picture kept of the first page, which takes no clicks (#1766): it would forget the page's place.
@@ -3793,7 +4708,17 @@ export function Canvas() {
         {((url && initialSrc) || keptShown) && (
           // Under the outline, the page loading is out of reach, to screen readers too, until it is the one shown. The
           // picture kept of it is drawn in the frame's place before the preview has a page to give the frame (#1766).
-          <div className={`frame-wrap${staleFrame && !keptShown ? ' stale' : ''}${opening || retrying ? ' waiting' : ''}`} inert={outlined || undefined} ref={wrapRef} style={{ width: frameW, height: frameH * z, marginTop: FRAME_LABEL, transform: nudge.x || nudge.y ? `translate(${-nudge.x}px, ${-nudge.y}px)` : undefined }}>
+          <div
+            className={`frame-wrap${staleFrame && !keptShown ? ' stale' : ''}${opening || retrying ? ' waiting' : ''}`}
+            inert={outlined || undefined}
+            ref={wrapRef}
+            style={{
+              width: frameW,
+              height: frameH * z,
+              marginTop: FRAME_LABEL,
+              transform: nudge.x || nudge.y ? `translate(${-nudge.x}px, ${-nudge.y}px)` : undefined
+            }}
+          >
             <CanvasChrome render={chrome} session={session} onGhost={ghostChanged} onCommit={chromeCommitted} />
             {/* A guest pointed at another page: who, where, and a way there (#768). */}
             <SpotlightPrompts away={peerMarks.away} />
@@ -3807,11 +4732,27 @@ export function Canvas() {
         )}
       </div>
       {menu.node}
-      {adding && <QuickInsert title={pointLabel(adding.point)} search={adding.point.role === 'section' ? 'Search sections' : 'Search elements'} items={adding.items} anchor={adding.anchor} trigger={adding.trigger} empty={adding.empty} refused={adding.refused} onChoose={chooseAdd} onClose={closeAdd} />}
+      {adding && (
+        <QuickInsert
+          title={pointLabel(adding.point)}
+          search={adding.point.role === 'section' ? 'Search sections' : 'Search elements'}
+          items={adding.items}
+          anchor={adding.anchor}
+          trigger={adding.trigger}
+          empty={adding.empty}
+          refused={adding.refused}
+          onChoose={chooseAdd}
+          onClose={closeAdd}
+        />
+      )}
       {/* The image a drag from Assets carries, beside the pointer wherever it is in the window. */}
       {imageDrop &&
         createPortal(
-          <div className={`insert-ghost${imageDrop.refused ? ' refused' : ''}`} style={{ left: imageDrop.x + 14, top: imageDrop.y + 12 }} aria-hidden="true">
+          <div
+            className={`insert-ghost${imageDrop.refused ? ' refused' : ''}`}
+            style={{ left: imageDrop.x + 14, top: imageDrop.y + 12 }}
+            aria-hidden="true"
+          >
             {imageDrop.refused ? <Ban /> : <Image />}
             <span>{imageDrop.name}</span>
           </div>,

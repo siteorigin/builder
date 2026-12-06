@@ -1,5 +1,13 @@
 /** Theme switching (`theme.apply`). */
-import { type PropSchema, type ProjectState, type InstanceNode, type ComponentDefinition, isBinding, isBindingRef, type VariantAxis } from '@shared/types';
+import {
+  type PropSchema,
+  type ProjectState,
+  type InstanceNode,
+  type ComponentDefinition,
+  isBinding,
+  isBindingRef,
+  type VariantAxis
+} from '@shared/types';
 import { collectionKind } from '@shared/collections';
 import { isDefaultLayout, defaultLayout, installLayoutComponents } from './collection-layouts';
 import { axesOf } from '@shared/variants';
@@ -59,9 +67,13 @@ function inheritedValues(state: ProjectState, node: InstanceNode, was: Component
       // Styles a placement keeps for items its inherited list does not show now wait for them; once the list is its
       // own, they would be dropped as styles of removed items.
       const rows = new Set((Array.isArray(value) ? value : []).map((it) => (isItem(it) ? it.id : undefined)));
-      const waiting = Object.values(node.itemOverrides ?? {}).some((e) => e?.list === name && Object.keys(e.items ?? {}).some((id) => !rows.has(id)));
+      const waiting = Object.values(node.itemOverrides ?? {}).some(
+        (e) => e?.list === name && Object.keys(e.items ?? {}).some((id) => !rows.has(id))
+      );
       if (schema.type === 'list' && waiting) {
-        conflicts.push(`${label}: ${was.name} keeps styles for “${now.label}” items its list does not show now, which the switch would drop.`);
+        conflicts.push(
+          `${label}: ${was.name} keeps styles for “${now.label}” items its list does not show now, which the switch would drop.`
+        );
         continue;
       }
       value = props[name] = clone(value);
@@ -69,10 +81,16 @@ function inheritedValues(state: ProjectState, node: InstanceNode, was: Component
     // Item fields left empty show their field's default, which the new version may have changed too.
     if (schema.type !== 'list' || now.type !== 'list' || !Array.isArray(value)) continue;
     const follows = new Set(schema.pageTeaser ? teaserFields(schema.pageTeaser).map(([f]) => f) : []);
-    const empty = (it: Record<string, unknown>, f: string, field: PropSchema) => (follows.has(f) ? !Object.hasOwn(it, f) : showsDefault(field, Object.hasOwn(it, f), it[f]));
+    const empty = (it: Record<string, unknown>, f: string, field: PropSchema) =>
+      follows.has(f) ? !Object.hasOwn(it, f) : showsDefault(field, Object.hasOwn(it, f), it[f]);
     const fill = Object.entries(schema.fields).filter(([f, field]) => {
       const nf = own(now.fields, f);
-      return nf && field.default !== undefined && !sameValue(field.default, nf.default) && value.some((it: unknown) => isItem(it) && empty(it, f, field));
+      return (
+        nf &&
+        field.default !== undefined &&
+        !sameValue(field.default, nf.default) &&
+        value.some((it: unknown) => isItem(it) && empty(it, f, field))
+      );
     });
     if (!fill.length || !fill.every(([f, field]) => check(now.fields[f], field.default, `${now.label} → ${now.fields[f].label}`))) continue;
     const items = (props[name] ?? clone(value)) as unknown[];
@@ -105,7 +123,11 @@ export function themeApply(state: ProjectState, themeId: string, ctx: ApplyConte
   // Any other theme is a different design: a redesign starts a new project from it, carrying the content over.
   const current = getTheme(state.site.themeId);
   if (!current.switchFamily || current.switchFamily !== theme.switchFamily)
-    throw new EngineError('CONFLICT', `${theme.name} is a different design from ${current.name}, so this project cannot switch to it in place. Use Redesign with ${theme.name} to start a new project from one of its site kits, with your site details, collections and pictures carried over.`, { conflicts: [`${theme.name} is not in the same theme family as ${current.name}.`] });
+    throw new EngineError(
+      'CONFLICT',
+      `${theme.name} is a different design from ${current.name}, so this project cannot switch to it in place. Use Redesign with ${theme.name} to start a new project from one of its site kits, with your site details, collections and pictures carried over.`,
+      { conflicts: [`${theme.name} is not in the same theme family as ${current.name}.`] }
+    );
   const conflicts: string[] = [];
   const mapping = new Map<string, ComponentDefinition>();
   for (const def of Object.values(state.components)) {
@@ -133,7 +155,15 @@ export function themeApply(state: ProjectState, themeId: string, ctx: ApplyConte
       conflicts.push(...values.conflicts);
       // Content in a slot the new version shows only inside a list this placement leaves empty, or whose code never
       // renders it, would disappear.
-      conflicts.push(...hiddenSlotContent(state.components[n.definitionId], next, { ...n, props: { ...n.props, ...values.props } }, t.label, ctx.codeNames));
+      conflicts.push(
+        ...hiddenSlotContent(
+          state.components[n.definitionId],
+          next,
+          { ...n, props: { ...n.props, ...values.props } },
+          t.label,
+          ctx.codeNames
+        )
+      );
       kept.set(n, values);
     }
   }
@@ -142,14 +172,23 @@ export function themeApply(state: ProjectState, themeId: string, ctx: ApplyConte
   const fontTokens = new Set(current.tokens.filter((t) => t.group === 'font').map((t) => t.id));
   for (const f of current.fonts)
     // A font the project imported itself stays whatever the theme.
-    if (!theme.fonts.some((n) => n.family.toLowerCase() === f.family.toLowerCase()) && !projectFontFamilies(state).some((p) => p.family.toLowerCase() === f.family.toLowerCase()) && siteChoosesFamily(state, f.family, fontTokens))
+    if (
+      !theme.fonts.some((n) => n.family.toLowerCase() === f.family.toLowerCase()) &&
+      !projectFontFamilies(state).some((p) => p.family.toLowerCase() === f.family.toLowerCase()) &&
+      siteChoosesFamily(state, f.family, fontTokens)
+    )
       conflicts.push(`${f.name}: your site uses this font, which ${theme.name} does not include. Choose another font first.`);
-  if (conflicts.length) throw new EngineError('CONFLICT', `${theme.name} is not compatible with this project: ${conflicts.join(' ')}`, { conflicts });
+  if (conflicts.length)
+    throw new EngineError('CONFLICT', `${theme.name} is not compatible with this project: ${conflicts.join(' ')}`, { conflicts });
   const install = (next: ComponentDefinition) => {
     const existing = own(state.components, next.id);
     if (existing?.owner === 'project') fail(`"${next.id}" is already a project component.`);
     // A definition kept for a project component must not change under it.
-    if (existing && definitionHash(existing) !== definitionHash(next) && (instancesOf(state, next.id).length || dependentsOf(state, next.id).length))
+    if (
+      existing &&
+      definitionHash(existing) !== definitionHash(next) &&
+      (instancesOf(state, next.id).length || dependentsOf(state, next.id).length)
+    )
       throw new EngineError('CONFLICT', `${theme.name} has a different "${next.name}" than the one your components use.`);
     state.components[next.id] = clone(next);
     state.themeLock.components[next.id] = { componentId: next.componentId, version: theme.version, hash: definitionHash(next) };
@@ -161,7 +200,9 @@ export function themeApply(state: ProjectState, themeId: string, ctx: ApplyConte
   for (const next of mapping.values()) install(next);
   // A records layout nobody has edited is the new theme's record layout, as a collection made now would start with:
   // judged before its sections move to the new theme's, against the layout the old theme would give it.
-  const untouched = Object.values(state.collections).filter((c) => collectionKind(c.settings) === 'structured' && isDefaultLayout(state, c.settings));
+  const untouched = Object.values(state.collections).filter(
+    (c) => collectionKind(c.settings) === 'structured' && isDefaultLayout(state, c.settings)
+  );
   // Only pages and the shared shell move to the new theme. Project components keep their pinned theme
   // dependencies, and theme definitions retained for them stay exactly as they were.
   for (const t of allTrees(state)) {

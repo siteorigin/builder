@@ -46,7 +46,11 @@ describe('resolveLocalRun', () => {
 
   it('selects tool calling the way the app does', async () => {
     const auto = await resolveLocalRun({ baseURL: server.baseURL, model: 'm' });
-    expect(auto.make().capabilities()).toMatchObject({ toolCalling: DEFAULT_LOCAL_PROFILE.toolCalling, contextWindowTokens: DEFAULT_LOCAL_PROFILE.contextWindow, maxOutputTokens: DEFAULT_LOCAL_PROFILE.maxOutput });
+    expect(auto.make().capabilities()).toMatchObject({
+      toolCalling: DEFAULT_LOCAL_PROFILE.toolCalling,
+      contextWindowTokens: DEFAULT_LOCAL_PROFILE.contextWindow,
+      maxOutputTokens: DEFAULT_LOCAL_PROFILE.maxOutput
+    });
     const native = await resolveLocalRun({ baseURL: server.baseURL, model: 'm', toolMode: 'native' });
     expect(native.make().capabilities().toolCalling).toBe('native');
     await expect(resolveLocalRun({ baseURL: server.baseURL, model: 'm', toolMode: 'magic' })).rejects.toThrow(/tool-mode/);
@@ -60,14 +64,19 @@ describe('resolveLocalRun', () => {
     }) as typeof globalThis.fetch;
     await expect(resolveLocalRun({ baseURL: 'http://models.invalid/v1', model: 'm' }, fetch)).rejects.toThrow(/--allow-remote/);
     await expect(resolveLocalRun({ baseURL: 'http://models.invalid/v1', allowRemote: true }, fetch)).rejects.toThrow(/--model/);
-    await expect(resolveLocalRun({ baseURL: 'http://models.invalid/v1', model: 'm', allowRemote: true }, fetch)).resolves.toMatchObject({ remote: true });
+    await expect(resolveLocalRun({ baseURL: 'http://models.invalid/v1', model: 'm', allowRemote: true }, fetch)).resolves.toMatchObject({
+      remote: true
+    });
     expect(calls).toBe(0);
   });
 });
 
 describe('the benchmark uses the capability profile', () => {
   const heroCase = EVAL_CASES.filter((c) => c.id === 'copy-edit-hero-heading');
-  const offered = () => JSON.stringify(server.requests.find((q) => q.method === 'POST')!.body.tools ?? server.requests.find((q) => q.method === 'POST')!.body.response_format);
+  const offered = () =>
+    JSON.stringify(
+      server.requests.find((q) => q.method === 'POST')!.body.tools ?? server.requests.find((q) => q.method === 'POST')!.body.response_format
+    );
   const suite = async (toolMode: string) => {
     const run = await resolveLocalRun({ baseURL: server.baseURL, model: 'profiled-native-model', toolMode });
     const capabilities = run.make().capabilities();
@@ -95,27 +104,54 @@ describe('eval:agent --provider local', () => {
   it.each([
     ['no cloud keys set', NO_KEYS],
     ['cloud keys set', CLOUD_KEYS]
-  ])('runs on loopback with no key, no cost warning and no --yes (%s)', async (_label, env) => {
-    server.models = { data: [{ id: 'first-model' }, { id: 'second-model' }] };
-    server.script(...Array.from({ length: 4 }, () => envelopeReply('finish', { message: 'Nothing changed.' })));
-    const out = join(dir, 'report.json');
-    const r = await cli(['--live', '--provider', 'local', '--base-url', server.baseURL, '--cases', 'copy-edit-hero-heading', '--out', out], env);
-    // The mock changes nothing, so the case is graded as failed; the run itself completed.
-    expect(r.code).toBe(1);
-    expect(r.stderr).not.toMatch(/WARNING|cost|\$/);
-    expect(server.requests.some((q) => q.method === 'GET' && q.url === '/v1/models')).toBe(true);
-    const posts = server.requests.filter((q) => q.method === 'POST');
-    expect(posts.length).toBeGreaterThan(0);
-    expect(posts[0].body.model).toBe('first-model');
-    expect(posts[0].body.response_format.type).toBe('json_schema');
-    expect(server.requests.every((q) => q.headers.authorization === undefined)).toBe(true);
-    expect(JSON.parse(readFileSync(out, 'utf8')).adapter).toMatchObject({ name: 'local', model: 'first-model' });
-  }, 90000);
+  ])(
+    'runs on loopback with no key, no cost warning and no --yes (%s)',
+    async (_label, env) => {
+      server.models = { data: [{ id: 'first-model' }, { id: 'second-model' }] };
+      server.script(...Array.from({ length: 4 }, () => envelopeReply('finish', { message: 'Nothing changed.' })));
+      const out = join(dir, 'report.json');
+      const r = await cli(
+        ['--live', '--provider', 'local', '--base-url', server.baseURL, '--cases', 'copy-edit-hero-heading', '--out', out],
+        env
+      );
+      // The mock changes nothing, so the case is graded as failed; the run itself completed.
+      expect(r.code).toBe(1);
+      expect(r.stderr).not.toMatch(/WARNING|cost|\$/);
+      expect(server.requests.some((q) => q.method === 'GET' && q.url === '/v1/models')).toBe(true);
+      const posts = server.requests.filter((q) => q.method === 'POST');
+      expect(posts.length).toBeGreaterThan(0);
+      expect(posts[0].body.model).toBe('first-model');
+      expect(posts[0].body.response_format.type).toBe('json_schema');
+      expect(server.requests.every((q) => q.headers.authorization === undefined)).toBe(true);
+      expect(JSON.parse(readFileSync(out, 'utf8')).adapter).toMatchObject({ name: 'local', model: 'first-model' });
+    },
+    90000
+  );
 
   it('runs a fine-tuned model lean in a small window, and writes a tier summary beside the report (#3867)', async () => {
     server.script(...Array.from({ length: 4 }, () => envelopeReply('finish', { message: 'Nothing changed.' })));
     const out = join(dir, 'lean.json');
-    const r = await cli(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'builder-2b', '--prompt', 'minimal', '--context-window', '12288', '--tier', 'hosted', '--label', 'qwen-35b-a4b', '--cases', 'copy-edit-hero-heading', '--out', out]);
+    const r = await cli([
+      '--live',
+      '--provider',
+      'local',
+      '--base-url',
+      server.baseURL,
+      '--model',
+      'builder-2b',
+      '--prompt',
+      'minimal',
+      '--context-window',
+      '12288',
+      '--tier',
+      'hosted',
+      '--label',
+      'qwen-35b-a4b',
+      '--cases',
+      'copy-edit-hero-heading',
+      '--out',
+      out
+    ]);
     // The mock changes nothing, so the case fails; the summary is written all the same.
     expect(r.code).toBe(1);
     const first = server.requests.find((q) => q.method === 'POST')!;
@@ -123,9 +159,27 @@ describe('eval:agent --provider local', () => {
     const summaryFile = join(dir, 'lean.summary.json');
     expect(r.stdout).toContain(`Summary: ${summaryFile}`);
     const summary = JSON.parse(readFileSync(summaryFile, 'utf8'));
-    expect(summary).toMatchObject({ tier: 'hosted', label: 'qwen-35b-a4b', model: 'builder-2b', prompt: 'minimal', toolCalling: 'constrained-json', contextWindowTokens: 12_288, cases: 1, passed: 0, passRate: 0, invalidOps: 0, scopeViolations: 0, caseSet: ['copy-edit-hero-heading@1'], failed: ['copy-edit-hero-heading'] });
+    expect(summary).toMatchObject({
+      tier: 'hosted',
+      label: 'qwen-35b-a4b',
+      model: 'builder-2b',
+      prompt: 'minimal',
+      toolCalling: 'constrained-json',
+      contextWindowTokens: 12_288,
+      cases: 1,
+      passed: 0,
+      passRate: 0,
+      invalidOps: 0,
+      scopeViolations: 0,
+      caseSet: ['copy-edit-hero-heading@1'],
+      failed: ['copy-edit-hero-heading']
+    });
     expect(summary.latencyMs.total).toBeGreaterThan(0);
-    expect(JSON.parse(readFileSync(out, 'utf8'))).toMatchObject({ tier: 'hosted', label: 'qwen-35b-a4b', suiteVersion: expect.any(Number) });
+    expect(JSON.parse(readFileSync(out, 'utf8'))).toMatchObject({
+      tier: 'hosted',
+      label: 'qwen-35b-a4b',
+      suiteVersion: expect.any(Number)
+    });
     // The report and its summary read back as the same row.
     const compared = await cli(['--compare', summaryFile, out, '--json']);
     expect(compared.code).toBe(0);
@@ -148,7 +202,10 @@ describe('eval:agent --provider local', () => {
     await bad(['--summary', join(dir, 'x.json')], /must name different files/);
     await bad(['--trace', join(dir, 'x.summary.json')], /must name different files/);
     await bad(['--tier', 'cloud'], /--tier "cloud"/);
-    await bad(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'm', '--context-window', '512'], /--context-window must be a whole number of tokens from 1024/);
+    await bad(
+      ['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'm', '--context-window', '512'],
+      /--context-window must be a whole number of tokens from 1024/
+    );
     await bad(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'm', '--prompt', 'tiny'], /--prompt "tiny"/);
     await bad(['--compare'], /--compare needs/);
     expect(server.requests.filter((q) => q.method === 'POST')).toHaveLength(0);
@@ -156,7 +213,21 @@ describe('eval:agent --provider local', () => {
 
   it('honors the tool mode flag', async () => {
     server.script(...Array.from({ length: 4 }, () => envelopeReply('finish', { message: 'Nothing changed.' })));
-    await cli(['--live', '--provider', 'local', '--base-url', server.baseURL, '--model', 'test-model', '--tool-mode', 'native', '--cases', 'copy-edit-hero-heading', '--out', join(dir, 'native.json')]);
+    await cli([
+      '--live',
+      '--provider',
+      'local',
+      '--base-url',
+      server.baseURL,
+      '--model',
+      'test-model',
+      '--tool-mode',
+      'native',
+      '--cases',
+      'copy-edit-hero-heading',
+      '--out',
+      join(dir, 'native.json')
+    ]);
     const first = server.requests.find((q) => q.method === 'POST')!;
     expect(first.body.response_format).toBeUndefined();
     expect(first.body.tools.length).toBeGreaterThan(0);
@@ -166,7 +237,10 @@ describe('eval:agent --provider local', () => {
     // Every fetch the CLI attempts is logged, including one that would fail to resolve.
     const log = join(dir, 'fetches.log');
     const trap = join(dir, 'trap.mjs');
-    writeFileSync(trap, `import { appendFileSync } from 'node:fs';\nconst real = globalThis.fetch;\nglobalThis.fetch = (...a) => { appendFileSync(${JSON.stringify(log)}, String(a[0]) + '\\n'); return real(...a); };\n`);
+    writeFileSync(
+      trap,
+      `import { appendFileSync } from 'node:fs';\nconst real = globalThis.fetch;\nglobalThis.fetch = (...a) => { appendFileSync(${JSON.stringify(log)}, String(a[0]) + '\\n'); return real(...a); };\n`
+    );
     const env = { ...CLOUD_KEYS, NODE_OPTIONS: `--import=${pathToFileURL(trap).href}` };
     const remote = ['--live', '--provider', 'local', '--base-url', 'http://models.invalid/v1', '--cases', 'copy-edit-hero-heading'];
     const refused = await cli([...remote, '--model', 'm', '--out', join(dir, 'a.json')], env);
@@ -191,7 +265,20 @@ describe('eval:agent --provider local', () => {
     expect(localFlag.stderr).toMatch(/only to --provider local/);
     // A cloud key is never pointed at another server, here the local mock.
     for (const provider of ['openai', 'anthropic']) {
-      const redirected = await cli(['--live', '--provider', provider, '--model', 'm', '--base-url', server.baseURL, '--yes', '--cases', 'copy-edit-hero-heading', '--out', join(dir, `${provider}.json`)]);
+      const redirected = await cli([
+        '--live',
+        '--provider',
+        provider,
+        '--model',
+        'm',
+        '--base-url',
+        server.baseURL,
+        '--yes',
+        '--cases',
+        'copy-edit-hero-heading',
+        '--out',
+        join(dir, `${provider}.json`)
+      ]);
       expect(redirected.code).toBe(2);
       expect(redirected.stderr).toMatch(/--base-url.*only to --provider local/);
     }

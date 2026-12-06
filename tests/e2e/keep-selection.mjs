@@ -7,7 +7,12 @@ import { createProject, eventually, launch, scratch, step } from './harness.mjs'
 
 const { WORK, cleanup } = scratch('keep-selection');
 const { app, win, errors } = await launch(WORK);
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 
 const home = await win.evaluate(async () => {
   const s = await window.builder.project.snapshot();

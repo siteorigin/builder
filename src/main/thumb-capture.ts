@@ -6,7 +6,15 @@
  * window photographs the top of what it measured and scales that down.
  */
 import { BrowserWindow, session as electronSession } from 'electron';
-import { THUMB_SIZE, THUMB_VIEW, VIEW_SHOT_SIZE, thumbCrop, type Box, type CaptureFrame, type CaptureResult } from './runtime/component-thumbs';
+import {
+  THUMB_SIZE,
+  THUMB_VIEW,
+  VIEW_SHOT_SIZE,
+  thumbCrop,
+  type Box,
+  type CaptureFrame,
+  type CaptureResult
+} from './runtime/component-thumbs';
 import { sameOrigin } from './player-frames';
 import { parseReads, STILL_CSS, thumbReads, THUMB_READS_WORLD } from './runtime/thumb-reads';
 import { previewKeyOf } from '@shared/component-preview';
@@ -45,7 +53,6 @@ const MEASURE = `(async () => {
   const p = window.__siteoriginPreview;
   return p && typeof p === 'object' ? { key: String(p.key || ''), mounted: p.mounted === true, error: p.error ? String(p.error) : undefined } : null;
 })()`;
-
 
 /** The custom properties the page in `w` can show (see ./runtime/thumb-reads), or null when it cannot tell. */
 async function reads(w: BrowserWindow, phase: 'before' | 'after'): Promise<string[] | null> {
@@ -155,7 +162,9 @@ export function createThumbCapturer(): ThumbCapturer {
   let generation = 0;
   const queued = (server: string, path: string, frame: CaptureFrame = 'component'): Promise<CaptureResult> => {
     const asked = generation;
-    const run = line.then((): Promise<CaptureResult> | CaptureResult => (asked === generation ? capture(server, path, frame) : { ok: false, message: 'The component preview was closed.', transient: true }));
+    const run = line.then((): Promise<CaptureResult> | CaptureResult =>
+      asked === generation ? capture(server, path, frame) : { ok: false, message: 'The component preview was closed.', transient: true }
+    );
     line = run.catch(() => undefined);
     return run;
   };
@@ -169,7 +178,8 @@ export function createThumbCapturer(): ThumbCapturer {
     } catch {
       return { ok: false, message: 'The component preview is not on the preview server.' };
     }
-    if (!path.startsWith('/') || !sameOrigin(url, origin)) return { ok: false, message: 'The component preview is not on the preview server.' };
+    if (!path.startsWith('/') || !sameOrigin(url, origin))
+      return { ok: false, message: 'The component preview is not on the preview server.' };
     if (idle) clearTimeout(idle);
     idle = null;
     allowed = origin;
@@ -186,7 +196,8 @@ export function createThumbCapturer(): ThumbCapturer {
       // Neither the component nor the bridge arrived: the preview server did not serve the page as it should.
       if (!measured) return { ok: false, message: 'The component preview did not load.', transient: true };
       // Another preview answered (a redirect the server made): not this component.
-      if (measured.key !== previewKeyOf(path)) return { ok: false, message: 'The preview server showed another component.', transient: true };
+      if (measured.key !== previewKeyOf(path))
+        return { ok: false, message: 'The preview server showed another component.', transient: true };
       if (measured.mounted !== true) {
         const why = typeof measured.error === 'string' ? measured.error.slice(0, 500) : '';
         return { ok: false, message: why ? `The component could not be shown: ${why}` : 'The component could not be shown.' };
@@ -203,10 +214,21 @@ export function createThumbCapturer(): ThumbCapturer {
       if (image.isEmpty()) return { ok: false, message: 'The component could not be pictured.', transient: true };
       const after = before ? await reads(w, 'after') : null;
       const same = !!before && !!after && before.length === after.length && before.every((n, i) => n === after[i]);
-      return { ok: true, png: image.resize({ ...(frame === 'view' ? VIEW_SHOT_SIZE : THUMB_SIZE), quality: 'best' }).toPNG(), reads: same ? before : null };
+      return {
+        ok: true,
+        png: image.resize({ ...(frame === 'view' ? VIEW_SHOT_SIZE : THUMB_SIZE), quality: 'best' }).toPNG(),
+        reads: same ? before : null
+      };
     };
     try {
-      const result = await Promise.race([shoot().catch((e: unknown): CaptureResult => ({ ok: false, message: `The component could not be pictured: ${e instanceof Error ? e.message : String(e)}`, transient: true })), ended]);
+      const result = await Promise.race([
+        shoot().catch((e: unknown): CaptureResult => ({
+          ok: false,
+          message: `The component could not be pictured: ${e instanceof Error ? e.message : String(e)}`,
+          transient: true
+        })),
+        ended
+      ]);
       // A page that never answered (a component stuck in a loop) takes its window with it; the next one starts afresh.
       if (!result.ok && win === w) close();
       return result;

@@ -108,8 +108,30 @@ const BODY = [
   'Next month we try a long cool-down for the tenmoku, which should bring out the rust tones on the rims.'
 ];
 await apply([
-  { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln0001', title: 'Opening the kiln after the spring glaze firing', publishedAt: '2026-11-12', author: 'Mere Tākao', excerpt: 'What changed in the March firing, and why the celadon came out the way it did.', body: BODY },
-  { type: 'entry.create', collectionId: 'posts', entryId: 'en_open0002', title: 'Open studio weekend', publishedAt: '2026-10-02', draft: false, author: 'Mere Tākao', excerpt: 'Two days of demonstrations, a seconds table and tea.', body: ['We opened the doors for two days and nearly three hundred people came through.', 'Thank you to everyone who bought a mug from the seconds table.'] }
+  {
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_kiln0001',
+    title: 'Opening the kiln after the spring glaze firing',
+    publishedAt: '2026-11-12',
+    author: 'Mere Tākao',
+    excerpt: 'What changed in the March firing, and why the celadon came out the way it did.',
+    body: BODY
+  },
+  {
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_open0002',
+    title: 'Open studio weekend',
+    publishedAt: '2026-10-02',
+    draft: false,
+    author: 'Mere Tākao',
+    excerpt: 'Two days of demonstrations, a seconds table and tea.',
+    body: [
+      'We opened the doors for two days and nearly three hundred people came through.',
+      'Thank you to everyone who bought a mug from the seconds table.'
+    ]
+  }
 ]);
 await pause(600);
 
@@ -120,7 +142,11 @@ async function open(title) {
     await back.click();
     await pause(400);
   }
-  await win.locator('.posts-panel [data-collection="posts"]').first().click().catch(() => undefined);
+  await win
+    .locator('.posts-panel [data-collection="posts"]')
+    .first()
+    .click()
+    .catch(() => undefined);
   await pause(400);
   const row = win.locator('.post-row', { hasText: title }).first();
   await ((await row.locator('.post-open').count()) ? row.locator('.post-open').first() : row).click();
@@ -178,7 +204,13 @@ await app.evaluate(() => {
       return { deployId: `dep-${fake.deploys}`, url: 'https://harbour-lane.netlify.app/' };
     }
   });
-  hook.smokeFetch(async () => new Response('<!doctype html><html><body><h1>Harbour Lane Studio</h1></body></html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }));
+  hook.smokeFetch(
+    async () =>
+      new Response('<!doctype html><html><body><h1>Harbour Lane Studio</h1></body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' }
+      })
+  );
 });
 const held = () => app.evaluate(() => globalThis.__fakeNetlify.held);
 const release = () => app.evaluate(() => globalThis.__fakeNetlify.release());
@@ -214,17 +246,29 @@ await dialog.getByTestId('publish-target').waitFor();
 await closeDialog();
 
 await open(DRAFT);
-await atWidths('draft-never', async () => (await writerShows(DRAFT)()) && (await isDraft()) && (await win.getByTestId('publish-state').getAttribute('data-state')) === 'never');
+await atWidths(
+  'draft-never',
+  async () =>
+    (await writerShows(DRAFT)()) && (await isDraft()) && (await win.getByTestId('publish-state').getAttribute('data-state')) === 'never'
+);
 await open(PUBLISHED);
-await shot('published-never', async () => (await writerShows(PUBLISHED)()) && (await win.getByTestId('publish-state').getAttribute('data-state')) === 'never', { themes: LIGHT });
+await shot(
+  'published-never',
+  async () => (await writerShows(PUBLISHED)()) && (await win.getByTestId('publish-state').getAttribute('data-state')) === 'never',
+  { themes: LIGHT }
+);
 
 // ---- The first publish, from the dialog: live ----
 await openDialog();
 await win.locator('.modal-body').evaluate((el) => (el.scrollTop = 0));
 await dialog.locator('.publish-go').click();
-await eventually(async () => {
-  if ((await dialog.getByTestId('publish-outcome').getAttribute('data-outcome')) !== 'live') throw new Error('not live yet');
-}, 300000, 500);
+await eventually(
+  async () => {
+    if ((await dialog.getByTestId('publish-outcome').getAttribute('data-outcome')) !== 'live') throw new Error('not live yet');
+  },
+  300000,
+  500
+);
 await closeDialog();
 const siteState = () => win.getByTestId('publish-state').getAttribute('data-state');
 await eventually(async () => {
@@ -240,7 +284,12 @@ await atWidths('draft-live', async () => (await writerShows(DRAFT)()) && (await 
 // ---- Publish the draft: the review it asks first, the notice after, and the post published but not live ----
 await bar.locator('.btn-primary').first().click();
 await pause(900);
-if (await win.locator('.modal').isVisible().catch(() => false)) {
+if (
+  await win
+    .locator('.modal')
+    .isVisible()
+    .catch(() => false)
+) {
   await shot('publish-review', () => win.locator('.modal').isVisible(), { region: 'window' });
   await size(960);
   await shot('publish-review', () => win.locator('.modal').isVisible(), { region: 'window', themes: LIGHT });
@@ -261,21 +310,37 @@ await atWidths('published-pending', async () => (await writerShows(DRAFT)()) && 
 await holdNext(true);
 await win.getByTestId('publish-button').click();
 await withTimeout(
-  eventually(async () => {
-    if (!(await held())) throw new Error('not at the upload yet');
-  }, 300000, 500),
+  eventually(
+    async () => {
+      if (!(await held())) throw new Error('not at the upload yet');
+    },
+    300000,
+    500
+  ),
   305000,
   'the toolbar publish'
 );
 await pause(600);
-await shot('publishing', async () => (await writerShows(DRAFT)()) && /Publishing/.test(await win.getByTestId('publish-button').innerText()), { keepPointer: true, region: 'window' });
+await shot(
+  'publishing',
+  async () => (await writerShows(DRAFT)()) && /Publishing/.test(await win.getByTestId('publish-button').innerText()),
+  { keepPointer: true, region: 'window' }
+);
 await size(960);
-await shot('publishing', async () => /Publishing/.test(await win.getByTestId('publish-button').innerText()), { keepPointer: true, region: 'window', themes: LIGHT });
+await shot('publishing', async () => /Publishing/.test(await win.getByTestId('publish-button').innerText()), {
+  keepPointer: true,
+  region: 'window',
+  themes: LIGHT
+});
 await size(1440);
 await release();
-await eventually(async () => {
-  if ((await siteState().catch(() => null)) !== 'live') throw new Error('not live yet');
-}, 300000, 500);
+await eventually(
+  async () => {
+    if ((await siteState().catch(() => null)) !== 'live') throw new Error('not live yet');
+  },
+  300000,
+  500
+);
 await win.keyboard.press('Escape');
 await pause(600);
 await shot('published-live-after', async () => (await writerShows(DRAFT)()) && (await siteState()) === 'live', { themes: LIGHT });
@@ -285,7 +350,10 @@ const p = win.locator('.post-body p').last();
 await p.click();
 await win.keyboard.press('End');
 await win.keyboard.type(' One more sentence before it saves.');
-await apply([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln0001', body: ['Someone else rewrote this post.'] }], 'Changed elsewhere');
+await apply(
+  [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln0001', body: ['Someone else rewrote this post.'] }],
+  'Changed elsewhere'
+);
 await eventually(async () => {
   if (!(await win.locator('.post-problem').isVisible())) throw new Error('no note yet');
 }, 20000);

@@ -11,7 +11,8 @@ import type { NetworkPlace } from '../../src/main/posts-import/wordpress-site';
 describe('a WordPress network’s sites, as a backup lists them (#3710)', () => {
   it('takes a blog ID only as the positive whole number it is', () => {
     expect([1, '2', ' 7 ', '007', 12345678].map(blogId)).toEqual(['1', '2', '7', '7', '12345678']);
-    for (const v of [0, '0', '000', -1, 1.5, '1e3', '', 'two', null, undefined, {}, Number.MAX_SAFE_INTEGER + 2, '1234567890123456789']) expect(blogId(v), String(v)).toBeNull();
+    for (const v of [0, '0', '000', -1, 1.5, '1e3', '', 'two', null, undefined, {}, Number.MAX_SAFE_INTEGER + 2, '1234567890123456789'])
+      expect(blogId(v), String(v)).toBeNull();
   });
 
   it('names each site’s tables as WordPress does, the first site’s with the network’s own prefix', () => {
@@ -21,8 +22,20 @@ describe('a WordPress network’s sites, as a backup lists them (#3710)', () => 
   });
 
   it('offers a site by its name as the site shows it, and its first web address, with nothing else of either', () => {
-    expect(offeredSite('2', 'Bread &amp; Butter\n\u0007 Co', ['javascript:alert(1)', 'https://user:pw@x.example/', 'https://network.example/kitchen/?p=1#top', 'https://other.example'], false)).toEqual({ id: '2', name: 'Bread & Butter Co', address: 'https://network.example/kitchen' });
-    expect(offeredSite('1', 7, [undefined, 'ftp://network.example', 'https://network.example/'], true)).toEqual({ id: '1', name: '', address: 'https://network.example', main: true });
+    expect(
+      offeredSite(
+        '2',
+        'Bread &amp; Butter\n\u0007 Co',
+        ['javascript:alert(1)', 'https://user:pw@x.example/', 'https://network.example/kitchen/?p=1#top', 'https://other.example'],
+        false
+      )
+    ).toEqual({ id: '2', name: 'Bread & Butter Co', address: 'https://network.example/kitchen' });
+    expect(offeredSite('1', 7, [undefined, 'ftp://network.example', 'https://network.example/'], true)).toEqual({
+      id: '1',
+      name: '',
+      address: 'https://network.example',
+      main: true
+    });
     expect(offeredSite('3', 'x', [], false)).toEqual({ id: '3', name: 'x', address: '' });
     expect([...offeredSite('3', '🍞'.repeat(5000), [], false).name]).toHaveLength(200);
     expect(siteAddress(`https://network.example/${'a'.repeat(3000)}`)).toBeUndefined();
@@ -37,17 +50,46 @@ describe('a WordPress network’s sites, as a backup lists them (#3710)', () => 
     ];
     expect(isOfferedSites(ok, 10)).toBe(true);
     expect(isOfferedSites(ok, 1)).toBe(false);
-    for (const bad of [[], [ok[0], ok[0]], [{ id: '01', name: '', address: '' }], [{ id: '1', name: 1, address: '' }], [{ id: '1', name: '', address: '', main: false }], [{ id: '1', name: 'x'.repeat(401), address: '' }], [{ id: '1', name: '', address: 'https://user:pw@network.example' }], [{ id: '1', name: '', address: 'https://network.example/?p=1' }], [{ id: '1', name: '', address: 'https://network.example/' }], [{ id: '1', name: '', address: 'javascript:alert(1)' }], [null], 'sites', null]) {
+    for (const bad of [
+      [],
+      [ok[0], ok[0]],
+      [{ id: '01', name: '', address: '' }],
+      [{ id: '1', name: 1, address: '' }],
+      [{ id: '1', name: '', address: '', main: false }],
+      [{ id: '1', name: 'x'.repeat(401), address: '' }],
+      [{ id: '1', name: '', address: 'https://user:pw@network.example' }],
+      [{ id: '1', name: '', address: 'https://network.example/?p=1' }],
+      [{ id: '1', name: '', address: 'https://network.example/' }],
+      [{ id: '1', name: '', address: 'javascript:alert(1)' }],
+      [null],
+      'sites',
+      null
+    ]) {
       expect(isOfferedSites(bad, 10), JSON.stringify(bad)).toBe(false);
     }
   });
 });
 
 describe('a network site’s pictures, among every site’s in a backup (#3710)', () => {
-  const paths = ['uploads/a.jpg', 'uploads/sites/2/a.jpg', 'uploads/sites/3/a.jpg', 'uploads/sites', 'blogs.dir/1/files/a.jpg', 'blogs.dir/2/files/a.jpg', 'blogs.dir/3/files/a.jpg', 'themes/bakery/a.jpg', 'media/sites/2/a.jpg', 'media/sites/03/a.jpg'];
+  const paths = [
+    'uploads/a.jpg',
+    'uploads/sites/2/a.jpg',
+    'uploads/sites/3/a.jpg',
+    'uploads/sites',
+    'blogs.dir/1/files/a.jpg',
+    'blogs.dir/2/files/a.jpg',
+    'blogs.dir/3/files/a.jpg',
+    'themes/bakery/a.jpg',
+    'media/sites/2/a.jpg',
+    'media/sites/03/a.jpg'
+  ];
   /** Which of `paths` (under `content`) site `place` may take: every path is in the backup. */
   async function taken(place: NetworkPlace, content: string[]): Promise<string[]> {
-    const lookup: PictureLookup = { ...BACKUP_WORDING, origin: { kind: 'zip', place: BACKUP_WORDING.place, file: '/backup.zip', stamp: '1', prefix: '' }, find: async (segments) => ({ path: segments.join('/') }) };
+    const lookup: PictureLookup = {
+      ...BACKUP_WORDING,
+      origin: { kind: 'zip', place: BACKUP_WORDING.place, file: '/backup.zip', stamp: '1', prefix: '' },
+      find: async (segments) => ({ path: segments.join('/') })
+    };
     const scoped = networkScoped(lookup, place, content);
     const found = await Promise.all(paths.map((p) => scoped.find([...content, ...p.split('/')], 1024)));
     return found.flatMap((f) => (f ? [f.path.split('/').slice(content.length).join('/')] : []));
@@ -55,13 +97,30 @@ describe('a network site’s pictures, among every site’s in a backup (#3710)'
 
   it('takes a site’s own uploads and nothing of another site’s, wherever the backup keeps its wp-content', async () => {
     for (const content of [[], ['wp-content']]) {
-      expect(await taken({ id: '2', main: false }, content), JSON.stringify(content)).toEqual(['uploads/sites/2/a.jpg', 'blogs.dir/2/files/a.jpg', 'themes/bakery/a.jpg', 'media/sites/2/a.jpg']);
-      expect(await taken({ id: '1', main: true }, content), JSON.stringify(content)).toEqual(['uploads/a.jpg', 'uploads/sites', 'blogs.dir/1/files/a.jpg', 'themes/bakery/a.jpg']);
+      expect(await taken({ id: '2', main: false }, content), JSON.stringify(content)).toEqual([
+        'uploads/sites/2/a.jpg',
+        'blogs.dir/2/files/a.jpg',
+        'themes/bakery/a.jpg',
+        'media/sites/2/a.jpg'
+      ]);
+      expect(await taken({ id: '1', main: true }, content), JSON.stringify(content)).toEqual([
+        'uploads/a.jpg',
+        'uploads/sites',
+        'blogs.dir/1/files/a.jpg',
+        'themes/bakery/a.jpg'
+      ]);
     }
     // A network whose main site is not its first: the first is a site like any other, and the main site keeps the
     // uploads it had as a site of its own as well as the network's.
     expect(await taken({ id: '1', main: false }, [])).toEqual(['blogs.dir/1/files/a.jpg', 'themes/bakery/a.jpg']);
-    expect(await taken({ id: '2', main: true }, ['wp-content'])).toEqual(['uploads/a.jpg', 'uploads/sites/2/a.jpg', 'uploads/sites', 'blogs.dir/2/files/a.jpg', 'themes/bakery/a.jpg', 'media/sites/2/a.jpg']);
+    expect(await taken({ id: '2', main: true }, ['wp-content'])).toEqual([
+      'uploads/a.jpg',
+      'uploads/sites/2/a.jpg',
+      'uploads/sites',
+      'blogs.dir/2/files/a.jpg',
+      'themes/bakery/a.jpg',
+      'media/sites/2/a.jpg'
+    ]);
   });
 
   it('looks up a file outside the site’s wp-content as before, unless it is marked as another site’s, and scopes every look', async () => {

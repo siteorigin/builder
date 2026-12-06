@@ -134,10 +134,16 @@ export interface DuplicatorRefusal {
 }
 
 /** A backup that is damaged, in the words Import uses for one. */
-export const damagedBackup = (name: string): DuplicatorRefusal => ({ looks: `${name} is a Duplicator backup that is damaged, so it can’t be read.`, instead: 'Download or copy the backup again, then try again.' });
+export const damagedBackup = (name: string): DuplicatorRefusal => ({
+  looks: `${name} is a Duplicator backup that is damaged, so it can’t be read.`,
+  instead: 'Download or copy the backup again, then try again.'
+});
 
 /** A backup (saved as a `file`, savedFile) that holds only part of its database (some of its tables' files left out of it). */
-export const partialBackup = (name: string, file = 'ZIP file'): DuplicatorRefusal => ({ looks: `${name} is a Duplicator backup that holds only part of the site’s database.`, instead: `In Duplicator, make a full backup of the site, then import its ${file}.` });
+export const partialBackup = (name: string, file = 'ZIP file'): DuplicatorRefusal => ({
+  looks: `${name} is a Duplicator backup that holds only part of the site’s database.`,
+  instead: `In Duplicator, make a full backup of the site, then import its ${file}.`
+});
 
 /**
  * A backup (saved as a `file`, savedFile) protected by a password in a way Import can't open: encrypted other than as
@@ -152,7 +158,10 @@ export const lockedBackup = (name: string, file = 'ZIP file'): DuplicatorRefusal
  * Whether `member` of `archive` can be read, once any password it needs is given: one encrypted as Duplicator's archive
  * encryption encrypts it (WinZip AES, #3711) is, when it is kept in a way Import reads.
  */
-const readable = (archive: ZipArchive, member: ZipMember) => (member.encrypted === 'aes' && member.aesBits !== null && !member.directory && !member.special ? member.method === 0 || member.method === 8 : !archive.unreadable(member));
+const readable = (archive: ZipArchive, member: ZipMember) =>
+  member.encrypted === 'aes' && member.aesBits !== null && !member.directory && !member.special
+    ? member.method === 0 || member.method === 8
+    : !archive.unreadable(member);
 
 /**
  * Why Import can't take the Duplicator backup `files` of `archive` (named `name`, quoted) as its list of contents shows
@@ -162,12 +171,21 @@ const readable = (archive: ZipArchive, member: ZipMember) => (member.encrypted =
  */
 export function duplicatorProblem(archive: ZipArchive, files: DuplicatorFiles | 'ambiguous', name: string): DuplicatorRefusal | null {
   const file = savedFile(archive);
-  if (files === 'ambiguous') return { looks: `${name} holds more than one Duplicator backup.`, instead: `Import the ${file} Duplicator saved for the one backup, as it saved it.` };
+  if (files === 'ambiguous')
+    return {
+      looks: `${name} holds more than one Duplicator backup.`,
+      instead: `Import the ${file} Duplicator saved for the one backup, as it saved it.`
+    };
   const { description, dumps } = files;
   // Duplicator's archive encryption encrypts every file of the backup with WinZip AES; any other is not its own.
   if ([description, ...dumps].some((m) => m.encrypted && (m.encrypted !== 'aes' || m.aesBits === null))) return lockedBackup(name, file);
-  if (!dumps.length) return { looks: `${name} is a Duplicator backup without the site’s database.`, instead: `In Duplicator, make the backup again with its database, then import its ${file}.` };
-  if (!readable(archive, description) || description.size > MAX_DESCRIPTION_BYTES || dumps.some((m) => !readable(archive, m))) return damagedBackup(name);
+  if (!dumps.length)
+    return {
+      looks: `${name} is a Duplicator backup without the site’s database.`,
+      instead: `In Duplicator, make the backup again with its database, then import its ${file}.`
+    };
+  if (!readable(archive, description) || description.size > MAX_DESCRIPTION_BYTES || dumps.some((m) => !readable(archive, m)))
+    return damagedBackup(name);
   return null;
 }
 
@@ -205,7 +223,12 @@ function describedSites(listed: unknown): DescribedSite[] | null {
     ids.add(id);
     const home = siteAddress(site.fullHomeUrl);
     const siteurl = siteAddress(site.fullSiteUrl);
-    sites.push({ id, ...(typeof site.blogname === 'string' ? { name: site.blogname.slice(0, 1000) } : {}), ...(home ? { home } : {}), ...(siteurl ? { siteurl } : {}) });
+    sites.push({
+      id,
+      ...(typeof site.blogname === 'string' ? { name: site.blogname.slice(0, 1000) } : {}),
+      ...(home ? { home } : {}),
+      ...(siteurl ? { siteurl } : {})
+    });
   }
   return sites;
 }
@@ -224,12 +247,27 @@ export function readDescription(text: string): DuplicatorDescription | null {
   const multisite = (typeof mode === 'number' && mode > 0) || (typeof mode === 'string' && /^\s*\d+\s*$/.test(mode) && Number(mode) > 0);
   // Empty, or none, when the database is one file. A list that isn't one of file names can't say which files to read.
   const listed = dbInfo && typeof dbInfo === 'object' ? (dbInfo as Record<string, unknown>).dumpFiles : undefined;
-  if (listed !== undefined && listed !== null && !(Array.isArray(listed) && listed.length <= MAX_LISTED && listed.every((f) => typeof f === 'string' && LISTED_NAME.test(f) && f !== '.' && f !== '..') && new Set(listed).size === listed.length)) return null;
+  if (
+    listed !== undefined &&
+    listed !== null &&
+    !(
+      Array.isArray(listed) &&
+      listed.length <= MAX_LISTED &&
+      listed.every((f) => typeof f === 'string' && LISTED_NAME.test(f) && f !== '.' && f !== '..') &&
+      new Set(listed).size === listed.length
+    )
+  )
+    return null;
   const dumpFiles = Array.isArray(listed) && listed.length ? (listed as string[]) : undefined;
   // Only a network's sites are offered; a single site's description lists it alone.
   const sites = multisite ? describedSites(subsites) : null;
   const network = sites ? { main: blogId(mainId) ?? '1', sites } : undefined;
-  return { ...(typeof prefix === 'string' && PREFIX.test(prefix) ? { prefix } : {}), multisite, ...(network ? { network } : {}), ...(dumpFiles ? { dumpFiles } : {}) };
+  return {
+    ...(typeof prefix === 'string' && PREFIX.test(prefix) ? { prefix } : {}),
+    multisite,
+    ...(network ? { network } : {}),
+    ...(dumpFiles ? { dumpFiles } : {})
+  };
 }
 
 /** A DupArchive (#3707) whose headers, walked to the end, name no backup's description: Duplicator's archive of something else. */
@@ -241,5 +279,6 @@ export const dafWithoutBackup = (name: string): DuplicatorRefusal => ({
 /** Why Import can't take a backup of a multisite network whose sites it can't tell (#3710), and what to do instead. */
 export const multisiteRefusal = (name: string): DuplicatorRefusal => ({
   looks: `${name} is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read.`,
-  instead: 'Make the backup again with the latest Duplicator, or in WordPress choose Tools → Export on the site to import, then import the file it saves.'
+  instead:
+    'Make the backup again with the latest Duplicator, or in WordPress choose Tools → Export on the site to import, then import the file it saves.'
 });

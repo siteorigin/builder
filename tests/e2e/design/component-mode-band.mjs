@@ -51,7 +51,11 @@ async function shot(state, texts, { themes = THEMES, region = 'window', keepPoin
     await pause(400);
     if (!(await band.isVisible())) throw new Error(`state "${state}" (${theme}): no band on screen; refusing to write`);
     for (const text of [].concat(texts)) {
-      const visible = await band.getByText(text, { exact: false }).first().isVisible().catch(() => false);
+      const visible = await band
+        .getByText(text, { exact: false })
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${text}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -80,7 +84,10 @@ const apply = (operations, label) =>
 
 // ---- A project with a populated component placed on two pages ----
 const sites = join(WORK, 'sites');
-const res = await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'blank', sampleImages: false }), sites);
+const res = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'blank', sampleImages: false }),
+  sites
+);
 if (!res.ok) throw new Error(`project creation failed: ${res.message}`);
 await win.waitForSelector('.editor');
 const frame = win.frameLocator('.frame-box iframe');
@@ -98,27 +105,95 @@ const [made] = await apply(
         intro: { type: 'string', label: 'Introduction', multiline: true, default: 'Pick monthly or save with a year up front.' }
       },
       nodes: [
-        { kind: 'element', id: 'root', tag: 'section', children: ['heading', 'intro', 'tabs', 'monthly', 'annual', 'termsButton', 'drawer'] },
+        {
+          kind: 'element',
+          id: 'root',
+          tag: 'section',
+          children: ['heading', 'intro', 'tabs', 'monthly', 'annual', 'termsButton', 'drawer']
+        },
         { kind: 'text', id: 'heading', name: 'Heading', tag: 'h2', text: { $prop: 'heading' } },
         { kind: 'text', id: 'intro', name: 'Introduction', text: { $prop: 'intro' } },
         { kind: 'element', id: 'tabs', name: 'Tabs', children: ['monthlyTab', 'annualTab'] },
-        { kind: 'link', id: 'monthlyTab', name: 'Monthly button', link: none, label: 'Monthly', appearance: 'secondary', stateAction: { state: 'billing', op: 'set', value: 'monthly' } },
-        { kind: 'link', id: 'annualTab', name: 'Annual button', link: none, label: 'Annual', appearance: 'secondary', stateAction: { state: 'billing', op: 'set', value: 'annual' } },
-        { kind: 'element', id: 'monthly', name: 'Monthly panel', children: ['monthlyText'], when: { ref: { $state: 'billing' }, eq: 'monthly' } },
+        {
+          kind: 'link',
+          id: 'monthlyTab',
+          name: 'Monthly button',
+          link: none,
+          label: 'Monthly',
+          appearance: 'secondary',
+          stateAction: { state: 'billing', op: 'set', value: 'monthly' }
+        },
+        {
+          kind: 'link',
+          id: 'annualTab',
+          name: 'Annual button',
+          link: none,
+          label: 'Annual',
+          appearance: 'secondary',
+          stateAction: { state: 'billing', op: 'set', value: 'annual' }
+        },
+        {
+          kind: 'element',
+          id: 'monthly',
+          name: 'Monthly panel',
+          children: ['monthlyText'],
+          when: { ref: { $state: 'billing' }, eq: 'monthly' }
+        },
         { kind: 'text', id: 'monthlyText', name: 'Monthly price', text: '$12 a month' },
-        { kind: 'element', id: 'annual', name: 'Annual panel', children: ['annualText'], when: { ref: { $state: 'billing' }, eq: 'annual' } },
+        {
+          kind: 'element',
+          id: 'annual',
+          name: 'Annual panel',
+          children: ['annualText'],
+          when: { ref: { $state: 'billing' }, eq: 'annual' }
+        },
         { kind: 'text', id: 'annualText', name: 'Annual price', text: '$120 a year' },
-        { kind: 'link', id: 'termsButton', name: 'Terms button', link: none, label: 'Terms', appearance: 'link', stateAction: { state: 'termsOpen', op: 'toggle' } },
-        { kind: 'element', id: 'drawer', name: 'Terms drawer', children: ['drawerText'], when: { $state: 'termsOpen' }, overlay: 'drawer-end' },
+        {
+          kind: 'link',
+          id: 'termsButton',
+          name: 'Terms button',
+          link: none,
+          label: 'Terms',
+          appearance: 'link',
+          stateAction: { state: 'termsOpen', op: 'toggle' }
+        },
+        {
+          kind: 'element',
+          id: 'drawer',
+          name: 'Terms drawer',
+          children: ['drawerText'],
+          when: { $state: 'termsOpen' },
+          overlay: 'drawer-end'
+        },
         { kind: 'text', id: 'drawerText', name: 'Terms', text: 'Cancel any time.' }
       ],
       variantAxes: {
-        tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark', styles: { root: { background: '#1b2433' } } }, brand: { label: 'Brand' } } },
+        tone: {
+          label: 'Tone',
+          default: 'light',
+          options: {
+            light: { label: 'Light' },
+            dark: { label: 'Dark', styles: { root: { background: '#1b2433' } } },
+            brand: { label: 'Brand' }
+          }
+        },
         width: { label: 'Width', default: 'wide', options: { narrow: { label: 'Narrow' }, wide: { label: 'Wide' } } },
-        density: { label: 'Density', default: 'comfortable', options: { comfortable: { label: 'Comfortable' }, compact: { label: 'Compact' } } }
+        density: {
+          label: 'Density',
+          default: 'comfortable',
+          options: { comfortable: { label: 'Comfortable' }, compact: { label: 'Compact' } }
+        }
       },
       state: {
-        billing: { type: 'enum', label: 'Billing', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }, { value: 'lifetime', label: 'Lifetime' }] },
+        billing: {
+          type: 'enum',
+          label: 'Billing',
+          options: [
+            { value: 'monthly', label: 'Monthly' },
+            { value: 'annual', label: 'Annual' },
+            { value: 'lifetime', label: 'Lifetime' }
+          ]
+        },
         termsOpen: { type: 'boolean', label: 'Terms open' }
       }
     }
@@ -129,17 +204,42 @@ const defId = made.definitionId;
 const homeId = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.homePageId);
 await apply([{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, index: 0, definitionId: defId }], 'Place it');
 await apply([{ type: 'page.create', title: 'About', layoutId: 'intro', addToNavigation: true }], 'Add About');
-const aboutId = await win.evaluate(async () => Object.values((await window.builder.project.snapshot()).state.pages).find((p) => p.title === 'About').id);
-await apply([{ type: 'node.insert', owner: { kind: 'page', id: aboutId }, parentId: null, index: 0, definitionId: defId }], 'Place it on About');
-await apply([{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, index: 1, definitionId: defId }], 'Place it again');
+const aboutId = await win.evaluate(
+  async () => Object.values((await window.builder.project.snapshot()).state.pages).find((p) => p.title === 'About').id
+);
+await apply(
+  [{ type: 'node.insert', owner: { kind: 'page', id: aboutId }, parentId: null, index: 0, definitionId: defId }],
+  'Place it on About'
+);
+await apply(
+  [{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, index: 1, definitionId: defId }],
+  'Place it again'
+);
 // A component placed nowhere, with no variants or states: the Studio band at its plainest.
-const [bare] = await apply([{ type: 'component.upsert', name: 'Plain note', properties: {}, nodes: [{ kind: 'element', id: 'root', children: ['body'] }, { kind: 'text', id: 'body', name: 'Body', text: 'A short note.' }] }], 'Make Plain note');
+const [bare] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Plain note',
+      properties: {},
+      nodes: [
+        { kind: 'element', id: 'root', children: ['body'] },
+        { kind: 'text', id: 'body', name: 'Body', text: 'A short note.' }
+      ]
+    }
+  ],
+  'Make Plain note'
+);
 await pause(1500);
 
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
-const previewRoot = (id) => frame.locator(`[data-so-ctx="preview:${id}|preview"] [data-so-node="root"], [data-so-ctx="preview:${id}|preview"][data-so-node="root"]`).first();
+const previewRoot = (id) =>
+  frame
+    .locator(`[data-so-ctx="preview:${id}|preview"] [data-so-node="root"], [data-so-ctx="preview:${id}|preview"][data-so-node="root"]`)
+    .first();
 
 // ---- Edit everywhere, entered from the placement's Inspector ----
 await openRail('Layers');
@@ -150,7 +250,10 @@ const compSection = win.locator('#dock-panel-inspect .section-head', { hasText: 
 await compSection.waitFor();
 if ((await compSection.getAttribute('aria-expanded')) === 'false') await compSection.click();
 await win.getByRole('button', { name: 'Edit everywhere…' }).click();
-await win.locator('.modal').getByRole('button', { name: /^Edit (everywhere|design)$/ }).click();
+await win
+  .locator('.modal')
+  .getByRole('button', { name: /^Edit (everywhere|design)$/ })
+  .click();
 await band.filter({ hasText: 'Editing Pricing panel everywhere' }).waitFor({ timeout: 30000 });
 await pause(1200);
 // Entering selects the whole design; Escape steps back to its overview, with nothing selected.
@@ -169,7 +272,8 @@ const headingRow = win.locator(`[role="tree"][aria-label="Layers"] [data-owner="
 if (await headingRow.isVisible().catch(() => false)) await headingRow.click();
 else await frame.locator('[data-so-node="heading"]').first().dispatchEvent('click');
 await pause(900);
-if (!(await win.locator('[role="tree"][aria-label="Layers"] .list-item.selected').first().isVisible())) throw new Error('no selected layer in Edit everywhere');
+if (!(await win.locator('[role="tree"][aria-label="Layers"] .list-item.selected').first().isVisible()))
+  throw new Error('no selected layer in Edit everywhere');
 await shot('everywhere-selected-window', ['Editing Pricing panel everywhere']);
 
 // Keyboard focus on Done editing, the way out.

@@ -34,9 +34,11 @@ const COAL = 'gid://shopify/ProductVariant/1003';
 const PRICES: Record<string, number> = { [SAND]: 2500, [ASH]: 1050, [COAL]: 325 };
 const NAMES: Record<string, string> = { [SAND]: 'Sand', [ASH]: 'Ash', [COAL]: 'Coal' };
 
-const APP_STATE = "export const page = { route: { id: '/' }, data: {}, state: {}, url: new URL(location.href) }; export const navigating = { type: null };\n";
+const APP_STATE =
+  "export const page = { route: { id: '/' }, data: {}, state: {}, url: new URL(location.href) }; export const navigating = { type: null };\n";
 // What is asked for again (invalidate) is kept on the page, for a test to see.
-const NAVIGATION = 'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {}; export const goto = async () => {}; export const snapshot = () => {}; export const invalidate = async (what) => { (window.invalidated ??= []).push(String(what)); };';
+const NAVIGATION =
+  'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {}; export const goto = async () => {}; export const snapshot = () => {}; export const invalidate = async (what) => { (window.invalidated ??= []).push(String(what)); };';
 const PATHS = 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";';
 const ENV = 'export const dev = false; export const browser = true;';
 
@@ -85,7 +87,16 @@ function site(): ProjectState {
 
 /** The site, bundled for the browser with the harness as its entry. */
 async function bundle(files: Map<string, string>): Promise<Map<string, string>> {
-  const all = new Map([...files, ['app/paths.js', PATHS], ['app/navigation.js', NAVIGATION], ['app/state.js', APP_STATE], ['app/env.js', ENV], ['Harness.svelte', HARNESS], ['Collection.svelte', COLLECTION], ['Product.svelte', PRODUCT]]);
+  const all = new Map([
+    ...files,
+    ['app/paths.js', PATHS],
+    ['app/navigation.js', NAVIGATION],
+    ['app/state.js', APP_STATE],
+    ['app/env.js', ENV],
+    ['Harness.svelte', HARNESS],
+    ['Collection.svelte', COLLECTION],
+    ['Product.svelte', PRODUCT]
+  ]);
   const entry = `import { mount } from 'svelte';\nimport Harness from ${JSON.stringify(GEN + 'Harness.svelte')};\nmount(Harness, { target: document.getElementById('app') });\nwindow.mounted = true;`;
   const out = (await build({
     configFile: false,
@@ -111,13 +122,19 @@ async function bundle(files: Map<string, string>): Promise<Map<string, string>> 
           if (path.endsWith('.css')) return { code: '', moduleType: 'js' };
           const source = all.get(path);
           if (source === undefined) throw new Error(`Not generated: ${path}`);
-          if (path.endsWith('.svelte')) return { code: compile(source, { filename: path, generate: 'client', runes: true, dev: true }).js.code, moduleType: 'js' };
-          if (path.endsWith('.svelte.js')) return { code: compileModule(source, { filename: path, generate: 'client', dev: true }).js.code, moduleType: 'js' };
+          if (path.endsWith('.svelte'))
+            return { code: compile(source, { filename: path, generate: 'client', runes: true, dev: true }).js.code, moduleType: 'js' };
+          if (path.endsWith('.svelte.js'))
+            return { code: compileModule(source, { filename: path, generate: 'client', dev: true }).js.code, moduleType: 'js' };
           return { code: source, moduleType: path.endsWith('.ts') ? 'ts' : 'js' };
         }
       }
     ],
-    build: { write: false, minify: false, rolldownOptions: { input: { app: '\0entry' }, output: { format: 'esm', entryFileNames: '[name].js', chunkFileNames: '[name].js' } } }
+    build: {
+      write: false,
+      minify: false,
+      rolldownOptions: { input: { app: '\0entry' }, output: { format: 'esm', entryFileNames: '[name].js', chunkFileNames: '[name].js' } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunks = new Map<string, string>();
   for (const o of (Array.isArray(out) ? out[0] : out).output) if (o.type === 'chunk') chunks.set(o.fileName, o.code);
@@ -150,7 +167,12 @@ function memoryStorefront(opts: { soldOutInCanada?: string[] } = {}) {
           id: CART_ID,
           checkoutUrl: CHECKOUT,
           totalQuantity: lines.reduce((n, l) => n + l.quantity, 0),
-          cost: { subtotalAmount: money(total()), totalAmount: money(total()), subtotalAmountEstimated: false, totalAmountEstimated: false },
+          cost: {
+            subtotalAmount: money(total()),
+            totalAmount: money(total()),
+            subtotalAmountEstimated: false,
+            totalAmountEstimated: false
+          },
           discountCodes: [],
           buyerIdentity: { countryCode: country },
           lines: {
@@ -158,8 +180,21 @@ function memoryStorefront(opts: { soldOutInCanada?: string[] } = {}) {
             nodes: lines.map((l) => ({
               id: l.id,
               quantity: l.quantity,
-              merchandise: { id: l.merchandiseId, title: NAMES[l.merchandiseId], availableForSale: !(canada() && l.merchandiseId === ASH), selectedOptions: [{ name: 'Colour', value: NAMES[l.merchandiseId] }], price: money(price(l.merchandiseId)), image: null, product: { id: 'gid://shopify/Product/1', handle: 'candle', title: 'Candle' } },
-              cost: { totalAmount: money(price(l.merchandiseId) * l.quantity), subtotalAmount: money(price(l.merchandiseId) * l.quantity), amountPerQuantity: money(price(l.merchandiseId)), compareAtAmountPerQuantity: null }
+              merchandise: {
+                id: l.merchandiseId,
+                title: NAMES[l.merchandiseId],
+                availableForSale: !(canada() && l.merchandiseId === ASH),
+                selectedOptions: [{ name: 'Colour', value: NAMES[l.merchandiseId] }],
+                price: money(price(l.merchandiseId)),
+                image: null,
+                product: { id: 'gid://shopify/Product/1', handle: 'candle', title: 'Candle' }
+              },
+              cost: {
+                totalAmount: money(price(l.merchandiseId) * l.quantity),
+                subtotalAmount: money(price(l.merchandiseId) * l.quantity),
+                amountPerQuantity: money(price(l.merchandiseId)),
+                compareAtAmountPerQuantity: null
+              }
             }))
           }
         }
@@ -178,7 +213,11 @@ function memoryStorefront(opts: { soldOutInCanada?: string[] } = {}) {
   const soldOut = () => {
     const none = canada() ? lines.filter((l) => opts.soldOutInCanada?.includes(l.merchandiseId)) : [];
     for (const l of none) l.quantity = 0;
-    return none.map((l) => ({ code: 'MERCHANDISE_OUT_OF_STOCK', message: `The product 'Candle - ${NAMES[l.merchandiseId]}' is already sold out.`, target: l.id }));
+    return none.map((l) => ({
+      code: 'MERCHANDISE_OUT_OF_STOCK',
+      message: `The product 'Candle - ${NAMES[l.merchandiseId]}' is already sold out.`,
+      target: l.id
+    }));
   };
   const result = (field: string) => {
     const warnings = soldOut();
@@ -209,9 +248,30 @@ function memoryStorefront(opts: { soldOutInCanada?: string[] } = {}) {
       case 'GetLocalization': {
         // The store sells in the US, in English, and in Canada, in English and French.
         const language = (isoCode: string, name: string) => ({ isoCode, name, endonymName: name });
-        const us = { isoCode: 'US', name: 'United States', currency: { isoCode: 'USD', name: 'US Dollar', symbol: '$' }, availableLanguages: [language('EN', 'English')], defaultLanguage: language('EN', 'English') };
-        const ca = { isoCode: 'CA', name: 'Canada', currency: { isoCode: 'CAD', name: 'Canadian Dollar', symbol: '$' }, availableLanguages: [language('EN', 'English'), language('FR', 'Français')], defaultLanguage: language('EN', 'English') };
-        data = { data: { localization: { country: v.country === 'CA' ? ca : us, language: language(v.language ?? 'EN', v.language === 'FR' ? 'Français' : 'English'), availableCountries: [us, ca], availableLanguages: [language('EN', 'English'), language('FR', 'Français')] } } };
+        const us = {
+          isoCode: 'US',
+          name: 'United States',
+          currency: { isoCode: 'USD', name: 'US Dollar', symbol: '$' },
+          availableLanguages: [language('EN', 'English')],
+          defaultLanguage: language('EN', 'English')
+        };
+        const ca = {
+          isoCode: 'CA',
+          name: 'Canada',
+          currency: { isoCode: 'CAD', name: 'Canadian Dollar', symbol: '$' },
+          availableLanguages: [language('EN', 'English'), language('FR', 'Français')],
+          defaultLanguage: language('EN', 'English')
+        };
+        data = {
+          data: {
+            localization: {
+              country: v.country === 'CA' ? ca : us,
+              language: language(v.language ?? 'EN', v.language === 'FR' ? 'Français' : 'English'),
+              availableCountries: [us, ca],
+              availableLanguages: [language('EN', 'English'), language('FR', 'Français')]
+            }
+          }
+        };
         break;
       }
       case 'AddCartLines':
@@ -235,13 +295,20 @@ function memoryStorefront(opts: { soldOutInCanada?: string[] } = {}) {
         break;
       case 'GetCheckout':
         // The store's primary domain is a checkout subdomain, as Shopify advises for a store with a website of its own.
-        data = { data: { cart: made ? { checkoutUrl: CHECKOUT } : null, shop: { primaryDomain: { host: 'checkout.harbour-lane.example' } } } };
+        data = {
+          data: { cart: made ? { checkoutUrl: CHECKOUT } : null, shop: { primaryDomain: { host: 'checkout.harbour-lane.example' } } }
+        };
         break;
       default:
         data = { errors: [{ message: `not here: ${op}` }] };
     }
     if (mutation) inFlight--;
-    await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(data) });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify(data)
+    });
   }
 
   return {
@@ -283,14 +350,20 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
       return { page, problems };
     }
-    const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="app"></div><script type="module" src="/app.js"></script></body></html>';
+    const html =
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body><div id="app"></div><script type="module" src="/app.js"></script></body></html>';
     await context.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.href === STOREFRONT) {
-        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
+        if (route.request().method() === 'OPTIONS')
+          return route.fulfill({
+            status: 204,
+            headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' }
+          });
         return store.answer(route);
       }
-      if (url.href === CHECKOUT) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Checkout</title><h1>Shopify checkout</h1>' });
+      if (url.href === CHECKOUT)
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Checkout</title><h1>Shopify checkout</h1>' });
       if (url.origin !== ORIGIN) return route.abort();
       if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
       const name = url.pathname.slice(1);
@@ -305,7 +378,9 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
   /** Waits until no change to the cart is waiting (the cart is not busy), and the Cart button's name says the count Shopify answered with. */
   async function settled(page: Page, count: number) {
     await expect.poll(() => page.locator('.so-cart[aria-busy="true"]').count(), { timeout: 10_000 }).toBe(0);
-    await expect.poll(() => page.locator('.so-cart-button').getAttribute('aria-label'), { timeout: 10_000 }).toBe(count ? `Cart, ${count} ${count === 1 ? 'item' : 'items'}` : 'Cart');
+    await expect
+      .poll(() => page.locator('.so-cart-button').getAttribute('aria-label'), { timeout: 10_000 })
+      .toBe(count ? `Cart, ${count} ${count === 1 ? 'item' : 'items'}` : 'Cart');
   }
 
   it('keeps one cart through rapid adds, a move to the product page, a variant switch and quantity changes, ending with Shopify’s totals', async () => {
@@ -399,7 +474,12 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
   }
 
   /** The key the cart's ID is stored under: the one the mark of the last change is beside. */
-  const cartKey = (page: Page) => page.evaluate(() => Object.keys(localStorage).find((k) => k.endsWith(':changed'))!.slice(0, -':changed'.length));
+  const cartKey = (page: Page) =>
+    page.evaluate(() =>
+      Object.keys(localStorage)
+        .find((k) => k.endsWith(':changed'))!
+        .slice(0, -':changed'.length)
+    );
 
   it('stores a cart the browser would not, once there is room and no other cart was stored meanwhile', async () => {
     const store = memoryStorefront();
@@ -498,12 +578,16 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await expect.poll(() => page.evaluate('document.cookie')).toMatch(/(^|; )so-market-[a-z0-9]+=CA-FR(;|$)/);
       await expect.poll(() => page.evaluate('window.invalidated ?? []')).toEqual(['siteorigin:market']);
       // The cart's lines are read again in French, the new language.
-      await expect.poll(() => store.sent.filter((x) => x.op === 'GetCart').some((x) => x.variables.country === 'CA' && x.variables.language === 'FR')).toBe(true);
+      await expect
+        .poll(() => store.sent.filter((x) => x.op === 'GetCart').some((x) => x.variables.country === 'CA' && x.variables.language === 'FR'))
+        .toBe(true);
       // The buyer is told at once, the cart opening by itself since the move took something out: its prices are Canadian
       // dollars now, and Ash is not sold there.
       const drawer = page.locator('dialog.so-cart-drawer');
       await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
-      await expect.poll(() => drawer.locator('.so-cart__notice').textContent()).toBe('Your cart is now priced in CAD. Candle (Ash) can’t be bought in your new country.');
+      await expect
+        .poll(() => drawer.locator('.so-cart__notice').textContent())
+        .toBe('Your cart is now priced in CAD. Candle (Ash) can’t be bought in your new country.');
       await expect.poll(() => drawer.locator('.so-cart__total dd').textContent()).toBe('CA$55.00');
       await page.keyboard.press('Escape');
       // A later change is asked in the new market.
@@ -539,7 +623,11 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       const drawer = page.locator('dialog.so-cart-drawer');
       await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
       // Said in the site's words, once: Shopify's own sentences about the lines are not repeated.
-      await expect.poll(() => drawer.locator('.so-cart__notice').textContent()).toBe('Your cart is now priced in CAD. Candle (Sand) can’t be bought in your new country. Candle (Ash) can’t be bought in your new country.');
+      await expect
+        .poll(() => drawer.locator('.so-cart__notice').textContent())
+        .toBe(
+          'Your cart is now priced in CAD. Candle (Sand) can’t be bought in your new country. Candle (Ash) can’t be bought in your new country.'
+        );
       const apart = drawer.locator('.so-cart__unavailable');
       await expect.poll(() => apart.locator('.so-cart__note').textContent()).toBe('These items can’t be bought right now.');
       expect(await apart.locator('.so-cart__status').allTextContents()).toEqual(['Not sold in Canada', 'Not sold in Canada']);

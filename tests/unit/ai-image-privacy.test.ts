@@ -4,14 +4,18 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 
-const WORDING = 'Image files and screenshots are not uploaded. Library images are referred to by ID, with text such as name, alt text and description.';
+const WORDING =
+  'Image files and screenshots are not uploaded. Library images are referred to by ID, with text such as name, alt text and description.';
 /** What is sent of a text file attached as source copy (#1925): its text, with the message. */
 const TEXT_FILES = 'Text files you attach are sent with their names and contents.';
 
 const store = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
 vi.mock('../../src/renderer/src/store', async (original) => ({
   ...(await original<object>()),
-  useStore: Object.assign((select: (s: unknown) => unknown) => select(store.state), { getState: () => store.state, subscribe: () => () => {} })
+  useStore: Object.assign((select: (s: unknown) => unknown) => select(store.state), {
+    getState: () => store.state,
+    subscribe: () => () => {}
+  })
 }));
 // Static markup cannot render portals: Chat's announcer is one, and so is the dialog's frame.
 vi.mock('react-dom', async (original) => ({ ...(await original<object>()), createPortal: () => null }));
@@ -29,7 +33,12 @@ const { Chat } = await import('../../src/renderer/src/panels/Chat');
 const { SettingsModal } = await import('../../src/renderer/src/panels/SettingsModal');
 
 const settings = (provider: string, baseURL: string, allowRemote: boolean) => ({
-  ai: { provider, models: { openai: 'gpt-6.2-sol', anthropic: '', local: 'm' }, local: { baseURL, allowRemote, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true },
+  ai: {
+    provider,
+    models: { openai: 'gpt-6.2-sol', anthropic: '', local: 'm' },
+    local: { baseURL, allowRemote, toolMode: 'native', contextWindow: null, modelsByServer: {} },
+    sendOnEnter: true
+  },
   developerMode: false
 });
 
@@ -40,8 +49,20 @@ describe('AI image privacy notice', () => {
     ['a model on another computer', 'local', 'https://models.example.com/v1', true]
   ])('says what is sent of an image in Settings, for %s', (_, provider, baseURL, allowRemote) => {
     // The note is part of a provider's setup, which opens in place when Settings is asked for that provider (#3393).
-    const status = { id: provider, label: provider === 'local' ? 'Local model' : 'OpenAI', configured: false, source: null, storage: 'local-file', models: [] };
-    store.state = { ...store.state, settings: settings(provider, baseURL, allowRemote), providers: [status], modal: { kind: 'settings', tab: 'ai', provider } };
+    const status = {
+      id: provider,
+      label: provider === 'local' ? 'Local model' : 'OpenAI',
+      configured: false,
+      source: null,
+      storage: 'local-file',
+      models: []
+    };
+    store.state = {
+      ...store.state,
+      settings: settings(provider, baseURL, allowRemote),
+      providers: [status],
+      modal: { kind: 'settings', tab: 'ai', provider }
+    };
     const html = renderToStaticMarkup(createElement(SettingsModal));
     expect(html).toContain('id="settings-provider-note"');
     expect(html).toContain(WORDING);
@@ -51,7 +72,21 @@ describe('AI image privacy notice', () => {
   it('says the same in Chat', () => {
     const state = createStarterState('business', 'Site', false);
     const snapshot = { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } };
-    store.state = { snapshot, pageId: state.site.homePageId, selection: null, settings: settings('openai', 'http://127.0.0.1:9/v1', false), providers: [], conversation: null, chatDrafts: {}, chatImages: {}, chatMode: 'edit', runStatus: 'idle', activeRunId: null, viewport: 1280, chatContextEnabled: { page: true, selection: true, scope: null } };
+    store.state = {
+      snapshot,
+      pageId: state.site.homePageId,
+      selection: null,
+      settings: settings('openai', 'http://127.0.0.1:9/v1', false),
+      providers: [],
+      conversation: null,
+      chatDrafts: {},
+      chatImages: {},
+      chatMode: 'edit',
+      runStatus: 'idle',
+      activeRunId: null,
+      viewport: 1280,
+      chatContextEnabled: { page: true, selection: true, scope: null }
+    };
     const html = renderToStaticMarkup(createElement(Chat));
     // Where the page goes is the line itself; what is sent of files and images is folded under it, in Settings' words,
     // one fact a line: each line's lead in bold, then what happens to it.

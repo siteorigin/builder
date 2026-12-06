@@ -3,7 +3,18 @@
  * properties, and the design's fields bound to them), which inner elements each placement may style (its parts), and
  * the looks a placement chooses between (its variants). Every helper plans operations; the engine checks them.
  */
-import type { ComponentDefinition, GraphNode, PartDef, ProjectState, PropSchema, ScalarPropSchema, StyleValue, TableProp, TokenGroup, VariantAxis } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  PartDef,
+  ProjectState,
+  PropSchema,
+  ScalarPropSchema,
+  StyleValue,
+  TableProp,
+  TokenGroup,
+  VariantAxis
+} from '@shared/types';
 import { isBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { acceptedTypes, bindingProblem, bindingSites, isProtoKey, styleBindingSites, type BindField } from '@engine/schema';
@@ -85,7 +96,10 @@ export function takenPropNames(state: ProjectState, def: ComponentDefinition): S
 /** What a new property for one field of a node is called at first: "Heading", "Button label", "Card link". */
 export function suggestedPropLabel(def: ComponentDefinition, node: GraphNode, field: ContentField): string {
   const name = nodeName(node);
-  const base = field === 'text' || (field === 'image' && node.kind === 'image') || (field === 'icon' && node.kind === 'icon') ? name : `${name} ${field}`;
+  const base =
+    field === 'text' || (field === 'image' && node.kind === 'image') || (field === 'icon' && node.kind === 'icon')
+      ? name
+      : `${name} ${field}`;
   const labels = new Set(Object.values(def.properties).map((p) => p.label.trim().toLowerCase()));
   if (!labels.has(base.toLowerCase())) return base;
   for (let n = 2; ; n++) if (!labels.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
@@ -121,7 +135,13 @@ export function newPropSchema(node: GraphNode, field: ContentField, value: unkno
  * shows: the property, then the binding, in one change (one Undo). Null when the field is not fixed in the design (a
  * property or a list item fills it in already) or the component has no room for another property.
  */
-export function bindNewProperty(state: ProjectState, def: ComponentDefinition, node: GraphNode, field: ContentField, label: string): { prop: string; operations: EditOperation[] } | null {
+export function bindNewProperty(
+  state: ProjectState,
+  def: ComponentDefinition,
+  node: GraphNode,
+  field: ContentField,
+  label: string
+): { prop: string; operations: EditOperation[] } | null {
   if (Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
   if (isBinding((node as unknown as Record<string, unknown>)[field])) return null;
   const text = label.trim() || suggestedPropLabel(def, node, field);
@@ -152,15 +172,22 @@ export function exposableTable(state: ProjectState, def: ComponentDefinition, no
 }
 
 /** The table a placement shows for one of its table properties: its own, or the placed component's default. */
-const shownTable = (node: GraphNode & { kind: 'instance' }, prop: string, schema: TableProp): unknown => (Object.hasOwn(node.props, prop) ? node.props[prop] : schema.default);
+const shownTable = (node: GraphNode & { kind: 'instance' }, prop: string, schema: TableProp): unknown =>
+  Object.hasOwn(node.props, prop) ? node.props[prop] : schema.default;
 
 /** A table's column names and cell words, in order, as sample review compares them (pipeline/sample-content.ts). */
 function tableWords(v: unknown): string {
-  const t = (v && typeof v === 'object' ? v : {}) as { columns?: Array<{ id?: unknown; label?: unknown }>; rows?: Array<{ cells?: Record<string, unknown> }> };
+  const t = (v && typeof v === 'object' ? v : {}) as {
+    columns?: Array<{ id?: unknown; label?: unknown }>;
+    rows?: Array<{ cells?: Record<string, unknown> }>;
+  };
   const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c) => !!c && typeof c.id === 'string');
   const rows = (Array.isArray(t.rows) ? t.rows : []).filter((r) => !!r && !!r.cells && typeof r.cells === 'object');
   const head = columns.map((c) => (typeof c.label === 'string' || typeof c.label === 'number' ? String(c.label) : ''));
-  return JSON.stringify([head, rows.map((r) => columns.map((c) => cellWords(Object.hasOwn(r.cells!, c.id as string) ? r.cells![c.id as string] : undefined)))]);
+  return JSON.stringify([
+    head,
+    rows.map((r) => columns.map((c) => cellWords(Object.hasOwn(r.cells!, c.id as string) ? r.cells![c.id as string] : undefined)))
+  ]);
 }
 
 /** What a new property for a placed component's table is called at first: the placement's name, or the table's. */
@@ -179,7 +206,13 @@ export function suggestedTableLabel(def: ComponentDefinition, node: GraphNode, s
  * sample table, word for word. Null when the table cannot be exposed (exposableTable),
  * or the design has no room for another property.
  */
-export function exposeTableProperty(state: ProjectState, def: ComponentDefinition, node: GraphNode, prop: string, label: string): { prop: string; operations: EditOperation[] } | null {
+export function exposeTableProperty(
+  state: ProjectState,
+  def: ComponentDefinition,
+  node: GraphNode,
+  prop: string,
+  label: string
+): { prop: string; operations: EditOperation[] } | null {
   const schema = exposableTable(state, def, node, prop);
   if (!schema || node.kind !== 'instance' || Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
   const text = label.trim() || suggestedTableLabel(def, node, schema);
@@ -190,7 +223,19 @@ export function exposeTableProperty(state: ProjectState, def: ComponentDefinitio
   return {
     prop: name,
     operations: [
-      { type: 'component.setPropSchema', definitionId: def.id, prop: name, schema: { type: 'table', label: text, default: value, ...(schema.required ? { required: true } : {}), ...(schema.published ? { published: true } : {}), ...(sample ? { sampleDefault: true } : {}) } },
+      {
+        type: 'component.setPropSchema',
+        definitionId: def.id,
+        prop: name,
+        schema: {
+          type: 'table',
+          label: text,
+          default: value,
+          ...(schema.required ? { required: true } : {}),
+          ...(schema.published ? { published: true } : {}),
+          ...(sample ? { sampleDefault: true } : {})
+        }
+      },
       { type: 'node.setBinding', owner: owner(def), nodeId: node.id, field: 'prop', prop, binding: { $prop: name } }
     ]
   };
@@ -202,9 +247,17 @@ export function exposeTableProperty(state: ProjectState, def: ComponentDefinitio
  * gutter cannot: a property could pick any page width). Null otherwise.
  */
 export function carriedStyleToken(styleProp: string, start: StyleValue | undefined): { token: string; group: TokenGroup } | null {
-  if (!Object.hasOwn(STYLE_PROP_MAP, styleProp) || !start || typeof start !== 'object' || typeof start.token !== 'string' || Object.keys(start).some((k) => k !== 'token')) return null;
+  if (
+    !Object.hasOwn(STYLE_PROP_MAP, styleProp) ||
+    !start ||
+    typeof start !== 'object' ||
+    typeof start.token !== 'string' ||
+    Object.keys(start).some((k) => k !== 'token')
+  )
+    return null;
   const style = STYLE_PROP_MAP[styleProp];
-  const groups: TokenGroup[] = style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
+  const groups: TokenGroup[] =
+    style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
   const token = start.token;
   const group = groups.find((g) => token.startsWith(`${g}.`) && !stylePropBindingError(styleProp, 'new', { type: 'token', tokenGroup: g }));
   return group ? { token, group } : null;
@@ -215,7 +268,13 @@ export function carriedStyleToken(styleProp: string, start: StyleValue | undefin
  * element shows now (see carriedStyleToken). Its label is "Heading text color", which Studio can rename. Null when the
  * style shows no site style to carry over, or the component has no room for another property.
  */
-export function newStyleProperty(state: ProjectState, def: ComponentDefinition, node: GraphNode, styleProp: string, start: StyleValue | undefined): { prop: string; operation: EditOperation } | null {
+export function newStyleProperty(
+  state: ProjectState,
+  def: ComponentDefinition,
+  node: GraphNode,
+  styleProp: string,
+  start: StyleValue | undefined
+): { prop: string; operation: EditOperation } | null {
   const carried = carriedStyleToken(styleProp, start);
   if (!carried || Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
   const words = `${nodeName(node)} ${STYLE_PROP_MAP[styleProp].label.toLowerCase()}`;
@@ -223,7 +282,15 @@ export function newStyleProperty(state: ProjectState, def: ComponentDefinition, 
   let label = words;
   for (let n = 2; labels.has(label.toLowerCase()); n++) label = `${words} ${n}`;
   const prop = freeName(toCodeName(label) ?? toCodeName(styleProp) ?? 'style', takenPropNames(state, def), validPropName);
-  return { prop, operation: { type: 'component.setPropSchema', definitionId: def.id, prop, schema: { type: 'token', label, tokenGroup: carried.group, default: carried.token } } };
+  return {
+    prop,
+    operation: {
+      type: 'component.setPropSchema',
+      definitionId: def.id,
+      prop,
+      schema: { type: 'token', label, tokenGroup: carried.group, default: carried.token }
+    }
+  };
 }
 
 /** A property (or one field of an object property) that a node's field can show. */
@@ -242,14 +309,21 @@ export function bindChoices(state: ProjectState, def: ComponentDefinition, node:
   for (const [name, schema] of Object.entries(def.properties)) {
     if (schema.type === 'object') {
       for (const [f, fs] of Object.entries(schema.fields))
-        if (fits(fs) && !(now?.$prop === name && now.field === f)) out.push({ binding: { $prop: name, field: f }, label: `${schema.label} → ${fs.label}` });
-    } else if (fits(schema) && !(now?.$prop === name && now.field === undefined)) out.push({ binding: { $prop: name }, label: schema.label });
+        if (fits(fs) && !(now?.$prop === name && now.field === f))
+          out.push({ binding: { $prop: name, field: f }, label: `${schema.label} → ${fs.label}` });
+    } else if (fits(schema) && !(now?.$prop === name && now.field === undefined))
+      out.push({ binding: { $prop: name }, label: schema.label });
   }
   return out;
 }
 
 /** Show an existing property (or one field of an object property) in a field of the design. */
-export function bindExistingOp(def: ComponentDefinition, nodeId: string, field: ContentField, binding: BindChoice['binding']): EditOperation {
+export function bindExistingOp(
+  def: ComponentDefinition,
+  nodeId: string,
+  field: ContentField,
+  binding: BindChoice['binding']
+): EditOperation {
   return { type: 'node.setBinding', owner: owner(def), nodeId, field, binding };
 }
 
@@ -296,7 +370,8 @@ export function propertyUses(def: ComponentDefinition, prop: string): string[] {
 }
 
 /** A heading level: a choice of h1 to h6. It changes the page outline, not the look. */
-export const isHeadingLevel = (schema: PropSchema | ScalarPropSchema) => schema.type === 'enum' && schema.options.length > 1 && schema.options.every((o) => /^h[1-6]$/.test(o.value));
+export const isHeadingLevel = (schema: PropSchema | ScalarPropSchema) =>
+  schema.type === 'enum' && schema.options.length > 1 && schema.options.every((o) => /^h[1-6]$/.test(o.value));
 
 /**
  * The component's properties in the order each placement's Content lists them: in the component's order, with heading
@@ -326,7 +401,12 @@ export function renamePropOp(def: ComponentDefinition, prop: string, label: stri
   const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
   const text = label.trim();
   if (!schema || !text || text === schema.label) return null;
-  return { type: 'component.setPropSchema', definitionId: def.id, prop, schema: { ...(schema as unknown as Record<string, unknown>), label: text } };
+  return {
+    type: 'component.setPropSchema',
+    definitionId: def.id,
+    prop,
+    schema: { ...(schema as unknown as Record<string, unknown>), label: text }
+  };
 }
 
 /**
@@ -405,7 +485,12 @@ export function setRequiredOp(def: ComponentDefinition, prop: string, field: str
   if (!schema || isRequired(schema, field) === on) return null;
   if (field !== undefined && !requirableFields(schema).some(([k]) => k === field)) return null;
   if (on && !canRequire(schema, field)) return null;
-  return { type: 'component.setPropSchema', definitionId: def.id, prop, schema: withRequired(schema, field, on) as unknown as Record<string, unknown> };
+  return {
+    type: 'component.setPropSchema',
+    definitionId: def.id,
+    prop,
+    schema: withRequired(schema, field, on) as unknown as Record<string, unknown>
+  };
 }
 
 /**
@@ -451,7 +536,8 @@ export function exposePartOp(state: ProjectState, def: ComponentDefinition, node
   const text = label.trim() || nodeName(node);
   const base = toCodeName(text) ?? toCodeName(nodeWord(node)) ?? 'part';
   const taken = new Set([...Object.keys(def.parts), 'root']);
-  for (const { node: p } of instancesOf(state, def.id)) for (const k of [...Object.keys(p.overrides ?? {}), ...Object.keys(p.itemOverrides ?? {})]) taken.add(k);
+  for (const { node: p } of instancesOf(state, def.id))
+    for (const k of [...Object.keys(p.overrides ?? {}), ...Object.keys(p.itemOverrides ?? {})]) taken.add(k);
   const partId = freeName(base, taken, validPropName);
   return { type: 'component.setPart', definitionId: def.id, partId, nodeId: node.id, label: text };
 }
@@ -505,7 +591,11 @@ function storedChoices(state: ProjectState, def: ComponentDefinition): Map<strin
  */
 export function addVariantGroupOp(state: ProjectState, def: ComponentDefinition, groupLabel: string, optionLabel: string): EditOperation {
   const group = groupLabel.trim() || 'Style';
-  const axis = freeName(toCodeName(group) ?? 'style', new Set([...Object.keys(def.variantAxes ?? {}), ...storedChoices(state, def).keys()]), validPropName);
+  const axis = freeName(
+    toCodeName(group) ?? 'style',
+    new Set([...Object.keys(def.variantAxes ?? {}), ...storedChoices(state, def).keys()]),
+    validPropName
+  );
   const label = optionLabel.trim() || 'Option';
   return { type: 'component.setVariant', definitionId: def.id, axis, axisLabel: group, variant: freeOption(label, new Set()), label };
 }
@@ -532,7 +622,14 @@ export function renameVariantGroupOp(def: ComponentDefinition, axis: string, lab
   const a = axesOf(def).find(([id]) => id === axis)?.[1];
   const text = label.trim();
   if (!a || !text || text === a.label) return null;
-  return { type: 'component.setVariant', definitionId: def.id, axis, axisLabel: text, variant: a.default, label: a.options[a.default].label };
+  return {
+    type: 'component.setVariant',
+    definitionId: def.id,
+    axis,
+    axisLabel: text,
+    variant: a.default,
+    label: a.options[a.default].label
+  };
 }
 
 /** The option placements that have not chosen one show. */

@@ -45,14 +45,47 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
   const consent = !!q.question.formRouting.consent;
   const many = forms > 1;
   const details: RoutingDialogRequest['details'] = [
-    ...(forms ? [{ kind: 'risk' as const, text: 'Whoever owns an address below receives what visitors write. Allow only addresses you recognize.' }] : []),
-    ...(head ? [{ kind: 'risk' as const, text: 'Head code runs in every visitor’s browser on the published website, and never in the editor’s preview. Allow it only if you recognize every script and address in it.' }] : []),
-    ...(search ? [{ kind: 'risk' as const, text: 'Every search a visitor makes on the published website goes to the After address, and whoever runs it sees what they search for. Allow it only if you recognize that address.' }] : []),
-    ...(consent ? [{ kind: 'risk' as const, text: 'Visitors are no longer asked first: what is listed loads without their consent, on any page that uses it, and the services in it can see their visits. Allow it only if your site doesn’t need their consent for any of it.' }] : []),
+    ...(forms
+      ? [{ kind: 'risk' as const, text: 'Whoever owns an address below receives what visitors write. Allow only addresses you recognize.' }]
+      : []),
+    ...(head
+      ? [
+          {
+            kind: 'risk' as const,
+            text: 'Head code runs in every visitor’s browser on the published website, and never in the editor’s preview. Allow it only if you recognize every script and address in it.'
+          }
+        ]
+      : []),
+    ...(search
+      ? [
+          {
+            kind: 'risk' as const,
+            text: 'Every search a visitor makes on the published website goes to the After address, and whoever runs it sees what they search for. Allow it only if you recognize that address.'
+          }
+        ]
+      : []),
+    ...(consent
+      ? [
+          {
+            kind: 'risk' as const,
+            text: 'Visitors are no longer asked first: what is listed loads without their consent, on any page that uses it, and the services in it can see their visits. Allow it only if your site doesn’t need their consent for any of it.'
+          }
+        ]
+      : []),
     { kind: 'keep', text: `${keep}: nothing in this change is applied, and the AI carries on without it.` }
   ];
-  const kinds = [forms ? 'forms' : '', head ? 'head code' : '', search ? 'site search' : '', consent ? 'visitor consent' : ''].filter(Boolean);
-  const alone = forms ? (many ? 'Change where your forms send?' : 'Change where your form sends?') : head ? 'Change published head code?' : search ? 'Change where site search sends?' : 'Stop asking visitors for consent?';
+  const kinds = [forms ? 'forms' : '', head ? 'head code' : '', search ? 'site search' : '', consent ? 'visitor consent' : ''].filter(
+    Boolean
+  );
+  const alone = forms
+    ? many
+      ? 'Change where your forms send?'
+      : 'Change where your form sends?'
+    : head
+      ? 'Change published head code?'
+      : search
+        ? 'Change where site search sends?'
+        : 'Stop asking visitors for consent?';
   const title = kinds.length > 1 ? `Change your ${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}?` : alone;
   const whats = [
     forms ? `where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages` : '',
@@ -81,7 +114,8 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
 export const routingReviewShown = (onScreen: { formRouting?: unknown } | null): boolean => !!onScreen?.formRouting;
 
 /** The answer a closed dialog gives: Allow only for the allow button, Keep for anything else. */
-export const routingAnswer = (q: WaitingQuestion, ok: boolean | null): string => (ok === true ? q.question.choices[1] : q.question.choices[0]);
+export const routingAnswer = (q: WaitingQuestion, ok: boolean | null): string =>
+  ok === true ? q.question.choices[1] : q.question.choices[0];
 
 /** Questions whose answer the dialog has given and that are not known to have failed: never asked again. */
 const answered = new Set<string>();

@@ -18,7 +18,11 @@ export function DefaultTableField({ state, def, prop }: { state: ProjectState; d
   const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
   if (schema?.type !== 'table') return null;
   const onTable = (edit: TableEdit) =>
-    applyOps([tableDefaultOp(def.id, prop, edit)], `Edit ${schema.label} default in the ${def.name} design`, tableDefaultKey(def.id, prop, edit)).then((r) => r !== null);
+    applyOps(
+      [tableDefaultOp(def.id, prop, edit)],
+      `Edit ${schema.label} default in the ${def.name} design`,
+      tableDefaultKey(def.id, prop, edit)
+    ).then((r) => r !== null);
   const mark = async (on: boolean) => {
     // Planned on the schema as the project holds it now. A cell saved as the switch was clicked (its blur) can land
     // first: the mark is then planned once more on the project's own copy, with that cell in it.
@@ -29,7 +33,9 @@ export function DefaultTableField({ state, def, prop }: { state: ProjectState; d
       const now = snap.state.components[def.id];
       const op = now && tableMarkOp(now, prop, 'sampleDefault', on);
       if (!op) return;
-      const r = await commitOps([op], `${on ? 'Mark' : 'Unmark'} ${schema.label} as sample content`, undefined, snap.revision, { replanStale: tries === 0 });
+      const r = await commitOps([op], `${on ? 'Mark' : 'Unmark'} ${schema.label} as sample content`, undefined, snap.revision, {
+        replanStale: tries === 0
+      });
       if (!r || r.ok || r.error?.code !== 'STALE_REVISION') return;
       snap = await api.project.snapshot().catch(() => null);
     }
@@ -37,14 +43,23 @@ export function DefaultTableField({ state, def, prop }: { state: ProjectState; d
   return (
     <div className="default-table" data-field={prop} data-default-table={prop}>
       {/* The default's place, as its other fields have it: cells typed in are kept for a crash (#3838). */}
-      <FieldHome root={`default:${def.id}:${prop}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
+      <FieldHome
+        root={`default:${def.id}:${prop}`}
+        alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}
+      >
         <TableEditor name={prop} schema={schema} value={schema.default} pages={state.pages} onTable={onTable} />
       </FieldHome>
       <p className="insp-note muted">Each placement starts from this table. {reachText(defaultReach(state, def.id, prop))}</p>
       {!readOnly && (
         <span className="contract-required" data-sample-default>
           <label htmlFor={sampleId}>Sample content</label>
-          <Switch id={sampleId} checked={schema.sampleDefault === true} onChange={(on) => void mark(on)} label={`${schema.label} is sample content`} describedBy={`${sampleId}-hint`} />
+          <Switch
+            id={sampleId}
+            checked={schema.sampleDefault === true}
+            onChange={(on) => void mark(on)}
+            label={`${schema.label} is sample content`}
+            describedBy={`${sampleId}-hint`}
+          />
         </span>
       )}
       {!readOnly && (

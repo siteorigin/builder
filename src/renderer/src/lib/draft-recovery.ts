@@ -8,7 +8,17 @@
 import { useSyncExternalStore } from 'react';
 import { api, markDraft, useStore } from '../store';
 import { RECOVERED_DRAFT } from './pending';
-import { attachDraftCopies, beginDraftCopies, detachDraftCopies, draftCopyCards, flushDraftCopies, noDraftCopies, onDraftCopiesChange, setDraftCopyWriter, waitingDraftCopies } from './draft-copies';
+import {
+  attachDraftCopies,
+  beginDraftCopies,
+  detachDraftCopies,
+  draftCopyCards,
+  flushDraftCopies,
+  noDraftCopies,
+  onDraftCopiesChange,
+  setDraftCopyWriter,
+  waitingDraftCopies
+} from './draft-copies';
 
 setDraftCopyWriter((opening, token, seq, copies) => api.project.keepDraftCopies(opening, token, seq, copies));
 

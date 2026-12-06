@@ -28,7 +28,8 @@ export interface AssetRemovalChoice {
 /** Files whose deletion the author decides: fonts keep their own path, where the engine settles a used family's styles. */
 const asked = (a: AssetRecord | undefined): a is AssetRecord => !!a && a.kind !== 'font';
 
-const word = (a: AssetRecord) => (a.kind === 'document' ? 'document' : a.kind === 'video' ? 'video' : a.kind === 'audio' ? 'recording' : 'image');
+const word = (a: AssetRecord) =>
+  a.kind === 'document' ? 'document' : a.kind === 'video' ? 'video' : a.kind === 'audio' ? 'recording' : 'image';
 
 /** The answers the app offers, worded for the kind of file. */
 export function assetRemovalChoices(a: AssetRecord): { keep: string; replace: string; remove: string } {
@@ -44,7 +45,12 @@ export function assetRemovalChoices(a: AssetRecord): { keep: string; replace: st
  * Whether `next` has fewer uses of the file than `before`, in all or in any one place `before` names: a use moved from
  * one page to another still takes it from the first.
  */
-function lostUse(before: ProjectState, next: ProjectState, assetId: string, usages?: [Record<string, number>, Record<string, number>]): boolean {
+function lostUse(
+  before: ProjectState,
+  next: ProjectState,
+  assetId: string,
+  usages?: [Record<string, number>, Record<string, number>]
+): boolean {
   const [then, now] = usages ?? [assetUsages(before), assetUsages(next)];
   if ((now[assetId] ?? 0) < (then[assetId] ?? 0)) return true;
   const after = new Map(assetPlaces(next, assetId).map((p) => [p.key, p.count]));
@@ -52,7 +58,9 @@ function lostUse(before: ProjectState, next: ProjectState, assetId: string, usag
 }
 
 /** Only the replacement itself, with the deletion: what a Replace answer lets a batch do to the file's uses. */
-const onlyReplacing = (ops: readonly EditOperation[], assetId: string) => ops.every((o) => o.type === 'asset.replace' || o.type === 'asset.remove') && ops.some((o) => o.type === 'asset.replace' && o.assetId === assetId && o.withAssetId !== assetId);
+const onlyReplacing = (ops: readonly EditOperation[], assetId: string) =>
+  ops.every((o) => o.type === 'asset.replace' || o.type === 'asset.remove') &&
+  ops.some((o) => o.type === 'asset.replace' && o.assetId === assetId && o.withAssetId !== assetId);
 
 /** A file the batch deletes that the author is asked about, with every place it is used, or was when the run started. */
 interface Asking {
@@ -76,7 +84,13 @@ interface Asking {
  * author keeps after the run already removed some of its uses ends the run, which puts the whole project back as it was
  * (ToolHost.revertRun).
  */
-export async function confirmAssetRemovals(ops: readonly EditOperation[], state: ProjectState, host: ToolHost, expectedRevision: number, requested?: RequestedScope): Promise<ToolOutcome | null> {
+export async function confirmAssetRemovals(
+  ops: readonly EditOperation[],
+  state: ProjectState,
+  host: ToolHost,
+  expectedRevision: number,
+  requested?: RequestedScope
+): Promise<ToolOutcome | null> {
   // A batch the app would refuse anyway is refused before the author is asked: one planned against an older revision,
   // or asking for less than the whole site, which a deletion always reaches.
   if (expectedRevision !== host.revision() || (requested && requested.kind !== 'site')) return null;
@@ -93,7 +107,12 @@ export async function confirmAssetRemovals(ops: readonly EditOperation[], state:
     const name = `“${asset.name}”`;
     const choice = decided?.get(op.assetId);
     // Kept is kept, however many uses are left: the author may have changed one themselves since.
-    if (choice?.choice === 'keep') return toolError('SCOPE_MISMATCH', `Nothing was applied: the author chose to keep ${name} and every place it is used. Do not delete it or change those uses in this request.`, { recoverable: false });
+    if (choice?.choice === 'keep')
+      return toolError(
+        'SCOPE_MISMATCH',
+        `Nothing was applied: the author chose to keep ${name} and every place it is used. Do not delete it or change those uses in this request.`,
+        { recoverable: false }
+      );
     usages ??= [start ? assetUsages(start) : null, assetUsages(state)];
     const now = usages[1][op.assetId] ?? 0;
     const then = usages[0]?.[op.assetId] ?? 0;
@@ -106,13 +125,19 @@ export async function confirmAssetRemovals(ops: readonly EditOperation[], state:
     const before = start ? assetPlaces(start, op.assetId) : [];
     const after = new Map(assetPlaces(state, op.assetId).map((p) => [p.key, p]));
     // Each place once, the run's start first, with the more uses it has had.
-    const places = [...before.map((p) => ((after.get(p.key)?.count ?? 0) > p.count ? after.get(p.key)! : p)), ...[...after.values()].filter((p) => !before.some((b) => b.key === p.key))];
+    const places = [
+      ...before.map((p) => ((after.get(p.key)?.count ?? 0) > p.count ? after.get(p.key)! : p)),
+      ...[...after.values()].filter((p) => !before.some((b) => b.key === p.key))
+    ];
     const keys = new Set(places.map((p) => p.key));
     const seen = !!choice && [...keys].every((k) => choice.places.has(k));
     if (choice?.choice === 'remove' && seen) continue;
     if (choice?.choice === 'replace' && seen) {
       if (onlyReplacing(ops, op.assetId)) continue;
-      return toolError('SCOPE_MISMATCH', `Nothing was applied: the author chose to replace ${name} with another ${word(asset)} before it is deleted. Send asset.replace (assetId "${op.assetId}", withAssetId the ${word(asset)} they choose) and this asset.remove in one batch with nothing else, asking which ${word(asset)} with request_clarification first unless they already named it. Never remove its uses another way.`);
+      return toolError(
+        'SCOPE_MISMATCH',
+        `Nothing was applied: the author chose to replace ${name} with another ${word(asset)} before it is deleted. Send asset.replace (assetId "${op.assetId}", withAssetId the ${word(asset)} they choose) and this asset.remove in one batch with nothing else, asking which ${word(asset)} with request_clarification first unless they already named it. Never remove its uses another way.`
+      );
     }
     asking.push({ assetId: op.assetId, asset, name, keys, labels: places.map(assetPlaceLabel), count: Math.max(now, then), lost });
   }
@@ -124,12 +149,20 @@ export async function confirmAssetRemovals(ops: readonly EditOperation[], state:
 async function askOne(a: Asking, host: ToolHost): Promise<ToolOutcome | null> {
   const { assetId, asset, name, keys, labels, count, lost } = a;
   const decided = host.assetRemovals;
-  const where = labels.length ? labels.map((l) => `- ${l}`).join('\n') : count ? `Used ${count} time${count === 1 ? '' : 's'} on the site.` : 'Not used anywhere on the site now.';
+  const where = labels.length
+    ? labels.map((l) => `- ${l}`).join('\n')
+    : count
+      ? `Used ${count} time${count === 1 ? '' : 's'} on the site.`
+      : 'Not used anywhere on the site now.';
   const detail = `${where}${lost ? '\n\nThis request has already removed some of these uses. Keeping the file puts back everything this request changed.' : ''}`;
   const options = assetRemovalChoices(asset);
   // A replacement takes over the uses there are: once some are gone, the author keeps them all or lets them all go.
   const offered = lost ? [options.keep, options.remove] : [options.keep, options.replace, options.remove];
-  const question = labels.length ? `Delete ${name}? It is used in ${labels.length > 1 ? `${labels.length} places` : 'one place'}, listed below.` : count ? `Delete ${name}? It is used on the site.` : `Delete ${name}? It is not used on the site now.`;
+  const question = labels.length
+    ? `Delete ${name}? It is used in ${labels.length > 1 ? `${labels.length} places` : 'one place'}, listed below.`
+    : count
+      ? `Delete ${name}? It is used on the site.`
+      : `Delete ${name}? It is not used on the site now.`;
   const answer = await (host.confirm ? host.confirm(question, offered, detail) : host.ask(`${question}\n${detail}`, offered));
   if (host.signal?.aborted) return toolError('CANCELLED', 'Canceled', { recoverable: false });
   const placesText = labels.length ? ` It is used in: ${labels.join('; ')}.` : '';
@@ -139,18 +172,33 @@ async function askOne(a: Asking, host: ToolHost): Promise<ToolOutcome | null> {
   }
   if (answer === options.replace && !lost) {
     decided?.set(assetId, { choice: 'replace', places: keys });
-    return toolError('SCOPE_MISMATCH', `Nothing was applied: the author chose to replace ${name} with another ${word(asset)}, then delete it.${placesText} Ask which ${word(asset)} with request_clarification (assetIds lets them choose by sight) unless they already named it, then send asset.replace (assetId "${assetId}", withAssetId their choice) and asset.remove of "${assetId}" in one batch with nothing else. Never remove its uses another way.`);
+    return toolError(
+      'SCOPE_MISMATCH',
+      `Nothing was applied: the author chose to replace ${name} with another ${word(asset)}, then delete it.${placesText} Ask which ${word(asset)} with request_clarification (assetIds lets them choose by sight) unless they already named it, then send asset.replace (assetId "${assetId}", withAssetId their choice) and asset.remove of "${assetId}" in one batch with nothing else. Never remove its uses another way.`
+    );
   }
   if (answer === options.keep || lost) {
     // Not chosen to go, with uses this request already removed: they come back with everything else it changed, and
     // the run ends.
     decided?.set(assetId, { choice: 'keep', places: keys });
-    if (lost) host.revertRun?.(answer === options.keep ? `Did not delete ${name}, as you chose.` : `Did not delete ${name}: you did not choose to delete it with its uses.`);
-    return toolError('SCOPE_MISMATCH', `Nothing was applied: the author chose to keep ${name} and every place it is used.${placesText} Do not delete it or change those uses in this request.`, { recoverable: false });
+    if (lost)
+      host.revertRun?.(
+        answer === options.keep
+          ? `Did not delete ${name}, as you chose.`
+          : `Did not delete ${name}: you did not choose to delete it with its uses.`
+      );
+    return toolError(
+      'SCOPE_MISMATCH',
+      `Nothing was applied: the author chose to keep ${name} and every place it is used.${placesText} Do not delete it or change those uses in this request.`,
+      { recoverable: false }
+    );
   }
   // Their own words decide nothing: nothing is deleted, its uses stay, and deleting it asks again.
   decided?.set(assetId, { choice: 'unanswered', places: new Set() });
-  return toolError('SCOPE_MISMATCH', `Nothing was applied: asked whether to delete ${name}, the author answered: "${answer}". Follow what they said, and leave its uses as they are. Deleting it asks them again.${placesText}`);
+  return toolError(
+    'SCOPE_MISMATCH',
+    `Nothing was applied: asked whether to delete ${name}, the author answered: "${answer}". Follow what they said, and leave its uses as they are. Deleting it asks them again.${placesText}`
+  );
 }
 
 /** The answers to the one question about several files (#3098): all of them go with their uses, or all of them stay. */
@@ -168,7 +216,11 @@ async function askAll(asking: Asking[], host: ToolHost): Promise<ToolOutcome | n
   const lost = asking.some((a) => a.lost);
   const used = asking.filter((a) => a.labels.length || a.count).length;
   const files = asking.map(({ name, labels, count, lost: gone }) => {
-    const where = labels.length ? labels.map((l) => `- ${l}`).join('\n') : count ? `- Used ${count} time${count === 1 ? '' : 's'} on the site` : '- Not used anywhere on the site now';
+    const where = labels.length
+      ? labels.map((l) => `- ${l}`).join('\n')
+      : count
+        ? `- Used ${count} time${count === 1 ? '' : 's'} on the site`
+        : '- Not used anywhere on the site now';
     return `${name}${gone ? ' (this request has already removed some of its uses)' : ''}\n${where}`;
   });
   const detail = `${lost ? 'This request has already removed some of these uses. Keeping the files puts back everything this request changed.\n\n' : ''}${files.join('\n\n')}`;
@@ -177,18 +229,33 @@ async function askAll(asking: Asking[], host: ToolHost): Promise<ToolOutcome | n
   const answer = await (host.confirm ? host.confirm(question, offered, detail) : host.ask(`${question}\n${detail}`, offered));
   if (host.signal?.aborted) return toolError('CANCELLED', 'Canceled', { recoverable: false });
   const names = asking.map((a) => a.name).join(', ');
-  const placesText = asking.filter((a) => a.labels.length).map((a) => ` ${a.name} is used in: ${a.labels.join('; ')}.`).join('');
+  const placesText = asking
+    .filter((a) => a.labels.length)
+    .map((a) => ` ${a.name} is used in: ${a.labels.join('; ')}.`)
+    .join('');
   if (answer === ASSET_REMOVALS_REMOVE) {
     for (const a of asking) decided?.set(a.assetId, { choice: 'remove', places: a.keys });
     return null;
   }
   if (answer === ASSET_REMOVALS_KEEP || lost) {
     for (const a of asking) decided?.set(a.assetId, { choice: 'keep', places: a.keys });
-    if (lost) host.revertRun?.(answer === ASSET_REMOVALS_KEEP ? `Did not delete ${names}, as you chose.` : `Did not delete ${names}: you did not choose to delete them with their uses.`);
-    return toolError('SCOPE_MISMATCH', `Nothing was applied: the author chose to keep ${names} and every place each is used.${placesText} Do not delete them or change those uses in this request.`, { recoverable: false });
+    if (lost)
+      host.revertRun?.(
+        answer === ASSET_REMOVALS_KEEP
+          ? `Did not delete ${names}, as you chose.`
+          : `Did not delete ${names}: you did not choose to delete them with their uses.`
+      );
+    return toolError(
+      'SCOPE_MISMATCH',
+      `Nothing was applied: the author chose to keep ${names} and every place each is used.${placesText} Do not delete them or change those uses in this request.`,
+      { recoverable: false }
+    );
   }
   for (const a of asking) decided?.set(a.assetId, { choice: 'unanswered', places: new Set() });
-  return toolError('SCOPE_MISMATCH', `Nothing was applied: asked whether to delete ${names}, the author answered: "${answer}". Follow what they said, and leave their uses as they are. To replace one with another file, delete it in a batch of its own, which asks about it alone; deleting any of them asks them again.${placesText}`);
+  return toolError(
+    'SCOPE_MISMATCH',
+    `Nothing was applied: asked whether to delete ${names}, the author answered: "${answer}". Follow what they said, and leave their uses as they are. To replace one with another file, delete it in a batch of its own, which asks about it alone; deleting any of them asks them again.${placesText}`
+  );
 }
 
 /**
@@ -196,7 +263,12 @@ async function askAll(asking: Asking[], host: ToolHost): Promise<ToolOutcome | n
  * did not choose to delete, or chose to replace (but for the replacement itself). Null when it leaves as many, or
  * nothing has been decided. Uses are counted as the engine counts them.
  */
-export function assetUseLoss(decided: ReadonlyMap<string, AssetRemovalChoice>, before: ProjectState, next: ProjectState, ops: readonly EditOperation[]): ToolError | null {
+export function assetUseLoss(
+  decided: ReadonlyMap<string, AssetRemovalChoice>,
+  before: ProjectState,
+  next: ProjectState,
+  ops: readonly EditOperation[]
+): ToolError | null {
   let usages: [Record<string, number>, Record<string, number>] | undefined;
   for (const [assetId, d] of decided) {
     if (d.choice === 'remove') continue;
@@ -204,12 +276,25 @@ export function assetUseLoss(decided: ReadonlyMap<string, AssetRemovalChoice>, b
     if (d.choice === 'replace' && onlyReplacing(ops, assetId)) {
       // The replacement changes every place: only the places the author was shown.
       if (assetPlaces(before, assetId).every((p) => d.places.has(p.key))) continue;
-      return { code: 'SCOPE_MISMATCH', message: `Nothing in this batch was applied: ${name} is now used in a place the author was not shown when they chose to replace it. Send asset.remove of it on its own to ask them again.`, recoverable: true };
+      return {
+        code: 'SCOPE_MISMATCH',
+        message: `Nothing in this batch was applied: ${name} is now used in a place the author was not shown when they chose to replace it. Send asset.remove of it on its own to ask them again.`,
+        recoverable: true
+      };
     }
     usages ??= [assetUsages(before), assetUsages(next)];
     if (!lostUse(before, next, assetId, usages)) continue;
-    const why = d.choice === 'replace' ? `the author chose to replace ${name} with another file, which only asset.replace does` : d.choice === 'keep' ? `the author chose to keep ${name} and every place it is used` : `the author has not chosen to delete ${name}`;
-    return { code: 'SCOPE_MISMATCH', message: `Nothing in this batch was applied: it removes a use of ${name}, and ${why}. Leave its uses as they are.`, recoverable: true };
+    const why =
+      d.choice === 'replace'
+        ? `the author chose to replace ${name} with another file, which only asset.replace does`
+        : d.choice === 'keep'
+          ? `the author chose to keep ${name} and every place it is used`
+          : `the author has not chosen to delete ${name}`;
+    return {
+      code: 'SCOPE_MISMATCH',
+      message: `Nothing in this batch was applied: it removes a use of ${name}, and ${why}. Leave its uses as they are.`,
+      recoverable: true
+    };
   }
   return null;
 }

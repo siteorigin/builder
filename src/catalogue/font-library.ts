@@ -33,24 +33,144 @@ const variable = (id: string, version: string, italic: boolean) => ({
 const LATIN = ['latin', 'latin-ext'];
 
 export const FONT_LIBRARY: readonly LibraryFamily[] = [
-  { id: 'jetbrains-mono', name: 'JetBrains Mono', category: 'monospace', description: 'Monospace for code, specs and figures', ...variable('jetbrains-mono', '5.3.0', true), subsets: LATIN },
-  { id: 'fira-code', name: 'Fira Code', category: 'monospace', description: 'Monospace with programming ligatures', ...variable('fira-code', '5.3.0', false), subsets: LATIN },
-  { id: 'source-code-pro', name: 'Source Code Pro', category: 'monospace', description: 'Quiet monospace for code and tables', ...variable('source-code-pro', '5.3.1', true), subsets: LATIN },
-  { id: 'work-sans', name: 'Work Sans', category: 'sans-serif', description: 'Grotesque for interfaces and body text', ...variable('work-sans', '5.3.0', true), subsets: LATIN },
-  { id: 'ibm-plex-sans', name: 'IBM Plex Sans', category: 'sans-serif', description: 'Engineered grotesque with a technical voice', ...variable('ibm-plex-sans', '5.3.0', true), subsets: LATIN },
-  { id: 'bricolage-grotesque', name: 'Bricolage Grotesque', category: 'sans-serif', description: 'Characterful display grotesque', ...variable('bricolage-grotesque', '5.3.0', false), subsets: LATIN },
-  { id: 'outfit', name: 'Outfit', category: 'sans-serif', description: 'Geometric sans for brands and headings', ...variable('outfit', '5.3.0', false), subsets: LATIN },
-  { id: 'sora', name: 'Sora', category: 'sans-serif', description: 'Wide geometric sans for tech and product sites', ...variable('sora', '5.3.0', false), subsets: LATIN },
-  { id: 'manrope', name: 'Manrope', category: 'sans-serif', description: 'Modern grotesque, compact and clear', ...variable('manrope', '5.3.0', false), subsets: LATIN },
-  { id: 'unbounded', name: 'Unbounded', category: 'sans-serif', description: 'Bold, rounded display face for headlines', ...variable('unbounded', '5.3.0', false), subsets: LATIN },
-  { id: 'syne', name: 'Syne', category: 'sans-serif', description: 'Expressive display face for studios and art', ...variable('syne', '5.3.0', false), subsets: LATIN },
-  { id: 'newsreader', name: 'Newsreader', category: 'serif', description: 'Editorial serif for long reads', ...variable('newsreader', '5.3.0', true), subsets: LATIN },
-  { id: 'cormorant-garamond', name: 'Cormorant Garamond', category: 'serif', description: 'Elegant display Garamond for headings', ...variable('cormorant-garamond', '5.3.0', true), subsets: LATIN },
-  { id: 'source-serif-4', name: 'Source Serif 4', category: 'serif', description: 'Sturdy text serif with optical sizes', ...variable('source-serif-4', '5.3.1', true), subsets: LATIN },
-  { id: 'eb-garamond', name: 'EB Garamond', category: 'serif', description: 'Classic book Garamond', ...variable('eb-garamond', '5.3.0', true), subsets: LATIN },
+  {
+    id: 'jetbrains-mono',
+    name: 'JetBrains Mono',
+    category: 'monospace',
+    description: 'Monospace for code, specs and figures',
+    ...variable('jetbrains-mono', '5.3.0', true),
+    subsets: LATIN
+  },
+  {
+    id: 'fira-code',
+    name: 'Fira Code',
+    category: 'monospace',
+    description: 'Monospace with programming ligatures',
+    ...variable('fira-code', '5.3.0', false),
+    subsets: LATIN
+  },
+  {
+    id: 'source-code-pro',
+    name: 'Source Code Pro',
+    category: 'monospace',
+    description: 'Quiet monospace for code and tables',
+    ...variable('source-code-pro', '5.3.1', true),
+    subsets: LATIN
+  },
+  {
+    id: 'work-sans',
+    name: 'Work Sans',
+    category: 'sans-serif',
+    description: 'Grotesque for interfaces and body text',
+    ...variable('work-sans', '5.3.0', true),
+    subsets: LATIN
+  },
+  {
+    id: 'ibm-plex-sans',
+    name: 'IBM Plex Sans',
+    category: 'sans-serif',
+    description: 'Engineered grotesque with a technical voice',
+    ...variable('ibm-plex-sans', '5.3.0', true),
+    subsets: LATIN
+  },
+  {
+    id: 'bricolage-grotesque',
+    name: 'Bricolage Grotesque',
+    category: 'sans-serif',
+    description: 'Characterful display grotesque',
+    ...variable('bricolage-grotesque', '5.3.0', false),
+    subsets: LATIN
+  },
+  {
+    id: 'outfit',
+    name: 'Outfit',
+    category: 'sans-serif',
+    description: 'Geometric sans for brands and headings',
+    ...variable('outfit', '5.3.0', false),
+    subsets: LATIN
+  },
+  {
+    id: 'sora',
+    name: 'Sora',
+    category: 'sans-serif',
+    description: 'Wide geometric sans for tech and product sites',
+    ...variable('sora', '5.3.0', false),
+    subsets: LATIN
+  },
+  {
+    id: 'manrope',
+    name: 'Manrope',
+    category: 'sans-serif',
+    description: 'Modern grotesque, compact and clear',
+    ...variable('manrope', '5.3.0', false),
+    subsets: LATIN
+  },
+  {
+    id: 'unbounded',
+    name: 'Unbounded',
+    category: 'sans-serif',
+    description: 'Bold, rounded display face for headlines',
+    ...variable('unbounded', '5.3.0', false),
+    subsets: LATIN
+  },
+  {
+    id: 'syne',
+    name: 'Syne',
+    category: 'sans-serif',
+    description: 'Expressive display face for studios and art',
+    ...variable('syne', '5.3.0', false),
+    subsets: LATIN
+  },
+  {
+    id: 'newsreader',
+    name: 'Newsreader',
+    category: 'serif',
+    description: 'Editorial serif for long reads',
+    ...variable('newsreader', '5.3.0', true),
+    subsets: LATIN
+  },
+  {
+    id: 'cormorant-garamond',
+    name: 'Cormorant Garamond',
+    category: 'serif',
+    description: 'Elegant display Garamond for headings',
+    ...variable('cormorant-garamond', '5.3.0', true),
+    subsets: LATIN
+  },
+  {
+    id: 'source-serif-4',
+    name: 'Source Serif 4',
+    category: 'serif',
+    description: 'Sturdy text serif with optical sizes',
+    ...variable('source-serif-4', '5.3.1', true),
+    subsets: LATIN
+  },
+  {
+    id: 'eb-garamond',
+    name: 'EB Garamond',
+    category: 'serif',
+    description: 'Classic book Garamond',
+    ...variable('eb-garamond', '5.3.0', true),
+    subsets: LATIN
+  },
   // Japanese ships as the static Regular and Bold faces: the variable package splits Japanese into over a hundred files.
-  { id: 'noto-sans-jp', name: 'Noto Sans JP', category: 'sans-serif', description: 'Japanese and Latin, Regular and Bold', package: '@fontsource/noto-sans-jp@5.3.1', css: ['400', '700'].flatMap((w) => ['japanese', ...LATIN].map((s) => `${s}-${w}.css`)), subsets: ['japanese', ...LATIN] },
-  { id: 'noto-naskh-arabic', name: 'Noto Naskh Arabic', category: 'serif', description: 'Arabic and Latin, for right-to-left sites', ...variable('noto-naskh-arabic', '5.3.0', false), subsets: ['arabic', ...LATIN] }
+  {
+    id: 'noto-sans-jp',
+    name: 'Noto Sans JP',
+    category: 'sans-serif',
+    description: 'Japanese and Latin, Regular and Bold',
+    package: '@fontsource/noto-sans-jp@5.3.1',
+    css: ['400', '700'].flatMap((w) => ['japanese', ...LATIN].map((s) => `${s}-${w}.css`)),
+    subsets: ['japanese', ...LATIN]
+  },
+  {
+    id: 'noto-naskh-arabic',
+    name: 'Noto Naskh Arabic',
+    category: 'serif',
+    description: 'Arabic and Latin, for right-to-left sites',
+    ...variable('noto-naskh-arabic', '5.3.0', false),
+    subsets: ['arabic', ...LATIN]
+  }
 ];
 
 /** A family of the library, by its ID. */
@@ -61,15 +181,83 @@ export const libraryFamily = (id: string): LibraryFamily | undefined => FONT_LIB
  * starts on families people know; every other family follows by name. An ID Fontsource no longer lists is skipped.
  */
 export const FONTSOURCE_POPULAR: readonly string[] = [
-  'inter', 'roboto', 'open-sans', 'montserrat', 'raleway', 'nunito', 'playfair-display', 'merriweather', 'oswald', 'rubik',
-  'work-sans', 'noto-sans', 'dm-sans', 'lora', 'source-sans-3', 'mulish', 'quicksand', 'karla', 'figtree', 'outfit',
-  'manrope', 'plus-jakarta-sans', 'space-grotesk', 'josefin-sans', 'noto-serif', 'roboto-slab', 'libre-franklin', 'cabin',
-  'jost', 'roboto-mono', 'eb-garamond', 'cormorant-garamond', 'crimson-pro', 'libre-baskerville', 'bitter', 'archivo',
-  'fraunces', 'dancing-script', 'caveat', 'comfortaa', 'exo-2', 'red-hat-display', 'urbanist', 'lexend', 'inter-tight',
-  'ibm-plex-sans', 'source-serif-4', 'newsreader', 'sora', 'public-sans', 'nunito-sans', 'hanken-grotesk', 'albert-sans',
-  'league-spartan', 'chivo', 'epilogue', 'bricolage-grotesque', 'instrument-sans', 'schibsted-grotesk', 'onest', 'geist',
-  'roboto-flex', 'kumbh-sans', 'literata', 'alegreya', 'petrona', 'cormorant', 'playfair', 'cinzel', 'big-shoulders-display',
-  'anybody', 'grandstander', 'shantell-sans', 'fira-code', 'jetbrains-mono', 'sometype-mono', 'noto-sans-jp'
+  'inter',
+  'roboto',
+  'open-sans',
+  'montserrat',
+  'raleway',
+  'nunito',
+  'playfair-display',
+  'merriweather',
+  'oswald',
+  'rubik',
+  'work-sans',
+  'noto-sans',
+  'dm-sans',
+  'lora',
+  'source-sans-3',
+  'mulish',
+  'quicksand',
+  'karla',
+  'figtree',
+  'outfit',
+  'manrope',
+  'plus-jakarta-sans',
+  'space-grotesk',
+  'josefin-sans',
+  'noto-serif',
+  'roboto-slab',
+  'libre-franklin',
+  'cabin',
+  'jost',
+  'roboto-mono',
+  'eb-garamond',
+  'cormorant-garamond',
+  'crimson-pro',
+  'libre-baskerville',
+  'bitter',
+  'archivo',
+  'fraunces',
+  'dancing-script',
+  'caveat',
+  'comfortaa',
+  'exo-2',
+  'red-hat-display',
+  'urbanist',
+  'lexend',
+  'inter-tight',
+  'ibm-plex-sans',
+  'source-serif-4',
+  'newsreader',
+  'sora',
+  'public-sans',
+  'nunito-sans',
+  'hanken-grotesk',
+  'albert-sans',
+  'league-spartan',
+  'chivo',
+  'epilogue',
+  'bricolage-grotesque',
+  'instrument-sans',
+  'schibsted-grotesk',
+  'onest',
+  'geist',
+  'roboto-flex',
+  'kumbh-sans',
+  'literata',
+  'alegreya',
+  'petrona',
+  'cormorant',
+  'playfair',
+  'cinzel',
+  'big-shoulders-display',
+  'anybody',
+  'grandstander',
+  'shantell-sans',
+  'fira-code',
+  'jetbrains-mono',
+  'sometype-mono',
+  'noto-sans-jp'
 ];
 
 /** The words a preview shows when the family has no script of its own. */
@@ -106,7 +294,18 @@ export const SCRIPT_SAMPLES: Readonly<Record<string, string>> = {
 };
 
 /** Scripts a family covers beside the one it is for: a Japanese family's Latin and Cyrillic, say. */
-export const COMPANION_SCRIPTS: ReadonlySet<string> = new Set(['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext', 'greek', 'greek-ext', 'vietnamese', 'math', 'symbols', 'emoji']);
+export const COMPANION_SCRIPTS: ReadonlySet<string> = new Set([
+  'latin',
+  'latin-ext',
+  'cyrillic',
+  'cyrillic-ext',
+  'greek',
+  'greek-ext',
+  'vietnamese',
+  'math',
+  'symbols',
+  'emoji'
+]);
 
 /**
  * The script a family is made for when that is not Latin, by Fontsource subset, among those `known` has words for.

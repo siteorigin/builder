@@ -48,12 +48,25 @@ const HOME: ReadonlyArray<[ShowcaseKind, string]> = [
 const POSTS_ROUTE = '/posts/';
 
 const SAMPLE_POSTS = [
-  { title: 'Notes from the studio', excerpt: 'A closer look at the materials and small details that shape our work.', publishedAt: '2025-06-12' },
-  { title: 'A season of new projects', excerpt: 'What we are building this year, and the people we are building it with.', publishedAt: '2025-05-28' },
-  { title: 'How we plan a first visit', excerpt: 'The questions we ask before anything is drawn, and why they matter.', publishedAt: '2025-05-09' }
+  {
+    title: 'Notes from the studio',
+    excerpt: 'A closer look at the materials and small details that shape our work.',
+    publishedAt: '2025-06-12'
+  },
+  {
+    title: 'A season of new projects',
+    excerpt: 'What we are building this year, and the people we are building it with.',
+    publishedAt: '2025-05-28'
+  },
+  {
+    title: 'How we plan a first visit',
+    excerpt: 'The questions we ask before anything is drawn, and why they matter.',
+    publishedAt: '2025-05-09'
+  }
 ];
 
-const hasFeed = (def: ComponentDefinition, feed?: string) => Object.values(def.properties).some((p) => p.type === 'list' && !!p.feed && (feed === undefined || p.feed === feed));
+const hasFeed = (def: ComponentDefinition, feed?: string) =>
+  Object.values(def.properties).some((p) => p.type === 'list' && !!p.feed && (feed === undefined || p.feed === feed));
 
 /** The page of the showcase a theme component goes on, or null for the shared header and footer. */
 export function showcaseKind(def: ComponentDefinition): ShowcaseKind | null {
@@ -79,9 +92,13 @@ export function showcaseKind(def: ComponentDefinition): ShowcaseKind | null {
 /**
  * The theme's components on each kind page, in the theme's order; a kind with none has no page.
  */
-export function showcasePages(themeId: string): Array<{ kind: ShowcaseKind; title: string; route: string; components: ComponentDefinition[] }> {
+export function showcasePages(
+  themeId: string
+): Array<{ kind: ShowcaseKind; title: string; route: string; components: ComponentDefinition[] }> {
   const theme = getTheme(themeId);
-  return SHOWCASE_KINDS.map((k) => ({ ...k, components: theme.components.filter((c) => showcaseKind(c) === k.kind) })).filter((p) => p.components.length);
+  return SHOWCASE_KINDS.map((k) => ({ ...k, components: theme.components.filter((c) => showcaseKind(c) === k.kind) })).filter(
+    (p) => p.components.length
+  );
 }
 
 /** Home's sections: the component IDs it places, in order. */
@@ -234,10 +251,12 @@ export function buildShowcase(state: ProjectState, homeId: string, photos: Start
   const preferred = (['contact', 'pricing'] as const).flatMap((k) => ids.get(k) ?? []);
   const destinations = [...new Set([...preferred, ...ids.values(), homeId])];
   const filler = new Filler(photos ? { rooms: photos.filter((a) => !people.includes(a)), people } : null, [...ids.values()], destinations);
-  const placeOn = (pageId: string) => (componentId: string): InstanceNode => {
-    const def = state.components[installComponent(state, componentId)];
-    return filler.fill(def, makeInstance(def), pageId);
-  };
+  const placeOn =
+    (pageId: string) =>
+    (componentId: string): InstanceNode => {
+      const def = state.components[installComponent(state, componentId)];
+      return filler.fill(def, makeInstance(def), pageId);
+    };
 
   const homeNodes = showcaseHome(themeId).map(placeOn(homeId));
   const pages: PageDoc[] = [];
@@ -250,7 +269,8 @@ export function buildShowcase(state: ProjectState, homeId: string, photos: Start
   // Entry feeds list a collection's published posts: a few sample ones, at an address of their own.
   if (kinds.some((k) => k.components.some((c) => hasFeed(c, 'entries'))) && !Object.hasOwn(state.collections, POSTS_COLLECTION_ID)) {
     collectionCreate(state, { type: 'collection.create', collectionId: POSTS_COLLECTION_ID, route: POSTS_ROUTE });
-    for (const post of SAMPLE_POSTS) entryCreate(state, { type: 'entry.create', collectionId: POSTS_COLLECTION_ID, ...post, author: 'Studio team', draft: false });
+    for (const post of SAMPLE_POSTS)
+      entryCreate(state, { type: 'entry.create', collectionId: POSTS_COLLECTION_ID, ...post, author: 'Studio team', draft: false });
   }
 
   return {
@@ -270,7 +290,11 @@ export const SHOP_SLOTS: Readonly<Record<string, readonly [section: string, slot
 };
 
 /** A kind's page: its sections in the theme's order, with each of the shop's blocks in the section it works in. */
-function sectionsPage(id: string, k: { title: string; route: string; components: ComponentDefinition[] }, place: (componentId: string) => InstanceNode): PageDoc {
+function sectionsPage(
+  id: string,
+  k: { title: string; route: string; components: ComponentDefinition[] },
+  place: (componentId: string) => InstanceNode
+): PageDoc {
   const sections = new Map(k.components.filter((c) => c.insertAs !== 'element').map((c) => [c.componentId, place(c.componentId)]));
   const nodes: GraphNode[] = [...sections.values()];
   const roots = nodes.map((n) => n.id);
@@ -295,7 +319,12 @@ function sectionsPage(id: string, k: { title: string; route: string; components:
  * between the slots that take it and have room. A block no slot takes goes in a plain section of its own, so none is
  * left out and no layout is placed twice.
  */
-function blocksPage(state: ProjectState, id: string, k: { title: string; route: string; components: ComponentDefinition[] }, place: (componentId: string) => InstanceNode): PageDoc {
+function blocksPage(
+  state: ProjectState,
+  id: string,
+  k: { title: string; route: string; components: ComponentDefinition[] },
+  place: (componentId: string) => InstanceNode
+): PageDoc {
   const nodes: GraphNode[] = [];
   const roots: string[] = [];
   const hosts: Array<{ node: InstanceNode; slot: string }> = [];

@@ -17,7 +17,19 @@ import { createGitService } from '../../src/main/git/service';
 import { openRepo } from '../../src/main/git/repo';
 import { adoptRemote, checkPack, pullRemote, readOnly } from '../../src/main/git/remote';
 import { readRemoteState, writeRemoteState } from '../../src/main/remote/binding';
-import { BUILDS_ON, GIT_LIMITS, GitError, PUBLISH_BRANCH, PUBLISH_EMAIL, SAVED_EMAIL, VERSIONS_BRANCH, type FileInput, type Identity, type Oid, type RemoteTarget } from '../../src/main/git/protocol';
+import {
+  BUILDS_ON,
+  GIT_LIMITS,
+  GitError,
+  PUBLISH_BRANCH,
+  PUBLISH_EMAIL,
+  SAVED_EMAIL,
+  VERSIONS_BRANCH,
+  type FileInput,
+  type Identity,
+  type Oid,
+  type RemoteTarget
+} from '../../src/main/git/protocol';
 import { httpsGitTransport, type PushRequest, type RemoteGit } from '../../src/main/remote/transport';
 import { createRemoteCredentialStore } from '../../src/main/remote/credentials';
 import { HOST_AVAILABLE, startGitHost, stockGit, type GitHost } from './https-git-server';
@@ -64,7 +76,11 @@ function client(ca: string) {
   });
   clients.push(c);
   // A push here looks for no secret but the token it signs in with, unless a test gives some.
-  return { ...c, push: (r: string, t: RemoteTarget, commit: string, secrets: readonly string[] = [], opts?: { over?: Oid }) => c.push(r, t, commit, secrets, opts) };
+  return {
+    ...c,
+    push: (r: string, t: RemoteTarget, commit: string, secrets: readonly string[] = [], opts?: { over?: Oid }) =>
+      c.push(r, t, commit, secrets, opts)
+  };
 }
 
 async function host() {
@@ -73,7 +89,11 @@ async function host() {
   return h;
 }
 
-const target = (h: GitHost, auth: RemoteTarget['auth'] = { username: USER, password: TOKEN }, ref: RemoteTarget['ref'] = PUBLISH_BRANCH): RemoteTarget => ({ url: h.url, ref, auth });
+const target = (
+  h: GitHost,
+  auth: RemoteTarget['auth'] = { username: USER, password: TOKEN },
+  ref: RemoteTarget['ref'] = PUBLISH_BRANCH
+): RemoteTarget => ({ url: h.url, ref, auth });
 /** Who stock Git commits as on the test host (https-git-server.ts): another history's author, as a README of a repository's own is. */
 const STOCK: Identity = { name: 'Stock Git', email: 'stock@example.invalid', timestamp: 1_790_000_500, timezoneOffset: 0 };
 
@@ -155,7 +175,9 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     const h = await host();
     const git = client(h.ca);
     const commit = await publish({ 'index.html': 'hi' }, null);
-    await expect(git.push(root, target(h, { username: USER, password: 'tok_wrong_wrong_wrong' }), commit)).rejects.toMatchObject({ code: 'auth-rejected' });
+    await expect(git.push(root, target(h, { username: USER, password: 'tok_wrong_wrong_wrong' }), commit)).rejects.toMatchObject({
+      code: 'auth-rejected'
+    });
     await expect(git.push(root, target(h, null), commit)).rejects.toMatchObject({ code: 'auth-rejected' });
     await expect(git.remoteTip(target(h, null))).rejects.toMatchObject({ code: 'auth-rejected' });
     expect(h.git(['for-each-ref']).trim()).toBe('');
@@ -279,7 +301,9 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     // A new publication on top of an old one, and a history all of new ones, both go.
     const next = await publish({ 'index.html': 'two' }, old, PERSON);
     expect(await git.push(root, target(h), next)).toEqual({ previous: old, uploaded: true });
-    expect(h.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>', PUBLISH_BRANCH]).trim()).toBe('Jane Citizen <jane@example.com>|SiteOrigin Builder <publish@siteorigin.invalid>');
+    expect(h.git(['log', '-1', '--format=%an <%ae>|%cn <%ce>', PUBLISH_BRANCH]).trim()).toBe(
+      'Jane Citizen <jane@example.com>|SiteOrigin Builder <publish@siteorigin.invalid>'
+    );
     const third = await publish({ 'index.html': 'three' }, next, PERSON);
     expect(await git.push(root, target(h), third)).toEqual({ previous: next, uploaded: true });
     // The whole mixed history, old and new, goes to a host that has none of it in one push.
@@ -309,9 +333,14 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     // An empty repository whose HEAD names a branch of its own: told through protocol version 2's unborn HEAD.
     h.git(['symbolic-ref', 'HEAD', 'refs/heads/release/docs']);
     expect(await git.remoteHead(repository())).toEqual({ empty: true, head: 'release/docs' });
-    expect(h.requests.filter((r) => r.method === 'POST').map((r) => r.path), 'a look, never a push').toEqual(['/site.git/git-upload-pack']);
+    expect(
+      h.requests.filter((r) => r.method === 'POST').map((r) => r.path),
+      'a look, never a push'
+    ).toEqual(['/site.git/git-upload-pack']);
     // A refused credential connects nothing.
-    await expect(git.remoteHead(repository({ username: USER, password: `${TOKEN}-wrong` }))).rejects.toMatchObject({ code: 'auth-rejected' });
+    await expect(git.remoteHead(repository({ username: USER, password: `${TOKEN}-wrong` }))).rejects.toMatchObject({
+      code: 'auth-rejected'
+    });
     // A tag alone is history: the repository is not empty.
     const readme = readmeAt(h, 'refs/tags/v1');
     expect(await git.remoteHead(repository())).toEqual({ empty: false, head: null });
@@ -336,19 +365,44 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     const head = await git.remoteHead({ url: h.url, auth: { username: USER, password: TOKEN } });
     // Stock Git's version 0 names no unborn HEAD: a host that does not say leaves the choice to the app.
     expect(head).toEqual({ empty: true, head: null });
-    expect(h.requests.filter((r) => r.method === 'POST'), 'no version 2 request is sent to a host that did not offer it').toEqual([]);
+    expect(
+      h.requests.filter((r) => r.method === 'POST'),
+      'no version 2 request is sent to a host that did not offer it'
+    ).toEqual([]);
   });
 
   it('refuses an address that is not plain HTTPS, or carries a credential, before anything is sent', async () => {
     const h = await host();
     const git = client(h.ca);
     const commit = await publish({ 'index.html': 'hi' }, null);
-    for (const url of [h.url.replace('https:', 'http:'), h.url.replace('https://', `https://${USER}:${TOKEN}@`), `${h.url}?x=1`, `${h.url}/`])
+    for (const url of [
+      h.url.replace('https:', 'http:'),
+      h.url.replace('https://', `https://${USER}:${TOKEN}@`),
+      `${h.url}?x=1`,
+      `${h.url}/`
+    ])
       await expect(git.push(root, { url, ref: PUBLISH_BRANCH, auth: null }, commit)).rejects.toMatchObject({ code: 'invalid' });
     // Only a branch, named as Git names one (#2289): never a tag, a short name, or a name Git refuses.
-    for (const ref of ['refs/tags/main', 'main', 'refs/heads/', 'refs/heads/a..b', 'refs/heads/-x', 'refs/heads/x.lock', 'refs/heads/a b', 'refs/heads/HEAD', 'refs/heads/refs/heads/main'])
-      await expect(git.push(root, { url: h.url, ref: ref as RemoteTarget['ref'], auth: null }, commit), ref).rejects.toMatchObject({ code: 'invalid' });
-    for (const auth of [{ username: 'a:b', password: TOKEN }, { username: USER, password: '' }, { username: USER, password: 'short' }, { username: USER, password: `${TOKEN}\nX-Evil: 1` }])
+    for (const ref of [
+      'refs/tags/main',
+      'main',
+      'refs/heads/',
+      'refs/heads/a..b',
+      'refs/heads/-x',
+      'refs/heads/x.lock',
+      'refs/heads/a b',
+      'refs/heads/HEAD',
+      'refs/heads/refs/heads/main'
+    ])
+      await expect(git.push(root, { url: h.url, ref: ref as RemoteTarget['ref'], auth: null }, commit), ref).rejects.toMatchObject({
+        code: 'invalid'
+      });
+    for (const auth of [
+      { username: 'a:b', password: TOKEN },
+      { username: USER, password: '' },
+      { username: USER, password: 'short' },
+      { username: USER, password: `${TOKEN}\nX-Evil: 1` }
+    ])
       await expect(git.push(root, target(h, auth), commit)).rejects.toMatchObject({ code: 'invalid' });
     expect(h.requests).toEqual([]);
   });
@@ -446,7 +500,13 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
     rmSync(join(root, '.siteorigin'), { recursive: true, force: true });
     const repo3 = openRepo(root);
     await repo3.init();
-    const noted = await repo3.writeCommit({ tree: await repo3.writeFiles([{ path: 'index.html', bytes: text('ok') }]), parents: [], author: APP, committer: APP, message: `Publish with ${TOKEN}\n` });
+    const noted = await repo3.writeCommit({
+      tree: await repo3.writeFiles([{ path: 'index.html', bytes: text('ok') }]),
+      parents: [],
+      author: APP,
+      committer: APP,
+      message: `Publish with ${TOKEN}\n`
+    });
     await repo3.advanceRef(PUBLISH_BRANCH, noted, null);
     await expect(git.push(root, target(h), noted)).rejects.toMatchObject({ code: 'invalid' });
     expect(pushes(h)).toEqual([]);
@@ -457,93 +517,119 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to an
   });
 });
 
-describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('pushing a publication to a branch the author chose (#2289)', { timeout: 30_000 }, () => {
-  it('makes and then moves forward `main` or a nested branch, from the publication’s own branch, writing nothing here', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const first = await publish({ 'index.html': 'one' }, null);
-    for (const ref of ['refs/heads/main', 'refs/heads/release/docs'] as const) {
-      const before = repoFiles();
-      expect(await git.push(root, target(h, undefined, ref), first)).toEqual({ previous: null, uploaded: true });
-      expect(h.git(['rev-parse', ref]).trim()).toBe(first);
-      expect(repoFiles(), 'the push wrote nothing in the versions repository').toEqual(before);
-    }
-    const second = await publish({ 'index.html': 'two' }, first);
-    expect(await git.push(root, target(h, undefined, 'refs/heads/main'), second)).toEqual({ previous: first, uploaded: true });
-    expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim().split('\n').sort()).toEqual([`refs/heads/main ${second}`, `refs/heads/release/docs ${first}`]);
-    expect(await git.push(root, target(h, undefined, 'refs/heads/release/docs'), second)).toEqual({ previous: first, uploaded: true });
-    expect(h.git(['rev-parse', 'refs/heads/release/docs']).trim()).toBe(second);
-    expect(await git.remoteTip(target(h, undefined, 'refs/heads/main'))).toBe(second);
-  });
+describe.skipIf(!HOST_AVAILABLE && !process.env.CI)(
+  'pushing a publication to a branch the author chose (#2289)',
+  { timeout: 30_000 },
+  () => {
+    it('makes and then moves forward `main` or a nested branch, from the publication’s own branch, writing nothing here', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const first = await publish({ 'index.html': 'one' }, null);
+      for (const ref of ['refs/heads/main', 'refs/heads/release/docs'] as const) {
+        const before = repoFiles();
+        expect(await git.push(root, target(h, undefined, ref), first)).toEqual({ previous: null, uploaded: true });
+        expect(h.git(['rev-parse', ref]).trim()).toBe(first);
+        expect(repoFiles(), 'the push wrote nothing in the versions repository').toEqual(before);
+      }
+      const second = await publish({ 'index.html': 'two' }, first);
+      expect(await git.push(root, target(h, undefined, 'refs/heads/main'), second)).toEqual({ previous: first, uploaded: true });
+      expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim().split('\n').sort()).toEqual([
+        `refs/heads/main ${second}`,
+        `refs/heads/release/docs ${first}`
+      ]);
+      expect(await git.push(root, target(h, undefined, 'refs/heads/release/docs'), second)).toEqual({ previous: first, uploaded: true });
+      expect(h.git(['rev-parse', 'refs/heads/release/docs']).trim()).toBe(second);
+      expect(await git.remoteTip(target(h, undefined, 'refs/heads/main'))).toBe(second);
+    });
 
-  it('never overwrites a branch that holds history of its own, and sends nothing to it', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const commit = await publish({ 'index.html': 'hi' }, null);
-    let readme = '';
-    for (const ref of ['refs/heads/main', 'refs/heads/gh-pages'] as const) {
-      readme = readmeAt(h, ref);
-      await expect(git.push(root, target(h, undefined, ref), commit)).rejects.toMatchObject({ code: 'diverged', actual: readme });
+    it('never overwrites a branch that holds history of its own, and sends nothing to it', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const commit = await publish({ 'index.html': 'hi' }, null);
+      let readme = '';
+      for (const ref of ['refs/heads/main', 'refs/heads/gh-pages'] as const) {
+        readme = readmeAt(h, ref);
+        await expect(git.push(root, target(h, undefined, ref), commit)).rejects.toMatchObject({ code: 'diverged', actual: readme });
+        expect(pushes(h)).toEqual([]);
+        expect(h.git(['rev-parse', ref]).trim(), 'the README is still there').toBe(readme);
+      }
+      // A tag of the same name, or a longer branch name, is not the branch: it is made beside them.
+      h.git(['update-ref', 'refs/tags/pages', readme]);
+      h.git(['update-ref', 'refs/heads/pages-old', readme]);
+      expect(await git.remoteTip(target(h, undefined, 'refs/heads/pages'))).toBeNull();
+      expect(await git.push(root, target(h, undefined, 'refs/heads/pages'), commit)).toEqual({ previous: null, uploaded: true });
+      expect(h.git(['rev-parse', 'refs/heads/pages-old', 'refs/tags/pages']).trim().split('\n')).toEqual([readme, readme]);
+    });
+
+    it('never builds on another history even when the publication was made to follow the branch’s commit', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const readme = readmeAt(h, 'refs/heads/main');
+      // The same README commit here, the publication's branch pointed at it some other way, and a publication after it:
+      // a fast-forward of the host's branch, which would take the README's history over as the website's.
+      const repo = openRepo(root);
+      await repo.init();
+      const foreign = await repo.writeCommit({
+        tree: await repo.writeFiles([{ path: 'README.md', bytes: text('# Our repository\n') }]),
+        parents: [],
+        author: STOCK,
+        committer: STOCK,
+        message: 'Readme\n'
+      });
+      expect(foreign).toBe(readme);
+      await repo.advanceRef(PUBLISH_BRANCH, foreign, null);
+      const after = await publish({ 'index.html': 'hi' }, foreign);
+      await expect(git.push(root, target(h, undefined, 'refs/heads/main'), after)).rejects.toMatchObject({ code: 'invalid' });
       expect(pushes(h)).toEqual([]);
-      expect(h.git(['rev-parse', ref]).trim(), 'the README is still there').toBe(readme);
-    }
-    // A tag of the same name, or a longer branch name, is not the branch: it is made beside them.
-    h.git(['update-ref', 'refs/tags/pages', readme]);
-    h.git(['update-ref', 'refs/heads/pages-old', readme]);
-    expect(await git.remoteTip(target(h, undefined, 'refs/heads/pages'))).toBeNull();
-    expect(await git.push(root, target(h, undefined, 'refs/heads/pages'), commit)).toEqual({ previous: null, uploaded: true });
-    expect(h.git(['rev-parse', 'refs/heads/pages-old', 'refs/tags/pages']).trim().split('\n')).toEqual([readme, readme]);
-  });
+      expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(readme);
+      expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/main')).catch((e: unknown) => e)).toMatchObject({
+        code: 'invalid'
+      });
+    });
 
-  it('never builds on another history even when the publication was made to follow the branch’s commit', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const readme = readmeAt(h, 'refs/heads/main');
-    // The same README commit here, the publication's branch pointed at it some other way, and a publication after it:
-    // a fast-forward of the host's branch, which would take the README's history over as the website's.
-    const repo = openRepo(root);
-    await repo.init();
-    const foreign = await repo.writeCommit({ tree: await repo.writeFiles([{ path: 'README.md', bytes: text('# Our repository\n') }]), parents: [], author: STOCK, committer: STOCK, message: 'Readme\n' });
-    expect(foreign).toBe(readme);
-    await repo.advanceRef(PUBLISH_BRANCH, foreign, null);
-    const after = await publish({ 'index.html': 'hi' }, foreign);
-    await expect(git.push(root, target(h, undefined, 'refs/heads/main'), after)).rejects.toMatchObject({ code: 'invalid' });
-    expect(pushes(h)).toEqual([]);
-    expect(h.git(['rev-parse', 'refs/heads/main']).trim()).toBe(readme);
-    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/main')).catch((e: unknown) => e)).toMatchObject({ code: 'invalid' });
-  });
-
-  it('says where the host’s branch stands against the publications here, sending and writing nothing', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const main = target(h, undefined, 'refs/heads/main');
-    // No repository here yet: nothing is made.
-    expect(await git.compareRemote(root, main)).toEqual({ relation: 'absent', tip: null, local: null });
-    expect(() => statSync(join(root, '.siteorigin'))).toThrow();
-    const first = await publish({ 'index.html': 'one' }, null);
-    expect(await git.compareRemote(root, main)).toEqual({ relation: 'absent', tip: null, local: first });
-    await git.push(root, main, first);
-    expect(await git.compareRemote(root, main)).toEqual({ relation: 'current', tip: first, local: first });
-    // Several publications ahead of the host, not only one.
-    const second = await publish({ 'index.html': 'three' }, await publish({ 'index.html': 'two' }, first));
-    const before = repoFiles();
-    expect(await git.compareRemote(root, main)).toEqual({ relation: 'behind', tip: first, local: second });
-    expect(repoFiles()).toEqual(before);
-    const readme = readmeAt(h, 'refs/heads/pages');
-    // History of its own, read to be told from publications made elsewhere (#3896): still nothing sent, nothing kept here.
-    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/pages'))).toEqual({ relation: 'diverged', tip: readme, local: second });
-    expect(sends(h)).toHaveLength(1);
-    expect(repoFiles()).toEqual(before);
-    // Signed in with the wrong token, the host's refusal is said as one.
-    await expect(git.compareRemote(root, target(h, { username: USER, password: `${TOKEN}-wrong` }, 'refs/heads/main'))).rejects.toMatchObject({ code: 'auth-rejected' });
-  });
-});
+    it('says where the host’s branch stands against the publications here, sending and writing nothing', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const main = target(h, undefined, 'refs/heads/main');
+      // No repository here yet: nothing is made.
+      expect(await git.compareRemote(root, main)).toEqual({ relation: 'absent', tip: null, local: null });
+      expect(() => statSync(join(root, '.siteorigin'))).toThrow();
+      const first = await publish({ 'index.html': 'one' }, null);
+      expect(await git.compareRemote(root, main)).toEqual({ relation: 'absent', tip: null, local: first });
+      await git.push(root, main, first);
+      expect(await git.compareRemote(root, main)).toEqual({ relation: 'current', tip: first, local: first });
+      // Several publications ahead of the host, not only one.
+      const second = await publish({ 'index.html': 'three' }, await publish({ 'index.html': 'two' }, first));
+      const before = repoFiles();
+      expect(await git.compareRemote(root, main)).toEqual({ relation: 'behind', tip: first, local: second });
+      expect(repoFiles()).toEqual(before);
+      const readme = readmeAt(h, 'refs/heads/pages');
+      // History of its own, read to be told from publications made elsewhere (#3896): still nothing sent, nothing kept here.
+      expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/pages'))).toEqual({
+        relation: 'diverged',
+        tip: readme,
+        local: second
+      });
+      expect(sends(h)).toHaveLength(1);
+      expect(repoFiles()).toEqual(before);
+      // Signed in with the wrong token, the host's refusal is said as one.
+      await expect(
+        git.compareRemote(root, target(h, { username: USER, password: `${TOKEN}-wrong` }, 'refs/heads/main'))
+      ).rejects.toMatchObject({ code: 'auth-rejected' });
+    });
+  }
+);
 
 describe('the push’s view of the versions repository (#1157)', () => {
   it('drops the one note a landed push makes, once, and refuses every other write', async () => {
     const calls: string[] = [];
     const record = (name: string) => async () => void calls.push(name);
-    const files = Object.fromEntries(['readFile', 'writeFile', 'mkdir', 'rmdir', 'unlink', 'stat', 'lstat', 'readdir', 'readlink', 'symlink', 'chmod'].map((k) => [k, record(k)])) as unknown as Parameters<typeof readOnly>[1];
+    const files = Object.fromEntries(
+      ['readFile', 'writeFile', 'mkdir', 'rmdir', 'unlink', 'stat', 'lstat', 'readdir', 'readlink', 'symlink', 'chmod'].map((k) => [
+        k,
+        record(k)
+      ])
+    ) as unknown as Parameters<typeof readOnly>[1];
     const fs = readOnly(join(root, 'versions.git'), files, PUBLISH_BRANCH).promises;
     const note = `${join(root, 'versions.git').replace(/\\/g, '/')}/refs/remotes/origin/siteorigin-publish`;
     await expect(fs.writeFile(note, 'x\n')).resolves.toBeUndefined();
@@ -551,9 +637,14 @@ describe('the push’s view of the versions repository (#1157)', () => {
     // The note for the branch pushed to (#2289), in the folders its name makes; never another branch's.
     const nested = readOnly(join(root, 'versions.git'), files, 'refs/heads/release/docs').promises;
     await expect(nested.writeFile(note, 'x\n')).rejects.toMatchObject({ code: 'EROFS' });
-    await expect(nested.writeFile(`${join(root, 'versions.git').replace(/\\/g, '/')}/refs/remotes/origin/release/docs`, 'x\n')).resolves.toBeUndefined();
+    await expect(
+      nested.writeFile(`${join(root, 'versions.git').replace(/\\/g, '/')}/refs/remotes/origin/release/docs`, 'x\n')
+    ).resolves.toBeUndefined();
     await expect(fs.writeFile(join(root, 'versions.git', 'config'), '')).rejects.toMatchObject({ code: 'EROFS' });
-    for (const write of ['mkdir', 'rmdir', 'unlink', 'symlink', 'chmod'] as const) await expect((fs[write] as (p: string) => Promise<void>)(join(root, 'versions.git', 'refs'))).rejects.toMatchObject({ code: 'EROFS' });
+    for (const write of ['mkdir', 'rmdir', 'unlink', 'symlink', 'chmod'] as const)
+      await expect((fs[write] as (p: string) => Promise<void>)(join(root, 'versions.git', 'refs'))).rejects.toMatchObject({
+        code: 'EROFS'
+      });
     await fs.readFile(join(root, 'versions.git', 'HEAD'));
     expect(calls).toEqual(['readFile']);
   });
@@ -570,7 +661,15 @@ function hostCommit(h: GitHost, parents: string[], files: Record<string, string>
     .join('');
   const tree = h.git(['mktree'], lines).trim();
   const who = `Someone <${email}> ${1_790_001_000 + h.requests.length} +0000`;
-  const raw = [`tree ${tree}`, ...parents.map((p) => `parent ${p}`), `author ${who}`, `committer ${who}`, '', email === PUBLISH_EMAIL ? 'Publish the website' : 'Edit on the host', ''].join('\n');
+  const raw = [
+    `tree ${tree}`,
+    ...parents.map((p) => `parent ${p}`),
+    `author ${who}`,
+    `committer ${who}`,
+    '',
+    email === PUBLISH_EMAIL ? 'Publish the website' : 'Edit on the host',
+    ''
+  ].join('\n');
   const commit = h.git(['hash-object', '-t', 'commit', '-w', '--stdin'], raw).trim();
   h.git(['update-ref', ref, commit]);
   return commit;
@@ -579,213 +678,245 @@ function hostCommit(h: GitHost, parents: string[], files: Record<string, string>
 /** The pushes the host was sent (a fetch's request to it is no push). */
 const sends = (h: GitHost) => h.requests.filter((r) => r.method === 'POST' && r.path.split('?')[0].endsWith('/git-receive-pack'));
 
-describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('a host’s branch that went on without this project (#3896)', { timeout: 60_000 }, () => {
-  it('pulls publications made on another computer after the last one here, naming nothing this computer holds', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const repo = openRepo(root);
-    await repo.init();
-    // A saved version, which nothing here touches or tells the host of.
-    const draft = await repo.writeFiles([{ path: 'siteorigin/pages/draft.json', bytes: text('{"title":"Embargoed"}') }]);
-    const saved = await repo.writeCommit({ tree: draft, parents: [], author: SAVED, committer: SAVED, message: 'Saved\n' });
-    await repo.advanceRef(VERSIONS_BRANCH, saved, null);
-    const first = await publish({ 'index.html': 'one' }, null);
-    await git.push(root, target(h), first);
-    // Published since on another computer, twice.
-    const second = hostCommit(h, [first], { 'index.html': 'two' }, PUBLISH_EMAIL);
-    const third = hostCommit(h, [second], { 'index.html': 'three', 'about.html': 'about' }, PUBLISH_EMAIL);
-    expect(await git.compareRemote(root, target(h))).toEqual({ relation: 'ahead', tip: third, local: first });
-    // Only from where the host and this computer were shown to be.
-    await expect(git.pullRemote(root, target(h), first, second)).rejects.toMatchObject({ code: 'conflict', actual: third });
-    await expect(git.pullRemote(root, target(h), saved, third)).rejects.toMatchObject({ code: 'conflict', actual: first });
-    const before = sends(h).length;
-    expect(await git.pullRemote(root, target(h), first, third)).toEqual({ commit: third, tree: expect.stringMatching(/^[0-9a-f]{40}$/) });
-    expect(sends(h), 'a pull sends the host nothing').toHaveLength(before);
-    const fetches = h.requests.filter((r) => r.said !== undefined);
-    expect(fetches.length).toBeGreaterThan(0);
-    for (const f of fetches) {
-      expect(f.said, 'no commit here is named to the host').not.toMatch(/have [0-9a-f]{40}/);
-      expect(f.said).not.toContain(saved);
-    }
-    expect(await repo.resolveRef(PUBLISH_BRANCH), 'the pull itself moves no branch').toBe(first);
-    expect(await repo.resolveRef(VERSIONS_BRANCH)).toBe(saved);
-    // Stopped before the branch here moved: still publications to pull, and pulled again without reading the host's.
-    expect(await git.compareRemote(root, target(h))).toEqual({ relation: 'ahead', tip: third, local: first });
-    expect(await git.pullRemote(root, target(h), first, third)).toEqual({ commit: third, tree: expect.stringMatching(/^[0-9a-f]{40}$/) });
-    expect(h.requests.filter((r) => r.said !== undefined), 'nothing fetched again').toHaveLength(fetches.length);
-    expect((await repo.readCommit(third)).parents).toEqual([second]);
-    expect(new TextDecoder().decode(await repo.readBlob(third, 'about.html'))).toBe('about');
-    stockGit(['--git-dir', join(root, '.siteorigin', 'versions.git'), 'fsck', '--strict', '--no-dangling'], { cwd: root, home: root });
-    // Moved to it, the next publication follows it: a fast-forward.
-    await repo.advanceRef(PUBLISH_BRANCH, third, first);
-    expect(await git.compareRemote(root, target(h))).toEqual({ relation: 'current', tip: third, local: third });
-    const fourth = await publish({ 'index.html': 'four' }, third);
-    expect(await git.push(root, target(h), fourth)).toEqual({ previous: third, uploaded: true });
-    expect(h.git(['rev-parse', PUBLISH_BRANCH]).trim()).toBe(fourth);
-  });
-
-  it('brings in a host’s history so a quit part way through leaves nothing named that lacks what it names', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const first = await publish({ 'index.html': 'one' }, null);
-    await git.push(root, target(h), first);
-    const second = hostCommit(h, [first], { 'index.html': 'two', 'about.html': 'about' }, PUBLISH_EMAIL);
-    let named = 0;
-    // The app quits once the first object of the import is named.
-    const quitting = openRepo(root, {
-      fault: async (at) => {
-        if (at === 'object-written' && ++named > 1) throw new Error('quit');
+describe.skipIf(!HOST_AVAILABLE && !process.env.CI)(
+  'a host’s branch that went on without this project (#3896)',
+  { timeout: 60_000 },
+  () => {
+    it('pulls publications made on another computer after the last one here, naming nothing this computer holds', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const repo = openRepo(root);
+      await repo.init();
+      // A saved version, which nothing here touches or tells the host of.
+      const draft = await repo.writeFiles([{ path: 'siteorigin/pages/draft.json', bytes: text('{"title":"Embargoed"}') }]);
+      const saved = await repo.writeCommit({ tree: draft, parents: [], author: SAVED, committer: SAVED, message: 'Saved\n' });
+      await repo.advanceRef(VERSIONS_BRANCH, saved, null);
+      const first = await publish({ 'index.html': 'one' }, null);
+      await git.push(root, target(h), first);
+      // Published since on another computer, twice.
+      const second = hostCommit(h, [first], { 'index.html': 'two' }, PUBLISH_EMAIL);
+      const third = hostCommit(h, [second], { 'index.html': 'three', 'about.html': 'about' }, PUBLISH_EMAIL);
+      expect(await git.compareRemote(root, target(h))).toEqual({ relation: 'ahead', tip: third, local: first });
+      // Only from where the host and this computer were shown to be.
+      await expect(git.pullRemote(root, target(h), first, second)).rejects.toMatchObject({ code: 'conflict', actual: third });
+      await expect(git.pullRemote(root, target(h), saved, third)).rejects.toMatchObject({ code: 'conflict', actual: first });
+      const before = sends(h).length;
+      expect(await git.pullRemote(root, target(h), first, third)).toEqual({ commit: third, tree: expect.stringMatching(/^[0-9a-f]{40}$/) });
+      expect(sends(h), 'a pull sends the host nothing').toHaveLength(before);
+      const fetches = h.requests.filter((r) => r.said !== undefined);
+      expect(fetches.length).toBeGreaterThan(0);
+      for (const f of fetches) {
+        expect(f.said, 'no commit here is named to the host').not.toMatch(/have [0-9a-f]{40}/);
+        expect(f.said).not.toContain(saved);
       }
+      expect(await repo.resolveRef(PUBLISH_BRANCH), 'the pull itself moves no branch').toBe(first);
+      expect(await repo.resolveRef(VERSIONS_BRANCH)).toBe(saved);
+      // Stopped before the branch here moved: still publications to pull, and pulled again without reading the host's.
+      expect(await git.compareRemote(root, target(h))).toEqual({ relation: 'ahead', tip: third, local: first });
+      expect(await git.pullRemote(root, target(h), first, third)).toEqual({ commit: third, tree: expect.stringMatching(/^[0-9a-f]{40}$/) });
+      expect(
+        h.requests.filter((r) => r.said !== undefined),
+        'nothing fetched again'
+      ).toHaveLength(fetches.length);
+      expect((await repo.readCommit(third)).parents).toEqual([second]);
+      expect(new TextDecoder().decode(await repo.readBlob(third, 'about.html'))).toBe('about');
+      stockGit(['--git-dir', join(root, '.siteorigin', 'versions.git'), 'fsck', '--strict', '--no-dangling'], { cwd: root, home: root });
+      // Moved to it, the next publication follows it: a fast-forward.
+      await repo.advanceRef(PUBLISH_BRANCH, third, first);
+      expect(await git.compareRemote(root, target(h))).toEqual({ relation: 'current', tip: third, local: third });
+      const fourth = await publish({ 'index.html': 'four' }, third);
+      expect(await git.push(root, target(h), fourth)).toEqual({ previous: third, uploaded: true });
+      expect(h.git(['rev-parse', PUBLISH_BRANCH]).trim()).toBe(fourth);
     });
-    await expect(pullRemote(quitting, target(h), first, second, new AbortController().signal, { ca: h.ca })).rejects.toThrow('quit');
-    expect(named).toBeGreaterThan(1);
-    expect(await pullRemote(openRepo(root), target(h), first, second, new AbortController().signal, { ca: h.ca })).toMatchObject({ commit: second });
-    const repo = openRepo(root);
-    await repo.advanceRef(PUBLISH_BRANCH, second, first);
-    expect(new TextDecoder().decode(await repo.readBlob(second, 'about.html'))).toBe('about');
-    stockGit(['--git-dir', join(root, '.siteorigin', 'versions.git'), 'fsck', '--strict', '--no-dangling'], { cwd: root, home: root });
-  });
 
-  it('tells the host’s own history from publications made elsewhere, and brings none of it in', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const first = await publish({ 'index.html': 'one' }, null);
-    await git.push(root, target(h), first);
-    const edit = hostCommit(h, [first], { 'index.html': 'one', 'README.md': '# Ours' }, 'someone@example.com');
-    expect(await git.compareRemote(root, target(h))).toEqual({ relation: 'diverged', tip: edit, local: first });
-    await expect(git.pullRemote(root, target(h), first, edit)).rejects.toMatchObject({ code: 'diverged', actual: edit });
-    await expect(openRepo(root).readCommit(edit), 'nothing of it was kept').rejects.toMatchObject({ code: 'not-found' });
-    // Publications that do not follow this project's one after another are not either: a merge of two, or another history.
-    const elsewhere = hostCommit(h, [first], { 'index.html': 'elsewhere' }, PUBLISH_EMAIL);
-    const merged = hostCommit(h, [elsewhere, first], { 'index.html': 'merged' }, PUBLISH_EMAIL);
-    expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: merged });
-    const unrelated = hostCommit(h, [], { 'index.html': 'another site' }, PUBLISH_EMAIL);
-    expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: unrelated });
-    await expect(git.pullRemote(root, target(h), first, unrelated)).rejects.toMatchObject({ code: 'diverged' });
-    expect(sends(h)).toHaveLength(1);
-  });
-
-  it('publishes over the host’s own history only at the author’s word, for that branch, keeping it beneath', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const repo = openRepo(root);
-    const first = await publish({ 'index.html': 'one' }, null);
-    await git.push(root, target(h), first);
-    const edit = hostCommit(h, [first], { 'index.html': 'one', 'README.md': '# Ours' }, 'someone@example.com');
-    h.git(['update-ref', 'refs/heads/gh-pages', edit]);
-    const second = await publish({ 'index.html': 'two' }, first);
-    await expect(git.push(root, target(h), second)).rejects.toMatchObject({ code: 'diverged', actual: edit });
-    // Brought here, the host's history moves no branch, and only while the host is still there.
-    await expect(git.adoptRemote(root, target(h), first)).rejects.toMatchObject({ code: 'conflict', actual: edit });
-    expect(await git.adoptRemote(root, target(h), edit)).toEqual({ commit: edit, tree: expect.stringMatching(/^[0-9a-f]{40}$/) });
-    expect(await repo.resolveRef(PUBLISH_BRANCH)).toBe(second);
-    // The publication over it, as commitPublication makes one.
-    const tree = await repo.writeFiles([{ path: 'index.html', bytes: text('two') }]);
-    const over = await repo.writeCommit({ tree, parents: [edit], author: APP, committer: APP, message: `Publish the website\n\n${BUILDS_ON}: ${edit}\n` });
-    await repo.advanceRef(PUBLISH_BRANCH, over, second);
-    const before = sends(h).length;
-    // Not unasked; not over a commit the host is not at; not to another branch at the same commit, which was never asked.
-    await expect(git.push(root, target(h), over)).rejects.toMatchObject({ code: 'diverged', actual: edit });
-    await expect(git.push(root, target(h), over, [], { over: first })).rejects.toMatchObject({ code: 'conflict', actual: edit });
-    await expect(git.push(root, target(h, { username: USER, password: TOKEN }, 'refs/heads/gh-pages'), over)).rejects.toMatchObject({ code: 'diverged', actual: edit });
-    expect(sends(h)).toHaveLength(before);
-    expect(await git.compareRemote(root, target(h)), 'still the author’s to choose').toMatchObject({ relation: 'diverged', tip: edit });
-    expect(await git.push(root, target(h), over, [], { over: edit })).toEqual({ previous: edit, uploaded: true });
-    expect(h.git(['rev-parse', PUBLISH_BRANCH]).trim()).toBe(over);
-    expect(h.git(['rev-parse', `${PUBLISH_BRANCH}^`]).trim(), 'the host’s own history is kept beneath').toBe(edit);
-    expect(h.git(['rev-parse', 'refs/heads/gh-pages']).trim()).toBe(edit);
-    h.git(['fsck', '--strict', '--no-dangling']);
-    // From then on the branch is this project's: an ordinary publication follows it.
-    expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'current', tip: over });
-    const next = await publish({ 'index.html': 'three' }, over);
-    expect(await git.push(root, target(h), next)).toEqual({ previous: over, uploaded: true });
-    // What it builds on is never sent anywhere that lacks it: a branch that was deleted, or one of another history.
-    h.git(['update-ref', '-d', 'refs/heads/gh-pages']);
-    await expect(git.push(root, target(h, { username: USER, password: TOKEN }, 'refs/heads/gh-pages'), next)).rejects.toMatchObject({ code: 'invalid' });
-    expect(h.git(['for-each-ref', '--format=%(refname)', 'refs/heads/gh-pages']).trim()).toBe('');
-  });
-
-  it('never takes history published over for this project’s own, though it be another project’s publications', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const repo = openRepo(root);
-    const mine = await publish({ 'index.html': 'mine' }, null);
-    // Another project's publications, on two branches of the host, the older on a third.
-    const older = hostCommit(h, [], { 'index.html': 'theirs, older' }, PUBLISH_EMAIL);
-    const theirs = hostCommit(h, [older], { 'index.html': 'theirs' }, PUBLISH_EMAIL);
-    h.git(['update-ref', 'refs/heads/gh-pages', theirs]);
-    h.git(['update-ref', 'refs/heads/old', older]);
-    const pages = target(h, undefined, 'refs/heads/gh-pages');
-    expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: theirs });
-    // Brought here part way, the app quitting once the older commit (its file, its folder, then it) is named: none of
-    // it is taken for this project's.
-    let named = 0;
-    const quitting = openRepo(root, {
-      fault: async (at) => {
-        if (at === 'object-written' && ++named > 3) throw new Error('quit');
-      }
+    it('brings in a host’s history so a quit part way through leaves nothing named that lacks what it names', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const first = await publish({ 'index.html': 'one' }, null);
+      await git.push(root, target(h), first);
+      const second = hostCommit(h, [first], { 'index.html': 'two', 'about.html': 'about' }, PUBLISH_EMAIL);
+      let named = 0;
+      // The app quits once the first object of the import is named.
+      const quitting = openRepo(root, {
+        fault: async (at) => {
+          if (at === 'object-written' && ++named > 1) throw new Error('quit');
+        }
+      });
+      await expect(pullRemote(quitting, target(h), first, second, new AbortController().signal, { ca: h.ca })).rejects.toThrow('quit');
+      expect(named).toBeGreaterThan(1);
+      expect(await pullRemote(openRepo(root), target(h), first, second, new AbortController().signal, { ca: h.ca })).toMatchObject({
+        commit: second
+      });
+      const repo = openRepo(root);
+      await repo.advanceRef(PUBLISH_BRANCH, second, first);
+      expect(new TextDecoder().decode(await repo.readBlob(second, 'about.html'))).toBe('about');
+      stockGit(['--git-dir', join(root, '.siteorigin', 'versions.git'), 'fsck', '--strict', '--no-dangling'], { cwd: root, home: root });
     });
-    await expect(adoptRemote(quitting, target(h), theirs, new AbortController().signal, { ca: h.ca })).rejects.toThrow('quit');
-    expect(await repo.readCommit(older), 'the older commit is here').toMatchObject({ parents: [] });
-    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/old'))).toMatchObject({ relation: 'diverged', tip: older });
-    // Brought here to publish over, then stopped before anything was published: still the author's to choose.
-    await git.adoptRemote(root, target(h), theirs);
-    expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: theirs });
-    const tree = (await repo.readCommit(mine)).tree;
-    const recovery = await repo.writeCommit({ tree, parents: [theirs], author: APP, committer: APP, message: `Publish the website\n\n${BUILDS_ON}: ${theirs}\n` });
-    await repo.advanceRef(PUBLISH_BRANCH, recovery, mine);
-    expect(await git.push(root, target(h), recovery, [], { over: theirs })).toEqual({ previous: theirs, uploaded: true });
-    // The other branches at that history are not this project's: not said to be, and not pushed to unasked.
-    expect(await git.compareRemote(root, pages)).toMatchObject({ relation: 'diverged', tip: theirs });
-    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/old'))).toMatchObject({ relation: 'diverged', tip: older });
-    // A publication made to follow it, as one would be for a branch taken to hold an earlier publication.
-    const following = await repo.writeCommit({ tree, parents: [theirs], author: APP, committer: APP, message: 'Publish the website\n' });
-    await repo.advanceRef(PUBLISH_BRANCH, following, recovery);
-    const before = sends(h).length;
-    await expect(git.push(root, pages, following)).rejects.toMatchObject({ code: 'diverged', actual: theirs });
-    expect(sends(h)).toHaveLength(before);
-    expect(h.git(['rev-parse', 'refs/heads/gh-pages']).trim()).toBe(theirs);
-  });
 
-  it('says alike, in a check, a pull and a push, that a publication beneath a host’s edit published over is another’s', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const first = await publish({ 'index.html': 'one' }, null);
-    await git.push(root, target(h), first);
-    // Published on another computer, then edited on the host; brought here to publish over, and stopped there.
-    const elsewhere = hostCommit(h, [first], { 'index.html': 'elsewhere' }, PUBLISH_EMAIL);
-    const edit = hostCommit(h, [elsewhere], { 'index.html': 'elsewhere', 'README.md': '# Ours' }, 'someone@example.com');
-    h.git(['update-ref', 'refs/heads/gh-pages', elsewhere]);
-    const pages = target(h, undefined, 'refs/heads/gh-pages');
-    await git.adoptRemote(root, target(h), edit);
-    expect(await git.compareRemote(root, pages)).toMatchObject({ relation: 'diverged', tip: elsewhere });
-    await expect(git.pullRemote(root, pages, first, elsewhere)).rejects.toMatchObject({ code: 'diverged', actual: elsewhere });
-    // Nor any publication made on it since: what follows another's history is not this project's either.
-    const later = hostCommit(h, [elsewhere], { 'index.html': 'later' }, PUBLISH_EMAIL, 'refs/heads/later');
-    const onward = target(h, undefined, 'refs/heads/later');
-    expect(await git.compareRemote(root, onward)).toMatchObject({ relation: 'diverged', tip: later });
-    await expect(git.pullRemote(root, onward, first, later)).rejects.toMatchObject({ code: 'diverged', actual: later });
-    const repo = openRepo(root);
-    const tree = (await repo.readCommit(first)).tree;
-    const following = await repo.writeCommit({ tree, parents: [elsewhere], author: APP, committer: APP, message: 'Publish the website\n' });
-    await repo.advanceRef(PUBLISH_BRANCH, following, first);
-    await expect(git.push(root, pages, following)).rejects.toMatchObject({ code: 'diverged', actual: elsewhere });
-    // At the author's word it is published over, as any other.
-    expect(await git.push(root, pages, following, [], { over: elsewhere })).toEqual({ previous: elsewhere, uploaded: true });
-    // This project's own publication beneath it, which was here before, is still this project's.
-    h.git(['update-ref', 'refs/heads/old', first]);
-    expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/old'))).toMatchObject({ relation: 'behind', tip: first });
-  });
+    it('tells the host’s own history from publications made elsewhere, and brings none of it in', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const first = await publish({ 'index.html': 'one' }, null);
+      await git.push(root, target(h), first);
+      const edit = hostCommit(h, [first], { 'index.html': 'one', 'README.md': '# Ours' }, 'someone@example.com');
+      expect(await git.compareRemote(root, target(h))).toEqual({ relation: 'diverged', tip: edit, local: first });
+      await expect(git.pullRemote(root, target(h), first, edit)).rejects.toMatchObject({ code: 'diverged', actual: edit });
+      await expect(openRepo(root).readCommit(edit), 'nothing of it was kept').rejects.toMatchObject({ code: 'not-found' });
+      // Publications that do not follow this project's one after another are not either: a merge of two, or another history.
+      const elsewhere = hostCommit(h, [first], { 'index.html': 'elsewhere' }, PUBLISH_EMAIL);
+      const merged = hostCommit(h, [elsewhere, first], { 'index.html': 'merged' }, PUBLISH_EMAIL);
+      expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: merged });
+      const unrelated = hostCommit(h, [], { 'index.html': 'another site' }, PUBLISH_EMAIL);
+      expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: unrelated });
+      await expect(git.pullRemote(root, target(h), first, unrelated)).rejects.toMatchObject({ code: 'diverged' });
+      expect(sends(h)).toHaveLength(1);
+    });
 
-  it('never publishes over a branch whose history holds a saved version', async () => {
-    const h = await host();
-    const git = client(h.ca);
-    const saved = hostCommit(h, [], { 'draft.json': '{"title":"Embargoed"}' }, SAVED_EMAIL);
-    const byHand = hostCommit(h, [saved], { 'index.html': 'hi' }, 'someone@example.com');
-    await expect(git.adoptRemote(root, target(h), byHand)).rejects.toMatchObject({ code: 'invalid' });
-    await expect(openRepo(root).readCommit(byHand)).rejects.toMatchObject({ code: 'not-found' });
-  });
-});
+    it('publishes over the host’s own history only at the author’s word, for that branch, keeping it beneath', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const repo = openRepo(root);
+      const first = await publish({ 'index.html': 'one' }, null);
+      await git.push(root, target(h), first);
+      const edit = hostCommit(h, [first], { 'index.html': 'one', 'README.md': '# Ours' }, 'someone@example.com');
+      h.git(['update-ref', 'refs/heads/gh-pages', edit]);
+      const second = await publish({ 'index.html': 'two' }, first);
+      await expect(git.push(root, target(h), second)).rejects.toMatchObject({ code: 'diverged', actual: edit });
+      // Brought here, the host's history moves no branch, and only while the host is still there.
+      await expect(git.adoptRemote(root, target(h), first)).rejects.toMatchObject({ code: 'conflict', actual: edit });
+      expect(await git.adoptRemote(root, target(h), edit)).toEqual({ commit: edit, tree: expect.stringMatching(/^[0-9a-f]{40}$/) });
+      expect(await repo.resolveRef(PUBLISH_BRANCH)).toBe(second);
+      // The publication over it, as commitPublication makes one.
+      const tree = await repo.writeFiles([{ path: 'index.html', bytes: text('two') }]);
+      const over = await repo.writeCommit({
+        tree,
+        parents: [edit],
+        author: APP,
+        committer: APP,
+        message: `Publish the website\n\n${BUILDS_ON}: ${edit}\n`
+      });
+      await repo.advanceRef(PUBLISH_BRANCH, over, second);
+      const before = sends(h).length;
+      // Not unasked; not over a commit the host is not at; not to another branch at the same commit, which was never asked.
+      await expect(git.push(root, target(h), over)).rejects.toMatchObject({ code: 'diverged', actual: edit });
+      await expect(git.push(root, target(h), over, [], { over: first })).rejects.toMatchObject({ code: 'conflict', actual: edit });
+      await expect(git.push(root, target(h, { username: USER, password: TOKEN }, 'refs/heads/gh-pages'), over)).rejects.toMatchObject({
+        code: 'diverged',
+        actual: edit
+      });
+      expect(sends(h)).toHaveLength(before);
+      expect(await git.compareRemote(root, target(h)), 'still the author’s to choose').toMatchObject({ relation: 'diverged', tip: edit });
+      expect(await git.push(root, target(h), over, [], { over: edit })).toEqual({ previous: edit, uploaded: true });
+      expect(h.git(['rev-parse', PUBLISH_BRANCH]).trim()).toBe(over);
+      expect(h.git(['rev-parse', `${PUBLISH_BRANCH}^`]).trim(), 'the host’s own history is kept beneath').toBe(edit);
+      expect(h.git(['rev-parse', 'refs/heads/gh-pages']).trim()).toBe(edit);
+      h.git(['fsck', '--strict', '--no-dangling']);
+      // From then on the branch is this project's: an ordinary publication follows it.
+      expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'current', tip: over });
+      const next = await publish({ 'index.html': 'three' }, over);
+      expect(await git.push(root, target(h), next)).toEqual({ previous: over, uploaded: true });
+      // What it builds on is never sent anywhere that lacks it: a branch that was deleted, or one of another history.
+      h.git(['update-ref', '-d', 'refs/heads/gh-pages']);
+      await expect(git.push(root, target(h, { username: USER, password: TOKEN }, 'refs/heads/gh-pages'), next)).rejects.toMatchObject({
+        code: 'invalid'
+      });
+      expect(h.git(['for-each-ref', '--format=%(refname)', 'refs/heads/gh-pages']).trim()).toBe('');
+    });
+
+    it('never takes history published over for this project’s own, though it be another project’s publications', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const repo = openRepo(root);
+      const mine = await publish({ 'index.html': 'mine' }, null);
+      // Another project's publications, on two branches of the host, the older on a third.
+      const older = hostCommit(h, [], { 'index.html': 'theirs, older' }, PUBLISH_EMAIL);
+      const theirs = hostCommit(h, [older], { 'index.html': 'theirs' }, PUBLISH_EMAIL);
+      h.git(['update-ref', 'refs/heads/gh-pages', theirs]);
+      h.git(['update-ref', 'refs/heads/old', older]);
+      const pages = target(h, undefined, 'refs/heads/gh-pages');
+      expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: theirs });
+      // Brought here part way, the app quitting once the older commit (its file, its folder, then it) is named: none of
+      // it is taken for this project's.
+      let named = 0;
+      const quitting = openRepo(root, {
+        fault: async (at) => {
+          if (at === 'object-written' && ++named > 3) throw new Error('quit');
+        }
+      });
+      await expect(adoptRemote(quitting, target(h), theirs, new AbortController().signal, { ca: h.ca })).rejects.toThrow('quit');
+      expect(await repo.readCommit(older), 'the older commit is here').toMatchObject({ parents: [] });
+      expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/old'))).toMatchObject({ relation: 'diverged', tip: older });
+      // Brought here to publish over, then stopped before anything was published: still the author's to choose.
+      await git.adoptRemote(root, target(h), theirs);
+      expect(await git.compareRemote(root, target(h))).toMatchObject({ relation: 'diverged', tip: theirs });
+      const tree = (await repo.readCommit(mine)).tree;
+      const recovery = await repo.writeCommit({
+        tree,
+        parents: [theirs],
+        author: APP,
+        committer: APP,
+        message: `Publish the website\n\n${BUILDS_ON}: ${theirs}\n`
+      });
+      await repo.advanceRef(PUBLISH_BRANCH, recovery, mine);
+      expect(await git.push(root, target(h), recovery, [], { over: theirs })).toEqual({ previous: theirs, uploaded: true });
+      // The other branches at that history are not this project's: not said to be, and not pushed to unasked.
+      expect(await git.compareRemote(root, pages)).toMatchObject({ relation: 'diverged', tip: theirs });
+      expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/old'))).toMatchObject({ relation: 'diverged', tip: older });
+      // A publication made to follow it, as one would be for a branch taken to hold an earlier publication.
+      const following = await repo.writeCommit({ tree, parents: [theirs], author: APP, committer: APP, message: 'Publish the website\n' });
+      await repo.advanceRef(PUBLISH_BRANCH, following, recovery);
+      const before = sends(h).length;
+      await expect(git.push(root, pages, following)).rejects.toMatchObject({ code: 'diverged', actual: theirs });
+      expect(sends(h)).toHaveLength(before);
+      expect(h.git(['rev-parse', 'refs/heads/gh-pages']).trim()).toBe(theirs);
+    });
+
+    it('says alike, in a check, a pull and a push, that a publication beneath a host’s edit published over is another’s', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const first = await publish({ 'index.html': 'one' }, null);
+      await git.push(root, target(h), first);
+      // Published on another computer, then edited on the host; brought here to publish over, and stopped there.
+      const elsewhere = hostCommit(h, [first], { 'index.html': 'elsewhere' }, PUBLISH_EMAIL);
+      const edit = hostCommit(h, [elsewhere], { 'index.html': 'elsewhere', 'README.md': '# Ours' }, 'someone@example.com');
+      h.git(['update-ref', 'refs/heads/gh-pages', elsewhere]);
+      const pages = target(h, undefined, 'refs/heads/gh-pages');
+      await git.adoptRemote(root, target(h), edit);
+      expect(await git.compareRemote(root, pages)).toMatchObject({ relation: 'diverged', tip: elsewhere });
+      await expect(git.pullRemote(root, pages, first, elsewhere)).rejects.toMatchObject({ code: 'diverged', actual: elsewhere });
+      // Nor any publication made on it since: what follows another's history is not this project's either.
+      const later = hostCommit(h, [elsewhere], { 'index.html': 'later' }, PUBLISH_EMAIL, 'refs/heads/later');
+      const onward = target(h, undefined, 'refs/heads/later');
+      expect(await git.compareRemote(root, onward)).toMatchObject({ relation: 'diverged', tip: later });
+      await expect(git.pullRemote(root, onward, first, later)).rejects.toMatchObject({ code: 'diverged', actual: later });
+      const repo = openRepo(root);
+      const tree = (await repo.readCommit(first)).tree;
+      const following = await repo.writeCommit({
+        tree,
+        parents: [elsewhere],
+        author: APP,
+        committer: APP,
+        message: 'Publish the website\n'
+      });
+      await repo.advanceRef(PUBLISH_BRANCH, following, first);
+      await expect(git.push(root, pages, following)).rejects.toMatchObject({ code: 'diverged', actual: elsewhere });
+      // At the author's word it is published over, as any other.
+      expect(await git.push(root, pages, following, [], { over: elsewhere })).toEqual({ previous: elsewhere, uploaded: true });
+      // This project's own publication beneath it, which was here before, is still this project's.
+      h.git(['update-ref', 'refs/heads/old', first]);
+      expect(await git.compareRemote(root, target(h, undefined, 'refs/heads/old'))).toMatchObject({ relation: 'behind', tip: first });
+    });
+
+    it('never publishes over a branch whose history holds a saved version', async () => {
+      const h = await host();
+      const git = client(h.ca);
+      const saved = hostCommit(h, [], { 'draft.json': '{"title":"Embargoed"}' }, SAVED_EMAIL);
+      const byHand = hostCommit(h, [saved], { 'index.html': 'hi' }, 'someone@example.com');
+      await expect(git.adoptRemote(root, target(h), byHand)).rejects.toMatchObject({ code: 'invalid' });
+      await expect(openRepo(root).readCommit(byHand)).rejects.toMatchObject({ code: 'not-found' });
+    });
+  }
+);
 
 describe('a host’s pack, looked at before it is read (#3896)', () => {
   const u32 = (n: number) => {
@@ -823,15 +954,37 @@ describe('a host’s pack, looked at before it is read (#3896)', () => {
   const limits = { ...GIT_LIMITS, maxBlobBytes: 10, maxTotalBytes: 16 };
 
   it('takes one within the limits', () => {
-    expect(code(() => checkPack(pack([{ type: 3, body: Buffer.from('hello') }, { type: 1, body: Buffer.from('tree x') }]), limits))).toBeNull();
+    expect(
+      code(() =>
+        checkPack(
+          pack([
+            { type: 3, body: Buffer.from('hello') },
+            { type: 1, body: Buffer.from('tree x') }
+          ]),
+          limits
+        )
+      )
+    ).toBeNull();
   });
 
   it('refuses an object larger than a file may be, more than the repository takes, or one that inflates past its header', () => {
     expect(code(() => checkPack(pack([{ type: 3, body: Buffer.alloc(11) }]), limits))).toBe('too-large');
-    expect(code(() => checkPack(pack([{ type: 3, body: Buffer.alloc(9) }, { type: 3, body: Buffer.alloc(9) }]), limits))).toBe('too-large');
+    expect(
+      code(() =>
+        checkPack(
+          pack([
+            { type: 3, body: Buffer.alloc(9) },
+            { type: 3, body: Buffer.alloc(9) }
+          ]),
+          limits
+        )
+      )
+    ).toBe('too-large');
     expect(code(() => checkPack(pack([{ type: 3, body: Buffer.alloc(10_000_000), size: 5 }]), limits))).toBe('too-large');
     // A delta whose result would be larger than a file may be: its base's size, then its result's.
-    expect(code(() => checkPack(pack([{ type: 7, base: Buffer.alloc(20), body: Buffer.from([1, 11, 0x90, 1]) }]), limits))).toBe('too-large');
+    expect(code(() => checkPack(pack([{ type: 7, base: Buffer.alloc(20), body: Buffer.from([1, 11, 0x90, 1]) }]), limits))).toBe(
+      'too-large'
+    );
   });
 
   it('refuses what is no pack, or is cut short', () => {
@@ -854,9 +1007,39 @@ describe('a host’s pack, looked at before it is read (#3896)', () => {
     const first = 1 + deflateSync(Buffer.from('hello')).length;
     // A delta on it: its base's size, its result's, then one copy of five bytes from its start.
     const delta = Buffer.from([5, 5, 0x90, 5]);
-    expect(code(() => checkPack(pack([{ type: 3, body: Buffer.from('hello') }, { type: 6, base: Buffer.from([first]), body: delta }]), limits))).toBeNull();
-    expect(code(() => checkPack(pack([{ type: 3, body: Buffer.from('hello') }, { type: 6, base: Buffer.from([first - 1]), body: delta }]), limits))).toBe('unreachable');
-    expect(code(() => checkPack(pack([{ type: 3, body: Buffer.from('hello') }, { type: 6, base: Buffer.from([first + 4]), body: delta }]), limits))).toBe('unreachable');
+    expect(
+      code(() =>
+        checkPack(
+          pack([
+            { type: 3, body: Buffer.from('hello') },
+            { type: 6, base: Buffer.from([first]), body: delta }
+          ]),
+          limits
+        )
+      )
+    ).toBeNull();
+    expect(
+      code(() =>
+        checkPack(
+          pack([
+            { type: 3, body: Buffer.from('hello') },
+            { type: 6, base: Buffer.from([first - 1]), body: delta }
+          ]),
+          limits
+        )
+      )
+    ).toBe('unreachable');
+    expect(
+      code(() =>
+        checkPack(
+          pack([
+            { type: 3, body: Buffer.from('hello') },
+            { type: 6, base: Buffer.from([first + 4]), body: delta }
+          ]),
+          limits
+        )
+      )
+    ).toBe('unreachable');
   });
 });
 
@@ -887,8 +1070,18 @@ describe('settling a push whose reply was lost (#1157)', () => {
 
   it('takes the push as landed only when the host’s branch is at the pinned commit', async () => {
     const landed = lostPush(async () => PINNED);
-    expect(await httpsGitTransport(landed.git, { lookupMs: 50 }).push(root, request())).toEqual({ commit: PINNED, uploaded: true, reconciled: true, receipt: null });
-    expect(landed.looks).toEqual([{ target: { url: 'https://git.example/site.git', ref: PUBLISH_BRANCH, auth: { username: USER, password: TOKEN } }, opts: { timeoutMs: 50 } }]);
+    expect(await httpsGitTransport(landed.git, { lookupMs: 50 }).push(root, request())).toEqual({
+      commit: PINNED,
+      uploaded: true,
+      reconciled: true,
+      receipt: null
+    });
+    expect(landed.looks).toEqual([
+      {
+        target: { url: 'https://git.example/site.git', ref: PUBLISH_BRANCH, auth: { username: USER, password: TOKEN } },
+        opts: { timeoutMs: 50 }
+      }
+    ]);
     // Settled by the very branch pushed to (#2289), not the default one.
     const onMain = lostPush(async () => PINNED);
     await httpsGitTransport(onMain.git, { lookupMs: 50 }).push(root, request({ ref: 'refs/heads/main' }));
@@ -902,7 +1095,10 @@ describe('settling a push whose reply was lost (#1157)', () => {
     const controller = new AbortController();
     const calls: unknown[] = [];
     const git: RemoteGit = {
-      push: async (_root, _target, _commit, _secrets, opts) => (calls.push(['push', opts?.signal]), Promise.reject(new GitError('outcome-unknown', 'lost'))),
+      push: async (_root, _target, _commit, _secrets, opts) => (
+        calls.push(['push', opts?.signal]),
+        Promise.reject(new GitError('outcome-unknown', 'lost'))
+      ),
       remoteTip: async (_target, opts) => {
         calls.push(['tip', opts?.signal]);
         controller.abort();
@@ -913,7 +1109,9 @@ describe('settling a push whose reply was lost (#1157)', () => {
       pullRemote: async () => Promise.reject(new Error('not asked')),
       adoptRemote: async () => Promise.reject(new Error('not asked'))
     };
-    await expect(httpsGitTransport(git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({ code: 'outcome-unknown' });
+    await expect(httpsGitTransport(git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({
+      code: 'outcome-unknown'
+    });
     expect(calls).toEqual([
       ['push', controller.signal],
       ['tip', controller.signal]
@@ -924,23 +1122,44 @@ describe('settling a push whose reply was lost (#1157)', () => {
     const stopped = lostPush(async () => PINNED);
     const controller = new AbortController();
     controller.abort();
-    await expect(httpsGitTransport(stopped.git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({ code: 'outcome-unknown' });
+    await expect(httpsGitTransport(stopped.git).push(root, request({ signal: controller.signal }))).rejects.toMatchObject({
+      code: 'outcome-unknown'
+    });
     expect(stopped.looks).toEqual([]);
     const looks: unknown[] = [];
-    const refused: RemoteGit = { push: async () => Promise.reject(new GitError('auth-rejected', 'no')), remoteTip: async () => (looks.push(1), PINNED), compareRemote: async () => Promise.reject(new Error('not asked')), remoteHead: async () => Promise.reject(new Error('not asked')), pullRemote: async () => Promise.reject(new Error('not asked')), adoptRemote: async () => Promise.reject(new Error('not asked')) };
+    const refused: RemoteGit = {
+      push: async () => Promise.reject(new GitError('auth-rejected', 'no')),
+      remoteTip: async () => (looks.push(1), PINNED),
+      compareRemote: async () => Promise.reject(new Error('not asked')),
+      remoteHead: async () => Promise.reject(new Error('not asked')),
+      pullRemote: async () => Promise.reject(new Error('not asked')),
+      adoptRemote: async () => Promise.reject(new Error('not asked'))
+    };
     await expect(httpsGitTransport(refused).push(root, request())).rejects.toMatchObject({ code: 'auth-rejected' });
     expect(looks).toEqual([]);
   });
 
   it('asks for the credential only for the approved address, and refuses any other branch or address first', async () => {
     const asked: string[] = [];
-    const git: RemoteGit = { push: async () => ({ previous: null, uploaded: true }), remoteTip: async () => null, compareRemote: async () => ({ relation: 'absent', tip: null, local: null }), remoteHead: async () => Promise.reject(new Error('not asked')), pullRemote: async () => Promise.reject(new Error('not asked')), adoptRemote: async () => Promise.reject(new Error('not asked')) };
+    const git: RemoteGit = {
+      push: async () => ({ previous: null, uploaded: true }),
+      remoteTip: async () => null,
+      compareRemote: async () => ({ relation: 'absent', tip: null, local: null }),
+      remoteHead: async () => Promise.reject(new Error('not asked')),
+      pullRemote: async () => Promise.reject(new Error('not asked')),
+      adoptRemote: async () => Promise.reject(new Error('not asked'))
+    };
     const t = httpsGitTransport(git);
     await t.push(root, request({ credentials: async (url) => (asked.push(url), null) }));
     expect(asked).toEqual(['https://git.example/site.git']);
     const record = async (url: string) => (asked.push(url), null);
-    await expect(t.push(root, request({ endpoint: 'https://git.example/site.git/', credentials: record }))).rejects.toMatchObject({ code: 'invalid' });
-    for (const ref of ['refs/tags/main', 'main', 'refs/heads/a..b', 'refs/heads/a@{b}']) await expect(t.push(root, request({ ref: ref as PushRequest['ref'], credentials: record }))).rejects.toMatchObject({ code: 'invalid' });
+    await expect(t.push(root, request({ endpoint: 'https://git.example/site.git/', credentials: record }))).rejects.toMatchObject({
+      code: 'invalid'
+    });
+    for (const ref of ['refs/tags/main', 'main', 'refs/heads/a..b', 'refs/heads/a@{b}'])
+      await expect(t.push(root, request({ ref: ref as PushRequest['ref'], credentials: record }))).rejects.toMatchObject({
+        code: 'invalid'
+      });
     await expect(t.push(root, request({ commit: 'HEAD' }))).rejects.toMatchObject({ code: 'invalid' });
     expect(asked).toHaveLength(1);
   });
@@ -956,7 +1175,13 @@ describe('the publishing credential store (#1157)', () => {
     await store.set(ID, owner(), { username: ` ${USER} `, token: `${TOKEN}\n` });
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(await store.resolve(ID, owner())).toEqual({ username: USER, token: TOKEN });
-    for (const other of [{ projectId: 'p_other' }, { dir: join(root, 'copy') }, { url: 'https://git.example/other.git' }, { branch: 'main' }]) expect(await store.resolve(ID, { ...owner(), ...other })).toBeNull();
+    for (const other of [
+      { projectId: 'p_other' },
+      { dir: join(root, 'copy') },
+      { url: 'https://git.example/other.git' },
+      { branch: 'main' }
+    ])
+      expect(await store.resolve(ID, { ...owner(), ...other })).toBeNull();
     expect(await store.resolve('rb_ffffffffffffffffffffffff', owner())).toBeNull();
     expect(await store.values()).toEqual([TOKEN]);
     await expect(store.set(ID, owner(), { username: 'a:b', token: TOKEN })).rejects.toThrow();
@@ -972,7 +1197,10 @@ describe('the publishing credential store (#1157)', () => {
     const file = join(root, 'remote-credentials.json');
     const store = createRemoteCredentialStore(() => file);
     const other = 'rb_ffffffffffffffffffffffff';
-    await Promise.all([store.set(ID, owner(), { username: USER, token: TOKEN }), store.set(other, { ...owner(), projectId: 'p_two' }, { username: USER, token: `${TOKEN}2` })]);
+    await Promise.all([
+      store.set(ID, owner(), { username: USER, token: TOKEN }),
+      store.set(other, { ...owner(), projectId: 'p_two' }, { username: USER, token: `${TOKEN}2` })
+    ]);
     expect((await store.values()).sort()).toEqual([TOKEN, `${TOKEN}2`]);
     // A copy of the folder elsewhere asks to forget the binding it carries: the original's stays.
     await store.forget(ID, { ...owner(), dir: join(root, 'copy') });
@@ -1000,7 +1228,12 @@ describe('the publishing credential store (#1157)', () => {
     const outside = join(root, 'outside');
     mkdirSync(project);
     mkdirSync(outside);
-    const state = { binding: { id: ID, provider: 'https-git' as const, url: 'https://git.example/site.git', branch: 'siteorigin-publish', site: null }, content: null, acknowledged: null, receipt: null };
+    const state = {
+      binding: { id: ID, provider: 'https-git' as const, url: 'https://git.example/site.git', branch: 'siteorigin-publish', site: null },
+      content: null,
+      acknowledged: null,
+      receipt: null
+    };
     await writeRemoteState(outside, state);
     // A junction on Windows, which needs no administrator to make.
     symlinkSync(join(outside, '.siteorigin'), join(project, '.siteorigin'), process.platform === 'win32' ? 'junction' : 'dir');

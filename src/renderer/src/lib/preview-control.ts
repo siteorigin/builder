@@ -6,7 +6,13 @@
  * asked for.
  */
 import { hasDarkPalette } from '@shared/color-scheme';
-import type { PreviewControlRefusal, PreviewControlRequest, PreviewControlResult, PreviewPreset, PreviewStudioSettings } from '@shared/preview-control';
+import type {
+  PreviewControlRefusal,
+  PreviewControlRequest,
+  PreviewControlResult,
+  PreviewPreset,
+  PreviewStudioSettings
+} from '@shared/preview-control';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { axesOf } from '@shared/variants';
 import { declaredState, stateValueFits } from '@engine/schema';
@@ -18,12 +24,16 @@ import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
 import { itemStatePositions } from '@shared/ui-state';
 import { activeWorkspace, canvasCovered } from './workspace';
 
-const presetOf = (width: number): PreviewPreset | null => (Object.entries(VIEWPORT_PRESETS) as Array<[PreviewPreset, number]>).find(([, w]) => w === width)?.[0] ?? null;
+const presetOf = (width: number): PreviewPreset | null =>
+  (Object.entries(VIEWPORT_PRESETS) as Array<[PreviewPreset, number]>).find(([, w]) => w === width)?.[0] ?? null;
 
 /** The component open in Component Studio and how its bar is set, while there is one. */
 function openStudio(s: State) {
   const dm = s.definitionMode;
-  const def = dm?.studio && s.snapshot && Object.hasOwn(s.snapshot.state.components, dm.definitionId) ? s.snapshot.state.components[dm.definitionId] : undefined;
+  const def =
+    dm?.studio && s.snapshot && Object.hasOwn(s.snapshot.state.components, dm.definitionId)
+      ? s.snapshot.state.components[dm.definitionId]
+      : undefined;
   return dm?.studio && def ? { def, view: dm.studio } : null;
 }
 
@@ -32,7 +42,12 @@ function studioNow(s: State): NonNullable<Extract<PreviewControlResult, { now: u
   const open = openStudio(s);
   if (!open) return undefined;
   const { def, view } = open;
-  return { component: def.name, content: view.placement ? 'placement' : view.sample, variants: studioVariants(def, view, s.variantStyle), states: studioStates(def, view) };
+  return {
+    component: def.name,
+    content: view.placement ? 'placement' : view.sample,
+    variants: studioVariants(def, view, s.variantStyle),
+    states: studioStates(def, view)
+  };
 }
 
 /**
@@ -41,16 +56,24 @@ function studioNow(s: State): NonNullable<Extract<PreviewControlResult, { now: u
  */
 function studioPatch(s: State, req: PreviewStudioSettings): { patch: Partial<StudioView> } | { reason: string } {
   const open = openStudio(s);
-  if (!open) return { reason: 'Component Studio is not open, so it has no sample content, variants or UI states to show. The author opens a component in Component Studio to see them.' };
+  if (!open)
+    return {
+      reason:
+        'Component Studio is not open, so it has no sample content, variants or UI states to show. The author opens a component in Component Studio to see them.'
+    };
   const { def, view } = open;
-  if (req.definitionId !== undefined && req.definitionId !== def.id) return { reason: `Component Studio now shows ${def.name}, not the component this request is about, so its preview was left as it is.` };
+  if (req.definitionId !== undefined && req.definitionId !== def.id)
+    return { reason: `Component Studio now shows ${def.name}, not the component this request is about, so its preview was left as it is.` };
   const problems: string[] = [];
   const patch: Partial<StudioView> = {};
   if (req.sample !== undefined) {
     // The bar offers a sample only when it fills some field differently from the starting content, and the one it shows.
     const offered = STUDIO_SAMPLES.filter((o) => o.value === 'defaults' || o.value === view.sample || sampleChanges(def, o.value));
     const sample = offered.find((o) => o.value === req.sample);
-    if (!sample) problems.push(`${def.name} has no sample "${req.sample}" that differs from its starting content (it offers ${offered.map((o) => `${o.value} (${o.label})`).join(', ')}).`);
+    if (!sample)
+      problems.push(
+        `${def.name} has no sample "${req.sample}" that differs from its starting content (it offers ${offered.map((o) => `${o.value} (${o.label})`).join(', ')}).`
+      );
     else Object.assign(patch, { sample: sample.value, placement: undefined });
   }
   const axes = new Map(axesOf(def));
@@ -58,8 +81,14 @@ function studioPatch(s: State, req: PreviewStudioSettings): { patch: Partial<Stu
     const variants = { ...view.variants };
     for (const { axis, option } of req.variants) {
       const a = axes.get(axis);
-      if (!a) problems.push(axes.size ? `${def.name} has no variant axis "${axis}" (its axes: ${[...axes.keys()].join(', ')}).` : `${def.name} has no variants.`);
-      else if (!Object.hasOwn(a.options, option)) problems.push(`The ${a.label || axis} axis has no option "${option}" (its options: ${Object.keys(a.options).join(', ')}).`);
+      if (!a)
+        problems.push(
+          axes.size
+            ? `${def.name} has no variant axis "${axis}" (its axes: ${[...axes.keys()].join(', ')}).`
+            : `${def.name} has no variants.`
+        );
+      else if (!Object.hasOwn(a.options, option))
+        problems.push(`The ${a.label || axis} axis has no option "${option}" (its options: ${Object.keys(a.options).join(', ')}).`);
       else variants[axis] = option;
     }
     patch.variants = variants;
@@ -72,7 +101,9 @@ function studioPatch(s: State, req: PreviewStudioSettings): { patch: Partial<Stu
       const declared = declaredState(def, name);
       const names = Object.keys(def.state ?? {}).filter((n) => declaredState(def, n));
       if (!declared) {
-        problems.push(names.length ? `${def.name} has no UI state "${name}" (its states: ${names.join(', ')}).` : `${def.name} has no UI states.`);
+        problems.push(
+          names.length ? `${def.name} has no UI state "${name}" (its states: ${names.join(', ')}).` : `${def.name} has no UI states.`
+        );
         continue;
       }
       if (value === null) {
@@ -82,8 +113,14 @@ function studioPatch(s: State, req: PreviewStudioSettings): { patch: Partial<Stu
       const items = declared.type === 'item' && Array.isArray(content?.[declared.list]) ? (content[declared.list] as unknown[]) : undefined;
       // The positions the bar offers: the items shown, and the one previewed now.
       const current = view.states?.[name];
-      const positions = declared.type === 'item' ? itemStatePositions(def, declared, items, typeof current === 'number' ? current : declared.initial).map((p) => p.value) : [];
-      const fits = declared.type === 'item' ? typeof value === 'number' && positions.includes(value) && stateValueFits(declared, value) : stateValueFits(declared, value);
+      const positions =
+        declared.type === 'item'
+          ? itemStatePositions(def, declared, items, typeof current === 'number' ? current : declared.initial).map((p) => p.value)
+          : [];
+      const fits =
+        declared.type === 'item'
+          ? typeof value === 'number' && positions.includes(value) && stateValueFits(declared, value)
+          : stateValueFits(declared, value);
       if (!fits)
         problems.push(
           declared.type === 'boolean'
@@ -111,7 +148,8 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   if (req.pageId !== undefined) {
     const page = Object.hasOwn(s.snapshot.state.pages, req.pageId) ? s.snapshot.state.pages[req.pageId] : undefined;
     // Gone since the request found it: nothing asked with it applies to the page left on screen instead.
-    if (!page) return { error: 'That page is no longer in the site, so the editor stays on the page it shows and nothing in the preview changed.' };
+    if (!page)
+      return { error: 'That page is no longer in the site, so the editor stays on the page it shows and nothing in the preview changed.' };
     if (req.pageId !== s.pageId || s.definitionMode || s.templateMode || canvasCovered(activeWorkspace(s)) || s.postView === 'preview') {
       selectPage(req.pageId);
       changed.push('page');
@@ -125,13 +163,26 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   const seo = workspace === 'seo';
   // Site settings (#2894) covers the canvas as the SEO view does.
   const site = workspace === 'site';
-  const over = seo ? 'The SEO view covers the canvas. Close the SEO view (Esc)' : 'Site settings covers the canvas. Close Site settings (Esc)';
+  const over = seo
+    ? 'The SEO view covers the canvas. Close the SEO view (Esc)'
+    : 'Site settings covers the canvas. Close Site settings (Esc)';
   const dark = hasDarkPalette(s.snapshot.state.tokens);
   const width = req.width ?? (req.viewport ? VIEWPORT_PRESETS[req.viewport] : undefined);
   const widthSetting = req.width !== undefined ? 'width' : 'viewport';
   if (width !== undefined) {
-    if (!Number.isInteger(width) || width < VIEWPORT_LIMITS.min || width > VIEWPORT_LIMITS.max) refused.push({ setting: widthSetting, reason: `The preview width is a whole number from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px.` });
-    else if (covered) refused.push({ setting: widthSetting, reason: seo || site ? `${over} to see the page at another width.` : 'The post writer covers the canvas. Preview in site shows the post at another width.' });
+    if (!Number.isInteger(width) || width < VIEWPORT_LIMITS.min || width > VIEWPORT_LIMITS.max)
+      refused.push({
+        setting: widthSetting,
+        reason: `The preview width is a whole number from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px.`
+      });
+    else if (covered)
+      refused.push({
+        setting: widthSetting,
+        reason:
+          seo || site
+            ? `${over} to see the page at another width.`
+            : 'The post writer covers the canvas. Preview in site shows the post at another width.'
+      });
     else if (width !== getState().viewport) {
       setViewport(width);
       changed.push(widthSetting);
@@ -139,7 +190,12 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   }
   if (req.scheme !== undefined) {
     // A site with one palette looks the same in either: the toolbar offers the choice only beside a dark one.
-    if (!dark) refused.push({ setting: 'scheme', reason: 'This site has a single color palette, so it has no dark colors to preview. Adding a dark palette in Site styles would give it one.' });
+    if (!dark)
+      refused.push({
+        setting: 'scheme',
+        reason:
+          'This site has a single color palette, so it has no dark colors to preview. Adding a dark palette in Site styles would give it one.'
+      });
     else if (seo || site) refused.push({ setting: 'scheme', reason: `${over} to preview the page in other colors.` });
     else if (req.scheme !== getState().previewScheme) {
       setState({ previewScheme: req.scheme });
@@ -148,7 +204,15 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   }
   // Component Studio's bar: checked whole before anything changes.
   if (req.studio !== undefined) {
-    const r = workspace !== null ? { reason: seo || site ? `${over} to change Component Studio's preview.` : 'The Posts workspace is in front of the canvas, so Component Studio\'s preview cannot change now.' } : studioPatch(getState(), req.studio);
+    const r =
+      workspace !== null
+        ? {
+            reason:
+              seo || site
+                ? `${over} to change Component Studio's preview.`
+                : "The Posts workspace is in front of the canvas, so Component Studio's preview cannot change now."
+          }
+        : studioPatch(getState(), req.studio);
     if ('reason' in r) refused.push({ setting: 'studio', reason: r.reason });
     else {
       const before = JSON.stringify(studioNow(getState()));
@@ -157,7 +221,8 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
       // Only an axis the request names: the others keep the options they show.
       const look = getState().variantStyle;
       const asked = req.studio.variants?.findLast((v) => v.axis === look?.axis);
-      if (look && asked && openStudio(getState())?.def.id === look.definitionId && asked.option !== look.variant) setState({ variantStyle: null });
+      if (look && asked && openStudio(getState())?.def.id === look.definitionId && asked.option !== look.variant)
+        setState({ variantStyle: null });
       setStudioView(r.patch);
       if (JSON.stringify(studioNow(getState())) !== before) changed.push('studio');
     }
@@ -166,7 +231,8 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
     if (seo || site) refused.push({ setting: 'mode', reason: `${over} to edit or preview the page.` });
     // The writer saves the post before its preview opens, and may stay open: what the controls would show is not known yet.
     // A Preview already chosen there may still be waiting for that save, and is not known to open either.
-    else if (covered && (req.mode === 'preview' || req.mode !== getState().mode)) refused.push({ setting: 'mode', reason: 'The post writer is open. Its Preview in site saves the post and shows it in the site.' });
+    else if (covered && (req.mode === 'preview' || req.mode !== getState().mode))
+      refused.push({ setting: 'mode', reason: 'The post writer is open. Its Preview in site saves the post and shows it in the site.' });
     else if (req.mode !== getState().mode) {
       setMode(req.mode);
       changed.push('mode');
@@ -175,9 +241,24 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
   const now = getState();
   // The palette the canvas shows: a single-palette site shows its one palette, whatever was chosen while it had two.
   const studio = studioNow(now);
-  const shown = req.pageId !== undefined && now.pageId && Object.hasOwn(s.snapshot.state.pages, now.pageId) ? s.snapshot.state.pages[now.pageId] : undefined;
+  const shown =
+    req.pageId !== undefined && now.pageId && Object.hasOwn(s.snapshot.state.pages, now.pageId)
+      ? s.snapshot.state.pages[now.pageId]
+      : undefined;
   const page = shown ? { page: { id: shown.id, title: shown.title, route: shown.route } } : {};
-  return { now: { width: now.viewport, preset: presetOf(now.viewport), scheme: dark ? now.previewScheme : 'system', mode: now.mode, darkPalette: dark, ...page, ...(studio ? { studio } : {}) }, changed, refused };
+  return {
+    now: {
+      width: now.viewport,
+      preset: presetOf(now.viewport),
+      scheme: dark ? now.previewScheme : 'system',
+      mode: now.mode,
+      darkPalette: dark,
+      ...page,
+      ...(studio ? { studio } : {})
+    },
+    changed,
+    refused
+  };
 }
 
 /** Answer the main process's request (see App's preview-control:request), whatever happens. */

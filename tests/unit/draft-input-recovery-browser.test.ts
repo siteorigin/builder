@@ -79,13 +79,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'draft-recovery',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -125,7 +130,10 @@ describe.skipIf(!browserInstalled)('text typed and not saved yet survives the ed
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${bridge(next.kept, next.values, next.revision)}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${bridge(next.kept, next.values, next.revision)}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -146,14 +154,21 @@ describe.skipIf(!browserInstalled)('text typed and not saved yet survives the ed
   };
   /** Load the editor again, as Reload Editor does after a crash, with the copies kept so far. */
   const reload = async (over: Partial<typeof next> = {}) => {
-    next = { kept: (await lastWrite()) ?? [], values: await page.evaluate<Record<string, string>>('window.values'), revision: await page.evaluate<number>('window.revision'), ...over };
+    next = {
+      kept: (await lastWrite()) ?? [],
+      values: await page.evaluate<Record<string, string>>('window.values'),
+      revision: await page.evaluate<number>('window.revision'),
+      ...over
+    };
     await page.reload();
   };
 
   it('keeps what is typed within a couple of seconds, and puts it back in its own field after a crash, unsaved', async () => {
     await typeInto('text', ' there, a paragraph the author was writing');
     await page.clock.runFor(2_000);
-    expect(await lastWrite()).toEqual([expect.objectContaining({ key: KEY, text: 'Hello there, a paragraph the author was writing', base: 'Hello', revision: 5 })]);
+    expect(await lastWrite()).toEqual([
+      expect.objectContaining({ key: KEY, text: 'Hello there, a paragraph the author was writing', base: 'Hello', revision: 5 })
+    ]);
     expect(await commits()).toEqual([]);
 
     await reload();

@@ -11,7 +11,11 @@ import { applyOps, getState } from '../store';
 export type PageUpd = (patch: Record<string, unknown>, label?: string) => void;
 
 /** The operation and history label a change to a page's settings is saved with. */
-export function pageUpdate(page: Pick<PageDoc, 'id' | 'title'>, patch: Record<string, unknown>, label = 'Update page settings'): { operations: EditOperation[]; label: string } {
+export function pageUpdate(
+  page: Pick<PageDoc, 'id' | 'title'>,
+  patch: Record<string, unknown>,
+  label = 'Update page settings'
+): { operations: EditOperation[]; label: string } {
   return { operations: [{ type: 'page.update', pageId: page.id, ...patch } as EditOperation], label: `${label} (${page.title})` };
 }
 

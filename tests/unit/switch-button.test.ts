@@ -26,12 +26,16 @@ beforeAll(async () => {
 
 describe('Switch', () => {
   it('is a plain button, so a switch inside a form never submits it', () => {
-    const html = renderToStaticMarkup(createElement('form', null, createElement(ui.Switch, { checked: true, onChange: () => undefined, label: 'Open in a new tab' })));
+    const html = renderToStaticMarkup(
+      createElement('form', null, createElement(ui.Switch, { checked: true, onChange: () => undefined, label: 'Open in a new tab' }))
+    );
     expect(html).toMatch(/<button[^>]*\btype="button"[^>]*role="switch"/);
   });
 
   it('keeps that in a switch row', () => {
-    const html = renderToStaticMarkup(createElement(ui.SwitchRow, { checked: false, onChange: () => undefined, label: 'Decorative image', hint: 'Nothing to describe.' }));
+    const html = renderToStaticMarkup(
+      createElement(ui.SwitchRow, { checked: false, onChange: () => undefined, label: 'Decorative image', hint: 'Nothing to describe.' })
+    );
     expect(html).toMatch(/<button[^>]*\btype="button"[^>]*role="switch"/);
   });
 });

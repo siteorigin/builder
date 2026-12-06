@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { addItem, applyTextEdit, linkAt, listState, moveItem, pasteEdit, removeItem, removeLink, setLink, toggleBlock, toggleList, blockState, typedLink, type TextAt, type TextEdit } from '../../src/renderer/src/lib/richtext-commands';
+import {
+  addItem,
+  applyTextEdit,
+  linkAt,
+  listState,
+  moveItem,
+  pasteEdit,
+  removeItem,
+  removeLink,
+  setLink,
+  toggleBlock,
+  toggleList,
+  blockState,
+  typedLink,
+  type TextAt,
+  type TextEdit
+} from '../../src/renderer/src/lib/richtext-commands';
 import { linkFromTarget, parseRichText, type RichPages } from '../../src/shared/richtext';
 import type { RichSpan, RichText } from '../../src/shared/types';
 
@@ -17,9 +33,12 @@ function at(marked: string, plainAs?: TextAt['plainAs']): TextAt {
 function after(a: TextAt, e: TextEdit | string | null): string {
   if (!e || typeof e === 'string') throw new Error(`no edit: ${e}`);
   const t = applyTextEdit(a.text, e);
-  return e.start === e.end ? t.slice(0, e.start) + '|' + t.slice(e.start) : t.slice(0, e.start) + '«' + t.slice(e.start, e.end) + '»' + t.slice(e.end);
+  return e.start === e.end
+    ? t.slice(0, e.start) + '|' + t.slice(e.start)
+    : t.slice(0, e.start) + '«' + t.slice(e.start, e.end) + '»' + t.slice(e.end);
 }
-const blocks = (text: string, plainAs?: TextAt['plainAs']) => parseRichText(text, { markdown: true, link: (t, n) => linkFromTarget(t, pages, n), plainAs });
+const blocks = (text: string, plainAs?: TextAt['plainAs']) =>
+  parseRichText(text, { markdown: true, link: (t, n) => linkFromTarget(t, pages, n), plainAs });
 
 describe('Inspector list commands', () => {
   it('turns the selected paragraphs into a bulleted list, keeping their marks and links', () => {
@@ -28,7 +47,13 @@ describe('Inspector list commands', () => {
     // Items are one line each, and the list stays apart from the paragraph after it, as the field saves it.
     expect(out).toBe('- «One **bold**\n- Two [link](/about/)»\n\nAfter');
     expect(blocks(out.replace(/[«»]/g, ''))).toEqual([
-      { type: 'ul', items: [[{ text: 'One ' }, { text: 'bold', strong: true }], [{ text: 'Two ' }, { text: 'link', link: { type: 'page', target: 'pg_about' } }]] },
+      {
+        type: 'ul',
+        items: [
+          [{ text: 'One ' }, { text: 'bold', strong: true }],
+          [{ text: 'Two ' }, { text: 'link', link: { type: 'page', target: 'pg_about' } }]
+        ]
+      },
       { type: 'p', spans: [{ text: 'After' }] }
     ]);
   });
@@ -41,7 +66,11 @@ describe('Inspector list commands', () => {
     // The numbered list split in two starts again at 1, as the field saves it.
     const c = at('1. One\n2. T|wo\n3. Three');
     expect(after(c, toggleList(c, 'ol'))).toBe('1. One\n\nT|wo\n\n1. Three');
-    expect(blocks('1. One\n\nTwo\n\n1. Three')).toEqual([{ type: 'ol', items: [[{ text: 'One' }]] }, { type: 'p', spans: [{ text: 'Two' }] }, { type: 'ol', items: [[{ text: 'Three' }]] }]);
+    expect(blocks('1. One\n\nTwo\n\n1. Three')).toEqual([
+      { type: 'ol', items: [[{ text: 'One' }]] },
+      { type: 'p', spans: [{ text: 'Two' }] },
+      { type: 'ol', items: [[{ text: 'Three' }]] }
+    ]);
     // A list that joins a numbered list before it is numbered on from it.
     const joins = at('1. A\n- B|');
     expect(after(joins, toggleList(joins, 'ol'))).toBe('1. A\n2. B|');
@@ -66,7 +95,10 @@ describe('Inspector list commands', () => {
     const a = at('- One\n- T|wo', 'ul');
     const out = applyTextEdit(a.text, toggleList(a, 'ul')!);
     expect(out).toBe('- One\n\n\\|Two');
-    expect(blocks(out, 'ul')).toEqual([{ type: 'ul', items: [[{ text: 'One' }]] }, { type: 'p', spans: [{ text: 'Two' }] }]);
+    expect(blocks(out, 'ul')).toEqual([
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'p', spans: [{ text: 'Two' }] }
+    ]);
     // Plain lines there are already items.
     expect(listState(at('Plain |item', 'ul'))).toMatchObject({ kind: 'ul', item: true });
   });
@@ -75,7 +107,10 @@ describe('Inspector list commands', () => {
     const a = at('Intro\n|');
     const out = after(a, toggleList(a, 'ol'));
     expect(out).toBe('Intro\n\n1. «New item»');
-    expect(blocks(out.replace(/[«»]/g, ''))).toEqual([{ type: 'p', spans: [{ text: 'Intro' }] }, { type: 'ol', items: [[{ text: 'New item' }]] }]);
+    expect(blocks(out.replace(/[«»]/g, ''))).toEqual([
+      { type: 'p', spans: [{ text: 'Intro' }] },
+      { type: 'ol', items: [[{ text: 'New item' }]] }
+    ]);
     const empty = at('|');
     expect(after(empty, toggleList(empty, 'ul'))).toBe('- «New item»');
   });
@@ -137,7 +172,9 @@ describe('Inspector link commands', () => {
     const a = at('Read «about us »today');
     const e = setLink(a, pages, typedLink('/about/', pages)!);
     expect(after(a, e)).toBe('Read «[about us](/about/)» today');
-    expect(blocks('Read [about us](/about/) today')).toEqual([{ type: 'p', spans: [{ text: 'Read ' }, { text: 'about us', link: { type: 'page', target: 'pg_about' } }, { text: ' today' }] }]);
+    expect(blocks('Read [about us](/about/) today')).toEqual([
+      { type: 'p', spans: [{ text: 'Read ' }, { text: 'about us', link: { type: 'page', target: 'pg_about' } }, { text: ' today' }] }
+    ]);
   });
 
   it('links words to a file of the library to download, and re-points the link it wrote (#3876)', () => {
@@ -148,7 +185,9 @@ describe('Inspector link commands', () => {
     const written = at('Get [the m|enu](document:a_menu) here');
     expect(linkAt(written, pages)).toMatchObject({ kind: 'link' });
     expect(after(written, setLink(written, pages, { type: 'document', target: 'a_talk' }))).toBe('Get «[the menu](document:a_talk)» here');
-    expect(blocks('Get [the menu](document:a_menu) here')).toEqual([{ type: 'p', spans: [{ text: 'Get ' }, { text: 'the menu', link: { type: 'document', target: 'a_menu' } }, { text: ' here' }] }]);
+    expect(blocks('Get [the menu](document:a_menu) here')).toEqual([
+      { type: 'p', spans: [{ text: 'Get ' }, { text: 'the menu', link: { type: 'document', target: 'a_menu' } }, { text: ' here' }] }
+    ]);
   });
 
   it('links words inside bold, and refuses a selection that cuts through it', () => {
@@ -166,19 +205,27 @@ describe('Inspector link commands', () => {
   it('changes and removes the link the caret is in, keeping its words, marks and new tab', () => {
     const a = at('See [**the** te|am](/about/ "new tab") now');
     expect(linkAt(a, pages)).toMatchObject({ kind: 'link', tokens: [{ target: '/about/', newTab: true }] });
-    expect(after(a, setLink(a, pages, typedLink('https://example.com/a_(b)', pages)!))).toBe('See «[**the** team](<https://example.com/a_(b)> "new tab")» now');
+    expect(after(a, setLink(a, pages, typedLink('https://example.com/a_(b)', pages)!))).toBe(
+      'See «[**the** team](<https://example.com/a_(b)> "new tab")» now'
+    );
     expect(after(a, removeLink(a, pages))).toBe('See «**the** team» now');
   });
 
   it('opens a link in a new tab, or stops it, when asked, across every part of it and keeping what it tells search engines (#2326)', () => {
     const words = at('Read «about us» today');
-    expect(after(words, setLink(words, pages, typedLink('/about/', pages)!, undefined, true))).toBe('Read «[about us](/about/ "new tab")» today');
+    expect(after(words, setLink(words, pages, typedLink('/about/', pages)!, undefined, true))).toBe(
+      'Read «[about us](/about/ "new tab")» today'
+    );
     // One link over words with different marks is written as one link each: all of them change.
     const run = at('See [**the**](https://example.com "new tab rel=ugc")[ te|am](https://example.com "new tab rel=ugc") now');
     expect(linkAt(run, pages)).toMatchObject({ kind: 'link', tokens: [{ newTab: true }, { newTab: true }] });
-    expect(after(run, setLink(run, pages, typedLink('https://example.com', pages)!, undefined, false))).toBe('See «[**the**](https://example.com "rel=ugc")[ team](https://example.com "rel=ugc")» now');
+    expect(after(run, setLink(run, pages, typedLink('https://example.com', pages)!, undefined, false))).toBe(
+      'See «[**the**](https://example.com "rel=ugc")[ team](https://example.com "rel=ugc")» now'
+    );
     // Without it, a re-pointed link keeps its own.
-    expect(after(run, setLink(run, pages, typedLink('https://example.com', pages)!))).toBe('See «[**the**](https://example.com "new tab rel=ugc")[ team](https://example.com "new tab rel=ugc")» now');
+    expect(after(run, setLink(run, pages, typedLink('https://example.com', pages)!))).toBe(
+      'See «[**the**](https://example.com "new tab rel=ugc")[ team](https://example.com "new tab rel=ugc")» now'
+    );
   });
 
   it('reads escaped brackets as text, not as a link', () => {
@@ -198,7 +245,9 @@ describe('Inspector link commands', () => {
   it('finds and changes a link whose words hold a line break', () => {
     const a = at('See [First\\\nsec|ond](/about/) here');
     expect(linkAt(a, pages)).toMatchObject({ kind: 'link', tokens: [{ target: '/about/' }] });
-    expect(applyTextEdit(a.text, setLink(a, pages, typedLink('example.com', pages)!) as TextEdit)).toBe('See [First\\\nsecond](https://example.com) here');
+    expect(applyTextEdit(a.text, setLink(a, pages, typedLink('example.com', pages)!) as TextEdit)).toBe(
+      'See [First\\\nsecond](https://example.com) here'
+    );
     expect(applyTextEdit(a.text, removeLink(a, pages)!)).toBe('See First\\\nsecond here');
   });
 
@@ -206,14 +255,24 @@ describe('Inspector link commands', () => {
     const a = at('[**A**](/about/)[***|B***](/about/)');
     const out = applyTextEdit(a.text, removeLink(a, pages)!);
     expect(out).toBe('**A**\\|***B***');
-    expect(blocks(out)).toEqual([{ type: 'p', spans: [{ text: 'A', strong: true }, { text: 'B', strong: true, em: true }] }]);
+    expect(blocks(out)).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'A', strong: true },
+          { text: 'B', strong: true, em: true }
+        ]
+      }
+    ]);
   });
 
   it('changes and removes a link over words with different marks as one link', () => {
     // Saved, a link over "local makers" with "local" bold is one link per run of marks.
     const a = at('Meet [**local**](/about/) [mak|ers](/about/) today');
     expect(linkAt(a, pages)).toMatchObject({ kind: 'link', tokens: [{ target: '/about/' }, { target: '/about/' }] });
-    expect(after(a, setLink(a, pages, typedLink('example.com', pages)!))).toBe('Meet «[**local**](https://example.com) [makers](https://example.com)» today');
+    expect(after(a, setLink(a, pages, typedLink('example.com', pages)!))).toBe(
+      'Meet «[**local**](https://example.com) [makers](https://example.com)» today'
+    );
     expect(after(a, removeLink(a, pages))).toBe('Meet «**local** makers» today');
   });
 
@@ -319,13 +378,22 @@ describe('Inspector paste of formatted text (#2158)', () => {
     const made = pasteEdit(a, pasted, pages);
     if (!made) throw new Error('no edit');
     const text = applyTextEdit(a.text, made.edit);
-    return { text, caret: text.slice(0, made.edit.start) + '‸' + text.slice(made.edit.start), blocks: blocks(text, plainAs), dropped: made.droppedLinks };
+    return {
+      text,
+      caret: text.slice(0, made.edit.start) + '‸' + text.slice(made.edit.start),
+      blocks: blocks(text, plainAs),
+      dropped: made.droppedLinks
+    };
   };
 
   it('puts one paragraph among the words where it lands, with its marks and links, its own stars kept as words', () => {
-    const out = pasteAt('Read | today', [p({ text: 'about ' }, { text: 'us', strong: true }, { text: ' in ' }, linked, { text: ' *now*' })]);
+    const out = pasteAt('Read | today', [
+      p({ text: 'about ' }, { text: 'us', strong: true }, { text: ' in ' }, linked, { text: ' *now*' })
+    ]);
     expect(out.caret).toBe('Read about **us** in [our story](/about/) \\*now\\*‸ today');
-    expect(out.blocks).toEqual([p({ text: 'Read about ' }, { text: 'us', strong: true }, { text: ' in ' }, linked, { text: ' *now* today' })]);
+    expect(out.blocks).toEqual([
+      p({ text: 'Read about ' }, { text: 'us', strong: true }, { text: ' in ' }, linked, { text: ' *now* today' })
+    ]);
   });
 
   it('keeps words at the start of a paragraph that read as a marker as words', () => {
@@ -349,7 +417,10 @@ describe('Inspector paste of formatted text (#2158)', () => {
   });
 
   it('puts blocks between the two halves of the block they land in, each half keeping its kind', () => {
-    const out = pasteAt('- before | after\n- next', [{ type: 'h3', spans: [{ text: 'Head' }] }, { type: 'ol', items: [[{ text: 'One' }], [{ text: 'Two', em: true }]] }]);
+    const out = pasteAt('- before | after\n- next', [
+      { type: 'h3', spans: [{ text: 'Head' }] },
+      { type: 'ol', items: [[{ text: 'One' }], [{ text: 'Two', em: true }]] }
+    ]);
     expect(out.blocks).toEqual([
       { type: 'ul', items: [[{ text: 'before' }]] },
       { type: 'h3', spans: [{ text: 'Head' }] },
@@ -357,25 +428,55 @@ describe('Inspector paste of formatted text (#2158)', () => {
       { type: 'ul', items: [[{ text: 'after' }], [{ text: 'next' }]] }
     ]);
     expect(out.caret).toMatch(/2\. \*Two\*‸\n/);
-    expect(pasteAt('**be|fore**', [p({ text: 'X' }), p({ text: 'Y' })]).blocks).toEqual([p({ text: 'be', strong: true }), p({ text: 'X' }), p({ text: 'Y' }), p({ text: 'fore', strong: true })]);
+    expect(pasteAt('**be|fore**', [p({ text: 'X' }), p({ text: 'Y' })]).blocks).toEqual([
+      p({ text: 'be', strong: true }),
+      p({ text: 'X' }),
+      p({ text: 'Y' }),
+      p({ text: 'fore', strong: true })
+    ]);
     // Words after the caret that would read as a marker on a line of their own stay words.
-    expect(pasteAt('Hello |* world', [{ type: 'h4', spans: [{ text: 'H' }] }]).blocks).toEqual([p({ text: 'Hello' }), { type: 'h4', spans: [{ text: 'H' }] }, p({ text: '* world' })]);
-    expect(pasteAt('- Before |[ ] todo', [{ type: 'h4', spans: [{ text: 'H' }] }]).blocks).toEqual([{ type: 'ul', items: [[{ text: 'Before' }]] }, { type: 'h4', spans: [{ text: 'H' }] }, { type: 'ul', items: [[{ text: '[ ] todo' }]] }]);
+    expect(pasteAt('Hello |* world', [{ type: 'h4', spans: [{ text: 'H' }] }]).blocks).toEqual([
+      p({ text: 'Hello' }),
+      { type: 'h4', spans: [{ text: 'H' }] },
+      p({ text: '* world' })
+    ]);
+    expect(pasteAt('- Before |[ ] todo', [{ type: 'h4', spans: [{ text: 'H' }] }]).blocks).toEqual([
+      { type: 'ul', items: [[{ text: 'Before' }]] },
+      { type: 'h4', spans: [{ text: 'H' }] },
+      { type: 'ul', items: [[{ text: '[ ] todo' }]] }
+    ]);
   });
 
   it('keeps a block that goes on after a line break whole, the pasted blocks after it', () => {
-    expect(pasteAt('Alpha\\\n|Beta', [{ type: 'h3', spans: [{ text: 'Title' }] }]).blocks).toEqual([p({ text: 'Alpha\n' }), { type: 'h3', spans: [{ text: 'Title' }] }, p({ text: 'Beta' })]);
+    expect(pasteAt('Alpha\\\n|Beta', [{ type: 'h3', spans: [{ text: 'Title' }] }]).blocks).toEqual([
+      p({ text: 'Alpha\n' }),
+      { type: 'h3', spans: [{ text: 'Title' }] },
+      p({ text: 'Beta' })
+    ]);
   });
 
   it('replaces an empty item, and a selection across lines, with the pasted blocks', () => {
     expect(pasteAt('Intro\n\n- |', [{ type: 'ul', items: [[{ text: 'A' }], [{ text: 'B' }]] }]).caret).toBe('Intro\n\n- A\n- B‸');
-    expect(pasteAt('One «two\n\nthree» four', [p({ text: 'X' }), p({ text: 'Y' })]).blocks).toEqual([p({ text: 'One' }), p({ text: 'X' }), p({ text: 'Y' }), p({ text: 'four' })]);
+    expect(pasteAt('One «two\n\nthree» four', [p({ text: 'X' }), p({ text: 'Y' })]).blocks).toEqual([
+      p({ text: 'One' }),
+      p({ text: 'X' }),
+      p({ text: 'Y' }),
+      p({ text: 'four' })
+    ]);
   });
 
   it('keeps a pasted paragraph a paragraph in a field whose plain lines are list items', () => {
-    expect(pasteAt('One\nTwo|', [p({ text: 'Lead' }), { type: 'ul', items: [[{ text: 'Three' }]] }], 'ul').blocks).toEqual([{ type: 'ul', items: [[{ text: 'One' }], [{ text: 'Two' }]] }, p({ text: 'Lead' }), { type: 'ul', items: [[{ text: 'Three' }]] }]);
+    expect(pasteAt('One\nTwo|', [p({ text: 'Lead' }), { type: 'ul', items: [[{ text: 'Three' }]] }], 'ul').blocks).toEqual([
+      { type: 'ul', items: [[{ text: 'One' }], [{ text: 'Two' }]] },
+      p({ text: 'Lead' }),
+      { type: 'ul', items: [[{ text: 'Three' }]] }
+    ]);
     // A paragraph's words written after a separator in a list item stay in it.
-    expect(pasteAt('**One**|\\|*two*', [{ type: 'h4', spans: [{ text: 'H' }] }], 'ol').blocks).toEqual([{ type: 'ol', items: [[{ text: 'One', strong: true }]] }, { type: 'h4', spans: [{ text: 'H' }] }, { type: 'ol', items: [[{ text: 'two', em: true }]] }]);
+    expect(pasteAt('**One**|\\|*two*', [{ type: 'h4', spans: [{ text: 'H' }] }], 'ol').blocks).toEqual([
+      { type: 'ol', items: [[{ text: 'One', strong: true }]] },
+      { type: 'h4', spans: [{ text: 'H' }] },
+      { type: 'ol', items: [[{ text: 'two', em: true }]] }
+    ]);
   });
 
   it('changes only the part of the text the paste does', () => {
@@ -388,7 +489,9 @@ describe('Inspector paste of formatted text (#2158)', () => {
     expect(pasteEdit(at('[Guide](ftp://files.example/guide) and |'), [p({ text: '!', em: true })], pages)).toBeNull();
     // A post's link, which any text can hold (#2278), is read and written again as it is, and so is a download of a
     // library file (#3876).
-    expect(pasteAt('[Spring notes](entry:en_spring?ref=a) and |', [p({ text: '!', em: true })]).text).toBe('[Spring notes](entry:en_spring?ref=a) and *!*');
+    expect(pasteAt('[Spring notes](entry:en_spring?ref=a) and |', [p({ text: '!', em: true })]).text).toBe(
+      '[Spring notes](entry:en_spring?ref=a) and *!*'
+    );
     expect(pasteAt('[Guide](document:doc_a) and |', [p({ text: '!', em: true })]).text).toBe('[Guide](document:doc_a) and *!*');
     expect(pasteEdit(at('[|](https://example.com)'), [{ type: 'h3', spans: [{ text: 'Title' }] }], pages)).toBeNull();
     expect(pasteEdit(at('Alpha|\\\n\\\n'), [{ type: 'h3', spans: [{ text: 'Title' }] }], pages)).toBeNull();
@@ -406,7 +509,9 @@ describe('Inspector paste of formatted text (#2158)', () => {
   });
 
   it('replaces a whole list item with a pasted list of its kind, as one list', () => {
-    expect(pasteAt('1. A\n«2. B»\n3. C', [{ type: 'ol', items: [[{ text: 'X' }]] }]).blocks).toEqual([{ type: 'ol', items: [[{ text: 'A' }], [{ text: 'X' }], [{ text: 'C' }]] }]);
+    expect(pasteAt('1. A\n«2. B»\n3. C', [{ type: 'ol', items: [[{ text: 'X' }]] }]).blocks).toEqual([
+      { type: 'ol', items: [[{ text: 'A' }], [{ text: 'X' }], [{ text: 'C' }]] }
+    ]);
   });
 
   it('puts the caret after what was pasted where it joins the marks or link beside it', () => {

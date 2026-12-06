@@ -12,7 +12,13 @@ import { missingFileDiagnostics } from '../project/asset-files';
 import { LIVE_BATCH_LABEL_MAX, type LiveEditBatch } from '@shared/live/capabilities';
 import { MAX_MESSAGE_LENGTH } from '@shared/live/limits';
 import { normalizeDisplayName, RPC_ERROR_CODES, type RpcError } from '@shared/live/messages';
-import { liveSnapshot, scrubHostPaths, type LiveApplyResult, type LiveProjectSnapshot, type LiveSnapshotSource } from '@shared/live/snapshot';
+import {
+  liveSnapshot,
+  scrubHostPaths,
+  type LiveApplyResult,
+  type LiveProjectSnapshot,
+  type LiveSnapshotSource
+} from '@shared/live/snapshot';
 import { guestEditProblem } from '@engine/guest-edits';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { shippedHashes } from '@engine/shipped-copy';
@@ -119,7 +125,9 @@ export class SnapshotFeed {
       performance: this.peers.exports.performanceStatus(),
       saveFailure: s.saveFailure,
       ...(this.peers.lifecycle.keptPage ? { keptPage: this.peers.lifecycle.keptPage } : {}),
-      ...(starter?.session === s && starter.standIn.active ? { starterPage: { pageId: starter.standIn.pageId, route: starter.standIn.route } } : {})
+      ...(starter?.session === s && starter.standIn.active
+        ? { starterPage: { pageId: starter.standIn.pageId, route: starter.standIn.route } }
+        : {})
     };
     timing();
     return snap;
@@ -189,13 +197,29 @@ export class SnapshotFeed {
     const s = this.context.session;
     if (!s || !this.peers.lifecycle.workspaceKey || opening !== this.peers.lifecycle.workspaceKey) return null;
     const settled = this.settled.get(s) ?? { state: s.state, revision: s.revision };
-    const source = { state: settled.state, revision: settled.revision, readOnly: !!s.readOnly, aiBusy: this.context.aiBusy(), runtime: this.peers.lifecycle.runtimeStatus().state };
+    const source = {
+      state: settled.state,
+      revision: settled.revision,
+      readOnly: !!s.readOnly,
+      aiBusy: this.context.aiBusy(),
+      runtime: this.peers.lifecycle.runtimeStatus().state
+    };
     // Sample content the author keeps as it is leaves the guests' Project health too, at the same revision.
     const kept = s.samplesKept;
     // What is worked out from the documents and the themes: the themes loaded again (#3781) change it at the same revision.
     const packs = packsGeneration();
     const last = this.shared;
-    if (last && last.packs === packs && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
+    if (
+      last &&
+      last.packs === packs &&
+      last.state === source.state &&
+      last.revision === source.revision &&
+      last.readOnly === source.readOnly &&
+      last.aiBusy === source.aiBusy &&
+      last.runtime === source.runtime &&
+      last.kept === kept
+    )
+      return last.snapshot;
     const same = !!last && last.state === source.state && last.packs === packs;
     // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
     const copyEditable = same ? last.copyEditable : copyEditableProps(source.state);
@@ -218,13 +242,19 @@ export class SnapshotFeed {
    */
   async applyGuest(opening: string, guest: LiveGuestEdit, batch: LiveEditBatch): Promise<LiveApplyResult> {
     const session = this.context.session;
-    const refuse = (code: RpcError['code'], message: string, recoverable: boolean): LiveApplyResult => ({ ok: false, error: { code, message, recoverable } });
+    const refuse = (code: RpcError['code'], message: string, recoverable: boolean): LiveApplyResult => ({
+      ok: false,
+      error: { code, message, recoverable }
+    });
     const gone = () => this.context.session !== session || this.peers.lifecycle.workspaceKey !== opening || !!this.peers.lifecycle.closing;
     if (!session || gone()) return refuse('UNAVAILABLE', 'The host’s project is not open.', true);
     if (session.readOnly) return refuse('READ_ONLY', 'The host’s project is open read-only, so it can’t be changed now.', false);
     if (this.context.aiBusy()) return refuse('BUSY', 'The host’s AI is making changes. Try again once it has finished.', true);
     // Whatever a guest is told, in the engine's words or the host's, names nothing of this computer.
-    const shared = (error: RpcError): LiveApplyResult => ({ ok: false, error: { ...error, message: scrubHostPaths(error.message, [session.dir, homedir()]).slice(0, MAX_MESSAGE_LENGTH) } });
+    const shared = (error: RpcError): LiveApplyResult => ({
+      ok: false,
+      error: { ...error, message: scrubHostPaths(error.message, [session.dir, homedir()]).slice(0, MAX_MESSAGE_LENGTH) }
+    });
     let refusal: RpcError | null = null;
     // The project as the batch would leave it is the same however often the guard asks: checked once.
     let checked: { next: ProjectState; problem: { message: string; operationIndex?: number } | null } | null = null;
@@ -237,23 +267,39 @@ export class SnapshotFeed {
       refusal =
         guest.check() ??
         (gone() ? { code: 'UNAVAILABLE', message: 'The host’s project is not open.', recoverable: true } : null) ??
-        (this.context.aiBusy() ? { code: 'BUSY', message: 'The host’s AI is making changes. Try again once it has finished.', recoverable: true } : null);
+        (this.context.aiBusy()
+          ? { code: 'BUSY', message: 'The host’s AI is making changes. Try again once it has finished.', recoverable: true }
+          : null);
       if (!refusal && next) {
         if (checked?.next !== next) checked = { next, problem: problem(next) };
-        if (checked.problem) refusal = { code: 'PERMISSION_DENIED', message: checked.problem.message, recoverable: false, ...(checked.problem.operationIndex !== undefined ? { operationIndex: checked.problem.operationIndex } : {}) };
+        if (checked.problem)
+          refusal = {
+            code: 'PERMISSION_DENIED',
+            message: checked.problem.message,
+            recoverable: false,
+            ...(checked.problem.operationIndex !== undefined ? { operationIndex: checked.problem.operationIndex } : {})
+          };
       }
       return refusal ? { code: 'CANCELLED' as const, message: refusal.message, recoverable: refusal.recoverable } : null;
     };
     const label = `${normalizeDisplayName(batch.label, LIVE_BATCH_LABEL_MAX) ?? 'Edit'} (${guest.displayName})`;
     const r = await session.apply(
       { operations: batch.operations, ...(batch.expectedRevision !== undefined ? { expectedRevision: batch.expectedRevision } : {}) },
-      { label, source: 'user', guestName: guest.displayName, ...(guest.grantId ? { guestGrant: guest.grantId } : {}), codeAllowed: false, guard }
+      {
+        label,
+        source: 'user',
+        guestName: guest.displayName,
+        ...(guest.grantId ? { guestGrant: guest.grantId } : {}),
+        codeAllowed: false,
+        guard
+      }
     );
     if (refusal) return shared(refusal);
     if (r.ok) return { ok: true, revision: r.revision, results: (r.results ?? []).map(sharedIds) };
     if (session.readOnly) return refuse('READ_ONLY', 'The host’s project is open read-only, so it can’t be changed now.', false);
     // A save of the host's that did not finish is the host's to retry, in their Project health (#3840): never the guest's.
-    if (session.saveUnfinished) return refuse('CONFLICT', 'The host’s last save did not finish, so nothing more is saved until the host finishes it.', false);
+    if (session.saveUnfinished)
+      return refuse('CONFLICT', 'The host’s last save did not finish, so nothing more is saved until the host finishes it.', false);
     const error = r.error ?? { code: 'INTERNAL', message: 'The host could not make that edit.', recoverable: false };
     const code = (RPC_ERROR_CODES as readonly string[]).includes(error.code) ? (error.code as RpcError['code']) : 'INTERNAL';
     // The engine's words, never its details.

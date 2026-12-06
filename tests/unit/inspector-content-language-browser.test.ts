@@ -51,13 +51,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'content-language',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -84,7 +89,9 @@ function project() {
     { type: 'node.insert', owner, parentId: null, componentId: 'data.table' }
   ]);
   const hero = r.results[2].nodeId as string;
-  const linked = applyOperations(r.state, [{ type: 'instance.setProp', owner, nodeId: hero, prop: 'primaryLink', value: { type: 'url', target: 'https://example.com/ar/' } }]).state;
+  const linked = applyOperations(r.state, [
+    { type: 'instance.setProp', owner, nodeId: hero, prop: 'primaryLink', value: { type: 'url', target: 'https://example.com/ar/' } }
+  ]).state;
   const state: ProjectState = linked;
   const ids = (i: number) => r.results[i].nodeId as string;
   const arHeader = (r.results[3] as { nodeIds: string[] }).nodeIds[0];
@@ -118,7 +125,10 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -130,13 +140,26 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
 
   /** Show the Inspector with `selection` selected over the page `pageId` on the canvas, and read its panel. */
   const show = async (selection: ElementRef | null, pageId = home, project: ProjectState = state, patch: Record<string, unknown> = {}) => {
-    await page.evaluate(([s, sel, p, extra]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: sel, pageId: p, ...(extra as object) }), [project, selection, pageId, patch] as const);
+    await page.evaluate(
+      ([s, sel, p, extra]) =>
+        (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, {
+          leftTab: null,
+          selection: sel,
+          pageId: p,
+          ...(extra as object)
+        }),
+      [project, selection, pageId, patch] as const
+    );
     const panel = page.locator('#dock-panel-inspect');
     await panel.locator('.panel-body').first().waitFor();
     return panel;
   };
   const runs = (field: Locator) => field.evaluate((e) => getComputedStyle(e).direction);
-  const marks = async (field: Locator) => ({ lang: await field.getAttribute('lang'), dir: await field.getAttribute('dir'), runs: await runs(field) });
+  const marks = async (field: Locator) => ({
+    lang: await field.getAttribute('lang'),
+    dir: await field.getAttribute('dir'),
+    runs: await runs(field)
+  });
 
   it('types an Arabic page’s words right to left, whichever page the canvas shows', async () => {
     for (const canvas of [home, 'pg_ar']) {
@@ -161,7 +184,8 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
     const address = panel.locator('.insp-link-address');
     expect(await address.inputValue()).toBe('https://example.com/ar/');
     await panel.getByRole('button', { name: /^Advanced/ }).click();
-    for (const field of [address, panel.locator('input[placeholder="e.g. pricing"]')]) expect(await marks(field)).toEqual({ lang: null, dir: null, runs: 'ltr' });
+    for (const field of [address, panel.locator('input[placeholder="e.g. pricing"]')])
+      expect(await marks(field)).toEqual({ lang: null, dir: null, runs: 'ltr' });
   });
 
   it('types a table’s column names as the page’s prose, and its cells the way their own text starts', async () => {
@@ -181,7 +205,13 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
     const panel = await show(null, 'pg_ar');
     const title = (p: Locator) => p.locator('[data-seo-field="pageTitle"] input');
     expect(await marks(title(panel))).toEqual({ lang: 'ar', dir: 'rtl', runs: 'rtl' });
-    const address = await panel.locator('input').evaluateAll((all) => (all as unknown as El[]).filter((e) => e.value === '/ar/').map((e) => ({ dir: e.getAttribute('dir'), runs: getComputedStyle(e).direction })));
+    const address = await panel
+      .locator('input')
+      .evaluateAll((all) =>
+        (all as unknown as El[])
+          .filter((e) => e.value === '/ar/')
+          .map((e) => ({ dir: e.getAttribute('dir'), runs: getComputedStyle(e).direction }))
+      );
     expect(address).toEqual([{ dir: null, runs: 'ltr' }]);
     // The English home page's title is English, left to right.
     expect(await marks(title(await show(null, home)))).toEqual({ lang: 'en', dir: 'ltr', runs: 'ltr' });
@@ -193,7 +223,9 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
   it('types a header in the language of its version: the shared one in the site’s, the Arabic one in Arabic', async () => {
     const langs = async (nodeId: string) => {
       const panel = await show(inHeader(nodeId), 'pg_ar');
-      return new Set(await panel.locator('textarea[lang], input[lang]').evaluateAll((all) => (all as unknown as El[]).map((e) => e.getAttribute('lang'))));
+      return new Set(
+        await panel.locator('textarea[lang], input[lang]').evaluateAll((all) => (all as unknown as El[]).map((e) => e.getAttribute('lang')))
+      );
     };
     expect(await langs(arHeader)).toEqual(new Set(['ar']));
     expect(await langs(sharedHeader)).toEqual(new Set(['en']));

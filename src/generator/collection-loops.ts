@@ -15,7 +15,21 @@
  * rows are those it could list on some date, each with the dates it is compared by (`today`), and the page picks
  * those listed on the visitor's date (see ./today.ts).
  */
-import type { Collection, ComponentDefinition, Condition, EntryDoc, GraphNode, InstanceNode, ListFieldSchema, ListItem, ListProp, NodeTree, ProjectState, PropSchema, RepeatNode } from '@shared/types';
+import type {
+  Collection,
+  ComponentDefinition,
+  Condition,
+  EntryDoc,
+  GraphNode,
+  InstanceNode,
+  ListFieldSchema,
+  ListItem,
+  ListProp,
+  NodeTree,
+  ProjectState,
+  PropSchema,
+  RepeatNode
+} from '@shared/types';
 import { conditionHolds, conditionRef, isBinding, isBindingRef, isCollectionLoop, isEntryListLoop, isRowLoop } from '@shared/types';
 import { ENTRY_CONTENT_FIELDS, entryFieldPresent, entryFieldValue, entryValuePresent, isEntryDateField } from '@shared/entry-fields';
 import { asType } from '@shared/collection-rows';
@@ -52,7 +66,8 @@ export interface LoopPlace {
   archive?: { collectionId: string; entryIds: readonly string[] };
 }
 
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
+  rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined;
 
 /** The places of an element that can show an entry's field, as the element takes each. */
 const CONTENT = ['text', 'datetime', 'image', 'fallbackAlt', 'link', 'label', 'ariaLabel'] as const;
@@ -72,7 +87,13 @@ function queryPlace(place: LoopPlace): QueryPlace {
  * where it is written, each as an item, at most as many as the list takes. Undefined while the list is not connected
  * (or its connection cannot be read, as validation reports): the placement's own items show.
  */
-export function connectedListItems(state: ProjectState, def: ComponentDefinition, node: Pick<InstanceNode, 'listSources'>, prop: string, place: LoopPlace = {}): Array<Record<string, unknown>> | undefined {
+export function connectedListItems(
+  state: ProjectState,
+  def: ComponentDefinition,
+  node: Pick<InstanceNode, 'listSources'>,
+  prop: string,
+  place: LoopPlace = {}
+): Array<Record<string, unknown>> | undefined {
   return connectedList(state, def, node, prop, place)?.items;
 }
 
@@ -87,7 +108,9 @@ export function connectedList(
   prop: string,
   place: LoopPlace = {},
   opts: { onDay?: boolean } = {}
-): { items: Array<Record<string, unknown>>; collection?: Collection; entries: EntryDoc[]; browse: boolean; today?: OnDay; empty?: string } | undefined {
+):
+  | { items: Array<Record<string, unknown>>; collection?: Collection; entries: EntryDoc[]; browse: boolean; today?: OnDay; empty?: string }
+  | undefined {
   const raw = own(node.listSources, prop);
   if (raw === undefined) return undefined;
   const schema = own(def.properties, prop);
@@ -96,7 +119,10 @@ export function connectedList(
   const here = queryPlace(place);
   const collection = queryCollection(state, connection.query, here);
   const max = typeof schema.max === 'number' && Number.isInteger(schema.max) && schema.max >= 0 ? schema.max : undefined;
-  const most = typeof schema.maxTopLevel === 'number' && Number.isInteger(schema.maxTopLevel) && schema.maxTopLevel >= 0 ? schema.maxTopLevel : undefined;
+  const most =
+    typeof schema.maxTopLevel === 'number' && Number.isInteger(schema.maxTopLevel) && schema.maxTopLevel >= 0
+      ? schema.maxTopLevel
+      : undefined;
   // Asked for the rows the website picks from on the visitor's date: every entry the list could show on some date.
   const plan = opts.onDay && collection ? todayPlan(state, connection.query, here) : undefined;
   if (plan) {
@@ -111,7 +137,14 @@ export function connectedList(
       ...(most !== undefined ? { top: most } : {}),
       ...(groups ? { sub: items.map(isSubItem) } : {})
     };
-    return { items, collection, entries, browse: connection.browse === true, today: { dates: todayDates(state, plan, entries, here), sel, day: generationDay(state) }, ...(connection.empty ? { empty: connection.empty } : {}) };
+    return {
+      items,
+      collection,
+      entries,
+      browse: connection.browse === true,
+      today: { dates: todayDates(state, plan, entries, here), sel, day: generationDay(state) },
+      ...(connection.empty ? { empty: connection.empty } : {})
+    };
   }
   const found = collection ? queriedEntries(state, connection.query, here) : [];
   let entries = max === undefined ? found : found.slice(0, max);
@@ -130,7 +163,11 @@ export function connectedList(
 }
 
 /** The collection and entries a loop shows where it is written. */
-export function loopEntries(state: ProjectState, node: Pick<RepeatNode, 'list'>, place: LoopPlace): { collection?: Collection; entries: EntryDoc[] } {
+export function loopEntries(
+  state: ProjectState,
+  node: Pick<RepeatNode, 'list'>,
+  place: LoopPlace
+): { collection?: Collection; entries: EntryDoc[] } {
   const list = node.list as Record<string, unknown>;
   if (Object.hasOwn(list, '$archive')) {
     const a = place.archive;
@@ -141,7 +178,9 @@ export function loopEntries(state: ProjectState, node: Pick<RepeatNode, 'list'>,
   // A query on an archive page reads its collection as the one whose pages they are.
   const here = queryPlace(place);
   const query = list.$query as { collectionId?: unknown } | undefined;
-  const collection = query ? queryCollection(state, { collectionId: typeof query.collectionId === 'string' ? query.collectionId : '' }, here) : undefined;
+  const collection = query
+    ? queryCollection(state, { collectionId: typeof query.collectionId === 'string' ? query.collectionId : '' }, here)
+    : undefined;
   if (!collection) return { entries: [] };
   return { collection, entries: queriedEntries(state, query, here) };
 }
@@ -150,7 +189,11 @@ export function loopEntries(state: ProjectState, node: Pick<RepeatNode, 'list'>,
  * The entries a loop's rows are made from where it is written: as loopEntries, but for a query comparing a date with
  * today every entry it could list on some date, with how the page picks those listed on one.
  */
-function loopRowsEntries(state: ProjectState, node: Pick<RepeatNode, 'list'>, place: LoopPlace): { collection?: Collection; entries: EntryDoc[]; today?: OnDay } {
+function loopRowsEntries(
+  state: ProjectState,
+  node: Pick<RepeatNode, 'list'>,
+  place: LoopPlace
+): { collection?: Collection; entries: EntryDoc[]; today?: OnDay } {
   const list = node.list as Record<string, unknown>;
   if (!Object.hasOwn(list, '$archive') && Object.hasOwn(list, '$query')) {
     const here = queryPlace(place);
@@ -159,7 +202,11 @@ function loopRowsEntries(state: ProjectState, node: Pick<RepeatNode, 'list'>, pl
       const collection = queryCollection(state, plan.candidates, here);
       if (!collection) return { entries: [] };
       const entries = queriedEntries(state, plan.candidates, here);
-      const sel: DaySelection = { ops: plan.clauses.map((c) => c.op), ...(plan.offset ? { offset: plan.offset } : {}), ...(plan.limit !== undefined ? { limit: plan.limit } : {}) };
+      const sel: DaySelection = {
+        ops: plan.clauses.map((c) => c.op),
+        ...(plan.offset ? { offset: plan.offset } : {}),
+        ...(plan.limit !== undefined ? { limit: plan.limit } : {})
+      };
       return { collection, entries, today: { dates: todayDates(state, plan, entries, here), sel, day: generationDay(state) } };
     }
   }
@@ -178,7 +225,12 @@ function placeSchema(node: GraphNode, field: (typeof CONTENT)[number]): PropSche
  * A tree ready to write: each collection loop's places keyed and its rows worked out, with the tree they key. The
  * tree is the one given when it has no loop; otherwise a copy, which keeps every node ID.
  */
-export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveContext, inDesign = false): { tree: NodeTree; loops: Map<string, LoopRows> } {
+export function prepareLoops(
+  state: ProjectState,
+  tree: NodeTree,
+  rctx: ResolveContext,
+  inDesign = false
+): { tree: NodeTree; loops: Map<string, LoopRows> } {
   const place: LoopPlace = { ...(rctx.entry ? { entry: rctx.entry } : {}), ...(rctx.archive ? { archive: rctx.archive } : {}) };
   const loops = new Map<string, LoopRows>();
   const nodes = tree.nodes && typeof tree.nodes === 'object' ? tree.nodes : {};
@@ -189,10 +241,14 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
   for (const loop of Object.values(copy)) {
     if (!isRowLoop(loop) || loop.kind !== 'repeat') continue;
     const list = isEntryListLoop(loop) ? entryListRows(state, loop, place) : undefined;
-    const { collection, entries, today } = list ? { collection: undefined, entries: [] as EntryDoc[], today: undefined } : loopRowsEntries(state, loop, place);
+    const { collection, entries, today } = list
+      ? { collection: undefined, entries: [] as EntryDoc[], today: undefined }
+      : loopRowsEntries(state, loop, place);
     // What each row is read from: an entry of the loop's collection, or a row of the entry's list field.
     const source: RowSource | undefined = list ? listSource(list.schema, rctx) : collection ? entrySource(state, collection) : undefined;
-    const units: Array<{ id: string; unit: unknown }> = list ? list.rows.map((r) => ({ id: r.id, unit: r })) : entries.map((e) => ({ id: e.id, unit: e }));
+    const units: Array<{ id: string; unit: unknown }> = list
+      ? list.rows.map((r) => ({ id: r.id, unit: r }))
+      : entries.map((e) => ({ id: e.id, unit: e }));
     const fields: Record<string, PropSchema> = {};
     /** How each key's value is read for one row. */
     const readers: Array<[string, (unit: unknown) => unknown]> = [];
@@ -222,7 +278,10 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
           delete r[key];
           continue;
         }
-        r[key] = { ref: keyed(`${n.id}|${key}`, { type: 'boolean', label: key, default: false }, (u) => source.holds(u, field, c as Condition)), eq: true };
+        r[key] = {
+          ref: keyed(`${n.id}|${key}`, { type: 'boolean', label: key, default: false }, (u) => source.holds(u, field, c as Condition)),
+          eq: true
+        };
       }
       if (n.kind === 'instance') {
         const def = own(state.components, n.definitionId);
@@ -237,10 +296,14 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
             continue;
           }
           const pctx = def?.kind === 'code' ? { ...rctx, forCode: true } : rctx;
-          (n.props as Record<string, unknown>)[prop] = keyed(`${n.id}|prop|${prop}`, nested, (u) => resolveValue(nested, source.project(u, field, nested), pctx));
+          (n.props as Record<string, unknown>)[prop] = keyed(`${n.id}|prop|${prop}`, nested, (u) =>
+            resolveValue(nested, source.project(u, field, nested), pctx)
+          );
         }
         // A placement's variant is its own, the same in every row (or, in a design, the design's to choose).
-        if (!inDesign) for (const [axis, v] of Object.entries((n as InstanceNode).variants ?? {})) if (isBindingRef(v)) delete (n as InstanceNode).variants![axis];
+        if (!inDesign)
+          for (const [axis, v] of Object.entries((n as InstanceNode).variants ?? {}))
+            if (isBindingRef(v)) delete (n as InstanceNode).variants![axis];
         for (const ids of Object.values(n.slots ?? {})) if (Array.isArray(ids)) ids.forEach(visit);
         return;
       }
@@ -273,7 +336,15 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
     };
     if (Array.isArray(loop.children)) loop.children.forEach(visit);
     const rows = units.map(({ id, unit }) => Object.fromEntries([['id', id], ...readers.map(([key, read]) => [key, read(unit)])]));
-    const schema: ListProp = list ? { type: 'list', label: list.schema.label, itemLabel: list.schema.itemLabel || 'Item', fields: fields as ListProp['fields'], default: [] } : { type: 'list', label: 'Entries', itemLabel: 'Entry', fields: fields as ListProp['fields'], default: [] };
+    const schema: ListProp = list
+      ? {
+          type: 'list',
+          label: list.schema.label,
+          itemLabel: list.schema.itemLabel || 'Item',
+          fields: fields as ListProp['fields'],
+          default: []
+        }
+      : { type: 'list', label: 'Entries', itemLabel: 'Entry', fields: fields as ListProp['fields'], default: [] };
     loops.set(loop.id, { rows, schema, collection, entries, ...(today ? { today } : {}) });
   }
   return { tree: { ...tree, nodes: copy }, loops };
@@ -291,9 +362,13 @@ interface RowSource {
 function entrySource(state: ProjectState, collection: Collection): RowSource {
   return {
     schema: (field) => rowFieldSchema(collection, field),
-    holds: (e, field, c) => conditionHolds(c, rowFieldValue(state, collection, e as EntryDoc, field, 'raw'), (v) => entryFieldPresent({ collection, entry: e as EntryDoc }, field, v)),
+    holds: (e, field, c) =>
+      conditionHolds(c, rowFieldValue(state, collection, e as EntryDoc, field, 'raw'), (v) =>
+        entryFieldPresent({ collection, entry: e as EntryDoc }, field, v)
+      ),
     project: (e, field, target) => projectField(state, collection, e as EntryDoc, field, target),
-    date: (e, field) => (isEntryDateField(collection, field) ? (rowFieldValue(state, collection, e as EntryDoc, field, 'raw') as string) : '')
+    date: (e, field) =>
+      isEntryDateField(collection, field) ? (rowFieldValue(state, collection, e as EntryDoc, field, 'raw') as string) : ''
   };
 }
 
@@ -302,12 +377,17 @@ function entrySource(state: ProjectState, collection: Collection): RowSource {
  * layout reads them (see shared/entry-fields.ts), each with its ID. None outside an entry's page, or for a field
  * the collection does not have as a list (which validation reports).
  */
-function entryListRows(state: ProjectState, loop: Pick<RepeatNode, 'list'>, place: LoopPlace): { schema: ListFieldSchema; rows: ListItem[] } | undefined {
+function entryListRows(
+  state: ProjectState,
+  loop: Pick<RepeatNode, 'list'>,
+  place: LoopPlace
+): { schema: ListFieldSchema; rows: ListItem[] } | undefined {
   const read = (loop.list as { $entry?: unknown }).$entry;
   const at = place.entry;
   const collection = at ? own(state.collections, at.collectionId) : undefined;
   const entry = collection && at ? own(collection.entries, at.entryId) : undefined;
-  const f = collection && typeof read === 'string' && read.startsWith('field.') ? own(collection.settings.fields, read.slice(6)) : undefined;
+  const f =
+    collection && typeof read === 'string' && read.startsWith('field.') ? own(collection.settings.fields, read.slice(6)) : undefined;
   if (!f || typeof f !== 'object' || f.type !== 'list') return undefined;
   const schema = f as ListFieldSchema;
   if (!collection || !entry) return { schema, rows: [] };

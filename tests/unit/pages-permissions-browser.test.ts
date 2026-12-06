@@ -54,22 +54,46 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'pages-permissions', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'pages-permissions',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the Pages panel did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const starter = createStarterState('business', 'Harbour Lane Studio', false);
 /** Enough pages for Find, with one inside another to fold. */
 const extra: EditOperation[] = [
-  { type: 'page.create', title: 'Design', route: `${starter.pages[starter.site.pageOrder[1]].route}design/`, afterPageId: starter.site.pageOrder[1] },
+  {
+    type: 'page.create',
+    title: 'Design',
+    route: `${starter.pages[starter.site.pageOrder[1]].route}design/`,
+    afterPageId: starter.site.pageOrder[1]
+  },
   ...Array.from({ length: 6 }, (_, i): EditOperation => ({ type: 'page.create', title: `Extra ${i + 1}`, route: `/extra-${i + 1}/` })),
   { type: 'page.create', title: 'Unfinished', route: '/unfinished/', draft: true }
 ];
@@ -86,7 +110,13 @@ const idle = { phase: 'idle', ended: null };
 /** A guest as the editor holds one: its snapshot says what the live session's own rule says of its role. */
 const guest = (role: 'viewer' | 'collaborator' | 'copy-editor', aiBusy = false): Who => {
   const remote = { phase: 'admitted', joinId: 'join-1', role, projectName: 'Harbour', participants: [], hostConnected: true };
-  return { remote, readOnly: remoteReadOnly(remote as unknown as AdmittedRemote, { readOnly: false, aiBusy, copyEditable: {} } as unknown as LiveProjectSnapshot) };
+  return {
+    remote,
+    readOnly: remoteReadOnly(
+      remote as unknown as AdmittedRemote,
+      { readOnly: false, aiBusy, copyEditable: {} } as unknown as LiveProjectSnapshot
+    )
+  };
 };
 const held = (reason: string) => ({ reason, canUnlock: false });
 const OWNER: Who = { remote: idle, readOnly: null };
@@ -116,7 +146,8 @@ const headerMenuOffered = async (p: Page) => {
   return !!found;
 };
 const addEvent = (p: Page) => p.evaluate("window.dispatchEvent(new Event('builder-add-page'))");
-const setReadOnly = (p: Page, readOnly: Who['readOnly']) => p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${json(readOnly)} } }))`);
+const setReadOnly = (p: Page, readOnly: Who['readOnly']) =>
+  p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${json(readOnly)} } }))`);
 const openMenu = async (p: Page, id: string) => {
   await row(p, id).click({ button: 'right' });
   await p.getByRole('menu').waitFor();
@@ -141,10 +172,23 @@ const drag = (p: Page, from: string, to: string) =>
     for (const type of ['dragover', 'drop']) to.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: window.drag, clientY }));
   })()`);
 const startDrag = async (p: Page, id: string) => {
-  await p.evaluate(`window.drag = new DataTransfer(); document.querySelector('[data-page="${id}"]').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: window.drag }))`);
+  await p.evaluate(
+    `window.drag = new DataTransfer(); document.querySelector('[data-page="${id}"]').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: window.drag }))`
+  );
   await p.locator('.page-row.dragging').first().waitFor();
 };
-const EDITS = ['Edit with AI', 'Rename', 'Add page inside', 'Duplicate', 'Make home page', 'Publish page', 'Make draft', 'Move up', 'Move down', 'Delete page'];
+const EDITS = [
+  'Edit with AI',
+  'Rename',
+  'Add page inside',
+  'Duplicate',
+  'Make home page',
+  'Publish page',
+  'Make draft',
+  'Move up',
+  'Move down',
+  'Delete page'
+];
 const offered = (labels: string[]) => EDITS.filter((e) => labels.some((l) => l.startsWith(e)));
 
 describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { timeout: 60_000 }, () => {
@@ -207,7 +251,9 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       const labels = await menuItems(page, second);
       expect(offered(labels)).toEqual(['Rename', 'Add page inside', 'Duplicate', 'Make home page', 'Move up', 'Move down', 'Delete page']);
       expect(labels.some((l) => l.startsWith('Duplicate as draft'))).toBe(false);
-      await page.evaluate("window.store.setState({ remoteAi: { joinId: 'join-1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } })");
+      await page.evaluate(
+        "window.store.setState({ remoteAi: { joinId: 'join-1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } })"
+      );
       expect(offered(await menuItems(page, second))).toContain('Edit with AI');
       await openMenu(page, second);
       await page.getByRole('menuitem', { name: /^Duplicate/ }).click();
@@ -223,7 +269,9 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
     withPanel(COLLABORATOR, async (page) => {
       const closed = () => page.getByRole('menu').waitFor({ state: 'detached' });
       await openMenu(page, second);
-      await page.evaluate("window.store.setState({ remoteAi: { joinId: 'join-1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } })");
+      await page.evaluate(
+        "window.store.setState({ remoteAi: { joinId: 'join-1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null } })"
+      );
       await closed();
       await openMenu(page, second);
       await page.evaluate("window.store.setState((s) => ({ remote: { ...s.remote, role: 'viewer' } }))");
@@ -232,7 +280,9 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
 
   it('holds the checklist’s Add a page over a read-only project only', () =>
     withPanel(OWNER, async (page) => {
-      await page.evaluate("window.store.setState({ firstSteps: { start: { name: 'Harbour', themeId: '', colors: '', colorIds: [], pages: [], headings: [] } } })");
+      await page.evaluate(
+        "window.store.setState({ firstSteps: { start: { name: 'Harbour', themeId: '', colors: '', colorIds: [], pages: [], headings: [] } } })"
+      );
       const step = page.locator('.gs-step', { hasText: 'Add a page' });
       expect(await step.isEnabled()).toBe(true);
       await setReadOnly(page, held('Read-only.'));
@@ -245,7 +295,9 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await expect.poll(async () => (await edits(page)).length).toBe(1);
       expect(taken(await edits(page))).toEqual([true]);
       const [op] = (await edits(page))[0] as Array<{ pageIds: string[] }>;
-      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(op.pageIds)} } } } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(op.pageIds)} } } } }))`
+      );
       await page.getByRole('button', { name: 'Match header menu' }).waitFor();
       expect(await page.getByRole('button', { name: 'Always follow page order' }).count()).toBe(0);
       await page.getByRole('button', { name: 'Match header menu' }).click();
@@ -289,7 +341,8 @@ describe.skipIf(!browserInstalled)('what Pages offers each person (#2723)', { ti
       await page.locator('.pages-empty').waitFor();
       expect(await page.locator('.pages-empty button').count()).toBe(0);
       expect(await edits(page)).toEqual([]);
-    }));
+    })
+  );
 
   it('drops nothing from a drag that editing paused during, even once it resumes', () =>
     withPanel(COLLABORATOR, async (page) => {

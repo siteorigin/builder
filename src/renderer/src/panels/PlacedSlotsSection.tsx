@@ -54,7 +54,19 @@ interface Adding {
 
 /** What an Add list was opened on, as one value: any change to it puts the list away. */
 const shownNow = (s: State) =>
-  JSON.stringify([packsGeneration(), s.snapshot?.workspaceKey, s.snapshot?.revision, !!s.snapshot?.aiBusy, !!s.snapshot?.readOnly, s.selection && refKey(s.selection), s.mode, !!s.definitionMode, s.rightTab, s.dockOpen, !!s.settings?.developerMode]);
+  JSON.stringify([
+    packsGeneration(),
+    s.snapshot?.workspaceKey,
+    s.snapshot?.revision,
+    !!s.snapshot?.aiBusy,
+    !!s.snapshot?.readOnly,
+    s.selection && refKey(s.selection),
+    s.mode,
+    !!s.definitionMode,
+    s.rightTab,
+    s.dockOpen,
+    !!s.settings?.developerMode
+  ]);
 
 function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props, 'level'> & { rows: SlotOverview[] }) {
   const id = useId();
@@ -74,7 +86,10 @@ function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props,
     requestAnimationFrame(() => {
       if (document.activeElement && document.activeElement !== document.body) return;
       // The slot filled or the project locked: Add can't take focus then.
-      const to = trigger instanceof HTMLButtonElement && trigger.isConnected && !trigger.disabled ? trigger : document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3');
+      const to =
+        trigger instanceof HTMLButtonElement && trigger.isConnected && !trigger.disabled
+          ? trigger
+          : document.querySelector<HTMLElement>('#dock-panel-inspect .insp-name h3');
       to?.focus({ preventScroll: true });
     });
   };
@@ -94,7 +109,15 @@ function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props,
     if (!s.snapshot) return;
     const at: InsertAt = { owner, parentId: node.id, slot: row.slot };
     const r = trigger.getBoundingClientRect();
-    setAdding({ slot: row.slot, label: row.label, trigger, anchor: { left: r.left, top: r.top, width: r.width, height: r.height }, items: slotItems(s.snapshot.state, at, !!s.settings?.developerMode), refused: null, seen: shownNow(s) });
+    setAdding({
+      slot: row.slot,
+      label: row.label,
+      trigger,
+      anchor: { left: r.left, top: r.top, width: r.width, height: r.height },
+      items: slotItems(s.snapshot.state, at, !!s.settings?.developerMode),
+      refused: null,
+      seen: shownNow(s)
+    });
   };
   /** Add what was chosen to the slot, as one change; a choice the slot refuses stays in the list, saying why. */
   const choose = (it: QuickItem) => {
@@ -146,7 +169,16 @@ function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props,
                 )}
                 {row.damaged && <span className="field-error">{row.damaged}</span>}
               </div>
-              <button type="button" className="btn btn-sm" disabled={!!(locked ?? addWhy)} aria-label={`Add to ${row.label}`} aria-describedby={addNote} aria-haspopup="dialog" aria-expanded={adding?.slot === row.slot} onClick={(e) => open(row, e.currentTarget)}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={!!(locked ?? addWhy)}
+                aria-label={`Add to ${row.label}`}
+                aria-describedby={addNote}
+                aria-haspopup="dialog"
+                aria-expanded={adding?.slot === row.slot}
+                onClick={(e) => open(row, e.currentTarget)}
+              >
                 <Plus aria-hidden="true" /> Add…
               </button>
             </div>
@@ -164,7 +196,12 @@ function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props,
                     return (
                       <li key={child}>
                         <Tooltip label={`Select ${full}`}>
-                          <button type="button" className="insp-mini" aria-label={`Select ${full}`} onClick={() => onSelect({ owner, instancePath: [], nodeId: child })}>
+                          <button
+                            type="button"
+                            className="insp-mini"
+                            aria-label={`Select ${full}`}
+                            onClick={() => onSelect({ owner, instancePath: [], nodeId: child })}
+                          >
                             <span>{label}</span>
                             <ArrowRight aria-hidden="true" />
                           </button>
@@ -175,12 +212,26 @@ function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props,
                 </ul>
                 <div className="contract-actions">
                   <Tooltip state={`Moves what it holds to just after ${nodeLabel(state, owner, selection.nodeId)}`}>
-                    <button type="button" className="btn btn-sm" disabled={!!(locked ?? takeOutWhy)} aria-label={row.children.length > 1 ? `Move all out of ${row.label}` : `Move out of ${row.label}`} aria-describedby={lockNote ?? takeOutNote} onClick={() => void emptySlot(selection, row.slot, 'move')}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={!!(locked ?? takeOutWhy)}
+                      aria-label={row.children.length > 1 ? `Move all out of ${row.label}` : `Move out of ${row.label}`}
+                      aria-describedby={lockNote ?? takeOutNote}
+                      onClick={() => void emptySlot(selection, row.slot, 'move')}
+                    >
                       <ArrowUpFromLine aria-hidden="true" /> {row.children.length > 1 ? 'Move all out' : 'Move out'}
                     </button>
                   </Tooltip>
                   <Tooltip state="Deletes what it holds">
-                    <button type="button" className="btn btn-sm btn-danger" disabled={!!(locked ?? row.shared)} aria-label={row.children.length > 1 ? `Clear all in ${row.label}` : `Clear ${row.label}`} aria-describedby={lockNote ?? (row.shared ? takeOutNote : undefined)} onClick={() => void emptySlot(selection, row.slot, 'clear')}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      disabled={!!(locked ?? row.shared)}
+                      aria-label={row.children.length > 1 ? `Clear all in ${row.label}` : `Clear ${row.label}`}
+                      aria-describedby={lockNote ?? (row.shared ? takeOutNote : undefined)}
+                      onClick={() => void emptySlot(selection, row.slot, 'clear')}
+                    >
                       <Trash2 aria-hidden="true" /> {row.children.length > 1 ? 'Clear all' : 'Clear'}
                     </button>
                   </Tooltip>
@@ -195,7 +246,19 @@ function SlotRows({ rows, state, owner, node, selection, onSelect }: Omit<Props,
           </div>
         );
       })}
-      {adding && <QuickInsert title={`Add to ${adding.label}`} search="Search what fits" items={adding.items} anchor={adding.anchor} trigger={adding.trigger} under={adding.trigger.closest<HTMLElement>('.contract-row')} refused={adding.refused} onChoose={choose} onClose={close} />}
+      {adding && (
+        <QuickInsert
+          title={`Add to ${adding.label}`}
+          search="Search what fits"
+          items={adding.items}
+          anchor={adding.anchor}
+          trigger={adding.trigger}
+          under={adding.trigger.closest<HTMLElement>('.contract-row')}
+          refused={adding.refused}
+          onChoose={choose}
+          onClose={close}
+        />
+      )}
     </>
   );
 }

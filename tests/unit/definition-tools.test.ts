@@ -28,7 +28,16 @@ const names = (t: ToolDefinition[]) => t.map((x) => x.name);
 const tool = (t: ToolDefinition[], name: string) => t.find((x) => x.name === name)!;
 type Schema = { enum?: string[]; anyOf?: Schema[]; properties?: Record<string, Schema>; items?: Schema; type?: string | string[] };
 const prop = (t: ToolDefinition, ...path: string[]): Schema => path.reduce<Schema>((s, k) => s.properties![k], t.parameters as Schema);
-const MICRO = ['edit_definition_node', 'bind_definition_field', 'manage_component_prop', 'set_component_placement', 'style_definition_element', 'add_definition_variant', 'insert_definition_node', 'remove_definition_node'];
+const MICRO = [
+  'edit_definition_node',
+  'bind_definition_field',
+  'manage_component_prop',
+  'set_component_placement',
+  'style_definition_element',
+  'add_definition_variant',
+  'insert_definition_node',
+  'remove_definition_node'
+];
 
 /** A project with the Split hero (a theme's design) copied for editing everywhere, as the editor makes one. */
 async function hero(prepare?: (s: ProjectState) => void) {
@@ -39,7 +48,10 @@ async function hero(prepare?: (s: ProjectState) => void) {
   prepare?.(initial);
   const session = await ProjectSession.create(dir, initial);
   const home = session.state.pages[session.state.site.homePageId];
-  const r = await session.apply({ operations: [{ type: 'component.fork', definitionId: (home.nodes[home.rootIds[0]] as InstanceNode).definitionId }] }, { label: 'Edit everywhere', source: 'user' });
+  const r = await session.apply(
+    { operations: [{ type: 'component.fork', definitionId: (home.nodes[home.rootIds[0]] as InstanceNode).definitionId }] },
+    { label: 'Edit everywhere', source: 'user' }
+  );
   const id = (r.results?.[0] as { definitionId: string }).definitionId;
   return { session, id, owner: { kind: 'component' as const, id } };
 }
@@ -69,7 +81,8 @@ function hostFor(session: ProjectSession, authority: Authority): ToolHost {
 }
 
 const run = (host: ToolHost, name: string, args: unknown) => executeTool(name, JSON.stringify(args), host, `c_${Math.random()}`);
-const errorOf = (o: { content: unknown }) => (o.content as { error: { code: string; message: string; recoverable: boolean; details?: unknown } }).error;
+const errorOf = (o: { content: unknown }) =>
+  (o.content as { error: { code: string; message: string; recoverable: boolean; details?: unknown } }).error;
 
 describe('choosing the definition tools', () => {
   it('keeps a small model focused on a component edited everywhere, or a node selected in it', async () => {
@@ -78,11 +91,22 @@ describe('choosing the definition tools', () => {
     const base = { state, codeEnabled: false, definitionOps: true, definition: true };
     const whole = definitionTarget(authorityOf(state, id, null));
     const inner = definitionTarget(authorityOf(state, id, { owner, instancePath: [], nodeId: 'content' }));
-    for (const capabilities of [local, { toolCalling: 'native' as const, contextWindowTokens: 63_999 }, { toolCalling: 'constrained-json' as const, contextWindowTokens: 500_000 }]) {
+    for (const capabilities of [
+      local,
+      { toolCalling: 'native' as const, contextWindowTokens: 63_999 },
+      { toolCalling: 'constrained-json' as const, contextWindowTokens: 500_000 }
+    ]) {
       for (const target of [whole, inner]) {
-        const r = toolsForRun({ ...base, selection: target === inner ? { owner, nodeId: 'content' } : null, capabilities, definitionTarget: target });
+        const r = toolsForRun({
+          ...base,
+          selection: target === inner ? { owner, nodeId: 'content' } : null,
+          capabilities,
+          definitionTarget: target
+        });
         expect(r).toMatchObject({ mode: 'definition', focused: true });
-        expect(names(r.tools)).toEqual(expect.arrayContaining([...MICRO.filter((n) => n !== 'set_component_placement'), 'read_component', 'request_clarification']));
+        expect(names(r.tools)).toEqual(
+          expect.arrayContaining([...MICRO.filter((n) => n !== 'set_component_placement'), 'read_component', 'request_clarification'])
+        );
         // Where Insert puts it is the whole design's (#1980).
         expect(names(r.tools).includes('set_component_placement')).toBe(target === whole);
         // Declaring UI state is the whole design's; a node with no button to wire gets no state tool (#377).
@@ -105,15 +129,39 @@ describe('choosing the definition tools', () => {
     expect(withEditor).toContain('set_preview');
     expect(withEditor).not.toContain('step_history');
     // So does a question about it, which reads and asks with no definition tools.
-    expect(names(toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole, ask: true, editor }).tools)).toContain('set_preview');
+    expect(
+      names(toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole, ask: true, editor }).tools)
+    ).toContain('set_preview');
     // A small model's page question still waits for the words.
-    expect(names(toolsForRun({ ...base, definition: false, selection: null, capabilities: local, ask: true, editor }).tools)).not.toContain('set_preview');
+    expect(names(toolsForRun({ ...base, definition: false, selection: null, capabilities: local, ask: true, editor }).tools)).not.toContain(
+      'set_preview'
+    );
     // The read is of this design alone.
-    expect(prop(tool(toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole }).tools, 'read_component'), 'definitionId').enum).toEqual([id]);
+    expect(
+      prop(
+        tool(toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole }).tools, 'read_component'),
+        'definitionId'
+      ).enum
+    ).toEqual([id]);
     // A model whose window cannot hold the general tools beside the request is narrowed to them too.
-    expect(toolsForRun({ ...base, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 400_000 }, focused: true, definitionTarget: whole })).toMatchObject({ mode: 'definition', focused: true });
+    expect(
+      toolsForRun({
+        ...base,
+        selection: null,
+        capabilities: { toolCalling: 'native', contextWindowTokens: 400_000 },
+        focused: true,
+        definitionTarget: whole
+      })
+    ).toMatchObject({ mode: 'definition', focused: true });
     // A model with room to spare keeps the general tools, and so does a small one the author let change more.
-    expect(toolsForRun({ ...base, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: FOCUSED_WINDOW_TOKENS }, definitionTarget: whole })).toMatchObject({ mode: 'general', focused: false });
+    expect(
+      toolsForRun({
+        ...base,
+        selection: null,
+        capabilities: { toolCalling: 'native', contextWindowTokens: FOCUSED_WINDOW_TOKENS },
+        definitionTarget: whole
+      })
+    ).toMatchObject({ mode: 'general', focused: false });
     const widened = toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: null });
     expect(widened).toMatchObject({ mode: 'general', focused: false });
     expect(names(widened.tools)).toContain('apply_operations');
@@ -127,13 +175,36 @@ describe('choosing the definition tools', () => {
     const { session, id } = await hero();
     const host = hostFor(session, authorityOf(session.state, id, null));
     const followed = (state: ProjectState) =>
-      (prop(tool(definitionTools(state, { definitionId: id })!, 'style_definition_element'), 'styles').items!.properties!.value.anyOf ?? []).find((v) => v.properties?.$prop)?.properties!.$prop.enum;
+      (
+        prop(tool(definitionTools(state, { definitionId: id })!, 'style_definition_element'), 'styles').items!.properties!.value.anyOf ?? []
+      ).find((v) => v.properties?.$prop)?.properties!.$prop.enum;
     const before = followed(session.state) ?? [];
-    expect(errorOf(await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'accent', label: 'Accent', type: 'token' } })).message).toMatch(/needs the tokenGroup/);
-    expect((await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'accent', label: 'Accent', type: 'token', tokenGroup: 'color', default: 'color.accent' } })).ok).toBe(true);
-    expect(session.state.components[id].properties.accent).toMatchObject({ type: 'token', tokenGroup: 'color', default: { token: 'color.accent' } });
+    expect(
+      errorOf(await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'accent', label: 'Accent', type: 'token' } }))
+        .message
+    ).toMatch(/needs the tokenGroup/);
+    expect(
+      (
+        await run(host, 'manage_component_prop', {
+          change: { action: 'add', prop: 'accent', label: 'Accent', type: 'token', tokenGroup: 'color', default: 'color.accent' }
+        })
+      ).ok
+    ).toBe(true);
+    expect(session.state.components[id].properties.accent).toMatchObject({
+      type: 'token',
+      tokenGroup: 'color',
+      default: { token: 'color.accent' }
+    });
     expect(followed(session.state)).toEqual([...before, 'accent']);
-    expect((await run(host, 'style_definition_element', { nodeId: 'heading', scope: 'base', styles: [{ property: 'color', value: { $prop: 'accent' } }] })).ok).toBe(true);
+    expect(
+      (
+        await run(host, 'style_definition_element', {
+          nodeId: 'heading',
+          scope: 'base',
+          styles: [{ property: 'color', value: { $prop: 'accent' } }]
+        })
+      ).ok
+    ).toBe(true);
     expect(session.state.components[id].tree!.nodes.heading.styles?.base?.color).toEqual({ $prop: 'accent' });
   });
 
@@ -150,13 +221,28 @@ describe('choosing the definition tools', () => {
       [['layout'], ['default', 'media-start']]
     ]);
     // The whole component may change, remove or reorder its properties, and set where Insert puts it; a new axis may be added.
-    expect(prop(tool(whole, 'manage_component_prop'), 'change').anyOf!.map((b) => b.properties!.action.enum![0])).toEqual(['add', 'set_default', 'remove', 'order']);
-    expect(prop(tool(whole, 'manage_component_prop'), 'change').anyOf![3].properties!.order.items!.enum).toEqual(Object.keys(def.properties));
+    expect(prop(tool(whole, 'manage_component_prop'), 'change').anyOf!.map((b) => b.properties!.action.enum![0])).toEqual([
+      'add',
+      'set_default',
+      'remove',
+      'order'
+    ]);
+    expect(prop(tool(whole, 'manage_component_prop'), 'change').anyOf![3].properties!.order.items!.enum).toEqual(
+      Object.keys(def.properties)
+    );
     expect(names(whole)).toContain('set_component_placement');
     expect(prop(tool(whole, 'add_definition_variant'), 'axis').enum).toBeUndefined();
     // A node selected in the design offers only it and what is inside it, and only additions to the contract.
     const inner = definitionTools(state, { definitionId: id, nodeId: 'content' })!;
-    expect(prop(tool(inner, 'bind_definition_field'), 'nodeId').enum).toEqual(['content', 'eyebrow', 'heading', 'lead', 'actions', 'primary', 'secondary']);
+    expect(prop(tool(inner, 'bind_definition_field'), 'nodeId').enum).toEqual([
+      'content',
+      'eyebrow',
+      'heading',
+      'lead',
+      'actions',
+      'primary',
+      'secondary'
+    ]);
     expect(prop(tool(inner, 'edit_definition_node'), 'nodeId').enum).not.toContain('media');
     expect(prop(tool(inner, 'style_definition_element'), 'partId').enum).toEqual(['eyebrow', 'heading', 'lead', 'actions']);
     expect(prop(tool(inner, 'manage_component_prop'), 'change').properties!.action.enum).toEqual(['add']);
@@ -164,7 +250,17 @@ describe('choosing the definition tools', () => {
     expect(prop(tool(inner, 'add_definition_variant'), 'axis').enum).toEqual(['tone', 'layout']);
     // Only nodes that are not parts yet can be exposed, and the content fields are those of the nodes here (a container
     // can be made an interaction group, and its entrance sequenced).
-    expect(Object.keys(prop(tool(inner, 'edit_definition_node'), 'content').properties!)).toEqual(['interactionGroup', 'appear', 'appearFrom', 'appearDelay', 'text', 'tag', 'label', 'link', 'appearance']);
+    expect(Object.keys(prop(tool(inner, 'edit_definition_node'), 'content').properties!)).toEqual([
+      'interactionGroup',
+      'appear',
+      'appearFrom',
+      'appearDelay',
+      'text',
+      'tag',
+      'label',
+      'link',
+      'appearance'
+    ]);
     expect(Object.keys(prop(tool(inner, 'edit_definition_node'), 'exposeAsPart').properties!)).toEqual(['partId', 'label']);
     // A selected node that is already a part offers its content but nothing to expose (its level is a property's,
     // so not its tag), and cannot remove the root.
@@ -177,12 +273,28 @@ describe('choosing the definition tools', () => {
     expect(prop(tool(whole, 'insert_definition_node'), 'parentId').enum).not.toContain('heading');
     // A design that changed is offered as it is now: a property added in one step can be bound in the next.
     const host = hostFor(session, authorityOf(state, id, null));
-    expect((await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'badge', label: 'Badge', type: 'string', default: 'New' } })).ok).toBe(true);
-    expect(prop(tool(definitionTools(session.state, { definitionId: id })!, 'bind_definition_field'), 'binding').anyOf![0].properties!.$prop.enum).toContain('badge');
+    expect(
+      (
+        await run(host, 'manage_component_prop', {
+          change: { action: 'add', prop: 'badge', label: 'Badge', type: 'string', default: 'New' }
+        })
+      ).ok
+    ).toBe(true);
+    expect(
+      prop(tool(definitionTools(session.state, { definitionId: id })!, 'bind_definition_field'), 'binding').anyOf![0].properties!.$prop.enum
+    ).toContain('badge');
     expect(definitionTools(session.state, { definitionId: id, nodeId: 'gone' })).toBeNull();
     expect(definitionTools(session.state, { definitionId: 'proj.gone' })).toBeNull();
     // A run whose selected node is gone (it removed it, say) may change nothing more: it keeps the small reads.
-    const gone = toolsForRun({ state: session.state, selection: null, capabilities: local, codeEnabled: false, definitionOps: true, definition: true, definitionTarget: { definitionId: id, nodeId: 'gone' } });
+    const gone = toolsForRun({
+      state: session.state,
+      selection: null,
+      capabilities: local,
+      codeEnabled: false,
+      definitionOps: true,
+      definition: true,
+      definitionTarget: { definitionId: id, nodeId: 'gone' }
+    });
     expect(gone).toMatchObject({ mode: 'definition', focused: true });
     expect(names(gone.tools)).toEqual(['read_component', 'search_assets', 'request_clarification']);
     void owner;
@@ -191,7 +303,9 @@ describe('choosing the definition tools', () => {
   it('sets and clears the settle-in and reveal entrances of an image in the design (#3493, #3501)', async () => {
     const { session, id } = await hero();
     const image = Object.values(session.state.components[id].tree!.nodes).find((n) => n.kind === 'image')!;
-    expect(prop(tool(definitionTools(session.state, { definitionId: id, nodeId: image.id })!, 'edit_definition_node'), 'content', 'appear').enum).toEqual(['', ...IMAGE_APPEAR_PRESETS]);
+    expect(
+      prop(tool(definitionTools(session.state, { definitionId: id, nodeId: image.id })!, 'edit_definition_node'), 'content', 'appear').enum
+    ).toEqual(['', ...IMAGE_APPEAR_PRESETS]);
     const host = hostFor(session, authorityOf(session.state, id, null));
     const nodeNow = () => session.state.components[id].tree!.nodes[image.id] as ImageNode;
     expect((await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: 'settle' } })).ok).toBe(true);
@@ -212,7 +326,10 @@ describe('choosing the definition tools', () => {
     const { owner } = { owner: { kind: 'component' as const, id } };
     const host = hostFor(session, authorityOf(session.state, id, { owner, instancePath: [], nodeId: 'content' }));
     const before = JSON.stringify(nodes().actions);
-    expect((await run(host, 'edit_definition_node', { nodeId: 'content', content: { appear: 'lift', appearFrom: 'above', appearDelay: '2' } })).ok).toBe(true);
+    expect(
+      (await run(host, 'edit_definition_node', { nodeId: 'content', content: { appear: 'lift', appearFrom: 'above', appearDelay: '2' } }))
+        .ok
+    ).toBe(true);
     expect(nodes().content).toMatchObject({ appear: 'lift', appearFrom: 'above', appearDelay: 2 });
     // The heading waits a step; a paragraph has no entrance to delay, and nothing is applied for it.
     expect((await run(host, 'edit_definition_node', { nodeId: 'heading', content: { appearDelay: '1' } })).ok).toBe(true);
@@ -229,7 +346,10 @@ describe('choosing the definition tools', () => {
 
   it('offers a part picked inside a placement in the design its own styles alone', async () => {
     const { session, id, owner } = await hero();
-    const inserted = await session.apply({ operations: [{ type: 'node.insert', owner, parentId: 'content', componentId: 'content.text' }] }, { label: 'Insert', source: 'user' });
+    const inserted = await session.apply(
+      { operations: [{ type: 'node.insert', owner, parentId: 'content', componentId: 'content.text' }] },
+      { label: 'Insert', source: 'user' }
+    );
     expect(inserted.ok).toBe(true);
     const nested = (inserted.results?.[0] as { nodeId: string }).nodeId;
     const nestedDef = session.state.components[(session.state.components[id].tree!.nodes[nested] as InstanceNode).definitionId];
@@ -238,26 +358,77 @@ describe('choosing the definition tools', () => {
     const pick: ElementRef = { owner, instancePath: [nested], nodeId: nestedDef.parts[partId].nodeId, partId };
     const authority = authorityOf(session.state, id, pick);
     expect(authority).toMatchObject({ kind: 'selection', part: { partId } });
-    const r = toolsForRun({ state: session.state, selection: null, capabilities: local, codeEnabled: false, definitionOps: true, definition: true, definitionTarget: definitionTarget(authority) });
+    const r = toolsForRun({
+      state: session.state,
+      selection: null,
+      capabilities: local,
+      codeEnabled: false,
+      definitionOps: true,
+      definition: true,
+      definitionTarget: definitionTarget(authority)
+    });
     expect(r.mode).toBe('definition');
     expect(names(r.tools)).toEqual(['style_definition_element', 'read_component', 'search_assets', 'request_clarification']);
     expect(prop(tool(r.tools, 'style_definition_element'), 'partId').enum).toEqual([partId]);
     const host = hostFor(session, authority);
-    const styled = await run(host, 'style_definition_element', { scope: 'base', styles: [{ property: 'color', value: { token: 'color.brand' } }] });
+    const styled = await run(host, 'style_definition_element', {
+      scope: 'base',
+      styles: [{ property: 'color', value: { token: 'color.brand' } }]
+    });
     expect(styled.ok).toBe(true);
-    expect(styled.ops).toEqual([{ type: 'node.setStyle', owner, nodeId: nested, partId, scope: 'base', property: 'color', value: { token: 'color.brand' } }]);
+    expect(styled.ops).toEqual([
+      { type: 'node.setStyle', owner, nodeId: nested, partId, scope: 'base', property: 'color', value: { token: 'color.brand' } }
+    ]);
     // Nothing else of the design, nor of the placement.
-    expect(errorOf(await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'extra', label: 'Extra', type: 'string' } })).message).toMatch(/only the selected part/);
-    expect(errorOf(await run(host, 'style_definition_element', { partId: 'root', scope: 'base', styles: [{ property: 'color', value: null }] })).message).toMatch(/only the selected part/);
-    expect(errorOf(await run(host, 'style_definition_element', { nodeId: 'content', scope: 'base', styles: [{ property: 'color', value: null }] })).message).toMatch(/only the selected part/);
+    expect(
+      errorOf(await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'extra', label: 'Extra', type: 'string' } }))
+        .message
+    ).toMatch(/only the selected part/);
+    expect(
+      errorOf(await run(host, 'style_definition_element', { partId: 'root', scope: 'base', styles: [{ property: 'color', value: null }] }))
+        .message
+    ).toMatch(/only the selected part/);
+    expect(
+      errorOf(
+        await run(host, 'style_definition_element', { nodeId: 'content', scope: 'base', styles: [{ property: 'color', value: null }] })
+      ).message
+    ).toMatch(/only the selected part/);
     // One item of a part shown per item: a design styles every item alike, so nothing is offered.
     const item = authorityOf(session.state, id, { ...pick, itemPath: ['i_1'] });
     expect(item).toMatchObject({ part: { partId, itemId: 'i_1' } });
-    expect(names(toolsForRun({ state: session.state, selection: null, capabilities: local, codeEnabled: false, definitionOps: true, definition: true, definitionTarget: definitionTarget(item) }).tools)).toEqual(['read_component', 'search_assets', 'request_clarification']);
-    expect(errorOf(await run(hostFor(session, item), 'style_definition_element', { scope: 'base', styles: [{ property: 'color', value: null }] })).message).toMatch(/one item of it/);
+    expect(
+      names(
+        toolsForRun({
+          state: session.state,
+          selection: null,
+          capabilities: local,
+          codeEnabled: false,
+          definitionOps: true,
+          definition: true,
+          definitionTarget: definitionTarget(item)
+        }).tools
+      )
+    ).toEqual(['read_component', 'search_assets', 'request_clarification']);
+    expect(
+      errorOf(
+        await run(hostFor(session, item), 'style_definition_element', { scope: 'base', styles: [{ property: 'color', value: null }] })
+      ).message
+    ).toMatch(/one item of it/);
     // Deeper inside the placement: nothing to change without the author's approval.
     const deeper = authorityOf(session.state, id, { ...pick, instancePath: [nested, 'n_x'] });
-    expect(names(toolsForRun({ state: session.state, selection: null, capabilities: local, codeEnabled: false, definitionOps: true, definition: true, definitionTarget: definitionTarget(deeper) }).tools)).toEqual(['read_component', 'search_assets', 'request_clarification']);
+    expect(
+      names(
+        toolsForRun({
+          state: session.state,
+          selection: null,
+          capabilities: local,
+          codeEnabled: false,
+          definitionOps: true,
+          definition: true,
+          definitionTarget: definitionTarget(deeper)
+        }).tools
+      )
+    ).toEqual(['read_component', 'search_assets', 'request_clarification']);
   });
 });
 
@@ -266,14 +437,44 @@ describe('running the definition tools', () => {
     const { session, id, owner } = await hero();
     const host = hostFor(session, authorityOf(session.state, id, null));
     const before = structuredClone(session.state.components[id].tree!.nodes.content);
-    expect((await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'showButtons', label: 'Show buttons', type: 'boolean', default: true } })).ok).toBe(true);
-    expect((await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'title', label: 'Title', type: 'string', default: 'Hello' } })).ok).toBe(true);
-    expect((await run(host, 'bind_definition_field', { nodeId: 'actions', field: 'when', binding: { $prop: 'showButtons' } })).ok).toBe(true);
+    expect(
+      (
+        await run(host, 'manage_component_prop', {
+          change: { action: 'add', prop: 'showButtons', label: 'Show buttons', type: 'boolean', default: true }
+        })
+      ).ok
+    ).toBe(true);
+    expect(
+      (
+        await run(host, 'manage_component_prop', {
+          change: { action: 'add', prop: 'title', label: 'Title', type: 'string', default: 'Hello' }
+        })
+      ).ok
+    ).toBe(true);
+    expect((await run(host, 'bind_definition_field', { nodeId: 'actions', field: 'when', binding: { $prop: 'showButtons' } })).ok).toBe(
+      true
+    );
     expect((await run(host, 'bind_definition_field', { nodeId: 'heading', field: 'text', binding: { $prop: 'title' } })).ok).toBe(true);
     expect((await run(host, 'edit_definition_node', { nodeId: 'content', exposeAsPart: { partId: 'copy', label: 'Copy' } })).ok).toBe(true);
-    const styled = await run(host, 'style_definition_element', { partId: 'copy', variant: { axis: 'tone', option: 'muted' }, scope: 'phone', styles: [{ property: 'gap', value: { token: 'space.lg' } }] });
+    const styled = await run(host, 'style_definition_element', {
+      partId: 'copy',
+      variant: { axis: 'tone', option: 'muted' },
+      scope: 'phone',
+      styles: [{ property: 'gap', value: { token: 'space.lg' } }]
+    });
     expect(styled.ok).toBe(true);
-    expect(styled.ops).toEqual([{ type: 'node.setStyle', owner, nodeId: 'content', variant: 'muted', axis: 'tone', scope: 'phone', property: 'gap', value: { token: 'space.lg' } }]);
+    expect(styled.ops).toEqual([
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: 'content',
+        variant: 'muted',
+        axis: 'tone',
+        scope: 'phone',
+        property: 'gap',
+        value: { token: 'space.lg' }
+      }
+    ]);
     const def = session.state.components[id];
     expect(def.properties.showButtons).toMatchObject({ type: 'boolean', label: 'Show buttons', default: true });
     expect(def.tree!.nodes.actions.when).toEqual({ $prop: 'showButtons' });
@@ -286,7 +487,9 @@ describe('running the definition tools', () => {
     expect((await run(host, 'add_definition_variant', { axis: 'tone', option: 'bold', label: 'Bold' })).ok).toBe(true);
     expect(session.state.components[id].variantAxes!.tone.options.bold).toMatchObject({ label: 'Bold' });
     expect(session.state.components[id].variantAxes!.tone.default).toBe('default');
-    expect((await run(host, 'manage_component_prop', { change: { action: 'set_default', prop: 'title', value: 'Welcome' } })).ok).toBe(true);
+    expect((await run(host, 'manage_component_prop', { change: { action: 'set_default', prop: 'title', value: 'Welcome' } })).ok).toBe(
+      true
+    );
     expect(session.state.components[id].properties.title.default).toBe('Welcome');
     expect((await run(host, 'edit_definition_node', { nodeId: 'lead', content: { tag: 'h3' } })).ok).toBe(true);
     expect((session.state.components[id].tree!.nodes.lead as { tag?: string }).tag).toBe('h3');
@@ -324,15 +527,30 @@ describe('running the definition tools', () => {
     expect(def()).not.toHaveProperty('insertAs');
     // Only this component's: the same edits to another are outside what the run may change.
     const authority = authorityOf(session.state, id, null);
-    expect(checkAuthority(session.state, [{ type: 'component.orderProperties', definitionId: 'proj.other', order: [] }], authority)).toMatch(/outside/);
-    expect(checkAuthority(session.state, [{ type: 'component.setInsertAs', definitionId: 'proj.other', insertAs: 'section' }], authority)).toMatch(/outside/);
+    expect(
+      checkAuthority(session.state, [{ type: 'component.orderProperties', definitionId: 'proj.other', order: [] }], authority)
+    ).toMatch(/outside/);
+    expect(
+      checkAuthority(session.state, [{ type: 'component.setInsertAs', definitionId: 'proj.other', insertAs: 'section' }], authority)
+    ).toMatch(/outside/);
   });
 
   it('adds an element to a container, which the next step can bind, and removes one', async () => {
     const { session, id } = await hero();
     const host = hostFor(session, authorityOf(session.state, id, null));
-    expect((await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'tagline', label: 'Tagline', type: 'string', default: 'Made by hand' } })).ok).toBe(true);
-    const added = await run(host, 'insert_definition_node', { parentId: 'content', primitive: 'paragraph', text: 'Made by hand', index: 2 });
+    expect(
+      (
+        await run(host, 'manage_component_prop', {
+          change: { action: 'add', prop: 'tagline', label: 'Tagline', type: 'string', default: 'Made by hand' }
+        })
+      ).ok
+    ).toBe(true);
+    const added = await run(host, 'insert_definition_node', {
+      parentId: 'content',
+      primitive: 'paragraph',
+      text: 'Made by hand',
+      index: 2
+    });
     expect(added.ok).toBe(true);
     const nodeId = (added.content as unknown as { nodeId: string }).nodeId;
     expect(session.state.components[id].tree!.nodes[nodeId]).toMatchObject({ kind: 'text', text: 'Made by hand' });
@@ -342,16 +560,32 @@ describe('running the definition tools', () => {
     expect((await run(host, 'bind_definition_field', { nodeId, field: 'text', binding: { $prop: 'tagline' } })).ok).toBe(true);
     expect((session.state.components[id].tree!.nodes[nodeId] as { text?: unknown }).text).toEqual({ $prop: 'tagline' });
     // Without an index, at the end.
-    const last = (await run(host, 'insert_definition_node', { parentId: 'content', primitive: 'divider' })).content as unknown as { nodeId: string };
+    const last = (await run(host, 'insert_definition_node', { parentId: 'content', primitive: 'divider' })).content as unknown as {
+      nodeId: string;
+    };
     expect((session.state.components[id].tree!.nodes.content as { children: string[] }).children.at(-1)).toBe(last.nodeId);
     expect((await run(host, 'remove_definition_node', { nodeId: 'secondary' })).ok).toBe(true);
     expect(session.state.components[id].tree!.nodes.secondary).toBeUndefined();
     const revision = session.revision;
-    expect(errorOf(await run(host, 'insert_definition_node', { parentId: 'heading', primitive: 'icon' })).message).toMatch(/"heading" holds no children/);
+    expect(errorOf(await run(host, 'insert_definition_node', { parentId: 'heading', primitive: 'icon' })).message).toMatch(
+      /"heading" holds no children/
+    );
     expect(errorOf(await run(host, 'remove_definition_node', { nodeId: 'root' })).message).toMatch(/"root" is the design's root/);
     expect(session.revision).toBe(revision);
     // A slot's outlet shows what each placement put there: neither it nor what holds it is removed without the author.
-    expect((await session.apply({ operations: [{ type: 'component.setSlot', definitionId: id, slot: 'extra', label: 'Extra' }, { type: 'node.insert', owner: { kind: 'component', id }, parentId: 'actions', primitive: 'slot', bind: 'extra' }] }, { label: 'Slot', source: 'user' })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          {
+            operations: [
+              { type: 'component.setSlot', definitionId: id, slot: 'extra', label: 'Extra' },
+              { type: 'node.insert', owner: { kind: 'component', id }, parentId: 'actions', primitive: 'slot', bind: 'extra' }
+            ]
+          },
+          { label: 'Slot', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     const outlet = Object.values(session.state.components[id].tree!.nodes).find((n) => n.kind === 'slot')!.id;
     const removable = prop(tool(definitionTools(session.state, { definitionId: id })!, 'remove_definition_node'), 'nodeId').enum!;
     for (const holder of [outlet, 'actions', 'content']) expect(removable).not.toContain(holder);
@@ -366,7 +600,8 @@ describe('running the definition tools', () => {
     expect(insert.properties!.primitive.enum).toEqual(expect.arrayContaining(['badge', 'figure', 'divider']));
     expect(insert.properties!.shape.enum).toEqual(['line', 'angle', 'wave', 'icon']);
     const nodes = () => session.state.components[id].tree!.nodes;
-    const added = async (args: Record<string, unknown>) => ((await run(host, 'insert_definition_node', { parentId: 'content', ...args })).content as unknown as { nodeId: string }).nodeId;
+    const added = async (args: Record<string, unknown>) =>
+      ((await run(host, 'insert_definition_node', { parentId: 'content', ...args })).content as unknown as { nodeId: string }).nodeId;
     const badge = await added({ primitive: 'badge', text: 'New season', icon: 'leaf' });
     expect(nodes()[badge]).toMatchObject({ kind: 'element', tag: 'span', name: 'Badge' });
     expect((nodes()[badge] as { children: string[] }).children.map((c) => nodes()[c])).toMatchObject([
@@ -374,7 +609,10 @@ describe('running the definition tools', () => {
       { kind: 'text', tag: 'span', text: 'New season' }
     ]);
     const figure = await added({ primitive: 'figure', text: 'Our studio.' });
-    expect((nodes()[figure] as { children: string[] }).children.map((c) => nodes()[c])).toMatchObject([{ kind: 'image' }, { kind: 'text', tag: 'figcaption', text: 'Our studio.' }]);
+    expect((nodes()[figure] as { children: string[] }).children.map((c) => nodes()[c])).toMatchObject([
+      { kind: 'image' },
+      { kind: 'text', tag: 'figcaption', text: 'Our studio.' }
+    ]);
     const divider = await added({ primitive: 'divider', shape: 'wave' });
     expect(nodes()[divider]).toMatchObject({ kind: 'divider', shape: 'wave' });
     // Its shape first, then the icon an icon divider shows: offered only once the shape shows one.
@@ -388,7 +626,21 @@ describe('running the definition tools', () => {
 
   it("keeps an image's picture when only its alt text is sent", async () => {
     const assetId = 'a1';
-    const { session, id } = await hero((s) => void (s.assets.assets[assetId] = { id: assetId, name: 'Room', file: 'static/assets/room.jpg', mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' }));
+    const { session, id } = await hero(
+      (s) =>
+        void (s.assets.assets[assetId] = {
+          id: assetId,
+          name: 'Room',
+          file: 'static/assets/room.jpg',
+          mime: 'image/jpeg',
+          bytes: 1,
+          width: 10,
+          height: 10,
+          hash: 'x',
+          kind: 'image',
+          createdAt: ''
+        })
+    );
     const host = hostFor(session, authorityOf(session.state, id, null));
     const added = await run(host, 'insert_definition_node', { parentId: 'content', primitive: 'image' });
     const nodeId = (added.content as unknown as { nodeId: string }).nodeId;
@@ -396,20 +648,36 @@ describe('running the definition tools', () => {
     expect((await run(host, 'edit_definition_node', { nodeId, content: { image: { alt: 'A calm room' } } })).ok).toBe(true);
     expect((session.state.components[id].tree!.nodes[nodeId] as { image?: unknown }).image).toMatchObject({ assetId, alt: 'A calm room' });
     // The grammar asks only for the alt text, so the merge can be reached.
-    const content = prop(tool(definitionTools(session.state, { definitionId: id })!, 'edit_definition_node'), 'content') as { properties: Record<string, { required?: string[] }> };
+    const content = prop(tool(definitionTools(session.state, { definitionId: id })!, 'edit_definition_node'), 'content') as {
+      properties: Record<string, { required?: string[] }>;
+    };
     expect(content.properties.image.required).toEqual(['alt']);
     // An image property starts from a picture by its assetId, and its default can be set the same way.
-    expect((await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'photo', label: 'Photo', type: 'image', default: assetId } })).ok).toBe(true);
+    expect(
+      (
+        await run(host, 'manage_component_prop', {
+          change: { action: 'add', prop: 'photo', label: 'Photo', type: 'image', default: assetId }
+        })
+      ).ok
+    ).toBe(true);
     expect(session.state.components[id].properties.photo.default).toMatchObject({ assetId });
     expect((await run(host, 'manage_component_prop', { change: { action: 'set_default', prop: 'photo', value: assetId } })).ok).toBe(true);
     // Anything but an ID would read as no picture, so it is refused and the default stays.
     const revision = session.revision;
-    expect(errorOf(await run(host, 'manage_component_prop', { change: { action: 'set_default', prop: 'photo', value: false } })).message).toMatch(/default is its assetId/);
-    expect(errorOf(await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'banner', label: 'Banner', type: 'image', default: 42 } })).message).toMatch(/default is its assetId/);
+    expect(
+      errorOf(await run(host, 'manage_component_prop', { change: { action: 'set_default', prop: 'photo', value: false } })).message
+    ).toMatch(/default is its assetId/);
+    expect(
+      errorOf(
+        await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'banner', label: 'Banner', type: 'image', default: 42 } })
+      ).message
+    ).toMatch(/default is its assetId/);
     expect(session.revision).toBe(revision);
     expect(session.state.components[id].properties.photo.default).toMatchObject({ assetId });
     // A picture bound to a property is not this node's to keep: its assetId is needed.
-    expect(errorOf(await run(host, 'edit_definition_node', { nodeId: 'media', content: { image: { alt: 'x' } } })).message).toMatch(/send its assetId/);
+    expect(errorOf(await run(host, 'edit_definition_node', { nodeId: 'media', content: { image: { alt: 'x' } } })).message).toMatch(
+      /send its assetId/
+    );
   });
 
   it('reports what a call gets wrong, by field, and applies nothing', async () => {
@@ -417,9 +685,21 @@ describe('running the definition tools', () => {
     const host = hostFor(session, authorityOf(session.state, id, null));
     const revision = session.revision;
     const bad: Array<[string, unknown, RegExp]> = [
-      ['manage_component_prop', { change: { action: 'add', prop: 'heading', label: 'Heading', type: 'string' } }, /already has a property "heading"/],
-      ['manage_component_prop', { change: { action: 'add', prop: 'size', label: 'Size', type: 'string', options: ['a'] } }, /only an enum property has options/],
-      ['manage_component_prop', { change: { action: 'add', prop: 'photo', label: 'Photo', type: 'image', default: 'x' } }, /change\.default/],
+      [
+        'manage_component_prop',
+        { change: { action: 'add', prop: 'heading', label: 'Heading', type: 'string' } },
+        /already has a property "heading"/
+      ],
+      [
+        'manage_component_prop',
+        { change: { action: 'add', prop: 'size', label: 'Size', type: 'string', options: ['a'] } },
+        /only an enum property has options/
+      ],
+      [
+        'manage_component_prop',
+        { change: { action: 'add', prop: 'photo', label: 'Photo', type: 'image', default: 'x' } },
+        /change\.default/
+      ],
       ['manage_component_prop', { change: { action: 'add', prop: 'when', label: 'When', type: 'link', default: true } }, /change\.default/],
       ['manage_component_prop', { change: { action: 'remove', prop: 'nope' } }, /has no property "nope"/],
       // A container's one field is whether it is an interaction group: text is not one of them.
@@ -428,10 +708,22 @@ describe('running the definition tools', () => {
       ['edit_definition_node', { nodeId: 'grid' }, /send the content to change/],
       ['bind_definition_field', { nodeId: 'media', field: 'text', binding: { $prop: 'heading' } }, /binds when, unless, image/],
       ['style_definition_element', { nodeId: 'nope', scope: 'base', styles: [{ property: 'gap', value: null }] }, /no node "nope"/],
-      ['style_definition_element', { scope: 'base', variant: { axis: 'tone', option: 'loud' }, styles: [{ property: 'gap', value: null }] }, /must be one of: default, muted, inverse/],
-      ['style_definition_element', { scope: 'base', state: 'hover', styles: [{ property: 'gap', value: '1rem' }] }, /styles\[0\]\.property/],
+      [
+        'style_definition_element',
+        { scope: 'base', variant: { axis: 'tone', option: 'loud' }, styles: [{ property: 'gap', value: null }] },
+        /must be one of: default, muted, inverse/
+      ],
+      [
+        'style_definition_element',
+        { scope: 'base', state: 'hover', styles: [{ property: 'gap', value: '1rem' }] },
+        /styles\[0\]\.property/
+      ],
       ['add_definition_variant', { axis: 'tone', option: 'muted', label: 'Muted' }, /already an option of tone/],
-      ['manage_component_prop', { change: { action: 'add', prop: 'size', label: 'Size', type: 'enum', options: ['s', 'm'], default: 'xl' } }, /change\.default/],
+      [
+        'manage_component_prop',
+        { change: { action: 'add', prop: 'size', label: 'Size', type: 'enum', options: ['s', 'm'], default: 'xl' } },
+        /change\.default/
+      ],
       ['bind_definition_field', { nodeId: 'heading', field: 'text', binding: { $item: 'title' } }, /not inside a repeat/],
       ['style_definition_element', { partId: 'nope', scope: 'base', styles: [{ property: 'gap', value: null }] }, /no part "nope"/]
     ];
@@ -441,9 +733,12 @@ describe('running the definition tools', () => {
       expect(errorOf(r).message, name).toMatch(message);
     }
     // Each problem is named by the field it is in.
-    const fields = (r: { content: unknown }) => (r.content as { error: { details: { fields: Array<{ field: string }> } } }).error.details.fields.map((f) => f.field);
+    const fields = (r: { content: unknown }) =>
+      (r.content as { error: { details: { fields: Array<{ field: string }> } } }).error.details.fields.map((f) => f.field);
     expect(fields(await run(host, 'edit_definition_node', { nodeId: 'content', content: { text: 'Hi' } }))).toEqual(['content.text']);
-    expect(fields(await run(host, 'style_definition_element', { scope: 'base', state: 'hover', styles: [{ property: 'gap', value: '1rem' }] }))).toEqual(['styles[0].property']);
+    expect(
+      fields(await run(host, 'style_definition_element', { scope: 'base', state: 'hover', styles: [{ property: 'gap', value: '1rem' }] }))
+    ).toEqual(['styles[0].property']);
     expect(session.revision).toBe(revision);
   });
 
@@ -452,22 +747,44 @@ describe('running the definition tools', () => {
     const authority = authorityOf(session.state, id, { owner, instancePath: [], nodeId: 'content' });
     const host = hostFor(session, authority);
     // Additions inside the selection: a property, a binding, a part and a rule for an option it already has.
-    expect((await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'showLead', label: 'Show lead', type: 'boolean' } })).ok).toBe(true);
-    expect((await run(host, 'bind_definition_field', { nodeId: 'lead', field: 'when', binding: { $prop: 'showLead' }, eq: true })).ok).toBe(true);
+    expect(
+      (await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'showLead', label: 'Show lead', type: 'boolean' } })).ok
+    ).toBe(true);
+    expect((await run(host, 'bind_definition_field', { nodeId: 'lead', field: 'when', binding: { $prop: 'showLead' }, eq: true })).ok).toBe(
+      true
+    );
     expect((await run(host, 'edit_definition_node', { nodeId: 'content', exposeAsPart: { partId: 'copy', label: 'Copy' } })).ok).toBe(true);
-    expect((await run(host, 'style_definition_element', { variant: { axis: 'layout', option: 'media-start' }, scope: 'base', styles: [{ property: 'gap', value: { token: 'space.lg' } }] })).ok).toBe(true);
-    expect(session.state.components[id].variantAxes!.layout.options['media-start'].styles).toMatchObject({ content: { base: { gap: { token: 'space.lg' } } } });
+    expect(
+      (
+        await run(host, 'style_definition_element', {
+          variant: { axis: 'layout', option: 'media-start' },
+          scope: 'base',
+          styles: [{ property: 'gap', value: { token: 'space.lg' } }]
+        })
+      ).ok
+    ).toBe(true);
+    expect(session.state.components[id].variantAxes!.layout.options['media-start'].styles).toMatchObject({
+      content: { base: { gap: { token: 'space.lg' } } }
+    });
     expect(session.state.components[id].tree!.nodes.lead.when).toEqual({ ref: { $prop: 'showLead' }, eq: true });
-    expect((await run(host, 'bind_definition_field', { nodeId: 'eyebrow', field: 'unless', binding: { $prop: 'showLead' }, ne: false })).ok).toBe(true);
+    expect(
+      (await run(host, 'bind_definition_field', { nodeId: 'eyebrow', field: 'unless', binding: { $prop: 'showLead' }, ne: false })).ok
+    ).toBe(true);
     expect(session.state.components[id].tree!.nodes.eyebrow.unless).toEqual({ ref: { $prop: 'showLead' }, ne: false });
     const revision = session.revision;
     // Outside it: a node beside it, a default every placement shows, an existing property, a new axis.
-    expect(errorOf(await run(host, 'style_definition_element', { nodeId: 'media', scope: 'base', styles: [{ property: 'gap', value: null }] })).message).toMatch(/"media" is outside what this request may change/);
+    expect(
+      errorOf(await run(host, 'style_definition_element', { nodeId: 'media', scope: 'base', styles: [{ property: 'gap', value: null }] }))
+        .message
+    ).toMatch(/"media" is outside what this request may change/);
     const scoped: Array<[string, unknown]> = [
       ['edit_definition_node', { nodeId: 'heading', content: { text: 'Hello' } }],
       ['manage_component_prop', { change: { action: 'set_default', prop: 'heading', value: 'Hello' } }],
       ['manage_component_prop', { change: { action: 'remove', prop: 'lead' } }],
-      ['manage_component_prop', { change: { action: 'order', order: [...Object.keys(session.state.components[id].properties)].reverse() } }],
+      [
+        'manage_component_prop',
+        { change: { action: 'order', order: [...Object.keys(session.state.components[id].properties)].reverse() } }
+      ],
       ['set_component_placement', { insertAs: 'element' }],
       ['add_definition_variant', { axis: 'size', option: 'large', label: 'Large' }]
     ];
@@ -481,13 +798,26 @@ describe('running the definition tools', () => {
 
   it('refuses a call once the design it addresses is gone', async () => {
     const { session, id } = await hero();
-    const host = { ...hostFor(session, authorityOf(session.state, id, null)), definitionTarget: (): DefinitionTarget => ({ definitionId: 'proj.gone' }) };
-    expect(errorOf(await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'x', label: 'X', type: 'string' } })).message).toMatch(/no longer in the site/);
-    expect(errorOf(await run({ ...host, definitionTarget: undefined }, 'manage_component_prop', { change: { action: 'add', prop: 'x', label: 'X', type: 'string' } })).message).toMatch(/no longer in the site/);
+    const host = {
+      ...hostFor(session, authorityOf(session.state, id, null)),
+      definitionTarget: (): DefinitionTarget => ({ definitionId: 'proj.gone' })
+    };
+    expect(
+      errorOf(await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'x', label: 'X', type: 'string' } })).message
+    ).toMatch(/no longer in the site/);
+    expect(
+      errorOf(
+        await run({ ...host, definitionTarget: undefined }, 'manage_component_prop', {
+          change: { action: 'add', prop: 'x', label: 'X', type: 'string' }
+        })
+      ).message
+    ).toMatch(/no longer in the site/);
     // A live design whose selected node is gone: nothing is limited to it, not even an addition to the contract.
     const gone = { ...host, definitionTarget: (): DefinitionTarget => ({ definitionId: id, nodeId: 'n_gone' }) };
     const revision = session.revision;
-    expect(errorOf(await run(gone, 'manage_component_prop', { change: { action: 'add', prop: 'x', label: 'X', type: 'string' } })).message).toMatch(/no longer in the site/);
+    expect(
+      errorOf(await run(gone, 'manage_component_prop', { change: { action: 'add', prop: 'x', label: 'X', type: 'string' } })).message
+    ).toMatch(/no longer in the site/);
     expect(session.revision).toBe(revision);
   });
 });
@@ -505,7 +835,9 @@ describe('UI state with the definition tools (#377)', () => {
     expect(add.ok, JSON.stringify(add.content)).toBe(true);
     expect(def().state).toEqual({ open: { type: 'boolean', label: 'Details', initial: false } });
     tools = definitionTools(session.state, { definitionId: id })!;
-    expect(prop(tool(tools, 'bind_definition_field'), 'binding').anyOf!.some((b) => b.properties?.$state?.enum?.join() === 'open')).toBe(true);
+    expect(prop(tool(tools, 'bind_definition_field'), 'binding').anyOf!.some((b) => b.properties?.$state?.enum?.join() === 'open')).toBe(
+      true
+    );
     const branches = prop(tool(tools, 'manage_component_state'), 'change').anyOf!;
     expect(branches.map((b) => b.properties!.action.enum![0])).toEqual(['add', 'remove', 'on_click']);
     expect(branches[2].properties!.nodeId.enum).toEqual(['primary', 'secondary']);
@@ -513,10 +845,14 @@ describe('UI state with the definition tools (#377)', () => {
     // The calls a constrained model sends fit the schema it is held to.
     const fits = (name: string, args: unknown) => new Ajv({ strict: false }).validate(toStrictSchema(tool(tools, name).parameters), args);
     expect(fits('manage_component_state', { change: { action: 'on_click', nodeId: 'secondary', op: 'toggle', state: 'open' } })).toBe(true);
-    expect(fits('manage_component_state', { change: { action: 'on_click', nodeId: 'secondary', op: 'set', state: 'open', value: true } })).toBe(true);
+    expect(
+      fits('manage_component_state', { change: { action: 'on_click', nodeId: 'secondary', op: 'set', state: 'open', value: true } })
+    ).toBe(true);
     expect(fits('bind_definition_field', { nodeId: 'lead', field: 'when', binding: { $state: 'open' } })).toBe(true);
     expect(fits('bind_definition_field', { nodeId: 'lead', field: 'when', binding: { $state: 'gone' } })).toBe(false);
-    expect((await run(host, 'manage_component_state', { change: { action: 'on_click', nodeId: 'secondary', op: 'toggle', state: 'open' } })).ok).toBe(true);
+    expect(
+      (await run(host, 'manage_component_state', { change: { action: 'on_click', nodeId: 'secondary', op: 'toggle', state: 'open' } })).ok
+    ).toBe(true);
     expect(def().tree!.nodes.secondary).toMatchObject({ stateAction: { state: 'open', op: 'toggle' } });
     expect((await run(host, 'bind_definition_field', { nodeId: 'lead', field: 'when', binding: { $state: 'open' } })).ok).toBe(true);
     expect(def().tree!.nodes.lead.when).toEqual({ $state: 'open' });
@@ -533,38 +869,73 @@ describe('UI state with the definition tools (#377)', () => {
   it('names what a state call gets wrong, and applies nothing', async () => {
     const { session, id } = await hero();
     const host = hostFor(session, authorityOf(session.state, id, null));
-    expect((await run(host, 'manage_component_state', { change: { action: 'add', state: 'plan', label: 'Plan', type: 'enum', options: ['monthly', 'annual'] } })).ok).toBe(true);
+    expect(
+      (
+        await run(host, 'manage_component_state', {
+          change: { action: 'add', state: 'plan', label: 'Plan', type: 'enum', options: ['monthly', 'annual'] }
+        })
+      ).ok
+    ).toBe(true);
     const revision = session.revision;
     const fieldOf = async (name: string, args: unknown) => {
       const out = await run(host, name, args);
       expect(out.ok).toBe(false);
       return (out.content as { error: { message: string } }).error.message;
     };
-    expect(await fieldOf('manage_component_state', { change: { action: 'add', state: 'plan', label: 'Again', type: 'boolean' } })).toMatch(/change\.state.*already has the UI state "plan"/);
-    expect(await fieldOf('manage_component_state', { change: { action: 'add', state: 'tab', label: 'Tab', type: 'enum' } })).toMatch(/change\.options.*needs its option values/);
-    expect(await fieldOf('manage_component_state', { change: { action: 'on_click', nodeId: 'primary', op: 'set', state: 'plan' } })).toMatch(/change\.value.*needs the value/);
-    expect(await fieldOf('manage_component_state', { change: { action: 'on_click', nodeId: 'primary', op: 'set', state: 'plan', value: 'weekly' } })).toMatch(/not one of its options/);
-    expect(await fieldOf('manage_component_state', { change: { action: 'on_click', nodeId: 'lead', op: 'next', state: 'plan' } })).toMatch(/"lead" is not a button/);
-    expect(await fieldOf('bind_definition_field', { nodeId: 'lead', field: 'text', binding: { $state: 'plan' } })).toMatch(/bind it to when or unless/);
-    expect(await fieldOf('bind_definition_field', { nodeId: 'lead', field: 'when', binding: { $state: 'period' } })).toMatch(/has no UI state "period"/);
+    expect(await fieldOf('manage_component_state', { change: { action: 'add', state: 'plan', label: 'Again', type: 'boolean' } })).toMatch(
+      /change\.state.*already has the UI state "plan"/
+    );
+    expect(await fieldOf('manage_component_state', { change: { action: 'add', state: 'tab', label: 'Tab', type: 'enum' } })).toMatch(
+      /change\.options.*needs its option values/
+    );
+    expect(
+      await fieldOf('manage_component_state', { change: { action: 'on_click', nodeId: 'primary', op: 'set', state: 'plan' } })
+    ).toMatch(/change\.value.*needs the value/);
+    expect(
+      await fieldOf('manage_component_state', {
+        change: { action: 'on_click', nodeId: 'primary', op: 'set', state: 'plan', value: 'weekly' }
+      })
+    ).toMatch(/not one of its options/);
+    expect(await fieldOf('manage_component_state', { change: { action: 'on_click', nodeId: 'lead', op: 'next', state: 'plan' } })).toMatch(
+      /"lead" is not a button/
+    );
+    expect(await fieldOf('bind_definition_field', { nodeId: 'lead', field: 'text', binding: { $state: 'plan' } })).toMatch(
+      /bind it to when or unless/
+    );
+    expect(await fieldOf('bind_definition_field', { nodeId: 'lead', field: 'when', binding: { $state: 'period' } })).toMatch(
+      /has no UI state "period"/
+    );
     expect(session.revision).toBe(revision);
     // A step that goes round keeps going round.
-    expect((await run(host, 'manage_component_state', { change: { action: 'on_click', nodeId: 'primary', op: 'next', state: 'plan', wrap: true } })).ok).toBe(true);
+    expect(
+      (
+        await run(host, 'manage_component_state', {
+          change: { action: 'on_click', nodeId: 'primary', op: 'next', state: 'plan', wrap: true }
+        })
+      ).ok
+    ).toBe(true);
     expect(session.state.components[id].tree!.nodes.primary).toMatchObject({ stateAction: { state: 'plan', op: 'next', wrap: true } });
   });
 
   it('offers only clearing a button’s action when it names state the design no longer has', async () => {
     const { session, id } = await hero();
     const host = hostFor(session, authorityOf(session.state, id, null));
-    expect((await run(host, 'manage_component_state', { change: { action: 'add', state: 'open', label: 'Open', type: 'boolean' } })).ok).toBe(true);
-    expect((await run(host, 'manage_component_state', { change: { action: 'on_click', nodeId: 'secondary', op: 'toggle', state: 'open' } })).ok).toBe(true);
+    expect(
+      (await run(host, 'manage_component_state', { change: { action: 'add', state: 'open', label: 'Open', type: 'boolean' } })).ok
+    ).toBe(true);
+    expect(
+      (await run(host, 'manage_component_state', { change: { action: 'on_click', nodeId: 'secondary', op: 'toggle', state: 'open' } })).ok
+    ).toBe(true);
     // A hand edit took the declaration away, leaving the button's action naming nothing.
     // The session holds its project frozen: a hand edit is a changed copy put in its place.
     const changed = structuredClone(session.state);
     delete changed.components[id].state;
     session.state = changed;
     const branches = prop(tool(definitionTools(session.state, { definitionId: id })!, 'manage_component_state'), 'change').anyOf!;
-    expect(branches.map((b) => [b.properties!.action.enum![0], b.properties!.op?.enum])).toEqual([['add', undefined], ['on_click', ['none']]]);
+    expect(branches.map((b) => [b.properties!.action.enum![0], b.properties!.op?.enum])).toEqual([
+      ['add', undefined],
+      ['on_click', ['none']]
+    ]);
     expect(branches[1].properties!.nodeId.enum).toEqual(['secondary']);
     expect((await run(host, 'manage_component_state', { change: { action: 'on_click', nodeId: 'secondary', op: 'none' } })).ok).toBe(true);
     expect((session.state.components[id].tree!.nodes.secondary as { stateAction?: unknown }).stateAction).toBeUndefined();
@@ -573,10 +944,22 @@ describe('UI state with the definition tools (#377)', () => {
   it('lets a run on a node selected in the design wire its own buttons to the states it has, but never declare or remove one', async () => {
     const { session, id, owner } = await hero();
     const whole = hostFor(session, authorityOf(session.state, id, null));
-    expect((await run(whole, 'manage_component_state', { change: { action: 'add', state: 'plan', label: 'Plan', type: 'enum', options: ['monthly', 'annual'] } })).ok).toBe(true);
+    expect(
+      (
+        await run(whole, 'manage_component_state', {
+          change: { action: 'add', state: 'plan', label: 'Plan', type: 'enum', options: ['monthly', 'annual'] }
+        })
+      ).ok
+    ).toBe(true);
     const selected = authorityOf(session.state, id, { owner, instancePath: [], nodeId: 'actions' });
     const host = hostFor(session, selected);
-    expect((await run(host, 'manage_component_state', { change: { action: 'on_click', nodeId: 'primary', op: 'set', state: 'plan', value: 'annual' } })).ok).toBe(true);
+    expect(
+      (
+        await run(host, 'manage_component_state', {
+          change: { action: 'on_click', nodeId: 'primary', op: 'set', state: 'plan', value: 'annual' }
+        })
+      ).ok
+    ).toBe(true);
     expect(session.state.components[id].tree!.nodes.primary).toMatchObject({ stateAction: { state: 'plan', op: 'set', value: 'annual' } });
     // Any state at all stops every placement being detached or converted to code: declaring one is the whole design's.
     const tools = definitionTools(session.state, definitionTarget(selected)!)!;

@@ -40,7 +40,11 @@ async function shot(state, check, { themes = THEMES, keep = false } = {}) {
     // Parked on the status bar, in the editor itself: over the preview iframe the editor keeps a stale :hover.
     if (!keep) await win.mouse.move(900, 994);
     await pause(250);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
       throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (see debug-${state}--${theme}.png)`);
@@ -99,7 +103,14 @@ for (const page of Object.values(snapA.state.pages)) {
   for (const n of Object.values(page.nodes)) {
     if (n.kind !== 'instance') continue;
     for (const [prop, v] of Object.entries(n.props ?? {})) {
-      if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.type === 'string' && ['page', 'url', 'anchor', 'none'].includes(v.type)) linkSlots.push({ owner: { kind: 'page', id: page.id }, nodeId: n.id, prop });
+      if (
+        v &&
+        typeof v === 'object' &&
+        !Array.isArray(v) &&
+        typeof v.type === 'string' &&
+        ['page', 'url', 'anchor', 'none'].includes(v.type)
+      )
+        linkSlots.push({ owner: { kind: 'page', id: page.id }, nodeId: n.id, prop });
     }
   }
 }
@@ -110,14 +121,25 @@ await apply(
   [
     link(linkSlots[0], priceList),
     link(linkSlots[1], priceList),
-    ...(header ? [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: { type: 'document', target: priceList } }] : [link(linkSlots[2], priceList)]),
+    ...(header
+      ? [
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'shell', id: 'header' },
+            nodeId: header.id,
+            prop: 'ctaLink',
+            value: { type: 'document', target: priceList }
+          }
+        ]
+      : [link(linkSlots[2], priceList)]),
     link(linkSlots[3], menu),
     link(linkSlots[header ? 2 : 4] ?? linkSlots[3], brochure)
   ],
   'Link the documents'
 );
 const snapB = await snapshot();
-if ((snapB.assetUsage[priceList] ?? 0) < 3 || !snapB.assetUsage[brochure]) throw new Error(`links did not count: ${JSON.stringify(snapB.assetUsage)}`);
+if ((snapB.assetUsage[priceList] ?? 0) < 3 || !snapB.assetUsage[brochure])
+  throw new Error(`links did not count: ${JSON.stringify(snapB.assetUsage)}`);
 // The brochure's file leaves the project folder.
 rmSync(join(snapB.dir, docs[brochure].file), { force: true });
 await win.locator(`[data-document="${brochure}"] .doc-state.gone`).first().waitFor({ timeout: 30000 });
@@ -174,12 +196,24 @@ await shot('narrow-missing', `[data-document="${brochure}"] .doc-body`, { themes
 
 // ---- Locating the missing file from its note, by keyboard: the note goes, and focus lands on the document's row ----
 await answerChoosers(app, [{ dialog: 'open', paths: [paths[4]] }]);
-await row(brochure).getByRole('button', { name: /^Locate file/ }).focus();
+await row(brochure)
+  .getByRole('button', { name: /^Locate file/ })
+  .focus();
 await win.keyboard.press('Enter');
 await row(brochure).locator('.doc-state.gone').waitFor({ state: 'detached', timeout: 30000 });
-await win.waitForFunction((id) => document.activeElement?.closest('[data-document]')?.getAttribute('data-document') === id && document.activeElement.classList.contains('doc-toggle'), brochure, { timeout: 5000 }).catch(async () => {
-  throw new Error(`focus did not return to the repaired document's row: ${await win.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`);
-});
+await win
+  .waitForFunction(
+    (id) =>
+      document.activeElement?.closest('[data-document]')?.getAttribute('data-document') === id &&
+      document.activeElement.classList.contains('doc-toggle'),
+    brochure,
+    { timeout: 5000 }
+  )
+  .catch(async () => {
+    throw new Error(
+      `focus did not return to the repaired document's row: ${await win.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}`
+    );
+  });
 
 await app.close();
 if (errors.length) throw new Error(`page errors: ${errors.join('\n')}`);

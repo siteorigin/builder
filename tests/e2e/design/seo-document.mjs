@@ -79,10 +79,17 @@ async function shot(state, check, { themes = LIGHT, width = 1920, height, before
     if (before) await before();
     await win.mouse.move(2, 300);
     await pause(300);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const b = await win.locator(`${view} .seo-scroll`).boundingBox();
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+    });
     const path = join(OUT, `${state}--${theme}.png`);
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
@@ -117,7 +124,10 @@ const open = async (title) => {
 
 // ---- A business site as it starts: no public URL, no sharing image, and About with a short description ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -158,8 +168,18 @@ const image = Object.values((await snapshot()).state.assets.assets).find((a) => 
 await apply(
   [
     { type: 'site.update', baseUrl: 'https://harbourlane.studio', ...(image ? { socialImage: image.id } : {}) },
-    { type: 'page.update', pageId: about.id, description: 'Meet the designers behind Harbour Lane Studio, and how a calm, practical room comes together from first sketch to fitting.' },
-    { type: 'page.update', pageId: 'pg_garden', description: 'Planting plans, paving and lighting for small city gardens, drawn up and built by the Harbour Lane team.', structuredData: { type: 'Service', serviceType: 'Garden design', areaServed: 'Cape Town' } }
+    {
+      type: 'page.update',
+      pageId: about.id,
+      description:
+        'Meet the designers behind Harbour Lane Studio, and how a calm, practical room comes together from first sketch to fitting.'
+    },
+    {
+      type: 'page.update',
+      pageId: 'pg_garden',
+      description: 'Planting plans, paving and lighting for small city gardens, drawn up and built by the Harbour Lane team.',
+      structuredData: { type: 'Service', serviceType: 'Garden design', areaServed: 'Cape Town' }
+    }
   ],
   'Publish the site'
 );

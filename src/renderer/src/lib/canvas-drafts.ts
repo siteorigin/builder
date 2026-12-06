@@ -95,7 +95,10 @@ export function canvasView(s: Pick<State, 'pageId' | 'definitionMode' | 'templat
 export const viewPage = (view: string): string | null => (view.startsWith('page:') ? view.slice(5) : null);
 
 /** Where an edit begun now on `ref` was typed, to keep with its text. Null when the canvas does not keep it. */
-export function canvasDraftBase(s: State, edit: { ref: ElementRef; desc: BridgeDesc; within?: BridgeDesc; code?: CodeTextTarget }): CanvasDraftBase | null {
+export function canvasDraftBase(
+  s: State,
+  edit: { ref: ElementRef; desc: BridgeDesc; within?: BridgeDesc; code?: CodeTextTarget }
+): CanvasDraftBase | null {
   const snap = s.snapshot;
   const view = canvasView(s);
   if (!snap || !view || !keepsCanvasText(s)) return null;
@@ -143,16 +146,35 @@ const str = (x: unknown): x is string => typeof x === 'string';
 const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 const strs = (x: unknown) => Array.isArray(x) && x.every(str);
 const isRef = (r: unknown) =>
-  obj(r) && obj(r.owner) && str(r.owner.kind) && str(r.owner.id) && strs(r.instancePath) && str(r.nodeId) && (r.itemPath === undefined || strs(r.itemPath)) && (r.partId === undefined || str(r.partId)) && (r.slot === undefined || str(r.slot));
+  obj(r) &&
+  obj(r.owner) &&
+  str(r.owner.kind) &&
+  str(r.owner.id) &&
+  strs(r.instancePath) &&
+  str(r.nodeId) &&
+  (r.itemPath === undefined || strs(r.itemPath)) &&
+  (r.partId === undefined || str(r.partId)) &&
+  (r.slot === undefined || str(r.slot));
 const isDesc = (d: unknown) => obj(d) && str(d.ctx) && str(d.node) && str(d.items) && (d.bind === undefined || str(d.bind));
-const isCode = (c: unknown) => obj(c) && obj(c.owner) && str(c.owner.kind) && str(c.owner.id) && str(c.nodeId) && str(c.prop) && typeof c.rich === 'boolean' && str(c.label) && (c.field === undefined || str(c.field)) && (c.itemId === undefined || str(c.itemId));
+const isCode = (c: unknown) =>
+  obj(c) &&
+  obj(c.owner) &&
+  str(c.owner.kind) &&
+  str(c.owner.id) &&
+  str(c.nodeId) &&
+  str(c.prop) &&
+  typeof c.rich === 'boolean' &&
+  str(c.label) &&
+  (c.field === undefined || str(c.field)) &&
+  (c.itemId === undefined || str(c.itemId));
 
 /** Reads a kept record as a canvas draft: null when it is not one this editor can offer. */
 export function readCanvasDraft(v: unknown): CanvasDraft | null {
   if (!obj(v)) return null;
   const d = v as Partial<CanvasDraft>;
   if (!str(d.view) || !str(d.label) || !str(d.target) || !str(d.text) || typeof d.revision !== 'number') return null;
-  if (!isRef(d.ref) || !isDesc(d.desc) || (d.within !== undefined && !isDesc(d.within)) || (d.code !== undefined && !isCode(d.code))) return null;
+  if (!isRef(d.ref) || !isDesc(d.desc) || (d.within !== undefined && !isDesc(d.within)) || (d.code !== undefined && !isCode(d.code)))
+    return null;
   if (!str(d.value) && !Array.isArray(d.value)) return null;
   return d as CanvasDraft;
 }
@@ -335,7 +357,8 @@ export async function loadCanvasDrafts(opening: string): Promise<void> {
   if (getState().snapshot?.workspaceKey !== opening || !Array.isArray(kept)) return;
   const offers: CanvasDraftOffer[] = [];
   for (const k of kept) {
-    const draft = k && k.kind === CANVAS_DRAFT_KIND && typeof k.id === 'string' && typeof k.seq === 'number' ? readCanvasDraft(k.data) : null;
+    const draft =
+      k && k.kind === CANVAS_DRAFT_KIND && typeof k.id === 'string' && typeof k.seq === 'number' ? readCanvasDraft(k.data) : null;
     if (draft) offers.push({ id: k.id, seq: k.seq, opening, draft });
   }
   offerCanvasDrafts(offers);
@@ -404,10 +427,13 @@ export function restoreCanvasDraft(id: string): void {
 
 /** What a kept draft finds now, as a restore of it is checked against (see restoreCanvasDraft). */
 export const restoreSeen = (s: State, o: CanvasDraftOffer): string =>
-  s.snapshot && canRestoreCanvasDraft(s, o) ? JSON.stringify([checkCanvasDraft(s.snapshot, o.draft), canvasTextAt(s.snapshot, o.draft)?.key ?? null]) : '';
+  s.snapshot && canRestoreCanvasDraft(s, o)
+    ? JSON.stringify([checkCanvasDraft(s.snapshot, o.draft), canvasTextAt(s.snapshot, o.draft)?.key ?? null])
+    : '';
 
 /** Whether a kept draft is on its way back to its element (see restoreCanvasDraft): it is that edit's now. */
-export const restoringCanvasDraft = (s: Pick<State, 'canvasRestore'>, id: string): boolean => s.canvasRestore?.id === id || liveIds().has(id);
+export const restoringCanvasDraft = (s: Pick<State, 'canvasRestore'>, id: string): boolean =>
+  s.canvasRestore?.id === id || liveIds().has(id);
 
 /** The author is finished with a kept draft without putting it back. */
 export function discardCanvasDraft(id: string): void {

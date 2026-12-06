@@ -3,7 +3,21 @@ import { type InstanceNode, type LinkNode, type ProjectState, type ResponsiveSty
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { tokenUsageCounts } from '@engine/tokens';
 import { validateState } from '@pipeline/validate';
-import { COLUMN_START_DECL, STYLE_PROPS, STYLE_PROP_MAP, gridTemplateShares, isStateStyleProp, pairSidesOverridden, parseCustomCss, parseRowSize, styleFallbackCss, styleSetFor, styleToCss, validateStyleValue, wideOnlyStyle } from '@shared/styles';
+import {
+  COLUMN_START_DECL,
+  STYLE_PROPS,
+  STYLE_PROP_MAP,
+  gridTemplateShares,
+  isStateStyleProp,
+  pairSidesOverridden,
+  parseCustomCss,
+  parseRowSize,
+  styleFallbackCss,
+  styleSetFor,
+  styleToCss,
+  validateStyleValue,
+  wideOnlyStyle
+} from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
@@ -19,14 +33,19 @@ const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const defOf = (s: ProjectState, componentId: string) => Object.values(s.components).find((d) => d.componentId === componentId)!;
 const instanceOf = (s: ProjectState, componentId: string) =>
-  Object.values(home(s).nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId) as InstanceNode;
+  Object.values(home(s).nodes).find(
+    (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId
+  ) as InstanceNode;
 const css = (s: ProjectState, file: 'components' | 'site') => generateProject(s).get(`${STYLES_DIR}/${file}.css`)!;
 
 /** Every rule inside @media blocks for this query, or, for null, every rule outside any @media block. */
 function section(text: string, query: string | null): string {
   const block = /@media ([^{]+) \{\n([\s\S]*?)\n\}/g;
   if (query === null) return text.replace(block, '');
-  return [...text.matchAll(block)].filter((m) => m[1] === query).map((m) => m[2]).join('\n');
+  return [...text.matchAll(block)]
+    .filter((m) => m[1] === query)
+    .map((m) => m[2])
+    .join('\n');
 }
 /** The declarations of the rule with exactly this selector in a block of CSS. */
 function ruleOf(text: string, selector: string): string {
@@ -41,9 +60,15 @@ const TABLET = '(min-width: 768px) and (max-width: 1023.98px)';
 describe('element font weight (#1463)', () => {
   it('offers the full 100 to 900 range that text styles and font files offer', () => {
     expect(STYLE_PROP_MAP.fontWeight.options).toEqual([
-      { value: '100', label: 'Thin' }, { value: '200', label: 'Extra light' }, { value: '300', label: 'Light' },
-      { value: '400', label: 'Regular' }, { value: '500', label: 'Medium' }, { value: '600', label: 'Semibold' },
-      { value: '700', label: 'Bold' }, { value: '800', label: 'Extra bold' }, { value: '900', label: 'Black' }
+      { value: '100', label: 'Thin' },
+      { value: '200', label: 'Extra light' },
+      { value: '300', label: 'Light' },
+      { value: '400', label: 'Regular' },
+      { value: '500', label: 'Medium' },
+      { value: '600', label: 'Semibold' },
+      { value: '700', label: 'Bold' },
+      { value: '800', label: 'Extra bold' },
+      { value: '900', label: 'Black' }
     ]);
   });
 
@@ -56,16 +81,40 @@ describe('element font weight (#1463)', () => {
     const s = fresh();
     const hero = instanceOf(s, 'hero.split');
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    const next = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: hero.id, scope: 'base', property: 'fontWeight', value: '900' }]).state;
+    const next = applyOperations(s, [
+      { type: 'node.setStyle', owner, nodeId: hero.id, scope: 'base', property: 'fontWeight', value: '900' }
+    ]).state;
     expect((home(next).nodes[hero.id] as InstanceNode).overrides?.root?.base?.fontWeight).toBe('900');
-    const out = [...generateProject(next).entries()].filter(([path]) => /\.(css|svelte)$/.test(path)).map(([, text]) => String(text)).join('\n');
+    const out = [...generateProject(next).entries()]
+      .filter(([path]) => /\.(css|svelte)$/.test(path))
+      .map(([, text]) => String(text))
+      .join('\n');
     expect(out).toContain('font-weight: 900');
     expect([...generateProject(s).entries()].some(([, text]) => String(text).includes('font-weight: 900'))).toBe(false);
   });
 });
 
 describe('length values (#205)', () => {
-  const NON_NEGATIVE = ['paddingBlock', 'paddingInline', 'paddingBlockStart', 'paddingBlockEnd', 'paddingInlineStart', 'paddingInlineEnd', 'gap', 'rowGap', 'columnGap', 'width', 'height', 'minWidth', 'maxWidth', 'minHeight', 'maxHeight', 'radius', 'fontSize', 'lineHeight'];
+  const NON_NEGATIVE = [
+    'paddingBlock',
+    'paddingInline',
+    'paddingBlockStart',
+    'paddingBlockEnd',
+    'paddingInlineStart',
+    'paddingInlineEnd',
+    'gap',
+    'rowGap',
+    'columnGap',
+    'width',
+    'height',
+    'minWidth',
+    'maxWidth',
+    'minHeight',
+    'maxHeight',
+    'radius',
+    'fontSize',
+    'lineHeight'
+  ];
   const SIGNED = ['marginBlockStart', 'marginBlockEnd', 'marginInlineStart', 'marginInlineEnd', 'letterSpacing'];
 
   it('refuses a unitless number other than zero, which CSS drops', () => {
@@ -98,7 +147,22 @@ describe('length values (#205)', () => {
 
   it('keeps zero, units, keywords and math as before', () => {
     for (const p of [...NON_NEGATIVE, ...SIGNED]) {
-      for (const v of ['0', 0, '0px', '-0', '0.0', '.5rem', '24px', '50%', '1.5em', 'calc(100% - 2rem)', 'clamp(2rem, 5vw, 4rem)', 'min(2vw, 3rem)', 'max(1rem, min(2vw, 3rem))', 'calc(var(--so-space-md) - 1rem)'])
+      for (const v of [
+        '0',
+        0,
+        '0px',
+        '-0',
+        '0.0',
+        '.5rem',
+        '24px',
+        '50%',
+        '1.5em',
+        'calc(100% - 2rem)',
+        'clamp(2rem, 5vw, 4rem)',
+        'min(2vw, 3rem)',
+        'max(1rem, min(2vw, 3rem))',
+        'calc(var(--so-space-md) - 1rem)'
+      ])
         expect(validateStyleValue(p, v), `${p}: ${v}`).toBeNull();
     }
     expect(validateStyleValue('lineHeight', '1.6')).toBeNull();
@@ -106,9 +170,22 @@ describe('length values (#205)', () => {
     for (const v of ['fill', 'fit', 'auto']) expect(validateStyleValue('width', v), v).toBeNull();
     expect(validateStyleValue('height', 'auto')).toBeNull();
     // `auto` only where CSS works a length out: sizes, margins and offsets.
-    for (const p of ['height', 'minWidth', 'minHeight', 'marginBlockStart', 'marginBlockEnd', 'marginInlineStart', 'marginInlineEnd']) expect(validateStyleValue(p, 'auto'), p).toBeNull();
+    for (const p of ['height', 'minWidth', 'minHeight', 'marginBlockStart', 'marginBlockEnd', 'marginInlineStart', 'marginInlineEnd'])
+      expect(validateStyleValue(p, 'auto'), p).toBeNull();
     expect(validateStyleValue('inset', 'auto 0')).toBeNull();
-    for (const p of ['paddingBlock', 'paddingInlineStart', 'gap', 'columnGap', 'maxWidth', 'maxHeight', 'radius', 'fontSize', 'lineHeight', 'letterSpacing']) expect(validateStyleValue(p, 'auto'), p).toMatch(/cannot be auto/);
+    for (const p of [
+      'paddingBlock',
+      'paddingInlineStart',
+      'gap',
+      'columnGap',
+      'maxWidth',
+      'maxHeight',
+      'radius',
+      'fontSize',
+      'lineHeight',
+      'letterSpacing'
+    ])
+      expect(validateStyleValue(p, 'auto'), p).toMatch(/cannot be auto/);
     // A bare variable is still not a length, as before.
     expect(validateStyleValue('width', 'var(--so-width)')).not.toBeNull();
     expect(validateStyleValue('gap', '10 px')).toMatch(/not a valid length/);
@@ -117,7 +194,10 @@ describe('length values (#205)', () => {
   it('refuses the reported values through node.setStyle', () => {
     const s = fresh();
     const hero = instanceOf(s, 'hero.split');
-    const set = (property: string, value: string, scope = 'base') => applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: s.site.homePageId }, nodeId: hero.id, scope, property, value } as EditOperation]);
+    const set = (property: string, value: string, scope = 'base') =>
+      applyOperations(s, [
+        { type: 'node.setStyle', owner: { kind: 'page', id: s.site.homePageId }, nodeId: hero.id, scope, property, value } as EditOperation
+      ]);
     expect(() => set('paddingBlock', '64')).toThrow(/needs a unit/);
     expect(() => set('gap', '-10px', 'tablet')).toThrow(/cannot be negative/);
     expect(() => set('radius', '-8px', 'phone')).toThrow(/cannot be negative/);
@@ -161,7 +241,15 @@ describe('grid tracks and row spans (#352)', () => {
     expect(tracks('1.5fr 1fr')).toEqual(['grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr)']);
     expect(tracks('auto-fit-sm')).toEqual(['grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr))']);
     expect(tracks('auto-fit-md')).toEqual(['grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr))']);
-    expect(STYLE_PROP_MAP.gridTemplate.options!.map((o) => o.value)).toEqual(['1fr 1fr', '1fr 2fr', '2fr 1fr', '1fr 1.5fr', '1.5fr 1fr', 'auto-fit-sm', 'auto-fit-md']);
+    expect(STYLE_PROP_MAP.gridTemplate.options!.map((o) => o.value)).toEqual([
+      '1fr 1fr',
+      '1fr 2fr',
+      '2fr 1fr',
+      '1fr 1.5fr',
+      '1.5fr 1fr',
+      'auto-fit-sm',
+      'auto-fit-md'
+    ]);
     for (const o of STYLE_PROP_MAP.gridTemplate.options!) expect(validateStyleValue('gridTemplate', o.value), o.value).toBeNull();
   });
 
@@ -172,19 +260,31 @@ describe('grid tracks and row spans (#352)', () => {
     expect(tracks('minmax(0, 2fr) 25%')).toEqual(['grid-template-columns: minmax(0, 2fr) 25%']);
     // Math is floored at zero, so a minifier folding it never writes a negative size the browser would drop.
     expect(tracks('clamp(12rem, 20vw, 16rem) 1fr')).toEqual(['grid-template-columns: max(0px, clamp(12rem, 20vw, 16rem)) minmax(0, 1fr)']);
-    expect(tracks('calc(1px - 2px) minmax(calc(10rem - 1px), 1fr)')).toEqual(['grid-template-columns: max(0px, calc(1px - 2px)) minmax(max(0px, calc(10rem - 1px)), 1fr)']);
-    expect(tracks('min(20rem, 30%) max(8rem, 10vw)')).toEqual(['grid-template-columns: max(0px, min(20rem, 30%)) max(0px, max(8rem, 10vw))']);
+    expect(tracks('calc(1px - 2px) minmax(calc(10rem - 1px), 1fr)')).toEqual([
+      'grid-template-columns: max(0px, calc(1px - 2px)) minmax(max(0px, calc(10rem - 1px)), 1fr)'
+    ]);
+    expect(tracks('min(20rem, 30%) max(8rem, 10vw)')).toEqual([
+      'grid-template-columns: max(0px, min(20rem, 30%)) max(0px, max(8rem, 10vw))'
+    ]);
     // Case and spacing as typed change nothing but the spaces between columns.
     expect(tracks('  1FR\t 16REM  AUTO ')).toEqual(['grid-template-columns: minmax(0, 1fr) 16REM auto']);
     expect(tracks('minmax( 10rem ,1fr )')).toEqual(['grid-template-columns: minmax(10rem, 1fr)']);
   });
 
   it('takes a minimum card width for as many columns as fit, never wider than the grid', () => {
-    expect(tracks('repeat(auto-fit, minmax(18rem, 1fr))')).toEqual(['grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr))']);
-    expect(tracks('repeat(auto-fill, minmax(240px, 1fr))')).toEqual(['grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr))']);
+    expect(tracks('repeat(auto-fit, minmax(18rem, 1fr))')).toEqual([
+      'grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr))'
+    ]);
+    expect(tracks('repeat(auto-fill, minmax(240px, 1fr))')).toEqual([
+      'grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr))'
+    ]);
     expect(tracks('REPEAT(AUTO-FILL, 200px)')).toEqual(['grid-template-columns: repeat(auto-fill, min(100%, 200px))']);
-    expect(tracks('repeat(auto-fit, minmax(16rem, auto))')).toEqual(['grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), auto))']);
-    expect(tracks('repeat(auto-fill, minmax(18rem, 30rem))')).toEqual(['grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 30rem))']);
+    expect(tracks('repeat(auto-fit, minmax(16rem, auto))')).toEqual([
+      'grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), auto))'
+    ]);
+    expect(tracks('repeat(auto-fill, minmax(18rem, 30rem))')).toEqual([
+      'grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 30rem))'
+    ]);
   });
 
   it('reads the fr shares image sizing needs', () => {
@@ -192,7 +292,17 @@ describe('grid tracks and row spans (#352)', () => {
     expect(gridTemplateShares('minmax(0, 3fr) 1fr')).toEqual([3, 1]);
     expect(gridTemplateShares('1fr 2fr')).toEqual([1, 2]);
     // As many as fit, a fixed or content-sized column, or nothing the stylesheet writes: no known shares.
-    for (const v of ['auto-fit-sm', 'repeat(auto-fill, 12rem)', 'repeat(99, 1fr)', 5, '16rem 1fr', 'minmax(10rem, 1fr) 1fr', 'auto 1fr', '25% 1fr']) expect(gridTemplateShares(v), String(v)).toBeNull();
+    for (const v of [
+      'auto-fit-sm',
+      'repeat(auto-fill, 12rem)',
+      'repeat(99, 1fr)',
+      5,
+      '16rem 1fr',
+      'minmax(10rem, 1fr) 1fr',
+      'auto 1fr',
+      '25% 1fr'
+    ])
+      expect(gridTemplateShares(v), String(v)).toBeNull();
   });
 
   it('counts at most 12 columns, repeats included', () => {
@@ -212,12 +322,43 @@ describe('grid tracks and row spans (#352)', () => {
 
   it('refuses anything outside the grammar, and writes nothing for it from a hand-edited document', () => {
     const bad = [
-      'minmax(10rem,, 1fr)', 'minmax(10rem, 1fr,)', 'minmax(10rem)', 'minmax(1fr, 2fr)', 'minmax(minmax(1px, 2px), 1fr)', '0fr 1fr', '-1fr', '-10px 1fr', '1fr 2',
-      '1fr var(--so-space-lg)', '[side] 16rem 1fr', 'subgrid', 'none', 'masonry', 'fit-content(10rem) 1fr', '1fr,2fr', 'repeat(0, 1fr)', 'repeat(2.5, 1fr)',
-      'repeat(2, repeat(2, 1fr))', 'repeat(2,)', 'repeat(auto-fit, minmax(0, 1fr))', 'repeat(auto-fit, 0px)', 'repeat(auto-fit, 1fr)', 'repeat(auto-fit, minmax(1fr, 2fr))',
-      'repeat(auto-fit, minmax(18rem, 1fr)) 1fr', '1fr repeat(auto-fill, 10rem)', 'repeat(auto-fit, minmax(18rem, 1fr), 2)', 'repeat(auto-fit, minmax(-4rem, 1fr))',
-      'repeat(auto-fill, calc(1px - 2px))', 'repeat(auto-fit, minmax(.0rem, 1fr))',
-      'minmax(10rem, 1fr', '1fr) (2fr', 'calc(1px + var(--x)) 1fr', 'attr(data-x) 1fr', '1fr; color: red', '1fr } body { display: none', '',
+      'minmax(10rem,, 1fr)',
+      'minmax(10rem, 1fr,)',
+      'minmax(10rem)',
+      'minmax(1fr, 2fr)',
+      'minmax(minmax(1px, 2px), 1fr)',
+      '0fr 1fr',
+      '-1fr',
+      '-10px 1fr',
+      '1fr 2',
+      '1fr var(--so-space-lg)',
+      '[side] 16rem 1fr',
+      'subgrid',
+      'none',
+      'masonry',
+      'fit-content(10rem) 1fr',
+      '1fr,2fr',
+      'repeat(0, 1fr)',
+      'repeat(2.5, 1fr)',
+      'repeat(2, repeat(2, 1fr))',
+      'repeat(2,)',
+      'repeat(auto-fit, minmax(0, 1fr))',
+      'repeat(auto-fit, 0px)',
+      'repeat(auto-fit, 1fr)',
+      'repeat(auto-fit, minmax(1fr, 2fr))',
+      'repeat(auto-fit, minmax(18rem, 1fr)) 1fr',
+      '1fr repeat(auto-fill, 10rem)',
+      'repeat(auto-fit, minmax(18rem, 1fr), 2)',
+      'repeat(auto-fit, minmax(-4rem, 1fr))',
+      'repeat(auto-fill, calc(1px - 2px))',
+      'repeat(auto-fit, minmax(.0rem, 1fr))',
+      'minmax(10rem, 1fr',
+      '1fr) (2fr',
+      'calc(1px + var(--x)) 1fr',
+      'attr(data-x) 1fr',
+      '1fr; color: red',
+      '1fr } body { display: none',
+      '',
       // Math nested deeper than browsers read.
       `calc(${'('.repeat(20)}1px${')'.repeat(21)} 1fr`
     ];
@@ -253,8 +394,19 @@ describe('grid tracks and row spans (#352)', () => {
     const gridId = r.results[0].nodeId as string;
     const c = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: gridId, primitive: 'stack' }]);
     const itemId = c.results[0].nodeId as string;
-    const set = (nodeId: string, scope: 'base' | 'phone', property: string, value: string | number) => ({ type: 'node.setStyle' as const, owner, nodeId, scope, property, value });
-    s = applyOperations(c.state, [set(gridId, 'base', 'gridTemplate', 'repeat(auto-fit, minmax(18rem, 1fr))'), set(itemId, 'base', 'rowSpan', '2'), set(itemId, 'base', 'columnSpan', '2')]).state;
+    const set = (nodeId: string, scope: 'base' | 'phone', property: string, value: string | number) => ({
+      type: 'node.setStyle' as const,
+      owner,
+      nodeId,
+      scope,
+      property,
+      value
+    });
+    s = applyOperations(c.state, [
+      set(gridId, 'base', 'gridTemplate', 'repeat(auto-fit, minmax(18rem, 1fr))'),
+      set(itemId, 'base', 'rowSpan', '2'),
+      set(itemId, 'base', 'columnSpan', '2')
+    ]).state;
     let text = css(s, 'site');
     const grid = `.so-n-${gridId}`;
     const item = `.so-n-${itemId}`;
@@ -280,26 +432,90 @@ describe('grid tracks and row spans (#352)', () => {
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const r = applyOperations(s, [{ type: 'node.insert', owner, parentId: home(s).rootIds[0], slot: 'content', primitive: 'grid' }]);
     const gridId = r.results[0].nodeId as string;
-    const ok = applyOperations(r.state, [{ type: 'node.setStyle', owner, nodeId: gridId, scope: 'base', property: 'gridTemplate', value: '16rem 1fr 14rem' }]).state;
+    const ok = applyOperations(r.state, [
+      { type: 'node.setStyle', owner, nodeId: gridId, scope: 'base', property: 'gridTemplate', value: '16rem 1fr 14rem' }
+    ]).state;
     expect(home(ok).nodes[gridId].styles?.base?.gridTemplate).toBe('16rem 1fr 14rem');
     // Kept on one line with single spaces, as the inspector's field shows it.
-    const spaced = applyOperations(ok, [{ type: 'node.setStyle', owner, nodeId: gridId, scope: 'base', property: 'gridTemplate', value: ' 16rem\n  minmax( 0 , 1fr )\t14rem ' }]).state;
+    const spaced = applyOperations(ok, [
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: gridId,
+        scope: 'base',
+        property: 'gridTemplate',
+        value: ' 16rem\n  minmax( 0 , 1fr )\t14rem '
+      }
+    ]).state;
     expect(home(spaced).nodes[gridId].styles?.base?.gridTemplate).toBe('16rem minmax( 0 , 1fr ) 14rem');
-    expect(() => applyOperations(ok, [{ type: 'node.setStyle', owner, nodeId: gridId, scope: 'base', property: 'gridTemplate', value: '1fr url(x)' }])).toThrow(/Invalid characters/);
-    expect(() => applyOperations(ok, [{ type: 'node.setStyle', owner, nodeId: gridId, scope: 'base', property: 'gridTemplate', value: 'minmax(1fr, 2fr)' }])).toThrow(/column sizes/);
-    expect(() => applyOperations(ok, [{ type: 'node.setStyle', owner, nodeId: gridId, scope: 'base', property: 'rowSpan', value: 7 }])).toThrow(/must be one of/);
+    expect(() =>
+      applyOperations(ok, [{ type: 'node.setStyle', owner, nodeId: gridId, scope: 'base', property: 'gridTemplate', value: '1fr url(x)' }])
+    ).toThrow(/Invalid characters/);
+    expect(() =>
+      applyOperations(ok, [
+        { type: 'node.setStyle', owner, nodeId: gridId, scope: 'base', property: 'gridTemplate', value: 'minmax(1fr, 2fr)' }
+      ])
+    ).toThrow(/column sizes/);
+    expect(() =>
+      applyOperations(ok, [{ type: 'node.setStyle', owner, nodeId: gridId, scope: 'base', property: 'rowSpan', value: 7 }])
+    ).toThrow(/must be one of/);
   });
 });
 
 describe('style registry', () => {
   it('emits a declaration for every property it offers', () => {
     const sample: Record<string, unknown> = {
-      layout: 'grid', columns: 2, containerType: 'inline-size', align: 'center', justify: 'center', order: 1, wrap: true, gridTemplate: '1fr 2fr', gridAutoFlow: 'dense', columnStart: '2', columnSpan: 2, rowSpan: 2, alignSelf: 'center',
-      flexGrow: 1, flexShrink: 0, textStyle: 'text.h2', fontFamily: 'serif', fontWeight: '600', fontStyle: 'italic', textTransform: 'uppercase',
-      textAlign: 'center', color: '#000', background: '#fff', shadow: '0 1px 2px #000', opacity: 0.5, marginInline: 'auto', aspectRatio: '16/9',
-      objectFit: 'cover', objectPosition: 'top', overflow: 'clip', position: 'sticky', inset: '0', zIndex: 2, hidden: true, customCss: 'filter: blur(2px)',
-      width: 'fill', border: '1px solid #000', borderBlockStart: '1px solid #000', borderBlockEnd: '1px solid #000', borderInlineStart: '1px solid #000', borderInlineEnd: '1px solid #000',
-      translateX: '8px', translateY: '-4px', scale: 1.03, rotate: -2, transformOrigin: 'top left', transition: 'shadow', transitionDuration: 300, transitionEasing: 'ease-out', underlineReveal: 'shown', parallax: 'subtle'
+      layout: 'grid',
+      columns: 2,
+      containerType: 'inline-size',
+      align: 'center',
+      justify: 'center',
+      order: 1,
+      wrap: true,
+      gridTemplate: '1fr 2fr',
+      gridAutoFlow: 'dense',
+      columnStart: '2',
+      columnSpan: 2,
+      rowSpan: 2,
+      alignSelf: 'center',
+      flexGrow: 1,
+      flexShrink: 0,
+      textStyle: 'text.h2',
+      fontFamily: 'serif',
+      fontWeight: '600',
+      fontStyle: 'italic',
+      textTransform: 'uppercase',
+      textAlign: 'center',
+      color: '#000',
+      background: '#fff',
+      shadow: '0 1px 2px #000',
+      opacity: 0.5,
+      marginInline: 'auto',
+      aspectRatio: '16/9',
+      objectFit: 'cover',
+      objectPosition: 'top',
+      overflow: 'clip',
+      position: 'sticky',
+      inset: '0',
+      zIndex: 2,
+      hidden: true,
+      customCss: 'filter: blur(2px)',
+      width: 'fill',
+      border: '1px solid #000',
+      borderBlockStart: '1px solid #000',
+      borderBlockEnd: '1px solid #000',
+      borderInlineStart: '1px solid #000',
+      borderInlineEnd: '1px solid #000',
+      translateX: '8px',
+      translateY: '-4px',
+      scale: 1.03,
+      rotate: -2,
+      transformOrigin: 'top left',
+      transition: 'shadow',
+      transitionDuration: 300,
+      transitionEasing: 'ease-out',
+      underlineReveal: 'shown',
+      parallax: 'subtle'
     };
     for (const p of STYLE_PROPS) {
       // A background image names a library image, which only the generator writes (background-image.test.ts).
@@ -318,7 +534,11 @@ describe('style registry', () => {
     expect(styleToCss('gridTemplate', 'auto-fit-sm')[0]).toContain('14rem');
     expect(styleToCss('gridTemplate', 'auto-fit-md')[0]).toContain('20rem');
     // Surrounding spaces in a stored value change nothing.
-    const placed = (...own: string[]) => [own[0], 'grid-column-start: var(--_so-full-start, var(--_so-column-line, auto))', ...own.slice(1)];
+    const placed = (...own: string[]) => [
+      own[0],
+      'grid-column-start: var(--_so-full-start, var(--_so-column-line, auto))',
+      ...own.slice(1)
+    ];
     expect(styleToCss('columnSpan', ' full ')).toEqual(placed('--_so-full-start: 1', 'grid-column-end: -1'));
     expect(styleToCss('gridTemplate', ' auto-fit-md ')[0]).toContain('20rem');
     expect(styleToCss('columnSpan', 3)).toEqual(placed('--_so-full-start: initial', 'grid-column-end: span 3'));
@@ -356,8 +576,17 @@ describe('style registry', () => {
   });
 
   it('runs every property through the injection checks', () => {
-    const attacks = ['red; } body { display: none', 'x{}', 'a/* b', '</style><script>', 'url(https://evil.test/x.png)', 'image-set("https://evil.test/x.png" 1x)', '\\75rl(x)'];
-    for (const p of STYLE_PROPS) for (const attack of attacks) expect(validateStyleValue(p.id, attack), `${p.id}: ${attack}`).not.toBeNull();
+    const attacks = [
+      'red; } body { display: none',
+      'x{}',
+      'a/* b',
+      '</style><script>',
+      'url(https://evil.test/x.png)',
+      'image-set("https://evil.test/x.png" 1x)',
+      '\\75rl(x)'
+    ];
+    for (const p of STYLE_PROPS)
+      for (const attack of attacks) expect(validateStyleValue(p.id, attack), `${p.id}: ${attack}`).not.toBeNull();
   });
 
   it('accepts gradients in background and nowhere else', () => {
@@ -386,24 +615,39 @@ describe('style registry', () => {
     expect(element).toEqual(expect.arrayContaining(['gridTemplate', 'rowGap', 'columnGap', 'overflow', 'position', 'borderBlockEnd']));
     expect(styleSetFor({ kind: 'link' })).toEqual(expect.arrayContaining(['width', 'background', 'hidden']));
     expect(styleSetFor({ kind: 'icon' })).toEqual(expect.arrayContaining(['color', 'fontSize', 'hidden']));
-    for (const kind of ['text', 'image', 'link', 'icon', 'element']) for (const id of styleSetFor({ kind })!) expect(STYLE_PROP_MAP[id], `${kind}: ${id}`).toBeDefined();
+    for (const kind of ['text', 'image', 'link', 'icon', 'element'])
+      for (const id of styleSetFor({ kind })!) expect(STYLE_PROP_MAP[id], `${kind}: ${id}`).toBeDefined();
   });
 
   it('accepts new properties through node.setStyle', () => {
     const s = fresh();
     const hero = instanceOf(s, 'hero.split');
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    const out = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: hero.id, scope: 'base', property: 'paddingBlockStart', value: { token: 'space.lg' } }]);
-    expect((out.state.pages[s.site.homePageId].nodes[hero.id] as InstanceNode).overrides?.root?.base?.paddingBlockStart).toEqual({ token: 'space.lg' });
-    expect(() => applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: hero.id, scope: 'base', property: 'customCss', value: 'position: fixed' }])).toThrow(/cannot be set/);
+    const out = applyOperations(s, [
+      { type: 'node.setStyle', owner, nodeId: hero.id, scope: 'base', property: 'paddingBlockStart', value: { token: 'space.lg' } }
+    ]);
+    expect((out.state.pages[s.site.homePageId].nodes[hero.id] as InstanceNode).overrides?.root?.base?.paddingBlockStart).toEqual({
+      token: 'space.lg'
+    });
+    expect(() =>
+      applyOperations(s, [
+        { type: 'node.setStyle', owner, nodeId: hero.id, scope: 'base', property: 'customCss', value: 'position: fixed' }
+      ])
+    ).toThrow(/cannot be set/);
   });
 });
 
 describe('scoped custom CSS', () => {
   it('keeps plain declarations', () => {
-    expect(parseCustomCss('filter: blur(2px); TRANSFORM: rotate(-2deg);')).toEqual({ decls: ['filter: blur(2px)', 'transform: rotate(-2deg)'], error: null });
+    expect(parseCustomCss('filter: blur(2px); TRANSFORM: rotate(-2deg);')).toEqual({
+      decls: ['filter: blur(2px)', 'transform: rotate(-2deg)'],
+      error: null
+    });
     expect(parseCustomCss('').decls).toEqual([]);
-    expect(parseCustomCss('transform: translateX(10px)\n  rotate(2deg);\ncolor: red').decls).toEqual(['transform: translateX(10px) rotate(2deg)', 'color: red']);
+    expect(parseCustomCss('transform: translateX(10px)\n  rotate(2deg);\ncolor: red').decls).toEqual([
+      'transform: translateX(10px) rotate(2deg)',
+      'color: red'
+    ]);
     expect(parseCustomCss(`${' '.repeat(3000)}color: red`).decls).toEqual(['color: red']);
     expect(parseCustomCss('background-image: linear-gradient(var(--so-color-brand), #000)').error).toBeNull();
   });
@@ -587,10 +831,13 @@ describe('style precedence', () => {
   it('writes a side after the shorthand it refines', () => {
     const s = fresh();
     const inst = grid(s);
-    const styles: ResponsiveStyles = { base: { paddingBlockStart: '1px', paddingBlock: '2px', borderBlockEnd: '1px solid #000', border: '2px solid #111' } };
+    const styles: ResponsiveStyles = {
+      base: { paddingBlockStart: '1px', paddingBlock: '2px', borderBlockEnd: '1px solid #000', border: '2px solid #111' }
+    };
     inst.overrides = { root: styles };
     const rule = ruleOf(css(s, 'site'), `.so-o-${inst.id}-root.so-o-${inst.id}-root`);
-    for (const d of ['padding-block: 2px', 'padding-block-start: 1px', 'border: 2px solid #111', 'border-block-end: 1px solid #000']) expect(rule).toContain(d);
+    for (const d of ['padding-block: 2px', 'padding-block-start: 1px', 'border: 2px solid #111', 'border-block-end: 1px solid #000'])
+      expect(rule).toContain(d);
     expect(rule.indexOf('padding-block: 2px')).toBeLessThan(rule.indexOf('padding-block-start: 1px'));
     expect(rule.indexOf('border: 2px solid #111')).toBeLessThan(rule.indexOf('border-block-end: 1px solid #000'));
   });
@@ -598,10 +845,25 @@ describe('style precedence', () => {
   it('writes each side after its pair, whatever order the styles were saved in', () => {
     const s = fresh();
     const inst = grid(s);
-    inst.overrides = { root: { base: { paddingInlineEnd: '1px', marginInlineStart: '3px', paddingInline: '2px', marginInline: '4px', paddingBlockEnd: '5px', paddingBlock: '6px' } } };
+    inst.overrides = {
+      root: {
+        base: {
+          paddingInlineEnd: '1px',
+          marginInlineStart: '3px',
+          paddingInline: '2px',
+          marginInline: '4px',
+          paddingBlockEnd: '5px',
+          paddingBlock: '6px'
+        }
+      }
+    };
     const rule = ruleOf(css(s, 'site'), `.so-o-${inst.id}-root.so-o-${inst.id}-root`);
     const at = (d: string) => rule.indexOf(`\t${d}`);
-    for (const [pair, side] of [['padding-inline:', 'padding-inline-end:'], ['padding-block:', 'padding-block-end:'], ['margin-inline:', 'margin-inline-start:']]) {
+    for (const [pair, side] of [
+      ['padding-inline:', 'padding-inline-end:'],
+      ['padding-block:', 'padding-block-end:'],
+      ['margin-inline:', 'margin-inline-start:']
+    ]) {
       expect(at(pair), pair).toBeGreaterThanOrEqual(0);
       expect(at(pair), pair).toBeLessThan(at(side));
     }
@@ -613,7 +875,8 @@ describe('style precedence', () => {
     def.tree!.nodes.heading.styles = { ...def.tree!.nodes.heading.styles, base: { ...def.tree!.nodes.heading.styles?.base, hidden: true } };
     def.variantAxes!.layout.options['two-columns'].styles = { heading: { base: { hidden: false } } };
     const out = css(s, 'components');
-    for (const q of [PHONE, TABLET]) expect(ruleOf(section(out, q), `.${GRID_CLASS}--layout-two-columns.${GRID_CLASS}__heading`)).toContain('display: revert');
+    for (const q of [PHONE, TABLET])
+      expect(ruleOf(section(out, q), `.${GRID_CLASS}--layout-two-columns.${GRID_CLASS}__heading`)).toContain('display: revert');
     expect(section(out, null)).not.toMatch(new RegExp(`--layout-two-columns\\.${GRID_CLASS}__heading \\{[^}]*display`));
   });
 
@@ -646,7 +909,16 @@ describe('style precedence', () => {
     const outerId = 'project.wrapper';
     const nested = makeInstance(inner);
     nested.overrides = { root: { base: { gap: '1px' } } };
-    s.components[outerId] = { ...structuredClone(inner), id: outerId, componentId: 'project.wrapper', owner: 'project', properties: {}, variantAxes: undefined, parts: { root: { nodeId: nested.id, label: 'Root' } }, tree: { rootIds: [nested.id], nodes: { [nested.id]: nested } } };
+    s.components[outerId] = {
+      ...structuredClone(inner),
+      id: outerId,
+      componentId: 'project.wrapper',
+      owner: 'project',
+      properties: {},
+      variantAxes: undefined,
+      parts: { root: { nodeId: nested.id, label: 'Root' } },
+      tree: { rootIds: [nested.id], nodes: { [nested.id]: nested } }
+    };
     const placed = makeInstance(s.components[outerId]);
     placed.overrides = { root: { base: { gap: '2px' } } };
     home(s).nodes[placed.id] = placed;
@@ -705,7 +977,8 @@ describe('transforms and transitions', () => {
     for (const id of MOTION) expect(STYLE_PROP_MAP[id].advanced, id).toBe(true);
     for (const kind of ['text', 'image', 'link', 'icon', 'element']) {
       const set = styleSetFor({ kind })!;
-      for (const id of MOTION) expect(set.indexOf(id), `${kind}: ${id}`).toBeLessThan(Math.min(set.indexOf('hidden'), set.indexOf('customCss')));
+      for (const id of MOTION)
+        expect(set.indexOf(id), `${kind}: ${id}`).toBeLessThan(Math.min(set.indexOf('hidden'), set.indexOf('customCss')));
     }
   });
 
@@ -713,7 +986,24 @@ describe('transforms and transitions', () => {
     for (const ok of ['0', '-4px', '+4px', '0.5rem', '.5em', '500px', '-500px', '32rem', '-32em', '100%', '-100%', ' 8px '])
       for (const id of ['translateX', 'translateY']) expect(validateStyleValue(id, ok), `${id}: ${ok}`).toBeNull();
     expect(validateStyleValue('translateX', 0)).toBeNull();
-    for (const bad of ['500.5px', '-501px', '33rem', '-32.1em', '101%', '4', '-4', 'auto', '10vw', '1px 2px', 'calc(1px + 2px)', 'var(--x)', '4 px', 'px', '--4px', '1e2px'])
+    for (const bad of [
+      '500.5px',
+      '-501px',
+      '33rem',
+      '-32.1em',
+      '101%',
+      '4',
+      '-4',
+      'auto',
+      '10vw',
+      '1px 2px',
+      'calc(1px + 2px)',
+      'var(--x)',
+      '4 px',
+      'px',
+      '--4px',
+      '1e2px'
+    ])
       expect(validateStyleValue('translateY', bad), bad).toMatch(/not a valid shift/);
     for (const bad of ['500.5px', '33rem', '101%', '4']) expect(validateStyleValue('translateX', bad), bad).toMatch(/not a valid shift/);
     expect(validateStyleValue('translateX', 4)).toMatch(/not a valid shift/);
@@ -732,22 +1022,39 @@ describe('transforms and transitions', () => {
     expect(validateStyleValue('transitionDuration', 17.5)).toMatch(/whole number/);
     expect(validateStyleValue('transitionDuration', -1)).toMatch(/at least 0/);
     // A null in a hand-edited document is not 0: it would hide the element at scale 0.
-    for (const id of ['scale', 'rotate', 'transitionDuration']) expect(validateStyleValue(id, null as unknown as string), id).toMatch(/must be a number/);
+    for (const id of ['scale', 'rotate', 'transitionDuration'])
+      expect(validateStyleValue(id, null as unknown as string), id).toMatch(/must be a number/);
     // Spellings JavaScript reads as numbers but nobody types as a style.
-    for (const bad of ['0x10', '1e2', '', ' ', 'Infinity', true]) expect(validateStyleValue('rotate', bad as string), String(bad)).toMatch(/must be a number/);
+    for (const bad of ['0x10', '1e2', '', ' ', 'Infinity', true])
+      expect(validateStyleValue('rotate', bad as string), String(bad)).toMatch(/must be a number/);
     // Older number properties still read what documents already hold.
     expect(validateStyleValue('zIndex', '1e1')).toBeNull();
     expect(styleToCss('zIndex', '1e1')).toEqual(['z-index: 10']);
   });
 
   it('takes origins, presets and easings from their lists', () => {
-    for (const ok of STYLE_PROP_MAP.transformOrigin.options!.map((o) => o.value)) expect(validateStyleValue('transformOrigin', ok), ok).toBeNull();
-    expect(STYLE_PROP_MAP.transformOrigin.options!.map((o) => o.value)).toEqual(['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right']);
-    for (const bad of ['left top', '10% 20%', 'top  left']) expect(validateStyleValue('transformOrigin', bad), bad).toMatch(/must be one of/);
-    for (const ok of ['none', 'colors', 'shadow', 'transform', 'opacity', 'common']) expect(validateStyleValue('transition', ok), ok).toBeNull();
+    for (const ok of STYLE_PROP_MAP.transformOrigin.options!.map((o) => o.value))
+      expect(validateStyleValue('transformOrigin', ok), ok).toBeNull();
+    expect(STYLE_PROP_MAP.transformOrigin.options!.map((o) => o.value)).toEqual([
+      'center',
+      'top',
+      'bottom',
+      'left',
+      'right',
+      'top left',
+      'top right',
+      'bottom left',
+      'bottom right'
+    ]);
+    for (const bad of ['left top', '10% 20%', 'top  left'])
+      expect(validateStyleValue('transformOrigin', bad), bad).toMatch(/must be one of/);
+    for (const ok of ['none', 'colors', 'shadow', 'transform', 'opacity', 'common'])
+      expect(validateStyleValue('transition', ok), ok).toBeNull();
     for (const bad of ['all', 'color 200ms', 'width']) expect(validateStyleValue('transition', bad), bad).toMatch(/must be one of/);
-    for (const ok of ['ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear', 'smooth', 'overshoot']) expect(validateStyleValue('transitionEasing', ok), ok).toBeNull();
-    for (const bad of ['cubic-bezier(0, 0, 1, 1)', 'steps(4)']) expect(validateStyleValue('transitionEasing', bad), bad).toMatch(/must be one of/);
+    for (const ok of ['ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear', 'smooth', 'overshoot'])
+      expect(validateStyleValue('transitionEasing', ok), ok).toBeNull();
+    for (const bad of ['cubic-bezier(0, 0, 1, 1)', 'steps(4)'])
+      expect(validateStyleValue('transitionEasing', bad), bad).toMatch(/must be one of/);
   });
 
   it('writes each as its own CSS property, so rules for other sizes and layers refine it', () => {
@@ -761,9 +1068,13 @@ describe('transforms and transitions', () => {
     expect(styleToCss('transition', 'shadow')).toEqual(['transition-property: box-shadow']);
     expect(styleToCss('transition', 'transform')).toEqual(['transition-property: translate, scale, rotate, transform']);
     // A drawn underline (#3492) grows by its background-size, so the colours set animates it too.
-    expect(styleToCss('transition', 'colors')).toEqual(['transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, background-size']);
+    expect(styleToCss('transition', 'colors')).toEqual([
+      'transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, background-size'
+    ]);
     expect(styleToCss('transition', 'opacity')).toEqual(['transition-property: opacity']);
-    expect(styleToCss('transition', 'common')).toEqual(['transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform']);
+    expect(styleToCss('transition', 'common')).toEqual([
+      'transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform'
+    ]);
     expect(styleToCss('transitionDuration', 600)).toEqual(['transition-duration: 600ms']);
     expect(styleToCss('transitionEasing', 'linear')).toEqual(['transition-timing-function: linear']);
     expect(styleToCss('transitionEasing', 'smooth')).toEqual(['transition-timing-function: cubic-bezier(0.2, 0, 0, 1)']);
@@ -785,9 +1096,23 @@ describe('transforms and transitions', () => {
 
   it('writes nothing for a hand-edited value outside the grammar', () => {
     for (const [id, bad] of [
-      ['translateX', '9999px'], ['translateY', 'calc(100vh)'], ['scale', 99], ['scale', '0x2'], ['rotate', 'banana'], ['rotate', 720],
-      ['transformOrigin', '50% 50%'], ['transition', 'all'], ['transitionDuration', -1], ['transitionDuration', 3001], ['transitionDuration', 12.5], ['transitionEasing', 'steps(2)'],
-      ['scale', null], ['rotate', null], ['transitionDuration', null], ['rotate', true], ['translateX', false]
+      ['translateX', '9999px'],
+      ['translateY', 'calc(100vh)'],
+      ['scale', 99],
+      ['scale', '0x2'],
+      ['rotate', 'banana'],
+      ['rotate', 720],
+      ['transformOrigin', '50% 50%'],
+      ['transition', 'all'],
+      ['transitionDuration', -1],
+      ['transitionDuration', 3001],
+      ['transitionDuration', 12.5],
+      ['transitionEasing', 'steps(2)'],
+      ['scale', null],
+      ['rotate', null],
+      ['transitionDuration', null],
+      ['rotate', true],
+      ['translateX', false]
     ] as Array<[string, string | number]>)
       expect(styleToCss(id, bad), `${id}: ${bad}`).toEqual([]);
     expect(styleToCss('rotate', { token: 'space.lg' })).toEqual([]);
@@ -796,9 +1121,15 @@ describe('transforms and transitions', () => {
   it('never outranks the reduced-motion rule in the theme', () => {
     // The theme turns every transition off for visitors who ask for less motion, with !important.
     // Every element, with the weight of an id none has (`:not(#so-motion)`), so a placement's important styles lose too.
-    expect(getTheme('foundation').baseCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^}]*\}\s*:not\(#so-motion\), :not\(#so-motion\)::before, :not\(#so-motion\)::after \{ transition-duration: 0\.01ms !important;/);
+    expect(getTheme('foundation').baseCss).toMatch(
+      /@media \(prefers-reduced-motion: reduce\) \{[^}]*\}\s*:not\(#so-motion\), :not\(#so-motion\)::before, :not\(#so-motion\)::after \{ transition-duration: 0\.01ms !important;/
+    );
     const { s, inst } = designed();
-    inst.overrides = { root: { base: { transition: 'common', transitionDuration: 3000, transitionEasing: 'overshoot', translateY: '-4px', scale: 1.05, rotate: 2 } } };
+    inst.overrides = {
+      root: {
+        base: { transition: 'common', transitionDuration: 3000, transitionEasing: 'overshoot', translateY: '-4px', scale: 1.05, rotate: 2 }
+      }
+    };
     const site = css(s, 'site');
     expect(site).toContain('transition-duration: 3000ms');
     expect(site.replace(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}/, '')).not.toMatch(/!important/);
@@ -819,8 +1150,20 @@ describe('transforms and transitions', () => {
     const s = fresh();
     const hero = instanceOf(s, 'hero.split');
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    const set = (property: string, value: string | number | null, scope: 'base' | 'phone' = 'base') => ({ type: 'node.setStyle' as const, owner, nodeId: hero.id, scope, property, value });
-    const out = applyOperations(s, [set('translateY', '-4px'), set('rotate', -2), set('transition', 'transform'), set('transitionDuration', 250)]);
+    const set = (property: string, value: string | number | null, scope: 'base' | 'phone' = 'base') => ({
+      type: 'node.setStyle' as const,
+      owner,
+      nodeId: hero.id,
+      scope,
+      property,
+      value
+    });
+    const out = applyOperations(s, [
+      set('translateY', '-4px'),
+      set('rotate', -2),
+      set('transition', 'transform'),
+      set('transitionDuration', 250)
+    ]);
     const root = () => (out.state.pages[s.site.homePageId].nodes[hero.id] as InstanceNode).overrides?.root;
     expect(root()?.base).toMatchObject({ translateY: '-4px', rotate: -2, transition: 'transform', transitionDuration: 250 });
     expect(() => applyOperations(out.state, [set('scale', 4)])).toThrow(/at most 3/);
@@ -831,12 +1174,16 @@ describe('transforms and transitions', () => {
 
   it('lets each axis come from a different size and layer, and starts each element from zero', () => {
     const { s, def } = designed();
-    def.tree!.nodes.grid.styles = { base: { translateX: '12px', translateY: '2px', transition: 'colors', transitionDuration: 600, transitionEasing: 'linear' } };
+    def.tree!.nodes.grid.styles = {
+      base: { translateX: '12px', translateY: '2px', transition: 'colors', transitionDuration: 600, transitionEasing: 'linear' }
+    };
     const inst = instanceOf(s, 'styles.grid');
     inst.overrides = { grid: { phone: { translateY: '-4px', transition: 'shadow' } } };
     const components = css(s, 'components');
     const node = `.${GRID_CLASS}__grid`;
-    expect(ruleOf(section(components, null), `:where(${node})`)).toBe(`:where(${node}) {\n\ttransition-duration: 200ms;\n\t--_so-translate-x: 0px;\n\t--_so-translate-y: 0px;\n`);
+    expect(ruleOf(section(components, null), `:where(${node})`)).toBe(
+      `:where(${node}) {\n\ttransition-duration: 200ms;\n\t--_so-translate-x: 0px;\n\t--_so-translate-y: 0px;\n`
+    );
     // Both axes write the same translate once, and nothing else is merged.
     const own = ruleOf(section(components, null), node);
     expect(own).toContain('--_so-translate-x: 12px');
@@ -846,9 +1193,18 @@ describe('transforms and transitions', () => {
     // The placement's phone rule sets only its own axis and preset: the definition's X and timing still apply.
     const cls = `so-o-${inst.id}-grid`;
     const phone = section(css(s, 'site'), PHONE);
-    const decls = (rule: string) => rule.split('\n').slice(1).map((d) => d.trim()).filter(Boolean);
+    const decls = (rule: string) =>
+      rule
+        .split('\n')
+        .slice(1)
+        .map((d) => d.trim())
+        .filter(Boolean);
     expect(decls(ruleOf(phone, `.${cls}.${cls}`))).toEqual(['transition-property: box-shadow;', '--_so-translate-y: -4px;', `${SHIFT};`]);
-    expect(decls(ruleOf(phone, `:where(.${cls}.${cls})`))).toEqual(['transition-duration: 200ms;', '--_so-translate-x: 0px;', '--_so-translate-y: 0px;']);
+    expect(decls(ruleOf(phone, `:where(.${cls}.${cls})`))).toEqual([
+      'transition-duration: 200ms;',
+      '--_so-translate-x: 0px;',
+      '--_so-translate-y: 0px;'
+    ]);
     expect(section(css(s, 'site'), null)).not.toContain(cls);
   });
 
@@ -856,7 +1212,9 @@ describe('transforms and transitions', () => {
     const { s, def } = designed();
     def.tree!.nodes.grid.styles = { base: { translateY: '-4px' }, phone: { transition: 'shadow' } };
     const source = generateStandaloneComponent(s, def);
-    expect(source).toContain(`@media (prefers-reduced-motion: reduce) {\n\t\t:global(:where(.${GRID_CLASS}__grid)) {\n\t\t\ttransition-duration: 0.01ms !important;`);
+    expect(source).toContain(
+      `@media (prefers-reduced-motion: reduce) {\n\t\t:global(:where(.${GRID_CLASS}__grid)) {\n\t\t\ttransition-duration: 0.01ms !important;`
+    );
     expect(source).toContain(`:global(:where(.${GRID_CLASS}__grid)) {\n\t\t--_so-translate-x: 0px;\n\t\t--_so-translate-y: 0px;\n\t}`);
     expect(source).toContain(`:global(.${GRID_CLASS}__grid) {\n\t\t--_so-translate-y: -4px;\n\t\t${SHIFT};\n\t}`);
   });
@@ -889,7 +1247,25 @@ describe('backdrop blur (#353)', () => {
   it('accepts 0 or one px, rem or em length up to its limit, and nothing else', () => {
     for (const ok of ['0', '0px', '4px', '12px', '.5rem', '0.75em', '64px', '4rem', '4em', ' 12px ', 0])
       expect(validateStyleValue('backdropBlur', ok), String(ok)).toBeNull();
-    for (const bad of ['64.1px', '64.5px', '4.1rem', '4.1em', '-4px', '+4px', '10%', '1vw', '4', 'auto', 'none', 'blur(4px)', '4px 4px', 'calc(4px + 1px)', 'var(--x)', '1e2px', 4])
+    for (const bad of [
+      '64.1px',
+      '64.5px',
+      '4.1rem',
+      '4.1em',
+      '-4px',
+      '+4px',
+      '10%',
+      '1vw',
+      '4',
+      'auto',
+      'none',
+      'blur(4px)',
+      '4px 4px',
+      'calc(4px + 1px)',
+      'var(--x)',
+      '1e2px',
+      4
+    ])
       expect(validateStyleValue('backdropBlur', bad as string), String(bad)).toMatch(/not a valid blur/);
     expect(validateStyleValue('backdropBlur', { token: 'space.lg' })).toMatch(/cannot use a token/);
   });
@@ -897,9 +1273,11 @@ describe('backdrop blur (#353)', () => {
   it('writes the prefixed and standard property together, and none for no blur', () => {
     expect(styleToCss('backdropBlur', '12px')).toEqual(['-webkit-backdrop-filter: blur(12px)', 'backdrop-filter: blur(12px)']);
     expect(styleToCss('backdropBlur', ' 0.5rem ')).toEqual(['-webkit-backdrop-filter: blur(0.5rem)', 'backdrop-filter: blur(0.5rem)']);
-    for (const none of ['0', '0px', 0]) expect(styleToCss('backdropBlur', none), String(none)).toEqual(['-webkit-backdrop-filter: none', 'backdrop-filter: none']);
+    for (const none of ['0', '0px', 0])
+      expect(styleToCss('backdropBlur', none), String(none)).toEqual(['-webkit-backdrop-filter: none', 'backdrop-filter: none']);
     // A hand-edited document outside the grammar writes nothing.
-    for (const bad of ['999px', '10%', 'blur(4px)', '4', true, { token: 'space.lg' }]) expect(styleToCss('backdropBlur', bad as string), String(bad)).toEqual([]);
+    for (const bad of ['999px', '10%', 'blur(4px)', '4', true, { token: 'space.lg' }])
+      expect(styleToCss('backdropBlur', bad as string), String(bad)).toEqual([]);
   });
 
   it('sets, clears and writes it for a placement, beside a hover that clears it', () => {
@@ -907,7 +1285,16 @@ describe('backdrop blur (#353)', () => {
     // A design of the project's own, whose placement styles are written as a managed design's are.
     const hero = placeGrid(s).inst;
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    const set = (property: string, value: string | null, state?: 'hover') => ({ type: 'node.setStyle' as const, owner, nodeId: hero.id, scope: 'base', ...(state ? { state } : {}), property, value }) as EditOperation;
+    const set = (property: string, value: string | null, state?: 'hover') =>
+      ({
+        type: 'node.setStyle' as const,
+        owner,
+        nodeId: hero.id,
+        scope: 'base',
+        ...(state ? { state } : {}),
+        property,
+        value
+      }) as EditOperation;
     const out = applyOperations(s, [set('backdropBlur', '12px'), set('backdropBlur', '0', 'hover')]);
     const root = () => (out.state.pages[s.site.homePageId].nodes[hero.id] as InstanceNode).overrides?.root;
     expect(root()?.base?.backdropBlur).toBe('12px');
@@ -927,27 +1314,38 @@ describe('see-through site colors (#353)', () => {
 
   it('lets a color or background link paint its site color at part strength, from 0 to 1', () => {
     for (const prop of ['background', 'color'])
-      for (const alpha of [0, 0.05, 0.7, 1]) expect(validateStyleValue(prop, { token: 'color.surface', alpha }), `${prop} ${alpha}`).toBeNull();
+      for (const alpha of [0, 0.05, 0.7, 1])
+        expect(validateStyleValue(prop, { token: 'color.surface', alpha }), `${prop} ${alpha}`).toBeNull();
     for (const prop of ['background', 'color'])
       for (const alpha of [-0.1, 1.001, 1.01, Number.NaN, Infinity, '0.7', null, true])
-        expect(validateStyleValue(prop, { token: 'color.surface', alpha } as never), `${prop} ${String(alpha)}`).toMatch(/strength \("alpha"\) must be a number from 0 to 1/);
+        expect(validateStyleValue(prop, { token: 'color.surface', alpha } as never), `${prop} ${String(alpha)}`).toMatch(
+          /strength \("alpha"\) must be a number from 0 to 1/
+        );
     // Only a color can be see-through, even at full strength, and a link holds nothing else.
     expect(validateStyleValue('gap', { token: 'space.lg', alpha: 0.5 })).toMatch(/full strength/);
     expect(validateStyleValue('gap', { token: 'space.lg', alpha: 1 })).toMatch(/full strength/);
     expect(validateStyleValue('shadow', { token: 'shadow.sm', alpha: 0.5 })).toMatch(/full strength/);
-    expect(validateStyleValue('background', { token: 'color.surface', opacity: 0.5 } as never)).toMatch(/holds "token" and "alpha" only, not "opacity"/);
+    expect(validateStyleValue('background', { token: 'color.surface', opacity: 0.5 } as never)).toMatch(
+      /holds "token" and "alpha" only, not "opacity"/
+    );
     expect(validateStyleValue('gap', { token: 'space.lg', x: 1 } as never)).toMatch(/holds "token" only, not "x"/);
     expect(validateStyleValue('background', { token: 'space.lg', alpha: 0.5 })).toMatch(/needs a color token/);
   });
 
   it('writes a link below full strength as its variable mixed with transparent, and a full one as the variable', () => {
     expect(styleToCss('background', { token: 'color.surface', alpha: 0.7 })).toEqual([`background: ${MIX}`]);
-    expect(styleToCss('color', { token: 'color.text', alpha: 0.555 })).toEqual(['color: color-mix(in srgb, var(--so-color-text) 55.5%, transparent)']);
-    expect(styleToCss('background', { token: 'color.surface', alpha: 0 })).toEqual(['background: color-mix(in srgb, var(--so-color-surface) 0%, transparent)']);
+    expect(styleToCss('color', { token: 'color.text', alpha: 0.555 })).toEqual([
+      'color: color-mix(in srgb, var(--so-color-text) 55.5%, transparent)'
+    ]);
+    expect(styleToCss('background', { token: 'color.surface', alpha: 0 })).toEqual([
+      'background: color-mix(in srgb, var(--so-color-surface) 0%, transparent)'
+    ]);
     expect(styleToCss('background', { token: 'color.surface', alpha: 1 })).toEqual(['background: var(--so-color-surface)']);
     expect(styleToCss('background', { token: 'color.surface' })).toEqual(['background: var(--so-color-surface)']);
     // A theme's token may have any ID: one replacing another at part strength still writes.
-    expect(styleToCss('background', { token: 'brand', alpha: 0.5 })).toEqual(['background: color-mix(in srgb, var(--so-brand) 50%, transparent)']);
+    expect(styleToCss('background', { token: 'brand', alpha: 0.5 })).toEqual([
+      'background: color-mix(in srgb, var(--so-brand) 50%, transparent)'
+    ]);
     // A hand-edited link outside the grammar writes nothing, on a color or anywhere else.
     for (const [prop, bad] of [
       ['background', { token: 'color.surface', alpha: 2 }],
@@ -973,18 +1371,37 @@ describe('see-through site colors (#353)', () => {
     let out = applyOperations(s, [op({ alpha: 0.7, token: 'color.surface' }), op('12px', 'backdropBlur')]).state;
     expect(base(out)).toEqual({ background: { token: 'color.surface', alpha: 0.7 }, backdropBlur: '12px' });
     // Stored token first whatever order it was sent in, past the schema too.
-    const direct = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: hero.id, scope: 'base', property: 'background', value: { alpha: 0.7, token: 'color.surface' } as never }]).state;
+    const direct = applyOperations(s, [
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: hero.id,
+        scope: 'base',
+        property: 'background',
+        value: { alpha: 0.7, token: 'color.surface' } as never
+      }
+    ]).state;
     expect(Object.keys(base(direct)!.background as object)).toEqual(['token', 'alpha']);
     const cls = `so-o-${hero.id}-root`;
     const rule = ruleOf(css(out, 'site'), `.${cls}.${cls}`);
-    for (const d of [`background: ${MIX};`, '-webkit-backdrop-filter: blur(12px);', 'backdrop-filter: blur(12px);']) expect(rule).toContain(d);
+    for (const d of [`background: ${MIX};`, '-webkit-backdrop-filter: blur(12px);', 'backdrop-filter: blur(12px);'])
+      expect(rule).toContain(d);
     expect(tokenUsageCounts(out)['color.surface']).toBe((tokenUsageCounts(s)['color.surface'] ?? 0) + 1);
     // Full strength is the plain link; a plain link sets a see-through one back to full.
     expect(base(applyOperations(out, [op({ token: 'color.surface', alpha: 1 })]).state)?.background).toEqual({ token: 'color.surface' });
     out = applyOperations(out, [op({ token: 'color.surface' })]).state;
     expect(base(out)?.background).toEqual({ token: 'color.surface' });
     // A link with a key it cannot hold is refused at the boundary rather than stripped.
-    expect(validateOperation({ type: 'node.setStyle', owner, nodeId: hero.id, scope: 'base', property: 'background', value: { token: 'color.surface', opacity: 0.5 } }).ok).toBe(false);
+    expect(
+      validateOperation({
+        type: 'node.setStyle',
+        owner,
+        nodeId: hero.id,
+        scope: 'base',
+        property: 'background',
+        value: { token: 'color.surface', opacity: 0.5 }
+      }).ok
+    ).toBe(false);
     expect(() => applyOperations(s, [op({ token: 'space.lg', alpha: 0.5 }, 'gap')])).toThrow(/full strength/);
     expect(() => applyOperations(s, [op({ token: 'color.surface', alpha: 1.5 })])).toThrow(/from 0 to 1/);
   });
@@ -1023,12 +1440,33 @@ describe('see-through site colors (#353)', () => {
   it('paints a see-through button through its own variables, at rest and on hover', () => {
     const s = fresh();
     const page = home(s);
-    page.nodes.n_link = { id: 'n_link', kind: 'link', link: { type: 'url', target: 'https://example.com/' }, label: 'Talk to us', appearance: 'primary' } as LinkNode;
+    page.nodes.n_link = {
+      id: 'n_link',
+      kind: 'link',
+      link: { type: 'url', target: 'https://example.com/' },
+      label: 'Talk to us',
+      appearance: 'primary'
+    } as LinkNode;
     page.rootIds.push('n_link');
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const out = applyOperations(s, [
-      { type: 'node.setStyle', owner, nodeId: 'n_link', scope: 'base', property: 'background', value: { token: 'color.surface', alpha: 0.7 } },
-      { type: 'node.setStyle', owner, nodeId: 'n_link', scope: 'base', state: 'hover', property: 'background', value: { token: 'color.surface', alpha: 0.9 } },
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: 'n_link',
+        scope: 'base',
+        property: 'background',
+        value: { token: 'color.surface', alpha: 0.7 }
+      },
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: 'n_link',
+        scope: 'base',
+        state: 'hover',
+        property: 'background',
+        value: { token: 'color.surface', alpha: 0.9 }
+      },
       { type: 'node.setStyle', owner, nodeId: 'n_link', scope: 'base', property: 'backdropBlur', value: '4px' }
     ]).state;
     const site = css(out, 'site');
@@ -1047,7 +1485,17 @@ describe('the document format for see-through colors and backdrop blur (#353)', 
   it('reports a strength or a blur the stylesheet would write nothing for, by the node and property', () => {
     const s = fresh();
     const hero = instanceOf(s, 'hero.split');
-    hero.overrides = { root: { base: { background: { token: 'color.surface', alpha: 2 }, gap: { token: 'space.md', alpha: 0.5 }, backdropBlur: '65px', color: { token: 'color.text', alpha: 0.5 }, shadow: { token: 42 } as never } } };
+    hero.overrides = {
+      root: {
+        base: {
+          background: { token: 'color.surface', alpha: 2 },
+          gap: { token: 'space.md', alpha: 0.5 },
+          backdropBlur: '65px',
+          color: { token: 'color.text', alpha: 0.5 },
+          shadow: { token: 42 } as never
+        }
+      }
+    };
     const found = validateState(s).filter((d) => d.code === 'STYLE_VALUE_INVALID');
     expect(found.map((d) => [d.severity, d.nodeId, d.site?.split('|').at(-1)])).toEqual([
       ['error', hero.id, 'background'],
@@ -1090,13 +1538,33 @@ describe('grid packing and row heights (#666)', () => {
       expect(validateStyleValue('gridAutoRows', value), value).toBeNull();
       expect(styleToCss('gridAutoRows', value), value).toEqual([`grid-auto-rows: ${css}`]);
     }
-    expect(STYLE_PROP_MAP.gridAutoRows.options!.map((o) => o.value)).toEqual(['auto', '1fr', 'minmax(8rem, auto)', 'minmax(12rem, auto)', 'minmax(16rem, auto)']);
+    expect(STYLE_PROP_MAP.gridAutoRows.options!.map((o) => o.value)).toEqual([
+      'auto',
+      '1fr',
+      'minmax(8rem, auto)',
+      'minmax(12rem, auto)',
+      'minmax(16rem, auto)'
+    ]);
     for (const o of STYLE_PROP_MAP.gridAutoRows.options!) expect(validateStyleValue('gridAutoRows', o.value), o.value).toBeNull();
     // Too long, or nested deeper than browsers read.
     const long = `calc(${Array.from({ length: 80 }, () => '1px').join(' + ')})`;
     const deep = `${'calc('.repeat(10)}1px${')'.repeat(10)}`;
     for (const value of [long, deep]) expect(parseRowSize(value), value.slice(0, 20)).toBeNull();
-    const refused = ['12', '-4rem', '1fr 2fr', 'repeat(2, 1fr)', 'repeat(auto-fit, minmax(12rem, 1fr))', 'auto-fit-sm', 'minmax(1fr, auto)', 'minmax(12rem)', 'fit-content(20rem)', 'var(--row)', 'auto; color: red', 'url(x)', ''];
+    const refused = [
+      '12',
+      '-4rem',
+      '1fr 2fr',
+      'repeat(2, 1fr)',
+      'repeat(auto-fit, minmax(12rem, 1fr))',
+      'auto-fit-sm',
+      'minmax(1fr, auto)',
+      'minmax(12rem)',
+      'fit-content(20rem)',
+      'var(--row)',
+      'auto; color: red',
+      'url(x)',
+      ''
+    ];
     for (const value of refused) {
       expect(validateStyleValue('gridAutoRows', value), value).toMatch(/./);
       expect(styleToCss('gridAutoRows', value), value).toEqual([]);
@@ -1110,8 +1578,19 @@ describe('grid packing and row heights (#666)', () => {
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const r = applyOperations(s, [{ type: 'node.insert', owner, parentId: home(s).rootIds[0], slot: 'content', primitive: 'grid' }]);
     const gridId = r.results[0].nodeId as string;
-    const set = (scope: 'base' | 'phone', property: string, value: string) => ({ type: 'node.setStyle' as const, owner, nodeId: gridId, scope, property, value });
-    s = applyOperations(r.state, [set('base', 'gridAutoFlow', 'dense'), set('base', 'gridAutoRows', 'minmax(12rem,   auto)'), set('phone', 'gridAutoRows', 'auto')]).state;
+    const set = (scope: 'base' | 'phone', property: string, value: string) => ({
+      type: 'node.setStyle' as const,
+      owner,
+      nodeId: gridId,
+      scope,
+      property,
+      value
+    });
+    s = applyOperations(r.state, [
+      set('base', 'gridAutoFlow', 'dense'),
+      set('base', 'gridAutoRows', 'minmax(12rem,   auto)'),
+      set('phone', 'gridAutoRows', 'auto')
+    ]).state;
     expect(home(s).nodes[gridId].styles?.base?.gridAutoRows).toBe('minmax(12rem, auto)');
     const text = css(s, 'site');
     const base = ruleOf(section(text, null), `.so-n-${gridId}`);
@@ -1123,7 +1602,15 @@ describe('grid packing and row heights (#666)', () => {
 
   it('writes nothing for a hand-edited value, and says so', () => {
     const s = createStarterState('blank', 'Blank', false);
-    const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: home(s).rootIds[0], slot: 'content', primitive: 'grid' }]);
+    const r = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: s.site.homePageId },
+        parentId: home(s).rootIds[0],
+        slot: 'content',
+        primitive: 'grid'
+      }
+    ]);
     const gridId = r.results[0].nodeId as string;
     const edited = structuredClone(r.state);
     home(edited).nodes[gridId].styles = { base: { layout: 'grid', gridAutoFlow: 'sideways', gridAutoRows: 0 } };
@@ -1131,7 +1618,9 @@ describe('grid packing and row heights (#666)', () => {
     expect(text).not.toContain('grid-auto-flow');
     expect(text).not.toContain('grid-auto-rows');
     expect(styleToCss('gridAutoRows', 0)).toEqual([]);
-    const said = validateState(edited).filter((d) => d.code === 'STYLE_VALUE_INVALID').map((d) => d.message);
+    const said = validateState(edited)
+      .filter((d) => d.code === 'STYLE_VALUE_INVALID')
+      .map((d) => d.message);
     expect(said).toEqual([expect.stringContaining('Grid packing must be one of'), expect.stringContaining('Row heights must be text')]);
   });
 
@@ -1150,23 +1639,45 @@ describe('pairSidesOverridden: the sides a spacing pair does not reach', () => {
   });
 
   it('names both sides, and each pair on its own axis', () => {
-    const styles = { base: { paddingInline: '8px', paddingInlineStart: '1px', paddingInlineEnd: '2px', marginInline: 'auto', marginInlineEnd: '0' } };
+    const styles = {
+      base: { paddingInline: '8px', paddingInlineStart: '1px', paddingInlineEnd: '2px', marginInline: 'auto', marginInlineEnd: '0' }
+    };
     expect(pairSidesOverridden(own(styles), 'paddingInline').desktop).toEqual(['paddingInlineStart', 'paddingInlineEnd']);
     expect(pairSidesOverridden(own(styles), 'marginInline').desktop).toEqual(['marginInlineEnd']);
     expect(pairSidesOverridden(own(styles), 'paddingBlock')).toEqual({});
   });
 
   it('leaves out a size whose own pair beats a side set for all sizes, and names a size whose own side beats the pair', () => {
-    expect(pairSidesOverridden(own({ base: { paddingBlockStart: '32px', paddingBlock: '8px' }, phone: { paddingBlock: '4px' } }), 'paddingBlock')).toEqual({ tablet: ['paddingBlockStart'], desktop: ['paddingBlockStart'] });
-    expect(pairSidesOverridden(own({ base: { paddingBlock: '8px' }, phone: { paddingBlockEnd: '0' } }), 'paddingBlock')).toEqual({ phone: ['paddingBlockEnd'] });
+    expect(
+      pairSidesOverridden(own({ base: { paddingBlockStart: '32px', paddingBlock: '8px' }, phone: { paddingBlock: '4px' } }), 'paddingBlock')
+    ).toEqual({ tablet: ['paddingBlockStart'], desktop: ['paddingBlockStart'] });
+    expect(pairSidesOverridden(own({ base: { paddingBlock: '8px' }, phone: { paddingBlockEnd: '0' } }), 'paddingBlock')).toEqual({
+      phone: ['paddingBlockEnd']
+    });
   });
 
   it('follows the stronger layer: a placement\u2019s pair beats the design\u2019s side, and its side beats the design\u2019s pair', () => {
     const design = { styles: { base: { paddingBlockStart: '40px', paddingBlock: '8px' } } as ResponsiveStyles, strength: 1 };
     expect(pairSidesOverridden([design, { styles: { base: { paddingBlock: '16px' } }, strength: 2 }], 'paddingBlock')).toEqual({});
-    expect(pairSidesOverridden([{ styles: { base: { paddingBlock: '16px' } }, strength: 1 }, { styles: { base: { paddingBlockEnd: '0' } }, strength: 2 }], 'paddingBlock').desktop).toEqual(['paddingBlockEnd']);
+    expect(
+      pairSidesOverridden(
+        [
+          { styles: { base: { paddingBlock: '16px' } }, strength: 1 },
+          { styles: { base: { paddingBlockEnd: '0' } }, strength: 2 }
+        ],
+        'paddingBlock'
+      ).desktop
+    ).toEqual(['paddingBlockEnd']);
     // Strength decides, not the order the layers are listed in.
-    expect(pairSidesOverridden([{ styles: { base: { paddingBlock: '16px' } }, strength: 2 }, { styles: { base: { paddingBlockEnd: '0' } }, strength: 1 }], 'paddingBlock')).toEqual({});
+    expect(
+      pairSidesOverridden(
+        [
+          { styles: { base: { paddingBlock: '16px' } }, strength: 2 },
+          { styles: { base: { paddingBlockEnd: '0' } }, strength: 1 }
+        ],
+        'paddingBlock'
+      )
+    ).toEqual({});
   });
 
   it('says nothing where the pair is not set, or for a style that is no pair', () => {

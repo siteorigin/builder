@@ -56,7 +56,10 @@ export function handoverUnseen(doc: ProjectHandoverDoc | undefined): boolean {
  * The welcome card a project opening on this computer shows (#2406): its note, when it has one not seen here, and the
  * opening is the author's own project (not a live session's) with no other dialog up. Null otherwise.
  */
-export function handoverCardOnOpen(snap: { workspaceKey: string; state: { handover?: ProjectHandoverDoc } }, opts: { remote: boolean; dialogOpen: boolean }): { kind: 'handover'; opening: string } | null {
+export function handoverCardOnOpen(
+  snap: { workspaceKey: string; state: { handover?: ProjectHandoverDoc } },
+  opts: { remote: boolean; dialogOpen: boolean }
+): { kind: 'handover'; opening: string } | null {
   if (opts.remote || opts.dialogOpen || !handoverUnseen(snap.state.handover)) return null;
   return { kind: 'handover', opening: snap.workspaceKey };
 }

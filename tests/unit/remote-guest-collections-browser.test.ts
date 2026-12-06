@@ -30,8 +30,8 @@ const ENTRY = [
   "const readOnly = role === 'viewer' ? { reason: 'You are viewing this live session.' } : role === 'copy-editor' ? { reason: 'You edit words and pictures.', copyOnly: { paused: false } } : null;",
   "const snapshot = { state: window.__project, revision: 1, dir: '/acme', workspaceKey: role && !window.__own ? 'remote:join-1' : 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], readOnly };",
   "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, pageId: window.__project.site.homePageId, modal: null }));",
-  "window.__mode = () => useStore.getState().mode;",
-  "window.__toasts = () => useStore.getState().toasts.map((t) => t.text);",
+  'window.__mode = () => useStore.getState().mode;',
+  'window.__toasts = () => useStore.getState().toasts.map((t) => t.text);',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(PagesPanel)));"
 ].join('\n');
 
@@ -48,15 +48,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'remote-guest-collections', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'remote-guest-collections',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the Pages panel did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 type Role = 'collaborator' | 'viewer' | 'copy-editor' | null;
@@ -64,7 +83,11 @@ type Role = 'collaborator' | 'viewer' | 'copy-editor' | null;
 /** One collection of each shape: with an index, with entry pages only, and shown in lists only. */
 function project(): ProjectState {
   const state = createStarterState('business', 'Acme', false);
-  const collection = (name: string, route: string, pages?: { detail?: boolean; archive?: boolean }) => ({ settings: { name, route, fields: [], pages }, entries: {}, template: null });
+  const collection = (name: string, route: string, pages?: { detail?: boolean; archive?: boolean }) => ({
+    settings: { name, route, fields: [], pages },
+    entries: {},
+    template: null
+  });
   state.collections = {
     news: collection('News', '/news'),
     team: collection('Team', '/team', { archive: false }),
@@ -112,7 +135,12 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
     await page.locator('.pages-collections').waitFor();
   };
   const rows = () => page.locator('.pages-collection-name').allTextContents();
-  const buttons = async () => Promise.all((await page.locator('.pages-collections button').all()).map(async (b) => (await b.getAttribute('aria-label')) ?? (await b.innerText()).trim()));
+  const buttons = async () =>
+    Promise.all(
+      (await page.locator('.pages-collections button').all()).map(
+        async (b) => (await b.getAttribute('aria-label')) ?? (await b.innerText()).trim()
+      )
+    );
   const NOTE = 'Only the host can change collection layouts and settings.';
 
   it.each(['collaborator', 'viewer', 'copy-editor'] as const)('offers a %s no layout or settings, and says why', async (role) => {
@@ -141,7 +169,14 @@ describe.skipIf(!browserInstalled)('the Pages sidebar’s collections for a live
   ] as const)('offers layouts and settings %s', async (_, role, own) => {
     await load(role, own);
     const offered = await buttons();
-    for (const label of ['Edit layout of News', 'Index settings of News', 'Edit layout of Team', 'Collection settings of Team', 'Collection settings of Quotes']) expect(offered).toContain(label);
+    for (const label of [
+      'Edit layout of News',
+      'Index settings of News',
+      'Edit layout of Team',
+      'Collection settings of Team',
+      'Collection settings of Quotes'
+    ])
+      expect(offered).toContain(label);
     // The index settings left open come back open.
     expect(await page.getByRole('group', { name: 'News index' }).count()).toBe(1);
     expect(await page.getByText(NOTE).count()).toBe(0);

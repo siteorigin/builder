@@ -4,7 +4,19 @@
 // app's own, and nothing reaches the network.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout, choosePublishDestination, chooseExistingSite, openPublishDestinations } from './harness.mjs';
+import {
+  createProject,
+  desktopCursor,
+  desktopIntents,
+  eventually,
+  launch,
+  scratch,
+  step,
+  withTimeout,
+  choosePublishDestination,
+  chooseExistingSite,
+  openPublishDestinations
+} from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('publish-vercel');
 const { app, win, errors } = await launch(WORK);
@@ -13,7 +25,13 @@ const TOKEN = 'vercel-e2e-token-0123456789';
 const LIVE = 'https://harbour-lane-live.vercel.app/';
 
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
-const fake = () => app.evaluate(() => ({ held: globalThis.__fakeVercel.held, token: globalThis.__fakeVercel.token, created: globalThis.__fakeVercel.created, deployedTo: globalThis.__fakeVercel.deployedTo }));
+const fake = () =>
+  app.evaluate(() => ({
+    held: globalThis.__fakeVercel.held,
+    token: globalThis.__fakeVercel.token,
+    created: globalThis.__fakeVercel.created,
+    deployedTo: globalThis.__fakeVercel.deployedTo
+  }));
 
 try {
   await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
@@ -21,8 +39,13 @@ try {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
     const host = (globalThis.__fakeVercel = { held: false, token: null, created: [], deployedTo: null, release: null, live: {} });
-    const accounts = [{ id: 'user-1', name: 'ada' }, { id: 'team_harbour', name: 'Harbour Team' }];
-    const sites = [{ id: 'prj_harbour', name: 'harbour-lane', accountId: 'team_harbour', kind: 'site', url: 'https://harbour-lane.vercel.app/' }];
+    const accounts = [
+      { id: 'user-1', name: 'ada' },
+      { id: 'team_harbour', name: 'Harbour Team' }
+    ];
+    const sites = [
+      { id: 'prj_harbour', name: 'harbour-lane', accountId: 'team_harbour', kind: 'site', url: 'https://harbour-lane.vercel.app/' }
+    ];
     hook.use('vercel', {
       capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } },
       verifyToken: async (token) => {
@@ -33,7 +56,11 @@ try {
       // The address the deployment is served at, as the receipt says it.
       readProductionUrl: async () => 'https://harbour-lane-live.vercel.app/',
       createSite: async (_token, { accountId, name }) => {
-        if (sites.some((s) => s.accountId === accountId && s.name === name)) throw new hook.HostingError('invalid', `This Vercel team already has a project named ${name}. Choose that project, or another name.`);
+        if (sites.some((s) => s.accountId === accountId && s.name === name))
+          throw new hook.HostingError(
+            'invalid',
+            `This Vercel team already has a project named ${name}. Choose that project, or another name.`
+          );
         const site = { id: `prj_${name}`, name, accountId, kind: 'site', url: `https://${name}.vercel.app/` };
         sites.push(site);
         host.created.push({ accountId, name });
@@ -69,7 +96,12 @@ try {
   assert.match(await card.innerText(), /Not connected/);
   const mark = await desktopCursor(app);
   await card.getByRole('button', { name: 'Create an access token in Vercel' }).click();
-  await eventually(async () => assert.deepEqual((await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://vercel.com/account/tokens']));
+  await eventually(async () =>
+    assert.deepEqual(
+      (await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target),
+      ['https://vercel.com/account/tokens']
+    )
+  );
 
   const shoot = async (name) => {
     for (const appearance of ['light', 'dark']) {
@@ -103,11 +135,16 @@ try {
   assert.deepEqual((await fake()).created, [{ accountId: 'team_harbour', name: 'harbour-lane-two' }]);
   await shoot('projects');
 
-
   step('publishing says its progress and ends at a live .vercel.app receipt');
   await target.getByRole('button', { name: /^Publish(?: again)?$/ }).click();
-  await withTimeout(eventually(async () => assert.equal((await fake()).held, true), 300000, 500), 310000, 'The publish');
-  await eventually(async () => assert.match(await dialog.getByTestId('publish-target-progress').innerText(), /Uploading files…[\s\S]*1 of \d+ files sent/));
+  await withTimeout(
+    eventually(async () => assert.equal((await fake()).held, true), 300000, 500),
+    310000,
+    'The publish'
+  );
+  await eventually(async () =>
+    assert.match(await dialog.getByTestId('publish-target-progress').innerText(), /Uploading files…[\s\S]*1 of \d+ files sent/)
+  );
   assert.equal(await card.isVisible(), false, 'destination settings are out of the way while it publishes');
   await app.evaluate(() => globalThis.__fakeVercel.release());
   const outcome = dialog.getByTestId('publish-outcome');
@@ -123,12 +160,14 @@ try {
   assert.equal((await hosting('hostingBinding')).binding.receipt.deployId, 'dpl_e2e');
   await shoot('published');
 
-
   step('disconnecting forgets the token and keeps the project and its last publish');
   await openPublishDestinations(dialog);
   await card.getByRole('button', { name: 'Disconnect' }).click();
   // Asked first (#3080).
-  await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await win
+    .getByRole('dialog', { name: /^(Disconnect|Sign out of) / })
+    .getByRole('button', { name: 'Disconnect', exact: true })
+    .click();
   await eventually(async () => assert.match(await card.innerText(), /Not connected/));
   await eventually(async () => assert.match(await target.innerText(), /Connect Vercel below to publish to this site\./));
   assert.equal(await target.getByRole('button', { name: /^Publish(?: again)?$/ }).getAttribute('aria-disabled'), 'true');

@@ -29,7 +29,9 @@ const add = (s: ProjectState, componentId: string, variants?: string | Record<st
 const GRID: DesignSpec = {
   componentId: 'cards.grid',
   name: 'Cards',
-  properties: { items: P.list('Cards', 'Card', { title: P.str('Title', 'Card') }, [{ title: 'One' }, { title: 'Two' }, { title: 'Three' }]) },
+  properties: {
+    items: P.list('Cards', 'Card', { title: P.str('Title', 'Card') }, [{ title: 'One' }, { title: 'Two' }, { title: 'Three' }])
+  },
   parts: { root: { nodeId: 'root', label: 'Cards' }, grid: { nodeId: 'grid', label: 'Card grid' } },
   variantAxes: {
     tone: {
@@ -77,7 +79,9 @@ describe('choosing variants', () => {
   it('changes one axis and keeps the other', () => {
     const s = fresh();
     const grid = add(s, 'features.grid', { layout: 'four-columns' });
-    const { state } = applyOperations(s, [{ type: 'instance.setVariant', owner: owner(s), nodeId: grid.id, axis: 'tone', variant: 'inverse' }]);
+    const { state } = applyOperations(s, [
+      { type: 'instance.setVariant', owner: owner(s), nodeId: grid.id, axis: 'tone', variant: 'inverse' }
+    ]);
     expect((home(state).nodes[grid.id] as InstanceNode).variants).toEqual({ layout: 'four-columns', tone: 'inverse' });
   });
 
@@ -91,9 +95,15 @@ describe('choosing variants', () => {
   it('refuses an option or axis that does not exist, naming the valid ones', () => {
     const s = fresh();
     const grid = add(s, 'features.grid');
-    expect(() => applyOperations(s, [{ type: 'instance.setVariant', owner: owner(s), nodeId: grid.id, variant: 'nope' }])).toThrow(/tone: default, muted, inverse; layout:/);
-    expect(() => applyOperations(s, [{ type: 'instance.setVariant', owner: owner(s), nodeId: grid.id, axis: 'tone', variant: 'two-columns' }])).toThrow(/no tone "two-columns"/);
-    expect(() => applyOperations(s, [{ type: 'instance.setVariant', owner: owner(s), nodeId: grid.id, axis: 'size', variant: 'default' }])).toThrow(/no variant axis "size"/);
+    expect(() => applyOperations(s, [{ type: 'instance.setVariant', owner: owner(s), nodeId: grid.id, variant: 'nope' }])).toThrow(
+      /tone: default, muted, inverse; layout:/
+    );
+    expect(() =>
+      applyOperations(s, [{ type: 'instance.setVariant', owner: owner(s), nodeId: grid.id, axis: 'tone', variant: 'two-columns' }])
+    ).toThrow(/no tone "two-columns"/);
+    expect(() =>
+      applyOperations(s, [{ type: 'instance.setVariant', owner: owner(s), nodeId: grid.id, axis: 'size', variant: 'default' }])
+    ).toThrow(/no variant axis "size"/);
   });
 
   it('asks for the axis when an option ID is on several', () => {
@@ -106,9 +116,13 @@ describe('choosing variants', () => {
 
   it('inserts with options on several axes', () => {
     const s = fresh();
-    const { state, results } = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'features.grid', variants: { tone: 'muted', layout: 'two-columns' } }]);
+    const { state, results } = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), componentId: 'features.grid', variants: { tone: 'muted', layout: 'two-columns' } }
+    ]);
     expect((home(state).nodes[results[0].nodeId as string] as InstanceNode).variants).toEqual({ tone: 'muted', layout: 'two-columns' });
-    expect(() => applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'features.grid', variants: { tone: 'two-columns' } }])).toThrow(/no tone/);
+    expect(() =>
+      applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'features.grid', variants: { tone: 'two-columns' } }])
+    ).toThrow(/no tone/);
   });
 
   it('falls back to the axis default for a stale choice', () => {
@@ -142,12 +156,18 @@ describe('editing axes on a project component', () => {
     expect(axes.tone.options.quiet.label).toBe('Quiet');
     expect(axes.tone.default).toBe('default');
     // A new axis keeps a plain base option as its default, so placements look as they did.
-    expect(axes.density).toEqual({ label: 'How dense', default: 'default', options: { default: { label: 'Default' }, compact: { label: 'Compact' } } });
+    expect(axes.density).toEqual({
+      label: 'How dense',
+      default: 'default',
+      options: { default: { label: 'Default' }, compact: { label: 'Compact' } }
+    });
   });
 
   it('asks which axis when there are several', () => {
     const { s, id } = forked();
-    expect(() => applyOperations(s, [{ type: 'component.setVariant', definitionId: id, variant: 'quiet', label: 'Quiet' }])).toThrow(/Name the axis/);
+    expect(() => applyOperations(s, [{ type: 'component.setVariant', definitionId: id, variant: 'quiet', label: 'Quiet' }])).toThrow(
+      /Name the axis/
+    );
   });
 
   it('removes an option, resets placements on it and drops an empty axis', () => {
@@ -160,20 +180,37 @@ describe('editing axes on a project component', () => {
     ]);
     expect(state.components[id].variantAxes!.density.options).toEqual({ default: { label: 'Default' } });
     expect((home(state).nodes[nodeId] as InstanceNode).variants).toEqual({ tone: 'muted' });
-    const emptied = applyOperations(state, [{ type: 'component.removeVariant', definitionId: id, axis: 'density', variant: 'default' }]).state;
+    const emptied = applyOperations(state, [
+      { type: 'component.removeVariant', definitionId: id, axis: 'density', variant: 'default' }
+    ]).state;
     expect(emptied.components[id].variantAxes!.density).toBeUndefined();
   });
 
   it('refuses an axis with no option on a style operation, which would edit the base styles', () => {
     const { s, id } = forked();
     const own = { kind: 'component' as const, id };
-    expect(() => applyOperations(s, [{ type: 'node.setStyle', owner: own, nodeId: 'grid', axis: 'tone', scope: 'base', property: 'gap', value: '7px' }])).toThrow(/needs a "variant"/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'node.setStyle', owner: own, nodeId: 'grid', axis: 'tone', scope: 'base', property: 'gap', value: '7px' }
+      ])
+    ).toThrow(/needs a "variant"/);
     expect(() => applyOperations(s, [{ type: 'node.resetStyles', owner: own, nodeId: 'grid', axis: 'tone' }])).toThrow(/needs a "variant"/);
   });
 
   it('styles one option of a named axis', () => {
     const { s, id } = forked();
-    const { state } = applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'component', id }, nodeId: 'grid', axis: 'layout', variant: 'two-columns', scope: 'base', property: 'gap', value: '7px' }]);
+    const { state } = applyOperations(s, [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'component', id },
+        nodeId: 'grid',
+        axis: 'layout',
+        variant: 'two-columns',
+        scope: 'base',
+        property: 'gap',
+        value: '7px'
+      }
+    ]);
     expect(state.components[id].variantAxes!.layout.options['two-columns'].styles!.grid.base!.gap).toBe('7px');
   });
 });
@@ -198,7 +235,8 @@ describe('generating variant axes', () => {
 
   it('compiles with every combination in place', () => {
     const s = fresh();
-    for (const tone of ['default', 'muted', 'inverse']) for (const layout of ['default', 'two-columns', 'four-columns']) add(s, 'features.grid', { tone, layout });
+    for (const tone of ['default', 'muted', 'inverse'])
+      for (const layout of ['default', 'two-columns', 'four-columns']) add(s, 'features.grid', { tone, layout });
     for (const [path, source] of generateProject(s)) {
       if (!path.endsWith('.svelte')) continue;
       expect(() => compile(source, { filename: path, generate: 'server', runes: true })).not.toThrow();
@@ -223,7 +261,8 @@ describe('generating variant axes', () => {
     const files = generateProject(s);
     expect(files.get(`${STYLES_DIR}/components.css`)).not.toContain('display:none');
     expect(files.get('src/routes/+page.svelte')).not.toContain('display:none');
-    for (const [path, source] of files) if (path.endsWith('.svelte')) expect(() => compile(source, { filename: path, generate: 'server', runes: true })).not.toThrow();
+    for (const [path, source] of files)
+      if (path.endsWith('.svelte')) expect(() => compile(source, { filename: path, generate: 'server', runes: true })).not.toThrow();
     def.owner = 'project';
     expect(validateState(s).some((d) => d.code === 'VARIANT_ID_INVALID')).toBe(true);
   });
@@ -246,7 +285,9 @@ describe('generating variant axes', () => {
     const def = s.components[GRID_ID];
     def.variantAxes!.tone.options.muted.styles!.grid = { base: { hidden: true } };
     def.variantAxes!.layout.options['two-columns'].styles!.grid = { base: { hidden: false } };
-    expect(generateProject(s).get(`${STYLES_DIR}/components.css`)).toMatch(new RegExp(`--layout-two-columns\\.${GRID_KEY}__grid \\{[^}]*display: `));
+    expect(generateProject(s).get(`${STYLES_DIR}/components.css`)).toMatch(
+      new RegExp(`--layout-two-columns\\.${GRID_KEY}__grid \\{[^}]*display: `)
+    );
   });
 
   it('gives a theme’s code component its tone in the prop its manifest declares, and no other', () => {
@@ -274,15 +315,28 @@ describe('selection-scoped AI runs', () => {
     const s = fresh();
     const id = addDesign(s, GRID, undefined, true).definitionId;
     const authority = { kind: 'selection' as const, owner: { kind: 'component' as const, id }, nodeId: 'grid', label: 'Grid' };
-    expect(checkAuthority(s, [{ type: 'component.setVariant', definitionId: id, axis: 'tone', variant: 'quiet', label: 'Quiet' }], authority)).toBeNull();
-    expect(checkAuthority(s, [{ type: 'component.setVariant', definitionId: id, axis: 'tone', axisLabel: 'Renamed', variant: 'quiet', label: 'Quiet' }], authority)).not.toBeNull();
+    expect(
+      checkAuthority(s, [{ type: 'component.setVariant', definitionId: id, axis: 'tone', variant: 'quiet', label: 'Quiet' }], authority)
+    ).toBeNull();
+    expect(
+      checkAuthority(
+        s,
+        [{ type: 'component.setVariant', definitionId: id, axis: 'tone', axisLabel: 'Renamed', variant: 'quiet', label: 'Quiet' }],
+        authority
+      )
+    ).not.toBeNull();
   });
 });
 
 describe('the AI catalogue signature', () => {
   it('lists each axis with its options', () => {
     const grid = catalogueIndex('foundation').find((c) => c.componentId === 'features.grid')!;
-    expect(grid.variants).toEqual({ tone: ['default', 'muted', 'inverse'], layout: ['default', 'two-columns', 'four-columns', 'sticky-split'] });
-    expect(catalogueEntries('foundation').find((c) => c.componentId === 'contact.form')!.axes).toEqual({ tone: ['default', 'muted', 'inverse'] });
+    expect(grid.variants).toEqual({
+      tone: ['default', 'muted', 'inverse'],
+      layout: ['default', 'two-columns', 'four-columns', 'sticky-split']
+    });
+    expect(catalogueEntries('foundation').find((c) => c.componentId === 'contact.form')!.axes).toEqual({
+      tone: ['default', 'muted', 'inverse']
+    });
   });
 });

@@ -12,7 +12,15 @@ import type { ComponentDefinition, PropSchema } from '@shared/types';
 import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { foundationAs } from './fixtures/packs';
 import { compile, parse } from 'svelte/compiler';
-import { bundledClippedPictures, bundledPaint, bundledRendering, unmarkedSource, SHIPPED_ONCE_SLOTS, rendersAsShipped, shippedOnceSlots } from '@engine/shipped-copy';
+import {
+  bundledClippedPictures,
+  bundledPaint,
+  bundledRendering,
+  unmarkedSource,
+  SHIPPED_ONCE_SLOTS,
+  rendersAsShipped,
+  shippedOnceSlots
+} from '@engine/shipped-copy';
 import { FOUNDATION_COPY } from './fixtures/foundation-copy';
 import { copyFieldProblem } from '@shared/copy-fields';
 import { copyUses, keepsEveryCharacter, type CopyUse } from './fixtures/svelte-copy-uses';
@@ -52,7 +60,10 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
     'tabs.copy': ['“tabs.copy” at line 87 is inside <div>, which has an ID.'],
     'tabs.actionLabel': ['“tabs.actionLabel” at line 89 is inside <div>, which has an ID.'],
     // Whether the panel has a picture also chooses its class, which rewording never changes.
-    'tabs.image': ['“tabs.image” at line 78 is tested for being set where more than the test may run again.', '“tabs.image” at line 94 is inside <div>, which has an ID.']
+    'tabs.image': [
+      '“tabs.image” at line 78 is tested for being set where more than the test may run again.',
+      '“tabs.image” at line 94 is inside <div>, which has an ID.'
+    ]
   },
   'contact.form': {
     // The form is named by the heading's ID (`aria-labelledby`): rewording the heading renames the form, nothing more.
@@ -69,19 +80,34 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
     // Its details and picture have IDs its button names them by (`aria-controls`); neither names anything. The picture
     // shows twice: after its words on a phone, and on the stage from tablet up.
     'steps.description': ['“steps.description” at line 99 is inside <div>, which has an ID.'],
-    'steps.image': ['“steps.image” at line 102 is inside <div>, which has an ID.', '“steps.image” at line 111 is inside <figure>, which has an ID.']
+    'steps.image': [
+      '“steps.image” at line 102 is inside <div>, which has an ID.',
+      '“steps.image” at line 111 is inside <figure>, which has an ID.'
+    ]
   },
   'shell.footer': {
     // The links are sorted into the columns their `column` names (#3274), each shown by its label as it is: rewording a
     // link never moves it to another column.
-    'links.label': ['“links” at line 50 is used in a CallExpression, not only repeated.', '“links” at line 50 is used in a ConditionalExpression, not only repeated.']
+    'links.label': [
+      '“links” at line 50 is used in a CallExpression, not only repeated.',
+      '“links” at line 50 is used in a ConditionalExpression, not only repeated.'
+    ]
   },
   'pricing.menu': {
     // The items are grouped by the category each names (#2283), each shown by its own words: its name, price and
     // description are only tested for being set, so rewording one never moves an item to another category.
-    'items.name': ['“items” at line 41 is used in a CallExpression, not only repeated.', '“items” at line 41 is used in a ConditionalExpression, not only repeated.'],
-    'items.price': ['“items” at line 41 is used in a CallExpression, not only repeated.', '“items” at line 41 is used in a ConditionalExpression, not only repeated.'],
-    'items.description': ['“items” at line 41 is used in a CallExpression, not only repeated.', '“items” at line 41 is used in a ConditionalExpression, not only repeated.']
+    'items.name': [
+      '“items” at line 41 is used in a CallExpression, not only repeated.',
+      '“items” at line 41 is used in a ConditionalExpression, not only repeated.'
+    ],
+    'items.price': [
+      '“items” at line 41 is used in a CallExpression, not only repeated.',
+      '“items” at line 41 is used in a ConditionalExpression, not only repeated.'
+    ],
+    'items.description': [
+      '“items” at line 41 is used in a CallExpression, not only repeated.',
+      '“items” at line 41 is used in a ConditionalExpression, not only repeated.'
+    ]
   },
   'features.grid': {
     // `wide()` reads only the picture's width and height, to choose whether it runs across the card or stands as a
@@ -96,13 +122,15 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
 };
 /** The helpers a reviewed use reads its field through, by section, exactly as they were read. */
 const REVIEWED_HELPERS: Readonly<Record<string, readonly string[]>> = {
-  'features.grid': ['const wide = (image) => Number(image?.width) >= Number(image?.height) * 1.3 && Number(image?.width) <= Number(image?.height) * 2.5;'],
+  'features.grid': [
+    'const wide = (image) => Number(image?.width) >= Number(image?.height) * 1.3 && Number(image?.width) <= Number(image?.height) * 2.5;'
+  ],
   'pricing.menu': [
     "const words = (value) => (value && (typeof value === 'string' || typeof value === 'number') ? String(value).trim() : '');",
     'if (!has(item?.name) && !has(item?.price) && !has(item?.description) && !has(badges(item?.tags))) continue;',
     'const label = words(item.category);',
     'const key = label.toLowerCase();',
-    "let group = key ? named.find((g) => g.key === key) : plain;"
+    'let group = key ? named.find((g) => g.key === key) : plain;'
   ],
   'tabs.showcase': ['const label = (tab, i) => (has(tab.label) ? tab.label : `Tab ${i + 1}`);'],
   'contact.details': [
@@ -115,7 +143,9 @@ const REVIEWED_HELPERS: Readonly<Record<string, readonly string[]>> = {
   ]
 };
 const reviewed = (def: ComponentDefinition, prop: string): readonly string[] =>
-  PACKS.includes(def.provenance?.pack ?? '') && Object.hasOwn(REVIEWED, def.componentId) && Object.hasOwn(REVIEWED[def.componentId], prop) ? REVIEWED[def.componentId][prop] : [];
+  PACKS.includes(def.provenance?.pack ?? '') && Object.hasOwn(REVIEWED, def.componentId) && Object.hasOwn(REVIEWED[def.componentId], prop)
+    ? REVIEWED[def.componentId][prop]
+    : [];
 
 /** The schema of a property, or of `list.field`, a field of a list property's items, and the property and field. */
 function copySchema(def: ComponentDefinition, prop: string): { schema?: PropSchema; list: string; field?: string } {
@@ -154,12 +184,18 @@ function notCopy(def: ComponentDefinition, prop: string): string[] {
 
 /** Every property of a definition, and every field of its lists' items as `list.field`. */
 const copyCandidates = (def: ComponentDefinition): string[] =>
-  Object.entries(def.properties).flatMap(([prop, schema]) => (schema.type === 'list' && !schema.feed ? Object.keys(schema.fields).map((field) => `${prop}.${field}`) : [prop]));
+  Object.entries(def.properties).flatMap(([prop, schema]) =>
+    schema.type === 'list' && !schema.feed ? Object.keys(schema.fields).map((field) => `${prop}.${field}`) : [prop]
+  );
 
 describe('the copy a bundled theme’s sections declare for a copy editor', () => {
-  const declared = (id: string) => Object.fromEntries(pack(id).components.flatMap((def) => (def.copyFields?.length ? [[def.componentId, def.copyFields]] : [])));
-  const sorted = (r: Readonly<Record<string, readonly string[]>>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [...v].sort()]));
-  const cases = BUNDLED.flatMap((id) => pack(id).components.flatMap((def) => (def.copyFields ?? []).map((prop) => ({ id, componentId: def.componentId, prop }))));
+  const declared = (id: string) =>
+    Object.fromEntries(pack(id).components.flatMap((def) => (def.copyFields?.length ? [[def.componentId, def.copyFields]] : [])));
+  const sorted = (r: Readonly<Record<string, readonly string[]>>) =>
+    Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [...v].sort()]));
+  const cases = BUNDLED.flatMap((id) =>
+    pack(id).components.flatMap((def) => (def.copyFields ?? []).map((prop) => ({ id, componentId: def.componentId, prop })))
+  );
 
   it('reads every theme the app bundles, Foundation’s two among them', () => {
     expect(BUNDLED).toEqual(expect.arrayContaining(PACKS));
@@ -187,8 +223,13 @@ describe('the copy a bundled theme’s sections declare for a copy editor', () =
   it.each(PACKS)('reads every use %s’s release makes that someone reviewed, exactly as it was reviewed', (id) => {
     for (const [componentId, props] of Object.entries(REVIEWED)) {
       const def = pack(id).components.find((c) => c.componentId === componentId)!;
-      for (const [prop, accepted] of Object.entries(props)) expect([...read(def, prop).problems].sort(), `${componentId} ${prop}`).toEqual([...accepted].sort());
-      for (const helper of REVIEWED_HELPERS[componentId] ?? []) expect(def.source!.split('\n').map((l) => l.trim()), `${componentId} ${helper}`).toContain(helper);
+      for (const [prop, accepted] of Object.entries(props))
+        expect([...read(def, prop).problems].sort(), `${componentId} ${prop}`).toEqual([...accepted].sort());
+      for (const helper of REVIEWED_HELPERS[componentId] ?? [])
+        expect(
+          def.source!.split('\n').map((l) => l.trim()),
+          `${componentId} ${helper}`
+        ).toContain(helper);
     }
   });
 
@@ -206,7 +247,15 @@ describe('the copy a bundled theme’s sections declare for a copy editor', () =
 describe('reading how a section uses a property', () => {
   const properties: Record<string, PropSchema> = {
     heading: { type: 'string', label: 'Heading', default: '' },
-    headingLevel: { type: 'enum', label: 'Level', default: 'h2', options: [{ value: 'h2', label: 'H2' }, { value: 'h3', label: 'H3' }] },
+    headingLevel: {
+      type: 'enum',
+      label: 'Level',
+      default: 'h2',
+      options: [
+        { value: 'h2', label: 'H2' },
+        { value: 'h3', label: 'H3' }
+      ]
+    },
     image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } },
     body: { type: 'richtext', label: 'Body', default: [], codeForm: 'blocks' }
   };
@@ -223,14 +272,22 @@ describe('reading how a section uses a property', () => {
       '</script>',
       `<section id={so_id}><div>${markup}</div></section>`
     ].join('\n');
-  const check = (markup: string, prop = 'heading', script = '', imports = '') => copyUses(sample(markup, script, imports), prop, properties);
+  const check = (markup: string, prop = 'heading', script = '', imports = '') =>
+    copyUses(sample(markup, script, imports), prop, properties);
   const problems = (markup: string, prop = 'heading', script = '', imports = '') => check(markup, prop, script, imports).problems;
 
   it('reads presence tests, words, pictures and rich text', () => {
-    const r = check('{#if has(heading)}<svelte:element this={headingLevel}>{heading}</svelte:element>{/if}', 'heading', 'const shown = $derived(has(heading));');
+    const r = check(
+      '{#if has(heading)}<svelte:element this={headingLevel}>{heading}</svelte:element>{/if}',
+      'heading',
+      'const shown = $derived(has(heading));'
+    );
     expect(r.problems).toEqual([]);
     expect([...r.uses].sort()).toEqual(['presence', 'presence', 'text']);
-    expect(check('<figure><SoImage {image} eager sizes="50vw" fallbackAlt="" class="x" /></figure>', 'image')).toEqual({ uses: ['image'], problems: [] });
+    expect(check('<figure><SoImage {image} eager sizes="50vw" fallbackAlt="" class="x" /></figure>', 'image')).toEqual({
+      uses: ['image'],
+      problems: []
+    });
     expect(check('<SoRichText data-so-text="body" value={body} class="x" />', 'body')).toEqual({ uses: ['rich'], problems: [] });
     // A presence test in the markup may sit anywhere: it never changes, so neither does what it decides.
     expect(problems('<p>{heading}</p><form aria-describedby={has(heading) ? "a" : undefined}></form>')).toEqual([]);
@@ -250,23 +307,49 @@ describe('reading how a section uses a property', () => {
   });
 
   it('refuses words in an element that acts, or that something may name by its ID', () => {
-    expect(problems('<div role="button" tabindex="0"><span>{heading}</span></div>')).toEqual([expect.stringMatching(/inside <div>, which has role/)]);
+    expect(problems('<div role="button" tabindex="0"><span>{heading}</span></div>')).toEqual([
+      expect.stringMatching(/inside <div>, which has role/)
+    ]);
     expect(problems('<div onclick={() => {}}><p>{heading}</p></div>')).toEqual([expect.stringMatching(/which has onclick/)]);
     expect(problems('<div on:click={() => {}}><p>{heading}</p></div>')).toEqual([expect.stringMatching(/which handles events/)]);
-    expect(problems('<h2 id="title">{heading}</h2><form aria-labelledby="title"></form>')).toEqual([expect.stringMatching(/inside <h2>, which has an ID/)]);
+    expect(problems('<h2 id="title">{heading}</h2><form aria-labelledby="title"></form>')).toEqual([
+      expect.stringMatching(/inside <h2>, which has an ID/)
+    ]);
     expect(problems('<div {...{ role: "link" }}><p>{heading}</p></div>')).toEqual([expect.stringMatching(/spreads/)]);
   });
 
   it('refuses a heading whose tag is anything but a property choosing headings and paragraphs', () => {
-    const level = { ...properties, headingLevel: { ...(properties.headingLevel as Extract<PropSchema, { type: 'enum' }>), options: [{ value: 'h2', label: 'H2' }, { value: 'a', label: 'Link' }] } };
-    expect(copyUses(sample('<svelte:element this={headingLevel}>{heading}</svelte:element>'), 'heading', level).problems).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    const level = {
+      ...properties,
+      headingLevel: {
+        ...(properties.headingLevel as Extract<PropSchema, { type: 'enum' }>),
+        options: [
+          { value: 'h2', label: 'H2' },
+          { value: 'a', label: 'Link' }
+        ]
+      }
+    };
+    expect(copyUses(sample('<svelte:element this={headingLevel}>{heading}</svelte:element>'), 'heading', level).problems).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
     // A choice of headings the component is never given.
-    expect(copyUses(sample('<svelte:element this={level}>{heading}</svelte:element>'), 'heading', { ...properties, level: properties.headingLevel }).problems).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(
+      copyUses(sample('<svelte:element this={level}>{heading}</svelte:element>'), 'heading', {
+        ...properties,
+        level: properties.headingLevel
+      }).problems
+    ).toEqual([expect.stringMatching(/words of SvelteElement/)]);
     // A tag of the script's own, or the markup's.
-    expect(problems('<svelte:element this={tag}>{heading}</svelte:element>', 'heading', "const tag = 'a';")).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    expect(problems("{#if true}{@const tag = 'a'}<svelte:element this={tag}>{heading}</svelte:element>{/if}")).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems('<svelte:element this={tag}>{heading}</svelte:element>', 'heading', "const tag = 'a';")).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
+    expect(problems("{#if true}{@const tag = 'a'}<svelte:element this={tag}>{heading}</svelte:element>{/if}")).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
     // The choosing property itself bound again where the heading is.
-    expect(problems("{#if true}{@const headingLevel = 'a'}<svelte:element this={headingLevel}>{heading}</svelte:element>{/if}")).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems("{#if true}{@const headingLevel = 'a'}<svelte:element this={headingLevel}>{heading}</svelte:element>{/if}")).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
   });
 
   it('reads an item’s heading one level below the section’s only exactly as the release derives it (#2884)', () => {
@@ -275,17 +358,31 @@ describe('reading how a section uses a property', () => {
     expect(check(shown, 'heading', derived)).toEqual({ uses: ['text'], problems: [] });
     // Any other level worked out from the property, which could be a tag that is not a heading.
     expect(problems(shown, 'heading', derived.replace('?? 2', "?? 'a'"))).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    expect(problems(shown, 'heading', 'const itemHeading = $derived(`${headingLevel}`);')).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', 'const itemHeading = $derived(`${headingLevel}`);')).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
     // Not a $derived, assigned again, declared beside another name, named anywhere else, or derived with Math or Number
     // made something else.
     expect(problems(shown, 'heading', derived.replace('$derived(', 'String('))).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    expect(problems(shown, 'heading', derived.replace('const', 'let') + " itemHeading = 'a';")).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    expect(problems(shown, 'heading', derived.replace('const ', 'const Math = { min: () => 7 }, '))).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    expect(problems(shown, 'heading', `const Math = { min: () => 'hr' };\n${derived}`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    expect(problems(shown, 'heading', `${derived}\nNumber.isNaN = () => true;\nMath.min = () => 'hr';`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    expect(problems(`{#if true}{@const itemHeading = 'a'}${shown}{/if}`, 'heading', derived)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', derived.replace('const', 'let') + " itemHeading = 'a';")).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
+    expect(problems(shown, 'heading', derived.replace('const ', 'const Math = { min: () => 7 }, '))).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
+    expect(problems(shown, 'heading', `const Math = { min: () => 'hr' };\n${derived}`)).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
+    expect(problems(shown, 'heading', `${derived}\nNumber.isNaN = () => true;\nMath.min = () => 'hr';`)).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
+    expect(problems(`{#if true}{@const itemHeading = 'a'}${shown}{/if}`, 'heading', derived)).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
     expect(problems(shown, 'heading', `${derived}\nlet Number = (x) => 9;`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
-    expect(problems(shown, 'heading', `${derived}\n({ a: Math.min } = { a: () => 'hr' });`)).toEqual([expect.stringMatching(/words of SvelteElement/)]);
+    expect(problems(shown, 'heading', `${derived}\n({ a: Math.min } = { a: () => 'hr' });`)).toEqual([
+      expect.stringMatching(/words of SvelteElement/)
+    ]);
   });
 
   it('refuses a picture or rich text given anything that changes how the runtime shows it', () => {
@@ -301,7 +398,9 @@ describe('reading how a section uses a property', () => {
     expect(problems('<p>{heading}</p>', 'heading', '$effect(() => { if (has(heading)) console.log(1); });')).toEqual(again);
     expect(problems('<p>{heading}</p>', 'heading', 'function report() { return has(heading); }\n$effect(report);')).toEqual(again);
     expect(problems('<p>{heading}</p>', 'heading', '$inspect(has(heading));')).toEqual(again);
-    expect(problems('<p>{heading}</p>', 'heading', "const shown = $derived.by(() => { console.log('read'); return has(heading); });")).toEqual(again);
+    expect(
+      problems('<p>{heading}</p>', 'heading', "const shown = $derived.by(() => { console.log('read'); return has(heading); });")
+    ).toEqual(again);
     expect(problems('<p>{heading}</p>', 'heading', '$effect(() => { const shown = $derived(has(heading)); void shown; });')).toEqual(again);
     expect(problems('<p>{heading}</p>', 'heading', 'const shown = $derived(String(has(heading)));')).toEqual(again);
     expect(problems('<p>{heading}</p>{report(has(heading))}', 'heading', 'const report = (v) => v;')).toEqual(again);
@@ -309,16 +408,46 @@ describe('reading how a section uses a property', () => {
 
   it('takes only the runtime’s own helpers, never a name bound again or imported from elsewhere', () => {
     // `has` bound again, by a parameter or a `let:`, or imported from another module.
-    expect(problems('<p>{heading}</p>', 'heading', 'const check = (has) => has(heading);')).toContainEqual(expect.stringMatching(/bound again/));
-    expect(problems('<p>{heading}</p><Pass let:has>{#if has(heading)}<span></span>{/if}</Pass>', 'heading', '', "\timport Pass from './Pass.svelte';")).toContainEqual(expect.stringMatching(/bound again/));
-    expect(problems('<p>{heading}</p><Pass let:check={has}>{#if has(heading)}<span></span>{/if}</Pass>', 'heading', '', "\timport Pass from './Pass.svelte';")).toContainEqual(expect.stringMatching(/bound again/));
-    expect(problems("<p>{heading}</p>{#await Promise.resolve({ check: (s) => s === 'Hi' }) then { check: has }}{#if has(heading)}<span></span>{/if}{/await}")).toContainEqual(expect.stringMatching(/bound again/));
-    const elsewhere = copyUses(sample('{#if has(heading)}<p>{heading}</p>{/if}').replace("'../runtime/util.js'", "'./runtime/util.js'"), 'heading', properties);
+    expect(problems('<p>{heading}</p>', 'heading', 'const check = (has) => has(heading);')).toContainEqual(
+      expect.stringMatching(/bound again/)
+    );
+    expect(
+      problems(
+        '<p>{heading}</p><Pass let:has>{#if has(heading)}<span></span>{/if}</Pass>',
+        'heading',
+        '',
+        "\timport Pass from './Pass.svelte';"
+      )
+    ).toContainEqual(expect.stringMatching(/bound again/));
+    expect(
+      problems(
+        '<p>{heading}</p><Pass let:check={has}>{#if has(heading)}<span></span>{/if}</Pass>',
+        'heading',
+        '',
+        "\timport Pass from './Pass.svelte';"
+      )
+    ).toContainEqual(expect.stringMatching(/bound again/));
+    expect(
+      problems(
+        "<p>{heading}</p>{#await Promise.resolve({ check: (s) => s === 'Hi' }) then { check: has }}{#if has(heading)}<span></span>{/if}{/await}"
+      )
+    ).toContainEqual(expect.stringMatching(/bound again/));
+    const elsewhere = copyUses(
+      sample('{#if has(heading)}<p>{heading}</p>{/if}').replace("'../runtime/util.js'", "'./runtime/util.js'"),
+      'heading',
+      properties
+    );
     expect(elsewhere.problems).toEqual([expect.stringMatching(/CallExpression/)]);
-    const rich = copyUses(sample('<SoRichText value={body} />').replace("'../runtime/RichText.svelte'", "'./runtime/RichText.svelte'"), 'body', properties);
+    const rich = copyUses(
+      sample('<SoRichText value={body} />').replace("'../runtime/RichText.svelte'", "'./runtime/RichText.svelte'"),
+      'body',
+      properties
+    );
     expect(rich.problems).toEqual([expect.stringMatching(/value attribute of <SoRichText>/)]);
     // SoImage bound again inside the markup.
-    expect(problems('{#if true}{@const SoImage = Other}<SoImage {image} />{/if}', 'image', '', "\timport Other from './Other.svelte';")).toContainEqual(expect.stringMatching(/bound again/));
+    expect(
+      problems('{#if true}{@const SoImage = Other}<SoImage {image} />{/if}', 'image', '', "\timport Other from './Other.svelte';")
+    ).toContainEqual(expect.stringMatching(/bound again/));
     // The property itself bound again.
     expect(problems('<p>{heading}</p>', 'heading', 'function f(heading) {}')).toContainEqual(expect.stringMatching(/bound again besides/));
   });
@@ -326,83 +455,188 @@ describe('reading how a section uses a property', () => {
   it('reads a field of a list’s items shown in its own rows, and the words of the runtime’s link (#2191)', () => {
     const list: Record<string, PropSchema> = {
       ...properties,
-      items: { type: 'list', label: 'Cards', itemLabel: 'Card', default: [], fields: { title: { type: 'string', label: 'Title', default: '' }, link: { type: 'link', label: 'Link', default: { type: 'none', target: '' } } } }
+      items: {
+        type: 'list',
+        label: 'Cards',
+        itemLabel: 'Card',
+        default: [],
+        fields: {
+          title: { type: 'string', label: 'Title', default: '' },
+          link: { type: 'link', label: 'Link', default: { type: 'none', target: '' } }
+        }
+      }
     };
     const imports = "\timport SoLink from '../runtime/Link.svelte';";
-    const rows = (markup: string, script = '') => copyUses(sample(markup, script, imports).replace('body = [],', 'body = [], items = [],'), 'items', list, 'title');
-    const shown = rows('{#if has(items)}<ul>{#each items as item (item.id)}<li class={["x", item.id]}><h3>{item.title}</h3>{#if has(item.title)}<SoLink link={item.link}>{item.title}</SoLink>{/if}</li>{/each}</ul>{/if}');
+    const rows = (markup: string, script = '') =>
+      copyUses(sample(markup, script, imports).replace('body = [],', 'body = [], items = [],'), 'items', list, 'title');
+    const shown = rows(
+      '{#if has(items)}<ul>{#each items as item (item.id)}<li class={["x", item.id]}><h3>{item.title}</h3>{#if has(item.title)}<SoLink link={item.link}>{item.title}</SoLink>{/if}</li>{/each}</ul>{/if}'
+    );
     expect(shown).toEqual({ uses: ['text', 'presence', 'text'], problems: [] });
     // Two lists of the same rows (a tab and its panel), and a helper that reads only another field.
-    expect(rows('{#each items as item}<p>{item.title}</p>{/each}{#each items as item}<p class={key(item)}>{item.title}</p>{/each}', 'const key = (item) => item.id;')).toEqual({ uses: ['text', 'text'], problems: [] });
+    expect(
+      rows(
+        '{#each items as item}<p>{item.title}</p>{/each}{#each items as item}<p class={key(item)}>{item.title}</p>{/each}',
+        'const key = (item) => item.id;'
+      )
+    ).toEqual({ uses: ['text', 'text'], problems: [] });
     expect(rows('{#each items as item}<SoLink link={item.link} card="span">{item.title}</SoLink>{/each}').problems).toEqual([]);
 
     const problems = (markup: string, script = '') => rows(markup, script).problems;
-    expect(problems('{#each items as item}<p title={item.title}>{item.title}</p>{/each}')).toEqual([expect.stringMatching(/“items.title” at line \d+ is the title attribute of <p>/)]);
-    expect(problems('{#each items as item}<p>{show(item)}</p>{/each}', 'const show = (item) => item.title;')).toEqual([expect.stringMatching(/is read by show\(\)/)]);
+    expect(problems('{#each items as item}<p title={item.title}>{item.title}</p>{/each}')).toEqual([
+      expect.stringMatching(/“items.title” at line \d+ is the title attribute of <p>/)
+    ]);
+    expect(problems('{#each items as item}<p>{show(item)}</p>{/each}', 'const show = (item) => item.title;')).toEqual([
+      expect.stringMatching(/is read by show\(\)/)
+    ]);
     expect(problems('{#each items as item}<p>{String(item)}</p>{/each}')).toEqual([expect.stringMatching(/its row is handed on whole/)]);
     expect(problems('{#each items as item}<p>{item[heading]}</p>{/each}')).toEqual([expect.stringMatching(/its row is handed on whole/)]);
-    expect(problems('{#each items as item}{#each [1, 2] as n}<p>{item.title}</p>{/each}{/each}')).toEqual([expect.stringMatching(/inside EachBlock/)]);
+    expect(problems('{#each items as item}{#each [1, 2] as n}<p>{item.title}</p>{/each}{/each}')).toEqual([
+      expect.stringMatching(/inside EachBlock/)
+    ]);
     expect(problems('{#each items as item}<a href="/x">{item.title}</a>{/each}')).toEqual([expect.stringMatching(/words of <a>/)]);
-    expect(problems('{#each items as item}<SoLink link={item.link} onclick={() => {}}>{item.title}</SoLink>{/each}')).toEqual([expect.stringMatching(/inside <SoLink>, which has onclick/)]);
+    expect(problems('{#each items as item}<SoLink link={item.link} onclick={() => {}}>{item.title}</SoLink>{/each}')).toEqual([
+      expect.stringMatching(/inside <SoLink>, which has onclick/)
+    ]);
     // The list used otherwise, or its row bound again under the same name.
-    expect(problems('{#each items.slice(1) as item}<p>{item.title}</p>{/each}')).toEqual([expect.stringMatching(/“items” at line \d+ is used in a MemberExpression/)]);
-    expect(problems('{#each items as item}<p>{item.title}</p>{/each}', 'const item = 1;')).toEqual([expect.stringMatching(/row bound other than by a plain name of its own/)]);
-    expect(problems('{#each items as { title }}<p>{title}</p>{/each}')).toEqual([expect.stringMatching(/row bound other than by a plain name of its own/)]);
+    expect(problems('{#each items.slice(1) as item}<p>{item.title}</p>{/each}')).toEqual([
+      expect.stringMatching(/“items” at line \d+ is used in a MemberExpression/)
+    ]);
+    expect(problems('{#each items as item}<p>{item.title}</p>{/each}', 'const item = 1;')).toEqual([
+      expect.stringMatching(/row bound other than by a plain name of its own/)
+    ]);
+    expect(problems('{#each items as { title }}<p>{title}</p>{/each}')).toEqual([
+      expect.stringMatching(/row bound other than by a plain name of its own/)
+    ]);
     // An inner list's own list and its `{:else}` are outside its row: the name there is still the outer row.
-    expect(problems('{#each items as item}<p>{item.title}</p>{#each [item.title] as item}<p title={item}>x</p>{/each}{/each}')).toContainEqual(expect.stringMatching(/“items.title” at line \d+ is used in a ArrayExpression/));
-    expect(problems('{#each items as item}<p>{item.title}</p>{#each [] as item}<i>{item}</i>{:else}<p title={item.title}>x</p>{/each}{/each}')).toContainEqual(expect.stringMatching(/title attribute of <p>/));
+    expect(
+      problems('{#each items as item}<p>{item.title}</p>{#each [item.title] as item}<p title={item}>x</p>{/each}{/each}')
+    ).toContainEqual(expect.stringMatching(/“items.title” at line \d+ is used in a ArrayExpression/));
+    expect(
+      problems('{#each items as item}<p>{item.title}</p>{#each [] as item}<i>{item}</i>{:else}<p title={item.title}>x</p>{/each}{/each}')
+    ).toContainEqual(expect.stringMatching(/title attribute of <p>/));
     // A helper that reads the field says so, and what its answer is used as; one the row cannot be followed into is the row handed on.
-    expect(problems('{#each items as item}<a href={show(item)}>x</a>{/each}', 'const show = (item) => item.title;')).toEqual([expect.stringMatching(/is read by show\(\)/), expect.stringMatching(/href attribute of <a>/)]);
-    expect(problems('{#each items as item (pick(item))}<p>{item.title}</p>{/each}', 'function pick(r) { return arguments[0].title; }')).toContainEqual(expect.stringMatching(/its row is handed on whole/));
-    expect(problems('{#each items as item}<p title={pick(item)}>{item.title}</p>{/each}', 'let pick = (r) => r.id;\npick = (r) => r.title;')).toContainEqual(expect.stringMatching(/its row is handed on whole/));
-    expect(problems('{#each items as item}<p title={pick(...[], item)}>{item.title}</p>{/each}', 'const pick = (r, s) => s.id;')).toContainEqual(expect.stringMatching(/its row is handed on whole/));
-    expect(problems('{#each items as item}<p title={pick(item)}>{item.title}</p>{/each}', 'function pick(r) { return r.id; }\nfor (pick of [(r) => r.title]) {}')).toContainEqual(expect.stringMatching(/its row is handed on whole/));
+    expect(problems('{#each items as item}<a href={show(item)}>x</a>{/each}', 'const show = (item) => item.title;')).toEqual([
+      expect.stringMatching(/is read by show\(\)/),
+      expect.stringMatching(/href attribute of <a>/)
+    ]);
+    expect(
+      problems('{#each items as item (pick(item))}<p>{item.title}</p>{/each}', 'function pick(r) { return arguments[0].title; }')
+    ).toContainEqual(expect.stringMatching(/its row is handed on whole/));
+    expect(
+      problems('{#each items as item}<p title={pick(item)}>{item.title}</p>{/each}', 'let pick = (r) => r.id;\npick = (r) => r.title;')
+    ).toContainEqual(expect.stringMatching(/its row is handed on whole/));
+    expect(
+      problems('{#each items as item}<p title={pick(...[], item)}>{item.title}</p>{/each}', 'const pick = (r, s) => s.id;')
+    ).toContainEqual(expect.stringMatching(/its row is handed on whole/));
+    expect(
+      problems(
+        '{#each items as item}<p title={pick(item)}>{item.title}</p>{/each}',
+        'function pick(r) { return r.id; }\nfor (pick of [(r) => r.title]) {}'
+      )
+    ).toContainEqual(expect.stringMatching(/its row is handed on whole/));
     // A snippet under the runtime helper's name is not the runtime's, nor is the helper given more to choose by.
     const imports2 = "\timport SoLink from '../runtime/Link.svelte';\n\timport { activeItem } from '../runtime/util.js';";
-    const withHelper = (markup: string) => copyUses(sample(markup, '', imports2).replace('body = [],', 'body = [], items = [],'), 'items', list, 'title').problems;
+    const withHelper = (markup: string) =>
+      copyUses(sample(markup, '', imports2).replace('body = [],', 'body = [], items = [],'), 'items', list, 'title').problems;
     expect(withHelper('<p>{activeItem(items, null, 0)}</p>{#each items as item}<p>{item.title}</p>{/each}')).toEqual([]);
-    expect(withHelper('{#snippet activeItem(rows)}<p title={rows[0].title}>x</p>{/snippet}{@render activeItem(items)}{#each items as item}<p>{item.title}</p>{/each}')).toContainEqual(expect.stringMatching(/bound again/));
-    expect(withHelper('<p>{activeItem(items)}</p>{#each items as item}<p>{item.title}</p>{/each}')).toEqual([expect.stringMatching(/“items” at line \d+ is used in a CallExpression/)]);
+    expect(
+      withHelper(
+        '{#snippet activeItem(rows)}<p title={rows[0].title}>x</p>{/snippet}{@render activeItem(items)}{#each items as item}<p>{item.title}</p>{/each}'
+      )
+    ).toContainEqual(expect.stringMatching(/bound again/));
+    expect(withHelper('<p>{activeItem(items)}</p>{#each items as item}<p>{item.title}</p>{/each}')).toEqual([
+      expect.stringMatching(/“items” at line \d+ is used in a CallExpression/)
+    ]);
     // The runtime's link with no destination renders as the element `card` names: only a plain one.
-    expect(problems('{#each items as item}<SoLink link={item.link} card="style">{item.title}</SoLink>{/each}')).toEqual([expect.stringMatching(/words of <SoLink>/)]);
+    expect(problems('{#each items as item}<SoLink link={item.link} card="style">{item.title}</SoLink>{/each}')).toEqual([
+      expect.stringMatching(/words of <SoLink>/)
+    ]);
   });
 
   it('follows words handed to a snippet of the section’s own that only lays them out, and nothing else a snippet does (#3184)', () => {
     const clock = 'const R = /(?<![\\d:])(\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2})(?![\\d:])/u;';
-    const prose = '{#snippet prose(copy)}{#if R.test(copy)}{#each String(copy).split(R) as part, i (i)}{#if i % 2}<bdo dir="ltr">{part}</bdo>{:else}{part}{/if}{/each}{:else}{copy}{/if}{/snippet}';
+    const prose =
+      '{#snippet prose(copy)}{#if R.test(copy)}{#each String(copy).split(R) as part, i (i)}{#if i % 2}<bdo dir="ltr">{part}</bdo>{:else}{part}{/if}{/each}{:else}{copy}{/if}{/snippet}';
     expect(check(`${prose}<p>{@render prose(heading)}</p>`, 'heading', clock)).toEqual({ uses: ['text'], problems: [] });
-    expect(check('{#snippet plain(copy)}{copy}{/snippet}{#if has(heading)}<h2>{@render plain(heading)}</h2>{/if}')).toEqual({ uses: ['presence', 'text'], problems: [] });
+    expect(check('{#snippet plain(copy)}{copy}{/snippet}{#if has(heading)}<h2>{@render plain(heading)}</h2>{/if}')).toEqual({
+      uses: ['presence', 'text'],
+      problems: []
+    });
     // A snippet that never shows what it is given shows other words: it is not shown at all.
     expect(check('{#snippet fixed(copy)}Email us{/snippet}<p>{@render fixed(heading)}</p>')).toEqual({ uses: [], problems: [] });
 
     // Where it is rendered is read as any words are.
-    expect(problems(`${prose}<button>{@render prose(heading)}</button>`, 'heading', clock)).toEqual([expect.stringMatching(/words of <button>/)]);
-    expect(problems(`${prose}<p id="x">{@render prose(heading)}</p>`, 'heading', clock)).toEqual([expect.stringMatching(/inside <p>, which has an ID/)]);
+    expect(problems(`${prose}<button>{@render prose(heading)}</button>`, 'heading', clock)).toEqual([
+      expect.stringMatching(/words of <button>/)
+    ]);
+    expect(problems(`${prose}<p id="x">{@render prose(heading)}</p>`, 'heading', clock)).toEqual([
+      expect.stringMatching(/inside <p>, which has an ID/)
+    ]);
     // Anything else the snippet does with it.
     expect(problems('{#snippet tip(copy)}<span title={copy}>{copy}</span>{/snippet}<p>{@render tip(heading)}</p>')).toEqual([
       expect.stringMatching(/used in a ExpressionTag inside a Attribute in tip\(\)/),
       expect.stringMatching(/shown inside <span> in tip\(\)/)
     ]);
-    expect(problems('{#snippet loud(copy)}{copy.toUpperCase()}{/snippet}<p>{@render loud(heading)}</p>')).toEqual([expect.stringMatching(/used in a MemberExpression inside a CallExpression in loud\(\)/)]);
-    expect(problems('{#snippet again(copy)}{#each [1] as copy}{copy}{/each}{/snippet}<p>{@render again(heading)}</p>')).toEqual([expect.stringMatching(/binds “copy” again/)]);
+    expect(problems('{#snippet loud(copy)}{copy.toUpperCase()}{/snippet}<p>{@render loud(heading)}</p>')).toEqual([
+      expect.stringMatching(/used in a MemberExpression inside a CallExpression in loud\(\)/)
+    ]);
+    expect(problems('{#snippet again(copy)}{#each [1] as copy}{copy}{/each}{/snippet}<p>{@render again(heading)}</p>')).toEqual([
+      expect.stringMatching(/binds “copy” again/)
+    ]);
     // A split that drops what it matches, at a pattern the script may change, or pieces shown as more than words.
-    expect(problems(`${prose}<p>{@render prose(heading)}</p>`, 'heading', 'const R = /\\d+:\\d+/;')).toEqual([expect.stringMatching(/used in a CallExpression inside a MemberExpression in prose\(\)/)]);
-    expect(problems(`${prose}<p>{@render prose(heading)}</p>`, 'heading', 'let R = /(\\d+:\\d+)/;')).toContainEqual(expect.stringMatching(/used in a CallExpression inside a IfBlock in prose\(\)/));
-    expect(problems(`${prose.replace('<bdo dir="ltr">', '<b class="x">').replace('</bdo>', '</b>')}<p>{@render prose(heading)}</p>`, 'heading', clock)).toEqual([expect.stringMatching(/split into pieces shown other than as words/)]);
+    expect(problems(`${prose}<p>{@render prose(heading)}</p>`, 'heading', 'const R = /\\d+:\\d+/;')).toEqual([
+      expect.stringMatching(/used in a CallExpression inside a MemberExpression in prose\(\)/)
+    ]);
+    expect(problems(`${prose}<p>{@render prose(heading)}</p>`, 'heading', 'let R = /(\\d+:\\d+)/;')).toContainEqual(
+      expect.stringMatching(/used in a CallExpression inside a IfBlock in prose\(\)/)
+    );
+    expect(
+      problems(
+        `${prose.replace('<bdo dir="ltr">', '<b class="x">').replace('</bdo>', '</b>')}<p>{@render prose(heading)}</p>`,
+        'heading',
+        clock
+      )
+    ).toEqual([expect.stringMatching(/split into pieces shown other than as words/)]);
     // A snippet that is not the only thing of its name, or is handed the words in some other shape, is not followed.
-    expect(problems(`${prose}<p>{@render prose(heading)}</p>`, 'heading', `${clock}\nconst prose = 1;`)).toContainEqual(expect.stringMatching(/used in a CallExpression inside a RenderTag/));
-    expect(problems(`${prose}<p>{@render prose(heading.trim())}</p>`, 'heading', clock)).toEqual([expect.stringMatching(/MemberExpression/)]);
+    expect(problems(`${prose}<p>{@render prose(heading)}</p>`, 'heading', `${clock}\nconst prose = 1;`)).toContainEqual(
+      expect.stringMatching(/used in a CallExpression inside a RenderTag/)
+    );
+    expect(problems(`${prose}<p>{@render prose(heading.trim())}</p>`, 'heading', clock)).toEqual([
+      expect.stringMatching(/MemberExpression/)
+    ]);
 
     // A list's field, shown in its row through the same snippet.
-    const list: Record<string, PropSchema> = { ...properties, items: { type: 'list', label: 'Cards', itemLabel: 'Card', default: [], fields: { text: { type: 'string', label: 'Text', default: '' } } } };
+    const list: Record<string, PropSchema> = {
+      ...properties,
+      items: {
+        type: 'list',
+        label: 'Cards',
+        itemLabel: 'Card',
+        default: [],
+        fields: { text: { type: 'string', label: 'Text', default: '' } }
+      }
+    };
     const rows = (markup: string) => copyUses(sample(markup, clock).replace('body = [],', 'body = [], items = [],'), 'items', list, 'text');
-    expect(rows(`${prose}{#each items as item (item.id)}<p>{@render prose(item.text)}</p>{/each}`)).toEqual({ uses: ['text'], problems: [] });
-    expect(rows(`${prose}{#each items as item (item.id)}<a href="/x">{@render prose(item.text)}</a>{/each}`).problems).toEqual([expect.stringMatching(/“items.text” at line \d+ is the words of <a>/)]);
+    expect(rows(`${prose}{#each items as item (item.id)}<p>{@render prose(item.text)}</p>{/each}`)).toEqual({
+      uses: ['text'],
+      problems: []
+    });
+    expect(rows(`${prose}{#each items as item (item.id)}<a href="/x">{@render prose(item.text)}</a>{/each}`).problems).toEqual([
+      expect.stringMatching(/“items.text” at line \d+ is the words of <a>/)
+    ]);
   });
 
   it('splits words only where every character of them is kept', () => {
-    for (const keeps of ['(?<![\\p{N}:])(\\p{Nd}{1,2}:\\p{Nd}{2}[ \\t]*[–—-][ \\t]*\\p{Nd}{1,2}:\\p{Nd}{2})(?![\\p{N}:])', '(?=\\.)', '(a|b)', '(?<x>[,;])']) expect(keepsEveryCharacter(keeps), keeps).toBe(true);
-    for (const drops of [',', '\\.', '[,]', '(a)b', '(a)(b)', '((a))', '(a)+', '(?:a)', '(a)|b', '(?=(a))']) expect(keepsEveryCharacter(drops), drops).toBe(false);
+    for (const keeps of [
+      '(?<![\\p{N}:])(\\p{Nd}{1,2}:\\p{Nd}{2}[ \\t]*[–—-][ \\t]*\\p{Nd}{1,2}:\\p{Nd}{2})(?![\\p{N}:])',
+      '(?=\\.)',
+      '(a|b)',
+      '(?<x>[,;])'
+    ])
+      expect(keepsEveryCharacter(keeps), keeps).toBe(true);
+    for (const drops of [',', '\\.', '[,]', '(a)b', '(a)(b)', '((a))', '(a)+', '(?:a)', '(a)|b', '(?=(a))'])
+      expect(keepsEveryCharacter(drops), drops).toBe(false);
   });
 
   it('cannot follow a property taken under another name, not taken at all, or taken twice', () => {
@@ -438,7 +672,9 @@ function notOnce(def: ComponentDefinition, slot: string): string[] {
   if (!def.slots || !Object.hasOwn(def.slots, slot)) return [`${def.componentId} declares no ${slot} slot.`];
   const name = `slot_${slot}`;
   const all = [...nodes(parse(def.source, { modern: true }))];
-  const props = all.filter(({ node }) => node.type === 'CallExpression' && (node.callee as Ast).type === 'Identifier' && (node.callee as Ast).name === '$props');
+  const props = all.filter(
+    ({ node }) => node.type === 'CallExpression' && (node.callee as Ast).type === 'Identifier' && (node.callee as Ast).name === '$props'
+  );
   if (props.length !== 1) return [`${def.componentId} calls $props() ${props.length} times.`];
   const pattern = props[0].above.at(-1)?.type === 'VariableDeclarator' ? (props[0].above.at(-1)!.id as Ast) : undefined;
   if (pattern?.type !== 'ObjectPattern') return [`${def.componentId} does not destructure $props().`];
@@ -456,14 +692,19 @@ function notOnce(def: ComponentDefinition, slot: string): string[] {
   const tag = above.findLastIndex((a) => a.type === 'RenderTag');
   if (tag < 0) return [`${def.componentId} uses ${name} other than to render it.`];
   const call = above.slice(tag + 1).find((a) => a.type === 'CallExpression');
-  if (!call || (call.arguments as unknown[]).length || (call.callee as Ast) !== elsewhere[0].node) return [`${def.componentId} renders ${name} other than as ${name}?.().`];
+  if (!call || (call.arguments as unknown[]).length || (call.callee as Ast) !== elsewhere[0].node)
+    return [`${def.componentId} renders ${name} other than as ${name}?.().`];
   // A template's content is never shown.
-  const around = above.slice(0, tag).filter((a) => a.type !== 'Root' && a.type !== 'Fragment' && (a.type !== 'RegularElement' || a.name === 'template'));
+  const around = above
+    .slice(0, tag)
+    .filter((a) => a.type !== 'Root' && a.type !== 'Fragment' && (a.type !== 'RegularElement' || a.name === 'template'));
   return around.length ? [`${def.componentId} renders ${name} inside ${around.map((a) => a.type).join(', ')}.`] : [];
 }
 
 describe('the slots of Foundation’s layouts that show once (#1781)', () => {
-  const cases = PACKS.flatMap((id) => Object.entries(SHIPPED_ONCE_SLOTS).flatMap(([componentId, slots]) => slots.map((slot) => ({ id, componentId, slot }))));
+  const cases = PACKS.flatMap((id) =>
+    Object.entries(SHIPPED_ONCE_SLOTS).flatMap(([componentId, slots]) => slots.map((slot) => ({ id, componentId, slot })))
+  );
 
   it.each(cases)('$id’s $componentId shows its $slot slot once', ({ id, componentId, slot }) => {
     const def = pack(id).components.find((c) => c.componentId === componentId);
@@ -486,7 +727,8 @@ describe('the slots of Foundation’s layouts that show once (#1781)', () => {
     expect(as(`<template>${outlet}</template>`)).not.toEqual([]);
     expect(as('')).not.toEqual([]);
     // Taken again under another name, from the script or from $props() itself, and shown under it.
-    const script = (find: string, put: string) => notOnce({ ...def, source: def.source!.replace(find, put).replace(outlet, `${outlet}{@render again?.()}`) }, 'content');
+    const script = (find: string, put: string) =>
+      notOnce({ ...def, source: def.source!.replace(find, put).replace(outlet, `${outlet}{@render again?.()}`) }, 'content');
     expect(script('</script>', 'const again = $derived(slot_content);\n</script>')).not.toEqual([]);
     expect(script('slot_content = undefined,', "slot_content = undefined,\n\t\t'slot_content': again,")).not.toEqual([]);
     expect(notOnce(def, 'content')).toEqual([]);
@@ -499,7 +741,12 @@ describe('the slots of Foundation’s layouts that show once (#1781)', () => {
   it('counts none for a layout changed from what the app ships, or a section that is not a listed layout', () => {
     const section = pack('foundation').components.find((c) => c.componentId === 'layout.section')!;
     expect(shippedOnceSlots(section)).toEqual(['content']);
-    expect(shippedOnceSlots({ ...section, source: section.source!.replace('{@render slot_content?.()}', '{@render slot_content?.()}{@render slot_content?.()}') })).toEqual([]);
+    expect(
+      shippedOnceSlots({
+        ...section,
+        source: section.source!.replace('{@render slot_content?.()}', '{@render slot_content?.()}{@render slot_content?.()}')
+      })
+    ).toEqual([]);
     expect(shippedOnceSlots({ ...section, owner: 'project' })).toEqual([]);
     expect(shippedOnceSlots({ ...section, name: 'Band (mine)' })).toEqual([]);
     expect(shippedOnceSlots({ ...section, slots: { ...section.slots, aside: { label: 'Aside' } } })).toEqual([]);
@@ -522,7 +769,9 @@ describe('a section as a publication carries it', () => {
         expect(clean, `${pack.id} ${def.componentId}`).not.toContain('so_text');
         expect(() => compile(clean, { generate: 'server', runes: true }), `${pack.id} ${def.componentId}`).not.toThrow();
         expect(bundledRendering({ ...def, source: clean }), `${pack.id} ${def.componentId}`).toBe(def);
-        expect(rendersAsShipped({ ...def, source: clean }), `${pack.id} ${def.componentId}`).toBe(['foundation', 'foundation-alt'].includes(pack.id));
+        expect(rendersAsShipped({ ...def, source: clean }), `${pack.id} ${def.componentId}`).toBe(
+          ['foundation', 'foundation-alt'].includes(pack.id)
+        );
         checked++;
       }
     }
@@ -537,7 +786,13 @@ describe('a section as a publication carries it', () => {
     expect(bundledRendering({ ...bento, source: clean.replace('{featured?.title}', '{featured?.description}') })).toBeUndefined();
     expect(bundledRendering({ ...bento, source: clean, name: 'Bento (mine)' })).toBeUndefined();
     expect(rendersAsShipped({ ...bento, source: clean, name: 'Bento (mine)' })).toBe(false);
-    expect(rendersAsShipped({ ...bento, source: clean, properties: { ...bento.properties, heading: { ...bento.properties.heading, default: 'Mine' } as PropSchema } })).toBe(false);
+    expect(
+      rendersAsShipped({
+        ...bento,
+        source: clean,
+        properties: { ...bento.properties, heading: { ...bento.properties.heading, default: 'Mine' } as PropSchema }
+      })
+    ).toBe(false);
   });
 
   it('carries another bundled theme’s declared paint, but frames its pictures only as its own code draws them (#3809)', () => {

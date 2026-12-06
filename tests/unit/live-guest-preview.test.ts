@@ -45,7 +45,13 @@ beforeAll(async () => {
       res.writeHead(302, { location: 'https://example.com/' });
       return res.end();
     }
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'site=1', 'cache-control': 'private, no-cache', etag: '"abc"', 'x-powered-by': 'Vite' });
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'set-cookie': 'site=1',
+      'cache-control': 'private, no-cache',
+      etag: '"abc"',
+      'x-powered-by': 'Vite'
+    });
     res.end(req.method === 'HEAD' ? undefined : `<!doctype html><title>${req.url}</title>`);
   });
   await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
@@ -61,16 +67,28 @@ afterEach(async () => {
 });
 
 /** Ask the loopback server as Chromium would: by its own address, with whatever headers are given. */
-function ask(url: string, opts: { method?: string; headers?: Record<string, string>; path?: string } = {}): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> {
+function ask(
+  url: string,
+  opts: { method?: string; headers?: Record<string, string>; path?: string } = {}
+): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> {
   const u = new URL(url);
   return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: '127.0.0.1', port: Number(u.port), method: opts.method ?? 'GET', path: opts.path ?? '/', headers: { host: u.host, ...opts.headers } }, (res) => {
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (c) => (body += c));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
-      res.on('error', reject);
-    });
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port: Number(u.port),
+        method: opts.method ?? 'GET',
+        path: opts.path ?? '/',
+        headers: { host: u.host, ...opts.headers }
+      },
+      (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => (body += c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+        res.on('error', reject);
+      }
+    );
     req.on('error', reject);
     req.end();
   });
@@ -110,7 +128,10 @@ describe('redeeming a preview ticket', () => {
 describe('the loopback preview', () => {
   it('serves the room’s preview to the editor with the preview cookie, passing on only what the tunnel passes', async () => {
     const { url, secret } = await served();
-    const res = await ask(url, { path: '/about/?tab=1', headers: { ...secret, accept: 'text/html', cookie: 'mine=1', 'x-other': 'no', 'sec-fetch-dest': 'iframe' } });
+    const res = await ask(url, {
+      path: '/about/?tab=1',
+      headers: { ...secret, accept: 'text/html', cookie: 'mine=1', 'x-other': 'no', 'sec-fetch-dest': 'iframe' }
+    });
     expect(res.status).toBe(200);
     expect(res.body).toBe('<!doctype html><title>/about/?tab=1</title>');
     const asked = seen[0].headers;
@@ -169,7 +190,12 @@ describe('the loopback preview', () => {
     const { server, url, secret } = await served();
     const upgraded = await new Promise<string>((resolve) => {
       const u = new URL(url);
-      const req = httpRequest({ host: '127.0.0.1', port: Number(u.port), path: '/', headers: { ...secret, host: u.host, connection: 'Upgrade', upgrade: 'websocket' } });
+      const req = httpRequest({
+        host: '127.0.0.1',
+        port: Number(u.port),
+        path: '/',
+        headers: { ...secret, host: u.host, connection: 'Upgrade', upgrade: 'websocket' }
+      });
       req.on('upgrade', () => resolve('upgraded'));
       req.on('response', () => resolve('response'));
       req.on('error', () => resolve('refused'));

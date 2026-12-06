@@ -11,10 +11,36 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
-import { CLOUDFLARE_PASSWORD_COST, hashSitePassword, isSitePassword, LOCK_PAGE_CLASS, passwordDeliveryStop, passwordHostNote, holdingStatus, sitePassword, visibilityNoindex, type SitePassword, passwordLeftToHost, passwordPublishStop, HOST_PASSWORD_EXPORT_NOTE } from '@shared/site-visibility';
+import {
+  CLOUDFLARE_PASSWORD_COST,
+  hashSitePassword,
+  isSitePassword,
+  LOCK_PAGE_CLASS,
+  passwordDeliveryStop,
+  passwordHostNote,
+  holdingStatus,
+  sitePassword,
+  visibilityNoindex,
+  type SitePassword,
+  passwordLeftToHost,
+  passwordPublishStop,
+  HOST_PASSWORD_EXPORT_NOTE
+} from '@shared/site-visibility';
 import { siteNoindex } from '@shared/seo';
 import { NODE_SITE_MODULE } from '../../src/main/maintenance';
-import { firstScriptFile, isLockHtml, lockAnswerProblem, lockPageHtml, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, sessionValue, unlockedAddress, UNLOCK_PATH } from '../../src/main/password-gate';
+import {
+  firstScriptFile,
+  isLockHtml,
+  lockAnswerProblem,
+  lockPageHtml,
+  PASSWORD_CONFIG_FILE,
+  PasswordBuildError,
+  protectNodeServer,
+  SESSION_COOKIE,
+  sessionValue,
+  unlockedAddress,
+  UNLOCK_PATH
+} from '../../src/main/password-gate';
 import { serveBuilt } from '../../src/runtime/serve-built';
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
 
@@ -78,7 +104,10 @@ const NOT_FOUND = `<!doctype html>
 /** The site's files under /shop: the theme's stylesheet and the font it loads, scripts, a brochure, the logo. */
 function siteFiles(root: string) {
   // The shared stylesheet also names a private page's section background, which must stay behind the password.
-  put(join(root, '_app/immutable/assets/0.abc.css'), '@font-face{src:url(./inter.abc.woff2)} .so-container{width:100%} .s-private{background:url(/shop/uploads/private-plan.jpg)}');
+  put(
+    join(root, '_app/immutable/assets/0.abc.css'),
+    '@font-face{src:url(./inter.abc.woff2)} .so-container{width:100%} .s-private{background:url(/shop/uploads/private-plan.jpg)}'
+  );
   put(join(root, 'uploads/private-plan.jpg'), 'jpg');
   put(join(root, 'theme.css'), 'body{color:black}');
   put(join(root, '_app/immutable/assets/inter.abc.woff2'), 'font');
@@ -93,7 +122,15 @@ function siteFiles(root: string) {
 /** A project state the lock page is drawn from: the site's name, the lock page's text and its logo. */
 const state = (site: Record<string, unknown> = {}): ProjectState =>
   ({
-    site: { name: 'Shop', language: 'fr', pageOrder: [], identity: { logo: 'logo' }, shell: { header: { rootIds: [], nodes: {} }, footer: { rootIds: [], nodes: {} } }, visibility: 'password', ...site },
+    site: {
+      name: 'Shop',
+      language: 'fr',
+      pageOrder: [],
+      identity: { logo: 'logo' },
+      shell: { header: { rootIds: [], nodes: {} }, footer: { rootIds: [], nodes: {} } },
+      visibility: 'password',
+      ...site
+    },
     pages: {},
     components: {},
     collections: {},
@@ -113,14 +150,22 @@ function nodeBuild() {
 }
 
 async function serve(out: string, entry: 'handler.js' | 'index.js') {
-  const { url, server } = await serveBuilt(out, (file) => import(pathToFileURL(join(dirname(file), entry)).href + `?${Math.random()}`) as Promise<{ handler?: unknown }>);
+  const { url, server } = await serveBuilt(
+    out,
+    (file) => import(pathToFileURL(join(dirname(file), entry)).href + `?${Math.random()}`) as Promise<{ handler?: unknown }>
+  );
   servers.push(server);
   return url;
 }
 
 const cookieOf = (res: Response) => res.headers.get('set-cookie')?.split(';')[0] ?? '';
 const unlock = (at: string, password: string, next = '/shop/about/', cookie?: string) =>
-  fetch(`${at}/shop${UNLOCK_PATH}`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) }, body: new URLSearchParams({ next, password }).toString() });
+  fetch(`${at}/shop${UNLOCK_PATH}`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) },
+    body: new URLSearchParams({ next, password }).toString()
+  });
 
 describe('the lock page', () => {
   it('is drawn in the site’s own styles from the built not-found page, with nothing else of it', async () => {
@@ -130,7 +175,9 @@ describe('the lock page', () => {
     expect(html).toContain('<html lang="fr" dir="ltr">');
     // Its stylesheets, font and icon, written again from their own attributes.
     expect(html).toContain('<link rel="stylesheet" href="/shop/_app/immutable/assets/0.abc.css">');
-    expect(html).toContain('<link rel="preload" href="/shop/_app/immutable/assets/inter.abc.woff2" as="font" type="font/woff2" crossorigin>');
+    expect(html).toContain(
+      '<link rel="preload" href="/shop/_app/immutable/assets/inter.abc.woff2" as="font" type="font/woff2" crossorigin>'
+    );
     expect(html).toContain('<link rel="icon" href="/shop/favicon.svg" type="image/svg+xml">');
     // One relation each, from the root; nothing written inside a script or a template is taken for a tag.
     expect(html).toContain('<link rel="stylesheet" href="/shop/theme.css">');
@@ -165,7 +212,23 @@ describe('a Node.js server that is Password protected', () => {
     for (const entry of ['index.js', 'handler.js'] as const) {
       const at = await serve(out, entry);
       // Without a session: every address, however it is spelled, any method, the lock page.
-      for (const path of ['/shop/', '/shop', '/shop/about/', '/shop/about', '/shop/%61bout/', '/shop/about/../about/', '/shop/404.html', '/shop/nowhere/', '/shop/files/brochure.pdf', '/shop/_app/immutable/entry/start.abc.js', '/shop/_app/immutable/nodes/3.abc.js', '/shop/uploads/private-plan.jpg', '/shop/robots.txt', '/shop/api/echo', '/elsewhere']) {
+      for (const path of [
+        '/shop/',
+        '/shop',
+        '/shop/about/',
+        '/shop/about',
+        '/shop/%61bout/',
+        '/shop/about/../about/',
+        '/shop/404.html',
+        '/shop/nowhere/',
+        '/shop/files/brochure.pdf',
+        '/shop/_app/immutable/entry/start.abc.js',
+        '/shop/_app/immutable/nodes/3.abc.js',
+        '/shop/uploads/private-plan.jpg',
+        '/shop/robots.txt',
+        '/shop/api/echo',
+        '/elsewhere'
+      ]) {
         const res = await fetch(at + path, { redirect: 'manual' });
         expect([path, res.status]).toEqual([path, 401]);
         expect(await lockAnswerProblem(res, () => res.text())).toBeNull();
@@ -176,7 +239,14 @@ describe('a Node.js server that is Password protected', () => {
       expect(head.status).toBe(401);
       expect(await head.text()).toBe('');
       // The lock page's own files only answer: its stylesheet, its font, the logo and the icon.
-      for (const file of ['_app/immutable/assets/0.abc.css', '_app/immutable/assets/inter.abc.woff2', 'theme.css', 'uploads/logo.png', 'favicon.svg']) expect([file, (await fetch(`${at}/shop/${file}`)).status]).toEqual([file, 200]);
+      for (const file of [
+        '_app/immutable/assets/0.abc.css',
+        '_app/immutable/assets/inter.abc.woff2',
+        'theme.css',
+        'uploads/logo.png',
+        'favicon.svg'
+      ])
+        expect([file, (await fetch(`${at}/shop/${file}`)).status]).toEqual([file, 200]);
       // The site's own server code never answered a visitor without the password.
       expect((globalThis as Globals).__siteServerAnswered ?? []).toEqual([]);
 
@@ -190,7 +260,9 @@ describe('a Node.js server that is Password protected', () => {
       const right = await unlock(at, PASSWORD);
       expect(right.status).toBe(303);
       expect(right.headers.get('location')).toBe('/shop/about/');
-      expect(right.headers.get('set-cookie')).toMatch(new RegExp(`^${SESSION_COOKIE}=v1\\.\\d+\\.[\\w-]{43}; Path=/shop; Max-Age=\\d+; HttpOnly; SameSite=Lax$`));
+      expect(right.headers.get('set-cookie')).toMatch(
+        new RegExp(`^${SESSION_COOKIE}=v1\\.\\d+\\.[\\w-]{43}; Path=/shop; Max-Age=\\d+; HttpOnly; SameSite=Lax$`)
+      );
       const cookie = cookieOf(right);
 
       // With the session: pages, files and endpoints as adapter-node sends them, none kept by a shared cache.
@@ -210,10 +282,18 @@ describe('a Node.js server that is Password protected', () => {
       expect([part.status, part.headers.get('content-range'), await part.text()]).toEqual([206, 'bytes 0-4/300', 'pdfpd']);
       expect((await fetch(`${at}/shop/files/brochure.pdf`, { method: 'POST', headers: { cookie } })).status).toBe(405);
       // An endpoint gets its request whole, and what it answers is kept private.
-      const echoed = await fetch(`${at}/shop/api/echo`, { method: 'POST', headers: { cookie, 'content-type': 'text/plain' }, body: 'hello' });
+      const echoed = await fetch(`${at}/shop/api/echo`, {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'text/plain' },
+        body: 'hello'
+      });
       expect(await echoed.json()).toEqual({ method: 'POST', body: 'hello' });
       expect(echoed.headers.get('cache-control')).toBe('private, no-store');
-      expect([echoed.headers.get('cdn-cache-control'), echoed.headers.get('surrogate-control'), echoed.headers.get('edge-control')]).toEqual([null, null, null]);
+      expect([
+        echoed.headers.get('cdn-cache-control'),
+        echoed.headers.get('surrogate-control'),
+        echoed.headers.get('edge-control')
+      ]).toEqual([null, null, null]);
       expect((await fetch(`${at}/shop/nowhere/`, { headers: { cookie } })).status).toBe(404);
 
       // The password is only ever taken at its own address, never passed on, whether or not a session is sent with it.
@@ -221,20 +301,40 @@ describe('a Node.js server that is Password protected', () => {
       expect(again.status).toBe(303);
       expect((globalThis as Globals).__siteServerAnswered!.some((a) => a.includes('unlock'))).toBe(false);
       // It leads back only within the site.
-      for (const next of ['//evil.example/', 'https://evil.example/', '/elsewhere/', '/shop/../elsewhere/', `/shop${UNLOCK_PATH}`, 'about/']) expect([next, (await unlock(at, PASSWORD, next)).headers.get('location')]).toEqual([next, '/shop/']);
+      for (const next of [
+        '//evil.example/',
+        'https://evil.example/',
+        '/elsewhere/',
+        '/shop/../elsewhere/',
+        `/shop${UNLOCK_PATH}`,
+        'about/'
+      ])
+        expect([next, (await unlock(at, PASSWORD, next)).headers.get('location')]).toEqual([next, '/shop/']);
       expect((await unlock(at, PASSWORD, '/shop/about/?q=1')).headers.get('location')).toBe('/shop/about/?q=1');
       // The address asked for goes back into the form as it is, whatever it holds.
       expect(await (await fetch(`${at}/shop/x$'y/?a=$&`)).text()).toContain(`name="next" value="/shop/x$'y/?a=$&amp;"`);
       // Another site's session under the root, sent beside this one, takes nothing from it.
-      expect((await fetch(`${at}/shop/`, { headers: { cookie: `${cookie}; ${SESSION_COOKIE}=v1.9999999999.${'A'.repeat(43)}` } })).status).toBe(200);
-      expect((await fetch(`${at}/shop/`, { headers: { cookie: `${SESSION_COOKIE}=v1.9999999999.${'A'.repeat(43)}; ${cookie}` } })).status).toBe(200);
+      expect(
+        (await fetch(`${at}/shop/`, { headers: { cookie: `${cookie}; ${SESSION_COOKIE}=v1.9999999999.${'A'.repeat(43)}` } })).status
+      ).toBe(200);
+      expect(
+        (await fetch(`${at}/shop/`, { headers: { cookie: `${SESSION_COOKIE}=v1.9999999999.${'A'.repeat(43)}; ${cookie}` } })).status
+      ).toBe(200);
 
       // A session made by the export from the key opens the site; one tampered with, expired, or for another base doesn't.
       const now = Math.floor(Date.now() / 1000);
-      expect((await fetch(`${at}/shop/`, { headers: { cookie: `${SESSION_COOKIE}=${sessionValue(key, '/shop', now + 60)}` } })).status).toBe(200);
+      expect(
+        (await fetch(`${at}/shop/`, { headers: { cookie: `${SESSION_COOKIE}=${sessionValue(key, '/shop', now + 60)}` } })).status
+      ).toBe(200);
       const mac = cookie.split('=')[1].split('.')[2];
       const tampered = `${cookie.split('=')[1].slice(0, -mac.length)}${mac[0] === 'A' ? 'B' : 'A'}${mac.slice(1)}`;
-      for (const value of [sessionValue(key, '/shop', now - 1), sessionValue(key, '', now + 60), sessionValue(Buffer.alloc(32, 1).toString('base64url'), '/shop', now + 60), tampered, 'v1.9999999999.x'])
+      for (const value of [
+        sessionValue(key, '/shop', now - 1),
+        sessionValue(key, '', now + 60),
+        sessionValue(Buffer.alloc(32, 1).toString('base64url'), '/shop', now + 60),
+        tampered,
+        'v1.9999999999.x'
+      ])
         expect([value, (await fetch(`${at}/shop/`, { headers: { cookie: `${SESSION_COOKIE}=${value}` } })).status]).toEqual([value, 401]);
       delete (globalThis as Globals).__siteServerAnswered;
     }
@@ -244,7 +344,13 @@ describe('a Node.js server that is Password protected', () => {
 
   it('keeps everyone out when its password settings are missing or unreadable', async () => {
     // Missing, not JSON, wrong sizes, and one that keeps the very key bytes in a shape not as written.
-    const malformed = [null, '{ not json', JSON.stringify({ version: 1, algorithm: 'PBKDF2-SHA256', iterations: 100000, salt: 'x', hash: 'y', key: 'z' }), 'array-key', 'extra-field'];
+    const malformed = [
+      null,
+      '{ not json',
+      JSON.stringify({ version: 1, algorithm: 'PBKDF2-SHA256', iterations: 100000, salt: 'x', hash: 'y', key: 'z' }),
+      'array-key',
+      'extra-field'
+    ];
     for (const settings of malformed) {
       const out = nodeBuild();
       const { key } = await protectNodeServer(out, '/shop', state(), await record());
@@ -256,7 +362,13 @@ describe('a Node.js server that is Password protected', () => {
       const at = await serve(out, 'handler.js');
       expect((await fetch(`${at}/shop/`)).status).toBe(401);
       expect((await unlock(at, PASSWORD)).status).toBe(401);
-      expect((await fetch(`${at}/shop/`, { headers: { cookie: `${SESSION_COOKIE}=${sessionValue(key, '/shop', Math.floor(Date.now() / 1000) + 60)}` } })).status).toBe(401);
+      expect(
+        (
+          await fetch(`${at}/shop/`, {
+            headers: { cookie: `${SESSION_COOKIE}=${sessionValue(key, '/shop', Math.floor(Date.now() / 1000) + 60)}` }
+          })
+        ).status
+      ).toBe(401);
     }
   });
 
@@ -286,20 +398,44 @@ describe('a Node.js server that is Password protected', () => {
     put(join(out, 'package.json'), '{"type":"module"}');
     await protectNodeServer(out, '', state(), await record());
     const at = await serve(out, 'handler.js');
-    const go = (next: string) => fetch(`${at}${UNLOCK_PATH}`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ next, password: PASSWORD }).toString() });
-    for (const next of ['/a/..//example.org/', '//example.org/', '/\\example.org/']) expect([next, (await go(next)).headers.get('location')]).toEqual([next, '/']);
+    const go = (next: string) =>
+      fetch(`${at}${UNLOCK_PATH}`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ next, password: PASSWORD }).toString()
+      });
+    for (const next of ['/a/..//example.org/', '//example.org/', '/\\example.org/'])
+      expect([next, (await go(next)).headers.get('location')]).toEqual([next, '/']);
     expect((await go('/about/')).headers.get('set-cookie')).toContain('Path=/;');
     // A form too long to be one is answered, not cut off.
-    const long = await fetch(`${at}${UNLOCK_PATH}`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `password=${'x'.repeat(20_000)}` });
+    const long = await fetch(`${at}${UNLOCK_PATH}`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `password=${'x'.repeat(20_000)}`
+    });
     expect(long.status).toBe(401);
     // Nor is another kind of body read as one.
-    expect((await fetch(`${at}${UNLOCK_PATH}`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded-extra' }, body: `password=${PASSWORD}` })).status).toBe(401);
+    expect(
+      (
+        await fetch(`${at}${UNLOCK_PATH}`, {
+          method: 'POST',
+          redirect: 'manual',
+          headers: { 'content-type': 'application/x-www-form-urlencoded-extra' },
+          body: `password=${PASSWORD}`
+        })
+      ).status
+    ).toBe(401);
   });
 
   it('is what the export’s own check finds, and a server without the check is not', async () => {
     const open = nodeBuild();
     const plain = await serve(open, 'handler.js');
-    expect(await unlockedAddress(`${plain}/shop`, ['/files/brochure.pdf'], undefined, fetch, true)).toEqual({ path: '/shop/', answer: 'HTTP 200' });
+    expect(await unlockedAddress(`${plain}/shop`, ['/files/brochure.pdf'], undefined, fetch, true)).toEqual({
+      path: '/shop/',
+      answer: 'HTTP 200'
+    });
     const out = nodeBuild();
     await protectNodeServer(out, '/shop', state(), await record());
     const at = await serve(out, 'handler.js');
@@ -340,17 +476,29 @@ describe('the password as the project keeps it', () => {
     // Published straight to Cloudflare (Pages or a Worker); Vercel and Netlify are left to their own protection
     // (passwordPublishStop, below), and no other host checks one.
     expect(passwordDeliveryStop({ visibility: 'password', password }, 'host', 'cloudflare')).toBeNull();
-    expect(passwordDeliveryStop({ visibility: 'password' }, 'host', 'cloudflare')).toBe('Password protected is on, but no password is set, so nothing was published. Set one under Site visibility, then publish again.');
-    expect(passwordDeliveryStop({ visibility: 'password', password }, 'host', 'vercel')).toContain('can’t check a password on Vercel yet, so nothing was published. Publish to Cloudflare');
+    expect(passwordDeliveryStop({ visibility: 'password' }, 'host', 'cloudflare')).toBe(
+      'Password protected is on, but no password is set, so nothing was published. Set one under Site visibility, then publish again.'
+    );
+    expect(passwordDeliveryStop({ visibility: 'password', password }, 'host', 'vercel')).toContain(
+      'can’t check a password on Vercel yet, so nothing was published. Publish to Cloudflare'
+    );
     expect(passwordDeliveryStop({ visibility: 'password', password }, 'host', 'netlify')).toContain('on Netlify yet');
     expect(passwordDeliveryStop({ visibility: 'password', password }, 'host', 'web-server')).toContain('on Web server yet');
     expect(passwordDeliveryStop({ visibility: 'password', password }, 'git')).toContain('builds the site from its repository');
-    expect(passwordHostNote({ visibility: 'password' })).toContain('Published to Cloudflare Pages, or exported for Cloudflare Pages and uploaded there, the website asks for the password before it sends any page or file');
-    expect(passwordHostNote({ visibility: 'password' })).toContain('Anywhere else a static website is plain files that check no password: published to Vercel or Netlify, only the host’s own protection can check one');
+    expect(passwordHostNote({ visibility: 'password' })).toContain(
+      'Published to Cloudflare Pages, or exported for Cloudflare Pages and uploaded there, the website asks for the password before it sends any page or file'
+    );
+    expect(passwordHostNote({ visibility: 'password' })).toContain(
+      'Anywhere else a static website is plain files that check no password: published to Vercel or Netlify, only the host’s own protection can check one'
+    );
     expect(passwordHostNote({ visibility: 'password' })).toContain(CLOUDFLARE_PASSWORD_COST);
     expect(CLOUDFLARE_PASSWORD_COST).toContain('Cloudflare’s free 100,000 requests a day, shared with the account’s other Workers');
-    expect(passwordHostNote({ visibility: 'password' })).toContain('Publishing from SiteOrigin Builder sets the Pages project to Fail closed');
-    expect(passwordHostNote({ visibility: 'password', deployTarget: 'node' })).toContain('asks for the password before it sends any page, file or API endpoint');
+    expect(passwordHostNote({ visibility: 'password' })).toContain(
+      'Publishing from SiteOrigin Builder sets the Pages project to Fail closed'
+    );
+    expect(passwordHostNote({ visibility: 'password', deployTarget: 'node' })).toContain(
+      'asks for the password before it sends any page, file or API endpoint'
+    );
     expect(passwordHostNote({ visibility: 'password', deployTarget: 'node' })).toContain(CLOUDFLARE_PASSWORD_COST);
     expect(passwordHostNote({ deployTarget: 'node' })).toBeNull();
     expect(holdingStatus({ visibility: 'password' })).toBe('Password protected is on: visitors need the password to see the site.');
@@ -366,14 +514,23 @@ describe('the password as the project keeps it', () => {
     expect(passwordDeliveryStop({ visibility: 'password' }, 'git')).not.toBeNull();
     // Exported for Cloudflare Pages, it carries the check Pages runs instead, once a password is set (#2619).
     expect(passwordDeliveryStop({ visibility: 'password' }, 'static')).toContain('no password is set, so the site wasn’t exported');
-    for (const [provider, label] of [['vercel', 'Vercel'], ['netlify', 'Netlify']] as const) {
-      expect(passwordPublishStop({ visibility: 'password' }, provider, label, false)).toContain(`only ${label}’s own protection can check a password for this website, so nothing was published`);
+    for (const [provider, label] of [
+      ['vercel', 'Vercel'],
+      ['netlify', 'Netlify']
+    ] as const) {
+      expect(passwordPublishStop({ visibility: 'password' }, provider, label, false)).toContain(
+        `only ${label}’s own protection can check a password for this website, so nothing was published`
+      );
       expect(passwordPublishStop({ visibility: 'password' }, provider, label, true)).toBeNull();
       expect(passwordPublishStop({}, provider, label, false)).toBeNull();
     }
     // No confirmation opens a host with no protection of its own here; Cloudflare checks the site's own password (#2619).
-    expect(passwordPublishStop({ visibility: 'password' }, 'web-server', 'Web server', true)).toContain('can’t check a password on Web server yet');
-    expect(passwordPublishStop({ visibility: 'password' }, 'cloudflare', 'Cloudflare', true)).toContain('no password is set, so nothing was published');
+    expect(passwordPublishStop({ visibility: 'password' }, 'web-server', 'Web server', true)).toContain(
+      'can’t check a password on Web server yet'
+    );
+    expect(passwordPublishStop({ visibility: 'password' }, 'cloudflare', 'Cloudflare', true)).toContain(
+      'no password is set, so nothing was published'
+    );
   });
 
   it('hides the whole site from search engines by default, with the setting the other modes share', () => {

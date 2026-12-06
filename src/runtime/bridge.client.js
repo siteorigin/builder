@@ -119,7 +119,12 @@ style.textContent =
   ' [data-so-replay="lift"][data-appear-from="above"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-drop !important; }' +
   ' [data-so-replay="scale-subtle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-scale !important; }' +
   ' .so-img-frame > picture > [data-so-replay="settle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-settle !important; }' +
-  [1, 2, 3, 4, 5, 6].map((i) => ` [data-so-replay][data-so-replay-step="${i}"]:not(#so-editor) { animation-delay: calc(var(--so-appear-step, 90ms) * ${i}) !important; }`).join('') +
+  [1, 2, 3, 4, 5, 6]
+    .map(
+      (i) =>
+        ` [data-so-replay][data-so-replay-step="${i}"]:not(#so-editor) { animation-delay: calc(var(--so-appear-step, 90ms) * ${i}) !important; }`
+    )
+    .join('') +
   ' }' +
   // A component's dialog or drawer in Edit: hidden in its place until the author shows it with the button beside it,
   // then framed, so it reads as content visitors see over the page.
@@ -155,13 +160,22 @@ if (parentWin === window && previewAtStart) {
     }
     const masked = masks.size
       ? await Promise.race([
-          Promise.all([...masks].map((src) => new Promise((done) => Object.assign(new Image(), { onload: () => done(true), onerror: () => done(false), src })))).then((all) => all.every(Boolean)),
+          Promise.all(
+            [...masks].map(
+              (src) => new Promise((done) => Object.assign(new Image(), { onload: () => done(true), onerror: () => done(false), src }))
+            )
+          ).then((all) => all.every(Boolean)),
           new Promise((done) => setTimeout(() => done(false), 2000))
         ])
       : true;
     // A frame drawn with them, but never waited for past a moment: a hidden window may draw none.
-    if (masks.size) await Promise.race([new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))), new Promise((done) => setTimeout(done, 250))]);
-    const loaded = masked && [...document.images].every((i) => i.complete || !inView(i)) && (!document.fonts || document.fonts.status === 'loaded');
+    if (masks.size)
+      await Promise.race([
+        new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        new Promise((done) => setTimeout(done, 250))
+      ]);
+    const loaded =
+      masked && [...document.images].every((i) => i.complete || !inView(i)) && (!document.fonts || document.fonts.status === 'loaded');
     return { ...previewState(), ink: inkBounds(), loaded };
   };
 }

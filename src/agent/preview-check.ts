@@ -1,5 +1,13 @@
 import type { ChatCheck } from '@shared/api';
-import { linkedGroup, pageDirection, pageLanguage, siteDirection, siteLanguage, translationMembers, translationPeers } from '@shared/languages';
+import {
+  linkedGroup,
+  pageDirection,
+  pageLanguage,
+  siteDirection,
+  siteLanguage,
+  translationMembers,
+  translationPeers
+} from '@shared/languages';
 import { pageShowing, pagesShowing as partPages, showsPart, type ShellPart } from '@shared/page-shell';
 import { codeImports } from '@engine/code-imports';
 import { shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
@@ -199,7 +207,20 @@ const LOOK: Record<OperationType, Look> = {
 };
 
 /** page.update fields only search engines, sharing previews and the editor read; a language counts once it turns the text. */
-const PAGE_METADATA = new Set(['type', 'pageId', 'preferStaticHtml', 'seoTitle', 'noindex', 'searchHidden', 'canonical', 'updatedAt', 'structuredData', 'linkTranslationTo', 'language', 'translationUpToDate']);
+const PAGE_METADATA = new Set([
+  'type',
+  'pageId',
+  'preferStaticHtml',
+  'seoTitle',
+  'noindex',
+  'searchHidden',
+  'canonical',
+  'updatedAt',
+  'structuredData',
+  'linkTranslationTo',
+  'language',
+  'translationUpToDate'
+]);
 /** page.update fields page lists elsewhere show when a card follows the page (see page-teasers.ts). */
 const PAGE_LISTED = new Set(['description', 'socialImage']);
 /** page.update fields other pages show too: navigation and links to the page. */
@@ -260,13 +281,22 @@ const isPhoneScoped = (op: EditOperation) =>
 function shellLinksIndex(state: ProjectState, collectionId: string): boolean {
   return (['header', 'footer'] as const).some((part) => {
     const links = shellMenu(state, part)?.node.props.links;
-    return Array.isArray(links) && links.some((it) => (it as { link?: { type?: unknown; target?: unknown } })?.link?.type === 'collection' && (it as { link: { target?: unknown } }).link.target === collectionId);
+    return (
+      Array.isArray(links) &&
+      links.some(
+        (it) =>
+          (it as { link?: { type?: unknown; target?: unknown } })?.link?.type === 'collection' &&
+          (it as { link: { target?: unknown } }).link.target === collectionId
+      )
+    );
   });
 }
 
 /** Whether the shared header's or footer's menu links differ between two states. */
 function shellMenusDiffer(a: ProjectState, b: ProjectState): boolean {
-  return (['header', 'footer'] as const).some((part) => JSON.stringify(shellMenu(a, part)?.node.props.links) !== JSON.stringify(shellMenu(b, part)?.node.props.links));
+  return (['header', 'footer'] as const).some(
+    (part) => JSON.stringify(shellMenu(a, part)?.node.props.links) !== JSON.stringify(shellMenu(b, part)?.node.props.links)
+  );
 }
 
 /**
@@ -274,11 +304,20 @@ function shellMenusDiffer(a: ProjectState, b: ProjectState): boolean {
  * state it led to, pages it created count as changed and pages it removed do not.
  */
 export function visibleReach(ops: EditOperation[], before: ProjectState, after?: ProjectState): Reach {
-  const reach: Reach = { pages: new Set(), shared: false, everywhere: false, lists: false, phone: false, components: new Set(), unreachable: new Set() };
+  const reach: Reach = {
+    pages: new Set(),
+    shared: false,
+    everywhere: false,
+    lists: false,
+    phone: false,
+    components: new Set(),
+    unreachable: new Set()
+  };
   // A component placed nowhere shows on no page yet: building one costs nothing until it is placed, which is a page edit.
   // Code can be imported by other code rather than placed, so a code component always counts.
   let counts: Record<string, number> | undefined;
-  const placed = (definitionId: string) => before.components[definitionId]?.kind === 'code' || ((counts ??= placementCounts(before))[definitionId] ?? 0) > 0;
+  const placed = (definitionId: string) =>
+    before.components[definitionId]?.kind === 'code' || ((counts ??= placementCounts(before))[definitionId] ?? 0) > 0;
   // A placed design shows where it is placed; code's own source can reach past that (global styles, what it imports).
   const changedComponent = (definitionId: string) => {
     reach.components.add(definitionId);
@@ -289,10 +328,19 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
     if (isPhoneScoped(op)) reach.phone = true;
     // A collection's index given its own layout, in place of the ready-made cards, is changed like an edit of it (#1408).
     // So is another ready-made layout for it, and a collection made with either. Its index is measured for it (#2850).
-    if ((op.type === 'collection.update' || op.type === 'collection.create') && (op.archiveTemplate !== undefined || op.archivePreset !== undefined)) reach.unreachable.add(`index:${op.collectionId}`);
+    if (
+      (op.type === 'collection.update' || op.type === 'collection.create') &&
+      (op.archiveTemplate !== undefined || op.archivePreset !== undefined)
+    )
+      reach.unreachable.add(`index:${op.collectionId}`);
     // A rename relabels the shared header's and footer's links to its index (#1792): with the state it led to, when
     // their menus changed; without it, while they link to the index.
-    if (op.type === 'collection.update' && op.name !== undefined && (after ? shellMenusDiffer(before, after) : shellLinksIndex(before, op.collectionId))) reach.shared = reach.everywhere = true;
+    if (
+      op.type === 'collection.update' &&
+      op.name !== undefined &&
+      (after ? shellMenusDiffer(before, after) : shellLinksIndex(before, op.collectionId))
+    )
+      reach.shared = reach.everywhere = true;
     switch (LOOK[op.type] ?? 'shared') {
       case 'none':
         break;
@@ -321,9 +369,19 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
           if (owner?.kind === 'component') changedComponent(owner.id);
           else reach.everywhere = true;
           // A language's own header or footer shows on that language's pages alone: one of them is checked too.
-          const node = 'nodeId' in op && typeof op.nodeId === 'string' ? op.nodeId : 'parentId' in op && typeof op.parentId === 'string' ? op.parentId : undefined;
+          const node =
+            'nodeId' in op && typeof op.nodeId === 'string'
+              ? op.nodeId
+              : 'parentId' in op && typeof op.parentId === 'string'
+                ? op.parentId
+                : undefined;
           // Only a node of a language's own version: the shared one shows on the pages sampled for shared edits.
-          if (owner?.kind === 'shell' && node !== undefined && (owner.id === 'header' || owner.id === 'footer') && shellMarkOf(before.site.shell[owner.id], node)) {
+          if (
+            owner?.kind === 'shell' &&
+            node !== undefined &&
+            (owner.id === 'header' || owner.id === 'footer') &&
+            shellMarkOf(before.site.shell[owner.id], node)
+          ) {
             const at = pageShowing(before, owner.id, null, node);
             if (at) reach.pages.add(at);
           }
@@ -344,7 +402,10 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
 }
 
 function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, changedComponent: (definitionId: string) => void) {
-  const set = (o: object) => Object.entries(o).filter(([, v]) => v !== undefined).map(([k]) => k);
+  const set = (o: object) =>
+    Object.entries(o)
+      .filter(([, v]) => v !== undefined)
+      .map(([k]) => k);
   if (op.type === 'page.create') {
     // The page itself is found from the state it led to; a linked page also shows on the others.
     if (op.addToNavigation) reach.shared = reach.everywhere = true;
@@ -353,15 +414,24 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, chan
   } else if (op.type === 'page.update') {
     const page = Object.hasOwn(before.pages, op.pageId) ? before.pages[op.pageId] : undefined;
     // A field written with the value it has changes nothing: a search title sent with the page's own title is search only.
-    const same = (k: string) => !!page && Object.hasOwn(page, k) && (page as unknown as Record<string, unknown>)[k] === (op as Record<string, unknown>)[k];
+    const same = (k: string) =>
+      !!page && Object.hasOwn(page, k) && (page as unknown as Record<string, unknown>)[k] === (op as Record<string, unknown>)[k];
     // A language written the other way round turns the page's text and layout.
-    const turned = op.language !== undefined && !!page && pageDirection(before.site, page) !== pageDirection(before.site, { language: op.language });
+    const turned =
+      op.language !== undefined && !!page && pageDirection(before.site, page) !== pageDirection(before.site, { language: op.language });
     const fields = [...set(op).filter((k) => !PAGE_METADATA.has(k) && !same(k)), ...(turned ? ['language'] : [])];
     // While the site shows visitors a language selector, a version linked or unlinked, published or not, or put in
     // another language changes the bar on itself and on its other versions, and on the versions of a page it is
     // linked to (generator/language-selector.ts): those pages are checked.
-    if (page && before.site.languageSelector === true && (op.linkTranslationTo !== undefined || (op.language !== undefined && !same('language')) || (op.draft !== undefined && !same('draft')))) {
-      const other = typeof op.linkTranslationTo === 'string' && Object.hasOwn(before.pages, op.linkTranslationTo) ? before.pages[op.linkTranslationTo] : undefined;
+    if (
+      page &&
+      before.site.languageSelector === true &&
+      (op.linkTranslationTo !== undefined || (op.language !== undefined && !same('language')) || (op.draft !== undefined && !same('draft')))
+    ) {
+      const other =
+        typeof op.linkTranslationTo === 'string' && Object.hasOwn(before.pages, op.linkTranslationTo)
+          ? before.pages[op.linkTranslationTo]
+          : undefined;
       const versions = [page, ...translationPeers(before, page), ...(other ? [other, ...translationPeers(before, other)] : [])];
       if (versions.length > 1) for (const v of versions) reach.pages.add(v.id);
     }
@@ -372,13 +442,26 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, chan
     if (shown.some((k) => PAGE_ELSEWHERE.has(k))) reach.shared = reach.everywhere = true;
   } else if (op.type === 'site.update') {
     const direction = op.direction === undefined ? before.site.direction : op.direction === 'auto' ? undefined : op.direction;
-    const turned = (op.language !== undefined || op.direction !== undefined) && siteDirection(before.site) !== siteDirection({ language: op.language ?? before.site.language, direction });
+    const turned =
+      (op.language !== undefined || op.direction !== undefined) &&
+      siteDirection(before.site) !== siteDirection({ language: op.language ?? before.site.language, direction });
     // The publisher's email, telephone, address and hours show wherever a section, link or footer row shows them, the
     // hours in the site's language (#1368): the pages, shared parts and designs whose texts the change rewrites. A
     // patch the engine refuses changes nothing.
-    const identity = op.identity === undefined ? undefined : patchIdentity(before.site.identity, op.identity, (id) => Object.hasOwn(before.assets.assets, id) && before.assets.assets[id].kind === 'image');
+    const identity =
+      op.identity === undefined
+        ? undefined
+        : patchIdentity(
+            before.site.identity,
+            op.identity,
+            (id) => Object.hasOwn(before.assets.assets, id) && before.assets.assets[id].kind === 'image'
+          );
     if ((op.identity !== undefined || op.language !== undefined) && identity?.ok !== false) {
-      const site = { ...before.site, ...(op.language !== undefined ? { language: op.language } : {}), ...(identity ? { identity: identity.value } : {}) };
+      const site = {
+        ...before.site,
+        ...(op.language !== undefined ? { language: op.language } : {}),
+        ...(identity ? { identity: identity.value } : {})
+      };
       const named = namedDetails(op.identity);
       for (const owner of changedDetailOwners(before, site, named)) {
         if (owner.kind === 'page') reach.pages.add(owner.id);
@@ -396,10 +479,17 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, chan
     if (turned || set(op).some((k) => SITE_SHOWN.has(k) && !(k === 'visitorText' && notFoundOnly))) reach.shared = reach.everywhere = true;
     // The visitors' language selector turned on or off shows or hides its bar on every page with linked versions.
     if (op.languageSelector !== undefined && op.languageSelector !== (before.site.languageSelector === true)) {
-      for (const page of Object.values(before.pages)) if (page && linkedGroup(before, page)) for (const v of translationMembers(before, linkedGroup(before, page)!)) reach.pages.add(v.id);
+      for (const page of Object.values(before.pages))
+        if (page && linkedGroup(before, page))
+          for (const v of translationMembers(before, linkedGroup(before, page)!)) reach.pages.add(v.id);
     }
     // A new description shows in the footer while its tagline follows the old one (#1882).
-    if (op.description !== undefined && op.description !== before.site.description && taglinePlacements(before).some((p) => followsSiteDescription(before, p.node, TAGLINE_PROP))) reach.shared = reach.everywhere = true;
+    if (
+      op.description !== undefined &&
+      op.description !== before.site.description &&
+      taglinePlacements(before).some((p) => followsSiteDescription(before, p.node, TAGLINE_PROP))
+    )
+      reach.shared = reach.everywhere = true;
     if (wording.some(isNotFoundTextKey)) reach.unreachable.add('not-found');
     if (set(op).some((k) => NOT_FOUND.has(k))) reach.unreachable.add('not-found');
   } else if (op.type === 'shell.localize' || op.type === 'shell.unlocalize') {
@@ -409,7 +499,12 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, chan
     const site = siteLanguage(before.site);
     // A page that shows that version (or would, once made), beside every other version the part has.
     const marks = [...new Set([...shellLanguages(before.site.shell[op.part]), mark])];
-    const page = before.site.pageOrder.find((id) => Object.hasOwn(before.pages, id) && showsPart(before.pages[id], op.part) && shellMarkFor(marks, pageLanguage(before.site, before.pages[id]), site) === mark);
+    const page = before.site.pageOrder.find(
+      (id) =>
+        Object.hasOwn(before.pages, id) &&
+        showsPart(before.pages[id], op.part) &&
+        shellMarkFor(marks, pageLanguage(before.site, before.pages[id]), site) === mark
+    );
     if (page) reach.pages.add(page);
   } else if (op.type === 'collection.create') {
     // A collection made with links to its index shows in the shared menus; one made without them shows nowhere yet.
@@ -421,7 +516,8 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, chan
 }
 
 /** "Phone number" is about contact details, not screens. */
-const PHONE_REQUEST = /\b(?:(?:mobile|phone|cell ?phone|smart ?phone)s?(?!\s*(?:numbers?|no\b|calls?|lines?))|iphones?|android|small(?:er)? screens?)\b/i;
+const PHONE_REQUEST =
+  /\b(?:(?:mobile|phone|cell ?phone|smart ?phone)s?(?!\s*(?:numbers?|no\b|calls?|lines?))|iphones?|android|small(?:er)? screens?)\b/i;
 const TABLET_REQUEST = /\b(?:tablets?|ipads?)\b/i;
 const DESKTOP_REQUEST = /\b(?:desktops?|laptops?|(?:large|larger|big|wide) screens?|widescreens?)\b/i;
 
@@ -501,9 +597,13 @@ export function findingsOf(report: unknown): Findings {
     else overflow.set(key, { line: `${message}${at ? ` (at ${at})` : ''}`, n: 1 });
   }
   const saturated = issues.length >= LISTED_ISSUES || (typeof r.omittedIssues === 'number' && r.omittedIssues > 0);
-  const wide = (documentWidth !== undefined && viewportWidth !== undefined && documentWidth > viewportWidth + 1) || issues.some((i) => i.kind === 'horizontal-overflow');
+  const wide =
+    (documentWidth !== undefined && viewportWidth !== undefined && documentWidth > viewportWidth + 1) ||
+    issues.some((i) => i.kind === 'horizontal-overflow');
   const files = new Map<string, number>();
-  const named = Array.isArray(r.images?.failedFiles) ? (r.images!.failedFiles as unknown[]).filter((f): f is string => typeof f === 'string') : [];
+  const named = Array.isArray(r.images?.failedFiles)
+    ? (r.images!.failedFiles as unknown[]).filter((f): f is string => typeof f === 'string')
+    : [];
   for (const f of named) count(files, f);
   const failed = typeof r.images?.failed === 'number' ? r.images.failed : issues.filter((i) => i.kind === 'broken-image').length;
   const errors = new Map<string, number>();
@@ -520,9 +620,14 @@ export function findingsOf(report: unknown): Findings {
 export function introducedProblems(before: Findings | null, after: Findings): string[] {
   const out: string[] = [];
   if (after.wide && !before?.wide)
-    out.push(after.documentWidth !== undefined && after.viewportWidth !== undefined ? `The page is ${after.documentWidth}px wide on a ${after.viewportWidth}px screen.` : 'The page is wider than the screen.');
+    out.push(
+      after.documentWidth !== undefined && after.viewportWidth !== undefined
+        ? `The page is ${after.documentWidth}px wide on a ${after.viewportWidth}px screen.`
+        : 'The page is wider than the screen.'
+    );
   // Script errors and images before element overflow, so a long list of overflow never hides them.
-  for (const [e, n] of after.errors) if (n > (before?.errors.get(e) ?? 0)) out.push(`A script failed: ${e.length > ERROR_CHARS ? `${e.slice(0, ERROR_CHARS - 1)}…` : e}`);
+  for (const [e, n] of after.errors)
+    if (n > (before?.errors.get(e) ?? 0)) out.push(`A script failed: ${e.length > ERROR_CHARS ? `${e.slice(0, ERROR_CHARS - 1)}…` : e}`);
   if (after.complete && (!before || before.complete)) {
     for (const [file, n] of after.files) if (n > (before?.files.get(file) ?? 0)) out.push(`The image ${file} failed to load.`);
   } else if (after.failed > (before?.failed ?? 0)) {
@@ -555,7 +660,7 @@ function componentHosts(state: ProjectState, definitionIds: Iterable<string>): C
   let layouts = false;
   const trees = allTrees(state);
   const code = Object.values(state.components).filter((d) => d.kind === 'code');
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const t of trees) {
       if (!Object.values(t.tree.nodes).some((n) => n.kind === 'instance' && wanted.has(n.definitionId))) continue;
@@ -625,7 +730,8 @@ export interface CheckTarget {
 const keyOf = (pageId: string, viewport: string, scheme?: PaletteScheme) => `${pageId}\n${viewport}\n${scheme ?? 'light'}`;
 
 /** The collections whose entry (`entries`) or index (`index`) layout a batch changed, by ID. */
-const layoutsChanged = (unreachable: Iterable<Unreachable>, kind: 'entries' | 'index') => [...unreachable].flatMap((u) => (u.startsWith(`${kind}:`) ? [u.slice(kind.length + 1)] : []));
+const layoutsChanged = (unreachable: Iterable<Unreachable>, kind: 'entries' | 'index') =>
+  [...unreachable].flatMap((u) => (u.startsWith(`${kind}:`) ? [u.slice(kind.length + 1)] : []));
 
 /**
  * What a batch's reach outdates of the checks made so far: the pages it reached, the page of every published entry
@@ -635,7 +741,8 @@ const layoutsChanged = (unreachable: Iterable<Unreachable>, kind: 'entries' | 'i
 export function checksReached(reach: Reach, state: ProjectState): Set<string> {
   const out = new Set(reach.pages);
   const layouts = new Set(layoutsChanged(reach.unreachable, 'entries'));
-  if (layouts.size) for (const e of siteEntries(state)) if (layouts.has(e.collection.settings.id) && !isDraftEntry(e.entry)) out.add(e.route);
+  if (layouts.size)
+    for (const e of siteEntries(state)) if (layouts.has(e.collection.settings.id) && !isDraftEntry(e.entry)) out.add(e.route);
   const indexes = layoutsChanged(reach.unreachable, 'index');
   if (indexes.length) {
     const routes = collectionIndexRoutes(state);
@@ -648,7 +755,8 @@ export function checksReached(reach: Reach, state: ProjectState): Set<string> {
  * The palettes a page is checked in (#2001): both on a site with a dark palette, which contrast and the rest can
  * differ in; on a site with one, that one, named by no scheme.
  */
-export const schemesOf = (state: ProjectState): Array<PaletteScheme | undefined> => (hasDarkPalette(state.tokens) ? ['light', 'dark'] : [undefined]);
+export const schemesOf = (state: ProjectState): Array<PaletteScheme | undefined> =>
+  hasDarkPalette(state.tokens) ? ['light', 'dark'] : [undefined];
 
 /** Which palette a finding was measured in, as the model and the card are told it. */
 const inScheme = (scheme?: PaletteScheme) => (scheme ? ` in ${scheme} mode` : '');
@@ -684,7 +792,8 @@ export class PreviewCheck {
     previewWidth?: number
   ) {
     this.asked = requestedWidths(request);
-    this.fallback = typeof previewWidth === 'number' && Number.isFinite(previewWidth) && previewWidth > 0 ? scopeForWidth(previewWidth) : 'desktop';
+    this.fallback =
+      typeof previewWidth === 'number' && Number.isFinite(previewWidth) && previewWidth > 0 ? scopeForWidth(previewWidth) : 'desktop';
   }
 
   /** Whether a landed change reached anything a page shows. */
@@ -706,7 +815,9 @@ export class PreviewCheck {
    */
   private sampled(state: ProjectState, edited: string[], components: Set<string>): string[] {
     const names = namedPages(state, this.request);
-    const out = [...new Set([...this.sampledPages, ...names, ...pagesShowing(state, components)])].filter((p) => !edited.includes(p) && Object.hasOwn(state.pages, p));
+    const out = [...new Set([...this.sampledPages, ...names, ...pagesShowing(state, components)])].filter(
+      (p) => !edited.includes(p) && Object.hasOwn(state.pages, p)
+    );
     if (!edited.length && !out.length) return Object.hasOwn(state.pages, state.site.homePageId) ? [state.site.homePageId] : [];
     return out.slice(0, MAX_SAMPLED_PAGES);
   }
@@ -716,11 +827,18 @@ export class PreviewCheck {
    * from before the run reached it. Phone width is measured too, so phone styles a later step adds have a page to
    * compare with. `seen` gives a measurement the run already has that no change has outdated.
    */
-  async beforeApply(ops: EditOperation[], state: ProjectState, measure: (pageId: string, viewport: Viewport, scheme?: PaletteScheme) => Promise<Measurement>, seen: (pageId: string, viewport: Viewport, scheme?: PaletteScheme) => Measurement | undefined) {
+  async beforeApply(
+    ops: EditOperation[],
+    state: ProjectState,
+    measure: (pageId: string, viewport: Viewport, scheme?: PaletteScheme) => Promise<Measurement>,
+    seen: (pageId: string, viewport: Viewport, scheme?: PaletteScheme) => Measurement | undefined
+  ) {
     const reach = visibleReach(ops, state);
     const pages = new Set(reach.pages);
     // The pages the finish will sample, from what this batch changes: the ones it edits directly are checked anyway.
-    if (reach.shared) for (const p of this.sampled(state, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components]))) pages.add(p);
+    if (reach.shared)
+      for (const p of this.sampled(state, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components])))
+        pages.add(p);
     // Every page at the widths the run needs first, so a slow preview spends the time left on them; phone last.
     const needed = this.widths(this.phone || reach.phone);
     const order = [...needed, ...(needed.includes('phone') ? [] : (['phone'] as const))];
@@ -748,8 +866,12 @@ export class PreviewCheck {
       else todo.push({ pageId, viewport, ...(scheme ? { scheme } : {}) });
     }
     // Nothing has changed them yet, so the pages are measured together, in that order, a few at a time.
-    const measured = await inTurns(todo, MEASURE_AT_ONCE, (t) => (t.scheme ? measure(t.pageId, t.viewport, t.scheme) : measure(t.pageId, t.viewport)));
-    todo.forEach((t, i) => this.baselines.set(keyOf(t.pageId, t.viewport, t.scheme), measured[i].ok ? { findings: findingsOf(measured[i].report) } : 'unknown'));
+    const measured = await inTurns(todo, MEASURE_AT_ONCE, (t) =>
+      t.scheme ? measure(t.pageId, t.viewport, t.scheme) : measure(t.pageId, t.viewport)
+    );
+    todo.forEach((t, i) =>
+      this.baselines.set(keyOf(t.pageId, t.viewport, t.scheme), measured[i].ok ? { findings: findingsOf(measured[i].report) } : 'unknown')
+    );
   }
 
   /**
@@ -760,7 +882,8 @@ export class PreviewCheck {
    */
   authorSaved(ops: EditOperation[], before: ProjectState, after: ProjectState): Reach {
     const reach = visibleReach(ops, before, after);
-    for (const key of this.baselines.keys()) if (reach.shared || reach.lists || reach.pages.has(key.slice(0, key.indexOf('\n')))) this.baselines.set(key, 'unknown');
+    for (const key of this.baselines.keys())
+      if (reach.shared || reach.lists || reach.pages.has(key.slice(0, key.indexOf('\n')))) this.baselines.set(key, 'unknown');
     return reach;
   }
 
@@ -768,7 +891,9 @@ export class PreviewCheck {
   landed(ops: EditOperation[], before: ProjectState, after: ProjectState): Reach {
     const reach = visibleReach(ops, before, after);
     // The pages sampled for it stay sampled, whatever the run changes next.
-    if (reach.shared) for (const p of this.sampled(before, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components]))) if (!this.sampledPages.includes(p)) this.sampledPages.push(p);
+    if (reach.shared)
+      for (const p of this.sampled(before, [...this.edited, ...reach.pages], new Set([...this.components, ...reach.components])))
+        if (!this.sampledPages.includes(p)) this.sampledPages.push(p);
     for (const p of reach.pages) if (!this.edited.includes(p)) this.edited.push(p);
     if (reach.shared) this.shared = true;
     if (reach.everywhere) this.everywhere = true;
@@ -791,7 +916,11 @@ export class PreviewCheck {
     // A change every page shows is checked on a few of them; the rest are said to be unchecked. A change to placed
     // components alone shows only where they are placed: those pages are the rest (#2834).
     const showing = this.shared && !this.everywhere ? pagesShowingChange(state, this.components) : undefined;
-    if (this.shared && (showing?.beyond || (showing?.pages ?? state.site.pageOrder).some((id) => live(id) && !pages.includes(id)))) unchecked.push({ status: 'unverified', text: "Didn't check the other pages that show the changes to what pages share in the preview." });
+    if (this.shared && (showing?.beyond || (showing?.pages ?? state.site.pageOrder).some((id) => live(id) && !pages.includes(id))))
+      unchecked.push({
+        status: 'unverified',
+        text: "Didn't check the other pages that show the changes to what pages share in the preview."
+      });
     // Each collection whose entry layout changed and still has entry pages, by its own name, in the Pages panel's
     // order: the page of its first published entry is measured, by its address (#2738), and the others are said to be
     // unchecked; only the blog's entries are posts (#2695). One with only drafts has no entry page on the website to
@@ -806,7 +935,10 @@ export class PreviewCheck {
         if (Object.keys(state.collections[id].entries).length)
           unchecked.push({
             status: 'unverified',
-            text: id === POSTS_COLLECTION_ID ? "Didn't check the changed post layout in the preview: no post is published yet." : `Didn't check the changed ${state.collections[id].settings.name} entry layout in the preview: no entry is published yet.`
+            text:
+              id === POSTS_COLLECTION_ID
+                ? "Didn't check the changed post layout in the preview: no post is published yet."
+                : `Didn't check the changed ${state.collections[id].settings.name} entry layout in the preview: no entry is published yet.`
           });
         continue;
       }
@@ -815,7 +947,10 @@ export class PreviewCheck {
       if (others)
         unchecked.push({
           status: 'unverified',
-          text: id === POSTS_COLLECTION_ID ? "Didn't check the other posts that show the changed post layout in the preview." : `Didn't check the other ${state.collections[id].settings.name} entry pages that show the changed entry layout in the preview.`
+          text:
+            id === POSTS_COLLECTION_ID
+              ? "Didn't check the other posts that show the changed post layout in the preview."
+              : `Didn't check the other ${state.collections[id].settings.name} entry pages that show the changed entry layout in the preview.`
         });
     }
     // Each collection whose index layout changed, in the same order: its index's first page is measured, by its address
@@ -831,16 +966,33 @@ export class PreviewCheck {
     for (const id of indexes) {
       if (Object.hasOwn(routes, id)) {
         indexPages.push(routes[id]);
-        if (archives.some((p) => p.collectionId === id && p.route !== routes[id])) unchecked.push({ status: 'unverified', text: `Didn't check the other ${state.collections[id].settings.name} archive pages that show the changed index layout in the preview.` });
-      } else unchecked.push({ status: 'unverified', text: `Didn't check the changed ${state.collections[id].settings.name} index layout in the preview: the website has no index page for it.` });
+        if (archives.some((p) => p.collectionId === id && p.route !== routes[id]))
+          unchecked.push({
+            status: 'unverified',
+            text: `Didn't check the other ${state.collections[id].settings.name} archive pages that show the changed index layout in the preview.`
+          });
+      } else
+        unchecked.push({
+          status: 'unverified',
+          text: `Didn't check the changed ${state.collections[id].settings.name} index layout in the preview: the website has no index page for it.`
+        });
     }
-    if (this.unreachable.has('not-found')) unchecked.push({ status: 'unverified', text: "Didn't check the page shown for an address the site does not have in the preview." });
+    if (this.unreachable.has('not-found'))
+      unchecked.push({ status: 'unverified', text: "Didn't check the page shown for an address the site does not have in the preview." });
     const widths = this.widths();
     // On a site with a dark palette, every page and width in both palettes.
     const schemes = schemesOf(state);
-    const targets: CheckTarget[] = [...new Set([...pages, ...entryPages, ...indexPages])].flatMap((pageId) => widths.flatMap((viewport) => schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}) }))));
+    const targets: CheckTarget[] = [...new Set([...pages, ...entryPages, ...indexPages])].flatMap((pageId) =>
+      widths.flatMap((viewport) => schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}) })))
+    );
     // A dark palette since turned off has nothing left to check.
-    for (const [key, t] of this.flagged) if (live(t.pageId) && (t.scheme !== 'dark' || schemes.includes('dark')) && !targets.some((x) => keyOf(x.pageId, x.viewport, x.scheme) === key)) targets.push(t);
+    for (const [key, t] of this.flagged)
+      if (
+        live(t.pageId) &&
+        (t.scheme !== 'dark' || schemes.includes('dark')) &&
+        !targets.some((x) => keyOf(x.pageId, x.viewport, x.scheme) === key)
+      )
+        targets.push(t);
     return { targets, unchecked };
   }
 
@@ -848,7 +1000,10 @@ export class PreviewCheck {
    * The problems the run brought in, from the latest measurement of each page and width, said for the model. A page
    * measured only after the run reached it, or a measurement that could not run, has none: its rows say what it found.
    */
-  introduced(state: ProjectState, measured: Array<CheckTarget & { m: Measurement | undefined }>): Array<CheckTarget & { problems: string; card: string }> {
+  introduced(
+    state: ProjectState,
+    measured: Array<CheckTarget & { m: Measurement | undefined }>
+  ): Array<CheckTarget & { problems: string; card: string }> {
     const out: Array<CheckTarget & { problems: string; card: string }> = [];
     for (const { pageId, viewport, scheme, m } of measured) {
       const key = keyOf(pageId, viewport, scheme);
@@ -857,7 +1012,11 @@ export class PreviewCheck {
       // its light colors, which the dark palette is made from.
       // A collection entry's page (checked by its address) has no measurement from before the run: what it shows is
       // said, never sent back for repair.
-      const base: Baseline | undefined = Object.hasOwn(this.start.pages, pageId) ? (this.baselines.get(key) ?? (scheme === 'dark' ? this.baselines.get(keyOf(pageId, viewport)) : undefined)) : Object.hasOwn(state.pages, pageId) ? 'empty' : undefined;
+      const base: Baseline | undefined = Object.hasOwn(this.start.pages, pageId)
+        ? (this.baselines.get(key) ?? (scheme === 'dark' ? this.baselines.get(keyOf(pageId, viewport)) : undefined))
+        : Object.hasOwn(state.pages, pageId)
+          ? 'empty'
+          : undefined;
       if (!base || base === 'unknown') continue;
       const found = introducedProblems(base === 'empty' ? null : base.findings, findingsOf(m.report));
       if (!found.length) {
@@ -871,7 +1030,13 @@ export class PreviewCheck {
       const more = found.length > shown.length ? ` And ${found.length - shown.length} more.` : '';
       // The card says the same for the author, without where each finding is in the project's terms.
       const plain = shown.map((f) => f.replace(/ \(at \{.*\}\)$/, '').replace(/([^.!?…])$/, '$1.'));
-      out.push({ pageId, viewport, ...(scheme ? { scheme } : {}), problems: `${where}: ${shown.join(' ')}${more}`, card: `At ${viewport} width on ${page?.title ?? 'a page'}${inScheme(scheme)}: ${plain.join(' ')}${more}` });
+      out.push({
+        pageId,
+        viewport,
+        ...(scheme ? { scheme } : {}),
+        problems: `${where}: ${shown.join(' ')}${more}`,
+        card: `At ${viewport} width on ${page?.title ?? 'a page'}${inScheme(scheme)}: ${plain.join(' ')}${more}`
+      });
     }
     return out;
   }
@@ -884,8 +1049,20 @@ export class PreviewCheck {
     return [...this.flagged.values()].flatMap((t) => {
       // A page gone, or a dark palette turned off since: nothing is left to fix there.
       if (!Object.hasOwn(state.pages, t.pageId) || (t.scheme === 'dark' && !hasDarkPalette(state.tokens))) return [];
-      const m = measured.find((x) => x.pageId === t.pageId && x.viewport === t.viewport && keyOf(x.pageId, x.viewport, x.scheme) === keyOf(t.pageId, t.viewport, t.scheme))?.m;
-      return m?.ok ? [] : [{ status: 'issue' as const, text: `Found problems at ${t.viewport} width on ${state.pages[t.pageId].title}${inScheme(t.scheme)} that could not be checked again after the last change.` }];
+      const m = measured.find(
+        (x) =>
+          x.pageId === t.pageId &&
+          x.viewport === t.viewport &&
+          keyOf(x.pageId, x.viewport, x.scheme) === keyOf(t.pageId, t.viewport, t.scheme)
+      )?.m;
+      return m?.ok
+        ? []
+        : [
+            {
+              status: 'issue' as const,
+              text: `Found problems at ${t.viewport} width on ${state.pages[t.pageId].title}${inScheme(t.scheme)} that could not be checked again after the last change.`
+            }
+          ];
     });
   }
 }

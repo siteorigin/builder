@@ -30,13 +30,32 @@ import { buildPack, buildPackMedia, packTokenProblems, writeRelease } from '../s
 import { loadPackDir } from '../src/main/packs/loader';
 import { renderPreviews } from './packs/previews';
 import { packManifestProblems } from '../src/main/codecheck';
-import { LOCKED_RELEASES, LOCK_FILE, STAGING, committedReleaseProblems, findCheckout, refreshReleases, removeUnshipped, type StagedRelease } from './packs/locked-releases';
+import {
+  LOCKED_RELEASES,
+  LOCK_FILE,
+  STAGING,
+  committedReleaseProblems,
+  findCheckout,
+  refreshReleases,
+  removeUnshipped,
+  type StagedRelease
+} from './packs/locked-releases';
 
 const root = process.cwd();
 const args = process.argv.slice(2);
 const committed = args.includes('--committed');
 /** Changed checked components taken as looked at again, as `pack/component` (`--accept-static-html=a/b,c/d`, repeatable). */
-const acceptedStaticHtml = new Set(args.filter((a) => a.startsWith('--accept-static-html=')).flatMap((a) => a.slice('--accept-static-html='.length).split(',').map((id) => id.trim()).filter(Boolean)));
+const acceptedStaticHtml = new Set(
+  args
+    .filter((a) => a.startsWith('--accept-static-html='))
+    .flatMap((a) =>
+      a
+        .slice('--accept-static-html='.length)
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+);
 const started = Date.now();
 const ids = LOCKED_RELEASES.map((r) => r.id).join(', ');
 
@@ -53,7 +72,10 @@ async function stage(authored: AuthoredPack, fontRoot: string, dir: string): Pro
   const unknown = packTokenProblems(pack);
   if (unknown.length) throw new Error(`The ${pack.id} pack's code reads CSS variables the theme contract refuses:\n${unknown.join('\n')}`);
   // A committed release ships in every package, so it always carries its thumbnails.
-  const { previews, bytes, drawn } = await renderPreviews(pack, files, join(root, '.tmp', 'pack-previews'), { require: true, media: mediaBytes });
+  const { previews, bytes, drawn } = await renderPreviews(pack, files, join(root, '.tmp', 'pack-previews'), {
+    require: true,
+    media: mediaBytes
+  });
   // Named after the pack, as the loader requires, inside a folder the app skips.
   const staged = join(dir, STAGING, pack.id);
   const digest = writeRelease(staged, { ...pack, previews }, files, new Map([...bytes, ...mediaBytes]));
@@ -62,7 +84,11 @@ async function stage(authored: AuthoredPack, fontRoot: string, dir: string): Pro
     rmSync(staged, { recursive: true, force: true });
     throw new Error(`The ${pack.id} release does not load: ${e.message}`);
   });
-  return { pack: loaded.pack, digest, line: `${pack.id} ${pack.version}: ${files.size} font files, ${bytes.size} previews (${drawn} drawn), ${mediaBytes.size} sample pictures, digest ${digest.slice(0, 12)}` };
+  return {
+    pack: loaded.pack,
+    digest,
+    line: `${pack.id} ${pack.version}: ${files.size} font files, ${bytes.size} previews (${drawn} drawn), ${mediaBytes.size} sample pictures, digest ${digest.slice(0, 12)}`
+  };
 }
 
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -73,18 +99,32 @@ async function refresh(checkout: string): Promise<void> {
   try {
     // The lock names the commit the releases came from, so they must come from exactly that commit, of that checkout
     // (not of a repository it happens to sit inside).
-    if (realpathSync(git(checkout, 'rev-parse', '--show-toplevel')) !== realpathSync(checkout)) throw new Error(`${checkout} is not the top of a git checkout: ${LOCK_FILE} records the commit the releases are built from.`);
-    if (git(checkout, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')) throw new Error(`${checkout} has uncommitted changes. Commit them first: ${LOCK_FILE} records the commit the releases are built from.`);
+    if (realpathSync(git(checkout, 'rev-parse', '--show-toplevel')) !== realpathSync(checkout))
+      throw new Error(`${checkout} is not the top of a git checkout: ${LOCK_FILE} records the commit the releases are built from.`);
+    if (git(checkout, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'))
+      throw new Error(
+        `${checkout} has uncommitted changes. Commit them first: ${LOCK_FILE} records the commit the releases are built from.`
+      );
     commit = git(checkout, 'rev-parse', 'HEAD');
   } catch (e) {
     throw new Error(`builder-themes at ${checkout}: ${(e as Error).message}`);
   }
-  if (!existsSync(join(checkout, 'node_modules'))) throw new Error(`builder-themes at ${checkout} has no dependencies installed (its fonts come from them). Run npm ci there.`);
+  if (!existsSync(join(checkout, 'node_modules')))
+    throw new Error(`builder-themes at ${checkout} has no dependencies installed (its fonts come from them). Run npm ci there.`);
   console.log(`Building ${ids} from builder-themes at ${checkout} (${commit.slice(0, 12)}).`);
   // Its bundled themes import this checkout's DSL and types through this run's path aliases, so they build against
   // this code. Only the bundled list is read: the repository's private themes are never built into this one.
-  const { BUNDLED_THEMES } = (await import(pathToFileURL(join(checkout, 'themes', 'bundled.ts')).href)) as { BUNDLED_THEMES: AuthoredPack[] };
-  const staged = await refreshReleases(root, commit, BUNDLED_THEMES, (authored, dir) => stage(authored, checkout, dir), LOCKED_RELEASES, acceptedStaticHtml);
+  const { BUNDLED_THEMES } = (await import(pathToFileURL(join(checkout, 'themes', 'bundled.ts')).href)) as {
+    BUNDLED_THEMES: AuthoredPack[];
+  };
+  const staged = await refreshReleases(
+    root,
+    commit,
+    BUNDLED_THEMES,
+    (authored, dir) => stage(authored, checkout, dir),
+    LOCKED_RELEASES,
+    acceptedStaticHtml
+  );
   for (const s of staged) console.log(s.line);
   console.log(`Refreshed the committed releases and ${LOCK_FILE}: commit them together.`);
 }

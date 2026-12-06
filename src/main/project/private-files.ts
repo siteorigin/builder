@@ -7,10 +7,18 @@
  * named after them is not one. Without case: on a case-insensitive disk, another spelling is the same file. Any
  * character after a name's start, a line break included: a file may be named with one.
  */
-export const PRIVATE_FILE = /^(\.env(\..*)?|\.envrc(\..*)?|\.auth|\.dev\.vars(\..*)?|\.npmrc|\.netrc|\.git-credentials|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(pem|key|p12|pfx|ppk|keystore|jks|asc|gpg))$/is;
+export const PRIVATE_FILE =
+  /^(\.env(\..*)?|\.envrc(\..*)?|\.auth|\.dev\.vars(\..*)?|\.npmrc|\.netrc|\.git-credentials|id_rsa.*|id_ed25519.*|id_ecdsa.*|id_dsa.*|.*\.(pem|key|p12|pfx|ppk|keystore|jks|asc|gpg))$/is;
 
 /** The app's own credential files, by the name before `.json`. */
-export const CREDENTIAL_STEMS: readonly string[] = ['source-secrets', 'api-keys', 'remote-credentials', 'hosting-credentials', 'web-server-credentials', 'siteorigin-ai-session'];
+export const CREDENTIAL_STEMS: readonly string[] = [
+  'source-secrets',
+  'api-keys',
+  'remote-credentials',
+  'hosting-credentials',
+  'web-server-credentials',
+  'siteorigin-ai-session'
+];
 
 /**
  * Whether `name` is one of the app's credential files or a copy of one: told apart without a pattern that could take
@@ -36,7 +44,14 @@ export function isCredentialFile(name: string): boolean {
   if (at < 0 || !(after === '' || after[0] === '~' || after[0] === '#' || after[0] === '.')) return false;
   const stem = n.slice(0, at);
   const base = CREDENTIAL_STEMS.find((s) => stem.startsWith(s));
-  return !!base && stem.slice(base.length).split('copy').join('').replace(/[\s_\-()0-9]/g, '') === '';
+  return (
+    !!base &&
+    stem
+      .slice(base.length)
+      .split('copy')
+      .join('')
+      .replace(/[\s_\-()0-9]/g, '') === ''
+  );
 }
 
 /** Whether a file named `name` is private (see PRIVATE_FILE and isCredentialFile). */

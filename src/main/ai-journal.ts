@@ -96,7 +96,8 @@ export class AiJournal {
     const bytes = Buffer.byteLength(json);
     this.records.push({ seq: ++this.seq, at: this.now(), json, bytes, ...(text ? { text } : {}) });
     this.bytes += bytes;
-    while (this.records.length > 1 && (this.records.length > this.maxRecords || this.bytes > this.maxBytes)) this.bytes -= this.records.shift()!.bytes;
+    while (this.records.length > 1 && (this.records.length > this.maxRecords || this.bytes > this.maxBytes))
+      this.bytes -= this.records.shift()!.bytes;
   }
 
   /**
@@ -104,10 +105,18 @@ export class AiJournal {
    * run, or the run's message as last sent), as the editor adds it.
    */
   private whole(event: unknown): unknown {
-    const e = event as { kind?: unknown; runId?: unknown; conversationId?: unknown; text?: unknown; at?: unknown; message?: { role?: unknown; text?: unknown } } | null;
+    const e = event as {
+      kind?: unknown;
+      runId?: unknown;
+      conversationId?: unknown;
+      text?: unknown;
+      at?: unknown;
+      message?: { role?: unknown; text?: unknown };
+    } | null;
     if (!e || typeof e !== 'object' || typeof e.runId !== 'string') return event;
     const key = `${e.runId}|${String(e.conversationId)}`;
-    if (e.kind === 'message' && e.message?.role === 'assistant' && typeof e.message.text === 'string') this.streamed = { key, text: e.message.text };
+    if (e.kind === 'message' && e.message?.role === 'assistant' && typeof e.message.text === 'string')
+      this.streamed = { key, text: e.message.text };
     if (e.kind !== 'text' || typeof e.text !== 'string') return event;
     const before = this.streamed?.key === key ? this.streamed.text : '';
     const text = typeof e.at === 'number' ? before.slice(0, e.at) + e.text : e.text;
@@ -140,7 +149,12 @@ export class AiJournal {
 
   /** How many requests have been admitted, the cap and deadline, and whether the deadline has passed. */
   turns(): { used: number; limit: number | null; deadline: number | null; spent: boolean } {
-    return { used: this.turnsUsed, limit: this.turnLimit, deadline: this.deadline, spent: this.spent || (this.deadline !== null && this.now() >= this.deadline) };
+    return {
+      used: this.turnsUsed,
+      limit: this.turnLimit,
+      deadline: this.deadline,
+      spent: this.spent || (this.deadline !== null && this.now() >= this.deadline)
+    };
   }
 
   /** Take one request's turn, or refuse it when the cap is reached or the deadline has passed. */

@@ -12,12 +12,32 @@ const frame = await createProject(win, { name: 'Spacing Studio', parentDir: join
 // The shipped hero is a code component. Canvas spacing handles edit a managed element's own styles.
 await win.evaluate(async () => {
   const home = (await window.builder.project.snapshot()).state.site.homePageId;
-  const made = await window.builder.project.apply({ operations: [{ type: 'component.upsert', name: 'Editable spacing hero', properties: {},
-    parts: { root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock'] } },
-    nodes: [{ kind: 'element', id: 'root', tag: 'section', styles: { base: { paddingBlock: '96px' } }, children: ['heading'] },
-      { kind: 'text', id: 'heading', tag: 'h1', text: 'Editable hero padding' }] }] }, { label: 'Make spacing hero' });
+  const made = await window.builder.project.apply(
+    {
+      operations: [
+        {
+          type: 'component.upsert',
+          name: 'Editable spacing hero',
+          properties: {},
+          parts: { root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock'] } },
+          nodes: [
+            { kind: 'element', id: 'root', tag: 'section', styles: { base: { paddingBlock: '96px' } }, children: ['heading'] },
+            { kind: 'text', id: 'heading', tag: 'h1', text: 'Editable hero padding' }
+          ]
+        }
+      ]
+    },
+    { label: 'Make spacing hero' }
+  );
   if (!made.ok) throw new Error(made.error?.message);
-  const placed = await window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, definitionId: made.results[0].definitionId }] }, { label: 'Place spacing hero' });
+  const placed = await window.builder.project.apply(
+    {
+      operations: [
+        { type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, definitionId: made.results[0].definitionId }
+      ]
+    },
+    { label: 'Place spacing hero' }
+  );
   if (!placed.ok) throw new Error(placed.error?.message);
 });
 
@@ -36,7 +56,8 @@ const landed = (after, check) =>
     return s;
   }, 15000);
 const hero = frame.locator('section', { has: frame.locator('h1', { hasText: 'Editable hero padding' }) }).first();
-const padding = () => hero.evaluate((el) => [Number.parseFloat(getComputedStyle(el).paddingTop), Number.parseFloat(getComputedStyle(el).paddingBottom)]);
+const padding = () =>
+  hero.evaluate((el) => [Number.parseFloat(getComputedStyle(el).paddingTop), Number.parseFloat(getComputedStyle(el).paddingBottom)]);
 const previews = () => frame.locator('style[data-so-spacing]').count();
 const handle = win.getByTestId('spacing-padding-top');
 const hud = win.getByTestId('spacing-hud').and(win.getByRole('status'));
@@ -64,7 +85,8 @@ await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator('.list-item', { hasText: 'Editable spacing hero' }).first().click();
 await openInspector(win);
 await handle.waitFor();
-const handles = () => win.locator('[data-testid^="spacing-"]:not([data-testid="spacing-hud"])').evaluateAll((els) => els.map((e) => e.dataset.testid).sort());
+const handles = () =>
+  win.locator('[data-testid^="spacing-"]:not([data-testid="spacing-hud"])').evaluateAll((els) => els.map((e) => e.dataset.testid).sort());
 // The section offers Vertical padding only: no side padding or margin handles.
 assert.deepEqual(await handles(), ['spacing-padding-bottom', 'spacing-padding-top']);
 const before = await snap();
@@ -87,7 +109,11 @@ const saved = await landed(before, (s) => assert.deepEqual(heroNode(s).overrides
 assert.equal(applied(saved).length, applied(before).length + 1, 'one history entry');
 assert.equal(saved.history.undoLabel, 'Set vertical padding for Editable spacing hero on Home');
 assert.equal(saved.revision, before.revision + 1, 'one revision');
-assert.deepEqual(heroNode(saved).overrides.root, { ...original.root, base: { ...original.root?.base, paddingBlock: { token: 'space.lg' } } }, 'only the padding changed');
+assert.deepEqual(
+  heroNode(saved).overrides.root,
+  { ...original.root, base: { ...original.root?.base, paddingBlock: { token: 'space.lg' } } },
+  'only the padding changed'
+);
 // The preview rule goes once the site's own stylesheet shows the same padding.
 await eventually(async () => assert.equal(await previews(), 0, 'the drag preview is handed over to the saved style'), 15000);
 await eventually(async () => assert.deepEqual(await padding(), [24, 24], 'the saved style shows on its own'), 30000);
@@ -118,7 +144,11 @@ await dragTopTo(47, 1);
 await win.mouse.up();
 const quick = await landed(saved, (s) => assert.deepEqual(heroNode(s).overrides?.root?.base?.paddingBlock, { token: 'space.2xl' }));
 assert.equal(applied(quick).length, applied(saved).length + 1, 'one more history entry');
-assert.deepEqual(heroNode(quick).overrides.root, { ...heroNode(saved).overrides.root, base: { ...heroNode(saved).overrides.root.base, paddingBlock: { token: 'space.2xl' } } }, 'only the padding changed');
+assert.deepEqual(
+  heroNode(quick).overrides.root,
+  { ...heroNode(saved).overrides.root, base: { ...heroNode(saved).overrides.root.base, paddingBlock: { token: 'space.2xl' } } },
+  'only the padding changed'
+);
 await eventually(async () => assert.equal(await previews(), 0), 15000);
 assert.deepEqual(await padding(), [48, 48]);
 await win.locator('[aria-label^="Undo"]').first().click();

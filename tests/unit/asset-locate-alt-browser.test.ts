@@ -60,13 +60,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'asset-locate',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -79,10 +84,25 @@ async function bundle(): Promise<string> {
 
 /** A blank site whose tide photo is shown twice with its description, and once as decoration. */
 function tidePools(): ProjectState {
-  const tide: AssetRecord = { id: 'a_tide', name: 'Tide pools', file: 'static/assets/tide-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 2000, width: 1600, height: 900, hash: 'tide', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z', altSuggestion: TIDE };
+  const tide: AssetRecord = {
+    id: 'a_tide',
+    name: 'Tide pools',
+    file: 'static/assets/tide-1a2b3c4d.jpg',
+    mime: 'image/jpeg',
+    bytes: 2000,
+    width: 1600,
+    height: 900,
+    hash: 'tide',
+    kind: 'image',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    altSuggestion: TIDE
+  };
   const state = createStarterState('blank', 'Coast', false);
   const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
-  let r = applyOperations(state, [{ type: 'asset.add', asset: tide }, { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }]);
+  let r = applyOperations(state, [
+    { type: 'asset.add', asset: tide },
+    { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }
+  ]);
   const section = r.results.at(-1)!.nodeId as string;
   r = applyOperations(r.state, [
     { type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'image' },
@@ -91,7 +111,11 @@ function tidePools(): ProjectState {
   ]);
   const [one, two, three] = r.results.map((x) => x.nodeId as string);
   const set = (nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner, nodeId, field: 'image', value });
-  return applyOperations(r.state, [set(one, { assetId: 'a_tide', alt: TIDE }), set(two, { assetId: 'a_tide', alt: 'The shelf at low water' }), set(three, { assetId: 'a_tide', alt: '', decorative: true })]).state;
+  return applyOperations(r.state, [
+    set(one, { assetId: 'a_tide', alt: TIDE }),
+    set(two, { assetId: 'a_tide', alt: 'The shelf at low water' }),
+    set(three, { assetId: 'a_tide', alt: '', decorative: true })
+  ]).state;
 }
 
 describe.skipIf(!browserInstalled)('Locate file with a different picture, in the image’s details (#1385)', { timeout: 30_000 }, () => {
@@ -117,7 +141,10 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><aside class="side-panel" style="width: 320px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><aside class="side-panel" style="width: 320px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -127,24 +154,56 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
   });
 
   type Snap = { revision: number; assetUsage?: Record<string, number>; missingAssets?: unknown[]; history?: unknown };
-  const mount = (s: ProjectState, more: Snap) => page.evaluate(([x, m]) => (globalThis as unknown as { so: { mount(s: unknown, m: unknown): void } }).so.mount(x, m), [s, more] as unknown[]);
-  const receive = (s: ProjectState, more: Snap) => page.evaluate(([x, m]) => (globalThis as unknown as { so: { receive(s: unknown, m: unknown): void } }).so.receive(x, m), [s, more] as unknown[]);
+  const mount = (s: ProjectState, more: Snap) =>
+    page.evaluate(([x, m]) => (globalThis as unknown as { so: { mount(s: unknown, m: unknown): void } }).so.mount(x, m), [
+      s,
+      more
+    ] as unknown[]);
+  const receive = (s: ProjectState, more: Snap) =>
+    page.evaluate(([x, m]) => (globalThis as unknown as { so: { receive(s: unknown, m: unknown): void } }).so.receive(x, m), [
+      s,
+      more
+    ] as unknown[]);
   const toasts = () => page.evaluate<Array<{ text: string; action: string | null }>>('so.toasts()');
   const missing = { assetUsage: { a_tide: 3 }, missingAssets: [{ assetId: 'a_tide', original: true, variants: [], damaged: [] }] };
-  const history = (applied: boolean) => ({ canUndo: applied, canRedo: !applied, entries: [{ id: 'e_relink', label: 'Relink Tide pools', applied }] });
+  const history = (applied: boolean) => ({
+    canUndo: applied,
+    canRedo: !applied,
+    entries: [{ id: 'e_relink', label: 'Relink Tide pools', applied }]
+  });
 
   async function openMissing(state: ProjectState) {
     await mount(state, { revision: 1, ...missing });
     await page.evaluate('so.show("a_tide")');
     await page.getByRole('button', { name: 'Locate file…' }).waitFor();
     // Before choosing, the note says a different picture would show in every place.
-    expect(await page.locator('.asset-missing').textContent()).toContain('Locate the file to bring it back (another picture chosen there shows in every place), or replace it everywhere.');
+    expect(await page.locator('.asset-missing').textContent()).toContain(
+      'Locate the file to bring it back (another picture chosen there shows in every place), or replace it everywhere.'
+    );
   }
 
   it('lists the uses that carried their alt text over, says so with Undo, and drops the list once undone', async () => {
     const state = tidePools();
-    const relinked = applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tide', file: 'static/assets/mussels-9f8e7d6c.png', mime: 'image/png', bytes: 3000, hash: 'mussels', width: 1200, height: 800 }]);
-    await page.evaluate((r) => ((globalThis as unknown as { located: unknown }).located = r), { ok: true, message: 'mussels.png now shows wherever Tide pools is used.', entryId: 'e_relink', revision: 2, altReview: relinked.results[0].altReview, hash: 'mussels' });
+    const relinked = applyOperations(state, [
+      {
+        type: 'asset.relink',
+        assetId: 'a_tide',
+        file: 'static/assets/mussels-9f8e7d6c.png',
+        mime: 'image/png',
+        bytes: 3000,
+        hash: 'mussels',
+        width: 1200,
+        height: 800
+      }
+    ]);
+    await page.evaluate((r) => ((globalThis as unknown as { located: unknown }).located = r), {
+      ok: true,
+      message: 'mussels.png now shows wherever Tide pools is used.',
+      entryId: 'e_relink',
+      revision: 2,
+      altReview: relinked.results[0].altReview,
+      hash: 'mussels'
+    });
     await openMissing(state);
     await page.getByRole('button', { name: 'Locate file…' }).click();
     await expect.poll(toasts).toContainEqual(expect.objectContaining({ action: 'Undo' }));
@@ -155,11 +214,21 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
     const note = page.getByTestId('asset-alt-review');
     await note.waitFor();
     expect(await note.locator('[id^="asset-alt-review-title"]').textContent()).toBe('Check the alt text in 2 places.');
-    expect(await note.locator(':scope > div > span').first().textContent()).toMatch(/They now show the new file, but their alt text was written for the old picture, or is empty\.$/);
-    expect(await note.locator('.asset-alt-text').allTextContents()).toEqual([`Carried over: “${TIDE}”`, 'Carried over: “The shelf at low water”']);
-    expect(await toasts()).toContainEqual({ text: 'mussels.png now shows wherever Tide pools is used. Check the alt text in 2 places below.', action: 'Undo' });
+    expect(await note.locator(':scope > div > span').first().textContent()).toMatch(
+      /They now show the new file, but their alt text was written for the old picture, or is empty\.$/
+    );
+    expect(await note.locator('.asset-alt-text').allTextContents()).toEqual([
+      `Carried over: “${TIDE}”`,
+      'Carried over: “The shelf at low water”'
+    ]);
+    expect(await toasts()).toContainEqual({
+      text: 'mussels.png now shows wherever Tide pools is used. Check the alt text in 2 places below.',
+      action: 'Undo'
+    });
     // Saved with the project's workspace, as a check of the image's own new picture, so it outlives a reopen (#1864).
-    expect(await page.evaluate('window.saved')).toEqual({ altReviews: [{ entryId: 'e_relink', assetId: 'a_tide', withId: 'a_tide', review: relinked.results[0].altReview, picture: 'mussels' }] });
+    expect(await page.evaluate('window.saved')).toEqual({
+      altReviews: [{ entryId: 'e_relink', assetId: 'a_tide', withId: 'a_tide', review: relinked.results[0].altReview, picture: 'mussels' }]
+    });
     // Undone, the image shows its old file again: nothing is left to check.
     await receive(state, { revision: 3, ...missing, history: history(false) });
     await expect.poll(() => note.count()).toBe(0);
@@ -167,7 +236,9 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
 
   it('lists nothing when the same picture is put back', async () => {
     const state = tidePools();
-    await page.evaluate(() => ((globalThis as unknown as { located: unknown }).located = { ok: true, message: 'Tide pools is back in the project folder.' }));
+    await page.evaluate(
+      () => ((globalThis as unknown as { located: unknown }).located = { ok: true, message: 'Tide pools is back in the project folder.' })
+    );
     await openMissing(state);
     await page.getByRole('button', { name: 'Locate file…' }).click();
     await expect.poll(toasts).toContainEqual({ text: 'Tide pools is back in the project folder.', action: null });

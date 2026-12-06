@@ -5,7 +5,20 @@
  * website export stops naming it instead of failing in the build.
  */
 import { EventEmitter } from 'node:events';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
@@ -36,7 +49,9 @@ class FakeRuntime extends EventEmitter {
 /** The media worker, run in this process by the code the real worker runs. */
 class InlineMediaWorker extends EventEmitter {
   postMessage(m: VariantRequest) {
-    void import('../../src/main/project/image-variants').then(({ handleVariantRequest }) => handleVariantRequest(m)).then((r) => this.emit('message', r));
+    void import('../../src/main/project/image-variants')
+      .then(({ handleVariantRequest }) => handleVariantRequest(m))
+      .then((r) => this.emit('message', r));
   }
   kill() {
     return true;
@@ -52,7 +67,8 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: (path: string) => (path.endsWith('media-worker.js') ? new InlineMediaWorker() : new FakeRuntime()) }
 }));
 
-const { importAsset, importAssetBatch, locateAssetFile, restoreAssetFiles, stopMediaWorker } = await import('../../src/main/project/assets');
+const { importAsset, importAssetBatch, locateAssetFile, restoreAssetFiles, stopMediaWorker } =
+  await import('../../src/main/project/assets');
 const { findMissingAssetFiles, missingFileDiagnostics } = await import('../../src/main/project/asset-files');
 const { isReadable } = await import('../../src/main/project/image-variants');
 const { imageProblem } = await import('../../src/main/project/media');
@@ -90,18 +106,35 @@ afterAll(() => stopMediaWorker());
 
 const picture = (format: 'jpeg' | 'png' | 'webp' | 'gif' | 'avif', width = 64, height = 48, colour = { r: 200, g: 120, b: 40 }) => {
   const img = sharp({ create: { width, height, channels: 3, background: colour } });
-  return (format === 'jpeg' ? img.jpeg() : format === 'png' ? img.png() : format === 'webp' ? img.webp() : format === 'gif' ? img.gif() : img.avif()).toBuffer();
+  return (
+    format === 'jpeg'
+      ? img.jpeg()
+      : format === 'png'
+        ? img.png()
+        : format === 'webp'
+          ? img.webp()
+          : format === 'gif'
+            ? img.gif()
+            : img.avif()
+  ).toBuffer();
 };
 
 /** A record's copies in one format (by their files' extension), as their widths. */
-const widthsIn = (r: { variants?: Array<{ width: number; file: string }> }, ext: string) => (r.variants ?? []).filter((v) => v.file.endsWith(`.${ext}`)).map((v) => v.width);
+const widthsIn = (r: { variants?: Array<{ width: number; file: string }> }, ext: string) =>
+  (r.variants ?? []).filter((v) => v.file.endsWith(`.${ext}`)).map((v) => v.width);
 
 /**
  * A picture's copies, exactly: `smaller` in its own format (`ext`), a WebP set reaching `full` (a WebP's own copies are
  * its set), and an AVIF set the same widths, which only an AVIF always has; any other picture has it or not
  * (`avif`, when the test knows). Nothing else.
  */
-function expectCopies(r: { variants?: Array<{ width: number; file: string }> }, ext: string, smaller: number[], full: number, avif?: boolean) {
+function expectCopies(
+  r: { variants?: Array<{ width: number; file: string }> },
+  ext: string,
+  smaller: number[],
+  full: number,
+  avif?: boolean
+) {
   const listed = (r.variants ?? []).map((v) => `${v.width} ${v.file.split('.').pop()}`);
   const set = (e: string) => [...smaller, full].map((w) => `${w} ${e}`);
   const own = smaller.map((w) => `${w} ${ext}`);
@@ -111,7 +144,10 @@ function expectCopies(r: { variants?: Array<{ width: number; file: string }> }, 
   const expected = ext === 'avif' || avif === true ? [withAvif] : avif === false ? [without] : [without, withAvif];
   expect(expected.map(sorted), `${ext} copies`).toContainEqual(sorted(listed));
   // Narrowest first.
-  expect((r.variants ?? []).map((v) => v.width), 'narrowest first').toEqual([...(r.variants ?? [])].map((v) => v.width).sort((a, b) => a - b));
+  expect(
+    (r.variants ?? []).map((v) => v.width),
+    'narrowest first'
+  ).toEqual([...(r.variants ?? [])].map((v) => v.width).sort((a, b) => a - b));
 }
 
 /** Write `data` as `name` in a fresh folder, and return its path. */
@@ -127,7 +163,7 @@ const importFile = (name: string, data: Buffer, project = temp('project')) => im
 /** A 1x1 PNG whose chunks are all whole and correctly checksummed, but whose image data no decoder can unpack. */
 async function damagedPng(): Promise<Buffer> {
   const png = Buffer.from(await picture('png', 1, 1));
-  for (let i = 8; i < png.length; ) {
+  for (let i = 8; i < png.length;) {
     const len = png.readUInt32BE(i);
     if (png.toString('latin1', i + 4, i + 8) === 'IDAT') {
       // A zlib header naming no compression method there is.
@@ -151,9 +187,13 @@ describe('importing a picture no browser can show', () => {
 
   it('refuses a photo that was cut short, at any point', async () => {
     const jpeg = await picture('jpeg', 400, 300);
-    for (const at of [jpeg.length - 2, Math.floor(jpeg.length / 2), 300, 20]) await expect(importFile('cut.jpg', jpeg.subarray(0, at)), `JPEG cut at ${at}`).rejects.toThrow(/^cut\.jpg was not imported because it is incomplete/);
+    for (const at of [jpeg.length - 2, Math.floor(jpeg.length / 2), 300, 20])
+      await expect(importFile('cut.jpg', jpeg.subarray(0, at)), `JPEG cut at ${at}`).rejects.toThrow(
+        /^cut\.jpg was not imported because it is incomplete/
+      );
     const png = await picture('png', 400, 300);
-    for (const at of [png.length - 1, png.length - 20, 40]) await expect(importFile('cut.png', png.subarray(0, at)), `PNG cut at ${at}`).rejects.toThrow(/^cut\.png .*incomplete/);
+    for (const at of [png.length - 1, png.length - 20, 40])
+      await expect(importFile('cut.png', png.subarray(0, at)), `PNG cut at ${at}`).rejects.toThrow(/^cut\.png .*incomplete/);
     for (const format of ['gif', 'webp', 'avif'] as const) {
       const whole = await picture(format, 400, 300);
       await expect(importFile(`cut.${format}`, whole.subarray(0, whole.length - 10)), format).rejects.toThrow(/incomplete/);
@@ -161,41 +201,71 @@ describe('importing a picture no browser can show', () => {
   });
 
   it('refuses a file whose contents are not the format its name says', async () => {
-    await expect(importFile('notes.png', Buffer.from('just some text, not a picture'))).rejects.toThrow(/^notes\.png was not imported because it is not a PNG image/);
+    await expect(importFile('notes.png', Buffer.from('just some text, not a picture'))).rejects.toThrow(
+      /^notes\.png was not imported because it is not a PNG image/
+    );
     await expect(importFile('photo.png', await picture('jpeg'))).rejects.toThrow(/not a PNG/);
   });
 
   it('refuses an SVG cut short, which would otherwise import as a blank picture', async () => {
     const svg = '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>\n';
-    await expect(importFile('cut.svg', Buffer.from(svg.slice(0, svg.indexOf('<rect'))))).rejects.toThrow(/^cut\.svg was not imported because it is incomplete/);
+    await expect(importFile('cut.svg', Buffer.from(svg.slice(0, svg.indexOf('<rect'))))).rejects.toThrow(
+      /^cut\.svg was not imported because it is incomplete/
+    );
     expect((await importFile('whole.svg', Buffer.from(svg))).record.mime).toBe('image/svg+xml');
-    expect((await importFile('closed.svg', Buffer.from('<!-- logo --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'))).record.mime).toBe('image/svg+xml');
-    const doctype = '\ufeff<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><!-- a --><!-- b -->';
-    expect((await importFile('doctype.svg', Buffer.from(`${doctype}<svg xmlns="http://www.w3.org/2000/svg" data-x="a>b" viewBox="0 0 1 1"/>`))).record.mime).toBe('image/svg+xml');
-    expect((await importFile('nested.svg', Buffer.from('<SVG xmlns="http://www.w3.org/2000/svg"><svg><rect/></svg></SVG>\n<!-- end -->'))).record.mime).toBe('image/svg+xml');
+    expect(
+      (await importFile('closed.svg', Buffer.from('<!-- logo --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'))).record.mime
+    ).toBe('image/svg+xml');
+    const doctype =
+      '\ufeff<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"><!-- a --><!-- b -->';
+    expect(
+      (await importFile('doctype.svg', Buffer.from(`${doctype}<svg xmlns="http://www.w3.org/2000/svg" data-x="a>b" viewBox="0 0 1 1"/>`)))
+        .record.mime
+    ).toBe('image/svg+xml');
+    expect(
+      (await importFile('nested.svg', Buffer.from('<SVG xmlns="http://www.w3.org/2000/svg"><svg><rect/></svg></SVG>\n<!-- end -->'))).record
+        .mime
+    ).toBe('image/svg+xml');
     // What a comment or a stylesheet holds is not markup, whatever it looks like.
-    const css = '<svg xmlns="http://www.w3.org/2000/svg"><style><![CDATA[ /* <!-- old hack */ rect { fill: red } ]]></style><!-- see <?xml-stylesheet in the docs --><rect width="1"/></svg>';
+    const css =
+      '<svg xmlns="http://www.w3.org/2000/svg"><style><![CDATA[ /* <!-- old hack */ rect { fill: red } ]]></style><!-- see <?xml-stylesheet in the docs --><rect width="1"/></svg>';
     expect((await importFile('styled.svg', Buffer.from(css))).record.mime).toBe('image/svg+xml');
     // A closing tag inside a comment, or one that closes an inner SVG, does not finish the file.
-    await expect(importFile('comment.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><!-- </svg> --><rect width="1"'))).rejects.toThrow(/incomplete/);
-    await expect(importFile('inner.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><svg><rect/></svg><rect'))).rejects.toThrow(/incomplete/);
-    await expect(importFile('child.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/><svg viewBox="0 0 1 1"/><rect'))).rejects.toThrow(/incomplete/);
-    await expect(importFile('open-comment.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect/><!-- unfinished</svg>'))).rejects.toThrow(/incomplete/);
+    await expect(
+      importFile('comment.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><!-- </svg> --><rect width="1"'))
+    ).rejects.toThrow(/incomplete/);
+    await expect(importFile('inner.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><svg><rect/></svg><rect'))).rejects.toThrow(
+      /incomplete/
+    );
+    await expect(
+      importFile('child.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/><svg viewBox="0 0 1 1"/><rect'))
+    ).rejects.toThrow(/incomplete/);
+    await expect(
+      importFile('open-comment.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect/><!-- unfinished</svg>'))
+    ).rejects.toThrow(/incomplete/);
     // Many comments before a cut-short root are read in a moment.
     const started = Date.now();
-    await expect(importFile('comments.svg', Buffer.from(`${'<!-- x -->'.repeat(5000)}<svg xmlns="http://www.w3.org/2000/svg"`))).rejects.toThrow();
-    await expect(importFile('openers.svg', Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg">${'<!--'.repeat(200_000)}`))).rejects.toThrow(/incomplete/);
+    await expect(
+      importFile('comments.svg', Buffer.from(`${'<!-- x -->'.repeat(5000)}<svg xmlns="http://www.w3.org/2000/svg"`))
+    ).rejects.toThrow();
+    await expect(
+      importFile('openers.svg', Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg">${'<!--'.repeat(200_000)}`))
+    ).rejects.toThrow(/incomplete/);
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it('writes nothing once the project may no longer be written to', async () => {
     const project = temp('project');
     const closed = async () => false;
-    await expect(importAsset(project, sourceFile('late.png', await picture('png')), [], closed)).rejects.toThrow(/^late\.png was not imported because the project was closed, or another app took it over/);
+    await expect(importAsset(project, sourceFile('late.png', await picture('png')), [], closed)).rejects.toThrow(
+      /^late\.png was not imported because the project was closed, or another app took it over/
+    );
     const { dir, record, source } = await photoProject();
     rmSync(join(dir, 'static/assets'), { recursive: true });
     await expect(locateAssetFile(dir, record, source, closed)).rejects.toThrow(/was not restored because the project was closed/);
-    await expect(locateAssetFile(dir, record, sourceFile('other.png', await picture('png', 900, 600)), closed)).rejects.toThrow(/can't be used because the project was closed/);
+    await expect(locateAssetFile(dir, record, sourceFile('other.png', await picture('png', 900, 600)), closed)).rejects.toThrow(
+      /can't be used because the project was closed/
+    );
     expect(existsSync(join(project, 'static'))).toBe(false);
     expect(existsSync(join(dir, 'static/assets'))).toBe(false);
   });
@@ -219,7 +289,12 @@ describe('importing a picture no browser can show', () => {
   });
 
   it('still imports every readable format, a small still one with only its WebP and AVIF copies', async () => {
-    for (const [name, format, ext] of [['a.jpg', 'jpeg', 'jpg'], ['b.png', 'png', 'png'], ['c.webp', 'webp', 'webp'], ['e.avif', 'avif', 'avif']] as const) {
+    for (const [name, format, ext] of [
+      ['a.jpg', 'jpeg', 'jpg'],
+      ['b.png', 'png', 'png'],
+      ['c.webp', 'webp', 'webp'],
+      ['e.avif', 'avif', 'avif']
+    ] as const) {
       const { record } = await importFile(name, await picture(format));
       expect(record, name).toMatchObject({ kind: 'image', width: 64, height: 48 });
       // No smaller copy, but the same size in the formats a page offers first.
@@ -229,7 +304,10 @@ describe('importing a picture no browser can show', () => {
     const gif = (await importFile('d.gif', await picture('gif'))).record;
     expect(gif).toMatchObject({ kind: 'image', width: 64, height: 48 });
     expect(gif.variants).toBeUndefined();
-    const { record } = await importFile('f.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>'));
+    const { record } = await importFile(
+      'f.svg',
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>')
+    );
     expect(record).toMatchObject({ kind: 'image', mime: 'image/svg+xml' });
     // A WebP gets smaller WebP copies, the original serving its full width.
     const big = await importFile('wide.webp', await picture('webp', 2000, 1000));
@@ -245,11 +323,17 @@ describe('importing a picture no browser can show', () => {
   it('keeps the good files of a batch while naming each refused one', async () => {
     const { c, dir } = await openProject();
     const good = sourceFile('good.png', await picture('png'));
-    const r = await c.importAssets([sourceFile('empty.jpg', Buffer.alloc(0)), good, sourceFile('cut.png', (await picture('png')).subarray(0, 30))]);
+    const r = await c.importAssets([
+      sourceFile('empty.jpg', Buffer.alloc(0)),
+      good,
+      sourceFile('cut.png', (await picture('png')).subarray(0, 30))
+    ]);
     expect(r.ok).toBe(false);
     expect(r.assetIds).toHaveLength(1);
     expect(c.session!.state.assets.assets[r.assetIds[0]]).toMatchObject({ name: 'good' });
-    expect(r.message).toMatch(/empty\.jpg was not imported because the file is empty\..*cut\.png was not imported because it is incomplete/);
+    expect(r.message).toMatch(
+      /empty\.jpg was not imported because the file is empty\..*cut\.png was not imported because it is incomplete/
+    );
     expect(existsSync(join(dir, c.session!.state.assets.assets[r.assetIds[0]].file))).toBe(true);
   }, 60_000);
 });
@@ -274,11 +358,20 @@ describe('finding image files that left the project folder', () => {
     expect(await findMissingAssetFiles(dir, assets)).toEqual([{ assetId: record.id, original: true, variants: [], damaged: [] }]);
     writeFileSync(join(dir, record.file), original);
     unlinkSync(join(dir, record.variants![1].file));
-    expect(await findMissingAssetFiles(dir, assets)).toEqual([{ assetId: record.id, original: false, variants: [record.variants![1].file], damaged: [] }]);
+    expect(await findMissingAssetFiles(dir, assets)).toEqual([
+      { assetId: record.id, original: false, variants: [record.variants![1].file], damaged: [] }
+    ]);
     unlinkSync(join(dir, record.file));
-    expect(await findMissingAssetFiles(dir, assets)).toEqual([{ assetId: record.id, original: true, variants: [record.variants![1].file], damaged: [] }]);
+    expect(await findMissingAssetFiles(dir, assets)).toEqual([
+      { assetId: record.id, original: true, variants: [record.variants![1].file], damaged: [] }
+    ]);
     rmSync(join(dir, 'static/assets'), { recursive: true });
-    expect((await findMissingAssetFiles(dir, assets))[0]).toEqual({ assetId: record.id, original: true, variants: record.variants!.map((v) => v.file), damaged: [] });
+    expect((await findMissingAssetFiles(dir, assets))[0]).toEqual({
+      assetId: record.id,
+      original: true,
+      variants: record.variants!.map((v) => v.file),
+      damaged: []
+    });
   });
 
   it('does not count a folder or a link in place of a file, and reports a font or a picture without copies by its file alone', async () => {
@@ -301,9 +394,24 @@ describe('finding image files that left the project folder', () => {
 
   it('names the image in Project health, as a problem while the site uses it, without mentioning how often', () => {
     const state = createStarterState('business', 'Health', true);
-    for (const a of themeSampleFiles()) state.assets.assets[a.id] = { id: a.id, name: a.name, file: `static/assets/${a.mediaId.replace('-', '')}-00000000.jpg`, mime: 'image/jpeg', bytes: 1, hash: a.id, kind: 'image', createdAt: 'now' };
+    for (const a of themeSampleFiles())
+      state.assets.assets[a.id] = {
+        id: a.id,
+        name: a.name,
+        file: `static/assets/${a.mediaId.replace('-', '')}-00000000.jpg`,
+        mime: 'image/jpeg',
+        bytes: 1,
+        hash: a.id,
+        kind: 'image',
+        createdAt: 'now'
+      };
     const missing = [
-      { assetId: READING, original: true, variants: ['static/assets/reading-00000000-480w.jpg', 'static/assets/reading-00000000-960w.jpg'], damaged: [] },
+      {
+        assetId: READING,
+        original: true,
+        variants: ['static/assets/reading-00000000-480w.jpg', 'static/assets/reading-00000000-960w.jpg'],
+        damaged: []
+      },
       { assetId: PERSON3, original: false, variants: ['static/assets/person3-00000000-480w.jpg'], damaged: [] }
     ];
     // Used with only a copy gone is a problem; unused with the original gone is a warning.
@@ -311,8 +419,19 @@ describe('finding image files that left the project folder', () => {
     walkImages(unused, (v) => v.assetId === READING && (v.assetId = null));
     expect(assetUsages(unused)[READING]).toBeUndefined();
     expect(missingFileDiagnostics(unused, missing)).toEqual([
-      { severity: 'warning', code: 'ASSET_FILE_MISSING', message: 'Reading nook is missing its original file and 2 smaller copies in the project folder. Locate the file or choose another image in Assets.', owner: { kind: 'asset', id: READING } },
-      { severity: 'error', code: 'ASSET_FILE_MISSING', message: 'Portrait 3 is missing a smaller copy in the project folder. Make the copies again in Assets.', owner: { kind: 'asset', id: PERSON3 } }
+      {
+        severity: 'warning',
+        code: 'ASSET_FILE_MISSING',
+        message:
+          'Reading nook is missing its original file and 2 smaller copies in the project folder. Locate the file or choose another image in Assets.',
+        owner: { kind: 'asset', id: READING }
+      },
+      {
+        severity: 'error',
+        code: 'ASSET_FILE_MISSING',
+        message: 'Portrait 3 is missing a smaller copy in the project folder. Make the copies again in Assets.',
+        owner: { kind: 'asset', id: PERSON3 }
+      }
     ]);
     // A second use changes nothing in what Project health says.
     const twice = structuredClone(state);
@@ -400,8 +519,12 @@ describe('bringing missing files back', () => {
   it('refuses a located file that is not a usable picture, writing nothing', async () => {
     const { dir, record } = await photoProject();
     rmSync(join(dir, 'static/assets'), { recursive: true });
-    await expect(locateAssetFile(dir, record, sourceFile('nook.png', await damagedPng()))).rejects.toThrow(/^nook\.png can't be used because it is damaged/);
-    await expect(locateAssetFile(dir, record, sourceFile('nook.jpg', Buffer.alloc(0)))).rejects.toThrow(/^nook\.jpg can't be used because the file is empty/);
+    await expect(locateAssetFile(dir, record, sourceFile('nook.png', await damagedPng()))).rejects.toThrow(
+      /^nook\.png can't be used because it is damaged/
+    );
+    await expect(locateAssetFile(dir, record, sourceFile('nook.jpg', Buffer.alloc(0)))).rejects.toThrow(
+      /^nook\.jpg can't be used because the file is empty/
+    );
     await expect(locateAssetFile(dir, record, sourceFile('nook.woff2', Buffer.from('wOF2')))).rejects.toThrow(/not an image/);
     expect(existsSync(join(dir, 'static/assets'))).toBe(false);
   });
@@ -413,7 +536,13 @@ describe('bringing missing files back', () => {
     // Imported by an older version, which also made a 960px copy of a 1000px picture.
     const stem = record.file.replace(/\.jpg$/, '');
     expectCopies(record, 'jpg', [160, 480], 1000);
-    const older: AssetRecord = { ...record, variants: [{ width: 480, file: `${stem}-480w.jpg` }, { width: 960, file: `${stem}-960w.jpg` }] };
+    const older: AssetRecord = {
+      ...record,
+      variants: [
+        { width: 480, file: `${stem}-480w.jpg` },
+        { width: 960, file: `${stem}-960w.jpg` }
+      ]
+    };
     const r = await restoreAssetFiles(dir, older);
     expect(r).toEqual({ written: [`${stem}-960w.jpg`], failed: [] });
     expect((await sharp(join(dir, `${stem}-960w.jpg`)).metadata()).width).toBe(960);
@@ -501,16 +630,34 @@ describe('a smaller copy that is there but damaged (#1459)', () => {
     // Beside a copy that is gone: both are to be made again, and only the one there is damaged.
     const gone = record.variants![0].file;
     unlinkSync(join(dir, gone));
-    expect(await findMissingAssetFiles(dir, assets)).toEqual([{ assetId: record.id, original: false, variants: listed(record, [gone, webp]), damaged: [webp] }]);
+    expect(await findMissingAssetFiles(dir, assets)).toEqual([
+      { assetId: record.id, original: false, variants: listed(record, [gone, webp]), damaged: [webp] }
+    ]);
   });
 
   it('is said in Project health by its file name, beside what is missing', () => {
     const state = createStarterState('business', 'Health', true);
-    for (const a of themeSampleFiles()) state.assets.assets[a.id] = { id: a.id, name: a.name, file: `static/assets/${a.mediaId.replace('-', '')}-00000000.jpg`, mime: 'image/jpeg', bytes: 1, hash: a.id, kind: 'image', createdAt: 'now' };
+    for (const a of themeSampleFiles())
+      state.assets.assets[a.id] = {
+        id: a.id,
+        name: a.name,
+        file: `static/assets/${a.mediaId.replace('-', '')}-00000000.jpg`,
+        mime: 'image/jpeg',
+        bytes: 1,
+        hash: a.id,
+        kind: 'image',
+        createdAt: 'now'
+      };
     const avif = 'static/assets/person3-00000000-480w.avif';
     const webp = 'static/assets/person3-00000000-960w.webp';
-    expect(missingFileDiagnostics(state, [{ assetId: PERSON3, original: false, variants: [avif], damaged: [avif] }])[0].message).toBe('Portrait 3 has a damaged smaller copy (person3-00000000-480w.avif) in the project folder. Make the copies again in Assets.');
-    expect(missingFileDiagnostics(state, [{ assetId: PERSON3, original: true, variants: ['static/assets/person3-00000000-160w.jpg', avif, webp], damaged: [avif, webp] }])[0].message).toBe(
+    expect(missingFileDiagnostics(state, [{ assetId: PERSON3, original: false, variants: [avif], damaged: [avif] }])[0].message).toBe(
+      'Portrait 3 has a damaged smaller copy (person3-00000000-480w.avif) in the project folder. Make the copies again in Assets.'
+    );
+    expect(
+      missingFileDiagnostics(state, [
+        { assetId: PERSON3, original: true, variants: ['static/assets/person3-00000000-160w.jpg', avif, webp], damaged: [avif, webp] }
+      ])[0].message
+    ).toBe(
       'Portrait 3 is missing its original file and a smaller copy and has 2 damaged smaller copies (person3-00000000-480w.avif, person3-00000000-960w.webp) in the project folder. Locate the file or choose another image in Assets.'
     );
   });
@@ -521,7 +668,10 @@ describe('a smaller copy that is there but damaged (#1459)', () => {
     const others = [record.file, ...record.variants!.map((v) => v.file).filter((f) => f !== avif)];
     const kept = Object.fromEntries(others.map((f) => [f, readFileSync(join(dir, f))]));
     expect(await restoreAssetFiles(dir, record)).toEqual({ written: [avif], failed: [] });
-    expect(await sharp(join(dir, avif)).metadata()).toMatchObject({ format: 'heif', width: record.variants!.find((v) => v.file === avif)!.width });
+    expect(await sharp(join(dir, avif)).metadata()).toMatchObject({
+      format: 'heif',
+      width: record.variants!.find((v) => v.file === avif)!.width
+    });
     for (const [file, bytes] of Object.entries(kept)) expect(readFileSync(join(dir, file)).equals(bytes), file).toBe(true);
     expect(await findMissingAssetFiles(dir, { [record.id]: record })).toEqual([]);
     expect(await restoreAssetFiles(dir, record)).toEqual({ written: [], failed: [] });
@@ -556,41 +706,111 @@ describe('a smaller copy that is there but damaged (#1459)', () => {
     await s.refreshAssetFiles();
     const snap = c.snapshot()!;
     expect(snap.missingAssets).toEqual([{ assetId: HERO, original: false, variants: [webp], damaged: [webp] }]);
-    expect(snap.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING')).toEqual({ severity: 'error', code: 'ASSET_FILE_MISSING', message: `Hero interior has a damaged smaller copy (${name}) in the project folder. Make the copies again in Assets.`, owner: { kind: 'asset', id: HERO } });
+    expect(snap.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING')).toEqual({
+      severity: 'error',
+      code: 'ASSET_FILE_MISSING',
+      message: `Hero interior has a damaged smaller copy (${name}) in the project folder. Make the copies again in Assets.`,
+      owner: { kind: 'asset', id: HERO }
+    });
     // A website export stops before it gets to the photos' details, saying how to repair the copy; an editable one
     // goes ahead and says it carries the damaged copy.
     const site = await c.buildStaticTo(join(temp('dest'), 'site'));
-    expect(site).toMatchObject({ ok: false, assetId: HERO, message: `Hero interior has a damaged smaller copy (${name}) in the project folder, and the website uses it. Make the copies again in Assets, then export again.`, warnings: [`Hero interior: ${webp} damaged.`] });
+    expect(site).toMatchObject({
+      ok: false,
+      assetId: HERO,
+      message: `Hero interior has a damaged smaller copy (${name}) in the project folder, and the website uses it. Make the copies again in Assets, then export again.`,
+      warnings: [`Hero interior: ${webp} damaged.`]
+    });
     const source = await c.exportSourceTo(join(temp('dest'), 'source'));
     expect(source.ok).toBe(true);
-    expect(source.warnings).toContain(`Hero interior has a damaged smaller copy (${name}) in the project folder, so the exported project has the damaged copy as it is. Make the copies again in Assets and export again.`);
+    expect(source.warnings).toContain(
+      `Hero interior has a damaged smaller copy (${name}) in the project folder, so the exported project has the damaged copy as it is. Make the copies again in Assets and export again.`
+    );
     // Make the copy again: the copy is whole, and nothing is wrong any more.
     expect(await c.regenerateAssetCopies(HERO)).toEqual({ ok: true, message: 'Made a smaller copy of Hero interior again.' });
-    expect(await sharp(join(dir, webp)).metadata()).toMatchObject({ format: 'webp', width: hero.variants!.find((v) => v.file === webp)!.width });
+    expect(await sharp(join(dir, webp)).metadata()).toMatchObject({
+      format: 'webp',
+      width: hero.variants!.find((v) => v.file === webp)!.width
+    });
     expect(c.snapshot()!.missingAssets).toEqual([]);
     expect(c.snapshot()!.diagnostics.some((d) => d.code === 'ASSET_FILE_MISSING')).toBe(false);
   }, 60_000);
 });
 
 describe('giving a library image a new file', () => {
-  const record = (): AssetRecord => ({ id: 'a_pic', name: 'Pic', file: 'static/assets/pic-11111111.jpg', mime: 'image/jpeg', bytes: 10, width: 1200, height: 800, hash: 'old', kind: 'image', originalName: 'pic_final.JPG', createdAt: 'then', description: 'Our studio', altSuggestion: 'A studio', variants: [{ width: 480, file: 'static/assets/pic-11111111-480w.jpg' }] });
-  const relink = { type: 'asset.relink' as const, assetId: 'a_pic', file: 'static/assets/new-22222222.webp', mime: 'image/webp', bytes: 20, hash: 'new', width: 300, height: 200 };
+  const record = (): AssetRecord => ({
+    id: 'a_pic',
+    name: 'Pic',
+    file: 'static/assets/pic-11111111.jpg',
+    mime: 'image/jpeg',
+    bytes: 10,
+    width: 1200,
+    height: 800,
+    hash: 'old',
+    kind: 'image',
+    originalName: 'pic_final.JPG',
+    createdAt: 'then',
+    description: 'Our studio',
+    altSuggestion: 'A studio',
+    variants: [{ width: 480, file: 'static/assets/pic-11111111-480w.jpg' }]
+  });
+  const relink = {
+    type: 'asset.relink' as const,
+    assetId: 'a_pic',
+    file: 'static/assets/new-22222222.webp',
+    mime: 'image/webp',
+    bytes: 20,
+    hash: 'new',
+    width: 300,
+    height: 200
+  };
   const named = { ...relink, originalName: 'new_pic.webp' };
 
   it('keeps the image, its details and every use with its alt text, and replaces the file details (and the old picture’s suggested alt text) as a whole', () => {
     let s = createStarterState('blank', 'Relink', false);
     s = applyOperations(s, [{ type: 'asset.add', asset: record() }]).state;
-    const c = applyOperations(s, [{ type: 'component.createCode', name: 'Pic', source: '<p>x</p>\n', properties: { photo: { type: 'image', label: 'Photo' } } }]);
-    s = applyOperations(c.state, [{ type: 'node.insert', owner: { kind: 'page', id: c.state.site.homePageId }, definitionId: c.results[0].definitionId as string, props: { photo: { assetId: 'a_pic', alt: 'The studio at dusk' } } }]).state;
-    const withCopies = applyOperations(s, [{ ...relink, file: 'static/assets/new-22222222.jpg', mime: 'image/jpeg', variants: [{ width: 480, file: 'static/assets/new-22222222-480w.jpg' }] }]).state.assets.assets.a_pic;
+    const c = applyOperations(s, [
+      { type: 'component.createCode', name: 'Pic', source: '<p>x</p>\n', properties: { photo: { type: 'image', label: 'Photo' } } }
+    ]);
+    s = applyOperations(c.state, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: c.state.site.homePageId },
+        definitionId: c.results[0].definitionId as string,
+        props: { photo: { assetId: 'a_pic', alt: 'The studio at dusk' } }
+      }
+    ]).state;
+    const withCopies = applyOperations(s, [
+      {
+        ...relink,
+        file: 'static/assets/new-22222222.jpg',
+        mime: 'image/jpeg',
+        variants: [{ width: 480, file: 'static/assets/new-22222222-480w.jpg' }]
+      }
+    ]).state.assets.assets.a_pic;
     expect(withCopies.variants).toEqual([{ width: 480, file: 'static/assets/new-22222222-480w.jpg' }]);
     // The old file's name never stands for a file that came without one.
     expect(withCopies.originalName).toBeUndefined();
     const after = applyOperations(s, [named]).state;
-    expect(after.assets.assets.a_pic).toEqual({ originalName: 'new_pic.webp',  id: 'a_pic', name: 'Pic', file: relink.file, mime: 'image/webp', bytes: 20, width: 300, height: 200, hash: 'new', kind: 'image', createdAt: 'then', description: 'Our studio' });
+    expect(after.assets.assets.a_pic).toEqual({
+      originalName: 'new_pic.webp',
+      id: 'a_pic',
+      name: 'Pic',
+      file: relink.file,
+      mime: 'image/webp',
+      bytes: 20,
+      width: 300,
+      height: 200,
+      hash: 'new',
+      kind: 'image',
+      createdAt: 'then',
+      description: 'Our studio'
+    });
     expect(JSON.stringify(after.pages)).toContain('{"assetId":"a_pic","alt":"The studio at dusk"}');
     expect(assetUsages(after).a_pic).toBe(1);
-    const svg = applyOperations(s, [{ ...relink, file: 'static/assets/new-22222222.svg', mime: 'image/svg+xml', width: undefined, height: undefined }]).state.assets.assets.a_pic;
+    const svg = applyOperations(s, [
+      { ...relink, file: 'static/assets/new-22222222.svg', mime: 'image/svg+xml', width: undefined, height: undefined }
+    ]).state.assets.assets.a_pic;
     expect([svg.width, svg.height, svg.variants]).toEqual([undefined, undefined, undefined]);
   });
 
@@ -602,8 +822,11 @@ describe('giving a library image a new file', () => {
     expect(validateOperation({ ...relink, variants: [{ width: 480, file: 'static/assets/x-480w.gif' }] }).ok).toBe(false);
     expect(validateOperation({ ...relink, variants: [{ width: 0, file: 'static/assets/x-480w.jpg' }] }).ok).toBe(false);
     expect(validateOperation({ ...relink, variants: [{ width: 480.5, file: 'static/assets/x-480w.jpg' }] }).ok).toBe(false);
-    for (const ext of ['jpg', 'png', 'webp', 'avif']) expect(validateOperation({ ...relink, variants: [{ width: 480, file: `static/assets/x-480w.${ext}` }] }).ok, ext).toBe(true);
-    const s = applyOperations(createStarterState('blank', 'Font', false), [{ type: 'asset.add', asset: { ...record(), kind: 'font' } }]).state;
+    for (const ext of ['jpg', 'png', 'webp', 'avif'])
+      expect(validateOperation({ ...relink, variants: [{ width: 480, file: `static/assets/x-480w.${ext}` }] }).ok, ext).toBe(true);
+    const s = applyOperations(createStarterState('blank', 'Font', false), [
+      { type: 'asset.add', asset: { ...record(), kind: 'font' } }
+    ]).state;
     expect(() => applyOperations(s, [relink])).toThrow(/not an image/);
   });
 
@@ -616,7 +839,10 @@ describe('giving a library image a new file', () => {
       expect(ai).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
       // Nor a change made as part of an AI run, whatever it calls itself.
       expect(await s.beginRun('run_relink')).toBeNull();
-      expect(await s.apply({ operations: [relink] }, { label: 'Relink', source: 'user', runId: 'run_relink' })).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+      expect(await s.apply({ operations: [relink] }, { label: 'Relink', source: 'user', runId: 'run_relink' })).toMatchObject({
+        ok: false,
+        error: { code: 'SCOPE_MISMATCH' }
+      });
       expect(s.state.assets.assets.a_pic.file).toBe(record().file);
     } finally {
       await s.close();
@@ -660,7 +886,10 @@ async function openProject(): Promise<{ c: InstanceType<typeof Controller>; dir:
   writeFileSync(join(dir, 'vite.config.js'), 'export default {};');
   mkdirSync(join(dir, 'node_modules/@sveltejs/kit'), { recursive: true });
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha(lock + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha(lock + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   const c = new Controller(() => null);
   c.send = () => undefined;
   controllers.push(c);
@@ -670,7 +899,7 @@ async function openProject(): Promise<{ c: InstanceType<typeof Controller>; dir:
 
 /** Wait for `check`, by the clock rather than a count of short sleeps, which a loaded runner stretches past the test's timeout. */
 async function until(check: () => boolean, what: string, ms = 10_000) {
-  for (const end = Date.now() + ms; !check() && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
+  for (const end = Date.now() + ms; !check() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
   if (!check()) throw new Error(`Timed out waiting for ${what}`);
 }
 
@@ -684,7 +913,11 @@ describe('a project whose picture was moved out of its folder', () => {
     await s.refreshAssetFiles();
     for (const watcher of partOf<{ watchers: Array<{ close(): void }> }>(c, 'external').watchers) watcher.close();
     unlinkSync(join(dir, s.state.assets.assets[READING].file));
-    await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === READING && m.original), 'the silent watch to be recovered by the asset poll', 20_000);
+    await until(
+      () => c.snapshot()!.missingAssets.some((m) => m.assetId === READING && m.original),
+      'the silent watch to be recovered by the asset poll',
+      20_000
+    );
   });
 
   it('lists it in Project health with its uses kept, and relinks a new picture in one step that can be undone', async () => {
@@ -716,16 +949,32 @@ describe('a project whose picture was moved out of its folder', () => {
     // The folder watcher notices; the library entry and its uses stay. It can report while files are still going, so
     // wait for all of them.
     const gone = 1 + (nook.variants ?? []).length;
-    await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === READING && (m.original ? 1 : 0) + m.variants.length === gone), 'the missing files to be noticed', 10_000);
+    await until(
+      () => c.snapshot()!.missingAssets.some((m) => m.assetId === READING && (m.original ? 1 : 0) + m.variants.length === gone),
+      'the missing files to be noticed',
+      10_000
+    );
     const snap = c.snapshot()!;
-    expect(snap.missingAssets).toEqual([{ assetId: READING, original: true, variants: (nook.variants ?? []).map((v) => v.file), damaged: [] }]);
-    expect(snap.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING')).toMatchObject({ severity: 'error', owner: { kind: 'asset', id: READING }, message: expect.stringMatching(/^Reading nook is missing its original file/) });
+    expect(snap.missingAssets).toEqual([
+      { assetId: READING, original: true, variants: (nook.variants ?? []).map((v) => v.file), damaged: [] }
+    ]);
+    expect(snap.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING')).toMatchObject({
+      severity: 'error',
+      owner: { kind: 'asset', id: READING },
+      message: expect.stringMatching(/^Reading nook is missing its original file/)
+    });
     expect(snap.assetUsage[READING]).toBe(uses);
     // The AI's own checks never see it: it cannot bring the file back.
     expect(s.diagnostics().some((d) => d.code === 'ASSET_FILE_MISSING')).toBe(false);
     // A website export stops before the build, naming the image; an editable one goes ahead and says what it lacks.
     const site = await c.buildStaticTo(join(temp('dest'), 'site'));
-    expect(site).toMatchObject({ ok: false, assetId: READING, message: expect.stringMatching(/^Reading nook is missing its original file and \d+ smaller copies in the project folder, and the website uses them\. Locate the file in Assets, then export again\.$/) });
+    expect(site).toMatchObject({
+      ok: false,
+      assetId: READING,
+      message: expect.stringMatching(
+        /^Reading nook is missing its original file and \d+ smaller copies in the project folder, and the website uses them\. Locate the file in Assets, then export again\.$/
+      )
+    });
     const source = await c.exportSourceTo(join(temp('dest'), 'source'));
     expect(source.ok).toBe(true);
     expect(source.warnings).toContainEqual(expect.stringMatching(/^Reading nook is missing its original file/));
@@ -734,7 +983,12 @@ describe('a project whose picture was moved out of its folder', () => {
     // A different picture becomes this image's file, everywhere it is used.
     const replacement = sourceFile('new-nook.png', await picture('png', 900, 600, { r: 40, g: 160, b: 90 }));
     const r = await c.locateAsset(READING, replacement);
-    expect(r).toMatchObject({ ok: true, message: 'new-nook.png now shows wherever Reading nook is used.', entryId: expect.any(String), revision: s.revision });
+    expect(r).toMatchObject({
+      ok: true,
+      message: 'new-nook.png now shows wherever Reading nook is used.',
+      entryId: expect.any(String),
+      revision: s.revision
+    });
     expect(c.snapshot()!.history.entries.find((e) => e.id === r.entryId)).toMatchObject({ applied: true });
     const relinked = s.state.assets.assets[READING];
     expect(relinked.originalName).toBe('new-nook.png');
@@ -799,7 +1053,10 @@ describe('a project whose picture was moved out of its folder', () => {
     expect(r.message).toMatch(/^Made \d+ smaller copies of Hero interior again\.$|^Made a smaller copy of Hero interior again\.$/);
     for (const v of hero.variants!) expect(existsSync(join(dir, v.file))).toBe(true);
     expect(c.snapshot()!.missingAssets).toEqual([]);
-    expect(await c.locateAsset('a_nope', sourceFile('x.png', await picture('png')))).toEqual({ ok: false, message: 'That image is no longer in the library.' });
+    expect(await c.locateAsset('a_nope', sourceFile('x.png', await picture('png')))).toEqual({
+      ok: false,
+      message: 'That image is no longer in the library.'
+    });
   }, 60_000);
 });
 
@@ -814,7 +1071,10 @@ describe('exporting with missing image files', () => {
     state.assets.assets[spare.id] = { ...spare, name: 'Spare' };
     mkdirSync(join(dir, 'src/routes'), { recursive: true });
     const name = (f: string) => f.split('/').pop();
-    writeFileSync(join(dir, 'src/routes/+page.svelte'), `<img src="/assets/${name(used.file)}" srcset="${used.variants!.map((v) => `/assets/${name(v.file)} ${v.width}w`).join(', ')}" alt="">`);
+    writeFileSync(
+      join(dir, 'src/routes/+page.svelte'),
+      `<img src="/assets/${name(used.file)}" srcset="${used.variants!.map((v) => `/assets/${name(v.file)} ${v.width}w`).join(', ')}" alt="">`
+    );
     return { dir, state, used: state.assets.assets[used.id], spare: state.assets.assets[spare.id] };
   }
 
@@ -822,8 +1082,12 @@ describe('exporting with missing image files', () => {
     const { dir, state, used, spare } = await staged();
     expect(await missingWebsiteAssets(dir, state)).toEqual([]);
     unlinkSync(join(dir, spare.file));
-    expect(await missingWebsiteAssets(dir, state)).toEqual([{ asset: spare, missing: { assetId: spare.id, original: true, variants: [], damaged: [] }, used: false }]);
-    expect(missingUnusedWarnings(await missingWebsiteAssets(dir, state))).toEqual(['Spare is missing its original file in the project folder. No page or code names it, so the website was exported without it.']);
+    expect(await missingWebsiteAssets(dir, state)).toEqual([
+      { asset: spare, missing: { assetId: spare.id, original: true, variants: [], damaged: [] }, used: false }
+    ]);
+    expect(missingUnusedWarnings(await missingWebsiteAssets(dir, state))).toEqual([
+      'Spare is missing its original file in the project folder. No page or code names it, so the website was exported without it.'
+    ]);
     // A copy the site does not name (only the original is, as a favicon would be) blocks nothing.
     const page = readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8');
     writeFileSync(join(dir, 'src/routes/+page.svelte'), `<link rel="icon" href="/assets/${used.file.split('/').pop()}">`);
@@ -834,27 +1098,42 @@ describe('exporting with missing image files', () => {
     writeFileSync(join(dir, 'src/routes/+page.svelte'), page);
     unlinkSync(join(dir, used.variants![1].file));
     const copyGone = (await missingWebsiteAssets(dir, state)).filter((m) => m.used);
-    expect(missingAssetsStop(copyGone).message).toBe('Reading nook is missing a smaller copy in the project folder, and the website uses it. Make the copies again in Assets, then export again.');
+    expect(missingAssetsStop(copyGone).message).toBe(
+      'Reading nook is missing a smaller copy in the project folder, and the website uses it. Make the copies again in Assets, then export again.'
+    );
     unlinkSync(join(dir, used.file));
     const stop = missingAssetsStop((await missingWebsiteAssets(dir, state)).filter((m) => m.used));
-    expect(stop.message).toBe('Reading nook is missing its original file and a smaller copy in the project folder, and the website uses them. Locate the file in Assets, then export again.');
+    expect(stop.message).toBe(
+      'Reading nook is missing its original file and a smaller copy in the project folder, and the website uses them. Locate the file in Assets, then export again.'
+    );
     expect(stop.warnings).toEqual([`Reading nook: ${used.file}, ${used.variants![1].file} not found.`]);
   });
 
   it('judges a missing copy by the names it asks about alone, whatever a damaged copy beside it says', async () => {
     const { dir, state, used } = await staged();
     // Edited by hand, one more copy names no file: the search for missing files passes it by, and so does the answer.
-    const damaged = { ...used, variants: [...used.variants!, { ...used.variants![0], file: 17 } as unknown as NonNullable<typeof used.variants>[number]] };
+    const damaged = {
+      ...used,
+      variants: [...used.variants!, { ...used.variants![0], file: 17 } as unknown as NonNullable<typeof used.variants>[number]]
+    };
     state.assets.assets[used.id] = damaged;
     writeFileSync(join(dir, 'src/routes/+page.svelte'), `<link rel="icon" href="/assets/${used.file.split('/').pop()}">`);
     unlinkSync(join(dir, used.variants![0].file));
     const found = await missingWebsiteAssets(dir, state);
-    expect(found).toEqual([{ asset: damaged, missing: { assetId: used.id, original: false, variants: [used.variants![0].file], damaged: [] }, used: false }]);
+    expect(found).toEqual([
+      { asset: damaged, missing: { assetId: used.id, original: false, variants: [used.variants![0].file], damaged: [] }, used: false }
+    ]);
     // The missing copy named by the site is used, the damaged copy beside it still no name.
     writeFileSync(join(dir, 'src/routes/+page.svelte'), `<img src="/assets/${used.variants![0].file.split('/').pop()}" alt="">`);
     expect((await missingWebsiteAssets(dir, state))[0].used).toBe(true);
     // With the original gone too, its JPEG and PNG copies are asked about, and a copy that names a list of files is none.
-    state.assets.assets[used.id] = { ...damaged, variants: [...damaged.variants!, { ...used.variants![0], file: [used.variants![0].file] } as unknown as NonNullable<typeof used.variants>[number]] };
+    state.assets.assets[used.id] = {
+      ...damaged,
+      variants: [
+        ...damaged.variants!,
+        { ...used.variants![0], file: [used.variants![0].file] } as unknown as NonNullable<typeof used.variants>[number]
+      ]
+    };
     unlinkSync(join(dir, used.file));
     writeFileSync(join(dir, 'src/routes/+page.svelte'), `<img src="/assets/${used.variants![1].file.split('/').pop()}" alt="">`);
     const gone = await missingWebsiteAssets(dir, state);
@@ -875,7 +1154,10 @@ describe('exporting with missing image files', () => {
     expect((await missingWebsiteAssets(dir, state)).map((m) => [m.asset.name, m.used])).toEqual([['Reading nook', false]]);
     writeFileSync(join(dir, 'src/routes/+page.svelte'), `<img src="/assets/${name(used.variants![0].file)}" alt="">`);
     // A longer file name that starts with this one is another file.
-    writeFileSync(join(dir, 'src/routes/+page.svelte'), `<a href="/downloads/${name(used.file)}.webp">Download</a> <img src="/assets/${name(used.file)}-old.jpg" alt="">`);
+    writeFileSync(
+      join(dir, 'src/routes/+page.svelte'),
+      `<a href="/downloads/${name(used.file)}.webp">Download</a> <img src="/assets/${name(used.file)}-old.jpg" alt="">`
+    );
     expect((await missingWebsiteAssets(dir, state)).map((m) => m.used)).toEqual([false]);
     writeFileSync(join(dir, 'src/routes/+page.svelte'), `<p>See ${name(used.file)}.</p><img src="/assets/${name(used.file)}?v=2" alt="">`);
     expect((await missingWebsiteAssets(dir, state)).map((m) => m.used)).toEqual([true]);
@@ -888,24 +1170,45 @@ describe('exporting with missing image files', () => {
     writeFileSync(join(dir, copy), readFileSync(join(dir, copy)).subarray(0, 24));
     const found = await missingWebsiteAssets(dir, state);
     expect(found).toEqual([{ asset: used, missing: { assetId: used.id, original: false, variants: [copy], damaged: [copy] }, used: true }]);
-    expect(missingAssetsStop(found)).toEqual({ message: `Reading nook has a damaged smaller copy (${name}) in the project folder, and the website uses it. Make the copies again in Assets, then export again.`, warnings: [`Reading nook: ${copy} damaged.`] });
-    expect(missingSourceWarnings(state, found.map((m) => m.missing))).toEqual([`Reading nook has a damaged smaller copy (${name}) in the project folder, so the exported project has the damaged copy as it is. Make the copies again in Assets and export again.`]);
+    expect(missingAssetsStop(found)).toEqual({
+      message: `Reading nook has a damaged smaller copy (${name}) in the project folder, and the website uses it. Make the copies again in Assets, then export again.`,
+      warnings: [`Reading nook: ${copy} damaged.`]
+    });
+    expect(
+      missingSourceWarnings(
+        state,
+        found.map((m) => m.missing)
+      )
+    ).toEqual([
+      `Reading nook has a damaged smaller copy (${name}) in the project folder, so the exported project has the damaged copy as it is. Make the copies again in Assets and export again.`
+    ]);
     // Beside a missing copy, each is said for what it is.
     const gone = used.variants![0].file;
     unlinkSync(join(dir, gone));
     const both = await missingWebsiteAssets(dir, state);
     expect(missingAssetsStop(both).warnings).toEqual([`Reading nook: ${gone} not found; ${copy} damaged.`]);
-    expect(missingSourceWarnings(state, both.map((m) => m.missing))).toEqual([`Reading nook is missing a smaller copy and has a damaged smaller copy (${name}) in the project folder, so the exported project is missing the same files and has the damaged copy as it is. Make the copies again in Assets and export again.`]);
+    expect(
+      missingSourceWarnings(
+        state,
+        both.map((m) => m.missing)
+      )
+    ).toEqual([
+      `Reading nook is missing a smaller copy and has a damaged smaller copy (${name}) in the project folder, so the exported project is missing the same files and has the damaged copy as it is. Make the copies again in Assets and export again.`
+    ]);
     // Named by no page, the website goes without it, and says so.
     writeFileSync(join(dir, 'src/routes/+page.svelte'), `<link rel="icon" href="/assets/${used.file.split('/').pop()}">`);
     writeFileSync(join(dir, gone), await picture('jpeg', 160, 107));
-    expect(missingUnusedWarnings(await missingWebsiteAssets(dir, state))).toEqual([`Reading nook has a damaged smaller copy (${name}) in the project folder. No page or code names it, so the website was exported without it.`]);
+    expect(missingUnusedWarnings(await missingWebsiteAssets(dir, state))).toEqual([
+      `Reading nook has a damaged smaller copy (${name}) in the project folder. No page or code names it, so the website was exported without it.`
+    ]);
   });
 
   it('notes in an editable export which pictures it does not have', async () => {
     const { dir, state, used } = await staged();
     unlinkSync(join(dir, used.file));
-    expect(missingSourceWarnings(state, await findMissingAssetFiles(dir, state.assets.assets))).toEqual(['Reading nook is missing its original file in the project folder, so the exported project does not have it either. Fix it in Assets and export again.']);
+    expect(missingSourceWarnings(state, await findMissingAssetFiles(dir, state.assets.assets))).toEqual([
+      'Reading nook is missing its original file in the project folder, so the exported project does not have it either. Fix it in Assets and export again.'
+    ]);
   });
 });
 
@@ -930,9 +1233,18 @@ describe('a font whose file left the project folder (#1425)', () => {
     state.assets.assets[record.id] = record;
     const said = `${record.name} is missing its font file (${fileName(record)}) in the project folder.`;
     // A warning while no style uses the family, a problem once one does.
-    expect(missingFileDiagnostics(state, missing, () => ({}))).toEqual([{ severity: 'warning', code: 'ASSET_FILE_MISSING', message: `${said} Locate the file in Assets, or remove the font.`, owner: { kind: 'asset', id: record.id } }]);
+    expect(missingFileDiagnostics(state, missing, () => ({}))).toEqual([
+      {
+        severity: 'warning',
+        code: 'ASSET_FILE_MISSING',
+        message: `${said} Locate the file in Assets, or remove the font.`,
+        owner: { kind: 'asset', id: record.id }
+      }
+    ]);
     expect(missingFileDiagnostics(state, missing, () => ({ [record.id]: 1 }))[0].severity).toBe('error');
-    expect(missingSourceWarnings(state, missing)).toEqual([`${record.name} is missing its font file (${fileName(record)}) in the project folder, so the exported project does not have it either. Fix it in Assets and export again.`]);
+    expect(missingSourceWarnings(state, missing)).toEqual([
+      `${record.name} is missing its font file (${fileName(record)}) in the project folder, so the exported project does not have it either. Fix it in Assets and export again.`
+    ]);
   });
 
   it('stops a website export whose styles name the missing font, naming the face', async () => {
@@ -941,15 +1253,22 @@ describe('a font whose file left the project folder (#1425)', () => {
     const { record } = await importAsset(dir, sourceFile('Lora.woff2', readFileSync(LORA)), []);
     state.assets.assets[record.id] = record;
     mkdirSync(join(dir, 'src/lib'), { recursive: true });
-    writeFileSync(join(dir, 'src/lib/tokens.css'), `@font-face { font-family: 'Lora'; src: url('/assets/${fileName(record)}') format('woff2'); }`);
+    writeFileSync(
+      join(dir, 'src/lib/tokens.css'),
+      `@font-face { font-family: 'Lora'; src: url('/assets/${fileName(record)}') format('woff2'); }`
+    );
     expect(await missingWebsiteAssets(dir, state)).toEqual([]);
     unlinkSync(join(dir, record.file));
     const found = await missingWebsiteAssets(dir, state);
     expect(found).toEqual([{ asset: record, missing: { assetId: record.id, original: true, variants: [], damaged: [] }, used: true }]);
-    expect(missingAssetsStop(found).message).toBe(`${record.name} is missing its font file (${fileName(record)}) in the project folder, and the website uses it. Locate the file in Assets, then export again.`);
+    expect(missingAssetsStop(found).message).toBe(
+      `${record.name} is missing its font file (${fileName(record)}) in the project folder, and the website uses it. Locate the file in Assets, then export again.`
+    );
     // Named nowhere, it lets the export pass with a note.
     writeFileSync(join(dir, 'src/lib/tokens.css'), '');
-    expect(missingUnusedWarnings(await missingWebsiteAssets(dir, state))).toEqual([`${record.name} is missing its font file (${fileName(record)}) in the project folder. No page or code names it, so the website was exported without it.`]);
+    expect(missingUnusedWarnings(await missingWebsiteAssets(dir, state))).toEqual([
+      `${record.name} is missing its font file (${fileName(record)}) in the project folder. No page or code names it, so the website was exported without it.`
+    ]);
   });
 
   it('puts the very same file back, from Add fonts or Locate, under its recorded name and nothing else', async () => {
@@ -967,35 +1286,64 @@ describe('a font whose file left the project folder (#1425)', () => {
     expect(twice).not.toHaveProperty('restored');
     // Located under any name, the same bytes go back; another face of the family, or an image, is refused.
     unlinkSync(join(dir, record.file));
-    await expect(locateAssetFile(dir, record, sourceFile('Lora.woff2', readFileSync(LORA_ITALIC)))).rejects.toThrow(/^Lora\.woff2 can't be used because it is not the file of /);
-    await expect(locateAssetFile(dir, record, sourceFile('lora.png', await picture('png')))).rejects.toThrow(/^lora\.png can't be used because it is not a font/);
+    await expect(locateAssetFile(dir, record, sourceFile('Lora.woff2', readFileSync(LORA_ITALIC)))).rejects.toThrow(
+      /^Lora\.woff2 can't be used because it is not the file of /
+    );
+    await expect(locateAssetFile(dir, record, sourceFile('lora.png', await picture('png')))).rejects.toThrow(
+      /^lora\.png can't be used because it is not a font/
+    );
     expect(existsSync(join(dir, record.file))).toBe(false);
-    expect(await locateAssetFile(dir, record, sourceFile('downloaded.woff2', original))).toEqual({ same: true, written: [record.file], failed: [] });
+    expect(await locateAssetFile(dir, record, sourceFile('downloaded.woff2', original))).toEqual({
+      same: true,
+      written: [record.file],
+      failed: []
+    });
     expect(readFileSync(join(dir, record.file)).equals(original)).toBe(true);
     // Nothing is written once the project may no longer be written to.
     unlinkSync(join(dir, record.file));
     const closed = async () => false;
-    await expect(importAsset(dir, sourceFile('lora.woff2', original), [record], closed)).rejects.toThrow(/was not restored because the project was closed/);
-    await expect(locateAssetFile(dir, record, sourceFile('lora.woff2', original), closed)).rejects.toThrow(/was not restored because the project was closed/);
+    await expect(importAsset(dir, sourceFile('lora.woff2', original), [record], closed)).rejects.toThrow(
+      /was not restored because the project was closed/
+    );
+    await expect(locateAssetFile(dir, record, sourceFile('lora.woff2', original), closed)).rejects.toThrow(
+      /was not restored because the project was closed/
+    );
     expect(existsSync(join(dir, record.file))).toBe(false);
     // In a batch, the same font given twice is put back once, through the fence for its own record: one that refuses
     // (the record changed meanwhile) writes nothing, and says why for each file.
     const twiceOver = [sourceFile('a.woff2', original), sourceFile('b.woff2', original)].map((path) => ({ path, opts: {} }));
     const fenced: string[] = [];
-    const changed = (r: AssetRecord) => async () => (fenced.push(r.id), Promise.reject(new Error(`${r.name} changed while its file was being put back.`)));
-    const refused = await importAssetBatch(dir, twiceOver, [record], async (w) => (await w(), true), { parallel: 2, go: () => true, repair: changed });
-    expect(refused.map((o) => (o && 'error' in o ? o.error.message : o))).toEqual([`${record.name} changed while its file was being put back.`, `${record.name} changed while its file was being put back.`]);
+    const changed = (r: AssetRecord) => async () => (
+      fenced.push(r.id),
+      Promise.reject(new Error(`${r.name} changed while its file was being put back.`))
+    );
+    const refused = await importAssetBatch(dir, twiceOver, [record], async (w) => (await w(), true), {
+      parallel: 2,
+      go: () => true,
+      repair: changed
+    });
+    expect(refused.map((o) => (o && 'error' in o ? o.error.message : o))).toEqual([
+      `${record.name} changed while its file was being put back.`,
+      `${record.name} changed while its file was being put back.`
+    ]);
     expect(fenced).toEqual([record.id]);
     expect(existsSync(join(dir, record.file))).toBe(false);
     let writes = 0;
     const counted = () => async (w: () => Promise<void>) => (writes++, await w(), true);
     const back = await importAssetBatch(dir, twiceOver, [record], closed, { parallel: 2, go: () => true, repair: counted });
-    expect(back.map((o) => o && !('error' in o) && [o.record.id, o.existing, o.restored])).toEqual([[record.id, true, true], [record.id, true, true]]);
+    expect(back.map((o) => o && !('error' in o) && [o.record.id, o.existing, o.restored])).toEqual([
+      [record.id, true, true],
+      [record.id, true, true]
+    ]);
     expect(writes).toBe(1);
     expect(readFileSync(join(dir, record.file)).equals(original)).toBe(true);
     unlinkSync(join(dir, record.file));
     // A font lists no smaller copies: one that names some (assets.json edited by hand) is missing only its own file.
-    expect(await findMissingAssetFiles(dir, { [record.id]: { ...record, variants: [{ width: 480, file: 'static/assets/lora-00000000-480w.woff2' }] } })).toEqual([{ assetId: record.id, original: true, variants: [], damaged: [] }]);
+    expect(
+      await findMissingAssetFiles(dir, {
+        [record.id]: { ...record, variants: [{ width: 480, file: 'static/assets/lora-00000000-480w.woff2' }] }
+      })
+    ).toEqual([{ assetId: record.id, original: true, variants: [], damaged: [] }]);
   });
 
   it('in an open project, shows in Project health, comes back through Add fonts with its styles kept, and stops a website export', async () => {
@@ -1005,30 +1353,50 @@ describe('a font whose file left the project folder (#1425)', () => {
     expect(added.ok).toBe(true);
     const id = added.assetIds[0];
     const font = s.state.assets.assets[id];
-    expect((await s.apply({ operations: [{ type: 'token.set', tokenId: 'font.display', value: "'Lora', system-ui, sans-serif" }] }, { label: 'Use font', source: 'user' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'token.set', tokenId: 'font.display', value: "'Lora', system-ui, sans-serif" }] },
+          { label: 'Use font', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     expect(c.snapshot()!.assetUsage[id]).toBeGreaterThan(0);
     const untilMissing = async (what: string) => {
       let probedAt = 0;
-      await until(() => {
-        if (c.snapshot()!.missingAssets.some((m) => m.assetId === id)) return true;
-        // macOS may coalesce a rapid restore and delete. Repeat the directory change until its watcher reports it.
-        if (Date.now() - probedAt > 500) {
-          probedAt = Date.now();
-          writeFileSync(join(dir, font.file), readFileSync(LORA));
-          unlinkSync(join(dir, font.file));
-        }
-        return false;
-      }, what, 10_000);
+      await until(
+        () => {
+          if (c.snapshot()!.missingAssets.some((m) => m.assetId === id)) return true;
+          // macOS may coalesce a rapid restore and delete. Repeat the directory change until its watcher reports it.
+          if (Date.now() - probedAt > 500) {
+            probedAt = Date.now();
+            writeFileSync(join(dir, font.file), readFileSync(LORA));
+            unlinkSync(join(dir, font.file));
+          }
+          return false;
+        },
+        what,
+        10_000
+      );
     };
     unlinkSync(join(dir, font.file));
     await untilMissing('the missing font to be noticed');
-    expect(c.snapshot()!.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING' && d.owner?.id === id)).toMatchObject({ severity: 'error', message: expect.stringMatching(new RegExp(`^${font.name} is missing its font file`)) });
+    expect(c.snapshot()!.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING' && d.owner?.id === id)).toMatchObject({
+      severity: 'error',
+      message: expect.stringMatching(new RegExp(`^${font.name} is missing its font file`))
+    });
     // A website export stops before the build, naming the face; an editable one goes ahead and says which face it lacks.
     const site = await c.buildStaticTo(join(temp('dest'), 'site'));
-    expect(site).toMatchObject({ ok: false, assetId: id, message: `${font.name} is missing its font file (${fileName(font)}) in the project folder, and the website uses it. Locate the file in Assets, then export again.` });
+    expect(site).toMatchObject({
+      ok: false,
+      assetId: id,
+      message: `${font.name} is missing its font file (${fileName(font)}) in the project folder, and the website uses it. Locate the file in Assets, then export again.`
+    });
     const source = await c.exportSourceTo(join(temp('dest'), 'source'));
     expect(source.ok).toBe(true);
-    expect(source.warnings).toContainEqual(expect.stringMatching(new RegExp(`^${font.name} is missing its font file \\(${fileName(font).replace('.', '\\.')}\\)`)));
+    expect(source.warnings).toContainEqual(
+      expect.stringMatching(new RegExp(`^${font.name} is missing its font file \\(${fileName(font).replace('.', '\\.')}\\)`))
+    );
     // Added again, the original goes back where the record says, with no change to the project.
     const revision = s.revision;
     const tokens = JSON.stringify(s.state.tokens);
@@ -1043,7 +1411,10 @@ describe('a font whose file left the project folder (#1425)', () => {
     unlinkSync(join(dir, font.file));
     await s.refreshAssetFiles();
     expect(c.snapshot()!.missingAssets.some((m) => m.assetId === id)).toBe(true);
-    expect(await c.locateAsset(id, sourceFile('somewhere.woff2', readFileSync(LORA)))).toEqual({ ok: true, message: `${font.name} is back in the project folder.` });
+    expect(await c.locateAsset(id, sourceFile('somewhere.woff2', readFileSync(LORA)))).toEqual({
+      ok: true,
+      message: `${font.name} is back in the project folder.`
+    });
     expect(s.revision).toBe(revision);
     expect(c.snapshot()!.missingAssets).toEqual([]);
   }, 60_000);

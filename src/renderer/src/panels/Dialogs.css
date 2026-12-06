@@ -3,363 +3,1465 @@
      The dialogs follow the confirmation family's order (.confirm-*): a badge for the action, the component or element
      it acts on set apart, a line for each thing that changes or stays safe, then the one field it asks for. Plum marks
      only Edit everywhere, the one action that changes every placement at once. */
-  .authoring-badge[data-tone='definition'] { background: var(--plum-soft); color: var(--plum); }
-  .authoring-badge[data-tone='caution'] { background: var(--panel-2); color: var(--red); box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .authoring-form { display: flex; flex-direction: column; gap: 12px; }
-  .authoring-form > .field { margin-top: 4px; }
-  .authoring-subject[data-tone='definition'] { background: var(--plum-soft); border-color: color-mix(in srgb, var(--plum) 32%, transparent); }
-  .authoring-subject[data-tone='definition'] > svg { color: var(--plum); }
-  .authoring-details li { overflow-wrap: anywhere; }
-  .authoring-details li[data-kind='change'] { color: var(--text); }
-  .authoring-details strong { font-weight: 600; color: var(--text); }
-  .authoring-count { flex: none; font-size: 12px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .authoring-count[data-full] { font-weight: 600; color: var(--text); }
-  .authoring-optional { font-weight: 400; color: var(--text-2); }
+  .authoring-badge[data-tone='definition'] {
+    background: var(--plum-soft);
+    color: var(--plum);
+  }
+  .authoring-badge[data-tone='caution'] {
+    background: var(--panel-2);
+    color: var(--red);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .authoring-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .authoring-form > .field {
+    margin-top: 4px;
+  }
+  .authoring-subject[data-tone='definition'] {
+    background: var(--plum-soft);
+    border-color: color-mix(in srgb, var(--plum) 32%, transparent);
+  }
+  .authoring-subject[data-tone='definition'] > svg {
+    color: var(--plum);
+  }
+  .authoring-details li {
+    overflow-wrap: anywhere;
+  }
+  .authoring-details li[data-kind='change'] {
+    color: var(--text);
+  }
+  .authoring-details strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .authoring-count {
+    flex: none;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .authoring-count[data-full] {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .authoring-optional {
+    font-weight: 400;
+    color: var(--text-2);
+  }
   /* A hint and the error that replaces it take the same height, so nothing below moves. */
-  .authoring-form :is(.field-hint, .field-error) { min-height: 17px; line-height: 1.4; text-wrap: pretty; }
-  .authoring-gone { padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--red) 28%, transparent); text-wrap: pretty; }
-  .authoring-gone > svg { width: 15px; height: 15px; margin-top: 2px; }
+  .authoring-form :is(.field-hint, .field-error) {
+    min-height: 17px;
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+  .authoring-gone {
+    padding: 9px 11px;
+    border: 1px solid color-mix(in srgb, var(--red) 28%, transparent);
+    text-wrap: pretty;
+  }
+  .authoring-gone > svg {
+    width: 15px;
+    height: 15px;
+    margin-top: 2px;
+  }
   /* Still there, but it can't take the change: the info face's quiet edge, not the fault's red one. */
-  .authoring-gone[data-refused] { border-color: var(--border-strong); }
-  .authoring-gone strong { overflow-wrap: anywhere; }
+  .authoring-gone[data-refused] {
+    border-color: var(--border-strong);
+  }
+  .authoring-gone strong {
+    overflow-wrap: anywhere;
+  }
   /* Where a shared design is used: one row per page, part or component, each with its kind and its count. */
-  .placement-block { display: flex; flex-direction: column; gap: 6px; }
-  .placement-list { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow: auto; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--raised); }
-  .placement-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .placement-list li { display: flex; align-items: flex-start; gap: 9px; min-height: 32px; padding: 6px 11px; line-height: 1.45; }
-  .placement-list li + li { border-top: 1px solid var(--border); }
-  .placement-icon { display: grid; flex: none; margin-top: 2px; color: var(--text-2); }
-  .placement-icon svg { width: 15px; height: 15px; }
-  .placement-count { flex: none; margin-top: 1px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .placement-list li .grow { overflow-wrap: anywhere; }
-  .placement-reach { color: var(--text-2); }
+  .placement-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .placement-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 180px;
+    overflow: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+  }
+  .placement-list:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  .placement-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    min-height: 32px;
+    padding: 6px 11px;
+    line-height: 1.45;
+  }
+  .placement-list li + li {
+    border-top: 1px solid var(--border);
+  }
+  .placement-icon {
+    display: grid;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .placement-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+  .placement-count {
+    flex: none;
+    margin-top: 1px;
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .placement-list li .grow {
+    overflow-wrap: anywhere;
+  }
+  .placement-reach {
+    color: var(--text-2);
+  }
   /* A removal review's rows each end in Go to placement, centred on the row. */
-  .removal-list li { align-items: center; }
+  .removal-list li {
+    align-items: center;
+  }
   /* Errors in these forms carry the danger glyph with their words (the shared .field-error) and mark the field they
      belong to, focused or not (the shared invalid border, inside the focus outline). */
   @media (forced-colors: active) {
-    .authoring-form .field-error::before { forced-color-adjust: none; background: CanvasText; }
-    .authoring-gone { border-color: CanvasText; }
+    .authoring-form .field-error::before {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+    .authoring-gone {
+      border-color: CanvasText;
+    }
   }
-
 
   /* Change design (SwapComponentModal): the designs listed on the left with their pictures and what each would cost,
      the picked one's plan on the right. Both columns keep one height whatever is picked, so the footer never moves.
      Losses lead the plan, each field on its own line with its reason; the way back closes it in its own glyph. */
-  .swap-pick { --swap-h: clamp(340px, 48vh, 480px); display: grid; grid-template-columns: minmax(0, 21rem) minmax(0, 1fr); gap: 16px; margin-top: 4px; }
-  .swap-choose { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .swap-label { font-weight: 600; color: var(--text); }
+  .swap-pick {
+    --swap-h: clamp(340px, 48vh, 480px);
+    display: grid;
+    grid-template-columns: minmax(0, 21rem) minmax(0, 1fr);
+    gap: 16px;
+    margin-top: 4px;
+  }
+  .swap-choose {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .swap-label {
+    font-weight: 600;
+    color: var(--text);
+  }
   /* The frame draws the border and the focus ring, so rows scrolled under the sticky heads never show past them. */
-  .swap-frame { overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--raised); }
+  .swap-frame {
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+  }
   /* One ring at a time: the frame's while the list has focus and no row yet, the row's once one is active. */
-  .swap-frame:has(.swap-list:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .swap-frame:has(.swap-list:focus .swap-option[data-active]) { outline: 0; border-color: var(--focus); }
-  .swap-list { height: var(--swap-h); overflow-y: auto; outline: none; scroll-padding-block-end: 4px; }
-  .swap-group + .swap-group .swap-group-head { border-top: 1px solid var(--border); }
+  .swap-frame:has(.swap-list:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  .swap-frame:has(.swap-list:focus .swap-option[data-active]) {
+    outline: 0;
+    border-color: var(--focus);
+  }
+  .swap-list {
+    height: var(--swap-h);
+    overflow-y: auto;
+    outline: none;
+    scroll-padding-block-end: 4px;
+  }
+  .swap-group + .swap-group .swap-group-head {
+    border-top: 1px solid var(--border);
+  }
   /* A group's head, and the reason shared by every design under it, stay in view while its rows scroll. */
-  .swap-group-top { position: sticky; top: 0; z-index: 1; background: var(--raised); box-shadow: 0 -2px 0 var(--panel-2); }
-  .swap-group-head { padding: 5px 10px; font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--panel-2); border-bottom: 1px solid var(--border); }
-  .swap-group-note { padding: 7px 10px; font-size: 12px; line-height: 1.45; color: var(--text); border-bottom: 1px solid var(--border); text-wrap: pretty; }
-  .swap-option { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; cursor: pointer; }
-  .swap-option:hover { background: var(--hover); }
-  .swap-option[aria-selected='true'] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .swap-group-top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--raised);
+    box-shadow: 0 -2px 0 var(--panel-2);
+  }
+  .swap-group-head {
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .swap-group-note {
+    padding: 7px 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text);
+    border-bottom: 1px solid var(--border);
+    text-wrap: pretty;
+  }
+  .swap-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 6px 10px;
+    cursor: pointer;
+  }
+  .swap-option:hover {
+    background: var(--hover);
+  }
+  .swap-option[aria-selected='true'] {
+    background: var(--accent-soft);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
   /* The list takes focus as the dialog opens, on its first row, so the row the arrows start from is always marked. */
-  .swap-list:focus .swap-option[data-active] { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .swap-option[data-fit='unfit'] { cursor: default; align-items: flex-start; }
-  .swap-option[data-fit='unfit']:hover { background: transparent; }
-  .swap-option[data-fit='unfit'] .swap-thumb { opacity: 0.55; }
+  .swap-list:focus .swap-option[data-active] {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .swap-option[data-fit='unfit'] {
+    cursor: default;
+    align-items: flex-start;
+  }
+  .swap-option[data-fit='unfit']:hover {
+    background: transparent;
+  }
+  .swap-option[data-fit='unfit'] .swap-thumb {
+    opacity: 0.55;
+  }
   /* While the change is sent the list stays in view, quieter, and takes nothing. */
-  .swap-list[aria-disabled='true'] { opacity: 0.6; }
-  .swap-list[aria-disabled='true'] .swap-option { cursor: default; }
-  .swap-list[aria-disabled='true'] .swap-option:hover { background: transparent; }
-  .swap-option-text { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
-  .swap-option[data-fit='unfit'] .swap-option-text { align-self: center; }
-  .swap-option-name { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
-  .swap-option-fit { display: flex; align-items: flex-start; gap: 4px; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
-  .swap-option-fit svg { width: 12px; height: 12px; flex: none; margin-top: 2px; color: var(--red); }
-  .swap-option[data-fit='lose'] .swap-option-fit { color: var(--text); }
-  .swap-option[data-fit='unfit'] .swap-option-name { color: var(--text-2); }
-  .swap-option-check { width: 16px; height: 16px; flex: none; color: var(--accent-text); }
+  .swap-list[aria-disabled='true'] {
+    opacity: 0.6;
+  }
+  .swap-list[aria-disabled='true'] .swap-option {
+    cursor: default;
+  }
+  .swap-list[aria-disabled='true'] .swap-option:hover {
+    background: transparent;
+  }
+  .swap-option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .swap-option[data-fit='unfit'] .swap-option-text {
+    align-self: center;
+  }
+  .swap-option-name {
+    font-weight: 500;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .swap-option-fit {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .swap-option-fit svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--red);
+  }
+  .swap-option[data-fit='lose'] .swap-option-fit {
+    color: var(--text);
+  }
+  .swap-option[data-fit='unfit'] .swap-option-name {
+    color: var(--text-2);
+  }
+  .swap-option-check {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    color: var(--accent-text);
+  }
   /* Pictures as Insert draws them: a section's sketch, a block's icon on the same tile, the project's own thumbnail. */
-  .swap-thumb { position: relative; display: block; flex: none; width: 56px; height: 36px; overflow: hidden; border-radius: var(--r-xs); background: var(--panel-2); box-shadow: 0 0 0 1px var(--border-strong); color: var(--text-2); }
-  .swap-thumb[data-icon] { display: grid; place-items: center; }
-  .swap-thumb .insert-lib-thumb { box-shadow: none; }
-  .swap-thumb.large { width: 96px; height: 60px; }
-  .swap-thumb.large .sketch { padding: 7px 9px; gap: 4px; }
-  .swap-plan { display: flex; flex-direction: column; gap: 12px; min-width: 0; height: calc(var(--swap-h) + 26px); overflow-y: auto; padding: 1px 2px 0 1px; }
-  .swap-plan-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-  .swap-plan-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-  .swap-plan-to { font-size: 12px; color: var(--text-2); }
-  .swap-plan-name strong { font-size: 15px; font-weight: 600; color: var(--text); }
+  .swap-thumb {
+    position: relative;
+    display: block;
+    flex: none;
+    width: 56px;
+    height: 36px;
+    overflow: hidden;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    box-shadow: 0 0 0 1px var(--border-strong);
+    color: var(--text-2);
+  }
+  .swap-thumb[data-icon] {
+    display: grid;
+    place-items: center;
+  }
+  .swap-thumb .insert-lib-thumb {
+    box-shadow: none;
+  }
+  .swap-thumb.large {
+    width: 96px;
+    height: 60px;
+  }
+  .swap-thumb.large .sketch {
+    padding: 7px 9px;
+    gap: 4px;
+  }
+  .swap-plan {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    height: calc(var(--swap-h) + 26px);
+    overflow-y: auto;
+    padding: 1px 2px 0 1px;
+  }
+  .swap-plan-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .swap-plan-name {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .swap-plan-to {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .swap-plan-name strong {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+  }
   /* The fields a plan drops (or, past three, carries over), one per line, each with its reason under it. */
-  .swap-fields { list-style: none; margin: 6px 0 2px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--raised); font-weight: 400; }
-  .swap-fields li { display: flex; flex-direction: column; gap: 1px; padding: 5px 10px; }
-  .swap-fields li + li { border-top: 1px solid var(--border); }
-  .swap-field { color: var(--text); }
-  .swap-fields[data-kind='keep'] .swap-field { color: var(--text-2); }
-  .swap-field-why { font-size: 12px; color: var(--text-2); }
+  .swap-fields {
+    list-style: none;
+    margin: 6px 0 2px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    font-weight: 400;
+  }
+  .swap-fields li {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 5px 10px;
+  }
+  .swap-fields li + li {
+    border-top: 1px solid var(--border);
+  }
+  .swap-field {
+    color: var(--text);
+  }
+  .swap-fields[data-kind='keep'] .swap-field {
+    color: var(--text-2);
+  }
+  .swap-field-why {
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* Switch placements (#3479): every placement of the theme's original, chosen by its box, with what it keeps or why
      it can't switch under where it is; Switch everywhere above them says how far every one reaches. */
-  .switch-all { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
-  .switch-reach { font-size: 12px; color: var(--text-2); }
-  .switch-rows { list-style: none; margin: 0; padding: 0; max-height: clamp(160px, 32vh, 320px); overflow-y: auto; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--raised); }
-  .switch-row + .switch-row { border-top: 1px solid var(--border); }
-  .switch-row label { display: flex; align-items: flex-start; gap: 10px; padding: 7px 10px; cursor: pointer; }
-  .switch-row input { margin-top: 2px; flex: none; }
-  .switch-row[data-fit='unfit'] label { cursor: default; }
-  .switch-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .switch-row-where { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
-  .switch-row[data-fit='unfit'] .switch-row-where { color: var(--text-2); }
-  .switch-row-name { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
-  .switch-row-fit { font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
-  .switch-row[data-fit='lose'] .switch-row-fit { color: var(--text); }
-  .authoring-details li:is([data-kind='lose'], [data-kind='keep']) > span { flex: 1; min-width: 0; }
-  .authoring-details li[data-kind='lose'] strong { font-weight: 600; }
-  .swap-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; flex: 1; padding: 24px; text-align: center; color: var(--text-2); border: 1px dashed var(--border-control); border-radius: var(--r-sm); text-wrap: pretty; }
-  .swap-empty > svg { width: 20px; height: 20px; color: var(--text-3); }
-  .swap-empty > span { display: flex; flex-direction: column; gap: 6px; max-width: 34ch; }
-  .swap-empty-title { font-weight: 600; color: var(--text); }
-  .swap-empty-note { font-size: 12px; color: var(--text-2); }
-  .swap-note { background: var(--panel-2); border: 1px solid var(--border-strong); }
-  .swap-note > svg { color: var(--red); }
+  .switch-all {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .switch-reach {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .switch-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: clamp(160px, 32vh, 320px);
+    overflow-y: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+  }
+  .switch-row + .switch-row {
+    border-top: 1px solid var(--border);
+  }
+  .switch-row label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 7px 10px;
+    cursor: pointer;
+  }
+  .switch-row input {
+    margin-top: 2px;
+    flex: none;
+  }
+  .switch-row[data-fit='unfit'] label {
+    cursor: default;
+  }
+  .switch-row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .switch-row-where {
+    font-weight: 500;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .switch-row[data-fit='unfit'] .switch-row-where {
+    color: var(--text-2);
+  }
+  .switch-row-name {
+    font-size: 12px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .switch-row-fit {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .switch-row[data-fit='lose'] .switch-row-fit {
+    color: var(--text);
+  }
+  .authoring-details li:is([data-kind='lose'], [data-kind='keep']) > span {
+    flex: 1;
+    min-width: 0;
+  }
+  .authoring-details li[data-kind='lose'] strong {
+    font-weight: 600;
+  }
+  .swap-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex: 1;
+    padding: 24px;
+    text-align: center;
+    color: var(--text-2);
+    border: 1px dashed var(--border-control);
+    border-radius: var(--r-sm);
+    text-wrap: pretty;
+  }
+  .swap-empty > svg {
+    width: 20px;
+    height: 20px;
+    color: var(--text-3);
+  }
+  .swap-empty > span {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 34ch;
+  }
+  .swap-empty-title {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .swap-empty-note {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .swap-note {
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+  }
+  .swap-note > svg {
+    color: var(--red);
+  }
   @media (forced-colors: active) {
     /* The sketches keep their own ink, as a picture would, so a design can still be recognised. */
-    .swap-thumb { forced-color-adjust: none; border: 1px solid CanvasText; box-shadow: none; }
-    .swap-option[data-fit='unfit'] :is(.swap-option-name, .swap-option-fit) { color: GrayText; }
-    .swap-option[aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; box-shadow: none; }
-    .swap-option[aria-selected='true'] :is(.swap-option-name, .swap-option-fit, .swap-option-check, .swap-option-fit svg) { color: HighlightText; }
-    .swap-list:focus .swap-option[data-active] { outline-color: CanvasText; }
-    .swap-list:focus .swap-option[data-active][aria-selected='true'] { outline-color: HighlightText; }
-    .swap-option-fit svg { color: CanvasText; }
-    .swap-frame:has(.swap-list:focus-visible) { outline-color: Highlight; }
+    .swap-thumb {
+      forced-color-adjust: none;
+      border: 1px solid CanvasText;
+      box-shadow: none;
+    }
+    .swap-option[data-fit='unfit'] :is(.swap-option-name, .swap-option-fit) {
+      color: GrayText;
+    }
+    .swap-option[aria-selected='true'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+      box-shadow: none;
+    }
+    .swap-option[aria-selected='true'] :is(.swap-option-name, .swap-option-fit, .swap-option-check, .swap-option-fit svg) {
+      color: HighlightText;
+    }
+    .swap-list:focus .swap-option[data-active] {
+      outline-color: CanvasText;
+    }
+    .swap-list:focus .swap-option[data-active][aria-selected='true'] {
+      outline-color: HighlightText;
+    }
+    .swap-option-fit svg {
+      color: CanvasText;
+    }
+    .swap-frame:has(.swap-list:focus-visible) {
+      outline-color: Highlight;
+    }
   }
 
   /* History (HistoryModal): one dialog with the shared tabs flush under its head, as Settings has them. It keeps one
      height whichever tab is shown and however long the list, so switching never moves its edges. Each panel pins
      what it needs (why History is held, the intro, the save form) and scrolls only its list, in a reserved gutter. */
-  .modal:has(.history-body) { height: min(640px, max(240px, calc(89vh - max(32px, var(--toast-band, 0px))))); }
-  .modal:has(.history-body) .modal-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 0; overflow: hidden; }
-  .history-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-  .history-body > .tabs { flex: none; margin: 0; padding: 0 12px; }
-  .history-body .tab:focus-visible { outline-offset: -7px; border-radius: var(--r-sm); }
-  .history-body .tab[aria-selected='true'] svg { color: var(--accent-text); }
-  .history-panel[hidden] { display: none; }
-  .history-panel:not([hidden]) { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
-  .history-pinned { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 12px; }
+  .modal:has(.history-body) {
+    height: min(640px, max(240px, calc(89vh - max(32px, var(--toast-band, 0px)))));
+  }
+  .modal:has(.history-body) .modal-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .history-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .history-body > .tabs {
+    flex: none;
+    margin: 0;
+    padding: 0 12px;
+  }
+  .history-body .tab:focus-visible {
+    outline-offset: -7px;
+    border-radius: var(--r-sm);
+  }
+  .history-body .tab[aria-selected='true'] svg {
+    color: var(--accent-text);
+  }
+  .history-panel[hidden] {
+    display: none;
+  }
+  .history-panel:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .history-pinned {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 18px 12px;
+  }
   /* Where History stands: the change by its whole name (two lines at most), then when, and what is undone after it,
      with a way back to its row once that has scrolled away. */
-  .history-intro { margin: 0; color: var(--text-2); line-height: 1.45; text-wrap: pretty; }
-  .history-now { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .history-now p { margin: 0; }
-  .history-now-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text-2); line-height: 1.4; overflow-wrap: anywhere; }
-  .history-now strong { font-weight: 600; color: var(--text); }
-  .history-now-where { display: flex; align-items: center; gap: 10px; min-height: 24px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .history-now-go { display: inline-flex; align-items: center; min-height: 24px; margin: 0 -6px 0 auto; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-weight: 600; color: var(--accent-text); }
-  .history-now-go:hover { background: var(--hover); }
-  .history-now-go[hidden] { display: none; }
-  .history-note { align-items: flex-start; text-wrap: pretty; }
-  .history-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 8px 18px 18px; scroll-padding-block: 34px 8px; }
+  .history-intro {
+    margin: 0;
+    color: var(--text-2);
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  .history-now {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .history-now p {
+    margin: 0;
+  }
+  .history-now-what {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    color: var(--text-2);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .history-now strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .history-now-where {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 24px;
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .history-now-go {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    margin: 0 -6px 0 auto;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    font: inherit;
+    font-weight: 600;
+    color: var(--accent-text);
+  }
+  .history-now-go:hover {
+    background: var(--hover);
+  }
+  .history-now-go[hidden] {
+    display: none;
+  }
+  .history-note {
+    align-items: flex-start;
+    text-wrap: pretty;
+  }
+  .history-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    padding: 0 8px 18px 18px;
+    scroll-padding-block: 34px 8px;
+  }
   /* Once the list has scrolled under the pinned part, a hairline and a faint shade mark the edge it goes under. */
-  .history-pinned { position: relative; z-index: 2; }
-  .history-pinned.scrolled { box-shadow: 0 1px 0 var(--border), 0 6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent); }
-  .history-scroll::-webkit-scrollbar { width: 10px; }
-  .history-scroll::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 99px; background: var(--border-control) content-box; }
-  .history-scroll::-webkit-scrollbar-thumb:hover, .history-scroll::-webkit-scrollbar-thumb:active { background-color: var(--text-3); }
-  .history-scroll:has(> .history-empty) { display: grid; place-items: center; }
-  .history-empty { padding: 24px 12px 48px; }
-  .history-foot { display: contents; }
-  .history-foot-note { min-width: 0; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .history-pinned {
+    position: relative;
+    z-index: 2;
+  }
+  .history-pinned.scrolled {
+    box-shadow:
+      0 1px 0 var(--border),
+      0 6px 8px -6px color-mix(in srgb, var(--text) 22%, transparent);
+  }
+  .history-scroll::-webkit-scrollbar {
+    width: 10px;
+  }
+  .history-scroll::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 99px;
+    background: var(--border-control) content-box;
+  }
+  .history-scroll::-webkit-scrollbar-thumb:hover,
+  .history-scroll::-webkit-scrollbar-thumb:active {
+    background-color: var(--text-3);
+  }
+  .history-scroll:has(> .history-empty) {
+    display: grid;
+    place-items: center;
+  }
+  .history-empty {
+    padding: 24px 12px 48px;
+  }
+  .history-foot {
+    display: contents;
+  }
+  .history-foot-note {
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
 
   /* Changes: one bordered list under day headings that stay in sight as it scrolls. Each row is a button that steps
      History to it: what it does (Undo 5 changes) stands at the row's end at rest, and pointing at or focusing a row
      tints every row that step takes, the aimed one strongest. Who and when sit under the label; Current and Undone lead that
      line, so they line up row to row. */
-  .history-steps { border: 1px solid var(--border); border-radius: var(--r-md); overflow: clip; }
-  .history-day + .history-day .history-day-head { border-top: 1px solid var(--border); }
-  .history-day-head { position: sticky; top: 0; z-index: 2; margin: 0; padding: 5px 12px; font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--panel-2); border-bottom: 1px solid var(--border); }
-  .history-steps .history-list { border: 0; border-radius: 0; overflow: visible; }
-  .history-steps li { padding: 0; }
-  .history-steps li.in-step { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
+  .history-steps {
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    overflow: clip;
+  }
+  .history-day + .history-day .history-day-head {
+    border-top: 1px solid var(--border);
+  }
+  .history-day-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin: 0;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .history-steps .history-list {
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+  .history-steps li {
+    padding: 0;
+  }
+  .history-steps li.in-step {
+    background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+  }
   /* The row aimed at is part of its own step: the same wash, stronger, in place of the plain hover. */
-  .history-steps li.aim { background: var(--accent-soft); }
-  .history-steps li.aim .history-step:hover { background: transparent; }
+  .history-steps li.aim {
+    background: var(--accent-soft);
+  }
+  .history-steps li.aim .history-step:hover {
+    background: transparent;
+  }
   /* One line a change: its name, then when it was made at the row's end. Pointing at a row, or moving focus to it,
      says what choosing it does in that same place, so the list is quiet at rest and exact where the eye is. */
-  .history-step { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 12px; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; outline-offset: -2px; }
-  .history-step:hover { background: var(--hover); }
-  .history-step:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .history-step {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 36px;
+    padding: 4px 12px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    outline-offset: -2px;
+  }
+  .history-step:hover {
+    background: var(--hover);
+  }
+  .history-step:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
   /* History opens calm: the row focus starts on is where History stands, which its Current badge already says, so it
      takes the ring (shared dialogs show their safe default's from the start) only once the keyboard is used. */
-  .modal .history-step[data-autofocus]:focus:not(:focus-visible) { outline: none; }
+  .modal .history-step[data-autofocus]:focus:not(:focus-visible) {
+    outline: none;
+  }
   /* A leading slot, on every row once any row needs one: a run's chevron, or the glyph of a change you didn't make. */
-  .history-step-slot { display: grid; place-items: center; width: 18px; flex: none; margin-inline-end: 2px; }
-  .history-step-slot > svg { width: 14px; height: 14px; color: var(--text-3); }
+  .history-step-slot {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    flex: none;
+    margin-inline-end: 2px;
+  }
+  .history-step-slot > svg {
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
   /* AI has no hue of its own (tokens.css): its Sparkles take the accent. */
-  .history-step-slot > svg.lucide-sparkles { color: var(--accent); }
-  .history-step-label { flex: 0 1 auto; min-width: 0; }
-  .history-run-count { flex: none; font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .history-steps .badge { flex: none; height: 18px; padding: 0 6px; }
+  .history-step-slot > svg.lucide-sparkles {
+    color: var(--accent);
+  }
+  .history-step-label {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .history-run-count {
+    flex: none;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .history-steps .badge {
+    flex: none;
+    height: 18px;
+    padding: 0 6px;
+  }
   /* When it was made; the action laid over that end of the row, on the aimed row's own face, fading in over the name, so
      at rest nothing is held back for it and aiming shifts nothing. */
-  .history-steps { --row-face: var(--panel); }
-  .history-run-steps { --row-face: var(--panel-2); }
-  .history-step-end { position: relative; flex: none; margin-inline-start: auto; padding-inline-start: 12px; font-size: 12px; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .history-step-when { color: var(--text-3); }
+  .history-steps {
+    --row-face: var(--panel);
+  }
+  .history-run-steps {
+    --row-face: var(--panel-2);
+  }
+  .history-step-end {
+    position: relative;
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: 12px;
+    font-size: 12px;
+    text-align: end;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .history-step-when {
+    color: var(--text-3);
+  }
   /* A run's action is the widest ("Undo 24 changes"): its end is kept that wide, so the action never covers the count or Current. */
-  .history-steps li.history-run > .history-step .history-step-end { min-width: 8.5em; }
-  .history-step .step-action { position: absolute; inset-block: -4px; right: 0; display: flex; align-items: center; padding-inline-start: 20px; visibility: hidden; font-weight: 600; color: var(--accent-text); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--row-face); mask-image: linear-gradient(to right, transparent, #000 16px); }
+  .history-steps li.history-run > .history-step .history-step-end {
+    min-width: 8.5em;
+  }
+  .history-step .step-action {
+    position: absolute;
+    inset-block: -4px;
+    right: 0;
+    display: flex;
+    align-items: center;
+    padding-inline-start: 20px;
+    visibility: hidden;
+    font-weight: 600;
+    color: var(--accent-text);
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--row-face);
+    mask-image: linear-gradient(to right, transparent, #000 16px);
+  }
   /* One row previews at a time, the one the tint is drawn from: the keyboard's while it is in the list, else the pointer's. */
-  .history-steps li.aim > .history-step .step-action { visibility: visible; }
-  .history-steps li.aim > .history-step .history-step-when { visibility: hidden; }
-  .history-steps.locked .history-step { cursor: not-allowed; }
-  .history-steps.locked .history-step:hover { background: transparent; }
+  .history-steps li.aim > .history-step .step-action {
+    visibility: visible;
+  }
+  .history-steps li.aim > .history-step .history-step-when {
+    visibility: hidden;
+  }
+  .history-steps.locked .history-step {
+    cursor: not-allowed;
+  }
+  .history-steps.locked .history-step:hover {
+    background: transparent;
+  }
   /* Undone: quieter, never struck through, so what Redo brings back still reads. */
-  .history-steps li.undone > .history-step { color: var(--text-2); }
-  .history-steps li.undone > .history-step .history-run-count, .history-steps li.undone > .history-run-toggle { color: var(--text-3); }
+  .history-steps li.undone > .history-step {
+    color: var(--text-2);
+  }
+  .history-steps li.undone > .history-step .history-run-count,
+  .history-steps li.undone > .history-run-toggle {
+    color: var(--text-3);
+  }
   /* Where undone ends and History stands: a firmer line above the first change still made. */
-  .history-steps li.undone + li:not(.undone) { border-top-color: var(--border-strong); }
+  .history-steps li.undone + li:not(.undone) {
+    border-top-color: var(--border-strong);
+  }
   /* A run: one row for the same change made again and again, its chevron in the leading slot (a sibling of the row's
      button, laid over the slot), opening onto each change in it. */
-  .history-steps li.history-run { display: block; position: relative; }
-  .history-run-toggle { position: absolute; top: 6px; left: 8px; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); }
-  .history-run-toggle:hover { background: var(--active); color: var(--text); }
-  .history-run-toggle svg { width: 14px; height: 14px; transition: transform 120ms; }
-  .history-run.open > .history-run-toggle svg { transform: rotate(90deg); }
-  .history-run.part.in-step { background: transparent; }
+  .history-steps li.history-run {
+    display: block;
+    position: relative;
+  }
+  .history-run-toggle {
+    position: absolute;
+    top: 6px;
+    left: 8px;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-2);
+  }
+  .history-run-toggle:hover {
+    background: var(--active);
+    color: var(--text);
+  }
+  .history-run-toggle svg {
+    width: 14px;
+    height: 14px;
+    transition: transform 120ms;
+  }
+  .history-run.open > .history-run-toggle svg {
+    transform: rotate(90deg);
+  }
+  .history-run.part.in-step {
+    background: transparent;
+  }
   /* Each change in an open run, indented on a rail under the run's chevron, to the second when they share a minute. */
-  .history-run-steps { position: relative; list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); background: var(--panel-2); }
-  .history-run-steps::before { content: ''; position: absolute; top: 6px; bottom: 6px; left: 20px; border-left: 1px solid var(--border-strong); }
-  .history-run-steps li { border-top: 0; }
-  .history-run-steps .history-step { min-height: 30px; padding-inline-start: 50px; }
-  .history-run-steps .history-step-slot { display: none; }
-  .history-start { gap: 8px; min-height: 36px; padding: 4px 12px !important; color: var(--text-2); }
-  .history-start:focus-visible, .modal .history-start[data-autofocus]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .modal .history-start[data-autofocus]:focus:not(:focus-visible) { outline: none; }
-  .history-said { display: flex; flex: 1; min-width: 0; font-size: 12px; color: var(--text-2); }
+  .history-run-steps {
+    position: relative;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .history-run-steps::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: 20px;
+    border-left: 1px solid var(--border-strong);
+  }
+  .history-run-steps li {
+    border-top: 0;
+  }
+  .history-run-steps .history-step {
+    min-height: 30px;
+    padding-inline-start: 50px;
+  }
+  .history-run-steps .history-step-slot {
+    display: none;
+  }
+  .history-start {
+    gap: 8px;
+    min-height: 36px;
+    padding: 4px 12px !important;
+    color: var(--text-2);
+  }
+  .history-start:focus-visible,
+  .modal .history-start[data-autofocus]:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .modal .history-start[data-autofocus]:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .history-said {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   @media (forced-colors: active) {
-    .history-steps li.in-step { outline: 1px dashed CanvasText; outline-offset: -3px; }
-    .history-steps li.aim { outline-style: solid; }
+    .history-steps li.in-step {
+      outline: 1px dashed CanvasText;
+      outline-offset: -3px;
+    }
+    .history-steps li.aim {
+      outline-style: solid;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
-    .history-run-toggle svg { transition: none; }
+    .history-run-toggle svg {
+      transition: none;
+    }
   }
   /* An AI turn reviewed in History (issue 164): what it changed, what came after it, and the two ways back. */
-  .turn-review { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); font-size: 13px; }
-  .turn-review h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 600; outline-offset: 2px; }
-  .turn-review h3:focus-visible { outline: 2px solid var(--focus); border-radius: var(--r-sm); }
-  .turn-review h3 svg { width: 14px; height: 14px; flex: none; color: var(--accent); }
-  .turn-review h4 { margin: 4px 0 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .turn-review p { margin: 0; }
-  .turn-review ul, .turn-review ol { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
-  .turn-review-later { list-style: none; padding-inline-start: 0 !important; gap: 8px !important; }
-  .turn-review-later > li { display: flex; flex-direction: column; gap: 2px; }
-  .turn-review-label { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-  .turn-review-label > svg { width: 13px; height: 13px; flex: none; color: var(--text-3); }
-  .turn-review-later ul { color: var(--text-2); padding-inline-start: 39px; }
-  .turn-review-reason { color: var(--text-2); font-size: 12px; }
-  .turn-review-later .turn-review-reason { padding-inline-start: 21px; }
-  .turn-review-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .turn-review-action { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 4px 10px; }
-  .turn-review-action > p { align-self: center; color: var(--text-2); font-size: 12px; }
-  .turn-review-action > ol { grid-column: 2; color: var(--text-2); font-size: 12px; }
-  .turn-review-standing { font-size: 12px; }
+  .turn-review {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    font-size: 13px;
+  }
+  .turn-review h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    outline-offset: 2px;
+  }
+  .turn-review h3:focus-visible {
+    outline: 2px solid var(--focus);
+    border-radius: var(--r-sm);
+  }
+  .turn-review h3 svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--accent);
+  }
+  .turn-review h4 {
+    margin: 4px 0 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .turn-review p {
+    margin: 0;
+  }
+  .turn-review ul,
+  .turn-review ol {
+    margin: 0;
+    padding-inline-start: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+  .turn-review-later {
+    list-style: none;
+    padding-inline-start: 0 !important;
+    gap: 8px !important;
+  }
+  .turn-review-later > li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .turn-review-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+  }
+  .turn-review-label > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .turn-review-later ul {
+    color: var(--text-2);
+    padding-inline-start: 39px;
+  }
+  .turn-review-reason {
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .turn-review-later .turn-review-reason {
+    padding-inline-start: 21px;
+  }
+  .turn-review-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .turn-review-action {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+    gap: 4px 10px;
+  }
+  .turn-review-action > p {
+    align-self: center;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .turn-review-action > ol {
+    grid-column: 2;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .turn-review-standing {
+    font-size: 12px;
+  }
   /* Saved versions: the save form pinned above the list; each row names the version, says when it was saved, and
      offers Restore… (which reviews first), Rename and Delete, all in sight. */
-  .version-save { display: flex; gap: 8px; margin: 0; }
-  .version-save[hidden] { display: none; }
-  .version-save .input { flex: 1; min-width: 0; }
-  .versions-list li { min-height: 52px; padding: 6px 6px 6px 12px; }
-  .versions-list li > svg { align-self: center; }
-  .version-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .version-save {
+    display: flex;
+    gap: 8px;
+    margin: 0;
+  }
+  .version-save[hidden] {
+    display: none;
+  }
+  .version-save .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .versions-list li {
+    min-height: 52px;
+    padding: 6px 6px 6px 12px;
+  }
+  .versions-list li > svg {
+    align-self: center;
+  }
+  .version-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
   /* A name gets two lines before it gives way, so the words that tell versions apart stay in sight. */
-  .version-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 500; overflow-wrap: anywhere; line-height: 1.35; }
-  .version-text small { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .version-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  .version-text small {
+    font-size: 12px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
   /* Renaming swaps the name for a field of the same line height, so the row keeps its height and its columns. */
-  .version-rename { height: 26px; margin: -5px 0 -3px -5px; padding: 2px 4px 0; font-weight: 500; }
+  .version-rename {
+    height: 26px;
+    margin: -5px 0 -3px -5px;
+    padding: 2px 4px 0;
+    font-weight: 500;
+  }
   /* Its ring is drawn inside the field, so it never covers the date line under it. */
-  .version-rename:focus { outline-offset: -1px; }
-  .version-pinned { color: var(--accent-text); font-weight: 500; }
-  .version-pinned svg { width: 11px; height: 11px; vertical-align: -1px; }
-  .version-tools { display: flex; flex: none; gap: 2px; }
-  .version-tools .icon-btn:not(:disabled, [aria-disabled='true']) { color: var(--text-2); }
-  .version-tools .icon-btn:hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
-  .version-tools .icon-btn[aria-disabled='true'] { color: var(--disabled-ink); cursor: not-allowed; }
-  .version-tools .icon-btn.version-rename-save:not(:disabled, [aria-disabled='true']) { color: var(--accent-text); }
+  .version-rename:focus {
+    outline-offset: -1px;
+  }
+  .version-pinned {
+    color: var(--accent-text);
+    font-weight: 500;
+  }
+  .version-pinned svg {
+    width: 11px;
+    height: 11px;
+    vertical-align: -1px;
+  }
+  .version-tools {
+    display: flex;
+    flex: none;
+    gap: 2px;
+  }
+  .version-tools .icon-btn:not(:disabled, [aria-disabled='true']) {
+    color: var(--text-2);
+  }
+  .version-tools .icon-btn:hover:not(:disabled, [aria-disabled='true']) {
+    color: var(--text);
+  }
+  .version-tools .icon-btn[aria-disabled='true'] {
+    color: var(--disabled-ink);
+    cursor: not-allowed;
+  }
+  .version-tools .icon-btn.version-rename-save:not(:disabled, [aria-disabled='true']) {
+    color: var(--accent-text);
+  }
 
   /* ---------- Page dialogs (Dialogs.tsx: Delete page, Make home page) ----------
      Members of the confirmation family (.confirm-*): the page set apart with its address, then the decision the action
      needs, then one line for each thing that changes, goes, stays and can be undone. Addresses and section IDs are in
      the code face. Header and footer rows carry the shared parts' glyph in their green; link lists are bounded and
      scroll by keyboard, as the placement list does. */
-  .page-dialog { overflow-wrap: anywhere; }
-  .page-dialog .field-hint { line-height: 1.45; text-wrap: pretty; }
-  .page-dialog-address { font-family: var(--mono); font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
-  .page-dialog-address[data-old] { color: var(--text-2); }
+  .page-dialog {
+    overflow-wrap: anywhere;
+  }
+  .page-dialog .field-hint {
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  .page-dialog-address {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .page-dialog-address[data-old] {
+    color: var(--text-2);
+  }
   /* In the subject's quiet note the address keeps the note's ink. */
-  .confirm-subject-note .page-dialog-address { color: inherit; }
+  .confirm-subject-note .page-dialog-address {
+    color: inherit;
+  }
   /* A select still showing its prompt reads as unset, not as a choice. */
-  .page-dialog .select[data-unset] { color: var(--text-3); }
-  .page-dialog-heading { font-weight: 600; color: var(--text); }
+  .page-dialog .select[data-unset] {
+    color: var(--text-3);
+  }
+  .page-dialog-heading {
+    font-weight: 600;
+    color: var(--text);
+  }
   /* Home's choice: another page takes over, or a new blank Home is left in its place. */
-  .page-dialog-home { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-  .page-dialog-choice { display: inline-flex; align-items: center; gap: 8px; color: var(--text); }
+  .page-dialog-home {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .page-dialog-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+  }
   /* The choices a deletion still needs are grouped in one tray, ahead of what it changes. */
-  .page-dialog-sections { display: flex; flex-direction: column; gap: 10px; padding: 11px 12px 12px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border-strong); }
-  .page-dialog-sections .field > label { color: var(--text); }
-  .page-dialog .confirm-details > li > span { flex: 1; min-width: 0; }
-  .page-dialog-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 196px; overflow: auto; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--raised); font-weight: 400; color: var(--text-2); }
-  .page-dialog-list:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .page-dialog-list li { display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; line-height: 1.45; }
-  .page-dialog-list li + li { border-top: 1px solid var(--border); }
-  .page-dialog-list li > svg, .page-dialog-moves li > svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--text-2); }
+  .page-dialog-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 11px 12px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+  }
+  .page-dialog-sections .field > label {
+    color: var(--text);
+  }
+  .page-dialog .confirm-details > li > span {
+    flex: 1;
+    min-width: 0;
+  }
+  .page-dialog-list {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    max-height: 196px;
+    overflow: auto;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .page-dialog-list:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  .page-dialog-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 10px;
+    line-height: 1.45;
+  }
+  .page-dialog-list li + li {
+    border-top: 1px solid var(--border);
+  }
+  .page-dialog-list li > svg,
+  .page-dialog-moves li > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
   /* A list sits closer to its own line than to the next one. */
-  .page-dialog .confirm-details .page-dialog-list { margin-bottom: 5px; }
+  .page-dialog .confirm-details .page-dialog-list {
+    margin-bottom: 5px;
+  }
   /* A list inside a detail line keeps its own glyph colours, whatever the line's kind. */
-  .page-dialog .confirm-details .page-dialog-list li > svg { width: 14px; height: 14px; color: var(--text-2); }
-  .page-dialog .page-dialog-list li > svg[data-shared] { color: var(--green); }
-  .page-dialog-where { flex: 0 1 auto; min-width: 52px; max-width: 34%; font-size: 12px; line-height: 1.6; color: var(--text-2); }
-  .page-dialog-label { flex: 1; min-width: 0; font-weight: 500; color: var(--text); }
+  .page-dialog .confirm-details .page-dialog-list li > svg {
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+  }
+  .page-dialog .page-dialog-list li > svg[data-shared] {
+    color: var(--green);
+  }
+  .page-dialog-where {
+    flex: 0 1 auto;
+    min-width: 52px;
+    max-width: 34%;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-2);
+  }
+  .page-dialog-label {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+    color: var(--text);
+  }
   /* Where a link will land: one left-aligned column, so the arrows and addresses line up row to row. */
-  .page-dialog-dest { flex: none; width: 44%; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; font-size: 12px; line-height: 1.6; }
-  .page-dialog-links .page-dialog-dest { width: 28%; flex-wrap: nowrap; }
-  .page-dialog-dest > .page-dialog-address { min-width: 0; }
-  .page-dialog-landing { font-size: 12px; color: var(--text); }
-  .page-dialog-landing[data-pending] { color: var(--text-3); }
-  .page-dialog-quiet { color: var(--text-2); }
-  .page-dialog-arrow { flex: none; color: var(--text-3); }
+  .page-dialog-dest {
+    flex: none;
+    width: 44%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 6px;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .page-dialog-links .page-dialog-dest {
+    width: 28%;
+    flex-wrap: nowrap;
+  }
+  .page-dialog-dest > .page-dialog-address {
+    min-width: 0;
+  }
+  .page-dialog-landing {
+    font-size: 12px;
+    color: var(--text);
+  }
+  .page-dialog-landing[data-pending] {
+    color: var(--text-3);
+  }
+  .page-dialog-quiet {
+    color: var(--text-2);
+  }
+  .page-dialog-arrow {
+    flex: none;
+    color: var(--text-3);
+  }
   /* Make home page: both moves in one list, each page's old address quiet and its new one plain. */
-  .page-dialog-moves { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--raised); }
-  .page-dialog-moves li { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 9px; row-gap: 1px; padding: 8px 11px; }
-  .page-dialog-moves li + li { border-top: 1px solid var(--border); }
-  .page-dialog-moves li > svg { grid-row: span 2; }
-  .page-dialog-move-title { font-weight: 600; color: var(--text); }
-  .page-dialog-move-path { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
-  .page-dialog-option { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--panel-2); border: 1px solid var(--border-strong); }
-  .page-dialog-option[data-off] { border-color: color-mix(in srgb, var(--red) 32%, transparent); }
-  .page-dialog-option label { display: flex; align-items: flex-start; gap: 8px; font-weight: 600; color: var(--text); }
-  .page-dialog-option-note { margin: 0 0 0 24px; display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .page-dialog-option-note svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
-  .page-dialog-option[data-off] .page-dialog-option-note { color: var(--text); }
-  .page-dialog-option[data-off] .page-dialog-option-note svg { color: var(--red); }
+  .page-dialog-moves {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+  }
+  .page-dialog-moves li {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr);
+    column-gap: 9px;
+    row-gap: 1px;
+    padding: 8px 11px;
+  }
+  .page-dialog-moves li + li {
+    border-top: 1px solid var(--border);
+  }
+  .page-dialog-moves li > svg {
+    grid-row: span 2;
+  }
+  .page-dialog-move-title {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .page-dialog-move-path {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 6px;
+  }
+  .page-dialog-option {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+  }
+  .page-dialog-option[data-off] {
+    border-color: color-mix(in srgb, var(--red) 32%, transparent);
+  }
+  .page-dialog-option label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .page-dialog-option-note {
+    margin: 0 0 0 24px;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .page-dialog-option-note svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+  }
+  .page-dialog-option[data-off] .page-dialog-option-note {
+    color: var(--text);
+  }
+  .page-dialog-option[data-off] .page-dialog-option-note svg {
+    color: var(--red);
+  }
   /* Turn into slot's ways: the whole card picks its way. A way that can't be taken now is drawn off (no fill and a
      dashed edge, so only the ways on offer stand raised, its reason in the info glyph) rather than as a fault; the way
      that removes content carries the loss mark. */
-  .slot-keep .page-dialog-option:not([data-unavailable]) { cursor: pointer; }
-  .slot-keep .page-dialog-option[data-unavailable] { background: transparent; border-style: dashed; }
-  .slot-keep .page-dialog-option[data-unavailable] .page-dialog-option-note svg { color: var(--text-3); }
-  .slot-keep .page-dialog-option-note[data-kind='lose'] svg { color: var(--red); }
+  .slot-keep .page-dialog-option:not([data-unavailable]) {
+    cursor: pointer;
+  }
+  .slot-keep .page-dialog-option[data-unavailable] {
+    background: transparent;
+    border-style: dashed;
+  }
+  .slot-keep .page-dialog-option[data-unavailable] .page-dialog-option-note svg {
+    color: var(--text-3);
+  }
+  .slot-keep .page-dialog-option-note[data-kind='lose'] svg {
+    color: var(--red);
+  }
   /* Turn into slot: what the container holds now moves into every placement, or goes; each way says what it means. */
-  .slot-keep { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
-  .slot-keep legend { padding: 0; margin-bottom: 6px; font-weight: 600; color: var(--text); }
-  .slot-keep input:disabled + span { color: var(--disabled-ink); }
-  .page-dialog-block { display: flex; flex-direction: column; }
-  .page-dialog-block-note { margin: 2px 0 0; font-size: 12px; color: var(--text-2); }
+  .slot-keep {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .slot-keep legend {
+    padding: 0;
+    margin-bottom: 6px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .slot-keep input:disabled + span {
+    color: var(--disabled-ink);
+  }
+  .page-dialog-block {
+    display: flex;
+    flex-direction: column;
+  }
+  .page-dialog-block-note {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* Why the action cannot be taken yet, beside the action itself. */
-  .page-dialog-status { margin-right: auto; display: flex; align-items: flex-start; gap: 6px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
-  .page-dialog-status svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--text-3); }
+  .page-dialog-status {
+    margin-right: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .page-dialog-status svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin-top: 1px;
+    color: var(--text-3);
+  }
   /* Takes the author to the choice that unblocks the action. */
-  .page-dialog-status-action { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); cursor: pointer; }
-  .page-dialog-status-action:hover { color: var(--accent-hover); text-decoration-color: currentColor; }
-  .page-dialog-status-action:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
-  @media (forced-colors: active) { .page-dialog-option[data-off] { border-color: CanvasText; } }
+  .page-dialog-status-action {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-weight: 600;
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    cursor: pointer;
+  }
+  .page-dialog-status-action:hover {
+    color: var(--accent-hover);
+    text-decoration-color: currentColor;
+  }
+  .page-dialog-status-action:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  @media (forced-colors: active) {
+    .page-dialog-option[data-off] {
+      border-color: CanvasText;
+    }
+  }
 }

@@ -122,7 +122,17 @@ export interface LibraryReply {
 }
 
 export type VariantReply = (
-  | { id: number; ok: true; variants: Array<{ width: number; mime: CopyMime; data: Uint8Array }>; web?: { data: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number }; opaque?: boolean; icons?: Uint8Array[]; library?: LibraryReply; edited?: { data: Uint8Array; width: number; height: number; source: { width: number; height: number } }; /** Sent ahead of the reply: what a library image says, before its copy is made. */ early?: true }
+  | {
+      id: number;
+      ok: true;
+      variants: Array<{ width: number; mime: CopyMime; data: Uint8Array }>;
+      web?: { data: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number };
+      opaque?: boolean;
+      icons?: Uint8Array[];
+      library?: LibraryReply;
+      edited?: { data: Uint8Array; width: number; height: number; source: { width: number; height: number } };
+      /** Sent ahead of the reply: what a library image says, before its copy is made. */ early?: true;
+    }
   | { id: number; ok: false; error: string; unreadable?: boolean }
 ) & { stats?: MediaStats };
 
@@ -175,7 +185,14 @@ export interface VariantClient {
    * `ask.plan` its web-sized copy, made when its hash is `ask.expect` and not among `ask.known`. Null when the file could
    * not be read or the worker failed. Never rejects.
    */
-  library(path: string, mime: string, ask: { expect: string; plan: boolean; known: string[] }, maxEdge: number, pixels?: number, early?: (found: LibraryReply) => void): Promise<{ found: LibraryReply; copy: WebCopy | null } | null>;
+  library(
+    path: string,
+    mime: string,
+    ask: { expect: string; plan: boolean; known: string[] },
+    maxEdge: number,
+    pixels?: number,
+    early?: (found: LibraryReply) => void
+  ): Promise<{ found: LibraryReply; copy: WebCopy | null } | null>;
   /**
    * A library image cropped and turned (#1932), as renderEdit makes it. The picture the author asked for, so a worker
    * that fails says so. `pixels` is the source's: a small crop still decodes all of it. Never rejects.
@@ -208,7 +225,15 @@ export type MediaKind = NonNullable<VariantRequest['kind']>;
  */
 export function createVariantClient(
   spawn: () => WorkerHandle,
-  opts: { timeoutMs?: number; copiesTimeoutMs?: number; webTimeoutMs?: number; idleMs?: number; parallel?: number; pixelBudget?: number; onStats?: (kind: MediaKind, stats: MediaStats, ms: number) => void } = {}
+  opts: {
+    timeoutMs?: number;
+    copiesTimeoutMs?: number;
+    webTimeoutMs?: number;
+    idleMs?: number;
+    parallel?: number;
+    pixelBudget?: number;
+    onStats?: (kind: MediaKind, stats: MediaStats, ms: number) => void;
+  } = {}
 ): VariantClient {
   const timeoutMs = opts.timeoutMs ?? 30_000;
   // A picture's copies come in three formats, each to its full width: a 100-megapixel original (the most copies are
@@ -222,7 +247,10 @@ export function createVariantClient(
   let worker: WorkerHandle | null = null;
   // The requests in flight, by id: each settles with the worker's reply, or null when the worker failed, crashed or
   // took too long, or LOST when it went down while this request shared it with others, which may not be this one's doing.
-  const inFlight = new Map<number, { resolve: (v: VariantReply | null | typeof LOST) => void; timer: ReturnType<typeof setTimeout>; early?: (m: VariantReply) => void }>();
+  const inFlight = new Map<
+    number,
+    { resolve: (v: VariantReply | null | typeof LOST) => void; timer: ReturnType<typeof setTimeout>; early?: (m: VariantReply) => void }
+  >();
   let idle: ReturnType<typeof setTimeout> | null = null;
   // Requests waiting their turn, first come first served (one asked again first of all), and those let through: how
   // many, their pixels, and whether one has the worker to itself.
@@ -254,7 +282,11 @@ export function createVariantClient(
   };
   /** Let waiting requests through, in order, while the worker has room for the next. */
   const admit = () => {
-    while (waiting.length && !aloneIn && (admitted === 0 || (!waiting[0].alone && admitted < parallel && admittedPixels + waiting[0].pixels <= pixelBudget))) {
+    while (
+      waiting.length &&
+      !aloneIn &&
+      (admitted === 0 || (!waiting[0].alone && admitted < parallel && admittedPixels + waiting[0].pixels <= pixelBudget))
+    ) {
       const next = waiting.shift()!;
       admitted++;
       admittedPixels += next.pixels;
@@ -313,9 +345,25 @@ export function createVariantClient(
       const id = ++nextId;
       const posted = performance.now();
       // The worker's account of the request, with the time it took from here (its wait for the worker to start included).
-      const answer = opts.onStats ? (r: VariantReply | null | typeof LOST) => (r !== LOST && r?.stats && opts.onStats!(ask.kind ?? 'variants', r.stats, performance.now() - posted), resolve(r)) : resolve;
+      const answer = opts.onStats
+        ? (r: VariantReply | null | typeof LOST) => (
+            r !== LOST && r?.stats && opts.onStats!(ask.kind ?? 'variants', r.stats, performance.now() - posted),
+            resolve(r)
+          )
+        : resolve;
       // One that takes too long has the worker stopped: it may be stuck, and the others in flight go with it.
-      inFlight.set(id, { resolve: answer, timer: setTimeout(() => (kill(), lose(id)), ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit' ? webTimeoutMs : !ask.kind || ask.kind === 'variants' ? copiesTimeoutMs : timeoutMs), ...(early ? { early } : {}) });
+      inFlight.set(id, {
+        resolve: answer,
+        timer: setTimeout(
+          () => (kill(), lose(id)),
+          ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit'
+            ? webTimeoutMs
+            : !ask.kind || ask.kind === 'variants'
+              ? copiesTimeoutMs
+              : timeoutMs
+        ),
+        ...(early ? { early } : {})
+      });
       try {
         ensure().postMessage({ id, ...ask, ...(opts.onStats ? { stats: true } : {}) });
       } catch {
@@ -345,7 +393,11 @@ export function createVariantClient(
     pending++;
     // Someone wants the worker again: it keeps its usual idle time.
     releasing = false;
-    const weight = !Number.isFinite(pixelBudget) ? 0 : pixels !== undefined && Number.isFinite(pixels) && pixels >= 0 ? Math.min(pixels, pixelBudget) : pixelBudget / parallel;
+    const weight = !Number.isFinite(pixelBudget)
+      ? 0
+      : pixels !== undefined && Number.isFinite(pixels) && pixels >= 0
+        ? Math.min(pixels, pixelBudget)
+        : pixelBudget / parallel;
     try {
       const r = await attempt(ask, weight, false, early);
       // Lost with a worker that went down for another request, or for one of those it had: asked once more with the
@@ -370,35 +422,65 @@ export function createVariantClient(
   const bytes = (buf: Buffer) => new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   const toBuffer = (d: Uint8Array) => Buffer.from(d.buffer, d.byteOffset, d.byteLength);
   const inspected = (r: VariantReply | null): Inspected =>
-    r?.ok ? { unreadable: false, variants: (r.variants ?? []).map((v) => ({ width: v.width, mime: v.mime, data: toBuffer(v.data) })) } : { unreadable: !!r?.unreadable, variants: [] };
+    r?.ok
+      ? { unreadable: false, variants: (r.variants ?? []).map((v) => ({ width: v.width, mime: v.mime, data: toBuffer(v.data) })) }
+      : { unreadable: !!r?.unreadable, variants: [] };
   return {
-    variants: (buf, mime, width, targets, pixels) => request({ data: bytes(buf), mime, width, ...(targets ? { targets } : {}) }, pixels).then((r) => inspected(r).variants),
+    variants: (buf, mime, width, targets, pixels) =>
+      request({ data: bytes(buf), mime, width, ...(targets ? { targets } : {}) }, pixels).then((r) => inspected(r).variants),
     inspect: (buf, mime, width, pixels) => request({ data: bytes(buf), mime, width, check: true }, pixels).then(inspected),
     check: (buf, mime, pixels) => request({ data: bytes(buf), mime, width: 0, check: true, targets: [] }, pixels).then(inspected),
     webCopy: (source, maxEdge, pixels) =>
-      request({ kind: 'web', maxEdge, width: 0, ...('path' in source ? { path: source.path, data: new Uint8Array(0), mime: '' } : { data: bytes(source.data), mime: source.mime }) }, pixels).then((r): WebCopyResult =>
-        r?.ok && r.web ? { ok: true, copy: { ...r.web, data: toBuffer(r.web.data) } } : { ok: false, unreadable: !!(r && !r.ok && r.unreadable) }
+      request(
+        {
+          kind: 'web',
+          maxEdge,
+          width: 0,
+          ...('path' in source ? { path: source.path, data: new Uint8Array(0), mime: '' } : { data: bytes(source.data), mime: source.mime })
+        },
+        pixels
+      ).then((r): WebCopyResult =>
+        r?.ok && r.web
+          ? { ok: true, copy: { ...r.web, data: toBuffer(r.web.data) } }
+          : { ok: false, unreadable: !!(r && !r.ok && r.unreadable) }
       ),
     library: (path, mime, ask, maxEdge, pixels, early) => {
       // Buffers arrive as plain byte arrays.
       const found = (l: LibraryReply): LibraryReply => {
         const c = l.credits;
-        const credits = c && { ...(c.tiff ? { tiff: toBuffer(c.tiff) } : {}), ...(c.xmp ? { xmp: toBuffer(c.xmp) } : {}), ...(c.iptc ? { iptc: toBuffer(c.iptc) } : {}), ...(c.text ? { text: c.text.map(toBuffer) } : {}) };
+        const credits = c && {
+          ...(c.tiff ? { tiff: toBuffer(c.tiff) } : {}),
+          ...(c.xmp ? { xmp: toBuffer(c.xmp) } : {}),
+          ...(c.iptc ? { iptc: toBuffer(c.iptc) } : {}),
+          ...(c.text ? { text: c.text.map(toBuffer) } : {})
+        };
         return { ...l, ...(credits ? { credits } : {}) };
       };
-      return request({ kind: 'library', path, data: new Uint8Array(0), mime, width: 0, maxEdge, library: ask }, pixels, early && ((m) => m.ok && m.library && early(found(m.library)))).then((r) =>
+      return request(
+        { kind: 'library', path, data: new Uint8Array(0), mime, width: 0, maxEdge, library: ask },
+        pixels,
+        early && ((m) => m.ok && m.library && early(found(m.library)))
+      ).then((r) =>
         r?.ok && r.library ? { found: found(r.library), copy: r.web ? { ...r.web, data: toBuffer(r.web.data) } : null } : null
       );
     },
     edit: (buf, mime, edit, pixels) =>
       request({ kind: 'edit', data: bytes(buf), mime, width: 0, edit }, pixels).then((r): EditResult =>
-        r?.ok && r.edited ? { ok: true, picture: { ...r.edited, data: toBuffer(r.edited.data) } } : { ok: false, unreadable: !!(r && !r.ok && r.unreadable), ...(r && !r.ok && !r.unreadable ? { error: r.error } : {}) }
+        r?.ok && r.edited
+          ? { ok: true, picture: { ...r.edited, data: toBuffer(r.edited.data) } }
+          : { ok: false, unreadable: !!(r && !r.ok && r.unreadable), ...(r && !r.ok && !r.unreadable ? { error: r.error } : {}) }
       ),
-    opaque: (buf, mime, pixels) => request({ kind: 'opaque', data: bytes(buf), mime, width: 0 }, pixels).then((r) => (r?.ok && typeof r.opaque === 'boolean' ? r.opaque : null)),
+    opaque: (buf, mime, pixels) =>
+      request({ kind: 'opaque', data: bytes(buf), mime, width: 0 }, pixels).then((r) =>
+        r?.ok && typeof r.opaque === 'boolean' ? r.opaque : null
+      ),
     icons: (buf, mime, icons, opts) =>
-      request({ kind: 'icons', data: bytes(buf), mime, width: 0, icons, ...(opts?.untrusted ? { untrusted: true } : {}) }).then((r): IconsResult =>
-        // A reply without exactly one icon for each asked for is the worker failing, not the picture.
-        r?.ok && r.icons?.length === icons.length ? { ok: true, icons: r.icons.map(toBuffer) } : { ok: false, unreadable: !!(r && !r.ok && r.unreadable) }
+      request({ kind: 'icons', data: bytes(buf), mime, width: 0, icons, ...(opts?.untrusted ? { untrusted: true } : {}) }).then(
+        (r): IconsResult =>
+          // A reply without exactly one icon for each asked for is the worker failing, not the picture.
+          r?.ok && r.icons?.length === icons.length
+            ? { ok: true, icons: r.icons.map(toBuffer) }
+            : { ok: false, unreadable: !!(r && !r.ok && r.unreadable) }
       ),
     release() {
       if (stopped) return;

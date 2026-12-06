@@ -44,13 +44,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'settings-shortcut-reference',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -90,12 +95,23 @@ describe.skipIf(!browserInstalled)('the keyboard shortcuts reference in Settings
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([r, k]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(r, k), [reference, askAi] as unknown[]);
+    await page.evaluate(([r, k]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(r, k), [
+      reference,
+      askAi
+    ] as unknown[]);
   };
-  const keysFor = (table: string, action: string) => page.getByRole('table', { name: table }).getByRole('row', { name: new RegExp(`^${action}`) }).getByRole('cell').innerText();
+  const keysFor = (table: string, action: string) =>
+    page
+      .getByRole('table', { name: table })
+      .getByRole('row', { name: new RegExp(`^${action}`) })
+      .getByRole('cell')
+      .innerText();
 
   it('lands on the Keyboard shortcuts heading when opened for it', async () => {
     await mount(true);
@@ -111,7 +127,16 @@ describe.skipIf(!browserInstalled)('the keyboard shortcuts reference in Settings
   it('lists the editor’s shortcuts by where they work, as this platform writes them', async () => {
     await mount(true, 'Mod+Shift+L');
     await page.getByRole('table', { name: 'Anywhere in the editor' }).waitFor();
-    for (const name of ['Anywhere in the editor', 'Project', 'Selected sections and elements', 'Pages and Layers', 'Preview', 'Code editor', 'Image focus point']) expect(await page.getByRole('table', { name }).count(), name).toBe(1);
+    for (const name of [
+      'Anywhere in the editor',
+      'Project',
+      'Selected sections and elements',
+      'Pages and Layers',
+      'Preview',
+      'Code editor',
+      'Image focus point'
+    ])
+      expect(await page.getByRole('table', { name }).count(), name).toBe(1);
     expect(await keysFor('Anywhere in the editor', 'Command menu')).toBe('Ctrl+K');
     expect(await keysFor('Anywhere in the editor', 'Move to the next pane')).toBe('F6');
     // Edit with AI on the key it has now, which the recorder above it changes.

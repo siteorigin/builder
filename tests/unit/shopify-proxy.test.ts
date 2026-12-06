@@ -24,8 +24,21 @@ import cartLinesRemove from './fixtures/shopify/cart.lines-remove.json';
 import cartNotFound from './fixtures/shopify/cart.not-found.json';
 import cartLinesAddUserErrors from './fixtures/shopify/cart.lines-add.user-errors.json';
 
-const LIVE: ShopifyConnection = { connectionId: 'shop-live1', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10', publicToken: '0123456789abcdef0123456789abcdef' };
-const DEMO: ShopifyConnection = { connectionId: 'shop-demo1', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+const LIVE: ShopifyConnection = {
+  connectionId: 'shop-live1',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'harbour-lane.myshopify.com',
+  apiVersion: '2026-10',
+  publicToken: '0123456789abcdef0123456789abcdef'
+};
+const DEMO: ShopifyConnection = {
+  connectionId: 'shop-demo1',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
 const PRIVATE_TOKEN = 'shpss_SENTINEL_PRIVATE_TOKEN_proxy';
 const CART_ID = 'gid://shopify/Cart/c1-fixture0001?key=fixturekey0001';
 const VARIANT = 'gid://shopify/ProductVariant/24460';
@@ -46,7 +59,15 @@ const get = (path: string, init: RequestInit = {}): ShopifyProxyEvent => {
 };
 const post = (body: unknown, headers: Record<string, string> = {}): ShopifyProxyEvent => {
   const url = new URL('/api/shopify/cart', SITE);
-  return { request: new Request(url, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'content-type': 'application/json', origin: SITE, ...headers } }), url, getClientAddress: () => '203.0.113.9' };
+  return {
+    request: new Request(url, {
+      method: 'POST',
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+      headers: { 'content-type': 'application/json', origin: SITE, ...headers }
+    }),
+    url,
+    getClientAddress: () => '203.0.113.9'
+  };
 };
 const withCart = (cookie = CART_ID) => ({ cookie: `other=1; so_shopify_cart_shop_live1=${encodeURIComponent(cookie)}` });
 const body = async (r: Response) => JSON.parse(await r.text());
@@ -70,7 +91,11 @@ describe('the products and product endpoints', () => {
     const r = await shopifyProxy(LIVE, { domain: 'harbour-lane.myshopify.com' }).products(get('/api/shopify/products?first=3&after=abc'));
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toBe('no-store');
-    expect((await body(r)).nodes.map((p: { handle: string }) => p.handle)).toEqual(['deep-orange-soy-candle', 'rust-red-campfire-candle', 'scented-candle-in-earthy-brown-container']);
+    expect((await body(r)).nodes.map((p: { handle: string }) => p.handle)).toEqual([
+      'deep-orange-soy-candle',
+      'rust-red-campfire-candle',
+      'scented-candle-in-earthy-brown-container'
+    ]);
     expect(f.problems).toEqual([]);
     expect(f.sent[0].variables).toMatchObject({ first: 3, after: 'abc' });
     expect(f.sent[0].headers['X-Shopify-Storefront-Access-Token']).toBe(LIVE.publicToken);
@@ -78,7 +103,9 @@ describe('the products and product endpoints', () => {
 
   it('sign a live store’s requests in with the server’s private token, for the visitor’s address, and never answer with it', async () => {
     const f = storefront({ ListProducts: productsPage1 });
-    const r = await shopifyProxy(LIVE, { domain: 'harbour-lane.myshopify.com', privateToken: PRIVATE_TOKEN }).products(get('/api/shopify/products'));
+    const r = await shopifyProxy(LIVE, { domain: 'harbour-lane.myshopify.com', privateToken: PRIVATE_TOKEN }).products(
+      get('/api/shopify/products')
+    );
     expect(f.sent[0].headers['Shopify-Storefront-Private-Token']).toBe(PRIVATE_TOKEN);
     expect(f.sent[0].headers['Shopify-Storefront-Buyer-IP']).toBe('203.0.113.9');
     expect(f.sent[0].variables.first).toBe(20);
@@ -97,17 +124,30 @@ describe('the products and product endpoints', () => {
 
   it('ask the site’s store as a browser would when the server names no store and has no private token (#3222)', async () => {
     const f = storefront({ ListProducts: productsPage1 });
-    for (const domain of [undefined, '', '  ']) expect((await shopifyProxy(LIVE, { domain }).products(get('/api/shopify/products'))).status, String(domain)).toBe(200);
+    for (const domain of [undefined, '', '  '])
+      expect((await shopifyProxy(LIVE, { domain }).products(get('/api/shopify/products'))).status, String(domain)).toBe(200);
     expect((await shopifyProxy(LIVE, { domain: undefined, privateToken: '  ' }).products(get('/api/shopify/products'))).status).toBe(200);
     expect(f.sent.every((s) => !('Shopify-Storefront-Private-Token' in s.headers))).toBe(true);
     // The site's own store, with its public token: never another.
-    expect(f.sent.every((s) => s.url === `https://${LIVE.shopDomain}/api/2026-10/graphql.json` && s.headers['X-Shopify-Storefront-Access-Token'] === LIVE.publicToken)).toBe(true);
+    expect(
+      f.sent.every(
+        (s) =>
+          s.url === `https://${LIVE.shopDomain}/api/2026-10/graphql.json` &&
+          s.headers['X-Shopify-Storefront-Access-Token'] === LIVE.publicToken
+      )
+    ).toBe(true);
     // A demo store, which needs no token, is asked with none.
     const demo = storefront({ ListProducts: productsPage1 });
     expect((await shopifyProxy(DEMO, { domain: undefined }).products(get('/api/shopify/products'))).status).toBe(200);
-    expect(demo.sent.map((s) => [s.url, Object.keys(s.headers).filter((h) => /token/i.test(h))])).toEqual([['https://candles.mock.shop/api', []]]);
+    expect(demo.sent.map((s) => [s.url, Object.keys(s.headers).filter((h) => /token/i.test(h))])).toEqual([
+      ['https://candles.mock.shop/api', []]
+    ]);
     // Another store named, or a private token with no store named, still answers nothing.
-    for (const env of [{ domain: 'other.myshopify.com' }, { domain: 'candles.mock.shop' }, { domain: undefined, privateToken: PRIVATE_TOKEN }])
+    for (const env of [
+      { domain: 'other.myshopify.com' },
+      { domain: 'candles.mock.shop' },
+      { domain: undefined, privateToken: PRIVATE_TOKEN }
+    ])
       expect((await shopifyProxy(LIVE, env).products(get('/api/shopify/products'))).status, JSON.stringify(env)).toBe(503);
     expect(f.sent).toHaveLength(4);
   });
@@ -115,7 +155,8 @@ describe('the products and product endpoints', () => {
   it('refuse a page they can’t ask Shopify for', async () => {
     const f = storefront({ ListProducts: productsPage1 });
     const products = shopifyProxy(LIVE, { domain: LIVE.shopDomain }).products;
-    for (const q of ['first=0', 'first=51', 'first=2.5', 'first=x', 'after=', `after=${'a'.repeat(513)}`]) expect((await products(get(`/api/shopify/products?${q}`))).status, q).toBe(400);
+    for (const q of ['first=0', 'first=51', 'first=2.5', 'first=x', 'after=', `after=${'a'.repeat(513)}`])
+      expect((await products(get(`/api/shopify/products?${q}`))).status, q).toBe(400);
     expect(f.sent).toEqual([]);
   });
 
@@ -125,8 +166,19 @@ describe('the products and product endpoints', () => {
     expect((await product(get('/api/shopify/product?handle=deep-orange-soy-candle'))).status).toBe(200);
     expect((await product(get('/api/shopify/product?id=gid%3A%2F%2Fshopify%2FProduct%2F4444'))).status).toBe(200);
     expect((await product(get('/api/shopify/product?handle=gone'))).status).toBe(404);
-    expect(f.sent.map((s) => s.variables.handle ?? s.variables.id)).toEqual(['deep-orange-soy-candle', 'gid://shopify/Product/4444', 'gone']);
-    for (const q of ['', 'handle=a&id=gid%3A%2F%2Fshopify%2FProduct%2F1', 'handle=Not%20A%20Handle', 'id=gid%3A%2F%2Fshopify%2FCollection%2F1', 'id=4444']) expect((await product(get(`/api/shopify/product?${q}`))).status, q).toBe(400);
+    expect(f.sent.map((s) => s.variables.handle ?? s.variables.id)).toEqual([
+      'deep-orange-soy-candle',
+      'gid://shopify/Product/4444',
+      'gone'
+    ]);
+    for (const q of [
+      '',
+      'handle=a&id=gid%3A%2F%2Fshopify%2FProduct%2F1',
+      'handle=Not%20A%20Handle',
+      'id=gid%3A%2F%2Fshopify%2FCollection%2F1',
+      'id=4444'
+    ])
+      expect((await product(get(`/api/shopify/product?${q}`))).status, q).toBe(400);
     expect(f.problems).toEqual([]);
   });
 
@@ -145,7 +197,9 @@ describe('the products and product endpoints', () => {
 describe('the cart endpoint', () => {
   it('starts a cart with the first line added, keeping its ID in an HttpOnly cookie and out of the answer', async () => {
     const f = storefront({ CreateCart: cartCreate });
-    const r = await shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart(post({ action: 'add', lines: [{ merchandiseId: VARIANT, quantity: 1 }] }));
+    const r = await shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart(
+      post({ action: 'add', lines: [{ merchandiseId: VARIANT, quantity: 1 }] })
+    );
     expect(r.status).toBe(200);
     const cookie = r.headers.get('set-cookie')!;
     expect(cookie).toContain(`so_shopify_cart_shop_live1=${encodeURIComponent(CART_ID)}`);
@@ -164,7 +218,12 @@ describe('the cart endpoint', () => {
   });
 
   it('adds to, reads, changes and empties the visitor’s own cart, its lines named by their variant', async () => {
-    const f = storefront({ AddCartLines: cartLinesAdd, GetCart: cartGet, UpdateCartLines: cartLinesUpdate, RemoveCartLines: cartLinesRemove });
+    const f = storefront({
+      AddCartLines: cartLinesAdd,
+      GetCart: cartGet,
+      UpdateCartLines: cartLinesUpdate,
+      RemoveCartLines: cartLinesRemove
+    });
     const cart = shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart;
     const added = await keyless(await cart(post({ action: 'add', lines: [{ merchandiseId: VARIANT, quantity: 2 }] }, withCart())));
     expect(added.cart.totalQuantity).toBe(3);
@@ -172,7 +231,9 @@ describe('the cart endpoint', () => {
     expect(Object.keys(added.cart.lines[0]).sort()).toEqual(['cost', 'merchandise', 'merchandiseId', 'quantity']);
     expect((await keyless(await cart(post({ action: 'get' }, withCart())))).cart.lines).toHaveLength(1);
     const updated = await keyless(await cart(post({ action: 'update', lines: [{ merchandiseId: VARIANT, quantity: 1 }] }, withCart())));
-    expect(updated.cart.lines.map((l: { merchandiseId: string; quantity: number }) => [l.merchandiseId, l.quantity])).toEqual([[VARIANT, 1]]);
+    expect(updated.cart.lines.map((l: { merchandiseId: string; quantity: number }) => [l.merchandiseId, l.quantity])).toEqual([
+      [VARIANT, 1]
+    ]);
     const removed = await keyless(await cart(post({ action: 'remove', merchandiseIds: [VARIANT] }, withCart())));
     expect([removed.cart.totalQuantity, removed.cart.lines]).toEqual([0, []]);
     // Shopify's warning names the cart in its target: only its code and words are passed on.
@@ -186,7 +247,15 @@ describe('the cart endpoint', () => {
   });
 
   it('starts again when the store no longer has the visitor’s cart', async () => {
-    const lost = { data: { cartLinesAdd: { cart: null, userErrors: [{ field: ['cartId'], message: 'The specified cart does not exist.', code: 'INVALID' }], warnings: [] } } };
+    const lost = {
+      data: {
+        cartLinesAdd: {
+          cart: null,
+          userErrors: [{ field: ['cartId'], message: 'The specified cart does not exist.', code: 'INVALID' }],
+          warnings: []
+        }
+      }
+    };
     const f = storefront({ AddCartLines: lost, CreateCart: cartCreate, GetCart: cartNotFound });
     const cart = shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart;
     const r = await cart(post({ action: 'add', lines: [{ merchandiseId: VARIANT }] }, withCart('gid://shopify/Cart/gone?key=old')));
@@ -200,8 +269,31 @@ describe('the cart endpoint', () => {
   });
 
   it('keeps the visitor’s cart when Shopify refuses a change, and passes on its words without any cart or line ID', async () => {
-    const refused = { data: { cartLinesAdd: { cart: null, userErrors: [{ field: ['lines', '0'], message: 'Line gid://shopify/CartLine/251959?cart=c1-fixture0001 can’t be added to gid://shopify/Cart/c1-fixture0001?key=fixturekey0001.', code: 'INVALID' }], warnings: [] } } };
-    const f = storefront({ AddCartLines: refused, GetCart: cartGet, UpdateCartLines: { data: { cartLinesUpdate: { cart: null, userErrors: [{ field: ['lines'], message: 'Not enough stock.', code: 'INVALID' }], warnings: [] } } } });
+    const refused = {
+      data: {
+        cartLinesAdd: {
+          cart: null,
+          userErrors: [
+            {
+              field: ['lines', '0'],
+              message:
+                'Line gid://shopify/CartLine/251959?cart=c1-fixture0001 can’t be added to gid://shopify/Cart/c1-fixture0001?key=fixturekey0001.',
+              code: 'INVALID'
+            }
+          ],
+          warnings: []
+        }
+      }
+    };
+    const f = storefront({
+      AddCartLines: refused,
+      GetCart: cartGet,
+      UpdateCartLines: {
+        data: {
+          cartLinesUpdate: { cart: null, userErrors: [{ field: ['lines'], message: 'Not enough stock.', code: 'INVALID' }], warnings: [] }
+        }
+      }
+    });
     const cart = shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart;
     const r = await cart(post({ action: 'add', lines: [{ merchandiseId: VARIANT }] }, withCart()));
     const out = await keyless(r);
@@ -216,40 +308,94 @@ describe('the cart endpoint', () => {
     expect(changed.userErrors).toEqual([{ code: 'INVALID', message: 'Not enough stock.' }]);
     expect(u.headers.get('set-cookie') ?? '').not.toMatch(/Max-Age=0/);
     // A remove refused: the cart as it was, and its cookie kept.
-    storefront({ GetCart: cartGet, RemoveCartLines: { data: { cartLinesRemove: { cart: null, userErrors: [{ field: ['lineIds'], message: 'Line gid%3A%2F%2Fshopify%2FCartLine%2F251959%3Fcart%3Dc1-fixture0001 is locked; key=fixturekey0001.', code: 'INVALID' }], warnings: [] } } } });
+    storefront({
+      GetCart: cartGet,
+      RemoveCartLines: {
+        data: {
+          cartLinesRemove: {
+            cart: null,
+            userErrors: [
+              {
+                field: ['lineIds'],
+                message: 'Line gid%3A%2F%2Fshopify%2FCartLine%2F251959%3Fcart%3Dc1-fixture0001 is locked; key=fixturekey0001.',
+                code: 'INVALID'
+              }
+            ],
+            warnings: []
+          }
+        }
+      }
+    });
     const gone = await cart(post({ action: 'remove', merchandiseIds: [VARIANT] }, withCart()));
     const kept = await keyless(gone);
     expect(kept.cart.lines).toHaveLength(cartGet.data.cart.lines.nodes.length);
     expect(kept.userErrors[0].message).not.toMatch(/fixture|251959/);
     expect(gone.headers.get('set-cookie') ?? '').not.toMatch(/Max-Age=0/);
     // A key in an encoded address goes, up to the next parameter; names that only end in "key" stay.
-    storefront({ GetCart: cartGet, RemoveCartLines: { data: { cartLinesRemove: { cart: null, userErrors: [{ field: ['lineIds'], message: 'See checkout%3Fkey%3Dfixturekey0002%26shipping-key%3Denabled; shipping-key=express.', code: 'INVALID' }], warnings: [] } } } });
-    expect((await keyless(await cart(post({ action: 'remove', merchandiseIds: [VARIANT] }, withCart())))).userErrors[0].message).toBe('See checkout%3Fkey%3D…%26shipping-key%3Denabled; shipping-key=express.');
+    storefront({
+      GetCart: cartGet,
+      RemoveCartLines: {
+        data: {
+          cartLinesRemove: {
+            cart: null,
+            userErrors: [
+              {
+                field: ['lineIds'],
+                message: 'See checkout%3Fkey%3Dfixturekey0002%26shipping-key%3Denabled; shipping-key=express.',
+                code: 'INVALID'
+              }
+            ],
+            warnings: []
+          }
+        }
+      }
+    });
+    expect((await keyless(await cart(post({ action: 'remove', merchandiseIds: [VARIANT] }, withCart())))).userErrors[0].message).toBe(
+      'See checkout%3Fkey%3D…%26shipping-key%3Denabled; shipping-key=express.'
+    );
     // An error about a variant (no key in it) is passed on as Shopify said it.
     storefront({ AddCartLines: cartLinesAddUserErrors });
-    expect((await keyless(await cart(post({ action: 'add', lines: [{ merchandiseId: VARIANT }] }, withCart())))).userErrors[0].message).toBe('The merchandise with id gid://shopify/ProductVariant/1 does not exist.');
+    expect(
+      (await keyless(await cart(post({ action: 'add', lines: [{ merchandiseId: VARIANT }] }, withCart())))).userErrors[0].message
+    ).toBe('The merchandise with id gid://shopify/ProductVariant/1 does not exist.');
   });
 
   it('reads and changes every line of a cart past its first page of 50', async () => {
     const line = cartGet.data.cart.lines.nodes[0];
     const later = 'gid://shopify/ProductVariant/99999';
-    const first = altered(cartGet, (c) => void (c.data.cart.lines.pageInfo = { hasNextPage: true, endCursor: 'page-1-end' } as typeof c.data.cart.lines.pageInfo));
+    const first = altered(
+      cartGet,
+      (c) => void (c.data.cart.lines.pageInfo = { hasNextPage: true, endCursor: 'page-1-end' } as typeof c.data.cart.lines.pageInfo)
+    );
     const second = altered(cartGet, (c) => {
-      c.data.cart.lines.nodes = [{ ...line, id: 'gid://shopify/CartLine/777?cart=c1-fixture0001', merchandise: { ...line.merchandise, id: later } }];
+      c.data.cart.lines.nodes = [
+        { ...line, id: 'gid://shopify/CartLine/777?cart=c1-fixture0001', merchandise: { ...line.merchandise, id: later } }
+      ];
       c.data.cart.lines.pageInfo = { hasNextPage: false, endCursor: 'page-2-end' } as typeof c.data.cart.lines.pageInfo;
     });
-    const f = storefront({ GetCart: (s: ShopifySent) => json(s.variables.linesAfter === 'page-1-end' ? second : first), RemoveCartLines: cartLinesRemove });
+    const f = storefront({
+      GetCart: (s: ShopifySent) => json(s.variables.linesAfter === 'page-1-end' ? second : first),
+      RemoveCartLines: cartLinesRemove
+    });
     const cart = shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart;
     const read = await keyless(await cart(post({ action: 'get' }, withCart())));
     expect(read.cart.lines.map((l: { merchandiseId: string }) => l.merchandiseId)).toEqual([line.merchandise.id, later]);
     expect((await cart(post({ action: 'remove', merchandiseIds: [later] }, withCart()))).status).toBe(200);
     expect(f.sent.find((s) => s.op === 'RemoveCartLines')!.variables.lineIds).toEqual(['gid://shopify/CartLine/777?cart=c1-fixture0001']);
     // A change refused, on a cart cut off at ten pages: the cart as it was, read once, not paged again for the answer.
-    const refused = storefront({ GetCart: first, RemoveCartLines: { data: { cartLinesRemove: { cart: null, userErrors: [{ field: ['lineIds'], message: 'Locked.', code: 'INVALID' }], warnings: [] } } } });
+    const refused = storefront({
+      GetCart: first,
+      RemoveCartLines: {
+        data: { cartLinesRemove: { cart: null, userErrors: [{ field: ['lineIds'], message: 'Locked.', code: 'INVALID' }], warnings: [] } }
+      }
+    });
     expect((await cart(post({ action: 'remove', merchandiseIds: [line.merchandise.id] }, withCart()))).status).toBe(200);
     expect(refused.sent.filter((s) => s.op === 'GetCart')).toHaveLength(10);
     // A later page that can't be read, before anything changed: a failure, never a line the cart is said not to have.
-    storefront({ GetCart: (s: ShopifySent) => (s.variables.linesAfter === 'page-1-end' ? json({ errors: [{ message: 'Internal error' }] }, 500) : json(first)) });
+    storefront({
+      GetCart: (s: ShopifySent) =>
+        s.variables.linesAfter === 'page-1-end' ? json({ errors: [{ message: 'Internal error' }] }, 500) : json(first)
+    });
     const lost = await cart(post({ action: 'update', lines: [{ merchandiseId: later, quantity: 3 }] }, withCart()));
     expect(lost.status).toBe(502);
     expect((await cart(post({ action: 'get' }, withCart()))).status).toBe(502);
@@ -263,9 +409,18 @@ describe('the cart endpoint', () => {
   });
 
   it('answers a change that was made as made, though a later page of the cart can’t be read', async () => {
-    const added = altered(cartLinesAdd, (c) => void (c.data.cartLinesAdd.cart!.lines.pageInfo = { hasNextPage: true, endCursor: 'page-1-end' } as typeof c.data.cartLinesAdd.cart.lines.pageInfo));
+    const added = altered(
+      cartLinesAdd,
+      (c) =>
+        void (c.data.cartLinesAdd.cart!.lines.pageInfo = {
+          hasNextPage: true,
+          endCursor: 'page-1-end'
+        } as typeof c.data.cartLinesAdd.cart.lines.pageInfo)
+    );
     const f = storefront({ AddCartLines: added, GetCart: json({ errors: [{ message: 'Internal error' }] }, 500) });
-    const r = await shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart(post({ action: 'add', lines: [{ merchandiseId: VARIANT, quantity: 2 }] }, withCart()));
+    const r = await shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart(
+      post({ action: 'add', lines: [{ merchandiseId: VARIANT, quantity: 2 }] }, withCart())
+    );
     expect(r.status).toBe(200);
     // The second page was asked for (with the client's own retries), and only it.
     expect([...new Set(f.sent.filter((s) => s.op === 'GetCart').map((s) => s.variables.linesAfter))]).toEqual(['page-1-end']);
@@ -288,7 +443,9 @@ describe('the cart endpoint', () => {
 
   it('gives a demo store’s cart no checkout', async () => {
     storefront({ CreateCart: cartCreate });
-    const r = await shopifyProxy(DEMO, { domain: 'candles.mock.shop', privateToken: PRIVATE_TOKEN }).cart(post({ action: 'add', lines: [{ merchandiseId: VARIANT }] }));
+    const r = await shopifyProxy(DEMO, { domain: 'candles.mock.shop', privateToken: PRIVATE_TOKEN }).cart(
+      post({ action: 'add', lines: [{ merchandiseId: VARIANT }] })
+    );
     expect((await body(r)).cart.checkoutUrl).toBeNull();
   });
 
@@ -296,7 +453,14 @@ describe('the cart endpoint', () => {
     const f = storefront({ '*': cartGet });
     const cart = shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart;
     const url = new URL('/api/shopify/cart', SITE);
-    expect((await cart({ request: new Request(url, { method: 'POST', body: '{"action":"get"}', headers: { 'content-type': 'text/plain' } }), url })).status).toBe(415);
+    expect(
+      (
+        await cart({
+          request: new Request(url, { method: 'POST', body: '{"action":"get"}', headers: { 'content-type': 'text/plain' } }),
+          url
+        })
+      ).status
+    ).toBe(415);
     expect((await cart(post({ action: 'get' }, { origin: 'https://evil.example' }))).status).toBe(403);
     expect((await cart(post('x'.repeat(17 * 1024)))).status).toBe(413);
     // A length said to be over it is refused unread, and a body with no length said is read no further than it.
@@ -310,25 +474,48 @@ describe('the cart endpoint', () => {
           c.close();
         }
       });
-      return { request: new Request(url, { method: 'POST', body, headers: { 'content-type': 'application/json', origin: SITE }, duplex: 'half' } as RequestInit), url };
+      return {
+        request: new Request(url, {
+          method: 'POST',
+          body,
+          headers: { 'content-type': 'application/json', origin: SITE },
+          duplex: 'half'
+        } as RequestInit),
+        url
+      };
     };
     expect((await cart(streamed(17 * 1024))).status).toBe(413);
     expect((await cart(streamed(100))).status).toBe(200);
     // Read a piece at a time, and let go of once past the limit: never read to its end.
     let pulls = 0;
     let canceled = false;
-    const piecemeal = new ReadableStream<Uint8Array>({
-      pull(c) {
-        // 200 KiB in all: a reader that took the whole body before counting would take every piece.
-        if (++pulls > 200) return c.close();
-        c.enqueue(new TextEncoder().encode(pulls === 1 ? '{"action":"get","pad":"' : 'x'.repeat(1024)));
+    const piecemeal = new ReadableStream<Uint8Array>(
+      {
+        pull(c) {
+          // 200 KiB in all: a reader that took the whole body before counting would take every piece.
+          if (++pulls > 200) return c.close();
+          c.enqueue(new TextEncoder().encode(pulls === 1 ? '{"action":"get","pad":"' : 'x'.repeat(1024)));
+        },
+        cancel() {
+          canceled = true;
+        }
       },
-      cancel() {
-        canceled = true;
-      }
-    }, { highWaterMark: 0 });
+      { highWaterMark: 0 }
+    );
     const huge = new URL('/api/shopify/cart', SITE);
-    expect((await cart({ request: new Request(huge, { method: 'POST', body: piecemeal, headers: { 'content-type': 'application/json', origin: SITE }, duplex: 'half' } as RequestInit), url: huge })).status).toBe(413);
+    expect(
+      (
+        await cart({
+          request: new Request(huge, {
+            method: 'POST',
+            body: piecemeal,
+            headers: { 'content-type': 'application/json', origin: SITE },
+            duplex: 'half'
+          } as RequestInit),
+          url: huge
+        })
+      ).status
+    ).toBe(413);
     expect(pulls).toBeLessThan(20);
     await vi.waitFor(() => expect(canceled).toBe(true));
     // The limit is in bytes: 6,000 three-byte letters are 18,000 bytes, though 6,000 characters.
@@ -340,7 +527,14 @@ describe('the cart endpoint', () => {
     expect((await cart(post('{'))).status).toBe(400);
     expect((await cart(post({ action: 'checkout' }))).status).toBe(400);
     expect((await cart(post({ action: 'update', lines: [{ merchandiseId: VARIANT, quantity: 1 }] }))).status).toBe(409);
-    for (const lines of [[], [{ merchandiseId: 'gid://shopify/Product/1' }], [{ merchandiseId: VARIANT, quantity: 0 }], [{ merchandiseId: VARIANT, quantity: 1000 }], Array.from({ length: 51 }, () => ({ merchandiseId: VARIANT })), 'x'])
+    for (const lines of [
+      [],
+      [{ merchandiseId: 'gid://shopify/Product/1' }],
+      [{ merchandiseId: VARIANT, quantity: 0 }],
+      [{ merchandiseId: VARIANT, quantity: 1000 }],
+      Array.from({ length: 51 }, () => ({ merchandiseId: VARIANT })),
+      'x'
+    ])
       expect((await cart(post({ action: 'add', lines }))).status, JSON.stringify(lines).slice(0, 40)).toBe(400);
     // A cookie that is not a cart's ID is not one.
     expect((await body(await cart(post({ action: 'get' }, withCart('not a cart'))))).cart).toBeNull();
@@ -349,23 +543,41 @@ describe('the cart endpoint', () => {
 
   it('refuses a line the visitor’s cart does not have', async () => {
     storefront({ GetCart: cartGet });
-    const r = await shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart(post({ action: 'remove', merchandiseIds: ['gid://shopify/ProductVariant/1'] }, withCart()));
+    const r = await shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart(
+      post({ action: 'remove', merchandiseIds: ['gid://shopify/ProductVariant/1'] }, withCart())
+    );
     expect(r.status).toBe(404);
   });
 
   it('lets go of another store’s cart cookie with the first answer that sees it', async () => {
     storefront({ GetCart: cartGet });
-    const r = await shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart(post({ action: 'get' }, { cookie: `so_shopify_cart_shop_demo1=${encodeURIComponent('gid://shopify/Cart/demo?key=k')}; so_shopify_cart_shop_live1=${encodeURIComponent(CART_ID)}; theme=dark` }));
+    const r = await shopifyProxy(LIVE, { domain: LIVE.shopDomain }).cart(
+      post(
+        { action: 'get' },
+        {
+          cookie: `so_shopify_cart_shop_demo1=${encodeURIComponent('gid://shopify/Cart/demo?key=k')}; so_shopify_cart_shop_live1=${encodeURIComponent(CART_ID)}; theme=dark`
+        }
+      )
+    );
     const cookies = r.headers.getSetCookie();
     expect(cookies.find((c) => c.startsWith('so_shopify_cart_shop_live1='))).toMatch(/Max-Age=1209600/);
-    expect(cookies.find((c) => c.startsWith('so_shopify_cart_shop_demo1='))).toBe('so_shopify_cart_shop_demo1=; HttpOnly; SameSite=Lax; Max-Age=0; Secure');
+    expect(cookies.find((c) => c.startsWith('so_shopify_cart_shop_demo1='))).toBe(
+      'so_shopify_cart_shop_demo1=; HttpOnly; SameSite=Lax; Max-Age=0; Secure'
+    );
     expect(cookies.some((c) => c.startsWith('theme='))).toBe(false);
   });
 
   it('keeps one store’s cart cookie apart from another’s, and is plain on a site without HTTPS', async () => {
     storefront({ CreateCart: cartCreate });
     const url = new URL('/api/shopify/cart', 'http://localhost:5173');
-    const r = await shopifyProxy(DEMO, { domain: 'candles.mock.shop' }).cart({ request: new Request(url, { method: 'POST', body: JSON.stringify({ action: 'add', lines: [{ merchandiseId: VARIANT }] }), headers: { 'content-type': 'application/json' } }), url });
+    const r = await shopifyProxy(DEMO, { domain: 'candles.mock.shop' }).cart({
+      request: new Request(url, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'add', lines: [{ merchandiseId: VARIANT }] }),
+        headers: { 'content-type': 'application/json' }
+      }),
+      url
+    });
     const cookie = r.headers.get('set-cookie')!;
     expect(cookie.startsWith('so_shopify_cart_shop_demo1=')).toBe(true);
     expect(cookie).not.toContain('Secure');
@@ -393,7 +605,13 @@ describe('what a browser keeps of a store', () => {
     expect(live).not.toBe(demo);
     // The same store reconnected under a new connection is another store's for what was kept.
     expect(shopifyStorageKey({ ...LIVE, connectionId: 'shop-live2' }, 'cart')).not.toBe(live);
-    const s = storage([live, demo, shopifyStorageKey({ ...LIVE, connectionId: 'shop-live0' }, 'catalogue'), 'theme', `${SHOPIFY_STORAGE_PREFIX}junk`]);
+    const s = storage([
+      live,
+      demo,
+      shopifyStorageKey({ ...LIVE, connectionId: 'shop-live0' }, 'catalogue'),
+      'theme',
+      `${SHOPIFY_STORAGE_PREFIX}junk`
+    ]);
     expect(forgetOtherStores(s, LIVE)).toBe(3);
     expect([...s.items.keys()]).toEqual([live, 'theme']);
     expect(forgetOtherStores(s, LIVE)).toBe(0);

@@ -66,10 +66,16 @@ async function shot(state, check, { themes = THEMES, keep = false } = {}) {
     await setTheme(theme);
     if (!keep) await win.mouse.move(900, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
-      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`);
+      throw new Error(
+        `state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`
+      );
     }
     const path = join(OUT, `tiles-${state}--${theme}.png`);
     await panel.screenshot({ path });
@@ -79,14 +85,26 @@ async function shot(state, check, { themes = THEMES, keep = false } = {}) {
   await setTheme('light');
 }
 const waitThumbs = async () => {
-  await win.waitForFunction(() => [...document.querySelectorAll('aside.side-panel img')].filter((i) => i.getBoundingClientRect().height > 0).every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30000 }).catch(() => {});
+  await win
+    .waitForFunction(
+      () =>
+        [...document.querySelectorAll('aside.side-panel img')]
+          .filter((i) => i.getBoundingClientRect().height > 0)
+          .every((i) => i.complete && i.naturalWidth > 0),
+      null,
+      { timeout: 30000 }
+    )
+    .catch(() => {});
   await pause(400);
 };
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
 // ---- The Business starter, its sample images placed across the site, plus the fixtures ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -99,13 +117,25 @@ await pause(1200);
 // One picture placed in three spots, so replacing it offers Choose places: the first single-image prop's picture is
 // given to two more, through the app's own edit seam.
 const snap0 = await snapshot();
-const spots = Object.entries(snap0.state.pages).flatMap(([pageId, p]) => Object.values(p.nodes).filter((n) => n.kind === 'instance' && n.props?.image?.assetId).map((n) => ({ pageId, nodeId: n.id, image: n.props.image })));
+const spots = Object.entries(snap0.state.pages).flatMap(([pageId, p]) =>
+  Object.values(p.nodes)
+    .filter((n) => n.kind === 'instance' && n.props?.image?.assetId)
+    .map((n) => ({ pageId, nodeId: n.id, image: n.props.image }))
+);
 if (spots.length < 3) throw new Error(`the starter places only ${spots.length} single images`);
 const shared = spots[0].image.assetId;
 const others = spots.filter((s) => s.image.assetId !== shared).slice(0, 2);
 const placedTwice = await win.evaluate(
   ([ops]) => window.builder.project.apply({ operations: ops }, { label: 'Use one picture three times' }),
-  [others.map((s) => ({ type: 'instance.setProp', owner: { kind: 'page', id: s.pageId }, nodeId: s.nodeId, prop: 'image', value: { ...s.image, assetId: shared } }))]
+  [
+    others.map((s) => ({
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: s.pageId },
+      nodeId: s.nodeId,
+      prop: 'image',
+      value: { ...s.image, assetId: shared }
+    }))
+  ]
 );
 if (!placedTwice.ok) throw new Error(`could not place the picture again: ${placedTwice.message}`);
 await pause(600);
@@ -114,12 +144,16 @@ await pause(600);
 // others go: every file of one, only the original of another, one smaller copy of a third.
 const snap = await snapshot();
 const images = Object.values(snap.state.assets.assets).filter((a) => a.kind === 'image');
-const placed = images.filter((a) => snap.assetUsage[a.id] && a.variants?.length > 1).sort((a, b) => snap.assetUsage[b.id] - snap.assetUsage[a.id]);
+const placed = images
+  .filter((a) => snap.assetUsage[a.id] && a.variants?.length > 1)
+  .sort((a, b) => snap.assetUsage[b.id] - snap.assetUsage[a.id]);
 const target = placed[0];
-if (!target || snap.assetUsage[target.id] < 2) throw new Error('no picture is placed twice, so Choose places has nothing to choose between');
+if (!target || snap.assetUsage[target.id] < 2)
+  throw new Error('no picture is placed twice, so Choose places has nothing to choose between');
 const [lost, stripped, thinned] = placed.slice(1);
 if (!lost || !stripped || !thinned) throw new Error('not enough placed pictures to take the files of');
-for (const f of [lost.file, ...lost.variants.map((v) => v.file), stripped.file, thinned.variants[0].file]) rmSync(join(snap.dir, f), { force: true });
+for (const f of [lost.file, ...lost.variants.map((v) => v.file), stripped.file, thinned.variants[0].file])
+  rmSync(join(snap.dir, f), { force: true });
 // Oldest first keeps the starter's pictures, the damaged ones among them, at the top of the grid.
 await win.locator(`${view} select.asset-order-sort`).selectOption('oldest');
 await win.locator('.asset-gone').nth(2).waitFor({ timeout: 30000 });
@@ -153,7 +187,10 @@ await pause(300);
 // Replacing the most-used picture: the damaged pictures can't be picked here.
 await win.locator(`[data-asset="${target.id}"]`).click();
 await win.locator('.asset-detail').waitFor();
-await win.getByRole('button', { name: /Replace everywhere/ }).first().click();
+await win
+  .getByRole('button', { name: /Replace everywhere/ })
+  .first()
+  .click();
 await win.locator('.asset-replace').waitFor();
 await waitThumbs();
 await shot('replace-blocked', '.asset-replace .asset-tile.blocked');

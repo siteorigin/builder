@@ -57,8 +57,18 @@ export function holder(): { s: ProjectState; defId: string } {
   r = applyOperations(r.state, [{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Holder' }]);
   const defId = r.results[0].definitionId as string;
   s = applyOperations(r.state, [
-    { type: 'component.setPropSchema', definitionId: defId, prop: 'document', schema: { type: 'string', label: 'Document', default: 'Brochure' } },
-    { type: 'component.setPropSchema', definitionId: defId, prop: 'globalThis', schema: { type: 'string', label: 'Scope', default: 'Here' } }
+    {
+      type: 'component.setPropSchema',
+      definitionId: defId,
+      prop: 'document',
+      schema: { type: 'string', label: 'Document', default: 'Brochure' }
+    },
+    {
+      type: 'component.setPropSchema',
+      definitionId: defId,
+      prop: 'globalThis',
+      schema: { type: 'string', label: 'Scope', default: 'Here' }
+    }
   ]).state;
   s.components[defId].properties.so_editing = { ...s.components[defId].properties.document, label: 'Editing' };
   return { s, defId };
@@ -70,7 +80,13 @@ describe('which elements are empty containers', () => {
   it('takes an element with a layout at some size and nothing in it', () => {
     const { s, owner, ids } = site();
     for (const id of Object.values(ids)) expect(isEmptyLayout(nodeOf(s, owner.id, id))).toBe(true);
-    const el = (styles: ElementNode['styles'], children: string[] = []): ElementNode => ({ id: 'x', kind: 'element', tag: 'div', children, styles });
+    const el = (styles: ElementNode['styles'], children: string[] = []): ElementNode => ({
+      id: 'x',
+      kind: 'element',
+      tag: 'div',
+      children,
+      styles
+    });
     // A layout only on desktop still makes it a container.
     expect(isEmptyLayout(el({ desktop: { layout: 'grid', columns: 3 } }))).toBe(true);
     // Something inside it, no layout of its own (a spacer, a decorative block), or another kind of node: not one.
@@ -96,9 +112,11 @@ describe('the frame of an empty container in the editor preview', () => {
     expect(home.match(/data-so-empty-layout=/g)).toHaveLength(4);
     // An attribute on the container itself: it gains no element inside.
     expect(home).toMatch(new RegExp(`data-so-node="${ids.grid}"[^>]*></div>`));
-    for (const [path, src] of dev) if (path.endsWith('.svelte')) expect(() => compile(src, { filename: path, generate: 'client', runes: true }), path).not.toThrow();
+    for (const [path, src] of dev)
+      if (path.endsWith('.svelte')) expect(() => compile(src, { filename: path, generate: 'client', runes: true }), path).not.toThrow();
     // No exported file has any of it, from a fresh run or from the cache the editor's run filled.
-    for (const files of [generateProject(s, {}, cache), generateProject(s)]) for (const [path, src] of files) expect(src, path).not.toMatch(EDITOR_ONLY);
+    for (const files of [generateProject(s, {}, cache), generateProject(s)])
+      for (const [path, src] of files) expect(src, path).not.toMatch(EDITOR_ONLY);
   });
 
   it('names an empty container that has a name of its own by that name, as Layers does (#905)', () => {
@@ -109,14 +127,17 @@ describe('the frame of an empty container in the editor preview', () => {
     expect(tagOf(home, ids.row)).toContain('data-so-empty-layout={"Row"}');
     // A name is the author's text: it reaches the page as a value, never as markup.
     const odd = applyOperations(s, [{ type: 'node.rename', owner, nodeId: ids.stack, name: 'A "quoted" {name} <b>' }]).state;
-    for (const [path, src] of generateProject(odd, { instrument: true })) if (path.endsWith('.svelte')) expect(() => compile(src, { filename: path, generate: 'client', runes: true }), path).not.toThrow();
+    for (const [path, src] of generateProject(odd, { instrument: true }))
+      if (path.endsWith('.svelte')) expect(() => compile(src, { filename: path, generate: 'client', runes: true }), path).not.toThrow();
   });
 
   it('leaves a container with something in it, and an empty element with no layout, unframed', () => {
     const { s, owner, ids } = site();
     const cache = new GenerationCache();
     generateProject(s, { instrument: true }, cache);
-    const filled = applyOperations(s, [{ type: 'node.insert', owner, parentId: ids.grid, primitive: 'paragraph', text: 'In the grid' }]).state;
+    const filled = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: ids.grid, primitive: 'paragraph', text: 'In the grid' }
+    ]).state;
     const home = generateProject(filled, { instrument: true }, cache).get(HOME)!;
     expect(tagOf(home, ids.grid)).not.toContain('data-so-empty-layout');
     expect(home.match(/data-so-empty-layout=/g)).toHaveLength(3);
@@ -149,7 +170,9 @@ describe('an empty slot’s placeholder in the editor preview', () => {
     s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]).state;
     const home = generateProject(s, { instrument: true }).get(HOME)!;
     // Handed to the placement only while editing: in Preview the slot is not given, as on the website.
-    expect(home).toMatch(/\{#snippet (so_slot_empty_\d+)\(\)\}\s*<span class="so-slot-empty"[^\n]*\s*\{\/snippet\}[\s\S]*slot_content=\{so_editing \? \1 : undefined\}/);
+    expect(home).toMatch(
+      /\{#snippet (so_slot_empty_\d+)\(\)\}\s*<span class="so-slot-empty"[^\n]*\s*\{\/snippet\}[\s\S]*slot_content=\{so_editing \? \1 : undefined\}/
+    );
     expect(home).toContain('let so_editing = $state(false);');
     expect(home).toContain("attributeFilter: ['data-so-editing']");
     expect(home.match(/let so_editing/g)).toHaveLength(1);
@@ -173,7 +196,8 @@ describe('an empty slot’s placeholder in the editor preview', () => {
     expect(file).toContain('new globalThis.MutationObserver(sync)');
     expect(() => compile(file, { filename: 'Holder.svelte', generate: 'client', runes: true })).not.toThrow();
     // Exported, the property keeps its name, and nothing of the editor's state is there.
-    for (const [path, src] of generateProject(s)) expect(src, path).not.toMatch(/let so_editing|data-so-editing|so-slot-empty|data-so-editor-only|data-so-empty-layout/);
+    for (const [path, src] of generateProject(s))
+      expect(src, path).not.toMatch(/let so_editing|data-so-editing|so-slot-empty|data-so-editor-only|data-so-empty-layout/);
   });
 });
 
@@ -184,14 +208,20 @@ describe('a click on an empty container’s frame', () => {
     const sectionDef = s.components[(s.pages[owner.id].nodes[section] as InstanceNode).definitionId];
     const inner = sectionDef.parts.container.nodeId;
     // What the bridge reports for a click: innermost first, up to the section.
-    const chain = (state: ProjectState, id: string) => [descOf(state, at([], id)), descOf(state, at([section], inner)), descOf(state, at([], section))];
+    const chain = (state: ProjectState, id: string) => [
+      descOf(state, at([], id)),
+      descOf(state, at([section], inner)),
+      descOf(state, at([], section))
+    ];
     const strip = (r: ReturnType<typeof selectionFromChain>) => r && { owner: r.owner, instancePath: r.instancePath, nodeId: r.nodeId };
     expect(strip(selectionFromChain(s, chain(s, ids.grid), null, false))).toEqual(at([], ids.grid));
     // With the section selected, or the grid itself, it stays the grid.
     expect(strip(selectionFromChain(s, chain(s, ids.grid), at([], section), false))).toEqual(at([], ids.grid));
     expect(strip(selectionFromChain(s, chain(s, ids.grid), at([], ids.grid), false))).toEqual(at([], ids.grid));
     // Filled, a click on the grid's own space steps in one level at a time again: the section first.
-    const filled = applyOperations(s, [{ type: 'node.insert', owner, parentId: ids.grid, primitive: 'paragraph', text: 'In the grid' }]).state;
+    const filled = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: ids.grid, primitive: 'paragraph', text: 'In the grid' }
+    ]).state;
     expect(strip(selectionFromChain(filled, chain(filled, ids.grid), null, false))).toEqual(at([], section));
     // Something under the pointer the project no longer has (stale, inside the grid) is not the grid's frame.
     const stale = [{ ...descOf(s, at([], ids.grid))!, node: 'gone' }, ...chain(s, ids.grid)];
@@ -229,14 +259,20 @@ describe('a change only the editor’s variant shows, in a project the preview r
     const long = new Date('2001-01-01T00:00:00Z');
     utimesSync(file, long, long);
     // Arranged as a Row: the visitor's file is the same (its styles are in the stylesheet), the editor's names a Row.
-    const r = await session.apply({ operations: [{ type: 'node.setStyle', owner, nodeId: ids.grid, scope: 'base', property: 'layout', value: 'row' }] }, { label: 'Arrange' });
+    const r = await session.apply(
+      { operations: [{ type: 'node.setStyle', owner, nodeId: ids.grid, scope: 'base', property: 'layout', value: 'row' }] },
+      { label: 'Arrange' }
+    );
     expect(r.ok).toBe(true);
     expect(readFileSync(variant, 'utf8')).toContain('data-so-empty-layout={"Row"}');
     expect(readFileSync(file, 'utf8')).toBe(before);
     expect(statSync(file).mtimeMs).toBeGreaterThan(long.getTime());
     // A change the variant does not show either leaves the file alone.
     utimesSync(file, long, long);
-    const token = await session.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }] }, { label: 'Add style' });
+    const token = await session.apply(
+      { operations: [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }] },
+      { label: 'Add style' }
+    );
     expect(token.ok).toBe(true);
     expect(statSync(file).mtimeMs).toBe(long.getTime());
     await session.close();
@@ -252,7 +288,10 @@ describe('a change only the editor’s variant shows, in a project the preview r
     utimesSync(file, long, long);
     const refused = vi.spyOn(fsp, 'utimes').mockRejectedValueOnce(Object.assign(new Error('not permitted'), { code: 'EPERM' }));
     try {
-      const r = await session.apply({ operations: [{ type: 'node.setStyle', owner, nodeId: ids.grid, scope: 'base', property: 'layout', value: 'row' }] }, { label: 'Arrange' });
+      const r = await session.apply(
+        { operations: [{ type: 'node.setStyle', owner, nodeId: ids.grid, scope: 'base', property: 'layout', value: 'row' }] },
+        { label: 'Arrange' }
+      );
       expect(r.ok).toBe(true);
       expect(refused).toHaveBeenCalledTimes(1);
       expect(statSync(file).mtimeMs).toBe(long.getTime());
@@ -260,7 +299,10 @@ describe('a change only the editor’s variant shows, in a project the preview r
       refused.mockRestore();
     }
     // The next save (one the variant does not show) touches it after all.
-    const token = await session.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }] }, { label: 'Add style' });
+    const token = await session.apply(
+      { operations: [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }] },
+      { label: 'Add style' }
+    );
     expect(token.ok).toBe(true);
     expect(statSync(file).mtimeMs).toBeGreaterThan(long.getTime());
     await session.close();

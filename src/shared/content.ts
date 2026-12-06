@@ -5,13 +5,54 @@
  */
 import { publicUrl } from '@shared/public-url';
 import { RSS_HREF } from '@shared/rss-files';
-import type { Collection, CollectionFieldSchema, CollectionKind, ListFieldCellSchema, ListFieldSchema, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState, RssContent, SiteDoc } from '@shared/types';
-import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
+import type {
+  Collection,
+  CollectionFieldSchema,
+  CollectionKind,
+  ListFieldCellSchema,
+  ListFieldSchema,
+  CollectionStructuredData,
+  CollectionTaxonomy,
+  EntryStructuredFact,
+  EntryStructuredType,
+  ProjectState,
+  RssContent,
+  SiteDoc
+} from '@shared/types';
+import {
+  ENTRY_TYPE_FACTS,
+  MAPPED_TYPES,
+  PRICED_TYPES,
+  PUBLISHER_ROLES,
+  defaultEntryType,
+  fieldStatesFact,
+  isEntryStructuredType,
+  type MappedType
+} from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES, LIST_FIELD_CELL_TYPES, MAX_LIST_FIELD_CELLS } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import { RECORD_CARD_FACTS, chosenCardFields, isFactField } from '@shared/entry-feed';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, collectionHasBody, entryNoun, entryNounLower, collectionKind, feedsByDefault, inSentence, inSiteFeed, collectionRoutes, findEntry, hasArchivePages, hasDetailPages, isCollectionId, RESERVED_GROUPING_IDS, isSyncedCollection, isTermId, orderedEntries, withArticle } from '@shared/collections';
+import {
+  POSTS_COLLECTION_ID,
+  collectionHasBody,
+  entryNoun,
+  entryNounLower,
+  collectionKind,
+  feedsByDefault,
+  inSentence,
+  inSiteFeed,
+  collectionRoutes,
+  findEntry,
+  hasArchivePages,
+  hasDetailPages,
+  isCollectionId,
+  RESERVED_GROUPING_IDS,
+  isSyncedCollection,
+  isTermId,
+  orderedEntries,
+  withArticle
+} from '@shared/collections';
 import { numberedSlug, slugify, suggestRoute } from '@shared/routes';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
@@ -65,7 +106,12 @@ export interface StarterCollection {
   structuredData?: CollectionStructuredData;
 }
 
-const text = (label: string, extra: Partial<Extract<CollectionFieldSchema, { type: 'string' }>> = {}): CollectionFieldSchema => ({ type: 'string', label, default: '', ...extra });
+const text = (label: string, extra: Partial<Extract<CollectionFieldSchema, { type: 'string' }>> = {}): CollectionFieldSchema => ({
+  type: 'string',
+  label,
+  default: '',
+  ...extra
+});
 const image = (label: string): CollectionFieldSchema => ({
   type: 'image',
   label,
@@ -101,7 +147,12 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
       role: text('Role'),
       department: text('Department'),
       photo: image('Photo'),
-      featured: { type: 'boolean', label: 'Featured', default: false, description: 'A section that lists the team can show only featured members.' }
+      featured: {
+        type: 'boolean',
+        label: 'Featured',
+        default: false,
+        description: 'A section that lists the team can show only featured members.'
+      }
     },
     taxonomies: {},
     // Given pages of their own, each is a person, with their role.
@@ -155,7 +206,11 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
  * A collection ID no collection has: `base`, numbered while taken. "posts" is kept for the ready-made blog, which the
  * engine gives the blog's address and groupings: any other collection called that is numbered.
  */
-export function freeCollectionId(state: ProjectState, base: string, reserved: ReadonlySet<string> = new Set([POSTS_COLLECTION_ID])): string {
+export function freeCollectionId(
+  state: ProjectState,
+  base: string,
+  reserved: ReadonlySet<string> = new Set([POSTS_COLLECTION_ID])
+): string {
   const stem = isCollectionId(base)
     ? base
     : slugify(base)
@@ -176,9 +231,14 @@ export function freeCollectionId(state: ProjectState, base: string, reserved: Re
 export function freeCollectionRoute(state: ProjectState, wanted: string): string {
   const kept: unknown[] = redirectRecords(state);
   // Every collection with pages claims its address, and the folders under it, entries or none.
-  const prefixes = Object.values(state.collections ?? {}).flatMap((c) => (hasDetailPages(c.settings) && typeof c.settings.route === 'string' ? [c.settings.route] : []));
+  const prefixes = Object.values(state.collections ?? {}).flatMap((c) =>
+    hasDetailPages(c.settings) && typeof c.settings.route === 'string' ? [c.settings.route] : []
+  );
   const held = [...collectionRoutes(state).map((o) => o.route), ...prefixes];
-  const taken = (r: string) => [...Object.values(state.pages).map((p) => p.route), ...kept.map((x) => (x as { from?: unknown })?.from), ...held].some((u) => typeof u === 'string' && u.toLowerCase().startsWith(r.toLowerCase()));
+  const taken = (r: string) =>
+    [...Object.values(state.pages).map((p) => p.route), ...kept.map((x) => (x as { from?: unknown })?.from), ...held].some(
+      (u) => typeof u === 'string' && u.toLowerCase().startsWith(r.toLowerCase())
+    );
   return suggestRoute(wanted.replace(/^\/|\/$/g, ''), taken, 'collection').route;
 }
 
@@ -193,7 +253,10 @@ export function starterCollectionOps(state: ProjectState, starterId: string): { 
     if (Object.hasOwn(state.collections, POSTS_COLLECTION_ID)) return null;
     // The blog's own address, or the next free one when a page already has /blog/.
     const route = freeCollectionRoute(state, '/blog/');
-    return { ops: [{ type: 'collection.create', collectionId: POSTS_COLLECTION_ID, ...(route !== '/blog/' ? { route } : {}) }], collectionId: POSTS_COLLECTION_ID };
+    return {
+      ops: [{ type: 'collection.create', collectionId: POSTS_COLLECTION_ID, ...(route !== '/blog/' ? { route } : {}) }],
+      collectionId: POSTS_COLLECTION_ID
+    };
   }
   const collectionId = freeCollectionId(state, s.id);
   const again = collectionId !== s.id;
@@ -255,8 +318,28 @@ export function customCollectionOps(state: ProjectState, c: CustomCollection): {
 export { entryNoun, entryNounLower, inSentence, withArticle };
 
 /** Nouns whose plural is themselves, and the common irregular ones, by their last word. */
-const SAME_PLURAL = new Set(['news', 'series', 'species', 'sheep', 'fish', 'staff', 'information', 'equipment', 'feedback', 'media', 'press']);
-const IRREGULAR_PLURAL: Record<string, string> = { person: 'people', child: 'children', man: 'men', woman: 'women', criterion: 'criteria', phenomenon: 'phenomena', alumnus: 'alumni' };
+const SAME_PLURAL = new Set([
+  'news',
+  'series',
+  'species',
+  'sheep',
+  'fish',
+  'staff',
+  'information',
+  'equipment',
+  'feedback',
+  'media',
+  'press'
+]);
+const IRREGULAR_PLURAL: Record<string, string> = {
+  person: 'people',
+  child: 'children',
+  man: 'men',
+  woman: 'women',
+  criterion: 'criteria',
+  phenomenon: 'phenomena',
+  alumnus: 'alumni'
+};
 
 /**
  * A noun's plural, for one a person typed ("essays", "stories", "properties", "boxes", "case studies", "FAQs"): English's
@@ -294,7 +377,8 @@ export function termsEmptyNote(collection: Pick<Collection, 'settings'> | undefi
 }
 
 /** Whether a collection holds dated articles (the blog, or another editorial one): drawn with a newspaper wherever it is shown, and anything else as a page of its own. */
-export const isArticleCollection = (collection: Pick<Collection, 'settings'> | undefined) => !!collection && (collection.settings.id === POSTS_COLLECTION_ID || collectionKind(collection.settings) === 'editorial');
+export const isArticleCollection = (collection: Pick<Collection, 'settings'> | undefined) =>
+  !!collection && (collection.settings.id === POSTS_COLLECTION_ID || collectionKind(collection.settings) === 'editorial');
 
 /**
  * What a previewed entry's status line says: a published entry as visitors see it, a draft as a draft only the author
@@ -302,9 +386,7 @@ export const isArticleCollection = (collection: Pick<Collection, 'settings'> | u
  */
 export function previewShowingNote(collection: Pick<Collection, 'settings'> | undefined, draft: boolean): string {
   const noun = entryNounLower(collection);
-  return draft
-    ? `Previewing a draft ${noun}. Visitors can’t see it until it is published.`
-    : `Showing the ${noun} as visitors see it.`;
+  return draft ? `Previewing a draft ${noun}. Visitors can’t see it until it is published.` : `Showing the ${noun} as visitors see it.`;
 }
 
 /**
@@ -433,7 +515,12 @@ export const draftCardFields = (draft: SchemaDraft): string[] | undefined =>
  * are what a record holding them all shows now.
  */
 export const draftChooseCards = (draft: SchemaDraft, on: boolean): Pick<SchemaDraft, 'cardFields'> => ({
-  cardFields: on ? draft.fields.filter((f) => isFactField(f.schema)).slice(0, RECORD_CARD_FACTS).map(rowKeyOf) : undefined
+  cardFields: on
+    ? draft.fields
+        .filter((f) => isFactField(f.schema))
+        .slice(0, RECORD_CARD_FACTS)
+        .map(rowKeyOf)
+    : undefined
 });
 
 /**
@@ -452,7 +539,8 @@ export function draftCardChoice(draft: SchemaDraft, key: string, on: boolean): P
 }
 
 /** What the draft's entries are for search engines unless one says otherwise: its own choice, or its kind's. */
-export const draftEntryType = (collection: Collection, draft: SchemaDraft): EntryStructuredType => draft.entryType || defaultEntryType({ id: collection.settings.id, kind: draft.kind });
+export const draftEntryType = (collection: Collection, draft: SchemaDraft): EntryStructuredType =>
+  draft.entryType || defaultEntryType({ id: collection.settings.id, kind: draft.kind });
 
 /**
  * The types whose fields the dialog maps: the one its entries are, and each one an entry of it is set to instead, in
@@ -475,7 +563,9 @@ export const draftInFeed = (draft: SchemaDraft): boolean => inSiteFeed({ kind: d
  * needs a Public URL to give its entries full addresses. Null while there is nothing to say.
  */
 export const draftFeedNote = (draft: SchemaDraft, site: Pick<SiteDoc, 'baseUrl'>): string | null =>
-  draft.detail && draftInFeed(draft) && !publicUrl(site) ? `The site has no RSS feed at ${RSS_HREF} yet: set a Public URL in Site details, and it is made with each published entry listed.` : null;
+  draft.detail && draftInFeed(draft) && !publicUrl(site)
+    ? `The site has no RSS feed at ${RSS_HREF} yet: set a Public URL in Site details, and it is made with each published entry listed.`
+    : null;
 
 /**
  * The draft's choice once the feed switch is set: the collection's own, kept whatever its kind becomes, until the
@@ -490,7 +580,9 @@ export function schemaDraftOf(collection: Collection): SchemaDraft {
   const draft = schemaDraftAsSaved(collection);
   // A choice the dialog doesn't show (no type the entries are names the publisher in a role) is not carried on to a
   // type that does: the author makes it again there.
-  return draft.byPublisher && !draftMappedTypes(collection, draft).some((t) => PUBLISHER_ROLES[t]) ? { ...draft, byPublisher: false } : draft;
+  return draft.byPublisher && !draftMappedTypes(collection, draft).some((t) => PUBLISHER_ROLES[t])
+    ? { ...draft, byPublisher: false }
+    : draft;
 }
 
 function schemaDraftAsSaved(collection: Collection): SchemaDraft {
@@ -595,7 +687,8 @@ export function taxonomyIdFor(label: string, taken: Iterable<string>): string {
 }
 
 /** A list field's cells as dialog rows, in their order, each saved under its name. */
-export const cellRowsOf = (schema: Pick<ListFieldSchema, 'fields'>): CellRow[] => Object.entries(schema.fields ?? {}).map(([name, cell]) => ({ name, schema: structuredClone(cell), savedLabel: cell.label }));
+export const cellRowsOf = (schema: Pick<ListFieldSchema, 'fields'>): CellRow[] =>
+  Object.entries(schema.fields ?? {}).map(([name, cell]) => ({ name, schema: structuredClone(cell), savedLabel: cell.label }));
 
 const cellKeyOf = (c: CellRow) => c.key ?? c.name;
 
@@ -608,7 +701,9 @@ export const TITLE_CELL_TYPES: readonly ListCellType[] = ['string', 'number', 'e
 /** The cells a row's title can be chosen from: those that can title one, and the one it already is (a project can hold any). */
 export const titleChoices = (row: FieldRow): CellRow[] => {
   const t = rowTitleKey(row);
-  return rowCells(row).filter((c) => TITLE_CELL_TYPES.includes(c.schema.type) || cellKeyOf(c) === t || (!c.added && c.name === row.savedTitle));
+  return rowCells(row).filter(
+    (c) => TITLE_CELL_TYPES.includes(c.schema.type) || cellKeyOf(c) === t || (!c.added && c.name === row.savedTitle)
+  );
 };
 
 /** The row key the cells' title is chosen by: the cell's name, or its key while it is new; none when its cell has gone. */
@@ -631,7 +726,8 @@ export function rowWithCells(row: FieldRow, cells: CellRow[]): FieldRow {
 }
 
 /** A new cell of a kind, as the dialog first shows it. */
-export const newCellSchema = (type: ListCellType, label: string): ListFieldCellSchema => newFieldSchema(type, label, '') as ListFieldCellSchema;
+export const newCellSchema = (type: ListCellType, label: string): ListFieldCellSchema =>
+  newFieldSchema(type, label, '') as ListFieldCellSchema;
 
 /** A cell changed to another kind: its label and description stay, the rest starts as a new cell of that kind. */
 export function retypeCell(schema: ListFieldCellSchema, type: ListCellType): ListFieldCellSchema {
@@ -665,14 +761,18 @@ export function cellProblems(row: FieldRow): Map<string, string> {
   // and of all but the first when every one of them is.
   for (const same of groups.values()) {
     if (same.length < 2) continue;
-    const changed = same.filter((c) => c.added || c.savedLabel === undefined || c.savedLabel.trim().toLowerCase() !== c.schema.label.trim().toLowerCase());
-    for (const c of changed.length === same.length ? changed.slice(1) : changed) out.set(cellKeyOf(c), `Another field is already called “${c.schema.label.trim()}”.`);
+    const changed = same.filter(
+      (c) => c.added || c.savedLabel === undefined || c.savedLabel.trim().toLowerCase() !== c.schema.label.trim().toLowerCase()
+    );
+    for (const c of changed.length === same.length ? changed.slice(1) : changed)
+      out.set(cellKeyOf(c), `Another field is already called “${c.schema.label.trim()}”.`);
   }
   return out;
 }
 
 /** A list's starting cells as new rows of the dialog, each named after its label once saved. */
-const freshCells = (schema: ListFieldSchema): CellRow[] => Object.values(schema.fields).map((c, i) => ({ name: '', schema: structuredClone(c), added: true, key: `cell-${i + 1}` }));
+const freshCells = (schema: ListFieldSchema): CellRow[] =>
+  Object.values(schema.fields).map((c, i) => ({ name: '', schema: structuredClone(c), added: true, key: `cell-${i + 1}` }));
 
 /** A field of a kind as a new row in the dialog: named after its label once saved. */
 export function newFieldRow(type: CollectionFieldType, label: string, collectionId: string, key: string): FieldRow {
@@ -742,7 +842,10 @@ export function retypeField(schema: CollectionFieldSchema, type: CollectionField
  * layout's own choice can match it, while an option the field already had keeps its value, which entries may have
  * chosen; a number's default stays within the range it is given.
  */
-function settleSchema<T extends CollectionFieldSchema | ListFieldCellSchema>(schema: T, before: CollectionFieldSchema | ListFieldCellSchema | undefined): T {
+function settleSchema<T extends CollectionFieldSchema | ListFieldCellSchema>(
+  schema: T,
+  before: CollectionFieldSchema | ListFieldCellSchema | undefined
+): T {
   const out = { ...schema } as CollectionFieldSchema;
   if (out.type === 'enum') {
     const kept = new Set(before?.type === 'enum' ? before.options.map((o) => o.value) : []);
@@ -765,7 +868,11 @@ function settleSchema<T extends CollectionFieldSchema | ListFieldCellSchema>(sch
  * A list field as it is saved: each added cell named after its label, free of every other cell's name (a name removed
  * in the dialog is free again only once saved), and its title read from the cell it names.
  */
-function settleCells(row: FieldRow, schema: ListFieldSchema, before: ListFieldSchema | undefined): { schema: ListFieldSchema; cells: CellRow[] } {
+function settleCells(
+  row: FieldRow,
+  schema: ListFieldSchema,
+  before: ListFieldSchema | undefined
+): { schema: ListFieldSchema; cells: CellRow[] } {
   const cells = rowCells(row);
   const names = new Set([...cells.filter((c) => !c.added).map((c) => c.name), ...Object.keys(before?.fields ?? {})]);
   const settled = cells.map((c): CellRow => {
@@ -778,7 +885,11 @@ function settleCells(row: FieldRow, schema: ListFieldSchema, before: ListFieldSc
   });
   const named = new Map(cells.map((c, i) => [cellKeyOf(c), settled[i].name]));
   const title = schema.titleField === undefined ? undefined : named.get(schema.titleField);
-  const next: ListFieldSchema = { ...schema, itemLabel: schema.itemLabel.trim() || 'Item', fields: Object.fromEntries(settled.map((c) => [c.name, c.schema])) };
+  const next: ListFieldSchema = {
+    ...schema,
+    itemLabel: schema.itemLabel.trim() || 'Item',
+    fields: Object.fromEntries(settled.map((c) => [c.name, c.schema]))
+  };
   if (title) next.titleField = title;
   else delete next.titleField;
   return { schema: next, cells: settled };
@@ -819,7 +930,10 @@ export function settleDraft(collection: Collection, draft: SchemaDraft): SchemaD
   // Each fact follows its row to the name it is saved under.
   const named = new Map(draft.fields.map((f, i) => [f.key ?? f.name, fields[i].name]));
   const factFields = Object.fromEntries(
-    Object.entries(draft.factFields).map(([type, facts]) => [type, Object.fromEntries(Object.entries(facts ?? {}).flatMap(([fact, key]) => (key && named.has(key) ? [[fact, named.get(key)!]] : [])))])
+    Object.entries(draft.factFields).map(([type, facts]) => [
+      type,
+      Object.fromEntries(Object.entries(facts ?? {}).flatMap(([fact, key]) => (key && named.has(key) ? [[fact, named.get(key)!]] : [])))
+    ])
   ) as SchemaDraft['factFields'];
   const cardFields = draftCardFields(draft)?.map((key) => named.get(key)!);
   return { ...draft, fields, taxonomies, factFields, cardFields };
@@ -872,11 +986,13 @@ export function schemaUpdateOp(collection: Collection, draft: SchemaDraft): Extr
       }
     ])
   );
-  if (!same(taxonomies, Object.fromEntries(Object.entries(own).map(([id, t]) => [id, { label: t.label, terms: t.terms }])))) op.taxonomies = taxonomies;
+  if (!same(taxonomies, Object.fromEntries(Object.entries(own).map(([id, t]) => [id, { label: t.label, terms: t.terms }]))))
+    op.taxonomies = taxonomies;
   // The whole setting, or null for none, once it says something else.
   const structured = draftStructuredData(collection, draft);
   // Read the same way from what is saved, so the order it was written in never counts as a change.
-  if (!same(structured ?? null, draftStructuredData(collection, was) ?? null)) op.structuredData = (structured ?? null) as typeof op.structuredData;
+  if (!same(structured ?? null, draftStructuredData(collection, was) ?? null))
+    op.structuredData = (structured ?? null) as typeof op.structuredData;
   return Object.keys(op).length > 2 ? op : null;
 }
 
@@ -896,10 +1012,18 @@ export function schemaLosses(collection: Collection, draft: SchemaDraft): string
       // A saved field of a list that is kept, and loses a cell: the value each of its rows holds goes from each.
       const now = draft.fields.find((f) => f.name === name && !f.added);
       if (schema.type !== 'list' || !now || now.schema.type !== 'list') continue;
-      const stays = new Set(rowCells(now).filter((c) => !c.added).map((c) => c.name));
+      const stays = new Set(
+        rowCells(now)
+          .filter((c) => !c.added)
+          .map((c) => c.name)
+      );
       for (const [cell, cellSchema] of Object.entries(schema.fields ?? {})) {
         if (stays.has(cell)) continue;
-        const n = entries.filter((e) => Array.isArray(e.values?.[name]) && (e.values[name] as unknown[]).some((r) => !!r && typeof r === 'object' && Object.hasOwn(r, cell))).length;
+        const n = entries.filter(
+          (e) =>
+            Array.isArray(e.values?.[name]) &&
+            (e.values[name] as unknown[]).some((r) => !!r && typeof r === 'object' && Object.hasOwn(r, cell))
+        ).length;
         if (n) out.push(`${schema.label} › ${cellSchema.label}: the value its rows hold in ${n === 1 ? 'one entry' : `${n} entries`}`);
       }
       continue;
@@ -911,7 +1035,8 @@ export function schemaLosses(collection: Collection, draft: SchemaDraft): string
   for (const [id, t] of Object.entries(collection.settings.taxonomies ?? {})) {
     if (groups.has(id)) continue;
     const n = entries.filter((e) => Array.isArray(e.terms?.[id]) && e.terms[id].length).length;
-    if (n || Object.keys(t.terms ?? {}).length) out.push(`${t.label}: its terms${n ? `, and ${n === 1 ? 'one entry' : `${n} entries`} filed under them` : ''}`);
+    if (n || Object.keys(t.terms ?? {}).length)
+      out.push(`${t.label}: its terms${n ? `, and ${n === 1 ? 'one entry' : `${n} entries`} filed under them` : ''}`);
   }
   return out;
 }
@@ -932,7 +1057,9 @@ export function deleteDestinations(state: ProjectState, target: { collectionId: 
     .sort()
     .map((id) => {
       const collection = state.collections[id];
-      const entries = orderedEntries(collection).filter((x) => x.id !== target.entryId && x.draft === false && canReplaceEntry(from, { collection, entry: x }, referenced));
+      const entries = orderedEntries(collection).filter(
+        (x) => x.id !== target.entryId && x.draft === false && canReplaceEntry(from, { collection, entry: x }, referenced)
+      );
       return { id, name: collection.settings.name, entries: entries.map((x) => ({ value: `entry:${x.id}`, label: x.title })) };
     })
     .filter((g) => g.entries.length > 0);

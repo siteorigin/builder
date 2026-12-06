@@ -26,8 +26,13 @@ const errors = (s: ProjectState) => validateState(s).filter((d) => d.severity ==
 
 /** A business starter with a collection loop of its posts on Home. */
 function looped() {
-  const s = run(createStarterState('business', 'Test Studio', false), { type: 'collection.create', collectionId: 'posts' } as EditOperation);
-  const r = applyOperations(s, [{ type: 'node.insert', owner: home(s), parentId: null, primitive: 'repeat', query: { collectionId: 'posts' } }]);
+  const s = run(createStarterState('business', 'Test Studio', false), {
+    type: 'collection.create',
+    collectionId: 'posts'
+  } as EditOperation);
+  const r = applyOperations(s, [
+    { type: 'node.insert', owner: home(s), parentId: null, primitive: 'repeat', query: { collectionId: 'posts' } }
+  ]);
   return { s: r.state, loop: r.results[0].nodeId as string };
 }
 
@@ -40,12 +45,23 @@ describe('styles on a repeat (#3091)', () => {
 
   it('refuses a style set on a repeat, and still lets one be cleared', () => {
     const { s, loop } = looped();
-    expect(refused(s, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'base', property: 'layout', value: 'grid' } as EditOperation)).toMatch(/render no element of their own/);
-    expect(refused(s, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'desktop', property: 'columns', value: 3 } as EditOperation)).toMatch(/render no element of their own/);
+    expect(
+      refused(s, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'base', property: 'layout', value: 'grid' } as EditOperation)
+    ).toMatch(/render no element of their own/);
+    expect(
+      refused(s, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'desktop', property: 'columns', value: 3 } as EditOperation)
+    ).toMatch(/render no element of their own/);
     // A hand-edited document can still be cleaned up.
     const damaged = structuredClone(s);
     (damaged.pages[s.site.homePageId].nodes[loop] as RepeatNode).styles = { base: { layout: 'grid', columns: 3 } };
-    const cleared = run(damaged, { type: 'node.setStyle', owner: home(s), nodeId: loop, scope: 'base', property: 'columns', value: null } as EditOperation);
+    const cleared = run(damaged, {
+      type: 'node.setStyle',
+      owner: home(s),
+      nodeId: loop,
+      scope: 'base',
+      property: 'columns',
+      value: null
+    } as EditOperation);
     expect((cleared.pages[s.site.homePageId].nodes[loop] as RepeatNode).styles).toEqual({ base: { layout: 'grid' } });
     // Or all at once, as the Inspector's Clear does.
     const reset = run(damaged, { type: 'node.resetStyles', owner: home(s), nodeId: loop } as EditOperation);
@@ -60,25 +76,47 @@ describe('styles on a repeat (#3091)', () => {
   });
 
   it("refuses a collection's index layout given whole with styles on its list", () => {
-    const s = run(createStarterState('business', 'Test Studio', false), { type: 'collection.create', collectionId: 'posts' } as EditOperation);
+    const s = run(createStarterState('business', 'Test Studio', false), {
+      type: 'collection.create',
+      collectionId: 'posts'
+    } as EditOperation);
     const archiveTemplate = {
       rootIds: ['entries'],
       nodes: {
         entries: { id: 'entries', kind: 'element', tag: 'section', children: ['loop'] },
-        loop: { id: 'loop', kind: 'repeat', list: { $archive: true }, children: ['card'], styles: { base: { layout: 'grid', columns: 3 } } },
+        loop: {
+          id: 'loop',
+          kind: 'repeat',
+          list: { $archive: true },
+          children: ['card'],
+          styles: { base: { layout: 'grid', columns: 3 } }
+        },
         card: { id: 'card', kind: 'element', tag: 'article', children: [] }
       }
     };
-    expect(refused(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate } as EditOperation)).toMatch(/renders no element of its own/);
+    expect(refused(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate } as EditOperation)).toMatch(
+      /renders no element of its own/
+    );
     // On the section around the list, the same grid is taken.
     const { styles, ...loop } = archiveTemplate.nodes.loop;
-    const t = run(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate: { ...archiveTemplate, nodes: { ...archiveTemplate.nodes, entries: { ...archiveTemplate.nodes.entries, styles }, loop } } } as EditOperation);
+    const t = run(s, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      archiveTemplate: {
+        ...archiveTemplate,
+        nodes: { ...archiveTemplate.nodes, entries: { ...archiveTemplate.nodes.entries, styles }, loop }
+      }
+    } as EditOperation);
     expect(t.collections.posts.settings.archiveTemplate!.nodes.entries.styles).toEqual(styles);
     expect(errors(t)).toEqual([]);
   });
 
   it("a collection's starter index layout spaces its entries from the section around the loop", () => {
-    const s = run(createStarterState('business', 'Test Studio', false), { type: 'collection.create', collectionId: 'posts' } as EditOperation, { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
+    const s = run(
+      createStarterState('business', 'Test Studio', false),
+      { type: 'collection.create', collectionId: 'posts' } as EditOperation,
+      { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation
+    );
     const layout = s.collections.posts.settings.archiveTemplate!;
     const loop = Object.values(layout.nodes).find((n) => n.kind === 'repeat')!;
     expect(loop.styles).toBeUndefined();

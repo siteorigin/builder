@@ -12,7 +12,19 @@ export { aiAwaiting, aiChanging, aiRunning, aiWorking, projectBlock, readOnlyBlo
  * BlockedStatus mounted beside it (or the surface's own announcer), so it is drawn with `live` off; `live` is for a
  * note that is there from the start.
  */
-export function BlockedNote({ block, id, live = true, className, children }: { block: Blocked; id?: string; live?: boolean; className?: string; children?: ReactNode }) {
+export function BlockedNote({
+  block,
+  id,
+  live = true,
+  className,
+  children
+}: {
+  block: Blocked;
+  id?: string;
+  live?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
   return (
     <div id={id} className={`scope-note info blocked-note${className ? ` ${className}` : ''}`} role={live ? 'status' : undefined}>
       {block.kind === 'read-only' ? <Lock aria-hidden="true" /> : <Sparkles aria-hidden="true" />}

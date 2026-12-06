@@ -7,7 +7,17 @@ import type { EditOperation } from '@shared/ops';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { flattenLayers, holdingKeys, insideKeys, isItem, layerKey, parentKeyOf, partKey, slotKey, type LayerRowItem } from '../../src/renderer/src/lib/layer-rows';
+import {
+  flattenLayers,
+  holdingKeys,
+  insideKeys,
+  isItem,
+  layerKey,
+  parentKeyOf,
+  partKey,
+  slotKey,
+  type LayerRowItem
+} from '../../src/renderer/src/lib/layer-rows';
 import { contentSection, installThemeDesigns } from './fixtures/inspector-workflows-designs';
 import type { DesignSpec } from './fixtures/packs';
 
@@ -18,8 +28,17 @@ const twoSlots = (): DesignSpec => ({
   category: 'layout',
   properties: {},
   slots: { left: { label: 'Left', description: 'Left.' }, right: { label: 'Right', description: 'Right.' } },
-  parts: { root: { nodeId: 'root', label: 'Two', styleControls: [] }, container: { nodeId: 'inner', label: 'Container', styleControls: [] } },
-  build: (b) => b.el('root', 'section', { name: 'Two' }, [b.el('inner', 'div', { name: 'Container', styles: { base: { hidden: true } } }, [b.slot('left-slot', 'left', { name: 'Left' }), b.slot('right-slot', 'right', { name: 'Right' })])])
+  parts: {
+    root: { nodeId: 'root', label: 'Two', styleControls: [] },
+    container: { nodeId: 'inner', label: 'Container', styleControls: [] }
+  },
+  build: (b) =>
+    b.el('root', 'section', { name: 'Two' }, [
+      b.el('inner', 'div', { name: 'Container', styles: { base: { hidden: true } } }, [
+        b.slot('left-slot', 'left', { name: 'Left' }),
+        b.slot('right-slot', 'right', { name: 'Right' })
+      ])
+    ])
 });
 /** A section that is its slot alone: no parts. */
 const bare = (): DesignSpec => ({
@@ -49,11 +68,26 @@ function stacks(sections: number) {
       { type: 'node.insert', owner, parentId: inner, index: 1, primitive: 'paragraph', text: `Second ${i}` }
     ]);
   }
-  return { get s() { return s; }, owner, pageId, run };
+  return {
+    get s() {
+      return s;
+    },
+    owner,
+    pageId,
+    run
+  };
 }
 
 const flat = (s: ProjectState, pageId: string, open: (key: string) => boolean) =>
-  flattenLayers({ state: s, owner: { kind: 'page', id: pageId }, tree: s.pages[pageId], ids: s.pages[pageId].rootIds, path: [], isOpen: open, size: 'desktop' });
+  flattenLayers({
+    state: s,
+    owner: { kind: 'page', id: pageId },
+    tree: s.pages[pageId],
+    ids: s.pages[pageId].rootIds,
+    path: [],
+    isOpen: open,
+    size: 'desktop'
+  });
 const shape = (rows: LayerRowItem[]) => rows.map((r) => [r.kind, r.depth, isItem(r) ? `${r.posinset}/${r.setsize}` : '-', r.ends]);
 
 describe('Layers rows (#3889)', () => {
@@ -118,7 +152,9 @@ describe('Layers rows (#3889)', () => {
     expect(holdingKeys(t.s, lists, at(para), null)).toEqual([layerKey(t.owner, outer), layerKey(t.owner, inner)].sort());
     // The section itself selected holds nothing open; a slot picked for Insert opens its holder and the rows around it.
     expect(holdingKeys(t.s, lists, at(outer), null)).toEqual([]);
-    expect(holdingKeys(t.s, lists, null, { owner: t.owner, parentId: inner })).toEqual([layerKey(t.owner, outer), layerKey(t.owner, inner)].sort());
+    expect(holdingKeys(t.s, lists, null, { owner: t.owner, parentId: inner })).toEqual(
+      [layerKey(t.owner, outer), layerKey(t.owner, inner)].sort()
+    );
     // Another owner's selection opens nothing here.
     expect(holdingKeys(t.s, lists, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: para }, null)).toEqual([]);
     const holding = new Set(holdingKeys(t.s, lists, at(para), null));
@@ -133,10 +169,15 @@ describe('Layers rows (#3889)', () => {
     const owner = { kind: 'page' as const, id: pageId };
     s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: section.id }]).state;
     const placed = s.pages[pageId].rootIds[0];
-    s = applyOperations(s, [{ type: 'node.insert', owner, parentId: placed, slot: 'content', primitive: 'paragraph', text: 'Hello' }]).state;
+    s = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: placed, slot: 'content', primitive: 'paragraph', text: 'Hello' }
+    ]).state;
     const para = (s.pages[pageId].nodes[placed] as InstanceNode).slots!.content[0];
     const rows = flat(s, pageId, (k) => k === layerKey(owner, placed));
-    const branch = rows.slice(1, rows.findIndex((r, i) => i > 0 && r.depth === 0));
+    const branch = rows.slice(
+      1,
+      rows.findIndex((r, i) => i > 0 && r.depth === 0)
+    );
     expect(branch.map((r) => [r.kind, r.key, r.depth, isItem(r) ? `${r.posinset}/${r.setsize}` : '-'])).toEqual([
       ['label', `${layerKey(owner, placed)}:label:parts`, 1, '-'],
       ['part', partKey(owner, placed, 'container'), 1, '1/3'],
@@ -168,7 +209,10 @@ describe('Layers rows (#3889)', () => {
     const slots = (s.pages[pageId].nodes[placed] as InstanceNode).slots!;
     const [l, r] = [slots.left[0], slots.right[0]];
     const rows = flat(s, pageId, (k) => k === layerKey(owner, placed) || k === layerKey(owner, alone));
-    const branch = rows.slice(1, rows.findIndex((x, i) => i > 0 && x.depth === 0));
+    const branch = rows.slice(
+      1,
+      rows.findIndex((x, i) => i > 0 && x.depth === 0)
+    );
     expect(branch.map((x) => [x.kind, x.key])).toEqual([
       ['label', `${layerKey(owner, placed)}:label:parts`],
       ['part', partKey(owner, placed, 'container')],
@@ -200,7 +244,9 @@ describe('Layers rows (#3889)', () => {
     ]);
     // A part selected opens its placement.
     const lists = [{ owner, tree: s.pages[pageId] }];
-    expect(holdingKeys(s, lists, { owner, instancePath: [placed], nodeId: 'inner', partId: 'container' } as ElementRef, null)).toEqual([layerKey(owner, placed)]);
+    expect(holdingKeys(s, lists, { owner, instancePath: [placed], nodeId: 'inner', partId: 'container' } as ElementRef, null)).toEqual([
+      layerKey(owner, placed)
+    ]);
     // A selection under another owner of the same id opens nothing here.
     expect(holdingKeys(s, lists, { owner: { kind: 'component', id: pageId }, instancePath: [], nodeId: l }, null)).toEqual([]);
   });
@@ -210,7 +256,16 @@ describe('Layers rows (#3889)', () => {
     const last = new Map<string, string[]>();
     const run = () => {
       const next = new Map<string, string[]>();
-      const rows = flattenLayers({ state: t.s, owner: t.owner, tree: t.s.pages[t.pageId], ids: t.s.pages[t.pageId].rootIds, path: [], isOpen: () => true, size: 'desktop', paths: { last, next } });
+      const rows = flattenLayers({
+        state: t.s,
+        owner: t.owner,
+        tree: t.s.pages[t.pageId],
+        ids: t.s.pages[t.pageId].rootIds,
+        path: [],
+        isOpen: () => true,
+        size: 'desktop',
+        paths: { last, next }
+      });
       for (const [k, v] of next) last.set(k, v);
       return rows;
     };

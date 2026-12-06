@@ -53,7 +53,15 @@ const MAX_FINDINGS = 30;
 const MAX_TEXT = 80;
 
 /** What measurements report about a component: layout and readability defects. Image loading is a page matter. */
-const KINDS = new Set(['horizontal-overflow', 'element-overflow', 'text-overflow', 'low-contrast', 'overlap', 'clipped-text', 'small-tap-target']);
+const KINDS = new Set([
+  'horizontal-overflow',
+  'element-overflow',
+  'text-overflow',
+  'low-contrast',
+  'overlap',
+  'clipped-text',
+  'small-tap-target'
+]);
 
 const own = <T>(o: Record<string, T> | undefined, k: string): T | undefined => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 const clone = <T>(v: T): T => structuredClone(v);
@@ -82,11 +90,16 @@ export interface InspectTarget {
 }
 
 /** A code component's markup says nothing the sweep can read about which text is optional. */
-const codeNote = (def: ComponentDefinition) => (def.kind === 'code' ? ['A code component does not say which of its text is optional, so only its links (if it has any) were left empty.'] : []);
+const codeNote = (def: ComponentDefinition) =>
+  def.kind === 'code'
+    ? ['A code component does not say which of its text is optional, so only its links (if it has any) were left empty.']
+    : [];
 
 /** The component named by exactly one of a definition ID, a theme component ID, or a placement (owner and nodeId). */
 export function resolveInspectTarget(state: ProjectState, a: InspectArgs): InspectTarget | { error: string } {
-  const named = [a.definitionId !== undefined, a.componentId !== undefined, a.owner !== undefined || a.nodeId !== undefined].filter(Boolean).length;
+  const named = [a.definitionId !== undefined, a.componentId !== undefined, a.owner !== undefined || a.nodeId !== undefined].filter(
+    Boolean
+  ).length;
   if (named !== 1) return { error: 'Name one component: definitionId, componentId, or a placement (owner and nodeId).' };
   if (a.definitionId !== undefined) {
     const def = own(state.components, a.definitionId);
@@ -99,7 +112,13 @@ export function resolveInspectTarget(state: ProjectState, a: InspectArgs): Inspe
     // The project's copy, with any changes made to it, when it has one.
     const installed = own(state.components, source.id);
     const def = installed ?? source;
-    return { def, select: installed ? { definitionId: installed.id } : { componentId: a.componentId }, values: defaultProps(def), variants: {}, notes: codeNote(def) };
+    return {
+      def,
+      select: installed ? { definitionId: installed.id } : { componentId: a.componentId },
+      values: defaultProps(def),
+      variants: {},
+      notes: codeNote(def)
+    };
   }
   if (!a.owner || !a.nodeId) return { error: 'A placement needs both owner and nodeId.' };
   let node: GraphNode | undefined;
@@ -130,9 +149,20 @@ export function resolveInspectTarget(state: ProjectState, a: InspectArgs): Inspe
   const notes = bound.length ? [`Bound to its surroundings, so shown with the default: ${bound.join(', ')}.`] : [];
   // The preview shows a component's own content and variants; what a placement adds around them is not in it.
   const slotted = Object.values(node.slots ?? {}).some((ids) => Array.isArray(ids) && ids.length);
-  const styled = Object.keys(node.overrides ?? {}).length || Object.keys(node.itemOverrides ?? {}).length || Object.keys(node.styles ?? {}).length;
-  if (slotted || styled) notes.push(`Shown without ${[slotted ? 'what is placed in its slots' : '', styled ? 'its own style changes' : ''].filter(Boolean).join(' or ')}; inspect_layout measures it on its page.`);
-  return { def, select: { definitionId: def.id }, placement: { owner: a.owner, nodeId: a.nodeId }, values, variants, notes: [...notes, ...codeNote(def)] };
+  const styled =
+    Object.keys(node.overrides ?? {}).length || Object.keys(node.itemOverrides ?? {}).length || Object.keys(node.styles ?? {}).length;
+  if (slotted || styled)
+    notes.push(
+      `Shown without ${[slotted ? 'what is placed in its slots' : '', styled ? 'its own style changes' : ''].filter(Boolean).join(' or ')}; inspect_layout measures it on its page.`
+    );
+  return {
+    def,
+    select: { definitionId: def.id },
+    placement: { owner: a.owner, nodeId: a.nodeId },
+    values,
+    variants,
+    notes: [...notes, ...codeNote(def)]
+  };
 }
 
 /** One combination of variant options and content measured at every width. */
@@ -151,16 +181,24 @@ export interface InspectCase {
 }
 
 /** Each scalar value in `values` (top-level, object fields, list item fields), with its schema, to read or replace. */
-function eachScalar(def: ComponentDefinition, values: Record<string, unknown>, fn: (schema: ScalarPropSchema, value: unknown, set: (v: unknown) => void, where: { prop: string; field?: string; list?: boolean }) => void) {
+function eachScalar(
+  def: ComponentDefinition,
+  values: Record<string, unknown>,
+  fn: (schema: ScalarPropSchema, value: unknown, set: (v: unknown) => void, where: { prop: string; field?: string; list?: boolean }) => void
+) {
   for (const [name, schema] of Object.entries(def.properties)) {
     if (!Object.hasOwn(values, name)) continue;
     const v = values[name];
     if (schema.type === 'object') {
       if (!isRecord(v)) continue;
-      for (const [field, f] of Object.entries(schema.fields)) if (Object.hasOwn(v, field)) fn(f, v[field], (x) => (v[field] = x), { prop: name, field });
+      for (const [field, f] of Object.entries(schema.fields))
+        if (Object.hasOwn(v, field)) fn(f, v[field], (x) => (v[field] = x), { prop: name, field });
     } else if (schema.type === 'list') {
       if (schema.feed || !Array.isArray(v)) continue;
-      for (const item of v) if (isRecord(item)) for (const [field, f] of Object.entries(schema.fields)) if (Object.hasOwn(item, field)) fn(f, item[field], (x) => (item[field] = x), { prop: name, field, list: true });
+      for (const item of v)
+        if (isRecord(item))
+          for (const [field, f] of Object.entries(schema.fields))
+            if (Object.hasOwn(item, field)) fn(f, item[field], (x) => (item[field] = x), { prop: name, field, list: true });
     } else if (schema.type !== 'table') fn(schema, v, (x) => (values[name] = x), { prop: name });
   }
 }
@@ -171,10 +209,12 @@ const isEmptyText = (v: unknown) => (typeof v === 'string' ? !v.trim() : Array.i
 /** Text a visitor never reads: an address, a key or a name forms send answers under. Long text there breaks the component instead of testing it. */
 const MACHINE_LABEL = /\b(url|web address|video address|endpoint|access key|api key|id|slug|anchor|embed|field name|form name)\b/i;
 const MACHINE_VALUE = /^((https?:\/\/|mailto:|tel:)\S+|\/\S*|#\S+)$/i;
-const isMachineText = (schema: ScalarPropSchema, value: unknown) => MACHINE_LABEL.test(schema.label ?? '') || (typeof value === 'string' && MACHINE_VALUE.test(value.trim()));
+const isMachineText = (schema: ScalarPropSchema, value: unknown) =>
+  MACHINE_LABEL.test(schema.label ?? '') || (typeof value === 'string' && MACHINE_VALUE.test(value.trim()));
 
 /** Where a field is, as optionalContent names it: "name", "name.field", or "list[]field" for a list item's field. */
-const fieldKey = (w: { prop: string; field?: string; list?: boolean }) => (w.list ? `${w.prop}[]${w.field}` : w.field ? `${w.prop}.${w.field}` : w.prop);
+const fieldKey = (w: { prop: string; field?: string; list?: boolean }) =>
+  w.list ? `${w.prop}[]${w.field}` : w.field ? `${w.prop}.${w.field}` : w.prop;
 
 /**
  * The content a design shows only when it is there (a `when` or `unless` testing that a value is present, or that it
@@ -208,7 +248,8 @@ function emptied(schema: ScalarPropSchema): unknown {
   return undefined;
 }
 
-const cutTo = (schema: ScalarPropSchema, text: string) => (schema.type === 'string' && schema.maxLength !== undefined ? text.slice(0, schema.maxLength) : text);
+const cutTo = (schema: ScalarPropSchema, text: string) =>
+  schema.type === 'string' && schema.maxLength !== undefined ? text.slice(0, schema.maxLength) : text;
 const SAMPLE_TEXT = 'Sample text';
 
 /**
@@ -219,7 +260,8 @@ function fill(def: ComponentDefinition, values: Record<string, unknown>): void {
   eachScalar(def, values, (s, v, set) => {
     if (s.type === 'link') {
       if (isEmptyLink(v)) set({ ...SAMPLE_LINK });
-    } else if ((s.type === 'string' || s.type === 'richtext') && isEmptyText(v) && !isMachineText(s, v)) set(s.type === 'string' ? cutTo(s, SAMPLE_TEXT) : [{ type: 'p', spans: [{ text: `${SAMPLE_TEXT}.` }] }]);
+    } else if ((s.type === 'string' || s.type === 'richtext') && isEmptyText(v) && !isMachineText(s, v))
+      set(s.type === 'string' ? cutTo(s, SAMPLE_TEXT) : [{ type: 'p', spans: [{ text: `${SAMPLE_TEXT}.` }] }]);
   });
 }
 
@@ -289,7 +331,10 @@ export function planComponentInspection(target: InspectTarget): InspectCase[] {
       if (n === items.length) continue;
       // Copies of the items there are, or items of default values when there are none; given IDs of their own.
       const blank = Object.fromEntries(Object.entries(schema.fields).map(([k, f]) => [k, clone(f.default)]));
-      props[name] = Array.from({ length: n }, (_, i) => ({ ...(items.length ? clone(items[i % items.length]) : clone(blank)), id: `sweep${i + 1}` }));
+      props[name] = Array.from({ length: n }, (_, i) => ({
+        ...(items.length ? clone(items[i % items.length]) : clone(blank)),
+        id: `sweep${i + 1}`
+      }));
       counts.add(n);
     }
     if (!counts.size) continue;
@@ -301,13 +346,20 @@ export function planComponentInspection(target: InspectTarget): InspectCase[] {
   // The stress tables, in every table property at once, the rest of the content filled.
   for (const [fixture, label] of TABLE_CASES) {
     const tables = tableSamples(def, shown, fixture);
-    if (Object.keys(tables).length) add({ label, variants: { ...target.variants }, props: { ...shown, ...tables }, ...(fixture === 'rtl' ? { dir: 'rtl' as const } : {}) });
+    if (Object.keys(tables).length)
+      add({
+        label,
+        variants: { ...target.variants },
+        props: { ...shown, ...tables },
+        ...(fixture === 'rtl' ? { dir: 'rtl' as const } : {})
+      });
   }
 
   // Each other option of each axis, the rest as they start, with the content filled.
   for (const [axis, a] of axesOf(def)) {
     const current = target.variants[axis] ?? a.default;
-    for (const option of Object.keys(a.options)) if (option !== current) add({ label: `${axis}=${option}`, variants: { ...target.variants, [axis]: option }, props: shown });
+    for (const option of Object.keys(a.options))
+      if (option !== current) add({ label: `${axis}=${option}`, variants: { ...target.variants, [axis]: option }, props: shown });
   }
   // The look a button takes while it is the chosen tab, an on toggle or an open disclosure shows only where the page
   // is in that state: each other value of each UI state, so a selected style on a tab that does not start chosen is
@@ -315,7 +367,15 @@ export function planComponentInspection(target: InspectTarget): InspectCase[] {
   const looks = selectedLooks(def);
   let stateCases = 0;
   if (looks.styled) {
-    const optional = (name: string, value: string) => Object.values(def.tree?.nodes ?? {}).some((n) => n?.kind === 'link' && n.stateAction?.state === name && n.stateAction.op === 'set' && n.stateAction.value === value && !!(n.when || n.unless));
+    const optional = (name: string, value: string) =>
+      Object.values(def.tree?.nodes ?? {}).some(
+        (n) =>
+          n?.kind === 'link' &&
+          n.stateAction?.state === name &&
+          n.stateAction.op === 'set' &&
+          n.stateAction.value === value &&
+          !!(n.when || n.unless)
+      );
     for (const [name, st] of Object.entries(def.state ?? {})) {
       if (!declaredState(def, name)) continue;
       const len = st.type === 'item' && Array.isArray(shown[st.list]) ? (shown[st.list] as unknown[]).length : 0;
@@ -347,9 +407,16 @@ export function planComponentInspection(target: InspectTarget): InspectCase[] {
  * (their rules apply only where the option is chosen).
  */
 function selectedLooks(def: ComponentDefinition): { styled: boolean; variants: Array<{ axis: string; option: string }> } {
-  const selected = (styles: unknown) => !!styles && typeof styles === 'object' && Object.keys(styles).some((k) => parseStyleScopeKey(k)?.state === 'selected');
-  const variants = axesOf(def).flatMap(([axis, a]) => Object.entries(a.options).flatMap(([option, o]) => (Object.values(o.styles ?? {}).some(selected) ? [{ axis, option }] : [])));
-  return { styled: variants.length > 0 || Object.values(def.tree?.nodes ?? {}).some((n) => selected((n as { styles?: unknown } | undefined)?.styles)), variants };
+  const selected = (styles: unknown) =>
+    !!styles && typeof styles === 'object' && Object.keys(styles).some((k) => parseStyleScopeKey(k)?.state === 'selected');
+  const variants = axesOf(def).flatMap(([axis, a]) =>
+    Object.entries(a.options).flatMap(([option, o]) => (Object.values(o.styles ?? {}).some(selected) ? [{ axis, option }] : []))
+  );
+  return {
+    styled:
+      variants.length > 0 || Object.values(def.tree?.nodes ?? {}).some((n) => selected((n as { styles?: unknown } | undefined)?.styles)),
+    variants
+  };
 }
 
 /** The preview requests for `cases`: each case at phone width and then desktop, in one frame, so it is prepared once. */
@@ -361,7 +428,13 @@ export function inspectionSteps(target: InspectTarget, cases: InspectCase[]): Co
     return schema?.type !== 'table' || JSON.stringify(value) !== JSON.stringify(schema.default);
   };
   return cases.flatMap((c) => {
-    const spec: ComponentPreviewSpec = { ...target.select, ...(Object.keys(c.variants).length ? { variants: c.variants } : {}), ...(c.states ? { states: c.states } : {}), ...(c.dir ? { dir: c.dir } : {}), props: Object.fromEntries(Object.entries(c.props).filter(sent)) };
+    const spec: ComponentPreviewSpec = {
+      ...target.select,
+      ...(Object.keys(c.variants).length ? { variants: c.variants } : {}),
+      ...(c.states ? { states: c.states } : {}),
+      ...(c.dir ? { dir: c.dir } : {}),
+      props: Object.fromEntries(Object.entries(c.props).filter(sent))
+    };
     return VIEWPORTS.map((v) => ({ spec, width: INSPECT_WIDTHS[v], frame: 0 }));
   });
 }
@@ -389,7 +462,11 @@ const partIdFor = (def: ComponentDefinition, nodeId: string) => Object.entries(d
 function nearestPart(def: ComponentDefinition, nodeId: string): string | undefined {
   let partId = partIdFor(def, nodeId);
   const seen = new Set<string>();
-  for (let at = def.tree && findParent(def.tree, nodeId); !partId && at?.parentId && !seen.has(at.parentId); at = findParent(def.tree!, at.parentId)) {
+  for (
+    let at = def.tree && findParent(def.tree, nodeId);
+    !partId && at?.parentId && !seen.has(at.parentId);
+    at = findParent(def.tree!, at.parentId)
+  ) {
     seen.add(at.parentId);
     partId = partIdFor(def, at.parentId);
   }
@@ -447,11 +524,14 @@ export interface ComponentDigest {
 }
 
 const cut = (s: unknown, max = MAX_TEXT) => {
-  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  const t = String(s ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
 /** An element measured, as the same element in every case: where it rendered, not which list item it showed. */
-const descKey = (d: Desc | undefined) => (d && typeof d.ctx === 'string' && typeof d.node === 'string' ? `${d.ctx}|${d.node}${d.inside ? '|inside' : ''}` : '');
+const descKey = (d: Desc | undefined) =>
+  d && typeof d.ctx === 'string' && typeof d.node === 'string' ? `${d.ctx}|${d.node}${d.inside ? '|inside' : ''}` : '';
 
 const endKey = (e: GapEnd) => `${e.ctx}\u0000${e.node}\u0000${e.items}\u0000${e.n}`;
 const baseKey = (e: GapEnd) => `${e.ctx}\u0000${e.node}\u0000${e.items}`;
@@ -463,8 +543,19 @@ const baseKey = (e: GapEnd) => `${e.ctx}\u0000${e.node}\u0000${e.items}`;
 const gapsOf = (r: ComponentPreviewResult | undefined): { gaps: Gap[]; incomplete: boolean } | null => {
   const report = r?.report as { gaps?: unknown; gapsIncomplete?: unknown } | undefined;
   const g = report?.gaps;
-  const end = (e: unknown): e is GapEnd => isRecord(e) && typeof e.ctx === 'string' && typeof e.node === 'string' && typeof e.items === 'string' && Number.isInteger(e.n) && Number.isInteger(e.of);
-  return Array.isArray(g) ? { gaps: (g as Gap[]).filter((x) => isRecord(x) && end(x.a) && end(x.b) && Number.isFinite(x.gap)), incomplete: report?.gapsIncomplete === true } : null;
+  const end = (e: unknown): e is GapEnd =>
+    isRecord(e) &&
+    typeof e.ctx === 'string' &&
+    typeof e.node === 'string' &&
+    typeof e.items === 'string' &&
+    Number.isInteger(e.n) &&
+    Number.isInteger(e.of);
+  return Array.isArray(g)
+    ? {
+        gaps: (g as Gap[]).filter((x) => isRecord(x) && end(x.a) && end(x.b) && Number.isFinite(x.gap)),
+        incomplete: report?.gapsIncomplete === true
+      }
+    : null;
 };
 
 /**
@@ -512,7 +603,12 @@ export function resumeAt(cases: InspectCase[], index: number): number {
  * `results` answer the steps of inspectionSteps in order; a short list means the rest ran out of time. `all` is the
  * whole plan the cases are a window of, from `window.offset`.
  */
-export function digestComponentInspection(target: InspectTarget, cases: InspectCase[], results: ComponentPreviewResult[], window: { offset: number; total: number; all?: InspectCase[] }): ComponentDigest {
+export function digestComponentInspection(
+  target: InspectTarget,
+  cases: InspectCase[],
+  results: ComponentPreviewResult[],
+  window: { offset: number; total: number; all?: InspectCase[] }
+): ComponentDigest {
   const { def } = target;
   const groups = new Map<string, ComponentFinding & { seen: Map<string, Set<Viewport>> }>();
   const failures = new Map<string, { error: string; seen: Map<string, Set<Viewport>> }>();
@@ -525,7 +621,8 @@ export function digestComponentInspection(target: InspectTarget, cases: InspectC
     if (!into.has(error)) into.set(error, { error: cut(error, 300), seen: new Map() });
     note(into.get(error)!.seen, label, v);
   };
-  const where = (seen: Map<string, Set<Viewport>>) => [...seen].map(([label, vs]) => `${label}: ${VIEWPORTS.filter((v) => vs.has(v)).join(', ')}`);
+  const where = (seen: Map<string, Set<Viewport>>) =>
+    [...seen].map(([label, vs]) => `${label}: ${VIEWPORTS.filter((v) => vs.has(v)).join(', ')}`);
   const totals = { unverified: 0, incomplete: false };
   let measured = 0;
   let reached = 0;
@@ -546,9 +643,25 @@ export function digestComponentInspection(target: InspectTarget, cases: InspectC
     const r = results[i];
     if (!r) continue;
     reached++;
-    const report = r.report as { issues?: unknown; checks?: Record<string, { checked?: number; failed?: number; unverified?: number; incomplete?: boolean }>; runtimeErrors?: unknown; error?: unknown } | undefined;
+    const report = r.report as
+      | {
+          issues?: unknown;
+          checks?: Record<string, { checked?: number; failed?: number; unverified?: number; incomplete?: boolean }>;
+          runtimeErrors?: unknown;
+          error?: unknown;
+        }
+      | undefined;
     // Without its readability counts a measurement did not run every check: it is never read as a clean one.
-    const why = r.state !== 'ready' ? (r.error ?? 'The component could not be measured.') : !report || typeof report !== 'object' ? 'The component could not be measured.' : report.error ? report.error : !Array.isArray(report.issues) || !isRecord(report.checks) ? 'The measurement did not run every check.' : null;
+    const why =
+      r.state !== 'ready'
+        ? (r.error ?? 'The component could not be measured.')
+        : !report || typeof report !== 'object'
+          ? 'The component could not be measured.'
+          : report.error
+            ? report.error
+            : !Array.isArray(report.issues) || !isRecord(report.checks)
+              ? 'The measurement did not run every check.'
+              : null;
     if (why) {
       noteIn(failures, String(why), c.label, v);
       continue;
@@ -560,15 +673,23 @@ export function digestComponentInspection(target: InspectTarget, cases: InspectC
       totals.unverified += Number(check?.unverified) || 0;
       if (check?.incomplete) totals.incomplete = true;
     }
-    for (const issue of report!.issues as Array<{ kind?: unknown; message?: unknown; text?: unknown; desc?: Desc; with?: { desc?: Desc; text?: unknown } }>) {
+    for (const issue of report!.issues as Array<{
+      kind?: unknown;
+      message?: unknown;
+      text?: unknown;
+      desc?: Desc;
+      with?: { desc?: Desc; text?: unknown };
+    }>) {
       if (!issue || !KINDS.has(String(issue.kind))) continue;
       const kind = String(issue.kind);
       const at = componentLocation(def, issue.desc);
-      const other = issue.with && typeof issue.with === 'object' ? { at: componentLocation(def, issue.with.desc), text: issue.with.text } : undefined;
+      const other =
+        issue.with && typeof issue.with === 'object' ? { at: componentLocation(def, issue.with.desc), text: issue.with.text } : undefined;
       // The same element in every case, by where it rendered (or what it says, for markup with no address); an
       // overlap is one finding whichever of its two boxes the bridge named first.
       // Markup inside a code component shares its wrapper's address: what it says tells its elements apart.
-      const key1 = (d: Desc | undefined, text: unknown, located: boolean) => (located && !d?.inside ? descKey(d) : `${descKey(d)}|text:${cut(text, 30)}`);
+      const key1 = (d: Desc | undefined, text: unknown, located: boolean) =>
+        located && !d?.inside ? descKey(d) : `${descKey(d)}|text:${cut(text, 30)}`;
       const self = key1(issue.desc, issue.text, !!at);
       const partner = other ? key1(issue.with!.desc, other.text, !!other.at) : '';
       const key = [kind, ...(kind === 'overlap' ? [self, partner].sort() : [self, partner])].join('\u0000');
@@ -623,7 +744,7 @@ export function digestComponentInspection(target: InspectTarget, cases: InspectC
   // At most MAX_FINDINGS, keeping the first of every kind found, in the order found.
   const keep = new Set<ComponentFinding>();
   const kinds = new Set<string>();
-  for (const f of all) if (!kinds.has(f.kind)) kinds.add(f.kind), keep.add(f);
+  for (const f of all) if (!kinds.has(f.kind)) (kinds.add(f.kind), keep.add(f));
   for (const f of all) if (keep.size < MAX_FINDINGS) keep.add(f);
   const findings = all.filter((f) => keep.has(f));
   const failed = [...failures.values()].map(({ error, seen }) => ({ error, in: where(seen) }));
@@ -635,7 +756,12 @@ export function digestComponentInspection(target: InspectTarget, cases: InspectC
   const resumed = resumeAt(list, window.offset + complete - first) + first;
   // Measured again with the case it is compared with, unless that would start this same window over: then on, so
   // a sweep always gets further (its spacing then goes unchecked).
-  const nextOffset = reached >= steps ? window.offset + cases.length : resumed > window.offset || !complete ? Math.max(window.offset, resumed) : window.offset + complete;
+  const nextOffset =
+    reached >= steps
+      ? window.offset + cases.length
+      : resumed > window.offset || !complete
+        ? Math.max(window.offset, resumed)
+        : window.offset + complete;
   const remaining = window.total - nextOffset;
   const done = cases.filter((c) => widthsMeasured.get(c.label)?.size === VIEWPORTS.length).map((c) => c.label);
   const halves = cases.flatMap((c) => {
@@ -644,19 +770,28 @@ export function digestComponentInspection(target: InspectTarget, cases: InspectC
   });
 
   // On a site with a dark palette, the palette the previews showed (#2001): the batch shows them all in one.
-  const scheme = results.map((r) => (r?.report as { scheme?: unknown } | undefined)?.scheme).find((s): s is 'light' | 'dark' => s === 'light' || s === 'dark');
+  const scheme = results
+    .map((r) => (r?.report as { scheme?: unknown } | undefined)?.scheme)
+    .find((s): s is 'light' | 'dark' => s === 'light' || s === 'dark');
   const parts: string[] = [];
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const widths = `phone (${INSPECT_WIDTHS.phone}px) and desktop (${INSPECT_WIDTHS.desktop}px) width${scheme ? ` in ${scheme} mode` : ''}`;
   const problems = all.length + errors.length;
   const clean = !problems && !failed.length && !unchecked.length && !totals.incomplete;
-  parts.push(`${def.name}: ${clean ? 'no problems found' : `${plural(problems, 'problem')} found`} in ${plural(done.length, 'case')} at ${widths}.`);
+  parts.push(
+    `${def.name}: ${clean ? 'no problems found' : `${plural(problems, 'problem')} found`} in ${plural(done.length, 'case')} at ${widths}.`
+  );
   parts.push(...halves);
-  if (failed.length) parts.push(`${plural(reached - measured, 'measurement')} failed and ${reached - measured === 1 ? 'was' : 'were'} not checked.`);
-  if (unchecked.length) parts.push(`The spacing with content left empty could not be fully compared at ${[...new Set(unchecked)].join(' and ')} width.`);
+  if (failed.length)
+    parts.push(`${plural(reached - measured, 'measurement')} failed and ${reached - measured === 1 ? 'was' : 'were'} not checked.`);
+  if (unchecked.length)
+    parts.push(`The spacing with content left empty could not be fully compared at ${[...new Set(unchecked)].join(' and ')} width.`);
   if (totals.unverified) parts.push(`${plural(totals.unverified, 'text contrast check')} could not be measured without pixels.`);
   if (totals.incomplete) parts.push('Some checks ran out of time, so they are incomplete.');
-  if (remaining > 0) parts.push(`${plural(remaining, 'more case')} to measure: call again with offset ${nextOffset}${scheme ? ` and scheme "${scheme}"` : ''}.`);
+  if (remaining > 0)
+    parts.push(
+      `${plural(remaining, 'more case')} to measure: call again with offset ${nextOffset}${scheme ? ` and scheme "${scheme}"` : ''}.`
+    );
 
   const content: Record<string, unknown> = {
     definitionId: def.id,

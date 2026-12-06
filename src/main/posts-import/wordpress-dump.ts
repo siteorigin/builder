@@ -16,13 +16,30 @@ import type { RichPages } from '@shared/richtext';
 import { openRegularFile } from '../regular-file';
 import { folderLookup } from './pictures';
 import { phpUnserialize } from './siteorigin';
-import { DumpError, DumpPrefixError, DumpReader, MAX_TABLE_NAMES, type DumpReadOptions, type DumpRow, type DumpSite, type DumpSummary } from './sql-dump';
+import {
+  DumpError,
+  DumpPrefixError,
+  DumpReader,
+  MAX_TABLE_NAMES,
+  type DumpReadOptions,
+  type DumpRow,
+  type DumpSite,
+  type DumpSummary
+} from './sql-dump';
 import { keepSite, keptSite } from './kept-site';
 import { segmentsWithin } from './media';
 import type { KnownPosts, ReportProgress, SourcePost } from './source';
 import { postMeta, type PostMeta } from './wordpress-meta';
 import { SEO_META_KEYS } from './wordpress-seo';
-import { wordpressSiteKey, type NetworkPlace, type WordPressItem, type WordPressItemTerm, type WordPressMenu, type WordPressSite, type WordPressTerm } from './wordpress-site';
+import {
+  wordpressSiteKey,
+  type NetworkPlace,
+  type WordPressItem,
+  type WordPressItemTerm,
+  type WordPressMenu,
+  type WordPressSite,
+  type WordPressTerm
+} from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
 import { MENU_ITEM_META } from './wordpress-menus';
 import type { SiteKeeping, WordPressRead } from './wxr';
@@ -30,7 +47,25 @@ import type { SiteKeeping, WordPressRead } from './wxr';
 /** The columns read of each of WordPress's tables: nothing else in them is ever decoded. */
 const TABLES = {
   // A post's password is read only to tell that it has one.
-  posts: ['ID', 'post_author', 'post_date', 'post_date_gmt', 'post_content', 'post_title', 'post_excerpt', 'post_status', 'post_password', 'post_name', 'post_modified', 'post_modified_gmt', 'post_parent', 'guid', 'menu_order', 'post_type', 'post_mime_type'],
+  posts: [
+    'ID',
+    'post_author',
+    'post_date',
+    'post_date_gmt',
+    'post_content',
+    'post_title',
+    'post_excerpt',
+    'post_status',
+    'post_password',
+    'post_name',
+    'post_modified',
+    'post_modified_gmt',
+    'post_parent',
+    'guid',
+    'menu_order',
+    'post_type',
+    'post_mime_type'
+  ],
   postmeta: ['meta_id', 'post_id', 'meta_key', 'meta_value'],
   terms: ['term_id', 'name', 'slug'],
   term_taxonomy: ['term_taxonomy_id', 'term_id', 'taxonomy', 'parent'],
@@ -62,24 +97,78 @@ const ATTACHMENT_META = new Set(['_wp_attached_file', '_wp_attachment_metadata',
  * The post meta a dump keeps: what the import reads (wordpress-source.ts, wordpress-meta.ts, and every SEO plugin's
  * key wordpress-seo.ts reads), and a menu item's (#3706, wordpress-menus.ts), kept only for menu items. Every other key is let go of as its row is read.
  */
-export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set(['_thumbnail_id', 'panels_data', '_elementor_data', '_elementor_edit_mode', 'footnotes', ...SEO_META_KEYS, ...PRIMARY_CATEGORY_PLUGINS.map(([, key]) => key), ...ATTACHMENT_META, ...MENU_ITEM_META]);
+export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set([
+  '_thumbnail_id',
+  'panels_data',
+  '_elementor_data',
+  '_elementor_edit_mode',
+  'footnotes',
+  ...SEO_META_KEYS,
+  ...PRIMARY_CATEGORY_PLUGINS.map(([, key]) => key),
+  ...ATTACHMENT_META,
+  ...MENU_ITEM_META
+]);
 
 /**
  * The site's options a dump keeps in the model (#3705, #3706), by name: its addresses, name, tagline, language, front
  * page, icon, and its uploads' and addresses' settings. The active theme's custom logo is kept as `custom_logo`. Every
  * other option is let go of as its row is read.
  */
-export const WORDPRESS_OPTIONS: ReadonlySet<string> = new Set(['siteurl', 'home', 'blogname', 'blogdescription', 'WPLANG', 'permalink_structure', 'category_base', 'tag_base', 'show_on_front', 'page_on_front', 'page_for_posts', 'site_icon', 'upload_path', 'upload_url_path']);
+export const WORDPRESS_OPTIONS: ReadonlySet<string> = new Set([
+  'siteurl',
+  'home',
+  'blogname',
+  'blogdescription',
+  'WPLANG',
+  'permalink_structure',
+  'category_base',
+  'tag_base',
+  'show_on_front',
+  'page_on_front',
+  'page_for_posts',
+  'site_icon',
+  'upload_path',
+  'upload_url_path'
+]);
 
 /**
  * Kinds of item a WXR export never holds (revisions), or that hold people's private details or a site's settings rather
  * than content (orders, privacy requests, contact form messages, the Customizer's drafts): never kept.
  */
-const DROPPED_TYPES = new Set(['revision', 'shop_order', 'shop_order_refund', 'shop_order_placehold', 'shop_subscription', 'shop_coupon', 'shop_webhook', 'user_request', 'feedback', 'wpforms', 'wpforms_log', 'customize_changeset', 'oembed_cache']);
+const DROPPED_TYPES = new Set([
+  'revision',
+  'shop_order',
+  'shop_order_refund',
+  'shop_order_placehold',
+  'shop_subscription',
+  'shop_coupon',
+  'shop_webhook',
+  'user_request',
+  'feedback',
+  'wpforms',
+  'wpforms_log',
+  'customize_changeset',
+  'oembed_cache'
+]);
 const isDropped = (type: string, status: string) => DROPPED_TYPES.has(type) || type.startsWith('flamingo_') || status === 'auto-draft';
 
 /** WordPress's own kinds of item besides pages and attachments, which `get_permalink` addresses as it does a post. */
-const BUILT_IN_TYPES = new Set(['post', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'wp_block', 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_font_family', 'wp_font_face']);
+const BUILT_IN_TYPES = new Set([
+  'post',
+  'revision',
+  'nav_menu_item',
+  'custom_css',
+  'customize_changeset',
+  'oembed_cache',
+  'user_request',
+  'wp_block',
+  'wp_template',
+  'wp_template_part',
+  'wp_global_styles',
+  'wp_navigation',
+  'wp_font_family',
+  'wp_font_face'
+]);
 
 /** A row's values: an object with no prototype, as sql-dump.ts gives it. */
 type Row = Record<string, string | null>;
@@ -143,7 +232,11 @@ class Kept {
         this.terms.set(idOf(values, 'term_id'), { name: text(values, 'name'), slug: trimmed(values, 'slug') });
         return;
       case 'term_taxonomy':
-        this.taxonomies.set(idOf(values, 'term_taxonomy_id'), { termId: idOf(values, 'term_id'), taxonomy: trimmed(values, 'taxonomy'), parent: idOf(values, 'parent') });
+        this.taxonomies.set(idOf(values, 'term_taxonomy_id'), {
+          termId: idOf(values, 'term_id'),
+          taxonomy: trimmed(values, 'taxonomy'),
+          parent: idOf(values, 'parent')
+        });
         return;
       case 'term_relationships': {
         const id = idOf(values, 'object_id');
@@ -159,7 +252,8 @@ class Kept {
         const name = text(values, 'option_name');
         if (WORDPRESS_OPTIONS.has(name) || WORKING_OPTIONS.has(name)) this.options.set(name, text(values, 'option_value'));
         // Read now, keeping only the mods the import uses: the rest of a theme's settings never stand anywhere.
-        else if (name.startsWith('theme_mods_')) this.themeMods.set(name.slice('theme_mods_'.length), themeMods(text(values, 'option_value')));
+        else if (name.startsWith('theme_mods_'))
+          this.themeMods.set(name.slice('theme_mods_'.length), themeMods(text(values, 'option_value')));
         return;
       }
     }
@@ -182,10 +276,14 @@ interface ThemeMods {
 function themeMods(value: string): ThemeMods {
   const mods = phpUnserialize(value);
   if (!mods || typeof mods !== 'object' || Array.isArray(mods)) return { locations: [] };
-  const id = (v: unknown) => ((typeof v === 'number' || typeof v === 'string') && POSITIVE_ID.test(String(v).trim()) ? String(v).trim() : undefined);
+  const id = (v: unknown) =>
+    (typeof v === 'number' || typeof v === 'string') && POSITIVE_ID.test(String(v).trim()) ? String(v).trim() : undefined;
   const logo = id(mods.custom_logo);
   const places = mods.nav_menu_locations;
-  const locations = places && typeof places === 'object' && !Array.isArray(places) ? Object.entries(places).flatMap(([location, v]): Array<[string, string]> => (id(v) ? [[location, id(v)!]] : [])) : [];
+  const locations =
+    places && typeof places === 'object' && !Array.isArray(places)
+      ? Object.entries(places).flatMap(([location, v]): Array<[string, string]> => (id(v) ? [[location, id(v)!]] : []))
+      : [];
   return { ...(logo ? { logo } : {}), locations };
 }
 
@@ -228,7 +326,10 @@ export interface DumpSiteOptions {
  * Throws a DumpError (a DumpPrefixError naming the sites found when the dump holds more than one) for a dump that can't
  * be read or holds no WordPress site, never quoting what a row held.
  */
-export async function readDumpSite(open: () => DumpFiles, { prefix, schema, addresses, signal, ended = false, network }: DumpSiteOptions = {}): Promise<WordPressSite> {
+export async function readDumpSite(
+  open: () => DumpFiles,
+  { prefix, schema, addresses, signal, ended = false, network }: DumpSiteOptions = {}
+): Promise<WordPressSite> {
   // Both reads find the site's tables alike, from the same bytes.
   const at = { ...(prefix !== undefined ? { prefix } : {}), ...(schema !== undefined ? { schema } : {}), ...(signal ? { signal } : {}) };
   // First, which items are kept: their IDs alone. An ID any dropped row has (an order written over a post) is never
@@ -238,16 +339,23 @@ export async function readDumpSite(open: () => DumpFiles, { prefix, schema, addr
   const { tables, completed } = await readFiles(open(), {
     tables: { posts: ['ID', 'post_type', 'post_status'] },
     ...at,
-    onRow: ({ values }) => (isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status')) ? dropped : items).add(idOf(values, 'ID'))
+    onRow: ({ values }) =>
+      (isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status')) ? dropped : items).add(idOf(values, 'ID'))
   });
   if (ended && !completed) throw new DumpError('one of its files ends before its end marker, so it was cut short.');
   // A prefix given (a backup's own, #3704) reads only the tables it names: one that names none is said so, never read as
   // an empty site.
-  if (prefix !== undefined && tables.length < MAX_TABLE_NAMES && !tables.some((t) => t.toLowerCase() === `${prefix}posts`.toLowerCase())) throw new DumpError(`it holds no WordPress tables named with the prefix ${JSON.stringify(prefix)}.`);
+  if (prefix !== undefined && tables.length < MAX_TABLE_NAMES && !tables.some((t) => t.toLowerCase() === `${prefix}posts`.toLowerCase()))
+    throw new DumpError(`it holds no WordPress tables named with the prefix ${JSON.stringify(prefix)}.`);
   for (const id of dropped) items.delete(id);
   const kept = new Kept(items, dropped);
   // A network's site shares the network's users, under its base prefix (#3710).
-  await readFiles(open(), { tables: TABLES, ...at, ...(network ? { named: { users: `${network.base}users` } } : {}), onRow: (row) => kept.row(row) });
+  await readFiles(open(), {
+    tables: TABLES,
+    ...at,
+    ...(network ? { named: { users: `${network.base}users` } } : {}),
+    onRow: (row) => kept.row(row)
+  });
   if (kept.changed) throw new DumpError('it changed while it was being read.');
   // A WordPress site has its options and its posts (#3701): tables of WordPress's shape without them are no site's.
   if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
@@ -270,7 +378,11 @@ const NAME_OPTIONS = ['blogname', 'home', 'siteurl'] as const;
  * from dump `open` in one read: of each site's options table, only its name and addresses. Nothing of any other table,
  * or any other option, is read. Throws a DumpError for a dump that can't be read.
  */
-export async function readNetworkNames(open: () => DumpFiles, sites: ReadonlyArray<{ id: string; prefix: string }>, signal?: AbortSignal): Promise<Map<string, NetworkSiteNames>> {
+export async function readNetworkNames(
+  open: () => DumpFiles,
+  sites: ReadonlyArray<{ id: string; prefix: string }>,
+  signal?: AbortSignal
+): Promise<Map<string, NetworkSiteNames>> {
   const out = new Map<string, NetworkSiteNames>();
   if (!sites.length) return out;
   const tables: Record<string, readonly string[]> = {};
@@ -308,7 +420,8 @@ const untrailed = (s: string) => s.replace(/\/+$/, '');
 /** The site the kept rows make, with WordPress's addresses and names as its code would give them. */
 function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, network?: NetworkPlace): WordPressSite {
   const option = (name: string) => (kept.options.get(name) ?? '').trim();
-  const usable = (url: string | undefined) => (typeof url === 'string' && /^https?:\/\/[^/\s]/i.test(url.trim()) && URL.canParse(url.trim()) ? untrailed(url.trim()) : '');
+  const usable = (url: string | undefined) =>
+    typeof url === 'string' && /^https?:\/\/[^/\s]/i.test(url.trim()) && URL.canParse(url.trim()) ? untrailed(url.trim()) : '';
   // Each address as the site's options name it; what holds the dump gives one (#3703) only where its option names no
   // web address (left empty, or `localhost`), so the site still has the address its posts are known by.
   const own = (name: string) => untrailed(option(name));
@@ -343,7 +456,9 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, netw
   const options = new Map<string, string>();
   for (const [name, value] of kept.options) if (WORDPRESS_OPTIONS.has(name)) options.set(name, value);
   if (mods.logo) options.set('custom_logo', mods.logo);
-  const menus: WordPressMenu[] = terms.filter((t) => t.taxonomy === 'nav_menu').map((term) => ({ term, locations: mods.locations.filter(([, id]) => id === term.id).map(([location]) => location) }));
+  const menus: WordPressMenu[] = terms
+    .filter((t) => t.taxonomy === 'nav_menu')
+    .map((term) => ({ term, locations: mods.locations.filter(([, id]) => id === term.id).map(([location]) => location) }));
 
   kept.posts.sort((a, b) => byId(trimmed(a, 'ID'), trimmed(b, 'ID')));
   const posts = new Map(kept.posts.map((p) => [trimmed(p, 'ID'), p]));
@@ -353,7 +468,9 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, netw
   for (const [id, p] of posts) {
     const type = trimmed(p, 'post_type');
     // In the order WordPress reads them, so a key kept twice reads as the first.
-    const rows = (kept.meta.get(id) ?? []).filter(([, key]) => (ATTACHMENT_META.has(key) ? type === 'attachment' : MENU_ITEM_META.has(key) ? type === 'nav_menu_item' : true)).sort((a, b) => byId(a[0], b[0]));
+    const rows = (kept.meta.get(id) ?? [])
+      .filter(([, key]) => (ATTACHMENT_META.has(key) ? type === 'attachment' : MENU_ITEM_META.has(key) ? type === 'nav_menu_item' : true))
+      .sort((a, b) => byId(a[0], b[0]));
     metas.set(id, rows.length ? postMeta(rows.map(([, key, value]) => [key, value] as const)) : NO_META);
   }
   kept.meta.clear();
@@ -364,14 +481,24 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, netw
   const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network);
   // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
   const shop = phpUnserialize(option('woocommerce_permalinks'));
-  const productBase = shop && typeof shop === 'object' && !Array.isArray(shop) && typeof shop.product_base === 'string' ? shop.product_base.replace(/^\/+|\/+$/g, '') : '';
-  const links = new Permalinks(home, option('permalink_structure'), posts, productBase && !productBase.includes('%') ? productBase : 'product', option('show_on_front') === 'page' ? option('page_on_front') : '', (id) => {
-    const filed = (kept.relationships.get(id) ?? []).flatMap((tt) => {
-      const t = filedAs.get(tt);
-      return t?.taxonomy === 'category' ? [t] : [];
-    });
-    return categoryPath(filed, metas.get(id) ?? NO_META, primaryKeys, categories, categoryParents, option('default_category'));
-  });
+  const productBase =
+    shop && typeof shop === 'object' && !Array.isArray(shop) && typeof shop.product_base === 'string'
+      ? shop.product_base.replace(/^\/+|\/+$/g, '')
+      : '';
+  const links = new Permalinks(
+    home,
+    option('permalink_structure'),
+    posts,
+    productBase && !productBase.includes('%') ? productBase : 'product',
+    option('show_on_front') === 'page' ? option('page_on_front') : '',
+    (id) => {
+      const filed = (kept.relationships.get(id) ?? []).flatMap((tt) => {
+        const t = filedAs.get(tt);
+        return t?.taxonomy === 'category' ? [t] : [];
+      });
+      return categoryPath(filed, metas.get(id) ?? NO_META, primaryKeys, categories, categoryParents, option('default_category'));
+    }
+  );
 
   const items: WordPressItem[] = [];
   const authors = new Set<string>();
@@ -426,7 +553,11 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, netw
     }),
     options,
     menus,
-    uploads: { url: uploadsBase(uploads.url, option('upload_url_path')), folders: uploads.folders, ...(network ? { network: { id: network.id, main: network.main } } : {}) }
+    uploads: {
+      url: uploadsBase(uploads.url, option('upload_url_path')),
+      folders: uploads.folders,
+      ...(network ? { network: { id: network.id, main: network.main } } : {})
+    }
   };
 }
 
@@ -436,15 +567,33 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, netw
  * its main one (#3710) keeps them in a folder of its own: `sites/<id>` under its uploads, or on a network made before
  * WordPress 3.5, `blogs.dir/<id>/files`, which `upload_path` names and the site serves at its own `/files`.
  */
-function siteUploads(siteUrl: string, uploadPath: string, uploadUrlPath: string, network?: NetworkPlace): { url: string; path: string; folders: string[][] } {
+function siteUploads(
+  siteUrl: string,
+  uploadPath: string,
+  uploadUrlPath: string,
+  network?: NetworkPlace
+): { url: string; path: string; folders: string[][] } {
   const path = untrailed(uploadPath);
   const url = uploadsUrl(siteUrl, uploadPath, uploadUrlPath);
   const folders = uploadsFolders(path);
   if (!network || network.main) return { url, path, folders };
   const id = network.id;
   // A .wpress holds what `wp-content` does, a Duplicator backup the site's own folder: each is looked in.
-  if (blogsDir(id).test(path.replace(/\\/g, '/'))) return { url: withoutLogin(`${siteUrl}/files`), path, folders: [['blogs.dir', id, 'files'], ['wp-content', 'blogs.dir', id, 'files'], ['blogs.dir', id]] };
-  return { url: `${url}/sites/${id}`, path, folders: [...folders.map((f) => [...f, 'sites', id]), ['uploads', 'sites', id], ['wp-content', 'uploads', 'sites', id]] };
+  if (blogsDir(id).test(path.replace(/\\/g, '/')))
+    return {
+      url: withoutLogin(`${siteUrl}/files`),
+      path,
+      folders: [
+        ['blogs.dir', id, 'files'],
+        ['wp-content', 'blogs.dir', id, 'files'],
+        ['blogs.dir', id]
+      ]
+    };
+  return {
+    url: `${url}/sites/${id}`,
+    path,
+    folders: [...folders.map((f) => [...f, 'sites', id]), ['uploads', 'sites', id], ['wp-content', 'uploads', 'sites', id]]
+  };
 }
 
 /** An old network's folder of a site's uploads (`wp-content/blogs.dir/2/files`), as `upload_path` names it, at its end. */
@@ -476,7 +625,14 @@ function uploadsFolders(uploadPath: string): string[][] {
  * the lowest ID, as WordPress picks; with the categories above it (`farming/soil`). A post under none names the site's
  * default category alone.
  */
-function categoryPath(filed: WordPressTerm[], meta: PostMeta, primaryKeys: readonly string[], categories: ReadonlyMap<string, WordPressTerm>, parents: ReadonlyMap<string, string>, fallback: string): string {
+function categoryPath(
+  filed: WordPressTerm[],
+  meta: PostMeta,
+  primaryKeys: readonly string[],
+  categories: ReadonlyMap<string, WordPressTerm>,
+  parents: ReadonlyMap<string, string>,
+  fallback: string
+): string {
   if (!filed.length) return categories.get(fallback)?.slug ?? '';
   const lowest = [...filed].sort((a, b) => byId(a.id, b.id))[0];
   const marked = primaryKeys.map((k) => meta.get(k)?.trim()).find((m) => m && filed.some((c) => c.id === m));
@@ -535,7 +691,10 @@ function attachmentUrl(p: Row, meta: PostMeta, uploads: { url: string; path: str
   if (file.startsWith('/')) {
     const marker = file.indexOf('wp-content/uploads/');
     // A network's site's own folder, which its uploads' address already names (#3710).
-    const own = network && !network.main ? new RegExp(`(?:^|/)(?:wp-content/uploads/sites/${network.id}|blogs\\.dir/${network.id}/files)/`).exec(file) : null;
+    const own =
+      network && !network.main
+        ? new RegExp(`(?:^|/)(?:wp-content/uploads/sites/${network.id}|blogs\\.dir/${network.id}/files)/`).exec(file)
+        : null;
     if (uploads.path.startsWith('/') && file.startsWith(`${uploads.path}/`)) file = file.slice(uploads.path.length + 1);
     else if (own) file = file.slice(own.index + own[0].length);
     else if (marker >= 0) file = file.slice(marker + 'wp-content/uploads/'.length);
@@ -584,7 +743,8 @@ class Permalinks {
     this.slash = this.structure.endsWith('/');
     for (const p of posts.values()) {
       const parent = posts.get(trimmed(p, 'post_parent'));
-      if (parent && parent !== p && trimmed(parent, 'post_type') === trimmed(p, 'post_type')) this.hierarchical.add(trimmed(p, 'post_type'));
+      if (parent && parent !== p && trimmed(parent, 'post_type') === trimmed(p, 'post_type'))
+        this.hierarchical.add(trimmed(p, 'post_type'));
     }
   }
 
@@ -602,7 +762,7 @@ class Permalinks {
   private uri(p: Row): string {
     const parts = [trimmed(p, 'post_name')];
     const seen = new Set([trimmed(p, 'ID')]);
-    for (let id = trimmed(p, 'post_parent'); POSITIVE_ID.test(id) && !seen.has(id); ) {
+    for (let id = trimmed(p, 'post_parent'); POSITIVE_ID.test(id) && !seen.has(id);) {
       seen.add(id);
       const parent = this.posts.get(id);
       if (!parent) break;
@@ -682,7 +842,8 @@ class Permalinks {
   private custom(p: Row, type: string): string {
     const path = this.hierarchical.has(type) ? this.uri(p) : trimmed(p, 'post_name');
     const addressed = ADDRESSED.has(this.status(p));
-    if (this.structure && addressed) return this.url(this.trailing(type === 'product' ? `${this.root}${this.productBase}/${path}` : `${this.front}${type}/${path}`));
+    if (this.structure && addressed)
+      return this.url(this.trailing(type === 'product' ? `${this.root}${this.productBase}/${path}` : `${this.front}${type}/${path}`));
     if (addressed) return this.url(`?${encodeURIComponent(type)}=${path}`);
     return this.url(`?post_type=${encodeURIComponent(type)}&p=${trimmed(p, 'ID')}`);
   }
@@ -695,7 +856,17 @@ class Permalinks {
  * readWordPress's (#3699): a review's first read keeps the site it read, and each choice after converts that instead
  * of reading the dump again.
  */
-export async function readWordPressDump(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[], progress?: ReportProgress, keeping?: SiteKeeping, signal?: AbortSignal): Promise<WordPressRead> {
+export async function readWordPressDump(
+  file: string,
+  pages: RichPages,
+  emit?: (posts: SourcePost[]) => void,
+  known?: KnownPosts,
+  withPages = false,
+  postTypes?: readonly string[],
+  progress?: ReportProgress,
+  keeping?: SiteKeeping,
+  signal?: AbortSignal
+): Promise<WordPressRead> {
   const root = dirname(file);
   const realRoot = await fs.realpath(root);
   const label = basename(file);
@@ -704,12 +875,25 @@ export async function readWordPressDump(file: string, pages: RichPages, emit?: (
   if (keeping && 'keep' in keeping) {
     // Kept before it is converted, which lets go of its items.
     kept = await keepSite(site, keeping.keep, progress).catch(() => {
-      throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
+      throw new Error(
+        `${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`
+      );
     });
   }
   // Stopped while the site kept was read or written: nothing is converted.
   signal?.throwIfAborted();
-  const source = await wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress, dump: true });
+  const source = await wordpressSource(site, {
+    label,
+    pictures: folderLookup(root, realRoot),
+    pages,
+    emit,
+    known,
+    withPages,
+    postTypes,
+    consume: true,
+    progress,
+    dump: true
+  });
   return kept ? { ...source, kept } : source;
 }
 
@@ -717,7 +901,8 @@ export async function readWordPressDump(file: string, pages: RichPages, emit?: (
 const NUMBERED = /^.+_\d+_$/;
 
 /** A site in a dump as a message names it: its tables' prefix, with their database when the dump names one. */
-const siteLabel = (site: DumpSite) => `“${`${site.schema === null ? '' : `${site.schema}.`}${site.prefix}`.replace(/[\u0000-\u001f\u007f“”]/g, '').slice(0, 64)}”`;
+const siteLabel = (site: DumpSite) =>
+  `“${`${site.schema === null ? '' : `${site.schema}.`}${site.prefix}`.replace(/[\u0000-\u001f\u007f“”]/g, '').slice(0, 64)}”`;
 
 /** The site in dump `file`, read twice from one open file that must not change between its reads. */
 async function readDumpFile(file: string, label: string, progress?: ReportProgress, signal?: AbortSignal): Promise<WordPressSite> {
@@ -741,11 +926,16 @@ async function readDumpFile(file: string, label: string, progress?: ReportProgre
     site = await readDumpSite(bytes, { ...(signal ? { signal } : {}) }).catch((e: unknown) => {
       // One site alone, whose prefix is shaped like a network site's (`client_2024_`, or one site of a network dumped
       // on its own), is read as the site it is.
-      const only = e instanceof DumpPrefixError && e.candidates.length === 1 && NUMBERED.test(e.candidates[0].prefix) ? e.candidates[0] : null;
+      const only =
+        e instanceof DumpPrefixError && e.candidates.length === 1 && NUMBERED.test(e.candidates[0].prefix) ? e.candidates[0] : null;
       if (!only) throw e;
       // What was read so far stays read, so progress only ever moves on.
       total = done + stat.size * 2;
-      return readDumpSite(bytes, { prefix: only.prefix, ...(only.schema !== null ? { schema: only.schema } : {}), ...(signal ? { signal } : {}) });
+      return readDumpSite(bytes, {
+        prefix: only.prefix,
+        ...(only.schema !== null ? { schema: only.schema } : {}),
+        ...(signal ? { signal } : {})
+      });
     });
     // Both reads must have read one file.
     const after = await handle.stat();
@@ -754,9 +944,17 @@ async function readDumpFile(file: string, label: string, progress?: ReportProgre
   } catch (e) {
     if (signal?.aborted && e === signal.reason) throw e;
     // Not a WordPress site's, or more than one site's (#3701): said plainly, since which to read can't be chosen here.
-    if (e instanceof DumpPrefixError && !e.candidates.length) throw new Error(`${label} is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.`);
+    if (e instanceof DumpPrefixError && !e.candidates.length)
+      throw new Error(`${label} is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.`);
     if (e instanceof DumpPrefixError && e.candidates.length > 1)
-      throw new Error(`${label} holds more than one WordPress site (${e.candidates.slice(0, 3).map(siteLabel).join(e.candidates.length > 2 ? ', ' : ' and ')}${e.candidates.length > 3 ? ' and more' : ''}). Import reads one site at a time: make a dump of the one site’s tables, then import that.`);
+      throw new Error(
+        `${label} holds more than one WordPress site (${e.candidates
+          .slice(0, 3)
+          .map(siteLabel)
+          .join(
+            e.candidates.length > 2 ? ', ' : ' and '
+          )}${e.candidates.length > 3 ? ' and more' : ''}). Import reads one site at a time: make a dump of the one site’s tables, then import that.`
+      );
     // A dump's own errors say where it went wrong and never what it held; anything else is never quoted, in case it does.
     throw new Error(`${label} is not a WordPress database that can be read: ${e instanceof DumpError ? e.message : 'it is damaged.'}`);
   } finally {

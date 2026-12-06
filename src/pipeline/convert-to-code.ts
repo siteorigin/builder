@@ -1,4 +1,19 @@
-import { type ProjectState, type ComponentDefinition, type InstanceNode, type PropSchema, isBinding, isComparison, type GraphNode, isAppearPreset, isAppearFrom, isAppearDelay, type LinkValue, type RichSpan, isBindingRef, type ListItem } from '@shared/types';
+import {
+  type ProjectState,
+  type ComponentDefinition,
+  type InstanceNode,
+  type PropSchema,
+  isBinding,
+  isComparison,
+  type GraphNode,
+  isAppearPreset,
+  isAppearFrom,
+  isAppearDelay,
+  type LinkValue,
+  type RichSpan,
+  isBindingRef,
+  type ListItem
+} from '@shared/types';
 import type { Op } from '@shared/ops';
 import { slugify } from '@shared/routes';
 import { newId } from '@shared/ids';
@@ -26,18 +41,31 @@ export function convertToCode(state: ProjectState, op: Op<'component.convertToCo
   if (def.kind !== 'managed' || !def.tree) fail(`"${def.name}" is already a code component.`);
   refuseItemStylesInto(state, getTree(state, op.owner), [op.nodeId], 'a code component styles its items together.');
   // The code would show only the state's starting values, and its buttons would no longer change them.
-  if (Object.keys(def.state ?? {}).length) fail(`"${def.name}" has UI state its buttons change, which a code copy would not keep. Remove its UI state first.`);
+  if (Object.keys(def.state ?? {}).length)
+    fail(`"${def.name}" has UI state its buttons change, which a code copy would not keep. Remove its UI state first.`);
   // Code holds what it shows for good: a collection's entries would stay as they are now, however they change.
-  if (showsCollection(state, def, node)) fail(`"${def.name}" shows a collection's entries, which a code copy would hold as they are now, never changing with the collection. Show its own items instead first.`);
+  if (showsCollection(state, def, node))
+    fail(
+      `"${def.name}" shows a collection's entries, which a code copy would hold as they are now, never changing with the collection. Show its own items instead first.`
+    );
   // Content placed in such a slot could no longer be checked for links inside the card's own link.
   const carded = slotsInsideCards(state, def);
-  if (carded.length) fail(`"${def.name}" places its ${carded.map((s) => `“${def.slots?.[s]?.label ?? s}”`).join(', ')} content inside a card that links somewhere, which a code component cannot keep free of other links. Remove the card's link first.`);
+  if (carded.length)
+    fail(
+      `"${def.name}" places its ${carded.map((s) => `“${def.slots?.[s]?.label ?? s}”`).join(', ')} content inside a card that links somewhere, which a code component cannot keep free of other links. Remove the card's link first.`
+    );
   // Source holds a picture's address for good: the library could no longer count, replace or keep that use.
-  if (designHasMedia(def)) fail(`"${def.name}" shows a background image from the library, which a code copy would hold only as a file address the library no longer tracks. Remove the background image from its design first.`);
+  if (designHasMedia(def))
+    fail(
+      `"${def.name}" shows a background image from the library, which a code copy would hold only as a file address the library no longer tracks. Remove the background image from its design first.`
+    );
   // So would an SVG its design shows as an icon (#2112); one a property gives stays a property the library counts.
   let svgIcon: string | undefined;
   for (const n of Object.values(def.tree.nodes)) iconTokenPlaces(n, (id) => (svgIcon ??= id), state);
-  if (svgIcon !== undefined) fail(`"${def.name}" shows ${own(state.assets.assets, svgIcon) ? `"${state.assets.assets[svgIcon].name}"` : 'an SVG'} from Assets as an icon in its design, which a code copy would hold only as text the library no longer tracks. Give it an icon property for that icon first, or choose a bundled icon.`);
+  if (svgIcon !== undefined)
+    fail(
+      `"${def.name}" shows ${own(state.assets.assets, svgIcon) ? `"${state.assets.assets[svgIcon].name}"` : 'an SVG'} from Assets as an icon in its design, which a code copy would hold only as text the library no longer tracks. Give it an icon property for that icon first, or choose a bundled icon.`
+    );
   const name = op.name?.trim() || `${def.name} (code)`;
   const newId = projectDefId(name, 'code');
   const sourcePath = `${CUSTOM_DIR}/${pascal(name)}-${newId.slice(-5).replace(/[^A-Za-z0-9]/g, '')}.svelte`;
@@ -54,14 +82,18 @@ export function convertToCode(state: ProjectState, op: Op<'component.convertToCo
   // The source renders rich text through the RichText helper, which takes blocks.
   for (const schema of Object.values(work.properties)) {
     if (schema.type === 'richtext') schema.codeForm = 'blocks';
-    if (schema.type === 'list' || schema.type === 'object') for (const f of Object.values(schema.fields)) if (f.type === 'richtext') f.codeForm = 'blocks';
+    if (schema.type === 'list' || schema.type === 'object')
+      for (const f of Object.values(schema.fields)) if (f.type === 'richtext') f.codeForm = 'blocks';
   }
   // Generate as if the file already lives at its final path under its own ID, so relative imports resolve and
   // the markup and its <style> block use the new component's class names: the code no longer depends on the
   // original definition's stylesheet. Every placement passes every property, so the source's own fallbacks are
   // only for other callers, and keep no page's address of today.
   // A list's field defaults included, since its items fill in from them.
-  const forSource = { ...clone(work), properties: Object.fromEntries(Object.entries(work.properties).map(([k, schema]) => [k, sourceFallback(schema)])) } as ComponentDefinition;
+  const forSource = {
+    ...clone(work),
+    properties: Object.fromEntries(Object.entries(work.properties).map(([k, schema]) => [k, sourceFallback(schema)]))
+  } as ComponentDefinition;
   // The copy takes no entrance from its placement: the placement's own is written into its source.
   const appear = node.appear === 'none' || isAppearPreset(node.appear) ? node.appear : undefined;
   const from = isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
@@ -88,7 +120,13 @@ export function convertToCode(state: ProjectState, op: Op<'component.convertToCo
   // placement overrides still reach the same elements.
   // Variant styles now live in the source; the variant names remain the component's contract.
   // The source takes each axis as a design's file does, which its manifest now declares.
-  if (copy.variantAxes) copy.variantAxes = Object.fromEntries(Object.entries(copy.variantAxes).map(([axis, a]) => [axis, { ...a, prop: variantProp(axis), options: Object.fromEntries(Object.entries(a.options).map(([k, v]) => [k, { label: v.label }])) }]));
+  if (copy.variantAxes)
+    copy.variantAxes = Object.fromEntries(
+      Object.entries(copy.variantAxes).map(([axis, a]) => [
+        axis,
+        { ...a, prop: variantProp(axis), options: Object.fromEntries(Object.entries(a.options).map(([k, v]) => [k, { label: v.label }])) }
+      ])
+    );
   if (deps.length) copy.dependencies = deps;
   else delete copy.dependencies;
   state.components[copy.id] = copy;
@@ -125,19 +163,43 @@ function withoutPageLinks(schema: PropSchema, v: unknown): unknown {
         : v;
     case 'list':
       return Array.isArray(v)
-        ? v.map((it) => (it && typeof it === 'object' ? { ...it, ...Object.fromEntries(Object.entries(schema.fields).filter(([f]) => Object.hasOwn(it, f)).map(([f, fs]) => [f, withoutPageLinks(fs, (it as Record<string, unknown>)[f])])) } : it))
+        ? v.map((it) =>
+            it && typeof it === 'object'
+              ? {
+                  ...it,
+                  ...Object.fromEntries(
+                    Object.entries(schema.fields)
+                      .filter(([f]) => Object.hasOwn(it, f))
+                      .map(([f, fs]) => [f, withoutPageLinks(fs, (it as Record<string, unknown>)[f])])
+                  )
+                }
+              : it
+          )
         : v;
     case 'object':
-      return Array.isArray(v) ? v : { ...v, ...Object.fromEntries(Object.entries(schema.fields).filter(([f]) => Object.hasOwn(v, f)).map(([f, fs]) => [f, withoutPageLinks(fs, (v as Record<string, unknown>)[f])])) };
+      return Array.isArray(v)
+        ? v
+        : {
+            ...v,
+            ...Object.fromEntries(
+              Object.entries(schema.fields)
+                .filter(([f]) => Object.hasOwn(v, f))
+                .map(([f, fs]) => [f, withoutPageLinks(fs, (v as Record<string, unknown>)[f])])
+            )
+          };
     default:
       return v;
   }
 }
-const unlinked = (s: RichSpan): RichSpan => (s && typeof s === 'object' && sitesLink(s.link) ? { ...s, link: { type: 'none', target: '' } } : s);
+const unlinked = (s: RichSpan): RichSpan =>
+  s && typeof s === 'object' && sitesLink(s.link) ? { ...s, link: { type: 'none', target: '' } } : s;
 /** A property as the converted source's own fallback holds it: its default, and a list's field defaults, unlinked from pages. */
 function sourceFallback(schema: PropSchema): PropSchema {
   const out = { ...schema, default: withoutPageLinks(schema, schema.default) } as PropSchema;
-  if (out.type === 'list' || out.type === 'object') out.fields = Object.fromEntries(Object.entries(out.fields).map(([f, fs]) => [f, { ...fs, default: withoutPageLinks(fs, fs.default) } as typeof fs]));
+  if (out.type === 'list' || out.type === 'object')
+    out.fields = Object.fromEntries(
+      Object.entries(out.fields).map(([f, fs]) => [f, { ...fs, default: withoutPageLinks(fs, fs.default) } as typeof fs])
+    );
   return out;
 }
 /**
@@ -161,7 +223,12 @@ function promotePageLinks(state: ProjectState, def: ComponentDefinition) {
   /** A name the copy's property schema accepts: camelCase, not reserved, with room for a number. */
   const propName = (base: string) => {
     const words = base.split(/[^a-zA-Z0-9]+/).filter(Boolean);
-    const camel = words.map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : w)).join('').replace(/^[^a-zA-Z]+/, '').replace(/^./, (c) => c.toLowerCase()).slice(0, 30);
+    const camel = words
+      .map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : w))
+      .join('')
+      .replace(/^[^a-zA-Z]+/, '')
+      .replace(/^./, (c) => c.toLowerCase())
+      .slice(0, 30);
     const root = camel && valid(camel) && !/^item$/.test(camel) ? camel : `${(camel || 'page').slice(0, 26)}Link`;
     // A name whose label property exists would look as if that label decided whether the link shows.
     for (let i = 1; i < 1000; i++) {
@@ -174,7 +241,8 @@ function promotePageLinks(state: ProjectState, def: ComponentDefinition) {
     return fail(`"${def.name}" has no free name left for a property that keeps a page link.`);
   };
   const promote = (schema: PropSchema, base: string, value: unknown) => {
-    if (used.size >= 60) fail(`"${def.name}" has too many properties to keep its page links as properties of a code copy. Remove a property first.`);
+    if (used.size >= 60)
+      fail(`"${def.name}" has too many properties to keep its page links as properties of a code copy. Remove a property first.`);
     const name = propName(base);
     def.properties[name] = { ...clone(schema), label: schema.label || titleCase(name), default: clone(value) } as PropSchema;
     return { $prop: name };
@@ -190,7 +258,8 @@ function promotePageLinks(state: ProjectState, def: ComponentDefinition) {
       if (slot.field === 'text' && n.kind === 'text' && n.rich) {
         if (holdsPageLink(slot.value)) slot.set(promote({ type: 'richtext', label: '', default: [] }, 'body', slot.value));
       } else if (slot.field === 'link') {
-        if (holdsPageLink(slot.value)) slot.set(promote({ type: 'link', label: '', default: { type: 'none', target: '' } }, 'link', slot.value));
+        if (holdsPageLink(slot.value))
+          slot.set(promote({ type: 'link', label: '', default: { type: 'none', target: '' } }, 'link', slot.value));
       } else if (slot.field === 'prop' && nested && Object.hasOwn(nested.properties, slot.prop!)) {
         const schema = nested.properties[slot.prop!];
         // The value moves as it is: the copied schema keeps the field defaults its items are filled from.
@@ -201,8 +270,16 @@ function promotePageLinks(state: ProjectState, def: ComponentDefinition) {
       for (const [k, schema] of Object.entries(nested.properties)) {
         // A list worked out from a collection's entries takes no value, so its fields' defaults would be written into the code.
         // Fields every row supplies itself (a story's own page link) never show their default.
-        if (schema.type === 'list' && schema.feed && Object.entries(schema.fields).some(([f, fs]) => !Object.hasOwn(feedRowFields(schema.feed), f) && showsPageLink(fs, fs.default, code)))
-          fail(`"${def.name}" shows “${schema.label}”, a list that fills itself from a collection's entries, with a page link in a field's default. A code copy would keep that page's address of today: remove the link first.`);
+        if (
+          schema.type === 'list' &&
+          schema.feed &&
+          Object.entries(schema.fields).some(
+            ([f, fs]) => !Object.hasOwn(feedRowFields(schema.feed), f) && showsPageLink(fs, fs.default, code)
+          )
+        )
+          fail(
+            `"${def.name}" shows “${schema.label}”, a list that fills itself from a collection's entries, with a page link in a field's default. A code copy would keep that page's address of today: remove the link first.`
+          );
         if (!Object.hasOwn(n.props, k) && showsPageLink(schema, schema.default, code)) n.props[k] = promote(schema, k, schema.default);
       }
   }
@@ -220,7 +297,17 @@ function showsPageLink(schema: PropSchema, v: unknown, code: boolean): boolean {
     case 'richtext':
       return (!code || codeTakesBlocks(schema)) && holdsPageLink(v);
     case 'list':
-      return Array.isArray(v) && v.some((it) => !!it && typeof it === 'object' && Object.entries(schema.fields).some(([f, fs]) => showsPageLink(fs, Object.hasOwn(it, f) ? (it as Record<string, unknown>)[f] : fs.default, code)));
+      return (
+        Array.isArray(v) &&
+        v.some(
+          (it) =>
+            !!it &&
+            typeof it === 'object' &&
+            Object.entries(schema.fields).some(([f, fs]) =>
+              showsPageLink(fs, Object.hasOwn(it, f) ? (it as Record<string, unknown>)[f] : fs.default, code)
+            )
+        )
+      );
     case 'string':
     case 'number':
     case 'boolean':
@@ -251,16 +338,25 @@ function moveCodeReservedProps(def: ComponentDefinition, placed: InstanceNode) {
     taken.add(to);
     return to;
   };
-  const keyed = <T>(o: Record<string, T>, rename: (k: string) => string) => Object.fromEntries(Object.entries(o).map(([k, v]) => [rename(k), v]));
+  const keyed = <T>(o: Record<string, T>, rename: (k: string) => string) =>
+    Object.fromEntries(Object.entries(o).map(([k, v]) => [rename(k), v]));
   const examples = def.examples ?? [];
-  const takenProps = new Set([...Object.keys(def.properties), ...Object.keys(placed.props), ...examples.flatMap((e) => Object.keys(e.props))]);
+  const takenProps = new Set([
+    ...Object.keys(def.properties),
+    ...Object.keys(placed.props),
+    ...examples.flatMap((e) => Object.keys(e.props))
+  ]);
   const props = new Map<string, string>();
   for (const from of CODE_RESERVED_PROPS) if (Object.hasOwn(def.properties, from)) props.set(from, free(takenProps, from));
   const prop = (k: string) => props.get(k) ?? k;
   // Each list's moved fields, by the list's new name. A list whose rows come with their keys from outside (handed in
   // by the design around the placement) or go out with them (handed whole to a component inside the design, which
   // reads those keys) keeps its fields' names.
-  const handedOn = new Set(Object.values(def.tree?.nodes ?? {}).flatMap((n) => (n.kind === 'instance' ? Object.values(n.props).flatMap((v) => (isBinding(v) && '$prop' in v ? [v.$prop] : [])) : [])));
+  const handedOn = new Set(
+    Object.values(def.tree?.nodes ?? {}).flatMap((n) =>
+      n.kind === 'instance' ? Object.values(n.props).flatMap((v) => (isBinding(v) && '$prop' in v ? [v.$prop] : [])) : []
+    )
+  );
   const fields = new Map<string, Map<string, string>>();
   for (const [name, schema] of Object.entries(def.properties)) {
     if (schema.type !== 'list' || isBinding(placed.props[name]) || handedOn.has(name)) continue;
@@ -273,7 +369,11 @@ function moveCodeReservedProps(def: ComponentDefinition, placed: InstanceNode) {
   if (!props.size && !fields.size) return;
   const items = (list: string, v: unknown) => {
     const moved = fields.get(list);
-    return moved && Array.isArray(v) ? v.map((it) => (it && typeof it === 'object' && !isBinding(it) ? keyed(it as Record<string, unknown>, (k) => moved.get(k) ?? k) : it)) : v;
+    return moved && Array.isArray(v)
+      ? v.map((it) =>
+          it && typeof it === 'object' && !isBinding(it) ? keyed(it as Record<string, unknown>, (k) => moved.get(k) ?? k) : it
+        )
+      : v;
   };
   def.properties = Object.fromEntries(
     Object.entries(def.properties).map(([k, schema]): [string, PropSchema] => {
@@ -281,8 +381,21 @@ function moveCodeReservedProps(def: ComponentDefinition, placed: InstanceNode) {
       const moved = fields.get(name);
       if (schema.type !== 'list' || !moved) return [name, schema];
       const f = (x: string) => moved.get(x) ?? x;
-      const teaser = schema.pageTeaser ? (Object.fromEntries(Object.entries(schema.pageTeaser).map(([t, v]) => [t, typeof v === 'string' ? f(v) : v])) as typeof schema.pageTeaser) : undefined;
-      return [name, { ...schema, fields: keyed(schema.fields, f), default: items(name, schema.default) as ListItem[], ...(schema.titleField ? { titleField: f(schema.titleField) } : {}), ...(teaser ? { pageTeaser: teaser } : {}) }];
+      const teaser = schema.pageTeaser
+        ? (Object.fromEntries(
+            Object.entries(schema.pageTeaser).map(([t, v]) => [t, typeof v === 'string' ? f(v) : v])
+          ) as typeof schema.pageTeaser)
+        : undefined;
+      return [
+        name,
+        {
+          ...schema,
+          fields: keyed(schema.fields, f),
+          default: items(name, schema.default) as ListItem[],
+          ...(schema.titleField ? { titleField: f(schema.titleField) } : {}),
+          ...(teaser ? { pageTeaser: teaser } : {})
+        }
+      ];
     })
   );
   const values = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [prop(k), items(prop(k), v)]));
@@ -318,5 +431,6 @@ function moveCodeReservedProps(def: ComponentDefinition, placed: InstanceNode) {
   // A node not attached to the tree still follows the renamed properties.
   for (const [id, n] of Object.entries(tree.nodes)) if (!seen.has(id)) tree.nodes[id] = rebind(n) as GraphNode;
   // So does an option's rule that follows one (see isStylePropRef): it is kept with the option, not the node.
-  for (const a of Object.values(def.variantAxes ?? {})) for (const o of Object.values(a?.options ?? {})) if (o?.styles) o.styles = rebind(o.styles) as typeof o.styles;
+  for (const a of Object.values(def.variantAxes ?? {}))
+    for (const o of Object.values(a?.options ?? {})) if (o?.styles) o.styles = rebind(o.styles) as typeof o.styles;
 }

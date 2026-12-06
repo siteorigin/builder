@@ -12,11 +12,34 @@ import { readIfExists } from '../project/fsutil';
 import { dependenciesReady, npmCliPath, projectEnv } from '../runtime/manager';
 import { declaredTestScript, findTestFile, isTestFile, NO_TEST_FILES, runProjectTests } from '../runtime/project-tests';
 import { declaredVersion } from '../runtime/packages';
-import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from '../project/code-files';
+import {
+  codeFilePath,
+  createCodeFile,
+  deleteCodeFile,
+  listCodeFiles,
+  projectFile,
+  readCodeFile,
+  renameCodeFile,
+  saveCodeFile,
+  type CodeChangeOptions
+} from '../project/code-files';
 import { shapesGeneration } from '../project/page-module';
 import { checkEditorApp, desktopHandOff, openInEditor } from '../external-editor';
 import { compileFile, type Compile } from '../compile-file';
-import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileChange, type CodeFileRefusal, type CodeFileList, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
+import {
+  MAX_CODE_FILES,
+  PROJECT_TEST_TIMEOUT_MS,
+  type CodeFileChange,
+  type CodeFileRefusal,
+  type CodeFileList,
+  type CodeFileRead,
+  type CodeFileSave,
+  type EditorOpenResult,
+  type EditorTarget,
+  type PreviewLogLine,
+  type ProjectCheckProblem,
+  type ProjectCheckRun
+} from '@shared/code-workspace';
 import { isTrusted, loadSettings, setExternalEditor } from '../settings';
 import { svelteCompiler } from '../lazy-packages';
 import type { ControllerContext, Coordinators } from './context';
@@ -52,16 +75,20 @@ export class CodeWorkspace {
   // Code workspace (#1483)
   // -------------------------------------------------------------------------
 
-
   /**
    * The open project, for a code workspace call made in `opening`: only in Developer mode, and only while that opening
    * is the open project's and it is not closing. Otherwise why not.
    */
-  private async codeSession(opening: unknown): Promise<{ ok: true; session: ProjectSession } | { ok: false; reason: 'closed' | 'read-only'; message: string }> {
+  private async codeSession(
+    opening: unknown
+  ): Promise<{ ok: true; session: ProjectSession } | { ok: false; reason: 'closed' | 'read-only'; message: string }> {
     const s = this.context.session;
-    if (!s || typeof opening !== 'string' || opening !== this.context.workspaceKey || this.context.closing) return { ok: false, reason: 'closed', message: 'The project was closed, so its code can’t be reached from here.' };
-    if (!(await loadSettings()).settings.developerMode) return { ok: false, reason: 'read-only', message: 'The code workspace needs Developer mode. Turn it on in Settings.' };
-    if (this.context.session !== s || opening !== this.context.workspaceKey || this.context.closing) return { ok: false, reason: 'closed', message: 'The project was closed, so its code can’t be reached from here.' };
+    if (!s || typeof opening !== 'string' || opening !== this.context.workspaceKey || this.context.closing)
+      return { ok: false, reason: 'closed', message: 'The project was closed, so its code can’t be reached from here.' };
+    if (!(await loadSettings()).settings.developerMode)
+      return { ok: false, reason: 'read-only', message: 'The code workspace needs Developer mode. Turn it on in Settings.' };
+    if (this.context.session !== s || opening !== this.context.workspaceKey || this.context.closing)
+      return { ok: false, reason: 'closed', message: 'The project was closed, so its code can’t be reached from here.' };
     return { ok: true, session: s };
   }
 
@@ -95,7 +122,12 @@ export class CodeWorkspace {
     return saveCodeFile(s.dir, path, text, expectedHash, {
       appWrites: (p) => s.appWrites()(p),
       fence: this.context.writeFence(s),
-      open: () => this.context.session === s && this.context.workspaceKey === opening && !this.context.closing && !s.readOnly && this.codeEpoch === epoch
+      open: () =>
+        this.context.session === s &&
+        this.context.workspaceKey === opening &&
+        !this.context.closing &&
+        !s.readOnly &&
+        this.codeEpoch === epoch
     }).finally(() => this.peers.exports.publishingSoon());
   }
 
@@ -104,7 +136,11 @@ export class CodeWorkspace {
    * the opening `opening` of `s`. One that changes which files the app generates (a server hook, a route file) brings
    * them up to date in the same turn of the project; `warning` then says when that could not be done.
    */
-  private codeChange(s: ProjectSession, opening: unknown, paths: unknown[]): { opts: CodeChangeOptions; finish: (r: { ok: true; path?: string } | CodeFileRefused) => CodeFileChange } {
+  private codeChange(
+    s: ProjectSession,
+    opening: unknown,
+    paths: unknown[]
+  ): { opts: CodeChangeOptions; finish: (r: { ok: true; path?: string } | CodeFileRefused) => CodeFileChange } {
     const epoch = this.codeEpoch;
     const fence = this.context.writeFence(s);
     const shaping = paths.some((p) => typeof p === 'string' && shapesGeneration(p));
@@ -113,15 +149,25 @@ export class CodeWorkspace {
     return {
       opts: {
         appWrites: (p) => s.appWrites()(p),
-        fence: (write) => fence(shaping ? async () => void (warning = await s.codeFilesChangedLocked(paths as string[], write, () => landed)) : write),
-        open: () => this.context.session === s && this.context.workspaceKey === opening && !this.context.closing && !s.readOnly && this.codeEpoch === epoch,
+        fence: (write) =>
+          fence(shaping ? async () => void (warning = await s.codeFilesChangedLocked(paths as string[], write, () => landed)) : write),
+        open: () =>
+          this.context.session === s &&
+          this.context.workspaceKey === opening &&
+          !this.context.closing &&
+          !s.readOnly &&
+          this.codeEpoch === epoch,
         trash: (abs) => shell.trashItem(abs),
         landed: () => void (landed = true)
       },
       // The change landed, perhaps with the generated files left behind; or it was refused, perhaps by the session.
       finish: (r) => {
         this.peers.exports.publishingSoon();
-        return r.ok ? { ok: true, ...(r.path ? { path: r.path } : {}), ...(warning ? { warning } : {}) } : !landed && warning ? { ok: false, reason: 'read-only', message: warning } : r;
+        return r.ok
+          ? { ok: true, ...(r.path ? { path: r.path } : {}), ...(warning ? { warning } : {}) }
+          : !landed && warning
+            ? { ok: false, reason: 'read-only', message: warning }
+            : r;
       }
     };
   }
@@ -134,7 +180,9 @@ export class CodeWorkspace {
     if (readOnly) return { ok: false, reason: 'read-only', message: readOnly };
     const change = this.codeChange(at.session, opening, [path]);
     const test = typeof path === 'string' && isTestFile(path);
-    const made = change.finish(await createCodeFile(at.session.dir, path, { ...change.opts, ownTestRunner: test && (await this.ownTestRunner(at.session)) }));
+    const made = change.finish(
+      await createCodeFile(at.session.dir, path, { ...change.opts, ownTestRunner: test && (await this.ownTestRunner(at.session)) })
+    );
     return test ? this.firstTest(at.session, opening as string, path as string, made) : made;
   }
 
@@ -153,7 +201,11 @@ export class CodeWorkspace {
   private async firstTest(s: ProjectSession, opening: string, path: string, made: CodeFileChange): Promise<CodeFileChange> {
     if (!made.ok) return made;
     // The file has changed whatever setting Vitest up comes to: a failure there is its warning, never the change's.
-    const set = await this.context.setUpVitest(s, opening).catch((e: unknown) => ({ ok: false, message: `Vitest, which runs the project’s tests, couldn’t be set up: ${e instanceof Error ? e.message : String(e)}`, warning: undefined }));
+    const set = await this.context.setUpVitest(s, opening).catch((e: unknown) => ({
+      ok: false,
+      message: `Vitest, which runs the project’s tests, couldn’t be set up: ${e instanceof Error ? e.message : String(e)}`,
+      warning: undefined
+    }));
     const problem = set.ok ? set.warning : `${path} can’t be run yet. ${set.message ?? ''}`.trim();
     if (!problem) return made;
     return { ...made, warning: made.warning ? `${made.warning} ${problem}` : problem };
@@ -168,7 +220,9 @@ export class CodeWorkspace {
     const change = this.codeChange(at.session, opening, [from, to]);
     const renamed = change.finish(await renameCodeFile(at.session.dir, from, to, expectedHash, change.opts));
     // A file renamed into a test (helpers.ts to helpers.test.ts) may be the project's first.
-    return typeof to === 'string' && isTestFile(to) && !(typeof from === 'string' && isTestFile(from)) ? this.firstTest(at.session, opening as string, to, renamed) : renamed;
+    return typeof to === 'string' && isTestFile(to) && !(typeof from === 'string' && isTestFile(from))
+      ? this.firstTest(at.session, opening as string, to, renamed)
+      : renamed;
   }
 
   /** Move one of the project's own code files to the Trash, only while it holds what was read (see code-files' deleteCodeFile). */
@@ -199,15 +253,31 @@ export class CodeWorkspace {
       abs = found.abs;
     } else if (t?.kind === 'component' && typeof t.definitionId === 'string' && Object.hasOwn(s.state.components, t.definitionId)) {
       const def = s.state.components[t.definitionId];
-      if (def.kind !== 'code' || def.owner !== 'project') return { ok: false, message: `${def.name} is made from its settings, so it has no file of its own to edit.` };
+      if (def.kind !== 'code' || def.owner !== 'project')
+        return { ok: false, message: `${def.name} is made from its settings, so it has no file of its own to edit.` };
       const found = await projectFile(s.dir, defFile(def));
       if (!found.ok) return { ok: false, message: found.message };
       abs = found.abs;
     } else return { ok: false, message: 'There is nothing to open.' };
     const { externalEditor: editor, developerMode } = (await loadSettings()).settings;
     // Read again last: the project still this opening's and this app's, Developer mode still on.
-    if (!developerMode || !(await s.stillOwner()) || this.context.session !== s || opening !== this.context.workspaceKey || this.context.closing || this.codeEpoch !== epoch) return { ok: false, message: 'The project was closed, so nothing was opened.' };
-    return openInEditor(editor, abs, desktopHandOff((p) => shell.openPath(p), (p) => shell.showItemInFolder(p)));
+    if (
+      !developerMode ||
+      !(await s.stillOwner()) ||
+      this.context.session !== s ||
+      opening !== this.context.workspaceKey ||
+      this.context.closing ||
+      this.codeEpoch !== epoch
+    )
+      return { ok: false, message: 'The project was closed, so nothing was opened.' };
+    return openInEditor(
+      editor,
+      abs,
+      desktopHandOff(
+        (p) => shell.openPath(p),
+        (p) => shell.showItemInFolder(p)
+      )
+    );
   }
 
   /** Choose the code editor from the system's chooser (Settings), checked to be an application that can be started. */
@@ -216,7 +286,11 @@ export class CodeWorkspace {
     const platform = process.platform;
     const options: OpenDialogOptions = {
       title: 'Choose your code editor',
-      ...(platform === 'darwin' ? { defaultPath: '/Applications', filters: [{ name: 'Applications', extensions: ['app'] }] } : platform === 'win32' ? { filters: [{ name: 'Programs', extensions: ['exe'] }] } : {}),
+      ...(platform === 'darwin'
+        ? { defaultPath: '/Applications', filters: [{ name: 'Applications', extensions: ['app'] }] }
+        : platform === 'win32'
+          ? { filters: [{ name: 'Programs', extensions: ['exe'] }] }
+          : {}),
       properties: ['openFile']
     };
     const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
@@ -229,7 +303,10 @@ export class CodeWorkspace {
   /** The workspace's checks of this opening, newest first. */
   async projectChecks(opening: unknown): Promise<ProjectCheckRun[]> {
     if (typeof opening !== 'string' || opening !== this.context.workspaceKey) return [];
-    return [...this.codeChecks.values()].map((c) => c.run).filter((r) => r.opening === opening).sort((a, b) => b.startedAt - a.startedAt);
+    return [...this.codeChecks.values()]
+      .map((c) => c.run)
+      .filter((r) => r.opening === opening)
+      .sort((a, b) => b.startedAt - a.startedAt);
   }
 
   /** Start a check of the project, or give back the one of the same kind still running. */
@@ -239,19 +316,35 @@ export class CodeWorkspace {
     if (!at.ok) return { ok: false, message: at.message };
     const s = at.session;
     const key = opening as string;
-    for (const c of this.codeChecks.values()) if (c.run.opening === key && c.run.task === task && c.run.status === 'running') return { ok: true, run: c.run };
-    if (task === 'test' && this.codeReadOnly(s)) return { ok: false, message: `${this.codeReadOnly(s)} Its tests can’t be run while it is.` };
+    for (const c of this.codeChecks.values())
+      if (c.run.opening === key && c.run.task === task && c.run.status === 'running') return { ok: true, run: c.run };
+    if (task === 'test' && this.codeReadOnly(s))
+      return { ok: false, message: `${this.codeReadOnly(s)} Its tests can’t be run while it is.` };
     // One run of each kind is kept: a new one replaces the last.
     for (const [id, c] of this.codeChecks) if (c.run.task === task) this.codeChecks.delete(id);
-    const run: ProjectCheckRun = { runId: randomUUID(), task, opening: key, status: 'running', lines: [], problems: [], startedAt: Date.now() };
+    const run: ProjectCheckRun = {
+      runId: randomUUID(),
+      task,
+      opening: key,
+      status: 'running',
+      lines: [],
+      problems: [],
+      startedAt: Date.now()
+    };
     const abort = new AbortController();
     const update = (patch: Partial<ProjectCheckRun>) => {
       Object.assign(run, patch);
       // A run stopped (and forgotten), or of an opening since closed, tells nobody.
-      if (this.context.workspaceKey === key && this.codeChecks.get(run.runId)?.run === run) this.context.send('project-check:update', { ...run });
+      if (this.context.workspaceKey === key && this.codeChecks.get(run.runId)?.run === run)
+        this.context.send('project-check:update', { ...run });
     };
-    const done = (task === 'svelte' ? this.checkSvelte(s, abort.signal, update) : this.runTests(s, key, abort.signal, update)).catch((e: unknown) =>
-      update({ status: 'failed', summary: `The check could not finish: ${e instanceof Error ? e.message : String(e)}`, endedAt: Date.now() })
+    const done = (task === 'svelte' ? this.checkSvelte(s, abort.signal, update) : this.runTests(s, key, abort.signal, update)).catch(
+      (e: unknown) =>
+        update({
+          status: 'failed',
+          summary: `The check could not finish: ${e instanceof Error ? e.message : String(e)}`,
+          endedAt: Date.now()
+        })
     );
     this.codeChecks.set(run.runId, { run, abort, done });
     return { ok: true, run: { ...run } };
@@ -305,7 +398,9 @@ export class CodeWorkspace {
     if (signal.aborted) return stopped();
     const list = [...files];
     const aborted = new Promise<null>((r) => signal.addEventListener('abort', () => r(null), { once: true }));
-    const batch = this.context.compileSvelte ? await Promise.race([this.context.compileSvelte(list), aborted]) : { outcomes: list.map(() => undefined), runs: 0 };
+    const batch = this.context.compileSvelte
+      ? await Promise.race([this.context.compileSvelte(list), aborted])
+      : { outcomes: list.map(() => undefined), runs: 0 };
     if (!batch || signal.aborted) return stopped();
     let compile: Compile | null = null;
     const problems: ProjectCheckProblem[] = [];
@@ -317,11 +412,17 @@ export class CodeWorkspace {
         compile ??= svelteCompiler().compile;
         outcome = compileFile(compile, list[i][0], list[i][1]);
       }
-      if (outcome) problems.push({ file: list[i][0], ...(outcome.start ? { line: outcome.start.line } : {}), message: outcome.message.split('\n')[0] });
+      if (outcome)
+        problems.push({
+          file: list[i][0],
+          ...(outcome.start ? { line: outcome.start.line } : {}),
+          message: outcome.message.split('\n')[0]
+        });
     }
     // A file that could not be read, or one past what a listing holds, was not checked: the check says so, and does not pass.
     for (const path of unread) problems.push({ file: path, message: 'Could not be read, so it was not checked.' });
-    if (own.truncated) problems.push({ message: `The project has more files than one check reads (${MAX_CODE_FILES}): those past it were not checked.` });
+    if (own.truncated)
+      problems.push({ message: `The project has more files than one check reads (${MAX_CODE_FILES}): those past it were not checked.` });
     const counted = `${list.length} Svelte file${list.length === 1 ? '' : 's'}`;
     const failed = problems.length - unread.length - (own.truncated ? 1 : 0);
     const incomplete = unread.length || own.truncated ? ' Some files were not checked.' : '';
@@ -340,7 +441,12 @@ export class CodeWorkspace {
    * with no test script that has a test file (its first, made outside the code workspace) is given Vitest to run it
    * first (#3821), the run showing that it is being set up.
    */
-  private async runTests(s: ProjectSession, opening: string, signal: AbortSignal, update: (patch: Partial<ProjectCheckRun>) => void): Promise<void> {
+  private async runTests(
+    s: ProjectSession,
+    opening: string,
+    signal: AbortSignal,
+    update: (patch: Partial<ProjectCheckRun>) => void
+  ): Promise<void> {
     const notStarted = (summary: string) => update({ status: 'not-started', summary, endedAt: Date.now() });
     const stopped = () => update({ status: 'cancelled', summary: 'Stopped before the tests started.', endedAt: Date.now() });
     // Only a plain file is read: anything else (a pipe) could hold the check, and the close waiting on it, for ever.
@@ -364,10 +470,20 @@ export class CodeWorkspace {
     }
     if (signal.aborted) return stopped();
     if (!(await isTrusted(s.dir, await configHash(s.dir)))) return notStarted(TRUST_CHANGED);
-    if (!(await dependenciesReady(s.dir))) return notStarted('The website tools are not set up yet. Wait for the preview to start, then run the tests again.');
+    if (!(await dependenciesReady(s.dir)))
+      return notStarted('The website tools are not set up yet. Wait for the preview to start, then run the tests again.');
     // Read last, just before anything runs: still this app's project, still open, still asked for.
     if (signal.aborted || this.context.session !== s || s.readOnly || !(await s.stillOwner()) || signal.aborted) return stopped();
-    const outcome = await this.context.projectTestRunner({ dir: s.dir, npmCli: npmCliPath(), execPath: process.execPath, env: projectEnv(), toolsBin: toolsLocation(s.dir).bin, signal, timeoutMs: PROJECT_TEST_TIMEOUT_MS, onOutput: (lines) => update({ lines: [...setup, ...lines] }) });
+    const outcome = await this.context.projectTestRunner({
+      dir: s.dir,
+      npmCli: npmCliPath(),
+      execPath: process.execPath,
+      env: projectEnv(),
+      toolsBin: toolsLocation(s.dir).bin,
+      signal,
+      timeoutMs: PROJECT_TEST_TIMEOUT_MS,
+      onOutput: (lines) => update({ lines: [...setup, ...lines] })
+    });
     update({ status: outcome.status, exitCode: outcome.exitCode, summary: outcome.summary, endedAt: Date.now() });
   }
 
@@ -378,6 +494,11 @@ export class CodeWorkspace {
     const after = typeof since === 'number' && Number.isFinite(since) ? since : 0;
     return this.context.dev.logs
       .filter((l) => l.seq > after && l.message.trim())
-      .map((l) => ({ seq: l.seq, level: l.level === 'error' ? 'error' : l.level === 'warn' || l.level === 'warning' ? 'warn' : 'info', message: maskSecrets(l.message).trimEnd().slice(0, 4000), time: l.time }));
+      .map((l) => ({
+        seq: l.seq,
+        level: l.level === 'error' ? 'error' : l.level === 'warn' || l.level === 'warning' ? 'warn' : 'info',
+        message: maskSecrets(l.message).trimEnd().slice(0, 4000),
+        time: l.time
+      }));
   }
 }

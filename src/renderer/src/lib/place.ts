@@ -32,7 +32,8 @@ export function showAsset(opening: string, assetId: string): void {
   const snap = getState().snapshot;
   if (snap?.workspaceKey !== opening) return;
   const kind = Object.hasOwn(snap.state.assets.assets, assetId) ? snap.state.assets.assets[assetId]?.kind : undefined;
-  if (kind !== 'image' && kind !== 'document' && kind !== 'video' && kind !== 'font') return toast('That file is no longer in Assets.', 'info');
+  if (kind !== 'image' && kind !== 'document' && kind !== 'video' && kind !== 'font')
+    return toast('That file is no longer in Assets.', 'info');
   unshown = { opening, assetId };
   setState({ leftTab: 'assets' });
   window.dispatchEvent(new CustomEvent(SHOW_ASSET_EVENT, { detail: { opening, assetId } }));
@@ -68,17 +69,27 @@ const sentenceEnd = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`);
  * The whole import counts as a save in flight until it settles, so the toolbar never says "Saved" while a
  * placement is still owed, and saving or leaving the project waits for it and hears if it was not made.
  */
-export async function importAndPlace(opts: { paths?: string[]; base: ProjectSnapshot | null; place: (asset: AssetRecord) => string | void; holds?: (asset: AssetRecord) => boolean; shown: () => boolean }): Promise<PlaceResult> {
+export async function importAndPlace(opts: {
+  paths?: string[];
+  base: ProjectSnapshot | null;
+  place: (asset: AssetRecord) => string | void;
+  holds?: (asset: AssetRecord) => boolean;
+  shown: () => boolean;
+}): Promise<PlaceResult> {
   // Choosing the files, and the review of HEIC or large photos, come first: nothing is owed until the author confirms,
   // so leaving the project never waits on a question. The field is still the one captured in `base` and `place`.
-  const plan = await reviewImport(opts.paths, 'image').catch((e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null));
+  const plan = await reviewImport(opts.paths, 'image').catch(
+    (e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null)
+  );
   if (!plan) return { kind: 'none' };
   let landed!: (o: ApplyOutcome) => void;
   trackApply(new Promise<ApplyOutcome>((r) => (landed = r)));
   setState({ pendingSave: getState().pendingSave + 1 });
   let outcome: ApplyOutcome = { ok: true };
   try {
-    const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(plan.paths, 'image', plan.choices).catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The image couldn’t be added: ${e.message}` }));
+    const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project
+      .importAssets(plan.paths, 'image', plan.choices)
+      .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The image couldn’t be added: ${e.message}` }));
     if (r.note) toast(r.note, 'info');
     // A notice naming files that were not added stays until it is dismissed, whether or not others arrived.
     if (r.message) toast(r.message, 'error');
@@ -103,14 +114,16 @@ export async function importAndPlace(opts: { paths?: string[]; base: ProjectSnap
     let note: string | void = undefined;
     const done = await commitIfUnchanged(base, () => (note = opts.place(asset)), { checkOnly: !!opts.holds?.(asset) });
     if (done.kind === 'applied' || done.kind === 'unchanged') {
-      if (done.kind === 'applied' && !opts.shown()) toast([`“${asset.name}” is now in the ${done.where}.`, note].filter(Boolean).join(' '), 'info');
+      if (done.kind === 'applied' && !opts.shown())
+        toast([`“${asset.name}” is now in the ${done.where}.`, note].filter(Boolean).join(' '), 'info');
       return { kind: 'placed', assetId: asset.id };
     }
     // The project was closed or opened again meanwhile: nothing here is about the project open now.
     if (done.kind === 'closed' || getState().snapshot?.workspaceKey !== base.workspaceKey) return { kind: 'kept', assetId: asset.id };
     const lead = `“${asset.name}” was added to Assets but not placed`;
     // Undone (or removed) before it could be placed: it is not in Assets either.
-    const inAssets = (snap: ProjectSnapshot | null | undefined) => snap?.workspaceKey === base.workspaceKey && snap.state.assets.assets[asset.id]?.kind === 'image';
+    const inAssets = (snap: ProjectSnapshot | null | undefined) =>
+      snap?.workspaceKey === base.workspaceKey && snap.state.assets.assets[asset.id]?.kind === 'image';
     if (!inAssets(getState().snapshot) && !inAssets(await project())) {
       outcome = { ok: false, message: `“${asset.name}” was not placed: it was removed from Assets while it was being added.` };
       toast(outcome.message!, 'error');

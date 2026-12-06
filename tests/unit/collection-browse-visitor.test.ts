@@ -41,7 +41,10 @@ function site(language?: string): ProjectState {
     route: '/homes/',
     pageSize: 3,
     fields: { price: { type: 'number', label: 'Price' }, garden: { type: 'boolean', label: 'Garden' } },
-    taxonomies: { region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' } } }, categories: { label: 'Categories', terms: { coastal: { label: 'Coastal' } } } },
+    taxonomies: {
+      region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' } } },
+      categories: { label: 'Categories', terms: { coastal: { label: 'Coastal' } } }
+    },
     browse: { search: true, filters: ['terms.region', 'field.garden', 'field.price'], sort: ['field.price', 'title'] }
   } as EditOperation);
   const homes: Array<[string, string, number, boolean, string]> = [
@@ -55,7 +58,16 @@ function site(language?: string): ProjectState {
   ];
   homes.forEach(([entryId, title, price, garden, region], i) =>
     // Cliff Cottage is filed under a category too, whose archive its card links to before its title.
-    apply({ type: 'entry.create', collectionId: 'homes', entryId, title, publishedAt: `2026-0${i + 1}-01`, draft: false, values: { price, garden }, terms: { region: [region], ...(entryId === 'en_cliff' ? { categories: ['coastal'] } : {}) } } as EditOperation)
+    apply({
+      type: 'entry.create',
+      collectionId: 'homes',
+      entryId,
+      title,
+      publishedAt: `2026-0${i + 1}-01`,
+      draft: false,
+      values: { price, garden },
+      terms: { region: [region], ...(entryId === 'en_cliff' ? { categories: ['coastal'] } : {}) }
+    } as EditOperation)
   );
   if (language) apply({ type: 'site.update', language });
   return s;
@@ -109,7 +121,12 @@ async function serverRender(files: Map<string, string>, route = ROUTE): Promise<
 
 /** The page compiled for the browser, the browse index left in a chunk of its own as the static build leaves it. */
 async function bundle(files: Map<string, string>, route = ROUTE): Promise<Map<string, string>> {
-  const all = new Map([...files, ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";'], ['app/navigation.js', NAVIGATION], ['app/state.js', APP_STATE]]);
+  const all = new Map([
+    ...files,
+    ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";'],
+    ['app/navigation.js', NAVIGATION],
+    ['app/state.js', APP_STATE]
+  ]);
   const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + route)};\nimport { keptSearches } from ${JSON.stringify(GEN + RUNTIME_DIR + '/search-history.js')};\nwindow.browseHistory = keptSearches;\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
   const out = (await build({
     configFile: false,
@@ -138,11 +155,23 @@ async function bundle(files: Map<string, string>, route = ROUTE): Promise<Map<st
         }
       }
     ],
-    build: { write: false, minify: false, rolldownOptions: { input: { app: '\0entry' }, output: { format: 'esm', entryFileNames: '[name].js', chunkFileNames: (c) => (c.facadeModuleId?.endsWith('collections/homes.js') ? 'homes-index.js' : '[name].js') } } }
+    build: {
+      write: false,
+      minify: false,
+      rolldownOptions: {
+        input: { app: '\0entry' },
+        output: {
+          format: 'esm',
+          entryFileNames: '[name].js',
+          chunkFileNames: (c) => (c.facadeModuleId?.endsWith('collections/homes.js') ? 'homes-index.js' : '[name].js')
+        }
+      }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunks = new Map<string, string>();
   for (const o of (Array.isArray(out) ? out[0] : out).output) if (o.type === 'chunk') chunks.set(o.fileName, o.code);
-  if (!chunks.has('app.js') || !chunks.has('homes-index.js')) throw new Error(`The site did not bundle as expected: ${[...chunks.keys()].join(', ')}`);
+  if (!chunks.has('app.js') || !chunks.has('homes-index.js'))
+    throw new Error(`The site did not bundle as expected: ${[...chunks.keys()].join(', ')}`);
   return chunks;
 }
 
@@ -157,10 +186,15 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
   beforeAll(async () => {
     const files = generateProject(publishedState(site()));
     // The site's stylesheets, and the page's and the browse component's own styles, as the static build writes them.
-    const scoped = [ROUTE, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`].map((f) => compile(files.get(f)!, { filename: f, generate: 'client', runes: true, css: 'external' }).css?.code ?? '');
-    css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join('\n');
+    const scoped = [ROUTE, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`].map(
+      (f) => compile(files.get(f)!, { filename: f, generate: 'client', runes: true, css: 'external' }).css?.code ?? ''
+    );
+    css = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`src/lib/siteorigin/styles/${f}.css`) ?? ''), ...scoped].join(
+      '\n'
+    );
     const laterRoute = archiveFile(LATER);
-    const laterCss = compile(files.get(laterRoute)!, { filename: laterRoute, generate: 'client', runes: true, css: 'external' }).css?.code ?? '';
+    const laterCss =
+      compile(files.get(laterRoute)!, { filename: laterRoute, generate: 'client', runes: true, css: 'external' }).css?.code ?? '';
     const [rendered, bundled, laterRendered, laterBundled, launched] = await Promise.allSettled([
       serverRender(files),
       bundle(files),
@@ -204,7 +238,7 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       at?: 'first' | 'later';
       built?: { ssr: typeof ssr; chunks: typeof chunks };
       search?: string;
-    } = {},
+    } = {}
   ): Promise<Opened> {
     const at = opts.at === 'later' ? { path: LATER, ...later } : { path: '/homes/', ...(opts.built ?? { ssr, chunks }), css };
     const page = await browser.newPage();
@@ -377,7 +411,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     try {
       await page.getByRole('spinbutton', { name: 'Minimum' }).fill('400000');
       // Every message that appears, however briefly.
-      await page.evaluate(`window.seen = 0; new MutationObserver(() => { if (document.querySelector('.so-browse__error')) window.seen++; }).observe(document.body, { subtree: true, childList: true });`);
+      await page.evaluate(
+        `window.seen = 0; new MutationObserver(() => { if (document.querySelector('.so-browse__error')) window.seen++; }).observe(document.body, { subtree: true, childList: true });`
+      );
       // 5, 50 and so on are all below the minimum until the last digit.
       await page.getByRole('spinbutton', { name: 'Maximum' }).pressSequentially('500000', { delay: 30 });
       await expect.poll(() => titles(page)).toEqual(['Cliff Cottage']);
@@ -511,7 +547,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       expect(await restored.getByRole('checkbox', { name: 'North Coast' }).isChecked()).toBe(true);
       expect(await restored.getByRole('combobox', { name: 'Sort by' }).locator('option:checked').innerText()).toBe('Price: Lowest first');
       expect(await restored.getByRole('checkbox', { name: 'South Bay' }).isChecked()).toBe(false);
-      await expect.poll(() => new URL(second.page.url()).search).toBe('?browse.q=North+Coast&browse.terms.region=north&browse.sort=field.price%3Aasc');
+      await expect
+        .poll(() => new URL(second.page.url()).search)
+        .toBe('?browse.q=North+Coast&browse.terms.region=north&browse.sort=field.price%3Aasc');
       await expect.poll(() => titles(second.page)).toEqual(order);
       expect(first.problems).toEqual([]);
       expect(second.problems).toEqual([]);
@@ -543,7 +581,8 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await controls.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Lowest first' });
       const order = ['Cliff Cottage', 'Dune House', 'Reef View'];
       await expect.poll(() => titles(first.page)).toEqual(order);
-      const shared = '/homes/?browse.terms.region=north&browse.field.garden=yes&browse.field.price.min=400000&browse.field.price.max=1000000&browse.sort=field.price%3Aasc';
+      const shared =
+        '/homes/?browse.terms.region=north&browse.field.garden=yes&browse.field.price.min=400000&browse.field.price.max=1000000&browse.sort=field.price%3Aasc';
       await expect.poll(() => address(first.page)).toBe(shared);
       // The address took the page's place in its history entry, so Back still leaves the page.
       expect(await first.page.evaluate<number>('history.length')).toBe(entries);
@@ -577,7 +616,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
   });
 
   it('shows words in the address once typing pauses, keeping what else the address holds (#1895)', async () => {
-    const { page, problems, loads } = await open({ search: '?ref=mail&browse.terms.region=nowhere&browse.field.garden=maybe&browse.field.price.min=lots&browse.sort=colour%3Aasc#list' });
+    const { page, problems, loads } = await open({
+      search: '?ref=mail&browse.terms.region=nowhere&browse.field.garden=maybe&browse.field.price.min=lots&browse.sort=colour%3Aasc#list'
+    });
     try {
       // Nothing it names is offered, so the page shows as written, and nothing loads.
       await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
@@ -606,10 +647,14 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await page.waitForTimeout(400);
       expect(address(page)).toBe('/homes/?browse.field.garden=yes&browse.terms.region=north');
       expect(await page.evaluate('window.addressWrites ?? 0')).toBe(0);
-      await page.evaluate(`history.replaceState(null, '', '/homes/?browse.terms.region=north'); window.navigated.forEach((fn) => fn({ shallow: false }))`);
+      await page.evaluate(
+        `history.replaceState(null, '', '/homes/?browse.terms.region=north'); window.navigated.forEach((fn) => fn({ shallow: false }))`
+      );
       await expect.poll(() => status(page).innerText()).toBe('4 matches');
       // A view's own address changes nothing.
-      await page.evaluate(`history.replaceState(null, '', '/homes/?browse.terms.region=south'); window.navigated.forEach((fn) => fn({ shallow: true }))`);
+      await page.evaluate(
+        `history.replaceState(null, '', '/homes/?browse.terms.region=south'); window.navigated.forEach((fn) => fn({ shallow: true }))`
+      );
       await expect(status(page).innerText()).resolves.toBe('4 matches');
       // A link to the index's own address shows the page as written.
       await page.evaluate(`history.replaceState(null, '', '/homes/'); window.navigated.forEach((fn) => fn({ shallow: false }))`);
@@ -617,7 +662,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
       expect(await page.getByRole('checkbox', { name: 'North Coast' }).isChecked()).toBe(false);
       // And one to another view shows that view.
-      await page.evaluate(`history.replaceState(null, '', '/homes/?browse.field.garden=no'); window.navigated.forEach((fn) => fn({ shallow: false }))`);
+      await page.evaluate(
+        `history.replaceState(null, '', '/homes/?browse.field.garden=no'); window.navigated.forEach((fn) => fn({ shallow: false }))`
+      );
       await expect.poll(() => titles(page)).toEqual(['Café Corner', 'Quay Flat', 'Harbour Loft']);
       expect(address(page)).toBe('/homes/?browse.field.garden=no');
       expect(await page.evaluate('window.addressWrites ?? 0')).toBe(0);
@@ -643,7 +690,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       expect(await page.getByRole('checkbox', { name: 'South Bay' }).isChecked()).toBe(true);
       // Words still being typed as the visitor jumps to a part of the page stay, and the address catches up with them.
       await page.getByRole('searchbox', { name: 'Search' }).pressSequentially('cliff');
-      await page.evaluate(`history.pushState(history.state, '', location.href + '#main'); dispatchEvent(new PopStateEvent('popstate', { state: history.state }))`);
+      await page.evaluate(
+        `history.pushState(history.state, '', location.href + '#main'); dispatchEvent(new PopStateEvent('popstate', { state: history.state }))`
+      );
       await expect.poll(() => status(page).innerText()).toBe('1 match');
       await expect.poll(() => address(page)).toBe('/homes/?browse.q=cliff&browse.terms.region=north&browse.terms.region=south#main');
       expect(await page.getByRole('searchbox', { name: 'Search' }).inputValue()).toBe('cliff');
@@ -710,7 +759,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await search.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Lowest first' });
       await expect.poll(() => titles(page)).toEqual(['Café Corner', 'Dune House', 'Reef View']);
       // The view's address is this page's, so clearing it there shows this page again (#1895).
-      await expect.poll(() => address(page)).toBe('/homes/page/2/?browse.terms.region=north&browse.field.price.min=500000&browse.sort=field.price%3Aasc');
+      await expect
+        .poll(() => address(page))
+        .toBe('/homes/page/2/?browse.terms.region=north&browse.field.price.min=500000&browse.sort=field.price%3Aasc');
       await page.getByRole('button', { name: 'Clear all' }).click();
       await expect.poll(() => titles(page)).toEqual(['Orchard Farm', 'Dune House', 'Harbour Loft']);
       await expect.poll(() => address(page)).toBe('/homes/page/2/');

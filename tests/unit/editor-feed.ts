@@ -13,7 +13,10 @@ export function editorView(): ((channel: string, payload: unknown) => unknown) &
     const change = structuredClone(payload) as ProjectChange;
     changes.push(change);
     const snapshot = reader.read(change);
-    if (!snapshot) throw new Error(`The editor could not read the project:changed sent at revision ${change.revision}: it does not fit the copy it holds.`);
+    if (!snapshot)
+      throw new Error(
+        `The editor could not read the project:changed sent at revision ${change.revision}: it does not fit the copy it holds.`
+      );
     return snapshot;
   };
   return Object.assign(view, { changes, reader });

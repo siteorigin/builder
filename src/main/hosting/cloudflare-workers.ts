@@ -39,7 +39,15 @@ import { posix } from 'node:path';
 import { parse as parseModule } from 'acorn';
 import { HOSTING_CANCELLED, WORKER_NAME_RE, workerName, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest } from './provider';
+import {
+  HostingError,
+  type AdapterLiveDeployment,
+  type DeployFile,
+  type DeployOutcome,
+  type EnvTarget,
+  type ServerBuildArtifact,
+  type ServerDeployRequest
+} from './provider';
 import { byLength, firstServing, hostName, type HttpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import { cloudflareWorkerDomains, type WorkerDomain } from './cloudflare-worker-domains';
@@ -87,7 +95,18 @@ const SUBSUMED_FLAGS = new Set(['nodejs_als', 'no_nodejs_compat']);
  * it. Nor are the stubs refused that the site's own code may well import for a part Workers do run (`tty`,
  * `readline`, `http2`, `domain`, `dgram`).
  */
-export const UNAVAILABLE_NODE_MODULES: ReadonlySet<string> = new Set(['child_process', 'cluster', 'inspector', 'repl', 'sqlite', 'trace_events', 'v8', 'vm', 'wasi', 'worker_threads']);
+export const UNAVAILABLE_NODE_MODULES: ReadonlySet<string> = new Set([
+  'child_process',
+  'cluster',
+  'inspector',
+  'repl',
+  'sqlite',
+  'trace_events',
+  'v8',
+  'vm',
+  'wasi',
+  'worker_threads'
+]);
 
 /** Each kind of module a Worker is sent, by extension, as wrangler's default rules type them; anything else stays home. */
 const MODULE_TYPES: Record<string, string> = {
@@ -112,7 +131,8 @@ const MISSING_MODULE = 10021;
 const UNDEPLOYED_CODES = new Set([10214, 10215]);
 
 const MAY_BE_LIVE = 'Publishing stopped after Cloudflare was sent the new version of the Worker, so it may be live.';
-const NO_SUBDOMAIN = 'This Cloudflare account has no workers.dev subdomain yet, so a Worker in it has no address. Open Workers & Pages in the Cloudflare dashboard to choose one, then publish again.';
+const NO_SUBDOMAIN =
+  'This Cloudflare account has no workers.dev subdomain yet, so a Worker in it has no address. Open Workers & Pages in the Cloudflare dashboard to choose one, then publish again.';
 
 /** The placeholder a new Worker runs until a site is first published to it: it says so, and keeps nothing. */
 const PLACEHOLDER = 'placeholder.js';
@@ -250,11 +270,23 @@ export function importGraph(modules: readonly { path: string; text: string }[]):
         if (Array.isArray(node)) stack.push(...node);
         continue;
       }
-      if ((node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && isObject(node.source)) add(node.source.value);
+      if (
+        (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') &&
+        isObject(node.source)
+      )
+        add(node.source.value);
       if (node.type === 'ImportExpression' && isObject(node.source)) {
         const s = node.source;
         if (s.type === 'Literal') add(s.value);
-        else if (s.type === 'TemplateLiteral' && Array.isArray(s.expressions) && !s.expressions.length && Array.isArray(s.quasis) && isObject(s.quasis[0]) && isObject(s.quasis[0].value)) add(s.quasis[0].value.cooked);
+        else if (
+          s.type === 'TemplateLiteral' &&
+          Array.isArray(s.expressions) &&
+          !s.expressions.length &&
+          Array.isArray(s.quasis) &&
+          isObject(s.quasis[0]) &&
+          isObject(s.quasis[0].value)
+        )
+          add(s.quasis[0].value.cooked);
       }
       for (const [k, v] of Object.entries(node)) if (k !== 'loc' && v && typeof v === 'object') stack.push(v);
     }
@@ -337,7 +369,8 @@ export function unavailableModule(graph: ImportGraph, own: (path: string, specif
   for (const [importer, specs] of [...graph.external].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     for (const spec of specs) {
       const name = spec.replace(/^node:/, '').split('/')[0];
-      if (UNAVAILABLE_NODE_MODULES.has(name) && (spec.startsWith('node:') || !spec.includes(':')) && own(importer, spec)) return unavailableMessage(graph, spec, importer);
+      if (UNAVAILABLE_NODE_MODULES.has(name) && (spec.startsWith('node:') || !spec.includes(':')) && own(importer, spec))
+        return unavailableMessage(graph, spec, importer);
     }
   }
   return null;
@@ -375,7 +408,8 @@ function deploymentsOf(result: unknown): { id: string; at: number; versions: { i
       const id = versionIdOf(v.version_id);
       return id && typeof v.percentage === 'number' ? [{ id, percentage: v.percentage }] : [];
     });
-    const id = typeof d.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(d.id) ? d.id : (versions.find((v) => v.percentage === 100)?.id ?? null);
+    const id =
+      typeof d.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(d.id) ? d.id : (versions.find((v) => v.percentage === 100)?.id ?? null);
     return id && Number.isFinite(at) ? { id, at, versions } : null;
   });
   if (read.some((d) => !d)) return null;
@@ -383,18 +417,25 @@ function deploymentsOf(result: unknown): { id: string; at: number; versions: { i
 }
 
 /** The deployment taking the Worker's traffic now: the newest Cloudflare lists, with each version's share. */
-function latestDeployment(result: unknown): { id: string | null; createdOn: string | null; versions: { id: string; percentage: number }[] } | null {
+function latestDeployment(
+  result: unknown
+): { id: string | null; createdOn: string | null; versions: { id: string; percentage: number }[] } | null {
   const list = Array.isArray(result) ? result : isObject(result) && Array.isArray(result.deployments) ? result.deployments : null;
   if (!list) return null;
   const deployments = list.filter(isObject);
   if (!deployments.length) return null;
-  const when = (d: Record<string, unknown>) => (typeof d.created_on === 'string' && Number.isFinite(Date.parse(d.created_on)) ? Date.parse(d.created_on) : -Infinity);
+  const when = (d: Record<string, unknown>) =>
+    typeof d.created_on === 'string' && Number.isFinite(Date.parse(d.created_on)) ? Date.parse(d.created_on) : -Infinity;
   const latest = deployments.reduce((a, b) => (when(b) > when(a) ? b : a));
   const versions = (Array.isArray(latest.versions) ? latest.versions : []).filter(isObject).flatMap((v) => {
     const id = versionIdOf(v.version_id);
     return id && typeof v.percentage === 'number' ? [{ id, percentage: v.percentage }] : [];
   });
-  return { id: typeof latest.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(latest.id) ? latest.id : null, createdOn: when(latest) > -Infinity ? new Date(when(latest)).toISOString() : null, versions };
+  return {
+    id: typeof latest.id === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(latest.id) ? latest.id : null,
+    createdOn: when(latest) > -Infinity ? new Date(when(latest)).toISOString() : null,
+    versions
+  };
 }
 
 const jwtOk = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 8192 && !/\s/.test(v);
@@ -426,20 +467,27 @@ async function settingsOf(artifact: ServerBuildArtifact, today: number): Promise
       throw new DeployListError('The Worker’s settings in the build (wrangler.json) could not be read, so nothing was published.');
     }
   }
-  const date = typeof config.compatibility_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(config.compatibility_date) ? config.compatibility_date : null;
+  const date =
+    typeof config.compatibility_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(config.compatibility_date)
+      ? config.compatibility_date
+      : null;
   // A date Cloudflare has not reached yet is refused: a build from a computer whose clock runs ahead gets the default.
   const at = date ? Date.parse(`${date}T00:00:00Z`) : NaN;
   const compatibilityDate = date && Number.isFinite(at) && at <= today ? date : DEFAULT_COMPATIBILITY_DATE;
-  const given = Array.isArray(config.compatibility_flags) ? config.compatibility_flags.filter((f): f is string => typeof f === 'string' && /^[a-z0-9_]{1,64}$/.test(f)) : [];
+  const given = Array.isArray(config.compatibility_flags)
+    ? config.compatibility_flags.filter((f): f is string => typeof f === 'string' && /^[a-z0-9_]{1,64}$/.test(f))
+    : [];
   const flags = [...new Set([...given.filter((f) => !SUBSUMED_FLAGS.has(f)), WORKER_FLAG])];
   const assets = isObject(config.assets) ? config.assets : {};
   const binding = typeof assets.binding === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(assets.binding) ? assets.binding : 'ASSETS';
   const assetConfig: Record<string, unknown> = {};
   if (typeof assets.html_handling === 'string' && HTML_HANDLING.has(assets.html_handling)) assetConfig.html_handling = assets.html_handling;
-  if (typeof assets.not_found_handling === 'string' && NOT_FOUND_HANDLING.has(assets.not_found_handling)) assetConfig.not_found_handling = assets.not_found_handling;
+  if (typeof assets.not_found_handling === 'string' && NOT_FOUND_HANDLING.has(assets.not_found_handling))
+    assetConfig.not_found_handling = assets.not_found_handling;
   const first = assets.run_worker_first;
   if (typeof first === 'boolean') assetConfig.run_worker_first = first;
-  else if (Array.isArray(first) && first.length <= 100 && first.every((r) => typeof r === 'string' && r.length > 0 && r.length <= 1000)) assetConfig.run_worker_first = first;
+  else if (Array.isArray(first) && first.length <= 100 && first.every((r) => typeof r === 'string' && r.length > 0 && r.length <= 1000))
+    assetConfig.run_worker_first = first;
   return { compatibilityDate, flags, binding, assetConfig };
 }
 
@@ -451,7 +499,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     if (!WORKER_NAME_RE.test(name)) throw new HostingError('not-found', 'That is not a Cloudflare Worker.');
     return `${accountPath(accountId)}/workers/scripts/${name}`;
   };
-  const goneMessage = (name: string) => `Cloudflare has no Worker named ${name} in this account. It may have been deleted: choose or create another, then publish again.`;
+  const goneMessage = (name: string) =>
+    `Cloudflare has no Worker named ${name} in this account. It may have been deleted: choose or create another, then publish again.`;
   const domains = cloudflareWorkerDomains(
     api,
     probe,
@@ -463,7 +512,12 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
   );
 
   /** Each account's Workers, where `asked`, or null where the token may not use them (or was not asked). */
-  async function scriptsByAccount(token: string, list: readonly HostingAccount[], asked: readonly boolean[], signal: AbortSignal | undefined): Promise<(WorkerScript[] | null)[]> {
+  async function scriptsByAccount(
+    token: string,
+    list: readonly HostingAccount[],
+    asked: readonly boolean[],
+    signal: AbortSignal | undefined
+  ): Promise<(WorkerScript[] | null)[]> {
     const out: (WorkerScript[] | null)[] = new Array(list.length).fill(null);
     const todo = list.map((_, i) => i).filter((i) => asked[i]);
     let next = 0;
@@ -485,7 +539,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       }
     };
     await Promise.all(Array.from({ length: Math.min(4, todo.length) }, worker));
-    if (failure !== null) throw hostingErrorOf(failure, 'read Cloudflare Workers', 'Cloudflare could not find the token’s accounts. Try again.', NEEDS_WORKERS);
+    if (failure !== null)
+      throw hostingErrorOf(failure, 'read Cloudflare Workers', 'Cloudflare could not find the token’s accounts. Try again.', NEEDS_WORKERS);
     return out;
   }
 
@@ -519,7 +574,11 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       throw hostingErrorOf(e, 'create Cloudflare Workers', accountGone, NEEDS_WORKERS);
     }
     if (!Array.isArray(listed)) throw new HostingError('failed', 'Cloudflare’s list of Workers could not be read. Try again.');
-    if (listed.some((s) => isObject(s) && s.id === name)) throw new HostingError('invalid', `This Cloudflare account already has a Worker named ${name}. Choose it from the list, or give the new Worker another name.`);
+    if (listed.some((s) => isObject(s) && s.id === name))
+      throw new HostingError(
+        'invalid',
+        `This Cloudflare account already has a Worker named ${name}. Choose it from the list, or give the new Worker another name.`
+      );
     const form = new FormData();
     form.set('metadata', JSON.stringify({ main_module: PLACEHOLDER, compatibility_date: DEFAULT_COMPATIBILITY_DATE, bindings: [] }));
     form.set(PLACEHOLDER, new Blob([PLACEHOLDER_CODE], { type: ESM }), PLACEHOLDER);
@@ -528,7 +587,10 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       await call<unknown>(`${base}/${name}`, { auth: token, method: 'PUT', body: form, signal, timeoutMs: UPLOAD_MS });
     } catch (e) {
       if (e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status >= 500))
-        throw new HostingError('failed', `Cloudflare did not answer whether it made the Worker ${name}. Refresh the list of Workers before making it again.`);
+        throw new HostingError(
+          'failed',
+          `Cloudflare did not answer whether it made the Worker ${name}. Refresh the list of Workers before making it again.`
+        );
       throw hostingErrorOf(e, 'create Cloudflare Workers', accountGone, NEEDS_WORKERS);
     }
     return siteOf(accountId, { name });
@@ -539,7 +601,12 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
    * Cloudflare's dashboard makes a deployment of its own, so it never reads as the last publish. Its address is the
    * Worker's workers.dev one while that is turned on.
    */
-  async function liveDeployment(token: string, accountId: string, name: string, signal?: AbortSignal): Promise<AdapterLiveDeployment | null> {
+  async function liveDeployment(
+    token: string,
+    accountId: string,
+    name: string,
+    signal?: AbortSignal
+  ): Promise<AdapterLiveDeployment | null> {
     const path = scriptPath(accountId, name);
     let latest: ReturnType<typeof latestDeployment>;
     let listed: unknown;
@@ -579,8 +646,13 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
 
   async function deployServer(token: string, request: ServerDeployRequest): Promise<DeployOutcome> {
     const { signal, artifact } = request;
-    if (request.kind !== 'worker') throw new HostingError('unsupported-target', 'A site with a server goes to a Cloudflare Worker, not a Pages project.');
-    if (artifact.provider !== 'cloudflare') throw new HostingError('unsupported-target', 'The site with a server was built for another host, so it was not published to Cloudflare.');
+    if (request.kind !== 'worker')
+      throw new HostingError('unsupported-target', 'A site with a server goes to a Cloudflare Worker, not a Pages project.');
+    if (artifact.provider !== 'cloudflare')
+      throw new HostingError(
+        'unsupported-target',
+        'The site with a server was built for another host, so it was not published to Cloudflare.'
+      );
     const name = request.siteId;
     const path = scriptPath(request.accountId, name);
     const total = artifact.assets.files.length;
@@ -594,7 +666,10 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     };
     const doing = 'publish to Cloudflare Workers';
     // Before the new version is sent, nothing can be live: every failure is definite, a cancellation `cancelled`.
-    const before = (e: unknown, what = doing): HostingError => (signal.aborted || e instanceof Stopped ? new HostingError('cancelled', HOSTING_CANCELLED) : hostingErrorOf(e, what, goneMessage(name), NEEDS_WORKERS));
+    const before = (e: unknown, what = doing): HostingError =>
+      signal.aborted || e instanceof Stopped
+        ? new HostingError('cancelled', HOSTING_CANCELLED)
+        : hostingErrorOf(e, what, goneMessage(name), NEEDS_WORKERS);
 
     // 1. The build, read and checked here first: its settings, its assets by key, its modules.
     let settings: WorkerSettings;
@@ -617,16 +692,29 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
           skipped++;
           continue;
         }
-        if (NEVER_SERVED.has(file.path) || posix.basename(file.path) === '.assetsignore' || SKIPPED_RE.test(file.path) || ignored(file.path)) {
+        if (
+          NEVER_SERVED.has(file.path) ||
+          posix.basename(file.path) === '.assetsignore' ||
+          SKIPPED_RE.test(file.path) ||
+          ignored(file.path)
+        ) {
           skipped++;
           continue;
         }
-        if (file.size > CLOUDFLARE_MAX_ASSET) throw new HostingError('failed', `${file.path} is larger than ${CLOUDFLARE_MAX_ASSET / 1024 / 1024} MB, the most Cloudflare serves in one file. Make it smaller, then publish again.`);
+        if (file.size > CLOUDFLARE_MAX_ASSET)
+          throw new HostingError(
+            'failed',
+            `${file.path} is larger than ${CLOUDFLARE_MAX_ASSET / 1024 / 1024} MB, the most Cloudflare serves in one file. Make it smaller, then publish again.`
+          );
         const key = assetKey(await bytesOf(file), file.path);
         // Two different files can come to the same key (`abc` and an empty `x.YWJj`): Cloudflare would serve one for both.
         const ext = extensionOf(file.path);
         const was = owner.get(key);
-        if (was && (was.sha256 !== file.sha256 || was.ext !== ext)) throw new HostingError('failed', `${file.path} cannot be told apart from another file of the website by Cloudflare. Rename it, then publish again.`);
+        if (was && (was.sha256 !== file.sha256 || was.ext !== ext))
+          throw new HostingError(
+            'failed',
+            `${file.path} cannot be told apart from another file of the website by Cloudflare. Rename it, then publish again.`
+          );
         owner.set(key, { sha256: file.sha256, ext });
         assets.push({ file, key });
       }
@@ -637,7 +725,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         modules.push({ path: file.path, type, bytes: await bytesOf(file) });
       }
       const main = artifact.server.entries[0];
-      if (!modules.some((m) => m.path === main && m.type === ESM)) throw new HostingError('failed', `The Worker’s entry, ${main}, is not a JavaScript module, so nothing was published.`);
+      if (!modules.some((m) => m.path === main && m.type === ESM))
+        throw new HostingError('failed', `The Worker’s entry, ${main}, is not a JavaScript module, so nothing was published.`);
       graph = importGraph(modules.filter((m) => m.type === ESM).map((m) => ({ path: m.path, text: m.bytes.toString('utf8') })));
       // Each module's source map, to tell the site's own code from a library's (never uploaded).
       for (const m of modules) {
@@ -655,8 +744,16 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     // before the static assets, or nothing goes up: the assets would be sent to anyone.
     if (request.passwordGate) {
       const entry = modules.find((m) => m.path === artifact.server.entries[0]);
-      if (!entry || !isWorkerGate(entry.bytes.toString('utf8')) || !modules.some((m) => m.path === WORKER_SITE_MODULE && m.type === ESM) || settings.assetConfig.run_worker_first !== true)
-        throw new HostingError('failed', 'Password protected is on, but the website’s Worker was built without its password check in front of its files, so nothing was published. Publish again.');
+      if (
+        !entry ||
+        !isWorkerGate(entry.bytes.toString('utf8')) ||
+        !modules.some((m) => m.path === WORKER_SITE_MODULE && m.type === ESM) ||
+        settings.assetConfig.run_worker_first !== true
+      )
+        throw new HostingError(
+          'failed',
+          'Password protected is on, but the website’s Worker was built without its password check in front of its files, so nothing was published. Publish again.'
+        );
     }
 
     // 2. The address it will be served at: the account's workers.dev subdomain, and whether the Worker's route is on.
@@ -667,7 +764,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       try {
         sub = (await retried<unknown>(`${accountPath(request.accountId)}/workers/subdomain`, { auth: token, signal })).result;
       } catch (e) {
-        if (e instanceof CloudflareRefused && (e.status === 404 || e.codes.includes(SCRIPT_MISSING)) && !signal.aborted) throw new HostingError('failed', NO_SUBDOMAIN);
+        if (e instanceof CloudflareRefused && (e.status === 404 || e.codes.includes(SCRIPT_MISSING)) && !signal.aborted)
+          throw new HostingError('failed', NO_SUBDOMAIN);
         throw e;
       }
       const label = isObject(sub) ? sub.subdomain : null;
@@ -692,13 +790,18 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     try {
       const manifest: Record<string, { hash: string; size: number }> = {};
       for (const a of assets) manifest[`/${a.file.path}`] = { hash: a.key, size: a.file.size };
-      const session = (await retried<unknown>(`${path}/assets-upload-session`, { auth: token, method: 'POST', json: { manifest }, signal })).result;
-      if (!isObject(session) || !jwtOk(session.jwt)) throw new HostingError('failed', 'Cloudflare did not start the upload, so nothing was uploaded. Try again.');
+      const session = (await retried<unknown>(`${path}/assets-upload-session`, { auth: token, method: 'POST', json: { manifest }, signal }))
+        .result;
+      if (!isObject(session) || !jwtOk(session.jwt))
+        throw new HostingError('failed', 'Cloudflare did not start the upload, so nothing was uploaded. Try again.');
       jwts.push(session.jwt);
       const known = new Map(assets.map((a) => [a.key, a.file] as const));
       const buckets = session.buckets ?? [];
       if (!Array.isArray(buckets) || !buckets.every((b) => Array.isArray(b) && b.every((k) => typeof k === 'string' && known.has(k))))
-        throw new HostingError('failed', 'Cloudflare’s reply about the files it has could not be read, so nothing was uploaded. Try again.');
+        throw new HostingError(
+          'failed',
+          'Cloudflare’s reply about the files it has could not be read, so nothing was uploaded. Try again.'
+        );
       const missing = new Set((buckets as string[][]).flat());
       // Every path counts once Cloudflare has its key.
       const paths = new Map<string, number>();
@@ -716,13 +819,24 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
           if (signal.aborted) throw new Stopped();
           const file = known.get(key)!;
           const data = await bytesOf(file);
-          if (assetKey(data, file.path) !== key) throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
+          if (assetKey(data, file.path) !== key)
+            throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
           const value = data.toString('base64');
           size += value.length;
           form.set(key, new Blob([value], { type: assetType(file.path) }), key);
         }
         if (signal.aborted) throw new Stopped();
-        const answer = (await retried<unknown>(`${accountPath(request.accountId)}/workers/assets/upload?base64=true`, { auth: session.jwt, secrets: [token, ...jwts], method: 'POST', body: form, signal, timeoutMs: uploadMs(size), retryTimeout: false })).result;
+        const answer = (
+          await retried<unknown>(`${accountPath(request.accountId)}/workers/assets/upload?base64=true`, {
+            auth: session.jwt,
+            secrets: [token, ...jwts],
+            method: 'POST',
+            body: form,
+            signal,
+            timeoutMs: uploadMs(size),
+            retryTimeout: false
+          })
+        ).result;
         for (const key of keys) sent.add(key);
         if (isObject(answer) && jwtOk(answer.jwt)) {
           completion = answer.jwt;
@@ -731,7 +845,11 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         done += keys.reduce((n, k) => n + (paths.get(k) ?? 0), 0);
         progress(done);
       }
-      if (!completion) throw new HostingError('failed', 'Cloudflare did not confirm it has every file of the website, so nothing was published. Try again.');
+      if (!completion)
+        throw new HostingError(
+          'failed',
+          'Cloudflare did not confirm it has every file of the website, so nothing was published. Try again.'
+        );
     } catch (e) {
       throw uploading(e);
     }
@@ -758,7 +876,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     let version: string | null;
     try {
       // Sent once: a new version is no file Cloudflare can be sent twice without a second going live.
-      const result = (await call<unknown>(path, { auth: token, secrets: jwts, method: 'PUT', body: form, signal, timeoutMs: UPLOAD_MS })).result;
+      const result = (await call<unknown>(path, { auth: token, secrets: jwts, method: 'PUT', body: form, signal, timeoutMs: UPLOAD_MS }))
+        .result;
       version = isObject(result) ? versionIdOf(result.deployment_id) : null;
     } catch (e) {
       // Cloudflare's own refusal (a 4xx with its error codes) made nothing. No answer, a 5xx, a timeout (408) or a bare
@@ -766,7 +885,11 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       if (e instanceof CloudflareRefused && e.status >= 400 && e.status < 500 && e.status !== 408 && e.codes.length && !signal.aborted) {
         // Cloudflare's words about starting the code are not repeated: they can hold what the code read from its secrets.
         if (e.codes.includes(MISSING_MODULE))
-          throw new HostingError('failed', missingModuleMessage(graph, e.said) ?? 'Cloudflare could not start the site’s server code, so the new version was not published. Check that the site runs in the preview, then publish again.');
+          throw new HostingError(
+            'failed',
+            missingModuleMessage(graph, e.said) ??
+              'Cloudflare could not start the site’s server code, so the new version was not published. Check that the site runs in the preview, then publish again.'
+          );
         throw uploading(e, doing);
       }
       throw new HostingError('outcome-unknown', MAY_BE_LIVE);
@@ -785,10 +908,18 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         // Read again as it is changed: its preview setting is the author's, as it is now, not as it was at the start.
         const now = (await retried<unknown>(`${path}/subdomain`, { auth: token })).result;
         if (isObject(now) && now.enabled === true) return url;
-        await retried<unknown>(`${path}/subdomain`, { auth: token, method: 'POST', json: { enabled: true, previews_enabled: isObject(now) ? now.previews_enabled === true : route.previews } });
+        await retried<unknown>(`${path}/subdomain`, {
+          auth: token,
+          method: 'POST',
+          json: { enabled: true, previews_enabled: isObject(now) ? now.previews_enabled === true : route.previews }
+        });
       } catch {
         // Said as a failure, whose words the author is shown: the version is live, so it is no unknown upload.
-        throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address, so the site has no address there yet. Turn on workers.dev in the Worker’s settings at Cloudflare, then publish again.', { live: true });
+        throw new HostingError(
+          'failed',
+          'The new version is live on Cloudflare, but Cloudflare did not turn on its workers.dev address, so the site has no address there yet. Turn on workers.dev in the Worker’s settings at Cloudflare, then publish again.',
+          { live: true }
+        );
       }
       return url;
     };
@@ -825,7 +956,11 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       if (on) return url;
       const preferred = siteUrl(own?.[0]?.hostname);
       if (preferred) return preferred;
-      throw new HostingError('failed', 'The new version is live on Cloudflare, but Cloudflare could not list the Worker’s domains, so its workers.dev address was left off and the site’s address is not known. Check the Worker’s domains at Cloudflare.', { live: true });
+      throw new HostingError(
+        'failed',
+        'The new version is live on Cloudflare, but Cloudflare could not list the Worker’s domains, so its workers.dev address was left off and the site’s address is not known. Check the Worker’s domains at Cloudflare.',
+        { live: true }
+      );
     };
 
     // 5. Followed until the new version takes all the Worker's traffic.
@@ -835,14 +970,20 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     let confirmed: string | null = null;
     while (confirmed === null) {
       const left = deadline - now();
-      if (left <= 0) throw new HostingError('outcome-unknown', 'Cloudflare took too long to say whether the new version is live. Check the Worker at Cloudflare before publishing again.');
+      if (left <= 0)
+        throw new HostingError(
+          'outcome-unknown',
+          'Cloudflare took too long to say whether the new version is live. Check the Worker at Cloudflare before publishing again.'
+        );
       try {
         if (wait) await sleep(Math.min(wait, left), signal);
         wait = POLL_MS;
         // Asked again only with time left to answer; out of time, the loop says so.
         const remaining = deadline - now();
         if (remaining <= 0) continue;
-        const latest = latestDeployment((await call<unknown>(`${path}/deployments`, { auth: token, signal, timeoutMs: Math.min(REQUEST_MS, remaining) })).result);
+        const latest = latestDeployment(
+          (await call<unknown>(`${path}/deployments`, { auth: token, signal, timeoutMs: Math.min(REQUEST_MS, remaining) })).result
+        );
         if (latest?.versions.some((v) => v.id === version && v.percentage === 100)) confirmed = latest.id ?? version;
       } catch (e) {
         // A busy moment or a dropped connection is waited out (as long as Cloudflare asks, within the time left);
@@ -864,24 +1005,65 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     // What may have come of a write that got no definite answer.
     const unsure = removing ? 'the Worker may or may not still have it' : 'the Worker may or may not have the new value';
     const doing = removing ? 'remove' : 'set';
-    if (e instanceof Stopped) return setting ? new HostingError('outcome-unknown', `${removing ? 'Removing' : 'Setting'} ${name} was called off, so ${unsure}.`) : new HostingError('cancelled', 'Canceled.');
+    if (e instanceof Stopped)
+      return setting
+        ? new HostingError('outcome-unknown', `${removing ? 'Removing' : 'Setting'} ${name} was called off, so ${unsure}.`)
+        : new HostingError('cancelled', 'Canceled.');
     if (e instanceof CloudflareUnreachable)
-      return setting ? new HostingError('outcome-unknown', `Cloudflare stopped answering while ${name} was ${removing ? 'removed' : 'set'}, so ${unsure}.`) : new HostingError('failed', 'Cloudflare could not be reached. Check the internet connection, then try again.');
-    if (!(e instanceof CloudflareRefused)) return new HostingError('failed', setting ? `${name} could not be ${removing ? 'removed from' : 'set on'} the Worker. Try again.` : 'The Worker’s secrets could not be read. Try again.');
+      return setting
+        ? new HostingError(
+            'outcome-unknown',
+            `Cloudflare stopped answering while ${name} was ${removing ? 'removed' : 'set'}, so ${unsure}.`
+          )
+        : new HostingError('failed', 'Cloudflare could not be reached. Check the internet connection, then try again.');
+    if (!(e instanceof CloudflareRefused))
+      return new HostingError(
+        'failed',
+        setting
+          ? `${name} could not be ${removing ? 'removed from' : 'set on'} the Worker. Try again.`
+          : 'The Worker’s secrets could not be read. Try again.'
+      );
     if (tokenRefused(e)) return tokenRefusedError();
     // A timeout, or a refusal with none of Cloudflare's codes (something between), may have come after the change landed.
-    if (setting && (e.status === 408 || !e.codes.length)) return new HostingError('outcome-unknown', `Cloudflare could not say whether it ${removing ? 'removed' : 'set'} ${name}, so ${unsure}.`);
+    if (setting && (e.status === 408 || !e.codes.length))
+      return new HostingError(
+        'outcome-unknown',
+        `Cloudflare could not say whether it ${removing ? 'removed' : 'set'} ${name}, so ${unsure}.`
+      );
     if (e.codes.some((c) => UNDEPLOYED_CODES.has(c)))
-      return new HostingError('failed', `Cloudflare could not ${doing} ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then ${doing} the variable.`, { remedy: setting });
+      return new HostingError(
+        'failed',
+        `Cloudflare could not ${doing} ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then ${doing} the variable.`,
+        { remedy: setting }
+      );
     if (e.status === 404 || e.codes.includes(SCRIPT_MISSING)) return new HostingError('not-found', goneMessage(target.siteId));
-    if (e.status === 403) return permissionError('workers', NEEDS_WORKERS.text(setting ? (removing ? 'remove the Worker’s secrets' : 'set the Worker’s secrets') : 'read the Worker’s secrets'));
-    if (e.status === 429) return new HostingError('failed', 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.');
-    if (e.status >= 500) return setting ? new HostingError('outcome-unknown', `Cloudflare could not say whether it ${removing ? 'removed' : 'set'} ${name}, so ${unsure}.`) : new HostingError('failed', `Cloudflare could not list the Worker’s secrets just now (it answered ${e.status}). Try again in a few minutes.`);
-    return new HostingError('failed', setting ? (removing ? `Cloudflare refused to remove ${name} from the Worker.` : `Cloudflare refused to set ${name} on the Worker.`) : 'Cloudflare refused to list the Worker’s secrets.');
+    if (e.status === 403)
+      return permissionError(
+        'workers',
+        NEEDS_WORKERS.text(setting ? (removing ? 'remove the Worker’s secrets' : 'set the Worker’s secrets') : 'read the Worker’s secrets')
+      );
+    if (e.status === 429)
+      return new HostingError('failed', 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.');
+    if (e.status >= 500)
+      return setting
+        ? new HostingError('outcome-unknown', `Cloudflare could not say whether it ${removing ? 'removed' : 'set'} ${name}, so ${unsure}.`)
+        : new HostingError(
+            'failed',
+            `Cloudflare could not list the Worker’s secrets just now (it answered ${e.status}). Try again in a few minutes.`
+          );
+    return new HostingError(
+      'failed',
+      setting
+        ? removing
+          ? `Cloudflare refused to remove ${name} from the Worker.`
+          : `Cloudflare refused to set ${name} on the Worker.`
+        : 'Cloudflare refused to list the Worker’s secrets.'
+    );
   }
 
   const envPath = (target: EnvTarget) => {
-    if (target.kind !== 'worker') throw new HostingError('unsupported-target', 'Variables are set on a Cloudflare Worker, for a site with a server.');
+    if (target.kind !== 'worker')
+      throw new HostingError('unsupported-target', 'Variables are set on a Cloudflare Worker, for a site with a server.');
     return `${scriptPath(target.accountId, target.siteId)}/secrets`;
   };
 
@@ -897,12 +1079,25 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     return names.filter((n) => have.has(n));
   }
 
-  async function setEnv(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void> {
+  async function setEnv(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    value: string,
+    signal?: AbortSignal,
+    owned?: readonly string[]
+  ): Promise<{ redeployed: string } | void> {
     const path = envPath(target);
     return redeploying(token, target, signal, owned, async () => {
       try {
         // Sent once: Cloudflare deploys the live version again with each secret it sets.
-        await call<unknown>(path, { auth: token, method: 'PUT', json: { name, text: value, type: 'secret_text' }, secrets: [value], signal });
+        await call<unknown>(path, {
+          auth: token,
+          method: 'PUT',
+          json: { name, text: value, type: 'secret_text' },
+          secrets: [value],
+          signal
+        });
       } catch (e) {
         throw secretError(e, name, target);
       }
@@ -913,7 +1108,13 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
    * Remove secret `name` from the Worker (#3202): Cloudflare deploys the live version again without it, as it does to
    * set one. One the Worker does not have is removed already.
    */
-  async function removeEnv(token: string, target: EnvTarget, name: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void> {
+  async function removeEnv(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    owned?: readonly string[]
+  ): Promise<{ redeployed: string } | void> {
     const path = envPath(target);
     if (typeof name !== 'string' || !name) throw new HostingError('invalid', 'A variable needs a name.');
     return redeploying(token, target, signal, owned, async () => {
@@ -923,7 +1124,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         return true;
       } catch (e) {
         // A 404 that is not of the Worker itself: the secret is gone already, when the Worker's own list says so.
-        if (!(e instanceof CloudflareRefused && e.status === 404 && !e.codes.includes(SCRIPT_MISSING))) throw secretError(e, name, target, true);
+        if (!(e instanceof CloudflareRefused && e.status === 404 && !e.codes.includes(SCRIPT_MISSING)))
+          throw secretError(e, name, target, true);
       }
       let listed: unknown;
       try {
@@ -932,8 +1134,10 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
         throw secretError(e, null, target);
       }
       // Only a list whose every entry is named says the secret is gone.
-      if (!Array.isArray(listed) || !listed.every((s) => isObject(s) && typeof s.name === 'string')) throw new HostingError('failed', 'Cloudflare’s list of the Worker’s secrets could not be read. Try again.');
-      if (listed.some((s) => isObject(s) && s.name === name)) throw new HostingError('failed', `Cloudflare did not remove ${name} from the Worker. Try again.`);
+      if (!Array.isArray(listed) || !listed.every((s) => isObject(s) && typeof s.name === 'string'))
+        throw new HostingError('failed', 'Cloudflare’s list of the Worker’s secrets could not be read. Try again.');
+      if (listed.some((s) => isObject(s) && s.name === name))
+        throw new HostingError('failed', `Cloudflare did not remove ${name} from the Worker. Try again.`);
       // Nothing was deployed for it.
       return false;
     });
@@ -944,8 +1148,15 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
    * deployment that made (#2868): the project's own only when the Worker served the project's own (`owned`) just
    * before, and it is the one deployment made since. `send` says false when it changed nothing.
    */
-  async function redeploying(token: string, target: EnvTarget, signal: AbortSignal | undefined, owned: readonly string[] | undefined, send: () => Promise<boolean | void>): Promise<{ redeployed: string } | void> {
-    const deployments = async () => deploymentsOf((await retried<unknown>(`${scriptPath(target.accountId, target.siteId)}/deployments`, { auth: token, signal })).result);
+  async function redeploying(
+    token: string,
+    target: EnvTarget,
+    signal: AbortSignal | undefined,
+    owned: readonly string[] | undefined,
+    send: () => Promise<boolean | void>
+  ): Promise<{ redeployed: string } | void> {
+    const deployments = async () =>
+      deploymentsOf((await retried<unknown>(`${scriptPath(target.accountId, target.siteId)}/deployments`, { auth: token, signal })).result);
     // What the Worker served just before, when the project counts some deployment there as its own (#2868).
     const before = owned?.length ? await deployments().catch(() => null) : null;
     if ((await send()) === false) return;
@@ -961,7 +1172,6 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     return { redeployed: made.id };
   }
 
-
   /**
    * Where a Worker is served: a custom domain of it that answers over HTTPS (Cloudflare lists one as soon as it is added,
    * while its certificate is still being issued, and says nothing of that), else its workers.dev address while that route
@@ -974,10 +1184,17 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     const path = scriptPath(target.accountId, name);
     const unreadable = 'Cloudflare’s reply about the Worker’s address could not be read. Try again.';
     try {
-      const domains = (await retried<unknown>(`${accountPath(target.accountId)}/workers/domains?service=${name}`, { auth: token, signal })).result;
+      const domains = (await retried<unknown>(`${accountPath(target.accountId)}/workers/domains?service=${name}`, { auth: token, signal }))
+        .result;
       if (!Array.isArray(domains)) throw new HostingError('failed', unreadable);
       const own = domains.flatMap((d) => {
-        if (!isObject(d) || d.service !== name || d.enabled === false || (typeof d.environment === 'string' && d.environment !== 'production')) return [];
+        if (
+          !isObject(d) ||
+          d.service !== name ||
+          d.enabled === false ||
+          (typeof d.environment === 'string' && d.environment !== 'production')
+        )
+          return [];
         const host = hostName(d.hostname);
         return host && !host.endsWith('.workers.dev') ? [host] : [];
       });
@@ -1009,9 +1226,31 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     try {
       await call<unknown>(`${scriptPath(target.accountId, target.siteId)}/subdomain`, { auth: token, signal });
     } catch (e) {
-      throw targetCheckError(e, NEEDS_WORKERS, 'publish to this Worker', goneMessage(target.siteId), (r) => r.status === 404 || r.codes.includes(SCRIPT_MISSING));
+      throw targetCheckError(
+        e,
+        NEEDS_WORKERS,
+        'publish to this Worker',
+        goneMessage(target.siteId),
+        (r) => r.status === 404 || r.codes.includes(SCRIPT_MISSING)
+      );
     }
   }
 
-  return { scriptsByAccount, siteOf, createWorker, accountSubdomain, liveDeployment, deployServer, productionAddress, listEnv, setEnv, removeEnv, checkWorker, addDomain: domains.addDomain, listDomains: domains.listDomains, getDomain: domains.getDomain, removeDomain: domains.removeDomain };
+  return {
+    scriptsByAccount,
+    siteOf,
+    createWorker,
+    accountSubdomain,
+    liveDeployment,
+    deployServer,
+    productionAddress,
+    listEnv,
+    setEnv,
+    removeEnv,
+    checkWorker,
+    addDomain: domains.addDomain,
+    listDomains: domains.listDomains,
+    getDomain: domains.getDomain,
+    removeDomain: domains.removeDomain
+  };
 }

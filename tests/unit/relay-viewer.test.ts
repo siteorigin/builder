@@ -6,7 +6,18 @@ import { PREVIEW_CACHE_CONTROL } from '../../src/shared/live/preview';
 import { PREVIEW_ADMISSION_PATH, roomPreviewOrigin } from '../../src/shared/live/relay-url';
 import { VIEWPORT_PRESETS } from '../../src/shared/styles';
 import * as viewerShared from '../../relay/viewer/shared.js';
-import { admitGuest, admittedGuest, answerPreview, joinGuest, openRoom, ORIGIN, reconnectHost, startRelay, wait, type Relay } from './relay-harness';
+import {
+  admitGuest,
+  admittedGuest,
+  answerPreview,
+  joinGuest,
+  openRoom,
+  ORIGIN,
+  reconnectHost,
+  startRelay,
+  wait,
+  type Relay
+} from './relay-harness';
 
 /** The guest's viewer as the relay serves it, and what the relay tells guests for the viewer to show. */
 
@@ -78,15 +89,39 @@ describe('the viewer’s files', () => {
       expect((await response.text()).length, path).toBeGreaterThan(100);
     }
     // The asset directory's own layout is never a route, and the bridge is only on preview origins.
-    for (const path of ['/viewer.js', '/preview-bridge.js', '/_viewer/preview-bridge.js', '/_viewer/', '/__siteorigin/live.js']) expect((await relay.fetch(path)).status, path).toBe(404);
+    for (const path of ['/viewer.js', '/preview-bridge.js', '/_viewer/preview-bridge.js', '/_viewer/', '/__siteorigin/live.js'])
+      expect((await relay.fetch(path)).status, path).toBe(404);
     expect((await relay.fetch('/_viewer/viewer.js', { method: 'POST' })).status).toBe(405);
   });
 
   it('send a spotlight only with an address and an element the contract takes (#768)', () => {
     expect(viewerShared.MAX_ID_LENGTH).toBe(MAX_ID_LENGTH);
     expect(viewerShared.MAX_SELECTION_DEPTH).toBe(MAX_SELECTION_DEPTH);
-    for (const previewPath of ['/', '/about/', '/caf%C3%A9/?tab=1', "/search/o'neil/?filters[tag]=news|all", '', 'about/', '//other.test/', '/a b/', '/a{b', '/a`b', '/a"b', '/a#b', '/caf\u00e9/', '/%ZZ', '/a/..', '/x/%2F/', '/__open-in-editor', '/__data.json', '/blog/__inspect']) {
-      const contract = parseFrame('guest-to-relay', JSON.stringify({ type: 'spotlight:point', spotlight: { previewPath, target: null, x: 0, y: 0 } })).ok;
+    for (const previewPath of [
+      '/',
+      '/about/',
+      '/caf%C3%A9/?tab=1',
+      "/search/o'neil/?filters[tag]=news|all",
+      '',
+      'about/',
+      '//other.test/',
+      '/a b/',
+      '/a{b',
+      '/a`b',
+      '/a"b',
+      '/a#b',
+      '/caf\u00e9/',
+      '/%ZZ',
+      '/a/..',
+      '/x/%2F/',
+      '/__open-in-editor',
+      '/__data.json',
+      '/blog/__inspect'
+    ]) {
+      const contract = parseFrame(
+        'guest-to-relay',
+        JSON.stringify({ type: 'spotlight:point', spotlight: { previewPath, target: null, x: 0, y: 0 } })
+      ).ok;
       expect(viewerShared.isSpotlightPath(previewPath), previewPath).toBe(contract);
     }
   });
@@ -94,7 +129,11 @@ describe('the viewer’s files', () => {
   it('keep to the contract they copy from src/shared', () => {
     expect(viewerShared.CLOSE_CODES).toEqual(LIVE_CLOSE_CODES);
     expect(viewerShared.PREVIEW_ADMISSION_PATH).toBe(PREVIEW_ADMISSION_PATH);
-    expect(viewerShared.VIEWPORTS).toEqual({ desktop: VIEWPORT_PRESETS.desktop, tablet: VIEWPORT_PRESETS.tablet, mobile: VIEWPORT_PRESETS.phone });
+    expect(viewerShared.VIEWPORTS).toEqual({
+      desktop: VIEWPORT_PRESETS.desktop,
+      tablet: VIEWPORT_PRESETS.tablet,
+      mobile: VIEWPORT_PRESETS.phone
+    });
     const names = [
       'Sam Lee',
       '  Sam \n\t Lee  ',
@@ -112,7 +151,9 @@ describe('the viewer’s files', () => {
       '😀'.repeat(40),
       '😀'.repeat(41),
       '---',
-      ...[...'\u115f\u1160\u200b\u2060\u2800\u3164\ufeff\uffa0\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u2066\u2067\u2068\u2069\u0000\u0001\u001f\u007f\u0085'].map((c) => `Ann${c}Lee`),
+      ...[
+        ...'\u115f\u1160\u200b\u2060\u2800\u3164\ufeff\uffa0\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u2066\u2067\u2068\u2069\u0000\u0001\u001f\u007f\u0085'
+      ].map((c) => `Ann${c}Lee`),
       'Zoë',
       'محمد',
       42,
@@ -130,8 +171,18 @@ describe('the reload bridge in the preview', () => {
     const room = await openRoom(relay);
     const ann = await admittedGuest(relay, room);
     // Over a raw connection, as a browser sends it: Node's fetch overwrites Sec-Fetch-Mode with its own.
-    const ask = async (path: string, dest: string | null, response: Parameters<typeof answerPreview>[2], extra: Record<string, string> = {}) => {
-      const metadata: Record<string, string> = dest === 'iframe' ? { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' } : dest ? { 'sec-fetch-dest': dest, 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' } : {};
+    const ask = async (
+      path: string,
+      dest: string | null,
+      response: Parameters<typeof answerPreview>[2],
+      extra: Record<string, string> = {}
+    ) => {
+      const metadata: Record<string, string> =
+        dest === 'iframe'
+          ? { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate' }
+          : dest
+            ? { 'sec-fetch-dest': dest, 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' }
+            : {};
       const pending = relay.http(`${room.previewOrigin}${path}`, { headers: { cookie: ann.cookie, ...metadata, ...extra } });
       const request = await room.host.next('preview:request');
       answerPreview(room.host, request.requestId, response);
@@ -140,7 +191,27 @@ describe('the reload bridge in the preview', () => {
     };
     const tag = `<script src="${room.previewOrigin}/__siteorigin/live.js"></script>`;
     const page = new TextEncoder().encode('<!doctype html><html><head><title>Home</title></head><body><h1>Hello</h1></body></html>');
-    const framed = await ask('/', 'iframe', { headers: [['content-type', 'text/html; charset=utf-8'], ['content-length', String(page.length)], ['etag', '"v1"'], ['last-modified', 'Wed, 25 Nov 2026 09:00:00 GMT'], ['accept-ranges', 'bytes']], body: page }, { 'if-none-match': '"v0"', 'if-modified-since': 'Wed, 25 Nov 2026 08:00:00 GMT', range: 'bytes=0-10', 'if-range': '"v0"', accept: 'text/html' });
+    const framed = await ask(
+      '/',
+      'iframe',
+      {
+        headers: [
+          ['content-type', 'text/html; charset=utf-8'],
+          ['content-length', String(page.length)],
+          ['etag', '"v1"'],
+          ['last-modified', 'Wed, 25 Nov 2026 09:00:00 GMT'],
+          ['accept-ranges', 'bytes']
+        ],
+        body: page
+      },
+      {
+        'if-none-match': '"v0"',
+        'if-modified-since': 'Wed, 25 Nov 2026 08:00:00 GMT',
+        range: 'bytes=0-10',
+        'if-range': '"v0"',
+        accept: 'text/html'
+      }
+    );
     expect(framed.answer.status).toBe(200);
     expect(framed.body).toBe(`<!doctype html><html><head>${tag}<title>Home</title></head><body><h1>Hello</h1></body></html>`);
     // The page with the bridge added is HTML the edge must leave alone too.
@@ -148,9 +219,21 @@ describe('the reload bridge in the preview', () => {
     // A framed page is always asked for whole, so it always comes back with the bridge in it.
     expect(Object.fromEntries(framed.request.headers)).toEqual({ accept: 'text/html' });
     // The host's validators and length describe its own bytes, not these.
-    for (const name of ['etag', 'content-length', 'last-modified', 'accept-ranges']) expect(framed.answer.headers.get(name), name).toBeNull();
+    for (const name of ['etag', 'content-length', 'last-modified', 'accept-ranges'])
+      expect(framed.answer.headers.get(name), name).toBeNull();
     // The same page asked for otherwise keeps its validators, and its conditional request reaches the host.
-    const plain = await ask('/', null, { headers: [['content-type', 'text/html'], ['etag', '"v1"']], body: page }, { 'if-none-match': '"v0"' });
+    const plain = await ask(
+      '/',
+      null,
+      {
+        headers: [
+          ['content-type', 'text/html'],
+          ['etag', '"v1"']
+        ],
+        body: page
+      },
+      { 'if-none-match': '"v0"' }
+    );
     expect(plain.answer.headers.get('etag')).toBe('"v1"');
     expect(Object.fromEntries(plain.request.headers)).toMatchObject({ 'if-none-match': '"v0"' });
 
@@ -164,7 +247,9 @@ describe('the reload bridge in the preview', () => {
     // Not in the frame, not HTML, or not a whole page: passed on as the host sent it.
     expect((await ask('/', 'document', { body: page })).body).not.toContain('live.js');
     expect((await ask('/', null, { body: page })).body).not.toContain('live.js');
-    expect((await ask('/style.css', 'iframe', { headers: [['content-type', 'text/css']], body: new TextEncoder().encode('<head>') })).body).toBe('<head>');
+    expect(
+      (await ask('/style.css', 'iframe', { headers: [['content-type', 'text/css']], body: new TextEncoder().encode('<head>') })).body
+    ).toBe('<head>');
     const utf16 = new Uint8Array([0x3c, 0, 0x70, 0, 0x3e, 0]);
     // A page in an encoding the rewriter cannot read passes as the host sent it.
     const wide = await ask('/wide/', 'iframe', { headers: [['content-type', 'text/html; charset=utf-16le']], body: utf16 });
@@ -197,13 +282,15 @@ describe('what guests are told about the host', () => {
     expect(await cat.guest.next('host:availability')).toEqual({ type: 'host:availability', connected: false });
 
     const { host } = await reconnectHost(relay, room.roomId, room.keys);
-    for (const guest of [ann, bob, cat]) expect(await guest.guest.next('host:availability')).toEqual({ type: 'host:availability', connected: true });
+    for (const guest of [ann, bob, cat])
+      expect(await guest.guest.next('host:availability')).toEqual({ type: 'host:availability', connected: true });
 
     // A host taking over from a live connection was never away: nobody is told it went, but each is told it is here,
     // since what they sent the connection it replaced may never have reached it (#768).
     const again = await reconnectHost(relay, room.roomId, room.keys);
     expect((await host.closed()).code).toBe(LIVE_CLOSE_CODES.REPLACED);
-    for (const guest of [ann, bob, cat]) expect(await guest.guest.next('host:availability')).toEqual({ type: 'host:availability', connected: true });
+    for (const guest of [ann, bob, cat])
+      expect(await guest.guest.next('host:availability')).toEqual({ type: 'host:availability', connected: true });
     await wait(200);
     for (const guest of [ann, bob, cat]) expect(guest.guest.has('host:availability')).toBe(false);
     again.host.close();
@@ -212,17 +299,27 @@ describe('what guests are told about the host', () => {
   it('shows a guest let in, or back, the page the host is on, without its selection', async () => {
     const room = await openRoom(relay);
     const selection = { owner: { kind: 'page' as const, id: 'pg_about' }, instancePath: [], nodeId: 'n_title' };
-    room.host.send('host-to-relay', { type: 'presence:update', presence: { pageId: 'pg_about', viewportWidth: 834, selection, previewPath: '/about/' } });
+    room.host.send('host-to-relay', {
+      type: 'presence:update',
+      presence: { pageId: 'pg_about', viewportWidth: 834, selection, previewPath: '/about/' }
+    });
     const ann = await joinGuest(relay, room.roomId, 'Ann');
     await room.host.next('room:roster');
     // Waiting guests see nothing of where the host is.
     await wait(100);
     expect(ann.guest.has('presence:changed')).toBe(false);
     await admitGuest(room.host, ann);
-    expect(await ann.guest.next('presence:changed')).toEqual({ type: 'presence:changed', participant: { kind: 'host' }, presence: { pageId: 'pg_about', viewportWidth: 834, selection: null, previewPath: '/about/' } });
+    expect(await ann.guest.next('presence:changed')).toEqual({
+      type: 'presence:changed',
+      participant: { kind: 'host' },
+      presence: { pageId: 'pg_about', viewportWidth: 834, selection: null, previewPath: '/about/' }
+    });
 
     // The host's latest presence is the one a returning guest sees, even after the room's object has slept.
-    room.host.send('host-to-relay', { type: 'presence:update', presence: { pageId: 'pg_home', viewportWidth: 390, selection: null, previewPath: '/' } });
+    room.host.send('host-to-relay', {
+      type: 'presence:update',
+      presence: { pageId: 'pg_home', viewportWidth: 390, selection: null, previewPath: '/' }
+    });
     await ann.guest.next('presence:changed');
     await relay.hibernate(room.roomId);
     ann.guest.close();
@@ -231,7 +328,11 @@ describe('what guests are told about the host', () => {
     back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect((await back.next('guest:status')).status).toBe('admitted');
     expect(await back.next('host:availability')).toEqual({ type: 'host:availability', connected: true });
-    expect(await back.next('presence:changed')).toEqual({ type: 'presence:changed', participant: { kind: 'host' }, presence: { pageId: 'pg_home', viewportWidth: 390, selection: null, previewPath: '/' } });
+    expect(await back.next('presence:changed')).toEqual({
+      type: 'presence:changed',
+      participant: { kind: 'host' },
+      presence: { pageId: 'pg_home', viewportWidth: 390, selection: null, previewPath: '/' }
+    });
 
     // A host that reconnects is still where it was until it says otherwise.
     room.host.close();
@@ -242,7 +343,10 @@ describe('what guests are told about the host', () => {
     await admitGuest(host, bob);
     expect(await bob.guest.next('presence:changed')).toMatchObject({ presence: { pageId: 'pg_home', previewPath: '/' } });
     // A selection alone does not change the page every copy of the room keeps.
-    host.send('host-to-relay', { type: 'presence:update', presence: { pageId: 'pg_home', viewportWidth: 390, selection, previewPath: '/' } });
+    host.send('host-to-relay', {
+      type: 'presence:update',
+      presence: { pageId: 'pg_home', viewportWidth: 390, selection, previewPath: '/' }
+    });
     expect((await bob.guest.next('presence:changed')).presence.selection).toEqual(selection);
     host.close();
   });

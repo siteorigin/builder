@@ -4,7 +4,11 @@ import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search'
 
 /** What the Insert panel searches: every section of the starter theme (as it reads them), then the basic elements. */
 const offered = () => [
-  ...catalogueEntries('foundation').map((e) => ({ name: e.name, hay: `${e.name} ${e.description} ${e.tags.join(' ')} ${CATEGORY_LABELS[e.category] ?? e.category} section`.toLowerCase(), spec: { componentId: e.componentId } })),
+  ...catalogueEntries('foundation').map((e) => ({
+    name: e.name,
+    hay: `${e.name} ${e.description} ${e.tags.join(' ')} ${CATEGORY_LABELS[e.category] ?? e.category} section`.toLowerCase(),
+    spec: { componentId: e.componentId }
+  })),
   ...BASICS.map((b) => ({ name: b.name, hay: basicHay(b), spec: basicSpec(b) }))
 ];
 
@@ -35,7 +39,11 @@ describe('finding the accordion in Insert (#2178)', () => {
 
   it('names its list and fields for any use, not only questions', () => {
     const items = getTheme('foundation').components.find((c) => c.componentId === 'faq.list')!.properties.items;
-    expect(items).toMatchObject({ label: 'Items', itemLabel: 'Item', fields: { question: { label: 'Heading' }, answer: { label: 'Content', type: 'richtext' } } });
+    expect(items).toMatchObject({
+      label: 'Items',
+      itemLabel: 'Item',
+      fields: { question: { label: 'Heading' }, answer: { label: 'Content', type: 'richtext' } }
+    });
   });
 });
 
@@ -85,7 +93,15 @@ describe('column layouts in Insert (#514)', () => {
     expect(spec('2 columns')).toEqual({ primitive: 'grid', columns: 2 });
     expect(spec('3 columns')).toEqual({ primitive: 'grid', columns: 3 });
     expect(spec('Grid')).toEqual({ primitive: 'grid' });
-    expect(BASICS.filter((b) => b.layout).map((b) => b.name)).toEqual(['2 columns', '3 columns', 'Bento grid', 'Sidebar + main', 'Asymmetric split', 'Row', 'Grid']);
+    expect(BASICS.filter((b) => b.layout).map((b) => b.name)).toEqual([
+      '2 columns',
+      '3 columns',
+      'Bento grid',
+      'Sidebar + main',
+      'Asymmetric split',
+      'Row',
+      'Grid'
+    ]);
     // Every tile has a key of its own.
     expect(new Set(BASICS.map((b) => b.id)).size).toBe(BASICS.length);
   });
@@ -120,11 +136,22 @@ describe('word forms in Insert (#1360)', () => {
     const item = (name: string, about = '') => ({ name, hay: `${name} ${about}`.toLowerCase() });
     const ranked = (items: ReturnType<typeof item>[], q: string) => searchItems(items, q).map((it) => it.name);
     // Listed worst first, so panel order alone would give the reverse.
-    expect(ranked([item('Rates', 'a price list'), item('All pricing options'), item('Pricing: seasonal'), item('Pricing'), item('Price card')], 'price')).toEqual(['Price card', 'Pricing', 'Pricing: seasonal', 'All pricing options', 'Rates']);
+    expect(
+      ranked(
+        [item('Rates', 'a price list'), item('All pricing options'), item('Pricing: seasonal'), item('Pricing'), item('Price card')],
+        'price'
+      )
+    ).toEqual(['Price card', 'Pricing', 'Pricing: seasonal', 'All pricing options', 'Rates']);
     // Another form counts in any word of the search, not only its first.
-    expect(ranked([item('Featured product price'), item('Product Pricing Grid')], 'product price')).toEqual(['Product Pricing Grid', 'Featured product price']);
+    expect(ranked([item('Featured product price'), item('Product Pricing Grid')], 'product price')).toEqual([
+      'Product Pricing Grid',
+      'Featured product price'
+    ]);
     // A project's own component, listed first, does not displace the section named for the search.
-    expect(ranked([item('Pricing plans comparison'), item('Pricing comparison')], 'price comparison')).toEqual(['Pricing comparison', 'Pricing plans comparison']);
+    expect(ranked([item('Pricing plans comparison'), item('Pricing comparison')], 'price comparison')).toEqual([
+      'Pricing comparison',
+      'Pricing plans comparison'
+    ]);
   });
 
   it('reads another form in any word, beside punctuation, and in the name an item shows', () => {

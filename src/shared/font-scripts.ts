@@ -14,20 +14,50 @@ export interface FontScript {
 
 export const FONT_SCRIPTS: readonly FontScript[] = [
   { id: 'latin', label: 'Latin', sample: 'Aa Gg Rr', letters: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz' },
-  { id: 'latin-ext', label: 'Latin Extended', sample: 'Ąą Łł Žž', letters: 'ĀāĂăĄąĆćČčĎďĐđĒēĘęĚěĞğĪīĮįĶķĹĺĻļĽľŁłŃńŅņŇňŌōŐőŔŕŘřŚśŞşŠšŢţŤťŪūŮůŰűŲųŹźŻżŽž' },
-  { id: 'vietnamese', label: 'Vietnamese', sample: 'Ặặ Ơơ Ưư', letters: 'ẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰự' },
+  {
+    id: 'latin-ext',
+    label: 'Latin Extended',
+    sample: 'Ąą Łł Žž',
+    letters: 'ĀāĂăĄąĆćČčĎďĐđĒēĘęĚěĞğĪīĮįĶķĹĺĻļĽľŁłŃńŅņŇňŌōŐőŔŕŘřŚśŞşŠšŢţŤťŪūŮůŰűŲųŹźŻżŽž'
+  },
+  {
+    id: 'vietnamese',
+    label: 'Vietnamese',
+    sample: 'Ặặ Ơơ Ưư',
+    letters: 'ẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰự'
+  },
   { id: 'greek', label: 'Greek', sample: 'Αα Ββ Γγ', letters: 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩαβγδεζηθικλμνξοπρστυφχψω' },
   { id: 'cyrillic', label: 'Cyrillic', sample: 'Аа Бб Жж', letters: 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя' },
-  { id: 'cyrillic-ext', label: 'Cyrillic Extended', sample: 'Ғғ Ққ Әә', letters: 'ҒғҖҗҚқҢңҮүҲҳҶҷҺһӘәӨөӢӣӮӯӀҘҙҠҡҤҥҪҫӁӂӐӑӒӓӔӕӖӗӜӝӞӟӦӧӰӱӲӳӸӹ' },
-  { id: 'armenian', label: 'Armenian', sample: 'Աա Բբ Գգ', letters: 'ԱԲԳԴԵԶԷԸԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՉՊՋՌՍՎՏՐՑՒՓՔՕՖաբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆ' },
+  {
+    id: 'cyrillic-ext',
+    label: 'Cyrillic Extended',
+    sample: 'Ғғ Ққ Әә',
+    letters: 'ҒғҖҗҚқҢңҮүҲҳҶҷҺһӘәӨөӢӣӮӯӀҘҙҠҡҤҥҪҫӁӂӐӑӒӓӔӕӖӗӜӝӞӟӦӧӰӱӲӳӸӹ'
+  },
+  {
+    id: 'armenian',
+    label: 'Armenian',
+    sample: 'Աա Բբ Գգ',
+    letters: 'ԱԲԳԴԵԶԷԸԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՉՊՋՌՍՎՏՐՑՒՓՔՕՖաբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆ'
+  },
   { id: 'georgian', label: 'Georgian', sample: 'ა ბ გ', letters: 'აბგდევზთიკლმნოპჟრსტუფქღყშჩცძწჭხჯჰ' },
   { id: 'hebrew', label: 'Hebrew', sample: 'א ב ג', letters: 'אבגדהוזחטיכלמנסעפצקרשת' },
   { id: 'arabic', label: 'Arabic', sample: 'ا ب ت', letters: 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي' },
   { id: 'devanagari', label: 'Devanagari', sample: 'अ क ग', letters: 'अआइईउऊएऐओऔकखगघचछजझटठडढणतथदधनपफबभमयरलवशषसह' },
   { id: 'thai', label: 'Thai', sample: 'ก ข ค', letters: 'กขคฆงจฉชซฌญฎฏฐฑฒณดตถทธนบปผฝพฟภมยรลวศษสหฬอฮ' },
-  { id: 'japanese', label: 'Japanese', sample: 'あ ア 字', letters: 'あいうえおかきくけこさしすせそたちつてとなにぬねのアイウエオカキクケコサシスセソタチツテト' },
+  {
+    id: 'japanese',
+    label: 'Japanese',
+    sample: 'あ ア 字',
+    letters: 'あいうえおかきくけこさしすせそたちつてとなにぬねのアイウエオカキクケコサシスセソタチツテト'
+  },
   { id: 'korean', label: 'Korean', sample: '가 나 다', letters: '가나다라마바사아자차카타파하고노도로모보소오조초코토포호' },
-  { id: 'chinese', label: 'Chinese', sample: '中 文 字', letters: '的一是不了人我在有他这中大来上国个到说们为子和你地出道也时年得就那要下以生会自着去之过家学对可她里后小么心多天而' },
+  {
+    id: 'chinese',
+    label: 'Chinese',
+    sample: '中 文 字',
+    letters: '的一是不了人我在有他这中大来上国个到说们为子和你地出道也时年得就那要下以生会自着去之过家学对可她里后小么心多天而'
+  },
   { id: 'math', label: 'Math symbols', sample: '∑ ∫ ≠', letters: '∀∂∃∅∇∈∉∋∏∑∓√∝∞∠∧∨∩∪∫∴∼≅≈≠≡≤≥⊂⊃⊆⊇⊕⊗⊥' },
   { id: 'symbols', label: 'Symbols', sample: '← ■ ★', letters: '←→↔↕↖↗↘↙■□▲△▶▷▼▽◀◁◆◇○●★☆' }
 ];
@@ -67,7 +97,8 @@ export function fontCoverageOf(has: (codePoint: number) => boolean): FontCoverag
   // No alphabet: show what it does have (a file of capitals, figures, symbols or emoji), skipping controls, spaces
   // and surrogates, up to the end of the Supplementary Ideographic Plane.
   const chars: string[] = [];
-  for (let cp = 0x21; cp <= 0x2ffff && chars.length < 8; cp++) if (!(cp >= 0x7f && cp <= 0xa0) && !(cp >= 0xd800 && cp <= 0xdfff) && has(cp)) chars.push(String.fromCodePoint(cp));
+  for (let cp = 0x21; cp <= 0x2ffff && chars.length < 8; cp++)
+    if (!(cp >= 0x7f && cp <= 0xa0) && !(cp >= 0xd800 && cp <= 0xdfff) && has(cp)) chars.push(String.fromCodePoint(cp));
   return { scripts, sample: chars.join(' ') };
 }
 

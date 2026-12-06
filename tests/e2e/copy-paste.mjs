@@ -21,7 +21,8 @@ const sectionsOn = (title) =>
 const count = async (title, name) => (await sectionsOn(title)).filter((n) => n === name).length;
 const row = (name) => win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: name }).first();
 const pageRow = (title) => win.locator('.side-panel-view:not([hidden]) [data-page]', { hasText: title }).first();
-const menuItems = async () => (await win.locator('[role="menu"] [role^="menuitem"]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+const menuItems = async () =>
+  (await win.locator('[role="menu"] [role^="menuitem"]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
 const closeMenu = async () => {
   await win.keyboard.press('Escape');
   await win.locator('[role="menu"]').waitFor({ state: 'detached' });
@@ -31,7 +32,8 @@ const closeMenu = async () => {
 const COPY = /^Copy(?! style)/;
 const PASTE = /^Paste(?! style)/;
 const item = (name) => win.locator('[role="menu"]').getByRole('menuitem', { name: new RegExp(`^${name}(?! style)`) });
-const editorFocus = () => win.evaluate(() => document.activeElement?.closest('.toolbar') !== null && document.activeElement?.closest('.toolbar') !== undefined);
+const editorFocus = () =>
+  win.evaluate(() => document.activeElement?.closest('.toolbar') !== null && document.activeElement?.closest('.toolbar') !== undefined);
 const openCmdk = async (q) => {
   await win.keyboard.press(`${MOD}+K`);
   await win.locator('.cmdk').waitFor();
@@ -46,8 +48,14 @@ step('Copy and Paste are in the Layers menu, and Paste is unavailable until some
 await row('Gallery').click({ button: 'right' });
 await win.locator('[role="menu"]').waitFor();
 let names = await menuItems();
-assert.ok(names.some((n) => COPY.test(n)), `Copy is listed: ${names.join(' | ')}`);
-assert.ok(names.some((n) => PASTE.test(n)), `Paste is listed: ${names.join(' | ')}`);
+assert.ok(
+  names.some((n) => COPY.test(n)),
+  `Copy is listed: ${names.join(' | ')}`
+);
+assert.ok(
+  names.some((n) => PASTE.test(n)),
+  `Paste is listed: ${names.join(' | ')}`
+);
 assert.equal(await item('Paste').getAttribute('aria-disabled'), 'true', 'Paste is unavailable with nothing copied');
 assert.match(await item('Copy').innerText(), /(⌘|Ctrl\+)C/, 'Copy shows its shortcut');
 await item('Copy').click();
@@ -59,7 +67,9 @@ await win.locator('[role="menu"]').waitFor();
 await win.locator('[role="menu"] [role^="menuitem"]', { hasText: /^Contact/ }).click();
 await win.locator('[role="menu"]').waitFor({ state: 'detached' });
 await eventually(async () => assert.match(await win.locator('.toolbar-page').innerText(), /Contact/, 'Contact is open'));
-await eventually(async () => assert.equal(await editorFocus(), true, 'focus is left on the toolbar, outside the controls ⌘V used to listen to'));
+await eventually(async () =>
+  assert.equal(await editorFocus(), true, 'focus is left on the toolbar, outside the controls ⌘V used to listen to')
+);
 await win.keyboard.press(`${MOD}+v`);
 await eventually(async () => assert.equal(await count('Contact', 'Gallery'), 1, 'Gallery is pasted onto Contact'));
 await win.waitForTimeout(300);
@@ -105,17 +115,29 @@ await row(contactFirst).click({ button: 'right' });
 await win.locator('[role="menu"]').waitFor();
 assert.notEqual(await item('Paste').getAttribute('aria-disabled'), 'true', 'Paste is available now');
 await item('Paste').click();
-await eventually(async () => assert.deepEqual((await sectionsOn('Contact')).slice(0, 2), [contactFirst, 'Gallery'], 'Gallery lands right after the section the menu named'));
+await eventually(async () =>
+  assert.deepEqual(
+    (await sectionsOn('Contact')).slice(0, 2),
+    [contactFirst, 'Gallery'],
+    'Gallery lands right after the section the menu named'
+  )
+);
 // The pasted section is selected: its chip's More actions, and the Inspector's, list both.
 await win.locator('.ov-chip [aria-label="More actions"]').click();
 await win.locator('[role="menu"]').waitFor();
 names = await menuItems();
-assert.ok(names.some((n) => COPY.test(n)) && names.some((n) => PASTE.test(n)), `the chip’s More actions lists Copy and Paste: ${names.join(' | ')}`);
+assert.ok(
+  names.some((n) => COPY.test(n)) && names.some((n) => PASTE.test(n)),
+  `the chip’s More actions lists Copy and Paste: ${names.join(' | ')}`
+);
 await closeMenu();
 await win.getByRole('button', { name: /^More actions for / }).click();
 await win.locator('[role="menu"]').waitFor();
 names = await menuItems();
-assert.ok(names.some((n) => COPY.test(n)) && names.some((n) => PASTE.test(n)), `the Inspector’s More actions lists Copy and Paste: ${names.join(' | ')}`);
+assert.ok(
+  names.some((n) => COPY.test(n)) && names.some((n) => PASTE.test(n)),
+  `the Inspector’s More actions lists Copy and Paste: ${names.join(' | ')}`
+);
 await closeMenu();
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.equal(await count('Contact', 'Gallery'), 0));
@@ -134,22 +156,34 @@ await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.equal(await count('Contact', contactFirst), 1));
 
 step('an empty page offers Paste where its first section would go, and ⌘V works from its buttons');
-assert.ok((await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Blank' }] }, { label: 'Add page' }))).ok);
+assert.ok(
+  (await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Blank' }] }, { label: 'Add page' })))
+    .ok
+);
 await win.locator('.rail [aria-label="Pages"]').click();
 await pageRow('Blank').click();
 await eventually(async () => assert.deepEqual(await sectionsOn('Blank'), [], 'the new page has no sections'));
 // Pointer only: the empty page's card in the editor.
-await win.getByTestId('canvas-empty-page').getByRole('button', { name: /^Paste / }).click();
+await win
+  .getByTestId('canvas-empty-page')
+  .getByRole('button', { name: /^Paste / })
+  .click();
 await eventually(async () => assert.equal(await count('Blank', contactFirst), 1, 'the copied section is the page’s first'));
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await sectionsOn('Blank'), []));
 // And the same in Layers, where ⌘V also gets through from the Add sections button it stops other keys at.
 await win.locator('.rail [aria-label="Layers"]').click();
-await win.locator('.layers-empty').getByRole('button', { name: /^Paste / }).click();
+await win
+  .locator('.layers-empty')
+  .getByRole('button', { name: /^Paste / })
+  .click();
 await eventually(async () => assert.equal(await count('Blank', contactFirst), 1, 'Layers’ own button pastes it too'));
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await sectionsOn('Blank'), []));
-await win.locator('.layers-empty').getByRole('button', { name: /Add sections/ }).focus();
+await win
+  .locator('.layers-empty')
+  .getByRole('button', { name: /Add sections/ })
+  .focus();
 await win.keyboard.press(`${MOD}+v`);
 await eventually(async () => assert.equal(await count('Blank', contactFirst), 1, '⌘V from the Add sections button pastes it'));
 await win.keyboard.press(`${MOD}+z`);
@@ -165,11 +199,29 @@ await win.locator('.toast', { hasText: 'Copied Gallery' }).last().waitFor();
 const editableGrid = await win.evaluate(async () => {
   const s = await window.builder.project.snapshot();
   const home = s.state.site.homePageId;
-  const made = await window.builder.project.apply({ operations: [{ type: 'component.upsert', name: 'Services grid', properties: {},
-    nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['heading'] },
-      { kind: 'text', id: 'heading', tag: 'h2', text: 'Editable services' }] }] }, { label: 'Make editable grid' });
+  const made = await window.builder.project.apply(
+    {
+      operations: [
+        {
+          type: 'component.upsert',
+          name: 'Services grid',
+          properties: {},
+          nodes: [
+            { kind: 'element', id: 'root', tag: 'section', children: ['heading'] },
+            { kind: 'text', id: 'heading', tag: 'h2', text: 'Editable services' }
+          ]
+        }
+      ]
+    },
+    { label: 'Make editable grid' }
+  );
   if (!made.ok) throw new Error(made.error?.message);
-  const placed = await window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, definitionId: made.results[0].definitionId }] }, { label: 'Place editable grid' });
+  const placed = await window.builder.project.apply(
+    {
+      operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, definitionId: made.results[0].definitionId }]
+    },
+    { label: 'Place editable grid' }
+  );
   if (!placed.ok) throw new Error(placed.error?.message);
   return placed.results[0].nodeId;
 });
@@ -177,7 +229,10 @@ await win.locator(`[role="tree"][aria-label="Layers"] .list-item[data-node="${ed
 const componentSection = win.locator('.section-head', { hasText: 'Component' });
 if ((await componentSection.getAttribute('aria-expanded')) === 'false') await componentSection.click();
 await win.getByRole('button', { name: 'Edit everywhere…' }).first().click();
-await win.getByRole('dialog').getByRole('button', { name: /Edit (everywhere|design)/ }).click();
+await win
+  .getByRole('dialog')
+  .getByRole('button', { name: /Edit (everywhere|design)/ })
+  .click();
 await win.locator('.mode-band').waitFor();
 const design = () =>
   win.evaluate(async () => {
@@ -186,7 +241,13 @@ const design = () =>
     const nodes = Object.values(def.tree.nodes);
     const gallery = nodes.find((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.name === 'Gallery');
     const parent = gallery && nodes.find((n) => n.kind === 'element' && n.children.includes(gallery.id));
-    return { id: def.id, size: nodes.length, root: def.tree.rootIds[0], parent: parent?.id, galleries: nodes.filter((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.name === 'Gallery').length };
+    return {
+      id: def.id,
+      size: nodes.length,
+      root: def.tree.rootIds[0],
+      parent: parent?.id,
+      galleries: nodes.filter((n) => n.kind === 'instance' && s.state.components[n.definitionId]?.name === 'Gallery').length
+    };
   });
 const designBefore = await design();
 assert.equal(designBefore.galleries, 0, 'the component starts without a Gallery');
@@ -270,7 +331,11 @@ await eventually(async () => assert.equal(await present(button), 0, 'Delete on t
 await basicTile('Button').focus();
 button = await inserting('Button', () => win.keyboard.press('Enter'));
 await win.locator('.rail [aria-label="Insert"]').click();
-await panel.locator('.insert-tile').first().waitFor({ state: 'hidden' }).catch(() => {});
+await panel
+  .locator('.insert-tile')
+  .first()
+  .waitFor({ state: 'hidden' })
+  .catch(() => {});
 await win.locator('.rail [aria-label="Insert"]').click();
 await basicTile('Button').focus();
 await win.evaluate(() => (window.keysTaken = []));
@@ -286,18 +351,28 @@ const placementsOf = (title, name) =>
     async ([t, n]) => {
       const s = await window.builder.project.snapshot();
       const p = Object.values(s.state.pages).find((x) => x.title === t);
-      return Object.values(p.nodes).filter((x) => x.kind === 'instance' && s.state.components[x.definitionId]?.name === n).map((x) => x.definitionId);
+      return Object.values(p.nodes)
+        .filter((x) => x.kind === 'instance' && s.state.components[x.definitionId]?.name === n)
+        .map((x) => x.definitionId);
     },
     [title, name]
   );
 const definitionsBefore = await definitionCount();
 // The project's own Services grid, made above (the theme has one of that name too, which Home also places).
-const servicesId = await win.evaluate(async () => Object.values((await window.builder.project.snapshot()).state.components).find((d) => d.owner === 'project' && d.name === 'Services grid')?.id);
+const servicesId = await win.evaluate(
+  async () =>
+    Object.values((await window.builder.project.snapshot()).state.components).find(
+      (d) => d.owner === 'project' && d.name === 'Services grid'
+    )?.id
+);
 assert.ok(servicesId, 'the project has its own Services grid');
 assert.deepEqual(await placementsOf('Contact', 'Services grid'), [], 'Contact starts without one');
 await panel.locator(`.insert-tile[data-key="c:${servicesId}"]`).click({ button: 'right' });
 await win.locator('[role="menu"]').waitFor();
-await win.locator('[role="menu"]').getByRole('menuitem', { name: /^Copy component/ }).click();
+await win
+  .locator('[role="menu"]')
+  .getByRole('menuitem', { name: /^Copy component/ })
+  .click();
 await win.locator('.toast', { hasText: 'Copied Services grid' }).waitFor();
 await win.locator('.rail [aria-label="Pages"]').click();
 await pageRow('Contact').click();
@@ -307,7 +382,9 @@ await win.locator('[role="menu"]').waitFor();
 assert.notEqual(await item('Paste Services grid').getAttribute('aria-disabled'), 'true', 'the Layers menu says what Paste adds');
 await closeMenu();
 await win.keyboard.press(`${MOD}+v`);
-await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Services grid'), [servicesId], '⌘V adds one placement of the same definition'));
+await eventually(async () =>
+  assert.deepEqual(await placementsOf('Contact', 'Services grid'), [servicesId], '⌘V adds one placement of the same definition')
+);
 assert.equal(await definitionCount(), definitionsBefore, 'and no new definition');
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Services grid'), [], 'one Undo takes it back'));
@@ -328,7 +405,9 @@ await win.locator('.rail [aria-label="Layers"]').click();
 await row((await sectionsOn('Contact'))[0]).click({ button: 'right' });
 await win.locator('[role="menu"]').waitFor();
 await item('Paste Gallery').click();
-await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Gallery'), [galleryId], 'the theme’s installed Gallery is placed'));
+await eventually(async () =>
+  assert.deepEqual(await placementsOf('Contact', 'Gallery'), [galleryId], 'the theme’s installed Gallery is placed')
+);
 assert.equal(await definitionCount(), definitionsBefore, 'and no new definition');
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Gallery'), []));

@@ -31,7 +31,7 @@ const src = (path) => JSON.stringify(resolve('src', path));
 // ---- The dialog, bundled with the app's styles ----
 const ENTRY = [
   "import * as React from 'react';",
-  "const h = React.createElement;",
+  'const h = React.createElement;',
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import ${src('renderer/src/styles/index.css')};`,
@@ -39,7 +39,9 @@ const ENTRY = [
   `import { TooltipProvider } from ${src('renderer/src/components/Tooltip')};`,
   'window.openDialog = (asset, o) => {',
   "  const root = createRoot(document.getElementById('root'));",
-  '  const dialog = h(CropRotateDialog, { asset, devUrl: o.devUrl === undefined ? ' + JSON.stringify(DEV) + ' : o.devUrl, busy: !!o.busy, rebuild: !!o.rebuild,',
+  '  const dialog = h(CropRotateDialog, { asset, devUrl: o.devUrl === undefined ? ' +
+    JSON.stringify(DEV) +
+    ' : o.devUrl, busy: !!o.busy, rebuild: !!o.rebuild,',
   '    onApply: () => {}, onLocate: o.locate ? () => new Promise(() => {}) : undefined, onClose: () => {} });',
   // Opened by a click on an opener, as Assets opens it, so focus lands as it does for a person.
   "  const Opener = () => { const [open, setOpen] = React.useState(false); return h(React.Fragment, null, h('button', { id: 'opener', onClick: () => setOpen(true) }, 'Crop and rotate'), open && dialog); };",
@@ -56,14 +58,33 @@ const BRIDGE = `
 const out = await build({
   configFile: false,
   logLevel: 'silent',
-  resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+  resolve: {
+    alias: Object.fromEntries(
+      ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+    )
+  },
   define: { 'process.env.NODE_ENV': '"production"' },
-  plugins: [{ name: 'crop-capture', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-  build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  plugins: [
+    {
+      name: 'crop-capture',
+      enforce: 'pre',
+      resolveId: (id) => (id === '\0entry' ? id : null),
+      load: (id) => (id === '\0entry' ? ENTRY : null)
+    }
+  ],
+  build: {
+    write: false,
+    minify: false,
+    cssCodeSplit: false,
+    rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+  }
 });
 const files = (Array.isArray(out) ? out[0] : out).output;
 const script = files.find((o) => o.type === 'chunk')?.code;
-const css = files.filter((o) => o.type === 'asset' && o.fileName.endsWith('.css')).map((o) => String(o.source)).join('\n');
+const css = files
+  .filter((o) => o.type === 'asset' && o.fileName.endsWith('.css'))
+  .map((o) => String(o.source))
+  .join('\n');
 if (!script || !css.includes('.crop-dialog-crop') || !css.includes('.modal')) throw new Error('The dialog or its styles did not bundle');
 
 // ---- Pictures, served at the address the dialog asks the preview for ----
@@ -71,7 +92,13 @@ const pictures = {
   'static/assets/studio.jpg': readFileSync(join(PHOTOS, 'studio.jpg')),
   'static/assets/hero.jpg': readFileSync(join(PHOTOS, 'hero.jpg')),
   // A small mark with see-through pixels, as a logo or an icon is added.
-  'static/assets/mark.png': await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32"><circle cx="16" cy="16" r="12" fill="#e4572e"/><rect x="26" y="6" width="18" height="20" rx="3" fill="#2e86ab"/></svg>')).png().toBuffer()
+  'static/assets/mark.png': await sharp(
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32"><circle cx="16" cy="16" r="12" fill="#e4572e"/><rect x="26" y="6" width="18" height="20" rx="3" fill="#2e86ab"/></svg>'
+    )
+  )
+    .png()
+    .toBuffer()
 };
 const asset = (file, width, height, over = {}) => ({
   id: `a_${file}`,
@@ -92,14 +119,21 @@ const small = () => asset('static/assets/mark.png', 48, 32, { name: 'Footer mark
 // An image already cut to 16:9 across its middle: its file is the cut, its source the photo as it was added.
 const edited = () => ({
   ...asset('static/assets/studio-edit.jpg', 1536, 864),
-  edit: { rotate: 0, crop: { x: 0, y: 80, width: 1536, height: 864 }, source: { file: 'static/assets/studio.jpg', mime: 'image/jpeg', bytes: 240_000, hash: '2'.repeat(64), width: 1536, height: 1024 } }
+  edit: {
+    rotate: 0,
+    crop: { x: 0, y: 80, width: 1536, height: 864 },
+    source: { file: 'static/assets/studio.jpg', mime: 'image/jpeg', bytes: 240_000, hash: '2'.repeat(64), width: 1536, height: 1024 }
+  }
 });
 
 const browser = await chromium.launch({ headless: true });
 const written = [];
 
 /** One state: a fresh page with the dialog open, `prepare` brings it to the state, `check` must hold when it is taken. */
-async function shot(state, { theme = 'light', viewport = { width: 1440, height: 900 }, open, image = 'serve', prepare, check = '.crop-dialog-crop' }) {
+async function shot(
+  state,
+  { theme = 'light', viewport = { width: 1440, height: 900 }, open, image = 'serve', prepare, check = '.crop-dialog-crop' }
+) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 2, reducedMotion: 'reduce' });
   context.setDefaultTimeout(8_000);
   const page = await context.newPage();
@@ -108,7 +142,9 @@ async function shot(state, { theme = 'light', viewport = { width: 1440, height: 
   await page.route(`${DEV}/**`, (route) => {
     if (image === 'hold') return; // never answered: the picture stays loading
     const body = pictures['static' + new URL(route.request().url()).pathname];
-    return image === 'fail' || !body ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ contentType: body[0] === 0x89 ? 'image/png' : 'image/jpeg', body });
+    return image === 'fail' || !body
+      ? route.fulfill({ status: 404, body: '' })
+      : route.fulfill({ contentType: body[0] === 0x89 ? 'image/png' : 'image/jpeg', body });
   });
   await page.route(`${SITE}/**`, (route) =>
     new URL(route.request().url()).pathname === '/app.js'
@@ -126,7 +162,8 @@ async function shot(state, { theme = 'light', viewport = { width: 1440, height: 
   await page.mouse.move(2, 2);
   if (prepare) await prepare(page);
   await page.waitForTimeout(250);
-  if (!(await page.locator(check).first().isVisible())) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+  if (!(await page.locator(check).first().isVisible()))
+    throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
   if (image === 'serve' && open[1].devUrl !== null) {
     const ok = await page.locator('.crop-dialog-picture img').evaluate((img) => img.complete && img.naturalWidth > 0);
     if (!ok) throw new Error(`state "${state}" (${theme}): the picture did not load; refusing to write`);
@@ -134,7 +171,12 @@ async function shot(state, { theme = 'light', viewport = { width: 1440, height: 
   if (errors.length) throw new Error(`state "${state}" (${theme}) threw: ${errors.join('; ')}`);
   const box = await page.locator('.modal').boundingBox();
   const pad = 20;
-  const clip = { x: Math.max(0, box.x - pad), y: Math.max(0, box.y - pad), width: Math.min(viewport.width, box.width + pad * 2), height: Math.min(viewport.height - Math.max(0, box.y - pad), box.height + pad * 2) };
+  const clip = {
+    x: Math.max(0, box.x - pad),
+    y: Math.max(0, box.y - pad),
+    width: Math.min(viewport.width, box.width + pad * 2),
+    height: Math.min(viewport.height - Math.max(0, box.y - pad), box.height + pad * 2)
+  };
   const path = join(OUT, `crop-${state}--${theme}.png`);
   await page.screenshot({ path, clip });
   written.push(path);
@@ -184,7 +226,12 @@ await shot('small', {
 await shot('tiny-crop', {
   open: [wide(), {}],
   prepare: async (page) => {
-    for (const [name, value] of [['Width in pixels', '40'], ['Height in pixels', '40'], ['Left, in pixels from the picture’s left edge', '700'], ['Top, in pixels from the picture’s top edge', '420']]) {
+    for (const [name, value] of [
+      ['Width in pixels', '40'],
+      ['Height in pixels', '40'],
+      ['Left, in pixels from the picture’s left edge', '700'],
+      ['Top, in pixels from the picture’s top edge', '420']
+    ]) {
       await page.getByRole('spinbutton', { name }).fill(value);
       await page.keyboard.press('Enter');
     }
@@ -206,7 +253,7 @@ await shot('handle-focus', {
 await shot('dragging', {
   open: [wide(), {}],
   prepare: async (page) => {
-    const h = (await page.locator('.crop-dialog-handle.h-se').boundingBox());
+    const h = await page.locator('.crop-dialog-handle.h-se').boundingBox();
     await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
     await page.mouse.down();
     await page.mouse.move(h.x - 160, h.y - 90, { steps: 6 });

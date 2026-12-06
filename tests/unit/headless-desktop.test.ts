@@ -3,7 +3,17 @@
 // explained outcome; links, reveals and opened paths are recorded instead of done; and nothing reaches Electron's own
 // dialog or shell. A normal launch gets none of it.
 import { describe, expect, it } from 'vitest';
-import { DESKTOP_FIXTURES, cancelButton, checkAnswer, createDesktopFixtures, desktopForLaunch, headlessSwitches, installHeadlessDesktop, launchMode, selectionOf } from '../../src/main/headless-desktop';
+import {
+  DESKTOP_FIXTURES,
+  cancelButton,
+  checkAnswer,
+  createDesktopFixtures,
+  desktopForLaunch,
+  headlessSwitches,
+  installHeadlessDesktop,
+  launchMode,
+  selectionOf
+} from '../../src/main/headless-desktop';
 import type { ChooserEvent, DesktopEvent, DialogLike, ShellLike } from '../../src/main/headless-desktop';
 
 /** A file system of a few folders and files. */
@@ -29,14 +39,30 @@ function setup({ limit, real, platform }: { limit?: number; real?: (p: string) =
   d.windows.opened(7);
   const choosers = () => d.fixtures.events().entries.filter((e): e is ChooserEvent => e.type === 'chooser');
   const last = () => choosers().at(-1)!;
-  const answerEvents = (change: string) => d.fixtures.events().entries.filter((e) => e.type === 'answers' && e.change === change).map((e) => (e.type === 'answers' ? e.answers : []));
+  const answerEvents = (change: string) =>
+    d.fixtures
+      .events()
+      .entries.filter((e) => e.type === 'answers' && e.change === change)
+      .map((e) => (e.type === 'answers' ? e.answers : []));
   return { d, win, ...d, choosers, last, answerEvents };
 }
 
 const FOLDER = { title: 'Choose a folder', properties: ['openDirectory', 'createDirectory'] };
-const IMAGES = { title: 'Import images', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Images', extensions: ['jpg', 'png'] }] };
-const OPEN_PROJECT_MAC = { title: 'Open a SiteOrigin Builder project', properties: ['openDirectory', 'openFile'], filters: [{ name: 'SiteOrigin project or ZIP file', extensions: ['json', 'zip'] }] };
-const SAVE_ZIP = { title: 'Export website as a ZIP file', filters: [{ name: 'ZIP archive', extensions: ['zip'] }], properties: ['showOverwriteConfirmation'] };
+const IMAGES = {
+  title: 'Import images',
+  properties: ['openFile', 'multiSelections'],
+  filters: [{ name: 'Images', extensions: ['jpg', 'png'] }]
+};
+const OPEN_PROJECT_MAC = {
+  title: 'Open a SiteOrigin Builder project',
+  properties: ['openDirectory', 'openFile'],
+  filters: [{ name: 'SiteOrigin project or ZIP file', extensions: ['json', 'zip'] }]
+};
+const SAVE_ZIP = {
+  title: 'Export website as a ZIP file',
+  filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
+  properties: ['showOverwriteConfirmation']
+};
 const CODE = { type: 'warning', buttons: ['Cancel', 'Import code'], defaultId: 0, cancelId: 0, message: '“Hero” includes code' };
 
 /** Stand-ins for Electron's dialog and shell that count every call, so a test can prove none reached them. */
@@ -46,7 +72,15 @@ function nativeStandIns() {
     calls.push(name);
     throw new Error(`a native ${name} was reached`);
   };
-  const dialogNames = ['showOpenDialog', 'showOpenDialogSync', 'showSaveDialog', 'showSaveDialogSync', 'showMessageBox', 'showMessageBoxSync', 'showErrorBox'] as const;
+  const dialogNames = [
+    'showOpenDialog',
+    'showOpenDialogSync',
+    'showSaveDialog',
+    'showSaveDialogSync',
+    'showMessageBox',
+    'showMessageBoxSync',
+    'showErrorBox'
+  ] as const;
   const shellNames = ['openExternal', 'showItemInFolder', 'openPath'] as const;
   const dialog = Object.fromEntries(dialogNames.map((n) => [n, counted(n)])) as unknown as DialogLike;
   const shell = Object.fromEntries(shellNames.map((n) => [n, counted(n)])) as unknown as ShellLike;
@@ -82,7 +116,11 @@ describe('launch mode', () => {
   });
 
   it('a hidden window keeps drawing at full speed, and on Windows without the frame rate limit that holds it to a frame a second', () => {
-    const backgrounding = ['disable-background-timer-throttling', 'disable-renderer-backgrounding', 'disable-backgrounding-occluded-windows'];
+    const backgrounding = [
+      'disable-background-timer-throttling',
+      'disable-renderer-backgrounding',
+      'disable-backgrounding-occluded-windows'
+    ];
     expect(headlessSwitches('darwin')).toEqual(backgrounding);
     expect(headlessSwitches('linux')).toEqual(backgrounding);
     expect(headlessSwitches('win32')).toEqual([...backgrounding, 'disable-frame-rate-limit']);
@@ -143,7 +181,15 @@ describe('installing', () => {
       expect(await dialog.showMessageBox(win, CODE)).toEqual({ response: 1, checkboxChecked: false });
       expect(calls).toEqual([]);
       const events = d.fixtures.events().entries;
-      expect(events.map((e) => (e.type === 'chooser' ? `${e.dialog}${e.sync ? ' sync' : ''}: ${e.outcome}` : e.type === 'intent' ? `${e.kind} ${e.target}` : e.type))).toEqual([
+      expect(
+        events.map((e) =>
+          e.type === 'chooser'
+            ? `${e.dialog}${e.sync ? ' sync' : ''}: ${e.outcome}`
+            : e.type === 'intent'
+              ? `${e.kind} ${e.target}`
+              : e.type
+        )
+      ).toEqual([
         'open: unanswered',
         'open sync: unanswered',
         'save: unanswered',
@@ -167,7 +213,12 @@ describe('installing', () => {
   it('records the application menu asked to open instead of showing it (#1355)', () => {
     const { d } = setup();
     d.menuPopup({ x: 10, y: 40 });
-    expect(d.fixtures.events().entries.filter((e) => e.type === 'intent').map((e) => (e.type === 'intent' ? `${e.kind} ${e.target}` : ''))).toEqual(['popup-menu 10,40']);
+    expect(
+      d.fixtures
+        .events()
+        .entries.filter((e) => e.type === 'intent')
+        .map((e) => (e.type === 'intent' ? `${e.kind} ${e.target}` : ''))
+    ).toEqual(['popup-menu 10,40']);
   });
 
   it('making fixtures alone touches nothing global', () => {
@@ -191,7 +242,10 @@ describe('open choosers', () => {
     expect(mac.last().reason).toContain('not a type its filters offer');
 
     mac.fixtures.setAnswers([{ dialog: 'open', paths: [path] }]);
-    expect(await mac.dialog.showOpenDialog(mac.win, { properties: ['openDirectory', 'treatPackageAsDirectory'] })).toEqual({ canceled: false, filePaths: [path] });
+    expect(await mac.dialog.showOpenDialog(mac.win, { properties: ['openDirectory', 'treatPackageAsDirectory'] })).toEqual({
+      canceled: false,
+      filePaths: [path]
+    });
 
     const linux = setup({ platform: 'linux' });
     linux.fixtures.setAnswers([{ dialog: 'open', paths: [path] }]);
@@ -202,13 +256,27 @@ describe('open choosers', () => {
   it('a chooser with no answer is closed without a choice, and says so', async () => {
     const { dialog, win, last } = setup();
     expect(await dialog.showOpenDialog(win, FOLDER)).toEqual({ canceled: true, filePaths: [] });
-    expect(last()).toMatchObject({ dialog: 'open', window: 7, title: 'Choose a folder', selection: 'folder', outcome: 'unanswered', answer: null, result: { paths: [] } });
+    expect(last()).toMatchObject({
+      dialog: 'open',
+      window: 7,
+      title: 'Choose a folder',
+      selection: 'folder',
+      outcome: 'unanswered',
+      answer: null,
+      result: { paths: [] }
+    });
     expect(last().reason).toMatch(/No answer was set for this open chooser/);
   });
 
   it('answers in order, recording which answer and request answered which chooser', async () => {
     const { dialog, fixtures, win, choosers } = setup();
-    const ids = fixtures.setAnswers([{ dialog: 'open', paths: ['/s/workspace'] }, { dialog: 'open', cancel: true }], { request: 'r9' });
+    const ids = fixtures.setAnswers(
+      [
+        { dialog: 'open', paths: ['/s/workspace'] },
+        { dialog: 'open', cancel: true }
+      ],
+      { request: 'r9' }
+    );
     expect(new Set(ids).size).toBe(2);
     expect(await dialog.showOpenDialog(win, FOLDER)).toEqual({ canceled: false, filePaths: ['/s/workspace'] });
     expect(await dialog.showOpenDialog(win, FOLDER)).toEqual({ canceled: true, filePaths: [] });
@@ -228,7 +296,10 @@ describe('open choosers', () => {
       { dialog: 'open', paths: ['/s/imports/notes.txt'] },
       { dialog: 'open', paths: ['/s/imports/hero.jpg', '/s/imports/notes.txt'] }
     ]);
-    expect(await dialog.showOpenDialog(win, IMAGES)).toEqual({ canceled: false, filePaths: ['/s/imports/hero.jpg', '/s/imports/team.png'] });
+    expect(await dialog.showOpenDialog(win, IMAGES)).toEqual({
+      canceled: false,
+      filePaths: ['/s/imports/hero.jpg', '/s/imports/team.png']
+    });
     expect(await dialog.showOpenDialog(win, IMAGES)).toEqual({ canceled: true, filePaths: [] });
     expect(await dialog.showOpenDialog(win, IMAGES)).toEqual({ canceled: true, filePaths: [] });
     expect(choosers().map((c) => c.outcome)).toEqual(['chosen', 'refused', 'refused']);
@@ -245,9 +316,12 @@ describe('open choosers', () => {
       { dialog: 'open', paths: ['/s/workspace'] }
     ]);
     const single = { title: 'Locate the image', properties: ['openFile'] };
-    for (const opts of [single, FOLDER, FOLDER, single]) expect(await dialog.showOpenDialog(win, opts)).toEqual({ canceled: true, filePaths: [] });
+    for (const opts of [single, FOLDER, FOLDER, single])
+      expect(await dialog.showOpenDialog(win, opts)).toEqual({ canceled: true, filePaths: [] });
     expect(choosers().map((c) => c.outcome)).toEqual(['refused', 'refused', 'refused', 'refused']);
-    expect(choosers().map((c) => c.reason?.replace(/^The answer could not be chosen here: /, '').replace(/\. It was closed.*$/, ''))).toEqual([
+    expect(
+      choosers().map((c) => c.reason?.replace(/^The answer could not be chosen here: /, '').replace(/\. It was closed.*$/, ''))
+    ).toEqual([
       'it takes one file, and 2 were given',
       '/s/imports/hero.jpg is a file, and it takes folders',
       '/s/nowhere does not exist',
@@ -259,7 +333,12 @@ describe('open choosers', () => {
   it('macOS’s Open Project takes a folder, its manifest or a ZIP file', async () => {
     const { dialog, fixtures, win, last } = setup();
     expect(selectionOf(OPEN_PROJECT_MAC.properties)).toBe('fileOrFolder');
-    expect([selectionOf(undefined), selectionOf(['openFile']), selectionOf(['openFile', 'multiSelections']), selectionOf(['openDirectory'])]).toEqual(['file', 'file', 'files', 'folder']);
+    expect([
+      selectionOf(undefined),
+      selectionOf(['openFile']),
+      selectionOf(['openFile', 'multiSelections']),
+      selectionOf(['openDirectory'])
+    ]).toEqual(['file', 'file', 'files', 'folder']);
     fixtures.setAnswers([
       { dialog: 'open', selection: 'fileOrFolder', paths: ['/s/workspace/SiteOrigin/bakery'] },
       { dialog: 'open', paths: ['/s/workspace/SiteOrigin/bakery/siteorigin.project.json'] },
@@ -284,7 +363,10 @@ describe('open choosers', () => {
     expect(answerEvents('withdrawn')).toEqual([ids]);
     expect(fixtures.events().pending).toEqual([]);
     // The chooser it was meant for, coming later, is not answered with it.
-    expect(await dialog.showOpenDialog(win, { ...FOLDER, title: 'Choose where to save Bakery' })).toEqual({ canceled: true, filePaths: [] });
+    expect(await dialog.showOpenDialog(win, { ...FOLDER, title: 'Choose where to save Bakery' })).toEqual({
+      canceled: true,
+      filePaths: []
+    });
     expect(choosers()[1].outcome).toBe('unanswered');
   });
 
@@ -293,7 +375,11 @@ describe('open choosers', () => {
     const cases: [unknown, () => Promise<unknown>, RegExp][] = [
       [{ dialog: 'open', paths: ['/s/workspace'] }, () => dialog.showMessageBox(win, CODE), /it is a message chooser/],
       [{ dialog: 'open', selection: 'folder', paths: ['/s/workspace'] }, () => dialog.showOpenDialog(win, IMAGES), /it takes files/],
-      [{ dialog: 'message', message: 'Replace it?', button: 'Import code' }, () => dialog.showMessageBox(win, CODE), /its message is "“Hero” includes code"/]
+      [
+        { dialog: 'message', message: 'Replace it?', button: 'Import code' },
+        () => dialog.showMessageBox(win, CODE),
+        /its message is "“Hero” includes code"/
+      ]
     ];
     for (const [answer, shown, why] of cases) {
       fixtures.setAnswers([answer]);
@@ -404,7 +490,8 @@ describe('save choosers', () => {
 describe('the folders an answer was allowed in', () => {
   it('are checked again when the chooser shows: a path a link has since taken elsewhere is refused', async () => {
     // exports/moved now leads out of the session; exports/dangling leads nowhere.
-    const real = (p: string) => (p.startsWith('/s/exports/moved') ? p.replace('/s/exports/moved', '/elsewhere') : p.startsWith('/s/exports/dangling') ? null : p);
+    const real = (p: string) =>
+      p.startsWith('/s/exports/moved') ? p.replace('/s/exports/moved', '/elsewhere') : p.startsWith('/s/exports/dangling') ? null : p;
     const { dialog, fixtures, win, choosers } = setup({ real });
     fixtures.setAnswers([
       { dialog: 'save', path: '/s/exports/moved/site.zip', within: ['/s/exports'] },
@@ -430,19 +517,29 @@ describe('message boxes', () => {
     const { dialog, fixtures, win, last } = setup();
     fixtures.setAnswers([{ dialog: 'message', message: '“Hero” includes code', button: 'Import code', checkbox: true }]);
     expect(await dialog.showMessageBox(win, { ...CODE, checkboxLabel: 'Remember' })).toEqual({ response: 1, checkboxChecked: true });
-    expect(last()).toMatchObject({ outcome: 'chosen', buttons: ['Cancel', 'Import code'], cancelId: 0, result: { button: 1, label: 'Import code', checkbox: true } });
+    expect(last()).toMatchObject({
+      outcome: 'chosen',
+      buttons: ['Cancel', 'Import code'],
+      cancelId: 0,
+      result: { button: 1, label: 'Import code', checkbox: true }
+    });
   });
 
   it('presses whichever button is named, and can leave a ticked checkbox clear', async () => {
     const { dialog, fixtures, win } = setup();
     fixtures.setAnswers([{ dialog: 'message', button: 'Import code', checkbox: false }]);
-    expect(await dialog.showMessageBox(win, { buttons: ['Import code', 'Cancel'], cancelId: 1, checkboxChecked: true, message: 'Sure?' })).toEqual({ response: 0, checkboxChecked: false });
+    expect(
+      await dialog.showMessageBox(win, { buttons: ['Import code', 'Cancel'], cancelId: 1, checkboxChecked: true, message: 'Sure?' })
+    ).toEqual({ response: 0, checkboxChecked: false });
   });
 
   it('is closed with Esc’s button when the answer cancels it', async () => {
     const { dialog, fixtures, win, last } = setup();
     const [id] = fixtures.setAnswers([{ dialog: 'message', cancel: true }]);
-    expect(await dialog.showMessageBox(win, { buttons: ['Import code', 'Cancel'], cancelId: 1 })).toEqual({ response: 1, checkboxChecked: false });
+    expect(await dialog.showMessageBox(win, { buttons: ['Import code', 'Cancel'], cancelId: 1 })).toEqual({
+      response: 1,
+      checkboxChecked: false
+    });
     expect(last()).toMatchObject({ outcome: 'cancelled', answer: id, result: { button: 1, label: 'Cancel' } });
   });
 
@@ -465,7 +562,10 @@ describe('message boxes', () => {
     const { dialog, fixtures, win, last } = setup();
     const signal = AbortSignal.abort();
     const [id] = fixtures.setAnswers([{ dialog: 'message', button: 'Leave Anyway' }]);
-    expect(await dialog.showMessageBox(win, { buttons: ['Wait', 'Leave Anyway'], cancelId: 0, signal })).toEqual({ response: 0, checkboxChecked: false });
+    expect(await dialog.showMessageBox(win, { buttons: ['Wait', 'Leave Anyway'], cancelId: 0, signal })).toEqual({
+      response: 0,
+      checkboxChecked: false
+    });
     expect(last()).toMatchObject({ outcome: 'cancelled', answer: null });
     expect(fixtures.events().pending.map((a) => a.id)).toEqual([id]);
   });
@@ -488,8 +588,16 @@ describe('the batch', () => {
 
   it('a malformed answer changes nothing and says what is wrong', () => {
     const { fixtures } = setup();
-    const ids = fixtures.setAnswers([{ dialog: 'open', cancel: true }, { dialog: 'save', cancel: true }]);
-    expect(() => fixtures.setAnswers([{ dialog: 'open', cancel: true }, { dialog: 'open', path: '/s/x' }])).toThrow(/Answer 2: "path" answers a save chooser/);
+    const ids = fixtures.setAnswers([
+      { dialog: 'open', cancel: true },
+      { dialog: 'save', cancel: true }
+    ]);
+    expect(() =>
+      fixtures.setAnswers([
+        { dialog: 'open', cancel: true },
+        { dialog: 'open', path: '/s/x' }
+      ])
+    ).toThrow(/Answer 2: "path" answers a save chooser/);
     expect(fixtures.events().pending.map((a) => [a.id, a.dialog])).toEqual([
       [ids[0], 'open'],
       [ids[1], 'save']
@@ -515,7 +623,13 @@ describe('the batch', () => {
       [{ dialog: 'open', cancel: true, when: 'later' }, /does not take "when"/]
     ];
     for (const [a, message] of bad) expect(() => checkAnswer(a)).toThrow(message);
-    expect(checkAnswer({ dialog: 'save', title: 'Duplicate project', path: '/a/b', overwrite: 'replace', within: ['/a'] })).toEqual({ dialog: 'save', title: 'Duplicate project', path: '/a/b', overwrite: 'replace', within: ['/a'] });
+    expect(checkAnswer({ dialog: 'save', title: 'Duplicate project', path: '/a/b', overwrite: 'replace', within: ['/a'] })).toEqual({
+      dialog: 'save',
+      title: 'Duplicate project',
+      path: '/a/b',
+      overwrite: 'replace',
+      within: ['/a']
+    });
   });
 });
 

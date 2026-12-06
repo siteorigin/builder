@@ -21,7 +21,14 @@ import { ProjectSession } from '../../src/main/project/session';
 
 function project(): ProjectState {
   const state = applyOperations(createStarterState('business', 'Riverside Solar', false), [
-    { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+    {
+      type: 'collection.create',
+      collectionId: 'journal',
+      name: 'Journal',
+      kind: 'editorial',
+      route: '/journal/',
+      pages: { detail: true, archive: true }
+    },
     { type: 'entry.create', collectionId: 'journal', entryId: 'en_panels', title: 'Choosing solar panels', draft: false, body: ['Notes.'] }
   ] as EditOperation[]).state;
   state.components.def_calc = {
@@ -39,14 +46,30 @@ function project(): ProjectState {
     parts: {},
     tree: { rootIds: ['n_root'], nodes: { n_root: { id: 'n_root', kind: 'element', tag: 'div', children: [] } } }
   } as ComponentDefinition;
-  state.assets.assets.a_guide = { id: 'a_guide', name: 'Solar guide', file: 'static/assets/guide.pdf', mime: 'application/pdf', bytes: 1, hash: 'g', kind: 'document', createdAt: '2026-01-01T00:00:00Z' } as AssetRecord;
+  state.assets.assets.a_guide = {
+    id: 'a_guide',
+    name: 'Solar guide',
+    file: 'static/assets/guide.pdf',
+    mime: 'application/pdf',
+    bytes: 1,
+    hash: 'g',
+    kind: 'document',
+    createdAt: '2026-01-01T00:00:00Z'
+  } as AssetRecord;
   return state;
 }
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -73,9 +96,24 @@ async function setup() {
   sessions.push(session);
   const adapter = new FakeAdapter();
   let busy = false;
-  const orch = new Orchestrator({ session: () => session, adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }), emit: () => undefined, compileAll: async () => [], inspectLayout: async () => ({ issues: [] }), onBusyChange: (b) => (busy = b) });
+  const orch = new Orchestrator({
+    session: () => session,
+    adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+    emit: () => undefined,
+    compileAll: async () => [],
+    inspectLayout: async () => ({ issues: [] }),
+    onBusyChange: (b) => (busy = b)
+  });
   const home = session.state.site.homePageId;
-  const base: ChatContext = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'page', mode: 'edit' };
+  const base: ChatContext = {
+    pageId: home,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280,
+    scope: 'page',
+    mode: 'edit'
+  };
   const send = async (text: string, ctx: ChatContext, delegation?: RunDelegation) => {
     const r = await orch.send(text, ctx, undefined, undefined, delegation);
     while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
@@ -104,10 +142,24 @@ describe('a message that names items with @', () => {
     const ctx = editorContext(req);
     expect(ctx.mentioned).toEqual([
       { kind: 'page', pageId: other.id, title: other.title, route: other.route },
-      { kind: 'section', pageId: other.id, nodeId: node.id, name: displayName(s, node), page: { title: other.title, route: other.route }, ...(node.kind === 'instance' ? { component: s.components[node.definitionId].name, definitionId: node.definitionId } : {}) },
+      {
+        kind: 'section',
+        pageId: other.id,
+        nodeId: node.id,
+        name: displayName(s, node),
+        page: { title: other.title, route: other.route },
+        ...(node.kind === 'instance' ? { component: s.components[node.definitionId].name, definitionId: node.definitionId } : {})
+      },
       { kind: 'component', definitionId: 'def_calc', name: 'Solar Calculator', design: 'managed' },
       { kind: 'collection', collectionId: 'journal', name: 'Journal', entries: 1 },
-      { kind: 'entry', collectionId: 'journal', entryId: 'en_panels', title: 'Choosing solar panels', collection: 'Journal', route: expect.stringContaining('/journal/') },
+      {
+        kind: 'entry',
+        collectionId: 'journal',
+        entryId: 'en_panels',
+        title: 'Choosing solar panels',
+        collection: 'Journal',
+        route: expect.stringContaining('/journal/')
+      },
       { kind: 'asset', assetId: 'a_guide', name: 'Solar guide', type: 'document' }
     ]);
     // The words keep their tokens, so the model reads which item each one is where it is named.
@@ -157,10 +209,18 @@ describe('a message that names items with @', () => {
     const unreadable = { ok: false, message: 'Your message could not be read. Try sending it again.' };
     expect(await env.send('x', { ...env.base, mentions: [{ kind: 'widget', id: 'x', label: 'X' }] as never })).toMatchObject(unreadable);
     expect(await env.send('x', { ...env.base, mentions: 'pg_1' as never })).toMatchObject(unreadable);
-    expect(await env.send('x', { ...env.base, mentions: [{ kind: 'section', pageId: env.home, label: 'No node' }] as never })).toMatchObject(unreadable);
+    expect(
+      await env.send('x', { ...env.base, mentions: [{ kind: 'section', pageId: env.home, label: 'No node' }] as never })
+    ).toMatchObject(unreadable);
     const delegation: RunDelegation = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
-    expect(await env.send('x', { ...env.base, mentions: [{ kind: 'page', pageId: env.home, label: 'Home' }] }, delegation)).toMatchObject({ ok: false, message: 'That request could not be read.' });
-    expect(await env.send('x', { ...env.base, mentions: [] }, delegation)).toMatchObject({ ok: false, message: 'That request could not be read.' });
+    expect(await env.send('x', { ...env.base, mentions: [{ kind: 'page', pageId: env.home, label: 'Home' }] }, delegation)).toMatchObject({
+      ok: false,
+      message: 'That request could not be read.'
+    });
+    expect(await env.send('x', { ...env.base, mentions: [] }, delegation)).toMatchObject({
+      ok: false,
+      message: 'That request could not be read.'
+    });
     // More than a message carries is refused, never cut.
     const many = Array.from({ length: 21 }, (_, i) => ({ kind: 'page' as const, pageId: `pg_${i}`, label: `P${i}` }));
     expect(await env.send('x', { ...env.base, mentions: many })).toMatchObject(unreadable);
@@ -172,7 +232,13 @@ describe('a message that names items with @', () => {
     const env = await setup();
     const about = Object.values(env.session.state.pages).find((p) => p.id !== env.home)!;
     const named = mentionToken({ kind: 'page', pageId: about.id, label: 'Update the project brief description' });
-    expect(await env.send(`Compare ${named} with the home page`, { ...env.base, scope: 'site', mentions: [{ kind: 'page', pageId: about.id, label: 'Update the project brief description' }] })).toMatchObject({ ok: true });
+    expect(
+      await env.send(`Compare ${named} with the home page`, {
+        ...env.base,
+        scope: 'site',
+        mentions: [{ kind: 'page', pageId: about.id, label: 'Update the project brief description' }]
+      })
+    ).toMatchObject({ ok: true });
     expect(env.adapter.requests[0].tools.map((t) => t.name)).not.toContain('update_project_brief');
   });
 });

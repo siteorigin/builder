@@ -15,7 +15,14 @@ import { GenerationCache } from '@generator/cache';
 import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, searchJs } from '@generator/search';
 import { WEBMCP_SEARCH_FILE } from '@generator/webmcp';
 import { SEARCHSOCKET_CONFIG, SEARCHSOCKET_CONFIG_FILE, finishExportedSource } from '../../src/main/export';
-import { checkSearchEndpoint, checkSearchPathPrefix, searchService, SEARCHSOCKET_SETUP_URL, UPSTASH_VECTOR_CONSOLE_URL, UPSTASH_VECTOR_ENV } from '@shared/site-search';
+import {
+  checkSearchEndpoint,
+  checkSearchPathPrefix,
+  searchService,
+  SEARCHSOCKET_SETUP_URL,
+  UPSTASH_VECTOR_CONSOLE_URL,
+  UPSTASH_VECTOR_ENV
+} from '@shared/site-search';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { P, prop } from '@catalogue/dsl';
@@ -28,7 +35,8 @@ const fresh = () => createStarterState('business', 'Test Studio', false);
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const home = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
 const withSearch = (s: ProjectState = fresh()) => apply(s, [{ type: 'node.insert', owner: home(s), componentId: 'site.search' }]);
-const socket = (s: ProjectState, search: Record<string, unknown> = {}) => apply(s, [{ type: 'site.update', search: { provider: 'searchsocket', endpoint: ENDPOINT, ...search } } as EditOperation]);
+const socket = (s: ProjectState, search: Record<string, unknown> = {}) =>
+  apply(s, [{ type: 'site.update', search: { provider: 'searchsocket', endpoint: ENDPOINT, ...search } } as EditOperation]);
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -49,7 +57,9 @@ interface Found {
 const read = (parts: Part[]) => parts.map((p) => p.text).join('');
 
 /** The search code as generated, imported as a module beside an index that must never be loaded for the service. */
-async function runtime(helper: string): Promise<{ searchSite: (q: string, opts?: { signal?: AbortSignal; limit?: number }) => Promise<Found> }> {
+async function runtime(
+  helper: string
+): Promise<{ searchSite: (q: string, opts?: { signal?: AbortSignal; limit?: number }) => Promise<Found> }> {
   const dir = mkdtempSync(join(tmpdir(), 'so-socket-'));
   dirs.push(dir);
   writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
@@ -64,7 +74,9 @@ function service(answer: unknown[] | (() => Response)) {
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     requests.push({ url, init, body: JSON.parse(String(init.body)) });
     if (typeof answer === 'function') return answer();
-    return new Response(JSON.stringify({ q: 'x', scope: 'main', results: answer, meta: { timingsMs: { search: 1, total: 2 } } }), { headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ q: 'x', scope: 'main', results: answer, meta: { timingsMs: { search: 1, total: 2 } } }), {
+      headers: { 'content-type': 'application/json' }
+    });
   });
   vi.stubGlobal('fetch', fetch);
   vi.stubGlobal('location', { origin: 'https://www.example.com' });
@@ -89,13 +101,21 @@ describe('the site search settings', () => {
 
   it('refuse an address visitors’ browsers could not ask from the published site', () => {
     const s = fresh();
-    for (const endpoint of ['http://search.example.com/api/search', 'search.example.com', 'https://user:pw@search.example.com/', 'https://search.example.com/a b']) {
+    for (const endpoint of [
+      'http://search.example.com/api/search',
+      'search.example.com',
+      'https://user:pw@search.example.com/',
+      'https://search.example.com/a b'
+    ]) {
       expect(() => applyOperations(s, [{ type: 'site.update', search: { endpoint } }])).toThrow(/search address/);
       expect(checkSearchEndpoint(endpoint).ok).toBe(false);
     }
-    for (const pathPrefix of ['//evil.example/', 'https://example.com/docs', '/docs?x', '/docs#a']) expect(checkSearchPathPrefix(pathPrefix).ok).toBe(false);
+    for (const pathPrefix of ['//evil.example/', 'https://example.com/docs', '/docs?x', '/docs#a'])
+      expect(checkSearchPathPrefix(pathPrefix).ok).toBe(false);
     // An address the parser would repair here, but that a page asking it reads as a path on its own site.
-    expect(() => applyOperations(s, [{ type: 'site.update', search: { endpoint: 'https:search.example.com/api/search' } }])).toThrow(/https:\/\/ and a host name/);
+    expect(() => applyOperations(s, [{ type: 'site.update', search: { endpoint: 'https:search.example.com/api/search' } }])).toThrow(
+      /https:\/\/ and a host name/
+    );
     expect(() => applyOperations(s, [{ type: 'site.update', search: { pathPrefix: '/docs?x' } }])).toThrow(/address on this site/);
   });
 
@@ -133,7 +153,13 @@ describe('the search code bound to SearchSocket', () => {
   it('asks the service with what was typed and the section, never loading the site’s own index, and links each page found', async () => {
     const s = socket(withSearch(), { pathPrefix: '/library/' });
     const requests = service([
-      { url: '/library/reading-room/', title: 'Reading room', sectionTitle: 'A quiet corner', snippet: 'Shelves of oak and linen, lit from the north.', score: 0.9 },
+      {
+        url: '/library/reading-room/',
+        title: 'Reading room',
+        sectionTitle: 'A quiet corner',
+        snippet: 'Shelves of oak and linen, lit from the north.',
+        score: 0.9
+      },
       // The same page again, another website, a link that runs code, and one with no address are left out.
       { url: '/library/reading-room/#shelves', title: 'Reading room', snippet: 'Again', score: 0.8 },
       { url: 'https://elsewhere.example/library/', title: 'Elsewhere', snippet: 'x', score: 0.7 },
@@ -195,11 +221,23 @@ describe('the search code bound to SearchSocket', () => {
   it('opens a page at a heading the page shows, else at a run of the passage it found', async () => {
     const s = socket(withSearch());
     service([
-      { url: '/a/', title: 'A', snippet: 'x', chunks: [{ sectionTitle: 'Installation', snippet: 'Run **npm** install', score: 1 }], score: 1 },
+      {
+        url: '/a/',
+        title: 'A',
+        snippet: 'x',
+        chunks: [{ sectionTitle: 'Installation', snippet: 'Run **npm** install', score: 1 }],
+        score: 1
+      },
       { url: '/b/', title: 'B', sectionTitle: 'Wait… what?', snippet: 'one two … three four five six seven', score: 1 },
       { url: '/c/', title: 'C', snippet: '', score: 1 },
       // A heading no link can carry: the page still opens, and the other results stay.
-      { url: '/d/', title: 'D', snippet: 'Plain words here', chunks: [{ sectionTitle: 'Broken \ud800 heading', snippet: 'Plain words here', score: 1 }], score: 1 }
+      {
+        url: '/d/',
+        title: 'D',
+        snippet: 'Plain words here',
+        chunks: [{ sectionTitle: 'Broken \ud800 heading', snippet: 'Plain words here', score: 1 }],
+        score: 1
+      }
     ]);
     const { searchSite } = await runtime(generateProject(s).get(HELPER)!);
     const found = await searchSite('install');
@@ -306,7 +344,14 @@ describe('what the website tells services that index it', () => {
     let s = withSearch();
     s = apply(s, [
       { type: 'node.insert', owner: home(s), primitive: 'container', newNodeId: 'n_box1' },
-      { type: 'node.insert', owner: home(s), parentId: 'n_box1', primitive: 'paragraph', text: 'Only for screen captures', newNodeId: 'n_gone1' },
+      {
+        type: 'node.insert',
+        owner: home(s),
+        parentId: 'n_box1',
+        primitive: 'paragraph',
+        text: 'Only for screen captures',
+        newNodeId: 'n_gone1'
+      },
       { type: 'node.insert', owner: home(s), parentId: 'n_box1', primitive: 'paragraph', text: 'Shown on a desktop', newNodeId: 'n_desk1' }
     ] as EditOperation[]);
     s = structuredClone(s);
@@ -327,7 +372,11 @@ describe('what the website tells services that index it', () => {
       name: 'Note',
       properties: { heading: P.str('Heading', 'Heading'), body: P.text('Text', '') },
       parts: { root: { nodeId: 'root', label: 'Note' } },
-      build: (b) => b.el('root', 'section', { name: 'Note' }, [b.text('heading', 'h2', prop('heading'), { name: 'Heading' }), b.text('body', 'p', prop('body'), { name: 'Text' })])
+      build: (b) =>
+        b.el('root', 'section', { name: 'Note' }, [
+          b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
+          b.text('body', 'p', prop('body'), { name: 'Text' })
+        ])
     });
     def.tree!.nodes.body.styles = { base: { hidden: true } };
     def.tree!.nodes.heading.styles = { base: { hidden: true }, desktop: { hidden: false } };

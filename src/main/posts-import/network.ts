@@ -68,7 +68,17 @@ export function isOfferedSites(v: unknown, max: number): v is ImportSite[] {
     if (!s || typeof s !== 'object') return false;
     const { id, name, address, main } = s as Record<string, unknown>;
     // An address only as siteAddress gives one: nothing more of it than its scheme, host, port and path.
-    if (typeof id !== 'string' || blogId(id) !== id || ids.has(id) || typeof name !== 'string' || name.length > MAX_NAME * 2 || typeof address !== 'string' || (address !== '' && siteAddress(address) !== address) || (main !== undefined && main !== true)) return false;
+    if (
+      typeof id !== 'string' ||
+      blogId(id) !== id ||
+      ids.has(id) ||
+      typeof name !== 'string' ||
+      name.length > MAX_NAME * 2 ||
+      typeof address !== 'string' ||
+      (address !== '' && siteAddress(address) !== address) ||
+      (main !== undefined && main !== true)
+    )
+      return false;
     ids.add(id);
   }
   return true;

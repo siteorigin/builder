@@ -15,12 +15,13 @@ const SITEORIGIN = 'https://siteorigin.com/';
 const CONTACT = 'https://siteorigin.com/contact/';
 const SOURCE = 'https://github.com/siteorigin/builder/tree/develop/relay';
 
-
 /** A Lucide-style stroke icon at `size` px, as the status pages draw theirs. */
 const svg = (paths: string, size = 16) =>
   `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
-const LINK = "<path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/><path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/>";
-const SHIELD = "<path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/><path d='m9 12 2 2 4-4'/>";
+const LINK =
+  "<path d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/><path d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/>";
+const SHIELD =
+  "<path d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/><path d='m9 12 2 2 4-4'/>";
 const SEARCH = "<circle cx='11' cy='11' r='8'/><path d='m21 21-4.3-4.3'/>";
 
 /** The page for the relay at `origin` (`https://siteorigin.link`), its mark loaded from `mark` on that host. */
@@ -74,7 +75,10 @@ export function homePageHtml(origin: string, mark: string): string {
       text: `Each session’s preview has its own <code>p-….${host}</code> address. It can show up as the Origin of requests for a site’s fonts, images or scripts.`
     }
   ]
-    .map((f) => `<li class="fact"><span class="glyph" aria-hidden="true">${svg(f.icon, 16)}</span><div><h2>${escapeHtml(f.title)}</h2><p>${f.text}</p></div></li>`)
+    .map(
+      (f) =>
+        `<li class="fact"><span class="glyph" aria-hidden="true">${svg(f.icon, 16)}</span><div><h2>${escapeHtml(f.title)}</h2><p>${f.text}</p></div></li>`
+    )
     .join('');
   return `<!doctype html>
 <html lang="en">

@@ -12,10 +12,12 @@ import type { ShopifyConnection } from './connection';
 export const SHOPIFY_STORAGE_PREFIX = 'siteorigin:shopify:';
 
 /** The part of a key that names one store: its connection ID and address. */
-export const shopifyStorageScope = (connection: Pick<ShopifyConnection, 'connectionId' | 'shopDomain'>): string => `${SHOPIFY_STORAGE_PREFIX}${connection.connectionId}@${connection.shopDomain}:`;
+export const shopifyStorageScope = (connection: Pick<ShopifyConnection, 'connectionId' | 'shopDomain'>): string =>
+  `${SHOPIFY_STORAGE_PREFIX}${connection.connectionId}@${connection.shopDomain}:`;
 
 /** The key `name` (`cart`, `catalogue`) is kept under for `connection`'s store. */
-export const shopifyStorageKey = (connection: Pick<ShopifyConnection, 'connectionId' | 'shopDomain'>, name: string): string => `${shopifyStorageScope(connection)}${name}`;
+export const shopifyStorageKey = (connection: Pick<ShopifyConnection, 'connectionId' | 'shopDomain'>, name: string): string =>
+  `${shopifyStorageScope(connection)}${name}`;
 
 /** The storage a browser offers (localStorage, sessionStorage), as far as this reads it. */
 export type KeyedStorage = Pick<Storage, 'length' | 'key' | 'removeItem'>;

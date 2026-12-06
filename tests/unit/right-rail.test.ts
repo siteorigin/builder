@@ -127,11 +127,19 @@ describe('pressing a right rail button', () => {
     // Showing already, the double-click asks only for the Inspector.
     expect(rail.doubleClickPanel({ ...at({ dockOpen: true, rightTab: 'styles' }), dockAwaitsPick: true })).toEqual({ rightTab: 'inspect' });
     // A click on the page or on an element's name brings it forward on the Inspector, whatever view it was left on.
-    expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true, rightTab: 'styles' })).toEqual({ rightTab: 'inspect', dockOpen: true });
-    expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true, rightTab: 'inspect' })).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true, rightTab: 'styles' })).toEqual({
+      rightTab: 'inspect',
+      dockOpen: true
+    });
+    expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true, rightTab: 'inspect' })).toEqual({
+      rightTab: 'inspect',
+      dockOpen: true
+    });
     // Not waiting, it is canvasPickPanel's answer (#3357).
     expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: false, rightTab: 'inspect' })).toBeNull();
-    expect(rail.clickPickPanel({ aiOpen: true, dockOpen: false, dockAwaitsPick: true, rightTab: 'styles' })).toEqual({ rightTab: 'inspect' });
+    expect(rail.clickPickPanel({ aiOpen: true, dockOpen: false, dockAwaitsPick: true, rightTab: 'styles' })).toEqual({
+      rightTab: 'inspect'
+    });
     // What the author places (an insert, a paste) is the first pick too; otherwise it only asks for the Inspector.
     expect(rail.placedPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true })).toEqual({ rightTab: 'inspect', dockOpen: true });
     expect(rail.placedPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: false })).toEqual({ rightTab: 'inspect' });
@@ -150,7 +158,10 @@ describe('pressing a right rail button', () => {
   });
 
   it('brings the Inspector forward for a double-click over a showing AI, and leaves a hidden right side hidden (#3357)', () => {
-    expect(rail.doubleClickPanel(at({ aiOpen: true, dockOpen: false, rightTab: 'styles' }))).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.doubleClickPanel(at({ aiOpen: true, dockOpen: false, rightTab: 'styles' }))).toEqual({
+      rightTab: 'inspect',
+      dockOpen: true
+    });
     expect(rail.doubleClickPanel(at({ dockOpen: true, rightTab: 'styles' }))).toEqual({ rightTab: 'inspect' });
     expect(rail.doubleClickPanel(at({ dockOpen: false }))).toEqual({ rightTab: 'inspect' });
     // A guest with no AI view has no AI showing to give way.
@@ -159,7 +170,9 @@ describe('pressing a right rail button', () => {
 
   it('counts the AI as aimed at the selection only while it shows, editing what is selected, on this computer (#3357)', () => {
     const ref = { owner: { kind: 'page', id: 'p1' }, instancePath: [], nodeId: 'n1' };
-    const aimed = (o: Parameters<typeof at>[0] & { selection?: unknown; chatMode?: string; scope?: string; setAside?: string; targetSite?: string } = {}) =>
+    const aimed = (
+      o: Parameters<typeof at>[0] & { selection?: unknown; chatMode?: string; scope?: string; setAside?: string; targetSite?: string } = {}
+    ) =>
       rail.aiAimedAtSelection({
         ...at({ aiOpen: true, dockOpen: false, ...o }),
         selection: 'selection' in o ? o.selection : ref,

@@ -35,7 +35,13 @@ function linkedHome() {
   expect(s.components[(s.pages[home].nodes[section.nodeId] as InstanceNode).definitionId].kind).toBe('code');
   s = applyOperations(s, [
     { type: 'node.setContent', owner: { kind: 'page', id: home }, nodeId: section.nodeId, field: 'anchor', value: 'welcome' },
-    { type: 'instance.setProp', owner: header, nodeId: headerOf(s).id, prop: 'ctaLink', value: { type: 'page', target: home, anchor: 'welcome' } }
+    {
+      type: 'instance.setProp',
+      owner: header,
+      nodeId: headerOf(s).id,
+      prop: 'ctaLink',
+      value: { type: 'page', target: home, anchor: 'welcome' }
+    }
   ]).state;
   s.site.redirects = [{ from: '/welcome/', pageId: home }];
   expect(errors(s)).toEqual([]);
@@ -103,10 +109,14 @@ describe('removing Home and leaving a new blank Home', () => {
     const extra = applyOperations(s, [{ type: 'page.create', pageId: 'pg_team01', title: 'Team' }]).state;
     expect(() => applyOperations(extra, [{ type: 'page.remove', pageId: 'pg_team01', newHome: true }])).toThrow(/Only the Home page/);
     expect(() => applyOperations(s, [{ type: 'page.remove', pageId: home, newHome: true, replacementPageId: about }])).toThrow(/not both/);
-    expect(() => applyOperations(s, [{ type: 'page.remove', pageId: home, newHome: true, sectionReplacements: [{ from: 'welcome', to: '' }] }])).toThrow(/no sections/);
+    expect(() =>
+      applyOperations(s, [{ type: 'page.remove', pageId: home, newHome: true, sectionReplacements: [{ from: 'welcome', to: '' }] }])
+    ).toThrow(/no sections/);
     // An empty replacement is still a replacement: Home's kept addresses are never dropped by one.
     expect(() => applyOperations(s, [{ type: 'page.remove', pageId: home, newHome: true, replacementPageId: '' }])).toThrow(/not both/);
-    expect(() => applyOperations(s, [{ type: 'page.remove', pageId: home, newHome: true, sectionReplacements: [] }])).toThrow(/no sections/);
+    expect(() => applyOperations(s, [{ type: 'page.remove', pageId: home, newHome: true, sectionReplacements: [] }])).toThrow(
+      /no sections/
+    );
   });
 
   it('undoes the removal and the new Home in one step, restoring the old Home, its links and its addresses', async () => {
@@ -116,7 +126,14 @@ describe('removing Home and leaving a new blank Home', () => {
     const session = await ProjectSession.create(dir, s);
     const keep = (st: ProjectState) => JSON.parse(JSON.stringify({ site: st.site, pages: st.pages, components: st.components }));
     const before = keep(session.state);
-    expect((await session.apply({ operations: [{ type: 'page.remove', pageId: home, newHome: true }], expectedRevision: session.revision }, { label: 'Delete page Home' })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [{ type: 'page.remove', pageId: home, newHome: true }], expectedRevision: session.revision },
+          { label: 'Delete page Home' }
+        )
+      ).ok
+    ).toBe(true);
     expect(session.state.site.homePageId).not.toBe(home);
     const after = keep(session.state);
     await session.undo();
@@ -132,7 +149,10 @@ describe('planning a Home deletion in the dialog', () => {
     const { s, home } = linkedHome();
     expect(reviewPageRemoval(s, home, NEW_HOME).missing).toEqual([]);
     expect(reviewPageRemoval(s, home, NEW_HOME).uses).toHaveLength(pageLinkUses(s, home).filter((u) => !u.card).length);
-    expect(planPageRemoval(s, home, NEW_HOME, new Map())).toEqual({ operations: [{ type: 'page.remove', pageId: home, newHome: true }], lost: [] });
+    expect(planPageRemoval(s, home, NEW_HOME, new Map())).toEqual({
+      operations: [{ type: 'page.remove', pageId: home, newHome: true }],
+      lost: []
+    });
     // Only Home can leave one behind.
     expect(planPageRemoval(s, byTitle(s, 'About').id, NEW_HOME, new Map()).operations).toBeNull();
   });
@@ -143,7 +163,9 @@ describe('planning a Home deletion in the dialog', () => {
     expect(planPageRemoval(s, home, undefined, new Map()).operations).toBeNull();
     expect(planPageRemoval(s, home, about, new Map()).operations).toBeNull();
     expect(reviewPageRemoval(s, home, about).missing.map((m) => m.fragment)).toEqual(['welcome']);
-    expect(planPageRemoval(s, home, about, new Map([['welcome', '']])).operations).toEqual([{ type: 'page.remove', pageId: home, replacementPageId: about, sectionReplacements: [{ from: 'welcome', to: '' }] }]);
+    expect(planPageRemoval(s, home, about, new Map([['welcome', '']])).operations).toEqual([
+      { type: 'page.remove', pageId: home, replacementPageId: about, sectionReplacements: [{ from: 'welcome', to: '' }] }
+    ]);
   });
 });
 

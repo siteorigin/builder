@@ -22,14 +22,24 @@ export function BuildDetails({ text, fix }: { text: string; fix?: ReactNode }) {
     <div className="build-details" data-testid="export-build-details">
       <div className="row wrap" style={{ gap: 6 }}>
         {fix}
-        <button type="button" className="btn btn-sm btn-ghost export-details-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost export-details-toggle"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => setOpen(!open)}
+        >
           <ChevronRight size={14} /> Technical details
         </button>
         <button type="button" className="btn btn-sm" onClick={() => void copy()}>
           <Copy size={13} /> Copy details
         </button>
         <span className="faint" role="status" style={{ fontSize: 12 }}>
-          {copied === 'copied' ? 'Copied to the clipboard.' : copied === 'failed' ? 'Could not copy. Select the details and copy them.' : ''}
+          {copied === 'copied'
+            ? 'Copied to the clipboard.'
+            : copied === 'failed'
+              ? 'Could not copy. Select the details and copy them.'
+              : ''}
         </span>
       </div>
       <div id={bodyId} hidden={!open}>

@@ -16,7 +16,11 @@ const { app, win, errors } = await launch(WORK);
 const windowId = () => app.evaluate(() => globalThis[Symbol.for('siteorigin.desktopFixtures')].editor);
 const inPage = (code) =>
   withTimeout(
-    app.evaluate(({ BrowserWindow }, c) => BrowserWindow.fromId(globalThis[Symbol.for('siteorigin.desktopFixtures')].editor).webContents.executeJavaScript(c), code),
+    app.evaluate(
+      ({ BrowserWindow }, c) =>
+        BrowserWindow.fromId(globalThis[Symbol.for('siteorigin.desktopFixtures')].editor).webContents.executeJavaScript(c),
+      code
+    ),
     5000,
     'Reading the page'
   );
@@ -25,7 +29,12 @@ const opening = () => inPage('window.builder.project.snapshot().then((s) => s &&
 
 step('create a Business site');
 const dir = join(WORK, 'sites', 'harbour-bakery');
-const created = await win.evaluate((o) => window.builder.projects.create(o), { name: 'Harbour Bakery', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const created = await win.evaluate((o) => window.builder.projects.create(o), {
+  name: 'Harbour Bakery',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 assert.ok(created.ok, `project created: ${created.message ?? ''}`);
 await win.locator('.toolbar .site', { hasText: 'Harbour Bakery' }).waitFor({ timeout: 60000 });
 const before = await opening();
@@ -58,7 +67,14 @@ const reason = await app.evaluate(({ BrowserWindow }) => {
 });
 assert.notEqual(reason, 'clean-exit', 'the editor crashed');
 await eventually(
-  async () => assert.equal(await inPage(`!window.beforeCrash && !!document.querySelector('.editor') && document.querySelector('.toolbar .site')?.textContent.includes('Harbour Bakery')`), true, 'the reloaded editor shows the project'),
+  async () =>
+    assert.equal(
+      await inPage(
+        `!window.beforeCrash && !!document.querySelector('.editor') && document.querySelector('.toolbar .site')?.textContent.includes('Harbour Bakery')`
+      ),
+      true,
+      'the reloaded editor shows the project'
+    ),
   60000
 );
 assert.equal(await windowId(), editor, 'the same window came back');

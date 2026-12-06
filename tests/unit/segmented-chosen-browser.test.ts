@@ -142,7 +142,9 @@ describe.skipIf(!browserInstalled)('A segmented control’s chosen option', { ti
   }, 60_000);
 
   const open = (appearance: 'light' | 'dark') =>
-    page.setContent(`<!doctype html><html data-appearance="${appearance}"><meta charset="utf-8"><style>${css}</style><body style="margin:0">${BODY}</body></html>`);
+    page.setContent(
+      `<!doctype html><html data-appearance="${appearance}"><meta charset="utf-8"><style>${css}</style><body style="margin:0">${BODY}</body></html>`
+    );
 
   it.each(['light', 'dark'] as const)('has no ring of its own and stands clear of its tray on every surface, in %s', async (appearance) => {
     await page.emulateMedia({ forcedColors: 'none' });

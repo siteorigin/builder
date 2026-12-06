@@ -19,7 +19,11 @@ export function tableDefaultOp(definitionId: string, prop: string, edit: TableEd
  */
 export function tableDefaultKey(definitionId: string, prop: string, edit: TableEdit): string | undefined {
   const at = `${definitionId}:default:${prop}`;
-  return edit.action === 'setCell' ? `${at}:${edit.rowId}:${edit.columnId}` : edit.action === 'renameColumn' ? `${at}:column:${edit.columnId}` : undefined;
+  return edit.action === 'setCell'
+    ? `${at}:${edit.rowId}:${edit.columnId}`
+    : edit.action === 'renameColumn'
+      ? `${at}:column:${edit.columnId}`
+      : undefined;
 }
 
 /** The table schema's own marks an author switches in Component Studio and the code component's property editor. */

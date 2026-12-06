@@ -24,7 +24,12 @@ const roots = [];
 // The SDK passes on only a few variables; under xvfb-run, Electron needs the display too.
 const display = Object.fromEntries(['DISPLAY', 'XAUTHORITY'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
 const connectClient = async () => {
-  transport = new StdioClientTransport({ command: process.execPath, args: ['--no-warnings', MCP_PATH], env: { WORK, ...display }, stderr: 'inherit' });
+  transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['--no-warnings', MCP_PATH],
+    env: { WORK, ...display },
+    stderr: 'inherit'
+  });
   client = new Client({ name: 'mcp-e2e', version: '1.0.0' });
   await client.connect(transport);
 };
@@ -48,7 +53,8 @@ const refused = async (name, args, code) => {
   assert.equal(r.structuredContent.error.code, code, `${name}: ${r.structuredContent.error.message}`);
   return r.structuredContent.error;
 };
-const allGone = (pids, what, ms = 60_000) => eventually(() => assert.deepEqual(pids.filter(isAlive), [], `${what}: still running`), ms, 200);
+const allGone = (pids, what, ms = 60_000) =>
+  eventually(() => assert.deepEqual(pids.filter(isAlive), [], `${what}: still running`), ms, 200);
 const inside = (parent, child) => {
   const rel = relative(parent, child);
   return !!rel && !rel.startsWith('..') && !isAbsolute(rel);
@@ -63,7 +69,8 @@ const workspaceTree = async () => {
   const tree = [];
   for (const e of top) {
     tree.push(e.name);
-    if (e.type === 'folder') for (const f of (await ok('files_list', { path: `workspace/${e.name}` })).entries) tree.push(`${e.name}/${f.name}`);
+    if (e.type === 'folder')
+      for (const f of (await ok('files_list', { path: `workspace/${e.name}` })).entries) tree.push(`${e.name}/${f.name}`);
   }
   return tree.sort();
 };
@@ -74,7 +81,20 @@ try {
   assert.equal(client.getServerVersion().name, 'siteorigin-builder-driver');
   const { tools } = await client.listTools();
   const names = tools.map((t) => t.name);
-  for (const n of ['session_start', 'session_describe', 'ui_snapshot', 'ui_locate', 'ui_waitFor', 'ui_click', 'ui_fill', 'ui_press', 'evidence_read', 'menu_invoke', 'desktop_setAnswers', 'session_close'])
+  for (const n of [
+    'session_start',
+    'session_describe',
+    'ui_snapshot',
+    'ui_locate',
+    'ui_waitFor',
+    'ui_click',
+    'ui_fill',
+    'ui_press',
+    'evidence_read',
+    'menu_invoke',
+    'desktop_setAnswers',
+    'session_close'
+  ])
     assert.ok(names.includes(n), `${n} is listed`);
   assert.match(tools.find((t) => t.name === 'desktop_setAnswers').description, /Kind: fixture/);
   assert.match(tools.find((t) => t.name === 'ui_click').description, /Kind: act/);
@@ -101,7 +121,11 @@ try {
   assert.equal(clicked.dispatched, 'complete');
   const dialog = (await ok('ui_waitFor', { role: 'dialog', name: 'New project', scope: 'editor' })).node;
   // A wait that cannot be met runs out with its own reason, and the session goes on.
-  const notYet = await refused('ui_waitFor', { role: 'dialog', name: 'New project', scope: 'editor', state: 'absent', timeoutMs: 1500 }, 'TIMEOUT');
+  const notYet = await refused(
+    'ui_waitFor',
+    { role: 'dialog', name: 'New project', scope: 'editor', state: 'absent', timeoutMs: 1500 },
+    'TIMEOUT'
+  );
   assert.equal(notYet.details.phase, 'ui.waitFor');
   assert.equal(notYet.details.sessionState, 'ready');
   assert.ok(notYet.details.checks >= 2, `it looked more than once (${notYet.details.checks})`);
@@ -120,7 +144,11 @@ try {
   assert.equal(image?.mimeType, 'image/png', 'the image comes back as an image block');
   const png = Buffer.from(image.data, 'base64');
   assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'a PNG');
-  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [editorShot.width, editorShot.height], 'of the size the observation reported');
+  assert.deepEqual(
+    [png.readUInt32BE(16), png.readUInt32BE(20)],
+    [editorShot.width, editorShot.height],
+    'of the size the observation reported'
+  );
   const meta = evidence.structuredContent.result;
   assert.equal(meta.sha256, createHash('sha256').update(png).digest('hex'));
   assert.equal(meta.bytes, png.length);
@@ -158,7 +186,11 @@ try {
   await assert.rejects(tool('ui.click', {}), /-32602|no tool/i, 'a tool that is not there is a protocol error');
   assert.equal((await ok('ui_snapshot', { scope: 'editor', maxNodes: 5 })).context.screen, 'welcome', 'and the session goes on');
   const after = await reply('session_describe', {});
-  assert.deepEqual([after.structuredContent.sessionId, after.structuredContent.window], [before.structuredContent.sessionId, before.structuredContent.window], 'the same session, in the same window');
+  assert.deepEqual(
+    [after.structuredContent.sessionId, after.structuredContent.window],
+    [before.structuredContent.sessionId, before.structuredContent.window],
+    'the same session, in the same window'
+  );
 
   step('close: the app ends and the run is removed');
   const closed = await ok('session_close', {});
@@ -197,7 +229,9 @@ try {
   step('once a credential is known, no screenshot comes back, not even one taken before');
   const KEY = `sk-mcp-${Date.now().toString(36)}-not-a-real-key`;
   await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'App', scope: 'editor' })).node.ref } });
-  await ok('ui_click', { target: { ref: (await ok('ui_waitFor', { role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' })).node.ref } });
+  await ok('ui_click', {
+    target: { ref: (await ok('ui_waitFor', { role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' })).node.ref }
+  });
   const settings = (await ok('ui_waitFor', { role: 'dialog', name: 'App settings', scope: 'editor' })).node;
   await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'tab', name: 'AI assistant', within: settings.ref })).node.ref } });
   const provider = (await ok('ui_waitFor', { role: 'button', name: 'OpenAI No key', exact: false, within: settings.ref })).node;
@@ -207,15 +241,25 @@ try {
   const withheld = await reply('evidence_read', { id: shots[0].editor.id });
   assert.ok(!withheld.isError, JSON.stringify(withheld.structuredContent.error ?? null));
   assert.match(withheld.structuredContent.result.withheld, /credential/);
-  assert.deepEqual(withheld.content.map((c) => c.type), ['text'], 'no image block');
+  assert.deepEqual(
+    withheld.content.map((c) => c.type),
+    ['text'],
+    'no image block'
+  );
   assert.equal(withheld.structuredContent.result.data, undefined);
   // The key left unsaved: the editor asks, and it is discarded.
   await ok('ui_press', { key: 'Escape' });
   const question = (await ok('ui_waitFor', { role: 'dialog', name: 'Discard the OpenAI key you typed?', scope: 'editor' })).node;
-  await ok('ui_click', { target: { ref: (await ok('ui_locate', { role: 'button', name: 'Discard and close', within: question.ref })).node.ref } });
+  await ok('ui_click', {
+    target: { ref: (await ok('ui_locate', { role: 'button', name: 'Discard and close', within: question.ref })).node.ref }
+  });
   await ok('ui_waitFor', { role: 'dialog', state: 'absent', scope: 'editor' });
   const still = await reply('evidence_read', { id: shots[1].preview.id });
-  assert.match(still.structuredContent.result.withheld ?? '', /credential/, 'a credential once seen is remembered for the rest of the session');
+  assert.match(
+    still.structuredContent.result.withheld ?? '',
+    /credential/,
+    'a credential once seen is remembered for the rest of the session'
+  );
   for (const r of [withheld, still]) assert.equal(JSON.stringify(r).includes(KEY), false, 'the key never comes back');
 
   step('the client disconnects without closing it: server, host, app, preview and run folder all go');

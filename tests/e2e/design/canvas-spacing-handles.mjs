@@ -29,7 +29,14 @@ const H = 900;
 
 const app = await electron.launch({
   args: ['.'],
-  env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), SITEORIGIN_DOCUMENTS: join(WORK, 'documents'), SITEORIGIN_HOME: join(WORK, 'home'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
+  env: {
+    ...process.env,
+    SITEORIGIN_USER_DATA: join(WORK, 'userdata'),
+    SITEORIGIN_DOCUMENTS: join(WORK, 'documents'),
+    SITEORIGIN_HOME: join(WORK, 'home'),
+    OPENAI_API_KEY: '',
+    ANTHROPIC_API_KEY: ''
+  }
 });
 const win = await app.firstWindow();
 const errors = [];
@@ -67,7 +74,11 @@ async function shot(state, check, { themes = LIGHT, hold = null, pad = 90, aroun
     await pause(250);
     const letGo = hold ? await hold() : (await win.mouse.move(2, 450), null);
     await pause(300);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       if (letGo) await letGo();
       throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
@@ -80,7 +91,10 @@ async function shot(state, check, { themes = LIGHT, hold = null, pad = 90, aroun
     const y1 = Math.min(canvas.y + canvas.height, sel.y + sel.height + pad);
     const path = join(OUT, `${state}--${theme}.png`);
     // Through the DevTools protocol: Playwright's own screenshot of an Electron window is taken at one pixel per CSS pixel.
-    const png = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: x0, y: y0, width: Math.max(80, x1 - x0), height: Math.max(80, y1 - y0), scale: 1 } });
+    const png = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: x0, y: y0, width: Math.max(80, x1 - x0), height: Math.max(80, y1 - y0), scale: 1 }
+    });
     writeFileSync(path, Buffer.from(png.data, 'base64'));
     written.push(path);
     console.log('wrote', path, JSON.stringify(await handles()));
@@ -103,28 +117,32 @@ const hover = (testId) => async () => {
   return null;
 };
 /** Press a handle and drag it `dx`, `dy` screen pixels, held down; the returned function presses Escape and lets go. */
-const drag = (testId, dx, dy, { alt = false } = {}) => async () => {
-  const c = await centre(testId);
-  await win.mouse.move(c.x, c.y);
-  if (alt) await win.keyboard.down('Alt');
-  await win.mouse.down();
-  await win.mouse.move(c.x + dx / 2, c.y + dy / 2, { steps: 4 });
-  await win.mouse.move(c.x + dx, c.y + dy, { steps: 4 });
-  await win.getByTestId('spacing-hud').waitFor({ timeout: 5000 });
-  await pause(400);
-  return async () => {
-    await win.keyboard.press('Escape');
-    await win.mouse.up();
-    if (alt) await win.keyboard.up('Alt');
-    await pause(300);
+const drag =
+  (testId, dx, dy, { alt = false } = {}) =>
+  async () => {
+    const c = await centre(testId);
+    await win.mouse.move(c.x, c.y);
+    if (alt) await win.keyboard.down('Alt');
+    await win.mouse.down();
+    await win.mouse.move(c.x + dx / 2, c.y + dy / 2, { steps: 4 });
+    await win.mouse.move(c.x + dx, c.y + dy, { steps: 4 });
+    await win.getByTestId('spacing-hud').waitFor({ timeout: 5000 });
+    await pause(400);
+    return async () => {
+      await win.keyboard.press('Escape');
+      await win.mouse.up();
+      if (alt) await win.keyboard.up('Alt');
+      await pause(300);
+    };
   };
-};
 
 const layerRow = (name) => win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: name }).first();
 /** Open the Layers tree until a row shows. */
 async function reveal(row) {
   for (let i = 0; i < 12 && !(await row.isVisible()); i++) {
-    const closed = win.locator('[role="tree"][aria-label="Layers"] [aria-expanded="false"] .tree-toggle, [role="tree"][aria-label="Layers"] .list-item[aria-expanded="false"] .tree-toggle');
+    const closed = win.locator(
+      '[role="tree"][aria-label="Layers"] [aria-expanded="false"] .tree-toggle, [role="tree"][aria-label="Layers"] .list-item[aria-expanded="false"] .tree-toggle'
+    );
     if (!(await closed.count())) break;
     await closed.first().click();
     await pause(150);
@@ -150,25 +168,43 @@ async function selectPart(section, part) {
 
 // ---- A business site, with a fixture section first on the page ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
 await win.getByRole('radio', { name: 'Desktop', exact: true }).first().click();
 const pageId = (await snapshot()).site.homePageId;
 const owner = { kind: 'page', id: pageId };
-const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }], 'Insert section');
-const [{ nodeId: panel }] = await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }], 'Insert panel');
+const [{ nodeId: section }] = await apply(
+  [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }],
+  'Insert section'
+);
+const [{ nodeId: panel }] = await apply(
+  [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }],
+  'Insert panel'
+);
 await apply(
   [
     { type: 'node.insert', owner, parentId: panel, primitive: 'heading', text: 'Visit the studio' },
-    { type: 'node.insert', owner, parentId: panel, primitive: 'paragraph', text: 'Open Tuesday to Saturday, ten until four. Bring your floor plan and we will sketch it with you.' }
+    {
+      type: 'node.insert',
+      owner,
+      parentId: panel,
+      primitive: 'paragraph',
+      text: 'Open Tuesday to Saturday, ten until four. Bring your floor plan and we will sketch it with you.'
+    }
   ],
   'Fill panel'
 );
 const [{ nodeId: badge }] = await apply([{ type: 'node.insert', owner, parentId: panel, primitive: 'stack' }], 'Insert badge');
 await apply([{ type: 'node.insert', owner, parentId: badge, primitive: 'paragraph', text: 'New' }], 'Fill badge');
-const [{ nodeId: grid }] = await apply([{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'grid' }], 'Insert grid');
+const [{ nodeId: grid }] = await apply(
+  [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'grid' }],
+  'Insert grid'
+);
 const [{ nodeId: col1 }, { nodeId: col2 }] = await apply(
   [
     { type: 'node.insert', owner, parentId: grid, primitive: 'stack' },
@@ -179,7 +215,13 @@ const [{ nodeId: col1 }, { nodeId: col2 }] = await apply(
 await apply(
   [
     { type: 'node.insert', owner, parentId: col1, primitive: 'heading', text: 'Considered layouts' },
-    { type: 'node.insert', owner, parentId: col1, primitive: 'paragraph', text: 'Rooms that hold their shape as the light moves through the day.' },
+    {
+      type: 'node.insert',
+      owner,
+      parentId: col1,
+      primitive: 'paragraph',
+      text: 'Rooms that hold their shape as the light moves through the day.'
+    },
     { type: 'node.insert', owner, parentId: col2, primitive: 'heading', text: 'Honest materials' },
     { type: 'node.insert', owner, parentId: col2, primitive: 'paragraph', text: 'Timber, lime and stone, chosen to age well.' }
   ],
@@ -225,7 +267,8 @@ await shot('section-rest', '.ov-space-handle', { themes: BOTH });
   const side = hs.find((h) => h === 'spacing-padding-right') ?? hs.find((h) => h === 'spacing-padding-left');
   if (side) await shot('section-drag-side', '[data-testid="spacing-hud"]', { hold: drag(side, side.endsWith('right') ? -40 : 40, 0) });
   else console.log('skipped section-drag-side: no side padding handle on the section');
-  if (hs.includes('spacing-padding-top')) await shot('section-drag-top', '[data-testid="spacing-hud"]', { themes: BOTH, hold: drag('spacing-padding-top', 0, 30) });
+  if (hs.includes('spacing-padding-top'))
+    await shot('section-drag-top', '[data-testid="spacing-hud"]', { themes: BOTH, hold: drag('spacing-padding-top', 0, 30) });
   if (hs.includes('spacing-margin-top')) await shot('section-hover-margin-top', '.ov-space-handle', { hold: hover('spacing-margin-top') });
   else console.log('skipped section-hover-margin-top: no top margin handle on the section');
 }
@@ -243,7 +286,8 @@ await shot('panel-rest', '.ov-space-handle', { themes: BOTH });
   if (gap) await shot('panel-drag-gap', '[data-testid="spacing-hud"]', { themes: BOTH, hold: drag(gap, 0, 24) });
   else console.log('skipped panel-drag-gap: no gap handle');
   // Its space below (Large): a margin band with something in it.
-  if (hs.includes('spacing-margin-bottom')) await shot('panel-hover-margin', '[data-testid="spacing-hud"]', { hold: hover('spacing-margin-bottom') });
+  if (hs.includes('spacing-margin-bottom'))
+    await shot('panel-hover-margin', '[data-testid="spacing-hud"]', { hold: hover('spacing-margin-bottom') });
 }
 
 // ---- The narrow badge ----
@@ -252,7 +296,8 @@ console.log('badge handles', JSON.stringify(await handles()));
 await shot('badge-rest', '.ov-space-handle', { pad: 70 });
 {
   const hs = await handles();
-  if (hs.includes('spacing-margin-top')) await shot('badge-hover-margin', '.ov-space-handle', { pad: 70, hold: hover('spacing-margin-top') });
+  if (hs.includes('spacing-margin-top'))
+    await shot('badge-hover-margin', '.ov-space-handle', { pad: 70, hold: hover('spacing-margin-top') });
 }
 
 // ---- The uneven grid: its divider ----

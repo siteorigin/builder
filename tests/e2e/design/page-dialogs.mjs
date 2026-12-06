@@ -48,7 +48,12 @@ async function clip() {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 24));
   const y = Math.max(0, Math.floor(box.y - 24));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 48)), height: Math.min(size.height - y, Math.ceil(box.height + 48)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + 48)),
+    height: Math.min(size.height - y, Math.ceil(box.height + 48))
+  };
 }
 
 /**
@@ -63,9 +68,19 @@ async function shot(state, check, { themes = BOTH, full = false, focus = 'Cancel
     await win.mouse.move(4, 4);
     await pause(280);
     if (!(await dialog.isVisible())) throw new Error(`"${state}" (${theme}): no dialog on screen; refusing to write`);
-    if (!(await dialog.locator(check).first().isVisible().catch(() => false))) throw new Error(`"${state}" (${theme}): "${check}" is not in the dialog; refusing to write`);
-    const focused = await win.evaluate(() => (document.activeElement === document.body ? '(page body)' : document.activeElement?.textContent?.trim().slice(0, 60)));
-    if (focus !== null && focused !== focus) throw new Error(`"${state}" (${theme}): focus is on "${focused}", expected "${focus}"; refusing to write`);
+    if (
+      !(await dialog
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      throw new Error(`"${state}" (${theme}): "${check}" is not in the dialog; refusing to write`);
+    const focused = await win.evaluate(() =>
+      document.activeElement === document.body ? '(page body)' : document.activeElement?.textContent?.trim().slice(0, 60)
+    );
+    if (focus !== null && focused !== focus)
+      throw new Error(`"${state}" (${theme}): focus is on "${focused}", expected "${focus}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await clip() }) });
     written.push(path);
@@ -106,28 +121,76 @@ const footerNode = st.site.shell.footer.rootIds[0];
 
 await apply(
   [
-    { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/', afterPageId: about, layoutId: 'intro', addToNavigation: true },
-    { type: 'page.create', pageId: 'pg_garden', title: 'Garden design', route: '/services/garden-design/', afterPageId: 'pg_services', layoutId: 'intro' },
-    { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchen and bathroom renovations for heritage villas', route: '/services/kitchen-and-bathroom-renovations/', afterPageId: 'pg_garden', layoutId: 'intro' },
+    {
+      type: 'page.create',
+      pageId: 'pg_services',
+      title: 'Services',
+      route: '/services/',
+      afterPageId: about,
+      layoutId: 'intro',
+      addToNavigation: true
+    },
+    {
+      type: 'page.create',
+      pageId: 'pg_garden',
+      title: 'Garden design',
+      route: '/services/garden-design/',
+      afterPageId: 'pg_services',
+      layoutId: 'intro'
+    },
+    {
+      type: 'page.create',
+      pageId: 'pg_kitchens',
+      title: 'Kitchen and bathroom renovations for heritage villas',
+      route: '/services/kitchen-and-bathroom-renovations/',
+      afterPageId: 'pg_garden',
+      layoutId: 'intro'
+    },
     { type: 'page.create', pageId: 'pg_careers', title: 'Careers', route: '/careers/', afterPageId: contact, layoutId: 'intro' },
-    { type: 'page.create', pageId: 'pg_spring', title: 'Spring open studio', route: '/spring-open-studio/', afterPageId: 'pg_careers', layoutId: 'intro' },
+    {
+      type: 'page.create',
+      pageId: 'pg_spring',
+      title: 'Spring open studio',
+      route: '/spring-open-studio/',
+      afterPageId: 'pg_careers',
+      layoutId: 'intro'
+    },
     { type: 'page.update', pageId: 'pg_spring', draft: true }
   ],
   'Add pages'
 );
 st = (await snapshot()).state;
-const details = Object.values(st.pages[contact].nodes).find((n) => n.kind === 'instance' && st.components[n.definitionId]?.componentId === 'contact.details');
-const faq = Object.values(st.pages[contact].nodes).find((n) => n.kind === 'instance' && st.components[n.definitionId]?.componentId === 'faq.list');
+const details = Object.values(st.pages[contact].nodes).find(
+  (n) => n.kind === 'instance' && st.components[n.definitionId]?.componentId === 'contact.details'
+);
+const faq = Object.values(st.pages[contact].nodes).find(
+  (n) => n.kind === 'instance' && st.components[n.definitionId]?.componentId === 'faq.list'
+);
 const footerContact = st.site.shell.footer.nodes[footerNode].props.links.find((l) => l.link.target === contact);
-const cta = (pageId) => Object.values(st.pages[pageId].nodes).find((n) => n.kind === 'instance' && st.components[n.definitionId]?.componentId === 'cta.banner');
+const cta = (pageId) =>
+  Object.values(st.pages[pageId].nodes).find((n) => n.kind === 'instance' && st.components[n.definitionId]?.componentId === 'cta.banner');
 
 await apply(
   [
     // Contact's sections carry IDs that links jump to, and About has neither.
     { type: 'node.setContent', owner: { kind: 'page', id: contact }, nodeId: details.id, field: 'anchor', value: 'studio-hours' },
     { type: 'node.setContent', owner: { kind: 'page', id: contact }, nodeId: faq.id, field: 'anchor', value: 'questions' },
-    { type: 'instance.setProp', owner: header, nodeId: headerNode, prop: 'ctaLink', value: { type: 'page', target: contact, anchor: 'studio-hours' } },
-    { type: 'instance.setProp', owner: footer, nodeId: footerNode, prop: 'links', itemId: footerContact.id, field: 'link', value: { type: 'page', target: contact, anchor: 'questions' } },
+    {
+      type: 'instance.setProp',
+      owner: header,
+      nodeId: headerNode,
+      prop: 'ctaLink',
+      value: { type: 'page', target: contact, anchor: 'studio-hours' }
+    },
+    {
+      type: 'instance.setProp',
+      owner: footer,
+      nodeId: footerNode,
+      prop: 'links',
+      itemId: footerContact.id,
+      field: 'link',
+      value: { type: 'page', target: contact, anchor: 'questions' }
+    },
     // Home lists two services as cards, and the Services page links to Garden design from its call to action.
     {
       type: 'node.insert',
@@ -139,7 +202,13 @@ await apply(
         items: [
           { id: 'i_cardgarden', pageLink: { type: 'page', target: 'pg_garden' }, title: '', description: '', image: null },
           { id: 'i_cardkitchen', pageLink: { type: 'page', target: 'pg_kitchens' }, title: '', description: '', image: null },
-          { id: 'i_cardservices', pageLink: { type: 'page', target: 'pg_services' }, title: 'Everything we offer', description: '', image: null }
+          {
+            id: 'i_cardservices',
+            pageLink: { type: 'page', target: 'pg_services' },
+            title: 'Everything we offer',
+            description: '',
+            image: null
+          }
         ]
       }
     }
@@ -152,16 +221,41 @@ const aboutCta = cta(about);
 if (aboutCta) {
   const props = st.pages[about].nodes[aboutCta.id].props;
   const linkProp = Object.keys(props).find((k) => props[k] && typeof props[k] === 'object' && props[k].type === 'page');
-  if (linkProp) await apply([{ type: 'instance.setProp', owner: { kind: 'page', id: about }, nodeId: aboutCta.id, prop: linkProp, value: { type: 'page', target: 'pg_services' } }], 'Point About at Services');
+  if (linkProp)
+    await apply(
+      [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: about },
+          nodeId: aboutCta.id,
+          prop: linkProp,
+          value: { type: 'page', target: 'pg_services' }
+        }
+      ],
+      'Point About at Services'
+    );
 }
 const homeCta = cta(home);
 if (homeCta) {
   const props = st.pages[home].nodes[homeCta.id].props;
   const linkProp = Object.keys(props).find((k) => props[k] && typeof props[k] === 'object' && props[k].type === 'page');
-  if (linkProp) await apply([{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: homeCta.id, prop: linkProp, value: { type: 'page', target: contact, anchor: 'studio-hours' } }], 'Point Home at Contact hours');
+  if (linkProp)
+    await apply(
+      [
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: home },
+          nodeId: homeCta.id,
+          prop: linkProp,
+          value: { type: 'page', target: contact, anchor: 'studio-hours' }
+        }
+      ],
+      'Point Home at Contact hours'
+    );
 }
 
-if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Pages"]').click();
+if ((await win.locator('.rail [aria-label="Pages"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Pages"]').click();
 await pause(600);
 
 // ---- Delete page ----
@@ -220,7 +314,8 @@ await shot('set-home-long', 'input[type="checkbox"]', { themes: LIGHT });
 await dismiss();
 
 st = (await snapshot()).state;
-if (st.site.homePageId !== home || !st.pages.pg_careers || !st.pages.pg_services || !st.pages[contact]) throw new Error('a dialog changed the project; every one must be dismissed');
+if (st.site.homePageId !== home || !st.pages.pg_careers || !st.pages.pg_services || !st.pages[contact])
+  throw new Error('a dialog changed the project; every one must be dismissed');
 if (errors.length) throw new Error(`page errors: ${errors.join('\n')}`);
 
 await win.evaluate(() => window.builder.projects.close());

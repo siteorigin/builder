@@ -15,7 +15,8 @@ import { isGroupStyleState, parseStyleScopeKey } from './types';
 export const INTERACTION_GROUP_CLASS = 'so-group';
 
 /** Whether a node is a group: a container marked as one. */
-export const isInteractionGroup = (node: GraphNode | undefined | null): boolean => !!node && node.kind === 'element' && (node as { interactionGroup?: unknown }).interactionGroup === true;
+export const isInteractionGroup = (node: GraphNode | undefined | null): boolean =>
+  !!node && node.kind === 'element' && (node as { interactionGroup?: unknown }).interactionGroup === true;
 
 /**
  * Each node's parent in a tree: children of containers and repeats, and content placed in a placement's slots, which
@@ -25,7 +26,12 @@ function parentsOf(tree: NodeTree): Map<string, string> {
   const out = new Map<string, string>();
   for (const n of Object.values(tree.nodes ?? {})) {
     if (!n || typeof n !== 'object') continue;
-    const lists = n.kind === 'element' || n.kind === 'repeat' || n.kind === 'slot' ? [n.children] : n.kind === 'instance' ? Object.values(n.slots ?? {}) : [];
+    const lists =
+      n.kind === 'element' || n.kind === 'repeat' || n.kind === 'slot'
+        ? [n.children]
+        : n.kind === 'instance'
+          ? Object.values(n.slots ?? {})
+          : [];
     for (const list of lists) if (Array.isArray(list)) for (const c of list) if (typeof c === 'string' && !out.has(c)) out.set(c, n.id);
   }
   return out;
@@ -71,7 +77,11 @@ export const enclosingGroup = (tree: NodeTree | undefined | null, nodeId: string
  * A code component's source without its comments and stylesheets, where a group selector names the class too. Comments
  * go first: one that mentions a stylesheet's tag would otherwise start a stylesheet that swallows the markup after it.
  */
-const codeMarkup = (source: string) => source.replace(/<!--[\s\S]*?-->/g, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/\/\*[\s\S]*?\*\//g, '');
+const codeMarkup = (source: string) =>
+  source
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
 /** A code component's markup that renders an interaction group (the class written as a class name of its own). */
 const CODE_GROUP = new RegExp(`(^|[^\\w-])${INTERACTION_GROUP_CLASS}(?![\\w-])`);
 
@@ -83,7 +93,12 @@ const CODE_GROUP = new RegExp(`(^|[^\\w-])${INTERACTION_GROUP_CLASS}(?![\\w-])`)
  * its groups) lets its parts follow it, and the rule itself still needs that group around the part to apply. `lookups`
  * keeps one lookup per design across a pass.
  */
-export function partInInteractionGroup(def: ComponentDefinition | undefined, partId: string, placed: boolean, lookups?: Map<string, (nodeId: string) => string | null>): boolean {
+export function partInInteractionGroup(
+  def: ComponentDefinition | undefined,
+  partId: string,
+  placed: boolean,
+  lookups?: Map<string, (nodeId: string) => string | null>
+): boolean {
   if (placed) return true;
   // Its root, as a managed design's, is no part of any group of its own markup: only one around the placement reaches it.
   if (def?.kind === 'code') return partId !== 'root' && typeof def.source === 'string' && CODE_GROUP.test(codeMarkup(def.source));
@@ -100,10 +115,15 @@ export function partInInteractionGroup(def: ComponentDefinition | undefined, par
 
 /** A set of styles without its group state rules (those no group can show stay unshown when copied elsewhere). */
 export function withoutGroupStates(styles: ResponsiveStyles | undefined): ResponsiveStyles | undefined {
-  if (!styles || typeof styles !== 'object' || !Object.keys(styles).some((k) => isGroupStyleState(parseStyleScopeKey(k)?.state))) return styles;
+  if (!styles || typeof styles !== 'object' || !Object.keys(styles).some((k) => isGroupStyleState(parseStyleScopeKey(k)?.state)))
+    return styles;
   return Object.fromEntries(Object.entries(styles).filter(([k]) => !isGroupStyleState(parseStyleScopeKey(k)?.state))) as ResponsiveStyles;
 }
 
 /** Whether a set of styles holds any group state rule. */
 export const hasGroupStyles = (styles: ResponsiveStyles | undefined | null): boolean =>
-  !!styles && typeof styles === 'object' && Object.entries(styles).some(([k, v]) => isGroupStyleState(parseStyleScopeKey(k)?.state) && !!v && typeof v === 'object' && Object.keys(v).length > 0);
+  !!styles &&
+  typeof styles === 'object' &&
+  Object.entries(styles).some(
+    ([k, v]) => isGroupStyleState(parseStyleScopeKey(k)?.state) && !!v && typeof v === 'object' && Object.keys(v).length > 0
+  );

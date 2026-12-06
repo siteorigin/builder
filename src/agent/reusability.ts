@@ -13,18 +13,27 @@ export interface ComponentWarning {
 }
 
 /** Reusability warnings as a model can act on them: which component, which node, what to do. */
-export function componentWarnings(diags: readonly Diagnostic[], limit = REUSABILITY_FEEDBACK_LIMIT): { componentWarnings?: ComponentWarning[]; omittedComponentWarnings?: number } {
+export function componentWarnings(
+  diags: readonly Diagnostic[],
+  limit = REUSABILITY_FEEDBACK_LIMIT
+): { componentWarnings?: ComponentWarning[]; omittedComponentWarnings?: number } {
   const found = diags.filter((d) => isReusabilityWarning(d) && d.owner?.kind === 'component');
   if (!found.length) return {};
   return {
-    componentWarnings: found.slice(0, limit).map((d) => ({ code: d.code, definitionId: d.owner!.id, ...(d.nodeId ? { nodeId: d.nodeId } : {}), message: d.message })),
+    componentWarnings: found
+      .slice(0, limit)
+      .map((d) => ({ code: d.code, definitionId: d.owner!.id, ...(d.nodeId ? { nodeId: d.nodeId } : {}), message: d.message })),
     ...(found.length > limit ? { omittedComponentWarnings: found.length - limit } : {})
   };
 }
 
 /** JSON with object keys in order, so two values that differ only in key order compare equal. */
 const sortedJson = (v: unknown): string =>
-  JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+  JSON.stringify(v, (_k, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x
+  );
 
 /** The project components whose definition differs between two states, including ones added since the first. */
 export function changedComponents(before: ProjectState, after: ProjectState): Set<string> {
@@ -41,7 +50,11 @@ export function changedComponents(before: ProjectState, after: ProjectState): Se
  * The reusability warnings `after` brings in on the components it changed: a change to one component, or to the site
  * styles, never reports another component the run left alone. `changed` may be given lazily.
  */
-export function introducedReusability(before: readonly Diagnostic[], after: readonly Diagnostic[], changed: ReadonlySet<string> | (() => ReadonlySet<string>)): Diagnostic[] {
+export function introducedReusability(
+  before: readonly Diagnostic[],
+  after: readonly Diagnostic[],
+  changed: ReadonlySet<string> | (() => ReadonlySet<string>)
+): Diagnostic[] {
   const found = after.filter(isReusabilityWarning);
   // Most projects have none: nothing to compare, and no definitions to read.
   if (!found.length) return [];

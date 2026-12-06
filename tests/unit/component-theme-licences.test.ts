@@ -39,11 +39,23 @@ describe('componentThemesNotice', () => {
   it('stays a generated README', () => {
     const s = createStarterState('business', 'Mixed', false);
     withComponent(s, 'acme.hero', 'acme-pro', 'LicenseRef-SiteOrigin-Commercial-1.0');
-    const readme = projectReadme('Mixed', false, themeNotice({ name: 'Foundation', license: 'MIT-0' }, fontNotices, componentThemesNotice(s)));
+    const readme = projectReadme(
+      'Mixed',
+      false,
+      themeNotice({ name: 'Foundation', license: 'MIT-0' }, fontNotices, componentThemesNotice(s))
+    );
     expect(readme).toContain('acme-pro');
     expect(isGeneratedReadme(readme)).toBe(true);
     // Beside the sample pictures' notice (#3803), still the app's.
-    expect(isGeneratedReadme(projectReadme('Mixed', false, themeNotice({ name: 'Foundation', license: 'MIT-0' }, { ...fontNotices, samples: true }, componentThemesNotice(s))))).toBe(true);
+    expect(
+      isGeneratedReadme(
+        projectReadme(
+          'Mixed',
+          false,
+          themeNotice({ name: 'Foundation', license: 'MIT-0' }, { ...fontNotices, samples: true }, componentThemesNotice(s))
+        )
+      )
+    ).toBe(true);
     expect(isGeneratedReadme(readme.replace('acme-pro', 'other'))).toBe(true);
     expect(isGeneratedReadme(readme.replace(/\n$/, ' Redistribution needs our sign-off.\n'))).toBe(false);
   });

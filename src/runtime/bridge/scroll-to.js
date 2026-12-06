@@ -134,7 +134,14 @@ export function scrollToDesc(desc, show, waiting = false, moved = false) {
   // Asked for in so many words (`show`: the command menu, Layers) or just moved, one in view already is still kept
   // there while the page settles: from where it shows now, so the author's own scrolling ends that at once.
   if (shows && (!fits || show || moved)) {
-    bridge.shownHold = { desc, show, until: performance.now() + SHOWN_SETTLE_MS, still: 0, lastY: scrollY, at: fits ? r.top + scrollY : null };
+    bridge.shownHold = {
+      desc,
+      show,
+      until: performance.now() + SHOWN_SETTLE_MS,
+      still: 0,
+      lastY: scrollY,
+      at: fits ? r.top + scrollY : null
+    };
     scheduleRects();
   }
   if (fits) return true;
@@ -152,7 +159,8 @@ export function retryScroll() {
   else if (p.after) {
     // The page has the change: its element is where the change put it (already on the page, for a move).
     bridge.pendingScroll = null;
-    if (!scrollToDesc(p.desc, p.show, false, true)) bridge.pendingScroll = { desc: p.desc, show: p.show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
+    if (!scrollToDesc(p.desc, p.show, false, true))
+      bridge.pendingScroll = { desc: p.desc, show: p.show, until: performance.now() + SCROLL_WAIT_MS, after: 0 };
   } else if (scrollToDesc(p.desc, p.show, true)) bridge.pendingScroll = null;
 }
 /**
@@ -167,7 +175,11 @@ export function installScrollTo() {
   window.addEventListener('pointerdown', endScrolling, { capture: true, passive: true });
   // The author's own scrolling, or a click in the page: the page stays where the author has it.
   for (const type of ['wheel', 'touchstart', 'pointerdown']) window.addEventListener(type, stopShowing, { capture: true, passive: true });
-  window.addEventListener('keydown', (e) => {
-    if (SCROLL_KEYS.has(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) stopShowing();
-  }, { capture: true, passive: true });
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (SCROLL_KEYS.has(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) stopShowing();
+    },
+    { capture: true, passive: true }
+  );
 }

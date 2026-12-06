@@ -7,7 +7,15 @@
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { familyScript, FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef, LIBRARY_SAMPLE, SCRIPT_SAMPLES } from '@catalogue/font-library';
+import {
+  familyScript,
+  FONTSOURCE_ID_RE,
+  libraryFamily,
+  type FontsourceListing,
+  type LibraryFontRef,
+  LIBRARY_SAMPLE,
+  SCRIPT_SAMPLES
+} from '@catalogue/font-library';
 import { FONT_SCRIPTS } from '@shared/font-scripts';
 import { FONT_FAMILY_RE, isUnicodeRange, unicodeRangeHas } from '@shared/fonts';
 import type { FontCategory, FontSource } from '@shared/types';
@@ -69,7 +77,8 @@ export const libraryDir = (resources: string) => join(resources, 'resources', 'f
  */
 export async function fetchLimited(url: string, maxBytes: number, fetcher: Fetcher = platformFetch, signal?: AbortSignal): Promise<Buffer> {
   const u = new URL(url);
-  if (u.protocol !== 'https:' || !HOSTS.has(u.hostname)) throw new FontLibraryError(`The font library downloads only from Fontsource and jsDelivr, not ${u.hostname}.`);
+  if (u.protocol !== 'https:' || !HOSTS.has(u.hostname))
+    throw new FontLibraryError(`The font library downloads only from Fontsource and jsDelivr, not ${u.hostname}.`);
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const both = signal ? AbortSignal.any([signal, timeout]) : timeout;
   let res: Response;
@@ -77,14 +86,19 @@ export async function fetchLimited(url: string, maxBytes: number, fetcher: Fetch
     res = await fetcher(url, { signal: both, redirect: 'error', credentials: 'omit' });
   } catch {
     if (signal?.aborted) throw new FontLibraryError('The download was stopped.');
-    throw new FontLibraryError(timeout.aborted ? 'Fontsource took too long to answer. Check your internet connection and try again.' : 'Fontsource could not be reached. Check your internet connection and try again.');
+    throw new FontLibraryError(
+      timeout.aborted
+        ? 'Fontsource took too long to answer. Check your internet connection and try again.'
+        : 'Fontsource could not be reached. Check your internet connection and try again.'
+    );
   }
   const refuse = async (message: string): Promise<never> => {
     await res.body?.cancel().catch(() => undefined);
     throw new FontLibraryError(message);
   };
   if (res.status === 404) return refuse(`Fontsource has no ${u.pathname.split('/').pop()}.`);
-  if (!res.ok || !res.body) return refuse(`Fontsource could not send ${u.pathname.split('/').pop()} (error ${res.status}). Try again later.`);
+  if (!res.ok || !res.body)
+    return refuse(`Fontsource could not send ${u.pathname.split('/').pop()} (error ${res.status}). Try again later.`);
   const length = Number(res.headers.get('content-length'));
   if (Number.isFinite(length) && length > maxBytes) return refuse(`${u.pathname.split('/').pop()} is larger than the font library takes.`);
   const chunks: Uint8Array[] = [];
@@ -104,7 +118,11 @@ export async function fetchLimited(url: string, maxBytes: number, fetcher: Fetch
   } catch (e) {
     if (e instanceof FontLibraryError) throw e;
     if (signal?.aborted) throw new FontLibraryError('The download was stopped.');
-    throw new FontLibraryError(timeout.aborted ? 'Fontsource took too long to send the font. Try again.' : 'The download was cut off. Check your internet connection and try again.');
+    throw new FontLibraryError(
+      timeout.aborted
+        ? 'Fontsource took too long to send the font. Try again.'
+        : 'The download was cut off. Check your internet connection and try again.'
+    );
   }
   return Buffer.concat(chunks);
 }
@@ -131,8 +149,14 @@ export function facesFromCss(id: string, css: string, subsets?: readonly string[
     if (!subset) continue;
     if (subsets && !subsets.includes(subset)) continue;
     // A numbered piece is a slice of a script's characters: without its range it would claim every character.
-    if ((f.unicodeRange || /^\d+$/.test(subset)) && !isUnicodeRange(f.unicodeRange ?? '')) throw new FontLibraryError(`${id} declares a character range the library cannot read.`);
-    faces.push({ file, style: f.style, weight: f.weight.replace(/\s+/g, ' '), ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) });
+    if ((f.unicodeRange || /^\d+$/.test(subset)) && !isUnicodeRange(f.unicodeRange ?? ''))
+      throw new FontLibraryError(`${id} declares a character range the library cannot read.`);
+    faces.push({
+      file,
+      style: f.style,
+      weight: f.weight.replace(/\s+/g, ' '),
+      ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {})
+    });
   }
   return faces;
 }
@@ -163,17 +187,32 @@ export async function planFamily(
   if (!FONTSOURCE_ID_RE.test(id)) throw new FontLibraryError('That is not a Fontsource font.');
   let pkg = pick.package;
   if (!pkg) {
-    const resolved = JSON.parse((await fetchLimited(`${RESOLVE}@fontsource-variable/${id}/resolved`, TEXT_MAX, fetcher, signal)).toString('utf8')) as { version?: unknown };
-    if (typeof resolved?.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(resolved.version)) throw new FontLibraryError(`Fontsource has no variable version of ${id}.`);
+    const resolved = JSON.parse(
+      (await fetchLimited(`${RESOLVE}@fontsource-variable/${id}/resolved`, TEXT_MAX, fetcher, signal)).toString('utf8')
+    ) as { version?: unknown };
+    if (typeof resolved?.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(resolved.version))
+      throw new FontLibraryError(`Fontsource has no variable version of ${id}.`);
     pkg = `@fontsource-variable/${id}@${resolved.version}`;
   }
   const base = `${JSDELIVR_NPM}${pkg}/`;
-  const meta = JSON.parse((await fetchLimited(`${base}metadata.json`, TEXT_MAX, fetcher, signal)).toString('utf8')) as { family?: unknown; category?: unknown; styles?: unknown; subsets?: unknown; license?: { type?: unknown } };
+  const meta = JSON.parse((await fetchLimited(`${base}metadata.json`, TEXT_MAX, fetcher, signal)).toString('utf8')) as {
+    family?: unknown;
+    category?: unknown;
+    styles?: unknown;
+    subsets?: unknown;
+    license?: { type?: unknown };
+  };
   const license = meta?.license?.type;
-  if (typeof license !== 'string' || !LICENSES.has(license)) throw new FontLibraryError(`${typeof meta?.family === 'string' ? meta.family : id} is not under a license the font library can add (${typeof license === 'string' ? license : 'none given'}).`);
+  if (typeof license !== 'string' || !LICENSES.has(license))
+    throw new FontLibraryError(
+      `${typeof meta?.family === 'string' ? meta.family : id} is not under a license the font library can add (${typeof license === 'string' ? license : 'none given'}).`
+    );
   if (typeof meta.family !== 'string') throw new FontLibraryError(`Fontsource does not name the family of ${id}.`);
   // The family becomes a quoted CSS name in the generated site, so it must be one the project can hold.
-  if (!FONT_FAMILY_RE.test(meta.family)) throw new FontLibraryError(`${meta.family.slice(0, 80)} has a name the site’s styles cannot use, so the font library cannot add it. Download its files and add them under another name.`);
+  if (!FONT_FAMILY_RE.test(meta.family))
+    throw new FontLibraryError(
+      `${meta.family.slice(0, 80)} has a name the site’s styles cannot use, so the font library cannot add it. Download its files and add them under another name.`
+    );
   const sheets = pick.css ?? ['index.css', ...(Array.isArray(meta.styles) && meta.styles.includes('italic') ? ['wght-italic.css'] : [])];
   const faces: LibraryFace[] = [];
   for (const sheet of sheets) {
@@ -250,9 +289,11 @@ export async function bundledFamily(dir: string, id: string): Promise<{ family: 
   const notice = await fs.readFile(join(dir, id, 'LICENSE'), 'utf8').catch(() => '');
   const files: AcquiredFile[] = [];
   for (const face of entry.faces) {
-    if (!WOFF2_NAME.test(face.file)) throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
+    if (!WOFF2_NAME.test(face.file))
+      throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
     const bytes = await fs.readFile(join(dir, id, face.file)).catch(() => null);
-    if (!bytes || sha(bytes) !== face.sha256 || !notice.trim()) throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
+    if (!bytes || sha(bytes) !== face.sha256 || !notice.trim())
+      throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
     files.push({ name: face.file, bytes, fontSource: sourceOf(entry, notice, face) });
   }
   return { family: family.name, category: family.category, files };
@@ -276,7 +317,10 @@ function cachedPlan(id: string, fetcher: Fetcher): Promise<FamilyPlan> {
  * name the package gives it, which the import uses: a variable file's own tables often name only its default instance
  * ("Fira Code Light", "Newsreader 16pt 16pt").
  */
-export async function acquireFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher; signal?: AbortSignal }): Promise<{ family: string; category?: FontCategory; files: AcquiredFile[]; note?: string }> {
+export async function acquireFamily(
+  ref: LibraryFontRef,
+  opts: { resources: string; fetch?: Fetcher; signal?: AbortSignal }
+): Promise<{ family: string; category?: FontCategory; files: AcquiredFile[]; note?: string }> {
   if (ref.source === 'bundled') return bundledFamily(libraryDir(opts.resources), ref.id);
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
@@ -292,7 +336,9 @@ const scriptSample = (subset: string) => SCRIPT_SAMPLES[subset] ?? FONT_SCRIPTS.
  * `familyScript`), else Latin's, else those of the first script it has.
  */
 export function previewSample(subsets: readonly string[], family = ''): string {
-  const own = familyScript(subsets, family, (s) => !!scriptSample(s)) ?? (subsets.includes('latin') || !subsets.length ? undefined : subsets.find(scriptSample));
+  const own =
+    familyScript(subsets, family, (s) => !!scriptSample(s)) ??
+    (subsets.includes('latin') || !subsets.length ? undefined : subsets.find(scriptSample));
   return (own && scriptSample(own)) || LIBRARY_SAMPLE;
 }
 
@@ -362,7 +408,12 @@ function previewFacts(faces: readonly LibraryFace[], license: string): PreviewFa
   const hi = ws.length ? Math.max(...ws) : 400;
   const fixed = (upright.length ? upright : faces).every((f) => !f.weight.includes(' '));
   const steps = fixed ? [...new Set(ws)].sort((a, b) => a - b) : [];
-  return { weights: lo === hi ? String(lo) : `${lo} ${hi}`, ...(steps.length > 1 ? { steps } : {}), italic: faces.some((f) => f.style === 'italic'), license };
+  return {
+    weights: lo === hi ? String(lo) : `${lo} ${hi}`,
+    ...(steps.length > 1 ? { steps } : {}),
+    italic: faces.some((f) => f.style === 'italic'),
+    license
+  };
 }
 
 /** Preview files fetched this session, by package and file. */
@@ -372,7 +423,16 @@ const previews = new Map<string, Promise<Buffer>>();
  * The files of a family to draw a preview with, and the words to draw: its sample's files, or with `text`, the
  * author's own words, the files those need (the editor has the sample's already), every one of the twelve for them.
  */
-export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher; text?: string }): Promise<{ files: PreviewFile[]; sample: string; facts: PreviewFacts; /** The author's characters the family has no file for. */ missing: string; /** Whether a file the preview needed could not be fetched, so some characters draw in a fallback. */ partial: boolean }> {
+export async function previewFamily(
+  ref: LibraryFontRef,
+  opts: { resources: string; fetch?: Fetcher; text?: string }
+): Promise<{
+  files: PreviewFile[];
+  sample: string;
+  facts: PreviewFacts;
+  /** The author's characters the family has no file for. */ missing: string;
+  /** Whether a file the preview needed could not be fetched, so some characters draw in a fallback. */ partial: boolean;
+}> {
   const own = (opts.text ?? '').slice(0, 200);
   const range = (f: LibraryFace) => ({ weight: f.weight, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) });
   if (ref.source === 'bundled') {
@@ -382,15 +442,23 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
     if (!family || !entry) throw new FontLibraryError('That font is not in the font library.');
     const sample = previewSample(family.subsets, family.name);
     const faces = previewFaces(entry.faces, ref.id, own || sample);
-    if (!faces.length || faces.some((f) => !WOFF2_NAME.test(f.file) || f.bytes > FILE_MAX)) throw new FontLibraryError(`${family.name} has no file to preview.`);
+    if (!faces.length || faces.some((f) => !WOFF2_NAME.test(f.file) || f.bytes > FILE_MAX))
+      throw new FontLibraryError(`${family.name} has no file to preview.`);
     const files: PreviewFile[] = [];
     for (const face of faces) {
       // Checked as an Add checks it: a damaged file is never sent to be drawn.
       const bytes = await fs.readFile(join(dir, ref.id, face.file)).catch(() => null);
-      if (!bytes || sha(bytes) !== face.sha256) throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
+      if (!bytes || sha(bytes) !== face.sha256)
+        throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
       files.push({ file: face.file, bytes, ...range(face) });
     }
-    return { files, sample, facts: previewFacts(entry.faces, entry.license), missing: own ? missingCharacters(entry.faces, own) : '', partial: false };
+    return {
+      files,
+      sample,
+      facts: previewFacts(entry.faces, entry.license),
+      missing: own ? missingCharacters(entry.faces, own) : '',
+      partial: false
+    };
   }
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
@@ -413,7 +481,13 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
   );
   const files = got.flatMap((g) => (g.status === 'fulfilled' ? [g.value] : []));
   if (!files.length) throw (got.find((g) => g.status === 'rejected') as PromiseRejectedResult).reason;
-  return { files, sample, facts: previewFacts(plan.faces, plan.license), missing: own ? missingCharacters(plan.faces, own) : '', partial: got.some((g) => g.status === 'rejected') };
+  return {
+    files,
+    sample,
+    facts: previewFacts(plan.faces, plan.license),
+    missing: own ? missingCharacters(plan.faces, own) : '',
+    partial: got.some((g) => g.status === 'rejected')
+  };
 }
 
 /** Fontsource's variable families, fetched once a session (again after a failure). */
@@ -437,11 +511,27 @@ export function parseListing(text: string): FontsourceListing[] {
   if (!Array.isArray(rows)) throw new FontLibraryError('Fontsource sent a list of fonts the library cannot read. Try again later.');
   const out: FontsourceListing[] = [];
   for (const r of rows as Array<Record<string, unknown>>) {
-    if (!r || typeof r.id !== 'string' || !FONTSOURCE_ID_RE.test(r.id) || typeof r.family !== 'string' || !FONT_FAMILY_RE.test(r.family.trim())) continue;
+    if (
+      !r ||
+      typeof r.id !== 'string' ||
+      !FONTSOURCE_ID_RE.test(r.id) ||
+      typeof r.family !== 'string' ||
+      !FONT_FAMILY_RE.test(r.family.trim())
+    )
+      continue;
     if (r.variable !== true || typeof r.license !== 'string' || !LICENSES.has(r.license) || r.category === 'icons') continue;
     const subsets = Array.isArray(r.subsets) ? r.subsets.filter((s): s is string => typeof s === 'string') : [];
-    const weights = Array.isArray(r.weights) ? [...new Set(r.weights.filter((w): w is number => typeof w === 'number' && w >= 1 && w <= 1000))].sort((a, b) => a - b) : [];
-    out.push({ id: r.id, family: r.family.trim().slice(0, 80), category: typeof r.category === 'string' ? r.category : 'other', subsets, italic: Array.isArray(r.styles) && r.styles.includes('italic'), weights });
+    const weights = Array.isArray(r.weights)
+      ? [...new Set(r.weights.filter((w): w is number => typeof w === 'number' && w >= 1 && w <= 1000))].sort((a, b) => a - b)
+      : [];
+    out.push({
+      id: r.id,
+      family: r.family.trim().slice(0, 80),
+      category: typeof r.category === 'string' ? r.category : 'other',
+      subsets,
+      italic: Array.isArray(r.styles) && r.styles.includes('italic'),
+      weights
+    });
   }
   return out.sort((a, b) => (a.family < b.family ? -1 : a.family > b.family ? 1 : 0));
 }

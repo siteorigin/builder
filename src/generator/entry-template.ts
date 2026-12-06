@@ -5,10 +5,32 @@
  * not hold for the entry is left out. The result is an ordinary tree of literal values, with the template's node IDs,
  * that the generator writes as it writes a page.
  */
-import type { Collection, EntryBinding, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, ListFieldSchema, ListItem, NodeTree, ProjectState, PropSchema } from '@shared/types';
+import type {
+  Collection,
+  EntryBinding,
+  EntryDoc,
+  GraphNode,
+  ImageValue,
+  InstanceNode,
+  LinkValue,
+  ListFieldSchema,
+  ListItem,
+  NodeTree,
+  ProjectState,
+  PropSchema
+} from '@shared/types';
 import { conditionHolds, conditionRef, isBinding, isBindingRef, isEntryBinding, isEntryListLoop } from '@shared/types';
 import { asType } from '@shared/collection-rows';
-import { ENTRY_CONTENT_FIELDS, entryFieldSchema, entryFieldPresent, entryFieldValue, isEntryDateField, shownNumber, type EntryNeighbours, type EntryReadContext } from '@shared/entry-fields';
+import {
+  ENTRY_CONTENT_FIELDS,
+  entryFieldSchema,
+  entryFieldPresent,
+  entryFieldValue,
+  isEntryDateField,
+  shownNumber,
+  type EntryNeighbours,
+  type EntryReadContext
+} from '@shared/entry-fields';
 import { entryListField, listBindingItems, listBindingMap, listBindingProblem, storedListMap } from '@shared/entry-list-binding';
 import { collectionLanguage } from '@shared/languages';
 import { isDraftEntry, siteEntries } from '@shared/collections';
@@ -107,10 +129,18 @@ export function emptyFor(node: GraphNode, field: string, nested?: PropSchema): u
  * The value an entry binding gives one place in a node: `field` is the node's field (`text`, `datetime`, `image`,
  * `prop`...), `nested` the placed component's property schema for `prop`. Undefined leaves the place empty.
  */
-function boundValue(read: EntryReadContext, node: GraphNode, field: string, entryField: string, nested?: PropSchema, withoutBody = false): unknown {
+function boundValue(
+  read: EntryReadContext,
+  node: GraphNode,
+  field: string,
+  entryField: string,
+  nested?: PropSchema,
+  withoutBody = false
+): unknown {
   const schema = entryFieldSchema(read.collection, entryField);
   // The entry's text left out where it is placed, and nowhere else (a condition on it still holds as it does).
-  if (withoutBody && entryField === 'body') return field === 'prop' ? (nested ? asType(nested.type, []) : undefined) : asType('richtext', []);
+  if (withoutBody && entryField === 'body')
+    return field === 'prop' ? (nested ? asType(nested.type, []) : undefined) : asType('richtext', []);
   if (!schema) return emptyFor(node, field, nested);
   if (field === 'datetime') return isEntryDateField(read.collection, entryField) ? entryFieldValue(read, entryField, 'raw') : undefined;
   // A number, yes/no or choice property takes the value itself (the minutes of a reading time, an option's value); a
@@ -140,7 +170,12 @@ function boundValue(read: EntryReadContext, node: GraphNode, field: string, entr
 function listRowsValue(read: EntryReadContext, field: ListFieldSchema, to: PropSchema | undefined, binding: EntryBinding): unknown {
   if (!to || to.type !== 'list') return to?.default;
   // A binding that reads something beside its map is damaged too.
-  if (to.feed || Object.keys(binding).some((k) => k !== '$entry' && k !== 'fields') || listBindingProblem(field, to, storedListMap(field, to, binding))) return [];
+  if (
+    to.feed ||
+    Object.keys(binding).some((k) => k !== '$entry' && k !== 'fields') ||
+    listBindingProblem(field, to, storedListMap(field, to, binding))
+  )
+    return [];
   const rows = entryFieldValue(read, binding.$entry, 'shown');
   if (!Array.isArray(rows) || !rows.length) return [];
   const language = collectionLanguage(read.state, read.collection.settings);
@@ -163,7 +198,13 @@ function boundProps(state: ProjectState, read: EntryReadContext, node: InstanceN
 }
 
 /** The entry's page as a tree of literal values: the template read for `entry`. `template` is never changed. */
-export function materializeTemplate(state: ProjectState, collection: Collection, entry: EntryDoc, neighbours: EntryNeighbours, opts: { body?: boolean } = {}): NodeTree {
+export function materializeTemplate(
+  state: ProjectState,
+  collection: Collection,
+  entry: EntryDoc,
+  neighbours: EntryNeighbours,
+  opts: { body?: boolean } = {}
+): NodeTree {
   const template = collection.settings.template;
   // Without the entry's text where it is placed (`body: false`), for checks that read the entry's own text on their
   // own. Everything else, conditions on the text or its reading time included, is as the website has it.
@@ -181,7 +222,9 @@ export function materializeTemplate(state: ProjectState, collection: Collection,
       const ref = conditionRef(c);
       if (readsRow(ref)) continue;
       if (ref && isEntryBinding(ref)) {
-        const holds = conditionHolds(c as Parameters<typeof conditionHolds>[0], entryFieldValue(read, ref.$entry, 'raw'), (v) => entryFieldPresent(read, ref.$entry, v));
+        const holds = conditionHolds(c as Parameters<typeof conditionHolds>[0], entryFieldValue(read, ref.$entry, 'raw'), (v) =>
+          entryFieldPresent(read, ref.$entry, v)
+        );
         if (key === 'when' ? !holds : holds) hidden.add(node.id);
       }
       delete r[key];
@@ -191,7 +234,8 @@ export function materializeTemplate(state: ProjectState, collection: Collection,
     if (node.kind === 'repeat' && isEntryListLoop(node)) {
       const field = (node.list as { $entry?: unknown }).$entry;
       const f = typeof field === 'string' && field.startsWith('field.') ? own(collection.settings.fields, field.slice(6)) : undefined;
-      if (f?.type !== 'list' || !entryFieldPresent(read, field as string, entryFieldValue(read, field as string, 'raw'))) hidden.add(node.id);
+      if (f?.type !== 'list' || !entryFieldPresent(read, field as string, entryFieldValue(read, field as string, 'raw')))
+        hidden.add(node.id);
       continue;
     }
     if (node.kind === 'instance') {
@@ -203,11 +247,27 @@ export function materializeTemplate(state: ProjectState, collection: Collection,
       for (const [axis, v] of Object.entries(node.variants ?? {})) if (isBindingRef(v)) delete node.variants![axis];
       continue;
     }
-    for (const field of ['text', 'datetime', 'image', 'fallbackAlt', 'link', 'label', 'ariaLabel', 'tag', 'action', 'appearance', 'icon', 'iconPosition']) {
+    for (const field of [
+      'text',
+      'datetime',
+      'image',
+      'fallbackAlt',
+      'link',
+      'label',
+      'ariaLabel',
+      'tag',
+      'action',
+      'appearance',
+      'icon',
+      'iconPosition'
+    ]) {
       const v = r[field];
       if (!isBindingRef(v) || readsRow(v)) continue;
       // A layout's structure and look (a tag, a button's style) are the same on every entry: only content reads one.
-      const value = isEntryBinding(v) && ENTRY_CONTENT_FIELDS.has(field) ? boundValue(read, node, field, v.$entry, undefined, withoutBody) : emptyFor(node, field);
+      const value =
+        isEntryBinding(v) && ENTRY_CONTENT_FIELDS.has(field)
+          ? boundValue(read, node, field, v.$entry, undefined, withoutBody)
+          : emptyFor(node, field);
       if (value === undefined) delete r[field];
       else r[field] = structuredClone(value);
     }
@@ -224,7 +284,8 @@ export function materializeTemplate(state: ProjectState, collection: Collection,
       node.children = (Array.isArray(node.children) ? node.children : []).filter((c) => visible(c, depth + 1));
       if (node.kind === 'element' && node.collapseEmpty && !node.children.length) result = false;
     } else if (node.kind === 'instance' && node.slots) {
-      for (const [slot, ids] of Object.entries(node.slots)) if (Array.isArray(ids)) (node as InstanceNode).slots![slot] = ids.filter((c) => visible(c, depth + 1));
+      for (const [slot, ids] of Object.entries(node.slots))
+        if (Array.isArray(ids)) (node as InstanceNode).slots![slot] = ids.filter((c) => visible(c, depth + 1));
     }
     shown.set(id, result);
     return result;
@@ -254,7 +315,10 @@ export function showsBody(collection: Collection, article: NodeTree): boolean {
     if (placed.has(id)) return true;
     const n = own(article.nodes, id) as (GraphNode & { children?: unknown; slots?: Record<string, unknown> }) | undefined;
     if (!n) return false;
-    const kids = [...(Array.isArray(n.children) ? n.children : []), ...Object.values(n.slots ?? {}).flatMap((ids) => (Array.isArray(ids) ? ids : []))];
+    const kids = [
+      ...(Array.isArray(n.children) ? n.children : []),
+      ...Object.values(n.slots ?? {}).flatMap((ids) => (Array.isArray(ids) ? ids : []))
+    ];
     return kids.some((k) => typeof k === 'string' && visit(k));
   };
   return article.rootIds.some(visit);
@@ -265,4 +329,3 @@ function bindingPlaces(n: GraphNode): unknown[] {
   const r = n as unknown as Record<string, unknown>;
   return n.kind === 'instance' ? Object.values(n.props ?? {}) : ['text', 'image', 'link', 'label'].map((f) => r[f]);
 }
-

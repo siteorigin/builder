@@ -117,7 +117,8 @@ export function failedSourceSyncs(state: ProjectState, status: ProjectSnapshot['
 }
 
 /** A project file changed outside the app, or a code component opened without its file: both exports wait (#1540). */
-export const heldBackOf = (snapshot: Pick<ProjectSnapshot, 'conflicts' | 'diagnostics'> | null | undefined): boolean => !!snapshot && (snapshot.conflicts.length > 0 || snapshot.diagnostics.some((d) => d.code === 'CODE_SOURCE_MISSING'));
+export const heldBackOf = (snapshot: Pick<ProjectSnapshot, 'conflicts' | 'diagnostics'> | null | undefined): boolean =>
+  !!snapshot && (snapshot.conflicts.length > 0 || snapshot.diagnostics.some((d) => d.code === 'CODE_SOURCE_MISSING'));
 
 /**
  * Where the dialog opens for something a publish waits on, or that should be seen to first. `endpoints`: an API
@@ -126,7 +127,24 @@ export const heldBackOf = (snapshot: Pick<ProjectSnapshot, 'conflicts' | 'diagno
  * site's confirmation that the host's own protection is on (#2620); `public-url`: the Public URL is none, or isn't the
  * address the site is served at (#2641); `outcome`: what the last publish came to.
  */
-export type PublishFocus = 'read-only' | 'ai' | 'conflict' | 'tools' | 'endpoints' | 'draft-links' | 'forms' | 'search' | 'local-urls' | 'samples' | 'notices' | 'source-sync' | 'target' | 'host-password' | 'env' | 'public-url' | 'outcome';
+export type PublishFocus =
+  | 'read-only'
+  | 'ai'
+  | 'conflict'
+  | 'tools'
+  | 'endpoints'
+  | 'draft-links'
+  | 'forms'
+  | 'search'
+  | 'local-urls'
+  | 'samples'
+  | 'notices'
+  | 'source-sync'
+  | 'target'
+  | 'host-password'
+  | 'env'
+  | 'public-url'
+  | 'outcome';
 
 /**
  * One thing in a publish's way: a blocker stops it, in the dialog and from the toolbar alike; one to review is worth
@@ -181,13 +199,23 @@ export const firstBlocker = (stops: readonly PublishStop[]): PublishStop | undef
 export const worthChecking = (stops: readonly PublishStop[]): PublishStop[] => stops.filter((s) => s.kind === 'review');
 
 /** The facts the dialog reads from the store, as it reads them: an AI question that changes nothing doesn't count. */
-export function storeFacts(s: Pick<State, 'snapshot' | 'runtime' | 'runStatus' | 'runMode'>): Pick<ReadinessFacts, 'readOnly' | 'aiBusy' | 'heldBack' | 'toolsSettingUp'> {
+export function storeFacts(
+  s: Pick<State, 'snapshot' | 'runtime' | 'runStatus' | 'runMode'>
+): Pick<ReadinessFacts, 'readOnly' | 'aiBusy' | 'heldBack' | 'toolsSettingUp'> {
   const readOnly = !!s.snapshot?.readOnly;
-  return { readOnly, aiBusy: !!editRunStatus(s) || !!s.snapshot?.aiBusy, heldBack: heldBackOf(s.snapshot), toolsSettingUp: s.runtime.state === 'preparing' && !readOnly };
+  return {
+    readOnly,
+    aiBusy: !!editRunStatus(s) || !!s.snapshot?.aiBusy,
+    heldBack: heldBackOf(s.snapshot),
+    toolsSettingUp: s.runtime.state === 'preparing' && !readOnly
+  };
 }
 
 /** What the content facts are read from: the website's own readiness, and the sources whose last sync failed. */
-export type ReadinessContent = Pick<WebsiteReadiness, 'held' | 'draftsStopWebsite' | 'formNotes' | 'searchNote' | 'samples' | 'noticeNotes' | 'localUrlNotes'> & { sourceSyncs: readonly FailedSourceSync[] };
+export type ReadinessContent = Pick<
+  WebsiteReadiness,
+  'held' | 'draftsStopWebsite' | 'formNotes' | 'searchNote' | 'samples' | 'noticeNotes' | 'localUrlNotes'
+> & { sourceSyncs: readonly FailedSourceSync[] };
 
 /**
  * The facts of the website's content, with the sample details kept on purpose (`kept`) left out. While Coming soon or
@@ -195,10 +223,21 @@ export type ReadinessContent = Pick<WebsiteReadiness, 'held' | 'draftsStopWebsit
  * components aren't
  * published: only its contact details, which the holding page can show, are still to review.
  */
-export function contentFacts(r: ReadinessContent, kept: readonly string[]): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'localUrls' | 'samples' | 'notices' | 'sourceSyncs'> {
+export function contentFacts(
+  r: ReadinessContent,
+  kept: readonly string[]
+): Pick<ReadinessFacts, 'draftsStopWebsite' | 'forms' | 'search' | 'localUrls' | 'samples' | 'notices' | 'sourceSyncs'> {
   const samples = r.samples.filter((g) => !kept.includes(g.value)).length;
   if (r.held) return { draftsStopWebsite: false, forms: 0, search: false, localUrls: 0, samples, notices: 0, sourceSyncs: 0 };
-  return { draftsStopWebsite: r.draftsStopWebsite, forms: r.formNotes.length, search: !!r.searchNote, localUrls: r.localUrlNotes.length, samples, notices: r.noticeNotes.length, sourceSyncs: r.sourceSyncs.length };
+  return {
+    draftsStopWebsite: r.draftsStopWebsite,
+    forms: r.formNotes.length,
+    search: !!r.searchNote,
+    localUrls: r.localUrlNotes.length,
+    samples,
+    notices: r.noticeNotes.length,
+    sourceSyncs: r.sourceSyncs.length
+  };
 }
 
 /**
@@ -208,5 +247,11 @@ export function contentFacts(r: ReadinessContent, kept: readonly string[]): Pick
 export function publishStopsNow(s: State, host?: HostingProviderId, today = todayDate()): PublishStop[] {
   const state = s.snapshot?.state;
   if (!state) return [];
-  return publishStops({ ...storeFacts(s), ...contentFacts({ ...websiteReadiness(state, today, host), sourceSyncs: failedSourceSyncs(state, s.snapshot?.sourceSyncStatus) }, s.keptSamples) });
+  return publishStops({
+    ...storeFacts(s),
+    ...contentFacts(
+      { ...websiteReadiness(state, today, host), sourceSyncs: failedSourceSyncs(state, s.snapshot?.sourceSyncStatus) },
+      s.keptSamples
+    )
+  });
 }

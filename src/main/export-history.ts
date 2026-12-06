@@ -36,7 +36,10 @@ export interface ExportHistory {
   website?: WebsiteBaseline;
 }
 
-const ISO = z.string().max(40).refine((v) => !Number.isNaN(Date.parse(v)));
+const ISO = z
+  .string()
+  .max(40)
+  .refine((v) => !Number.isNaN(Date.parse(v)));
 const PATH = z.string().min(1).max(4096);
 const FORMAT = z.enum(['folder', 'zip']);
 /** The most notes an export keeps: past what any export says, so a file of more is not one this app wrote. */
@@ -46,14 +49,43 @@ const OWNER = z.object({ kind: z.enum(['page', 'shell', 'component', 'template',
 const FIELD = z.string().min(1).max(100);
 /** Where a note's fix is, as the editor follows it (EditorDestination): each kind with what it needs to be followed. */
 const DESTINATION = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('form'), owner: OWNER, nodeId: ID, setting: z.enum(['connection', 'service', 'turnstile', 'fieldKeys', 'fieldChoices', 'formName']), itemId: ID.optional() }).strict(),
+  z
+    .object({
+      kind: z.literal('form'),
+      owner: OWNER,
+      nodeId: ID,
+      setting: z.enum(['connection', 'service', 'turnstile', 'fieldKeys', 'fieldChoices', 'formName']),
+      itemId: ID.optional()
+    })
+    .strict(),
   z.object({ kind: z.literal('site'), field: FIELD, from: z.string().min(1).max(2000).optional() }).strict(),
   z.object({ kind: z.literal('pageSeo'), pageId: ID, field: FIELD }).strict(),
-  z.object({ kind: z.literal('entry'), collectionId: ID, entryId: ID, field: FIELD, picture: z.number().int().nonnegative().optional() }).strict(),
+  z
+    .object({ kind: z.literal('entry'), collectionId: ID, entryId: ID, field: FIELD, picture: z.number().int().nonnegative().optional() })
+    .strict(),
   z.object({ kind: z.literal('element'), owner: OWNER, nodeId: ID, entryId: ID.optional() }).strict(),
   z.object({ kind: z.literal('colors'), scheme: z.enum(['light', 'dark']), token: ID.optional() }).strict(),
-  z.object({ kind: z.literal('prop'), owner: OWNER, nodeId: ID, prop: ID, itemId: ID.optional(), field: ID.optional(), control: z.enum(['alt', 'text']).optional() }).strict(),
-  z.object({ kind: z.literal('style'), owner: OWNER, nodeId: ID, partId: ID.optional(), prop: z.enum(['color', 'background']).optional(), scope: z.enum(['base', 'phone', 'tablet', 'desktop']).optional() }).strict()
+  z
+    .object({
+      kind: z.literal('prop'),
+      owner: OWNER,
+      nodeId: ID,
+      prop: ID,
+      itemId: ID.optional(),
+      field: ID.optional(),
+      control: z.enum(['alt', 'text']).optional()
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('style'),
+      owner: OWNER,
+      nodeId: ID,
+      partId: ID.optional(),
+      prop: z.enum(['color', 'background']).optional(),
+      scope: z.enum(['base', 'phone', 'tablet', 'desktop']).optional()
+    })
+    .strict()
 ]);
 const NOTE = z.object({ message: z.string().max(20_000), destination: z.unknown().optional() });
 const EXPORT = z
@@ -68,8 +100,18 @@ const EXPORT = z
     laterEdits: z.literal(true).optional()
   })
   .strict();
-const PART = z.object({ h: z.string().max(64), n: z.string().max(2000).optional(), c: z.string().max(200).optional(), f: z.literal(true).optional() }).strict();
-const WEBSITE = z.object({ exportedAt: ISO, path: PATH, format: FORMAT, revision: z.number().int().nonnegative(), print: z.record(z.string().max(512), PART) }).strict();
+const PART = z
+  .object({ h: z.string().max(64), n: z.string().max(2000).optional(), c: z.string().max(200).optional(), f: z.literal(true).optional() })
+  .strict();
+const WEBSITE = z
+  .object({
+    exportedAt: ISO,
+    path: PATH,
+    format: FORMAT,
+    revision: z.number().int().nonnegative(),
+    print: z.record(z.string().max(512), PART)
+  })
+  .strict();
 const FILE_SCHEMA = z.object({ exports: z.array(z.unknown()).max(KEPT_EXPORTS), website: z.unknown().optional() }).strict();
 
 /**
@@ -81,7 +123,9 @@ function readNotes(notes: readonly unknown[]): ExportNote[] {
     const note = NOTE.safeParse(n);
     if (!note.success) return [];
     const destination = note.data.destination === undefined ? null : DESTINATION.safeParse(note.data.destination);
-    return [{ message: note.data.message, ...(destination?.success ? { destination: destination.data as ExportNote['destination'] } : {}) }];
+    return [
+      { message: note.data.message, ...(destination?.success ? { destination: destination.data as ExportNote['destination'] } : {}) }
+    ];
   });
 }
 

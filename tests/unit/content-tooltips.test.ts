@@ -30,16 +30,28 @@ const FILES = [
 
 /** Where an HTML element (a lower-case tag other than an iframe) is given a `title`. */
 function nativeTitles(file: string): string[] {
-  const source = ts.createSourceFile(file, readFileSync(resolve('src/renderer/src', file), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(resolve('src/renderer/src', file), 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX
+  );
   const found: string[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = node.tagName.getText(source);
       if (/^[a-z]/.test(tag) && tag !== 'iframe') {
         for (const a of node.attributes.properties) {
-          if (ts.isJsxAttribute(a) && a.name.getText(source) === 'title') found.push(`${file}:${source.getLineAndCharacterOfPosition(a.getStart(source)).line + 1} <${tag}>`);
+          if (ts.isJsxAttribute(a) && a.name.getText(source) === 'title')
+            found.push(`${file}:${source.getLineAndCharacterOfPosition(a.getStart(source)).line + 1} <${tag}>`);
           // A spread of an object written out in place.
-          if (ts.isJsxSpreadAttribute(a) && ts.isObjectLiteralExpression(a.expression) && a.expression.properties.some((p) => p.name?.getText(source) === 'title')) found.push(`${file}:${source.getLineAndCharacterOfPosition(a.getStart(source)).line + 1} <${tag}> {...{ title }}`);
+          if (
+            ts.isJsxSpreadAttribute(a) &&
+            ts.isObjectLiteralExpression(a.expression) &&
+            a.expression.properties.some((p) => p.name?.getText(source) === 'title')
+          )
+            found.push(`${file}:${source.getLineAndCharacterOfPosition(a.getStart(source)).line + 1} <${tag}> {...{ title }}`);
         }
       }
     }

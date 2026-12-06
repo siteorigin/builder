@@ -7,29 +7,91 @@ import { describe, expect, it } from 'vitest';
 import type { TokenDef } from '@shared/types';
 import { parseColor, rgbToOklab } from '@shared/color';
 import { contrastBetween, evaluatePairs, type ContrastPair } from '@shared/contrast';
-import { PALETTE_MOODS, PALETTE_ROLES, darkPins, darkSection, harmonizePalette, huesDiffer, oklchHex, paletteChanges, paletteSeed, type PaletteMood } from '@shared/palette';
+import {
+  PALETTE_MOODS,
+  PALETTE_ROLES,
+  darkPins,
+  darkSection,
+  harmonizePalette,
+  huesDiffer,
+  oklchHex,
+  paletteChanges,
+  paletteSeed,
+  type PaletteMood
+} from '@shared/palette';
 import { compositeOver } from '@shared/contrast';
 import { getTheme } from '@catalogue/index';
 
 /** Yellows, cyans, deep indigos, pastels, near-blacks and near-whites, saturated mid-tones, and the greys where a tinted eyebrow pill reads on neither page. */
 const BRANDS = [
-  '#f5c518', '#ffff00', '#ffd60a', '#eab308',
-  '#00ffff', '#06b6d4', '#22d3ee',
-  '#1e1b4b', '#312e81', '#4338ca',
-  '#a7c7e7', '#f8c8dc', '#c1e1c1', '#fdfd96', '#e6e6fa',
-  '#000000', '#0a0a0a', '#111827',
-  '#ffffff', '#fafafa',
-  '#777777', '#747474', '#707070', '#787878', '#0064fa', '#e11d48', '#d14131', '#22c55e', '#00ff00', '#ff00ff', '#f97316',
-  '#1f5a4c', '#1e3a5f', '#6b2d5c', '#8b4513'
+  '#f5c518',
+  '#ffff00',
+  '#ffd60a',
+  '#eab308',
+  '#00ffff',
+  '#06b6d4',
+  '#22d3ee',
+  '#1e1b4b',
+  '#312e81',
+  '#4338ca',
+  '#a7c7e7',
+  '#f8c8dc',
+  '#c1e1c1',
+  '#fdfd96',
+  '#e6e6fa',
+  '#000000',
+  '#0a0a0a',
+  '#111827',
+  '#ffffff',
+  '#fafafa',
+  '#777777',
+  '#747474',
+  '#707070',
+  '#787878',
+  '#0064fa',
+  '#e11d48',
+  '#d14131',
+  '#22c55e',
+  '#00ff00',
+  '#ff00ff',
+  '#f97316',
+  '#1f5a4c',
+  '#1e3a5f',
+  '#6b2d5c',
+  '#8b4513'
 ];
 /** A theme beside Foundation, to be sure the palette also works on any other. */
 const THEMES = ['foundation', 'foundation-alt', 'eyebrow-pill'];
 /** An eyebrow pill is its label colour at 8% over the section: a theme that draws one adds pairs a mid-tone brand cannot satisfy on either page. */
 const pill = (fg: string, ground: string) => ({ mix: [fg, 8, ground] as [string, number, string] });
 const EYEBROW_PAIRS: ContrastPair[] = [
-  { id: 'eyebrow-background', use: 'Eyebrow labels on the page', fg: 'color.brand', bg: pill('color.brand', 'color.background'), state: 'rest', group: 'brand-text', fixable: false },
-  { id: 'eyebrow-surface-alt', use: 'Eyebrow labels on alternate sections', fg: 'color.brand', bg: pill('color.brand', 'color.surface-alt'), state: 'rest', group: 'brand-text', fixable: false },
-  { id: 'eyebrow-dark', use: 'Eyebrow labels in dark sections', fg: 'color.accent', bg: pill('color.accent', 'color.inverse'), state: 'rest', group: 'dark-accent', fixable: false }
+  {
+    id: 'eyebrow-background',
+    use: 'Eyebrow labels on the page',
+    fg: 'color.brand',
+    bg: pill('color.brand', 'color.background'),
+    state: 'rest',
+    group: 'brand-text',
+    fixable: false
+  },
+  {
+    id: 'eyebrow-surface-alt',
+    use: 'Eyebrow labels on alternate sections',
+    fg: 'color.brand',
+    bg: pill('color.brand', 'color.surface-alt'),
+    state: 'rest',
+    group: 'brand-text',
+    fixable: false
+  },
+  {
+    id: 'eyebrow-dark',
+    use: 'Eyebrow labels in dark sections',
+    fg: 'color.accent',
+    bg: pill('color.accent', 'color.inverse'),
+    state: 'rest',
+    group: 'dark-accent',
+    fixable: false
+  }
 ];
 
 const themeOf = (id: string) => {
@@ -41,7 +103,8 @@ const themeOf = (id: string) => {
   expect(theme.id).toBe(id);
   return { tokens: theme.tokens as TokenDef[], pairs: theme.contrastPairs ?? [] };
 };
-const make = (brand: string, mood: PaletteMood, themeId = 'foundation', accent?: string) => harmonizePalette({ brand, mood, ...themeOf(themeId), accent });
+const make = (brand: string, mood: PaletteMood, themeId = 'foundation', accent?: string) =>
+  harmonizePalette({ brand, mood, ...themeOf(themeId), accent });
 const lch = (hex: string) => {
   const [L, a, b] = rgbToOklab(parseColor(hex)!);
   return { L, C: Math.hypot(a, b), h: ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360 };
@@ -62,9 +125,15 @@ describe('every pair readable, for any brand and mood (#357)', () => {
           for (const role of PALETTE_ROLES) expect(h.values[role], `${themeId} ${mood} ${brand} ${role}`).toMatch(/^#[0-9a-f]{6}$/);
           for (const r of evaluatePairs(tokens, pairs, parseColor, h.values as Record<string, string>)) {
             checked++;
-            if (r.status !== 'pass') failures.push(`${themeId} ${mood} ${brand}: ${r.pair.id} ${r.status}${r.status === 'fail' ? ` ${r.ratio.toFixed(3)} < ${r.min}` : ''}`);
+            if (r.status !== 'pass')
+              failures.push(
+                `${themeId} ${mood} ${brand}: ${r.pair.id} ${r.status}${r.status === 'fail' ? ` ${r.ratio.toFixed(3)} < ${r.min}` : ''}`
+              );
           }
-          expect(h.results.every((r) => r.status === 'pass'), `${themeId} ${mood} ${brand} reports its own pairs as passing`).toBe(true);
+          expect(
+            h.results.every((r) => r.status === 'pass'),
+            `${themeId} ${mood} ${brand} reports its own pairs as passing`
+          ).toBe(true);
         }
     }
     expect(failures).toEqual([]);
@@ -95,7 +164,7 @@ describe('every pair readable, for any brand and mood (#357)', () => {
       }
   });
 
-  it("moves a mid-grey brand the least it must on a theme whose tinted eyebrow pill reads on neither a white nor a black page, and says so", () => {
+  it('moves a mid-grey brand the least it must on a theme whose tinted eyebrow pill reads on neither a white nor a black page, and says so', () => {
     const h = make('#747474', 'tinted', 'eyebrow-pill');
     expect(h).toMatchObject({ requested: '#747474', adjusted: true });
     expect(h.values['color.brand']).toBe(h.brand);
@@ -150,7 +219,8 @@ describe('every pair readable, for any brand and mood (#357)', () => {
           expect(red(v['color.error']!), `${at} error ${v['color.error']}`).toBe(true);
           expect(red(v['color.error-on-inverse']!), `${at} error-on-inverse ${v['color.error-on-inverse']}`).toBe(true);
           // Measured again on the saved colours: text on the page, cards and alternate sections, and in dark sections.
-          for (const ground of ['color.background', 'color.surface', 'color.surface-alt'] as const) expect(ratio(v['color.error']!, v[ground]!), `${at} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+          for (const ground of ['color.background', 'color.surface', 'color.surface-alt'] as const)
+            expect(ratio(v['color.error']!, v[ground]!), `${at} on ${ground}`).toBeGreaterThanOrEqual(4.5);
           expect(ratio(v['color.error-on-inverse']!, v['color.inverse']!), `${at} in dark sections`).toBeGreaterThanOrEqual(4.5);
         }
     // Dark pages (a yellow brand) are among them: their error colour turns light with their grounds.
@@ -234,16 +304,46 @@ describe('the palette follows the brand (#357)', () => {
 
   it('reports a pair of a theme of its own that no palette can make readable, without moving the brand for it', () => {
     const { tokens } = themeOf('foundation');
-    const impossible: ContrastPair = { id: 'self', use: 'Text on itself', fg: 'color.text', bg: 'color.text', state: 'rest', group: 'self' };
-    const h = harmonizePalette({ brand: '#1f5a4c', mood: 'neutral', tokens, pairs: [...(getTheme('foundation').contrastPairs ?? []), impossible] });
+    const impossible: ContrastPair = {
+      id: 'self',
+      use: 'Text on itself',
+      fg: 'color.text',
+      bg: 'color.text',
+      state: 'rest',
+      group: 'self'
+    };
+    const h = harmonizePalette({
+      brand: '#1f5a4c',
+      mood: 'neutral',
+      tokens,
+      pairs: [...(getTheme('foundation').contrastPairs ?? []), impossible]
+    });
     expect(h.adjusted).toBe(false);
     expect(h.results.filter((r) => r.status !== 'pass').map((r) => r.pair.id)).toEqual(['self']);
   });
   it('holds back a palette whose colours sit in a pair it cannot measure, and lets one through whose colours do not', () => {
     const custom = (id: string, value: string) => ({ id, label: id, group: 'color', value }) as TokenDef;
-    const tokens = [...(getTheme('foundation').tokens as TokenDef[]), custom('color.custom-ink', 'var(--ink, #fff)'), custom('color.custom-paper', '#f0e6d2')];
-    const onPage: ContrastPair = { id: 'ink-page', use: 'Ink on the page', fg: 'color.custom-ink', bg: 'color.background', state: 'rest', group: 'ink' };
-    const apart: ContrastPair = { id: 'ink-paper', use: 'Ink on paper', fg: 'color.custom-ink', bg: 'color.custom-paper', state: 'rest', group: 'ink' };
+    const tokens = [
+      ...(getTheme('foundation').tokens as TokenDef[]),
+      custom('color.custom-ink', 'var(--ink, #fff)'),
+      custom('color.custom-paper', '#f0e6d2')
+    ];
+    const onPage: ContrastPair = {
+      id: 'ink-page',
+      use: 'Ink on the page',
+      fg: 'color.custom-ink',
+      bg: 'color.background',
+      state: 'rest',
+      group: 'ink'
+    };
+    const apart: ContrastPair = {
+      id: 'ink-paper',
+      use: 'Ink on paper',
+      fg: 'color.custom-ink',
+      bg: 'color.custom-paper',
+      state: 'rest',
+      group: 'ink'
+    };
     const theme = getTheme('foundation').contrastPairs ?? [];
     const held = harmonizePalette({ brand: '#1f5a4c', mood: 'tinted', tokens, pairs: [...theme, onPage] });
     expect(held.results.filter((r) => r.status !== 'pass').map((r) => [r.pair.id, r.status])).toEqual([['ink-page', 'unknown']]);
@@ -272,7 +372,8 @@ describe('the palette follows the brand (#357)', () => {
       custom('color.custom-white', '#ffffff'),
       custom('color.custom-veil', 'rgb(0 0 0 / 0.2)')
     ];
-    const blocked = (p: ContrastPair, brand = '#f5c518') => harmonizePalette({ brand, mood: 'neutral', tokens, pairs: [...theme, p] }).unreadable.map((r) => r.pair.id);
+    const blocked = (p: ContrastPair, brand = '#f5c518') =>
+      harmonizePalette({ brand, mood: 'neutral', tokens, pairs: [...theme, p] }).unreadable.map((r) => r.pair.id);
     expect(blocked(pair('tint-white', 'color.custom-tint', 'color.custom-white'))).toEqual(['tint-white']);
     // A see-through ground is seen over the page, which the palette changed.
     expect(blocked(pair('ink-veil', 'color.custom-ink', 'color.custom-veil'))).toEqual(['ink-veil']);
@@ -293,7 +394,12 @@ describe('the palette follows the brand (#357)', () => {
       custom('color.custom-white', '#ffffff')
     ];
     const blocked = (fg: string) =>
-      harmonizePalette({ brand: '#f5c518', mood: 'neutral', tokens, pairs: [...theme, { id: fg, use: fg, fg, bg: 'color.custom-white', state: 'rest', group: fg }] }).unreadable.map((r) => r.pair.id);
+      harmonizePalette({
+        brand: '#f5c518',
+        mood: 'neutral',
+        tokens,
+        pairs: [...theme, { id: fg, use: fg, fg, bg: 'color.custom-white', state: 'rest', group: fg }]
+      }).unreadable.map((r) => r.pair.id);
     expect(blocked('color.custom-linked')).toEqual(['color.custom-linked']);
     // CSS function names are not case-sensitive.
     tokens.push(custom('color.custom-shout', 'color-mix(in srgb, VAR(--so-color-brand) 100%, #fff)'));
@@ -311,7 +417,16 @@ describe('the palette follows the brand (#357)', () => {
     const base = getTheme('foundation').tokens as TokenDef[];
     const h = make('#1e3a5f', 'tinted');
     const sea = { id: 'color.custom-sea', label: 'Sea', group: 'color', value: '#1E3A5F' } as TokenDef;
-    const tokens = [...base.map((t) => (t.id === 'color.brand' ? { ...t, value: { token: 'color.custom-sea' } } : t.id === 'color.background' ? { ...t, value: h.values['color.background']!.toUpperCase() } : t)), sea] as TokenDef[];
+    const tokens = [
+      ...base.map((t) =>
+        t.id === 'color.brand'
+          ? { ...t, value: { token: 'color.custom-sea' } }
+          : t.id === 'color.background'
+            ? { ...t, value: h.values['color.background']!.toUpperCase() }
+            : t
+      ),
+      sea
+    ] as TokenDef[];
     const changes = Object.fromEntries(paletteChanges(tokens, h.values));
     expect(changes['color.brand']).toBeUndefined(); // follows Sea, which is the brand
     expect(changes['color.background']).toBeUndefined(); // the same colour, written in capitals
@@ -335,13 +450,26 @@ describe('the palette follows the brand (#357)', () => {
   });
 
   it('pins the colours a dark palette takes from the light ones as it shows them, and leaves its own', () => {
-    const light = getTheme('foundation').tokens.map((t) => (t.id === 'color.brand' ? { ...t, value: { token: 'color.accent' } } : t.id === 'color.muted' ? { ...t, value: 'color-mix(in srgb, #5c5f59 60%, white)' } : t)) as TokenDef[];
+    const light = getTheme('foundation').tokens.map((t) =>
+      t.id === 'color.brand'
+        ? { ...t, value: { token: 'color.accent' } }
+        : t.id === 'color.muted'
+          ? { ...t, value: 'color-mix(in srgb, #5c5f59 60%, white)' }
+          : t
+    ) as TokenDef[];
     const dark = { 'color.background': '#101010', 'color.accent': '#ffcc00', 'color.surface': { token: 'color.gone' } };
-    const pins = Object.fromEntries(darkPins(light, dark, ['color.background', 'color.brand', 'color.text', 'color.surface', 'color.muted']));
+    const pins = Object.fromEntries(
+      darkPins(light, dark, ['color.background', 'color.brand', 'color.text', 'color.surface', 'color.muted'])
+    );
     // Brand shows the dark accent through its link: pinned as that colour, written out. A dark link that lands
     // nowhere is no colour of its own, so Surface is pinned as the light one it shows. Muted, a mix the parser cannot
     // read, keeps its CSS exactly, so nothing rounds.
-    expect(pins).toEqual({ 'color.brand': '#ffcc00', 'color.text': '#191a18', 'color.surface': '#ffffff', 'color.muted': 'color-mix(in srgb, #5c5f59 60%, white)' });
+    expect(pins).toEqual({
+      'color.brand': '#ffcc00',
+      'color.text': '#191a18',
+      'color.surface': '#ffffff',
+      'color.muted': 'color-mix(in srgb, #5c5f59 60%, white)'
+    });
     // A colour nothing can show is left for the caller to measure.
     const gone = light.map((t) => (t.id === 'color.text' ? { ...t, value: { token: 'color.gone' } } : t)) as TokenDef[];
     expect(darkPins(gone, {}, ['color.text'])).toEqual([]);
@@ -366,7 +494,9 @@ describe('colors the palette is made from and into', () => {
     expect(paletteSeed(set('color.brand', { token: 'color.accent' }))).toBe('#d98f48');
     expect(paletteSeed(set('color.brand', 'rgba(0, 0, 0, 0.5)'))).toBe('#7e7d7c');
     // Over a page of another colour, it is that page that shows through.
-    const red = set('color.brand', 'rgba(0, 0, 0, 0.5)').map((t) => (t.id === 'color.background' ? { ...t, value: '#ff0000' } : t)) as TokenDef[];
+    const red = set('color.brand', 'rgba(0, 0, 0, 0.5)').map((t) =>
+      t.id === 'color.background' ? { ...t, value: '#ff0000' } : t
+    ) as TokenDef[];
     expect(paletteSeed(red)).toBe('#800000');
     // A page colour that cannot be read leaves the translucent brand unknown, never assumed to be over white.
     expect(paletteSeed(red.map((t) => (t.id === 'color.background' ? { ...t, value: 'var(--page)' } : t)) as TokenDef[])).toBeNull();

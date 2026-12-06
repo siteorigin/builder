@@ -1,9 +1,44 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, MoreHorizontal, PanelTop, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages, Menu } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Copy,
+  FileDown,
+  FilePen,
+  FilePlus,
+  FileText,
+  Globe,
+  House,
+  LayoutTemplate,
+  MoreHorizontal,
+  PanelTop,
+  Pencil,
+  Plus,
+  Search,
+  Settings2,
+  Sparkles,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  Code,
+  X,
+  Languages,
+  Menu
+} from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
-import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages, isArchiveGrouping } from '@shared/collections';
+import {
+  MAX_PAGE_SIZE,
+  archivePageSize,
+  collectionRoutes,
+  hasArchivePages,
+  hasTermArchives,
+  hasDetailPages,
+  isArchiveGrouping
+} from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
 import type { CollectionDoc, ElementRef, ProjectState } from '@shared/types';
 import type { EditorDestination } from '@shared/api';
@@ -13,7 +48,20 @@ import { CollectionIndexLayout } from './CollectionIndexLayout';
 import { CollectionIndexSort } from './CollectionIndexSort';
 import { ARCHIVE_LAYOUT_OPTIONS, resolveArchivePreset } from '@shared/archive-presets';
 import { redirectRecords } from '@shared/redirects';
-import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, undoAction, useStore } from '../store';
+import {
+  aiActivity,
+  api,
+  applyOps,
+  commitDraft,
+  commitOps,
+  getState,
+  markDraft,
+  renamePage,
+  setState,
+  toast,
+  undoAction,
+  useStore
+} from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { previewAddress, previewPlace } from '../lib/preview-place';
 import { limitNote } from '../lib/kept-drafts';
@@ -53,7 +101,8 @@ const WARM_DWELL_MS = 100;
 type PageReturn = { to: string; from: string; opening: string };
 
 /** A page edited on the canvas as itself: not a component everywhere, a layout, Preview, or a workspace over it. */
-const plainEditing = (s: ReturnType<typeof getState>) => s.mode === 'edit' && !s.definitionMode && !s.templateMode && activeWorkspace(s) === null && s.sitePreviewAt === null;
+const plainEditing = (s: ReturnType<typeof getState>) =>
+  s.mode === 'edit' && !s.definitionMode && !s.templateMode && activeWorkspace(s) === null && s.sitePreviewAt === null;
 
 /**
  * The pages whose subpages are folded away, remembered for this viewer and project (a convenience, so it may be lost).
@@ -82,7 +131,10 @@ function saveFolded(dir: string, ids: ReadonlySet<string>) {
 function pageMatches(page: { title: string; route: string } | undefined, query: string): boolean {
   if (!page) return false;
   const hay = `${fold(page.title)} ${fold(page.route)}`;
-  return fold(query).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+  return fold(query)
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w));
 }
 
 /** Addresses are at most four levels deep, so a page four levels down cannot have pages inside it. */
@@ -101,7 +153,10 @@ function newPageRoute(st: ProjectState, title: string, parent = '/'): { route: s
   const kept: unknown[] = redirectRecords(st);
   // So do the addresses of collections and their entries, which a page can never take.
   const held = collectionRoutes(st).map((o) => o.route);
-  const taken = (r: string) => [...Object.values(st.pages).map((p) => p.route), ...kept.map((x) => (x as { from?: unknown })?.from), ...held].some((u) => typeof u === 'string' && u.toLowerCase() === r.toLowerCase());
+  const taken = (r: string) =>
+    [...Object.values(st.pages).map((p) => p.route), ...kept.map((x) => (x as { from?: unknown })?.from), ...held].some(
+      (u) => typeof u === 'string' && u.toLowerCase() === r.toLowerCase()
+    );
   return suggestRoute(title, taken, 'page', parent);
 }
 
@@ -175,7 +230,6 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
     </span>
   );
 }
-
 
 /**
  * The site's pages drawn as an outline (a tree to assistive technology): each under the page its address is inside,
@@ -278,10 +332,21 @@ export function PagesPanel() {
   // as it left it) the move says what it did to the menu: nothing, for pages outside it or a menu already in that
   // order, or else a note offering to bring the menu along (`shown`). The note goes once answered, once the two orders
   // agree, or once Pages moves on (an Undo, a move).
-  const [lastMove, setLastMove] = useState<{ pageId: string; pages: string[]; opening: string; revision: number; order: string[]; shown?: boolean } | null>(null);
+  const [lastMove, setLastMove] = useState<{
+    pageId: string;
+    pages: string[];
+    opening: string;
+    revision: number;
+    order: string[];
+    shown?: boolean;
+  } | null>(null);
   const [matching, setMatching] = useState(false);
   const movedIn = lastMove && snap?.workspaceKey === lastMove.opening && snap.revision >= lastMove.revision ? snap : null;
-  const standing = !!lastMove && !!movedIn && movedIn.state.site.pageOrder.length === lastMove.order.length && movedIn.state.site.pageOrder.every((id, i) => id === lastMove.order[i]);
+  const standing =
+    !!lastMove &&
+    !!movedIn &&
+    movedIn.state.site.pageOrder.length === lastMove.order.length &&
+    movedIn.state.site.pageOrder.every((id, i) => id === lastMove.order[i]);
   // A section moves with its pages: any of them in the menu (at the top level or in a submenu) has a place to follow.
   const inMenu = standing && lastMove!.pages.some((id) => inHeaderMenu(movedIn!.state, id));
   // A menu that follows the pages moved with them, in the same change: there is nothing to say or offer.
@@ -454,7 +519,8 @@ export function PagesPanel() {
   useEffect(() => {
     if (!renaming) return;
     const sized = new ResizeObserver(() => placeRename());
-    for (const el of [wrapRef.current, listRef.current, listRef.current?.querySelector(`[data-page="${renaming}"]`)]) if (el) sized.observe(el);
+    for (const el of [wrapRef.current, listRef.current, listRef.current?.querySelector(`[data-page="${renaming}"]`)])
+      if (el) sized.observe(el);
     return () => sized.disconnect();
   }, [renaming]);
   // Focus once the field is placed (a hidden field cannot take focus), and only then: being placed again as the list
@@ -466,8 +532,18 @@ export function PagesPanel() {
   // A pointer click on a row opens its page once no second click follows; a double click renames the page where it is
   // (see pageClicks). Anything else done meanwhile, a key or a press anywhere but that row, shows the click was single,
   // and the page opens first, so what comes next (Layers, a shortcut) acts on it.
-  const clickActions = useRef<{ open: (id: string) => void; rename: (id: string) => void; openAtOnce: (id: string) => boolean }>({ open: () => {}, rename: () => {}, openAtOnce: () => false });
-  const [clicks] = useState(() => pageClicks({ open: (id) => clickActions.current.open(id), rename: (id) => clickActions.current.rename(id), openAtOnce: (id) => clickActions.current.openAtOnce(id) }));
+  const clickActions = useRef<{ open: (id: string) => void; rename: (id: string) => void; openAtOnce: (id: string) => boolean }>({
+    open: () => {},
+    rename: () => {},
+    openAtOnce: () => false
+  });
+  const [clicks] = useState(() =>
+    pageClicks({
+      open: (id) => clickActions.current.open(id),
+      rename: (id) => clickActions.current.rename(id),
+      openAtOnce: (id) => clickActions.current.openAtOnce(id)
+    })
+  );
   /**
    * The page a first click opened at once, the page it left, and the project opening, until the next first click: a second click renames the page it opened, and a rename that changes nothing (Escape, or the
    * same title) goes back to the page left as it was, so a cancelled rename moves nothing.
@@ -549,7 +625,8 @@ export function PagesPanel() {
     const asked = !!reveal && reveal.opening === now.opening && reveal.pageId === pageId;
     if (reveal) setState({ pageReveal: null });
     const wasHidden = !!was && was.above.split(' ').some((a) => folded.has(a));
-    const changed = !!was && was.pageId !== null && was.opening === now.opening && (was.pageId !== pageId || (was.above !== above && !wasHidden));
+    const changed =
+      !!was && was.pageId !== null && was.opening === now.opening && (was.pageId !== pageId || (was.above !== above && !wasHidden));
     if (!pageId || !(asked || changed) || !ancestorsOf(place, pageId).some((a) => folded.has(a))) return;
     unfoldTo(pageId);
     // A find that leaves the page out would hide it again.
@@ -659,7 +736,8 @@ export function PagesPanel() {
     });
   const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-page="${id}"]`);
   /** Keyboard focus on a row: its card beside the list shows while its title or address is cut short. */
-  const showPeek = (row: HTMLElement | null) => setPeek(row?.matches(':focus-visible') && !renaming && !dragId ? { id: row.dataset.page! } : null);
+  const showPeek = (row: HTMLElement | null) =>
+    setPeek(row?.matches(':focus-visible') && !renaming && !dragId ? { id: row.dataset.page! } : null);
 
   /**
    * Open a page, at its remembered place or at `target` (null: the page itself; see selectPage). From a filtered list
@@ -695,7 +773,19 @@ export function PagesPanel() {
       const s = getState();
       const from = s.pageId;
       const opening = s.snapshot?.workspaceKey;
-      if (!from || !opening || id === from || !plainEditing(s) || s.layerSet || s.slotTarget || s.selection?.itemPath?.length || finding || renaming || !Object.hasOwn(s.snapshot?.state.pages ?? {}, id)) return false;
+      if (
+        !from ||
+        !opening ||
+        id === from ||
+        !plainEditing(s) ||
+        s.layerSet ||
+        s.slotTarget ||
+        s.selection?.itemPath?.length ||
+        finding ||
+        renaming ||
+        !Object.hasOwn(s.snapshot?.state.pages ?? {}, id)
+      )
+        return false;
       open(id);
       openedAtOnce.current = { to: id, from, opening };
       return true;
@@ -729,7 +819,8 @@ export function PagesPanel() {
     // Back where adding started: the row whose menu asked for a page inside it, or the header button.
     const from = addFrom.current;
     closeForm();
-    if (from && order.includes(from)) requestAnimationFrame(() => (rowEl(from)?.scrollIntoView({ block: 'nearest' }), rowEl(from)?.focus({ preventScroll: true })));
+    if (from && order.includes(from))
+      requestAnimationFrame(() => (rowEl(from)?.scrollIntoView({ block: 'nearest' }), rowEl(from)?.focus({ preventScroll: true })));
     else refocus(canEdit ? '.pages-head-add' : `[data-page="${tabStop}"]`);
   };
   const parent = parentId && st.pages[parentId] && levels(st.pages[parentId].route) < MAX_DEPTH ? st.pages[parentId] : null;
@@ -737,7 +828,9 @@ export function PagesPanel() {
   // A new page inside another is listed last there: after the last page directly inside it that stays so (the new
   // address can take pages in), and that page's own. In the saved order it follows the last of just those: a page
   // further down an earlier one, saved later, would put it too early once that page is back in its section.
-  const sibling = parent ? order.filter((id) => place.get(id)?.parent === parent.id && !routeWithin(st.pages[id].route, newRoute)).pop() : undefined;
+  const sibling = parent
+    ? order.filter((id) => place.get(id)?.parent === parent.id && !routeWithin(st.pages[id].route, newRoute)).pop()
+    : undefined;
   const follows = sibling ? blockOf(order, place, sibling) : parent ? [parent.id] : [];
   const placeAfter = follows[follows.length - 1];
   const savedAfter = st.site.pageOrder.filter((id) => follows.includes(id)).pop();
@@ -754,20 +847,39 @@ export function PagesPanel() {
   // A page inside another joins the menu under that page's link, when the menu groups links and has one.
   const menuItems = (menuOf?.node.props.links ?? menuOf?.schema.default ?? []) as Array<Record<string, unknown>>;
   const slotUnder = parent && menuOf ? headerMenuSlotUnder(st, menuItems, parent.id, menuOf) : null;
-  const navNote = parent && slotUnder?.sub ? (slotUnder.under ? `under ${slotUnder.under}` : slotUnder.deep ? 'in its section’s submenu' : `in the submenu of ${parent.title}’s link`) : null;
+  const navNote =
+    parent && slotUnder?.sub
+      ? slotUnder.under
+        ? `under ${slotUnder.under}`
+        : slotUnder.deep
+          ? 'in its section’s submenu'
+          : `in the submenu of ${parent.title}’s link`
+      : null;
   // A page deeper than a submenu goes in the submenu its section is in: the form says so (#1931).
-  const deepNote = parent && slotUnder?.deep ? `Header submenus are one level deep, so a link to a page inside ${parent.title} goes in ${slotUnder.under ? `the ${slotUnder.under} submenu` : 'its section’s submenu'}.` : null;
+  const deepNote =
+    parent && slotUnder?.deep
+      ? `Header submenus are one level deep, so a link to a page inside ${parent.title} goes in ${slotUnder.under ? `the ${slotUnder.under} submenu` : 'its section’s submenu'}.`
+      : null;
   // A menu with no room where the new page's link would go: shown before it is added, not after. The top level and
   // the submenus have room of their own, so a full bar still takes a page inside another (#1931).
   const room = headerMenuRoom(st, newLanguage);
   const menuFull = !!room && !(slotUnder?.sub ? room.sub : room.top);
-  const fullNote = !room || !menuFull ? null : room.max !== undefined && room.count >= room.max ? `The header menu is full: it holds ${room.max} links.` : `The header menu’s top level is full: it shows ${room.maxTopLevel} links.`;
+  const fullNote =
+    !room || !menuFull
+      ? null
+      : room.max !== undefined && room.count >= room.max
+        ? `The header menu is full: it holds ${room.max} links.`
+        : `The header menu’s top level is full: it shows ${room.maxTopLevel} links.`;
   // A page at the top level joins the footer's links too, while they have room (#1882); one inside another doesn't.
   const footerRoom = parent ? null : footerMenuRoom(st, newLanguage);
   // A menu filled from somewhere else (a connected list) has no room: the engine adds no link to it.
   const toHeader = !!room && !menuFull;
   const toFooter = !!footerRoom?.top;
-  const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
+  const navLabel = toHeader
+    ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}`
+    : toFooter || !headerMenu
+      ? 'Add to footer links'
+      : 'Add to header menu';
   const add = async () => {
     const t = title.trim();
     if (!t || creating || titleOver || !canEdit) return;
@@ -787,7 +899,17 @@ export function PagesPanel() {
     // Sent against the snapshot the address was previewed on: a project that changed meanwhile previews again
     // rather than taking an address it no longer has free.
     const r = await applyOps(
-      [{ type: 'page.create', title: t, route: newRoute, ...layoutOp, ...(savedAfter ? { afterPageId: savedAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
+      [
+        {
+          type: 'page.create',
+          title: t,
+          route: newRoute,
+          ...layoutOp,
+          ...(savedAfter ? { afterPageId: savedAfter } : {}),
+          ...(newLanguage ? { language: newLanguage } : {}),
+          addToNavigation: nav || undefined
+        }
+      ],
       `Add page ${t}`,
       undefined,
       base
@@ -797,8 +919,16 @@ export function PagesPanel() {
     if (!id) return addInput.current?.focus();
     // A menu offered that didn't take the link (its rows can't hold the title, say) is named, so the page is not
     // taken to be in it.
-    const missed = [nav && toHeader && r?.[0]?.addedToNavigation === false && 'header menu', nav && toFooter && r?.[0]?.addedToFooter === false && 'footer links'].filter(Boolean);
-    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: () => editHeaderMenu(menuOf) } : undefined);
+    const missed = [
+      nav && toHeader && r?.[0]?.addedToNavigation === false && 'header menu',
+      nav && toFooter && r?.[0]?.addedToFooter === false && 'footer links'
+    ].filter(Boolean);
+    if (missed.length)
+      toast(
+        `Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`,
+        'info',
+        missed.includes('header menu') ? { label: 'Edit menu', run: () => editHeaderMenu(menuOf) } : undefined
+      );
     closeForm();
     setQuery('');
     selectPage(id);
@@ -821,11 +951,14 @@ export function PagesPanel() {
     const r = await commitOps([{ type: 'page.reorder', pageIds: o }], 'Reorder pages');
     if (!r) return;
     // The header menu keeps its own order: once the project shows the move, the move says what it did to the menu.
-    if (r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening) setLastMove({ pageId: id, pages, opening, revision: r.revision, order: o });
+    if (r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening)
+      setLastMove({ pageId: id, pages, opening, revision: r.revision, order: o });
     // A move keeps the page under the same one, so a fold made while it saved stands.
     const section = place.get(id)?.parent;
     const level = o.filter((x) => place.get(x)?.parent === section);
-    setAnnounce(`${st.pages[id].title} ${how}, ${level.indexOf(id) + 1} of ${level.length} ${section ? `in ${st.pages[section].title}` : 'at the top level'}`);
+    setAnnounce(
+      `${st.pages[id].title} ${how}, ${level.indexOf(id) + 1} of ${level.length} ${section ? `in ${st.pages[section].title}` : 'at the top level'}`
+    );
     requestAnimationFrame(() => {
       const row = rowEl(id);
       row?.scrollIntoView({ block: 'nearest' });
@@ -871,16 +1004,34 @@ export function PagesPanel() {
     const back = renameReturn.current;
     renameReturn.current = null;
     const s = getState();
-    if ((!v || v === was) && back?.to === id && s.pageId === id && s.snapshot?.workspaceKey === back.opening && plainEditing(s) && Object.hasOwn(s.snapshot.state.pages, back.from)) selectPage(back.from);
+    if (
+      (!v || v === was) &&
+      back?.to === id &&
+      s.pageId === id &&
+      s.snapshot?.workspaceKey === back.opening &&
+      plainEditing(s) &&
+      Object.hasOwn(s.snapshot.state.pages, back.from)
+    )
+      selectPage(back.from);
     if (!v || v === was) return;
     // Too long for a title: nothing is cut off or saved. The whole text goes to the page's Title field, refused there
     // with the reason as if typed there (Escape there keeps the old title), and the page's settings open to show it.
     if (v.length > TEXT_LIMITS.pageTitle) {
       const commit = (t: string) => void renamePage(id, was ?? '', t.trim());
-      keepRefusedText(`page:${id}:title`, v, { base: from?.snap ?? getState().snapshot, value: was ?? '', commit, ai: from?.ai ?? aiActivity() }, 'Title', TEXT_LIMITS.pageTitle, () => Object.hasOwn(getState().snapshot?.state.pages ?? {}, id));
+      keepRefusedText(
+        `page:${id}:title`,
+        v,
+        { base: from?.snap ?? getState().snapshot, value: was ?? '', commit, ai: from?.ai ?? aiActivity() },
+        'Title',
+        TEXT_LIMITS.pageTitle,
+        () => Object.hasOwn(getState().snapshot?.state.pages ?? {}, id)
+      );
       selectPage(id, null);
       setState({ rightTab: 'inspect', dockOpen: true, keptHandoff: getState().keptHandoff + 1 });
-      toast(`A page title can be up to ${TEXT_LIMITS.pageTitle} characters, and this one is ${v.length}, so it was not saved. It is in the page’s settings to shorten.`, 'error');
+      toast(
+        `A page title can be up to ${TEXT_LIMITS.pageTitle} characters, and this one is ${v.length}, so it was not saved. It is in the page’s settings to shorten.`,
+        'error'
+      );
       return;
     }
     // The labels that still say the old title are offered alongside once the rename is saved.
@@ -901,7 +1052,10 @@ export function PagesPanel() {
     const withPages = under ? `with ${under === 1 ? 'its page' : `its ${under} pages`}` : undefined;
     setMenuFor(id);
     const duplicate = async (asDraft: boolean) => {
-      const r = await applyOps([{ type: 'page.duplicate', pageId: id, ...(asDraft ? { draft: true } : {}) }], `Duplicate page ${st.pages[id].title}${asDraft ? ' as a draft' : ''}`);
+      const r = await applyOps(
+        [{ type: 'page.duplicate', pageId: id, ...(asDraft ? { draft: true } : {}) }],
+        `Duplicate page ${st.pages[id].title}${asDraft ? ' as a draft' : ''}`
+      );
       const copy = r?.[0]?.pageId as string | undefined;
       if (!copy) return;
       // The copy is the page now open, shown in its place, with focus on it so F2 renames the copy.
@@ -910,54 +1064,145 @@ export function PagesPanel() {
       setJustAdded(copy);
       requestAnimationFrame(() => (rowEl(copy)?.scrollIntoView({ block: 'nearest' }), rowEl(copy)?.focus({ preventScroll: true })));
     };
-    const openAt = (items: Parameters<typeof menu.openAt>[1], label: string) => (el instanceof HTMLElement ? menu.openAt(el, items, label) : menu.open(el.x, el.y, items, label, el.row));
-    openAt([
-      { heading: st.pages[id].title },
-      { label: 'Page settings', icon: <Settings2 />, onSelect: () => (open(id, false, null), setState({ rightTab: 'inspect', dockOpen: true })) },
-      // Another version changed since this one was last updated (#2127): its Translation review, with the versions to check.
-      ...(translationsToReview(st, st.pages[id]).length && (!role || guestReaches(review, role, st)) ? [{ label: 'Review translation', icon: <Languages />, onSelect: () => openEditorDestination(review) }] : []),
-      // The page opens and the chat becomes an edit of it alone, the message box ready.
-      ...(canEdit && aiOffered ? [{ label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void openSeoChat({ mode: 'edit', scope: 'page', pageId: id, text: '' }) }] : []),
-      ...(canEdit ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: () => setRenaming(id) }] : []),
-      // The row's own toggle is for the pointer and the arrow keys; here it is for everything else.
-      ...(under && !finding ? [folded.has(id) ? { label: 'Expand subpages', icon: <ChevronRight />, shortcut: '→', onSelect: () => setFold(id, false) } : { label: 'Collapse subpages', icon: <ChevronDown />, shortcut: '←', onSelect: () => setFold(id, true) }] : []),
-      // Home is the top level itself, and an address four levels down has no room for another.
-      ...(!canEdit || isHome || levels(st.pages[id].route) >= MAX_DEPTH ? [] : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
-      ...(canEdit ? [{ label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) }] : []),
-      // A working copy of a published page stays out of the website until it is published.
-      ...(!hostOnly || draft ? [] : [{ label: 'Duplicate as draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void duplicate(true) }]),
-      // The Home page is always published, so a draft is published before it can be Home.
-      ...(!canEdit || isHome
-        ? []
-        : [{ label: 'Make home page…', icon: <House />, hint: draft ? (hostOnly ? 'Publish it first' : 'The host publishes it first') : undefined, disabled: draft, onSelect: () => setState({ modal: { kind: 'set-home', pageId: id } }) }]),
-      ...(!hostOnly || isHome
-        ? []
-        : [
-            draft
-              ? { label: 'Publish page', icon: <Globe />, hint: 'Include in website', onSelect: () => void applyOps([{ type: 'page.update', pageId: id, draft: false }], `Publish page ${st.pages[id].title}`) }
-              : { label: 'Make draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void applyOps([{ type: 'page.update', pageId: id, draft: true }], `Make page ${st.pages[id].title} a draft`) }
-          ]),
-      // The header menu of the page's language: its link is added or taken out here, as one step.
-      ...(canEdit
-        ? [(() => {
-            const inMenu = pageHeaderMenu(st, st.pages[id]);
-            return inMenu.linked
-              ? { label: 'Remove from header menu', icon: <Menu />, hint: inMenu.removeBlocked ?? undefined, disabled: !!inMenu.removeBlocked, onSelect: () => void applyOps([{ type: 'page.setHeaderMenu', pageId: id, inMenu: false }], `Remove page ${st.pages[id].title} from the header menu`) }
-              : { label: 'Add to header menu', icon: <Menu />, hint: inMenu.blocked ?? undefined, disabled: !!inMenu.blocked, onSelect: () => void applyOps([{ type: 'page.setHeaderMenu', pageId: id, inMenu: true }], `Add page ${st.pages[id].title} to the header menu`) };
-          })()]
-        : []),
-      ...(!guest && useStore.getState().settings?.developerMode ? [{ label: 'View generated source…', icon: <Code />, onSelect: () => setState({ modal: { kind: 'page-source', pageId: id } }) }] : []),
-      ...(canEdit
-        ? [
-          // Moves keep to the page's level: a section moves with its pages, a page stays in its section.
-          { heading: within ? `Order in ${st.pages[within].title}` : 'Page order' },
-          { label: 'Move up', icon: <ArrowUp />, hint: finding ? 'Clear find to reorder' : withPages, shortcut: '⇧⌘↑', disabled: finding || !stepped(st, order, place, id, -1), onSelect: () => move(id, -1) },
-          { label: 'Move down', icon: <ArrowDown />, hint: finding ? 'Clear find to reorder' : withPages, shortcut: '⇧⌘↓', disabled: finding || !stepped(st, order, place, id, 1), onSelect: () => move(id, 1) },
-          { separator: true },
-          { label: 'Delete page…', icon: <Trash2 />, danger: true, disabled: order.length <= 1 && id !== st.site.homePageId, onSelect: () => setState({ modal: { kind: 'delete-page', pageId: id } }) }
-          ]
-        : [])
-    ], `${st.pages[id].title} options`);
+    const openAt = (items: Parameters<typeof menu.openAt>[1], label: string) =>
+      el instanceof HTMLElement ? menu.openAt(el, items, label) : menu.open(el.x, el.y, items, label, el.row);
+    openAt(
+      [
+        { heading: st.pages[id].title },
+        {
+          label: 'Page settings',
+          icon: <Settings2 />,
+          onSelect: () => (open(id, false, null), setState({ rightTab: 'inspect', dockOpen: true }))
+        },
+        // Another version changed since this one was last updated (#2127): its Translation review, with the versions to check.
+        ...(translationsToReview(st, st.pages[id]).length && (!role || guestReaches(review, role, st))
+          ? [{ label: 'Review translation', icon: <Languages />, onSelect: () => openEditorDestination(review) }]
+          : []),
+        // The page opens and the chat becomes an edit of it alone, the message box ready.
+        ...(canEdit && aiOffered
+          ? [
+              {
+                label: 'Edit with AI…',
+                icon: <Sparkles />,
+                onSelect: () => void openSeoChat({ mode: 'edit', scope: 'page', pageId: id, text: '' })
+              }
+            ]
+          : []),
+        ...(canEdit ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: () => setRenaming(id) }] : []),
+        // The row's own toggle is for the pointer and the arrow keys; here it is for everything else.
+        ...(under && !finding
+          ? [
+              folded.has(id)
+                ? { label: 'Expand subpages', icon: <ChevronRight />, shortcut: '→', onSelect: () => setFold(id, false) }
+                : { label: 'Collapse subpages', icon: <ChevronDown />, shortcut: '←', onSelect: () => setFold(id, true) }
+            ]
+          : []),
+        // Home is the top level itself, and an address four levels down has no room for another.
+        ...(!canEdit || isHome || levels(st.pages[id].route) >= MAX_DEPTH
+          ? []
+          : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
+        ...(canEdit ? [{ label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) }] : []),
+        // A working copy of a published page stays out of the website until it is published.
+        ...(!hostOnly || draft
+          ? []
+          : [{ label: 'Duplicate as draft', icon: <FilePen />, hint: 'Leave out of website', onSelect: () => void duplicate(true) }]),
+        // The Home page is always published, so a draft is published before it can be Home.
+        ...(!canEdit || isHome
+          ? []
+          : [
+              {
+                label: 'Make home page…',
+                icon: <House />,
+                hint: draft ? (hostOnly ? 'Publish it first' : 'The host publishes it first') : undefined,
+                disabled: draft,
+                onSelect: () => setState({ modal: { kind: 'set-home', pageId: id } })
+              }
+            ]),
+        ...(!hostOnly || isHome
+          ? []
+          : [
+              draft
+                ? {
+                    label: 'Publish page',
+                    icon: <Globe />,
+                    hint: 'Include in website',
+                    onSelect: () => void applyOps([{ type: 'page.update', pageId: id, draft: false }], `Publish page ${st.pages[id].title}`)
+                  }
+                : {
+                    label: 'Make draft',
+                    icon: <FilePen />,
+                    hint: 'Leave out of website',
+                    onSelect: () =>
+                      void applyOps([{ type: 'page.update', pageId: id, draft: true }], `Make page ${st.pages[id].title} a draft`)
+                  }
+            ]),
+        // The header menu of the page's language: its link is added or taken out here, as one step.
+        ...(canEdit
+          ? [
+              (() => {
+                const inMenu = pageHeaderMenu(st, st.pages[id]);
+                return inMenu.linked
+                  ? {
+                      label: 'Remove from header menu',
+                      icon: <Menu />,
+                      hint: inMenu.removeBlocked ?? undefined,
+                      disabled: !!inMenu.removeBlocked,
+                      onSelect: () =>
+                        void applyOps(
+                          [{ type: 'page.setHeaderMenu', pageId: id, inMenu: false }],
+                          `Remove page ${st.pages[id].title} from the header menu`
+                        )
+                    }
+                  : {
+                      label: 'Add to header menu',
+                      icon: <Menu />,
+                      hint: inMenu.blocked ?? undefined,
+                      disabled: !!inMenu.blocked,
+                      onSelect: () =>
+                        void applyOps(
+                          [{ type: 'page.setHeaderMenu', pageId: id, inMenu: true }],
+                          `Add page ${st.pages[id].title} to the header menu`
+                        )
+                    };
+              })()
+            ]
+          : []),
+        ...(!guest && useStore.getState().settings?.developerMode
+          ? [{ label: 'View generated source…', icon: <Code />, onSelect: () => setState({ modal: { kind: 'page-source', pageId: id } }) }]
+          : []),
+        ...(canEdit
+          ? [
+              // Moves keep to the page's level: a section moves with its pages, a page stays in its section.
+              { heading: within ? `Order in ${st.pages[within].title}` : 'Page order' },
+              {
+                label: 'Move up',
+                icon: <ArrowUp />,
+                hint: finding ? 'Clear find to reorder' : withPages,
+                shortcut: '⇧⌘↑',
+                disabled: finding || !stepped(st, order, place, id, -1),
+                onSelect: () => move(id, -1)
+              },
+              {
+                label: 'Move down',
+                icon: <ArrowDown />,
+                hint: finding ? 'Clear find to reorder' : withPages,
+                shortcut: '⇧⌘↓',
+                disabled: finding || !stepped(st, order, place, id, 1),
+                onSelect: () => move(id, 1)
+              },
+              { separator: true },
+              {
+                label: 'Delete page…',
+                icon: <Trash2 />,
+                danger: true,
+                disabled: order.length <= 1 && id !== st.site.homePageId,
+                onSelect: () => setState({ modal: { kind: 'delete-page', pageId: id } })
+              }
+            ]
+          : [])
+      ],
+      `${st.pages[id].title} options`
+    );
   };
 
   // Type-ahead: printable keys jump to the next page whose title starts with what was typed.
@@ -1032,7 +1277,8 @@ export function PagesPanel() {
     if (importHeld.current) return;
     importHeld.current = true;
     try {
-      if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
+      if (!(await saveOpenPost()))
+        return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
       openImport({ collectionId: null, pages: true }, opening, opener);
     } finally {
       importHeld.current = false;
@@ -1049,7 +1295,17 @@ export function PagesPanel() {
       ]
     : [];
   const headerMenuItems: MenuItem[] =
-    canEdit && anyHeaderMenu ? [{ id: 'edit-header-menu', label: 'Edit header menu…', icon: <PanelTop />, description: 'The links in the shared header’s menu', onSelect: () => editHeaderMenu() }] : [];
+    canEdit && anyHeaderMenu
+      ? [
+          {
+            id: 'edit-header-menu',
+            label: 'Edit header menu…',
+            icon: <PanelTop />,
+            description: 'The links in the shared header’s menu',
+            onSelect: () => editHeaderMenu()
+          }
+        ]
+      : [];
   const importItems: MenuItem[] = canImport
     ? [
         {
@@ -1073,19 +1329,27 @@ export function PagesPanel() {
     <div className="pages-panel" onKeyDown={onPanelKey}>
       <div className="panel-head">
         <h3>Pages</h3>
-        {canEdit && <button
-          className="btn btn-sm btn-ghost pages-head-add"
-          aria-expanded={adding}
-          // With an empty form open, this button closes it: keep the press from blurring the form first.
-          onMouseDown={(e) => adding && !title.trim() && e.preventDefault()}
-          aria-controls={adding ? 'pages-add-form' : undefined}
-          onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
-        >
-          <Plus aria-hidden="true" /> Add page
-        </button>}
+        {canEdit && (
+          <button
+            className="btn btn-sm btn-ghost pages-head-add"
+            aria-expanded={adding}
+            // With an empty form open, this button closes it: keep the press from blurring the form first.
+            onMouseDown={(e) => adding && !title.trim() && e.preventDefault()}
+            aria-controls={adding ? 'pages-add-form' : undefined}
+            onClick={() => (adding && !title.trim() ? cancelAdd() : openForm())}
+          >
+            <Plus aria-hidden="true" /> Add page
+          </button>
+        )}
         {pageOptions.length > 0 && (
           <Tooltip side="right" label="Pages options">
-            <button ref={optionsButton} className="icon-btn sm pages-head-options" aria-label="Pages options" {...menu.triggerProps('options')} onClick={(e) => openOptions(e.currentTarget)}>
+            <button
+              ref={optionsButton}
+              className="icon-btn sm pages-head-options"
+              aria-label="Pages options"
+              {...menu.triggerProps('options')}
+              onClick={(e) => openOptions(e.currentTarget)}
+            >
               <MoreHorizontal />
             </button>
           </Tooltip>
@@ -1107,7 +1371,11 @@ export function PagesPanel() {
           />
           {query && (
             <Tooltip side="right" label="Clear find" shortcut="clearSearch">
-              <button className="icon-btn sm pages-find-clear" aria-label="Clear find" onClick={() => (setQuery(''), findInput.current?.focus())}>
+              <button
+                className="icon-btn sm pages-find-clear"
+                aria-label="Clear find"
+                onClick={() => (setQuery(''), findInput.current?.focus())}
+              >
                 <X />
               </button>
             </Tooltip>
@@ -1125,7 +1393,11 @@ export function PagesPanel() {
       <span className="sr-only" aria-live="polite">
         {announce}
       </span>
-      <div className={`panel-body${scrolled ? ' scrolled' : ''}${more ? ' more' : ''}`} ref={bodyRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+      <div
+        className={`panel-body${scrolled ? ' scrolled' : ''}${more ? ' more' : ''}`}
+        ref={bodyRef}
+        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+      >
         {adding && (
           <div
             ref={formRef}
@@ -1179,7 +1451,14 @@ export function PagesPanel() {
                 <label className="label" htmlFor="pages-add-inside">
                   Inside
                 </label>
-                <select id="pages-add-inside" className="select" value={parent?.id ?? ''} disabled={creating || !canEdit} onChange={(e) => chooseParent(e.target.value || null)} aria-describedby="pages-add-where">
+                <select
+                  id="pages-add-inside"
+                  className="select"
+                  value={parent?.id ?? ''}
+                  disabled={creating || !canEdit}
+                  onChange={(e) => chooseParent(e.target.value || null)}
+                  aria-describedby="pages-add-where"
+                >
                   <option value="">Top level</option>
                   {sections.map((id) => (
                     <option key={id} value={id}>
@@ -1190,7 +1469,11 @@ export function PagesPanel() {
                   ))}
                 </select>
                 <span className="note" id="pages-add-where">
-                  {parent && placeAfter ? (placeAfter === parent.id ? `Listed right after ${parent.title}` : `Listed after ${st.pages[placeAfter].title}, last in ${parent.title}`) : 'Listed at the end'}
+                  {parent && placeAfter
+                    ? placeAfter === parent.id
+                      ? `Listed right after ${parent.title}`
+                      : `Listed after ${st.pages[placeAfter].title}, last in ${parent.title}`
+                    : 'Listed at the end'}
                 </span>
               </div>
             )}
@@ -1244,7 +1527,13 @@ export function PagesPanel() {
                 {menuFull && (
                   <span className="note" id="pages-add-menu-full">
                     {fullNote}{' '}
-                    <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={() => editHeaderMenu(menuOf)}>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      disabled={creating}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => editHeaderMenu(menuOf)}
+                    >
                       Edit menu
                     </button>{' '}
                     to make room.
@@ -1254,7 +1543,12 @@ export function PagesPanel() {
             )}
             {!canEdit && <BlockedNote block={readOnlyBlock(snap)!} />}
             <div className="pages-add-actions">
-              <button className="btn btn-sm btn-primary" disabled={!canEdit || !title.trim() || creating || titleOver > 0} onMouseDown={(e) => e.preventDefault()} onClick={() => void add()}>
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={!canEdit || !title.trim() || creating || titleOver > 0}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void add()}
+              >
                 {creating ? 'Adding page…' : 'Add page'}
               </button>
               <button className="btn btn-sm btn-ghost" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={cancelAdd}>
@@ -1319,7 +1613,9 @@ export function PagesPanel() {
               ]
                 .filter(Boolean)
                 .join(' ');
-              const status = [isHome && 'home page', draft && 'draft, left out of the website', behind.length && 'translation needs review'].filter(Boolean).join(', ');
+              const status = [isHome && 'home page', draft && 'draft, left out of the website', behind.length && 'translation needs review']
+                .filter(Boolean)
+                .join(', ');
               const section = d > 0 ? place.get(id)?.parent : undefined;
               // Beside another mark, "Needs review" is an icon, so the address keeps its room on the one line.
               const crowded = draft;
@@ -1329,7 +1625,8 @@ export function PagesPanel() {
               const closed = kids > 0 && (finding ? findFolded : folded).has(id);
               // The page open is folded away under this one.
               // (While finding, only when the open page is among what the find shows.)
-              const holdsCurrent = closed && !!openId && ancestorsOf(place, openId).includes(id) && (!findRows || findRows.includes(openId));
+              const holdsCurrent =
+                closed && !!openId && ancestorsOf(place, openId).includes(id) && (!findRows || findRows.includes(openId));
               const siblings = sets.get(setKey(id))!;
               const goesOn = Math.min(d, nextId ? depthOf(nextId) : 0);
               return (
@@ -1346,9 +1643,21 @@ export function PagesPanel() {
                   aria-selected={selected}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
                   // The rows folded away aren't there to be counted, so a collapsed page says how many it holds.
-                  aria-description={[p.route, closed && countOf(kids), holdsCurrent && `${st.pages[openId!].title} is open, among its subpages`].filter(Boolean).join(', ')}
+                  aria-description={[
+                    p.route,
+                    closed && countOf(kids),
+                    holdsCurrent && `${st.pages[openId!].title} is open, among its subpages`
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
                   // What a find shows keeps its place: nothing there moves. Browsing alone renames and moves nothing.
-                  aria-keyshortcuts={!canEdit ? 'Shift+F10' : finding ? 'F2 Shift+F10' : `F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`}
+                  aria-keyshortcuts={
+                    !canEdit
+                      ? 'Shift+F10'
+                      : finding
+                        ? 'F2 Shift+F10'
+                        : `F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`
+                  }
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
                   tabIndex={id === tabStop ? 0 : -1}
@@ -1404,7 +1713,9 @@ export function PagesPanel() {
                       setQuery('');
                       // A page folded away stays so; focus goes to the page it is folded under.
                       const to = [id, ...ancestorsOf(place, id)].find((x) => visiblePages(order, place, folded).includes(x)) ?? id;
-                      requestAnimationFrame(() => (rowEl(to)?.scrollIntoView({ block: 'nearest' }), rowEl(to)?.focus({ preventScroll: true })));
+                      requestAnimationFrame(
+                        () => (rowEl(to)?.scrollIntoView({ block: 'nearest' }), rowEl(to)?.focus({ preventScroll: true }))
+                      );
                     }
                     // Left folds a page's subpages away, or goes to the page it is under; Right shows them, or goes to the first.
                     if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -1432,11 +1743,19 @@ export function PagesPanel() {
                     pageMenu({ x: e.clientX, y: e.clientY, row: e.currentTarget }, id);
                   }}
                 >
-                  {goesOn > 0 && <span className="page-guides" style={{ '--from': 0, '--to': goesOn } as React.CSSProperties} aria-hidden="true" />}
-                  {d > goesOn && <span className="page-guides end" style={{ '--from': goesOn, '--to': d } as React.CSSProperties} aria-hidden="true" />}
+                  {goesOn > 0 && (
+                    <span className="page-guides" style={{ '--from': 0, '--to': goesOn } as React.CSSProperties} aria-hidden="true" />
+                  )}
+                  {d > goesOn && (
+                    <span className="page-guides end" style={{ '--from': goesOn, '--to': d } as React.CSSProperties} aria-hidden="true" />
+                  )}
                   {/* Before the icon, in a slot every row keeps while any page has subpages, so the icons line up. */}
                   {kids > 0 ? (
-                    <Tooltip label={closed ? `Show ${countOf(kids)}` : 'Hide subpages'} shortcut={closed ? 'expandRow' : 'collapseRow'} side="right">
+                    <Tooltip
+                      label={closed ? `Show ${countOf(kids)}` : 'Hide subpages'}
+                      shortcut={closed ? 'expandRow' : 'collapseRow'}
+                      side="right"
+                    >
                       <button
                         type="button"
                         className={`page-fold${holdsCurrent ? ' holds-current' : ''}`}
@@ -1465,7 +1784,14 @@ export function PagesPanel() {
                       </span>
                       {/* How many pages are folded away under this one. */}
                       {closed && (
-                        <Tooltip side="right" label={holdsCurrent ? `${countOf(kids)} folded away, with ${st.pages[openId!].title} open` : `${countOf(kids)} folded away`}>
+                        <Tooltip
+                          side="right"
+                          label={
+                            holdsCurrent
+                              ? `${countOf(kids)} folded away, with ${st.pages[openId!].title} open`
+                              : `${countOf(kids)} folded away`
+                          }
+                        >
                           <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} aria-hidden="true">
                             {kids}
                           </span>
@@ -1495,8 +1821,14 @@ export function PagesPanel() {
                       <span className="page-meta">
                         {draft && <span className="badge page-draft">Draft</span>}
                         {behind.length > 0 && (
-                          <Tooltip side="right" label={crowded ? 'Needs review' : undefined} state={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
-                            <span className={`badge amber page-review${crowded ? ' compact' : ''}`}>{crowded ? <Languages aria-hidden="true" /> : 'Needs review'}</span>
+                          <Tooltip
+                            side="right"
+                            label={crowded ? 'Needs review' : undefined}
+                            state={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}
+                          >
+                            <span className={`badge amber page-review${crowded ? ' compact' : ''}`}>
+                              {crowded ? <Languages aria-hidden="true" /> : 'Needs review'}
+                            </span>
                           </Tooltip>
                         )}
                         <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
@@ -1509,24 +1841,30 @@ export function PagesPanel() {
           </div>
           {finding && !shown.length && (
             <div className="pages-empty">
-              <p>
-                No page has “{query.trim()}” in its title or address.
-              </p>
+              <p>No page has “{query.trim()}” in its title or address.</p>
               {addPending ? (
                 // A page is already being added: go back to it rather than replace its title.
                 <button className="btn btn-sm" onClick={() => (setQuery(''), openForm())}>
                   <span className="ellipsis">Return to new page “{title.trim()}”</span>
                 </button>
-              ) : canEdit && (
-                <button className="btn btn-sm" onClick={() => (setQuery(''), openForm(null, query.trim()))}>
-                  <Plus aria-hidden="true" />
-                  <span className="ellipsis">Add page “{query.trim()}”</span>
-                </button>
+              ) : (
+                canEdit && (
+                  <button className="btn btn-sm" onClick={() => (setQuery(''), openForm(null, query.trim()))}>
+                    <Plus aria-hidden="true" />
+                    <span className="ellipsis">Add page “{query.trim()}”</span>
+                  </button>
+                )
               )}
             </div>
           )}
           {peeked && st.pages[peeked.id] && !menu.isOpen && !renaming && !dragId && (
-            <ListPeek key={peeked.id} row={() => rowEl(peeked.id)} cut={rowClipped} title={st.pages[peeked.id].title} route={st.pages[peeked.id].route} />
+            <ListPeek
+              key={peeked.id}
+              row={() => rowEl(peeked.id)}
+              cut={rowClipped}
+              title={st.pages[peeked.id].title}
+              route={st.pages[peeked.id].route}
+            />
           )}
           {renaming && st.pages[renaming] && (
             <input
@@ -1555,7 +1893,9 @@ export function PagesPanel() {
               <strong>Moved in Pages only.</strong> The header menu has its own order and still lists {orderPlan.before.join(' · ')}.
             </p>
             <p>
-              Match header menu would list {orderPlan.after.join(' · ')}.{hostOnly ? ' Always follow page order keeps the menu’s links to pages moving with Pages from now on.' : ''} Other links stay where they are.
+              Match header menu would list {orderPlan.after.join(' · ')}.
+              {hostOnly ? ' Always follow page order keeps the menu’s links to pages moving with Pages from now on.' : ''} Other links stay
+              where they are.
             </p>
             <div className="pages-order-actions">
               <button className="btn btn-sm btn-primary" disabled={matching} onClick={() => void matchMenu()}>
@@ -1632,12 +1972,25 @@ function revealOpened(toggle: HTMLElement, region: HTMLElement) {
  * (`fallback` while it says nothing of its own). Giving up a design of its own goes through the Layout choice, which
  * asks first. The collection's own settings (its fields, groupings and address) are a button away, at the foot.
  */
-function CollectionArchive(props: { id: string; collectionId: string; name: string; route: string; pageSize: number; categories: boolean; designed: boolean; description: string; fallback: string; settings: CollectionDoc; onSettings: () => void }) {
+function CollectionArchive(props: {
+  id: string;
+  collectionId: string;
+  name: string;
+  route: string;
+  pageSize: number;
+  categories: boolean;
+  designed: boolean;
+  description: string;
+  fallback: string;
+  settings: CollectionDoc;
+  onSettings: () => void;
+}) {
   const { id, collectionId, name, route, pageSize, categories, designed, description, fallback, settings, onSettings } = props;
   // The text the field shows, so the default is named as soon as the description is cleared, before it is saved.
   const [shown, setShown] = useState(description);
   useEffect(() => setShown(description), [description]);
-  const update = (patch: { pageSize?: number; termArchives?: boolean; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
+  const update = (patch: { pageSize?: number; termArchives?: boolean; description?: string }, label: string) =>
+    commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
   // Term pages list the entries of each term of the collection's groupings: with none yet, there are none to give.
   const taxonomies = settings.taxonomies ?? {};
   const grouped = Object.keys(taxonomies).some((t) => isArchiveGrouping(t) && !!taxonomies[t] && typeof taxonomies[t] === 'object');
@@ -1661,11 +2014,21 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
           settings={settings}
           actions={
             <div className="pages-collection-actions">
-              <button className="btn btn-sm" onClick={() => viewIndex(route, name)} aria-label={`View index of ${name}`} data-testid={`view-index-${collectionId}`}>
+              <button
+                className="btn btn-sm"
+                onClick={() => viewIndex(route, name)}
+                aria-label={`View index of ${name}`}
+                data-testid={`view-index-${collectionId}`}
+              >
                 <span className="label">View index</span>
               </button>
               {/* The index's own layout, designed on the canvas, in place of the ready-made cards. */}
-              <button className="btn btn-sm" onClick={() => void openArchiveLayout(collectionId)} aria-label={designed ? `Edit design of ${name} index` : `Design index of ${name}`} data-testid={`design-index-${collectionId}`}>
+              <button
+                className="btn btn-sm"
+                onClick={() => void openArchiveLayout(collectionId)}
+                aria-label={designed ? `Edit design of ${name} index` : `Design index of ${name}`}
+                data-testid={`design-index-${collectionId}`}
+              >
                 <span className="label">{designed ? 'Edit design' : 'Design index'}</span>
               </button>
             </div>
@@ -1701,7 +2064,13 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
           checked={categories}
           disabled={!grouped && !categories}
           label="Term pages"
-          hint={grouped ? 'One page per category or tag.' : categories ? 'Pages appear once Collection settings adds categories or tags.' : 'Add categories or tags in Collection settings first.'}
+          hint={
+            grouped
+              ? 'One page per category or tag.'
+              : categories
+                ? 'Pages appear once Collection settings adds categories or tags.'
+                : 'Add categories or tags in Collection settings first.'
+          }
           info="The terms of its other groupings get a page each as well, listing their entries."
           onChange={(on) => void update({ termArchives: on }, on ? 'Give terms their own pages' : 'Stop giving terms their own pages')}
         />
@@ -1712,14 +2081,25 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
           name={name}
           settings={settings}
           heading
-          note={!designed ? 'On the index, and on lists with browsing on.' : archiveLoopIds(settings.archiveTemplate).length ? 'On the design’s entry lists, and on lists with browsing on.' : 'The design has no entry list, so only lists with browsing on show these.'}
+          note={
+            !designed
+              ? 'On the index, and on lists with browsing on.'
+              : archiveLoopIds(settings.archiveTemplate).length
+                ? 'On the design’s entry lists, and on lists with browsing on.'
+                : 'The design has no entry list, so only lists with browsing on show these.'
+          }
         />
       </div>
       <section className="pages-index-group" aria-labelledby={head('seo')}>
         <h5 className="pages-index-head" id={head('seo')}>
           Search &amp; sharing
         </h5>
-        <Field label="Description" hint={shown.trim() ? 'For search results and link previews.' : 'Empty, so search results and link previews use the default.'} info={<>Default: “{fallback}”</>} infoLabel="Default description">
+        <Field
+          label="Description"
+          hint={shown.trim() ? 'For search results and link previews.' : 'Empty, so search results and link previews use the default.'}
+          info={<>Default: “{fallback}”</>}
+          infoLabel="Default description"
+        >
           <DraftInput
             multiline
             rows={2}
@@ -1737,7 +2117,11 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
         </Field>
       </section>
       <div className="pages-index-foot">
-        <button className="btn btn-sm btn-ghost pages-collection-settings" aria-label={`Collection settings of ${name}`} onClick={onSettings}>
+        <button
+          className="btn btn-sm btn-ghost pages-collection-settings"
+          aria-label={`Collection settings of ${name}`}
+          onClick={onSettings}
+        >
           <Settings2 aria-hidden="true" />
           <span className="label">Collection settings…</span>
         </button>
@@ -1747,7 +2131,17 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
 }
 
 /** One collection: what it is and where it lives, its layout, and (behind a disclosure) the settings of its index. */
-function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: string; open: 'entry' | 'index' | 'previewed' | null; guest: boolean }) {
+function CollectionRow({
+  state,
+  id,
+  open,
+  guest
+}: {
+  state: ProjectState;
+  id: string;
+  open: 'entry' | 'index' | 'previewed' | null;
+  guest: boolean;
+}) {
   const c = state.collections[id];
   const name = c.settings.name;
   const dir = useStore((s) => s.snapshot?.dir ?? '');
@@ -1757,7 +2151,10 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
   const paged = hasDetailPages(c.settings);
   const indexed = hasArchivePages(c.settings);
   const regionId = `pages-collection-index-${id}`;
-  const openSettings = () => void saveOpenPost().then((ok) => (ok ? setSettings(true) : toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error')));
+  const openSettings = () =>
+    void saveOpenPost().then((ok) =>
+      ok ? setSettings(true) : toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error')
+    );
   // Where a collection without an index, or without entry pages, turns them on.
   const settingsButton = (
     <button className="btn btn-sm btn-ghost pages-collection-settings" aria-label={`Collection settings of ${name}`} onClick={openSettings}>
@@ -1801,7 +2198,15 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
             <span className="pages-collection-route">Lists only</span>
           ) : null}
         </span>
-        {open && <span className="pages-collection-open">{open === 'previewed' ? 'Index shown in the preview' : open === 'index' ? 'Index design open on the canvas' : 'Entry layout open on the canvas'}</span>}
+        {open && (
+          <span className="pages-collection-open">
+            {open === 'previewed'
+              ? 'Index shown in the preview'
+              : open === 'index'
+                ? 'Index design open on the canvas'
+                : 'Entry layout open on the canvas'}
+          </span>
+        )}
         {guest ? (
           // The layout and settings are the host's: a guest only looks at the index.
           <>
@@ -1816,13 +2221,26 @@ function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: st
           </>
         ) : paged ? (
           <div className="pages-collection-buttons">
-            <button className="btn btn-sm" aria-label={`Edit layout of ${name}`} data-testid={`edit-layout-${id}`} onClick={() => openLayout(id)}>
+            <button
+              className="btn btn-sm"
+              aria-label={`Edit layout of ${name}`}
+              data-testid={`edit-layout-${id}`}
+              onClick={() => openLayout(id)}
+            >
               <span className="label">Edit layout</span>
             </button>
             {indexed ? (
               // Closed, it says what the index shows (its ready-made layout, or its own design), as an Inspector section
               // says its value, so that needs no opening; open, the Layout choice says it.
-              <button ref={toggleRef} className="btn btn-sm btn-ghost pages-collection-toggle" aria-expanded={expanded} aria-controls={regionId} aria-label={`Index settings of ${name}`} aria-describedby={expanded ? undefined : `${regionId}-shows`} onClick={toggle}>
+              <button
+                ref={toggleRef}
+                className="btn btn-sm btn-ghost pages-collection-toggle"
+                aria-expanded={expanded}
+                aria-controls={regionId}
+                aria-label={`Index settings of ${name}`}
+                aria-describedby={expanded ? undefined : `${regionId}-shows`}
+                onClick={toggle}
+              >
                 <ChevronRight aria-hidden="true" />
                 <span className="label">
                   <span>Index settings</span>
@@ -1876,7 +2294,9 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
   // The index the site's preview went to is what the canvas shows, whatever layout is open under it (#3102).
   const previewedAt = useStore(previewAddress);
   const previewed = previewedAt === null ? null : previewPlace(state, previewedAt);
-  const ids = Object.keys(state.collections ?? {}).sort((a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b));
+  const ids = Object.keys(state.collections ?? {}).sort(
+    (a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b)
+  );
   if (!ids.length) return null;
   return (
     <section className="pages-collections" aria-labelledby="pages-collections-head">
@@ -1888,7 +2308,17 @@ function CollectionLayouts({ state }: { state: ProjectState }) {
             key={id}
             state={state}
             id={id}
-            open={previewed ? (previewed.kind === 'index' && previewed.collectionId === id ? 'previewed' : null) : template?.collectionId === id ? (template.archive ? 'index' : 'entry') : null}
+            open={
+              previewed
+                ? previewed.kind === 'index' && previewed.collectionId === id
+                  ? 'previewed'
+                  : null
+                : template?.collectionId === id
+                  ? template.archive
+                    ? 'index'
+                    : 'entry'
+                  : null
+            }
             guest={guest}
           />
         ))}

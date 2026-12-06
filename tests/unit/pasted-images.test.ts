@@ -27,7 +27,10 @@ describe('pasted images written for the importer (#1410)', () => {
     expect(one.paths.map((p) => basename(p))).toEqual(['Pasted image.png']);
     expect(new Uint8Array(readFileSync(one.paths[0]))).toEqual(png);
     if (process.platform !== 'win32') expect(statSync(one.paths[0]).mode & 0o777).toBe(0o600);
-    const two = await pasted.stage([{ type: 'image/jpeg', bytes: png }, { type: 'image/webp', bytes: png }]);
+    const two = await pasted.stage([
+      { type: 'image/jpeg', bytes: png },
+      { type: 'image/webp', bytes: png }
+    ]);
     expect(two.ok && two.paths.map((p) => basename(p))).toEqual(['Pasted image 1.jpg', 'Pasted image 2.webp']);
     // Each paste has a folder of its own.
     expect(two.ok && dirname(two.paths[0])).not.toBe(dirname(one.paths[0]));
@@ -62,7 +65,10 @@ describe('pasted images written for the importer (#1410)', () => {
     const staged = [];
     for (let i = 0; i < MAX_PASTED_BATCHES; i++) staged.push(await pasted.stage([{ type: 'image/png', bytes: png }]));
     expect(staged.every((r) => r.ok)).toBe(true);
-    expect(await pasted.stage([{ type: 'image/png', bytes: png }])).toEqual({ ok: false, message: expect.stringMatching(/Too many pasted images/) });
+    expect(await pasted.stage([{ type: 'image/png', bytes: png }])).toEqual({
+      ok: false,
+      message: expect.stringMatching(/Too many pasted images/)
+    });
     expect(readdirSync(root)).toHaveLength(MAX_PASTED_BATCHES);
     // Released, there is room again.
     if (staged[0].ok) await pasted.release(staged[0].batch);

@@ -41,7 +41,8 @@ export type RememberedFacts = Pick<LibraryImageFacts, 'hash' | 'metadata'>;
  * Whether a handle's stat and a path's name the same file. Only compared where the two are taken the same way (everywhere
  * but Windows, where they can differ in form): there the handle opened without following a link stands for the path.
  */
-export const sameFile = (handle: { dev: bigint; ino: bigint }, path: { dev: bigint; ino: bigint }) => process.platform === 'win32' || (handle.dev === path.dev && handle.ino === path.ino);
+export const sameFile = (handle: { dev: bigint; ino: bigint }, path: { dev: bigint; ino: bigint }) =>
+  process.platform === 'win32' || (handle.dev === path.dev && handle.ino === path.ino);
 
 /** Whether the record names a file a library image can be read from: an image directly in static/assets/. */
 export const isLibraryImageFile = (a: AssetRecord) => a.kind === 'image' && LIBRARY_FILE.test(a.file) && !a.file.includes('..');
@@ -55,7 +56,11 @@ export const LIBRARY_OPEN = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (
  * was put in its place); null when it is no regular file at most MAX_LIBRARY_FILE long, or cannot be read. `counted` is
  * told how many bytes were read.
  */
-export async function readLibraryFile(path: string, looked: BigIntStats, counted: (bytes: number) => void = () => undefined): Promise<Buffer | 'changed' | null> {
+export async function readLibraryFile(
+  path: string,
+  looked: BigIntStats,
+  counted: (bytes: number) => void = () => undefined
+): Promise<Buffer | 'changed' | null> {
   let handle: FileHandle;
   try {
     handle = await fs.open(path, LIBRARY_OPEN);
@@ -97,7 +102,11 @@ export async function readLibraryFile(path: string, looked: BigIntStats, counted
  * as the worker looked at it, and what a web-sized copy of it would be. `early` is told what it says as soon as that is
  * known, before the copy is made.
  */
-export type RemoteLook = (path: string, a: AssetRecord, early: (facts: LibraryImageFacts, stamp: string) => void) => Promise<{ facts: LibraryImageFacts; stamp: string; plan: WebCopyPlan } | null>;
+export type RemoteLook = (
+  path: string,
+  a: AssetRecord,
+  early: (facts: LibraryImageFacts, stamp: string) => void
+) => Promise<{ facts: LibraryImageFacts; stamp: string; plan: WebCopyPlan } | null>;
 
 /** The pictures read in the media worker: those Assets weighs a web-sized copy of (larger than this, as JPEG or PNG). */
 const WORKER_BYTES = 1_500_000;
@@ -204,10 +213,24 @@ export class LibraryImageReader {
           const [dev, ino] = stamp.split(':');
           if (dev !== String(looked.dev) || ino !== String(looked.ino)) return false;
           const there = await fs.lstat(path, { bigint: true }).catch(() => null);
-          this.remember(path, f, statTrusted(looked, started, this.settleMs()) && stamp === stampOf(looked) && !!there && stampOf(there) === stampOf(looked) ? stampOf(looked) : null);
+          this.remember(
+            path,
+            f,
+            statTrusted(looked, started, this.settleMs()) && stamp === stampOf(looked) && !!there && stampOf(there) === stampOf(looked)
+              ? stampOf(looked)
+              : null
+          );
           return true;
         };
-        const r = await remote(path, a, (f, stamp) => void accept(f, stamp).then((ok) => ok && tell(f), () => undefined));
+        const r = await remote(
+          path,
+          a,
+          (f, stamp) =>
+            void accept(f, stamp).then(
+              (ok) => ok && tell(f),
+              () => undefined
+            )
+        );
         if (!r || !(await accept(r.facts, r.stamp))) return null;
         return { facts: r.facts, plan: r.plan };
       } catch {
@@ -229,7 +252,11 @@ export class LibraryImageReader {
         if (bytes === 'changed') continue;
         if (!bytes) return null;
         const cleaned = cleanPhoto(bytes);
-        const facts: LibraryImageFacts = { hash: sha(bytes), metadata: cleaned && { location: cleaned.location, device: cleaned.device }, credits: cleaned?.credits };
+        const facts: LibraryImageFacts = {
+          hash: sha(bytes),
+          metadata: cleaned && { location: cleaned.location, device: cleaned.device },
+          credits: cleaned?.credits
+        };
         this.remember(path, facts, statTrusted(looked, started, this.settleMs()) ? stampOf(looked) : null);
         return { facts, bytes };
       } catch {

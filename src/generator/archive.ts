@@ -14,13 +14,37 @@ import { resolveArchivePreset, type ArchiveImageShape, type ResolvedArchivePrese
 import { archivePages, archiveTerms, archiveWords, fillWords as fill, groupingName, hasArchiveLayout, sameTerm } from '@shared/archives';
 import { entryRow, recordFacts, type EntryRow } from '@shared/entry-feed';
 import { archivePageSize, collectionKind } from '@shared/collections';
-import { BROWSE_ADDRESS_FILE, BROWSE_COMPONENT_FILE, browseControls, browseIndexFile, browsesIndex, controlsAct } from './collection-browse';
+import {
+  BROWSE_ADDRESS_FILE,
+  BROWSE_COMPONENT_FILE,
+  browseControls,
+  browseIndexFile,
+  browsesIndex,
+  controlsAct
+} from './collection-browse';
 import { collectionDirection, collectionLanguage, translationGroup } from '@shared/languages';
 import { routeDir } from '@shared/routes';
 import { visitorTextFor } from '@shared/visitor-text';
 import type { EntryDoc, NodeTree, ProjectState } from '@shared/types';
 import { derived } from './cache';
-import { ARTICLE_BODY_CLASS, ARTICLE_RULES, HEADER_NOTE, MARKDOWN_ALTERNATE, RUNTIME_DIR, breadcrumbContext, collectionAlternateTags, collectionFeedTag, collectionVersionsOf, emitArchiveLayout, js, relImport, resolveImage, resolveRichText, seoHead, type GenerateOptions } from './index';
+import {
+  ARTICLE_BODY_CLASS,
+  ARTICLE_RULES,
+  HEADER_NOTE,
+  MARKDOWN_ALTERNATE,
+  RUNTIME_DIR,
+  breadcrumbContext,
+  collectionAlternateTags,
+  collectionFeedTag,
+  collectionVersionsOf,
+  emitArchiveLayout,
+  js,
+  relImport,
+  resolveImage,
+  resolveRichText,
+  seoHead,
+  type GenerateOptions
+} from './index';
 import { hasMarkdownMirror } from './llms';
 import { archiveMetadata } from './seo-metadata';
 import { archiveGraphScript, archiveTrail } from './structured-data';
@@ -139,13 +163,22 @@ export function generateArchive(state: ProjectState, collectionId: string, route
     return [`\t\t\t\t<p class="so-archive__category">${labels.join(', ')}</p>`];
   };
   const details = (entry: EntryDoc, row: EntryRow) => {
-    const meta = records ? [] : [preset.show.date && row.date ? `<time datetime=${js(row.date)}>{${js(row.dateLabel)}}</time>` : '', preset.show.author && row.byline ? `<span>{${js(row.byline)}}</span>` : ''].filter(Boolean);
+    const meta = records
+      ? []
+      : [
+          preset.show.date && row.date ? `<time datetime=${js(row.date)}>{${js(row.dateLabel)}}</time>` : '',
+          preset.show.author && row.byline ? `<span>{${js(row.byline)}}</span>` : ''
+        ].filter(Boolean);
     if (meta.length) uses.add('meta');
     const facts = records ? recordFacts(state, collection, entry) : [];
     if (facts.length) uses.add('facts');
     return [
       ...(meta.length ? [`\t\t\t\t<p class="so-archive__meta">${meta.join(' ')}</p>`] : []),
-      ...(facts.length ? [`\t\t\t\t<dl class="so-archive__facts">${facts.map((f) => `<div><dt>{${js(f.label)}}</dt><dd>{${js(f.value)}}</dd></div>`).join('')}</dl>`] : [])
+      ...(facts.length
+        ? [
+            `\t\t\t\t<dl class="so-archive__facts">${facts.map((f) => `<div><dt>{${js(f.label)}}</dt><dd>{${js(f.value)}}</dd></div>`).join('')}</dl>`
+          ]
+        : [])
     ];
   };
 
@@ -193,7 +226,16 @@ export function generateArchive(state: ProjectState, collectionId: string, route
       lines.push(`\t\t\t\t<span class="so-archive__more" aria-hidden="true">{${js(words.archiveReadMore)}}</span>`);
     }
     lines.push(`\t\t\t</div>`);
-    const classes = ['so-archive__card', lead && 'so-archive__card--lead', lead && image && 'so-archive__card--split', side && 'so-archive__card--side', flip && 'so-archive__card--flip', shaped && 'so-archive__card--shaped'].filter(Boolean).join(' ');
+    const classes = [
+      'so-archive__card',
+      lead && 'so-archive__card--lead',
+      lead && image && 'so-archive__card--split',
+      side && 'so-archive__card--side',
+      flip && 'so-archive__card--flip',
+      shaped && 'so-archive__card--shaped'
+    ]
+      .filter(Boolean)
+      .join(' ');
     return `<article class="${classes}">\n${lines.join('\n')}\n\t\t</article>`;
   };
 
@@ -206,9 +248,17 @@ export function generateArchive(state: ProjectState, collectionId: string, route
     const lines: string[] = [];
     if (image) {
       uses.add('postPhoto');
-      lines.push(`\t\t\t<SoImage image={${js(image)}} sizes=${js(SIZES.column)}${eagerFirst && index === 0 ? ' eager' : ''} class="so-archive__photo" />`);
+      lines.push(
+        `\t\t\t<SoImage image={${js(image)}} sizes=${js(SIZES.column)}${eagerFirst && index === 0 ? ' eager' : ''} class="so-archive__photo" />`
+      );
     }
-    lines.push(`\t\t\t<div class="so-archive__text">`, ...categories(entry), `\t\t\t\t<h2 class="so-archive__post-title"><a href=${href(entryRouteOf(entryId))}>{${js(row.title)}}</a></h2>`, ...details(entry, row), `\t\t\t</div>`);
+    lines.push(
+      `\t\t\t<div class="so-archive__text">`,
+      ...categories(entry),
+      `\t\t\t\t<h2 class="so-archive__post-title"><a href=${href(entryRouteOf(entryId))}>{${js(row.title)}}</a></h2>`,
+      ...details(entry, row),
+      `\t\t\t</div>`
+    );
     const body = postBody(state, entry.body, entryRouteOf(entryId));
     if (body.length) {
       uses.add('body');
@@ -233,7 +283,9 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   const load = js(relImport(file, `${RUNTIME_DIR}/${browseIndexFile(collectionId)}`));
   // Its address names the view a visitor chose, so copying it shares that view (#1895).
   const browseOpen = `<SoBrowse controls={${js(controls)}} address={so_address} load={() => import(${load})} size={${archivePageSize(collection.settings)}} name={${js(heading)}}>`;
-  const layout = hasArchiveLayout(collection.settings) ? emitArchiveLayout(state, collectionId, ids, file, opts, browsing ? { matches: 'so_matches' } : undefined) : null;
+  const layout = hasArchiveLayout(collection.settings)
+    ? emitArchiveLayout(state, collectionId, ids, file, opts, browsing ? { matches: 'so_matches' } : undefined)
+    : null;
   const lead = !layout && preset.layout === 'featured' && !here.term && here.page === 1 && ids.length ? ids[0] : undefined;
   const rest = layout ? [] : lead ? ids.slice(1) : ids;
   const body: string[] = [];
@@ -259,7 +311,9 @@ export function generateArchive(state: ProjectState, collectionId: string, route
       list = `so-archive__list${narrow ? ' so-archive__list--narrow' : ''}`;
     }
     const item = (id: string, i: number) => (preset.layout === 'full' ? post(id, i) : card(id, false, i));
-    body.push(`\t\t<ul class="${list}">\n${rest.map((id, i) => `\t\t\t<li>${item(id, i).replace(/\n/g, '\n\t')}</li>`).join('\n')}\n\t\t</ul>`);
+    body.push(
+      `\t\t<ul class="${list}">\n${rest.map((id, i) => `\t\t\t<li>${item(id, i).replace(/\n/g, '\n\t')}</li>`).join('\n')}\n\t\t</ul>`
+    );
   }
   if (!ids.length && !layout) {
     uses.add('empty');
@@ -267,7 +321,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   }
   if (here.pages > 1) {
     uses.add('pages');
-    const step = (to: string | undefined, rel: 'prev' | 'next', label: string) => (to ? `\t\t\t<a class="so-archive__step" rel=${js(rel)} href=${href(to)}>{${js(label)}}</a>` : '');
+    const step = (to: string | undefined, rel: 'prev' | 'next', label: string) =>
+      to ? `\t\t\t<a class="so-archive__step" rel=${js(rel)} href=${href(to)}>{${js(label)}}</a>` : '';
     const links = pageLinks(here.page, here.pages);
     if (links.includes(null)) uses.add('gap');
     const numbers = links
@@ -280,7 +335,13 @@ export function generateArchive(state: ProjectState, collectionId: string, route
       })
       .join('\n');
     body.push(
-      [`\t\t<nav class="so-archive__pages" aria-label={${js(words.archiveNav)}}>`, step(here.prev, 'prev', words.archivePrevious), `\t\t\t<ol>\n${numbers}\n\t\t\t</ol>`, step(here.next, 'next', words.archiveNext), `\t\t</nav>`]
+      [
+        `\t\t<nav class="so-archive__pages" aria-label={${js(words.archiveNav)}}>`,
+        step(here.prev, 'prev', words.archivePrevious),
+        `\t\t\t<ol>\n${numbers}\n\t\t\t</ol>`,
+        step(here.next, 'next', words.archiveNext),
+        `\t\t</nav>`
+      ]
         .filter(Boolean)
         .join('\n')
     );
@@ -290,9 +351,14 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   if (browsing && !layout) {
     // Results carry no post body: Full post takes Standard's own options there, not its own.
     const stored = collection.settings.archivePreset as object | undefined;
-    const resultPreset = preset.layout === 'full' ? resolveArchivePreset({ ...collection.settings, archivePreset: { ...stored, layout: 'standard' } }) : preset;
+    const resultPreset =
+      preset.layout === 'full'
+        ? resolveArchivePreset({ ...collection.settings, archivePreset: { ...stored, layout: 'standard' } })
+        : preset;
     const content = body.splice(0).map((b) => b.replace(/^/gm, '\t'));
-    body.push([`\t\t${browseOpen}`, browseResults(resultPreset, words, records, rtl, uses, shapes), ...content, `\t\t</SoBrowse>`].join('\n'));
+    body.push(
+      [`\t\t${browseOpen}`, browseResults(resultPreset, words, records, rtl, uses, shapes), ...content, `\t\t</SoBrowse>`].join('\n')
+    );
   }
 
   // What it says when it is found or shared, as a page does: its title and description, its sharing tags, its own
@@ -304,7 +370,12 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   const head = seoHead(state, archiveMetadata(state, here), { article: false, alternates: versions.map((v) => v.language) });
   if (first) head.push(...collectionAlternateTags(state, `collection:${collectionId}`));
   // A collection's index has a Markdown copy beside it for AI agents, while the site writes them (see generator/llms.ts).
-  if (!here.term && here.page === 1 && hasMarkdownMirror(state, { kind: 'archive', collectionId, page: here.page, pages: here.pages, route })) head.push(MARKDOWN_ALTERNATE);
+  if (
+    !here.term &&
+    here.page === 1 &&
+    hasMarkdownMirror(state, { kind: 'archive', collectionId, page: here.page, pages: here.pages, route })
+  )
+    head.push(MARKDOWN_ALTERNATE);
   const graph = archiveGraphScript(state, collectionId, route);
   if (graph) head.push(`\t{@html ${js(graph)}}`);
   // Every page of its archives names the collection's own feed, as its entries' pages do.
@@ -315,18 +386,27 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   const imports = [
     `\timport { resolve } from '$app/paths';`,
-    ...(uses.has('image') || uses.has('photo') || uses.has('postPhoto') ? [`\timport SoImage from ${js(relImport(file, `${RUNTIME_DIR}/Image.svelte`))};`] : []),
+    ...(uses.has('image') || uses.has('photo') || uses.has('postPhoto')
+      ? [`\timport SoImage from ${js(relImport(file, `${RUNTIME_DIR}/Image.svelte`))};`]
+      : []),
     ...(uses.has('body') ? [`\timport SoRichText from ${js(relImport(file, `${RUNTIME_DIR}/RichText.svelte`))};`] : []),
     ...(browsing
-      ? [`\timport SoBrowse from ${js(relImport(file, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`))};`, `\timport { browseAddress } from ${js(relImport(file, `${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`))};`]
+      ? [
+          `\timport SoBrowse from ${js(relImport(file, `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`))};`,
+          `\timport { browseAddress } from ${js(relImport(file, `${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`))};`
+        ]
       : [])
   ];
   // The layout's own imports, each once (the layout may show pictures too).
   for (const line of layout?.imports ?? []) if (!imports.includes(line)) imports.push(line);
   // The trail from Home, for a breadcrumb the layout shows (intro.page's).
-  const crumbs = layout ? breadcrumbContext(state, collection.settings.archiveTemplate as NodeTree, (s) => archiveTrail(s, collectionId, route)) : null;
+  const crumbs = layout
+    ? breadcrumbContext(state, collection.settings.archiveTemplate as NodeTree, (s) => archiveTrail(s, collectionId, route))
+    : null;
   if (crumbs) imports.push(crumbs.imports);
-  const script = [imports.join('\n'), browsing ? `\tconst so_address = browseAddress();` : '', crumbs?.script ?? '', layout?.script ?? ''].filter(Boolean).join('\n\n');
+  const script = [imports.join('\n'), browsing ? `\tconst so_address = browseAddress();` : '', crumbs?.script ?? '', layout?.script ?? '']
+    .filter(Boolean)
+    .join('\n\n');
   if (here.term) uses.add('eyebrow');
   if (index) uses.add('trail');
   if (here.page > 1) uses.add('count');
@@ -341,13 +421,27 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   ].filter(Boolean);
   const header = `\t\t<header class="so-archive__header">\n${intro.join('\n')}\n\t\t</header>`;
   // With a layout of its own: the heading, the layout's sections at the page's full width, then the page links.
-  const section = (inner: string) => `<section class="so-archive">\n\t<div class="so-container so-archive__inner">\n${inner}\n\t</div>\n</section>`;
+  const section = (inner: string) =>
+    `<section class="so-archive">\n\t<div class="so-container so-archive__inner">\n${inner}\n\t</div>\n</section>`;
   const sections = layout
     ? browsing
-      ? designedBrowse(browseOpen, section(`${header}\n\t\t{@render so_bar()}`), layout.markup, body.length ? section(body.join('\n')) : '', section(`\t\t<div class="so-browse__more-row">{@render so_more()}</div>`).replace('<section class="so-archive">', '<section class="so-archive so-browse__more-band">'))
+      ? designedBrowse(
+          browseOpen,
+          section(`${header}\n\t\t{@render so_bar()}`),
+          layout.markup,
+          body.length ? section(body.join('\n')) : '',
+          section(`\t\t<div class="so-browse__more-row">{@render so_more()}</div>`).replace(
+            '<section class="so-archive">',
+            '<section class="so-archive so-browse__more-band">'
+          )
+        )
       : [section(header), layout.markup, body.length ? section(body.join('\n')) : ''].filter(Boolean).join('\n')
     : section(`${header}\n${body.join('\n')}`);
-  return HEADER_NOTE(`siteorigin/collections/${collectionId}/collection.json`) + `<script>\n${script}\n</script>\n\n<svelte:head>\n${head.join('\n')}\n</svelte:head>\n\n` + `${sections}\n\n${archiveStyle(uses, shapes)}`;
+  return (
+    HEADER_NOTE(`siteorigin/collections/${collectionId}/collection.json`) +
+    `<script>\n${script}\n</script>\n\n<svelte:head>\n${head.join('\n')}\n</svelte:head>\n\n` +
+    `${sections}\n\n${archiveStyle(uses, shapes)}`
+  );
 }
 
 /**
@@ -381,7 +475,14 @@ function designedBrowse(open: string, top: string, markup: string, pages: string
  * Full post draws as Standard, and Featured first as its grid (there is no lead among results). Every part it uses is
  * added to `uses`, and every picture shape to `shapes`, so the page's styles cover it.
  */
-function browseResults(preset: ResolvedArchivePreset, words: { archiveReadMore: string }, records: boolean, rtl: boolean, uses: Set<ArchivePart>, shapes: Set<ArchiveImageShape>): string {
+function browseResults(
+  preset: ResolvedArchivePreset,
+  words: { archiveReadMore: string },
+  records: boolean,
+  rtl: boolean,
+  uses: Set<ArchivePart>,
+  shapes: Set<ArchiveImageShape>
+): string {
   const layout = preset.layout === 'full' ? 'standard' : preset.layout;
   const columns = preset.columns === 3 ? '' : (String(preset.columns) as '2' | '4');
   let list: string;
@@ -414,27 +515,48 @@ function browseResults(preset: ResolvedArchivePreset, words: { archiveReadMore: 
   const sizes = side ? SIZES.side : layout === 'standard' ? SIZES.column : SIZES[preset.columns];
   const picture = `<SoImage image={entry.image} sizes=${js(sizes)} class="so-archive__${whole ? 'photo' : 'image'}" />`;
   // A card without a picture has none of the picture's classes.
-  const withPicture = [side && 'so-archive__card--side', flip && 'so-archive__card--flip', shaped && 'so-archive__card--shaped'].filter(Boolean) as string[];
-  const classes = withPicture.map((c) => (c === 'so-archive__card--flip' && flip !== 'true' ? `{entry.image && ${flip} ? ' ${c}' : ''}` : `{entry.image ? ' ${c}' : ''}`));
+  const withPicture = [side && 'so-archive__card--side', flip && 'so-archive__card--flip', shaped && 'so-archive__card--shaped'].filter(
+    Boolean
+  ) as string[];
+  const classes = withPicture.map((c) =>
+    c === 'so-archive__card--flip' && flip !== 'true' ? `{entry.image && ${flip} ? ' ${c}' : ''}` : `{entry.image ? ' ${c}' : ''}`
+  );
   const dynamic = `class="so-archive__card${classes.join('')}"`;
-  const lines = [`{#snippet results(entries)}`, `\t<ul class="${list}">`, `\t\t{#each entries as entry, i (entry.id)}`, `\t\t\t<li>`, `\t\t\t\t<article ${dynamic}>`];
-  if (pictured) lines.push(side ? `\t\t\t\t\t{#if entry.image}<div class="so-archive__media">${picture}</div>{/if}` : `\t\t\t\t\t{#if entry.image}${picture}{/if}`);
+  const lines = [
+    `{#snippet results(entries)}`,
+    `\t<ul class="${list}">`,
+    `\t\t{#each entries as entry, i (entry.id)}`,
+    `\t\t\t<li>`,
+    `\t\t\t\t<article ${dynamic}>`
+  ];
+  if (pictured)
+    lines.push(
+      side
+        ? `\t\t\t\t\t{#if entry.image}<div class="so-archive__media">${picture}</div>{/if}`
+        : `\t\t\t\t\t{#if entry.image}${picture}{/if}`
+    );
   lines.push(`\t\t\t\t\t<div class="so-archive__text">`);
   if (preset.show.categories) {
     uses.add('category');
     uses.add('categoryLink');
-    lines.push(`\t\t\t\t\t\t{#if entry.categories.length}<p class="so-archive__category">{#each entry.categories as category, c (c)}{#if c}{', '}{/if}{#if category.route}<a href={resolve(category.route)}>{category.label}</a>{:else}<span>{category.label}</span>{/if}{/each}</p>{/if}`);
+    lines.push(
+      `\t\t\t\t\t\t{#if entry.categories.length}<p class="so-archive__category">{#each entry.categories as category, c (c)}{#if c}{', '}{/if}{#if category.route}<a href={resolve(category.route)}>{category.label}</a>{:else}<span>{category.label}</span>{/if}{/each}</p>{/if}`
+    );
   }
   lines.push(`\t\t\t\t\t\t<h2 class="so-archive__title"><a href={resolve(entry.route)}>{entry.title}</a></h2>`);
   if (records) {
     uses.add('facts');
-    lines.push(`\t\t\t\t\t\t{#if entry.facts.length}<dl class="so-archive__facts">{#each entry.facts as fact, f (f)}<div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>{/each}</dl>{/if}`);
+    lines.push(
+      `\t\t\t\t\t\t{#if entry.facts.length}<dl class="so-archive__facts">{#each entry.facts as fact, f (f)}<div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>{/each}</dl>{/if}`
+    );
   } else if (preset.show.date || preset.show.author) {
     uses.add('meta');
     const date = preset.show.date ? `{#if entry.date}<time datetime={entry.date}>{entry.dateLabel}</time>{/if}` : '';
     const byline = preset.show.author ? `{#if entry.byline}<span>{entry.byline}</span>{/if}` : '';
     const gap = preset.show.date && preset.show.author ? `{#if entry.date && entry.byline}{' '}{/if}` : '';
-    lines.push(`\t\t\t\t\t\t{#if ${[preset.show.date && 'entry.date', preset.show.author && 'entry.byline'].filter(Boolean).join(' || ')}}<p class="so-archive__meta">${date}${gap}${byline}</p>{/if}`);
+    lines.push(
+      `\t\t\t\t\t\t{#if ${[preset.show.date && 'entry.date', preset.show.author && 'entry.byline'].filter(Boolean).join(' || ')}}<p class="so-archive__meta">${date}${gap}${byline}</p>{/if}`
+    );
   }
   if (preset.show.excerpt) {
     uses.add('excerpt');
@@ -449,17 +571,47 @@ function browseResults(preset: ResolvedArchivePreset, words: { archiveReadMore: 
 }
 
 /** The parts of an archive page that not every one has, each with rules of its own. */
-type ArchivePart = 'eyebrow' | 'trail' | 'count' | 'browseCount' | 'empty' | 'grid' | 'grid2' | 'grid4' | 'masonry' | 'masonry2' | 'masonry4' | 'list' | 'divide' | 'narrow' | 'card' | 'lead' | 'split' | 'side' | 'flip' | 'image' | 'leadImage' | 'photo' | 'post' | 'postPhoto' | 'body' | 'category' | 'categoryLink' | 'meta' | 'facts' | 'excerpt' | 'more' | 'pages' | 'gap';
+type ArchivePart =
+  | 'eyebrow'
+  | 'trail'
+  | 'count'
+  | 'browseCount'
+  | 'empty'
+  | 'grid'
+  | 'grid2'
+  | 'grid4'
+  | 'masonry'
+  | 'masonry2'
+  | 'masonry4'
+  | 'list'
+  | 'divide'
+  | 'narrow'
+  | 'card'
+  | 'lead'
+  | 'split'
+  | 'side'
+  | 'flip'
+  | 'image'
+  | 'leadImage'
+  | 'photo'
+  | 'post'
+  | 'postPhoto'
+  | 'body'
+  | 'category'
+  | 'categoryLink'
+  | 'meta'
+  | 'facts'
+  | 'excerpt'
+  | 'more'
+  | 'pages'
+  | 'gap';
 
 /** A style rule: its selectors, each with the part it matches (none: every page has it), its declarations, and its media query if it has one. */
 type ArchiveRule = [selectors: Array<[selector: string, part?: ArchivePart]>, declarations: string, media?: string];
 
 /** How an archive page looks: the site's own type, colours and spacing, through its design tokens. */
 const ARCHIVE_RULES: ArchiveRule[] = [
-  [
-    [['.so-archive']],
-    `padding-block: var(--so-space-3xl, 5rem);`
-  ],
+  [[['.so-archive']], `padding-block: var(--so-space-3xl, 5rem);`],
   [
     [['.so-archive__inner']],
     `display: flex;
@@ -473,7 +625,10 @@ flex-direction: column;
 gap: var(--so-space-sm, 0.75rem);`
   ],
   [
-    [['.so-archive__eyebrow', 'eyebrow'], ['.so-archive__category', 'category']],
+    [
+      ['.so-archive__eyebrow', 'eyebrow'],
+      ['.so-archive__category', 'category']
+    ],
     `font-family: var(--so-text-eyebrow-family, inherit);
 font-size: var(--so-text-eyebrow-size, 0.78rem);
 line-height: var(--so-text-eyebrow-line-height, 1.4);
@@ -485,7 +640,10 @@ color: var(--so-color-brand, inherit);`
   [
     // A category link (and, on a category's pages, the link back to the index) is a label, not a link in running text:
     // underlined only under the pointer, and at least 44px square to hit. It sits above the card's own link.
-    [['.so-archive__category a', 'categoryLink'], ['.so-archive__eyebrow a', 'trail']],
+    [
+      ['.so-archive__category a', 'categoryLink'],
+      ['.so-archive__eyebrow a', 'trail']
+    ],
     `position: relative;
 z-index: 1;
 display: inline-flex;
@@ -497,14 +655,14 @@ text-decoration: none;`
   ],
   [
     // The link back to the index is underlined at rest: it is the one link in the heading.
-    [['.so-archive__category a:hover', 'categoryLink'], ['.so-archive__eyebrow a', 'trail']],
+    [
+      ['.so-archive__category a:hover', 'categoryLink'],
+      ['.so-archive__eyebrow a', 'trail']
+    ],
     `text-decoration: underline;
 text-underline-offset: 0.2em;`
   ],
-  [
-    [['.so-archive__eyebrow span', 'trail']],
-    `margin-inline: var(--so-space-xs, 0.5rem);`
-  ],
+  [[['.so-archive__eyebrow span', 'trail']], `margin-inline: var(--so-space-xs, 0.5rem);`],
   [
     [['.so-archive__heading']],
     `font-family: var(--so-text-h1-family, inherit);
@@ -515,7 +673,12 @@ letter-spacing: var(--so-text-h1-tracking, normal);
 text-transform: var(--so-text-h1-transform, none);`
   ],
   [
-    [['.so-archive__count', 'count'], ['.so-archive__meta', 'meta'], ['.so-archive__excerpt', 'excerpt'], ['.so-archive__empty', 'empty']],
+    [
+      ['.so-archive__count', 'count'],
+      ['.so-archive__meta', 'meta'],
+      ['.so-archive__excerpt', 'excerpt'],
+      ['.so-archive__empty', 'empty']
+    ],
     `color: var(--so-color-muted, inherit);`
   ],
   [
@@ -547,8 +710,11 @@ line-height: var(--so-text-small-line-height, 1.5);`
   ],
   [[['.so-archive__facts dt', 'facts']], `color: var(--so-color-muted, inherit);`],
   // A long value (a catalogue number, an address) wraps inside its card rather than running past its border.
-  [[['.so-archive__facts dd', 'facts']], `margin: 0;
-overflow-wrap: anywhere;`],
+  [
+    [['.so-archive__facts dd', 'facts']],
+    `margin: 0;
+overflow-wrap: anywhere;`
+  ],
   [
     // The Posts section's Grid columns: one on phones, two on tablets, three from desktops.
     [['.so-archive__grid', 'grid']],
@@ -656,7 +822,10 @@ border-radius: var(--so-radius-md, 6px);`
   ],
   [
     // A picture left its own shape.
-    [['.so-archive__card :global(.so-archive__photo)', 'photo'], ['.so-archive__post :global(.so-archive__photo)', 'postPhoto']],
+    [
+      ['.so-archive__card :global(.so-archive__photo)', 'photo'],
+      ['.so-archive__post :global(.so-archive__photo)', 'postPhoto']
+    ],
     `width: 100%;
 height: auto;
 border-radius: var(--so-radius-md, 6px);`
@@ -680,7 +849,10 @@ text-decoration: none;`
   ],
   [
     // Under the pointer anywhere the title's link reaches (not on a category link, which goes elsewhere).
-    [['.so-archive__title a:hover', 'card'], ['.so-archive__title a:focus-visible', 'card']],
+    [
+      ['.so-archive__title a:hover', 'card'],
+      ['.so-archive__title a:focus-visible', 'card']
+    ],
     `text-decoration: underline;
 text-decoration-thickness: 1px;
 text-underline-offset: 0.15em;`
@@ -736,7 +908,10 @@ color: inherit;
 text-decoration: none;`
   ],
   [
-    [['.so-archive__post-title a:hover', 'post'], ['.so-archive__post-title a:focus-visible', 'post']],
+    [
+      ['.so-archive__post-title a:hover', 'post'],
+      ['.so-archive__post-title a:focus-visible', 'post']
+    ],
     `text-decoration: underline;
 text-decoration-thickness: 1px;
 text-underline-offset: 0.15em;`
@@ -765,10 +940,7 @@ line-height: var(--so-text-h2-line-height, 1.2);
 font-weight: var(--so-text-h2-weight, 600);
 letter-spacing: var(--so-text-h2-tracking, normal);`
   ],
-  [
-    [['.so-archive__card--lead :global(.so-archive__image)', 'leadImage']],
-    `border-radius: var(--so-radius-lg, 10px);`
-  ],
+  [[['.so-archive__card--lead :global(.so-archive__image)', 'leadImage']], `border-radius: var(--so-radius-lg, 10px);`],
   [
     [['.so-archive__pages', 'pages']],
     `display: flex;
@@ -798,19 +970,13 @@ border-radius: var(--so-radius-md, 6px);
 color: inherit;
 text-decoration: none;`
   ],
-  [
-    [['.so-archive__pages a:hover', 'pages']],
-    `border-color: currentColor;`
-  ],
+  [[['.so-archive__pages a:hover', 'pages']], `border-color: currentColor;`],
   [
     [[".so-archive__pages a[aria-current='page']", 'pages']],
     `background: var(--so-color-text, #111);
 color: var(--so-color-background, #fff);`
   ],
-  [
-    [[".so-archive__pages li[aria-hidden='true']", 'gap']],
-    `align-self: center;`
-  ]
+  [[[".so-archive__pages li[aria-hidden='true']", 'gap']], `align-self: center;`]
 ];
 
 /**
@@ -827,6 +993,7 @@ function archiveStyle(uses: ReadonlySet<ArchivePart>, shapes: ReadonlySet<Archiv
     return [indent(media ? `@media ${media} {\n${indent(rule)}\n}` : rule)];
   });
   // After the cards' own shape, which it replaces. A page shows one collection's choice, so one shape at most.
-  for (const shape of shapes) rules.push(`\t.so-archive__card--shaped :global(.so-archive__image) {\n\t\taspect-ratio: ${shape.replace('/', ' / ')};\n\t}`);
+  for (const shape of shapes)
+    rules.push(`\t.so-archive__card--shaped :global(.so-archive__image) {\n\t\taspect-ratio: ${shape.replace('/', ' / ')};\n\t}`);
   return `<style>\n${rules.join('\n')}\n${uses.has('body') ? ARTICLE_RULES : ''}</style>\n`;
 }

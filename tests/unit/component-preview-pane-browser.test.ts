@@ -75,15 +75,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'component-preview', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'component-preview',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the preview did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 const page$ = (id: string): OwnerRef => ({ kind: 'page', id });
@@ -107,7 +126,11 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
   const theme = getTheme(state.site.themeId).components;
   // A theme component the starter placed, one the site hasn't installed (with variants to try, if the theme has one), and a code one.
   const installed = Object.values(state.components).find((d) => d.owner === 'theme' && d.category !== 'shell')!;
-  const catalogue = theme.find((d) => d.category !== 'shell' && !Object.hasOwn(state.components, d.id) && axesOf(d).some(([, a]) => Object.keys(a.options).length > 1)) ?? theme.find((d) => d.category !== 'shell' && !Object.hasOwn(state.components, d.id))!;
+  const catalogue =
+    theme.find(
+      (d) =>
+        d.category !== 'shell' && !Object.hasOwn(state.components, d.id) && axesOf(d).some(([, a]) => Object.keys(a.options).length > 1)
+    ) ?? theme.find((d) => d.category !== 'shell' && !Object.hasOwn(state.components, d.id))!;
   const code = theme.find((d) => d.category !== 'shell' && d.kind === 'code' && !Object.hasOwn(state.components, d.id));
 
   beforeAll(async () => {
@@ -129,7 +152,8 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      if (path.startsWith('/isolated/')) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>preview</p>' });
+      if (path.startsWith('/isolated/'))
+        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>preview</p>' });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
         body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__dev = ${json(dev)};</script><script src="/app.js"></script>`
@@ -183,7 +207,9 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
       const [axis, a] = axes[0];
       const other = Object.keys(a.options).find((o) => o !== a.default)!;
       await pane().locator(`select[data-preview-axis="${axis}"]`).selectOption(other);
-      await expect.poll(async () => (await prepared()).at(-1)?.spec).toEqual({ componentId: catalogue.componentId, variants: { [axis]: other } });
+      await expect
+        .poll(async () => (await prepared()).at(-1)?.spec)
+        .toEqual({ componentId: catalogue.componentId, variants: { [axis]: other } });
       expect(await page.evaluate('window.store.getState().componentPreview.variants')).toEqual({ [axis]: other });
       await expect.poll(released).toContain('k2');
     }
@@ -193,7 +219,9 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     await pane().getByRole('button', { name: 'Back to page', exact: true }).click();
     await expect.poll(() => pane().count()).toBe(0);
     await expect.poll(released).toContain(last);
-    await expect.poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('data-key') ?? null")).toBe(`theme:${catalogue.id}`);
+    await expect
+      .poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('data-key') ?? null"))
+      .toBe(`theme:${catalogue.id}`);
   });
 
   it('says a code component’s editable copy needs Developer mode, and opens the copy’s dialog either way', async () => {
@@ -207,7 +235,11 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     expect(await pane().locator('.cmp-preview-needs').textContent()).toBe('Needs Developer mode');
     expect(await make.getAttribute('aria-describedby')).toBeTruthy();
     await make.click();
-    expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'duplicate-component', definitionId: code.id, workspaceKey: 'w1' });
+    expect(await page.evaluate('window.store.getState().modal')).toEqual({
+      kind: 'duplicate-component',
+      definitionId: code.id,
+      workspaceKey: 'w1'
+    });
     // In Developer mode it says nothing more.
     await load({ dev: true });
     await card(`theme:${code.id}`).click();

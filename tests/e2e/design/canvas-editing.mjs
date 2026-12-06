@@ -40,7 +40,11 @@ async function shot(state, check, { themes = BOTH, pointer = null, area = 'canva
     if (typeof pointer === 'function') await pointer();
     else if (pointer !== 'keep') await win.mouse.move(2, 450);
     await pause(300);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     const box = area === 'canvas' ? await win.locator('.canvas').boundingBox() : null;
@@ -71,7 +75,10 @@ await pause(800);
 await shot('empty-page', '.canvas-empty .empty-card', { area: 'all' });
 
 // ---- A business site to edit ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 const frame = win.frameLocator('.frame-box iframe');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
@@ -199,7 +206,10 @@ await shot('card-picked', '.ov-chip', { themes: LIGHT });
 
 // 10. The shared header selected: the green scope.
 await clearSelection();
-await frame.locator('header').first().click({ position: { x: 4, y: 4 } });
+await frame
+  .locator('header')
+  .first()
+  .click({ position: { x: 4, y: 4 } });
 await pause(700);
 await shot('shared-selected', '.ov-chip');
 
@@ -238,7 +248,8 @@ const paintPage = (on) =>
     if (!on) return;
     const s = document.createElement('style');
     s.id = 'capture-paint';
-    s.textContent = 'main, main > *, main section { background: #1766c0 !important; color: #fff !important; } main h1, main h2, main h3, main p, main a, main span { color: #fff !important; }';
+    s.textContent =
+      'main, main > *, main section { background: #1766c0 !important; color: #fff !important; } main h1, main h2, main h3, main p, main a, main span { color: #fff !important; }';
     html.querySelector('head').append(s);
   }, on);
 await paintPage(true);

@@ -1,8 +1,48 @@
 /**
  * Property schema validation for component definitions, and where a managed definition binds its properties.
  */
-import type { AssetRecord, BindingRef, ComponentDefinition, Comparison, GraphNode, TextNode, ListFeed, ListProp, NodeTree, PageTeaser, ProjectState, PropSchema, RepeatFilter, ScalarPropSchema, ShopifyBindingProp, StateRef, TokenGroup, UiStateSchema } from '@shared/types';
-import { repeatProp, DIVIDER_SHAPES, ELEMENT_ACTIONS, ELEMENT_TAGS, ICON_POSITIONS, LIST_FEEDS, OVERLAY_MODES, RICH_CODE_FORMS, STATE_ACTION_OPS, TEXT_TAGS, UI_STATE_TYPES, conditionRef, isBinding, isBindingRef, isHeadingTag, isRichHeading, revealsWords, isComparison, isStateRef, sameValueType } from '@shared/types';
+import type {
+  AssetRecord,
+  BindingRef,
+  ComponentDefinition,
+  Comparison,
+  GraphNode,
+  TextNode,
+  ListFeed,
+  ListProp,
+  NodeTree,
+  PageTeaser,
+  ProjectState,
+  PropSchema,
+  RepeatFilter,
+  ScalarPropSchema,
+  ShopifyBindingProp,
+  StateRef,
+  TokenGroup,
+  UiStateSchema
+} from '@shared/types';
+import {
+  repeatProp,
+  DIVIDER_SHAPES,
+  ELEMENT_ACTIONS,
+  ELEMENT_TAGS,
+  ICON_POSITIONS,
+  LIST_FEEDS,
+  OVERLAY_MODES,
+  RICH_CODE_FORMS,
+  STATE_ACTION_OPS,
+  TEXT_TAGS,
+  UI_STATE_TYPES,
+  conditionRef,
+  isBinding,
+  isBindingRef,
+  isHeadingTag,
+  isRichHeading,
+  revealsWords,
+  isComparison,
+  isStateRef,
+  sameValueType
+} from '@shared/types';
 import { feedRowFields } from '@shared/entry-feed';
 import { PAGE_TEASER_TYPES, PAGE_TEASER_VALUES, type PageTeaserValue } from '@shared/page-teasers';
 import { axesOf } from '@shared/variants';
@@ -17,7 +57,24 @@ import { declaredTokens } from './tokens';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 
-const PROP_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'token', 'shopify', 'list', 'table', 'object'] as const;
+const PROP_TYPES = [
+  'string',
+  'richtext',
+  'number',
+  'boolean',
+  'enum',
+  'link',
+  'image',
+  'video',
+  'audio',
+  'icon',
+  'choices',
+  'token',
+  'shopify',
+  'list',
+  'table',
+  'object'
+] as const;
 /** The property types a live session's Copy Editor may be allowed to change (see engine/copy-editor.ts): a table's cell text and column names (#3457). */
 const COPY_EDITABLE_TYPES: readonly string[] = ['string', 'richtext', 'image', 'table'];
 /** Token groups a token property can choose from. A text style is several values at once, so no style can bind one. */
@@ -25,11 +82,63 @@ const TOKEN_PROP_GROUPS: readonly TokenGroup[] = ['color', 'font', 'space', 'con
 
 /** Names generated code already uses (props, helpers, repeat variables), or that cannot be a destructured identifier. */
 const RESERVED = new Set([
-  'variant', 'class', 'className', 'children', 'item', 'props', 'has', 'id', 'page',
-  'await', 'break', 'case', 'catch', 'const', 'continue', 'debugger', 'default', 'delete', 'do', 'else', 'enum', 'export', 'extends',
-  'false', 'finally', 'for', 'function', 'if', 'implements', 'import', 'in', 'instanceof', 'interface', 'let', 'new', 'null', 'package',
-  'private', 'protected', 'public', 'return', 'static', 'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'var', 'void',
-  'while', 'with', 'yield', 'arguments', 'eval', 'undefined'
+  'variant',
+  'class',
+  'className',
+  'children',
+  'item',
+  'props',
+  'has',
+  'id',
+  'page',
+  'await',
+  'break',
+  'case',
+  'catch',
+  'const',
+  'continue',
+  'debugger',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'function',
+  'if',
+  'implements',
+  'import',
+  'in',
+  'instanceof',
+  'interface',
+  'let',
+  'new',
+  'null',
+  'package',
+  'private',
+  'protected',
+  'public',
+  'return',
+  'static',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typeof',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+  'arguments',
+  'eval',
+  'undefined'
 ]);
 
 /** Names that would resolve to an inherited object member when used as a lookup key. */
@@ -38,7 +147,8 @@ export const isProtoKey = (name: string) => name in Object.prototype;
 export function checkPropName(name: string, what = 'Property') {
   if (!/^[a-z][a-zA-Z0-9]{0,39}$/.test(name)) fail(`${what} names must be camelCase identifiers ("${name}").`);
   // Repeat item variables are item, item2, item3…
-  if (RESERVED.has(name) || /^item\d+$/.test(name) || isProtoKey(name)) fail(`"${name}" is a reserved name. Choose another ${what.toLowerCase()} name.`);
+  if (RESERVED.has(name) || /^item\d+$/.test(name) || isProtoKey(name))
+    fail(`"${name}" is a reserved name. Choose another ${what.toLowerCase()} name.`);
 }
 
 const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
@@ -58,7 +168,8 @@ const count = (v: unknown, label: string): number | undefined => {
 const MAX_TEXT_LENGTH = 4096;
 const length = (v: unknown, label: string): number | undefined => {
   const n = num(v, label);
-  if (n !== undefined && (!Number.isInteger(n) || n < 0 || n > MAX_TEXT_LENGTH)) fail(`${label} must be a whole number from 0 to ${MAX_TEXT_LENGTH.toLocaleString('en')}.`);
+  if (n !== undefined && (!Number.isInteger(n) || n < 0 || n > MAX_TEXT_LENGTH))
+    fail(`${label} must be a whole number from 0 to ${MAX_TEXT_LENGTH.toLocaleString('en')}.`);
   return n;
 };
 
@@ -66,8 +177,15 @@ const length = (v: unknown, label: string): number | undefined => {
  * A page list's mapping: a link field, and distinct fields of the right type for the page's title, description and
  * image. Deleting a page removes the items linked to it, so the list must be allowed to have none.
  */
-function pageTeaserSchema(raw: unknown, fields: Record<string, ScalarPropSchema>, min: number | undefined, label: string, required: boolean): PageTeaser {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(`${label}: pageTeaser needs an object naming the item's link field and the fields the page fills.`);
+function pageTeaserSchema(
+  raw: unknown,
+  fields: Record<string, ScalarPropSchema>,
+  min: number | undefined,
+  label: string,
+  required: boolean
+): PageTeaser {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+    fail(`${label}: pageTeaser needs an object naming the item's link field and the fields the page fills.`);
   const r = raw as Record<string, unknown>;
   if (min) fail(`${label}: a page list cannot have a minimum, since deleting a page removes its items.`);
   if (required) fail(`${label}: a page list cannot be required, since deleting a page removes its items.`);
@@ -89,7 +207,8 @@ function pageTeaserSchema(raw: unknown, fields: Record<string, ScalarPropSchema>
   // Left empty, such a field shows the linked page's own value: being empty is how it follows the page.
   for (const what of PAGE_TEASER_VALUES) {
     const f = out[what];
-    if (f && fields[f].required) fail(`${label}: the field "${f}" shows the linked page's ${what} while it is empty, so it cannot be required.`);
+    if (f && fields[f].required)
+      fail(`${label}: the field "${f}" shows the linked page's ${what} while it is empty, so it cannot be required.`);
   }
   return out;
 }
@@ -98,8 +217,15 @@ function pageTeaserSchema(raw: unknown, fields: Record<string, ScalarPropSchema>
  * A computed list (see shared/entry-feed.ts): which entries it holds, and fields of the right type for the row values
  * it fills by name. Its items come and go with the site's entries, so it cannot ask for a minimum.
  */
-function feedSchema(raw: unknown, fields: Record<string, ScalarPropSchema>, min: number | undefined, label: string, required: boolean): ListFeed {
-  if (typeof raw !== 'string' || !(LIST_FEEDS as readonly string[]).includes(raw)) fail(`${label}: feed must be ${LIST_FEEDS.map((f) => `"${f}"`).join(' or ')}, not ${JSON.stringify(raw)}.`);
+function feedSchema(
+  raw: unknown,
+  fields: Record<string, ScalarPropSchema>,
+  min: number | undefined,
+  label: string,
+  required: boolean
+): ListFeed {
+  if (typeof raw !== 'string' || !(LIST_FEEDS as readonly string[]).includes(raw))
+    fail(`${label}: feed must be ${LIST_FEEDS.map((f) => `"${f}"`).join(' or ')}, not ${JSON.stringify(raw)}.`);
   if (min) fail(`${label}: a computed list cannot have a minimum, since its items come from a collection's entries.`);
   // Its items and what they hold come from a collection's entries, which may have none or leave a value empty.
   if (required) fail(`${label}: a computed list cannot be required, since its items come from a collection's entries.`);
@@ -109,7 +235,8 @@ function feedSchema(raw: unknown, fields: Record<string, ScalarPropSchema>, min:
   for (const [f, type] of Object.entries(filled)) {
     if (Object.hasOwn(fields, f) && fields[f].type !== type) fail(`${label}: the field "${f}" of a computed list must be a ${type} field.`);
   }
-  if (!Object.keys(fields).some((f) => Object.hasOwn(filled, f))) fail(`${label}: a computed list needs at least one field it fills (${Object.keys(filled).join(', ')}).`);
+  if (!Object.keys(fields).some((f) => Object.hasOwn(filled, f)))
+    fail(`${label}: a computed list needs at least one field it fills (${Object.keys(filled).join(', ')}).`);
   return raw as ListFeed;
 }
 
@@ -137,7 +264,8 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
     // Copy a live session's Copy Editor may change: a component's own text or picture, or its table's cell text and
     // column names, never a field of a list or object.
     if (r.copyEditable !== true) fail(`${label}: copyEditable must be true or false.`);
-    if (inList || !COPY_EDITABLE_TYPES.includes(type)) fail(`${label}: only a component's own text, rich text, image or table property can be copyEditable.`);
+    if (inList || !COPY_EDITABLE_TYPES.includes(type))
+      fail(`${label}: only a component's own text, rich text, image or table property can be copyEditable.`);
     out.copyEditable = true;
   }
   if (r.sampleDefault !== undefined && r.sampleDefault !== false) {
@@ -168,7 +296,8 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
         out.plainAs = r.plainAs;
       }
       if (r.codeForm !== undefined) {
-        if (typeof r.codeForm !== 'string' || !(RICH_CODE_FORMS as readonly string[]).includes(r.codeForm)) fail(`${label}: codeForm must be ${RICH_CODE_FORMS.join(' or ')}.`);
+        if (typeof r.codeForm !== 'string' || !(RICH_CODE_FORMS as readonly string[]).includes(r.codeForm))
+          fail(`${label}: codeForm must be ${RICH_CODE_FORMS.join(' or ')}.`);
         out.codeForm = r.codeForm;
       }
       out.default = [];
@@ -196,7 +325,9 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
         const named = typeof o === 'object' && o !== null ? text((o as { label?: unknown }).label, 80) : '';
         // An empty value is a choice of nothing (an icon's None), so it needs a label to be offered by.
         if (value.length > 60 || (!value && (typeof o !== 'object' || o === null || (o as { value?: unknown }).value !== '' || !named)))
-          fail(`${label}: every option needs a value of up to 60 characters; an empty one ("") needs a label, such as { "value": "", "label": "None" }.`);
+          fail(
+            `${label}: every option needs a value of up to 60 characters; an empty one ("") needs a label, such as { "value": "", "label": "None" }.`
+          );
         if (seen.has(value)) fail(`${label}: option "${value}" is listed twice.`);
         seen.add(value);
         return { value, label: named || value };
@@ -222,7 +353,8 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
       break;
     case 'token': {
       const group = r.tokenGroup;
-      if (typeof group !== 'string' || !(TOKEN_PROP_GROUPS as readonly string[]).includes(group)) fail(`${label}: tokenGroup must be one of ${TOKEN_PROP_GROUPS.join(', ')}.`);
+      if (typeof group !== 'string' || !(TOKEN_PROP_GROUPS as readonly string[]).includes(group))
+        fail(`${label}: tokenGroup must be one of ${TOKEN_PROP_GROUPS.join(', ')}.`);
       out.tokenGroup = group;
       const first = declaredTokens(state).find((t) => t.group === group);
       if (!first) fail(`${label}: the site has no ${group} tokens to choose from.`);
@@ -232,7 +364,8 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
     case 'shopify':
       if (r.bindingKind !== 'product' && r.bindingKind !== 'collection') fail(`${label}: bindingKind must be product or collection.`);
       // A design never starts with one store's product: each placement chooses its own.
-      if (r.default !== undefined && r.default !== null) fail(`${label}: its default must be null, since each placement chooses its own ${r.bindingKind}.`);
+      if (r.default !== undefined && r.default !== null)
+        fail(`${label}: its default must be null, since each placement chooses its own ${r.bindingKind}.`);
       out.bindingKind = r.bindingKind;
       out.default = null;
       break;
@@ -273,7 +406,8 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
         out.feed = feedSchema(r.feed, fields, min, label, !!out.required);
         const sample = sampleDefaultProblem({ type, feed: out.feed, fields });
         if (sample) fail(`${label}: ${sample}.`);
-        if (out.pageTeaser) fail(`${label}: a list is either computed from a collection's entries (feed) or a page list (pageTeaser), not both.`);
+        if (out.pageTeaser)
+          fail(`${label}: a list is either computed from a collection's entries (feed) or a page list (pageTeaser), not both.`);
         // A computed list stores nothing: whatever default was sent would never show.
         out.default = [];
         break;
@@ -284,7 +418,12 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
   }
   const schema = out as unknown as PropSchema;
   if (schema.type === 'list' && schema.feed) return schema;
-  const value = r.default === undefined ? (schema.type === 'list' && schema.min ? Array.from({ length: schema.min }, () => ({})) : schema.default) : r.default;
+  const value =
+    r.default === undefined
+      ? schema.type === 'list' && schema.min
+        ? Array.from({ length: schema.min }, () => ({}))
+        : schema.default
+      : r.default;
   (schema as { default: unknown }).default = normalizeDefault(schema, value, state, `${label} default`);
   return schema;
 }
@@ -295,12 +434,14 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
  */
 export function shopifyDefaultProblem(schema: PropSchema, value: unknown): string | null {
   const chosen = (f: PropSchema | ScalarPropSchema, v: unknown) => f.type === 'shopify' && v !== null && v !== undefined;
-  const why = (f: PropSchema | ScalarPropSchema) => `default must be null, since each placement chooses its own ${(f as ShopifyBindingProp).bindingKind}`;
+  const why = (f: PropSchema | ScalarPropSchema) =>
+    `default must be null, since each placement chooses its own ${(f as ShopifyBindingProp).bindingKind}`;
   if (chosen(schema, value)) return `its ${why(schema)}`;
   if (schema.type !== 'list' && schema.type !== 'object') return null;
   for (const holder of Array.isArray(value) ? value : [value]) {
     if (!holder || typeof holder !== 'object') continue;
-    for (const [k, f] of Object.entries(schema.fields)) if (Object.hasOwn(holder, k) && chosen(f, (holder as Record<string, unknown>)[k])) return `the "${k}" in its ${why(f)}`;
+    for (const [k, f] of Object.entries(schema.fields))
+      if (Object.hasOwn(holder, k) && chosen(f, (holder as Record<string, unknown>)[k])) return `the "${k}" in its ${why(f)}`;
   }
   return null;
 }
@@ -323,8 +464,12 @@ export const starterTable = (): { columns: string[]; rows: string[][] } => ({
  * default, also while it is required: each placement is then asked for one.
  */
 export function normalizeDefault(schema: PropSchema, value: unknown, state: ProjectState, label: string, stored?: unknown): unknown {
-  const unasked = <T extends PropSchema | ScalarPropSchema>(f: T): T => (f.type === 'shopify' && f.required ? { ...f, required: false } : f);
-  const open = schema.type === 'list' || schema.type === 'object' ? ({ ...schema, fields: Object.fromEntries(Object.entries(schema.fields).map(([k, f]) => [k, unasked(f)])) } as PropSchema) : unasked(schema);
+  const unasked = <T extends PropSchema | ScalarPropSchema>(f: T): T =>
+    f.type === 'shopify' && f.required ? { ...f, required: false } : f;
+  const open =
+    schema.type === 'list' || schema.type === 'object'
+      ? ({ ...schema, fields: Object.fromEntries(Object.entries(schema.fields).map(([k, f]) => [k, unasked(f)])) } as PropSchema)
+      : unasked(schema);
   const out = normalizeProp(open, value, state, label, stored);
   const problem = shopifyDefaultProblem(schema, out);
   if (problem) fail(`${label}: ${problem}.`);
@@ -462,7 +607,8 @@ export function bindingSlots(n: GraphNode): BindingSlot[] {
     }
     case 'instance':
       for (const k of Object.keys(n.props)) out.push({ field: 'prop', prop: k, value: n.props[k], set: (v) => (n.props[k] = v) });
-      for (const k of Object.keys(n.variants ?? {})) out.push({ field: 'variant', prop: k, value: n.variants![k], set: (v) => (n.variants![k] = v as string) });
+      for (const k of Object.keys(n.variants ?? {}))
+        out.push({ field: 'variant', prop: k, value: n.variants![k], set: (v) => (n.variants![k] = v as string) });
       break;
   }
   return out;
@@ -487,7 +633,13 @@ export function bindingSites(def: ComponentDefinition): BindingSite[] {
       const condition = slot.field === 'when' || slot.field === 'unless';
       const binding = condition ? conditionRef(slot.value) : isBindingRef(slot.value) ? slot.value : undefined;
       if (!binding) continue;
-      out.push({ node: n, field: slot.field, prop: slot.prop, binding, ...(condition && isComparison(slot.value) ? { comparison: slot.value } : {}) });
+      out.push({
+        node: n,
+        field: slot.field,
+        prop: slot.prop,
+        binding,
+        ...(condition && isComparison(slot.value) ? { comparison: slot.value } : {})
+      });
     }
   }
   return out;
@@ -517,11 +669,21 @@ export function styleBindingSites(def: ComponentDefinition): StyleBindingSite[] 
     for (const [scope, props] of Object.entries(rs as Record<string, unknown>)) {
       if (!props || typeof props !== 'object') continue;
       for (const [property, v] of Object.entries(props as Record<string, unknown>))
-        if (isStylePropRef(v)) out.push({ nodeId, node: Object.hasOwn(nodes, nodeId) ? nodes[nodeId] : undefined, property, scope, prop: v.$prop, ...(option ? { option } : {}) });
+        if (isStylePropRef(v))
+          out.push({
+            nodeId,
+            node: Object.hasOwn(nodes, nodeId) ? nodes[nodeId] : undefined,
+            property,
+            scope,
+            prop: v.$prop,
+            ...(option ? { option } : {})
+          });
     }
   };
   for (const [id, n] of Object.entries(nodes)) visit(id, (n as { styles?: unknown }).styles);
-  for (const [axis, a] of axesOf(def)) for (const [id, o] of Object.entries(a.options)) for (const [nodeId, rs] of Object.entries(o.styles ?? {})) visit(nodeId, rs, { axis, id });
+  for (const [axis, a] of axesOf(def))
+    for (const [id, o] of Object.entries(a.options))
+      for (const [nodeId, rs] of Object.entries(o.styles ?? {})) visit(nodeId, rs, { axis, id });
   return out;
 }
 
@@ -536,7 +698,12 @@ const listed = (values: string[]) => values.map((v) => `"${v}"`).join(', ');
  * cannot take (a tag that is not one, a variant the nested component lacks, an icon side other than start or end).
  * Null when it fits. Shared by load validation, binding and property changes, so every path refuses the same.
  */
-export function bindingProblem(state: ProjectState, site: Pick<BindingSite, 'node' | 'field' | 'prop' | 'comparison'>, schema: PropSchema, what: 'property' | 'state' = 'property'): string | null {
+export function bindingProblem(
+  state: ProjectState,
+  site: Pick<BindingSite, 'node' | 'field' | 'prop' | 'comparison'>,
+  schema: PropSchema,
+  what: 'property' | 'state' = 'property'
+): string | null {
   const { node, field, comparison } = site;
   if (comparison) {
     const value = 'eq' in comparison ? comparison.eq : comparison.ne;
@@ -545,12 +712,16 @@ export function bindingProblem(state: ProjectState, site: Pick<BindingSite, 'nod
       case 'boolean':
         return typeof value === 'boolean' ? null : `compares a yes/no ${what} with ${shown}; compare it with true or false.`;
       case 'number':
-        return typeof value === 'number' && Number.isFinite(value) ? null : `compares a number property with ${shown}; compare it with a number.`;
+        return typeof value === 'number' && Number.isFinite(value)
+          ? null
+          : `compares a number property with ${shown}; compare it with a number.`;
       case 'string':
       case 'icon':
         return typeof value === 'string' ? null : `compares a text property with ${shown}; compare it with text.`;
       case 'enum':
-        return typeof value === 'string' && optionValues(schema).includes(value) ? null : `compares a choice with ${shown}, which is not one of its options (${listed(optionValues(schema))}).`;
+        return typeof value === 'string' && optionValues(schema).includes(value)
+          ? null
+          : `compares a choice with ${shown}, which is not one of its options (${listed(optionValues(schema))}).`;
       default:
         return `compares a ${schema.type} property with a value; a ${schema.type} can only be tested for being set.`;
     }
@@ -613,14 +784,19 @@ export function bindingProblem(state: ProjectState, site: Pick<BindingSite, 'nod
       if (node.kind === 'text' && node.rich) return 'binds the tag of rich text, which keeps its own paragraph structure.';
       const allowed = node.kind === 'text' ? TEXT_TAG_SET : ELEMENT_TAG_SET;
       const bad = options.filter((o) => !allowed.has(o));
-      return bad.length ? `takes its tag from a choice whose options ${listed(bad)} are not ${node.kind === 'text' ? 'text' : 'element'} tags.` : null;
+      return bad.length
+        ? `takes its tag from a choice whose options ${listed(bad)} are not ${node.kind === 'text' ? 'text' : 'element'} tags.`
+        : null;
     }
     case 'variant': {
       const nested = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
       const axis = nested ? axesOf(nested).find(([a]) => a === site.prop)?.[1] : undefined;
-      if (!nested || !axis) return `binds the variant axis "${site.prop}", which ${nested ? `"${nested.name}"` : 'the nested component'} does not have.`;
+      if (!nested || !axis)
+        return `binds the variant axis "${site.prop}", which ${nested ? `"${nested.name}"` : 'the nested component'} does not have.`;
       const bad = options.filter((o) => !Object.hasOwn(axis.options, o));
-      return bad.length ? `takes its ${axis.label ?? site.prop} from a choice whose options ${listed(bad)} are not options of "${nested.name}".` : null;
+      return bad.length
+        ? `takes its ${axis.label ?? site.prop} from a choice whose options ${listed(bad)} are not options of "${nested.name}".`
+        : null;
     }
     case 'iconPosition': {
       const bad = options.filter((o) => !(ICON_POSITIONS as string[]).includes(o));
@@ -642,7 +818,14 @@ const fieldShape = (o: { fields: Record<string, ScalarPropSchema> }) =>
     .map((k) => {
       const f = o.fields[k];
       // A choice's options and a token's group (or a Shopify property's kind) are part of what the field can hold.
-      const detail = f.type === 'token' ? `(${f.tokenGroup})` : f.type === 'shopify' ? `(${f.bindingKind})` : f.type === 'enum' ? JSON.stringify((Array.isArray(f.options) ? f.options : []).map((x) => x?.value).sort()) : '';
+      const detail =
+        f.type === 'token'
+          ? `(${f.tokenGroup})`
+          : f.type === 'shopify'
+            ? `(${f.bindingKind})`
+            : f.type === 'enum'
+              ? JSON.stringify((Array.isArray(f.options) ? f.options : []).map((x) => x?.value).sort())
+              : '';
       return `${k}:${f.type}${detail}`;
     })
     .join(', ');
@@ -725,37 +908,52 @@ export const STATE_FIELDS: ReadonlySet<BindField> = new Set<BindField>(['when', 
 export function stateAsProp(s: UiStateSchema): PropSchema {
   // An item state reads, inside a repeat of its list, as whether the item is the active one.
   if (s.type === 'item') return { type: 'boolean', label: s.label, default: false };
-  return s.type === 'boolean' ? { type: 'boolean', label: s.label, default: s.initial } : { type: 'enum', label: s.label, default: s.initial, options: s.options };
+  return s.type === 'boolean'
+    ? { type: 'boolean', label: s.label, default: s.initial }
+    : { type: 'enum', label: s.label, default: s.initial, options: s.options };
 }
 
 /** What is wrong with a stored UI state declaration, or null. Shared by load validation and the theme pack loader. */
 export function uiStateProblem(def: Pick<ComponentDefinition, 'properties'>, name: string, raw: unknown): string | null {
-  if (!/^[a-z][a-zA-Z0-9]{0,39}$/.test(name) || RESERVED.has(name) || /^item\d+$/.test(name) || isProtoKey(name) || name === 'prototype') return `"${name.slice(0, 40)}" is not a name UI state can have.`;
+  if (!/^[a-z][a-zA-Z0-9]{0,39}$/.test(name) || RESERVED.has(name) || /^item\d+$/.test(name) || isProtoKey(name) || name === 'prototype')
+    return `"${name.slice(0, 40)}" is not a name UI state can have.`;
   if (Object.hasOwn(def.properties ?? {}, name)) return `"${name}" is both a property and UI state.`;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return `the UI state "${name}" is not a declaration.`;
   const r = raw as Record<string, unknown>;
-  if (!(UI_STATE_TYPES as readonly unknown[]).includes(r.type)) return `the UI state "${name}" is neither yes/no (boolean), a choice (enum) nor the active item of a list (item).`;
+  if (!(UI_STATE_TYPES as readonly unknown[]).includes(r.type))
+    return `the UI state "${name}" is neither yes/no (boolean), a choice (enum) nor the active item of a list (item).`;
   if (typeof r.label !== 'string') return `the UI state "${name}" has no label.`;
-  if (r.type === 'boolean') return typeof r.initial === 'boolean' ? null : `the UI state "${name}" starts as ${JSON.stringify(r.initial) ?? 'nothing'}; a yes/no state starts as true or false.`;
+  if (r.type === 'boolean')
+    return typeof r.initial === 'boolean'
+      ? null
+      : `the UI state "${name}" starts as ${JSON.stringify(r.initial) ?? 'nothing'}; a yes/no state starts as true or false.`;
   if (r.type === 'item') {
     const list = typeof r.list === 'string' && Object.hasOwn(def.properties ?? {}, r.list) ? def.properties[r.list] : undefined;
-    if (list?.type !== 'list') return `the UI state "${name}" holds the active item of ${typeof r.list === 'string' ? `"${r.list.slice(0, 40)}", which is not a list property of the component` : 'no list'}.`;
-    return Number.isSafeInteger(r.initial) && (r.initial as number) >= 0 ? null : `the UI state "${name}" starts at ${JSON.stringify(r.initial) ?? 'nothing'}; an item state starts at the position of an item, counting from 0.`;
+    if (list?.type !== 'list')
+      return `the UI state "${name}" holds the active item of ${typeof r.list === 'string' ? `"${r.list.slice(0, 40)}", which is not a list property of the component` : 'no list'}.`;
+    return Number.isSafeInteger(r.initial) && (r.initial as number) >= 0
+      ? null
+      : `the UI state "${name}" starts at ${JSON.stringify(r.initial) ?? 'nothing'}; an item state starts at the position of an item, counting from 0.`;
   }
   const options = r.options;
-  if (!Array.isArray(options) || options.length < 2 || options.length > MAX_STATE_OPTIONS) return `the UI state "${name}" needs 2 to ${MAX_STATE_OPTIONS} options.`;
+  if (!Array.isArray(options) || options.length < 2 || options.length > MAX_STATE_OPTIONS)
+    return `the UI state "${name}" needs 2 to ${MAX_STATE_OPTIONS} options.`;
   const values = new Set<string>();
   for (const o of options) {
     const value = (o as { value?: unknown } | null)?.value;
-    if (typeof value !== 'string' || !value || value.length > 60 || typeof (o as { label?: unknown }).label !== 'string') return `the UI state "${name}" has an option that is not a value of up to 60 characters with a label.`;
+    if (typeof value !== 'string' || !value || value.length > 60 || typeof (o as { label?: unknown }).label !== 'string')
+      return `the UI state "${name}" has an option that is not a value of up to 60 characters with a label.`;
     if (values.has(value)) return `the UI state "${name}" lists the option "${value}" twice.`;
     values.add(value);
   }
-  return typeof r.initial === 'string' && values.has(r.initial) ? null : `the UI state "${name}" starts as ${JSON.stringify(r.initial) ?? 'nothing'}, which is not one of its options.`;
+  return typeof r.initial === 'string' && values.has(r.initial)
+    ? null
+    : `the UI state "${name}" starts as ${JSON.stringify(r.initial) ?? 'nothing'}, which is not one of its options.`;
 }
 
 /** A state map a hand edit made into something else is reported once, on its own, not again by everything that reads it. */
-const stateMapDamaged = (def: Pick<ComponentDefinition, 'state'>) => def.state !== undefined && (!def.state || typeof def.state !== 'object' || Array.isArray(def.state));
+const stateMapDamaged = (def: Pick<ComponentDefinition, 'state'>) =>
+  def.state !== undefined && (!def.state || typeof def.state !== 'object' || Array.isArray(def.state));
 
 /** Whether a definition declares this state, but in a form a hand edit damaged (reported on its own). */
 export function damagedState(def: Pick<ComponentDefinition, 'state' | 'properties'>, name: string): boolean {
@@ -787,7 +985,8 @@ export function normalizeUiState(raw: unknown, name: string): UiStateSchema {
   const label = text(r.label, 80) ?? name;
   if (r.type === 'boolean') {
     if (r.options !== undefined) fail(`UI state "${name}" is yes/no, so it has no options.`);
-    if (r.initial !== undefined && typeof r.initial !== 'boolean') fail(`UI state "${name}" is yes/no: it starts as true or false, not ${JSON.stringify(r.initial)}.`);
+    if (r.initial !== undefined && typeof r.initial !== 'boolean')
+      fail(`UI state "${name}" is yes/no: it starts as true or false, not ${JSON.stringify(r.initial)}.`);
     return { type: 'boolean', label, initial: r.initial === true };
   }
   if (r.type === 'item') {
@@ -799,30 +998,42 @@ export function normalizeUiState(raw: unknown, name: string): UiStateSchema {
   }
   if (r.list !== undefined) fail(`UI state "${name}" is not an item state, so it names no list.`);
   if (r.type !== 'enum') fail(`UI state "${name}" needs a type of boolean, enum or item.`);
-  if (!Array.isArray(r.options) || r.options.length < 2 || r.options.length > MAX_STATE_OPTIONS) fail(`UI state "${name}": a choice needs 2 to ${MAX_STATE_OPTIONS} options.`);
+  if (!Array.isArray(r.options) || r.options.length < 2 || r.options.length > MAX_STATE_OPTIONS)
+    fail(`UI state "${name}": a choice needs 2 to ${MAX_STATE_OPTIONS} options.`);
   const seen = new Set<string>();
   const options = r.options.map((o) => {
     const value = typeof o === 'string' ? o : (o as { value?: unknown } | null)?.value;
-    if (typeof value !== 'string' || !value || value.length > 60) fail(`UI state "${name}": every option needs a value of up to 60 characters.`);
+    if (typeof value !== 'string' || !value || value.length > 60)
+      fail(`UI state "${name}": every option needs a value of up to 60 characters.`);
     if (seen.has(value)) fail(`UI state "${name}": option "${value}" is listed twice.`);
     seen.add(value);
     return { value, label: (typeof o === 'object' && text((o as { label?: unknown }).label, 80)) || value };
   });
   if (r.initial !== undefined && (typeof r.initial !== 'string' || !seen.has(r.initial)))
-    fail(`UI state "${name}" starts as ${JSON.stringify(r.initial)}, which is not one of its options (${listed(options.map((o) => o.value))}).`);
+    fail(
+      `UI state "${name}" starts as ${JSON.stringify(r.initial)}, which is not one of its options (${listed(options.map((o) => o.value))}).`
+    );
   return { type: 'enum', label, options, initial: (r.initial as string | undefined) ?? options[0].value };
 }
 
 /** What is wrong with a read of UI state at a binding site, or null: state the definition lacks, a field that cannot read it, or a value it never holds. */
-export function stateRefProblem(state: ProjectState, def: ComponentDefinition, site: Pick<BindingSite, 'node' | 'field' | 'prop' | 'comparison'>, ref: StateRef): string | null {
-  if (!STATE_FIELDS.has(site.field)) return `reads the UI state "${ref.$state}" as its ${site.field}; only conditions and the variants of a nested component read UI state.`;
+export function stateRefProblem(
+  state: ProjectState,
+  def: ComponentDefinition,
+  site: Pick<BindingSite, 'node' | 'field' | 'prop' | 'comparison'>,
+  ref: StateRef
+): string | null {
+  if (!STATE_FIELDS.has(site.field))
+    return `reads the UI state "${ref.$state}" as its ${site.field}; only conditions and the variants of a nested component read UI state.`;
   // A declaration a hand edit damaged is reported once, on its own.
   if (damagedState(def, ref.$state)) return null;
   const declared = declaredState(def, ref.$state);
   if (!declared) return `reads the UI state "${ref.$state}", which the component does not declare.`;
   if (declared.type === 'item') {
-    if (site.field === 'variant') return `chooses a variant from the active item "${ref.$state}"; only conditions read which item is active.`;
-    if (site.comparison) return `compares the active item "${ref.$state}" with a value; read it plainly, as whether this item is the active one.`;
+    if (site.field === 'variant')
+      return `chooses a variant from the active item "${ref.$state}"; only conditions read which item is active.`;
+    if (site.comparison)
+      return `compares the active item "${ref.$state}" with a value; read it plainly, as whether this item is the active one.`;
     return itemScopeProblem(def, site.node.id, ref.$state, declared, 'reads');
   }
   return bindingProblem(state, site, stateAsProp(declared), 'state');
@@ -833,8 +1044,15 @@ export function stateRefProblem(state: ProjectState, def: ComponentDefinition, s
  * inside a repeat of the state's own list, the only repeat it is inside (where "this item" is one item of that list in
  * every placement), and that repeat must show every item (no category filter, which could hide the active one).
  */
-export function itemScopeProblem(def: ComponentDefinition, nodeId: string, name: string, declared: { list: string }, does: 'reads' | 'selects'): string | null {
-  const what = does === 'reads' ? `reads whether its item is the active one of "${name}"` : `selects its item as the active one of "${name}"`;
+export function itemScopeProblem(
+  def: ComponentDefinition,
+  nodeId: string,
+  name: string,
+  declared: { list: string },
+  does: 'reads' | 'selects'
+): string | null {
+  const what =
+    does === 'reads' ? `reads whether its item is the active one of "${name}"` : `selects its item as the active one of "${name}"`;
   const tree = def.tree;
   const repeats: GraphNode[] = [];
   if (tree) {
@@ -849,7 +1067,8 @@ export function itemScopeProblem(def: ComponentDefinition, nodeId: string, name:
   if (!repeats.length) return `${what}, but is not inside a repeat of "${listLabel}".`;
   if (repeats.length > 1) return `${what} from inside a repeat within another repeat; it needs to be in a repeat of "${listLabel}" alone.`;
   const r = repeats[0] as GraphNode & { kind: 'repeat' };
-  if (repeatProp(r) !== declared.list) return `${what}, but is inside a repeat of "${def.properties?.[repeatProp(r) ?? '']?.label ?? repeatProp(r) ?? 'a collection'}", not of "${listLabel}".`;
+  if (repeatProp(r) !== declared.list)
+    return `${what}, but is inside a repeat of "${def.properties?.[repeatProp(r) ?? '']?.label ?? repeatProp(r) ?? 'a collection'}", not of "${listLabel}".`;
   if (r.filter !== undefined) return `${what} inside a repeat with a category filter, which could hide the active item.`;
   return null;
 }
@@ -858,17 +1077,21 @@ export function itemScopeProblem(def: ComponentDefinition, nodeId: string, name:
 export function stateActionProblem(def: ComponentDefinition, action: unknown, nodeId?: string): string | null {
   if (!action || typeof action !== 'object' || Array.isArray(action)) return 'has a UI state action that is not one.';
   const a = action as Record<string, unknown>;
-  if (typeof a.state !== 'string' || !(STATE_ACTION_OPS as readonly unknown[]).includes(a.op)) return 'has a UI state action that names no state, or does something other than set, toggle, next, prev or select.';
+  if (typeof a.state !== 'string' || !(STATE_ACTION_OPS as readonly unknown[]).includes(a.op))
+    return 'has a UI state action that names no state, or does something other than set, toggle, next, prev or select.';
   const keys = Object.keys(a).filter((k) => k !== 'state' && k !== 'op');
   const allowed = a.op === 'set' ? ['value'] : a.op === 'toggle' || a.op === 'select' ? [] : ['wrap'];
   const extra = keys.filter((k) => !allowed.includes(k));
-  if (extra.length) return `has a "${a.op}" UI state action that also says ${extra.map((k) => `"${k}"`).join(', ')}, which only ${extra.includes('value') ? 'set' : extra.includes('wrap') ? 'next and prev' : 'other actions'} take.`;
+  if (extra.length)
+    return `has a "${a.op}" UI state action that also says ${extra.map((k) => `"${k}"`).join(', ')}, which only ${extra.includes('value') ? 'set' : extra.includes('wrap') ? 'next and prev' : 'other actions'} take.`;
   if (damagedState(def, a.state)) return null;
   const declared = declaredState(def, a.state);
   if (!declared) return `changes the UI state "${a.state}", which the component does not declare.`;
   if (declared.type === 'item') {
-    if (a.op === 'set' || a.op === 'toggle') return `${a.op === 'set' ? 'sets' : 'toggles'} the active item "${a.state}"; select a button's own item, or step to the next or previous item.`;
-    if ((a.op === 'next' || a.op === 'prev') && a.wrap !== undefined && typeof a.wrap !== 'boolean') return `steps "${a.state}" with a wrap that is not true or false.`;
+    if (a.op === 'set' || a.op === 'toggle')
+      return `${a.op === 'set' ? 'sets' : 'toggles'} the active item "${a.state}"; select a button's own item, or step to the next or previous item.`;
+    if ((a.op === 'next' || a.op === 'prev') && a.wrap !== undefined && typeof a.wrap !== 'boolean')
+      return `steps "${a.state}" with a wrap that is not true or false.`;
     // Where the button is decides which item it selects; a check made without knowing that leaves it to the one made with it.
     return a.op === 'select' && nodeId !== undefined ? itemScopeProblem(def, nodeId, a.state, declared, 'selects') : null;
   }
@@ -882,7 +1105,10 @@ export function stateActionProblem(def: ComponentDefinition, action: unknown, no
       if (a.wrap !== undefined && typeof a.wrap !== 'boolean') return `steps "${a.state}" with a wrap that is not true or false.`;
       return declared.type === 'enum' ? null : `steps the yes/no state "${a.state}" to its ${a.op} option; set or toggle it instead.`;
     default:
-      if (declared.type === 'boolean') return typeof a.value === 'boolean' ? null : `sets the yes/no state "${a.state}" to ${JSON.stringify(a.value) ?? 'nothing'}; set it to true or false.`;
+      if (declared.type === 'boolean')
+        return typeof a.value === 'boolean'
+          ? null
+          : `sets the yes/no state "${a.state}" to ${JSON.stringify(a.value) ?? 'nothing'}; set it to true or false.`;
       return typeof a.value === 'string' && declared.options.some((o) => o.value === a.value)
         ? null
         : `sets "${a.state}" to ${JSON.stringify(a.value) ?? 'nothing'}, which is not one of its options (${listed(declared.options.map((o) => o.value))}).`;
@@ -910,7 +1136,8 @@ export function repeatFilterProblem(def: ComponentDefinition, node: GraphNode): 
   const f: unknown = node.filter;
   if (!f || typeof f !== 'object' || Array.isArray(f)) return 'has a category filter that is not one.';
   const extra = Object.keys(f).filter((k) => k !== 'field' && k !== 'when');
-  if (extra.length) return `has a category filter that also says ${extra.map((k) => `"${k}"`).join(', ')}; a filter names only its field and the property that turns it on.`;
+  if (extra.length)
+    return `has a category filter that also says ${extra.map((k) => `"${k}"`).join(', ')}; a filter names only its field and the property that turns it on.`;
   const { field, when } = f as RepeatFilter;
   const listName = repeatProp(node);
   const list = typeof listName === 'string' && Object.hasOwn(def.properties, listName) ? def.properties[listName] : undefined;
@@ -918,11 +1145,21 @@ export function repeatFilterProblem(def: ComponentDefinition, node: GraphNode): 
   if (typeof field !== 'string' || !field) return 'has a category filter that names no item field.';
   const schema = Object.hasOwn(list.fields, field) ? list.fields[field] : undefined;
   if (!schema) return `filters by "${field}", which items of "${list.label}" do not have.`;
-  if (schema.type !== 'string' && schema.type !== 'enum') return `filters by "${schema.label}", a ${schema.type} field; a category is a text or choice field.`;
-  if (schema.type === 'enum' && !(Array.isArray(schema.options) && schema.options.every((o) => !!o && typeof o === 'object' && typeof o.value === 'string' && typeof o.label === 'string')))
+  if (schema.type !== 'string' && schema.type !== 'enum')
+    return `filters by "${schema.label}", a ${schema.type} field; a category is a text or choice field.`;
+  if (
+    schema.type === 'enum' &&
+    !(
+      Array.isArray(schema.options) &&
+      schema.options.every((o) => !!o && typeof o === 'object' && typeof o.value === 'string' && typeof o.label === 'string')
+    )
+  )
     return `filters by "${schema.label}", a choice whose options cannot be read.`;
   if (when !== undefined) {
-    const prop = when && typeof when === 'object' && !Array.isArray(when) && Object.keys(when).length === 1 && typeof when.$prop === 'string' ? when.$prop : undefined;
+    const prop =
+      when && typeof when === 'object' && !Array.isArray(when) && Object.keys(when).length === 1 && typeof when.$prop === 'string'
+        ? when.$prop
+        : undefined;
     if (prop === undefined) return 'has a category filter turned on by something other than a property.';
     const p = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
     if (!p) return `has a category filter turned on by "${prop}", which the component does not have.`;
@@ -942,11 +1179,15 @@ export function repeatFilterProblem(def: ComponentDefinition, node: GraphNode): 
   if (ancestors.some((a) => a.kind === 'repeat')) return 'is inside another list, where every row would share its pills.';
   // Content handed to a nested component's slot shows wherever that component puts it: inside a link, a paragraph, or
   // once for each of its own items.
-  if (ancestors.some((a) => a.kind === 'instance')) return 'is in content placed in a nested component, which decides where (and how often) it shows; filter a list the design holds itself.';
-  if (!host || host.kind !== 'element' || roots.has(host.id)) return 'needs an element of its own, inside the design’s top element, to hold it: its pills go just above that element.';
-  if (host.children.length !== 1) return 'shares the element holding it with other content; its pills go just above that element, so it must hold the list alone.';
+  if (ancestors.some((a) => a.kind === 'instance'))
+    return 'is in content placed in a nested component, which decides where (and how often) it shows; filter a list the design holds itself.';
+  if (!host || host.kind !== 'element' || roots.has(host.id))
+    return 'needs an element of its own, inside the design’s top element, to hold it: its pills go just above that element.';
+  if (host.children.length !== 1)
+    return 'shares the element holding it with other content; its pills go just above that element, so it must hold the list alone.';
   if (host.carousel) return 'is a carousel’s slides, which scroll sideways rather than filter.';
-  if (host.overlay !== undefined) return 'is held by a dialog or drawer itself, beside which its pills would stay on the page; hold the list in an element of its own inside it.';
+  if (host.overlay !== undefined)
+    return 'is held by a dialog or drawer itself, beside which its pills would stay on the page; hold the list in an element of its own inside it.';
   const inside = ancestors.slice(1);
   if (mayLink(host)) return 'is held by an element that links somewhere or opens something, which its items could not be filtered inside.';
   if (inside.some(mayLink)) return 'is inside a card that links somewhere, where its pills could not be buttons.';
@@ -958,8 +1199,10 @@ export function repeatFilterProblem(def: ComponentDefinition, node: GraphNode): 
     return bound?.type === 'enum' ? bound.options.map((o) => o.value) : [];
   };
   const holder = inside[0];
-  if (holder && tags(holder).some((t) => FILTER_BAR_REFUSES.has(t))) return 'is held by an element inside a list, a paragraph or a summary, where a row of buttons cannot go.';
-  if (tags(host).some((t) => t === 'li' || t === 'dt' || t === 'dd' || t === 'summary')) return 'is held by a list item, term or summary, beside which a row of buttons cannot go.';
+  if (holder && tags(holder).some((t) => FILTER_BAR_REFUSES.has(t)))
+    return 'is held by an element inside a list, a paragraph or a summary, where a row of buttons cannot go.';
+  if (tags(host).some((t) => t === 'li' || t === 'dt' || t === 'dd' || t === 'summary'))
+    return 'is held by a list item, term or summary, beside which a row of buttons cannot go.';
   const items = node.children.map((c) => tree.nodes[c]);
   const acts = (c: GraphNode) => c.kind === 'element' && c.action !== undefined && c.action !== null && c.action !== 'none';
   if (!items.length || items.some((c) => !c || c.kind !== 'element' || acts(c) || c.carousel !== undefined))
@@ -971,7 +1214,10 @@ export function repeatFilterProblem(def: ComponentDefinition, node: GraphNode): 
  * the state is on, `unless` while it is off, and a comparison with true or false at the value it names. Null for any
  * other condition, two of them, or state the design does not declare as yes/no.
  */
-export function booleanStateGuard(def: Pick<ComponentDefinition, 'state' | 'properties'>, n: GraphNode): { state: string; shows: boolean } | null {
+export function booleanStateGuard(
+  def: Pick<ComponentDefinition, 'state' | 'properties'>,
+  n: GraphNode
+): { state: string; shows: boolean } | null {
   if (!n.when === !n.unless) return null;
   const c: unknown = n.when ?? n.unless;
   const negate = !n.when;
@@ -994,7 +1240,8 @@ export function dividerProblem(node: GraphNode, assets: Readonly<Record<string, 
     return `has a shape that is not one of ${DIVIDER_SHAPES.join(', ')}, so it shows as a plain line.`;
   if (icon === undefined) return null;
   if (shape !== 'icon') return 'names an icon, which only a divider of shape "icon" shows.';
-  if (typeof icon !== 'string' || !(Object.hasOwn(ICONS, icon) || resolveAssetIcon(assets, icon))) return 'names an icon that is not available, so it shows the default icon.';
+  if (typeof icon !== 'string' || !(Object.hasOwn(ICONS, icon) || resolveAssetIcon(assets, icon)))
+    return 'names an icon that is not available, so it shows the default icon.';
   return null;
 }
 
@@ -1012,19 +1259,26 @@ export function overlayProblem(def: ComponentDefinition, node: GraphNode): strin
   const mode: unknown = (node as { overlay?: unknown }).overlay;
   if (mode === undefined) return null;
   if (node.kind !== 'element') return 'shows over the page as a dialog or drawer, which only a container can.';
-  if (def.kind !== 'managed' || !def.tree) return 'shows over the page as a dialog or drawer, which only a container in a component’s design can.';
-  if (typeof mode !== 'string' || !(OVERLAY_MODES as readonly string[]).includes(mode)) return `shows over the page as ${JSON.stringify(mode)?.slice(0, 40) ?? 'nothing'}, which is not ${listed([...OVERLAY_MODES])}.`;
+  if (def.kind !== 'managed' || !def.tree)
+    return 'shows over the page as a dialog or drawer, which only a container in a component’s design can.';
+  if (typeof mode !== 'string' || !(OVERLAY_MODES as readonly string[]).includes(mode))
+    return `shows over the page as ${JSON.stringify(mode)?.slice(0, 40) ?? 'nothing'}, which is not ${listed([...OVERLAY_MODES])}.`;
   const tree = def.tree;
-  if (tree.rootIds.includes(node.id)) return 'is the component’s top element, which stays in its place; put the dialog or drawer inside it.';
+  if (tree.rootIds.includes(node.id))
+    return 'is the component’s top element, which stays in its place; put the dialog or drawer inside it.';
   const guard = booleanStateGuard(def, node);
-  if (!guard) return 'is a dialog or drawer that no yes/no UI state of the component opens: show it only while one is on (its one condition).';
+  if (!guard)
+    return 'is a dialog or drawer that no yes/no UI state of the component opens: show it only while one is on (its one condition).';
   if (node.tag !== 'div') return 'is a dialog or drawer, which is a plain div container (its tag is fixed).';
   if (mayLink(node)) return 'is a dialog or drawer that links somewhere or opens something, where nothing inside it could be used.';
   if (node.carousel !== undefined) return 'is a dialog or drawer, which cannot also be a carousel’s slides.';
-  if (node.collapseEmpty) return 'is a dialog or drawer, which stays in the page while closed and cannot hide when everything inside it is hidden.';
-  if (node.anchor !== undefined) return 'is a dialog or drawer with an anchor of its own, which each placement would share; its buttons open it instead.';
+  if (node.collapseEmpty)
+    return 'is a dialog or drawer, which stays in the page while closed and cannot hide when everything inside it is hidden.';
+  if (node.anchor !== undefined)
+    return 'is a dialog or drawer with an anchor of its own, which each placement would share; its buttons open it instead.';
   // `none` asks for no entrance, which a dialog or drawer never has: it keeps it, for when it is a container again.
-  if (node.appear !== undefined && node.appear !== 'none') return 'is a dialog or drawer, which opens rather than entering as the page scrolls, so it takes no entrance.';
+  if (node.appear !== undefined && node.appear !== 'none')
+    return 'is a dialog or drawer, which opens rather than entering as the page scrolls, so it takes no entrance.';
   const roots = new Set(tree.rootIds);
   const seen = new Set<string>([node.id]);
   for (let at = findParent(tree, node.id); at?.parentId && !seen.has(at.parentId); at = findParent(tree, at.parentId)) {
@@ -1032,15 +1286,24 @@ export function overlayProblem(def: ComponentDefinition, node: GraphNode): strin
     const a = tree.nodes[at.parentId];
     if (!a) continue;
     if (a.kind === 'repeat') return 'is inside a list, where every item would share one dialog or drawer.';
-    if (a.kind === 'instance') return 'is in content placed in a nested component, which decides where (and how often) it shows; put it in the design itself.';
-    if (a.kind === 'slot') return 'is in what a slot shows while it is empty, which a placement can leave out while its buttons still name it.';
+    if (a.kind === 'instance')
+      return 'is in content placed in a nested component, which decides where (and how often) it shows; put it in the design itself.';
+    if (a.kind === 'slot')
+      return 'is in what a slot shows while it is empty, which a placement can leave out while its buttons still name it.';
     if (a.kind !== 'element') continue;
     if (mayLink(a)) return 'is inside a card that links somewhere, where nothing inside could be used.';
     if (a.carousel !== undefined) return 'is inside a carousel’s slides.';
-    if (!roots.has(a.id) && (a.when || a.unless || a.collapseEmpty)) return 'is inside content shown only on a condition, which can leave it out while its buttons still name it.';
+    if (!roots.has(a.id) && (a.when || a.unless || a.collapseEmpty))
+      return 'is inside content shown only on a condition, which can leave it out while its buttons still name it.';
   }
   const sharing = Object.values(tree.nodes).some(
-    (o) => o && o.id !== node.id && o.kind === 'element' && typeof o.overlay === 'string' && (OVERLAY_MODES as readonly string[]).includes(o.overlay) && booleanStateGuard(def, o)?.state === guard.state
+    (o) =>
+      o &&
+      o.id !== node.id &&
+      o.kind === 'element' &&
+      typeof o.overlay === 'string' &&
+      (OVERLAY_MODES as readonly string[]).includes(o.overlay) &&
+      booleanStateGuard(def, o)?.state === guard.state
   );
   if (sharing) return `is one of two dialogs or drawers opened by the UI state "${guard.state}"; each needs a yes/no state of its own.`;
   return null;
@@ -1053,21 +1316,32 @@ const linkSet = (l: unknown) => l !== undefined && l !== null && (isBinding(l) |
  * image or follows its link), as the generator decides (engine/card-links isCardLink); an action fixed at `none`,
  * or a link to nowhere, makes none.
  */
-const mayLink = (n: GraphNode) => n.kind === 'element' && (n.action === undefined || n.action === null ? linkSet(n.link) : n.action !== 'none' && (n.action !== 'link' || linkSet(n.link)));
+const mayLink = (n: GraphNode) =>
+  n.kind === 'element' &&
+  (n.action === undefined || n.action === null ? linkSet(n.link) : n.action !== 'none' && (n.action !== 'link' || linkSet(n.link)));
 /** Elements whose children a row of filter buttons cannot sit among. */
 const FILTER_BAR_REFUSES = new Set(['ul', 'ol', 'dl', 'p', 'summary', 'span']);
 
 /** Every node of a design that reads or changes one UI state variable, with what it does. */
-export function stateUsers(def: ComponentDefinition, name: string): Array<{ node: GraphNode; field: BindField | 'stateAction'; prop?: string }> {
+export function stateUsers(
+  def: ComponentDefinition,
+  name: string
+): Array<{ node: GraphNode; field: BindField | 'stateAction'; prop?: string }> {
   const out: Array<{ node: GraphNode; field: BindField | 'stateAction'; prop?: string }> = [];
-  for (const site of bindingSites(def)) if (isStateRef(site.binding) && site.binding.$state === name) out.push({ node: site.node, field: site.field, prop: site.prop });
-  for (const n of Object.values(def.tree?.nodes ?? {})) if (n.kind === 'link' && n.stateAction?.state === name) out.push({ node: n, field: 'stateAction' });
+  for (const site of bindingSites(def))
+    if (isStateRef(site.binding) && site.binding.$state === name) out.push({ node: site.node, field: site.field, prop: site.prop });
+  for (const n of Object.values(def.tree?.nodes ?? {}))
+    if (n.kind === 'link' && n.stateAction?.state === name) out.push({ node: n, field: 'stateAction' });
   return out;
 }
 
 /** Whether any node of these reads or changes UI state. */
 export function usesState(nodes: GraphNode[]): boolean {
-  return nodes.some((n) => (n.kind === 'link' && n.stateAction !== undefined) || bindingSlots(n).some((slot) => isStateRef(slot.field === 'when' || slot.field === 'unless' ? conditionRef(slot.value) : slot.value)));
+  return nodes.some(
+    (n) =>
+      (n.kind === 'link' && n.stateAction !== undefined) ||
+      bindingSlots(n).some((slot) => isStateRef(slot.field === 'when' || slot.field === 'unless' ? conditionRef(slot.value) : slot.value))
+  );
 }
 
 /**
@@ -1092,8 +1366,17 @@ export function itemStateProblems(def: ComponentDefinition): Map<string, ItemSta
     if (declared?.type !== 'item') continue;
     const condition = site.field === 'when' || site.field === 'unless';
     const value = condition ? (site.node as unknown as Record<string, unknown>)[site.field] : undefined;
-    const problem = stateRefProblem({} as ProjectState, def, { node: site.node, field: site.field, prop: site.prop, comparison: isComparison(value) ? value : undefined }, site.binding);
-    if (problem) out.set(JSON.stringify([site.node.id, site.field, site.prop ?? null]), { message: `${nodeName(site.node)} ${problem}`, nodeId: site.node.id });
+    const problem = stateRefProblem(
+      {} as ProjectState,
+      def,
+      { node: site.node, field: site.field, prop: site.prop, comparison: isComparison(value) ? value : undefined },
+      site.binding
+    );
+    if (problem)
+      out.set(JSON.stringify([site.node.id, site.field, site.prop ?? null]), {
+        message: `${nodeName(site.node)} ${problem}`,
+        nodeId: site.node.id
+      });
   }
   for (const n of Object.values(def.tree.nodes)) {
     if (n?.kind !== 'link' || !n.stateAction || !names.has(n.stateAction.state)) continue;

@@ -30,7 +30,8 @@ export function toggleList(cmd) {
   const list = li && li.parentElement;
   const endLi = r && elementOf(r.endContainer) && elementOf(r.endContainer).closest('li');
   const check = !!list && list.tagName === 'UL' && list.classList.contains('so-rich--check');
-  if (!li || (list.tagName === tag && !(check && cmd === 'ul')) || !endLi || endLi.parentElement !== list) return document.execCommand(command);
+  if (!li || (list.tagName === tag && !(check && cmd === 'ul')) || !endLi || endLi.parentElement !== list)
+    return document.execCommand(command);
   const items = [...list.children].filter((c) => c.tagName === 'LI');
   const point = (node, offset) => {
     const at = elementOf(node).closest('li');
@@ -92,7 +93,9 @@ function offsetIn(el, node, offset) {
 }
 /** A caret `n` characters into `el` (a line break counting as one, as offsetIn counts them), or at its end. */
 function caretAt(el, n) {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: (x) => (x.nodeType === 3 || x.tagName === 'BR' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (x) => (x.nodeType === 3 || x.tagName === 'BR' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)
+  });
   const r = document.createRange();
   r.selectNodeContents(el);
   r.collapse(false);

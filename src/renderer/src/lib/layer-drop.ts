@@ -19,10 +19,19 @@ export type Place = { parentId: string | null; slot?: string; before: string | n
 export function placeOps(tree: NodeTree, owner: OwnerRef, ids: string[], to: Place): EditOperation[] | null {
   const from = findParent(tree, ids[0]);
   if (!from) return null;
-  const target = to.parentId === null ? tree.rootIds : (() => {
-    const n = tree.nodes[to.parentId!];
-    return n?.kind === 'instance' ? slotChildren(n, to.slot!) : n?.kind === 'slot' ? slotFallback(n) : n && 'children' in n ? n.children : [];
-  })();
+  const target =
+    to.parentId === null
+      ? tree.rootIds
+      : (() => {
+          const n = tree.nodes[to.parentId!];
+          return n?.kind === 'instance'
+            ? slotChildren(n, to.slot!)
+            : n?.kind === 'slot'
+              ? slotFallback(n)
+              : n && 'children' in n
+                ? n.children
+                : [];
+        })();
   const same = from.list === target;
   const source = [...from.list];
   const list = same ? source : [...target];
@@ -31,7 +40,14 @@ export function placeOps(tree: NodeTree, owner: OwnerRef, ids: string[], to: Pla
     source.splice(source.indexOf(id), 1);
     const at = i === 0 ? (to.before ? list.indexOf(to.before) : list.length) : list.indexOf(ids[i - 1]) + 1;
     list.splice(at, 0, id);
-    ops.push({ type: 'node.move', owner, nodeId: id, parentId: to.parentId, ...(to.slot !== undefined ? { slot: to.slot } : {}), index: at });
+    ops.push({
+      type: 'node.move',
+      owner,
+      nodeId: id,
+      parentId: to.parentId,
+      ...(to.slot !== undefined ? { slot: to.slot } : {}),
+      index: at
+    });
   });
   if (same && list.join() === from.list.join()) return null;
   return ops;

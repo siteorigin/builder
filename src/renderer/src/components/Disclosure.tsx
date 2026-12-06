@@ -14,9 +14,34 @@ export const DisclosureMark = () => <ChevronRight className="disclosure-mark" ar
  * card (Advanced server options, a source record), in its container's type and full ink, with focus drawn inside.
  * `className` is for the fold's own layout only: spacing and its body.
  */
-export function Disclosure({ summary, children, className, row, open, onToggle, summaryId, summaryLabel, testId }: { summary: ReactNode; children: ReactNode; className?: string; row?: boolean; /** Controlled, with onToggle; `undefined` leaves it to the person. */ open?: boolean; onToggle?: ReactEventHandler<HTMLDetailsElement>; summaryId?: string; summaryLabel?: string; testId?: string }) {
+export function Disclosure({
+  summary,
+  children,
+  className,
+  row,
+  open,
+  onToggle,
+  summaryId,
+  summaryLabel,
+  testId
+}: {
+  summary: ReactNode;
+  children: ReactNode;
+  className?: string;
+  row?: boolean;
+  /** Controlled, with onToggle; `undefined` leaves it to the person. */ open?: boolean;
+  onToggle?: ReactEventHandler<HTMLDetailsElement>;
+  summaryId?: string;
+  summaryLabel?: string;
+  testId?: string;
+}) {
   return (
-    <details className={`disclosure${row ? ' disclosure-row' : ''}${className ? ` ${className}` : ''}`} open={open} onToggle={onToggle} data-testid={testId}>
+    <details
+      className={`disclosure${row ? ' disclosure-row' : ''}${className ? ` ${className}` : ''}`}
+      open={open}
+      onToggle={onToggle}
+      data-testid={testId}
+    >
       {/* A Tab stop the dialogs' focus trap counts (it finds [tabindex], not summary). */}
       <summary className="disclosure-trigger" id={summaryId} aria-label={summaryLabel} tabIndex={0}>
         <DisclosureMark />

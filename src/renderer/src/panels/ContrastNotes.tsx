@@ -1,7 +1,19 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { CircleCheck, CircleHelp, TriangleAlert } from 'lucide-react';
 import { readableShade } from '@shared/palette';
-import { evaluatePairs, formatRatio, isFailing, pairsOf, relativeLuminance, suggestForeground, READABLE_TEXT_COLORS, type ContrastPair, type FailingPair, type ForegroundSuggestion, type PairResult } from '@shared/contrast';
+import {
+  evaluatePairs,
+  formatRatio,
+  isFailing,
+  pairsOf,
+  relativeLuminance,
+  suggestForeground,
+  READABLE_TEXT_COLORS,
+  type ContrastPair,
+  type FailingPair,
+  type ForegroundSuggestion,
+  type PairResult
+} from '@shared/contrast';
 import type { TokenDef } from '@shared/types';
 import { resolveCssColor } from '../lib/color';
 import { Disclosure } from '../components/Disclosure';
@@ -27,7 +39,11 @@ export type UseSuggestionHandler = (s: ForegroundSuggestion, trigger: HTMLElemen
 /** Pairs the Basics preview shows, when the theme declares them: the button at rest and on hover, and brand-coloured text on the page. */
 export const BASICS_PAIR_IDS = ['button', 'button-hover', 'brand-text-background'];
 
-const CHOICE_NAMES: Record<string, string> = { [READABLE_TEXT_COLORS[0]]: 'white', [READABLE_TEXT_COLORS[1]]: 'dark', [READABLE_TEXT_COLORS[2]]: 'black' };
+const CHOICE_NAMES: Record<string, string> = {
+  [READABLE_TEXT_COLORS[0]]: 'white',
+  [READABLE_TEXT_COLORS[1]]: 'dark',
+  [READABLE_TEXT_COLORS[2]]: 'black'
+};
 
 const refOf = (v: unknown) => (v && typeof v === 'object' && 'token' in (v as object) ? String((v as { token: string }).token) : null);
 const labelOf = (model: ContrastModel, id: string) => model.tokens.find((t) => t.id === id)?.label ?? id;
@@ -42,7 +58,11 @@ export function failingFor(model: ContrastModel, tokenId: string): FailingPair[]
 }
 
 /** The unreadable pairs by name, then whether any pair could not be checked: what the status region follows. */
-export const contrastKey = (model: ContrastModel) => `${model.results.filter(isFailing).map((r) => r.pair.use).join('|')}\n${model.results.some((r) => r.status === 'unknown') ? 'unknown' : ''}`;
+export const contrastKey = (model: ContrastModel) =>
+  `${model.results
+    .filter(isFailing)
+    .map((r) => r.pair.use)
+    .join('|')}\n${model.results.some((r) => r.status === 'unknown') ? 'unknown' : ''}`;
 
 /** The status text, announced once the colours have stopped changing, so a picker drag across a threshold does not chatter. */
 export function useContrastStatus(model: ContrastModel): string {
@@ -78,19 +98,36 @@ function Verdict({ r }: { r: PairResult }) {
 }
 
 /** "is" or "are" for a pair's use, by its subject: "Button text on hover is", "Brand-colored links on cards are". */
-const verbFor = (use: string) => (/s$/i.test(use.split(/\s(?:on|in|over)\s/)[0].trim().split(/\s+/).pop() ?? '') ? 'are' : 'is');
+const verbFor = (use: string) =>
+  /s$/i.test(
+    use
+      .split(/\s(?:on|in|over)\s/)[0]
+      .trim()
+      .split(/\s+/)
+      .pop() ?? ''
+  )
+    ? 'are'
+    : 'is';
 
 /** A line drawn round something (a focus outline, a border) rather than words: measured at 3:1, and shown as a ring. */
 const isOutlinePair = (p: ContrastPair) => (p.min ?? 4.5) < 4.5 && /outline|focus|border|ring/i.test(p.use);
 const hardTo = (p: ContrastPair) => (isOutlinePair(p) ? 'hard to see' : 'hard to read');
 const isLinkPair = (p: ContrastPair) => p.fg === 'color.brand' || /link/i.test(p.use);
-const sampleLabel = (p: ContrastPair) => (isLinkPair(p) ? 'Link' : /button/i.test(p.use) ? (p.state === 'hover' ? 'Hover' : 'Button') : 'Text');
+const sampleLabel = (p: ContrastPair) =>
+  isLinkPair(p) ? 'Link' : /button/i.test(p.use) ? (p.state === 'hover' ? 'Hover' : 'Button') : 'Text';
 
 /** The two colours of a pair as the site shows them, the word in the shape it takes there. Hatched when one of them cannot be known. */
 function Sample({ r }: { r: PairResult }) {
   if (r.status === 'unknown') return <span className="ss-sample none" aria-hidden="true" />;
   // An outline is drawn as one, on the ground it sits on: a 3:1 check is about a line being seen, not words read.
-  if (isOutlinePair(r.pair)) return <span className="ss-sample ring" style={{ background: r.bg, boxShadow: `inset 0 0 0 4px ${r.bg}, inset 0 0 0 6px ${r.fg}, 0 0 0 1px var(--border-control)` }} aria-hidden="true" />;
+  if (isOutlinePair(r.pair))
+    return (
+      <span
+        className="ss-sample ring"
+        style={{ background: r.bg, boxShadow: `inset 0 0 0 4px ${r.bg}, inset 0 0 0 6px ${r.fg}, 0 0 0 1px var(--border-control)` }}
+        aria-hidden="true"
+      />
+    );
   return (
     <span className={`ss-sample${isLinkPair(r.pair) ? ' link' : ''}`} style={{ background: r.bg, color: r.fg }} aria-hidden="true">
       {sampleLabel(r.pair)}
@@ -141,7 +178,8 @@ function fixedUses(model: ContrastModel, s: ForegroundSuggestion): string[] {
 /** Uses in a sentence: "text on all 3 backgrounds" when they are one thing on several grounds, else each by name. */
 function usesPhrase(uses: string[]): string {
   const parts = uses.map((u) => /^(.*?)\s(on|in)\s(.*)$/.exec(u));
-  if (uses.length > 2 && parts.every((m) => m && m[1] === parts[0]![1])) return `${lowerFirst(parts[0]![1])} on all ${uses.length} backgrounds`;
+  if (uses.length > 2 && parts.every((m) => m && m[1] === parts[0]![1]))
+    return `${lowerFirst(parts[0]![1])} on all ${uses.length} backgrounds`;
   return list(uses.map(lowerFirst));
 }
 
@@ -149,7 +187,8 @@ function usesPhrase(uses: string[]): string {
 const subjectOf = (use: string) => use.replace(/\s(?:on|in|over)\s.*$/, '');
 
 /** What the offer is called in a sentence: "Dark text", or the value itself. */
-const choiceSubject = (s: ForegroundSuggestion) => (CHOICE_NAMES[s.value] ? `${CHOICE_NAMES[s.value].charAt(0).toUpperCase()}${CHOICE_NAMES[s.value].slice(1)} text` : s.value);
+const choiceSubject = (s: ForegroundSuggestion) =>
+  CHOICE_NAMES[s.value] ? `${CHOICE_NAMES[s.value].charAt(0).toUpperCase()}${CHOICE_NAMES[s.value].slice(1)} text` : s.value;
 
 /**
  * The trade in one line, read before the button, with the offer as its subject so it is not read as the advice above
@@ -162,11 +201,18 @@ function tradeOf(model: ContrastModel, s: ForegroundSuggestion): string {
   const head = fixes.length ? `${subject} fixes ${usesPhrase(fixes)}` : '';
   if (!s.breaks.length) return head && `${head}.`;
   // Each thing named once, its states folded in: "light button text (at rest and on hover)". The fix's own group first.
-  const groups = [...new Set([...s.breaks].sort((a, b) => Number(!s.after.some((x) => x.pair.id === a.pair.id)) - Number(!s.after.some((x) => x.pair.id === b.pair.id))).map((r) => r.pair.group))];
+  const groups = [
+    ...new Set(
+      [...s.breaks]
+        .sort((a, b) => Number(!s.after.some((x) => x.pair.id === a.pair.id)) - Number(!s.after.some((x) => x.pair.id === b.pair.id)))
+        .map((r) => r.pair.group)
+    )
+  ];
   const names = groups.map((g) => {
     const inGroup = s.breaks.filter((r) => r.pair.group === g);
     const states = new Set(inGroup.map((r) => r.pair.state));
-    if (inGroup.length > 1 && states.size > 1) return `${lowerFirst(subjectOf(inGroup.find((r) => r.pair.state === 'rest')!.pair.use))} (at rest and on hover)`;
+    if (inGroup.length > 1 && states.size > 1)
+      return `${lowerFirst(subjectOf(inGroup.find((r) => r.pair.state === 'rest')!.pair.use))} (at rest and on hover)`;
     return list(inGroup.map((r) => lowerFirst(r.pair.use)));
   });
   const breaks = `${list(names)} hard to read`;
@@ -174,7 +220,17 @@ function tradeOf(model: ContrastModel, s: ForegroundSuggestion): string {
 }
 
 /** After the button: what stays hard to read with the suggestion, and which colour to change for what it leaves. */
-function Consequence({ model, s, onJump, named }: { model: ContrastModel; s: ForegroundSuggestion; onJump?: JumpToColor; named?: boolean }) {
+function Consequence({
+  model,
+  s,
+  onJump,
+  named
+}: {
+  model: ContrastModel;
+  s: ForegroundSuggestion;
+  onJump?: JumpToColor;
+  named?: boolean;
+}) {
   const left = [...s.breaks, ...s.after.filter(isFailing)].filter((r, i, all) => all.findIndex((o) => o.pair.id === r.pair.id) === i);
   if (!left.length) return null;
   const broken = new Set(s.breaks.map((r) => r.pair.id));
@@ -186,7 +242,11 @@ function Consequence({ model, s, onJump, named }: { model: ContrastModel; s: For
       {ids.length > 0 && (
         <>
           {/* After a sentence that ends on something else ("Links stay hard to read."), "those" would point at the wrong thing. */}
-          Change <Names model={model} ids={ids} onJump={onJump} /> to fix {named ? `what ${choiceSubject(s).toLowerCase()} breaks` : `${left.length > 1 ? 'those' : 'that'}${s.breaks.length ? ' too' : ''}`}.
+          Change <Names model={model} ids={ids} onJump={onJump} /> to fix{' '}
+          {named
+            ? `what ${choiceSubject(s).toLowerCase()} breaks`
+            : `${left.length > 1 ? 'those' : 'that'}${s.breaks.length ? ' too' : ''}`}
+          .
         </>
       )}
     </>
@@ -196,15 +256,33 @@ function Consequence({ model, s, onJump, named }: { model: ContrastModel; s: For
 /** The offer's label: short on the row of the colour it sets, and naming that colour anywhere else. */
 function offerLabel(s: ForegroundSuggestion, target: string, own: boolean, fixes: string[]): { shown: string; hidden: string } {
   const choice = CHOICE_NAMES[s.value];
-  if (own) return choice ? { shown: `Use ${choice} text`, hidden: ` for ${target}` } : { shown: `Use ${s.value}`, hidden: ` for ${target}` };
+  if (own)
+    return choice ? { shown: `Use ${choice} text`, hidden: ` for ${target}` } : { shown: `Use ${s.value}`, hidden: ` for ${target}` };
   // Away from its own row the offer takes the name of what it fixes, as the rows above call it: "Use dark button text".
-  if (choice && fixes.length === 1 && /\btext$/i.test(fixes[0])) return { shown: `Use ${choice} ${lowerFirst(fixes[0])}`, hidden: ` (sets ${target})` };
+  if (choice && fixes.length === 1 && /\btext$/i.test(fixes[0]))
+    return { shown: `Use ${choice} ${lowerFirst(fixes[0])}`, hidden: ` (sets ${target})` };
   if (choice && /\btext\b/i.test(target)) return { shown: `Use ${choice} ${lowerFirst(target)}`, hidden: '' };
   return { shown: `Set ${target} to ${choice ?? s.value}`, hidden: '' };
 }
 
 /** The offer to use a readable text colour: what it fixes and costs, then the button, then what it leaves. */
-function UseSuggestion({ model, s, onUse, onJump, own, instead, stays }: { model: ContrastModel; s: ForegroundSuggestion; onUse: UseSuggestionHandler; onJump?: JumpToColor; own: boolean; instead?: string; stays?: string }) {
+function UseSuggestion({
+  model,
+  s,
+  onUse,
+  onJump,
+  own,
+  instead,
+  stays
+}: {
+  model: ContrastModel;
+  s: ForegroundSuggestion;
+  onUse: UseSuggestionHandler;
+  onJump?: JumpToColor;
+  own: boolean;
+  instead?: string;
+  stays?: string;
+}) {
   const id = useId();
   const target = model.tokens.find((t) => t.id === s.token);
   const name = target?.label ?? s.token;
@@ -264,7 +342,7 @@ const useShade = (model: ContrastModel, tokenId: string) => useMemo(() => shadeF
 /** The colour a token's value comes from, following the colours it is set to follow. */
 function rootOf(model: ContrastModel, id: string): string {
   const seen = new Set<string>();
-  for (let cur = id; ; ) {
+  for (let cur = id; ;) {
     const ref = refOf(model.tokens.find((t) => t.id === cur)?.value);
     if (!ref || seen.has(ref)) return cur;
     seen.add(cur);
@@ -285,14 +363,31 @@ export function shadeOwner(model: ContrastModel, r: PairResult): string | null {
  * The one-step fix for a colour that is hard to read: the nearest shade of it, in its own hue, that keeps every pair it
  * is part of readable and spoils none that reads today. The button shows the shade and says which way it moves.
  */
-function ShadeFix({ model, tokenId, shade, onUse, what, called, seen }: { model: ContrastModel; tokenId: string; shade: { value: string; darker: boolean }; onUse: UseSuggestionHandler; what: string; called?: string; seen?: boolean }) {
+function ShadeFix({
+  model,
+  tokenId,
+  shade,
+  onUse,
+  what,
+  called,
+  seen
+}: {
+  model: ContrastModel;
+  tokenId: string;
+  shade: { value: string; darker: boolean };
+  onUse: UseSuggestionHandler;
+  what: string;
+  called?: string;
+  seen?: boolean;
+}) {
   const id = useId();
   const label = labelOf(model, tokenId);
   const s: ForegroundSuggestion = { token: tokenId, value: shade.value, after: [], everyState: true, breaks: [] };
   return (
     <div className="ss-contrast-fix">
       <p className="ss-contrast-note ss-contrast-lead" id={`${id}-why`}>
-        {called ? `A ${shade.darker ? 'darker' : 'lighter'} ${called}` : `A ${shade.darker ? 'darker' : 'lighter'} shade of ${label}`} makes {what} {seen ? 'easy to see' : 'readable'}.
+        {called ? `A ${shade.darker ? 'darker' : 'lighter'} ${called}` : `A ${shade.darker ? 'darker' : 'lighter'} shade of ${label}`} makes{' '}
+        {what} {seen ? 'easy to see' : 'readable'}.
       </p>
       <button type="button" className="btn btn-sm" aria-describedby={`${id}-why`} onClick={(e) => onUse(s, e.currentTarget)}>
         <span className="ss-chip" style={{ background: shade.value }} aria-hidden="true" />
@@ -321,7 +416,17 @@ function measurable(model: ContrastModel, id: string, seen = new Set<string>()):
  * For pairs no offered text colour fixes: which colour to change instead, said once for the row. A group with a
  * pair that cannot be measured gets no verdict on which colour would read; it names the colour to check instead.
  */
-function ChangeInstead({ model, results, onJump, self }: { model: ContrastModel; results: FailingPair[]; onJump?: JumpToColor; self?: string }) {
+function ChangeInstead({
+  model,
+  results,
+  onJump,
+  self
+}: {
+  model: ContrastModel;
+  results: FailingPair[];
+  onJump?: JumpToColor;
+  self?: string;
+}) {
   const rs = results.filter((r) => r.pair.fixable !== false && !model.offers.get(r.pair.id));
   if (!rs.length) return null;
   const groups = new Set(rs.map((r) => r.pair.group));
@@ -341,15 +446,18 @@ function ChangeInstead({ model, results, onJump, self }: { model: ContrastModel;
   if (unchecked.length)
     return (
       <p className="ss-contrast-note">
-        No readable text color can be worked out while {blind.length ? name(blind) : 'one of its backgrounds'} can’t be checked. Give {blind.length > 1 ? 'them plain colors' : 'it a plain color'} first.
+        No readable text color can be worked out while {blind.length ? name(blind) : 'one of its backgrounds'} can’t be checked. Give{' '}
+        {blind.length > 1 ? 'them plain colors' : 'it a plain color'} first.
       </p>
     );
   const sentences: Array<{ key: string; lead: string; ids: string[]; it: string }> = [];
   const hover = rs.filter((r) => r.pair.state === 'hover');
   const rest = rs.filter((r) => r.pair.state !== 'hover');
   const ids = (list: FailingPair[]) => [...new Set(list.flatMap((r) => bgTokens(r.pair).filter((id) => id !== r.pair.fg)))];
-  if (rest.length) sentences.push({ key: 'rest', lead: 'No suggested text color reads on all of these backgrounds.', ids: ids(rest), it: 'this' });
-  if (hover.length) sentences.push({ key: 'hover', lead: 'Text that reads on the button does not read on its hover color.', ids: ids(hover), it: 'it' });
+  if (rest.length)
+    sentences.push({ key: 'rest', lead: 'No suggested text color reads on all of these backgrounds.', ids: ids(rest), it: 'this' });
+  if (hover.length)
+    sentences.push({ key: 'hover', lead: 'Text that reads on the button does not read on its hover color.', ids: ids(hover), it: 'it' });
   return (
     <>
       {sentences.map((s) => (
@@ -367,7 +475,8 @@ function ChangeInstead({ model, results, onJump, self }: { model: ContrastModel;
  * when some colour can reach it there, and the nearer one when both can. When neither can, no single colour reads
  * on every ground, and the grounds that pull apart are named instead.
  */
-type Way = { direction: 'darker' | 'lighter'; ground: string; now: number; target: number; partial: boolean } | { apart: [string, string] } | null;
+type Way =
+  { direction: 'darker' | 'lighter'; ground: string; now: number; target: number; partial: boolean } | { apart: [string, string] } | null;
 function directionFor(model: ContrastModel, group: string): Way {
   const inGroup = model.results.filter((r) => r.pair.group === group);
   const measured = inGroup.filter((r): r is Exclude<PairResult, { status: 'unknown' }> => r.status !== 'unknown');
@@ -392,7 +501,13 @@ function directionFor(model: ContrastModel, group: string): Way {
   const now = lum(measured[0]?.fg ?? '') ?? 0.5;
   const darker = canDarker && (!canLighter || Math.max(0, now - darkerCeiling) <= Math.max(0, lighterFloor - now));
   const decides = darker ? darkest : lightest;
-  return { direction: darker ? 'darker' : 'lighter', ground: decides.use, now: decides.r.ratio, target: darker ? darkerCeiling : lighterFloor, partial: measured.length < inGroup.length };
+  return {
+    direction: darker ? 'darker' : 'lighter',
+    ground: decides.use,
+    now: decides.r.ratio,
+    target: darker ? darkerCeiling : lighterFloor,
+    partial: measured.length < inGroup.length
+  };
 }
 
 /**
@@ -403,7 +518,8 @@ function directionFor(model: ContrastModel, group: string): Way {
 function wayText(way: Way, color: string, things: string, min: number, short = false): string {
   const reach = verbFor(things) === 'are' ? 'reach' : 'reaches';
   if (!way) return `A ${color} further from its backgrounds keeps ${lowerFirst(things)} readable.`;
-  if ('apart' in way) return `No ${color} darker or lighter than both ${way.apart[0]} and ${way.apart[1]} reads on both. Try a mid-tone, or make those backgrounds more alike.`;
+  if ('apart' in way)
+    return `No ${color} darker or lighter than both ${way.apart[0]} and ${way.apart[1]} reads on both. Try a mid-tone, or make those backgrounds more alike.`;
   const verb = way.direction === 'darker' ? 'Darken' : 'Lighten';
   // Under a flag that already names the hardest background and its ratio, the edit and its target are enough.
   if (short) return `${verb} ${color} until ${lowerFirst(things)} ${reach} ${min}:1.`;
@@ -442,7 +558,23 @@ function offersFor(model: ContrastModel, results: PairResult[]): ForegroundSugge
  * Unreadable pairs a token belongs to, under its row in Colors: one line per thing that is hard to read, then what to
  * do. The fix this colour owns comes first; a fix that lives on another colour's row is a one-line pointer there.
  */
-export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expanded, controls }: { model: ContrastModel; tokenId: string; onUse: UseSuggestionHandler; onJump?: JumpToColor; onShowAll?: () => void; expanded?: boolean; controls?: string }) {
+export function ContrastFlags({
+  model,
+  tokenId,
+  onUse,
+  onJump,
+  onShowAll,
+  expanded,
+  controls
+}: {
+  model: ContrastModel;
+  tokenId: string;
+  onUse: UseSuggestionHandler;
+  onJump?: JumpToColor;
+  onShowAll?: () => void;
+  expanded?: boolean;
+  controls?: string;
+}) {
   const failing = failingFor(model, tokenId);
   const shade = useShade(model, tokenId);
   // While the details are closed it opens them (a disclosure, so it says so); once open it only takes focus there.
@@ -472,11 +604,20 @@ export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expand
         <p className="ss-flag unknown">
           <CircleHelp aria-hidden="true" />
           <span>
-            {unknown[0].pair.use}{unknown.length > 1 ? ` and ${unknown.length - 1} more` : ''} can’t be checked
+            {unknown[0].pair.use}
+            {unknown.length > 1 ? ` and ${unknown.length - 1} more` : ''} can’t be checked
             {blind.length ? (
               <>
                 {' '}
-                until {blind.includes(tokenId) ? 'this color has' : <><Names model={model} ids={blind} onJump={onJump} /> {blind.length > 1 ? 'have' : 'has'}</>} a plain color.
+                until{' '}
+                {blind.includes(tokenId) ? (
+                  'this color has'
+                ) : (
+                  <>
+                    <Names model={model} ids={blind} onJump={onJump} /> {blind.length > 1 ? 'have' : 'has'}
+                  </>
+                )}{' '}
+                a plain color.
               </>
             ) : (
               '.'
@@ -511,7 +652,8 @@ export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expand
         <p className="ss-flag elsewhere">
           <TriangleAlert aria-hidden="true" />
           <span>
-            {worstAll.pair.use} {verbFor(worstAll.pair.use)} {hardTo(worstAll.pair)}. The fix is on <Names model={model} ids={owned} onJump={onJump} />.
+            {worstAll.pair.use} {verbFor(worstAll.pair.use)} {hardTo(worstAll.pair)}. The fix is on{' '}
+            <Names model={model} ids={owned} onJump={onJump} />.
           </span>
         </p>
       ) : shade ? (
@@ -522,16 +664,25 @@ export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expand
             <span>
               {failing.length === 1 ? (
                 <>
-                  {worstAll.pair.use} {verbFor(worstAll.pair.use)} {hardTo(worstAll.pair)}: <span className="ss-ratio">{formatRatio(worstAll.ratio)}:1</span>, needs {worstAll.min}:1.
+                  {worstAll.pair.use} {verbFor(worstAll.pair.use)} {hardTo(worstAll.pair)}:{' '}
+                  <span className="ss-ratio">{formatRatio(worstAll.ratio)}:1</span>, needs {worstAll.min}:1.
                 </>
               ) : (
                 <>
-                  Hard to {[...worst.values()].every(({ r }) => isOutlinePair(r.pair)) ? 'see' : 'read'} in {failing.length} places. Worst: {lowerFirst(worstAll.pair.use)}, <span className="ss-ratio">{formatRatio(worstAll.ratio)}:1</span>.
+                  Hard to {[...worst.values()].every(({ r }) => isOutlinePair(r.pair)) ? 'see' : 'read'} in {failing.length} places. Worst:{' '}
+                  {lowerFirst(worstAll.pair.use)}, <span className="ss-ratio">{formatRatio(worstAll.ratio)}:1</span>.
                 </>
               )}
             </span>
           </p>
-          <ShadeFix model={model} tokenId={tokenId} shade={shade} onUse={onUse} what={failing.length > 1 ? 'all of them' : 'it'} seen={[...worst.values()].every(({ r }) => isOutlinePair(r.pair))} />
+          <ShadeFix
+            model={model}
+            tokenId={tokenId}
+            shade={shade}
+            onUse={onUse}
+            what={failing.length > 1 ? 'all of them' : 'it'}
+            seen={[...worst.values()].every(({ r }) => isOutlinePair(r.pair))}
+          />
           {failing.length > 1 && onShowAll && <p className="ss-contrast-note ss-flag-all">{showAll}</p>}
         </>
       ) : (
@@ -541,7 +692,8 @@ export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expand
               <li key={r.pair.group} className="ss-flag">
                 <TriangleAlert aria-hidden="true" />
                 <span>
-                  {r.pair.use} {verbFor(r.pair.use)} {hardTo(r.pair)}: <span className="ss-ratio">{formatRatio(r.ratio)}:1</span>, needs {r.min}:1.
+                  {r.pair.use} {verbFor(r.pair.use)} {hardTo(r.pair)}: <span className="ss-ratio">{formatRatio(r.ratio)}:1</span>, needs{' '}
+                  {r.min}:1.
                   {others > 0 && (
                     <span className="ss-flag-more">
                       {' '}
@@ -556,45 +708,49 @@ export function ContrastFlags({ model, tokenId, onUse, onJump, onShowAll, expand
           {failing.length > worst.size && onShowAll && <p className="ss-contrast-note ss-flag-all">{showAll}</p>}
         </>
       )}
-      {!settled && fixedOnlyByFg.map((group) => {
-        const r = failing.find((x) => x.pair.group === group)!;
-        const way = directionFor(model, group);
-        if (r.pair.fg === tokenId) {
-          const flagged = worst.get(group)?.r;
-          const short = !!way && 'direction' in way && !!flagged && flagged.pair.use.endsWith(way.ground) && !way.partial;
-          const too = alsoFixed(way, tokenId, failing);
+      {!settled &&
+        fixedOnlyByFg.map((group) => {
+          const r = failing.find((x) => x.pair.group === group)!;
+          const way = directionFor(model, group);
+          if (r.pair.fg === tokenId) {
+            const flagged = worst.get(group)?.r;
+            const short = !!way && 'direction' in way && !!flagged && flagged.pair.use.endsWith(way.ground) && !way.partial;
+            const too = alsoFixed(way, tokenId, failing);
+            return (
+              <p key={`dir-${group}`} className="ss-contrast-note ss-contrast-lead">
+                {wayText(way, labelOf(model, tokenId), subjectOf(r.pair.use), r.min, short)}
+                {too.length > 0 && ` That fixes ${list(too)} too.`}
+              </p>
+            );
+          }
           return (
-            <p key={`dir-${group}`} className="ss-contrast-note ss-contrast-lead">
-              {wayText(way, labelOf(model, tokenId), subjectOf(r.pair.use), r.min, short)}
-              {too.length > 0 && ` That fixes ${list(too)} too.`}
+            <p key={`dir-${group}`} className="ss-contrast-note">
+              {way && 'apart' in way ? (
+                wayText(way, labelOf(model, r.pair.fg), subjectOf(r.pair.use), r.min)
+              ) : (
+                <>
+                  Change <Names model={model} ids={[r.pair.fg]} onJump={onJump} /> to fix {worst.size > 1 ? lowerFirst(r.pair.use) : 'this'}
+                  .
+                </>
+              )}
             </p>
           );
-        }
-        return (
-          <p key={`dir-${group}`} className="ss-contrast-note">
-            {way && 'apart' in way ? (
-              wayText(way, labelOf(model, r.pair.fg), subjectOf(r.pair.use), r.min)
-            ) : (
-              <>
-                Change <Names model={model} ids={[r.pair.fg]} onJump={onJump} /> to fix {worst.size > 1 ? lowerFirst(r.pair.use) : 'this'}.
-              </>
-            )}
-          </p>
-        );
-      })}
-      {!settled && own.map((s) => (
-        <UseSuggestion key={`${s.token}:${s.value}`} model={model} s={s} onUse={onUse} onJump={onJump} own={s.token === tokenId} />
-      ))}
+        })}
+      {!settled &&
+        own.map((s) => (
+          <UseSuggestion key={`${s.token}:${s.value}`} model={model} s={s} onUse={onUse} onJump={onJump} own={s.token === tokenId} />
+        ))}
       {/* An offer lives on the row of the colour it sets; another colour's row points there rather than repeating it. */}
-      {!settled && elsewhere.map((s) => {
-        const fixesAll = [...worst.values()].every(({ r }) => s.after.some((a) => a.pair.group === r.pair.group));
-        return (
-          <p key={`${s.token}:${s.value}`} className="ss-contrast-note">
-            {fixesAll ? 'A fix is offered on ' : `A fix for ${usesPhrase(fixedUses(model, s))} is offered on `}
-            <Names model={model} ids={[s.token]} onJump={onJump} />.
-          </p>
-        );
-      })}
+      {!settled &&
+        elsewhere.map((s) => {
+          const fixesAll = [...worst.values()].every(({ r }) => s.after.some((a) => a.pair.group === r.pair.group));
+          return (
+            <p key={`${s.token}:${s.value}`} className="ss-contrast-note">
+              {fixesAll ? 'A fix is offered on ' : `A fix for ${usesPhrase(fixedUses(model, s))} is offered on `}
+              <Names model={model} ids={[s.token]} onJump={onJump} />.
+            </p>
+          );
+        })}
       {!settled && <ChangeInstead model={model} results={failing} onJump={onJump} self={tokenId} />}
     </div>
   );
@@ -637,13 +793,26 @@ export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; 
   if (!rows.length) return null;
   // When the three shown here read but the brand still fails somewhere else, that place is shown too, so a fix is
   // never offered under three passing rows with nothing named.
-  const extra = shade && rows.every((r) => r.status !== 'fail') ? failingFor(model, 'color.brand').filter((r) => !BASICS_PAIR_IDS.includes(r.pair.id)).sort((a, b) => a.ratio - b.ratio)[0] : undefined;
+  const extra =
+    shade && rows.every((r) => r.status !== 'fail')
+      ? failingFor(model, 'color.brand')
+          .filter((r) => !BASICS_PAIR_IDS.includes(r.pair.id))
+          .sort((a, b) => a.ratio - b.ratio)[0]
+      : undefined;
   const brandText = rows.find((r) => r.pair.fg === 'color.brand');
   // Brand-coloured text on the theme's other grounds (cards, alternate sections) is only in Colors; its worst cases are named here too.
   // Which way to move, and against which ground: meeting the target on the hardest ground keeps every other one readable.
   const way = brandText ? directionFor(model, brandText.pair.group) : null;
-  const elsewhere = brandText ? model.results.filter(isFailing).filter((r) => r.pair.group === brandText.pair.group && r.pair.id !== brandText.pair.id).sort((a, b) => a.ratio - b.ratio) : [];
-  const where = [...(brandText?.status === 'fail' ? ['the page'] : []), ...elsewhere.map((r) => `${r.pair.use.replace(/^.*?\son\s/, '')} (${formatRatio(r.ratio)}:1)`)];
+  const elsewhere = brandText
+    ? model.results
+        .filter(isFailing)
+        .filter((r) => r.pair.group === brandText.pair.group && r.pair.id !== brandText.pair.id)
+        .sort((a, b) => a.ratio - b.ratio)
+    : [];
+  const where = [
+    ...(brandText?.status === 'fail' ? ['the page'] : []),
+    ...elsewhere.map((r) => `${r.pair.use.replace(/^.*?\son\s/, '')} (${formatRatio(r.ratio)}:1)`)
+  ];
   const offers = offersFor(model, rows);
   const advice = rows.filter(isFailing);
   const brandAlso = brandText ? alsoFixed(way, brandText.pair.fg, advice) : [];
@@ -651,7 +820,11 @@ export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; 
   const unchecked = brandText ? model.results.filter((r) => r.status === 'unknown' && r.pair.group === brandText.pair.group) : [];
   const blind = [...new Set(unchecked.flatMap((r) => [r.pair.fg, ...bgTokens(r.pair)]).filter((id) => !measurable(model, id)))];
   const min = brandText && brandText.status !== 'unknown' ? brandText.min : 4.5;
-  const notes = where.length > 0 || unchecked.length > 0 || offers.length > 0 || advice.some((r) => r.pair.fixable !== false && !model.offers.get(r.pair.id));
+  const notes =
+    where.length > 0 ||
+    unchecked.length > 0 ||
+    offers.length > 0 ||
+    advice.some((r) => r.pair.fixable !== false && !model.offers.get(r.pair.id));
   // All clear: the three samples on one line and one quiet verdict, the ratios a click away; a failure opens it all.
   if (!shade && !notes && rows.every((r) => r.status === 'pass'))
     return (
@@ -693,11 +866,22 @@ export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; 
         <div className="ss-contrast-advice">
           {where.length > 0 && (
             <p className="ss-contrast-note ss-contrast-lead">
-              {way && 'direction' in way ? `${wayText(way, 'the brand color', 'Links and text buttons', min)}${brandAlso.length ? ` That fixes ${list(brandAlso)} too.` : ''}` : `Links and text buttons in the brand color are hard to read on ${list(where)}. ${wayText(way, 'brand color', 'them', min)}`}
+              {way && 'direction' in way
+                ? `${wayText(way, 'the brand color', 'Links and text buttons', min)}${brandAlso.length ? ` That fixes ${list(brandAlso)} too.` : ''}`
+                : `Links and text buttons in the brand color are hard to read on ${list(where)}. ${wayText(way, 'brand color', 'them', min)}`}
             </p>
           )}
           {offers.map((s) => (
-            <UseSuggestion key={`${s.token}:${s.value}`} model={model} s={s} onUse={onUse} onJump={onJump} own={false} instead={where.length > 0 && way && 'direction' in way ? 'To keep the brand color as it is:' : undefined} stays={where.length > 0 ? 'Links stay hard to read.' : undefined} />
+            <UseSuggestion
+              key={`${s.token}:${s.value}`}
+              model={model}
+              s={s}
+              onUse={onUse}
+              onJump={onJump}
+              own={false}
+              instead={where.length > 0 && way && 'direction' in way ? 'To keep the brand color as it is:' : undefined}
+              stays={where.length > 0 ? 'Links stay hard to read.' : undefined}
+            />
           ))}
           <ChangeInstead model={model} results={advice} onJump={onJump} />
           {unchecked.length > 0 && (
@@ -708,7 +892,8 @@ export function BrandContrast({ model, onUse, onJump }: { model: ContrastModel; 
                 {blind.length ? (
                   <>
                     {' '}
-                    until <Names model={model} ids={blind} onJump={onJump} /> {blind.length > 1 ? 'have plain colors' : 'has a plain color'}.
+                    until <Names model={model} ids={blind} onJump={onJump} /> {blind.length > 1 ? 'have plain colors' : 'has a plain color'}
+                    .
                   </>
                 ) : (
                   '.'

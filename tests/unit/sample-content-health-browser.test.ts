@@ -49,15 +49,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'sample-health', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'sample-health',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('Project health did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', { timeout: 60_000 }, () => {
@@ -124,12 +143,18 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     const kept = found.find((d) => d.message.includes(heading))!;
     await expect.poll(() => row(heading).getByRole('button').allTextContents()).toEqual(['Go to field', ' Fix with AI', 'Keep as is']);
     expect(await row(heading).locator('.sample-what').textContent()).toBe('Heading');
-    expect(await row('Site description').getByRole('button').allTextContents()).toEqual(['Go to Default search description', ' Fix with AI', 'Keep as is']);
+    expect(await row('Site description').getByRole('button').allTextContents()).toEqual([
+      'Go to Default search description',
+      ' Fix with AI',
+      'Keep as is'
+    ]);
     await row(heading).getByRole('button', { name: 'Keep as is' }).click();
     expect(await page.evaluate('window.__saved')).toEqual([[{ keptSampleContent: [keptSampleKey(kept)] }, 'w1']]);
     expect(await page.evaluate('window.__kept()')).toEqual([keptSampleKey(kept)]);
     // What was kept, and what is left, is said in the footer with a way to take it back.
-    await expect.poll(() => page.locator('.health-receipt-text').textContent()).toBe(`Kept “Calm, considered spaces for everyday…” as it is. ${found.length - 1} sample items left.`);
+    await expect
+      .poll(() => page.locator('.health-receipt-text').textContent())
+      .toBe(`Kept “Calm, considered spaces for everyday…” as it is. ${found.length - 1} sample items left.`);
     // Main sends the project again without it: its row goes, the others stay.
     await page.evaluate(`window.__send(${json(found.filter((d) => d !== kept))})`);
     await expect.poll(() => items().count()).toBe(found.length - 1);
@@ -142,8 +167,12 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
 
   it('opens a large file’s asset from its warning (#2173)', async () => {
     await open();
-    await page.evaluate(`window.__project.assets.assets.a_tour = { id: 'a_tour', name: 'Tour', kind: 'video', mime: 'video/mp4', bytes: 11_200_000 }`);
-    await page.evaluate(`window.__send(${json([{ severity: 'warning', code: 'ASSET_LARGE', message: 'Tour is 10.7 MB.', owner: { kind: 'asset', id: 'a_tour' } }])})`);
+    await page.evaluate(
+      `window.__project.assets.assets.a_tour = { id: 'a_tour', name: 'Tour', kind: 'video', mime: 'video/mp4', bytes: 11_200_000 }`
+    );
+    await page.evaluate(
+      `window.__send(${json([{ severity: 'warning', code: 'ASSET_LARGE', message: 'Tour is 10.7 MB.', owner: { kind: 'asset', id: 'a_tour' } }])})`
+    );
     const large = warnings().filter({ hasText: 'Tour is 10.7 MB.' });
     await expect.poll(() => large.getByRole('button').allTextContents()).toEqual(['Open in Assets']);
     await page.evaluate(`window.__shown = []; window.addEventListener('builder-show-asset', (e) => window.__shown.push(e.detail.assetId))`);
@@ -157,7 +186,14 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     const withPosts = applyOperations(state, [
       { type: 'page.create', pageId: 'pg_reading', title: 'Reading', route: '/reading/' },
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_digest', title: 'Monthly digest', publishedAt: '2026-11-02', draft: false },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_digest',
+        title: 'Monthly digest',
+        publishedAt: '2026-11-02',
+        draft: false
+      },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_count', title: 'Workshop count', publishedAt: '2026-11-01', draft: true },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_digest', body: [`[Workshop count](/blog/workshop-count/)`] }
     ]).state;
@@ -167,10 +203,20 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(entryLink.map((d) => d.owner)).toEqual([{ kind: 'entry', id: 'en_digest' }]);
     const draft = entryLink[0].message.slice(entryLink[0].message.indexOf(' goes to '));
     const diagnostics = [
-      { severity: 'error', code: 'LINK_TO_DRAFT', message: `Reading: a link in the text${draft}`, owner: { kind: 'page', id: 'pg_reading' } },
+      {
+        severity: 'error',
+        code: 'LINK_TO_DRAFT',
+        message: `Reading: a link in the text${draft}`,
+        owner: { kind: 'page', id: 'pg_reading' }
+      },
       entryLink[0],
       // Collection checks name an entry the other way round; it is the same place.
-      { severity: 'error', code: 'ROUTE_INVALID', message: `${posts}: “Monthly digest”: its slug is not one lowercase part of an address.`, owner: { kind: 'entry', id: 'en_digest' } },
+      {
+        severity: 'error',
+        code: 'ROUTE_INVALID',
+        message: `${posts}: “Monthly digest”: its slug is not one lowercase part of an address.`,
+        owner: { kind: 'entry', id: 'en_digest' }
+      },
       { severity: 'error', code: 'LINK_TO_DRAFT', message: `Header: a link${draft}`, owner: { kind: 'shell', id: 'header' } },
       { severity: 'error', code: 'LINK_TO_DRAFT', message: `Footer: a link${draft}`, owner: { kind: 'shell', id: 'footer' } }
     ];
@@ -179,15 +225,24 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     const places = problems.locator(':scope > .health-place');
     await expect.poll(() => places.locator('h4').allTextContents()).toEqual(['Reading page', `Monthly digest · ${posts}`]);
     // Each place holds only its own findings.
-    expect(await places.nth(0).locator('.health-row .health-text').allTextContents()).toEqual([expect.stringMatching(/^A link in the text goes to Workshop count/)]);
+    expect(await places.nth(0).locator('.health-row .health-text').allTextContents()).toEqual([
+      expect.stringMatching(/^A link in the text goes to Workshop count/)
+    ]);
     expect(await places.nth(1).locator('.health-row .health-text').allTextContents()).toEqual([
       expect.stringMatching(/^“Workshop count” goes to Workshop count \(\/blog\/workshop-count\/\)/),
       expect.stringMatching(/^Its slug is not one lowercase part of an address\./)
     ]);
     // Findings about no one place stay in the list itself, the first below a heavier rule than the rows between them.
     const loose = problems.locator(':scope > .health-row');
-    expect(await loose.locator('.health-text').allTextContents()).toEqual([expect.stringMatching(/^Header: /), expect.stringMatching(/^Footer: /)]);
-    expect(await page.evaluate(`[...document.querySelectorAll('[data-group="problems"] .health-list > .health-row')].map((r) => getComputedStyle(r).borderTopWidth)`)).toEqual(['2px', '1px']);
+    expect(await loose.locator('.health-text').allTextContents()).toEqual([
+      expect.stringMatching(/^Header: /),
+      expect.stringMatching(/^Footer: /)
+    ]);
+    expect(
+      await page.evaluate(
+        `[...document.querySelectorAll('[data-group="problems"] .health-list > .health-row')].map((r) => getComputedStyle(r).borderTopWidth)`
+      )
+    ).toEqual(['2px', '1px']);
   });
 
   it('offers no keeping in a project open read-only', async () => {

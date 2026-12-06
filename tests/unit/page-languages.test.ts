@@ -8,7 +8,21 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
-import { NOT_FOUND_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, generateAppHtml, generateProject, generateServerHook, generateSiteHandle, pageAlternates, pageFile, routeLanguages } from '@generator/index';
+import {
+  NOT_FOUND_DIR,
+  RUNTIME_DIR,
+  SERVER_HOOK_FILE,
+  SITE_HANDLE,
+  SITE_HANDLE_FILE,
+  SITE_HANDLE_USAGE,
+  generateAppHtml,
+  generateProject,
+  generateServerHook,
+  generateSiteHandle,
+  pageAlternates,
+  pageFile,
+  routeLanguages
+} from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { NOT_FOUND_JS } from '@generator/runtime-files';
 import { NOT_FOUND_ROUTE } from '@shared/not-found';
@@ -33,14 +47,30 @@ function bilingual(): { s: ProjectState; en: string; fr: string } {
   const en = byTitle(s, 'About').id;
   const res = applyOperations(s, [{ type: 'page.duplicate', pageId: en, title: 'À propos' }]);
   const fr = (res.results[0] as { pageId: string }).pageId;
-  return { s: apply(res.state, { type: 'page.update', pageId: fr, route: '/fr/a-propos/', seoTitle: 'À propos du studio', language: 'fr', linkTranslationTo: en }), en, fr };
+  return {
+    s: apply(res.state, {
+      type: 'page.update',
+      pageId: fr,
+      route: '/fr/a-propos/',
+      seoTitle: 'À propos du studio',
+      language: 'fr',
+      linkTranslationTo: en
+    }),
+    en,
+    fr
+  };
 }
 
 /** bilingual() with a German version, Über uns, linked as a third. */
 function trilingual() {
   const { s, en, fr } = bilingual();
   const de = create(s, 'Über uns');
-  return { s: apply(de.s, { type: 'page.update', pageId: de.id, route: '/de/ueber-uns/', language: 'de', linkTranslationTo: fr }), en, fr, de: de.id };
+  return {
+    s: apply(de.s, { type: 'page.update', pageId: de.id, route: '/de/ueber-uns/', language: 'de', linkTranslationTo: fr }),
+    en,
+    fr,
+    de: de.id
+  };
 }
 
 const peerIds = (s: ProjectState, id: string) => translationPeers(s, s.pages[id]).map((p) => p.id);
@@ -58,7 +88,10 @@ afterEach(() => {
 /** The library file that exports the site's server hook. */
 const HANDLE = `${RUNTIME_DIR}/${SITE_HANDLE_FILE}`;
 
-type Handle = (input: { event: unknown; resolve: (event: unknown, opts?: { transformPageChunk?: (c: { html: string; done: boolean }) => unknown }) => unknown }) => unknown;
+type Handle = (input: {
+  event: unknown;
+  resolve: (event: unknown, opts?: { transformPageChunk?: (c: { html: string; done: boolean }) => unknown }) => unknown;
+}) => unknown;
 
 /**
  * Write the generated server hook and the library it runs where the project keeps them, with what the library imports
@@ -81,7 +114,8 @@ const renderWith =
   (routeId: string | null, chunks: string[], base = '') =>
     handle({
       event: { route: { id: routeId }, url: new URL(`http://sveltekit-prerender${base}${routeId ?? '/missing/'}`) },
-      resolve: (_e, opts) => chunks.map((html, i) => (opts?.transformPageChunk ? opts.transformPageChunk({ html, done: i === chunks.length - 1 }) : html))
+      resolve: (_e, opts) =>
+        chunks.map((html, i) => (opts?.transformPageChunk ? opts.transformPageChunk({ html, done: i === chunks.length - 1 }) : html))
     }) as string[];
 
 /** Load the generated server hook as the site would, from where the project keeps it, with the library it runs. */
@@ -92,7 +126,8 @@ async function loadHook(files: Map<string, string>, { building = true } = {}) {
 }
 
 /** The page's alternate links: the language and the address, a site path given as `resolve(...)` written as it. */
-const alternatesIn = (file: string) => [...file.matchAll(/<link rel="alternate" hreflang="([^"]+)" href=\{"([^"]+)"\} \/>/g)].map((m) => [m[1], m[2]]);
+const alternatesIn = (file: string) =>
+  [...file.matchAll(/<link rel="alternate" hreflang="([^"]+)" href=\{"([^"]+)"\} \/>/g)].map((m) => [m[1], m[2]]);
 /** The structured data a page file renders. */
 /** The nodes of the one structured data graph a page carries, none when it carries none. */
 const graphNodes = (file: string) => {
@@ -101,8 +136,15 @@ const graphNodes = (file: string) => {
   return (scripts[0]?.['@graph'] ?? []) as unknown as Array<Record<string, unknown>>;
 };
 /** The graph's website and page, with the language each is said to be in. */
-const languagesOf = (file: string) => graphNodes(file).filter((n) => n['@type'] === 'WebSite' || [n['@type']].flat().includes('WebPage')).map((n) => [[n['@type']].flat()[0], n.inLanguage]);
-const ld = (file: string) => [...file.matchAll(/\{@html ("(?:[^"\\]|\\.)*")\}/g)].map((m) => JSON.parse((JSON.parse(m[1]) as string).replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as Record<string, string>);
+const languagesOf = (file: string) =>
+  graphNodes(file)
+    .filter((n) => n['@type'] === 'WebSite' || [n['@type']].flat().includes('WebPage'))
+    .map((n) => [[n['@type']].flat()[0], n.inLanguage]);
+const ld = (file: string) =>
+  [...file.matchAll(/\{@html ("(?:[^"\\]|\\.)*")\}/g)].map(
+    (m) =>
+      JSON.parse((JSON.parse(m[1]) as string).replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as Record<string, string>
+  );
 /** The route-to-language table the layout carries, evaluated. */
 const layoutTable = (layout: string) => JSON.parse(layout.match(/const pageLanguages = (\{[^]*?\});/)![1]) as Record<string, string>;
 
@@ -113,7 +155,11 @@ describe('page languages in the project', () => {
     expect(about.language).toBeUndefined();
     expect(pageLanguage(s.site, about)).toBe('en');
     // An inheriting page follows the site's language; one that names its own keeps it.
-    const german = apply(s, { type: 'site.update', language: 'de' }, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en' });
+    const german = apply(
+      s,
+      { type: 'site.update', language: 'de' },
+      { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en' }
+    );
     expect(pageLanguage(german.site, german.pages[about.id])).toBe('de');
     expect(pageLanguage(german.site, byTitle(german, 'Contact'))).toBe('en');
     let t = apply(s, { type: 'page.update', pageId: about.id, language: ' fr-CA ' });
@@ -138,7 +184,11 @@ describe('page languages in the project', () => {
     const de = three.de;
     expect(peerIds(t, three.en).sort()).toEqual([three.fr, de].sort());
     const italian = create(s, 'Chi siamo');
-    const fromSet = apply(italian.s, { type: 'page.update', pageId: italian.id, language: 'it' }, { type: 'page.update', pageId: en, linkTranslationTo: italian.id });
+    const fromSet = apply(
+      italian.s,
+      { type: 'page.update', pageId: italian.id, language: 'it' },
+      { type: 'page.update', pageId: en, linkTranslationTo: italian.id }
+    );
     expect(peerIds(fromSet, fr).sort()).toEqual([en, italian.id].sort());
     expect(fromSet.pages[italian.id].translationGroup).toBe(s.pages[en].translationGroup);
     // Linking two pages already in the set changes nothing.
@@ -176,13 +226,21 @@ describe('page languages in the project', () => {
     expect(linkClash(s, s.pages[contact], s.pages[en])?.language).toBe('en');
     expect(() => apply(s, { type: 'page.update', pageId: contact, linkTranslationTo: en })).toThrow(/would both be in “en”/);
     // Codes that differ only in case name the same language; regional variants are different languages.
-    expect(() => apply(s, { type: 'page.update', pageId: contact, language: 'EN', linkTranslationTo: en })).toThrow(/would both be in “EN”/);
-    expect(apply(s, { type: 'page.update', pageId: contact, language: 'en-GB', linkTranslationTo: en }).pages[contact].translationGroup).toBeTruthy();
+    expect(() => apply(s, { type: 'page.update', pageId: contact, language: 'EN', linkTranslationTo: en })).toThrow(
+      /would both be in “EN”/
+    );
+    expect(
+      apply(s, { type: 'page.update', pageId: contact, language: 'en-GB', linkTranslationTo: en }).pages[contact].translationGroup
+    ).toBeTruthy();
     // In a set of three, a newcomer clashing with the third member is refused too.
     const { s: t, en: en3, de } = trilingual();
     const extra = create(t, 'Über das Studio');
-    expect(linkClash(extra.s, apply(extra.s, { type: 'page.update', pageId: extra.id, language: 'DE' }).pages[extra.id], extra.s.pages[en3])).not.toBeNull();
-    expect(() => apply(extra.s, { type: 'page.update', pageId: extra.id, language: 'DE', linkTranslationTo: en3 })).toThrow(/“Über uns” and “Über das Studio” .* both be in “DE”/);
+    expect(
+      linkClash(extra.s, apply(extra.s, { type: 'page.update', pageId: extra.id, language: 'DE' }).pages[extra.id], extra.s.pages[en3])
+    ).not.toBeNull();
+    expect(() => apply(extra.s, { type: 'page.update', pageId: extra.id, language: 'DE', linkTranslationTo: en3 })).toThrow(
+      /“Über uns” and “Über das Studio” .* both be in “DE”/
+    );
     expect(t.pages[de].language).toBe('de');
     // The page asking to link brings its own versions along: a newcomer in French clashes with About's French version.
     const newcomer = create(t, 'Le studio');
@@ -203,11 +261,16 @@ describe('page languages in the project', () => {
     expect(linkClash(tagged, tagged.pages[second.id], tagged.pages[en])).not.toBeNull();
     expect(() => apply(tagged, { type: 'page.update', pageId: second.id, linkTranslationTo: en })).toThrow(/would both be in/);
     // A regional variant is a language of its own.
-    expect(apply(tagged, { type: 'page.update', pageId: second.id, language: `${deprecated}-${preferred.toUpperCase()}`, linkTranslationTo: en }).pages[second.id].translationGroup).toBeTruthy();
+    expect(
+      apply(tagged, { type: 'page.update', pageId: second.id, language: `${deprecated}-${preferred.toUpperCase()}`, linkTranslationTo: en })
+        .pages[second.id].translationGroup
+    ).toBeTruthy();
     // Written by hand, the pair clashes as two copies of one code do: it is reported, and no alternates are listed.
     const hand = structuredClone(tagged);
     hand.pages[second.id].translationGroup = hand.pages[en].translationGroup;
-    expect(validateState(hand).find((d) => d.code === 'TRANSLATION_LANGUAGE')?.message).toMatch(/the website lists none of their translations/);
+    expect(validateState(hand).find((d) => d.code === 'TRANSLATION_LANGUAGE')?.message).toMatch(
+      /the website lists none of their translations/
+    );
     for (const id of [en, first.id, second.id]) expect(pageAlternates(hand, hand.pages[id])).toEqual([]);
     const published = apply(hand, { type: 'site.update', baseUrl: 'https://example.com' });
     const sitemap = generateProject(published).get('static/sitemap.xml') as string;
@@ -227,7 +290,11 @@ describe('page languages in the project', () => {
     const regional = apply(hebrew, { type: 'page.update', pageId: en, language: 'he-IL' });
     expect(() => apply(regional, { type: 'page.update', pageId: other.id, language: 'iw-IL' })).toThrow(/both be in “iw-IL”/);
     // The site's own language is found for x-default under either code, and the alternates name the code as written.
-    const published = apply(hebrew, { type: 'page.update', pageId: en, language: 'en' }, { type: 'site.update', language: 'he', baseUrl: 'https://example.com' });
+    const published = apply(
+      hebrew,
+      { type: 'page.update', pageId: en, language: 'en' },
+      { type: 'site.update', language: 'he', baseUrl: 'https://example.com' }
+    );
     const sitemap = generateProject(published).get('static/sitemap.xml') as string;
     expect(sitemap).toContain('hreflang="iw" href="https://example.com/other/"');
     expect(sitemap).toContain('hreflang="x-default" href="https://example.com/other/"');
@@ -280,7 +347,11 @@ describe('page languages in the project', () => {
     // A second set is checked as well as the first.
     const contact = byTitle(s, 'Contact').id;
     const nl = create(s, 'Contact NL');
-    const two = apply(nl.s, { type: 'page.update', pageId: en, language: 'en' }, { type: 'page.update', pageId: nl.id, language: 'nl', linkTranslationTo: contact });
+    const two = apply(
+      nl.s,
+      { type: 'page.update', pageId: en, language: 'en' },
+      { type: 'page.update', pageId: nl.id, language: 'nl', linkTranslationTo: contact }
+    );
     expect(() => apply(two, { type: 'site.update', language: 'nl' })).toThrow(/“Contact NL” and “Contact” .* both be in “nl”/);
     // Pinning About to English first makes the change possible.
     const pinned = apply(s, { type: 'page.update', pageId: en, language: 'en' }, { type: 'site.update', language: 'fr' });
@@ -363,8 +434,12 @@ describe('page languages in the project', () => {
       ].sort()
     );
     expect(warnings.every((d) => d.severity === 'warning')).toBe(true);
-    expect(warnings.find((d) => d.owner && 'id' in d.owner && d.owner.id === en)!.message).toMatch(/“English” is not a language code, so the page uses the site language/);
-    expect(warnings.find((d) => d.owner && 'id' in d.owner && d.owner.id === fr)!.message).toMatch(/the website lists none of their translations/);
+    expect(warnings.find((d) => d.owner && 'id' in d.owner && d.owner.id === en)!.message).toMatch(
+      /“English” is not a language code, so the page uses the site language/
+    );
+    expect(warnings.find((d) => d.owner && 'id' in d.owner && d.owner.id === fr)!.message).toMatch(
+      /the website lists none of their translations/
+    );
     expect(warnings.find((d) => d.owner && 'id' in d.owner && d.owner.id === copy.id)!.message).toMatch(/Publishing the draft/);
     expect(validateState(s).some((d) => d.code === 'LANGUAGE_INVALID' || d.code === 'TRANSLATION_LANGUAGE')).toBe(false);
     // A draft clashing first does not hide that two published versions clash too.
@@ -387,7 +462,9 @@ describe('the editor’s preview of a site in one language (#1335)', () => {
     const preview = generateProject(rtl, { instrument: true }).get('src/routes/+layout.svelte')!;
     expect(preview).toContain('document.documentElement.lang = "en";');
     expect(preview).toContain('document.documentElement.dir = "rtl";');
-    const arabic = generateProject(apply(fresh(), { type: 'site.update', language: 'ar' }), { instrument: true }).get('src/routes/+layout.svelte')!;
+    const arabic = generateProject(apply(fresh(), { type: 'site.update', language: 'ar' }), { instrument: true }).get(
+      'src/routes/+layout.svelte'
+    )!;
     expect(arabic).toContain('document.documentElement.lang = "ar";');
     expect(arabic).toContain('document.documentElement.dir = "rtl";');
     // Not a site in more than one language: nothing follows the page's own.
@@ -419,11 +496,19 @@ describe('page languages in the website', () => {
       if (!path.startsWith(`${NOT_FOUND_DIR}/`)) expect(content).not.toMatch(/\$app\/paths/);
       // Every page and the website are in the site's language, and nothing else says otherwise; the other routes (the
       // not-found page) carry no structured data at all.
-      if (pageFiles.has(path)) expect(languagesOf(content).map(([, language]) => language), path).toEqual(['en', 'en']);
+      if (pageFiles.has(path))
+        expect(
+          languagesOf(content).map(([, language]) => language),
+          path
+        ).toEqual(['en', 'en']);
       else expect(ld(content), path).toEqual([]);
       expect(content.match(/"inLanguage\\":\\"(?!en\\")/g), path).toBeNull();
     }
-    expect(graphNodes(files.get('src/routes/+page.svelte')!)[1]).toMatchObject({ '@type': 'WebSite', url: 'https://example.com/', inLanguage: 'en' });
+    expect(graphNodes(files.get('src/routes/+page.svelte')!)[1]).toMatchObject({
+      '@type': 'WebSite',
+      url: 'https://example.com/',
+      inLanguage: 'en'
+    });
     // A page that names the site's own language changes nothing either.
     const pinned = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'EN' });
     expect([...generateProject(pinned)]).toEqual([...files]);
@@ -441,7 +526,10 @@ describe('page languages in the website', () => {
       // app.html keeps naming the site's language: every page in it needs nothing more.
       expect(files.get('src/app.html')).toBe(generateAppHtml(fresh()));
       const render = await loadHook(files);
-      const html = files.get('src/app.html')!.replace('%sveltekit.head%', '<title>x</title>').replace('%sveltekit.body%', '<p>&lt;html lang="en"&gt;</p>');
+      const html = files
+        .get('src/app.html')!
+        .replace('%sveltekit.head%', '<title>x</title>')
+        .replace('%sveltekit.body%', '<p>&lt;html lang="en"&gt;</p>');
       // French and German run left to right, as the site does: only lang changes.
       expect(render('/fr/a-propos', [html])[0]).toBe(html.replace('<html lang="en" dir="ltr">', '<html lang="fr" dir="ltr">'));
       expect(render('/de/ueber-uns', [html])[0]).toBe(html.replace('<html lang="en" dir="ltr">', '<html lang="de" dir="ltr">'));
@@ -451,8 +539,12 @@ describe('page languages in the website', () => {
       expect(first).toContain('<html lang="fr" dir="ltr">');
       expect(later).toBe('<html lang="en"> as text');
       // A template of the project's own: other attributes, single quotes, no lang at all, or a comment first.
-      expect(render('/fr/a-propos', ["<!doctype html>\n<html class='site' lang='en' data-x>"])[0]).toBe("<!doctype html>\n<html class='site' lang=\"fr\" data-x>");
-      expect(render('/fr/a-propos', ['<!-- mine -->\n<!DOCTYPE html><HTML class="site">'])[0]).toBe('<!-- mine -->\n<!DOCTYPE html><HTML class="site" lang="fr">');
+      expect(render('/fr/a-propos', ["<!doctype html>\n<html class='site' lang='en' data-x>"])[0]).toBe(
+        '<!doctype html>\n<html class=\'site\' lang="fr" data-x>'
+      );
+      expect(render('/fr/a-propos', ['<!-- mine -->\n<!DOCTYPE html><HTML class="site">'])[0]).toBe(
+        '<!-- mine -->\n<!DOCTYPE html><HTML class="site" lang="fr">'
+      );
       expect(render('/fr/a-propos', ['<html xml:lang="en" lang="fr">'])[0]).toBe('<html xml:lang="en" lang="fr">');
       // A page far longer than the part read keeps everything after it as it was.
       const long = '<!doctype html><html lang="en"><body>' + 'x'.repeat(200000) + '<html lang="en"></body></html>';
@@ -475,12 +567,16 @@ describe('page languages in the website', () => {
       // The layout keeps <html lang> in step on client-side navigation, for every page in another language.
       const layout = files.get('src/routes/+layout.svelte')!;
       expect(layoutTable(layout)).toEqual({ '/de/ueber-uns': 'de', '/fr/a-propos': 'fr' });
-      expect(layout).toContain('const language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : "en");');
+      expect(layout).toContain(
+        'const language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : "en");'
+      );
       expect(layout).toContain('document.documentElement.lang = language;');
       expect(layout).toContain('afterNavigate(updateLanguage);');
       // No page runs the other way, and every one runs the site's way.
       expect(layout).toContain('const pageDirections = {};');
-      expect(layout).toContain('document.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : "ltr";');
+      expect(layout).toContain(
+        'document.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : "ltr";'
+      );
       expect(() => compile(layout, { generate: 'server', filename: 'src/routes/+layout.svelte', runes: true })).not.toThrow();
       expect(() => compile(layout, { generate: 'client', filename: 'src/routes/+layout.svelte', runes: true })).not.toThrow();
     }
@@ -504,7 +600,9 @@ describe('page languages in the website', () => {
       expect(render('/he/odot', ["<html DIR='ltr' lang=en>"])[0]).toBe('<html dir="rtl" lang="he">');
       const layout = files.get('src/routes/+layout.svelte')!;
       expect(layout).toContain('const pageDirections = {\n\t\t"/he/odot": "rtl"\n\t};');
-      expect(layout).toContain('document.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : "ltr";');
+      expect(layout).toContain(
+        'document.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : "ltr";'
+      );
       expect(() => compile(layout, { generate: 'client', filename: 'src/routes/+layout.svelte', runes: true })).not.toThrow();
     }
     // An Arabic site runs right to left: its French page is the one that runs the other way.
@@ -545,13 +643,16 @@ describe('page languages in the website', () => {
       expect(files.get(SERVER_HOOK_FILE)).toBe(generateServerHook(instrument));
       expect(files.get(SERVER_HOOK_FILE)!.includes('export function handleError(')).toBe(instrument);
       // It runs the site's, which the library exports by name for a hook of the project's own to run as well.
-      expect(files.get(SERVER_HOOK_FILE)).toContain(`\nexport { ${SITE_HANDLE} as handle } from './lib/siteorigin/runtime/${SITE_HANDLE_FILE}';\n`);
+      expect(files.get(SERVER_HOOK_FILE)).toContain(
+        `\nexport { ${SITE_HANDLE} as handle } from './lib/siteorigin/runtime/${SITE_HANDLE_FILE}';\n`
+      );
       expect(files.get(HANDLE)).toBe(generateSiteHandle(s));
       expect(files.get(HANDLE)).toContain(`\nexport function ${SITE_HANDLE}({ event, resolve }) {\n`);
       expect(files.get(HANDLE)).toContain('const SECTIONS = {};');
       expect(files.get(HANDLE)).toMatch(/const LANGUAGES = \{\n\t"\/de\/ueber-uns": "de",\n\t"\/fr\/a-propos": "fr"\n\};/);
     }
-    const page = '<!doctype html><html lang="en"><head><link href="./_app/a.css" rel="stylesheet"></head><body><a href="./">Home</a></body></html>';
+    const page =
+      '<!doctype html><html lang="en"><head><link href="./_app/a.css" rel="stylesheet"></head><body><a href="./">Home</a></body></html>';
     const rooted = page.replace('href="./_app/a.css"', 'href="/studio/_app/a.css"').replace('href="./"', 'href="/studio/"');
     // While the site is built, the not-found page's addresses start from the root, under the sub-path it is built at,
     // in every chunk; it stays in the site's language.
@@ -603,8 +704,10 @@ describe('page languages in the website', () => {
     expect(own).toContain(`import { ${SITE_HANDLE} } from './lib/siteorigin/runtime/${SITE_HANDLE_FILE}';`);
     writeFileSync(join(dir, 'src', 'hooks.server.mjs'), own);
     const { handle } = (await import(/* @vite-ignore */ pathToFileURL(join(dir, 'src', 'hooks.server.mjs')).href)) as { handle: Handle };
-    const render = async (routeId: string, html: string, base = '') => (await Promise.all((await renderWith(handle)(routeId, [html], base)) as unknown as Promise<string>[]))[0];
-    const page = '<!doctype html><html lang="en"><head><link href="./_app/a.css" rel="stylesheet"></head><body><a href="./">Home</a></body></html>';
+    const render = async (routeId: string, html: string, base = '') =>
+      (await Promise.all((await renderWith(handle)(routeId, [html], base)) as unknown as Promise<string>[]))[0];
+    const page =
+      '<!doctype html><html lang="en"><head><link href="./_app/a.css" rel="stylesheet"></head><body><a href="./">Home</a></body></html>';
     const mine = page.replace('<body>', '<body data-mine><a href="./contact/">Contact</a>');
     // The not-found page's addresses start from the root under the sub-path, the project's own link among them.
     expect(await render(NOT_FOUND_ROUTE, page, '/studio')).toBe(mine.replaceAll('href="./', 'href="/studio/'));
@@ -622,7 +725,9 @@ describe('page languages in the website', () => {
     try {
       expect(readFileSync(join(dir, SERVER_HOOK_FILE), 'utf8')).toBe(theirs);
       const about = byTitle(session.state, 'About').id;
-      expect((await session.apply({ operations: [{ type: 'page.update', pageId: about, language: 'fr' }] }, { label: 'French' })).ok).toBe(true);
+      expect((await session.apply({ operations: [{ type: 'page.update', pageId: about, language: 'fr' }] }, { label: 'French' })).ok).toBe(
+        true
+      );
       // Theirs is kept, in the project and in what the preview runs; nothing blocks editing.
       expect(readFileSync(join(dir, SERVER_HOOK_FILE), 'utf8')).toBe(theirs);
       expect(existsSync(join(dir, '.siteorigin', 'cache', 'dev', SERVER_HOOK_FILE))).toBe(false);
@@ -664,7 +769,12 @@ describe('page languages in the website', () => {
     s = apply(s, { type: 'page.update', pageId: contact, route: '/kontakt/' });
     expect(made(s)).toEqual(expect.arrayContaining([`page:${en}#clean`, 'site-handle']));
     // Back in one language: the hook is the not-found page's alone again and every file is as a full run makes it.
-    s = apply(s, { type: 'page.update', pageId: contact, linkTranslationTo: null }, { type: 'page.update', pageId: contact, language: '' }, { type: 'page.update', pageId: en, language: '' });
+    s = apply(
+      s,
+      { type: 'page.update', pageId: contact, linkTranslationTo: null },
+      { type: 'page.update', pageId: contact, language: '' },
+      { type: 'page.update', pageId: en, language: '' }
+    );
     expect(made(s)).toEqual(expect.arrayContaining(['site-handle']));
     expect(generateProject(s, {}, cache).get(HANDLE)).toBe(generateSiteHandle(s));
     expect(generateProject(s, {}, cache).get(HANDLE)).not.toContain('LANGUAGES');
@@ -675,7 +785,10 @@ describe('page languages in the website', () => {
     const reordered = apply(s, { type: 'page.reorder', pageIds: [...s.site.pageOrder].reverse() });
     expect(s.site.pageOrder.indexOf(fr)).toBeLessThan(s.site.pageOrder.indexOf(de));
     expect(generateProject(reordered).get(HANDLE)).toBe(generateProject(s).get(HANDLE));
-    expect(layoutTable(generateProject(reordered).get('src/routes/+layout.svelte')!)).toEqual({ '/de/ueber-uns': 'de', '/fr/a-propos': 'fr' });
+    expect(layoutTable(generateProject(reordered).get('src/routes/+layout.svelte')!)).toEqual({
+      '/de/ueber-uns': 'de',
+      '/fr/a-propos': 'fr'
+    });
     expect(generateProject(reordered).get('src/routes/+layout.svelte')).toBe(generateProject(s).get('src/routes/+layout.svelte'));
   });
 
@@ -699,14 +812,21 @@ describe('page languages in the website', () => {
     // A version hidden from search engines that clashes on language with another is named by neither list, and the
     // versions both list are the rest, x-default still among them.
     const extra = create(published, 'Extra');
-    const hand = structuredClone(apply(extra.s, { type: 'page.update', pageId: extra.id, route: '/fr/extra/', language: 'fr', noindex: true }));
+    const hand = structuredClone(
+      apply(extra.s, { type: 'page.update', pageId: extra.id, route: '/fr/extra/', language: 'fr', noindex: true })
+    );
     hand.pages[extra.id].translationGroup = hand.pages[en].translationGroup;
     check(hand, [en, fr, de]);
     // A version listed twice in a hand-edited page order is still one version: both lists keep the set.
     const twice = structuredClone(published);
     twice.site.pageOrder.push(fr);
     check(twice, [en, fr, de]);
-    expect(alternatesIn(generateProject(hand).get(pageFile(hand.pages[fr]))!).map(([language]) => language)).toEqual(['en', 'fr', 'de', 'x-default']);
+    expect(alternatesIn(generateProject(hand).get(pageFile(hand.pages[fr]))!).map(([language]) => language)).toEqual([
+      'en',
+      'fr',
+      'de',
+      'x-default'
+    ]);
   });
 
   it('lists every version, itself included, on each version, only at full addresses', () => {
@@ -717,7 +837,9 @@ describe('page languages in the website', () => {
       for (const id of [en, fr, de]) {
         expect(files.get(pageFile(s.pages[id]))).not.toContain('hreflang');
         expect(files.get(pageFile(s.pages[id]))).not.toContain('$app/paths');
-        expect(() => compile(files.get(pageFile(s.pages[id]))!, { generate: 'server', filename: pageFile(s.pages[id]), runes: true })).not.toThrow();
+        expect(() =>
+          compile(files.get(pageFile(s.pages[id]))!, { generate: 'server', filename: pageFile(s.pages[id]), runes: true })
+        ).not.toThrow();
       }
     expect(pageAlternates(s, s.pages[fr]).map((a) => a.language)).toEqual(['en', 'fr', 'de', 'x-default']);
     // With a public address (under a sub-path here), the addresses are complete.
@@ -732,18 +854,29 @@ describe('page languages in the website', () => {
     for (const id of [en, fr, de]) {
       expect(alternatesIn(pub.get(pageFile(s.pages[id]))!)).toEqual(full);
       expect(pub.get(pageFile(s.pages[id]))).not.toContain('$app/paths');
-      expect(() => compile(pub.get(pageFile(s.pages[id]))!, { generate: 'server', filename: pageFile(s.pages[id]), runes: true })).not.toThrow();
+      expect(() =>
+        compile(pub.get(pageFile(s.pages[id]))!, { generate: 'server', filename: pageFile(s.pages[id]), runes: true })
+      ).not.toThrow();
     }
     // Pages without translations list none.
     expect(pub.get(pageFile(byTitle(s, 'Contact')))).not.toContain('hreflang');
     // Each page also says which language it is in, for search engines; the website stays in the site's own.
-    for (const [id, language] of [[en, 'en'], [fr, 'fr'], [de, 'de']])
+    for (const [id, language] of [
+      [en, 'en'],
+      [fr, 'fr'],
+      [de, 'de']
+    ])
       expect(languagesOf(pub.get(pageFile(s.pages[id]))!)).toEqual([
         ['WebSite', 'en'],
         ['WebPage', language]
       ]);
     expect(ld(pub.get(pageFile(s.pages[fr]))!)[0]['@context']).toBe('https://schema.org');
-    expect(graphNodes(pub.get(pageFile(s.pages[fr]))!)[2]).toMatchObject({ '@id': 'https://example.com/studio/fr/a-propos/#webpage', name: 'À propos du studio', url: 'https://example.com/studio/fr/a-propos/', isPartOf: { '@id': 'https://example.com/studio/#website' } });
+    expect(graphNodes(pub.get(pageFile(s.pages[fr]))!)[2]).toMatchObject({
+      '@id': 'https://example.com/studio/fr/a-propos/#webpage',
+      name: 'À propos du studio',
+      url: 'https://example.com/studio/fr/a-propos/',
+      isPartOf: { '@id': 'https://example.com/studio/#website' }
+    });
     expect(languagesOf(pub.get(pageFile(s.pages[s.site.homePageId]))!)).toEqual([
       ['WebSite', 'en'],
       ['WebPage', 'en']
@@ -777,7 +910,8 @@ describe('page languages in the website', () => {
   it('lists the versions at full addresses once a public address is set, with no relinking', () => {
     const { s, en, fr } = bilingual();
     const cache = new GenerationCache();
-    for (const opts of [{}, { instrument: true }]) expect(generateProject(s, opts, cache).get(pageFile(s.pages[fr]))).not.toContain('hreflang');
+    for (const opts of [{}, { instrument: true }])
+      expect(generateProject(s, opts, cache).get(pageFile(s.pages[fr]))).not.toContain('hreflang');
     const published = apply(s, { type: 'site.update', baseUrl: 'https://example.com/' });
     expect(published.pages[fr].translationGroup).toBe(s.pages[fr].translationGroup);
     for (const opts of [{}, { instrument: true }]) {
@@ -792,7 +926,8 @@ describe('page languages in the website', () => {
     }
     // Cleared again, the cached pages drop them.
     const cleared = apply(published, { type: 'site.update', baseUrl: '' });
-    for (const opts of [{}, { instrument: true }]) for (const id of [en, fr]) expect(generateProject(cleared, opts, cache).get(pageFile(cleared.pages[id]))).not.toContain('hreflang');
+    for (const opts of [{}, { instrument: true }])
+      for (const id of [en, fr]) expect(generateProject(cleared, opts, cache).get(pageFile(cleared.pages[id]))).not.toContain('hreflang');
   });
 
   it('follows a version to its new address and to the Home page', () => {
@@ -857,15 +992,26 @@ describe('page languages in the website', () => {
     expect(declaredLanguage('<html xml:lang="fr">')).toBeNull();
     expect(pageLanguageWarning(s, s.pages[fr], '<!doctype html><html lang="FR" dir="ltr">')).toBeNull();
     // Both say a server hook of the project's own needs to run the site's.
-    for (const html of ['<html lang="en" dir="ltr">', '<html lang="fr" dir="rtl">']) expect(pageLanguageWarning(s, s.pages[fr], html)).toMatch(/: the project’s own src\/app\.html or server hook may be setting it\. A server hook of the project’s own needs to run siteoriginHandle \(see README\.md\)\.$/);
-    expect(pageLanguageWarning(s, s.pages[fr], '<!doctype html><html lang="en">')).toMatch(/“À propos” \(\/fr\/a-propos\/\) was built as “en”, not “fr”/);
+    for (const html of ['<html lang="en" dir="ltr">', '<html lang="fr" dir="rtl">'])
+      expect(pageLanguageWarning(s, s.pages[fr], html)).toMatch(
+        /: the project’s own src\/app\.html or server hook may be setting it\. A server hook of the project’s own needs to run siteoriginHandle \(see README\.md\)\.$/
+      );
+    expect(pageLanguageWarning(s, s.pages[fr], '<!doctype html><html lang="en">')).toMatch(
+      /“À propos” \(\/fr\/a-propos\/\) was built as “en”, not “fr”/
+    );
     expect(pageLanguageWarning(s, s.pages[fr], '<!doctype html><html>')).toMatch(/built without a language, not “fr”/);
     // A page in the site language is checked too.
-    expect(pageLanguageWarning(s, byTitle(s, 'About'), '<!doctype html><html lang="fr">')).toMatch(/“About” \(\/about\/\) was built as “fr”, not “en”/);
+    expect(pageLanguageWarning(s, byTitle(s, 'About'), '<!doctype html><html lang="fr">')).toMatch(
+      /“About” \(\/about\/\) was built as “fr”, not “en”/
+    );
     expect(pageLanguageWarning(s, byTitle(s, 'About'), '<!doctype html><html lang="en" dir="ltr">')).toBeNull();
     // The way it runs as well: a page in its language but without dir runs left to right whatever its language.
-    expect(pageLanguageWarning(s, s.pages[fr], '<!doctype html><html lang="fr">')).toMatch(/“À propos” \(\/fr\/a-propos\/\) was built without a direction, not left to right/);
-    expect(pageLanguageWarning(s, s.pages[fr], '<!doctype html><html lang="fr" dir="rtl">')).toMatch(/was built to run right to left, not left to right/);
+    expect(pageLanguageWarning(s, s.pages[fr], '<!doctype html><html lang="fr">')).toMatch(
+      /“À propos” \(\/fr\/a-propos\/\) was built without a direction, not left to right/
+    );
+    expect(pageLanguageWarning(s, s.pages[fr], '<!doctype html><html lang="fr" dir="rtl">')).toMatch(
+      /was built to run right to left, not left to right/
+    );
     // A document without the tag, after many comments, is turned down at once rather than retried every way.
     const comments = '<!-- a -->'.repeat(2000) + '<body>';
     const started = performance.now();
@@ -908,11 +1054,14 @@ describe('page languages in the website', () => {
     const session = await ProjectSession.create(dir, fresh());
     try {
       const about = byTitle(session.state, 'About').id;
-      expect((await session.apply({ operations: [{ type: 'page.update', pageId: about, language: 'fr' }] }, { label: 'French' })).ok).toBe(true);
+      expect((await session.apply({ operations: [{ type: 'page.update', pageId: about, language: 'fr' }] }, { label: 'French' })).ok).toBe(
+        true
+      );
       // Theirs is kept; ours is not written, in the project or the preview's copies; nothing blocks editing. The site's
       // is, in both, for theirs to run.
       expect(readFileSync(join(dir, 'src', 'hooks.server.ts'), 'utf8')).toBe(theirs);
-      for (const root of [dir, join(dir, '.siteorigin', 'cache', 'dev')]) expect(readFileSync(join(root, HANDLE), 'utf8')).toContain('"/about": "fr"');
+      for (const root of [dir, join(dir, '.siteorigin', 'cache', 'dev')])
+        expect(readFileSync(join(root, HANDLE), 'utf8')).toContain('"/about": "fr"');
       expect(existsSync(join(dir, SERVER_HOOK_FILE))).toBe(false);
       expect(existsSync(join(dir, '.siteorigin', 'cache', 'dev', SERVER_HOOK_FILE))).toBe(false);
       expect(session.conflicts).toEqual([]);
@@ -924,7 +1073,8 @@ describe('page languages in the website', () => {
       writeFileSync(join(dir, 'src', 'hooks.server.ts'), theirs);
       await session.apply({ operations: [{ type: 'page.update', pageId: about, language: 'nl' }] }, { label: 'Dutch' });
       expect(existsSync(join(dir, SERVER_HOOK_FILE))).toBe(false);
-      for (const root of [dir, join(dir, '.siteorigin', 'cache', 'dev')]) expect(readFileSync(join(root, HANDLE), 'utf8')).toContain('"/about": "nl"');
+      for (const root of [dir, join(dir, '.siteorigin', 'cache', 'dev')])
+        expect(readFileSync(join(root, HANDLE), 'utf8')).toContain('"/about": "nl"');
       expect(session.conflicts).toEqual([]);
     } finally {
       await session.close();

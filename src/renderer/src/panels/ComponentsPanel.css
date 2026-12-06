@@ -4,158 +4,682 @@
      (.insert-lib-pic), the name (up to two lines, at the row's whole width whatever else shows), and under it at most
      one badge and the reach line. A copy sits one step in under its original. Rows, not cards (tokens.css): no edge and
      no lift, a --hover fill under the pointer. */
-  .components-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; container-type: inline-size; }
+  .components-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    container-type: inline-size;
+  }
   /* Search and Show stay put above the scrolling list (as in Assets), with a divider the rows scroll under. */
-  .cmp-tools { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 0 10px 8px; border-bottom: 1px solid var(--border); }
-  .cmp-tools .search { margin: 0; }
-  .components-panel .panel-head .cmp-new { flex: none; }
+  .cmp-tools {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 10px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .cmp-tools .search {
+    margin: 0;
+  }
+  .components-panel .panel-head .cmp-new {
+    flex: none;
+  }
   /* The theme's updates, under Show while there are any: a quiet accent row, the one way to review them. */
-  .cmp-updates { display: flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-text); font: inherit; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
-  .cmp-updates svg { width: 14px; height: 14px; flex: none; }
-  .cmp-updates span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cmp-updates-go { flex: none; font-weight: 600; }
-  .cmp-updates:hover { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+  .cmp-updates {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cmp-updates svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .cmp-updates span:first-of-type {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cmp-updates-go {
+    flex: none;
+    font-weight: 600;
+  }
+  .cmp-updates:hover {
+    background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  }
   /* Show, a labelled menu the width of the row (Assets' Sort row): one line at any width the rail allows. A filter in
      force reads in full ink and semibold with the raised lift, All quieter, like an unset field; never the accent. */
-  .cmp-show { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; }
-  .cmp-show label { padding-left: 2px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--text-2); }
-  .cmp-show .select:not(.active) { color: var(--text-2); }
-  .cmp-show .select.active { font-weight: 600; box-shadow: var(--shadow-sm); }
-  .cmp-show option { color: var(--text); font-weight: 400; }
+  .cmp-show {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .cmp-show label {
+    padding-left: 2px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .cmp-show .select:not(.active) {
+    color: var(--text-2);
+  }
+  .cmp-show .select.active {
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+  }
+  .cmp-show option {
+    color: var(--text);
+    font-weight: 400;
+  }
   /* Room at the top for a group's heading, which stays there (two lines at most), and its fade: a row scrolled to by
      the keyboard lands under them, never behind them (WCAG 2.4.11). */
-  .cmp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 16px; scroll-padding-top: 64px; }
-  .cmp-group + .cmp-group { margin-top: 6px; }
+  .cmp-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 10px 16px;
+    scroll-padding-top: 64px;
+  }
+  .cmp-group + .cmp-group {
+    margin-top: 6px;
+  }
   /* A group's heading stays at the top of the list while its rows scroll under it, on the panel's own ground, with how
      many it shows; its text lines up with the rows' pictures. */
-  .cmp-group-head { position: sticky; top: 0; z-index: 2; margin: 0 -10px; container-type: scroll-state; }
-  .cmp-group-bar { position: relative; display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px 0 16px; background: var(--panel); }
+  .cmp-group-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin: 0 -10px;
+    container-type: scroll-state;
+  }
+  .cmp-group-bar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 10px 0 16px;
+    background: var(--panel);
+  }
   /* Stuck over scrolled rows, a heading draws a hairline and lets the row passing under it fade out, so no sliver of a
      half-hidden row reads as broken text beneath it (the command menu's headings do the same). */
-  .cmp-group-bar::after { content: ''; position: absolute; inset: 100% 0 auto; height: 14px; background: linear-gradient(var(--panel) 50%, transparent); opacity: 0; pointer-events: none; }
+  .cmp-group-bar::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 14px;
+    background: linear-gradient(var(--panel) 50%, transparent);
+    opacity: 0;
+    pointer-events: none;
+  }
   @container scroll-state(stuck: top) {
-    .cmp-group-bar:last-child, .cmp-source { box-shadow: 0 1px 0 var(--border); }
-    .cmp-group-bar:last-child::after, .cmp-source::after { opacity: 1; }
+    .cmp-group-bar:last-child,
+    .cmp-source {
+      box-shadow: 0 1px 0 var(--border);
+    }
+    .cmp-group-bar:last-child::after,
+    .cmp-source::after {
+      opacity: 1;
+    }
   }
   /* The theme group's source, pinned with its heading: the theme it offers (a way to the rest of its catalogue) and
      Manage themes, so the catalogue stays named while it scrolls under. */
-  .cmp-source { position: relative; display: flex; align-items: center; min-height: 26px; padding: 0 10px 2px 16px; background: var(--panel); font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .cmp-source::after { content: ''; position: absolute; inset: 100% 0 auto; height: 14px; background: linear-gradient(var(--panel) 50%, transparent); opacity: 0; pointer-events: none; }
-  .cmp-group-bar:has(+ .cmp-source) { min-height: 30px; }
-  .cmp-group-bar:has(+ .cmp-source) h4 { padding-bottom: 0; }
-  .cmp-source-name { flex: 0 1 auto; min-width: 0; margin-right: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cmp-source strong { font-weight: 600; color: var(--text-2); }
-  .cmp-source-jump { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-  .cmp-source-jump svg { width: 12px; height: 12px; flex: none; color: var(--text-3); }
-  .cmp-source-jump strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cmp-source-jump:hover { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
-  .cmp-source .cmp-source-act { flex: none; height: 24px; margin-left: auto; padding: 0 6px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .cmp-source {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 26px;
+    padding: 0 10px 2px 16px;
+    background: var(--panel);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .cmp-source::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 14px;
+    background: linear-gradient(var(--panel) 50%, transparent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .cmp-group-bar:has(+ .cmp-source) {
+    min-height: 30px;
+  }
+  .cmp-group-bar:has(+ .cmp-source) h4 {
+    padding-bottom: 0;
+  }
+  .cmp-source-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-right: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cmp-source strong {
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .cmp-source-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .cmp-source-jump svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .cmp-source-jump strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cmp-source-jump:hover {
+    color: var(--text-2);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  }
+  .cmp-source .cmp-source-act {
+    flex: none;
+    height: 24px;
+    margin-left: auto;
+    padding: 0 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
   /* The theme group's parts: On this site, then More from the theme, its categories each closed until opened. */
-  .cmp-section + .cmp-section { margin-top: 2px; }
-  .cmp-section-head { display: flex; align-items: baseline; gap: 6px; margin: 6px 6px 2px; font-size: 11px; font-weight: 600; line-height: 16px; color: var(--text-3); }
-  .cmp-section-head .cmp-count { margin-left: auto; }
-  .cmp-more-head { margin-top: 12px; }
-  .cmp-section[data-open] + .cmp-section { margin-top: 6px; }
-  .cmp-section-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); font-size: 12px; font-weight: 500; text-align: left; }
-  .cmp-section-toggle:hover { background: var(--hover); color: var(--text); }
-  .cmp-section-toggle:focus-visible, .cmp-place:focus-visible, .cmp-source-jump:focus-visible { outline-offset: -2px; }
-  .cmp-section-toggle svg { flex: none; width: 14px; height: 14px; color: var(--text-3); transition: transform 120ms; }
-  .cmp-section-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
-  .cmp-section-toggle .cmp-count { margin-left: auto; }
-  @media (prefers-reduced-motion: reduce) { .cmp-section-toggle svg { transition: none; } }
+  .cmp-section + .cmp-section {
+    margin-top: 2px;
+  }
+  .cmp-section-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 6px 6px 2px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .cmp-section-head .cmp-count {
+    margin-left: auto;
+  }
+  .cmp-more-head {
+    margin-top: 12px;
+  }
+  .cmp-section[data-open] + .cmp-section {
+    margin-top: 6px;
+  }
+  .cmp-section-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 28px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+  }
+  .cmp-section-toggle:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .cmp-section-toggle:focus-visible,
+  .cmp-place:focus-visible,
+  .cmp-source-jump:focus-visible {
+    outline-offset: -2px;
+  }
+  .cmp-section-toggle svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+    transition: transform 120ms;
+  }
+  .cmp-section-toggle[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+  .cmp-section-toggle .cmp-count {
+    margin-left: auto;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cmp-section-toggle svg {
+      transition: none;
+    }
+  }
   /* The group's name never breaks; when the count has no room beside it (narrowed, at the rail's narrower widths) it
      goes under it whole. */
-  .cmp-group-head h4 { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin: 0; padding: 6px 0; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--text-2); }
-  .cmp-group-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cmp-count { font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .cmp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .cmp-line { position: relative; }
-  .cmp-row[data-depth='1'] { padding-left: 18px; }
-  .cmp-branch { position: absolute; left: -15px; top: 11px; width: 13px; height: 13px; color: var(--text-3); pointer-events: none; }
-  .cmp-card { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 47px; padding: 5px 6px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text); text-align: left; }
-  .cmp-line:hover .cmp-card { background: var(--hover); }
-  .cmp-card[aria-pressed='true'], .cmp-line:hover .cmp-card[aria-pressed='true'] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  .cmp-group-head h4 {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
+    margin: 0;
+    padding: 6px 0;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .cmp-group-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cmp-count {
+    font-weight: 500;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .cmp-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .cmp-line {
+    position: relative;
+  }
+  .cmp-row[data-depth='1'] {
+    padding-left: 18px;
+  }
+  .cmp-branch {
+    position: absolute;
+    left: -15px;
+    top: 11px;
+    width: 13px;
+    height: 13px;
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .cmp-card {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-width: 0;
+    min-height: 47px;
+    padding: 5px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+  }
+  .cmp-line:hover .cmp-card {
+    background: var(--hover);
+  }
+  .cmp-card[aria-pressed='true'],
+  .cmp-line:hover .cmp-card[aria-pressed='true'] {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
   /* The list scrolls, so it clips: focus is drawn 2px in (tokens.css), and on the selected row it stands in for the row's own ring. */
-  .cmp-card:focus-visible { outline-offset: -2px; }
-  .cmp-card[aria-pressed='true']:focus-visible { box-shadow: none; }
-  .cmp-txt { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 1px; }
+  .cmp-card:focus-visible {
+    outline-offset: -2px;
+  }
+  .cmp-card[aria-pressed='true']:focus-visible {
+    box-shadow: none;
+  }
+  .cmp-txt {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    gap: 1px;
+  }
   /* The name reads whole: two lines at most, at the row's whole width, which the actions never take. */
-  .cmp-txt strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; font-weight: 500; line-height: 18px; }
+  .cmp-txt strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+  }
   /* What the card has open and its one badge, on a line of their own; then the reach line, last, whole at rest. */
-  .cmp-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; margin: 1px 0; }
-  .cmp-badge { display: inline-block; flex: 0 1 auto; max-width: 100%; height: 18px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; line-height: 18px; }
+  .cmp-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    min-width: 0;
+    margin: 1px 0;
+  }
+  .cmp-badge {
+    display: inline-block;
+    flex: 0 1 auto;
+    max-width: 100%;
+    height: 18px;
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 18px;
+  }
   /* On a chosen row the amber badge keeps its own ground, not the selection's tint under its wash (4.5:1). */
-  .cmp-card[aria-pressed='true'] .cmp-badge.amber { background: linear-gradient(var(--amber-soft), var(--amber-soft)) var(--raised); }
+  .cmp-card[aria-pressed='true'] .cmp-badge.amber {
+    background: linear-gradient(var(--amber-soft), var(--amber-soft)) var(--raised);
+  }
   /* A line as tall as the actions it ends on, less what the row's padding gives them, so they never reach the line above. */
-  .cmp-reach { min-width: 0; font-size: 12px; line-height: 20px; margin-bottom: -2px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmp-reach {
+    min-width: 0;
+    font-size: 12px;
+    line-height: 20px;
+    margin-bottom: -2px;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* Placed somewhere: a step stronger than the many that are not, so the ones on the site stand out of a long list. */
-  .cmp-reach[data-used] { color: var(--text-2); }
-  .cmp-open { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--text-2); white-space: nowrap; }
-  .cmp-open svg { width: 12px; height: 12px; }
-  .cmp-edited { font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+  .cmp-reach[data-used] {
+    color: var(--text-2);
+  }
+  .cmp-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .cmp-open svg {
+    width: 12px;
+    height: 12px;
+  }
+  .cmp-edited {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   /* The theme it came from, on a site that mixes themes (#3802): said under the name, as quietly as the edited note. */
-  .cmp-theme { font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+  .cmp-theme {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
   /* Edit with AI (#3471), Copy and the card's menu (#3473), at the end of the reach line: shown under the pointer, while
      one of them has the keyboard or its menu is open, in room the reach line gives up for them while they show, so they
      never sit over the card's words and the row never changes height. A card chosen or focused keeps its words whole. */
-  .cmp-acts { position: absolute; right: 6px; bottom: 1px; display: flex; gap: 2px; opacity: 0; pointer-events: none; }
-  .cmp-line:hover .cmp-acts, .cmp-acts:focus-within, .cmp-acts:has([aria-expanded='true']) { opacity: 1; pointer-events: auto; }
-  .cmp-line:is(:hover, :has(.cmp-acts:focus-within), :has([aria-expanded='true'])) .cmp-reach { padding-right: var(--cmp-acts, 0px); }
+  .cmp-acts {
+    position: absolute;
+    right: 6px;
+    bottom: 1px;
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .cmp-line:hover .cmp-acts,
+  .cmp-acts:focus-within,
+  .cmp-acts:has([aria-expanded='true']) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .cmp-line:is(:hover, :has(.cmp-acts:focus-within), :has([aria-expanded='true'])) .cmp-reach {
+    padding-right: var(--cmp-acts, 0px);
+  }
   /* A trigger whose menu is up is drawn pressed in (primitives.css): its sunken wash is laid on the panel rather than
      the chosen row's tint, so its ring keeps 3:1 against its face. */
-  .cmp-acts :is(.btn, .icon-btn)[aria-haspopup='menu'][aria-expanded='true']:not(:disabled, [aria-disabled='true']) { background: linear-gradient(var(--active), var(--active)) var(--panel); }
-  :where(:root[data-appearance='dark']) .cmp-acts :is(.btn, .icon-btn)[aria-haspopup='menu'][aria-expanded='true']:not(:disabled, [aria-disabled='true']) { background: var(--bg); }
+  .cmp-acts :is(.btn, .icon-btn)[aria-haspopup='menu'][aria-expanded='true']:not(:disabled, [aria-disabled='true']) {
+    background: linear-gradient(var(--active), var(--active)) var(--panel);
+  }
+  :where(:root[data-appearance='dark'])
+    .cmp-acts
+    :is(.btn, .icon-btn)[aria-haspopup='menu'][aria-expanded='true']:not(:disabled, [aria-disabled='true']) {
+    background: var(--bg);
+  }
   /* An unavailable action on a hovered or chosen row stands on that row's fill, so it takes the tinted ink. */
-  .cmp-line:hover .cmp-acts [aria-disabled='true'], .cmp-row[data-selected] .cmp-acts [aria-disabled='true'] { color: var(--disabled-ink-tinted); }
+  .cmp-line:hover .cmp-acts [aria-disabled='true'],
+  .cmp-row[data-selected] .cmp-acts [aria-disabled='true'] {
+    color: var(--disabled-ink-tinted);
+  }
   /* With no pointer to hover, the actions are always there, and so is their room. */
   @media (hover: none) {
-    .cmp-acts { opacity: 1; pointer-events: auto; }
-    .cmp-reach { padding-right: var(--cmp-acts, 0px); }
+    .cmp-acts {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .cmp-reach {
+      padding-right: var(--cmp-acts, 0px);
+    }
   }
-  .cmp-note { margin: 2px 6px 6px; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .cmp-empty { margin: 4px 6px 10px; font-size: 12px; line-height: 16px; color: var(--text-2); }
-  .cmp-empty p { margin: 0 0 8px; }
-  .cmp-empty-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .cmp-empty-actions .btn svg { width: 13px; height: 13px; }
+  .cmp-note {
+    margin: 2px 6px 6px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .cmp-empty {
+    margin: 4px 6px 10px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .cmp-empty p {
+    margin: 0 0 8px;
+  }
+  .cmp-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .cmp-empty-actions .btn svg {
+    width: 13px;
+    height: 13px;
+  }
   /* Start blank and Build with AI, side by side as two equal doors while they fit. */
-  .cmp-empty-pair .btn { flex: 1 1 0; min-width: max-content; padding: 0 7px; }
-  .cmp-empty .cmp-empty-note { margin: 8px 0 0; }
-  .cmp-empty[data-empty='search'] { margin-top: 10px; }
+  .cmp-empty-pair .btn {
+    flex: 1 1 0;
+    min-width: max-content;
+    padding: 0 7px;
+  }
+  .cmp-empty .cmp-empty-note {
+    margin: 8px 0 0;
+  }
+  .cmp-empty[data-empty='search'] {
+    margin-top: 10px;
+  }
   /* The selected card's places (#3472), under it at the card's text: each a small link-like button to a placement. */
-  .cmp-places { margin: 2px 0 6px 57px; }
-  .cmp-place-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
-  .cmp-place-list > li { max-width: 100%; }
-  .cmp-place { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 24px; padding: 2px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text); font-size: 12px; font-weight: 500; text-align: left; }
-  .cmp-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cmp-place svg { flex: none; width: 12px; height: 12px; }
-  .cmp-place:hover { background: var(--accent-soft); }
-  .cmp-place[aria-disabled='true'] { color: var(--text-3); }
-  .cmp-place[aria-disabled='true']:hover { background: var(--hover); }
+  .cmp-places {
+    margin: 2px 0 6px 57px;
+  }
+  .cmp-place-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+  .cmp-place-list > li {
+    max-width: 100%;
+  }
+  .cmp-place {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    min-height: 24px;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+  }
+  .cmp-place span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cmp-place svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+  }
+  .cmp-place:hover {
+    background: var(--accent-soft);
+  }
+  .cmp-place[aria-disabled='true'] {
+    color: var(--text-3);
+  }
+  .cmp-place[aria-disabled='true']:hover {
+    background: var(--hover);
+  }
   /* The list's keys, at the tab's foot while the keyboard is in the list: said once, not on every card. */
-  .cmp-keys { flex: none; display: none; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 7px 12px 7px 16px; border-top: 1px solid var(--border); font-size: 12px; line-height: 18px; color: var(--text-3); }
-  .components-panel:has(.cmp-body :focus-visible) .cmp-keys:not(.cmp-keys-cat) { display: flex; }
+  .cmp-keys {
+    flex: none;
+    display: none;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0;
+    padding: 7px 12px 7px 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-3);
+  }
+  .components-panel:has(.cmp-body :focus-visible) .cmp-keys:not(.cmp-keys-cat) {
+    display: flex;
+  }
   /* A category's row has keys of its own, said in place of the cards'. */
-  .components-panel:has(.cmp-section-toggle:focus-visible) .cmp-keys:not(.cmp-keys-cat) { display: none; }
-  .components-panel:has(.cmp-section-toggle:focus-visible) .cmp-keys-cat { display: flex; }
-  .cmp-keys > span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
-  .cmp-keys .kbd { color: var(--text-2); }
+  .components-panel:has(.cmp-section-toggle:focus-visible) .cmp-keys:not(.cmp-keys-cat) {
+    display: none;
+  }
+  .components-panel:has(.cmp-section-toggle:focus-visible) .cmp-keys-cat {
+    display: flex;
+  }
+  .cmp-keys > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
+  .cmp-keys .kbd {
+    color: var(--text-2);
+  }
   /* What the app's clipboard holds (#3473), at the tab's foot while it does: the name in full, and how to paste it. */
-  .cmp-copied { flex: none; display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 12px 10px 16px; border-top: 1px solid var(--border); font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .cmp-copied svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--text-2); }
-  .cmp-copied-text { display: flex; flex-direction: column; min-width: 0; }
-  .cmp-copied-name { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
-  .cmp-copied-which { color: var(--text-2); font-weight: 400; }
-  .cmp-copied-hint { white-space: nowrap; }
+  .cmp-copied {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 8px 12px 10px 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .cmp-copied svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    color: var(--text-2);
+  }
+  .cmp-copied-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .cmp-copied-name {
+    color: var(--text);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .cmp-copied-which {
+    color: var(--text-2);
+    font-weight: 400;
+  }
+  .cmp-copied-hint {
+    white-space: nowrap;
+  }
   /* At the rail's narrowest the pictures go, as Insert's do, and the words have the row. */
   @container (max-width: 229px) {
-    .cmp-card { gap: 7px; padding: 5px 6px; min-height: 0; }
-    .components-panel .cmp-card .insert-lib-pic { display: none; }
-    .cmp-row[data-depth='1'] { padding-left: 16px; }
-    .cmp-branch { left: -14px; top: 8px; }
-    .cmp-places { margin-left: 6px; }
-    .cmp-acts { right: 5px; }
+    .cmp-card {
+      gap: 7px;
+      padding: 5px 6px;
+      min-height: 0;
+    }
+    .components-panel .cmp-card .insert-lib-pic {
+      display: none;
+    }
+    .cmp-row[data-depth='1'] {
+      padding-left: 16px;
+    }
+    .cmp-branch {
+      left: -14px;
+      top: 8px;
+    }
+    .cmp-places {
+      margin-left: 6px;
+    }
+    .cmp-acts {
+      right: 5px;
+    }
     /* The copied note gives its glyph's width to its words. */
-    .cmp-copied { padding-left: 12px; }
-    .cmp-copied svg { display: none; }
+    .cmp-copied {
+      padding-left: 12px;
+    }
+    .cmp-copied svg {
+      display: none;
+    }
   }
 }

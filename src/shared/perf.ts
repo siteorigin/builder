@@ -102,10 +102,18 @@ function countersOf(raw: unknown): Record<string, number> | undefined | null {
 export function readSent(raw: unknown): PerfSent | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  if ((r.kind !== 'mark' && r.kind !== 'span') || !perfName(r.name) || typeof r.t !== 'number' || !Number.isFinite(r.t) || r.t <= 0) return null;
+  if ((r.kind !== 'mark' && r.kind !== 'span') || !perfName(r.name) || typeof r.t !== 'number' || !Number.isFinite(r.t) || r.t <= 0)
+    return null;
   if (r.kind === 'span' ? typeof r.ms !== 'number' || !Number.isFinite(r.ms) || r.ms < 0 : r.ms !== undefined) return null;
   const attrs = attrsOf(r.attrs);
   const c = countersOf(r.c);
   if (attrs === null || c === null) return null;
-  return { kind: r.kind, name: r.name, t: r.t, ...(r.kind === 'span' ? { ms: r.ms as number } : {}), ...(attrs ? { attrs } : {}), ...(c ? { c } : {}) };
+  return {
+    kind: r.kind,
+    name: r.name,
+    t: r.t,
+    ...(r.kind === 'span' ? { ms: r.ms as number } : {}),
+    ...(attrs ? { attrs } : {}),
+    ...(c ? { c } : {})
+  };
 }

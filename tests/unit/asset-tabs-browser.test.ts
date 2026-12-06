@@ -20,7 +20,9 @@ const src = (path: string) => JSON.stringify(resolve('src', path));
 const IMAGES = 4;
 let WIDTH = 260;
 /** The editor's styles and the panel's, which size the tiles: a picture loads only once its box has a size. */
-const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/AssetsPanel.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/AssetsPanel.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
 /** The library's theme, as the editor receives it before it first renders. */
 const THEME = JSON.stringify(findTheme(createStarterState('blank', 'Tiles', false).site.themeId)).replace(/</g, '\\u003c');
 /** A 1 × 1 PNG, for every picture the tiles load. */
@@ -40,9 +42,13 @@ const ENTRY = [
   'registerPacks([window.__theme]);',
   'let revision = 1;',
   'let root;',
-  "const snapshot = (state) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: " + JSON.stringify(DEV) + ' } });',
+  "const snapshot = (state) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: " +
+    JSON.stringify(DEV) +
+    ' } });',
   'window.mount = (state, narrow) => {',
-  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), pageId: state.site.homePageId, leftTab: 'assets', runtime: { state: 'ready', url: " + JSON.stringify(DEV) + ' } }));',
+  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: snapshot(state), pageId: state.site.homePageId, leftTab: 'assets', runtime: { state: 'ready', url: " +
+    JSON.stringify(DEV) +
+    ' } }));',
   "  root = createRoot(document.getElementById('root'));",
   '  flushSync(() => root.render(h(AssetsPanel, { narrow })));',
   '};',
@@ -76,13 +82,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'asset-tiles',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -98,7 +109,18 @@ function library(): ProjectState {
   const state = createStarterState('blank', 'Tabs', false);
   for (let i = 1; i <= IMAGES; i++) {
     const id = `img-${i}`;
-    const a: AssetRecord = { id, name: `Picture ${i}`, file: `static/assets/${id}.png`, mime: 'image/png', bytes: 2000, width: 96, height: 72, hash: id, kind: 'image', createdAt: `2026-01-01T00:00:0${i}.000Z` };
+    const a: AssetRecord = {
+      id,
+      name: `Picture ${i}`,
+      file: `static/assets/${id}.png`,
+      mime: 'image/png',
+      bytes: 2000,
+      width: 96,
+      height: 72,
+      hash: id,
+      kind: 'image',
+      createdAt: `2026-01-01T00:00:0${i}.000Z`
+    };
     state.assets.assets[id] = a;
   }
   return state;
@@ -124,15 +146,25 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="side-panel${narrow ? ' narrow' : ''}" style="width: ${width}px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="side-panel${narrow ? ' narrow' : ''}" style="width: ${width}px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([s, n]) => (globalThis as unknown as { mount(s: unknown, n: unknown): void }).mount(s, n), [library(), narrow] as const);
+    await page.evaluate(([s, n]) => (globalThis as unknown as { mount(s: unknown, n: unknown): void }).mount(s, n), [
+      library(),
+      narrow
+    ] as const);
     await page.locator('#asset-section-tab-audio').waitFor();
     return { page, close: () => context.close() };
   }
 
-  for (const [width, narrow] of [[260, false], [232, true], [200, true]] as const) {
+  for (const [width, narrow] of [
+    [260, false],
+    [232, true],
+    [200, true]
+  ] as const) {
     it(`keeps every tab whole inside a ${width}px sidebar`, async () => {
       const { page, close } = await open(width, narrow);
       try {
@@ -146,7 +178,14 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
           expect(box.x, `${kind} overlaps the tab before it`).toBeGreaterThanOrEqual(last - 0.5);
           last = box.x + box.width;
           expect(box.x + box.width, `${kind} is outside the sidebar`).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
-          expect(await tab.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth), `${kind} is clipped`).toBe(true);
+          expect(
+            await tab.evaluate(
+              (e) =>
+                (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <=
+                (e as unknown as { clientWidth: number }).clientWidth
+            ),
+            `${kind} is clipped`
+          ).toBe(true);
           await tab.click({ timeout: 2_000 });
           const after = (await tab.boundingBox())!;
           expect(after.x + after.width, `${kind} is outside the sidebar once chosen`).toBeLessThanOrEqual(panel.x + panel.width + 0.5);
@@ -164,7 +203,10 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
   }
 
   // #3125: the Fonts head holds Font library and Add fonts; "Add fonts" was clipped at the right edge of the default sidebar.
-  for (const [width, narrow] of [[260, false], [232, true]] as const) {
+  for (const [width, narrow] of [
+    [260, false],
+    [232, true]
+  ] as const) {
     it(`keeps Add fonts inside the ${width}px sidebar`, async () => {
       const { page, close } = await open(width, narrow);
       try {
@@ -180,7 +222,13 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         expect(await page.locator('.panel-head .asset-lib').getAttribute('aria-label')).toBe('Font library');
         expect(await page.locator('.panel-head .asset-lib-lbl').isVisible(), 'the icon-only form is drawn').toBe(false);
         expect(lib.x + lib.width, 'the buttons overlap').toBeLessThanOrEqual(box.x + 0.5);
-        expect(await add.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth)).toBe(true);
+        expect(
+          await add.evaluate(
+            (e) =>
+              (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <=
+              (e as unknown as { clientWidth: number }).clientWidth
+          )
+        ).toBe(true);
       } finally {
         await close();
       }
@@ -188,7 +236,11 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
   }
 
   // #3283: the Images head holds Import from URL and Add images.
-  for (const [width, narrow] of [[260, false], [232, true], [200, true]] as const) {
+  for (const [width, narrow] of [
+    [260, false],
+    [232, true],
+    [200, true]
+  ] as const) {
     it(`keeps Import from URL and Add images inside the ${width}px sidebar`, async () => {
       const { page, close } = await open(width, narrow);
       try {
@@ -220,7 +272,14 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       const box = (await add.boundingBox())!;
       expect(url.x + url.width, 'the buttons overlap').toBeLessThanOrEqual(box.x + 0.5);
       expect(box.x + box.width, 'Add images is clipped').toBeLessThanOrEqual(panel.x + panel.width);
-      expect(await add.evaluate((e) => (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <= (e as unknown as { clientWidth: number }).clientWidth), 'Add images is cut short').toBe(true);
+      expect(
+        await add.evaluate(
+          (e) =>
+            (e as unknown as { scrollWidth: number; clientWidth: number }).scrollWidth <=
+            (e as unknown as { clientWidth: number }).clientWidth
+        ),
+        'Add images is cut short'
+      ).toBe(true);
       const title = (await head.locator('h3').boundingBox())!;
       expect(title.x + title.width, 'the title runs under the buttons').toBeLessThanOrEqual(url.x + 0.5);
     } finally {
@@ -256,7 +315,9 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       expect(await dialog.getByRole('button', { name: 'Try again' }).isEnabled()).toBe(true);
       await field.fill('https://example.com/better.png\nhttps://example.com/bad2.png');
       // Each problem is a row naming its line, which it selects in the field.
-      expect(await dialog.locator('.url-import-problem').allTextContents()).toEqual(['Line 2, https://example.com/bad2.png: There is no image at this address.']);
+      expect(await dialog.locator('.url-import-problem').allTextContents()).toEqual([
+        'Line 2, https://example.com/bad2.png: There is no image at this address.'
+      ]);
       await dialog.locator('.url-import-problem').click();
       const selected = await field.evaluate((e) => {
         const t = e as unknown as { value: string; selectionStart: number; selectionEnd: number };
@@ -265,10 +326,16 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       expect(selected).toBe('https://example.com/bad2.png');
       // A file dropped on the dialog is not for the panel behind it.
       await field.evaluate((e) => {
-        const w = globalThis as unknown as { DataTransfer: new () => { items: { add(f: unknown): void } }; File: new (b: string[], n: string) => unknown; DragEvent: new (t: string, o: unknown) => unknown };
+        const w = globalThis as unknown as {
+          DataTransfer: new () => { items: { add(f: unknown): void } };
+          File: new (b: string[], n: string) => unknown;
+          DragEvent: new (t: string, o: unknown) => unknown;
+        };
         const dataTransfer = new w.DataTransfer();
         dataTransfer.items.add(new w.File(['x'], 'x.png'));
-        (e as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(new w.DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer }));
+        (e as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(
+          new w.DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer })
+        );
       });
       expect(await page.locator('.asset-drop-overlay').count()).toBe(0);
       await field.fill('https://example.com/a.png\n\nhttps://example.com/bad.png\n https://example.com/b.png ');
@@ -280,9 +347,13 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       // Back with the address that failed, and the focus in the field.
       await dialog.getByText('There is no image at this address.').waitFor();
       expect(await field.inputValue()).toBe('https://example.com/bad.png');
-      expect(await field.evaluate((e) => e === (e as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
+      expect(
+        await field.evaluate((e) => e === (e as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)
+      ).toBe(true);
       // Stopped while a download is under way, it is called off, and the address stays with its reason to edit.
-      await page.evaluate(`window.answers['project.downloadImages'] = (batch, urls) => new Promise((done) => (window.finish = () => done(urls.map((url) => ({ url, path: '/tmp/d/late.png' })))))`);
+      await page.evaluate(
+        `window.answers['project.downloadImages'] = (batch, urls) => new Promise((done) => (window.finish = () => done(urls.map((url) => ({ url, path: '/tmp/d/late.png' })))))`
+      );
       await dialog.getByRole('button', { name: 'Try again' }).click();
       await dialog.getByRole('button', { name: 'Stop' }).click();
       await page.waitForFunction('window.calls["project.releasePastedImages"].length === 4');
@@ -297,7 +368,9 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       expect(await calls<unknown[]>('project.releasePastedImages')).toHaveLength(5);
       expect(await calls<unknown[]>('project.importAssets')).toHaveLength(1);
       // The ordinary import's review closed: nothing is added, and the addresses are all back.
-      await page.evaluate(`Object.assign(window.answers, { 'project.downloadImages': (batch, urls) => urls.map((url) => ({ url, path: '/tmp/d/big.png' })), 'project.reviewImport': () => null })`);
+      await page.evaluate(
+        `Object.assign(window.answers, { 'project.downloadImages': (batch, urls) => urls.map((url) => ({ url, path: '/tmp/d/big.png' })), 'project.reviewImport': () => null })`
+      );
       await page.getByRole('button', { name: 'Import from URL' }).click();
       // It opens on the addresses it was closed with.
       expect(await field.inputValue()).toBe('https://example.com/bad.png');
@@ -313,7 +386,10 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
   });
 
   // #3389: the head's icon button beside Add is as tall as it, at wide and narrow widths.
-  for (const [width, narrow] of [[320, false], [232, true]] as const) {
+  for (const [width, narrow] of [
+    [320, false],
+    [232, true]
+  ] as const) {
     it(`draws the head’s buttons at one height in a ${width}px sidebar`, async () => {
       const { page, close } = await open(width, narrow);
       try {

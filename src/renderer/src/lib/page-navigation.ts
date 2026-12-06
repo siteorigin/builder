@@ -42,7 +42,8 @@ function menuItems(menu: { node: InstanceNode; schema: { default: unknown } }): 
 }
 
 /** A link straight to the page, not to a section of it. */
-const pageLink = (v: unknown, pageId: string): v is LinkValue => !!v && typeof v === 'object' && (v as LinkValue).type === 'page' && (v as LinkValue).target === pageId && !(v as LinkValue).anchor;
+const pageLink = (v: unknown, pageId: string): v is LinkValue =>
+  !!v && typeof v === 'object' && (v as LinkValue).type === 'page' && (v as LinkValue).target === pageId && !(v as LinkValue).anchor;
 
 /**
  * The labels that still say `from` (the page's name before it was renamed to its current title): the page's own
@@ -66,7 +67,8 @@ export function renameLabels(state: ProjectState, pageId: string, from: string |
   const words = (t: string) => t.replace(/\s+/g, ' ').trim();
   const titles = new Map<string, Set<string>>();
   for (const h of pageHeadings(state, pageId, { shell: false }).outline)
-    if (h.level === 1 && h.owner.kind === 'page' && h.owner.id === pageId) titles.set(h.nodeId, (titles.get(h.nodeId) ?? new Set()).add(h.text));
+    if (h.level === 1 && h.owner.kind === 'page' && h.owner.id === pageId)
+      titles.set(h.nodeId, (titles.get(h.nodeId) ?? new Set()).add(h.text));
   for (const [id, shown] of titles) {
     const n = page.nodes[id];
     const text = n?.kind === 'instance' ? n.props.heading : undefined;
@@ -74,12 +76,21 @@ export function renameLabels(state: ProjectState, pageId: string, from: string |
     if (n?.kind !== 'instance' || !old(text) || !shown.has(words(text))) continue;
     const def = state.components[n.definitionId];
     if (def?.properties.heading?.type !== 'string') continue;
-    out.push({ key: `heading:${id}`, where: `${def.name} heading`, preselect: true, text, op: { type: 'instance.setProp', owner, nodeId: id, prop: 'heading', value: to } });
+    out.push({
+      key: `heading:${id}`,
+      where: `${def.name} heading`,
+      preselect: true,
+      text,
+      op: { type: 'instance.setProp', owner, nodeId: id, prop: 'heading', value: to }
+    });
   }
   const nav = typeof page.navLabel === 'string' && page.navLabel ? page.navLabel : undefined;
   const chosen = nav !== undefined;
   // Every language's own header and footer too (shared/shell-languages.ts).
-  for (const [part, menu] of [...shellMenus(state, 'header').map((m) => ['header', m] as const), ...shellMenus(state, 'footer').map((m) => ['footer', m] as const)]) {
+  for (const [part, menu] of [
+    ...shellMenus(state, 'header').map((m) => ['header', m] as const),
+    ...shellMenus(state, 'footer').map((m) => ['footer', m] as const)
+  ]) {
     const items = menuItems(menu);
     if (!items) continue;
     const where = `${part === 'header' ? 'Header menu link' : 'Footer link'}${menu.language ? ` (${englishLanguageName(menu.language)})` : ''}`;
@@ -90,11 +101,26 @@ export function renameLabels(state: ProjectState, pageId: string, from: string |
         where,
         preselect: !chosen,
         text: item.label,
-        op: { type: 'instance.setProp', owner: { kind: 'shell', id: part }, nodeId: menu.node.id, prop: 'links', itemId: item.id, field: 'label', value: to }
+        op: {
+          type: 'instance.setProp',
+          owner: { kind: 'shell', id: part },
+          nodeId: menu.node.id,
+          prop: 'links',
+          itemId: item.id,
+          field: 'label',
+          value: to
+        }
       });
     }
   }
-  if (old(nav)) out.push({ key: 'navLabel', where: 'Menu label for new menu links', preselect: false, text: nav, op: { type: 'page.update', pageId, navLabel: '' } });
+  if (old(nav))
+    out.push({
+      key: 'navLabel',
+      where: 'Menu label for new menu links',
+      preselect: false,
+      text: nav,
+      op: { type: 'page.update', pageId, navLabel: '' }
+    });
   return out;
 }
 
@@ -138,11 +164,13 @@ export function headerOrderPlan(state: ProjectState): HeaderOrderPlan | null {
 }
 
 /** A language's own menu's labels, each saying the language: "Inicio (Spanish)". */
-const inLanguage = (labels: string[], language?: string) => (language ? labels.map((l) => `${l} (${englishLanguageName(language)})`) : labels);
+const inLanguage = (labels: string[], language?: string) =>
+  language ? labels.map((l) => `${l} (${englishLanguageName(language)})`) : labels;
 
 const menuLabel = (it: MenuItem) => (typeof it?.label === 'string' && it.label.trim() ? it.label.trim() : 'Link');
 /** The menu's labels, one per top-level link, a submenu named after its link: "Lookbook (Kitchens, Baths)". */
-const menuList = (gs: MenuItem[][]) => gs.map((g) => (g.length > 1 ? `${menuLabel(g[0])} (${g.slice(1).map(menuLabel).join(', ')})` : menuLabel(g[0])));
+const menuList = (gs: MenuItem[][]) =>
+  gs.map((g) => (g.length > 1 ? `${menuLabel(g[0])} (${g.slice(1).map(menuLabel).join(', ')})` : menuLabel(g[0])));
 
 /** The header menu as it lists its links now, and as it would once it follows the pages; null without a menu. */
 export function headerOrderPreview(state: ProjectState): { before: string[]; after: string[]; changed: boolean } | null {
@@ -188,7 +216,15 @@ const linkKey = (v: unknown, saved: boolean): string => {
     // that is not text, a link that is not an object) matches no header link.
     if (!v || typeof v !== 'object' || Array.isArray(v)) return JSON.stringify({ stored: v ?? null });
     const l = v as Record<string, unknown>;
-    return JSON.stringify([l.type ?? 'none', l.target ?? '', l.anchor || '', l.newTab === true, linkRels(l), termKey(l.term), linkCount(l) ?? null]);
+    return JSON.stringify([
+      l.type ?? 'none',
+      l.target ?? '',
+      l.anchor || '',
+      l.newTab === true,
+      linkRels(l),
+      termKey(l.term),
+      linkCount(l) ?? null
+    ]);
   }
   if (v === null || v === undefined || v === '') return JSON.stringify(['none', '', '', false, [], '', null]);
   if (typeof v !== 'object') return JSON.stringify({ shorthand: v });
@@ -199,11 +235,20 @@ const linkKey = (v: unknown, saved: boolean): string => {
   const target = String(l.target ?? '').trim();
   const count = linkCount({ type, target, count: l.count } as LinkValue) ?? null;
   if (type === 'document') return JSON.stringify([type, target, '', false, [], '', count]);
-  return JSON.stringify([type, type === 'anchor' ? target.replace(/^#/, '') : target, l.anchor ? String(l.anchor).replace(/^#/, '') : '', !!l.newTab, type === 'url' ? canonicalRels(l.rel) : [], type === 'collection' ? termKey(l.term) : '', count]);
+  return JSON.stringify([
+    type,
+    type === 'anchor' ? target.replace(/^#/, '') : target,
+    l.anchor ? String(l.anchor).replace(/^#/, '') : '',
+    !!l.newTab,
+    type === 'url' ? canonicalRels(l.rel) : [],
+    type === 'collection' ? termKey(l.term) : '',
+    count
+  ]);
 };
 
 /** A collection link's term archive, for comparing (#3140): an index link has none. */
-const termKey = (t: unknown): string => (t && typeof t === 'object' ? `${String((t as { taxonomy?: unknown }).taxonomy)}/${String((t as { id?: unknown }).id)}` : '');
+const termKey = (t: unknown): string =>
+  t && typeof t === 'object' ? `${String((t as { taxonomy?: unknown }).taxonomy)}/${String((t as { id?: unknown }).id)}` : '';
 
 /**
  * Copy the header menu's top-level links into the footer's links, replacing the footer's own: each keeps its label and
@@ -227,14 +272,25 @@ export function footerCopyPlan(state: ProjectState, footerId?: string): FooterCo
   const top = from.filter((it, i) => !under[i] && !!it && typeof it === 'object' && !Array.isArray(it));
   if (!top.length) return null;
   // Each link as the header shows it: a field it leaves out reads as the header's default for that field.
-  const shown = (it: MenuItem, menu: NonNullable<ReturnType<typeof shellMenu>>, key: 'label' | 'link') => (Object.hasOwn(it, key) ? it[key] : (menu.schema.fields[key] as { default?: unknown }).default);
-  const copied = top.slice(0, footer.schema.max ?? top.length).map((it) => ({ label: structuredClone(shown(it, header, 'label')), link: structuredClone(shown(it, header, 'link')) }));
+  const shown = (it: MenuItem, menu: NonNullable<ReturnType<typeof shellMenu>>, key: 'label' | 'link') =>
+    Object.hasOwn(it, key) ? it[key] : (menu.schema.fields[key] as { default?: unknown }).default;
+  const copied = top
+    .slice(0, footer.schema.max ?? top.length)
+    .map((it) => ({ label: structuredClone(shown(it, header, 'label')), link: structuredClone(shown(it, header, 'link')) }));
   if (footer.schema.min !== undefined && copied.length < footer.schema.min) return null;
   // A footer link matches when copying would leave it as it is: its label and destination, and every other field at the
   // default a copied link starts with (a link in another of the footer's columns, #3274, would move to the first).
   const atDefault = (have: Record<string, unknown>) =>
-    Object.entries(footer.schema.fields).every(([key, field]) => key === 'label' || key === 'link' || !Object.hasOwn(have, key) || JSON.stringify(have[key]) === JSON.stringify(field.default));
-  const same = (want: (typeof copied)[number], have: MenuItem) => !!have && typeof have === 'object' && want.label === shown(have, footer, 'label') && linkKey(want.link, true) === linkKey(shown(have, footer, 'link'), false) && atDefault(have);
+    Object.entries(footer.schema.fields).every(
+      ([key, field]) =>
+        key === 'label' || key === 'link' || !Object.hasOwn(have, key) || JSON.stringify(have[key]) === JSON.stringify(field.default)
+    );
+  const same = (want: (typeof copied)[number], have: MenuItem) =>
+    !!have &&
+    typeof have === 'object' &&
+    want.label === shown(have, footer, 'label') &&
+    linkKey(want.link, true) === linkKey(shown(have, footer, 'link'), false) &&
+    atDefault(have);
   return {
     op: { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.node.id, prop: 'links', value: copied },
     count: copied.length,
@@ -260,7 +316,10 @@ export const blogMenuLabel = (offer: { header: boolean; footer: boolean }): stri
  * What became of a new blog's links (`addedToNavigation` for the header, `addedToFooter` for the footer's links): where
  * the link was added, and an offered menu that couldn't take it. Nothing when none was asked for.
  */
-export function blogMenuSaid(result: { addedToNavigation?: boolean; addedToFooter?: boolean }, offer: { header: boolean; footer: boolean }): string {
+export function blogMenuSaid(
+  result: { addedToNavigation?: boolean; addedToFooter?: boolean },
+  offer: { header: boolean; footer: boolean }
+): string {
   const { addedToNavigation: header, addedToFooter: footer } = result;
   if (header === undefined && footer === undefined) return '';
   const landed = [header && 'header menu', footer && 'footer links'].filter(Boolean);
@@ -269,6 +328,8 @@ export function blogMenuSaid(result: { addedToNavigation?: boolean; addedToFoote
     const many = tried.length !== 1 || !offer.header;
     return `Its Blog link could not join the ${tried.join(' or the ') || 'header menu'}, which ${many ? 'are' : 'is'} full or ${many ? 'show' : 'shows'} links from somewhere else: link one to the Posts index in the ${offer.header ? 'header’s menu' : 'footer’s links'}.`;
   }
-  const missed = [offer.header && header === false && 'the header menu', offer.footer && footer === false && 'the footer links'].filter(Boolean);
+  const missed = [offer.header && header === false && 'the header menu', offer.footer && footer === false && 'the footer links'].filter(
+    Boolean
+  );
   return `Added the Blog link to the ${landed.join(' and ')}.${missed.length ? ` It could not join ${missed.join(' or ')}, which ${missed.length > 1 || footer === false ? 'are' : 'is'} full or ${missed.length > 1 || footer === false ? 'show' : 'shows'} links from somewhere else.` : ''}`;
 }

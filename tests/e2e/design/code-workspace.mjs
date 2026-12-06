@@ -163,7 +163,11 @@ async function shot(state, checks, { themes = THEMES, full = false, hover = fals
     if (!hover) await win.mouse.move(2, 2);
     await pause(450);
     for (const check of [].concat(checks)) {
-      const visible = await win.locator(check).first().isVisible().catch(() => false);
+      const visible = await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -217,7 +221,10 @@ function relinkNative(root) {
     for (const e of entries) {
       const at = join(d, e.name);
       if (e.isDirectory()) walk(at);
-      else if (e.isFile() && (e.name.endsWith('.node') || e.name.endsWith('.dylib') || /[/\\]@esbuild[/\\][^/\\]+[/\\]bin[/\\]esbuild$/.test(at))) {
+      else if (
+        e.isFile() &&
+        (e.name.endsWith('.node') || e.name.endsWith('.dylib') || /[/\\]@esbuild[/\\][^/\\]+[/\\]bin[/\\]esbuild$/.test(at))
+      ) {
         const inside = at.lastIndexOf(`node_modules`);
         if (inside < 0) continue;
         for (const checkout of checkouts) {
@@ -247,19 +254,33 @@ let relinked = 0;
 const relinking = setInterval(() => {
   relinked += relinkNative(join(WORK, 'sites')) + relinkNative(join(USER_DATA, 'tools-staging'));
 }, 150);
-const created = await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+const created = await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 if (!created.ok) throw new Error(`project creation failed: ${created.message}`);
 await win.waitForSelector('.editor');
 const siteDir = () => join(WORK, 'sites', readdirSync(join(WORK, 'sites'))[0]);
 clearInterval(relinking);
 console.log(`relinked ${relinked + relinkNative(join(WORK, 'sites'))} native binaries`);
 for (let attempt = 1; ; attempt++) {
-  const started = await frame.locator('h1').first().waitFor({ timeout: 150000 }).then(() => true, () => false);
+  const started = await frame
+    .locator('h1')
+    .first()
+    .waitFor({ timeout: 150000 })
+    .then(
+      () => true,
+      () => false
+    );
   if (started) break;
   await win.screenshot({ path: join(OUT, '..', `code-workspace-start-${attempt}.png`) }).catch(() => undefined);
   if (attempt === 3) throw new Error('the preview did not start in three tries; refusing to capture');
   console.log(`relinked ${relinkNative(join(WORK, 'sites'))} native binaries`);
-  await win.getByRole('button', { name: 'Try again' }).first().click({ timeout: 5000 }).catch(() => undefined);
+  await win
+    .getByRole('button', { name: 'Try again' })
+    .first()
+    .click({ timeout: 5000 })
+    .catch(() => undefined);
 }
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 60000 });
 await pause(1200);
@@ -275,10 +296,29 @@ const opening = await win.evaluate(async () => (await window.builder.project.sna
 
 // Two code components of the project's own.
 for (const [name, source, properties] of [
-  ['Kiln countdown', KILN, { heading: { type: 'string', label: 'Heading', default: 'The next kiln opening' }, opensAt: { type: 'string', label: 'Opens at', default: '2026-12-12T10:00' }, note: { type: 'string', label: 'Note', default: 'Come and watch us unload: the first pick of the firing is yours.' } }],
-  ['Class timetable', `<script>\n  let { heading = 'This week at the wheel' } = $props();\n</script>\n\n<section><h2>{heading}</h2></section>\n`, { heading: { type: 'string', label: 'Heading', default: 'This week at the wheel' } }]
+  [
+    'Kiln countdown',
+    KILN,
+    {
+      heading: { type: 'string', label: 'Heading', default: 'The next kiln opening' },
+      opensAt: { type: 'string', label: 'Opens at', default: '2026-12-12T10:00' },
+      note: { type: 'string', label: 'Note', default: 'Come and watch us unload: the first pick of the firing is yours.' }
+    }
+  ],
+  [
+    'Class timetable',
+    `<script>\n  let { heading = 'This week at the wheel' } = $props();\n</script>\n\n<section><h2>{heading}</h2></section>\n`,
+    { heading: { type: 'string', label: 'Heading', default: 'This week at the wheel' } }
+  ]
 ]) {
-  const r = await win.evaluate(([n, src, props]) => window.builder.project.apply({ operations: [{ type: 'component.createCode', name: n, description: n, source: src, properties: props }] }, { label: n }), [name, source, properties]);
+  const r = await win.evaluate(
+    ([n, src, props]) =>
+      window.builder.project.apply(
+        { operations: [{ type: 'component.createCode', name: n, description: n, source: src, properties: props }] },
+        { label: n }
+      ),
+    [name, source, properties]
+  );
   if (!r?.ok) throw new Error(`could not create ${name}: ${JSON.stringify(r)}`);
 }
 await pause(800);
@@ -330,7 +370,10 @@ const kilnFile = (await win.locator('.modal .code-title-file').first().textConte
 if (!kilnFile?.endsWith('.svelte')) throw new Error(`the component's file was not shown: ${kilnFile}`);
 
 // ---- Its Properties, with a default edited and not saved: the preview shows it ----
-await win.locator('.code-workspace').getByRole('tab', { name: /^Properties/ }).click();
+await win
+  .locator('.code-workspace')
+  .getByRole('tab', { name: /^Properties/ })
+  .click();
 await win.locator('.code-workspace .schema-row').first().waitFor();
 await win.locator('.code-workspace .schema-row-toggle').first().click();
 const def = win.locator('.code-workspace .schema-row').first().locator('[aria-label$="default" i]').first();
@@ -341,11 +384,19 @@ await win.locator('.cw-preview-what', { hasText: 'unsaved defaults' }).waitFor({
 await pause(3000);
 await shot('component-defaults', ['.cw-preview-what:has-text("unsaved defaults")', '.code-workspace .schema-row']);
 // Put it back so leaving needs no question.
-await win.locator('.modal:has(.code-workspace)').getByRole('button', { name: 'Revert', exact: true }).click().catch(() => undefined);
+await win
+  .locator('.modal:has(.code-workspace)')
+  .getByRole('button', { name: 'Revert', exact: true })
+  .click()
+  .catch(() => undefined);
 const confirmRevert = win.getByRole('button', { name: /^Revert changes$|^Discard changes$/ });
 if (await confirmRevert.isVisible().catch(() => false)) await confirmRevert.click();
 await pause(600);
-await win.locator('.code-workspace').getByRole('tab', { name: /Svelte source/ }).click().catch(() => undefined);
+await win
+  .locator('.code-workspace')
+  .getByRole('tab', { name: /Svelte source/ })
+  .click()
+  .catch(() => undefined);
 
 // ---- A project file, clean, beside the page preview ----
 await openFile('format.ts', '.code-workspace .cm-content');
@@ -360,7 +411,12 @@ await pause(3000);
 await shot('file', ['.code-workspace .cm-content', '.cw-preview-address input', '.cw-file[aria-current="true"]']);
 
 // ---- Edited, not saved ----
-await setDoc(FILES['src/lib/format.ts'].replace("export const CLASS_SIZES = { wheel: 6, handbuilding: 10, glazing: 8 } as const;", "export const CLASS_SIZES = { wheel: 6, handbuilding: 12, glazing: 8, raku: 4 } as const;"));
+await setDoc(
+  FILES['src/lib/format.ts'].replace(
+    'export const CLASS_SIZES = { wheel: 6, handbuilding: 10, glazing: 8 } as const;',
+    'export const CLASS_SIZES = { wheel: 6, handbuilding: 12, glazing: 8, raku: 4 } as const;'
+  )
+);
 await win.locator('.modal .code-chip.unsaved').waitFor({ timeout: 5000 });
 await shot('file-dirty', ['.modal .code-chip.unsaved', '.modal .code-save:not([disabled])']);
 
@@ -372,44 +428,80 @@ const now = Date.now();
 const send = async (run, shows) => {
   for (let i = 0; i < 20; i++) {
     await app.evaluate(({ BrowserWindow }, r) => BrowserWindow.getAllWindows()[0].webContents.send('project-check:update', r), run);
-    if (await win.locator(shows).first().waitFor({ timeout: 1500 }).then(() => true, () => false)) return;
+    if (
+      await win
+        .locator(shows)
+        .first()
+        .waitFor({ timeout: 1500 })
+        .then(
+          () => true,
+          () => false
+        )
+    )
+      return;
   }
   throw new Error(`the ${run.task} run never showed "${shows}"; refusing to capture`);
 };
-await send({
-  runId: 'design-svelte', task: 'svelte', opening, status: 'failed', startedAt: now - 4200, endedAt: now - 1200, files: 31, exitCode: 1,
-  summary: '3 problems in 2 of 31 Svelte files',
-  lines: [],
-  problems: [
-    { file: kilnFile, line: 17, message: "'units' is possibly undefined: Svelte cannot infer the shape of this $derived value." },
-    { file: 'src/routes/classes/+page.svelte', line: 4, message: 'Expected a closing tag for <section> before the end of the file.' },
-    { file: 'src/routes/classes/+page.svelte', line: 12, message: 'A form label must be associated with a control (a11y_label_has_associated_control).' }
-  ]
-}, '.cw-checks .cw-check-problems');
+await send(
+  {
+    runId: 'design-svelte',
+    task: 'svelte',
+    opening,
+    status: 'failed',
+    startedAt: now - 4200,
+    endedAt: now - 1200,
+    files: 31,
+    exitCode: 1,
+    summary: '3 problems in 2 of 31 Svelte files',
+    lines: [],
+    problems: [
+      { file: kilnFile, line: 17, message: "'units' is possibly undefined: Svelte cannot infer the shape of this $derived value." },
+      { file: 'src/routes/classes/+page.svelte', line: 4, message: 'Expected a closing tag for <section> before the end of the file.' },
+      {
+        file: 'src/routes/classes/+page.svelte',
+        line: 12,
+        message: 'A form label must be associated with a control (a11y_label_has_associated_control).'
+      }
+    ]
+  },
+  '.cw-checks .cw-check-problems'
+);
 await pause(800);
 await shot('checks-svelte', ['.cw-checks .cw-check-problems', '.cw-checks .cw-run-mark.failed', '.cw-checks .cw-problem-at.go']);
 
-await win.locator('.cw-checks').getByRole('tab', { name: /^Tests/ }).click();
-await send({
-  runId: 'design-test', task: 'test', opening, status: 'failed', startedAt: now - 9000, endedAt: now - 600, exitCode: 1,
-  summary: '1 of 3 tests failed',
-  problems: [],
-  lines: [
-    '> harbour-lane-studio@0.1.0 test',
-    '> vitest run',
-    '',
-    ' RUN  v3.2.4 /Users/sam/Sites/harbour-lane-studio',
-    '',
-    ' ✓ src/lib/format.test.ts > format > writes prices in pounds 2ms',
-    ' × src/lib/format.test.ts > format > writes opening times 4ms',
-    '   → expected \'9.30am to 5pm\' to be \'9.30am to 5pm \'',
-    ' ✓ src/lib/format.test.ts > format > never goes below zero seats 1ms',
-    '',
-    ' Test Files  1 failed (1)',
-    '      Tests  1 failed | 2 passed (3)',
-    '   Duration  612ms'
-  ]
-}, '.cw-checks .cw-output');
+await win
+  .locator('.cw-checks')
+  .getByRole('tab', { name: /^Tests/ })
+  .click();
+await send(
+  {
+    runId: 'design-test',
+    task: 'test',
+    opening,
+    status: 'failed',
+    startedAt: now - 9000,
+    endedAt: now - 600,
+    exitCode: 1,
+    summary: '1 of 3 tests failed',
+    problems: [],
+    lines: [
+      '> harbour-lane-studio@0.1.0 test',
+      '> vitest run',
+      '',
+      ' RUN  v3.2.4 /Users/sam/Sites/harbour-lane-studio',
+      '',
+      ' ✓ src/lib/format.test.ts > format > writes prices in pounds 2ms',
+      ' × src/lib/format.test.ts > format > writes opening times 4ms',
+      "   → expected '9.30am to 5pm' to be '9.30am to 5pm '",
+      ' ✓ src/lib/format.test.ts > format > never goes below zero seats 1ms',
+      '',
+      ' Test Files  1 failed (1)',
+      '      Tests  1 failed | 2 passed (3)',
+      '   Duration  612ms'
+    ]
+  },
+  '.cw-checks .cw-output'
+);
 await pause(800);
 await shot('checks-tests', ['.cw-checks .cw-output', '.cw-checks .cw-run-mark.failed']);
 await win.locator('.cw-pane-toggle[aria-label="Checks"]').click();
@@ -449,7 +541,10 @@ await shot('preview-address', ['.cw-preview-problem', '.cw-preview-address input
 await address.press('Escape');
 await win.locator('.cw-preview-problem').waitFor({ state: 'detached' });
 const frameName = await win.locator('.cw-preview iframe').getAttribute('name');
-await app.evaluate(({ BrowserWindow }, frame) => BrowserWindow.getAllWindows()[0].webContents.send('preview:load-failed', { url: '/nowhere', frame }), frameName);
+await app.evaluate(
+  ({ BrowserWindow }, frame) => BrowserWindow.getAllWindows()[0].webContents.send('preview:load-failed', { url: '/nowhere', frame }),
+  frameName
+);
 await win.locator('.cw-preview-note.over').waitFor({ timeout: 5000 });
 await shot('preview-failed', ['.cw-preview-note.over']);
 await win.locator('.cw-preview').getByRole('button', { name: 'Reload the preview' }).click();

@@ -24,7 +24,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
   // Closing takes the dialog away, as the editor does; __reopen opens a new one, as opening the source's settings again does.
   "const root = createRoot(document.getElementById('root'));",
-  "let opened = 0;",
+  'let opened = 0;',
   "const show = () => flushSync(() => root.render(h(SourceDialog, { key: ++opened, collectionId: 'team', draft: window.__draft, onClose: () => { window.__closed = (window.__closed || 0) + 1; flushSync(() => root.render(null)); } })));",
   'window.__reopen = show;',
   'window.__store = useStore;',
@@ -47,13 +47,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'source-failed-sample',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -68,17 +73,44 @@ const VENDORS = [
   { vendor_uuid: 'v-1', company_title: 'Acme' },
   { vendor_uuid: 'v-2', company_title: 'Globex' }
 ];
-const refused = (raw?: unknown[]) => ({ ok: false, code: 'invalid', message: '“Vendors” could not be tested: a record has no ID (record 1).', ...(raw ? { raw } : {}) });
+const refused = (raw?: unknown[]) => ({
+  ok: false,
+  code: 'invalid',
+  message: '“Vendors” could not be tested: a record has no ID (record 1).',
+  ...(raw ? { raw } : {})
+});
 /** A script that stopped on the records it was given, as the Test says it. */
-const stopped = (raw?: unknown[]) => ({ ok: false, code: 'converter', message: '“Vendors” could not be tested: its converter could not put its records in shape (Its convert failed (line 3): item.missing is undefined).', ...(raw ? { raw } : {}) });
-const passed = (raw: unknown[]) => ({ ok: true, raw, records: [], total: raw.length, created: raw.length, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 });
+const stopped = (raw?: unknown[]) => ({
+  ok: false,
+  code: 'converter',
+  message:
+    '“Vendors” could not be tested: its converter could not put its records in shape (Its convert failed (line 3): item.missing is undefined).',
+  ...(raw ? { raw } : {})
+});
+const passed = (raw: unknown[]) => ({
+  ok: true,
+  raw,
+  records: [],
+  total: raw.length,
+  created: raw.length,
+  updated: 0,
+  unchanged: 0,
+  unpublished: 0,
+  removed: 0,
+  kept: 0
+});
 
 describe.skipIf(!browserInstalled)('the records a failed first Test of a source read (#2247)', { timeout: 60_000 }, () => {
   let browser: Browser;
   let page: Page;
   let script = '';
   const errors: string[] = [];
-  const state = run(createStarterState('blank', 'Test Studio', false), { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured' });
+  const state = run(createStarterState('blank', 'Test Studio', false), {
+    type: 'collection.create',
+    collectionId: 'team',
+    name: 'Team',
+    kind: 'structured'
+  });
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
@@ -94,7 +126,10 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.getByLabel('Address', { exact: true }).fill('https://api.example.com/vendors');
@@ -103,15 +138,18 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     await browser?.close();
   }, 60_000);
 
-  const answer = (...results: unknown[]) => page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = r), results);
-  const answerSave = (...results: unknown[]) => page.evaluate((r) => ((globalThis as unknown as { __saves: unknown[] }).__saves = r), results);
+  const answer = (...results: unknown[]) =>
+    page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = r), results);
+  const answerSave = (...results: unknown[]) =>
+    page.evaluate((r) => ((globalThis as unknown as { __saves: unknown[] }).__saves = r), results);
   const note = () => records().locator('.sd-sample-stale').textContent();
   const testOnce = async () => {
     await page.getByTestId('source-test').click();
     await expect.poll(() => page.getByTestId('source-test').isEnabled()).toBe(true);
   };
   const records = () => page.getByTestId('source-sample-last');
-  const focused = () => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id);
+  const focused = () =>
+    page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id);
 
   it('shows them for a mapping, with the keys the details can be read from', async () => {
     await answer(refused(VENDORS));
@@ -120,10 +158,21 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     await expect.poll(() => records().isVisible()).toBe(true);
     expect(await records().getByRole('heading').textContent()).toBe('Records the source sent');
     const text = (await records().textContent()) ?? '';
-    for (const word of ['The first 2 records the source sent at this test', 'Record 1', 'Record 2', 'vendor_uuid', 'company_title', 'Globex']) expect(text).toContain(word);
+    for (const word of [
+      'The first 2 records the source sent at this test',
+      'Record 1',
+      'Record 2',
+      'vendor_uuid',
+      'company_title',
+      'Globex'
+    ])
+      expect(text).toContain(word);
     expect(await note()).not.toContain('earlier settings');
     // The link beside the mapping takes the person to them, and so does the one beside the failure in the footer (#3048).
-    for (const link of [page.locator('fieldset').getByRole('button', { name: 'See the records the source sent' }), page.getByTestId('source-status').getByRole('button', { name: 'See the records the source sent' })]) {
+    for (const link of [
+      page.locator('fieldset').getByRole('button', { name: 'See the records the source sent' }),
+      page.getByTestId('source-status').getByRole('button', { name: 'See the records the source sent' })
+    ]) {
       await page.getByTestId('source-test').focus();
       await link.click();
       await expect.poll(focused).toBe(await records().getByRole('heading').getAttribute('id'));
@@ -138,7 +187,11 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     await answer(refused(VENDORS));
     await testOnce();
     await page.getByTestId('source-status').getByRole('button', { name: 'See the records the source sent' }).click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id)).toBe(await records().getByRole('heading').getAttribute('id'));
+    await expect
+      .poll(() =>
+        page.evaluate(() => (globalThis as unknown as { document: { activeElement: { id: string } | null } }).document.activeElement?.id)
+      )
+      .toBe(await records().getByRole('heading').getAttribute('id'));
     // None when the Test failed before the source answered.
     await answer(refused());
     await testOnce();
@@ -147,11 +200,19 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
   });
 
   it('keeps the settings it was closed on while terms a grouping lacks are added in Content (#3038)', async () => {
-    const missing = { ok: false, code: 'invalid', message: '“Vendors” could not be tested: the source sent records that cannot be entries (the categories grouping is missing “Mains”, named at course in record 1: add it in Content, then sync again).', raw: VENDORS };
+    const missing = {
+      ok: false,
+      code: 'invalid',
+      message:
+        '“Vendors” could not be tested: the source sent records that cannot be entries (the categories grouping is missing “Mains”, named at course in record 1: add it in Content, then sync again).',
+      raw: VENDORS
+    };
     await answer(missing);
     await page.getByLabel('Name', { exact: true }).fill('Vendors');
     await testOnce();
-    expect(await page.getByTestId('source-status').textContent()).toContain('Close this to add them: these settings stay as they are until you come back.');
+    expect(await page.getByTestId('source-status').textContent()).toContain(
+      'Close this to add them: these settings stay as they are until you come back.'
+    );
     await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __closed?: number }).__closed)).toBe(1);
     await page.evaluate(() => (globalThis as unknown as { __reopen: () => void }).__reopen());
@@ -190,7 +251,13 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
     await page.evaluate(() => {
       const g = globalThis as unknown as { __reopen: () => void; __draft?: unknown };
-      g.__draft = { sourceId: 'menu', name: 'Menu', adapter: 'rest', collectionId: 'team', config: { url: 'https://assistant.example/menu' } };
+      g.__draft = {
+        sourceId: 'menu',
+        name: 'Menu',
+        adapter: 'rest',
+        collectionId: 'team',
+        config: { url: 'https://assistant.example/menu' }
+      };
       g.__reopen();
     });
     expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('https://assistant.example/menu');
@@ -205,7 +272,10 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
   it('never opens another opening of the project on settings kept for this one (#3038)', async () => {
     await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
     await page.evaluate(() => {
-      const g = globalThis as unknown as { __reopen: () => void; __store: { setState: (s: unknown) => void; getState: () => { snapshot: object } } };
+      const g = globalThis as unknown as {
+        __reopen: () => void;
+        __store: { setState: (s: unknown) => void; getState: () => { snapshot: object } };
+      };
       g.__store.setState({ snapshot: { ...g.__store.getState().snapshot, workspaceKey: 'w2' } });
       g.__reopen();
     });
@@ -284,8 +354,17 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(errors).toEqual([]);
   });
   it('shows the reply a Test found no list of records in, and fills the path from it (#3048)', async () => {
-    const reply = { value: { clinic: { name: 'North', wards: { open: VENDORS } }, departments: [...VENDORS, '(37 more not shown here.)'] }, paths: ['departments', 'clinic.wards.open'], clipped: true };
-    await answer({ ok: false, code: 'invalid', message: '“Vendors” could not be tested: the source sent records that cannot be entries (there is no list of records at the reply).', reply });
+    const reply = {
+      value: { clinic: { name: 'North', wards: { open: VENDORS } }, departments: [...VENDORS, '(37 more not shown here.)'] },
+      paths: ['departments', 'clinic.wards.open'],
+      clipped: true
+    };
+    await answer({
+      ok: false,
+      code: 'invalid',
+      message: '“Vendors” could not be tested: the source sent records that cannot be entries (there is no list of records at the reply).',
+      reply
+    });
     await testOnce();
     const shown = page.getByTestId('source-reply');
     await expect.poll(() => shown.isVisible()).toBe(true);
@@ -308,7 +387,9 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(await shown.getByText('In use').count()).toBe(1);
     await answer(refused(VENDORS));
     await testOnce();
-    const sent = await page.evaluate(() => (globalThis as unknown as { __drafts: { config: { itemsPath?: string } }[] }).__drafts.at(-1)?.config.itemsPath);
+    const sent = await page.evaluate(
+      () => (globalThis as unknown as { __drafts: { config: { itemsPath?: string } }[] }).__drafts.at(-1)?.config.itemsPath
+    );
     expect(sent).toBe('clinic.wards.open');
     expect(errors).toEqual([]);
   });
@@ -316,7 +397,18 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
   it('offers no path from a reply of another address, and the reply a save’s Test found (#3048)', async () => {
     const reply = { value: { data: { team: [{ id: 1 }] } }, paths: ['data.team'], clipped: false };
     const message = '“Vendors” could not be tested: there is no list of records at the reply.';
-    await answer({ ok: true, raw: [{ id: 1, title: 'Acme' }], records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 });
+    await answer({
+      ok: true,
+      raw: [{ id: 1, title: 'Acme' }],
+      records: [],
+      total: 1,
+      created: 1,
+      updated: 0,
+      unchanged: 0,
+      unpublished: 0,
+      removed: 0,
+      kept: 0
+    });
     await answerSave({ ok: false, message, reply });
     await testOnce();
     await page.getByTestId('source-save').click();
@@ -332,7 +424,15 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
   });
 
   it('shows no reply once a Test reads records', async () => {
-    await answer({ ok: false, code: 'invalid', message: '“Vendors” could not be tested: there is no list of records at the reply.', reply: { value: {}, paths: [], clipped: false } }, refused(VENDORS));
+    await answer(
+      {
+        ok: false,
+        code: 'invalid',
+        message: '“Vendors” could not be tested: there is no list of records at the reply.',
+        reply: { value: {}, paths: [], clipped: false }
+      },
+      refused(VENDORS)
+    );
     await testOnce();
     const shown = page.getByTestId('source-reply');
     await expect.poll(() => shown.isVisible()).toBe(true);

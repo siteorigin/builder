@@ -8,7 +8,15 @@
 import type { ComponentDefinition, ElementNode, GraphNode, OverlayMode, StateAction, UiStateSchema } from '@shared/types';
 import { OVERLAY_MODES } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { booleanStateGuard, checkPropName, declaredState, itemScopeProblem, overlayProblem, stateUsers, MAX_UI_STATES } from '@engine/schema';
+import {
+  booleanStateGuard,
+  checkPropName,
+  declaredState,
+  itemScopeProblem,
+  overlayProblem,
+  stateUsers,
+  MAX_UI_STATES
+} from '@engine/schema';
 
 /** The most options a choice takes (see normalizeUiState). */
 export const MAX_STATE_OPTIONS = 50;
@@ -34,7 +42,13 @@ function validName(name: string): boolean {
 /** A new state's name, from its label: camelCase, free of the component's properties and states ("Billing period" → "billingPeriod"). */
 export function stateNameFor(def: ComponentDefinition, label: string): string {
   const w = words(label).map((x) => x.toLowerCase());
-  let base = w.length ? w[0] + w.slice(1).map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join('') : 'state';
+  let base = w.length
+    ? w[0] +
+      w
+        .slice(1)
+        .map((x) => x.charAt(0).toUpperCase() + x.slice(1))
+        .join('')
+    : 'state';
   if (!/^[a-z]/.test(base)) base = `state${base.charAt(0).toUpperCase()}${base.slice(1)}`;
   base = base.slice(0, 30);
   const free = (n: string) => validName(n) && !Object.hasOwn(def.properties, n) && !Object.hasOwn(def.state ?? {}, n);
@@ -75,7 +89,12 @@ export function itemStateLists(def: ComponentDefinition): Array<{ name: string; 
  * `items` (the design's own unless a preview shows others), and `current`, the one in use, and the starting position,
  * even past the end of the list (where it shows the last item).
  */
-export function itemStatePositions(def: ComponentDefinition, s: Extract<UiStateSchema, { type: 'item' }>, items?: unknown[], current: number = s.initial): Array<{ value: number; label: string }> {
+export function itemStatePositions(
+  def: ComponentDefinition,
+  s: Extract<UiStateSchema, { type: 'item' }>,
+  items?: unknown[],
+  current: number = s.initial
+): Array<{ value: number; label: string }> {
   const list = def.properties[s.list];
   const rows = items ?? (list?.type === 'list' && Array.isArray(list.default) ? list.default : []);
   const titleField = list?.type === 'list' ? list.titleField : undefined;
@@ -86,12 +105,19 @@ export function itemStatePositions(def: ComponentDefinition, s: Extract<UiStateS
   };
   const out = Array.from({ length: Math.min(Math.max(rows.length, 1), 50) }, (_, i) => ({ value: i, label: label(i) }));
   // The one in use and the one each placement starts at, so a preview can always go back to the start.
-  for (const at of [...new Set([s.initial, current])].sort((a, b) => a - b)) if (at >= out.length) out.push({ value: at, label: label(at) });
+  for (const at of [...new Set([s.initial, current])].sort((a, b) => a - b))
+    if (at >= out.length) out.push({ value: at, label: label(at) });
   return out;
 }
 
 /** Why a new state cannot be added with these, or null: a label, for a choice two options or more, and for an item state its list. */
-export function newStateProblem(def: ComponentDefinition, label: string, type: UiStateSchema['type'], options: string[], list?: string): string | null {
+export function newStateProblem(
+  def: ComponentDefinition,
+  label: string,
+  type: UiStateSchema['type'],
+  options: string[],
+  list?: string
+): string | null {
   if (!label.trim()) return 'Name the state.';
   if (Object.keys(def.state ?? {}).length >= MAX_UI_STATES) return `A component can have at most ${MAX_UI_STATES} UI states.`;
   if (type === 'item' && !itemStateLists(def).some((l) => l.name === list)) return 'Choose the list whose active item it holds.';
@@ -101,16 +127,28 @@ export function newStateProblem(def: ComponentDefinition, label: string, type: U
 }
 
 /** Add a UI state variable: yes/no (starting off), a choice between options (starting at the first), or the active item of a list (starting at the first). */
-export function addStateOp(def: ComponentDefinition, label: string, type: UiStateSchema['type'], options: string[], list?: string): EditOperation {
+export function addStateOp(
+  def: ComponentDefinition,
+  label: string,
+  type: UiStateSchema['type'],
+  options: string[],
+  list?: string
+): EditOperation {
   const name = stateNameFor(def, label);
-  if (type === 'item') return { type: 'component.setState', definitionId: def.id, state: name, schema: { type, label: label.trim(), list } };
+  if (type === 'item')
+    return { type: 'component.setState', definitionId: def.id, state: name, schema: { type, label: label.trim(), list } };
   const values = new Set<string>();
   const opts = options.map((l) => {
     const value = optionValueFor(l, values);
     values.add(value);
     return { value, label: l };
   });
-  return { type: 'component.setState', definitionId: def.id, state: name, schema: type === 'boolean' ? { type, label: label.trim() } : { type, label: label.trim(), options: opts } };
+  return {
+    type: 'component.setState',
+    definitionId: def.id,
+    state: name,
+    schema: type === 'boolean' ? { type, label: label.trim() } : { type, label: label.trim(), options: opts }
+  };
 }
 
 /** The state as declared, for an edit of it; null when it is gone or a hand edit damaged it. */
@@ -134,8 +172,16 @@ export function initialStateOp(def: ComponentDefinition, name: string, initial: 
 export function addOptionOp(def: ComponentDefinition, name: string, label: string): EditOperation | null {
   const s = declared(def, name);
   if (!s || s.type !== 'enum' || !label.trim() || s.options.length >= MAX_STATE_OPTIONS) return null;
-  const value = optionValueFor(label, s.options.map((o) => o.value));
-  return { type: 'component.setState', definitionId: def.id, state: name, schema: { ...s, options: [...s.options, { value, label: label.trim() }] } };
+  const value = optionValueFor(
+    label,
+    s.options.map((o) => o.value)
+  );
+  return {
+    type: 'component.setState',
+    definitionId: def.id,
+    state: name,
+    schema: { ...s, options: [...s.options, { value, label: label.trim() }] }
+  };
 }
 
 /** Rename one option of a choice: its value, which buttons and conditions name, stays. */
@@ -144,7 +190,12 @@ export function renameOptionOp(def: ComponentDefinition, name: string, value: st
   if (!s || s.type !== 'enum' || !label.trim()) return null;
   const at = s.options.findIndex((o) => o.value === value);
   if (at < 0 || s.options[at].label === label.trim()) return null;
-  return { type: 'component.setState', definitionId: def.id, state: name, schema: { ...s, options: s.options.map((o, i) => (i === at ? { ...o, label: label.trim() } : o)) } };
+  return {
+    type: 'component.setState',
+    definitionId: def.id,
+    state: name,
+    schema: { ...s, options: s.options.map((o, i) => (i === at ? { ...o, label: label.trim() } : o)) }
+  };
 }
 
 /** Remove one option of a choice (it keeps two or more): one placements start at gives way to the first left. */
@@ -152,7 +203,12 @@ export function removeOptionOp(def: ComponentDefinition, name: string, value: st
   const s = declared(def, name);
   if (!s || s.type !== 'enum' || s.options.length <= 2 || !s.options.some((o) => o.value === value)) return null;
   const options = s.options.filter((o) => o.value !== value);
-  return { type: 'component.setState', definitionId: def.id, state: name, schema: { ...s, options, initial: s.initial === value ? options[0].value : s.initial } };
+  return {
+    type: 'component.setState',
+    definitionId: def.id,
+    state: name,
+    schema: { ...s, options, initial: s.initial === value ? options[0].value : s.initial }
+  };
 }
 
 export function removeStateOp(def: ComponentDefinition, name: string): EditOperation {
@@ -161,7 +217,10 @@ export function removeStateOp(def: ComponentDefinition, name: string): EditOpera
 
 /** What uses a state, in the words the Inspector lists them: "Annual (button), Annual panel (shown for it)". */
 export function stateUseWords(def: ComponentDefinition, name: string): string[] {
-  return stateUsers(def, name).map(({ node, field }) => `${node.name?.trim() || node.id} (${field === 'stateAction' ? 'its click' : field === 'when' ? 'shown for it' : field === 'unless' ? 'hidden for it' : 'its look'})`);
+  return stateUsers(def, name).map(
+    ({ node, field }) =>
+      `${node.name?.trim() || node.id} (${field === 'stateAction' ? 'its click' : field === 'when' ? 'shown for it' : field === 'unless' ? 'hidden for it' : 'its look'})`
+  );
 }
 
 /** One choice of what clicking a button does, as the Inspector offers it, and the action it sets (null: nothing). */
@@ -171,7 +230,14 @@ export interface ClickChoice {
   action: StateAction | null;
 }
 
-const optionLabel = (s: UiStateSchema, value: unknown) => (s.type === 'enum' ? (s.options.find((o) => o.value === value)?.label ?? String(value)) : s.type === 'item' ? `item ${Number(value) + 1}` : value ? 'on' : 'off');
+const optionLabel = (s: UiStateSchema, value: unknown) =>
+  s.type === 'enum'
+    ? (s.options.find((o) => o.value === value)?.label ?? String(value))
+    : s.type === 'item'
+      ? `item ${Number(value) + 1}`
+      : value
+        ? 'on'
+        : 'off';
 
 /** A state action in words: "Switch Billing to Annual", "Toggle Details", "Next Slide". */
 export function actionWords(def: ComponentDefinition, action: StateAction): string {
@@ -190,12 +256,15 @@ export function actionWords(def: ComponentDefinition, action: StateAction): stri
       return `Make its item the ${words.charAt(0).toLowerCase()}${words.slice(1)}`;
     }
     default:
-      return s?.type === 'boolean' ? `Turn ${label} ${action.value ? 'on' : 'off'}` : `Switch ${label} to ${s ? optionLabel(s, action.value) : String(action.value)}`;
+      return s?.type === 'boolean'
+        ? `Turn ${label} ${action.value ? 'on' : 'off'}`
+        : `Switch ${label} to ${s ? optionLabel(s, action.value) : String(action.value)}`;
   }
 }
 
 /** The key a click choice is known by in the Inspector's list: the same action, the same key, whatever `wrap` says. */
-export const clickKey = (action: StateAction | null | undefined): string => (!action ? '' : JSON.stringify([action.op, action.state, action.op === 'set' ? action.value : null]));
+export const clickKey = (action: StateAction | null | undefined): string =>
+  !action ? '' : JSON.stringify([action.op, action.state, action.op === 'set' ? action.value : null]);
 
 /**
  * Everything a button can do to the component's UI state: each option of each choice, a toggle, on and off, next and
@@ -206,13 +275,22 @@ export function clickChoices(def: ComponentDefinition, nodeId?: string): ClickCh
   for (const name of Object.keys(def.state ?? {})) {
     const s = declared(def, name);
     if (!s) continue;
-    const selects = s.type === 'item' && nodeId !== undefined && !!def.tree?.nodes[nodeId] && !itemScopeProblem(def, nodeId, name, s, 'selects');
+    const selects =
+      s.type === 'item' && nodeId !== undefined && !!def.tree?.nodes[nodeId] && !itemScopeProblem(def, nodeId, name, s, 'selects');
     const actions: StateAction[] =
       s.type === 'boolean'
-        ? [{ state: name, op: 'toggle' }, { state: name, op: 'set', value: true }, { state: name, op: 'set', value: false }]
+        ? [
+            { state: name, op: 'toggle' },
+            { state: name, op: 'set', value: true },
+            { state: name, op: 'set', value: false }
+          ]
         : s.type === 'item'
           ? [...(selects ? [{ state: name, op: 'select' } as StateAction] : []), { state: name, op: 'next' }, { state: name, op: 'prev' }]
-          : [...s.options.map((o): StateAction => ({ state: name, op: 'set', value: o.value })), { state: name, op: 'next' }, { state: name, op: 'prev' }];
+          : [
+              ...s.options.map((o): StateAction => ({ state: name, op: 'set', value: o.value })),
+              { state: name, op: 'next' },
+              { state: name, op: 'prev' }
+            ];
     for (const action of actions) out.push({ key: clickKey(action), label: actionWords(def, action), action });
   }
   return out;

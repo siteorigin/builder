@@ -21,10 +21,16 @@ const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops
 const tree = (s: ProjectState, owner: OwnerRef) => allTrees(s).find((t) => t.owner.kind === owner.kind && t.owner.id === owner.id)!;
 const homeOwner = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });
 /** A colour the theme declares, other than Teal: a replacement the engine would otherwise accept. */
-const themeColour = (s: ProjectState): TokenDef => getTheme(s.site.themeId).tokens.find((t) => t.group === 'color' && typeof t.value === 'string')!;
+const themeColour = (s: ProjectState): TokenDef =>
+  getTheme(s.site.themeId).tokens.find((t) => t.group === 'color' && typeof t.value === 'string')!;
 
 function withTeal(): ProjectState {
-  return run(createStarterState('business', 'Test Studio', false), { type: 'token.create', group: 'color', label: 'Teal', value: '#008080' });
+  return run(createStarterState('business', 'Test Studio', false), {
+    type: 'token.create',
+    group: 'color',
+    label: 'Teal',
+    value: '#008080'
+  });
 }
 
 /** Sets one node's base colour in a tree, as stored data. */
@@ -40,7 +46,14 @@ function colour(s: ProjectState, owner: OwnerRef, value: unknown): ProjectState 
 function withArchive(): ProjectState {
   return run(
     withTeal(),
-    { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } },
+    {
+      type: 'collection.create',
+      collectionId: 'notes',
+      name: 'Notes',
+      kind: 'editorial',
+      route: '/notes/',
+      pages: { detail: true, archive: true }
+    },
     { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' },
     { type: 'node.insert', newNodeId: 'n_archived', owner: { kind: 'archive', id: 'notes' }, parentId: null, componentId: 'contact.form' }
   );
@@ -56,7 +69,9 @@ describe('where a site style is written as a CSS variable (#2308)', () => {
     expect(tokenUsageCounts(s)[TEAL]).toBeUndefined();
     expect(literalTokenUses(s, TEAL)).toEqual([home]);
     expect(literalTokenUses(s, other)).toEqual([]);
-    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: TEAL, replacementTokenId: other }])).toThrow(`"Teal" is written into ${home}. Change those first.`);
+    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: TEAL, replacementTokenId: other }])).toThrow(
+      `"Teal" is written into ${home}. Change those first.`
+    );
     // Written as a link instead, the same replacement goes through.
     const linked = colour(base, homeOwner(base), { token: TEAL });
     expect(applyOperations(linked, [{ type: 'token.remove', tokenId: TEAL, replacementTokenId: other }]).state.tokens.custom).toEqual([]);
@@ -65,15 +80,28 @@ describe('where a site style is written as a CSS variable (#2308)', () => {
   it('names other styles by their names, the site’s own CSS, and a variant of a project component', () => {
     let s = run(withTeal(), { type: 'token.create', group: 'color', label: 'Ocean', value: '#0000ff' });
     const home = homeOwner(s);
-    const made = applyOperations(s, [{ type: 'component.createFromNode', owner: home, nodeId: tree(s, home).tree.rootIds[0], name: 'Band' }]);
+    const made = applyOperations(s, [
+      { type: 'component.createFromNode', owner: home, nodeId: tree(s, home).tree.rootIds[0], name: 'Band' }
+    ]);
     s = structuredClone(made.state);
     s.tokens.custom.find((c) => c.label === 'Ocean')!.value = 'var(--so-color-custom-teal)';
     s.site.globalCss = '.x { border-color: var( --so-color-custom-teal ); }';
     const def = s.components[made.results[0].definitionId as string];
     const nodeId = def.tree!.rootIds[0];
-    def.variantAxes = { tone: { label: 'Tone', default: 'plain', options: { plain: { label: 'Plain' }, teal: { label: 'Teal', styles: { [nodeId]: { base: { color: 'VAR(--so-color-custom-teal)' } } } } } } } as never;
+    def.variantAxes = {
+      tone: {
+        label: 'Tone',
+        default: 'plain',
+        options: {
+          plain: { label: 'Plain' },
+          teal: { label: 'Teal', styles: { [nodeId]: { base: { color: 'VAR(--so-color-custom-teal)' } } } }
+        }
+      }
+    } as never;
     expect(literalTokenUses(s, TEAL)).toEqual(['Band', 'the site style "Ocean"', "the site's custom CSS"]);
-    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: TEAL }])).toThrow('"Teal" is written into Band, the site style "Ocean", the site\'s custom CSS. Change those first.');
+    expect(() => applyOperations(s, [{ type: 'token.remove', tokenId: TEAL }])).toThrow(
+      '"Teal" is written into Band, the site style "Ocean", the site\'s custom CSS. Change those first.'
+    );
     // A longer variable that starts the same, or another style's, is not this style.
     s.site.globalCss = '.x { color: var(--so-color-custom-teal-2); background: var(--so-color-custom-ocean); }';
     expect(literalTokenUses(s, TEAL)).not.toContain("the site's custom CSS");
@@ -85,11 +113,17 @@ describe('where a site style is linked (#2308)', () => {
     let s = withArchive();
     const home = homeOwner(s);
     const dark = themeColour(s);
-    const made = applyOperations(s, [{ type: 'component.createFromNode', owner: home, nodeId: tree(s, home).tree.rootIds[0], name: 'Teal band' }]);
+    const made = applyOperations(s, [
+      { type: 'component.createFromNode', owner: home, nodeId: tree(s, home).tree.rootIds[0], name: 'Teal band' }
+    ]);
     const defId = made.results[0].definitionId as string;
     // Taken off the page again: the definition stays in the project, unplaced.
     s = run(made.state, { type: 'node.remove', owner: home, nodeId: made.results[0].nodeId as string });
-    expect(allTrees(s).flatMap((t) => Object.values(t.tree.nodes)).some((n) => n.kind === 'instance' && n.definitionId === defId)).toBe(false);
+    expect(
+      allTrees(s)
+        .flatMap((t) => Object.values(t.tree.nodes))
+        .some((n) => n.kind === 'instance' && n.definitionId === defId)
+    ).toBe(false);
     s = colour(s, { kind: 'component', id: defId }, { token: TEAL });
     s = colour(s, { kind: 'archive', id: 'notes' }, { token: TEAL });
     s = structuredClone(s);
@@ -128,13 +162,36 @@ describe('where a site style is linked (#2308)', () => {
 });
 
 describe('Site styles → Yours (#2308)', () => {
-  vi.stubGlobal('window', { builder: {}, platform: 'darwin', addEventListener: () => undefined, removeEventListener: () => undefined, matchMedia: () => ({ matches: false }) });
+  vi.stubGlobal('window', {
+    builder: {},
+    platform: 'darwin',
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    matchMedia: () => ({ matches: false })
+  });
   /** Renderer code, outside the Node type-check project: loaded by path at run time. */
   const PANEL = '../../src/renderer/src/panels/CustomTokens';
-  type Row = { t: TokenDef; fresh: boolean; uses: number; propUses: number; where: string[]; written: string[]; tokens: TokenDef[]; state: ProjectState; open: boolean; onOpen: () => void; onEditText: () => void };
-  const load = async () => (await import(/* @vite-ignore */ PANEL)) as { CustomTokens: FunctionComponent<{ state: ProjectState; onEditText: () => void }>; StyleRow: FunctionComponent<Row> };
+  type Row = {
+    t: TokenDef;
+    fresh: boolean;
+    uses: number;
+    propUses: number;
+    where: string[];
+    written: string[];
+    tokens: TokenDef[];
+    state: ProjectState;
+    open: boolean;
+    onOpen: () => void;
+    onEditText: () => void;
+  };
+  const load = async () =>
+    (await import(/* @vite-ignore */ PANEL)) as {
+      CustomTokens: FunctionComponent<{ state: ProjectState; onEditText: () => void }>;
+      StyleRow: FunctionComponent<Row>;
+    };
   const badge = (html: string) => /ss-custom-uses">([^<]*)</.exec(html)?.[1];
-  const list = async (state: ProjectState) => renderToStaticMarkup(createElement((await load()).CustomTokens, { state, onEditText: () => {} }));
+  const list = async (state: ProjectState) =>
+    renderToStaticMarkup(createElement((await load()).CustomTokens, { state, onEditText: () => {} }));
 
   it('marks a style written as a CSS variable as in use, and asks before removing it', async () => {
     const base = withTeal();
@@ -158,8 +215,24 @@ describe('Site styles → Yours (#2308)', () => {
     const { StyleRow } = await load();
     const s = withTeal();
     const t = s.tokens.custom[0];
-    const html = renderToStaticMarkup(createElement(StyleRow, { t, fresh: false, uses: 0, propUses: 0, where: [], written: ['Home', 'the site’s custom CSS'], tokens: effectiveTokens(s), state: s, open: true, onOpen: () => {}, onEditText: () => {} }));
-    expect(html).toContain('Written into <strong>Home, the site’s custom CSS</strong> as <span class="mono">--so-color-custom-teal</span>.');
+    const html = renderToStaticMarkup(
+      createElement(StyleRow, {
+        t,
+        fresh: false,
+        uses: 0,
+        propUses: 0,
+        where: [],
+        written: ['Home', 'the site’s custom CSS'],
+        tokens: effectiveTokens(s),
+        state: s,
+        open: true,
+        onOpen: () => {},
+        onEditText: () => {}
+      })
+    );
+    expect(html).toContain(
+      'Written into <strong>Home, the site’s custom CSS</strong> as <span class="mono">--so-color-custom-teal</span>.'
+    );
     expect(html).not.toContain('ss-custom-used-in">Used in');
   });
 });

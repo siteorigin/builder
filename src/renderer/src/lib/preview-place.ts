@@ -39,7 +39,11 @@ export function previewPlace(state: ProjectState, path: string): PreviewPlace {
  * site is previewed and it is no page or entry of the editor's, nor the address of the view already shown (a
  * collection's index layout open on its index); null anywhere else, where the editor names its own view.
  */
-export function arrivedPreviewAt(state: ProjectState, s: { pageId: string | null; templateMode: TemplateMode | null; mode: 'edit' | 'preview' }, path: string): string | null {
+export function arrivedPreviewAt(
+  state: ProjectState,
+  s: { pageId: string | null; templateMode: TemplateMode | null; mode: 'edit' | 'preview' },
+  path: string
+): string | null {
   if (s.mode !== 'preview' || viewAt(state, null, path)) return null;
   const route = shownView(state, s.pageId, s.templateMode)?.route;
   return route && (route === path || route === `${path}/` || `${route}/` === path) ? null : path;

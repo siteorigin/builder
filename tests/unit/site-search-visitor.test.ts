@@ -44,7 +44,11 @@ function exportedSite(settings: EditOperation[] = []) {
     name: 'Text',
     properties: { heading: P.str('Heading', 'Heading'), body: P.text('Text', '') },
     parts: { root: { nodeId: 'root', label: 'Text' } },
-    build: (b) => b.el('root', 'section', { name: 'Text' }, [b.text('heading', 'h2', prop('heading'), { name: 'Heading' }), b.text('body', 'p', prop('body'), { name: 'Text' })])
+    build: (b) =>
+      b.el('root', 'section', { name: 'Text' }, [
+        b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
+        b.text('body', 'p', prop('body'), { name: 'Text' })
+      ])
   });
   apply([
     { type: 'page.create', pageId: 'pg_find', title: 'Find a project', route: '/portfolio/find/' },
@@ -54,7 +58,12 @@ function exportedSite(settings: EditOperation[] = []) {
     const id = `pg_p${n}`;
     apply([
       { type: 'page.create', pageId: id, title: `Workshop commission ${n}`, route: `/portfolio/workshop-commission-${n}/` },
-      { type: 'node.insert', owner: { kind: 'page', id }, definitionId: text.id, props: { heading: `Commission ${n}`, body: `A piece in oak and linen, number ${n} of the series.` } }
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id },
+        definitionId: text.id,
+        props: { heading: `Commission ${n}`, body: `A piece in oak and linen, number ${n} of the series.` }
+      }
     ]);
   }
   apply(settings);
@@ -139,7 +148,12 @@ window.mountSearch = (searches, later) => {
 	flushSync();
 };`,
     '\0layout': compile(LAYOUT, { filename: 'Layout.svelte', generate: 'client', runes: true }).js.code,
-    'site-search-component': compile(files.get(searchFile)!, { filename: 'SiteSearch.svelte', generate: 'client', css: 'injected', runes: true }).js.code,
+    'site-search-component': compile(files.get(searchFile)!, {
+      filename: 'SiteSearch.svelte',
+      generate: 'client',
+      css: 'injected',
+      runes: true
+    }).js.code,
     '\0helper': files.get(`${RUNTIME_DIR}/${SEARCH_HELPER_FILE}`)!,
     '\0index': files.get(`${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`)!,
     '../runtime/visitor-text.js': files.get(`${RUNTIME_DIR}/visitor-text.js`)!,
@@ -155,7 +169,8 @@ window.mountSearch = (searches, later) => {
     plugins: [
       {
         name: 'site-search',
-        resolveId: (id) => (id in modules ? id : id === `../runtime/${SEARCH_HELPER_FILE}` ? '\0helper' : id === `./${SEARCH_INDEX_FILE}` ? '\0index' : null),
+        resolveId: (id) =>
+          id in modules ? id : id === `../runtime/${SEARCH_HELPER_FILE}` ? '\0helper' : id === `./${SEARCH_INDEX_FILE}` ? '\0index' : null,
         load: (id) => modules[id] ?? null
       }
     ],
@@ -175,7 +190,10 @@ describe.skipIf(!browserInstalled)('site search for a visitor', () => {
   let script: string;
 
   beforeAll(async () => {
-    const [bundled, launched] = await Promise.allSettled([bundle(), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    const [bundled, launched] = await Promise.allSettled([
+      bundle(),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (bundled.status === 'rejected') throw bundled.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -245,7 +263,9 @@ describe.skipIf(!browserInstalled)('site search for a visitor', () => {
       await page.keyboard.press('Tab');
       await expect(page.evaluate('document.activeElement.textContent.trim()')).resolves.toBe('Search');
       await page.keyboard.press('Tab');
-      await expect(page.evaluate('document.activeElement.getAttribute("href")')).resolves.toBe(`${BASE}/portfolio/workshop-commission-105/`);
+      await expect(page.evaluate('document.activeElement.getAttribute("href")')).resolves.toBe(
+        `${BASE}/portfolio/workshop-commission-105/`
+      );
       await page.keyboard.press('Enter');
       await page.waitForURL(`${ORIGIN}${BASE}/portfolio/workshop-commission-105/`);
       expect(visited.at(-1)).toBe(`${BASE}/portfolio/workshop-commission-105/`);
@@ -276,7 +296,9 @@ describe.skipIf(!browserInstalled)('site search for a visitor', () => {
     await withSearch(async (page) => {
       await box(page).fill('workshop');
       await box(page).press('Enter');
-      await expect.poll(() => status(page).innerText()).toBe('150 pages match “workshop”. The first 20 are shown; add words to narrow the search.');
+      await expect
+        .poll(() => status(page).innerText())
+        .toBe('150 pages match “workshop”. The first 20 are shown; add words to narrow the search.');
       await expect(results(page).count()).resolves.toBe(20);
       await expect(results(page).first().locator('mark').first().innerText()).resolves.toBe('Workshop');
       // Part of the title marked, its words still read apart.
@@ -312,7 +334,9 @@ describe.skipIf(!browserInstalled)('site search for a visitor', () => {
     await withSearch(async (page) => {
       await expect.poll(() => status(page).innerText()).toBe('1 page matches “commission 105”.');
       await expect(box(page).inputValue()).resolves.toBe('commission 105');
-      await expect(results(page).first().getByRole('link').getAttribute('href')).resolves.toBe(`${BASE}/portfolio/workshop-commission-105/`);
+      await expect(results(page).first().getByRole('link').getAttribute('href')).resolves.toBe(
+        `${BASE}/portfolio/workshop-commission-105/`
+      );
     }, `${AT}?q=commission+105`);
   });
 
@@ -326,10 +350,16 @@ describe.skipIf(!browserInstalled)('site search for a visitor', () => {
       await page.goBack();
       await page.waitForURL((url) => url.pathname === AT);
       // The list the visitor left is there as the search starts, kept rather than searched for again.
-      await expect(page.evaluate(`window.mountSearch(${JSON.stringify([{ heading: 'Find a project' }])}), document.querySelectorAll('.so-search__result').length`)).resolves.toBe(1);
+      await expect(
+        page.evaluate(
+          `window.mountSearch(${JSON.stringify([{ heading: 'Find a project' }])}), document.querySelectorAll('.so-search__result').length`
+        )
+      ).resolves.toBe(1);
       await expect(status(page).innerText()).resolves.toBe('1 page matches “commission 105”.');
       await expect(box(page).inputValue()).resolves.toBe('commission 105');
-      await expect(results(page).first().getByRole('link').getAttribute('href')).resolves.toBe(`${BASE}/portfolio/workshop-commission-105/`);
+      await expect(results(page).first().getByRole('link').getAttribute('href')).resolves.toBe(
+        `${BASE}/portfolio/workshop-commission-105/`
+      );
     });
   });
 
@@ -406,7 +436,9 @@ describe.skipIf(!browserInstalled)('site search for a visitor', () => {
         await box(page).press('Enter');
         await second.fill('zeppelin');
         await second.press('Enter');
-        await expect.poll(() => page.getByRole('status').nth(1).innerText()).toBe('No pages match “zeppelin”. Try fewer or different words.');
+        await expect
+          .poll(() => page.getByRole('status').nth(1).innerText())
+          .toBe('No pages match “zeppelin”. Try fewer or different words.');
         await expect.poll(() => results(page).count()).toBe(1);
         // Words typed into the first box after its search, not sent: Back keeps them and the list that was followed.
         await box(page).fill('commission 10');
@@ -452,7 +484,12 @@ describe.skipIf(!browserInstalled)('site search for a visitor', () => {
       await expect.poll(() => results(page).count()).toBe(20);
       await expect(page.evaluate('document.documentElement.scrollWidth')).resolves.toBeLessThanOrEqual(360);
       // The box, its Search and Clear search buttons, and a result.
-      for (const target of [box(page), page.getByRole('button', { name: 'Search', exact: true }), page.getByRole('button', { name: 'Clear search' }), results(page).first().getByRole('link')]) {
+      for (const target of [
+        box(page),
+        page.getByRole('button', { name: 'Search', exact: true }),
+        page.getByRole('button', { name: 'Clear search' }),
+        results(page).first().getByRole('link')
+      ]) {
         const size = await target.boundingBox();
         expect(size!.height).toBeGreaterThanOrEqual(44);
       }
@@ -465,7 +502,13 @@ describe.skipIf(!browserInstalled)('site search for a visitor', () => {
 const SERVICE = 'https://search.example.com/api/search';
 
 /** One page the service finds, as SearchSocket answers. */
-const hit = (url: string, title: string, extra: Record<string, unknown> = {}) => ({ url, title, snippet: 'Shelves of oak and linen, lit from the north, for a quiet workspace away from the street.', score: 0.9, ...extra });
+const hit = (url: string, title: string, extra: Record<string, unknown> = {}) => ({
+  url,
+  title,
+  snippet: 'Shelves of oak and linen, lit from the north, for a quiet workspace away from the street.',
+  score: 0.9,
+  ...extra
+});
 const answer = (results: unknown[]) => JSON.stringify({ q: 'x', scope: 'main', results, meta: { timingsMs: { search: 3, total: 4 } } });
 
 describe.skipIf(!browserInstalled)('site search through SearchSocket for a visitor (#1403)', () => {
@@ -491,12 +534,20 @@ describe.skipIf(!browserInstalled)('site search through SearchSocket for a visit
    * The search on a page of the site, with the service answering each search by `respond` (the query and the request
    * body), and every request it was sent recorded. The site's own index is never served: a search of it fails.
    */
-  async function withService(respond: (q: string) => { status?: number; body: string; delay?: number }, body: (page: Page, asked: Array<Record<string, unknown>>, stopped: string[]) => Promise<void>, at = AT) {
+  async function withService(
+    respond: (q: string) => { status?: number; body: string; delay?: number },
+    body: (page: Page, asked: Array<Record<string, unknown>>, stopped: string[]) => Promise<void>,
+    at = AT
+  ) {
     const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
     const asked: Array<Record<string, unknown>> = [];
     // The searches the page stopped on their way, by what they searched for.
     const stopped: string[] = [];
-    const cors = { 'access-control-allow-origin': ORIGIN, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type, accept' };
+    const cors = {
+      'access-control-allow-origin': ORIGIN,
+      'access-control-allow-methods': 'POST',
+      'access-control-allow-headers': 'content-type, accept'
+    };
     try {
       const page = await context.newPage();
       page.on('requestfailed', (request) => {
@@ -513,7 +564,9 @@ describe.skipIf(!browserInstalled)('site search through SearchSocket for a visit
         asked.push(request);
         const reply = respond(String(request.q));
         if (reply.delay) await new Promise((r) => setTimeout(r, reply.delay));
-        return route.fulfill({ status: reply.status ?? 200, headers: { ...cors, 'content-type': 'application/json' }, body: reply.body }).catch(() => {});
+        return route
+          .fulfill({ status: reply.status ?? 200, headers: { ...cors, 'content-type': 'application/json' }, body: reply.body })
+          .catch(() => {});
       });
       await page.goto(`${ORIGIN}${at}`);
       await page.evaluate(`window.mountSearch(${JSON.stringify([{ heading: 'Find a project' }])})`);
@@ -529,7 +582,12 @@ describe.skipIf(!browserInstalled)('site search through SearchSocket for a visit
 
   it('finds a page by what it means, from a search in the address, and opens it at the words found', async () => {
     await withService(
-      () => ({ body: answer([hit('/library/reading-room/', 'Reading room', { sectionTitle: 'A quiet corner' }), hit('https://elsewhere.example/x/', 'Elsewhere')]) }),
+      () => ({
+        body: answer([
+          hit('/library/reading-room/', 'Reading room', { sectionTitle: 'A quiet corner' }),
+          hit('https://elsewhere.example/x/', 'Elsewhere')
+        ])
+      }),
       async (page, asked) => {
         await expect.poll(() => status(page).innerText()).toBe('1 page matches “quiet workspace”.');
         expect(asked).toEqual([{ q: 'quiet workspace', topK: 20, groupBy: 'page', pathPrefix: '/library/' }]);
@@ -548,7 +606,12 @@ describe.skipIf(!browserInstalled)('site search through SearchSocket for a visit
 
   it('says the search failed when the service cannot answer, and nothing of a search overtaken by a newer one', async () => {
     await withService(
-      (q) => (q === 'slow' ? { body: answer([hit('/library/old/', 'Old result')]), delay: 1500 } : q === 'broken' ? { status: 500, body: '{}' } : { body: answer([hit('/library/new/', 'New result')]) }),
+      (q) =>
+        q === 'slow'
+          ? { body: answer([hit('/library/old/', 'Old result')]), delay: 1500 }
+          : q === 'broken'
+            ? { status: 500, body: '{}' }
+            : { body: answer([hit('/library/new/', 'New result')]) },
       async (page, asked, stopped) => {
         await box(page).fill('broken');
         await box(page).press('Enter');
@@ -583,7 +646,10 @@ describe.skipIf(!browserInstalled)('site search on a site in French, with its ow
   let script: string;
 
   beforeAll(async () => {
-    const [bundled, launched] = await Promise.allSettled([bundle([{ type: 'site.update', language: 'fr' }]), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    const [bundled, launched] = await Promise.allSettled([
+      bundle([{ type: 'site.update', language: 'fr' }]),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (bundled.status === 'rejected') throw bundled.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -600,11 +666,15 @@ describe.skipIf(!browserInstalled)('site search on a site in French, with its ow
     try {
       const page = await context.newPage();
       await page.route(`${ORIGIN}/**`, (route) =>
-        new URL(route.request().url()).pathname === `${BASE}/search.js` ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script }) : route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE })
+        new URL(route.request().url()).pathname === `${BASE}/search.js`
+          ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+          : route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE })
       );
       await page.goto(`${ORIGIN}${AT}`);
       // The props a Site search placed on the page and left alone has.
-      const props = Object.fromEntries(Object.entries(makeInstance(siteSearchDefinition(), {}).props).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+      const props = Object.fromEntries(
+        Object.entries(makeInstance(siteSearchDefinition(), {}).props).filter(([, v]) => typeof v === 'string')
+      ) as Record<string, string>;
       // Beside it, one whose author named the box and both buttons, and one with no labels at all but a clear button
       // name of spaces alone, which says what the component itself falls back on.
       const named = { heading: 'Chercher', label: 'Chercher un projet', buttonLabel: 'Go', clearLabel: 'Vider la case' };

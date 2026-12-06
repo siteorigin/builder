@@ -21,7 +21,19 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://credential-bridge.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 /** The app's own stylesheets, in its cascade order. */
-const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SiteStyles.css', 'panels/SourceModal.css', 'panels/SourceDialog.css', 'panels/EndpointsPanel.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
+const CSS = [
+  '@layer tokens, reset, base, primitives, layout, components;',
+  ...[
+    'styles/tokens.css',
+    'styles/reset.css',
+    'styles/primitives.css',
+    'styles/layout.css',
+    'panels/SiteStyles.css',
+    'panels/SourceModal.css',
+    'panels/SourceDialog.css',
+    'panels/EndpointsPanel.css'
+  ].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+].join('\n');
 
 /** `window.__mount` is 'source' for Connect external source, with a draft naming the secret cms-token, or 'endpoints'. */
 const ENTRY = [
@@ -75,14 +87,19 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'credential-bridge',
         enforce: 'pre',
         // The stylesheets go into the page in the app's order instead.
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -98,7 +115,12 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
   let script: string;
   let page: Page;
   let errors: string[];
-  const state = run(createStarterState('blank', 'Test Studio', false), { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured' });
+  const state = run(createStarterState('blank', 'Test Studio', false), {
+    type: 'collection.create',
+    collectionId: 'team',
+    name: 'Team',
+    kind: 'structured'
+  });
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
@@ -113,7 +135,10 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
   });
 
   /** Show `mount` with the bridge's starting answers. */
-  async function open(mount: 'source' | 'endpoints', start: { names?: string[]; links?: unknown; env?: unknown; holdLinks?: boolean; failLinks?: number }) {
+  async function open(
+    mount: 'source' | 'endpoints',
+    start: { names?: string[]; links?: unknown; env?: unknown; holdLinks?: boolean; failLinks?: number }
+  ) {
     const context = await browser.newContext({ viewport: { width: 900, height: 1400 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -123,7 +148,10 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${CSS}</style><body><div id="root"></div><script>${before}${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${CSS}</style><body><div id="root"></div><script>${before}${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
   }
@@ -164,7 +192,10 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
   });
 
   it('changes no secret while what it shares cannot be read, and reads it again when asked', async () => {
-    await open('source', { links: { links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: null }], variables: ['CMS_TOKEN'] }, failLinks: 2 });
+    await open('source', {
+      links: { links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: null }], variables: ['CMS_TOKEN'] },
+      failLinks: 2
+    });
     await secret().waitFor();
     const failed = page.getByRole('alert').filter({ hasText: 'The saved secrets could not be read' });
     await failed.waitFor();
@@ -202,7 +233,8 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
   });
 
   it('says why a shared variable cannot be signed in with, and leaves its value to the Endpoints panel without Developer mode', async () => {
-    const problem = 'The secret "cms-token" takes its value from the endpoint variable CMS_TOKEN, which has no value on this computer. Set it in the Endpoints panel.';
+    const problem =
+      'The secret "cms-token" takes its value from the endpoint variable CMS_TOKEN, which has no value on this computer. Set it in the Endpoints panel.';
     await open('source', { links: { links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem }], variables: null } });
     await secret().waitFor();
     expect(await secret().locator('.badge').textContent()).toBe('CMS_TOKEN can’t be used');
@@ -211,7 +243,14 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     expect(await secret().textContent()).toContain('CMS_TOKEN’s value is changed in the Endpoints panel, with Developer mode on.');
     // The footer's way to fix it leads to what can be done here: keeping it apart, allowed without Developer mode.
     await page.getByRole('button', { name: 'Give the secret cms-token a value it can sign in with' }).click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { activeElement: { textContent: string } | null } }).document.activeElement?.textContent)).toBe('Keep a separate copy');
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (globalThis as unknown as { document: { activeElement: { textContent: string } | null } }).document.activeElement?.textContent
+        )
+      )
+      .toBe('Keep a separate copy');
     await secret().getByRole('button', { name: 'Keep a separate copy' }).click();
     await expect.poll(calls).toEqual([['linkSourceSecret', 'cms-token', null, 'w1']]);
   });
@@ -234,18 +273,24 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     await row.waitFor();
     expect(await row.textContent()).toContain('Shared with source secret api-key');
     // A link to a variable no longer here is said, not left to fail the next sync.
-    expect(await page.getByRole('note').filter({ hasText: 'old-key' }).textContent()).toContain('shares the value of OLD_TOKEN, which this project no longer has');
+    expect(await page.getByRole('note').filter({ hasText: 'old-key' }).textContent()).toContain(
+      'shares the value of OLD_TOKEN, which this project no longer has'
+    );
     // Added with a saved secret's value: named for it unless named otherwise, with no value typed.
     await page.getByLabel('Where its value comes from').selectOption('cms-token');
     expect(await page.getByLabel('Value on this computer (optional)').count()).toBe(0);
     expect(await page.getByLabel('Variable name').getAttribute('placeholder')).toBe('CMS_TOKEN');
     await page.getByRole('button', { name: 'Add variable' }).click();
-    await expect.poll(calls).toEqual([['changeEndpointVariable', { name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'cms-token' }, 'w1']]);
+    await expect
+      .poll(calls)
+      .toEqual([['changeEndpointVariable', { name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'cms-token' }, 'w1']]);
     // Never by adding a variable that is already here: its value would be replaced unasked.
     await page.getByLabel('Where its value comes from').selectOption('cms-token');
     await page.getByLabel('Variable name').fill('SEARCH_KEY');
     await page.getByRole('button', { name: 'Add variable' }).click();
-    expect(await page.locator('.ep-env .ep-error').textContent()).toBe('SEARCH_KEY is already a variable here: give it cms-token’s value with its Change value instead.');
+    expect(await page.locator('.ep-env .ep-error').textContent()).toBe(
+      'SEARCH_KEY is already a variable here: give it cms-token’s value with its Change value instead.'
+    );
     expect(await calls()).toHaveLength(1);
     await page.getByLabel('Variable name').fill('');
     // An existing variable's value from a saved secret.
@@ -260,7 +305,9 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     const clearing = confirm('Clear SEARCH_KEY’s value?');
     await row.getByRole('button', { name: 'Clear value' }).click();
     await clearing.waitFor();
-    expect(await clearing.textContent()).toContain('The source secret api-key signs in with its value: its source can’t sync until SEARCH_KEY has a value again.');
+    expect(await clearing.textContent()).toContain(
+      'The source secret api-key signs in with its value: its source can’t sync until SEARCH_KEY has a value again.'
+    );
     await clearing.getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(() => clearing.count()).toBe(0);
     expect(await calls()).toHaveLength(2);
@@ -277,7 +324,13 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
   });
 
   it('draws each button and field of a row at one height (#3389)', async () => {
-    await open('endpoints', { env: { variables: [{ name: 'SEARCH_KEY', local: true, declared: true }], declarations: 'managed', sourceSecrets: { own: ['cms-token'], linked: [] } } });
+    await open('endpoints', {
+      env: {
+        variables: [{ name: 'SEARCH_KEY', local: true, declared: true }],
+        declarations: 'managed',
+        sourceSecrets: { own: ['cms-token'], linked: [] }
+      }
+    });
     const row = page.locator('.ep-var', { hasText: 'SEARCH_KEY' });
     await row.waitFor();
     // Name, where the value comes from, the value, Add variable.

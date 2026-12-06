@@ -90,7 +90,12 @@ export function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
     counted.set(id, n);
     return n;
   };
-  const once = (owner: OwnerRef) => (owner.kind === 'component' ? showsOf(owner.id) : owner.kind === 'template' || owner.kind === 'archive' ? layoutRoutes(st, owner).length : 1);
+  const once = (owner: OwnerRef) =>
+    owner.kind === 'component'
+      ? showsOf(owner.id)
+      : owner.kind === 'template' || owner.kind === 'archive'
+        ? layoutRoutes(st, owner).length
+        : 1;
   const shows = (list: ReturnType<typeof placesOf>): number => list.reduce((n, p) => n + p.nodeIds.length * once(p.owner), 0);
   const appears = shows(places);
   // When nesting makes it show more often than it is placed, say how often, so a wide reach is never unexplained.
@@ -98,7 +103,14 @@ export function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
   const count = pages.size + routes.size;
   const where = everyPage ? 'shown on every page' : count ? `on ${plural(count, 'page')}` : 'on no page yet';
   const titles = [...[...pages].map((id) => st.pages[id]?.title ?? 'a page'), ...layouts.values()];
-  return { placements, appears, pages: count, titles, everyPage, text: placements ? `${plural(placements, 'placement')}${times} ${where}` : 'Not placed anywhere yet' };
+  return {
+    placements,
+    appears,
+    pages: count,
+    titles,
+    everyPage,
+    text: placements ? `${plural(placements, 'placement')}${times} ${where}` : 'Not placed anywhere yet'
+  };
 }
 
 /**
@@ -117,7 +129,15 @@ export function componentReachText(st: ProjectState, definitionId: string): stri
     const r = reachOf(st, placesOf(st, definitionId));
     // Only while the site has its storefront: disconnected, the store's pages aren't made.
     const template = r.everyPage || r.placements || !hasStorefront(st.site) ? null : templateKindOf(st, definitionId);
-    text = r.everyPage ? 'every page' : r.placements ? r.text : template ? `every ${template} page` : dependentsOf(st, definitionId).length ? 'needed by code' : 'not placed anywhere yet';
+    text = r.everyPage
+      ? 'every page'
+      : r.placements
+        ? r.text
+        : template
+          ? `every ${template} page`
+          : dependentsOf(st, definitionId).length
+            ? 'needed by code'
+            : 'not placed anywhere yet';
     known.set(definitionId, text);
   }
   return text;
@@ -162,10 +182,14 @@ export interface SharedReach {
 export function sharedReach(state: ProjectState, def: ComponentDefinition, owner: OwnerRef): SharedReach | null {
   if (owner.kind !== 'page' || def.kind !== 'managed') return null;
   const theme = def.owner !== 'project';
-  const places = placesOf(state, def.id).filter((p) => !(theme && p.owner.kind === 'component' && state.components[p.owner.id]?.owner !== 'project'));
+  const places = placesOf(state, def.id).filter(
+    (p) => !(theme && p.owner.kind === 'component' && state.components[p.owner.id]?.owner !== 'project')
+  );
   const uses = places.reduce((n, p) => n + p.nodeIds.length, 0);
   if (uses < 2) return null;
-  const names = places.map((p) => (p.owner.kind === 'shell' ? `the shared ${p.label.toLowerCase()}` : p.owner.kind === 'component' ? `inside ${p.label}` : p.label));
+  const names = places.map((p) =>
+    p.owner.kind === 'shell' ? `the shared ${p.label.toLowerCase()}` : p.owner.kind === 'component' ? `inside ${p.label}` : p.label
+  );
   const onPages = places.every((p) => p.owner.kind === 'page');
   const used = onPages && places.length === uses ? `Used on ${uses} pages: ${listed(names)}.` : `${uses} placements, on ${listed(names)}.`;
   return theme
@@ -182,10 +206,21 @@ export function sharedReach(state: ProjectState, def: ComponentDefinition, owner
  * making a copy of it would change nothing more (#3166). A code component's copy is still offered: it is how its
  * source becomes the project's own to edit.
  */
-type EmptyContentArgs = { noun: string; slots: SlotOverview[]; managed: boolean; canMakeUnique: boolean; locked: boolean; placements: number; wide: boolean };
+type EmptyContentArgs = {
+  noun: string;
+  slots: SlotOverview[];
+  managed: boolean;
+  canMakeUnique: boolean;
+  locked: boolean;
+  placements: number;
+  wide: boolean;
+};
 
 /** Which actions an empty Content section's note points at (and the Inspector shows as buttons beside it); none when Slots is the place to go. */
-export function emptyContentWays({ slots, managed, canMakeUnique, locked, placements }: EmptyContentArgs): { everywhere: boolean; unique: boolean } {
+export function emptyContentWays({ slots, managed, canMakeUnique, locked, placements }: EmptyContentArgs): {
+  everywhere: boolean;
+  unique: boolean;
+} {
   const none = { everywhere: false, unique: false };
   if (locked) return none;
   if (slots.some((s) => !s.closed && !s.damaged)) return none;
@@ -196,10 +231,15 @@ export function emptyContentWays({ slots, managed, canMakeUnique, locked, placem
 export function emptyContentNote(args: EmptyContentArgs): string {
   const { noun, slots, managed, locked, wide } = args;
   const none = `This ${noun} has no settings of its own`;
-  if (slots.some((s) => !s.closed && !s.damaged)) return locked ? `${none}. What it holds is listed in Slots.` : `${none}. Add elements inside it with Add in Slots.`;
-  if (slots.some((s) => !s.damaged && s.children.length && s.max !== undefined && s.count >= s.max)) return `${none}, and its slots are full. What they hold is listed in Slots.`;
+  if (slots.some((s) => !s.closed && !s.damaged))
+    return locked ? `${none}. What it holds is listed in Slots.` : `${none}. Add elements inside it with Add in Slots.`;
+  if (slots.some((s) => !s.damaged && s.children.length && s.max !== undefined && s.count >= s.max))
+    return `${none}, and its slots are full. What they hold is listed in Slots.`;
   const w = emptyContentWays(args);
-  const ways = [w.everywhere && (wide ? 'Edit everywhere… to change it wherever it appears' : 'Edit everywhere… to change its design'), w.unique && 'Make unique… to change a copy for this placement alone'].filter(Boolean);
+  const ways = [
+    w.everywhere && (wide ? 'Edit everywhere… to change it wherever it appears' : 'Edit everywhere… to change its design'),
+    w.unique && 'Make unique… to change a copy for this placement alone'
+  ].filter(Boolean);
   if (!ways.length) return managed ? `${none}: its content is part of its design.` : `${none}.`;
   return `${none}: its content is part of its design. Choose ${ways.join(', or ')}.`;
 }

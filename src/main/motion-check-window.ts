@@ -41,14 +41,20 @@ export function createMotionChecker(): MotionChecker {
         const u = new URL(details.url);
         // Reading only: a page that posts to the site's own endpoints as it opens (a visit counted) changes nothing.
         const reads = details.method === 'GET' || details.method === 'HEAD';
-        ok = u.protocol === 'data:' || u.protocol === 'blob:' || u.href === 'about:blank' || (allowed !== null && reads && (u.protocol === 'http:' || u.protocol === 'ws:') && u.host === allowed);
+        ok =
+          u.protocol === 'data:' ||
+          u.protocol === 'blob:' ||
+          u.href === 'about:blank' ||
+          (allowed !== null && reads && (u.protocol === 'http:' || u.protocol === 'ws:') && u.host === allowed);
       } catch {
         ok = false;
       }
       done({ cancel: !ok });
     });
     // Asked as a live session guest asks (runtime/policy): the project's own proxy rules send none of its requests on.
-    ses.webRequest.onBeforeSendHeaders((details, done) => done({ requestHeaders: { ...details.requestHeaders, [LIVE_GUEST_HEADER]: '1' } }));
+    ses.webRequest.onBeforeSendHeaders((details, done) =>
+      done({ requestHeaders: { ...details.requestHeaders, [LIVE_GUEST_HEADER]: '1' } })
+    );
     return ses;
   };
   let busy: Promise<unknown> = Promise.resolve();
@@ -64,7 +70,8 @@ export function createMotionChecker(): MotionChecker {
       try {
         const base = new URL(server);
         url = new URL(route, base).href;
-        if (new URL(url).origin !== base.origin || base.protocol !== 'http:') return { status: 'unchecked', why: 'The page is not on the preview.' };
+        if (new URL(url).origin !== base.origin || base.protocol !== 'http:')
+          return { status: 'unchecked', why: 'The page is not on the preview.' };
         allowed = base.host;
       } catch {
         return { status: 'unchecked', why: 'The page is not on the preview.' };
@@ -74,8 +81,17 @@ export function createMotionChecker(): MotionChecker {
         // Each check starts as a first visit: nothing an earlier page stored.
         await ses.clearStorageData().catch(() => undefined);
         if (signal?.aborted || started !== generation) return { status: 'unchecked', why: 'The check was called off.' };
-        const done = await inHiddenPage({ session: ses, width: WIDTH, height: HEIGHT, signal, open }, (page, gone) => checkMotionOnPage(page, url, { name: NAME, targets, width: WIDTH, height: HEIGHT, signal: gone }));
-        if (!done.ok) return { status: 'unchecked', why: done.why === 'not-opened' ? 'The check’s window did not open.' : `The page could not be checked: ${done.error instanceof Error ? done.error.message : String(done.error)}` };
+        const done = await inHiddenPage({ session: ses, width: WIDTH, height: HEIGHT, signal, open }, (page, gone) =>
+          checkMotionOnPage(page, url, { name: NAME, targets, width: WIDTH, height: HEIGHT, signal: gone })
+        );
+        if (!done.ok)
+          return {
+            status: 'unchecked',
+            why:
+              done.why === 'not-opened'
+                ? 'The check’s window did not open.'
+                : `The page could not be checked: ${done.error instanceof Error ? done.error.message : String(done.error)}`
+          };
         if (done.lost && done.value.status !== 'unchecked') return { status: 'unchecked', why: 'The page stopped responding.' };
         return done.value;
       } finally {

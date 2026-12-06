@@ -56,7 +56,11 @@ function project(): { s: ProjectState; def: ComponentDefinition } {
       build: (b) =>
         b.el('root', 'section', {}, [
           b.el('wrap', 'div', {}, [
-            b.el('grid', 'ul', { styles: { layout: 'grid', columns: 2 } }, [b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('title', 'h3', { $item: 'title' })])], { filter: { field: 'category', when: { $prop: 'filterable' } } })])
+            b.el('grid', 'ul', { styles: { layout: 'grid', columns: 2 } }, [
+              b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.text('title', 'h3', { $item: 'title' })])], {
+                filter: { field: 'category', when: { $prop: 'filterable' } }
+              })
+            ])
           ])
         ])
     }),
@@ -196,7 +200,11 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
   let designs: Built;
   let pageList: Built;
   beforeAll(async () => {
-    [designs, pageList, browser] = await Promise.all([built(project()), built(pageListProject()), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    [designs, pageList, browser] = await Promise.all([
+      built(project()),
+      built(pageListProject()),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+    ]);
   }, 120_000);
   afterAll(async () => {
     await browser?.close();
@@ -259,7 +267,9 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
 
   /** Sends the stand-in editor's message to the preview frame. */
   async function post({ page }: Opened, type: string, payload: unknown) {
-    await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type, payload })}, '*')`);
+    await page.evaluate(
+      `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type, payload })}, '*')`
+    );
   }
   /** Switches the preview between Edit and Preview, as the editor does. */
   async function mode(opened: Opened, to: 'edit' | 'preview') {
@@ -285,10 +295,18 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
     const { page, site, problems } = await open('clean');
     try {
       expect(await site.evaluate(`document.querySelector('.so-filter').fromServer === true`)).toBe(true);
-      expect(await state(site)).toEqual([...Array(2)].map(() => ({ pills: LABELS.map((l) => [l, String(l === 'All')]), shown: ALL, status: '4 items showing' })));
+      expect(await state(site)).toEqual(
+        [...Array(2)].map(() => ({ pills: LABELS.map((l) => [l, String(l === 'All')]), shown: ALL, status: '4 items showing' }))
+      );
       const first = site.locator('.so-filter').first();
       await first.getByRole('button', { name: 'Residential' }).click();
-      await expect.poll(async () => (await state(site))[0]).toEqual({ pills: LABELS.map((l) => [l, String(l === 'Residential')]), shown: ['Hill house', 'Lake house'], status: '2 items showing' });
+      await expect
+        .poll(async () => (await state(site))[0])
+        .toEqual({
+          pills: LABELS.map((l) => [l, String(l === 'Residential')]),
+          shown: ['Hill house', 'Lake house'],
+          status: '2 items showing'
+        });
       // The other placement keeps its own choice.
       expect((await state(site))[1].shown).toEqual(ALL);
       // From the keyboard: the next pill is a Tab away, and Enter or Space presses it.
@@ -336,14 +354,32 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
       await site.getByRole('button', { name: 'Commercial' }).click();
       await expect.poll(async () => (await state(site))[0].shown).toEqual(['Corner shop']);
       // The shop is recategorised: nothing is Commercial now.
-      await site.evaluate(`window.setItems(${JSON.stringify(ITEMS.map((it) => (it.id === 's1' ? { ...it, category: 'Residential' } : it)))})`);
-      await expect.poll(() => state(site)).toEqual([{ pills: [['All', 'true'], ['Residential', 'false'], ['Restoration', 'false']], shown: ALL, status: '4 items showing' }]);
+      await site.evaluate(
+        `window.setItems(${JSON.stringify(ITEMS.map((it) => (it.id === 's1' ? { ...it, category: 'Residential' } : it)))})`
+      );
+      await expect
+        .poll(() => state(site))
+        .toEqual([
+          {
+            pills: [
+              ['All', 'true'],
+              ['Residential', 'false'],
+              ['Restoration', 'false']
+            ],
+            shown: ALL,
+            status: '4 items showing'
+          }
+        ]);
       // Choosing Residential, then leaving it the only category: the pills go and every card shows.
       await site.getByRole('button', { name: 'Residential' }).click();
       await expect.poll(async () => (await state(site))[0].shown).toEqual(['Hill house', 'Corner shop', 'Lake house']);
-      await site.evaluate(`window.setItems(${JSON.stringify(ITEMS.map((it) => ({ ...it, category: it.id === 'c1' ? '' : 'Residential' })))})`);
+      await site.evaluate(
+        `window.setItems(${JSON.stringify(ITEMS.map((it) => ({ ...it, category: it.id === 'c1' ? '' : 'Residential' })))})`
+      );
       await expect.poll(() => state(site)).toEqual([]);
-      expect(await site.evaluate(`[...document.querySelectorAll('li')].filter((li) => getComputedStyle(li).display !== 'none').length`)).toBe(4);
+      expect(
+        await site.evaluate(`[...document.querySelectorAll('li')].filter((li) => getComputedStyle(li).display !== 'none').length`)
+      ).toBe(4);
       expect(problems).toEqual([]);
     } finally {
       await page.close();
@@ -354,7 +390,8 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
     const opened = await open('dev');
     const { page, site } = opened;
     try {
-      const selects = () => page.evaluate(`window.sent.filter((m) => m.type === 'select').map((m) => m.payload.chain?.[0]?.node)`) as Promise<string[]>;
+      const selects = () =>
+        page.evaluate(`window.sent.filter((m) => m.type === 'select').map((m) => m.payload.chain?.[0]?.node)`) as Promise<string[]>;
       const first = site.locator('.so-filter').first();
       await first.getByRole('button', { name: 'Commercial' }).click();
       await expect.poll(selects).toEqual(['wrap']);
@@ -398,16 +435,25 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
       const kept = await capture(left.site);
       // Each placement takes its own category back, pressed, with its cards and count.
       await restore(back.site, kept);
-      await expect.poll(() => state(back.site)).toEqual([
-        { pills: LABELS.map((l) => [l, String(l === 'Residential')]), shown: ['Hill house', 'Lake house'], status: '2 items showing' },
-        { pills: LABELS.map((l) => [l, String(l === 'Restoration')]), shown: ['Old chapel'], status: '1 item showing' }
-      ]);
+      await expect
+        .poll(() => state(back.site))
+        .toEqual([
+          { pills: LABELS.map((l) => [l, String(l === 'Residential')]), shown: ['Hill house', 'Lake house'], status: '2 items showing' },
+          { pills: LABELS.map((l) => [l, String(l === 'Restoration')]), shown: ['Old chapel'], status: '1 item showing' }
+        ]);
       // An entry left at All comes back at All.
       await restore(back.site, atAll);
-      await expect.poll(async () => (await state(back.site)).map((p) => [pressed(p.pills), p.status])).toEqual([[['All'], '4 items showing'], [['All'], '4 items showing']]);
+      await expect
+        .poll(async () => (await state(back.site)).map((p) => [pressed(p.pills), p.status]))
+        .toEqual([
+          [['All'], '4 items showing'],
+          [['All'], '4 items showing']
+        ]);
       // A category no card names any more shows every card, All pressed.
       await restore(back.site, kept.replace('"restoration"', '"gone"'));
-      await expect.poll(async () => (await state(back.site))[1]).toEqual({ pills: LABELS.map((l) => [l, String(l === 'All')]), shown: ALL, status: '4 items showing' });
+      await expect
+        .poll(async () => (await state(back.site))[1])
+        .toEqual({ pills: LABELS.map((l) => [l, String(l === 'All')]), shown: ALL, status: '4 items showing' });
       expect(left.problems).toEqual([]);
       expect(back.problems).toEqual([]);
     } finally {
@@ -420,9 +466,27 @@ describe.skipIf(!browserInstalled)('generated category filters in a browser', ()
     const left = await open('clean', pageList);
     const back = await open('clean', pageList);
     try {
-      const care = { pills: [['All', 'false'], ['Care', 'true'], ['Build', 'false']], shown: ['Garden care', 'Roof care'], status: '2 items showing' };
+      const care = {
+        pills: [
+          ['All', 'false'],
+          ['Care', 'true'],
+          ['Build', 'false']
+        ],
+        shown: ['Garden care', 'Roof care'],
+        status: '2 items showing'
+      };
       // A fresh visit begins at All.
-      const all = [{ pills: [['All', 'true'], ['Care', 'false'], ['Build', 'false']], shown: ['Garden care', 'New build', 'Roof care'], status: '3 items showing' }];
+      const all = [
+        {
+          pills: [
+            ['All', 'true'],
+            ['Care', 'false'],
+            ['Build', 'false']
+          ],
+          shown: ['Garden care', 'New build', 'Roof care'],
+          status: '3 items showing'
+        }
+      ];
       expect(await state(back.site)).toEqual(all);
       const atAll = await capture(left.site);
       await left.site.getByRole('button', { name: 'Care' }).click();

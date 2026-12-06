@@ -52,7 +52,12 @@ export function writtenDate(value: string): string {
 }
 
 /** What each publisher type is called. */
-const PUBLISHERS: Record<string, string> = { Organization: 'an organization', LocalBusiness: 'a local business', Person: 'a person', ...Object.fromEntries(BUSINESS_TYPES.map(([t, label]) => [t, `a local business (${label.toLowerCase()})`])) };
+const PUBLISHERS: Record<string, string> = {
+  Organization: 'an organization',
+  LocalBusiness: 'a local business',
+  Person: 'a person',
+  ...Object.fromEntries(BUSINESS_TYPES.map(([t, label]) => [t, `a local business (${label.toLowerCase()})`]))
+};
 const PAGE_KINDS: Record<string, string> = { AboutPage: 'an About page', ContactPage: 'a Contact page', FAQPage: 'an FAQ page' };
 const AVAILABILITY = PRODUCT_AVAILABILITY_LABELS as Record<string, string>;
 
@@ -162,7 +167,8 @@ function websiteSection(node: GraphNode, text: Text): Section {
   const search = g.take('potentialAction');
   if (isObject(search) && isObject(search.target)) {
     g.row('Search address', text(search.target.urlTemplate));
-    if (typeof search['query-input'] === 'string' && search['query-input'].startsWith('required ')) g.row('Search words', 'Required: they go where the address says {search_term_string}');
+    if (typeof search['query-input'] === 'string' && search['query-input'].startsWith('required '))
+      g.row('Search words', 'Required: they go where the address says {search_term_string}');
   } else g.row('Action', text(search));
   return {
     heading: 'Website',
@@ -205,7 +211,9 @@ function pageSection(node: GraphNode, text: Text): Section {
 
 function breadcrumbSection(node: GraphNode, text: Text): Section {
   const g = gather(node, text);
-  const steps = many(g.take('itemListElement')).map((s) => (isObject(s) ? { text: text(s.name), detail: text(s.item) } : { text: text(s) }));
+  const steps = many(g.take('itemListElement')).map((s) =>
+    isObject(s) ? { text: text(s.name), detail: text(s.item) } : { text: text(s) }
+  );
   if (steps.length) g.lists.push({ label: 'Trail', ordered: true, items: steps });
   return {
     heading: 'Breadcrumb trail',

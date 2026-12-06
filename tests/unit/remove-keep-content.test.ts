@@ -43,7 +43,13 @@ function project() {
     { type: 'component.setSlot', definitionId: split, slot: 'right', label: 'Right' },
     { type: 'node.insert', owner: own, parentId: c.results[0].rootNodeId as string, primitive: 'slot', bind: 'right' },
     { type: 'node.insert', owner: own, parentId: c.results[0].rootNodeId as string, primitive: 'slot', bind: 'left' },
-    { type: 'node.insert', owner: { kind: 'component', id: card }, parentId: c.results[1].rootNodeId as string, primitive: 'heading', text: 'Card' }
+    {
+      type: 'node.insert',
+      owner: { kind: 'component', id: card },
+      parentId: c.results[1].rootNodeId as string,
+      primitive: 'heading',
+      text: 'Card'
+    }
   ]).state;
   return { s, split, card };
 }
@@ -61,18 +67,44 @@ function filled(place: (s: ProjectState, split: string) => EditOperation[]) {
     { type: 'node.setStyle', owner: o, nodeId: 'n_heading', scope: 'desktop', property: 'paddingBlock', value: { token: 'space.sm' } },
     { type: 'node.setContent', owner: o, nodeId: 'n_heading', field: 'anchor', value: 'story' },
     { type: 'node.insert', newNodeId: 'n_card', owner: o, parentId: 'n_split', slot: 'left', definitionId: card },
-    { type: 'node.insert', newNodeId: 'n_hero', owner: o, parentId: 'n_split', slot: 'right', componentId: 'hero.centered', props: { heading: 'Welcome' } },
+    {
+      type: 'node.insert',
+      newNodeId: 'n_hero',
+      owner: o,
+      parentId: 'n_split',
+      slot: 'right',
+      componentId: 'hero.centered',
+      props: { heading: 'Welcome' }
+    },
     { type: 'node.insert', newNodeId: 'n_button', owner: o, parentId: 'n_split', slot: 'right', primitive: 'button', text: 'Book' }
   ]);
   return { s: r.state, split, card };
 }
 
-const atTop = (s: ProjectState, split: string): EditOperation[] => [{ type: 'node.insert', newNodeId: 'n_split', owner: page(s), definitionId: split }];
+const atTop = (s: ProjectState, split: string): EditOperation[] => [
+  { type: 'node.insert', newNodeId: 'n_split', owner: page(s), definitionId: split }
+];
 const inSection = (s: ProjectState, split: string): EditOperation[] => [
   { type: 'node.insert', newNodeId: 'n_section', owner: page(s), componentId: 'layout.section' },
-  { type: 'node.insert', newNodeId: 'n_first', owner: page(s), parentId: 'n_section', slot: 'content', primitive: 'paragraph', text: 'Before' },
+  {
+    type: 'node.insert',
+    newNodeId: 'n_first',
+    owner: page(s),
+    parentId: 'n_section',
+    slot: 'content',
+    primitive: 'paragraph',
+    text: 'Before'
+  },
   { type: 'node.insert', newNodeId: 'n_split', owner: page(s), parentId: 'n_section', slot: 'content', definitionId: split },
-  { type: 'node.insert', newNodeId: 'n_last', owner: page(s), parentId: 'n_section', slot: 'content', primitive: 'paragraph', text: 'After' }
+  {
+    type: 'node.insert',
+    newNodeId: 'n_last',
+    owner: page(s),
+    parentId: 'n_section',
+    slot: 'content',
+    primitive: 'paragraph',
+    text: 'After'
+  }
 ];
 const inGrid = (s: ProjectState, split: string): EditOperation[] => [
   { type: 'node.insert', newNodeId: 'n_section', owner: page(s), componentId: 'layout.section' },
@@ -161,7 +193,9 @@ describe('Delete a placement in a slot with a contract', () => {
   it('refuses what the slot does not take, says what to do, and changes nothing', () => {
     const s = limited({ primitives: ['link', 'element'], categories: ['custom', 'hero'] });
     const before = JSON.stringify(s);
-    expect(() => lift(s, 'n_split')).toThrow('The “Content” slot of “Section” takes your own or hero components, buttons and containers, not text. Delete “Split” with what it holds instead, or move that content out of it first.');
+    expect(() => lift(s, 'n_split')).toThrow(
+      'The “Content” slot of “Section” takes your own or hero components, buttons and containers, not text. Delete “Split” with what it holds instead, or move that content out of it first.'
+    );
     expect(JSON.stringify(s)).toBe(before);
   });
 
@@ -185,14 +219,21 @@ describe('Delete a container and keep what it holds', () => {
     const r = lift(r0, 'n_stack');
     expect(slotOf(r.state, 'n_section')).toEqual(['n_first', 'n_split', 'n_note', 'n_last']);
     expect(home(r.state).nodes).not.toHaveProperty('n_stack');
-    expect(JSON.stringify(['n_split', 'n_heading', 'n_card', 'n_hero', 'n_button', 'n_note'].map((id) => home(r.state).nodes[id]))).toBe(subtree);
-    expect(inst(r.state, 'n_split')).toMatchObject({ definitionId: split, slots: { left: ['n_heading', 'n_card'], right: ['n_hero', 'n_button'] } });
+    expect(JSON.stringify(['n_split', 'n_heading', 'n_card', 'n_hero', 'n_button', 'n_note'].map((id) => home(r.state).nodes[id]))).toBe(
+      subtree
+    );
+    expect(inst(r.state, 'n_split')).toMatchObject({
+      definitionId: split,
+      slots: { left: ['n_heading', 'n_card'], right: ['n_hero', 'n_button'] }
+    });
     expect(errors(r.state)).toEqual([]);
   });
 
   it('deletes an empty container, with nothing in its place', () => {
     const { s } = filled(inSection);
-    const r0 = apply(s, [{ type: 'node.insert', newNodeId: 'n_empty', owner: page(s), parentId: 'n_section', slot: 'content', primitive: 'stack' }]).state;
+    const r0 = apply(s, [
+      { type: 'node.insert', newNodeId: 'n_empty', owner: page(s), parentId: 'n_section', slot: 'content', primitive: 'stack' }
+    ]).state;
     const r = lift(r0, 'n_empty');
     expect(r.results[0]).toEqual({ nodeIds: [] });
     expect(slotOf(r.state, 'n_section')).toEqual(['n_first', 'n_split', 'n_last']);
@@ -238,7 +279,9 @@ describe('Delete a container and keep what it holds', () => {
     // The first new Section takes its heading and card; the one after the hero would get a button.
     sectionDef.slots!.content = { ...sectionDef.slots!.content, primitives: ['text'], categories: ['custom'] };
     const before = JSON.stringify(placed);
-    expect(() => lift(placed, 'n_split')).toThrow('The “Content” slot of “Section” takes your own components and text, not a button. Delete “Split” with what it holds instead, or move that content out of it first.');
+    expect(() => lift(placed, 'n_split')).toThrow(
+      'The “Content” slot of “Section” takes your own components and text, not a button. Delete “Split” with what it holds instead, or move that content out of it first.'
+    );
     expect(JSON.stringify(placed)).toBe(before);
   });
 });
@@ -259,7 +302,13 @@ describe('Delete a placement inside a component’s design and keep what it hold
     const own = { kind: 'component' as const, id: gallery };
     const s = apply(c.state, [
       { type: 'component.setSlot', definitionId: holder, slot: 'one', label: 'One', max: 1 },
-      { type: 'node.insert', owner: { kind: 'component', id: holder }, parentId: c.results[0].rootNodeId as string, primitive: 'slot', bind: 'one' },
+      {
+        type: 'node.insert',
+        owner: { kind: 'component', id: holder },
+        parentId: c.results[0].rootNodeId as string,
+        primitive: 'slot',
+        bind: 'one'
+      },
       { type: 'component.setSlot', definitionId: gallery, slot: 'items', label: 'Items', ...(max === undefined ? {} : { max }) },
       { type: 'node.insert', newNodeId: 'n_holder', owner: own, parentId: c.results[1].rootNodeId as string, definitionId: holder },
       { type: 'node.insert', newNodeId: 'n_wrap', owner: own, parentId: 'n_holder', slot: 'one', primitive: 'container' },
@@ -270,7 +319,9 @@ describe('Delete a placement inside a component’s design and keep what it hold
 
   it('refuses to put where a slot of any size shows into a slot that holds one item', () => {
     const { s, own } = forwarded();
-    expect(() => lift(s, 'n_wrap', own)).toThrow(/The “One” slot of “Holder” holds at most one item, and this can show any number\. Delete/);
+    expect(() => lift(s, 'n_wrap', own)).toThrow(
+      /The “One” slot of “Holder” holds at most one item, and this can show any number\. Delete/
+    );
   });
 
   it('lifts it when the slot shown there holds one item too', () => {
@@ -351,7 +402,9 @@ describe('What can’t be deleted keeping its content', () => {
     const { s } = filled(inGrid);
     const twice = structuredClone(s);
     inst(twice, 'n_split').slots!.right = ['n_hero', 'n_heading'];
-    expect(() => lift(twice, 'n_split')).toThrow('What “Split” holds is damaged (listed twice, or missing), so it can’t be kept. Delete “Split” with what it holds instead.');
+    expect(() => lift(twice, 'n_split')).toThrow(
+      'What “Split” holds is damaged (listed twice, or missing), so it can’t be kept. Delete “Split” with what it holds instead.'
+    );
     const self = structuredClone(s);
     inst(self, 'n_split').slots!.right = ['n_split'];
     expect(() => lift(self, 'n_split')).toThrow(/is damaged/);
@@ -364,7 +417,9 @@ describe('What can’t be deleted keeping its content', () => {
     const { s, split, card } = filled(atTop);
     expect(() => lift(s, 'n_card')).toThrow('“Card” has no slots, so it holds no content of its own to keep. Delete it instead.');
     const own = { kind: 'component' as const, id: split };
-    const d = apply(s, [{ type: 'node.insert', newNodeId: 'n_inner', owner: own, parentId: s.components[split].tree!.rootIds[0], definitionId: card }]).state;
+    const d = apply(s, [
+      { type: 'node.insert', newNodeId: 'n_inner', owner: own, parentId: s.components[split].tree!.rootIds[0], definitionId: card }
+    ]).state;
     expect(() => lift(d, 'n_inner', own)).toThrow('“Card” has no slots, so it holds no content of its own to keep. Delete it instead.');
   });
 
@@ -373,7 +428,14 @@ describe('What can’t be deleted keeping its content', () => {
     const id = projectDesign(s, FEATURES).id;
     const own = { kind: 'component' as const, id };
     const t = s.components[id].tree!;
-    const tab = (nid: string, value: string) => ({ id: nid, kind: 'link' as const, link: { type: 'none' as const, target: '' }, label: value, appearance: 'primary', stateAction: { state: 'view', op: 'set' as const, value } });
+    const tab = (nid: string, value: string) => ({
+      id: nid,
+      kind: 'link' as const,
+      link: { type: 'none' as const, target: '' },
+      label: value,
+      appearance: 'primary',
+      stateAction: { state: 'view', op: 'set' as const, value }
+    });
     t.nodes.tabs = { id: 'tabs', kind: 'element', tag: 'div', children: ['t1', 't2'] };
     t.nodes.t1 = tab('t1', 'a');
     t.nodes.t2 = tab('t2', 'b');
@@ -381,7 +443,14 @@ describe('What can’t be deleted keeping its content', () => {
     t.nodes.t3 = tab('t3', 'a');
     t.nodes.note = { id: 'note', kind: 'text', tag: 'p', text: 'Pick one' };
     t.nodes.toggles = { id: 'toggles', kind: 'element', tag: 'div', children: ['b1'] };
-    t.nodes.b1 = { id: 'b1', kind: 'link', link: { type: 'none', target: '' }, label: 'More', appearance: 'primary', stateAction: { state: 'open', op: 'set', value: true } };
+    t.nodes.b1 = {
+      id: 'b1',
+      kind: 'link',
+      link: { type: 'none', target: '' },
+      label: 'More',
+      appearance: 'primary',
+      stateAction: { state: 'open', op: 'set', value: true }
+    };
     (t.nodes.inner as ElementNode).children.push('tabs', 'mixed', 'toggles');
     expect(() => lift(s, 'tabs', own)).toThrow(/holds buttons that choose what the component shows \(its tabs\)/);
     // A stray tab among other content could join another tab list's panels once lifted.
@@ -393,7 +462,9 @@ describe('What can’t be deleted keeping its content', () => {
   it('refuses the shared header', () => {
     const s = createStarterState('business', 'Test Studio', false);
     const header = s.site.shell.header!;
-    expect(() => lift(s, header.rootIds[0], { kind: 'shell', id: 'header' })).toThrow('The shared header and footer cannot be removed. Edit what they hold instead.');
+    expect(() => lift(s, header.rootIds[0], { kind: 'shell', id: 'header' })).toThrow(
+      'The shared header and footer cannot be removed. Edit what they hold instead.'
+    );
   });
 });
 
@@ -407,7 +478,10 @@ describe('Undo and Redo', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, s);
     const before = structuredClone(session.state);
-    const r = await session.apply({ operations: [{ type: 'node.removeKeepContent', owner: page(s), nodeId: 'n_split' }] }, { label: 'Delete, keep content' });
+    const r = await session.apply(
+      { operations: [{ type: 'node.removeKeepContent', owner: page(s), nodeId: 'n_split' }] },
+      { label: 'Delete, keep content' }
+    );
     expect(r.ok).toBe(true);
     const lifted = structuredClone(session.state);
     expect(home(lifted).nodes).not.toHaveProperty('n_split');
@@ -444,7 +518,9 @@ describe('What an assistant run may delete keeping its content', () => {
     const own = { kind: 'component' as const, id: split };
     const root = s.components[split].tree!.rootIds[0];
     const run: Authority = { kind: 'component', definitionId: split, label: 'the Split design' };
-    expect(checkAuthority(s, [{ type: 'node.removeKeepContent', owner: own, nodeId: root }], run)).toMatch(/^node\.removeKeepContent: The first top-level node of the Split design is its root/);
+    expect(checkAuthority(s, [{ type: 'node.removeKeepContent', owner: own, nodeId: root }], run)).toMatch(
+      /^node\.removeKeepContent: The first top-level node of the Split design is its root/
+    );
   });
 
   it('reports the removal by the name the element had, and that what it held stays', () => {

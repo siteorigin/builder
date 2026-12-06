@@ -19,7 +19,18 @@ import { overrideClass } from '@shared/component-names';
 import { renderRoute } from './fixtures/render-route';
 
 const VIEW = { width: 1280, height: 720 };
-const HERO: AssetRecord = { id: 'a_hero', name: 'Harbour', file: 'static/assets/harbour.jpg', mime: 'image/jpeg', bytes: 1, width: 2400, height: 1600, hash: 'h', kind: 'image', createdAt: '' };
+const HERO: AssetRecord = {
+  id: 'a_hero',
+  name: 'Harbour',
+  file: 'static/assets/harbour.jpg',
+  mime: 'image/jpeg',
+  bytes: 1,
+  width: 2400,
+  height: 1600,
+  hash: 'h',
+  kind: 'image',
+  createdAt: ''
+};
 /** A 1x1 PNG, served for every picture, so each image has something to draw. */
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
@@ -54,7 +65,9 @@ function site(): ProjectState {
   const still = place('hero.split');
   // Both show the photograph, focused off centre.
   for (const inst of [split, still]) {
-    s = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: inst.id, prop: 'image', value: { assetId: 'a_hero', alt: 'The harbour' } } as EditOperation]).state;
+    s = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId: inst.id, prop: 'image', value: { assetId: 'a_hero', alt: 'The harbour' } } as EditOperation
+    ]).state;
     style(inst.id, 'media', 'objectPosition', '30% 70%');
   }
   style(split.id, 'media', 'parallax', 'standard');
@@ -63,7 +76,8 @@ function site(): ProjectState {
   parts.split = overrideClass(split.id, 'media');
   parts.still = overrideClass(still.id, 'media');
   const page = s.pages[s.site.homePageId];
-  const spacer = (id: string) => (page.nodes[id] = { id, kind: 'element', tag: 'div', children: [], styles: { base: { minHeight: '1200px' } } } as ElementNode);
+  const spacer = (id: string) =>
+    (page.nodes[id] = { id, kind: 'element', tag: 'div', children: [], styles: { base: { minHeight: '1200px' } } } as ElementNode);
   for (const id of ['n_s0', 'n_s1', 'n_s2', 'n_s3', 'n_s4']) spacer(id);
   page.rootIds = ['n_s0', hero.id, 'n_s1', cta.id, 'n_s2', split.id, 'n_s3', still.id, 'n_s4'];
   page.preferStaticHtml = true;
@@ -146,7 +160,12 @@ describe.runIf(ready)("Foundation's parallax in Chromium", { timeout: 30_000 }, 
     const context = await browser.newContext({ viewport: VIEW, ...contextOptions });
     const page = await context.newPage();
     await page.route('http://site.test/**', (route) =>
-      new URL(route.request().url()).pathname === '/' ? route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><meta charset="utf-8"><style>${sheet}</style></head><body style="margin:0"><main id="main">${body}</main></body></html>` }) : route.fulfill({ contentType: 'image/png', body: PIXEL })
+      new URL(route.request().url()).pathname === '/'
+        ? route.fulfill({
+            contentType: 'text/html',
+            body: `<!doctype html><html><head><meta charset="utf-8"><style>${sheet}</style></head><body style="margin:0"><main id="main">${body}</main></body></html>`
+          })
+        : route.fulfill({ contentType: 'image/png', body: PIXEL })
     );
     await page.goto('http://site.test/', { waitUntil: 'load' });
     return { page, close: () => context.close() };
@@ -164,8 +183,12 @@ describe.runIf(ready)("Foundation's parallax in Chromium", { timeout: 30_000 }, 
   }
 
   it('renders each moving part framed, the still one bare, and no script', () => {
-    expect(body).toMatch(new RegExp(`<section class="hero [^"]*\\bso-px ${parts.hero}\\b[^"]*"[^>]*><span class="so-px-layer[^"]*" aria-hidden="true"></span>`));
-    expect(body).toMatch(new RegExp(`<div class="cta__panel so-px ${parts.cta}\\b[^"]*"><span class="so-px-layer[^"]*" aria-hidden="true"></span>`));
+    expect(body).toMatch(
+      new RegExp(`<section class="hero [^"]*\\bso-px ${parts.hero}\\b[^"]*"[^>]*><span class="so-px-layer[^"]*" aria-hidden="true"></span>`)
+    );
+    expect(body).toMatch(
+      new RegExp(`<div class="cta__panel so-px ${parts.cta}\\b[^"]*"><span class="so-px-layer[^"]*" aria-hidden="true"></span>`)
+    );
     expect(body).toMatch(new RegExp(`<span class="so-img so-img-frame so-px-frame hero__media ${parts.split}\\b`));
     expect(body).toMatch(new RegExp(`<img [^>]*class="so-img hero__media ${parts.still}\\b`));
     expect(body.split('so-px-layer').length - 1).toBe(2);
@@ -216,7 +239,10 @@ describe.runIf(ready)("Foundation's parallax in Chromium", { timeout: 30_000 }, 
       ['in a browser without scroll timelines', { sheet: 'unsupported' }]
     ] as const) {
       it(`keeps ${name} still and framed ${still}`, async () => {
-        const sheet = 'sheet' in options ? css.replaceAll('@supports (animation-timeline: view())', '@supports (animation-timeline: no-such-timeline())') : css;
+        const sheet =
+          'sheet' in options
+            ? css.replaceAll('@supports (animation-timeline: view())', '@supports (animation-timeline: no-such-timeline())')
+            : css;
         const { page, close } = await open({ ...('reducedMotion' in options ? { reducedMotion: options.reducedMotion } : {}), sheet });
         try {
           if ('media' in options) await page.emulateMedia({ media: 'print' });

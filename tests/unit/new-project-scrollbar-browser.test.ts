@@ -3,22 +3,18 @@
  * destination wraps (--np-path), and the destination wraps by the body's width, which a classic scrollbar takes from:
  * without a reserved gutter the two fed each other every frame. The body keeps its width whether or not it scrolls.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { chromium, type Browser } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Imported only so a change to the dialog or its styles reaches this test through the import graph (CI runs the tests a
 // pull request's changes reach); the page reads the stylesheet from disk below.
-import "../../src/renderer/src/components/ProjectDialogs.css?raw";
-import "../../src/renderer/src/components/ProjectDialogs.tsx?raw";
+import '../../src/renderer/src/components/ProjectDialogs.css?raw';
+import '../../src/renderer/src/components/ProjectDialogs.tsx?raw';
 
 const installed = existsSync(chromium.executablePath());
-const css = readFileSync(
-  resolve("src/renderer/src/components/ProjectDialogs.css"),
-  "utf8",
-);
-const gutter =
-  css.match(/\.modal-body:has\(> \.new-project-form\)\s*\{[^}]*\}/)?.[0] ?? "";
+const css = readFileSync(resolve('src/renderer/src/components/ProjectDialogs.css'), 'utf8');
+const gutter = css.match(/\.modal-body:has\(> \.new-project-form\)\s*\{[^}]*\}/)?.[0] ?? '';
 
 /** The dialog's moving parts, reduced: a scrolling body, a form whose art height shrinks by the path's extra lines. */
 function page(rule: string): string {
@@ -38,11 +34,11 @@ function page(rule: string): string {
   </script>`;
 }
 
-describe.skipIf(!installed)("New project body width (#2143)", () => {
+describe.skipIf(!installed)('New project body width (#2143)', () => {
   let browser: Browser;
   beforeAll(async () => {
     browser = await chromium.launch({
-      ignoreDefaultArgs: ["--hide-scrollbars"],
+      ignoreDefaultArgs: ['--hide-scrollbars']
     });
   });
   afterAll(async () => {
@@ -67,9 +63,7 @@ describe.skipIf(!installed)("New project body width (#2143)", () => {
       })()`)) as number;
       let count = 0;
       for (let len = n - 5; len <= n + 5; len++) {
-        await pg.evaluate(
-          `document.getElementById("p").textContent = "x".repeat(${len})`,
-        );
+        await pg.evaluate(`document.getElementById("p").textContent = "x".repeat(${len})`);
         const samples = (await pg.evaluate(`new Promise((done) => {
           const out = [];
           const art = document.querySelector(".art");
@@ -87,13 +81,13 @@ describe.skipIf(!installed)("New project body width (#2143)", () => {
     }
   }
 
-  it("reserves the scrollbar gutter", () => {
-    expect(gutter).toContain("scrollbar-gutter: stable");
+  it('reserves the scrollbar gutter', () => {
+    expect(gutter).toContain('scrollbar-gutter: stable');
   });
 
-  it("settles at every path length, where an unreserved scrollbar oscillates", async () => {
+  it('settles at every path length, where an unreserved scrollbar oscillates', async () => {
     // The control: without the gutter, the same model does oscillate, so a pass below is the gutter's doing.
-    expect(await moves("")).toBeGreaterThan(0);
+    expect(await moves('')).toBeGreaterThan(0);
     expect(await moves(gutter)).toBe(0);
   });
 });

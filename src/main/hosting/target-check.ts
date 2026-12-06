@@ -15,7 +15,13 @@ export const TARGET_CHECK_MS = 3_000;
  * aborted meanwhile (the caller says why). The host's request is called off once the time is up, and a late answer
  * is never left unhandled.
  */
-export async function checkTarget(adapter: HostingProviderAdapter, token: string, target: EnvTarget, signal: AbortSignal, ms = TARGET_CHECK_MS): Promise<HostingError | null> {
+export async function checkTarget(
+  adapter: HostingProviderAdapter,
+  token: string,
+  target: EnvTarget,
+  signal: AbortSignal,
+  ms = TARGET_CHECK_MS
+): Promise<HostingError | null> {
   if (typeof adapter.checkTarget !== 'function' || signal.aborted) return null;
   const probe = new AbortController();
   const stop = () => probe.abort(signal.reason);
@@ -37,7 +43,10 @@ export async function checkTarget(adapter: HostingProviderAdapter, token: string
     });
     const e = await Promise.race([answer, unanswered]);
     if (probe.signal.aborted) return null;
-    return e instanceof HostingUnreachable || (e instanceof HostingError && (e.code === 'auth-rejected' || e.code === 'permission-required' || e.code === 'not-found')) ? e : null;
+    return e instanceof HostingUnreachable ||
+      (e instanceof HostingError && (e.code === 'auth-rejected' || e.code === 'permission-required' || e.code === 'not-found'))
+      ? e
+      : null;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);

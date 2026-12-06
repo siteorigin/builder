@@ -14,7 +14,9 @@ import { GIT_LIMITS, PUBLISH_BRANCH, VERSIONS_BRANCH, type GitReply, type GitReq
 
 const APP: Identity = { name: 'SiteOrigin Builder', email: 'versions@siteorigin.invalid', timestamp: 1_790_000_000, timezoneOffset: 0 };
 const ROOT = '/project';
-const BUNDLED = (JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies: Record<string, string> }).dependencies['isomorphic-git'];
+const BUNDLED = (JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies: Record<string, string> }).dependencies[
+  'isomorphic-git'
+];
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 interface Fake {
@@ -82,7 +84,11 @@ describe('the Git worker client', () => {
       }, 5);
     });
     const repo = createGitClient(spawn).repository(ROOT);
-    expect(await Promise.all([repo.init(), repo.resolveRef(VERSIONS_BRANCH), repo.listCommits(VERSIONS_BRANCH, 5)])).toEqual([undefined, null, 'v']);
+    expect(await Promise.all([repo.init(), repo.resolveRef(VERSIONS_BRANCH), repo.listCommits(VERSIONS_BRANCH, 5)])).toEqual([
+      undefined,
+      null,
+      'v'
+    ]);
     expect(most).toBe(1);
     expect(order).toEqual(['init', 'resolveRef', 'listCommits']);
     expect(spawned).toHaveLength(1);
@@ -117,7 +123,9 @@ describe('the Git worker client', () => {
     repo.init().catch(() => undefined);
     // Nothing else waits, but the worker is busy: this one would wait, with more bytes than may.
     await expect(repo.writeBlob({ bytes: new Uint8Array(101) })).rejects.toMatchObject({ code: 'busy' });
-    await expect(repo.writeFiles([{ path: 'a', bytes: new Uint8Array(GIT_LIMITS.maxInlineBytes + 1) }])).rejects.toMatchObject({ code: 'too-large' });
+    await expect(repo.writeFiles([{ path: 'a', bytes: new Uint8Array(GIT_LIMITS.maxInlineBytes + 1) }])).rejects.toMatchObject({
+      code: 'too-large'
+    });
     await tick(5);
     expect(spawned[0].sent.map((m) => m.op)).toEqual(['init']);
   });
@@ -220,7 +228,9 @@ describe('the Git worker client', () => {
     await expect(createGitClient(looking.spawn).remoteTip(target)).rejects.toMatchObject({ code: 'crashed' });
     const stuck = fakeWorkers(() => undefined);
     const controller = new AbortController();
-    const pushing = createGitClient(stuck.spawn, { cancelGraceMs: 10 }).push(ROOT, target, 'a'.repeat(40), [], { signal: controller.signal });
+    const pushing = createGitClient(stuck.spawn, { cancelGraceMs: 10 }).push(ROOT, target, 'a'.repeat(40), [], {
+      signal: controller.signal
+    });
     await tick(5);
     controller.abort();
     await expect(pushing).rejects.toMatchObject({ code: 'outcome-unknown' });
@@ -278,7 +288,11 @@ describe('the client and the worker’s service together', () => {
   const serviceWorkers = () => {
     const services = new WeakMap<Fake, ReturnType<typeof createGitService>>();
     return fakeWorkers((m, w) => {
-      if (!services.has(w)) services.set(w, createGitService((r) => w.reply(r)));
+      if (!services.has(w))
+        services.set(
+          w,
+          createGitService((r) => w.reply(r))
+        );
       void services.get(w)!.handle(m);
     });
   };
@@ -302,7 +316,10 @@ describe('the client and the worker’s service together', () => {
     const status = await gitRuntimeStatus(client, async () => system);
     expect(status).toEqual({ bundled: { engine: 'isomorphic-git', ready: true, version: BUNDLED }, system });
     client.stop();
-    expect(await gitRuntimeStatus(client, async () => system)).toEqual({ bundled: { engine: 'isomorphic-git', ready: false, reason: 'The versions repository was stopped as the app quit.' }, system });
+    expect(await gitRuntimeStatus(client, async () => system)).toEqual({
+      bundled: { engine: 'isomorphic-git', ready: false, reason: 'The versions repository was stopped as the app quit.' },
+      system
+    });
     // A detection that fails is no Git, never a failed status.
     expect((await gitRuntimeStatus(client, () => Promise.reject(new Error('boom')))).system).toEqual({ status: 'missing' });
   });

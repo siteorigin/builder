@@ -34,14 +34,17 @@ async function bundle(): Promise<string> {
     configFile: false,
     logLevel: 'silent',
     resolve: {
-      alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
     },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'entry-list',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -106,7 +109,10 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
   let page: Page;
   let errors: string[];
   const mount = (state: ProjectState, readOnly = false) =>
-    page.evaluate(([s, ro]) => (globalThis as unknown as { mount(s: unknown, ro: boolean): void }).mount(s, ro as boolean), [state, readOnly] as unknown as [unknown, boolean]);
+    page.evaluate(([s, ro]) => (globalThis as unknown as { mount(s: unknown, ro: boolean): void }).mount(s, ro as boolean), [
+      state,
+      readOnly
+    ] as unknown as [unknown, boolean]);
   const sets = () => page.evaluate(() => (globalThis as unknown as { sets: unknown[] }).sets) as Promise<Sent[]>;
   const hold = (how: boolean | 'refuse' = true) => page.evaluate((h) => ((globalThis as unknown as { hold: unknown }).hold = h), how);
 
@@ -202,7 +208,12 @@ describe.skipIf(!browserInstalled)("an entry's list in the Content form (#2940)"
     await fields.fill('Is there a warranty?');
     await fields.press('Tab');
     const [saved] = await sets();
-    expect(saved[1].map((r) => r.question)).toEqual(['What does it cost?', 'How long does it take?', 'Do you travel?', 'Is there a warranty?']);
+    expect(saved[1].map((r) => r.question)).toEqual([
+      'What does it cost?',
+      'How long does it take?',
+      'Do you travel?',
+      'Is there a warranty?'
+    ]);
     expect(saved[2]).toBe('Add a question to questions');
   });
 

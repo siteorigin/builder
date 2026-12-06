@@ -60,22 +60,29 @@ export type CodeTextField = { rich: boolean; label: string; list?: ListProp & { 
  * an object property, or of the items of a list that stores them (not one that fills itself from a collection's entries), which
  * the marker names by its item. Otherwise why it is not.
  */
-export function codeTextField(properties: ComponentDefinition['properties'], path: { prop: string; field?: string }): CodeTextField | { problem: string } {
+export function codeTextField(
+  properties: ComponentDefinition['properties'],
+  path: { prop: string; field?: string }
+): CodeTextField | { problem: string } {
   const own = <T>(map: Record<string, T> | undefined, k: string): T | undefined => (map && Object.hasOwn(map, k) ? map[k] : undefined);
   const schema = own<PropSchema>(properties, path.prop);
   if (!schema) return { problem: `“${path.prop}” is not one of the component’s properties.` };
   if (path.field === undefined) {
-    if (schema.type === 'list') return { problem: `“${path.prop}” is a list: mark the text of each item’s field (so_text?.('${path.prop}.title', item.id)).` };
+    if (schema.type === 'list')
+      return { problem: `“${path.prop}” is a list: mark the text of each item’s field (so_text?.('${path.prop}.title', item.id)).` };
     return textOf(schema, `“${path.prop}”`);
   }
   if (schema.type === 'object') {
     const field = own(schema.fields, path.field);
     if (!field) return { problem: `“${path.prop}” has no “${path.field}” field.` };
     const text = textOf(field, `The “${path.field}” field of “${path.prop}”`);
-    return 'problem' in text ? text : { ...text, label: `${schema.label} ${text.label.toLowerCase()}`, object: { ...schema, id: path.prop } };
+    return 'problem' in text
+      ? text
+      : { ...text, label: `${schema.label} ${text.label.toLowerCase()}`, object: { ...schema, id: path.prop } };
   }
   if (schema.type !== 'list') return { problem: `“${path.prop}” is not a list or an object, so it has no “${path.field}” field to show.` };
-  if (schema.feed) return { problem: `“${path.prop}” is worked out from a collection’s entries, so its words are changed there, not typed on the page.` };
+  if (schema.feed)
+    return { problem: `“${path.prop}” is worked out from a collection’s entries, so its words are changed there, not typed on the page.` };
   const field = own(schema.fields, path.field);
   if (!field) return { problem: `“${path.prop}” items have no “${path.field}” field.` };
   const text = textOf(field, `The “${path.field}” field of “${path.prop}”`);
@@ -85,8 +92,13 @@ export function codeTextField(properties: ComponentDefinition['properties'], pat
 function textOf(schema: PropSchema, what: string): CodeTextField | { problem: string } {
   if (schema.type === 'string') return { rich: false, label: schema.label };
   if (schema.type === 'richtext' && schema.codeForm === 'blocks') return { rich: true, label: schema.label };
-  if (schema.type === 'richtext') return { problem: `${what} is rich text given as paragraphs, which can’t be edited on the page as it shows. Give it to the code as blocks (codeForm “blocks”) and show it with RichText.` };
-  return { problem: `${what} is not text (it is ${schema.type === 'enum' ? 'a choice' : `a${/^[aeiou]/.test(schema.type) ? 'n' : ''} ${schema.type}`}).` };
+  if (schema.type === 'richtext')
+    return {
+      problem: `${what} is rich text given as paragraphs, which can’t be edited on the page as it shows. Give it to the code as blocks (codeForm “blocks”) and show it with RichText.`
+    };
+  return {
+    problem: `${what} is not text (it is ${schema.type === 'enum' ? 'a choice' : `a${/^[aeiou]/.test(schema.type) ? 'n' : ''} ${schema.type}`}).`
+  };
 }
 
 /**
@@ -132,6 +144,7 @@ export function codePartTags(source: string, partId: string): string[] {
 export function codePartTextProps(source: string, partId: string): string[] {
   const out: string[] = [];
   for (const tag of codePartTags(source, partId))
-    for (const m of tag.matchAll(/data-so-text\s*=\s*\{\s*so_text\?\.\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\1\s*\)\s*\}/g)) if (!out.includes(m[2])) out.push(m[2]);
+    for (const m of tag.matchAll(/data-so-text\s*=\s*\{\s*so_text\?\.\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\1\s*\)\s*\}/g))
+      if (!out.includes(m[2])) out.push(m[2]);
   return out;
 }

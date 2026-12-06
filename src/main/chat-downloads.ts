@@ -16,7 +16,13 @@ export interface SaveGeneratedFileDeps {
   /** The file as its turn names it, and where its stored copy is: null once its conversation no longer has it. */
   find(): Promise<{ file: ChatGeneratedFile; source: string } | null>;
   /** The save chooser: the path chosen, or null when it was closed. */
-  choose(options: { title: string; defaultPath: string; filters: Array<{ name: string; extensions: string[] }>; buttonLabel: string; properties: string[] }): Promise<string | null>;
+  choose(options: {
+    title: string;
+    defaultPath: string;
+    filters: Array<{ name: string; extensions: string[] }>;
+    buttonLabel: string;
+    properties: string[];
+  }): Promise<string | null>;
   /** The folder the chooser starts in. */
   documents: string;
   /** The open project's folder, which a copy never goes into. */

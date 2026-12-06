@@ -72,13 +72,25 @@ async function openWithPlacedCode() {
   controllers.push(c);
   await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   const home = session.state.site.homePageId;
-  const made = await session.apply({ operations: [{ type: 'component.createCode', name: 'Two Columns', source: SOURCE }] }, { label: 'Add Two Columns' });
+  const made = await session.apply(
+    { operations: [{ type: 'component.createCode', name: 'Two Columns', source: SOURCE }] },
+    { label: 'Add Two Columns' }
+  );
   expect(made.ok).toBe(true);
   const def = Object.values(session.state.components).find((d) => d.name === 'Two Columns')!;
-  expect((await session.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, definitionId: def.id }] }, { label: 'Place' })).ok).toBe(true);
+  expect(
+    (
+      await session.apply(
+        { operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, definitionId: def.id }] },
+        { label: 'Place' }
+      )
+    ).ok
+  ).toBe(true);
   const tell = (...files: string[]) => {
     for (const f of files) {
-      const root = [...watches.keys()].filter((w) => f.startsWith(`${relative(dir, w).split(sep).join('/')}/`)).sort((x, y) => y.length - x.length)[0];
+      const root = [...watches.keys()]
+        .filter((w) => f.startsWith(`${relative(dir, w).split(sep).join('/')}/`))
+        .sort((x, y) => y.length - x.length)[0];
       expect(root, `no watch covers ${f}`).toBeDefined();
       watches.get(root)!.tell('rename', relative(root, join(dir, f)));
     }
@@ -104,7 +116,11 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     const revision = session.revision;
     expect(readFileSync(join(dir, path), 'utf8')).toBe(SOURCE);
     await deleteOutside(o);
-    expect(conflictOf(session, path)).toMatchObject({ kind: 'canonical', reason: 'Deleted outside SiteOrigin Builder.', deletedCode: { definitionId: def.id } });
+    expect(conflictOf(session, path)).toMatchObject({
+      kind: 'canonical',
+      reason: 'Deleted outside SiteOrigin Builder.',
+      deletedCode: { definitionId: def.id }
+    });
     expect(session.state.components[def.id].source).toBe(SOURCE);
     expect(existsSync(join(dir, path))).toBe(false);
     // Nothing of the project changed: no step of History, no new revision.
@@ -132,7 +148,10 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
   it('removes only in the opening it was chosen in, and refuses once the file is settled', async () => {
     const o = await openWithPlacedCode();
     await deleteOutside(o);
-    const ctl = { resolveConflict: o.c.resolveConflict.bind(o.c), workspaceKey: partOf<{ workspaceKey: string }>(o.c, 'lifecycle').workspaceKey };
+    const ctl = {
+      resolveConflict: o.c.resolveConflict.bind(o.c),
+      workspaceKey: partOf<{ workspaceKey: string }>(o.c, 'lifecycle').workspaceKey
+    };
     expect((await ctl.resolveConflict(o.path, 'remove', { opening: 'another-opening' })).ok).toBe(false);
     expect(Object.hasOwn(o.session.state.components, o.def.id)).toBe(true);
     expect((await ctl.resolveConflict(o.path, 'remove', { opening: ctl.workspaceKey })).ok).toBe(true);
@@ -159,7 +178,14 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
 
   it('removes one of two components whose files were both deleted, the other still held', async () => {
     const o = await openWithPlacedCode();
-    expect((await o.session.apply({ operations: [{ type: 'component.createCode', name: 'Banner', source: '<p>Banner</p>\n' }] }, { label: 'Add Banner' })).ok).toBe(true);
+    expect(
+      (
+        await o.session.apply(
+          { operations: [{ type: 'component.createCode', name: 'Banner', source: '<p>Banner</p>\n' }] },
+          { label: 'Add Banner' }
+        )
+      ).ok
+    ).toBe(true);
     const banner = Object.values(o.session.state.components).find((d) => d.name === 'Banner')!;
     unlinkSync(join(o.dir, banner.sourcePath!));
     unlinkSync(join(o.dir, o.path));
@@ -179,7 +205,8 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
   it('removes the component and its placements in one step that Undo takes back, file and all', async () => {
     const o = await openWithPlacedCode();
     const { session, def, home, dir, path } = o;
-    const placed = () => Object.values(session.state.pages[home].nodes).filter((n) => n.kind === 'instance' && n.definitionId === def.id).length;
+    const placed = () =>
+      Object.values(session.state.pages[home].nodes).filter((n) => n.kind === 'instance' && n.definitionId === def.id).length;
     expect(placed()).toBe(1);
     await deleteOutside(o);
     expect(await session.resolveConflict(path, 'remove')).toEqual({ ok: true });
@@ -199,7 +226,15 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     const o = await openWithPlacedCode();
     const { session, def, path } = o;
     const other = session.state.site.pageOrder.find((id) => id !== o.home)!;
-    const placed = await session.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: o.home }, definitionId: def.id }, { type: 'node.insert', owner: { kind: 'page', id: other }, definitionId: def.id }] }, { label: 'Place twice more' });
+    const placed = await session.apply(
+      {
+        operations: [
+          { type: 'node.insert', owner: { kind: 'page', id: o.home }, definitionId: def.id },
+          { type: 'node.insert', owner: { kind: 'page', id: other }, definitionId: def.id }
+        ]
+      },
+      { label: 'Place twice more' }
+    );
     expect(placed.ok, JSON.stringify(placed)).toBe(true);
     expect(instancesOf(session.state, def.id)).toHaveLength(3);
     await deleteOutside(o);
@@ -235,7 +270,10 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     // Deleted again, it is a deleted file again: Keep is refused, and the choices are back.
     unlinkSync(join(o.dir, o.path));
     o.tell(o.path);
-    await vi.waitFor(() => expect(conflictOf(o.session, o.path)?.deletedCode).toEqual({ definitionId: o.def.id }), { timeout: 5000, interval: 20 });
+    await vi.waitFor(() => expect(conflictOf(o.session, o.path)?.deletedCode).toEqual({ definitionId: o.def.id }), {
+      timeout: 5000,
+      interval: 20
+    });
     expect((await o.session.resolveConflict(o.path, 'keep')).ok).toBe(false);
     writeFileSync(join(o.dir, o.path), '<p>Other</p>\n');
     o.tell(o.path);
@@ -268,7 +306,10 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     unlinkSync(join(o.dir, o.path));
     const again = await ProjectSession.open(o.dir, 'this-window');
     sessions.push(again);
-    expect(conflictOf(again, o.path)).toMatchObject({ reason: 'Deleted outside SiteOrigin Builder.', deletedCode: { definitionId: o.def.id } });
+    expect(conflictOf(again, o.path)).toMatchObject({
+      reason: 'Deleted outside SiteOrigin Builder.',
+      deletedCode: { definitionId: o.def.id }
+    });
     expect(await again.resolveConflict(o.path, 'remove')).toEqual({ ok: true });
   });
 
@@ -276,7 +317,9 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     const o = await openWithPlacedCode();
     await deleteOutside(o);
     // Removed, as a removal stopped by a crash just before the hold was let go would leave it.
-    const remove = (o.session as unknown as { removeDeletedCodeLocked(c: object): Promise<unknown>; saveConflicts(): Promise<void> }).removeDeletedCodeLocked.bind(o.session);
+    const remove = (
+      o.session as unknown as { removeDeletedCodeLocked(c: object): Promise<unknown>; saveConflicts(): Promise<void> }
+    ).removeDeletedCodeLocked.bind(o.session);
     const save = vi.spyOn(o.session as unknown as { saveConflicts(): Promise<void> }, 'saveConflicts').mockResolvedValue(undefined);
     expect(await remove(conflictOf(o.session, o.path)!)).toEqual({ ok: true });
     save.mockRestore();
@@ -327,7 +370,9 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     // Put back by hand, it loads, and the problem goes.
     writeFileSync(join(o.dir, o.path), SOURCE);
     const tell = (f: string) => {
-      const root = [...watches.keys()].filter((w) => f.startsWith(`${relative(o.dir, w).split(sep).join('/')}/`)).sort((x, y) => y.length - x.length)[0];
+      const root = [...watches.keys()]
+        .filter((w) => f.startsWith(`${relative(o.dir, w).split(sep).join('/')}/`))
+        .sort((x, y) => y.length - x.length)[0];
       watches.get(root)!.tell('rename', relative(root, join(o.dir, f)));
     };
     tell(o.path);
@@ -350,8 +395,13 @@ describe('a code component’s file deleted outside the app (#1540)', () => {
     expect(again.diagnostics().some((d) => d.code === 'CODE_SOURCE_MISSING')).toBe(true);
     // An empty file reads as the empty code the project already had: still, the file is there now.
     writeFileSync(join(o.dir, o.path), '');
-    const root = [...watches.keys()].filter((w) => o.path.startsWith(`${relative(o.dir, w).split(sep).join('/')}/`)).sort((x, y) => y.length - x.length)[0];
+    const root = [...watches.keys()]
+      .filter((w) => o.path.startsWith(`${relative(o.dir, w).split(sep).join('/')}/`))
+      .sort((x, y) => y.length - x.length)[0];
     watches.get(root)!.tell('rename', relative(root, join(o.dir, o.path)));
-    await vi.waitFor(() => expect(again.diagnostics().some((d) => d.code === 'CODE_SOURCE_MISSING')).toBe(false), { timeout: 5000, interval: 20 });
+    await vi.waitFor(() => expect(again.diagnostics().some((d) => d.code === 'CODE_SOURCE_MISSING')).toBe(false), {
+      timeout: 5000,
+      interval: 20
+    });
   });
 });

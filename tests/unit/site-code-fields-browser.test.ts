@@ -46,13 +46,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'site-code',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -86,7 +91,10 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><button id="elsewhere">Elsewhere</button><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><button id="elsewhere">Elsewhere</button><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -96,7 +104,12 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   });
 
   const site = (extra: Record<string, unknown> = {}) => ({ name: 'Riverside', language: 'en', pageOrder: [], ...extra });
-  const mount = (which: 'integrations' | 'code', s: Record<string, unknown>, developer = true) => page.evaluate(([w, x, d]) => (globalThis as unknown as { so: { mount(w: unknown, s: unknown, d: unknown): void } }).so.mount(w, x, d), [which, s, developer] as unknown[]);
+  const mount = (which: 'integrations' | 'code', s: Record<string, unknown>, developer = true) =>
+    page.evaluate(([w, x, d]) => (globalThis as unknown as { so: { mount(w: unknown, s: unknown, d: unknown): void } }).so.mount(w, x, d), [
+      which,
+      s,
+      developer
+    ] as unknown[]);
   const patches = () => page.evaluate<unknown[]>('window.patches');
 
   it('adds Fathom only from its Add button, and Cancel or Escape adds nothing', async () => {
@@ -134,7 +147,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
 
   it('changes an added integration’s ID as it is left, and removes it with Remove', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
-    expect(await page.locator('#integration-fathom-summary').textContent()).toBe('Set up. Its code is on every page of the published website, never in the editor’s preview.');
+    expect(await page.locator('#integration-fathom-summary').textContent()).toBe(
+      'Set up. Its code is on every page of the published website, never in the editor’s preview.'
+    );
     const id = page.getByRole('textbox', { name: 'Site ID' });
     await id.fill('HGFEDCBA');
     await page.locator('#elsewhere').click();
@@ -148,13 +163,20 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByText('Added, but left out of the website until its site ID is corrected.').count()).toBe(1);
     expect(await page.getByText('A Fathom site ID is a short code of letters and digits').count()).toBe(1);
     // The setting named is the one that cannot be used.
-    await mount('integrations', site({ integrations: { plausible: { site: 'riverside.example', host: 'http://stats.riverside.example' } } }));
-    expect(await page.locator('#integration-plausible-summary').textContent()).toBe('Added, but left out of the website until its custom domain is corrected.');
+    await mount(
+      'integrations',
+      site({ integrations: { plausible: { site: 'riverside.example', host: 'http://stats.riverside.example' } } })
+    );
+    expect(await page.locator('#integration-plausible-summary').textContent()).toBe(
+      'Added, but left out of the website until its custom domain is corrected.'
+    );
   });
 
   it('says an added service is set up, not counting, links to the service, and says what it needs set there (#3616)', async () => {
     await mount('integrations', site({ privacyConsent: true, integrations: { googleAnalytics: { measurementId: 'G-ABC123' } } }));
-    expect(await page.locator('#integration-googleAnalytics-summary').textContent()).toBe('Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.');
+    expect(await page.locator('#integration-googleAnalytics-summary').textContent()).toBe(
+      'Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.'
+    );
     expect(await page.getByText(/counts? visits/i).count()).toBe(0);
     expect(await page.getByText(/Page changes based on browser history events/).count()).toBe(1);
     await page.getByRole('button', { name: 'Open Google Analytics' }).click();
@@ -174,7 +196,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('button', { name: 'Add Plausible Analytics' }).click();
     expect(await page.getByText('Add the site’s domain in Plausible too').count()).toBe(1);
     // The field the form focuses is described by it, so a screen reader reaches it too.
-    expect(await page.getByRole('textbox', { name: 'Domain or script ID' }).getAttribute('aria-describedby')).toMatch(/^integration-plausible-setup /);
+    expect(await page.getByRole('textbox', { name: 'Domain or script ID' }).getAttribute('aria-describedby')).toMatch(
+      /^integration-plausible-setup /
+    );
   });
 
   it('adds Microsoft Clarity from an address pasted for its project, refuses a bad ID, changes it, and removes it (#3610)', async () => {
@@ -240,14 +264,18 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await patches()).toEqual([]);
     await page.getByRole('textbox', { name: 'Matomo address' }).fill('stats.riverside.example/matomo/');
     await page.getByRole('button', { name: 'Add Matomo' }).click();
-    expect(await patches()).toEqual([{ integrations: { matomo: { siteId: '7', host: 'https://stats.riverside.example/matomo', cookies: 'off' } } }]);
+    expect(await patches()).toEqual([
+      { integrations: { matomo: { siteId: '7', host: 'https://stats.riverside.example/matomo', cookies: 'off' } } }
+    ]);
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add Matomo' }).click();
     await page.getByRole('textbox', { name: 'Site ID' }).fill('7');
     await page.getByRole('textbox', { name: 'Matomo address' }).fill('https://riverside.matomo.cloud');
     await cookies().getByRole('radio', { name: 'With cookies' }).click();
     await page.getByRole('button', { name: 'Add Matomo' }).click();
-    expect((await patches()).at(-1)).toEqual({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'on' } } });
+    expect((await patches()).at(-1)).toEqual({
+      integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'on' } }
+    });
     // Added: the choice saves alone as it is made, and the cookie warning follows it.
     await mount('integrations', site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud' } } }));
     expect(await page.getByText('It sets cookies').count()).toBe(0);
@@ -255,10 +283,16 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect((await patches()).at(-1)).toEqual({ integrations: { matomo: { cookies: 'on' } } });
     await mount('integrations', site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'on' } } }));
     expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
-    await mount('integrations', site({ privacyConsent: true, integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'on' } } }));
+    await mount(
+      'integrations',
+      site({ privacyConsent: true, integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'on' } } })
+    );
     expect(await page.getByText('It sets cookies').count()).toBe(0);
     // A hand edit's value is none of the choices: said, and replaced by choosing one.
-    await mount('integrations', site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'yes' } } }));
+    await mount(
+      'integrations',
+      site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'yes' } } })
+    );
     expect(await page.getByText('Added, but left out of the website until its cookie use is corrected.').count()).toBe(1);
     expect(await cookies().getByRole('radio', { checked: true }).count()).toBe(0);
     const described = await cookies().getAttribute('aria-describedby');
@@ -270,7 +304,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   const SCRIPT_ID = 'pa-AbC123xyz';
   /** Pastes as an author does: through the clipboard, over whatever the field holds. */
   const paste = async (field: Locator, text: string) => {
-    await page.evaluate(`{ const from = document.body.appendChild(document.createElement('textarea')); from.value = ${JSON.stringify(text)}; from.select(); }`);
+    await page.evaluate(
+      `{ const from = document.body.appendChild(document.createElement('textarea')); from.value = ${JSON.stringify(text)}; from.select(); }`
+    );
     await page.keyboard.press('ControlOrMeta+c');
     await page.evaluate('document.querySelector("body > textarea").remove()');
     await field.focus();
@@ -389,9 +425,13 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByText('Conversion label is at most 64 characters.').count()).toBe(1);
     expect(await patches()).toHaveLength(3);
     // Its status says it sets cookies for advertising, and whether forms are recorded.
-    expect(await page.locator('#integration-googleAds-summary').textContent()).toContain('Sets cookies for advertising, and records each form the website sends as the conversion.');
+    expect(await page.locator('#integration-googleAds-summary').textContent()).toContain(
+      'Sets cookies for advertising, and records each form the website sends as the conversion.'
+    );
     await mount('integrations', site({ integrations: { googleAds: { conversionId: 'AW-987654321' } } }));
-    expect(await page.locator('#integration-googleAds-summary').textContent()).toContain('Sets cookies for advertising. Records no conversion until it has a conversion label.');
+    expect(await page.locator('#integration-googleAds-summary').textContent()).toContain(
+      'Sets cookies for advertising. Records no conversion until it has a conversion label.'
+    );
   });
 
   it('takes a proxied Plausible’s script and collector address, each saved alone, and says what a bad one needs (#3618)', async () => {
@@ -401,10 +441,15 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { script: '/stats/js/script.js' } } });
     await page.getByRole('textbox', { name: 'Collector address (optional)' }).fill('/stats/api/event?x=1');
     await page.locator('#elsewhere').click();
-    expect(await page.getByRole('alert').textContent()).toMatch(/^Enter the collector’s https:\/\/ address, or its path on the site’s own domain/);
+    expect(await page.getByRole('alert').textContent()).toMatch(
+      /^Enter the collector’s https:\/\/ address, or its path on the site’s own domain/
+    );
     await page.getByRole('textbox', { name: 'Collector address (optional)' }).fill('Stats.Riverside.example/p/api/event');
     await page.locator('#elsewhere').click();
-    expect(await patches()).toEqual([{ integrations: { plausible: { script: '/stats/js/script.js' } } }, { integrations: { plausible: { collector: 'https://stats.riverside.example/p/api/event' } } }]);
+    expect(await patches()).toEqual([
+      { integrations: { plausible: { script: '/stats/js/script.js' } } },
+      { integrations: { plausible: { collector: 'https://stats.riverside.example/p/api/event' } } }
+    ]);
   });
 
   it('adds Simple Analytics with nothing typed, and keeps it added when its hostname is cleared (#3609)', async () => {
@@ -413,7 +458,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.keyboard.press('Enter');
     expect(await patches()).toEqual([{ integrations: { simpleAnalytics: {} } }]);
     await mount('integrations', site({ integrations: { simpleAnalytics: { hostname: 'example.com' } } }));
-    expect(await page.locator('#integration-simpleAnalytics-summary').textContent()).toBe('Set up. Its code is on every page of the published website, never in the editor’s preview.');
+    expect(await page.locator('#integration-simpleAnalytics-summary').textContent()).toBe(
+      'Set up. Its code is on every page of the published website, never in the editor’s preview.'
+    );
     await page.getByRole('textbox', { name: 'Hostname (optional)' }).fill('');
     await page.locator('#elsewhere').click();
     expect((await patches()).at(-1)).toEqual({ integrations: { simpleAnalytics: { hostname: '' } } });
@@ -424,7 +471,12 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add PostHog' }).click();
     // The choices start on their defaults: US, nothing kept in the browser, no recordings, no autocapture.
-    for (const [group, chosen] of [['Region', 'US'], ['Storage', 'Memory only'], ['Session recordings', 'Off'], ['Autocapture', 'Off']])
+    for (const [group, chosen] of [
+      ['Region', 'US'],
+      ['Storage', 'Memory only'],
+      ['Session recordings', 'Off'],
+      ['Autocapture', 'Off']
+    ])
       expect(await page.getByRole('radiogroup', { name: group }).getByRole('radio', { checked: true }).textContent(), group).toBe(chosen);
     await page.getByRole('textbox', { name: 'Project API key' }).fill('phx_personal0123456');
     await page.getByRole('button', { name: 'Add PostHog' }).click();
@@ -434,7 +486,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('radiogroup', { name: 'Storage' }).getByRole('radio', { name: 'Cookies' }).click();
     expect(await patches()).toEqual([]);
     await page.getByRole('button', { name: 'Add PostHog' }).click();
-    expect(await patches()).toEqual([{ integrations: { posthog: { apiKey: KEY, region: 'eu', storage: 'cookies', recordings: 'off', autocapture: 'off' } } }]);
+    expect(await patches()).toEqual([
+      { integrations: { posthog: { apiKey: KEY, region: 'eu', storage: 'cookies', recordings: 'off', autocapture: 'off' } } }
+    ]);
     // Added: what it stores and records is said beside it, and with cookies and no consent, what that needs.
     await mount('integrations', site({ integrations: { posthog: { apiKey: KEY, storage: 'cookies' } } }));
     expect(await page.getByText('Sets cookies, and records no sessions.').count()).toBe(1);
@@ -467,17 +521,27 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     // Microsoft Clarity says what it records, before it is added and once it is (#3610).
     expect(await page.getByText('Heatmaps and recordings of visitors’ sessions. Sets cookies.').count()).toBe(1);
     await mount('integrations', site({ integrations: { clarity: { projectId: 'abcde12345' } } }));
-    expect(await page.locator('#integration-clarity-summary').textContent()).toBe('Set up. Its code is on every page of the published website, never in the editor’s preview. It sets cookies: where visitors must agree first, turn on Ask visitors for consent.');
+    expect(await page.locator('#integration-clarity-summary').textContent()).toBe(
+      'Set up. Its code is on every page of the published website, never in the editor’s preview. It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'
+    );
     expect(await page.getByRole('textbox', { name: 'Project ID' }).inputValue()).toBe('abcde12345');
     await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     await page.getByRole('switch', { name: 'Ask visitors for consent' }).click();
     expect(await patches()).toEqual([{ privacyConsent: true }]);
-    await mount('integrations', site({ privacyConsent: true, headCode: '<script>1</script>', integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
-    expect(await page.getByText('Waits until a visitor accepts: Google Analytics and your head code’s scripts and outside resources.').count()).toBe(1);
+    await mount(
+      'integrations',
+      site({ privacyConsent: true, headCode: '<script>1</script>', integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } })
+    );
+    expect(
+      await page.getByText('Waits until a visitor accepts: Google Analytics and your head code’s scripts and outside resources.').count()
+    ).toBe(1);
     expect(await page.getByText('It sets cookies').count()).toBe(0);
     await page.getByRole('switch', { name: 'Ask visitors for consent' }).click();
     expect((await patches()).at(-1)).toEqual({ privacyConsent: false });
-    await mount('integrations', site({ privacyConsent: true, headCode: '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">' }));
+    await mount(
+      'integrations',
+      site({ privacyConsent: true, headCode: '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">' })
+    );
     expect(await page.getByText('Waits until a visitor accepts: your head code’s scripts and outside resources.').count()).toBe(1);
     await mount('integrations', site({ privacyConsent: true, headCode: '<link rel="stylesheet" href="/own.css">' }));
     expect(await page.getByText('Nothing here waits for consent yet, so visitors are not asked.').count()).toBe(1);
@@ -487,7 +551,21 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   const listed = () => page.locator('.site-integration:visible .site-integration-name > span:first-child').allTextContents();
   const headings = () => page.locator('.site-integration-group:visible h4').allTextContents();
   const searchBox = () => page.getByRole('searchbox', { name: 'Search integrations' });
-  const ALL = ['Cloudflare Web Analytics', 'Plausible Analytics', 'Fathom Analytics', 'Umami', 'Matomo', 'Simple Analytics', 'Pirsch', 'Rybbit', 'GoatCounter', 'Microsoft Clarity', 'PostHog', 'Google Analytics', 'Google Ads'];
+  const ALL = [
+    'Cloudflare Web Analytics',
+    'Plausible Analytics',
+    'Fathom Analytics',
+    'Umami',
+    'Matomo',
+    'Simple Analytics',
+    'Pirsch',
+    'Rybbit',
+    'GoatCounter',
+    'Microsoft Clarity',
+    'PostHog',
+    'Google Analytics',
+    'Google Ads'
+  ];
   const COOKIELESS = ALL.slice(0, 9);
 
   it('lists the added services first and groups the rest by what they are for, the most used first', async () => {
@@ -496,8 +574,20 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
     // Each group with a service is offered as a filter.
     expect(await page.getByRole('radio').allTextContents()).toEqual(['All', 'No cookies', 'Heatmaps and recordings', 'Advertising']);
-    await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' } } }));
-    expect(await listed()).toEqual(['Umami', 'Google Analytics', ...COOKIELESS.filter((n) => n !== 'Umami'), 'Microsoft Clarity', 'PostHog', 'Google Ads']);
+    await mount(
+      'integrations',
+      site({
+        integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' } }
+      })
+    );
+    expect(await listed()).toEqual([
+      'Umami',
+      'Google Analytics',
+      ...COOKIELESS.filter((n) => n !== 'Umami'),
+      'Microsoft Clarity',
+      'PostHog',
+      'Google Ads'
+    ]);
     expect(await headings()).toEqual(['Added', 'Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -532,7 +622,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await mount('integrations', site());
     await page.getByRole('switch', { name: 'Ask visitors for consent' }).focus();
     // Past the switch's own info button to the search.
-    for (let i = 0; i < 3 && (await page.evaluate('document.activeElement?.id')) !== 'site-integration-search'; i++) await page.keyboard.press('Tab');
+    for (let i = 0; i < 3 && (await page.evaluate('document.activeElement?.id')) !== 'site-integration-search'; i++)
+      await page.keyboard.press('Tab');
     expect(await page.evaluate('document.activeElement?.id')).toBe('site-integration-search');
     await page.evaluate("window.escapes = 0; addEventListener('keydown', (e) => e.key === 'Escape' && window.escapes++)");
     await page.keyboard.type('umami');
@@ -568,7 +659,12 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   });
 
   it('keeps hidden rows out of sight under the app’s styles, filters added services too, and narrows by both at once', async () => {
-    await mount('integrations', site({ integrations: { umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
+    await mount(
+      'integrations',
+      site({
+        integrations: { umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }
+      })
+    );
     await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src/panels/SiteStyles.css'), 'utf8') });
     await page.getByRole('radio', { name: 'No cookies' }).click();
     expect(await listed()).toEqual(['Umami', ...COOKIELESS.filter((n) => n !== 'Umami')]);
@@ -608,7 +704,10 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.locator('#elsewhere').click();
     await searchBox().fill('umami');
     expect(await listed()).toEqual(['Fathom Analytics', 'Umami']);
-    await page.evaluate((next) => (globalThis as unknown as { update(s: unknown): void }).update(next), site({ integrations: { fathom: { siteId: 'HGFEDCBA' } } }));
+    await page.evaluate(
+      (next) => (globalThis as unknown as { update(s: unknown): void }).update(next),
+      site({ integrations: { fathom: { siteId: 'HGFEDCBA' } } })
+    );
     // Gone now, it would move the rows under a click already on its way.
     await page.waitForTimeout(100);
     expect(await listed()).toEqual(['Fathom Analytics', 'Umami']);

@@ -9,7 +9,11 @@ import { collectionRouteOwner } from './collections';
  * it, in the words of the page's Address field. The Inspector checks the field with it before anything is sent, so the
  * reason shows beside the field; `page.update` refuses with the same reason.
  */
-export function planPageAddress(state: ProjectState, pageId: string, input: string): { route: string; moves: RouteMove[] } | { error: string } {
+export function planPageAddress(
+  state: ProjectState,
+  pageId: string,
+  input: string
+): { route: string; moves: RouteMove[] } | { error: string } {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return { error: `Page "${pageId}" does not exist.` };
   const route = normalizeRoute(input);
@@ -26,7 +30,10 @@ export function planPageAddress(state: ProjectState, pageId: string, input: stri
   for (const m of plan.moves) {
     if (m.pageId === page.id) continue;
     const held = collectionRouteOwner(state, m.to);
-    if (held) return { error: `Moving “${page.title}” would move “${state.pages[m.pageId].title}” to ${m.to}, which is the address of ${held.label}. Choose another address for the page.` };
+    if (held)
+      return {
+        error: `Moving “${page.title}” would move “${state.pages[m.pageId].title}” to ${m.to}, which is the address of ${held.label}. Choose another address for the page.`
+      };
   }
   return { route, moves: plan.moves };
 }

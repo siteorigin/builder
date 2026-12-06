@@ -37,7 +37,8 @@ function trilingual() {
 }
 
 /** The first section on a page with a heading. */
-const section = (s: ProjectState, pageId: string) => Object.values(s.pages[pageId].nodes).find((n) => n.kind === 'instance' && typeof n.props.heading === 'string')!;
+const section = (s: ProjectState, pageId: string) =>
+  Object.values(s.pages[pageId].nodes).find((n) => n.kind === 'instance' && typeof n.props.heading === 'string')!;
 
 /** An edit of the heading of the first section on a page. */
 function editText(s: ProjectState, pageId: string, text: string): EditOperation {
@@ -52,7 +53,13 @@ function choice(st: ProjectState, pageId: string): { op: EditOperation; nodeId: 
     for (const [axis, def] of axes) {
       const current = typeof n.variants?.[axis] === 'string' ? n.variants[axis] : def.default;
       const other = Object.keys(def.options).find((o) => o !== current);
-      if (other) return { op: { type: 'instance.setVariant', owner: { kind: 'page', id: pageId }, nodeId: n.id, axis, variant: other }, nodeId: n.id, axis, variant: other };
+      if (other)
+        return {
+          op: { type: 'instance.setVariant', owner: { kind: 'page', id: pageId }, nodeId: n.id, axis, variant: other },
+          nodeId: n.id,
+          axis,
+          variant: other
+        };
     }
   }
   throw new Error('No placement with a design choice on the page.');
@@ -79,26 +86,52 @@ describe('translation review (#2127)', () => {
 
   it('does not flag linked versions that are edited together in one batch (#2839)', () => {
     const { s, en, fr, de } = trilingual();
-    const all = apply(s, editText(s, en, 'Prices from €110'), editText(s, fr, 'Prix à partir de 110 €'), editText(s, de, 'Preise ab 110 €'));
+    const all = apply(
+      s,
+      editText(s, en, 'Prices from €110'),
+      editText(s, fr, 'Prix à partir de 110 €'),
+      editText(s, de, 'Preise ab 110 €')
+    );
     for (const id of [en, fr, de]) expect(all.pages[id].translationReview).toBeUndefined();
     expect(validateState(all).some((d) => d.code === TRANSLATION_REVIEW_CODE)).toBe(false);
 
     // A follow-up synchronized batch lands its edits and leaves no stale "updated" records either.
-    const again = apply(all, editText(all, en, 'Prices from €120'), editText(all, fr, 'Prix à partir de 120 €'), editText(all, de, 'Preise ab 120 €'));
-    expect([headingOf(again, en), headingOf(again, fr), headingOf(again, de)]).toEqual(['Prices from €120', 'Prix à partir de 120 €', 'Preise ab 120 €']);
+    const again = apply(
+      all,
+      editText(all, en, 'Prices from €120'),
+      editText(all, fr, 'Prix à partir de 120 €'),
+      editText(all, de, 'Preise ab 120 €')
+    );
+    expect([headingOf(again, en), headingOf(again, fr), headingOf(again, de)]).toEqual([
+      'Prices from €120',
+      'Prix à partir de 120 €',
+      'Preise ab 120 €'
+    ]);
     for (const id of [en, fr, de]) expect(again.pages[id].translationReview).toBeUndefined();
     expect(validateState(again).some((d) => d.code === TRANSLATION_REVIEW_CODE)).toBe(false);
 
     // Editing a subset in a 4-language group marks every untouched sibling against every edited sibling.
     const dupEs = applyOperations(s, [{ type: 'page.duplicate', pageId: en, title: 'Sobre nosotros' }]);
     const es = (dupEs.results[0] as { pageId: string }).pageId;
-    const quad = apply(dupEs.state, { type: 'page.update', pageId: es, route: '/es/sobre-nosotros/', language: 'es', linkTranslationTo: en });
+    const quad = apply(dupEs.state, {
+      type: 'page.update',
+      pageId: es,
+      route: '/es/sobre-nosotros/',
+      language: 'es',
+      linkTranslationTo: en
+    });
     const subset = apply(quad, editText(quad, fr, 'Prix à partir de 110 €'), editText(quad, de, 'Preise ab 110 €'));
     expect(subset.pages[fr].translationReview).toBeUndefined();
     expect(subset.pages[de].translationReview).toBeUndefined();
     expect(review(subset, en)).toEqual({ [fr]: 'pending', [de]: 'pending' });
     expect(review(subset, es)).toEqual({ [fr]: 'pending', [de]: 'pending' });
-    expect(new Set(validateState(subset).filter((d) => d.code === TRANSLATION_REVIEW_CODE).map((d) => d.owner?.id))).toEqual(new Set([en, es]));
+    expect(
+      new Set(
+        validateState(subset)
+          .filter((d) => d.code === TRANSLATION_REVIEW_CODE)
+          .map((d) => d.owner?.id)
+      )
+    ).toEqual(new Set([en, es]));
   });
 
   it('still flags siblings whose only batch changes were reverted, metadata-only, style-only, or lock-only (#2839)', () => {
@@ -115,11 +148,23 @@ describe('translation review (#2127)', () => {
     expect(review(meta, de)).toEqual({ [en]: 'pending' });
 
     const deNodeId = section(s, de).id;
-    const styled = apply(s, editText(s, en, 'Prices from €110'), { type: 'node.setStyle', owner: { kind: 'page', id: de }, nodeId: deNodeId, scope: 'base', property: 'paddingBlock', value: '2rem' } as EditOperation);
+    const styled = apply(s, editText(s, en, 'Prices from €110'), {
+      type: 'node.setStyle',
+      owner: { kind: 'page', id: de },
+      nodeId: deNodeId,
+      scope: 'base',
+      property: 'paddingBlock',
+      value: '2rem'
+    } as EditOperation);
     expect((styled.pages[de].nodes[deNodeId] as InstanceNode).overrides?.root?.base?.paddingBlock).toBe('2rem');
     expect(review(styled, de)).toEqual({ [en]: 'pending' });
 
-    const locked = apply(s, editText(s, en, 'Prices from €110'), { type: 'node.setLocked', owner: { kind: 'page', id: de }, nodeId: deNodeId, locked: true });
+    const locked = apply(s, editText(s, en, 'Prices from €110'), {
+      type: 'node.setLocked',
+      owner: { kind: 'page', id: de },
+      nodeId: deNodeId,
+      locked: true
+    });
     expect(locked.pages[de].nodes[deNodeId].locked).toBe(true);
     expect(locked.pages[en].translationReview).toBeUndefined();
     expect(review(locked, de)).toEqual({ [en]: 'pending' });
@@ -181,14 +226,18 @@ describe('translation review (#2127)', () => {
     const pendingFr = apply(s, editText(s, en, 'Prices from €110'));
     const frPendingChoice = choice(pendingFr, fr);
     const variantWhilePending = apply(pendingFr, editText(pendingFr, en, 'Prices from €120'), frPendingChoice.op);
-    expect((variantWhilePending.pages[fr].nodes[frPendingChoice.nodeId] as InstanceNode).variants?.[frPendingChoice.axis]).toBe(frPendingChoice.variant);
+    expect((variantWhilePending.pages[fr].nodes[frPendingChoice.nodeId] as InstanceNode).variants?.[frPendingChoice.axis]).toBe(
+      frPendingChoice.variant
+    );
     expect(review(variantWhilePending, fr)).toEqual({ [en]: 'pending' });
 
     const updatedFr = apply(pendingFr, editText(pendingFr, fr, 'Prix à partir de 110 €'));
     expect(review(updatedFr, fr)).toEqual({ [en]: 'updated' });
     const frUpdatedChoice = choice(updatedFr, fr);
     const variantWhileUpdated = apply(updatedFr, editText(updatedFr, en, 'Prices from €120'), frUpdatedChoice.op);
-    expect((variantWhileUpdated.pages[fr].nodes[frUpdatedChoice.nodeId] as InstanceNode).variants?.[frUpdatedChoice.axis]).toBe(frUpdatedChoice.variant);
+    expect((variantWhileUpdated.pages[fr].nodes[frUpdatedChoice.nodeId] as InstanceNode).variants?.[frUpdatedChoice.axis]).toBe(
+      frUpdatedChoice.variant
+    );
     expect(review(variantWhileUpdated, fr)).toEqual({ [en]: 'pending' });
   });
 
@@ -196,9 +245,24 @@ describe('translation review (#2127)', () => {
     const { s, en, fr } = trilingual();
     expect(toReview(apply(s, { type: 'page.update', pageId: en, title: 'About us' }), fr)).toEqual([en]);
     expect(toReview(apply(s, { type: 'page.update', pageId: en, description: 'Who we are and what we charge.' }), fr)).toEqual([en]);
-    const quiet = apply(s, { type: 'page.update', pageId: en, route: '/about-us/', language: 'en-GB', noindex: true, showFooter: false, updatedAt: '2026-11-30' });
+    const quiet = apply(s, {
+      type: 'page.update',
+      pageId: en,
+      route: '/about-us/',
+      language: 'en-GB',
+      noindex: true,
+      showFooter: false,
+      updatedAt: '2026-11-30'
+    });
     expect(quiet.pages[fr].translationReview).toBeUndefined();
-    const styled = apply(s, { type: 'node.setStyle', owner: { kind: 'page', id: en }, nodeId: section(s, en).id, scope: 'base', property: 'paddingBlock', value: '2rem' } as EditOperation);
+    const styled = apply(s, {
+      type: 'node.setStyle',
+      owner: { kind: 'page', id: en },
+      nodeId: section(s, en).id,
+      scope: 'base',
+      property: 'paddingBlock',
+      value: '2rem'
+    } as EditOperation);
     expect(styled.pages[fr].translationReview).toBeUndefined();
   });
 
@@ -319,7 +383,11 @@ describe('translation review (#2127)', () => {
   it('starts afresh when a page leaves its set and joins it again in one batch', () => {
     const { s, en, fr } = trilingual();
     const t = apply(s, editText(s, en, 'Prices from €110'));
-    const relinked = apply(t, { type: 'page.update', pageId: fr, linkTranslationTo: null }, { type: 'page.update', pageId: fr, linkTranslationTo: en });
+    const relinked = apply(
+      t,
+      { type: 'page.update', pageId: fr, linkTranslationTo: null },
+      { type: 'page.update', pageId: fr, linkTranslationTo: en }
+    );
     expect(relinked.pages[fr].translationReview).toBeUndefined();
   });
 
@@ -408,11 +476,19 @@ describe('translation review in History (#2127)', () => {
     const { session, en, fr } = await open();
     const nodeId = section(session.state, en).id;
     const rootIds = [...session.state.pages[en].rootIds];
-    const removed = await session.apply({ operations: [{ type: 'node.remove', owner: { kind: 'page', id: en }, nodeId }] }, { label: 'Delete section', source: 'user' });
+    const removed = await session.apply(
+      { operations: [{ type: 'node.remove', owner: { kind: 'page', id: en }, nodeId }] },
+      { label: 'Delete section', source: 'user' }
+    );
     expect(removed.ok).toBe(true);
     expect(toReview(session.state, fr)).toEqual([en]);
-    await session.apply({ operations: [{ type: 'page.update', pageId: fr, translationUpToDate: true }] }, { label: 'Mark up to date', source: 'user' });
-    expect((await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'Hide', source: 'user' })).ok).toBe(true);
+    await session.apply(
+      { operations: [{ type: 'page.update', pageId: fr, translationUpToDate: true }] },
+      { label: 'Mark up to date', source: 'user' }
+    );
+    expect(
+      (await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'Hide', source: 'user' })).ok
+    ).toBe(true);
     const undone = await session.undoEntry(removed.entryId!);
     expect(undone.ok, JSON.stringify(undone)).toBe(true);
     expect(session.state.pages[en].rootIds).toEqual(rootIds);
@@ -425,11 +501,27 @@ describe('translation review in History (#2127)', () => {
     const { session, en, fr } = await open();
     const heading = (section(session.state, en) as InstanceNode).props.heading;
     await session.beginRun('run_tr');
-    expect((await session.apply({ operations: [editText(session.state, en, 'Prices from €110')] }, { label: 'AI', source: 'ai', runId: 'run_tr', history: false })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [editText(session.state, en, 'Prices from €110')] },
+          { label: 'AI', source: 'ai', runId: 'run_tr', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(await session.completeRun('AI: Update prices')).toBe(true);
     expect(toReview(session.state, fr)).toEqual([en]);
-    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_tr')!;
-    expect((await session.apply({ operations: [{ type: 'page.update', pageId: fr, route: '/fr/qui-sommes-nous/', translationUpToDate: true }] }, { label: 'Move', source: 'user' })).ok).toBe(true);
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast(
+      (e) => e.runId === 'run_tr'
+    )!;
+    expect(
+      (
+        await session.apply(
+          { operations: [{ type: 'page.update', pageId: fr, route: '/fr/qui-sommes-nous/', translationUpToDate: true }] },
+          { label: 'Move', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     expect(session.state.pages[fr].translationReview).toBeUndefined();
     const review = await session.reviewAiEntry(turn.id);
     expect(review.review?.revert, JSON.stringify(review.review?.later)).toEqual({ ok: true });
@@ -445,7 +537,10 @@ describe('translation review in History (#2127)', () => {
     await session.apply({ operations: [editText(session.state, fr, 'Nos prix')] }, { label: 'Edit', source: 'user' });
     expect(toReview(session.state, en)).toEqual([fr]);
     const nodeId = section(session.state, en).id;
-    const removed = await session.apply({ operations: [{ type: 'node.remove', owner: { kind: 'page', id: en }, nodeId }] }, { label: 'Delete section', source: 'user' });
+    const removed = await session.apply(
+      { operations: [{ type: 'node.remove', owner: { kind: 'page', id: en }, nodeId }] },
+      { label: 'Delete section', source: 'user' }
+    );
     expect(review(session.state, en)).toEqual({ [fr]: 'updated' });
     await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'Hide', source: 'user' });
     expect((await session.undoEntry(removed.entryId!)).ok).toBe(true);
@@ -455,9 +550,21 @@ describe('translation review in History (#2127)', () => {
   it('keeps the flag a later edit gave when a section deletion is undone on its own', async () => {
     const { session, en, fr } = await open();
     const nodeId = section(session.state, en).id;
-    const removed = await session.apply({ operations: [{ type: 'node.remove', owner: { kind: 'page', id: en }, nodeId }] }, { label: 'Delete section', source: 'user' });
-    const other = Object.values(session.state.pages[en].nodes).find((n) => n.kind === 'instance' && n.id !== nodeId && typeof n.props.heading === 'string')!;
-    await session.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: en }, nodeId: other.id, prop: 'heading', value: 'Prices from €110' }] }, { label: 'Edit', source: 'user' });
+    const removed = await session.apply(
+      { operations: [{ type: 'node.remove', owner: { kind: 'page', id: en }, nodeId }] },
+      { label: 'Delete section', source: 'user' }
+    );
+    const other = Object.values(session.state.pages[en].nodes).find(
+      (n) => n.kind === 'instance' && n.id !== nodeId && typeof n.props.heading === 'string'
+    )!;
+    await session.apply(
+      {
+        operations: [
+          { type: 'instance.setProp', owner: { kind: 'page', id: en }, nodeId: other.id, prop: 'heading', value: 'Prices from €110' }
+        ]
+      },
+      { label: 'Edit', source: 'user' }
+    );
     expect((await session.undoEntry(removed.entryId!)).ok).toBe(true);
     expect(toReview(session.state, fr)).toEqual([en]);
   });
@@ -466,11 +573,23 @@ describe('translation review in History (#2127)', () => {
     const { session, en, fr, de } = await open();
     const heading = (section(session.state, en) as InstanceNode).props.heading as string;
     await session.beginRun('run_gone');
-    await session.apply({ operations: [editText(session.state, en, 'Prices from €110')] }, { label: 'AI', source: 'ai', runId: 'run_gone', history: false });
-    await session.apply({ operations: [editText(session.state, en, heading)] }, { label: 'AI', source: 'ai', runId: 'run_gone', history: false });
+    await session.apply(
+      { operations: [editText(session.state, en, 'Prices from €110')] },
+      { label: 'AI', source: 'ai', runId: 'run_gone', history: false }
+    );
+    await session.apply(
+      { operations: [editText(session.state, en, heading)] },
+      { label: 'AI', source: 'ai', runId: 'run_gone', history: false }
+    );
     expect(await session.completeRun('AI: Try a price')).toBe(true);
-    for (const id of [fr, de]) await session.apply({ operations: [{ type: 'page.update', pageId: id, translationUpToDate: true }] }, { label: 'Mark', source: 'user' });
-    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_gone')!;
+    for (const id of [fr, de])
+      await session.apply(
+        { operations: [{ type: 'page.update', pageId: id, translationUpToDate: true }] },
+        { label: 'Mark', source: 'user' }
+      );
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast(
+      (e) => e.runId === 'run_gone'
+    )!;
     const revision = session.revision;
     expect((await session.revertAiEntry(turn.id)).ok).toBe(false);
     expect(session.revision).toBe(revision);
@@ -478,13 +597,25 @@ describe('translation review in History (#2127)', () => {
 
   it('takes back an AI turn that unlinked a version still waiting on a change', async () => {
     const { session, en, fr, de } = await open();
-    await session.apply({ operations: [{ type: 'page.update', pageId: de, linkTranslationTo: null }] }, { label: 'Unlink', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'page.update', pageId: de, linkTranslationTo: null }] },
+      { label: 'Unlink', source: 'user' }
+    );
     await session.apply({ operations: [editText(session.state, en, 'Prices from €110')] }, { label: 'Edit', source: 'user' });
     expect(toReview(session.state, fr)).toEqual([en]);
     await session.beginRun('run_unlink');
-    expect((await session.apply({ operations: [{ type: 'page.update', pageId: fr, linkTranslationTo: null }] }, { label: 'AI', source: 'ai', runId: 'run_unlink', history: false })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [{ type: 'page.update', pageId: fr, linkTranslationTo: null }] },
+          { label: 'AI', source: 'ai', runId: 'run_unlink', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(await session.completeRun('AI: Unlink')).toBe(true);
-    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_unlink')!;
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast(
+      (e) => e.runId === 'run_unlink'
+    )!;
     expect((await session.revertAiEntry(turn.id)).ok).toBe(true);
     expect(toReview(session.state, fr)).toEqual([en]);
   });
@@ -492,10 +623,26 @@ describe('translation review in History (#2127)', () => {
   it('takes back an AI turn that updated two versions together without flagging either', async () => {
     const { session, en, fr } = await open();
     await session.beginRun('run_both');
-    expect((await session.apply({ operations: [editText(session.state, en, 'Prices from €110')] }, { label: 'AI', source: 'ai', runId: 'run_both', history: false })).ok).toBe(true);
-    expect((await session.apply({ operations: [editText(session.state, fr, 'Prix à partir de 110 €')] }, { label: 'AI', source: 'ai', runId: 'run_both', history: false })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [editText(session.state, en, 'Prices from €110')] },
+          { label: 'AI', source: 'ai', runId: 'run_both', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [editText(session.state, fr, 'Prix à partir de 110 €')] },
+          { label: 'AI', source: 'ai', runId: 'run_both', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(await session.completeRun('AI: Prices')).toBe(true);
-    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_both')!;
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast(
+      (e) => e.runId === 'run_both'
+    )!;
     const r = await session.revertAiEntry(turn.id);
     expect(r.ok, JSON.stringify(r)).toBe(true);
     expect(session.state.pages[fr].translationReview).toBeUndefined();
@@ -505,14 +652,30 @@ describe('translation review in History (#2127)', () => {
   it('takes back an AI turn that edited two versions in one batch and clears only the turn flag (#2839)', async () => {
     const { session, en, fr, de } = await open();
     // Seed a pre-existing pending record on German (while French is up to date) so undo must preserve it.
-    expect((await session.apply({ operations: [editText(session.state, en, 'Prices from €100')] }, { label: 'Edit', source: 'user' })).ok).toBe(true);
-    expect((await session.apply({ operations: [{ type: 'page.update', pageId: fr, translationUpToDate: true }] }, { label: 'Mark', source: 'user' })).ok).toBe(true);
+    expect(
+      (await session.apply({ operations: [editText(session.state, en, 'Prices from €100')] }, { label: 'Edit', source: 'user' })).ok
+    ).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [{ type: 'page.update', pageId: fr, translationUpToDate: true }] },
+          { label: 'Mark', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     const beforeEn = headingOf(session.state, en);
     const beforeFr = headingOf(session.state, fr);
     expect(review(session.state, de)).toEqual({ [en]: 'pending' });
 
     await session.beginRun('run_batch');
-    expect((await session.apply({ operations: [editText(session.state, en, 'Prices from €110'), editText(session.state, fr, 'Prix à partir de 110 €')] }, { label: 'AI', source: 'ai', runId: 'run_batch', history: false })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [editText(session.state, en, 'Prices from €110'), editText(session.state, fr, 'Prix à partir de 110 €')] },
+          { label: 'AI', source: 'ai', runId: 'run_batch', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(await session.completeRun('AI: Sync prices')).toBe(true);
     expect(session.state.pages[en].translationReview).toBeUndefined();
     expect(session.state.pages[fr].translationReview).toBeUndefined();
@@ -531,9 +694,18 @@ describe('translation review in History (#2127)', () => {
   it('takes an AI turn back on its own after another version flagged its page', async () => {
     const { session, en, fr } = await open();
     await session.beginRun('run_hide');
-    expect((await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'AI', source: 'ai', runId: 'run_hide', history: false })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [{ type: 'page.update', pageId: en, noindex: true }] },
+          { label: 'AI', source: 'ai', runId: 'run_hide', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(await session.completeRun('AI: Hide')).toBe(true);
-    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_hide')!;
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast(
+      (e) => e.runId === 'run_hide'
+    )!;
     await session.apply({ operations: [editText(session.state, fr, 'Nos prix')] }, { label: 'Edit', source: 'user' });
     expect(toReview(session.state, en)).toEqual([fr]);
     const r = await session.revertAiEntry(turn.id);
@@ -544,13 +716,26 @@ describe('translation review in History (#2127)', () => {
 
   it('takes back an AI turn that brought a version up to date, leaving it behind again', async () => {
     const { session, en, fr } = await open();
-    expect((await session.apply({ operations: [editText(session.state, en, 'Prices from €150')] }, { label: 'Edit', source: 'user' })).ok).toBe(true);
+    expect(
+      (await session.apply({ operations: [editText(session.state, en, 'Prices from €150')] }, { label: 'Edit', source: 'user' })).ok
+    ).toBe(true);
     await session.beginRun('run_fr');
-    expect((await session.apply({ operations: [editText(session.state, fr, 'Prix à partir de 150 €')] }, { label: 'AI', source: 'ai', runId: 'run_fr', history: false })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [editText(session.state, fr, 'Prix à partir de 150 €')] },
+          { label: 'AI', source: 'ai', runId: 'run_fr', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(await session.completeRun('AI: Update French prices')).toBe(true);
     expect(toReview(session.state, fr)).toEqual([]);
-    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_fr')!;
-    expect((await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'Hide', source: 'user' })).ok).toBe(true);
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast(
+      (e) => e.runId === 'run_fr'
+    )!;
+    expect(
+      (await session.apply({ operations: [{ type: 'page.update', pageId: en, noindex: true }] }, { label: 'Hide', source: 'user' })).ok
+    ).toBe(true);
     expect((await session.revertAiEntry(turn.id)).ok).toBe(true);
     expect(toReview(session.state, fr)).toEqual([en]);
   });
@@ -559,11 +744,27 @@ describe('translation review in History (#2127)', () => {
     const { session, en, fr } = await open();
     const heading = (section(session.state, en) as InstanceNode).props.heading as string;
     await session.beginRun('run_back');
-    expect((await session.apply({ operations: [editText(session.state, en, 'Prices from €110')] }, { label: 'AI', source: 'ai', runId: 'run_back', history: false })).ok).toBe(true);
-    expect((await session.apply({ operations: [editText(session.state, en, heading)] }, { label: 'AI', source: 'ai', runId: 'run_back', history: false })).ok).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [editText(session.state, en, 'Prices from €110')] },
+          { label: 'AI', source: 'ai', runId: 'run_back', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    expect(
+      (
+        await session.apply(
+          { operations: [editText(session.state, en, heading)] },
+          { label: 'AI', source: 'ai', runId: 'run_back', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(await session.completeRun('AI: Try a price')).toBe(true);
     expect(toReview(session.state, fr)).toEqual([en]);
-    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast((e) => e.runId === 'run_back')!;
+    const turn = (session as unknown as { history: { entries: Array<{ id: string; runId?: string }> } }).history.entries.findLast(
+      (e) => e.runId === 'run_back'
+    )!;
     const before = session.revision;
     expect((await session.revertAiEntry(turn.id)).ok).toBe(true);
     expect(session.revision).toBeGreaterThan(before);

@@ -66,7 +66,12 @@ export const hexOf = (c) => '#' + [c.r, c.g, c.b].map((v) => Math.round(v).toStr
 // Premultiplied colour arithmetic (channels 0-1): `top` over `under`, and a group faded to `alpha`.
 export const NONE = { r: 0, g: 0, b: 0, a: 0 };
 export const pm = (c) => ({ r: (c.r / 255) * c.a, g: (c.g / 255) * c.a, b: (c.b / 255) * c.a, a: c.a });
-export const over = (top, under) => ({ r: top.r + under.r * (1 - top.a), g: top.g + under.g * (1 - top.a), b: top.b + under.b * (1 - top.a), a: top.a + under.a * (1 - top.a) });
+export const over = (top, under) => ({
+  r: top.r + under.r * (1 - top.a),
+  g: top.g + under.g * (1 - top.a),
+  b: top.b + under.b * (1 - top.a),
+  a: top.a + under.a * (1 - top.a)
+});
 export const fade = (c, alpha) => ({ r: c.r * alpha, g: c.g * alpha, b: c.b * alpha, a: c.a * alpha });
 function canvasColor() {
   if (bridge.canvasMemo) return bridge.canvasMemo;
@@ -128,7 +133,13 @@ function scrimCovers(s) {
   const clip = first(s.backgroundClip, 'border-box');
   // Sized to the padding box or the border box: one sized to the content box leaves the padding uncovered.
   const origin = first(s.backgroundOrigin, 'padding-box');
-  return /^(100% 100%|auto|auto auto)$/.test(size) && /^-?[\d.]+% -?[\d.]+%$/.test(at) && /^(border-box|padding-box)$/.test(clip) && /^(border-box|padding-box)$/.test(origin) && first(s.backgroundBlendMode, 'normal') === 'normal';
+  return (
+    /^(100% 100%|auto|auto auto)$/.test(size) &&
+    /^-?[\d.]+% -?[\d.]+%$/.test(at) &&
+    /^(border-box|padding-box)$/.test(clip) &&
+    /^(border-box|padding-box)$/.test(origin) &&
+    first(s.backgroundBlendMode, 'normal') === 'normal'
+  );
 }
 
 /**
@@ -141,7 +152,13 @@ export function backgroundOf(image, read, s) {
   if (!image || image === 'none') return { kind: 'none' };
   const layers = topLevel(image);
   // A gradient blended in a colour space of its own (`in hsl longer hue`) passes through colours its stops do not show.
-  if (layers.length === 2 && isPictureLayer(layers[1]) && !isPictureLayer(layers[0]) && !/\bin\s+[a-z]/i.test(layers[0]) && scrimCovers(s)) {
+  if (
+    layers.length === 2 &&
+    isPictureLayer(layers[1]) &&
+    !isPictureLayer(layers[0]) &&
+    !/\bin\s+[a-z]/i.test(layers[0]) &&
+    scrimCovers(s)
+  ) {
     const top = gradientOf(layers[0], read);
     // Sized to, or cut at, the padding box: the border around it is not under the scrim.
     const first = (v, d) => topLevel(v || d)[0] || d;
@@ -183,7 +200,8 @@ function gradientOf(layer, read) {
     const prev = stops[stops.length - 1];
     const meets = (a, b) => !!a && !!b && a.unit === b.unit && b.n <= a.n;
     // Meeting at one place, or with the half-way point of their blend placed on either of them: a hard edge.
-    const edge = !!prev && (meets(prev.to, from) || meets(prev.to, hint) || (!!hint && !!from && hint.unit === from.unit && hint.n >= from.n));
+    const edge =
+      !!prev && (meets(prev.to, from) || meets(prev.to, hint) || (!!hint && !!from && hint.unit === from.unit && hint.n >= from.n));
     stops.push({ c, to, edge });
     if (to) last = to;
     hint = null;

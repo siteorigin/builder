@@ -85,12 +85,16 @@ interface Table {
   columns: Array<[string, 'num' | 'text']>;
   rows: Value[][];
 }
-const cols = (spec: string) => spec.split(' ').map((c): [string, 'num' | 'text'] => (c.startsWith('#') ? [c.slice(1), 'num'] : [c, 'text']));
+const cols = (spec: string) =>
+  spec.split(' ').map((c): [string, 'num' | 'text'] => (c.startsWith('#') ? [c.slice(1), 'num'] : [c, 'text']));
 
 /** The site's database: a post with a picture and a featured picture, a post whose picture is gone, and a page. */
 function tables(f: DuplicatorFixture): Table[] {
   // As WordPress makes the address: one named from the server's root is served from the default address.
-  const uploads = f.postedUploads ?? f.uploadUrlPath ?? `${SITE}/${f.uploadPath && !/^(?:[A-Za-z]:)?[\\/]/.test(f.uploadPath) ? f.uploadPath : 'wp-content/uploads'}`;
+  const uploads =
+    f.postedUploads ??
+    f.uploadUrlPath ??
+    `${SITE}/${f.uploadPath && !/^(?:[A-Za-z]:)?[\\/]/.test(f.uploadPath) ? f.uploadPath : 'wp-content/uploads'}`;
   const post = (id: number, type: string, slug: string, title: string, content: string, extra: { parent?: number; mime?: string } = {}) => [
     id,
     type === 'attachment' ? 0 : 1,
@@ -135,7 +139,9 @@ function tables(f: DuplicatorFixture): Table[] {
     },
     {
       name: 'posts',
-      columns: cols('#ID #post_author post_date post_date_gmt post_content post_title post_excerpt post_status comment_status ping_status post_password post_name to_ping pinged post_modified post_modified_gmt post_content_filtered #post_parent guid #menu_order post_type post_mime_type #comment_count'),
+      columns: cols(
+        '#ID #post_author post_date post_date_gmt post_content post_title post_excerpt post_status comment_status ping_status post_password post_name to_ping pinged post_modified post_modified_gmt post_content_filtered #post_parent guid #menu_order post_type post_mime_type #comment_count'
+      ),
       rows: [
         post(10, 'post', 'summer-loaf', 'Summer loaf', `<p>Fresh bread.</p><img src="${uploads}/2026/03/loaf-300x200.jpg" alt="A loaf" />`),
         post(11, 'post', 'gone', 'Gone', `<p>Missing.</p><img src="${uploads}/2026/03/missing.jpg" alt="Missing" />`),
@@ -153,9 +159,17 @@ function tables(f: DuplicatorFixture): Table[] {
       ]
     },
     { name: 'terms', columns: cols('#term_id name slug #term_group'), rows: [[1, 'Bread', 'bread', 0]] },
-    { name: 'term_taxonomy', columns: cols('#term_taxonomy_id #term_id taxonomy description #parent #count'), rows: [[1, 1, 'category', '', 0, 1]] },
+    {
+      name: 'term_taxonomy',
+      columns: cols('#term_taxonomy_id #term_id taxonomy description #parent #count'),
+      rows: [[1, 1, 'category', '', 0, 1]]
+    },
     { name: 'term_relationships', columns: cols('#object_id #term_taxonomy_id #term_order'), rows: [[10, 1, 0]] },
-    { name: 'users', columns: cols('#ID user_login user_pass user_nicename user_email display_name'), rows: [[1, 'sam', SECRETS.passwordHash, 'sam-baker', SECRETS.email, 'Sam Baker']] }
+    {
+      name: 'users',
+      columns: cols('#ID user_login user_pass user_nicename user_email display_name'),
+      rows: [[1, 'sam', SECRETS.passwordHash, 'sam-baker', SECRETS.email, 'Sam Baker']]
+    }
   ];
 }
 
@@ -180,20 +194,35 @@ function kitchenTables(f: DuplicatorFixture): Table[] {
       ...t,
       name: `2_${t.name}`,
       // An old network's site names the folder it keeps its uploads in.
-      rows: t.rows.map((row) => (t.name === 'options' && row[1] === 'upload_path' && f.network?.legacy ? [row[0], row[1], 'wp-content/blogs.dir/2/files', row[3]] : row.map(own)))
+      rows: t.rows.map((row) =>
+        t.name === 'options' && row[1] === 'upload_path' && f.network?.legacy
+          ? [row[0], row[1], 'wp-content/blogs.dir/2/files', row[3]]
+          : row.map(own)
+      )
     }));
 }
 
 /** Every table of the backup's database: the site's, then a network's second site's. */
 const allTables = (f: DuplicatorFixture): Table[] => [...tables(f), ...(f.network ? kitchenTables(f) : [])];
 
-const value = (t: Table, v: Value, k: number, php: boolean) => (v === null ? 'NULL' : t.columns[k][1] === 'num' && !php ? String(v) : php ? `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"` : sqlString(String(v)));
+const value = (t: Table, v: Value, k: number, php: boolean) =>
+  v === null
+    ? 'NULL'
+    : t.columns[k][1] === 'num' && !php
+      ? String(v)
+      : php
+        ? `"${String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`
+        : sqlString(String(v));
 
 const PHP_HEADER = '/* DUPLICATOR-LITE (PHP BUILD MODE) MYSQL SCRIPT CREATED ON : 2026-12-01 10:00:00 */\n\n';
 const PHP_FOOTER = '/* DUPLICATOR_MYSQLDUMP_EOF */\n';
 
-const create = (name: string, t: Table) => `CREATE TABLE \`${name}\` (\n${t.columns.map(([c, kind]) => `  \`${c}\` ${kind === 'num' ? 'bigint(20) unsigned NOT NULL' : 'longtext NOT NULL'}`).join(',\n')}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n\n`;
-const inserts = (name: string, t: Table, php: boolean) => t.rows.map((row) => `INSERT ${php ? 'IGNORE ' : ''}INTO \`${name}\` VALUES (${row.map((v, k) => value(t, v, k, php)).join(',')});\n`).join('') + '\n';
+const create = (name: string, t: Table) =>
+  `CREATE TABLE \`${name}\` (\n${t.columns.map(([c, kind]) => `  \`${c}\` ${kind === 'num' ? 'bigint(20) unsigned NOT NULL' : 'longtext NOT NULL'}`).join(',\n')}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n\n`;
+const inserts = (name: string, t: Table, php: boolean) =>
+  t.rows
+    .map((row) => `INSERT ${php ? 'IGNORE ' : ''}INTO \`${name}\` VALUES (${row.map((v, k) => value(t, v, k, php)).join(',')});\n`)
+    .join('') + '\n';
 
 /** The database as mysqldump writes it, or as Duplicator's own PHP does (its marker, `INSERT IGNORE`, double quotes). */
 export function databaseDump(f: DuplicatorFixture = {}): string {
@@ -212,10 +241,14 @@ export function databaseDump(f: DuplicatorFixture = {}): string {
 export function perTableDump(f: DuplicatorFixture = {}): Array<{ name: string; sql: string }> {
   const prefix = f.prefix ?? 'wp_';
   const all = allTables(f);
-  const file = (table: string) => `${table.replace(/[^A-Za-z0-9._-]/g, '_')}-h${createHash('sha256').update(table).digest('hex').slice(0, 16)}.sql`;
+  const file = (table: string) =>
+    `${table.replace(/[^A-Za-z0-9._-]/g, '_')}-h${createHash('sha256').update(table).digest('hex').slice(0, 16)}.sql`;
   return [
     { name: 'schema.sql', sql: PHP_HEADER + all.map((t) => create(`${prefix}${t.name}`, t)).join('') + PHP_FOOTER },
-    ...all.map((t) => ({ name: file(`${prefix}${t.name}`), sql: inserts(`${prefix}${t.name}`, t, true) + (f.unended && file(`${prefix}${t.name}`).startsWith(f.unended) ? '' : PHP_FOOTER) }))
+    ...all.map((t) => ({
+      name: file(`${prefix}${t.name}`),
+      sql: inserts(`${prefix}${t.name}`, t, true) + (f.unended && file(`${prefix}${t.name}`).startsWith(f.unended) ? '' : PHP_FOOTER)
+    }))
   ];
 }
 
@@ -236,7 +269,16 @@ export function description(f: DuplicatorFixture = {}): string {
       subsites:
         f.network?.subsites ??
         (f.network
-          ? [subsite(1, 'Riverside Bakery', SITE, prefix ?? 'wp_'), subsite(2, 'Kitchen Notes', KITCHEN, `${prefix ?? 'wp_'}2_`, f.network.legacy ? 'wp-content/blogs.dir/2/files' : 'wp-content/uploads/sites/2')]
+          ? [
+              subsite(1, 'Riverside Bakery', SITE, prefix ?? 'wp_'),
+              subsite(
+                2,
+                'Kitchen Notes',
+                KITCHEN,
+                `${prefix ?? 'wp_'}2_`,
+                f.network.legacy ? 'wp-content/blogs.dir/2/files' : 'wp-content/uploads/sites/2'
+              )
+            ]
           : [subsite(1, 'Riverside Bakery', SITE, prefix ?? 'wp_')]),
       dbInfo: { name: 'riverside', tablesFinalCount: 7, dumpFiles: f.perTable ? perTableDump(f).map((d) => d.name) : [] },
       url_old: SITE,
@@ -249,7 +291,13 @@ export function description(f: DuplicatorFixture = {}): string {
       dbpass: SECRETS.dbPassword,
       wpInfo: {
         version: '6.7',
-        configs: { defines: { DB_PASSWORD: define(SECRETS.dbPassword), AUTH_KEY: define(SECRETS.authKey), LOGGED_IN_SALT: define(SECRETS.loggedInSalt) } }
+        configs: {
+          defines: {
+            DB_PASSWORD: define(SECRETS.dbPassword),
+            AUTH_KEY: define(SECRETS.authKey),
+            LOGGED_IN_SALT: define(SECRETS.loggedInSalt)
+          }
+        }
       }
     },
     null,
@@ -340,9 +388,13 @@ export function backupFiles(f: DuplicatorFixture = {}): Array<{ name: string; da
   if (!f.noDump) {
     if (layout === 'foldered') {
       // Kept in the ZIP file in name order, the schema after the tables' rows: only the description's list says which comes first.
-      if (f.perTable) for (const d of perTableDump(f)) if (!f.leaveOut || !d.name.startsWith(f.leaveOut)) files.push({ name: `${folder}db_dumps/${d.name}.gz`, data: gzipSync(d.sql) });
-      if (!f.perTable) files.push({ name: `${folder}db_dumps/20261201100000-dump.sql${f.gzip ? '.gz' : ''}`, data: f.gzip ? gzipSync(sql) : sql });
-    } else if (layout === 'hashed') files.push({ name: `dup-installer/dup-database__${HASH}.sql${f.gzip ? '.gz' : ''}`, data: f.gzip ? gzipSync(sql) : sql });
+      if (f.perTable)
+        for (const d of perTableDump(f))
+          if (!f.leaveOut || !d.name.startsWith(f.leaveOut)) files.push({ name: `${folder}db_dumps/${d.name}.gz`, data: gzipSync(d.sql) });
+      if (!f.perTable)
+        files.push({ name: `${folder}db_dumps/20261201100000-dump.sql${f.gzip ? '.gz' : ''}`, data: f.gzip ? gzipSync(sql) : sql });
+    } else if (layout === 'hashed')
+      files.push({ name: `dup-installer/dup-database__${HASH}.sql${f.gzip ? '.gz' : ''}`, data: f.gzip ? gzipSync(sql) : sql });
     else files.push({ name: `database.sql${f.gzip ? '.gz' : ''}`, data: f.gzip ? gzipSync(sql) : sql });
   }
   for (const [name, data] of Object.entries(f.pictures ?? {})) files.push({ name, data });
@@ -402,7 +454,10 @@ export function aesZip(files: ReadonlyArray<{ name: string; data: Buffer }>, pas
       const salt = o.salt?.subarray(0, keyLength / 2) ?? randomBytes(keyLength / 2);
       const keys = pbkdf2Sync(Buffer.from(password, 'utf8'), salt, 1000, 2 * keyLength + 2, 'sha1');
       const encrypted = aesCtr(keys.subarray(0, keyLength), body);
-      const code = createHmac('sha1', keys.subarray(keyLength, 2 * keyLength)).update(encrypted).digest().subarray(0, 10);
+      const code = createHmac('sha1', keys.subarray(keyLength, 2 * keyLength))
+        .update(encrypted)
+        .digest()
+        .subarray(0, 10);
       stored = Buffer.concat([salt, keys.subarray(2 * keyLength), encrypted, code]);
       stored = o.damage?.(path, stored) ?? stored;
       extra = Buffer.alloc(11);
@@ -452,7 +507,8 @@ export function aesZip(files: ReadonlyArray<{ name: string; data: Buffer }>, pas
 
 /** The ZIP file Duplicator saves for the backup `f` describes. */
 export async function duplicatorZip(f: DuplicatorFixture = {}): Promise<Buffer> {
-  if (f.password !== undefined) return f.zip64 ? asZip64(aesZip(backupFiles(f), f.password, f.aes)) : aesZip(backupFiles(f), f.password, f.aes);
+  if (f.password !== undefined)
+    return f.zip64 ? asZip64(aesZip(backupFiles(f), f.password, f.aes)) : aesZip(backupFiles(f), f.password, f.aes);
   let zip = await zipEntries(backupFiles(f));
   if (f.encrypted) zip = markEncrypted(zip, f.encrypted === true ? () => true : f.encrypted);
   return f.zip64 ? asZip64(zip) : zip;
@@ -460,7 +516,8 @@ export async function duplicatorZip(f: DuplicatorFixture = {}): Promise<Buffer> 
 
 /** Every value of SECRETS found in `text`, or in a file's bytes read as one-byte or two-byte characters (as V8 keeps a string). */
 export const secretsIn = (text: string | Buffer) => {
-  const texts = typeof text === 'string' ? [text] : [text.toString('latin1'), text.toString('utf16le'), text.subarray(1).toString('utf16le')];
+  const texts =
+    typeof text === 'string' ? [text] : [text.toString('latin1'), text.toString('utf16le'), text.subarray(1).toString('utf16le')];
   return Object.values(SECRETS).filter((s) => texts.some((t) => t.includes(s)));
 };
 
@@ -509,7 +566,12 @@ export function dupArchive(files: Array<{ name: string; data: Buffer }>, o: DafO
   const passwordHash = o.passwordHash ?? (o.password !== undefined ? shaCrypt(o.password, 'abcdefghijklmnop', 50000) : undefined);
   const flags = (compress ? 1 : 0) | (passwordHash ? 2 : 0);
   // From 5.0.1 the password's SHA-256 in hex, of which AES-256 takes 32 characters; before it the password, padded with NULs.
-  const key = o.password === undefined ? null : version === '5.0.0' ? Buffer.concat([Buffer.from(o.password, 'utf8'), Buffer.alloc(32)]).subarray(0, 32) : Buffer.from(createHash('sha256').update(o.password).digest('hex').slice(0, 32), 'latin1');
+  const key =
+    o.password === undefined
+      ? null
+      : version === '5.0.0'
+        ? Buffer.concat([Buffer.from(o.password, 'utf8'), Buffer.alloc(32)]).subarray(0, 32)
+        : Buffer.from(createHash('sha256').update(o.password).digest('hex').slice(0, 32), 'latin1');
   const seal = (bytes: Buffer) => {
     const iv = randomBytes(16);
     const cipher = createCipheriv('aes-256-cbc', key!, iv);
@@ -518,11 +580,17 @@ export function dupArchive(files: Array<{ name: string; data: Buffer }>, o: DafO
   const flagBytes = (f: number) => Buffer.from([f & 0xff, f >> 8]).toString('latin1');
   const out: Buffer[] = [];
   const text = (s: string) => out.push(Buffer.from(s, 'latin1'));
-  text(v5 ? `<A><V>${version}</V><X>${flagBytes(flags)}</X><P>${passwordHash ?? ''}</P></A>` : `<A><V>${version}</V><C>${compress ? 'true' : 'false'}</C></A>`);
+  text(
+    v5
+      ? `<A><V>${version}</V><X>${flagBytes(flags)}</X><P>${passwordHash ?? ''}</P></A>`
+      : `<A><V>${version}</V><C>${compress ? 'true' : 'false'}</C></A>`
+  );
   const file = (path: string, data: Buffer, fileFlags: number) => {
     const name = Buffer.from(path, 'utf8');
     const hash = o.fileHash?.(path) ?? crc32b(data);
-    text(`<F><FS>${data.length}</FS><MT>1764583200</MT><P>0644</P>${v5 ? `<X>${flagBytes(fileFlags)}</X>` : ''}<HA>${hash}</HA><RPL>${name.length}</RPL><RP>`);
+    text(
+      `<F><FS>${data.length}</FS><MT>1764583200</MT><P>0644</P>${v5 ? `<X>${flagBytes(fileFlags)}</X>` : ''}<HA>${hash}</HA><RPL>${name.length}</RPL><RP>`
+    );
     out.push(name);
     text('</RP></F>');
     const globs: DafGlob[] = [];

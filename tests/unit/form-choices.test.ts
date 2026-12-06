@@ -61,7 +61,10 @@ const choicesOf = (s: ProjectState, nodeId: string, label: string) => fieldNamed
 const pairs = (choices: ChoiceOption[]) => choices.map((c) => [c.label, c.value]);
 
 function edit(s: ProjectState, nodeId: string, ...ops: Array<Record<string, unknown>>): ProjectState {
-  return applyOperations(s, ops.map((op) => ({ owner: owner(s), nodeId, prop: 'fields', ...op }) as EditOperation)).state;
+  return applyOperations(
+    s,
+    ops.map((op) => ({ owner: owner(s), nodeId, prop: 'fields', ...op }) as EditOperation)
+  ).state;
 }
 
 const rejects = (fn: () => unknown, msg: RegExp) => {
@@ -104,7 +107,11 @@ describe('a choice keeps the value it is sent as', () => {
 
   it('reads a set rewritten as labels as the saved choices still offered under them', () => {
     const saved = normalizeChoices(['Kitchen', 'Lighting', 'Other'], 'Choices');
-    const renamed = normalizeChoices(saved.map((c) => (c.label === 'Lighting' ? { ...c, label: 'Éclairage' } : c)), 'Choices', saved);
+    const renamed = normalizeChoices(
+      saved.map((c) => (c.label === 'Lighting' ? { ...c, label: 'Éclairage' } : c)),
+      'Choices',
+      saved
+    );
     // The agent re-sends the labels it read, plus one: every kept choice keeps its id and value.
     const next = normalizeChoices(['kitchen', 'Éclairage', 'Other', 'Bathrooms'], 'Choices', renamed);
     expect(next.map((c) => [c.id, c.label, c.value])).toEqual([
@@ -125,13 +132,22 @@ describe('a choice keeps the value it is sent as', () => {
   it('refuses an edit that would quietly change what an answer is sent as', () => {
     const saved = normalizeChoices(['Kitchen', 'Lighting'], 'Choices');
     // Labels alone cannot say whether "Éclairage" renames "Lighting" or replaces it.
-    rejects(() => normalizeChoices(['Kitchen', 'Éclairage'], 'Choices', saved), /“Éclairage” is new and “Lighting” is no longer offered\. To rename a choice, send it with its id/);
-    rejects(() => normalizeChoices([saved[0], { ...saved[1], value: 'Lights' }], 'Choices', saved), /“Lighting” is sent as “Lighting”, which cannot change/);
+    rejects(
+      () => normalizeChoices(['Kitchen', 'Éclairage'], 'Choices', saved),
+      /“Éclairage” is new and “Lighting” is no longer offered\. To rename a choice, send it with its id/
+    );
+    rejects(
+      () => normalizeChoices([saved[0], { ...saved[1], value: 'Lights' }], 'Choices', saved),
+      /“Lighting” is sent as “Lighting”, which cannot change/
+    );
     rejects(() => normalizeChoices([saved[0], { label: 'Lighting', value: 'Lights' }], 'Choices', saved), /cannot change/);
     // Of "Starter" and "Basic", ["Basic"] may keep either one (Starter renamed after Basic went), so a removal
     // needs the ids of the choices kept.
     const plans = normalizeChoices(['Starter', 'Basic'], 'Choices');
-    rejects(() => normalizeChoices(['Basic'], 'Choices', plans), /“Starter” is no longer offered and “Basic” was sent without its id\. To remove a choice, send the ones you keep with their ids/);
+    rejects(
+      () => normalizeChoices(['Basic'], 'Choices', plans),
+      /“Starter” is no longer offered and “Basic” was sent without its id\. To remove a choice, send the ones you keep with their ids/
+    );
     expect(pairs(normalizeChoices([plans[1]], 'Choices', plans))).toEqual([['Basic', 'Basic']]);
     expect(pairs(normalizeChoices([{ ...plans[0], label: 'Basic' }], 'Choices', plans))).toEqual([['Basic', 'Starter']]);
     // Removing one and adding another in separate edits replaces it.
@@ -148,10 +164,25 @@ describe('a choice keeps the value it is sent as', () => {
     rejects(() => normalizeChoices([{ label: 'Kitchen' }, { id: 'x' }], 'Choices'), /choice 2 needs a label/);
     rejects(() => normalizeChoices('Kitchen, Lighting', 'Choices'), /expected a list of choices/);
     rejects(() => normalizeChoices([['Kitchen']], 'Choices'), /choice 1 should be its label/);
-    expect(normalizeChoices(Array.from({ length: MAX_CHOICES }, (_, i) => `Choice ${i}`), 'Choices')).toHaveLength(MAX_CHOICES);
-    rejects(() => normalizeChoices(Array.from({ length: MAX_CHOICES + 1 }, (_, i) => `Choice ${i}`), 'Choices'), new RegExp(`at most ${MAX_CHOICES} choices`));
+    expect(
+      normalizeChoices(
+        Array.from({ length: MAX_CHOICES }, (_, i) => `Choice ${i}`),
+        'Choices'
+      )
+    ).toHaveLength(MAX_CHOICES);
+    rejects(
+      () =>
+        normalizeChoices(
+          Array.from({ length: MAX_CHOICES + 1 }, (_, i) => `Choice ${i}`),
+          'Choices'
+        ),
+      new RegExp(`at most ${MAX_CHOICES} choices`)
+    );
     rejects(() => normalizeChoices(['x'.repeat(201)], 'Choices'), /longer than 200 characters/);
-    rejects(() => normalizeChoices([{ label: 'Kitchen', value: 'x'.repeat(201) }], 'Choices'), /“Kitchen” has a value longer than 200 characters/);
+    rejects(
+      () => normalizeChoices([{ label: 'Kitchen', value: 'x'.repeat(201) }], 'Choices'),
+      /“Kitchen” has a value longer than 200 characters/
+    );
   });
 
   it('keeps a copied set’s ids and values, but never two choices with one id or one value', () => {
@@ -168,8 +199,22 @@ describe('a choice keeps the value it is sent as', () => {
     ]);
     expect(copied[0].id).toBe('c_kitchen');
     expect(copied[1].id).toMatch(/^c_[a-z0-9]{8}$/);
-    rejects(() => normalizeChoices([{ id: 'a', label: 'Kitchen' }, { id: 'a', label: 'Lighting' }], 'Choices', [{ id: 'a', label: 'Kitchen', value: 'Kitchen' }]), /two choices share the id "a"/);
-    const values = normalizeChoices([{ label: 'Kitchen', value: 'Other' }, { label: 'other' }, { label: 'Else', value: 'OTHER' }], 'Choices').map((c) => c.value);
+    rejects(
+      () =>
+        normalizeChoices(
+          [
+            { id: 'a', label: 'Kitchen' },
+            { id: 'a', label: 'Lighting' }
+          ],
+          'Choices',
+          [{ id: 'a', label: 'Kitchen', value: 'Kitchen' }]
+        ),
+      /two choices share the id "a"/
+    );
+    const values = normalizeChoices(
+      [{ label: 'Kitchen', value: 'Other' }, { label: 'other' }, { label: 'Else', value: 'OTHER' }],
+      'Choices'
+    ).map((c) => c.value);
     expect(values).toEqual(['Other', 'other (2)', 'OTHER (3)']);
   });
 
@@ -210,10 +255,20 @@ describe('editing a form’s questions', () => {
     const service = fieldNamed(next, nodeId, SERVICE);
     expect(service.name).toBe('which-service-are-you-interested-in');
     expect(service).toMatchObject({ type: 'choice', required: true });
-    expect(fieldNamed(next, nodeId, 'Send me a copy')).toMatchObject({ name: 'send-me-a-copy', type: 'checkbox', required: false, options: [] });
+    expect(fieldNamed(next, nodeId, 'Send me a copy')).toMatchObject({
+      name: 'send-me-a-copy',
+      type: 'checkbox',
+      required: false,
+      options: []
+    });
     const [kitchen, lighting, other] = choicesOf(next, nodeId, SERVICE);
     // The inspector sends the whole set, by id, for a rename, a move or a removal.
-    next = edit(next, nodeId, { type: 'instance.setProp', itemId: service.id, field: 'options', value: [{ ...lighting, label: 'Éclairage' }, kitchen, other] });
+    next = edit(next, nodeId, {
+      type: 'instance.setProp',
+      itemId: service.id,
+      field: 'options',
+      value: [{ ...lighting, label: 'Éclairage' }, kitchen, other]
+    });
     next = edit(next, nodeId, { type: 'instance.setProp', itemId: service.id, field: 'label', value: 'Service' });
     expect(fieldNamed(next, nodeId, 'Service').name).toBe('which-service-are-you-interested-in');
     expect(pairs(choicesOf(next, nodeId, 'Service'))).toEqual([
@@ -222,7 +277,12 @@ describe('editing a form’s questions', () => {
       ['Other', 'Other']
     ]);
     // Switching to text and back hides the choices and brings them back, untouched.
-    next = edit(next, nodeId, { type: 'instance.setProp', itemId: service.id, field: 'type', value: 'text' }, { type: 'instance.setProp', itemId: service.id, field: 'type', value: 'choice' });
+    next = edit(
+      next,
+      nodeId,
+      { type: 'instance.setProp', itemId: service.id, field: 'type', value: 'text' },
+      { type: 'instance.setProp', itemId: service.id, field: 'type', value: 'choice' }
+    );
     expect(pairs(choicesOf(next, nodeId, 'Service'))[0]).toEqual(['Éclairage', 'Lighting']);
     expect(validateState(next).filter((d) => d.code.startsWith('FORM_') && d.code !== 'FORM_UNCONNECTED')).toEqual([]);
   });
@@ -233,7 +293,9 @@ describe('editing a form’s questions', () => {
     const before = choicesOf(next, nodeId, SERVICE);
     const id = fieldNamed(next, nodeId, SERVICE).id;
     const rewrite = (options?: unknown) =>
-      fieldsOf(next, nodeId).map(({ options: _drop, ...f }) => (f.id === id ? { ...f, label: 'Service', ...(options === undefined ? {} : { options }) } : f));
+      fieldsOf(next, nodeId).map(({ options: _drop, ...f }) =>
+        f.id === id ? { ...f, label: 'Service', ...(options === undefined ? {} : { options }) } : f
+      );
     next = edit(next, nodeId, { type: 'instance.setProp', value: rewrite() });
     expect(choicesOf(next, nodeId, 'Service')).toEqual(before);
     next = edit(next, nodeId, { type: 'instance.setProp', value: rewrite([]) });
@@ -243,18 +305,33 @@ describe('editing a form’s questions', () => {
   it('warns about a single-choice question with nothing to choose from, and says the form will not send', () => {
     const { s, nodeId } = withForm();
     const next = edit(s, nodeId, { type: 'instance.listInsert', item: { label: SERVICE, type: 'choice', required: true } });
-    expect(validateState(next).filter((d) => d.code === 'FORM_NO_CHOICES').map((d) => d.message)).toEqual([
-      expect.stringContaining(`the contact form's “${SERVICE}” field has no choices to pick from, so visitors cannot send the form. Add its choices, or change its type.`)
+    expect(
+      validateState(next)
+        .filter((d) => d.code === 'FORM_NO_CHOICES')
+        .map((d) => d.message)
+    ).toEqual([
+      expect.stringContaining(
+        `the contact form's “${SERVICE}” field has no choices to pick from, so visitors cannot send the form. Add its choices, or change its type.`
+      )
     ]);
-    expect(formUnchoosable([{ type: 'choice', options: [{ id: 'a', label: '  ', value: 'x' }] }, { type: 'choice', options: [{ id: 'b', label: 'Yes', value: 'Yes' }] }, { type: 'text' }])).toEqual([0]);
+    expect(
+      formUnchoosable([
+        { type: 'choice', options: [{ id: 'a', label: '  ', value: 'x' }] },
+        { type: 'choice', options: [{ id: 'b', label: 'Yes', value: 'Yes' }] },
+        { type: 'text' }
+      ])
+    ).toEqual([0]);
     expect(formRefusesUnchoosable(contactForm)).toBe(true);
   });
 
   it('leaves a placeholder its field’s type never shows out of the page’s words, so Find and Replace cannot reach it', () => {
-    const { s, nodeId } = withForm([{ id: 'f1', label: 'Copy', name: 'copy', type: 'text', required: false, placeholder: 'Zanzibar quill' }]);
+    const { s, nodeId } = withForm([
+      { id: 'f1', label: 'Copy', name: 'copy', type: 'text', required: false, placeholder: 'Zanzibar quill' }
+    ]);
     const found = (state: ProjectState) => renderedContent(state, home(state)).filter((c) => c.value === 'Zanzibar quill');
     expect(found(s).map((c) => c.source)).toEqual([{ kind: 'prop', prop: 'fields', itemId: 'f1', field: 'placeholder' }]);
-    for (const type of ['checkbox', 'choice']) expect(found(edit(s, nodeId, { type: 'instance.setProp', itemId: 'f1', field: 'type', value: type }))).toEqual([]);
+    for (const type of ['checkbox', 'choice'])
+      expect(found(edit(s, nodeId, { type: 'instance.setProp', itemId: 'f1', field: 'type', value: type }))).toEqual([]);
   });
 
   it('shows each type of field only the settings it uses, and offers the new types only where the form renders them', () => {
@@ -263,16 +340,20 @@ describe('editing a form’s questions', () => {
     for (const type of ['choice', 'checkboxes']) expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'value', ...file]);
     // A dropdown's placeholder is what it shows until an answer is picked (issue #1337).
     expect(formFieldSettingsHidden({ type: 'select' })).toEqual(['value', ...file]);
-    for (const type of ['checkbox', 'date', 'time']) expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'options', 'value', ...file]);
+    for (const type of ['checkbox', 'date', 'time'])
+      expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'options', 'value', ...file]);
     expect(formFieldSettingsHidden({ type: 'file' })).toEqual(['placeholder', 'options', 'value']);
     // A hidden field sends its value, and there is nothing for a visitor to fill in or leave out.
     expect(formFieldSettingsHidden({ type: 'hidden' })).toEqual(['placeholder', 'options', 'required', ...file]);
-    for (const type of ['text', 'email', 'tel', 'url', 'number', 'textarea', undefined]) expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value', ...file]);
+    for (const type of ['text', 'email', 'tel', 'url', 'number', 'textarea', undefined])
+      expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value', ...file]);
     expect(offersFormChoices(contactForm)).toBe(true);
     expect(offersFormChoices(withoutChoices)).toBe(false);
     // Choices to hold are not enough without a type that asks for one.
     const noChoiceType = structuredClone(plainTypes);
-    (noChoiceType.properties.fields as unknown as { fields: Record<string, unknown> }).fields.options = (contactForm.properties.fields as unknown as { fields: Record<string, unknown> }).fields.options;
+    (noChoiceType.properties.fields as unknown as { fields: Record<string, unknown> }).fields.options = (
+      contactForm.properties.fields as unknown as { fields: Record<string, unknown> }
+    ).fields.options;
     expect(offersFormChoices(noChoiceType)).toBe(false);
     // A copy whose code no longer names fields the theme's way is custom code: its fields are its own business.
     expect(offersFormChoices({ ...contactForm, source: contactForm.source!.replace("'subject', ", '') })).toBe(false);
@@ -284,7 +365,22 @@ describe('editing a form’s questions', () => {
       const fields = def.properties.fields;
       if (fields?.type !== 'list') throw new Error(`${componentId} has no fields list`);
       const type = fields.fields.type;
-      expect(type?.type === 'enum' && type.options.map((o) => o.value)).toEqual(['text', 'email', 'tel', 'url', 'number', 'textarea', 'date', 'time', 'choice', 'checkboxes', 'select', 'checkbox', 'file', 'hidden']);
+      expect(type?.type === 'enum' && type.options.map((o) => o.value)).toEqual([
+        'text',
+        'email',
+        'tel',
+        'url',
+        'number',
+        'textarea',
+        'date',
+        'time',
+        'choice',
+        'checkboxes',
+        'select',
+        'checkbox',
+        'file',
+        'hidden'
+      ]);
       expect(fields.fields.value).toMatchObject({ type: 'string', default: '' });
       // A file field's accepted kinds and its hint (issue #1914).
       expect(fields.fields.accept).toMatchObject({ type: 'string', default: '' });
@@ -311,12 +407,22 @@ describe('editing a form’s questions', () => {
     const listing = fieldNamed(next, nodeId, 'Listing');
     expect(listing).toMatchObject({ name: 'listing', type: 'hidden', value: 'Oak House' });
     // A dropdown and radio buttons ask the same question: switching keeps the choices and what each is sent as.
-    next = edit(next, nodeId, { type: 'instance.setProp', itemId: suite.id, field: 'type', value: 'choice' }, { type: 'instance.setProp', itemId: suite.id, field: 'type', value: 'select' });
+    next = edit(
+      next,
+      nodeId,
+      { type: 'instance.setProp', itemId: suite.id, field: 'type', value: 'choice' },
+      { type: 'instance.setProp', itemId: suite.id, field: 'type', value: 'select' }
+    );
     expect(pairs(choicesOf(next, nodeId, 'Suite'))).toEqual([
       ['Garden suite', 'Garden suite'],
       ['Harbour suite', 'Harbour suite']
     ]);
-    next = edit(next, nodeId, { type: 'instance.setProp', itemId: listing.id, field: 'type', value: 'text' }, { type: 'instance.setProp', itemId: listing.id, field: 'type', value: 'hidden' });
+    next = edit(
+      next,
+      nodeId,
+      { type: 'instance.setProp', itemId: listing.id, field: 'type', value: 'text' },
+      { type: 'instance.setProp', itemId: listing.id, field: 'type', value: 'hidden' }
+    );
     expect(fieldNamed(next, nodeId, 'Listing').value).toBe('Oak House');
     expect(validateState(next).filter((d) => d.code === 'FORM_NO_CHOICES' || d.code === 'FORM_FIELD_KEYS')).toEqual([]);
   });
@@ -324,31 +430,63 @@ describe('editing a form’s questions', () => {
   it('warns about a dropdown with nothing to choose from, and says the form will not send (issue #1337)', () => {
     const { s, nodeId } = withForm();
     const next = edit(s, nodeId, { type: 'instance.listInsert', item: { label: 'Suite', type: 'select' } });
-    expect(validateState(next).filter((d) => d.code === 'FORM_NO_CHOICES').map((d) => d.message)).toEqual([
-      expect.stringContaining('the contact form\'s “Suite” field has no choices to pick from, so visitors cannot send the form. Add its choices, or change its type.')
+    expect(
+      validateState(next)
+        .filter((d) => d.code === 'FORM_NO_CHOICES')
+        .map((d) => d.message)
+    ).toEqual([
+      expect.stringContaining(
+        "the contact form's “Suite” field has no choices to pick from, so visitors cannot send the form. Add its choices, or change its type."
+      )
     ]);
-    expect(formUnchoosable([{ type: 'select', options: [{ id: 'a', label: '  ', value: 'x' }] }, { type: 'select', options: [{ id: 'b', label: 'Yes', value: 'Yes' }] }, { type: 'hidden' }])).toEqual([0]);
+    expect(
+      formUnchoosable([
+        { type: 'select', options: [{ id: 'a', label: '  ', value: 'x' }] },
+        { type: 'select', options: [{ id: 'b', label: 'Yes', value: 'Yes' }] },
+        { type: 'hidden' }
+      ])
+    ).toEqual([0]);
   });
 
   it('warns about a group of checkboxes with nothing to choose from until it has a choice (issue #1914)', () => {
     const { s, nodeId } = withForm();
     let next = edit(s, nodeId, { type: 'instance.listInsert', item: { label: 'Rooms', type: 'checkboxes' } });
-    expect(validateState(next).filter((d) => d.code === 'FORM_NO_CHOICES').map((d) => d.message)).toEqual([
-      expect.stringContaining('the contact form\'s “Rooms” field has no choices to pick from, so visitors cannot send the form.')
-    ]);
-    next = edit(next, nodeId, { type: 'instance.setProp', itemId: fieldNamed(next, nodeId, 'Rooms').id, field: 'options', value: ['Kitchen'] });
+    expect(
+      validateState(next)
+        .filter((d) => d.code === 'FORM_NO_CHOICES')
+        .map((d) => d.message)
+    ).toEqual([expect.stringContaining("the contact form's “Rooms” field has no choices to pick from, so visitors cannot send the form.")]);
+    next = edit(next, nodeId, {
+      type: 'instance.setProp',
+      itemId: fieldNamed(next, nodeId, 'Rooms').id,
+      field: 'options',
+      value: ['Kitchen']
+    });
     expect(validateState(next).filter((d) => d.code === 'FORM_NO_CHOICES')).toEqual([]);
   });
 
   it('leaves a hidden field’s label and value out of the page’s words, and a dropdown’s placeholder in them (issue #1337)', () => {
     const { s, nodeId } = withForm([
       { id: 'f1', label: 'Zanzibar quill', name: 'listing', type: 'hidden', required: false, placeholder: '', value: 'Quokka lantern' },
-      { id: 'f2', label: 'Suite', name: 'suite', type: 'select', required: false, placeholder: 'Marmalade prompt', options: [{ id: 'o1', label: 'Garden', value: 'Garden' }] }
+      {
+        id: 'f2',
+        label: 'Suite',
+        name: 'suite',
+        type: 'select',
+        required: false,
+        placeholder: 'Marmalade prompt',
+        options: [{ id: 'o1', label: 'Garden', value: 'Garden' }]
+      }
     ]);
     const words = renderedContent(s, home(s)).filter((c) => c.source?.kind === 'prop' && c.source.prop === 'fields');
     expect(words.map((c) => c.value)).not.toContain('Zanzibar quill');
     expect(words.map((c) => c.value)).not.toContain('Quokka lantern');
-    expect(words.find((c) => c.value === 'Marmalade prompt')?.source).toEqual({ kind: 'prop', prop: 'fields', itemId: 'f2', field: 'placeholder' });
+    expect(words.find((c) => c.value === 'Marmalade prompt')?.source).toEqual({
+      kind: 'prop',
+      prop: 'fields',
+      itemId: 'f2',
+      field: 'placeholder'
+    });
     // Shown as a text field, its label is on the page again.
     const shown = edit(s, nodeId, { type: 'instance.setProp', itemId: 'f1', field: 'type', value: 'text' });
     expect(renderedContent(shown, home(shown)).map((c) => c.value)).toContain('Zanzibar quill');
@@ -364,7 +502,10 @@ describe('a form whose fields hold no choices', () => {
   it('works as it is, and takes the theme’s update with its fields unchanged', () => {
     const { s, nodeId, defId } = withForm(PLAIN_FIELDS, plainTypes);
     // It offers no choosing type, and nothing about it is reported.
-    rejects(() => edit(s, nodeId, { type: 'instance.setProp', itemId: 'item-1', field: 'type', value: 'choice' }), /must be one of text, email, tel, textarea/);
+    rejects(
+      () => edit(s, nodeId, { type: 'instance.setProp', itemId: 'item-1', field: 'type', value: 'choice' }),
+      /must be one of text, email, tel, textarea/
+    );
     expect(validateState(s).filter((d) => d.code === 'FORM_NO_CHOICES')).toEqual([]);
     expect(generateProject(s).size).toBeGreaterThan(0);
 
@@ -382,7 +523,12 @@ describe('a form whose fields hold no choices', () => {
     ]);
     expect(fields.map((f, i) => formFieldKey(f, i))).toEqual(['name', 'message']);
     // Now its fields can ask a question.
-    const asked = edit(next, nodeId, { type: 'instance.setProp', itemId: 'item-1', field: 'type', value: 'choice' }, { type: 'instance.setProp', itemId: 'item-1', field: 'options', value: ['Mr', 'Ms'] });
+    const asked = edit(
+      next,
+      nodeId,
+      { type: 'instance.setProp', itemId: 'item-1', field: 'type', value: 'choice' },
+      { type: 'instance.setProp', itemId: 'item-1', field: 'options', value: ['Mr', 'Ms'] }
+    );
     expect(pairs(choicesOf(asked, nodeId, 'Name'))).toEqual([
       ['Mr', 'Mr'],
       ['Ms', 'Ms']
@@ -396,7 +542,11 @@ describe('the inspector’s changes to a set of choices', () => {
 
   it('names each choice by id and applies to the set as the project holds it', () => {
     expect(applyChoiceAction(saved, { kind: 'add', label: '  Bath   rooms ' })).toEqual([...saved, { label: 'Bath rooms' }]);
-    expect(applyChoiceAction(saved, { kind: 'rename', id: lighting.id, label: 'Éclairage' })).toEqual([kitchen, { ...lighting, label: 'Éclairage' }, other]);
+    expect(applyChoiceAction(saved, { kind: 'rename', id: lighting.id, label: 'Éclairage' })).toEqual([
+      kitchen,
+      { ...lighting, label: 'Éclairage' },
+      other
+    ]);
     expect(applyChoiceAction(saved, { kind: 'move', id: lighting.id, by: -1 })).toEqual([lighting, kitchen, other]);
     expect(applyChoiceAction(saved, { kind: 'move', id: lighting.id, by: 1 })).toEqual([kitchen, other, lighting]);
     expect(applyChoiceAction(saved, { kind: 'remove', id: kitchen.id })).toEqual([lighting, other]);
@@ -411,9 +561,15 @@ describe('the inspector’s changes to a set of choices', () => {
 
   it('refuses a rename typed over a label the choice no longer has, and applies one typed over its own', () => {
     const renamedByAi = saved.map((c) => (c.id === kitchen.id ? { ...c, label: 'Cuisine' } : c));
-    expect(staleRename(renamedByAi, { kind: 'rename', id: kitchen.id, label: 'Bath', from: ['Kitchen'] })).toMatchObject({ label: 'Cuisine' });
+    expect(staleRename(renamedByAi, { kind: 'rename', id: kitchen.id, label: 'Bath', from: ['Kitchen'] })).toMatchObject({
+      label: 'Cuisine'
+    });
     expect(applyChoiceAction(renamedByAi, { kind: 'rename', id: kitchen.id, label: 'Bath', from: ['Kitchen'] })).toBeNull();
-    expect(applyChoiceAction(renamedByAi, { kind: 'rename', id: kitchen.id, label: 'Bath', from: ['Cuisine'] })).toEqual([{ ...kitchen, label: 'Bath' }, lighting, other]);
+    expect(applyChoiceAction(renamedByAi, { kind: 'rename', id: kitchen.id, label: 'Bath', from: ['Cuisine'] })).toEqual([
+      { ...kitchen, label: 'Bath' },
+      lighting,
+      other
+    ]);
     // A second rename typed over the first, which has landed meanwhile: back to the label it started with.
     const bath = saved.map((c) => (c.id === kitchen.id ? { ...c, label: 'Bath' } : c));
     expect(applyChoiceAction(bath, { kind: 'rename', id: kitchen.id, label: 'Kitchen', from: ['Kitchen', 'Bath'] })).toEqual(saved);
@@ -429,6 +585,11 @@ describe('the inspector’s changes to a set of choices', () => {
     expect(applyChoiceAction(saved, { kind: 'rename', id: kitchen.id, label: '' })).toBeNull();
     expect(applyChoiceAction(saved, { kind: 'move', id: kitchen.id, by: -1 })).toBeNull();
     expect(applyChoiceAction(saved, { kind: 'move', id: other.id, by: 1 })).toBeNull();
-    for (const action of [{ kind: 'rename', id: 'gone', label: 'X' }, { kind: 'move', id: 'gone', by: 1 }, { kind: 'remove', id: 'gone' }] as const) expect(applyChoiceAction(saved, action)).toBeNull();
+    for (const action of [
+      { kind: 'rename', id: 'gone', label: 'X' },
+      { kind: 'move', id: 'gone', by: 1 },
+      { kind: 'remove', id: 'gone' }
+    ] as const)
+      expect(applyChoiceAction(saved, action)).toBeNull();
   });
 });

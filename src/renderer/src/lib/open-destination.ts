@@ -1,6 +1,13 @@
 import type { ChatChangeView, EditorDestination, SiteStylesSection } from '@shared/api';
 import { isSiteDetailsField, SITE_SETTINGS_SECTION_NAMES } from '@shared/site-settings';
-import { openApiEndpoints as openEndpointsSection, openProjectSettings, openSiteSettings, SITE_SECTION_CONTROLS, SITE_TYPE_CONTROL, siteSectionShown } from './site-settings';
+import {
+  openApiEndpoints as openEndpointsSection,
+  openProjectSettings,
+  openSiteSettings,
+  SITE_SECTION_CONTROLS,
+  SITE_TYPE_CONTROL,
+  siteSectionShown
+} from './site-settings';
 import type { ElementRef, GraphNode, ProjectState } from '@shared/types';
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
@@ -73,7 +80,8 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     const { section, focus: control } = SITE_SECTION_CONTROLS[field];
     // A named old address lands on its redirect's Edit, or with none kept yet, on Add redirect.
     const kept = dest.from !== undefined && (snap.state.site.redirects ?? []).some((r) => r.from === dest.from);
-    const focus = dest.from === undefined ? control : kept ? `[data-from="${CSS.escape(dest.from)}"] .so-redirect-edit` : '#site-redirects-add';
+    const focus =
+      dest.from === undefined ? control : kept ? `[data-from="${CSS.escape(dest.from)}"] .so-redirect-edit` : '#site-redirects-add';
     return void openSiteSettings(null, { section, control: focus });
   }
   if (dest.kind === 'siteSection') return void openSiteSection(dest.section);
@@ -101,7 +109,9 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     return revealWhenShown(section, PAGE_SEO_FIELDS[dest.field], stillShown);
   }
   if (dest.kind === 'entry') {
-    const collection = Object.hasOwn(snap.state.collections ?? {}, dest.collectionId) ? snap.state.collections[dest.collectionId] : undefined;
+    const collection = Object.hasOwn(snap.state.collections ?? {}, dest.collectionId)
+      ? snap.state.collections[dest.collectionId]
+      : undefined;
     if (!collection || !Object.hasOwn(collection.entries, dest.entryId)) return toast('That post is no longer on the site.', 'info');
     return void openEntryField(dest.collectionId, dest.entryId, dest.field, dest.picture);
   }
@@ -131,11 +141,20 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
   }
   // The Inspector of the form takes the request: it opens Content (and a field's row) and focuses the setting once it shows.
   const at = field.itemId ? { itemId: field.itemId, field: field.field } : {};
-  setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true, inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label }) });
+  setState({
+    modal: null,
+    selection: ref,
+    rightTab: 'inspect',
+    dockOpen: true,
+    inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label })
+  });
 }
 
 /** What each section reached by a `siteSection` destination is called, as its heading in Site settings says. */
-export const SITE_SECTION_NAMES: Record<Extract<EditorDestination, { kind: 'siteSection' }>['section'], string> = { 'site-deployment': SITE_SETTINGS_SECTION_NAMES['site-deployment'], 'site-endpoints': SITE_SETTINGS_SECTION_NAMES['site-endpoints'] };
+export const SITE_SECTION_NAMES: Record<Extract<EditorDestination, { kind: 'siteSection' }>['section'], string> = {
+  'site-deployment': SITE_SETTINGS_SECTION_NAMES['site-deployment'],
+  'site-endpoints': SITE_SETTINGS_SECTION_NAMES['site-endpoints']
+};
 
 /**
  * Open Deployment or API endpoints in Site settings (#2141), turning Developer mode on first when the section shows only
@@ -189,10 +208,16 @@ export function openChangeView(view: ChatChangeView, opening: string) {
   // Site settings at the group, at the field or section the change named (#2894, #2896).
   if (view.kind === 'siteSettings') {
     const focus = view.section === 'site-deployment' && !view.field ? SITE_TYPE_CONTROL : undefined;
-    return void openSiteSettings(view.field ?? null, { group: view.group, ...(view.section ? { section: view.section } : {}), ...(focus ? { control: focus } : {}), ...(view.field || view.section ? {} : { control: `#site-settings-${view.group}` }) });
+    return void openSiteSettings(view.field ?? null, {
+      group: view.group,
+      ...(view.section ? { section: view.section } : {}),
+      ...(focus ? { control: focus } : {}),
+      ...(view.field || view.section ? {} : { control: `#site-settings-${view.group}` })
+    });
   }
   // Colors shows one palette at a time: the change's own, at its colour.
-  if (view.section === 'tok-color') return openEditorDestination({ kind: 'colors', scheme: view.scheme ?? 'light', ...(view.tokenId ? { token: view.tokenId } : {}) });
+  if (view.section === 'tok-color')
+    return openEditorDestination({ kind: 'colors', scheme: view.scheme ?? 'light', ...(view.tokenId ? { token: view.tokenId } : {}) });
   openSiteStyles();
   const control = STYLE_FOCUS[view.section];
   const focus = view.tokenId && control ? `[data-token-id="${CSS.escape(view.tokenId)}"] ${control}` : undefined;
@@ -217,9 +242,20 @@ export function openApiEndpoints() {
  * focused once it shows. False when the post open now has text that could not be saved, which keeps it open (and the
  * dialog that asked).
  */
-export async function openEntryField(collectionId: string, entryId: string, field: Extract<EditorDestination, { kind: 'entry' }>['field'] | 'author' | 'featuredImageAlt', picture?: number, text?: PostTextAt, valueName?: string): Promise<boolean> {
+export async function openEntryField(
+  collectionId: string,
+  entryId: string,
+  field: Extract<EditorDestination, { kind: 'entry' }>['field'] | 'author' | 'featuredImageAlt',
+  picture?: number,
+  text?: PostTextAt,
+  valueName?: string
+): Promise<boolean> {
   // A custom field is found by its own marker (see EntryValueFields).
-  const writer = valueName ? `[data-entry-value="${CSS.escape(valueName)}"] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])` : field !== 'body' && Object.hasOwn(POST_FIELDS, field) ? POST_FIELDS[field] : undefined;
+  const writer = valueName
+    ? `[data-entry-value="${CSS.escape(valueName)}"] :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, [contenteditable="true"])`
+    : field !== 'body' && Object.hasOwn(POST_FIELDS, field)
+      ? POST_FIELDS[field]
+      : undefined;
   const ok = await openPost(collectionId, entryId, field === 'body' ? picture : undefined, field === 'body' ? text : undefined);
   if (ok && writer && getState().post?.entryId === entryId) revealInWriter(writer);
   return ok;
@@ -243,48 +279,76 @@ function openCollectionShell(state: ProjectState): boolean {
  * Select an element where it is: its page, a page showing the shared header or footer, or its collection's layout
  * (on the entry named, else the first). One no longer there is said, and nothing moves.
  */
-function showElement(state: ProjectState, dest: Extract<EditorDestination, { kind: 'element' }>, sidebar: DestinationSidebar, focus?: InspectorFocus, style?: { part?: { id: string; nodeId: string } }): boolean {
+function showElement(
+  state: ProjectState,
+  dest: Extract<EditorDestination, { kind: 'element' }>,
+  sidebar: DestinationSidebar,
+  focus?: InspectorFocus,
+  style?: { part?: { id: string; nodeId: string } }
+): boolean {
   const s = getState();
   const { owner, nodeId } = dest;
   const tree = treeFor(state, owner);
-  if (!tree || !Object.hasOwn(tree.nodes, nodeId)) return void toast('That element is no longer on the site.', 'info'), false;
+  if (!tree || !Object.hasOwn(tree.nodes, nodeId)) return (void toast('That element is no longer on the site.', 'info'), false);
   // A part of a placement is selected as the Inspector's part picker selects it: inside the placement, at its node.
-  const ref: ElementRef = style?.part ? { owner, instancePath: [nodeId], nodeId: style.part.nodeId, partId: style.part.id } : { owner, instancePath: [], nodeId };
+  const ref: ElementRef = style?.part
+    ? { owner, instancePath: [nodeId], nodeId: style.part.nodeId, partId: style.part.id }
+    : { owner, instancePath: [], nodeId };
   if (s.mode !== 'edit') setMode('edit');
   if (owner.kind === 'page') selectPage(owner.id, ref);
   else if (owner.kind === 'template') openLayout(owner.id, dest.entryId);
   else if (owner.kind === 'archive') {
-    if (!showArchiveLayout(owner.id)) return void toast('That element is no longer on the site.', 'info'), false;
+    if (!showArchiveLayout(owner.id)) return (void toast('That element is no longer on the site.', 'info'), false);
   } else if (owner.kind === 'component') {
-    if (!openComponentStudio(owner.id)) return void toast('That element is in a component that can no longer be edited here.', 'info'), false;
+    if (!openComponentStudio(owner.id))
+      return (void toast('That element is in a component that can no longer be edited here.', 'info'), false);
   } else {
     // A page showing the shared part, else a post's page, else a collection's index.
     const pageId = pageShowing(state, owner.id, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
     const entry = pageId ? undefined : siteEntries(state)[0];
     if (pageId) selectPage(pageId, ref);
     else if (entry) openLayout(entry.collection.settings.id, entry.entry.id);
-    else if (!openCollectionShell(state)) return void toast(`No page shows the shared ${owner.id} right now.`, 'info'), false;
+    else if (!openCollectionShell(state)) return (void toast(`No page shows the shared ${owner.id} right now.`, 'info'), false);
   }
   // From a dialog, the Inspector takes focus from here (a field, a Style row, or its first control): the dialog
   // closing leaves it be.
   const fromDialog = claimDialogFocus();
   // A named element destination shows its selected row in Layers, including when opened from Insert or a dialog.
-  setState({ modal: null, selection: ref, showSelection: getState().showSelection + 1, leftTab: sidebar, rightTab: 'inspect', dockOpen: true, ...(focus ? { inspectorFocus: focus } : {}) });
+  setState({
+    modal: null,
+    selection: ref,
+    showSelection: getState().showSelection + 1,
+    leftTab: sidebar,
+    rightTab: 'inspect',
+    dockOpen: true,
+    ...(focus ? { inspectorFocus: focus } : {})
+  });
   // With no field or Style row to land on, focus goes to the selection's Inspector, never back to what opened the dialog.
   const chosen = () => sameSelection(getState().selection, ref);
   if (fromDialog && !focus && !style) focusInspector(1000, chosen);
   // And should the field or row never show, focus is not left on nothing: the Inspector's first control takes it.
-  else if (fromDialog) setTimeout(() => (!document.activeElement || document.activeElement === document.body) && focusInspector(0, chosen), LOST_FOCUS_MS);
+  else if (fromDialog)
+    setTimeout(() => (!document.activeElement || document.activeElement === document.body) && focusInspector(0, chosen), LOST_FOCUS_MS);
   return true;
 }
 
 /** How long a field or Style row has to take focus after a dialog's jump to it, before the Inspector takes it instead. */
 const LOST_FOCUS_MS = 1500;
 
-const sameSelection = (a: ElementRef | null, b: ElementRef) => !!a && a.owner.kind === b.owner.kind && a.owner.id === b.owner.id && a.nodeId === b.nodeId && a.instancePath.join('/') === b.instancePath.join('/') && (a.partId ?? undefined) === (b.partId ?? undefined);
+const sameSelection = (a: ElementRef | null, b: ElementRef) =>
+  !!a &&
+  a.owner.kind === b.owner.kind &&
+  a.owner.id === b.owner.id &&
+  a.nodeId === b.nodeId &&
+  a.instancePath.join('/') === b.instancePath.join('/') &&
+  (a.partId ?? undefined) === (b.partId ?? undefined);
 
 /** A basic element's own content fields, by the label its Inspector gives each. */
-const NODE_FIELDS: Record<string, Partial<Record<GraphNode['kind'], string>>> = { image: { image: 'Image' }, link: { link: 'Link' }, text: { text: 'Text' } };
+const NODE_FIELDS: Record<string, Partial<Record<GraphNode['kind'], string>>> = {
+  image: { image: 'Image' },
+  link: { link: 'Link' },
+  text: { text: 'Text' }
+};
 
 /**
  * Select an element where it is with its Style open at the part, the size and the colour a contrast finding names
@@ -294,19 +358,29 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
   const tree = treeFor(state, dest.owner);
   const node = tree && Object.hasOwn(tree.nodes, dest.nodeId) ? tree.nodes[dest.nodeId] : undefined;
   if (!node) return toast('That element is no longer on the site.', 'info');
-  const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
-  const declared = def && dest.partId && dest.partId !== 'root' && Object.hasOwn(def.parts ?? {}, dest.partId) ? def.parts[dest.partId] : undefined;
+  const def =
+    node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const declared =
+    def && dest.partId && dest.partId !== 'root' && Object.hasOwn(def.parts ?? {}, dest.partId) ? def.parts[dest.partId] : undefined;
   const part = declared ? { id: dest.partId!, nodeId: declared.nodeId } : undefined;
   if (!showElement(state, { kind: 'element', owner: dest.owner, nodeId: dest.nodeId }, sidebar, undefined, { part })) return;
   // The resting style, at the size the colour was set for, so its row shows (and edits) that value. With no colour
   // named, the size being edited stays as it was.
   setState({ styleState: null, styleStatePart: null, ...(dest.prop ? { styleScope: dest.scope ?? 'base' } : {}) });
-  if (node.kind === 'instance' && !part) window.dispatchEvent(new CustomEvent(SHOW_OWN_STYLE_EVENT, { detail: { owner: dest.owner, nodeId: dest.nodeId } }));
+  if (node.kind === 'instance' && !part)
+    window.dispatchEvent(new CustomEvent(SHOW_OWN_STYLE_EVENT, { detail: { owner: dest.owner, nodeId: dest.nodeId } }));
   const section = node.kind !== 'instance' ? 'prim-style' : part ? 'part-style' : 'style';
   // The colour's row, or the first row of the section.
   const control = `.style-row${dest.prop ? `[data-prop="${dest.prop}"]` : ''} :is(select, input, textarea, button:not(.reset-dot))`;
-  const ref: ElementRef = part ? { owner: dest.owner, instancePath: [dest.nodeId], nodeId: part.nodeId, partId: part.id } : { owner: dest.owner, instancePath: [], nodeId: dest.nodeId };
-  revealWhenShown(section, control, () => sameSelection(getState().selection, ref), () => focusInspector(0, () => sameSelection(getState().selection, ref)));
+  const ref: ElementRef = part
+    ? { owner: dest.owner, instancePath: [dest.nodeId], nodeId: part.nodeId, partId: part.id }
+    : { owner: dest.owner, instancePath: [], nodeId: dest.nodeId };
+  revealWhenShown(
+    section,
+    control,
+    () => sameSelection(getState().selection, ref),
+    () => focusInspector(0, () => sameSelection(getState().selection, ref))
+  );
 }
 
 /**
@@ -316,16 +390,29 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
 function showField(state: ProjectState, opening: string, dest: Extract<EditorDestination, { kind: 'prop' }>, sidebar: DestinationSidebar) {
   const tree = treeFor(state, dest.owner);
   const node = tree && Object.hasOwn(tree.nodes, dest.nodeId) ? tree.nodes[dest.nodeId] : undefined;
-  const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const def =
+    node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   const schema = def && Object.hasOwn(def.properties, dest.prop) ? def.properties[dest.prop] : undefined;
   // A basic element's own image, link or text (only one it edits there: not one an entry's field fills).
   const own = node && node.kind !== 'instance' && Object.hasOwn(NODE_FIELDS, dest.prop) ? NODE_FIELDS[dest.prop][node.kind] : undefined;
   const bound = own !== undefined && isBinding((node as unknown as Record<string, unknown>)[dest.prop]);
   if (!schema && (own === undefined || bound)) return toast('That field is no longer on the site.', 'info');
-  const field = schema && dest.field !== undefined && (schema.type === 'list' || schema.type === 'object') && Object.hasOwn(schema.fields, dest.field) ? schema.fields[dest.field] : undefined;
+  const field =
+    schema && dest.field !== undefined && (schema.type === 'list' || schema.type === 'object') && Object.hasOwn(schema.fields, dest.field)
+      ? schema.fields[dest.field]
+      : undefined;
   const { owner, nodeId, prop, itemId } = dest;
   const label = schema ? (field ? `${schema.label} → ${field.label}` : schema.label) : own!;
-  const focus = inspectorFocusRequest({ opening, owner, nodeId, prop, ...(itemId ? { itemId } : {}), ...(dest.field !== undefined ? { field: dest.field } : {}), ...(dest.control ? { control: dest.control } : {}), label: dest.control === 'alt' ? `${label} description` : label });
+  const focus = inspectorFocusRequest({
+    opening,
+    owner,
+    nodeId,
+    prop,
+    ...(itemId ? { itemId } : {}),
+    ...(dest.field !== undefined ? { field: dest.field } : {}),
+    ...(dest.control ? { control: dest.control } : {}),
+    label: dest.control === 'alt' ? `${label} description` : label
+  });
   showElement(state, { kind: 'element', owner, nodeId }, sidebar, focus);
 }
 

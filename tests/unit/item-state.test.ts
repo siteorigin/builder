@@ -68,11 +68,17 @@ function stepsDef(s: ProjectState) {
     componentId: 'test.steps',
     name: 'Steps',
     properties: {
-      steps: P.list('Steps', 'Step', { title: P.str('Title', 'Step'), body: P.text('Body', ''), pic: P.str('Picture', '') }, [
-        { title: 'One', body: 'First body', pic: 'Pic one' },
-        { title: 'Two', body: 'Second body', pic: 'Pic two' },
-        { title: 'Three', body: 'Third body', pic: 'Pic three' }
-      ], { titleField: 'title' }),
+      steps: P.list(
+        'Steps',
+        'Step',
+        { title: P.str('Title', 'Step'), body: P.text('Body', ''), pic: P.str('Picture', '') },
+        [
+          { title: 'One', body: 'First body', pic: 'Pic one' },
+          { title: 'Two', body: 'Second body', pic: 'Pic two' },
+          { title: 'Three', body: 'Third body', pic: 'Pic three' }
+        ],
+        { titleField: 'title' }
+      ),
       other: P.list('Other', 'Other', { title: P.str('Title', 'x'), pic: P.str('Picture', '') }, [{ title: 'Elsewhere', pic: '' }]),
       spare: P.list('Spare', 'Spare', { title: P.str('Title', 'x') }, []),
       caption: P.str('Caption', '')
@@ -80,7 +86,15 @@ function stepsDef(s: ProjectState) {
     parts: {},
     state: {
       active: { type: 'item', label: 'Active step', list: 'steps', initial: 1 },
-      plan: { type: 'enum', label: 'Plan', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], initial: 'a' }
+      plan: {
+        type: 'enum',
+        label: 'Plan',
+        options: [
+          { value: 'a', label: 'A' },
+          { value: 'b', label: 'B' }
+        ],
+        initial: 'a'
+      }
     },
     build: (b) =>
       b.el('root', 'section', {}, [
@@ -92,8 +106,14 @@ function stepsDef(s: ProjectState) {
             ])
           ])
         ]),
-        b.el('stage', 'div', {}, [b.repeat('pics', 'steps', [b.el('pic', 'div', { when: uiState('active') }, [b.text('pic-text', 'p', { $item: 'pic' })])])]),
-        b.el('others', 'div', {}, [b.repeat('other-rows', 'other', [b.el('other-row', 'div', {}, [b.text('other-text', 'p', { $item: 'title' }), b.link('other-pick', NONE, 'Pick', 'text')])])]),
+        b.el('stage', 'div', {}, [
+          b.repeat('pics', 'steps', [b.el('pic', 'div', { when: uiState('active') }, [b.text('pic-text', 'p', { $item: 'pic' })])])
+        ]),
+        b.el('others', 'div', {}, [
+          b.repeat('other-rows', 'other', [
+            b.el('other-row', 'div', {}, [b.text('other-text', 'p', { $item: 'title' }), b.link('other-pick', NONE, 'Pick', 'text')])
+          ])
+        ]),
         b.link('next', NONE, 'Next step', 'text', { stateAction: { state: 'active', op: 'next', wrap: true } }),
         b.link('loose', NONE, 'Loose', 'text')
       ])
@@ -133,7 +153,13 @@ async function renderHome(s: ProjectState): Promise<string> {
     const out = join(dir, path.endsWith('.svelte') ? `${path}.js` : path);
     mkdirSync(dirname(out), { recursive: true });
     const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
-    writeFileSync(out, code.replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1').replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths)).replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation)));
+    writeFileSync(
+      out,
+      code
+        .replace(/(["'])([^"'\n]+?\.svelte)\1/g, '$1$2.js$1')
+        .replace(/(["'])\$app\/paths\1/g, JSON.stringify(paths))
+        .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
+    );
   }
   const Page = (await import(/* @vite-ignore */ join(dir, 'src/routes/+page.svelte.js'))).default as Component<Record<string, unknown>>;
   return render(Page, { props: {} }).body;
@@ -149,8 +175,14 @@ describe('declaring item state', () => {
   it('adds one through component.setState, the first item by default, and refuses what it cannot hold', () => {
     const s = fresh();
     const def = stepsDef(s);
-    const set = (schema: Record<string, unknown>) => ({ type: 'component.setState', definitionId: def.id, state: 'focus', schema }) as EditOperation;
-    expect(apply(s, [set({ type: 'item', label: 'Focus', list: 'other' })]).components[def.id].state!.focus).toEqual({ type: 'item', label: 'Focus', list: 'other', initial: 0 });
+    const set = (schema: Record<string, unknown>) =>
+      ({ type: 'component.setState', definitionId: def.id, state: 'focus', schema }) as EditOperation;
+    expect(apply(s, [set({ type: 'item', label: 'Focus', list: 'other' })]).components[def.id].state!.focus).toEqual({
+      type: 'item',
+      label: 'Focus',
+      list: 'other',
+      initial: 0
+    });
     expect(refusal(s, [set({ type: 'item', label: 'Focus', list: 'missing' })])).toMatch(/not a list property/);
     expect(refusal(s, [set({ type: 'item', label: 'Focus', list: 'caption' })])).toMatch(/"caption", which is not a list property/);
     expect(refusal(s, [set({ type: 'item', label: 'Focus' })])).toMatch(/needs the list property/);
@@ -161,13 +193,22 @@ describe('declaring item state', () => {
     // The wire schema takes it as the editor and the assistant send it.
     expect(validateOperation(set({ type: 'item', label: 'Focus', list: 'steps', initial: 2 }))).toMatchObject({ ok: true });
     // A change that leaves out the starting position keeps it.
-    const moved = apply(s, [{ type: 'component.setState', definitionId: def.id, state: 'active', schema: { type: 'item', label: 'Current step', list: 'steps' } }]);
+    const moved = apply(s, [
+      { type: 'component.setState', definitionId: def.id, state: 'active', schema: { type: 'item', label: 'Current step', list: 'steps' } }
+    ]);
     expect(moved.components[def.id].state!.active).toEqual({ type: 'item', label: 'Current step', list: 'steps', initial: 1 });
   });
 
   it('takes positions for its values, as Component Studio previews them', () => {
     const item = { type: 'item' as const, label: 'Step', list: 'steps', initial: 0 };
-    expect([stateValueFits(item, 0), stateValueFits(item, 4), stateValueFits(item, -1), stateValueFits(item, 1.5), stateValueFits(item, '1'), stateValueFits(item, Number.MAX_SAFE_INTEGER + 1)]).toEqual([true, true, false, false, false, false]);
+    expect([
+      stateValueFits(item, 0),
+      stateValueFits(item, 4),
+      stateValueFits(item, -1),
+      stateValueFits(item, 1.5),
+      stateValueFits(item, '1'),
+      stateValueFits(item, Number.MAX_SAFE_INTEGER + 1)
+    ]).toEqual([true, true, false, false, false, false]);
   });
 });
 
@@ -175,7 +216,8 @@ describe('reading and selecting the active item', () => {
   it('reads it only plainly, in a condition, inside a repeat of its list alone', () => {
     const s = fresh();
     const def = stepsDef(s);
-    const when = (nodeId: string, extra: Record<string, unknown> = {}) => ({ type: 'node.setBinding', owner: owner(def), nodeId, field: 'when', binding: { $state: 'active' }, ...extra }) as EditOperation;
+    const when = (nodeId: string, extra: Record<string, unknown> = {}) =>
+      ({ type: 'node.setBinding', owner: owner(def), nodeId, field: 'when', binding: { $state: 'active' }, ...extra }) as EditOperation;
     expect(refusal(s, [when('loose')])).toMatch(/not inside a repeat of "Steps"/);
     expect(refusal(s, [when('other-text')])).toMatch(/inside a repeat of "Other", not of "Steps"/);
     expect(refusal(s, [when('pic-text', { eq: true })])).toMatch(/read it plainly/);
@@ -185,11 +227,23 @@ describe('reading and selecting the active item', () => {
     const filtered = structuredClone(def);
     (filtered.tree!.nodes.rows as { filter?: unknown }).filter = { field: 'title' };
     // Each read and each select in the filtered repeat is its own problem, at its own node.
-    expect([...itemStateProblems(filtered).values()].map((p) => [p.nodeId, /category filter, which could hide the active item/.test(p.message)])).toEqual([['body', true], ['pick', true]]);
+    expect(
+      [...itemStateProblems(filtered).values()].map((p) => [p.nodeId, /category filter, which could hide the active item/.test(p.message)])
+    ).toEqual([
+      ['body', true],
+      ['pick', true]
+    ]);
     const nested = structuredClone(def);
     nested.tree!.nodes['other-row'] = { ...nested.tree!.nodes['other-row'], children: ['other-text', 'other-pick', 'list'] } as never;
-    (nested.tree!.nodes.root as { children: string[] }).children = (nested.tree!.nodes.root as { children: string[] }).children.filter((c) => c !== 'list');
-    expect([...itemStateProblems(nested).values()].map((p) => [p.nodeId, /inside a repeat within another repeat/.test(p.message)])).toEqual([['body', true], ['pick', true]]);
+    (nested.tree!.nodes.root as { children: string[] }).children = (nested.tree!.nodes.root as { children: string[] }).children.filter(
+      (c) => c !== 'list'
+    );
+    expect([...itemStateProblems(nested).values()].map((p) => [p.nodeId, /inside a repeat within another repeat/.test(p.message)])).toEqual(
+      [
+        ['body', true],
+        ['pick', true]
+      ]
+    );
   });
 
   it('selects from a button in a repeat of its list, steps from anywhere, and is never set or toggled', () => {
@@ -201,7 +255,9 @@ describe('reading and selecting the active item', () => {
     expect(refusal(s, [act('loose', { state: 'active', op: 'set', value: 'x' })])).toMatch(/sets the active item/);
     expect(refusal(s, [act('loose', { state: 'active', op: 'toggle' })])).toMatch(/toggles the active item/);
     expect(refusal(s, [act('loose', { state: 'plan', op: 'select' })])).toMatch(/not the active item of a list/);
-    expect((apply(s, [act('loose', { state: 'active', op: 'prev' })]).components[def.id].tree!.nodes.loose as LinkNode).stateAction).toEqual({ state: 'active', op: 'prev' });
+    expect(
+      (apply(s, [act('loose', { state: 'active', op: 'prev' })]).components[def.id].tree!.nodes.loose as LinkNode).stateAction
+    ).toEqual({ state: 'active', op: 'prev' });
     expect(refusal(s, [act('pic-text', { state: 'active', op: 'select' })])).toMatch(/not a button/);
   });
 
@@ -211,15 +267,27 @@ describe('reading and selecting the active item', () => {
     place(s, def);
     // Moving the select button out of its repeat.
     const unbound = { type: 'node.setBinding', owner: owner(def), nodeId: 'pick', field: 'label', binding: null } as EditOperation;
-    expect(refusal(s, [unbound, { type: 'node.move', owner: owner(def), nodeId: 'pick', parentId: 'root', index: 0 }])).toMatch(/Steps: .*selects its item.*not inside a repeat of "Steps"/);
+    expect(refusal(s, [unbound, { type: 'node.move', owner: owner(def), nodeId: 'pick', parentId: 'root', index: 0 }])).toMatch(
+      /Steps: .*selects its item.*not inside a repeat of "Steps"/
+    );
     expect(refusedAt(s, [unbound, { type: 'node.move', owner: owner(def), nodeId: 'pick', parentId: 'root', index: 0 }])).toBe('pick');
     // Repeating another list where the pictures show for the active step.
-    expect(refusal(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'pics', field: 'list', binding: { $prop: 'other' } }])).toMatch(/inside a repeat of "Other", not of "Steps"/);
+    expect(
+      refusal(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'pics', field: 'list', binding: { $prop: 'other' } }])
+    ).toMatch(/inside a repeat of "Other", not of "Steps"/);
     // Removing the list an unused item state holds the active item of.
-    const unused = apply(s, [{ type: 'component.setState', definitionId: def.id, state: 'spareItem', schema: { type: 'item', label: 'Spare item', list: 'spare' } }]);
+    const unused = apply(s, [
+      { type: 'component.setState', definitionId: def.id, state: 'spareItem', schema: { type: 'item', label: 'Spare item', list: 'spare' } }
+    ]);
     expect(refusal(unused, [{ type: 'component.removePropSchema', definitionId: def.id, prop: 'spare' }])).toMatch(/not a list property/);
     // Judged where the batch leaves the design: a move out of the repeat that a later step makes good is fine.
-    expect(refusal(s, [unbound, { type: 'node.move', owner: owner(def), nodeId: 'pick', parentId: 'root', index: 0 }, { type: 'node.setStateAction', owner: owner(def), nodeId: 'pick', action: null }])).toBe('');
+    expect(
+      refusal(s, [
+        unbound,
+        { type: 'node.move', owner: owner(def), nodeId: 'pick', parentId: 'root', index: 0 },
+        { type: 'node.setStateAction', owner: owner(def), nodeId: 'pick', action: null }
+      ])
+    ).toBe('');
     // Removing the state with everything that uses it, in one batch, is fine; so is removing the button.
     expect(refusal(s, [{ type: 'node.remove', owner: owner(def), nodeId: 'pick' }])).toBe('');
     const cleared = [
@@ -242,12 +310,23 @@ describe('reading and selecting the active item', () => {
     (tree.nodes.root as { children: string[] }).children.push('pick');
     tree.nodes.loose.when = { $state: 'active' };
     const codes = errors(s).map((d) => [d.code, d.nodeId]);
-    expect(codes).toEqual(expect.arrayContaining([['STATE_ACTION_INVALID', 'pick'], ['BINDING_INVALID', 'loose']]));
+    expect(codes).toEqual(
+      expect.arrayContaining([
+        ['STATE_ACTION_INVALID', 'pick'],
+        ['BINDING_INVALID', 'loose']
+      ])
+    );
     expect([...itemStateProblems(def).values()].map((p) => p.nodeId).sort()).toEqual(['loose', 'pick']);
     // What was already wrong does not block an unrelated edit, but a new problem beside it is still refused.
-    expect(refusal(s, [{ type: 'node.setContent', owner: owner(def), nodeId: 'next', field: 'label', value: 'Onwards' } as EditOperation])).toBe('');
-    expect(refusal(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'pics', field: 'list', binding: { $prop: 'other' } }])).toMatch(/inside a repeat of "Other", not of "Steps"/);
-    expect(refusedAt(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'pics', field: 'list', binding: { $prop: 'other' } }])).toBe('pic');
+    expect(
+      refusal(s, [{ type: 'node.setContent', owner: owner(def), nodeId: 'next', field: 'label', value: 'Onwards' } as EditOperation])
+    ).toBe('');
+    expect(
+      refusal(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'pics', field: 'list', binding: { $prop: 'other' } }])
+    ).toMatch(/inside a repeat of "Other", not of "Steps"/);
+    expect(refusedAt(s, [{ type: 'node.setBinding', owner: owner(def), nodeId: 'pics', field: 'list', binding: { $prop: 'other' } }])).toBe(
+      'pic'
+    );
     // A declaration whose list is gone.
     delete def.properties.spare;
     def.state!.lost = { type: 'item', label: 'Lost', list: 'spare', initial: 0 };
@@ -267,7 +346,7 @@ describe('the generated site', () => {
     expect(source).toContain('onclick={() => (so_state_active = stepItem((steps ?? []), so_state_active_item, 1, true))}');
     // The button says whether its item's body is expanded and names that body and its picture.
     expect(source).toContain('aria-expanded={so_state_active_item === item.id}');
-    expect(source).toContain('aria-controls={[`${uid}.panel.body.${itemKey(item.id)}`, `${uid}.panel.pic.${itemKey(item.id)}`].join(\' \')}');
+    expect(source).toContain("aria-controls={[`${uid}.panel.body.${itemKey(item.id)}`, `${uid}.panel.pic.${itemKey(item.id)}`].join(' ')}");
     // Every item's body and picture stays in the page, hidden on screen while another item is active.
     expect(source).toContain('!((so_state_active_item === item.id)) && "so-state-off"');
     expect(source).not.toMatch(/\{#if \(?so_state_active_item/);
@@ -281,7 +360,12 @@ describe('the generated site', () => {
     def.properties.encodeURIComponent = P.str('Encode', 'e');
     home(s).rootIds = [];
     const node = place(s, def);
-    node.props.steps = [{ id: 'a b', title: 'Spaced', body: 'Spaced body', pic: '' }, { id: '\ud800', title: 'Lone', body: 'Lone body', pic: '' }, { id: 'a_0020b', title: 'Lookalike', body: 'Lookalike body', pic: '' }, { id: 'tab\there', title: 'Tabbed', body: 'Tabbed body', pic: '' }];
+    node.props.steps = [
+      { id: 'a b', title: 'Spaced', body: 'Spaced body', pic: '' },
+      { id: '\ud800', title: 'Lone', body: 'Lone body', pic: '' },
+      { id: 'a_0020b', title: 'Lookalike', body: 'Lookalike body', pic: '' },
+      { id: 'tab\there', title: 'Tabbed', body: 'Tabbed body', pic: '' }
+    ];
     const html = await renderHome(s);
     const ids = [...html.matchAll(/ id="([^"]*\.panel\.body\.[^"]*)"/g)].map((m) => m[1].split('.panel.body.')[1]);
     expect(ids).toEqual(['a_0020b', '_d800', 'a_005f0020b', 'tab_0009here']);
@@ -295,7 +379,12 @@ describe('the generated site', () => {
     place(s, def);
     const warnings: string[] = [];
     for (const instrument of [false, true])
-      for (const generate of ['server', 'client'] as const) warnings.push(...compile(generateManagedComponent(s, def, { instrument }), { filename: defFile(def), generate, runes: true }).warnings.map((w) => w.code));
+      for (const generate of ['server', 'client'] as const)
+        warnings.push(
+          ...compile(generateManagedComponent(s, def, { instrument }), { filename: defFile(def), generate, runes: true }).warnings.map(
+            (w) => w.code
+          )
+        );
     expect(warnings).toEqual([]);
   });
 
@@ -304,13 +393,20 @@ describe('the generated site', () => {
     const def = addDef(s, {
       componentId: 'test.loose-steps',
       name: 'Loose steps',
-      properties: { steps: P.list('Steps', 'Step', { title: P.str('Title', 'Step'), on: P.bool('On', true) }, [{ title: 'One', on: true }], { titleField: 'title' }) },
+      properties: {
+        steps: P.list('Steps', 'Step', { title: P.str('Title', 'Step'), on: P.bool('On', true) }, [{ title: 'One', on: true }], {
+          titleField: 'title'
+        })
+      },
       parts: {},
       state: { active: { type: 'item', label: 'Active', list: 'steps', initial: 0 } },
       build: (b) =>
         b.el('root', 'section', {}, [
           b.repeat('rows', 'steps', [
-            b.el('row', 'div', { when: { $item: 'on' } }, [b.link('pick', NONE, { $item: 'title' }, 'secondary', { stateAction: { state: 'active', op: 'select' } }), b.el('body', 'div', { when: uiState('active') }, [b.text('t', 'p', { $item: 'title' })])])
+            b.el('row', 'div', { when: { $item: 'on' } }, [
+              b.link('pick', NONE, { $item: 'title' }, 'secondary', { stateAction: { state: 'active', op: 'select' } }),
+              b.el('body', 'div', { when: uiState('active') }, [b.text('t', 'p', { $item: 'title' })])
+            ])
           ])
         ])
     });
@@ -332,9 +428,16 @@ describe('the generated site', () => {
     const sections = html.split('<section').slice(1);
     expect(sections).toHaveLength(3);
     const off = (section: string, words: string) => new RegExp(`class="[^"]*so-state-off[^"]*"[^>]*>\\s*<p[^>]*>${words}<`).test(section);
-    const on = (section: string, words: string) => new RegExp(`class="(?![^"]*so-state-off)[^"]*"[^>]*>\\s*<p[^>]*>${words}<`).test(section);
+    const on = (section: string, words: string) =>
+      new RegExp(`class="(?![^"]*so-state-off)[^"]*"[^>]*>\\s*<p[^>]*>${words}<`).test(section);
     // Starting at the second step: its body and picture show, the others are in the page, hidden.
-    expect([on(sections[0], 'Second body'), off(sections[0], 'First body'), off(sections[0], 'Third body'), on(sections[0], 'Pic two'), off(sections[0], 'Pic one')]).toEqual([true, true, true, true, true]);
+    expect([
+      on(sections[0], 'Second body'),
+      off(sections[0], 'First body'),
+      off(sections[0], 'Third body'),
+      on(sections[0], 'Pic two'),
+      off(sections[0], 'Pic one')
+    ]).toEqual([true, true, true, true, true]);
     expect(sections[0].match(/aria-expanded="true"/g)).toHaveLength(1);
     // One item: it is the last, so it is active.
     expect(on(sections[1], 'Only body')).toBe(true);
@@ -353,11 +456,30 @@ describe('the generated site', () => {
     };
     const rows = (...ids: string[]) => ids.map((id) => ({ id }));
     // Before any choice: the starting position, the last for a shorter list, none for an empty one.
-    expect([activeItem(rows('a', 'b', 'c'), null, 1), activeItem(rows('a'), null, 1), activeItem(rows('a', 'b'), null, 5), activeItem([], null, 0), activeItem(undefined, null, 0)]).toEqual(['b', 'a', 'b', null, null]);
+    expect([
+      activeItem(rows('a', 'b', 'c'), null, 1),
+      activeItem(rows('a'), null, 1),
+      activeItem(rows('a', 'b'), null, 5),
+      activeItem([], null, 0),
+      activeItem(undefined, null, 0)
+    ]).toEqual(['b', 'a', 'b', null, null]);
     // A choice stays while items move or are added; once it is removed, the starting position again.
-    expect([activeItem(rows('c', 'a', 'b'), 'c', 1), activeItem(rows('x', 'c'), 'c', 0), activeItem(rows('a', 'b'), 'c', 1)]).toEqual(['c', 'c', 'b']);
-    expect([stepItem(rows('a', 'b', 'c'), 'a', 1, false), stepItem(rows('a', 'b', 'c'), 'c', 1, false), stepItem(rows('a', 'b', 'c'), 'c', 1, true), stepItem(rows('a', 'b', 'c'), 'a', -1, true)]).toEqual(['b', 'c', 'a', 'c']);
-    expect([stepItem(rows('a', 'b'), 'gone', 1, true), stepItem([], 'a', 1, true), stepItem(rows('a', 'b', 'c'), 'a', -1, false)]).toEqual(['a', null, 'a']);
+    expect([activeItem(rows('c', 'a', 'b'), 'c', 1), activeItem(rows('x', 'c'), 'c', 0), activeItem(rows('a', 'b'), 'c', 1)]).toEqual([
+      'c',
+      'c',
+      'b'
+    ]);
+    expect([
+      stepItem(rows('a', 'b', 'c'), 'a', 1, false),
+      stepItem(rows('a', 'b', 'c'), 'c', 1, false),
+      stepItem(rows('a', 'b', 'c'), 'c', 1, true),
+      stepItem(rows('a', 'b', 'c'), 'a', -1, true)
+    ]).toEqual(['b', 'c', 'a', 'c']);
+    expect([stepItem(rows('a', 'b'), 'gone', 1, true), stepItem([], 'a', 1, true), stepItem(rows('a', 'b', 'c'), 'a', -1, false)]).toEqual([
+      'a',
+      null,
+      'a'
+    ]);
   });
 
   it('checks a page the way the site renders it: only the starting item’s content shows at first', () => {
@@ -377,7 +499,11 @@ describe('the generated site', () => {
     home(short).rootIds = [];
     const node = place(short, stepsDef(short));
     node.props.steps = [{ id: 'x', title: 'Only', body: 'Only body', pic: 'Only pic' }];
-    expect(renderedContent(short, home(short)).filter((c) => c.defNodeId === 'pic-text').map((c) => c.value)).toEqual(['Only pic']);
+    expect(
+      renderedContent(short, home(short))
+        .filter((c) => c.defNodeId === 'pic-text')
+        .map((c) => c.value)
+    ).toEqual(['Only pic']);
   });
 });
 
@@ -385,7 +511,10 @@ describe('the editor and Component Studio', () => {
   it('offers select only to a button in a repeat of the list, and the active item only as a condition there', () => {
     const s = fresh();
     const def = stepsDef(s);
-    const ops = (nodeId: string) => clickChoices(def, nodeId).filter((c) => c.action?.state === 'active').map((c) => c.action!.op);
+    const ops = (nodeId: string) =>
+      clickChoices(def, nodeId)
+        .filter((c) => c.action?.state === 'active')
+        .map((c) => c.action!.op);
     expect(ops('pick')).toEqual(['select', 'next', 'prev']);
     expect(ops('loose')).toEqual(['next', 'prev']);
     expect(ops('other-pick')).toEqual(['next', 'prev']);
@@ -393,7 +522,10 @@ describe('the editor and Component Studio', () => {
     expect(actionWords(def, { op: 'select' } as never)).toBe('Make its item the active item');
     expect(actionWords(def, { state: 'active', op: 'select' })).toBe('Make its item the active step');
     const states = (nodeId: string) => conditionSources(def, nodeId).state.map((x) => [x.key, !!x.activeItem]);
-    expect(states('body')).toEqual([['state:active', true], ['state:plan', false]]);
+    expect(states('body')).toEqual([
+      ['state:active', true],
+      ['state:plan', false]
+    ]);
     expect(states('loose')).toEqual([['state:plan', false]]);
     expect(states('other-text')).toEqual([['state:plan', false]]);
     expect(describeConditions(def, def.tree!.nodes.body)).toEqual(['Show when its item is the active step']);
@@ -405,15 +537,35 @@ describe('the editor and Component Studio', () => {
     expect(newStateProblem(def, 'Focus', 'item', [], undefined)).toMatch(/Choose the list/);
     expect(newStateProblem(def, 'Focus', 'item', [], 'other')).toBeNull();
     const op = addStateOp(def, 'Focus', 'item', [], 'other');
-    expect(op).toEqual({ type: 'component.setState', definitionId: def.id, state: 'focus', schema: { type: 'item', label: 'Focus', list: 'other' } });
+    expect(op).toEqual({
+      type: 'component.setState',
+      definitionId: def.id,
+      state: 'focus',
+      schema: { type: 'item', label: 'Focus', list: 'other' }
+    });
     expect(apply(s, [op]).components[def.id].state!.focus).toMatchObject({ type: 'item', initial: 0 });
-    expect(itemStatePositions(def, def.state!.active as never)).toEqual([{ value: 0, label: '1. One' }, { value: 1, label: '2. Two' }, { value: 2, label: '3. Three' }]);
+    expect(itemStatePositions(def, def.state!.active as never)).toEqual([
+      { value: 0, label: '1. One' },
+      { value: 1, label: '2. Two' },
+      { value: 2, label: '3. Three' }
+    ]);
     // A position past the design's items (set by the assistant) is listed as the one in use, and a preview's own items name theirs.
-    expect(itemStatePositions(def, { type: 'item', label: 'Far', list: 'steps', initial: 50 }).at(-1)).toEqual({ value: 50, label: 'Step 51' });
+    expect(itemStatePositions(def, { type: 'item', label: 'Far', list: 'steps', initial: 50 }).at(-1)).toEqual({
+      value: 50,
+      label: 'Step 51'
+    });
     // Previewing another position keeps the one each placement starts at in the list, to go back to.
-    expect(itemStatePositions(def, { type: 'item', label: 'Far', list: 'steps', initial: 4 }, undefined, 0).map((o) => o.value)).toEqual([0, 1, 2, 4]);
-    expect(itemStatePositions(def, { type: 'item', label: 'Far', list: 'steps', initial: 0 }, undefined, 6).map((o) => o.value)).toEqual([0, 1, 2, 6]);
-    expect(itemStatePositions(def, def.state!.active as never, [{ title: 'A' }, { title: 'B' }, { title: 'C' }, { title: 'D' }]).map((o) => o.label)).toEqual(['1. A', '2. B', '3. C', '4. D']);
+    expect(itemStatePositions(def, { type: 'item', label: 'Far', list: 'steps', initial: 4 }, undefined, 0).map((o) => o.value)).toEqual([
+      0, 1, 2, 4
+    ]);
+    expect(itemStatePositions(def, { type: 'item', label: 'Far', list: 'steps', initial: 0 }, undefined, 6).map((o) => o.value)).toEqual([
+      0, 1, 2, 6
+    ]);
+    expect(
+      itemStatePositions(def, def.state!.active as never, [{ title: 'A' }, { title: 'B' }, { title: 'C' }, { title: 'D' }]).map(
+        (o) => o.label
+      )
+    ).toEqual(['1. A', '2. B', '3. C', '4. D']);
   });
 
   it('previews another item in Component Studio, from the position chosen', () => {
@@ -471,18 +623,34 @@ describe('the assistant', () => {
         { kind: 'element', id: 'root', tag: 'section', children: ['list', 'stage', 'after'] },
         { kind: 'element', id: 'list', tag: 'div', children: ['rows'] },
         { kind: 'repeat', id: 'rows', list: 'steps', children: ['pick'] },
-        { kind: 'link', id: 'pick', link: '', label: { $item: 'title' }, appearance: 'secondary', stateAction: { op: 'select', state: 'active' } },
+        {
+          kind: 'link',
+          id: 'pick',
+          link: '',
+          label: { $item: 'title' },
+          appearance: 'secondary',
+          stateAction: { op: 'select', state: 'active' }
+        },
         { kind: 'element', id: 'stage', tag: 'div', children: ['pics'] },
         { kind: 'repeat', id: 'pics', list: 'steps', children: ['pic'] },
         { kind: 'text', id: 'pic', tag: 'p', text: { $item: 'title' }, when: { $state: 'active' } },
-        { kind: 'link', id: 'after', link: '', label: 'Next', appearance: 'text', stateAction: selectAt === 'after' ? { op: 'select', state: 'active' } : { op: 'next', state: 'active', wrap: true } }
+        {
+          kind: 'link',
+          id: 'after',
+          link: '',
+          label: 'Next',
+          appearance: 'text',
+          stateAction: selectAt === 'after' ? { op: 'select', state: 'active' } : { op: 'next', state: 'active', wrap: true }
+        }
       ]
     });
     const refused = await executeTool('upsert_managed_component', JSON.stringify(design('after')), host, 'c1');
     expect(refused.ok).toBe(false);
     expect(JSON.stringify(refused.content)).toMatch(/not inside a repeat of \\"Steps\\"/);
     // The refusal points at the button to move or change, not at the state.
-    expect((refused.content as { error: { details?: { fields?: Array<{ field: string }> } } }).error.details?.fields?.map((f) => f.field)).toEqual(['nodes[7]']);
+    expect(
+      (refused.content as { error: { details?: { fields?: Array<{ field: string }> } } }).error.details?.fields?.map((f) => f.field)
+    ).toEqual(['nodes[7]']);
     const made = await executeTool('upsert_managed_component', JSON.stringify(design('pick')), host, 'c2');
     expect(made.ok).toBe(true);
     const def = Object.values(session.state.components).find((d) => d.name === 'Process')!;

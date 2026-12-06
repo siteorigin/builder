@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RefreshCw, TriangleAlert } from 'lucide-react';
 import type { AppSettings, SettingsPatch } from '@shared/api';
-import { checkLocalBaseURL, LOCAL_CONTEXT_MAX, LOCAL_CONTEXT_MIN, LOCAL_PRESETS, localModelName, localModelNames, localServerKey, parseContextSize, type LocalToolMode } from '@shared/local';
+import {
+  checkLocalBaseURL,
+  LOCAL_CONTEXT_MAX,
+  LOCAL_CONTEXT_MIN,
+  LOCAL_PRESETS,
+  localModelName,
+  localModelNames,
+  localServerKey,
+  parseContextSize,
+  type LocalToolMode
+} from '@shared/local';
 import { api, refreshProviders } from '../store';
 import { Disclosure, SwitchRow } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -11,7 +21,16 @@ import { Tooltip } from '../components/Tooltip';
  * which is the only one ever contacted, whatever is being typed. `revision` identifies the latest answer
  * from it, so a test result never outlives a newer check.
  */
-export type LocalServerStatus = { url: string; remote: boolean; proposedHost?: string; revision: number; refresh: () => Promise<number>; apply: () => void; revert: () => void; openKey: () => void } & (
+export type LocalServerStatus = {
+  url: string;
+  remote: boolean;
+  proposedHost?: string;
+  revision: number;
+  refresh: () => Promise<number>;
+  apply: () => void;
+  revert: () => void;
+  openKey: () => void;
+} & (
   | { phase: 'pending' | 'checking' | 'empty' }
   // `remoteHost`: the address is fine but on another machine, which is not allowed yet.
   | { phase: 'invalid'; remoteHost?: string }
@@ -28,7 +47,23 @@ let discoveries = 0;
  * label is `${id}-label` (a real label when `controlId` names the control) and the note `${id}-note`, which an
  * error replaces.
  */
-export function InlineRow({ id, controlId, label, hint, error, live, children }: { id: string; controlId?: string; label: string; hint?: ReactNode; error?: string | null; /** Its note says what changes without the author's doing (the default model's state): read out when it does. */ live?: boolean; children: ReactNode }) {
+export function InlineRow({
+  id,
+  controlId,
+  label,
+  hint,
+  error,
+  live,
+  children
+}: {
+  id: string;
+  controlId?: string;
+  label: string;
+  hint?: ReactNode;
+  error?: string | null;
+  /** Its note says what changes without the author's doing (the default model's state): read out when it does. */ live?: boolean;
+  children: ReactNode;
+}) {
   const note = error ? (
     <div className="field-error" id={`${id}-note`}>
       {error}
@@ -125,7 +160,8 @@ export function StackedRow({
   );
 }
 
-const failureReason = (message: string) => (/rejected the API key/i.test(message) ? 'auth' : /^Could not connect|did not answer/i.test(message) ? 'offline' : 'other');
+const failureReason = (message: string) =>
+  /rejected the API key/i.test(message) ? 'auth' : /^Could not connect|did not answer/i.test(message) ? 'offline' : 'other';
 
 /** Where the local model is served, which model to use, and how it calls tools. */
 export function LocalModelSettings({
@@ -192,7 +228,12 @@ export function LocalModelSettings({
     request.current = id;
     setLoading(true);
     // A failed request settles like any other answer, so the panel never stays on "Checking".
-    const r = await api.ai.localModels().catch((e: unknown) => ({ ok: false, models: [] as string[], message: e instanceof Error ? e.message : 'Could not reach the server.', server: undefined }));
+    const r = await api.ai.localModels().catch((e: unknown) => ({
+      ok: false,
+      models: [] as string[],
+      message: e instanceof Error ? e.message : 'Could not reach the server.',
+      server: undefined
+    }));
     // A slower answer from the previous address must not replace this one.
     if (id !== request.current) return id;
     setLoading(false);
@@ -223,7 +264,8 @@ export function LocalModelSettings({
 
   // Another machine that is not the one in use now: leaving the field or closing Settings never sends content
   // there, and Enter only takes the keyboard to the question; Use this address is the one way to it.
-  const newRemoteHost = (next: ReturnType<typeof checkLocalBaseURL>, current = savedRemoteHost) => (next.ok && next.remote && new URL(next.url).host !== current ? new URL(next.url).host : null);
+  const newRemoteHost = (next: ReturnType<typeof checkLocalBaseURL>, current = savedRemoteHost) =>
+    next.ok && next.remote && new URL(next.url).host !== current ? new URL(next.url).host : null;
   // Half-typed addresses are never contacted: a URL is saved, and so used, only when it is committed.
   const commit = (value = draft, explicit = true) => {
     const next = checkLocalBaseURL(value, local.allowRemote);
@@ -289,7 +331,9 @@ export function LocalModelSettings({
     if (!windowEdited.current) setWindowDraft(shownWindow);
   }, [local.contextWindow, shownWindow]);
   const windowCheck = parseContextSize(windowDraft);
-  const windowError = windowCheck.ok ? null : `Enter a whole number of tokens from ${LOCAL_CONTEXT_MIN.toLocaleString('en-US')} to ${LOCAL_CONTEXT_MAX.toLocaleString('en-US')}, or leave it empty.`;
+  const windowError = windowCheck.ok
+    ? null
+    : `Enter a whole number of tokens from ${LOCAL_CONTEXT_MIN.toLocaleString('en-US')} to ${LOCAL_CONTEXT_MAX.toLocaleString('en-US')}, or leave it empty.`;
   // Only a valid size is saved; an empty field goes back to reading the size from the server.
   const commitWindow = () => {
     if (!windowCheck.ok) return;
@@ -329,7 +373,16 @@ export function LocalModelSettings({
     return refresh();
   };
   const proposedHost = check.ok && check.url !== local.baseURL ? newRemoteHost(check) : null;
-  const base = { url, remote: !!savedRemoteHost, proposedHost: proposedHost ?? undefined, revision, refresh: userRefresh, apply: () => commit(), revert, openKey };
+  const base = {
+    url,
+    remote: !!savedRemoteHost,
+    proposedHost: proposedHost ?? undefined,
+    revision,
+    refresh: userRefresh,
+    apply: () => commit(),
+    revert,
+    openKey
+  };
   // A whole address on another machine is not a mistake in the field: the switch below is what it waits for.
   const blockedRemoteHost = !check.ok && isRemote && !local.allowRemote && offMachine.ok ? new URL(offMachine.url).host : null;
   const server: LocalServerStatus = !check.ok
@@ -339,7 +392,13 @@ export function LocalModelSettings({
       : loading || !reach || reachedFor !== local.baseURL || (reach.ok && !current)
         ? { ...base, phase: 'checking' }
         : !reach.ok
-          ? { ...base, phase: 'unreachable', reason: failureReason(reach.message ?? ''), message: reach.message ?? 'Could not reach the server.', firstRun }
+          ? {
+              ...base,
+              phase: 'unreachable',
+              reason: failureReason(reach.message ?? ''),
+              message: reach.message ?? 'Could not reach the server.',
+              firstRun
+            }
           : !models.length
             ? { ...base, phase: 'empty' }
             : { ...base, phase: 'ready', models: models.length, missing };
@@ -398,19 +457,19 @@ export function LocalModelSettings({
               Usual address for
             </span>
             <div className="settings-presets-track" role="group" aria-labelledby="settings-presets-label">
-            {LOCAL_PRESETS.map((p) => (
-              <Tooltip key={p.id} state={p.baseURL}>
-                <button
-                  type="button"
-                  aria-pressed={fieldURL === p.baseURL}
-                  // Keeps a half-typed address from being applied by the blur on the way to the preset.
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choosePreset(p.baseURL)}
-                >
-                  {p.label}
-                </button>
-              </Tooltip>
-            ))}
+              {LOCAL_PRESETS.map((p) => (
+                <Tooltip key={p.id} state={p.baseURL}>
+                  <button
+                    type="button"
+                    aria-pressed={fieldURL === p.baseURL}
+                    // Keeps a half-typed address from being applied by the blur on the way to the preset.
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => choosePreset(p.baseURL)}
+                  >
+                    {p.label}
+                  </button>
+                </Tooltip>
+              ))}
             </div>
           </div>
         }
@@ -430,7 +489,9 @@ export function LocalModelSettings({
               setDraft(e.target.value);
             }}
             // Moving to the presets is still choosing an address, so it commits nothing on the way.
-            onBlur={(e) => !(e.relatedTarget instanceof HTMLElement && e.relatedTarget.closest('.settings-presets')) && commit(draft, false)}
+            onBlur={(e) =>
+              !(e.relatedTarget instanceof HTMLElement && e.relatedTarget.closest('.settings-presets')) && commit(draft, false)
+            }
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
               // A new machine is a question, not an edit: Enter takes the keyboard to its answer instead of answering it.
@@ -457,14 +518,28 @@ export function LocalModelSettings({
             checked={local.allowRemote}
             onChange={allowRemote}
             label="Allow a server on another machine"
-            hint={local.allowRemote ? (savedRemoteHost ? 'Turn this off to allow only servers on this computer.' : 'Allowed, but the server in use is on this computer.') : <>Turning this on makes <span className="settings-host">{typedHost ?? 'that server'}</span> the Local model server. Your requests and page content go there{active ? '' : ' once Local model is in use'}.</>}
+            hint={
+              local.allowRemote ? (
+                savedRemoteHost ? (
+                  'Turn this off to allow only servers on this computer.'
+                ) : (
+                  'Allowed, but the server in use is on this computer.'
+                )
+              ) : (
+                <>
+                  Turning this on makes <span className="settings-host">{typedHost ?? 'that server'}</span> the Local model server. Your
+                  requests and page content go there{active ? '' : ' once Local model is in use'}.
+                </>
+              )
+            }
           />
           {savedRemoteHost && (
             // Assertive only when it appears because the user just allowed it, not every time Settings opens.
             <div className="scope-note danger settings-remote-warning" role={justAllowed ? 'alert' : undefined}>
               <TriangleAlert />
               <span>
-                When you use Local model, project content leaves this computer for <strong className="settings-host">{savedRemoteHost}</strong>. Only use a server you trust.
+                When you use Local model, project content leaves this computer for{' '}
+                <strong className="settings-host">{savedRemoteHost}</strong>. Only use a server you trust.
               </span>
             </div>
           )}
@@ -504,14 +579,31 @@ export function LocalModelSettings({
         }
       >
         <div className="settings-advanced-body">
-          <InlineRow id="settings-local-tools" controlId="settings-local-tools-select" label="Tool calling" hint="How the assistant asks your model to make edits. Automatic suits most models.">
-            <select id="settings-local-tools-select" className="select settings-inline-control" aria-describedby="settings-local-tools-note" value={local.toolMode} onChange={(e) => void update({ ai: { local: { toolMode: e.target.value as LocalToolMode } } })}>
+          <InlineRow
+            id="settings-local-tools"
+            controlId="settings-local-tools-select"
+            label="Tool calling"
+            hint="How the assistant asks your model to make edits. Automatic suits most models."
+          >
+            <select
+              id="settings-local-tools-select"
+              className="select settings-inline-control"
+              aria-describedby="settings-local-tools-note"
+              value={local.toolMode}
+              onChange={(e) => void update({ ai: { local: { toolMode: e.target.value as LocalToolMode } } })}
+            >
               <option value="auto">Automatic</option>
               <option value="constrained-json">Constrained JSON</option>
               <option value="native">Native tool calls</option>
             </select>
           </InlineRow>
-          <InlineRow id="settings-local-context" controlId="settings-local-context" label="Context size" error={windowError} hint="Tokens your model is loaded with. Leave empty to use what the server reports. This doesn’t change the server.">
+          <InlineRow
+            id="settings-local-context"
+            controlId="settings-local-context"
+            label="Context size"
+            error={windowError}
+            hint="Tokens your model is loaded with. Leave empty to use what the server reports. This doesn’t change the server."
+          >
             <input
               id="settings-local-context"
               aria-describedby="settings-local-context-note"

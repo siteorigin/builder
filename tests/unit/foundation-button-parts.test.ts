@@ -31,7 +31,12 @@ function twoPages(componentId: string) {
         owner: { kind: 'page', id: pageId },
         componentId,
         index: 0,
-        props: { primaryLabel: 'Book a visit', primaryLink: { type: 'page', target: 'pg_one' }, secondaryLabel: 'See our work', secondaryLink: { type: 'page', target: 'pg_two' } }
+        props: {
+          primaryLabel: 'Book a visit',
+          primaryLink: { type: 'page', target: 'pg_one' },
+          secondaryLabel: 'See our work',
+          secondaryLink: { type: 'page', target: 'pg_two' }
+        }
       } as EditOperation
     ]);
     s = r.state;
@@ -57,8 +62,14 @@ describe('a Call to action’s and a Hero’s buttons take local styles (#2892)'
     it(`${componentId} styles one placement’s ${first} and ${second} and leaves the other page’s as it was`, () => {
       const { s, one } = twoPages(componentId);
       const owner = { kind: 'page' as const, id: 'pg_one' };
-      const set = (partId: string, property: string, value: unknown) => ({ type: 'node.setStyle', owner, nodeId: one, partId, scope: 'base', property, value }) as EditOperation;
-      const styled = applyOperations(s, [set(first, 'fontSize', '1.5rem'), set(first, 'paddingInline', '3rem'), set(first, 'background', '#123456'), set(second, 'color', '#654321')]).state;
+      const set = (partId: string, property: string, value: unknown) =>
+        ({ type: 'node.setStyle', owner, nodeId: one, partId, scope: 'base', property, value }) as EditOperation;
+      const styled = applyOperations(s, [
+        set(first, 'fontSize', '1.5rem'),
+        set(first, 'paddingInline', '3rem'),
+        set(first, 'background', '#123456'),
+        set(second, 'color', '#654321')
+      ]).state;
       const files = generateProject(styled, { instrument: false });
       const before = generateProject(s, { instrument: false });
 
@@ -87,9 +98,13 @@ describe('a Call to action’s and a Hero’s buttons take local styles (#2892)'
   it('keeps a Hero button’s styles off the Split layout’s columns when it is swapped for one, and on the Call to action’s button', () => {
     const { s, one } = twoPages('hero.split');
     const owner = { kind: 'page' as const, id: 'pg_one' };
-    const hidden = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: one, partId: 'action', scope: 'base', property: 'hidden', value: true } as EditOperation]).state;
+    const hidden = applyOperations(s, [
+      { type: 'node.setStyle', owner, nodeId: one, partId: 'action', scope: 'base', property: 'hidden', value: true } as EditOperation
+    ]).state;
     const overridesAfter = (componentId: string) => {
-      const swapped = applyOperations(hidden, [{ type: 'instance.swapComponent', owner, nodeId: one, componentId, allowDrops: true } as EditOperation]).state;
+      const swapped = applyOperations(hidden, [
+        { type: 'instance.swapComponent', owner, nodeId: one, componentId, allowDrops: true } as EditOperation
+      ]).state;
       const node = swapped.pages.pg_one.nodes[one] as { definitionId: string; overrides?: Record<string, unknown> };
       expect(node.definitionId).toBe(`foundation.${componentId}`);
       return node.overrides ?? {};
@@ -97,13 +112,25 @@ describe('a Call to action’s and a Hero’s buttons take local styles (#2892)'
     const layout = overridesAfter('layout.split');
     expect(layout.primary).toBeUndefined();
     expect(layout.secondary).toBeUndefined();
-    expect(overridesAfter('cta.banner').action).toEqual((hidden.pages.pg_one.nodes[one] as { overrides?: Record<string, unknown> }).overrides!.action);
+    expect(overridesAfter('cta.banner').action).toEqual(
+      (hidden.pages.pg_one.nodes[one] as { overrides?: Record<string, unknown> }).overrides!.action
+    );
   });
 
   it('still refuses a part the section does not have', () => {
     const { s, one } = twoPages('hero.centered');
     expect(() =>
-      applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: 'pg_one' }, nodeId: one, partId: 'primary', scope: 'base', property: 'color', value: '#000000' } as EditOperation])
+      applyOperations(s, [
+        {
+          type: 'node.setStyle',
+          owner: { kind: 'page', id: 'pg_one' },
+          nodeId: one,
+          partId: 'primary',
+          scope: 'base',
+          property: 'color',
+          value: '#000000'
+        } as EditOperation
+      ])
     ).toThrow(/has no part/);
   });
 });

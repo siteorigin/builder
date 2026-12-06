@@ -17,8 +17,25 @@ import { bundle, removeRendered, serverHtml } from './generated-site';
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://selected.test';
 const NONE = { type: 'none' as const, target: '' };
-const PLAN: UiStateSchema = { type: 'enum', label: 'Plan', options: [{ value: 'a', label: 'Solar' }, { value: 'b', label: 'Battery' }, { value: 'c', label: 'Backup' }], initial: 'b' };
-const SIZE: UiStateSchema = { type: 'enum', label: 'Size', options: [{ value: 'small', label: 'Small' }, { value: 'large', label: 'Large' }], initial: 'small' };
+const PLAN: UiStateSchema = {
+  type: 'enum',
+  label: 'Plan',
+  options: [
+    { value: 'a', label: 'Solar' },
+    { value: 'b', label: 'Battery' },
+    { value: 'c', label: 'Backup' }
+  ],
+  initial: 'b'
+};
+const SIZE: UiStateSchema = {
+  type: 'enum',
+  label: 'Size',
+  options: [
+    { value: 'small', label: 'Small' },
+    { value: 'large', label: 'Large' }
+  ],
+  initial: 'small'
+};
 const RED = 'rgb(255, 0, 0)';
 const BLUE = 'rgb(0, 0, 255)';
 const WHITE = 'rgb(255, 255, 255)';
@@ -42,11 +59,30 @@ function project(): ProjectState {
       state: { plan: PLAN, size: SIZE, open: { type: 'boolean', label: 'Open', initial: false } },
       build: (b) =>
         b.el('root', 'section', {}, [
-          b.el('tabs', 'div', {}, (['a', 'b', 'c'] as const).map((v) => b.link(`tab-${v}`, NONE, `Tab ${v}`, 'secondary', { styles: LOOK, stateAction: { state: 'plan', op: 'set', value: v } }))),
-          ...(['a', 'b', 'c'] as const).map((v) => b.el(`panel-${v}`, 'div', { when: eq(uiState('plan'), v) }, [b.text(`text-${v}`, 'p', `Panel ${v}`)])),
-          b.el('sizes', 'div', {}, (['small', 'large'] as const).map((v) => b.link(`size-${v}`, NONE, `Size ${v}`, 'secondary', { styles: LOOK, stateAction: { state: 'size', op: 'set', value: v } }))),
+          b.el(
+            'tabs',
+            'div',
+            {},
+            (['a', 'b', 'c'] as const).map((v) =>
+              b.link(`tab-${v}`, NONE, `Tab ${v}`, 'secondary', { styles: LOOK, stateAction: { state: 'plan', op: 'set', value: v } })
+            )
+          ),
+          ...(['a', 'b', 'c'] as const).map((v) =>
+            b.el(`panel-${v}`, 'div', { when: eq(uiState('plan'), v) }, [b.text(`text-${v}`, 'p', `Panel ${v}`)])
+          ),
+          b.el(
+            'sizes',
+            'div',
+            {},
+            (['small', 'large'] as const).map((v) =>
+              b.link(`size-${v}`, NONE, `Size ${v}`, 'secondary', { styles: LOOK, stateAction: { state: 'size', op: 'set', value: v } })
+            )
+          ),
           b.el('big', 'div', { when: eq(uiState('size'), 'large') }, [b.text('big-text', 'p', 'Large details')]),
-          b.link('more', NONE, 'More', 'secondary', { styles: { 'base:selected': { background: '#0000ff', color: '#ffffff' } }, stateAction: { state: 'open', op: 'toggle' } }),
+          b.link('more', NONE, 'More', 'secondary', {
+            styles: { 'base:selected': { background: '#0000ff', color: '#ffffff' } },
+            stateAction: { state: 'open', op: 'toggle' }
+          }),
           b.el('details', 'div', { when: uiState('open') }, [b.text('details-text', 'p', 'Cancel any time')])
         ])
     }),
@@ -140,7 +176,9 @@ describe.skipIf(!browserInstalled)('the selected state in a browser', () => {
   it('wins over the theme’s own look for the chosen button of a choice group, and follows the choice', async () => {
     const { page, site } = await open();
     try {
-      expect(await site.evaluate(`document.querySelector('.so-choice-group > [aria-pressed="true"]').textContent.trim()`)).toBe('Size small');
+      expect(await site.evaluate(`document.querySelector('.so-choice-group > [aria-pressed="true"]').textContent.trim()`)).toBe(
+        'Size small'
+      );
       expect(await paint(site, 'Size small')).toEqual([RED, WHITE]);
       expect((await paint(site, 'Size large'))[0]).not.toBe(RED);
       await site.getByRole('button', { name: 'Size large' }).click();
@@ -158,7 +196,13 @@ describe.skipIf(!browserInstalled)('the selected state in a browser', () => {
       expect((await paint(site, 'More'))[0]).not.toBe(BLUE);
       await site.getByRole('button', { name: 'More' }).click();
       await page.mouse.move(5, 5);
-      await expect.poll(() => site.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'More').getAttribute('aria-expanded')`)).toBe('true');
+      await expect
+        .poll(() =>
+          site.evaluate(
+            `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'More').getAttribute('aria-expanded')`
+          )
+        )
+        .toBe('true');
       await expect.poll(() => paint(site, 'More')).toEqual([BLUE, WHITE]);
       await site.getByRole('button', { name: 'More' }).click();
       await page.mouse.move(5, 5);

@@ -170,7 +170,10 @@ export function checkCrawlerToken(input: string): Checked<string> {
   if (token === '*') return no('“*” is every crawler: to keep all of them off a path, add the path instead.');
   if (/^user-agent\s*:/i.test(token)) return no('Give the crawler’s name alone, without “User-agent:”.');
   if (token.length > CRAWLER_LIMITS.token) return no(`A crawler’s name is at most ${CRAWLER_LIMITS.token} characters.`);
-  if (!/^[A-Za-z_-]+$/.test(token)) return no(`“${token}” is not a crawler’s name as robots.txt takes it: letters, hyphens and underscores only, with no version or spaces (GPTBot, not GPTBot/1.2).`);
+  if (!/^[A-Za-z_-]+$/.test(token))
+    return no(
+      `“${token}” is not a crawler’s name as robots.txt takes it: letters, hyphens and underscores only, with no version or spaces (GPTBot, not GPTBot/1.2).`
+    );
   if (RESERVED_TOKENS.has(foldToken(token))) return no(`“${token}” is not a crawler’s name.`);
   return ok(knownCrawler(token)?.token ?? token);
 }
@@ -216,11 +219,15 @@ export function checkCrawlerPath(input: string): Checked<string> {
   });
   if (bad) return no(`“${raw}” has a “%” that is not followed by two hexadecimal digits: write a “%” itself as %25.`);
   const dollar = path.indexOf('$');
-  if (dollar !== -1 && dollar !== path.length - 1) return no(`“${raw}” has a “$” before its end: “$” only marks where the address ends. Write a “$” itself as %24.`);
+  if (dollar !== -1 && dollar !== path.length - 1)
+    return no(`“${raw}” has a “$” before its end: “$” only marks where the address ends. Write a “$” itself as %24.`);
   const segments = path.split('?')[0].split('/');
-  if (segments.some((s) => s === '.' || s === '..' || s === '.$' || s === '..$')) return no(`“${raw}” has a “.” or “..” part, which browsers resolve away: give the path it leads to.`);
+  if (segments.some((s) => s === '.' || s === '..' || s === '.$' || s === '..$'))
+    return no(`“${raw}” has a “.” or “..” part, which browsers resolve away: give the path it leads to.`);
   if (path.length > CRAWLER_LIMITS.path)
-    return no(`A path is at most ${CRAWLER_LIMITS.path} characters as robots.txt writes it, where a letter of another alphabet is percent-encoded and takes several (“é” takes 6, “あ” 9). This one takes ${path.length}.`);
+    return no(
+      `A path is at most ${CRAWLER_LIMITS.path} characters as robots.txt writes it, where a letter of another alphabet is percent-encoded and takes several (“é” takes 6, “あ” 9). This one takes ${path.length}.`
+    );
   return ok(path);
 }
 
@@ -234,7 +241,8 @@ export { crawlerPathMatches };
  * Every crawler robots.txt lets in is kept off those paths, so the sitemap, llms.txt and the Markdown copies leave out
  * what is there rather than send crawlers to addresses robots.txt forbids.
  */
-export const crawlerPathClosed = (rules: Pick<CrawlerRules, 'paths'>, address: string) => rules.paths.some((p) => crawlerPathMatches(p, address));
+export const crawlerPathClosed = (rules: Pick<CrawlerRules, 'paths'>, address: string) =>
+  rules.paths.some((p) => crawlerPathMatches(p, address));
 
 /** Paths checked, without repeats, in the order robots.txt lists them (by their characters). */
 function checkPathList(list: readonly string[]): Checked<string[]> {
@@ -266,7 +274,14 @@ export function checkCrawlerTokenLines(text: string): Checked<string[]> {
 }
 
 /** The default policy, as the website follows it: every crawler let in, no paths closed, no noai meta. */
-const DEFAULT_RULES: CrawlerRules = { preset: 'allow-all', base: 'allow-all', overrides: new Map(), paths: [], noAiMeta: false, noAiMetaSet: false };
+const DEFAULT_RULES: CrawlerRules = {
+  preset: 'allow-all',
+  base: 'allow-all',
+  overrides: new Map(),
+  paths: [],
+  noAiMeta: false,
+  noAiMetaSet: false
+};
 
 /**
  * The policy as the website follows it. A value written by hand is read as far as it can be used: an unknown base is
@@ -278,7 +293,10 @@ const DEFAULT_RULES: CrawlerRules = { preset: 'allow-all', base: 'allow-all', ov
 export function crawlerRules(site: Pick<SiteDoc, 'crawlerPolicy'>): CrawlerRules {
   const raw: unknown = site.crawlerPolicy;
   if (!isRecord(raw)) return DEFAULT_RULES;
-  const hasRules = isFixed(raw.base) || (isRecord(raw.overrides) && Object.keys(raw.overrides).length > 0) || (Array.isArray(raw.disallowPaths) && raw.disallowPaths.length > 0);
+  const hasRules =
+    isFixed(raw.base) ||
+    (isRecord(raw.overrides) && Object.keys(raw.overrides).length > 0) ||
+    (Array.isArray(raw.disallowPaths) && raw.disallowPaths.length > 0);
   const preset: CrawlerPreset = isPreset(raw.preset) ? raw.preset : hasRules ? 'custom' : 'allow-all';
   const custom = preset === 'custom';
   const base: FixedCrawlerPreset = custom ? (isFixed(raw.base) ? raw.base : 'allow-all') : (preset as FixedCrawlerPreset);
@@ -292,7 +310,9 @@ export function crawlerRules(site: Pick<SiteDoc, 'crawlerPolicy'>): CrawlerRules
       if (!had || (had.action !== action && action === 'disallow')) named.set(key, { token: had?.token ?? token.value, action });
     }
   // Past the limit, the crawlers kept out come first.
-  const kept = [...named].sort((a, b) => (a[1].action === b[1].action ? 0 : a[1].action === 'disallow' ? -1 : 1) || byToken(a[1].token, b[1].token)).slice(0, READ_LIMITS.overrides);
+  const kept = [...named]
+    .sort((a, b) => (a[1].action === b[1].action ? 0 : a[1].action === 'disallow' ? -1 : 1) || byToken(a[1].token, b[1].token))
+    .slice(0, READ_LIMITS.overrides);
   const overrides = new Map(kept.sort((a, b) => byToken(a[1].token, b[1].token)));
   const found = new Set<string>();
   if (custom && Array.isArray(raw.disallowPaths))
@@ -373,7 +393,10 @@ export function patchCrawlerPolicy(stored: unknown, patch: CrawlerPolicyPatch | 
   const current = crawlerRules({ crawlerPolicy: stored as SiteDoc['crawlerPolicy'] });
   const preset = patch.preset ?? current.preset;
   const custom = preset === 'custom';
-  if (!custom && (patch.base !== undefined || patch.overrides !== undefined || patch.alsoBlock !== undefined || patch.disallowPaths !== undefined))
+  if (
+    !custom &&
+    (patch.base !== undefined || patch.overrides !== undefined || patch.alsoBlock !== undefined || patch.disallowPaths !== undefined)
+  )
     return no('Only a Custom crawler policy has a base, crawlers named on their own and paths: set preset to "custom" with them.');
   // Leaving Custom drops its rules; coming to it starts from the preset left.
   const was = current.preset === 'custom';
@@ -413,7 +436,9 @@ export function patchCrawlerPolicy(stored: unknown, patch: CrawlerPolicyPatch | 
   }
   // The noai meta follows the base until the author says otherwise, and the author's choice stays through presets.
   const meta = patch.noAiMeta === null ? undefined : (patch.noAiMeta ?? (current.noAiMetaSet ? current.noAiMeta : undefined));
-  return ok(storedCrawlerPolicy({ preset, base, overrides, paths, noAiMeta: meta ?? presetNoAiMeta(base), noAiMetaSet: meta !== undefined }));
+  return ok(
+    storedCrawlerPolicy({ preset, base, overrides, paths, noAiMeta: meta ?? presetNoAiMeta(base), noAiMetaSet: meta !== undefined })
+  );
 }
 
 /** The policy a patch leaves, as the website would follow it: for a preview of a change before it is saved. */
@@ -466,7 +491,15 @@ export function robotsTxt(rules: CrawlerRules, opts: { mount?: string; sitemap?:
   // sub-path never reopens the domain's other addresses to it. A path closing the whole site keeps it out all the same,
   // and one closing the same address as an allow would (the home page alone, "/studio$") wins that address.
   const shut = new Set(closed.map((l) => l.slice('Disallow: '.length)));
-  const letIn = mount ? (rules.paths.some(isWholeSitePattern) ? [] : wholeSite(mount).filter((p) => !shut.has(p)).map((p) => `Allow: ${p}`)) : closed.length ? [] : ['Allow: /'];
+  const letIn = mount
+    ? rules.paths.some(isWholeSitePattern)
+      ? []
+      : wholeSite(mount)
+          .filter((p) => !shut.has(p))
+          .map((p) => `Allow: ${p}`)
+    : closed.length
+      ? []
+      : ['Allow: /'];
   if (allowed.length) lines.push('', ...allowed.map((t) => `User-agent: ${t}`), ...letIn, ...closed);
   const blocked = blockedCrawlers(rules);
   if (blocked.length) {
@@ -486,7 +519,10 @@ export { siteMount };
  * search engines as a whole (SiteDoc.noindex) has no sitemap to name, and is not closed here: crawlers must reach its
  * pages to read their noindex.
  */
-export function siteRobotsTxt(site: Pick<SiteDoc, 'crawlerPolicy' | 'baseUrl' | 'noindex'>, rules: CrawlerRules = crawlerRules(site)): string {
+export function siteRobotsTxt(
+  site: Pick<SiteDoc, 'crawlerPolicy' | 'baseUrl' | 'noindex'>,
+  rules: CrawlerRules = crawlerRules(site)
+): string {
   const base = publicUrl(site);
   return robotsTxt(rules, { mount: siteMount(site), sitemap: base && site.noindex !== true ? `${base}/sitemap.xml` : undefined });
 }

@@ -20,12 +20,25 @@ import { generateProject } from '@generator/index';
 import { foundationDesign } from './fixtures/packs';
 import { contentSection } from './fixtures/inspector-workflows-designs';
 import { dropListSpecs } from '../../src/renderer/src/lib/insert-drop';
-import { defaultSlotLabel, turnIntoSlotItem, turnIntoSlotOp, turnIntoSlotPreflight, turnIntoSlotScope, turnIntoSlotTarget } from '../../src/renderer/src/lib/turn-into-slot';
+import {
+  defaultSlotLabel,
+  turnIntoSlotItem,
+  turnIntoSlotOp,
+  turnIntoSlotPreflight,
+  turnIntoSlotScope,
+  turnIntoSlotTarget
+} from '../../src/renderer/src/lib/turn-into-slot';
 
 const run = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops);
 const errors = (s: ProjectState) => validateState(s).filter(blocksSaving);
 const named = (def: ComponentDefinition, name: string): GraphNode => Object.values(def.tree!.nodes).find((n) => n.name === name)!;
-const toSlot = (definitionId: string, nodeId: string, keep: 'placements' | 'fallback' | 'none', slot = 'sideColumn', label = 'Side column'): EditOperation => ({
+const toSlot = (
+  definitionId: string,
+  nodeId: string,
+  keep: 'placements' | 'fallback' | 'none',
+  slot = 'sideColumn',
+  label = 'Side column'
+): EditOperation => ({
   type: 'component.containerToSlot',
   definitionId,
   nodeId,
@@ -69,9 +82,13 @@ function split() {
   const defId = made.results[0].definitionId as string;
   const first = made.results[0].nodeId as string;
   const def = s.components[defId];
-  const sideText = Object.values(def.tree!.nodes).filter((n): n is TextNode => n.kind === 'text' && subtreeOf(def, named(def, 'Side column').id).includes(n.id));
+  const sideText = Object.values(def.tree!.nodes).filter(
+    (n): n is TextNode => n.kind === 'text' && subtreeOf(def, named(def, 'Side column').id).includes(n.id)
+  );
   // The side column's heading and paragraph read two of Split's properties now; the second Split shows its own.
-  const props = Object.fromEntries(sideText.map((t) => [(t.text as { $prop: string }).$prop, t.tag === 'p' ? 'Sat, 9 to 1' : 'Weekend hours']));
+  const props = Object.fromEntries(
+    sideText.map((t) => [(t.text as { $prop: string }).$prop, t.tag === 'p' ? 'Sat, 9 to 1' : 'Weekend hours'])
+  );
   const [second] = id([{ type: 'node.insert', owner: page, parentId: section, slot: 'content', definitionId: defId, props }]);
   return { s, page, defId, section, first, second, side: named(s.components[defId], 'Side column').id };
 }
@@ -144,7 +161,9 @@ describe('Turn into slot (#659)', () => {
     const s = r.state;
     expect(r.results[0]).toMatchObject({ filled: 0 });
     const def = s.components[t.defId];
-    expect((def.tree!.nodes[t.side] as ElementNode).children.map((c) => def.tree!.nodes[c])).toEqual([{ id: r.results[0].nodeId, kind: 'slot', slot: 'sideColumn' }]);
+    expect((def.tree!.nodes[t.side] as ElementNode).children.map((c) => def.tree!.nodes[c])).toEqual([
+      { id: r.results[0].nodeId, kind: 'slot', slot: 'sideColumn' }
+    ]);
     expect(def.slots).toEqual({ sideColumn: { label: 'Side column' } });
     for (const id of column.children) expect(s.components[t.defId].tree!.nodes[id]).toBeUndefined();
     expect(placement(s, t.page, t.first).slots).toBeUndefined();
@@ -162,7 +181,16 @@ describe('Turn into slot (#659)', () => {
     const owner: OwnerRef = { kind: 'component', id: t.defId };
     let s = run(t.s, [
       { type: 'component.setVariant', definitionId: t.defId, axis: 'tone', axisLabel: 'Tone', variant: 'loud', label: 'Loud' },
-      { type: 'node.setStyle', owner, nodeId: heading, variant: 'loud', axis: 'tone', scope: 'base', property: 'textTransform', value: 'uppercase' },
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: heading,
+        variant: 'loud',
+        axis: 'tone',
+        scope: 'base',
+        property: 'textTransform',
+        value: 'uppercase'
+      },
       { type: 'node.setStyle', owner: t.page, nodeId: t.first, partId, scope: 'base', property: 'textAlign', value: 'center' },
       { type: 'instance.setVariant', owner: t.page, nodeId: t.second, axis: 'tone', variant: 'loud' }
     ]).state;
@@ -187,7 +215,12 @@ describe('Turn into slot (#659)', () => {
     const owner: OwnerRef = { kind: 'component', id: t.defId };
     const paragraph = (def.tree!.nodes[t.side] as ElementNode).children[1];
     let s = run(t.s, [
-      { type: 'component.setPropSchema', definitionId: t.defId, prop: 'showHours', schema: { type: 'boolean', label: 'Show hours', default: true } },
+      {
+        type: 'component.setPropSchema',
+        definitionId: t.defId,
+        prop: 'showHours',
+        schema: { type: 'boolean', label: 'Show hours', default: true }
+      },
       { type: 'node.setBinding', owner, nodeId: paragraph, field: 'when', binding: { $prop: 'showHours' } },
       { type: 'instance.setProp', owner: t.page, nodeId: t.second, prop: 'showHours', value: false }
     ]).state;
@@ -217,7 +250,16 @@ describe('Turn into slot (#659)', () => {
     const owner: OwnerRef = { kind: 'component', id: t.defId };
     const styled = run(t.s, [
       { type: 'component.setVariant', definitionId: t.defId, axis: 'tone', axisLabel: 'Tone', variant: 'loud', label: 'Loud' },
-      { type: 'node.setStyle', owner, nodeId: heading, variant: 'loud', axis: 'tone', scope: 'base', property: 'textTransform', value: 'uppercase' },
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: heading,
+        variant: 'loud',
+        axis: 'tone',
+        scope: 'base',
+        property: 'textTransform',
+        value: 'uppercase'
+      },
       { type: 'node.setStyle', owner: t.page, nodeId: t.first, partId, scope: 'base', property: 'textAlign', value: 'center' }
     ]).state;
     const r = run(styled, [toSlot(t.defId, t.side, 'fallback')]);
@@ -227,7 +269,12 @@ describe('Turn into slot (#659)', () => {
     // The container holds the outlet alone, and the outlet holds what the container held, as it was.
     const kept = def.tree!.nodes[t.side] as ElementNode;
     expect(kept.children).toEqual([r.results[0].nodeId]);
-    expect(def.tree!.nodes[kept.children[0]]).toEqual({ id: kept.children[0], kind: 'slot', slot: 'sideColumn', children: column.children });
+    expect(def.tree!.nodes[kept.children[0]]).toEqual({
+      id: kept.children[0],
+      kind: 'slot',
+      slot: 'sideColumn',
+      children: column.children
+    });
     for (const id of column.children) expect(def.tree!.nodes[id]).toEqual(styled.components[t.defId].tree!.nodes[id]);
     expect(def.slots).toEqual({ sideColumn: { label: 'Side column' } });
     // Its parts, their placement styles and the look's rules stay with it.
@@ -243,7 +290,9 @@ describe('Turn into slot (#659)', () => {
     const html = await renderHome(s);
     for (const text of ['Opening hours', 'Mon to Fri, 8 to 6', 'Weekend hours', 'Sat, 9 to 1']) expect(html.split(text)).toHaveLength(2);
     // Content a placement puts in the slot takes the fallback's place there only.
-    const filled = run(s, [{ type: 'node.insert', owner: t.page, parentId: t.first, slot: 'sideColumn', primitive: 'paragraph', text: 'Closed today' }]).state;
+    const filled = run(s, [
+      { type: 'node.insert', owner: t.page, parentId: t.first, slot: 'sideColumn', primitive: 'paragraph', text: 'Closed today' }
+    ]).state;
     const shown = await renderHome(filled);
     expect(shown).toContain('Closed today');
     expect(shown).not.toContain('Mon to Fri, 8 to 6');
@@ -303,19 +352,36 @@ describe('Turn into slot refuses (#659)', () => {
     const def = t.s.components[t.defId];
     const main = named(def, 'Main column').id;
     const listed = run(t.s, [
-      { type: 'component.setPropSchema', definitionId: t.defId, prop: 'items', schema: { type: 'list', label: 'Items', itemLabel: 'Item', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] } },
+      {
+        type: 'component.setPropSchema',
+        definitionId: t.defId,
+        prop: 'items',
+        schema: {
+          type: 'list',
+          label: 'Items',
+          itemLabel: 'Item',
+          fields: { title: { type: 'string', label: 'Title', default: '' } },
+          default: []
+        }
+      },
       { type: 'node.insert', owner, parentId: main, primitive: 'repeat', bind: 'items' }
     ]);
     const repeat = listed.results[1].nodeId as string;
-    expect(refused(listed.state, toSlot(t.defId, main, 'none'))).toBe('“Main column” holds a list, which can’t become part of a slot. Pick a container that holds no list.');
+    expect(refused(listed.state, toSlot(t.defId, main, 'none'))).toBe(
+      '“Main column” holds a list, which can’t become part of a slot. Pick a container that holds no list.'
+    );
     expect(containerToSlotProblem(listed.state, listed.state.components[t.defId], main)).toMatch(/holds a list/);
     const inList = run(listed.state, [{ type: 'node.insert', owner, parentId: repeat, primitive: 'stack' }]);
-    expect(refused(inList.state, toSlot(t.defId, inList.results[0].nodeId as string, 'none'))).toBe('“Stack” is repeated by a list, so a slot there would show once for every item.');
+    expect(refused(inList.state, toSlot(t.defId, inList.results[0].nodeId as string, 'none'))).toBe(
+      '“Stack” is repeated by a list, so a slot there would show once for every item.'
+    );
     const slotted = run(t.s, [
       { type: 'component.setSlot', definitionId: t.defId, slot: 'extra', label: 'Extra' },
       { type: 'node.insert', owner, parentId: t.side, primitive: 'slot', bind: 'extra' }
     ]).state;
-    expect(refused(slotted, toSlot(t.defId, t.side, 'none'))).toBe('“Side column” already holds the “Extra” slot. Pick a container that holds no slot.');
+    expect(refused(slotted, toSlot(t.defId, t.side, 'none'))).toBe(
+      '“Side column” already holds the “Extra” slot. Pick a container that holds no slot.'
+    );
   });
 
   it('what isn’t a container of a project component', () => {
@@ -333,7 +399,9 @@ describe('Turn into slot refuses (#659)', () => {
     const t = split();
     const owner: OwnerRef = { kind: 'component', id: t.defId };
     const hides = run(t.s, [{ type: 'node.setContent', owner, nodeId: t.side, field: 'collapseEmpty', value: true }]).state;
-    expect(refused(hides, toSlot(t.defId, t.side, 'none'))).toMatch(/hides while everything in it is hidden.*Turn off Hide when empty first\.$/);
+    expect(refused(hides, toSlot(t.defId, t.side, 'none'))).toMatch(
+      /hides while everything in it is hidden.*Turn off Hide when empty first\.$/
+    );
     const nav = run(t.s, [{ type: 'node.setContent', owner, nodeId: t.side, field: 'tag', value: 'nav' }]).state;
     expect(refused(nav, toSlot(t.defId, t.side, 'none'))).toMatch(/takes its accessible name from the heading it starts with/);
     const pictured = run(t.s, [
@@ -359,14 +427,22 @@ describe('Turn into slot refuses (#659)', () => {
       { type: 'component.setState', definitionId: t.defId, state: 'open', schema: { type: 'boolean', label: 'Open', initial: true } },
       { type: 'node.setBinding', owner, nodeId: heading, field: 'when', binding: { $state: 'open' } }
     ]).state;
-    expect(refused(stateful, toSlot(t.defId, t.side, 'placements'))).toMatch(/reads or changes the UI state of “Split”.*Choose an empty slot/);
+    expect(refused(stateful, toSlot(t.defId, t.side, 'placements'))).toMatch(
+      /reads or changes the UI state of “Split”.*Choose an empty slot/
+    );
     // Nor can it stay as the slot's default content, where the site no longer finds what the state shows (#2311).
-    expect(refused(stateful, toSlot(t.defId, t.side, 'fallback'))).toMatch(/reads or changes the UI state of “Split”, which stops working as one with the rest of the design inside a slot’s default content\. Choose an empty slot/);
+    expect(refused(stateful, toSlot(t.defId, t.side, 'fallback'))).toMatch(
+      /reads or changes the UI state of “Split”, which stops working as one with the rest of the design inside a slot’s default content\. Choose an empty slot/
+    );
     // An empty slot is still possible.
     expect(run(stateful, [toSlot(t.defId, t.side, 'none')]).results[0]).toMatchObject({ filled: 0 });
-    const shelf = run(t.s, [{ type: 'component.upsert', name: 'Shelf', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }]);
+    const shelf = run(t.s, [
+      { type: 'component.upsert', name: 'Shelf', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'section', children: [] }] }
+    ]);
     const shelfId = shelf.results[0].definitionId as string;
-    const nested = run(shelf.state, [{ type: 'node.insert', owner: { kind: 'component', id: shelfId }, parentId: 'root', definitionId: t.defId }]).state;
+    const nested = run(shelf.state, [
+      { type: 'node.insert', owner: { kind: 'component', id: shelfId }, parentId: 'root', definitionId: t.defId }
+    ]).state;
     expect(refused(nested, toSlot(t.defId, t.side, 'placements'))).toMatch(/^“Shelf” places “Split” in its design/);
   });
 
@@ -374,11 +450,26 @@ describe('Turn into slot refuses (#659)', () => {
     const t = split();
     const owner: OwnerRef = { kind: 'component', id: t.defId };
     const made = run(t.s, [
-      { type: 'component.setState', definitionId: t.defId, state: 'plan', schema: { type: 'enum', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }], initial: 'monthly' } },
+      {
+        type: 'component.setState',
+        definitionId: t.defId,
+        state: 'plan',
+        schema: {
+          type: 'enum',
+          label: 'Plan',
+          options: [
+            { value: 'monthly', label: 'Monthly' },
+            { value: 'annual', label: 'Annual' }
+          ],
+          initial: 'monthly'
+        }
+      },
       { type: 'node.insert', owner, parentId: t.side, primitive: 'button', text: 'Monthly' }
     ]);
     const button = made.results[1].nodeId as string;
-    const tabs = run(made.state, [{ type: 'node.setStateAction', owner, nodeId: button, action: { state: 'plan', op: 'set', value: 'monthly' } }]).state;
+    const tabs = run(made.state, [
+      { type: 'node.setStateAction', owner, nodeId: button, action: { state: 'plan', op: 'set', value: 'monthly' } }
+    ]).state;
     expect(refused(tabs, toSlot(t.defId, t.side, 'fallback'))).toMatch(/reads or changes the UI state of “Split”/);
     expect(errors(run(tabs, [toSlot(t.defId, t.side, 'none')]).state)).toEqual([]);
   });
@@ -394,7 +485,9 @@ describe('Turn into slot refuses (#659)', () => {
     (d.tree!.nodes[root] as ElementNode).children.push('outlet');
     d.tree!.nodes.outlet = { id: 'outlet', kind: 'slot', slot: 'extra', children: ['spare'] };
     d.tree!.nodes.spare = { id: 'spare', kind: 'element', tag: 'div', name: 'Spare', children: [] };
-    expect(refused(own, toSlot(t.defId, 'spare', 'none'))).toBe('“Spare” is what the “Extra” slot shows while it is empty, so a slot there would show only then.');
+    expect(refused(own, toSlot(t.defId, 'spare', 'none'))).toBe(
+      '“Spare” is what the “Extra” slot shows while it is empty, so a slot there would show only then.'
+    );
     // A component placed in the design shows its Body twice while its Aside is empty: once more from Aside's fallback.
     const shelf = run(t.s, [
       {
@@ -419,13 +512,17 @@ describe('Turn into slot refuses (#659)', () => {
     const sd = twice.components[shelfId].tree!;
     (sd.nodes.aside as { children?: string[] }).children = ['body2'];
     sd.nodes.body2 = { id: 'body2', kind: 'slot', slot: 'body' };
-    expect(containerToSlotProblem(twice, twice.components[t.defId], stack)).toBe('“Stack” is in a slot of a component placed in the design that doesn’t show it exactly once.');
+    expect(containerToSlotProblem(twice, twice.components[t.defId], stack)).toBe(
+      '“Stack” is in a slot of a component placed in the design that doesn’t show it exactly once.'
+    );
     // Shown only from Aside's fallback, Body shows only while Aside is left empty: not exactly once either.
     const sometimes = structuredClone(twice);
     const tree = sometimes.components[shelfId].tree!;
     (tree.nodes.root as ElementNode).children = ['aside'];
     delete tree.nodes.body;
-    expect(containerToSlotProblem(sometimes, sometimes.components[t.defId], stack)).toBe('“Stack” is in a slot of a component placed in the design that doesn’t show it exactly once.');
+    expect(containerToSlotProblem(sometimes, sometimes.components[t.defId], stack)).toBe(
+      '“Stack” is in a slot of a component placed in the design that doesn’t show it exactly once.'
+    );
   });
 
   it('a navigation region only while a heading names it, as the site names it', () => {
@@ -446,7 +543,21 @@ describe('Turn into slot refuses (#659)', () => {
     // A level chosen through an object's field still names it, as the site names it.
     const levelled = structuredClone(nav);
     const ld = levelled.components[t.defId];
-    ld.properties.title = { type: 'object', label: 'Title', fields: { level: { type: 'enum', label: 'Level', default: 'h2', options: [{ value: 'h2', label: 'H2' }, { value: 'h3', label: 'H3' }] } } } as never;
+    ld.properties.title = {
+      type: 'object',
+      label: 'Title',
+      fields: {
+        level: {
+          type: 'enum',
+          label: 'Level',
+          default: 'h2',
+          options: [
+            { value: 'h2', label: 'H2' },
+            { value: 'h3', label: 'H3' }
+          ]
+        }
+      }
+    } as never;
     (ld.tree!.nodes[heading] as TextNode).tag = { $prop: 'title', field: 'level' } as never;
     expect(containerToSlotProblem(levelled, ld, t.side)).toMatch(/takes its accessible name/);
   });
@@ -469,10 +580,17 @@ describe('Turn into slot refuses (#659)', () => {
     const owner: OwnerRef = { kind: 'component', id: t.defId };
     const paragraph = (t.s.components[t.defId].tree!.nodes[t.side] as ElementNode).children[1];
     const fed = run(t.s, [
-      { type: 'component.setPropSchema', definitionId: t.defId, prop: 'news', schema: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'entries', fields: { title: { type: 'string', label: 'Title' } } } },
+      {
+        type: 'component.setPropSchema',
+        definitionId: t.defId,
+        prop: 'news',
+        schema: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'entries', fields: { title: { type: 'string', label: 'Title' } } }
+      },
       { type: 'node.setBinding', owner, nodeId: paragraph, field: 'when', binding: { $prop: 'news' } }
     ]).state;
-    expect(refused(fed, toSlot(t.defId, t.side, 'placements'))).toBe('“Side column” shows “News”, which the site fills in wherever “Split” is placed, so a fixed copy of it can’t stand in each placement. Keep it as the slot’s default content instead.');
+    expect(refused(fed, toSlot(t.defId, t.side, 'placements'))).toBe(
+      '“Side column” shows “News”, which the site fills in wherever “Split” is placed, so a fixed copy of it can’t stand in each placement. Keep it as the slot’s default content instead.'
+    );
     expect(run(fed, [toSlot(t.defId, t.side, 'none')]).results[0]).toMatchObject({ filled: 0 });
   });
 
@@ -483,12 +601,24 @@ describe('Turn into slot refuses (#659)', () => {
     const grouped = run(t.s, [
       { type: 'node.setContent', owner, nodeId: t.side, field: 'interactionGroup', value: true },
       { type: 'component.setVariant', definitionId: t.defId, axis: 'tone', axisLabel: 'Tone', variant: 'loud', label: 'Loud' },
-      { type: 'node.setStyle', owner, nodeId: heading, variant: 'loud', axis: 'tone', scope: 'base', state: 'groupHover', property: 'opacity', value: 0.5 }
+      {
+        type: 'node.setStyle',
+        owner,
+        nodeId: heading,
+        variant: 'loud',
+        axis: 'tone',
+        scope: 'base',
+        state: 'groupHover',
+        property: 'opacity',
+        value: 0.5
+      }
     ]).state;
     // No placement shows the loud look, so no copy needs the group.
     expect(run(grouped, [toSlot(t.defId, t.side, 'placements')]).results[0]).toMatchObject({ filled: 2 });
     const loud = run(grouped, [{ type: 'instance.setVariant', owner: t.page, nodeId: t.second, axis: 'tone', variant: 'loud' }]).state;
-    expect(refused(loud, toSlot(t.defId, t.side, 'placements'))).toMatch(/^“Heading 2” has styles for while its card is hovered or has focus, from an interaction group around “Side column”/);
+    expect(refused(loud, toSlot(t.defId, t.side, 'placements'))).toMatch(
+      /^“Heading 2” has styles for while its card is hovered or has focus, from an interaction group around “Side column”/
+    );
   });
 
   it('moving an anchor a page already uses elsewhere', () => {
@@ -497,12 +627,20 @@ describe('Turn into slot refuses (#659)', () => {
     const heading = (t.s.components[t.defId].tree!.nodes[t.side] as ElementNode).children[0];
     const anchored = run(t.s, [{ type: 'node.setContent', owner, nodeId: heading, field: 'anchor', value: 'hours' }]).state;
     // Two placements on Home: the second copy can't take the anchor the first one keeps.
-    expect(refused(anchored, toSlot(t.defId, t.side, 'placements'))).toBe('Home already uses the anchor “hours”, which “Heading 2” would take there. Rename one of them first, or choose an empty slot.');
+    expect(refused(anchored, toSlot(t.defId, t.side, 'placements'))).toBe(
+      'Home already uses the anchor “hours”, which “Heading 2” would take there. Rename one of them first, or choose an empty slot.'
+    );
     const one = run(anchored, [{ type: 'node.remove', owner: t.page, nodeId: t.second }]).state;
     // An element of the page itself that holds it already: a heading in the Section's content.
-    const placedHeading = run(one, [{ type: 'node.insert', owner: t.page, parentId: t.section, slot: 'content', primitive: 'heading', text: 'Hours' }]);
-    const taken = run(placedHeading.state, [{ type: 'node.setContent', owner: t.page, nodeId: placedHeading.results[0].nodeId as string, field: 'anchor', value: 'hours' }]).state;
-    expect(refused(taken, toSlot(t.defId, t.side, 'placements'))).toBe('Home already uses the anchor “hours”, which “Heading 2” would take there. Rename one of them first, or choose an empty slot.');
+    const placedHeading = run(one, [
+      { type: 'node.insert', owner: t.page, parentId: t.section, slot: 'content', primitive: 'heading', text: 'Hours' }
+    ]);
+    const taken = run(placedHeading.state, [
+      { type: 'node.setContent', owner: t.page, nodeId: placedHeading.results[0].nodeId as string, field: 'anchor', value: 'hours' }
+    ]).state;
+    expect(refused(taken, toSlot(t.defId, t.side, 'placements'))).toBe(
+      'Home already uses the anchor “hours”, which “Heading 2” would take there. Rename one of them first, or choose an empty slot.'
+    );
     const s = run(one, [toSlot(t.defId, t.side, 'placements')]).state;
     expect(s.pages[t.page.id].nodes[placement(s, t.page, t.first).slots!.sideColumn[0]].anchor).toBe('hours');
   });
@@ -530,7 +668,12 @@ describe('Turn into slot… in the editor (#659)', () => {
     const hides = run(t.s, [{ type: 'node.setContent', owner, nodeId: t.side, field: 'collapseEmpty', value: true }]).state;
     const refused = turnIntoSlotTarget({ state: hides }, ref(owner, t.side))!;
     expect(refused.problem).toMatch(/Turn off Hide when empty first/);
-    expect(turnIntoSlotItem(refused, () => {})).toEqual({ label: 'Turn into slot…', disabled: true, description: refused.problem, ariaLabel: 'Turn into slot…' });
+    expect(turnIntoSlotItem(refused, () => {})).toEqual({
+      label: 'Turn into slot…',
+      disabled: true,
+      description: refused.problem,
+      ariaLabel: 'Turn into slot…'
+    });
   });
 
   it('names the slot after the container, under a name of its own', () => {
@@ -540,7 +683,14 @@ describe('Turn into slot… in the editor (#659)', () => {
     expect(defaultSlotLabel(def, def.tree!.rootIds[0])).toBe('Split');
     const unnamed = run(t.s, [{ type: 'node.rename', owner: { kind: 'component', id: t.defId }, nodeId: t.side, name: '' }]).state;
     expect(defaultSlotLabel(unnamed.components[t.defId], t.side)).toBe('Content');
-    expect(turnIntoSlotOp(t.s, def, t.side, '  Side column ', 'placements')).toEqual({ type: 'component.containerToSlot', definitionId: t.defId, nodeId: t.side, slot: 'sideColumn', label: 'Side column', keep: 'placements' });
+    expect(turnIntoSlotOp(t.s, def, t.side, '  Side column ', 'placements')).toEqual({
+      type: 'component.containerToSlot',
+      definitionId: t.defId,
+      nodeId: t.side,
+      slot: 'sideColumn',
+      label: 'Side column',
+      keep: 'placements'
+    });
     expect(turnIntoSlotOp(t.s, def, t.side, '   ', 'none')).toBeNull();
     // A name a property already has gets a number no property has.
     const prop = Object.keys(def.properties)[0];
@@ -556,7 +706,9 @@ describe('Turn into slot… in the editor (#659)', () => {
     const heading = (t.s.components[t.defId].tree!.nodes[t.side] as ElementNode).children[0];
     const s = run(t.s, [{ type: 'node.setContent', owner, nodeId: heading, field: 'anchor', value: 'hours' }]).state;
     const def = s.components[t.defId];
-    expect(turnIntoSlotPreflight(s, turnIntoSlotOp(s, def, t.side, 'Side column', 'placements')!)).toMatch(/^Home already uses the anchor “hours”/);
+    expect(turnIntoSlotPreflight(s, turnIntoSlotOp(s, def, t.side, 'Side column', 'placements')!)).toMatch(
+      /^Home already uses the anchor “hours”/
+    );
     expect(turnIntoSlotPreflight(s, turnIntoSlotOp(s, def, t.side, 'Side column', 'none')!)).toBeNull();
     expect(turnIntoSlotPreflight(t.s, turnIntoSlotOp(t.s, t.s.components[t.defId], t.side, 'Side column', 'placements')!)).toBeNull();
   });
@@ -593,7 +745,8 @@ async function renderHome(s: ProjectState): Promise<string> {
 
 describe('the operation (#2311)', () => {
   it('takes each way of keeping what the container held, as the project reads it', () => {
-    for (const keep of ['placements', 'fallback', 'none'] as const) expect(EditOperationSchema.safeParse(toSlot('def', 'n', keep)).success).toBe(true);
+    for (const keep of ['placements', 'fallback', 'none'] as const)
+      expect(EditOperationSchema.safeParse(toSlot('def', 'n', keep)).success).toBe(true);
     expect(EditOperationSchema.safeParse({ ...toSlot('def', 'n', 'none'), keep: 'copy' }).success).toBe(false);
   });
 });

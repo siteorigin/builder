@@ -162,7 +162,13 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
   // Each item's entry title, which orders posts of the same day.
   const titles = new Map<FeedItem, string>();
   const items = listed.map(({ collection, entry, route }) => {
-    const item: FeedItem = { title: oneLine(entry.title) || entry.slug, link: base + routeUrl(route), guid: project ? `${project}:${entry.id}` : entry.id, categories: entryCategories(collection, entry), collectionId: collection.settings.id };
+    const item: FeedItem = {
+      title: oneLine(entry.title) || entry.slug,
+      link: base + routeUrl(route),
+      guid: project ? `${project}:${entry.id}` : entry.id,
+      categories: entryCategories(collection, entry),
+      collectionId: collection.settings.id
+    };
     titles.set(item, entryTitleKey(entry));
     if (isCalendarDate(entry.publishedAt)) item.published = entry.publishedAt;
     for (const day of [entry.publishedAt, entry.updatedAt]) if (isCalendarDate(day)) days.push(day);
@@ -213,7 +219,10 @@ function collectionChannel(live: ProjectState, base: string, collectionId: strin
   const title = collectionFeedTitle(live, base, collectionId);
   const indexes = collectionIndexRoutes(live);
   const link = Object.hasOwn(indexes, collectionId) ? base + routeUrl(indexes[collectionId]) : `${base}/`;
-  const description = oneLine(live.collections[collectionId]?.settings.description) || oneLine(siteDescriptionIn(live.site, feedLanguage(live, collectionId))) || title;
+  const description =
+    oneLine(live.collections[collectionId]?.settings.description) ||
+    oneLine(siteDescriptionIn(live.site, feedLanguage(live, collectionId))) ||
+    title;
   return { url: `${base}/${collectionFeedFile(collectionId)}`, title, link, description };
 }
 
@@ -236,7 +245,9 @@ export function feedLink(state: ProjectState): { url: string; title: string } | 
 export function collectionFeedLink(state: ProjectState, collectionId: string): { url: string; title: string } | null {
   return derived(state, `rss-link:${collectionId}`, (s) => {
     const base = publicUrl(s.site);
-    return base && feedCollectionIds(s).includes(collectionId) ? { url: `${base}/${collectionFeedFile(collectionId)}`, title: collectionFeedTitle(s, base, collectionId) } : null;
+    return base && feedCollectionIds(s).includes(collectionId)
+      ? { url: `${base}/${collectionFeedFile(collectionId)}`, title: collectionFeedTitle(s, base, collectionId) }
+      : null;
   });
 }
 
@@ -260,7 +271,11 @@ function hiddenAt(styles: ResponsiveStyles | undefined, size: Size): boolean {
   if (styles[size]?.hidden === true) return true;
   const own = styles[size];
   const baseCss = styles.base?.customCss;
-  return styles.base?.hidden === true && !(typeof baseCss === 'string' && /display/i.test(baseCss)) && !(own && (own.hidden !== undefined || own.layout !== undefined || own.customCss !== undefined));
+  return (
+    styles.base?.hidden === true &&
+    !(typeof baseCss === 'string' && /display/i.test(baseCss)) &&
+    !(own && (own.hidden !== undefined || own.layout !== undefined || own.customCss !== undefined))
+  );
 }
 
 /**
@@ -270,9 +285,21 @@ function hiddenAt(styles: ResponsiveStyles | undefined, size: Size): boolean {
  */
 function showsTextToVisitors(live: ProjectState, collection: Collection, entry: EntryDoc): boolean {
   const article = entryArticle(live, collection, entry);
-  const nodes = article.nodes as Record<string, { kind?: string; children?: unknown; slots?: Record<string, unknown>; styles?: ResponsiveStyles; overrides?: { root?: ResponsiveStyles } }>;
+  const nodes = article.nodes as Record<
+    string,
+    {
+      kind?: string;
+      children?: unknown;
+      slots?: Record<string, unknown>;
+      styles?: ResponsiveStyles;
+      overrides?: { root?: ResponsiveStyles };
+    }
+  >;
   const inside = (n: (typeof nodes)[string]): string[] =>
-    [...(Array.isArray(n.children) ? n.children : []), ...Object.values(n.slots && typeof n.slots === 'object' ? n.slots : {}).flatMap((ids) => (Array.isArray(ids) ? ids : []))].filter((id): id is string => typeof id === 'string');
+    [
+      ...(Array.isArray(n.children) ? n.children : []),
+      ...Object.values(n.slots && typeof n.slots === 'object' ? n.slots : {}).flatMap((ids) => (Array.isArray(ids) ? ids : []))
+    ].filter((id): id is string => typeof id === 'string');
   // The sizes each layer is shown at: those its way down from the top shows it at, less those it hides itself at.
   const shownAt = new Map<string, Set<Size>>();
   const visit = (id: string, from: ReadonlySet<Size>) => {
@@ -292,7 +319,13 @@ function showsTextToVisitors(live: ProjectState, collection: Collection, entry: 
   const pruned: Record<string, unknown> = {};
   for (const [id, n] of Object.entries(nodes)) {
     if (!shownAt.has(id)) continue;
-    pruned[id] = { ...n, ...(Array.isArray(n.children) ? { children: keep(n.children) } : {}), ...(n.slots && typeof n.slots === 'object' ? { slots: Object.fromEntries(Object.entries(n.slots).map(([k, v]) => [k, keep(v)])) } : {}) };
+    pruned[id] = {
+      ...n,
+      ...(Array.isArray(n.children) ? { children: keep(n.children) } : {}),
+      ...(n.slots && typeof n.slots === 'object'
+        ? { slots: Object.fromEntries(Object.entries(n.slots).map(([k, v]) => [k, keep(v)])) }
+        : {})
+    };
   }
   return showsBody(collection, { rootIds: keep(article.rootIds) as string[], nodes: pruned } as NodeTree);
 }
@@ -330,7 +363,11 @@ function feedXml(feed: Feed | null): string | null {
       ...(item.description ? [el('description', htmlText(item.description), '\t\t\t')] : []),
       // The article's HTML as text, every character escaped, so nothing it holds ("]]>" included) ends the element.
       ...(item.content ? [el('content:encoded', item.content, '\t\t\t')] : []),
-      ...(item.enclosure ? [`\t\t\t<enclosure url="${xmlText(item.enclosure.url)}" length="${item.enclosure.length}" type="${xmlText(item.enclosure.type)}"/>`] : []),
+      ...(item.enclosure
+        ? [
+            `\t\t\t<enclosure url="${xmlText(item.enclosure.url)}" length="${item.enclosure.length}" type="${xmlText(item.enclosure.type)}"/>`
+          ]
+        : []),
       ...(item.image ? [mediaContent(item.image)] : [])
     ];
     return `\t\t<item>\n${lines.join('\n')}\n\t\t</item>`;
@@ -353,7 +390,8 @@ function mediaContent(image: FeedImage): string {
 
 /** The labels of an entry's terms in each of its collection's groupings, in their order, each label once. */
 function entryCategories(collection: Collection, entry: EntryDoc): string[] {
-  const taxonomies = collection.settings.taxonomies && typeof collection.settings.taxonomies === 'object' ? Object.keys(collection.settings.taxonomies) : [];
+  const taxonomies =
+    collection.settings.taxonomies && typeof collection.settings.taxonomies === 'object' ? Object.keys(collection.settings.taxonomies) : [];
   return [...new Set(taxonomies.flatMap((t) => entryTermLabels(collection, entry, t).map(oneLine)).filter(Boolean))];
 }
 

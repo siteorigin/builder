@@ -27,7 +27,20 @@ import { EntrySourceNote } from '../CollectionListControls';
 import { entryAt } from '../../lib/entry-source';
 import { CodeImportantNote, Header, LEVEL, Section, type Tokens } from './chrome';
 import { SelectionActions, useDeletePartItems } from './selection-actions';
-import { changes, countStyles, focusImage, inGroupAt, placementNoun, presetsAt, resetWords, shownImage, styleAt, styleKey, styleResets, useDevUrl } from './styling';
+import {
+  changes,
+  countStyles,
+  focusImage,
+  inGroupAt,
+  placementNoun,
+  presetsAt,
+  resetWords,
+  shownImage,
+  styleAt,
+  styleKey,
+  styleResets,
+  useDevUrl
+} from './styling';
 import { focusName, selectAndFocus } from './reveal';
 import { OwnerScope, PartsButton } from './scopes';
 import { nodeAlive, propAlive, readProp } from './edits';
@@ -36,7 +49,15 @@ import { nodeAlive, propAlive, readProp } from './edits';
  * A part of a code placement that its author marked in the code (`data-so-part`): styled for this placement through
  * the part classes the code places, as the placement's own Part choice does.
  */
-export function CodePartInspector({ state, selection, tokens }: { state: ProjectState; selection: ElementRef & { partId: string }; tokens: Tokens }) {
+export function CodePartInspector({
+  state,
+  selection,
+  tokens
+}: {
+  state: ProjectState;
+  selection: ElementRef & { partId: string };
+  tokens: Tokens;
+}) {
   const scope = useStore((s) => s.styleScope);
   const styleItems = useStyleCopyItems(selection);
   const deleteItems = useDeletePartItems(selection);
@@ -68,7 +89,9 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
   const ownItemStyles = canStyleItem ? itemStylesOf(def, inst, partId, itemId!) : undefined;
   // Another part of the same card keeps the choice made there: "This card" stays this card.
   const reachKey = canStyleItem ? itemReachKey(owner, inst.id, itemId!) : '';
-  const [reach, setReachState] = useState<'all' | 'item'>(() => (reachKey && reachByItem.get(reachKey)) || (ownItemStyles ? 'item' : 'all'));
+  const [reach, setReachState] = useState<'all' | 'item'>(
+    () => (reachKey && reachByItem.get(reachKey)) || (ownItemStyles ? 'item' : 'all')
+  );
   const setReach = (next: 'all' | 'item') => {
     if (reachKey) reachByItem.set(reachKey, next);
     setReachState(next);
@@ -95,7 +118,13 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
   const codeImage = (below: FocusImage['below'], note?: string): FocusImage | undefined =>
     pictureOf
       ? {
-          ...focusImage(state, devUrl, shownImage(state, selection, pictureOf), below, itemList && !itemId ? `Select one ${itemLabel} on the page to see its picture here.` : 'This picture can’t be shown here.'),
+          ...focusImage(
+            state,
+            devUrl,
+            shownImage(state, selection, pictureOf),
+            below,
+            itemList && !itemId ? `Select one ${itemLabel} on the page to see its picture here.` : 'This picture can’t be shown here.'
+          ),
           codeBox: true,
           ...(note ? { note } : {})
         }
@@ -118,7 +147,10 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
   // A picture the part's one SoImage shows as the placement holds it: a whole property, passed as it is, so its
   // description is the one visitors get. One of a group's or a list item's fields, or a copy the code changes
   // (`{ ...photo, alt: '…' }`), is set in Content.
-  const imageProps = partImage && '$prop' in partImage && partImage.field === undefined && codePartImageProps(def, partId).includes(partImage.$prop) ? ownProp(partImage.$prop, ['image']) : [];
+  const imageProps =
+    partImage && '$prop' in partImage && partImage.field === undefined && codePartImageProps(def, partId).includes(partImage.$prop)
+      ? ownProp(partImage.$prop, ['image'])
+      : [];
   const linkProps = codePartLinkProps(def, partId).flatMap((prop) => ownProp(prop, ['link']));
   const contentProps = [...imageProps, ...textProps, ...linkProps];
   // A button whose link is set here and goes nowhere: said under its link, as in the placement's Content.
@@ -129,7 +161,16 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
     const own = hideAt(found);
     return {
       error: unlinkedNote({ hide: own?.hide }),
-      action: own ? { label: 'Hide button', run: () => void applyOps([hideButtonOp(owner, inst.id, own.hide!)], `Hide ${own.label ? `“${own.label}” ` : ''}button in ${subjectWords(state, here)}`) } : undefined
+      action: own
+        ? {
+            label: 'Hide button',
+            run: () =>
+              void applyOps(
+                [hideButtonOp(owner, inst.id, own.hide!)],
+                `Hide ${own.label ? `“${own.label}” ` : ''}button in ${subjectWords(state, here)}`
+              )
+          }
+        : undefined
     };
   };
   const siblings = Object.keys(def.parts).filter((p) => p !== 'root');
@@ -138,7 +179,13 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
   const selectSibling = (p: string) => {
     if (p === partId) return focusName();
     const sameItem = !!itemId && repeatedPartList(def, p) === itemList;
-    selectAndFocus({ owner, instancePath: [inst.id], nodeId: def.parts[p].nodeId, partId: p, ...(sameItem ? { itemPath: [itemId!] } : {}) });
+    selectAndFocus({
+      owner,
+      instancePath: [inst.id],
+      nodeId: def.parts[p].nodeId,
+      partId: p,
+      ...(sameItem ? { itemPath: [itemId!] } : {})
+    });
   };
   return (
     <>
@@ -155,14 +202,26 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
             {listSchema && (canStyleItem || !itemId) ? (
               <>
                 {' '}
-                <span className="insp-kind-pos">· {canStyleItem ? `${itemLabel} ${itemIndex + 1} of ${n}` : n === 1 ? `the one ${itemLabel}` : `every ${itemLabel}`}</span>
+                <span className="insp-kind-pos">
+                  · {canStyleItem ? `${itemLabel} ${itemIndex + 1} of ${n}` : n === 1 ? `the one ${itemLabel}` : `every ${itemLabel}`}
+                </span>
               </>
             ) : null}
           </>
         }
         tone={owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : 'local'}
         icon={<Code />}
-        actions={<SelectionActions title={part.label} selection={selection} items={[{ label: `Select ${parentName}`, icon: <Component />, shortcut: 'Esc', onSelect: () => selectAndFocus(parent) }, ...(styleItems.length ? [{ separator: true }, ...styleItems] : []), ...deleteItems]} />}
+        actions={
+          <SelectionActions
+            title={part.label}
+            selection={selection}
+            items={[
+              { label: `Select ${parentName}`, icon: <Component />, shortcut: 'Esc', onSelect: () => selectAndFocus(parent) },
+              ...(styleItems.length ? [{ separator: true }, ...styleItems] : []),
+              ...deleteItems
+            ]}
+          />
+        }
       >
         <OwnerScope
           owner={owner}
@@ -170,7 +229,10 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
           aside={
             siblings.length > 1 && (
               <span className="insp-mini-row">
-                <PartsButton title={parentName} parts={siblings.map((p) => ({ label: def.parts[p].label, current: p === partId, select: () => selectSibling(p) }))} />
+                <PartsButton
+                  title={parentName}
+                  parts={siblings.map((p) => ({ label: def.parts[p].label, current: p === partId, select: () => selectSibling(p) }))}
+                />
               </span>
             )
           }
@@ -182,7 +244,10 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
         </Section>
       )}
       {contentProps.length > 0 && (
-        <Section {...(imageProps.length || linkProps.length ? { title: 'Content', id: 'part-content' } : { title: 'Text', id: 'part-text' })} level={LEVEL}>
+        <Section
+          {...(imageProps.length || linkProps.length ? { title: 'Content', id: 'part-content' } : { title: 'Text', id: 'part-text' })}
+          level={LEVEL}
+        >
           {/* The placement's own fields: text kept in one (a description too long to save) is found again in its Content. */}
           <FieldHome root={`${owner.kind}:${owner.id}:${inst.id}`} alive={nodeAlive(owner, inst.id)}>
             {contentProps.map(({ prop, schema }) => (
@@ -194,7 +259,14 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
                     tooLong={prop === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, prop, text) : undefined}
                     value={inst.props[prop] ?? schema.default}
                     state={state}
-                    onChange={(v, edit) => void applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: inst.id, prop, value: v }], fieldLabel(state, schema.label, here), `${inst.id}:${prop}`)}
+                    onChange={(v, edit) =>
+                      void applyWith(
+                        edit,
+                        [{ type: 'instance.setProp', owner, nodeId: inst.id, prop, value: v }],
+                        fieldLabel(state, schema.label, here),
+                        `${inst.id}:${prop}`
+                      )
+                    }
                     onList={() => undefined}
                     onTable={() => Promise.resolve(false)}
                     read={() => readProp(owner, inst.id, prop)}
@@ -208,7 +280,16 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
           </FieldHome>
         </Section>
       )}
-      <Section title="Style" id="part-style" level={LEVEL} scope={[listSchema ? styleReach.charAt(0).toUpperCase() + styleReach.slice(1) : '', overrides ? changes(overrides) : ''].filter(Boolean).join(' · ') || undefined}>
+      <Section
+        title="Style"
+        id="part-style"
+        level={LEVEL}
+        scope={
+          [listSchema ? styleReach.charAt(0).toUpperCase() + styleReach.slice(1) : '', overrides ? changes(overrides) : '']
+            .filter(Boolean)
+            .join(' · ') || undefined
+        }
+      >
         {allowed !== null && canStyleItem && (
           <div className="field">
             {/* Named "Apply to: style which plan cards", so the choice says what it is for when heard on its own. */}
@@ -236,7 +317,9 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
         )}
         {allowed === null ? (
           <p className="muted insp-note">
-            {def.name}’s code doesn’t place the classes it is given, so styles set here can’t reach {part.label.toLowerCase()}. Add <code>{`class={so_o?.${/^[A-Za-z_$][\w$]*$/.test(partId) ? partId : `[${JSON.stringify(partId)}]`}}`}</code> to the element in its code.
+            {def.name}’s code doesn’t place the classes it is given, so styles set here can’t reach {part.label.toLowerCase()}. Add{' '}
+            <code>{`class={so_o?.${/^[A-Za-z_$][\w$]*$/.test(partId) ? partId : `[${JSON.stringify(partId)}]`}}`}</code> to the element in
+            its code.
           </p>
         ) : (
           <>
@@ -267,7 +350,9 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
                 onReset={(sc, states) =>
                   void applyOps(
                     styleResets({ type: 'node.resetStyles', owner, nodeId: inst.id, partId, itemId }, sc, states),
-                    states?.length ? forLabel(state, resetWords('', states), here, thisItem) : `Reset ${thisItem} to shared style in ${subjectWords(state, here)}`
+                    states?.length
+                      ? forLabel(state, resetWords('', states), here, thisItem)
+                      : `Reset ${thisItem} to shared style in ${subjectWords(state, here)}`
                   )
                 }
               />
@@ -290,7 +375,12 @@ export function CodePartInspector({ state, selection, tokens }: { state: Project
                     expectedRevision
                   )
                 }
-                onReset={(sc, states) => void applyOps(styleResets({ type: 'node.resetStyles', owner, nodeId: inst.id, partId }, sc, states), forLabel(state, resetWords('Reset overrides', states), here, part.label))}
+                onReset={(sc, states) =>
+                  void applyOps(
+                    styleResets({ type: 'node.resetStyles', owner, nodeId: inst.id, partId }, sc, states),
+                    forLabel(state, resetWords('Reset overrides', states), here, part.label)
+                  )
+                }
                 target={`the ${part.label.toLowerCase()}`}
               />
             )}

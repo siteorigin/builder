@@ -19,7 +19,9 @@ export async function recoverInstalls(userDir: string): Promise<void> {
   for (const name of names) {
     const aside = /^\.old-([a-z][a-z0-9-]{0,39})-[0-9a-f]{12}$/.exec(name);
     const dir = join(userDir, name);
-    if (aside && !names.includes(aside[1]) && !(await fs.lstat(join(userDir, aside[1])).catch(() => null))) await fs.rename(dir, join(userDir, aside[1])).catch(() => undefined);
-    else if (aside || name.startsWith('.staging-') || name.startsWith('.gone-')) await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    if (aside && !names.includes(aside[1]) && !(await fs.lstat(join(userDir, aside[1])).catch(() => null)))
+      await fs.rename(dir, join(userDir, aside[1])).catch(() => undefined);
+    else if (aside || name.startsWith('.staging-') || name.startsWith('.gone-'))
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }

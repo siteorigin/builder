@@ -1,7 +1,24 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SiteDoc } from '@shared/types';
 import { siteNoindex } from '@shared/seo';
-import { HOLDING_DEFAULTS, HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX, hashSitePassword, maintenanceSignalNote, ownHoldingText, PASSWORD_MAX, PASSWORD_MIN, passwordHostNote, shownPageMode, SITE_VISIBILITY_LABELS, SITE_VISIBILITY_MODES, sitePassword, siteVisibility, visibilityNoindex, type SiteVisibilityMode } from '@shared/site-visibility';
+import {
+  HOLDING_DEFAULTS,
+  HOLDING_MESSAGE_MAX,
+  HOLDING_TITLE_MAX,
+  hashSitePassword,
+  maintenanceSignalNote,
+  ownHoldingText,
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  passwordHostNote,
+  shownPageMode,
+  SITE_VISIBILITY_LABELS,
+  SITE_VISIBILITY_MODES,
+  sitePassword,
+  siteVisibility,
+  visibilityNoindex,
+  type SiteVisibilityMode
+} from '@shared/site-visibility';
 import { ChoiceField, DraftInput, Field, SwitchRow } from '../components/ui';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 
@@ -19,7 +36,8 @@ export const SITE_NOINDEX_OFF_HINT = 'Turn on to ask search engines not to list 
 /** What it says while the site is held: the holding page is all there is to list. */
 export const HOLDING_NOINDEX_HINT = 'Search engines are asked not to list the holding page. On by default while visitors see it.';
 /** What it says while the site is Password protected: what visitors who give the password see. */
-export const PASSWORD_NOINDEX_HINT = 'Search engines are asked not to list any page of the site. On by default while it is password protected.';
+export const PASSWORD_NOINDEX_HINT =
+  'Search engines are asked not to list any page of the site. On by default while it is password protected.';
 /** What it says while the site is held or locked and the switch has been turned off. */
 const HELD_NOINDEX_OFF_HINT = 'Search engines may list the holding page. On by default while visitors see it.';
 const PASSWORD_NOINDEX_OFF_HINT = 'Search engines may list the lock page. On by default while the site is password protected.';
@@ -28,7 +46,8 @@ const PASSWORD_NOINDEX_OFF_HINT = 'Search engines may list the lock page. On by 
 export const SITE_VISIBILITY_HINTS: Record<SiteVisibilityMode, string> = {
   public: 'Once published, visitors see the whole website.',
   'coming-soon': 'Once published, visitors see one holding page at every address until the site launches. The project keeps every page.',
-  maintenance: 'Once published, visitors see one holding page at every address while the site is being worked on. The project keeps every page.',
+  maintenance:
+    'Once published, visitors see one holding page at every address while the site is being worked on. The project keeps every page.',
   password: 'Once published, visitors see a lock page at every address until they enter the password, then the whole website.'
 };
 
@@ -36,7 +55,19 @@ export const SITE_VISIBILITY_HINTS: Record<SiteVisibilityMode, string> = {
  * Where the author sets the site's password (#2618). It is hashed here (shared/site-visibility.ts hashSitePassword) and
  * only the hash goes into the project; the field is emptied once it is set, and nothing keeps what was typed.
  */
-function SitePasswordField({ isSet, node, onChange, opening, readOnly }: { isSet: boolean; node: boolean; onChange: Props['onChange']; opening?: string; readOnly?: boolean }) {
+function SitePasswordField({
+  isSet,
+  node,
+  onChange,
+  opening,
+  readOnly
+}: {
+  isSet: boolean;
+  node: boolean;
+  onChange: Props['onChange'];
+  opening?: string;
+  readOnly?: boolean;
+}) {
   const id = useId();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -77,7 +108,20 @@ function SitePasswordField({ isSet, node, onChange, opening, readOnly }: { isSet
     }
   };
   return (
-    <Field label="Password" controlId={`${id}-password`} hint={short ? `At least ${PASSWORD_MIN} characters.` : isSet ? 'A password is set. Enter a new one to change it.' : node ? 'No password is set yet: the site can’t be exported until one is.' : 'No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.'} error={error ?? undefined}>
+    <Field
+      label="Password"
+      controlId={`${id}-password`}
+      hint={
+        short
+          ? `At least ${PASSWORD_MIN} characters.`
+          : isSet
+            ? 'A password is set. Enter a new one to change it.'
+            : node
+              ? 'No password is set yet: the site can’t be exported until one is.'
+              : 'No password is set yet: the site can’t be published to Cloudflare, or exported for Cloudflare Pages, until one is.'
+      }
+      error={error ?? undefined}
+    >
       <div className="ss-password-row" data-testid="site-password">
         <input
           id={`${id}-password`}
@@ -142,12 +186,37 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
           <div className="ss-group-label" id="site-holding-page">
             {locked ? 'Lock page' : 'Holding page'}
           </div>
-          {locked && <SitePasswordField isSet={sitePassword(site) !== null} node={site.deployTarget === 'node'} onChange={onChange} opening={opening} readOnly={readOnly} />}
+          {locked && (
+            <SitePasswordField
+              isSet={sitePassword(site) !== null}
+              node={site.deployTarget === 'node'}
+              onChange={onChange}
+              opening={opening}
+              readOnly={readOnly}
+            />
+          )}
           <Field label="Title" controlId="site-holding-title">
-            <DraftInput id="site-holding-title" limit={HOLDING_TITLE_MAX} quietCount keep="site:holdingTitle" value={own.title} placeholder={defaults.title} onCommit={(v) => onChange({ holdingTitle: v }, locked ? 'Change the lock page title' : 'Change the holding page title')} />
+            <DraftInput
+              id="site-holding-title"
+              limit={HOLDING_TITLE_MAX}
+              quietCount
+              keep="site:holdingTitle"
+              value={own.title}
+              placeholder={defaults.title}
+              onCommit={(v) => onChange({ holdingTitle: v }, locked ? 'Change the lock page title' : 'Change the holding page title')}
+            />
           </Field>
           <Field label="Message" controlId="site-holding-message" hint="A blank line starts a new paragraph.">
-            <DraftInput id="site-holding-message" multiline rows={3} limit={HOLDING_MESSAGE_MAX} keep="site:holdingMessage" value={own.message} placeholder={defaults.message} onCommit={(v) => onChange({ holdingMessage: v }, locked ? 'Change the lock page message' : 'Change the holding page message')} />
+            <DraftInput
+              id="site-holding-message"
+              multiline
+              rows={3}
+              limit={HOLDING_MESSAGE_MAX}
+              keep="site:holdingMessage"
+              value={own.message}
+              placeholder={defaults.message}
+              onCommit={(v) => onChange({ holdingMessage: v }, locked ? 'Change the lock page message' : 'Change the holding page message')}
+            />
           </Field>
           {signal && (
             <div className="field-hint" data-testid="site-maintenance-signal">
@@ -168,7 +237,19 @@ export function SiteVisibilityFields({ site, onChange, opening, readOnly }: Prop
         checked={on}
         onChange={(v) => onChange({ noindex: v }, v ? 'Hide the site from search engines' : 'Let search engines list the site')}
         label="Hide from search engines"
-        hint={locked ? (on ? PASSWORD_NOINDEX_HINT : PASSWORD_NOINDEX_OFF_HINT) : held ? (on ? HOLDING_NOINDEX_HINT : HELD_NOINDEX_OFF_HINT) : on ? SITE_NOINDEX_HINT : SITE_NOINDEX_OFF_HINT}
+        hint={
+          locked
+            ? on
+              ? PASSWORD_NOINDEX_HINT
+              : PASSWORD_NOINDEX_OFF_HINT
+            : held
+              ? on
+                ? HOLDING_NOINDEX_HINT
+                : HELD_NOINDEX_OFF_HINT
+              : on
+                ? SITE_NOINDEX_HINT
+                : SITE_NOINDEX_OFF_HINT
+        }
         infoLabel="Hide from search engines"
         info="The sitemap, llms.txt and Markdown copies are left out too. Files such as PDFs are covered on hosts that read _headers or vercel.json; a Node.js server needs that header set at the server or proxy. It never keeps anyone out: choose Password protected, or limit who can reach it at your host or on your network."
       />

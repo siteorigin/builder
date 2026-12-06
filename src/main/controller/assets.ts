@@ -12,7 +12,31 @@ import type { Diagnostic } from '@pipeline/validate';
 import { readLibraryImage, listNames } from '../export';
 import { ProjectSession } from '../project/session';
 import { written } from '../project/save-error';
-import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, fontName, importAssetBatch, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from '../project/assets';
+import {
+  AUDIO_EXTENSIONS,
+  DOCUMENT_EXTENSIONS,
+  FONT_EXTENSIONS,
+  IMAGE_EXTENSIONS,
+  IMPORT_IMAGE_EXTENSIONS,
+  VIDEO_EXTENSIONS,
+  fontName,
+  importAssetBatch,
+  makePendingCopies,
+  MEDIA_PARALLEL,
+  isAssetOfKind,
+  inspectLibraryImage,
+  isOpaquePicture,
+  libraryWebCopyPlan,
+  locateAssetFile,
+  measuredWebCopyPlan,
+  originalNameOf,
+  restoreAssetFiles,
+  restoreEditSource,
+  reviewAudioFile,
+  reviewImportFile,
+  storeImageEdit,
+  storeLibraryWebCopy
+} from '../project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { heicDecoder, type PhotoDecoder } from '../project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from '../project/asset-files';
@@ -28,7 +52,8 @@ import type { LibraryImport } from './support';
 /** The image a recovery was made for changed (relinked, removed) before its files could be written. */
 class AssetChanged extends Error {}
 
-const sameFontSource = (a: FontSource | undefined, b: FontSource) => !!a && a.package === b.package && a.license === b.license && a.notice === b.notice && a.unicodeRange === b.unicodeRange;
+const sameFontSource = (a: FontSource | undefined, b: FontSource) =>
+  !!a && a.package === b.package && a.license === b.license && a.notice === b.notice && a.unicodeRange === b.unicodeRange;
 
 /** Real web fonts are far smaller; a font file is read whole for the editor's samples. */
 const MAX_FONT_FILE = 32 * 1024 * 1024;
@@ -40,7 +65,13 @@ const MAX_FONT_FILE = 32 * 1024 * 1024;
 const COPIES_FILL_MS = 5000;
 
 /** Each kind of library file, as "it is not …" names it. */
-const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font: 'a font', document: 'a document', video: 'a video', audio: 'a recording' };
+const KIND_NOUN: Record<AssetRecord['kind'], string> = {
+  image: 'an image',
+  font: 'a font',
+  document: 'a document',
+  video: 'a video',
+  audio: 'a recording'
+};
 
 /** The open project's assets and the writes into its folder. */
 export class AssetCoordinator {
@@ -77,7 +108,11 @@ export class AssetCoordinator {
 
   /** What private metadata an image asset's original carries. Only a library file inside the project is read. */
   photoMetadata(assetId: string): Promise<{ location: boolean; device: boolean } | null> {
-    return timed('controller.photoMetadata', () => this.photoMetadataNow(assetId), (r) => ({ answered: !!r, location: r?.location ?? false, device: r?.device ?? false }))();
+    return timed(
+      'controller.photoMetadata',
+      () => this.photoMetadataNow(assetId),
+      (r) => ({ answered: !!r, location: r?.location ?? false, device: r?.device ?? false })
+    )();
   }
 
   private async photoMetadataNow(assetId: string): Promise<{ location: boolean; device: boolean } | null> {
@@ -100,7 +135,17 @@ export class AssetCoordinator {
       properties: single ? ['openFile'] : ['openFile', 'multiSelections'],
       filters: only
         ? [groups[only]]
-        : [{ name: 'Images, fonts, documents, videos and audio', extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS] }, groups.image, groups.font, groups.document, groups.video, groups.audio]
+        : [
+            {
+              name: 'Images, fonts, documents, videos and audio',
+              extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS]
+            },
+            groups.image,
+            groups.font,
+            groups.document,
+            groups.video,
+            groups.audio
+          ]
     });
     return r.canceled ? null : r.filePaths;
   }
@@ -127,7 +172,12 @@ export class AssetCoordinator {
    */
   private serialImportAnswering<T>(fn: () => Promise<{ answer: T; rest?: Promise<unknown> }>): Promise<T> {
     const p = this.importQueue.then(fn, fn);
-    this.importQueue = p.then((r) => r.rest, () => undefined).catch(() => undefined);
+    this.importQueue = p
+      .then(
+        (r) => r.rest,
+        () => undefined
+      )
+      .catch(() => undefined);
     return p.then((r) => r.answer);
   }
 
@@ -215,7 +265,13 @@ export class AssetCoordinator {
       .finally(() => {
         for (const r of records) claimed.delete(r.id);
         this.copyRuns.delete(run);
-        if (!stuck && this.context.session === s && !this.peers.lifecycle.closing && records.some((r) => s.state.assets.assets[r.id]?.copiesPending === true)) this.copyPending(s);
+        if (
+          !stuck &&
+          this.context.session === s &&
+          !this.peers.lifecycle.closing &&
+          records.some((r) => s.state.assets.assets[r.id]?.copiesPending === true)
+        )
+          this.copyPending(s);
       });
     this.copyRuns.add(run);
     return run;
@@ -230,10 +286,14 @@ export class AssetCoordinator {
     // Never while the project closes: its runs stop at once, and the next opening makes what is left.
     if (s.readOnly || this.context.session !== s || this.peers.lifecycle.closing || s.activeRun) return;
     const claimed = this.copyingIn(s);
-    const waiting = Object.values(s.state.assets.assets).filter((a) => a.copiesPending === true && !claimed.has(a.id) && !this.copiesFailed.has(`${a.id}:${a.hash}`));
+    const waiting = Object.values(s.state.assets.assets).filter(
+      (a) => a.copiesPending === true && !claimed.has(a.id) && !this.copiesFailed.has(`${a.id}:${a.hash}`)
+    );
     if (!waiting.length) return;
     for (const a of waiting) claimed.add(a.id);
-    const queued: Promise<unknown> = this.serialImport(() => (this.context.session === s ? this.makeCopies(s, waiting) : Promise.resolve(waiting.forEach((a) => claimed.delete(a.id)))))
+    const queued: Promise<unknown> = this.serialImport(() =>
+      this.context.session === s ? this.makeCopies(s, waiting) : Promise.resolve(waiting.forEach((a) => claimed.delete(a.id)))
+    )
       .catch(() => undefined)
       .finally(() => this.copyRuns.delete(queued));
     this.copyRuns.add(queued);
@@ -249,7 +309,11 @@ export class AssetCoordinator {
    * which HEIC photos are converted, which large photos could be added as web-sized copies, which can't be added.
    */
   async reviewImport(paths?: string[], only?: AssetRecord['kind'], single = false): Promise<ImportReview | null> {
-    return timed('controller.reviewImport', () => this.reviewImportNow(paths, only, single), (r) => ({ rows: r?.rows.length ?? 0 }))();
+    return timed(
+      'controller.reviewImport',
+      () => this.reviewImportNow(paths, only, single),
+      (r) => ({ rows: r?.rows.length ?? 0 })
+    )();
   }
 
   private async reviewImportNow(paths?: string[], only?: AssetRecord['kind'], single = false): Promise<ImportReview | null> {
@@ -262,10 +326,12 @@ export class AssetCoordinator {
     const rows: ImportReviewRow[] = [];
     for (const f of files) {
       const name = basename(f);
-      if ((!only || only === 'image') && isAssetOfKind(f, 'image')) rows.push(await reviewImportFile(f, { converter: !!this.photoDecoder, opaque: isOpaquePicture }));
+      if ((!only || only === 'image') && isAssetOfKind(f, 'image'))
+        rows.push(await reviewImportFile(f, { converter: !!this.photoDecoder, opaque: isOpaquePicture }));
       // A recording the import would refuse is named now, with the import's reason.
       else if ((!only || only === 'audio') && isAssetOfKind(f, 'audio')) rows.push(await reviewAudioFile(f));
-      else if (only ? isAssetOfKind(f, only) : isAssetOfKind(f, 'font') || isAssetOfKind(f, 'document') || isAssetOfKind(f, 'video')) rows.push({ path: f, name, bytes: 0, action: 'import' });
+      else if (only ? isAssetOfKind(f, only) : isAssetOfKind(f, 'font') || isAssetOfKind(f, 'document') || isAssetOfKind(f, 'video'))
+        rows.push({ path: f, name, bytes: 0, action: 'import' });
       // What the import would skip or refuse, the review names, so it is never counted among the files added.
       else
         rows.push({
@@ -273,7 +339,9 @@ export class AssetCoordinator {
           name,
           bytes: 0,
           action: 'refuse',
-          reason: only ? `it is not ${KIND_NOUN[only]}.` : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be added.'
+          reason: only
+            ? `it is not ${KIND_NOUN[only]}.`
+            : 'only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be added.'
         });
     }
     return { paths: files, rows };
@@ -291,9 +359,11 @@ export class AssetCoordinator {
   ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
     const s = this.context.session;
     if (!s) return { ok: false, assetIds: [] };
-    if (library && library.session !== s) return { ok: false, assetIds: [], message: 'The project was closed before the font could be added.' };
+    if (library && library.session !== s)
+      return { ok: false, assetIds: [], message: 'The project was closed before the font could be added.' };
     if (s.readOnly) return { ok: false, assetIds: [], message: s.readOnly.reason };
-    if (choices && choices.opening !== this.peers.lifecycle.workspaceKey) return { ok: false, assetIds: [], message: 'The project was closed before the files could be added.' };
+    if (choices && choices.opening !== this.peers.lifecycle.workspaceKey)
+      return { ok: false, assetIds: [], message: 'The project was closed before the files could be added.' };
     // Only no paths at all opens the chooser: an empty list (a review that left nothing to add) adds nothing.
     const files = paths ?? (await this.chooseImportFiles(only));
     if (!files) return { ok: false, assetIds: [] };
@@ -306,11 +376,21 @@ export class AssetCoordinator {
     // saved beside it, as an edit saved while it asks is (#1281); otherwise (an Ask) it is an ordinary import.
     const answering = choices?.answering;
     if (answering) {
-      if (only !== 'image' || picked.length !== 1 || refused) return { ok: false, assetIds: [], message: 'One image answers the AI’s question. Add just one.' };
+      if (only !== 'image' || picked.length !== 1 || refused)
+        return { ok: false, assetIds: [], message: 'One image answers the AI’s question. Add just one.' };
       const admitted = this.context.admitAnswerImage(answering.runId, answering.questionId);
-      if (!admitted) return { ok: false, assetIds: [], message: 'The AI is no longer waiting for that answer, so the image was not added.' };
+      if (!admitted)
+        return { ok: false, assetIds: [], message: 'The AI is no longer waiting for that answer, so the image was not added.' };
       try {
-        return await this.importAssetsNow(s, picked, refused, reviewed, only, admitted.edit && s.activeRun?.id === answering.runId ? answering.runId : null, library);
+        return await this.importAssetsNow(
+          s,
+          picked,
+          refused,
+          reviewed,
+          only,
+          admitted.edit && s.activeRun?.id === answering.runId ? answering.runId : null,
+          library
+        );
       } finally {
         admitted.done();
       }
@@ -333,116 +413,213 @@ export class AssetCoordinator {
       const span = perf.span('controller.importAssets');
       let added = 0;
       try {
-        const { answer, rest } = await s.withImport(async (): Promise<{ answer: { ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }; rest?: Promise<void> }> => {
-          const ids: string[] = [];
-          // Fonts already in the library whose missing file this import put back (#1425).
-          const restored: string[] = [];
-          const errors: string[] = refused ? [`${refused} file${refused === 1 ? ' was' : 's were'} skipped because ${refused === 1 ? 'it is' : 'they are'} not ${KIND_NOUN[only ?? 'image']}.`] : [];
-          const notes: string[] = [];
-          const ops: Array<{ type: 'asset.add'; asset: AssetRecord }> = [];
-          const backfills = [];
-          // Files imported earlier in this batch count as existing too: the same picture dropped twice is one asset.
-          const known = Object.values(s.state.assets.assets);
-          // One time for the whole import, so the images it adds are listed together and by name.
-          const createdAt = new Date().toISOString();
-          // A few at a time, as many as the media worker makes at once; what each did is told in the files' order.
-          // Written only while the project is still open and this app's; the decoding and converting are done before.
-          // A picture lands as soon as its own file is stored, its copies made after (#979).
-          const outcomes = await importAssetBatch(
-            s.dir,
-            picked.map((f) => {
-              const r = reviewed.get(f);
-              return { path: f, opts: { decoder: this.photoDecoder, createdAt, copiesLater: true, ...(r ? { webCopy: r.webCopy, fingerprint: r.fingerprint } : {}) } };
-            }),
-            known,
-            this.writeFence(s),
-            // A project closed or taken over meanwhile gets nothing more: the rest of the batch is not converted for nothing.
-            // A font's missing file is put back only while its record still names that file.
-            { parallel: MEDIA_PARALLEL, go: () => this.context.session === s && !this.peers.lifecycle.closing, repair: (record) => this.restoreFence(s, record) }
-          );
-          const started = outcomes.findIndex((o) => !o);
-          // The files that came to each record, by name: those that matched are one record, and the author is told which.
-          const matched = new Map<string, { record: AssetRecord; names: string[] }>();
-          // A library family is one family: the name of a file of it the project already has (kept as the author
-          // named it), else the name its package gives it.
-          const kept = library ? outcomes.find((o) => !!o && !('error' in o) && o.existing && Object.hasOwn(s.state.assets.assets, o.record.id) && typeof o.record.font?.family === 'string') : undefined;
-          const libraryFamily = kept && !('error' in kept) ? kept.record.font!.family : library && FONT_FAMILY_RE.test(library.family) ? library.family : undefined;
-          for (const [i, o] of (started < 0 ? outcomes : outcomes.slice(0, started)).entries()) {
-            if (!o) continue;
-            if ('error' in o) {
-              errors.push(o.error.message);
-              continue;
+        const { answer, rest } = await s.withImport(
+          async (): Promise<{
+            answer: {
+              ok: boolean;
+              assetIds: string[];
+              restoredAssetIds?: string[];
+              message?: string;
+              note?: string;
+              ops?: EditOperation[];
+            };
+            rest?: Promise<void>;
+          }> => {
+            const ids: string[] = [];
+            // Fonts already in the library whose missing file this import put back (#1425).
+            const restored: string[] = [];
+            const errors: string[] = refused
+              ? [
+                  `${refused} file${refused === 1 ? ' was' : 's were'} skipped because ${refused === 1 ? 'it is' : 'they are'} not ${KIND_NOUN[only ?? 'image']}.`
+                ]
+              : [];
+            const notes: string[] = [];
+            const ops: Array<{ type: 'asset.add'; asset: AssetRecord }> = [];
+            const backfills = [];
+            // Files imported earlier in this batch count as existing too: the same picture dropped twice is one asset.
+            const known = Object.values(s.state.assets.assets);
+            // One time for the whole import, so the images it adds are listed together and by name.
+            const createdAt = new Date().toISOString();
+            // A few at a time, as many as the media worker makes at once; what each did is told in the files' order.
+            // Written only while the project is still open and this app's; the decoding and converting are done before.
+            // A picture lands as soon as its own file is stored, its copies made after (#979).
+            const outcomes = await importAssetBatch(
+              s.dir,
+              picked.map((f) => {
+                const r = reviewed.get(f);
+                return {
+                  path: f,
+                  opts: {
+                    decoder: this.photoDecoder,
+                    createdAt,
+                    copiesLater: true,
+                    ...(r ? { webCopy: r.webCopy, fingerprint: r.fingerprint } : {})
+                  }
+                };
+              }),
+              known,
+              this.writeFence(s),
+              // A project closed or taken over meanwhile gets nothing more: the rest of the batch is not converted for nothing.
+              // A font's missing file is put back only while its record still names that file.
+              {
+                parallel: MEDIA_PARALLEL,
+                go: () => this.context.session === s && !this.peers.lifecycle.closing,
+                repair: (record) => this.restoreFence(s, record)
+              }
+            );
+            const started = outcomes.findIndex((o) => !o);
+            // The files that came to each record, by name: those that matched are one record, and the author is told which.
+            const matched = new Map<string, { record: AssetRecord; names: string[] }>();
+            // A library family is one family: the name of a file of it the project already has (kept as the author
+            // named it), else the name its package gives it.
+            const kept = library
+              ? outcomes.find(
+                  (o) =>
+                    !!o &&
+                    !('error' in o) &&
+                    o.existing &&
+                    Object.hasOwn(s.state.assets.assets, o.record.id) &&
+                    typeof o.record.font?.family === 'string'
+                )
+              : undefined;
+            const libraryFamily =
+              kept && !('error' in kept)
+                ? kept.record.font!.family
+                : library && FONT_FAMILY_RE.test(library.family)
+                  ? library.family
+                  : undefined;
+            for (const [i, o] of (started < 0 ? outcomes : outcomes.slice(0, started)).entries()) {
+              if (!o) continue;
+              if ('error' in o) {
+                errors.push(o.error.message);
+                continue;
+              }
+              const { record, existing, restored: back, font, note } = o;
+              const name = originalNameOf(picked[i]);
+              if (back && !restored.includes(record.id)) restored.push(record.id);
+              const same = matched.get(record.id);
+              if (same) same.names.push(name);
+              else {
+                matched.set(record.id, { record, names: [name] });
+                ids.push(record.id);
+                // A later match is not added, so nothing about it says it was.
+                if (note) notes.push(note);
+              }
+              // A library font's file says where it came from, and the same file already imported by hand learns it.
+              const fontSource = library?.sources.get(picked[i]);
+              if (fontSource && !existing) {
+                record.fontSource = fontSource;
+                if (record.font && libraryFamily) {
+                  record.font = { ...record.font, family: libraryFamily, ...(library!.category ? { category: library!.category } : {}) };
+                  record.name = fontName(record.font);
+                }
+              }
+              if (font || (fontSource && existing && !sameFontSource(record.fontSource, fontSource)))
+                backfills.push({
+                  type: 'asset.update' as const,
+                  assetId: record.id,
+                  ...(font ? { font } : {}),
+                  ...(fontSource && existing ? { fontSource } : {})
+                });
+              if (!existing) ops.push({ type: 'asset.add' as const, asset: record });
             }
-            const { record, existing, restored: back, font, note } = o;
-            const name = originalNameOf(picked[i]);
-            if (back && !restored.includes(record.id)) restored.push(record.id);
-            const same = matched.get(record.id);
-            if (same) same.names.push(name);
-            else {
-              matched.set(record.id, { record, names: [name] });
-              ids.push(record.id);
-              // A later match is not added, so nothing about it says it was.
-              if (note) notes.push(note);
+            for (const { record, names } of matched.values()) {
+              if (names.length > 1)
+                notes.push(`${listNames(names)} match, so Assets keeps only one file for them: ${record.originalName ?? record.name}.`);
             }
-            // A library font's file says where it came from, and the same file already imported by hand learns it.
-            const fontSource = library?.sources.get(picked[i]);
-            if (fontSource && !existing) {
-              record.fontSource = fontSource;
-              if (record.font && libraryFamily) {
-                record.font = { ...record.font, family: libraryFamily, ...(library!.category ? { category: library!.category } : {}) };
-                record.name = fontName(record.font);
+            if (started >= 0)
+              errors.push(
+                `${picked.length - started === 1 ? `${basename(picked[started])} was` : `${picked.length - started} files were`} not added because the project was closed.`
+              );
+            // A library family lands whole or not at all: never upright without its italic, or without a subset.
+            if (library && errors.length) return { answer: { ok: false, assetIds: [], message: errors.join(' ') } };
+            if (library) {
+              if (restored.length) await this.peers.external.checkAssetFiles(s);
+              // Its new files and what the files it already had learn of their origin are one change, to undo as one.
+              // A file matching another of this same family (the same bytes under two names) is the record being added.
+              const adding = new Set(ops.map((o) => o.asset.id));
+              const changes = [...ops, ...backfills.filter((b) => !adding.has(b.assetId))];
+              // An AI run's family is one of its own changes, which the run's one History step takes back (#2284), landing only
+              // while that run still holds the project; the library's word on where the files came from is trusted.
+              const run = library.run;
+              const as = run
+                ? {
+                    source: 'ai' as const,
+                    runId: run.id,
+                    history: false,
+                    fontLibrary: true,
+                    guard: () =>
+                      run.signal.aborted || this.context.aiRunId() !== run.id
+                        ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false }
+                        : null
+                  }
+                : { source: 'user' as const };
+              const r = changes.length ? await s.apply({ operations: changes }, { label: library.label, ...as }) : null;
+              if (r && !r.ok)
+                return {
+                  answer: {
+                    ok: false,
+                    assetIds: [],
+                    ...(restored.length ? { restoredAssetIds: restored } : {}),
+                    message: r.error?.message ?? 'The font could not be added.'
+                  }
+                };
+              return {
+                answer: {
+                  ok: true,
+                  assetIds: ids,
+                  ...(restored.length ? { restoredAssetIds: restored } : {}),
+                  ...(notes.length ? { note: notes.join(' ') } : {}),
+                  ...(run ? { ops: r ? changes : [] } : {})
+                }
+              };
+            }
+            // Project health and Assets stop saying a restored font is missing as soon as the answer arrives.
+            if (restored.length) await this.peers.external.checkAssetFiles(s);
+            if (backfills.length) {
+              const r = await s.apply({ operations: backfills }, { label: 'Update font details', source: 'user' });
+              if (!r.ok) errors.push(r.error?.message ?? 'The font details could not be updated.');
+            }
+            // The pictures still to be given their copies, claimed before they land so nothing else starts on them.
+            const waiting = ops.map((o) => o.asset).filter((a) => a.copiesPending);
+            const claimed = this.copyingIn(s);
+            for (const a of waiting) claimed.add(a.id);
+            if (ops.length) {
+              const kinds = ['font', 'image', 'document', 'video', 'audio'] as const;
+              const one = kinds.find((k) => ops.every((o) => o.asset.kind === k));
+              const noun = one === 'audio' ? ['recording', 'recordings'] : one ? [one, `${one}s`] : ['file', 'files'];
+              const r = await s.apply(
+                { operations: ops },
+                {
+                  label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`,
+                  source: 'user',
+                  ...(askingRun ? { asking: { runId: askingRun, imports: true as const } } : {})
+                }
+              );
+              if (!r.ok) {
+                for (const a of waiting) claimed.delete(a.id);
+                // A font's file already put back stays back, and is said so.
+                return {
+                  answer: {
+                    ok: false,
+                    assetIds: [...restored],
+                    ...(restored.length ? { restoredAssetIds: restored } : {}),
+                    message: r.error?.message
+                  }
+                };
               }
             }
-            if (font || (fontSource && existing && !sameFontSource(record.fontSource, fontSource))) backfills.push({ type: 'asset.update' as const, assetId: record.id, ...(font ? { font } : {}), ...(fontSource && existing ? { fontSource } : {}) });
-            if (!existing) ops.push({ type: 'asset.add' as const, asset: record });
+            const answer = {
+              ok: errors.length === 0,
+              assetIds: ids,
+              ...(restored.length ? { restoredAssetIds: restored } : {}),
+              message: errors.join(' ') || undefined,
+              ...(notes.length ? { note: notes.join(' ') } : {})
+            };
+            // Started inside this import's hold on the asset sweep, so there is no moment between them for a sweep.
+            return { answer, rest: waiting.length ? this.makeCopies(s, waiting) : undefined };
           }
-          for (const { record, names } of matched.values()) {
-            if (names.length > 1) notes.push(`${listNames(names)} match, so Assets keeps only one file for them: ${record.originalName ?? record.name}.`);
-          }
-          if (started >= 0) errors.push(`${picked.length - started === 1 ? `${basename(picked[started])} was` : `${picked.length - started} files were`} not added because the project was closed.`);
-          // A library family lands whole or not at all: never upright without its italic, or without a subset.
-          if (library && errors.length) return { answer: { ok: false, assetIds: [], message: errors.join(' ') } };
-          if (library) {
-            if (restored.length) await this.peers.external.checkAssetFiles(s);
-            // Its new files and what the files it already had learn of their origin are one change, to undo as one.
-            // A file matching another of this same family (the same bytes under two names) is the record being added.
-            const adding = new Set(ops.map((o) => o.asset.id));
-            const changes = [...ops, ...backfills.filter((b) => !adding.has(b.assetId))];
-            // An AI run's family is one of its own changes, which the run's one History step takes back (#2284), landing only
-            // while that run still holds the project; the library's word on where the files came from is trusted.
-            const run = library.run;
-            const as = run
-              ? { source: 'ai' as const, runId: run.id, history: false, fontLibrary: true, guard: () => (run.signal.aborted || this.context.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) }
-              : { source: 'user' as const };
-            const r = changes.length ? await s.apply({ operations: changes }, { label: library.label, ...as }) : null;
-            if (r && !r.ok) return { answer: { ok: false, assetIds: [], ...(restored.length ? { restoredAssetIds: restored } : {}), message: r.error?.message ?? 'The font could not be added.' } };
-            return { answer: { ok: true, assetIds: ids, ...(restored.length ? { restoredAssetIds: restored } : {}), ...(notes.length ? { note: notes.join(' ') } : {}), ...(run ? { ops: r ? changes : [] } : {}) } };
-          }
-          // Project health and Assets stop saying a restored font is missing as soon as the answer arrives.
-          if (restored.length) await this.peers.external.checkAssetFiles(s);
-          if (backfills.length) {
-            const r = await s.apply({ operations: backfills }, { label: 'Update font details', source: 'user' });
-            if (!r.ok) errors.push(r.error?.message ?? 'The font details could not be updated.');
-          }
-          // The pictures still to be given their copies, claimed before they land so nothing else starts on them.
-          const waiting = ops.map((o) => o.asset).filter((a) => a.copiesPending);
-          const claimed = this.copyingIn(s);
-          for (const a of waiting) claimed.add(a.id);
-          if (ops.length) {
-            const kinds = ['font', 'image', 'document', 'video', 'audio'] as const;
-            const one = kinds.find((k) => ops.every((o) => o.asset.kind === k));
-            const noun = one === 'audio' ? ['recording', 'recordings'] : one ? [one, `${one}s`] : ['file', 'files'];
-            const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user', ...(askingRun ? { asking: { runId: askingRun, imports: true as const } } : {}) });
-            if (!r.ok) {
-              for (const a of waiting) claimed.delete(a.id);
-              // A font's file already put back stays back, and is said so.
-              return { answer: { ok: false, assetIds: [...restored], ...(restored.length ? { restoredAssetIds: restored } : {}), message: r.error?.message } };
-            }
-          }
-          const answer = { ok: errors.length === 0, assetIds: ids, ...(restored.length ? { restoredAssetIds: restored } : {}), message: errors.join(' ') || undefined, ...(notes.length ? { note: notes.join(' ') } : {}) };
-          // Started inside this import's hold on the asset sweep, so there is no moment between them for a sweep.
-          return { answer, rest: waiting.length ? this.makeCopies(s, waiting) : undefined };
-        });
+        );
         added = answer.assetIds.length;
         return { answer, rest: (rest ?? Promise.resolve()).finally(() => span({ files: picked.length, added })) };
       } catch (e) {
@@ -483,7 +660,11 @@ export class AssetCoordinator {
 
   /** What a web-sized copy of a large library image would be (see libraryWebCopyPlan). */
   webCopyPlan(assetId: string): Promise<WebCopyPlan> {
-    return timed('controller.webCopyPlan', () => this.webCopyPlanNow(assetId), (r) => ({ plan: !r ? 'none' : 'format' in r ? 'offer' : 'lighter' }))();
+    return timed(
+      'controller.webCopyPlan',
+      () => this.webCopyPlanNow(assetId),
+      (r) => ({ plan: !r ? 'none' : 'format' in r ? 'offer' : 'lighter' })
+    )();
   }
 
   private async webCopyPlanNow(assetId: string): Promise<WebCopyPlan> {
@@ -510,11 +691,15 @@ export class AssetCoordinator {
    * Add a web-sized copy of a large library image to Assets, and with `replace` show it wherever the image is
    * used, in one change that can be undone. The original stays in Assets, so nothing is lost.
    */
-  async makeWebCopy(assetId: string, opts: { replace: boolean; opening: string }): Promise<{ ok: boolean; assetId?: string; entryId?: string; revision?: number; message?: string }> {
+  async makeWebCopy(
+    assetId: string,
+    opts: { replace: boolean; opening: string }
+  ): Promise<{ ok: boolean; assetId?: string; entryId?: string; revision?: number; message?: string }> {
     const s = this.context.session;
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (opts.opening !== this.peers.lifecycle.workspaceKey) return { ok: false, message: 'The project was closed before the copy could be made.' };
+    if (opts.opening !== this.peers.lifecycle.workspaceKey)
+      return { ok: false, message: 'The project was closed before the copy could be made.' };
     const record = s.state.assets.assets[assetId];
     if (record?.kind !== 'image') return { ok: false, message: 'That image is no longer in the library.' };
     const name = record.name.trim() || 'The image';
@@ -525,7 +710,8 @@ export class AssetCoordinator {
         try {
           const at = { revision: -1 };
           const made = await storeLibraryWebCopy(s.dir, record, buf, Object.values(s.state.assets.assets), this.assetFence(s, record, at));
-          if ('lighter' in made) return { ok: false, message: `A web-sized copy of ${name} would be less than a third lighter, so it was left as it is.` };
+          if ('lighter' in made)
+            return { ok: false, message: `A web-sized copy of ${name} would be less than a third lighter, so it was left as it is.` };
           const ops = [
             ...(made.existing ? [] : [{ type: 'asset.add' as const, asset: made.record }]),
             // The copy is the same picture: every use keeps its alt text, whatever the copy's own suggestion says.
@@ -537,7 +723,11 @@ export class AssetCoordinator {
           const fresh = () => {
             const now = s.state.assets.assets[assetId];
             const copy = s.state.assets.assets[made.record.id];
-            return now?.file === record.file && now.hash === record.hash && (!made.existing || (copy?.file === made.record.file && copy.hash === made.record.hash));
+            return (
+              now?.file === record.file &&
+              now.hash === record.hash &&
+              (!made.existing || (copy?.file === made.record.file && copy.hash === made.record.hash))
+            );
           };
           const changed = { ok: false, message: `${name} changed while its copy was being made, so nothing was changed. Try again.` };
           if (!fresh()) return changed;
@@ -551,7 +741,8 @@ export class AssetCoordinator {
           if (!r.ok) return { ok: false, message: r.error?.message ?? `The web-sized copy of ${name} could not be added.` };
           return { ok: true, assetId: made.record.id, entryId: r.entryId, revision: r.revision };
         } catch (e) {
-          if (e instanceof AssetChanged) return { ok: false, message: `${name} changed while its copy was being made. Look at it again in Assets.` };
+          if (e instanceof AssetChanged)
+            return { ok: false, message: `${name} changed while its copy was being made. Look at it again in Assets.` };
           return { ok: false, message: (e as Error).message };
         }
       })
@@ -565,21 +756,42 @@ export class AssetCoordinator {
    * was chosen, its picture and its edit: one that has changed since (relinked, edited again, undone) is left as it is,
    * so a crop is never made of a picture it was not chosen on.
    */
-  async editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
+  async editImage(
+    assetId: string,
+    opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }
+  ): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
     const s = this.context.session;
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (opts.opening !== this.peers.lifecycle.workspaceKey) return { ok: false, message: 'The project was closed before the picture could be changed.' };
+    if (opts.opening !== this.peers.lifecycle.workspaceKey)
+      return { ok: false, message: 'The project was closed before the picture could be changed.' };
     const before = s.state.assets.assets[assetId];
     if (before?.kind !== 'image') return { ok: false, message: 'That image is no longer in the library.' };
     const name = before.name.trim() || 'The image';
     // Its picture, its edit and the source the edit is made from: two sources can crop to the very same picture.
-    const asShown = (a: AssetRecord | undefined): a is AssetRecord => a?.kind === 'image' && a.hash === opts.expected.hash && sameEdit(a.edit, opts.expected.edit) && editSourceOf(a).hash === opts.expected.source;
-    const changed = { ok: false, message: `${name} changed while it was being cropped, so it was left as it is. Open Crop and rotate again.` };
+    const asShown = (a: AssetRecord | undefined): a is AssetRecord =>
+      a?.kind === 'image' &&
+      a.hash === opts.expected.hash &&
+      sameEdit(a.edit, opts.expected.edit) &&
+      editSourceOf(a).hash === opts.expected.source;
+    const changed = {
+      ok: false,
+      message: `${name} changed while it was being cropped, so it was left as it is. Open Crop and rotate again.`
+    };
     if (!asShown(before)) return changed;
     const settled = opts.edit && settleEdit(opts.edit, editSourceOf(before));
     // Already the picture asked for, its file there: no step, nothing made. One whose file has gone is made again.
-    if (sameEdit(settled, before.edit) && (!settled || (await Promise.resolve().then(() => fs.lstat(safeJoin(s.dir, before.file))).then((st) => st.isFile(), () => false)))) return { ok: true };
+    if (
+      sameEdit(settled, before.edit) &&
+      (!settled ||
+        (await Promise.resolve()
+          .then(() => fs.lstat(safeJoin(s.dir, before.file)))
+          .then(
+            (st) => st.isFile(),
+            () => false
+          )))
+    )
+      return { ok: true };
     // The picture is written before the record names it, so the session holds off sweeping assets meanwhile, and waits
     // for imports in progress.
     return this.serialImport(() =>
@@ -597,7 +809,11 @@ export class AssetCoordinator {
           // Copies that could not be made of these bytes before (their file went missing) are made of the file written now.
           this.copiesFailed.delete(`${assetId}:${stored.hash}`);
           const label = settled ? `Crop and rotate ${name}` : `Show ${name} as it was`;
-          const apply = (expectedRevision: number) => s.apply({ operations: [{ type: 'asset.edit', assetId, edit: settled, ...stored }], expectedRevision }, { label, source: 'user' });
+          const apply = (expectedRevision: number) =>
+            s.apply(
+              { operations: [{ type: 'asset.edit', assetId, edit: settled, ...stored }], expectedRevision },
+              { label, source: 'user' }
+            );
           // Only on top of the project as it was when the picture was written (or now, when going back wrote nothing); an
           // unrelated change meanwhile is no reason to fail, as long as the image is as it was shown.
           let r = await apply(at.revision >= 0 ? at.revision : s.revision);
@@ -618,7 +834,11 @@ export class AssetCoordinator {
    * Put back the original of a cropped or turned image (#1932) that has left the project folder, from the file the
    * author locates: only its very bytes are taken, and the project itself does not change. `path` skips the dialog.
    */
-  async locateEditSource(assetId: string, expected: { file: string; hash: string }, path?: string): Promise<{ ok: boolean; message?: string }> {
+  async locateEditSource(
+    assetId: string,
+    expected: { file: string; hash: string },
+    path?: string
+  ): Promise<{ ok: boolean; message?: string }> {
     const s = this.context.session;
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
@@ -630,11 +850,19 @@ export class AssetCoordinator {
       const source = s.state.assets.assets[assetId]?.edit?.source;
       return !!source && source.file === expected.file && source.hash === expected.hash;
     };
-    const changed = { ok: false, message: `${before.name.trim() || 'The image'} changed while the file was being chosen. Look at it again in Assets.` };
+    const changed = {
+      ok: false,
+      message: `${before.name.trim() || 'The image'} changed while the file was being chosen. Look at it again in Assets.`
+    };
     if (!same()) return changed;
     let file = path;
     if (!file) {
-      const r = await dialog.showOpenDialog(this.context.getWindow()!, { title: `Locate the original of ${name}`, buttonLabel: 'Use this file', properties: ['openFile'], filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }] });
+      const r = await dialog.showOpenDialog(this.context.getWindow()!, {
+        title: `Locate the original of ${name}`,
+        buttonLabel: 'Use this file',
+        properties: ['openFile'],
+        filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }]
+      });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
       file = r.filePaths[0];
     }
@@ -644,10 +872,20 @@ export class AssetCoordinator {
       s.withImport(async () => {
         if (!same()) return changed;
         try {
-          const written = await restoreEditSource(s.dir, s.state.assets.assets[assetId], file, this.writeFence(s, () => {
-            if (!same()) throw new AssetChanged();
-          }));
-          return { ok: true, message: written ? `The original of ${name} is back in the project folder.` : `The original of ${name} is already in the project folder.` };
+          const written = await restoreEditSource(
+            s.dir,
+            s.state.assets.assets[assetId],
+            file,
+            this.writeFence(s, () => {
+              if (!same()) throw new AssetChanged();
+            })
+          );
+          return {
+            ok: true,
+            message: written
+              ? `The original of ${name} is back in the project folder.`
+              : `The original of ${name} is already in the project folder.`
+          };
         } catch (e) {
           if (e instanceof AssetChanged) return changed;
           return { ok: false, message: (e as Error).message };
@@ -662,7 +900,10 @@ export class AssetCoordinator {
    * image's file (one step that can be undone), so every use, with its alt text, shows it. A font takes only its very
    * file, put back the same way (#1425). `path` skips the dialog.
    */
-  async locateAsset(assetId: string, path?: string): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[]; hash?: string }> {
+  async locateAsset(
+    assetId: string,
+    path?: string
+  ): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[]; hash?: string }> {
     const s = this.context.session;
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
@@ -681,68 +922,112 @@ export class AssetCoordinator {
         buttonLabel: 'Use this file',
         properties: ['openFile'],
         filters: [
-          what === 'video' ? { name: 'Videos', extensions: VIDEO_EXTENSIONS } : audio ? { name: 'Audio', extensions: AUDIO_EXTENSIONS } : document ? { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } : font ? { name: 'Fonts', extensions: FONT_EXTENSIONS } : { name: 'Images', extensions: IMAGE_EXTENSIONS }
+          what === 'video'
+            ? { name: 'Videos', extensions: VIDEO_EXTENSIONS }
+            : audio
+              ? { name: 'Audio', extensions: AUDIO_EXTENSIONS }
+              : document
+                ? { name: 'Documents', extensions: DOCUMENT_EXTENSIONS }
+                : font
+                  ? { name: 'Fonts', extensions: FONT_EXTENSIONS }
+                  : { name: 'Images', extensions: IMAGE_EXTENSIONS }
         ]
       });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
       file = r.filePaths[0];
     }
-    const closed = { ok: false, message: `The project was closed, or another app took it over, before the ${what} could be ${document ? 'given its file' : 'located'}.` };
+    const closed = {
+      ok: false,
+      message: `The project was closed, or another app took it over, before the ${what} could be ${document ? 'given its file' : 'located'}.`
+    };
     if (this.context.session !== s) return closed;
     // A new file is written before the record names it, so the session holds off sweeping assets meanwhile. It waits
     // for imports in progress too, so a batch's duplicate check never meets a record whose file changed under it.
-    return this.serialImport(() => s.withImport(async () => {
-      // The dialog gave the library time to change: a file chosen for what the image was then is not used for what it is now.
-      const record = s.state.assets.assets[assetId];
-      if (record?.kind !== before.kind) return gone;
-      const name = record.name.trim() || `The ${what}`;
-      if (record.file !== before.file || record.hash !== before.hash) return { ok: false, message: `${name} changed while the file was being chosen. Look at it again in Assets.` };
-      try {
-        const at = { revision: -1 };
-        const found = await locateAssetFile(s.dir, record, file, this.assetFence(s, record, at), Object.values(s.state.assets.assets));
-        if (found.same) {
-          await this.peers.external.checkAssetFiles(s);
-          // An image waiting for copies its missing file kept from being made has them made now.
-          if (this.copiesFailed.delete(`${record.id}:${record.hash}`)) this.copyPending(s);
-          if (document || font) return { ok: true, message: found.written.length ? `${name} is back in the project folder.` : `${name} already has that file.` };
-          if (found.failed.length) return { ok: false, message: `${name} is back, but ${missingParts({ original: false, variants: found.failed })} could not be made again. Make the copies again in Assets.` };
-          return { ok: true, message: `${name} is back in the project folder.` };
-        }
-        // Only on top of the project as it was when the files were written: a relink that landed meanwhile wins.
-        const relink = (expectedRevision: number) => s.apply({ operations: [{ type: 'asset.relink', assetId, ...found.stored }], expectedRevision }, { label: document ? `Replace the file of ${name}` : `Relink ${name}`, source: 'user' });
-        let r = await relink(at.revision);
-        // An unrelated change that landed meanwhile is no reason to fail, as long as the image itself is as it was.
-        const still = s.state.assets.assets[assetId];
-        if (r.error?.code === 'STALE_REVISION' && still?.file === record.file && still.hash === record.hash) r = await relink(s.revision);
-        if (r.error?.code === 'STALE_REVISION') return { ok: false, message: `The project changed while ${basename(file)} was being stored, so ${name} was left as it is. Locate the file again.` };
-        if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be given the new file.` };
-        // What the record is called now: a name that came from the old file follows the new one (#2261).
-        const named = s.state.assets.assets[assetId]?.name.trim() || name;
-        if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${named} is used.` };
-        if (audio) return { ok: true, message: `Every player of ${named} now plays ${basename(file)}.` };
-        if (document) return { ok: true, message: `Every link to ${named} now downloads ${basename(file)}.` };
-        // Every use now shows the new picture with the alt text it had: those are listed for the author to check.
-        const altReview = (r.results?.[0]?.altReview ?? []) as AltReview[];
-        // Kept with the workspace as soon as the picture is, so a project closed before the editor hears of it still
-        // offers the check when it reopens (#1864); the editor's own save of it follows (renderer store keepAltReview).
-        if (altReview.length && r.entryId && this.context.session === s) {
-          const check: SavedAltReview = { entryId: r.entryId, assetId, withId: assetId, review: altReview, picture: found.stored.hash };
-          this.peers.lifecycle.locatedChecks.set(check.entryId, check);
-          // Those the editor hasn't named yet, this one among them, are added back by saveLocalState.
-          const was = Array.isArray(this.peers.lifecycle.localState.altReviews) ? this.peers.lifecycle.localState.altReviews.filter((x) => !this.peers.lifecycle.locatedChecks.has(x?.entryId)) : [];
-          if (this.peers.lifecycle.workspaceKey) this.peers.lifecycle.saveLocalState({ altReviews: was }, this.peers.lifecycle.workspaceKey);
-          // Closing has begun but not yet written the workspace: it writes this with it.
-          else if (!s.readOnly) {
-            this.peers.lifecycle.localState = { ...this.peers.lifecycle.localState, altReviews: [...was, ...this.peers.lifecycle.locatedChecks.values()] };
-            this.peers.lifecycle.localDirty = true;
+    return this.serialImport(() =>
+      s.withImport(async () => {
+        // The dialog gave the library time to change: a file chosen for what the image was then is not used for what it is now.
+        const record = s.state.assets.assets[assetId];
+        if (record?.kind !== before.kind) return gone;
+        const name = record.name.trim() || `The ${what}`;
+        if (record.file !== before.file || record.hash !== before.hash)
+          return { ok: false, message: `${name} changed while the file was being chosen. Look at it again in Assets.` };
+        try {
+          const at = { revision: -1 };
+          const found = await locateAssetFile(s.dir, record, file, this.assetFence(s, record, at), Object.values(s.state.assets.assets));
+          if (found.same) {
+            await this.peers.external.checkAssetFiles(s);
+            // An image waiting for copies its missing file kept from being made has them made now.
+            if (this.copiesFailed.delete(`${record.id}:${record.hash}`)) this.copyPending(s);
+            if (document || font)
+              return {
+                ok: true,
+                message: found.written.length ? `${name} is back in the project folder.` : `${name} already has that file.`
+              };
+            if (found.failed.length)
+              return {
+                ok: false,
+                message: `${name} is back, but ${missingParts({ original: false, variants: found.failed })} could not be made again. Make the copies again in Assets.`
+              };
+            return { ok: true, message: `${name} is back in the project folder.` };
           }
+          // Only on top of the project as it was when the files were written: a relink that landed meanwhile wins.
+          const relink = (expectedRevision: number) =>
+            s.apply(
+              { operations: [{ type: 'asset.relink', assetId, ...found.stored }], expectedRevision },
+              { label: document ? `Replace the file of ${name}` : `Relink ${name}`, source: 'user' }
+            );
+          let r = await relink(at.revision);
+          // An unrelated change that landed meanwhile is no reason to fail, as long as the image itself is as it was.
+          const still = s.state.assets.assets[assetId];
+          if (r.error?.code === 'STALE_REVISION' && still?.file === record.file && still.hash === record.hash) r = await relink(s.revision);
+          if (r.error?.code === 'STALE_REVISION')
+            return {
+              ok: false,
+              message: `The project changed while ${basename(file)} was being stored, so ${name} was left as it is. Locate the file again.`
+            };
+          if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be given the new file.` };
+          // What the record is called now: a name that came from the old file follows the new one (#2261).
+          const named = s.state.assets.assets[assetId]?.name.trim() || name;
+          if (what === 'video') return { ok: true, message: `${basename(file)} now plays wherever ${named} is used.` };
+          if (audio) return { ok: true, message: `Every player of ${named} now plays ${basename(file)}.` };
+          if (document) return { ok: true, message: `Every link to ${named} now downloads ${basename(file)}.` };
+          // Every use now shows the new picture with the alt text it had: those are listed for the author to check.
+          const altReview = (r.results?.[0]?.altReview ?? []) as AltReview[];
+          // Kept with the workspace as soon as the picture is, so a project closed before the editor hears of it still
+          // offers the check when it reopens (#1864); the editor's own save of it follows (renderer store keepAltReview).
+          if (altReview.length && r.entryId && this.context.session === s) {
+            const check: SavedAltReview = { entryId: r.entryId, assetId, withId: assetId, review: altReview, picture: found.stored.hash };
+            this.peers.lifecycle.locatedChecks.set(check.entryId, check);
+            // Those the editor hasn't named yet, this one among them, are added back by saveLocalState.
+            const was = Array.isArray(this.peers.lifecycle.localState.altReviews)
+              ? this.peers.lifecycle.localState.altReviews.filter((x) => !this.peers.lifecycle.locatedChecks.has(x?.entryId))
+              : [];
+            if (this.peers.lifecycle.workspaceKey)
+              this.peers.lifecycle.saveLocalState({ altReviews: was }, this.peers.lifecycle.workspaceKey);
+            // Closing has begun but not yet written the workspace: it writes this with it.
+            else if (!s.readOnly) {
+              this.peers.lifecycle.localState = {
+                ...this.peers.lifecycle.localState,
+                altReviews: [...was, ...this.peers.lifecycle.locatedChecks.values()]
+              };
+              this.peers.lifecycle.localDirty = true;
+            }
+          }
+          return {
+            ok: true,
+            message: `${basename(file)} now shows wherever ${named} is used.`,
+            entryId: r.entryId,
+            revision: r.revision,
+            altReview,
+            hash: found.stored.hash
+          };
+        } catch (e) {
+          if (e instanceof AssetChanged)
+            return { ok: false, message: `${name} changed while the file was being chosen. Look at it again in Assets.` };
+          return { ok: false, message: (e as Error).message };
         }
-        return { ok: true, message: `${basename(file)} now shows wherever ${named} is used.`, entryId: r.entryId, revision: r.revision, altReview, hash: found.stored.hash };
-      } catch (e) {
-        if (e instanceof AssetChanged) return { ok: false, message: `${name} changed while the file was being chosen. Look at it again in Assets.` };
-        return { ok: false, message: (e as Error).message };
-      }
-    }));
+      })
+    );
   }
 
   /**
@@ -752,7 +1037,8 @@ export class AssetCoordinator {
   private restoreFence(s: ProjectSession, record: AssetRecord) {
     return this.writeFence(s, () => {
       const now = s.state.assets.assets[record.id];
-      if (now?.file !== record.file || now.hash !== record.hash) throw new Error(`${record.name.trim() || 'The font'} changed while its file was being put back. Look at it again in Assets.`);
+      if (now?.file !== record.file || now.hash !== record.hash)
+        throw new Error(`${record.name.trim() || 'The font'} changed while its file was being put back. Look at it again in Assets.`);
     });
   }
 
@@ -799,10 +1085,20 @@ export class AssetCoordinator {
     try {
       const r = await restoreAssetFiles(s.dir, record, undefined, this.assetFence(s, record));
       await this.peers.external.checkAssetFiles(s);
-      if (r.failed.length) return { ok: false, message: `${name} still needs ${missingParts({ original: false, variants: r.failed })}, which could not be made again. Import the picture again, or choose another image.` };
-      return { ok: true, message: r.written.length ? `Made ${missingParts({ original: false, variants: r.written })} of ${name} again.` : `${name} has all its copies.` };
+      if (r.failed.length)
+        return {
+          ok: false,
+          message: `${name} still needs ${missingParts({ original: false, variants: r.failed })}, which could not be made again. Import the picture again, or choose another image.`
+        };
+      return {
+        ok: true,
+        message: r.written.length
+          ? `Made ${missingParts({ original: false, variants: r.written })} of ${name} again.`
+          : `${name} has all its copies.`
+      };
     } catch (e) {
-      if (e instanceof AssetChanged) return { ok: false, message: `${name} changed while its copies were being made. Look at it again in Assets.` };
+      if (e instanceof AssetChanged)
+        return { ok: false, message: `${name} changed while its copies were being made. Look at it again in Assets.` };
       return { ok: false, message: (e as Error).message };
     }
   }

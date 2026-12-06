@@ -18,11 +18,14 @@ const pageId = (await snapshot()).site.homePageId;
 const owner = { kind: 'page', id: pageId };
 const home = async () => (await snapshot()).pages[pageId];
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const panel = win.locator('.side-panel-view:not([hidden])');
 const tree = win.locator('.layers-tree');
 const marker = (slot) => frame.locator(`[data-so-slot-empty="${slot}"]`);
@@ -70,9 +73,15 @@ await win.screenshot({ path: join(SHOTS, 'split-empty.png') });
 step('on the Dark tone the empty targets keep a light ground and dark lettering of their own');
 await apply([{ type: 'instance.setVariant', owner, nodeId: split, axis: 'tone', variant: 'inverse' }], 'Dark');
 await eventually(async () => {
-  assert.equal(await marker('primary').evaluate((el) => getComputedStyle(el.closest('section')).backgroundColor !== 'rgb(248, 250, 252)'), true);
+  assert.equal(
+    await marker('primary').evaluate((el) => getComputedStyle(el.closest('section')).backgroundColor !== 'rgb(248, 250, 252)'),
+    true
+  );
   for (const slot of ['primary', 'secondary'])
-    assert.deepEqual(await marker(slot).evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]), ['rgb(248, 250, 252)', 'rgb(71, 85, 105)']);
+    assert.deepEqual(await marker(slot).evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]), [
+      'rgb(248, 250, 252)',
+      'rgb(71, 85, 105)'
+    ]);
 });
 await win.screenshot({ path: join(SHOTS, 'split-empty-dark.png') });
 await apply([{ type: 'instance.setVariant', owner, nodeId: split, axis: 'tone', variant: 'default' }], 'Default tone');
@@ -86,7 +95,9 @@ if ((await row.getAttribute('aria-expanded')) === 'false') await row.locator('.t
 const slotRow = (slot) => tree.locator(`[data-placement="${split}"][data-slot="${slot}"]`);
 await eventually(async () =>
   assert.deepEqual(
-    await tree.locator(`[data-placement="${split}"][data-slot]`).evaluateAll((rows) => rows.map((r) => [r.dataset.slot, r.getAttribute('aria-label')])),
+    await tree
+      .locator(`[data-placement="${split}"][data-slot]`)
+      .evaluateAll((rows) => rows.map((r) => [r.dataset.slot, r.getAttribute('aria-label')])),
     [
       ['primary', 'Primary, slot of Split layout, empty'],
       ['secondary', 'Secondary, slot of Split layout, empty']
@@ -107,7 +118,9 @@ await showPanel('Insert');
   const k = f.width / (await frame.locator('html').evaluate(() => window.innerWidth));
   const m = await box(marker('secondary'));
   await win.mouse.move(f.x + (m.x + m.width / 2) * k, f.y + (m.y + 30) * k, { steps: 12 });
-  await eventually(async () => assert.match(await win.locator('[data-testid="insert-drop-label"]').innerText(), /Paragraph inside Secondary in Split layout/));
+  await eventually(async () =>
+    assert.match(await win.locator('[data-testid="insert-drop-label"]').innerText(), /Paragraph inside Secondary in Split layout/)
+  );
   await win.mouse.up();
 }
 await eventually(async () => assert.deepEqual(await kinds('secondary'), ['p']));
@@ -184,14 +197,30 @@ await win.screenshot({ path: join(SHOTS, 'split-filled-phone.png') });
 step('a pinned Secondary stays in view while a taller Primary scrolls past');
 await viewport('Desktop');
 await apply(
-  Array.from({ length: 30 }, (_, i) => ({ type: 'node.insert', owner, parentId: split, slot: 'primary', primitive: 'paragraph', text: `Entry ${i + 1}. A longer note about the season in the garden.` })),
+  Array.from({ length: 30 }, (_, i) => ({
+    type: 'node.insert',
+    owner,
+    parentId: split,
+    slot: 'primary',
+    primitive: 'paragraph',
+    text: `Entry ${i + 1}. A longer note about the season in the garden.`
+  })),
   'Fill Primary'
 );
 await openInspector(win);
 await showPanel('Layers');
 await tree.locator(`[data-node="${split}"]`).click();
 await win.locator('#dock-panel-inspect').getByLabel('Secondary column', { exact: true }).selectOption({ label: 'Stays in view (sticky)' });
-await eventually(async () => assert.equal(await column('secondary').first().evaluate((el) => getComputedStyle(el).position), 'sticky'), 20000);
+await eventually(
+  async () =>
+    assert.equal(
+      await column('secondary')
+        .first()
+        .evaluate((el) => getComputedStyle(el).position),
+      'sticky'
+    ),
+  20000
+);
 await eventually(async () => {
   const pinned = await column('secondary')
     .first()
@@ -200,7 +229,11 @@ await eventually(async () => {
       const start = el.parentElement.getBoundingClientRect().top + window.scrollY;
       window.scrollTo({ top: start + 300, behavior: 'instant' });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      return { top: el.getBoundingClientRect().top, offset: parseFloat(getComputedStyle(el).top), columns: el.parentElement.getBoundingClientRect().top };
+      return {
+        top: el.getBoundingClientRect().top,
+        offset: parseFloat(getComputedStyle(el).top),
+        columns: el.parentElement.getBoundingClientRect().top
+      };
     });
   assert.ok(pinned.columns < 0, `the page scrolled past the columns’ top: ${pinned.columns}`);
   assert.ok(Math.abs(pinned.top - pinned.offset) < 2, `held at ${pinned.offset}px, not scrolled away: ${pinned.top}`);
@@ -210,12 +243,21 @@ step('the exported source is plain Svelte and CSS, with both columns’ content 
 const exportsDir = join(WORK, 'exports');
 mkdirSync(exportsDir, { recursive: true });
 await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
-const exported = await withTimeout(win.evaluate(() => window.builder.project.exportSource()), 120000, 'Source export');
+const exported = await withTimeout(
+  win.evaluate(() => window.builder.project.exportSource()),
+  120000,
+  'Source export'
+);
 assert.equal(exported.ok, true, `source export succeeds: ${exported.message}`);
-const files = (dir) => readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]));
+const files = (dir) =>
+  readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]));
 const sources = files(join(exported.path, 'src')).filter((f) => /\.(svelte|js|ts|css|html)$/.test(f));
-for (const f of sources) assert.doesNotMatch(readFileSync(f, 'utf8'), /data-so-(slot|editor|node|ctx)|so-slot-empty|bridge\.client|\.siteorigin\/|so_editing/, f);
-const component = readFileSync(sources.find((f) => f.endsWith('-layout-split.svelte')), 'utf8');
+for (const f of sources)
+  assert.doesNotMatch(readFileSync(f, 'utf8'), /data-so-(slot|editor|node|ctx)|so-slot-empty|bridge\.client|\.siteorigin\/|so_editing/, f);
+const component = readFileSync(
+  sources.find((f) => f.endsWith('-layout-split.svelte')),
+  'utf8'
+);
 assert.match(component, /<section[\s\S]*split__primary[\s\S]*slot_primary\?\.\(\)[\s\S]*split__secondary[\s\S]*slot_secondary\?\.\(\)/);
 const route = readFileSync(join(exported.path, 'src', 'routes', '+page.svelte'), 'utf8');
 const snippet = (slot) => route.match(new RegExp(`\\{#snippet slot_${slot}\\(\\)\\}([\\s\\S]*?)\\{/snippet\\}`))?.[1] ?? '';

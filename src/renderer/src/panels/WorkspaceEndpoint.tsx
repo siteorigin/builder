@@ -28,7 +28,21 @@ const TABS: Array<{ value: EndpointTab; label: string }> = [
  * handlers it exports.
  */
 /** `aside`: said at the end of the tabs' row (which version of the file the tools run). */
-export function WorkspaceEndpointTools({ opening, file, text, tab, onTab, aside }: { opening: string; file: string; text: string | null; tab: EndpointTab; onTab: (tab: EndpointTab) => void; aside?: ReactNode }) {
+export function WorkspaceEndpointTools({
+  opening,
+  file,
+  text,
+  tab,
+  onTab,
+  aside
+}: {
+  opening: string;
+  file: string;
+  text: string | null;
+  tab: EndpointTab;
+  onTab: (tab: EndpointTab) => void;
+  aside?: ReactNode;
+}) {
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const previewReady = useStore((s) => s.runtime.state === 'ready');
   const methods = useMemo(() => (text === null ? NO_METHODS : endpointMethods(text)), [text]);
@@ -42,7 +56,8 @@ export function WorkspaceEndpointTools({ opening, file, text, tab, onTab, aside 
   const bar = useRef<HTMLDivElement>(null);
   const move = (e: KeyboardEvent) => {
     const i = TABS.findIndex((t) => t.value === tab);
-    const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : null;
+    const n =
+      e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : null;
     if (n === null) return;
     e.preventDefault();
     const next = TABS[(n + TABS.length) % TABS.length].value;
@@ -54,7 +69,17 @@ export function WorkspaceEndpointTools({ opening, file, text, tab, onTab, aside 
       <div className="cw-side-head">
         <div ref={bar} className="tabs cw-side-tabs" role="tablist" aria-label="Endpoint tools" onKeyDown={move}>
           {TABS.map((t) => (
-            <button key={t.value} id={`${idBase}-tab-${t.value}`} type="button" role="tab" className="tab" aria-selected={tab === t.value} aria-controls={`${idBase}-panel-${t.value}`} tabIndex={tab === t.value ? 0 : -1} onClick={() => choose(t.value)}>
+            <button
+              key={t.value}
+              id={`${idBase}-tab-${t.value}`}
+              type="button"
+              role="tab"
+              className="tab"
+              aria-selected={tab === t.value}
+              aria-controls={`${idBase}-panel-${t.value}`}
+              tabIndex={tab === t.value ? 0 : -1}
+              onClick={() => choose(t.value)}
+            >
               {t.label}
             </button>
           ))}
@@ -62,10 +87,29 @@ export function WorkspaceEndpointTools({ opening, file, text, tab, onTab, aside 
         {aside}
       </div>
       {/* Both kept while hidden, so what is typed and the last answer are still there on coming back to them. */}
-      <div role="tabpanel" id={`${idBase}-panel-request`} aria-labelledby={`${idBase}-tab-request`} className="cw-side-panel" hidden={tab !== 'request'}>
-        <EndpointTester key={opening} opening={opening} route={endpointRoute(file)} target={file} methods={methods} previewReady={previewReady} />
+      <div
+        role="tabpanel"
+        id={`${idBase}-panel-request`}
+        aria-labelledby={`${idBase}-tab-request`}
+        className="cw-side-panel"
+        hidden={tab !== 'request'}
+      >
+        <EndpointTester
+          key={opening}
+          opening={opening}
+          route={endpointRoute(file)}
+          target={file}
+          methods={methods}
+          previewReady={previewReady}
+        />
       </div>
-      <div role="tabpanel" id={`${idBase}-panel-variables`} aria-labelledby={`${idBase}-tab-variables`} className="cw-side-panel" hidden={tab !== 'variables'}>
+      <div
+        role="tabpanel"
+        id={`${idBase}-panel-variables`}
+        aria-labelledby={`${idBase}-tab-variables`}
+        className="cw-side-panel"
+        hidden={tab !== 'variables'}
+      >
         <EndpointVariables key={opening} opening={opening} readOnly={readOnly} publishLink={false} readAgain={varsShown} />
       </div>
     </>

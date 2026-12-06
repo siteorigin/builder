@@ -1,4 +1,13 @@
-import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles, StyleProps } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  ResponsiveStyles,
+  StyleProps
+} from '@shared/types';
 import { isBinding, isBindingRef } from '@shared/types';
 import { cascadeStyles, parseCustomCss, parseGridTemplate, styleToCss, type StyleLayer } from '@shared/styles';
 import { axesOf, designLayers, selectedVariants } from '@shared/variants';
@@ -126,7 +135,8 @@ function sticksVertically(props: StyleProps): boolean {
 }
 
 /** Custom CSS that may make a box what an absolutely positioned element inside it is placed in. */
-const CONTAINING_CSS = /^(position|transform|translate|rotate|scale|filter|backdrop-filter|-webkit-backdrop-filter|perspective|contain|container(-type)?|will-change|content-visibility)$/;
+const CONTAINING_CSS =
+  /^(position|transform|translate|rotate|scale|filter|backdrop-filter|-webkit-backdrop-filter|perspective|contain|container(-type)?|will-change|content-visibility)$/;
 
 /** Whether a box is (or may be) what absolutely positioned elements inside it are placed in, at a size. */
 function contains(b: KnownBox, size: Size): boolean {
@@ -197,7 +207,8 @@ interface Finding {
 }
 
 /** The node a declared part names: only a declared part's changes reach the markup (see the generator's classExpr). */
-const partNode = (def: ComponentDefinition, partId: string) => (def.parts && Object.hasOwn(def.parts, partId) ? def.parts[partId]?.nodeId : undefined);
+const partNode = (def: ComponentDefinition, partId: string) =>
+  def.parts && Object.hasOwn(def.parts, partId) ? def.parts[partId]?.nodeId : undefined;
 
 /** Whether a source of styles shows something again at some size, which the stylesheet writes a display of its own for. */
 const showsAgain = (rs: ResponsiveStyles | undefined) => RESTING.some((scope) => rs?.[scope]?.hidden === false);
@@ -208,7 +219,8 @@ const showsAgain = (rs: ResponsiveStyles | undefined) => RESTING.some((scope) =>
  * part it is. Null when they do not say what shows: an option chosen through a property, or styles for single items.
  */
 function placementLayers(def: ComponentDefinition, inst: InstanceNode, nodeId: string): StyleLayer[] | null {
-  for (const [axis, a] of axesOf(def)) if (isBindingRef(inst.variants?.[axis]) && Object.values(a.options ?? {}).some((o) => o?.styles?.[nodeId])) return null;
+  for (const [axis, a] of axesOf(def))
+    if (isBindingRef(inst.variants?.[axis]) && Object.values(a.options ?? {}).some((o) => o?.styles?.[nodeId])) return null;
   if (Object.keys(inst.itemOverrides ?? {}).some((pid) => partNode(def, pid) === nodeId)) return null;
   const layers = designLayers(def, nodeId, inst.variants);
   const designed = layers.map((l) => l.styles);
@@ -221,14 +233,19 @@ function placementLayers(def: ComponentDefinition, inst: InstanceNode, nodeId: s
 function designClasses(def: ComponentDefinition, n: GraphNode, chosen: InstanceNode['variants']): string[] {
   const selected = selectedVariants(def, chosen);
   const axes = n.id === def.tree?.rootIds[0] ? axesOf(def).map(([axis]) => axis) : nodeAxes(def, n.id);
-  return [nodeClass(def, n.id), ...detachedClasses(n), ...axes.flatMap((axis) => (typeof selected[axis] === 'string' ? [variantClass(def, axis, selected[axis] as string)] : []))];
+  return [
+    nodeClass(def, n.id),
+    ...detachedClasses(n),
+    ...axes.flatMap((axis) => (typeof selected[axis] === 'string' ? [variantClass(def, axis, selected[axis] as string)] : []))
+  ];
 }
 
 /** Elements the runtime renders inside a helper's own markup (a carousel's frame, a dialog), or may wrap (an action). */
 const helped = (n: GraphNode) => n.kind === 'element' && (isCarouselTrack(n) || n.overlay !== undefined);
 const acting = (n: GraphNode) => n.kind === 'element' && n.action !== undefined && n.action !== null;
 /** Whether a node renders only under a condition, or once per item of a list (none for an empty one). */
-const conditional = (n: GraphNode) => n.kind === 'repeat' || (n as { when?: unknown }).when !== undefined || (n as { unless?: unknown }).unless !== undefined;
+const conditional = (n: GraphNode) =>
+  n.kind === 'repeat' || (n as { when?: unknown }).when !== undefined || (n as { unless?: unknown }).unless !== undefined;
 
 /** Each node's parent in a design. */
 function parentsOf(tree: NodeTree): Map<string, string> {
@@ -274,12 +291,20 @@ export function layoutGuardrailDiagnostics(state: ProjectState, themeCss?: strin
         return [];
       }
     };
-    for (const d of keep && themeCss === undefined ? keep.tree({ owner, tree, label }, 'guardrails', guardrails) : guardrails()) out.push(d);
+    for (const d of keep && themeCss === undefined ? keep.tree({ owner, tree, label }, 'guardrails', guardrails) : guardrails())
+      out.push(d);
   }
   return out;
 }
 
-function treeGuardrails(state: ProjectState, owner: OwnerRef, tree: NodeTree, label: string, def: ComponentDefinition | undefined, { theme, parents, slotPaths }: Shared): Diagnostic[] {
+function treeGuardrails(
+  state: ProjectState,
+  owner: OwnerRef,
+  tree: NodeTree,
+  label: string,
+  def: ComponentDefinition | undefined,
+  { theme, parents, slotPaths }: Shared
+): Diagnostic[] {
   const found = new Map<string, Finding>();
   const record = (key: string, size: Size, make: () => Omit<Finding, 'sizes'>) => {
     const f = found.get(key) ?? found.set(key, { ...make(), sizes: [] }).get(key)!;
@@ -296,7 +321,8 @@ function treeGuardrails(state: ProjectState, owner: OwnerRef, tree: NodeTree, la
   const boxOf = (layers: StyleLayer[] | null, n: GraphNode, key: string, name: string, classes: string[]): Box | null => {
     const tag = (n as { tag?: unknown }).tag;
     // A card renders as a link while its destination resolves; a tag a property chooses may be any.
-    const renders = typeof tag === 'string' && !isBinding(tag) ? [tag, ...((n as { link?: unknown }).link !== undefined ? ['a'] : [])] : undefined;
+    const renders =
+      typeof tag === 'string' && !isBinding(tag) ? [tag, ...((n as { link?: unknown }).link !== undefined ? ['a'] : [])] : undefined;
     if (!layers || theme.reaches(classes, renders)) return null;
     const custom = new Set<string>();
     for (const layer of layers)
@@ -307,7 +333,8 @@ function treeGuardrails(state: ProjectState, owner: OwnerRef, tree: NodeTree, la
     if (custom.has('display')) return null;
     const won = cascadeStyles(layers);
     const at = { phone: won.phone ?? {}, tablet: won.tablet ?? {}, desktop: won.desktop ?? {} };
-    if (layers.length > 1 && layers.some((l) => showsAgain(l.styles))) return { kind: 'unknown', hidden: new Set(SIZES.filter((s) => at[s].hidden === true)) };
+    if (layers.length > 1 && layers.some((l) => showsAgain(l.styles)))
+      return { kind: 'unknown', hidden: new Set(SIZES.filter((s) => at[s].hidden === true)) };
     const inline = typeof tag !== 'string' || isBinding(tag) ? 'maybe' : INLINE_TAGS.has(tag);
     return { kind: 'box', key, name, at, custom, inline, tag: typeof tag === 'string' ? tag : undefined };
   };
@@ -348,7 +375,14 @@ function treeGuardrails(state: ProjectState, owner: OwnerRef, tree: NodeTree, la
       // disclosure lays out its content in a box of its own.
       const span = spanOf(b.at[size]);
       const start = startOf(b.at[size]);
-      if ((span === undefined && start === undefined) || position === 'absolute' || parent?.kind !== 'box' || parent.tag === undefined || parent.tag === 'details') continue;
+      if (
+        (span === undefined && start === undefined) ||
+        position === 'absolute' ||
+        parent?.kind !== 'box' ||
+        parent.tag === undefined ||
+        parent.tag === 'details'
+      )
+        continue;
       if (customSets(b, /^(position|grid)/) || customSets(parent, /^grid/)) continue;
       const columns = explicitColumns(parent.at[size]);
       // The last column it covers; with no start of its own, the earliest it could be.
@@ -373,7 +407,10 @@ function treeGuardrails(state: ProjectState, owner: OwnerRef, tree: NodeTree, la
     const root = n.id === d.tree?.rootIds[0];
     const part = Object.values(d.parts ?? {}).find((p) => p?.nodeId === n.id && !root);
     const name = root ? quoted(inst) : `“${part?.label || displayName(state, n, d)}” in ${quoted(inst)}`;
-    return boxOf(placementLayers(d, inst, n.id), n, `${inst.id}/${n.id}`, name, [...designClasses(d, n, inst.variants), ...(root ? detachedClasses(inst) : [])]);
+    return boxOf(placementLayers(d, inst, n.id), n, `${inst.id}/${n.id}`, name, [
+      ...designClasses(d, n, inst.variants),
+      ...(root ? detachedClasses(inst) : [])
+    ]);
   };
 
   /**
@@ -394,7 +431,9 @@ function treeGuardrails(state: ProjectState, owner: OwnerRef, tree: NodeTree, la
         }
         return null;
       };
-      const paths = Object.values(t.nodes).flatMap((n) => (n.kind === 'slot' && n.slot === slot ? [reachable(n.id)] : [])).filter((p): p is string[] => p !== null);
+      const paths = Object.values(t.nodes)
+        .flatMap((n) => (n.kind === 'slot' && n.slot === slot ? [reachable(n.id)] : []))
+        .filter((p): p is string[] => p !== null);
       // Content rendered in two places, or nowhere, sits in no one place to read.
       slotPaths.set(cached, paths.length === 1 ? paths[0] : null);
     }
@@ -424,7 +463,13 @@ function treeGuardrails(state: ProjectState, owner: OwnerRef, tree: NodeTree, la
       const children = n.kind === 'element' ? n.children : [];
       // In a design, what shows is its default look: the options chosen when a placement chooses none.
       const layers = def ? designLayers(def, n.id, undefined) : [{ styles: n.styles, strength: 1 }];
-      const box = boxOf(layers, n, n.id, quoted(n, def), def ? designClasses(def, n, undefined) : [pageNodeClass(n.id), ...detachedClasses(n)]);
+      const box = boxOf(
+        layers,
+        n,
+        n.id,
+        quoted(n, def),
+        def ? designClasses(def, n, undefined) : [pageNodeClass(n.id), ...detachedClasses(n)]
+      );
       if (!box) return;
       // Inside a carousel's frame or a dialog, the boxes around are the runtime helper's.
       if (helped(n)) return children.forEach((c) => visit(c, [...chain, asHelper(box)]));
@@ -453,6 +498,7 @@ function treeGuardrails(state: ProjectState, owner: OwnerRef, tree: NodeTree, la
   tree.rootIds.forEach((id) => visit(id, [start]));
 
   const out: Diagnostic[] = [];
-  for (const f of found.values()) out.push({ severity: 'warning', code: f.code, message: f.message(onSizes(f.sizes)), owner, nodeId: f.nodeId, site: f.site });
+  for (const f of found.values())
+    out.push({ severity: 'warning', code: f.code, message: f.message(onSizes(f.sizes)), owner, nodeId: f.nodeId, site: f.site });
   return out;
 }

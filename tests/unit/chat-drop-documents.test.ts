@@ -5,7 +5,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  state: { snapshot: { workspaceKey: 'w1', state: { assets: { assets: {} } } }, chatImages: {} as Record<string, string[]> } as Record<string, unknown>,
+  state: { snapshot: { workspaceKey: 'w1', state: { assets: { assets: {} } } }, chatImages: {} as Record<string, string[]> } as Record<
+    string,
+    unknown
+  >,
   imports: [] as Array<{ paths: string[]; kind: string | undefined; answering?: unknown }>,
   reviews: [] as Array<{ paths: string[]; kind: string | undefined }>,
   toasts: [] as Array<{ text: string; tone: string }>,
@@ -45,7 +48,12 @@ vi.mock('../../src/renderer/src/lib/import-review', () => ({
     h.reviews.push({ paths: picked, kind });
     if (single !== undefined) h.singles.push(single);
     // A file the review can't add is left out of `paths`, but was still chosen.
-    return { paths: picked.filter((p) => !p.endsWith('.bad')), chosen: picked.length, choices: { opening: 'w1', files: [] }, reviewed: false };
+    return {
+      paths: picked.filter((p) => !p.endsWith('.bad')),
+      chosen: picked.length,
+      choices: { opening: 'w1', files: [] },
+      reviewed: false
+    };
   },
   assetArrived: async () => h.arrives
 }));
@@ -54,11 +62,17 @@ vi.mock('../../src/renderer/src/lib/import-review', () => ({
 const CHAT_DROP_PATH = '../../src/renderer/src/lib/chat-drop';
 type Attached = Promise<{ ids: string[]; to: string | null }>;
 type Answering = { runId: string; questionId: string };
-const { importIntoChat, importPastedIntoChat, importAnswerImage, importPastedAnswerImage } = (await import(/* @vite-ignore */ CHAT_DROP_PATH)) as {
+const { importIntoChat, importPastedIntoChat, importAnswerImage, importPastedAnswerImage } = (await import(
+  /* @vite-ignore */ CHAT_DROP_PATH
+)) as {
   importIntoChat(paths: string[], conversationId: string): Attached;
   importPastedIntoChat(files: Array<{ type: string }>, conversationId: string): Attached;
   importAnswerImage(paths: string[] | undefined, q: Answering, stillAsked: () => boolean): Promise<string | null>;
-  importPastedAnswerImage(files: Array<{ type: string; arrayBuffer?: () => Promise<ArrayBuffer> }>, q: Answering, stillAsked: () => boolean): Promise<string | null>;
+  importPastedAnswerImage(
+    files: Array<{ type: string; arrayBuffer?: () => Promise<ArrayBuffer> }>,
+    q: Answering,
+    stillAsked: () => boolean
+  ): Promise<string | null>;
 };
 
 describe('documents dropped on the composer (#1924)', () => {
@@ -176,7 +190,10 @@ describe('an image added as the answer to a waiting question (#1968)', () => {
     expect(await importPastedAnswerImage([{ type: 'image/png' }, { type: 'image/png' }], q, () => true)).toBeNull();
     expect(h.reviews).toEqual([]);
     expect(h.imports).toEqual([]);
-    expect(h.toasts.map((t) => t.text)).toEqual(['One image answers the question. Add just one.', 'One image answers the question. Add just one.']);
+    expect(h.toasts.map((t) => t.text)).toEqual([
+      'One image answers the question. Add just one.',
+      'One image answers the question. Add just one.'
+    ]);
   });
 
   it('adds nothing once the question no longer waits, and says an image that arrived anyway is in Assets', async () => {

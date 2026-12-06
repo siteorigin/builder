@@ -15,9 +15,9 @@ const SITE = 'http://inspector-focus.test';
 
 const ENTRY = [
   `import * as focus from ${JSON.stringify(resolve('src/renderer/src/lib/inspector-focus'))};`,
-  "window.focusLib = focus;",
+  'window.focusLib = focus;',
   "window.stop = focus.recoverInspectorFocus(document.getElementById('dock-panel-inspect'));",
-  "window.pick = (changed, madeAt) => focus.pointerPickOnPage({ changed, madeAt });",
+  'window.pick = (changed, madeAt) => focus.pointerPickOnPage({ changed, madeAt });',
   // Takes a field out of the Inspector, as a new selection's panel does, and says where focus rests two frames later.
   // `then` runs once the recovery has seen the field go and queued its focus for the next frame.
   'window.remove = (id, then) => new Promise((done) => { document.getElementById(id).remove(); if (then) queueMicrotask(then); requestAnimationFrame(() => requestAnimationFrame(() => done(document.activeElement.id || document.activeElement.tagName))); });'
@@ -34,7 +34,14 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    plugins: [{ name: 'inspector-focus', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    plugins: [
+      {
+        name: 'inspector-focus',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
     build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
@@ -56,7 +63,9 @@ describe.skipIf(!browserInstalled)('Inspector focus recovery', { timeout: 30_000
   beforeEach(async () => {
     page = await (await browser.newContext()).newPage();
     await page.route(`${SITE}/**`, (route) =>
-      new URL(route.request().url()).pathname === '/app.js' ? route.fulfill({ contentType: 'text/javascript', body: script }) : route.fulfill({ contentType: 'text/html', body: PAGE })
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript', body: script })
+        : route.fulfill({ contentType: 'text/html', body: PAGE })
     );
     await page.goto(`${SITE}/`);
   });
@@ -65,10 +74,19 @@ describe.skipIf(!browserInstalled)('Inspector focus recovery', { timeout: 30_000
   const active = () => run('document.activeElement.id || document.activeElement.tagName');
 
   it('opens a described field on its own control, not the info tip before it', async () => {
-    const picked = (html: string) => run(`(() => { const slot = document.createElement('div'); slot.innerHTML = ${JSON.stringify(html)}; return focusLib.fieldControl(slot)?.id ?? null; })()`);
-    expect(await picked('<button id="tip" class="info-tip">About Heading color</button><select id="pick"><option>Accent</option></select>')).toBe('pick');
+    const picked = (html: string) =>
+      run(
+        `(() => { const slot = document.createElement('div'); slot.innerHTML = ${JSON.stringify(html)}; return focusLib.fieldControl(slot)?.id ?? null; })()`
+      );
+    expect(
+      await picked('<button id="tip" class="info-tip">About Heading color</button><select id="pick"><option>Accent</option></select>')
+    ).toBe('pick');
     // A picker's button comes before the description beside it: the picker is what opens.
-    expect(await picked('<button id="tip" class="info-tip">About Photo</button><button id="change">Change…</button><textarea id="alt"></textarea>')).toBe('change');
+    expect(
+      await picked(
+        '<button id="tip" class="info-tip">About Photo</button><button id="change">Change…</button><textarea id="alt"></textarea>'
+      )
+    ).toBe('change');
   });
 
   it('gives focus to the selection’s name when the focused field is taken away', async () => {
@@ -142,7 +160,9 @@ describe.skipIf(!browserInstalled)('Inspector focus recovery', { timeout: 30_000
     await page.waitForTimeout(20);
     const later = await page.evaluate<number>('performance.now()');
     await page.waitForTimeout(20);
-    expect(await run(`remove('b', () => { document.getElementById('outside').focus(); document.activeElement.blur(); pick(true, ${later}); })`)).toBe('BODY');
+    expect(
+      await run(`remove('b', () => { document.getElementById('outside').focus(); document.activeElement.blur(); pick(true, ${later}); })`)
+    ).toBe('BODY');
   });
 
   it('takes focus off the selection’s name on any pick, and off nothing else', async () => {

@@ -24,13 +24,25 @@ async function exhibitorCards() {
   const s = await ProjectSession.create(dir, createStarterState('blank', 'Expo', false));
   const owner = page(s.state);
   const section = s.state.pages[home(s.state)].rootIds[0];
-  const stack = await s.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }] }, { label: 'Insert stack' });
+  const stack = await s.apply(
+    { operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'stack' }] },
+    { label: 'Insert stack' }
+  );
   const stackId = stack.results![0].nodeId as string;
-  await s.apply({ operations: [{ type: 'node.insert', owner, parentId: stackId, primitive: 'heading', text: 'Exhibitor' }] }, { label: 'Insert heading' });
-  const made = await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: stackId, name: 'Exhibitor card' }] }, { label: 'Create component' });
+  await s.apply(
+    { operations: [{ type: 'node.insert', owner, parentId: stackId, primitive: 'heading', text: 'Exhibitor' }] },
+    { label: 'Insert heading' }
+  );
+  const made = await s.apply(
+    { operations: [{ type: 'component.createFromNode', owner, nodeId: stackId, name: 'Exhibitor card' }] },
+    { label: 'Create component' }
+  );
   const first = made.results![0].nodeId as string;
   const card = (s.state.pages[home(s.state)].nodes[first] as InstanceNode).definitionId;
-  const again = await s.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', definitionId: card }] }, { label: 'Insert Exhibitor card' });
+  const again = await s.apply(
+    { operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', definitionId: card }] },
+    { label: 'Insert Exhibitor card' }
+  );
   const second = again.results![0].nodeId as string;
   const forks: string[] = [];
   for (let i = 0; i < 2; i++) {
@@ -55,7 +67,10 @@ describe('cleaning up component variants (#56)', () => {
     const file = join(dir, componentDocPath(forks[1]));
     const saved = readFileSync(file, 'utf8');
 
-    const r = await s.apply({ operations: [{ type: 'component.remove', definitionId: forks[1] }] }, { label: `Delete component ${names[2]}` });
+    const r = await s.apply(
+      { operations: [{ type: 'component.remove', definitionId: forks[1] }] },
+      { label: `Delete component ${names[2]}` }
+    );
     expect(r.ok).toBe(true);
     expect(s.state.components[forks[1]]).toBeUndefined();
     expect(existsSync(file)).toBe(false);
@@ -89,14 +104,22 @@ describe('where a library component is used (#56)', () => {
     let s = createStarterState('business', 'Places', false);
     const pageId = home(s);
     const owner = page(s);
-    const stats = s.pages[pageId].rootIds.map((id) => s.pages[pageId].nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'stats.row')!;
+    const stats = s.pages[pageId].rootIds
+      .map((id) => s.pages[pageId].nodes[id] as InstanceNode)
+      .find((n) => s.components[n.definitionId]?.componentId === 'stats.row')!;
     const def = stats.definitionId;
     // An ID such as "constructor" with no placements has no count.
     expect(placementCounts(s).constructor).toBeUndefined();
     const about = s.site.pageOrder.find((id) => id !== pageId)!;
     // A project component whose design places it too.
     s = structuredClone(s);
-    const wrapper = projectDesign(s, { componentId: 'project.wrapper', name: 'Wrapper', properties: {}, parts: { root: { nodeId: 'root', label: 'Wrapper' } }, build: (b) => b.el('root', 'section', { name: 'Wrapper' }, []) });
+    const wrapper = projectDesign(s, {
+      componentId: 'project.wrapper',
+      name: 'Wrapper',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Wrapper' } },
+      build: (b) => b.el('root', 'section', { name: 'Wrapper' }, [])
+    });
     const r = applyOperations(s, [
       { type: 'node.insert', owner, definitionId: def },
       { type: 'node.insert', owner: { kind: 'page', id: about }, definitionId: def },
@@ -109,7 +132,11 @@ describe('where a library component is used (#56)', () => {
     const places = placesOf(s, def);
     expect(places.map((p) => [p.owner, p.label, p.nodeIds])).toEqual([
       [{ kind: 'shell', id: 'footer' }, 'Footer', [r.results[2].nodeId]],
-      [{ kind: 'page', id: pageId }, s.pages[pageId].title, [stats.id, again].sort((a, b) => s.pages[pageId].rootIds.indexOf(a) - s.pages[pageId].rootIds.indexOf(b))],
+      [
+        { kind: 'page', id: pageId },
+        s.pages[pageId].title,
+        [stats.id, again].sort((a, b) => s.pages[pageId].rootIds.indexOf(a) - s.pages[pageId].rootIds.indexOf(b))
+      ],
       [{ kind: 'page', id: about }, s.pages[about].title, [r.results[1].nodeId]],
       [{ kind: 'component', id: wrapper.id }, 'Wrapper', ['nested']]
     ]);
@@ -137,6 +164,9 @@ describe('leaving Edit everywhere after its page has gone (#56 review)', () => {
     expect(keepPagesValid(s, about, mode)).toEqual({ pageId: home(s), definitionMode: { ...mode, returnPageId: home(s) } });
     expect(keepPagesValid(s, null, null)).toEqual({ pageId: home(s), definitionMode: null });
     // Own pages only: a name inherited from Object is not a page.
-    expect(keepPagesValid(s, 'constructor', { ...mode, returnPageId: 'toString' })).toEqual({ pageId: home(s), definitionMode: { ...mode, returnPageId: home(s) } });
+    expect(keepPagesValid(s, 'constructor', { ...mode, returnPageId: 'toString' })).toEqual({
+      pageId: home(s),
+      definitionMode: { ...mode, returnPageId: home(s) }
+    });
   });
 });

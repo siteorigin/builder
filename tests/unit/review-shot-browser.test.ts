@@ -26,10 +26,13 @@ const page = (title: string, head: string, body: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><style>html,body{margin:0}${head}</style></head><body>${body}</body></html>`;
 
 /** A red band at the very bottom of a page `height` pixels tall, so the picture shows it reached the end. */
-const tall = (height: number) => `<div style="height:${height - 40}px;background:#fff">Top</div><div id="end" style="height:40px;background:#f00"></div>`;
+const tall = (height: number) =>
+  `<div style="height:${height - 40}px;background:#fff">Top</div><div id="end" style="height:40px;background:#f00"></div>`;
 
 async function png(width: number, height: number, color: { r: number; g: number; b: number }) {
-  return sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
+  return sharp({ create: { width, height, channels: 3, background: color } })
+    .png()
+    .toBuffer();
 }
 
 beforeAll(async () => {
@@ -42,25 +45,85 @@ beforeAll(async () => {
   put('blue.png', await png(40, 40, { r: 0, g: 0, b: 255 }));
   put('corrupt.png', Buffer.from('not a picture at all'));
   put('index.html', page('Home', '', tall(2600)));
-  put('narrow/index.html', page('Narrow', '.band{height:300px;background:#f00}@media (max-width: 600px){.band{background:#0f0}}', '<div class="band"></div>'));
-  put('font/index.html', page('Font', "@font-face{font-family:Mono;src:url(/client/fonts/mono.woff2) format('woff2');font-display:block}body{font-family:Mono}", '<p>Settled type</p>'));
-  put('missing-font/index.html', page('Missing font', "@font-face{font-family:Gone;src:url(/client/fonts/gone.woff2) format('woff2');font-display:block}body{font-family:Gone}", '<p>Never settles</p>'));
+  put(
+    'narrow/index.html',
+    page('Narrow', '.band{height:300px;background:#f00}@media (max-width: 600px){.band{background:#0f0}}', '<div class="band"></div>')
+  );
+  put(
+    'font/index.html',
+    page(
+      'Font',
+      "@font-face{font-family:Mono;src:url(/client/fonts/mono.woff2) format('woff2');font-display:block}body{font-family:Mono}",
+      '<p>Settled type</p>'
+    )
+  );
+  put(
+    'missing-font/index.html',
+    page(
+      'Missing font',
+      "@font-face{font-family:Gone;src:url(/client/fonts/gone.woff2) format('woff2');font-display:block}body{font-family:Gone}",
+      '<p>Never settles</p>'
+    )
+  );
   // The phone layout shows a background picture the folder does not have; the desktop layout shows none.
-  put('phone/index.html', page('Phone', '.hero{height:200px;background:#fff}@media (max-width: 600px){.hero{background:url(/client/missing-hero.png) #0f0}}', '<div class="hero">Hero</div>'));
+  put(
+    'phone/index.html',
+    page(
+      'Phone',
+      '.hero{height:200px;background:#fff}@media (max-width: 600px){.hero{background:url(/client/missing-hero.png) #0f0}}',
+      '<div class="hero">Hero</div>'
+    )
+  );
   // A font file the server delivers whole that is no font: no request fails, the face does.
-  put('bad-font/index.html', page('Bad font', "@font-face{font-family:Bad;src:url(/client/corrupt.png) format('woff2');font-display:block}body{font-family:Bad}", '<p>Bad type</p>'));
+  put(
+    'bad-font/index.html',
+    page(
+      'Bad font',
+      "@font-face{font-family:Bad;src:url(/client/corrupt.png) format('woff2');font-display:block}body{font-family:Bad}",
+      '<p>Bad type</p>'
+    )
+  );
   // A background the server delivers whole that cannot be drawn: never among the page's images, nor a failed request.
-  put('bad-background/index.html', page('Bad background', '.hero{height:200px;background:url(/client/corrupt.png) #ccc}', '<div class="hero">Hero</div>'));
+  put(
+    'bad-background/index.html',
+    page('Bad background', '.hero{height:200px;background:url(/client/corrupt.png) #ccc}', '<div class="hero">Hero</div>')
+  );
   // A background offering two pictures, the one painted at one pixel per pixel there, the other missing.
-  put('image-set/index.html', page('Image set', '.hero{height:200px;background-image:image-set(url(/client/blue.png) 1x, url(/client/missing-2x.png) 2x)}', '<div class="hero">Hero</div>'));
+  put(
+    'image-set/index.html',
+    page(
+      'Image set',
+      '.hero{height:200px;background-image:image-set(url(/client/blue.png) 1x, url(/client/missing-2x.png) 2x)}',
+      '<div class="hero">Hero</div>'
+    )
+  );
   // A background on a ::before that is never drawn (it has no content), of a file that arrives but cannot be drawn.
-  put('undrawn/index.html', page('Undrawn', '.hero{height:200px}.hero::before{content:none;background:url(/client/corrupt.png)}', '<div class="hero">Hero</div>'));
+  put(
+    'undrawn/index.html',
+    page('Undrawn', '.hero{height:200px}.hero::before{content:none;background:url(/client/corrupt.png)}', '<div class="hero">Hero</div>')
+  );
   // An image-set() whose painted picture arrives whole but cannot be drawn.
-  put('bad-set/index.html', page('Bad set', '.hero{height:200px;background-image:image-set(url(/client/corrupt.png) 1x, url(/client/blue.png) 2x)}', '<div class="hero">Hero</div>'));
+  put(
+    'bad-set/index.html',
+    page(
+      'Bad set',
+      '.hero{height:200px;background-image:image-set(url(/client/corrupt.png) 1x, url(/client/blue.png) 2x)}',
+      '<div class="hero">Hero</div>'
+    )
+  );
   put('über/index.html', page('Über', '', '<p>Über uns</p>'));
   put('broken/index.html', page('Broken', '', '<img src="/client/corrupt.png" width="40" height="40">'));
-  put('analytics/index.html', page('Analytics', '', '<p>Counted</p>').replace('</head>', '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script></head>'));
-  put('blocked-style/index.html', page('Blocked', '', '<p>Unstyled</p>').replace('</head>', '<link rel="stylesheet" href="/client/blocked.css"></head>'));
+  put(
+    'analytics/index.html',
+    page('Analytics', '', '<p>Counted</p>').replace(
+      '</head>',
+      '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script></head>'
+    )
+  );
+  put(
+    'blocked-style/index.html',
+    page('Blocked', '', '<p>Unstyled</p>').replace('</head>', '<link rel="stylesheet" href="/client/blocked.css"></head>')
+  );
   // A page's words, as a generated page lays them out: a header and footer around its main landmark, and text that is
   // shown at one width only, hidden, transparent or kept from assistive technology.
   put(
@@ -102,7 +165,10 @@ beforeAll(async () => {
   put('plain-main/index.html', page('Plain main', '', '<p>Outside</p><main><p>Inside</p></main>'));
   put('boxless-main/index.html', page('Boxless main', '', '<main id="main" style="display:contents"><p>Visible copy</p></main>'));
   put('hidden-main/index.html', page('Hidden main', '', '<main aria-hidden="true">Kept from readers<p>and this</p></main>'));
-  put('lazy/index.html', page('Lazy', '', `${tall(3000)}<img id="late" loading="lazy" src="/client/blue.png" width="40" height="40" style="display:block">`));
+  put(
+    'lazy/index.html',
+    page('Lazy', '', `${tall(3000)}<img id="late" loading="lazy" src="/client/blue.png" width="40" height="40" style="display:block">`)
+  );
   server = await previews.serve(root, '/client');
   if (browserInstalled) browser = await chromium.launch();
 });
@@ -120,7 +186,13 @@ async function session(setup?: (context: BrowserContext) => Promise<void>): Prom
   const p = await context.newPage();
   const s: CDPSession = await context.newCDPSession(p);
   const listeners = new Set<(method: string, params: Record<string, unknown>) => void>();
-  const events = ['Network.requestWillBeSent', 'Network.responseReceived', 'Network.loadingFinished', 'Network.loadingFailed', 'Page.loadEventFired'] as const;
+  const events = [
+    'Network.requestWillBeSent',
+    'Network.responseReceived',
+    'Network.loadingFinished',
+    'Network.loadingFailed',
+    'Page.loadEventFired'
+  ] as const;
   for (const name of events) s.on(name, (params: unknown) => listeners.forEach((l) => l(name, params as Record<string, unknown>)));
   return {
     cdp: {
@@ -131,7 +203,12 @@ async function session(setup?: (context: BrowserContext) => Promise<void>): Prom
   };
 }
 
-async function shoot(path: string, width: number, opts: { timeoutMs?: number; fontMs?: number } = {}, setup?: (context: BrowserContext) => Promise<void>) {
+async function shoot(
+  path: string,
+  width: number,
+  opts: { timeoutMs?: number; fontMs?: number } = {},
+  setup?: (context: BrowserContext) => Promise<void>
+) {
   const { cdp, close } = await session(setup);
   try {
     return await shootReviewPage(cdp, new URL(path, server).href, width, opts);
@@ -160,10 +237,12 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
 
   it('pictures a page whose analytics script the window leaves out, as the app’s hidden window does (#1485)', async () => {
     // The app's capture window cancels an integration's script (main/hidden-page), which Chromium reports as blocked.
-    const blocked = async (context: BrowserContext) => void (await context.route('https://cdn.usefathom.com/**', (route) => route.abort('blockedbyclient')));
+    const blocked = async (context: BrowserContext) =>
+      void (await context.route('https://cdn.usefathom.com/**', (route) => route.abort('blockedbyclient')));
     expect(await shoot('analytics/', 800, {}, blocked)).toMatchObject({ ok: true });
     // Anything else left out is still a page that did not load whole.
-    const stylesheet = async (context: BrowserContext) => void (await context.route('**/client/blocked.css', (route) => route.abort('blockedbyclient')));
+    const stylesheet = async (context: BrowserContext) =>
+      void (await context.route('**/client/blocked.css', (route) => route.abort('blockedbyclient')));
     expect(await shoot('blocked-style/', 800, {}, stylesheet)).toMatchObject({ ok: false, reason: 'assets' });
   });
 
@@ -215,13 +294,22 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
     expect(desk.copy).toEqual({ complete: true, blocks });
     // At a phone width, the phone's words in place of the desktop's, and the rest as they were.
     const phone = await shoot('copy/', 390);
-    expect(phone.ok && phone.copy).toEqual({ complete: true, blocks: blocks.map((b) => (b.text === 'Wide directions' ? { ...b, text: 'Phone directions' } : b)) });
+    expect(phone.ok && phone.copy).toEqual({
+      complete: true,
+      blocks: blocks.map((b) => (b.text === 'Wide directions' ? { ...b, text: 'Phone directions' } : b))
+    });
     // A main landmark without the generator's id, else the whole body; a main kept from assistive technology gives none.
-    expect(await shoot('plain-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Inside' }] } });
+    expect(await shoot('plain-main/', 800)).toMatchObject({
+      ok: true,
+      copy: { complete: true, blocks: [{ type: 'text', text: 'Inside' }] }
+    });
     expect(await shoot('über/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Über uns' }] } });
     expect(await shoot('hidden-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [] } });
     // A main laid out without a box of its own still shows its children.
-    expect(await shoot('boxless-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Visible copy' }] } });
+    expect(await shoot('boxless-main/', 800)).toMatchObject({
+      ok: true,
+      copy: { complete: true, blocks: [{ type: 'text', text: 'Visible copy' }] }
+    });
   });
 
   it('lays the page out at a phone width', async () => {
@@ -256,7 +344,11 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
     // The picture is of the desktop layout, not of the one Chromium lays out for a moment while taking it (read
     // inside the hero, clear of its text, whose glyphs each system draws its own way).
     if (desktop.ok) expect(await pixel(desktop.png, 700, 150)).toEqual([255, 255, 255]);
-    expect(await shoot('phone/', 390)).toMatchObject({ ok: false, reason: 'assets', detail: expect.stringContaining('/client/missing-hero.png (404)') });
+    expect(await shoot('phone/', 390)).toMatchObject({
+      ok: false,
+      reason: 'assets',
+      detail: expect.stringContaining('/client/missing-hero.png (404)')
+    });
   });
 
   it('marks a page whose font arrived but cannot be used unavailable, for its font', async () => {
@@ -264,7 +356,11 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
   });
 
   it('marks a page whose background picture arrived but cannot be drawn unavailable', async () => {
-    expect(await shoot('bad-background/', 800)).toMatchObject({ ok: false, reason: 'assets', detail: expect.stringContaining('/client/corrupt.png') });
+    expect(await shoot('bad-background/', 800)).toMatchObject({
+      ok: false,
+      reason: 'assets',
+      detail: expect.stringContaining('/client/corrupt.png')
+    });
   });
 
   it('does not hold the picture a background offers but does not paint against the page', async () => {
@@ -276,7 +372,11 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
   });
 
   it('marks a page whose image-set() paints a picture that cannot be drawn unavailable', async () => {
-    expect(await shoot('bad-set/', 800)).toMatchObject({ ok: false, reason: 'assets', detail: expect.stringContaining('/client/corrupt.png') });
+    expect(await shoot('bad-set/', 800)).toMatchObject({
+      ok: false,
+      reason: 'assets',
+      detail: expect.stringContaining('/client/corrupt.png')
+    });
   });
 
   it('pictures a page at an address of any script, under the base path', async () => {
@@ -284,7 +384,11 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
   });
 
   it('marks a page with a picture that arrived but cannot be shown unavailable', async () => {
-    expect(await shoot('broken/', 800)).toMatchObject({ ok: false, reason: 'assets', detail: expect.stringContaining('/client/corrupt.png') });
+    expect(await shoot('broken/', 800)).toMatchObject({
+      ok: false,
+      reason: 'assets',
+      detail: expect.stringContaining('/client/corrupt.png')
+    });
   });
 
   it('refuses a page the review server does not have', async () => {

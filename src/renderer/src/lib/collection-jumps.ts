@@ -21,13 +21,16 @@ import { activeWorkspace } from './workspace';
  * Whether the editor offers the ways from a section to Content: over this computer's own project, and to a live
  * session's guest whose role has Content (a collaborator, a copy editor). A viewer, who has no Content, has none.
  */
-export const contentJumpsOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('posts');
+export const contentJumpsOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean =>
+  !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('posts');
 
 /** Whether it offers a new entry of `collection` from there: never one synced from a source, nor while a guest is held. */
-export const entryAddOffered = (s: Pick<State, 'remote' | 'snapshot'>, collection: Parameters<typeof isReadOnlyCollection>[0]): boolean => !!collection && contentJumpsOffered(s) && !isReadOnlyCollection(collection) && !guestHeld(s);
+export const entryAddOffered = (s: Pick<State, 'remote' | 'snapshot'>, collection: Parameters<typeof isReadOnlyCollection>[0]): boolean =>
+  !!collection && contentJumpsOffered(s) && !isReadOnlyCollection(collection) && !guestHeld(s);
 
 /** An entry's title as a jump names it ("Edit Hannah Wells"): its own, or "Untitled team member" while it has none. */
-export const entryTitle = (at: Pick<EntryAt, 'collection' | 'entry'>): string => (typeof at.entry.title === 'string' && at.entry.title.trim()) || `Untitled ${entryNounLower(at.collection)}`;
+export const entryTitle = (at: Pick<EntryAt, 'collection' | 'entry'>): string =>
+  (typeof at.entry.title === 'string' && at.entry.title.trim()) || `Untitled ${entryNounLower(at.collection)}`;
 
 export { returnTarget, sectionOf };
 
@@ -40,12 +43,20 @@ export function jumpOrigin(s: State, from: { section: ElementRef; item?: Element
   const opening = s.snapshot?.workspaceKey;
   if (!opening || !s.snapshot || s.definitionMode || activeWorkspace(s)) return null;
   const t = s.templateMode;
-  const view: ContentReturn['view'] | null = t ? { kind: 'layout', collectionId: t.collectionId, entryId: t.entryId, archive: !!t.archive } : s.pageId ? { kind: 'page', pageId: s.pageId } : null;
+  const view: ContentReturn['view'] | null = t
+    ? { kind: 'layout', collectionId: t.collectionId, entryId: t.entryId, archive: !!t.archive }
+    : s.pageId
+      ? { kind: 'page', pageId: s.pageId }
+      : null;
   if (!view) return null;
   // Asked from a page or layout no longer shown (a note left up while another was opened): nowhere to go back to.
   const o = from.section.owner;
   if (o.kind === 'page' && (view.kind !== 'page' || o.id !== view.pageId)) return null;
-  if ((o.kind === 'template' || o.kind === 'archive') && (view.kind !== 'layout' || o.id !== view.collectionId || (o.kind === 'archive') !== view.archive)) return null;
+  if (
+    (o.kind === 'template' || o.kind === 'archive') &&
+    (view.kind !== 'layout' || o.id !== view.collectionId || (o.kind === 'archive') !== view.archive)
+  )
+    return null;
   const at = from.item ? entryAt(s.snapshot.state, from.item, t?.entryId ?? null) : null;
   return { opening, view, section: from.section, ...(from.item && at ? { item: { ref: from.item, entryId: at.entry.id } } : {}) };
 }
@@ -57,7 +68,11 @@ let requests = 0;
  * own) in Content's list; with `request`, its new-entry form ready and focused (nothing is made until it is
  * submitted), or its drafts. True when it opened.
  */
-export function openSourceCollection(collectionId: string, from: { section: ElementRef; item?: ElementRef }, request?: 'add' | 'drafts'): Promise<boolean> {
+export function openSourceCollection(
+  collectionId: string,
+  from: { section: ElementRef; item?: ElementRef },
+  request?: 'add' | 'drafts'
+): Promise<boolean> {
   const back = jumpOrigin(getState(), from);
   return openInContent(collectionId, undefined, () => {
     const opening = getState().snapshot?.workspaceKey;
@@ -77,7 +92,10 @@ export function askNewEntry(collectionId: string): Promise<boolean> {
 }
 
 /** Open the entry an item on the page shows in Content's writer, from the section (and the item) it was asked from. */
-export function openEntryFrom(at: Pick<EntryAt, 'collection' | 'entry'>, from: { section: ElementRef; item?: ElementRef }): Promise<boolean> {
+export function openEntryFrom(
+  at: Pick<EntryAt, 'collection' | 'entry'>,
+  from: { section: ElementRef; item?: ElementRef }
+): Promise<boolean> {
   const back = jumpOrigin(getState(), from);
   return openInContent(at.collection.settings.id, at.entry.id, () => ({ contentReturn: back, contentRequest: null }));
 }
@@ -113,10 +131,26 @@ export async function backFromContent(): Promise<boolean> {
   if (!back || back.opening !== s.snapshot?.workspaceKey) return false;
   noteContentChoice();
   const choice = contentChoiceCount();
-  const view = (x: State) => JSON.stringify([x.snapshot?.workspaceKey, x.workspace ?? x.leftTab, x.mode, x.postView, x.post?.collectionId, x.post?.entryId, x.contentCollection, x.templateMode]);
+  const view = (x: State) =>
+    JSON.stringify([
+      x.snapshot?.workspaceKey,
+      x.workspace ?? x.leftTab,
+      x.mode,
+      x.postView,
+      x.post?.collectionId,
+      x.post?.entryId,
+      x.contentCollection,
+      x.templateMode
+    ]);
   const from = view(s);
   // A dialog opened meanwhile, the editor's or the writer's own (its picture dialog), is in the way, as for every way into Content.
-  const still = () => view(getState()) === from && contentChoiceCount() === choice && getState().contentReturn === back && !getState().modal && !getState().postOpening && !document.querySelector('[role="dialog"][aria-modal="true"]');
+  const still = () =>
+    view(getState()) === from &&
+    contentChoiceCount() === choice &&
+    getState().contentReturn === back &&
+    !getState().modal &&
+    !getState().postOpening &&
+    !document.querySelector('[role="dialog"][aria-modal="true"]');
   const saved = (await saveOpenPost()) && (await flushOpenPost());
   if (!still()) return false;
   if (!saved) {
@@ -128,7 +162,14 @@ export async function backFromContent(): Promise<boolean> {
   const v = back.view;
   if (v.kind === 'page' ? !Object.hasOwn(state.pages, v.pageId) : !layoutHolds(state, v)) {
     setState({ contentReturn: null });
-    toast(v.kind === 'page' ? 'That page is no longer in the site.' : Object.hasOwn(state.collections, v.collectionId) ? 'That layout is no longer in the site.' : 'That collection is no longer in the site.', 'info');
+    toast(
+      v.kind === 'page'
+        ? 'That page is no longer in the site.'
+        : Object.hasOwn(state.collections, v.collectionId)
+          ? 'That layout is no longer in the site.'
+          : 'That collection is no longer in the site.',
+      'info'
+    );
     return false;
   }
   if (v.kind === 'page') {
@@ -143,10 +184,21 @@ export async function backFromContent(): Promise<boolean> {
   const t = getState().templateMode;
   const kept = !!t && t.collectionId === v.collectionId && !!t.archive === v.archive;
   const samples = sampleEntries(state, v.collectionId);
-  const entryId = kept ? t!.entryId : v.archive ? null : v.entryId && samples.some((e) => e.id === v.entryId) ? v.entryId : (samples[0]?.id ?? null);
+  const entryId = kept
+    ? t!.entryId
+    : v.archive
+      ? null
+      : v.entryId && samples.some((e) => e.id === v.entryId)
+        ? v.entryId
+        : (samples[0]?.id ?? null);
   const target = returnTarget(state, back, v.archive ? null : entryId);
   setState({ leftTab: 'layers' });
-  if (!kept) setState({ templateMode: { collectionId: v.collectionId, entryId, ...(v.archive ? { archive: true } : {}) }, definitionMode: null, previewReturn: null });
+  if (!kept)
+    setState({
+      templateMode: { collectionId: v.collectionId, entryId, ...(v.archive ? { archive: true } : {}) },
+      definitionMode: null,
+      previewReturn: null
+    });
   setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true, showSelection: getState().showSelection + 1 });
   return true;
 }

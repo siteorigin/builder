@@ -13,7 +13,16 @@ import { sourceRemoval } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { recordHash } from './hash';
 import { oneLine } from './mapping';
-import { imageKey, isImageRef, recordImages, TEXT_IMAGE, textImages, type FieldKinds, type NormalizedRecord, type SourceImage } from './protocol';
+import {
+  imageKey,
+  isImageRef,
+  recordImages,
+  TEXT_IMAGE,
+  textImages,
+  type FieldKinds,
+  type NormalizedRecord,
+  type SourceImage
+} from './protocol';
 
 export class SyncPlanError extends Error {}
 
@@ -50,7 +59,8 @@ export interface SyncPlan {
 }
 
 /** Whether the plan changes nothing at all. */
-export const planIsEmpty = (p: SyncPlan) => !p.attach && !p.creates.length && !p.updates.length && !p.republish.length && !p.unpublish.length && !p.remove.length && !p.order;
+export const planIsEmpty = (p: SyncPlan) =>
+  !p.attach && !p.creates.length && !p.updates.length && !p.republish.length && !p.unpublish.length && !p.remove.length && !p.order;
 
 /**
  * A new entry's ID for a record: the same for the same source and record every time (so two syncs of one source plan
@@ -58,7 +68,10 @@ export const planIsEmpty = (p: SyncPlan) => !p.attach && !p.creates.length && !p
  */
 export function syncedEntryId(sourceId: string, externalId: string, taken: (id: string) => boolean): string {
   for (let n = 0; ; n++) {
-    const id = `en_${createHash('sha256').update(JSON.stringify([sourceId, externalId, n])).digest('hex').slice(0, 16)}`;
+    const id = `en_${createHash('sha256')
+      .update(JSON.stringify([sourceId, externalId, n]))
+      .digest('hex')
+      .slice(0, 16)}`;
     if (!taken(id)) return id;
   }
 }
@@ -69,8 +82,13 @@ function syncedIndex(c: Collection, source: SourceDoc): Map<string, string> {
   for (const e of Object.values(c.entries).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const src = e.source;
     if (!src || src.sourceId !== source.id || typeof src.externalId !== 'string')
-      throw new SyncPlanError(`“${e.title}” in ${c.settings.name} was not synced from “${source.name}”, so the collection cannot be synced. Sync into an empty collection instead.`);
-    if (index.has(src.externalId)) throw new SyncPlanError(`Two entries of ${c.settings.name} say they come from the same record of “${source.name}”. Detach the collection, or delete one of them.`);
+      throw new SyncPlanError(
+        `“${e.title}” in ${c.settings.name} was not synced from “${source.name}”, so the collection cannot be synced. Sync into an empty collection instead.`
+      );
+    if (index.has(src.externalId))
+      throw new SyncPlanError(
+        `Two entries of ${c.settings.name} say they come from the same record of “${source.name}”. Detach the collection, or delete one of them.`
+      );
     index.set(src.externalId, e.id);
   }
   return index;
@@ -85,21 +103,42 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
   const c = Object.hasOwn(state.collections ?? {}, source.collectionId) ? state.collections[source.collectionId] : undefined;
   if (!c) throw new SyncPlanError(`“${source.name}” syncs into a collection that does not exist. Add the collection first.`);
   const attached = c.settings.sourceId === source.id;
-  if (c.settings.sourceId !== undefined && !attached) throw new SyncPlanError(`The ${c.settings.name} collection is synced from another source.`);
-  if (!attached && Object.keys(c.entries).length) throw new SyncPlanError(`The ${c.settings.name} collection has entries of its own, so “${source.name}” cannot sync into it. Choose an empty collection.`);
+  if (c.settings.sourceId !== undefined && !attached)
+    throw new SyncPlanError(`The ${c.settings.name} collection is synced from another source.`);
+  if (!attached && Object.keys(c.entries).length)
+    throw new SyncPlanError(
+      `The ${c.settings.name} collection has entries of its own, so “${source.name}” cannot sync into it. Choose an empty collection.`
+    );
   // A collection is synced from one source, and a source into one collection: an attachment left inconsistent (a hand
   // edit) would otherwise let this sync claim a second collection, or two sources one.
   const other = Object.values(state.collections ?? {}).find((x) => x.settings.id !== c.settings.id && x.settings.sourceId === source.id);
-  if (other) throw new SyncPlanError(`The ${other.settings.name} collection is synced from “${source.name}” too. Detach it before syncing.`);
+  if (other)
+    throw new SyncPlanError(`The ${other.settings.name} collection is synced from “${source.name}” too. Detach it before syncing.`);
   const rival = Object.values(state.sources ?? {}).find((s) => s.id !== source.id && s.collectionId === source.collectionId);
-  if (rival) throw new SyncPlanError(`“${rival.name}” syncs into the ${c.settings.name} collection too. Remove one of them before syncing.`);
+  if (rival)
+    throw new SyncPlanError(`“${rival.name}” syncs into the ${c.settings.name} collection too. Remove one of them before syncing.`);
   const index = syncedIndex(c, source);
   // Which of its fields are lists, whose values are rows rather than text.
   const kinds: FieldKinds = Object.fromEntries(Object.entries(c.settings.fields ?? {}).map(([k, f]) => [k, f?.type]));
-  const plan: SyncPlan = { sourceId: source.id, collectionId: c.settings.id, attach: !attached, creates: [], updates: [], republish: [], unpublish: [], remove: [], unchanged: 0, kept: 0, images: new Map(), provenance: {}, order: null };
+  const plan: SyncPlan = {
+    sourceId: source.id,
+    collectionId: c.settings.id,
+    attach: !attached,
+    creates: [],
+    updates: [],
+    republish: [],
+    unpublish: [],
+    remove: [],
+    unchanged: 0,
+    kept: 0,
+    images: new Map(),
+    provenance: {},
+    order: null
+  };
   const planned = new Set<string>();
   const seen = new Set<string>();
-  const stamp = (entryId: string, externalId: string, hash: string) => (plan.provenance[entryId] = { sourceId: source.id, externalId, syncedAt, contentHash: hash });
+  const stamp = (entryId: string, externalId: string, hash: string) =>
+    (plan.provenance[entryId] = { sourceId: source.id, externalId, syncedAt, contentHash: hash });
   // In the same order whatever order the source lists them in, so the same records always plan the same.
   for (const r of [...records].sort((a, b) => (a.externalId < b.externalId ? -1 : a.externalId > b.externalId ? 1 : 0))) {
     if (seen.has(r.externalId)) throw new SyncPlanError(`“${source.name}” sent two records with the same ID.`);
@@ -108,8 +147,14 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
     // its entry for good, with every sync saying all is well.
     for (const [tax, ids] of Object.entries(r.terms ?? {})) {
       const t = Object.hasOwn(c.settings.taxonomies ?? {}, tax) ? c.settings.taxonomies![tax] : undefined;
-      if (!t) throw new SyncPlanError(`“${source.name}” files its records under a grouping the ${c.settings.name} collection does not have (${tax.slice(0, 60)}).`);
-      if (ids.some((id) => !Object.hasOwn(t.terms, id))) throw new SyncPlanError(`“${source.name}” files a record under a term ${t.label} does not have. Add it in Content, then sync again.`);
+      if (!t)
+        throw new SyncPlanError(
+          `“${source.name}” files its records under a grouping the ${c.settings.name} collection does not have (${tax.slice(0, 60)}).`
+        );
+      if (ids.some((id) => !Object.hasOwn(t.terms, id)))
+        throw new SyncPlanError(
+          `“${source.name}” files a record under a term ${t.label} does not have. Add it in Content, then sync again.`
+        );
     }
     const hash = recordHash(r);
     const entryId = index.get(r.externalId);
@@ -150,7 +195,9 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
   const removed = new Set(plan.remove);
   const listed = records.map((r) => byRecord.get(r.externalId)!);
   // Each once, however a hand-edited order lists them.
-  const kept = [...new Set(orderedEntries(c).map((e) => e.id))].filter((id) => !removed.has(id) && !seen.has(c.entries[id].source!.externalId));
+  const kept = [...new Set(orderedEntries(c).map((e) => e.id))].filter(
+    (id) => !removed.has(id) && !seen.has(c.entries[id].source!.externalId)
+  );
   const order = [...listed, ...kept];
   const now = c.settings.entryOrder;
   if (!Array.isArray(now) || now.length !== order.length || now.some((id, i) => id !== order[i])) plan.order = order;
@@ -174,7 +221,9 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
   const text = (blocks: unknown) =>
     Array.isArray(blocks)
       ? blocks.map((b: { type?: unknown; assetId?: unknown; alt?: unknown }) =>
-          b && b.type === 'image' && typeof b.assetId === 'string' && b.assetId.startsWith(TEXT_IMAGE) ? { ...b, assetId: asset(textImages([b])[0] ?? { url: '' }) } : b
+          b && b.type === 'image' && typeof b.assetId === 'string' && b.assetId.startsWith(TEXT_IMAGE)
+            ? { ...b, assetId: asset(textImages([b])[0] ?? { url: '' }) }
+            : b
         )
       : blocks;
   // A list's rows, each picture cell given the library image its address brought in, and each cell's text its pictures.
@@ -182,13 +231,21 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
     Array.isArray(v)
       ? v.map((row) =>
           row && typeof row === 'object' && !Array.isArray(row)
-            ? Object.fromEntries(Object.entries(row as Record<string, unknown>).map(([k, cell]): [string, unknown] => [k, isImageRef(cell) ? { assetId: asset(cell.$image), alt: cell.$image.alt ?? '' } : cell]))
+            ? Object.fromEntries(
+                Object.entries(row as Record<string, unknown>).map(([k, cell]): [string, unknown] => [
+                  k,
+                  isImageRef(cell) ? { assetId: asset(cell.$image), alt: cell.$image.alt ?? '' } : cell
+                ])
+              )
             : row
         )
       : v;
   const fields = (r: NormalizedRecord) => {
     // Own keys whatever they are named, so a record's "__proto__" reaches the engine, which refuses it, rather than nothing.
-    const terms = Object.fromEntries([...Object.keys(c.settings.taxonomies ?? {}).map((tax): [string, string[]] => [tax, []]), ...Object.entries(r.terms ?? {}).map(([tax, ids]): [string, string[]] => [tax, [...ids]])]);
+    const terms = Object.fromEntries([
+      ...Object.keys(c.settings.taxonomies ?? {}).map((tax): [string, string[]] => [tax, []]),
+      ...Object.entries(r.terms ?? {}).map(([tax, ids]): [string, string[]] => [tax, [...ids]])
+    ]);
     const values = Object.fromEntries([
       // A list's rows are kept unless the record names them: a mapping that reads no rows into a list (one written
       // before it was mapped, or by hand) says nothing about them. A mapped list is the source's, rows and all.
@@ -197,7 +254,11 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
         .map(([name]): [string, unknown] => [name, null]),
       ...Object.entries(r.values ?? {}).map(([name, v]): [string, unknown] => [
         name,
-        isImageRef(v) ? { assetId: asset(v.$image), alt: v.$image.alt ?? '' } : c.settings.fields?.[name]?.type === 'list' ? rows(v) : text(v)
+        isImageRef(v)
+          ? { assetId: asset(v.$image), alt: v.$image.alt ?? '' }
+          : c.settings.fields?.[name]?.type === 'list'
+            ? rows(v)
+            : text(v)
       ])
     ]);
     return {
@@ -242,7 +303,9 @@ export function knownHashes(state: ProjectState, source: SourceDoc): Record<stri
   const c = Object.hasOwn(state.collections ?? {}, source.collectionId) ? state.collections[source.collectionId] : undefined;
   if (c?.settings.sourceId !== source.id) return {};
   const known = new Map<string, string>();
-  for (const e of Object.values(c.entries)) if (e.source?.sourceId === source.id && typeof e.source.externalId === 'string' && !known.has(e.source.externalId)) known.set(e.source.externalId, e.source.contentHash);
+  for (const e of Object.values(c.entries))
+    if (e.source?.sourceId === source.id && typeof e.source.externalId === 'string' && !known.has(e.source.externalId))
+      known.set(e.source.externalId, e.source.contentHash);
   // Own keys whatever they are named ("__proto__" included).
   return Object.fromEntries(known);
 }

@@ -93,7 +93,12 @@ function computed(rules: Rule[], el: El, width: number, property: string): strin
     r.decls.forEach(([p, value], i) => {
       if (p !== property) return;
       const key: [number, number, number] = [specificity, r.order, i];
-      if (!best || key[0] > best.key[0] || (key[0] === best.key[0] && (key[1] > best.key[1] || (key[1] === best.key[1] && key[2] >= best.key[2])))) best = { key, value };
+      if (
+        !best ||
+        key[0] > best.key[0] ||
+        (key[0] === best.key[0] && (key[1] > best.key[1] || (key[1] === best.key[1] && key[2] >= best.key[2])))
+      )
+        best = { key, value };
     });
   }
   return best?.value;
@@ -119,11 +124,27 @@ const FEATURES: DesignSpec = {
   name: 'Services grid',
   properties: {
     heading: P.str('Heading', 'Services shaped around your project'),
-    items: P.list('Cards', 'Card', { title: P.str('Title', 'Service') }, [{ title: 'Planning' }, { title: 'Design' }, { title: 'Delivery' }])
+    items: P.list('Cards', 'Card', { title: P.str('Title', 'Service') }, [
+      { title: 'Planning' },
+      { title: 'Design' },
+      { title: 'Delivery' }
+    ])
   },
-  parts: { root: { nodeId: 'root', label: 'Section' }, heading: { nodeId: 'heading', label: 'Heading' }, grid: { nodeId: 'grid', label: 'Card grid' }, card: { nodeId: 'card', label: 'Card' } },
+  parts: {
+    root: { nodeId: 'root', label: 'Section' },
+    heading: { nodeId: 'heading', label: 'Heading' },
+    grid: { nodeId: 'grid', label: 'Card grid' },
+    card: { nodeId: 'card', label: 'Card' }
+  },
   variantAxes: {
-    tone: { label: 'Tone', default: 'default', options: { default: { label: 'Default' }, muted: { label: 'Soft background', styles: { root: { base: { background: tok('color.surface-alt') } } } } } },
+    tone: {
+      label: 'Tone',
+      default: 'default',
+      options: {
+        default: { label: 'Default' },
+        muted: { label: 'Soft background', styles: { root: { base: { background: tok('color.surface-alt') } } } }
+      }
+    },
     layout: {
       label: 'Layout',
       default: 'default',
@@ -145,10 +166,22 @@ const FEATURES: DesignSpec = {
   build: (b) =>
     b.el('root', 'section', { name: 'Section', styles: { base: { paddingBlock: tok('space.3xl') } } }, [
       b.el('inner', 'div', { name: 'Container', styles: { base: { layout: 'stack', gap: tok('space.2xl') } } }, [
-        b.el('intro', 'div', { name: 'Heading group', styles: { base: { layout: 'stack', gap: tok('space.md') } } }, [b.text('heading', 'h2', { $prop: 'heading' }, { name: 'Heading' })]),
-        b.el('grid', 'ul', { name: 'Card grid', styles: { base: { layout: 'grid', columns: 1, gap: tok('space.lg') }, tablet: { columns: 2 }, desktop: { columns: 3 } } }, [
-          b.repeat('cards', 'items', [b.el('card', 'li', { name: 'Card' }, [b.text('card-title', 'h3', { $item: 'title' }, { name: 'Title' })])])
-        ])
+        b.el('intro', 'div', { name: 'Heading group', styles: { base: { layout: 'stack', gap: tok('space.md') } } }, [
+          b.text('heading', 'h2', { $prop: 'heading' }, { name: 'Heading' })
+        ]),
+        b.el(
+          'grid',
+          'ul',
+          {
+            name: 'Card grid',
+            styles: { base: { layout: 'grid', columns: 1, gap: tok('space.lg') }, tablet: { columns: 2 }, desktop: { columns: 3 } }
+          },
+          [
+            b.repeat('cards', 'items', [
+              b.el('card', 'li', { name: 'Card' }, [b.text('card-title', 'h3', { $item: 'title' }, { name: 'Title' })])
+            ])
+          ]
+        )
       ])
     ])
 };
@@ -166,7 +199,11 @@ function withFeatures(): { state: ProjectState; def: ComponentDefinition } {
 }
 
 /** The features grid on a fresh business site, with its variant styles replaced by the ones a case gives. */
-function grid(setup: { node?: Record<string, ResponsiveStyles>; tone?: Record<string, ResponsiveStyles>; layout?: Record<string, ResponsiveStyles> }) {
+function grid(setup: {
+  node?: Record<string, ResponsiveStyles>;
+  tone?: Record<string, ResponsiveStyles>;
+  layout?: Record<string, ResponsiveStyles>;
+}) {
   const { state, def } = withFeatures();
   for (const [id, styles] of Object.entries(setup.node ?? {})) def.tree!.nodes[id].styles = styles;
   def.variantAxes = {
@@ -182,34 +219,57 @@ function grid(setup: { node?: Record<string, ResponsiveStyles>; tone?: Record<st
  */
 function element(def: ComponentDefinition, nodeId: string, extra: string[] = []): El {
   const root = def.tree!.rootIds[0];
-  const selected: Array<[string, string]> = [['tone', 'plain'], ['layout', 'wide']];
+  const selected: Array<[string, string]> = [
+    ['tone', 'plain'],
+    ['layout', 'wide']
+  ];
   const rootClasses = [nodeClass(def, root), ...selected.map(([axis, option]) => variantClass(def, axis, option))];
   const styledBy = (axis: string) => Object.values(def.variantAxes![axis].options).some((o) => !!o.styles?.[nodeId]);
   const own = selected.filter(([axis]) => styledBy(axis)).map(([axis, option]) => variantClass(def, axis, option));
-  return nodeId === root ? { classes: [...rootClasses, ...extra], ancestors: [] } : { classes: [nodeClass(def, nodeId), ...own, ...extra], ancestors: [rootClasses] };
+  return nodeId === root
+    ? { classes: [...rootClasses, ...extra], ancestors: [] }
+    : { classes: [nodeClass(def, nodeId), ...own, ...extra], ancestors: [rootClasses] };
 }
 
 /** For each size: what the Inspector shows as inherited, and what the generated stylesheet renders. */
-function compare(state: ProjectState, def: ComponentDefinition, nodeId: string, prop: 'columns' | 'gridTemplate' | 'columnSpan' | 'rowSpan', property: string) {
+function compare(
+  state: ProjectState,
+  def: ComponentDefinition,
+  nodeId: string,
+  prop: 'columns' | 'gridTemplate' | 'columnSpan' | 'rowSpan',
+  property: string
+) {
   const rules = parseCss(generateComponentsCss(state));
   const inherited = designStyles(def, nodeId, undefined);
   return SIZES.map((size) => {
     const shown = inherited[size]?.[prop];
-    return { size, shown: shown === undefined ? undefined : cssOf(prop, shown), rendered: computed(rules, element(def, nodeId), WIDTH[size], property) };
+    return {
+      size,
+      shown: shown === undefined ? undefined : cssOf(prop, shown),
+      rendered: computed(rules, element(def, nodeId), WIDTH[size], property)
+    };
   });
 }
 
 function visibility(state: ProjectState, def: ComponentDefinition, nodeId: string) {
   const rules = parseCss(generateComponentsCss(state));
   const inherited = designStyles(def, nodeId, undefined);
-  return SIZES.map((size) => ({ size, shownHidden: inherited[size]?.hidden === true, renderedHidden: computed(rules, element(def, nodeId), WIDTH[size], 'display') === 'none' }));
+  return SIZES.map((size) => ({
+    size,
+    shownHidden: inherited[size]?.hidden === true,
+    renderedHidden: computed(rules, element(def, nodeId), WIDTH[size], 'display') === 'none'
+  }));
 }
 
-const agree = (rows: Array<{ shown?: string; rendered?: string }>) => rows.forEach((r) => expect(r.shown, JSON.stringify(r)).toBe(r.rendered));
+const agree = (rows: Array<{ shown?: string; rendered?: string }>) =>
+  rows.forEach((r) => expect(r.shown, JSON.stringify(r)).toBe(r.rendered));
 
 describe('the Inspector’s inherited styles match the generated CSS', () => {
   it('lets a variant’s value for all sizes win over the definition’s desktop value, as the page does', () => {
-    const { state, def } = grid({ node: { grid: { base: { layout: 'grid' }, desktop: { columns: 3 } } }, layout: { grid: { base: { columns: 2 } } } });
+    const { state, def } = grid({
+      node: { grid: { base: { layout: 'grid' }, desktop: { columns: 3 } } },
+      layout: { grid: { base: { columns: 2 } } }
+    });
     // The reported case: the page renders 2 columns on desktop, so the Inspector must not say 3.
     expect(designStyles(def, 'grid', undefined).desktop?.columns).toBe(2);
     // Two columns are kept off phones, where the design sets none.
@@ -231,7 +291,10 @@ describe('the Inspector’s inherited styles match the generated CSS', () => {
   });
 
   it('keeps the design’s phone columns under a variant’s wider grid', () => {
-    const { state, def } = grid({ node: { grid: { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 3 } } }, layout: { grid: { base: { columns: 4 } } } });
+    const { state, def } = grid({
+      node: { grid: { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 3 } } },
+      layout: { grid: { base: { columns: 4 } } }
+    });
     const rows = compare(state, def, 'grid', 'columns', 'grid-template-columns');
     expect(rows.map((r) => r.rendered)).toEqual([cssOf('columns', 1), cssOf('columns', 4), cssOf('columns', 4)]);
     agree(rows);
@@ -246,16 +309,23 @@ describe('the Inspector’s inherited styles match the generated CSS', () => {
       const selected = Object.entries({ tone: 'default', ...variants });
       const root = [nodeClass(def, 'root'), ...selected.map(([axis, o]) => variantClass(def, axis, o))];
       // The grid carries the option of each axis that styles it.
-      const own = selected.filter(([axis]) => Object.values(def.variantAxes![axis].options).some((o) => !!o.styles?.grid)).map(([axis, o]) => variantClass(def, axis, o));
+      const own = selected
+        .filter(([axis]) => Object.values(def.variantAxes![axis].options).some((o) => !!o.styles?.grid))
+        .map(([axis, o]) => variantClass(def, axis, o));
       for (const size of SIZES) {
         const shown = inherited[size]?.columns;
-        expect(shown === undefined ? undefined : cssOf('columns', shown), `${option} on ${size}`).toBe(computed(rules, { classes: [nodeClass(def, 'grid'), ...own], ancestors: [root] }, WIDTH[size], 'grid-template-columns'));
+        expect(shown === undefined ? undefined : cssOf('columns', shown), `${option} on ${size}`).toBe(
+          computed(rules, { classes: [nodeClass(def, 'grid'), ...own], ancestors: [root] }, WIDTH[size], 'grid-template-columns')
+        );
       }
     }
   });
 
   it('keeps a variant’s grid template and a wide span off phones', () => {
-    const { state, def } = grid({ node: { grid: { base: { layout: 'grid' } }, heading: { base: { columnSpan: 2 } } }, layout: { grid: { base: { gridTemplate: '2fr 1fr' } } } });
+    const { state, def } = grid({
+      node: { grid: { base: { layout: 'grid' } }, heading: { base: { columnSpan: 2 } } },
+      layout: { grid: { base: { gridTemplate: '2fr 1fr' } } }
+    });
     const template = compare(state, def, 'grid', 'gridTemplate', 'grid-template-columns');
     expect(template.map((r) => r.rendered)).toEqual([undefined, cssOf('gridTemplate', '2fr 1fr'), cssOf('gridTemplate', '2fr 1fr')]);
     agree(template);
@@ -280,7 +350,10 @@ describe('the Inspector’s inherited styles match the generated CSS', () => {
     expect(span.map((r) => r.rendered)).toEqual([undefined, cssOf('rowSpan', '2'), cssOf('rowSpan', '2')]);
     agree(span);
     // A variant's taller span wins from tablet up; the design's own phone span still applies on phones.
-    const variant = grid({ node: { grid: { base: { layout: 'grid' } }, heading: { base: { rowSpan: '2' }, phone: { rowSpan: 2 } } }, layout: { heading: { base: { rowSpan: 3 } } } });
+    const variant = grid({
+      node: { grid: { base: { layout: 'grid' } }, heading: { base: { rowSpan: '2' }, phone: { rowSpan: 2 } } },
+      layout: { heading: { base: { rowSpan: 3 } } }
+    });
     const spans = compare(variant.state, variant.def, 'heading', 'rowSpan', 'grid-row');
     expect(spans.map((r) => r.rendered)).toEqual([cssOf('rowSpan', 2), cssOf('rowSpan', 3), cssOf('rowSpan', 3)]);
     agree(spans);
@@ -288,7 +361,9 @@ describe('the Inspector’s inherited styles match the generated CSS', () => {
 
   it('keeps column sizes for all sizes off phones, and lets them override the column count from tablet up (#205)', () => {
     // The Grid element as inserted (one column, three on desktop), then given uneven column sizes for All sizes.
-    const { state, def } = grid({ node: { grid: { base: { layout: 'grid', columns: 1, gridTemplate: '1fr 2fr' }, desktop: { columns: 3 } } } });
+    const { state, def } = grid({
+      node: { grid: { base: { layout: 'grid', columns: 1, gridTemplate: '1fr 2fr' }, desktop: { columns: 3 } } }
+    });
     const rows = compare(state, def, 'grid', 'gridTemplate', 'grid-template-columns');
     expect(rows.map((r) => r.rendered)).toEqual([cssOf('columns', 1), cssOf('gridTemplate', '1fr 2fr'), cssOf('gridTemplate', '1fr 2fr')]);
     const inherited = designStyles(def, 'grid', undefined);
@@ -300,80 +375,136 @@ describe('the Inspector’s inherited styles match the generated CSS', () => {
   });
 
   it('applies column sizes set for one size there only, and a phone’s own column sizes on phones (#205)', () => {
-    const tabletOnly = grid({ node: { grid: { base: { layout: 'grid', columns: 1 }, tablet: { gridTemplate: '1fr 2fr' }, desktop: { columns: 3 } } } });
+    const tabletOnly = grid({
+      node: { grid: { base: { layout: 'grid', columns: 1 }, tablet: { gridTemplate: '1fr 2fr' }, desktop: { columns: 3 } } }
+    });
     const shownAt = (g: ReturnType<typeof grid>) => {
       const rules = parseCss(generateComponentsCss(g.state));
       const inherited = designStyles(g.def, 'grid', undefined);
       return SIZES.map((size) => {
         const at = inherited[size];
-        const shown = at?.gridTemplate !== undefined ? cssOf('gridTemplate', at.gridTemplate) : at?.columns !== undefined ? cssOf('columns', at.columns) : undefined;
+        const shown =
+          at?.gridTemplate !== undefined
+            ? cssOf('gridTemplate', at.gridTemplate)
+            : at?.columns !== undefined
+              ? cssOf('columns', at.columns)
+              : undefined;
         const rendered = computed(rules, element(g.def, 'grid'), WIDTH[size], 'grid-template-columns');
         expect(shown, size).toBe(rendered);
         return rendered;
       });
     };
     expect(shownAt(tabletOnly)).toEqual([cssOf('columns', 1), cssOf('gridTemplate', '1fr 2fr'), cssOf('columns', 3)]);
-    const phoneOwn = grid({ node: { grid: { base: { layout: 'grid', columns: 1, gridTemplate: '1fr 1fr' }, phone: { gridTemplate: '1fr 2fr' }, desktop: { columns: 3 } } } });
-    expect(shownAt(phoneOwn)).toEqual([cssOf('gridTemplate', '1fr 2fr'), cssOf('gridTemplate', '1fr 1fr'), cssOf('gridTemplate', '1fr 1fr')]);
+    const phoneOwn = grid({
+      node: {
+        grid: { base: { layout: 'grid', columns: 1, gridTemplate: '1fr 1fr' }, phone: { gridTemplate: '1fr 2fr' }, desktop: { columns: 3 } }
+      }
+    });
+    expect(shownAt(phoneOwn)).toEqual([
+      cssOf('gridTemplate', '1fr 2fr'),
+      cssOf('gridTemplate', '1fr 1fr'),
+      cssOf('gridTemplate', '1fr 1fr')
+    ]);
     // A phone's own column count stays, and so does a desktop count of one.
-    const phoneCount = grid({ node: { grid: { base: { layout: 'grid', gridTemplate: '1fr 1fr' }, phone: { columns: 2 }, desktop: { columns: 1 } } } });
+    const phoneCount = grid({
+      node: { grid: { base: { layout: 'grid', gridTemplate: '1fr 1fr' }, phone: { columns: 2 }, desktop: { columns: 1 } } }
+    });
     expect(shownAt(phoneCount)).toEqual([cssOf('columns', 2), cssOf('gridTemplate', '1fr 1fr'), cssOf('gridTemplate', '1fr 1fr')]);
     // A variant's column sizes override that variant's own desktop count too.
-    const variant = grid({ node: { grid: { base: { layout: 'grid', columns: 1 } } }, layout: { grid: { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 4 } } } });
+    const variant = grid({
+      node: { grid: { base: { layout: 'grid', columns: 1 } } },
+      layout: { grid: { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 4 } } }
+    });
     expect(shownAt(variant)).toEqual([cssOf('columns', 1), cssOf('gridTemplate', '2fr 1fr'), cssOf('gridTemplate', '2fr 1fr')]);
     // Column sizes the stylesheet would not write override nothing.
-    const broken = grid({ node: { grid: { base: { layout: 'grid', columns: 1, gridTemplate: 'repeat(99, 1fr)' }, desktop: { columns: 3 } } } });
+    const broken = grid({
+      node: { grid: { base: { layout: 'grid', columns: 1, gridTemplate: 'repeat(99, 1fr)' }, desktop: { columns: 3 } } }
+    });
     const rules = parseCss(generateComponentsCss(broken.state));
-    expect(SIZES.map((size) => computed(rules, element(broken.def, 'grid'), WIDTH[size], 'grid-template-columns'))).toEqual([cssOf('columns', 1), cssOf('columns', 1), cssOf('columns', 3)]);
+    expect(SIZES.map((size) => computed(rules, element(broken.def, 'grid'), WIDTH[size], 'grid-template-columns'))).toEqual([
+      cssOf('columns', 1),
+      cssOf('columns', 1),
+      cssOf('columns', 3)
+    ]);
   });
 
   it('reports a grid template, not a column count, where the template wins', () => {
-    const { state, def } = grid({ node: { grid: { base: { layout: 'grid' }, desktop: { columns: 3 } } }, layout: { grid: { base: { gridTemplate: '2fr 1fr' } } } });
+    const { state, def } = grid({
+      node: { grid: { base: { layout: 'grid' }, desktop: { columns: 3 } } },
+      layout: { grid: { base: { gridTemplate: '2fr 1fr' } } }
+    });
     const inherited = designStyles(def, 'grid', undefined);
     expect(inherited.desktop).toMatchObject({ gridTemplate: '2fr 1fr' });
     expect(inherited.desktop?.columns).toBeUndefined();
     const rules = parseCss(generateComponentsCss(state));
     for (const size of SIZES) {
       const at = inherited[size];
-      const shown = at?.gridTemplate !== undefined ? cssOf('gridTemplate', at.gridTemplate) : at?.columns !== undefined ? cssOf('columns', at.columns) : undefined;
+      const shown =
+        at?.gridTemplate !== undefined
+          ? cssOf('gridTemplate', at.gridTemplate)
+          : at?.columns !== undefined
+            ? cssOf('columns', at.columns)
+            : undefined;
       expect(shown, size).toBe(computed(rules, element(def, 'grid'), WIDTH[size], 'grid-template-columns'));
     }
     // Both in one rule: the grid template is written after the column count, so it wins.
     const same = grid({ node: { grid: { base: { layout: 'grid', columns: 2, gridTemplate: '2fr 1fr' } } } });
     expect(designStyles(same.def, 'grid', undefined).desktop).toMatchObject({ gridTemplate: '2fr 1fr' });
     expect(designStyles(same.def, 'grid', undefined).desktop?.columns).toBeUndefined();
-    expect(computed(parseCss(generateComponentsCss(same.state)), element(same.def, 'grid'), WIDTH.desktop, 'grid-template-columns')).toBe(cssOf('gridTemplate', '2fr 1fr'));
+    expect(computed(parseCss(generateComponentsCss(same.state)), element(same.def, 'grid'), WIDTH.desktop, 'grid-template-columns')).toBe(
+      cssOf('gridTemplate', '2fr 1fr')
+    );
   });
 
   it('never shows the design’s All sizes column count at a size where a grid template wins', () => {
-    const { def } = grid({ node: { grid: { base: { layout: 'grid', columns: 1 } } }, layout: { grid: { base: { gridTemplate: '2fr 1fr' } } } });
+    const { def } = grid({
+      node: { grid: { base: { layout: 'grid', columns: 1 } } },
+      layout: { grid: { base: { gridTemplate: '2fr 1fr' } } }
+    });
     const inherited = designStyles(def, 'grid', undefined);
     expect(inherited.base?.columns).toBe(1);
     expect(styleUnder({ prop: 'columns', scope: 'phone', styles: undefined, inherited })).toEqual({ value: 1, from: 'design' });
     expect(styleUnder({ prop: 'columns', scope: 'tablet', styles: undefined, inherited })).toEqual({ value: undefined, from: undefined });
-    expect(styleUnder({ prop: 'gridTemplate', scope: 'tablet', styles: undefined, inherited })).toEqual({ value: '2fr 1fr', from: 'design' });
+    expect(styleUnder({ prop: 'gridTemplate', scope: 'tablet', styles: undefined, inherited })).toEqual({
+      value: '2fr 1fr',
+      from: 'design'
+    });
   });
 
   it('gives All sizes no design value that no size shows', () => {
-    const { state, def } = grid({ node: { grid: { base: { layout: 'grid', columns: 3 } } }, layout: { grid: { base: { columns: 2 }, phone: { columns: 2 } } } });
+    const { state, def } = grid({
+      node: { grid: { base: { layout: 'grid', columns: 3 } } },
+      layout: { grid: { base: { columns: 2 }, phone: { columns: 2 } } }
+    });
     const inherited = designStyles(def, 'grid', undefined);
     expect(inherited.base?.columns).toBeUndefined();
     const rows = compare(state, def, 'grid', 'columns', 'grid-template-columns');
     expect(rows.map((r) => r.rendered)).toEqual([cssOf('columns', 2), cssOf('columns', 2), cssOf('columns', 2)]);
     agree(rows);
     // Where it does show somewhere, it stays: the Features grid's own one column on phones.
-    expect(designStyles(grid({ node: { grid: { base: { layout: 'grid', columns: 1 }, desktop: { columns: 3 } } } }).def, 'grid', undefined).base?.columns).toBe(1);
+    expect(
+      designStyles(grid({ node: { grid: { base: { layout: 'grid', columns: 1 }, desktop: { columns: 3 } } } }).def, 'grid', undefined).base
+        ?.columns
+    ).toBe(1);
   });
 
   it('shows a part a later axis shows again at every size, even where an earlier axis hides it at one size', () => {
-    const { state, def } = grid({ node: { heading: {} }, tone: { heading: { desktop: { hidden: true } } }, layout: { heading: { base: { hidden: false } } } });
+    const { state, def } = grid({
+      node: { heading: {} },
+      tone: { heading: { desktop: { hidden: true } } },
+      layout: { heading: { base: { hidden: false } } }
+    });
     const rows = visibility(state, def, 'heading');
     expect(rows.map((r) => r.renderedHidden)).toEqual([false, false, false]);
     rows.forEach((r) => expect(r.shownHidden, r.size).toBe(r.renderedHidden));
   });
 
   it('folds “hidden, but shown on phone” the way the stylesheet writes it', () => {
-    const { state, def } = grid({ node: { heading: {} }, tone: { heading: { base: { hidden: false } } }, layout: { heading: { base: { hidden: true }, phone: { hidden: false } } } });
+    const { state, def } = grid({
+      node: { heading: {} },
+      tone: { heading: { base: { hidden: false } } },
+      layout: { heading: { base: { hidden: true }, phone: { hidden: false } } }
+    });
     const rows = visibility(state, def, 'heading');
     expect(rows.map((r) => r.renderedHidden)).toEqual([false, true, true]);
     rows.forEach((r) => expect(r.shownHidden, r.size).toBe(r.renderedHidden));
@@ -390,13 +521,20 @@ describe('the Inspector’s inherited styles match the generated CSS', () => {
     for (const shown of [{ base: { hidden: false } }, { phone: { hidden: false } }] as ResponsiveStyles[]) {
       const { state, def } = grid({ node: { heading: {} }, tone: { heading: shown }, layout: { heading: { base: { hidden: true } } } });
       const rows = visibility(state, def, 'heading');
-      expect(rows.map((r) => r.renderedHidden), JSON.stringify(shown)).toEqual([true, true, true]);
+      expect(
+        rows.map((r) => r.renderedHidden),
+        JSON.stringify(shown)
+      ).toEqual([true, true, true]);
       rows.forEach((r) => expect(r.shownHidden, `${JSON.stringify(shown)} on ${r.size}`).toBe(r.renderedHidden));
     }
   });
 
   it('shows on one size what an earlier axis hides for all sizes', () => {
-    const { state, def } = grid({ node: { heading: {} }, tone: { heading: { base: { hidden: true } } }, layout: { heading: { phone: { hidden: false } } } });
+    const { state, def } = grid({
+      node: { heading: {} },
+      tone: { heading: { base: { hidden: true } } },
+      layout: { heading: { phone: { hidden: false } } }
+    });
     const rows = visibility(state, def, 'heading');
     expect(rows.map((r) => r.renderedHidden)).toEqual([false, true, true]);
     rows.forEach((r) => expect(r.shownHidden, r.size).toBe(r.renderedHidden));
@@ -433,11 +571,16 @@ describe('the Inspector’s inherited styles match the generated CSS', () => {
 describe('a placement’s own grid for all sizes', () => {
   /** The features grid on the home page with its card grid set to `columns` columns for all sizes. */
   function placed(columns: number) {
-    const { state, def } = grid({ node: { grid: { base: { layout: 'grid' }, desktop: { columns: 3 } } }, layout: { grid: { base: { columns: 2 } } } });
+    const { state, def } = grid({
+      node: { grid: { base: { layout: 'grid' }, desktop: { columns: 3 } } },
+      layout: { grid: { base: { columns: 2 } } }
+    });
     const owner = { kind: 'page' as const, id: state.site.homePageId };
     const page = state.pages[state.site.homePageId];
     const inst = page.rootIds.map((id) => page.nodes[id] as InstanceNode).find((n) => n.definitionId === def.id)!;
-    const s = applyOperations(state, [{ type: 'node.setStyle', owner, nodeId: inst.id, partId: 'grid', scope: 'base', property: 'columns', value: columns }]).state;
+    const s = applyOperations(state, [
+      { type: 'node.setStyle', owner, nodeId: inst.id, partId: 'grid', scope: 'base', property: 'columns', value: columns }
+    ]).state;
     return { s, def: s.components[def.id], inst: s.pages[s.site.homePageId].nodes[inst.id] as InstanceNode };
   }
 
@@ -450,11 +593,19 @@ describe('a placement’s own grid for all sizes', () => {
       const own = inst.overrides?.grid?.[size as ResponsiveScope]?.columns;
       const under = styleUnder({ prop: 'columns', scope: size, styles: inst.overrides?.grid, inherited, wideColumns: true });
       const shown = own ?? under.value;
-      expect(shown === undefined ? undefined : cssOf('columns', shown), size).toBe(computed(rules, el, WIDTH[size], 'grid-template-columns'));
+      expect(shown === undefined ? undefined : cssOf('columns', shown), size).toBe(
+        computed(rules, el, WIDTH[size], 'grid-template-columns')
+      );
     }
     // On phones the row names no source: neither the placement's grid nor the design reaches it.
-    expect(styleUnder({ prop: 'columns', scope: 'phone', styles: inst.overrides?.grid, inherited, wideColumns: true })).toEqual({ value: undefined, from: undefined });
-    expect(styleUnder({ prop: 'columns', scope: 'tablet', styles: inst.overrides?.grid, inherited, wideColumns: true })).toEqual({ value: 5, from: 'all-sizes' });
+    expect(styleUnder({ prop: 'columns', scope: 'phone', styles: inst.overrides?.grid, inherited, wideColumns: true })).toEqual({
+      value: undefined,
+      from: undefined
+    });
+    expect(styleUnder({ prop: 'columns', scope: 'tablet', styles: inst.overrides?.grid, inherited, wideColumns: true })).toEqual({
+      value: 5,
+      from: 'all-sizes'
+    });
   });
 
   it('shows no design column count where the placement’s own grid template wins', () => {
@@ -470,8 +621,11 @@ describe('a placement’s own grid for all sizes', () => {
     const el = element(def, 'grid', [overrideClass(inst.id, 'grid')]);
     for (const size of SIZES) {
       const columns = styleUnder({ prop: 'columns', scope: size, styles: own, inherited, wideColumns: true }).value;
-      const template = own?.[size as ResponsiveScope]?.gridTemplate ?? styleUnder({ prop: 'gridTemplate', scope: size, styles: own, inherited, wideColumns: true }).value;
-      const shown = template !== undefined ? cssOf('gridTemplate', template) : columns !== undefined ? cssOf('columns', columns) : undefined;
+      const template =
+        own?.[size as ResponsiveScope]?.gridTemplate ??
+        styleUnder({ prop: 'gridTemplate', scope: size, styles: own, inherited, wideColumns: true }).value;
+      const shown =
+        template !== undefined ? cssOf('gridTemplate', template) : columns !== undefined ? cssOf('columns', columns) : undefined;
       expect(shown, size).toBe(computed(rules, el, WIDTH[size], 'grid-template-columns'));
     }
     expect(styleUnder({ prop: 'columns', scope: 'desktop', styles: own, inherited, wideColumns: true }).value).toBeUndefined();
@@ -480,7 +634,9 @@ describe('a placement’s own grid for all sizes', () => {
   it('weighs a placement’s own column count and grid template against each other as the stylesheet does', () => {
     const { s, def, inst } = placed(1);
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    const t = applyOperations(s, [{ type: 'node.setStyle', owner, nodeId: inst.id, partId: 'grid', scope: 'base', property: 'gridTemplate', value: '2fr 1fr' }]).state;
+    const t = applyOperations(s, [
+      { type: 'node.setStyle', owner, nodeId: inst.id, partId: 'grid', scope: 'base', property: 'gridTemplate', value: '2fr 1fr' }
+    ]).state;
     const own = (t.pages[t.site.homePageId].nodes[inst.id] as InstanceNode).overrides?.grid;
     const inherited = designStyles(def, 'grid', inst.variants);
     const under = (prop: string, scope: ResponsiveScope) => styleUnder({ prop, scope, styles: own, inherited, wideColumns: true });
@@ -495,49 +651,104 @@ describe('a placement’s own grid for all sizes', () => {
     expect(computed(rules, el, WIDTH.tablet, 'grid-template-columns')).toBe(cssOf('gridTemplate', '2fr 1fr'));
     // Under All sizes, a template kept off phones leaves the design's own value in view.
     const onlyTemplate = { base: { gridTemplate: '2fr 1fr' } };
-    expect(styleUnder({ prop: 'columns', scope: 'base', styles: onlyTemplate, inherited: { base: { columns: 1 }, phone: { columns: 1 } }, wideColumns: true })).toEqual({ value: 1, from: 'design' });
+    expect(
+      styleUnder({
+        prop: 'columns',
+        scope: 'base',
+        styles: onlyTemplate,
+        inherited: { base: { columns: 1 }, phone: { columns: 1 } },
+        wideColumns: true
+      })
+    ).toEqual({ value: 1, from: 'design' });
   });
 
   it('keeps a placement shown at every size where it is shown for all sizes and the design hides it', () => {
-    const inherited = { base: { hidden: true }, phone: { hidden: true }, tablet: { hidden: true }, desktop: { hidden: true } } as ResponsiveStyles;
+    const inherited = {
+      base: { hidden: true },
+      phone: { hidden: true },
+      tablet: { hidden: true },
+      desktop: { hidden: true }
+    } as ResponsiveStyles;
     const own = { base: { hidden: false }, phone: { hidden: false } } as ResponsiveStyles;
-    for (const scope of ['tablet', 'desktop'] as const) expect(styleUnder({ prop: 'hidden', scope, styles: own, inherited, wideColumns: true }), scope).toEqual({ value: false, from: 'all-sizes' });
+    for (const scope of ['tablet', 'desktop'] as const)
+      expect(styleUnder({ prop: 'hidden', scope, styles: own, inherited, wideColumns: true }), scope).toEqual({
+        value: false,
+        from: 'all-sizes'
+      });
   });
 
   it('offers no All sizes design column count that the placement’s own template leaves showing nowhere', () => {
     const inherited = { base: { columns: 3 }, phone: { columns: 1 }, tablet: { columns: 3 }, desktop: { columns: 3 } } as ResponsiveStyles;
-    expect(styleUnder({ prop: 'columns', scope: 'base', styles: { base: { gridTemplate: '2fr 1fr' } }, inherited, wideColumns: true })).toEqual({ value: undefined, from: undefined });
-    expect(styleUnder({ prop: 'columns', scope: 'base', styles: undefined, inherited, wideColumns: true })).toEqual({ value: 3, from: 'design' });
+    expect(
+      styleUnder({ prop: 'columns', scope: 'base', styles: { base: { gridTemplate: '2fr 1fr' } }, inherited, wideColumns: true })
+    ).toEqual({ value: undefined, from: undefined });
+    expect(styleUnder({ prop: 'columns', scope: 'base', styles: undefined, inherited, wideColumns: true })).toEqual({
+      value: 3,
+      from: 'design'
+    });
   });
 
   it('lets a design’s All sizes column sizes override its own column counts from tablet up while editing it everywhere (#205)', () => {
     const original = { base: { layout: 'grid', columns: 1 }, tablet: { columns: 2 }, desktop: { columns: 3 } } as ResponsiveStyles;
     const changed = { base: { gridTemplate: '2fr 1fr' } } as ResponsiveStyles;
     for (const scope of ['tablet', 'desktop'] as const) {
-      expect(styleUnder({ prop: 'columns', scope, styles: changed, inherited: original, designSizesWin: true }), scope).toEqual({ value: undefined, from: undefined });
-      expect(styleUnder({ prop: 'gridTemplate', scope, styles: changed, inherited: original, designSizesWin: true }), scope).toEqual({ value: '2fr 1fr', from: 'all-sizes' });
+      expect(styleUnder({ prop: 'columns', scope, styles: changed, inherited: original, designSizesWin: true }), scope).toEqual({
+        value: undefined,
+        from: undefined
+      });
+      expect(styleUnder({ prop: 'gridTemplate', scope, styles: changed, inherited: original, designSizesWin: true }), scope).toEqual({
+        value: '2fr 1fr',
+        from: 'all-sizes'
+      });
     }
     // Phones keep the design's own column count, and without the column sizes each size's count shows again.
-    expect(styleUnder({ prop: 'columns', scope: 'phone', styles: changed, inherited: original, designSizesWin: true })).toEqual({ value: 1, from: 'design' });
-    expect(styleUnder({ prop: 'gridTemplate', scope: 'phone', styles: changed, inherited: original, designSizesWin: true })).toEqual({ value: undefined, from: undefined });
-    expect(styleUnder({ prop: 'columns', scope: 'tablet', styles: {}, inherited: original, designSizesWin: true })).toEqual({ value: 2, from: 'design' });
+    expect(styleUnder({ prop: 'columns', scope: 'phone', styles: changed, inherited: original, designSizesWin: true })).toEqual({
+      value: 1,
+      from: 'design'
+    });
+    expect(styleUnder({ prop: 'gridTemplate', scope: 'phone', styles: changed, inherited: original, designSizesWin: true })).toEqual({
+      value: undefined,
+      from: undefined
+    });
+    expect(styleUnder({ prop: 'columns', scope: 'tablet', styles: {}, inherited: original, designSizesWin: true })).toEqual({
+      value: 2,
+      from: 'design'
+    });
     // Column sizes the design already had override its counts the same way.
     const withSizes = { ...original, base: { ...original.base, gridTemplate: '2fr 1fr' } } as ResponsiveStyles;
-    expect(styleUnder({ prop: 'columns', scope: 'desktop', styles: {}, inherited: withSizes, designSizesWin: true })).toEqual({ value: undefined, from: undefined });
+    expect(styleUnder({ prop: 'columns', scope: 'desktop', styles: {}, inherited: withSizes, designSizesWin: true })).toEqual({
+      value: undefined,
+      from: undefined
+    });
   });
 
   it('keeps one column for all sizes on phones too', () => {
     const { s, def, inst } = placed(1);
     const inherited = designStyles(def, 'grid', inst.variants);
-    expect(styleUnder({ prop: 'columns', scope: 'phone', styles: inst.overrides?.grid, inherited, wideColumns: true })).toEqual({ value: 1, from: 'all-sizes' });
+    expect(styleUnder({ prop: 'columns', scope: 'phone', styles: inst.overrides?.grid, inherited, wideColumns: true })).toEqual({
+      value: 1,
+      from: 'all-sizes'
+    });
     const rules = parseCss(`${generateComponentsCss(s)}\n${generateSiteCss(s)}`);
-    expect(computed(rules, element(def, 'grid', [overrideClass(inst.id, 'grid')]), WIDTH.phone, 'grid-template-columns')).toBe(cssOf('columns', 1));
+    expect(computed(rules, element(def, 'grid', [overrideClass(inst.id, 'grid')]), WIDTH.phone, 'grid-template-columns')).toBe(
+      cssOf('columns', 1)
+    );
   });
 });
 
 describe('motion rows in the inspector (#351)', () => {
-  const shown = (prop: string, styles: ResponsiveStyles | undefined, inherited: ResponsiveStyles | undefined, allowed?: string[], scope: ResponsiveScope = 'base') =>
-    refinementShown(prop, (p) => styleReached({ prop: p, scope, styles, inherited }), (p) => !allowed || allowed.includes(p));
+  const shown = (
+    prop: string,
+    styles: ResponsiveStyles | undefined,
+    inherited: ResponsiveStyles | undefined,
+    allowed?: string[],
+    scope: ResponsiveScope = 'base'
+  ) =>
+    refinementShown(
+      prop,
+      (p) => styleReached({ prop: p, scope, styles, inherited }),
+      (p) => !allowed || allowed.includes(p)
+    );
 
   it('shows an origin once a scale or rotation is in effect, from the design or another size', () => {
     expect(shown('transformOrigin', undefined, undefined)).toBe(false);

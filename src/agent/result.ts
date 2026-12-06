@@ -38,7 +38,8 @@ interface Landed {
  * What a tool's handler returns. `content` is the tool's own fields on success, or the failure; either may name the
  * revision it reflects (a change names the one it made), and executeTool gives the rest the revision the call read.
  */
-export type ToolOutcome = ({ ok: true; content: Record<string, unknown> } & Landed) | { ok: false; content: { revision?: number; error: ToolError } };
+export type ToolOutcome =
+  ({ ok: true; content: Record<string, unknown> } & Landed) | { ok: false; content: { revision?: number; error: ToolError } };
 
 /** An outcome whose content is the whole result the model sees; its `ok` is always the result's. */
 export interface ResultOutcome extends Landed {
@@ -66,8 +67,17 @@ const RECOVERABLE: Record<ToolErrorCode, boolean> = {
 };
 
 /** A failed call. `details`: what else the model needs to correct it, such as each field's problem. */
-export function toolError(code: ToolErrorCode, message: string, opts: { details?: unknown; recoverable?: boolean; revision?: number } = {}): Extract<ToolOutcome, { ok: false }> {
-  const error: ToolError = { code, message, recoverable: opts.recoverable ?? RECOVERABLE[code], ...(opts.details !== undefined ? { details: opts.details } : {}) };
+export function toolError(
+  code: ToolErrorCode,
+  message: string,
+  opts: { details?: unknown; recoverable?: boolean; revision?: number } = {}
+): Extract<ToolOutcome, { ok: false }> {
+  const error: ToolError = {
+    code,
+    message,
+    recoverable: opts.recoverable ?? RECOVERABLE[code],
+    ...(opts.details !== undefined ? { details: opts.details } : {})
+  };
   return { ok: false, content: { ...(opts.revision !== undefined ? { revision: opts.revision } : {}), error } };
 }
 
@@ -168,7 +178,9 @@ export function serializeResult(result: ToolResult, tool = '', applied = false):
       } else rest[k] = v;
     }
     head = { ok, revision, ...kept };
-    how = applied ? 'The change was applied: only this report of it was cut. Do not send the call again; read what it changed to see the rest.' : (MORE[tool] ?? 'Ask for less (one item or a narrower range) to see the rest.');
+    how = applied
+      ? 'The change was applied: only this report of it was cut. Do not send the call again; read what it changed to see the rest.'
+      : (MORE[tool] ?? 'Ask for less (one item or a narrower range) to see the rest.');
   } else {
     const { details, ...error } = result.error;
     // What went wrong comes first, so a message too long to sit beside anything else keeps its start.
@@ -177,18 +189,30 @@ export function serializeResult(result: ToolResult, tool = '', applied = false):
     head = { ok: false, revision: result.revision, error: { ...error, message: shortened ? `${message}… (cut)` : message } };
     rest = details === undefined ? {} : { details };
     at = 'error.';
-    how = error.recoverable ? 'Correct what the message names and try again.' : 'No call can do this in this request: do not try it again, and follow what the message says instead.';
+    how = error.recoverable
+      ? 'Correct what the message names and try again.'
+      : 'No call can do this in this request: do not try it again, and follow what the message says instead.';
   }
   const keys = Object.keys(rest);
   const body = JSON.stringify(rest);
   // Where each field of the rest ends in its JSON text, to name the ones a cut reaches.
   const ends = keys.map((_, i) => JSON.stringify(Object.fromEntries(Object.entries(rest).slice(0, i + 1))).length - 1);
   const named = (n: number) => {
-    const out = [...(shortened ? ['error.message'] : []), ...keys.filter((_, i) => ends[i] > n).map((k) => `${at}${k.length > NAME_CHARS ? `${k.slice(0, NAME_CHARS)}…` : k}`)];
+    const out = [
+      ...(shortened ? ['error.message'] : []),
+      ...keys.filter((_, i) => ends[i] > n).map((k) => `${at}${k.length > NAME_CHARS ? `${k.slice(0, NAME_CHARS)}…` : k}`)
+    ];
     return out.length > MAX_NAMED ? [...out.slice(0, MAX_NAMED), `and ${out.length - MAX_NAMED} more`] : out;
   };
-  const note = (n: number) => `This result was ${whole.length} characters, more than the ${MAX_RESULT_CHARS} one result holds: leftOut names what was cut short or left out${n > 0 ? ', and partial holds the start of it as JSON text' : ''}. ${how}`;
-  const cut = (n: number) => ({ ...head, truncated: true, leftOut: named(n), note: note(n), ...(n > 0 ? { partial: body.slice(0, n) } : {}) });
+  const note = (n: number) =>
+    `This result was ${whole.length} characters, more than the ${MAX_RESULT_CHARS} one result holds: leftOut names what was cut short or left out${n > 0 ? ', and partial holds the start of it as JSON text' : ''}. ${how}`;
+  const cut = (n: number) => ({
+    ...head,
+    truncated: true,
+    leftOut: named(n),
+    note: note(n),
+    ...(n > 0 ? { partial: body.slice(0, n) } : {})
+  });
   let lo = 0;
   // A start of the rest longer than a whole result never fits, whatever it escapes to.
   let hi = keys.length ? Math.min(body.length, MAX_RESULT_CHARS) : 0;
@@ -203,7 +227,14 @@ export function serializeResult(result: ToolResult, tool = '', applied = false):
   if (out.length <= MAX_RESULT_CHARS) return out;
   // Bounded as everything above is, this is never reached; the envelope alone is the last resort.
   const { ok, revision } = result;
-  return JSON.stringify({ ok, revision, ...(result.ok ? {} : { error: head.error }), truncated: true, leftOut: ['everything else'], note: note(0) });
+  return JSON.stringify({
+    ok,
+    revision,
+    ...(result.ok ? {} : { error: head.error }),
+    truncated: true,
+    leftOut: ['everything else'],
+    note: note(0)
+  });
 }
 
 /** What the model is told when the author saved edits of their own while it waited for their answer (#1281). */

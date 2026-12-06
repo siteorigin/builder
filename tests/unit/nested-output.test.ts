@@ -94,12 +94,19 @@ afterAll(async () => {
 });
 
 /** Computed styles of the elements a selector finds, in a browser at the given width, on a rendered page. */
-async function computed(page: { body: string; css: string }, selector: string, props: string[], width = 1200): Promise<Array<Record<string, string>>> {
+async function computed(
+  page: { body: string; css: string },
+  selector: string,
+  props: string[],
+  width = 1200
+): Promise<Array<Record<string, string>>> {
   const tab = await browser!.newPage({ viewport: { width, height: 800 } });
   try {
     await tab.setContent(`<!doctype html><html><head><style>${page.css}</style></head><body>${page.body}</body></html>`);
     // A string, as the browser runs it: these tests compile without the DOM's types.
-    return (await tab.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => Object.fromEntries(${JSON.stringify(props)}.map((n) => [n, getComputedStyle(el).getPropertyValue(n)])))`)) as Array<Record<string, string>>;
+    return (await tab.evaluate(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => Object.fromEntries(${JSON.stringify(props)}.map((n) => [n, getComputedStyle(el).getPropertyValue(n)])))`
+    )) as Array<Record<string, string>>;
   } finally {
     await tab.close();
   }
@@ -109,7 +116,11 @@ async function computed(page: { body: string; css: string }, selector: string, p
  * Server-render one page of the generated site (the exported one, or the editor's variant): its head, its body,
  * and the stylesheets a visitor gets with it (the site's sheets, then each component's own scoped styles).
  */
-async function renderPage(s: ProjectState, page: PageDoc = home(s), opts: { instrument?: boolean } = {}): Promise<{ head: string; body: string; css: string }> {
+async function renderPage(
+  s: ProjectState,
+  page: PageDoc = home(s),
+  opts: { instrument?: boolean } = {}
+): Promise<{ head: string; body: string; css: string }> {
   mkdirSync(resolve('.tmp'), { recursive: true });
   const dir = mkdtempSync(join(resolve('.tmp'), 'nested-'));
   roots.push(dir);
@@ -156,7 +167,11 @@ function classDef(s: ProjectState) {
     name: 'Badge',
     properties: { class: P.str('Class', 'Standard'), note: P.str('Note', 'Note') },
     parts: { root: { nodeId: 'root', label: 'Badge' } },
-    build: (b) => b.el('root', 'div', { name: 'Badge' }, [b.text('value', 'p', prop('class'), { name: 'Value', when: prop('class') }), b.text('note', 'p', prop('note'))])
+    build: (b) =>
+      b.el('root', 'div', { name: 'Badge' }, [
+        b.text('value', 'p', prop('class'), { name: 'Value', when: prop('class') }),
+        b.text('note', 'p', prop('note'))
+      ])
   });
 }
 
@@ -166,9 +181,16 @@ describe('converting a component with a property named class to code', () => {
     const def = addDef(s, {
       componentId: 'project.tags',
       name: 'Tags',
-      properties: { tags: P.list('Tags', 'Tag', { class: P.str('Class', 'Plain'), label: P.str('Label', 'Tag') }, [{ class: 'Gold', label: 'One' }], { titleField: 'class' }) },
+      properties: {
+        tags: P.list('Tags', 'Tag', { class: P.str('Class', 'Plain'), label: P.str('Label', 'Tag') }, [{ class: 'Gold', label: 'One' }], {
+          titleField: 'class'
+        })
+      },
       parts: { root: { nodeId: 'root', label: 'Tags' } },
-      build: (b) => b.el('root', 'ul', { name: 'Tags' }, [b.repeat('tag-items', 'tags', [b.text('tag', 'span', item('class'), { name: 'Tag', when: item('class') })])])
+      build: (b) =>
+        b.el('root', 'ul', { name: 'Tags' }, [
+          b.repeat('tag-items', 'tags', [b.text('tag', 'span', item('class'), { name: 'Tag', when: item('class') })])
+        ])
     });
     // A saved item still holds a stale key the new name must not take.
     const node = place(s, def);
@@ -179,12 +201,18 @@ describe('converting a component with a property named class to code', () => {
     expect(Object.keys(tags.fields)).toEqual(['classValue2', 'label']);
     expect(tags.titleField).toBe('classValue2');
     expect((tags.default as ListItem[]).map((t) => t.classValue2)).toEqual(['Gold']);
-    expect((home(r.state).nodes[node.id] as InstanceNode).props.tags).toEqual([{ id: 't1', classValue2: 'Silver', label: 'A', classValue: 'Old' }]);
+    expect((home(r.state).nodes[node.id] as InstanceNode).props.tags).toEqual([
+      { id: 't1', classValue2: 'Silver', label: 'A', classValue: 'Old' }
+    ]);
     expect(compileErrors(r.state)).toEqual([]);
     expect((await renderPage(r.state)).body).toMatch(/<span[^>]*>Silver<\/span>/);
     // Saving the manifest again, with a label changed, is accepted.
     const relabelled = { ...code.properties, tags: { ...tags, label: 'Labels' } };
-    expect(() => applyOperations(r.state, [{ type: 'component.updateSource', definitionId: code.id, source: code.source!, properties: relabelled as Record<string, unknown> }])).not.toThrow();
+    expect(() =>
+      applyOperations(r.state, [
+        { type: 'component.updateSource', definitionId: code.id, source: code.source!, properties: relabelled as Record<string, unknown> }
+      ])
+    ).not.toThrow();
   });
 
   it('leaves the fields of a list the design around it hands on, whose rows keep their keys', async () => {
@@ -194,7 +222,10 @@ describe('converting a component with a property named class to code', () => {
       name: 'Tags',
       properties: { tags: P.list('Tags', 'Tag', { class: P.str('Class', 'Plain') }, [{ class: 'Plain' }]) },
       parts: { root: { nodeId: 'root', label: 'Tags' } },
-      build: (b) => b.el('root', 'div', { name: 'Tags' }, [b.repeat('tag-items', 'tags', [b.text('tag', 'span', item('class'), { name: 'Tag', when: item('class') })])])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Tags' }, [
+          b.repeat('tag-items', 'tags', [b.text('tag', 'span', item('class'), { name: 'Tag', when: item('class') })])
+        ])
     });
     const outer = addDef(s, {
       componentId: 'project.shelf',
@@ -205,7 +236,9 @@ describe('converting a component with a property named class to code', () => {
     });
     const inner = nest(outer, 'root', tags, { tags: prop('rows') });
     place(s, outer);
-    const r = applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'component', id: outer.id }, nodeId: inner.id, name: 'Tags code' }]);
+    const r = applyOperations(s, [
+      { type: 'component.convertToCode', owner: { kind: 'component', id: outer.id }, nodeId: inner.id, name: 'Tags code' }
+    ]);
     expect(Object.keys((r.state.components[r.results[0].definitionId as string].properties.tags as ListProp).fields)).toEqual(['class']);
     expect(compileErrors(r.state)).toEqual([]);
     expect((await renderPage(r.state)).body).toMatch(/<span[^>]*>Gold<\/span>/);
@@ -218,7 +251,10 @@ describe('converting a component with a property named class to code', () => {
       name: 'Tags',
       properties: { tags: P.list('Tags', 'Tag', { class: P.str('Class', 'Plain') }, [{ class: 'Plain' }]) },
       parts: { root: { nodeId: 'root', label: 'Tags' } },
-      build: (b) => b.el('root', 'div', { name: 'Tags' }, [b.repeat('tag-items', 'tags', [b.text('tag', 'span', item('class'), { name: 'Tag', when: item('class') })])])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Tags' }, [
+          b.repeat('tag-items', 'tags', [b.text('tag', 'span', item('class'), { name: 'Tag', when: item('class') })])
+        ])
     });
     const outer = addDef(s, {
       componentId: 'project.shelf',
@@ -264,7 +300,9 @@ describe('converting a component with a property named class to code', () => {
     const { body } = await renderPage(t);
     expect(body).toMatch(/<p[^>]*>Premium<\/p>/);
     // A placement style still reaches the root through `class`, beside the value.
-    const styled = applyOperations(t, [{ type: 'node.setStyle', owner: pageOwner(t), nodeId: node.id, scope: 'base', property: 'color', value: '#123456' }]).state;
+    const styled = applyOperations(t, [
+      { type: 'node.setStyle', owner: pageOwner(t), nodeId: node.id, scope: 'base', property: 'color', value: '#123456' }
+    ]).state;
     expect(compileErrors(styled)).toEqual([]);
     const after = await renderPage(styled);
     expect(after.body).toMatch(/<p[^>]*>Premium<\/p>/);
@@ -284,7 +322,9 @@ describe('converting a component with a property named class to code', () => {
     });
     const inner = nest(outer, 'root', def, { class: prop('label'), note: 'Inside' });
     place(s, outer, { label: 'Gold' });
-    const r = applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'component', id: outer.id }, nodeId: inner.id, name: 'Badge code' }]);
+    const r = applyOperations(s, [
+      { type: 'component.convertToCode', owner: { kind: 'component', id: outer.id }, nodeId: inner.id, name: 'Badge code' }
+    ]);
     const t = r.state;
     const code = t.components[r.results[0].definitionId as string];
     expect(Object.keys(code.properties).sort()).toEqual(['classValue', 'classValue2', 'note']);
@@ -309,10 +349,19 @@ function tonedDef(s: ProjectState) {
     parts: { root: { nodeId: 'root', label: 'Box' }, lead: { nodeId: 'lead', label: 'Lead' } },
     slots: { content: { label: 'Content' } },
     variantAxes: {
-      tone: { label: 'Tone', default: 'plain', options: { plain: { label: 'Plain' }, loud: { label: 'Loud', styles: { lead: { base: { color: '#ff0000', opacity: 0.5 } } } } } },
-      size: { label: 'Size', default: 'regular', options: { regular: { label: 'Regular' }, big: { label: 'Big', styles: { lead: { base: { fontSize: '40px' } } } } } }
+      tone: {
+        label: 'Tone',
+        default: 'plain',
+        options: { plain: { label: 'Plain' }, loud: { label: 'Loud', styles: { lead: { base: { color: '#ff0000', opacity: 0.5 } } } } }
+      },
+      size: {
+        label: 'Size',
+        default: 'regular',
+        options: { regular: { label: 'Regular' }, big: { label: 'Big', styles: { lead: { base: { fontSize: '40px' } } } } }
+      }
     },
-    build: (b) => b.el('root', 'div', { name: 'Box' }, [b.text('lead', 'p', prop('lead'), { name: 'Lead' }), b.slot('content-slot', 'content')])
+    build: (b) =>
+      b.el('root', 'div', { name: 'Box' }, [b.text('lead', 'p', prop('lead'), { name: 'Lead' }), b.slot('content-slot', 'content')])
   });
 }
 
@@ -336,7 +385,11 @@ describe.runIf(BROWSER)('variant styles of a component placed inside itself', ()
   it('keeps each placement to its own options, whichever way round they are', async () => {
     const s = fresh();
     const def = tonedDef(s);
-    nested(s, def, [{ tone: 'loud', size: 'big' }, { tone: 'plain', size: 'regular' }, { tone: 'loud', size: 'regular' }]);
+    nested(s, def, [
+      { tone: 'loud', size: 'big' },
+      { tone: 'plain', size: 'regular' },
+      { tone: 'loud', size: 'regular' }
+    ]);
     expect(compileErrors(s)).toEqual([]);
     const page = await renderPage(s);
     const leads = await computed(page, leadsOf(def), ['color', 'opacity', 'font-size']);
@@ -380,7 +433,11 @@ async function whileHovered(page: { body: string; css: string }, selector: strin
     for (let i = 0; i < (await found.count()); i++) {
       await found.nth(i).hover();
       // A string, as the browser runs it: these tests compile without the DOM's types.
-      out.push((await tab.evaluate(`getComputedStyle(document.querySelectorAll(${JSON.stringify(selector)})[${i}]).getPropertyValue(${JSON.stringify(prop)})`)) as string);
+      out.push(
+        (await tab.evaluate(
+          `getComputedStyle(document.querySelectorAll(${JSON.stringify(selector)})[${i}]).getPropertyValue(${JSON.stringify(prop)})`
+        )) as string
+      );
     }
     return out;
   } finally {
@@ -439,19 +496,32 @@ const NONE = 'rgba(0, 0, 0, 0)';
  * top left corner, inset by `at`, so it lands on that element's own padding rather than on what it holds) or after
  * keyboard focus moves to it. `css` and `body` may also be written by hand.
  */
-async function after(page: { body: string; css: string }, action: { hover?: string; at?: number; focus?: string }, selector: string, prop: string): Promise<string[]> {
+async function after(
+  page: { body: string; css: string },
+  action: { hover?: string; at?: number; focus?: string },
+  selector: string,
+  prop: string
+): Promise<string[]> {
   const tab = await browser!.newPage({ viewport: { width: 1200, height: 800 } });
   try {
     await tab.setContent(`<!doctype html><html><head><style>${page.css}</style></head><body>${page.body}</body></html>`);
-    if (action.hover) await tab.locator(action.hover).first().hover({ position: { x: action.at ?? 4, y: action.at ?? 4 } });
+    if (action.hover)
+      await tab
+        .locator(action.hover)
+        .first()
+        .hover({ position: { x: action.at ?? 4, y: action.at ?? 4 } });
     if (action.focus) {
       // Keyboard focus, as Tab gives it: focus() from a script would not count as the keyboard's.
       await tab.evaluate(`document.querySelector(${JSON.stringify(action.focus)}).setAttribute('data-target', '')`);
       await tab.keyboard.press('Tab');
-      for (let i = 0; i < 20 && !(await tab.evaluate('document.activeElement?.hasAttribute("data-target")')); i++) await tab.keyboard.press('Tab');
-      if (!(await tab.evaluate('document.activeElement?.hasAttribute("data-target")'))) throw new Error(`Tab never reached ${action.focus}`);
+      for (let i = 0; i < 20 && !(await tab.evaluate('document.activeElement?.hasAttribute("data-target")')); i++)
+        await tab.keyboard.press('Tab');
+      if (!(await tab.evaluate('document.activeElement?.hasAttribute("data-target")')))
+        throw new Error(`Tab never reached ${action.focus}`);
     }
-    return (await tab.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => getComputedStyle(el).getPropertyValue(${JSON.stringify(prop)}))`)) as string[];
+    return (await tab.evaluate(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => getComputedStyle(el).getPropertyValue(${JSON.stringify(prop)}))`
+    )) as string[];
   } finally {
     await tab.close();
   }
@@ -467,7 +537,19 @@ function groupCardDef(s: ProjectState) {
     slots: { content: { label: 'Content' } },
     build: (b) =>
       b.el('root', 'div', { name: 'Card', interactionGroup: true, styles: { base: { paddingBlock: '40px', paddingInline: '40px' } } }, [
-        b.el('arrow', 'span', { name: 'Arrow', styles: { base: { customCss: 'display: block; width: 10px; height: 10px' }, 'base:groupHover': { background: '#ff0000' }, 'base:groupFocus': { background: '#0000ff' } } }, []),
+        b.el(
+          'arrow',
+          'span',
+          {
+            name: 'Arrow',
+            styles: {
+              base: { customCss: 'display: block; width: 10px; height: 10px' },
+              'base:groupHover': { background: '#ff0000' },
+              'base:groupFocus': { background: '#0000ff' }
+            }
+          },
+          []
+        ),
         b.slot('content-slot', 'content')
       ])
   });
@@ -477,15 +559,45 @@ describe.runIf(BROWSER)('group states', () => {
   it('follow the nearest card on the page: the outer card never lights the inner card’s arrow', async () => {
     const s = fresh();
     const page = home(s);
-    const arrowStyles = { base: { customCss: 'display: block; width: 10px; height: 10px' }, 'base:groupHover': { background: '#ff0000' }, 'base:groupFocus': { background: '#0000ff' } };
+    const arrowStyles = {
+      base: { customCss: 'display: block; width: 10px; height: 10px' },
+      'base:groupHover': { background: '#ff0000' },
+      'base:groupFocus': { background: '#0000ff' }
+    };
     const box = { base: { paddingBlock: '40px', paddingInline: '40px' } };
     Object.assign(page.nodes, {
-      n_outer: { id: 'n_outer', kind: 'element', tag: 'div', interactionGroup: true, styles: box, children: ['n_outer_arrow', 'n_outer_link', 'n_inner'] },
+      n_outer: {
+        id: 'n_outer',
+        kind: 'element',
+        tag: 'div',
+        interactionGroup: true,
+        styles: box,
+        children: ['n_outer_arrow', 'n_outer_link', 'n_inner']
+      },
       n_outer_arrow: { id: 'n_outer_arrow', kind: 'element', tag: 'span', styles: arrowStyles, children: [] },
-      n_outer_link: { id: 'n_outer_link', kind: 'link', link: { type: 'url', target: 'https://example.com/a' }, label: 'Outer', appearance: 'link' },
-      n_inner: { id: 'n_inner', kind: 'element', tag: 'div', interactionGroup: true, styles: box, children: ['n_inner_arrow', 'n_inner_link'] },
+      n_outer_link: {
+        id: 'n_outer_link',
+        kind: 'link',
+        link: { type: 'url', target: 'https://example.com/a' },
+        label: 'Outer',
+        appearance: 'link'
+      },
+      n_inner: {
+        id: 'n_inner',
+        kind: 'element',
+        tag: 'div',
+        interactionGroup: true,
+        styles: box,
+        children: ['n_inner_arrow', 'n_inner_link']
+      },
       n_inner_arrow: { id: 'n_inner_arrow', kind: 'element', tag: 'span', styles: arrowStyles, children: [] },
-      n_inner_link: { id: 'n_inner_link', kind: 'link', link: { type: 'url', target: 'https://example.com/b' }, label: 'Inner', appearance: 'link' }
+      n_inner_link: {
+        id: 'n_inner_link',
+        kind: 'link',
+        link: { type: 'url', target: 'https://example.com/b' },
+        label: 'Inner',
+        appearance: 'link'
+      }
     });
     page.rootIds.push('n_outer');
     expect(compileErrors(s)).toEqual([]);
@@ -550,7 +662,14 @@ const FANCY_SOURCE = `<script>
 `;
 
 function fancyDef(s: ProjectState): { state: ProjectState; def: ComponentDefinition } {
-  const r = applyOperations(s, [{ type: 'component.createCode', name: 'Fancy', source: FANCY_SOURCE, properties: { title: { type: 'string', label: 'Title', default: 'Title' } } }]);
+  const r = applyOperations(s, [
+    {
+      type: 'component.createCode',
+      name: 'Fancy',
+      source: FANCY_SOURCE,
+      properties: { title: { type: 'string', label: 'Title', default: 'Title' } }
+    }
+  ]);
   const def = r.state.components[r.results[0].definitionId as string];
   def.parts.title = { nodeId: 'title', label: 'Title', styleControls: ['color', 'textStyle'] };
   return { state: r.state, def };
@@ -578,7 +697,15 @@ describe.runIf(BROWSER)('overrides of a code component', () => {
     const t = applyOperations(s, [
       { type: 'node.setStyle', owner: pageOwner(s), nodeId: node.id, partId: 'title', scope: 'base', property: 'color', value: '#00ff00' },
       { type: 'node.setStyle', owner: pageOwner(s), nodeId: node.id, partId: 'title', scope: 'phone', property: 'color', value: '#ffff00' },
-      { type: 'node.setStyle', owner: pageOwner(s), nodeId: node.id, partId: 'root', scope: 'base', property: 'background', value: '#00ff00' }
+      {
+        type: 'node.setStyle',
+        owner: pageOwner(s),
+        nodeId: node.id,
+        partId: 'root',
+        scope: 'base',
+        property: 'background',
+        value: '#00ff00'
+      }
     ]).state;
     expect(compileErrors(t)).toEqual([]);
     const page = await renderPage(t);
@@ -601,7 +728,10 @@ describe.runIf(BROWSER)('overrides of a code component', () => {
     for (const instrument of [false, true]) {
       const page = await renderPage(s, home(s), { instrument });
       expect(await computed(page, '#box .title', ['color'])).toEqual([{ color: 'rgb(0, 255, 0)' }, { color: 'rgb(0, 0, 255)' }]);
-      expect((await computed(page, '#box', ['background-color'])).map((c) => c['background-color'])).toEqual(['rgb(0, 255, 0)', 'rgb(0, 0, 255)']);
+      expect((await computed(page, '#box', ['background-color'])).map((c) => c['background-color'])).toEqual([
+        'rgb(0, 255, 0)',
+        'rgb(0, 0, 255)'
+      ]);
     }
     // A design converted to code keeps its override of the part.
     const placed = Object.values(home(s).nodes).find((n) => n.kind === 'instance' && n.definitionId === green.id)!;
@@ -615,7 +745,13 @@ describe.runIf(BROWSER)('overrides of a code component', () => {
     const wrapper = holder(s, 'Wrapper', code, { root: { base: { background: '#0000ff' } } });
     // The wrapper's root is the placed code component itself.
     wrapper.tree = { rootIds: ['n_fancy'], nodes: { n_fancy: wrapper.tree!.nodes.n_fancy } };
-    const panel = addDef(s, { componentId: 'project.panel2', name: 'Panel', properties: {}, parts: { root: { nodeId: 'root', label: 'Panel' }, wrapper: { nodeId: 'n_wrap', label: 'Wrapper' } }, build: (b) => b.el('root', 'section', { name: 'Panel' }, []) });
+    const panel = addDef(s, {
+      componentId: 'project.panel2',
+      name: 'Panel',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Panel' }, wrapper: { nodeId: 'n_wrap', label: 'Wrapper' } },
+      build: (b) => b.el('root', 'section', { name: 'Panel' }, [])
+    });
     const inner = { ...makeInstance(wrapper, {}), id: 'n_wrap' };
     panel.tree!.nodes[inner.id] = inner;
     (panel.tree!.nodes.root as { children: string[] }).children.push(inner.id);
@@ -627,16 +763,33 @@ describe.runIf(BROWSER)('overrides of a code component', () => {
   it('leave the theme’s print rules their say, whose weighting ids no anchor may take', async () => {
     const t = fresh();
     // Anchors go on sections built in the editor (a theme section is code, and takes none).
-    const band = place(t, addDef(t, { componentId: 'project.band', name: 'Band', properties: {}, parts: { root: { nodeId: 'root', label: 'Band' } }, build: (b) => b.el('root', 'section', { name: 'Band' }, []) })).id;
+    const band = place(
+      t,
+      addDef(t, {
+        componentId: 'project.band',
+        name: 'Band',
+        properties: {},
+        parts: { root: { nodeId: 'root', label: 'Band' } },
+        build: (b) => b.el('root', 'section', { name: 'Band' }, [])
+      })
+    ).id;
     for (const id of ['so-print', 'so-motion', 'so-editor'])
-      expect(() => applyOperations(t, [{ type: 'node.setContent', owner: pageOwner(t), nodeId: band, field: 'anchor', value: id }])).toThrow(/used by the site itself/);
+      expect(() =>
+        applyOperations(t, [{ type: 'node.setContent', owner: pageOwner(t), nodeId: band, field: 'anchor', value: id }])
+      ).toThrow(/used by the site itself/);
     const files = generateProject(t);
     const css = `${files.get('src/lib/siteorigin/styles/theme.css')}\n.so-o-a.so-o-a.so-o-a.so-o-a.so-o-a { display: flex !important; position: sticky !important; }`;
     const tab = await browser!.newPage();
     try {
-      await tab.setContent(`<!doctype html><html><head><style>${css}</style></head><body><header class="so-header so-o-a"><nav class="so-header__nav so-o-a">Menu</nav></header></body></html>`);
+      await tab.setContent(
+        `<!doctype html><html><head><style>${css}</style></head><body><header class="so-header so-o-a"><nav class="so-header__nav so-o-a">Menu</nav></header></body></html>`
+      );
       await tab.emulateMedia({ media: 'print' });
-      expect(await tab.evaluate(`[getComputedStyle(document.querySelector('nav')).display, getComputedStyle(document.querySelector('header')).position]`)).toEqual(['none', 'static']);
+      expect(
+        await tab.evaluate(
+          `[getComputedStyle(document.querySelector('nav')).display, getComputedStyle(document.querySelector('header')).position]`
+        )
+      ).toEqual(['none', 'static']);
     } finally {
       await tab.close();
     }
@@ -651,7 +804,9 @@ describe.runIf(BROWSER)('overrides of a code component', () => {
     try {
       await tab.emulateMedia({ reducedMotion: 'reduce' });
       await tab.setContent(`<!doctype html><html><head><style>${page.css}</style></head><body>${page.body}</body></html>`);
-      const [duration, delay] = (await tab.evaluate(`[getComputedStyle(document.querySelector('#box .title')).transitionDuration, getComputedStyle(document.querySelector('#box .title')).transitionDelay]`)) as string[];
+      const [duration, delay] = (await tab.evaluate(
+        `[getComputedStyle(document.querySelector('#box .title')).transitionDuration, getComputedStyle(document.querySelector('#box .title')).transitionDelay]`
+      )) as string[];
       expect(parseFloat(duration)).toBeLessThan(0.001);
       expect(delay).toBe('0s');
     } finally {
@@ -662,7 +817,17 @@ describe.runIf(BROWSER)('overrides of a code component', () => {
   it('can be set on the inner part of one placed in a design', () => {
     const { state: s, def: code } = fancyDef(fresh());
     const green = holder(s, 'Green', code, undefined);
-    const t = applyOperations(s, [{ type: 'node.setStyle', owner: { kind: 'component', id: green.id }, nodeId: 'n_fancy', partId: 'title', scope: 'base', property: 'color', value: '#00ff00' }]).state;
+    const t = applyOperations(s, [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'component', id: green.id },
+        nodeId: 'n_fancy',
+        partId: 'title',
+        scope: 'base',
+        property: 'color',
+        value: '#00ff00'
+      }
+    ]).state;
     const css = generateProject(t).get('src/lib/siteorigin/styles/components.css')!;
     expect(css).toMatch(/\.so-o-[^{]*--n_fancy-title[^{]*\{\n\tcolor: #00ff00 !important;/);
   });
@@ -684,11 +849,19 @@ describe('what an override of a code component cannot beat', () => {
   it('names the properties its own styles mark important, for the Inspector to explain', () => {
     const { def } = fancyDef(fresh());
     expect(codeImportantProps(def)).toEqual([]);
-    const strong = { ...def, source: `${def.source}<style>\n\t/* color: blue !important */\n\ta:hover { Color: red !important; background: url(x:y) ! important }\n\t.b { padding: 0 }\n</style>\n` };
+    const strong = {
+      ...def,
+      source: `${def.source}<style>\n\t/* color: blue !important */\n\ta:hover { Color: red !important; background: url(x:y) ! important }\n\t.b { padding: 0 }\n</style>\n`
+    };
     expect(codeImportantProps(strong)).toEqual(['background', 'color']);
     expect(codeImportantProps({ ...def, source: '<style>p { font-family: "A", serif !important; }</style>' })).toEqual(['font-family']);
     // Inline styles in its markup count; its scripts do not.
-    expect(codeImportantProps({ ...def, source: `<script>const x = 'margin: 0 !important';</script>\n<div style="padding: 4px !important">x</div>` })).toEqual(['padding']);
+    expect(
+      codeImportantProps({
+        ...def,
+        source: `<script>const x = 'margin: 0 !important';</script>\n<div style="padding: 4px !important">x</div>`
+      })
+    ).toEqual(['padding']);
     expect(codeImportantProps({ ...strong, kind: 'managed' })).toEqual([]);
   });
 });
@@ -700,7 +873,15 @@ describe('what an override of a code component cannot beat', () => {
 /** A "Team" design that repeats a managed Badge and a code Chip once per person, both declared as its parts. */
 function team() {
   const base = fresh();
-  const r = applyOperations(base, [{ type: 'component.createCode', name: 'Chip', source: '<script>\n\tlet { label = \'\', class: className = \'\' } = $props();\n</script>\n\n<span class={[\'chip\', className]}>{label}</span>\n', properties: { label: { type: 'string', label: 'Label', default: '' } } }]);
+  const r = applyOperations(base, [
+    {
+      type: 'component.createCode',
+      name: 'Chip',
+      source:
+        "<script>\n\tlet { label = '', class: className = '' } = $props();\n</script>\n\n<span class={['chip', className]}>{label}</span>\n",
+      properties: { label: { type: 'string', label: 'Label', default: '' } }
+    }
+  ]);
   const s = r.state;
   const chip = s.components[r.results[0].definitionId as string];
   const badge = addDef(s, {
@@ -710,15 +891,27 @@ function team() {
     parts: { root: { nodeId: 'root', label: 'Badge' } },
     build: (b) => b.el('root', 'div', { name: 'Badge' }, [b.text('label', 'span', prop('label'), { name: 'Label' })])
   });
-  const people = [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bo' }, { id: 'p3', name: 'Cy' }];
+  const people = [
+    { id: 'p1', name: 'Ann' },
+    { id: 'p2', name: 'Bo' },
+    { id: 'p3', name: 'Cy' }
+  ];
   const def = addDef(s, {
     componentId: 'project.team',
     name: 'Team',
     properties: { people: P.list('People', 'Person', { name: P.str('Name', 'Name') }, people) },
-    parts: { root: { nodeId: 'root', label: 'Team' }, card: { nodeId: 'card', label: 'Card' }, badge: { nodeId: 'badge', label: 'Badge' }, chip: { nodeId: 'chip', label: 'Chip' } },
+    parts: {
+      root: { nodeId: 'root', label: 'Team' },
+      card: { nodeId: 'card', label: 'Card' },
+      badge: { nodeId: 'badge', label: 'Badge' },
+      chip: { nodeId: 'chip', label: 'Chip' }
+    },
     build: (b) => b.el('root', 'ul', { name: 'Team' }, [b.repeat('people-items', 'people', [b.el('card', 'li', { name: 'Card' }, [])])])
   });
-  for (const [id, child] of [['badge', badge], ['chip', chip]] as const) {
+  for (const [id, child] of [
+    ['badge', badge],
+    ['chip', chip]
+  ] as const) {
     const n = { ...makeInstance(child, { label: item('name') }), id };
     def.tree!.nodes[id] = n;
     (def.tree!.nodes.card as { children: string[] }).children.push(id);
@@ -736,10 +929,18 @@ describe('a component placed in a repeated list, in the editor', () => {
   it('passes each item to the placement only in the editor variant', () => {
     const { s, def, badge } = team();
     // A design whose root is itself a placement hands on the items it was placed in.
-    const wrap = addDef(s, { componentId: 'project.wrap', name: 'Wrap', properties: {}, parts: { root: { nodeId: 'root', label: 'Wrap' } }, build: (b) => b.el('scratch', 'div', {}, []) });
+    const wrap = addDef(s, {
+      componentId: 'project.wrap',
+      name: 'Wrap',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Wrap' } },
+      build: (b) => b.el('scratch', 'div', {}, [])
+    });
     const inner = { ...makeInstance(badge, {}), id: 'root' };
     wrap.tree = { rootIds: ['root'], nodes: { root: inner } };
-    expect([...generateProject(s, { instrument: true }).entries()].find(([k]) => k.includes('project-wrap'))![1]).toContain('__so_at={__so_at}');
+    expect([...generateProject(s, { instrument: true }).entries()].find(([k]) => k.includes('project-wrap'))![1]).toContain(
+      '__so_at={__so_at}'
+    );
     delete s.components[wrap.id];
     const dev = generateProject(s, { instrument: true });
     const team_ = dev.get(defFile(def)) ?? [...dev.entries()].find(([k]) => k.includes('project-team'))![1];
@@ -762,7 +963,11 @@ describe('a component placed in a repeated list, in the editor', () => {
       await tab.setContent(`<!doctype html><html><body>${page.body}</body></html>`);
       const chainAt = async (selector: string) => (await tab.$$eval(selector, (els, fn) => (0, eval)(fn)(els[1]), CHAIN)) as BridgeDesc[];
       const find = async (desc: BridgeDesc) => (await tab.evaluate(`(${FIND})(${JSON.stringify(desc)})`)) as string[];
-      for (const [selector, part] of [[`[data-so-node="label"][data-so-ctx$="|badge"]`, 'badge'], [`[data-so-node="root"][data-so-ctx$="|badge"]`, 'badge'], ['.chip', 'chip']] as const) {
+      for (const [selector, part] of [
+        [`[data-so-node="label"][data-so-ctx$="|badge"]`, 'badge'],
+        [`[data-so-node="root"][data-so-ctx$="|badge"]`, 'badge'],
+        ['.chip', 'chip']
+      ] as const) {
         const chain = await chainAt(selector);
         // Straight to the innermost level, or one level per click: the section, the card, then the component.
         const click1 = selectionFromChain(s, chain, null, false)!;
@@ -772,7 +977,13 @@ describe('a component placed in a repeated list, in the editor', () => {
         const deep = selectionFromChain(s, chain, click2, false);
         expect(deep).toEqual({ owner, instancePath: [placed.id], nodeId: part, partId: part, itemPath: [second] });
         // Editing the design everywhere, the click picks the component in that item too.
-        expect(definitionPick(s, def.id, chain)?.ref).toEqual({ owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: part, partId: part, itemPath: [second] });
+        expect(definitionPick(s, def.id, chain)?.ref).toEqual({
+          owner: { kind: 'component', id: def.id },
+          instancePath: [],
+          nodeId: part,
+          partId: part,
+          itemPath: [second]
+        });
         // The canvas outlines that one placement, and the Inspector reads that item's values.
         expect(await find(descOf(s, deep!))).toEqual(['Bo']);
         expect(shownValue(s, deep!, { $item: 'name' })).toBe('Bo');
@@ -809,11 +1020,17 @@ describe('contact forms that send to Netlify under one name', () => {
       [{ kind: 'page', id: s.site.homePageId }, a.id, 'warning'],
       [{ kind: 'page', id: byTitle(s, 'Contact').id }, b.id, 'warning']
     ]);
-    expect(found[0].message).toBe('Home: 2 contact forms send to the Netlify form “contact” (Home and Contact), so Netlify files their messages together. Give each form its own Netlify form name.');
-    expect(formNameWarnings(s)).toEqual(['2 contact forms send to the Netlify form “contact” (Home and Contact), so Netlify files their messages together. Give each form its own Netlify form name.']);
+    expect(found[0].message).toBe(
+      'Home: 2 contact forms send to the Netlify form “contact” (Home and Contact), so Netlify files their messages together. Give each form its own Netlify form name.'
+    );
+    expect(formNameWarnings(s)).toEqual([
+      '2 contact forms send to the Netlify form “contact” (Home and Contact), so Netlify files their messages together. Give each form its own Netlify form name.'
+    ]);
     expect(errors(s)).toEqual([]);
     // A name of its own clears it.
-    const t = applyOperations(s, [{ type: 'instance.setProp', owner: pageOwner(s, byTitle(s, 'Contact').id), nodeId: b.id, prop: 'formName', value: 'enquiries' }]).state;
+    const t = applyOperations(s, [
+      { type: 'instance.setProp', owner: pageOwner(s, byTitle(s, 'Contact').id), nodeId: b.id, prop: 'formName', value: 'enquiries' }
+    ]).state;
     expect(nameClashes(t)).toEqual([]);
   });
 
@@ -832,7 +1049,10 @@ describe('contact forms that send to Netlify under one name', () => {
     const placedWrapper = place(s, wrapper, {}, about);
     const own = form(s, home(s), { provider: 'netlify' });
     // Each form is flagged where it is on its page: the one inside the design, at the design's placement.
-    expect(nameClashes(s).map((d) => [d.owner?.id, d.nodeId])).toEqual([[s.site.homePageId, own.id], [about.id, placedWrapper.id]]);
+    expect(nameClashes(s).map((d) => [d.owner?.id, d.nodeId])).toEqual([
+      [s.site.homePageId, own.id],
+      [about.id, placedWrapper.id]
+    ]);
     // Two placements of the design on one page, with their own name, clash with each other only.
     const other = fresh();
     const w2 = { ...wrapper, id: 'project.enquiry2' };
@@ -848,9 +1068,15 @@ describe('contact forms that send to Netlify under one name', () => {
     const s = fresh();
     const contact = byTitle(s, 'Contact');
     contact.title = 'Sales: Europe';
-    const forms = [form(s, home(s), { provider: 'netlify' }), form(s, contact, { provider: 'netlify' }), form(s, contact, { provider: 'netlify' })];
+    const forms = [
+      form(s, home(s), { provider: 'netlify' }),
+      form(s, contact, { provider: 'netlify' }),
+      form(s, contact, { provider: 'netlify' })
+    ];
     expect(nameClashes(s).map((d) => d.nodeId)).toEqual(forms.map((f) => f.id));
-    expect(formNameWarnings(s)).toEqual(['3 contact forms send to the Netlify form “contact” (Home and 2 on Sales: Europe), so Netlify files their messages together. Give each form its own Netlify form name.']);
+    expect(formNameWarnings(s)).toEqual([
+      '3 contact forms send to the Netlify form “contact” (Home and 2 on Sales: Europe), so Netlify files their messages together. Give each form its own Netlify form name.'
+    ]);
   });
 
   it('counts a form shown in each item of a list, and a copy of the form whose code was edited', () => {
@@ -861,12 +1087,17 @@ describe('contact forms that send to Netlify under one name', () => {
       properties: { rows: P.list('Rows', 'Row', { title: P.str('Title', 'Row') }, [{ title: 'One' }, { title: 'Two' }]) },
       parts: { root: { nodeId: 'root', label: 'Rows' } },
       slots: { content: { label: 'Content' } },
-      build: (b) => b.el('root', 'div', { name: 'Rows' }, [b.repeat('row-items', 'rows', [b.el('row', 'div', { name: 'Row' }, [b.slot('content-slot', 'content')])])])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Rows' }, [
+          b.repeat('row-items', 'rows', [b.el('row', 'div', { name: 'Row' }, [b.slot('content-slot', 'content')])])
+        ])
     });
     const holder = place(s, rows);
     const inside = form(s, { nodes: home(s).nodes, rootIds: [] }, { provider: 'netlify', formName: 'quotes' });
     holder.slots = { content: [inside.id] };
-    expect(nameClashes(s).map((d) => [d.nodeId, d.message.includes('2 contact forms send to the Netlify form “quotes” (2 on Home)')])).toEqual([[inside.id, true]]);
+    expect(
+      nameClashes(s).map((d) => [d.nodeId, d.message.includes('2 contact forms send to the Netlify form “quotes” (2 on Home)')])
+    ).toEqual([[inside.id, true]]);
     // A project copy of the form, with its code changed, still sends to Netlify under its name.
     const t = fresh();
     const a = form(t, home(t), { provider: 'netlify', formName: 'quotes' });
@@ -886,9 +1117,19 @@ describe('contact forms that send to Netlify under one name', () => {
       properties: { rows: P.list('Rows', 'Row', { title: P.str('Title', 'Row') }, [{ title: 'One' }, { title: 'Two' }]) },
       parts: { root: { nodeId: 'root', label: 'Rows' } },
       slots: { content: { label: 'Content' } },
-      build: (b) => b.el('root', 'div', { name: 'Rows' }, [b.repeat('row-items', 'rows', [b.el('row', 'div', { name: 'Row' }, [b.slot('content-slot', 'content')])])])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Rows' }, [
+          b.repeat('row-items', 'rows', [b.el('row', 'div', { name: 'Row' }, [b.slot('content-slot', 'content')])])
+        ])
     });
-    const frame = addDef(s, { componentId: 'project.frame', name: 'Frame', properties: {}, parts: { root: { nodeId: 'root', label: 'Frame' } }, slots: { content: { label: 'Content' } }, build: (b) => b.el('root', 'section', { name: 'Frame' }, [b.slot('through', 'content')]) });
+    const frame = addDef(s, {
+      componentId: 'project.frame',
+      name: 'Frame',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Frame' } },
+      slots: { content: { label: 'Content' } },
+      build: (b) => b.el('root', 'section', { name: 'Frame' }, [b.slot('through', 'content')])
+    });
     // Frame shows its slot inside Rows' slot, so what is placed in Frame shows once per row.
     const tree = frame.tree!;
     const passOn = tree.nodes.through;
@@ -912,14 +1153,21 @@ describe('contact forms that send to Netlify under one name', () => {
       properties: { twice: P.bool('Twice', false) },
       parts: { root: { nodeId: 'root', label: 'Receiver' } },
       slots: { content: { label: 'Content' } },
-      build: (b) => b.el('root', 'div', { name: 'Receiver' }, [b.slot('once', 'content'), b.slot('again', 'content', { when: prop('twice') })])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Receiver' }, [b.slot('once', 'content'), b.slot('again', 'content', { when: prop('twice') })])
     });
     const groups = addDef(s, {
       componentId: 'project.groups',
       name: 'Groups',
-      properties: { groups: P.list('Groups', 'Group', { name: P.str('Name', 'a'), twice: P.bool('Twice', false) }, [{ name: 'a', twice: false }, { name: 'b', twice: true }]) },
+      properties: {
+        groups: P.list('Groups', 'Group', { name: P.str('Name', 'a'), twice: P.bool('Twice', false) }, [
+          { name: 'a', twice: false },
+          { name: 'b', twice: true }
+        ])
+      },
       parts: { root: { nodeId: 'root', label: 'Groups' } },
-      build: (b) => b.el('root', 'div', { name: 'Groups' }, [b.repeat('group-items', 'groups', [b.el('group', 'div', { name: 'Group' }, [])])])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Groups' }, [b.repeat('group-items', 'groups', [b.el('group', 'div', { name: 'Group' }, [])])])
     });
     const inner = nest(groups, 'group', receiver, { twice: item('twice') });
     const supplied = makeInstance(def, { provider: 'netlify', formName: item('name') });
@@ -940,8 +1188,13 @@ describe('contact forms that send to Netlify under one name', () => {
     form(s, draft, { provider: 'netlify' });
     expect(nameClashes(s)).toEqual([]);
     form(s, byTitle(s, 'Contact'), { provider: 'netlify', formName: 'contact' });
-    expect(nameClashes(s).map((d) => d.owner)).toEqual([{ kind: 'page', id: byTitle(s, 'Contact').id }, { kind: 'shell', id: 'footer' }]);
-    expect(nameClashes(s)[1].message).toMatch(/^Footer: 2 contact forms send to the Netlify form “contact” \(Contact and the shared footer\)/);
+    expect(nameClashes(s).map((d) => d.owner)).toEqual([
+      { kind: 'page', id: byTitle(s, 'Contact').id },
+      { kind: 'shell', id: 'footer' }
+    ]);
+    expect(nameClashes(s)[1].message).toMatch(
+      /^Footer: 2 contact forms send to the Netlify form “contact” \(Contact and the shared footer\)/
+    );
     // A footer no published page shows is not on the site.
     for (const p of Object.values(s.pages)) p.showFooter = false;
     expect(nameClashes(s)).toEqual([]);
@@ -960,11 +1213,19 @@ function computedFont(s: ProjectState, body: string): { state: ProjectState; def
   return { state: r.state, def };
 }
 const fontWarnings = (s: ProjectState) => validateState(s).filter((d) => d.code === 'FONT_USAGE_UNVERIFIED');
-const servedFonts = (s: ProjectState) => [...generateProject(s).get('src/lib/siteorigin/styles/tokens.css')!.matchAll(/font-family: '([^']+)'/g)].map((m) => m[1]);
+const servedFonts = (s: ProjectState) =>
+  [
+    ...generateProject(s)
+      .get('src/lib/siteorigin/styles/tokens.css')!
+      .matchAll(/font-family: '([^']+)'/g)
+  ].map((m) => m[1]);
 
 describe('a code component that names its font while it runs', () => {
   it('is flagged before export while a theme font is left out, naming the remedy', () => {
-    const { state: s, def } = computedFont(fresh(), '<p style="--quote-font: {family}" class="q">Quote</p>\n\n<style>\n\t.q { font-family: var(--quote-font), serif; }\n</style>');
+    const { state: s, def } = computedFont(
+      fresh(),
+      '<p style="--quote-font: {family}" class="q">Quote</p>\n\n<style>\n\t.q { font-family: var(--quote-font), serif; }\n</style>'
+    );
     // Not placed anywhere: nothing it does reaches the site.
     expect(fontWarnings(s)).toEqual([]);
     place(s, def);
@@ -972,7 +1233,9 @@ describe('a code component that names its font while it runs', () => {
     const found = fontWarnings(s);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ severity: 'warning', owner: { kind: 'component', id: def.id } });
-    expect(found[0].message).toMatch(/^Quote sets a font in its code, where the export cannot tell which family it is, so a theme font it shows \([^)]*Lora[^)]*\) may be left out of the site\./);
+    expect(found[0].message).toMatch(
+      /^Quote sets a font in its code, where the export cannot tell which family it is, so a theme font it shows \([^)]*Lora[^)]*\) may be left out of the site\./
+    );
     expect(runtimeFontWarnings(s)).toEqual([found[0].message]);
     expect(errors(s)).toEqual([]);
     // A family its source happens to name says nothing about the one it computes.
@@ -993,7 +1256,12 @@ describe('a code component that names its font while it runs', () => {
     expect(fontWarnings(s)).toHaveLength(1);
     // Every theme font named somewhere in the site's documents (here, a page's description) ships, so none is missing.
     const page = home(s);
-    page.seo = { ...page.seo, description: installedFonts(s).map((f) => f.family).join(', ') };
+    page.seo = {
+      ...page.seo,
+      description: installedFonts(s)
+        .map((f) => f.family)
+        .join(', ')
+    };
     expect(fontWarnings(s)).toEqual([]);
   });
 
@@ -1007,7 +1275,13 @@ describe('a code component that names its font while it runs', () => {
     place(t, card);
     expect(fontWarnings(t).map((d) => d.owner?.id)).toEqual([def.id]);
     const u = computedFont(fresh(), '<p style:font-family={family}>Quote</p>');
-    const unused = addDef(u.state, { componentId: 'project.unused', name: 'Unused', properties: {}, parts: { root: { nodeId: 'root', label: 'Unused' } }, build: (b) => b.el('root', 'div', {}, []) });
+    const unused = addDef(u.state, {
+      componentId: 'project.unused',
+      name: 'Unused',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Unused' } },
+      build: (b) => b.el('root', 'div', {}, [])
+    });
     nest(unused, 'root', u.def);
     expect(fontWarnings(u.state)).toEqual([]);
     place(u.state, unused);
@@ -1015,9 +1289,24 @@ describe('a code component that names its font while it runs', () => {
   });
 
   it('tells a font chosen in code from one written out or taken from a site style', () => {
-    for (const source of ['<p style:font-family={family}>x</p>', '<p style="font-family: {family}">x</p>', '<p style={`font: 1rem ${family}`}>x</p>', '<script>el.style.fontFamily = family;</script>', "<script>el.style.font = '16px ' + family;</script>", "<script>el.style.setProperty('font-family', family);</script>", '<script>el.style.setProperty("font", family);</script>', '<style>p { font-family: var(--brand-font); }</style>'])
+    for (const source of [
+      '<p style:font-family={family}>x</p>',
+      '<p style="font-family: {family}">x</p>',
+      '<p style={`font: 1rem ${family}`}>x</p>',
+      '<script>el.style.fontFamily = family;</script>',
+      "<script>el.style.font = '16px ' + family;</script>",
+      "<script>el.style.setProperty('font-family', family);</script>",
+      '<script>el.style.setProperty("font", family);</script>',
+      '<style>p { font-family: var(--brand-font); }</style>'
+    ])
       expect(choosesFontAtRunTime(source), source).toBe(true);
-    for (const source of ["<style>p { font-family: 'Lora Variable', serif; }</style>", '<script>if (a.font == b.font) go();</script>', '<style>p { font-family: var(--so-font-display); }\n.a { font: inherit }\n.b { color: red; }</style>', '<p style="font-weight: {weight}">x</p>', "<script>const font = { name: 'x' };</script>"])
+    for (const source of [
+      "<style>p { font-family: 'Lora Variable', serif; }</style>",
+      '<script>if (a.font == b.font) go();</script>',
+      '<style>p { font-family: var(--so-font-display); }\n.a { font: inherit }\n.b { color: red; }</style>',
+      '<p style="font-weight: {weight}">x</p>',
+      "<script>const font = { name: 'x' };</script>"
+    ])
       expect(choosesFontAtRunTime(source), source).toBe(false);
   });
 });
@@ -1027,7 +1316,8 @@ describe('a code component that names its font while it runs', () => {
 // ---------------------------------------------------------------------------
 
 /** Every JSON-LD object a rendered head carries, parsed as a search engine would. */
-const jsonLd = (head: string) => [...head.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]) as Record<string, unknown>);
+const jsonLd = (head: string) =>
+  [...head.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1]) as Record<string, unknown>);
 /** The nodes of the one connected graph a head carries: never more than one script of structured data. */
 function graphOf(head: string): Array<Record<string, unknown>> {
   const scripts = jsonLd(head);
@@ -1057,9 +1347,18 @@ const publishedRelease = () => {
  * tree, and these cases are about how the generator reads one.
  */
 const published = () => withEditorStructure(publishedRelease());
-const firstOf = (s: ProjectState, page: PageDoc, componentId: string) => Object.values(page.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId) as InstanceNode;
+const firstOf = (s: ProjectState, page: PageDoc, componentId: string) =>
+  Object.values(page.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === componentId) as InstanceNode;
 /** Text as the page shows it, with tags dropped and entities read. */
-const shownText = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ');
+const shownText = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ');
 
 describe('structured data on a page with contact details and an FAQ', () => {
   it('leaves out an FAQ whose questions the placement hides, and reads each rendering of one placed in a list', async () => {
@@ -1097,11 +1396,17 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const faqDef = s.components[faq.definitionId];
     const root = faqDef.tree!.rootIds[0];
     // The design hides its root, and the placement gives it a layout: shown.
-    faqDef.tree!.nodes[root].styles = { ...faqDef.tree!.nodes[root].styles, base: { ...faqDef.tree!.nodes[root].styles?.base, hidden: true } };
+    faqDef.tree!.nodes[root].styles = {
+      ...faqDef.tree!.nodes[root].styles,
+      base: { ...faqDef.tree!.nodes[root].styles?.base, hidden: true }
+    };
     faq.overrides = { root: { base: { layout: 'stack' } } };
     expect(ofType((await renderPage(s, contact)).head, 'FAQPage')).toHaveLength(1);
     // Shown only on desktop, with the answers hidden on desktop: no answer is ever seen.
-    faqDef.tree!.nodes[root].styles = { ...faqDef.tree!.nodes[root].styles, base: { ...faqDef.tree!.nodes[root].styles?.base, hidden: false } };
+    faqDef.tree!.nodes[root].styles = {
+      ...faqDef.tree!.nodes[root].styles,
+      base: { ...faqDef.tree!.nodes[root].styles?.base, hidden: false }
+    };
     faq.overrides = { root: { base: { hidden: true }, desktop: { hidden: false } }, answer: { desktop: { hidden: true } } };
     expect(ofType((await renderPage(s, contact)).head, 'FAQPage')).toEqual([]);
   });
@@ -1110,7 +1415,13 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const s = published();
     const faqDef = s.components[installComponent(s, 'faq.list')];
     faqDef.variantAxes!.tone.options.quiet = { label: 'Quiet', styles: { item: { base: { hidden: true } } } };
-    const wrap = addDef(s, { componentId: 'project.help', name: 'Help', properties: {}, parts: { root: { nodeId: 'root', label: 'Help' } }, build: (b) => b.el('root', 'section', { name: 'Help' }, []) });
+    const wrap = addDef(s, {
+      componentId: 'project.help',
+      name: 'Help',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Help' } },
+      build: (b) => b.el('root', 'section', { name: 'Help' }, [])
+    });
     const inner = nest(wrap, 'root', faqDef);
     place(s, wrap);
     expect(ofType((await renderPage(s)).head, 'FAQPage')).toHaveLength(1);
@@ -1137,7 +1448,12 @@ describe('structured data on a page with contact details and an FAQ', () => {
     (t.site.shell.footer.nodes[details.id] as InstanceNode).props.heading = 'Visit us';
     expect(generateProject(t, {}, cache).get(page)).toBe(before);
     const u = structuredClone(t);
-    ((u.site.shell.footer.nodes[details.id] as InstanceNode).props.items as Array<{ value: string; link: { type: string; target: string } }>)[0].link.target = 'studio@example.com';
+    (
+      (u.site.shell.footer.nodes[details.id] as InstanceNode).props.items as Array<{
+        value: string;
+        link: { type: string; target: string };
+      }>
+    )[0].link.target = 'studio@example.com';
     expect(generateProject(u, {}, cache).get(page)).toContain('studio@example.com');
     expect(generateProject(u, {}, cache).get(page)).toBe(generateProject(u).get(page));
     about.showFooter = false;
@@ -1169,22 +1485,27 @@ describe('structured data on a page with contact details and an FAQ', () => {
         ]
       }
     ]);
-    expect(ofType(head, 'Organization')).toEqual([{ '@type': 'Organization', '@id': 'https://studio.example/#organization', name: 'Test Studio', url: 'https://studio.example/' }]);
+    expect(ofType(head, 'Organization')).toEqual([
+      { '@type': 'Organization', '@id': 'https://studio.example/#organization', name: 'Test Studio', url: 'https://studio.example/' }
+    ]);
     // The page itself is the FAQ page, with every question and its answer.
     const [faqPage, ...more] = ofType(head, 'FAQPage');
     expect(more).toEqual([]);
     const faq = firstOf(s, contact, 'faq.list');
     const items = faq.props.items as Array<{ question: string; answer: unknown }>;
     expect(faqPage).toMatchObject({ '@type': ['WebPage', 'FAQPage'], '@id': `${page}#webpage` });
-    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: answerText(i.answer) } })));
+    expect(faqPage.mainEntity).toEqual(
+      items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: answerText(i.answer) } }))
+    );
     // Each question and answer is one the page shows, in the order it shows them.
     const text = shownText(body);
     let at = 0;
-    for (const i of items) for (const words of [i.question, answerText(i.answer)]) {
-      const found = text.indexOf(words, at);
-      expect(found, words).toBeGreaterThanOrEqual(at);
-      at = found;
-    }
+    for (const i of items)
+      for (const words of [i.question, answerText(i.answer)]) {
+        const found = text.indexOf(words, at);
+        expect(found, words).toBeGreaterThanOrEqual(at);
+        at = found;
+      }
     // Other pages have neither.
     const about = await renderPage(s, byTitle(s, 'About'));
     expect(ofType(about.head, 'WebPageElement')).toEqual([]);
@@ -1217,11 +1538,16 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const items = firstOf(s, contact, 'faq.list').props.items as Array<{ question: string; answer: unknown }>;
     const [faqPage] = ofType((await renderPage(s, contact)).head, 'FAQPage');
     expect(faqPage).toMatchObject({ '@type': ['WebPage', 'FAQPage'], '@id': `https://studio.example${contact.route}#webpage` });
-    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: answerText(i.answer) } })));
+    expect(faqPage.mainEntity).toEqual(
+      items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: answerText(i.answer) } }))
+    );
   });
 
   it('says nothing of an FAQ whose placement leaves it out of the structured data, still showing its drawers (#1943)', async () => {
-    for (const [label, site] of [['shipped', publishedRelease], ['editor-built', published]] as const) {
+    for (const [label, site] of [
+      ['shipped', publishedRelease],
+      ['editor-built', published]
+    ] as const) {
       const s = site();
       const contact = byTitle(s, 'Contact');
       const faq = firstOf(s, contact, 'faq.list');
@@ -1249,14 +1575,22 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const contact = byTitle(s, 'Contact');
     const faq = firstOf(s, contact, 'faq.list');
     const items = faq.props.items as Array<{ question: string; answer: unknown }>;
-    const result = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'faq.list', index: 0 } as EditOperation]);
+    const result = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'faq.list', index: 0 } as EditOperation
+    ]);
     const t = result.state;
     const syllabus = t.pages[contact.id].nodes[result.results[0].nodeId as string] as InstanceNode;
-    syllabus.props = { ...syllabus.props, structuredData: false, items: [{ id: 'm1', question: 'Week 1: Clay bodies', answer: toRichText('Wedging, **throwing** and trimming.') }] };
+    syllabus.props = {
+      ...syllabus.props,
+      structuredData: false,
+      items: [{ id: 'm1', question: 'Week 1: Clay bodies', answer: toRichText('Wedging, **throwing** and trimming.') }]
+    };
     const { head, body } = await renderPage(t, t.pages[contact.id] as PageDoc);
     expect(shownText(body)).toContain('Week 1: Clay bodies');
     const [faqPage] = ofType(head, 'FAQPage');
-    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: answerText(i.answer) } })));
+    expect(faqPage.mainEntity).toEqual(
+      items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: answerText(i.answer) } }))
+    );
   });
 
   it('leaves out what the shipped theme’s FAQ and Contact details hide, and what a design around them hides', () => {
@@ -1312,7 +1646,13 @@ describe('structured data on a page with contact details and an FAQ', () => {
   it('reads the FAQ a design’s own slot fallback shows in each row of its list as each row shows it', () => {
     const s = publishedRelease();
     const contact = byTitle(s, 'Contact');
-    contact.rootIds = contact.rootIds.filter((id) => !(contact.nodes[id].kind === 'instance' && s.components[(contact.nodes[id] as InstanceNode).definitionId]?.componentId === 'faq.list'));
+    contact.rootIds = contact.rootIds.filter(
+      (id) =>
+        !(
+          contact.nodes[id].kind === 'instance' &&
+          s.components[(contact.nodes[id] as InstanceNode).definitionId]?.componentId === 'faq.list'
+        )
+    );
     const def = addDef(s, {
       componentId: 'test.fallback-rows',
       name: 'Fallback rows',
@@ -1329,7 +1669,8 @@ describe('structured data on a page with contact details and an FAQ', () => {
     row.children = ['body-slot'];
     delete tree.nodes.holder;
     const wrapper = place(s, def, {}, contact);
-    const count = (faq.props.items as ListItem[] | undefined)?.length ?? (s.components[faq.definitionId].properties.items.default as unknown[]).length;
+    const count =
+      (faq.props.items as ListItem[] | undefined)?.length ?? (s.components[faq.definitionId].properties.items.default as unknown[]).length;
     // Each row shows its own copy.
     expect(structuredContent(s, contact).faq).toHaveLength(2 * count);
     const ids = (wrapper.props.rows as ListItem[]).map((r) => String(r.id));
@@ -1361,7 +1702,8 @@ describe('structured data on a page with contact details and an FAQ', () => {
     contact.rootIds = contact.rootIds.map((id) => (id === faq.id ? wrapper.id : id));
     contact.nodes[wrapper.id] = wrapper;
     const ids = (wrapper.props.rows as ListItem[]).map((r) => String(r.id));
-    const hide = (...which: string[]) => (wrapper.itemOverrides = { row: { list: 'rows', items: Object.fromEntries(which.map((id) => [id, { base: { hidden: true } }])) } });
+    const hide = (...which: string[]) =>
+      (wrapper.itemOverrides = { row: { list: 'rows', items: Object.fromEntries(which.map((id) => [id, { base: { hidden: true } }])) } });
     expect(structuredContent(s, contact).faq).toHaveLength(count);
     // The second row still shows it, and so does the first.
     hide(ids[0]);
@@ -1395,10 +1737,14 @@ describe('structured data on a page with contact details and an FAQ', () => {
     items[0].answer = [{ type: 'p', spans: [{ text: 'Yes </script><script>alert(1)</script> & “quoted”\nacross lines' }] }];
     items[1].answer = [{ type: 'p', spans: [{ text: '   ' }] }];
     // A second FAQ inside a section's slot on the same page, and a third hidden at every size.
-    const r = applyOperations(s, [{ type: 'node.insert', owner: pageOwner(s, contact.id), parentId: null, index: 0, componentId: 'layout.section' }]);
+    const r = applyOperations(s, [
+      { type: 'node.insert', owner: pageOwner(s, contact.id), parentId: null, index: 0, componentId: 'layout.section' }
+    ]);
     let t = r.state;
     const section = byTitle(t, 'Contact').rootIds[0];
-    t = applyOperations(t, [{ type: 'node.insert', owner: pageOwner(t, contact.id), parentId: section, slot: 'content', componentId: 'faq.list' }]).state;
+    t = applyOperations(t, [
+      { type: 'node.insert', owner: pageOwner(t, contact.id), parentId: section, slot: 'content', componentId: 'faq.list' }
+    ]).state;
     const page = byTitle(t, 'Contact');
     const inner = (page.nodes[section] as InstanceNode).slots!.content.map((id) => page.nodes[id] as InstanceNode)[0];
     const hidden = makeInstance(t.components[inner.definitionId], {});
@@ -1411,7 +1757,11 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const entries = faqPage.mainEntity as Array<{ name: string; acceptedAnswer: { text: string } }>;
     const innerItems = inner.props.items as Array<{ question: string; answer: unknown }>;
     const outerItems = (byTitle(t, 'Contact').nodes[faq.id] as InstanceNode).props.items as Array<{ question: string; answer: unknown }>;
-    expect(entries.map((e) => e.name)).toEqual([...innerItems.map((i) => i.question), outerItems[0].question, ...outerItems.slice(2).map((i) => i.question)]);
+    expect(entries.map((e) => e.name)).toEqual([
+      ...innerItems.map((i) => i.question),
+      outerItems[0].question,
+      ...outerItems.slice(2).map((i) => i.question)
+    ]);
     expect(entries[innerItems.length].acceptedAnswer.text).toBe('Yes </script><script>alert(1)</script> & “quoted” across lines');
     // With no public address there is nothing to hang the graph's entities off: the page carries no structured data,
     // and still shows its questions and contact details to visitors.
@@ -1449,10 +1799,16 @@ describe('structured data on a page with contact details and an FAQ', () => {
     byTitle(t, 'Contact').nodes[second.id] = second;
     byTitle(t, 'Contact').rootIds.push(second.id);
     const { head } = await renderPage(t, byTitle(t, 'Contact'));
-    const copied = firstOf(t, byTitle(t, 'Contact'), t.components[(byTitle(t, 'Contact').nodes[faq.id] as InstanceNode).definitionId].componentId);
+    const copied = firstOf(
+      t,
+      byTitle(t, 'Contact'),
+      t.components[(byTitle(t, 'Contact').nodes[faq.id] as InstanceNode).definitionId].componentId
+    );
     const [faqPage, ...more] = ofType(head, 'FAQPage');
     expect(more).toEqual([]);
-    expect((faqPage.mainEntity as Array<{ name: string }>).map((e) => e.name)).toEqual((copied.props.items as Array<{ question: string }>).map((i) => i.question));
+    expect((faqPage.mainEntity as Array<{ name: string }>).map((e) => e.name)).toEqual(
+      (copied.props.items as Array<{ question: string }>).map((i) => i.question)
+    );
     // A number shown as words gives the number it dials; words beside a map icon are not an address.
     expect(contactFacts(head)).toEqual([
       ['hello@example.com', '+1 555 0134', '12 Harbor Lane, Millbrook'],

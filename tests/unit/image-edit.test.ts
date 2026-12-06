@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { cropHandles, dragRect, editProblem, fitRatio, nextTurn, parseImageEdit, roundRect, sameEdit, settleEdit, shapeCrop, turnedSize, turnRect, type CropRect, type Size } from '@shared/image-edit';
+import {
+  cropHandles,
+  dragRect,
+  editProblem,
+  fitRatio,
+  nextTurn,
+  parseImageEdit,
+  roundRect,
+  sameEdit,
+  settleEdit,
+  shapeCrop,
+  turnedSize,
+  turnRect,
+  type CropRect,
+  type Size
+} from '@shared/image-edit';
 
 /** Where a pixel of the source lands once the picture is turned a quarter clockwise. */
 const turnPoint = (x: number, y: number, size: Size) => ({ x: size.height - y, y: x });
@@ -37,7 +52,12 @@ describe('image edit geometry (#1932)', () => {
   });
 
   it('rounds a crop to whole pixels inside the picture', () => {
-    expect(roundRect({ x: -3.2, y: 10.4, width: 100.6, height: 20.5 }, { width: 90, height: 40 })).toEqual({ x: 0, y: 10, width: 90, height: 21 });
+    expect(roundRect({ x: -3.2, y: 10.4, width: 100.6, height: 20.5 }, { width: 90, height: 40 })).toEqual({
+      x: 0,
+      y: 10,
+      width: 90,
+      height: 21
+    });
     // Never empty, however small or far out the crop.
     expect(roundRect({ x: 200, y: 5, width: 0.2, height: 0 }, { width: 90, height: 40 })).toEqual({ x: 89, y: 5, width: 1, height: 1 });
     // Moved, a crop keeps its size, whatever part of a pixel it moved by.
@@ -62,14 +82,23 @@ describe('image edit geometry (#1932)', () => {
     const source = { width: 400, height: 300 };
     expect(settleEdit({ rotate: 0, crop: { x: 0, y: 0, width: 400, height: 300 } }, source)).toBeNull();
     expect(settleEdit({ rotate: 90, crop: { x: 0, y: 0, width: 300, height: 400 } }, source)).toEqual({ rotate: 90 });
-    expect(settleEdit({ rotate: 0, crop: { x: 1, y: 0, width: 399, height: 300 } }, source)).toEqual({ rotate: 0, crop: { x: 1, y: 0, width: 399, height: 300 } });
+    expect(settleEdit({ rotate: 0, crop: { x: 1, y: 0, width: 399, height: 300 } }, source)).toEqual({
+      rotate: 0,
+      crop: { x: 1, y: 0, width: 399, height: 300 }
+    });
     expect(sameEdit({ rotate: 0 }, null)).toBe(false);
     expect(sameEdit(undefined, null)).toBe(true);
-    expect(sameEdit({ rotate: 90, crop: { x: 1, y: 2, width: 3, height: 4 } }, { rotate: 90, crop: { x: 1, y: 2, width: 3, height: 4 } })).toBe(true);
-    expect(sameEdit({ rotate: 90, crop: { x: 1, y: 2, width: 3, height: 4 } }, { rotate: 90, crop: { x: 1, y: 2, width: 3, height: 5 } })).toBe(false);
+    expect(
+      sameEdit({ rotate: 90, crop: { x: 1, y: 2, width: 3, height: 4 } }, { rotate: 90, crop: { x: 1, y: 2, width: 3, height: 4 } })
+    ).toBe(true);
+    expect(
+      sameEdit({ rotate: 90, crop: { x: 1, y: 2, width: 3, height: 4 } }, { rotate: 90, crop: { x: 1, y: 2, width: 3, height: 5 } })
+    ).toBe(false);
     expect(sameEdit({ rotate: 90 }, { rotate: 90, crop: { x: 1, y: 2, width: 3, height: 4 } })).toBe(false);
     expect(sameEdit({ rotate: 90 }, { rotate: 270 })).toBe(false);
-    expect(sameEdit({ rotate: 0, crop: { x: 1, y: 2, width: 3, height: 4 } }, { rotate: 0, crop: { x: 2, y: 2, width: 3, height: 4 } })).toBe(false);
+    expect(
+      sameEdit({ rotate: 0, crop: { x: 1, y: 2, width: 3, height: 4 } }, { rotate: 0, crop: { x: 2, y: 2, width: 3, height: 4 } })
+    ).toBe(false);
   });
 
   it('fits a shape inside the chosen part, centred on it', () => {
@@ -92,8 +121,19 @@ describe('image edit geometry (#1932)', () => {
   it('takes an edit from outside only when it is one: a quarter turn, and a crop of whole pixels', () => {
     expect(parseImageEdit(null)).toBeNull();
     expect(parseImageEdit({ rotate: 90 })).toEqual({ rotate: 90 });
-    expect(parseImageEdit({ rotate: 0, crop: { x: 1, y: 2, width: 3, height: 4 }, extra: true })).toEqual({ rotate: 0, crop: { x: 1, y: 2, width: 3, height: 4 } });
-    for (const bad of [undefined, 'edit', { rotate: 45 }, { rotate: 90, crop: null }, { rotate: 90, crop: { x: 1.5, y: 0, width: 3, height: 4 } }, { rotate: 90, crop: { x: -1, y: 0, width: 3, height: 4 } }, { rotate: 90, crop: { x: 0, y: 0, width: 3 } }])
+    expect(parseImageEdit({ rotate: 0, crop: { x: 1, y: 2, width: 3, height: 4 }, extra: true })).toEqual({
+      rotate: 0,
+      crop: { x: 1, y: 2, width: 3, height: 4 }
+    });
+    for (const bad of [
+      undefined,
+      'edit',
+      { rotate: 45 },
+      { rotate: 90, crop: null },
+      { rotate: 90, crop: { x: 1.5, y: 0, width: 3, height: 4 } },
+      { rotate: 90, crop: { x: -1, y: 0, width: 3, height: 4 } },
+      { rotate: 90, crop: { x: 0, y: 0, width: 3 } }
+    ])
       expect(parseImageEdit(bad), JSON.stringify(bad)).toBeUndefined();
   });
 
@@ -103,7 +143,12 @@ describe('image edit geometry (#1932)', () => {
 
     it('moves the crop without leaving the picture', () => {
       expect(dragRect(start, 'move', 50, -20, bounds, null)).toEqual({ x: 150, y: 80, width: 100, height: 100 });
-      expect(dragRect({ x: 10, y: 10, width: 120, height: 60 }, 'move', 500, 500, bounds, null)).toEqual({ x: 280, y: 240, width: 120, height: 60 });
+      expect(dragRect({ x: 10, y: 10, width: 120, height: 60 }, 'move', 500, 500, bounds, null)).toEqual({
+        x: 280,
+        y: 240,
+        width: 120,
+        height: 60
+      });
       expect(dragRect(start, 'move', 1000, 1000, bounds, null)).toEqual({ x: 300, y: 200, width: 100, height: 100 });
       expect(dragRect(start, 'move', -1000, -1000, bounds, null)).toEqual({ x: 0, y: 0, width: 100, height: 100 });
     });

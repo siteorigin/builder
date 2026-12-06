@@ -27,19 +27,97 @@ if (!markAppearance()) {
   watch.observe(page.document, { childList: true });
 }
 
-const invoke = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(channel, ...args);
+const invoke =
+  (channel: string) =>
+  (...args: unknown[]) =>
+    ipcRenderer.invoke(channel, ...args);
 // The renderer gives back what a closed project left, never while a project is being opened, made or joined (release-gate.ts).
 const releaseGate = createReleaseGate(() => webFrame.clearCache());
 const opening = (channel: string) => releaseGate.during(invoke(channel));
 ipcRenderer.on('project:closed', () => releaseGate.closed());
-const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'posts:readProgress', 'hosting:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:view-command', 'menu:history', 'menu:paste-plain', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:downloading', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'remote:undone', 'notes:changed', 'library:changed', 'packs:changed', 'preview:reduced-motion-lost']);
+const ALLOWED_EVENTS = new Set([
+  'project:changed',
+  'project:closed',
+  'create:progress',
+  'review:progress',
+  'export:progress',
+  'posts:readProgress',
+  'hosting:progress',
+  'runtime:status',
+  'preview:load-failed',
+  'project-check:update',
+  'ai:event',
+  'appearance',
+  'inspect:request',
+  'component-preview:request',
+  'component-preview:cancel',
+  'preview-control:request',
+  'menu:command',
+  'menu:view-command',
+  'menu:history',
+  'menu:paste-plain',
+  'menu:open',
+  'input:key',
+  'lifecycle:request',
+  'projects:unpacking',
+  'projects:downloading',
+  'projects:opening',
+  'live:state',
+  'live:request',
+  'live:presence',
+  'remote:state',
+  'remote:changed',
+  'remote:reload',
+  'remote:presence',
+  'remote:ai',
+  'remote:notes',
+  'remote:undone',
+  'notes:changed',
+  'library:changed',
+  'packs:changed',
+  'preview:reduced-motion-lost'
+]);
 
 const api: BuilderApi = {
   platform: chromePlatform(process.argv, process.platform),
   zoomFactor: () => webFrame.getZoomFactor(),
-  app: { info: invoke('app:info'), heldCopy: invoke('app:heldCopy'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), installTheme: invoke('packs:installFile'), removeTheme: invoke('packs:remove'), reloadDevThemes: invoke('packs:reloadDev'), themeLicenses: invoke('packs:licenses'), addThemeLicense: invoke('packs:addLicense'), removeThemeLicense: invoke('packs:removeLicense'), themeStore: invoke('packs:store'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), credentialProtection: invoke('app:credentialProtection'), setCredentialProtection: invoke('app:setCredentialProtection'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
-  edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo'), plainText: invoke('edit:plainText'), pasteAndMatchStyle: invoke('edit:pasteAndMatchStyle') } as BuilderApi['edit'],
-  dialogs: { chooseFolder: invoke('dialogs:chooseFolder'), chooseImages: async () => [], chooseTableFile: invoke('dialogs:chooseTableFile'), defaultProjectsFolder: invoke('dialogs:defaultProjectsFolder') } as BuilderApi['dialogs'],
+  app: {
+    info: invoke('app:info'),
+    heldCopy: invoke('app:heldCopy'),
+    catalogue: invoke('app:catalogue'),
+    packPreview: invoke('packs:preview'),
+    installTheme: invoke('packs:installFile'),
+    removeTheme: invoke('packs:remove'),
+    reloadDevThemes: invoke('packs:reloadDev'),
+    themeLicenses: invoke('packs:licenses'),
+    addThemeLicense: invoke('packs:addLicense'),
+    removeThemeLicense: invoke('packs:removeLicense'),
+    themeStore: invoke('packs:store'),
+    getSettings: invoke('app:getSettings'),
+    gitRuntime: invoke('app:gitRuntime'),
+    credentialProtection: invoke('app:credentialProtection'),
+    setCredentialProtection: invoke('app:setCredentialProtection'),
+    setSettings: invoke('app:setSettings'),
+    openExternal: invoke('app:openExternal'),
+    buildDetails: invoke('app:buildDetails'),
+    showThemesFolder: invoke('app:showThemesFolder'),
+    quit: invoke('app:quit'),
+    recordShortcut: invoke('app:recordShortcut'),
+    chooseExternalEditor: invoke('app:chooseExternalEditor'),
+    releaseMemory: () => releaseGate.release()
+  } as BuilderApi['app'],
+  edit: {
+    undo: invoke('edit:undo'),
+    redo: invoke('edit:redo'),
+    plainText: invoke('edit:plainText'),
+    pasteAndMatchStyle: invoke('edit:pasteAndMatchStyle')
+  } as BuilderApi['edit'],
+  dialogs: {
+    chooseFolder: invoke('dialogs:chooseFolder'),
+    chooseImages: async () => [],
+    chooseTableFile: invoke('dialogs:chooseTableFile'),
+    defaultProjectsFolder: invoke('dialogs:defaultProjectsFolder')
+  } as BuilderApi['dialogs'],
   projects: {
     recents: invoke('projects:recents'),
     removeRecent: invoke('projects:removeRecent'),
@@ -330,7 +408,8 @@ const api: BuilderApi = {
 
 contextBridge.exposeInMainWorld('builder', api);
 // Timing marks (src/shared/perf.ts), offered only while they are on: the main process gives this window PERF_ARG then.
-if (process.argv.includes(PERF_ARG)) contextBridge.exposeInMainWorld('builderPerf', { send: (record: unknown) => ipcRenderer.send('perf:record', record) });
+if (process.argv.includes(PERF_ARG))
+  contextBridge.exposeInMainWorld('builderPerf', { send: (record: unknown) => ipcRenderer.send('perf:record', record) });
 // Development-only hooks; the main process registers these handlers only in unpackaged builds.
 contextBridge.exposeInMainWorld('builderTest', {
   exportStatic: invoke('test:exportStatic'),

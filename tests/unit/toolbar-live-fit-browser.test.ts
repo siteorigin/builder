@@ -49,7 +49,9 @@ async function bundle(): Promise<{ script: string; styles: string }> {
     configFile: false,
     logLevel: 'silent',
     resolve: {
-      alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
     },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
@@ -96,24 +98,66 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   const dual = { ...single, tokens: { ...single.tokens, colorSchemeMode: 'toggle' } };
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
   // Open notes: the toolbar's Notes & tasks counts them, the total beside its glyph on the full toolbar.
-  const note = (id: string, text: string) => ({ id, text, authorName: 'Ann', authorRole: 'viewer', createdAt: NOW - 60_000, pageId: single.site.homePageId, target: null, resolved: false });
+  const note = (id: string, text: string) => ({
+    id,
+    text,
+    authorName: 'Ann',
+    authorRole: 'viewer',
+    createdAt: NOW - 60_000,
+    pageId: single.site.homePageId,
+    target: null,
+    resolved: false
+  });
   const notes = [note('n1', 'Swap this hero photo'), note('n2', 'Fix the price')];
   // Two hours: the pills read "2h 00m left".
   const ends = NOW + 2 * 3_600_000;
   const guest = (role: Role, patch: Record<string, unknown> = {}): Session => ({
     remote: {
-      ...{ phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role },
-      ...{ projectName: 'A project with a rather long name', guestExpiresAt: null, sessionExpiresAt: ends, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null },
+      ...{
+        phase: 'admitted',
+        joinId: 'j1',
+        relayUrl: 'https://relay.test',
+        roomId: 'r1',
+        displayName: 'Guest',
+        hostConnected: true,
+        reconnecting: false,
+        guestId: 'g1',
+        role
+      },
+      ...{
+        projectName: 'A project with a rather long name',
+        guestExpiresAt: null,
+        sessionExpiresAt: ends,
+        relayClockOffsetMs: 0,
+        hostRuntime: 'ready',
+        previewRevision: 1,
+        previewUrl: null
+      },
       ...{ previewProblem: null, tooLarge: false, participants: [] },
       ...patch
     }
   });
-  const admitted = (guestId: string, displayName: string) => ({ guestId, displayName, status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true });
+  const admitted = (guestId: string, displayName: string) => ({
+    guestId,
+    displayName,
+    status: 'admitted',
+    role: 'collaborator',
+    guestExpiresAt: null,
+    colorSlot: 0,
+    connected: true
+  });
   const waiting = (guestId: string, displayName: string) => ({ guestId, displayName, status: 'pending' });
   // A host's session at its widest: timed, locked, with people in it and more waiting to join.
   const host = (patch: Record<string, unknown> = {}): Session => ({
     live: {
-      ...{ phase: 'active', workspaceKey: 'w1', runId: 'run-1', roomId: 'abcdefghijkmnpqrstuvwxyz', inviteUrl: 'http://relay.test/s/abcdefghijkmnpqrstuvwxyz', projectName: 'Test Studio' },
+      ...{
+        phase: 'active',
+        workspaceKey: 'w1',
+        runId: 'run-1',
+        roomId: 'abcdefghijkmnpqrstuvwxyz',
+        inviteUrl: 'http://relay.test/s/abcdefghijkmnpqrstuvwxyz',
+        projectName: 'Test Studio'
+      },
       ...{ duration: '2h', startedAt: NOW, expiresAt: ends, relayClockOffsetMs: 0, locked: true, previewReady: true, lastError: null },
       participants: [admitted('g1', 'Ann'), admitted('g2', 'Bo'), waiting('g3', 'Cy'), waiting('g4', 'Di')],
       ...patch
@@ -176,7 +220,12 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
       const kind = session.live ? (session.live.phase === 'reconnecting' ? 'reconnecting' : 'live') : 'idle';
       expect(await page.locator(`.share-btn.${kind}`).count()).toBe(1);
       // Who waits: in words on the full toolbar's pill ("2 waiting"), a count beside its glyph where the pill is compact.
-      if (session.live) expect(await page.evaluate(`(() => { const b = document.querySelector('.share-btn'); return [b.querySelector('.share-count')?.textContent, b.querySelector('.share-badge')?.textContent, !!b.querySelector('.share-lock')]; })()`)).toEqual(['2', (await page.locator('.toolbar').getAttribute('data-tier')) === 'full' ? '2 waiting' : '2', true]);
+      if (session.live)
+        expect(
+          await page.evaluate(
+            `(() => { const b = document.querySelector('.share-btn'); return [b.querySelector('.share-count')?.textContent, b.querySelector('.share-badge')?.textContent, !!b.querySelector('.share-lock')]; })()`
+          )
+        ).toEqual(['2', (await page.locator('.toolbar').getAttribute('data-tier')) === 'full' ? '2 waiting' : '2', true]);
     }
     return (await page.evaluate(`(() => {
       const bar = document.querySelector('.toolbar');
@@ -205,22 +254,34 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   const widths = (full: number) => (macFonts ? [full, ...WIDTHS] : WIDTHS);
 
   // The bound target's state beside Publish (#2649): the longest words it says.
-  const publish = { state: 'changes', by: 'host', host: 'Cloudflare', site: 'a-rather-long-site-name.pages.dev', address: 'https://a-rather-long-site-name.pages.dev/', publishedAt: '2025-11-12T10:00:00.000Z' };
+  const publish = {
+    state: 'changes',
+    by: 'host',
+    host: 'Cloudflare',
+    site: 'a-rather-long-site-name.pages.dev',
+    address: 'https://a-rather-long-site-name.pages.dev/',
+    publishedAt: '2025-11-12T10:00:00.000Z'
+  };
 
   it('keeps the live site’s state inside the window, in words where there is room and its icon below that (#2649)', async () => {
     for (const session of [{ publish }, { ...host(), publish }]) {
       const kind = session.live ? 'hosting' : 'local';
       const full = TOOLBAR_FULL_MIN[kind];
       for (const palettes of ['single', 'dual'] as const) {
-        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM[kind]]) expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
+        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM[kind]])
+          expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
       }
     }
     await fit(1640, { publish });
     const state = page!.getByTestId('publish-state');
     expect(await state.innerText()).toMatch(/^Edits waiting\n.*2025 · Cloudflare$/);
     expect(await state.getAttribute('title')).toBeNull();
-    expect(await state.getAttribute('aria-label')).toContain('Edits waiting. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
-    expect((await hoverTip(page!, state)).name).toContain('Edits waiting. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on ');
+    expect(await state.getAttribute('aria-label')).toContain(
+      'Edits waiting. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on '
+    );
+    expect((await hoverTip(page!, state)).name).toContain(
+      'Edits waiting. Cloudflare: https://a-rather-long-site-name.pages.dev/. Last published on '
+    );
     if (macFonts) {
       const words = TOOLBAR_FULL_MIN.local + TOOLBAR_PUBLISH_STATE_ROOM.local;
       await fit(words, { publish });
@@ -238,12 +299,22 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   });
 
   it('keeps Publish changes inside the window beside the live site’s state, at every width (#2650)', async () => {
-    const bound = { ...publish, hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Cloudflare', site: publish.site, provider: 'cloudflare', state: publish.state } };
+    const bound = {
+      ...publish,
+      hostTarget: {
+        bindingId: 'hb_0123456789abcdef01234567',
+        host: 'Cloudflare',
+        site: publish.site,
+        provider: 'cloudflare',
+        state: publish.state
+      }
+    };
     for (const session of [{ publish: bound }, { ...host(), publish: bound }]) {
       const kind = session.live ? 'hosting' : 'local';
       const full = TOOLBAR_FULL_MIN[kind];
       for (const palettes of ['single', 'dual'] as const) {
-        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM[kind]]) expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
+        for (const width of [...widths(full), full + TOOLBAR_PUBLISH_STATE_ROOM[kind]])
+          expect(fits(await fit(width, session, palettes))).toEqual(fitted(width));
       }
     }
     for (const width of [1640, 1440, 1100]) {
@@ -276,7 +347,12 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   });
 
   it('keeps Leave session inside the window for each role and connection state', async () => {
-    for (const session of [guest('copy-editor'), guest('viewer'), guest('collaborator', { reconnecting: true }), guest('collaborator', { hostConnected: false })]) {
+    for (const session of [
+      guest('copy-editor'),
+      guest('viewer'),
+      guest('collaborator', { reconnecting: true }),
+      guest('collaborator', { hostConnected: false })
+    ]) {
       for (const width of [1440, 1100]) expect(fits(await fit(width, session, 'dual'))).toEqual(fitted(width));
     }
   });
@@ -313,27 +389,43 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   });
 
   // A project and page named to about 20 characters each, in a website with a dark palette too.
-  const named = (name: string, title: string) => ({ ...dual, site: { ...dual.site, name }, pages: Object.fromEntries(Object.entries(dual.pages).map(([id, p]) => [id, id === dual.site.homePageId ? { ...p, title } : p])) });
+  const named = (name: string, title: string) => ({
+    ...dual,
+    site: { ...dual.site, name },
+    pages: Object.fromEntries(Object.entries(dual.pages).map(([id, p]) => [id, id === dual.site.homePageId ? { ...p, title } : p]))
+  });
   const long = named('Harbour Lane Studios', 'Twenty Char Page Nam');
 
   it('has no Sidebar, Right panel or AI button at 1280 or 1440px, for every session role (#2966)', async () => {
-    const sessions: [string, Session][] = [['local', {}], ['host', host()], ['collaborator', guest('collaborator')], ['copy editor', guest('copy-editor')], ['viewer', guest('viewer')]];
+    const sessions: [string, Session][] = [
+      ['local', {}],
+      ['host', host()],
+      ['collaborator', guest('collaborator')],
+      ['copy editor', guest('copy-editor')],
+      ['viewer', guest('viewer')]
+    ];
     for (const [name, session] of sessions) {
       for (const width of [1280, 1440]) {
         await fit(width, session, 'dual');
         const bar = page!.locator('.toolbar');
-        for (const button of ['Sidebar', 'Right panel', 'AI']) expect(await bar.getByRole('button', { name: button, exact: true }).count(), `${name} at ${width}: ${button}`).toBe(0);
+        for (const button of ['Sidebar', 'Right panel', 'AI'])
+          expect(await bar.getByRole('button', { name: button, exact: true }).count(), `${name} at ${width}: ${button}`).toBe(0);
         expect(await bar.locator('.toolbar-sidebar, .ai-toggle').count(), `${name} at ${width}`).toBe(0);
       }
     }
   });
 
   /** Whether Notes & tasks shows its count (else a dot), and how many glyphs the Mode group shows. */
-  const detail = () => page!.evaluate<[boolean, boolean, number]>(`[!!document.querySelector('.toolbar .notes-btn .notes-count-total'), !!document.querySelector('.toolbar .notes-btn .notes-dot'), document.querySelectorAll('.toolbar [role="radiogroup"][aria-label="Mode"] svg').length]`);
+  const detail = () =>
+    page!.evaluate<[boolean, boolean, number]>(
+      `[!!document.querySelector('.toolbar .notes-btn .notes-count-total'), !!document.querySelector('.toolbar .notes-btn .notes-dot'), document.querySelectorAll('.toolbar [role="radiogroup"][aria-label="Mode"] svg').length]`
+    );
 
   it('hangs Notes & tasks beside Redo, its count shown where the names are whole beside it (#2890)', async () => {
     await fit(1440);
-    expect(await page!.evaluate(`document.querySelector('.toolbar .notes-btn').previousElementSibling?.getAttribute('aria-label')`)).toBe('Redo');
+    expect(await page!.evaluate(`document.querySelector('.toolbar .notes-btn').previousElementSibling?.getAttribute('aria-label')`)).toBe(
+      'Redo'
+    );
     expect(await page!.locator('.toolbar .notes-btn').getAttribute('aria-label')).toBe('Notes & tasks, 2 notes open');
     expect(await page!.locator('.toolbar .notes-btn .notes-count-total').innerText()).toBe('2');
     expect(await detail()).toEqual([true, false, 2]);
@@ -350,15 +442,25 @@ describe.skipIf(!browserInstalled)('the toolbar in a live session fits its windo
   });
 
   it('shows a project and a page name of 20 characters in full, and Edit and Preview with their labels, at 1440px, locally and hosting (#2966)', async () => {
-    const cases: [number, Session][] = [[1440, { project: long }], [1440, { ...host(), project: long }], [1440 + TOOLBAR_DETAIL_ROOM.hosting, { ...host(), project: long }]];
+    const cases: [number, Session][] = [
+      [1440, { project: long }],
+      [1440, { ...host(), project: long }],
+      [1440 + TOOLBAR_DETAIL_ROOM.hosting, { ...host(), project: long }]
+    ];
     for (const [width, session] of cases) {
       const r = await fit(width, session, 'dual');
       expect(r.tier).toBe('full');
       expect(fits(r)).toEqual(fitted(width));
       // Neither name is shortened: each shows all of its text. The room is measured against macOS's fonts; elsewhere the
       // browser's are wider, so only the toolbar's own fit is held there.
-      const cut = await page!.evaluate(`[...document.querySelectorAll('.toolbar-project .site, .toolbar-page .ellipsis')].map((el) => [el.textContent, el.scrollWidth > el.clientWidth + 0.5])`);
-      if (macFonts) expect(cut).toEqual([['Harbour Lane Studios', false], ['Twenty Char Page Nam', false]]);
+      const cut = await page!.evaluate(
+        `[...document.querySelectorAll('.toolbar-project .site, .toolbar-page .ellipsis')].map((el) => [el.textContent, el.scrollWidth > el.clientWidth + 0.5])`
+      );
+      if (macFonts)
+        expect(cut).toEqual([
+          ['Harbour Lane Studios', false],
+          ['Twenty Char Page Nam', false]
+        ]);
       const mode = page!.getByRole('radiogroup', { name: 'Mode', exact: true });
       expect(await mode.getByRole('radio', { name: 'Edit', exact: true }).innerText()).toBe('Edit');
       expect(await mode.getByRole('radio', { name: 'Preview', exact: true }).innerText()).toBe('Preview');

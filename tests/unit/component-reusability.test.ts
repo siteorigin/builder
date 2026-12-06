@@ -19,8 +19,14 @@ const { managed } = FOUNDATION_AUTHOR;
 const fresh = () => createStarterState('business', 'Test Studio', false);
 
 /** A project component built with the catalogue helpers, installed into the project. */
-function addDef(s: ProjectState, spec: Omit<ComponentSpec, 'category' | 'tags' | 'icon' | 'description' | 'componentId'> & { componentId?: string }): ComponentDefinition {
-  const def = { ...managed({ category: 'content', tags: [], icon: 'sparkles', description: '', componentId: 'custom.test', ...spec }), owner: 'project' as const };
+function addDef(
+  s: ProjectState,
+  spec: Omit<ComponentSpec, 'category' | 'tags' | 'icon' | 'description' | 'componentId'> & { componentId?: string }
+): ComponentDefinition {
+  const def = {
+    ...managed({ category: 'content', tags: [], icon: 'sparkles', description: '', componentId: 'custom.test', ...spec }),
+    owner: 'project' as const
+  };
   s.components[def.id] = def;
   return def;
 }
@@ -44,7 +50,11 @@ describe('the shipped themes and the designs a person makes', () => {
       expect(pack.components.length).toBeGreaterThan(15);
       expect(pack.components.flatMap((d) => componentReusabilityDiagnostics(asProject(d), pack.tokens)).map((d) => d.message)).toEqual([]);
       // Designs shaped like the sections Foundation used to ship as trees raise none against either theme's styles.
-      expect(reusabilityDesigns().flatMap((d) => componentReusabilityDiagnostics(asProject(d), pack.tokens)).map((d) => d.message)).toEqual([]);
+      expect(
+        reusabilityDesigns()
+          .flatMap((d) => componentReusabilityDiagnostics(asProject(d), pack.tokens))
+          .map((d) => d.message)
+      ).toEqual([]);
       // Each pack is really read: a fixed heading added to one of the designs is reported.
       const features = design('features.grid');
       (features.tree!.nodes.card as { children: string[] }).children.push('fixed');
@@ -70,7 +80,10 @@ describe('the shipped themes and the designs a person makes', () => {
     quotes.tree!.nodes.portrait.styles = { base: { ...quotes.tree!.nodes.portrait.styles!.base, width: '65px' } };
     expect(where(componentReusabilityDiagnostics(quotes, tokens))).toEqual([['COMPONENT_PART_MISSING', 'portrait']]);
     // Small on phones but large from desktop up is not a detail.
-    quotes.tree!.nodes.portrait.styles = { base: { ...quotes.tree!.nodes.portrait.styles!.base, width: '44px' }, desktop: { width: '320px' } };
+    quotes.tree!.nodes.portrait.styles = {
+      base: { ...quotes.tree!.nodes.portrait.styles!.base, width: '44px' },
+      desktop: { width: '320px' }
+    };
     expect(where(componentReusabilityDiagnostics(quotes, tokens))).toEqual([['COMPONENT_PART_MISSING', 'portrait']]);
     // The article card is an article named Card, with only a gap of its own: still the card a placement restyles.
     const news = design('test.article-cards');
@@ -98,7 +111,9 @@ describe('the shipped themes and the designs a person makes', () => {
     expect(reusability(s)).toEqual([]);
     // The same in a project's own copy is reported, all three kinds.
     s.components[theme.id] = { ...theme, owner: 'project' };
-    expect(new Set(reusability(s).map((d) => d.code))).toEqual(new Set(['COMPONENT_LITERAL_STYLE', 'COMPONENT_UNBOUND_CONTENT', 'COMPONENT_PART_MISSING']));
+    expect(new Set(reusability(s).map((d) => d.code))).toEqual(
+      new Set(['COMPONENT_LITERAL_STYLE', 'COMPONENT_UNBOUND_CONTENT', 'COMPONENT_PART_MISSING'])
+    );
   });
 });
 
@@ -106,7 +121,15 @@ describe('content written into a design', () => {
   const build = (s: ProjectState) =>
     addDef(s, {
       name: 'Promo',
-      properties: { heading: P.str('Heading', 'Hello'), link: P.link('Link'), image: P.image('Image'), level: P.choice('Level', 'span', [['span', 'Inline'], ['small', 'Small']]) },
+      properties: {
+        heading: P.str('Heading', 'Hello'),
+        link: P.link('Link'),
+        image: P.image('Image'),
+        level: P.choice('Level', 'span', [
+          ['span', 'Inline'],
+          ['small', 'Small']
+        ])
+      },
       parts: { root: { nodeId: 'root', label: 'Section' } },
       build: (b) =>
         b.el('root', 'section', { name: 'Section' }, [
@@ -152,7 +175,9 @@ describe('content written into a design', () => {
       ['card', 'link']
     ]);
     const message = (id: string) => found.find((d) => d.nodeId === id)!.message;
-    expect(message('title')).toBe('Promo: the heading “Spring” is written into the design, so every placement shows the same words. Bind its text to a text property, with these words as the default, or name the layer “Shared …” if it is meant to be the same everywhere.');
+    expect(message('title')).toBe(
+      'Promo: the heading “Spring” is written into the design, so every placement shows the same words. Bind its text to a text property, with these words as the default, or name the layer “Shared …” if it is meant to be the same everywhere.'
+    );
     expect(message('rich')).toContain('Bind its text to a rich text property');
     expect(message('styled')).toContain('the heading “Garden Studio”');
     expect(message('more')).toContain('where the “Read more” button goes is set in the design, so every placement links to the same place');
@@ -167,21 +192,35 @@ describe('content written into a design', () => {
       properties: {},
       parts: {},
       state: {
-        plan: { type: 'enum', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }], initial: 'monthly' },
+        plan: {
+          type: 'enum',
+          label: 'Plan',
+          options: [
+            { value: 'monthly', label: 'Monthly' },
+            { value: 'annual', label: 'Annual' }
+          ],
+          initial: 'monthly'
+        },
         open: { type: 'boolean', label: 'Details', initial: false },
         broken: { type: 'boolean', label: 'Broken', initial: 'yes' as never }
       },
       build: (b) =>
         b.el('root', 'section', {}, [
-          b.link('monthly', { type: 'none', target: '' }, 'Monthly', 'secondary', { stateAction: { state: 'plan', op: 'set', value: 'monthly' } }),
+          b.link('monthly', { type: 'none', target: '' }, 'Monthly', 'secondary', {
+            stateAction: { state: 'plan', op: 'set', value: 'monthly' }
+          }),
           b.link('next', { type: 'none', target: '' }, 'Next', 'secondary', { stateAction: { state: 'plan', op: 'next', wrap: true } }),
           b.link('details', { type: 'none', target: '' }, 'Details', 'text', { stateAction: { state: 'open', op: 'toggle' } }),
           // State a hand edit damaged is left out of the component, so this one does nothing and goes nowhere.
           b.link('dead', { type: 'none', target: '' }, 'More', 'text', { stateAction: { state: 'broken', op: 'toggle' } }),
           // A state action the design cannot make leaves a button with nowhere to go, as before.
-          b.link('broken', { type: 'none', target: '' }, 'Weekly', 'secondary', { stateAction: { state: 'plan', op: 'set', value: 'weekly' } }),
+          b.link('broken', { type: 'none', target: '' }, 'Weekly', 'secondary', {
+            stateAction: { state: 'plan', op: 'set', value: 'weekly' }
+          }),
           // One that also goes somewhere fixed still links every placement to the same place.
-          b.link('both', { type: 'url', target: 'https://example.com' }, 'Annual', 'secondary', { stateAction: { state: 'plan', op: 'set', value: 'annual' } })
+          b.link('both', { type: 'url', target: 'https://example.com' }, 'Annual', 'secondary', {
+            stateAction: { state: 'plan', op: 'set', value: 'annual' }
+          })
         ])
     });
     const found = componentReusabilityDiagnostics(def, effectiveTokens(s));
@@ -202,7 +241,8 @@ describe('content written into a design', () => {
     const flagged = new Set(reusability(s).map((d) => d.nodeId));
     // The badge's tag is bound to inline tags only, so it is a label, not a heading; a container's link that its fixed
     // action never follows, or that goes nowhere, is not a destination.
-    for (const id of ['eyebrow', 'bound-title', 'separator', 'badge', 'legal', 'bound-photo', 'bound', 'viewer', 'no-link']) expect(flagged.has(id)).toBe(false);
+    for (const id of ['eyebrow', 'bound-title', 'separator', 'badge', 'legal', 'bound-photo', 'bound', 'viewer', 'no-link'])
+      expect(flagged.has(id)).toBe(false);
   });
 
   it('asks for a list item field inside a list', () => {
@@ -211,11 +251,18 @@ describe('content written into a design', () => {
       name: 'Cards',
       properties: { items: P.list('Cards', 'Card', { title: P.str('Title', '') }, []) },
       parts: { root: { nodeId: 'root', label: 'Section' }, card: { nodeId: 'card', label: 'Card' } },
-      build: (b) => b.el('root', 'section', {}, [b.repeat('cards', 'items', [b.el('card', 'div', { name: 'Card' }, [b.text('title', 'h3', 'Service', { name: 'Title' }), b.text('text', 'p', item('title'))])])])
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.repeat('cards', 'items', [
+            b.el('card', 'div', { name: 'Card' }, [b.text('title', 'h3', 'Service', { name: 'Title' }), b.text('text', 'p', item('title'))])
+          ])
+        ])
     });
     const found = reusability(s);
     expect(where(found)).toEqual([['COMPONENT_UNBOUND_CONTENT', 'title']]);
-    expect(found[0].message).toContain('every item of every placement shows the same words. Bind its text to a text field of the list item');
+    expect(found[0].message).toContain(
+      'every item of every placement shows the same words. Bind its text to a text field of the list item'
+    );
   });
 });
 
@@ -225,15 +272,51 @@ describe('literal colors and spacing', () => {
       name: 'Banner',
       properties: { heading: P.str('Heading', 'Hello') },
       parts: { root: { nodeId: 'root', label: 'Section' } },
-      variantAxes: { tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark', styles: { root: { base: { background: '#14211d' } } } } } } },
+      variantAxes: {
+        tone: {
+          label: 'Tone',
+          default: 'light',
+          options: { light: { label: 'Light' }, dark: { label: 'Dark', styles: { root: { base: { background: '#14211d' } } } } }
+        }
+      },
       build: (b) =>
-        b.el('root', 'section', { name: 'Section', styles: { base: { background: '#1f5a4c', color: 'rgb(255 255 255)', gap: '24px', paddingBlock: '20px' }, tablet: { gap: '1.5rem' } } }, [
-          b.el('inner', 'div', { name: 'Inner', styles: { gap: '2px', marginBlockStart: 'auto', marginBlockEnd: '-12px', paddingInline: '0', maxWidth: '640px', background: 'color-mix(in srgb, var(--so-color-brand) 10%, transparent)', color: 'inherit' } }, [
-            b.text('badge', 'span', prop('heading'), { name: 'Badge', styles: { paddingBlock: '4px', paddingInline: '10px', marginBlockEnd: '16px', background: tok('color.brand') } }),
-            b.text('body', 'p', prop('heading'), { name: 'Body', styles: { paddingBlock: '24px' } }),
-            b.el('measure', 'div', { name: 'Measure', styles: { maxWidth: '720px' } }, [])
-          ])
-        ])
+        b.el(
+          'root',
+          'section',
+          {
+            name: 'Section',
+            styles: {
+              base: { background: '#1f5a4c', color: 'rgb(255 255 255)', gap: '24px', paddingBlock: '20px' },
+              tablet: { gap: '1.5rem' }
+            }
+          },
+          [
+            b.el(
+              'inner',
+              'div',
+              {
+                name: 'Inner',
+                styles: {
+                  gap: '2px',
+                  marginBlockStart: 'auto',
+                  marginBlockEnd: '-12px',
+                  paddingInline: '0',
+                  maxWidth: '640px',
+                  background: 'color-mix(in srgb, var(--so-color-brand) 10%, transparent)',
+                  color: 'inherit'
+                }
+              },
+              [
+                b.text('badge', 'span', prop('heading'), {
+                  name: 'Badge',
+                  styles: { paddingBlock: '4px', paddingInline: '10px', marginBlockEnd: '16px', background: tok('color.brand') }
+                }),
+                b.text('body', 'p', prop('heading'), { name: 'Body', styles: { paddingBlock: '24px' } }),
+                b.el('measure', 'div', { name: 'Measure', styles: { maxWidth: '720px' } }, [])
+              ]
+            )
+          ]
+        )
     });
 
   it('flags hex and rgb colors and spacing lengths, naming the matching site style', () => {
@@ -256,10 +339,18 @@ describe('literal colors and spacing', () => {
     const brand = tokens.find((t) => t.id === 'color.brand')!;
     expect(brand.value).toBe('#1f5a4c');
     const byKey = (...key: string[]) => found.find((d) => JSON.stringify(field(d).slice(0, key.length)) === JSON.stringify(key))!.message;
-    expect(byKey('root', 'style', 'own', 'base', 'background')).toBe('Banner: “Section” uses #1f5a4c for its background. Link it to the site style “Brand” (color.brand), so it follows Site styles.');
-    expect(byKey('root', 'style', 'own', 'base', 'gap')).toBe('Banner: “Section” uses 24px for its gap. Link it to the site style “Large” (space.lg), so it follows the site’s spacing.');
-    expect(byKey('root', 'style', 'own', 'tablet', 'gap')).toContain('uses 1.5rem for its gap on tablets. Link it to the site style “Large” (space.lg)');
-    expect(byKey('root', 'style', 'own', 'base', 'paddingBlock')).toContain('uses 20px for its vertical padding. Link it to one of the spacing styles');
+    expect(byKey('root', 'style', 'own', 'base', 'background')).toBe(
+      'Banner: “Section” uses #1f5a4c for its background. Link it to the site style “Brand” (color.brand), so it follows Site styles.'
+    );
+    expect(byKey('root', 'style', 'own', 'base', 'gap')).toBe(
+      'Banner: “Section” uses 24px for its gap. Link it to the site style “Large” (space.lg), so it follows the site’s spacing.'
+    );
+    expect(byKey('root', 'style', 'own', 'tablet', 'gap')).toContain(
+      'uses 1.5rem for its gap on tablets. Link it to the site style “Large” (space.lg)'
+    );
+    expect(byKey('root', 'style', 'own', 'base', 'paddingBlock')).toContain(
+      'uses 20px for its vertical padding. Link it to one of the spacing styles'
+    );
     expect(byKey('measure')).toContain('uses 720px for its max width. Link it to the site style “Reading width” (container.reading)');
     expect(byKey('root', 'style', 'variant:tone:dark')).toContain('for its background in the “Dark” tone variant');
   });
@@ -267,14 +358,21 @@ describe('literal colors and spacing', () => {
   it('matches colors by value through linked site styles, in any notation', () => {
     const s = fresh();
     build(s);
-    s.tokens.custom.push({ id: 'color.ink', label: 'Ink', group: 'color', value: 'rgb(1 2 3)' }, { id: 'color.ink-link', label: 'Ink (linked)', group: 'color', value: { token: 'color.ink' } } as TokenDef);
+    s.tokens.custom.push({ id: 'color.ink', label: 'Ink', group: 'color', value: 'rgb(1 2 3)' }, {
+      id: 'color.ink-link',
+      label: 'Ink (linked)',
+      group: 'color',
+      value: { token: 'color.ink' }
+    } as TokenDef);
     const def = Object.values(s.components).find((d) => d.name === 'Banner')!;
     def.tree!.nodes.root.styles!.base!.color = '#010203';
     const color = reusability(s).find((d) => d.nodeId === 'root' && field(d)[4] === 'color')!;
     // Both the style and the one that follows it resolve to the same color, so neither is guessed.
     expect(color.message).toContain('uses #010203 for its text color. Link it to one of the site colors');
     s.tokens.custom.pop();
-    expect(reusability(s).find((d) => d.nodeId === 'root' && field(d)[4] === 'color')!.message).toContain('Link it to the site style “Ink” (color.ink)');
+    expect(reusability(s).find((d) => d.nodeId === 'root' && field(d)[4] === 'color')!.message).toContain(
+      'Link it to the site style “Ink” (color.ink)'
+    );
   });
 
   it('flags a color written by name, matched to the site style it resolves to', () => {
@@ -283,14 +381,27 @@ describe('literal colors and spacing', () => {
     s.tokens.custom.push({ id: 'color.signal', label: 'Signal', group: 'color', value: '#ff0000' });
     const def = Object.values(s.components).find((d) => d.name === 'Banner')!;
     def.tree!.nodes.root.styles!.base!.color = 'Red';
-    expect(reusability(s).find((d) => d.nodeId === 'root' && field(d)[4] === 'color')!.message).toContain('uses Red for its text color. Link it to the site style “Signal” (color.signal)');
+    expect(reusability(s).find((d) => d.nodeId === 'root' && field(d)[4] === 'color')!.message).toContain(
+      'uses Red for its text color. Link it to the site style “Signal” (color.signal)'
+    );
   });
 
   it('leaves keywords, mixes, resets, unmatched sizes, hairlines, pulls and a chip’s own padding alone', () => {
     const s = fresh();
     build(s);
     const nodes = new Set(reusability(s).map((d) => `${d.nodeId}|${field(d)[4]}`));
-    for (const k of ['inner|gap', 'inner|marginBlockStart', 'inner|marginBlockEnd', 'inner|paddingInline', 'inner|maxWidth', 'inner|background', 'inner|color', 'badge|paddingBlock', 'badge|paddingInline', 'badge|background'])
+    for (const k of [
+      'inner|gap',
+      'inner|marginBlockStart',
+      'inner|marginBlockEnd',
+      'inner|paddingInline',
+      'inner|maxWidth',
+      'inner|background',
+      'inner|color',
+      'badge|paddingBlock',
+      'badge|paddingInline',
+      'badge|background'
+    ])
       expect(nodes.has(k)).toBe(false);
   });
 
@@ -314,7 +425,14 @@ describe('literal colors and spacing', () => {
     const codesFor = (tokens: TokenDef[]) => componentReusabilityDiagnostics(def, tokens).map((d) => field(d)[4]);
     expect(codesFor(all.filter((t) => t.group !== 'color' && t.group !== 'space' && t.group !== 'container'))).toEqual([]);
     // Without colors, spacing is still flagged, and the other way round.
-    expect(codesFor(all.filter((t) => t.group !== 'color'))).toEqual(['gap', 'paddingBlock', 'gap', 'marginBlockEnd', 'paddingBlock', 'maxWidth']);
+    expect(codesFor(all.filter((t) => t.group !== 'color'))).toEqual([
+      'gap',
+      'paddingBlock',
+      'gap',
+      'marginBlockEnd',
+      'paddingBlock',
+      'maxWidth'
+    ]);
     expect(codesFor(all.filter((t) => t.group !== 'space' && t.group !== 'container'))).toEqual(['background', 'color', 'background']);
   });
 });
@@ -323,7 +441,20 @@ describe('repeated cards and pictures', () => {
   const build = (s: ProjectState, parts: ComponentSpec['parts']) =>
     addDef(s, {
       name: 'Team',
-      properties: { people: P.list('People', 'Person', { name: P.str('Name', ''), photo: P.image('Photo'), avatar: P.image('Avatar'), link: P.link('Link'), icon: P.icon('Icon', 'star') }, []) },
+      properties: {
+        people: P.list(
+          'People',
+          'Person',
+          {
+            name: P.str('Name', ''),
+            photo: P.image('Photo'),
+            avatar: P.image('Avatar'),
+            link: P.link('Link'),
+            icon: P.icon('Icon', 'star')
+          },
+          []
+        )
+      },
       parts: { root: { nodeId: 'root', label: 'Section' }, ...parts },
       build: (b) =>
         b.el('root', 'section', {}, [
@@ -336,11 +467,23 @@ describe('repeated cards and pictures', () => {
               ])
             ])
           ]),
-          b.repeat('plain', 'people', [b.el('row', 'div', { name: 'Row' }, [b.text('row-name', 'p', item('name')), b.image('row-photo', item('avatar'), { styles: { maxHeight: '48px' } })])]),
+          b.repeat('plain', 'people', [
+            b.el('row', 'div', { name: 'Row' }, [
+              b.text('row-name', 'p', item('name')),
+              b.image('row-photo', item('avatar'), { styles: { maxHeight: '48px' } })
+            ])
+          ]),
           // An icon beside a link is a navigation row, not a card.
-          b.repeat('nav', 'people', [b.el('nav-row', 'div', { name: 'Nav row' }, [b.icon('nav-icon', item('icon')), b.link('nav-link', item('link'), item('name'), 'plain')])]),
+          b.repeat('nav', 'people', [
+            b.el('nav-row', 'div', { name: 'Nav row' }, [
+              b.icon('nav-icon', item('icon')),
+              b.link('nav-link', item('link'), item('name'), 'plain')
+            ])
+          ]),
           // A styled card holding one exposed element is still a card of its own.
-          b.repeat('tiles', 'people', [b.el('tile', 'div', { name: 'Tile', styles: { border: tok('border.default') } }, [b.text('tile-name', 'p', item('name'))])])
+          b.repeat('tiles', 'people', [
+            b.el('tile', 'div', { name: 'Tile', styles: { border: tok('border.default') } }, [b.text('tile-name', 'p', item('name'))])
+          ])
         ])
     });
 
@@ -354,20 +497,37 @@ describe('repeated cards and pictures', () => {
       ['COMPONENT_PART_MISSING', 'row'],
       ['COMPONENT_PART_MISSING', 'tile']
     ]);
-    expect(found[0].message).toBe('Team: “Person” is repeated for each list item, but it is not one of the component’s parts, so placements cannot restyle it. Add it to the parts.');
+    expect(found[0].message).toBe(
+      'Team: “Person” is repeated for each list item, but it is not one of the component’s parts, so placements cannot restyle it. Add it to the parts.'
+    );
     expect(found[1].message).toContain('the image “Photo” is repeated for each list item');
   });
 
   it('is satisfied by parts on the card and the picture, or a frame that crops it, matched by element', () => {
     const s = fresh();
-    build(s, { person: { nodeId: 'card', label: 'Card' }, media: { nodeId: 'photo', label: 'Photo' }, rowName: { nodeId: 'row-name', label: 'Name' }, tile: { nodeId: 'tile', label: 'Tile' } });
+    build(s, {
+      person: { nodeId: 'card', label: 'Card' },
+      media: { nodeId: 'photo', label: 'Photo' },
+      rowName: { nodeId: 'row-name', label: 'Name' },
+      tile: { nodeId: 'tile', label: 'Tile' }
+    });
     expect(reusability(s)).toEqual([]);
     const framed = fresh();
-    build(framed, { person: { nodeId: 'card', label: 'Card' }, media: { nodeId: 'frame', label: 'Photo frame', styleControls: ['aspectRatio', 'radius'] }, rowName: { nodeId: 'row-name', label: 'Name' }, tile: { nodeId: 'tile', label: 'Tile' } });
+    build(framed, {
+      person: { nodeId: 'card', label: 'Card' },
+      media: { nodeId: 'frame', label: 'Photo frame', styleControls: ['aspectRatio', 'radius'] },
+      rowName: { nodeId: 'row-name', label: 'Name' },
+      tile: { nodeId: 'tile', label: 'Tile' }
+    });
     expect(reusability(framed)).toEqual([]);
     // A frame part that cannot change the crop does not stand in for the picture.
     const spaced = fresh();
-    build(spaced, { person: { nodeId: 'card', label: 'Card' }, media: { nodeId: 'frame', label: 'Photo frame', styleControls: ['gap'] }, rowName: { nodeId: 'row-name', label: 'Name' }, tile: { nodeId: 'tile', label: 'Tile' } });
+    build(spaced, {
+      person: { nodeId: 'card', label: 'Card' },
+      media: { nodeId: 'frame', label: 'Photo frame', styleControls: ['gap'] },
+      rowName: { nodeId: 'row-name', label: 'Name' },
+      tile: { nodeId: 'tile', label: 'Tile' }
+    });
     expect(where(reusability(spaced))).toEqual([['COMPONENT_PART_MISSING', 'photo']]);
   });
 });
@@ -379,7 +539,13 @@ describe('hand-edited definitions', () => {
       name: 'Odd',
       properties: { items: P.list('Items', 'Item', { title: P.str('Title', '') }, []) },
       parts: { root: { nodeId: 'root', label: 'Section' } },
-      variantAxes: { tone: { label: 'Tone', default: 'a', options: { a: { label: 'A' }, b: { label: 'B', styles: { root: { base: { gap: '24px' } } } } } } },
+      variantAxes: {
+        tone: {
+          label: 'Tone',
+          default: 'a',
+          options: { a: { label: 'A' }, b: { label: 'B', styles: { root: { base: { gap: '24px' } } } } }
+        }
+      },
       build: (b) => b.el('root', 'section', {}, [b.repeat('list', 'items', [b.el('loop', 'div', {}, [])])])
     });
     // A container that holds itself, a label that is not text, and styles and links of the wrong shape.
@@ -391,7 +557,9 @@ describe('hand-edited definitions', () => {
     const found = validateState(s);
     expect(found.some((d) => d.code === 'NODE_SHARED')).toBe(true);
     // Only the variant's gap is a finding, named by the axis and option IDs since their labels are not text.
-    expect(found.filter(isReusabilityWarning).map((d) => d.message)).toEqual(['Odd: a container uses 24px for its gap in the “b” tone variant. Link it to the site style “Large” (space.lg), so it follows the site’s spacing.']);
+    expect(found.filter(isReusabilityWarning).map((d) => d.message)).toEqual([
+      'Odd: a container uses 24px for its gap in the “b” tone variant. Link it to the site style “Large” (space.lg), so it follows the site’s spacing.'
+    ]);
   });
 });
 
@@ -432,8 +600,29 @@ describe('hand-edited values the checks read', () => {
     const def = addDef(s, {
       name: 'Grid',
       properties: { items: P.list('Items', 'Item', { title: P.str('Title', ''), photo: P.image('Photo') }, []) },
-      parts: { root: { nodeId: 'root', label: 'Section' }, inner: { nodeId: 'inner', label: 'Inner' }, framed: { nodeId: 'frame-all', label: 'Frame', styleControls: [] }, fit: { nodeId: 'frame-fit', label: 'Frame', styleControls: ['objectFit'] } },
-      variantAxes: { size: { label: 'Size', default: 'small', options: { small: { label: 'Small' }, large: { label: 'Large', styles: { 'grows-variant': { base: { width: '320px' } }, 'lifted': { base: { maxWidth: '320px' } }, held: { base: { width: '40px', maxWidth: '320px' } } } } } } },
+      parts: {
+        root: { nodeId: 'root', label: 'Section' },
+        inner: { nodeId: 'inner', label: 'Inner' },
+        framed: { nodeId: 'frame-all', label: 'Frame', styleControls: [] },
+        fit: { nodeId: 'frame-fit', label: 'Frame', styleControls: ['objectFit'] }
+      },
+      variantAxes: {
+        size: {
+          label: 'Size',
+          default: 'small',
+          options: {
+            small: { label: 'Small' },
+            large: {
+              label: 'Large',
+              styles: {
+                'grows-variant': { base: { width: '320px' } },
+                lifted: { base: { maxWidth: '320px' } },
+                held: { base: { width: '40px', maxWidth: '320px' } }
+              }
+            }
+          }
+        }
+      },
       build: (b) =>
         b.el('root', 'section', {}, [
           // An article holding one exposed element is still the card.
@@ -466,7 +655,12 @@ describe('hand-edited values the checks read', () => {
   it('leave a hairline alone even where a spacing style matches it exactly', () => {
     const s = fresh();
     s.tokens.custom.push({ id: 'space.hair', label: 'Hairline', group: 'space', value: '2px' });
-    const def = addDef(s, { name: 'Lines', properties: {}, parts: { root: { nodeId: 'root', label: 'Section' } }, build: (b) => b.el('root', 'section', { styles: { gap: '2px', rowGap: '0em' } }, []) });
+    const def = addDef(s, {
+      name: 'Lines',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Section' } },
+      build: (b) => b.el('root', 'section', { styles: { gap: '2px', rowGap: '0em' } }, [])
+    });
     expect(componentReusabilityDiagnostics(def, effectiveTokens(s))).toEqual([]);
   });
 });
@@ -513,7 +707,13 @@ describe('what an AI run is told', () => {
   it('names only what a change brought in on the components it changed', async () => {
     const { changedComponents, introducedReusability, reusabilityNudge } = await import('@agent/reusability');
     const s = fresh();
-    const spec = (componentId: string) => ({ componentId, name: componentId, properties: {}, parts: { root: { nodeId: 'root', label: 'Section' } }, build: (b: Parameters<ComponentSpec['build']>[0]) => b.el('root', 'section', {}, [b.text('title', 'h2', 'Spring')]) });
+    const spec = (componentId: string) => ({
+      componentId,
+      name: componentId,
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Section' } },
+      build: (b: Parameters<ComponentSpec['build']>[0]) => b.el('root', 'section', {}, [b.text('title', 'h2', 'Spring')])
+    });
     const a = addDef(s, spec('custom.a'));
     const b = addDef(s, spec('custom.b'));
     const before = validateState(s);

@@ -13,7 +13,25 @@
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { HOSTING_PROVIDER_LABELS, type HostingPermissionNeed, type HostingSignInFeature, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDeployment, type HostingDomainDns, type HostingErrorCode, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess, type HostingWwwRedirect } from '@shared/hosting';
+import {
+  HOSTING_PROVIDER_LABELS,
+  type HostingPermissionNeed,
+  type HostingSignInFeature,
+  type HostingAccount,
+  type HostingCapabilities,
+  type HostingDomain,
+  type HostingDeployment,
+  type HostingDomainDns,
+  type HostingErrorCode,
+  type HostingReplacedDns,
+  type HostingReplacedDnsRecord,
+  type HostingLiveDeployment,
+  type HostingProviderId,
+  type HostingSite,
+  type HostingTargetKind,
+  type HostingVisitorAccess,
+  type HostingWwwRedirect
+} from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 import type { HostingAuth, HostingRenewal } from './credentials';
 
@@ -117,7 +135,11 @@ export type ServerBuildArtifact = ServerBuildParts<DeployFile>;
  * controller then finds the adapter's output (server-build.ts) and checks it as it checks every website it publishes,
  * before anything is uploaded (#2524). Tests give one that writes each host's layout without SvelteKit.
  */
-export type HostingServerBuilder = (input: { projectDir: string; provider: HostingProviderId; signal: AbortSignal }) => Promise<BuildOutcome>;
+export type HostingServerBuilder = (input: {
+  projectDir: string;
+  provider: HostingProviderId;
+  signal: AbortSignal;
+}) => Promise<BuildOutcome>;
 
 /** What a full site's deployment is asked to do: as a static site's, with the build's parts in place of its files. */
 export interface ServerDeployRequest extends Omit<DeployRequest, 'files'> {
@@ -168,12 +190,24 @@ export interface HostingProviderAdapter {
   /** Check `token` with the provider, and the accounts or teams it reaches; throws `auth-rejected` when it refuses it. `user`: who it belongs to. */
   verifyToken(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; user?: string; userId?: string }>;
   /** The accounts `token` reaches, every one of them even without sites, and their sites of every kind it can publish to. */
-  listSites(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; sites: HostingSite[]; user?: string; /** More sites than are read: one left out may still be there. */ partial?: true }>;
+  listSites(
+    token: string,
+    signal?: AbortSignal
+  ): Promise<{
+    accounts: HostingAccount[];
+    sites: HostingSite[];
+    user?: string;
+    /** More sites than are read: one left out may still be there. */ partial?: true;
+  }>;
   /**
    * Make a target of `kind` in account `accountId` named `name`; without a name, one the provider chooses (or `invalid`
    * when it needs one).
    */
-  createSite(token: string, opts: { accountId: string; name?: string; kind: HostingTargetKind }, signal?: AbortSignal): Promise<HostingSite>;
+  createSite(
+    token: string,
+    opts: { accountId: string; name?: string; kind: HostingTargetKind },
+    signal?: AbortSignal
+  ): Promise<HostingSite>;
   /**
    * The deployment `target` serves now, as the provider says (#2656), or null when nothing is live there: its ID the
    * same name deployFiles and deployServer return for a deployment, so a receipt can be matched with it. Throws
@@ -188,7 +222,11 @@ export interface HostingProviderAdapter {
    * one. `live` is what the target serves now, as liveDeployment says it. Throws as liveDeployment does. A target kind
    * claims `rollback` only with this and rollbackDeployment both.
    */
-  listDeployments?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<{ deployments: HostingDeployment[]; live: AdapterLiveDeployment | null }>;
+  listDeployments?(
+    token: string,
+    target: EnvTarget,
+    signal?: AbortSignal
+  ): Promise<{ deployments: HostingDeployment[]; live: AdapterLiveDeployment | null }>;
   /**
    * Put the target's earlier deployment `deployId` back live in place of what it serves (#3880), and resolve once the
    * host says the target serves it: as liveDeployment then names it. One request asks for it, never sent again. A
@@ -228,14 +266,27 @@ export interface HostingProviderAdapter {
    * and nothing else was deployed since: `redeployed`, which the project counts as its own too. Nothing when it can't
    * tell, so a deployment made at the host meanwhile is still asked about.
    */
-  setEnv?(token: string, target: EnvTarget, name: string, value: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void>;
+  setEnv?(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    value: string,
+    signal?: AbortSignal,
+    owned?: readonly string[]
+  ): Promise<{ redeployed: string } | void>;
   /**
    * Remove `name` from the target's production environment (#3202), with setEnv's care: never a value the host keeps
    * for other environments too (`unsupported-target`, nothing removed), never one the host provides itself. Removing
    * one the target does not have is done already. A host that deploys the live site again to remove it says which
    * deployment that made, as setEnv does, from `owned`.
    */
-  removeEnv?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, owned?: readonly string[]): Promise<{ redeployed: string } | void>;
+  removeEnv?(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    owned?: readonly string[]
+  ): Promise<{ redeployed: string } | void>;
   /*
    * The author's own domains (#2644): a target's kind claims `domains` only with all four. `name` is always one
    * hostingDomainName (shared/hosting.ts) returned, and a domain is reported by that same name. Whether a name is an apex
@@ -255,7 +306,14 @@ export interface HostingProviderAdapter {
    * `dns` (#3352): the host's other connections, for a domain whose DNS is kept in an account the target's own token
    * does not reach. `added` says where the adapter made the domain's record, when it made one.
    */
-  addDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>, dns?: HostingDnsTokens): Promise<HostingDomain & { replaced?: HostingReplacedDns; added?: HostingDnsAdded }>;
+  addDomain?(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>,
+    dns?: HostingDnsTokens
+  ): Promise<HostingDomain & { replaced?: HostingReplacedDns; added?: HostingDnsAdded }>;
   /** Every one of the author's domains on the target: never the host's own address (`*.netlify.app`). */
   listDomains?(token: string, target: EnvTarget, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingDomain[]>;
   /** One domain on the target, as the host has it now; `not-found` when the target has no such domain. */
@@ -269,7 +327,14 @@ export interface HostingProviderAdapter {
    * name has no other. Ones that could not be put back are said in `left`, each as it was. `listed`: the target has the
    * domain again (added back meanwhile), so it is still the target's, and so is what adding it replaced.
    */
-  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns, dns?: HostingDnsTokens): Promise<{ left: string; listed?: true } | void>;
+  removeDomain?(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    restore?: HostingReplacedDns,
+    dns?: HostingDnsTokens
+  ): Promise<{ left: string; listed?: true } | void>;
   /**
    * What removing `name` would do to its DNS (#3326), changing nothing: for a host where the adapter makes DNS records
    * itself and removes them with the domain. `unknown` when the host does not say.
@@ -281,7 +346,13 @@ export interface HostingProviderAdapter {
    * replaced. Null when there is nothing to say (`name` is a subdomain); a redirect that could not be made is `skipped`
    * with the reason, never a failure, as the domain is added either way. Removing `name` takes it away again.
    */
-  redirectWww?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingWwwRedirect | null>;
+  redirectWww?(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    dns?: HostingDnsTokens
+  ): Promise<HostingWwwRedirect | null>;
   /**
    * Whether `token` still reaches the target, asked before a publish builds anything (#2652): one quick request, never
    * tried again, that resolves when the target is there and the token may publish to it. Throws HostingUnreachable when
@@ -368,7 +439,11 @@ export interface HostingBrowserSignIn {
    * host refuses the code or cannot be asked. `request.scopes`: what to ask for beyond the policy's base (#2637), for a
    * host with scopes (HostingProviderAdapter.grants).
    */
-  begin(redirectUri: string, signal: AbortSignal, request?: { scopes: readonly string[] }): Promise<{ url: string; state: string; finish(code: string, signal: AbortSignal): Promise<HostingAuth> }>;
+  begin(
+    redirectUri: string,
+    signal: AbortSignal,
+    request?: { scopes: readonly string[] }
+  ): Promise<{ url: string; state: string; finish(code: string, signal: AbortSignal): Promise<HostingAuth> }>;
 }
 
 /** The adapters the app has, by provider: a provider without one cannot be connected or published to yet. */
@@ -443,7 +518,11 @@ export class HostingPermissionRequired extends HostingError {
 export class HostingSignInRefused extends HostingError {
   constructor(provider: HostingProviderId) {
     const label = HOSTING_PROVIDER_LABELS[provider];
-    super('auth-rejected', `${label} no longer accepts the app’s sign-in: it may have been removed from your authorized applications, or your password changed. Sign in to ${label} again.`, { tokenRefused: true });
+    super(
+      'auth-rejected',
+      `${label} no longer accepts the app’s sign-in: it may have been removed from your authorized applications, or your password changed. Sign in to ${label} again.`,
+      { tokenRefused: true }
+    );
     this.name = 'HostingSignInRefused';
   }
 }
@@ -512,7 +591,14 @@ export const ROLLBACK_CONFIRM_TRIES = 5;
  * is `deployId`, which is returned as the host names it. Otherwise it throws `outcome-unknown` naming `deployId`, with
  * `unknown` as its message: the host may have put it back, or may yet.
  */
-export async function rollbackConfirmed(read: () => Promise<AdapterLiveDeployment | null>, deployId: string, signal: AbortSignal, sleep: (ms: number, signal: AbortSignal) => Promise<void>, pollMs: number, unknown: string): Promise<AdapterLiveDeployment> {
+export async function rollbackConfirmed(
+  read: () => Promise<AdapterLiveDeployment | null>,
+  deployId: string,
+  signal: AbortSignal,
+  sleep: (ms: number, signal: AbortSignal) => Promise<void>,
+  pollMs: number,
+  unknown: string
+): Promise<AdapterLiveDeployment> {
   for (let i = 0; i < ROLLBACK_CONFIRM_TRIES && !signal.aborted; i++) {
     if (i > 0) {
       try {

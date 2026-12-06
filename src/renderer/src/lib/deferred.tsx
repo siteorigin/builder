@@ -19,7 +19,11 @@ export type Deferred<P> = ((props: P) => ReactNode) & {
  * returns an element and calls no hook itself (it is called in this component's render, and only until the code loads):
  * a skeleton that reads the store is a component of its own.
  */
-export function deferred<P extends object>(load: () => Promise<ComponentType<P>>, skeleton: (props: P, load: DeferredLoad) => ReactNode, opts: { dialog?: boolean } = {}): Deferred<P> {
+export function deferred<P extends object>(
+  load: () => Promise<ComponentType<P>>,
+  skeleton: (props: P, load: DeferredLoad) => ReactNode,
+  opts: { dialog?: boolean } = {}
+): Deferred<P> {
   let loaded: ComponentType<P> | null = null;
   let loading: Promise<ComponentType<P>> | null = null;
   const get = () => {

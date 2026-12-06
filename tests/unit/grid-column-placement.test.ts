@@ -19,7 +19,8 @@ const SIZES = ['phone', 'tablet', 'desktop'] as const;
 describe('a grid column start', () => {
   it('takes Auto or a line from 1 to 12', () => {
     for (const v of ['auto', '1', '12', 7]) expect(validateStyleValue('columnStart', v), String(v)).toBeNull();
-    for (const v of ['0', '13', '-1', 'full', '2 / 5', 'span 2', 1.5]) expect(validateStyleValue('columnStart', v), String(v)).not.toBeNull();
+    for (const v of ['0', '13', '-1', 'full', '2 / 5', 'span 2', 1.5])
+      expect(validateStyleValue('columnStart', v), String(v)).not.toBeNull();
   });
 
   it('keeps every line set for all sizes off phones, and lets Auto apply everywhere', () => {
@@ -29,7 +30,8 @@ describe('a grid column start', () => {
 
   it('shows no inherited line on a phone where the design sets one for all sizes only', () => {
     const inherited: ResponsiveStyles = { base: { columnStart: '3' } };
-    const under = (scope: 'phone' | 'desktop') => styleUnder({ prop: 'columnStart', scope, styles: undefined, inherited, designSizesWin: true }).value;
+    const under = (scope: 'phone' | 'desktop') =>
+      styleUnder({ prop: 'columnStart', scope, styles: undefined, inherited, designSizesWin: true }).value;
     expect([under('phone'), under('desktop')]).toEqual([undefined, '3']);
   });
 });
@@ -59,7 +61,11 @@ describe.skipIf(!installed)('where the browser puts a grid item', () => {
       const out: string[] = [];
       for (const size of SIZES) {
         await page.setViewportSize({ width: VIEWPORT_PRESETS[size], height: 800 });
-        out.push(await page.evaluate<string>(`(({ gridColumnStart, gridColumnEnd }) => gridColumnStart + ' | ' + gridColumnEnd)(getComputedStyle(document.querySelector('#item')))`));
+        out.push(
+          await page.evaluate<string>(
+            `(({ gridColumnStart, gridColumnEnd }) => gridColumnStart + ' | ' + gridColumnEnd)(getComputedStyle(document.querySelector('#item')))`
+          )
+        );
       }
       return out;
     } finally {
@@ -76,19 +82,34 @@ describe.skipIf(!installed)('where the browser puts a grid item', () => {
     home.rootIds.push('n_outer');
     return generateSiteCss(state);
   }
-  const NESTED = '<div style="display:grid"><div class="so-n-n_outer" style="display:grid"><div id="item" class="so-n-n_item"></div></div></div>';
+  const NESTED =
+    '<div style="display:grid"><div class="so-n-n_outer" style="display:grid"><div id="item" class="so-n-n_item"></div></div></div>';
 
   it('composes a start with a span, on tablets and up, and leaves phones to place it', async () => {
-    expect(await placed(pageCss({ base: { columnStart: '3', columnSpan: '2' } }), NESTED)).toEqual(['auto | auto', '3 | span 2', '3 | span 2']);
+    expect(await placed(pageCss({ base: { columnStart: '3', columnSpan: '2' } }), NESTED)).toEqual([
+      'auto | auto',
+      '3 | span 2',
+      '3 | span 2'
+    ]);
   });
 
   it('keeps a start for all sizes when one size changes the span, and a span when one size changes the start', async () => {
-    expect(await placed(pageCss({ base: { columnStart: '3' }, desktop: { columnSpan: '4' } }), NESTED)).toEqual(['auto | auto', '3 | auto', '3 | span 4']);
-    expect(await placed(pageCss({ base: { columnSpan: '2' }, desktop: { columnStart: '5' }, phone: { columnStart: '1' } }), NESTED)).toEqual(['1 | auto', 'auto | span 2', '5 | span 2']);
+    expect(await placed(pageCss({ base: { columnStart: '3' }, desktop: { columnSpan: '4' } }), NESTED)).toEqual([
+      'auto | auto',
+      '3 | auto',
+      '3 | span 4'
+    ]);
+    expect(
+      await placed(pageCss({ base: { columnSpan: '2' }, desktop: { columnStart: '5' }, phone: { columnStart: '1' } }), NESTED)
+    ).toEqual(['1 | auto', 'auto | span 2', '5 | span 2']);
   });
 
   it('lets Auto and a phone value reset what a weaker rule set', async () => {
-    const css = pageCss({ base: { columnStart: '3', columnSpan: 'full' }, phone: { columnStart: '2', columnSpan: '1' }, tablet: { columnSpan: '2', columnStart: 'auto' } });
+    const css = pageCss({
+      base: { columnStart: '3', columnSpan: 'full' },
+      phone: { columnStart: '2', columnSpan: '1' },
+      tablet: { columnSpan: '2', columnStart: 'auto' }
+    });
     expect(await placed(css, NESTED)).toEqual(['2 | span 1', 'auto | span 2', '1 | -1']);
   });
 
@@ -109,18 +130,32 @@ describe.skipIf(!installed)('where the browser puts a grid item', () => {
     const [partId, part] = Object.entries(def.parts).find(([id]) => id !== 'root')!;
     const nodeId = part.nodeId;
     def.tree!.nodes[nodeId].styles = { base: { columnStart: '3' } };
-    def.variantAxes = { layout: { label: 'Layout', default: 'wide', options: { wide: { label: 'Wide', styles: { [nodeId]: { base: { columnSpan: 'full' } } } } } } };
-    const place = Object.values(state.pages[state.site.homePageId].nodes).find((n) => n.kind === 'instance' && n.definitionId === def.id) as InstanceNode;
+    def.variantAxes = {
+      layout: {
+        label: 'Layout',
+        default: 'wide',
+        options: { wide: { label: 'Wide', styles: { [nodeId]: { base: { columnSpan: 'full' } } } } }
+      }
+    };
+    const place = Object.values(state.pages[state.site.homePageId].nodes).find(
+      (n) => n.kind === 'instance' && n.definitionId === def.id
+    ) as InstanceNode;
     place.variants = undefined;
     const render = (overrides: InstanceNode['overrides']) => {
       place.overrides = overrides;
       const classes = [nodeClass(def, nodeId), variantClass(def, 'layout', 'wide'), overrideClass(place.id, partId)].join(' ');
-      return placed(`${generateComponentsCss(state)}\n${generateSiteCss(state)}`, `<div style="display:grid"><div id="item" class="${classes}"></div></div>`);
+      return placed(
+        `${generateComponentsCss(state)}\n${generateSiteCss(state)}`,
+        `<div style="display:grid"><div id="item" class="${classes}"></div></div>`
+      );
     };
     // The look's Full width covers the design's line; the placement's own span brings the line back.
     expect((await render(undefined)).slice(1)).toEqual(['1 | -1', '1 | -1']);
     expect((await render({ [partId]: { base: { columnSpan: '2' } } })).slice(1)).toEqual(['3 | span 2', '3 | span 2']);
-    expect((await render({ [partId]: { base: { columnSpan: '2' }, tablet: { columnStart: 'auto' } } })).slice(1)).toEqual(['auto | span 2', '3 | span 2']);
+    expect((await render({ [partId]: { base: { columnSpan: '2' }, tablet: { columnStart: 'auto' } } })).slice(1)).toEqual([
+      'auto | span 2',
+      '3 | span 2'
+    ]);
   });
 
   /** Layers as one detached element renders them: the folded styles, written as a page element's own. */
@@ -147,20 +182,35 @@ describe.skipIf(!installed)('where the browser puts a grid item', () => {
   const custom: StyleLayer = { styles: { base: { customCss: 'grid-column: 2 / 5' } }, strength: 1 };
 
   it('keeps Full width on line 1 when folding it with a start over a weaker custom grid-column', async () => {
-    const layers: StyleLayer[] = [custom, { styles: { desktop: { columnStart: '3' } }, strength: 2 }, { styles: { desktop: { columnSpan: 'full' } }, strength: 3 }];
+    const layers: StyleLayer[] = [
+      custom,
+      { styles: { desktop: { columnStart: '3' } }, strength: 2 },
+      { styles: { desktop: { columnSpan: 'full' } }, strength: 3 }
+    ];
     expect(await folded(layers)).toEqual(['2 | 5', '2 | 5', '1 | -1']);
     // A Full width under the custom CSS still claims line 1 from the start above it.
-    const under: StyleLayer[] = [{ styles: { base: { columnSpan: 'full' } }, strength: 1 }, { ...custom, strength: 2 }, { styles: { desktop: { columnStart: '3' } }, strength: 3 }];
+    const under: StyleLayer[] = [
+      { styles: { base: { columnSpan: 'full' } }, strength: 1 },
+      { ...custom, strength: 2 },
+      { styles: { desktop: { columnStart: '3' } }, strength: 3 }
+    ];
     expect(await folded(under)).toEqual(['2 | 5', '2 | 5', '1 | 5']);
   });
 
   it('keeps a weaker start under a stronger span written again over a custom grid-column', async () => {
-    const layers: StyleLayer[] = [{ styles: { desktop: { columnStart: '3' } }, strength: 1 }, { ...custom, strength: 2 }, { styles: { desktop: { columnSpan: '2' } }, strength: 3 }];
+    const layers: StyleLayer[] = [
+      { styles: { desktop: { columnStart: '3' } }, strength: 1 },
+      { ...custom, strength: 2 },
+      { styles: { desktop: { columnSpan: '2' } }, strength: 3 }
+    ];
     expect(await folded(layers)).toEqual(['2 | 5', '2 | 5', '3 | span 2']);
   });
 
   it('leaves a start beneath the fold where it is, under a weaker span of the result', () => {
-    const layers: StyleLayer[] = [{ styles: { desktop: { columnStart: '3' } }, strength: 2 }, { styles: { desktop: { columnSpan: '2' } }, strength: 1 }];
+    const layers: StyleLayer[] = [
+      { styles: { desktop: { columnStart: '3' } }, strength: 2 },
+      { styles: { desktop: { columnSpan: '2' } }, strength: 1 }
+    ];
     expect(flattenStyles(layers, { beneath: 1 })).toEqual({ desktop: { columnSpan: '2' } });
   });
 });

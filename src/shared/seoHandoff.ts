@@ -118,13 +118,19 @@ function forEntryFinding(state: ProjectState, f: SeoFinding, collectionId: strin
   }
   // The finding's field is where the author would change it (the title or excerpt that shows, without an override of its
   // own): the request is for the entry's own search setting, which leaves those words as they are.
-  const what = f.code.startsWith('SEO_TITLE_') && (field === 'title' || field === 'seoTitle') ? 'title' : f.code.startsWith('SEO_DESCRIPTION_') && (field === 'excerpt' || field === 'seoDescription') ? 'description' : null;
+  const what =
+    f.code.startsWith('SEO_TITLE_') && (field === 'title' || field === 'seoTitle')
+      ? 'title'
+      : f.code.startsWith('SEO_DESCRIPTION_') && (field === 'excerpt' || field === 'seoDescription')
+        ? 'description'
+        : null;
   if (!what) return null;
   const words = FIELD_WORDS[what];
   const { min, max } = rangeOf(f, what);
   if (f.code.endsWith('_MISSING')) return at.edit(`Write a ${words} for ${at.name}`);
   if (f.code.endsWith('_DUPLICATE')) return at.edit(`Give ${at.name} a ${words} of its own that no other page shares`);
-  if (f.code.endsWith('_LENGTH')) return at.edit(`Write a ${words} of ${min} to ${max} characters for ${at.name}, in its Search & sharing settings`);
+  if (f.code.endsWith('_LENGTH'))
+    return at.edit(`Write a ${words} of ${min} to ${max} characters for ${at.name}, in its Search & sharing settings`);
   return null;
 }
 
@@ -134,7 +140,9 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
   if (f.code === 'SEO_ARCHIVE_UNLINKED') {
     const collection = f.owner?.kind === 'collection' ? own(state.collections, f.owner.id) : undefined;
     if (!collection || !hasArchivePages(collection.settings)) return null;
-    return site(`Add a link to the ${quoted(seoText(collection.settings.name) || collection.settings.id)} index in the site’s menu or on a page, so visitors and search engines can find it`);
+    return site(
+      `Add a link to the ${quoted(seoText(collection.settings.name) || collection.settings.id)} index in the site’s menu or on a page, so visitors and search engines can find it`
+    );
   }
   if (!f.destination) return null;
   const d = f.destination;
@@ -154,9 +162,11 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
     return null;
   }
   if (d.kind === 'site') {
-    if (f.code === 'SEO_SEARCH_CRAWLERS_BLOCKED') return siteSettings('Let search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
+    if (f.code === 'SEO_SEARCH_CRAWLERS_BLOCKED')
+      return siteSettings('Let search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
     // Only the AI search engines the audit names: whether AI training crawlers are let in is the author's choice, kept as it is.
-    if (f.code === 'SEO_AI_SEARCH_CRAWLERS_BLOCKED') return siteSettings('Let AI search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
+    if (f.code === 'SEO_AI_SEARCH_CRAWLERS_BLOCKED')
+      return siteSettings('Let AI search engines crawl the whole website again in robots.txt, keeping the other crawler rules');
     return null;
   }
   if (d.kind === 'element' && f.code === 'SEO_LINK_TEXT_GENERIC') {
@@ -165,7 +175,12 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
     if (d.owner.kind === 'page') {
       const page = own(state.pages, d.owner.id);
       if (!page || !own(page.nodes, d.nodeId)) return null;
-      return { mode: 'edit', scope: 'page', pageId: page.id, text: `Reword ${link} on the ${pageName(state, page)} page so its words say where it leads` };
+      return {
+        mode: 'edit',
+        scope: 'page',
+        pageId: page.id,
+        text: `Reword ${link} on the ${pageName(state, page)} page so its words say where it leads`
+      };
     }
     // The shared header and footer are on every page that shows them: changing them is a change to the whole site.
     if (d.owner.kind === 'shell' && (d.owner.id === 'header' || d.owner.id === 'footer')) {
@@ -178,7 +193,8 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
 
 /** The page-wide warnings about elements, by code: what the request asks of the element named. */
 const ELEMENT_REQUESTS: Record<string, (where: string) => string> = {
-  ALT_MISSING: (where) => `Add alternative text to each image without it in ${where}, saying what the picture shows. Ask me about any picture you can’t tell from its name and description`,
+  ALT_MISSING: (where) =>
+    `Add alternative text to each image without it in ${where}, saying what the picture shows. Ask me about any picture you can’t tell from its name and description`,
   EMPTY_HEADING: (where) => `Give the empty heading in ${where} words that describe what follows it`,
   LINK_NAME_MISSING: (where) => `Give the link with no name in ${where} words, or an accessible name, that say where it goes`,
   BUTTON_NAME_MISSING: (where) => `Give the button with no name in ${where} a label, or an accessible name, that says what it does`,
@@ -206,10 +222,20 @@ export function diagnosticHandoff(state: ProjectState, d: Diagnostic, places = 1
 function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoHandoff | null {
   const sample = SAMPLE_TEXT_CODES.has(d.code);
   const at = sample ? samplePlace(d) : null;
-  if (at?.kind === 'site') return at.field === 'description' ? siteSettings(`Write a site description to replace the sample one, from what the site says about itself, ${NO_FACTS}`) : null;
+  if (at?.kind === 'site')
+    return at.field === 'description'
+      ? siteSettings(`Write a site description to replace the sample one, from what the site says about itself, ${NO_FACTS}`)
+      : null;
   if (at?.kind === 'pageSeo') {
     const page = own(state.pages, at.pageId);
-    return page && at.field === 'description' ? { mode: 'edit', scope: 'page', pageId: page.id, text: `Write a meta description for the ${pageName(state, page)} page to replace the sample one` } : null;
+    return page && at.field === 'description'
+      ? {
+          mode: 'edit',
+          scope: 'page',
+          pageId: page.id,
+          text: `Write a meta description for the ${pageName(state, page)} page to replace the sample one`
+        }
+      : null;
   }
   if (d.code.startsWith('HEADING_')) return forHeading(state, d);
   const request = own(ELEMENT_REQUESTS, d.code);
@@ -228,7 +254,9 @@ function forDiagnostic(state: ProjectState, d: Diagnostic, places: number): SeoH
   const words = d.sample?.words ? ` ${quoted(d.sample.words)}` : '';
   const text = request ? request(where) : `Replace the sample text${words} in ${where} with wording that fits this site, ${NO_FACTS}`;
   if (!page) return site(text);
-  return places > 1 ? { mode: 'edit', scope: 'page', pageId: page.id, text } : { mode: 'edit', scope: 'selection', pageId: page.id, ref, text };
+  return places > 1
+    ? { mode: 'edit', scope: 'page', pageId: page.id, text }
+    : { mode: 'edit', scope: 'selection', pageId: page.id, ref, text };
 }
 
 /**
@@ -248,15 +276,19 @@ function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
   };
   const on = `on the ${pageName(state, page)} page`;
   const named = (text: string) => (text ? `the heading ${quoted(clip(text, POST_LINE))}` : 'the empty heading');
-  if (d.code === 'HEADING_MISSING_H1') return outline.titleFix ? edit(`Make ${named(outline.titleFix.heading.text)} ${on} its Heading 1`, outline.titleFix) : null;
+  if (d.code === 'HEADING_MISSING_H1')
+    return outline.titleFix ? edit(`Make ${named(outline.titleFix.heading.text)} ${on} its Heading 1`, outline.titleFix) : null;
   if (d.code === 'HEADING_MULTIPLE_H1') {
     const extra = outline.rows.filter((r) => r.extraTitle);
-    return extra.length && extra.every((r) => r.fix) ? edit(`Keep one Heading 1 ${on} and make ${extra.map((r) => named(r.heading.text)).join(' and ')} Heading 2`, ...extra) : null;
+    return extra.length && extra.every((r) => r.fix)
+      ? edit(`Keep one Heading 1 ${on} and make ${extra.map((r) => named(r.heading.text)).join(' and ')} Heading 2`, ...extra)
+      : null;
   }
   if (d.code !== 'HEADING_LEVEL_SKIP') return null;
   // One warning per skip: of an element's flagged headings, the one it quotes (as validation quotes it), never a guess.
   const skips = outline.rows.filter((r) => r.skip && r.heading.nodeId === d.nodeId);
-  const says = (quote: (text: string) => string) => skips.filter((r) => d.message.includes(`: ${quote(r.heading.text)} is a Heading ${r.heading.level} `));
+  const says = (quote: (text: string) => string) =>
+    skips.filter((r) => d.message.includes(`: ${quote(r.heading.text)} is a Heading ${r.heading.level} `));
   // Whole words before clipped ones: a short heading can read as a longer one cut short.
   const whole = says((text) => `“${text}”`);
   const quoting = whole.length ? whole : says(headingQuote);
@@ -283,7 +315,12 @@ const POST_OPENING = 600;
 /** One line of at most `max` characters, counted by code point, so a cut never splits an emoji in two. */
 function clip(text: string, max: number): string {
   const chars = [...seoText(text)];
-  return chars.length > max ? `${chars.slice(0, max - 1).join('').trimEnd()}…` : chars.join('');
+  return chars.length > max
+    ? `${chars
+        .slice(0, max - 1)
+        .join('')
+        .trimEnd()}…`
+    : chars.join('');
 }
 
 function plainBody(body: unknown): string {
@@ -302,7 +339,8 @@ export type SeoTextField = 'title' | 'description';
 export const seoFieldAction = (shown: string | undefined): 'write' | 'improve' => (shown?.trim() ? 'improve' : 'write');
 
 /** The label of a Search & sharing field's AI action, as the app's other AI actions word the same two requests. */
-export const seoFieldActionLabel = (shown: string | undefined) => (seoFieldAction(shown) === 'improve' ? 'Improve with AI' : 'Write with AI');
+export const seoFieldActionLabel = (shown: string | undefined) =>
+  seoFieldAction(shown) === 'improve' ? 'Improve with AI' : 'Write with AI';
 
 /**
  * The request for one of a document's Search & sharing fields (#3109), from `state`: write its own search title or
@@ -313,7 +351,14 @@ export const seoFieldActionLabel = (shown: string | undefined) => (seoFieldActio
  * host takes no edit of one. `intent`: what the action said when it was pressed, so a save landing meanwhile (a post the
  * writer held) never turns a Write into an Improve; by default, what the field shows now.
  */
-export function previewHandoff(state: ProjectState, subject: SeoSubject, field: SeoTextField, typed: ProjectState = state, ask = false, intent?: 'write' | 'improve'): SeoHandoff | null {
+export function previewHandoff(
+  state: ProjectState,
+  subject: SeoSubject,
+  field: SeoTextField,
+  typed: ProjectState = state,
+  ask = false,
+  intent?: 'write' | 'improve'
+): SeoHandoff | null {
   try {
     return forPreview(state, subject, field, typed, ask, intent);
   } catch {
@@ -326,10 +371,23 @@ const textOf = (seo: unknown, field: SeoTextField): string => {
   return typeof v === 'string' ? v : '';
 };
 
-function forPreview(state: ProjectState, subject: SeoSubject, field: SeoTextField, typed: ProjectState, ask: boolean, intent: 'write' | 'improve' | undefined): SeoHandoff | null {
+function forPreview(
+  state: ProjectState,
+  subject: SeoSubject,
+  field: SeoTextField,
+  typed: ProjectState,
+  ask: boolean,
+  intent: 'write' | 'improve' | undefined
+): SeoHandoff | null {
   const words = FIELD_WORDS[field];
-  const saved = subject.kind === 'page' ? own(state.pages, subject.pageId)?.seo : own(own(state.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
-  const shownSeo = subject.kind === 'page' ? own(typed.pages, subject.pageId)?.seo : own(own(typed.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
+  const saved =
+    subject.kind === 'page'
+      ? own(state.pages, subject.pageId)?.seo
+      : own(own(state.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
+  const shownSeo =
+    subject.kind === 'page'
+      ? own(typed.pages, subject.pageId)?.seo
+      : own(own(typed.collections, subject.collectionId)?.entries, subject.entryId)?.seo;
   // What the field shows: typed and not saved, or saved. It decides between writing one and improving the author's.
   const raw = textOf(shownSeo ?? saved, field);
   const shown = clip(raw, POST_LINE);
@@ -338,8 +396,14 @@ function forPreview(state: ProjectState, subject: SeoSubject, field: SeoTextFiel
   const only = `Change only its ${words}.`;
   // What is typed and not saved (a value refused for being too long) is what the author means to have improved.
   // Compared whole: a change past the quoted length is still a change.
-  const unsaved = shown && raw.trim() !== textOf(saved, field).trim() ? [`${field === 'title' ? 'Search title' : 'Meta description'} typed but not saved: ${shown}`] : [];
-  const request = (name: string) => (improve ? `Read ${name} and improve its ${words} ${purpose}, in its Search & sharing settings. ${only}` : `Read ${name} and write a ${words} of its own ${purpose}, in its Search & sharing settings. ${only}`);
+  const unsaved =
+    shown && raw.trim() !== textOf(saved, field).trim()
+      ? [`${field === 'title' ? 'Search title' : 'Meta description'} typed but not saved: ${shown}`]
+      : [];
+  const request = (name: string) =>
+    improve
+      ? `Read ${name} and improve its ${words} ${purpose}, in its Search & sharing settings. ${only}`
+      : `Read ${name} and write a ${words} of its own ${purpose}, in its Search & sharing settings. ${only}`;
   if (subject.kind === 'page') {
     const page = own(state.pages, subject.pageId);
     if (!page) return null;

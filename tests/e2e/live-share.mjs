@@ -45,7 +45,12 @@ const statusOf = async (guest, status, ms = 10000) => {
 const asks = async (roomId, name) => {
   const joined = await joinGuest(relay, roomId, name);
   guests.push(joined.guest);
-  await eventually(async () => assert.ok((await roster()).some((p) => p.guestId === joined.guestId && p.status === 'pending'), `${name} is waiting`));
+  await eventually(async () =>
+    assert.ok(
+      (await roster()).some((p) => p.guestId === joined.guestId && p.status === 'pending'),
+      `${name} is waiting`
+    )
+  );
   return joined;
 };
 
@@ -88,7 +93,10 @@ try {
   assert.ok(parsed, `the invite link is a room link: ${invite}`);
   assert.equal(parsed.relayUrl, origin, 'the invite link points at the configured relay');
   // The link is copied once the start has answered, which may be a moment after the pill shows the session.
-  await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), [invite], 'starting copied the invite link'), 3000);
+  await eventually(
+    async () => assert.deepEqual(await win.evaluate(() => window.__copied), [invite], 'starting copied the invite link'),
+    3000
+  );
   await dialog.getByRole('button', { name: 'Copy' }).click();
   await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), [invite, invite]), 3000);
   // The proof is at the button, and said to screen readers.
@@ -99,7 +107,10 @@ try {
 
   step('a guest waiting is announced, and admitted from the notice');
   await closeShare();
-  await eventually(async () => assert.ok(await share().evaluate((el) => el === document.activeElement), 'Escape hands focus back to Share'), 3000);
+  await eventually(
+    async () => assert.ok(await share().evaluate((el) => el === document.activeElement), 'Escape hands focus back to Share'),
+    3000
+  );
   const ann = await asks(roomId, 'Ann');
   const notice = win.getByRole('region', { name: 'Join requests' });
   await notice.getByText('Ann wants to join').waitFor();
@@ -122,10 +133,30 @@ try {
   assert.equal(follows.presence.viewportWidth, 1280);
   ann.guest.discard('presence:changed');
   await win.getByRole('radio', { name: 'Phone' }).click();
-  await eventually(async () => assert.ok(ann.guest.take('presence:changed', (f) => f.participant.kind === 'host' && f.presence.viewportWidth === 390 && f.presence.previewPath === '/'), 'the new width reaches the guest'));
+  await eventually(async () =>
+    assert.ok(
+      ann.guest.take(
+        'presence:changed',
+        (f) => f.participant.kind === 'host' && f.presence.viewportWidth === 390 && f.presence.previewPath === '/'
+      ),
+      'the new width reaches the guest'
+    )
+  );
   const about = Object.values((await win.evaluate(() => window.builder.project.snapshot())).state.pages).find((p) => p.route === '/about/');
   await win.locator('.pages-panel').getByText('About', { exact: true }).first().click();
-  await eventually(async () => assert.ok(ann.guest.take('presence:changed', (f) => f.participant.kind === 'host' && f.presence.pageId === about.id && f.presence.previewPath === '/about/' && f.presence.viewportWidth === 390), 'the new page reaches the guest'));
+  await eventually(async () =>
+    assert.ok(
+      ann.guest.take(
+        'presence:changed',
+        (f) =>
+          f.participant.kind === 'host' &&
+          f.presence.pageId === about.id &&
+          f.presence.previewPath === '/about/' &&
+          f.presence.viewportWidth === 390
+      ),
+      'the new page reaches the guest'
+    )
+  );
 
   step('the popover admits and declines, and manages the roster');
   const bo = await asks(roomId, 'Bo');
@@ -150,7 +181,10 @@ try {
   await dialog.getByRole('button', { name: 'More for Bo' }).click();
   await dialog.getByLabel('Access for Bo').selectOption({ label: 'For 15 minutes' });
   const boLimited = await bo.guest.next('guest:status');
-  assert.ok(boLimited.guestExpiresAt > boLimited.now && boLimited.guestExpiresAt <= boLimited.now + 15 * 60_000 + 5000, 'the guest’s own access ends in 15 minutes');
+  assert.ok(
+    boLimited.guestExpiresAt > boLimited.now && boLimited.guestExpiresAt <= boLimited.now + 15 * 60_000 + 5000,
+    'the guest’s own access ends in 15 minutes'
+  );
   const boRow = dialog.locator(`[data-guest="${bo.guestId}"]`);
   await boRow.getByText(/^1[45]m left$/).waitFor();
   await win.screenshot({ path: join(SHOTS, 'live-share-roster.png') });
@@ -158,7 +192,9 @@ try {
   step('locking turns new guests away and keeps those in');
   await dialog.getByRole('switch', { name: 'Lock session' }).click();
   assert.equal((await ann.guest.next('room:state')).locked, true);
-  await eventually(async () => assert.equal(await dialog.getByRole('switch', { name: 'Lock session' }).getAttribute('aria-checked'), 'true'));
+  await eventually(async () =>
+    assert.equal(await dialog.getByRole('switch', { name: 'Lock session' }).getAttribute('aria-checked'), 'true')
+  );
   const late = await relay.socket(`/s/${roomId}/ws`);
   guests.push(late);
   late.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Dee' });
@@ -178,7 +214,10 @@ try {
   await closeShare();
   const pages = (await win.evaluate(() => window.builder.project.snapshot())).state.pages;
   const onAbout = { owner: { kind: 'page', id: about.id }, instancePath: [], nodeId: pages[about.id].rootIds[0] };
-  ann.guest.send('guest-to-relay', { type: 'presence:update', presence: { pageId: about.id, viewportWidth: 1280, selection: onAbout, previewPath: '/about/' } });
+  ann.guest.send('guest-to-relay', {
+    type: 'presence:update',
+    presence: { pageId: about.id, viewportWidth: 1280, selection: onAbout, previewPath: '/about/' }
+  });
   const annOutline = win.locator(`.ov-peer.selection[data-peer="${ann.guestId}"]`);
   await annOutline.waitFor({ state: 'attached' });
   await win.locator('.ov-peer-tag', { hasText: /^Ann$/ }).waitFor({ state: 'attached' });
@@ -204,12 +243,18 @@ try {
   step('removing a guest');
   await dialog.getByRole('button', { name: 'More for Bo' }).click();
   await dialog.getByRole('button', { name: 'Remove from session, Bo' }).click();
-  await dialog.getByRole('group', { name: /^Remove Bo\?/ }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await dialog
+    .getByRole('group', { name: /^Remove Bo\?/ })
+    .getByRole('button', { name: 'Remove', exact: true })
+    .click();
   await statusOf(bo.guest, 'kicked');
   await bo.guest.closed();
   await dialog.getByRole('region', { name: 'In the session (1)' }).waitFor();
   // Whatever of Bo's the canvas showed goes with Bo.
-  await eventually(async () => assert.equal(await win.locator(`[data-peer="${bo.guestId}"]`).count(), 0, 'a removed guest’s spotlight is gone at once'), 2000);
+  await eventually(
+    async () => assert.equal(await win.locator(`[data-peer="${bo.guestId}"]`).count(), 0, 'a removed guest’s spotlight is gone at once'),
+    2000
+  );
 
   step('ending the session');
   await dialog.getByRole('button', { name: 'End session' }).click();

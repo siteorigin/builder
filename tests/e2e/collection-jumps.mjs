@@ -22,7 +22,16 @@ const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 step('Team, shown on Home by the Team grid below the fold');
 await apply(
   [
-    { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role' } } },
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      singularName: 'Team member',
+      hasBody: false,
+      pages: { detail: false, archive: false },
+      fields: { role: { type: 'string', label: 'Role' } }
+    },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_hannah', title: 'Hannah Wells', draft: false, values: { role: 'Designer' } },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_marcus', title: 'Marcus Lee', draft: false, values: { role: 'Builder' } },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_ines', title: 'Ines Park', draft: false, values: { role: 'Surveyor' } }
@@ -30,9 +39,24 @@ await apply(
   'Team'
 );
 const home = { kind: 'page', id: (await snapshot()).state.site.homePageId };
-const gridId = (await apply([{ type: 'node.insert', owner: home, parentId: null, componentId: 'team.grid' }], 'Team grid')).results[0].nodeId;
+const gridId = (await apply([{ type: 'node.insert', owner: home, parentId: null, componentId: 'team.grid' }], 'Team grid')).results[0]
+  .nodeId;
 // Only people with a role show, sorted by name.
-await apply([{ type: 'instance.setListSource', owner: home, nodeId: gridId, prop: 'people', source: { query: { collectionId: 'team', where: [{ field: 'field.role', op: 'exists' }], sort: [{ field: 'title' }] }, fields: { name: 'title', role: 'field.role' } } }], 'Team grid from Team');
+await apply(
+  [
+    {
+      type: 'instance.setListSource',
+      owner: home,
+      nodeId: gridId,
+      prop: 'people',
+      source: {
+        query: { collectionId: 'team', where: [{ field: 'field.role', op: 'exists' }], sort: [{ field: 'title' }] },
+        fields: { name: 'title', role: 'field.role' }
+      }
+    }
+  ],
+  'Team grid from Team'
+);
 
 const inspector = win.locator('#dock-panel-inspect');
 const inspected = inspector.locator('.insp-name h3');
@@ -45,7 +69,9 @@ step('a click on her card selects the grid, which offers Team and each person it
 await hannah.scrollIntoViewIfNeeded();
 await clickPreview(win, hannah.locator('.team__role'));
 await eventually(async () => assert.equal(await inspected.innerText(), 'Team', 'the first click selects the grid'));
-await eventually(async () => assert.equal(await inspector.getByRole('button', { name: 'Open Hannah Wells in Team' }).count(), 1, 'her name opens her entry'));
+await eventually(async () =>
+  assert.equal(await inspector.getByRole('button', { name: 'Open Hannah Wells in Team' }).count(), 1, 'her name opens her entry')
+);
 assert.equal(await inspector.getByRole('button', { name: 'Open Team', exact: true }).count(), 1, 'the grid opens its collection');
 assert.equal(await inspector.getByRole('button', { name: 'Add team member' }).count(), 1, 'and its new-entry form');
 
@@ -59,12 +85,16 @@ const gap = await teamGrid.evaluate((grid) => {
 await clickPreview(win, teamGrid, { position: gap });
 await eventually(async () => assert.equal(await inspected.innerText(), 'Grid', 'the gap selects the grid itself'));
 await clickPreview(win, hannah.locator('.team__role'));
-await eventually(async () => assert.match(await inspector.innerText(), /From “Hannah Wells” in Team/, 'the Inspector names the entry her card shows'));
+await eventually(async () =>
+  assert.match(await inspector.innerText(), /From “Hannah Wells” in Team/, 'the Inspector names the entry her card shows')
+);
 assert.doesNotMatch(await inspector.innerText(), /no longer in the list/, 'a connected card never reads as gone');
 const cardLabel = await inspected.innerText();
 assert.notEqual(cardLabel, 'Team', 'her card, not the grid, is selected');
 await inspector.getByRole('button', { name: 'Edit Hannah Wells' }).click();
-await eventually(async () => assert.equal(await writer.locator('.post-title-input').inputValue(), 'Hannah Wells', 'the writer holds Hannah'));
+await eventually(async () =>
+  assert.equal(await writer.locator('.post-title-input').inputValue(), 'Hannah Wells', 'the writer holds Hannah')
+);
 await writer.locator('.post-title-input').fill('Hannah Wells-Price');
 await writer.getByRole('textbox', { name: 'Role', exact: true }).fill('Lead designer');
 // The page is scrolled away meanwhile: Back brings her card into view again.
@@ -81,14 +111,25 @@ await eventually(async () => assert.match(await inspector.innerText(), /From “
 assert.equal(await inspected.innerText(), cardLabel, 'the card itself, as before');
 const updated = frame.locator('.team__member', { hasText: 'Hannah Wells-Price' }).first();
 await eventually(async () => assert.match(await updated.innerText(), /Lead designer/, 'the card shows her new role'));
-await eventually(async () => assert.equal(await updated.evaluate((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; }), true, 'her card is scrolled into view'));
+await eventually(async () =>
+  assert.equal(
+    await updated.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > 0 && r.top < window.innerHeight;
+    }),
+    true,
+    'her card is scrolled into view'
+  )
+);
 
 step('an edit that takes her out of the list returns to the Team section');
 await inspector.getByRole('button', { name: 'Edit Hannah Wells-Price' }).click();
 await eventually(async () => assert.equal(await writer.locator('.post-title-input').inputValue(), 'Hannah Wells-Price'));
 await writer.getByRole('textbox', { name: 'Role', exact: true }).fill('');
 await writer.getByRole('button', { name: 'Back to Home' }).click();
-await eventually(async () => assert.equal((await snapshot()).state.collections.team.entries.en_hannah.values.role ?? '', '', 'her role is cleared'));
+await eventually(async () =>
+  assert.equal((await snapshot()).state.collections.team.entries.en_hannah.values.role ?? '', '', 'her role is cleared')
+);
 await eventually(async () => assert.equal(await inspected.innerText(), 'Team', 'the Team section is selected instead'));
 await eventually(async () => assert.equal(await frame.locator('.team__member', { hasText: 'Hannah' }).count(), 0, 'she no longer shows'));
 
@@ -103,7 +144,9 @@ const note = win.locator('.toast', { hasText: 'This shows “Marcus Lee” from 
 await eventually(async () => assert.equal(await note.count(), 1, 'a double-click says where his name is changed'));
 assert.equal(await frame.locator('[contenteditable="true"]').count(), 0, 'nothing on the canvas is typed into');
 await note.getByRole('button', { name: 'Edit Marcus Lee' }).click();
-await eventually(async () => assert.equal(await writer.locator('.post-title-input').inputValue(), 'Marcus Lee', 'its Edit opens him in the writer'));
+await eventually(async () =>
+  assert.equal(await writer.locator('.post-title-input').inputValue(), 'Marcus Lee', 'its Edit opens him in the writer')
+);
 
 assert.deepEqual(errors, [], 'no errors on the page');
 await app.close();

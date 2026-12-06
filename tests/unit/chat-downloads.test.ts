@@ -13,7 +13,14 @@ import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agen
 import { toolsForRun } from '@agent/tools';
 import { asksForDownload } from '@agent/downloads';
 import { ProjectSession } from '../../src/main/project/session';
-import { checkDownloadContent, downloadFileName, downloadFilter, MAX_DOWNLOAD_BYTES, readGeneratedFile, storedGeneratedFiles } from '@shared/chat-downloads';
+import {
+  checkDownloadContent,
+  downloadFileName,
+  downloadFilter,
+  MAX_DOWNLOAD_BYTES,
+  readGeneratedFile,
+  storedGeneratedFiles
+} from '@shared/chat-downloads';
 import { GENERATED_FILE_GONE, saveGeneratedFile } from '../../src/main/chat-downloads';
 import { createDesktopFixtures } from '../../src/main/headless-desktop';
 import { copyProjectSource } from '../../src/main/export';
@@ -25,7 +32,14 @@ class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   constructor(private turns: Turn[]) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -44,8 +58,16 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }]
+});
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
 const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content) as Record<string, unknown>;
 
 const dirs: string[] = [];
@@ -70,7 +92,13 @@ async function setup(turns: Turn[]) {
     inspectLayout: async () => ({ issues: [] }),
     onBusyChange: (b) => (busy = b)
   });
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
     const r = await orch.send(text, { ...ctx, ...extra });
     expect(r.ok).toBe(true);
@@ -106,7 +134,17 @@ describe('a generated file’s name, content and record', () => {
   });
 
   it('reads back every name it makes as the same name', () => {
-    for (const raw of [`CON.${'x'.repeat(96)}`, 'Cafe?\u0301 menu', 'CON.sales.csv', '文'.repeat(100), '../a.b.html', 'Q3.2026', 'x'.repeat(300), ' .hidden. ', 'aux']) {
+    for (const raw of [
+      `CON.${'x'.repeat(96)}`,
+      'Cafe?\u0301 menu',
+      'CON.sales.csv',
+      '文'.repeat(100),
+      '../a.b.html',
+      'Q3.2026',
+      'x'.repeat(300),
+      ' .hidden. ',
+      'aux'
+    ]) {
       const name = downloadFileName(raw, 'csv');
       expect(readGeneratedFile({ id: 'gf_a1', name, format: 'csv', bytes: 3 }), `${raw} → ${name}`).not.toBeNull();
     }
@@ -136,11 +174,34 @@ describe('a generated file’s name, content and record', () => {
   });
 
   it('is offered when a request asks for a file to save, and not otherwise', () => {
-    for (const t of ['Give me a launch readiness checklist I can download', 'Export all pages and their search titles and descriptions as a CSV', 'Generate a Markdown copy deck of every page on the site', 'Export the Team collection records as JSON', 'Save it as a text file', 'Attach a launch checklist to your reply', 'Give me a file I can send to the client']) expect(asksForDownload(t), t).toBe(true);
-    for (const t of ['Make the hero heading bigger', 'What are the studio hours?', 'Add a contact page', 'Proofread this post and file it under Events too.']) expect(asksForDownload(t), t).toBe(false);
-    const caps = { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    for (const t of [
+      'Give me a launch readiness checklist I can download',
+      'Export all pages and their search titles and descriptions as a CSV',
+      'Generate a Markdown copy deck of every page on the site',
+      'Export the Team collection records as JSON',
+      'Save it as a text file',
+      'Attach a launch checklist to your reply',
+      'Give me a file I can send to the client'
+    ])
+      expect(asksForDownload(t), t).toBe(true);
+    for (const t of [
+      'Make the hero heading bigger',
+      'What are the studio hours?',
+      'Add a contact page',
+      'Proofread this post and file it under Events too.'
+    ])
+      expect(asksForDownload(t), t).toBe(false);
+    const caps = {
+      toolCalling: 'native',
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
     const state = createStarterState('business', 'Test', false);
-    const names = (o: Partial<Parameters<typeof toolsForRun>[0]>) => toolsForRun({ state, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false, ...o }).tools.map((t) => t.name);
+    const names = (o: Partial<Parameters<typeof toolsForRun>[0]>) =>
+      toolsForRun({ state, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false, ...o }).tools.map((t) => t.name);
     expect(names({ ask: true, downloadRequest: true })).toContain('create_download');
     expect(names({ downloadRequest: true })).toContain('create_download');
     expect(names({ downloadRequest: true, focused: true })).toContain('create_download');
@@ -162,11 +223,21 @@ describe('a file made by a run (#1926)', () => {
     const revision = session.revision;
     const { result, conversationId } = await run('Export all pages and their search titles and descriptions as a CSV', { mode: 'ask' });
     expect(adapter.requests[0].tools.map((t) => t.name)).toContain('create_download');
-    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true, name: 'search listings.csv', format: 'csv', bytes: Buffer.byteLength(CSV) });
+    expect(lastResult(adapter.requests[1])).toMatchObject({
+      ok: true,
+      name: 'search listings.csv',
+      format: 'csv',
+      bytes: Buffer.byteLength(CSV)
+    });
     expect(result).toMatchObject({ status: 'no-changes', ask: true, changes: [], canUndo: false });
     expect(result.files).toHaveLength(1);
     const file = result.files![0];
-    expect(file).toEqual({ id: expect.stringMatching(/^gf_[a-z0-9]+$/), name: 'search listings.csv', format: 'csv', bytes: Buffer.byteLength(CSV) });
+    expect(file).toEqual({
+      id: expect.stringMatching(/^gf_[a-z0-9]+$/),
+      name: 'search listings.csv',
+      format: 'csv',
+      bytes: Buffer.byteLength(CSV)
+    });
     // Read as an answer, with its file offered on it.
     expect(answerOnly(result, false)).toBe(true);
     // Its bytes exactly, in the conversation's own folder under .siteorigin; the transcript names it, never its text.
@@ -187,7 +258,9 @@ describe('a file made by a run (#1926)', () => {
       () => [call('e1', 'update_site_brand', { siteName: 'Riverside Studio' })],
       () => finish('Renamed the site, and made a launch checklist.')
     ]);
-    const { result, conversationId, runId } = await env.run('Rename the site to Riverside Studio and give me a launch checklist I can download');
+    const { result, conversationId, runId } = await env.run(
+      'Rename the site to Riverside Studio and give me a launch checklist I can download'
+    );
     expect(result.status).toBe('completed');
     expect(result.canUndo).toBe(true);
     expect(result.files?.map((f) => f.name)).toEqual(['checklist.md']);
@@ -232,7 +305,10 @@ describe('a file made by a run (#1926)', () => {
   });
 
   it('writes no file through a link to the site', async () => {
-    const env = await setup([() => [call('d1', 'create_download', { filename: 'secret', format: 'txt', content: 'PRIVATE' })], () => finish('Made it.')]);
+    const env = await setup([
+      () => [call('d1', 'create_download', { filename: 'secret', format: 'txt', content: 'PRIVATE' })],
+      () => finish('Made it.')
+    ]);
     // The chat folder is a link into the site's static files before the run saves anything.
     const inside = join(env.dir, 'static', 'chat-linked');
     mkdirSync(inside, { recursive: true });
@@ -241,7 +317,8 @@ describe('a file made by a run (#1926)', () => {
     const { result } = await env.run('Save it as a text file', { mode: 'ask' });
     expect(result.files).toBeUndefined();
     expect(result.checks?.some((c) => c.status === 'issue' && /could not be kept/.test(c.text))).toBe(true);
-    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+    const walk = (d: string): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
     expect(walk(inside).some((p) => readFileSync(p, 'utf8') === 'PRIVATE')).toBe(false);
   });
 
@@ -257,9 +334,15 @@ describe('a file made by a run (#1926)', () => {
       () => finish('Made the files.')
     ]);
     // Broken JSON is refused for what it is, before any limit is reached.
-    const json = await setup([() => [call('j1', 'create_download', { filename: 'f', format: 'json', content: '{' })], () => finish('No file.')]);
+    const json = await setup([
+      () => [call('j1', 'create_download', { filename: 'f', format: 'json', content: '{' })],
+      () => finish('No file.')
+    ]);
     const refused = await json.run('Export it as JSON', { mode: 'ask' });
-    expect(lastResult(json.adapter.requests[1])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('not valid JSON') } });
+    expect(lastResult(json.adapter.requests[1])).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('not valid JSON') }
+    });
     expect(refused.result.files).toBeUndefined();
     const { result, conversationId } = await env.run('Export these as text files', { mode: 'ask' });
     expect(lastResult(env.adapter.requests[6])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
@@ -316,13 +399,19 @@ describe('a file made by a run (#1926)', () => {
   });
 
   it('never reaches an exported site', async () => {
-    const env = await setup([() => [call('d1', 'create_download', { filename: 'secret', format: 'txt', content: 'PRIVATE-SENTINEL' })], () => finish('Made it.')]);
+    const env = await setup([
+      () => [call('d1', 'create_download', { filename: 'secret', format: 'txt', content: 'PRIVATE-SENTINEL' })],
+      () => finish('Made it.')
+    ]);
     const { result } = await env.run('Save it as a text file', { mode: 'ask' });
     // The file was made, and holds the sentinel.
-    expect(readFileSync((await env.orch.generatedFile((await env.orch.loadConversations()).active.id, result.files![0].id))!.source, 'utf8')).toBe('PRIVATE-SENTINEL');
+    expect(
+      readFileSync((await env.orch.generatedFile((await env.orch.loadConversations()).active.id, result.files![0].id))!.source, 'utf8')
+    ).toBe('PRIVATE-SENTINEL');
     const out = tempDir('so-downloads-export-');
     await copyProjectSource(env.dir, out);
-    const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+    const walk = (d: string): string[] =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
     expect(walk(out).some((p) => readFileSync(p).includes('PRIVATE-SENTINEL'))).toBe(false);
   });
 });
@@ -330,7 +419,13 @@ describe('a file made by a run (#1926)', () => {
 describe('Save… for a generated file, through the desktop chooser', () => {
   const FILE: ChatGeneratedFile = { id: 'gf_abc123', name: 'seo.csv', format: 'csv', bytes: Buffer.byteLength(CSV) };
 
-  function harness(opts: { open?: () => boolean; file?: ChatGeneratedFile | null; write?: (path: string, data: Buffer, fresh: boolean) => Promise<'written' | 'closed' | 'exists'> } = {}) {
+  function harness(
+    opts: {
+      open?: () => boolean;
+      file?: ChatGeneratedFile | null;
+      write?: (path: string, data: Buffer, fresh: boolean) => Promise<'written' | 'closed' | 'exists'>;
+    } = {}
+  ) {
     const writes: Array<{ path: string; fresh: boolean }> = [];
     const revealable: string[] = [];
     const store = tempDir('so-downloads-store-');
@@ -362,7 +457,13 @@ describe('Save… for a generated file, through the desktop chooser', () => {
         },
         saved: (path) => revealable.push(path)
       });
-    const saves = () => desktop.fixtures.events().entries.filter((e) => e.type === 'chooser' && e.dialog === 'save') as unknown as Array<{ defaultPath: string | null; title: string | null; filters?: unknown; outcome: string }>;
+    const saves = () =>
+      desktop.fixtures.events().entries.filter((e) => e.type === 'chooser' && e.dialog === 'save') as unknown as Array<{
+        defaultPath: string | null;
+        title: string | null;
+        filters?: unknown;
+        outcome: string;
+      }>;
     return { desktop, save, saves, source, project, out, writes, revealable };
   }
 
@@ -450,4 +551,3 @@ describe('Save… for a generated file, through the desktop chooser', () => {
     expect(existsSync(join(h.out, 'late.csv'))).toBe(false);
   });
 });
-

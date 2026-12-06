@@ -34,9 +34,22 @@ async function placed() {
   let state: ProjectState = createStarterState('business', 'Part Scope', false);
   const owner = { kind: 'page' as const, id: state.site.homePageId };
   const names = (await codeContractNames(SOURCE))!;
-  const made = applyOperations(state, [{ type: 'component.createCode', name: 'Split hero', source: SOURCE, properties: { heading: { type: 'string', label: 'Heading', default: 'Rooms' } } } as EditOperation], { codeNames: () => names });
+  const made = applyOperations(
+    state,
+    [
+      {
+        type: 'component.createCode',
+        name: 'Split hero',
+        source: SOURCE,
+        properties: { heading: { type: 'string', label: 'Heading', default: 'Rooms' } }
+      } as EditOperation
+    ],
+    { codeNames: () => names }
+  );
   state = made.state;
-  const ins = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: made.results[0].definitionId as string } as EditOperation]);
+  const ins = applyOperations(state, [
+    { type: 'node.insert', owner, parentId: null, index: 0, definitionId: made.results[0].definitionId as string } as EditOperation
+  ]);
   return { state: ins.state, owner, nodeId: ins.results[0].nodeId as string };
 }
 

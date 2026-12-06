@@ -37,7 +37,13 @@ const read = (dir: string, rel: string) => JSON.parse(readFileSync(join(dir, rel
 const write = (dir: string, rel: string, v: unknown) => writeFileSync(join(dir, rel), toJson(v));
 
 /** An empty card of the project's own. */
-const card = (name: string): DesignSpec => ({ componentId: `test.${name}`, name: `Card ${name}`, properties: {}, parts: { root: { nodeId: 'root', label: 'Card' } }, build: (b) => b.el('root', 'div', { name: 'Card' }, []) });
+const card = (name: string): DesignSpec => ({
+  componentId: `test.${name}`,
+  name: `Card ${name}`,
+  properties: {},
+  parts: { root: { nodeId: 'root', label: 'Card' } },
+  build: (b) => b.el('root', 'div', { name: 'Card' }, [])
+});
 const ownDesign = (s: ProjectState) => Object.values(s.components).find((d) => d.owner === 'project' && d.kind === 'managed')!;
 /** Place `definitionId` inside a design's root. */
 function nest(def: ComponentDefinition, definitionId: string) {
@@ -50,10 +56,16 @@ function nest(def: ComponentDefinition, definitionId: string) {
  * own and a code component of its own.
  */
 function installed(): ProjectState {
-  const s = applyOperations(createStarterState('business', 'Test Studio', false), [{ type: 'component.createCode', name: 'Note', source: '<p>Note</p>\n', properties: {} }]).state;
+  const s = applyOperations(createStarterState('business', 'Test Studio', false), [
+    { type: 'component.createCode', name: 'Note', source: '<p>Note</p>\n', properties: {} }
+  ]).state;
   const home = s.pages[s.site.homePageId];
   const photos = ['One', 'Two'].map((caption, i) => ({ id: `i_${i}`, image: { assetId: null, alt: '' }, caption }));
-  for (const [componentId, props] of [['hero.centered', {}], ['faq.list', {}], ['media.gallery', { images: photos }]] as const) {
+  for (const [componentId, props] of [
+    ['hero.centered', {}],
+    ['faq.list', {}],
+    ['media.gallery', { images: photos }]
+  ] as const) {
     const id = installComponent(s, componentId);
     for (const page of Object.values(s.pages))
       for (const n of Object.values(page.nodes))
@@ -114,7 +126,9 @@ describe('theme component updates', () => {
     expect(u.kept.find((k) => k.id === 'foundation.hero.centered')?.reason).toMatch(/changed outside/);
     const { state: next } = applyOperations(state, [{ type: 'theme.refresh' }]);
     expect(next.components['foundation.hero.centered'].name).toBe('Hand edited');
-    expect(() => applyOperations(state, [{ type: 'theme.refresh', definitionIds: ['foundation.hero.centered'] }])).toThrow(/cannot be updated/);
+    expect(() => applyOperations(state, [{ type: 'theme.refresh', definitionIds: ['foundation.hero.centered'] }])).toThrow(
+      /cannot be updated/
+    );
   });
 
   it('never replaces a project definition that shares a theme ID', async () => {
@@ -153,7 +167,9 @@ describe('theme component updates', () => {
   it('keeps a definition whose new version rejects content a placement holds', async () => {
     const state = outdated((s) => {
       const page = s.pages[s.site.homePageId];
-      const hero = Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.hero.centered') as InstanceNode;
+      const hero = Object.values(page.nodes).find(
+        (n) => n.kind === 'instance' && n.definitionId === 'foundation.hero.centered'
+      ) as InstanceNode;
       hero.props.heading = 'x'.repeat(2001);
     });
     expect(themeUpdates(state).kept.find((k) => k.id === 'foundation.hero.centered')?.reason).toMatch(/longer than/);
@@ -176,7 +192,9 @@ describe('theme component updates', () => {
       const faq = s.components['foundation.faq.list'];
       faq.description = 'An older description';
       s.themeLock.components[faq.id].hash = definitionHash(faq);
-      const placed = Object.values(s.pages).flatMap((p) => Object.values(p.nodes)).find((n) => n.kind === 'instance' && n.definitionId === faq.id) as InstanceNode;
+      const placed = Object.values(s.pages)
+        .flatMap((p) => Object.values(p.nodes))
+        .find((n) => n.kind === 'instance' && n.definitionId === faq.id) as InstanceNode;
       // A hand-edited list whose items are not objects.
       placed.props.items = ['legacy'];
     });
@@ -189,7 +207,10 @@ describe('theme component updates', () => {
         s.themeLock.components['foundation.hero.centered'].hash = hash;
       });
       const hero = state.components['foundation.hero.centered'];
-      expect(themeUpdates(state).available.map((u) => u.id), hash).not.toContain(hero.id);
+      expect(
+        themeUpdates(state).available.map((u) => u.id),
+        hash
+      ).not.toContain(hero.id);
       expect(themeUpdates(state).kept.find((k) => k.id === hero.id)?.reason, hash).toMatch(/changed outside the theme/);
       const { state: next } = applyOperations(state, [{ type: 'theme.refresh' }]);
       expect(next.components[hero.id].description, hash).toBe('An older description');
@@ -244,7 +265,10 @@ describe('theme component updates', () => {
       properties: {},
       slots: { content: { label: 'Content' } },
       parts: { root: { nodeId: 'root', label: 'Section' }, container: { nodeId: 'inner', label: 'Container' } },
-      build: (b) => b.el('root', 'section', { name: 'Section' }, [b.el('inner', 'div', { name: 'Container' }, [b.slot('content-slot', 'content', { name: 'Content' })])])
+      build: (b) =>
+        b.el('root', 'section', { name: 'Section' }, [
+          b.el('inner', 'div', { name: 'Container' }, [b.slot('content-slot', 'content', { name: 'Content' })])
+        ])
     });
     beforeEach(() => {
       theme.components[at] = shipped;
@@ -253,7 +277,13 @@ describe('theme component updates', () => {
       theme.components[at] = released;
     });
     const rows = (defaultRows: Array<Record<string, unknown>>): ComponentDefinition['properties'][string] =>
-      ({ type: 'list', label: 'Rows', itemLabel: 'Row', fields: { text: { type: 'string', label: 'Text', default: '' } }, default: defaultRows }) as unknown as ComponentDefinition['properties'][string];
+      ({
+        type: 'list',
+        label: 'Rows',
+        itemLabel: 'Row',
+        fields: { text: { type: 'string', label: 'Text', default: '' } },
+        default: defaultRows
+      }) as unknown as ComponentDefinition['properties'][string];
     /**
      * A project whose section is the theme's own, given a list property, holding content in its slot; the theme's next
      * version shows that slot once per item of the list instead.
@@ -270,7 +300,9 @@ describe('theme component updates', () => {
       const next = structuredClone(shipped);
       next.properties.rows = rows(defaultRows);
       const slotId = Object.values(next.tree!.nodes).find((n) => n.kind === 'slot')!.id;
-      const parent = Object.values(next.tree!.nodes).find((n) => (n.kind === 'element' || n.kind === 'repeat') && n.children.includes(slotId)) as { children: string[] };
+      const parent = Object.values(next.tree!.nodes).find(
+        (n) => (n.kind === 'element' || n.kind === 'repeat') && n.children.includes(slotId)
+      ) as { children: string[] };
       parent.children = parent.children.map((c) => (c === slotId ? 'each' : c));
       next.tree!.nodes.each = { id: 'each', kind: 'repeat', list: { $prop: 'rows' }, children: [slotId] };
       theme.components[at] = next;
@@ -283,7 +315,16 @@ describe('theme component updates', () => {
         const ins = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: page }, definitionId: SECTION }]);
         s = ins.state;
         const id = ins.results[0].nodeId as string;
-        s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: page }, parentId: id, slot: 'content', primitive: 'paragraph', text: 'My words' }]).state;
+        s = applyOperations(s, [
+          {
+            type: 'node.insert',
+            owner: { kind: 'page', id: page },
+            parentId: id,
+            slot: 'content',
+            primitive: 'paragraph',
+            text: 'My words'
+          }
+        ]).state;
         const node = s.pages[page].nodes[id] as InstanceNode;
         if (value === undefined) delete node.props.rows;
         else node.props.rows = value;
@@ -309,7 +350,9 @@ describe('theme component updates', () => {
       expect(themeUpdates(project([{ id: 'i_d', text: 'Default' }]).state).available.map((u) => u.id)).toContain(SECTION);
       // A stored value that is not a list shows the default's items, as the generator reads it: whatever else holds
       // such a placement back, its slot content is not said to disappear.
-      expect(themeUpdates(project([{ id: 'i_d', text: 'Default' }], [null as never]).state).kept.find((k) => k.id === SECTION)?.reason ?? '').not.toMatch(/slot/);
+      expect(
+        themeUpdates(project([{ id: 'i_d', text: 'Default' }], [null as never]).state).kept.find((k) => k.id === SECTION)?.reason ?? ''
+      ).not.toMatch(/slot/);
     });
 
     it('does not hold an update over a slot the installed version already leaves out (#103)', () => {
@@ -323,7 +366,10 @@ describe('theme component updates', () => {
     });
 
     it('holds it for a placement that empties a list the others inherit items from', () => {
-      for (const order of [[undefined as never, []], [[], undefined as never]]) {
+      for (const order of [
+        [undefined as never, []],
+        [[], undefined as never]
+      ]) {
         const { state } = project([{ id: 'i_d', text: 'Default' }], order);
         expect(themeUpdates(state).kept.find((k) => k.id === SECTION)?.reason, JSON.stringify(order)).toMatch(/"content" slot/);
       }
@@ -332,17 +378,36 @@ describe('theme component updates', () => {
 
   /** The project's gallery placement and the page it is on. */
   const placedGallery = (s: ProjectState) => {
-    const page = Object.values(s.pages).find((p) => Object.values(p.nodes).some((n) => n.kind === 'instance' && n.definitionId === 'foundation.media.gallery'))!;
-    return { page, node: Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.media.gallery') as InstanceNode };
+    const page = Object.values(s.pages).find((p) =>
+      Object.values(p.nodes).some((n) => n.kind === 'instance' && n.definitionId === 'foundation.media.gallery')
+    )!;
+    return {
+      page,
+      node: Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.media.gallery') as InstanceNode
+    };
   };
 
   /** The gallery as a release shipped it when a photo could not be clicked: a design with nothing to open. */
   const OLD_GALLERY: DesignSpec = {
     componentId: 'media.gallery',
     name: 'Gallery',
-    properties: { images: { type: 'list', label: 'Images', itemLabel: 'Image', fields: { image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } }, caption: { type: 'string', label: 'Caption', default: '' } }, default: [] } },
+    properties: {
+      images: {
+        type: 'list',
+        label: 'Images',
+        itemLabel: 'Image',
+        fields: {
+          image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } },
+          caption: { type: 'string', label: 'Caption', default: '' }
+        },
+        default: []
+      }
+    },
     parts: { root: { nodeId: 'root', label: 'Gallery' } },
-    build: (b) => b.el('root', 'section', { name: 'Gallery' }, [b.repeat('each', 'images', [b.text('caption', 'p', item('caption'), { name: 'Caption' })])])
+    build: (b) =>
+      b.el('root', 'section', { name: 'Gallery' }, [
+        b.repeat('each', 'images', [b.text('caption', 'p', item('caption'), { name: 'Caption' })])
+      ])
   };
   const oldGallery = (edit?: (s: ProjectState) => void) =>
     outdated((s) => {
@@ -387,7 +452,8 @@ describe('theme component updates', () => {
       properties: {},
       parts: {},
       slots: { content: { label: 'Content' } },
-      build: (b) => b.el('panel', 'div', { link: { type: 'url', target: 'https://example.com/panel' } }, [b.slot('content-slot', 'content')])
+      build: (b) =>
+        b.el('panel', 'div', { link: { type: 'url', target: 'https://example.com/panel' } }, [b.slot('content-slot', 'content')])
     }),
     owner: 'project' as const
   });
@@ -398,7 +464,13 @@ describe('theme component updates', () => {
       s.components[panel.id] = panel;
       const page = s.pages[s.site.homePageId];
       const holder = makeInstance(panel, {});
-      const button = { id: 'n_button75', kind: 'link' as const, link: { type: 'url' as const, target: 'https://example.com/more' }, label: 'More', appearance: 'primary' };
+      const button = {
+        id: 'n_button75',
+        kind: 'link' as const,
+        link: { type: 'url' as const, target: 'https://example.com/more' },
+        label: 'More',
+        appearance: 'primary'
+      };
       page.nodes[button.id] = button;
       holder.slots = { content: [button.id] };
       page.nodes[holder.id] = holder;
@@ -421,14 +493,24 @@ describe('theme component updates', () => {
           properties: {},
           parts: {},
           slots: { content: { label: 'Content' }, extra: { label: 'Extra' } },
-          build: (b) => b.el('panel', 'div', { link: { type: 'url', target: 'https://example.com/panel' } }, [b.slot('content-slot', 'content'), b.slot('extra-slot', 'extra')])
+          build: (b) =>
+            b.el('panel', 'div', { link: { type: 'url', target: 'https://example.com/panel' } }, [
+              b.slot('content-slot', 'content'),
+              b.slot('extra-slot', 'extra')
+            ])
         }),
         owner: 'project' as const
       };
       s.components[panel.id] = panel;
       const { page, node } = placedGallery(s);
       const holder = makeInstance(panel, {});
-      const button = { id: 'n_button75b', kind: 'link' as const, link: { type: 'url' as const, target: 'https://example.com/more' }, label: 'More', appearance: 'primary' };
+      const button = {
+        id: 'n_button75b',
+        kind: 'link' as const,
+        link: { type: 'url' as const, target: 'https://example.com/more' },
+        label: 'More',
+        appearance: 'primary'
+      };
       page.nodes[button.id] = button;
       holder.slots = { content: [node.id], extra: [button.id] };
       page.nodes[holder.id] = holder;
@@ -436,7 +518,9 @@ describe('theme component updates', () => {
     });
     // The button already stops the card linking; the newer gallery would be a second thing inside it.
     expect(validateState(state).filter((d) => d.code === 'CARD_LINK_INTERACTIVE')).toHaveLength(1);
-    expect(themeUpdates(state).kept.find((k) => k.id === 'foundation.media.gallery')?.reason).toMatch(/from inside a card that links there/);
+    expect(themeUpdates(state).kept.find((k) => k.id === 'foundation.media.gallery')?.reason).toMatch(
+      /from inside a card that links there/
+    );
   });
 
   it('holds a gallery update that would put a link inside a card that links today (#75)', async () => {
@@ -452,7 +536,8 @@ describe('theme component updates', () => {
           properties: {},
           parts: {},
           slots: { content: { label: 'Content' } },
-          build: (b) => b.el('panel', 'div', { link: { type: 'url', target: 'https://example.com/panel' } }, [b.slot('content-slot', 'content')])
+          build: (b) =>
+            b.el('panel', 'div', { link: { type: 'url', target: 'https://example.com/panel' } }, [b.slot('content-slot', 'content')])
         }),
         owner: 'project' as const
       };
@@ -466,8 +551,12 @@ describe('theme component updates', () => {
     // The panel links today: the older gallery has nothing inside it that opens.
     expect(validateState(state).filter((d) => d.code === 'CARD_LINK_INTERACTIVE')).toEqual([]);
     expect(themeUpdates(state).available.map((u) => u.id)).not.toContain('foundation.media.gallery');
-    expect(themeUpdates(state).kept.find((k) => k.id === 'foundation.media.gallery')?.reason).toMatch(/from inside a card that links there/);
-    expect(() => applyOperations(state, [{ type: 'theme.refresh', definitionIds: ['foundation.media.gallery'] }])).toThrow(/cannot be updated/);
+    expect(themeUpdates(state).kept.find((k) => k.id === 'foundation.media.gallery')?.reason).toMatch(
+      /from inside a card that links there/
+    );
+    expect(() => applyOperations(state, [{ type: 'theme.refresh', definitionIds: ['foundation.media.gallery'] }])).toThrow(
+      /cannot be updated/
+    );
   });
 
   it('hashes the whole definition', () => {
@@ -484,7 +573,8 @@ describe('theme component updates', () => {
   });
 
   it('hashes definitions with SHA-256 exactly as node:crypto does', () => {
-    for (const text of ['', 'abc', 'a'.repeat(55), 'a'.repeat(56), 'a'.repeat(64), 'é漢字🙂'.repeat(100), 'x'.repeat(100_000)]) expect(sha256Hex(text)).toBe(createHash('sha256').update(text).digest('hex'));
+    for (const text of ['', 'abc', 'a'.repeat(55), 'a'.repeat(56), 'a'.repeat(64), 'é漢字🙂'.repeat(100), 'x'.repeat(100_000)])
+      expect(sha256Hex(text)).toBe(createHash('sha256').update(text).digest('hex'));
   });
 
   it('moves the locked pack version only when the whole set is current', async () => {

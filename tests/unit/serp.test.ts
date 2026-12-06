@@ -55,7 +55,8 @@ describe('serpLength', () => {
     // The least is rounded up and the most down, so neither end falls outside the range: 15 × 5 ÷ 9 and 60 × 5 ÷ 9.
     expect(rangeFor(range, serpLength('陶陶陶陶a'))).toEqual({ min: 9, max: 33 });
     // Every full-width title of the range's own lengths reads well, and none past either end.
-    for (const n of [7, 8, 30, 31]) expect(lengthStatus(range, serpLength('陶'.repeat(n)))).toBe(n < 8 ? 'short' : n > 30 ? 'long' : 'good');
+    for (const n of [7, 8, 30, 31])
+      expect(lengthStatus(range, serpLength('陶'.repeat(n)))).toBe(n < 8 ? 'short' : n > 30 ? 'long' : 'good');
     // A full-width title that fits a computer's results line (600px at 20px) is never judged too long.
     expect(fitToWidth('陶'.repeat(30), SERP_LAYOUT.titleFont, SERP_LAYOUT.desktop.titleLine).cut).toBe(false);
     expect(fitToWidth('陶'.repeat(31), SERP_LAYOUT.titleFont, SERP_LAYOUT.desktop.titleLine).cut).toBe(true);
@@ -141,13 +142,18 @@ describe('fitLines', () => {
     const r = fitLines(word, 20, 320, 2);
     expect(r.cut).toBe(true);
     expect(r.text).toMatch(/^W+…$/);
-    expect(fitLines('W'.repeat(30), 20, 320, 2)).toMatchObject({ text: 'W'.repeat(30), lines: ['W'.repeat(16), 'W'.repeat(14)], cut: false });
+    expect(fitLines('W'.repeat(30), 20, 320, 2)).toMatchObject({
+      text: 'W'.repeat(30),
+      lines: ['W'.repeat(16), 'W'.repeat(14)],
+      cut: false
+    });
   });
 });
 
 describe('serpSnippet', () => {
   const title = 'Spring pottery classes for beginners, families and groups · Riverside Studio';
-  const description = 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing, and every student leaves with a set of bowls and cups.';
+  const description =
+    'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing, and every student leaves with a set of bowls and cups.';
 
   it('cuts a title wider than a computer’s line, and a description past a phone’s three lines but not a computer’s two', () => {
     const s = serpSnippet({ title, description });
@@ -162,12 +168,18 @@ describe('serpSnippet', () => {
     const plain = serpSnippet({ title, description });
     const dated = serpSnippet({ title, description, datePrefix: '2 March 2027 — ' });
     expect(dated.desktop.description.max).toBeLessThan(plain.desktop.description.max);
-    expect(dated.desktop.description.max).toBeCloseTo(SERP_LAYOUT.desktop.description - textWidth('2 March 2027 — ', SERP_LAYOUT.descriptionFont), 5);
+    expect(dated.desktop.description.max).toBeCloseTo(
+      SERP_LAYOUT.desktop.description - textWidth('2 March 2027 — ', SERP_LAYOUT.descriptionFont),
+      5
+    );
   });
 
   it('takes the date’s room on a phone too', () => {
     const dated = serpSnippet({ title, description, datePrefix: '2 March 2027 — ' });
-    expect(dated.mobile.description.max).toBeCloseTo(SERP_LAYOUT.mobile.description - textWidth('2 March 2027 — ', SERP_LAYOUT.descriptionFont), 5);
+    expect(dated.mobile.description.max).toBeCloseTo(
+      SERP_LAYOUT.mobile.description - textWidth('2 March 2027 — ', SERP_LAYOUT.descriptionFont),
+      5
+    );
   });
 
   it('can fit a title on a computer’s line that a phone’s two lines cut, since a phone wraps a word at a time', () => {
@@ -181,7 +193,10 @@ describe('serpSnippet', () => {
 
 describe('serpAddress', () => {
   it('names the host and each folder of the public URL, decoded', () => {
-    expect(serpAddress('https://example.com/studio/blog/spring-pottery-classes/', '/blog/spring-pottery-classes/')).toEqual({ host: 'example.com', trail: ['studio', 'blog', 'spring-pottery-classes'] });
+    expect(serpAddress('https://example.com/studio/blog/spring-pottery-classes/', '/blog/spring-pottery-classes/')).toEqual({
+      host: 'example.com',
+      trail: ['studio', 'blog', 'spring-pottery-classes']
+    });
     expect(serpAddress('https://example.com/caf%C3%A9/', '/café/')).toEqual({ host: 'example.com', trail: ['café'] });
     expect(serpAddress('https://example.com/', '/')).toEqual({ host: 'example.com', trail: [] });
   });
@@ -191,7 +206,10 @@ describe('serpAddress', () => {
   });
 
   it('keeps a port in the host, and falls back to the route for an address it can’t read', () => {
-    expect(serpAddress('https://studio.example:8443/work/kitchens/', '/kitchens/')).toEqual({ host: 'studio.example:8443', trail: ['work', 'kitchens'] });
+    expect(serpAddress('https://studio.example:8443/work/kitchens/', '/kitchens/')).toEqual({
+      host: 'studio.example:8443',
+      trail: ['work', 'kitchens']
+    });
     expect(serpAddress('not a url', '/kitchens/')).toEqual({ host: null, trail: ['kitchens'] });
     expect(serpAddress(null, '/bad%E0%A4%A/')).toEqual({ host: null, trail: ['bad%E0%A4%A'] });
   });

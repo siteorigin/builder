@@ -91,7 +91,8 @@ function sealed(file: Buffer): Buffer | null {
 const put = (file: string, data: string | Buffer) => atomicWrite(file, data, { mode: 0o600, named: true });
 
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
-const readBytes = (file: string): Promise<Buffer | null> => fs.readFile(file).catch((e: unknown) => (missing(e) ? null : Promise.reject(e as Error)));
+const readBytes = (file: string): Promise<Buffer | null> =>
+  fs.readFile(file).catch((e: unknown) => (missing(e) ? null : Promise.reject(e as Error)));
 /** Whether the credentials in `dir` are to be encrypted. Rejects when that cannot be told: never taken for a no. */
 const protectedIn = (dir: string): Promise<boolean> =>
   fs.stat(join(dir, PROTECTION_MARKER)).then(
@@ -123,7 +124,10 @@ async function unlock(file: string, data: Buffer): Promise<Buffer> {
 
 /** `bytes` encrypted, or why not: `kept` says what came of it ("Nothing was saved"). */
 async function encrypt(bytes: Buffer, kept: string): Promise<Buffer> {
-  if (!keys) throw new CredentialsLockedError(`${kept}: saved credentials are encrypted, and an automated launch never uses this computer’s keychain.`);
+  if (!keys)
+    throw new CredentialsLockedError(
+      `${kept}: saved credentials are encrypted, and an automated launch never uses this computer’s keychain.`
+    );
   try {
     return await keys.encrypt(pack(bytes));
   } catch (e) {
@@ -182,7 +186,8 @@ async function write(file: string, text: string): Promise<void> {
 }
 
 /** Why `what` (“Your API keys”) could not be read, for a person: locked, or unreadable. */
-export const unreadableCredentials = (what: string, e: unknown): string => (e instanceof CredentialsLockedError ? `${what} are locked. ${e.message}` : `${what} could not be read.`);
+export const unreadableCredentials = (what: string, e: unknown): string =>
+  e instanceof CredentialsLockedError ? `${what} are locked. ${e.message}` : `${what} could not be read.`;
 
 const LABELS: Record<string, string> = {
   'api-keys': 'Your API keys',
@@ -192,7 +197,8 @@ const LABELS: Record<string, string> = {
   'web-server-credentials': 'Your saved web server passwords',
   'siteorigin-ai-session': 'Your SiteOrigin AI session'
 };
-const filesIn = (dir: string) => CREDENTIAL_STEMS.map((stem) => ({ file: join(dir, `${stem}.json`), label: LABELS[stem] ?? 'Your saved credentials' }));
+const filesIn = (dir: string) =>
+  CREDENTIAL_STEMS.map((stem) => ({ file: join(dir, `${stem}.json`), label: LABELS[stem] ?? 'Your saved credentials' }));
 
 /**
  * Keep the credential files in `dir` (`files`, or all of them) the way `on` says, with no write of one landing meanwhile.
@@ -237,16 +243,25 @@ async function convert(dir: string, on: boolean, files = filesIn(dir)): Promise<
     if (unmarked) await undo(mark());
     if (undone) for (const c of changes.slice(0, begun)) await undo(put(c.file, c.from));
     if (undone && !was) await undo(unmark());
-    const outcome = undone ? 'so they stay as they were' : 'and some may be encrypted while others are not. SiteOrigin Builder can still read all of them';
-    throw new Error(`Your saved credentials could not all be rewritten, ${outcome}. Check that this computer has free space, then try again.`, { cause: e });
+    const outcome = undone
+      ? 'so they stay as they were'
+      : 'and some may be encrypted while others are not. SiteOrigin Builder can still read all of them';
+    throw new Error(
+      `Your saved credentials could not all be rewritten, ${outcome}. Check that this computer has free space, then try again.`,
+      { cause: e }
+    );
   }
 }
 
 /** What writes cut off by a crash left beside the files in `dir`, which may hold credentials in plain. Only with no write under way (alone). */
 const STAGE = new RegExp(`^\\.(${CREDENTIAL_STEMS.join('|')})\\.json\\.[0-9a-f]{12}\\.tmp$`);
-const strayStages = async (dir: string): Promise<string[]> => (await fs.readdir(dir).catch((e: unknown) => (missing(e) ? [] : Promise.reject(e as Error)))).filter((name) => STAGE.test(name)).map((name) => join(dir, name));
+const strayStages = async (dir: string): Promise<string[]> =>
+  (await fs.readdir(dir).catch((e: unknown) => (missing(e) ? [] : Promise.reject(e as Error))))
+    .filter((name) => STAGE.test(name))
+    .map((name) => join(dir, name));
 /** Remove them. One that will not go is said in Settings (credentialProtection). */
-const sweepStages = async (dir: string): Promise<void> => void (await Promise.allSettled((await strayStages(dir).catch(() => [])).map((stage) => fs.rm(stage, { force: true }))));
+const sweepStages = async (dir: string): Promise<void> =>
+  void (await Promise.allSettled((await strayStages(dir).catch(() => [])).map((stage) => fs.rm(stage, { force: true }))));
 
 /** Run `f` with no write of a credential file under way, nor any other change of the setting. */
 async function alone<T>(f: () => Promise<T>): Promise<T> {
@@ -264,14 +279,20 @@ async function alone<T>(f: () => Promise<T>): Promise<T> {
 }
 
 /** What keeps `bytes`, the file read, from being readable, or encrypted though protection is `on`, or null. No key is reached while it is off. */
-async function problemWith(file: string, label: string, bytes: Buffer | Error | null, on: boolean): Promise<{ text: string; lost?: string } | null> {
+async function problemWith(
+  file: string,
+  label: string,
+  bytes: Buffer | Error | null,
+  on: boolean
+): Promise<{ text: string; lost?: string } | null> {
   try {
     if (bytes instanceof Error) throw bytes;
     const data = bytes && sealed(bytes);
     if (data && !on) throw new CredentialsLockedError(ENCRYPTED_WHILE_OFF);
     if (data) await unlock(file, data);
     // What a crash during a change left, where the launch after it could not finish (resumeCredentialProtection).
-    else if (on && bytes?.length) return { text: `${label} are not encrypted yet. Quit SiteOrigin Builder, open it again, and allow access if you’re asked.` };
+    else if (on && bytes?.length)
+      return { text: `${label} are not encrypted yet. Quit SiteOrigin Builder, open it again, and allow access if you’re asked.` };
     return null;
   } catch (e) {
     return { text: unreadableCredentials(label, e), ...(e instanceof KeyDidNotUnlockError ? { lost: e.file } : {}) };
@@ -288,7 +309,9 @@ export async function credentialProtection(dir: string): Promise<CredentialProte
     // Read together with no write under way. Unlocked after, as the system may ask the author, and no save waits for that.
     const { on, files, stray } = await alone(async () => ({
       on: await protectedIn(dir),
-      files: keys ? await Promise.all(filesIn(dir).map(async (f) => ({ ...f, bytes: await readBytes(f.file).catch((e: unknown) => e as Error) }))) : [],
+      files: keys
+        ? await Promise.all(filesIn(dir).map(async (f) => ({ ...f, bytes: await readBytes(f.file).catch((e: unknown) => e as Error) })))
+        : [],
       stray: keys ? await strayStages(dir).catch(() => null) : []
     }));
     let problem: string | null = null;
@@ -305,7 +328,8 @@ export async function credentialProtection(dir: string): Promise<CredentialProte
     else if (lost.length) texts.unshift(found.find((p) => p.lost)!.text);
     problem = texts.join(' ') || null;
     if (!problem && on && !stray) problem = 'SiteOrigin Builder couldn’t check for temporary copies of your saved credentials.';
-    if (!problem && on && stray?.length) problem = `A temporary copy of your saved credentials could not be removed. Quit SiteOrigin Builder and delete ${basename(stray[0]!)} from the app’s data folder.`;
+    if (!problem && on && stray?.length)
+      problem = `A temporary copy of your saved credentials could not be removed. Quit SiteOrigin Builder and delete ${basename(stray[0]!)} from the app’s data folder.`;
     return { on, available: !!keys, problem };
   } catch {
     return { on: false, available: false, problem: 'SiteOrigin Builder couldn’t tell whether your saved credentials are encrypted.' };
@@ -321,7 +345,8 @@ export async function setCredentialProtection(dir: string, on: boolean): Promise
       // Asked before anything waits for it: the system may be asking the person to allow it.
       const sample = Buffer.from('SiteOrigin Builder');
       const data = await encrypt(sample, 'Nothing was changed');
-      if (!(await unlock(PROTECTION_MARKER, data).catch(() => null))?.equals(sample)) throw new Error(`Nothing was changed: ${keyPlace} didn’t give back what it was given.`);
+      if (!(await unlock(PROTECTION_MARKER, data).catch(() => null))?.equals(sample))
+        throw new Error(`Nothing was changed: ${keyPlace} didn’t give back what it was given.`);
     }
     await alone(async () => {
       await convert(dir, on);

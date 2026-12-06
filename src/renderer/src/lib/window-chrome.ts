@@ -13,7 +13,7 @@ import { api } from '../store';
  */
 
 /** The window controls overlay, where the window has one. */
-const overlay = (): OverlayLike | null => ((navigator as Navigator & { windowControlsOverlay?: OverlayLike }).windowControlsOverlay ?? null);
+const overlay = (): OverlayLike | null => (navigator as Navigator & { windowControlsOverlay?: OverlayLike }).windowControlsOverlay ?? null;
 
 /** The window's zoom factor, where the preload gives it (1 otherwise). */
 function zoom(): number {

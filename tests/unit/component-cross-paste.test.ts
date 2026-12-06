@@ -21,7 +21,10 @@ class FakeWorker extends EventEmitter {
   postMessage(m: { type?: string } & Partial<VariantRequest>) {
     if (m.type === 'start') return queueMicrotask(() => this.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' }));
     if (m.type === 'stop') return void this.kill();
-    if (m.type === undefined) void import('../../src/main/project/image-variants').then(({ handleVariantRequest }) => handleVariantRequest(m as VariantRequest)).then((r) => this.emit('message', r));
+    if (m.type === undefined)
+      void import('../../src/main/project/image-variants')
+        .then(({ handleVariantRequest }) => handleVariantRequest(m as VariantRequest))
+        .then((r) => this.emit('message', r));
   }
   kill() {
     if (this.exited) return true;
@@ -83,7 +86,10 @@ const ok = <T extends { ok: boolean; error?: { message: string } }>(r: T): T => 
   return r;
 };
 const home = (s: Session) => ({ kind: 'page' as const, id: s.state.site.homePageId });
-const png = (color: string) => sharp({ create: { width: 8, height: 8, channels: 3, background: color } }).png().toBuffer();
+const png = (color: string) =>
+  sharp({ create: { width: 8, height: 8, channels: 3, background: color } })
+    .png()
+    .toBuffer();
 
 /** A project folder made from a blank site, closed, ready for the Controller to open, after `build` has run on it. */
 async function projectFolder(name: string, build?: (s: Session) => Promise<void>): Promise<string> {
@@ -104,9 +110,14 @@ async function pricingCard(s: Session): Promise<void> {
   writeFileSync(file, await png('#0a6e8a'));
   const { record } = await importAsset(s.dir, file, Object.values(s.state.assets.assets));
   ok(await s.apply({ operations: [{ type: 'asset.add', asset: record }] }, { label: 'Import image' }));
-  const token = ok(await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add style' })).results![0].tokenId as string;
-  const about = ok(await s.apply({ operations: [{ type: 'page.create', title: 'About' }] }, { label: 'Page' })).results![0].pageId as string;
-  const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+  const token = ok(
+    await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add style' })
+  ).results![0].tokenId as string;
+  const about = ok(await s.apply({ operations: [{ type: 'page.create', title: 'About' }] }, { label: 'Page' })).results![0]
+    .pageId as string;
+  const section = ok(
+    await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+  ).results![0].nodeId as string;
   const filled = ok(
     await s.apply(
       {
@@ -132,8 +143,12 @@ async function pricingCard(s: Session): Promise<void> {
       { label: 'Style' }
     )
   );
-  ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: heading, name: 'Plan title' }] }, { label: 'Create' }));
-  ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Pricing card' }] }, { label: 'Create' }));
+  ok(
+    await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: heading, name: 'Plan title' }] }, { label: 'Create' })
+  );
+  ok(
+    await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Pricing card' }] }, { label: 'Create' })
+  );
 }
 
 async function opened(dir: string): Promise<Ctl> {
@@ -145,7 +160,11 @@ async function opened(dir: string): Promise<Ctl> {
 }
 
 const named = (s: Session, name: string) => Object.values(s.state.components).filter((d) => d.name === name);
-const counts = (s: Session) => ({ components: Object.keys(s.state.components).length, styles: s.state.tokens.custom.length, images: Object.keys(s.state.assets.assets).length });
+const counts = (s: Session) => ({
+  components: Object.keys(s.state.components).length,
+  styles: s.state.tokens.custom.length,
+  images: Object.keys(s.state.assets.assets).length
+});
 const steps = (s: Session) => s.historyInfo().entries.filter((e) => e.applied);
 const atEnd = (s: Session): SavedInsertPlace => ({ owner: home(s), parentId: null });
 
@@ -154,7 +173,10 @@ async function copy(c: Ctl, name: string) {
   const def = named(c.session!, name)[0];
   const r = await c.copyComponent(def.id, c.openingKey!);
   if (!r.ok) throw new Error(r.message);
-  return { copy: r.copy, ...(r.capture ? { capture: r.capture } : {}) } as { copy: ComponentCopy; capture?: NonNullable<Extract<typeof r, { ok: true }>['capture']> };
+  return { copy: r.copy, ...(r.capture ? { capture: r.capture } : {}) } as {
+    copy: ComponentCopy;
+    capture?: NonNullable<Extract<typeof r, { ok: true }>['capture']>;
+  };
 }
 
 describe('pasting a copied component into another project (#3475)', () => {
@@ -178,7 +200,11 @@ describe('pasting a copied component into another project (#3475)', () => {
 
     // Absent: it lands, with its nested component, its style and its picture, placed, as one step named for the paste.
     const first = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
-    expect(first).toMatchObject({ ok: true, name: 'Pricing card', notes: ['A link to pages or documents of the site it was copied from was left out.'] });
+    expect(first).toMatchObject({
+      ok: true,
+      name: 'Pricing card',
+      notes: ['A link to pages or documents of the site it was copied from was left out.']
+    });
     const card = s.state.components[first.definitionId!];
     expect(card).toMatchObject({ owner: 'project', name: 'Pricing card', provenance: { importedFrom: held.copy.definitionId } });
     expect(s.state.pages[home(s).id].nodes[first.nodeId!]).toMatchObject({ kind: 'instance', definitionId: card.id });
@@ -207,7 +233,23 @@ describe('pasting a copied component into another project (#3475)', () => {
 
     // Changed here since: the copy lands beside it as "Pricing card 2", and the one here is left as it is.
     const title = named(s, 'Plan title')[0];
-    ok(await s.apply({ operations: [{ type: 'node.setStyle', owner: { kind: 'component', id: title.id }, nodeId: title.tree!.rootIds[0], scope: 'base', property: 'color', value: '#123456' }] }, { label: 'Recolour' }));
+    ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'node.setStyle',
+              owner: { kind: 'component', id: title.id },
+              nodeId: title.tree!.rootIds[0],
+              scope: 'base',
+              property: 'color',
+              value: '#123456'
+            }
+          ]
+        },
+        { label: 'Recolour' }
+      )
+    );
     const edited = s.state.components[card.id];
     const kept = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision, atStart);
     expect(kept).toMatchObject({ ok: true, name: 'Pricing card 2' });
@@ -234,8 +276,15 @@ describe('pasting a copied component into another project (#3475)', () => {
     expect((await c.trustAndOpen(await projectFolder('Target'))).ok).toBe(true);
     const s = c.session!;
     const at = s.revision;
-    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at - 1)).toMatchObject({ ok: false, stale: true, message: expect.stringMatching(/pasted\. Paste it again/) });
-    expect(await c.pasteComponent(held, atEnd(s), 'another opening', at)).toMatchObject({ ok: false, message: expect.stringMatching(/closed/) });
+    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at - 1)).toMatchObject({
+      ok: false,
+      stale: true,
+      message: expect.stringMatching(/pasted\. Paste it again/)
+    });
+    expect(await c.pasteComponent(held, atEnd(s), 'another opening', at)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/closed/)
+    });
     expect(s.revision).toBe(at);
   });
 
@@ -255,20 +304,38 @@ describe('pasting a copied component into another project (#3475)', () => {
     expect((await c.trustAndOpen(await projectFolder('Target'))).ok).toBe(true);
     const s = c.session!;
     const at = s.revision;
-    expect(await c.pasteComponent(stuck, atEnd(s), c.openingKey!, at)).toMatchObject({ ok: false, message: expect.stringMatching(/^Nothing was pasted\. Pricing card can’t go into another project: The image “Waves/) });
+    expect(await c.pasteComponent(stuck, atEnd(s), c.openingKey!, at)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^Nothing was pasted\. Pricing card can’t go into another project: The image “Waves/)
+    });
     expect(s.revision).toBe(at);
   });
 
   it('refuses a design that lists the entries of a collection this project lacks, naming it, and pastes where it has one', async () => {
     env.userData = tmp('so-cross-paste-userdata-');
-    const withPosts = async (s: Session) => void ok(await s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Journal' }] }, { label: 'Blog' }));
+    const withPosts = async (s: Session) =>
+      void ok(await s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts', name: 'Journal' }] }, { label: 'Blog' }));
     const source = await projectFolder('Source', async (s) => {
       await withPosts(s);
       const owner = home(s);
-      const box = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }] }, { label: 'Box' })).results![0].nodeId as string;
-      const loop = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: box, primitive: 'repeat', query: { collectionId: 'posts' } }] }, { label: 'Loop' })).results![0].nodeId as string;
-      ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: loop, primitive: 'heading', text: 'Post' }] }, { label: 'Title' }));
-      ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: box, name: 'Latest posts' }] }, { label: 'Create' }));
+      const box = ok(
+        await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }] }, { label: 'Box' })
+      ).results![0].nodeId as string;
+      const loop = ok(
+        await s.apply(
+          { operations: [{ type: 'node.insert', owner, parentId: box, primitive: 'repeat', query: { collectionId: 'posts' } }] },
+          { label: 'Loop' }
+        )
+      ).results![0].nodeId as string;
+      ok(
+        await s.apply(
+          { operations: [{ type: 'node.insert', owner, parentId: loop, primitive: 'heading', text: 'Post' }] },
+          { label: 'Title' }
+        )
+      );
+      ok(
+        await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: box, name: 'Latest posts' }] }, { label: 'Create' })
+      );
     });
     const c = await opened(source);
     const held = await copy(c, 'Latest posts');
@@ -278,7 +345,8 @@ describe('pasting a copied component into another project (#3475)', () => {
     const at = s.revision;
     expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toEqual({
       ok: false,
-      message: 'Nothing was pasted. Latest posts shows the entries of “Journal”, a collection of the site it was copied from that this project doesn’t have.'
+      message:
+        'Nothing was pasted. Latest posts shows the entries of “Journal”, a collection of the site it was copied from that this project doesn’t have.'
     });
     expect(s.revision).toBe(at);
     // A project with a collection of that ID lists its own entries there.
@@ -293,7 +361,21 @@ describe('pasting a copied component into another project (#3475)', () => {
     env.userData = tmp('so-cross-paste-userdata-');
     await updateSettings({ developerMode: true });
     const source = await projectFolder('Source', async (s) => {
-      ok(await s.apply({ operations: [{ type: 'component.createCode', name: 'Badge', source: `<script>\n  let { label = 'New' } = $props();\n</script>\n\n<span>{label}</span>\n`, properties: { label: { type: 'string', label: 'Label', default: 'New' } } }] }, { label: 'Code', codeAllowed: true }));
+      ok(
+        await s.apply(
+          {
+            operations: [
+              {
+                type: 'component.createCode',
+                name: 'Badge',
+                source: `<script>\n  let { label = 'New' } = $props();\n</script>\n\n<span>{label}</span>\n`,
+                properties: { label: { type: 'string', label: 'Label', default: 'New' } }
+              }
+            ]
+          },
+          { label: 'Code', codeAllowed: true }
+        )
+      );
     });
     const c = await opened(source);
     const held = await copy(c, 'Badge');
@@ -302,7 +384,10 @@ describe('pasting a copied component into another project (#3475)', () => {
     const s = c.session!;
     const at = s.revision;
     await updateSettings({ developerMode: false });
-    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/Developer mode/)
+    });
     await updateSettings({ developerMode: true });
     // Cancel at the question lands nothing.
     env.answers = [0];
@@ -328,7 +413,13 @@ async function projectFrom(name: string, themeId?: string, edit?: (state: Sessio
 }
 
 /** The theme's Pricing placed on the home page of a blank Foundation site, as Insert places it. */
-const withPricing = async (s: Session) => void ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'pricing.plans' }] }, { label: 'Insert' }));
+const withPricing = async (s: Session) =>
+  void ok(
+    await s.apply(
+      { operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'pricing.plans' }] },
+      { label: 'Insert' }
+    )
+  );
 const PRICING = 'foundation.pricing.plans';
 
 describe('pasting a theme’s component into another project (#3480)', () => {
@@ -339,7 +430,13 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     expect(source).toMatchObject({ owner: 'theme', name: 'Pricing' });
     const held = await copy(c, 'Pricing');
     const version = c.session!.state.themeLock.components[PRICING].version;
-    expect(held.copy.theme).toEqual({ packId: 'foundation', packName: 'Foundation', componentId: 'pricing.plans', version, hash: definitionHash(source) });
+    expect(held.copy.theme).toEqual({
+      packId: 'foundation',
+      packName: 'Foundation',
+      componentId: 'pricing.plans',
+      version,
+      hash: definitionHash(source)
+    });
     expect(held.copy.stays).toBeUndefined();
     // Nothing of the project's own is captured: the theme has it.
     expect(held.capture).toBeUndefined();
@@ -381,8 +478,18 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     env.userData = tmp('so-cross-paste-userdata-');
     const c = await opened(
       await projectFolder('Source', async (s) => {
-        const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'layout.section' }] }, { label: 'Section' })).results![0].nodeId as string;
-        ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: section, slot: 'content', componentId: 'block.callout' }] }, { label: 'Callout' }));
+        const section = ok(
+          await s.apply(
+            { operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'layout.section' }] },
+            { label: 'Section' }
+          )
+        ).results![0].nodeId as string;
+        ok(
+          await s.apply(
+            { operations: [{ type: 'node.insert', owner: home(s), parentId: section, slot: 'content', componentId: 'block.callout' }] },
+            { label: 'Callout' }
+          )
+        );
       })
     );
     const held = await copy(c, 'Callout box');
@@ -414,7 +521,11 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     expect(themeUpdates(s.state).available).toEqual([{ id: PRICING, name: 'Pricing' }]);
     const before = Object.keys(s.state.components).length;
     const r = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
-    expect(r).toMatchObject({ ok: true, definitionId: PRICING, notes: [`Placed this project’s version of Pricing, from Foundation 0.0.9. The copy was from Foundation ${held.copy.theme!.version}.`] });
+    expect(r).toMatchObject({
+      ok: true,
+      definitionId: PRICING,
+      notes: [`Placed this project’s version of Pricing, from Foundation 0.0.9. The copy was from Foundation ${held.copy.theme!.version}.`]
+    });
     // Its own version, unchanged by the paste, and still the theme's: the update is still on offer.
     expect(s.state.components[PRICING]).toEqual(older);
     expect(Object.keys(s.state.components)).toHaveLength(before);
@@ -436,7 +547,10 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     expect((await c.trustAndOpen(await projectFrom('Elsewhere', 'foundation-alt'))).ok).toBe(true);
     let s = c.session!;
     let at = s.revision;
-    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toEqual({ ok: false, message: 'Nothing was pasted. Pricing comes with the Foundation theme, which this project doesn’t use.' });
+    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toEqual({
+      ok: false,
+      message: 'Nothing was pasted. Pricing comes with the Foundation theme, which this project doesn’t use.'
+    });
     expect(s.revision).toBe(at);
     expect(Object.values(s.state.components).some((d) => d.componentId === 'pricing.plans')).toBe(false);
     // Another theme's site that already places Foundation's Pricing uses that theme for it: the one there is placed.
@@ -454,7 +568,11 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     expect((await c.trustAndOpen(changed)).ok).toBe(true);
     s = c.session!;
     at = s.revision;
-    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toEqual({ ok: false, message: 'Nothing was pasted. This project’s Pricing was changed outside the Foundation theme, so it is no longer the theme’s own Pricing.' });
+    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toEqual({
+      ok: false,
+      message:
+        'Nothing was pasted. This project’s Pricing was changed outside the Foundation theme, so it is no longer the theme’s own Pricing.'
+    });
     expect(s.revision).toBe(at);
     // Copied from there, it pastes in its own project only, and says why at Copy.
     const stuck = await copy(c, 'Pricing');
@@ -462,7 +580,10 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     expect((await c.trustAndOpen(await projectFolder('Target'))).ok).toBe(true);
     s = c.session!;
     at = s.revision;
-    expect(await c.pasteComponent(stuck, atEnd(s), c.openingKey!, at)).toEqual({ ok: false, message: `Nothing was pasted. Pricing can’t go into another project: ${stuck.copy.stays}` });
+    expect(await c.pasteComponent(stuck, atEnd(s), c.openingKey!, at)).toEqual({
+      ok: false,
+      message: `Nothing was pasted. Pricing can’t go into another project: ${stuck.copy.stays}`
+    });
     expect(s.revision).toBe(at);
   });
 
@@ -472,7 +593,12 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     const c = await opened(
       await projectFolder('Source', async (s) => {
         await withPricing(s);
-        ok(await s.apply({ operations: [{ type: 'component.duplicate', definitionId: PRICING, name: 'Our pricing' }] }, { label: 'Duplicate', codeAllowed: true }));
+        ok(
+          await s.apply(
+            { operations: [{ type: 'component.duplicate', definitionId: PRICING, name: 'Our pricing' }] },
+            { label: 'Duplicate', codeAllowed: true }
+          )
+        );
       })
     );
     const mine = named(c.session!, 'Our pricing')[0];
@@ -486,7 +612,11 @@ describe('pasting a theme’s component into another project (#3480)', () => {
     const r = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
     expect(r).toMatchObject({ ok: true, name: 'Our pricing' });
     expect(r.definitionId).not.toBe(PRICING);
-    expect(s.state.components[r.definitionId!]).toMatchObject({ owner: 'project', name: 'Our pricing', provenance: { importedFrom: mine.id } });
+    expect(s.state.components[r.definitionId!]).toMatchObject({
+      owner: 'project',
+      name: 'Our pricing',
+      provenance: { importedFrom: mine.id }
+    });
     // The theme's original isn't what landed, nor installed for it.
     expect(Object.hasOwn(s.state.components, PRICING)).toBe(false);
     expect(steps(s).at(-1)?.label).toBe('Paste Our pricing');
@@ -496,9 +626,22 @@ describe('pasting a theme’s component into another project (#3480)', () => {
 describe('the collections a copied design reads (#3475)', () => {
   it('names each once: a loop’s, a connected list’s, a form question’s, and the one a list of posts is set to', () => {
     const state = createStarterState('blank', 'Source', false);
-    state.collections = { posts: { settings: { name: 'Journal' } }, team: { settings: { name: 'People' } } } as unknown as typeof state.collections;
-    const feed = { id: 'feed', name: 'Post list', properties: { posts: { type: 'list', feed: 'entries', item: {} }, collection: { type: 'string', default: '' } }, tree: { rootIds: [], nodes: {} } };
-    const pinned = { ...feed, id: 'pinned', name: 'Team list', properties: { ...feed.properties, collection: { type: 'string', default: 'team' } } };
+    state.collections = {
+      posts: { settings: { name: 'Journal' } },
+      team: { settings: { name: 'People' } }
+    } as unknown as typeof state.collections;
+    const feed = {
+      id: 'feed',
+      name: 'Post list',
+      properties: { posts: { type: 'list', feed: 'entries', item: {} }, collection: { type: 'string', default: '' } },
+      tree: { rootIds: [], nodes: {} }
+    };
+    const pinned = {
+      ...feed,
+      id: 'pinned',
+      name: 'Team list',
+      properties: { ...feed.properties, collection: { type: 'string', default: 'team' } }
+    };
     const card = {
       id: 'card',
       name: 'Card',
@@ -507,8 +650,20 @@ describe('the collections a copied design reads (#3475)', () => {
         rootIds: ['loop'],
         nodes: {
           loop: { id: 'loop', kind: 'repeat', list: { $query: { collectionId: 'posts' } }, children: [] },
-          list: { id: 'list', kind: 'instance', definitionId: 'other', props: {}, listSources: { people: { query: { collectionId: 'team' }, fields: {} } } },
-          form: { id: 'form', kind: 'instance', definitionId: 'other', props: {}, choiceSources: { q1: { query: { collectionId: 'events' }, labelField: 'title' } } },
+          list: {
+            id: 'list',
+            kind: 'instance',
+            definitionId: 'other',
+            props: {},
+            listSources: { people: { query: { collectionId: 'team' }, fields: {} } }
+          },
+          form: {
+            id: 'form',
+            kind: 'instance',
+            definitionId: 'other',
+            props: {},
+            choiceSources: { q1: { query: { collectionId: 'events' }, labelField: 'title' } }
+          },
           news: { id: 'news', kind: 'instance', definitionId: 'feed', props: { collection: 'news' } },
           any: { id: 'any', kind: 'instance', definitionId: 'feed', props: {} }
         }
@@ -521,7 +676,9 @@ describe('the collections a copied design reads (#3475)', () => {
       { id: 'news', name: 'news', by: 'Card' }
     ]);
     // A list of posts with no collection of its own lists whichever the project has: it needs none.
-    expect(collectionsRead(state, [{ ...card, tree: { rootIds: ['any'], nodes: { any: card.tree.nodes.any } } }, feed] as never, 'card')).toEqual([]);
+    expect(
+      collectionsRead(state, [{ ...card, tree: { rootIds: ['any'], nodes: { any: card.tree.nodes.any } } }, feed] as never, 'card')
+    ).toEqual([]);
     // The default of one it places, where that placement chose its own, is never read; pasted itself, it is.
     const wrapper = { ...card, tree: { rootIds: ['news'], nodes: { news: { ...card.tree.nodes.news, definitionId: 'pinned' } } } };
     expect(collectionsRead(state, [wrapper, pinned] as never, 'card')).toEqual([{ id: 'news', name: 'news', by: 'Card' }]);
@@ -531,7 +688,13 @@ describe('the collections a copied design reads (#3475)', () => {
     expect(collectionsRead(state, [unset, pinned] as never, 'card')).toEqual([{ id: 'team', name: 'People', by: 'Card' }]);
     // Converted to code, its feed's read is in its source, under a key naming what its placement chose.
     const key = (collection: string) => JSON.stringify(JSON.stringify([collection, '', '', '', null, null]));
-    const code = { id: 'code', name: 'Coded list', kind: 'code', properties: {}, source: `{#each so_pages?.entries?.[${key('team')}] ?? [] as p}{/each}{#each so_pages?.entries?.[${key('')}] ?? [] as p}{/each}` };
+    const code = {
+      id: 'code',
+      name: 'Coded list',
+      kind: 'code',
+      properties: {},
+      source: `{#each so_pages?.entries?.[${key('team')}] ?? [] as p}{/each}{#each so_pages?.entries?.[${key('')}] ?? [] as p}{/each}`
+    };
     expect(collectionsRead(state, [code, pinned] as never, 'code')).toEqual([{ id: 'team', name: 'People', by: 'Coded list' }]);
   });
 });

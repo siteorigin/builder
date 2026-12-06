@@ -11,7 +11,17 @@ import type { RpcError } from '@shared/live/messages';
 import { scrubHostPaths } from '@shared/live/snapshot';
 import type { LiveNotesAnswer } from '../live/host';
 import { makeNote, NoteMoves, notePlace, NotesStore, type NotesChange } from '../project/notes';
-import { fitNotePlace, NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type GuestNotes, type LiveNote, type LiveNoteResult, type LiveNotes, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
+import {
+  fitNotePlace,
+  NOTE_DRAFT_SCHEMA,
+  NOTE_ID_RE,
+  type GuestNotes,
+  type LiveNote,
+  type LiveNoteResult,
+  type LiveNotes,
+  type NoteAuthorRole,
+  type NoteDraft
+} from '@shared/live/notes';
 import type { ControllerContext, Coordinators } from './context';
 
 /** Why a read-only project's notes are not changed. */
@@ -36,7 +46,8 @@ export class PinnedNotes {
   private notesIn(key: unknown): { session: ProjectSession; store: NotesStore } | null {
     const s = typeof key === 'string' ? this.peers.lifecycle.openedAs(key) : null;
     if (!s) return null;
-    if (this.notesStore?.session !== s) this.notesStore = { session: s, store: new NotesStore(s.local('notes.json'), (fn) => s.whileOwner(fn)) };
+    if (this.notesStore?.session !== s)
+      this.notesStore = { session: s, store: new NotesStore(s.local('notes.json'), (fn) => s.whileOwner(fn)) };
     return this.notesStore;
   }
 
@@ -76,7 +87,8 @@ export class PinnedNotes {
   }
 
   resolveNote(key: unknown, id: unknown, resolved: unknown): Promise<LiveNoteResult> {
-    if (typeof id !== 'string' || !NOTE_ID_RE.test(id) || typeof resolved !== 'boolean') return Promise.resolve({ ok: false, message: 'That note cannot be found.' });
+    if (typeof id !== 'string' || !NOTE_ID_RE.test(id) || typeof resolved !== 'boolean')
+      return Promise.resolve({ ok: false, message: 'That note cannot be found.' });
     return this.hostNoteChange(key, (_s, store) => store.resolve(id, resolved));
   }
 
@@ -86,7 +98,13 @@ export class PinnedNotes {
   }
 
   /** A note on its page, checked against the project as it is now, then kept. */
-  addNoteTo(s: ProjectSession, store: NotesStore, draft: NoteDraft, author: { name: string; role: NoteAuthorRole }, authorize?: () => string | null): Promise<NotesChange> {
+  addNoteTo(
+    s: ProjectSession,
+    store: NotesStore,
+    draft: NoteDraft,
+    author: { name: string; role: NoteAuthorRole },
+    authorize?: () => string | null
+  ): Promise<NotesChange> {
     const place = notePlace(s.state, draft);
     if (typeof place === 'string') return Promise.resolve({ ok: false, message: place });
     const note = makeNote(draft, place, author);
@@ -95,7 +113,11 @@ export class PinnedNotes {
   }
 
   /** Make a change to the notes of the opening `key`; once it is kept, the editor and the session's guests are told. */
-  private async noteChange(key: string, change: (s: ProjectSession, store: NotesStore, authorize?: () => string | null) => Promise<NotesChange>, authorize?: () => string | null): Promise<NotesChange> {
+  private async noteChange(
+    key: string,
+    change: (s: ProjectSession, store: NotesStore, authorize?: () => string | null) => Promise<NotesChange>,
+    authorize?: () => string | null
+  ): Promise<NotesChange> {
     const held = this.notesIn(key);
     if (!held) return { ok: false, message: 'The project is not open.', unavailable: true };
     if (held.session.readOnly) return { ok: false, message: READ_ONLY_NOTES };
@@ -104,14 +126,21 @@ export class PinnedNotes {
     return result;
   }
 
-  private async hostNoteChange(key: unknown, change: (s: ProjectSession, store: NotesStore) => Promise<NotesChange>): Promise<LiveNoteResult> {
+  private async hostNoteChange(
+    key: unknown,
+    change: (s: ProjectSession, store: NotesStore) => Promise<NotesChange>
+  ): Promise<LiveNoteResult> {
     if (typeof key !== 'string') return { ok: false, message: 'The project is not open.' };
     const result = await this.noteChange(key, change);
     return result.ok ? { ok: true, notes: { notes: [...result.notes], guestNotes: this.context.live.guestNotes } } : result;
   }
 
   /** A guest's change, as the live session checked it; asked again (`check`) as its turn comes and before it is written. */
-  async guestNoteChange(key: string, check: () => RpcError | null, change: (s: ProjectSession, store: NotesStore, authorize: () => string | null) => Promise<NotesChange>): Promise<LiveNotesAnswer> {
+  async guestNoteChange(
+    key: string,
+    check: () => RpcError | null,
+    change: (s: ProjectSession, store: NotesStore, authorize: () => string | null) => Promise<NotesChange>
+  ): Promise<LiveNotesAnswer> {
     let refusal: RpcError | null = null;
     const authorize = () => {
       refusal = check();
@@ -129,7 +158,10 @@ export class PinnedNotes {
           ? { code: 'UNAVAILABLE', message: result.message, recoverable: true }
           : { code: 'INVALID_ARGUMENT', message: result.message, recoverable: false });
     // Whatever a guest is told names nothing of this computer.
-    return { ok: false, error: { ...failed, message: scrubHostPaths(failed.message, dir ? [dir, homedir()] : [homedir()]).slice(0, MAX_MESSAGE_LENGTH) } };
+    return {
+      ok: false,
+      error: { ...failed, message: scrubHostPaths(failed.message, dir ? [dir, homedir()] : [homedir()]).slice(0, MAX_MESSAGE_LENGTH) }
+    };
   }
 
   /** History's pending note moves (#2000), made in order, one drain at a time (NoteMoves). */
@@ -138,7 +170,14 @@ export class PinnedNotes {
   /** Make the note changes History moves over AI steps carry (#2000), for the project open in `session`. */
   notesFollow(session: ProjectSession): Promise<void> {
     const key = this.peers.lifecycle.workspaceKey;
-    return this.noteMoves.drain(session, (move) => (key ? this.noteChange(key, (_s, store) => store.applyChanges(move.changes, move.direction)) : Promise.resolve({ ok: false, message: '', unavailable: true })), () => this.context.session === session && !!key && this.peers.lifecycle.workspaceKey === key && !session.readOnly);
+    return this.noteMoves.drain(
+      session,
+      (move) =>
+        key
+          ? this.noteChange(key, (_s, store) => store.applyChanges(move.changes, move.direction))
+          : Promise.resolve({ ok: false, message: '', unavailable: true }),
+      () => this.context.session === session && !!key && this.peers.lifecycle.workspaceKey === key && !session.readOnly
+    );
   }
 
   /** The open project's notes as an AI request reads them (#2000), newest first; null when they cannot be read. */

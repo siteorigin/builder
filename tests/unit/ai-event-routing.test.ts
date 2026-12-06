@@ -54,7 +54,14 @@ class GatedAdapter implements AgentModelAdapter {
   script: ModelEvent[][] = [];
   late = '';
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 };
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    };
   }
   /** A turn is waiting at its gate, its first text already streamed. */
   get waiting() {
@@ -113,7 +120,13 @@ async function setup() {
     onBusyChange: () => undefined
   });
   orchestrators.push(orch);
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   /** Show a conversation in the chat panel, as the renderer receives it. */
   const show = (c: Conversation) => store.setState({ conversation: structuredClone(c) });
   const streaming = () => until(() => adapter.waiting, 'the request to stream');
@@ -134,7 +147,8 @@ async function setup() {
 
 const said = (messages: ChatMessage[] | undefined) => (messages ?? []).map((m) => `${m.role}: ${m.text}`);
 /** The conversation each kind of event named, for the events of one request. */
-const tags = (events: AiEvent[], runId: string) => [...new Set(events.filter((e) => e.runId === runId).map((e) => `${e.kind} ${e.conversationId}`))].sort();
+const tags = (events: AiEvent[], runId: string) =>
+  [...new Set(events.filter((e) => e.runId === runId).map((e) => `${e.kind} ${e.conversationId}`))].sort();
 
 describe('AI events reach only their own conversation', () => {
   it('a request running in another conversation never shows in the new one on screen', async () => {
@@ -149,7 +163,12 @@ describe('AI events reach only their own conversation', () => {
     await finish();
     expect(tags(events, one.runId!)).toEqual([`message ${first.id}`, `status ${first.id}`, `text ${first.id}`]);
     // Its status said which request ran, and in which thread, from the start: before the model streamed anything.
-    expect(events.filter((e) => e.runId === one.runId).map((e) => e.kind).slice(0, 3)).toEqual(['message', 'message', 'status']);
+    expect(
+      events
+        .filter((e) => e.runId === one.runId)
+        .map((e) => e.kind)
+        .slice(0, 3)
+    ).toEqual(['message', 'message', 'status']);
     expect(events.find((e) => e.runId === one.runId && e.kind === 'status')?.status).toBe('preparing');
 
     // New conversation: the panel shows the empty thread, while the assistant is bound to the earlier one (as when
@@ -169,7 +188,12 @@ describe('AI events reach only their own conversation', () => {
     // The request still finished, so the composer is free again.
     expect(store.getState().activeRunId).toBeNull();
     // And it went to the earlier thread, which shows it when opened.
-    expect(said((await orch.openConversation(first.id)).messages)).toEqual(['user: First request', 'assistant: Working on it.', 'user: Second request', 'assistant: Working on it.']);
+    expect(said((await orch.openConversation(first.id)).messages)).toEqual([
+      'user: First request',
+      'assistant: Working on it.',
+      'user: Second request',
+      'assistant: Working on it.'
+    ]);
   });
 
   it('a request still ending when its project closed shows nothing in the project opened next, even the same thread', async () => {
@@ -206,7 +230,12 @@ describe('AI events reach only their own conversation', () => {
     await finished();
     expect(tags(events.slice(mark), two.runId!)).toEqual(['message ', 'status ', 'text ']);
     // Detached, its text goes whole again: nothing names the copy it would follow.
-    expect(events.slice(mark).filter((e) => e.kind === 'text').map((e) => [e.text, e.at])).toEqual([['Working on it. Still working.', undefined]]);
+    expect(
+      events
+        .slice(mark)
+        .filter((e) => e.kind === 'text')
+        .map((e) => [e.text, e.at])
+    ).toEqual([['Working on it. Still working.', undefined]]);
     expect(store.getState().conversation).toBe(before);
     expect(store.getState()).toMatchObject({ activeRunId: null, runConversationId: null });
     // Its end is no outcome of this opening's.
@@ -217,7 +246,24 @@ describe('AI events reach only their own conversation', () => {
     const { session, orch, adapter, events, ctx, show, finished } = await setup();
     const homeId = session.state.site.homePageId;
     adapter.script = [
-      [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 't1', name: 'apply_operations', arguments: JSON.stringify({ expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: homeId, seoTitle: 'Welcome home' }] }) }] }],
+      [
+        {
+          type: 'done',
+          stopReason: 'tool_use',
+          text: '',
+          toolCalls: [
+            {
+              id: 't1',
+              name: 'apply_operations',
+              arguments: JSON.stringify({
+                expectedRevision: 0,
+                scope: { kind: 'site', targetIds: [] },
+                operations: [{ type: 'page.update', pageId: homeId, seoTitle: 'Welcome home' }]
+              })
+            }
+          ]
+        }
+      ],
       [{ type: 'done', stopReason: 'end', text: 'Renamed it.', toolCalls: [] }]
     ];
     const open = (await orch.loadConversations()).active;
@@ -252,11 +298,21 @@ describe('AI events reach only their own conversation', () => {
   });
 
   it('ignores message and text events tagged with another conversation, or with none', () => {
-    const shown: Conversation = { id: 'c_shown', title: 'Shown', createdAt: '2026-11-24T00:00:00.000Z', messages: [{ id: 'm_mine', role: 'assistant', text: 'Mine', time: '2026-11-24T00:00:00.000Z', runId: 'r_mine' }] };
+    const shown: Conversation = {
+      id: 'c_shown',
+      title: 'Shown',
+      createdAt: '2026-11-24T00:00:00.000Z',
+      messages: [{ id: 'm_mine', role: 'assistant', text: 'Mine', time: '2026-11-24T00:00:00.000Z', runId: 'r_mine' }]
+    };
     store.setState({ conversation: shown, runStatus: null, activeRunId: null });
     const foreign: ChatMessage = { id: 'm_other', role: 'assistant', text: 'Elsewhere', time: '2026-11-24T00:00:01.000Z', runId: 'r_mine' };
     store.applyAiEvent({ runId: 'r_mine', conversationId: 'c_other', kind: 'message', message: foreign });
-    store.applyAiEvent({ runId: 'r_mine', conversationId: 'c_other', kind: 'message', message: { ...shown.messages[0], text: 'Overwritten' } });
+    store.applyAiEvent({
+      runId: 'r_mine',
+      conversationId: 'c_other',
+      kind: 'message',
+      message: { ...shown.messages[0], text: 'Overwritten' }
+    });
     store.applyAiEvent({ runId: 'r_mine', conversationId: 'c_other', kind: 'text', text: 'Streamed elsewhere' });
     // A project closed mid-run tags its last events with no conversation at all.
     store.applyAiEvent({ runId: 'r_mine', conversationId: '', kind: 'message', message: foreign });
@@ -278,10 +334,14 @@ describe('AI events reach only their own conversation', () => {
     store.applyAiEvent({ runId: 'r_mine', conversationId: 'c_shown', kind: 'status', status: 'running', mode: 'edit' });
     expect(store.getState()).toMatchObject({ activeRunId: 'r_mine', runConversationId: 'c_shown' });
     store.setState({ runStatus: null, activeRunId: null, runConversationId: null });
-  });});
+  });
+});
 
 describe('a streamed reply is sent as the pieces it gains (#974)', () => {
-  const texts = (events: AiEvent[], runId: string) => events.filter((e) => e.runId === runId && e.kind === 'text').map((e) => (e.at === undefined ? { text: e.text } : { text: e.text, at: e.at }));
+  const texts = (events: AiEvent[], runId: string) =>
+    events
+      .filter((e) => e.runId === runId && e.kind === 'text')
+      .map((e) => (e.at === undefined ? { text: e.text } : { text: e.text, at: e.at }));
 
   it('sends each piece once after the text before it, and the whole text again after it was cleared', async () => {
     const { orch, adapter, events, ctx, show, finished } = await setup();
@@ -295,7 +355,13 @@ describe('a streamed reply is sent as the pieces it gains (#974)', () => {
     const r = await orch.send('Where do I change the hours?', { ...ctx, mode: 'ask' });
     expect(r.ok).toBe(true);
     await finished();
-    expect(texts(events, r.runId!)).toEqual([{ text: 'Open Site styles ' }, { text: '→ Colors', at: 17 }, { text: 'Use the ' }, { text: 'Inspector', at: 8 }, { text: '.', at: 17 }]);
+    expect(texts(events, r.runId!)).toEqual([
+      { text: 'Open Site styles ' },
+      { text: '→ Colors', at: 17 },
+      { text: 'Use the ' },
+      { text: 'Inspector', at: 8 },
+      { text: '.', at: 17 }
+    ]);
     // What was sent grows with the answer: every character once.
     const sent = texts(events, r.runId!).reduce((n, e) => n + (e.text ?? '').length, 0);
     expect(sent).toBe('Open Site styles → Colors'.length + 'Use the Inspector.'.length);
@@ -308,7 +374,12 @@ describe('a streamed reply is sent as the pieces it gains (#974)', () => {
     const base = { runId: 'r_live', conversationId: 'c_live' };
     const time = '2026-11-24T00:00:00.000Z';
     const reply: ChatMessage = { id: 'm_reply', role: 'assistant', text: '', time, runId: 'r_live' };
-    const shown: Conversation = { id: 'c_live', title: 'Live', createdAt: time, messages: [{ id: 'm_q', role: 'user', text: 'Hi', time }, reply] };
+    const shown: Conversation = {
+      id: 'c_live',
+      title: 'Live',
+      createdAt: time,
+      messages: [{ id: 'm_q', role: 'user', text: 'Hi', time }, reply]
+    };
     store.setState({ conversation: structuredClone(shown), snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
     const before = store.getState().conversation!.messages[0];
     store.applyAiEvent({ ...base, kind: 'text', text: 'Hel' });
@@ -319,14 +390,20 @@ describe('a streamed reply is sent as the pieces it gains (#974)', () => {
 
     // Main's answers, each held until the test lets it go.
     const answers: Array<(c: Conversation) => void> = [];
-    const readConversation = vi.fn((_id: string, _key: string) => new Promise<ConversationState>((resolve) => answers.push((conversation) => resolve({ conversation, run: null }))));
+    const readConversation = vi.fn(
+      (_id: string, _key: string) =>
+        new Promise<ConversationState>((resolve) => answers.push((conversation) => resolve({ conversation, run: null })))
+    );
     const openConversation = vi.fn();
     const w = (globalThis as unknown as { window: { builder: Record<string, unknown> } }).window;
     // Read by this opening and this conversation's ID, never as whichever thread main has open.
     w.builder.ai = { readConversation, openConversation };
     const asked = (n: number) => until(() => readConversation.mock.calls.length === n, `read ${n} of the conversation`);
     const settle = () => new Promise((r) => setTimeout(r, 10));
-    const withText = (text: string, more: Partial<ChatMessage> = {}): Conversation => ({ ...shown, messages: [shown.messages[0], { ...reply, text, ...more }] });
+    const withText = (text: string, more: Partial<ChatMessage> = {}): Conversation => ({
+      ...shown,
+      messages: [shown.messages[0], { ...reply, text, ...more }]
+    });
     try {
       // A piece after text this window never got (it was reloaded meanwhile) is not placed: main's copy is read instead,
       // without opening anything there, and once at a time.
@@ -352,7 +429,11 @@ describe('a streamed reply is sent as the pieces it gains (#974)', () => {
       // An answer that arrives after the turn's final message is older than it: the final message stays.
       store.applyAiEvent({ ...base, kind: 'text', text: 'xx', at: 5 });
       await asked(3);
-      const final = { ...reply, text: 'Hello, world.', result: { status: 'no-changes' as const, summary: 'Hello, world.', changes: [], validation: [], canUndo: false } };
+      const final = {
+        ...reply,
+        text: 'Hello, world.',
+        result: { status: 'no-changes' as const, summary: 'Hello, world.', changes: [], validation: [], canUndo: false }
+      };
       store.applyAiEvent({ ...base, kind: 'message', message: final });
       answers[2](withText('Hello, wo'));
       await settle();
@@ -391,16 +472,31 @@ describe('a streamed reply is sent as the pieces it gains (#974)', () => {
 
 describe('a background run reaches only its own thread (#1124)', () => {
   const time = '2026-11-27T00:00:00.000Z';
-  const mine: Conversation = { id: 'c_shown', title: 'Shown', createdAt: time, messages: [{ id: 'm_old', role: 'assistant', text: 'Earlier reply', time, runId: 'r_old' }] };
+  const mine: Conversation = {
+    id: 'c_shown',
+    title: 'Shown',
+    createdAt: time,
+    messages: [{ id: 'm_old', role: 'assistant', text: 'Earlier reply', time, runId: 'r_old' }]
+  };
   const bg = { runId: 'r_bg', conversationId: 'c_bg' };
   const request: ChatMessage = { id: 'm_bg_q', role: 'user', text: 'Elsewhere', time };
   const turn: ChatMessage = { id: 'm_bg_a', role: 'assistant', text: '', time, runId: 'r_bg' };
-  const final: ChatMessage = { ...turn, text: 'Done there.', result: { status: 'no-changes', summary: 'Done there.', changes: [], validation: [], canUndo: false } };
+  const final: ChatMessage = {
+    ...turn,
+    text: 'Done there.',
+    result: { status: 'no-changes', summary: 'Done there.', changes: [], validation: [], canUndo: false }
+  };
   const run = () => store.shownRun(store.getState());
   const ended = (runId: string) => ({ runId, conversationId: 'c_bg', kind: 'status', status: 'completed', mode: 'edit' }) as AiEvent;
 
   it('keeps status, pieces, its question and its end off the conversation on screen, and the run state its own', async () => {
-    store.setState({ conversation: structuredClone(mine), runStatus: null, activeRunId: null, runConversationId: null, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    store.setState({
+      conversation: structuredClone(mine),
+      runStatus: null,
+      activeRunId: null,
+      runConversationId: null,
+      snapshot: { workspaceKey: 'w1' }
+    } as Partial<ChatState>);
     const shown = store.getState().conversation;
     const conversations = vi.fn(() => Promise.resolve({ active: { ...mine, id: 'c_bg' }, list: [] }));
     const w = (globalThis as unknown as { window: { builder: Record<string, unknown> } }).window;
@@ -450,7 +546,12 @@ describe('a background run reaches only its own thread (#1124)', () => {
   it('shows the run in its own thread only, whichever thread is on screen as it goes', () => {
     const next = { runId: 'r_next', conversationId: 'c_bg' };
     const other: Conversation = { id: 'c_bg', title: 'Other', createdAt: time, messages: [request, { ...turn, runId: 'r_next' }] };
-    store.setState({ conversation: structuredClone(other), runStatus: null, activeRunId: null, runConversationId: null } as Partial<ChatState>);
+    store.setState({
+      conversation: structuredClone(other),
+      runStatus: null,
+      activeRunId: null,
+      runConversationId: null
+    } as Partial<ChatState>);
     store.applyAiEvent({ ...next, kind: 'status', status: 'running', mode: 'ask' });
     expect(run()).toEqual({ runId: 'r_next', status: 'running', mode: 'ask' });
     store.applyAiEvent({ ...next, kind: 'text', text: 'Read' });
@@ -491,7 +592,13 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     const r = await env.orch.send('Write an About page', env.ctx, id);
     await env.streaming();
     // The window reloads: nothing on screen, no status, and the turn has no file yet.
-    store.setState({ conversation: null, runStatus: null, activeRunId: null, runMode: null, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    store.setState({
+      conversation: null,
+      runStatus: null,
+      activeRunId: null,
+      runMode: null,
+      snapshot: { workspaceKey: 'w1' }
+    } as Partial<ChatState>);
     expect(existsSync(join(env.session.dir, '.siteorigin', 'sessions', 'chat', `${id}.json`))).toBe(false);
     const asked: Array<[string, string]> = [];
     w().builder.ai = {
@@ -510,7 +617,10 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     env.adapter.late = ' Done.';
     env.adapter.release();
     await env.finished();
-    expect(store.getState().conversation?.messages.at(-1)).toMatchObject({ text: 'Working on it. Done.', result: { status: 'no-changes' } });
+    expect(store.getState().conversation?.messages.at(-1)).toMatchObject({
+      text: 'Working on it. Done.',
+      result: { status: 'no-changes' }
+    });
     expect(store.getState().runStatus).toBeNull();
   });
 
@@ -518,9 +628,19 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     const time = '2026-11-24T00:00:00.000Z';
     const user: ChatMessage = { id: 'm_q', role: 'user', text: 'Hi', time };
     const streaming: ChatMessage = { id: 'm_reply', role: 'assistant', text: 'Hel', time, runId: 'r_live' };
-    const final: ChatMessage = { ...streaming, text: 'Hello.', result: { status: 'no-changes', summary: 'Hello.', changes: [], validation: [], canUndo: false } };
+    const final: ChatMessage = {
+      ...streaming,
+      text: 'Hello.',
+      result: { status: 'no-changes', summary: 'Hello.', changes: [], validation: [], canUndo: false }
+    };
     const conv = (messages: ChatMessage[]): Conversation => ({ id: 'c_live', title: 'Live', createdAt: time, messages });
-    store.setState({ conversation: null, runStatus: null, activeRunId: null, runMode: null, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    store.setState({
+      conversation: null,
+      runStatus: null,
+      activeRunId: null,
+      runMode: null,
+      snapshot: { workspaceKey: 'w1' }
+    } as Partial<ChatState>);
     const answers: Array<(s: ConversationState) => void> = [];
     const readConversation = vi.fn(() => new Promise<ConversationState>((resolve) => answers.push(resolve)));
     w().builder.ai = { readConversation };
@@ -529,7 +649,10 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     // Main read the turn mid-reply; before its answer arrives, the run ends and its final turn is sent, with nothing shown.
     store.applyAiEvent({ runId: 'r_live', conversationId: 'c_live', kind: 'status', status: 'no-changes', mode: 'edit' });
     store.applyAiEvent({ runId: 'r_live', conversationId: 'c_live', kind: 'message', message: final });
-    answers[0]({ conversation: conv([user, streaming]), run: { runId: 'r_live', status: 'running', mode: 'edit', conversationId: 'c_live' } });
+    answers[0]({
+      conversation: conv([user, streaming]),
+      run: { runId: 'r_live', status: 'running', mode: 'edit', conversationId: 'c_live' }
+    });
     await showing;
     expect(store.getState()).toMatchObject({ runStatus: null, activeRunId: null });
     // The final turn it missed is read again, as main has it now.
@@ -546,31 +669,75 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     const user: ChatMessage = { id: 'm_q', role: 'user', text: 'Hi', time };
     const reply = (text: string): ChatMessage => ({ id: 'm_reply', role: 'assistant', text, time, runId: 'r_stream' });
     const conv = (messages: ChatMessage[]): Conversation => ({ id: 'c_live', title: 'Live', createdAt: time, messages });
-    store.setState({ conversation: null, runStatus: null, activeRunId: null, runMode: null, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    store.setState({
+      conversation: null,
+      runStatus: null,
+      activeRunId: null,
+      runMode: null,
+      snapshot: { workspaceKey: 'w1' }
+    } as Partial<ChatState>);
     const answers: Array<(s: ConversationState) => void> = [];
     w().builder.ai = { readConversation: vi.fn(() => new Promise<ConversationState>((resolve) => answers.push(resolve))) };
     const showing = store.showConversation(conv([]), 'w1', () => true);
     await until(() => answers.length === 1, 'the read');
     // Text arrives while it is read, with nothing to land in; main's answer already has it.
     store.applyAiEvent({ runId: 'r_stream', conversationId: 'c_live', kind: 'text', text: 'Hel' });
-    answers[0]({ conversation: conv([user, reply('Hel')]), run: { runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' } });
+    answers[0]({
+      conversation: conv([user, reply('Hel')]),
+      run: { runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }
+    });
     await showing;
     expect(store.getState()).toMatchObject({ runStatus: 'running', activeRunId: 'r_stream' });
     await until(() => answers.length === 2, 'the read again');
     // The next piece follows what is shown; the read again, taken before it, is older and leaves it.
     store.applyAiEvent({ runId: 'r_stream', conversationId: 'c_live', kind: 'text', text: 'lo', at: 3 });
-    answers[1]({ conversation: conv([user, reply('Hel')]), run: { runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' } });
+    answers[1]({
+      conversation: conv([user, reply('Hel')]),
+      run: { runId: 'r_stream', status: 'running', mode: 'edit', conversationId: 'c_live' }
+    });
     await new Promise((r) => setTimeout(r, 10));
     expect(said(store.getState().conversation?.messages)).toEqual(['user: Hi', 'assistant: Hello']);
   });
 
   it('shows a question waiting for an answer as waiting, and nothing from another opening or a read that failed', async () => {
     const time = '2026-11-24T00:00:00.000Z';
-    const asking: Conversation = { id: 'c_live', title: 'Live', createdAt: time, messages: [{ id: 'm_reply', role: 'assistant', text: '', time, runId: 'r_ask', questions: [{ id: 'q_1', text: 'Which page?', choices: ['Home', 'About'] }] }] };
-    store.setState({ conversation: null, runStatus: null, activeRunId: null, runMode: null, runConversationId: null, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
-    w().builder.ai = { readConversation: async () => ({ conversation: asking, run: { runId: 'r_ask', status: 'awaiting-input', mode: 'ask', conversationId: 'c_live' } }) };
+    const asking: Conversation = {
+      id: 'c_live',
+      title: 'Live',
+      createdAt: time,
+      messages: [
+        {
+          id: 'm_reply',
+          role: 'assistant',
+          text: '',
+          time,
+          runId: 'r_ask',
+          questions: [{ id: 'q_1', text: 'Which page?', choices: ['Home', 'About'] }]
+        }
+      ]
+    };
+    store.setState({
+      conversation: null,
+      runStatus: null,
+      activeRunId: null,
+      runMode: null,
+      runConversationId: null,
+      snapshot: { workspaceKey: 'w1' }
+    } as Partial<ChatState>);
+    w().builder.ai = {
+      readConversation: async () => ({
+        conversation: asking,
+        run: { runId: 'r_ask', status: 'awaiting-input', mode: 'ask', conversationId: 'c_live' }
+      })
+    };
     await store.showConversation({ ...asking, messages: [] }, 'w1', () => true);
-    expect(store.getState()).toMatchObject({ conversation: asking, runStatus: 'awaiting-input', activeRunId: 'r_ask', runMode: 'ask', runConversationId: 'c_live' });
+    expect(store.getState()).toMatchObject({
+      conversation: asking,
+      runStatus: 'awaiting-input',
+      activeRunId: 'r_ask',
+      runMode: 'ask',
+      runConversationId: 'c_live'
+    });
     // Restored in its own thread, so the run shows there with its answer box (#1124).
     expect(store.shownRun(store.getState())).toEqual({ runId: 'r_ask', status: 'awaiting-input', mode: 'ask' });
     // The canvas's notice leaves only while the AI column shows, on that thread (#1328, #2895): whatever the dock shows.
@@ -584,7 +751,11 @@ describe('a reloaded window shows the conversation by its ID, with the request r
     expect(view({ aiOpen: true, conversation: { ...asking, messages: [] } as Conversation })).toBe(false);
     // The composer answers it again.
     const s = store.getState();
-    expect(waitingQuestion(s.conversation, s.activeRunId, s.runStatus)).toMatchObject({ runId: 'r_ask', messageId: 'm_reply', question: { id: 'q_1' } });
+    expect(waitingQuestion(s.conversation, s.activeRunId, s.runStatus)).toMatchObject({
+      runId: 'r_ask',
+      messageId: 'm_reply',
+      question: { id: 'q_1' }
+    });
 
     // A restore overtaken by a newer one, or by another opening, shows nothing.
     store.setState({ conversation: null, runStatus: null, activeRunId: null, runMode: null });
@@ -654,9 +825,22 @@ describe('conversations switch while a request goes on in its own (#1125)', () =
     await env.streaming();
     const other = await env.orch.newConversation();
     // Reloaded on the new thread: nothing on screen, no status (none is sent until it changes).
-    store.setState({ conversation: null, runStatus: null, activeRunId: null, runMode: null, runConversationId: null, snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    store.setState({
+      conversation: null,
+      runStatus: null,
+      activeRunId: null,
+      runMode: null,
+      runConversationId: null,
+      snapshot: { workspaceKey: 'w1' }
+    } as Partial<ChatState>);
     await store.showConversation(structuredClone(other), 'w1', () => true);
-    expect(store.getState()).toMatchObject({ conversation: { id: other.id }, runStatus: 'running', activeRunId: r.runId, runMode: 'edit', runConversationId: id });
+    expect(store.getState()).toMatchObject({
+      conversation: { id: other.id },
+      runStatus: 'running',
+      activeRunId: r.runId,
+      runMode: 'edit',
+      runConversationId: id
+    });
     expect(store.shownRun(store.getState())).toBeNull();
     // Its way back opens its thread in main and shows it with its run.
     expect(await store.openRunThread()).toBe(true);
@@ -670,7 +854,14 @@ describe('conversations switch while a request goes on in its own (#1125)', () =
   it('a read for the thread on screen that a switch overtook never replaces what the switch showed', async () => {
     const time = '2026-11-27T00:00:00.000Z';
     const user: ChatMessage = { id: 'm_cq', role: 'user', text: 'Hi', time };
-    const reply = (text: string, more: Partial<ChatMessage> = {}): ChatMessage => ({ id: 'm_cr', role: 'assistant', text, time, runId: 'r_cu', ...more });
+    const reply = (text: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
+      id: 'm_cr',
+      role: 'assistant',
+      text,
+      time,
+      runId: 'r_cu',
+      ...more
+    });
     const a = (m: ChatMessage): Conversation => ({ id: 'c_a', title: 'A', createdAt: time, messages: [user, m] });
     const b: Conversation = { id: 'c_b', title: 'B', createdAt: time, messages: [] };
     const answers: Array<(s: ConversationState) => void> = [];
@@ -696,7 +887,14 @@ describe('conversations switch while a request goes on in its own (#1125)', () =
     let answerB!: (c: Conversation) => void;
     const openConversation = vi.fn((id: string) => (id === 'c_b' ? new Promise<Conversation>((r) => (answerB = r)) : Promise.resolve(a)));
     w().builder.ai = { openConversation };
-    store.setState({ conversation: a, runStatus: 'awaiting-input', activeRunId: 'r_way', runMode: 'edit', runConversationId: 'c_a', snapshot: { workspaceKey: 'w1' } } as Partial<ChatState>);
+    store.setState({
+      conversation: a,
+      runStatus: 'awaiting-input',
+      activeRunId: 'r_way',
+      runMode: 'edit',
+      runConversationId: 'c_a',
+      snapshot: { workspaceKey: 'w1' }
+    } as Partial<ChatState>);
     // B is still loading when Answer asks for the run's thread, which is the one on screen.
     const toB = store.openThread(openConversation('c_b'), 'w1');
     expect(await store.openRunThread()).toBe(true);
@@ -736,11 +934,23 @@ describe('a page the author asked Chat to go to (#1357)', () => {
   const state = createStarterState('business', 'Pages', false);
   const about = Object.values(state.pages).find((p) => p.title === 'About')!;
   const opened: string[] = [];
-  const event = (over: Partial<AiEvent> = {}): AiEvent => ({ runId: 'r1', conversationId: 'c1', kind: 'open-page', pageId: about.id, ...over });
+  const event = (over: Partial<AiEvent> = {}): AiEvent => ({
+    runId: 'r1',
+    conversationId: 'c1',
+    kind: 'open-page',
+    pageId: about.id,
+    ...over
+  });
   const prime = (over: Record<string, unknown> = {}) => {
     opened.length = 0;
     store.setPageOpener((id) => opened.push(id));
-    store.setState({ conversation: conv('c1'), activeRunId: 'r1', runStatus: 'running', snapshot: { state }, ...over } as Partial<ChatState>);
+    store.setState({
+      conversation: conv('c1'),
+      activeRunId: 'r1',
+      runStatus: 'running',
+      snapshot: { state },
+      ...over
+    } as Partial<ChatState>);
   };
   afterEach(() => store.setState({ snapshot: null } as Partial<ChatState>));
 
@@ -768,22 +978,39 @@ describe('a page the author asked Chat to go to (#1357)', () => {
     store.applyAiEvent(event());
     expect(opened).toEqual([]);
   });
-
 });
 
 describe('an entry, a section or an editor view the author asked Chat to open (#1406)', () => {
   const conv = (id: string): Conversation => ({ id, title: '', messages: [], createdAt: '', updatedAt: '' }) as unknown as Conversation;
   const state = createStarterState('business', 'Views', false);
-  state.collections = { journal: { settings: { id: 'journal', name: 'Journal' }, entries: { en_one: { id: 'en_one', title: 'One', slug: 'one' } } } } as never;
+  state.collections = {
+    journal: { settings: { id: 'journal', name: 'Journal' }, entries: { en_one: { id: 'en_one', title: 'One', slug: 'one' } } }
+  } as never;
   const home = state.pages[state.site.homePageId];
-  const section: EditorOpening = { kind: 'section', pageId: home.id, ref: { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: home.rootIds[0] } };
+  const section: EditorOpening = {
+    kind: 'section',
+    pageId: home.id,
+    ref: { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: home.rootIds[0] }
+  };
   const entry: EditorOpening = { kind: 'entry', collectionId: 'journal', entryId: 'en_one' };
   const opened: Array<{ opening: EditorOpening; still: () => boolean }> = [];
-  const event = (opening: EditorOpening, over: Partial<AiEvent> = {}): AiEvent => ({ runId: 'r1', conversationId: 'c1', kind: 'open-editor', opening, ...over });
+  const event = (opening: EditorOpening, over: Partial<AiEvent> = {}): AiEvent => ({
+    runId: 'r1',
+    conversationId: 'c1',
+    kind: 'open-editor',
+    opening,
+    ...over
+  });
   const prime = (over: Record<string, unknown> = {}) => {
     opened.length = 0;
     store.setEditorOpener((opening, still) => opened.push({ opening, still }));
-    store.setState({ conversation: conv('c1'), activeRunId: 'r1', runStatus: 'running', snapshot: { state, workspaceKey: 'w1' }, ...over } as Partial<ChatState>);
+    store.setState({
+      conversation: conv('c1'),
+      activeRunId: 'r1',
+      runStatus: 'running',
+      snapshot: { state, workspaceKey: 'w1' },
+      ...over
+    } as Partial<ChatState>);
   };
   afterEach(() => store.setState({ snapshot: null } as Partial<ChatState>));
 
@@ -807,10 +1034,14 @@ describe('an entry, a section or an editor view the author asked Chat to open (#
     const hidden = structuredClone(state);
     hidden.pages[home.id].showFooter = false;
     store.setState({ snapshot: { state: hidden, workspaceKey: 'w1' } } as Partial<ChatState>);
-    store.applyAiEvent(event({ kind: 'section', pageId: home.id, ref: { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: footer } }));
+    store.applyAiEvent(
+      event({ kind: 'section', pageId: home.id, ref: { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: footer } })
+    );
     expect(opened).toEqual([]);
     store.setState({ snapshot: { state, workspaceKey: 'w1' } } as Partial<ChatState>);
-    store.applyAiEvent(event({ kind: 'section', pageId: home.id, ref: { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: footer } }));
+    store.applyAiEvent(
+      event({ kind: 'section', pageId: home.id, ref: { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: footer } })
+    );
     expect(opened).toHaveLength(1);
   });
 

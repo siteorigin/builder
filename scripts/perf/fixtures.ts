@@ -73,8 +73,10 @@ export function seeded<T>(seed: string, fn: () => T): T {
 /** SHA-256 over the starter template's files, by path: what a fixture's website tools are installed from. */
 export function templateHash(dir = TEMPLATE): string {
   const hash = createHash('sha256');
-  const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
-  for (const file of walk(dir).sort()) hash.update(relative(dir, file).split('\\').join('/')).update('\0').update(readFileSync(file)).update('\0');
+  const walk = (d: string): string[] =>
+    readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  for (const file of walk(dir).sort())
+    hash.update(relative(dir, file).split('\\').join('/')).update('\0').update(readFileSync(file)).update('\0');
   return hash.digest('hex').slice(0, 12);
 }
 
@@ -103,7 +105,12 @@ export function fixturePng(i: number, width = 96, height = 72): Buffer {
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr.set([8, 2, 0, 0, 0], 8);
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(rows), { level: 0 })), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.concat(rows), { level: 0 })),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
 }
 
 const pad = (n: number, width = 3) => String(n).padStart(width, '0');
@@ -125,16 +132,39 @@ export function fixtureState(spec: FixtureSpec): { state: ProjectState; files: M
       const bytes = fixturePng(i);
       const file = `static/assets/fixture-${pad(i)}.png`;
       files.set(file, bytes);
-      assets.push({ id: `img-${pad(i)}`, name: `Fixture image ${pad(i)}`, file, mime: 'image/png', bytes: bytes.length, width: 96, height: 72, hash: createHash('sha256').update(bytes).digest('hex'), kind: 'image', createdAt: CREATED_AT });
+      assets.push({
+        id: `img-${pad(i)}`,
+        name: `Fixture image ${pad(i)}`,
+        file,
+        mime: 'image/png',
+        bytes: bytes.length,
+        width: 96,
+        height: 72,
+        hash: createHash('sha256').update(bytes).digest('hex'),
+        kind: 'image',
+        createdAt: CREATED_AT
+      });
     }
-    if (assets.length) state = run(state, assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation)).state;
+    if (assets.length)
+      state = run(
+        state,
+        assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation)
+      ).state;
 
     // Pages, after the starter's own, each with a starter's sections.
     const pages: string[] = [];
     for (let i = 1; i <= spec.pages; i++) {
       const pageId = `pg_fx${pad(i)}`;
       pages.push(pageId);
-      state = run(state, [{ type: 'page.create', pageId, title: `Fixture page ${pad(i)}`, route: `/fixture-${pad(i)}/`, starter: PAGE_STARTERS[i % PAGE_STARTERS.length] } as EditOperation]).state;
+      state = run(state, [
+        {
+          type: 'page.create',
+          pageId,
+          title: `Fixture page ${pad(i)}`,
+          route: `/fixture-${pad(i)}/`,
+          starter: PAGE_STARTERS[i % PAGE_STARTERS.length]
+        } as EditOperation
+      ]).state;
     }
 
     // Project components, each showing one library image, placed one to a page.
@@ -148,14 +178,20 @@ export function fixtureState(spec: FixtureSpec): { state: ProjectState; files: M
             { kind: 'element', id: 'root', tag: 'article', children: ['title', 'body', 'pic'] },
             { kind: 'text', id: 'title', tag: 'h3', text: `Card ${pad(i, 2)}` },
             { kind: 'text', id: 'body', tag: 'p', text: `A project component the benchmark places on fixture page ${pad(i)}.` },
-            { kind: 'image', id: 'pic', image: { assetId: assets.length ? assets[(i - 1) % assets.length].id : null, alt: `Fixture image ${pad(i)}` } }
+            {
+              kind: 'image',
+              id: 'pic',
+              image: { assetId: assets.length ? assets[(i - 1) % assets.length].id : null, alt: `Fixture image ${pad(i)}` }
+            }
           ]
         } as EditOperation
       ]);
       const definitionId = made.results[0].definitionId as string;
       const owner: OwnerRef = { kind: 'page', id: pages[(i - 1) % Math.max(1, pages.length)] ?? state.site.homePageId };
       const section = run(made.state, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' } as EditOperation]);
-      state = run(section.state, [{ type: 'node.insert', owner, parentId: section.results[0].nodeId as string, slot: 'content', definitionId } as EditOperation]).state;
+      state = run(section.state, [
+        { type: 'node.insert', owner, parentId: section.results[0].nodeId as string, slot: 'content', definitionId } as EditOperation
+      ]).state;
     }
 
     // Posts: the ready-made blog, every entry published with a short body.

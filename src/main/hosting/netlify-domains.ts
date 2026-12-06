@@ -62,7 +62,11 @@ export function domainSite(v: unknown): NetlifyDomainSite | null {
   if (aliases !== null && !(Array.isArray(aliases) && aliases.every((a) => typeof a === 'string'))) return null;
   // As Netlify names the site's own address (a team may have its own form of it), else the one its name makes.
   const own = hostName(given);
-  return { address: own?.endsWith('.netlify.app') ? own : `${name}.netlify.app`, primary: primary || null, aliases: ((aliases as string[] | null) ?? []).filter(Boolean) };
+  return {
+    address: own?.endsWith('.netlify.app') ? own : `${name}.netlify.app`,
+    primary: primary || null,
+    aliases: ((aliases as string[] | null) ?? []).filter(Boolean)
+  };
 }
 
 /** The author's domains on the site, the primary one first: never a netlify.app address. */
@@ -102,7 +106,12 @@ export function certificateFor(certificate: unknown, name: string, now: number):
  * again when the name does not answer over HTTPS with one issued (`none`). `unconfirmed`: issued, and the name gave no
  * answer in time, which says neither.
  */
-export function attachedDomain(name: string, apex: string, address: string, certificate: 'issued' | 'pending' | 'none' | 'unconfirmed'): HostingDomain {
+export function attachedDomain(
+  name: string,
+  apex: string,
+  address: string,
+  certificate: 'issued' | 'pending' | 'none' | 'unconfirmed'
+): HostingDomain {
   if (certificate === 'unconfirmed') return { name, status: 'verifying', records: [], needsManagedDns: false };
   if (certificate === 'none') return { name, status: 'waiting-dns', records: [routingRecord(name, apex, address)], needsManagedDns: false };
   return { name, status: certificate === 'issued' ? 'live' : 'issuing-certificate', records: [], needsManagedDns: false };
@@ -126,6 +135,9 @@ export function domainRefusal(body: unknown, name: string): 'verification' | 'in
   // Another's claim is read first: no TXT record of this site's releases it, whatever else the refusal says.
   if (/owned by (another|the other)/.test(said)) return 'in-use';
   if (/netlify-challenge|txt_record|\btxt\b|verif/.test(said)) return 'verification';
-  if (/must be unique|already (been )?(taken|in use|used|using|registered)|another (project|site|account|team) is (already )?using/.test(said)) return 'in-use';
+  if (
+    /must be unique|already (been )?(taken|in use|used|using|registered)|another (project|site|account|team) is (already )?using/.test(said)
+  )
+    return 'in-use';
   return 'other';
 }

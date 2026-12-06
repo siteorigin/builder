@@ -14,7 +14,11 @@ export const INTERNAL_HEADERS = {
 } as const;
 
 /** A request from the Worker to a room's object, at one of the object's own paths. */
-export function roomRequest(path: '/create' | '/connect' | '/admission' | '/preview', roomId: string | null, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal | null } = {}): Request {
+export function roomRequest(
+  path: '/create' | '/connect' | '/admission' | '/preview',
+  roomId: string | null,
+  init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal | null } = {}
+): Request {
   return new Request(`https://session-room${path}`, {
     method: init.method ?? 'GET',
     // The room's own routes carry the room ID; preview requests come by the preview host alone, which named the object.
@@ -31,7 +35,10 @@ const refusals = new WeakSet<Response>();
 
 /** A short plain-text answer that no cache keeps. A browser opening it in a tab is shown a page instead (pages.ts). */
 export function textResponse(status: number, message: string, headers: Record<string, string> = {}): Response {
-  const response = new Response(`${message}\n`, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+  const response = new Response(`${message}\n`, {
+    status,
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...headers }
+  });
   refusals.add(response);
   return response;
 }

@@ -12,7 +12,15 @@ import { themePinProblem } from '@catalogue/index';
 import type { Diagnostic } from '@pipeline/validate';
 import { checkSvelteSource } from '../codecheck';
 import { safeJoin, toJson } from './fsutil';
-import { MANIFEST_FILE, componentDocPath, isCanonicalPath, readProject, shareUnchanged, stateToAuthoredSources, stateToDocs } from './documents';
+import {
+  MANIFEST_FILE,
+  componentDocPath,
+  isCanonicalPath,
+  readProject,
+  shareUnchanged,
+  stateToAuthoredSources,
+  stateToDocs
+} from './documents';
 import { perf } from '../perf';
 import { absent, readFileAt } from './stable-read';
 import type { ActiveRunInfo, Attempt, CommitOptions, Conflict, HistoryEntry, ReadOnlyInfo, SessionEvent } from './session-types';
@@ -54,7 +62,13 @@ export interface ExternalChangesHost {
   docs: Map<string, string>;
   editedSources: (next: ProjectState) => Promise<EditedSource[]>;
   emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
-  holdConflict: (path: string, builder: string | null, reason: string, run?: { attempted: Attempt | undefined }, deletedCode?: { definitionId: string }) => void;
+  holdConflict: (
+    path: string,
+    builder: string | null,
+    reason: string,
+    run?: { attempted: Attempt | undefined },
+    deletedCode?: { definitionId: string }
+  ) => void;
   holdDeletedCode: (next: ProjectState, raw: Map<string, string>) => Promise<boolean>;
   introducedProblems: (next: ProjectState) => Diagnostic[];
   noteAbsentSources: (state: ProjectState, raw: Map<string, string>) => void;
@@ -112,7 +126,8 @@ export function reloadChanged(session: ExternalChangesHost, paths: Iterable<stri
  */
 export async function ownSave(session: ExternalChangesHost, paths: string[]): Promise<boolean> {
   // A refused outside edit is looked at again by the full read, whatever the watch named: only it can tell it settled.
-  if (!paths.length || session.activeRun || session.readOnly || session.unsettled || session.pending.size || session.refusedSources.size) return false;
+  if (!paths.length || session.activeRun || session.readOnly || session.unsettled || session.pending.size || session.refusedSources.size)
+    return false;
   // A code component's file put back after it was missing (even empty) is read, so the project stops saying so.
   if (paths.some((p) => session.absentSources.has(p))) return false;
   // As is a cloud drive's conflict copy listed in Project health (#3836): gone or changed, the list is read again.
@@ -168,7 +183,13 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
       continue;
     }
     // What an AI request attempted is kept first, as when it is settled in Project health; held until it is.
-    if (!(await session.saveAttempt(p).then(() => true, () => false))) continue;
+    if (
+      !(await session.saveAttempt(p).then(
+        () => true,
+        () => false
+      ))
+    )
+      continue;
     session.releaseConflict(p);
     settled = true;
   }
@@ -198,15 +219,28 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
   // code that is fine but held back with the rest of the read is told of too, until it loads (#1533).
   const sources = await session.editedSources(next);
   const refusedCode = sources.filter((e) => e.problem);
-  if (refusedCode.length) return session.refuseSources(sources, ', because other edited code has problems', { ok: false, message: refusedCode.map((e) => e.message).join(' ') });
+  if (refusedCode.length)
+    return session.refuseSources(sources, ', because other edited code has problems', {
+      ok: false,
+      message: refusedCode.map((e) => e.message).join(' ')
+    });
   const errors = session.introducedProblems(next);
-  if (errors.length) return session.refuseSources(sources, ' with the other changed files', { ok: false, message: errors.map((e) => e.message).join(' ') });
+  if (errors.length)
+    return session.refuseSources(sources, ' with the other changed files', { ok: false, message: errors.map((e) => e.message).join(' ') });
   const pin = themePinProblem(next);
-  if (pin) return session.refuseSources(sources, ' with the other changed files', { ok: false, message: `The changed files were not loaded: ${pin}` });
+  if (pin)
+    return session.refuseSources(sources, ' with the other changed files', {
+      ok: false,
+      message: `The changed files were not loaded: ${pin}`
+    });
   // A component put back from an older copy (or one from before a theme update) can lack an option placements
   // chose since: loading it would quietly show them its default instead.
   const lost = choicesLost(session.state, next);
-  if (lost.length) return session.refuseSources(sources, ' with the other changed files', { ok: false, message: `The changed files were not loaded: ${lost[0]} Put back the matching page files too, or choose another option first.` });
+  if (lost.length)
+    return session.refuseSources(sources, ' with the other changed files', {
+      ok: false,
+      message: `The changed files were not loaded: ${lost[0]} Put back the matching page files too, or choose another option first.`
+    });
   // Frozen as it will be once it is the project, so its documents' texts are kept from here.
   const nextDocs = stateToDocs(frozen(next));
   let same = nextDocs.size === session.docs.size;
@@ -227,7 +261,14 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
     }
     // Nothing changed: a refused file was put back as it was loaded. Cleared before a settled conflict tells of it.
     session.setRefusedSources(new Map(), { quiet: settled });
-    if (settled) session.emit('changed', { revision: session.revision, changedDocs: [], changedFiles: [], label: 'Conflict resolved', source: 'system' } satisfies SessionEvent);
+    if (settled)
+      session.emit('changed', {
+        revision: session.revision,
+        changedDocs: [],
+        changedFiles: [],
+        label: 'Conflict resolved',
+        source: 'system'
+      } satisfies SessionEvent);
     return { ok: true };
   }
   // Treat the external change as a normal committed edit.
@@ -252,7 +293,13 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
   // The edited code is loaded: its notices go with the change that brings it, never in a snapshot of their own. Kept
   // until then, so a step above that fails leaves them for the next read to clear, and tell of.
   session.setRefusedSources(new Map(), { quiet: true });
-  session.emit('changed', { revision: session.revision, changedDocs: Object.keys(changed), changedFiles, label: 'External change', source: 'system' } satisfies SessionEvent);
+  session.emit('changed', {
+    revision: session.revision,
+    changedDocs: Object.keys(changed),
+    changedFiles,
+    label: 'External change',
+    source: 'system'
+  } satisfies SessionEvent);
   return { ok: true };
 }
 
@@ -265,10 +312,18 @@ export async function editedSources(session: ExternalChangesHost, next: ProjectS
   let packages: Set<string> | undefined;
   for (const def of Object.values(next.components)) {
     if (def.kind !== 'code' || def.source === session.state.components[def.id]?.source) continue;
-    const problem = (await checkSvelteSource(def.source ?? '', { packages: (packages ??= await session.declaredPackages()) })).find((p) => p.severity === 'error');
+    const problem = (await checkSvelteSource(def.source ?? '', { packages: (packages ??= await session.declaredPackages()) })).find(
+      (p) => p.severity === 'error'
+    );
     const path = def.sourcePath ?? componentDocPath(def.id);
     const where = problem?.line ? `${path}, line ${problem.line}${def.sourcePath ? '' : ' of its source'}` : path;
-    edited.push({ id: def.id, name: def.name, path, problem: !!problem, message: problem ? `The edited code for "${def.name}" has problems, so it was not loaded (${where}): ${problem.message}` : '' });
+    edited.push({
+      id: def.id,
+      name: def.name,
+      path,
+      problem: !!problem,
+      message: problem ? `The edited code for "${def.name}" has problems, so it was not loaded (${where}): ${problem.message}` : ''
+    });
   }
   return edited;
 }
@@ -280,7 +335,16 @@ export async function editedSources(session: ExternalChangesHost, next: ProjectS
 export function refuseSources(session: ExternalChangesHost, sources: EditedSource[], why: string, result: { ok: false; message: string }) {
   const standing = new Map<string, RefusedSource>();
   for (const e of sources)
-    standing.set(e.id, e.problem ? { path: e.path, message: e.message } : { path: e.path, message: `The edited code for "${e.name}" (${e.path}) has not loaded yet: it waits${why}. ${result.message}`, held: true });
+    standing.set(
+      e.id,
+      e.problem
+        ? { path: e.path, message: e.message }
+        : {
+            path: e.path,
+            message: `The edited code for "${e.name}" (${e.path}) has not loaded yet: it waits${why}. ${result.message}`,
+            held: true
+          }
+    );
   session.setRefusedSources(standing);
   return result;
 }
@@ -297,7 +361,13 @@ export function setRefusedSources(session: ExternalChangesHost, standing: Map<st
  * Project health and the source editor show them.
  */
 export function refusedSourceDiagnostics(session: ExternalChangesHost): Diagnostic[] {
-  return [...session.refusedSources].map(([id, r]) => ({ severity: r.held ? 'warning' : 'error', code: EXTERNAL_SOURCE_REFUSED, message: r.message, owner: { kind: 'component', id }, site: r.path }));
+  return [...session.refusedSources].map(([id, r]) => ({
+    severity: r.held ? 'warning' : 'error',
+    code: EXTERNAL_SOURCE_REFUSED,
+    message: r.message,
+    owner: { kind: 'component', id },
+    site: r.path
+  }));
 }
 
 /**
@@ -308,7 +378,15 @@ export function refusedSourceDiagnostics(session: ExternalChangesHost): Diagnost
 export async function holdDeletedCode(session: ExternalChangesHost, next: ProjectState, raw: Map<string, string>): Promise<boolean> {
   let held = false;
   for (const def of Object.values(next.components)) {
-    if (def.kind !== 'code' || def.owner !== 'project' || !def.sourcePath || raw.has(def.sourcePath) || session.pending.has(def.sourcePath) || session.absentSources.has(def.sourcePath)) continue;
+    if (
+      def.kind !== 'code' ||
+      def.owner !== 'project' ||
+      !def.sourcePath ||
+      raw.has(def.sourcePath) ||
+      session.pending.has(def.sourcePath) ||
+      session.absentSources.has(def.sourcePath)
+    )
+      continue;
     const loaded = Object.hasOwn(session.state.components, def.id) ? session.state.components[def.id] : undefined;
     if (loaded?.sourcePath !== def.sourcePath || loaded.source === undefined) continue;
     if (!(await absent(safeJoin(session.dir, def.sourcePath)))) continue;
@@ -352,7 +430,13 @@ export function codeOwnerOf(session: ExternalChangesHost, path: string): string 
 
 /** Which code components' files `state`, read with its documents' texts in `raw`, found missing (#1540). */
 export function noteAbsentSources(session: ExternalChangesHost, state: ProjectState, raw: Map<string, string>) {
-  session.absentSources = new Set(Object.values(state.components).flatMap((d) => (d.kind === 'code' && d.owner === 'project' && d.sourcePath && !raw.has(d.sourcePath) && !session.pending.has(d.sourcePath) ? [d.sourcePath] : [])));
+  session.absentSources = new Set(
+    Object.values(state.components).flatMap((d) =>
+      d.kind === 'code' && d.owner === 'project' && d.sourcePath && !raw.has(d.sourcePath) && !session.pending.has(d.sourcePath)
+        ? [d.sourcePath]
+        : []
+    )
+  );
 }
 
 /** Read-only inspection follows the owner's edits without writing anything. */
@@ -382,6 +466,12 @@ export async function reloadReadOnly(session: ExternalChangesHost): Promise<{ ok
   session.state = shareUnchanged(session.state, session.docs, next, nextDocs);
   session.docs = nextDocs;
   session.revision++;
-  session.emit('changed', { revision: session.revision, changedDocs, changedFiles: [], label: 'External change', source: 'system' } satisfies SessionEvent);
+  session.emit('changed', {
+    revision: session.revision,
+    changedDocs,
+    changedFiles: [],
+    label: 'External change',
+    source: 'system'
+  } satisfies SessionEvent);
   return { ok: true };
 }

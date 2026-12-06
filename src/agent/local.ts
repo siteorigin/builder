@@ -1,11 +1,41 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { newId } from '@shared/ids';
 import type { LocalCheck, TokenUsage } from '@shared/api';
-import { checkLocalBaseURL, localContextWindow, localKeyProblem, localModelName, localModelNames, type LocalToolMode, type LocalURLCheck } from '@shared/local';
-import type { AdapterNote, AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelCapabilities, ModelErrorCode, ModelEvent, StopReason, ToolCall, ToolDefinition, ToolImage } from './types';
+import {
+  checkLocalBaseURL,
+  localContextWindow,
+  localKeyProblem,
+  localModelName,
+  localModelNames,
+  type LocalToolMode,
+  type LocalURLCheck
+} from '@shared/local';
+import type {
+  AdapterNote,
+  AgentModelAdapter,
+  CanonicalItem,
+  CanonicalModelRequest,
+  ContextOverflow,
+  ModelCapabilities,
+  ModelErrorCode,
+  ModelEvent,
+  StopReason,
+  ToolCall,
+  ToolDefinition,
+  ToolImage
+} from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
-import { afterThinking, envelopeInstructions, envelopeSchema, FINISH_ACTION, opensWithAnswer, parseEnvelope, partialStatus, stripThinking } from './constrained';
+import {
+  afterThinking,
+  envelopeInstructions,
+  envelopeSchema,
+  FINISH_ACTION,
+  opensWithAnswer,
+  parseEnvelope,
+  partialStatus,
+  stripThinking
+} from './constrained';
 import { localModelProfile, localWindow, thinksInPrompt, type LocalModelProfile } from '@shared/local-models';
 import { MIN_OUTPUT_TOKENS, WORKING_WINDOW_TOKENS } from './budget';
 import { safeJson, SseParser } from './sse';
@@ -81,7 +111,11 @@ const LOOPBACK_ADDRESS = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,
  * address it resolves to must be this computer. The name stays in the request, so proxy exclusions and certificates
  * written for it still apply.
  */
-async function localhostProblem(url: string, lookup: LocalAdapterOptions['lookup'] = (host) => dnsLookup(host, { all: true }), signal?: AbortSignal): Promise<string | null> {
+async function localhostProblem(
+  url: string,
+  lookup: LocalAdapterOptions['lookup'] = (host) => dnsLookup(host, { all: true }),
+  signal?: AbortSignal
+): Promise<string | null> {
   if (new URL(url).hostname !== 'localhost') return null;
   const instead = 'so nothing was sent. Use http://127.0.0.1 in the server address instead.';
   // A resolver that stalls must not hold a request past its own timeouts, or past Stop.
@@ -106,7 +140,14 @@ async function localhostProblem(url: string, lookup: LocalAdapterOptions['lookup
 }
 
 /** `setup`: the server or model is not usable as set up, rather than this request failing (see `setupStage`). */
-type LocalError = { code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ReturnType<typeof contextOverflow>; setup?: 'server' | 'chat'; stalled?: true };
+type LocalError = {
+  code: ModelErrorCode;
+  message: string;
+  retryAfterMs?: number;
+  context?: ReturnType<typeof contextOverflow>;
+  setup?: 'server' | 'chat';
+  stalled?: true;
+};
 type TurnResult =
   | { kind: 'done'; event: Extract<ModelEvent, { type: 'done' }> }
   /** `streamed`: part of the reply had already arrived, so asking again would show it twice. */
@@ -116,7 +157,13 @@ type TurnResult =
   | { kind: 'unusable'; problem: string; raw: string };
 /** A user message's text and pictures, in order, as Chat Completions takes them (#3864). */
 type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
-type ChatMessage = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string | ContentPart[]; tool_calls?: unknown[]; tool_call_id?: string; name?: string };
+type ChatMessage = {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content: string | ContentPart[];
+  tool_calls?: unknown[];
+  tool_call_id?: string;
+  name?: string;
+};
 
 /** Two user messages as one, with the same break between them whether either carries a picture or not. */
 function joined(a: ChatMessage['content'], b: ChatMessage['content']): ChatMessage['content'] {
@@ -126,7 +173,8 @@ function joined(a: ChatMessage['content'], b: ChatMessage['content']): ChatMessa
   const last = first[first.length - 1];
   const next = second[0];
   // Text that meets text is one part, as two string messages would be one string.
-  if (last?.type === 'text' && next?.type === 'text') return [...first.slice(0, -1), { type: 'text', text: `${last.text}\n\n${next.text}` }, ...second.slice(1)];
+  if (last?.type === 'text' && next?.type === 'text')
+    return [...first.slice(0, -1), { type: 'text', text: `${last.text}\n\n${next.text}` }, ...second.slice(1)];
   return [...first, ...second];
 }
 
@@ -146,10 +194,12 @@ function serverMessage(body: string, apiKey?: string | null): string {
   let text = body;
   try {
     const v = JSON.parse(body) as { error?: string | { message?: string }; detail?: unknown; message?: string };
-    const found = typeof v.error === 'string' ? v.error : (v.error?.message ?? v.message ?? (typeof v.detail === 'string' ? v.detail : undefined));
+    const found =
+      typeof v.error === 'string' ? v.error : (v.error?.message ?? v.message ?? (typeof v.detail === 'string' ? v.detail : undefined));
     if (found) text = found;
     // An empty object says nothing, and "{}" is not a message.
-    else if (v && typeof v === 'object' && Object.values(v).every((x) => !x || (typeof x === 'object' && !Object.keys(x).length))) text = '';
+    else if (v && typeof v === 'object' && Object.values(v).every((x) => !x || (typeof x === 'object' && !Object.keys(x).length)))
+      text = '';
   } catch {
     /* plain text */
   }
@@ -214,7 +264,9 @@ const LOADING = 'The local model is still loading.';
  * busy or loading server will answer later, and a conversation or request too large for the model is the request's.
  */
 function setupStage(status: number, error: LocalError): 'chat' | undefined {
-  return error.code === 'rate_limit' || error.message === LOADING || error.message === contextMessage || status === 413 ? undefined : 'chat';
+  return error.code === 'rate_limit' || error.message === LOADING || error.message === contextMessage || status === 413
+    ? undefined
+    : 'chat';
 }
 
 const count = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : undefined);
@@ -235,10 +287,30 @@ export function contextOverflow(body: string): ContextOverflow & { server?: Loca
   const v = safeJson(body) as { error?: unknown } | undefined;
   const fields = (v && typeof v.error === 'object' && v.error ? v.error : (v ?? {})) as Record<string, unknown>;
   const text = serverMessage(body);
-  const windowTokens = count(fields.n_ctx) ?? first(text, [/available context size \((\d+) tokens?\)/i, /maximum context length is (\d+)/i, /context length of only (\d+)/i, /maximum context size is (\d+)/i]);
-  const promptTokens = count(fields.n_prompt_tokens) ?? first(text, [/request \((\d+) tokens?\)/i, /\((\d+) in the messages/i, /but (\d+) tokens were provided/i, /request has (\d+) input tokens/i]);
+  const windowTokens =
+    count(fields.n_ctx) ??
+    first(text, [
+      /available context size \((\d+) tokens?\)/i,
+      /maximum context length is (\d+)/i,
+      /context length of only (\d+)/i,
+      /maximum context size is (\d+)/i
+    ]);
+  const promptTokens =
+    count(fields.n_prompt_tokens) ??
+    first(text, [
+      /request \((\d+) tokens?\)/i,
+      /\((\d+) in the messages/i,
+      /but (\d+) tokens were provided/i,
+      /request has (\d+) input tokens/i
+    ]);
   const server: LocalServerKind | undefined =
-    fields.type === 'exceed_context_size_error' || /available context size/i.test(text) ? 'llama.cpp' : /maximum context length is \d+/i.test(text) ? 'vllm' : /context length of only|maximum context size is/i.test(text) ? 'lm-studio' : undefined;
+    fields.type === 'exceed_context_size_error' || /available context size/i.test(text)
+      ? 'llama.cpp'
+      : /maximum context length is \d+/i.test(text)
+        ? 'vllm'
+        : /context length of only|maximum context size is/i.test(text)
+          ? 'lm-studio'
+          : undefined;
   return { ...(windowTokens ? { windowTokens } : {}), ...(promptTokens ? { promptTokens } : {}), ...(server ? { server } : {}) };
 }
 
@@ -246,10 +318,21 @@ function httpError(status: number, body: string, model: string, retryAfterMs?: n
   const message = serverMessage(body, apiKey);
   if (status === 401 || status === 403) return { code: 'auth', message: 'The local server rejected the API key. Check it in Settings.' };
   if (CONTEXT_FULL.test(message)) return { code: 'invalid_request', message: contextMessage, context: contextOverflow(body) };
-  if (status === 404) return { code: 'invalid_request', message: message ? `The local server could not use ${localModelName(model)}: ${message}` : `The local server has no model called ${localModelName(model)}.` };
+  if (status === 404)
+    return {
+      code: 'invalid_request',
+      message: message
+        ? `The local server could not use ${localModelName(model)}: ${message}`
+        : `The local server has no model called ${localModelName(model)}.`
+    };
   if (status === 429) return { code: 'rate_limit', message: 'The local server is busy.', retryAfterMs };
   // llama-server answers 503 while the model is still loading.
-  if (status >= 500) return { code: 'overloaded', message: /loading/i.test(message) ? LOADING : `The local server reported an error${message ? `: ${message}` : '.'}`, retryAfterMs };
+  if (status >= 500)
+    return {
+      code: 'overloaded',
+      message: /loading/i.test(message) ? LOADING : `The local server reported an error${message ? `: ${message}` : '.'}`,
+      retryAfterMs
+    };
   return { code: 'invalid_request', message: message || `The local server answered with status ${status}.` };
 }
 
@@ -257,10 +340,21 @@ function httpError(status: number, body: string, model: string, retryAfterMs?: n
 function connectionError(e: unknown, url: string): LocalError {
   const err = e as { message?: string; cause?: { code?: string; message?: string } };
   const text = `${err?.cause?.code ?? ''} ${err?.cause?.message ?? ''} ${err?.message ?? ''}`;
-  if (/redirect/i.test(text)) return { code: 'invalid_request', message: `The server at ${url} tried to redirect the request, so nothing was sent on.`, setup: 'server' };
+  if (/redirect/i.test(text))
+    return {
+      code: 'invalid_request',
+      message: `The server at ${url} tried to redirect the request, so nothing was sent on.`,
+      setup: 'server'
+    };
   // A connection that was made and then lost can come back, unlike a server that is not there.
-  if (/ECONNRESET|EPIPE|UND_ERR_SOCKET/.test(err?.cause?.code ?? '')) return { code: 'network', message: 'The local server closed the connection before the response finished.' };
-  if (/ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|EADDRNOTAVAIL|ENETUNREACH|fetch failed/i.test(text)) return { code: 'unreachable', message: `Could not connect to a model server at ${url}. Is your local server running?`, setup: 'server' };
+  if (/ECONNRESET|EPIPE|UND_ERR_SOCKET/.test(err?.cause?.code ?? ''))
+    return { code: 'network', message: 'The local server closed the connection before the response finished.' };
+  if (/ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|EADDRNOTAVAIL|ENETUNREACH|fetch failed/i.test(text))
+    return {
+      code: 'unreachable',
+      message: `Could not connect to a model server at ${url}. Is your local server running?`,
+      setup: 'server'
+    };
   return { code: 'network', message: 'The local server closed the connection before the response finished.' };
 }
 
@@ -312,11 +406,17 @@ class ToolCallAssembler {
   private find(f: CallFragment, position: number, used: Set<Slot>): Slot | undefined {
     const open = this.slots.filter((s) => !used.has(s)).reverse();
     const index = typeof f.index === 'number' ? f.index : null;
-    if (f.id) return open.find((s) => s.serverId === f.id && (index === null || s.index === null || s.index === index)) ?? (index === null ? undefined : open.find((s) => s.index === index && !s.serverId));
+    if (f.id)
+      return (
+        open.find((s) => s.serverId === f.id && (index === null || s.index === null || s.index === index)) ??
+        (index === null ? undefined : open.find((s) => s.index === index && !s.serverId))
+      );
     if (index !== null) return open.find((s) => s.index === index) ?? open.find((s) => s.index === null);
     // Neither identifier: only the first entry can continue the latest call, and only under the same name.
     const last = this.slots[this.slots.length - 1];
-    return position === 0 && last && !used.has(last) && (!f.function?.name || !last.name || f.function.name === last.name) ? last : undefined;
+    return position === 0 && last && !used.has(last) && (!f.function?.name || !last.name || f.function.name === last.name)
+      ? last
+      : undefined;
   }
 
   /**
@@ -399,7 +499,8 @@ function alternate(messages: ChatMessage[]): ChatMessage[] {
       last.content = joined(last.content, m.content);
       continue;
     }
-    if (m.role === counted) out.push(m.role === 'user' ? { role: 'assistant', content: TOOL_RESULTS_READ } : { role: 'user', content: GO_ON });
+    if (m.role === counted)
+      out.push(m.role === 'user' ? { role: 'assistant', content: TOOL_RESULTS_READ } : { role: 'user', content: GO_ON });
     else if (counted === null && m.role === 'assistant') out.push({ role: 'user', content: EARLIER_TURNS });
     out.push({ ...m });
     counted = m.role;
@@ -439,7 +540,10 @@ export class LocalAdapter implements AgentModelAdapter {
   /** The model takes pictures (#3864): as the server reports, or else as its profile says. */
   private vision: boolean;
 
-  constructor(private endpoint: LocalEndpoint, private opts: LocalAdapterOptions = {}) {
+  constructor(
+    private endpoint: LocalEndpoint,
+    private opts: LocalAdapterOptions = {}
+  ) {
     this.url = checkLocalBaseURL(endpoint.baseURL, endpoint.allowRemote);
     this.profile = opts.profile ?? localModelProfile(endpoint.model);
     this.mode = endpoint.toolMode === 'native' || endpoint.toolMode === 'constrained-json' ? endpoint.toolMode : this.profile.toolCalling;
@@ -479,13 +583,18 @@ export class LocalAdapter implements AgentModelAdapter {
     const steps: string[] = [];
     if (this.reported === undefined || this.reported < tokens) {
       const { capacity, contextWindow } = this.profile;
-      if (capacity && this.reported !== undefined && this.reported < contextWindow) steps.push(`${capacity.name} itself takes up to ${n(capacity.tokens)} tokens.`);
+      if (capacity && this.reported !== undefined && this.reported < contextWindow)
+        steps.push(`${capacity.name} itself takes up to ${n(capacity.tokens)} tokens.`);
       switch (this.server) {
         case 'llama.cpp':
-          steps.push(`Restart llama-server with --ctx-size ${tokens} or more. With --parallel, each parallel request gets an equal share of that size.`);
+          steps.push(
+            `Restart llama-server with --ctx-size ${tokens} or more. With --parallel, each parallel request gets an equal share of that size.`
+          );
           break;
         case 'ollama':
-          steps.push(`Set OLLAMA_CONTEXT_LENGTH=${tokens} or more and restart Ollama, or set PARAMETER num_ctx ${tokens} in the model's Modelfile. Requests through Ollama's OpenAI-compatible address cannot change it.`);
+          steps.push(
+            `Set OLLAMA_CONTEXT_LENGTH=${tokens} or more and restart Ollama, or set PARAMETER num_ctx ${tokens} in the model's Modelfile. Requests through Ollama's OpenAI-compatible address cannot change it.`
+          );
           break;
         case 'lm-studio':
           steps.push(`In LM Studio, load the model again with its Context Length set to ${tokens} or more.`);
@@ -499,8 +608,11 @@ export class LocalAdapter implements AgentModelAdapter {
     } else steps.push(`The server already has the model loaded with ${n(this.reported)} tokens.`);
     // Clearing it helps only when the server reports its own size; otherwise the assistant falls back to a guess.
     if (this.configured !== undefined && this.configured < tokens)
-      steps.push(`The context size set in Settings, ${n(this.configured)} tokens, also limits the assistant: raise it under Advanced server options${this.reportsSize ? ', or clear it to use the size the server reports' : ' to the size the model is loaded with'}.`);
-    else if (this.configured === undefined && this.reported === undefined) steps.push('This server does not report its context size, so also enter the new size under Advanced server options in Settings.');
+      steps.push(
+        `The context size set in Settings, ${n(this.configured)} tokens, also limits the assistant: raise it under Advanced server options${this.reportsSize ? ', or clear it to use the size the server reports' : ' to the size the model is loaded with'}.`
+      );
+    else if (this.configured === undefined && this.reported === undefined)
+      steps.push('This server does not report its context size, so also enter the new size under Advanced server options in Settings.');
     return steps.join(' ');
   }
 
@@ -510,7 +622,14 @@ export class LocalAdapter implements AgentModelAdapter {
     // takes text alone, and nothing may come between a call's results.
     let pictures: ContentPart[] = [];
     const showPictures = () => {
-      if (pictures.length) out.push({ role: 'user', content: [{ type: 'text', text: pictures.length > 1 ? 'The pictures those results describe:' : 'The picture that result describes:' }, ...pictures] });
+      if (pictures.length)
+        out.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: pictures.length > 1 ? 'The pictures those results describe:' : 'The picture that result describes:' },
+            ...pictures
+          ]
+        });
       pictures = [];
     };
     for (const it of items) {
@@ -523,16 +642,27 @@ export class LocalAdapter implements AgentModelAdapter {
         else if (!it.toolCalls.length && constrained) {
           // An earlier request's answer, read back from the transcript, is shown in the format too: prose in
           // the history leads a model to answer in prose once the server no longer enforces the schema.
-          if (it.text.trim()) out.push({ role: 'assistant', content: JSON.stringify({ brief_status: 'Replying', action: { tool: FINISH_ACTION, args: { message: it.text } } }) });
+          if (it.text.trim())
+            out.push({
+              role: 'assistant',
+              content: JSON.stringify({ brief_status: 'Replying', action: { tool: FINISH_ACTION, args: { message: it.text } } })
+            });
         } else if (!it.toolCalls.length) out.push({ role: 'assistant', content: it.text });
         else if (constrained) {
           const c = it.toolCalls[0];
-          out.push({ role: 'assistant', content: JSON.stringify({ brief_status: it.text, action: { tool: c.name, args: safeJson(replayableArgs(c.arguments)) } }) });
+          out.push({
+            role: 'assistant',
+            content: JSON.stringify({ brief_status: it.text, action: { tool: c.name, args: safeJson(replayableArgs(c.arguments)) } })
+          });
         } else
           out.push({
             role: 'assistant',
             content: it.text,
-            tool_calls: it.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: replayableArgs(c.arguments) } }))
+            tool_calls: it.toolCalls.map((c) => ({
+              id: c.id,
+              type: 'function',
+              function: { name: c.name, arguments: replayableArgs(c.arguments) }
+            }))
           });
       } else {
         // A picture goes only to a model that takes them, whoever put it in the request (#3864).
@@ -553,7 +683,11 @@ export class LocalAdapter implements AgentModelAdapter {
   private body(req: CanonicalModelRequest, constrained: boolean, corrections: ChatMessage[], replyCap = Infinity): Record<string, unknown> {
     const body: Record<string, unknown> = {
       model: req.model,
-      messages: alternate([{ role: 'system', content: constrained ? req.system + envelopeInstructions(req.tools) : req.system }, ...this.messages(req.items, constrained), ...corrections]),
+      messages: alternate([
+        { role: 'system', content: constrained ? req.system + envelopeInstructions(req.tools) : req.system },
+        ...this.messages(req.items, constrained),
+        ...corrections
+      ]),
       max_tokens: Math.min(req.maxOutputTokens, this.profile.maxOutput, replyCap),
       temperature: this.profile.temperature,
       stream: true
@@ -562,10 +696,16 @@ export class LocalAdapter implements AgentModelAdapter {
     if (constrained) {
       if (this.responseFormat === 'json_schema') {
         const { inline, compact } = this.envelope(req.tools);
-        body.response_format = { type: 'json_schema', json_schema: { name: 'agent_action', strict: true, schema: this.compactSchema && compact ? compact : inline } };
-      }
-      else if (this.responseFormat === 'json_object') body.response_format = { type: 'json_object' };
-    } else if (req.tools.length) body.tools = req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+        body.response_format = {
+          type: 'json_schema',
+          json_schema: { name: 'agent_action', strict: true, schema: this.compactSchema && compact ? compact : inline }
+        };
+      } else if (this.responseFormat === 'json_object') body.response_format = { type: 'json_object' };
+    } else if (req.tools.length)
+      body.tools = req.tools.map((t) => ({
+        type: 'function',
+        function: { name: t.name, description: t.description, parameters: t.parameters }
+      }));
     return body;
   }
 
@@ -588,7 +728,8 @@ export class LocalAdapter implements AgentModelAdapter {
    * loading keeps its own handling, whatever it says.
    */
   private refusesPicture(status: number, body: string, sent: ChatMessage[], items: CanonicalItem[]): boolean {
-    if (![400, 404, 415, 422, 500].includes(status) || !this.vision || !items.some((it) => it.kind === 'tool_result' && !!it.image)) return false;
+    if (![400, 404, 415, 422, 500].includes(status) || !this.vision || !items.some((it) => it.kind === 'tool_result' && !!it.image))
+      return false;
     const text = serverMessage(body);
     const param = serverParam(body);
     if (CONTEXT_FULL.test(text) || /loading/i.test(text) || /^(?:response_format|stream_options)\b/.test(param)) return false;
@@ -606,8 +747,15 @@ export class LocalAdapter implements AgentModelAdapter {
     const text = serverMessage(body);
     const param = serverParam(body);
     // A structured parameter is authoritative; otherwise the text must actually reject the option.
-    const names = (option: string, rejected: RegExp) => (param ? param === option || param.startsWith(`${option}.`) || param.startsWith(`${option}[`) : rejected.test(text));
-    if (this.usageOption && names('stream_options', /(?:unknown|unsupported|unrecognized|invalid|extra)[^.]*stream_options|stream_options[^.]*(?:not supported|unsupported|unknown|invalid|not permitted)/i)) {
+    const names = (option: string, rejected: RegExp) =>
+      param ? param === option || param.startsWith(`${option}.`) || param.startsWith(`${option}[`) : rejected.test(text);
+    if (
+      this.usageOption &&
+      names(
+        'stream_options',
+        /(?:unknown|unsupported|unrecognized|invalid|extra)[^.]*stream_options|stream_options[^.]*(?:not supported|unsupported|unknown|invalid|not permitted)/i
+      )
+    ) {
       this.usageOption = false;
       return true;
     }
@@ -657,7 +805,14 @@ export class LocalAdapter implements AgentModelAdapter {
     let replyCap = Infinity;
     for (;;) {
       const body = this.body(req, constrained, corrections, replyCap);
-      const result: TurnResult = yield* this.readTurn(`${this.url.url}/chat/completions`, body, req.model, signal, constrained, !shownStatus);
+      const result: TurnResult = yield* this.readTurn(
+        `${this.url.url}/chat/completions`,
+        body,
+        req.model,
+        signal,
+        constrained,
+        !shownStatus
+      );
       if (constrained) shownStatus = true;
       if (result.kind === 'done') {
         this.opts.onCheck?.({ ok: true });
@@ -666,7 +821,15 @@ export class LocalAdapter implements AgentModelAdapter {
       }
       if (result.kind === 'error') {
         // A server may only find out it cannot build the compact grammar once the stream has opened.
-        if (!result.streamed && constrained && fallbacks < MAX_FALLBACKS && !signal.aborted && result.errorBody && refusesSchema(serverMessage(result.errorBody), serverParam(result.errorBody)) && this.dropCompact(req.tools)) {
+        if (
+          !result.streamed &&
+          constrained &&
+          fallbacks < MAX_FALLBACKS &&
+          !signal.aborted &&
+          result.errorBody &&
+          refusesSchema(serverMessage(result.errorBody), serverParam(result.errorBody)) &&
+          this.dropCompact(req.tools)
+        ) {
           fallbacks++;
           note?.({ kind: 'resend', reason: 'schema refused', error: result.error });
           continue;
@@ -685,12 +848,23 @@ export class LocalAdapter implements AgentModelAdapter {
       if (result.kind === 'http') {
         // A picture the server will not take is the run's to leave out (#3864): it asks the same step again without it.
         if (this.refusesPicture(result.status, result.body, body.messages as ChatMessage[], req.items)) {
-          yield fail({ code: 'invalid_request', message: `The local server would not take the image: ${serverMessage(result.body, this.endpoint.apiKey) || `status ${result.status}`}` }, corrections.length > 0);
+          yield fail(
+            {
+              code: 'invalid_request',
+              message: `The local server would not take the image: ${serverMessage(result.body, this.endpoint.apiKey) || `status ${result.status}`}`
+            },
+            corrections.length > 0
+          );
           return;
         }
         if (fallbacks < MAX_FALLBACKS && this.fallBack(result.status, result.body, constrained, req.tools)) {
           fallbacks++;
-          note?.({ kind: 'resend', reason: 'server fallback', status: result.status, message: serverMessage(result.body, this.endpoint.apiKey) });
+          note?.({
+            kind: 'resend',
+            reason: 'server fallback',
+            status: result.status,
+            message: serverMessage(result.body, this.endpoint.apiKey)
+          });
           continue;
         }
         const error = httpError(result.status, result.body, req.model, result.retryAfterMs, this.endpoint.apiKey);
@@ -708,15 +882,32 @@ export class LocalAdapter implements AgentModelAdapter {
       }
       // The reply could not be read as an action: ask again, without involving the tool loop.
       if (corrections.length >= MAX_CORRECTIONS * 2) {
-        yield { type: 'error', code: 'invalid_request', message: `The local model did not return a usable action (${result.problem}). Try again, or choose another model.`, malformed: true };
+        yield {
+          type: 'error',
+          code: 'invalid_request',
+          message: `The local model did not return a usable action (${result.problem}). Try again, or choose another model.`,
+          malformed: true
+        };
         return;
       }
-      corrections.push({ role: 'assistant', content: result.raw.slice(0, 2000) || '(empty reply)' }, { role: 'user', content: `Your last reply could not be used: ${result.problem}. ${constrained ? 'Reply with exactly one JSON object in the required format, and nothing else.' : 'Send your whole reply again, in the same format.'}` });
+      corrections.push(
+        { role: 'assistant', content: result.raw.slice(0, 2000) || '(empty reply)' },
+        {
+          role: 'user',
+          content: `Your last reply could not be used: ${result.problem}. ${constrained ? 'Reply with exactly one JSON object in the required format, and nothing else.' : 'Send your whole reply again, in the same format.'}`
+        }
+      );
       if (note) {
         // The key in use never goes into a note, even from a server that echoes it.
         const key = this.endpoint.apiKey;
         const clean = (text: string) => (key ? text.split(key).join('…') : text);
-        note({ kind: 'resend', reason: 'correction', problem: clean(result.problem), reply: clean(result.raw), corrections: corrections.slice(-2).map((c) => ({ ...c, content: clean(String(c.content)) })) });
+        note({
+          kind: 'resend',
+          reason: 'correction',
+          problem: clean(result.problem),
+          reply: clean(result.raw),
+          corrections: corrections.slice(-2).map((c) => ({ ...c, content: clean(String(c.content)) }))
+        });
       }
     }
   }
@@ -747,7 +938,11 @@ export class LocalAdapter implements AgentModelAdapter {
     const { context, ...rest } = error;
     if (!context) return { type: 'error', ...rest };
     const { promptTokens, ...numbers } = this.learn(context);
-    return { type: 'error', ...rest, context: retried ? { ...numbers, retried } : { ...numbers, ...(promptTokens ? { promptTokens } : {}) } };
+    return {
+      type: 'error',
+      ...rest,
+      context: retried ? { ...numbers, retried } : { ...numbers, ...(promptTokens ? { promptTokens } : {}) }
+    };
   }
 
   /** An error sent inside the stream, classified the same way as the same failure in an HTTP status. */
@@ -761,18 +956,33 @@ export class LocalAdapter implements AgentModelAdapter {
     const message = serverMessage(body, this.endpoint.apiKey);
     if (CONTEXT_FULL.test(message)) return { code: 'invalid_request', message: contextMessage, context: contextOverflow(body) };
     // A refusal named in words ("model_not_found") is the setup's, as the same refusal by status would be.
-    const named = error && typeof error === 'object' ? [(error as { code?: unknown }).code, (error as { type?: unknown }).type].find((v) => typeof v === 'string') : undefined;
-    const setup = typeof named === 'string' && /not_?found|unsupported|unauthori[sz]ed|forbidden|permission/i.test(named) ? ('chat' as const) : undefined;
+    const named =
+      error && typeof error === 'object'
+        ? [(error as { code?: unknown }).code, (error as { type?: unknown }).type].find((v) => typeof v === 'string')
+        : undefined;
+    const setup =
+      typeof named === 'string' && /not_?found|unsupported|unauthori[sz]ed|forbidden|permission/i.test(named)
+        ? ('chat' as const)
+        : undefined;
     return { code: 'unknown', message: `The local server reported an error${message ? `: ${message}` : '.'}`, ...(setup ? { setup } : {}) };
   }
 
-  private async *readTurn(url: string, body: Record<string, unknown>, model: string, signal: AbortSignal, constrained: boolean, showStatus: boolean): AsyncGenerator<ModelEvent, TurnResult> {
+  private async *readTurn(
+    url: string,
+    body: Record<string, unknown>,
+    model: string,
+    signal: AbortSignal,
+    constrained: boolean,
+    showStatus: boolean
+  ): AsyncGenerator<ModelEvent, TurnResult> {
     if (signal.aborted) return { kind: 'error', error: CANCELLED };
     const ctl = new AbortController();
     const onAbort = () => ctl.abort();
     signal.addEventListener('abort', onAbort, { once: true });
     // Raced against every wait, so a transport that ignores the signal cannot outlive a deadline.
-    const aborted = new Promise<never>((_, reject) => ctl.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true }));
+    const aborted = new Promise<never>((_, reject) =>
+      ctl.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+    );
     aborted.catch(() => undefined);
     const firstMs = this.opts.firstTokenTimeoutMs ?? FIRST_TOKEN_TIMEOUT_MS;
     const idleMs = this.opts.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
@@ -786,7 +996,10 @@ export class LocalAdapter implements AgentModelAdapter {
         ctl.abort();
       }, ms);
     };
-    const contradiction: TurnResult = { kind: 'error', error: { code: 'unknown', message: 'The local server sent a contradictory end to its reply.' } };
+    const contradiction: TurnResult = {
+      kind: 'error',
+      error: { code: 'unknown', message: 'The local server sent a contradictory end to its reply.' }
+    };
 
     let raw = '';
     let finish: string | null = null;
@@ -812,7 +1025,16 @@ export class LocalAdapter implements AgentModelAdapter {
 
     arm(firstMs, 'first');
     try {
-      const res = await Promise.race([this.fetchImpl(url, { method: 'POST', headers: headers(this.endpoint.apiKey, 'text/event-stream'), body: JSON.stringify(body), signal: ctl.signal, redirect: 'error' }), aborted]);
+      const res = await Promise.race([
+        this.fetchImpl(url, {
+          method: 'POST',
+          headers: headers(this.endpoint.apiKey, 'text/event-stream'),
+          body: JSON.stringify(body),
+          signal: ctl.signal,
+          redirect: 'error'
+        }),
+        aborted
+      ]);
       if (!res.ok) {
         const retryAfter = Number(res.headers.get('retry-after'));
         arm(Math.min(firstMs, ERROR_BODY_MS), 'body');
@@ -823,7 +1045,12 @@ export class LocalAdapter implements AgentModelAdapter {
           // A stalled error body still has a status worth reporting; a Stop does not.
           if (signal.aborted) throw e;
         }
-        return { kind: 'http', status: res.status, body: text.slice(0, 4000), retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined };
+        return {
+          kind: 'http',
+          status: res.status,
+          body: text.slice(0, 4000),
+          retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined
+        };
       }
       if (!res.body) return { kind: 'error', error: { code: 'network', message: 'The local server sent an empty response.' } };
       reader = res.body.getReader();
@@ -834,21 +1061,40 @@ export class LocalAdapter implements AgentModelAdapter {
         const payloads = eof ? [...parser.push(decoder.decode()), ...parser.flush()] : parser.push(decoder.decode(value, { stream: true }));
         for (const data of payloads) {
           if (data.trim() === '[DONE]') break read;
-          const chunk = safeJson(data) as {
-            error?: unknown;
-            usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } | null } | null;
-            choices?: Array<{ finish_reason?: string | null; delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; tool_calls?: CallFragment[] } }>;
-          } | undefined;
+          const chunk = safeJson(data) as
+            | {
+                error?: unknown;
+                usage?: {
+                  prompt_tokens?: number;
+                  completion_tokens?: number;
+                  prompt_tokens_details?: { cached_tokens?: number } | null;
+                } | null;
+                choices?: Array<{
+                  finish_reason?: string | null;
+                  delta?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown; tool_calls?: CallFragment[] };
+                }>;
+              }
+            | undefined;
           // A lost frame may have held part of a call, so the turn is asked for again rather than trusted.
           if (!chunk || typeof chunk !== 'object' || Array.isArray(chunk)) {
             corrupt = true;
             continue;
           }
-          if (chunk.error) return { kind: 'error', error: this.streamError(chunk.error, model), streamed: !!raw, errorBody: JSON.stringify({ error: chunk.error }) };
+          if (chunk.error)
+            return {
+              kind: 'error',
+              error: this.streamError(chunk.error, model),
+              streamed: !!raw,
+              errorBody: JSON.stringify({ error: chunk.error })
+            };
           if (typeof chunk.usage?.prompt_tokens === 'number' && typeof chunk.usage?.completion_tokens === 'number') {
             // A server that reuses the prompt it kept from the last request (llama.cpp, vLLM) may say how much.
             const cached = chunk.usage.prompt_tokens_details?.cached_tokens;
-            usage = { inputTokens: chunk.usage.prompt_tokens, outputTokens: chunk.usage.completion_tokens, ...(typeof cached === 'number' ? { cachedInputTokens: cached } : {}) };
+            usage = {
+              inputTokens: chunk.usage.prompt_tokens,
+              outputTokens: chunk.usage.completion_tokens,
+              ...(typeof cached === 'number' ? { cachedInputTokens: cached } : {})
+            };
           }
           const choice = chunk.choices?.[0];
           if (!choice) continue;
@@ -857,7 +1103,11 @@ export class LocalAdapter implements AgentModelAdapter {
           const fragments = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
           if (finish && (content || fragments.length || delta.reasoning_content || delta.reasoning)) return contradiction;
           // A role-only chunk, a keep-alive or an empty fragment says nothing about progress.
-          const progress = content || delta.reasoning_content || delta.reasoning || fragments.some((f) => f?.id || f?.function?.name || f?.function?.arguments);
+          const progress =
+            content ||
+            delta.reasoning_content ||
+            delta.reasoning ||
+            fragments.some((f) => f?.id || f?.function?.name || f?.function?.arguments);
           if (!finish && progress) arm(idleMs, 'idle');
           if (delta.reasoning_content || delta.reasoning) reasoned = true;
           if (content) {
@@ -887,7 +1137,11 @@ export class LocalAdapter implements AgentModelAdapter {
           }
           calls.push(fragments);
           if (choice.finish_reason !== null && choice.finish_reason !== undefined) {
-            if (!FINISH_REASONS.has(choice.finish_reason)) return { kind: 'error', error: { code: 'unknown', message: `The local server ended the reply with "${String(choice.finish_reason).slice(0, 40)}".` } };
+            if (!FINISH_REASONS.has(choice.finish_reason))
+              return {
+                kind: 'error',
+                error: { code: 'unknown', message: `The local server ended the reply with "${String(choice.finish_reason).slice(0, 40)}".` }
+              };
             if (finish && finish !== choice.finish_reason) return contradiction;
             if (!finish) {
               finish = choice.finish_reason;
@@ -899,8 +1153,24 @@ export class LocalAdapter implements AgentModelAdapter {
       }
     } catch (e) {
       if (signal.aborted) return { kind: 'error', error: CANCELLED };
-      if (expired === 'first') return { kind: 'error', error: { code: 'unknown', message: `The local model did not start responding within ${Math.round(firstMs / 1000)} seconds. It may still be loading, or be too large for this computer.`, stalled: true } };
-      if (expired === 'idle') return { kind: 'error', error: { code: 'unknown', message: `The local model stopped responding for ${Math.round(idleMs / 1000)} seconds in the middle of a reply.`, stalled: true } };
+      if (expired === 'first')
+        return {
+          kind: 'error',
+          error: {
+            code: 'unknown',
+            message: `The local model did not start responding within ${Math.round(firstMs / 1000)} seconds. It may still be loading, or be too large for this computer.`,
+            stalled: true
+          }
+        };
+      if (expired === 'idle')
+        return {
+          kind: 'error',
+          error: {
+            code: 'unknown',
+            message: `The local model stopped responding for ${Math.round(idleMs / 1000)} seconds in the middle of a reply.`,
+            stalled: true
+          }
+        };
       if (expired !== 'grace') return { kind: 'error', error: connectionError(e, this.url.ok ? this.url.url : url) };
     } finally {
       clearTimeout(timer);
@@ -912,8 +1182,12 @@ export class LocalAdapter implements AgentModelAdapter {
 
     if (signal.aborted) return { kind: 'error', error: CANCELLED };
     // Without a finish reason there is no evidence the reply, or any call in it, is complete.
-    if (!finish) return { kind: 'error', error: { code: 'network', message: 'The local server closed the connection before the response finished.' } };
-    const stop = (reason: StopReason, text: string, toolCalls: ToolCall[], providerData?: unknown): TurnResult => ({ kind: 'done', event: { type: 'done', stopReason: reason, text, toolCalls, ...(providerData ? { providerData } : {}), ...(usage ? { usage } : {}) } });
+    if (!finish)
+      return { kind: 'error', error: { code: 'network', message: 'The local server closed the connection before the response finished.' } };
+    const stop = (reason: StopReason, text: string, toolCalls: ToolCall[], providerData?: unknown): TurnResult => ({
+      kind: 'done',
+      event: { type: 'done', stopReason: reason, text, toolCalls, ...(providerData ? { providerData } : {}), ...(usage ? { usage } : {}) }
+    });
     // A cut-off reply may end inside a call, so none of it is executed: the orchestrator asks for smaller steps.
     if (finish === 'length') return stop('max_tokens', constrained ? '' : stripThinking(raw).trim(), []);
     if (finish === 'content_filter') return stop('refusal', '', []);
@@ -923,7 +1197,9 @@ export class LocalAdapter implements AgentModelAdapter {
       const parsed = parseEnvelope(raw);
       if (!parsed.ok) return { kind: 'unusable', problem: parsed.problem, raw };
       if (parsed.finish !== null) return stop('end', parsed.finish.trim(), [], { envelope: parsed.wire });
-      return stop('tool_use', parsed.status, [{ id: newId('c', 8).replace('_', ''), name: parsed.tool, arguments: parsed.args }], { envelope: parsed.wire });
+      return stop('tool_use', parsed.status, [{ id: newId('c', 8).replace('_', ''), name: parsed.tool, arguments: parsed.args }], {
+        envelope: parsed.wire
+      });
     }
 
     const toolCalls = calls.calls();
@@ -938,7 +1214,10 @@ export class LocalAdapter implements AgentModelAdapter {
 }
 
 /** Models the server reports through `GET {baseURL}/models`. */
-export async function listLocalModels(endpoint: Pick<LocalEndpoint, 'baseURL' | 'apiKey' | 'allowRemote'>, opts: Pick<LocalAdapterOptions, 'fetch' | 'lookup'> & { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<{ ok: boolean; models: string[]; message?: string }> {
+export async function listLocalModels(
+  endpoint: Pick<LocalEndpoint, 'baseURL' | 'apiKey' | 'allowRemote'>,
+  opts: Pick<LocalAdapterOptions, 'fetch' | 'lookup'> & { timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<{ ok: boolean; models: string[]; message?: string }> {
   const url = checkLocalBaseURL(endpoint.baseURL, endpoint.allowRemote);
   if (!url.ok) return { ok: false, models: [], message: url.message };
   const keyProblem = localKeyProblem(endpoint.apiKey) ?? (await localhostProblem(url.url, opts.lookup, opts.signal));
@@ -946,13 +1225,23 @@ export async function listLocalModels(endpoint: Pick<LocalEndpoint, 'baseURL' | 
   if (opts.signal?.aborted) return { ok: false, models: [], message: 'Canceled' };
   try {
     const timeout = AbortSignal.timeout(opts.timeoutMs ?? DISCOVERY_TIMEOUT_MS);
-    const res = await (opts.fetch ?? globalThis.fetch)(`${url.url}/models`, { headers: headers(endpoint.apiKey, 'application/json'), redirect: 'error', signal: opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout });
-    if (!res.ok) return { ok: false, models: [], message: httpError(res.status, await res.text().catch(() => ''), 'that model', undefined, endpoint.apiKey).message };
+    const res = await (opts.fetch ?? globalThis.fetch)(`${url.url}/models`, {
+      headers: headers(endpoint.apiKey, 'application/json'),
+      redirect: 'error',
+      signal: opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout
+    });
+    if (!res.ok)
+      return {
+        ok: false,
+        models: [],
+        message: httpError(res.status, await res.text().catch(() => ''), 'that model', undefined, endpoint.apiKey).message
+      };
     const data = ((await res.json()) as { data?: Array<{ id?: unknown }> }).data;
     if (!Array.isArray(data)) return { ok: false, models: [], message: `The server at ${url.url} did not return a model list.` };
     return { ok: true, models: [...new Set(data.map((m) => m?.id).filter((id): id is string => typeof id === 'string' && !!id))] };
   } catch (e) {
-    if ((e as Error)?.name === 'TimeoutError') return { ok: false, models: [], message: `The server at ${url.url} did not answer. Is your local server running?` };
+    if ((e as Error)?.name === 'TimeoutError')
+      return { ok: false, models: [], message: `The server at ${url.url} did not answer. Is your local server running?` };
     return { ok: false, models: [], message: connectionError(e, url.url).message };
   }
 }
@@ -964,7 +1253,10 @@ export async function listLocalModels(endpoint: Pick<LocalEndpoint, 'baseURL' | 
  * the same reports and Ollama's `/api/show`. Every request goes to the saved server, with one short deadline for all
  * of them; a server that reports nothing yields an empty answer, never an error.
  */
-export async function discoverLocalContext(endpoint: Pick<LocalEndpoint, 'baseURL' | 'apiKey' | 'allowRemote' | 'model'>, opts: Pick<LocalAdapterOptions, 'fetch' | 'lookup'> & { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<LocalContext> {
+export async function discoverLocalContext(
+  endpoint: Pick<LocalEndpoint, 'baseURL' | 'apiKey' | 'allowRemote' | 'model'>,
+  opts: Pick<LocalAdapterOptions, 'fetch' | 'lookup'> & { timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<LocalContext> {
   const url = checkLocalBaseURL(endpoint.baseURL, endpoint.allowRemote);
   if (!url.ok || !endpoint.model || opts.signal?.aborted || localKeyProblem(endpoint.apiKey)) return {};
   // The servers' own routes sit beside the OpenAI-compatible ones, not under them.
@@ -978,7 +1270,10 @@ export async function discoverLocalContext(endpoint: Pick<LocalEndpoint, 'baseUR
   const get = async (target: string, post?: unknown): Promise<Record<string, any> | undefined> => {
     try {
       const init: RequestInit = { headers: headers(endpoint.apiKey, 'application/json'), redirect: 'error', signal: ctl.signal };
-      const res = await (opts.fetch ?? globalThis.fetch)(target, post === undefined ? init : { ...init, method: 'POST', body: JSON.stringify(post) });
+      const res = await (opts.fetch ?? globalThis.fetch)(
+        target,
+        post === undefined ? init : { ...init, method: 'POST', body: JSON.stringify(post) }
+      );
       if (!res.ok) {
         void res.body?.cancel().catch(() => undefined);
         return undefined;
@@ -1001,11 +1296,18 @@ export async function discoverLocalContext(endpoint: Pick<LocalEndpoint, 'baseUR
     }
     // Every probe settles by the deadline, even through a transport that ignores the abort.
     const late = new Promise<undefined>((resolve) => ctl.signal.addEventListener('abort', () => resolve(undefined), { once: true }));
-    const probe = (target: string | null, post?: unknown) => (target ? Promise.race([get(target, post), late]) : Promise.resolve(undefined));
+    const probe = (target: string | null, post?: unknown) =>
+      target ? Promise.race([get(target, post), late]) : Promise.resolve(undefined);
     // Ollama names what a model takes only in its details, asked for by name as soon as `/api/ps` shows it is Ollama.
     const ps = probe(`${root}/api/ps`);
     const show = ps.then((v) => (Array.isArray(v?.models) ? probe(`${root}/api/show`, { model }) : undefined));
-    const [models, props, lmStudio, ollama, shown] = await Promise.all([probe(`${url.url}/models`), probe(`${root}/props`), probe(modelPath && `${root}/api/v0/models/${modelPath}`), ps, show]);
+    const [models, props, lmStudio, ollama, shown] = await Promise.all([
+      probe(`${url.url}/models`),
+      probe(`${root}/props`),
+      probe(modelPath && `${root}/api/v0/models/${modelPath}`),
+      ps,
+      show
+    ]);
     const listed: unknown[] | undefined = Array.isArray(models?.data) ? models.data : undefined;
     const entry = listed?.find((m): m is Record<string, any> => !!m && typeof m === 'object' && (m as { id?: unknown }).id === model);
     // `/props` describes the one model a llama-server runs, so it counts only when that model is the one chosen.
@@ -1019,12 +1321,18 @@ export async function discoverLocalContext(endpoint: Pick<LocalEndpoint, 'baseUR
       lmStudio?.id === model && (lmStudio.type === 'vlm' || lmStudio.type === 'llm') ? lmStudio.type === 'vlm' : undefined,
       names(shown?.capabilities) ? shown!.capabilities.includes('vision') : undefined
     ].find((r) => r !== undefined);
-    const found = (windowTokens: number | undefined, server: LocalServerKind | undefined): LocalContext => ({ ...(windowTokens ? { windowTokens } : {}), ...(server ? { server } : {}), ...(vision === undefined ? {} : { vision }) });
+    const found = (windowTokens: number | undefined, server: LocalServerKind | undefined): LocalContext => ({
+      ...(windowTokens ? { windowTokens } : {}),
+      ...(server ? { server } : {}),
+      ...(vision === undefined ? {} : { vision })
+    });
     const llama = sole ? count(props?.default_generation_settings?.n_ctx) : undefined;
     if (llama) return found(llama, 'llama.cpp');
     if (count(entry?.meta?.n_ctx)) return found(entry!.meta.n_ctx, 'llama.cpp');
     if (lmStudio?.id === model && count(lmStudio.loaded_context_length)) return found(lmStudio.loaded_context_length, 'lm-studio');
-    const running = isOllama ? ollama!.models.find((m: Record<string, unknown> | null) => m && (m.name === model || m.model === model)) : undefined;
+    const running = isOllama
+      ? ollama!.models.find((m: Record<string, unknown> | null) => m && (m.name === model || m.model === model))
+      : undefined;
     if (count(running?.context_length)) return found(running.context_length, 'ollama');
     if (count(entry?.max_model_len)) return found(entry!.max_model_len, 'vllm');
     return found(undefined, undefined);
@@ -1059,14 +1367,18 @@ export async function openLocalAdapter(
   }
   // The loaded context size decides the tools and the reply budget, so it is read before the first request.
   const context = await discoverLocalContext(chosen, opts);
-  return { adapter: new LocalAdapter(chosen, { fetch: opts.fetch, lookup: opts.lookup, context, onCheck: opts.onCheck }), model: chosen.model };
+  return {
+    adapter: new LocalAdapter(chosen, { fetch: opts.fetch, lookup: opts.lookup, context, onCheck: opts.onCheck }),
+    model: chosen.model
+  };
 }
 
 /** Why a server's model list rules out using `model` ('' for its first model), or null when it does not. */
 export function listedProblem(r: { ok: boolean; models: string[]; message?: string }, model: string): string | null {
   if (!r.ok) return r.message ?? 'Could not reach the local server.';
   if (!r.models.length) return 'Connected, but the server has no models loaded.';
-  if (model && !r.models.includes(model)) return `Connected, but the server does not list ${localModelNames([model, ...r.models]).get(model) ?? model}. Choose one of its models.`;
+  if (model && !r.models.includes(model))
+    return `Connected, but the server does not list ${localModelNames([model, ...r.models]).get(model) ?? model}. Choose one of its models.`;
   return null;
 }
 
@@ -1078,7 +1390,11 @@ export function listedProblem(r: { ok: boolean; models: string[]; message?: stri
  */
 export async function testLocal(
   endpoint: LocalEndpoint,
-  opts: Pick<LocalAdapterOptions, 'fetch' | 'lookup' | 'firstTokenTimeoutMs'> & { timeoutMs?: number; deadlineMs?: number; signal?: AbortSignal } = {}
+  opts: Pick<LocalAdapterOptions, 'fetch' | 'lookup' | 'firstTokenTimeoutMs'> & {
+    timeoutMs?: number;
+    deadlineMs?: number;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<{ ok: boolean; message: string; stage?: 'server' | 'chat'; model?: string }> {
   const r = await listLocalModels(endpoint, opts);
   if (opts.signal?.aborted) return { ok: false, stage: 'server', message: TEST_STOPPED };
@@ -1098,8 +1414,14 @@ export async function testLocal(
   let failure = '';
   try {
     // Plain chat with no tools, the same request path a conversation takes, with a budget only for a word or two.
-    const adapter = new LocalAdapter({ ...endpoint, model }, { fetch: opts.fetch, lookup: opts.lookup, firstTokenTimeoutMs: Math.min(opts.firstTokenTimeoutMs ?? TEST_FIRST_TOKEN_MS, deadlineMs) });
-    for await (const ev of adapter.streamTurn({ model, system: 'This is a connection test.', items: [{ kind: 'user', text: 'Reply with OK.' }], tools: [], maxOutputTokens: 16 }, ctl.signal)) {
+    const adapter = new LocalAdapter(
+      { ...endpoint, model },
+      { fetch: opts.fetch, lookup: opts.lookup, firstTokenTimeoutMs: Math.min(opts.firstTokenTimeoutMs ?? TEST_FIRST_TOKEN_MS, deadlineMs) }
+    );
+    for await (const ev of adapter.streamTurn(
+      { model, system: 'This is a connection test.', items: [{ kind: 'user', text: 'Reply with OK.' }], tools: [], maxOutputTokens: 16 },
+      ctl.signal
+    )) {
       if (ev.type === 'done') reply = ev;
       else if (ev.type === 'error') failure = ev.message;
     }
@@ -1108,7 +1430,12 @@ export async function testLocal(
     opts.signal?.removeEventListener('abort', stop);
   }
   if (opts.signal?.aborted) return { ok: false, stage: 'server', model, message: TEST_STOPPED };
-  const failed = (why: string) => ({ ok: false, stage: 'chat' as const, model, message: `The server lists ${localModelName(model)}, but a test chat request failed: ${why}` });
+  const failed = (why: string) => ({
+    ok: false,
+    stage: 'chat' as const,
+    model,
+    message: `The server lists ${localModelName(model)}, but a test chat request failed: ${why}`
+  });
   if (late) return failed(`the model did not finish a short reply within ${Math.round(deadlineMs / 1000)} seconds.`);
   if (!reply) return failed(failure || 'the model did not answer.');
   if (reply.stopReason === 'refusal') return failed('the model declined it.');
@@ -1123,6 +1450,13 @@ export async function testLocal(
   if (!windowTokens) return { ok: true, model, message: `${replied}.` };
   const size = windowTokens.toLocaleString('en-US');
   const held = set === windowTokens && (!discovered.windowTokens || set < discovered.windowTokens);
-  const short = windowTokens < WORKING_WINDOW_TOKENS ? ` The assistant works best with ${WORKING_WINDOW_TOKENS.toLocaleString('en-US')} tokens or more, so long requests may not fit.` : '';
-  return { ok: true, model, message: `${replied}, ${held ? `held to the ${size}-token context set in Settings` : `loaded with a ${size}-token context`}.${short}` };
+  const short =
+    windowTokens < WORKING_WINDOW_TOKENS
+      ? ` The assistant works best with ${WORKING_WINDOW_TOKENS.toLocaleString('en-US')} tokens or more, so long requests may not fit.`
+      : '';
+  return {
+    ok: true,
+    model,
+    message: `${replied}, ${held ? `held to the ${size}-token context set in Settings` : `loaded with a ${size}-token context`}.${short}`
+  };
 }

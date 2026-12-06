@@ -7,19 +7,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserConfig } from 'vite';
 
 const kit = vi.hoisted(() => ({ options: [] as Array<Record<string, unknown>>, paths: '{}', made: [] as string[] }));
-vi.mock('@sveltejs/kit/vite', () => ({ sveltekit: (options: Record<string, unknown>) => (kit.options.push(options), { name: 'sveltekit' }) }));
+vi.mock('@sveltejs/kit/vite', () => ({
+  sveltekit: (options: Record<string, unknown>) => (kit.options.push(options), { name: 'sveltekit' })
+}));
 // Each adapter notes when it is made: a host's only for its own build.
-for (const name of ['node', 'static', 'vercel', 'netlify', 'cloudflare']) vi.doMock(`@sveltejs/adapter-${name}`, () => ({ default: (options?: unknown) => (kit.made.push(name), { name, options }) }));
+for (const name of ['node', 'static', 'vercel', 'netlify', 'cloudflare'])
+  vi.doMock(`@sveltejs/adapter-${name}`, () => ({ default: (options?: unknown) => (kit.made.push(name), { name, options }) }));
 // The project's paths.json, as the generator writes it.
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
-  const readFileSync = ((file: unknown, ...rest: unknown[]) => (String(file).endsWith('/src/lib/siteorigin/paths.json') ? kit.paths : (fs.readFileSync as (...a: unknown[]) => unknown)(file, ...rest))) as typeof fs.readFileSync;
+  const readFileSync = ((file: unknown, ...rest: unknown[]) =>
+    String(file).endsWith('/src/lib/siteorigin/paths.json')
+      ? kit.paths
+      : (fs.readFileSync as (...a: unknown[]) => unknown)(file, ...rest)) as typeof fs.readFileSync;
   return { ...fs, readFileSync, default: { ...fs, readFileSync } };
 });
 
 // The starter's own file, untyped: what a project made from it runs.
 const starterConfig = new URL('../../templates/sveltekit-brochure/files/vite.config.js', import.meta.url).href;
-const { default: config } = (await import(/* @vite-ignore */ starterConfig)) as { default: (env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean }) => Promise<UserConfig & { test?: { exclude?: string[] } }> };
+const { default: config } = (await import(/* @vite-ignore */ starterConfig)) as {
+  default: (env: {
+    command: 'serve' | 'build';
+    mode: string;
+    isPreview?: boolean;
+  }) => Promise<UserConfig & { test?: { exclude?: string[] } }>;
+};
 
 /** The config as Vite resolves it for `env`, and the options it gave SvelteKit. */
 const resolve = async (env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean }) => {
@@ -32,7 +44,11 @@ const resolve = async (env: { command: 'serve' | 'build'; mode: string; isPrevie
 const hostsMade = () => kit.made.filter((name) => name !== 'node' && name !== 'static');
 
 /** The adapter a production build uses, with the site's paths.json and SITEORIGIN_ADAPTER as given. */
-const adapterFor = async (paths: object, host?: string, env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean } = { command: 'build', mode: 'production' }) => {
+const adapterFor = async (
+  paths: object,
+  host?: string,
+  env: { command: 'serve' | 'build'; mode: string; isPreview?: boolean } = { command: 'build', mode: 'production' }
+) => {
   kit.paths = JSON.stringify(paths);
   if (host === undefined) vi.stubEnv('SITEORIGIN_ADAPTER', undefined);
   else vi.stubEnv('SITEORIGIN_ADAPTER', host);
@@ -65,9 +81,17 @@ describe('the starter’s vite.config.js', () => {
     vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body)) as { query: string };
       asked.push(body);
-      if (body.query.includes('localization')) return Response.json({ data: says ? { localization: { country: { isoCode: 'ZA' }, language: { isoCode: 'EN' } } } : {} });
+      if (body.query.includes('localization'))
+        return Response.json({ data: says ? { localization: { country: { isoCode: 'ZA' }, language: { isoCode: 'EN' } } } : {} });
       const field = body.query.includes('{ products(') ? 'products' : 'collections';
-      return Response.json({ data: { [field]: { nodes: field === 'products' && sells ? [{ handle: 'candle', updatedAt: '2026-12-01T00:00:00Z' }] : [], pageInfo: { hasNextPage: false, endCursor: null } } } });
+      return Response.json({
+        data: {
+          [field]: {
+            nodes: field === 'products' && sells ? [{ handle: 'candle', updatedAt: '2026-12-01T00:00:00Z' }] : [],
+            pageInfo: { hasNextPage: false, endCursor: null }
+          }
+        }
+      });
     });
     const storefront = { endpoint: 'https://harbour-lane.myshopify.com/api/2026-10/graphql.json', token: 'public' };
     const catalog = async (paths: object) => {
@@ -83,7 +107,10 @@ describe('the starter’s vite.config.js', () => {
       expect(lookups[0]!.variables).toBeUndefined();
       // A site with a market of its own is built in it, and the store is not asked what its default is.
       asked.length = 0;
-      expect((await catalog({ storefront: { ...storefront, market: { country: 'GB', language: 'EN' } } })).market).toEqual({ country: 'GB', language: 'EN' });
+      expect((await catalog({ storefront: { ...storefront, market: { country: 'GB', language: 'EN' } } })).market).toEqual({
+        country: 'GB',
+        language: 'EN'
+      });
       expect(asked.some((a) => a.query.includes('localization'))).toBe(false);
       // A store that does not say: built all the same, in a market no buyer's choice is taken for.
       says = false;
@@ -107,7 +134,18 @@ describe('the starter’s vite.config.js', () => {
 
   it('looks for tests in the project’s own code, never in the site’s files, a build or the app’s folders', async () => {
     const exclude = (await resolve({ command: 'serve', mode: 'test' })).resolved.test?.exclude ?? [];
-    for (const dir of ['**/node_modules/**', '**/.git/**', '.siteorigin/**', '.svelte-kit/**', 'build/**', 'static/**', '.vercel/**', '.netlify/**', '.wrangler/**']) expect(exclude).toContain(dir);
+    for (const dir of [
+      '**/node_modules/**',
+      '**/.git/**',
+      '.siteorigin/**',
+      '.svelte-kit/**',
+      'build/**',
+      'static/**',
+      '.vercel/**',
+      '.netlify/**',
+      '.wrangler/**'
+    ])
+      expect(exclude).toContain(dir);
     expect(exclude.some((glob) => glob.startsWith('src') || glob.startsWith('tests'))).toBe(false);
   });
 });
@@ -121,7 +159,11 @@ describe('the adapter the starter builds with', () => {
   });
 
   it('builds a server for the host that is building it, unless SITEORIGIN_ADAPTER names another (#2661)', async () => {
-    for (const [variable, adapter] of [['VERCEL', 'vercel'], ['NETLIFY', 'netlify'], ['WORKERS_CI', 'cloudflare']] as const) {
+    for (const [variable, adapter] of [
+      ['VERCEL', 'vercel'],
+      ['NETLIFY', 'netlify'],
+      ['WORKERS_CI', 'cloudflare']
+    ] as const) {
       vi.stubEnv(variable, '1');
       expect((await adapterFor(server)).name, variable).toBe(adapter);
       expect((await adapterFor(server, 'node')).name, variable).toBe('node');
@@ -134,8 +176,14 @@ describe('the adapter the starter builds with', () => {
 
   it('pays no heed to a host’s variables outside a build', async () => {
     vi.stubEnv('VERCEL', '1');
-    for (const env of [{ command: 'serve', mode: 'development' }, { command: 'serve', mode: 'production', isPreview: true }] as const)
-      expect(await adapterFor(server, undefined, env)).toEqual({ name: 'static', options: { pages: 'build', assets: 'build', fallback: undefined, strict: true } });
+    for (const env of [
+      { command: 'serve', mode: 'development' },
+      { command: 'serve', mode: 'production', isPreview: true }
+    ] as const)
+      expect(await adapterFor(server, undefined, env)).toEqual({
+        name: 'static',
+        options: { pages: 'build', assets: 'build', fallback: undefined, strict: true }
+      });
     expect(hostsMade()).toEqual([]);
   });
 
@@ -161,7 +209,10 @@ describe('the adapter the starter builds with', () => {
   });
 
   it('refuses a host it does not know, naming the ones it does', async () => {
-    for (const host of ['heroku', '', 'Vercel']) await expect(adapterFor(server, host)).rejects.toThrow(`SITEORIGIN_ADAPTER is "${host}": set it to one of node, vercel, netlify, cloudflare`);
+    for (const host of ['heroku', '', 'Vercel'])
+      await expect(adapterFor(server, host)).rejects.toThrow(
+        `SITEORIGIN_ADAPTER is "${host}": set it to one of node, vercel, netlify, cloudflare`
+      );
     expect(hostsMade()).toEqual([]);
   });
 

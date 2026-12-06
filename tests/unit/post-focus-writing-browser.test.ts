@@ -58,10 +58,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'post-focus-writing', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'post-focus-writing',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -73,7 +89,10 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const para = (text: string): RichText => [{ type: 'p', spans: [{ text }] }];
 /** A long article, so the writer scrolls. */
-const body: RichText = Array.from({ length: 60 }, (_, i) => para(`Paragraph ${i + 1} of the spring open studio article, long enough to wrap at the writer’s measure.`)[0]);
+const body: RichText = Array.from(
+  { length: 60 },
+  (_, i) => para(`Paragraph ${i + 1} of the spring open studio article, long enough to wrap at the writer’s measure.`)[0]
+);
 
 describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3028)', { timeout: 120_000 }, () => {
   let browser: Browser;
@@ -84,8 +103,22 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     createStarterState('business', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'Spring open studio', publishedAt: '2027-03-02', body },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Winter hours', publishedAt: '2026-11-14', body: para('Short.') },
-    { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_two',
+      title: 'Winter hours',
+      publishedAt: '2026-11-14',
+      body: para('Short.')
+    },
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      kind: 'structured',
+      singularName: 'Team member',
+      hasBody: false,
+      pages: { detail: false, archive: false }
+    },
     { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana' }
   );
   const packs = json(listThemes());
@@ -100,7 +133,9 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     await page?.context().close();
     page = null;
     // The editor's own errors only: the bridge stand-in answers every call with nothing a caller can use.
-    expect(errors.filter((e) => !/is not a function|Cannot read properties of undefined|convert object to primitive|is not iterable/i.test(e))).toEqual([]);
+    expect(
+      errors.filter((e) => !/is not a function|Cannot read properties of undefined|convert object to primitive|is not iterable/i.test(e))
+    ).toEqual([]);
     errors = [];
   });
 
@@ -128,7 +163,18 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
   const inPage = <T>(body: string) => page!.evaluate<T>(`(async () => { ${body} })()`);
   const set = (p: object) => inPage<void>(`window.__set(${JSON.stringify(p)});`);
   /** What the window draws around the writer, and where the writer and its page sit. */
-  type Layout = { leftRail: boolean; rightRail: boolean; sidebar: boolean; ai: boolean; seams: boolean; toolbar: boolean; bar: boolean; holder: { left: number; right: number }; page: { left: number; right: number; width: number }; window: number };
+  type Layout = {
+    leftRail: boolean;
+    rightRail: boolean;
+    sidebar: boolean;
+    ai: boolean;
+    seams: boolean;
+    toolbar: boolean;
+    bar: boolean;
+    holder: { left: number; right: number };
+    page: { left: number; right: number; width: number };
+    window: number;
+  };
   const layout = () =>
     inPage<Layout>(`
       const drawn = (sel) => [...document.querySelectorAll(sel)].some((el) => el.getClientRects().length > 0);
@@ -145,7 +191,15 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
         page: { left: pg.left - room.left, right: room.right - pg.right, width: pg.width },
         window: window.innerWidth
       };`);
-  type Panels = { leftTab: unknown; workspace: unknown; dockOpen: unknown; aiOpen: unknown; leftWidth: unknown; rightWidth: unknown; focusWriting: boolean };
+  type Panels = {
+    leftTab: unknown;
+    workspace: unknown;
+    dockOpen: unknown;
+    aiOpen: unknown;
+    leftWidth: unknown;
+    rightWidth: unknown;
+    focusWriting: boolean;
+  };
   const store = () =>
     inPage<Panels>(`
       const s = window.__store.getState();
@@ -195,7 +249,16 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
       getSelection().setBaseAndExtent(p.firstChild, 20, p.firstChild, 8);
       p.scrollIntoView({ block: 'center' });
       document.querySelector('.post-body').marked = true;`);
-    type Read = { same: boolean; focused: boolean; anchor: number; focus: number; selected: string; text: string | null; saved: boolean; caretTop: number };
+    type Read = {
+      same: boolean;
+      focused: boolean;
+      anchor: number;
+      focus: number;
+      selected: string;
+      text: string | null;
+      saved: boolean;
+      caretTop: number;
+    };
     const read = () =>
       inPage<Read>(`
         const sel = getSelection();
@@ -258,11 +321,19 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
       document.querySelector('.post-writer-holder .post-scroll').scrollTop = 0;
       document.querySelector('.post-title-input').setSelectionRange(2, 6, 'backward');`);
     await page!.waitForTimeout(100);
-    const field = () => inPage<{ active: boolean; start: number; end: number; dir: string; value: string; top: number }>(`
+    const field = () =>
+      inPage<{ active: boolean; start: number; end: number; dir: string; value: string; top: number }>(`
       const t = document.querySelector('.post-title-input');
       return { active: document.activeElement === t, start: t.selectionStart, end: t.selectionEnd, dir: t.selectionDirection, value: t.value, top: Math.round(t.getBoundingClientRect().top) };`);
     const before = await field();
-    expect({ ...before, top: undefined }).toEqual({ active: true, start: 2, end: 6, dir: 'backward', value: 'Spring open studio draft', top: undefined });
+    expect({ ...before, top: undefined }).toEqual({
+      active: true,
+      start: 2,
+      end: 6,
+      dir: 'backward',
+      value: 'Spring open studio draft',
+      top: undefined
+    });
     await press();
     await expect.poll(focusing).toBe(true);
     await page!.waitForTimeout(200);

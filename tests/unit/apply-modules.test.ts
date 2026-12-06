@@ -15,7 +15,9 @@ const source = (name: string) => readFileSync(join(ENGINE, `${name}.ts`), 'utf8'
 /** The engine modules a module imports, by name: `./x`, `../engine/x` and `@engine/x` (`.js` or not), with or without a binding; `runtime` leaves out `import type`. */
 function importsOf(name: string, runtime = false): string[] {
   const out: string[] = [];
-  for (const m of source(name).matchAll(/^\s*(import|export)\s+(type\s+)?(?:[^'";]*?\s+from\s+)?['"](?:\.\/|\.\.\/engine\/|@engine\/)([\w-]+)(?:\.js)?['"]/gm)) {
+  for (const m of source(name).matchAll(
+    /^\s*(import|export)\s+(type\s+)?(?:[^'";]*?\s+from\s+)?['"](?:\.\/|\.\.\/engine\/|@engine\/)([\w-]+)(?:\.js)?['"]/gm
+  )) {
     if (runtime && m[2]) continue;
     out.push(m[3]);
   }
@@ -51,10 +53,27 @@ describe('apply modules', () => {
   });
 
   it('still export the public surface from apply.ts', () => {
-    for (const name of ['applyOperation', 'applyOperations', 'walkOperations', 'walkChecks', 'sourceHash', 'collectionAssetValues', 'isDocumentLink', 'assetUsages', 'pageLinkReferences', 'planHomeChange', 'dependsOn', 'ungroupRefusal', 'captureClipboard', 'ensureProjectOwned', 'convertEditedDesign'])
+    for (const name of [
+      'applyOperation',
+      'applyOperations',
+      'walkOperations',
+      'walkChecks',
+      'sourceHash',
+      'collectionAssetValues',
+      'isDocumentLink',
+      'assetUsages',
+      'pageLinkReferences',
+      'planHomeChange',
+      'dependsOn',
+      'ungroupRefusal',
+      'captureClipboard',
+      'ensureProjectOwned',
+      'convertEditedDesign'
+    ])
       expect(typeof (apply as Record<string, unknown>)[name], name).toBe('function');
     // Types leave nothing at runtime: their re-exports are read from the source.
     const text = readFileSync(DISPATCHER, 'utf8');
-    for (const name of ['OpResult', 'Clipboard', 'ApplyContext', 'CollectionAssetValue', 'HomeChange', 'RouteMove']) expect(text, name).toMatch(new RegExp(`^export type \\{[^}]*\\b${name}\\b`, 'm'));
+    for (const name of ['OpResult', 'Clipboard', 'ApplyContext', 'CollectionAssetValue', 'HomeChange', 'RouteMove'])
+      expect(text, name).toMatch(new RegExp(`^export type \\{[^}]*\\b${name}\\b`, 'm'));
   });
 });

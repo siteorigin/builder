@@ -23,7 +23,9 @@ describe('the main process log (#887)', () => {
     log.write('start', 'SiteOrigin Builder 0.1.0 (a1b2c3d, built 2026-11-26 14:03 UTC)');
     log.write('error', 'The window could not be opened:', new Error('boom'));
     const lines = readFileSync(file, 'utf8');
-    expect(lines.startsWith('2026-11-26T14:03:27.512Z [start] SiteOrigin Builder 0.1.0 (a1b2c3d, built 2026-11-26 14:03 UTC)\n')).toBe(true);
+    expect(lines.startsWith('2026-11-26T14:03:27.512Z [start] SiteOrigin Builder 0.1.0 (a1b2c3d, built 2026-11-26 14:03 UTC)\n')).toBe(
+      true
+    );
     expect(lines).toContain('2026-11-26T14:03:27.512Z [error] The window could not be opened: Error: boom\n    at ');
   });
 
@@ -34,7 +36,12 @@ describe('the main process log (#887)', () => {
     const later = createMainLog({ file, now });
     later.write('start', 'build B');
     expect(later.ensure()).toBe(true);
-    expect(readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => l.slice(25))).toEqual(['[start] build A', '[uncaught] build A failed', '[start] build B']);
+    expect(
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => l.slice(25))
+    ).toEqual(['[start] build A', '[uncaught] build A failed', '[start] build B']);
   });
 
   it('moves the file aside past its cap, keeping one earlier file, and cuts an overlong entry', () => {
@@ -45,7 +52,9 @@ describe('the main process log (#887)', () => {
     log.write('error', 'second');
     expect(readFileSync(`${file}.1`, 'utf8')).toContain('more characters');
     // The file started past the cap names the build first.
-    expect(readFileSync(file, 'utf8')).toBe('2026-11-26T14:03:27.512Z [build] SiteOrigin Builder 0.1.0 (a1b2c3d)\n2026-11-26T14:03:27.512Z [error] second\n');
+    expect(readFileSync(file, 'utf8')).toBe(
+      '2026-11-26T14:03:27.512Z [build] SiteOrigin Builder 0.1.0 (a1b2c3d)\n2026-11-26T14:03:27.512Z [error] second\n'
+    );
     log.write('error', 'y'.repeat(200));
     expect(readFileSync(`${file}.1`, 'utf8')).toMatch(/\[error\] second\n$/);
     expect(readFileSync(file, 'utf8')).toMatch(/^.{24} \[build\] .*\n.{24} \[error\] y{50}… \(150 more characters\)\n$/);
@@ -58,7 +67,12 @@ describe('the main process log (#887)', () => {
     const log = createMainLog({ file, now, maxBytes: 60 });
     log.write('error', 'first entry, filling the file');
     log.write('error', 'second entry');
-    expect(readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => l.slice(25))).toEqual(['[error] first entry, filling the file', '[error] second entry']);
+    expect(
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => l.slice(25))
+    ).toEqual(['[error] first entry, filling the file', '[error] second entry']);
   });
 
   it('never throws when the file cannot be written, and says so when it cannot be made', () => {

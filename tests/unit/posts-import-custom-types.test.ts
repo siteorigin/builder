@@ -27,8 +27,10 @@ function wxr(items: string[]): string {
 }
 
 const field = (k: string, v: string) => `<${k}><![CDATA[${v}]]></${k}>`;
-const meta = (key: string, value: string) => `<wp:postmeta><wp:meta_key>${key}</wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
-const term = (domain: string, nicename: string, label: string) => `<category domain="${domain}" nicename="${nicename}"><![CDATA[${label}]]></category>`;
+const meta = (key: string, value: string) =>
+  `<wp:postmeta><wp:meta_key>${key}</wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
+const term = (domain: string, nicename: string, label: string) =>
+  `<category domain="${domain}" nicename="${nicename}"><![CDATA[${label}]]></category>`;
 const entry = (id: number, type: string, title: string, slug: string, link: string, extra = '', status = 'publish') =>
   `<wp:post_id>${id}</wp:post_id>${field('wp:post_type', type)}${field('title', title)}${field('wp:post_name', slug)}${field('link', link)}${field('wp:status', status)}${field('wp:post_date', '2021-05-04 10:00:00')}<content:encoded><![CDATA[<p>${title} text.</p>]]></content:encoded>${extra}`;
 
@@ -40,9 +42,21 @@ const EXPORT = [
     'River bridge',
     'river-bridge',
     'https://old.example/portfolio/river-bridge/',
-    term('jetpack-portfolio-type', 'bridges', 'Bridges') + term('jetpack-portfolio-tag', 'steel', 'Steel') + term('category', 'news', 'News') + term('post_format', 'post-format-gallery', 'Gallery') + meta('_thumbnail_id', '9') + meta('_yoast_wpseo_metadesc', 'A steel bridge over the river.')
+    term('jetpack-portfolio-type', 'bridges', 'Bridges') +
+      term('jetpack-portfolio-tag', 'steel', 'Steel') +
+      term('category', 'news', 'News') +
+      term('post_format', 'post-format-gallery', 'Gallery') +
+      meta('_thumbnail_id', '9') +
+      meta('_yoast_wpseo_metadesc', 'A steel bridge over the river.')
   ),
-  entry(3, 'jetpack-portfolio', 'Old tower', 'old-tower', 'https://old.example/portfolio/old-tower/', term('jetpack-portfolio-type', 'towers', 'News')),
+  entry(
+    3,
+    'jetpack-portfolio',
+    'Old tower',
+    'old-tower',
+    'https://old.example/portfolio/old-tower/',
+    term('jetpack-portfolio-type', 'towers', 'News')
+  ),
   entry(4, 'jetpack-portfolio', 'Binned', 'binned', 'https://old.example/portfolio/binned/', '', 'trash'),
   entry(5, 'tribe_events', 'Open day', 'open-day', 'https://old.example/event/open-day/'),
   `<wp:post_id>9</wp:post_id>${field('wp:post_type', 'attachment')}${field('title', 'Bridge')}${field('wp:attachment_url', 'https://old.example/wp-content/uploads/2021/05/bridge.jpg')}${field('wp:post_parent', '2')}${field('wp:status', 'inherit')}`,
@@ -71,7 +85,22 @@ describe('custom post types in a WordPress export (#2132)', () => {
       '1 menu item: it is in no menu the import can bring.'
     ]);
     expect(['portfolio', 'jetpack-portfolio', 'tribe_events', 'case_study'].every(isCustomPostType)).toBe(true);
-    expect(['post', 'page', 'attachment', 'revision', 'nav_menu_item', 'wp_block', 'custom_css', 'customize_changeset', 'wp_template', 'acf-field', 'elementor-hf', 'Not A Key'].some(isCustomPostType)).toBe(false);
+    expect(
+      [
+        'post',
+        'page',
+        'attachment',
+        'revision',
+        'nav_menu_item',
+        'wp_block',
+        'custom_css',
+        'customize_changeset',
+        'wp_template',
+        'acf-field',
+        'elementor-hf',
+        'Not A Key'
+      ].some(isCustomPostType)
+    ).toBe(false);
     // Posts are offered first, wherever the export has them.
     const late = await readWordPress(wxr([...EXPORT.slice(1), EXPORT[0]]), {});
     expect(late.postTypes?.map((t) => t.type)).toEqual(['post', 'jetpack-portfolio', 'tribe_events']);
@@ -84,7 +113,15 @@ describe('custom post types in a WordPress export (#2132)', () => {
     expect(source.postTypes?.filter((t) => t.chosen).map((t) => t.type)).toEqual(['jetpack-portfolio']);
     const [bridge, tower] = source.posts;
     expect(source.posts).toHaveLength(2);
-    expect([bridge.key, bridge.postId, bridge.title, bridge.slug, bridge.date, bridge.draft, bridge.oldPath]).toEqual(['wp:2', '2', 'River bridge', 'river-bridge', '2021-05-04', false, '/portfolio/river-bridge/']);
+    expect([bridge.key, bridge.postId, bridge.title, bridge.slug, bridge.date, bridge.draft, bridge.oldPath]).toEqual([
+      'wp:2',
+      '2',
+      'River bridge',
+      'river-bridge',
+      '2021-05-04',
+      false,
+      '/portfolio/river-bridge/'
+    ]);
     expect(bridge.body).toEqual([{ type: 'p', spans: [{ text: 'River bridge text.' }] }]);
     expect(bridge.featured).toBeDefined();
     expect(source.media.find((m) => m.key === bridge.featured)?.path).toMatch(/bridge\.jpg$/);
@@ -93,7 +130,19 @@ describe('custom post types in a WordPress export (#2132)', () => {
     expect(bridge.tags).toEqual([{ label: 'Steel' }]);
     expect(tower.categories).toEqual([{ label: 'News' }]);
     // One item filed under the same name twice is filed under it once.
-    const twice = await readWordPress(wxr([entry(2, 'portfolio', 'Mill', 'mill', 'https://old.example/portfolio/mill/', term('portfolio_category', 'news', 'News') + term('portfolio_type', 'news-2', 'news') + term('category', 'news', 'News'))]), {});
+    const twice = await readWordPress(
+      wxr([
+        entry(
+          2,
+          'portfolio',
+          'Mill',
+          'mill',
+          'https://old.example/portfolio/mill/',
+          term('portfolio_category', 'news', 'News') + term('portfolio_type', 'news-2', 'news') + term('category', 'news', 'News')
+        )
+      ]),
+      {}
+    );
     expect(twice.posts[0].categories).toEqual([{ label: 'News', slug: 'news' }]);
     expect(bridge.seo).toEqual({ description: 'A steel bridge over the river.' });
     expect(source.skipped).toContain('1 post (“Studio news”): posts are not chosen for this import.');
@@ -108,7 +157,13 @@ describe('custom post types in a WordPress export (#2132)', () => {
     const one = await readWordPress(wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i))), {});
     expect(one.posts.map((p) => p.title)).toEqual(['River bridge', 'Old tower']);
     // An import into Posts, which brings the pages, keeps to posts.
-    const intoPosts = await readWordPress(wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i))), {}, undefined, undefined, true);
+    const intoPosts = await readWordPress(
+      wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i))),
+      {},
+      undefined,
+      undefined,
+      true
+    );
     expect(intoPosts.posts).toEqual([]);
     const several = await readWordPress(wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[post\]/.test(i))), {});
     expect(several.posts).toEqual([]);

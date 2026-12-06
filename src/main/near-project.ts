@@ -5,13 +5,16 @@ import type { NearbyProject } from '@shared/api';
 import { DOC_DIR, MANIFEST_FILE } from './project/documents';
 
 /** A folder that is no project, when the author knows nothing about how a project is laid out on disk. */
-export const NOT_A_PROJECT = 'That folder is not a SiteOrigin Builder project. Choose the folder the project was saved in, the one named after it when it was created.';
+export const NOT_A_PROJECT =
+  'That folder is not a SiteOrigin Builder project. Choose the folder the project was saved in, the one named after it when it was created.';
 
 /** A finished website (exported, or downloaded from its host): what visitors see, not something to edit. */
-export const WEBSITE_FOLDER = 'That folder holds an exported website: the finished pages for visitors, which SiteOrigin Builder cannot edit. Open the project it was exported from instead.';
+export const WEBSITE_FOLDER =
+  'That folder holds an exported website: the finished pages for visitors, which SiteOrigin Builder cannot edit. Open the project it was exported from instead.';
 
 /** A chosen folder that cannot be looked into. */
-export const FOLDER_DENIED = 'SiteOrigin Builder does not have permission to look in that folder. Choose the project’s own folder, or give SiteOrigin Builder access to this one and try again.';
+export const FOLDER_DENIED =
+  'SiteOrigin Builder does not have permission to look in that folder. Choose the project’s own folder, or give SiteOrigin Builder access to this one and try again.';
 
 /** How many of a folder's entries are looked through for projects one level down: a chosen home folder is never walked whole. */
 const MAX_CHILDREN = 500;
@@ -111,7 +114,11 @@ export async function notAProject(chosen: string): Promise<{ message: string; ne
   // The project above: the nearest folder up that is one, however deep the chosen folder is inside it, up to (and not
   // including) the home folder or the top of the disk, where a stray manifest is no project anyone keeps work in.
   const home = await fs.realpath(homedir()).catch(() => homedir());
-  for (let up = file ? dir : dirname(dir), from = file ? '' : dir; up !== from && up !== home && dirname(up) !== up; from = up, up = dirname(up)) {
+  for (
+    let up = file ? dir : dirname(dir), from = file ? '' : dir;
+    up !== from && up !== home && dirname(up) !== up;
+    from = up, up = dirname(up)
+  ) {
     const name = await projectName(up);
     // A manifest there that cannot be read: whether this is that project cannot be told, so none further up is offered.
     if (name === undefined) break;
@@ -128,9 +135,22 @@ export async function notAProject(chosen: string): Promise<{ message: string; ne
     return { message: code === 'EACCES' || code === 'EPERM' ? FOLDER_DENIED : NOT_A_PROJECT };
   }
   const { found, complete } = children;
-  if (found.length === 1 && complete) return { message: `That folder holds the project “${found[0].name}”, in ${found[0].dir}.`, nearby: found[0] };
-  if (found.length > 1 && complete) return { message: `That folder holds ${found.length} projects: ${listed(found.map((p) => p.name))}. Choose the folder of the one to open.` };
-  if (found.length === 1) return { message: `That folder holds the project “${found[0].name}”, but not all of the folder could be looked through for others. Choose the folder of the project to open.` };
-  if (found.length > 0) return { message: `That folder holds projects, among them ${listed(found.map((p) => p.name), found.length > 3)}. Choose the folder of the one to open.` };
+  if (found.length === 1 && complete)
+    return { message: `That folder holds the project “${found[0].name}”, in ${found[0].dir}.`, nearby: found[0] };
+  if (found.length > 1 && complete)
+    return {
+      message: `That folder holds ${found.length} projects: ${listed(found.map((p) => p.name))}. Choose the folder of the one to open.`
+    };
+  if (found.length === 1)
+    return {
+      message: `That folder holds the project “${found[0].name}”, but not all of the folder could be looked through for others. Choose the folder of the project to open.`
+    };
+  if (found.length > 0)
+    return {
+      message: `That folder holds projects, among them ${listed(
+        found.map((p) => p.name),
+        found.length > 3
+      )}. Choose the folder of the one to open.`
+    };
   return { message: NOT_A_PROJECT };
 }

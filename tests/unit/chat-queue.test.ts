@@ -1,10 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../../src/shared/api';
 import { createStarterState } from '../../src/catalogue/starters';
-import { heldReason, keptWithQueue, queuedContext, queuedFor, queuedStep, queuedTarget, routingFrontier, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../../src/renderer/src/lib/chatQueue';
+import {
+  heldReason,
+  keptWithQueue,
+  queuedContext,
+  queuedFor,
+  queuedStep,
+  queuedTarget,
+  routingFrontier,
+  sameDestination,
+  updateQueued,
+  withQueued,
+  type QueuedMessage
+} from '../../src/renderer/src/lib/chatQueue';
 
 type Result = NonNullable<ChatMessage['result']>;
-const result = (r: Partial<Result> = {}): Result => ({ status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: true, ...r });
+const result = (r: Partial<Result> = {}): Result => ({
+  status: 'completed',
+  summary: 'Done.',
+  changes: [],
+  validation: [],
+  canUndo: true,
+  ...r
+});
 const queued = (q: Partial<QueuedMessage> = {}): QueuedMessage => ({
   id: 'q1',
   workspaceKey: 'w1',
@@ -42,7 +61,13 @@ describe('queued follow-up messages (#1998)', () => {
     expect(queuedStep(queued(), { result: result() }, true)).toEqual({ kind: 'send' });
     expect(queuedStep(queued(), { result: result({ status: 'no-changes', canUndo: false }) }, true)).toEqual({ kind: 'send' });
     // Its checks all passed.
-    expect(queuedStep(queued(), { result: result({ checks: [{ status: 'pass', text: 'Fits the screen' }], validation: ['Fits the screen'] }) }, true)).toEqual({ kind: 'send' });
+    expect(
+      queuedStep(
+        queued(),
+        { result: result({ checks: [{ status: 'pass', text: 'Fits the screen' }], validation: ['Fits the screen'] }) },
+        true
+      )
+    ).toEqual({ kind: 'send' });
     // The project is still held by the request (its end not yet heard), or another send is under way.
     expect(queuedStep(queued(), { result: result() }, false)).toEqual({ kind: 'wait' });
   });
@@ -56,15 +81,23 @@ describe('queued follow-up messages (#1998)', () => {
     const hold = (r: Partial<Result>) => queuedStep(queued(), { result: result(r) }, true);
     expect(hold({ status: 'cancelled', summary: 'Stopped.' })).toEqual({ kind: 'hold', reason: 'The request before it was stopped.' });
     expect(hold({ status: 'failed' })).toMatchObject({ kind: 'hold' });
-    expect(hold({ status: 'conflicted' })).toEqual({ kind: 'hold', reason: 'The request before it ran into a file changed outside the app.' });
+    expect(hold({ status: 'conflicted' })).toEqual({
+      kind: 'hold',
+      reason: 'The request before it ran into a file changed outside the app.'
+    });
     expect(hold({ status: 'partial', incomplete: true })).toEqual({ kind: 'hold', reason: 'The request before it is not finished.' });
     expect(hold({ status: 'partial' })).toEqual({ kind: 'hold', reason: 'The request before it is not finished.' });
     // A request that made nothing of what was asked is not finished either.
     expect(hold({ status: 'no-changes', incomplete: true })).toMatchObject({ kind: 'hold' });
     expect(hold({ needs: 'developer-mode' })).toMatchObject({ kind: 'hold' });
     expect(hold({ error: 'boom' })).toMatchObject({ kind: 'hold' });
-    expect(hold({ checks: [{ status: 'issue', text: 'Wider than the screen' }], validation: ['Wider than the screen'] })).toEqual({ kind: 'hold', reason: 'A check on the request before it needs a look.' });
-    expect(hold({ checks: [{ status: 'unverified', text: 'Could not check' }], validation: ['Could not check'] })).toMatchObject({ kind: 'hold' });
+    expect(hold({ checks: [{ status: 'issue', text: 'Wider than the screen' }], validation: ['Wider than the screen'] })).toEqual({
+      kind: 'hold',
+      reason: 'A check on the request before it needs a look.'
+    });
+    expect(hold({ checks: [{ status: 'unverified', text: 'Could not check' }], validation: ['Could not check'] })).toMatchObject({
+      kind: 'hold'
+    });
     // Held even while the app is not idle yet: the result already says so.
     expect(queuedStep(queued(), { result: result({ status: 'cancelled' }) }, false)).toMatchObject({ kind: 'hold' });
   });
@@ -74,11 +107,26 @@ describe('queued follow-up messages (#1998)', () => {
     // Waiting on the answer: no result yet.
     expect(queuedStep(queued(), { questions: [question] }, false)).toEqual({ kind: 'hold', reason: 'The AI asked you something first.' });
     // Answered, and finished cleanly: what the author meant to say next may have changed.
-    expect(queuedStep(queued(), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toMatchObject({ kind: 'hold' });
+    expect(queuedStep(queued(), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toMatchObject({
+      kind: 'hold'
+    });
     expect(heldReason({ question: { text: 'Which tone?', choices: [] }, result: result() })).toBe('The AI asked you something first.');
     // A question asked and answered before the message was queued was seen already.
-    expect(queuedStep(queued({ asked: 1 }), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toEqual({ kind: 'send' });
-    expect(queuedStep(queued({ asked: 1 }), { questions: [{ ...question, answered: 'Calm' }, { id: 'q_2', text: 'Which page?', choices: [] }] }, false)).toMatchObject({ kind: 'hold' });
+    expect(queuedStep(queued({ asked: 1 }), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toEqual({
+      kind: 'send'
+    });
+    expect(
+      queuedStep(
+        queued({ asked: 1 }),
+        {
+          questions: [
+            { ...question, answered: 'Calm' },
+            { id: 'q_2', text: 'Which page?', choices: [] }
+          ]
+        },
+        false
+      )
+    ).toMatchObject({ kind: 'hold' });
   });
 
   it('never sends or re-holds a message the author holds, one being sent, or one going back into the box', () => {
@@ -129,10 +177,21 @@ describe('queued follow-up messages (#1998)', () => {
     const page = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'page' as const };
     expect(queuedContext(queued({ context: page }), state, 1280)).toEqual({ ctx: page });
     // Its element removed by that request: held, saying which.
-    const gone = { ...page, scope: 'selection' as const, selection: { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId: 'no-such-node' }, selectionLabel: 'Heading' };
-    expect(queuedContext(queued({ context: gone }), state, 1280)).toEqual({ error: 'Heading is no longer in the site. Choose what to change, then edit it and send it.' });
-    expect(queuedContext(queued({ context: { ...page, pageId: 'p_gone', pageTitle: 'About' } }), state, 1280)).toEqual({ error: 'About is no longer in the site. Choose what to change, then edit it and send it.' });
-    expect(queuedContext(queued({ context: { ...page, assetIds: ['a_gone'] } }), state, 1280)).toMatchObject({ error: expect.stringContaining('no longer in Assets') });
+    const gone = {
+      ...page,
+      scope: 'selection' as const,
+      selection: { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId: 'no-such-node' },
+      selectionLabel: 'Heading'
+    };
+    expect(queuedContext(queued({ context: gone }), state, 1280)).toEqual({
+      error: 'Heading is no longer in the site. Choose what to change, then edit it and send it.'
+    });
+    expect(queuedContext(queued({ context: { ...page, pageId: 'p_gone', pageTitle: 'About' } }), state, 1280)).toEqual({
+      error: 'About is no longer in the site. Choose what to change, then edit it and send it.'
+    });
+    expect(queuedContext(queued({ context: { ...page, assetIds: ['a_gone'] } }), state, 1280)).toMatchObject({
+      error: expect.stringContaining('no longer in Assets')
+    });
   });
 
   it('is saved with its conversation’s draft, so a project closed before it is sent brings it back in the box', () => {

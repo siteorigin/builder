@@ -93,7 +93,8 @@ export function FailureScreen({ title, children, detail, detailOpen = false, rep
             )}
             {fallback?.kind === 'report' && (
               <p>
-                The report page could not be opened. You can report the problem at <span className="failure-path">{REPORT_URL.replace(/^https:\/\//, '')}</span>
+                The report page could not be opened. You can report the problem at{' '}
+                <span className="failure-path">{REPORT_URL.replace(/^https:\/\//, '')}</span>
               </p>
             )}
           </div>

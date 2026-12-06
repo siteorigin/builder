@@ -72,27 +72,33 @@ const closeModal = async () => {
 
 /** Hold or replace one main-process handler for the next call: `mode` 'hold' waits until released, 'fail' refuses. */
 async function wrapHandler(channel, mode, value) {
-  await app.evaluate(({ ipcMain }, { channel, mode, value }) => {
-    const handlers = ipcMain._invokeHandlers;
-    const orig = globalThis.__captureOrig?.[channel] ?? handlers?.get?.(channel);
-    if (!orig) throw new Error(`cannot reach the ${channel} handler`);
-    globalThis.__captureOrig = { ...(globalThis.__captureOrig ?? {}), [channel]: orig };
-    ipcMain.removeHandler(channel);
-    ipcMain.handle(channel, async (event, ...args) => {
+  await app.evaluate(
+    ({ ipcMain }, { channel, mode, value }) => {
+      const handlers = ipcMain._invokeHandlers;
+      const orig = globalThis.__captureOrig?.[channel] ?? handlers?.get?.(channel);
+      if (!orig) throw new Error(`cannot reach the ${channel} handler`);
+      globalThis.__captureOrig = { ...(globalThis.__captureOrig ?? {}), [channel]: orig };
       ipcMain.removeHandler(channel);
-      ipcMain.handle(channel, orig);
-      if (mode === 'fail') return value;
-      await new Promise((r) => (globalThis.__captureRelease = r));
-      return orig(event, ...args);
-    });
-  }, { channel, mode, value });
+      ipcMain.handle(channel, async (event, ...args) => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, orig);
+        if (mode === 'fail') return value;
+        await new Promise((r) => (globalThis.__captureRelease = r));
+        return orig(event, ...args);
+      });
+    },
+    { channel, mode, value }
+  );
 }
 const release = () => app.evaluate(() => globalThis.__captureRelease?.());
 
 // ---- Fixtures ----
 const photo = async (file, src, width) => {
   mkdirSync(dirname(file), { recursive: true });
-  await sharp(join(STARTER, `${src}.jpg`)).resize({ width }).jpeg({ quality: 82 }).toFile(file);
+  await sharp(join(STARTER, `${src}.jpg`))
+    .resize({ width })
+    .jpeg({ quality: 82 })
+    .toFile(file);
 };
 const wp = join(WORK, 'wordpress');
 cpSync(join(POSTS_FIXTURES, 'wordpress'), wp, { recursive: true });
@@ -112,7 +118,34 @@ await photo(join(big, 'uploads/2023/01/starter.jpg'), 'kitchen', 1400);
 await photo(join(big, 'uploads/2023/02/aroha.jpg'), 'person-1', 900);
 const base = readFileSync(join(wp, 'export.xml'), 'utf8');
 const head = base.slice(0, base.indexOf('<item>'));
-const titles = ['Sourdough starter: a beginner’s guide to keeping it alive through winter', 'Our new rye loaf', 'Market day at the riverside', 'Closed for the public holiday', 'Meet Aroha, our new pastry chef', 'Why we stopped using palm oil', 'Croissant lamination, step by step', 'The bakery turns ten', 'Gluten-free trials', 'Autumn menu', 'Spring menu', 'Coffee pairing evening', 'Kids’ baking class', 'Supplier spotlight: Kōwhai Mill', 'Behind the counter', 'Wholesale orders now open', 'Christmas cake pre-orders', 'Hot cross buns are back', 'Our compost programme', 'New opening hours', 'Pie week', 'A visit from the food critic', 'Bread for the food bank', 'How we shape baguettes', 'Summer berry tarts', 'Thank you, Riverside'];
+const titles = [
+  'Sourdough starter: a beginner’s guide to keeping it alive through winter',
+  'Our new rye loaf',
+  'Market day at the riverside',
+  'Closed for the public holiday',
+  'Meet Aroha, our new pastry chef',
+  'Why we stopped using palm oil',
+  'Croissant lamination, step by step',
+  'The bakery turns ten',
+  'Gluten-free trials',
+  'Autumn menu',
+  'Spring menu',
+  'Coffee pairing evening',
+  'Kids’ baking class',
+  'Supplier spotlight: Kōwhai Mill',
+  'Behind the counter',
+  'Wholesale orders now open',
+  'Christmas cake pre-orders',
+  'Hot cross buns are back',
+  'Our compost programme',
+  'New opening hours',
+  'Pie week',
+  'A visit from the food critic',
+  'Bread for the food bank',
+  'How we shape baguettes',
+  'Summer berry tarts',
+  'Thank you, Riverside'
+];
 const item = ({ title, link, id, date, slug, status = 'publish', type = 'post', body, cats = [], tags = [] }) => `<item>
 <title><![CDATA[${title}]]></title>
 <link>${link}</link>
@@ -129,9 +162,22 @@ ${tags.map((c) => `<category domain="post_tag" nicename="${c}"><![CDATA[${c}]]><
 </item>`;
 const items = titles.map((t, i) => {
   const date = new Date(Date.UTC(2023, 0, 1 + i * 13));
-  const slug = t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const pics = i === 0 ? '<p><img src="https://riverside.example/wp-content/uploads/2023/01/starter.jpg" alt="A jar of starter"></p>' : i === 4 ? '<p><img src="https://riverside.example/wp-content/uploads/2023/02/aroha.jpg" alt="Aroha"></p><p><img src="https://riverside.example/wp-content/uploads/2023/02/aroha-kitchen.jpg" alt="In the kitchen"></p>' : i === 9 ? '<p><img src="https://riverside.example/wp-content/uploads/2023/05/autumn-menu.jpg" alt="The autumn menu"></p>' : '';
-  const links = i % 5 === 2 ? '<p>See <a href="https://riverside.example/order-online/">order online</a> or <a href="https://riverside.example/shop/gift-cards/">gift cards</a>.</p>' : '';
+  const slug = t
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  const pics =
+    i === 0
+      ? '<p><img src="https://riverside.example/wp-content/uploads/2023/01/starter.jpg" alt="A jar of starter"></p>'
+      : i === 4
+        ? '<p><img src="https://riverside.example/wp-content/uploads/2023/02/aroha.jpg" alt="Aroha"></p><p><img src="https://riverside.example/wp-content/uploads/2023/02/aroha-kitchen.jpg" alt="In the kitchen"></p>'
+        : i === 9
+          ? '<p><img src="https://riverside.example/wp-content/uploads/2023/05/autumn-menu.jpg" alt="The autumn menu"></p>'
+          : '';
+  const links =
+    i % 5 === 2
+      ? '<p>See <a href="https://riverside.example/order-online/">order online</a> or <a href="https://riverside.example/shop/gift-cards/">gift cards</a>.</p>'
+      : '';
   return item({
     title: t,
     link: `https://riverside.example/${date.toISOString().slice(0, 7).replace('-', '/')}/${slug}/`,
@@ -145,21 +191,58 @@ const items = titles.map((t, i) => {
   });
 });
 const recipes = ['Country loaf', 'Brown butter shortbread', 'Rhubarb galette'].map((t, i) =>
-  item({ title: t, link: `https://riverside.example/recipes/${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}/`, id: 300 + i, date: new Date(Date.UTC(2024, 2, 1 + i * 7)), slug: t.toLowerCase().replace(/[^a-z0-9]+/g, '-'), type: 'recipe', body: `<p>${t}.</p>` })
+  item({
+    title: t,
+    link: `https://riverside.example/recipes/${t.toLowerCase().replace(/[^a-z0-9]+/g, '-')}/`,
+    id: 300 + i,
+    date: new Date(Date.UTC(2024, 2, 1 + i * 7)),
+    slug: t.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    type: 'recipe',
+    body: `<p>${t}.</p>`
+  })
 );
 const pages = [
-  item({ title: 'Welcome to Riverside Bakery', link: 'https://riverside.example/', id: 400, slug: 'home', type: 'page', body: '<p>Bread and cakes, baked every morning by the river.</p>' }),
-  item({ title: 'About the bakery', link: 'https://riverside.example/about/', id: 401, slug: 'about', type: 'page', body: '<p>We have baked by the river since 2016.</p>' }),
-  item({ title: 'Wholesale', link: 'https://riverside.example/wholesale/', id: 402, slug: 'wholesale', type: 'page', body: '<p>Bread for cafés and restaurants.</p>' })
+  item({
+    title: 'Welcome to Riverside Bakery',
+    link: 'https://riverside.example/',
+    id: 400,
+    slug: 'home',
+    type: 'page',
+    body: '<p>Bread and cakes, baked every morning by the river.</p>'
+  }),
+  item({
+    title: 'About the bakery',
+    link: 'https://riverside.example/about/',
+    id: 401,
+    slug: 'about',
+    type: 'page',
+    body: '<p>We have baked by the river since 2016.</p>'
+  }),
+  item({
+    title: 'Wholesale',
+    link: 'https://riverside.example/wholesale/',
+    id: 402,
+    slug: 'wholesale',
+    type: 'page',
+    body: '<p>Bread for cafés and restaurants.</p>'
+  })
 ];
-writeFileSync(join(big, 'riverside-bakery.WordPress.2026-11-26.xml'), `${head}${[...items, ...recipes, ...pages].join('\n')}\n</channel>\n</rss>\n`);
+writeFileSync(
+  join(big, 'riverside-bakery.WordPress.2026-11-26.xml'),
+  `${head}${[...items, ...recipes, ...pages].join('\n')}\n</channel>\n</rss>\n`
+);
 const bigXml = join(big, 'riverside-bakery.WordPress.2026-11-26.xml');
 const notXml = join(WORK, 'not-an-export.xml');
 writeFileSync(notXml, '<html><body>This is a saved web page, not a WordPress export.</body></html>');
 
 // ---- Project ----
 // The review needs the project, not its preview: waiting for the editor alone keeps a busy machine's slow preview out of it.
-const made = await win.evaluate((o) => window.builder.projects.create(o), { name: 'Riverside Bakery', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const made = await win.evaluate((o) => window.builder.projects.create(o), {
+  name: 'Riverside Bakery',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 if (!made.ok) throw new Error(`project creation failed: ${made.message ?? JSON.stringify(made)}`);
 await win.waitForSelector('.editor', { timeout: 90000 });
 await pause(1500);
@@ -176,7 +259,10 @@ async function openImport() {
   const headBtn = panel.getByTestId('posts-import');
   if (await headBtn.isVisible().catch(() => false)) await headBtn.click();
   else {
-    await panel.getByRole('button', { name: / options$/ }).first().click();
+    await panel
+      .getByRole('button', { name: / options$/ })
+      .first()
+      .click();
     await win.getByRole('menuitem', { name: /^Import…/ }).click();
   }
   await importDialog.waitFor({ timeout: 10000 });
@@ -227,8 +313,14 @@ await modal.locator('.modal-body').evaluate((b) => b.scrollTo(0, 0));
 // The starter's About page offered to be replaced.
 const starters = modal.getByTestId('post-import-starter-pages');
 if (await starters.count()) {
-  await starters.getByRole('radio', { name: /Replace the starter/ }).first().click();
-  await modal.getByText(/takes the place of the starter/).first().waitFor({ timeout: 30000 });
+  await starters
+    .getByRole('radio', { name: /Replace the starter/ })
+    .first()
+    .click();
+  await modal
+    .getByText(/takes the place of the starter/)
+    .first()
+    .waitFor({ timeout: 30000 });
   await pause(400);
   await starters.scrollIntoViewIfNeeded();
   await shot('review-starter-replace', starters, { themes: ['light', 'dark'] });
@@ -293,7 +385,9 @@ await shot('review-markdown', '[data-testid="post-import-row"]');
 await closeModal();
 
 // ---- Blocked: a page already holds /blog/, where a new Posts collection would go ----
-const blocker = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Blog', route: '/blog/' }] }, { label: 'Add Blog page' }));
+const blocker = await win.evaluate(() =>
+  window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Blog', route: '/blog/' }] }, { label: 'Add Blog page' })
+);
 if (!blocker.ok) throw new Error(`could not add the blocking page: ${blocker.error?.message}`);
 await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 await shot('review-blocked', '[data-testid="post-import-problems"]');
@@ -318,7 +412,10 @@ await shot('read-failed', importDialog);
 await win.keyboard.press('Escape');
 await importDialog.waitFor({ state: 'detached' });
 await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
-await wrapHandler('project:commitPostImport', 'fail', { ok: false, message: 'The posts could not be imported: the project could not be saved. Check that there is space on the disk, then try again.' });
+await wrapHandler('project:commitPostImport', 'fail', {
+  ok: false,
+  message: 'The posts could not be imported: the project could not be saved. Check that there is space on the disk, then try again.'
+});
 await modal.getByTestId('post-import-confirm').click();
 await win.locator('.toast').first().waitFor({ timeout: 30000 });
 await pause(400);

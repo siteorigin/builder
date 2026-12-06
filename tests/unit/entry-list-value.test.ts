@@ -207,7 +207,10 @@ describe('a row that cannot be saved yet', () => {
     expect(rowComplete(added.staged[0], required)).toBe(false);
     const id = added.staged[0].id;
     // It can be filled in a cell at a time, moved among those waiting, and still saves nothing.
-    expect(changeList(base(), added.staged, { kind: 'field', itemId: id, field: 'minutes', value: 7 }, required)).toMatchObject({ save: null, kind: 'field' });
+    expect(changeList(base(), added.staged, { kind: 'field', itemId: id, field: 'minutes', value: 7 }, required)).toMatchObject({
+      save: null,
+      kind: 'field'
+    });
     const filled = changeList(base(), added.staged, { kind: 'field', itemId: id, field: 'question', value: 'Do you travel?' }, required)!;
     expect(filled.staged).toEqual([]);
     expect(filled.save!.map((r) => r.id)).toEqual(['i_cost', 'i_time', id]);
@@ -228,7 +231,11 @@ describe('a row that cannot be saved yet', () => {
 
   it('is removed without saving, and an edit of a row already saved is never held back by one waiting', () => {
     const added = changeList(base(), [], { kind: 'insert' }, required, makeId)!;
-    expect(changeList(base(), added.staged, { kind: 'remove', itemId: added.staged[0].id }, required)).toEqual({ staged: [], save: null, kind: 'remove' });
+    expect(changeList(base(), added.staged, { kind: 'remove', itemId: added.staged[0].id }, required)).toEqual({
+      staged: [],
+      save: null,
+      kind: 'remove'
+    });
     const edited = changeList(base(), added.staged, { kind: 'field', itemId: 'i_time', field: 'minutes', value: 3 }, required)!;
     expect(edited.save![1]).toMatchObject({ id: 'i_time', minutes: 3 });
     expect(edited.staged).toEqual(added.staged);
@@ -319,7 +326,12 @@ describe("a live session's copy editor and a list's rows", () => {
     expect(copyEditableField(s.collections.services.settings.fields!.note)).toBe(true);
     const grant = { props: {}, paused: false };
     const added = [...stored(s), { id: 'i_new', question: 'More?' }];
-    for (const faqs of [added, stored(s).slice(1), [...stored(s)].reverse(), stored(s).map((r, i) => (i ? r : { ...r, question: 'Cost?' }))]) {
+    for (const faqs of [
+      added,
+      stored(s).slice(1),
+      [...stored(s)].reverse(),
+      stored(s).map((r, i) => (i ? r : { ...r, question: 'Cost?' }))
+    ]) {
       expect(
         copyBatchProblem(s, grant, [
           {

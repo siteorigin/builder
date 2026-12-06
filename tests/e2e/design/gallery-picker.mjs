@@ -53,14 +53,20 @@ for (let i = 1; i <= 5; i++) {
   fixtures.push(dest);
 }
 // Two pictures with the same name, from two cards: the picker tells them apart by ID.
-for (const [dir, p, w] of [['', 'person-1', 700], ['second-card', 'person-3', 710]]) {
+for (const [dir, p, w] of [
+  ['', 'person-1', 700],
+  ['second-card', 'person-3', 710]
+]) {
   const dest = join(FIX, dir, 'IMG_4821.jpg');
   execFileSync('sips', ['-Z', String(w), join(STARTER, `${p}.jpg`), '--out', dest], { stdio: 'ignore' });
   fixtures.push(dest);
 }
 // A wide transparent logo, shown whole on the checker.
 const logo = join(FIX, 'harbour-lane-logo-horizontal.svg');
-writeFileSync(logo, '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="140" viewBox="0 0 640 140"><circle cx="70" cy="70" r="46" fill="#1b5e7a"/><text x="140" y="92" font-family="Georgia" font-size="64" fill="#1b5e7a">Harbour Lane</text></svg>');
+writeFileSync(
+  logo,
+  '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="140" viewBox="0 0 640 140"><circle cx="70" cy="70" r="46" fill="#1b5e7a"/><text x="140" y="92" font-family="Georgia" font-size="64" fill="#1b5e7a">Harbour Lane</text></svg>'
+);
 fixtures.push(logo);
 
 // ---- App ----
@@ -109,10 +115,16 @@ async function shot(state, check, { themes = THEMES, keep = false } = {}) {
     // The pointer rests on the empty toolbar, away from every tile, so no capture carries a leftover hover.
     if (!keep) await win.mouse.move(460, 25);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
-      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`);
+      throw new Error(
+        `state "${state}" (${theme}) did not render "${check}"; refusing to write (the window is in debug-${state}--${theme}.png)`
+      );
     }
     const path = join(OUT, `picker-${state}--${theme}.png`);
     await dock.screenshot({ path });
@@ -141,7 +153,10 @@ const search = picker.locator('input[type="search"]');
 
 // ---- The Business starter, then the fixtures through the real import seam ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -156,7 +171,8 @@ const snapA = await snapshot();
 let galleryImage;
 for (const p of Object.values(snapA.state.pages)) {
   for (const n of Object.values(p.nodes)) {
-    if (!galleryImage && n.kind === 'instance' && snapA.state.components[n.definitionId]?.componentId === 'media.gallery') galleryImage = n.props.images[0].image.assetId;
+    if (!galleryImage && n.kind === 'instance' && snapA.state.components[n.definitionId]?.componentId === 'media.gallery')
+      galleryImage = n.props.images[0].image.assetId;
   }
 }
 if (!galleryImage) throw new Error('the starter has no gallery to open the picker on');
@@ -164,7 +180,10 @@ await win.locator('.rail [aria-label="Assets"]').click();
 await pause(600);
 await win.locator(`[data-asset="${galleryImage}"]`).click();
 await win.locator('.asset-detail').waitFor();
-await win.locator('.asset-use', { hasText: /gallery/i }).first().click();
+await win
+  .locator('.asset-use', { hasText: /gallery/i })
+  .first()
+  .click();
 const openPicker = async () => {
   await win.locator('.insp-pick-open').first().click();
   await picker.waitFor({ timeout: 10000 });
@@ -253,7 +272,10 @@ await picker.locator('.insp-pick-grid').evaluate((el) => el.scrollTo(0, 0));
 await pause(300);
 await toTop();
 // The first images that can't be chosen, in view in the grid.
-await picker.locator('.insp-pick-tile[aria-disabled="true"]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+await picker
+  .locator('.insp-pick-tile[aria-disabled="true"]')
+  .first()
+  .evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await toTop();
 await waitThumbs();
 await shot('full', '.insp-pick-tile[aria-disabled="true"]', { themes: ['light'] });
@@ -272,7 +294,14 @@ await openPicker();
 const lostTile = picker.locator('.insp-pick-tile[aria-label*="hannah" i]').first();
 await lostTile.click();
 await tiles.nth(0).click();
-for (const f of [lost.file, ...lost.variants.map((v) => v.file), ...thinned.variants.map((v) => v.file), stripped.file, ...stripped.variants.map((v) => v.file)]) rmSync(join(snapB.dir, f), { force: true });
+for (const f of [
+  lost.file,
+  ...lost.variants.map((v) => v.file),
+  ...thinned.variants.map((v) => v.file),
+  stripped.file,
+  ...stripped.variants.map((v) => v.file)
+])
+  rmSync(join(snapB.dir, f), { force: true });
 await picker.locator('.insp-pick-gone').nth(2).waitFor({ timeout: 30000 });
 await picker.locator('.insp-pick-grid').evaluate((el) => el.scrollTo(0, 0));
 await toTop();
@@ -281,7 +310,10 @@ await shot('missing', '.insp-pick-gone');
 await toEnd();
 await shot('missing-end', '.insp-pick-order-miss', { themes: ['light'] });
 // The ones not chosen: a picture whose smaller copies are gone, and one with no file left.
-await picker.locator('.insp-pick-tile[aria-label*="brand photo" i]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+await picker
+  .locator('.insp-pick-tile[aria-label*="brand photo" i]')
+  .first()
+  .evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await toTop();
 await pause(600);
 await shot('missing-unchosen', '.insp-pick-tile[aria-disabled="true"] .insp-pick-gone');
@@ -293,7 +325,11 @@ await shot('missing-left-out', '.insp-pick-foot', { themes: ['light'] });
 await cancel();
 
 // The reviewed sibling: the media library grid in the sidebar, for comparison.
-await win.locator('.asset-back').first().click().catch(() => {});
+await win
+  .locator('.asset-back')
+  .first()
+  .click()
+  .catch(() => {});
 await pause(400);
 const side = win.locator('aside.side-panel');
 await side.locator('[data-asset]').first().waitFor();

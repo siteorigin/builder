@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const userData = mkdtempSync(join(tmpdir(), 'so-git-tls-'));
 vi.mock('electron', () => ({
   app: { getPath: () => userData },
-  utilityProcess: { fork: () => ({}) },
+  utilityProcess: { fork: () => ({}) }
 }));
 
 afterEach(() => {
@@ -26,7 +26,7 @@ describe('git worker TLS trust', () => {
     expect(env).toMatchObject({
       NODE_EXTRA_CA_CERTS: '/ca/corp.pem',
       SSL_CERT_FILE: '/ca/file.pem',
-      SSL_CERT_DIR: '',
+      SSL_CERT_DIR: ''
     });
     expect(env.SECRET_KEY).toBeUndefined();
   });
@@ -55,8 +55,8 @@ describe('git worker TLS trust', () => {
         getCACertificates: (() => {
           throw new Error('no');
         }) as never,
-        setDefaultCACertificates: set,
-      }),
+        setDefaultCACertificates: set
+      })
     ).toBe(false);
     expect(set).not.toHaveBeenCalled();
   });
@@ -76,7 +76,7 @@ describe('git worker TLS trust', () => {
       getCACertificates: (() => ['a']) as never,
       setDefaultCACertificates: () => {
         throw new Error('no');
-      },
+      }
     };
     expect(trustSystemCAs(api)).toBe(false);
   });

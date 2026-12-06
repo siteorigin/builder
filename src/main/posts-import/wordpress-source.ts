@@ -8,14 +8,47 @@ import type { LinkValue, RichText } from '@shared/types';
 import { isCalendarDate } from '@shared/dates';
 import { isImageBlock, linkFromTarget, type RichPages } from '@shared/richtext';
 import { decodeEntities } from '@shared/html-entities';
-import { MAX_POST_GALLERY_PICTURES, autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type GalleryPicture, type ReadHtmlOptions } from './html';
-import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPart, type SoPicture } from './siteorigin';
+import {
+  MAX_POST_GALLERY_PICTURES,
+  autop,
+  emptyReport,
+  htmlToPlain,
+  htmlToRichText,
+  wordpressHtml,
+  type GalleryPicture,
+  type ReadHtmlOptions
+} from './html';
+import {
+  MAX_LAYOUT_WIDGETS,
+  pageBuilderParts,
+  unsupportedWidgets,
+  widgetHtml,
+  widgetName,
+  widgetSections,
+  type SoPart,
+  type SoPicture
+} from './siteorigin';
 import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
 import { BLOCK_EDITOR, gutenbergParts, gutenbergSections } from './gutenberg';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
 import { pathExtension } from './file-formats';
-import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceSettings, type SourceTerm, type SourceWidget } from './source';
+import {
+  MAX_IMPORT_PAGES,
+  MAX_IMPORT_POSTS,
+  PICTURE_EXTENSIONS,
+  POSTS_PER_BATCH,
+  importedPageId,
+  overLimit,
+  type KnownPosts,
+  type ParsedSource,
+  type ReportProgress,
+  type SourcePage,
+  type SourcePost,
+  type SourceSettings,
+  type SourceTerm,
+  type SourceWidget
+} from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import { acfFieldOf, acfSettingsKept, customFieldsOf, keptFieldMeta, type AcfField } from './wordpress-fields';
@@ -53,7 +86,8 @@ export function wordpressDay(...dates: string[]): string | null {
 function statusDraft(status: string, password: boolean): { draft: boolean; reason?: string; live?: true } | undefined {
   if (status === 'trash' || status === 'auto-draft' || status === 'inherit') return undefined;
   const locked = (reason: string, joint = ' and') => ({ draft: true, reason: password ? `${reason}${joint} password-protected` : reason });
-  if (status === 'publish') return password ? { draft: true, reason: 'it was password-protected', live: true } : { draft: false, live: true };
+  if (status === 'publish')
+    return password ? { draft: true, reason: 'it was password-protected', live: true } : { draft: false, live: true };
   if (status === 'draft') return password ? { draft: true, reason: 'it was password-protected' } : { draft: true };
   if (status === 'future') return locked('it was scheduled, not yet published', ', and');
   if (status === 'pending') return locked('it was waiting for review');
@@ -89,7 +123,37 @@ function namesOf(titles: string[]): string {
  * Post types WordPress (and the plugins most sites run) keep for themselves, never content an author would import into
  * a collection: the review never offers them (#2132). Any type starting `wp_` is WordPress's own too.
  */
-const INTERNAL_TYPES = new Set(['post', 'page', 'attachment', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'acf-field', 'acf-field-group', 'acf-post-type', 'acf-taxonomy', 'acf-ui-options-page', 'wpcf7_contact_form', 'shop_order', 'shop_order_refund', 'shop_order_placehold', 'shop_coupon', 'shop_webhook', 'product_variation', 'scheduled-action', 'elementor_library', 'elementor-hf', 'elementor_font', 'elementor_icons', 'elementor_snippet', 'jp_mem_plan', 'feedback']);
+const INTERNAL_TYPES = new Set([
+  'post',
+  'page',
+  'attachment',
+  'revision',
+  'nav_menu_item',
+  'custom_css',
+  'customize_changeset',
+  'oembed_cache',
+  'user_request',
+  'acf-field',
+  'acf-field-group',
+  'acf-post-type',
+  'acf-taxonomy',
+  'acf-ui-options-page',
+  'wpcf7_contact_form',
+  'shop_order',
+  'shop_order_refund',
+  'shop_order_placehold',
+  'shop_coupon',
+  'shop_webhook',
+  'product_variation',
+  'scheduled-action',
+  'elementor_library',
+  'elementor-hf',
+  'elementor_font',
+  'elementor_icons',
+  'elementor_snippet',
+  'jp_mem_plan',
+  'feedback'
+]);
 /** A post type key as WordPress allows one: lowercase letters, digits, dashes and underscores, at most 20. */
 const TYPE_KEY = /^[a-z0-9_-]{1,20}$/;
 /** A custom post type an import may bring into a collection (#2132): one of the site's own, not WordPress's. */
@@ -98,13 +162,27 @@ export function isCustomPostType(type: string): boolean {
 }
 
 /** Taxonomies of a custom post type's items that are WordPress's own, never the author's groupings. */
-const INTERNAL_TAXONOMIES = new Set(['category', 'post_tag', 'post_format', 'nav_menu', 'link_category', 'wp_theme', 'wp_template_part_area', 'wp_pattern_category']);
+const INTERNAL_TAXONOMIES = new Set([
+  'category',
+  'post_tag',
+  'post_format',
+  'nav_menu',
+  'link_category',
+  'wp_theme',
+  'wp_template_part_area',
+  'wp_pattern_category'
+]);
 
 /** Kinds left out that are counted only, never named: a site can hold thousands, and none is content the author would look for. */
 const UNNAMED_KINDS: ReadonlySet<string> = new Set(['revision', 'nav_menu_item']);
 
 /** The plural, for counts in the report. */
-const KINDS: Record<string, [string, string]> = { page: ['page', 'pages'], nav_menu_item: ['menu item', 'menu items'], revision: ['revision', 'revisions'], wp_block: ['reusable block', 'reusable blocks'] };
+const KINDS: Record<string, [string, string]> = {
+  page: ['page', 'pages'],
+  nav_menu_item: ['menu item', 'menu items'],
+  revision: ['revision', 'revisions'],
+  wp_block: ['reusable block', 'reusable blocks']
+};
 
 /** A post or page of the site a link can go to, by its key. */
 interface LinkTarget {
@@ -146,9 +224,25 @@ export interface WordPressSourceOptions {
  * to it in batches as they are read (POSTS_PER_BATCH at a time, in order), and the source returned holds only those
  * read after the last batch; pages are few, and come in the source returned. `progress` is told how far the read has got.
  */
-export async function wordpressSource(site: WordPressSite, { label, pictures: lookup, pages, emit, known, withPages = false, postTypes, consume = false, progress, dump = false }: WordPressSourceOptions): Promise<ParsedSource> {
+export async function wordpressSource(
+  site: WordPressSite,
+  {
+    label,
+    pictures: lookup,
+    pages,
+    emit,
+    known,
+    withPages = false,
+    postTypes,
+    consume = false,
+    progress,
+    dump = false
+  }: WordPressSourceOptions
+): Promise<ParsedSource> {
   // Why a picture an item names is not there: an export of posts alone lists none; a database lost it.
-  const notIncluded = dump ? 'the database does not hold it.' : 'the export does not include it. Export All content to bring pictures’ details along.';
+  const notIncluded = dump
+    ? 'the database does not hold it.'
+    : 'the export does not include it. Export All content to bring pictures’ details along.';
   let siteOrigin: string | undefined;
   try {
     siteOrigin = site.home ? new URL(site.home).origin : undefined;
@@ -164,7 +258,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   // Two logins that make one slug can't both have it (WordPress numbers the second), so neither is guessed at.
   const slugCounts = new Map<string, number>();
   for (const a of site.authors) slugCounts.set(a.slug || authorSlug(a.login), (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) + 1);
-  const authorSlugs = new Map(site.authors.map((a) => [a.login, (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) > 1 ? '' : a.slug || authorSlug(a.login)]));
+  const authorSlugs = new Map(
+    site.authors.map((a) => [a.login, (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) > 1 ? '' : a.slug || authorSlug(a.login)])
+  );
   const categorySlugs = new Map(site.terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, decodeSlug(t.slug)]));
   const listedSlugs = new Set(categorySlugs.values());
   const language = site.language.slice(0, 40);
@@ -218,8 +314,18 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     available.set(type, (available.get(type) ?? 0) + live);
   }
   const customs = [...available.keys()].filter((t) => t !== 'post');
-  const chosen = new Set(postTypes ? postTypes.filter((t) => available.has(t)) : available.has('post') ? ['post'] : customs.length === 1 && !withPages ? customs : []);
-  const typeList = [...available].sort(([a], [b]) => Number(b === 'post') - Number(a === 'post')).map(([type, count]) => ({ type, count, chosen: chosen.has(type) }));
+  const chosen = new Set(
+    postTypes
+      ? postTypes.filter((t) => available.has(t))
+      : available.has('post')
+        ? ['post']
+        : customs.length === 1 && !withPages
+          ? customs
+          : []
+  );
+  const typeList = [...available]
+    .sort(([a], [b]) => Number(b === 'post') - Number(a === 'post'))
+    .map(([type, count]) => ({ type, count, chosen: chosen.has(type) }));
   // Sorting out every item (an attachment's caption is read here) is a step of its own before the posts are (#3691).
   for (const [n, item] of site.items.entries()) {
     progress?.({ phase: 'index', done: n, total: site.items.length });
@@ -231,8 +337,15 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       const alt = item.meta.get('_wp_attachment_image_alt');
       // An attachment's caption is its excerpt, as WordPress's media library writes it.
       // Read before it is cut, so a long address in a link never takes the caption's words with it.
-      const caption = htmlToPlain(item.excerpt.slice(0, 200 * FIELD_CHARS)).replace(/\s+/g, ' ').trim().slice(0, FIELD_CHARS);
-      attachments.set(id, { src: item.attachmentUrl ?? '', alt: alt ? alt.trim().slice(0, FIELD_CHARS) : '', ...(caption ? { caption } : {}) });
+      const caption = htmlToPlain(item.excerpt.slice(0, 200 * FIELD_CHARS))
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, FIELD_CHARS);
+      attachments.set(id, {
+        src: item.attachmentUrl ?? '',
+        alt: alt ? alt.trim().slice(0, FIELD_CHARS) : '',
+        ...(caption ? { caption } : {})
+      });
       if (isImageAttachment(item)) images.add(id);
       const { parent } = item;
       // A gallery that names no pictures shows the post's attached images, never its documents or sound.
@@ -241,8 +354,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
         list.push({ id, order: item.menuOrder || 0 });
         attachedTo.set(parent, list);
       }
-    }
-    else if (type === 'nav_menu_item') menuItems.push(item);
+    } else if (type === 'nav_menu_item') menuItems.push(item);
     else if (chosen.has(type)) items.push(item);
     else if (type === 'page' && withPages) pageItems.push(item);
     // A type not chosen is named with the items choosing it would bring: one in the trash never comes.
@@ -256,7 +368,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   }
 
   // WordPress shows a post's attached pictures by menu order, then by ID.
-  const attachedIds = new Map([...attachedTo].map(([parent, list]) => [parent, list.sort((a, b) => a.order - b.order || Number(a.id) - Number(b.id)).map((a) => a.id)]));
+  const attachedIds = new Map(
+    [...attachedTo].map(([parent, list]) => [
+      parent,
+      list.sort((a, b) => a.order - b.order || Number(a.id) - Number(b.id)).map((a) => a.id)
+    ])
+  );
 
   // The posts imported before from this site, for links to those the export leaves out.
   const earlierIds = siteKey && known && Object.hasOwn(known.ids, siteKey) ? known.ids[siteKey] : undefined;
@@ -322,7 +439,8 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       const id = postIdOf(item).postId!;
       const entry = here && !asPage && earlierIds && Object.hasOwn(earlierIds, id) ? earlierIds[id] : undefined;
       const { url } = entry ? ownUrl(item) : {};
-      if (entry && url && !url.search && (!siteOrigin || url.origin === siteOrigin)) leftHere.set(sitePath(url.pathname).toLowerCase(), entry);
+      if (entry && url && !url.search && (!siteOrigin || url.origin === siteOrigin))
+        leftHere.set(sitePath(url.pathname).toLowerCase(), entry);
       return false;
     }
     if (here) l.here++;
@@ -385,9 +503,18 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     if (available.has(item.type)) return `its type (“${item.type}”) is not chosen for this import`;
     return 'it links to a kind of item the import doesn’t bring';
   };
-  const menuRead = wordpressMenus(site, menuItems, { imported: (id) => byId.get(id), atPath: (path) => byPath.get(path), why, home: site.home });
+  const menuRead = wordpressMenus(site, menuItems, {
+    imported: (id) => byId.get(id),
+    atPath: (path) => byPath.get(path),
+    why,
+    home: site.home
+  });
   menuItems.length = 0;
-  if (menuRead.left) skipped.set('nav_menu_item', Array.from({ length: menuRead.left }, () => ''));
+  if (menuRead.left)
+    skipped.set(
+      'nav_menu_item',
+      Array.from({ length: menuRead.left }, () => '')
+    );
 
   // From here, consumed, each post is let go of once it is read: the site keeps none of its items.
   if (consume) site.items.length = 0;
@@ -403,7 +530,13 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
    * sections of the site's design where they can (#2154, #2491); a post's go into its text. `builder` names the one that
    * made its layout.
    */
-  const readText = (item: WordPressItem, itemMeta: PostMeta, asPage = false): { body: RichText; widgets?: SourceWidget[]; builder?: string; galleryHeadings?: SourcePage['galleryHeadings']; notes: string[] } | { failed: string } => {
+  const readText = (
+    item: WordPressItem,
+    itemMeta: PostMeta,
+    asPage = false
+  ):
+    | { body: RichText; widgets?: SourceWidget[]; builder?: string; galleryHeadings?: SourcePage['galleryHeadings']; notes: string[] }
+    | { failed: string } => {
     const report = emptyReport();
     const footnotes = footnotesOf(itemMeta);
     // A relative address is read from the item's own address, as a browser on the old site read it.
@@ -439,9 +572,13 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       // its old address; a picture's address stays a link to the old site, as it was.
       // Its own uploads only: not another host's named without a scheme (`//cdn.example/…`, read here as `relative:`
       // when the export names no site), and an old `http://` link to the site's own host as its `https://` one.
-      const uploadsHere = url.protocol === 'relative:' ? url.host === 'site' : !!siteOrigin && url.protocol === 'http:' && new URL(siteOrigin).protocol === 'https:' && url.host === new URL(siteOrigin).host;
+      const uploadsHere =
+        url.protocol === 'relative:'
+          ? url.host === 'site'
+          : !!siteOrigin && url.protocol === 'http:' && new URL(siteOrigin).protocol === 'https:' && url.host === new URL(siteOrigin).host;
       if ((onSite || uploadsHere) && (url.protocol !== 'relative:' || url.host === 'site') && isUploadsFile(url)) {
-        if (url.protocol === 'relative:') return { type: 'document', target: media.fileKey(`${url.pathname}${url.search}`), ...(newTab ? { newTab: true } : {}) };
+        if (url.protocol === 'relative:')
+          return { type: 'document', target: media.fileKey(`${url.pathname}${url.search}`), ...(newTab ? { newTab: true } : {}) };
         // Its own address with only the scheme changed, a `#page=3` and all: the download leaves the fragment out.
         // A user name or password in it is never shown in the review or kept in a link.
         const own = new URL(url.href);
@@ -460,7 +597,14 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       const found = p !== null ? byId.get(p) : selected ? undefined : byPath.get(sitePath(url.pathname).toLowerCase());
       const section = url.hash.length > 1 ? url.hash : '';
       // The ID has done its work once the post is found; the rest of the query goes on to its new address.
-      const query = p === null ? url.search : `?${url.search.slice(1).split('&').filter((pair) => !new URLSearchParams(`&${pair}`).has(selector)).join('&')}`;
+      const query =
+        p === null
+          ? url.search
+          : `?${url.search
+              .slice(1)
+              .split('&')
+              .filter((pair) => !new URLSearchParams(`&${pair}`).has(selector))
+              .join('&')}`;
       const rest = query.length > 1 ? query : '';
       if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links);
       if (found) return postLink(found.key, t, query, section, newTab, links);
@@ -469,11 +613,20 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       if (left) return entryLink(left, t, query, section, newTab, links);
       // A post this export leaves out that the project already has: its entry, its query going with it as a post's does.
       const route = websitePath(url.pathname);
-      const earlier = !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected || route === null ? undefined : earlierPath(route.toLowerCase());
+      const earlier = !inSite(url)
+        ? undefined
+        : p !== null
+          ? atHome(url) && earlierIds && Object.hasOwn(earlierIds, p)
+            ? earlierIds[p]
+            : undefined
+          : selected || route === null
+            ? undefined
+            : earlierPath(route.toLowerCase());
       if (earlier) return entryLink(earlier, t, query, section, newTab, links);
       // A page an earlier import of this site brought, still in the project, by its ID: wherever it is now.
       const earlierPage = p !== null && siteKey && inSite(url) && atHome(url) ? importedPageId(siteKey, p) : undefined;
-      if (earlierPage && Object.hasOwn(pages, earlierPage)) return pageLink(pages[earlierPage].route, t, rest, section, pages, newTab, links);
+      if (earlierPage && Object.hasOwn(pages, earlierPage))
+        return pageLink(pages[earlierPage].route, t, rest, section, pages, newTab, links);
       // A page of the project at the same address, its section kept; never for an address WordPress read by its query.
       const page = selected || route === null ? null : pageLink(route, t, url.search, section, pages, newTab, links);
       if (page) return page;
@@ -486,10 +639,26 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
     // A web address alone on a line of a classic post is one WordPress shows embedded.
-    const prose = (html: string) => (blocks ? html : html.replace(/^[ \t]*(https?:\/\/[^\s<>"]+)[ \t]*$/gm, (_m, url: string) => (report.embedLinks++, `<p><a href="${url}">${url}</a></p>`)));
+    const prose = (html: string) =>
+      blocks
+        ? html
+        : html.replace(
+            /^[ \t]*(https?:\/\/[^\s<>"]+)[ \t]*$/gm,
+            (_m, url: string) => (report.embedLinks++, `<p><a href="${url}">${url}</a></p>`)
+          );
     const postId = item.id;
-    const gallery = { picture: (id: string) => attachments.get(id) ?? null, attached: (post: string | null) => attachedIds.get(post ?? postId) ?? [] };
-    const opts: ReadHtmlOptions = { image: (img) => media.key(img.src), link, autop: !blocks, shortcodes: true, gallery, wordpress: { footnotes } };
+    const gallery = {
+      picture: (id: string) => attachments.get(id) ?? null,
+      attached: (post: string | null) => attachedIds.get(post ?? postId) ?? []
+    };
+    const opts: ReadHtmlOptions = {
+      image: (img) => media.key(img.src),
+      link,
+      autop: !blocks,
+      shortcodes: true,
+      gallery,
+      wordpress: { footnotes }
+    };
     const meta = (key: string) => itemMeta.get(key);
     let body: RichText;
     let widgets: SourceWidget[] = [];
@@ -503,7 +672,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       const pageBuilder = elementor === null ? pageBuilderParts(content, meta('panels_data')) : null;
       // A page's block-editor layouts (#3874): around a Page Builder layout in it, in the text Page Builder leaves.
       // Never on one with footnotes, which its text shows once, under the text that numbers them: read whole, as before.
-      const blockEditor = asPage && blocks && elementor === null && !/<sup\b[^<>]*\bdata-fn\s*=|<!--\s*wp:footnotes\b/i.test(content) ? (pageBuilder ? pageBuilder.flatMap((p) => ('html' in p ? (gutenbergParts(p.html) ?? [p]) : [p])) : gutenbergParts(content)) : null;
+      const blockEditor =
+        asPage && blocks && elementor === null && !/<sup\b[^<>]*\bdata-fn\s*=|<!--\s*wp:footnotes\b/i.test(content)
+          ? pageBuilder
+            ? pageBuilder.flatMap((p) => ('html' in p ? (gutenbergParts(p.html) ?? [p]) : [p]))
+            : gutenbergParts(content)
+          : null;
       if (blockEditor && !pageBuilder) builder = BLOCK_EDITOR;
       const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? blockEditor ?? pageBuilder);
       if (!parts) {
@@ -511,7 +685,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
         if (elementor === 'damaged') {
           // Nothing read at all is never brought as an empty page or post.
           if (!body.length) return { failed: 'its Elementor layout is damaged.' };
-          layoutNotes.push('Its Elementor layout could not be read: its text is the plain copy WordPress kept of it, without the layout’s sections.');
+          layoutNotes.push(
+            'Its Elementor layout could not be read: its text is the plain copy WordPress kept of it, without the layout’s sections.'
+          );
         }
       } else {
         // A Page Builder layout (#2154): its widgets read where they are among the text around them, as HTML. Each piece
@@ -520,7 +696,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
         const picture = (p: SoPicture) => {
           const listed = p.id ? attachments.get(p.id) : undefined;
           const src = listed?.src || p.url;
-          return src ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS), ...(listed?.caption ? { caption: listed.caption } : {}) } : null;
+          return src
+            ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS), ...(listed?.caption ? { caption: listed.caption } : {}) }
+            : null;
         };
         const budget = { left: MAX_POST_GALLERY_PICTURES };
         const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks, budget);
@@ -530,9 +708,16 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
         const alone = builder === ELEMENTOR;
         const notes = alone ? [] : footnotes.map((f) => ({ ...f, content: wordpressHtml(f.content, report, undefined, false) }));
         const written = { ...opts, autop: false, shortcodes: false, wordpress: { footnotes: notes } };
-        const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) => wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false, into === report ? budget : undefined);
-        if (!asPage && alone) body = parts.flatMap((p) => ('html' in p ? [] : p.widgets.flatMap((w) => htmlToRichText(asHtml(w), written, report))));
-        else if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map((w) => asHtml(w)).join('\n'))).join('\n'), written, report);
+        const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) =>
+          wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false, into === report ? budget : undefined);
+        if (!asPage && alone)
+          body = parts.flatMap((p) => ('html' in p ? [] : p.widgets.flatMap((w) => htmlToRichText(asHtml(w), written, report))));
+        else if (!asPage)
+          body = htmlToRichText(
+            parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map((w) => asHtml(w)).join('\n'))).join('\n'),
+            written,
+            report
+          );
         else {
           // A page's widgets fill sections of the site's design where they can, between its text.
           body = [];
@@ -565,7 +750,8 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
               const text = htmlToRichText(wordpressHtml(h, aside, undefined, true), { ...written, wordpress: { footnotes: [] } }, aside);
               // A player, a frame or a form it can't bring goes there too, which says so; a shortcode removed is named here.
               if (aside.embeds.length || aside.forms || text.some((b) => 'assetId' in b)) return null;
-              for (const n of aside.shortcodes) if (!report.shortcodes.includes(n) && report.shortcodes.length < 20) report.shortcodes.push(n);
+              for (const n of aside.shortcodes)
+                if (!report.shortcodes.includes(n) && report.shortcodes.length < 20) report.shortcodes.push(n);
               return text;
             }
           };
@@ -596,14 +782,23 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
               }
               flush();
               const aside = emptyReport();
-              widgets.push({ at: body.length, sections, fallback: htmlToRichText(asHtml(w, aside), { ...written, wordpress: { footnotes: [] } }, aside), ...(w.kind === 'gutenberg' ? { blocks: true as const } : {}) });
+              widgets.push({
+                at: body.length,
+                sections,
+                fallback: htmlToRichText(asHtml(w, aside), { ...written, wordpress: { footnotes: [] } }, aside),
+                ...(w.kind === 'gutenberg' ? { blocks: true as const } : {})
+              });
             }
           }
           flush(true);
         }
-        if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more'))) layoutNotes.push(`Its ${builder} layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
+        if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more')))
+          layoutNotes.push(`Its ${builder} layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
         const unsupported = unsupportedWidgets(parts).map((n) => `“${builder === ELEMENTOR ? elementorWidgetName(n) : widgetName(n)}”`);
-        if (unsupported.length) layoutNotes.push(`${unsupported.length === 1 ? `A ${builder} widget` : `${builder} widgets`} the import can’t bring ${unsupported.length === 1 ? 'was' : 'were'} left out: ${unsupported.slice(0, 10).join(', ')}${unsupported.length > 10 ? ` and ${unsupported.length - 10} more` : ''}.`);
+        if (unsupported.length)
+          layoutNotes.push(
+            `${unsupported.length === 1 ? `A ${builder} widget` : `${builder} widgets`} the import can’t bring ${unsupported.length === 1 ? 'was' : 'were'} left out: ${unsupported.slice(0, 10).join(', ')}${unsupported.length > 10 ? ` and ${unsupported.length - 10} more` : ''}.`
+          );
         if (parts.some((p) => 'widgets' in p && p.damaged)) {
           // A layout that can't be read, with nothing else to bring, is never brought as an empty page or post.
           if (!body.length && !widgets.length) return { failed: 'its Page Builder layout is damaged.' };
@@ -614,7 +809,12 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       return { failed: (e as Error).message };
     }
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
-    return { body, ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}), ...(galleryHeadings.length ? { galleryHeadings } : {}), notes: [...reportNotes(report), ...links.list(), ...layoutNotes] };
+    return {
+      body,
+      ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
+      ...(galleryHeadings.length ? { galleryHeadings } : {}),
+      notes: [...reportNotes(report), ...links.list(), ...layoutNotes]
+    };
   };
 
   /**
@@ -623,7 +823,11 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
    * looked for in the chosen folder with the text's pictures. A note says when the export lists none of them.
    */
   const sharing = (named: Array<{ id: string; url: string }>): { keys: { socialImages?: string[] }; notes: string[] } => {
-    const refs = [...new Set(named.flatMap(({ id, url }) => [...(id && attachments.get(id)?.src ? [attachments.get(id)!.src] : []), ...(url ? [url] : [])]))];
+    const refs = [
+      ...new Set(
+        named.flatMap(({ id, url }) => [...(id && attachments.get(id)?.src ? [attachments.get(id)!.src] : []), ...(url ? [url] : [])])
+      )
+    ];
     const socialImages = refs.map((ref) => media.key(ref));
     const notes = !socialImages.length && named.some(({ id }) => id) ? [`Its sharing picture was left out: ${notIncluded}`] : [];
     return { keys: socialImages.length ? { socialImages } : {}, notes };
@@ -650,7 +854,14 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     const custom = customFields ? { customFields } : {};
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
-      add({ ...failed, ...(status.live ? { wasLive: true as const } : {}), ...shared.keys, ...custom, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes, ...shared.notes] });
+      add({
+        ...failed,
+        ...(status.live ? { wasLive: true as const } : {}),
+        ...shared.keys,
+        ...custom,
+        ...(search.seo ? { seo: search.seo } : {}),
+        notes: [...failed.notes, ...search.notes, ...shared.notes]
+      });
       continue;
     }
     const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';
@@ -672,7 +883,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
       ...(status.live ? { wasLive: true as const } : {}),
       ...(login ? { author: (authors.get(login) || login).slice(0, FIELD_CHARS) } : {}),
-      ...(login && (authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login)) ? { authorSlug: authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login) } : {}),
+      ...(login && (authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login))
+        ? { authorSlug: authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login) }
+        : {}),
       ...(() => {
         // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote.
         const shown = about.excerpt || teaser(item.content);
@@ -680,7 +893,11 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       })(),
       ...filing(item),
       body: read.body,
-      ...(thumbUrl ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) } : thumbId ? { featuredLost: true } : {}),
+      ...(thumbUrl
+        ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) }
+        : thumbId
+          ? { featuredLost: true }
+          : {}),
       ...shared.keys,
       ...(oldPath ? { oldPath } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
@@ -698,7 +915,9 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     // WordPress's static front page is at the site's own address.
     const { url } = ownUrl(item);
     // A database names it (#3705); an export says only where each page is.
-    const frontPage = options ? front === 'page' && item.id === frontId : !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
+    const frontPage = options
+      ? front === 'page' && item.id === frontId
+      : !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
     const title = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
     const { meta } = item;
     const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin);
@@ -731,9 +950,14 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     });
   }
   // The site's icon and its theme's logo (#3705), after every post's and page's pictures, so theirs keep their keys.
-  const settings: SourceSettings | undefined = options ? { ...(siteName ? { name: siteName } : {}), ...(tagline ? { tagline } : {}), ...(language ? { language } : {}), front } : undefined;
+  const settings: SourceSettings | undefined = options
+    ? { ...(siteName ? { name: siteName } : {}), ...(tagline ? { tagline } : {}), ...(language ? { language } : {}), front }
+    : undefined;
   const lostPictures: string[] = [];
-  for (const [option, setting, said] of [['site_icon', 'icon', 'The site icon'], ['custom_logo', 'logo', 'The site’s logo']] as const) {
+  for (const [option, setting, said] of [
+    ['site_icon', 'icon', 'The site icon'],
+    ['custom_logo', 'logo', 'The site’s logo']
+  ] as const) {
     const id = options?.get(option)?.trim() ?? '';
     if (!settings || !/^[1-9]\d{0,19}$/.test(id)) continue;
     const src = attachments.get(id)?.src;
@@ -748,31 +972,69 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     const n = titles.length;
     // A type the author can choose in the review is named by its key, which is all the export says of it.
     if (available.has(type)) {
-      out.push(type === 'post' ? `${n} ${n === 1 ? 'post' : 'posts'}${namesOf(titles)}: posts are not chosen for this import.` : `${n} “${type}” ${n === 1 ? 'item' : 'items'}${namesOf(titles)}: its type is not chosen for this import.`);
+      out.push(
+        type === 'post'
+          ? `${n} ${n === 1 ? 'post' : 'posts'}${namesOf(titles)}: posts are not chosen for this import.`
+          : `${n} “${type}” ${n === 1 ? 'item' : 'items'}${namesOf(titles)}: its type is not chosen for this import.`
+      );
       continue;
     }
     const [one, many] = KINDS[type] ?? ['other item', 'other items'];
     // Pages come in only with posts going into Posts: an import into another collection brings posts alone. A menu's
     // items come as its links (#3706): those left are in no menu, or past the most one takes.
-    const leftOut = type === 'nav_menu_item' ? `${n === 1 ? 'it is' : 'they are'} in no menu the import can bring` : type === 'page' ? 'pages come in only when posts are imported into Posts' : withPages ? 'only posts and pages are imported' : 'only posts are imported';
+    const leftOut =
+      type === 'nav_menu_item'
+        ? `${n === 1 ? 'it is' : 'they are'} in no menu the import can bring`
+        : type === 'page'
+          ? 'pages come in only when posts are imported into Posts'
+          : withPages
+            ? 'only posts and pages are imported'
+            : 'only posts are imported';
     out.push(`${n} ${n === 1 ? one : many}${namesOf(titles)}: ${leftOut}.`);
   }
-  if (unpublished.length) out.push(`${unpublished.length} ${unpublished.length === 1 ? 'post' : 'posts'}${namesOf(unpublished)} in the trash or never started.`);
-  if (unpublishedPages.length) out.push(`${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`);
+  if (unpublished.length)
+    out.push(`${unpublished.length} ${unpublished.length === 1 ? 'post' : 'posts'}${namesOf(unpublished)} in the trash or never started.`);
+  if (unpublishedPages.length)
+    out.push(
+      `${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`
+    );
   // Only an export (or dump) of a site its posts are known by again brings the rest when imported again.
   const again = siteKey ? (dump ? 'dump' : 'export') : null;
   if (limit.posts.over) out.push(overLimit(limit.posts.over, ['post', 'posts'], MAX_IMPORT_POSTS, again));
   if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, again, true));
   if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
   if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
-  return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), ...(dump ? { dump: true } : {}), media: media.items, ...(menuRead.menus.length ? { menus: menuRead.menus } : {}), skipped: out, ...(settings ? { settings } : {}) };
+  return {
+    kind: 'wordpress',
+    label,
+    pictures: lookup.origin,
+    ...(siteOrigin ? { site: siteOrigin } : {}),
+    ...(siteKey ? { siteKey } : {}),
+    ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}),
+    posts,
+    ...(withPages ? { pages: sourcePages } : {}),
+    ...(typeList.length ? { postTypes: typeList } : {}),
+    ...(dump ? { dump: true } : {}),
+    media: media.items,
+    ...(menuRead.menus.length ? { menus: menuRead.menus } : {}),
+    skipped: out,
+    ...(settings ? { settings } : {})
+  };
 }
 
 /**
  * The meta keys wordpressSource reads: an attachment's alternative text, a post's featured picture, its footnotes, its
  * Elementor and Page Builder layouts, and its SEO plugins' settings. A review keeps only these (keptItem).
  */
-const KEPT_META: ReadonlySet<string> = new Set(['_wp_attachment_image_alt', '_thumbnail_id', 'footnotes', '_elementor_edit_mode', '_elementor_data', 'panels_data', ...SEO_META_KEYS]);
+const KEPT_META: ReadonlySet<string> = new Set([
+  '_wp_attachment_image_alt',
+  '_thumbnail_id',
+  'footnotes',
+  '_elementor_edit_mode',
+  '_elementor_data',
+  'panels_data',
+  ...SEO_META_KEYS
+]);
 const NO_META: PostMeta = postMeta([]);
 const NO_TERMS: readonly WordPressItemTerm[] = [];
 
@@ -811,8 +1073,39 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
   const options = site.options ? [...site.options].filter(([name]) => SETTING_OPTIONS.has(name)) : null;
   // A term of another taxonomy that a menu links to, which names the link that has no words of its own.
   const linked = new Set<string>();
-  for (const it of site.items) if (it.type === 'nav_menu_item' && (it.meta.get('_menu_item_type') ?? '').trim() === 'taxonomy') linked.add(`${(it.meta.get('_menu_item_object') ?? '').trim()}\n${(it.meta.get('_menu_item_object_id') ?? '').trim().replace(/^\+?0*(?=\d)/, '')}`);
-  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`)).map(({ id, taxonomy, slug, name }) => ({ id, taxonomy, slug, name })), authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })), ...(site.menus ? { menus: site.menus.map((m) => ({ term: { id: m.term.id, taxonomy: m.term.taxonomy, slug: m.term.slug, name: m.term.name }, locations: [...m.locations] })) } : {}), ...(site.uploads ? { uploads: { url: site.uploads.url, folders: site.uploads.folders.map((f) => [...f]), ...(site.uploads.network ? { network: { id: site.uploads.network.id, main: site.uploads.network.main } } : {}) } } : {}), ...(options ? { options: new Map(options) } : {}) };
+  for (const it of site.items)
+    if (it.type === 'nav_menu_item' && (it.meta.get('_menu_item_type') ?? '').trim() === 'taxonomy')
+      linked.add(
+        `${(it.meta.get('_menu_item_object') ?? '').trim()}\n${(it.meta.get('_menu_item_object_id') ?? '').trim().replace(/^\+?0*(?=\d)/, '')}`
+      );
+  return {
+    home: keptHome(site.home),
+    ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}),
+    name: site.name,
+    language: site.language,
+    terms: site.terms
+      .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
+      .map(({ id, taxonomy, slug, name }) => ({ id, taxonomy, slug, name })),
+    authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })),
+    ...(site.menus
+      ? {
+          menus: site.menus.map((m) => ({
+            term: { id: m.term.id, taxonomy: m.term.taxonomy, slug: m.term.slug, name: m.term.name },
+            locations: [...m.locations]
+          }))
+        }
+      : {}),
+    ...(site.uploads
+      ? {
+          uploads: {
+            url: site.uploads.url,
+            folders: site.uploads.folders.map((f) => [...f]),
+            ...(site.uploads.network ? { network: { id: site.uploads.network.id, main: site.uploads.network.main } } : {})
+          }
+        }
+      : {}),
+    ...(options ? { options: new Map(options) } : {})
+  };
 }
 
 /** The options wordpressSource reads of a site that keeps them (#3705): its tagline, front page, icon and logo. */
@@ -837,23 +1130,80 @@ export function keptItem(item: WordPressItem, acf: ReadonlyMap<string, AcfField>
     return kept.length ? postMeta(kept) : NO_META;
   };
   const { type } = item;
-  const bare: WordPressItem = { id: '', type, status: '', password: false, date: '', dateGmt: '', modified: '', modifiedGmt: '', slug: '', parent: '', menuOrder: 0, title: '', content: '', excerpt: '', author: '', link: '', terms: NO_TERMS, meta: NO_META };
+  const bare: WordPressItem = {
+    id: '',
+    type,
+    status: '',
+    password: false,
+    date: '',
+    dateGmt: '',
+    modified: '',
+    modifiedGmt: '',
+    slug: '',
+    parent: '',
+    menuOrder: 0,
+    title: '',
+    content: '',
+    excerpt: '',
+    author: '',
+    link: '',
+    terms: NO_TERMS,
+    meta: NO_META
+  };
   if (type === 'attachment') {
-    return { ...bare, id: item.id, title: item.title, parent: item.parent, menuOrder: item.menuOrder, excerpt: item.excerpt, meta: meta((k) => k === '_wp_attachment_image_alt'), ...(item.attachmentUrl !== undefined ? { attachmentUrl: item.attachmentUrl } : {}), ...(item.mimeType !== undefined ? { mimeType: item.mimeType } : {}) };
+    return {
+      ...bare,
+      id: item.id,
+      title: item.title,
+      parent: item.parent,
+      menuOrder: item.menuOrder,
+      excerpt: item.excerpt,
+      meta: meta((k) => k === '_wp_attachment_image_alt'),
+      ...(item.attachmentUrl !== undefined ? { attachmentUrl: item.attachmentUrl } : {}),
+      ...(item.mimeType !== undefined ? { mimeType: item.mimeType } : {})
+    };
   }
   if (type === 'nav_menu_item') {
-    return { ...bare, id: item.id, status: item.status, menuOrder: item.menuOrder, title: item.title, terms: item.terms.filter((t) => t.taxonomy === 'nav_menu').map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })), meta: meta((k) => MENU_ITEM_META.has(k)) };
+    return {
+      ...bare,
+      id: item.id,
+      status: item.status,
+      menuOrder: item.menuOrder,
+      title: item.title,
+      terms: item.terms.filter((t) => t.taxonomy === 'nav_menu').map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })),
+      meta: meta((k) => MENU_ITEM_META.has(k))
+    };
   }
   const content = type === 'post' || type === 'page' || isCustomPostType(type);
   if (content && statusDraft(item.status, item.password)) {
     // A page's custom fields are never read: only a post's are kept.
-    return { ...item, terms: item.terms.map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })), meta: meta((k) => KEPT_META.has(k), type !== 'page') };
+    return {
+      ...item,
+      terms: item.terms.map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })),
+      meta: meta((k) => KEPT_META.has(k), type !== 'page')
+    };
   }
   // An ACF field: what it says of the custom fields that name it (#3879).
   // Its type alone of its settings: a default value or an instruction may hold anything.
-  if (type === 'acf-field') return { ...bare, id: item.id, status: item.status, password: item.password, slug: item.slug, parent: item.parent, title: item.title, content: acfSettingsKept(item.content) };
+  if (type === 'acf-field')
+    return {
+      ...bare,
+      id: item.id,
+      status: item.status,
+      password: item.password,
+      slug: item.slug,
+      parent: item.parent,
+      title: item.title,
+      content: acfSettingsKept(item.content)
+    };
   // Counted, and named by its title unless it is one of the many a site holds (revisions, menu items).
-  return { ...bare, id: item.id, status: item.status, password: item.password, title: UNNAMED_KINDS.has(type || 'other') ? '' : item.title };
+  return {
+    ...bare,
+    id: item.id,
+    status: item.status,
+    password: item.password,
+    title: UNNAMED_KINDS.has(type || 'other') ? '' : item.title
+  };
 }
 
 /** An item's own excerpt as plain text; empty when it has none. */
@@ -870,7 +1220,9 @@ function teaser(content: string): string {
   const marker = /<!--more(.*?)?-->/.exec(content);
   if (!marker || marker.index > 200 * FIELD_CHARS) return '';
   // A shortcode the marker sits inside is closed, so its opening tag is read as one and leaves no brackets behind.
-  const closers = [...new Set([...content.slice(marker.index).matchAll(/\[\/[a-z][a-z0-9_-]{0,40}\]/gi)].slice(0, 100).map((m) => m[0].toLowerCase()))].join('');
+  const closers = [
+    ...new Set([...content.slice(marker.index).matchAll(/\[\/[a-z][a-z0-9_-]{0,40}\]/gi)].slice(0, 100).map((m) => m[0].toLowerCase()))
+  ].join('');
   try {
     return htmlToPlain(`${content.slice(0, marker.index)}${closers}`, { autop: true, shortcodes: true });
   } catch {
@@ -928,7 +1280,22 @@ function oldPathOf(linkUrl: string, siteOrigin: string | undefined): string | un
  */
 function failedPost(item: WordPressItem, key: string, why: string, oldPath: string | undefined): SourcePost {
   const title = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled post';
-  return { key, ...postIdOf(item), unread: true, from: title, title, slug: decodeSlug(item.slug.slice(0, 400)), date: null, draft: true, draftReason: 'its text could not be read', categories: [], tags: [], body: [], notes: [`Its text could not be read: ${why}`], ...(oldPath ? { oldPath } : {}) };
+  return {
+    key,
+    ...postIdOf(item),
+    unread: true,
+    from: title,
+    title,
+    slug: decodeSlug(item.slug.slice(0, 400)),
+    date: null,
+    draft: true,
+    draftReason: 'its text could not be read',
+    categories: [],
+    tags: [],
+    body: [],
+    notes: [`Its text could not be read: ${why}`],
+    ...(oldPath ? { oldPath } : {})
+  };
 }
 
 function decodeSlug(s: string): string {

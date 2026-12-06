@@ -45,7 +45,20 @@ export interface ContentCard {
 }
 
 /** The kinds of page a layout is for, so a picker can group them and the assistant can choose one. */
-export const PAGE_LAYOUT_CATEGORIES = ['home', 'about', 'services', 'contact', 'pricing', 'faq', 'portfolio', 'team', 'landing', 'legal', 'blog', 'other'] as const;
+export const PAGE_LAYOUT_CATEGORIES = [
+  'home',
+  'about',
+  'services',
+  'contact',
+  'pricing',
+  'faq',
+  'portfolio',
+  'team',
+  'landing',
+  'legal',
+  'blog',
+  'other'
+] as const;
 export type PageLayoutCategory = (typeof PAGE_LAYOUT_CATEGORIES)[number];
 
 /** A whole page of sections, offered when a page is added. */

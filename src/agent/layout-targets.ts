@@ -28,7 +28,12 @@ export type LayoutTarget = z.infer<typeof LAYOUT_TARGET>;
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
 
 /** A reference as it names an element: its address and nothing else, the way results echo it. */
-export const targetRef = (t: LayoutTarget): LayoutTarget => ({ owner: { kind: t.owner.kind, id: t.owner.id }, nodeId: t.nodeId, ...(t.partId !== undefined ? { partId: t.partId } : {}), ...(t.itemId !== undefined ? { itemId: t.itemId } : {}) });
+export const targetRef = (t: LayoutTarget): LayoutTarget => ({
+  owner: { kind: t.owner.kind, id: t.owner.id },
+  nodeId: t.nodeId,
+  ...(t.partId !== undefined ? { partId: t.partId } : {}),
+  ...(t.itemId !== undefined ? { itemId: t.itemId } : {})
+});
 
 /** What a narrowed inspection measured, independent of order or repeats: it says which result stands for which. */
 export function layoutScope(targets: unknown): string | undefined {
@@ -55,7 +60,7 @@ export function narrowedInspection(rawArgs: string): boolean {
 function placed(tree: { rootIds: string[]; nodes: Record<string, unknown> }, nodeId: string): boolean {
   if (!own(tree.nodes, nodeId)) return false;
   const seen = new Set<string>();
-  for (let id: string | null = nodeId; id !== null; ) {
+  for (let id: string | null = nodeId; id !== null;) {
     if (seen.has(id)) return false;
     seen.add(id);
     const p = findParent(tree as never, id);
@@ -70,7 +75,11 @@ function placed(tree: { rootIds: string[]; nodes: Record<string, unknown> }, nod
  * reference resolves on the page when its owner is the page or a shared part the page shows, its node is placed in
  * that owner's tree, its part is one the placement's component declares, and its item one the part's list holds.
  */
-export function resolveLayoutTargets(state: ProjectState, pageId: string, targets: LayoutTarget[]): { ok: true; targets: ElementRef[] } | { ok: false; message: string } {
+export function resolveLayoutTargets(
+  state: ProjectState,
+  pageId: string,
+  targets: LayoutTarget[]
+): { ok: true; targets: ElementRef[] } | { ok: false; message: string } {
   const page = own(state.pages, pageId);
   // A published collection entry's page (by its address) shows its collection's entry layout, and every shared part.
   const entry = page ? null : publishedEntryAt(state, pageId);
@@ -86,14 +95,18 @@ export function resolveLayoutTargets(state: ProjectState, pageId: string, target
       tree = page;
     } else if (t.owner.kind === 'template' && entry) {
       const collectionId = entry.collection.settings.id;
-      if (t.owner.id !== collectionId) return fail(`is in another collection's entry layout, not ${collectionId}'s. Inspect one of that collection's entries instead.`);
+      if (t.owner.id !== collectionId)
+        return fail(`is in another collection's entry layout, not ${collectionId}'s. Inspect one of that collection's entries instead.`);
       tree = entry.collection.settings.template;
     } else if (t.owner.kind === 'archive' && index) {
-      if (t.owner.id !== index.collectionId) return fail(`is in another collection's index layout, not ${index.collectionId}'s. Inspect that collection's index instead.`);
-      if (!hasArchiveLayout(index.collection.settings)) return fail(`names ${index.collectionId}'s index layout, but its index shows the ready-made cards.`);
+      if (t.owner.id !== index.collectionId)
+        return fail(`is in another collection's index layout, not ${index.collectionId}'s. Inspect that collection's index instead.`);
+      if (!hasArchiveLayout(index.collection.settings))
+        return fail(`names ${index.collectionId}'s index layout, but its index shows the ready-made cards.`);
       tree = index.collection.settings.archiveTemplate;
     } else if (t.owner.kind === 'shell') {
-      if ((t.owner.id !== 'header' && t.owner.id !== 'footer') || !parts.includes(t.owner.id)) return fail(`names a shared ${t.owner.id} this page does not show.`);
+      if ((t.owner.id !== 'header' && t.owner.id !== 'footer') || !parts.includes(t.owner.id))
+        return fail(`names a shared ${t.owner.id} this page does not show.`);
       tree = state.site.shell[t.owner.id];
     } else return fail(`is not on a page: pass the page placement's ref, not a component design's.`);
     if (!tree || !placed(tree, t.nodeId)) return fail(`names node ${t.nodeId}, which is not on this page.`);
@@ -125,13 +138,20 @@ export function resolveLayoutTargets(state: ProjectState, pageId: string, target
       if (!t.itemId) return fail('has an empty itemId.');
       const list = repeatedPartList(def, t.partId);
       if (!list) return fail(`has an itemId, but part "${t.partId}" is not repeated for each item of a list.`);
-      if (!placementItems(def, node, list).some((item) => item.id === t.itemId)) return fail(`names item ${t.itemId}, which the "${list}" list no longer has.`);
+      if (!placementItems(def, node, list).some((item) => item.id === t.itemId))
+        return fail(`names item ${t.itemId}, which the "${list}" list no longer has.`);
     }
     if (part.nodeId === root && t.itemId === undefined) {
       out.push({ owner: t.owner, instancePath: [], nodeId: t.nodeId });
       continue;
     }
-    out.push({ owner: t.owner, instancePath: [t.nodeId], nodeId: part.nodeId, partId: t.partId, ...(t.itemId !== undefined ? { itemPath: [t.itemId] } : {}) });
+    out.push({
+      owner: t.owner,
+      instancePath: [t.nodeId],
+      nodeId: part.nodeId,
+      partId: t.partId,
+      ...(t.itemId !== undefined ? { itemPath: [t.itemId] } : {})
+    });
   }
   return { ok: true, targets: out };
 }

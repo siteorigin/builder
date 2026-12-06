@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { BuilderApi, Conversation, ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { isEditorViewMenuSnapshot, sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot, type ViewMenuAction } from '../../src/shared/view-menu';
+import {
+  isEditorViewMenuSnapshot,
+  sameEditorViewMenuSnapshot,
+  type EditorViewMenuSnapshot,
+  type ViewMenuAction
+} from '../../src/shared/view-menu';
 
 const makeConversation = (id: string, title = 'Run'): Conversation => ({ id, title, createdAt: '2026-01-01T00:00:00.000Z', messages: [] });
 const openConversation = vi.fn<(id: string) => Promise<Conversation>>(async (id) => makeConversation(id));
@@ -114,7 +119,8 @@ describe('View menu state derivation and dispatch (#2889)', () => {
     const doc = {
       body,
       activeElement: initialActive ?? body,
-      querySelector: (sel: string) => (sel === '#editor-ai .composer textarea' ? composer : sel === '#editor-ai .ai-column-title' ? chatTab : null),
+      querySelector: (sel: string) =>
+        sel === '#editor-ai .composer textarea' ? composer : sel === '#editor-ai .ai-column-title' ? chatTab : null,
       getElementById: () => null
     };
     vi.stubGlobal('document', doc);

@@ -227,8 +227,10 @@ export interface CartMutationResult {
 // What requests take
 // ---------------------------------------------------------------------------
 
-export type ProductSortKey = 'RELEVANCE' | 'BEST_SELLING' | 'CREATED_AT' | 'ID' | 'PRICE' | 'PRODUCT_TYPE' | 'TITLE' | 'UPDATED_AT' | 'VENDOR';
-export type CollectionProductSortKey = 'BEST_SELLING' | 'COLLECTION_DEFAULT' | 'CREATED' | 'ID' | 'MANUAL' | 'PRICE' | 'RELEVANCE' | 'TITLE';
+export type ProductSortKey =
+  'RELEVANCE' | 'BEST_SELLING' | 'CREATED_AT' | 'ID' | 'PRICE' | 'PRODUCT_TYPE' | 'TITLE' | 'UPDATED_AT' | 'VENDOR';
+export type CollectionProductSortKey =
+  'BEST_SELLING' | 'COLLECTION_DEFAULT' | 'CREATED' | 'ID' | 'MANUAL' | 'PRICE' | 'RELEVANCE' | 'TITLE';
 export type CollectionSortKey = 'CREATED_AT' | 'ID' | 'RELEVANCE' | 'TITLE' | 'UPDATED_AT';
 export type SearchSortKey = 'PRICE' | 'RELEVANCE';
 
@@ -700,16 +702,38 @@ export const DOCUMENTS = Object.freeze({
 }`,
   createCart: cartMutation('CreateCart', 'cartCreate', '$input: CartInput!', 'input: $input'),
   addLines: cartMutation('AddCartLines', 'cartLinesAdd', '$cartId: ID!, $lines: [CartLineInput!]!', 'cartId: $cartId, lines: $lines'),
-  updateLines: cartMutation('UpdateCartLines', 'cartLinesUpdate', '$cartId: ID!, $lines: [CartLineUpdateInput!]!', 'cartId: $cartId, lines: $lines'),
+  updateLines: cartMutation(
+    'UpdateCartLines',
+    'cartLinesUpdate',
+    '$cartId: ID!, $lines: [CartLineUpdateInput!]!',
+    'cartId: $cartId, lines: $lines'
+  ),
   removeLines: cartMutation('RemoveCartLines', 'cartLinesRemove', '$cartId: ID!, $lineIds: [ID!]!', 'cartId: $cartId, lineIds: $lineIds'),
-  applyDiscounts: cartMutation('ApplyCartDiscountCodes', 'cartDiscountCodesUpdate', '$cartId: ID!, $discountCodes: [String!]!', 'cartId: $cartId, discountCodes: $discountCodes'),
-  setBuyerIdentity: cartMutation('SetCartBuyerIdentity', 'cartBuyerIdentityUpdate', '$cartId: ID!, $buyerIdentity: CartBuyerIdentityInput!', 'cartId: $cartId, buyerIdentity: $buyerIdentity')
+  applyDiscounts: cartMutation(
+    'ApplyCartDiscountCodes',
+    'cartDiscountCodesUpdate',
+    '$cartId: ID!, $discountCodes: [String!]!',
+    'cartId: $cartId, discountCodes: $discountCodes'
+  ),
+  setBuyerIdentity: cartMutation(
+    'SetCartBuyerIdentity',
+    'cartBuyerIdentityUpdate',
+    '$cartId: ID!, $buyerIdentity: CartBuyerIdentityInput!',
+    'cartId: $cartId, buyerIdentity: $buyerIdentity'
+  )
 });
 
 export type OperationName = keyof typeof DOCUMENTS;
 
 /** The requests that change a cart: each is sent once, never again on its own after a failure. */
-export const MUTATIONS: ReadonlySet<OperationName> = new Set<OperationName>(['createCart', 'addLines', 'updateLines', 'removeLines', 'applyDiscounts', 'setBuyerIdentity']);
+export const MUTATIONS: ReadonlySet<OperationName> = new Set<OperationName>([
+  'createCart',
+  'addLines',
+  'updateLines',
+  'removeLines',
+  'applyDiscounts',
+  'setBuyerIdentity'
+]);
 
 /** The name each document gives its operation, as Shopify logs and reports it. */
 export function operationName(document: string): string {

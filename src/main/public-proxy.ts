@@ -131,7 +131,8 @@ export async function startPublicProxy(opts: PublicProxyOptions = {}): Promise<P
     // Every address must be public, and every IPv4 one it reaches through this network's translator: one that is not is
     // where a later connection could be sent. While the translator is unknown, only IPv4 is dialled.
     const probed = ips.some((ip) => isIP(ip) === 6) ? await translators() : [];
-    if (!ips.every((ip) => [ip, ...translatedBy(ip, probed)].every(allow))) throw new Refused(REPLY.notAllowed, `${host} ${PRIVATE_HOST_MESSAGE}`);
+    if (!ips.every((ip) => [ip, ...translatedBy(ip, probed)].every(allow)))
+      throw new Refused(REPLY.notAllowed, `${host} ${PRIVATE_HOST_MESSAGE}`);
     const dialled = probed.length ? ips : ips.filter((ip) => isIP(ip) === 4);
     if (!dialled.length) throw new Refused(REPLY.unreachable, `${host} could not be checked as public from this network.`);
     return dialled;
@@ -152,9 +153,15 @@ export async function startPublicProxy(opts: PublicProxyOptions = {}): Promise<P
             clearTimeout(timer);
             f(e);
           };
-          up.once('connect', settle(() => resolved()));
+          up.once(
+            'connect',
+            settle(() => resolved())
+          );
           up.once('error', settle(rejected));
-          up.once('close', settle(() => rejected(new Error('Closed.'))));
+          up.once(
+            'close',
+            settle(() => rejected(new Error('Closed.')))
+          );
         });
         return up;
       } catch (e) {
@@ -220,7 +227,12 @@ export async function startPublicProxy(opts: PublicProxyOptions = {}): Promise<P
         const ips = await resolve(target.host, target.literal);
         if (closed || client.destroyed) return end();
         // The connection being tried is the one ended if the client goes or time runs out meanwhile.
-        const up = await dial(ips, target.port, () => closed || client.destroyed, (s) => (upstream = s));
+        const up = await dial(
+          ips,
+          target.port,
+          () => closed || client.destroyed,
+          (s) => (upstream = s)
+        );
         if (closed || client.destroyed) return end();
         clearTimeout(timer);
         up.on('error', end);
@@ -278,7 +290,10 @@ function parseRequest(b: Buffer): { host: string; port: number; literal: boolean
     if (b.length < 5) return 'more';
     const n = b[4];
     if (b.length < 5 + n + 2) return 'more';
-    host = b.subarray(5, 5 + n).toString('latin1').toLowerCase();
+    host = b
+      .subarray(5, 5 + n)
+      .toString('latin1')
+      .toLowerCase();
     at = 5 + n;
     if (!host || !/^[a-z0-9._:\[\]-]+$/.test(host)) return { code: REPLY.notAllowed };
   } else if (type === 0x04) {

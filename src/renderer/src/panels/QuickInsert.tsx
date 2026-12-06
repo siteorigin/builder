@@ -50,7 +50,29 @@ function inSight(el: Element) {
  * matches the search it offers to clear it, or Insert opened on the words searched for: the arrows move between search
  * and those two, and Enter from search moves to the first.
  */
-export function QuickInsert({ title, search, items, anchor, trigger, under, empty, refused, onChoose, onClose }: { title: string; search: string; items: QuickItem[]; anchor: Box; trigger?: HTMLElement | null; under?: HTMLElement | null; empty?: string | null; refused: string | null; onChoose: (it: QuickItem) => void; onClose: (back: boolean) => void }) {
+export function QuickInsert({
+  title,
+  search,
+  items,
+  anchor,
+  trigger,
+  under,
+  empty,
+  refused,
+  onChoose,
+  onClose
+}: {
+  title: string;
+  search: string;
+  items: QuickItem[];
+  anchor: Box;
+  trigger?: HTMLElement | null;
+  under?: HTMLElement | null;
+  empty?: string | null;
+  refused: string | null;
+  onChoose: (it: QuickItem) => void;
+  onClose: (back: boolean) => void;
+}) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   // The choice `refused` is about: the last one made.
@@ -198,7 +220,15 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
   };
 
   const count = shown.length === 1 ? '1 result' : `${shown.length} results`;
-  const status = none ? '' : q.trim() ? (shown.length ? count : `No matches for “${q.trim()}”`) : searched ? `Search cleared. ${count}` : '';
+  const status = none
+    ? ''
+    : q.trim()
+      ? shown.length
+        ? count
+        : `No matches for “${q.trim()}”`
+      : searched
+        ? `Search cleared. ${count}`
+        : '';
 
   return createPortal(
     <>
@@ -219,7 +249,11 @@ export function QuickInsert({ title, search, items, anchor, trigger, under, empt
         role="dialog"
         aria-labelledby={`${id}-title`}
         aria-describedby={none ? `${id}-empty` : undefined}
-        style={pos ? { left: pos.left, top: pos.top, ['--qi-list-max' as string]: `${pos.listMax}px` } : { left: anchor.left, top: anchor.top + anchor.height + 6, opacity: 0 }}
+        style={
+          pos
+            ? { left: pos.left, top: pos.top, ['--qi-list-max' as string]: `${pos.listMax}px` }
+            : { left: anchor.left, top: anchor.top + anchor.height + 6, opacity: 0 }
+        }
         data-testid="quick-insert"
         onKeyDown={onKey}
         // A press on its words (the heading, a note) keeps the cursor where it is.

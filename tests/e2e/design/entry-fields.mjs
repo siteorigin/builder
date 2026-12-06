@@ -77,7 +77,10 @@ const apply = (operations, label = 'Seed') =>
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
 // ---- The project and its collections ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Architects', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Architects', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -94,15 +97,116 @@ const PEOPLE = [
   ['en_mia00001', 'Mia Novak', false],
   ['en_tom00001', 'Tomás Ferreira', false]
 ];
-const SERVICES = ['Feasibility studies', 'Site analysis', 'Planning applications', 'Listed building consent', 'Concept design', 'Developed design', 'Technical design', 'Interior architecture', 'Landscape design', 'Passivhaus design', 'Retrofit assessment', 'Energy modelling', 'Daylight studies', 'Acoustic design', 'Accessibility audits', 'Heritage statements', 'Contract administration', 'Tender packages', 'Cost planning', 'Construction phase support', 'Party wall advice', 'Building regulations', 'Fire strategy', 'Furniture design', 'Lighting design', 'Wayfinding', 'Masterplanning', 'Community consultation', 'Design and access statements', 'Measured surveys', 'Condition surveys', 'Model making', 'Visualisation', 'Virtual reality walkthroughs', 'Workshop facilitation', 'Brief writing', 'Post-occupancy evaluation', 'Embodied carbon assessment', 'Circular design strategy', 'Timber frame design', 'Straw bale construction', 'Rammed earth', 'Green roofs', 'Rainwater harvesting', 'Solar design', 'Heat pump strategy', 'Ventilation design', 'Planning appeals', 'Expert witness', 'Teaching and talks', 'Exhibitions', 'Competitions', 'Pro bono work', 'School buildings', 'Housing', 'Workplaces', 'Libraries', 'Museums', 'Health buildings', 'Places of worship'];
+const SERVICES = [
+  'Feasibility studies',
+  'Site analysis',
+  'Planning applications',
+  'Listed building consent',
+  'Concept design',
+  'Developed design',
+  'Technical design',
+  'Interior architecture',
+  'Landscape design',
+  'Passivhaus design',
+  'Retrofit assessment',
+  'Energy modelling',
+  'Daylight studies',
+  'Acoustic design',
+  'Accessibility audits',
+  'Heritage statements',
+  'Contract administration',
+  'Tender packages',
+  'Cost planning',
+  'Construction phase support',
+  'Party wall advice',
+  'Building regulations',
+  'Fire strategy',
+  'Furniture design',
+  'Lighting design',
+  'Wayfinding',
+  'Masterplanning',
+  'Community consultation',
+  'Design and access statements',
+  'Measured surveys',
+  'Condition surveys',
+  'Model making',
+  'Visualisation',
+  'Virtual reality walkthroughs',
+  'Workshop facilitation',
+  'Brief writing',
+  'Post-occupancy evaluation',
+  'Embodied carbon assessment',
+  'Circular design strategy',
+  'Timber frame design',
+  'Straw bale construction',
+  'Rammed earth',
+  'Green roofs',
+  'Rainwater harvesting',
+  'Solar design',
+  'Heat pump strategy',
+  'Ventilation design',
+  'Planning appeals',
+  'Expert witness',
+  'Teaching and talks',
+  'Exhibitions',
+  'Competitions',
+  'Pro bono work',
+  'School buildings',
+  'Housing',
+  'Workplaces',
+  'Libraries',
+  'Museums',
+  'Health buildings',
+  'Places of worship'
+];
 const id8 = (i) => `en_svc${String(i).padStart(5, '0')}`;
 const date = (i) => `2026-${String((i % 12) + 1).padStart(2, '0')}-${String((i % 27) + 1).padStart(2, '0')}`;
 await apply([
-  { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', singularName: 'Person', hasBody: false, pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role' } } },
-  ...PEOPLE.map(([entryId, title, draft], i) => ({ type: 'entry.create', collectionId: 'team', entryId, title, draft, publishedAt: date(i), values: { role: 'Architect' } })),
-  { type: 'collection.create', collectionId: 'services', name: 'Services', kind: 'structured', singularName: 'Service', hasBody: false, pages: { detail: false, archive: false } },
-  ...SERVICES.map((title, i) => ({ type: 'entry.create', collectionId: 'services', entryId: id8(i), title, draft: i === 7, publishedAt: date(i) })),
-  { type: 'collection.create', collectionId: 'partners', name: 'Partners', kind: 'structured', singularName: 'Partner', hasBody: false, pages: { detail: false, archive: false } }
+  {
+    type: 'collection.create',
+    collectionId: 'team',
+    name: 'Team',
+    kind: 'structured',
+    singularName: 'Person',
+    hasBody: false,
+    pages: { detail: false, archive: false },
+    fields: { role: { type: 'string', label: 'Role' } }
+  },
+  ...PEOPLE.map(([entryId, title, draft], i) => ({
+    type: 'entry.create',
+    collectionId: 'team',
+    entryId,
+    title,
+    draft,
+    publishedAt: date(i),
+    values: { role: 'Architect' }
+  })),
+  {
+    type: 'collection.create',
+    collectionId: 'services',
+    name: 'Services',
+    kind: 'structured',
+    singularName: 'Service',
+    hasBody: false,
+    pages: { detail: false, archive: false }
+  },
+  ...SERVICES.map((title, i) => ({
+    type: 'entry.create',
+    collectionId: 'services',
+    entryId: id8(i),
+    title,
+    draft: i === 7,
+    publishedAt: date(i)
+  })),
+  {
+    type: 'collection.create',
+    collectionId: 'partners',
+    name: 'Partners',
+    kind: 'structured',
+    singularName: 'Partner',
+    hasBody: false,
+    pages: { detail: false, archive: false }
+  }
 ]);
 await apply([
   {
@@ -118,11 +222,26 @@ await apply([
       client: { type: 'string', label: 'Client', description: 'As it appears in the credits.' },
       area: { type: 'number', label: 'Floor area (m²)', min: 0 },
       featured: { type: 'boolean', label: 'Featured on the home page' },
-      sector: { type: 'enum', label: 'Sector', options: [{ value: 'civic', label: 'Civic' }, { value: 'housing', label: 'Housing' }, { value: 'workplace', label: 'Workplace' }], default: 'civic' },
+      sector: {
+        type: 'enum',
+        label: 'Sector',
+        options: [
+          { value: 'civic', label: 'Civic' },
+          { value: 'housing', label: 'Housing' },
+          { value: 'workplace', label: 'Workplace' }
+        ],
+        default: 'civic'
+      },
       started: { type: 'date', label: 'Started on site', description: 'The day work began on site.' },
       completed: { type: 'date', label: 'Completed' },
       lead: { type: 'reference', label: 'Project lead', collection: 'team', description: 'Named on the project page.' },
-      team: { type: 'reference', label: 'Project team', collection: 'team', multiple: true, description: 'In the order they are credited.' },
+      team: {
+        type: 'reference',
+        label: 'Project team',
+        collection: 'team',
+        multiple: true,
+        description: 'In the order they are credited.'
+      },
       services: { type: 'reference', label: 'Services', collection: 'services', multiple: true },
       partners: { type: 'reference', label: 'Partners', collection: 'partners', multiple: true }
     }
@@ -133,16 +252,46 @@ await apply([
     entryId: 'en_lib00001',
     title: 'Harbour Lane library',
     publishedAt: '2026-09-14',
-    values: { client: 'Harbour District Council', area: 1840, featured: true, sector: 'civic', started: '2025-03-03', lead: 'en_sam00002', team: ['en_ana00001', 'en_lee00001', 'en_sam00002'], services: [id8(4), id8(6), id8(9), id8(37)] }
+    values: {
+      client: 'Harbour District Council',
+      area: 1840,
+      featured: true,
+      sector: 'civic',
+      started: '2025-03-03',
+      lead: 'en_sam00002',
+      team: ['en_ana00001', 'en_lee00001', 'en_sam00002'],
+      services: [id8(4), id8(6), id8(9), id8(37)]
+    }
   },
   // A reference to an entry of its own collection: the project names other projects.
   { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill0001', title: 'The Old Mill', publishedAt: '2026-05-01' }
 ]);
 // An article collection's custom fields sit in its details.
-await apply([{ type: 'collection.update', collectionId: 'posts', fields: { project: { type: 'reference', label: 'About the project', collection: 'projects' }, readTime: { type: 'number', label: 'Reading time (minutes)', min: 1 }, people: { type: 'reference', label: 'People in this post', collection: 'team', multiple: true } } }]).catch(async (e) => {
+await apply([
+  {
+    type: 'collection.update',
+    collectionId: 'posts',
+    fields: {
+      project: { type: 'reference', label: 'About the project', collection: 'projects' },
+      readTime: { type: 'number', label: 'Reading time (minutes)', min: 1 },
+      people: { type: 'reference', label: 'People in this post', collection: 'team', multiple: true }
+    }
+  }
+]).catch(async (e) => {
   console.log('could not add fields to the blog:', String(e).slice(0, 300));
 });
-await apply([{ type: 'entry.create', collectionId: 'posts', entryId: 'en_post0001', title: 'Opening the Harbour Lane library', publishedAt: '2026-11-12', author: 'Ana Ruiz', values: { project: 'en_lib00001', readTime: 4, people: ['en_ana00001', 'en_mia00001'] }, body: ['The doors opened on a wet Saturday morning, and by noon the reading room was full.'] }]).catch((e) => console.log('could not add the post:', String(e).slice(0, 300)));
+await apply([
+  {
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_post0001',
+    title: 'Opening the Harbour Lane library',
+    publishedAt: '2026-11-12',
+    author: 'Ana Ruiz',
+    values: { project: 'en_lib00001', readTime: 4, people: ['en_ana00001', 'en_mia00001'] },
+    body: ['The doors opened on a wet Saturday morning, and by noon the reading room was full.']
+  }
+]).catch((e) => console.log('could not add the post:', String(e).slice(0, 300)));
 await pause(500);
 
 /** The writer's page, the whole of it (taller than the window if it must be). */
@@ -163,21 +312,34 @@ const field = (name, { below = 0 } = {}) => ({
 });
 async function openCollection(id) {
   const back = win.locator('.posts-panel [aria-label="All collections"], .posts-panel .posts-back');
-  if (await back.first().isVisible().catch(() => false)) await back.first().click();
+  if (
+    await back
+      .first()
+      .isVisible()
+      .catch(() => false)
+  )
+    await back.first().click();
   const pick = win.locator(`.content-collection-open[data-collection="${id}"]`);
   if (await pick.isVisible().catch(() => false)) await pick.click();
   else {
     await win.locator('.posts-switch').click();
-    await win.locator('[role^="menuitem"]', { hasText: (await snapshot()).state.collections[id].settings.name }).first().click();
+    await win
+      .locator('[role^="menuitem"]', { hasText: (await snapshot()).state.collections[id].settings.name })
+      .first()
+      .click();
   }
   await win.locator('.posts-panel .post-row').first().waitFor();
 }
 async function openEntry(collectionId, title) {
   await openCollection(collectionId);
-  await win.locator('.posts-panel .post-row', { hasText: title }).first().click({ timeout: 8000 }).catch(async (e) => {
-    await win.screenshot({ path: join(OUT, '..', 'debug.png') });
-    throw e;
-  });
+  await win
+    .locator('.posts-panel .post-row', { hasText: title })
+    .first()
+    .click({ timeout: 8000 })
+    .catch(async (e) => {
+      await win.screenshot({ path: join(OUT, '..', 'debug.png') });
+      throw e;
+    });
   await until(async () => (await win.locator('.post-title-input').inputValue()) === title, `the writer to show “${title}”`);
   await pause(500);
 }
@@ -205,9 +367,24 @@ if (await finder.count()) {
 } else console.log('no find field on the services list');
 // The most a reference names (50): the rest of the boxes are unavailable, and the field says why.
 const services = (await snapshot()).state.collections.projects.entries.en_lib00001.values.services;
-await apply([{ type: 'entry.update', collectionId: 'projects', entryId: 'en_lib00001', values: { services: SERVICES.slice(0, 50).map((_, i) => id8(i)) } }], 'Fifty services');
+await apply(
+  [
+    {
+      type: 'entry.update',
+      collectionId: 'projects',
+      entryId: 'en_lib00001',
+      values: { services: SERVICES.slice(0, 50).map((_, i) => id8(i)) }
+    }
+  ],
+  'Fifty services'
+);
 await pause(500);
-await shot('refs-full', field('services'), async () => (await win.locator('[data-entry-value="services"] .post-terms-count').innerText()).startsWith('50 of'), LIGHT);
+await shot(
+  'refs-full',
+  field('services'),
+  async () => (await win.locator('[data-entry-value="services"] .post-terms-count').innerText()).startsWith('50 of'),
+  LIGHT
+);
 await apply([{ type: 'entry.update', collectionId: 'projects', entryId: 'en_lib00001', values: { services } }], 'Four services');
 await pause(500);
 await shot('refs-none', field('partners'), shown, LIGHT);
@@ -216,15 +393,37 @@ await shot('dates', field('started', { below: 90 }), shown, LIGHT);
 await win.locator('[data-entry-value="team"] input[type="checkbox"]').nth(1).focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
-await shot('refs-focus', field('team'), () => win.evaluate(() => !!document.activeElement?.matches('[data-entry-value="team"] input:focus-visible')), LIGHT, { moveMouse: false });
+await shot(
+  'refs-focus',
+  field('team'),
+  () => win.evaluate(() => !!document.activeElement?.matches('[data-entry-value="team"] input:focus-visible')),
+  LIGHT,
+  { moveMouse: false }
+);
 await win.evaluate(() => document.activeElement?.blur());
 // A chip removed from the keyboard: the caret goes to the chip now in its place.
 await win.locator('[data-entry-value="team"] .entry-ref-chips button').first().focus();
 await win.keyboard.press('Enter');
 await until(async () => (await win.locator('[data-entry-value="team"] .entry-ref-chips li').count()) === 2, 'the chip to go');
 await pause(300);
-await shot('chip-removed', field('team'), () => win.evaluate(() => !!document.activeElement?.matches('[data-entry-value="team"] .entry-ref-chips li:first-child button')), LIGHT, { moveMouse: false });
-await apply([{ type: 'entry.update', collectionId: 'projects', entryId: 'en_lib00001', values: { team: ['en_ana00001', 'en_lee00001', 'en_sam00002'] } }], 'Team back');
+await shot(
+  'chip-removed',
+  field('team'),
+  () => win.evaluate(() => !!document.activeElement?.matches('[data-entry-value="team"] .entry-ref-chips li:first-child button')),
+  LIGHT,
+  { moveMouse: false }
+);
+await apply(
+  [
+    {
+      type: 'entry.update',
+      collectionId: 'projects',
+      entryId: 'en_lib00001',
+      values: { team: ['en_ana00001', 'en_lee00001', 'en_sam00002'] }
+    }
+  ],
+  'Team back'
+);
 await win.evaluate(() => document.activeElement?.blur());
 await pause(400);
 // A date typed only in part, then left.
@@ -255,7 +454,10 @@ if ((await snapshot()).state.collections.posts?.settings.fields?.project) {
       const p = await page.boundingBox();
       const d = await win.locator('.post-page .post-custom').boundingBox();
       const y = Math.max(0, d.y - 60);
-      await win.screenshot({ path, clip: { x: p.x + 1, y, width: p.width - 2, height: Math.min(win.viewportSize().height - y, d.height + 120) } });
+      await win.screenshot({
+        path,
+        clip: { x: p.x + 1, y, width: p.width - 2, height: Math.min(win.viewportSize().height - y, d.height + 120) }
+      });
     }
   };
   await shot('article', details, () => win.locator('.post-page .post-custom [data-testid="entry-values"]').isVisible());
@@ -272,7 +474,11 @@ const find = (dir, test, out = []) => {
   return out;
 };
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'));
-const libFile = find(join(site, 'siteorigin'), (p) => p.endsWith('.json') && readFileSync(p, 'utf8').includes('"en_lib00001"') && readFileSync(p, 'utf8').includes('"Harbour Lane library"'))[0];
+const libFile = find(
+  join(site, 'siteorigin'),
+  (p) =>
+    p.endsWith('.json') && readFileSync(p, 'utf8').includes('"en_lib00001"') && readFileSync(p, 'utf8').includes('"Harbour Lane library"')
+)[0];
 const projectsFile = find(join(site, 'siteorigin'), (p) => p.endsWith('.json') && readFileSync(p, 'utf8').includes('"Started on site"'))[0];
 if (!libFile || !projectsFile) throw new Error(`could not find the project's files (entry: ${libFile}, collection: ${projectsFile})`);
 const lib = json(libFile);
@@ -292,7 +498,12 @@ await reopen();
 await openEntry('projects', 'Harbour Lane library');
 await win.setViewportSize({ width: 1440, height: 3400 });
 await pause(400);
-await shot('gone', page, async () => (await shown()) && (await snapshot()).state.collections.projects.entries.en_lib00001.values.lead === 'en_gone0001', LIGHT);
+await shot(
+  'gone',
+  page,
+  async () => (await shown()) && (await snapshot()).state.collections.projects.entries.en_lib00001.values.lead === 'en_gone0001',
+  LIGHT
+);
 await win.setViewportSize({ width: 1440, height: 1000 });
 await pause(300);
 await shot('gone-one', field('lead'), shown, LIGHT);
@@ -308,7 +519,21 @@ writeFileSync(projectsFile, JSON.stringify(projects, null, 2));
 await reopen();
 // A source's settings are saved only once they are tested, so they are written by hand too.
 mkdirSync(join(site, 'siteorigin', 'sources', 'practice-cms'), { recursive: true });
-writeFileSync(join(site, 'siteorigin', 'sources', 'practice-cms', 'source.json'), JSON.stringify({ schemaVersion: lib.schemaVersion, id: 'practice-cms', name: 'Practice CMS', adapter: 'rest', collectionId: 'projects', config: { url: 'https://cms.example.com/v1/projects', itemsPath: 'data' } }, null, 2));
+writeFileSync(
+  join(site, 'siteorigin', 'sources', 'practice-cms', 'source.json'),
+  JSON.stringify(
+    {
+      schemaVersion: lib.schemaVersion,
+      id: 'practice-cms',
+      name: 'Practice CMS',
+      adapter: 'rest',
+      collectionId: 'projects',
+      config: { url: 'https://cms.example.com/v1/projects', itemsPath: 'data' }
+    },
+    null,
+    2
+  )
+);
 const synced = json(projectsFile);
 synced.sourceId = 'practice-cms';
 writeFileSync(projectsFile, JSON.stringify(synced, null, 2));
@@ -320,7 +545,12 @@ await reopen();
 await openEntry('projects', 'Harbour Lane library');
 await win.setViewportSize({ width: 1440, height: 3400 });
 await pause(400);
-await shot('readonly', page, async () => (await shown()) && (await values.evaluate((n) => n.disabled || !!n.closest('fieldset:disabled'))), BOTH);
+await shot(
+  'readonly',
+  page,
+  async () => (await shown()) && (await values.evaluate((n) => n.disabled || !!n.closest('fieldset:disabled'))),
+  BOTH
+);
 await win.setViewportSize({ width: 1440, height: 1000 });
 
 if (errors.length) console.log('page errors:', errors.join('\n'));

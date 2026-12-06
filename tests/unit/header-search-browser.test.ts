@@ -33,7 +33,8 @@ function exportedSite(showSearch: boolean, search: 'page' | 'footer' | 'none' = 
       { type: 'page.create', pageId: 'pg_search', title: 'Search', route: '/search/' },
       { type: 'node.insert', owner: { kind: 'page', id: 'pg_search' }, componentId: 'site.search', index: 0 }
     ]).state;
-  if (search === 'footer') s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'shell', id: 'footer' }, componentId: 'site.search', index: 0 }]).state;
+  if (search === 'footer')
+    s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'shell', id: 'footer' }, componentId: 'site.search', index: 0 }]).state;
   s = structuredClone(s);
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
   header.props = { ...header.props, showSearch, notice: '' };
@@ -45,7 +46,8 @@ function exportedSite(showSearch: boolean, search: 'page' | 'footer' | 'none' = 
 const STUBS: Record<string, string> = {
   '\0$app/paths': 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;',
   '\0$app/state': 'export const page = { route: { id: "/" }, url: new URL("https://site.test/"), data: {} };',
-  '\0$app/navigation': 'export function afterNavigate() {} export function beforeNavigate() {} export function onNavigate() {} export function snapshot() {}'
+  '\0$app/navigation':
+    'export function afterNavigate() {} export function beforeNavigate() {} export function onNavigate() {} export function snapshot() {}'
 };
 
 /** Every case's layout and home page, bundled for the server (`renderCase`) or the browser (`window.startSite`). */
@@ -53,7 +55,10 @@ async function bundleSites(sites: Record<string, Map<string, string>>, generate:
   const src = new Map<string, string>();
   for (const [name, files] of Object.entries(sites)) {
     for (const [path, text] of files) src.set(`\0site/${name}/${path}`, text);
-    src.set(`\0site/${name}/Entry.svelte`, `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`);
+    src.set(
+      `\0site/${name}/Entry.svelte`,
+      `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`
+    );
   }
   const names = Object.keys(sites);
   const imports = names.map((n, i) => `import E${i} from '\0site/${n}/Entry.svelte';`);
@@ -61,7 +66,12 @@ async function bundleSites(sites: Record<string, Map<string, string>>, generate:
   const entry =
     generate === 'server'
       ? ["import { render } from 'svelte/server';", ...imports, all, 'export const renderCase = (name) => render(all[name]);'].join('\n')
-      : ["import { flushSync, hydrate } from 'svelte';", ...imports, all, "window.startSite = (name) => { hydrate(all[name], { target: document.getElementById('app'), recover: false }); flushSync(); window.started = true; };"].join('\n');
+      : [
+          "import { flushSync, hydrate } from 'svelte';",
+          ...imports,
+          all,
+          "window.startSite = (name) => { hydrate(all[name], { target: document.getElementById('app'), recover: false }); flushSync(); window.started = true; };"
+        ].join('\n');
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -111,7 +121,12 @@ describe.runIf(enabled)('the header’s search link in Chromium', () => {
   let script: string;
   let dir: string;
   const markup: Record<string, { head: string; body: string }> = {};
-  const sites = { on: exportedSite(true), off: exportedSite(false), none: exportedSite(true, 'none'), footer: exportedSite(true, 'footer') };
+  const sites = {
+    on: exportedSite(true),
+    off: exportedSite(false),
+    none: exportedSite(true, 'none'),
+    footer: exportedSite(true, 'footer')
+  };
 
   beforeAll(async () => {
     const files = Object.fromEntries(Object.entries(sites).map(([name, site]) => [name, site.files]));
@@ -139,7 +154,8 @@ describe.runIf(enabled)('the header’s search link in Chromium', () => {
       await page.route(`${ORIGIN}/**`, (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/site.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
-        if (path === '/search/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Search</title><p>Search page</p>' });
+        if (path === '/search/')
+          return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Search</title><p>Search page</p>' });
         if (path !== '/') return route.fulfill({ status: 404, body: '' });
         const { head, body: rendered } = markup[name];
         const start = mode === 'hydrated' ? `<script src="/site.js"></script><script>startSite(${JSON.stringify(name)})</script>` : '';
@@ -159,7 +175,12 @@ describe.runIf(enabled)('the header’s search link in Chromium', () => {
 
   /** The link's box and the menu button's, and what a tap at the link's centre lands on. */
   const placed = (page: Page) =>
-    page.evaluate<{ link: { left: number; right: number; width: number; height: number } | null; toggle: { left: number } | null; tappable: boolean; name: string }>(`(() => {
+    page.evaluate<{
+      link: { left: number; right: number; width: number; height: number } | null;
+      toggle: { left: number } | null;
+      tappable: boolean;
+      name: string;
+    }>(`(() => {
       const link = document.querySelector('.so-header__search');
       if (!link) return { link: null, toggle: null, tappable: false, name: '' };
       const b = link.getBoundingClientRect();
@@ -215,7 +236,9 @@ describe.runIf(enabled)('the header’s search link in Chromium', () => {
         await page.keyboard.press('/');
         await page.keyboard.press('Control+k');
         expect(await page.locator('#field').inputValue()).toBe('/');
-        await page.evaluate("(() => { const t = Object.assign(document.createElement('div'), { contentEditable: 'true', id: 'notes' }); document.body.append(t); t.focus(); })()");
+        await page.evaluate(
+          "(() => { const t = Object.assign(document.createElement('div'), { contentEditable: 'true', id: 'notes' }); document.body.append(t); t.focus(); })()"
+        );
         await page.keyboard.press('Control+k');
         await page.evaluate(SETTLED);
         expect(page.url()).toBe(`${ORIGIN}/`);
@@ -229,7 +252,9 @@ describe.runIf(enabled)('the header’s search link in Chromium', () => {
 
     it(`leaves the key alone while a dialog is open (${mode})`, async () => {
       await withSite('on', 1280, mode, async (page) => {
-        await page.evaluate("(() => { const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); document.body.append(d); })()");
+        await page.evaluate(
+          "(() => { const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); document.body.append(d); })()"
+        );
         await page.keyboard.press('Control+k');
         await page.evaluate(SETTLED);
         expect(page.url()).toBe(`${ORIGIN}/`);

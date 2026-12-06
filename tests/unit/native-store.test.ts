@@ -3,7 +3,25 @@
  * for its package, version and content, so macOS checks it once for every project. Hard links behave alike on Linux,
  * where CI runs these.
  */
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+  writeSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,10 +57,20 @@ const project = (name: string, opts: { version?: string; bytes?: string } = {}) 
 };
 const ino = (file: string) => statSync(file).ino;
 /** Every file in the store, by path within it. */
-const stored = (): string[] => (existsSync(store) ? readdirSync(store, { recursive: true }).map(String).filter((p) => statSync(join(store, p)).isFile()).sort() : []);
+const stored = (): string[] =>
+  existsSync(store)
+    ? readdirSync(store, { recursive: true })
+        .map(String)
+        .filter((p) => statSync(join(store, p)).isFile())
+        .sort()
+    : [];
 
 /** The stored copy of Rolldown's binding. */
-const storedBinding = () => join(store, stored().find((p) => p.includes('rolldown'))!);
+const storedBinding = () =>
+  join(
+    store,
+    stored().find((p) => p.includes('rolldown'))!
+  );
 const EXDEV = () => Object.assign(new Error('EXDEV: cross-device link not permitted'), { code: 'EXDEV' });
 
 describe('the store', () => {
@@ -73,7 +101,9 @@ describe('sharing a project’s native binaries', () => {
     expect(ino(storedBinding())).toBe(ino(join(a, BINDING)));
     expect(readFileSync(join(b, BINDING), 'utf8')).toBe('rolldown native code');
     expect(stored()).toHaveLength(2);
-    expect(stored().every((p) => /^(@rolldown\+binding-darwin-arm64@1\.0\.0-beta\.9|fsevents@2\.3\.3)\.[0-9a-f]{64}\.node$/.test(p))).toBe(true);
+    expect(stored().every((p) => /^(@rolldown\+binding-darwin-arm64@1\.0\.0-beta\.9|fsevents@2\.3\.3)\.[0-9a-f]{64}\.node$/.test(p))).toBe(
+      true
+    );
     // Nothing is left beside them: no half-made copy or link in the store or the projects.
     expect(readdirSync(store).sort()).toEqual(stored());
     expect(readdirSync(dirname(join(b, BINDING))).sort()).toEqual(['package.json', 'rolldown-binding.darwin-arm64.node']);
@@ -159,22 +189,25 @@ describe('sharing a project’s native binaries', () => {
     expect(readFileSync(storedBinding(), 'utf8')).toBe('rolldown native code');
   });
 
-  it.skipIf(process.getuid?.() === 0)('never stores the file npm wrote, so a write through one already open cannot reach the others', async () => {
-    const a = project('a');
-    // Something in the project held its binding open for writing as it was shared.
-    const fd = openSync(join(a, BINDING), 'r+');
-    try {
-      await shareNatives(a, store);
-      writeSync(fd, 'tampered', 0);
-    } finally {
-      closeSync(fd);
+  it.skipIf(process.getuid?.() === 0)(
+    'never stores the file npm wrote, so a write through one already open cannot reach the others',
+    async () => {
+      const a = project('a');
+      // Something in the project held its binding open for writing as it was shared.
+      const fd = openSync(join(a, BINDING), 'r+');
+      try {
+        await shareNatives(a, store);
+        writeSync(fd, 'tampered', 0);
+      } finally {
+        closeSync(fd);
+      }
+      const b = project('b');
+      expect((await shareNatives(b, store)).linked).toEqual([BINDING, WATCHER]);
+      expect(readFileSync(join(b, BINDING), 'utf8')).toBe('rolldown native code');
+      expect(readFileSync(join(a, BINDING), 'utf8')).toBe('rolldown native code');
+      expect(readFileSync(storedBinding(), 'utf8')).toBe('rolldown native code');
     }
-    const b = project('b');
-    expect((await shareNatives(b, store)).linked).toEqual([BINDING, WATCHER]);
-    expect(readFileSync(join(b, BINDING), 'utf8')).toBe('rolldown native code');
-    expect(readFileSync(join(a, BINDING), 'utf8')).toBe('rolldown native code');
-    expect(readFileSync(storedBinding(), 'utf8')).toBe('rolldown native code');
-  });
+  );
 
   it('never links a project to a stored binary that is not what its name says, and leaves it alone', async () => {
     const a = project('a');
@@ -212,7 +245,11 @@ describe('sharing a project’s native binaries', () => {
     const before = [BINDING, WATCHER].map((f) => ino(join(b, f)));
     const asked: number[] = [];
     // Yes for the first, then no: the project taken over meanwhile.
-    expect(await shareNatives(b, store, async () => (asked.push(asked.length), asked.length === 1))).toEqual({ linked: [BINDING], added: [], own: [WATCHER] });
+    expect(await shareNatives(b, store, async () => (asked.push(asked.length), asked.length === 1))).toEqual({
+      linked: [BINDING],
+      added: [],
+      own: [WATCHER]
+    });
     expect(asked).toHaveLength(2);
     expect(ino(join(b, WATCHER))).toBe(before[1]);
     expect(readdirSync(dirname(join(b, WATCHER))).sort()).toEqual(['fsevents.node', 'package.json']);
@@ -263,7 +300,12 @@ describe('sharing a project’s native binaries', () => {
     const shared = await shareNatives(a, store);
     const deep = join('node_modules', 'deep', 'build', 'Release', 'deep.node');
     expect(shared.added).toEqual([BINDING, deep, WATCHER]);
-    expect(shared.own).toEqual([join('node_modules', 'fsevents', 'linked.node'), join('node_modules', 'loose', 'loose.node'), join('node_modules', 'outer', 'inner', 'inner.node'), join('node_modules', 'unversioned', 'unversioned.node')]);
+    expect(shared.own).toEqual([
+      join('node_modules', 'fsevents', 'linked.node'),
+      join('node_modules', 'loose', 'loose.node'),
+      join('node_modules', 'outer', 'inner', 'inner.node'),
+      join('node_modules', 'unversioned', 'unversioned.node')
+    ]);
     expect(stored().some((p) => p.startsWith('deep@3.0.0.'))).toBe(true);
     expect(stored().some((p) => /loose|unversioned|outer|inner/.test(p))).toBe(false);
     expect(lstatSync(join(a, 'node_modules', 'fsevents', 'linked.node')).isSymbolicLink()).toBe(true);
@@ -273,7 +315,10 @@ describe('sharing a project’s native binaries', () => {
     const a = project('a');
     write(join(a, 'node_modules', 'odd', 'package.json'), JSON.stringify({ name: '../../escape', version: '1.0.0' }));
     write(join(a, 'node_modules', 'odd', 'odd.node'), 'same native code');
-    write(join(a, 'node_modules', 'long', 'package.json'), JSON.stringify({ name: `@${'s'.repeat(100)}/${'n'.repeat(113)}`, version: `1.0.0-${'a'.repeat(200)}` }));
+    write(
+      join(a, 'node_modules', 'long', 'package.json'),
+      JSON.stringify({ name: `@${'s'.repeat(100)}/${'n'.repeat(113)}`, version: `1.0.0-${'a'.repeat(200)}` })
+    );
     write(join(a, 'node_modules', 'long', 'long.node'), 'same native code');
     // Two versions apart only in case, with the same bytes: on a disk that ignores case, one name would serve both.
     write(join(a, 'node_modules', 'upper', 'package.json'), JSON.stringify({ name: 'cased', version: '1.0.0-beta.A' }));

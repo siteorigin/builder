@@ -52,9 +52,13 @@ export const ERROR_MARK = 'data-so-lock-error hidden';
 /** Why Password protected could not be set up in a build: said as the export's stop. */
 export class PasswordBuildError extends Error {}
 
-const unexpected = () => new PasswordBuildError('Password protected is on, but the website’s Node.js server is not built as SiteOrigin Builder expects, so the password check could not be added, and nothing was exported. Try again.');
+const unexpected = () =>
+  new PasswordBuildError(
+    'Password protected is on, but the website’s Node.js server is not built as SiteOrigin Builder expects, so the password check could not be added, and nothing was exported. Try again.'
+  );
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 const ATTRIBUTE = /\s([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const attributesOf = (tag: string): Map<string, string> => {
@@ -64,7 +68,8 @@ const attributesOf = (tag: string): Map<string, string> => {
 };
 
 const HOST = 'http://site.invalid';
-const decodeEntities = (v: string) => v.replace(/&(amp|quot|#39|#x27|lt|gt);/g, (_, e: string) => ({ amp: '&', quot: '"', '#39': "'", '#x27': "'", lt: '<', gt: '>' })[e] ?? _);
+const decodeEntities = (v: string) =>
+  v.replace(/&(amp|quot|#39|#x27|lt|gt);/g, (_, e: string) => ({ amp: '&', quot: '"', '#39': "'", '#x27': "'", lt: '<', gt: '>' })[e] ?? _);
 
 /**
  * The link tags of the built not-found page the lock page keeps: the site's stylesheets, its fonts and its icons, each
@@ -73,7 +78,9 @@ const decodeEntities = (v: string) => v.replace(/&(amp|quot|#39|#x27|lt|gt);/g, 
  */
 function keptLinks(head: string, base: string): string[] {
   const out: string[] = [];
-  const live = head.replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/<(script|template|noscript|style)(?=[\s>])[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+  const live = head
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .replace(/<(script|template|noscript|style)(?=[\s>])[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
   // Every tag in turn, each read whole with its quoted values, so a link written inside another's value is no tag.
   for (const [tag, name] of live.matchAll(/<([a-z][a-z0-9-]*)(?=[\s/>])(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
     if (name.toLowerCase() !== 'link') continue;
@@ -90,10 +97,19 @@ function keptLinks(head: string, base: string): string[] {
     // Another site's stylesheet or font (a font service, say) is loaded from there as it is; nothing else of another site.
     const elsewhere = url.origin !== HOST;
     if (elsewhere && url.protocol !== 'https:') continue;
-    const rel = rels.includes('stylesheet') ? 'stylesheet' : rels.includes('preload') && a.get('as')?.toLowerCase() === 'font' ? 'preload' : rels.includes('icon') ? 'icon' : rels.includes('apple-touch-icon') ? 'apple-touch-icon' : null;
+    const rel = rels.includes('stylesheet')
+      ? 'stylesheet'
+      : rels.includes('preload') && a.get('as')?.toLowerCase() === 'font'
+        ? 'preload'
+        : rels.includes('icon')
+          ? 'icon'
+          : rels.includes('apple-touch-icon')
+            ? 'apple-touch-icon'
+            : null;
     if (!rel) continue;
     const kept = rel === 'stylesheet' ? ['media'] : rel === 'preload' ? ['as', 'type', 'crossorigin'] : ['type', 'sizes'];
-    const attr = (n: string) => (a.has(n) ? (a.get(n) === '' && n === 'crossorigin' ? ` ${n}` : ` ${n}="${escapeHtml(decodeEntities(a.get(n)!))}"`) : '');
+    const attr = (n: string) =>
+      a.has(n) ? (a.get(n) === '' && n === 'crossorigin' ? ` ${n}` : ` ${n}="${escapeHtml(decodeEntities(a.get(n)!))}"`) : '';
     out.push(`<link rel="${rel}" href="${escapeHtml(elsewhere ? url.href : url.pathname + url.search)}"${kept.map(attr).join('')}>`);
   }
   return out;
@@ -175,13 +191,25 @@ export function lockPageHtml(state: ProjectState, base: string, notFoundHtml: st
   const head = notFoundHtml.match(/<head(?=[\s>])[^>]*>([\s\S]*?)<\/head>/i)?.[1] ?? '';
   const logo = holdingLogo(state);
   const img = logo
-    ? `\n\t\t\t<img class="so-holding__logo" src="${escapeHtml(`${base}/${logo.file.replace(/^static\//, '').split('/').map(encodeURIComponent).join('/')}`)}" alt="${escapeHtml(logo.alt)}"${logo.width ? ` width="${logo.width}"` : ''}${logo.height ? ` height="${logo.height}"` : ''}>`
+    ? `\n\t\t\t<img class="so-holding__logo" src="${escapeHtml(
+        `${base}/${logo.file
+          .replace(/^static\//, '')
+          .split('/')
+          .map(encodeURIComponent)
+          .join('/')}`
+      )}" alt="${escapeHtml(logo.alt)}"${logo.width ? ` width="${logo.width}"` : ''}${logo.height ? ` height="${logo.height}"` : ''}>`
     : '';
   const paragraphs = message
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean)
-    .map((p) => `\n\t\t\t<p class="so-holding__message">${p.split('\n').map((line) => escapeHtml(line.trim())).join('<br>')}</p>`)
+    .map(
+      (p) =>
+        `\n\t\t\t<p class="so-holding__message">${p
+          .split('\n')
+          .map((line) => escapeHtml(line.trim()))
+          .join('<br>')}</p>`
+    )
     .join('');
   return `<!doctype html>
 <html lang="${escapeHtml(lang)}" dir="${dir}">
@@ -230,7 +258,9 @@ export function passwordConfig(password: SitePassword, key: Buffer = randomBytes
  */
 export function sessionValue(key: string, base: string, expires: number): string {
   const payload = `v1.${expires}`;
-  const mac = createHmac('sha256', Buffer.from(key, 'base64url')).update(`${payload}|${base || '/'}`).digest('base64url');
+  const mac = createHmac('sha256', Buffer.from(key, 'base64url'))
+    .update(`${payload}|${base || '/'}`)
+    .digest('base64url');
   return `${payload}.${mac}`;
 }
 
@@ -252,7 +282,15 @@ export function configKey(text: string): string | null {
 export async function protectNodeServer(out: string, base: string, state: ProjectState, password: SitePassword): Promise<{ key: string }> {
   const own = join(out, 'adapter-node.js');
   const text = await fs.readFile(own, 'utf8').catch(() => null);
-  const named = ['export { server }', 'export const dir', 'export const base', 'export const app_path', 'export const mime_types', 'export const assets', 'export const prerendered_assets'];
+  const named = [
+    'export { server }',
+    'export const dir',
+    'export const base',
+    'export const app_path',
+    'export const mime_types',
+    'export const assets',
+    'export const prerendered_assets'
+  ];
   if (text === null || !named.every((n) => text.includes(n)) || text.startsWith(GATE_NOTE)) throw unexpected();
   if (await fs.lstat(join(out, NODE_SITE_MODULE)).catch(() => null)) throw unexpected();
   const mount = base.split('/').filter(Boolean);
@@ -275,7 +313,9 @@ export async function protectNodeServer(out: string, base: string, state: Projec
  */
 export async function lockPageFiles(roots: readonly string[], base: string, lock: string, fail: () => Error): Promise<string[]> {
   const direct = new Set(await holdingPageFiles(roots, base, lock.replace(/<link rel="stylesheet"[^>]*>/g, '')));
-  const files = (await holdingPageFiles(roots, base, lock)).filter((f) => f !== 'robots.txt' && (direct.has(f) || /\.(css|woff2?|ttf|otf|eot)$/i.test(f)));
+  const files = (await holdingPageFiles(roots, base, lock)).filter(
+    (f) => f !== 'robots.txt' && (direct.has(f) || /\.(css|woff2?|ttf|otf|eot)$/i.test(f))
+  );
   // A lock page that loads a script would be a way past it: it has none, and no script of the site is let through.
   if (files.some((f) => /\.m?js$/i.test(f)) || loadedAddresses(lock).some((a) => /\.m?js(?:[?#]|$)/i.test(a))) throw fail();
   return files;
@@ -565,7 +605,10 @@ export const server = {
  * What is wrong with an answer that should be the lock page (null when it is): HTTP 401, not to be stored or listed,
  * and the lock page. `body` is read only when the rest holds; null skips it (a HEAD request's answer).
  */
-export async function lockAnswerProblem(res: { status: number; headers: { get(name: string): string | null } }, body: (() => Promise<string>) | null): Promise<string | null> {
+export async function lockAnswerProblem(
+  res: { status: number; headers: { get(name: string): string | null } },
+  body: (() => Promise<string>) | null
+): Promise<string | null> {
   if (res.status !== 401) return `HTTP ${res.status}`;
   if (!/(^|,)\s*no-store\s*(,|$)/i.test(res.headers.get('cache-control') ?? '')) return 'HTTP 401 that may be stored';
   if (!/(^|,)\s*noindex\s*(,|$)/i.test(res.headers.get('x-robots-tag') ?? '')) return 'HTTP 401 without X-Robots-Tag: noindex';
@@ -575,7 +618,10 @@ export async function lockAnswerProblem(res: { status: number; headers: { get(na
 }
 
 /** Whether the lock page is in `html`: an element with its class, and a password field. */
-export const isLockHtml = (html: string | null | undefined): boolean => !!html && new RegExp(`<[a-z][^>]*\\sclass=(["'])(?:[^"']*\\s)?${LOCK_PAGE_CLASS}(?:\\s[^"']*)?\\1`, 'i').test(html) && /<input[^>]*\stype=(["']?)password\1/i.test(html);
+export const isLockHtml = (html: string | null | undefined): boolean =>
+  !!html &&
+  new RegExp(`<[a-z][^>]*\\sclass=(["'])(?:[^"']*\\s)?${LOCK_PAGE_CLASS}(?:\\s[^"']*)?\\1`, 'i').test(html) &&
+  /<input[^>]*\stype=(["']?)password\1/i.test(html);
 
 /** How long the export waits for its own server's answer to each request. */
 const PROBE_MS = 10_000;
@@ -585,19 +631,41 @@ const PROBE_MS = 10_000;
  * password is not answered at with the lock page, with what it answered instead; null when all are. `paths`, under
  * the base path: its home page, an address it does not have, and any of its files to check.
  */
-export async function unlockedAddress(siteRoot: string, paths: readonly string[], signal?: AbortSignal, get: typeof fetch = fetch, wrongPassword = false): Promise<{ path: string; answer: string } | null> {
-  const asks: Array<{ path: string; init?: RequestInit }> = ['/', `/siteorigin-check-${randomBytes(6).toString('hex')}/`, ...paths].map((path) => ({ path }));
+export async function unlockedAddress(
+  siteRoot: string,
+  paths: readonly string[],
+  signal?: AbortSignal,
+  get: typeof fetch = fetch,
+  wrongPassword = false
+): Promise<{ path: string; answer: string } | null> {
+  const asks: Array<{ path: string; init?: RequestInit }> = ['/', `/siteorigin-check-${randomBytes(6).toString('hex')}/`, ...paths].map(
+    (path) => ({ path })
+  );
   // With `wrongPassword`, a wrong password given at the unlock address too, which says so.
-  if (wrongPassword) asks.push({ path: UNLOCK_PATH, init: { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ next: '/', password: randomBytes(12).toString('hex') }).toString() } });
+  if (wrongPassword)
+    asks.push({
+      path: UNLOCK_PATH,
+      init: {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ next: '/', password: randomBytes(12).toString('hex') }).toString()
+      }
+    });
   for (const { path, init } of asks) {
     const url = siteRoot + path;
     let problem: string | null;
     try {
-      const res = await get(url, { redirect: 'manual', ...init, headers: { 'cache-control': 'no-cache', ...(init?.headers as Record<string, string> | undefined) }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(PROBE_MS)]) : AbortSignal.timeout(PROBE_MS) });
+      const res = await get(url, {
+        redirect: 'manual',
+        ...init,
+        headers: { 'cache-control': 'no-cache', ...(init?.headers as Record<string, string> | undefined) },
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(PROBE_MS)]) : AbortSignal.timeout(PROBE_MS)
+      });
       try {
         let page = '';
         problem = await lockAnswerProblem(res, async () => (page = await res.text()));
-        if (!problem && init && !/data-so-lock-error(?!\s+hidden)/.test(page)) problem = 'the lock page without saying the password was wrong';
+        if (!problem && init && !/data-so-lock-error(?!\s+hidden)/.test(page))
+          problem = 'the lock page without saying the password was wrong';
       } finally {
         void res.body?.cancel().catch(() => undefined);
       }

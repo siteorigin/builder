@@ -114,7 +114,15 @@ export function brandParts(state: ProjectState): BrandParts {
     .map((a) => [a.id, a.file, a.hash])
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
   const colours = new Set(effectiveTokens(state).flatMap((t) => (t.group === 'color' ? [tokenVar(t.id)] : [])));
-  return { theme: theme.id, release: theme.digest ?? theme.version ?? '', tokens: generateTokensCss(state), baseCss: theme.baseCss, globalCss: siteGlobalCss(state.site), fonts, colours };
+  return {
+    theme: theme.id,
+    release: theme.digest ?? theme.version ?? '',
+    tokens: generateTokensCss(state),
+    baseCss: theme.baseCss,
+    globalCss: siteGlobalCss(state.site),
+    fonts,
+    colours
+  };
 }
 
 /** A colour's declaration, one to a line as the token stylesheet writes them (light and dark): its indent, name and value. */
@@ -140,7 +148,11 @@ export function colourProjection(tokens: string, colours: ReadonlySet<string>, r
  * what is in the files of the project's own fonts (a font replaced under the same name is a new look). With `reads`, the custom properties
  * a component's page reads, only those of the site's colours count (see colourProjection), and they are part of it.
  */
-export function brandFingerprint(state: ProjectState | BrandParts, reads?: readonly string[] | null, scheme: 'light' | 'dark' = 'light'): string {
+export function brandFingerprint(
+  state: ProjectState | BrandParts,
+  reads?: readonly string[] | null,
+  scheme: 'light' | 'dark' = 'light'
+): string {
   perf.count('thumbs.brands');
   const b = 'baseCss' in state ? state : brandParts(state);
   const tokens = reads ? colourProjection(b.tokens, b.colours, new Set(reads)) : b.tokens;
@@ -159,10 +171,23 @@ const readsEntries = (d: ComponentDefinition) => listsEntries(d) || (d.kind === 
  * The key of a project component's thumbnail as the project is now, showing `variants` (see thumbVariants), or null
  * when the project has no such component. `brand` is brandFingerprint(state), when already known.
  */
-export function thumbKey(state: ProjectState, definitionId: string, brand?: string, content?: string | null, variants?: unknown): string | null {
+export function thumbKey(
+  state: ProjectState,
+  definitionId: string,
+  brand?: string,
+  content?: string | null,
+  variants?: unknown
+): string | null {
   const started = perf.on ? performance.now() : 0;
   const what = content === undefined ? keyContent(state, definitionId, variants) : content;
-  const key = what === null ? null : createHash('sha256').update(JSON.stringify(brand ?? brandFingerprint(state))).update('\n').update(what).digest('hex');
+  const key =
+    what === null
+      ? null
+      : createHash('sha256')
+          .update(JSON.stringify(brand ?? brandFingerprint(state)))
+          .update('\n')
+          .update(what)
+          .digest('hex');
   // What working keys out costs the main process (scripts/perf: the thumbs scenario).
   if (perf.on) {
     perf.count('thumbs.keys');
@@ -194,11 +219,24 @@ export function keyContent(state: ProjectState, definitionId: string, variants?:
         .sort()
         .map((id) => [
           state.collections[id].settings?.taxonomies ?? null,
-          publishedEntries(state, state.collections[id]).map((e) => [entryRow(state, state.collections[id], e), e.terms ?? null, e.featuredImage ? (state.assets.assets[e.featuredImage]?.hash ?? null) : null])
+          publishedEntries(state, state.collections[id]).map((e) => [
+            entryRow(state, state.collections[id], e),
+            e.terms ?? null,
+            e.featuredImage ? (state.assets.assets[e.featuredImage]?.hash ?? null) : null
+          ])
         ])
     : null;
   // The default look's key leaves the selection out, so it is the one the component always had.
-  return JSON.stringify([RECIPE, definitionId, ...(Object.keys(chosen).length ? [{ variants: chosen }] : []), siteLanguage(state.site), siteDirection(state.site), json, assets, ...(posts ? [posts] : [])]);
+  return JSON.stringify([
+    RECIPE,
+    definitionId,
+    ...(Object.keys(chosen).length ? [{ variants: chosen }] : []),
+    siteLanguage(state.site),
+    siteDirection(state.site),
+    json,
+    assets,
+    ...(posts ? [posts] : [])
+  ]);
 }
 
 /** A box on the preview's page, in CSS pixels. */
@@ -214,7 +252,8 @@ export const MIN_FRAME_WIDTH = 320;
 /** Room left around what a component paints. */
 const FRAME_PAD = 16;
 
-const finite = (b: Box | null | undefined): b is Box => !!b && [b.x, b.y, b.width, b.height].every(Number.isFinite) && b.width >= 1 && b.height >= 1;
+const finite = (b: Box | null | undefined): b is Box =>
+  !!b && [b.x, b.y, b.width, b.height].every(Number.isFinite) && b.width >= 1 && b.height >= 1;
 
 /**
  * What to photograph of a component: a 16:10 frame around what it paints (`ink`: its text, media and painted boxes;
@@ -230,7 +269,15 @@ export function thumbCrop(bounds: Box | null | undefined, ink?: Box | null, view
   const y0 = Math.max(0, shown.y - FRAME_PAD);
   const x1 = Math.min(view.width, shown.x + shown.width + FRAME_PAD);
   const y1 = Math.min(view.height, shown.y + shown.height + FRAME_PAD);
-  if (x1 - x0 < 1 || y1 - y0 < 1 || shown.x >= view.width || shown.y >= view.height || shown.x + shown.width <= 0 || shown.y + shown.height <= 0) return null;
+  if (
+    x1 - x0 < 1 ||
+    y1 - y0 < 1 ||
+    shown.x >= view.width ||
+    shown.y >= view.height ||
+    shown.x + shown.width <= 0 ||
+    shown.y + shown.height <= 0
+  )
+    return null;
   let width = Math.min(view.width, Math.max(MIN_FRAME_WIDTH, x1 - x0));
   let height = (width * 10) / 16;
   if (height > view.height) {
@@ -303,7 +350,13 @@ export async function readThumbReads(root: string, base: string): Promise<string
 }
 
 /** Keep what a component's page reads beside its thumbnails, then remove the oldest beyond `kept`, except those under the keys `spare`. */
-export async function writeThumbReads(root: string, base: string, reads: readonly string[], kept = THUMBS_KEPT, spare?: ReadonlySet<string>): Promise<void> {
+export async function writeThumbReads(
+  root: string,
+  base: string,
+  reads: readonly string[],
+  kept = THUMBS_KEPT,
+  spare?: ReadonlySet<string>
+): Promise<void> {
   const text = JSON.stringify({ reads });
   if (!THUMB_KEY.test(base) || !parseReads({ reads }) || Buffer.byteLength(text) > MAX_READS_BYTES) return;
   const dir = await thumbsFolder(root);
@@ -462,7 +515,17 @@ export class ComponentThumbs {
       const started = perf.on ? performance.now() : 0;
       this.brands++;
       const parts = brandParts(state);
-      k = this.keys = { state, theme, parts, brand: brandFingerprint(parts), byId: new Map(), contents: new Map(), brands: new Map(), pictures: new Map(), designs: new Map() };
+      k = this.keys = {
+        state,
+        theme,
+        parts,
+        brand: brandFingerprint(parts),
+        byId: new Map(),
+        contents: new Map(),
+        brands: new Map(),
+        pictures: new Map(),
+        designs: new Map()
+      };
       // Counted with the keys' time, as when every key worked the brand out itself (scripts/perf: the thumbs scenario).
       if (perf.on) perf.count('thumbs.keyMs', performance.now() - started);
     }
@@ -490,7 +553,8 @@ export class ComponentThumbs {
     const k = this.memo(state);
     const subject = subjectOf(definitionId, variants);
     let key = k.byId.get(subject);
-    if (key === undefined) k.byId.set(subject, (key = thumbKey(state, definitionId, k.brand, this.contentOf(state, definitionId, variants))));
+    if (key === undefined)
+      k.byId.set(subject, (key = thumbKey(state, definitionId, k.brand, this.contentOf(state, definitionId, variants))));
     return key;
   }
 
@@ -530,7 +594,13 @@ export class ComponentThumbs {
   }
 
   /** The key to look for the component's picture under: by the colours its page read, when that is known, else its version. */
-  private async pictureOf(now: { state: ProjectState; readRoot: string }, definitionId: string, variants: ThumbVariants, key: string, opening: string): Promise<string> {
+  private async pictureOf(
+    now: { state: ProjectState; readRoot: string },
+    definitionId: string,
+    variants: ThumbVariants,
+    key: string,
+    opening: string
+  ): Promise<string> {
     if (!this.eligible(now.state, definitionId)) return key;
     const base = this.pictureKeyOf(now.state, definitionId, variants, [])!;
     let reads = this.hints.get(base);
@@ -623,7 +693,14 @@ export class ComponentThumbs {
   }
 
   /** The thumbnail from the project's cache, else a new photograph. */
-  private async make(definitionId: string, variants: ThumbVariants, opening: string, key: string, picture: string, readRoot: string): Promise<ComponentThumb> {
+  private async make(
+    definitionId: string,
+    variants: ThumbVariants,
+    opening: string,
+    key: string,
+    picture: string,
+    readRoot: string
+  ): Promise<ComponentThumb> {
     for (const at of picture === key ? [key] : [picture, key]) {
       const cached = await readThumb(readRoot, at).catch(() => null);
       if (!cached) continue;
@@ -695,7 +772,13 @@ export class ComponentThumbs {
     // Kept by the colours its page read, when that could be told and may be trusted (drawn in the palette it is kept
     // by, from the stylesheets the app generated); else by its version alone.
     const parts = this.memo(now.state).parts;
-    const trusted = !!shot.reads && this.eligible(now.state, definitionId) && this.host.scheme() === scheme && (await this.host.showsStyles({ tokens: parts.tokens, baseCss: parts.baseCss, globalCss: globalCssFile(parts.globalCss) }).catch(() => false));
+    const trusted =
+      !!shot.reads &&
+      this.eligible(now.state, definitionId) &&
+      this.host.scheme() === scheme &&
+      (await this.host
+        .showsStyles({ tokens: parts.tokens, baseCss: parts.baseCss, globalCss: globalCssFile(parts.globalCss) })
+        .catch(() => false));
     if (!same()) return gone;
     const reads = trusted ? shot.reads! : null;
     const picture = (reads && this.pictureKeyOf(now.state, definitionId, variants, reads)) || key;

@@ -36,7 +36,11 @@ export function trustSummaryText(s: ProjectTrustSummary): TrustSummaryText {
     pages: s.pages === null ? null : `${count(s.pages, 'page', 'pages')}.`,
     code,
     other,
-    none: code.length ? null : partial ? 'None of these were found in the files that could be read: custom code components, API endpoints, source converters, head scripts or added npm packages.' : 'It has no custom code components, API endpoints, source converters, head scripts or added npm packages.',
+    none: code.length
+      ? null
+      : partial
+        ? 'None of these were found in the files that could be read: custom code components, API endpoints, source converters, head scripts or added npm packages.'
+        : 'It has no custom code components, API endpoints, source converters, head scripts or added npm packages.',
     partial
   };
 }

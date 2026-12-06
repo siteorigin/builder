@@ -17,7 +17,8 @@ import { EngineError, fail } from './tree';
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
 export function sourceUpsert(state: ProjectState, op: Op<'source.upsert'>) {
-  if (!isSourceId(op.sourceId)) fail(`"${String(op.sourceId).slice(0, 60)}" cannot be a source's ID: use lowercase letters, numbers and single hyphens.`);
+  if (!isSourceId(op.sourceId))
+    fail(`"${String(op.sourceId).slice(0, 60)}" cannot be a source's ID: use lowercase letters, numbers and single hyphens.`);
   const was = own(state.sources, op.sourceId);
   // The whole of its settings, as given: a change of kind, or from a mapping to a converter, leaves nothing behind.
   const config = structuredClone(op.config ?? {}) as SourceConfig;
@@ -30,7 +31,11 @@ export function sourceUpsert(state: ProjectState, op: Op<'source.upsert'>) {
     adapter: op.adapter,
     collectionId: op.collectionId,
     config,
-    ...(op.converter !== undefined ? { converter: { file: CONVERTER_FILE, code: op.converter } } : mapping && Object.keys(mapping).length ? { mapping } : {}),
+    ...(op.converter !== undefined
+      ? { converter: { file: CONVERTER_FILE, code: op.converter } }
+      : mapping && Object.keys(mapping).length
+        ? { mapping }
+        : {}),
     ...(op.removal !== undefined ? { removal: op.removal } : {})
   };
   const problem = sourceDocProblem(doc);
@@ -42,7 +47,9 @@ export function sourceUpsert(state: ProjectState, op: Op<'source.upsert'>) {
   if (rival) fail(`The ${target!.settings.name} collection is already synced from “${rival.name}”. Choose another collection.`);
   // Entries already synced say where they came from: moving their source elsewhere would leave them claimed by nothing.
   if (was && was.collectionId !== doc.collectionId && own(state.collections, was.collectionId)?.settings.sourceId === was.id)
-    fail(`“${was.name}” is synced into the ${state.collections[was.collectionId].settings.name} collection. Detach that collection from it before choosing another.`);
+    fail(
+      `“${was.name}” is synced into the ${state.collections[was.collectionId].settings.name} collection. Detach that collection from it before choosing another.`
+    );
   state.sources = { ...(state.sources ?? {}), [doc.id]: doc };
   return { sourceId: doc.id };
 }
@@ -50,7 +57,10 @@ export function sourceUpsert(state: ProjectState, op: Op<'source.upsert'>) {
 export function sourceRemove(state: ProjectState, op: Op<'source.remove'>) {
   const was = own(state.sources, op.sourceId) ?? fail(`There is no source "${op.sourceId.slice(0, 60)}".`);
   const attached = Object.values(state.collections ?? {}).find((c) => c.settings.sourceId === was.id);
-  if (attached) fail(`The ${attached.settings.name} collection is synced from “${was.name}”. Detach it from the source first, keeping its entries as local ones.`);
+  if (attached)
+    fail(
+      `The ${attached.settings.name} collection is synced from “${was.name}”. Detach it from the source first, keeping its entries as local ones.`
+    );
   const rest = { ...state.sources };
   delete rest[was.id];
   if (Object.keys(rest).length) state.sources = rest;
@@ -75,16 +85,47 @@ export function sourceDiagnostics(state: ProjectState): Diagnostic[] {
     const target = own(state.collections, s.collectionId);
     // Each told by the relationship that is broken (`site`), so one broken another way is a problem of its own.
     if (s.converter && typeof s.converter.code !== 'string')
-      out.push({ severity: 'warning', code: 'SOURCE_CONVERTER_MISSING', message: `The source “${s.name}” is read by its ${CONVERTER_FILE}, which is missing. Put it back, or choose where its details are read from instead.`, owner, site: 'converter' });
+      out.push({
+        severity: 'warning',
+        code: 'SOURCE_CONVERTER_MISSING',
+        message: `The source “${s.name}” is read by its ${CONVERTER_FILE}, which is missing. Put it back, or choose where its details are read from instead.`,
+        owner,
+        site: 'converter'
+      });
     const unknown = target ? Object.keys(s.mapping?.values ?? {}).find((f) => !Object.hasOwn(target.settings.fields ?? {}, f)) : undefined;
     if (unknown !== undefined)
-      out.push({ severity: 'warning', code: 'SOURCE_MAPPING', message: `The source “${s.name}” reads a field the ${target!.settings.name} collection does not have (${unknown.slice(0, 60)}). Its syncs fail until the field is added or the mapping no longer names it.`, owner, site: `mapping:${unknown}` });
+      out.push({
+        severity: 'warning',
+        code: 'SOURCE_MAPPING',
+        message: `The source “${s.name}” reads a field the ${target!.settings.name} collection does not have (${unknown.slice(0, 60)}). Its syncs fail until the field is added or the mapping no longer names it.`,
+        owner,
+        site: `mapping:${unknown}`
+      });
     const lost = target ? Object.keys(s.mapping?.terms ?? {}).find((t) => !Object.hasOwn(target.settings.taxonomies ?? {}, t)) : undefined;
     if (lost !== undefined)
-      out.push({ severity: 'warning', code: 'SOURCE_MAPPING', message: `The source “${s.name}” reads a grouping the ${target!.settings.name} collection does not have (${lost.slice(0, 60)}). Its syncs fail until the grouping is added or the mapping no longer names it.`, owner, site: `mapping-terms:${lost}` });
-    if (!target) out.push({ severity: 'error', code: 'SOURCE_TARGET_MISSING', message: `The source “${s.name}” syncs into a collection that no longer exists.`, owner, site: `target:${s.collectionId}` });
+      out.push({
+        severity: 'warning',
+        code: 'SOURCE_MAPPING',
+        message: `The source “${s.name}” reads a grouping the ${target!.settings.name} collection does not have (${lost.slice(0, 60)}). Its syncs fail until the grouping is added or the mapping no longer names it.`,
+        owner,
+        site: `mapping-terms:${lost}`
+      });
+    if (!target)
+      out.push({
+        severity: 'error',
+        code: 'SOURCE_TARGET_MISSING',
+        message: `The source “${s.name}” syncs into a collection that no longer exists.`,
+        owner,
+        site: `target:${s.collectionId}`
+      });
     else if (claimed.has(s.collectionId))
-      out.push({ severity: 'error', code: 'SOURCE_TARGET_SHARED', message: `“${s.name}” and “${claimed.get(s.collectionId)!.name}” both sync into the ${target.settings.name} collection.`, owner, site: `shared:${s.collectionId}:${claimed.get(s.collectionId)!.id}` });
+      out.push({
+        severity: 'error',
+        code: 'SOURCE_TARGET_SHARED',
+        message: `“${s.name}” and “${claimed.get(s.collectionId)!.name}” both sync into the ${target.settings.name} collection.`,
+        owner,
+        site: `shared:${s.collectionId}:${claimed.get(s.collectionId)!.id}`
+      });
     if (!claimed.has(s.collectionId)) claimed.set(s.collectionId, { id, name: s.name });
   }
   for (const c of Object.values(state.collections ?? {})) {
@@ -92,7 +133,13 @@ export function sourceDiagnostics(state: ProjectState): Diagnostic[] {
     if (typeof sid !== 'string') continue;
     const s = own(state.sources, sid);
     if (!s || s.collectionId !== c.settings.id)
-      out.push({ severity: 'error', code: 'SOURCE_ATTACHMENT', message: `The ${c.settings.name} collection is synced from a source the project has no settings for. Detach it to edit its entries here.`, owner: { kind: 'collection', id: c.settings.id }, site: `attached:${sid}` });
+      out.push({
+        severity: 'error',
+        code: 'SOURCE_ATTACHMENT',
+        message: `The ${c.settings.name} collection is synced from a source the project has no settings for. Detach it to edit its entries here.`,
+        owner: { kind: 'collection', id: c.settings.id },
+        site: `attached:${sid}`
+      });
   }
   return out;
 }
@@ -116,14 +163,17 @@ export function sourceSyncRefusal(ops: readonly EditOperation[], grant: SourceSy
       if (op.asset.kind !== 'image') return 'A sync adds only pictures to the library.';
       continue;
     }
-    if (op.type !== 'entry.create' && op.type !== 'entry.update' && op.type !== 'entry.remove' && op.type !== 'entry.reorder') return `A sync cannot ${op.type}.`;
+    if (op.type !== 'entry.create' && op.type !== 'entry.update' && op.type !== 'entry.remove' && op.type !== 'entry.reorder')
+      return `A sync cannot ${op.type}.`;
     if (op.collectionId !== grant.collectionId) return 'A sync writes only the collection its source syncs into.';
     // The order the source gave its records, never none: the collection lists them as the source does.
     if (op.type === 'entry.reorder' && op.entryIds === null) return 'A sync orders its entries as its source does.';
-    if (op.type === 'entry.create' && (op.entryId === undefined || !Object.hasOwn(grant.provenance, op.entryId))) return 'A sync names every entry it adds, and where it came from.';
+    if (op.type === 'entry.create' && (op.entryId === undefined || !Object.hasOwn(grant.provenance, op.entryId)))
+      return 'A sync names every entry it adds, and where it came from.';
     // Nothing outside its collection: no link elsewhere pointed at another entry, no old address claimed.
     if (op.type === 'entry.create' && op.redirectFrom !== undefined) return 'A sync keeps no old address for an entry.';
-    if (op.type === 'entry.remove' && (op.replacementEntryId !== undefined || op.replacementPageId !== undefined)) return 'A sync points no link elsewhere.';
+    if (op.type === 'entry.remove' && (op.replacementEntryId !== undefined || op.replacementPageId !== undefined))
+      return 'A sync points no link elsewhere.';
   }
   return null;
 }
@@ -137,18 +187,26 @@ export function finishSourceSync(state: ProjectState, grant: SourceSyncGrant, be
   // collection is read-only, and removing or stamping it within the batch makes it no less the author's.
   const had = own(before.collections, grant.collectionId);
   const local = Object.values(had?.entries ?? {}).find((e) => e.source?.sourceId !== grant.sourceId);
-  if (local) fail(`“${local.title}” in ${had!.settings.name} was not synced from this source. Sync into an empty collection, or one already synced from it.`);
+  if (local)
+    fail(
+      `“${local.title}” in ${had!.settings.name} was not synced from this source. Sync into an empty collection, or one already synced from it.`
+    );
   const source = own(state.sources, grant.sourceId);
-  if (!source || source.collectionId !== grant.collectionId) throw new EngineError('VALIDATION_FAILED', 'The source changed while it was being synced. Sync it again.');
+  if (!source || source.collectionId !== grant.collectionId)
+    throw new EngineError('VALIDATION_FAILED', 'The source changed while it was being synced. Sync it again.');
   const c = own(state.collections, grant.collectionId) ?? fail(`The collection "${grant.collectionId}" does not exist.`);
-  if (c.settings.sourceId !== undefined && c.settings.sourceId !== grant.sourceId) fail(`The ${c.settings.name} collection is synced from another source.`);
+  if (c.settings.sourceId !== undefined && c.settings.sourceId !== grant.sourceId)
+    fail(`The ${c.settings.name} collection is synced from another source.`);
   c.settings.sourceId = grant.sourceId;
   for (const [id, prov] of Object.entries(grant.provenance)) {
     const entry = own(c.entries, id);
     if (entry) entry.source = { ...prov };
   }
   const foreign = Object.values(c.entries).find((e) => e.source?.sourceId !== grant.sourceId);
-  if (foreign) fail(`“${foreign.title}” in ${c.settings.name} was not synced from “${source.name}”. Sync into an empty collection, or one already synced from it.`);
+  if (foreign)
+    fail(
+      `“${foreign.title}” in ${c.settings.name} was not synced from “${source.name}”. Sync into an empty collection, or one already synced from it.`
+    );
 }
 
 /**
@@ -156,7 +214,10 @@ export function finishSourceSync(state: ProjectState, grant: SourceSyncGrant, be
  * pictures, the pictures and links of its text and of its rich text and link fields, the entries its reference
  * fields name, and the pictures, recordings and links of its list fields' rows. Plain values are never read as either, whatever they are called.
  */
-function entryNeeds(e: EntryDoc, fields: Record<string, { type?: unknown }>): { assets: Set<string>; entries: Set<string>; pages: Set<string> } {
+function entryNeeds(
+  e: EntryDoc,
+  fields: Record<string, { type?: unknown }>
+): { assets: Set<string>; entries: Set<string>; pages: Set<string> } {
   const out = { assets: new Set<string>(), entries: new Set<string>(), pages: new Set<string>() };
   const link = (l: unknown) => {
     const o = l as { type?: unknown; target?: unknown } | null;
@@ -170,7 +231,13 @@ function entryNeeds(e: EntryDoc, fields: Record<string, { type?: unknown }>): { 
     for (const b of blocks as Array<Record<string, unknown>>) {
       if (!b || typeof b !== 'object') continue;
       if (b.type === 'image' && typeof b.assetId === 'string') out.assets.add(b.assetId);
-      const runs: unknown[] = Array.isArray(b.items) ? (b.items as unknown[]).flat() : Array.isArray(b.rows) ? (b.rows as unknown[]).flat(2) : Array.isArray(b.spans) ? b.spans : [];
+      const runs: unknown[] = Array.isArray(b.items)
+        ? (b.items as unknown[]).flat()
+        : Array.isArray(b.rows)
+          ? (b.rows as unknown[]).flat(2)
+          : Array.isArray(b.spans)
+            ? b.spans
+            : [];
       for (const span of runs as Array<{ link?: unknown }>) link(span?.link);
     }
   };
@@ -179,7 +246,8 @@ function entryNeeds(e: EntryDoc, fields: Record<string, { type?: unknown }>): { 
   rich(e.body);
   for (const [name, f] of Object.entries(fields)) {
     const v: unknown = e.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined;
-    if (f?.type === 'image' && typeof (v as { assetId?: unknown })?.assetId === 'string') out.assets.add((v as { assetId: string }).assetId);
+    if (f?.type === 'image' && typeof (v as { assetId?: unknown })?.assetId === 'string')
+      out.assets.add((v as { assetId: string }).assetId);
     else if (f?.type === 'gallery') for (const id of galleryAssetIds(v)) out.assets.add(id);
     else if (f?.type === 'richtext') rich(v);
     else if (f?.type === 'link') link(v);
@@ -216,7 +284,8 @@ export function syncedDependencyLoss(before: ProjectState, after: ProjectState):
       const asset = [...needs.assets].find((id) => Object.hasOwn(before.assets.assets, id) && !Object.hasOwn(after.assets.assets, id));
       if (asset) return `would take “${before.assets.assets[asset].name}” from the library, which ${where} uses.${why}`;
       if ([...needs.entries].some((id) => had.has(id) && !has.has(id))) return `would remove an entry ${where} refers to.${why}`;
-      if ([...needs.pages].some((id) => Object.hasOwn(before.pages, id) && !Object.hasOwn(after.pages, id))) return `would remove a page ${where} links to.${why}`;
+      if ([...needs.pages].some((id) => Object.hasOwn(before.pages, id) && !Object.hasOwn(after.pages, id)))
+        return `would remove a page ${where} links to.${why}`;
     }
   }
   return null;

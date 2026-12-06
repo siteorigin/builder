@@ -7,7 +7,15 @@ import { app, dialog } from 'electron';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ComponentExportResult, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult } from '@shared/api';
+import type {
+  ComponentExportResult,
+  ComponentImportResult,
+  SavedComponent,
+  SavedInsertPlace,
+  SavedInsertResult,
+  SavedRenameResult,
+  SaveToLibraryResult
+} from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AssetRecord, FontSource, ProjectState } from '@shared/types';
@@ -31,11 +39,39 @@ import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
 import { packFileInfo, readPackFile, readRegularFile } from '../packs/files';
 import { sampleAssetId } from '@engine/theme-content';
-import { codeBrought, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, reusedComponent, reusedDefinitions, updatableComponent, type ImportPlacement } from '@engine/component-package';
+import {
+  codeBrought,
+  importedCode,
+  missingFontNote,
+  packagedDefinitions,
+  planComponentPackage,
+  reusedComponent,
+  reusedDefinitions,
+  updatableComponent,
+  type ImportPlacement
+} from '@engine/component-package';
 import { lineageOf } from '@shared/component-lineage';
 import { definitionRole } from '@engine/insert-role';
-import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from '../saved-components';
-import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from '../project/component-package';
+import {
+  findSaved,
+  hasSavedThumb,
+  keepSavedThumb,
+  listSaved,
+  readSavedThumb,
+  removeSaved,
+  renameSaved,
+  SaveCanceled,
+  SaveStale,
+  saveToLibrary,
+  savedPackagePath
+} from '../saved-components';
+import {
+  buildComponentPackage,
+  importRefusedUnsaved,
+  preparePackageImport,
+  readComponentPackage,
+  type PreparedImport
+} from '../project/component-package';
 import { perf, serializedSize } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
 import { resourcesDir, isInside } from './shared';
@@ -94,7 +130,12 @@ export class LibraryCoordinator {
     // The editor's own picker waits for the assistant; an AI run's family (#2284) is that run's, while it still holds the project.
     const held = () => (run ? (run.signal.aborted || this.context.aiRunId() !== run.id ? { ok: false, message: 'Canceled' } : null) : null);
     if (held()) return held()!;
-    if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id) || (ref.source === 'bundled' && !libraryFamily(ref.id)))
+    if (
+      (ref.source !== 'bundled' && ref.source !== 'fontsource') ||
+      typeof ref.id !== 'string' ||
+      !FONTSOURCE_ID_RE.test(ref.id) ||
+      (ref.source === 'bundled' && !libraryFamily(ref.id))
+    )
       return { ok: false, message: 'That font is not in the font library.' };
     let got: Awaited<ReturnType<typeof acquireFamily>>;
     try {
@@ -104,15 +145,29 @@ export class LibraryCoordinator {
     }
     // One family from two releases would mix their files, an older one winning wherever their characters overlap.
     const pkg = got.files[0]?.fontSource.package;
-    const other = Object.values(s.state.assets.assets).find((a) => a?.kind === 'font' && a.font?.family.toLowerCase() === got.family.toLowerCase() && typeof a.fontSource?.package === 'string' && a.fontSource.package !== pkg);
-    if (other) return { ok: false, message: `${got.family} is already in your fonts from ${other.fontSource!.package}. Remove its files in Assets first to add ${pkg}.` };
+    const other = Object.values(s.state.assets.assets).find(
+      (a) =>
+        a?.kind === 'font' &&
+        a.font?.family.toLowerCase() === got.family.toLowerCase() &&
+        typeof a.fontSource?.package === 'string' &&
+        a.fontSource.package !== pkg
+    );
+    if (other)
+      return {
+        ok: false,
+        message: `${got.family} is already in your fonts from ${other.fontSource!.package}. Remove its files in Assets first to add ${pkg}.`
+      };
     // Every file is read as a font before any is written, so a family with one damaged file changes nothing.
     for (const f of got.files) {
       const problem = await fontInfo(f.bytes).then(
         () => null,
         (e: Error) => e.message
       );
-      if (problem) return { ok: false, message: `${got.family} was not added because ${f.name} is not a font the site can use (${problem}). Try again later.` };
+      if (problem)
+        return {
+          ok: false,
+          message: `${got.family} was not added because ${f.name} is not a font the site can use (${problem}). Try again later.`
+        };
     }
     if (this.peers.lifecycle.openedAs(key) !== s) return { ok: false, message: 'The project was closed before the font could be added.' };
     if (held()) return held()!;
@@ -125,13 +180,27 @@ export class LibraryCoordinator {
         await fs.writeFile(path, f.bytes);
         sources.set(path, f.fontSource);
       }
-      const r = await this.peers.assets.importAssets([...sources.keys()], 'font', undefined, { session: s, sources, label: `Add ${got.family}`, family: got.family, ...(got.category ? { category: got.category } : {}), ...(run ? { run } : {}) });
+      const r = await this.peers.assets.importAssets([...sources.keys()], 'font', undefined, {
+        session: s,
+        sources,
+        label: `Add ${got.family}`,
+        family: got.family,
+        ...(got.category ? { category: got.category } : {}),
+        ...(run ? { run } : {})
+      });
       if (!r.ok) return { ok: false, message: r.message ?? `${got.family} could not be added.` };
       // The family as the project names it now: one already there keeps its name.
       const fonts = s.state.assets.assets;
       const family = r.assetIds.map((id) => (Object.hasOwn(fonts, id) ? fonts[id]?.font?.family : undefined)).find((f): f is string => !!f);
       if (!family) return { ok: false, message: `${got.family} could not be added.` };
-      return { ok: true, family, stack: projectFontStack(s.state, family), assetIds: r.assetIds, ...(r.note ? { note: r.note } : {}), ...(run ? { ops: r.ops ?? [] } : {}) };
+      return {
+        ok: true,
+        family,
+        stack: projectFontStack(s.state, family),
+        assetIds: r.assetIds,
+        ...(r.note ? { note: r.note } : {}),
+        ...(run ? { ops: r.ops ?? [] } : {})
+      };
     } finally {
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
@@ -164,10 +233,21 @@ export class LibraryCoordinator {
     return {
       problem: remoteImageAddressProblem,
       add: async (runId, image, signal) => {
-        const held = () => (signal.aborted || this.context.aiRunId() !== runId ? { ok: false as const, message: 'Canceled' } : this.peers.lifecycle.openedAs(opening) !== s ? closed : s.readOnly ? { ok: false as const, message: s.readOnly.reason } : null);
+        const held = () =>
+          signal.aborted || this.context.aiRunId() !== runId
+            ? { ok: false as const, message: 'Canceled' }
+            : this.peers.lifecycle.openedAs(opening) !== s
+              ? closed
+              : s.readOnly
+                ? { ok: false as const, message: s.readOnly.reason }
+                : null;
         const before = held();
         if (before) return before;
-        const got = await downloadRemoteImage(image.url, { signal, ...(image.fileName ? { fileName: image.fileName } : {}), ...(this.remoteImageFetch ? { fetchImage: this.remoteImageFetch } : {}) });
+        const got = await downloadRemoteImage(image.url, {
+          signal,
+          ...(image.fileName ? { fileName: image.fileName } : {}),
+          ...(this.remoteImageFetch ? { fetchImage: this.remoteImageFetch } : {})
+        });
         if (!got.ok) return got;
         // Its file is written before its record exists, so the session holds off sweeping meanwhile.
         return this.peers.assets.serialImport(() =>
@@ -180,17 +260,38 @@ export class LibraryCoordinator {
               const wanted = () => {
                 if (held()) throw new Error('Canceled');
               };
-              made = await importImageBytes(s.dir, `${got.stem}${got.ext}`, got.bytes, Object.values(s.state.assets.assets), this.peers.assets.writeFence(s, wanted), wanted);
+              made = await importImageBytes(
+                s.dir,
+                `${got.stem}${got.ext}`,
+                got.bytes,
+                Object.values(s.state.assets.assets),
+                this.peers.assets.writeFence(s, wanted),
+                wanted
+              );
             } catch (e) {
               // Its reason alone: the importer's messages begin "{its name} was not imported because …".
               return held() ?? { ok: false, message: (e as Error).message.replace(/^.*? was not imported(?::| because)\s*/, '') };
             }
             if (made.restored) await this.peers.external.checkAssetFiles(s);
-            if (made.existing) return Object.hasOwn(s.state.assets.assets, made.record.id) ? { ok: true, asset: s.state.assets.assets[made.record.id], existing: true, ops: [] } : { ok: false, message: 'the library changed while it was being added' };
+            if (made.existing)
+              return Object.hasOwn(s.state.assets.assets, made.record.id)
+                ? { ok: true, asset: s.state.assets.assets[made.record.id], existing: true, ops: [] }
+                : { ok: false, message: 'the library changed while it was being added' };
             const asset: AssetRecord = { ...made.record, ...(image.alt ? { altSuggestion: image.alt } : {}) };
             const ops: EditOperation[] = [{ type: 'asset.add', asset }];
-            const r = await s.apply({ operations: ops }, { label: 'Import image', source: 'ai', runId, history: false, guard: () => (held() ? { code: 'CANCELLED', message: 'Canceled', recoverable: false } : null) });
-            return r.ok ? { ok: true, asset, existing: false, ops } : { ok: false, message: r.error?.message ?? 'the library could not be saved' };
+            const r = await s.apply(
+              { operations: ops },
+              {
+                label: 'Import image',
+                source: 'ai',
+                runId,
+                history: false,
+                guard: () => (held() ? { code: 'CANCELLED', message: 'Canceled', recoverable: false } : null)
+              }
+            );
+            return r.ok
+              ? { ok: true, asset, existing: false, ops }
+              : { ok: false, message: r.error?.message ?? 'the library could not be saved' };
           })
         );
       }
@@ -235,13 +336,18 @@ export class LibraryCoordinator {
    * (sampleAssetId), before one of its page layouts or patterns is placed: the content then shows them. Pictures
    * already there are left as they are.
    */
-  async importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }> {
+  async importThemeSamples(
+    packId: string,
+    mediaIds: string[]
+  ): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }> {
     const s = this.context.session;
     if (!s) return { ok: false, message: 'No project is open.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     const pack = findTheme(packId);
     if (!pack) return { ok: false, message: `The theme "${packId}" is not installed.` };
-    const wanted = [...new Set(mediaIds)].flatMap((id) => pack.media?.filter((m) => m.id === id) ?? []).filter((m) => !Object.hasOwn(s.state.assets.assets, sampleAssetId(pack.id, m.id)));
+    const wanted = [...new Set(mediaIds)]
+      .flatMap((id) => pack.media?.filter((m) => m.id === id) ?? [])
+      .filter((m) => !Object.hasOwn(s.state.assets.assets, sampleAssetId(pack.id, m.id)));
     if (!wanted.length) return { ok: true, imported: 0 };
     return this.peers.assets.serialImport(() =>
       s.withImport(async () => {
@@ -249,28 +355,71 @@ export class LibraryCoordinator {
         for (const m of wanted) {
           if (!packFileInfo(pack.id, m.file)) continue;
           const bytes = await readPackFile(pack.id, m.file);
-          const made = await importImageBytes(s.dir, `${m.id}.webp`, bytes, Object.values(s.state.assets.assets), this.peers.assets.writeFence(s));
+          const made = await importImageBytes(
+            s.dir,
+            `${m.id}.webp`,
+            bytes,
+            Object.values(s.state.assets.assets),
+            this.peers.assets.writeFence(s)
+          );
           if (made.restored) await this.peers.external.checkAssetFiles(s);
           const id = sampleAssetId(pack.id, m.id);
           const { originalName: _o, ...record } = made.record;
           void _o;
-          ops.push({ type: 'asset.add', asset: { ...record, id, name: m.name, altSuggestion: m.alt, description: `Sample picture from the ${pack.name} theme. Replace it with your own.` } });
+          ops.push({
+            type: 'asset.add',
+            asset: {
+              ...record,
+              id,
+              name: m.name,
+              altSuggestion: m.alt,
+              description: `Sample picture from the ${pack.name} theme. Replace it with your own.`
+            }
+          });
         }
         if (!ops.length) return { ok: true as const, imported: 0 };
         const from = s.revision;
         const r = await s.apply({ operations: ops }, { label: 'Add sample pictures', source: 'user', history: false });
         // The revision the pictures moved the project from and to: an edit the caller worked out at `from` follows on.
-        return r.ok ? { ok: true as const, imported: ops.length, revision: { from, to: s.revision } } : { ok: false as const, message: r.error?.message ?? 'The library could not be saved.' };
+        return r.ok
+          ? { ok: true as const, imported: ops.length, revision: { from, to: s.revision } }
+          : { ok: false as const, message: r.error?.message ?? 'The library could not be saved.' };
       })
     );
   }
 
   /** The files of a font library family to preview it with, and the words to show (#1916). */
-  async fontLibraryPreview(ref: LibraryFontRef, text = ''): Promise<{ ok: true; files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; weight: string }>; sample: string; facts: { weights: string; steps?: number[]; italic: boolean; license: string }; missing: string; partial: boolean } | { ok: false; message: string }> {
-    if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id)) return { ok: false, message: 'That font is not in the font library.' };
+  async fontLibraryPreview(
+    ref: LibraryFontRef,
+    text = ''
+  ): Promise<
+    | {
+        ok: true;
+        files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; weight: string }>;
+        sample: string;
+        facts: { weights: string; steps?: number[]; italic: boolean; license: string };
+        missing: string;
+        partial: boolean;
+      }
+    | { ok: false; message: string }
+  > {
+    if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id))
+      return { ok: false, message: 'That font is not in the font library.' };
     try {
       const { files, sample, facts, missing, partial } = await previewFamily(ref, { resources: resourcesDir(), text });
-      return { ok: true, files: files.map((f) => ({ file: f.file, bytes: new Uint8Array(f.bytes), weight: f.weight, ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) })), sample, facts, missing, partial };
+      return {
+        ok: true,
+        files: files.map((f) => ({
+          file: f.file,
+          bytes: new Uint8Array(f.bytes),
+          weight: f.weight,
+          ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {})
+        })),
+        sample,
+        facts,
+        missing,
+        partial
+      };
     } catch (e) {
       return { ok: false, message: e instanceof FontLibraryError ? e.message : 'The preview could not be loaded.' };
     }
@@ -281,7 +430,11 @@ export class LibraryCoordinator {
     try {
       return { ok: true, families: await fontsourceListing() };
     } catch (e) {
-      return { ok: false, message: e instanceof FontLibraryError ? e.message : 'Fontsource could not be reached. Check your internet connection and try again.' };
+      return {
+        ok: false,
+        message:
+          e instanceof FontLibraryError ? e.message : 'Fontsource could not be reached. Check your internet connection and try again.'
+      };
     }
   }
 
@@ -337,7 +490,11 @@ export class LibraryCoordinator {
     const closed = { ok: false, message: 'The project was closed before the component could be imported.' };
     let file = path;
     if (!file) {
-      const r = await dialog.showOpenDialog(this.context.getWindow()!, { title: 'Import a component', properties: ['openFile'], filters: [{ name: 'SiteOrigin component', extensions: ['json'] }] });
+      const r = await dialog.showOpenDialog(this.context.getWindow()!, {
+        title: 'Import a component',
+        properties: ['openFile'],
+        filters: [{ name: 'SiteOrigin component', extensions: ['json'] }]
+      });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
       file = r.filePaths[0];
     }
@@ -362,15 +519,44 @@ export class LibraryCoordinator {
   async landPackage(
     s: ProjectSession,
     pkg: ComponentPackage,
-    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; again?: { definitionId: string; place: Omit<ImportPlacement, 'nodeId'> }; revision?: number; label?: string; run?: LandingRun; update?: boolean; pasting?: boolean }
+    opts: {
+      ask: boolean;
+      closed: ComponentImportResult;
+      opening?: string;
+      place?: Omit<ImportPlacement, 'nodeId'>;
+      again?: { definitionId: string; place: Omit<ImportPlacement, 'nodeId'> };
+      revision?: number;
+      label?: string;
+      run?: LandingRun;
+      update?: boolean;
+      pasting?: boolean;
+    }
   ): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> {
     const { closed, run } = opts;
-    const current = () => this.context.session === s && !this.peers.lifecycle.closing && (opts.opening === undefined || this.peers.lifecycle.workspaceKey === opts.opening);
+    const current = () =>
+      this.context.session === s &&
+      !this.peers.lifecycle.closing &&
+      (opts.opening === undefined || this.peers.lifecycle.workspaceKey === opts.opening);
     // The editor's own import waits for the assistant; an AI run's insert (#1970) is that run's, while it still holds the project.
-    const held = () => (run ? (run.signal.aborted || this.context.aiRunId() !== run.id ? { ok: false, message: 'Canceled' } : null) : this.context.aiBusy() ? { ok: false, message: 'The AI is making changes. Stop it before importing a component.' } : null);
+    const held = () =>
+      run
+        ? run.signal.aborted || this.context.aiRunId() !== run.id
+          ? { ok: false, message: 'Canceled' }
+          : null
+        : this.context.aiBusy()
+          ? { ok: false, message: 'The AI is making changes. Stop it before importing a component.' }
+          : null;
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? 'the component';
     const verb = opts.pasting ? 'pasted' : opts.place ? 'inserted' : 'imported';
-    const stale = { ok: false, stale: true, message: opts.pasting ? STALE_PASTE : opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
+    const stale = {
+      ok: false,
+      stale: true,
+      message: opts.pasting
+        ? STALE_PASTE
+        : opts.place
+          ? STALE_INSERT
+          : `The project changed while “${name}” was being imported. Import it again.`
+    };
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
     // A file of a component this project has already, the same on either side (#3468), adds nothing: the one here is it,
@@ -384,7 +570,13 @@ export class LibraryCoordinator {
       if (!current()) return closed;
       // Changed while the fonts were looked up: what was found may be another now.
       if (reusable()?.id !== same.id) return stale;
-      return { ok: true, definitionId: same.id, name: s.state.components[same.id].name, reused: true, ...(fonts ? { notes: [fonts] } : {}) };
+      return {
+        ok: true,
+        definitionId: same.id,
+        name: s.state.components[same.id].name,
+        reused: true,
+        ...(fonts ? { notes: [fonts] } : {})
+      };
     }
     // Worked out for where it goes, as it lands: a component placed inside one it renders lands as a copy (#3468).
     const code = importedCode(s.state, { id: '', pkg, images: {}, ...(opts.place ? { place: { ...opts.place, nodeId: '' } } : {}) });
@@ -414,12 +606,20 @@ export class LibraryCoordinator {
       if (update) replace = { id: match.id, name: match.name, revision: askedAt };
     }
     // Helper files of a developer's own (#2233) are brought in only by the editor, as a developer's code is checked.
-    if (run && pkg.files?.length) return { ok: false, message: `“${name}” brings code files of the project’s own, which only the author can bring in. Ask them to insert it from Insert, where their saved components are listed.` };
+    if (run && pkg.files?.length)
+      return {
+        ok: false,
+        message: `“${name}” brings code files of the project’s own, which only the author can bring in. Ask them to insert it from Insert, where their saved components are listed.`
+      };
     if ((code.length || pkg.files?.length) && opts.ask) {
       // A run stopped while the package was read asks nothing.
       const before = held();
       if (run && before) return before;
-      if (!(await loadSettings()).settings.developerMode) return { ok: false, message: `“${name}” includes code components, which need Developer mode. Turn on Developer mode in Settings to import it.` };
+      if (!(await loadSettings()).settings.developerMode)
+        return {
+          ok: false,
+          message: `“${name}” includes code components, which need Developer mode. Turn on Developer mode in Settings to import it.`
+        };
       const names = [...code.map((d) => `“${d.name}”`), ...(pkg.files ?? []).map((f) => f.path)].join(', ');
       const r = await dialog.showMessageBox(this.context.getWindow()!, {
         type: 'warning',
@@ -432,7 +632,10 @@ export class LibraryCoordinator {
         detail: `This package brings code (${names}). Its code runs on this computer whenever the site is previewed or built, and the checks it passes can't make code from someone else safe. Import it only from someone you trust.`
       });
       if (run?.signal.aborted) return { ok: false, message: 'Canceled' };
-      if (r.response !== 1) return run ? { ok: false, message: `The author chose not to let the code of “${name}” in, so nothing was inserted.` } : { ok: false };
+      if (r.response !== 1)
+        return run
+          ? { ok: false, message: `The author chose not to let the code of “${name}” in, so nothing was inserted.` }
+          : { ok: false };
       if (!current()) return closed;
     }
     // Its images are written before their records exist, so the session holds off sweeping meanwhile.
@@ -446,79 +649,117 @@ export class LibraryCoordinator {
         if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
         let prepared: PreparedImport;
         try {
-          prepared = await preparePackageImport(s.dir, s.state, pkg, { codeAllowed: (await loadSettings()).settings.developerMode, fence: this.peers.assets.writeFence(s) });
+          prepared = await preparePackageImport(s.dir, s.state, pkg, {
+            codeAllowed: (await loadSettings()).settings.developerMode,
+            fence: this.peers.assets.writeFence(s)
+          });
         } catch (e) {
           return { ok: false, message: (e as Error).message };
         }
         // The helper files it brought (#2233) stay unless the import was refused before anything of it was saved.
         let landed = false;
         try {
-          const result = await (async (): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> => {
-          // Asked again now the images are in: Developer mode or the assistant may have changed meanwhile.
-          if (!current()) return closed;
-          const busyNow = held();
-          if (busyNow) return busyNow;
-          const nodeId = opts.place ? newId('n') : undefined;
-          // Landing as the component a place was planned beside (#3475), on the project as it is now: it goes there. Both
-          // places are in one owner, which is all of a place that reuse reads.
-          const inside = opts.place?.owner.kind === 'component' ? opts.place.owner.id : undefined;
-          const place = opts.again && reusedDefinitions(s.state, prepared.input.pkg, undefined, inside).fromProject.get(prepared.input.pkg.rootId) === opts.again.definitionId ? opts.again.place : opts.place;
-          if (place) prepared.input.place = { ...place, nodeId: nodeId! };
-          // What the author chose to update must be what is updated: a change to the project since asks them again.
-          if (replace) {
-            if (s.revision !== replace.revision) return stale;
-            prepared.input.replace = replace.id;
-          }
-          const codeAllowed = (await loadSettings()).settings.developerMode;
-          // The code asked about is the code that lands: the project may have changed (another theme, say) while this
-          // waited, so code the author wasn't asked about stops it, and the change lands on the project as checked here.
-          const asked = new Set(code.map((d) => d.id));
-          if (opts.ask && importedCode(s.state, prepared.input).some((d) => !asked.has(d.id))) return stale;
-          const operations: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
-          // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
-          // that run still holds the project, asked again as the batch gets its turn.
-          const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.context.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
-          let r: Awaited<ReturnType<ProjectSession['apply']>>;
-          try {
-            r = await s.apply(
-              // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
-              { operations, expectedRevision: opts.revision ?? replace?.revision ?? s.revision },
-              { label: opts.label ?? (replace ? `Update ${replace.name}` : `Import ${name}`), ...asRun, codeAllowed, componentImport: prepared.input }
-            );
-          } catch (e) {
-            landed = true;
-            throw e;
-          }
-          landed = !importRefusedUnsaved(r.error);
-          if (!r.ok) {
-            if (r.error?.code === 'STALE_REVISION') return stale;
-            if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
-            // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
-            if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
-            // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
-            const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
-            return { ok: false, ...(rejected ? { rejected: true } : {}), message: `${replace ? `“${replace.name}” was not updated` : `“${name}” was not ${verb}`}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
-          }
-          const last = r.results?.at(-1);
-          const definitionId = last?.definitionId;
-          const notes = Array.isArray(last?.notes) ? last.notes.filter((n): n is string => typeof n === 'string') : [];
-          // The name it has here: an update's keeps its own, and a copy landing beside one of the same name takes its own (#3468).
-          const landedName = (typeof definitionId === 'string' && Object.hasOwn(s.state.components, definitionId) ? s.state.components[definitionId].name : undefined) ?? replace?.name ?? name;
-          const fonts = await this.packageFontNote(s, pkg, landedName);
-          if (fonts) notes.push(fonts);
-          return {
-            ok: true,
-            definitionId: typeof definitionId === 'string' ? definitionId : undefined,
-            name: landedName,
-            ...(last?.reused === true ? { reused: true } : {}),
-            ...(replace ? { updated: true } : {}),
-            entryId: r.entryId,
-            revision: r.revision,
-            ...(notes.length ? { notes } : {}),
-            ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {}),
-            // What a run landed, for its report of the change.
-            ...(run ? { ops: operations, results: r.results ?? [] } : {})
-          };
+          const result = await (async (): Promise<
+            ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }
+          > => {
+            // Asked again now the images are in: Developer mode or the assistant may have changed meanwhile.
+            if (!current()) return closed;
+            const busyNow = held();
+            if (busyNow) return busyNow;
+            const nodeId = opts.place ? newId('n') : undefined;
+            // Landing as the component a place was planned beside (#3475), on the project as it is now: it goes there. Both
+            // places are in one owner, which is all of a place that reuse reads.
+            const inside = opts.place?.owner.kind === 'component' ? opts.place.owner.id : undefined;
+            const place =
+              opts.again &&
+              reusedDefinitions(s.state, prepared.input.pkg, undefined, inside).fromProject.get(prepared.input.pkg.rootId) ===
+                opts.again.definitionId
+                ? opts.again.place
+                : opts.place;
+            if (place) prepared.input.place = { ...place, nodeId: nodeId! };
+            // What the author chose to update must be what is updated: a change to the project since asks them again.
+            if (replace) {
+              if (s.revision !== replace.revision) return stale;
+              prepared.input.replace = replace.id;
+            }
+            const codeAllowed = (await loadSettings()).settings.developerMode;
+            // The code asked about is the code that lands: the project may have changed (another theme, say) while this
+            // waited, so code the author wasn't asked about stops it, and the change lands on the project as checked here.
+            const asked = new Set(code.map((d) => d.id));
+            if (opts.ask && importedCode(s.state, prepared.input).some((d) => !asked.has(d.id))) return stale;
+            const operations: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
+            // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
+            // that run still holds the project, asked again as the batch gets its turn.
+            const asRun = run
+              ? {
+                  source: 'ai' as const,
+                  runId: run.id,
+                  history: false,
+                  guard: () =>
+                    run.signal.aborted || this.context.aiRunId() !== run.id
+                      ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false }
+                      : null
+                }
+              : { source: 'user' as const };
+            let r: Awaited<ReturnType<ProjectSession['apply']>>;
+            try {
+              r = await s.apply(
+                // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
+                { operations, expectedRevision: opts.revision ?? replace?.revision ?? s.revision },
+                {
+                  label: opts.label ?? (replace ? `Update ${replace.name}` : `Import ${name}`),
+                  ...asRun,
+                  codeAllowed,
+                  componentImport: prepared.input
+                }
+              );
+            } catch (e) {
+              landed = true;
+              throw e;
+            }
+            landed = !importRefusedUnsaved(r.error);
+            if (!r.ok) {
+              if (r.error?.code === 'STALE_REVISION') return stale;
+              if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
+              // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
+              if (run && formRoutingReview(r.error))
+                return {
+                  ok: false,
+                  message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.`
+                };
+              // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
+              const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
+              return {
+                ok: false,
+                ...(rejected ? { rejected: true } : {}),
+                message: `${replace ? `“${replace.name}” was not updated` : `“${name}” was not ${verb}`}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}`
+              };
+            }
+            const last = r.results?.at(-1);
+            const definitionId = last?.definitionId;
+            const notes = Array.isArray(last?.notes) ? last.notes.filter((n): n is string => typeof n === 'string') : [];
+            // The name it has here: an update's keeps its own, and a copy landing beside one of the same name takes its own (#3468).
+            const landedName =
+              (typeof definitionId === 'string' && Object.hasOwn(s.state.components, definitionId)
+                ? s.state.components[definitionId].name
+                : undefined) ??
+              replace?.name ??
+              name;
+            const fonts = await this.packageFontNote(s, pkg, landedName);
+            if (fonts) notes.push(fonts);
+            return {
+              ok: true,
+              definitionId: typeof definitionId === 'string' ? definitionId : undefined,
+              name: landedName,
+              ...(last?.reused === true ? { reused: true } : {}),
+              ...(replace ? { updated: true } : {}),
+              entryId: r.entryId,
+              revision: r.revision,
+              ...(notes.length ? { notes } : {}),
+              ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {}),
+              // What a run landed, for its report of the change.
+              ...(run ? { ops: operations, results: r.results ?? [] } : {})
+            };
           })();
           return result;
         } finally {
@@ -585,37 +826,59 @@ export class LibraryCoordinator {
    * Save a project component to the personal library (#372), as the package Export writes, so any project can insert
    * it. Saving it again replaces the earlier copy. `notes` says what the saved copy leaves out.
    */
-  async saveComponentToLibrary(definitionId: string, opening: string, stillWanted?: () => boolean, replaces?: string): Promise<SaveToLibraryResult> {
+  async saveComponentToLibrary(
+    definitionId: string,
+    opening: string,
+    stillWanted?: () => boolean,
+    replaces?: string
+  ): Promise<SaveToLibraryResult> {
     const s = this.peers.lifecycle.openedAs(opening);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     const state = s.state;
     const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
-    if (!def || def.owner !== 'project' || def.category === 'shell') return { ok: false, message: 'That component is no longer in this project.' };
+    if (!def || def.owner !== 'project' || def.category === 'shell')
+      return { ok: false, message: 'That component is no longer in this project.' };
     try {
       const { text, notes, pkg } = await buildComponentPackage(s.dir, state, definitionId, `SiteOrigin Builder ${app.getVersion()}`);
       // An AI request stopped while the package was made or the save waited its turn, or its project closed, saves
       // nothing: the copy saved before stays.
       const wanted = stillWanted ? () => stillWanted() && !!this.peers.lifecycle.openedAs(opening) : undefined;
-      const { card, replaced } = await saveToLibrary(this.libraryRoot(), {
-        text,
-        name: def.name,
-        ...(def.description ? { description: def.description } : {}),
-        role: definitionRole(state, definitionId),
-        category: def.category,
-        tags: def.tags,
-        definitions: packagedDefinitions(pkg.definitions),
-        from: projectDisplayName(state),
-        origin: { projectId: state.manifest.projectId, definitionId },
-        lineage: lineageOf(state.components, def),
-        ...(replaces !== undefined ? { replaces } : {})
-      }, wanted);
+      const { card, replaced } = await saveToLibrary(
+        this.libraryRoot(),
+        {
+          text,
+          name: def.name,
+          ...(def.description ? { description: def.description } : {}),
+          role: definitionRole(state, definitionId),
+          category: def.category,
+          tags: def.tags,
+          definitions: packagedDefinitions(pkg.definitions),
+          from: projectDisplayName(state),
+          origin: { projectId: state.manifest.projectId, definitionId },
+          lineage: lineageOf(state.components, def),
+          ...(replaces !== undefined ? { replaces } : {})
+        },
+        wanted
+      );
       // Its picture is photographed once the save has landed, and only of the component as it was saved: a project
       // changed meanwhile could show something else, so it is left without one.
-      if (card.thumb) void this.keepSavedPicture(card.id, card.thumb, definitionId, opening, () => this.peers.lifecycle.openedAs(opening) === s && s.state === state);
+      if (card.thumb)
+        void this.keepSavedPicture(
+          card.id,
+          card.thumb,
+          definitionId,
+          opening,
+          () => this.peers.lifecycle.openedAs(opening) === s && s.state === state
+        );
       return { ok: true, id: card.id, name: card.name, replaced, notes };
     } catch (e) {
       if (e instanceof SaveCanceled) return { ok: false, message: 'Canceled' };
-      if (e instanceof SaveStale) return { ok: false, changed: true, message: `“${def.name}” was removed from your library or saved again since Insert listed it, so it was not updated.` };
+      if (e instanceof SaveStale)
+        return {
+          ok: false,
+          changed: true,
+          message: `“${def.name}” was removed from your library or saved again since Insert listed it, so it was not updated.`
+        };
       return { ok: false, message: `“${def.name}” was not saved to your library: ${(e as Error).message}` };
     }
   }
@@ -653,7 +916,14 @@ export class LibraryCoordinator {
     try {
       const r = await renameSaved(this.libraryRoot(), id, digest, name);
       if (r.result === 'renamed') return { ok: true, name: r.card.name };
-      return { ok: false, changed: true, message: r.result === 'gone' ? 'That component is no longer in your library.' : 'It was saved again since Insert listed it. Rename it again to rename the newer copy.' };
+      return {
+        ok: false,
+        changed: true,
+        message:
+          r.result === 'gone'
+            ? 'That component is no longer in your library.'
+            : 'It was saved again since Insert listed it. Rename it again to rename the newer copy.'
+      };
     } catch (e) {
       return { ok: false, message: `It couldn’t be renamed: ${(e as Error).message}` };
     }
@@ -666,7 +936,12 @@ export class LibraryCoordinator {
   async exportSavedComponent(id: string, digest: string, dest?: string): Promise<ComponentExportResult> {
     const root = this.libraryRoot();
     const listed = await findSaved(root, id);
-    const changed = { ok: false, changed: true, message: 'That component was removed from your library or saved again since Insert listed it. Export it again from the list as it is now.' };
+    const changed = {
+      ok: false,
+      changed: true,
+      message:
+        'That component was removed from your library or saved again since Insert listed it. Export it again from the list as it is now.'
+    };
     if (!listed || listed.digest !== digest) return changed;
     let file = dest;
     if (!file) {
@@ -681,7 +956,8 @@ export class LibraryCoordinator {
       file = r.filePath;
     }
     // Never into the open project, outside its history, nor over the library's own files.
-    if (this.context.session && isInside(this.context.session.dir, file)) return { ok: false, message: 'Choose a location outside the project folder.' };
+    if (this.context.session && isInside(this.context.session.dir, file))
+      return { ok: false, message: 'Choose a location outside the project folder.' };
     if (isInside(root, file)) return { ok: false, message: 'Choose a location outside your library’s folder.' };
     try {
       // The generation listed, still the library's and read as it is now: one saved again, renamed or removed while the
@@ -707,18 +983,31 @@ export class LibraryCoordinator {
    * both back. A saved file may have been changed by anything on this computer since it was saved, so code it would
    * bring always needs Developer mode and the author's say-so, as a file chosen to import does.
    */
-  async insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number, run?: LandingRun): Promise<SavedInsertResult & LandingFailure & { ops?: EditOperation[]; results?: unknown[] }> {
+  async insertSavedComponent(
+    id: string,
+    digest: string,
+    place: SavedInsertPlace,
+    opening: string,
+    revision: number,
+    run?: LandingRun
+  ): Promise<SavedInsertResult & LandingFailure & { ops?: EditOperation[]; results?: unknown[] }> {
     const s = this.peers.lifecycle.openedAs(opening);
     const closed = { ok: false, message: 'The project was closed before the component could be inserted.' };
     if (!s) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (run ? run.signal.aborted || this.context.aiRunId() !== run.id : this.context.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before inserting a component.' };
+    if (run ? run.signal.aborted || this.context.aiRunId() !== run.id : this.context.aiBusy())
+      return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before inserting a component.' };
     const root = this.libraryRoot();
     const gone = { ok: false, gone: true, message: 'That component is no longer in your library.' };
     const card = await findSaved(root, id);
     if (!card) return gone;
     // Saved again since the list was shown: the author picked the copy they saw, so the list is shown afresh first.
-    if (card.digest !== digest) return { ok: false, gone: true, message: `“${card.name}” was saved again since Insert listed it. Choose it again to insert the newer copy.` };
+    if (card.digest !== digest)
+      return {
+        ok: false,
+        gone: true,
+        message: `“${card.name}” was saved again since Insert listed it. Choose it again to insert the newer copy.`
+      };
     let pkg: ComponentPackage;
     try {
       pkg = await readComponentPackage(savedPackagePath(root, card));
@@ -729,7 +1018,15 @@ export class LibraryCoordinator {
     }
     if (!this.peers.lifecycle.openedAs(opening)) return closed;
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? card.name;
-    return this.landPackage(s, pkg, { ask: true, closed, opening, revision, place: { ...place, role: card.role }, label: `Insert ${name}`, ...(run ? { run } : {}) });
+    return this.landPackage(s, pkg, {
+      ask: true,
+      closed,
+      opening,
+      revision,
+      place: { ...place, role: card.role },
+      label: `Insert ${name}`,
+      ...(run ? { run } : {})
+    });
   }
 
   /**
@@ -749,7 +1046,8 @@ export class LibraryCoordinator {
         if (r.ok) this.context.send('library:changed');
         return r;
       },
-      insert: (runId, id, digest, place, revision, signal) => this.insertSavedComponent(id, digest, place, opening, revision, { id: runId, signal })
+      insert: (runId, id, digest, place, revision, signal) =>
+        this.insertSavedComponent(id, digest, place, opening, revision, { id: runId, signal })
     };
   }
 }

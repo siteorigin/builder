@@ -59,7 +59,9 @@ describe('a placed component’s slots as Layers lists them (#653)', () => {
       { slot: 'main', label: 'Main', ids: [], shown: true },
       { slot: 'sidebar', label: 'Sidebar', ids: [], shown: true }
     ]);
-    const filled = applyOperations(p.state, [{ type: 'node.move', owner: p.owner, nodeId: 'n_one', parentId: 'n_split', slot: 'sidebar', index: 0 }]).state;
+    const filled = applyOperations(p.state, [
+      { type: 'node.move', owner: p.owner, nodeId: 'n_one', parentId: 'n_split', slot: 'sidebar', index: 0 }
+    ]).state;
     expect(layerSlots(filled, splitOf(filled)).map((l) => [l.slot, l.ids])).toEqual([
       ['main', []],
       ['sidebar', ['n_one']]
@@ -68,7 +70,9 @@ describe('a placed component’s slots as Layers lists them (#653)', () => {
 
   it('keeps a slot its design no longer shows only while it holds something, and lists every slot of a code component', () => {
     const p = page();
-    const filled = applyOperations(p.state, [{ type: 'node.move', owner: p.owner, nodeId: 'n_one', parentId: 'n_split', slot: 'sidebar', index: 0 }]).state;
+    const filled = applyOperations(p.state, [
+      { type: 'node.move', owner: p.owner, nodeId: 'n_one', parentId: 'n_split', slot: 'sidebar', index: 0 }
+    ]).state;
     // The design loses its Sidebar outlet (as a hand edit could leave it): its content can still be reached.
     const cut = structuredClone(filled);
     const tree = cut.components[p.defId].tree!;
@@ -116,10 +120,19 @@ describe('a slot picked as where Insert puts things (#653)', () => {
     expect(insertAt(p.state, p.owner, 'section', sel, undefined, main)).toEqual({ owner: p.owner, parentId: 'n_split', slot: 'main' });
     // Another Split goes into the picked slot, not beside the selected Split that holds it, as it would unpicked.
     const split: ElementRef = { owner: p.owner, instancePath: [], nodeId: 'n_split' };
-    expect(insertAt(p.state, p.owner, 'element', split, p.defId)).toEqual({ owner: p.owner, parentId: 'n_section', slot: 'content', index: 1 });
+    expect(insertAt(p.state, p.owner, 'element', split, p.defId)).toEqual({
+      owner: p.owner,
+      parentId: 'n_section',
+      slot: 'content',
+      index: 1
+    });
     expect(insertAt(p.state, p.owner, 'element', split, p.defId, main)).toEqual({ owner: p.owner, parentId: 'n_split', slot: 'main' });
     // Without a pick the placement still fills its first slot.
-    expect(insertAt(p.state, p.owner, 'element', { owner: p.owner, instancePath: [], nodeId: 'n_split' })).toEqual({ owner: p.owner, parentId: 'n_split', slot: 'main' });
+    expect(insertAt(p.state, p.owner, 'element', { owner: p.owner, instancePath: [], nodeId: 'n_split' })).toEqual({
+      owner: p.owner,
+      parentId: 'n_split',
+      slot: 'main'
+    });
   });
 
   it('is nowhere once it has gone, or for another page: what was clicked for it never lands somewhere else', () => {
@@ -153,7 +166,10 @@ describe('layers dropped onto a slot row (#653)', () => {
 
   it('adds to the end of a slot that already holds something', () => {
     const p = page();
-    const one = applyOperations(p.state, placeOps(p.state.pages[p.owner.id], p.owner, ['n_grid'], { parentId: 'n_split', slot: 'main', before: null })!).state;
+    const one = applyOperations(
+      p.state,
+      placeOps(p.state.pages[p.owner.id], p.owner, ['n_grid'], { parentId: 'n_split', slot: 'main', before: null })!
+    ).state;
     const ops = placeOps(one.pages[p.owner.id], p.owner, ['n_one', 'n_two'], { parentId: 'n_split', slot: 'main', before: null })!;
     expect(ops.map((o) => (o.type === 'node.move' ? o.index : -1))).toEqual([1, 2]);
     expect(splitOf(applyOperations(one, ops).state).slots?.main).toEqual(['n_grid', 'n_one', 'n_two']);
@@ -174,9 +190,11 @@ let session: ProjectSession;
 const opening = 'opening#slots';
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) => session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) =>
+      session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh),
     // Taken only in the opening it was pressed in, as the app does.
-    copy: (pageId: string, nodeId: string | string[], rev: number, key?: string) => (key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' })),
+    copy: (pageId: string, nodeId: string | string[], rev: number, key?: string) =>
+      key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' }),
     saveLocalState: async () => {}
   },
   ai: { stop: async () => {} },
@@ -196,12 +214,32 @@ interface EditorState {
   toasts: unknown[];
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState>) => void; selectSlot: (t: SlotTarget) => void };
-const actions = (await load('../../src/renderer/src/lib/actions')) as { insert: (spec: object, label: string) => Promise<string | undefined>; deleteSelection: () => Promise<void> };
-const clipboard = (await load('../../src/renderer/src/lib/clipboard')) as { copySelection: () => boolean; pasteCopy: (follow?: boolean) => boolean; forgetCopy: () => void };
+const store = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState>) => void;
+  selectSlot: (t: SlotTarget) => void;
+};
+const actions = (await load('../../src/renderer/src/lib/actions')) as {
+  insert: (spec: object, label: string) => Promise<string | undefined>;
+  deleteSelection: () => Promise<void>;
+};
+const clipboard = (await load('../../src/renderer/src/lib/clipboard')) as {
+  copySelection: () => boolean;
+  pasteCopy: (follow?: boolean) => boolean;
+  forgetCopy: () => void;
+};
 
 function refresh<T>(r: T): T {
-  store.setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+  store.setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -210,7 +248,15 @@ beforeEach(async () => {
   const dir = mkdtempSync(join(tmpdir(), 'so-slot-target-'));
   dirs.push(dir);
   session = await ProjectSession.create(dir, page().state);
-  store.setState({ toasts: [], selection: null, layerSet: null, slotTarget: null, pageId: session.state.site.homePageId, definitionMode: null, mode: 'preview' });
+  store.setState({
+    toasts: [],
+    selection: null,
+    layerSet: null,
+    slotTarget: null,
+    pageId: session.state.site.homePageId,
+    definitionMode: null,
+    mode: 'preview'
+  });
   clipboard.forgetCopy();
   refresh(null);
 });
@@ -223,7 +269,10 @@ describe('picking a slot in the editor (#653)', () => {
   const home = (): OwnerRef => ({ kind: 'page', id: session.state.site.homePageId });
 
   it('selects nothing else, and a tile clicked in Insert lands in that slot and is selected', async () => {
-    store.setState({ selection: { owner: home(), instancePath: [], nodeId: 'n_two' }, layerSet: { owner: home(), ids: ['n_one', 'n_two'], anchor: 'n_one' } });
+    store.setState({
+      selection: { owner: home(), instancePath: [], nodeId: 'n_two' },
+      layerSet: { owner: home(), ids: ['n_one', 'n_two'], anchor: 'n_one' }
+    });
     store.selectSlot(sidebar(home()));
     expect(store.getState()).toMatchObject({ selection: null, layerSet: null, slotTarget: sidebar(home()) });
     // Showing Insert keeps it.

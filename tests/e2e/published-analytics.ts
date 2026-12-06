@@ -33,7 +33,18 @@
 // Site settings tells the author to change (src/shared/integrations.ts).
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import assert from 'node:assert/strict';
@@ -107,12 +118,16 @@ function step(what: string): void {
 async function serviceScripts(): Promise<Record<Source, Buffer>> {
   mkdirSync(SCRIPTS, { recursive: true });
   const record = join(SCRIPTS, 'sources.json');
-  const kept: Record<string, { url: string; fetched: string; sha256: string }> = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : {};
+  const kept: Record<string, { url: string; fetched: string; sha256: string }> = existsSync(record)
+    ? JSON.parse(readFileSync(record, 'utf8'))
+    : {};
   const out = {} as Record<Source, Buffer>;
   for (const [name, url] of Object.entries(SOURCES) as Array<[Source, string]>) {
     const file = join(SCRIPTS, `${name}.js`);
     if (REFRESH || !existsSync(file) || kept[name]?.url !== url) {
-      const response = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36' } });
+      const response = await fetch(url, {
+        headers: { 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36' }
+      });
       if (!response.ok) throw new Error(`${name}: ${url} answered ${response.status}`);
       writeFileSync(file, Buffer.from(await response.arrayBuffer()));
       kept[name] = { url, fetched: new Date().toISOString(), sha256: createHash('sha256').update(readFileSync(file)).digest('hex') };
@@ -121,13 +136,16 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
     out[name] = readFileSync(file);
     // The copy is the one fetched: a script changed since would be tested under the record of another.
     const sha256 = createHash('sha256').update(out[name]).digest('hex');
-    if (sha256 !== kept[name].sha256) throw new Error(`${file} is not the copy fetched from ${url} on ${kept[name].fetched}: run with --refresh to fetch it again.`);
+    if (sha256 !== kept[name].sha256)
+      throw new Error(`${file} is not the copy fetched from ${url} on ${kept[name].fetched}: run with --refresh to fetch it again.`);
     step(`${name} script from ${url}, fetched ${kept[name].fetched}, sha256 ${sha256.slice(0, 12)}`);
   }
   // The stream's tag answers for the site's ID: every mention of the stream's ID becomes the site's.
   const history = out['gtag-history'].toString('utf8');
   if (!/"function":"__ccd_em_page_view","priority":\d+,"vtp_historyEvents":true/.test(history))
-    throw new Error(`The tag of ${HISTORY_STREAM} no longer counts page changes from the browser's history: set SITEORIGIN_GA4_HISTORY_STREAM to a web stream with "Page changes based on browser history events" on, and run with --refresh.`);
+    throw new Error(
+      `The tag of ${HISTORY_STREAM} no longer counts page changes from the browser's history: set SITEORIGIN_GA4_HISTORY_STREAM to a web stream with "Page changes based on browser history events" on, and run with --refresh.`
+    );
   out['gtag-history'] = Buffer.from(history.split(HISTORY_STREAM).join(GA_ID));
   assert.ok(!out.gtag.toString('utf8').includes('__ccd_em_page_view'), 'Google’s tag for an ID it does not know counts no page changes');
   return out;
@@ -181,9 +199,14 @@ async function writeSite(state: ProjectState): Promise<void> {
 /** Builds the site as it stands into BUILDS/<name>. */
 function build(name: string): string {
   const log = join(BUILDS, `${name}.log`);
-  const run = spawnSync(join(SITE, 'node_modules', '.bin', 'vite'), ['build'], { cwd: SITE, encoding: 'utf8', env: { ...process.env, NODE_ENV: 'production' } });
+  const run = spawnSync(join(SITE, 'node_modules', '.bin', 'vite'), ['build'], {
+    cwd: SITE,
+    encoding: 'utf8',
+    env: { ...process.env, NODE_ENV: 'production' }
+  });
   writeFileSync(log, `${run.stdout}\n${run.stderr}`);
-  if (run.status !== 0) throw new Error(`The ${name} site did not build (${log}):\n${`${run.stdout}\n${run.stderr}`.split('\n').slice(-30).join('\n')}`);
+  if (run.status !== 0)
+    throw new Error(`The ${name} site did not build (${log}):\n${`${run.stdout}\n${run.stderr}`.split('\n').slice(-30).join('\n')}`);
   const out = join(BUILDS, name);
   rmSync(out, { recursive: true, force: true });
   renameSync(join(SITE, 'build'), out);
@@ -194,8 +217,13 @@ function build(name: string): string {
 async function buildSites(): Promise<Record<string, string>> {
   // The site's tools are kept between runs while the template's lock is the same; everything else is generated afresh.
   const lock = join(ROOT, 'templates/sveltekit-brochure/files/package-lock.json');
-  const tools = existsSync(join(SITE, 'node_modules', '@sveltejs', 'kit', 'package.json')) && existsSync(join(SITE, 'package-lock.json')) && readFileSync(join(SITE, 'package-lock.json'), 'utf8') === readFileSync(lock, 'utf8');
-  if (existsSync(SITE)) for (const name of readdirSync(SITE)) if (!(tools && name === 'node_modules')) rmSync(join(SITE, name), { recursive: true, force: true });
+  const tools =
+    existsSync(join(SITE, 'node_modules', '@sveltejs', 'kit', 'package.json')) &&
+    existsSync(join(SITE, 'package-lock.json')) &&
+    readFileSync(join(SITE, 'package-lock.json'), 'utf8') === readFileSync(lock, 'utf8');
+  if (existsSync(SITE))
+    for (const name of readdirSync(SITE))
+      if (!(tools && name === 'node_modules')) rmSync(join(SITE, name), { recursive: true, force: true });
   mkdirSync(SITE, { recursive: true });
   rmSync(BUILDS, { recursive: true, force: true });
   mkdirSync(BUILDS, { recursive: true });
@@ -231,7 +259,19 @@ interface Pageview {
   id: string;
 }
 
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain', '.xml': 'application/xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain',
+  '.xml': 'application/xml',
+  '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2'
+};
 /** The host and the path and query of an address a service sends. */
 const address = (href: string): Pick<Pageview, 'host' | 'at'> => {
   const url = new URL(href);
@@ -300,7 +340,10 @@ const SERVICE: Record<CoveredId, Service> = {
     // A pageview is an event without a name of its own. Its address may be a path, with the host sent beside it.
     pageviews: (request, url) => {
       if (url.pathname !== '/api/send') return [];
-      const sent = json(request) as { type?: string; payload?: { url?: string; hostname?: string; title?: string; name?: string; website?: string } };
+      const sent = json(request) as {
+        type?: string;
+        payload?: { url?: string; hostname?: string; title?: string; name?: string; website?: string };
+      };
       if (sent.type !== 'event' || !sent.payload || sent.payload.name) return [];
       const at = new URL(String(sent.payload.url), `https://${sent.payload.hostname}`);
       const host = at.hostname === sent.payload.hostname ? at.hostname : `${sent.payload.hostname} beside ${at.hostname}`;
@@ -330,13 +373,24 @@ const SERVICE: Record<CoveredId, Service> = {
     quiet: 2_000
   },
   googleAnalytics: {
-    hosts: [new URL(GTAG_SCRIPT).host, 'www.google-analytics.com', 'region1.google-analytics.com', 'analytics.google.com', 'region1.analytics.google.com', 'stats.g.doubleclick.net'],
+    hosts: [
+      new URL(GTAG_SCRIPT).host,
+      'www.google-analytics.com',
+      'region1.google-analytics.com',
+      'analytics.google.com',
+      'region1.analytics.google.com',
+      'stats.g.doubleclick.net'
+    ],
     script: SOURCES.gtag,
     // One request may carry several events, a line each, each line's parameters over the address's. One of its ways
     // of sending posts to the host itself, with the …/collect?… address as the body's first line.
     pageviews: (request, url) => {
       const lines = (request.postData() ?? '').split(/\r?\n/).filter(Boolean);
-      const at = url.pathname.endsWith('/collect') ? url : lines[0]?.startsWith('/') && new URL(lines[0], url).pathname.endsWith('/collect') ? new URL(lines.shift()!, url) : null;
+      const at = url.pathname.endsWith('/collect')
+        ? url
+        : lines[0]?.startsWith('/') && new URL(lines[0], url).pathname.endsWith('/collect')
+          ? new URL(lines.shift()!, url)
+          : null;
       if (!at) return [];
       return (lines.length ? lines : ['']).flatMap((line) => {
         const p = new URLSearchParams(at.search);
@@ -354,7 +408,13 @@ const SERVICE: Record<CoveredId, Service> = {
 };
 
 /** The site each service's reports should name: the setting it was given. */
-const SITE_ID: Record<CoveredId, string> = { fathom: SETTINGS.fathom.siteId, plausible: SETTINGS.plausible.site, umami: SETTINGS.umami.websiteId, cloudflare: SETTINGS.cloudflare.token, googleAnalytics: GA_ID };
+const SITE_ID: Record<CoveredId, string> = {
+  fathom: SETTINGS.fathom.siteId,
+  plausible: SETTINGS.plausible.site,
+  umami: SETTINGS.umami.websiteId,
+  cloudflare: SETTINGS.cloudflare.token,
+  googleAnalytics: GA_ID
+};
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
 interface Ledger {
@@ -367,7 +427,13 @@ interface Ledger {
 }
 
 /** A fresh tab on the built site `root`, with `service`'s script answered with `scripts[source]`. */
-async function openSite(browser: Browser, root: string, service: CoveredId, scripts: Record<Source, Buffer>, source: Source = SERVICE[service].source): Promise<{ context: BrowserContext; tab: Page; ledger: Ledger; errors: string[] }> {
+async function openSite(
+  browser: Browser,
+  root: string,
+  service: CoveredId,
+  scripts: Record<Source, Buffer>,
+  source: Source = SERVICE[service].source
+): Promise<{ context: BrowserContext; tab: Page; ledger: Ledger; errors: string[] }> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   context.setDefaultTimeout(15_000);
   // Plausible counts nothing in a browser driven by automation (navigator.webdriver) unless the page says so.
@@ -400,7 +466,11 @@ async function openSite(browser: Browser, root: string, service: CoveredId, scri
       if (ledger.closed) errors.push(`before the visitor agreed: ${url.href}`);
       if (url.href === own.script) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
       ledger.pageviews.push(...own.pageviews(request, url));
-      return route.fulfill({ status: url.host.includes('umami') ? 200 : 204, contentType: 'application/json', body: url.host.includes('umami') ? '{}' : '' });
+      return route.fulfill({
+        status: url.host.includes('umami') ? 200 : 204,
+        contentType: 'application/json',
+        body: url.host.includes('umami') ? '{}' : ''
+      });
     }
     errors.push(`unexpected request: ${url.href}`);
     return route.abort();
@@ -499,8 +569,19 @@ async function follow(tab: Page, route: Route): Promise<Shown> {
 function expected(service: CoveredId, steps: readonly Shown[]): Pageview[] {
   const own = SERVICE[service];
   return steps
-    .filter((s) => s.kind === 'page' || (s.kind === 'query' && own.query) || (s.kind === 'replace' && own.replaces) || (s.kind === 'anchor' && own.anchors))
-    .map((s) => ({ host: HOST, at: service === 'cloudflare' ? new URL(s.at, ORIGIN).pathname : s.at, ...(own.titled ? { title: s.title } : {}), id: SITE_ID[service] }));
+    .filter(
+      (s) =>
+        s.kind === 'page' ||
+        (s.kind === 'query' && own.query) ||
+        (s.kind === 'replace' && own.replaces) ||
+        (s.kind === 'anchor' && own.anchors)
+    )
+    .map((s) => ({
+      host: HOST,
+      at: service === 'cloudflare' ? new URL(s.at, ORIGIN).pathname : s.at,
+      ...(own.titled ? { title: s.title } : {}),
+      id: SITE_ID[service]
+    }));
 }
 
 /** A walk through the site in one tab: what the tab has shown, step by step, and what the service has counted. */
@@ -526,7 +607,11 @@ function compare(walk: Walk, when: string): void {
   const line = (p: Pageview) => [p.host + p.at, ...(titled ? [p.title] : []), p.id].join(' | ');
   const got = walk.ledger.pageviews.map(line);
   const want = expected(service, walk.steps).map(line);
-  assert.deepEqual(got, want, `${service}, ${name}, ${when}: one pageview for each page, with its address${titled ? ' and title' : ''}\n  counted:  ${got.join('\n            ')}\n  expected: ${want.join('\n            ')}`);
+  assert.deepEqual(
+    got,
+    want,
+    `${service}, ${name}, ${when}: one pageview for each page, with its address${titled ? ' and title' : ''}\n  counted:  ${got.join('\n            ')}\n  expected: ${want.join('\n            ')}`
+  );
 }
 
 /**
@@ -629,7 +714,9 @@ async function consentWalk(browser: Browser, root: string, service: CoveredId, s
   const walk = walking(site, service, 'asking for consent');
   ledger.closed = true;
   await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
-  await tab.waitForFunction(() => (globalThis as unknown as InPage).document.documentElement.getAttribute('data-so-consent-ui') === 'choose');
+  await tab.waitForFunction(
+    () => (globalThis as unknown as InPage).document.documentElement.getAttribute('data-so-consent-ui') === 'choose'
+  );
   // SvelteKit has started before the visitor goes on.
   await read(tab);
   await mark(tab);
@@ -700,9 +787,13 @@ try {
     await attempt(`${service}, pages shown by the router`, () => routerWalk(browser, sites[`${service}-open`], service, scripts));
     await attempt(`${service}, a page served as plain HTML`, () => plainWalk(browser, sites[`${service}-open`], service, scripts));
     await attempt(`${service}, asking for consent`, () => consentWalk(browser, sites[`${service}-consent`], service, scripts));
-    await attempt(`${service}, asking for consent on a page served as plain HTML`, () => plainConsentWalk(browser, sites[`${service}-consent`], service, scripts));
+    await attempt(`${service}, asking for consent on a page served as plain HTML`, () =>
+      plainConsentWalk(browser, sites[`${service}-consent`], service, scripts)
+    );
   }
-  await attempt('googleAnalytics, a stream without the history setting', () => withoutHistory(browser, sites['googleAnalytics-open'], scripts));
+  await attempt('googleAnalytics, a stream without the history setting', () =>
+    withoutHistory(browser, sites['googleAnalytics-open'], scripts)
+  );
 } finally {
   await browser.close();
 }

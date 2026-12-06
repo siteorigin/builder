@@ -82,7 +82,13 @@ describe('following a read', () => {
     say({ requestId: 'someone-else', name: 'other.xml', progress: { phase: 'file', done: 1 } });
     expect(store.getState().postRead).toBeNull();
     say({ requestId: id, name: 'export.xml', progress: { phase: 'parse', done: 5, total: 10 } });
-    expect(store.getState().postRead).toEqual({ opening: 'w1', requestId: id, kind: 'wordpress', name: 'export.xml', progress: { phase: 'parse', done: 5, total: 10 } });
+    expect(store.getState().postRead).toEqual({
+      opening: 'w1',
+      requestId: id,
+      kind: 'wordpress',
+      name: 'export.xml',
+      progress: { phase: 'parse', done: 5, total: 10 }
+    });
     answer({ ok: false });
     expect(await read).toEqual({ ok: false });
     expect(store.getState().postRead).toBeNull();
@@ -152,14 +158,24 @@ describe('following a read', () => {
 
   it('forgets a cancelled read that failed, so nothing of it is held', async () => {
     let fail!: (e: Error) => void;
-    const read = m.withPostRead('w1', 'wordpress', (requestId) => (say({ requestId, name: 'a.xml', progress: { phase: 'file', done: 0 } }), new Promise<Result>((_res, rej) => (fail = rej))));
+    const read = m.withPostRead(
+      'w1',
+      'wordpress',
+      (requestId) => (
+        say({ requestId, name: 'a.xml', progress: { phase: 'file', done: 0 } }),
+        new Promise<Result>((_res, rej) => (fail = rej))
+      )
+    );
     m.cancelPostRead();
     fail(new Error('gone'));
     await expect(read).rejects.toThrow('gone');
     expect(store.getState().postRead).toBeNull();
     expect(bridge.listeners.size).toBe(0);
     // The next read's review is its own.
-    expect(await m.withPostRead('w1', 'wordpress', async () => ({ ok: true, preview: { id: 'review-c' } }))).toEqual({ ok: true, preview: { id: 'review-c' } });
+    expect(await m.withPostRead('w1', 'wordpress', async () => ({ ok: true, preview: { id: 'review-c' } }))).toEqual({
+      ok: true,
+      preview: { id: 'review-c' }
+    });
     expect(bridge.cancelled).toEqual([]);
   });
 });

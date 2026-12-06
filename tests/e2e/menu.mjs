@@ -11,7 +11,20 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answerChoosers, chooseMenu, choosersShown, desktopCursor, desktopEvents, desktopIntents, eventually, launch, menuItem, scratch, step, withTimeout } from './harness.mjs';
+import {
+  answerChoosers,
+  chooseMenu,
+  choosersShown,
+  desktopCursor,
+  desktopEvents,
+  desktopIntents,
+  eventually,
+  launch,
+  menuItem,
+  scratch,
+  step,
+  withTimeout
+} from './harness.mjs';
 
 const { WORK, cleanup } = scratch('menu');
 const dirA = join(WORK, 'sites', 'harbour-bakery');
@@ -28,7 +41,8 @@ await app.evaluate(({ app: a }) => {
 const windowsCreated = () => app.evaluate(() => globalThis.windowsCreated);
 
 /** The File menu's items by label: whether each is enabled, and its shortcut. */
-const fileMenu = async () => Object.fromEntries((await menuItem(app, 'File')).items.map((i) => [i.label, { enabled: i.enabled, accelerator: i.accelerator }]));
+const fileMenu = async () =>
+  Object.fromEntries((await menuItem(app, 'File')).items.map((i) => [i.label, { enabled: i.enabled, accelerator: i.accelerator }]));
 
 /** Choose File menu items, one after the other in the same turn of the main process. */
 const choose = (...labels) => chooseMenu(app, ...labels.map((l) => ['File', l]));
@@ -41,11 +55,19 @@ async function answerPicker(dir) {
   pickerMark = await desktopCursor(app);
   pickerOutcome = dir ? 'chosen' : 'cancelled';
   const pick = process.platform === 'darwin' ? dir : join(dir ?? '', 'siteorigin.project.json');
-  await answerChoosers(app, [dir ? { dialog: 'open', title: 'Open a SiteOrigin Builder project', paths: [pick] } : { dialog: 'open', cancel: true }]);
+  await answerChoosers(app, [
+    dir ? { dialog: 'open', title: 'Open a SiteOrigin Builder project', paths: [pick] } : { dialog: 'open', cancel: true }
+  ]);
 }
 /** Exactly one picker was shown since it was answered, over the current window, and it took the answer. */
 const expectOnePicker = (where) =>
-  eventually(async () => assert.deepEqual((await choosersShown(app, pickerMark)).map((c) => [c.window, c.outcome]), [[await windowId(), pickerOutcome]], `one picker, shown over the window ${where}`));
+  eventually(async () =>
+    assert.deepEqual(
+      (await choosersShown(app, pickerMark)).map((c) => [c.window, c.outcome]),
+      [[await windowId(), pickerOutcome]],
+      `one picker, shown over the window ${where}`
+    )
+  );
 
 const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
 const windowId = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.id ?? null);
@@ -107,18 +129,25 @@ const SETTINGS = process.platform === 'darwin' ? ['SiteOrigin Builder', 'Setting
 const settingsDialog = () => win.getByRole('dialog', { name: 'App settings' });
 /** The View menu's items that only developers get, by role. */
 const DEVELOPER_ROLES = ['reload', 'forcereload', 'toggledevtools'];
-const developerItems = async () => (await menuItem(app, 'View')).items.map((i) => String(i.role ?? '').toLowerCase()).filter((r) => DEVELOPER_ROLES.includes(r));
+const developerItems = async () =>
+  (await menuItem(app, 'View')).items.map((i) => String(i.role ?? '').toLowerCase()).filter((r) => DEVELOPER_ROLES.includes(r));
 
 step('Settings… and Help are offered, and Reload and the developer tools only in Developer mode');
 assert.equal((await menuItem(app, ...SETTINGS))?.accelerator, 'CmdOrCtrl+,', 'Settings… has the platform’s shortcut');
 const help = (await menuItem(app, 'Help')).items.map((i) => i.label);
 assert.ok(help.includes('SiteOrigin Website'), `Help links to the website: ${help.join(', ')}`);
 // macOS shows the version in the app menu's About panel; elsewhere Help has an About item.
-if (process.platform === 'darwin') assert.ok((await menuItem(app, 'SiteOrigin Builder')).items.some((i) => String(i.role).toLowerCase() === 'about'), 'the app menu has About');
+if (process.platform === 'darwin')
+  assert.ok(
+    (await menuItem(app, 'SiteOrigin Builder')).items.some((i) => String(i.role).toLowerCase() === 'about'),
+    'the app menu has About'
+  );
 else assert.ok(help.includes('About SiteOrigin Builder'), 'Help has About');
 assert.deepEqual(await developerItems(), [], 'an author is not offered Reload or the developer tools');
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
-await eventually(async () => assert.deepEqual(await developerItems(), DEVELOPER_ROLES, 'Developer mode offers Reload and the developer tools'));
+await eventually(async () =>
+  assert.deepEqual(await developerItems(), DEVELOPER_ROLES, 'Developer mode offers Reload and the developer tools')
+);
 assert.equal((await menuItem(app, 'File', 'Export…')).enabled, false, 'rebuilding the menu keeps Export unavailable on Welcome');
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: false }));
 await eventually(async () => assert.deepEqual(await developerItems(), [], 'turning Developer mode off takes them away again'));
@@ -126,7 +155,13 @@ await eventually(async () => assert.deepEqual(await developerItems(), [], 'turni
 step('Help: the website link is handed to the desktop');
 const linkMark = await desktopCursor(app);
 await chooseMenu(app, ['Help', 'SiteOrigin Website']);
-await eventually(async () => assert.deepEqual((await desktopIntents(app, linkMark)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://siteorigin.com/'], 'the website opens in the browser'));
+await eventually(async () =>
+  assert.deepEqual(
+    (await desktopIntents(app, linkMark)).filter((x) => x.kind === 'open-external').map((x) => x.target),
+    ['https://siteorigin.com/'],
+    'the website opens in the browser'
+  )
+);
 
 /** The build beside the version: the commit (or none, for a build made without git) and when it was built. */
 const BUILD_LABEL = /\((?:[0-9a-f]{7,}|commit unknown), built \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\)/;
@@ -135,17 +170,29 @@ step('Help: Report a Problem opens a new issue on the repository');
 const reportMark = await desktopCursor(app);
 await chooseMenu(app, ['Help', 'Report a Problem…']);
 await eventually(async () =>
-  assert.deepEqual((await desktopIntents(app, reportMark)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://github.com/siteorigin/builder/issues/new'], 'the issue form opens in the browser')
+  assert.deepEqual(
+    (await desktopIntents(app, reportMark)).filter((x) => x.kind === 'open-external').map((x) => x.target),
+    ['https://github.com/siteorigin/builder/issues/new'],
+    'the issue form opens in the browser'
+  )
 );
 
 step('Help: Show Log File reveals the main process log, which names the build');
 const logMark = await desktopCursor(app);
 const logFile = join(WORK, 'userdata', 'logs', 'main.log');
 await chooseMenu(app, ['Help', 'Show Log File']);
-await eventually(async () => assert.deepEqual((await desktopIntents(app, logMark)).filter((x) => x.kind === 'reveal').map((x) => x.target), [logFile], 'the log is revealed'));
+await eventually(async () =>
+  assert.deepEqual(
+    (await desktopIntents(app, logMark)).filter((x) => x.kind === 'reveal').map((x) => x.target),
+    [logFile],
+    'the log is revealed'
+  )
+);
 {
   const version = await app.evaluate(({ app: a }) => a.getVersion());
-  const launched = readFileSync(logFile, 'utf8').split('\n').filter((l) => l.includes('[start]'));
+  const launched = readFileSync(logFile, 'utf8')
+    .split('\n')
+    .filter((l) => l.includes('[start]'));
   assert.ok(launched.length >= 1, 'each launch writes a line to the log');
   assert.ok(launched.at(-1).includes(`[start] SiteOrigin Builder ${version} (`), 'the launch line names the app and its version');
   assert.match(launched.at(-1), BUILD_LABEL, 'the launch line names the commit and build time');
@@ -159,7 +206,13 @@ if (process.platform !== 'darwin') {
   await chooseMenu(app, ['Help', 'About SiteOrigin Builder']);
   await eventually(async () =>
     assert.deepEqual(
-      (await choosersShown(app, aboutMark)).map((c) => [c.dialog, c.message, c.detail.startsWith(`Version ${version} (`) && BUILD_LABEL.test(c.detail), c.window, c.outcome]),
+      (await choosersShown(app, aboutMark)).map((c) => [
+        c.dialog,
+        c.message,
+        c.detail.startsWith(`Version ${version} (`) && BUILD_LABEL.test(c.detail),
+        c.window,
+        c.outcome
+      ]),
       [['message', 'SiteOrigin Builder', true, await windowId(), 'chosen']],
       'About names the app, its version and its build, over the editor window'
     )
@@ -182,7 +235,12 @@ for (const [name, dir] of [
   ['Quay Books', dirB],
   ['Harbour Bakery', dirA]
 ]) {
-  const created = await win.evaluate((o) => window.builder.projects.create(o), { name, parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+  const created = await win.evaluate((o) => window.builder.projects.create(o), {
+    name,
+    parentDir: join(WORK, 'sites'),
+    starter: 'business',
+    sampleImages: false
+  });
   assert.ok(created.ok, `${name} created: ${created.message ?? ''}`);
   await expectEditorFor(name, dir);
 }
@@ -192,18 +250,28 @@ await chooseMenu(app, SETTINGS);
 await settingsDialog().waitFor();
 await dismiss(settingsDialog());
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
-await eventually(async () => assert.deepEqual(await developerItems(), DEVELOPER_ROLES, 'Developer mode offers Reload and the developer tools'));
+await eventually(async () =>
+  assert.deepEqual(await developerItems(), DEVELOPER_ROLES, 'Developer mode offers Reload and the developer tools')
+);
 await expectProjectItems(true, 'after the menu was rebuilt with a project open');
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: false }));
 await eventually(async () => assert.deepEqual(await developerItems(), [], 'turning Developer mode off takes them away again'));
 await choose('Export…');
 await exportDialog().waitFor();
-assert.equal(await exportDialog().getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected'), 'true', 'Export… opens on Export files');
+assert.equal(
+  await exportDialog().getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected'),
+  'true',
+  'Export… opens on Export files'
+);
 await dismiss(exportDialog());
 // Publish… is the toolbar's Publish: a static site's dialog opens on Publish to web (#2497).
 await choose('Publish…');
 await exportDialog().waitFor();
-assert.equal(await exportDialog().getByRole('tab', { name: 'Publish to web' }).getAttribute('aria-selected'), 'true', 'Publish… opens on Publish to web');
+assert.equal(
+  await exportDialog().getByRole('tab', { name: 'Publish to web' }).getAttribute('aria-selected'),
+  'true',
+  'Publish… opens on Publish to web'
+);
 await dismiss(exportDialog());
 await choose('Close Project');
 await win.waitForSelector('.welcome');
@@ -249,7 +317,14 @@ if (process.platform === 'darwin') {
   await expectEditorFor('Harbour Bakery', dirA);
   await expectOnePicker('that came up for it');
   const chosen = (await desktopEvents(app, pickerMark)).entries.filter((e) => e.type === 'menu').map((e) => [e.path.join(' > '), e.window]);
-  assert.deepEqual(chosen, [['File > New Project…', null], ['File > Open Project…', null]], 'both were chosen, in order, with no window open');
+  assert.deepEqual(
+    chosen,
+    [
+      ['File > New Project…', null],
+      ['File > Open Project…', null]
+    ],
+    'both were chosen, in order, with no window open'
+  );
   assert.equal(await newProjectDialog().count(), 0, 'New Project was replaced by Open Project');
   await expectProjectItems(true, 'after opening a project with no window');
 
@@ -353,7 +428,9 @@ assert.notEqual(crashed, 'clean-exit', 'the renderer crashed');
 await eventually(
   async () =>
     assert.equal(
-      await inPage(`!window.beforeCrash && !!document.querySelector('.welcome') && [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent.includes('New project'))`),
+      await inPage(
+        `!window.beforeCrash && !!document.querySelector('.welcome') && [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent.includes('New project'))`
+      ),
       true,
       'a reloaded Welcome shows the New project dialog'
     ),

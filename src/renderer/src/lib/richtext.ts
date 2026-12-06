@@ -38,7 +38,12 @@ function paragraphsOnly(state: Components, def: ComponentDefinition, prop: strin
   for (const n of Object.values(def.tree.nodes)) {
     if (n.kind === 'text' && n.rich && reads(n.text)) return false;
     // The whole object handed on takes this field with it, wherever it then shows: not followed, so not marked.
-    if (field !== undefined && n.kind === 'instance' && Object.values(n.props).some((v) => isBinding(v) && '$prop' in v && v.$prop === prop && v.field === undefined)) return false;
+    if (
+      field !== undefined &&
+      n.kind === 'instance' &&
+      Object.values(n.props).some((v) => isBinding(v) && '$prop' in v && v.$prop === prop && v.field === undefined)
+    )
+      return false;
     if (n.kind !== 'instance') continue;
     const inner = state.components[n.definitionId];
     for (const [key, v] of Object.entries(n.props)) {
@@ -59,8 +64,10 @@ export type ParagraphsOnly = ScalarPropSchema & { paragraphsOnly?: true };
  */
 export function asCodeTakes<T extends PropSchema>(state: Components, def: ComponentDefinition, prop: string, schema: T, field?: string): T {
   const s: PropSchema = schema;
-  const mark = <S extends ScalarPropSchema>(x: S, key?: string): S => (x.type === 'richtext' && paragraphsOnly(state, def, prop, key) ? { ...x, paragraphsOnly: true } : x);
-  if (s.type === 'list' || s.type === 'object') return { ...s, fields: Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, mark(f, k)])) } as unknown as T;
+  const mark = <S extends ScalarPropSchema>(x: S, key?: string): S =>
+    x.type === 'richtext' && paragraphsOnly(state, def, prop, key) ? { ...x, paragraphsOnly: true } : x;
+  if (s.type === 'list' || s.type === 'object')
+    return { ...s, fields: Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, mark(f, k)])) } as unknown as T;
   return mark(s as ScalarPropSchema, field) as T;
 }
 
@@ -79,7 +86,18 @@ export function richDom(v: unknown): RichDomNode[] | null {
     if (typeof n === 'string') return n.length <= MAX_TEXT;
     if (!n || typeof n !== 'object') return false;
     const e = n as Record<string, unknown>;
-    return typeof e.tag === 'string' && e.tag.length <= 20 && (e.b === undefined || typeof e.b === 'boolean') && (e.i === undefined || typeof e.i === 'boolean') && (e.check === undefined || typeof e.check === 'boolean') && (e.newTab === undefined || typeof e.newTab === 'boolean') && (e.rel === undefined || (Array.isArray(e.rel) && e.rel.length <= 3 && e.rel.every((t) => typeof t === 'string' && t.length <= 20))) && (e.event === undefined || (typeof e.event === 'string' && e.event.length <= 200)) && (e.href === undefined || (typeof e.href === 'string' && e.href.length <= MAX_HREF)) && list(e.children, depth + 1);
+    return (
+      typeof e.tag === 'string' &&
+      e.tag.length <= 20 &&
+      (e.b === undefined || typeof e.b === 'boolean') &&
+      (e.i === undefined || typeof e.i === 'boolean') &&
+      (e.check === undefined || typeof e.check === 'boolean') &&
+      (e.newTab === undefined || typeof e.newTab === 'boolean') &&
+      (e.rel === undefined || (Array.isArray(e.rel) && e.rel.length <= 3 && e.rel.every((t) => typeof t === 'string' && t.length <= 20))) &&
+      (e.event === undefined || (typeof e.event === 'string' && e.event.length <= 200)) &&
+      (e.href === undefined || (typeof e.href === 'string' && e.href.length <= MAX_HREF)) &&
+      list(e.children, depth + 1)
+    );
   };
   // Every index, holes included (every() would skip a hole and leave it to throw later).
   const list = (a: unknown, depth: number) => Array.isArray(a) && a.length <= MAX_NODES && Array.from(a).every((n) => ok(n, depth));
@@ -137,7 +155,8 @@ export function keepUnshownLinks(before: unknown, next: RichText, shown: (link: 
   const taken = authored.slice();
   const word = (c: string | undefined) => !!c && /[\p{L}\p{N}_]/u.test(c);
   // Whole words, when the link was on whole words: "clay" is not the start of "claymore", but "order" in "preorder" is.
-  const whole = (text: string, at: number, words: string) => !(word(words[0]) && word(text[at - 1])) && !(word(words.at(-1)) && word(text[at + words.length]));
+  const whole = (text: string, at: number, words: string) =>
+    !(word(words[0]) && word(text[at - 1])) && !(word(words.at(-1)) && word(text[at + words.length]));
   const found = new Map<string, number[]>();
   const occurrences = (text: string, words: string, key: string, wholeOnly: boolean) => {
     let out = found.get(key);
@@ -189,7 +208,9 @@ export function keepUnshownLinks(before: unknown, next: RichText, shown: (link: 
             const start = at;
             at += s.text.length;
             if (s.link) return [s];
-            const cuts = [...new Set([start, at, ...placed.flatMap((p) => [p.from, p.to]).filter((c) => c > start && c < at)])].sort((x, y) => x - y);
+            const cuts = [...new Set([start, at, ...placed.flatMap((p) => [p.from, p.to]).filter((c) => c > start && c < at)])].sort(
+              (x, y) => x - y
+            );
             return cuts
               .slice(0, -1)
               .map((c, i) => {

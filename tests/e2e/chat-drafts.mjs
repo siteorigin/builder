@@ -22,7 +22,8 @@ const suggestions = () => win.getByRole('group', { name: 'Choose one to fill the
 const sendButton = () => win.locator('.send-btn');
 const chatTitle = () => win.locator('.chat-title');
 const openAiTab = async () => {
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
 };
 const composerIs = (text) => eventually(async () => assert.equal(await message().inputValue(), text));
@@ -61,7 +62,14 @@ const conversation = (id, title, min) => ({
   createdAt: t(min),
   messages: [
     { id: `m_u${min}`, role: 'user', text: title, time: t(min), runId: `r_${min}` },
-    { id: `m_a${min}`, role: 'assistant', text: 'Done.', time: t(min + 1), runId: `r_${min}`, result: { status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: false } }
+    {
+      id: `m_a${min}`,
+      role: 'assistant',
+      text: 'Done.',
+      time: t(min + 1),
+      runId: `r_${min}`,
+      result: { status: 'completed', summary: 'Done.', changes: [], validation: [], canUndo: false }
+    }
   ]
 });
 const chatDir = join(kloof, '.siteorigin', 'sessions', 'chat');
@@ -130,11 +138,22 @@ const starterTexts = async () => (await suggestions().locator('.suggestion-text'
 const create = (page, about) => `Create a new ${page} page with ${about}, and link it from the header menu`;
 const contactAbout = 'a short note, how to get in touch and a simple way to send a message';
 // A one-page site: its own page (Blank's Home starts with nothing on it), the page it is missing, and one thing that needs no page.
-assert.deepEqual(await starterTexts(), ['Start the “Home” page with the copy I paste below', create('Contact', contactAbout), 'Make the brand color a deep navy blue across the whole site']);
-await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'お問い合わせ', layoutId: 'intro', addToNavigation: true }] }, { label: 'Add page' }));
+assert.deepEqual(await starterTexts(), [
+  'Start the “Home” page with the copy I paste below',
+  create('Contact', contactAbout),
+  'Make the brand color a deep navy blue across the whole site'
+]);
+await win.evaluate(() =>
+  window.builder.project.apply(
+    { operations: [{ type: 'page.create', title: 'お問い合わせ', layoutId: 'intro', addToNavigation: true }] },
+    { label: 'Add page' }
+  )
+);
 await win.locator('.toolbar-page').click();
 await win.getByRole('menuitemradio', { name: /^お問い合わせ/ }).click();
-await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /お問い合わせ/, 'the second page is open'));
+await eventually(async () =>
+  assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /お問い合わせ/, 'the second page is open')
+);
 // The open page comes first, Home is labelled as another page, and お問い合わせ is the contact page, so About is the page offered.
 const forSecond = [
   'Build out the mostly empty “お問い合わせ” page with the copy I paste below',
@@ -143,8 +162,13 @@ const forSecond = [
 ];
 await eventually(async () => assert.deepEqual(await starterTexts(), forSecond));
 // Renaming the open page renames its starters.
-await win.evaluate((id) => window.builder.project.apply({ operations: [{ type: 'page.update', pageId: id, title: 'Say hello' }] }, { label: 'Rename page' }), (await win.evaluate(() => window.builder.project.snapshot())).state.site.pageOrder[1]);
-await eventually(async () => assert.deepEqual(await starterTexts(), [forSecond[0].replace('お問い合わせ', 'Say hello'), ...forSecond.slice(1)]));
+await win.evaluate(
+  (id) => window.builder.project.apply({ operations: [{ type: 'page.update', pageId: id, title: 'Say hello' }] }, { label: 'Rename page' }),
+  (await win.evaluate(() => window.builder.project.snapshot())).state.site.pageOrder[1]
+);
+await eventually(async () =>
+  assert.deepEqual(await starterTexts(), [forSecond[0].replace('お問い合わせ', 'Say hello'), ...forSecond.slice(1)])
+);
 // A starter about another page widens what the AI may change for its own draft, and clearing the draft gives the
 // page scope back.
 const scopeChip = () => win.locator('.composer .scope-chip');
@@ -217,14 +241,26 @@ const unfinished = (id, title, min, context, status = 'partial') => ({
       text: '',
       time: t(min + 1),
       runId: `r_${min}`,
-      result: { status, summary: `This request is not finished yet. ${missing}`, changes: [], validation: [missing], checks: [{ status: 'issue', text: missing }], canUndo: false, incomplete: true, unfinished: [{ title: 'Reader requests', route: '/reader-requests/' }] }
+      result: {
+        status,
+        summary: `This request is not finished yet. ${missing}`,
+        changes: [],
+        validation: [missing],
+        checks: [{ status: 'issue', text: missing }],
+        canUndo: false,
+        incomplete: true,
+        unfinished: [{ title: 'Reader requests', route: '/reader-requests/' }]
+      }
     }
   ]
 });
 writeFileSync(join(chatDir, 'c_unfinished.json'), JSON.stringify(unfinished('c_unfinished', ask, 40, originalCtx)));
 // A request about a page that has since been deleted.
 const gone = 'Finish the testimonials on the Events page';
-writeFileSync(join(chatDir, 'c_gone.json'), JSON.stringify(unfinished('c_gone', gone, 50, { ...originalCtx, pageId: 'pg_deleted0', pageTitle: 'Events' }, 'no-changes')));
+writeFileSync(
+  join(chatDir, 'c_gone.json'),
+  JSON.stringify(unfinished('c_gone', gone, 50, { ...originalCtx, pageId: 'pg_deleted0', pageTitle: 'Events' }, 'no-changes'))
+);
 const continueButton = () => win.locator('.result-card').getByRole('button', { name: 'Continue' });
 assert.equal(await continueButton().count(), 0, 'a finished request offers no Continue');
 await pick(ask);
@@ -238,7 +274,11 @@ const sent = await eventually(async () => {
   assert.equal(s.length, 1, 'one continuation is sent');
   return s;
 });
-assert.deepEqual(sent[0], { text: 'Continue', ctx: originalCtx, conversationId: 'c_unfinished' }, 'sent with the original request’s page and width, to its own conversation');
+assert.deepEqual(
+  sent[0],
+  { text: 'Continue', ctx: originalCtx, conversationId: 'c_unfinished' },
+  'sent with the original request’s page and width, to its own conversation'
+);
 await composerIs('Continue');
 await message().fill('');
 

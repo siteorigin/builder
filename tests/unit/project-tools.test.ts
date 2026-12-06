@@ -8,7 +8,15 @@ import { dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { placeTools, privateInstall, projectTools, toolsIdentity, toolsLocation, toolsRun, VITE_CACHE } from '../../src/main/runtime/project-tools';
+import {
+  placeTools,
+  privateInstall,
+  projectTools,
+  toolsIdentity,
+  toolsLocation,
+  toolsRun,
+  VITE_CACHE
+} from '../../src/main/runtime/project-tools';
 import { crossDriveFile, crossDriveImport, crossDrivePlugin, externalTools } from '../../src/runtime/policy';
 
 const dirs: string[] = [];
@@ -56,7 +64,12 @@ describe('where a project’s tools are', () => {
     expect(toolsRun(at)).toEqual({ root: at, viteCache: VITE_CACHE });
     expect(toolsLocation(at).viteCache.startsWith(toolsLocation(at).modules)).toBe(false);
     const other = join('/elsewhere', 'second site');
-    expect(toolsLocation(other)).toMatchObject({ project: other, root: other, modules: join(other, 'node_modules'), viteCache: join(other, '.svelte-kit', 'cache', 'vite') });
+    expect(toolsLocation(other)).toMatchObject({
+      project: other,
+      root: other,
+      modules: join(other, 'node_modules'),
+      viteCache: join(other, '.svelte-kit', 'cache', 'vite')
+    });
     expect(toolsRun(other)).toEqual({ root: other, viteCache: VITE_CACHE });
   });
 
@@ -109,7 +122,11 @@ describe('where a project’s tools are', () => {
   });
 
   it('lets the preview serve an install outside the project by its real path, and nothing for one inside it', () => {
-    const project = folder('so-tools-project-', { 'package.json': '{}', 'node_modules/vite/package.json': '{}', '..tools/node_modules/vite/package.json': '{}' });
+    const project = folder('so-tools-project-', {
+      'package.json': '{}',
+      'node_modules/vite/package.json': '{}',
+      '..tools/node_modules/vite/package.json': '{}'
+    });
     const store = folder('so tools store ', { 'node_modules/vite/package.json': '{}' });
     expect(externalTools(project, project)).toBeNull();
     expect(externalTools(project, join(project, '..tools'))).toBeNull();
@@ -134,24 +151,47 @@ describe('where a project’s tools are', () => {
     expect(crossDriveImport('./D:/generated/config.js', site)).toBeNull();
     expect(crossDriveImport('./d:/generated/config.js', site)).toBeNull();
     expect(crossDriveImport(`./${error}`, '/work/site')).toBeNull();
-    for (const id of ['./nodes/0.js', '../../src/routes/+page.svelte', 'C:/tools/x.js', '/@fs/C:/tools/x.js', './a:b.js', 'svelte']) expect(crossDriveImport(id, site), id).toBeNull();
+    for (const id of ['./nodes/0.js', '../../src/routes/+page.svelte', 'C:/tools/x.js', '/@fs/C:/tools/x.js', './a:b.js', 'svelte'])
+      expect(crossDriveImport(id, site), id).toBeNull();
   });
 
   it('reads a request for a file on another Windows drive than the project’s as that file, and nothing else', () => {
     const site = 'D:/site';
     expect(crossDriveFile('/@fs/C:/so%20tools/node_modules/pkg/font.woff2?v=1', site)).toBe('C:/so tools/node_modules/pkg/font.woff2');
     expect(crossDriveFile('/@fs/c:/tools/node_modules/pkg/logo.svg#x', site)).toBe('c:/tools/node_modules/pkg/logo.svg');
-    for (const url of ['/@fs/D:/site/x.png', '/@fs/C:/tools/node_modules/pkg//siteorigin/brief.json', '/@fs/C:/tools/node_modules/pkg/', '/@fs/C:/tools/node_modules/../../secret.txt', '/@fs/C:/tools/node_modules/pkg/..%5C..%5Csecret.txt', '/@fs/C:/tools/node_modules/%2E%2E/secret.txt', '/@fs/C:/tools/node_modules/./pkg/x.png', '/@fs/C:/tools/node_modules/pkg/x.png%00.txt', '/@fs/C:/tools/node_modules/pkg/C:x.png', '/@fs/C:/tools/%E0%A4%A.png', '/@fs/tools/x.png', '/C:/tools/x.png', '/src/x.png']) expect(crossDriveFile(url, site), url).toBeNull();
+    for (const url of [
+      '/@fs/D:/site/x.png',
+      '/@fs/C:/tools/node_modules/pkg//siteorigin/brief.json',
+      '/@fs/C:/tools/node_modules/pkg/',
+      '/@fs/C:/tools/node_modules/../../secret.txt',
+      '/@fs/C:/tools/node_modules/pkg/..%5C..%5Csecret.txt',
+      '/@fs/C:/tools/node_modules/%2E%2E/secret.txt',
+      '/@fs/C:/tools/node_modules/./pkg/x.png',
+      '/@fs/C:/tools/node_modules/pkg/x.png%00.txt',
+      '/@fs/C:/tools/node_modules/pkg/C:x.png',
+      '/@fs/C:/tools/%E0%A4%A.png',
+      '/@fs/tools/x.png',
+      '/C:/tools/x.png',
+      '/src/x.png'
+    ])
+      expect(crossDriveFile(url, site), url).toBeNull();
     expect(crossDriveFile('/@fs/C:/tools/x.png', '/work/site')).toBeNull();
   });
 
   describe('the preview’s plugin for tools on another Windows drive', () => {
-    type Middleware = (req: { method: string; url: string; originalUrl?: string }, res: PassThrough & { setHeader: (n: string, v: unknown) => void }, next: () => void) => void;
+    type Middleware = (
+      req: { method: string; url: string; originalUrl?: string },
+      res: PassThrough & { setHeader: (n: string, v: unknown) => void },
+      next: () => void
+    ) => void;
     /** The plugin as a preview server of the project `site` runs it on `platform`: what it resolves, and what it serves. */
     function run(platform: NodeJS.Platform, allowed: (file: string) => boolean, site = 'D:/site', base = '/') {
       const plugin = crossDrivePlugin(site, (_config, file) => allowed(file), platform);
       const used: Middleware[] = [];
-      const server = { middlewares: { use: (m: Middleware) => used.push(m) }, config: { base, server: { headers: { 'X-Preview': 'yes' } } } };
+      const server = {
+        middlewares: { use: (m: Middleware) => used.push(m) },
+        config: { base, server: { headers: { 'X-Preview': 'yes' } } }
+      };
       const post = (plugin.configureServer as (s: unknown) => (() => void) | undefined)(server);
       post?.();
       const resolveId = plugin.resolveId as (this: unknown, id: string, importer: string | undefined, options: object) => unknown;
@@ -167,7 +207,13 @@ describe('where a project’s tools are', () => {
           used[0]({ method, url: '/tools/x', originalUrl: url }, res, () => done({ next: true, headers, body: '' }));
         });
       const resolveFrom = (id: string, importer: string | undefined) => resolveId.call(context, id, importer, { ssr: false });
-      return { used, resolve: (id: string) => resolveFrom(id, `${site}/.svelte-kit/generated/client/app.js`), resolveFrom, resolved, serve };
+      return {
+        used,
+        resolve: (id: string) => resolveFrom(id, `${site}/.svelte-kit/generated/client/app.js`),
+        resolveFrom,
+        resolved,
+        serve
+      };
     }
 
     it('does nothing on any other platform', () => {
@@ -182,10 +228,18 @@ describe('where a project’s tools are', () => {
       expect(resolved).toEqual([['C:/tools/node_modules/@sveltejs/kit/x.svelte', { ssr: false, skipSelf: true }]]);
       // The server's form is SvelteKit's own load, which no module imports: Vite names the project's index.html as
       // its importer, in either spelling.
-      expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/error.svelte', undefined)).toEqual({ id: 'C:/tools/node_modules/@sveltejs/kit/error.svelte' });
-      expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/layout.svelte', 'D:\\site\\index.html')).toEqual({ id: 'C:/tools/node_modules/@sveltejs/kit/layout.svelte' });
-      expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/layout.svelte', 'd:/site/index.html')).toEqual({ id: 'C:/tools/node_modules/@sveltejs/kit/layout.svelte' });
-      expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/layout.svelte', 'D:/site/web/index.html')).toEqual({ id: 'C:/tools/node_modules/@sveltejs/kit/layout.svelte' });
+      expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/error.svelte', undefined)).toEqual({
+        id: 'C:/tools/node_modules/@sveltejs/kit/error.svelte'
+      });
+      expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/layout.svelte', 'D:\\site\\index.html')).toEqual({
+        id: 'C:/tools/node_modules/@sveltejs/kit/layout.svelte'
+      });
+      expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/layout.svelte', 'd:/site/index.html')).toEqual({
+        id: 'C:/tools/node_modules/@sveltejs/kit/layout.svelte'
+      });
+      expect(resolveFrom('/C:/tools/node_modules/@sveltejs/kit/layout.svelte', 'D:/site/web/index.html')).toEqual({
+        id: 'C:/tools/node_modules/@sveltejs/kit/layout.svelte'
+      });
       expect(resolveFrom('/C:/config.js', 'D:/site/src/routes/+page.svelte')).toBeNull();
       expect(resolveIt('./D:/generated/config.js')).toBeNull();
       expect(resolveIt('./nodes/0.js')).toBeNull();
@@ -200,7 +254,11 @@ describe('where a project’s tools are', () => {
       const at = windows ? base : join(base, 'C:');
       const root = windows ? base.replaceAll('\\', '/') : 'C:';
       // As a browser asks for it: each step of the path encoded.
-      const fs = (path: string) => `/@fs/${path.split('/').map((part, i) => (i === 0 ? part : encodeURIComponent(part))).join('/')}`;
+      const fs = (path: string) =>
+        `/@fs/${path
+          .split('/')
+          .map((part, i) => (i === 0 ? part : encodeURIComponent(part)))
+          .join('/')}`;
       for (const [rel, body] of Object.entries({ 'tools/node_modules/pkg/font.woff2': 'woff2 bytes', 'tools/secret.txt': 'secret' })) {
         mkdirSync(dirname(join(at, rel)), { recursive: true });
         writeFileSync(join(at, rel), body);
@@ -223,7 +281,10 @@ describe('where a project’s tools are', () => {
         expect(await serve(`/@fs/${site}/x.png`)).toMatchObject({ next: true });
         // A site served under a base path asks with it.
         const under = run('win32', (file) => allowedIn.some((a) => file.startsWith(a)), site, '/demo/');
-        expect(await under.serve(`/demo${fs(`${root}/tools/node_modules/pkg/font.woff2`)}`)).toMatchObject({ next: false, body: 'woff2 bytes' });
+        expect(await under.serve(`/demo${fs(`${root}/tools/node_modules/pkg/font.woff2`)}`)).toMatchObject({
+          next: false,
+          body: 'woff2 bytes'
+        });
         if (!windows) {
           // A link in an allowed folder, named as a font, to a file outside it: never served.
           symlinkSync(join(at, 'tools', 'secret.txt'), join(at, 'tools', 'node_modules', 'pkg', 'secret.woff2'));
@@ -242,7 +303,17 @@ describe('where a project’s tools are', () => {
     expect(b).toEqual(a);
     // The same lock written in another key order is the same lock.
     const reordered = JSON.parse(renamed('first-site'));
-    expect(toolsIdentity(JSON.stringify({ packages: reordered.packages, lockfileVersion: reordered.lockfileVersion, requires: reordered.requires, name: 'x' }), { platform: 'darwin', arch: 'arm64' })).toEqual(a);
+    expect(
+      toolsIdentity(
+        JSON.stringify({
+          packages: reordered.packages,
+          lockfileVersion: reordered.lockfileVersion,
+          requires: reordered.requires,
+          name: 'x'
+        }),
+        { platform: 'darwin', arch: 'arm64' }
+      )
+    ).toEqual(a);
     expect(toolsIdentity(renamed('first-site'), { platform: 'linux', arch: 'arm64' })!.key).not.toBe(a!.key);
     expect(toolsIdentity(renamed('first-site'), { platform: 'darwin', arch: 'x64' })!.key).not.toBe(a!.key);
     expect(toolsIdentity(renamed('first-site'), { platform: 'linux', arch: 'arm64' })!.lock).toBe(a!.lock);
@@ -282,21 +353,52 @@ describe('where a project’s tools are', () => {
       return JSON.stringify(lock);
     };
     expect(privateInstall(starterPackage, lockWith({}, { workspaces: ['packages/*'] }))).toBe('workspaces');
-    for (const spec of ['file:../shared', 'link:../shared', './vendor/lib', '../lib.tgz', '/abs/lib', '~/lib', 'C:\\lib', 'file:vendor/lib-1.0.0.tgz', 'git+file:///work/vendor/lib', 'vendor.tgz', 'lib-1.0.0.tar.gz', 'workspace:*'])
+    for (const spec of [
+      'file:../shared',
+      'link:../shared',
+      './vendor/lib',
+      '../lib.tgz',
+      '/abs/lib',
+      '~/lib',
+      'C:\\lib',
+      'file:vendor/lib-1.0.0.tgz',
+      'git+file:///work/vendor/lib',
+      'vendor.tgz',
+      'lib-1.0.0.tar.gz',
+      'workspace:*'
+    ])
       expect(privateInstall(JSON.stringify({ name: 'site', dependencies: { lib: spec } }), starterLock), spec).toBe('local-packages');
     // Registry, Git and remote packages could be installed anywhere.
     for (const spec of ['^1.2.3', '~1.2.3', 'owner/repo.tgz', 'latest', 'npm:other@1', 'github:owner/repo', 'https://example.com/lib.tgz'])
       expect(privateInstall(JSON.stringify({ name: 'site', dependencies: { lib: spec } }), starterLock), spec).toBeNull();
     // An override from a folder, at any depth.
-    expect(privateInstall(JSON.stringify({ name: 'site', overrides: { parent: { child: 'file:../child' } } }), starterLock)).toBe('local-packages');
-    expect(privateInstall(JSON.stringify({ name: 'site', overrides: { parent: { child: '1.2.3' }, other: '$parent' } }), starterLock)).toBeNull();
+    expect(privateInstall(JSON.stringify({ name: 'site', overrides: { parent: { child: 'file:../child' } } }), starterLock)).toBe(
+      'local-packages'
+    );
+    expect(
+      privateInstall(JSON.stringify({ name: 'site', overrides: { parent: { child: '1.2.3' }, other: '$parent' } }), starterLock)
+    ).toBeNull();
     // The lock says so too, for a package only it names: linked, kept outside node_modules, or from a file or path.
-    expect(privateInstall(starterPackage, lockWith({ 'node_modules/lib': { resolved: 'packages/lib', link: true } }))).toBe('local-packages');
+    expect(privateInstall(starterPackage, lockWith({ 'node_modules/lib': { resolved: 'packages/lib', link: true } }))).toBe(
+      'local-packages'
+    );
     expect(privateInstall(starterPackage, lockWith({ 'packages/lib': { version: '1.0.0' } }))).toBe('local-packages');
-    expect(privateInstall(starterPackage, lockWith({ 'node_modules/lib': { version: '1.0.0', resolved: '../vendor.tgz', integrity: 'sha512-x' } }))).toBe('local-packages');
+    expect(
+      privateInstall(
+        starterPackage,
+        lockWith({ 'node_modules/lib': { version: '1.0.0', resolved: '../vendor.tgz', integrity: 'sha512-x' } })
+      )
+    ).toBe('local-packages');
     expect(privateInstall(starterPackage, lockWith({}, { devDependencies: { lib: 'file:../lib' } }))).toBe('local-packages');
-    expect(privateInstall(starterPackage, lockWith({ 'node_modules/lib': { version: '1.0.0', resolved: 'file:vendor/lib-1.0.0.tgz', integrity: 'sha512-x' } }))).toBe('local-packages');
-    expect(privateInstall(starterPackage, lockWith({ 'node_modules/lib': { version: '1.0.0', dependencies: { inner: 'file:../inner' } } }))).toBe('local-packages');
+    expect(
+      privateInstall(
+        starterPackage,
+        lockWith({ 'node_modules/lib': { version: '1.0.0', resolved: 'file:vendor/lib-1.0.0.tgz', integrity: 'sha512-x' } })
+      )
+    ).toBe('local-packages');
+    expect(
+      privateInstall(starterPackage, lockWith({ 'node_modules/lib': { version: '1.0.0', dependencies: { inner: 'file:../inner' } } }))
+    ).toBe('local-packages');
   });
 
   it('reads what it says of a project from the project, or from its package files as already read', async () => {
@@ -306,9 +408,15 @@ describe('where a project’s tools are', () => {
     expect(tools.identity).toEqual(toolsIdentity(starterLock));
     expect((await projectTools(dir, { 'package.json': JSON.stringify({ name: 'x', workspaces: [] }) })).private).toBe('workspaces');
     expect((await projectTools(dir, { 'package-lock.json': null })).identity).toBeNull();
-    expect((await projectTools(dir, {}, { platform: 'linux', arch: 'x64', libc: 'musl' })).identity).toEqual(toolsIdentity(starterLock, { platform: 'linux', arch: 'x64', libc: 'musl' }));
+    expect((await projectTools(dir, {}, { platform: 'linux', arch: 'x64', libc: 'musl' })).identity).toEqual(
+      toolsIdentity(starterLock, { platform: 'linux', arch: 'x64', libc: 'musl' })
+    );
     // What is on disk is what it reads: a manifest with workspaces, and npm's shrinkwrap in place of the lock.
-    const kept = folder('so-tools-', { 'package.json': { name: 'site', workspaces: ['packages/*'] }, 'package-lock.json': renamed('my-site'), 'npm-shrinkwrap.json': { lockfileVersion: 3, packages: { '': { name: 'site' }, 'node_modules/x': { version: '1.0.0' } } } });
+    const kept = folder('so-tools-', {
+      'package.json': { name: 'site', workspaces: ['packages/*'] },
+      'package-lock.json': renamed('my-site'),
+      'npm-shrinkwrap.json': { lockfileVersion: 3, packages: { '': { name: 'site' }, 'node_modules/x': { version: '1.0.0' } } }
+    });
     const tools2 = await projectTools(kept);
     expect(tools2.private).toBe('workspaces');
     expect(tools2.identity).toEqual(toolsIdentity(readFileSync(join(kept, 'npm-shrinkwrap.json'), 'utf8')));
@@ -319,7 +427,11 @@ describe('where a project’s tools are', () => {
 describe('the preview worker’s tools', () => {
   it('loads Vite from the install the editor names, and gives it the project’s own cache, for a preview and a build', async () => {
     // A project with nothing installed in it, and its tools elsewhere: a Vite that says what it was asked.
-    const project = folder('so-tools-project-', { 'package.json': { name: 'site', type: 'module' }, 'siteorigin/site.json': { homePageId: 'home' }, 'siteorigin/pages/home.json': { route: '/' } });
+    const project = folder('so-tools-project-', {
+      'package.json': { name: 'site', type: 'module' },
+      'siteorigin/site.json': { homePageId: 'home' },
+      'siteorigin/pages/home.json': { route: '/' }
+    });
     const tools = folder('so-tools-install-', {
       'package.json': { name: 'site', type: 'module' },
       'node_modules/vite/package.json': { name: 'vite', version: '0.0.0-test', type: 'module', main: 'index.js' },
@@ -362,7 +474,10 @@ export async function createBuilder(config) { globalThis.__asked = { as: 'build'
       posted.splice(0);
       deliver({ data: { type: 'build', dir: project } });
       await vi.waitFor(() => expect(posted.find((m) => m.type === 'built')).toBeTruthy(), { timeout: 10_000 });
-      expect(posted.find((m) => m.type === 'built')).toMatchObject({ ok: false, error: expect.stringMatching(/where the website tools are/) });
+      expect(posted.find((m) => m.type === 'built')).toMatchObject({
+        ok: false,
+        error: expect.stringMatching(/where the website tools are/)
+      });
     } finally {
       process.chdir(cwd);
       delete (process as { parentPort?: unknown }).parentPort;

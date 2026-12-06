@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Locator } from 'playwright';
 
-const CONTROLS = 'button.btn, button.icon-btn, button.input, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select, textarea';
+const CONTROLS =
+  'button.btn, button.icon-btn, button.input, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select, textarea';
 
 /**
  * The height of every control showing in `row`, in document order, to a tenth of a pixel. Assert the whole list, so a
@@ -16,7 +17,15 @@ const CONTROLS = 'button.btn, button.icon-btn, button.input, input:not([type="ch
 export const controlHeights = (row: Locator): Promise<number[]> =>
   row.evaluate(
     (el, selector) =>
-      [...(el as unknown as { querySelectorAll: (s: string) => Iterable<{ getBoundingClientRect: () => { width: number; height: number }; checkVisibility: (o: object) => boolean }> }).querySelectorAll(selector)]
+      [
+        ...(
+          el as unknown as {
+            querySelectorAll: (
+              s: string
+            ) => Iterable<{ getBoundingClientRect: () => { width: number; height: number }; checkVisibility: (o: object) => boolean }>;
+          }
+        ).querySelectorAll(selector)
+      ]
         .filter((c) => c.checkVisibility({ visibilityProperty: true }))
         .map((c) => c.getBoundingClientRect())
         // A control drawn only for assistive technology is a pixel.
@@ -33,5 +42,7 @@ export const appCss = (...files: string[]): string => {
   const read = (f: string) => readFileSync(resolve('src/renderer/src', f), 'utf8');
   const layers = /^@layer [\w, ]+;$/m.exec(read('styles/index.css'))?.[0];
   if (!layers) throw new Error('styles/index.css no longer declares the layer order');
-  return [layers, ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', ...files].map(read)].join('\n');
+  return [layers, ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', ...files].map(read)].join(
+    '\n'
+  );
 };

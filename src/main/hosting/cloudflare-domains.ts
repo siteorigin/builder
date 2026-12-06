@@ -32,11 +32,32 @@
  * the app made, matched as its CNAME is, and leaves every other rule in the zone.
  */
 import { Resolver } from 'node:dns/promises';
-import { dnsRecordsInWords, HOSTING_REPLACED_RECORDS_MAX, hostingDomainName, namesInWords, type HostingDnsMade, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingWwwRedirect } from '@shared/hosting';
+import {
+  dnsRecordsInWords,
+  HOSTING_REPLACED_RECORDS_MAX,
+  hostingDomainName,
+  namesInWords,
+  type HostingDnsMade,
+  type HostingDnsRecord,
+  type HostingDomain,
+  type HostingDomainDns,
+  type HostingReplacedDns,
+  type HostingReplacedDnsRecord,
+  type HostingWwwRedirect
+} from '@shared/hosting';
 import { withArticle } from '@shared/collections';
 import { redactSecrets } from '../sources/redact';
 import { replacedRecordOk } from './binding';
-import { HostingDnsConflict, HostingError, HostingPermissionRequired, signInGrant, type DnsRecordInWay, type EnvTarget, type HostingDnsAdded, type HostingDnsTokens } from './provider';
+import {
+  HostingDnsConflict,
+  HostingError,
+  HostingPermissionRequired,
+  signInGrant,
+  type DnsRecordInWay,
+  type EnvTarget,
+  type HostingDnsAdded,
+  type HostingDnsTokens
+} from './provider';
 import { dnsManagerOf } from './dns-manager';
 import {
   busy,
@@ -97,7 +118,13 @@ const wwwRule = (name: string) => ({
   expression: `http.host eq "www.${name}"`,
   description: WWW_RULE,
   action: 'redirect',
-  action_parameters: { from_value: { status_code: 301, target_url: { expression: `concat("https://${name}", http.request.uri.path)` }, preserve_query_string: true } },
+  action_parameters: {
+    from_value: {
+      status_code: 301,
+      target_url: { expression: `concat("https://${name}", http.request.uri.path)` },
+      preserve_query_string: true
+    }
+  },
   enabled: true
 });
 
@@ -197,7 +224,8 @@ interface ZoneRecord {
 const recordsSaid = (rs: readonly ZoneRecord[]) => dnsRecordsInWords(rs.map((r) => ({ type: r.type, value: r.said, proxied: r.proxied })));
 
 /** Kept records in words. */
-const keptSaid = (rs: readonly HostingReplacedDnsRecord[]) => dnsRecordsInWords(rs.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied })));
+const keptSaid = (rs: readonly HostingReplacedDnsRecord[]) =>
+  dnsRecordsInWords(rs.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied })));
 
 /** Whether two sets of records are the same records, each holding the same as before. */
 const sameRecords = (a: readonly DnsRecordInWay[], b: readonly DnsRecordInWay[]) => {
@@ -237,10 +265,12 @@ const ruleOf = (v: unknown): RedirectRule | null => {
 };
 
 /** Whether a rule's expression names `host` itself (not a longer name it begins, such as `www.example.com.au`). */
-const names = (expression: string, host: string) => new RegExp(`(?<![a-z0-9-])${host.replace(/\./g, '\\.')}(?![a-z0-9.-])`, 'i').test(expression);
+const names = (expression: string, host: string) =>
+  new RegExp(`(?<![a-z0-9-])${host.replace(/\./g, '\\.')}(?![a-z0-9.-])`, 'i').test(expression);
 
 /** The placeholder the app put at `www` for its redirect: an AAAA record to WWW_ADDRESS with its comment, whatever its proxy. */
-const placeholder = (r: { type: string; name: string; content: string; comment: string }, www: string) => r.type === 'AAAA' && r.name === www && r.content === WWW_ADDRESS && r.comment === WWW_COMMENT;
+const placeholder = (r: { type: string; name: string; content: string; comment: string }, www: string) =>
+  r.type === 'AAAA' && r.name === www && r.content === WWW_ADDRESS && r.comment === WWW_COMMENT;
 
 const domainOf = (v: unknown): PagesDomain | null => {
   if (!isObject(v) || typeof v.name !== 'string' || typeof v.status !== 'string') return null;
@@ -250,7 +280,13 @@ const domainOf = (v: unknown): PagesDomain | null => {
     name: hostOf(v.name),
     status: v.status,
     verification: { status: text(ver.status), error: text(ver.error_message) },
-    validation: { status: text(val.status), method: text(val.method), txtName: hostOf(val.txt_name), txtValue: text(val.txt_value), error: text(val.error_message) }
+    validation: {
+      status: text(val.status),
+      method: text(val.method),
+      txtName: hostOf(val.txt_name),
+      txtValue: text(val.txt_value),
+      error: text(val.error_message)
+    }
   };
 };
 
@@ -276,23 +312,37 @@ async function publicDnsApex(name: string, signal?: AbortSignal): Promise<boolea
  * The domain methods of the Pages half of the Cloudflare adapter. `projectPath` is the project's API path (and refuses
  * a name that is no project's).
  */
-export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId: string, name: string) => string, opts: Pick<CloudflareOptions, 'dnsApex' | 'dnsManager'> = {}) {
+export function cloudflareDomains(
+  api: CloudflareClient,
+  projectPath: (accountId: string, name: string) => string,
+  opts: Pick<CloudflareOptions, 'dnsApex' | 'dnsManager'> = {}
+) {
   const { call, retried, listAll, sleep } = api;
   const dnsApex = opts.dnsApex ?? publicDnsApex;
   const dnsManager = opts.dnsManager ?? ((name: string) => dnsManagerOf([name]));
 
   const zoneRead = (doing: string) =>
-    permissionError('pages-dns', `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${ZONE_READ_PERMISSION} permission for the domain’s zone, then try again.`);
+    permissionError(
+      'pages-dns',
+      `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${ZONE_READ_PERMISSION} permission for the domain’s zone, then try again.`
+    );
   /** That the DNS records of `zone` may not be read or changed: for a sign-in, that it does not allow DNS Write (#2637). */
   const dnsEdit = (zone: string, after = '') => {
-    const e = permissionError('pages-dns', `The Cloudflare API token does not have permission to change the DNS records of ${zone}. Edit the token in Cloudflare to give it the ${DNS_EDIT_PERMISSION} permission for ${zone}, then add the domain again.`);
-    return e instanceof HostingPermissionRequired ? new HostingPermissionRequired(e.need, e.message + after) : new HostingError(e.code, e.message + after);
+    const e = permissionError(
+      'pages-dns',
+      `The Cloudflare API token does not have permission to change the DNS records of ${zone}. Edit the token in Cloudflare to give it the ${DNS_EDIT_PERMISSION} permission for ${zone}, then add the domain again.`
+    );
+    return e instanceof HostingPermissionRequired
+      ? new HostingPermissionRequired(e.need, e.message + after)
+      : new HostingError(e.code, e.message + after);
   };
-  const projectGone = 'Cloudflare has no such Pages project in this account. It may have been deleted: choose or create another, then try again.';
+  const projectGone =
+    'Cloudflare has no such Pages project in this account. It may have been deleted: choose or create another, then try again.';
 
   /** The project's API path, for a Pages target and a domain name as hostingDomainName gives it. */
   const pathOf = (target: EnvTarget, name?: string) => {
-    if (target.kind !== 'pages') throw new HostingError('unsupported-target', 'These custom domains are attached to Cloudflare Pages projects.');
+    if (target.kind !== 'pages')
+      throw new HostingError('unsupported-target', 'These custom domains are attached to Cloudflare Pages projects.');
     if (name !== undefined && hostingDomainName(name) !== name) throw new HostingError('invalid', `${String(name)} is not a domain name.`);
     return projectPath(target.accountId, target.siteId);
   };
@@ -336,11 +386,14 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
 
   /** Whether `r` sends its name to the project: to its address, or to one of its branches' (`staging.<project>.pages.dev`). */
   const routes = (r: { type: string; content: string }, pagesHost: string) =>
-    r.type === 'CNAME' && (r.content === pagesHost || (r.content.endsWith(`.${pagesHost}`) && !r.content.slice(0, -pagesHost.length - 1).includes('.')));
+    r.type === 'CNAME' &&
+    (r.content === pagesHost || (r.content.endsWith(`.${pagesHost}`) && !r.content.slice(0, -pagesHost.length - 1).includes('.')));
 
   /** The address and name records of `zone` at exactly `name`. */
   const recordsAt = async (token: string, zone: { id: string; name: string }, name: string, signal?: AbortSignal) =>
-    (await records(token, zone, `name=${encodeURIComponent(name)}`, signal)).filter((r) => r.name === name && ['A', 'AAAA', 'CNAME'].includes(r.type));
+    (await records(token, zone, `name=${encodeURIComponent(name)}`, signal)).filter(
+      (r) => r.name === name && ['A', 'AAAA', 'CNAME'].includes(r.type)
+    );
 
   /** Cloudflare's zones named `name` that `token` reaches, on any of its accounts, the active full ones first. */
   function zonesNamed(t: Tokens, token: string, name: string, signal?: AbortSignal): Promise<{ zone: Zone; active: boolean }[]> {
@@ -361,8 +414,15 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     for (const z of list) {
       if (!isObject(z) || typeof z.id !== 'string' || !ZONE_ID_RE.test(z.id) || hostOf(z.name) !== name) continue;
       const account = isObject(z.account) ? z.account : {};
-      const said = text(account.name).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200) || text(account.id).slice(0, 64);
-      out.push({ zone: { id: z.id, name, account: redactSecrets(said, [token]), token }, active: z.status === 'active' && (z.type === undefined || z.type === 'full') });
+      const said =
+        text(account.name)
+          .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+          .trim()
+          .slice(0, 200) || text(account.id).slice(0, 64);
+      out.push({
+        zone: { id: z.id, name, account: redactSecrets(said, [token]), token },
+        active: z.status === 'active' && (z.type === undefined || z.type === 'full')
+      });
     }
     // Cloudflare has one zone of a name active at a time: one pending in another account never keeps its DNS.
     return out.sort((a, b) => Number(b.active) - Number(a.active));
@@ -375,7 +435,13 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
    * name handed on at itself is that zone's apex. When `strict`, a refusal to read zones or records is said; otherwise
    * (while reporting) the name is taken as kept elsewhere. `apex` is null when no zone has the name to say.
    */
-  async function zoneOf(t: Tokens, token: string, name: string, strict: boolean, signal?: AbortSignal): Promise<{ zone: Zone | null; apex: boolean | null }> {
+  async function zoneOf(
+    t: Tokens,
+    token: string,
+    name: string,
+    strict: boolean,
+    signal?: AbortSignal
+  ): Promise<{ zone: Zone | null; apex: boolean | null }> {
     const labels = name.split('.');
     let found: { zone: Zone; active: boolean } | null = null;
     // The nearest zone that says whether the name is an apex, active or not: a zone not active yet (a child zone being
@@ -402,7 +468,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
           .filter((r) => r.type === 'NS' && r.name !== zone.name && (name === r.name || name.endsWith(`.${r.name}`)))
           .sort((a, b) => a.name.length - b.name.length)[0];
         // A zone not active yet that the walk passed on the way (the name's own, or one between) still says whether it is an apex.
-        return cut ? { zone: null, apex: nearest !== found && nearest ? nearest.zone.name === name : cut.name === name } : { zone, apex: false };
+        return cut
+          ? { zone: null, apex: nearest !== found && nearest ? nearest.zone.name === name : cut.name === name }
+          : { zone, apex: false };
       } catch (e) {
         if (e instanceof HostingError && e.code === 'cancelled') throw e;
         // A parent whose delegations can't be read is passed over for the zone not active yet the walk found first:
@@ -423,7 +491,13 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
    * the zone may be one it reaches: a removal says it could not check, where an add gives the record to add by hand.
    * Another connection's refusal says nothing: it may not read zones, or be refused outright.
    */
-  async function locate(t: Tokens, name: string, strict: boolean, signal?: AbortSignal, sure = false): Promise<{ zone: Zone | null; apex: boolean | null }> {
+  async function locate(
+    t: Tokens,
+    name: string,
+    strict: boolean,
+    signal?: AbortSignal,
+    sure = false
+  ): Promise<{ zone: Zone | null; apex: boolean | null }> {
     const cancelled = (e: unknown) => e instanceof HostingError && e.code === 'cancelled';
     let failed: unknown = null;
     let unsure: unknown = null;
@@ -544,7 +618,13 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       })
     ]).finally(() => signal?.removeEventListener('abort', stop));
     if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
-    return found && found.companies.length === 1 && found.companies[0].name === 'Cloudflare' && hostingDomainName(found.zone) === found.zone && (name === found.zone || name.endsWith(`.${found.zone}`)) ? found.zone : null;
+    return found &&
+      found.companies.length === 1 &&
+      found.companies[0].name === 'Cloudflare' &&
+      hostingDomainName(found.zone) === found.zone &&
+      (name === found.zone || name.endsWith(`.${found.zone}`))
+      ? found.zone
+      : null;
   }
 
   /** Where `name`'s DNS is kept (locate), and whether it is an apex: public DNS's to say when no zone has it. */
@@ -597,13 +677,30 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     if (where.zone && where.routed === false) records.push({ type: 'CNAME', name: d.name, value: target });
     if (!where.zone) {
       if (d.verification.status !== 'active') records.push({ type: 'CNAME', name: d.name, value: target });
-      if (d.validation.method === 'txt' && d.validation.status !== 'active' && /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(d.validation.txtName) && d.validation.txtValue && !d.validation.txtValue.includes(token))
+      if (
+        d.validation.method === 'txt' &&
+        d.validation.status !== 'active' &&
+        /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(d.validation.txtName) &&
+        d.validation.txtValue &&
+        !d.validation.txtValue.includes(token)
+      )
         records.push({ type: 'TXT', name: d.validation.txtName, value: d.validation.txtValue });
     }
     const status = records.length ? 'waiting-dns' : d.verification.status !== 'active' ? 'verifying' : 'issuing-certificate';
     const cname = records.some((r) => r.type === 'CNAME');
-    const dnsAction: HostingDomain['dnsAction'] = need && cname ? { kind: 'allow', permission: need } : where.zone && where.zone.token === token && where.routed === false && added && signInGrant() && !permissionNeed('pages-dns') ? { kind: 'add' } : undefined;
-    return { ...base, status, records, ...(where.zone && records.length ? { cloudflareDns: { zone: where.zone.name, account: where.zone.account } } : {}), ...(dnsAction ? { dnsAction } : {}) };
+    const dnsAction: HostingDomain['dnsAction'] =
+      need && cname
+        ? { kind: 'allow', permission: need }
+        : where.zone && where.zone.token === token && where.routed === false && added && signInGrant() && !permissionNeed('pages-dns')
+          ? { kind: 'add' }
+          : undefined;
+    return {
+      ...base,
+      status,
+      records,
+      ...(where.zone && records.length ? { cloudflareDns: { zone: where.zone.name, account: where.zone.account } } : {}),
+      ...(dnsAction ? { dnsAction } : {})
+    };
   }
 
   /** The project's domain `name` as Cloudflare has it, or null when the project has none by that name. */
@@ -633,14 +730,23 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   function inWay(token: string, name: string, zone: Zone, others: ZoneRecord[]): HostingDnsConflict | null {
     if (!others.length) return null;
     const one = others.length === 1;
-    const said = one ? `${withArticle(others[0].type)} record in the Cloudflare DNS of ${zone.name}${others[0].said ? `, pointing at ${others[0].said}` : ''}` : `${others.length} records in the Cloudflare DNS of ${zone.name}: ${recordsSaid(others)}`;
+    const said = one
+      ? `${withArticle(others[0].type)} record in the Cloudflare DNS of ${zone.name}${others[0].said ? `, pointing at ${others[0].said}` : ''}`
+      : `${others.length} records in the Cloudflare DNS of ${zone.name}: ${recordsSaid(others)}`;
     const message = `${name} already has ${said}. Remove ${one ? 'it' : 'them'} in Cloudflare’s DNS settings, then add the domain again.`;
     const records = others.map((r) => inWayOf(token, r));
     if (records.length > HOSTING_REPLACED_RECORDS_MAX || records.some((r) => !r)) throw new HostingError('failed', message);
     return new HostingDnsConflict(message, name, { id: zone.id, name: zone.name }, records as DnsRecordInWay[]);
   }
 
-  async function addDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>, dns?: HostingDnsTokens): Promise<HostingDomain & { replaced?: HostingReplacedDns; added?: HostingDnsAdded }> {
+  async function addDomain(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>,
+    dns?: HostingDnsTokens
+  ): Promise<HostingDomain & { replaced?: HostingReplacedDns; added?: HostingDnsAdded }> {
     const path = pathOf(target, name);
     const doing = 'add custom domains to Cloudflare Pages projects';
     const t = tokensOf(token, dns);
@@ -679,8 +785,19 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       const inUse = e instanceof CloudflareRefused && e.codes.some((c) => IN_USE_CODES.has(c));
       const unanswered = e instanceof CloudflareUnreachable || busy(e);
       if (!inUse && !unanswered) {
-        if (e instanceof CloudflareRefused && !where.zone && where.apex && e.status >= 400 && e.status < 500 && ![401, 403, 404, 429].includes(e.status) && !tokenRefused(e))
-          throw new HostingError('managed-dns-required', `Cloudflare Pages serves ${name} only once its DNS is on Cloudflare. Add the domain to Cloudflare, or use a subdomain such as www.${name}.`);
+        if (
+          e instanceof CloudflareRefused &&
+          !where.zone &&
+          where.apex &&
+          e.status >= 400 &&
+          e.status < 500 &&
+          ![401, 403, 404, 429].includes(e.status) &&
+          !tokenRefused(e)
+        )
+          throw new HostingError(
+            'managed-dns-required',
+            `Cloudflare Pages serves ${name} only once its DNS is on Cloudflare. Add the domain to Cloudflare, or use a subdomain such as www.${name}.`
+          );
         throw hostingErrorOf(e, doing, projectGone);
       }
       try {
@@ -688,10 +805,19 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       } catch (again) {
         throw hostingErrorOf(again, doing, projectGone);
       }
-      if (!domain && inUse) throw new HostingError('domain-in-use', `${name} is already attached to another Cloudflare Pages project, in this account or another. Remove it there first, then add it here again.`);
-      if (!domain) throw new HostingError('failed', `Cloudflare did not answer whether it added ${name}. Refresh the project’s domains before adding it again.`);
+      if (!domain && inUse)
+        throw new HostingError(
+          'domain-in-use',
+          `${name} is already attached to another Cloudflare Pages project, in this account or another. Remove it there first, then add it here again.`
+        );
+      if (!domain)
+        throw new HostingError(
+          'failed',
+          `Cloudflare did not answer whether it added ${name}. Refresh the project’s domains before adding it again.`
+        );
     }
-    if (!domain) throw new HostingError('failed', `Cloudflare added ${name}, but its reply could not be read. Refresh the project’s domains.`);
+    if (!domain)
+      throw new HostingError('failed', `Cloudflare added ${name}, but its reply could not be read. Refresh the project’s domains.`);
 
     /** Take off the domain this call attached, when nothing routes it to the project: true once it is off. */
     const undo = async () =>
@@ -709,11 +835,19 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       let now: HostingDnsConflict | null;
       try {
         rs = await recordsAt(zone.token, zone, name, signal);
-        now = inWay(zone.token, name, zone, rs.filter((r) => !routes(r, pagesHost)));
+        now = inWay(
+          zone.token,
+          name,
+          zone,
+          rs.filter((r) => !routes(r, pagesHost))
+        );
       } catch (e) {
         if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
         const off = await undo();
-        throw new HostingError(e instanceof HostingError ? e.code : 'failed', `${e instanceof Error ? e.message : 'The DNS records could not be read again.'} Nothing in its DNS was changed.${attached && !off ? ` ${name} stays attached to the project: remove it, or add it again.` : ''}`);
+        throw new HostingError(
+          e instanceof HostingError ? e.code : 'failed',
+          `${e instanceof Error ? e.message : 'The DNS records could not be read again.'} Nothing in its DNS was changed.${attached && !off ? ` ${name} stays attached to the project: remove it, or add it again.` : ''}`
+        );
       }
       if (!now && rs.some((r) => routes(r, pagesHost))) {
         // Sent to the project meanwhile (by hand, in Cloudflare): nothing is left to replace, and the domain it serves stays.
@@ -723,7 +857,10 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         const off = await undo();
         if (now) throw now;
         // What was in the way has gone meanwhile: the domain is added as for a free name, from the start.
-        throw new HostingError('failed', `The DNS records of ${name} changed while it was being added. Nothing in its DNS was changed${attached && !off ? `, and ${name} stays attached to the project` : ''}. Add the domain again.`);
+        throw new HostingError(
+          'failed',
+          `The DNS records of ${name} changed while it was being added. Nothing in its DNS was changed${attached && !off ? `, and ${name} stays attached to the project` : ''}. Add the domain again.`
+        );
       }
     }
 
@@ -740,8 +877,20 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         // while another token was looked for would go unseen. The CNAME on its own goes with the first token that may
         // add it (#3352): the one that found the zone, the project's, or another connection's.
         reply = replacing.length
-          ? (await call<unknown>(`/zones/${zone.id}/dns_records/batch`, { auth: zone.token, method: 'POST', json: { deletes: replacing.map((r) => ({ id: r.id })), posts: routed ? [] : [record] }, signal })).result
-          : await changed(t, zone, (auth) => call<unknown>(`/zones/${zone.id}/dns_records`, { auth, method: 'POST', json: record, signal }), signal);
+          ? (
+              await call<unknown>(`/zones/${zone.id}/dns_records/batch`, {
+                auth: zone.token,
+                method: 'POST',
+                json: { deletes: replacing.map((r) => ({ id: r.id })), posts: routed ? [] : [record] },
+                signal
+              })
+            ).result
+          : await changed(
+              t,
+              zone,
+              (auth) => call<unknown>(`/zones/${zone.id}/dns_records`, { auth, method: 'POST', json: record, signal }),
+              signal
+            );
         if (!routed) added = { zone: zone.name, account: zone.account };
       } catch (e) {
         // However it failed, the record may be there: made before the reply was lost, or by another add of the same
@@ -770,7 +919,11 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         // Added again while attached already by a sign-in that allows DNS Write (its record asked for from its row, #4006),
         // the refusal is said: nothing else changed to tell the author of it.
         if (made === false && !replacing.length && permissionRefused(e)) {
-          if (!attached && signInGrant() && !permissionNeed('pages-dns')) throw dnsEdit(zone.name, ` ${name} stays attached to the project: add the CNAME record to ${pagesHost} in Cloudflare’s DNS settings, or remove the domain.`);
+          if (!attached && signInGrant() && !permissionNeed('pages-dns'))
+            throw dnsEdit(
+              zone.name,
+              ` ${name} stays attached to the project: add the CNAME record to ${pagesHost} in Cloudflare’s DNS settings, or remove the domain.`
+            );
           return report(token, domain, { ...where, routed: false }, pagesHost, false);
         }
         if (made !== true) {
@@ -782,10 +935,22 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
                 : ` ${name} stays attached to the project: add the CNAME record to ${pagesHost} in Cloudflare’s DNS settings, or remove the domain.`
               : '';
           // Never left unsaid: the records it was replacing, as they were, if the change was made after all.
-          const were = replacing.length ? (made === false ? ' Its DNS records were left as they were.' : ` If its DNS records were replaced after all, they were ${keptSaid(replacing)}.`) : '';
-          if (late) throw new HostingError('failed', `Cloudflare took too long to answer while replacing the DNS records of ${name}.${were}${left}`);
+          const were = replacing.length
+            ? made === false
+              ? ' Its DNS records were left as they were.'
+              : ` If its DNS records were replaced after all, they were ${keptSaid(replacing)}.`
+            : '';
+          if (late)
+            throw new HostingError(
+              'failed',
+              `Cloudflare took too long to answer while replacing the DNS records of ${name}.${were}${left}`
+            );
           if (deniedHere(e)) throw dnsEdit(zone.name, left + were);
-          const err = hostingErrorOf(e, replacing.length ? `replace the DNS records of ${name}` : `add the DNS record of ${name}`, `Cloudflare could not find the zone ${zone.name}. Try again.`);
+          const err = hostingErrorOf(
+            e,
+            replacing.length ? `replace the DNS records of ${name}` : `add the DNS record of ${name}`,
+            `Cloudflare could not find the zone ${zone.name}. Try again.`
+          );
           throw new HostingError(err.code, err.message + left + were);
         }
       }
@@ -801,7 +966,11 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
             .map((r) => inWayOf(zone.token, recordOf(zone.token, r)))
         : [];
     replacing = replacing.map((r) => deleted.find((d) => d?.id === r.id) ?? r);
-    return { ...report(token, domain, where, pagesHost), ...(added ? { added } : {}), replaced: { zoneId: zone.id, records: replacing.map(({ type, content, proxied, ttl }) => ({ type, content, proxied, ttl })) } };
+    return {
+      ...report(token, domain, where, pagesHost),
+      ...(added ? { added } : {}),
+      replaced: { zoneId: zone.id, records: replacing.map(({ type, content, proxied, ttl }) => ({ type, content, proxied, ttl })) }
+    };
   }
 
   /** Where a domain being reported is kept, and whether its CNAME is in place when that is a zone on Cloudflare. */
@@ -826,7 +995,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       throw hostingErrorOf(e, 'read the custom domains of Cloudflare Pages projects', projectGone);
     }
     const seen = new Set<string>();
-    const domains = raw.map(domainOf).filter((d): d is PagesDomain => !!d && !!hostingDomainName(d.name) && !seen.has(d.name) && !!seen.add(d.name));
+    const domains = raw
+      .map(domainOf)
+      .filter((d): d is PagesDomain => !!d && !!hostingDomainName(d.name) && !seen.has(d.name) && !!seen.add(d.name));
     if (!domains.length) return [];
     const pagesHost = await pagesDev(token, path, signal);
     // A few placed at a time: one slow answer about a domain's DNS does not hold the others, and a long list does not
@@ -837,14 +1008,25 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       while (next < domains.length) {
         const i = next++;
         const d = domains[i];
-        out[i] = report(token, d, d.status === 'active' ? { zone: null, apex: false } : await placed(t, d.name, pagesHost, signal), pagesHost);
+        out[i] = report(
+          token,
+          d,
+          d.status === 'active' ? { zone: null, apex: false } : await placed(t, d.name, pagesHost, signal),
+          pagesHost
+        );
       }
     };
     await Promise.all(Array.from({ length: Math.min(PLACE_AT_ONCE, domains.length) }, worker));
     return out;
   }
 
-  async function getDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingDomain> {
+  async function getDomain(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    dns?: HostingDnsTokens
+  ): Promise<HostingDomain> {
     const path = pathOf(target, name);
     let d: PagesDomain | null;
     try {
@@ -870,7 +1052,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   }
 
   /** The CNAMEs the app made for the project at `name` in `zone`: exactly what addDomain makes, never a branch's address (routes) or another comment. */
-  const madeIn = async (token: string, zone: { id: string; name: string }, pagesHost: string, name: string, signal?: AbortSignal) => (await recordsAt(token, zone, name, signal)).filter((r) => isMade(r, pagesHost));
+  const madeIn = async (token: string, zone: { id: string; name: string }, pagesHost: string, name: string, signal?: AbortSignal) =>
+    (await recordsAt(token, zone, name, signal)).filter((r) => isMade(r, pagesHost));
 
   /** The zone on Cloudflare that keeps `name`'s DNS, found as adding it finds one (#3352), and the project's address, or null when its DNS is elsewhere. */
   async function ownDns(t: Tokens, path: string, name: string, signal?: AbortSignal) {
@@ -900,7 +1083,11 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   }
 
   /** The zone's Single Redirect rules (its entrypoint for them), or null when it has none yet. */
-  async function redirectRules(token: string, zone: { id: string; name: string }, signal?: AbortSignal): Promise<{ id: string; rules: RedirectRule[] } | null> {
+  async function redirectRules(
+    token: string,
+    zone: { id: string; name: string },
+    signal?: AbortSignal
+  ): Promise<{ id: string; rules: RedirectRule[] } | null> {
     let result: unknown;
     try {
       result = (await retried<unknown>(`/zones/${zone.id}/rulesets/phases/${REDIRECT_PHASE}/entrypoint`, { auth: token, signal })).result;
@@ -914,13 +1101,19 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
 
   /** A ruleset as Cloudflare sent it, or a failure when its reply cannot be read. */
   function rulesetOf(result: unknown): { id: string; rules: RedirectRule[] } {
-    if (!isObject(result) || typeof result.id !== 'string' || !RULESET_ID_RE.test(result.id) || (result.rules !== undefined && !Array.isArray(result.rules)))
+    if (
+      !isObject(result) ||
+      typeof result.id !== 'string' ||
+      !RULESET_ID_RE.test(result.id) ||
+      (result.rules !== undefined && !Array.isArray(result.rules))
+    )
       throw new HostingError('failed', 'Cloudflare’s reply about the zone’s redirect rules could not be read. Try again.');
     return { id: result.id, rules: ((result.rules ?? []) as unknown[]).map(ruleOf).filter((r): r is RedirectRule => !!r) };
   }
 
   /** The app's placeholders at `www` in `zone`, as its records say now. */
-  const placeholdersAt = async (token: string, zone: { id: string; name: string }, www: string, signal?: AbortSignal) => (await recordsAt(token, zone, www, signal)).filter((r) => placeholder(r, www));
+  const placeholdersAt = async (token: string, zone: { id: string; name: string }, www: string, signal?: AbortSignal) =>
+    (await recordsAt(token, zone, www, signal)).filter((r) => placeholder(r, www));
 
   /**
    * What is at `www.<name>` that a redirect of the app's may stand on: its placeholders, and whether a proxied CNAME to
@@ -929,7 +1122,10 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   async function wwwFooting(token: string, zone: { id: string; name: string }, name: string, signal?: AbortSignal) {
     const www = `www.${name}`;
     const at = await recordsAt(token, zone, www, signal);
-    return { placeholders: at.filter((r) => placeholder(r, www)), fronted: at.some((r) => r.type === 'CNAME' && r.content === name && r.proxied) };
+    return {
+      placeholders: at.filter((r) => placeholder(r, www)),
+      fronted: at.some((r) => r.type === 'CNAME' && r.content === name && r.proxied)
+    };
   }
 
   /**
@@ -955,7 +1151,13 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     }
   }
 
-  async function domainDns(token: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingDomainDns> {
+  async function domainDns(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    dns?: HostingDnsTokens
+  ): Promise<HostingDomainDns> {
     const path = pathOf(target, name);
     let at: Awaited<ReturnType<typeof ownDns>>;
     try {
@@ -1015,11 +1217,18 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         }
       } catch (e) {
         // No answer, busy, or gone already (404): looked at again, as a reply that was lost may have been a yes.
-        if (!(busy(e) || e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)))) break;
+        if (!(busy(e) || e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e))))
+          break;
         if (e instanceof CloudflareRefused && e.retryAfterMs !== null) pause = e.retryAfterMs;
         if (pause > MAX_RETRY_AFTER_MS) break;
       }
-      if (!(await sleep(pause, signal).then(() => true, () => false))) break;
+      if (
+        !(await sleep(pause, signal).then(
+          () => true,
+          () => false
+        ))
+      )
+        break;
     }
     return again ? 'again' : 'unsure';
   }
@@ -1071,13 +1280,25 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       );
       if (done === 'again') return again();
       if (done === 'gone') deleted++;
-      if (done === 'denied') said.push(`${cap(rule)} is still in the redirect rules of ${zone.name}, as ${lackingWhy('www-redirect', REDIRECT_EDIT_PERMISSION, zone.name)}. Delete it in Cloudflare’s Rules settings.`);
-      if (done === 'unsure') said.push(`${cap(rule)} may still be in the redirect rules of ${zone.name}: Cloudflare did not say whether it was deleted. If it is there, delete it in Cloudflare’s Rules settings.`);
+      if (done === 'denied')
+        said.push(
+          `${cap(rule)} is still in the redirect rules of ${zone.name}, as ${lackingWhy('www-redirect', REDIRECT_EDIT_PERMISSION, zone.name)}. Delete it in Cloudflare’s Rules settings.`
+        );
+      if (done === 'unsure')
+        said.push(
+          `${cap(rule)} may still be in the redirect rules of ${zone.name}: Cloudflare did not say whether it was deleted. If it is there, delete it in Cloudflare’s Rules settings.`
+        );
     }
     // Rules that could not be read: said wherever the app's rule could stand, and always when the refusal was not the permission's.
     if (unread && !(deniedHere(unread) && footing && !footing.placeholders.length && !footing.fronted)) {
-      const needs = deniedHere(unread) ? (signInGrant() ? `, as ${lackingWhy('www-redirect', REDIRECT_EDIT_PERMISSION, zone.name)}` : `: checking them takes the ${REDIRECT_EDIT_PERMISSION} permission for ${zone.name}`) : '';
-      said.push(`SiteOrigin Builder could not check the redirect rules of ${zone.name}${needs}. If ${rule} is there, delete it in Cloudflare’s Rules settings.`);
+      const needs = deniedHere(unread)
+        ? signInGrant()
+          ? `, as ${lackingWhy('www-redirect', REDIRECT_EDIT_PERMISSION, zone.name)}`
+          : `: checking them takes the ${REDIRECT_EDIT_PERMISSION} permission for ${zone.name}`
+        : '';
+      said.push(
+        `SiteOrigin Builder could not check the redirect rules of ${zone.name}${needs}. If ${rule} is there, delete it in Cloudflare’s Rules settings.`
+      );
     }
     let ruleGone = !unread && deleted === own.length;
     // None of the app's rules left, read again just before its record goes: a rule made since the first read keeps it.
@@ -1087,7 +1308,10 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         () => false
       );
     if (!footing) {
-      if (own.length || unread) said.push(`SiteOrigin Builder could not check the DNS records of ${www}. Once the redirect from it is gone, delete ${record} in Cloudflare’s DNS settings, if it is there.`);
+      if (own.length || unread)
+        said.push(
+          `SiteOrigin Builder could not check the DNS records of ${www}. Once the redirect from it is gone, delete ${record} in Cloudflare’s DNS settings, if it is there.`
+        );
       return said.join(' ');
     }
     for (const p of footing.placeholders) {
@@ -1106,18 +1330,32 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         signal
       );
       if (done === 'again') return again();
-      if (done === 'denied') said.push(`${cap(record)} is still in the Cloudflare DNS of ${zone.name}, as ${lackingWhy('pages-dns', DNS_EDIT_PERMISSION, zone.name)}. Delete it in Cloudflare’s DNS settings.`);
-      if (done === 'unsure') said.push(`${cap(record)} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. If it is there, delete it in Cloudflare’s DNS settings.`);
+      if (done === 'denied')
+        said.push(
+          `${cap(record)} is still in the Cloudflare DNS of ${zone.name}, as ${lackingWhy('pages-dns', DNS_EDIT_PERMISSION, zone.name)}. Delete it in Cloudflare’s DNS settings.`
+        );
+      if (done === 'unsure')
+        said.push(
+          `${cap(record)} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. If it is there, delete it in Cloudflare’s DNS settings.`
+        );
     }
     return said.join(' ');
   }
 
   /** Whether `k` is at the name again: Cloudflare takes no second record of the same type and value, whatever its settings. */
-  const isBack = (rs: ZoneRecord[], k: HostingReplacedDnsRecord) => rs.some((r) => r.type === k.type && (k.type === 'CNAME' ? r.content === k.content : r.raw === k.content));
+  const isBack = (rs: ZoneRecord[], k: HostingReplacedDnsRecord) =>
+    rs.some((r) => r.type === k.type && (k.type === 'CNAME' ? r.content === k.content : r.raw === k.content));
   /** Whether every record of `kept` is at the name again. */
   const putBack = (rs: ZoneRecord[], kept: readonly HostingReplacedDnsRecord[]) => kept.every((k) => isBack(rs, k));
 
-  async function removeDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns, dns?: HostingDnsTokens): Promise<{ left: string; listed?: true } | void> {
+  async function removeDomain(
+    token: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    restore?: HostingReplacedDns,
+    dns?: HostingDnsTokens
+  ): Promise<{ left: string; listed?: true } | void> {
     const path = pathOf(target, name);
     const t = tokensOf(token, dns);
     // A sign-in that does not allow DNS changes (#2637) never takes off a domain whose DNS is on a zone only it reaches, as
@@ -1125,7 +1363,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     // nothing changed. Another connection that reaches the zone makes the change instead, as it would for a token.
     // Nor one on Cloudflare's name servers in a zone no connection finds (#4006): the sign-in sees no zones until it allows
     // DNS Write, and the zone may be on its account.
-    if (signInGrant() && permissionNeed('pages-dns') && ((await onlyOwnZone(t, name, signal)) || (await unseenHere(t, name, signal)))) throw permissionError('pages-dns', '');
+    if (signInGrant() && permissionNeed('pages-dns') && ((await onlyOwnZone(t, name, signal)) || (await unseenHere(t, name, signal))))
+      throw permissionError('pages-dns', '');
     // Detached first: a domain still attached is never left without its record. One the project does not have goes on
     // too, as a detach whose reply was lost is answered that way when it is asked again.
     try {
@@ -1139,8 +1378,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     // as it was, so they can be made again by hand.
     const them = kept?.length === 1 ? 'it' : 'them';
     const notBack = (why: string, which = kept) =>
-      which?.length ? ` ${kept && which.length < kept.length ? 'Some of the' : 'The'} DNS records it replaced were not put back${why}: ${keptSaid(which)}. Add ${which.length === 1 ? 'it' : 'them'} again in Cloudflare’s DNS settings to send visitors there again.` : '';
-    const maybeBack = kept ? ` Cloudflare did not say whether the DNS records it replaced were put back: ${keptSaid(kept)}. If ${kept.length === 1 ? 'it is' : 'they are'} not in Cloudflare’s DNS settings, add ${them} again there.` : '';
+      which?.length
+        ? ` ${kept && which.length < kept.length ? 'Some of the' : 'The'} DNS records it replaced were not put back${why}: ${keptSaid(which)}. Add ${which.length === 1 ? 'it' : 'them'} again in Cloudflare’s DNS settings to send visitors there again.`
+        : '';
+    const maybeBack = kept
+      ? ` Cloudflare did not say whether the DNS records it replaced were put back: ${keptSaid(kept)}. If ${kept.length === 1 ? 'it is' : 'they are'} not in Cloudflare’s DNS settings, add ${them} again there.`
+      : '';
     let at: Awaited<ReturnType<typeof ownDns>>;
     let made: Awaited<ReturnType<typeof madeIn>> = [];
     try {
@@ -1153,11 +1396,17 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
             ? ` ${permissionWords('pages-dns', '')}`
             : ` Checking them takes the ${ZONE_READ_PERMISSION} permission, and Zone › DNS › Read or Edit, for its zone.`
           : '';
-      const www = name.startsWith('www.') ? '' : ` If it sent www.${name} to it, delete that redirect too, described “${WWW_RULE}” in Cloudflare’s Rules settings, and then the AAAA record at www.${name} with the comment “${WWW_COMMENT}”.`;
-      return { left: `${name} was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare.${needs} If ${name} is not added to the project again, look in Cloudflare’s DNS settings for a CNAME record for it that points at this project’s pages.dev address and has the comment “${MADE_COMMENT}”, and delete that one, or visitors get an error.${notBack('')}${www}` };
+      const www = name.startsWith('www.')
+        ? ''
+        : ` If it sent www.${name} to it, delete that redirect too, described “${WWW_RULE}” in Cloudflare’s Rules settings, and then the AAAA record at www.${name} with the comment “${WWW_COMMENT}”.`;
+      return {
+        left: `${name} was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare.${needs} If ${name} is not added to the project again, look in Cloudflare’s DNS settings for a CNAME record for it that points at this project’s pages.dev address and has the comment “${MADE_COMMENT}”, and delete that one, or visitors get an error.${notBack('')}${www}`
+      };
     }
     /** The domain's own record, and the records adding it replaced (#3327): what is left to say of them, if anything. */
-    const ownRecord = async (at: NonNullable<Awaited<ReturnType<typeof ownDns>>> | null): Promise<{ left: string; listed?: true } | void> => {
+    const ownRecord = async (
+      at: NonNullable<Awaited<ReturnType<typeof ownDns>>> | null
+    ): Promise<{ left: string; listed?: true } | void> => {
       // Put back only in the zone they were in: a name whose DNS has moved since is the new zone's to say.
       const restoring = kept && at && at.zone.id === restore?.zoneId ? kept : null;
       const moved = kept && !restoring ? notBack(`, as ${name} is no longer in the Cloudflare zone they were in`) : '';
@@ -1201,7 +1450,10 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
                 await call<unknown>(`/zones/${zone.id}/dns_records/batch`, {
                   auth,
                   method: 'POST',
-                  json: { deletes: mine ? [{ id }] : [], posts: restoring.map((r) => ({ type: r.type, name, content: r.content, proxied: r.proxied, ttl: r.ttl })) },
+                  json: {
+                    deletes: mine ? [{ id }] : [],
+                    posts: restoring.map((r) => ({ type: r.type, name, content: r.content, proxied: r.proxied, ttl: r.ttl }))
+                  },
                   signal
                 });
               else await call<unknown>(`/zones/${zone.id}/dns_records/${id}`, { auth, method: 'DELETE', signal });
@@ -1225,13 +1477,23 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
           }
         } catch (e) {
           // No answer, busy, or gone already (404): looked at again, as a reply that was lost may have been a yes.
-          if (!(busy(e) || e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)))) break;
+          if (!(busy(e) || e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e))))
+            break;
           if (e instanceof CloudflareRefused && e.retryAfterMs !== null) pause = e.retryAfterMs;
           if (pause > MAX_RETRY_AFTER_MS) break;
         }
-        if (!(await sleep(pause, signal).then(() => true, () => false))) break;
+        if (
+          !(await sleep(pause, signal).then(
+            () => true,
+            () => false
+          ))
+        )
+          break;
       }
-      if (taken) return { left: `${name} was removed from the project.${notBack(`, as the Cloudflare DNS of ${zone.name} has other records for ${name} now`, taken)}` };
+      if (taken)
+        return {
+          left: `${name} was removed from the project.${notBack(`, as the Cloudflare DNS of ${zone.name} has other records for ${name} now`, taken)}`
+        };
       if (restoring && refused) {
         // Said as the name is now: a try before whose reply was lost may have put them back after all, and this refusal
         // was of the same ones again; or someone changed the name meanwhile.
@@ -1242,12 +1504,26 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
           missing = restoring.filter((k) => !isBack(last, k));
           if (!mine && !missing.length) return;
         }
-        return { left: mine ? `${name} was removed from the project, but Cloudflare refused to put back the DNS records it replaced, so ${record} is still in the Cloudflare DNS of ${zone.name}. ${remedy}${notBack('', missing)}` : `${name} was removed from the project.${notBack(', as Cloudflare refused them', missing)}` };
+        return {
+          left: mine
+            ? `${name} was removed from the project, but Cloudflare refused to put back the DNS records it replaced, so ${record} is still in the Cloudflare DNS of ${zone.name}. ${remedy}${notBack('', missing)}`
+            : `${name} was removed from the project.${notBack(', as Cloudflare refused them', missing)}`
+        };
       }
       // Still the project's (#3327): what adding it replaced stays kept, for when it is removed again.
       const stillKept = kept ? ` The DNS records it replaced were not put back: removing ${name} again offers to.` : '';
-      if (again) return { left: mine ? `The project lists ${name} again, so ${record} was kept in the Cloudflare DNS of ${zone.name}. ${remedy}${stillKept}` : `The project lists ${name} again, so nothing was changed in its DNS.${stillKept}`, listed: true };
-      return { left: mine ? `${name} was removed from the project, but ${record} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. ${remedy}${maybeBack}` : `${name} was removed from the project.${maybeBack}` };
+      if (again)
+        return {
+          left: mine
+            ? `The project lists ${name} again, so ${record} was kept in the Cloudflare DNS of ${zone.name}. ${remedy}${stillKept}`
+            : `The project lists ${name} again, so nothing was changed in its DNS.${stillKept}`,
+          listed: true
+        };
+      return {
+        left: mine
+          ? `${name} was removed from the project, but ${record} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. ${remedy}${maybeBack}`
+          : `${name} was removed from the project.${maybeBack}`
+      };
     };
     const own = await ownRecord(at);
     // The bare domain of its zone: the redirect from its www goes with it (#3328), unless the project lists it again.
@@ -1266,7 +1542,13 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
    * already); anything else there, or a rule of the author's naming www, skips the redirect. An add that finds the
    * app's own rule and record in place makes nothing new.
    */
-  async function redirectWww(own: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingWwwRedirect | null> {
+  async function redirectWww(
+    own: string,
+    target: EnvTarget,
+    name: string,
+    signal?: AbortSignal,
+    dns?: HostingDnsTokens
+  ): Promise<HostingWwwRedirect | null> {
     pathOf(target, name);
     const t = tokensOf(own, dns);
     const www = `www.${name}`;
@@ -1275,7 +1557,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     const skipped = (reason: string): HostingWwwRedirect => ({ status: 'skipped', reason: `${not}: ${reason}` });
     const cancelled = (e: unknown) => e instanceof Stopped || signal?.aborted || (e instanceof HostingError && e.code === 'cancelled');
     /** Cloudflare's own words about a refusal, cut short: the author's next step is said after them. */
-    const saidOf = (e: unknown) => (e instanceof CloudflareRefused && e.said && !tokenRefused(e) ? ` Cloudflare said: ${e.said.slice(0, 200)}` : '');
+    const saidOf = (e: unknown) =>
+      e instanceof CloudflareRefused && e.said && !tokenRefused(e) ? ` Cloudflare said: ${e.said.slice(0, 200)}` : '';
     /** Anything else that stopped it: what Cloudflare said, if anything, and that adding the domain again tries once more. */
     const failed = (e: unknown, doing: string) => {
       if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
@@ -1296,14 +1579,22 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
      * `why`, what it is for); for a sign-in, what to sign in again and allow (#2637), or that the account's role refused it.
      */
     const lacking = (tokenPermission: string, zone: string, why = '', after = ''): HostingWwwRedirect => {
-      if (!signInGrant()) return skipped(`the Cloudflare API token does not have the ${tokenPermission} permission for ${zone}${why}. Edit the token in Cloudflare to give it that permission, then add ${name} again.${after}`);
+      if (!signInGrant())
+        return skipped(
+          `the Cloudflare API token does not have the ${tokenPermission} permission for ${zone}${why}. Edit the token in Cloudflare to give it that permission, then add ${name} again.${after}`
+        );
       const need = permissionNeed('www-redirect');
       if (!need) return skipped(`your role in the Cloudflare account of ${zone} doesn’t allow it.${after}`);
-      return { status: 'skipped', reason: `${not}: the Cloudflare sign-in doesn’t allow ${namesInWords(need.permissions)}. Sign in again and allow ${need.permissions.length > 1 ? 'them' : 'it'}, then add ${name} again.${after}`, permission: need };
+      return {
+        status: 'skipped',
+        reason: `${not}: the Cloudflare sign-in doesn’t allow ${namesInWords(need.permissions)}. Sign in again and allow ${need.permissions.length > 1 ? 'them' : 'it'}, then add ${name} again.${after}`,
+        permission: need
+      };
     };
     const permission = (zone: string) => lacking(REDIRECT_EDIT_PERMISSION, zone);
     /** A record at www the redirect cannot stand on: anything but the app's placeholder or a proxied CNAME to `name` itself. */
-    const foreign = (r: { type: string; content: string; comment: string; name: string; proxied: boolean }) => !placeholder(r, www) && !(r.type === 'CNAME' && r.content === name && r.proxied);
+    const foreign = (r: { type: string; content: string; comment: string; name: string; proxied: boolean }) =>
+      !placeholder(r, www) && !(r.type === 'CNAME' && r.content === name && r.proxied);
     const occupied = (zone: string, other: { type: string; said: string; proxied: boolean }, after = '') =>
       skipped(
         `it already has ${withArticle(other.type)} record in the Cloudflare DNS of ${zone}${other.said ? `, pointing at ${other.said}` : ''}${other.proxied ? '' : ', not proxied'}, which SiteOrigin Builder leaves as it is. To send ${www} to ${name}, delete that record in Cloudflare’s DNS settings, then add ${name} again.${after}`
@@ -1313,11 +1604,15 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     let zoneOfWww: Place['zone'];
     try {
       where = await place(t, name, true, signal);
-      if (!where.zone) return where.apex ? skipped(`Cloudflare sends it there only once the DNS of ${name} is on Cloudflare. Add ${name} again once it is.`) : null;
+      if (!where.zone)
+        return where.apex
+          ? skipped(`Cloudflare sends it there only once the DNS of ${name} is on Cloudflare. Add ${name} again once it is.`)
+          : null;
       if (where.zone.name !== name) return null;
       // A sign-in that does not allow the redirect (#2637) asks nothing more of a zone it reaches itself: the author is told
       // what to allow. A zone another connection reaches is that connection's to change.
-      if (where.zone.token === t.own && signInGrant() && permissionNeed('www-redirect') && !(await othersReach(t, where.zone, signal))) return lacking(REDIRECT_EDIT_PERMISSION, where.zone.name);
+      if (where.zone.token === t.own && signInGrant() && permissionNeed('www-redirect') && !(await othersReach(t, where.zone, signal)))
+        return lacking(REDIRECT_EDIT_PERMISSION, where.zone.name);
       zoneOfWww = (await locate(t, www, true, signal)).zone;
     } catch (e) {
       return failed(e, `read the zone of ${name}`);
@@ -1333,20 +1628,32 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       there = await recordsAt(token, zone, www, signal);
     } catch (e) {
       if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
-      return e instanceof HostingError && (e.code === 'auth-rejected' || e.code === 'permission-required') ? lacking(DNS_EDIT_PERMISSION, zone.name) : skipped(`SiteOrigin Builder could not read the DNS records of ${www}. Add ${name} again to try once more.`);
+      return e instanceof HostingError && (e.code === 'auth-rejected' || e.code === 'permission-required')
+        ? lacking(DNS_EDIT_PERMISSION, zone.name)
+        : skipped(`SiteOrigin Builder could not read the DNS records of ${www}. Add ${name} again to try once more.`);
     }
     const other = there.find(foreign);
     if (other) return occupied(zone.name, other);
     // The app's placeholder with its proxy turned off: Cloudflare does not answer for www, so no rule of its would run.
     if (there.some((r) => placeholder(r, www) && !r.proxied))
-      return skipped(`the AAAA record SiteOrigin Builder added at ${www} for the redirect is not proxied, so Cloudflare does not answer for ${www}. Turn its proxy on in Cloudflare’s DNS settings, or delete it, then add ${name} again.`);
+      return skipped(
+        `the AAAA record SiteOrigin Builder added at ${www} for the redirect is not proxied, so Cloudflare does not answer for ${www}. Turn its proxy on in Cloudflare’s DNS settings, or delete it, then add ${name} again.`
+      );
 
     /** What a zone's rules say of www: the app's rule to use, a reason to skip, or nothing there for it yet. */
-    const judge = (now: { id: string; rules: RedirectRule[] } | null): { use: { ruleset: string; id: string } } | { skip: HostingWwwRedirect } | null => {
+    const judge = (
+      now: { id: string; rules: RedirectRule[] } | null
+    ): { use: { ruleset: string; id: string } } | { skip: HostingWwwRedirect } | null => {
       // An author's rule naming www may run before the app's: theirs is left to send www, whatever the app's says.
-      if (now?.rules.some((r) => r.enabled && !r.own(name) && names(r.expression, www))) return { skip: skipped(`a redirect rule of ${zone.name} already names ${www}, which SiteOrigin Builder leaves as it is.`) };
+      if (now?.rules.some((r) => r.enabled && !r.own(name) && names(r.expression, www)))
+        return { skip: skipped(`a redirect rule of ${zone.name} already names ${www}, which SiteOrigin Builder leaves as it is.`) };
       const mine = now?.rules.find((r) => r.own(name));
-      if (mine && !mine.enabled) return { skip: skipped(`the redirect SiteOrigin Builder added for it in ${zone.name} is turned off in Cloudflare’s Rules settings. Turn it on there, or delete it and add ${name} again.`) };
+      if (mine && !mine.enabled)
+        return {
+          skip: skipped(
+            `the redirect SiteOrigin Builder added for it in ${zone.name} is turned off in Cloudflare’s Rules settings. Turn it on there, or delete it and add ${name} again.`
+          )
+        };
       if (mine) return { use: { ruleset: now!.id, id: mine.id } };
       return null;
     };
@@ -1370,19 +1677,39 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         const r = now.rules.filter((x) => x.own(name)).at(-1);
         return r ? { ruleset: now.id, id: r.id } : null;
       };
-      const append = async (ruleset: string) => ownIn((await call<unknown>(`/zones/${zone.id}/rulesets/${ruleset}/rules`, { auth: token, method: 'POST', json: body, signal })).result);
+      const append = async (ruleset: string) =>
+        ownIn(
+          (await call<unknown>(`/zones/${zone.id}/rulesets/${ruleset}/rules`, { auth: token, method: 'POST', json: body, signal })).result
+        );
       /** The zone's rules read again, and what they say of www now; undefined when they could not be read. */
       const reread = () =>
         redirectRules(token, zone, signal).then(
           (now) => ({ now, said: judge(now) }),
           () => undefined
         );
-      const refusedHere = (e: unknown) => e instanceof CloudflareRefused && !deniedHere(e) && !tokenRefused(e) && e.status >= 400 && e.status < 500 && ![404, 429].includes(e.status);
+      const refusedHere = (e: unknown) =>
+        e instanceof CloudflareRefused &&
+        !deniedHere(e) &&
+        !tokenRefused(e) &&
+        e.status >= 400 &&
+        e.status < 500 &&
+        ![404, 429].includes(e.status);
       let refusal: unknown = null;
       try {
         // Added once: appended to the zone's rules, after the author's, or as the first of an entrypoint made for them.
         // The entrypoint is made, never put in place whole: that would replace any rule the author made meanwhile.
-        rule = set ? await append(set.id) : ownIn((await call<unknown>(`/zones/${zone.id}/rulesets`, { auth: token, method: 'POST', json: { name: 'default', kind: 'zone', phase: REDIRECT_PHASE, rules: [body] }, signal })).result);
+        rule = set
+          ? await append(set.id)
+          : ownIn(
+              (
+                await call<unknown>(`/zones/${zone.id}/rulesets`, {
+                  auth: token,
+                  method: 'POST',
+                  json: { name: 'default', kind: 'zone', phase: REDIRECT_PHASE, rules: [body] },
+                  signal
+                })
+              ).result
+            );
         made = !!rule;
       } catch (e) {
         if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
@@ -1408,10 +1735,13 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
           rule = now.said.use;
         }
         if (!rule) {
-          if (refusal === null) return skipped(`Cloudflare’s reply about the redirect rule could not be read. Add ${name} again to try once more.`);
+          if (refusal === null)
+            return skipped(`Cloudflare’s reply about the redirect rule could not be read. Add ${name} again to try once more.`);
           if (deniedHere(refusal)) return permission(zone.name);
           if (refusedHere(refusal))
-            return skipped(`Cloudflare would not add the redirect rule to ${zone.name}.${saidOf(refusal)} If the zone has all the redirect rules its plan allows (10 on the Free plan), delete one in Cloudflare’s Rules settings, then add ${name} again.`);
+            return skipped(
+              `Cloudflare would not add the redirect rule to ${zone.name}.${saidOf(refusal)} If the zone has all the redirect rules its plan allows (10 on the Free plan), delete one in Cloudflare’s Rules settings, then add ${name} again.`
+            );
           return failed(refusal, `add the redirect rule to ${zone.name}`);
         }
       }
@@ -1423,7 +1753,11 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     const undo = async (placeholderId: string | null) => {
       const ruleKept =
         made && rule
-          ? await call<unknown>(`/zones/${zone.id}/rulesets/${rule.ruleset}/rules/${rule.id}`, { auth: token, method: 'DELETE', signal }).then(
+          ? await call<unknown>(`/zones/${zone.id}/rulesets/${rule.ruleset}/rules/${rule.id}`, {
+              auth: token,
+              method: 'DELETE',
+              signal
+            }).then(
               () => false,
               () => true
             )
@@ -1435,8 +1769,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
           )
         : false;
       return [
-        ruleKept ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.` : '',
-        recordKept ? ` The AAAA record SiteOrigin Builder added at ${www}, with the comment “${WWW_COMMENT}”, may still be there: delete it in Cloudflare’s DNS settings.` : ''
+        ruleKept
+          ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.`
+          : '',
+        recordKept
+          ? ` The AAAA record SiteOrigin Builder added at ${www}, with the comment “${WWW_COMMENT}”, may still be there: delete it in Cloudflare’s DNS settings.`
+          : ''
       ].join('');
     };
 
@@ -1445,7 +1783,14 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       let mine: string | null = null;
       try {
         // Made once: one that got no answer is looked for before anything is said.
-        const result = (await call<unknown>(`/zones/${zone.id}/dns_records`, { auth: token, method: 'POST', json: { type: 'AAAA', name: www, content: WWW_ADDRESS, proxied: true, ttl: 1, comment: WWW_COMMENT }, signal })).result;
+        const result = (
+          await call<unknown>(`/zones/${zone.id}/dns_records`, {
+            auth: token,
+            method: 'POST',
+            json: { type: 'AAAA', name: www, content: WWW_ADDRESS, proxied: true, ttl: 1, comment: WWW_COMMENT },
+            signal
+          })
+        ).result;
         const id = result && typeof result === 'object' ? (result as Record<string, unknown>).id : null;
         mine = typeof id === 'string' && RECORD_ID_RE.test(id) ? id : null;
       } catch (e) {
@@ -1456,9 +1801,16 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         );
         if (placed !== true) {
           // Without its record the rule never runs: one this call made comes off again when the record surely is not there.
-          const left = placed === false ? await undo(null) : rule ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.` : '';
+          const left =
+            placed === false
+              ? await undo(null)
+              : rule
+                ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.`
+                : '';
           if (deniedHere(e)) return lacking(DNS_EDIT_PERMISSION, zone.name, `, which the record at ${www} takes`, left);
-          return skipped(`SiteOrigin Builder could not add the record at ${www} that the redirect needs.${saidOf(e)} Add ${name} again to try once more.${left}`);
+          return skipped(
+            `SiteOrigin Builder could not add the record at ${www} that the redirect needs.${saidOf(e)} Add ${name} again to try once more.${left}`
+          );
         }
       }
       // A record put at www meanwhile would be proxied along with the placeholder (Cloudflare proxies every address

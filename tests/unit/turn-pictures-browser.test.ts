@@ -13,7 +13,9 @@ import type { AiTurnCapture, AiTurnCaptures } from '@shared/api';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://turn-pictures.test';
-const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'components/TurnPictures.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'components/TurnPictures.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
 
 // Mounted by the test once it has said what main answers: each call takes the next answer, the last one standing.
 const ENTRY = [
@@ -28,7 +30,7 @@ const ENTRY = [
   '  if (next && next.hold) return new Promise((r) => (window.release = () => r(next.hold)));',
   '  return next === "reject" ? Promise.reject(new Error("IPC failed")) : Promise.resolve(next);',
   '};',
-  "let root;",
+  'let root;',
   "window.mount = (entryId = 'h1', workspaceKey = 'opening-1') => (root ??= createRoot(document.getElementById('root'))).render(h(TurnPictures, { entryId, workspaceKey, load }));"
 ].join('\n');
 
@@ -62,13 +64,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'turn-pictures',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -95,7 +102,10 @@ describe.skipIf(!browserInstalled)('the pictures of an AI turn’s components', 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><div id="root" style="width: 400px"></div><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><div id="root" style="width: 400px"></div><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -105,11 +115,15 @@ describe.skipIf(!browserInstalled)('the pictures of an AI turn’s components', 
 
   const found = (captures: AiTurnCapture[], entryId = 'h1'): AiTurnCaptures => ({ state: 'found', entryId, runId: 'run_1', captures });
   /** Say what main answers, in order (`{ hold }`: held back until released), then show the pictures of `at`. */
-  const mount = async (answers: Array<AiTurnCaptures | 'reject' | { hold: AiTurnCaptures }>, at: [string, string] = ['h1', 'opening-1']) => {
+  const mount = async (
+    answers: Array<AiTurnCaptures | 'reject' | { hold: AiTurnCaptures }>,
+    at: [string, string] = ['h1', 'opening-1']
+  ) => {
     await page.evaluate(`window.answers = ${JSON.stringify(answers)}`);
     await page.evaluate(`window.mount(${JSON.stringify(at[0])}, ${JSON.stringify(at[1])})`);
   };
-  const show = (entryId: string, workspaceKey: string) => page.evaluate(`window.mount(${JSON.stringify(entryId)}, ${JSON.stringify(workspaceKey)})`);
+  const show = (entryId: string, workspaceKey: string) =>
+    page.evaluate(`window.mount(${JSON.stringify(entryId)}, ${JSON.stringify(workspaceKey)})`);
 
   it('shows a changed component before and after, side by side, each picture loaded whole within the column', async () => {
     const before = await png(page, 600, 200, '#c33');
@@ -132,7 +146,10 @@ describe.skipIf(!browserInstalled)('the pictures of an AI turn’s components', 
     // Each is drawn whole, in its own proportions (inside its 1px border): the taller after picture is drawn taller.
     expect(images[0].height - 2).toBeCloseTo(((images[0].width - 2) * 200) / 600, 0);
     expect(images[1].height - 2).toBeCloseTo(((images[1].width - 2) * 300) / 600, 0);
-    expect(await page.evaluate('[...document.querySelectorAll(".turn-picture-label")].map((l) => l.textContent)')).toEqual(['Before', 'After']);
+    expect(await page.evaluate('[...document.querySelectorAll(".turn-picture-label")].map((l) => l.textContent)')).toEqual([
+      'Before',
+      'After'
+    ]);
   });
 
   it('puts After under Before in a narrow column', async () => {
@@ -167,11 +184,20 @@ describe.skipIf(!browserInstalled)('the pictures of an AI turn’s components', 
     const card = { definitionId: 'c_card', name: 'Card' };
     const hero = { definitionId: 'c_hero', name: 'Hero' };
     await mount([
-      found([{ ...card, state: 'pending' }, { ...hero, state: 'pending' }]),
+      found([
+        { ...card, state: 'pending' },
+        { ...hero, state: 'pending' }
+      ]),
       // The first is there while the second is still being taken.
-      found([{ ...card, state: 'ready', before: pic, after: pic }, { ...hero, state: 'pending' }]),
+      found([
+        { ...card, state: 'ready', before: pic, after: pic },
+        { ...hero, state: 'pending' }
+      ]),
       'reject',
-      found([{ ...card, state: 'ready', before: pic, after: pic }, { ...hero, state: 'ready', before: pic, after: pic }])
+      found([
+        { ...card, state: 'ready', before: pic, after: pic },
+        { ...hero, state: 'ready', before: pic, after: pic }
+      ])
     ]);
     await page.getByText('Picturing it before and after…').first().waitFor();
     expect(await page.locator('figure[aria-busy="true"]').count()).toBe(2);
@@ -193,7 +219,10 @@ describe.skipIf(!browserInstalled)('the pictures of an AI turn’s components', 
     const pic = await png(page, 40, 20, '#c33');
     const pending = found([{ definitionId: 'c_card', name: 'Card', state: 'pending' }]);
     // Another project opened, then another turn of the same project, each while the answer before it is held back.
-    for (const [i, at] of [['h1', 'opening-2'], ['h2', 'opening-1']].entries()) {
+    for (const [i, at] of [
+      ['h1', 'opening-2'],
+      ['h2', 'opening-1']
+    ].entries()) {
       if (i) await page.reload();
       const other = found([{ definitionId: 'c_hero', name: 'Hero', state: 'ready', before: pic, after: pic }], at[0]);
       await mount([{ hold: pending }, other]);
@@ -209,7 +238,12 @@ describe.skipIf(!browserInstalled)('the pictures of an AI turn’s components', 
   });
 
   it('shows nothing for a turn with nothing to picture, one History let go of, or an answer that failed', async () => {
-    const answers: Array<AiTurnCaptures | 'reject'> = [found([]), { state: 'gone' }, { state: 'unavailable', message: 'That project is no longer open.' }, 'reject'];
+    const answers: Array<AiTurnCaptures | 'reject'> = [
+      found([]),
+      { state: 'gone' },
+      { state: 'unavailable', message: 'That project is no longer open.' },
+      'reject'
+    ];
     for (const answer of answers) {
       await page.reload();
       await mount([answer]);

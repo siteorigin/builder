@@ -25,15 +25,29 @@ function project(files: Record<string, unknown>): string {
 /** Vite and Rolldown as the starter installs them: Vite's watcher binding, Rolldown's per-machine bindings, and a native package Vite only imports lazily. */
 const TOOLS = {
   'package.json': { name: 'site', type: 'module' },
-  'node_modules/vite/package.json': { name: 'vite', dependencies: { rolldown: '1', lightningcss: '1' }, optionalDependencies: { fsevents: '2' } },
+  'node_modules/vite/package.json': {
+    name: 'vite',
+    dependencies: { rolldown: '1', lightningcss: '1' },
+    optionalDependencies: { fsevents: '2' }
+  },
   'node_modules/fsevents/package.json': { name: 'fsevents', os: ['darwin'] },
   'node_modules/fsevents/fsevents.js': '',
   'node_modules/fsevents/fsevents.node': 'not a binary',
   'node_modules/rolldown/package.json': {
     name: 'rolldown',
-    optionalDependencies: { '@rolldown/binding-darwin-arm64': '1', '@rolldown/binding-darwin-x64': '1', '@rolldown/binding-linux-x64-gnu': '1', '@rolldown/binding-linux-x64-musl': '1', '@rolldown/binding-win32-x64-msvc': '1' }
+    optionalDependencies: {
+      '@rolldown/binding-darwin-arm64': '1',
+      '@rolldown/binding-darwin-x64': '1',
+      '@rolldown/binding-linux-x64-gnu': '1',
+      '@rolldown/binding-linux-x64-musl': '1',
+      '@rolldown/binding-win32-x64-msvc': '1'
+    }
   },
-  'node_modules/@rolldown/binding-darwin-arm64/package.json': { os: ['darwin'], cpu: ['arm64'], main: 'rolldown-binding.darwin-arm64.node' },
+  'node_modules/@rolldown/binding-darwin-arm64/package.json': {
+    os: ['darwin'],
+    cpu: ['arm64'],
+    main: 'rolldown-binding.darwin-arm64.node'
+  },
   'node_modules/@rolldown/binding-darwin-arm64/rolldown-binding.darwin-arm64.node': '',
   // Left beside it by an older version: not its entry, never loaded.
   'node_modules/@rolldown/binding-darwin-arm64/a-leftover.node': '',
@@ -57,7 +71,9 @@ describe('the native binaries a preview start loads first (#3439)', () => {
       join(dir, 'node_modules/fsevents/fsevents.node')
     ]);
     expect(viteNativeBinaries(dir, { platform: 'darwin', arch: 'x64' })).toEqual([join(dir, 'node_modules/fsevents/fsevents.node')]);
-    expect(viteNativeBinaries(dir, { platform: 'win32', arch: 'x64' })).toEqual([join(dir, 'node_modules/@rolldown/binding-win32-x64-msvc/rolldown-binding.win32-x64-msvc.node')]);
+    expect(viteNativeBinaries(dir, { platform: 'win32', arch: 'x64' })).toEqual([
+      join(dir, 'node_modules/@rolldown/binding-win32-x64-msvc/rolldown-binding.win32-x64-msvc.node')
+    ]);
     // Which C library a binding built for one needs is a Linux question, never asked: none is taken for this machine's.
     expect(viteNativeBinaries(dir, { platform: 'linux', arch: 'x64' })).toEqual([]);
   });
@@ -66,13 +82,18 @@ describe('the native binaries a preview start loads first (#3439)', () => {
     const dir = project({
       'package.json': { name: 'site' },
       'node_modules/vite/package.json': { name: 'vite', dependencies: { rolldown: '1' } },
-      'node_modules/vite/node_modules/rolldown/package.json': { name: 'rolldown', optionalDependencies: { '@rolldown/binding-darwin-arm64': '1' } },
+      'node_modules/vite/node_modules/rolldown/package.json': {
+        name: 'rolldown',
+        optionalDependencies: { '@rolldown/binding-darwin-arm64': '1' }
+      },
       'node_modules/vite/node_modules/@rolldown/binding-darwin-arm64/package.json': { os: ['darwin'], cpu: ['arm64'] },
       'node_modules/vite/node_modules/@rolldown/binding-darwin-arm64/binding.node': '',
       // Another Rolldown, not the one Vite would load.
       'node_modules/rolldown/package.json': { name: 'rolldown', optionalDependencies: { '@rolldown/binding-darwin-arm64': '1' } }
     });
-    expect(viteNativeBinaries(dir, { platform: 'darwin', arch: 'arm64' })).toEqual([join(dir, 'node_modules/vite/node_modules/@rolldown/binding-darwin-arm64/binding.node')]);
+    expect(viteNativeBinaries(dir, { platform: 'darwin', arch: 'arm64' })).toEqual([
+      join(dir, 'node_modules/vite/node_modules/@rolldown/binding-darwin-arm64/binding.node')
+    ]);
   });
 
   it('leaves a Rolldown that Vite does not depend on alone: Vite never loads it', () => {
@@ -143,7 +164,7 @@ describe('the preview worker’s start (#3439)', () => {
       deliver({ data: { type: 'start', dir: at, tools: toolsRun(at) } });
       await vi.waitFor(() => expect(posted.some((m) => m.type === 'start-failed')).toBe(true), { timeout: 10_000 });
       Object.defineProperty(process, 'platform', platform);
-        // Each file named by the device and inode macOS remembers its check by.
+      // Each file named by the device and inode macOS remembers its check by.
       for (const m of posted.filter((m) => m.type === 'native')) {
         const st = statSync(join(at, m.file!));
         expect(m.id).toBe(`${st.dev}:${st.ino}`);
@@ -151,7 +172,15 @@ describe('the preview worker’s start (#3439)', () => {
       return posted
         .filter((m) => ['step', 'native', 'native-loaded', 'dlopen', 'start-failed'].includes(m.type))
         .map((m) =>
-          m.type === 'step' ? m.step : m.type === 'native' ? `begin ${m.file}` : m.type === 'native-loaded' ? `${m.ok === true ? 'loaded' : m.ok === false ? 'failed' : 'said nothing'} ${m.file}` : m.type === 'dlopen' ? `dlopen ${m.file}` : m.type
+          m.type === 'step'
+            ? m.step
+            : m.type === 'native'
+              ? `begin ${m.file}`
+              : m.type === 'native-loaded'
+                ? `${m.ok === true ? 'loaded' : m.ok === false ? 'failed' : 'said nothing'} ${m.file}`
+                : m.type === 'dlopen'
+                  ? `dlopen ${m.file}`
+                  : m.type
         );
     };
     const binding = join('node_modules', '@rolldown', 'binding-here', 'binding.node');
@@ -174,7 +203,14 @@ describe('the preview worker’s start (#3439)', () => {
       expect(await startOn('win32')).toEqual(['loading', 'start-failed']);
       // One that fails to load ends the step: Vite's own load of it says what is wrong.
       const broken = join('node_modules', '@rolldown', 'binding-broken', 'binding.node');
-      expect(await startOn('darwin', failing)).toEqual(['natives', `begin ${broken}`, `dlopen ${join(failing, broken)}`, `failed ${broken}`, 'loading', 'start-failed']);
+      expect(await startOn('darwin', failing)).toEqual([
+        'natives',
+        `begin ${broken}`,
+        `dlopen ${join(failing, broken)}`,
+        `failed ${broken}`,
+        'loading',
+        'start-failed'
+      ]);
     } finally {
       process.dlopen = dlopen;
       Object.defineProperty(process, 'platform', platform);

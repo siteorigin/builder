@@ -24,7 +24,11 @@ export function canvasFoot(el: HTMLElement | null) {
   const body = document.body.style;
   const update = () => {
     const live = el.isConnected && el.offsetHeight > 0 && !el.closest('[inert]');
-    if (live) body.setProperty('--notices-over-foot', `${Math.max(NOTICES_FLOOR, Math.ceil(innerHeight - el.getBoundingClientRect().top + NOTICES_CLEAR))}px`);
+    if (live)
+      body.setProperty(
+        '--notices-over-foot',
+        `${Math.max(NOTICES_FLOOR, Math.ceil(innerHeight - el.getBoundingClientRect().top + NOTICES_CLEAR))}px`
+      );
     else body.removeProperty('--notices-over-foot');
   };
   update();

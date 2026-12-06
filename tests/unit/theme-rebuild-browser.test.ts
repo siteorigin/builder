@@ -69,15 +69,34 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'theme-rebuild', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'theme-rebuild',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the preview did not bundle');
-  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
 }
 
 /** A business site with the centred hero installed, and a design of the author's own made from it, with its options. */
@@ -133,12 +152,16 @@ describe.skipIf(!browserInstalled)('Make it my own in the editor (#3478)', { tim
     page = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => void (m.type() === 'error' && /Maximum update depth|getSnapshot should be cached/.test(m.text()) && errors.push(m.text())));
+    page.on(
+      'console',
+      (m) => void (m.type() === 'error' && /Maximum update depth|getSnapshot should be cached/.test(m.text()) && errors.push(m.text()))
+    );
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
-      if (path.startsWith('/isolated/')) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>preview</p>' });
+      if (path.startsWith('/isolated/'))
+        return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>preview</p>' });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
         body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__ai = ${json(ai)};</script><script src="/app.js"></script>`
@@ -153,7 +176,7 @@ describe.skipIf(!browserInstalled)('Make it my own in the editor (#3478)', { tim
   const show = (id: string, extra: Record<string, unknown> = {}) => write({ componentPreview: { opening: 'w1', id, ...extra } });
   const pane = () => page.getByTestId('component-preview');
   const prepared = () => page.evaluate<Array<{ key: string; spec: Record<string, unknown> }>>('window.__prepared');
-  const stored = <T,>(key: string) => page.evaluate((k) => (globalThis as unknown as Store).store.getState()[k], key) as Promise<T>;
+  const stored = <T>(key: string) => page.evaluate((k) => (globalThis as unknown as Store).store.getState()[k], key) as Promise<T>;
 
   it('opens its dialog from the section’s preview and hands the request, in the author’s words, to the chat', async () => {
     await load();
@@ -178,7 +201,12 @@ describe.skipIf(!browserInstalled)('Make it my own in the editor (#3478)', { tim
     await expect.poll(() => stored<unknown>('modal')).toBeNull();
     const request = await stored<{ text: string; context: Record<string, unknown> }>('chatRequest');
     expect(request.text).toBe(`Make “${hero.name}” my own: A dark background`);
-    expect(request.context).toMatchObject({ task: 'rebuild', rebuild: { definitionId: hero.id, name: hero.name }, mode: 'edit', selection: null });
+    expect(request.context).toMatchObject({
+      task: 'rebuild',
+      rebuild: { definitionId: hero.id, name: hero.name },
+      mode: 'edit',
+      selection: null
+    });
     expect(await stored<boolean>('aiOpen')).toBe(true);
   });
 
@@ -225,7 +253,14 @@ describe.skipIf(!browserInstalled)('Make it my own in the editor (#3478)', { tim
 
   it('compares the design a request kept with the original from its card, while it is still made from it', async () => {
     await load();
-    const card = (rebuilt: Record<string, string>) => ({ id: 'm1', role: 'assistant', text: 'Built it.', time: new Date(0).toISOString(), runId: 'r1', result: { status: 'completed', summary: 'Built it.', changes: [], validation: [], canUndo: true, rebuilt } });
+    const card = (rebuilt: Record<string, string>) => ({
+      id: 'm1',
+      role: 'assistant',
+      text: 'Built it.',
+      time: new Date(0).toISOString(),
+      runId: 'r1',
+      result: { status: 'completed', summary: 'Built it.', changes: [], validation: [], canUndo: true, rebuilt }
+    });
     await write({ testCard: card({ from: hero.id, definitionId: madeId }), leftTab: 'pages', componentPreview: null });
     const button = page.locator('[data-compare-rebuilt]');
     await button.click();
@@ -238,7 +273,10 @@ describe.skipIf(!browserInstalled)('Make it my own in the editor (#3478)', { tim
     // Nor once the design is no longer recorded as made from it (replaced from a component file, say).
     await write({ testCard: card({ from: hero.id, definitionId: madeId }) });
     await expect.poll(() => button.count()).toBe(1);
-    const unlinked = { ...state, components: { ...state.components, [madeId]: { ...state.components[madeId], provenance: { createdBy: 'user' } } } };
+    const unlinked = {
+      ...state,
+      components: { ...state.components, [madeId]: { ...state.components[madeId], provenance: { createdBy: 'user' } } }
+    };
     await page.evaluate((st) => {
       const store = (globalThis as unknown as Store).store;
       store.setState({ snapshot: { ...(store.getState().snapshot as object), state: st, revision: 2 } });

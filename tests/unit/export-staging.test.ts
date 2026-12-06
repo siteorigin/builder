@@ -3,7 +3,19 @@
  * says. On Windows a file the build had open, such as a native module it loaded, can refuse removal for a while after
  * the build has gone, and that refusal replaced a failed build's own report with "The export could not be completed".
  */
-import { cpSync, existsSync, lstatSync, mkdirSync, promises as fsp, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  promises as fsp,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,7 +50,11 @@ vi.mock('electron', () => ({
 }));
 /** Every file under `dir`, as forward-slash paths relative to it. */
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')) : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+    : [];
 // The website build, without SvelteKit: it fails as the test says, or writes each page module as the HTML file a static
 // host serves at its address, with static/ copied as it is (as draft-export.test.ts builds).
 vi.mock('../../src/main/runtime/manager', async (original) => ({
@@ -50,7 +66,12 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     env.builds.push({ ...(options?.publicEnv ? { publicEnv: options.publicEnv } : {}), dotenv: existsSync(join(dir, '.env')) });
     const { toolsRun } = await import('../../src/main/runtime/project-tools');
     const vite = join(dir, 'node_modules/vite');
-    env.ranOn.push({ dir, root: toolsRun(dir).root, vite: existsSync(vite) ? realpathSync(join(vite, 'package.json')) : null, linked: existsSync(vite) && lstatSync(vite).isSymbolicLink() });
+    env.ranOn.push({
+      dir,
+      root: toolsRun(dir).root,
+      vite: existsSync(vite) ? realpathSync(join(vite, 'package.json')) : null,
+      linked: existsSync(vite) && lstatSync(vite).isSymbolicLink()
+    });
     if (env.tools.real) env.builtWith.push(lstatSync(join(dir, 'node_modules/vite/package.json'), { bigint: true }).ino);
     if (!env.build.ok) return { ...env.build, logs: [], exited: env.tools.exited };
     const out = join(dir, 'build');
@@ -126,7 +147,13 @@ async function openProject(tools = false, setUp?: (dir: string, state: ReturnTyp
 function stagingRefusesRemoval() {
   const rm = fsp.rm.bind(fsp);
   return vi.spyOn(fsp, 'rm').mockImplementation(async (path, opts) => {
-    if (/build-staging[\\/]export-[^\\/]+$/.test(String(path))) throw Object.assign(new Error(`EPERM: operation not permitted, unlink '${path}\\node_modules\\lightningcss-win32-x64-msvc\\lightningcss.win32-x64-msvc.node'`), { code: 'EPERM' });
+    if (/build-staging[\\/]export-[^\\/]+$/.test(String(path)))
+      throw Object.assign(
+        new Error(
+          `EPERM: operation not permitted, unlink '${path}\\node_modules\\lightningcss-win32-x64-msvc\\lightningcss.win32-x64-msvc.node'`
+        ),
+        { code: 'EPERM' }
+      );
     return rm(path, opts);
   });
 }
@@ -190,7 +217,14 @@ describe('an export’s staging folder', () => {
       env.pick = async () => temp('out');
       env.tools = { real: true, exited: true };
       expect((await c.exportStatic('folder')).ok).toBe(true);
-      expect(env.ranOn).toEqual([{ dir: expect.stringContaining('build-staging'), root: tools, vite: realpathSync(join(tools, 'node_modules/vite/package.json')), linked: true }]);
+      expect(env.ranOn).toEqual([
+        {
+          dir: expect.stringContaining('build-staging'),
+          root: tools,
+          vite: realpathSync(join(tools, 'node_modules/vite/package.json')),
+          linked: true
+        }
+      ]);
       // Nothing was copied to keep for the next export, the install is as it was, and the staging folder went.
       expect(existsSync(join(env.userData, 'build-staging', 'tools'))).toBe(false);
       expect(readdirSync(join(tools, 'node_modules'))).toEqual(['vite']);
@@ -227,8 +261,15 @@ describe('an export’s staging folder', () => {
   it('builds a static website with its declared public variables from .env, and no other value (#3041)', async () => {
     const declare = (dir: string) => {
       mkdirSync(join(dir, 'src'), { recursive: true });
-      writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['CRM_KEY', 'PUBLIC_MAP_KEY', 'PUBLIC_FEED_URL', 'PUBLIC_MADE', 'PUBLIC_EMPTY']));
-      writeFileSync(join(dir, '.env'), 'CRM_KEY=sk_live_secret\nPUBLIC_MAP_KEY=pk_123\nPUBLIC_EMPTY=\nPUBLIC_UNDECLARED=nope\nPUBLIC_MADE=${CRM_KEY}\n', { mode: 0o600 });
+      writeFileSync(
+        join(dir, 'src/env-names.json'),
+        JSON.stringify(['CRM_KEY', 'PUBLIC_MAP_KEY', 'PUBLIC_FEED_URL', 'PUBLIC_MADE', 'PUBLIC_EMPTY'])
+      );
+      writeFileSync(
+        join(dir, '.env'),
+        'CRM_KEY=sk_live_secret\nPUBLIC_MAP_KEY=pk_123\nPUBLIC_EMPTY=\nPUBLIC_UNDECLARED=nope\nPUBLIC_MADE=${CRM_KEY}\n',
+        { mode: 0o600 }
+      );
     };
     const c = await openProject(false, declare);
     env.pick = async () => temp('out');
@@ -240,7 +281,10 @@ describe('an export’s staging folder', () => {
     // The export says which went out without a value, and where to set them.
     const notes = done.ok ? (done.notes ?? []) : [];
     const note = notes.find((n) => n.message.includes('PUBLIC_FEED_URL'));
-    expect(note).toEqual({ message: expect.stringContaining('PUBLIC_FEED_URL and PUBLIC_MADE have no value in .env on this computer'), destination: { kind: 'siteSection', section: 'site-endpoints' } });
+    expect(note).toEqual({
+      message: expect.stringContaining('PUBLIC_FEED_URL and PUBLIC_MADE have no value in .env on this computer'),
+      destination: { kind: 'siteSection', section: 'site-endpoints' }
+    });
     expect(note?.message).toContain('then export again');
     expect(JSON.stringify(done)).not.toContain('sk_live_secret');
 
@@ -261,7 +305,10 @@ describe('an export’s staging folder', () => {
     };
     env.builds = [];
     const refused = await (await openProject(false, unreadable)).exportStatic('folder');
-    expect(refused).toMatchObject({ ok: false, message: expect.stringContaining('The website’s public variables could not be read from this project’s .env, so it wasn’t built.') });
+    expect(refused).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('The website’s public variables could not be read from this project’s .env, so it wasn’t built.')
+    });
     expect(env.builds).toEqual([]);
     // Held (Maintenance, #2616), the website is its holding page alone, which reads none of them: the same .env stops
     // nothing, and none is said to be missing. (The stand-in build writes no holding page, which the export looks for.)

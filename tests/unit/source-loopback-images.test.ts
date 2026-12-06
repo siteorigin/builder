@@ -51,7 +51,10 @@ const png = (res: ServerResponse) => {
 const mapping = { externalId: 'id', title: 'name', featuredImageUrl: 'avatar' };
 
 /** A local API whose one person's avatar is at `avatar(origin)`, its pictures served under /v1/avatars/. */
-async function api(avatar: (origin: string) => string, extra: (path: string, res: ServerResponse, origin: string) => boolean = () => false) {
+async function api(
+  avatar: (origin: string) => string,
+  extra: (path: string, res: ServerResponse, origin: string) => boolean = () => false
+) {
   return server((path, res, origin) => {
     if (extra(path, res, origin)) return;
     if (path.startsWith('/v1/people')) return json(res, [{ id: 'maya', name: 'Maya Chen', avatar: avatar(origin) }]);
@@ -62,18 +65,28 @@ async function api(avatar: (origin: string) => string, extra: (path: string, res
 
 /** Run a sample or sync of a REST source at `url` the way the worker does, with the real picture fetcher and host check. */
 function run(url: string, mode: SyncRequest['mode'] = 'sync', spool?: string): Promise<SyncReply> {
-  return runSync({ id: 1, adapter: 'rest', config: { url }, mapping, secrets: {}, known: {}, mode, ...(spool ? { spool } : {}) }, { adapters: ADAPTERS, fetchImage: createFetchImage(), checkHost: createHostCheck() });
+  return runSync(
+    { id: 1, adapter: 'rest', config: { url }, mapping, secrets: {}, known: {}, mode, ...(spool ? { spool } : {}) },
+    { adapters: ADAPTERS, fetchImage: createFetchImage(), checkHost: createHostCheck() }
+  );
 }
 
 describe('a source on this computer', () => {
   it('samples and syncs the pictures its own server serves, at its own origin', async () => {
     const local = await api((origin) => `${origin}/v1/avatars/maya-chen.png`);
     const sample = await run(`${local.origin}/v1/people`, 'sample');
-    expect(sample).toMatchObject({ ok: true, images: [], records: [{ externalId: 'maya', featuredImage: { $image: { url: `${local.origin}/v1/avatars/maya-chen.png` } } }] });
+    expect(sample).toMatchObject({
+      ok: true,
+      images: [],
+      records: [{ externalId: 'maya', featuredImage: { $image: { url: `${local.origin}/v1/avatars/maya-chen.png` } } }]
+    });
     // A sample fetches no picture.
     expect(local.asked).toEqual(['/v1/people']);
     const synced = await run(`${local.origin}/v1/people`);
-    expect(synced).toMatchObject({ ok: true, images: [{ key: `url:${local.origin}/v1/avatars/maya-chen.png`, mime: 'image/png', ext: '.png', size: PNG.byteLength }] });
+    expect(synced).toMatchObject({
+      ok: true,
+      images: [{ key: `url:${local.origin}/v1/avatars/maya-chen.png`, mime: 'image/png', ext: '.png', size: PNG.byteLength }]
+    });
     expect((synced as { images: Array<{ bytes?: Uint8Array }> }).images[0].bytes).toEqual(PNG);
     expect(local.asked).toContain('/v1/avatars/maya-chen.png');
     // Written to the spool as it arrives, as Sync now in Content has it.
@@ -89,7 +102,8 @@ describe('a source on this computer', () => {
   it('follows a redirect that stays on its own origin', async () => {
     const local = await api(
       (origin) => `${origin}/v1/old/maya.png`,
-      (path, res, origin) => (path === '/v1/old/maya.png' ? (res.writeHead(302, { location: `${origin}/v1/avatars/maya.png` }).end(), true) : false)
+      (path, res, origin) =>
+        path === '/v1/old/maya.png' ? (res.writeHead(302, { location: `${origin}/v1/avatars/maya.png` }).end(), true) : false
     );
     expect(await run(`${local.origin}/v1/people`)).toMatchObject({ ok: true, images: [{ size: PNG.byteLength }] });
     expect(local.asked).toEqual(['/v1/people', '/v1/old/maya.png', '/v1/avatars/maya.png']);
@@ -106,7 +120,8 @@ describe('a source on this computer', () => {
       () => `http://192.168.1.1:${otherPort}/maya.png`
     ]) {
       const local = await api(avatar);
-      for (const mode of ['sample', 'sync'] as const) expect(await run(`${local.origin}/v1/people`, mode)).toMatchObject({ ok: false, code: 'image' });
+      for (const mode of ['sample', 'sync'] as const)
+        expect(await run(`${local.origin}/v1/people`, mode)).toMatchObject({ ok: false, code: 'image' });
       expect(local.asked.filter((p) => p.startsWith('/v1/avatars/'))).toEqual([]);
     }
     expect(other.asked).toEqual([]);
@@ -126,7 +141,10 @@ describe('a source on this computer', () => {
 describe('a source on the web', () => {
   it('never reads a picture on this computer, even one at the address the source names', async () => {
     const local = await server((_path, res) => png(res));
-    const remote = { origin: () => 'https://api.example', items: async () => [{ id: 'maya', name: 'Maya Chen', avatar: `${local.origin}/maya.png` }] };
+    const remote = {
+      origin: () => 'https://api.example',
+      items: async () => [{ id: 'maya', name: 'Maya Chen', avatar: `${local.origin}/maya.png` }]
+    };
     for (const mode of ['sample', 'sync'] as const) {
       const reply = await runSync(
         { id: 1, adapter: 'remote', config: {}, mapping, secrets: {}, known: {}, mode },
@@ -144,7 +162,19 @@ describe('a source’s own origin on this computer', () => {
     expect(loopbackOrigin('https://127.0.0.1')).toBe('https://127.0.0.1');
     expect(loopbackOrigin('http://[0:0:0:0:0:0:0:1]:8080')).toBe('http://[::1]:8080');
     expect(loopbackOrigin('HTTP://LocalHost:80')).toBe('http://localhost');
-    for (const other of ['http://user:pw@localhost:1337', 'http://localhost.:1337', 'http://api.localhost', 'http://127.0.0.2', 'http://10.0.0.5', 'http://192.168.1.1', 'http://[::ffff:127.0.0.1]', 'https://api.example', 'ftp://localhost', 'null', ''])
+    for (const other of [
+      'http://user:pw@localhost:1337',
+      'http://localhost.:1337',
+      'http://api.localhost',
+      'http://127.0.0.2',
+      'http://10.0.0.5',
+      'http://192.168.1.1',
+      'http://[::ffff:127.0.0.1]',
+      'https://api.example',
+      'ftp://localhost',
+      'null',
+      ''
+    ])
       expect(loopbackOrigin(other)).toBeNull();
   });
 
@@ -152,7 +182,16 @@ describe('a source’s own origin on this computer', () => {
     const own = 'http://localhost:1337';
     expect(imageAddressProblem('http://localhost:1337/uploads/a.png', own)).toBeNull();
     expect(imageAddressProblem('http://LOCALHOST:1337/uploads/a.png', own)).toBeNull();
-    for (const url of ['http://localhost:1338/a.png', 'http://localhost:13370/a.png', 'https://localhost:1337/a.png', 'http://127.0.0.1:1337/a.png', 'http://localhost.:1337/a.png', 'http://api.localhost:1337/a.png', 'http://user@localhost:1337/a.png', 'http://:pw@localhost:1337/a.png'])
+    for (const url of [
+      'http://localhost:1338/a.png',
+      'http://localhost:13370/a.png',
+      'https://localhost:1337/a.png',
+      'http://127.0.0.1:1337/a.png',
+      'http://localhost.:1337/a.png',
+      'http://api.localhost:1337/a.png',
+      'http://user@localhost:1337/a.png',
+      'http://:pw@localhost:1337/a.png'
+    ])
       expect(imageAddressProblem(url, own)).not.toBeNull();
     // An origin that is no source's on this computer allows nothing.
     expect(imageAddressProblem('http://10.0.0.5/a.png', 'http://10.0.0.5')).toMatch('this computer');
@@ -175,40 +214,100 @@ describe('a source’s own origin on this computer', () => {
     const platform = (async (input: string | URL | Request) => {
       const url = String(input);
       asked.push(url);
-      return answers[url] ? new Response(null, { status: 302, headers: { location: answers[url] } }) : new Response(PNG, { headers: { 'content-type': 'image/png' } });
+      return answers[url]
+        ? new Response(null, { status: 302, headers: { location: answers[url] } })
+        : new Response(PNG, { headers: { 'content-type': 'image/png' } });
     }) as typeof fetch;
-    const lookup = (by: Record<string, string[]>) => async (host: string) => (by[host] ?? (host === 'lan.example' ? ['10.0.0.5'] : ['93.184.216.34'])).map((address) => ({ address }));
+    const lookup = (by: Record<string, string[]>) => async (host: string) =>
+      (by[host] ?? (host === 'lan.example' ? ['10.0.0.5'] : ['93.184.216.34'])).map((address) => ({ address }));
     const signal = new AbortController().signal;
     const check = (url: string) => imageAddressProblem(url, own);
     const loopback = createFetchImage(lookup({ localhost: ['::1', '127.0.0.1'] }), platform);
-    expect(await loopback('http://localhost:1337/old.png', 1000, signal, check, undefined, own)).toMatchObject({ size: PNG.byteLength, mime: 'image/png' });
+    expect(await loopback('http://localhost:1337/old.png', 1000, signal, check, undefined, own)).toMatchObject({
+      size: PNG.byteLength,
+      mime: 'image/png'
+    });
     expect(asked).toEqual(['http://localhost:1337/old.png', 'http://localhost:1337/new.png']);
     // Without the allowance, the same address is this computer's.
     await expect(loopback('http://localhost:1337/new.png', 1000, signal, check)).rejects.toMatchObject({ code: 'image', detail: LOCAL });
     // A name there that leads anywhere but this computer, even only in part, is refused before it is asked.
     asked.length = 0;
-    for (const answer of [['127.0.0.1', '10.0.0.5'], ['10.0.0.5', '127.0.0.1'], ['192.168.1.2'], ['93.184.216.34'], ['::1', 'fd00::1'], ['2001:db8::1']])
-      await expect(createFetchImage(lookup({ localhost: answer }), platform)('http://localhost:1337/new.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({ code: 'image', detail: LOCAL });
+    for (const answer of [
+      ['127.0.0.1', '10.0.0.5'],
+      ['10.0.0.5', '127.0.0.1'],
+      ['192.168.1.2'],
+      ['93.184.216.34'],
+      ['::1', 'fd00::1'],
+      ['2001:db8::1']
+    ])
+      await expect(
+        createFetchImage(lookup({ localhost: answer }), platform)('http://localhost:1337/new.png', 1000, signal, check, undefined, own)
+      ).rejects.toMatchObject({ code: 'image', detail: LOCAL });
     expect(asked).toEqual([]);
     // Any loopback address it leads to is this computer's.
-    expect(await createFetchImage(lookup({ localhost: ['127.0.0.2'] }), platform)('http://localhost:1337/new.png', 1000, signal, check, undefined, own)).toMatchObject({ size: PNG.byteLength });
+    expect(
+      await createFetchImage(lookup({ localhost: ['127.0.0.2'] }), platform)(
+        'http://localhost:1337/new.png',
+        1000,
+        signal,
+        check,
+        undefined,
+        own
+      )
+    ).toMatchObject({ size: PNG.byteLength });
     asked.length = 0;
     // A redirect off the origin, to this computer, is refused; and one from the web back to it is too.
     await expect(loopback('http://localhost:1337/away.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({ code: 'image' });
-    await expect(loopback('https://cdn.example/a.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({ code: 'image', detail: LOCAL });
+    await expect(loopback('https://cdn.example/a.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({
+      code: 'image',
+      detail: LOCAL
+    });
     expect(asked).toEqual(['http://localhost:1337/away.png', 'https://cdn.example/a.png']);
     // One off it to the web is followed, and one there that leads back is refused before it is asked.
     asked.length = 0;
     expect(await loopback('http://localhost:1337/out.png', 1000, signal, check, undefined, own)).toMatchObject({ size: PNG.byteLength });
-    await expect(loopback('http://localhost:1337/round.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({ code: 'image', detail: LOCAL });
+    await expect(loopback('http://localhost:1337/round.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({
+      code: 'image',
+      detail: LOCAL
+    });
     // Even when the name there would lead to the web by then.
-    await expect(createFetchImage(lookup({ localhost: ['93.184.216.34'] }), platform)('https://cdn.example/a.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({ code: 'image', detail: LOCAL });
-    await expect(loopback('http://localhost:1337/lan.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({ code: 'image', detail: LOCAL });
-    expect(asked).toEqual(['http://localhost:1337/out.png', 'https://cdn.example/b.png', 'http://localhost:1337/round.png', 'https://cdn.example/a.png', 'https://cdn.example/a.png', 'http://localhost:1337/lan.png']);
+    await expect(
+      createFetchImage(lookup({ localhost: ['93.184.216.34'] }), platform)('https://cdn.example/a.png', 1000, signal, check, undefined, own)
+    ).rejects.toMatchObject({ code: 'image', detail: LOCAL });
+    await expect(loopback('http://localhost:1337/lan.png', 1000, signal, check, undefined, own)).rejects.toMatchObject({
+      code: 'image',
+      detail: LOCAL
+    });
+    expect(asked).toEqual([
+      'http://localhost:1337/out.png',
+      'https://cdn.example/b.png',
+      'http://localhost:1337/round.png',
+      'https://cdn.example/a.png',
+      'https://cdn.example/a.png',
+      'http://localhost:1337/lan.png'
+    ]);
     // An allowance that is no source's origin on this computer allows nothing, even where its name leads to loopback.
     asked.length = 0;
-    await expect(createFetchImage(lookup({ '10.0.0.5': ['10.0.0.5'] }), platform)('http://10.0.0.5/a.png', 1000, signal, () => null, undefined, 'http://10.0.0.5')).rejects.toMatchObject({ code: 'image' });
-    await expect(createFetchImage(lookup({ 'api.localhost': ['127.0.0.1'] }), platform)('http://api.localhost:1337/a.png', 1000, signal, () => null, undefined, 'http://api.localhost:1337')).rejects.toMatchObject({ code: 'image', detail: LOCAL });
+    await expect(
+      createFetchImage(lookup({ '10.0.0.5': ['10.0.0.5'] }), platform)(
+        'http://10.0.0.5/a.png',
+        1000,
+        signal,
+        () => null,
+        undefined,
+        'http://10.0.0.5'
+      )
+    ).rejects.toMatchObject({ code: 'image' });
+    await expect(
+      createFetchImage(lookup({ 'api.localhost': ['127.0.0.1'] }), platform)(
+        'http://api.localhost:1337/a.png',
+        1000,
+        signal,
+        () => null,
+        undefined,
+        'http://api.localhost:1337'
+      )
+    ).rejects.toMatchObject({ code: 'image', detail: LOCAL });
     expect(asked).toEqual([]);
   });
 
@@ -218,10 +317,14 @@ describe('a source’s own origin on this computer', () => {
     const platform = (async () => new Response(PNG, { headers: { 'content-type': 'image/png' } })) as unknown as typeof fetch;
     const lookup = async (host: string) => (looked.push(host), [{ address: host }]);
     const signal = new AbortController().signal;
-    expect(await createFetchImage(lookup, platform)('http://[::1]:8080/a.png', 1000, signal, (u) => imageAddressProblem(u, own), undefined, own)).toMatchObject({ size: PNG.byteLength });
+    expect(
+      await createFetchImage(lookup, platform)('http://[::1]:8080/a.png', 1000, signal, (u) => imageAddressProblem(u, own), undefined, own)
+    ).toMatchObject({ size: PNG.byteLength });
     expect(await createHostCheck(lookup)('http://[0:0:0:0:0:0:0:1]:8080/a.png', own)).toBeNull();
     expect(looked).toEqual(['::1', '::1']);
-    await expect(createFetchImage(lookup, platform)('http://[::1]:8081/a.png', 1000, signal, (u) => imageAddressProblem(u, own), undefined, own)).rejects.toMatchObject({ code: 'image' });
+    await expect(
+      createFetchImage(lookup, platform)('http://[::1]:8081/a.png', 1000, signal, (u) => imageAddressProblem(u, own), undefined, own)
+    ).rejects.toMatchObject({ code: 'image' });
   });
 
   it('is checked by a sample the same way', async () => {

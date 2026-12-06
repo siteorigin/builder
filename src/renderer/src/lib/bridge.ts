@@ -99,7 +99,13 @@ export function viewAfter(m: BridgeMessage, view: FrameView | null): FrameView |
  * navigation or revision that view has moved past, and a `navigated` or `revisionApplied` from another document or an
  * earlier navigation of this one. A caller that passes no view does its own matching.
  */
-export function acceptMessage(e: BridgeEvent, frame: BridgeFrame | null, origin: string | null, sessionId: string, view?: FrameView | null): BridgeMessage | null {
+export function acceptMessage(
+  e: BridgeEvent,
+  frame: BridgeFrame | null,
+  origin: string | null,
+  sessionId: string,
+  view?: FrameView | null
+): BridgeMessage | null {
   if (!frame || e.source !== frame.contentWindow) return null;
   if (!origin || e.origin !== origin) return null;
   const m = e.data as BridgeMessage;
@@ -141,8 +147,18 @@ export function frameShowsOrigin(frame: BridgeFrame | null, origin: string | nul
  * the frame can tell a command meant for a page it has since left. Nothing is sent before the frame shows the preview's
  * page: there is no bridge there to take it, and a new page says it is ready, which starts its state over.
  */
-export function postToFrame(frame: BridgeFrame | null, origin: string | null, sessionId: string, type: string, payload: unknown = {}, view?: FrameView | null) {
+export function postToFrame(
+  frame: BridgeFrame | null,
+  origin: string | null,
+  sessionId: string,
+  type: string,
+  payload: unknown = {},
+  view?: FrameView | null
+) {
   const target = frame?.contentWindow;
   if (!target || !origin || !frameShowsOrigin(frame, origin)) return;
-  target.postMessage({ protocolVersion: PROTOCOL, sessionId, navigationId: view?.navigationId ?? '', revision: view?.revision ?? 0, type, payload }, origin);
+  target.postMessage(
+    { protocolVersion: PROTOCOL, sessionId, navigationId: view?.navigationId ?? '', revision: view?.revision ?? 0, type, payload },
+    origin
+  );
 }

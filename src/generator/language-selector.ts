@@ -52,7 +52,13 @@ export function ownLanguageName(code: string): string {
 export function languageChoice(version: { language: string; route: string }, id: string): LanguageChoice {
   const name = ownLanguageName(version.language);
   // A language named by its code reads left to right, as the code is written.
-  return { language: version.language, name, dir: name === version.language ? 'ltr' : languageDirection(version.language), id, route: version.route };
+  return {
+    language: version.language,
+    name,
+    dir: name === version.language ? 'ltr' : languageDirection(version.language),
+    id,
+    route: version.route
+  };
 }
 
 /**

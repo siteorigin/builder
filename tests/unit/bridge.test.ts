@@ -4,7 +4,15 @@
  * frame last said it shows. An inline edit's commit keeps its own checks, whatever page or revision it comes from.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { acceptMessage, inPage, postToFrame, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../src/renderer/src/lib/bridge';
+import {
+  acceptMessage,
+  inPage,
+  postToFrame,
+  staleFor,
+  viewAfter,
+  type BridgeMessage,
+  type FrameView
+} from '../../src/renderer/src/lib/bridge';
 
 const ORIGIN = 'http://127.0.0.1:5173';
 const SESSION = 'so-1-2-3';
@@ -13,14 +21,23 @@ const frame = { contentWindow: frameWindow };
 const view: FrameView = { navigationId: 'dabc.1', revision: 7 };
 
 function message(over: Partial<BridgeMessage> = {}): BridgeMessage {
-  return { protocolVersion: 1, sessionId: SESSION, navigationId: 'dabc.1', revision: 7, type: 'rects', payload: { selected: [], hovered: [] }, ...over };
+  return {
+    protocolVersion: 1,
+    sessionId: SESSION,
+    navigationId: 'dabc.1',
+    revision: 7,
+    type: 'rects',
+    payload: { selected: [], hovered: [] },
+    ...over
+  };
 }
 function event(data: unknown, from: { source?: unknown; origin?: string } = {}) {
   return { data, source: 'source' in from ? from.source : frameWindow, origin: from.origin ?? ORIGIN };
 }
 const VIEW_TYPES = ['select', 'dblclick', 'contextmenu', 'hover', 'key', 'rects', 'inspectResult'];
 const EDIT_TYPES = ['textCommit', 'textCancel', 'linkDropped', 'checkLink'];
-const accept = (data: unknown, from: { source?: unknown; origin?: string } = {}, v: FrameView | null | undefined = view) => acceptMessage(event(data, from), frame, ORIGIN, SESSION, v);
+const accept = (data: unknown, from: { source?: unknown; origin?: string } = {}, v: FrameView | null | undefined = view) =>
+  acceptMessage(event(data, from), frame, ORIGIN, SESSION, v);
 
 describe('acceptMessage', () => {
   it('accepts a report from the page the frame shows', () => {
@@ -97,7 +114,9 @@ describe('acceptMessage', () => {
     expect(accept(message({ type: 'navigated', navigationId: 'dxyz.2', payload: { path: '/about/' } }))).toBeNull();
     expect(accept(message({ type: 'revisionApplied', revision: 9, payload: { revision: 9 } }))).not.toBeNull();
     expect(accept(message({ type: 'revisionApplied', navigationId: 'dxyz.1', revision: 9, payload: { revision: 9 } }))).toBeNull();
-    expect(accept(message({ type: 'revisionApplied', navigationId: 'dxyz.1', revision: 9, payload: { revision: 9 } }), {}, null)).toBeNull();
+    expect(
+      accept(message({ type: 'revisionApplied', navigationId: 'dxyz.1', revision: 9, payload: { revision: 9 } }), {}, null)
+    ).toBeNull();
   });
 
   it('leaves navigation and revision to a caller that holds no view', () => {
@@ -113,7 +132,10 @@ describe('the view the frame reports', () => {
     expect(v).toEqual({ navigationId: 'dabc.0', revision: 4 });
     v = viewAfter(message({ type: 'navigated', navigationId: 'dabc.1', revision: 6 }), v);
     expect(v).toEqual({ navigationId: 'dabc.1', revision: 6 });
-    expect(viewAfter(message({ type: 'navigated', navigationId: 'dabc.2', revision: 3 }), v)).toEqual({ navigationId: 'dabc.2', revision: 6 });
+    expect(viewAfter(message({ type: 'navigated', navigationId: 'dabc.2', revision: 3 }), v)).toEqual({
+      navigationId: 'dabc.2',
+      revision: 6
+    });
     // An older acknowledgement never moves it back; another document's, or an earlier navigation's, never moves it.
     expect(viewAfter(message({ type: 'revisionApplied', navigationId: 'dabc.1', revision: 2 }), v)).toEqual(v);
     expect(viewAfter(message({ type: 'revisionApplied', navigationId: 'dabc.0', revision: 9 }), v)).toEqual(v);
@@ -138,14 +160,24 @@ describe('postToFrame', () => {
     frameWindow.postMessage.mockClear();
     postToFrame(frame, ORIGIN, SESSION, 'scrollTo', { desc: { ctx: 'page:p', node: 'n', items: '' } }, view);
     expect(frameWindow.postMessage).toHaveBeenCalledWith(
-      { protocolVersion: 1, sessionId: SESSION, navigationId: 'dabc.1', revision: 7, type: 'scrollTo', payload: { desc: { ctx: 'page:p', node: 'n', items: '' } } },
+      {
+        protocolVersion: 1,
+        sessionId: SESSION,
+        navigationId: 'dabc.1',
+        revision: 7,
+        type: 'scrollTo',
+        payload: { desc: { ctx: 'page:p', node: 'n', items: '' } }
+      },
       ORIGIN
     );
     postToFrame(frame, ORIGIN, SESSION, 'mode', { mode: 'edit' });
-    expect(frameWindow.postMessage).toHaveBeenLastCalledWith({ protocolVersion: 1, sessionId: SESSION, navigationId: '', revision: 0, type: 'mode', payload: { mode: 'edit' } }, ORIGIN);
+    expect(frameWindow.postMessage).toHaveBeenLastCalledWith(
+      { protocolVersion: 1, sessionId: SESSION, navigationId: '', revision: 0, type: 'mode', payload: { mode: 'edit' } },
+      ORIGIN
+    );
   });
 
-  it('sends nothing to a frame still showing its first blank document, which is the editor\'s own origin (#3767)', () => {
+  it("sends nothing to a frame still showing its first blank document, which is the editor's own origin (#3767)", () => {
     // A new frame holds about:blank, inheriting the editor's origin, until the preview's page arrives: a post for the
     // preview's origin is dropped there, with a console warning on every project opened.
     // The packaged editor's origin, the dev server's, and an opaque one.

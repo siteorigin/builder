@@ -29,4 +29,5 @@ export const inlineEdit = { active: false };
 export const frameTextFocus = { active: false };
 
 /** What an inline edit's element is named by, as its commit must name it again: a code placement's marked text by its marker too. */
-export const editDescKey = (d: BridgeDesc) => JSON.stringify(d.bind === undefined ? [d.ctx, d.node, d.items] : [d.ctx, d.node, d.items, d.bind]);
+export const editDescKey = (d: BridgeDesc) =>
+  JSON.stringify(d.bind === undefined ? [d.ctx, d.node, d.items] : [d.ctx, d.node, d.items, d.bind]);

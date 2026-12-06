@@ -11,7 +11,16 @@ import { RUNTIME_DIR, generateProject, generateRedirect, pageFile, redirectFile 
 import { isDraftPage } from '@engine/published-state';
 import { publishedState } from '@engine/published-state';
 import { defFile, defKey } from '@shared/component-paths';
-import { draftLinksStop, draftSourceNotes, editedGeneratedFile, isGeneratedReadme, leaveOutDrafts, projectReadme, publishedChanged, pruneWebsiteAssets } from '../../src/main/export';
+import {
+  draftLinksStop,
+  draftSourceNotes,
+  editedGeneratedFile,
+  isGeneratedReadme,
+  leaveOutDrafts,
+  projectReadme,
+  publishedChanged,
+  pruneWebsiteAssets
+} from '../../src/main/export';
 import { sha } from '../../src/main/project/fsutil';
 import { withPublished } from '@shared/published';
 import { P } from '@catalogue/dsl';
@@ -27,7 +36,10 @@ const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find(
 /** The starter site with a new page, linked from nothing, kept as a draft. */
 function withDraft(title = 'Winter stock preview', route?: string): { s: ProjectState; draft: string } {
   let s = fresh();
-  s = applyOperations(s, [{ type: 'page.create', pageId: 'pg_winter01', title, ...(route ? { route } : {}) }, { type: 'page.update', pageId: 'pg_winter01', draft: true }]).state;
+  s = applyOperations(s, [
+    { type: 'page.create', pageId: 'pg_winter01', title, ...(route ? { route } : {}) },
+    { type: 'page.update', pageId: 'pg_winter01', draft: true }
+  ]).state;
   return { s, draft: 'pg_winter01' };
 }
 
@@ -54,7 +66,9 @@ describe('draft pages in the project', () => {
 
   it('never makes the Home page a draft', () => {
     const s = fresh();
-    expect(() => applyOperations(s, [{ type: 'page.update', pageId: s.site.homePageId, draft: true }])).toThrow(/Home page cannot be a draft/);
+    expect(() => applyOperations(s, [{ type: 'page.update', pageId: s.site.homePageId, draft: true }])).toThrow(
+      /Home page cannot be a draft/
+    );
     const { s: t, draft } = withDraft();
     expect(() => applyOperations(t, [{ type: 'page.setHome', pageId: draft }])).toThrow(/is a draft/);
     // A Home flag written by hand is ignored: the Home page is always published.
@@ -68,7 +82,9 @@ describe('draft pages in the project', () => {
     const odd = fresh();
     (odd.pages[byTitle(odd, 'About').id] as { draft?: unknown }).draft = 'true';
     expect(isDraftPage(odd, byTitle(odd, 'About'))).toBe(false);
-    expect(applyOperations(odd, [{ type: 'page.setHome', pageId: byTitle(odd, 'About').id }]).state.site.homePageId).toBe(byTitle(odd, 'About').id);
+    expect(applyOperations(odd, [{ type: 'page.setHome', pageId: byTitle(odd, 'About').id }]).state.site.homePageId).toBe(
+      byTitle(odd, 'About').id
+    );
     // Nor does it come back when another page becomes Home: the old Home stays published at its new address.
     const moved = applyOperations(hand, [{ type: 'page.setHome', pageId: byTitle(hand, 'About').id }]).state;
     expect(moved.pages[home].route).not.toBe('/');
@@ -79,7 +95,12 @@ describe('draft pages in the project', () => {
   it('hands Home to the first published page when Home is removed, never to a draft', () => {
     let { s, draft } = withDraft();
     // The draft comes first after Home: it is skipped.
-    s = applyOperations(s, [{ type: 'page.reorder', pageIds: [s.site.homePageId, draft, ...s.site.pageOrder.filter((id) => id !== s.site.homePageId && id !== draft)] }]).state;
+    s = applyOperations(s, [
+      {
+        type: 'page.reorder',
+        pageIds: [s.site.homePageId, draft, ...s.site.pageOrder.filter((id) => id !== s.site.homePageId && id !== draft)]
+      }
+    ]).state;
     const home = s.site.homePageId;
     const replaced = applyOperations(s, [{ type: 'page.remove', pageId: home, replacementPageId: byTitle(s, 'Contact').id }]).state;
     expect(replaced.site.homePageId).toBe(byTitle(s, 'Contact').id);
@@ -168,7 +189,12 @@ describe('what the website publishes', () => {
     expect(plan.published.map((p) => p.title)).toEqual(['Home', 'Contact']);
     expect(plan.drafts.map((p) => p.title)).toEqual(['About']);
     // Home's buttons, and the shared header and footer menus, all go to About.
-    expect(plan.draftLinks.map((l) => l.owner.kind === 'shell' ? l.owner.id : s.pages[l.owner.id].title)).toEqual(['Home', 'Home', 'header', 'footer']);
+    expect(plan.draftLinks.map((l) => (l.owner.kind === 'shell' ? l.owner.id : s.pages[l.owner.id].title))).toEqual([
+      'Home',
+      'Home',
+      'header',
+      'footer'
+    ]);
     expect(plan.draftLinks.every((l) => l.pageId === about)).toBe(true);
     const header = plan.draftLinks.find((l) => l.owner.id === 'header')!;
     expect(describeDraftLink(s, header)).toMatch(/^Header · .+: “About” goes to About \(\/about\/\)$/);
@@ -180,7 +206,9 @@ describe('what the website publishes', () => {
     const { s: release, draft } = withDraft();
     const s = withManagedLists(release);
     const home = s.pages[s.site.homePageId];
-    const gallery = Object.values(home.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.gallery') as InstanceNode;
+    const gallery = Object.values(home.nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.gallery'
+    ) as InstanceNode;
     const images = gallery.props.images as Array<Record<string, unknown>>;
     const fromGallery = () => publicationPlan(s).draftLinks.filter((l) => l.nodeId === gallery.id);
     expect(fromGallery()).toEqual([]);
@@ -194,20 +222,28 @@ describe('what the website publishes', () => {
     images[1] = { ...images[1], action: 'link' };
     expect(fromGallery().map((l) => [l.pageId, l.anchor])).toEqual([[draft, undefined]]);
     images[2] = { ...images[2], action: 'link' };
-    expect(fromGallery().map((l) => [l.pageId, l.anchor])).toEqual([[draft, undefined], [draft, 'top']]);
+    expect(fromGallery().map((l) => [l.pageId, l.anchor])).toEqual([
+      [draft, undefined],
+      [draft, 'top']
+    ]);
   });
 
   it('checks the shipped theme’s gallery photo’s link to a draft while the photo follows it (#75)', () => {
     const { s, draft } = withDraft();
     const home = s.pages[s.site.homePageId];
-    const gallery = Object.values(home.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.gallery') as InstanceNode;
+    const gallery = Object.values(home.nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.gallery'
+    ) as InstanceNode;
     const images = gallery.props.images as Array<Record<string, unknown>>;
     const fromGallery = () => publicationPlan(s).draftLinks.filter((l) => l.nodeId === gallery.id);
     expect(fromGallery()).toEqual([]);
     images[0] = { ...images[0], action: 'link', link: { type: 'page', target: draft } };
     expect(fromGallery().map((l) => [l.pageId, l.anchor])).toEqual([[draft, undefined]]);
     images[1] = { ...images[1], action: 'link', link: { type: 'page', target: draft, anchor: 'top' } };
-    expect(fromGallery().map((l) => [l.pageId, l.anchor])).toEqual([[draft, undefined], [draft, 'top']]);
+    expect(fromGallery().map((l) => [l.pageId, l.anchor])).toEqual([
+      [draft, undefined],
+      [draft, 'top']
+    ]);
   });
 
   // Release gap: publicationPlan (src/generator/checks.ts, codeLinks) reports every link of the release's Gallery as a
@@ -215,7 +251,9 @@ describe('what the website publishes', () => {
   it.fails('checks the shipped theme’s gallery photo’s link only while the photo follows it (#75)', () => {
     const { s, draft } = withDraft();
     const home = s.pages[s.site.homePageId];
-    const gallery = Object.values(home.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.gallery') as InstanceNode;
+    const gallery = Object.values(home.nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'media.gallery'
+    ) as InstanceNode;
     const images = gallery.props.images as Array<Record<string, unknown>>;
     images[0] = { ...images[0], action: 'image', link: { type: 'page', target: draft } };
     expect(publicationPlan(s).draftLinks.filter((l) => l.nodeId === gallery.id)).toEqual([]);
@@ -246,11 +284,28 @@ describe('what the website publishes', () => {
     s.site.baseUrl = 'https://books.example/shop';
     const typed = (target: string) => {
       const t = structuredClone(s);
-      t.pages[t.site.homePageId].nodes['n_typed001'] = { id: 'n_typed001', kind: 'link', label: 'Winter', appearance: 'primary', link: { type: 'url', target } };
+      t.pages[t.site.homePageId].nodes['n_typed001'] = {
+        id: 'n_typed001',
+        kind: 'link',
+        label: 'Winter',
+        appearance: 'primary',
+        link: { type: 'url', target }
+      };
       t.pages[t.site.homePageId].rootIds.push('n_typed001');
       return publicationPlan(t).draftLinks.filter((l) => l.nodeId === 'n_typed001');
     };
-    expect(typed('https://books.example/shop/winter/#arrivals')).toEqual([{ owner: { kind: 'page', id: s.site.homePageId }, nodeId: 'n_typed001', label: 'Winter', key: ':n_typed001:', inText: false, pageId: draft, anchor: 'arrivals', at: { prop: 'link' } }]);
+    expect(typed('https://books.example/shop/winter/#arrivals')).toEqual([
+      {
+        owner: { kind: 'page', id: s.site.homePageId },
+        nodeId: 'n_typed001',
+        label: 'Winter',
+        key: ':n_typed001:',
+        inText: false,
+        pageId: draft,
+        anchor: 'arrivals',
+        at: { prop: 'link' }
+      }
+    ]);
     expect(typed('https://books.example/shop/Winter')).toHaveLength(1);
     expect(typed('https://books.example/shop/%77inter/')).toMatchObject([{ pageId: draft }]);
     expect(typed('https://books.example/shop/winter/index.html#details')).toMatchObject([{ pageId: draft, anchor: 'details' }]);
@@ -293,7 +348,9 @@ describe('what the website publishes', () => {
     const about = byTitle(s, 'About').id;
     s.pages[about].draft = true;
     const stop = draftLinksStop(s)!;
-    expect(stop.message).toBe('4 links on published pages go to About, a draft the website leaves out. Change the links or publish the page, then export again.');
+    expect(stop.message).toBe(
+      '4 links on published pages go to About, a draft the website leaves out. Change the links or publish the page, then export again.'
+    );
     expect(stop.warnings).toEqual([
       expect.stringMatching(/^Home · .+: “About the studio” goes to About \(\/about\/\)$/),
       expect.stringMatching(/^Home · .+: “Meet the team” goes to About \(\/about\/\)$/),
@@ -302,16 +359,25 @@ describe('what the website publishes', () => {
     ]);
     const contact = byTitle(s, 'Contact').id;
     s.pages[contact].draft = true;
-    expect(draftLinksStop(s)!.message).toMatch(/^\d+ links on published pages go to drafts the website leaves out\. Change the links or publish those pages, then export again\.$/);
+    expect(draftLinksStop(s)!.message).toMatch(
+      /^\d+ links on published pages go to drafts the website leaves out\. Change the links or publish those pages, then export again\.$/
+    );
     // One link to one draft.
     const one = withDraft().s;
     one.site.shell.header.rootIds = [];
     one.site.shell.footer.rootIds = [];
     const home = one.pages[one.site.homePageId];
-    home.nodes['n_one00001'] = { id: 'n_one00001', kind: 'link', label: 'Winter', appearance: 'primary', link: { type: 'page', target: 'pg_winter01' } };
+    home.nodes['n_one00001'] = {
+      id: 'n_one00001',
+      kind: 'link',
+      label: 'Winter',
+      appearance: 'primary',
+      link: { type: 'page', target: 'pg_winter01' }
+    };
     home.rootIds.push('n_one00001');
     expect(draftLinksStop(one)).toEqual({
-      message: 'A published page links to Winter stock preview, which is a draft and is left out of the website. Change the link or publish the page, then export again.',
+      message:
+        'A published page links to Winter stock preview, which is a draft and is left out of the website. Change the link or publish the page, then export again.',
       warnings: ['Home: “Winter” goes to Winter stock preview (/winter-stock-preview/)']
     });
   });
@@ -356,7 +422,10 @@ describe('a staged copy without its drafts', () => {
     const dir = project(s);
     // A write still recorded as in flight for the draft's page is no longer one the copy has.
     const written = JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8'));
-    writeFileSync(join(dir, 'siteorigin/generated-manifest.json'), JSON.stringify({ ...written, pending: { 'src/routes/shop/+page.svelte': 'abc' } }));
+    writeFileSync(
+      join(dir, 'siteorigin/generated-manifest.json'),
+      JSON.stringify({ ...written, pending: { 'src/routes/shop/+page.svelte': 'abc' } })
+    );
     // The draft's old address shows no header or footer while it sends visitors on.
     expect(readFileSync(join(dir, 'src/routes/+layout.svelte'), 'utf8')).toContain('"/winter-preview"');
     await leaveOutDrafts(dir, s);
@@ -386,7 +455,10 @@ describe('a staged copy without its drafts', () => {
     s.site.redirects = [{ from: '/shop/', pageId: 'pg_books001' }];
     const dir = project(s);
     const written = JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8'));
-    writeFileSync(join(dir, 'siteorigin/generated-manifest.json'), JSON.stringify({ ...written, pending: { 'src/routes/shop/+page.svelte': 'abc' } }));
+    writeFileSync(
+      join(dir, 'siteorigin/generated-manifest.json'),
+      JSON.stringify({ ...written, pending: { 'src/routes/shop/+page.svelte': 'abc' } })
+    );
     expect(existsSync(join(dir, 'static/_redirects'))).toBe(false);
     await leaveOutDrafts(dir, s);
     const live = publishedState(s);
@@ -413,9 +485,13 @@ describe('a staged copy without its drafts', () => {
     // Home's own buttons to About lose their address too, and the manifest holds Home's new content.
     const home = readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8');
     expect(home).not.toContain('"/about/"');
-    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files['src/routes/+page.svelte']).toBe(sha(home));
+    expect(JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')).files['src/routes/+page.svelte']).toBe(
+      sha(home)
+    );
     expect(await editedGeneratedFile(dir)).toBeNull();
-    expect(draftSourceNotes(s)[0]).toBe('The draft About is kept in the project to edit in SiteOrigin Builder, and left out of its website build.');
+    expect(draftSourceNotes(s)[0]).toBe(
+      'The draft About is kept in the project to edit in SiteOrigin Builder, and left out of its website build.'
+    );
   });
 
   it('leaves out an SVG only a component placed on drafts shows as an icon (#2112), and keeps one a published page shows', async () => {
@@ -428,7 +504,16 @@ describe('a staged copy without its drafts', () => {
       parts: { root: { nodeId: 'root', label: 'Winter mark' } },
       build: (b) => b.el('root', 'section', { name: 'Winter mark' }, [b.icon('mark', { $prop: 'mark' }, { name: 'Mark' })])
     }).id;
-    s.assets.assets.a_wmark01 = { id: 'a_wmark01', name: 'Winter mark', file: 'static/assets/winter-mark-1a2b3c4d.svg', mime: 'image/svg+xml', bytes: 3, hash: 'h', kind: 'image', createdAt: '' };
+    s.assets.assets.a_wmark01 = {
+      id: 'a_wmark01',
+      name: 'Winter mark',
+      file: 'static/assets/winter-mark-1a2b3c4d.svg',
+      mime: 'image/svg+xml',
+      bytes: 3,
+      hash: 'h',
+      kind: 'image',
+      createdAt: ''
+    };
     (s.components[id].properties.mark as { default: unknown }).default = 'asset:a_wmark01';
     s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: draft }, parentId: null, index: 0, definitionId: id }]).state;
     const stage = (state: ProjectState) => {
@@ -447,7 +532,9 @@ describe('a staged copy without its drafts', () => {
     expect((await pruneWebsiteAssets(dir, s)).map((a) => a.id)).toEqual(['a_wmark01']);
     expect(existsSync(join(dir, 'static/assets/winter-mark-1a2b3c4d.svg'))).toBe(false);
     // Placed on a published page too, the component is part of the website, and so is its SVG.
-    const shared = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, index: 0, definitionId: id }]).state;
+    const shared = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, index: 0, definitionId: id }
+    ]).state;
     const again = stage(shared);
     await leaveOutDrafts(again, shared);
     expect(await pruneWebsiteAssets(again, shared)).toEqual([]);
@@ -471,7 +558,18 @@ describe('a staged copy without its drafts', () => {
     // The component's own default is the picture, as it is for a component made from a section on the draft.
     (def.properties.image as { default: unknown }).default = { assetId: 'a_winter01', alt: 'Winter shelves' };
     delete (placed as { props: Record<string, unknown> }).props.image;
-    s.assets.assets.a_winter01 = { id: 'a_winter01', name: 'Winter shelves', file: 'static/assets/winter-shelves-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 3, width: 10, height: 10, hash: 'h', kind: 'image', createdAt: '' };
+    s.assets.assets.a_winter01 = {
+      id: 'a_winter01',
+      name: 'Winter shelves',
+      file: 'static/assets/winter-shelves-1a2b3c4d.jpg',
+      mime: 'image/jpeg',
+      bytes: 3,
+      width: 10,
+      height: 10,
+      hash: 'h',
+      kind: 'image',
+      createdAt: ''
+    };
     const dir = project(s);
     mkdirSync(join(dir, 'static/assets'), { recursive: true });
     writeFileSync(join(dir, 'static/assets/winter-shelves-1a2b3c4d.jpg'), 'jpg');
@@ -481,7 +579,9 @@ describe('a staged copy without its drafts', () => {
     expect(omitted.map((a) => a.id)).toEqual(['a_winter01']);
     expect(existsSync(join(dir, 'static/assets/winter-shelves-1a2b3c4d.jpg'))).toBe(false);
     // Placed on a published page too, the component is part of the website, and so is its picture.
-    const shared = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: byTitle(s, 'About').id }, parentId: null, index: 0, definitionId: def.id }]).state;
+    const shared = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: byTitle(s, 'About').id }, parentId: null, index: 0, definitionId: def.id }
+    ]).state;
     const again = project(shared);
     mkdirSync(join(again, 'static/assets'), { recursive: true });
     writeFileSync(join(again, 'static/assets/winter-shelves-1a2b3c4d.jpg'), 'jpg');
@@ -490,7 +590,14 @@ describe('a staged copy without its drafts', () => {
     expect(existsSync(join(again, 'static/assets/winter-shelves-1a2b3c4d.jpg'))).toBe(true);
     // Imported by a code component of the site's own, it is part of the website too, wherever it is placed.
     const coded = structuredClone(s);
-    coded.components['code.wrap'] = { ...def, id: 'code.wrap', name: 'Wrap', kind: 'code', tree: undefined, source: `<script>\n\timport Shelves from '#lib/siteorigin/generated/${defKey(def.id)}.svelte';\n</script>\n\n<Shelves />\n` };
+    coded.components['code.wrap'] = {
+      ...def,
+      id: 'code.wrap',
+      name: 'Wrap',
+      kind: 'code',
+      tree: undefined,
+      source: `<script>\n\timport Shelves from '#lib/siteorigin/generated/${defKey(def.id)}.svelte';\n</script>\n\n<Shelves />\n`
+    };
     const third = project(coded);
     mkdirSync(join(third, 'static/assets'), { recursive: true });
     writeFileSync(join(third, 'static/assets/winter-shelves-1a2b3c4d.jpg'), 'jpg');
@@ -502,12 +609,33 @@ describe('a staged copy without its drafts', () => {
   it('follows draft-only components through one another to a picture, whichever is listed first', async () => {
     let { s, draft } = withDraft();
     s = structuredClone(s);
-    const design = (componentId: string, name: string) => projectDesign(s, { componentId, name, properties: {}, parts: { root: { nodeId: 'root', label: name } }, build: (b) => b.el('root', 'section', { name }, []) }).id;
+    const design = (componentId: string, name: string) =>
+      projectDesign(s, {
+        componentId,
+        name,
+        properties: {},
+        parts: { root: { nodeId: 'root', label: name } },
+        build: (b) => b.el('root', 'section', { name }, [])
+      }).id;
     // Listed first and reached last: the alpha shelf is found only through the zeta shelf, which is found first.
     const alpha = design('project.alpha-shelf', 'Alpha shelf');
     const zeta = design('project.zeta-shelf', 'Zeta shelf');
-    for (const id of [alpha, zeta]) s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: draft }, parentId: null, index: 0, definitionId: id }]).state;
-    s.assets.assets.a_chain01 = { id: 'a_chain01', name: 'Chained shelf', file: 'static/assets/chained-shelf-5e6f7a8b.jpg', mime: 'image/jpeg', bytes: 3, width: 10, height: 10, hash: 'h', kind: 'image', createdAt: '' };
+    for (const id of [alpha, zeta])
+      s = applyOperations(s, [
+        { type: 'node.insert', owner: { kind: 'page', id: draft }, parentId: null, index: 0, definitionId: id }
+      ]).state;
+    s.assets.assets.a_chain01 = {
+      id: 'a_chain01',
+      name: 'Chained shelf',
+      file: 'static/assets/chained-shelf-5e6f7a8b.jpg',
+      mime: 'image/jpeg',
+      bytes: 3,
+      width: 10,
+      height: 10,
+      hash: 'h',
+      kind: 'image',
+      createdAt: ''
+    };
     const [alphaFile, zetaFile] = [defFile(s.components[alpha]), defFile(s.components[zeta])];
     expect(alphaFile < zetaFile).toBe(true);
     const staged = async (reached: boolean) => {
@@ -523,7 +651,8 @@ describe('a staged copy without its drafts', () => {
         mkdirSync(dirname(join(dir, file)), { recursive: true });
         writeFileSync(join(dir, file), text);
       }
-      if (reached) writeFileSync(join(dir, 'src/lib/shelves.js'), `export { default } from './siteorigin/generated/${basename(zetaFile)}';\n`);
+      if (reached)
+        writeFileSync(join(dir, 'src/lib/shelves.js'), `export { default } from './siteorigin/generated/${basename(zetaFile)}';\n`);
       return dir;
     };
     const kept = await staged(true);

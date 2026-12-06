@@ -29,8 +29,14 @@ let browser: Browser;
 let page: Page;
 let frame: Frame;
 
-const post = (type: string, payload: object) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
-const lastReport = () => page.evaluate(`window.seen.filter((m) => m.type === 'rects').at(-1)?.payload`) as Promise<{ ghost?: string; selected: Array<{ y: number }> } | undefined>;
+const post = (type: string, payload: object) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
+const lastReport = () =>
+  page.evaluate(`window.seen.filter((m) => m.type === 'rects').at(-1)?.payload`) as Promise<
+    { ghost?: string; selected: Array<{ y: number }> } | undefined
+  >;
 /** The key the page's last report says its outline was drawn for, if it says one is. */
 const ghostKey = async () => (await lastReport())?.ghost ?? null;
 const ghostSaid = async () => (await ghostKey()) === SPEC.key;
@@ -42,7 +48,8 @@ const drawn = () =>
     return [...host.shadowRoot.children].map((b) => { const r = b.getBoundingClientRect(); return { y: r.y, height: r.height, width: r.width, ring: b.style.boxShadow }; });
   })()`) as Promise<Array<{ y: number; height: number; width: number; ring: string }> | null>;
 /** The page scrolled by hand (a wheel turned over it), to `y`; `byHand: false` for a scroll of the page's own. */
-const scrollTo = (y: number, byHand = true) => frame.evaluate(`${byHand ? `window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));` : ''} window.scrollTo(0, ${y})`);
+const scrollTo = (y: number, byHand = true) =>
+  frame.evaluate(`${byHand ? `window.dispatchEvent(new WheelEvent('wheel', { deltaY: 1 }));` : ''} window.scrollTo(0, ${y})`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** How long after its last input a scroll still counts as the person's (the bridge's HAND_SCROLL_MS). */
 const HAND_SCROLL_MS = 300;
@@ -57,10 +64,16 @@ describe.skipIf(!browserInstalled)('the outline the preview draws while it scrol
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE) return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
@@ -88,7 +101,14 @@ describe.skipIf(!browserInstalled)('the outline the preview draws while it scrol
     expect(await ghostSaid()).toBe(false);
     await scrollTo(40);
     // On the section, where the page lays it out now: the editor's 1, 3 and 4 px rings at half zoom are 2, 6 and 8 here.
-    await expect.poll(drawn).toEqual([{ y: 20, height: 600, width: 700, ring: 'rgb(16, 24, 40) 0px 0px 0px 2px inset, rgb(23, 102, 192) 0px 0px 0px 6px inset, rgb(255, 255, 255) 0px 0px 0px 8px inset' }]);
+    await expect.poll(drawn).toEqual([
+      {
+        y: 20,
+        height: 600,
+        width: 700,
+        ring: 'rgb(16, 24, 40) 0px 0px 0px 2px inset, rgb(23, 102, 192) 0px 0px 0px 6px inset, rgb(255, 255, 255) 0px 0px 0px 8px inset'
+      }
+    ]);
     await expect.poll(ghostSaid).toBe(true);
     // It is in the document: the page carries it as it scrolls on, without it being drawn again.
     const style = (await drawn())![0];
@@ -98,7 +118,9 @@ describe.skipIf(!browserInstalled)('the outline the preview draws while it scrol
     await post('outlineGhost', { spec: { ...SPEC, key: 'k2', z: 1 } });
     await scrollTo(110);
     await expect.poll(ghostKey).toBe('k2');
-    expect((await drawn())![0].ring).toBe('rgb(16, 24, 40) 0px 0px 0px 1px inset, rgb(23, 102, 192) 0px 0px 0px 3px inset, rgb(255, 255, 255) 0px 0px 0px 4px inset');
+    expect((await drawn())![0].ring).toBe(
+      'rgb(16, 24, 40) 0px 0px 0px 1px inset, rgb(23, 102, 192) 0px 0px 0px 3px inset, rgb(255, 255, 255) 0px 0px 0px 4px inset'
+    );
   });
 
   it('draws nothing for a scroll of the page’s own: the selection kept in view as the width changes, the editor’s request', async () => {
@@ -176,7 +198,9 @@ describe.skipIf(!browserInstalled)('the outline the preview draws while it scrol
     await scrollTo(30);
     await expect.poll(ghostSaid).toBe(true);
     // Going back can be told twice (the history's own event and the site's): the second takes nothing more away.
-    await frame.evaluate(`history.pushState(null, '', '/elsewhere'); window.dispatchEvent(new Event('siteorigin:navigated')); window.dispatchEvent(new PopStateEvent('popstate'))`);
+    await frame.evaluate(
+      `history.pushState(null, '', '/elsewhere'); window.dispatchEvent(new Event('siteorigin:navigated')); window.dispatchEvent(new PopStateEvent('popstate'))`
+    );
     await expect.poll(ghostKey).toBeNull();
     expect(await drawn()).not.toBeNull();
     await post('outlineGhostDone', {});
@@ -196,7 +220,9 @@ describe.skipIf(!browserInstalled)('the outline the preview draws while it scrol
     await sleep(100);
     expect(await drawn()).toBeNull();
     // The section inside the scrolling box, which moves it sideways.
-    await frame.evaluate(`document.querySelector('.track div').setAttribute('data-so-ctx', 'page:home'); document.querySelector('.track div').setAttribute('data-so-node', 'card')`);
+    await frame.evaluate(
+      `document.querySelector('.track div').setAttribute('data-so-ctx', 'page:home'); document.querySelector('.track div').setAttribute('data-so-node', 'card')`
+    );
     await post('track', { selected: { ctx: 'page:home', node: 'card', items: '' }, hovered: null, slots: [] });
     await sleep(200);
     await frame.evaluate(`document.querySelector('.track').scrollLeft = 300`);
@@ -210,7 +236,9 @@ describe.skipIf(!browserInstalled)('the outline the preview draws while it scrol
   });
 
   it('draws nothing over which the page cannot draw: a dialog in the top layer, a rescaled page, or an unreadable word', async () => {
-    await frame.evaluate(`document.body.insertAdjacentHTML('beforeend', '<dialog id="d">Over it</dialog>'); document.getElementById('d').showModal()`);
+    await frame.evaluate(
+      `document.body.insertAdjacentHTML('beforeend', '<dialog id="d">Over it</dialog>'); document.getElementById('d').showModal()`
+    );
     await scrollTo(50);
     await sleep(100);
     expect(await drawn()).toBeNull();
@@ -233,7 +261,9 @@ describe.skipIf(!browserInstalled)('the outline the preview draws while it scrol
     const end = (await frame.evaluate(`document.documentElement.scrollHeight`)) as number;
     // The last section, at the page's very end, with room around it (6 of the editor's pixels, 12 here) past the end.
     await post('outlineGhost', { spec: { ...SPEC, pad: 6 } });
-    await frame.evaluate(`document.querySelector('main').lastElementChild.setAttribute('data-so-ctx', 'page:home'); document.querySelector('main').lastElementChild.setAttribute('data-so-node', 'last')`);
+    await frame.evaluate(
+      `document.querySelector('main').lastElementChild.setAttribute('data-so-ctx', 'page:home'); document.querySelector('main').lastElementChild.setAttribute('data-so-node', 'last')`
+    );
     await post('track', { selected: { ctx: 'page:home', node: 'last', items: '' }, hovered: null, slots: [] });
     await scrollTo(end);
     await expect.poll(drawn).not.toBeNull();

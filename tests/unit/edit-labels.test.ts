@@ -13,7 +13,17 @@ import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
 import { ProjectSession } from '../../src/main/project/session';
-import { contentLabel, editLabel, fieldLabel, forLabel, partName, placeWords, refTo, styleLabel, subjectWords } from '../../src/renderer/src/lib/edit-label';
+import {
+  contentLabel,
+  editLabel,
+  fieldLabel,
+  forLabel,
+  partName,
+  placeWords,
+  refTo,
+  styleLabel,
+  subjectWords
+} from '../../src/renderer/src/lib/edit-label';
 import { codeTextTarget, treeFor, type CodeTextTarget } from '@shared/model';
 import { projectDesign } from './fixtures/packs';
 
@@ -21,7 +31,8 @@ let session: ProjectSession;
 const opening = 'opening#labels';
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) => session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string; coalesceKey?: string } = {}) =>
+      session.apply(batch, { label: opts.label ?? 'Edit', coalesceKey: opts.coalesceKey, source: 'user' }).then(refresh),
     undo: () => session.undo().then(refresh),
     saveLocalState: async () => {}
   },
@@ -56,7 +67,16 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
 const { setState } = (await load('../../src/renderer/src/store')) as { setState: (p: Partial<EditorState>) => void };
 
 function refresh<T>(r: T): T {
-  setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+  setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -82,7 +102,10 @@ function withDesigns(state: ProjectState): ProjectState {
     properties: { siteName: P.str('Site name', 'Studio'), copyright: P.str('Copyright', '© {year} Studio. All rights reserved.') },
     parts: { root: { nodeId: 'root', label: 'Footer', styleControls: [] } },
     build: (b) =>
-      b.el('root', 'footer', { name: 'Footer' }, [b.text('site-name', 'p', { $prop: 'siteName' }, { name: 'Site name' }), b.text('copyright', 'p', { $prop: 'copyright' }, { name: 'Copyright' })])
+      b.el('root', 'footer', { name: 'Footer' }, [
+        b.text('site-name', 'p', { $prop: 'siteName' }, { name: 'Site name' }),
+        b.text('copyright', 'p', { $prop: 'copyright' }, { name: 'Copyright' })
+      ])
   });
   return state;
 }
@@ -107,7 +130,8 @@ async function openWithDesignFooter() {
 }
 
 /** The marked text `bind` of the code placement `node` on `owner`, as the canvas types over it. */
-const codeText = (owner: OwnerRef, node: string, bind: string) => codeTextTarget(session.state, { ctx: `${owner.kind}:${owner.id}`, node, bind });
+const codeText = (owner: OwnerRef, node: string, bind: string) =>
+  codeTextTarget(session.state, { ctx: `${owner.kind}:${owner.id}`, node, bind });
 afterEach(async () => {
   await session.close();
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -116,7 +140,10 @@ afterEach(async () => {
 const homeId = () => session.state.site.homePageId;
 const home = (): OwnerRef => ({ kind: 'page', id: homeId() });
 const roots = () => session.state.pages[homeId()].rootIds;
-const sectionOf = (componentId: string) => roots().find((id) => session.state.components[(session.state.pages[homeId()].nodes[id] as InstanceNode).definitionId]?.componentId === componentId)!;
+const sectionOf = (componentId: string) =>
+  roots().find(
+    (id) => session.state.components[(session.state.pages[homeId()].nodes[id] as InstanceNode).definitionId]?.componentId === componentId
+  )!;
 const newest = () => session.historyInfo().entries.at(-1)!.label;
 const select = (ref: ElementRef) => setState({ selection: ref, layerSet: null });
 
@@ -126,7 +153,14 @@ function shownText(st: ProjectState, inst: GraphNode | undefined): GraphNode | u
   const def = st.components[inst.definitionId];
   // What the placement shows: its own value, or the default it follows (#2831).
   const shows = (prop: string) => (Object.hasOwn(inst.props, prop) ? inst.props[prop] : def?.properties[prop]?.default);
-  return Object.values(def?.tree?.nodes ?? {}).find((n) => n.kind === 'text' && typeof n.text === 'object' && n.text !== null && '$prop' in n.text && typeof shows((n.text as { $prop: string }).$prop) === 'string');
+  return Object.values(def?.tree?.nodes ?? {}).find(
+    (n) =>
+      n.kind === 'text' &&
+      typeof n.text === 'object' &&
+      n.text !== null &&
+      '$prop' in n.text &&
+      typeof shows((n.text as { $prop: string }).$prop) === 'string'
+  );
 }
 /** The first placement on `owner` with such a text, and that text. */
 function boundText(st: ProjectState, owner: OwnerRef): ElementRef {
@@ -168,23 +202,51 @@ describe('the words a History label is made from', () => {
     expect(contentLabel(st, 'label', gallery)).toBe('Edit Gallery on Home');
     expect(contentLabel(st, 'ariaLabel', gallery)).toBe('Edit accessible name of Gallery on Home');
     // A layer named by the author goes by that name.
-    const named = { ...st, pages: { ...st.pages, [homeId()]: { ...st.pages[homeId()], nodes: { ...st.pages[homeId()].nodes, [gallery.nodeId]: { ...st.pages[homeId()].nodes[gallery.nodeId], name: 'Studio photos' } } } } } as ProjectState;
+    const named = {
+      ...st,
+      pages: {
+        ...st.pages,
+        [homeId()]: {
+          ...st.pages[homeId()],
+          nodes: { ...st.pages[homeId()].nodes, [gallery.nodeId]: { ...st.pages[homeId()].nodes[gallery.nodeId], name: 'Studio photos' } }
+        }
+      }
+    } as ProjectState;
     expect(editLabel(named, 'Duplicate', gallery)).toBe('Duplicate Studio photos on Home');
   });
 
   it('names a part of a placement by the part, and the shared header’s own root as the header', () => {
     const st = session.state;
     // A placement on Home whose design has a part of its own besides its root.
-    const placed = roots().map((id) => session.state.pages[homeId()].nodes[id] as InstanceNode).find((n) => Object.keys(st.components[n.definitionId]?.parts ?? {}).some((p) => p !== 'root'))!;
+    const placed = roots()
+      .map((id) => session.state.pages[homeId()].nodes[id] as InstanceNode)
+      .find((n) => Object.keys(st.components[n.definitionId]?.parts ?? {}).some((p) => p !== 'root'))!;
     expect(placed, 'a section on Home has a named part').toBeDefined();
     const def = st.components[placed.definitionId];
     const [partId, part] = Object.entries(def.parts).find(([p]) => p !== 'root')!;
     expect(partName(st, home(), placed.id, partId)).toBe(part.label);
     expect(partName(st, home(), placed.id, 'root')).toBeUndefined();
     expect(partName(st, home(), placed.id, undefined)).toBeUndefined();
-    expect(forLabel(st, 'Set vertical padding', refTo(home(), placed.id), partName(st, home(), placed.id, partId))).toBe(`Set vertical padding for ${part.label} in ${def.name} on Home`);
+    expect(forLabel(st, 'Set vertical padding', refTo(home(), placed.id), partName(st, home(), placed.id, partId))).toBe(
+      `Set vertical padding for ${part.label} in ${def.name} on Home`
+    );
     const header: OwnerRef = { kind: 'shell', id: 'header' };
-    const named = { ...st, site: { ...st.site, shell: { ...st.site.shell, header: { ...st.site.shell.header, nodes: { ...st.site.shell.header.nodes, [st.site.shell.header.rootIds[0]]: { ...st.site.shell.header.nodes[st.site.shell.header.rootIds[0]], name: 'Header' } } } } } } as ProjectState;
+    const named = {
+      ...st,
+      site: {
+        ...st.site,
+        shell: {
+          ...st.site.shell,
+          header: {
+            ...st.site.shell.header,
+            nodes: {
+              ...st.site.shell.header.nodes,
+              [st.site.shell.header.rootIds[0]]: { ...st.site.shell.header.nodes[st.site.shell.header.rootIds[0]], name: 'Header' }
+            }
+          }
+        }
+      }
+    } as ProjectState;
     expect(subjectWords(named, refTo(header, st.site.shell.header.rootIds[0]))).toBe('the shared header');
   });
 });
@@ -224,7 +286,15 @@ describe('manual edits in History', () => {
       {
         operations: [
           { type: 'node.insert', newNodeId: 'n_holder', owner: home(), parentId: null, index: 0, componentId: 'layout.section' },
-          { type: 'node.insert', newNodeId: 'n_heading', owner: home(), parentId: 'n_holder', slot: 'content', primitive: 'heading', text: 'Welcome' }
+          {
+            type: 'node.insert',
+            newNodeId: 'n_heading',
+            owner: home(),
+            parentId: 'n_holder',
+            slot: 'content',
+            primitive: 'heading',
+            text: 'Welcome'
+          }
         ]
       },
       { label: 'Add heading' }
@@ -236,7 +306,10 @@ describe('manual edits in History', () => {
     expect(JSON.stringify(session.state.pages[homeId()].nodes.n_heading)).toContain('Welcome in');
 
     // Text a placement of a design on the page shows from its content.
-    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', newNodeId: 'n_band', owner: home(), parentId: null, index: 0, definitionId: BAND_ID }] }, { label: 'Add Band' });
+    const placed = await bridge.project.apply(
+      { operations: [{ type: 'node.insert', newNodeId: 'n_band', owner: home(), parentId: null, index: 0, definitionId: BAND_ID }] },
+      { label: 'Add Band' }
+    );
     expect(placed.ok).toBe(true);
     const band = boundText(session.state, home());
     expect(band.instancePath).toEqual(['n_band']);
@@ -258,7 +331,10 @@ describe('manual edits in History', () => {
     expect(newest()).toBe('Edit Site name in the shared footer');
 
     // A heading in a component made from that section, edited in its design.
-    const created = await bridge.project.apply({ operations: [{ type: 'component.createFromNode', owner: home(), nodeId: 'n_holder', name: 'Welcome band' }] }, { label: 'Create component Welcome band' });
+    const created = await bridge.project.apply(
+      { operations: [{ type: 'component.createFromNode', owner: home(), nodeId: 'n_holder', name: 'Welcome band' }] },
+      { label: 'Create component Welcome band' }
+    );
     expect(created.ok).toBe(true);
     const def = Object.values(session.state.components).find((d) => d.name === 'Welcome band')!;
     const inDesign = Object.values(def.tree!.nodes).find((n) => n.kind === 'text')!;
@@ -277,7 +353,9 @@ describe('editing the footer’s copyright line on the page (#828)', () => {
     // What the footer shows: its own line, or its design's default, which it follows (#2831).
     const copyright = () => {
       const n = session.state.site.shell.footer.nodes[instanceId] as InstanceNode;
-      return Object.hasOwn(n.props, 'copyright') ? n.props.copyright : session.state.components[n.definitionId].properties.copyright?.default;
+      return Object.hasOwn(n.props, 'copyright')
+        ? n.props.copyright
+        : session.state.components[n.definitionId].properties.copyright?.default;
     };
     const year = new Date().getFullYear();
     expect(copyright()).toBe('© {year} Studio. All rights reserved.');
@@ -289,7 +367,9 @@ describe('editing the footer’s copyright line on the page (#828)', () => {
     await actions.commitText(ref, `© ${year} Studio. Photos by Ana Lee.`);
     // The edit is the footer placement's own line; the design's default stays as it was.
     const own = () => (session.state.site.shell.footer.nodes[instanceId] as InstanceNode).props.copyright;
-    const designDefault = () => session.state.components[(session.state.site.shell.footer.nodes[instanceId] as InstanceNode).definitionId].properties.copyright?.default;
+    const designDefault = () =>
+      session.state.components[(session.state.site.shell.footer.nodes[instanceId] as InstanceNode).definitionId].properties.copyright
+        ?.default;
     expect(own()).toBe('© {year} Studio. Photos by Ana Lee.');
     expect(designDefault()).toBe('© {year} Studio. All rights reserved.');
     // Nothing changed but the shown year read back: no edit is made.
@@ -309,7 +389,10 @@ describe('editing the footer’s copyright line on the page (#828)', () => {
     const instanceId = session.state.site.shell.footer.rootIds[0];
     const target = codeText(footer, instanceId, 'copyright')!;
     expect(target).toBeTruthy();
-    const copyright = () => (session.state.site.shell.footer.nodes[instanceId] as InstanceNode).props.copyright ?? session.state.components[(session.state.site.shell.footer.nodes[instanceId] as InstanceNode).definitionId].properties.copyright.default;
+    const copyright = () =>
+      (session.state.site.shell.footer.nodes[instanceId] as InstanceNode).props.copyright ??
+      session.state.components[(session.state.site.shell.footer.nodes[instanceId] as InstanceNode).definitionId].properties.copyright
+        .default;
     const year = new Date().getFullYear();
     expect(copyright()).toBe('© {year} Studio. All rights reserved.');
     // The page shows the line with the year, which is the text the edit began from, not something else.
@@ -329,7 +412,22 @@ describe('editing the footer’s copyright line on the page (#828)', () => {
   });
 
   it('leaves other text that happens to start “© {year}” as the author typed it', async () => {
-    const made = await bridge.project.apply({ operations: [{ type: 'node.insert', newNodeId: 'n_note', owner: home(), parentId: null, index: 0, primitive: 'heading', text: '© {year} Studio.' }] }, { label: 'Add heading' });
+    const made = await bridge.project.apply(
+      {
+        operations: [
+          {
+            type: 'node.insert',
+            newNodeId: 'n_note',
+            owner: home(),
+            parentId: null,
+            index: 0,
+            primitive: 'heading',
+            text: '© {year} Studio.'
+          }
+        ]
+      },
+      { label: 'Add heading' }
+    );
     expect(made.ok).toBe(true);
     const ref = refTo(home(), 'n_note');
     const now = () => ({ state: session.state, revision: session.revision }) as unknown as ProjectSnapshot;

@@ -8,7 +8,10 @@ import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type Behaviour = 'serve' | 'exit' | 'silent' | 'error' | 'stubborn';
-const env = vi.hoisted(() => ({ behaviour: 'serve' as Behaviour, forks: [] as Array<{ cwd?: string; env?: Record<string, string>; worker: unknown }> }));
+const env = vi.hoisted(() => ({
+  behaviour: 'serve' as Behaviour,
+  forks: [] as Array<{ cwd?: string; env?: Record<string, string>; worker: unknown }>
+}));
 
 class FakeCheck extends EventEmitter {
   pid = 424242;
@@ -18,9 +21,11 @@ class FakeCheck extends EventEmitter {
   postMessage(m: { type: string; dir?: string }) {
     this.sent.push(m);
     if (m.type !== 'serve-built') return;
-    if (env.behaviour === 'serve' || env.behaviour === 'stubborn') queueMicrotask(() => this.emit('message', { type: 'serving', url: 'http://127.0.0.1:4321' }));
+    if (env.behaviour === 'serve' || env.behaviour === 'stubborn')
+      queueMicrotask(() => this.emit('message', { type: 'serving', url: 'http://127.0.0.1:4321' }));
     if (env.behaviour === 'exit') queueMicrotask(() => this.exit(1));
-    if (env.behaviour === 'error') queueMicrotask(() => this.emit('message', { type: 'error', message: 'Error: Cannot find module nanoid\n    at x' }));
+    if (env.behaviour === 'error')
+      queueMicrotask(() => this.emit('message', { type: 'error', message: 'Error: Cannot find module nanoid\n    at x' }));
   }
   exit(code: number) {
     if (this.exited) return;

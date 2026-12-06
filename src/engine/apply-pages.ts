@@ -1,10 +1,39 @@
 /** Page operations (`page.*`) and the shared header and footer per language (`shell.*`). */
-import { type ProjectState, type PageDoc, SCHEMA_VERSION, type InstanceNode, type LinkValue, type NodeTree, slotChildren, type ListItem } from '@shared/types';
+import {
+  type ProjectState,
+  type PageDoc,
+  SCHEMA_VERSION,
+  type InstanceNode,
+  type LinkValue,
+  type NodeTree,
+  slotChildren,
+  type ListItem
+} from '@shared/types';
 import type { Op } from '@shared/ops';
 import { normalizeRoute, validateRoute } from '@shared/routes';
 import { newPageAt, pageParents, type RouteMove, routeFolder, routeWithin, pageRows, sectionEnd as sectionEndOf } from '@shared/page-tree';
-import { isLanguageCode, LANGUAGE_CODE_ERROR, pageLanguage, translationGroup, translationClash, translationClashMessage, linkedGroup, translationMembers, languageKey, siteLanguage, collectionLanguage } from '@shared/languages';
-import { shellLanguageMark, isShellLanguageMark, shellMarkFor, shellLanguages, shownShellRoots, shellLanguage, englishLanguageName } from '@shared/shell-languages';
+import {
+  isLanguageCode,
+  LANGUAGE_CODE_ERROR,
+  pageLanguage,
+  translationGroup,
+  translationClash,
+  translationClashMessage,
+  linkedGroup,
+  translationMembers,
+  languageKey,
+  siteLanguage,
+  collectionLanguage
+} from '@shared/languages';
+import {
+  shellLanguageMark,
+  isShellLanguageMark,
+  shellMarkFor,
+  shellLanguages,
+  shownShellRoots,
+  shellLanguage,
+  englishLanguageName
+} from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { patchPageStructuredData } from '@shared/page-structured-data';
 import { isCalendarDate } from '@shared/dates';
@@ -24,7 +53,17 @@ import { clone, freshListIds } from './install';
 import { normalizeItem, normalizeScalar } from './values';
 import { addPageLayout, contentPack } from './theme-content';
 import type { ApplyContext, OpResult } from './apply-types';
-import { autoRoute, claimRoute, dropAddress, own, pruneEmptyItemStyles, redirectIndex, refuseCollectionRoute, removeNode, routeTaken } from './apply-helpers';
+import {
+  autoRoute,
+  claimRoute,
+  dropAddress,
+  own,
+  pruneEmptyItemStyles,
+  redirectIndex,
+  refuseCollectionRoute,
+  removeNode,
+  routeTaken
+} from './apply-helpers';
 
 // ---------------------------------------------------------------------------
 // Pages
@@ -44,7 +83,18 @@ export function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult
   // A new draft leaves an old address kept at its route working, as a draft moved there does (#1363).
   if (!op.draft) claimRoute(state, route);
   const id = op.pageId ?? newId('pg');
-  const page: PageDoc = { schemaVersion: SCHEMA_VERSION, id, title: op.title.trim(), route, seo: {}, showHeader: true, showFooter: true, rootIds: [], nodes: {}, ...(op.draft ? { draft: true } : {}) };
+  const page: PageDoc = {
+    schemaVersion: SCHEMA_VERSION,
+    id,
+    title: op.title.trim(),
+    route,
+    seo: {},
+    showHeader: true,
+    showFooter: true,
+    rootIds: [],
+    nodes: {},
+    ...(op.draft ? { draft: true } : {})
+  };
   // Its language comes first, so its menu links go to the header and footer pages in it show (shared/shell-languages.ts).
   const language = op.language?.trim();
   if (language && !isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
@@ -71,7 +121,16 @@ export function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult
  * none), while that list is the menu's own and has room at some level. Null when there is no such menu, it is filled
  * from somewhere else (a binding, or a list connected to a collection), or it is full.
  */
-function openMenu(state: ProjectState, part: 'header' | 'footer', language?: string): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>>; room: MenuRoom } | null {
+function openMenu(
+  state: ProjectState,
+  part: 'header' | 'footer',
+  language?: string
+): {
+  node: InstanceNode;
+  schema: NonNullable<ReturnType<typeof shellMenu>>['schema'];
+  list: Array<Record<string, unknown>>;
+  room: MenuRoom;
+} | null {
   // The menu of the header or footer pages in `language` show (shared/shell-languages.ts), else the site's language.
   const menu = shellMenu(state, part, language);
   const room = shellMenuRoom(state, part, language);
@@ -84,7 +143,11 @@ function openMenu(state: ProjectState, part: 'header' | 'footer', language?: str
 }
 
 /** A new row of a menu, normalized as its list's rows are; null when its rows can't hold it (a short label limit, say). */
-function menuRow(state: ProjectState, schema: NonNullable<ReturnType<typeof shellMenu>>['schema'], row: Record<string, unknown>): Record<string, unknown> | null {
+function menuRow(
+  state: ProjectState,
+  schema: NonNullable<ReturnType<typeof shellMenu>>['schema'],
+  row: Record<string, unknown>
+): Record<string, unknown> | null {
   try {
     return normalizeItem(schema, row, state, schema.label) as Record<string, unknown>;
   } catch (e) {
@@ -118,7 +181,10 @@ function addToFooterLinks(state: ProjectState, label: string, link: LinkValue, l
 function addPageToMenus(state: ProjectState, page: PageDoc): { addedToNavigation: boolean; addedToFooter?: boolean } {
   const addedToNavigation = addToHeaderNavigation(state, page);
   if (pageParents(Object.values(state.pages)).get(page.id)) return { addedToNavigation };
-  return { addedToNavigation, addedToFooter: addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }, pageLanguage(state.site, page)) };
+  return {
+    addedToNavigation,
+    addedToFooter: addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }, pageLanguage(state.site, page))
+  };
 }
 
 /**
@@ -137,7 +203,11 @@ export function addToHeaderNavigation(state: ProjectState, page: PageDoc): boole
   if (!(slot.sub ? room.sub : room.top)) return false;
   // A menu that follows the pages takes it at its place in their order, at that level.
   const at = followsPageOrder(state) ? followingSlot(state, list, page.id, slot, undefined, { node, schema }) : slot.index;
-  const item = menuRow(state, schema, { label: page.navLabel || page.title, link: { type: 'page', target: page.id }, ...(slot.sub ? { sub: true } : {}) });
+  const item = menuRow(state, schema, {
+    label: page.navLabel || page.title,
+    link: { type: 'page', target: page.id },
+    ...(slot.sub ? { sub: true } : {})
+  });
   if (!item) return false;
   node.props.links = [...list.slice(0, at), item, ...list.slice(at)];
   return true;
@@ -194,7 +264,14 @@ export function relabelIndexLinks(state: ProjectState, collectionId: string, fro
     const next = list.map((item: Record<string, unknown>) => {
       const link = item?.link as { type?: unknown; target?: unknown; term?: unknown } | undefined;
       // A link to one of its terms' archives reads as the term, not the collection (#3140).
-      if (link?.type !== 'collection' || link.target !== collectionId || link.term || typeof item.label !== 'string' || words(item.label) !== words(from)) return item;
+      if (
+        link?.type !== 'collection' ||
+        link.target !== collectionId ||
+        link.term ||
+        typeof item.label !== 'string' ||
+        words(item.label) !== words(from)
+      )
+        return item;
       let label: unknown;
       try {
         label = normalizeScalar(schema.fields.label, to, state, `${schema.label} → ${schema.fields.label.label}`, item.label);
@@ -304,14 +381,23 @@ function movePages(state: ProjectState, moves: RouteMove[], atStart?: ReadonlySe
   const used = new Set(Object.values(state.pages).map((p) => p.route.toLowerCase()));
   // Not an address the page only passed through in this batch, nor one that is not a valid route (a hand-written
   // one), which could not be kept working.
-  const keep = (m: RouteMove) => !used.has(m.from.toLowerCase()) && redirectIndex(state, m.from) < 0 && (!atStart || atStart.has(m.from.toLowerCase())) && !validateRoute(m.from) && wasPublishedFor(state, m.from, m.pageId);
+  const keep = (m: RouteMove) =>
+    !used.has(m.from.toLowerCase()) &&
+    redirectIndex(state, m.from) < 0 &&
+    (!atStart || atStart.has(m.from.toLowerCase())) &&
+    !validateRoute(m.from) &&
+    wasPublishedFor(state, m.from, m.pageId);
   const kept = moves.filter(keep).map((m) => ({ from: m.from, pageId: m.pageId }));
   if (kept.length) state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...kept];
 }
 
 /** The pages whose addresses are folders above `route`, nearest first. Home ("/") holds no pages. */
 function pageAncestors(state: ProjectState, route: string): string[] {
-  const byRoute = new Map(Object.values(state.pages).filter((p) => p.route !== '/').map((p) => [p.route.toLowerCase(), p.id]));
+  const byRoute = new Map(
+    Object.values(state.pages)
+      .filter((p) => p.route !== '/')
+      .map((p) => [p.route.toLowerCase(), p.id])
+  );
   const out: string[] = [];
   for (let folder = routeFolder(route); folder; folder = routeFolder(folder)) {
     const id = byRoute.get(folder.toLowerCase());
@@ -365,7 +451,8 @@ function linkTranslation(state: ProjectState, page: PageDoc, otherId: string) {
   // A key left on one page alone (in a document written by hand) is no set: the page joins as if it had none.
   const mine = linkedGroup(state, page);
   const theirs = linkedGroup(state, other);
-  if (mine && theirs && mine !== theirs) fail(`“${page.title}” and “${other.title}” each already have other translations. Unlink one of them first.`);
+  if (mine && theirs && mine !== theirs)
+    fail(`“${page.title}” and “${other.title}” each already have other translations. Unlink one of them first.`);
   const group = mine ?? theirs ?? newId('tr');
   page.translationGroup = group;
   other.translationGroup = group;
@@ -381,7 +468,8 @@ export function leaveTranslations(state: ProjectState, page: PageDoc) {
   const rest = translationMembers(state, group);
   for (const p of rest) {
     const review: unknown = p.translationReview;
-    if (review && typeof review === 'object' && !Array.isArray(review) && Object.hasOwn(review, page.id)) delete (review as Record<string, unknown>)[page.id];
+    if (review && typeof review === 'object' && !Array.isArray(review) && Object.hasOwn(review, page.id))
+      delete (review as Record<string, unknown>)[page.id];
   }
   if (rest.length === 1) delete rest[0].translationGroup;
 }
@@ -397,10 +485,15 @@ export function shellLocalize(state: ProjectState, op: Op<'shell.localize'>): Op
   const what = op.part === 'header' ? 'header' : 'footer';
   const name = languageLabel(language);
   if (languageKey(language) === languageKey(siteLanguage(state.site)))
-    fail(`Pages in the site's language (${siteLanguage(state.site)}) show the ${what} every language without one of its own shows: change that one instead.`);
+    fail(
+      `Pages in the site's language (${siteLanguage(state.site)}) show the ${what} every language without one of its own shows: change that one instead.`
+    );
   const inLanguage = (code: string) => shellMarkFor([language], code, siteLanguage(state.site)) === language;
   // A collection's pages show it too, in the collection's language.
-  if (!Object.values(state.pages).some((p) => inLanguage(pageLanguage(state.site, p))) && !Object.values(state.collections ?? {}).some((c) => c?.settings && inLanguage(collectionLanguage(state, c.settings))))
+  if (
+    !Object.values(state.pages).some((p) => inLanguage(pageLanguage(state.site, p))) &&
+    !Object.values(state.collections ?? {}).some((c) => c?.settings && inLanguage(collectionLanguage(state, c.settings)))
+  )
     fail(`No page or collection is in ${name} yet: set a page's language to it first (page.update language).`);
   if (shellLanguages(tree).includes(language)) fail(`The ${what} already has a version of its own for ${name}. Edit that one.`);
   const shown = shownShellRoots(tree, language, siteLanguage(state.site));
@@ -442,9 +535,14 @@ export function shellUnlocalize(state: ProjectState, op: Op<'shell.unlocalize'>)
   // Only languages with a page that shows both parts; the site's own on an entry's and the not-found page too.
   const both = Object.values(state.pages).filter((p) => p.showHeader !== false && p.showFooter !== false);
   for (const shown of new Set([site, ...both.map((p) => pageLanguage(state.site, p))])) {
-    const header = new Set(Object.values(shellFor(state.site.shell.header, shown, site).nodes).flatMap((n) => (n.anchor ? [n.anchor] : [])));
+    const header = new Set(
+      Object.values(shellFor(state.site.shell.header, shown, site).nodes).flatMap((n) => (n.anchor ? [n.anchor] : []))
+    );
     const twice = Object.values(shellFor(state.site.shell.footer, shown, site).nodes).find((n) => n.anchor && header.has(n.anchor));
-    if (twice) fail(`${englishLanguageName(shown)} pages would then show the anchor “${twice.anchor}” in both the header and the footer. Give one of them another anchor first.`);
+    if (twice)
+      fail(
+        `${englishLanguageName(shown)} pages would then show the anchor “${twice.anchor}” in both the header and the footer. Give one of them another anchor first.`
+      );
   }
   return { removed: marked };
 }
@@ -456,7 +554,15 @@ function languageLabel(code: string): string {
 }
 
 /** Copy a node subtree from one tree into another, allocating new IDs. Returns the new root ID. */
-export function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: ProjectState, groups = new Map<string, string>(), keepAnchors = false, copied?: Map<string, string>): string {
+export function copySubtree(
+  from: NodeTree,
+  to: NodeTree,
+  nodeId: string,
+  state: ProjectState,
+  groups = new Map<string, string>(),
+  keepAnchors = false,
+  copied?: Map<string, string>
+): string {
   const idMap = new Map<string, string>();
   for (const id of subtreeIds(from, nodeId)) idMap.set(id, newId('n'));
   for (const [id, nid] of idMap) copied?.set(id, nid);
@@ -546,11 +652,6 @@ export function refuseItemStylesInto(state: ProjectState, tree: NodeTree, ids: s
   }
 }
 
-
-
-
-
-
 /** What making a page Home changes: the addresses that move, and the old address kept working, if any. */
 export type HomeChange = { moved: RouteMove[]; kept?: string };
 
@@ -569,7 +670,11 @@ export function pageSetHome(state: ProjectState, pageId: string, keepOldAddress:
   page.route = '/';
   state.site.homePageId = pageId;
   // Only an exported address the page was served at when the batch began, as a move keeps (see movePages).
-  const keep = keepOldAddress && (!atStart || atStart.has(vacated.toLowerCase())) && !validateRoute(vacated) && wasPublishedFor(state, vacated, pageId);
+  const keep =
+    keepOldAddress &&
+    (!atStart || atStart.has(vacated.toLowerCase())) &&
+    !validateRoute(vacated) &&
+    wasPublishedFor(state, vacated, pageId);
   if (keep) state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), { from: vacated, pageId }];
   // Told not to keep it, it stays gone, however the page leaves Home later.
   else if (!keepOldAddress) dropAddress(state, vacated, { pageId });
@@ -586,6 +691,10 @@ export function pageSetHome(state: ProjectState, pageId: string, keepOldAddress:
 
 /** What making `pageId` Home would change, without changing anything. */
 export function planHomeChange(state: ProjectState, pageId: string, keepOldAddress: boolean): HomeChange {
-  const draft: ProjectState = { ...state, site: clone(state.site), pages: Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, { ...p }])) };
+  const draft: ProjectState = {
+    ...state,
+    site: clone(state.site),
+    pages: Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, { ...p }]))
+  };
   return pageSetHome(draft, pageId, keepOldAddress);
 }

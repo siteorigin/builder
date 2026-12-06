@@ -40,7 +40,14 @@ export function findRemoval<T extends NodeTree>(before: T, after: T): Removal | 
   findParent(expected, rootId)!.list.splice(at.index, 1);
   for (const id of ids) delete expected.nodes[id];
   if (!sameValue({ ...expected, translationReview: undefined }, { ...after, translationReview: undefined })) return null;
-  return { rootId, ids, parentId: at.parentId, slot: at.slot, left: at.list.slice(0, at.index).reverse(), right: at.list.slice(at.index + 1) };
+  return {
+    rootId,
+    ids,
+    parentId: at.parentId,
+    slot: at.slot,
+    left: at.list.slice(0, at.index).reverse(),
+    right: at.list.slice(at.index + 1)
+  };
 }
 
 /**
@@ -75,7 +82,13 @@ export function restoreRemoval<T extends NodeTree>(before: T, removal: Removal, 
   if (ahead === null) return { ok: false, reason: changed, gap: true };
   list.splice(from + ahead, 0, removal.rootId);
   // Defined, not assigned, so even an ID such as "__proto__" (from a hand-edited document) lands as a node.
-  for (const id of removal.ids) Object.defineProperty(tree.nodes, id, { value: structuredClone(before.nodes[id]), enumerable: true, writable: true, configurable: true });
+  for (const id of removal.ids)
+    Object.defineProperty(tree.nodes, id, {
+      value: structuredClone(before.nodes[id]),
+      enumerable: true,
+      writable: true,
+      configurable: true
+    });
   return { ok: true, tree, rootId: removal.rootId };
 }
 
@@ -84,7 +97,10 @@ export function restoreRemoval<T extends NodeTree>(before: T, removal: Removal, 
  *  when no version shows it. */
 function orderInGap(removal: Removal, gap: string[], earlier: NodeTree[], leftAnchor?: string, rightAnchor?: string): number | null {
   for (const v of earlier) {
-    const list = removal.parentId === null ? v.rootIds : v.nodes[removal.parentId] && childLists(v.nodes[removal.parentId]).find((cl) => cl.slot === removal.slot)?.ids;
+    const list =
+      removal.parentId === null
+        ? v.rootIds
+        : v.nodes[removal.parentId] && childLists(v.nodes[removal.parentId]).find((cl) => cl.slot === removal.slot)?.ids;
     if (!list) continue;
     const lo = leftAnchor === undefined ? -1 : list.indexOf(leftAnchor);
     const hi = rightAnchor === undefined ? list.length : list.indexOf(rightAnchor);
@@ -105,5 +121,8 @@ export function sameValue(a: unknown, b: unknown): boolean {
   if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((v, i) => sameValue(v, (b as unknown[])[i]));
   const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
   const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
-  return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  return (
+    ka.length === kb.length &&
+    ka.every((k) => Object.hasOwn(b, k) && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  );
 }

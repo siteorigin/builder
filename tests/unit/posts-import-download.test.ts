@@ -10,7 +10,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { MediaTable } from '../../src/main/posts-import/media';
 import { folderLookup, type PictureLookup } from '../../src/main/posts-import/pictures';
-import { applyDownloads, createDownloadStore, downloadAddressProblem, downloadPictures, DOWNLOAD_STALLS, dropDownloads, type DownloadStore } from '../../src/main/posts-import/download';
+import {
+  applyDownloads,
+  createDownloadStore,
+  downloadAddressProblem,
+  downloadPictures,
+  DOWNLOAD_STALLS,
+  dropDownloads,
+  type DownloadStore
+} from '../../src/main/posts-import/download';
 import { AdapterError } from '../../src/main/sources/registry';
 import { createFetchImage } from '../../src/main/sources/fetch-image';
 import type { ImageFetcher } from '../../src/main/sources/run';
@@ -24,7 +32,12 @@ const temp = () => {
 };
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-const jpeg = async () => new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 200, g: 80, b: 60 } } }).jpeg().toBuffer());
+const jpeg = async () =>
+  new Uint8Array(
+    await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 200, g: 80, b: 60 } } })
+      .jpeg()
+      .toBuffer()
+  );
 
 /** A fetcher answering from `answers` by address, recording each address asked and each check made on it. */
 function fakeFetch(answers: Record<string, { mime: string; bytes: Uint8Array } | Error | 'hang'>) {
@@ -90,7 +103,16 @@ describe('the addresses a missing picture may be downloaded from', () => {
       offSite
         ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in the chosen folder are imported: add it in Assets`
         : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it into the chosen folder at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
-    const staging = await located(['http://127.0.0.1:49512/media/kiln-band.png', '/wp-content/uploads/2019/03/rooted.jpg', 'https://192.168.1.20/photo.jpg', 'http://localhost/wp-content/uploads/a.jpg', '/media/a%2Fb.jpg'], 'http://127.0.0.1:49512');
+    const staging = await located(
+      [
+        'http://127.0.0.1:49512/media/kiln-band.png',
+        '/wp-content/uploads/2019/03/rooted.jpg',
+        'https://192.168.1.20/photo.jpg',
+        'http://localhost/wp-content/uploads/a.jpg',
+        '/media/a%2Fb.jpg'
+      ],
+      'http://127.0.0.1:49512'
+    );
     expect(staging.map(({ download, problem }) => ({ download, problem }))).toEqual([
       { download: undefined, problem: local('127.0.0.1:49512') },
       { download: undefined, problem: local('127.0.0.1:49512') },
@@ -108,9 +130,16 @@ describe('the addresses a missing picture may be downloaded from', () => {
     const table = new MediaTable(folderLookup(root, root), 'http://127.0.0.1:49512', true);
     table.key('http://127.0.0.1:49512/wp-content/uploads/2019/03/rooted.jpg');
     await table.resolve();
-    expect(table.items[0]).toEqual({ key: 'm1', ref: 'http://127.0.0.1:49512/wp-content/uploads/2019/03/rooted.jpg', path: join(root, 'uploads/2019/03/rooted.jpg'), stamp: expect.any(String) });
+    expect(table.items[0]).toEqual({
+      key: 'm1',
+      ref: 'http://127.0.0.1:49512/wp-content/uploads/2019/03/rooted.jpg',
+      path: join(root, 'uploads/2019/03/rooted.jpg'),
+      stamp: expect.any(String)
+    });
     // A Markdown folder offers no downloads, so its pictures keep their own reasons.
-    expect((await located(['http://127.0.0.1/a.jpg'], undefined, false))[0]).toMatchObject({ problem: 'it is on the web (127.0.0.1), and only pictures in the chosen folder are imported' });
+    expect((await located(['http://127.0.0.1/a.jpg'], undefined, false))[0]).toMatchObject({
+      problem: 'it is on the web (127.0.0.1), and only pictures in the chosen folder are imported'
+    });
   });
 
   it('looks pictures up where a source that is not a folder keeps them, and says where in its own words (#3692)', async () => {
@@ -126,7 +155,16 @@ describe('the addresses a missing picture may be downloaded from', () => {
       }
     };
     const table = new MediaTable(lookup, 'https://riverside.example', true);
-    for (const ref of ['https://riverside.example/wp-content/uploads/2020/01/a-300x200.jpg', '/wp-content/uploads/2020/01/b.jpg', 'https://cdn.example/c.jpg', 'file:///etc/hosts', '../x.jpg', 'http://127.0.0.1/wp-content/uploads/d.jpg', 'http://127.0.0.1/e.jpg']) table.key(ref);
+    for (const ref of [
+      'https://riverside.example/wp-content/uploads/2020/01/a-300x200.jpg',
+      '/wp-content/uploads/2020/01/b.jpg',
+      'https://cdn.example/c.jpg',
+      'file:///etc/hosts',
+      '../x.jpg',
+      'http://127.0.0.1/wp-content/uploads/d.jpg',
+      'http://127.0.0.1/e.jpg'
+    ])
+      table.key(ref);
     await table.resolve();
     expect(table.items.map((m) => [m.path, m.stamp, m.problem, m.notFound])).toEqual([
       [found, 'crc', undefined, undefined],
@@ -134,8 +172,18 @@ describe('the addresses a missing picture may be downloaded from', () => {
       [undefined, undefined, 'it is on the web (cdn.example), and only pictures in the backup are imported', undefined],
       [undefined, undefined, 'it is not a file in the backup', undefined],
       [undefined, undefined, 'its address leads outside the backup', undefined],
-      [undefined, undefined, 'it is not in the backup, and its old address (127.0.0.1) is on this computer or the local network, which is never downloaded from: add it in Assets', undefined],
-      [undefined, undefined, 'it is on this computer or the local network (127.0.0.1), which is never downloaded from, and only pictures in the backup are imported: add it in Assets', undefined]
+      [
+        undefined,
+        undefined,
+        'it is not in the backup, and its old address (127.0.0.1) is on this computer or the local network, which is never downloaded from: add it in Assets',
+        undefined
+      ],
+      [
+        undefined,
+        undefined,
+        'it is on this computer or the local network (127.0.0.1), which is never downloaded from, and only pictures in the backup are imported: add it in Assets',
+        undefined
+      ]
     ]);
     // The original of a resized upload first, in the same places a folder's is looked for.
     expect(asked[0]).toBe('uploads/2020/01/a.jpg');
@@ -185,8 +233,14 @@ describe('downloading the pictures the author asked for', () => {
   it('keeps each picture in the review’s private folder, named as its address names it, with its type’s extension', async () => {
     const s = await store();
     const bytes = await jpeg();
-    const { asked, fetchImage } = fakeFetch({ 'https://riverside.example/wp-content/uploads/2019/03/snow.jpeg': { mime: 'image/jpeg; charset=binary', bytes } });
-    await downloadPictures(s, ['https://riverside.example/wp-content/uploads/2019/03/snow.jpeg', 'https://riverside.example/wp-content/uploads/2019/03/snow.jpeg'], { signal: new AbortController().signal, fetchImage });
+    const { asked, fetchImage } = fakeFetch({
+      'https://riverside.example/wp-content/uploads/2019/03/snow.jpeg': { mime: 'image/jpeg; charset=binary', bytes }
+    });
+    await downloadPictures(
+      s,
+      ['https://riverside.example/wp-content/uploads/2019/03/snow.jpeg', 'https://riverside.example/wp-content/uploads/2019/03/snow.jpeg'],
+      { signal: new AbortController().signal, fetchImage }
+    );
     // Each address once.
     expect(asked).toEqual(['https://riverside.example/wp-content/uploads/2019/03/snow.jpeg']);
     const got = s.outcomes.get('https://riverside.example/wp-content/uploads/2019/03/snow.jpeg');
@@ -200,15 +254,27 @@ describe('downloading the pictures the author asked for', () => {
       expect(statSync(path).mode & 0o777).toBe(0o600);
     }
     // Asked again, a picture already downloaded is not fetched again.
-    await downloadPictures(s, ['https://riverside.example/wp-content/uploads/2019/03/snow.jpeg'], { signal: new AbortController().signal, fetchImage });
+    await downloadPictures(s, ['https://riverside.example/wp-content/uploads/2019/03/snow.jpeg'], {
+      signal: new AbortController().signal,
+      fetchImage
+    });
     expect(asked).toHaveLength(1);
   });
 
   it('asks for the very address offered and nothing else, keeping a picture by the type its server says', async () => {
     const s = await store();
-    const png = new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 1, g: 2, b: 3 } } }).png().toBuffer());
-    const { asked, fetchImage } = fakeFetch({ 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2': { mime: 'image/png', bytes: png } });
-    await downloadPictures(s, ['https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2'], { signal: new AbortController().signal, fetchImage });
+    const png = new Uint8Array(
+      await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 1, g: 2, b: 3 } } })
+        .png()
+        .toBuffer()
+    );
+    const { asked, fetchImage } = fakeFetch({
+      'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2': { mime: 'image/png', bytes: png }
+    });
+    await downloadPictures(s, ['https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2'], {
+      signal: new AbortController().signal,
+      fetchImage
+    });
     // Never the original's address, which the author was not shown.
     expect(asked).toEqual(['https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2']);
     const got = s.outcomes.get('https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2') as { path: string };
@@ -250,7 +316,14 @@ describe('downloading the pictures the author asked for', () => {
       'https://riverside.example/d.png': { mime: 'image/png', bytes: new TextEncoder().encode('<html>not found</html>') },
       'https://riverside.example/e.jpg': new AdapterError('too-large', 'its pictures are too large to sync')
     });
-    const urls = ['https://riverside.example/a.jpg', 'https://riverside.example/b.bmp', 'https://riverside.example/c.jpg', 'https://riverside.example/d.png', 'https://riverside.example/e.jpg', 'http://riverside.example/f.jpg'];
+    const urls = [
+      'https://riverside.example/a.jpg',
+      'https://riverside.example/b.bmp',
+      'https://riverside.example/c.jpg',
+      'https://riverside.example/d.png',
+      'https://riverside.example/e.jpg',
+      'http://riverside.example/f.jpg'
+    ];
     await downloadPictures(s, urls, { signal: new AbortController().signal, fetchImage });
     expect(urls.map((u) => s.outcomes.get(u))).toEqual([
       { problem: 'riverside.example answered 404' },
@@ -281,7 +354,9 @@ describe('downloading the pictures the author asked for', () => {
     const urls = Array.from({ length: DOWNLOAD_STALLS * 2 }, (_, i) => `https://slow.example/${i}.jpg`);
     // Every picture but the one in the middle stalls.
     const middle = DOWNLOAD_STALLS - 1;
-    const { asked, fetchImage } = fakeFetch(Object.fromEntries(urls.map((u, i) => [u, i === middle ? { mime: 'image/jpeg', bytes } : ('hang' as const)])));
+    const { asked, fetchImage } = fakeFetch(
+      Object.fromEntries(urls.map((u, i) => [u, i === middle ? { mime: 'image/jpeg', bytes } : ('hang' as const)]))
+    );
     await downloadPictures(s, urls, { signal: new AbortController().signal, fetchImage, timeoutMs: 20, concurrency: 1 });
     expect(asked).toHaveLength(middle + 1 + DOWNLOAD_STALLS);
     expect(s.outcomes.get(urls[middle])).toHaveProperty('path');
@@ -291,9 +366,19 @@ describe('downloading the pictures the author asked for', () => {
     const s = await store();
     // A host whose address is never found: the fetch ignores its signal.
     const never: ImageFetcher = () => new Promise(() => undefined);
-    await downloadPictures(s, ['https://stuck.example/a.jpg'], { signal: new AbortController().signal, fetchImage: never, timeoutMs: 20, deadlineMs: 80 });
+    await downloadPictures(s, ['https://stuck.example/a.jpg'], {
+      signal: new AbortController().signal,
+      fetchImage: never,
+      timeoutMs: 20,
+      deadlineMs: 80
+    });
     expect(s.outcomes.has('https://stuck.example/a.jpg')).toBe(false);
-    await downloadPictures(s, ['https://stuck.example/b.jpg'], { signal: new AbortController().signal, fetchImage: never, timeoutMs: 60_000, deadlineMs: 30 });
+    await downloadPictures(s, ['https://stuck.example/b.jpg'], {
+      signal: new AbortController().signal,
+      fetchImage: never,
+      timeoutMs: 60_000,
+      deadlineMs: 30
+    });
     expect(s.outcomes.has('https://stuck.example/b.jpg')).toBe(false);
   });
 
@@ -344,7 +429,11 @@ describe('downloading the pictures the author asked for', () => {
     const s = await store();
     const stop = new AbortController();
     const { asked, fetchImage } = fakeFetch({ 'https://riverside.example/a.jpg': 'hang', 'https://riverside.example/b.jpg': 'hang' });
-    const done = downloadPictures(s, ['https://riverside.example/a.jpg', 'https://riverside.example/b.jpg'], { signal: stop.signal, fetchImage, concurrency: 1 });
+    const done = downloadPictures(s, ['https://riverside.example/a.jpg', 'https://riverside.example/b.jpg'], {
+      signal: stop.signal,
+      fetchImage,
+      concurrency: 1
+    });
     await new Promise((r) => setTimeout(r, 10));
     stop.abort();
     await done;
@@ -372,15 +461,44 @@ describe('downloading the pictures the author asked for', () => {
     s.outcomes.set('https://riverside.example/a.jpg', { path: join(s.dir, '1', 'a.jpg') });
     s.outcomes.set('https://riverside.example/b.jpg', { problem: 'riverside.example answered 404' });
     const media: SourceMedia[] = [
-      { key: 'm1', ref: 'http://riverside.example/a.jpg#top', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/a.jpg' },
-      { key: 'm2', ref: 'https://riverside.example/b.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/b.jpg' },
-      { key: 'm3', ref: 'https://riverside.example/c.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/c.jpg' }
+      {
+        key: 'm1',
+        ref: 'http://riverside.example/a.jpg#top',
+        problem: 'it is not in the chosen folder',
+        notFound: true,
+        download: 'https://riverside.example/a.jpg'
+      },
+      {
+        key: 'm2',
+        ref: 'https://riverside.example/b.jpg',
+        problem: 'it is not in the chosen folder',
+        notFound: true,
+        download: 'https://riverside.example/b.jpg'
+      },
+      {
+        key: 'm3',
+        ref: 'https://riverside.example/c.jpg',
+        problem: 'it is not in the chosen folder',
+        notFound: true,
+        download: 'https://riverside.example/c.jpg'
+      }
     ];
     applyDownloads(media, s);
     expect(media).toEqual([
       { key: 'm1', ref: 'http://riverside.example/a.jpg#top', path: join(s.dir, '1', 'a.jpg'), downloaded: true },
-      { key: 'm2', ref: 'https://riverside.example/b.jpg', problem: 'it could not be downloaded: riverside.example answered 404', downloadFailed: true },
-      { key: 'm3', ref: 'https://riverside.example/c.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/c.jpg' }
+      {
+        key: 'm2',
+        ref: 'https://riverside.example/b.jpg',
+        problem: 'it could not be downloaded: riverside.example answered 404',
+        downloadFailed: true
+      },
+      {
+        key: 'm3',
+        ref: 'https://riverside.example/c.jpg',
+        problem: 'it is not in the chosen folder',
+        notFound: true,
+        download: 'https://riverside.example/c.jpg'
+      }
     ]);
   });
 });

@@ -13,7 +13,7 @@ describe('endpointDiagnostics', () => {
         expect(found).toHaveLength(1);
         expect(found[0]).toMatchObject({ line: 2, severity: 'error' });
         expect(found[0].column).toBeGreaterThan(0);
-        expect(found[0].column).toBeLessThanOrEqual('\treturn new Response(\'ok\';'.length);
+        expect(found[0].column).toBeLessThanOrEqual("\treturn new Response('ok';".length);
         expect(found[0].message).not.toMatch(/^Line \d/);
       });
 
@@ -35,7 +35,8 @@ describe('endpointDiagnostics', () => {
       });
 
       it('names a declared variable imported from the module that doesn’t have it, public or private (#3041)', () => {
-        const text = "import { PUBLIC_MAP_KEY, CRM_KEY } from '$app/env/private';\nimport { CRM_KEY as k, PUBLIC_FEED_URL, PUBLIC_TYPO } from '$app/env/public';\nexport const GET = () => new Response(PUBLIC_MAP_KEY + CRM_KEY + k + PUBLIC_FEED_URL);\n";
+        const text =
+          "import { PUBLIC_MAP_KEY, CRM_KEY } from '$app/env/private';\nimport { CRM_KEY as k, PUBLIC_FEED_URL, PUBLIC_TYPO } from '$app/env/public';\nexport const GET = () => new Response(PUBLIC_MAP_KEY + CRM_KEY + k + PUBLIC_FEED_URL);\n";
         const found = endpointDiagnostics(language, text, ['PUBLIC_MAP_KEY', 'CRM_KEY', 'PUBLIC_FEED_URL']);
         expect(found.map((d) => [d.line, d.column, d.message.split(':')[0]])).toEqual([
           [1, 9, 'PUBLIC_MAP_KEY is a public variable, which $app/env/private doesn’t have'],
@@ -49,9 +50,15 @@ describe('endpointDiagnostics', () => {
       });
 
       it('names a default import of either module, which has none, and leaves a namespace import alone (#3041)', () => {
-        const text = "import env from '$app/env/public';\nimport * as all from '$app/env/private';\nimport secrets, { CRM_KEY } from '$app/env/private';\nimport { default as named } from '$app/env/public';\nexport const GET = () => new Response(env.PUBLIC_MAP_KEY + all.CRM_KEY + secrets + CRM_KEY + named);\n";
+        const text =
+          "import env from '$app/env/public';\nimport * as all from '$app/env/private';\nimport secrets, { CRM_KEY } from '$app/env/private';\nimport { default as named } from '$app/env/public';\nexport const GET = () => new Response(env.PUBLIC_MAP_KEY + all.CRM_KEY + secrets + CRM_KEY + named);\n";
         const found = endpointDiagnostics(language, text, ['PUBLIC_MAP_KEY', 'CRM_KEY']);
-        const said = (d: { line: number; column: number; severity: string; message: string }) => [d.line, d.column, d.severity, d.message.split(':')[0]];
+        const said = (d: { line: number; column: number; severity: string; message: string }) => [
+          d.line,
+          d.column,
+          d.severity,
+          d.message.split(':')[0]
+        ];
         expect(found.map(said)).toEqual([
           [1, 7, 'error', '$app/env/public has no default export'],
           [3, 7, 'error', '$app/env/private has no default export'],
@@ -75,14 +82,16 @@ describe('endpointDiagnostics', () => {
       });
 
       it('leaves namespace imports, other modules and dynamic imports alone', () => {
-        const text = "import * as env from '$app/env/private';\nimport { OTHER } from '$env/static/private';\nexport async function GET() {\n\tconst { LATER } = await import('$app/env/private');\n\treturn new Response(String(env.X ?? OTHER ?? LATER));\n}\n";
+        const text =
+          "import * as env from '$app/env/private';\nimport { OTHER } from '$env/static/private';\nexport async function GET() {\n\tconst { LATER } = await import('$app/env/private');\n\treturn new Response(String(env.X ?? OTHER ?? LATER));\n}\n";
         expect(endpointDiagnostics(language, text, [])).toEqual([]);
       });
     });
   }
 
   it('leaves type-only imports alone in TypeScript', () => {
-    const text = "import type { SHAPE } from '$app/env/private';\nimport { type OTHER, KEY } from '$app/env/private';\nexport const GET = (): Response => new Response(KEY);\n";
+    const text =
+      "import type { SHAPE } from '$app/env/private';\nimport { type OTHER, KEY } from '$app/env/private';\nexport const GET = (): Response => new Response(KEY);\n";
     expect(endpointDiagnostics('ts', text, ['KEY'])).toEqual([]);
   });
 

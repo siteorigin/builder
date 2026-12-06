@@ -26,7 +26,8 @@ export const countable = (type: unknown): boolean => (COUNTED_LINK_TYPES as read
 export const eventText = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 
 /** Whether two counts say the same: both off, or both on under one name as a report shows it, however it was spaced. */
-export const sameCount = (a: LinkCount | null | undefined, b: LinkCount | null | undefined): boolean => !a === !b && eventText(a?.event) === eventText(b?.event);
+export const sameCount = (a: LinkCount | null | undefined, b: LinkCount | null | undefined): boolean =>
+  !a === !b && eventText(a?.event) === eventText(b?.event);
 
 /** Why an event name (as eventText keeps it) cannot be used, or null when it can: empty means the link's own words. */
 export function linkEventProblem(name: string): string | null {
@@ -37,7 +38,8 @@ export function linkEventProblem(name: string): string | null {
 }
 
 /** Why the name a dialog holds for a count cannot be applied, or null: a live dialog holds what is typed, as typed. */
-export const countProblem = (count: LinkCount | undefined): string | null => (count?.event ? linkEventProblem(eventText(count.event)) : null);
+export const countProblem = (count: LinkCount | undefined): string | null =>
+  count?.event ? linkEventProblem(eventText(count.event)) : null;
 
 /**
  * The mark a link carries, as the site uses it, or undefined when its clicks are not counted: only on a kind of link
@@ -68,7 +70,10 @@ export function readCount(count: unknown): LinkCount | undefined {
  * its own anchors without the attribute is not offered the choice.
  */
 export const countsLinks = (def: { source?: string }, inText = false): boolean =>
-  typeof def.source !== 'string' || (inText ? /\/(?:Link|Action|RichText)\.svelte['"]|data-siteorigin-event/ : /\/(?:Link|Action)\.svelte['"]|data-siteorigin-event/).test(def.source);
+  typeof def.source !== 'string' ||
+  (inText ? /\/(?:Link|Action|RichText)\.svelte['"]|data-siteorigin-event/ : /\/(?:Link|Action)\.svelte['"]|data-siteorigin-event/).test(
+    def.source
+  );
 
 /**
  * The link with its clicks counted under `count` (`{}` for the link's own words), or not counted (undefined): kept

@@ -23,7 +23,21 @@ const END_RECORD = 22;
  * Formats that are always compressed. Deflating them again costs real time and saves next to nothing (a 14 MB
  * PNG shrank by 13 KB), so they are stored as they are. ZIP is not one: its entries may be stored.
  */
-const PRECOMPRESSED = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.woff', '.woff2', '.gz', '.br', '.mp3', '.mp4', '.webm']);
+const PRECOMPRESSED = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.avif',
+  '.woff',
+  '.woff2',
+  '.gz',
+  '.br',
+  '.mp3',
+  '.mp4',
+  '.webm'
+]);
 
 /** DOS timestamps cover 1980 to 2107; anything else is clamped to that range. */
 function dosDateTime(d: Date): { time: number; date: number } {
@@ -50,7 +64,15 @@ async function listFiles(dir: string, base = ''): Promise<string[]> {
  * The local and central headers of one entry: `data` as it is, `body` as written (stored or deflated), `mode` its Unix
  * file mode (a regular file, executable or not), at `offset` in the archive.
  */
-function records(name: Buffer, data: Buffer, body: Buffer, store: boolean, { time, date }: { time: number; date: number }, mode: number, offset: number): { local: Buffer; header: Buffer } {
+function records(
+  name: Buffer,
+  data: Buffer,
+  body: Buffer,
+  store: boolean,
+  { time, date }: { time: number; date: number },
+  mode: number,
+  offset: number
+): { local: Buffer; header: Buffer } {
   const crc = crc32(data);
   const local = Buffer.alloc(LOCAL_HEADER);
   local.writeUInt32LE(0x04034b50, 0);
@@ -130,7 +152,13 @@ export async function zipEntries(entries: ReadonlyArray<{ name: string; data: Bu
  * destination and renamed into place, so a failed export never leaves a partial ZIP or damages an existing one.
  * `beforeFile` runs before each file is added, and may call the export off by throwing (#1891).
  */
-export async function zipDirectory(dir: string, zipPath: string, folder = '', beforeCommit?: () => Promise<void>, beforeFile?: () => void): Promise<{ files: number; bytes: number }> {
+export async function zipDirectory(
+  dir: string,
+  zipPath: string,
+  folder = '',
+  beforeCommit?: () => Promise<void>,
+  beforeFile?: () => void
+): Promise<{ files: number; bytes: number }> {
   if (folder && !/^[\w][\w.-]*$/.test(folder)) throw new Error('Invalid folder name for a ZIP export.');
   const files = (await listFiles(dir)).sort();
   if (files.length > 0xffff) throw new Error('Too many files for a ZIP export.');

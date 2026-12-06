@@ -50,7 +50,9 @@ const SEVERITY_WORDS: Record<SeoSeverity, string> = { error: 'problem', warning:
 
 /** "2 warnings and 3 notes", or whichever of them there are; empty when there are none. */
 export function seoCountsText(findings: readonly SeoFinding[]): string {
-  const parts = (['error', 'warning', 'info'] as const).map((s) => [s, findings.filter((f) => f.severity === s).length] as const).filter(([, n]) => n > 0);
+  const parts = (['error', 'warning', 'info'] as const)
+    .map((s) => [s, findings.filter((f) => f.severity === s).length] as const)
+    .filter(([, n]) => n > 0);
   const words = parts.map(([s, n]) => plural(n, SEVERITY_WORDS[s]));
   return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
@@ -89,7 +91,11 @@ export function seoSeverityChoices(findings: readonly SeoFinding[]): SeoSeverity
 
 /** The findings the filters show, grouped by pillar in SEO_PILLARS order, each group in the audit's own order. Empty pillars are left out. */
 export function seoPillarGroups(findings: readonly SeoFinding[], pillar: SeoPillarFilter = 'all', severity: SeoSeverityFilter = 'all') {
-  return SEO_PILLARS.map((p) => ({ pillar: p, name: SEO_PILLAR_NAMES[p], findings: findings.filter((f) => f.pillar === p && matchesSeoFilter(f, pillar, severity)) })).filter((g) => g.findings.length > 0);
+  return SEO_PILLARS.map((p) => ({
+    pillar: p,
+    name: SEO_PILLAR_NAMES[p],
+    findings: findings.filter((f) => f.pillar === p && matchesSeoFilter(f, pillar, severity))
+  })).filter((g) => g.findings.length > 0);
 }
 
 /**
@@ -97,13 +103,26 @@ export function seoPillarGroups(findings: readonly SeoFinding[], pillar: SeoPill
  * and how many areas need fixing (any with a problem or a warning), or that the rest are suggestions.
  */
 export function seoReadiness(findings: readonly SeoFinding[]): { tone: 'warn' | 'quiet' | 'ok'; headline: string; detail: string } {
-  if (!findings.length) return { tone: 'ok', headline: 'Ready for search and AI', detail: 'Nothing keeps search engines, link previews or AI agents from finding and reading the website.' };
+  if (!findings.length)
+    return {
+      tone: 'ok',
+      headline: 'Ready for search and AI',
+      detail: 'Nothing keeps search engines, link previews or AI agents from finding and reading the website.'
+    };
   const attention = SEO_PILLARS.filter((p) => findings.some((f) => f.pillar === p && needsFixing(f)));
-  if (!attention.length) return { tone: 'quiet', headline: seoCountsText(findings), detail: 'Nothing needs fixing. The notes are suggestions that help the website be found and shared.' };
+  if (!attention.length)
+    return {
+      tone: 'quiet',
+      headline: seoCountsText(findings),
+      detail: 'Nothing needs fixing. The notes are suggestions that help the website be found and shared.'
+    };
   return {
     tone: 'warn',
     headline: seoCountsText(findings),
     // The areas are named by the groups listed below the summary: it says how many.
-    detail: attention.length === SEO_PILLARS.length ? `All ${SEO_PILLARS.length} areas need attention.` : `${attention.length} of ${SEO_PILLARS.length} areas ${attention.length === 1 ? 'needs' : 'need'} attention.`
+    detail:
+      attention.length === SEO_PILLARS.length
+        ? `All ${SEO_PILLARS.length} areas need attention.`
+        : `${attention.length} of ${SEO_PILLARS.length} areas ${attention.length === 1 ? 'needs' : 'need'} attention.`
   };
 }

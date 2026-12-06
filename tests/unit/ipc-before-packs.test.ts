@@ -16,9 +16,20 @@ const source = ts.createSourceFile(FILE, readFileSync(FILE, 'utf8'), ts.ScriptTa
 function channels(): Map<string, boolean> {
   const out = new Map<string, boolean>();
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'handle' && node.arguments.length >= 2 && ts.isStringLiteral(node.arguments[0])) {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === 'handle' &&
+      node.arguments.length >= 2 &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
       const opts = node.arguments[2];
-      const anytime = !!opts && ts.isObjectLiteralExpression(opts) && opts.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText(source) === 'anytime' && p.initializer.kind === ts.SyntaxKind.TrueKeyword);
+      const anytime =
+        !!opts &&
+        ts.isObjectLiteralExpression(opts) &&
+        opts.properties.some(
+          (p) => ts.isPropertyAssignment(p) && p.name.getText(source) === 'anytime' && p.initializer.kind === ts.SyntaxKind.TrueKeyword
+        );
       out.set(node.arguments[0].text, anytime);
     }
     ts.forEachChild(node, visit);
@@ -31,12 +42,30 @@ describe('requests answered before the theme packs are verified', () => {
   it('are exactly the failure screens’, Welcome’s and the menu button’s, none of which reaches a pack', () => {
     const all = channels();
     expect(all.size).toBeGreaterThan(50);
-    expect([...all].filter(([, anytime]) => anytime).map(([c]) => c).sort()).toEqual(['app:buildDetails', 'app:info', 'app:openExternal', 'app:quit', 'menu:popup', 'project:feed', 'project:snapshot', 'projects:recentPicture', 'projects:recents']);
+    expect(
+      [...all]
+        .filter(([, anytime]) => anytime)
+        .map(([c]) => c)
+        .sort()
+    ).toEqual([
+      'app:buildDetails',
+      'app:info',
+      'app:openExternal',
+      'app:quit',
+      'menu:popup',
+      'project:feed',
+      'project:snapshot',
+      'projects:recentPicture',
+      'projects:recents'
+    ]);
     // What reaches a pack, or opens a project that does, still waits.
-    for (const channel of ['app:catalogue', 'packs:preview', 'projects:open', 'projects:create', 'projects:trustAndOpen']) expect(all.get(channel)).toBe(false);
+    for (const channel of ['app:catalogue', 'packs:preview', 'projects:open', 'projects:create', 'projects:trustAndOpen'])
+      expect(all.get(channel)).toBe(false);
   });
 
   it('keeps the editor’s compiled script between launches', () => {
-    expect(source.text).toMatch(/registerSchemesAsPrivileged\(\[\{ scheme: 'app', privileges: \{[^}]*\bcodeCache: true\b[^}]*\} \}\]\)/);
+    expect(source.text).toMatch(
+      /registerSchemesAsPrivileged\(\[\s*\{\s*scheme: 'app',\s*privileges: \{[^}]*\bcodeCache: true\b[^}]*\}\s*\}\s*\]\)/
+    );
   });
 });

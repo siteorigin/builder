@@ -1,12 +1,60 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, AudioLines, BookType, Check, ChevronRight, Component, Crop, FileDown, FileSearch, FileText, FileType, FileUp, FileVideo, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, Link, MapPin, Newspaper, PanelTop, Plus, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  AudioLines,
+  BookType,
+  Check,
+  ChevronRight,
+  Component,
+  Crop,
+  FileDown,
+  FileSearch,
+  FileText,
+  FileType,
+  FileUp,
+  FileVideo,
+  Globe,
+  Grid3x3,
+  ImageDown,
+  ImageIcon,
+  ImageOff,
+  ImagePlus,
+  Info,
+  Link,
+  MapPin,
+  Newspaper,
+  PanelTop,
+  Plus,
+  RefreshCw,
+  Replace,
+  Search,
+  Sparkles,
+  Trash2,
+  TriangleAlert,
+  Upload,
+  X
+} from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
 import { collectionAssetValues, isDocumentLink } from '@pipeline/apply';
 import { orderedEntries } from '@shared/collections';
 import { articleProblem } from '@shared/richtext';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
-import { api, applyOps, attachToChat, commitOps, dropAltReview, getState, inspectorFocusRequest, keepAltReview, setState, toast, undoAction, useStore, type Toast } from '../store';
+import {
+  api,
+  applyOps,
+  attachToChat,
+  commitOps,
+  dropAltReview,
+  getState,
+  inspectorFocusRequest,
+  keepAltReview,
+  setState,
+  toast,
+  undoAction,
+  useStore,
+  type Toast
+} from '../store';
 import { Disclosure, DisclosureMark, Field, DraftInput, Segmented, Spinner, Tabs, openSection } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -21,7 +69,17 @@ import { gridMeasures, WindowedGrid, type WindowedGridApi } from '../components/
 import { openSiteSettings } from '../lib/site-settings';
 import { isSiteDetailsField } from '@shared/site-settings';
 import { openEntryField } from '../lib/open-destination';
-import { assetDropRefusal, goToShellPart, imagePlacement, openComponentStudio, openPost, openSiteStyles, placeAsset, selectPage, openLayout } from '../lib/actions';
+import {
+  assetDropRefusal,
+  goToShellPart,
+  imagePlacement,
+  openComponentStudio,
+  openPost,
+  openSiteStyles,
+  placeAsset,
+  selectPage,
+  openLayout
+} from '../lib/actions';
 import { beginAssetDrag } from '../lib/asset-drag';
 import { SHOW_ASSET_EVENT, takeShowAsset } from '../lib/place';
 import { formatBytes, plural } from '../lib/storage';
@@ -50,7 +108,6 @@ const assetAlive = (id: string) => () => Object.hasOwn(getState().snapshot?.stat
 /** Above this an image is worth flagging: pages load smaller copies, but the original still ships with the site. */
 const LARGE = 1_500_000;
 
-
 function formatType(mime: string): string {
   if (mime === 'image/svg+xml') return 'SVG';
   return mime.replace(/^image\//, '').toUpperCase();
@@ -78,7 +135,16 @@ function damage(a: AssetRecord, gone: MissingAssetFiles | undefined): 'all' | 'o
 /** What a tile shows of its image: every field of the record but those only search reads, by value. */
 function sameTileRecord(a: AssetRecord, b: AssetRecord): boolean {
   if (a === b) return true;
-  if (a.id !== b.id || a.name !== b.name || a.file !== b.file || a.mime !== b.mime || a.bytes !== b.bytes || a.width !== b.width || a.height !== b.height) return false;
+  if (
+    a.id !== b.id ||
+    a.name !== b.name ||
+    a.file !== b.file ||
+    a.mime !== b.mime ||
+    a.bytes !== b.bytes ||
+    a.width !== b.width ||
+    a.height !== b.height
+  )
+    return false;
   const x = a.variants ?? [];
   const y = b.variants ?? [];
   return x.length === y.length && x.every((v, i) => v.file === y[i].file && v.width === y[i].width);
@@ -111,7 +177,21 @@ interface TileProps {
  * what a tile shows of it is unchanged (every snapshot brings new objects), so a snapshot that leaves the image as it
  * was leaves its tile alone. Clicks, focus and drags are handled by the grid around it, from the render that is current.
  */
-const AssetTile = memo(function AssetTile({ a, reason, hurt, copies, broken, thumbKey, gone, apart, picked, tabbable, compact, devUrl, drag }: TileProps) {
+const AssetTile = memo(function AssetTile({
+  a,
+  reason,
+  hurt,
+  copies,
+  broken,
+  thumbKey,
+  gone,
+  apart,
+  picked,
+  tabbable,
+  compact,
+  devUrl,
+  drag
+}: TileProps) {
   const big = a.bytes > LARGE && !gone;
   // Two imports can share a name ("hero"): their size, the day they were added or their uses tell them apart.
   const name = apart ? `${nameOf(a)} (${apart})` : nameOf(a);
@@ -120,61 +200,73 @@ const AssetTile = memo(function AssetTile({ a, reason, hurt, copies, broken, thu
   const wrong = broken ? 'damaged' : 'missing';
   const chip = hurt === 'all' ? 'Missing' : hurt === 'original' ? 'No original' : copies === 1 ? `Copy ${wrong}` : `Copies ${wrong}`;
   const chipShort = hurt === 'all' ? 'Missing' : hurt === 'original' ? 'Original' : copies === 1 ? 'Copy' : 'Copies';
-  const missingLabel = hurt === 'all' ? 'file missing' : hurt === 'original' ? 'original file missing, smaller copies still show' : copies === 1 ? `a smaller copy ${wrong}` : `smaller copies ${wrong}`;
+  const missingLabel =
+    hurt === 'all'
+      ? 'file missing'
+      : hurt === 'original'
+        ? 'original file missing, smaller copies still show'
+        : copies === 1
+          ? `a smaller copy ${wrong}`
+          : `smaller copies ${wrong}`;
   // In the library, a damaged tile says where its repair is: opening it shows the details, which hold it.
   const repair = gone && !reason && drag ? (hurt === 'copies' ? 'Open it to make the copies again.' : 'Open it to locate the file.') : '';
   // Its name where the tile has no room for it whole: a compact tile shows none, a long name is cut short, in words or by the box.
   return (
-    <Tooltip label={name} clipped={!(compact || apart || shortName(nameOf(a)) !== nameOf(a))} state={reason || repair || undefined} side="right">
-    <button
-      data-asset={a.id}
-      className={`asset-tile${reason ? ' blocked' : ''}${picked ? ' picked' : ''}`}
-      tabIndex={tabbable ? 0 : -1}
-      aria-pressed={picked}
-      aria-disabled={reason ? true : undefined}
-      aria-label={gone ? `${name}, ${missingLabel}` : big ? `${name}, large file, ${formatBytes(a.bytes)}` : name}
+    <Tooltip
+      label={name}
+      clipped={!(compact || apart || shortName(nameOf(a)) !== nameOf(a))}
+      state={reason || repair || undefined}
+      side="right"
     >
-      {hurt === 'all' ? (
-        // Nothing is left to show: a picture still on screen would only be the browser's memory of it.
-        <span className="asset-thumb asset-thumb-gone">
-          <ImageOff aria-hidden="true" />
-          {repair && !compact && (
-            <span className="asset-thumb-repair" aria-hidden="true">
-              Open to repair
-            </span>
-          )}
-        </span>
-      ) : (
-        <Thumb key={thumbKey} a={a} devUrl={devUrl} />
-      )}
-      {picked && (
-        <span className="asset-picked" aria-hidden="true">
-          <Check />
-        </span>
-      )}
-      {gone && (
-        <span className={`asset-size asset-gone${hurt === 'copies' ? (copies === 1 ? ' copy' : ' copies') : ''}`} aria-hidden="true">
-          <TriangleAlert />
-          {chipShort === chip ? (
-            <span>{chip}</span>
-          ) : (
-            <>
-              <span className="asset-chip-long">{chip}</span>
-              <span className="asset-chip-short">{chipShort}</span>
-            </>
-          )}
-        </span>
-      )}
-      {big && (
-        <span className="asset-size" aria-hidden="true">
-          <Info />
-          <span>{formatBytes(a.bytes)}</span>
-        </span>
-      )}
-      {/* Smaller thumbnails are for scanning by eye: the name is in the tile's tooltip and its spoken name. */}
-      {!compact && <span className="asset-name">{shortName(nameOf(a))}</span>}
-      {apart && !compact && <span className="asset-tile-id">{apart}</span>}
-    </button>
+      <button
+        data-asset={a.id}
+        className={`asset-tile${reason ? ' blocked' : ''}${picked ? ' picked' : ''}`}
+        tabIndex={tabbable ? 0 : -1}
+        aria-pressed={picked}
+        aria-disabled={reason ? true : undefined}
+        aria-label={gone ? `${name}, ${missingLabel}` : big ? `${name}, large file, ${formatBytes(a.bytes)}` : name}
+      >
+        {hurt === 'all' ? (
+          // Nothing is left to show: a picture still on screen would only be the browser's memory of it.
+          <span className="asset-thumb asset-thumb-gone">
+            <ImageOff aria-hidden="true" />
+            {repair && !compact && (
+              <span className="asset-thumb-repair" aria-hidden="true">
+                Open to repair
+              </span>
+            )}
+          </span>
+        ) : (
+          <Thumb key={thumbKey} a={a} devUrl={devUrl} />
+        )}
+        {picked && (
+          <span className="asset-picked" aria-hidden="true">
+            <Check />
+          </span>
+        )}
+        {gone && (
+          <span className={`asset-size asset-gone${hurt === 'copies' ? (copies === 1 ? ' copy' : ' copies') : ''}`} aria-hidden="true">
+            <TriangleAlert />
+            {chipShort === chip ? (
+              <span>{chip}</span>
+            ) : (
+              <>
+                <span className="asset-chip-long">{chip}</span>
+                <span className="asset-chip-short">{chipShort}</span>
+              </>
+            )}
+          </span>
+        )}
+        {big && (
+          <span className="asset-size" aria-hidden="true">
+            <Info />
+            <span>{formatBytes(a.bytes)}</span>
+          </span>
+        )}
+        {/* Smaller thumbnails are for scanning by eye: the name is in the tile's tooltip and its spoken name. */}
+        {!compact && <span className="asset-name">{shortName(nameOf(a))}</span>}
+        {apart && !compact && <span className="asset-tile-id">{apart}</span>}
+      </button>
     </Tooltip>
   );
 });
@@ -204,12 +296,16 @@ const FILE_WORDS = {
     moveTo: (used: number) => (used === 1 ? 'Move its link to' : `Move all ${used} links to`),
     move: 'Move',
     moveStep: (name: string) => `Move links from ${name}`,
-    moved: (n: number, from: string, to: string) => `${n === 1 ? 'The link' : `All ${n} links`} to ${from} now go${n === 1 ? 'es' : ''} to ${to}.`,
+    moved: (n: number, from: string, to: string) =>
+      `${n === 1 ? 'The link' : `All ${n} links`} to ${from} now go${n === 1 ? 'es' : ''} to ${to}.`,
     noMove: (name: string) => `${name} has a missing file, so links can’t move to it.`,
     keep: (used: number, others: boolean, editable: boolean) => {
       const them = used === 1 ? 'its link' : 'its links';
-      if (others) return `To remove this document, move ${them} to another one${editable ? `, or change ${used === 1 ? 'it' : 'them'} above` : ' first'}.`;
-      return editable ? `To remove this document, change ${used === 1 ? 'the link' : 'the links'} above first.` : `To remove this document, add another and move ${them} to it first.`;
+      if (others)
+        return `To remove this document, move ${them} to another one${editable ? `, or change ${used === 1 ? 'it' : 'them'} above` : ' first'}.`;
+      return editable
+        ? `To remove this document, change ${used === 1 ? 'the link' : 'the links'} above first.`
+        : `To remove this document, add another and move ${them} to it first.`;
     }
   },
   video: {
@@ -217,7 +313,8 @@ const FILE_WORDS = {
     noun: 'video',
     add: 'Add videos',
     formats: 'MP4 or WebM, up to 25 MB',
-    intro: 'Clips your site plays in its own player, such as a product demo or a looping showcase. To show one, choose it as a Video section’s video.',
+    intro:
+      'Clips your site plays in its own player, such as a product demo or a looping showcase. To show one, choose it as a Video section’s video.',
     used: 'used',
     unused: 'not used',
     file: 'Added from',
@@ -234,7 +331,9 @@ const FILE_WORDS = {
     keep: (used: number, others: boolean, editable: boolean) => {
       const places = used === 1 ? 'the place that plays it' : 'the places that play it';
       if (others) return `To remove this video, play another one there instead${editable ? `, or change ${places} above` : ' first'}.`;
-      return editable ? `To remove this video, change ${places} above first.` : `To remove this video, add another and play it there instead first.`;
+      return editable
+        ? `To remove this video, change ${places} above first.`
+        : `To remove this video, add another and play it there instead first.`;
     }
   },
   audio: {
@@ -242,7 +341,8 @@ const FILE_WORDS = {
     noun: 'recording',
     add: 'Add audio',
     formats: 'MP3, M4A, Ogg, Opus or WAV, up to 25 MB',
-    intro: 'Recordings visitors play on your site, such as a podcast episode or a song preview. To play one, add an Audio player section and choose it there.',
+    intro:
+      'Recordings visitors play on your site, such as a podcast episode or a song preview. To play one, add an Audio player section and choose it there.',
     used: 'used',
     unused: 'not used',
     file: 'Added from',
@@ -254,12 +354,15 @@ const FILE_WORDS = {
     moveTo: (used: number) => (used === 1 ? 'Play another recording there instead' : `Play another recording in all ${used} players`),
     move: 'Replace',
     moveStep: (name: string) => `Replace ${name}`,
-    moved: (n: number, from: string, to: string) => `${n === 1 ? 'The player' : `All ${n} players`} of ${from} now play${n === 1 ? 's' : ''} ${to}.`,
+    moved: (n: number, from: string, to: string) =>
+      `${n === 1 ? 'The player' : `All ${n} players`} of ${from} now play${n === 1 ? 's' : ''} ${to}.`,
     noMove: (name: string) => `${name} has a missing file, so it can’t play there instead.`,
     keep: (used: number, others: boolean, editable: boolean) => {
       const players = used === 1 ? 'the player that plays it' : 'the players that play it';
       if (others) return `To remove this recording, play another one there instead${editable ? `, or change ${players} above` : ' first'}.`;
-      return editable ? `To remove this recording, change ${players} above first.` : `To remove this recording, add another and play it there instead first.`;
+      return editable
+        ? `To remove this recording, change ${players} above first.`
+        : `To remove this recording, add another and play it there instead first.`;
     }
   }
 } as const;
@@ -271,7 +374,31 @@ const FILE_WORDS = {
  * the same kind. A file stays while anything uses it, so no link is ever left going nowhere and nothing is left playing
  * nothing.
  */
-function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onAdd, adding, over = false, devUrl = null }: { kind: 'document' | 'video' | 'audio'; state: ProjectState; docs: AssetRecord[]; usage: Record<string, number>; missingOf: Map<string, MissingAssetFiles>; reveal: string | null; onRevealed: () => void; onAdd: () => void; adding: boolean; over?: boolean; devUrl?: string | null }) {
+function FileList({
+  kind,
+  state,
+  docs,
+  usage,
+  missingOf,
+  reveal,
+  onRevealed,
+  onAdd,
+  adding,
+  over = false,
+  devUrl = null
+}: {
+  kind: 'document' | 'video' | 'audio';
+  state: ProjectState;
+  docs: AssetRecord[];
+  usage: Record<string, number>;
+  missingOf: Map<string, MissingAssetFiles>;
+  reveal: string | null;
+  onRevealed: () => void;
+  onAdd: () => void;
+  adding: boolean;
+  over?: boolean;
+  devUrl?: string | null;
+}) {
   const words = FILE_WORDS[kind];
   const video = kind === 'video';
   const nameOf = video ? videoName : kind === 'audio' ? audioName : documentName;
@@ -349,7 +476,9 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
     if (r) {
       toast(`Removed ${nameOf(a)}.`, 'info', undoAction(r));
       // Focus moves to the next document (the one before, for the last), else to the empty tab's Add documents.
-      requestAnimationFrame(() => ((next && toggles.current.get(next.id)) || document.querySelector<HTMLElement>('.doc-empty .asset-drop, .asset-add'))?.focus());
+      requestAnimationFrame(() =>
+        ((next && toggles.current.get(next.id)) || document.querySelector<HTMLElement>('.doc-empty .asset-drop, .asset-add'))?.focus()
+      );
     }
   };
   return (
@@ -398,7 +527,8 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                         <>
                           <TriangleAlert aria-hidden="true" />
                           {/* A comma, not a dot: a narrow row breaks after it, and no line starts or ends on a separator. */}
-                          <span className="doc-state-alert">File missing</span>, {used ? `${words.used} ${plural(used, 'time', 'times')}` : words.unused}
+                          <span className="doc-state-alert">File missing</span>,{' '}
+                          {used ? `${words.used} ${plural(used, 'time', 'times')}` : words.unused}
                         </>
                       ) : used ? (
                         `${capitalize(words.used)} ${plural(used, 'time', 'times')}`
@@ -415,7 +545,8 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                         <TriangleAlert aria-hidden="true" />
                         <div>
                           <span>
-                            <b>File missing.</b> Choose the original file or a replacement to {used ? words.restore(used) : 'make it available again'}.
+                            <b>File missing.</b> Choose the original file or a replacement to{' '}
+                            {used ? words.restore(used) : 'make it available again'}.
                           </span>
                           <div className="asset-missing-actions">
                             <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void replaceFile(a)}>
@@ -425,7 +556,14 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                         </div>
                       </div>
                     )}
-                    <Field label="Name" hint={<>{words.file} <span className="doc-file">{documentFileName(a)}</span></>}>
+                    <Field
+                      label="Name"
+                      hint={
+                        <>
+                          {words.file} <span className="doc-file">{documentFileName(a)}</span>
+                        </>
+                      }
+                    >
                       <DraftInput
                         className="input sm"
                         value={typeof a.name === 'string' ? a.name : ''}
@@ -439,14 +577,25 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                     </Field>
                     {/* A recording can be heard before it is placed, from the preview's own copy of the site's files. */}
                     {kind === 'audio' && !gone && devUrl && typeof a.file === 'string' && (
-                      <audio className="doc-audio" controls preload="none" src={assetUrl(devUrl, a.file) ?? undefined} aria-label={`Play ${nameOf(a)}`} />
+                      <audio
+                        className="doc-audio"
+                        controls
+                        preload="none"
+                        src={assetUrl(devUrl, a.file) ?? undefined}
+                        aria-label={`Play ${nameOf(a)}`}
+                      />
                     )}
                     <DocumentPlaces state={state} assetId={a.id} headingId={`doc-places-${a.id}`} words={words} />
                     <div className="doc-actions">
                       {/* A missing file is located from its note; a present one gets a new version here, and every link follows. */}
                       {!gone && (
                         <div className="doc-action">
-                          <button className="btn btn-sm" disabled={busy} onClick={() => void replaceFile(a)} aria-describedby={used ? `doc-replace-${a.id}` : undefined}>
+                          <button
+                            className="btn btn-sm"
+                            disabled={busy}
+                            onClick={() => void replaceFile(a)}
+                            aria-describedby={used ? `doc-replace-${a.id}` : undefined}
+                          >
                             <FileUp /> Replace file…
                           </button>
                           {used > 0 && (
@@ -462,7 +611,12 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                             {words.moveTo(used)}
                           </label>
                           <div className="doc-move-row">
-                            <select id={`doc-move-${a.id}`} className="select sm" value={others.some((d) => d.id === moveTo[a.id]) ? moveTo[a.id] : ''} onChange={(e) => setMoveTo((m) => ({ ...m, [a.id]: e.target.value }))}>
+                            <select
+                              id={`doc-move-${a.id}`}
+                              className="select sm"
+                              value={others.some((d) => d.id === moveTo[a.id]) ? moveTo[a.id] : ''}
+                              onChange={(e) => setMoveTo((m) => ({ ...m, [a.id]: e.target.value }))}
+                            >
                               <option value="" disabled id={`doc-move-choose-${a.id}`}>
                                 Choose a {words.noun}…
                               </option>
@@ -472,7 +626,12 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                                 </option>
                               ))}
                             </select>
-                            <button className="btn btn-sm" disabled={!others.some((d) => d.id === moveTo[a.id])} aria-describedby={others.some((d) => d.id === moveTo[a.id]) ? undefined : `doc-move-choose-${a.id}`} onClick={() => void moveLinks(a, moveTo[a.id])}>
+                            <button
+                              className="btn btn-sm"
+                              disabled={!others.some((d) => d.id === moveTo[a.id])}
+                              aria-describedby={others.some((d) => d.id === moveTo[a.id]) ? undefined : `doc-move-choose-${a.id}`}
+                              onClick={() => void moveLinks(a, moveTo[a.id])}
+                            >
                               {words.move}
                             </button>
                           </div>
@@ -481,7 +640,9 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                       {/* A linked document is never removed, so no link is left going nowhere: no dead button, just the way to free it. */}
                       {used ? (
                         <p className="asset-why">
-                          {synced ? `A synced entry uses this ${words.noun}. To remove it, change that entry at its source, or detach the collection first.` : words.keep(used, others.length > 0, editable)}
+                          {synced
+                            ? `A synced entry uses this ${words.noun}. To remove it, change that entry at its source, or detach the collection first.`
+                            : words.keep(used, others.length > 0, editable)}
                         </p>
                       ) : (
                         // Apart from the rest, past its own divider: the one action that takes the document away.
@@ -507,7 +668,17 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
  * Where the site links to a document or plays a video or a recording, under a heading: each place a row that goes there, as the image
  * details list theirs.
  */
-function DocumentPlaces({ state, assetId, headingId, words }: { state: ProjectState; assetId: string; headingId: string; words: (typeof FILE_WORDS)[keyof typeof FILE_WORDS] }) {
+function DocumentPlaces({
+  state,
+  assetId,
+  headingId,
+  words
+}: {
+  state: ProjectState;
+  assetId: string;
+  headingId: string;
+  words: (typeof FILE_WORDS)[keyof typeof FILE_WORDS];
+}) {
   const places = placesOf(state, assetId);
   return (
     <section className="doc-places" aria-labelledby={headingId}>
@@ -522,13 +693,28 @@ function DocumentPlaces({ state, assetId, headingId, words }: { state: ProjectSt
                 {/* One run of text, so a narrow sidebar wraps it between words, never inside one. */}
                 <span className="doc-place">
                   <span className="where">{p.where}</span>
-                  {p.what && <> <span className="what">{p.what}</span></>}
+                  {p.what && (
+                    <>
+                      {' '}
+                      <span className="what">{p.what}</span>
+                    </>
+                  )}
                 </span>
                 {p.count > 1 && <span className="times">{words.times(p.count)}</span>}
                 {p.go && <ChevronRight className="go" aria-hidden="true" />}
               </>
             );
-            return <li key={p.key}>{p.go ? <button className="asset-use" onClick={p.go}>{inner}</button> : <span className="asset-use static">{inner}</span>}</li>;
+            return (
+              <li key={p.key}>
+                {p.go ? (
+                  <button className="asset-use" onClick={p.go}>
+                    {inner}
+                  </button>
+                ) : (
+                  <span className="asset-use static">{inner}</span>
+                )}
+              </li>
+            );
           })}
         </ul>
       ) : (
@@ -567,14 +753,21 @@ const GONE = 'That component can no longer be changed here.';
  * design, opened in Component Studio. For a placed component's image, the inspector opens the field it is in: in a
  * gallery or team, that row, opened.
  */
-const revealUse = (owner: OwnerRef, nodeId: string, field?: UseField, label = 'That image') => () => {
-  if (owner.kind === 'page') selectPage(owner.id);
-  else if (owner.kind === 'template') openLayout(owner.id);
-  else if (owner.kind === 'component' && !openComponentStudio(owner.id)) return toast(GONE, 'info');
-  else if (owner.kind === 'shell' && !goToShellPart(owner.id, nodeId)) return toast(`No page shows the shared ${owner.id}.`, 'info');
-  const opening = getState().snapshot?.workspaceKey;
-  setState({ selection: { owner, instancePath: [], nodeId }, rightTab: 'inspect', dockOpen: true, ...(field && opening ? { inspectorFocus: inspectorFocusRequest({ opening, owner, nodeId, ...field, label }) } : {}) });
-};
+const revealUse =
+  (owner: OwnerRef, nodeId: string, field?: UseField, label = 'That image') =>
+  () => {
+    if (owner.kind === 'page') selectPage(owner.id);
+    else if (owner.kind === 'template') openLayout(owner.id);
+    else if (owner.kind === 'component' && !openComponentStudio(owner.id)) return toast(GONE, 'info');
+    else if (owner.kind === 'shell' && !goToShellPart(owner.id, nodeId)) return toast(`No page shows the shared ${owner.id}.`, 'info');
+    const opening = getState().snapshot?.workspaceKey;
+    setState({
+      selection: { owner, instancePath: [], nodeId },
+      rightTab: 'inspect',
+      dockOpen: true,
+      ...(field && opening ? { inspectorFocus: inspectorFocusRequest({ opening, owner, nodeId, ...field, label }) } : {})
+    });
+  };
 
 /** Frames to wait for the Inspector to show what a component's starting value opened, before giving up quietly. */
 const OVERVIEW_FRAMES = 60;
@@ -585,40 +778,52 @@ const OVERVIEW_FRAMES = 60;
  * that way (a list's starting rows, a property nothing shows, several properties at once), the component with nothing
  * selected and, for a managed one, its Properties opened.
  */
-const openComponentDefaults = (definitionId: string, prop?: string, content: 'image' | 'link' = 'image', part?: string) => () => {
-  if (!openComponentStudio(definitionId)) return toast(GONE, 'info');
-  const s = getState();
-  const def = s.snapshot?.state.components[definitionId];
-  const nodeId = def && prop ? defaultEditorNode(def, prop, content, part) : null;
-  setState({ selection: nodeId ? { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId } : null });
-  if (def?.kind !== 'managed') return;
-  const opening = s.snapshot!.workspaceKey;
-  const field = prop ? `[data-field="${CSS.escape(prop)}"][data-content="${content}"]` : '';
-  let frames = 0;
-  const step = () => {
-    const now = getState();
-    // Gone elsewhere meanwhile (another component, another part selected, another project): nothing more opens.
-    if (now.snapshot?.workspaceKey !== opening || now.definitionMode?.definitionId !== definitionId || (now.selection?.nodeId ?? null) !== nodeId) return;
-    if (nodeId) {
-      if (document.querySelector(`#dock-panel-inspect ${field}`)) return openSection('def-content', { focus: `${field} :is(input, select, textarea, button)` });
-      // Content shows its fields only while open: opened on the way.
-      openSection('def-content', { scroll: false });
-    } else if (document.querySelector('#dock-panel-inspect .insp-part-list')) return openSection('def-properties');
-    if (++frames < OVERVIEW_FRAMES) requestAnimationFrame(step);
+const openComponentDefaults =
+  (definitionId: string, prop?: string, content: 'image' | 'link' = 'image', part?: string) =>
+  () => {
+    if (!openComponentStudio(definitionId)) return toast(GONE, 'info');
+    const s = getState();
+    const def = s.snapshot?.state.components[definitionId];
+    const nodeId = def && prop ? defaultEditorNode(def, prop, content, part) : null;
+    setState({ selection: nodeId ? { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId } : null });
+    if (def?.kind !== 'managed') return;
+    const opening = s.snapshot!.workspaceKey;
+    const field = prop ? `[data-field="${CSS.escape(prop)}"][data-content="${content}"]` : '';
+    let frames = 0;
+    const step = () => {
+      const now = getState();
+      // Gone elsewhere meanwhile (another component, another part selected, another project): nothing more opens.
+      if (
+        now.snapshot?.workspaceKey !== opening ||
+        now.definitionMode?.definitionId !== definitionId ||
+        (now.selection?.nodeId ?? null) !== nodeId
+      )
+        return;
+      if (nodeId) {
+        if (document.querySelector(`#dock-panel-inspect ${field}`))
+          return openSection('def-content', { focus: `${field} :is(input, select, textarea, button)` });
+        // Content shows its fields only while open: opened on the way.
+        openSection('def-content', { scroll: false });
+      } else if (document.querySelector('#dock-panel-inspect .insp-part-list')) return openSection('def-properties');
+      if (++frames < OVERVIEW_FRAMES) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
-};
 
 /** Whether a component's design and starting values can be changed in Component Studio: the project's own. */
 const editable = (state: ProjectState, definitionId: string) => state.components[definitionId]?.owner === 'project';
 
 /** Where a use in an element or a component goes: that element (in Component Studio for a design), or where the
  *  component's starting value is changed. None for a theme component's, which can't be changed. */
-function goToPlace(state: ProjectState, p: Pick<PlaceLabel, 'at' | 'field' | 'what' | 'definitionId' | 'prop' | 'part' | 'post'>): (() => void) | undefined {
+function goToPlace(
+  state: ProjectState,
+  p: Pick<PlaceLabel, 'at' | 'field' | 'what' | 'definitionId' | 'prop' | 'part' | 'post'>
+): (() => void) | undefined {
   if (p.at) return revealUse(p.at.owner, p.at.nodeId, p.field, p.what);
   const post = p.post;
   // An alt text check of an entry's featured image or picture field opens the entry at the control for its words (#3115).
-  if (post?.field || post?.value) return () => void openEntryField(post.collectionId, post.entryId, post.field ?? 'title', undefined, undefined, post.value);
+  if (post?.field || post?.value)
+    return () => void openEntryField(post.collectionId, post.entryId, post.field ?? 'title', undefined, undefined, post.value);
   if (post) return () => void openPost(post.collectionId, post.entryId, post.n);
   return p.definitionId && editable(state, p.definitionId) ? openComponentDefaults(p.definitionId, p.prop, 'image', p.part) : undefined;
 }
@@ -629,7 +834,8 @@ function goToPlace(state: ProjectState, p: Pick<PlaceLabel, 'at' | 'field' | 'wh
  */
 export function showUse(state: ProjectState, u: ImageUseRow): (() => void) | undefined {
   if (u.at || u.definitionId || u.post) return goToPlace(state, u);
-  if (u.setting === 'site') return () => void openSiteSettings(u.target?.kind === 'site' && isSiteDetailsField(u.target.field) ? u.target.field : 'socialImage');
+  if (u.setting === 'site')
+    return () => void openSiteSettings(u.target?.kind === 'site' && isSiteDetailsField(u.target.field) ? u.target.field : 'socialImage');
   const pageId = u.setting?.pageId;
   return pageId ? () => showPageSettings(pageId) : undefined;
 }
@@ -647,7 +853,10 @@ function changeHint(state: ProjectState, u: ImageUseRow): string | undefined {
 }
 
 /** What a use's button says it does: shows the element, or opens the component its starting image belongs to. */
-const showLabel = (state: ProjectState, u: Pick<PlaceLabel, 'at' | 'definitionId' | 'what' | 'where'>) => (!u.at && u.definitionId ? `Open ${state.components[u.definitionId]?.name ?? u.where} in Component Studio` : `Show ${u.what} on ${u.where}`);
+const showLabel = (state: ProjectState, u: Pick<PlaceLabel, 'at' | 'definitionId' | 'what' | 'where'>) =>
+  !u.at && u.definitionId
+    ? `Open ${state.components[u.definitionId]?.name ?? u.where} in Component Studio`
+    : `Show ${u.what} on ${u.where}`;
 
 /** Every place a document is linked from, or a video plays, by the same rules as the engine's usage count. */
 export function placesOf(state: ProjectState, assetId: string): Place[] {
@@ -668,9 +877,18 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       const what = displayName(state, n);
       const key = `${t.owner.kind}/${t.owner.id}/${n.id}`;
       if (t.owner.kind === 'page') out.push({ key, icon: 'page', where: t.label, what, count: c, go: revealUse(t.owner, n.id) });
-      else if (t.owner.kind === 'shell') out.push({ key, icon: 'shell', where: `Shared ${t.label.toLowerCase()}`, what, count: c, go: revealUse(t.owner, n.id) });
+      else if (t.owner.kind === 'shell')
+        out.push({ key, icon: 'shell', where: `Shared ${t.label.toLowerCase()}`, what, count: c, go: revealUse(t.owner, n.id) });
       else if (t.owner.kind === 'template') out.push({ key, icon: 'page', where: t.label, what, count: c, go: revealUse(t.owner, n.id) });
-      else out.push({ key, icon: 'component', where: `${t.label} design`, what, count: c, ...(editable(state, t.owner.id) ? { go: revealUse(t.owner, n.id) } : {}) });
+      else
+        out.push({
+          key,
+          icon: 'component',
+          where: `${t.label} design`,
+          what,
+          count: c,
+          ...(editable(state, t.owner.id) ? { go: revealUse(t.owner, n.id) } : {})
+        });
     }
   }
   for (const d of Object.values(state.components)) {
@@ -681,11 +899,20 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
     const one = props.length === 1 ? d.properties[props[0]] : undefined;
     const parts = one?.type === 'object' ? Object.keys(one.fields).filter((f) => count(one.default?.[f]) + count(one.fields[f])) : [];
     const go = openComponentDefaults(d.id, one ? props[0] : undefined, 'link', parts.length === 1 ? parts[0] : undefined);
-    if (c) out.push({ key: `default/${d.id}`, icon: 'component', where: `${d.name} default`, what: `Starting ${word} for new copies`, count: c, ...(editable(state, d.id) ? { go } : {}) });
+    if (c)
+      out.push({
+        key: `default/${d.id}`,
+        icon: 'component',
+        where: `${d.name} default`,
+        what: `Starting ${word} for new copies`,
+        count: c,
+        ...(editable(state, d.id) ? { go } : {})
+      });
   }
   for (const p of Object.values(state.pages)) {
     const c = count(p.seo) + (p.seo.socialImage === assetId ? 1 : 0);
-    if (c) out.push({ key: `seo/${p.id}`, icon: 'page', where: p.title, what: 'Sharing image', count: c, go: () => showPageSettings(p.id) });
+    if (c)
+      out.push({ key: `seo/${p.id}`, icon: 'page', where: p.title, what: 'Sharing image', count: c, go: () => showPageSettings(p.id) });
   }
   for (const collectionId of Object.keys(state.collections ?? {}).sort()) {
     const collection = state.collections[collectionId];
@@ -695,19 +922,51 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
       const { entry } = v;
       // A field's default is in no one entry, and Collection settings has no editor for it: it is listed only.
       if (!entry) {
-        out.push({ key: `field/${collectionId}/${v.name}`, icon: 'post', where: `${collection.settings.name} default`, what: `${v.field.label}: starting ${word} for new entries`, count: c });
+        out.push({
+          key: `field/${collectionId}/${v.name}`,
+          icon: 'post',
+          where: `${collection.settings.name} default`,
+          what: `${v.field.label}: starting ${word} for new entries`,
+          count: c
+        });
         continue;
       }
       // A synced entry is changed at its source, and the writer shows, but can't edit, text holding a download.
       const synced = isReadOnlyCollection(collection);
       const fixed = synced || (!v.field && articleProblem(entry.body) !== null);
-      out.push({ key: `entry/${collectionId}/${entry.id}/${v.name ?? ''}`, icon: 'post', where: entry.title || entry.id, what: v.field?.label ?? 'In the text', count: c, go: () => void openPost(collectionId, entry.id), ...(fixed ? { fixed: true as const } : {}), ...(synced ? { synced: true as const } : {}) });
+      out.push({
+        key: `entry/${collectionId}/${entry.id}/${v.name ?? ''}`,
+        icon: 'post',
+        where: entry.title || entry.id,
+        what: v.field?.label ?? 'In the text',
+        count: c,
+        go: () => void openPost(collectionId, entry.id),
+        ...(fixed ? { fixed: true as const } : {}),
+        ...(synced ? { synced: true as const } : {})
+      });
     }
   }
   // The site's own pictures are in Site settings' Site details, each at its field (#2894).
-  if (state.site.favicon === assetId) out.push({ key: 'favicon', icon: 'site', where: 'Site', what: 'Browser tab icon', count: 1, go: () => void openSiteSettings('favicon') });
-  if (state.site.socialImage === assetId) out.push({ key: 'social', icon: 'site', where: 'Site', what: 'Sharing image', count: 1, go: () => void openSiteSettings('socialImage') });
-  if (state.site.identity?.logo === assetId) out.push({ key: 'logo', icon: 'site', where: 'Site', what: 'Publisher logo', count: 1, go: () => void openSiteSettings('logo') });
+  if (state.site.favicon === assetId)
+    out.push({
+      key: 'favicon',
+      icon: 'site',
+      where: 'Site',
+      what: 'Browser tab icon',
+      count: 1,
+      go: () => void openSiteSettings('favicon')
+    });
+  if (state.site.socialImage === assetId)
+    out.push({
+      key: 'social',
+      icon: 'site',
+      where: 'Site',
+      what: 'Sharing image',
+      count: 1,
+      go: () => void openSiteSettings('socialImage')
+    });
+  if (state.site.identity?.logo === assetId)
+    out.push({ key: 'logo', icon: 'site', where: 'Site', what: 'Publisher logo', count: 1, go: () => void openSiteSettings('logo') });
   return out;
 }
 
@@ -861,7 +1120,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const missingAssets = snap?.missingAssets;
   const missingOf = useMemo(() => new Map((missingAssets ?? []).map((m) => [m.assetId, m])), [missingAssets]);
   // Images and fonts are listed apart: a font is never shown, picked or replaced as a picture.
-  const assets = useMemo(() => sortAssets(Object.values(assetsDoc ?? {}).filter((a) => a?.kind === 'image'), assetSort), [assetsDoc, assetSort]);
+  const assets = useMemo(
+    () =>
+      sortAssets(
+        Object.values(assetsDoc ?? {}).filter((a) => a?.kind === 'image'),
+        assetSort
+      ),
+    [assetsDoc, assetSort]
+  );
   // The series shown while browsing, and while picking a replacement: the picker opens on every series, so a
   // series chosen to browse never hides the image wanted in its place.
   const browseSeries = useAssetSeries(assets, opening);
@@ -875,7 +1141,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const assetUsage = snap?.assetUsage;
   /** What tells apart each image whose name another image has, compared as the AI chat compares names. */
   const sameNames = useMemo(() => sameNameLabels(assets, assetUsage ?? {}, (a) => nameOf(a).toLowerCase()), [assets, assetUsage]);
-  const fonts = useMemo(() => Object.values(assetsDoc ?? {}).filter(isValidFontAsset).sort((a, b) => fontLabel(a).localeCompare(fontLabel(b))), [assetsDoc]);
+  const fonts = useMemo(
+    () =>
+      Object.values(assetsDoc ?? {})
+        .filter(isValidFontAsset)
+        .sort((a, b) => fontLabel(a).localeCompare(fontLabel(b))),
+    [assetsDoc]
+  );
   const documents = useMemo(() => (snap ? libraryDocuments(snap.state) : []), [snap]);
   const recordings = useMemo(() => (snap ? libraryAudio(snap.state) : []), [snap]);
   // The document "Open in Assets" asked for, until the list has opened it.
@@ -921,7 +1193,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const hadFocus = document.activeElement === document.body || !!document.activeElement?.closest('.asset-host');
       setSelected(null);
       setReplacing(false);
-      if (hadFocus) requestAnimationFrame(() => (document.querySelector<HTMLElement>('.asset-tools input') ?? document.querySelector<HTMLElement>('.asset-drop'))?.focus());
+      if (hadFocus)
+        requestAnimationFrame(() =>
+          (document.querySelector<HTMLElement>('.asset-tools input') ?? document.querySelector<HTMLElement>('.asset-drop'))?.focus()
+        );
     }
   }, [selected, assetsDoc]);
   // "Show image" (an import kept here rather than placed) opens that image's details.
@@ -1017,7 +1292,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const query = replacing ? pickQ : q;
   const needle = query.trim().toLowerCase();
   const series = replacing ? pickSeries : browseSeries;
-  const matches = (a: AssetRecord) => (!series.key || inSeries(a, series.key)) && (!needle || `${a.name} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle));
+  const matches = (a: AssetRecord) =>
+    (!series.key || inSeries(a, series.key)) &&
+    (!needle || `${a.name} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle));
   const found = assets.filter((a) => matches(a) && !(replacing && a.id === sel?.id));
   const foundUnused = found.filter((a) => !usage[a.id]);
   // Images with files missing from the project folder, so they can be found without scrolling the whole library.
@@ -1025,7 +1302,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Fonts whose file is missing, flagged on their tab as images are.
   const lostFonts = fonts.filter((a) => missingOf.get(a.id)?.original).length;
   const foundDamaged = found.filter((a) => missingOf.has(a.id));
-  const mode = replacing ? 'all' : filter === 'unused' && unused.length ? 'unused' : filter === 'missing' && damaged.length ? 'missing' : 'all';
+  const mode = replacing
+    ? 'all'
+    : filter === 'unused' && unused.length
+      ? 'unused'
+      : filter === 'missing' && damaged.length
+        ? 'missing'
+        : 'all';
   const shown = mode === 'unused' ? foundUnused : mode === 'missing' ? foundDamaged : found;
   const missingDocs = documents.filter((d) => missingOf.get(d.id)?.original).length;
   const missingVideos = videos.filter((d) => missingOf.get(d.id)?.original).length;
@@ -1072,7 +1355,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const body = gridBody();
     const focused = document.activeElement?.closest<HTMLElement>('[data-asset]');
     const top = body?.getBoundingClientRect().top ?? 0;
-    const first = focused ?? [...(body?.querySelectorAll<HTMLElement>('[data-asset]') ?? [])].find((t) => t.getBoundingClientRect().bottom > top + 8);
+    const first =
+      focused ?? [...(body?.querySelectorAll<HTMLElement>('[data-asset]') ?? [])].find((t) => t.getBoundingClientRect().bottom > top + 8);
     densityAnchor.current = body && body.scrollTop > 0 ? (first?.dataset.asset ?? null) : null;
     setCompact(!compact);
   };
@@ -1106,7 +1390,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       if (!plan) return { ids: [], added: [], failed: false, reviewed: false, chosen: 0 };
       setAdding(true);
       perfMark('import.requested', { files: plan.paths.length, revision: getState().snapshot?.revision ?? null });
-      const r: { ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string } = await api.project.importAssets(plan.paths, only, plan.choices).catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The files couldn’t be added: ${e.message}` }));
+      const r: { ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string } = await api.project
+        .importAssets(plan.paths, only, plan.choices)
+        .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The files couldn’t be added: ${e.message}` }));
       // What arrived is told by kind once the new records reach this window (they come in one snapshot).
       if (r.assetIds.length) await assetArrived(r.assetIds[r.assetIds.length - 1], plan.choices.opening);
       const added = r.assetIds.filter((id) => !before.has(id));
@@ -1123,10 +1409,20 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const parts = [
         addedImages ? `Added ${plural(addedImages, 'image', 'images')}.` : '',
         addedFonts ? `Added ${plural(addedFonts, 'font', 'fonts')}. Use ${addedFonts === 1 ? 'it' : 'them'} in Site styles.` : '',
-        addedDocuments ? `Added ${plural(addedDocuments, 'document', 'documents')}. Link a button to ${addedDocuments === 1 ? 'it' : 'them'}: choose Document as the link’s destination.` : '',
-        addedVideos ? `Added ${plural(addedVideos, 'video', 'videos')}. Choose ${addedVideos === 1 ? 'it' : 'one'} as a Video section’s video to show ${addedVideos === 1 ? 'it' : 'it on a page'}.` : '',
-        addedAudio ? `Added ${plural(addedAudio, 'recording', 'recordings')}. Play ${addedAudio === 1 ? 'it' : 'them'} with an Audio player section.` : '',
-        restored.length ? (restoredName ? `Put back the missing file of ${restoredName}.` : `Put back the missing files of ${plural(restored.length, 'font', 'fonts')}.`) : '',
+        addedDocuments
+          ? `Added ${plural(addedDocuments, 'document', 'documents')}. Link a button to ${addedDocuments === 1 ? 'it' : 'them'}: choose Document as the link’s destination.`
+          : '',
+        addedVideos
+          ? `Added ${plural(addedVideos, 'video', 'videos')}. Choose ${addedVideos === 1 ? 'it' : 'one'} as a Video section’s video to show ${addedVideos === 1 ? 'it' : 'it on a page'}.`
+          : '',
+        addedAudio
+          ? `Added ${plural(addedAudio, 'recording', 'recordings')}. Play ${addedAudio === 1 ? 'it' : 'them'} with an Audio player section.`
+          : '',
+        restored.length
+          ? restoredName
+            ? `Put back the missing file of ${restoredName}.`
+            : `Put back the missing files of ${plural(restored.length, 'font', 'fonts')}.`
+          : '',
         already ? `${plural(already, 'file was', 'files were')} already here.` : '',
         r.note ?? '',
         r.message ?? ''
@@ -1165,14 +1461,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     }
     if (reviewed && ids.length && opening && !(await assetArrived(ids[ids.length - 1], opening))) return true;
     // Only while the panel shows what it did when the import began: another import, a replacement, or the panel gone.
-    const still = run === importRun.current && replaceSession.current === session && selectedNow.current === shownBefore && getState().snapshot?.workspaceKey === opening;
+    const still =
+      run === importRun.current &&
+      replaceSession.current === session &&
+      selectedNow.current === shownBefore &&
+      getState().snapshot?.workspaceKey === opening;
     const image = reviewed && still ? ids.find((id) => getState().snapshot?.state.assets.assets[id]?.kind === 'image') : undefined;
     if (image) {
       // A photo dropped on the Fonts or Documents tab still opens among the images, so Back goes there.
       setSection('images');
       setSelected(image);
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
-    } else if (added.length && wasEmpty && still && section === 'images') requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-add')?.focus());
+    } else if (added.length && wasEmpty && still && section === 'images')
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-add')?.focus());
     return chosen > 0;
   };
 
@@ -1206,16 +1507,32 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     requestAnimationFrame(() => {
       if (!here()) return;
       // Another dialog opened meanwhile keeps its place: what failed is said instead.
-      if (!document.querySelector('[role="dialog"]')) setUrlImport({ opening, draft: went ? { text: [...failed.map((p) => p.url), ...waiting].join('\n'), problems: failed, added, waiting } : { ...draft, waiting: [] } });
+      if (!document.querySelector('[role="dialog"]'))
+        setUrlImport({
+          opening,
+          draft: went
+            ? { text: [...failed.map((p) => p.url), ...waiting].join('\n'), problems: failed, added, waiting }
+            : { ...draft, waiting: [] }
+        });
       else {
         // The dialog can't come back now: what is left is kept for the next time it opens.
         const left = went ? [...failed.map((p) => p.url), ...waiting].join('\n') : draft.text;
         urlKept.current = left.trim() ? { opening, text: left } : null;
         // Without what may be private in an address (a sign-in, a query): the notice stays until it is dismissed.
         const plain = (url: string) => (URL.canParse(url) ? new URL(url).host + new URL(url).pathname : 'an address');
-        const why = failed.length ? `Not imported: ${failed.map((p) => `${plain(p.url)} (${p.problem.replace(/\.$/, '')})`).join(', ')}.` : '';
-        const later = went && waiting.length ? `${plural(waiting.length, 'more address was', 'more addresses were')} not imported: import them from URL again.` : '';
-        toast([went ? '' : 'The images were not imported because another dialog is open. Import them again once it is closed.', why, later].filter(Boolean).join(' '), 'error');
+        const why = failed.length
+          ? `Not imported: ${failed.map((p) => `${plain(p.url)} (${p.problem.replace(/\.$/, '')})`).join(', ')}.`
+          : '';
+        const later =
+          went && waiting.length
+            ? `${plural(waiting.length, 'more address was', 'more addresses were')} not imported: import them from URL again.`
+            : '';
+        toast(
+          [went ? '' : 'The images were not imported because another dialog is open. Import them again once it is closed.', why, later]
+            .filter(Boolean)
+            .join(' '),
+          'error'
+        );
       }
     });
   };
@@ -1234,15 +1551,24 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const session = replaceSession.current;
     setCopying(true);
     try {
-      const r = await api.project.makeWebCopy(from, { replace, opening }).catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.makeWebCopy>>);
+      const r = await api.project
+        .makeWebCopy(from, { replace, opening })
+        .catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.makeWebCopy>>);
       // Nothing is said about a project that has been closed or opened again since.
       if (getState().snapshot?.workspaceKey !== opening) return;
       if (!r.ok || !r.assetId) {
         if (r.message) toast(r.message, r.ok ? 'info' : 'error');
         return;
       }
-      const undo = r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined;
-      toast(replace ? `A web-sized copy now shows in ${n === 1 ? 'its place' : `all ${n} places`} instead of ${name}. The original is still in Assets.` : r.message ?? `Added a web-sized copy of ${name}.`, 'info', undo);
+      const undo =
+        r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined;
+      toast(
+        replace
+          ? `A web-sized copy now shows in ${n === 1 ? 'its place' : `all ${n} places`} instead of ${name}. The original is still in Assets.`
+          : (r.message ?? `Added a web-sized copy of ${name}.`),
+        'info',
+        undo
+      );
       // The copy opens only while the author is still looking at the image it was made from.
       if ((await assetArrived(r.assetId, opening)) && selectedNow.current === from && replaceSession.current === session) {
         replaceSession.current++;
@@ -1267,7 +1593,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     setEditing(true);
     try {
       const r = await api.project
-        .editImage(at.asset.id, { edit, expected: { hash: at.asset.hash, edit: currentEdit(at.asset), source: editSourceOf(at.asset).hash }, opening: at.opening })
+        .editImage(at.asset.id, {
+          edit,
+          expected: { hash: at.asset.hash, edit: currentEdit(at.asset), source: editSourceOf(at.asset).hash },
+          opening: at.opening
+        })
         .catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.editImage>>);
       // Nothing is said about a project that has been closed or opened again since.
       if (getState().snapshot?.workspaceKey !== at.opening) return;
@@ -1280,9 +1610,16 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       setCropping(null);
       // Already that picture: nothing changed, nothing to say.
       if (!r.entryId) return;
-      const undo = r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: at.opening }) : undefined;
+      const undo =
+        r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: at.opening }) : undefined;
       const what = !edit ? null : edit.crop && edit.rotate ? 'Cropped and rotated' : edit.crop ? 'Cropped' : 'Rotated';
-      toast(what ? `${what} ${name}. Every place it’s used shows the change, and the original is kept.` : `${name} shows as it was added, everywhere it’s used.`, 'info', undo);
+      toast(
+        what
+          ? `${what} ${name}. Every place it’s used shows the change, and the original is kept.`
+          : `${name} shows as it was added, everywhere it’s used.`,
+        'info',
+        undo
+      );
     } finally {
       setEditing(false);
     }
@@ -1293,7 +1630,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const opening = getState().snapshot?.workspaceKey;
     const source = editSourceOf(a);
     // Only the original the dialog shows: one the image no longer has is not put back.
-    const r = await api.project.locateEditSource(a.id, { file: source.file, hash: source.hash }).catch((e: Error) => ({ ok: false, message: e.message }));
+    const r = await api.project
+      .locateEditSource(a.id, { file: source.file, hash: source.hash })
+      .catch((e: Error) => ({ ok: false, message: e.message }));
     if (getState().snapshot?.workspaceKey !== opening) return false;
     if (r.message) toast(r.message, r.ok ? 'info' : 'error');
     return r.ok;
@@ -1324,7 +1663,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     // A second choice while the first is on its way replaces nothing more.
     if (!sel || withId === sel.id || replacingNow.current || only?.uses.length === 0) return;
     // Checked again on the way in: a picture whose file has gone would carry the problem into every place.
-    if (getState().snapshot?.missingAssets.some((m) => m.assetId === withId)) return toast('That image has missing files, so it can’t replace another image. Repair it in its details first.', 'error');
+    if (getState().snapshot?.missingAssets.some((m) => m.assetId === withId))
+      return toast('That image has missing files, so it can’t replace another image. Repair it in its details first.', 'error');
     const n = only?.uses.length ?? (places.length || usage[sel.id] || 0);
     const target = getState().snapshot?.state.assets.assets[withId];
     const uses = only?.uses.flatMap((u) => (u.target ? [u.target] : []));
@@ -1346,7 +1686,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       // Uses with a description of their own, or none now, are listed with both images for the author to check, also
       // after the project reopens.
       const review = (r.results?.[0]?.altReview ?? []) as AltReview[];
-      if (review.length && r.entryId) keepAltReview({ entryId: r.entryId, assetId: sel.id, withId, review }, { workspaceKey: r.workspaceKey, revision: r.revision });
+      if (review.length && r.entryId)
+        keepAltReview({ entryId: r.entryId, assetId: sel.id, withId, review }, { workspaceKey: r.workspaceKey, revision: r.revision });
       const check = review.length > 0 && !!r.entryId && selectedNow.current === sel.id;
       const more = check ? ` Check the alt text in ${review.length === 1 ? 'one place' : `${review.length} places`} below.` : '';
       const where = only ? (n === 1 ? 'the place you chose' : `the ${n} places you chose`) : n === 1 ? 'its place' : `all ${n} places`;
@@ -1359,7 +1700,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (fixing) return;
     setFixing(true);
     try {
-      const r: { ok: boolean; message?: string; action?: Toast['action'] } = await run().catch((e: Error) => ({ ok: false, message: e.message }));
+      const r: { ok: boolean; message?: string; action?: Toast['action'] } = await run().catch((e: Error) => ({
+        ok: false,
+        message: e.message
+      }));
       if (r.message) toast(r.message, r.ok ? 'info' : 'error', r.action);
       // The repair buttons go once the files are back: focus stays in the image's details.
       if (r.ok) requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
@@ -1380,7 +1724,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const review = r.altReview ?? [];
       // With nothing to check, a review still open from replacing this image stays. Main has saved it already, so a
       // project closed before this reply still offers it (controller.locateAsset).
-      if (review.length) keepAltReview({ entryId: r.entryId, assetId: a.id, withId: a.id, review, ...(r.hash ? { picture: r.hash } : {}) }, undo);
+      if (review.length)
+        keepAltReview({ entryId: r.entryId, assetId: a.id, withId: a.id, review, ...(r.hash ? { picture: r.hash } : {}) }, undo);
       const check = review.length > 0 && selectedNow.current === a.id;
       const more = check ? ` Check the alt text in ${review.length === 1 ? 'one place' : `${review.length} places`} below.` : '';
       return { ...r, message: `${r.message ?? ''}${more}`, action: undoAction(undo) };
@@ -1397,7 +1742,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   };
   const removeMany = async (list: AssetRecord[]) => {
     const label = list.length === 1 ? `Remove ${nameOf(list[0])}` : `Remove ${list.length} unused images`;
-    const r = await commitOps(list.map((a) => ({ type: 'asset.remove' as const, assetId: a.id })), label);
+    const r = await commitOps(
+      list.map((a) => ({ type: 'asset.remove' as const, assetId: a.id })),
+      label
+    );
     if (r) {
       toast(`Removed ${plural(list.length, 'unused image', 'unused images')}.`, 'info', undoAction(r));
       if (list.length === unused.length) setFilter('all');
@@ -1408,7 +1756,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   /** Escape leaves the details (or the replace picker), unless it is reverting a field or clearing a search. */
   const onEscape = (fn: () => void) => (e: React.KeyboardEvent) => {
     const t = e.target as HTMLInputElement;
-    if (e.key !== 'Escape' || t.matches('textarea, input:not([type="search"]):not([type="checkbox"])') || (t.matches('input:not([type="checkbox"])') && t.value)) return;
+    if (
+      e.key !== 'Escape' ||
+      t.matches('textarea, input:not([type="search"]):not([type="checkbox"])') ||
+      (t.matches('input:not([type="checkbox"])') && t.value)
+    )
+      return;
     e.stopPropagation();
     fn();
   };
@@ -1448,11 +1801,25 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    *  the tile last focused. */
   const gridKeys = (e: React.KeyboardEvent<HTMLElement>) => {
     const at = document.activeElement;
-    if (!(at instanceof HTMLElement) || !at.matches('[data-asset]') || !e.currentTarget.contains(at) || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (
+      !(at instanceof HTMLElement) ||
+      !at.matches('[data-asset]') ||
+      !e.currentTarget.contains(at) ||
+      e.altKey ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey
+    )
+      return;
     const i = shown.findIndex((a) => a.id === at.dataset.asset);
     if (i < 0) return;
     const cols = Math.min(gridApi.current?.columns() ?? 1, shown.length);
-    const to = ({ ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - cols, ArrowDown: i + cols, Home: 0, End: shown.length - 1 } as Record<string, number>)[e.key];
+    const to = (
+      { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - cols, ArrowDown: i + cols, Home: 0, End: shown.length - 1 } as Record<
+        string,
+        number
+      >
+    )[e.key];
     if (to === undefined) return;
     e.preventDefault();
     tileFor(shown[Math.max(0, Math.min(shown.length - 1, to))].id)?.focus();
@@ -1503,7 +1870,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    * `blocked` gives the reason a tile can't be picked here, or null. `picked`: the tile chosen so far, when picking
    * one is not yet acting on it (replacing in some places). `drag`: a tile can be dragged onto the canvas.
    */
-  const grid = (onPick: (a: AssetRecord) => void, label: string, { blocked, picked, drag }: { blocked?: (a: AssetRecord) => string | null; picked?: string | null; drag?: boolean } = {}) => {
+  const grid = (
+    onPick: (a: AssetRecord) => void,
+    label: string,
+    { blocked, picked, drag }: { blocked?: (a: AssetRecord) => string | null; picked?: string | null; drag?: boolean } = {}
+  ) => {
     // The records the tiles drew last, kept for the images shown now only, so a removed image's goes with it.
     const drawn = tileRecords.current;
     const kept = new Map<string, AssetRecord>();
@@ -1584,13 +1955,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     <div className="asset-nomatch">
       <p>
         {needle && mode === 'missing' && found.length ? (
-          <>No images {series.key ? `in ${series.label} ` : ''}with missing files match “{query.trim()}”.</>
+          <>
+            No images {series.key ? `in ${series.label} ` : ''}with missing files match “{query.trim()}”.
+          </>
         ) : series.key && mode === 'missing' ? (
           <>No images in {series.label} have missing files.</>
         ) : needle && mode === 'unused' && found.length ? (
-          <>No unused images {series.key ? `in ${series.label} ` : ''}match “{query.trim()}”.</>
+          <>
+            No unused images {series.key ? `in ${series.label} ` : ''}match “{query.trim()}”.
+          </>
         ) : needle ? (
-          <>No images {series.key ? `in ${series.label} ` : ''}match “{query.trim()}”.</>
+          <>
+            No images {series.key ? `in ${series.label} ` : ''}match “{query.trim()}”.
+          </>
         ) : series.key && mode === 'unused' ? (
           <>Every image in {series.label} is in use.</>
         ) : series.key ? (
@@ -1643,7 +2020,15 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <div className={`search${query ? ' has-query' : ''}`}>
           <Search />
           {/* The tab above already says Images: a narrow field keeps its one word whole. */}
-          <input ref={searchRef} className="input" type="search" placeholder={narrow ? 'Search' : 'Search images'} value={query} onChange={(e) => (replacing ? setPickQ : setQ)(e.target.value)} aria-label="Search images by name or description" />
+          <input
+            ref={searchRef}
+            className="input"
+            type="search"
+            placeholder={narrow ? 'Search' : 'Search images'}
+            value={query}
+            onChange={(e) => (replacing ? setPickQ : setQ)(e.target.value)}
+            aria-label="Search images by name or description"
+          />
           {query && (
             <Tooltip label="Clear">
               <button
@@ -1678,8 +2063,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           // Under 240px three labels and their counts no longer fit the row: the counts go, as the tabs' do.
           options={[
             { value: 'all' as const, label: <>All {!narrow && <span className="asset-count">{found.length}</span>}</> },
-            ...(unused.length ? [{ value: 'unused' as const, label: <>Unused {!narrow && <span className="asset-count">{foundUnused.length}</span>}</> }] : []),
-            ...(damaged.length ? [{ value: 'missing' as const, label: <>Missing {!narrow && <span className="asset-count">{foundDamaged.length}</span>}</> }] : [])
+            ...(unused.length
+              ? [{ value: 'unused' as const, label: <>Unused {!narrow && <span className="asset-count">{foundUnused.length}</span>}</> }]
+              : []),
+            ...(damaged.length
+              ? [{ value: 'missing' as const, label: <>Missing {!narrow && <span className="asset-count">{foundDamaged.length}</span>}</> }]
+              : [])
           ]}
         />
       )}
@@ -1694,7 +2083,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             You can undo this.
           </p>
           <button className="btn btn-sm btn-danger" onClick={() => void removeMany(removable)}>
-            <Trash2 /> {removable.length === 1 ? 'Remove it' : needle || series.key ? `Remove these ${removable.length}` : `Remove all ${removable.length}`}
+            <Trash2 />{' '}
+            {removable.length === 1
+              ? 'Remove it'
+              : needle || series.key
+                ? `Remove these ${removable.length}`
+                : `Remove all ${removable.length}`}
           </button>
         </div>
       )}
@@ -1738,13 +2132,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       setChoosing(null);
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-choose-open')?.focus());
     };
-    const tick = (key: string, on: boolean) => setChoosing((c) => c && { ...c, chosen: on ? [...c.chosen.filter((k) => k !== key), key] : c.chosen.filter((k) => k !== key) });
+    const tick = (key: string, on: boolean) =>
+      setChoosing((c) => c && { ...c, chosen: on ? [...c.chosen.filter((k) => k !== key), key] : c.chosen.filter((k) => k !== key) });
     const only = places.length === 1 ? places[0] : null;
     // A swap applies at once, and a place chosen gets the picture as it is, so a damaged one can't be picked: its files
     // are repaired first, in its details.
     const unusable = (a: AssetRecord) => {
       const hurt = damage(a, missingOf.get(a.id));
-      return hurt === 'copies' ? `Some of its smaller copies are ${copiesWrong(missingOf.get(a.id)!)}. Make them again in its details first.` : hurt ? 'Its file is missing, so it can’t be used here. Locate it first.' : null;
+      return hurt === 'copies'
+        ? `Some of its smaller copies are ${copiesWrong(missingOf.get(a.id)!)}. Make them again in its details first.`
+        : hurt
+          ? 'Its file is missing, so it can’t be used here. Locate it first.'
+          : null;
     };
     // A picked image whose files went missing since is no longer the pick: the places stay ticked, and the foot asks for another.
     const pick = picked && !unusable(picked) ? picked : null;
@@ -1792,7 +2191,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         >
           <ImagePlus /> Import a replacement…
         </button>
-        <p>{choosing ? 'One file is picked as soon as it’s added. Several wait here for you to pick.' : 'One file is used straight away. Several, or a photo that needs a check first, wait here for you to pick.'}</p>
+        <p>
+          {choosing
+            ? 'One file is picked as soon as it’s added. Several wait here for you to pick.'
+            : 'One file is used straight away. Several, or a photo that needs a check first, wait here for you to pick.'}
+        </p>
       </div>
     );
     if (choosing)
@@ -1800,7 +2203,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         // What the change will do, and the button that makes it, stay in view below the images being picked from.
         <div className="asset-choose-foot">
           <p className="asset-choose-sum" role="status">
-            {lost > 0 && `${lost === 1 ? 'A place you ticked no longer shows' : `${lost} places you ticked no longer show`} ${nameOf(sel)}. `}
+            {lost > 0 &&
+              `${lost === 1 ? 'A place you ticked no longer shows' : `${lost} places you ticked no longer show`} ${nameOf(sel)}. `}
             {!chosen.length
               ? 'Tick at least one place.'
               : pick
@@ -1811,7 +2215,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   : `Pick the image to show in ${plural(chosen.length, 'place', 'places')}.`}
           </p>
           <div className="asset-choose-actions">
-            <button className="btn btn-sm btn-primary" disabled={!pick || !chosen.length} onClick={() => pick && void replaceWith(pick.id, { uses: chosen, revision: snap.revision })}>
+            <button
+              className="btn btn-sm btn-primary"
+              disabled={!pick || !chosen.length}
+              onClick={() => pick && void replaceWith(pick.id, { uses: chosen, revision: snap.revision })}
+            >
               <Replace /> {chosen.length ? `Replace in ${plural(chosen.length, 'place', 'places')}` : 'Replace'}
             </button>
             <button className="btn btn-sm btn-ghost" onClick={stopChoosing}>
@@ -1839,7 +2247,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 'Tick the places to change, then pick the image to show there.'
               ) : only ? (
                 <>
-                  Pick the image to show in <b>{only.where}{only.what ? ` · ${only.what}` : ''}</b> instead.
+                  Pick the image to show in{' '}
+                  <b>
+                    {only.where}
+                    {only.what ? ` · ${only.what}` : ''}
+                  </b>{' '}
+                  instead.
                 </>
               ) : n === 1 ? (
                 'Pick the image to show in its place instead.'
@@ -1858,7 +2271,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         {choosing && (
           <fieldset className="asset-choose">
             <legend>
-              Places to change <span className="asset-count">{chosen.length} of {n}</span>
+              Places to change{' '}
+              <span className="asset-count">
+                {chosen.length} of {n}
+              </span>
             </legend>
             <ul>
               {places.map((u) => {
@@ -1868,7 +2284,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 return (
                   <li key={u.key}>
                     <label className="asset-use">
-                      <input type="checkbox" checked={!!u.target && choosing.chosen.includes(u.key)} disabled={!u.target} onChange={(e) => tick(u.key, e.target.checked)} />
+                      <input
+                        type="checkbox"
+                        checked={!!u.target && choosing.chosen.includes(u.key)}
+                        disabled={!u.target}
+                        onChange={(e) => tick(u.key, e.target.checked)}
+                      />
                       <Icon aria-hidden="true" />
                       <span className="asset-choose-place">
                         <span className="where">{u.where}</span>
@@ -1894,11 +2315,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <p className="asset-blocked-note">
             <TriangleAlert aria-hidden="true" />
             <span>
-              {blockedCount === 1 ? 'One image has' : `${blockedCount} images have`} missing files, so {blockedCount === 1 ? 'it can’t' : 'they can’t'} be used here. Repair {blockedCount === 1 ? 'it' : 'them'} in {blockedCount === 1 ? 'its' : 'their'} details first.
+              {blockedCount === 1 ? 'One image has' : `${blockedCount} images have`} missing files, so{' '}
+              {blockedCount === 1 ? 'it can’t' : 'they can’t'} be used here. Repair {blockedCount === 1 ? 'it' : 'them'} in{' '}
+              {blockedCount === 1 ? 'its' : 'their'} details first.
             </span>
           </p>
         )}
-        {shown.length ? grid(onPick, choosing ? 'Image to show in the places ticked' : `Images to use instead of ${nameOf(sel)}`, { blocked: unusable, picked: choosing ? (pick?.id ?? null) : undefined }) : noMatches}
+        {shown.length
+          ? grid(onPick, choosing ? 'Image to show in the places ticked' : `Images to use instead of ${nameOf(sel)}`, {
+              blocked: unusable,
+              picked: choosing ? (pick?.id ?? null) : undefined
+            })
+          : noMatches}
         {/* In a narrow sidebar the candidates come first, so one shows above the pinned foot; the offer follows them, in
             reading and tab order alike. */}
         {narrow && importOffer}
@@ -1969,7 +2397,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <div className="asset-detail-top">
           {/* Back goes to the grid as it was left, so it names what that grid shows. */}
           <button className="btn btn-sm btn-ghost asset-back" autoFocus onClick={back}>
-            <ArrowLeft /> {mode === 'missing' ? 'Missing images' : mode === 'unused' ? 'Unused images' : filtering ? 'Back to results' : 'All images'}
+            <ArrowLeft />{' '}
+            {mode === 'missing' ? 'Missing images' : mode === 'unused' ? 'Unused images' : filtering ? 'Back to results' : 'All images'}
           </button>
         </div>
         <div className="asset-preview">
@@ -2000,7 +2429,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         </div>
         <div className="asset-ident">
           <h4>{nameOf(sel)}</h4>
-          <p className="asset-meta">{[sel.width && sel.height ? `${sel.width} × ${sel.height}` : '', formatBytes(sel.bytes), formatType(sel.mime)].filter(Boolean).join(' · ')}</p>
+          <p className="asset-meta">
+            {[sel.width && sel.height ? `${sel.width} × ${sel.height}` : '', formatBytes(sel.bytes), formatType(sel.mime)]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
           {typeof sel.originalName === 'string' && sel.originalName.trim() && sel.originalName !== nameOf(sel) && (
             <p className="asset-meta asset-original" data-testid="asset-original-name">
               Original file: <span>{sel.originalName}</span>
@@ -2020,7 +2453,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   // The heading takes focus, so the next Tab is the first place.
                   const head = document.getElementById('asset-uses-title');
                   head?.setAttribute('tabindex', '-1');
-                  head?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+                  head?.scrollIntoView({
+                    block: 'start',
+                    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+                  });
                   head?.focus({ preventScroll: true });
                 }}
               >
@@ -2032,7 +2468,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </p>
           {editable && (
             <div className="asset-edit-row">
-              <Tooltip side="right" state={snap.readOnly ? snap.readOnly.reason : gone?.original && !sel.edit ? 'Locate the file to crop or rotate this image' : !devUrl ? 'The picture appears once the site preview is running' : 'Crops or rotates the picture everywhere it is used. The original is kept.'}>
+              <Tooltip
+                side="right"
+                state={
+                  snap.readOnly
+                    ? snap.readOnly.reason
+                    : gone?.original && !sel.edit
+                      ? 'Locate the file to crop or rotate this image'
+                      : !devUrl
+                        ? 'The picture appears once the site preview is running'
+                        : 'Crops or rotates the picture everywhere it is used. The original is kept.'
+                }
+              >
                 <button
                   className="btn btn-sm"
                   data-testid="asset-crop"
@@ -2045,8 +2492,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               </Tooltip>
               {sel.edit && (
                 <p className="asset-meta" data-testid="asset-edited">
-                  {sel.edit.crop && sel.edit.rotate ? 'Cropped and rotated' : sel.edit.crop ? 'Cropped' : 'Rotated'} from the {sel.edit.source.width} × {sel.edit.source.height} original.{' '}
-                  <button className="link-btn" disabled={editing || !!snap.readOnly} onClick={() => void applyEdit({ asset: sel, opening: snap.workspaceKey }, null)}>
+                  {sel.edit.crop && sel.edit.rotate ? 'Cropped and rotated' : sel.edit.crop ? 'Cropped' : 'Rotated'} from the{' '}
+                  {sel.edit.source.width} × {sel.edit.source.height} original.{' '}
+                  <button
+                    className="link-btn"
+                    disabled={editing || !!snap.readOnly}
+                    onClick={() => void applyEdit({ asset: sel, opening: snap.workspaceKey }, null)}
+                  >
                     Restore original
                   </button>
                 </p>
@@ -2060,17 +2512,42 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             <div>
               {hurt === 'all' ? (
                 <span>
-                  <b>File missing.</b> This picture{sel.variants?.length ? ' and its smaller copies are' : ' is'} no longer in the project folder, so {!used ? 'it can’t be shown' : onePlace ? 'the place below shows nothing' : 'the places below show nothing'}. {!used ? '' : onePlace ? 'Its use and alt text are kept. ' : 'Every use and its alt text are kept. '}Locate the file to bring it back{used ? ' (another picture chosen there shows in every place)' : ''}, or {used ? 'replace it everywhere' : 'remove the image below'}.
+                  <b>File missing.</b> This picture{sel.variants?.length ? ' and its smaller copies are' : ' is'} no longer in the project
+                  folder, so {!used ? 'it can’t be shown' : onePlace ? 'the place below shows nothing' : 'the places below show nothing'}.{' '}
+                  {!used ? '' : onePlace ? 'Its use and alt text are kept. ' : 'Every use and its alt text are kept. '}Locate the file to
+                  bring it back{used ? ' (another picture chosen there shows in every place)' : ''}, or{' '}
+                  {used ? 'replace it everywhere' : 'remove the image below'}.
                 </span>
               ) : hurt === 'original' ? (
                 <span>
-                  <b>{copies ? 'Original and some smaller copies missing.' : 'Original missing.'}</b> {used ? `${onePlace ? 'The place below still shows' : 'The places below still show'} ${copies ? 'its other smaller copies, though some screen sizes may show nothing,' : 'its smaller copies,'} but you can’t export the site while it uses this image.` : `${copies ? 'Some smaller copies' : 'Its smaller copies'} are still here, but the original is the file the website is built from.`} Locate the file to bring it back{used ? ' (another picture chosen there shows in every place)' : ''}, or {used ? 'replace it everywhere' : 'remove the image below'}.
+                  <b>{copies ? 'Original and some smaller copies missing.' : 'Original missing.'}</b>{' '}
+                  {used
+                    ? `${onePlace ? 'The place below still shows' : 'The places below still show'} ${copies ? 'its other smaller copies, though some screen sizes may show nothing,' : 'its smaller copies,'} but you can’t export the site while it uses this image.`
+                    : `${copies ? 'Some smaller copies' : 'Its smaller copies'} are still here, but the original is the file the website is built from.`}{' '}
+                  Locate the file to bring it back{used ? ' (another picture chosen there shows in every place)' : ''}, or{' '}
+                  {used ? 'replace it everywhere' : 'remove the image below'}.
                 </span>
               ) : (
                 <span>
-                  <b>{!broken.length ? (copies === 1 ? 'A smaller copy is missing.' : `${copies} smaller copies are missing.`) : broken.length === copies ? (copies === 1 ? 'A smaller copy is damaged.' : `${copies} smaller copies are damaged.`) : `${copies} smaller copies are missing or damaged.`}</b>{' '}
-                  {broken.length > 0 && <>{broken.length === 1 ? 'Damaged: ' : 'Damaged files: '}<span className="asset-damaged-files">{broken.map((f) => f.split('/').pop()).join(', ')}</span>. </>}
-                  Some screen sizes may show {broken.length ? 'a broken picture' : 'nothing'} until {copies === 1 ? 'it is' : 'they are'} made again from the original.
+                  <b>
+                    {!broken.length
+                      ? copies === 1
+                        ? 'A smaller copy is missing.'
+                        : `${copies} smaller copies are missing.`
+                      : broken.length === copies
+                        ? copies === 1
+                          ? 'A smaller copy is damaged.'
+                          : `${copies} smaller copies are damaged.`
+                        : `${copies} smaller copies are missing or damaged.`}
+                  </b>{' '}
+                  {broken.length > 0 && (
+                    <>
+                      {broken.length === 1 ? 'Damaged: ' : 'Damaged files: '}
+                      <span className="asset-damaged-files">{broken.map((f) => f.split('/').pop()).join(', ')}</span>.{' '}
+                    </>
+                  )}
+                  Some screen sizes may show {broken.length ? 'a broken picture' : 'nothing'} until {copies === 1 ? 'it is' : 'they are'}{' '}
+                  made again from the original.
                 </span>
               )}
               <div className="asset-missing-actions">
@@ -2086,7 +2563,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     )}
                   </>
                 ) : (
-                  <button className="btn btn-sm btn-primary" disabled={fixing} onClick={() => void fixFiles(() => api.project.regenerateAssetCopies(sel.id))}>
+                  <button
+                    className="btn btn-sm btn-primary"
+                    disabled={fixing}
+                    onClick={() => void fixFiles(() => api.project.regenerateAssetCopies(sel.id))}
+                  >
                     <RefreshCw /> {copies === 1 ? 'Make the copy again' : 'Make copies again'}
                   </button>
                 )}
@@ -2103,20 +2584,31 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           const one = checks.length === 1;
           const title = `asset-alt-review-title-${n}`;
           return (
-            <div key={review.entryId} className="asset-note asset-alt-review" role="note" aria-labelledby={title} data-testid="asset-alt-review">
+            <div
+              key={review.entryId}
+              className="asset-note asset-alt-review"
+              role="note"
+              aria-labelledby={title}
+              data-testid="asset-alt-review"
+            >
               <TriangleAlert aria-hidden="true" />
               <div>
                 <span>
                   <b id={title}>Check the alt text in {one ? 'one place' : `${checks.length} places`}.</b>{' '}
                   {relinked ? (
-                    <>{one ? 'It now shows' : 'They now show'} the new file, but {one ? 'its' : 'their'} alt text was written for the old picture, or is empty.</>
+                    <>
+                      {one ? 'It now shows' : 'They now show'} the new file, but {one ? 'its' : 'their'} alt text was written for the old
+                      picture, or is empty.
+                    </>
                   ) : replacement ? (
                     <>
-                      {one ? 'It now shows' : 'They now show'} this image, but {one ? 'its' : 'their'} alt text was written for {other ? <b>{nameOf(other)}</b> : 'the image this one replaced'}, or is empty.
+                      {one ? 'It now shows' : 'They now show'} this image, but {one ? 'its' : 'their'} alt text was written for{' '}
+                      {other ? <b>{nameOf(other)}</b> : 'the image this one replaced'}, or is empty.
                     </>
                   ) : (
                     <>
-                      {one ? 'It now shows' : 'They now show'} <b>{nameOf(other ?? sel)}</b>, but {one ? 'its' : 'their'} alt text was written for this image, or is empty.
+                      {one ? 'It now shows' : 'They now show'} <b>{nameOf(other ?? sel)}</b>, but {one ? 'its' : 'their'} alt text was
+                      written for this image, or is empty.
                     </>
                   )}
                 </span>
@@ -2146,10 +2638,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                           <span className="asset-use static">
                             {inner}
                             {/* A theme component's starting image can't be opened, so neither can its alt text. */}
-                            {c.definitionId && <span className="asset-use-hint">Part of the theme: its alt text can’t be changed here</span>}
+                            {c.definitionId && (
+                              <span className="asset-use-hint">Part of the theme: its alt text can’t be changed here</span>
+                            )}
                           </span>
                         )}
-                        <span className="asset-alt-text" id={why}>{c.reason === 'custom' ? `${relinked ? 'Carried over' : 'Kept its own'}: “${c.alt}”` : 'No alt text'}</span>
+                        <span className="asset-alt-text" id={why}>
+                          {c.reason === 'custom' ? `${relinked ? 'Carried over' : 'Kept its own'}: “${c.alt}”` : 'No alt text'}
+                        </span>
                       </li>
                     );
                   })}
@@ -2178,7 +2674,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             <div>
               <span>
                 <b>Large file.</b>{' '}
-                {sel.variants?.length ? `Pages load smaller copies, but the ${formatBytes(sel.bytes)} original is still part of the site.` : `At ${formatBytes(sel.bytes)} it will slow pages down.`}{' '}
+                {sel.variants?.length
+                  ? `Pages load smaller copies, but the ${formatBytes(sel.bytes)} original is still part of the site.`
+                  : `At ${formatBytes(sel.bytes)} it will slow pages down.`}{' '}
                 {webPlan === undefined
                   ? ''
                   : offer
@@ -2186,13 +2684,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     : webPlan
                       ? 'A web-sized copy would be less than a third lighter, so none is offered.'
                       : used
-                      ? 'Save a lighter copy, add it, and use it with Replace everywhere.'
-                      : 'Save a lighter copy, add it, then remove this one.'}
+                        ? 'Save a lighter copy, add it, and use it with Replace everywhere.'
+                        : 'Save a lighter copy, add it, then remove this one.'}
               </span>
               {offer && (
                 <div className="asset-note-actions">
                   <button className="btn btn-sm" data-testid="asset-web-copy" disabled={copying} onClick={() => void makeWebCopy()}>
-                    {copying ? <Spinner /> : <ImagePlus />} {used ? `Use a ${sameSize ? `lighter ${offer.format}` : 'web-sized'} copy in ${plural(places.length || used, 'place', 'places')}` : sameSize ? `Make a lighter ${offer.format} copy` : 'Make a web-sized copy'}
+                    {copying ? <Spinner /> : <ImagePlus />}{' '}
+                    {used
+                      ? `Use a ${sameSize ? `lighter ${offer.format}` : 'web-sized'} copy in ${plural(places.length || used, 'place', 'places')}`
+                      : sameSize
+                        ? `Make a lighter ${offer.format} copy`
+                        : 'Make a web-sized copy'}
                   </button>
                 </div>
               )}
@@ -2204,7 +2707,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <p className="asset-note asset-fact" role="note" data-testid="asset-location-note">
             <MapPin aria-hidden="true" />
             <span>
-              <b>Records where it was taken.</b> Website files leave the location and camera details out; the original and an editable project export keep them.
+              <b>Records where it was taken.</b> Website files leave the location and camera details out; the original and an editable
+              project export keep them.
             </span>
           </p>
         )}
@@ -2213,13 +2717,23 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               as Replace everywhere and the gallery picker require; while a missing file or an alt text check asks for
               something, placing it again is not the next step, so it gives up the primary. */}
           <div className="asset-place-actions">
-            <button className={`btn btn-sm${gone || altToCheck.length ? '' : ' btn-primary'}`} disabled={!placement.at || !!gone} aria-describedby="asset-place-where" onClick={() => void place()}>
+            <button
+              className={`btn btn-sm${gone || altToCheck.length ? '' : ' btn-primary'}`}
+              disabled={!placement.at || !!gone}
+              aria-describedby="asset-place-where"
+              onClick={() => void place()}
+            >
               <ImageDown /> {placing ? 'Placing…' : 'Place on page'}
             </button>
             {/* Only the image's ID and name go to the AI; the picture stays on this computer. */}
             {aiOn && (
               <Tooltip side="right" state={gone?.original ? undefined : 'Attaches this image to your next AI message'}>
-                <button className="btn btn-sm btn-ghost asset-to-chat" disabled={!!gone?.original} aria-describedby={gone?.original ? 'asset-place-where' : undefined} onClick={() => attachToChat(snap.workspaceKey, sel.id)}>
+                <button
+                  className="btn btn-sm btn-ghost asset-to-chat"
+                  disabled={!!gone?.original}
+                  aria-describedby={gone?.original ? 'asset-place-where' : undefined}
+                  onClick={() => attachToChat(snap.workspaceKey, sel.id)}
+                >
                   <Sparkles /> Use in AI chat
                 </button>
               </Tooltip>
@@ -2263,11 +2777,34 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               }}
             />
           </Field>
-          <Field label="Description" hint="What’s in it and where it fits. It helps you and the AI pick images; the AI never sees the picture.">
-            <DraftInput multiline rows={2} limit={TEXT_LIMITS.assetDescription} keep={`asset:${sel.id}:description`} keepWhile={assetAlive(sel.id)} placeholder="For example: team photo outside the studio, summer" value={sel.description ?? ''} onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, description: v }], 'Describe image')} />
+          <Field
+            label="Description"
+            hint="What’s in it and where it fits. It helps you and the AI pick images; the AI never sees the picture."
+          >
+            <DraftInput
+              multiline
+              rows={2}
+              limit={TEXT_LIMITS.assetDescription}
+              keep={`asset:${sel.id}:description`}
+              keepWhile={assetAlive(sel.id)}
+              placeholder="For example: team photo outside the studio, summer"
+              value={sel.description ?? ''}
+              onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, description: v }], 'Describe image')}
+            />
           </Field>
-          <Field label="Suggested alt text" hint="Filled in when you place it, for people who can’t see it. Say what matters, without “image of”; mark a purely decorative image where you place it.">
-            <DraftInput multiline rows={2} limit={TEXT_LIMITS.altSuggestion} keep={`asset:${sel.id}:altSuggestion`} keepWhile={assetAlive(sel.id)} value={sel.altSuggestion ?? ''} onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, altSuggestion: v }], 'Edit alt suggestion')} />
+          <Field
+            label="Suggested alt text"
+            hint="Filled in when you place it, for people who can’t see it. Say what matters, without “image of”; mark a purely decorative image where you place it."
+          >
+            <DraftInput
+              multiline
+              rows={2}
+              limit={TEXT_LIMITS.altSuggestion}
+              keep={`asset:${sel.id}:altSuggestion`}
+              keepWhile={assetAlive(sel.id)}
+              value={sel.altSuggestion ?? ''}
+              onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, altSuggestion: v }], 'Edit alt suggestion')}
+            />
           </Field>
         </section>
         <section className="asset-uses" aria-labelledby="asset-uses-title">
@@ -2275,7 +2812,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           {places.length > 0 && <ul>{places.slice(0, 4).map(placeRow)}</ul>}
           {/* The rest under a fold that stays put: it opens below itself, so the pointer and the next Tab land on them. */}
           {places.length > 4 && (
-            <Disclosure className="asset-more" open={allPlaces} onToggle={(e) => setAllPlaces(e.currentTarget.open)} summary={`${places.length - 4} more ${places.length - 4 === 1 ? 'place' : 'places'}`}>
+            <Disclosure
+              className="asset-more"
+              open={allPlaces}
+              onToggle={(e) => setAllPlaces(e.currentTarget.open)}
+              summary={`${places.length - 4} more ${places.length - 4 === 1 ? 'place' : 'places'}`}
+            >
               <ul>{places.slice(4).map(placeRow)}</ul>
             </Disclosure>
           )}
@@ -2288,7 +2830,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                     <Replace /> Replace everywhere…
                   </button>
                 )}
-                <p className="asset-why">To remove this image, replace it or take it out of {places.length === 1 ? 'the place' : 'the places'} above first.</p>
+                <p className="asset-why">
+                  To remove this image, replace it or take it out of {places.length === 1 ? 'the place' : 'the places'} above first.
+                </p>
               </>
             ) : (
               <button className="btn btn-sm btn-danger" onClick={() => void removeOne(sel)}>
@@ -2427,7 +2971,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 hint: missingVideos ? `${plural(missingVideos, 'video has', 'videos have')} a missing file` : undefined,
                 panel: () => (
                   <div className={`panel-body${videos.length ? '' : ' asset-body-empty'}`}>
-                    <FileList kind="video" state={snap.state} docs={videos} usage={usage} missingOf={missingOf} reveal={shownVideo} onRevealed={videoRevealed} onAdd={() => void addVideos()} adding={importing} over={over} />
+                    <FileList
+                      kind="video"
+                      state={snap.state}
+                      docs={videos}
+                      usage={usage}
+                      missingOf={missingOf}
+                      reveal={shownVideo}
+                      onRevealed={videoRevealed}
+                      onAdd={() => void addVideos()}
+                      adding={importing}
+                      over={over}
+                    />
                   </div>
                 )
               },
@@ -2435,7 +2990,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 value: 'fonts',
                 label: <>Fonts {tabCount(fonts.length)}</>,
                 extra: lostFonts ? tabWarn : undefined,
-                hint: lostFonts ? `${plural(lostFonts, 'font is', 'fonts are')} missing ${lostFonts === 1 ? 'its file' : 'their files'}` : undefined,
+                hint: lostFonts
+                  ? `${plural(lostFonts, 'font is', 'fonts are')} missing ${lostFonts === 1 ? 'its file' : 'their files'}`
+                  : undefined,
                 panel: () => (
                   <div className={`panel-body${fonts.length ? '' : ' asset-body-empty'}`}>
                     {fonts.length > 0 ? (
@@ -2474,7 +3031,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 label: (
                   <>
                     <span className="asset-tab-long">Documents</span>
-                    <span className="asset-tab-short">Docs<span className="sr-only"> (Documents)</span></span> {tabCount(documents.length)}
+                    <span className="asset-tab-short">
+                      Docs<span className="sr-only"> (Documents)</span>
+                    </span>{' '}
+                    {tabCount(documents.length)}
                   </>
                 ),
                 // A document whose file has gone is flagged on its tab, so it is found without opening the tab.
@@ -2482,7 +3042,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 hint: missingDocs ? `${plural(missingDocs, 'document has', 'documents have')} a missing file` : undefined,
                 panel: () => (
                   <div className={`panel-body${documents.length ? '' : ' asset-body-empty'}`}>
-                    <FileList kind="document" state={snap.state} docs={documents} usage={usage} missingOf={missingOf} reveal={shownDocument} onRevealed={revealed} onAdd={() => void addDocuments()} adding={importing} over={over} />
+                    <FileList
+                      kind="document"
+                      state={snap.state}
+                      docs={documents}
+                      usage={usage}
+                      missingOf={missingOf}
+                      reveal={shownDocument}
+                      onRevealed={revealed}
+                      onAdd={() => void addDocuments()}
+                      adding={importing}
+                      over={over}
+                    />
                   </div>
                 )
               },
@@ -2494,7 +3065,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 hint: missingAudio ? `${plural(missingAudio, 'recording has', 'recordings have')} a missing file` : undefined,
                 panel: () => (
                   <div className={`panel-body${recordings.length ? '' : ' asset-body-empty'}`}>
-                    <FileList kind="audio" state={snap.state} docs={recordings} usage={usage} missingOf={missingOf} reveal={shownAudio} onRevealed={audioRevealed} onAdd={() => void addAudio()} adding={importing} over={over} devUrl={devUrl} />
+                    <FileList
+                      kind="audio"
+                      state={snap.state}
+                      docs={recordings}
+                      usage={usage}
+                      missingOf={missingOf}
+                      reveal={shownAudio}
+                      onRevealed={audioRevealed}
+                      onAdd={() => void addAudio()}
+                      adding={importing}
+                      over={over}
+                      devUrl={devUrl}
+                    />
                   </div>
                 )
               }

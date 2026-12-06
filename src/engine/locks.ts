@@ -60,7 +60,9 @@ function lockedMessage(state: ProjectState, target: GraphNode, lock: GraphNode, 
   const lockName = `“${displayName(state, lock)}”`;
   if (lock.id === target.id) return `${lockName} is locked. Unlock it to change it.`;
   const name = `“${displayName(state, target)}”`;
-  return inside === 'in' ? `${name} is inside ${lockName}, which is locked. Unlock ${lockName} to change it.` : `${name} holds ${lockName}, which is locked. Unlock ${lockName} first.`;
+  return inside === 'in'
+    ? `${name} is inside ${lockName}, which is locked. Unlock ${lockName} to change it.`
+    : `${name} holds ${lockName}, which is locked. Unlock ${lockName} first.`;
 }
 
 const refuse = (state: ProjectState, owner: OwnerRef, target: GraphNode, lock: GraphNode, inside: 'in' | 'holds'): never =>
@@ -150,7 +152,12 @@ export function refuseLocked(state: ProjectState, op: EditOperation): void {
     case 'page.remove': {
       const tree = lockedTree(state, { kind: 'page', id: op.pageId });
       const lock = tree && Object.values(tree.nodes).find((n) => n.locked === true);
-      if (lock) fail(`“${displayName(state, lock)}” on this page is locked. Unlock it before deleting the page.`, { owner: { kind: 'page', id: op.pageId }, nodeId: lock.id, locked: true });
+      if (lock)
+        fail(`“${displayName(state, lock)}” on this page is locked. Unlock it before deleting the page.`, {
+          owner: { kind: 'page', id: op.pageId },
+          nodeId: lock.id,
+          locked: true
+        });
       return;
     }
     case 'shell.unlocalize': {
@@ -186,7 +193,11 @@ function stable(v: unknown): string {
  * What a lock protects of a node: where it sits (the chain of what holds it, and the slot of each, not its place among
  * its siblings, which may move around it) and it with everything inside it, as stored.
  */
-function protectedView(tree: NodeTree | undefined, nodeId: string, up: Map<string, string | null> | undefined = tree && parentMap(tree)): string | null {
+function protectedView(
+  tree: NodeTree | undefined,
+  nodeId: string,
+  up: Map<string, string | null> | undefined = tree && parentMap(tree)
+): string | null {
   if (!tree || !up || !Object.hasOwn(tree.nodes, nodeId)) return null;
   const chain: Array<[string | null, string | null]> = [];
   const seen = new Set<string>([nodeId]);
@@ -235,7 +246,11 @@ function lockableTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: Node
   return [
     { owner: { kind: 'shell', id: 'header' }, tree: site.shell.header, unread: siteUnread },
     { owner: { kind: 'shell', id: 'footer' }, tree: site.shell.footer, unread: siteUnread },
-    ...Object.keys(pages).map((id) => ({ owner: { kind: 'page', id } as OwnerRef, tree: peek(pages, id) as NodeTree, unread: pagesUnread || unread(pages, id) }))
+    ...Object.keys(pages).map((id) => ({
+      owner: { kind: 'page', id } as OwnerRef,
+      tree: peek(pages, id) as NodeTree,
+      unread: pagesUnread || unread(pages, id)
+    }))
   ];
 }
 
@@ -247,16 +262,57 @@ function lockableTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: Node
  */
 const SITE_WIDE = new Set<EditOperation['type']>([
   'node.setLocked',
-  'token.set', 'token.setColorScheme', 'token.setMotion', 'token.resetAll', 'token.create', 'token.rename', 'token.remove', 'token.replace',
-  'theme.apply', 'theme.applyVariation', 'theme.refresh',
-  'asset.add', 'asset.update', 'asset.remove', 'asset.replace', 'asset.relink', 'asset.edit',
-  'storefront.customize', 'component.create', 'component.createCode', 'component.upsert', 'component.updateSource', 'component.rename', 'component.setInsertAs',
-  'component.duplicate', 'component.fork', 'component.remove', 'component.setPropSchema', 'component.removePropSchema', 'component.orderProperties',
-  'component.setPropDefault', 'component.setState', 'component.removeState', 'component.setPart', 'component.removePart', 'component.setVariant',
-  'component.removeVariant', 'component.setSlot', 'component.removeSlot', 'component.containerToSlot',
+  'token.set',
+  'token.setColorScheme',
+  'token.setMotion',
+  'token.resetAll',
+  'token.create',
+  'token.rename',
+  'token.remove',
+  'token.replace',
+  'theme.apply',
+  'theme.applyVariation',
+  'theme.refresh',
+  'asset.add',
+  'asset.update',
+  'asset.remove',
+  'asset.replace',
+  'asset.relink',
+  'asset.edit',
+  'storefront.customize',
+  'component.create',
+  'component.createCode',
+  'component.upsert',
+  'component.updateSource',
+  'component.rename',
+  'component.setInsertAs',
+  'component.duplicate',
+  'component.fork',
+  'component.remove',
+  'component.setPropSchema',
+  'component.removePropSchema',
+  'component.orderProperties',
+  'component.setPropDefault',
+  'component.setState',
+  'component.removeState',
+  'component.setPart',
+  'component.removePart',
+  'component.setVariant',
+  'component.removeVariant',
+  'component.setSlot',
+  'component.removeSlot',
+  'component.containerToSlot',
   // A collection's settings and a term's name are the site's (a renamed term keeps every list choosing what it chose).
-  'collection.update', 'collection.renameTerm',
-  'site.update', 'brief.update', 'task.add', 'task.update', 'task.setDone', 'task.move', 'task.remove', 'task.clearCompleted'
+  'collection.update',
+  'collection.renameTerm',
+  'site.update',
+  'brief.update',
+  'task.add',
+  'task.update',
+  'task.setDone',
+  'task.move',
+  'task.remove',
+  'task.clearCompleted'
 ]);
 
 /** The locked nodes of a project as an operation finds them, to tell afterwards whether it changed any (refuseLockedDrift). */
@@ -269,7 +325,8 @@ export interface LockedViews {
  * of a component's own design is one: it reaches every placement, as its contract edits do.
  */
 export function lockedViews(state: ProjectState, op: EditOperation): LockedViews | null {
-  if (SITE_WIDE.has(op.type) || ('owner' in op && (op.owner as OwnerRef | undefined)?.kind === 'component' && !('toOwner' in op))) return null;
+  if (SITE_WIDE.has(op.type) || ('owner' in op && (op.owner as OwnerRef | undefined)?.kind === 'component' && !('toOwner' in op)))
+    return null;
   const trees: LockedViews['trees'] = [];
   for (const { owner, tree, unread } of lockableTrees(state)) {
     if (!hasLocks(tree)) continue;
@@ -290,7 +347,12 @@ export function refuseLockedDrift(state: ProjectState, before: LockedViews): voi
     const after = at?.tree;
     const up = after && parentMap(after);
     for (const { node, view } of views)
-      if (protectedView(after, node.id, up) !== view) fail(`This would change “${displayName(state, node)}”, which is locked. Unlock it first.`, { owner, nodeId: node.id, locked: true });
+      if (protectedView(after, node.id, up) !== view)
+        fail(`This would change “${displayName(state, node)}”, which is locked. Unlock it first.`, {
+          owner,
+          nodeId: node.id,
+          locked: true
+        });
   }
 }
 
@@ -306,14 +368,22 @@ export function lockedChange(before: ProjectState, after: ProjectState): { owner
     ...[...new Set([...Object.keys(before.pages), ...Object.keys(after.pages)])].map((id): OwnerRef => ({ kind: 'page', id }))
   ];
   const treeIn = (state: ProjectState, owner: OwnerRef): NodeTree | undefined =>
-    owner.kind === 'shell' ? state.site.shell[owner.id as 'header' | 'footer'] : Object.hasOwn(state.pages, owner.id) ? state.pages[owner.id] : undefined;
+    owner.kind === 'shell'
+      ? state.site.shell[owner.id as 'header' | 'footer']
+      : Object.hasOwn(state.pages, owner.id)
+        ? state.pages[owner.id]
+        : undefined;
   for (const owner of owners) {
     const a = treeIn(before, owner);
     const b = treeIn(after, owner);
     if (a === b || (!hasLocks(a) && !hasLocks(b))) continue;
     const locked = new Set<string>();
     for (const t of [a, b]) for (const n of Object.values(t?.nodes ?? {})) if (n.locked === true) locked.add(n.id);
-    const named = (id: string) => ({ owner, nodeId: id, name: displayName(before, (a && Object.hasOwn(a.nodes, id) ? a.nodes[id] : undefined) ?? b!.nodes[id]) });
+    const named = (id: string) => ({
+      owner,
+      nodeId: id,
+      name: displayName(before, (a && Object.hasOwn(a.nodes, id) ? a.nodes[id] : undefined) ?? b!.nodes[id])
+    });
     for (const id of locked) if (protectedView(a, id) !== protectedView(b, id)) return named(id);
     // Nor do locked nodes trade places with each other.
     const was = lockOrder(a);

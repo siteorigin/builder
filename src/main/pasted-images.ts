@@ -11,7 +11,13 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 
 /** The pictures a paste can carry, by type, with the extension the importer knows each one by. */
-export const PASTED_IMAGE_TYPES: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif' };
+export const PASTED_IMAGE_TYPES: Readonly<Record<string, string>> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/avif': 'avif'
+};
 /** The most pictures one paste writes: a message carries at most four, so more is never asked for. */
 export const MAX_PASTED_IMAGES = 4;
 /** The largest picture written: the largest photo the importer reads (it stores a web-sized copy of a big one). */
@@ -33,7 +39,8 @@ export function readPasted(files: unknown): PastedImage[] | string {
   const out: PastedImage[] = [];
   for (const f of files as unknown[]) {
     const o = f as { type?: unknown; bytes?: unknown } | null;
-    if (!o || typeof o !== 'object' || typeof o.type !== 'string' || !(o.bytes instanceof Uint8Array)) return 'The pasted image could not be read.';
+    if (!o || typeof o !== 'object' || typeof o.type !== 'string' || !(o.bytes instanceof Uint8Array))
+      return 'The pasted image could not be read.';
     if (!Object.hasOwn(PASTED_IMAGE_TYPES, o.type)) return 'Only PNG, JPEG, GIF, WebP and AVIF images can be pasted.';
     if (!o.bytes.byteLength) return 'The pasted image is empty.';
     if (o.bytes.byteLength > MAX_PASTED_BYTES) return `The pasted image is larger than ${MAX_PASTED_BYTES / 1024 / 1024} MB.`;
@@ -62,7 +69,8 @@ export class PastedImages {
   async stage(files: unknown): Promise<StageResult> {
     const read = readPasted(files);
     if (typeof read === 'string') return { ok: false, message: read };
-    if (this.batches.size >= MAX_PASTED_BATCHES) return { ok: false, message: 'Too many pasted images are still being added. Paste again once they show under your message.' };
+    if (this.batches.size >= MAX_PASTED_BATCHES)
+      return { ok: false, message: 'Too many pasted images are still being added. Paste again once they show under your message.' };
     // Held before anything is awaited, so the cap counts it and a release meanwhile removes what it goes on to make.
     const batch = randomUUID();
     const entry: Batch = { dir: null, reading: 1, release: new AbortController() };
@@ -92,7 +100,8 @@ export class PastedImages {
    * Null when there is no room for another, or the name is taken or no name.
    */
   async fill<T>(batch: unknown, make: (dir: string, signal: AbortSignal) => Promise<T>): Promise<T | null> {
-    if (typeof batch !== 'string' || !batch || batch.length > 100 || this.batches.has(batch) || this.batches.size >= MAX_PASTED_BATCHES) return null;
+    if (typeof batch !== 'string' || !batch || batch.length > 100 || this.batches.has(batch) || this.batches.size >= MAX_PASTED_BATCHES)
+      return null;
     const entry: Batch = { dir: null, reading: 1, release: new AbortController() };
     this.batches.set(batch, entry);
     try {
@@ -167,6 +176,9 @@ export class PastedImages {
     if (!dir) return;
     // Until it is gone, quitting still removes it.
     this.leftovers.add(dir);
-    await rm(dir, { recursive: true, force: true }).then(() => void this.leftovers.delete(dir), () => undefined);
+    await rm(dir, { recursive: true, force: true }).then(
+      () => void this.leftovers.delete(dir),
+      () => undefined
+    );
   }
 }

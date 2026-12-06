@@ -35,7 +35,11 @@ vi.mock('electron', () => ({
   BrowserWindow: class {},
   shell: { showItemInFolder: () => undefined },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
-  dialog: { showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showMessageBox: async () => ({ response: 0 }) },
+  dialog: {
+    showSaveDialog: async () => ({ canceled: true }),
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    showMessageBox: async () => ({ response: 0 })
+  },
   utilityProcess: { fork: () => new FakeWorker() }
 }));
 
@@ -81,9 +85,18 @@ async function opened(dir?: string) {
 describe('the Endpoints panel', () => {
   it('needs Developer mode, and the opening it was asked in', async () => {
     const { c, opening } = await opened();
-    expect(await c.listEndpoints(opening)).toEqual({ ok: false, message: 'API endpoints are custom code, which needs Developer mode. Turn it on in Settings.' });
-    expect(await c.createEndpoint('/api/search', 'ts', opening)).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
-    expect(await c.changeEndpointVariable({ name: 'KEY', declare: true }, opening)).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
+    expect(await c.listEndpoints(opening)).toEqual({
+      ok: false,
+      message: 'API endpoints are custom code, which needs Developer mode. Turn it on in Settings.'
+    });
+    expect(await c.createEndpoint('/api/search', 'ts', opening)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Developer mode')
+    });
+    expect(await c.changeEndpointVariable({ name: 'KEY', declare: true }, opening)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Developer mode')
+    });
     await updateSettings({ developerMode: true });
     expect(await c.listEndpoints(opening)).toEqual({ ok: true, endpoints: [] });
     expect(await c.listEndpoints('another opening')).toEqual({ ok: false, message: 'No project is open.' });
@@ -97,7 +110,9 @@ describe('the Endpoints panel', () => {
     expect(made).toMatchObject({ ok: true, endpoint: { file: 'src/routes/api/search/+server.js', route: '/api/search' } });
     const read = await c.readEndpoint('src/routes/api/search/+server.js', opening);
     if (!read.ok) throw new Error(read.message);
-    expect(await c.saveEndpoint('src/routes/api/search/+server.js', 'export const GET = () => new Response("hi");\n', read.hash, opening)).toMatchObject({ ok: true, endpoint: { methods: ['GET'] } });
+    expect(
+      await c.saveEndpoint('src/routes/api/search/+server.js', 'export const GET = () => new Response("hi");\n', read.hash, opening)
+    ).toMatchObject({ ok: true, endpoint: { methods: ['GET'] } });
     expect(readFileSync(join(dir, 'src/routes/api/search/+server.js'), 'utf8')).toContain('"hi"');
     expect(await c.listEndpoints(opening)).toMatchObject({ ok: true, endpoints: [{ route: '/api/search', methods: ['GET'] }] });
     expect(await c.saveEndpoint('src/routes/+page.svelte', 'x', read.hash, opening)).toMatchObject({ ok: false });
@@ -124,7 +139,14 @@ describe('the Endpoints panel', () => {
     writeFileSync(join(dir, '.env'), 'CRM_KEY=sk_live_secret\nPUBLIC_MAP_KEY=pk_123\nPUBLIC_MADE=${CRM_KEY}\n');
     const r = await c.publicEnv(opening);
     // Only the public ones, in order; one made from another variable is never built in, so it has no value here.
-    expect(r).toEqual({ ok: true, variables: [{ name: 'PUBLIC_MAP_KEY', local: true }, { name: 'PUBLIC_FEED_URL', local: false }, { name: 'PUBLIC_MADE', local: false }] });
+    expect(r).toEqual({
+      ok: true,
+      variables: [
+        { name: 'PUBLIC_MAP_KEY', local: true },
+        { name: 'PUBLIC_FEED_URL', local: false },
+        { name: 'PUBLIC_MADE', local: false }
+      ]
+    });
     expect(JSON.stringify(r)).not.toMatch(/sk_live_secret|pk_123|CRM_KEY/);
     expect(await c.publicEnv('another opening')).toEqual({ ok: false, message: 'No project is open.' });
     // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, built with none: nothing to
@@ -134,7 +156,10 @@ describe('the Endpoints panel', () => {
     mkdirSync(join(dir, '.env'));
     expect(await c.publicEnv(opening)).toEqual({ ok: true, variables: [] });
     expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'public' }] })).ok).toBe(true);
-    expect(await c.publicEnv(opening)).toMatchObject({ ok: false, message: expect.stringContaining('The site’s public variables could not be read.') });
+    expect(await c.publicEnv(opening)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('The site’s public variables could not be read.')
+    });
   });
 
   it('names the project’s own server hook beside the endpoints, never the generated one every site has (#2798)', async () => {
@@ -148,7 +173,12 @@ describe('the Endpoints panel', () => {
     // Beside an endpoint that needs a server, both are named.
     mkdirSync(join(dir, 'src/routes/api/search'), { recursive: true });
     writeFileSync(join(dir, 'src/routes/api/search/+server.js'), 'export function GET() { return new Response("x"); }');
-    expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: ['/api/search'], complete: true, hook: 'src/hooks.server.ts' });
+    expect(await c.staticExportEndpoints(opening)).toEqual({
+      ok: true,
+      routes: ['/api/search'],
+      complete: true,
+      hook: 'src/hooks.server.ts'
+    });
   });
 
   it('deletes an endpoint the author has open, with the folders it leaves empty (#2141)', async () => {
@@ -188,7 +218,10 @@ describe('the Endpoints panel', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const ctl = c as unknown as { dev: unknown };
-    const lifecycle = partOf<{ early: unknown; publishedRevision: number | null; publishedTicket: number; publishMoved(): void }>(c, 'lifecycle');
+    const lifecycle = partOf<{ early: unknown; publishedRevision: number | null; publishedTicket: number; publishMoved(): void }>(
+      c,
+      'lifecycle'
+    );
     // The preview has started (startRuntime is stubbed here, so the opening's own hold is never handed over).
     lifecycle.early = null;
     let holding = 0;
@@ -257,7 +290,10 @@ describe('the Endpoints panel', () => {
     expect((await c.createEndpoint('/api/search', 'ts', opening)).ok).toBe(true);
     await c.close();
     // Another window holds the project, so this one opens it read-only.
-    writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+    writeFileSync(
+      join(dir, '.siteorigin/lock.json'),
+      JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+    );
     const viewer = await opened(dir);
     const before = viewer.restarts();
     expect(viewer.c.session?.readOnly).toBeTruthy();
@@ -278,7 +314,14 @@ describe('the Endpoints panel', () => {
     const { c, dir, opening, restarts } = await opened();
     const before = restarts();
     const r = await c.changeEndpointVariable({ name: 'SEARCH_KEY', declare: true, value: 'sk_live_123' }, opening);
-    expect(r).toEqual({ ok: true, environment: { variables: [{ name: 'SEARCH_KEY', local: true, declared: true }], declarations: 'managed', sourceSecrets: { own: [], linked: [] } } });
+    expect(r).toEqual({
+      ok: true,
+      environment: {
+        variables: [{ name: 'SEARCH_KEY', local: true, declared: true }],
+        declarations: 'managed',
+        sourceSecrets: { own: [], linked: [] }
+      }
+    });
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('SEARCH_KEY=sk_live_123\n');
     expect(restarts()).toBe(before + 1);
     // Nothing changed, nothing to start again for.
@@ -307,7 +350,10 @@ describe('the Endpoints panel', () => {
     const won = both[0].ok ? 'cms-token' : 'api-key';
     const lost = won === 'cms-token' ? 'api-key' : 'cms-token';
     expect(both.filter((r) => r.ok)).toHaveLength(1);
-    expect(both.find((r) => !r.ok)).toEqual({ ok: false, message: `SHARED_KEY already has a value here: give it ${lost}’s value with its Change value instead.` });
+    expect(both.find((r) => !r.ok)).toEqual({
+      ok: false,
+      message: `SHARED_KEY already has a value here: give it ${lost}’s value with its Change value instead.`
+    });
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(`SHARED_KEY=${won === 'cms-token' ? 'tok-cms-first-1' : 'tok-api-first-1'}\n`);
     expect(await secrets.entries(projectId)).toEqual(
       [
@@ -318,9 +364,12 @@ describe('the Endpoints panel', () => {
     // Declarations of the project's own decide which variables are public: no source's value is given to one there,
     // added or rotated.
     mkdirSync(join(dir, 'src'), { recursive: true });
-    writeFileSync(join(dir, 'src', 'env.ts'), "export const variables = {};\n");
+    writeFileSync(join(dir, 'src', 'env.ts'), 'export const variables = {};\n');
     const own = 'This project declares its variables itself (in its own src/env.js or src/env.ts), which decides whether';
-    expect(await c.changeEndpointVariable({ name: 'OTHER_KEY', declare: true, fromSourceSecret: lost }, opening)).toEqual({ ok: false, message: expect.stringContaining(own) });
+    expect(await c.changeEndpointVariable({ name: 'OTHER_KEY', declare: true, fromSourceSecret: lost }, opening)).toEqual({
+      ok: false,
+      message: expect.stringContaining(own)
+    });
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(`SHARED_KEY=${won === 'cms-token' ? 'tok-cms-first-1' : 'tok-api-first-1'}\n`);
     // A new value typed for the shared secret is not a saved one copied: it goes to the variable, as one typed in the
     // Endpoints panel would.
@@ -336,16 +385,29 @@ describe('the Endpoints panel', () => {
     const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
     const kept = () => readFileSync(join(env.userData, 'source-secrets.json'), 'utf8');
     expect(await c.setSourceSecret('cms-token', 'tok-cms-first-1', opening)).toEqual({ ok: true });
-    expect(await c.endpointEnvironment(opening)).toEqual({ ok: true, environment: { variables: [], declarations: 'managed', sourceSecrets: { own: ['cms-token'], linked: [] } } });
+    expect(await c.endpointEnvironment(opening)).toEqual({
+      ok: true,
+      environment: { variables: [], declarations: 'managed', sourceSecrets: { own: ['cms-token'], linked: [] } }
+    });
     const before = restarts();
     // Copied in the main process: the value is never sent through the editor, and comes back in nothing it is told.
     const made = await c.changeEndpointVariable({ name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'cms-token' }, opening);
-    expect(made).toEqual({ ok: true, environment: { variables: [{ name: 'CMS_TOKEN', local: true, declared: true }], declarations: 'managed', sourceSecrets: { own: [], linked: [{ name: 'cms-token', env: 'CMS_TOKEN' }] } } });
+    expect(made).toEqual({
+      ok: true,
+      environment: {
+        variables: [{ name: 'CMS_TOKEN', local: true, declared: true }],
+        declarations: 'managed',
+        sourceSecrets: { own: [], linked: [{ name: 'cms-token', env: 'CMS_TOKEN' }] }
+      }
+    });
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-first-1\n');
     expect(restarts()).toBe(before + 1);
     // The credential is kept once, in .env: the source secret names the variable.
     expect(JSON.parse(kept())).toEqual({ [projectId]: { [dir]: { 'cms-token': { env: 'CMS_TOKEN' } } } });
-    expect(await c.sourceSecretLinks(opening)).toEqual({ links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: null }], variables: ['CMS_TOKEN'] });
+    expect(await c.sourceSecretLinks(opening)).toEqual({
+      links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: null }],
+      variables: ['CMS_TOKEN']
+    });
     expect(await c.sourceSecretNames(opening)).toEqual(['cms-token']);
     // Rotated in the Endpoints panel: the source signs in with the new value.
     await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: 'tok-cms-second-2' }, opening);
@@ -357,7 +419,10 @@ describe('the Endpoints panel', () => {
     expect(restarts()).toBe(rotated);
     // Not while the preview reads the variable from a file in place of .env: the source would sign in with another value.
     writeFileSync(join(dir, '.env.development'), 'CMS_TOKEN=tok-for-the-preview\n');
-    expect(await c.setSourceSecret('cms-token', 'tok-cms-not-this', opening)).toEqual({ ok: false, message: expect.stringContaining('.env.development sets CMS_TOKEN too') });
+    expect(await c.setSourceSecret('cms-token', 'tok-cms-not-this', opening)).toEqual({
+      ok: false,
+      message: expect.stringContaining('.env.development sets CMS_TOKEN too')
+    });
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-second-2\n');
     rmSync(join(dir, '.env.development'));
     expect(await c.setSourceSecret('cms-token', '  tok-cms-third-3 ', opening)).toEqual({ ok: true });
@@ -366,41 +431,79 @@ describe('the Endpoints panel', () => {
     expect(kept()).not.toContain('tok-cms');
     // Its value cleared, the link stays, saying why the source cannot sign in, never as a saved secret.
     await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: null }, opening);
-    expect(await c.sourceSecretLinks(opening)).toEqual({ links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: expect.stringContaining('which has no value on this computer') }], variables: [] });
+    expect(await c.sourceSecretLinks(opening)).toEqual({
+      links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: expect.stringContaining('which has no value on this computer') }],
+      variables: []
+    });
     expect(await c.sourceSecretNames(opening)).toEqual([]);
     // Linked only to a variable with a value it can sign in with, and only to a name a variable can have.
     expect(await c.setSourceSecret('api-key', 'tok-api-own-1', opening)).toEqual({ ok: true });
-    expect(await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening)).toEqual({ ok: false, message: expect.stringContaining('which has no value on this computer') });
-    expect(await c.linkSourceSecret('api-key', 'cms-token', opening)).toMatchObject({ ok: false, message: expect.stringContaining('letters, numbers and underscores') });
+    expect(await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening)).toEqual({
+      ok: false,
+      message: expect.stringContaining('which has no value on this computer')
+    });
+    expect(await c.linkSourceSecret('api-key', 'cms-token', opening)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('letters, numbers and underscores')
+    });
     // Nor a public variable, whose value goes to every visitor (#3041).
-    expect(await c.linkSourceSecret('api-key', 'PUBLIC_TOKEN', opening)).toMatchObject({ ok: false, message: expect.stringContaining('sent to the browser') });
+    expect(await c.linkSourceSecret('api-key', 'PUBLIC_TOKEN', opening)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('sent to the browser')
+    });
     await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: 'tok-cms-fourth-4' }, opening);
     expect(await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening)).toEqual({ ok: true });
-    expect(await secrets.resolve(projectId, ['api-key', 'cms-token'])).toEqual({ 'api-key': 'tok-cms-fourth-4', 'cms-token': 'tok-cms-fourth-4' });
+    expect(await secrets.resolve(projectId, ['api-key', 'cms-token'])).toEqual({
+      'api-key': 'tok-cms-fourth-4',
+      'cms-token': 'tok-cms-fourth-4'
+    });
     expect(kept()).not.toContain('tok-api-own-1');
     const linked = restarts();
     // Kept apart again: a copy of the value it had, which a later rotation leaves alone. Nothing for the preview to read.
     expect(await c.linkSourceSecret('api-key', null, opening)).toEqual({ ok: true });
     await c.changeEndpointVariable({ name: 'CMS_TOKEN', value: 'tok-cms-fifth-5' }, opening);
-    expect(await secrets.resolve(projectId, ['api-key', 'cms-token'])).toEqual({ 'api-key': 'tok-cms-fourth-4', 'cms-token': 'tok-cms-fifth-5' });
+    expect(await secrets.resolve(projectId, ['api-key', 'cms-token'])).toEqual({
+      'api-key': 'tok-cms-fourth-4',
+      'cms-token': 'tok-cms-fifth-5'
+    });
     expect(restarts()).toBe(linked + 1);
     // A secret already linked has no value of its own to give, and one not saved has none at all.
-    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'cms-token' }, opening)).toEqual({ ok: false, message: 'The source secret "cms-token" already takes its value from CMS_TOKEN.' });
-    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'nothing' }, opening)).toMatchObject({ ok: false });
-    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', fromSourceSecret: 'api-key', value: 'x' } as never, opening)).toMatchObject({ ok: false });
+    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'cms-token' }, opening)).toEqual({
+      ok: false,
+      message: 'The source secret "cms-token" already takes its value from CMS_TOKEN.'
+    });
+    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'nothing' }, opening)).toMatchObject({
+      ok: false
+    });
+    expect(
+      await c.changeEndpointVariable({ name: 'OTHER_TOKEN', fromSourceSecret: 'api-key', value: 'x' } as never, opening)
+    ).toMatchObject({ ok: false });
     // Nor to a variable the preview reads from a file in place of .env: the secret keeps its own value.
     writeFileSync(join(dir, '.env.local'), 'OTHER_TOKEN=tok-for-the-preview\n');
-    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: expect.stringContaining('.env.local sets OTHER_TOKEN too') });
+    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({
+      ok: false,
+      message: expect.stringContaining('.env.local sets OTHER_TOKEN too')
+    });
     rmSync(join(dir, '.env.local'));
     // Nor to a variable a public one is made from, whose value goes to browsers.
     writeFileSync(join(dir, '.env'), 'CMS_TOKEN=tok-cms-fifth-5\nVITE_SHOWN=${OTHER_TOKEN}\n');
-    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: 'VITE_SHOWN is made from OTHER_TOKEN, and a public variable’s value is sent to browsers, so "api-key" is not given to OTHER_TOKEN.' });
+    expect(await c.changeEndpointVariable({ name: 'OTHER_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({
+      ok: false,
+      message:
+        'VITE_SHOWN is made from OTHER_TOKEN, and a public variable’s value is sent to browsers, so "api-key" is not given to OTHER_TOKEN.'
+    });
     writeFileSync(join(dir, '.env'), 'CMS_TOKEN=tok-cms-fifth-5\n');
     // Nor to a public variable itself (#3041): refused before the secret's value is written anywhere.
-    expect(await c.changeEndpointVariable({ name: 'PUBLIC_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: expect.stringContaining('sent to the browser') });
+    expect(await c.changeEndpointVariable({ name: 'PUBLIC_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({
+      ok: false,
+      message: expect.stringContaining('sent to the browser')
+    });
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-fifth-5\n');
     // Nor, as a variable added, to one that already has a value: that is its own Change value.
-    expect(await c.changeEndpointVariable({ name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({ ok: false, message: 'CMS_TOKEN already has a value here: give it api-key’s value with its Change value instead.' });
+    expect(await c.changeEndpointVariable({ name: 'CMS_TOKEN', declare: true, fromSourceSecret: 'api-key' }, opening)).toEqual({
+      ok: false,
+      message: 'CMS_TOKEN already has a value here: give it api-key’s value with its Change value instead.'
+    });
     expect(await secrets.entries(projectId)).toEqual([
       { name: 'api-key', problem: null },
       { name: 'cms-token', env: 'CMS_TOKEN', problem: null }
@@ -410,7 +513,10 @@ describe('the Endpoints panel', () => {
     if (process.platform !== 'win32') {
       renameSync(join(dir, '.env'), join(dir, '.env.real'));
       symlinkSync(join(dir, '.env.real'), join(dir, '.env'));
-      expect(await c.linkSourceSecret('cms-token', null, opening)).toEqual({ ok: false, message: expect.stringContaining('could not be read') });
+      expect(await c.linkSourceSecret('cms-token', null, opening)).toEqual({
+        ok: false,
+        message: expect.stringContaining('could not be read')
+      });
       expect(await secrets.entries(projectId)).toContainEqual(expect.objectContaining({ name: 'cms-token', env: 'CMS_TOKEN' }));
       rmSync(join(dir, '.env'));
       renameSync(join(dir, '.env.real'), join(dir, '.env'));
@@ -418,9 +524,21 @@ describe('the Endpoints panel', () => {
     // With Developer mode off, nothing is linked and a linked value is not changed from the source, which can still keep a copy.
     await c.linkSourceSecret('api-key', 'CMS_TOKEN', opening);
     await updateSettings({ developerMode: false });
-    expect(await c.sourceSecretLinks(opening)).toEqual({ links: [{ name: 'api-key', env: 'CMS_TOKEN', problem: null }, { name: 'cms-token', env: 'CMS_TOKEN', problem: null }], variables: null });
-    expect(await c.linkSourceSecret('other', 'CMS_TOKEN', opening)).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
-    expect(await c.setSourceSecret('cms-token', 'tok-cms-sixth-6', opening)).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
+    expect(await c.sourceSecretLinks(opening)).toEqual({
+      links: [
+        { name: 'api-key', env: 'CMS_TOKEN', problem: null },
+        { name: 'cms-token', env: 'CMS_TOKEN', problem: null }
+      ],
+      variables: null
+    });
+    expect(await c.linkSourceSecret('other', 'CMS_TOKEN', opening)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Developer mode')
+    });
+    expect(await c.setSourceSecret('cms-token', 'tok-cms-sixth-6', opening)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Developer mode')
+    });
     expect(await c.linkSourceSecret('cms-token', null, opening)).toEqual({ ok: true });
     expect(await secrets.resolve(projectId, ['cms-token'])).toEqual({ 'cms-token': 'tok-cms-fifth-5' });
     // From another opening, nothing.
@@ -438,15 +556,23 @@ describe('the Endpoints panel', () => {
     expect(await c.linkSourceSecret('cms-token', 'CMS_TOKEN', opening)).toEqual({ ok: true });
     await c.close();
     const kept = readFileSync(join(env.userData, 'source-secrets.json'), 'utf8');
-    writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+    writeFileSync(
+      join(dir, '.siteorigin/lock.json'),
+      JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+    );
     const viewer = await opened(dir);
     expect(viewer.c.session?.readOnly).toBeTruthy();
-    expect(await viewer.c.sourceSecretLinks(viewer.opening)).toEqual({ links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: null }], variables: null });
+    expect(await viewer.c.sourceSecretLinks(viewer.opening)).toEqual({
+      links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: null }],
+      variables: null
+    });
     expect(await viewer.c.linkSourceSecret('api-key', 'CMS_TOKEN', viewer.opening)).toMatchObject({ ok: false });
     expect(await viewer.c.linkSourceSecret('cms-token', null, viewer.opening)).toMatchObject({ ok: false });
     expect(await viewer.c.setSourceSecret('cms-token', 'tok-cms-rotated', viewer.opening)).toMatchObject({ ok: false });
     expect(await viewer.c.setSourceSecret('api-key', 'tok-api-rotated', viewer.opening)).toMatchObject({ ok: false });
-    expect(await viewer.c.changeEndpointVariable({ name: 'API_KEY', declare: true, fromSourceSecret: 'api-key' }, viewer.opening)).toMatchObject({ ok: false });
+    expect(
+      await viewer.c.changeEndpointVariable({ name: 'API_KEY', declare: true, fromSourceSecret: 'api-key' }, viewer.opening)
+    ).toMatchObject({ ok: false });
     expect(readFileSync(join(env.userData, 'source-secrets.json'), 'utf8')).toBe(kept);
     expect(readFileSync(join(dir, '.env'), 'utf8')).toBe('CMS_TOKEN=tok-cms-first-1\n');
   });
@@ -454,7 +580,10 @@ describe('the Endpoints panel', () => {
   it('sends a test request to the project’s own preview once it is running, and to nothing else', async () => {
     await updateSettings({ developerMode: true });
     const { c, opening } = await opened();
-    expect(await c.sendEndpointRequest({ method: 'GET', path: '/api/hello' }, opening)).toEqual({ ok: false, message: 'The preview is not running yet. Wait for it to start, then send the request again.' });
+    expect(await c.sendEndpointRequest({ method: 'GET', path: '/api/hello' }, opening)).toEqual({
+      ok: false,
+      message: 'The preview is not running yet. Wait for it to start, then send the request again.'
+    });
     const server = createServer((req, res) => {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ url: req.url, origin: req.headers.origin }));
@@ -469,7 +598,10 @@ describe('the Endpoints panel', () => {
       expect(r).toMatchObject({ ok: true, status: 200 });
       if (r.ok) expect(JSON.parse(r.body)).toEqual({ url: '/api/hello?name=ana', origin: url });
       expect(await c.sendEndpointRequest({ method: 'GET', path: '/@fs/etc/passwd' }, opening)).toMatchObject({ ok: false });
-      expect(await c.sendEndpointRequest({ method: 'GET', path: '/api/hello' }, 'another opening')).toEqual({ ok: false, message: 'No project is open.' });
+      expect(await c.sendEndpointRequest({ method: 'GET', path: '/api/hello' }, 'another opening')).toEqual({
+        ok: false,
+        message: 'No project is open.'
+      });
     } finally {
       held.dev = null;
     }

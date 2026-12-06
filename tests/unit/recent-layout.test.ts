@@ -41,7 +41,21 @@ const layoutOf = async (dir: string) => (await settings.recents()).find((r) => r
 describe('Recent projects saved layout', () => {
   it('reads the panels and page from the workspace file, and nothing else in it', async () => {
     const dir = await listed('florist', (p) =>
-      writeFileSync(p, JSON.stringify({ pageId: 'home', leftTab: 'layers', leftWidth: 300, rightWidth: 400, aiWidth: 380, aiOpen: true, viewport: 768, zoom: 0.5, rightTab: 'inspect', chatDrafts: { c1: 'An unsent message' } }))
+      writeFileSync(
+        p,
+        JSON.stringify({
+          pageId: 'home',
+          leftTab: 'layers',
+          leftWidth: 300,
+          rightWidth: 400,
+          aiWidth: 380,
+          aiOpen: true,
+          viewport: 768,
+          zoom: 0.5,
+          rightTab: 'inspect',
+          chatDrafts: { c1: 'An unsent message' }
+        })
+      )
     );
     // Whether the AI column showed too (#2895), and the right side's one width, whichever section shows (#3021): a width
     // of the AI's own is no part of the layout.
@@ -54,7 +68,12 @@ describe('Recent projects saved layout', () => {
   });
 
   it('leaves out a field of the wrong kind, for the editor’s defaults', async () => {
-    const dir = await listed('dental', (p) => writeFileSync(p, JSON.stringify({ leftTab: false, leftWidth: '300', rightWidth: { w: 1 }, aiOpen: 'yes', viewport: 768, zoom: 'half' })));
+    const dir = await listed('dental', (p) =>
+      writeFileSync(
+        p,
+        JSON.stringify({ leftTab: false, leftWidth: '300', rightWidth: { w: 1 }, aiOpen: 'yes', viewport: 768, zoom: 'half' })
+      )
+    );
     expect(await layoutOf(dir)).toEqual({ viewport: 768 });
   });
 
@@ -68,7 +87,9 @@ describe('Recent projects saved layout', () => {
 
   it('reads the file as opening the project does: a large one, and one a link leads to', async () => {
     // Unsent messages share the file: however long they are, the outline is drawn where the editor will draw.
-    const large = await listed('long-draft', (p) => writeFileSync(p, JSON.stringify({ rightWidth: 400, chatDrafts: { c1: 'x'.repeat(5 * 1024 * 1024) } })));
+    const large = await listed('long-draft', (p) =>
+      writeFileSync(p, JSON.stringify({ rightWidth: 400, chatDrafts: { c1: 'x'.repeat(5 * 1024 * 1024) } }))
+    );
     expect(await layoutOf(large)).toEqual({ rightWidth: 400 });
     const elsewhere = join(root, 'elsewhere.json');
     writeFileSync(elsewhere, JSON.stringify({ leftWidth: 300 }));

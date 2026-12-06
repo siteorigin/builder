@@ -12,7 +12,18 @@ import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
 import { STOREFRONT_LINK_PREFIX, type RichRoutes } from './richtext';
 import { isLinkedFileKind } from './document-files';
 import { isShopifyConnection } from './shopify/connection';
-import { ARCHIVE_FOLDERS, archivePageSize, findEntry, groupingFolder, hasArchivePages, hasTermArchives, isArchiveGrouping, isDraftEntry, isTermId, siteEntries } from './collections';
+import {
+  ARCHIVE_FOLDERS,
+  archivePageSize,
+  findEntry,
+  groupingFolder,
+  hasArchivePages,
+  hasTermArchives,
+  isArchiveGrouping,
+  isDraftEntry,
+  isTermId,
+  siteEntries
+} from './collections';
 import { hasTerm } from './entry-feed';
 import { archiveEntries } from './archive-sort';
 import { validateRoute } from './routes';
@@ -33,7 +44,8 @@ export interface ArchiveTerm {
 }
 
 /** Whether two archive pages are of the same series: both the index (no term), or both of one term of one grouping. */
-export const sameTerm = (a: ArchiveTerm | undefined, b: ArchiveTerm | undefined): boolean => (a && b ? a.taxonomy === b.taxonomy && a.id === b.id : !a && !b);
+export const sameTerm = (a: ArchiveTerm | undefined, b: ArchiveTerm | undefined): boolean =>
+  a && b ? a.taxonomy === b.taxonomy && a.id === b.id : !a && !b;
 
 /** One page of a collection's index or of one of its terms' archives. */
 export interface ArchivePage {
@@ -88,12 +100,19 @@ export function archiveGroupings(collection: Collection): string[] {
   const taxonomies = collection.settings?.taxonomies;
   if (!taxonomies || typeof taxonomies !== 'object') return [];
   const ids = Object.keys(taxonomies).filter((id) => isArchiveGrouping(id) && !!taxonomies[id] && typeof taxonomies[id] === 'object');
-  return [...ids.filter((id) => id === 'categories'), ...ids.filter((id) => id === 'tags'), ...ids.filter((id) => id !== 'categories' && id !== 'tags')];
+  return [
+    ...ids.filter((id) => id === 'categories'),
+    ...ids.filter((id) => id === 'tags'),
+    ...ids.filter((id) => id !== 'categories' && id !== 'tags')
+  ];
 }
 
 /** What a grouping is called: its own name, else its ID. */
 export const groupingName = (collection: Collection | undefined, taxonomy: string): string => {
-  const t = collection?.settings?.taxonomies && Object.hasOwn(collection.settings.taxonomies, taxonomy) ? collection.settings.taxonomies[taxonomy] : undefined;
+  const t =
+    collection?.settings?.taxonomies && Object.hasOwn(collection.settings.taxonomies, taxonomy)
+      ? collection.settings.taxonomies[taxonomy]
+      : undefined;
   return typeof t?.label === 'string' && t.label.trim() ? t.label.trim() : taxonomy;
 };
 
@@ -109,7 +128,8 @@ export function archivePages(state: ProjectState): ArchivePage[] {
   // Only what the website has holds an address: a draft (or an old address leading to one) is left out of it, so the
   // series is the same whether drafts are in the state or not, and an archive page shows where a draft is kept back.
   const homeId = state.site?.homePageId;
-  const draftPage = (id: unknown) => typeof id === 'string' && Object.hasOwn(state.pages ?? {}, id) && state.pages[id].draft === true && id !== homeId;
+  const draftPage = (id: unknown) =>
+    typeof id === 'string' && Object.hasOwn(state.pages ?? {}, id) && state.pages[id].draft === true && id !== homeId;
   const held = new Set<string>();
   for (const p of Object.values(state.pages ?? {})) if (typeof p?.route === 'string' && !draftPage(p.id)) held.add(p.route.toLowerCase());
   for (const e of siteEntries(state)) if (!isDraftEntry(e.entry)) held.add(e.route.toLowerCase());
@@ -135,14 +155,23 @@ export function archivePages(state: ProjectState): ArchivePage[] {
   for (const id of Object.keys(state.collections ?? {}).sort()) {
     const collection = state.collections[id];
     const prefix: unknown = collection?.settings?.route;
-    if (!collection?.entries || collection.settings?.id !== id || !hasArchivePages(collection.settings) || typeof prefix !== 'string' || prefix === '/' || validateRoute(prefix)) continue;
+    if (
+      !collection?.entries ||
+      collection.settings?.id !== id ||
+      !hasArchivePages(collection.settings) ||
+      typeof prefix !== 'string' ||
+      prefix === '/' ||
+      validateRoute(prefix)
+    )
+      continue;
     const size = archivePageSize(collection.settings);
     const all = archiveEntries(state, collection);
     const series = (term: ArchiveTerm | undefined, entries: EntryDoc[]) => {
       const wanted = Math.max(1, Math.ceil(entries.length / size));
       // The series ends before the first address something else holds.
       let pages = 0;
-      const free = (route: string) => !held.has(route.toLowerCase()) && (!indexes.has(route.toLowerCase()) || route.toLowerCase() === prefix.toLowerCase());
+      const free = (route: string) =>
+        !held.has(route.toLowerCase()) && (!indexes.has(route.toLowerCase()) || route.toLowerCase() === prefix.toLowerCase());
       while (pages < wanted && free(archiveRoute(prefix, term, pages + 1))) pages++;
       for (let n = 1; n <= pages; n++) {
         const route = archiveRoute(prefix, term, n);
@@ -187,7 +216,8 @@ export function termArchiveAwaiter(state: ProjectState): (collectionId: string, 
     for (const e of Object.values(collection.entries)) {
       if (!e || typeof e !== 'object' || isDraftEntry(e) || !e.terms || typeof e.terms !== 'object') continue;
       // Only a term ID as hasTerm matches it: a hand-edited value of any other kind files the entry under nothing.
-      for (const [taxonomy, ids] of Object.entries(e.terms)) if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') terms.add(`${taxonomy}\n${id}`);
+      for (const [taxonomy, ids] of Object.entries(e.terms))
+        if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') terms.add(`${taxonomy}\n${id}`);
     }
     published.set(collection.settings.id, terms);
     return terms;
@@ -195,7 +225,14 @@ export function termArchiveAwaiter(state: ProjectState): (collectionId: string, 
   return (collectionId, path) => {
     const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
     const prefix: unknown = collection?.settings?.route;
-    if (!collection?.entries || typeof collection.entries !== 'object' || collection.settings?.id !== collectionId || !hasArchivePages(collection.settings) || !hasTermArchives(collection.settings)) return undefined;
+    if (
+      !collection?.entries ||
+      typeof collection.entries !== 'object' ||
+      collection.settings?.id !== collectionId ||
+      !hasArchivePages(collection.settings) ||
+      !hasTermArchives(collection.settings)
+    )
+      return undefined;
     if (typeof prefix !== 'string' || prefix === '/' || validateRoute(prefix)) return undefined;
     for (const taxonomy of archiveGroupings(collection)) {
       const term = archiveTerms(collection, taxonomy).find(({ id }) => archiveRoute(prefix, { taxonomy, id }, 1).toLowerCase() === path);
@@ -231,7 +268,11 @@ const ownText = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : 
  * one of the collection's own), the collection and the site, in the collection's language (the site's name and
  * description in it too, shared/site-text.ts).
  */
-export function defaultArchiveDescription(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, collectionId: string, term?: ArchiveTerm): string {
+export function defaultArchiveDescription(
+  state: Pick<ProjectState, 'site' | 'pages' | 'collections'>,
+  collectionId: string,
+  term?: ArchiveTerm
+): string {
   const site = state.site;
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const language = collectionLanguage(state, collection?.settings);
@@ -261,7 +302,10 @@ export function archiveNoindex(state: Pick<ProjectState, 'collections'>, archive
  * and the site's), and its description for search engines and link previews: the collection's or the term's own,
  * else the default (defaultArchiveDescription). Every page of a series says the same.
  */
-export function archiveWords(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, archive: Pick<ArchivePage, 'collectionId' | 'term' | 'page' | 'pages'>): { heading: string; name: string; title: string; description: string } {
+export function archiveWords(
+  state: Pick<ProjectState, 'site' | 'pages' | 'collections'>,
+  archive: Pick<ArchivePage, 'collectionId' | 'term' | 'page' | 'pages'>
+): { heading: string; name: string; title: string; description: string } {
   const site = state.site;
   const collection = Object.hasOwn(state.collections ?? {}, archive.collectionId) ? state.collections[archive.collectionId] : undefined;
   const language = collectionLanguage(state, collection?.settings);
@@ -271,8 +315,17 @@ export function archiveWords(state: Pick<ProjectState, 'site' | 'pages' | 'colle
   const found = term && collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
   const heading = term ? (found?.label ?? term.id) : ownText(settings?.name) || archive.collectionId;
   const name = `${heading}${archive.page > 1 ? ` – ${fillWords(words.archivePageOf, { page: archive.page, count: archive.pages })}` : ''}`;
-  const own = term ? (found ? ownText(settings!.taxonomies[term.taxonomy].terms[found.id]?.description) : '') : ownText(settings?.description);
-  return { heading, name, title: `${name} · ${siteNameIn(site, language)}`, description: own || defaultArchiveDescription(state, archive.collectionId, term) };
+  const own = term
+    ? found
+      ? ownText(settings!.taxonomies[term.taxonomy].terms[found.id]?.description)
+      : ''
+    : ownText(settings?.description);
+  return {
+    heading,
+    name,
+    title: `${name} · ${siteNameIn(site, language)}`,
+    description: own || defaultArchiveDescription(state, archive.collectionId, term)
+  };
 }
 
 /**
@@ -296,7 +349,8 @@ export function linkRoutes(state: ProjectState): RichRoutes {
   // A download (#3876) as the site writes it (generator resolveLink): its file under /assets/, read as linkFromTarget
   // reads a path, with a closing slash.
   for (const a of Object.values(state.assets?.assets ?? {})) {
-    if (isLinkedFileKind(a?.kind) && typeof a.file === 'string' && a.file.startsWith('static/assets/')) out[`/${a.file.slice('static/'.length)}/`.toLowerCase()] = { type: 'document', target: a.id };
+    if (isLinkedFileKind(a?.kind) && typeof a.file === 'string' && a.file.startsWith('static/assets/'))
+      out[`/${a.file.slice('static/'.length)}/`.toLowerCase()] = { type: 'document', target: a.id };
   }
   for (const e of siteEntries(state)) out[e.route.toLowerCase()] = { type: 'entry', target: e.entry.id };
   for (const p of archivePages(state)) {
@@ -317,7 +371,16 @@ export function linkShown(state: ProjectState, hasFeed: () => boolean = () => tr
   const terms = new Set(routes.flatMap((l) => (l.term ? [termArchiveKey(l.target, l.term)] : [])));
   // And a link to the site's feed while the site has none (#3139).
   let feed: boolean | undefined;
-  return (l) => (l.type === 'entry' ? entries.has(l.target) : l.type === 'collection' && l.term ? terms.has(termArchiveKey(l.target, l.term)) : l.type === 'feed' ? (feed ??= hasFeed()) : l.type === 'storefront' ? isShopifyConnection(state.site.shopify) : true);
+  return (l) =>
+    l.type === 'entry'
+      ? entries.has(l.target)
+      : l.type === 'collection' && l.term
+        ? terms.has(termArchiveKey(l.target, l.term))
+        : l.type === 'feed'
+          ? (feed ??= hasFeed())
+          : l.type === 'storefront'
+            ? isShopifyConnection(state.site.shopify)
+            : true;
 }
 
 /** The collections a link can go to the index of, by ID, each with its name and its index's address. */
@@ -325,7 +388,14 @@ export function linkableIndexes(state: ProjectState): Array<{ id: string; name: 
   const routes = collectionIndexRoutes(state);
   return Object.keys(routes)
     .sort()
-    .map((id) => ({ id, name: typeof state.collections[id]?.settings?.name === 'string' && state.collections[id].settings.name.trim() ? state.collections[id].settings.name.trim() : id, route: routes[id] }));
+    .map((id) => ({
+      id,
+      name:
+        typeof state.collections[id]?.settings?.name === 'string' && state.collections[id].settings.name.trim()
+          ? state.collections[id].settings.name.trim()
+          : id,
+      route: routes[id]
+    }));
 }
 
 /** The archive pages an export of `live` (the published project) delivers, by address and collection, for its record (#3093). */

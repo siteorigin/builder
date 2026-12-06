@@ -19,7 +19,8 @@ function sse(pieces: Array<string | Uint8Array>, init: ResponseInit = {}): Respo
 }
 const frame = (v: unknown) => `data: ${JSON.stringify(v)}\n\n`;
 const delta = (d: Record<string, unknown>, finish: string | null = null) => frame({ choices: [{ delta: d, finish_reason: finish }] });
-const json = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 
 function auth(tokens = ['tok-aaaaaaaaaaaaaaaa', 'tok-bbbbbbbbbbbbbbbb']): SiteOriginAuth & { rejectedTokens: string[]; asked: number } {
   let i = 0;
@@ -56,7 +57,16 @@ async function run(adapter: SiteOriginAdapter, req = request(), signal = new Abo
 describe('the SiteOrigin AI tier’s contract (#3865)', () => {
   it('declares the minimal prompt profile and intelligent tool selection, with no vision', () => {
     const caps = new SiteOriginAdapter({ origin: ORIGIN, auth: auth() }).capabilities();
-    expect(caps).toMatchObject({ toolCalling: 'native', streaming: true, vision: false, prompt: 'minimal', toolSelection: 'intelligent', contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow, maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput, contextWindowKnown: true });
+    expect(caps).toMatchObject({
+      toolCalling: 'native',
+      streaming: true,
+      vision: false,
+      prompt: 'minimal',
+      toolSelection: 'intelligent',
+      contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
+      maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
+      contextWindowKnown: true
+    });
     expect(modelProfile('openai')).toEqual({ prompt: 'full', toolSelection: 'all' });
     expect(modelSees('siteorigin', SITEORIGIN_AI_MODEL.id)).toBe(false);
     expect(modelSees('openai', 'gpt-6.2-sol')).toBe(true);
@@ -77,20 +87,49 @@ describe('a streamed turn', () => {
   it('streams text, split across chunks and inside a character, and ends with the reply and its usage', async () => {
     const bytes = enc.encode(delta({ content: 'Héllo' }));
     const cut = bytes.indexOf(0xc3) + 1;
-    const fetch = vi.fn(async () => sse([bytes.slice(0, cut), bytes.slice(cut), delta({ content: ' there' }, 'stop').replace(/\n\n$/, '\r\n\r\n'), frame({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 7 } }), 'data: [DONE]\n\n']));
+    const fetch = vi.fn(async () =>
+      sse([
+        bytes.slice(0, cut),
+        bytes.slice(cut),
+        delta({ content: ' there' }, 'stop').replace(/\n\n$/, '\r\n\r\n'),
+        frame({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 7 } }),
+        'data: [DONE]\n\n'
+      ])
+    );
     const checks: ServiceCheck[] = [];
     const a = auth();
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch, onCheck: (c) => checks.push(c) }));
     expect(events.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta)).toEqual(['Héllo', ' there']);
-    expect(events.at(-1)).toEqual({ type: 'done', stopReason: 'end', text: 'Héllo there', toolCalls: [], usage: { inputTokens: 120, outputTokens: 7 } });
+    expect(events.at(-1)).toEqual({
+      type: 'done',
+      stopReason: 'end',
+      text: 'Héllo there',
+      toolCalls: [],
+      usage: { inputTokens: 120, outputTokens: 7 }
+    });
     expect(checks).toEqual([{ ok: true }]);
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`${ORIGIN}/v1/chat/completions`);
     expect((init.headers as Record<string, string>).authorization).toBe('Bearer tok-aaaaaaaaaaaaaaaa');
     expect(init.redirect).toBe('error');
     const body = JSON.parse(String(init.body));
-    expect(body).toMatchObject({ model: SITEORIGIN_AI_MODEL.id, stream: true, max_tokens: SITEORIGIN_AI_MODEL.maxOutput, messages: [{ role: 'system', content: 'You edit websites.' }, { role: 'user', content: 'Make the heading blue.' }] });
-    expect(body.tools[0]).toEqual({ type: 'function', function: { name: 'apply_edit', description: 'Apply an edit.', parameters: { type: 'object', properties: { id: { type: 'string' } } } } });
+    expect(body).toMatchObject({
+      model: SITEORIGIN_AI_MODEL.id,
+      stream: true,
+      max_tokens: SITEORIGIN_AI_MODEL.maxOutput,
+      messages: [
+        { role: 'system', content: 'You edit websites.' },
+        { role: 'user', content: 'Make the heading blue.' }
+      ]
+    });
+    expect(body.tools[0]).toEqual({
+      type: 'function',
+      function: {
+        name: 'apply_edit',
+        description: 'Apply an edit.',
+        parameters: { type: 'object', properties: { id: { type: 'string' } } }
+      }
+    });
   });
 
   it('assembles interleaved tool calls by index, keeping the service’s IDs, and sends their results back under them', async () => {
@@ -98,7 +137,12 @@ describe('a streamed turn', () => {
       sse([
         delta({ tool_calls: [{ index: 0, id: 'call_A', function: { name: 'apply_edit', arguments: '{"id":' } }] }),
         delta({ tool_calls: [{ index: 1, id: 'call_B', function: { name: 'read_page', arguments: '' } }] }),
-        delta({ tool_calls: [{ index: 1, function: { arguments: '{"page":"home"}' } }, { index: 0, function: { arguments: '"hero"}' } }] }),
+        delta({
+          tool_calls: [
+            { index: 1, function: { arguments: '{"page":"home"}' } },
+            { index: 0, function: { arguments: '"hero"}' } }
+          ]
+        }),
         delta({}, 'tool_calls'),
         'data: [DONE]\n\n'
       ])
@@ -120,13 +164,23 @@ describe('a streamed turn', () => {
           { kind: 'user', text: 'Make the heading blue.' },
           { kind: 'assistant', text: '', toolCalls: calls },
           { kind: 'tool_result', callId: 'call_A', name: 'apply_edit', content: 'Applied.' },
-          { kind: 'tool_result', callId: 'call_B', name: 'read_page', content: '<h1>Home</h1>', image: { mediaType: 'image/jpeg', data: 'AAAA', width: 1, height: 1, bytes: 3 } }
+          {
+            kind: 'tool_result',
+            callId: 'call_B',
+            name: 'read_page',
+            content: '<h1>Home</h1>',
+            image: { mediaType: 'image/jpeg', data: 'AAAA', width: 1, height: 1, bytes: 3 }
+          }
         ]
       })
     );
     const messages = JSON.parse(String((next.mock.calls[0] as unknown as [string, RequestInit])[1].body)).messages;
     expect(messages.slice(2)).toEqual([
-      { role: 'assistant', content: '', tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })) },
+      {
+        role: 'assistant',
+        content: '',
+        tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } }))
+      },
       { role: 'tool', tool_call_id: 'call_A', content: 'Applied.' },
       // Text only: the model doesn't see pictures.
       { role: 'tool', tool_call_id: 'call_B', content: '<h1>Home</h1>' }
@@ -135,12 +189,30 @@ describe('a streamed turn', () => {
 
   it.each([
     ['a call with no ID', [{ index: 0, function: { name: 'apply_edit', arguments: '{}' } }]],
-    ['one ID on two calls', [{ index: 0, id: 'dup', function: { name: 'a', arguments: '{}' } }, { index: 1, id: 'dup', function: { name: 'b', arguments: '{}' } }]],
-    ['a name that changes', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '{' } }, { index: 0, function: { name: 'b', arguments: '}' } }]],
+    [
+      'one ID on two calls',
+      [
+        { index: 0, id: 'dup', function: { name: 'a', arguments: '{}' } },
+        { index: 1, id: 'dup', function: { name: 'b', arguments: '{}' } }
+      ]
+    ],
+    [
+      'a name that changes',
+      [
+        { index: 0, id: 'c1', function: { name: 'a', arguments: '{' } },
+        { index: 0, function: { name: 'b', arguments: '}' } }
+      ]
+    ],
     ['arguments that aren’t JSON', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '{"x":' } }]],
     ['arguments that are a JSON array', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '[]' } }]],
     ['arguments that are a JSON number', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '3' } }]],
-    ['a call with no arguments at all, beside a good one', [{ index: 0, id: 'c1', function: { name: 'a' } }, { index: 1, id: 'c2', function: { name: 'b', arguments: '{"x":1}' } }]],
+    [
+      'a call with no arguments at all, beside a good one',
+      [
+        { index: 0, id: 'c1', function: { name: 'a' } },
+        { index: 1, id: 'c2', function: { name: 'b', arguments: '{"x":1}' } }
+      ]
+    ],
     ['arguments of only spaces', [{ index: 0, id: 'c1', function: { name: 'a', arguments: '  ' } }]],
     ['arguments that are JSON true', [{ index: 0, id: 'c1', function: { name: 'a', arguments: 'true' } }]]
   ])('runs no call from a turn with %s', async (_, fragments) => {
@@ -151,7 +223,9 @@ describe('a streamed turn', () => {
   });
 
   it('runs no call from a reply cut off by its length inside one', async () => {
-    const fetch = vi.fn(async () => sse([delta({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'apply_edit', arguments: '{"id":"he' } }] }), delta({}, 'length')]));
+    const fetch = vi.fn(async () =>
+      sse([delta({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'apply_edit', arguments: '{"id":"he' } }] }), delta({}, 'length')])
+    );
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch }));
     expect(events.at(-1)).toEqual({ type: 'done', stopReason: 'max_tokens', text: '', toolCalls: [] });
     expect(events.some((e) => e.type === 'tool_call')).toBe(false);
@@ -183,47 +257,81 @@ describe('the tier’s failures', () => {
     expect(retryAfter('soon', NOW)).toBeUndefined();
     const checks: ServiceCheck[] = [];
     const fetch = vi.fn(async () => json(429, { error: { code: 'rate_limited' } }, { 'retry-after': 'Sun, 06 Dec 2026 12:01:30 GMT' }));
-    const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, now: () => NOW, onCheck: (c) => checks.push(c) }));
-    expect(events).toEqual([{ type: 'error', code: 'rate_limit', message: 'SiteOrigin AI is rate limiting requests.', retryAfterMs: 90_000 }]);
+    const events = await run(
+      new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, now: () => NOW, onCheck: (c) => checks.push(c) })
+    );
+    expect(events).toEqual([
+      { type: 'error', code: 'rate_limit', message: 'SiteOrigin AI is rate limiting requests.', retryAfterMs: 90_000 }
+    ]);
     expect(checks).toEqual([{ ok: false, cause: 'rate_limit', message: 'SiteOrigin AI is rate limiting requests.', retryAfterMs: 90_000 }]);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('tells a used-up free allowance apart from a rate limit, with when it resets', async () => {
     const checks: ServiceCheck[] = [];
-    const fetch = vi.fn(async () => json(429, { error: { code: 'quota_exhausted', reset_at: '2026-12-07T00:00:00Z' } }, { 'retry-after': '43200' }));
+    const fetch = vi.fn(async () =>
+      json(429, { error: { code: 'quota_exhausted', reset_at: '2026-12-07T00:00:00Z' } }, { 'retry-after': '43200' })
+    );
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, onCheck: (c) => checks.push(c) }));
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: 'error', code: 'quota_exhausted', resetAt: '2026-12-07T00:00:00.000Z', message: expect.stringMatching(/^Your free SiteOrigin AI allowance is used up until /) });
+    expect(events[0]).toMatchObject({
+      type: 'error',
+      code: 'quota_exhausted',
+      resetAt: '2026-12-07T00:00:00.000Z',
+      message: expect.stringMatching(/^Your free SiteOrigin AI allowance is used up until /)
+    });
     expect(events[0]).not.toHaveProperty('billing');
     expect(checks[0]).toMatchObject({ ok: false, cause: 'quota', resetAt: '2026-12-07T00:00:00.000Z' });
-    expect(serviceFailure(429, { error: { code: 'quota_exhausted' } })).toEqual({ code: 'quota_exhausted', message: expect.stringMatching(/used up for now/) });
+    expect(serviceFailure(429, { error: { code: 'quota_exhausted' } })).toEqual({
+      code: 'quota_exhausted',
+      message: expect.stringMatching(/used up for now/)
+    });
   });
 
   it('reports an overloaded service, and the same refusal inside the stream once text has come', async () => {
     const busy = vi.fn(async () => json(503, { error: { code: 'overloaded' } }, { 'retry-after': '5' }));
-    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: busy }))).toEqual([{ type: 'error', code: 'overloaded', message: 'SiteOrigin AI is busy right now.', retryAfterMs: 5000 }]);
+    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: busy }))).toEqual([
+      { type: 'error', code: 'overloaded', message: 'SiteOrigin AI is busy right now.', retryAfterMs: 5000 }
+    ]);
     const a = auth();
-    const midway = vi.fn(async () => sse([delta({ content: 'Starting' }), 'event: error\ndata: {"error":{"code":"rate_limited","retry_after_ms":2500}}\n\n']));
+    const midway = vi.fn(async () =>
+      sse([delta({ content: 'Starting' }), 'event: error\ndata: {"error":{"code":"rate_limited","retry_after_ms":2500}}\n\n'])
+    );
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch: midway }));
-    expect(events).toEqual([{ type: 'text', delta: 'Starting' }, { type: 'error', code: 'rate_limit', message: 'SiteOrigin AI is rate limiting requests.', retryAfterMs: 2500 }]);
+    expect(events).toEqual([
+      { type: 'text', delta: 'Starting' },
+      { type: 'error', code: 'rate_limit', message: 'SiteOrigin AI is rate limiting requests.', retryAfterMs: 2500 }
+    ]);
     expect(midway).toHaveBeenCalledTimes(1);
   });
 
   it('reports an offline service as unreachable, a dropped connection as a network failure, and a stop as cancelled', async () => {
     const checks: ServiceCheck[] = [];
-    const refused = vi.fn(async () => Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: new Error('connect ECONNREFUSED 127.0.0.1:9999') })));
-    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: refused, onCheck: (c) => checks.push(c) }))).toEqual([{ type: 'error', code: 'unreachable', message: 'Could not reach SiteOrigin AI. Check your network connection.' }]);
+    const refused = vi.fn(async () =>
+      Promise.reject(Object.assign(new TypeError('fetch failed'), { cause: new Error('connect ECONNREFUSED 127.0.0.1:9999') }))
+    );
+    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: refused, onCheck: (c) => checks.push(c) }))).toEqual([
+      { type: 'error', code: 'unreachable', message: 'Could not reach SiteOrigin AI. Check your network connection.' }
+    ]);
     expect(checks).toEqual([{ ok: false, cause: 'offline', message: 'Could not reach SiteOrigin AI. Check your network connection.' }]);
     const dropped = vi.fn(async () => Promise.reject(new TypeError('fetch failed')));
-    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: dropped }))).toMatchObject([{ type: 'error', code: 'network' }]);
+    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: dropped }))).toMatchObject([
+      { type: 'error', code: 'network' }
+    ]);
     const stop = new AbortController();
     stop.abort();
-    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: dropped }), request(), stop.signal)).toEqual([{ type: 'error', code: 'cancelled', message: 'Canceled' }]);
+    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: dropped }), request(), stop.signal)).toEqual([
+      { type: 'error', code: 'cancelled', message: 'Canceled' }
+    ]);
   });
 
   it('times out a stream that stalls before its first token', async () => {
-    const fetch = vi.fn((_: unknown, init?: RequestInit) => new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))));
+    const fetch = vi.fn(
+      (_: unknown, init?: RequestInit) =>
+        new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+        )
+    );
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 20 } }));
     expect(events).toEqual([{ type: 'error', code: 'network', message: 'The SiteOrigin AI reply was cut off before it finished.' }]);
   });
@@ -246,15 +354,25 @@ describe('the tier’s failures', () => {
 
   it('sends with the renewed session when the service accepts it', async () => {
     const a = auth();
-    const fetch = vi.fn().mockResolvedValueOnce(json(401, { error: { code: 'unauthenticated' } })).mockResolvedValueOnce(sse([delta({ content: 'OK' }, 'stop')]));
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(json(401, { error: { code: 'unauthenticated' } }))
+      .mockResolvedValueOnce(sse([delta({ content: 'OK' }, 'stop')]));
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch }));
     expect(events.at(-1)).toMatchObject({ type: 'done', text: 'OK' });
-    expect(((fetch.mock.calls[1] as unknown as [string, RequestInit])[1].headers as Record<string, string>).authorization).toBe('Bearer tok-bbbbbbbbbbbbbbbb');
+    expect(((fetch.mock.calls[1] as unknown as [string, RequestInit])[1].headers as Record<string, string>).authorization).toBe(
+      'Bearer tok-bbbbbbbbbbbbbbbb'
+    );
   });
 
   it('never resends after a refusal inside an accepted stream', async () => {
     const a = auth();
-    const fetch = vi.fn(async () => sse([delta({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'apply_edit', arguments: '{}' } }] }), 'data: {"error":{"code":"unauthenticated"}}\n\n']));
+    const fetch = vi.fn(async () =>
+      sse([
+        delta({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'apply_edit', arguments: '{}' } }] }),
+        'data: {"error":{"code":"unauthenticated"}}\n\n'
+      ])
+    );
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch }));
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(events).toEqual([{ type: 'error', code: 'auth', message: expect.any(String) }]);
@@ -268,7 +386,9 @@ describe('the tier’s failures', () => {
       token: async () => Promise.reject(new SiteOriginAuthError({ code: 'quota_exhausted', message: 'Used up.' })),
       rejected: () => undefined
     };
-    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: failing, fetch }))).toEqual([{ type: 'error', code: 'quota_exhausted', message: 'Used up.' }]);
+    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: failing, fetch }))).toEqual([
+      { type: 'error', code: 'quota_exhausted', message: 'Used up.' }
+    ]);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -279,7 +399,10 @@ describe('the tier’s failures', () => {
     const body = JSON.parse(String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body));
     expect(body.tools).toBeUndefined();
     expect(body.messages).toEqual([{ role: 'user', content: 'Reply with the word OK.' }]);
-    const offline = await testSiteOrigin({ origin: ORIGIN, auth: auth(), fetch: vi.fn(async () => Promise.reject(new TypeError('fetch failed'))) }, new AbortController().signal);
+    const offline = await testSiteOrigin(
+      { origin: ORIGIN, auth: auth(), fetch: vi.fn(async () => Promise.reject(new TypeError('fetch failed'))) },
+      new AbortController().signal
+    );
     expect(offline).toMatchObject({ ok: false, reason: 'offline' });
   });
 });
@@ -289,26 +412,56 @@ describe('the stream’s edges (#3865 review)', () => {
     const late = delta({ tool_calls: [{ index: 0, id: 'c9', function: { name: 'apply_edit', arguments: '{}' } }] });
     // [DONE] and a call after it, in one read.
     const one = vi.fn(async () => sse([delta({ content: 'Hi' }, 'stop') + 'data: [DONE]\n\n' + late]));
-    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: one }))).at(-1)).toEqual({ type: 'done', stopReason: 'end', text: 'Hi', toolCalls: [] });
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: one }))).at(-1)).toEqual({
+      type: 'done',
+      stopReason: 'end',
+      text: 'Hi',
+      toolCalls: []
+    });
     // A reply cut off by its length stays cut off, whatever a later frame says.
     const relabelled = vi.fn(async () =>
-      sse([delta({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'apply_edit', arguments: '{"id":"x"}' } }] }), delta({}, 'length'), delta({ content: 'more' }, 'tool_calls'), frame({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 4 } })])
+      sse([
+        delta({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'apply_edit', arguments: '{"id":"x"}' } }] }),
+        delta({}, 'length'),
+        delta({ content: 'more' }, 'tool_calls'),
+        frame({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 4 } })
+      ])
     );
     const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: relabelled }));
     expect(events.some((e) => e.type === 'tool_call' || e.type === 'text')).toBe(false);
-    expect(events.at(-1)).toEqual({ type: 'done', stopReason: 'max_tokens', text: '', toolCalls: [], usage: { inputTokens: 3, outputTokens: 4 } });
+    expect(events.at(-1)).toEqual({
+      type: 'done',
+      stopReason: 'max_tokens',
+      text: '',
+      toolCalls: [],
+      usage: { inputTokens: 3, outputTokens: 4 }
+    });
     // A refusal or a garbled frame after the finish doesn't undo a finished reply, nor cost its session.
     const a = auth();
     const call = delta({ tool_calls: [{ index: 0, id: 'c1', function: { name: 'apply_edit', arguments: '{"id":"x"}' } }] });
-    const after = vi.fn(async () => sse([call, delta({}, 'tool_calls'), frame({ error: { code: 'unauthenticated' } }), 'data: {not json\n\n', 'data: [DONE]\n\n']));
-    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch: after }))).at(-1)).toMatchObject({ type: 'done', stopReason: 'tool_use', toolCalls: [{ id: 'c1' }] });
+    const after = vi.fn(async () =>
+      sse([call, delta({}, 'tool_calls'), frame({ error: { code: 'unauthenticated' } }), 'data: {not json\n\n', 'data: [DONE]\n\n'])
+    );
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: a, fetch: after }))).at(-1)).toMatchObject({
+      type: 'done',
+      stopReason: 'tool_use',
+      toolCalls: [{ id: 'c1' }]
+    });
     expect(a.rejectedTokens).toEqual([]);
     // Nothing after [DONE] is read, an error included.
     const done = vi.fn(async () => sse([delta({ content: 'Hi' }), 'data: [DONE]\n\n' + frame({ error: { code: 'internal' } })]));
-    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: done }))).at(-1)).toMatchObject({ type: 'error', code: 'network', message: expect.stringMatching(/cut off/) });
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: done }))).at(-1)).toMatchObject({
+      type: 'error',
+      code: 'network',
+      message: expect.stringMatching(/cut off/)
+    });
     // A finish that isn't one of the contract's four, even one every object has, is a reply cut off.
     const odd = vi.fn(async () => sse([delta({ content: 'Hi' }, 'constructor')]));
-    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: odd }))).at(-1)).toMatchObject({ type: 'error', code: 'network', message: expect.stringMatching(/cut off/) });
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: odd }))).at(-1)).toMatchObject({
+      type: 'error',
+      code: 'network',
+      message: expect.stringMatching(/cut off/)
+    });
   });
 
   it('resends only a 401 that is an authentication refusal, never one the envelope says is something else', async () => {
@@ -326,11 +479,25 @@ describe('the stream’s edges (#3865 review)', () => {
     const whole = vi.fn(async () => sse([delta({ role: 'assistant' }) + huge + '"}}]}\n\n', delta({}, 'stop')]));
     expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: whole }))).at(-1)).toMatchObject(unusable);
     // Still growing, on a stream that stays open: it fails at once rather than at a timeout.
-    const growing = vi.fn(async () => new Response(new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(enc.encode(delta({ content: 'Hi' }) + huge)) }), { status: 200 }));
-    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: growing, timeouts: { firstTokenMs: 60_000, idleMs: 60_000 } }))).at(-1)).toMatchObject(unusable);
+    const growing = vi.fn(
+      async () =>
+        new Response(new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(enc.encode(delta({ content: 'Hi' }) + huge)) }), {
+          status: 200
+        })
+    );
+    expect(
+      (
+        await run(
+          new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: growing, timeouts: { firstTokenMs: 60_000, idleMs: 60_000 } })
+        )
+      ).at(-1)
+    ).toMatchObject(unusable);
     // After [DONE], in the same read, it isn't read at all.
     const after = vi.fn(async () => sse([delta({ content: 'Hi' }, 'stop') + 'data: [DONE]\n\n' + huge]));
-    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: after }))).at(-1)).toMatchObject({ type: 'done', text: 'Hi' });
+    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: after }))).at(-1)).toMatchObject({
+      type: 'done',
+      text: 'Hi'
+    });
   });
 
   it('counts an empty text frame as the reply going on once the model has started', async () => {
@@ -352,14 +519,22 @@ describe('the stream’s edges (#3865 review)', () => {
         )
     );
     // 160ms of empty frames, each well inside the 100ms idle limit.
-    expect((await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 60_000, idleMs: 100 } }))).at(-1)).toMatchObject({ type: 'done', text: 'Hi' });
+    expect(
+      (await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 60_000, idleMs: 100 } }))).at(-1)
+    ).toMatchObject({ type: 'done', text: 'Hi' });
   });
 
   it('reads an unknown error code by its HTTP status, keeping the wait', async () => {
     const maintenance = vi.fn(async () => json(500, { error: { code: 'maintenance' } }, { 'retry-after': '7' }));
-    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: maintenance }))).toEqual([{ type: 'error', code: 'overloaded', message: 'SiteOrigin AI is busy right now.', retryAfterMs: 7000 }]);
-    const limited = vi.fn(async () => json(429, { error: { code: 'too_many_tokens', message: 'too many tokens' } }, { 'retry-after': '3' }));
-    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: limited }))).toEqual([{ type: 'error', code: 'rate_limit', message: 'SiteOrigin AI is rate limiting requests.', retryAfterMs: 3000 }]);
+    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: maintenance }))).toEqual([
+      { type: 'error', code: 'overloaded', message: 'SiteOrigin AI is busy right now.', retryAfterMs: 7000 }
+    ]);
+    const limited = vi.fn(async () =>
+      json(429, { error: { code: 'too_many_tokens', message: 'too many tokens' } }, { 'retry-after': '3' })
+    );
+    expect(await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch: limited }))).toEqual([
+      { type: 'error', code: 'rate_limit', message: 'SiteOrigin AI is rate limiting requests.', retryAfterMs: 3000 }
+    ]);
   });
 
   it('never repeats the service’s own words, so an echoed token never reaches a message', async () => {
@@ -367,10 +542,17 @@ describe('the stream’s edges (#3865 review)', () => {
     const echoed = `${'x'.repeat(290)} Authorization: Bearer ${token}`;
     const http = vi.fn(async () => json(400, { error: { code: 'bad_request', message: echoed } }));
     const inStream = vi.fn(async () => sse([delta({ content: 'Hi' }), frame({ error: { code: 'internal', message: echoed } })]));
-    for (const [fetch, code] of [[http, 'invalid_request'], [inStream, 'unknown']] as const) {
+    for (const [fetch, code] of [
+      [http, 'invalid_request'],
+      [inStream, 'unknown']
+    ] as const) {
       const checks: ServiceCheck[] = [];
       const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, onCheck: (c) => checks.push(c) }));
-      expect(events.at(-1)).toMatchObject({ type: 'error', code, message: expect.stringMatching(/^SiteOrigin AI could not answer this request/) });
+      expect(events.at(-1)).toMatchObject({
+        type: 'error',
+        code,
+        message: expect.stringMatching(/^SiteOrigin AI could not answer this request/)
+      });
       expect(JSON.stringify([events, checks])).not.toMatch(/tok-a|xxxx/);
     }
   });
@@ -390,7 +572,9 @@ describe('the stream’s edges (#3865 review)', () => {
         )
       )
     );
-    const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 50, idleMs: 60_000 } }));
+    const events = await run(
+      new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 50, idleMs: 60_000 } })
+    );
     expect(events).toEqual([{ type: 'error', code: 'network', message: 'The SiteOrigin AI reply was cut off before it finished.' }]);
     expect(Date.now() - started).toBeLessThan(10_000);
   });
@@ -417,8 +601,13 @@ describe('the stream’s edges (#3865 review)', () => {
         )
       )
     );
-    const events = await run(new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 60_000, idleMs: 60 } }));
+    const events = await run(
+      new SiteOriginAdapter({ origin: ORIGIN, auth: auth(), fetch, timeouts: { firstTokenMs: 60_000, idleMs: 60 } })
+    );
     clearInterval(ping);
-    expect(events).toEqual([{ type: 'text', delta: 'Thinking' }, { type: 'error', code: 'network', message: 'The SiteOrigin AI reply was cut off before it finished.' }]);
+    expect(events).toEqual([
+      { type: 'text', delta: 'Thinking' },
+      { type: 'error', code: 'network', message: 'The SiteOrigin AI reply was cut off before it finished.' }
+    ]);
   });
 });

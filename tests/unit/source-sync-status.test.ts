@@ -29,12 +29,19 @@ describe('a source’s sync status', () => {
     expect(s).toEqual({ stock: { lastSuccessAt: 't1', lastCounts: counts } });
     s = withSyncResult(s, known, 'events', { ok: false, code: 'secret', message: 'holds tok-123' }, 't2');
     s = withSyncResult(s, known, 'stock', { ok: false, code: 'VALIDATION', message: 'no' }, 't3');
-    expect(s).toEqual({ stock: { lastSuccessAt: 't1', lastCounts: counts, lastFailure: { at: 't3', code: 'failed' } }, events: { lastFailure: { at: 't2', code: 'secret' } } });
+    expect(s).toEqual({
+      stock: { lastSuccessAt: 't1', lastCounts: counts, lastFailure: { at: 't3', code: 'failed' } },
+      events: { lastFailure: { at: 't2', code: 'secret' } }
+    });
     const all = { created: 1, updated: 2, unchanged: 3, unpublished: 4, removed: 5, kept: 6, images: 7 };
     s = withSyncResult(s, known, 'stock', { ...ok, ...all }, 't4');
     expect(s.stock).toEqual({ lastSuccessAt: 't4', lastCounts: all });
     // A failure after it keeps every count of that success.
-    expect(withSyncResult(s, known, 'stock', { ok: false, code: 'network', message: 'down' }, 't5').stock).toEqual({ lastSuccessAt: 't4', lastCounts: all, lastFailure: { at: 't5', code: 'network' } });
+    expect(withSyncResult(s, known, 'stock', { ok: false, code: 'network', message: 'down' }, 't5').stock).toEqual({
+      lastSuccessAt: 't4',
+      lastCounts: all,
+      lastFailure: { at: 't5', code: 'network' }
+    });
   });
 
   it('keeps a success’s counts and nothing else of what it read (#3064)', () => {
@@ -54,7 +61,13 @@ describe('a source’s sync status', () => {
   it('reads back what it wrote, and none from a missing, damaged or linked file', async () => {
     const path = local();
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
-    const statuses = { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: counts, lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'network' } } };
+    const statuses = {
+      stock: {
+        lastSuccessAt: '2026-11-28T09:30:00.000Z',
+        lastCounts: counts,
+        lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'network' }
+      }
+    };
     expect(await writeSourceSyncStatus(path, statuses)).toBe(true);
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ sources: statuses });
     expect(await readSourceSyncStatus(path)).toEqual({ statuses });
@@ -62,11 +75,20 @@ describe('a source’s sync status', () => {
     writeFileSync(path, '{"sources":{"stock":{"lastSuccessAt":"not a time"}}}');
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
     // Counts that are not counts, or that carry anything else, are not a status this app wrote.
-    writeFileSync(path, JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: { ...counts, created: -1 } } } }));
+    writeFileSync(
+      path,
+      JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: { ...counts, created: -1 } } } })
+    );
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
-    writeFileSync(path, JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: { ...counts, created: 1.5 } } } }));
+    writeFileSync(
+      path,
+      JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: { ...counts, created: 1.5 } } } })
+    );
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
-    writeFileSync(path, JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: { ...counts, title: 'Ana' } } } }));
+    writeFileSync(
+      path,
+      JSON.stringify({ sources: { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastCounts: { ...counts, title: 'Ana' } } } })
+    );
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
     writeFileSync(path, 'not json');
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
@@ -81,8 +103,13 @@ describe('a source’s sync status', () => {
 
   it('reads a file it cannot open now as unread, so nothing is written over it, and an unknown code as a failed read', async () => {
     const path = local();
-    writeFileSync(path, JSON.stringify({ sources: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'from-a-later-app' } } } }));
-    expect(await readSourceSyncStatus(path)).toEqual({ statuses: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'failed' } } } });
+    writeFileSync(
+      path,
+      JSON.stringify({ sources: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'from-a-later-app' } } } })
+    );
+    expect(await readSourceSyncStatus(path)).toEqual({
+      statuses: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'failed' } } }
+    });
     const allow = denyAccess(path, 'read');
     try {
       expect(await readSourceSyncStatus(path)).toEqual({ statuses: {}, unread: true });

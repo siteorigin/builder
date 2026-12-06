@@ -57,7 +57,14 @@ function ser(v: unknown): string {
 
 /** A Page Builder layout: one row, one column, a text widget. */
 const PANELS = ser({
-  widgets: [{ title: 'Our story', text: '<p>Baking since 1990.</p>', filter: true, panels_info: { class: 'SiteOrigin_Widget_Editor_Widget', grid: 0, cell: 0, id: 0, widget_index: 0 } }],
+  widgets: [
+    {
+      title: 'Our story',
+      text: '<p>Baking since 1990.</p>',
+      filter: true,
+      panels_info: { class: 'SiteOrigin_Widget_Editor_Widget', grid: 0, cell: 0, id: 0, widget_index: 0 }
+    }
+  ],
   grids: [{ cells: 1 }],
   grid_cells: [{ grid: 0, weight: 1 }]
 });
@@ -126,7 +133,15 @@ function items(at: SiteAt): Post[] {
       mime: 'image/jpeg',
       meta: [
         ['_wp_attached_file', '2019/03/loaf.jpg'],
-        ['_wp_attachment_metadata', ser({ width: 1200, height: 800, file: '2019/03/loaf.jpg', sizes: { medium: { file: 'loaf-300x200.jpg', width: 300, height: 200 } } })],
+        [
+          '_wp_attachment_metadata',
+          ser({
+            width: 1200,
+            height: 800,
+            file: '2019/03/loaf.jpg',
+            sizes: { medium: { file: 'loaf-300x200.jpg', width: 300, height: 200 } }
+          })
+        ],
         ['_wp_attachment_image_alt', 'A crusty loaf']
       ]
     },
@@ -149,11 +164,57 @@ function items(at: SiteAt): Post[] {
         ['_edit_lock', PRIVATE.meta]
       ]
     },
-    { id: 11, type: 'post', status: 'publish', slug: 'spring-menu', title: 'Spring menu', date: '2019-04-02 08:30:00', content: '<p>Asparagus tart.</p>', terms: [3] },
-    { id: 12, type: 'post', status: 'publish', slug: 'caf%c3%a9-notes', title: 'Café notes', date: '2019-05-20 12:00:00', content: '<p>Coffee.</p>', terms: [2] },
-    { id: 13, type: 'post', status: 'draft', slug: '', title: 'Draft idea', date: '2019-06-01 12:00:00', content: '<p>Later.</p>', terms: [1] },
-    { id: 20, type: 'page', status: 'publish', slug: 'about', title: 'About us', date: '2019-01-01 00:00:00', content: '<p>Copy the builder keeps of its text.</p>', meta: [['panels_data', PANELS]] },
-    { id: 21, type: 'page', status: 'publish', slug: 'team', title: 'Team', date: '2019-01-02 00:00:00', content: '<p>Sam and Alex.</p>', parent: 20, order: 2 },
+    {
+      id: 11,
+      type: 'post',
+      status: 'publish',
+      slug: 'spring-menu',
+      title: 'Spring menu',
+      date: '2019-04-02 08:30:00',
+      content: '<p>Asparagus tart.</p>',
+      terms: [3]
+    },
+    {
+      id: 12,
+      type: 'post',
+      status: 'publish',
+      slug: 'caf%c3%a9-notes',
+      title: 'Café notes',
+      date: '2019-05-20 12:00:00',
+      content: '<p>Coffee.</p>',
+      terms: [2]
+    },
+    {
+      id: 13,
+      type: 'post',
+      status: 'draft',
+      slug: '',
+      title: 'Draft idea',
+      date: '2019-06-01 12:00:00',
+      content: '<p>Later.</p>',
+      terms: [1]
+    },
+    {
+      id: 20,
+      type: 'page',
+      status: 'publish',
+      slug: 'about',
+      title: 'About us',
+      date: '2019-01-01 00:00:00',
+      content: '<p>Copy the builder keeps of its text.</p>',
+      meta: [['panels_data', PANELS]]
+    },
+    {
+      id: 21,
+      type: 'page',
+      status: 'publish',
+      slug: 'team',
+      title: 'Team',
+      date: '2019-01-02 00:00:00',
+      content: '<p>Sam and Alex.</p>',
+      parent: 20,
+      order: 2
+    },
     {
       id: 22,
       type: 'page',
@@ -168,7 +229,16 @@ function items(at: SiteAt): Post[] {
       ]
     },
     { id: 23, type: 'page', status: 'publish', slug: 'journal', title: 'Journal', date: '2019-01-04 00:00:00' },
-    { id: 30, type: 'project', status: 'publish', slug: 'bridge', title: 'The bridge', date: '2019-07-01 00:00:00', content: '<p>A footbridge.</p>', terms: [6] },
+    {
+      id: 30,
+      type: 'project',
+      status: 'publish',
+      slug: 'bridge',
+      title: 'The bridge',
+      date: '2019-07-01 00:00:00',
+      content: '<p>A footbridge.</p>',
+      terms: [6]
+    },
     {
       id: 40,
       type: 'nav_menu_item',
@@ -190,7 +260,17 @@ function items(at: SiteAt): Post[] {
 
 /** What a database holds that its export never does: a revision, an order and an auto-draft. */
 const DATABASE_ONLY: Post[] = [
-  { id: 50, type: 'revision', status: 'inherit', slug: '10-revision-v1', title: 'Winter workshop', date: '2019-03-01 10:00:00', content: PRIVATE.revision, parent: 10, meta: [['footnotes', PRIVATE.revision]] },
+  {
+    id: 50,
+    type: 'revision',
+    status: 'inherit',
+    slug: '10-revision-v1',
+    title: 'Winter workshop',
+    date: '2019-03-01 10:00:00',
+    content: PRIVATE.revision,
+    parent: 10,
+    meta: [['footnotes', PRIVATE.revision]]
+  },
   {
     id: 51,
     type: 'shop_order',
@@ -217,10 +297,46 @@ interface SiteAt {
 
 /** Each item's old address on the site, by structure, as WordPress gives it: written out, never worked out. */
 const PATHS: Record<string, Record<number, string>> = {
-  '/%postname%/': { 5: '/winter-workshop/loaf/', 10: '/winter-workshop/', 11: '/spring-menu/', 12: '/caf%c3%a9-notes/', 13: '/?p=13', 20: '/about/', 21: '/about/team/', 22: '/', 23: '/journal/', 30: '/project/bridge/', 40: '/40/' },
-  '/%year%/%monthnum%/%postname%/': { 5: '/2019/03/winter-workshop/loaf/', 10: '/2019/03/winter-workshop/', 11: '/2019/04/spring-menu/', 12: '/2019/05/caf%c3%a9-notes/', 13: '/?p=13', 20: '/about/', 21: '/about/team/', 22: '/', 23: '/journal/', 30: '/project/bridge/', 40: '/2019/01/40/' },
+  '/%postname%/': {
+    5: '/winter-workshop/loaf/',
+    10: '/winter-workshop/',
+    11: '/spring-menu/',
+    12: '/caf%c3%a9-notes/',
+    13: '/?p=13',
+    20: '/about/',
+    21: '/about/team/',
+    22: '/',
+    23: '/journal/',
+    30: '/project/bridge/',
+    40: '/40/'
+  },
+  '/%year%/%monthnum%/%postname%/': {
+    5: '/2019/03/winter-workshop/loaf/',
+    10: '/2019/03/winter-workshop/',
+    11: '/2019/04/spring-menu/',
+    12: '/2019/05/caf%c3%a9-notes/',
+    13: '/?p=13',
+    20: '/about/',
+    21: '/about/team/',
+    22: '/',
+    23: '/journal/',
+    30: '/project/bridge/',
+    40: '/2019/01/40/'
+  },
   // The post's primary category (Yoast's, Events) under its parent, rather than its first (News).
-  '/%category%/%postname%/': { 5: '/news/events/winter-workshop/attachment/loaf/', 10: '/news/events/winter-workshop/', 11: '/news/events/spring-menu/', 12: '/news/caf%c3%a9-notes/', 13: '/?p=13', 20: '/about/', 21: '/about/team/', 22: '/', 23: '/journal/', 30: '/project/bridge/', 40: '/uncategorized/40/' }
+  '/%category%/%postname%/': {
+    5: '/news/events/winter-workshop/attachment/loaf/',
+    10: '/news/events/winter-workshop/',
+    11: '/news/events/spring-menu/',
+    12: '/news/caf%c3%a9-notes/',
+    13: '/?p=13',
+    20: '/about/',
+    21: '/about/team/',
+    22: '/',
+    23: '/journal/',
+    30: '/project/bridge/',
+    40: '/uncategorized/40/'
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -238,10 +354,14 @@ const sqlString = (v: string) => `'${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'
 
 /** mysqldump's dump of `tables`: each table's CREATE, then its rows two to an INSERT, tables in alphabetical order. */
 function mysqldump(prefix: string, tables: Table[]): string {
-  const out = ['-- MySQL dump 10.13  Distrib 8.0.36, for Linux (x86_64)\n--\n-- Host: localhost    Database: wp\n\n/*!40101 SET NAMES utf8mb4 */;\n\n'];
+  const out = [
+    '-- MySQL dump 10.13  Distrib 8.0.36, for Linux (x86_64)\n--\n-- Host: localhost    Database: wp\n\n/*!40101 SET NAMES utf8mb4 */;\n\n'
+  ];
   for (const t of [...tables].sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const name = `${prefix}${t.name}`;
-    out.push(`DROP TABLE IF EXISTS \`${name}\`;\nCREATE TABLE \`${name}\` (\n${t.columns.map(([c, kind]) => `  \`${c}\` ${kind === 'num' ? 'bigint(20) unsigned NOT NULL' : 'longtext NOT NULL'}`).join(',\n')}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n\n`);
+    out.push(
+      `DROP TABLE IF EXISTS \`${name}\`;\nCREATE TABLE \`${name}\` (\n${t.columns.map(([c, kind]) => `  \`${c}\` ${kind === 'num' ? 'bigint(20) unsigned NOT NULL' : 'longtext NOT NULL'}`).join(',\n')}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n\n`
+    );
     out.push(`LOCK TABLES \`${name}\` WRITE;\n`);
     t.rows.forEach((row, r) => {
       out.push(r % 2 === 0 ? `${r ? ';\n' : ''}INSERT INTO \`${name}\` VALUES (` : ',(');
@@ -255,7 +375,8 @@ function mysqldump(prefix: string, tables: Table[]): string {
 }
 
 /** Columns by name, `#` marking a numeric one. */
-const cols = (spec: string) => spec.split(' ').map((c): [string, 'num' | 'text'] => (c.startsWith('#') ? [c.slice(1), 'num'] : [c, 'text']));
+const cols = (spec: string) =>
+  spec.split(' ').map((c): [string, 'num' | 'text'] => (c.startsWith('#') ? [c.slice(1), 'num'] : [c, 'text']));
 
 /** The whole database of the site at `at`, its own tables and plugins', with everything private a database holds. */
 function database(at: SiteAt, extra: Array<[string, string]> = [], extraPosts: Post[] = []): Table[] {
@@ -291,27 +412,75 @@ function database(at: SiteAt, extra: Array<[string, string]> = [], extraPosts: P
   return [
     {
       name: 'posts',
-      columns: cols('#ID #post_author post_date post_date_gmt post_content post_title post_excerpt post_status comment_status ping_status post_password post_name to_ping pinged post_modified post_modified_gmt post_content_filtered #post_parent guid #menu_order post_type post_mime_type #comment_count'),
+      columns: cols(
+        '#ID #post_author post_date post_date_gmt post_content post_title post_excerpt post_status comment_status ping_status post_password post_name to_ping pinged post_modified post_modified_gmt post_content_filtered #post_parent guid #menu_order post_type post_mime_type #comment_count'
+      ),
       rows: posts.map((p) => {
         const gmt = p.status === 'draft' || p.status === 'auto-draft' ? zero : p.date;
-        return [p.id, p.type === 'attachment' || p.type === 'shop_order' ? 0 : 1, p.date, gmt, p.content ?? '', p.title, p.excerpt ?? '', p.status, 'open', 'open', p.password ?? '', p.slug, '', '', p.date, gmt, '', p.parent ?? 0, `${at.home}/?p=${p.id}`, p.order ?? 0, p.type, p.mime ?? '', 0];
+        return [
+          p.id,
+          p.type === 'attachment' || p.type === 'shop_order' ? 0 : 1,
+          p.date,
+          gmt,
+          p.content ?? '',
+          p.title,
+          p.excerpt ?? '',
+          p.status,
+          'open',
+          'open',
+          p.password ?? '',
+          p.slug,
+          '',
+          '',
+          p.date,
+          gmt,
+          '',
+          p.parent ?? 0,
+          `${at.home}/?p=${p.id}`,
+          p.order ?? 0,
+          p.type,
+          p.mime ?? '',
+          0
+        ];
       })
     },
-    { name: 'postmeta', columns: cols('#meta_id #post_id meta_key meta_value'), rows: posts.flatMap((p) => (p.meta ?? []).map(([k, v]) => [p.id, k, v])).map((r, i) => [i + 1, ...r]) },
+    {
+      name: 'postmeta',
+      columns: cols('#meta_id #post_id meta_key meta_value'),
+      rows: posts.flatMap((p) => (p.meta ?? []).map(([k, v]) => [p.id, k, v])).map((r, i) => [i + 1, ...r])
+    },
     { name: 'terms', columns: cols('#term_id name slug #term_group'), rows: TERMS.map(([id, , slug, name]) => [id, name, slug, 0]) },
-    { name: 'term_taxonomy', columns: cols('#term_taxonomy_id #term_id taxonomy description #parent #count'), rows: TERMS.map(([id, taxonomy, , , parent]) => [id + 100, id, taxonomy, '', parent, 0]) },
-    { name: 'term_relationships', columns: cols('#object_id #term_taxonomy_id #term_order'), rows: posts.flatMap((p) => (p.terms ?? []).map((t) => [p.id, t + 100, 0])) },
+    {
+      name: 'term_taxonomy',
+      columns: cols('#term_taxonomy_id #term_id taxonomy description #parent #count'),
+      rows: TERMS.map(([id, taxonomy, , , parent]) => [id + 100, id, taxonomy, '', parent, 0])
+    },
+    {
+      name: 'term_relationships',
+      columns: cols('#object_id #term_taxonomy_id #term_order'),
+      rows: posts.flatMap((p) => (p.terms ?? []).map((t) => [p.id, t + 100, 0]))
+    },
     {
       name: 'users',
-      columns: cols('#ID user_login user_pass user_nicename user_email user_url user_registered user_activation_key #user_status display_name'),
+      columns: cols(
+        '#ID user_login user_pass user_nicename user_email user_url user_registered user_activation_key #user_status display_name'
+      ),
       rows: [
         [1, 'sam', PRIVATE.hash, 'sam', PRIVATE.email, '', '2019-01-01 00:00:00', '', 0, 'Sam Baker'],
         [2, 'alex', PRIVATE.hash, 'alex', PRIVATE.email, '', '2019-01-01 00:00:00', '', 0, 'Alex Customer']
       ]
     },
     { name: 'usermeta', columns: cols('#umeta_id #user_id meta_key meta_value'), rows: [[1, 1, 'session_tokens', PRIVATE.session]] },
-    { name: 'options', columns: cols('#option_id option_name option_value autoload'), rows: options.map(([name, value], i) => [i + 1, name, value, 'yes']) },
-    { name: 'comments', columns: cols('#comment_ID #comment_post_ID comment_author comment_author_email comment_content'), rows: [[1, 10, 'A reader', PRIVATE.comment, 'Lovely!']] },
+    {
+      name: 'options',
+      columns: cols('#option_id option_name option_value autoload'),
+      rows: options.map(([name, value], i) => [i + 1, name, value, 'yes'])
+    },
+    {
+      name: 'comments',
+      columns: cols('#comment_ID #comment_post_ID comment_author comment_author_email comment_content'),
+      rows: [[1, 10, 'A reader', PRIVATE.comment, 'Lovely!']]
+    },
     { name: 'wc_customer_lookup', columns: cols('#customer_id email'), rows: [[1, PRIVATE.email]] }
   ];
 }
@@ -321,7 +490,8 @@ const chunks = (bytes: Uint8Array, size = 997) =>
   async function* (): AsyncGenerator<Uint8Array> {
     for (let i = 0; i < bytes.length; i += size) yield bytes.subarray(i, i + size);
   };
-const dumpOf = (at: SiteAt, prefix = 'wp_', options?: Array<[string, string]>, posts?: Post[]) => Buffer.from(mysqldump(prefix, database(at, options, posts)), 'utf8');
+const dumpOf = (at: SiteAt, prefix = 'wp_', options?: Array<[string, string]>, posts?: Post[]) =>
+  Buffer.from(mysqldump(prefix, database(at, options, posts)), 'utf8');
 
 // ---------------------------------------------------------------------------
 // The export
@@ -360,13 +530,17 @@ function wxrOf(at: SiteAt): string {
       ...(file ? [`\t\t<wp:attachment_url>${cdata(`${at.siteurl}/wp-content/uploads/${file}`)}</wp:attachment_url>`] : []),
       ...terms.map(([, taxonomy, slug, name]) => `\t\t<category domain="${taxonomy}" nicename="${slug}">${cdata(name)}</category>`),
       // An export carries every meta key.
-      ...(p.meta ?? []).map(([k, v]) => `\t\t<wp:postmeta><wp:meta_key>${cdata(k)}</wp:meta_key><wp:meta_value>${cdata(v)}</wp:meta_value></wp:postmeta>`),
+      ...(p.meta ?? []).map(
+        ([k, v]) => `\t\t<wp:postmeta><wp:meta_key>${cdata(k)}</wp:meta_key><wp:meta_value>${cdata(v)}</wp:meta_value></wp:postmeta>`
+      ),
       '\t</item>'
     ].join('\n');
   };
   const term = ([id, taxonomy, slug, name, parent]: (typeof TERMS)[number]) => {
-    if (taxonomy === 'category') return `\t<wp:category><wp:term_id>${id}</wp:term_id><wp:category_nicename>${cdata(slug)}</wp:category_nicename><wp:category_parent>${cdata(parent ? termOf(parent)[2] : '')}</wp:category_parent><wp:cat_name>${cdata(name)}</wp:cat_name></wp:category>`;
-    if (taxonomy === 'post_tag') return `\t<wp:tag><wp:term_id>${id}</wp:term_id><wp:tag_slug>${cdata(slug)}</wp:tag_slug><wp:tag_name>${cdata(name)}</wp:tag_name></wp:tag>`;
+    if (taxonomy === 'category')
+      return `\t<wp:category><wp:term_id>${id}</wp:term_id><wp:category_nicename>${cdata(slug)}</wp:category_nicename><wp:category_parent>${cdata(parent ? termOf(parent)[2] : '')}</wp:category_parent><wp:cat_name>${cdata(name)}</wp:cat_name></wp:category>`;
+    if (taxonomy === 'post_tag')
+      return `\t<wp:tag><wp:term_id>${id}</wp:term_id><wp:tag_slug>${cdata(slug)}</wp:tag_slug><wp:tag_name>${cdata(name)}</wp:tag_name></wp:tag>`;
     return `\t<wp:term><wp:term_id>${id}</wp:term_id><wp:term_taxonomy>${cdata(taxonomy)}</wp:term_taxonomy><wp:term_slug>${cdata(slug)}</wp:term_slug><wp:term_name>${cdata(name)}</wp:term_name></wp:term>`;
   };
   return [
@@ -409,12 +583,25 @@ const SITES: SiteAt[] = Object.keys(PATHS).flatMap((structure) => [
 describe('a WordPress database dump read into the site model (#3700)', () => {
   it.each(SITES)('gives the same posts, pages, pictures, old addresses and report as its export: $structure at $home', async (at) => {
     const dir = uploadsFolder();
-    const opts = { label: 'riverside', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, postTypes: ['post', 'project'] };
+    const opts = {
+      label: 'riverside',
+      pictures: folderLookup(dir, realpathSync(dir)),
+      pages,
+      withPages: true,
+      postTypes: ['post', 'project']
+    };
     const fromExport = await wordpressSource(readWxr(wxrOf(at), 'export.xml'), opts);
     const { settings, ...fromDump } = await wordpressSource(await readDumpSite(chunks(dumpOf(at))), opts);
     // Only the database knows the site's own settings (#3705): its icon and logo are the picture its posts show.
     expect(fromExport.settings).toBeUndefined();
-    expect(settings).toEqual({ name: 'Riverside & Co', tagline: 'Bread and cakes', language: 'en-GB', icon: expect.any(String), logo: settings?.icon, front: 'page' });
+    expect(settings).toEqual({
+      name: 'Riverside & Co',
+      tagline: 'Bread and cakes',
+      language: 'en-GB',
+      icon: expect.any(String),
+      logo: settings?.icon,
+      front: 'page'
+    });
     expect(fromDump.media.find((m) => m.key === settings?.icon)?.path).toMatch(/[\\/]2019[\\/]03[\\/]loaf\.jpg$/);
     // Only a database says which of the theme's locations a menu fills (#3706): the primary one suggests the header.
     expect(fromDump.menus?.map((m) => m.locations)).toEqual([['primary']]);
@@ -440,10 +627,21 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       ['Journal', `${sub}/journal/`, undefined, undefined, undefined]
     ]);
     const [winter] = fromDump.posts;
-    expect(winter).toMatchObject({ postId: '10', author: 'Sam Baker', featured: expect.any(String), featuredAlt: 'A crusty loaf', categories: [{ label: 'Events' }, { label: 'News' }], tags: [{ label: 'Bread' }], seo: { title: 'Bread workshop - Riverside & Co', description: 'Learn to bake bread with us.' } });
+    expect(winter).toMatchObject({
+      postId: '10',
+      author: 'Sam Baker',
+      featured: expect.any(String),
+      featuredAlt: 'A crusty loaf',
+      categories: [{ label: 'Events' }, { label: 'News' }],
+      tags: [{ label: 'Bread' }],
+      seo: { title: 'Bread workshop - Riverside & Co', description: 'Learn to bake bread with us.' }
+    });
     // The link to another post by its ID goes to that post, and the resized copy in its text is its original.
     expect(JSON.stringify(winter.body)).toContain('"target":"post:wp:11"');
-    expect(fromDump.media.filter((m) => m.path).map((m) => m.path!.split(/[\\/]/).slice(-3).join('/'))).toEqual(['2019/03/loaf.jpg', '2019/03/loaf.jpg']);
+    expect(fromDump.media.filter((m) => m.path).map((m) => m.path!.split(/[\\/]/).slice(-3).join('/'))).toEqual([
+      '2019/03/loaf.jpg',
+      '2019/03/loaf.jpg'
+    ]);
     // Each page builder's layout is read, never the copy of its text the page keeps.
     for (const [title, layout] of [
       ['About us', 'Baking since 1990.'],
@@ -453,7 +651,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       expect([page.includes(layout), page.includes('Copy ')]).toEqual([true, false]);
     }
     // Its menu item is a link of its menu, to the page it goes to.
-    expect(fromDump.menus?.map((m) => [m.name, m.items.map((it) => [it.label, it.target.kind])])).toEqual([['Main menu', [['About us', 'page']]]]);
+    expect(fromDump.menus?.map((m) => [m.name, m.items.map((it) => [it.label, it.target.kind])])).toEqual([
+      ['Main menu', [['About us', 'page']]]
+    ]);
     expect(fromDump.skipped).toEqual([]);
   });
 
@@ -491,16 +691,27 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     // Each item's address as WordPress gives it, the attachment's and the menu item's too.
     expect(Object.fromEntries(site.items.map((i) => [i.id, i.link.slice(at.home.length)]))).toEqual(PATHS[at.structure]);
     const loaf = site.items.find((i) => i.id === '5')!;
-    expect(loaf).toMatchObject({ attachmentUrl: 'https://riverside.example/site/wp/wp-content/uploads/2019/03/loaf.jpg', mimeType: 'image/jpeg' });
+    expect(loaf).toMatchObject({
+      attachmentUrl: 'https://riverside.example/site/wp/wp-content/uploads/2019/03/loaf.jpg',
+      mimeType: 'image/jpeg'
+    });
     expect([...loaf.meta.keys()]).toEqual(['_wp_attached_file', '_wp_attachment_metadata', '_wp_attachment_image_alt']);
-    expect(Object.fromEntries(site.items.find((i) => i.id === '40')!.meta)).toEqual({ _menu_item_type: 'post_type', _menu_item_object: 'page', _menu_item_object_id: '20', _menu_item_menu_item_parent: '0' });
+    expect(Object.fromEntries(site.items.find((i) => i.id === '40')!.meta)).toEqual({
+      _menu_item_type: 'post_type',
+      _menu_item_object: 'page',
+      _menu_item_object_id: '20',
+      _menu_item_menu_item_parent: '0'
+    });
   });
 
   it('addresses a post by its category with the lowest ID when the SEO plugin that marked another primary is no longer active', async () => {
-    const link = async (plugins: unknown) => (await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', ser(plugins)]])))).items.find((i) => i.id === '10')!.link;
+    const link = async (plugins: unknown) =>
+      (await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', ser(plugins)]])))).items.find((i) => i.id === '10')!.link;
     expect(await link(['woocommerce/woocommerce.php'])).toBe('https://riverside.example/news/winter-workshop/');
     // A plugin turned off before Yoast leaves a gap in the list's keys: Yoast is still active.
-    const gap = (await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', 'a:1:{i:1;s:24:"wordpress-seo/wp-seo.php";}']])))).items.find((i) => i.id === '10')!.link;
+    const gap = (
+      await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', 'a:1:{i:1;s:24:"wordpress-seo/wp-seo.php";}']])))
+    ).items.find((i) => i.id === '10')!.link;
     expect(gap).toBe('https://riverside.example/news/events/winter-workshop/');
   });
 
@@ -508,18 +719,44 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const at = { home: 'https://riverside.example', siteurl: 'https://riverside.example', structure: '/blog/%postname%/' };
     const extra: Post[] = [
       { id: 60, type: 'product', status: 'publish', slug: 'mug', title: 'Mug', date: '2019-08-01 00:00:00' },
-      { id: 61, type: 'attachment', status: 'inherit', slug: '1e3', title: 'Numbered', date: '2019-08-01 00:00:00', parent: 11, meta: [['_wp_attached_file', '/srv/media/2019/08/n.jpg']] },
+      {
+        id: 61,
+        type: 'attachment',
+        status: 'inherit',
+        slug: '1e3',
+        title: 'Numbered',
+        date: '2019-08-01 00:00:00',
+        parent: 11,
+        meta: [['_wp_attached_file', '/srv/media/2019/08/n.jpg']]
+      },
       { id: 62, type: 'attachment', status: 'inherit', slug: 'a', title: 'A', date: '2019-08-01 00:00:00', parent: 63 },
       { id: 63, type: 'attachment', status: 'inherit', slug: 'b', title: 'B', date: '2019-08-01 00:00:00', parent: 62 }
     ];
-    const site = await readDumpSite(chunks(dumpOf(at, 'wp_', [['upload_path', '/srv/media'], ['home', '']], extra)));
+    const site = await readDumpSite(
+      chunks(
+        dumpOf(
+          at,
+          'wp_',
+          [
+            ['upload_path', '/srv/media'],
+            ['home', '']
+          ],
+          extra
+        )
+      )
+    );
     // A shop that chose its own base for its products' addresses.
     const shop = await readDumpSite(chunks(dumpOf(at, 'wp_', [['woocommerce_permalinks', ser({ product_base: '/blog/shop/' })]], extra)));
     expect(shop.items.find((i) => i.id === '60')!.link).toBe('https://riverside.example/blog/shop/mug/');
     const link = (id: string) => site.items.find((i) => i.id === id)!.link;
     // A site that names no address of its own is at WordPress's.
     expect(site.home).toBe('https://riverside.example');
-    expect([link('30'), link('60'), link('61'), link('62')]).toEqual(['https://riverside.example/blog/project/bridge/', 'https://riverside.example/product/mug/', 'https://riverside.example/blog/spring-menu/attachment/1e3/', 'https://riverside.example/?attachment_id=62']);
+    expect([link('30'), link('60'), link('61'), link('62')]).toEqual([
+      'https://riverside.example/blog/project/bridge/',
+      'https://riverside.example/product/mug/',
+      'https://riverside.example/blog/spring-menu/attachment/1e3/',
+      'https://riverside.example/?attachment_id=62'
+    ]);
     expect(site.items.find((i) => i.id === '61')!.attachmentUrl).toBe('https://riverside.example/wp-content/uploads/2019/08/n.jpg');
   });
 
@@ -527,7 +764,13 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const at = { home: 'https://riverside.example', siteurl: 'https://riverside.example', structure: '' };
     const link = (s: WordPressSite, id: string) => s.items.find((i) => i.id === id)!.link;
     const plain = await readDumpSite(chunks(dumpOf(at, 'wp_', [['upload_url_path', 'https://cdn.riverside.example/files/']])));
-    expect(['10', '20', '22', '30', '5'].map((id) => link(plain, id))).toEqual(['https://riverside.example/?p=10', 'https://riverside.example/?page_id=20', 'https://riverside.example/', 'https://riverside.example/?project=bridge', 'https://riverside.example/?attachment_id=5']);
+    expect(['10', '20', '22', '30', '5'].map((id) => link(plain, id))).toEqual([
+      'https://riverside.example/?p=10',
+      'https://riverside.example/?page_id=20',
+      'https://riverside.example/',
+      'https://riverside.example/?project=bridge',
+      'https://riverside.example/?attachment_id=5'
+    ]);
     expect(plain.items.find((i) => i.id === '5')!.attachmentUrl).toBe('https://cdn.riverside.example/files/2019/03/loaf.jpg');
     // Uploads in a folder of the site's own choosing, under its address.
     const folder = await readDumpSite(chunks(dumpOf(at, 'wp_', [['upload_path', 'files']])));
@@ -541,9 +784,15 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const uploadsOf = async (options: Array<[string, string]>) => (await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', options)))).uploads;
     // WordPress's own folder adds nothing to where any upload is looked for, so an export's pictures are found as before.
     expect(await uploadsOf([])).toEqual({ url: 'https://riverside.example/wp-content/uploads', folders: [] });
-    expect(await uploadsOf([['upload_path', 'wp-content/uploads/']])).toEqual({ url: 'https://riverside.example/wp-content/uploads', folders: [] });
+    expect(await uploadsOf([['upload_path', 'wp-content/uploads/']])).toEqual({
+      url: 'https://riverside.example/wp-content/uploads',
+      folders: []
+    });
     expect((await uploadsOf([['upload_path', './wp-content//uploads']]))?.folders).toEqual([]);
-    expect(await uploadsOf([['upload_path', 'media/originals']])).toEqual({ url: 'https://riverside.example/media/originals', folders: [['media', 'originals']] });
+    expect(await uploadsOf([['upload_path', 'media/originals']])).toEqual({
+      url: 'https://riverside.example/media/originals',
+      folders: [['media', 'originals']]
+    });
     // A login in the site's address or its uploads address is no part of where they are.
     for (const [options, url] of [
       [[['siteurl', `https://admin:${PRIVATE.option}@riverside.example`]], 'https://riverside.example/wp-content/uploads'],
@@ -564,7 +813,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     writeFileSync(join(dir, 'site.sql'), dumpOf(SITES[0], 'wp_'));
     const source = await readWordPressDump(join(dir, 'site.sql'), pages, undefined, knownPosts(state), true, ['post']);
     const at = realpathSync(dir);
-    expect(new Set(source.media.filter((m) => m.path).map((m) => relative(at, realpathSync(m.path!)).split(sep).join('/')))).toEqual(new Set(['uploads/2019/03/loaf.jpg']));
+    expect(new Set(source.media.filter((m) => m.path).map((m) => relative(at, realpathSync(m.path!)).split(sep).join('/')))).toEqual(
+      new Set(['uploads/2019/03/loaf.jpg'])
+    );
   });
 
   it('reads a dump file, gzipped or not, under any prefix, with its pictures beside it', async () => {
@@ -575,7 +826,15 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       const dir = uploadsFolder();
       writeFileSync(join(dir, name), bytes);
       const read: number[] = [];
-      const source = await readWordPressDump(join(dir, name), pages, undefined, knownPosts(state), true, ['post'], (p) => p.phase === 'file' && read.push(p.done));
+      const source = await readWordPressDump(
+        join(dir, name),
+        pages,
+        undefined,
+        knownPosts(state),
+        true,
+        ['post'],
+        (p) => p.phase === 'file' && read.push(p.done)
+      );
       expect(source).toMatchObject({ kind: 'wordpress', label: name, siteKey: 'https://riverside.example' });
       expect(source.posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Café notes', 'Draft idea']);
       expect(source.pages?.map((p) => p.title)).toEqual(['About us', 'Team', 'Home', 'Journal']);
@@ -601,13 +860,27 @@ describe('what a dump keeps private (#3700)', () => {
     expect([leaks(written.toString('latin1')), leaks(written.toString('utf8'))]).toEqual([[], []]);
     // A choice after converts what was kept: the dump itself is gone, and is not read again.
     rmSync(file);
-    const again = await readWordPressDump(file, pages, undefined, undefined, true, undefined, undefined, { from: { file: keep.file, ...first.kept! } });
+    const again = await readWordPressDump(file, pages, undefined, undefined, true, undefined, undefined, {
+      from: { file: keep.file, ...first.kept! }
+    });
     const { kept: _kept, ...fresh } = first;
     expect(again).toEqual(fresh);
     // Stopped: the site kept is never converted.
     const stop = new AbortController();
     stop.abort(new Error('stopped'));
-    await expect(readWordPressDump(file, pages, () => expect.unreachable(), undefined, true, undefined, undefined, { from: { file: keep.file, ...first.kept! } }, stop.signal)).rejects.toThrow('stopped');
+    await expect(
+      readWordPressDump(
+        file,
+        pages,
+        () => expect.unreachable(),
+        undefined,
+        true,
+        undefined,
+        undefined,
+        { from: { file: keep.file, ...first.kept! } },
+        stop.signal
+      )
+    ).rejects.toThrow('stopped');
     await dropPlan(keep);
   });
 
@@ -620,7 +893,16 @@ describe('what a dump keeps private (#3700)', () => {
     expect(leaks(JSON.stringify(site, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v)))).toEqual([]);
     expect(site.items.map((i) => i.id)).toEqual(['5', '10', '11', '12', '13', '20', '21', '22', '23', '30', '40']);
     // An order written over a post's ID takes the ID with it, however the ID is written: nothing filed under it is kept.
-    const over: Post = { id: '011' as unknown as number, type: 'shop_order', status: 'wc-completed', slug: 'order-2', title: `Order for ${PRIVATE.email}`, date: '2019-03-02 11:00:00', excerpt: PRIVATE.order, meta: [['footnotes', PRIVATE.order]] };
+    const over: Post = {
+      id: '011' as unknown as number,
+      type: 'shop_order',
+      status: 'wc-completed',
+      slug: 'order-2',
+      title: `Order for ${PRIVATE.email}`,
+      date: '2019-03-02 11:00:00',
+      excerpt: PRIVATE.order,
+      meta: [['footnotes', PRIVATE.order]]
+    };
     for (const id of ['011', '+11']) {
       const overwritten = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', [], [{ ...over, id: id as unknown as number }])));
       expect(overwritten.items.map((i) => i.id)).not.toContain('11');
@@ -628,7 +910,13 @@ describe('what a dump keeps private (#3700)', () => {
     }
 
     const dir = uploadsFolder();
-    const source = await wordpressSource(site, { label: 'site.sql', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, postTypes: ['post', 'project'] });
+    const source = await wordpressSource(site, {
+      label: 'site.sql',
+      pictures: folderLookup(dir, realpathSync(dir)),
+      pages,
+      withPages: true,
+      postTypes: ['post', 'project']
+    });
     const stored = await storePlan(planPostImport(state, source, '2026-12-06'), join(scratch, 'reviews'));
     try {
       const written = readFileSync(stored.file);
@@ -663,7 +951,11 @@ describe('what a dump keeps private (#3700)', () => {
     expect([users, text.indexOf(PRIVATE.hash, users)].every((i) => i > 0 && i < cut)).toBe(true);
     const errors: string[] = [];
     const gzipped = gzipSync(Buffer.from(text));
-    for (const bytes of [Buffer.from(text.slice(0, cut)), Buffer.from(`${text.slice(0, row)} junk '${PRIVATE.hash}' ${PRIVATE.email}${text.slice(row)}`), gzipped.subarray(0, gzipped.length - 8)]) {
+    for (const bytes of [
+      Buffer.from(text.slice(0, cut)),
+      Buffer.from(`${text.slice(0, row)} junk '${PRIVATE.hash}' ${PRIVATE.email}${text.slice(row)}`),
+      gzipped.subarray(0, gzipped.length - 8)
+    ]) {
       const dir = mkdtempSync(join(scratch, 'bad-'));
       writeFileSync(join(dir, 'site.sql'), bytes);
       const e = await readWordPressDump(join(dir, 'site.sql'), pages).then(
@@ -687,11 +979,16 @@ describe('what a dump keeps private (#3700)', () => {
     expect((e as DumpPrefixError).candidates.map((c) => c.prefix).sort()).toEqual(['blog_', 'wp_']);
     expect((await readDumpSite(chunks(two), { prefix: 'blog_' })).items).toHaveLength(11);
     // A dump whose second read holds an item its first never did has changed in between.
-    const reads = [dumpOf(SITES[0]), dumpOf(SITES[0], 'wp_', [], [{ id: 90, type: 'page', status: 'publish', slug: 'new', title: 'New', date: '2019-09-01 00:00:00' }])];
+    const reads = [
+      dumpOf(SITES[0]),
+      dumpOf(SITES[0], 'wp_', [], [{ id: 90, type: 'page', status: 'publish', slug: 'new', title: 'New', date: '2019-09-01 00:00:00' }])
+    ];
     await expect(readDumpSite(() => chunks(reads.shift()!)())).rejects.toThrow('it changed while it was being read.');
     const dir = mkdtempSync(join(scratch, 'not-'));
     writeFileSync(join(dir, 'other.sql'), 'CREATE TABLE `orders` (`id` int);\nINSERT INTO `orders` VALUES (1);\n');
-    await expect(readWordPressDump(join(dir, 'other.sql'), pages)).rejects.toThrow('other.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.');
+    await expect(readWordPressDump(join(dir, 'other.sql'), pages)).rejects.toThrow(
+      'other.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.'
+    );
   });
 
   it('says plainly when a dump file is no WordPress site’s, or more than one’s, and reads a site alone whatever its prefix (#3701)', async () => {
@@ -701,33 +998,73 @@ describe('what a dump keeps private (#3700)', () => {
       return join(dir, name);
     };
     const two = file('two.sql', Buffer.concat([dumpOf(SITES[0], 'wp_'), dumpOf(SITES[0], 'blog_')]));
-    await expect(readWordPressDump(two, pages)).rejects.toThrow('two.sql holds more than one WordPress site (“wp_” and “blog_”). Import reads one site at a time: make a dump of the one site’s tables, then import that.');
-    const three = file('three.sql.gz', gzipSync(Buffer.concat([dumpOf(SITES[0], 'a_1_'), dumpOf(SITES[0], 'b_2_'), dumpOf(SITES[0], 'c_3_')])));
-    await expect(readWordPressDump(three, pages)).rejects.toThrow('three.sql.gz holds more than one WordPress site (“a_1_”, “b_2_”, “c_3_”). Import reads one site at a time');
+    await expect(readWordPressDump(two, pages)).rejects.toThrow(
+      'two.sql holds more than one WordPress site (“wp_” and “blog_”). Import reads one site at a time: make a dump of the one site’s tables, then import that.'
+    );
+    const three = file(
+      'three.sql.gz',
+      gzipSync(Buffer.concat([dumpOf(SITES[0], 'a_1_'), dumpOf(SITES[0], 'b_2_'), dumpOf(SITES[0], 'c_3_')]))
+    );
+    await expect(readWordPressDump(three, pages)).rejects.toThrow(
+      'three.sql.gz holds more than one WordPress site (“a_1_”, “b_2_”, “c_3_”). Import reads one site at a time'
+    );
     // A network's main site is read, its sites passed over; a numbered prefix that is no site of its network, or is in
     // another database, is a site of its own, whichever comes first.
     const network = file('network.sql', Buffer.concat([dumpOf(SITES[0], 'wp_'), dumpOf(SITES[0], 'wp_2_')]));
-    expect((await readWordPressDump(network, pages, undefined, undefined, true, ['post'])).posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Café notes', 'Draft idea']);
+    expect((await readWordPressDump(network, pages, undefined, undefined, true, ['post'])).posts.map((p) => p.title)).toEqual([
+      'Winter workshop & tasting',
+      'Spring menu',
+      'Café notes',
+      'Draft idea'
+    ]);
     // Its main site's tables named with their database and its sites' without are still one network.
-    const qualified = file('qualified.sql', Buffer.concat([Buffer.from(dumpOf(SITES[0], 'wp_').toString('utf8').replaceAll('`wp_', '`live`.`wp_')), dumpOf(SITES[0], 'wp_2_')]));
+    const qualified = file(
+      'qualified.sql',
+      Buffer.concat([Buffer.from(dumpOf(SITES[0], 'wp_').toString('utf8').replaceAll('`wp_', '`live`.`wp_')), dumpOf(SITES[0], 'wp_2_')])
+    );
     expect((await readWordPressDump(qualified, pages, undefined, undefined, true, ['post'])).posts).toHaveLength(4);
     const beside = file('beside.sql', Buffer.concat([dumpOf(SITES[0], 'client_2024_'), dumpOf(SITES[0], 'wp_')]));
-    await expect(readWordPressDump(beside, pages)).rejects.toThrow('beside.sql holds more than one WordPress site (“wp_” and “client_2024_”).');
-    const databases = file('databases.sql', Buffer.concat([Buffer.from('USE `live`;\n'), dumpOf(SITES[0], 'wp_'), Buffer.from('USE `partner`;\n'), dumpOf(SITES[0], 'wp_2_')]));
-    await expect(readWordPressDump(databases, pages)).rejects.toThrow('databases.sql holds more than one WordPress site (“live.wp_” and “partner.wp_2_”).');
+    await expect(readWordPressDump(beside, pages)).rejects.toThrow(
+      'beside.sql holds more than one WordPress site (“wp_” and “client_2024_”).'
+    );
+    const databases = file(
+      'databases.sql',
+      Buffer.concat([Buffer.from('USE `live`;\n'), dumpOf(SITES[0], 'wp_'), Buffer.from('USE `partner`;\n'), dumpOf(SITES[0], 'wp_2_')])
+    );
+    await expect(readWordPressDump(databases, pages)).rejects.toThrow(
+      'databases.sql holds more than one WordPress site (“live.wp_” and “partner.wp_2_”).'
+    );
     // A site alone whose prefix looks like a network site's is read as the site it is, its progress only ever moving on.
     const read: number[] = [];
     const lone = file('lone.sql', dumpOf(SITES[0], 'client_2024_'));
-    const source = await readWordPressDump(lone, pages, undefined, undefined, true, ['post'], (p) => p.phase === 'file' && read.push(p.done));
+    const source = await readWordPressDump(
+      lone,
+      pages,
+      undefined,
+      undefined,
+      true,
+      ['post'],
+      (p) => p.phase === 'file' && read.push(p.done)
+    );
     expect(source).toMatchObject({ kind: 'wordpress', dump: true, siteKey: 'https://riverside.example' });
     expect(source.posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Café notes', 'Draft idea']);
     expect(read.every((n, i) => !i || n >= read[i - 1])).toBe(true);
     expect(read.at(-1)).toBe(readFileSync(lone).length * 3);
     // Tables of WordPress's shape without its options, or a site with no posts at all.
-    const noOptions = mysqldump('wp_', database(SITES[0]).filter((t) => t.name !== 'options'));
-    await expect(readWordPressDump(file('no-options.sql', Buffer.from(noOptions)), pages)).rejects.toThrow('no-options.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.');
-    const noPosts = mysqldump('wp_', database(SITES[0]).map((t) => (t.name === 'posts' ? { ...t, rows: [] } : t)));
-    await expect(readWordPressDump(file('no-posts.sql', Buffer.from(noPosts)), pages)).rejects.toThrow('no-posts.sql is not a WordPress database that can be read: its WordPress site holds no posts or pages.');
+    const noOptions = mysqldump(
+      'wp_',
+      database(SITES[0]).filter((t) => t.name !== 'options')
+    );
+    await expect(readWordPressDump(file('no-options.sql', Buffer.from(noOptions)), pages)).rejects.toThrow(
+      'no-options.sql is a database dump, but not of a WordPress site: it has no WordPress posts and options tables.'
+    );
+    const noPosts = mysqldump(
+      'wp_',
+      database(SITES[0]).map((t) => (t.name === 'posts' ? { ...t, rows: [] } : t))
+    );
+    await expect(readWordPressDump(file('no-posts.sql', Buffer.from(noPosts)), pages)).rejects.toThrow(
+      'no-posts.sql is not a WordPress database that can be read: its WordPress site holds no posts or pages.'
+    );
   });
 });
 
@@ -737,12 +1074,28 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
   /** The dump of the site with `options` in place of its own, converted with its uploads beside it (or none). */
   const sourceOf = async (options: Array<[string, string]> = [], uploads = true) => {
     const dir = uploads ? uploadsFolder() : mkdtempSync(join(scratch, 'bare-'));
-    return wordpressSource(await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', options))), { label: 'site.sql', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, postTypes: ['post'] });
+    return wordpressSource(await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', options))), {
+      label: 'site.sql',
+      pictures: folderLookup(dir, realpathSync(dir)),
+      pages,
+      withPages: true,
+      postTypes: ['post']
+    });
   };
   /** `into` with plan `plan` imported, each picture a library image by its key, as checkPlan stands them in. */
   const applied = (into: ProjectState, plan: PostImportPlan): ProjectState => {
     const s = structuredClone(into);
-    for (const m of plan.media) s.assets.assets[m.key] = { id: m.key, name: m.key, file: `static/assets/${m.key}.png`, mime: 'image/png', bytes: 1, hash: m.key, kind: 'image', createdAt: '' } as AssetRecord;
+    for (const m of plan.media)
+      s.assets.assets[m.key] = {
+        id: m.key,
+        name: m.key,
+        file: `static/assets/${m.key}.png`,
+        mime: 'image/png',
+        bytes: 1,
+        hash: m.key,
+        kind: 'image',
+        createdAt: ''
+      } as AssetRecord;
     return applyOperations(s, planOperations(plan, new Map(plan.media.map((m) => [m.key, m.key])), [], { site: s.site })).state;
   };
   const ALL: PostImportSettingKey[] = ['name', 'tagline', 'language', 'icon', 'logo'];
@@ -764,11 +1117,23 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
     expect(preview.settings?.map((x) => Object.keys(x).sort().join())).toEqual(Array(5).fill('chosen,key,now,value'));
     expect(preview.content).toBe(true);
     const done = applied(state, selectPlan(plan, 'skip'));
-    expect([done.site.name, done.site.description, done.site.language, done.site.favicon, done.site.identity?.logo]).toEqual(['Riverside & Co', 'Bread and cakes', 'en-GB', icon, icon]);
+    expect([done.site.name, done.site.description, done.site.language, done.site.favicon, done.site.identity?.logo]).toEqual([
+      'Riverside & Co',
+      'Bread and cakes',
+      'en-GB',
+      icon,
+      icon
+    ]);
     expect(done.collections.posts.entries).not.toEqual({});
 
     // Each one left out keeps the project's own.
-    const was = { name: state.site.name, tagline: state.site.description, language: state.site.language, icon: state.site.favicon, logo: state.site.identity?.logo };
+    const was = {
+      name: state.site.name,
+      tagline: state.site.description,
+      language: state.site.language,
+      icon: state.site.favicon,
+      logo: state.site.identity?.logo
+    };
     for (const key of ALL) {
       const without = planPostImport(state, await sourceOf(), undefined, { settings: ALL.filter((k) => k !== key) });
       expect(without.settings!.find((x) => x.key === key)!.chosen).toBe(false);
@@ -785,7 +1150,10 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
   });
 
   it('shows a setting the project has already as the same, and one it can’t take with why, bringing neither', async () => {
-    const here = applied(state, planPostImport(state, await sourceOf(), undefined, { settings: ['name', 'tagline', 'language'], content: false }));
+    const here = applied(
+      state,
+      planPostImport(state, await sourceOf(), undefined, { settings: ['name', 'tagline', 'language'], content: false })
+    );
     const plan = planPostImport(here, await sourceOf([['WPLANG', 'not a language']]));
     expect(plan.settings!.slice(0, 3)).toEqual([
       { key: 'name', value: 'Riverside & Co', now: 'Riverside & Co', chosen: false, same: true },
@@ -801,7 +1169,10 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
     expect(asked.problems).toEqual([]);
     // A code longer than a site's language can be is refused on its row, not by the whole import.
     const long = planPostImport(here, await sourceOf([['WPLANG', 'ca_ES_valencia_formal']]), undefined, { settings: ALL });
-    expect(long.settings!.find((x) => x.key === 'language')).toMatchObject({ chosen: false, problem: 'Language must be a code of at most 20 characters.' });
+    expect(long.settings!.find((x) => x.key === 'language')).toMatchObject({
+      chosen: false,
+      problem: 'Language must be a code of at most 20 characters.'
+    });
     checkPlan(here, long);
     expect(long.problems).toEqual([]);
     expect(applied(here, long).site.language).toBe('en-GB');
@@ -809,22 +1180,49 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
 
   it('brings the settings on their own, with the posts and pages left out, even into a project whose Posts can’t take posts', async () => {
     const plan = planPostImport(state, await sourceOf(), undefined, { content: false });
-    expect([plan.posts.length, plan.pages.length, plan.collection.create, plan.taxonomies, plan.content]).toEqual([0, 0, false, null, false]);
+    expect([plan.posts.length, plan.pages.length, plan.collection.create, plan.taxonomies, plan.content]).toEqual([
+      0,
+      0,
+      false,
+      null,
+      false
+    ]);
     expect(plan.skipped[0]).toBe('4 posts and 4 pages: only the site’s settings are chosen for this import.');
     expect(planOperations(plan, new Map(plan.media.map((m) => [m.key, m.key]))).map((o) => o.type)).toEqual(['site.update']);
     checkPlan(state, plan);
     expect(plan.problems).toEqual([]);
     // Posts is a collection posts can't go into: the settings still come.
-    const bodiless = applyOperations(state, [{ type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', route: '/blog/', hasBody: false, pages: { detail: true, archive: true } } as EditOperation]).state;
+    const bodiless = applyOperations(state, [
+      {
+        type: 'collection.create',
+        collectionId: 'posts',
+        name: 'Posts',
+        kind: 'editorial',
+        route: '/blog/',
+        hasBody: false,
+        pages: { detail: true, archive: true }
+      } as EditOperation
+    ]).state;
     expect(planPostImport(bodiless, await sourceOf()).problems).not.toEqual([]);
     const alone = planPostImport(bodiless, await sourceOf(), undefined, { content: false });
     checkPlan(bodiless, alone);
     expect(alone.problems).toEqual([]);
     expect(applied(bodiless, alone).collections.posts).toEqual(bodiless.collections.posts);
     // A source that knows no settings (an export) never leaves its content out.
-    const fromExport = await wordpressSource(readWxr(wxrOf(SITES[0]), 'export.xml'), { label: 'export.xml', pictures: folderLookup(scratch, realpathSync(scratch)), pages, withPages: true, postTypes: ['post'] });
+    const fromExport = await wordpressSource(readWxr(wxrOf(SITES[0]), 'export.xml'), {
+      label: 'export.xml',
+      pictures: folderLookup(scratch, realpathSync(scratch)),
+      pages,
+      withPages: true,
+      postTypes: ['post']
+    });
     const wxr = planPostImport(state, fromExport, undefined, { content: false });
-    expect([wxr.posts.length > 0, wxr.settings, postImportPreview('w', wxr).settings, postImportPreview('w', wxr).content]).toEqual([true, undefined, undefined, undefined]);
+    expect([wxr.posts.length > 0, wxr.settings, postImportPreview('w', wxr).settings, postImportPreview('w', wxr).content]).toEqual([
+      true,
+      undefined,
+      undefined,
+      undefined
+    ]);
   });
 
   it('takes the front page the database names, and with its latest posts there shows them at the top of Home', async () => {
@@ -862,9 +1260,25 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
     // Home shows them already: imported again, it is not offered.
     expect(planPostImport(done, await sourceOf([['show_on_front', 'posts']])).frontPage).toBeUndefined();
     // A section kept to one category lists only some of them: Home is offered them all again.
-    const filtered = applyOperations(done, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: done.pages[home.id].rootIds[0], prop: 'category', value: 'news' } as EditOperation]).state;
+    const filtered = applyOperations(done, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: home.id },
+        nodeId: done.pages[home.id].rootIds[0],
+        prop: 'category',
+        value: 'news'
+      } as EditOperation
+    ]).state;
     expect(planPostImport(filtered, await sourceOf([['show_on_front', 'posts']])).frontPage).toMatchObject({ into: false, posts: true });
-    const tagged = applyOperations(done, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: done.pages[home.id].rootIds[0], prop: 'tag', value: 'bread' } as EditOperation]).state;
+    const tagged = applyOperations(done, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: home.id },
+        nodeId: done.pages[home.id].rootIds[0],
+        prop: 'tag',
+        value: 'bread'
+      } as EditOperation
+    ]).state;
     expect(planPostImport(tagged, await sourceOf([['show_on_front', 'posts']])).frontPage).toMatchObject({ into: false, posts: true });
     // With its posts left out and no Posts collection, there is nothing for Home to show.
     expect(planPostImport(blank, await sourceOf([['show_on_front', 'posts']]), undefined, { content: false }).frontPage).toBeUndefined();
@@ -878,8 +1292,21 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
     // An icon that is a PDF is no picture: it is named, and never comes to stand for the site.
     const site = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', [['site_icon', '70']])));
     const loaf = site.items.find((i) => i.id === '5')!;
-    (site.items as WordPressItem[]).push({ ...loaf, id: '70', slug: 'menu', attachmentUrl: loaf.attachmentUrl!.replace('loaf.jpg', 'menu.pdf'), mimeType: 'application/pdf', meta: new Map() });
-    const pdf = await wordpressSource(site, { label: 'site.sql', pictures: folderLookup(scratch, realpathSync(scratch)), pages, withPages: true, postTypes: ['post'] });
+    (site.items as WordPressItem[]).push({
+      ...loaf,
+      id: '70',
+      slug: 'menu',
+      attachmentUrl: loaf.attachmentUrl!.replace('loaf.jpg', 'menu.pdf'),
+      mimeType: 'application/pdf',
+      meta: new Map()
+    });
+    const pdf = await wordpressSource(site, {
+      label: 'site.sql',
+      pictures: folderLookup(scratch, realpathSync(scratch)),
+      pages,
+      withPages: true,
+      postTypes: ['post']
+    });
     expect([pdf.settings?.icon, pdf.settings?.logo]).toEqual([undefined, expect.any(String)]);
     expect(pdf.skipped).toContain('The site icon: its file is not a picture.');
 
@@ -887,7 +1314,13 @@ describe('a WordPress site’s own settings, from its database (#3705)', () => {
     const plan = planPostImport(state, structuredClone(away), undefined, { settings: ['icon'], content: false });
     expect(plan.settings!.find((x) => x.key === 'icon')).toMatchObject({ chosen: true, problem: expect.any(String) });
     expect(plan.settings!.find((x) => x.key === 'icon')!.picture).toBeUndefined();
-    expect(plan.missing).toEqual([expect.objectContaining({ post: 'Site icon', ref: expect.stringContaining('loaf.jpg'), download: 'https://riverside.example/wp-content/uploads/2019/03/loaf.jpg' })]);
+    expect(plan.missing).toEqual([
+      expect.objectContaining({
+        post: 'Site icon',
+        ref: expect.stringContaining('loaf.jpg'),
+        download: 'https://riverside.example/wp-content/uploads/2019/03/loaf.jpg'
+      })
+    ]);
     expect(selectPlan(plan, 'skip').missing).toEqual(plan.missing);
     // Nothing to bring until it is downloaded: the icon is left as it is.
     expect(planOperations(plan, new Map()).some((o) => o.type === 'site.update')).toBe(false);

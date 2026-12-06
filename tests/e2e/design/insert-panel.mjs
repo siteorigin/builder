@@ -60,7 +60,9 @@ async function thumbnailsSettled(state) {
         };
         const imgs = [...view.querySelectorAll('img.insert-shot')].filter(onScreen);
         // A sketch inside `.sparse` was chosen over near-empty artwork; any other is still waiting for its thumbnail.
-        const sketches = [...view.querySelectorAll('.insert-tile.section .sketch, .insert-thumb .sketch')].filter((s) => !s.closest('.sparse')).filter(onScreen);
+        const sketches = [...view.querySelectorAll('.insert-tile.section .sketch, .insert-thumb .sketch')]
+          .filter((s) => !s.closest('.sparse'))
+          .filter(onScreen);
         return !sketches.length && imgs.every((i) => i.complete && i.naturalWidth > 0);
       },
       null,
@@ -81,7 +83,11 @@ async function shot(state, check, themes = THEMES, opts = {}) {
     if (!opts.keepPointer) await win.mouse.move(900, 6);
     await pause(150);
     await thumbnailsSettled(state);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `insert-${state}--${theme}.png`);
     if (opts.full) await win.screenshot({ path });
@@ -119,7 +125,10 @@ const scrollPanel = async (to) => {
 
 // ---- A populated project ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
@@ -220,14 +229,47 @@ const card = (title, body, cta) =>
 const cols = (title, items) =>
   `<section class="w"><h2>${title}</h2><div class="g">${items.map((i) => `<div class="i"><b>${i[0]}</b><span>${i[1]}</span></div>`).join('')}</div></section>\n<style>.w{padding:3rem;font:16px/1.5 system-ui}.w h2{font:700 2.2rem Georgia,serif;margin:0 0 1.5rem}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5rem}.i{padding:1.5rem;border:1px solid #ccc;border-radius:10px;display:grid;gap:.4rem}.i b{font-size:1.6rem}</style>\n`;
 for (const [name, description, source] of [
-  ['Booking widget', 'Lets visitors pick a consultation slot.', card('Book a consultation', 'Pick a 30-minute slot at the studio or on a call.', 'See times')],
-  ['Opening hours and location map', 'Studio hours with a map of how to find us.', cols('Visit the studio', [['Mon–Fri', '9am – 5pm'], ['Saturday', '10am – 2pm'], ['Sunday', 'Closed']])],
-  ['Annual and monthly pricing comparison with feature notes', 'Compares every plan side by side.', cols('Plans and pricing', [['$29', 'Starter'], ['$79', 'Studio'], ['$149', 'Practice']])],
-  ['Newsletter signup', 'Collects an email address.', card('Notes from the studio', 'One email a month: new projects and what we learned.', 'Subscribe')],
-  ['Client logo wall', 'A wall of client logos.', cols('Trusted by', [['Fernhill', 'Yoga'], ['Copperline', 'Retail'], ['Oakhurst', 'Homes']])]
+  [
+    'Booking widget',
+    'Lets visitors pick a consultation slot.',
+    card('Book a consultation', 'Pick a 30-minute slot at the studio or on a call.', 'See times')
+  ],
+  [
+    'Opening hours and location map',
+    'Studio hours with a map of how to find us.',
+    cols('Visit the studio', [
+      ['Mon–Fri', '9am – 5pm'],
+      ['Saturday', '10am – 2pm'],
+      ['Sunday', 'Closed']
+    ])
+  ],
+  [
+    'Annual and monthly pricing comparison with feature notes',
+    'Compares every plan side by side.',
+    cols('Plans and pricing', [
+      ['$29', 'Starter'],
+      ['$79', 'Studio'],
+      ['$149', 'Practice']
+    ])
+  ],
+  [
+    'Newsletter signup',
+    'Collects an email address.',
+    card('Notes from the studio', 'One email a month: new projects and what we learned.', 'Subscribe')
+  ],
+  [
+    'Client logo wall',
+    'A wall of client logos.',
+    cols('Trusted by', [
+      ['Fernhill', 'Yoga'],
+      ['Copperline', 'Retail'],
+      ['Oakhurst', 'Homes']
+    ])
+  ]
 ]) {
   const r = await win.evaluate(
-    ([name, description, source]) => window.builder.project.apply({ operations: [{ type: 'component.createCode', name, description, source }], label: `Create ${name}` }),
+    ([name, description, source]) =>
+      window.builder.project.apply({ operations: [{ type: 'component.createCode', name, description, source }], label: `Create ${name}` }),
     [name, description, source]
   );
   if (!r?.ok) throw new Error(`could not create ${name}: ${JSON.stringify(r).slice(0, 200)}`);
@@ -235,17 +277,31 @@ for (const [name, description, source] of [
 // A managed component, made from a group the way Create component does.
 try {
   const sec = await win.evaluate(
-    (pageId) => window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, parentId: null, componentId: 'layout.section' }], label: 'Insert Section' }),
+    (pageId) =>
+      window.builder.project.apply({
+        operations: [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, parentId: null, componentId: 'layout.section' }],
+        label: 'Insert Section'
+      }),
     def.pageId
   );
   const sectionId = sec?.results?.[0]?.nodeId;
   const stack = await win.evaluate(
-    ([pageId, sectionId]) => window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: pageId }, parentId: sectionId, slot: 'content', primitive: 'stack' }], label: 'Insert Stack' }),
+    ([pageId, sectionId]) =>
+      window.builder.project.apply({
+        operations: [
+          { type: 'node.insert', owner: { kind: 'page', id: pageId }, parentId: sectionId, slot: 'content', primitive: 'stack' }
+        ],
+        label: 'Insert Stack'
+      }),
     [def.pageId, sectionId]
   );
   const stackId = stack?.results?.[0]?.nodeId;
   await win.evaluate(
-    ([pageId, stackId]) => window.builder.project.apply({ operations: [{ type: 'component.createFromNode', owner: { kind: 'page', id: pageId }, nodeId: stackId, name: 'Team member card' }], label: 'Create component' }),
+    ([pageId, stackId]) =>
+      window.builder.project.apply({
+        operations: [{ type: 'component.createFromNode', owner: { kind: 'page', id: pageId }, nodeId: stackId, name: 'Team member card' }],
+        label: 'Create component'
+      }),
     [def.pageId, stackId]
   );
 } catch (e) {

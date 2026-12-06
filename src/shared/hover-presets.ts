@@ -13,13 +13,17 @@ export type HoverPreset = (typeof HOVER_PRESETS)[number];
 export const isHoverPreset = (v: unknown): v is HoverPreset => (HOVER_PRESETS as readonly unknown[]).includes(v);
 
 /** Each preset as the Inspector names it. */
-export const HOVER_PRESET_LABELS: Record<HoverPreset, string> = { 'lift-card': 'Lift card', 'zoom-image': 'Zoom image', 'underline-link': 'Underline link' };
+export const HOVER_PRESET_LABELS: Record<HoverPreset, string> = {
+  'lift-card': 'Lift card',
+  'zoom-image': 'Zoom image',
+  'underline-link': 'Underline link'
+};
 
 /** What each preset does, for the Inspector's hint and the assistant's instructions. */
 export const HOVER_PRESET_WORDS: Record<HoverPreset, string> = {
   'lift-card': 'a card rises 4px with a larger shadow on hover and focus',
   'zoom-image': 'a picture in a clipping frame scales to 1.04 on hover',
-  'underline-link': 'a text link\'s underline draws in on hover and focus'
+  'underline-link': "a text link's underline draws in on hover and focus"
 };
 
 /** One rule a preset writes: a property at rest, or in a state. */
@@ -63,7 +67,8 @@ export const hoverPresetRules = (preset: HoverPreset): readonly PresetRule[] => 
 /** The style properties a preset writes, each once. */
 export const hoverPresetProps = (preset: HoverPreset): string[] => [...new Set(RECIPES[preset].map((r) => r.property))];
 
-const same = (a: StyleValue | undefined, b: StyleValue): boolean => a !== undefined && JSON.stringify(canonicalStyleValue(a)) === JSON.stringify(canonicalStyleValue(b));
+const same = (a: StyleValue | undefined, b: StyleValue): boolean =>
+  a !== undefined && JSON.stringify(canonicalStyleValue(a)) === JSON.stringify(canonicalStyleValue(b));
 
 /** Whether one rule of a preset holds its value in `styles`, at `scope`. */
 export function presetRuleHolds(styles: ResponsiveStyles | undefined, scope: StyleScope, rule: PresetRule): boolean {
@@ -75,7 +80,11 @@ export function presetRuleHolds(styles: ResponsiveStyles | undefined, scope: Sty
  * How much of a preset `styles` hold at `scope`: all of its rules (it is on), some (it was changed since, or partly
  * removed: Remove still clears what is left of it), or none.
  */
-export function hoverPresetMatch(styles: ResponsiveStyles | undefined, preset: HoverPreset, scope: StyleScope = 'base'): 'all' | 'some' | 'none' {
+export function hoverPresetMatch(
+  styles: ResponsiveStyles | undefined,
+  preset: HoverPreset,
+  scope: StyleScope = 'base'
+): 'all' | 'some' | 'none' {
   const held = RECIPES[preset].filter((r) => presetRuleHolds(styles, scope, r));
   if (held.length === RECIPES[preset].length) return 'all';
   // What a preset leaves at rest is no trace of it: the presets share their timing, and authors set what eases by hand.
@@ -116,12 +125,18 @@ export function hoverPresetProblem(preset: HoverPreset, target: PresetTarget): s
   const kindProblem = (): string | null => {
     switch (preset) {
       case 'lift-card':
-        return (kind === undefined ? !controls?.includes('shadow') : kind !== 'element') ? `${name} is for a card: a container (a box that holds content), or a component part that is one.` : null;
+        return (kind === undefined ? !controls?.includes('shadow') : kind !== 'element')
+          ? `${name} is for a card: a container (a box that holds content), or a component part that is one.`
+          : null;
       case 'zoom-image':
-        return (kind === undefined ? !controls?.includes('scale') || controls.includes('translateY') : kind !== 'image') ? `${name} is for a picture: an image element, or a component's picture part.` : null;
+        return (kind === undefined ? !controls?.includes('scale') || controls.includes('translateY') : kind !== 'image')
+          ? `${name} is for a picture: an image element, or a component's picture part.`
+          : null;
       case 'underline-link':
         if (kind === undefined ? !controls?.includes('underlineReveal') : kind !== 'link') return `${name} is for a link shown as text.`;
-        return kind === 'link' && !UNDERLINED.has(String(target.appearance)) ? `${name} is for a link shown as text: set its appearance to "link" or "text" first. A filled or outlined button keeps its own hover.` : null;
+        return kind === 'link' && !UNDERLINED.has(String(target.appearance))
+          ? `${name} is for a link shown as text: set its appearance to "link" or "text" first. A filled or outlined button keeps its own hover.`
+          : null;
     }
   };
   const wrongKind = kindProblem();
@@ -144,7 +159,8 @@ export function clipsOverflow(styles: ResponsiveStyles | undefined): boolean {
       key.includes(':') ||
       !rules ||
       typeof rules !== 'object' ||
-      ((!Object.hasOwn(rules, 'overflow') || CLIPPING.includes(String(rules.overflow))) && !/(^|[;{\s])overflow(-[xy])?\s*:/i.test(String(rules.customCss ?? '')))
+      ((!Object.hasOwn(rules, 'overflow') || CLIPPING.includes(String(rules.overflow))) &&
+        !/(^|[;{\s])overflow(-[xy])?\s*:/i.test(String(rules.customCss ?? '')))
   );
 }
 
@@ -154,11 +170,14 @@ export function clipsOverflow(styles: ResponsiveStyles | undefined): boolean {
  * declares them, and Zoom image is offered on those alone. Each must be one of its parts, once, whose controls take
  * Zoom image; that the frame is really there is the source test's to say (tests/unit/section-paint.test.ts).
  */
-export function clippedPicturesProblems(def: Pick<ComponentDefinition, 'kind' | 'parts' | 'tree'> & { clippedPictures?: unknown }): string[] {
+export function clippedPicturesProblems(
+  def: Pick<ComponentDefinition, 'kind' | 'parts' | 'tree'> & { clippedPictures?: unknown }
+): string[] {
   const listed = def.clippedPictures;
   if (listed === undefined) return [];
   if (def.kind !== 'code') return ['only a code component declares clippedPictures; a managed design shows its frames in its own tree.'];
-  if (!Array.isArray(listed) || listed.length > 20 || !listed.every((p) => typeof p === 'string')) return ['clippedPictures must be a list of at most 20 picture part IDs.'];
+  if (!Array.isArray(listed) || listed.length > 20 || !listed.every((p) => typeof p === 'string'))
+    return ['clippedPictures must be a list of at most 20 picture part IDs.'];
   const out: string[] = [];
   const seen = new Set<string>();
   for (const id of listed as string[]) {
@@ -167,8 +186,10 @@ export function clippedPicturesProblems(def: Pick<ComponentDefinition, 'kind' | 
     seen.add(id);
     const controls = Object.hasOwn(def.parts, id) ? (def.parts[id] as { styleControls?: unknown }).styleControls : undefined;
     if (!Object.hasOwn(def.parts, id)) out.push(`clippedPictures: “${name}” is not one of the component’s parts.`);
-    else if (controls !== undefined && !(Array.isArray(controls) && controls.every((c) => typeof c === 'string'))) out.push(`clippedPictures: “${name}” has no list of style controls.`);
-    else if (hoverPresetProblem('zoom-image', { controls: partStyleControls(def, id), framed: true })) out.push(`clippedPictures: “${name}” is not a picture part whose controls take Zoom image.`);
+    else if (controls !== undefined && !(Array.isArray(controls) && controls.every((c) => typeof c === 'string')))
+      out.push(`clippedPictures: “${name}” has no list of style controls.`);
+    else if (hoverPresetProblem('zoom-image', { controls: partStyleControls(def, id), framed: true }))
+      out.push(`clippedPictures: “${name}” is not a picture part whose controls take Zoom image.`);
   }
   return out;
 }

@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { addressPath, frameEntry, NO_HISTORY, observe, siteAddresses, startJourney, stepTarget, type FrameEntry, type VisitorHistory } from '../../src/renderer/src/lib/preview-history';
+import {
+  addressPath,
+  frameEntry,
+  NO_HISTORY,
+  observe,
+  siteAddresses,
+  startJourney,
+  stepTarget,
+  type FrameEntry,
+  type VisitorHistory
+} from '../../src/renderer/src/lib/preview-history';
 import { forwardedVisitorStep, forwardedKeyRuns, type HistoryContext } from '../../src/renderer/src/lib/history';
 import { visitorStepKey, type KeyChord } from '../../src/shared/preview-keys';
 
@@ -67,7 +77,13 @@ describe('a visitor’s journey in Preview', () => {
 
   it('carries on after a visit to Edit that opened and moved no page, and starts again after one that did', () => {
     let h = enter(walk(NO_HISTORY, false, frame(['home'], 0)));
-    h = walk(h, true, frame(['home', 'about', 'contact'], 1), frame(['home', 'about', 'contact'], 2), frame(['home', 'about', 'contact'], 1));
+    h = walk(
+      h,
+      true,
+      frame(['home', 'about', 'contact'], 1),
+      frame(['home', 'about', 'contact'], 2),
+      frame(['home', 'about', 'contact'], 1)
+    );
     // Back to editing (some text changed) and straight back to Preview, on About: both directions are still there.
     h = enter(h);
     expect(steps(h)).toEqual({ back: 'home', forward: 'contact' });
@@ -82,7 +98,13 @@ describe('a visitor’s journey in Preview', () => {
 
   it('keeps a section jump the site re-stamps (same entry key) as one visit', () => {
     let h = enter(walk(NO_HISTORY, false, frame(['about'], 0)));
-    h = walk(h, true, frame(['about', 'team'], 1, '/about/#team'), frame(['about', 'team'], 1, '/about/#team'), frame(['about', 'team'], 0));
+    h = walk(
+      h,
+      true,
+      frame(['about', 'team'], 1, '/about/#team'),
+      frame(['about', 'team'], 1, '/about/#team'),
+      frame(['about', 'team'], 0)
+    );
     expect(h.visited).toEqual(['team', 'about']);
     expect(steps(h)).toEqual({ back: null, forward: 'team' });
   });
@@ -101,14 +123,27 @@ describe('a visitor’s journey in Preview', () => {
     const later = observe(noKeys, { address: '/about/', key: null, back: null, forward: null }, true);
     expect(later.visited).toEqual([]);
     expect(steps(later)).toEqual({ back: null, forward: null });
-    expect(frameEntry({ address: '/contact/#studio-hours', key: 'k2', back: 'k1', forward: 7 })).toEqual({ address: '/contact/#studio-hours', key: 'k2', back: 'k1', forward: null });
-    for (const address of ['https://example.com/', '//example.com/', 'about', 3, undefined]) expect(frameEntry({ address, key: 'k' })).toBeNull();
+    expect(frameEntry({ address: '/contact/#studio-hours', key: 'k2', back: 'k1', forward: 7 })).toEqual({
+      address: '/contact/#studio-hours',
+      key: 'k2',
+      back: 'k1',
+      forward: null
+    });
+    for (const address of ['https://example.com/', '//example.com/', 'about', 3, undefined])
+      expect(frameEntry({ address, key: 'k' })).toBeNull();
     expect(addressPath('/contact/?q=1#studio-hours')).toBe('/contact/');
   });
 });
 
 describe('Back and Forward keys in Preview', () => {
-  const chord = (key: string, mods: Partial<KeyChord> = {}): KeyChord => ({ key, meta: false, ctrl: false, alt: false, shift: false, ...mods });
+  const chord = (key: string, mods: Partial<KeyChord> = {}): KeyChord => ({
+    key,
+    meta: false,
+    ctrl: false,
+    alt: false,
+    shift: false,
+    ...mods
+  });
 
   it('are Cmd+[ and Cmd+] on macOS, Alt+Left and Alt+Right elsewhere, and nothing else', () => {
     expect(visitorStepKey(chord('[', { meta: true }), true)).toBe('back');
@@ -132,7 +167,15 @@ describe('Back and Forward keys in Preview', () => {
       expect(visitorStepKey(k, mac)).toBeNull();
   });
 
-  const ctx = (over: Partial<HistoryContext> = {}): HistoryContext => ({ editor: true, mode: 'preview', inlineEdit: false, frameText: false, overlay: false, focus: 'canvas', ...over });
+  const ctx = (over: Partial<HistoryContext> = {}): HistoryContext => ({
+    editor: true,
+    mode: 'preview',
+    inlineEdit: false,
+    frameText: false,
+    overlay: false,
+    focus: 'canvas',
+    ...over
+  });
   const back = chord('[', { meta: true });
 
   it('step the journey from the preview frame only while previewing, with nothing open over it', () => {
@@ -141,7 +184,14 @@ describe('Back and Forward keys in Preview', () => {
     expect(forwardedVisitorStep(ctx(), chord('ArrowRight', { alt: true }), false)).toBe('forward');
     // A field on the visitor's page keeps the browser's behaviour: the keys still go back.
     expect(forwardedVisitorStep(ctx({ frameText: true }), back, true)).toBe('back');
-    for (const c of [ctx({ mode: 'edit' }), ctx({ overlay: true }), ctx({ focus: 'other' }), ctx({ focus: 'text' }), ctx({ editor: false })]) expect(forwardedVisitorStep(c, back, true)).toBeNull();
+    for (const c of [
+      ctx({ mode: 'edit' }),
+      ctx({ overlay: true }),
+      ctx({ focus: 'other' }),
+      ctx({ focus: 'text' }),
+      ctx({ editor: false })
+    ])
+      expect(forwardedVisitorStep(c, back, true)).toBeNull();
   });
 
   it('leave project Undo, and the editor-wide shortcuts, where they were', () => {

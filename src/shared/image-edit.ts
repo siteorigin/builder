@@ -44,7 +44,9 @@ export const MIN_CROP = 16;
 
 /** The picture a library image's edits are made from: the source its edit kept, or before any edit its own file. */
 export const editSourceOf = (a: Pick<AssetRecord, 'file' | 'mime' | 'bytes' | 'hash' | 'width' | 'height' | 'edit'>): AssetEditSource =>
-  a.edit?.source ? { ...a.edit.source } : { file: a.file, mime: a.mime, bytes: a.bytes, hash: a.hash, width: a.width ?? 0, height: a.height ?? 0 };
+  a.edit?.source
+    ? { ...a.edit.source }
+    : { file: a.file, mime: a.mime, bytes: a.bytes, hash: a.hash, width: a.width ?? 0, height: a.height ?? 0 };
 
 export const isQuarterTurn = (n: unknown): n is QuarterTurn => n === 0 || n === 90 || n === 180 || n === 270;
 
@@ -52,7 +54,8 @@ export const isQuarterTurn = (n: unknown): n is QuarterTurn => n === 0 || n === 
 export const nextTurn = (rotate: QuarterTurn, dir: 1 | -1): QuarterTurn => ((rotate + dir * 90 + 360) % 360) as QuarterTurn;
 
 /** The size of a picture once turned. */
-export const turnedSize = (s: Size, rotate: QuarterTurn): Size => (rotate % 180 ? { width: s.height, height: s.width } : { width: s.width, height: s.height });
+export const turnedSize = (s: Size, rotate: QuarterTurn): Size =>
+  rotate % 180 ? { width: s.height, height: s.width } : { width: s.width, height: s.height };
 
 /** The whole of a picture of `size`, as a crop. */
 export const wholeRect = (size: Size): CropRect => ({ x: 0, y: 0, width: size.width, height: size.height });
@@ -62,7 +65,9 @@ export const wholeRect = (size: Size): CropRect => ({ x: 0, y: 0, width: size.wi
  * is the picture's size before that turn.
  */
 export function turnRect(r: CropRect, size: Size, dir: 1 | -1): CropRect {
-  return dir === 1 ? { x: size.height - r.y - r.height, y: r.x, width: r.height, height: r.width } : { x: r.y, y: size.width - r.x - r.width, width: r.height, height: r.width };
+  return dir === 1
+    ? { x: size.height - r.y - r.height, y: r.x, width: r.height, height: r.width }
+    : { x: r.y, y: size.width - r.x - r.width, width: r.height, height: r.width };
 }
 
 const sameRect = (a: CropRect, b: CropRect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
@@ -101,7 +106,8 @@ export function editProblem(edit: ImageEdit, source: Size): string | null {
   const c = edit.crop;
   const turned = turnedSize(source, edit.rotate);
   if (![c.x, c.y, c.width, c.height].every(Number.isInteger)) return 'A crop is made of whole pixels.';
-  if (c.x < 0 || c.y < 0 || c.width < 1 || c.height < 1 || c.x + c.width > turned.width || c.y + c.height > turned.height) return 'The crop goes outside the picture.';
+  if (c.x < 0 || c.y < 0 || c.width < 1 || c.height < 1 || c.x + c.width > turned.width || c.y + c.height > turned.height)
+    return 'The crop goes outside the picture.';
   return null;
 }
 
@@ -145,14 +151,23 @@ export function shapeCrop(crop: CropRect, ratio: number, bounds: Size): CropRect
 export type CropHandle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 /** The handles that can be dragged: with a shape held, only the corners resize, so the shape is always kept. */
-export const cropHandles = (ratio: number | null): CropHandle[] => (ratio ? ['nw', 'ne', 'sw', 'se'] : ['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se']);
+export const cropHandles = (ratio: number | null): CropHandle[] =>
+  ratio ? ['nw', 'ne', 'sw', 'se'] : ['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se'];
 
 /**
  * The crop after `handle` of `start` is dragged by `dx`, `dy` (in the picture's pixels), held inside `bounds` and no
  * smaller than `min` on a side (or the picture, when it is smaller). Moving keeps the size; an edge or corner keeps the
  * opposite one where it is. With `ratio`, a corner keeps that shape, following whichever way the pointer went further.
  */
-export function dragRect(start: CropRect, handle: CropHandle, dx: number, dy: number, bounds: Size, ratio: number | null, min = MIN_CROP): CropRect {
+export function dragRect(
+  start: CropRect,
+  handle: CropHandle,
+  dx: number,
+  dy: number,
+  bounds: Size,
+  ratio: number | null,
+  min = MIN_CROP
+): CropRect {
   if (handle === 'move') {
     const x = Math.min(Math.max(0, start.x + dx), bounds.width - start.width);
     const y = Math.min(Math.max(0, start.y + dy), bounds.height - start.height);
@@ -210,7 +225,13 @@ function turnPoint(u: number, v: number, rotate: QuarterTurn): [number, number] 
  * both made from a source of `source` size (null being the source as it is). The point is followed through the
  * source, so the same part of the picture stays under it; one the new crop leaves out lands beyond 0 or 1.
  */
-export function editedPoint(px: number, py: number, from: ImageEdit | null | undefined, to: ImageEdit | null | undefined, source: Size): [number, number] {
+export function editedPoint(
+  px: number,
+  py: number,
+  from: ImageEdit | null | undefined,
+  to: ImageEdit | null | undefined,
+  source: Size
+): [number, number] {
   const frame = (e: ImageEdit | null | undefined) => {
     const rotate = e?.rotate ?? 0;
     const turned = turnedSize(source, rotate);
@@ -219,7 +240,11 @@ export function editedPoint(px: number, py: number, from: ImageEdit | null | und
   const a = frame(from);
   const b = frame(to);
   // Into the source, as fractions of it: across the old crop of the old turned picture, then turned back.
-  const [su, sv] = turnPoint((a.crop.x + px * a.crop.width) / a.turned.width, (a.crop.y + py * a.crop.height) / a.turned.height, ((360 - a.rotate) % 360) as QuarterTurn);
+  const [su, sv] = turnPoint(
+    (a.crop.x + px * a.crop.width) / a.turned.width,
+    (a.crop.y + py * a.crop.height) / a.turned.height,
+    ((360 - a.rotate) % 360) as QuarterTurn
+  );
   // Then turned as the new edit turns it, and across its crop.
   const [tu, tv] = turnPoint(su, sv, b.rotate);
   return [(tu * b.turned.width - b.crop.x) / b.crop.width, (tv * b.turned.height - b.crop.y) / b.crop.height];

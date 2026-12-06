@@ -1,97 +1,389 @@
 @layer components {
-  .list-editor { position: relative; display: flex; flex-direction: column; gap: 4px; }
-  .choices-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  .choices-row { display: flex; flex-direction: column; gap: 2px; }
+  .list-editor {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .choices-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .choices-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
   /* "Sent as" sits under its label's text, close enough to read as part of that row. */
-  .choices-row > .field-hint { margin: 0 0 2px; padding-left: 10px; line-height: 1.35; }
-  .choices-row-controls, .choices-add { display: flex; align-items: center; gap: 4px; }
+  .choices-row > .field-hint {
+    margin: 0 0 2px;
+    padding-left: 10px;
+    line-height: 1.35;
+  }
+  .choices-row-controls,
+  .choices-add {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
   /* A long answer wraps rather than clipping; its buttons stay on its first line. */
-  .choices-row-controls { align-items: flex-start; }
-  .choices-row-controls > .icon-btn { margin-top: 1px; }
-  .choices-row-controls > .input, .choices-add > .input { flex: 1; min-width: 0; }
-  .input.choices-label { display: block; height: auto; min-height: 26px; padding: 4px 9px; font: inherit; font-size: 12px; line-height: 16px; resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; }
-  .choices-list + .choices-add { margin-top: 4px; }
-  .choices-add .input[aria-invalid='true'] { border-color: var(--red); }
+  .choices-row-controls {
+    align-items: flex-start;
+  }
+  .choices-row-controls > .icon-btn {
+    margin-top: 1px;
+  }
+  .choices-row-controls > .input,
+  .choices-add > .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .input.choices-label {
+    display: block;
+    height: auto;
+    min-height: 26px;
+    padding: 4px 9px;
+    font: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    resize: none;
+    overflow: hidden;
+    field-sizing: content;
+    overflow-wrap: anywhere;
+  }
+  .choices-list + .choices-add {
+    margin-top: 4px;
+  }
+  .choices-add .input[aria-invalid='true'] {
+    border-color: var(--red);
+  }
   /* Full: the box is drawn unavailable but keeps focus, so the note beside it is still read. */
-  .choices-add .input:read-only { background: var(--disabled-fill); border-color: var(--border-strong); color: var(--disabled-ink); }
-  .choices-add .input:read-only::placeholder { color: var(--disabled-ink); }
+  .choices-add .input:read-only {
+    background: var(--disabled-fill);
+    border-color: var(--border-strong);
+    color: var(--disabled-ink);
+  }
+  .choices-add .input:read-only::placeholder {
+    color: var(--disabled-ink);
+  }
   /* Why the box is unavailable: a step louder than the standing description under it. */
-  .choices-full-note { color: var(--text-2); }
+  .choices-full-note {
+    color: var(--text-2);
+  }
 
   /* A computed list: what a feed shows here, each row a button that opens where that item is changed. */
-  .computed-list-body { gap: 6px; }
-  .computed-source { margin: -2px 0 0; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .computed-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); overflow: hidden; }
-  .computed-rows > li + li { border-top: 1px solid var(--border); }
-  .computed-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) 14px; align-items: start; gap: 8px; width: 100%; min-height: 32px; padding: 7px 8px 7px 9px; border: 0; background: none; color: var(--text); text-align: left; }
-  .computed-rows.single .computed-row { grid-template-columns: minmax(0, 1fr) 14px; }
-  .computed-row:hover { background: var(--hover); }
-  .computed-row:focus-visible { outline-offset: -2px; }
-  .computed-row-num { font-size: 12px; line-height: 17px; color: var(--text-3); font-variant-numeric: tabular-nums; text-align: right; }
-  .computed-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .computed-row-title { font-size: 12px; font-weight: 500; line-height: 17px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .computed-row-meta { font-size: 12px; line-height: 16px; color: var(--text-3); }
-  .computed-row-go { width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
-  .computed-row:hover .computed-row-go { color: var(--text-2); }
-  .computed-opens { margin: 0; line-height: 1.45; text-wrap: pretty; }
+  .computed-list-body {
+    gap: 6px;
+  }
+  .computed-source {
+    margin: -2px 0 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .computed-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    overflow: hidden;
+  }
+  .computed-rows > li + li {
+    border-top: 1px solid var(--border);
+  }
+  .computed-row {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) 14px;
+    align-items: start;
+    gap: 8px;
+    width: 100%;
+    min-height: 32px;
+    padding: 7px 8px 7px 9px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+  }
+  .computed-rows.single .computed-row {
+    grid-template-columns: minmax(0, 1fr) 14px;
+  }
+  .computed-row:hover {
+    background: var(--hover);
+  }
+  .computed-row:focus-visible {
+    outline-offset: -2px;
+  }
+  .computed-row-num {
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .computed-row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .computed-row-title {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 17px;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .computed-row-meta {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .computed-row-go {
+    width: 14px;
+    height: 14px;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .computed-row:hover .computed-row-go {
+    color: var(--text-2);
+  }
+  .computed-opens {
+    margin: 0;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
   /* Why the list shows nothing here, and the one thing that changes that. */
-  .computed-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
-  .computed-empty > p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .list-editor-item { border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); overflow: hidden; }
+  .computed-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .computed-empty > p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .list-editor-item {
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    overflow: hidden;
+  }
   /* A menu link shown under the link above it, in that link’s submenu. */
-  .list-editor-item.nested { margin-left: 18px; }
-  .list-editor-under { flex: none; }
+  .list-editor-item.nested {
+    margin-left: 18px;
+  }
+  .list-editor-under {
+    flex: none;
+  }
   /* The row being dragged stays in place, drawn as a slot, until it lands. */
-  .list-editor-item[data-dragging] { border-style: dashed; background: var(--panel-2); }
+  .list-editor-item[data-dragging] {
+    border-style: dashed;
+    background: var(--panel-2);
+  }
   /* Where a dragged row will land: the accent line with its dot, as Layers draws one, in the 4px between rows. */
-  .list-editor-drop { position: absolute; left: -3px; right: 0; height: 8px; margin-top: -3px; pointer-events: none; background: radial-gradient(circle at 4px 4px, var(--accent) 0 3px, transparent 3.5px) no-repeat, linear-gradient(var(--accent), var(--accent)) 6px 3px / calc(100% - 6px) 2px no-repeat; }
-  .list-editor-head { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px 0 8px; }
-  .list-editor-head button.title { flex: 1; min-width: 0; text-align: left; border: 0; background: none; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .list-editor-body { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 9px; border-top: 1px solid var(--border); background: var(--panel-2); }
-  .list-editor :is(.btn, .icon-btn)[aria-disabled='true'] { cursor: not-allowed; }
-  .list-editor-head button.title { display: flex; align-items: center; gap: 6px; align-self: stretch; padding: 0 4px; }
+  .list-editor-drop {
+    position: absolute;
+    left: -3px;
+    right: 0;
+    height: 8px;
+    margin-top: -3px;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 4px 4px, var(--accent) 0 3px, transparent 3.5px) no-repeat,
+      linear-gradient(var(--accent), var(--accent)) 6px 3px / calc(100% - 6px) 2px no-repeat;
+  }
+  .list-editor-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 4px 0 8px;
+  }
+  .list-editor-head button.title {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    border: 0;
+    background: none;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .list-editor-body {
+    padding: 4px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    border-top: 1px solid var(--border);
+    background: var(--panel-2);
+  }
+  .list-editor :is(.btn, .icon-btn)[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+  .list-editor-head button.title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    align-self: stretch;
+    padding: 0 4px;
+  }
   /* Every part of a row sits on its first line, so a title that wraps grows the row downward only. */
-  .list-editor-item > .list-editor-head { align-items: flex-start; padding-left: 3px; }
-  .list-editor-item > .list-editor-head > .icon-btn { margin-top: 4px; }
-  .list-editor-item > .list-editor-head button.title { align-items: flex-start; align-self: auto; margin-block: 3px; padding: 4px 5px; border-radius: var(--r-sm); }
-  .list-editor-item > .list-editor-head button.title:hover { background: var(--hover); }
+  .list-editor-item > .list-editor-head {
+    align-items: flex-start;
+    padding-left: 3px;
+  }
+  .list-editor-item > .list-editor-head > .icon-btn {
+    margin-top: 4px;
+  }
+  .list-editor-item > .list-editor-head button.title {
+    align-items: flex-start;
+    align-self: auto;
+    margin-block: 3px;
+    padding: 4px 5px;
+    border-radius: var(--r-sm);
+  }
+  .list-editor-item > .list-editor-head button.title:hover {
+    background: var(--hover);
+  }
   /* Chevron and thumbnail sit on the title's first line, on whole pixels, however many lines the title takes. */
-  .list-editor-item > .list-editor-head button.title > svg:not(.disclosure-mark) { flex: none; margin-top: 2px; color: var(--text-2); }
+  .list-editor-item > .list-editor-head button.title > svg:not(.disclosure-mark) {
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
   /* The house mark (DisclosureMark) on the title's first line. */
-  .list-editor-item > .list-editor-head button.title > .disclosure-mark { margin-top: 1px; }
-  .list-editor-item > .list-editor-head button.title > .list-editor-thumb { margin-block: -1px; }
-  .list-editor-item > .list-editor-head button.title[aria-expanded='true'] { font-weight: 600; }
-  .list-editor-name { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
-  .list-editor-name.untitled { color: var(--text-3); font-style: italic; }
+  .list-editor-item > .list-editor-head button.title > .disclosure-mark {
+    margin-top: 1px;
+  }
+  .list-editor-item > .list-editor-head button.title > .list-editor-thumb {
+    margin-block: -1px;
+  }
+  .list-editor-item > .list-editor-head button.title[aria-expanded='true'] {
+    font-weight: 600;
+  }
+  .list-editor-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  .list-editor-name.untitled {
+    color: var(--text-3);
+    font-style: italic;
+  }
   /* A row's thumbnail is 32×24 (Inspector.css), so on the title's first line it overhangs that line by 4px each way. */
-  .list-editor-item > .list-editor-head button.title > span.list-editor-thumb { margin-block: -4px; }
+  .list-editor-item > .list-editor-head button.title > span.list-editor-thumb {
+    margin-block: -4px;
+  }
   /* Name first; under it, what a submenu link shows under, a nameless item's opening words, and what is wrong. */
-  .list-editor-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; white-space: normal; }
-  .list-editor-meta { font-size: 12px; font-weight: 400; line-height: 1.35; color: var(--text-3); overflow-wrap: anywhere; }
+  .list-editor-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    white-space: normal;
+  }
+  .list-editor-meta {
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.35;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
   /* A nameless row's opening words are what tell it from others like it: a step louder than the metadata. */
-  .list-editor-excerpt { color: var(--text-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .list-editor-status { font-weight: 400; line-height: 1.35; }
-  .list-editor-status.field-error::before { top: 1px; }
-  .list-editor-status.insp-check { font-size: 12px; }
-  .list-editor-status.insp-check svg { margin-top: 1px; }
+  .list-editor-excerpt {
+    color: var(--text-2);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .list-editor-status {
+    font-weight: 400;
+    line-height: 1.35;
+  }
+  .list-editor-status.field-error::before {
+    top: 1px;
+  }
+  .list-editor-status.insp-check {
+    font-size: 12px;
+  }
+  .list-editor-status.insp-check svg {
+    margin-top: 1px;
+  }
   /* Remove stands apart from the move pair, so a quick second click on a move never lands on it. */
-  .icon-btn.list-editor-remove { margin-left: 4px; }
-  .icon-btn.list-editor-remove:hover:not(:disabled):not([aria-disabled='true']) { background: var(--red-soft); color: var(--red-ink); }
+  .icon-btn.list-editor-remove {
+    margin-left: 4px;
+  }
+  .icon-btn.list-editor-remove:hover:not(:disabled):not([aria-disabled='true']) {
+    background: var(--red-soft);
+    color: var(--red-ink);
+  }
   /* The row's live actions keep the icon button's own --text-2 ink, so an unavailable move (the house's drawn face)
      reads as off beside them rather than as the one marked control in a row of faint ones. */
-  .list-editor-item > .list-editor-head > .icon-btn:not(.list-editor-remove):hover:not(:disabled, [aria-disabled='true']) { color: var(--text); }
-  .list-editor-item > .list-editor-head > .icon-btn.list-editor-remove:hover:not(:disabled, [aria-disabled='true']) { color: var(--red-ink); }
+  .list-editor-item > .list-editor-head > .icon-btn:not(.list-editor-remove):hover:not(:disabled, [aria-disabled='true']) {
+    color: var(--text);
+  }
+  .list-editor-item > .list-editor-head > .icon-btn.list-editor-remove:hover:not(:disabled, [aria-disabled='true']) {
+    color: var(--red-ink);
+  }
   /* A row that can be dragged says so under the pointer; the title still opens it on a click. */
-  .list-editor-head[draggable='true'], .list-editor-head[draggable='true'] > button.title { cursor: grab; }
-  .list-editor[data-drag], .list-editor[data-drag] .list-editor-head > button.title { cursor: grabbing; }
+  .list-editor-head[draggable='true'],
+  .list-editor-head[draggable='true'] > button.title {
+    cursor: grab;
+  }
+  .list-editor[data-drag],
+  .list-editor[data-drag] .list-editor-head > button.title {
+    cursor: grabbing;
+  }
   /* A one-line text that wraps (ScalarEditor, a button's label): a field's height while it fits, growing a line at a
      time when it doesn't, so a heading is read whole. Enter saves it; it never takes a line break. */
   /* A list's name heads a block of rows, as a group's title does, so it takes the title's face; its count stays quiet. */
-  .field[data-list] > .field-label { font-weight: 600; color: var(--text); }
-  .input.input-wrap { display: block; height: auto; min-height: 30px; max-height: none; padding: 5px 9px; font: inherit; line-height: 18px; resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; }
+  .field[data-list] > .field-label {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .input.input-wrap {
+    display: block;
+    height: auto;
+    min-height: 30px;
+    max-height: none;
+    padding: 5px 9px;
+    font: inherit;
+    line-height: 18px;
+    resize: none;
+    overflow: hidden;
+    field-sizing: content;
+    overflow-wrap: anywhere;
+  }
   /* After a field's name when its component requires a value there (RequiredMark): quiet, at the type floor. */
-  .field-required { margin-left: 6px; color: var(--text-3); font-size: 12px; font-weight: 400; }
+  .field-required {
+    margin-left: 6px;
+    color: var(--text-3);
+    font-size: 12px;
+    font-weight: 400;
+  }
 
   /* Focus rings sit inside clipped rows so they are never cut off. */
-  .list-editor-head :focus-visible { outline-offset: -2px; }
+  .list-editor-head :focus-visible {
+    outline-offset: -2px;
+  }
 }

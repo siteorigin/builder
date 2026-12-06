@@ -6,7 +6,28 @@
 import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
 import { canonicalRels, linkTitle } from '@shared/link-rel';
 import { countable, linkCount, withCount, eventText } from '@shared/link-count';
-import { cleanBlocks, endsWithBreak, escapeLineStart, isImageBlock, isListBlock, linkFromTarget, mapRuns, linkTokens, linkToTarget, mergeLists, parseRichText, richTextToMarkdown, sameRichText, spanRuns, targetToMarkdown, type LinkToken, type RichBlock, type RichListType, type RichPages, type RichSpan } from '@shared/richtext';
+import {
+  cleanBlocks,
+  endsWithBreak,
+  escapeLineStart,
+  isImageBlock,
+  isListBlock,
+  linkFromTarget,
+  mapRuns,
+  linkTokens,
+  linkToTarget,
+  mergeLists,
+  parseRichText,
+  richTextToMarkdown,
+  sameRichText,
+  spanRuns,
+  targetToMarkdown,
+  type LinkToken,
+  type RichBlock,
+  type RichListType,
+  type RichPages,
+  type RichSpan
+} from '@shared/richtext';
 import type { RichText } from '@shared/types';
 
 /** One replacement of `text.slice(from, to)` by `insert`, and the selection to show after it. */
@@ -142,7 +163,12 @@ export function listState({ text, start, end, plainAs }: TextAt): ListState {
   const at = lineAt(ls, start);
   const list = listAround(ls, at);
   const i = list.indexOf(at);
-  return { kind: sel.length && kinds.size === 1 ? (sel[0].kind ?? null) : null, item: !!at.kind, up: i > 0, down: i >= 0 && i < list.length - 1 };
+  return {
+    kind: sel.length && kinds.size === 1 ? (sel[0].kind ?? null) : null,
+    item: !!at.kind,
+    up: i > 0,
+    down: i >= 0 && i < list.length - 1
+  };
 }
 
 /**
@@ -412,7 +438,13 @@ export type LinkAt = { kind: 'link'; tokens: LinkToken[]; line: number } | { kin
 export function typedLink(raw: string, pages: RichPages, newTab = false, rel?: readonly string[]): LinkValue | null {
   const text = raw.trim();
   if (!text) return null;
-  const href = /^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(text) ? `mailto:${text}` : /^\+?\(?\d[\d ().-]{5,}$/.test(text) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(text) ? `tel:${text}` : /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(text) ? `https://${text}` : text;
+  const href = /^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(text)
+    ? `mailto:${text}`
+    : /^\+?\(?\d[\d ().-]{5,}$/.test(text) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(text)
+      ? `tel:${text}`
+      : /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(text)
+        ? `https://${text}`
+        : text;
   return linkFromTarget(href, pages, newTab, rel);
 }
 
@@ -428,7 +460,13 @@ export function linkAt({ text, start, end, plainAs }: TextAt, pages: RichPages):
     const marks = (t: LinkToken) => l.text.slice(t.labelStart, t.labelEnd).replace(/\\./g, '').replace(/[^*]/g, '');
     // Names compared as they are kept: one spaced differently is the same name.
     const counted = (t: LinkToken) => (t.count ? `count=${eventText(t.count.event)}` : '');
-    const same = (a: LinkToken, b: LinkToken, gap: string) => a.target === b.target && a.newTab === b.newTab && a.rel.join() === b.rel.join() && counted(a) === counted(b) && !gap.trim() && marks(a) !== marks(b);
+    const same = (a: LinkToken, b: LinkToken, gap: string) =>
+      a.target === b.target &&
+      a.newTab === b.newTab &&
+      a.rel.join() === b.rel.join() &&
+      counted(a) === counted(b) &&
+      !gap.trim() &&
+      marks(a) !== marks(b);
     let a = i;
     let b = i;
     while (a > 0 && same(tokens[a - 1], tokens[a], l.text.slice(tokens[a - 1].end, tokens[a].start))) a--;
@@ -466,24 +504,47 @@ function lineEdit(l: Line, from: number, to: number, insert: string, pages: Rich
  * counted (null: they are not): without it, a link that is re-pointed keeps its own; either way only a link that can
  * be counted (shared/link-count.ts) is. A string says why it can't be done.
  */
-export function setLink(at: TextAt, pages: RichPages, link: LinkValue, rel?: readonly LinkRel[], newTab?: boolean, count?: LinkCount | null): TextEdit | string {
+export function setLink(
+  at: TextAt,
+  pages: RichPages,
+  link: LinkValue,
+  rel?: readonly LinkRel[],
+  newTab?: boolean,
+  count?: LinkCount | null
+): TextEdit | string {
   const found = linkAt(at, pages);
   if (!found) return 'Select the words to link first.';
   const target = targetToMarkdown(linkToTarget(link, pages));
   const options = (own: boolean, ownRel: LinkRel[], ownCount?: LinkCount) =>
-    linkTitle(newTab ?? own, link.type !== 'url' ? [] : rel ? canonicalRels(rel) : ownRel, countable(link.type) ? linkCount(withCount(link, count === undefined ? ownCount : (count ?? undefined))) : undefined);
+    linkTitle(
+      newTab ?? own,
+      link.type !== 'url' ? [] : rel ? canonicalRels(rel) : ownRel,
+      countable(link.type) ? linkCount(withCount(link, count === undefined ? ownCount : (count ?? undefined))) : undefined
+    );
   const ls = lines(at.text, at.plainAs);
   if (found.kind === 'link') {
     const l = ls[found.line];
     const run = found.tokens;
-    const insert = run.map((t, k) => `${k ? l.text.slice(run[k - 1].end, t.start) : ''}${l.text.slice(t.start, t.labelEnd)}](${target}${options(t.newTab, t.rel, t.count)})`).join('');
-    return lineEdit(l, run[0].start, run[run.length - 1].end, insert, pages, at.plainAs) ?? 'That link can’t be changed here. Edit its text instead.';
+    const insert = run
+      .map(
+        (t, k) =>
+          `${k ? l.text.slice(run[k - 1].end, t.start) : ''}${l.text.slice(t.start, t.labelEnd)}](${target}${options(t.newTab, t.rel, t.count)})`
+      )
+      .join('');
+    return (
+      lineEdit(l, run[0].start, run[run.length - 1].end, insert, pages, at.plainAs) ??
+      'That link can’t be changed here. Edit its text instead.'
+    );
   }
   const l = lineAt(ls, found.from);
   const insert = `[${at.text.slice(found.from, found.to)}](${target}${options(false, [])})`;
   const edit = lineEdit(l, found.from - l.from, found.to - l.from, insert, pages, at.plainAs);
   // The words must be linked and read the same: a selection that cuts through bold or italic would not.
-  const linked = edit && linkTokens(applyTextEdit(l.text, { ...edit, from: edit.from - l.from, to: edit.to - l.from }), (t, n, r) => linkFromTarget(t, pages, n, r)).some((t) => t.start === found.from - l.from && t.end === found.from - l.from + insert.length);
+  const linked =
+    edit &&
+    linkTokens(applyTextEdit(l.text, { ...edit, from: edit.from - l.from, to: edit.to - l.from }), (t, n, r) =>
+      linkFromTarget(t, pages, n, r)
+    ).some((t) => t.start === found.from - l.from && t.end === found.from - l.from + insert.length);
   return edit && linked ? edit : 'Select words inside one line, without cutting through bold or italic.';
 }
 
@@ -545,11 +606,13 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   const region = text.slice(base, Math.max(...touched.map((l) => l.to)));
   // Each line as the parser reads it, a line that goes on after a break included, with its breaks as written or read.
   const logical = lines(region, plainAs).flatMap((l) => [l.text, l.text.replace(/\\\n/g, '\n')]);
-  if (/[\uE000\uE001]/.test(region) || logical.some((line) => linkTokens(line, ANY_LINK).length !== linkTokens(line, resolve).length)) return null;
+  if (/[\uE000\uE001]/.test(region) || logical.some((line) => linkTokens(line, ANY_LINK).length !== linkTokens(line, resolve).length))
+    return null;
   const start = Math.min(at.start, at.end) - base;
   const end = Math.max(at.start, at.end) - base;
   const read = (t: string) => mergeLists(parseRichText(t, { markdown: true, link: resolve, plainAs }));
-  const withoutMark = (blocks: RichText) => mergeLists(cleanBlocks(blocks.map((bl) => mapRuns(bl, (r) => r.map((sp) => ({ ...sp, text: sp.text.replace(PASTE_AT, '') }))))));
+  const withoutMark = (blocks: RichText) =>
+    mergeLists(cleanBlocks(blocks.map((bl) => mapRuns(bl, (r) => r.map((sp) => ({ ...sp, text: sp.text.replace(PASTE_AT, '') }))))));
   // A selection that starts or ends inside a link (other than among its words) would take part of it: the browser's.
   for (const l of lines(region, plainAs))
     for (const t of linkTokens(l.text, resolve)) {
@@ -569,16 +632,24 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   // And, unless it fills an empty line or item, the text reads as it did with the mark at either end of the selection
   // (so neither end is in a marker), and as it would with the selection simply deleted.
   const caretAt = Math.min(at.start, at.end);
-  const emptyLine = start === end && caretAt >= first.from + first.marker.length && !text.slice(first.from + first.marker.length, first.to).trim();
+  const emptyLine =
+    start === end && caretAt >= first.from + first.marker.length && !text.slice(first.from + first.marker.length, first.to).trim();
   const original = read(region);
   // At a line's start or end nothing is cut; within a line, the mark must read as words where it is.
   const edges = lines(region, plainAs).flatMap((l) => [l.from, l.to]);
-  const holds = (x: number) => edges.includes(x) || sameRichText(withoutMark(read(region.slice(0, x) + PASTE_AT + region.slice(x))), original);
-  if (!emptyLine && (!holds(start) || !holds(end) || !sameRichText(withoutMark(marked), read(region.slice(0, start) + region.slice(end))))) return null;
+  const holds = (x: number) =>
+    edges.includes(x) || sameRichText(withoutMark(read(region.slice(0, x) + PASTE_AT + region.slice(x))), original);
+  if (!emptyLine && (!holds(start) || !holds(end) || !sameRichText(withoutMark(marked), read(region.slice(0, start) + region.slice(end)))))
+    return null;
   // Nor in a marker, nor just before the marker of a line whose words would then join the line the selection starts in.
   const inMarker = (l: Line, x: number) => x > l.from && x < l.from + l.marker.length;
   const caretEnd = Math.max(at.start, at.end);
-  if (inMarker(first, caretAt) || inMarker(last, caretEnd) || (last !== first && last.marker && caretEnd === last.from && text.slice(caretEnd + last.marker.length, last.to).trim())) return null;
+  if (
+    inMarker(first, caretAt) ||
+    inMarker(last, caretEnd) ||
+    (last !== first && last.marker && caretEnd === last.from && text.slice(caretEnd + last.marker.length, last.to).trim())
+  )
+    return null;
   const si = run.findIndex((sp) => sp.text.includes(PASTE_AT));
   const into = run[si];
   const cut = into.text.indexOf(PASTE_AT);
@@ -587,7 +658,12 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   /** The block with its run `ri` (a list's item, or a text block's words) replaced by `next`, null for none left. */
   const withRun = (next: RichSpan[], keep: 'before' | 'after' | 'all'): RichBlock | null => {
     if (isListBlock(block)) {
-      const items = keep === 'before' ? [...block.items.slice(0, ri), ...(hasWords(next) ? [next] : [])] : keep === 'after' ? [...(hasWords(next) ? [next] : []), ...block.items.slice(ri + 1)] : block.items.map((it, k) => (k === ri ? next : it));
+      const items =
+        keep === 'before'
+          ? [...block.items.slice(0, ri), ...(hasWords(next) ? [next] : [])]
+          : keep === 'after'
+            ? [...(hasWords(next) ? [next] : []), ...block.items.slice(ri + 1)]
+            : block.items.map((it, k) => (k === ri ? next : it));
       return items.length ? { ...block, items } : null;
     }
     return hasWords(next) ? ({ ...block, spans: next } as RichBlock) : null;
@@ -620,7 +696,9 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
     tail.push({ text: PASTE_END });
     pieces = [withRun(left, 'before'), ...own, withRun(right, 'after')];
   }
-  const blocks = mergeLists(cleanBlocks([...marked.slice(0, bi), ...pieces.filter((bl): bl is RichBlock => !!bl), ...marked.slice(bi + 1)]));
+  const blocks = mergeLists(
+    cleanBlocks([...marked.slice(0, bi), ...pieces.filter((bl): bl is RichBlock => !!bl), ...marked.slice(bi + 1)])
+  );
   const written = richTextToMarkdown(blocks, pages, plainAs);
   const next = richTextToMarkdown(mergeLists(cleanBlocks(blocks.map(words))), pages, plainAs);
   const ended = written.indexOf(PASTE_END);
@@ -640,8 +718,18 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   let from = 0;
   while (from < caret && from < region.length && region[from] === next[from]) from++;
   let same = 0;
-  while (same < region.length - from && same < next.length - caret && region[region.length - 1 - same] === next[next.length - 1 - same]) same++;
-  return { edit: { from: base + from, to: base + region.length - same, insert: next.slice(from, next.length - same), start: base + caret, end: base + caret }, droppedLinks };
+  while (same < region.length - from && same < next.length - caret && region[region.length - 1 - same] === next[next.length - 1 - same])
+    same++;
+  return {
+    edit: {
+      from: base + from,
+      to: base + region.length - same,
+      insert: next.slice(from, next.length - same),
+      start: base + caret,
+      end: base + caret
+    },
+    droppedLinks
+  };
 }
 
 /** The text with an edit applied. */

@@ -109,7 +109,8 @@ export class PostDraft {
     // A command that corrects refused text (a picture removed) replaces the refused steps, as typing does.
     if (changed && this.problemNow?.kind === 'failed') this.dropQueued();
     if (changed) this.gen++;
-    if (this.gen !== this.saved && !this.queued.some((q) => q.gen === this.gen)) this.queued.push({ body: this.deps.read(), step: this.stepNow, gen: this.gen });
+    if (this.gen !== this.saved && !this.queued.some((q) => q.gen === this.gen))
+      this.queued.push({ body: this.deps.read(), step: this.stepNow, gen: this.gen });
     this.stepNow++;
     if (this.problemNow?.kind === 'failed') this.problemNow = null;
     this.emit();
@@ -262,7 +263,11 @@ export class PostDraft {
         this.queued.shift();
         continue;
       }
-      this.problemNow = this.absent ? { kind: 'gone' } : outcome.kind === 'failed' ? { kind: 'failed', message: outcome.message } : (outcome as DraftProblem);
+      this.problemNow = this.absent
+        ? { kind: 'gone' }
+        : outcome.kind === 'failed'
+          ? { kind: 'failed', message: outcome.message }
+          : (outcome as DraftProblem);
       this.emit();
       return false;
     }
@@ -311,13 +316,25 @@ export class PostDraft {
  * post is open in it. `follow` takes a change to that post's fields made somewhere else (the SEO view), for the writer to
  * follow as one of its own. `start` takes the author into the post just made, with what they typed while it was (#1394).
  */
-let openWriter: { flush: () => Promise<boolean>; all?: () => Promise<boolean>; post?: PostRef; follow?: (change: Promise<unknown>) => void; start?: (typed: string) => boolean } | null = null;
+let openWriter: {
+  flush: () => Promise<boolean>;
+  all?: () => Promise<boolean>;
+  post?: PostRef;
+  follow?: (change: Promise<unknown>) => void;
+  start?: (typed: string) => boolean;
+} | null = null;
 
 /**
  * The writer registers how its open post is saved, which post it holds, how it follows a change to that post's fields
  * made elsewhere, and how it is started on once made; returns the unregister.
  */
-export function setOpenWriter(flush: () => Promise<boolean>, all?: () => Promise<boolean>, post?: PostRef, follow?: (change: Promise<unknown>) => void, start?: (typed: string) => boolean): () => void {
+export function setOpenWriter(
+  flush: () => Promise<boolean>,
+  all?: () => Promise<boolean>,
+  post?: PostRef,
+  follow?: (change: Promise<unknown>) => void,
+  start?: (typed: string) => boolean
+): () => void {
   const mine = { flush, all, post, follow, start };
   openWriter = mine;
   return () => {
@@ -326,7 +343,8 @@ export function setOpenWriter(flush: () => Promise<boolean>, all?: () => Promise
 }
 
 /** Whether the writer holds `post` now, and said so. */
-const holds = (w: typeof openWriter, post: PostRef): w is NonNullable<typeof openWriter> & { post: PostRef } => !!w?.post && w.post.collectionId === post.collectionId && w.post.entryId === post.entryId;
+const holds = (w: typeof openWriter, post: PostRef): w is NonNullable<typeof openWriter> & { post: PostRef } =>
+  !!w?.post && w.post.collectionId === post.collectionId && w.post.entryId === post.entryId;
 
 /**
  * A change to `post`'s fields made outside the writer (the SEO view), on its way: when the writer holds that same post,

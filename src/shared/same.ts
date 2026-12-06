@@ -35,7 +35,14 @@ function sameOwn(a: object, b: object): boolean {
     if (ka[i] !== kb[i]) return false;
     const da = Reflect.getOwnPropertyDescriptor(a, ka[i])!;
     const db = Reflect.getOwnPropertyDescriptor(b, kb[i])!;
-    if (da.enumerable !== db.enumerable || da.writable !== db.writable || da.configurable !== db.configurable || da.get !== db.get || da.set !== db.set) return false;
+    if (
+      da.enumerable !== db.enumerable ||
+      da.writable !== db.writable ||
+      da.configurable !== db.configurable ||
+      da.get !== db.get ||
+      da.set !== db.set
+    )
+      return false;
     if ('value' in da && !sameValue(da.value, db.value)) return false;
   }
   return true;

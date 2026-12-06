@@ -73,7 +73,12 @@ export function saveStatusAnnouncement(prev: SaveStatus, next: SaveStatus, endin
   const fromAi = prev === 'working' || prev === 'asking' || prev === 'checking' || prev === 'stopping';
   const ran = !fromAi ? undefined : ending === undefined ? 'AI changes saved' : ending?.run ? RUN_ENDED[ending.run] : undefined;
   if (next === 'held') {
-    const edit = ending?.edit === 'held' ? 'Your edit was not applied. Review it below' : ending?.edit === 'saved' ? 'Your edit was saved. Another edit is not saved yet' : 'Your edit is not saved yet';
+    const edit =
+      ending?.edit === 'held'
+        ? 'Your edit was not applied. Review it below'
+        : ending?.edit === 'saved'
+          ? 'Your edit was saved. Another edit is not saved yet'
+          : 'Your edit is not saved yet';
     return [ran, edit].filter(Boolean).join('. ');
   }
   if (prev === 'conflict') return 'File conflict resolved. All changes saved';
@@ -102,7 +107,13 @@ const aiPhase = (s: SaveStatus) => s === 'working' || s === 'asking' || s === 'c
  * started) is announced on its own, unless the toolbar still shows the AI (a held edit stopping it), which says it
  * once it settles.
  */
-export function toolbarAnnouncement(prev: SaveStatus, next: SaveStatus, before: SaveStatus, runEnded: boolean, ending: AiEnding | null | undefined): { say: string | null; before: SaveStatus } {
+export function toolbarAnnouncement(
+  prev: SaveStatus,
+  next: SaveStatus,
+  before: SaveStatus,
+  runEnded: boolean,
+  ending: AiEnding | null | undefined
+): { say: string | null; before: SaveStatus } {
   const unseen = (from: SaveStatus) => (runEnded && !aiPhase(from) && !aiPhase(next) ? unseenRunAnnouncement(ending) : null);
   if (prev === next) return { say: unseen(next), before };
   const from = prev === 'busy' ? before : prev;

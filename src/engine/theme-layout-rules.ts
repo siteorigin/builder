@@ -9,7 +9,8 @@ import { ELEMENT_TAGS, TEXT_TAGS } from '@shared/types';
  */
 
 /** Properties a theme rule can set that decide what the guardrails read. */
-const DECIDING = /^(position|inset|top|bottom|overflow(-x|-y|-block|-inline)?|display|grid(-[a-z-]+)?|transform|translate|rotate|scale|filter|backdrop-filter|-webkit-backdrop-filter|perspective|contain|container(-type)?|will-change|content-visibility)$/;
+const DECIDING =
+  /^(position|inset|top|bottom|overflow(-x|-y|-block|-inline)?|display|grid(-[a-z-]+)?|transform|translate|rotate|scale|filter|backdrop-filter|-webkit-backdrop-filter|perspective|contain|container(-type)?|will-change|content-visibility)$/;
 
 /**
  * Properties that can make a box what an absolutely positioned element inside it is placed in, each with the values
@@ -150,7 +151,9 @@ interface Token {
 }
 const TOKEN = /\[\s*class\s*([$*^~]?)=\s*(?:'([^']*)'|"([^"]*)"|([\w-]+))(?:\s+[is])?\s*\]|\.(-?[_a-zA-Z][\w-]*)/g;
 const tokensOf = (selector: string): Token[] =>
-  [...selector.matchAll(TOKEN)].map((t) => (t[5] !== undefined ? { op: '.', value: t[5] } : { op: t[1] === '~' ? '=' : t[1] || '=', value: (t[2] ?? t[3] ?? t[4]).trim() }));
+  [...selector.matchAll(TOKEN)].map((t) =>
+    t[5] !== undefined ? { op: '.', value: t[5] } : { op: t[1] === '~' ? '=' : t[1] || '=', value: (t[2] ?? t[3] ?? t[4]).trim() }
+  );
 
 /** The tags a container or text can render as, for one whose tag a property chooses. */
 const ANY_ELEMENT = new Set([...ELEMENT_TAGS, ...TEXT_TAGS, 'a']);
@@ -177,7 +180,11 @@ function subjectTag(selector: string): string | null {
     }
   });
   parts.push(selector.slice(start));
-  const last = parts.map((p) => p.trim()).filter(Boolean).pop() ?? '';
+  const last =
+    parts
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .pop() ?? '';
   if (PSEUDO_ELEMENT.test(last)) return null;
   const tag = /^[a-zA-Z][\w-]*/.exec(last)?.[0];
   return tag ? tag.toLowerCase() : '*';
@@ -248,8 +255,10 @@ const paintCache = new Map<string, ThemeLayoutRules>();
  * behind it, and anything that fades or blends either. `color: inherit` (or `currentcolor`, `unset`) only keeps the
  * colour the text already has, so it decides nothing, unless it is important and so beats the element's own colour.
  */
-const PAINTING = /^(color|-webkit-text-fill-color|background(-color|-image|-clip|-blend-mode)?|opacity|filter|backdrop-filter|-webkit-backdrop-filter|mix-blend-mode)$/;
-const paints = (d: { prop: string; value: string }) => PAINTING.test(d.prop) && !(d.prop === 'color' && /^(inherit|currentcolor|unset)$/.test(d.value));
+const PAINTING =
+  /^(color|-webkit-text-fill-color|background(-color|-image|-clip|-blend-mode)?|opacity|filter|backdrop-filter|-webkit-backdrop-filter|mix-blend-mode)$/;
+const paints = (d: { prop: string; value: string }) =>
+  PAINTING.test(d.prop) && !(d.prop === 'color' && /^(inherit|currentcolor|unset)$/.test(d.value));
 
 /**
  * Which boxes a theme's rules may paint (see `themeLayoutRules`, read the same way): rules that set a box's text colour
@@ -309,7 +318,11 @@ export function themeLayoutRules(css: string): ThemeLayoutRules {
  * The rules of a stylesheet whose declarations `decides` picks out, as `ThemeLayoutRules` reads them; a rule naming no
  * class counts only when `byTag` picks one of its declarations out too.
  */
-function readRules(css: string, decides: (d: { prop: string; value: string }) => boolean, byTag: (d: { prop: string; value: string }) => boolean = decides): ThemeLayoutRules {
+function readRules(
+  css: string,
+  decides: (d: { prop: string; value: string }) => boolean,
+  byTag: (d: { prop: string; value: string }) => boolean = decides
+): ThemeLayoutRules {
   let page = false;
   /** Tags a rule naming no class may lay out ('*' for any element). */
   const tags = new Set<string>();
@@ -319,7 +332,17 @@ function readRules(css: string, decides: (d: { prop: string; value: string }) =>
     if (!selector || selector.startsWith('@') || splitTop(selector, ',').every((s) => /^(from|to|[\d.]+%)$/.test(s.trim()))) continue;
     const decls = splitTop(body, ';').flatMap((d) => {
       const colon = d.indexOf(':');
-      return colon > 0 ? [{ prop: d.slice(0, colon).trim().toLowerCase(), value: d.slice(colon + 1).trim().toLowerCase() }] : [];
+      return colon > 0
+        ? [
+            {
+              prop: d.slice(0, colon).trim().toLowerCase(),
+              value: d
+                .slice(colon + 1)
+                .trim()
+                .toLowerCase()
+            }
+          ]
+        : [];
     });
     if (!decls.some(decides)) continue;
     const containing = decls.some((d) => containingDecl(d.prop, d.value));
@@ -343,7 +366,8 @@ function readRules(css: string, decides: (d: { prop: string; value: string }) =>
         const tag = subjectTag(branch);
         if (tag === null || !decls.some(byTag)) continue;
         // The site's own wrappers are these (its app root is a div): positioning one may position the page.
-        if (tag === 'html' || tag === 'body' || tag === 'main' || tag === 'div' || tag === '*' || /#main\b/.test(branch)) page ||= containing;
+        if (tag === 'html' || tag === 'body' || tag === 'main' || tag === 'div' || tag === '*' || /#main\b/.test(branch))
+          page ||= containing;
         if (tag !== 'html' && tag !== 'body') tags.add(tag);
       }
     }
@@ -352,13 +376,16 @@ function readRules(css: string, decides: (d: { prop: string; value: string }) =>
   if (hooks.length > MAX_HOOKS) tags.add('*');
   const anyElement = [...tags].some((t) => ANY_ELEMENT.has(t));
   const matches = (classes: string[], t: Token) =>
-    t.op === '^' ? classes.join(' ').startsWith(t.value) : classes.some((c) => (t.op === '.' || t.op === '=' ? c === t.value : t.op === '*' ? c.includes(t.value) : c.endsWith(t.value)));
+    t.op === '^'
+      ? classes.join(' ').startsWith(t.value)
+      : classes.some((c) => (t.op === '.' || t.op === '=' ? c === t.value : t.op === '*' ? c.includes(t.value) : c.endsWith(t.value)));
   const rules: ThemeLayoutRules = {
     page,
     reaches: (classes, as) =>
       tags.has('*') ||
       (as === undefined ? anyElement : as.some((t) => tags.has(t.toLowerCase()))) ||
-      (classes.length > 0 && hooks.some((r) => (r.any.length === 0 || r.any.some((t) => matches(classes, t))) && r.all.every((t) => matches(classes, t))))
+      (classes.length > 0 &&
+        hooks.some((r) => (r.any.length === 0 || r.any.some((t) => matches(classes, t))) && r.all.every((t) => matches(classes, t))))
   };
   return rules;
 }

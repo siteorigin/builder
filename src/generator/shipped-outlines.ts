@@ -94,14 +94,18 @@ const designById = (id: string, which: Which) => (s: ProjectState) => {
 };
 
 /** Each definition's design worked out outside a cached run, under the packs it was worked out from. */
-const made: Record<Which, WeakMap<ComponentDefinition, { packs: number; design: ComponentDefinition | null }>> = { outline: new WeakMap(), buttons: new WeakMap() };
+const made: Record<Which, WeakMap<ComponentDefinition, { packs: number; design: ComponentDefinition | null }>> = {
+  outline: new WeakMap(),
+  buttons: new WeakMap()
+};
 
 /** The design `def` is read as, cached as bundledOutline says. */
 function cachedDesign(state: ProjectState, def: ComponentDefinition, which: Which): ComponentDefinition | undefined {
   // Only a bundled theme's code that declares one could have one, whatever else it is.
   const claimed = bundledCode(def);
   if (!claimed?.outline || (which === 'buttons') !== !!claimed.outline.buttonsOnly) return undefined;
-  if (isTracked(state)) return derived(state, `${which === 'outline' ? 'bundledOutline' : 'bundledButtons'}:${def.id}`, designById(def.id, which)) ?? undefined;
+  if (isTracked(state))
+    return derived(state, `${which === 'outline' ? 'bundledOutline' : 'bundledButtons'}:${def.id}`, designById(def.id, which)) ?? undefined;
   const packs = packsGeneration();
   let hit = made[which].get(def);
   if (hit?.packs !== packs) made[which].set(def, (hit = { packs, design: designFor(def, which) }));
@@ -115,10 +119,12 @@ function cachedDesign(state: ProjectState, def: ComponentDefinition, which: Whic
  * that reads it depends on what went into it; otherwise it is kept for each definition object, which a change
  * replaces, until the packs are replaced.
  */
-export const bundledOutline = (state: ProjectState, def: ComponentDefinition): ComponentDefinition | undefined => cachedDesign(state, def, 'outline');
+export const bundledOutline = (state: ProjectState, def: ComponentDefinition): ComponentDefinition | undefined =>
+  cachedDesign(state, def, 'outline');
 
 /** bundledOutline, for one of Foundation's sections only: what search and the checks read, as they know its other features. */
-export const shippedOutline = (state: ProjectState, def: ComponentDefinition): ComponentDefinition | undefined => (fromFoundation(def) ? bundledOutline(state, def) : undefined);
+export const shippedOutline = (state: ProjectState, def: ComponentDefinition): ComponentDefinition | undefined =>
+  fromFoundation(def) ? bundledOutline(state, def) : undefined;
 
 /**
  * The design a shipped Foundation section's buttons are read through: its outline, or for a section the Markdown

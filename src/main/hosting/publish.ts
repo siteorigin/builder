@@ -15,7 +15,14 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { decodeEntities } from '@shared/html-entities';
 import { holdsSecretValue, MIN_SECRET_LENGTH } from '@shared/sources';
-import { HOSTING_OUTCOME_UNKNOWN, HOSTING_CANCELLED, hostingKindTakes, type HostingFailure, type HostingStage, type HostingTargetKind } from '@shared/hosting';
+import {
+  HOSTING_OUTCOME_UNKNOWN,
+  HOSTING_CANCELLED,
+  hostingKindTakes,
+  type HostingFailure,
+  type HostingStage,
+  type HostingTargetKind
+} from '@shared/hosting';
 import type { ExportStage } from '@shared/api';
 import { holdsSecret } from '../sources/sync';
 import { perf } from '../perf';
@@ -23,7 +30,15 @@ import { redactSecrets } from '../sources/redact';
 import { opaqueOk } from '../remote/binding';
 import { publicHttpsUrl } from './binding';
 import { nodeServerLayoutProblem } from './node-server-layout';
-import { HostingError, HostingPermissionRequired, type DeployFile, type DeployOutcome, type HostingProviderAdapter, type ServerBuildArtifact, type StagedServerBuild } from './provider';
+import {
+  HostingError,
+  HostingPermissionRequired,
+  type DeployFile,
+  type DeployOutcome,
+  type HostingProviderAdapter,
+  type ServerBuildArtifact,
+  type StagedServerBuild
+} from './provider';
 
 /** The most files a website handed to a provider may have: more than any brochure or blog site builds. */
 export const MAX_DEPLOY_FILES = 20_000;
@@ -90,7 +105,9 @@ export class DeployMemo {
     // The set, whatever its order or repeats: secretInFile asks whether the file holds any of them. Taken now, so a set
     // the caller adds to later is never searched under this one's name.
     const set = [...new Set(values)];
-    const secrets = createHash('sha256').update(JSON.stringify([...set].sort())).digest('hex');
+    const secrets = createHash('sha256')
+      .update(JSON.stringify([...set].sort()))
+      .digest('hex');
     return (path, bytes, sha256) => {
       if (this.secrets !== secrets) {
         this.secrets = secrets;
@@ -125,7 +142,8 @@ export async function deployManifest(root: string, opts: ListOptions = {}): Prom
       if (e.isDirectory()) await walk(r);
       else if (e.isFile()) paths.push(r);
       else throw new DeployListError(`The built website has ${r}, which is not a plain file, so it was not published.`);
-      if (paths.length > MAX_DEPLOY_FILES) throw new DeployListError(`The built website has more than ${MAX_DEPLOY_FILES} files, more than can be published directly.`);
+      if (paths.length > MAX_DEPLOY_FILES)
+        throw new DeployListError(`The built website has more than ${MAX_DEPLOY_FILES} files, more than can be published directly.`);
     }
   };
   await walk('');
@@ -190,7 +208,8 @@ export function deployDigest(build: { files: readonly DeployFile[] } | { artifac
   const line = (...parts: unknown[]) => h.update(`${JSON.stringify(parts)}\n`);
   const list = (part: string, dir: string, files: readonly DeployFile[]) => {
     line(part, dir, files.length);
-    for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) line(f.path, f.sha256, !!f.link, !!f.executable);
+    for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)))
+      line(f.path, f.sha256, !!f.link, !!f.executable);
   };
   line('packaging', packaging);
   if ('artifact' in build) {
@@ -205,14 +224,17 @@ export function deployDigest(build: { files: readonly DeployFile[] } | { artifac
 }
 
 /** What publishing a preview live says when the project no longer builds the website that was previewed (#3882). */
-export const PREVIEW_CHANGED = 'The website builds differently from the preview now, so the preview wasn’t published live and the live site is unchanged. Publish a new preview to check the changes, or publish to the live site.';
+export const PREVIEW_CHANGED =
+  'The website builds differently from the preview now, so the preview wasn’t published live and the live site is unchanged. Publish a new preview to check the changes, or publish to the live site.';
 
 /** The longest a host is asked which deployment it serves before a publish sends the website rather than wait (#2651). */
 export const LIVE_LOOKUP_MS = 15_000;
 
 /** A path below a folder as a build names it: forward slashes, no empty, `.` or `..` part, nothing absolute. */
 const relOk = (v: unknown, allowEmpty = false): v is string =>
-  typeof v === 'string' && v.length <= 1024 && (v === '' ? allowEmpty : !v.includes('\\') && !v.includes('\0') && v.split('/').every((p) => p !== '' && p !== '.' && p !== '..'));
+  typeof v === 'string' &&
+  v.length <= 1024 &&
+  (v === '' ? allowEmpty : !v.includes('\\') && !v.includes('\0') && v.split('/').every((p) => p !== '' && p !== '.' && p !== '..'));
 
 /**
  * A full site's build (#2522) as it is handed to a provider: every file of its three parts, each read once to be
@@ -232,11 +254,17 @@ export async function serverArtifact(build: StagedServerBuild, opts: ListOptions
   if (!Array.isArray(links)) throw unreadable();
   // The server's links are named alongside its files: every name once, in the same count.
   const lists = [build.assets.files, build.server.files, links, build.config.files];
-  if (lists.reduce((n, l) => n + l.length, 0) > MAX_DEPLOY_FILES) throw new DeployListError(`The built website has more than ${MAX_DEPLOY_FILES} files, more than can be published directly.`);
+  if (lists.reduce((n, l) => n + l.length, 0) > MAX_DEPLOY_FILES)
+    throw new DeployListError(`The built website has more than ${MAX_DEPLOY_FILES} files, more than can be published directly.`);
   // Spread first, so a list with holes is read as the undefined it holds there, never skipped.
   if (lists.some((l) => ![...l].every((f) => relOk(f)) || new Set(l).size !== l.length)) throw unreadable();
   const serverFiles = new Set(build.server.files);
-  if (!Array.isArray(build.server.entries) || !build.server.entries.length || ![...build.server.entries].every((e) => typeof e === 'string' && serverFiles.has(e))) throw unreadable();
+  if (
+    !Array.isArray(build.server.entries) ||
+    !build.server.entries.length ||
+    ![...build.server.entries].every((e) => typeof e === 'string' && serverFiles.has(e))
+  )
+    throw unreadable();
   const layout = build.provider === 'web-server' ? nodeServerLayoutProblem(build) : null;
   if (layout) throw new DeployListError(`The website’s server build can’t run on a web server, so it was not published: ${layout}.`);
   // Each file is one part's alone, as the staged project names it: never server code listed as an asset too, which
@@ -251,9 +279,11 @@ export async function serverArtifact(build: StagedServerBuild, opts: ListOptions
       // folded up and down too, so letters with two lower-case forms (σ and ς) meet, and ß still meets ẞ.
       const n = rel.normalize('NFC');
       const keys = [n.toLowerCase(), n.toUpperCase().toLowerCase()];
-      if (keys.some((k) => listed.has(k))) throw new DeployListError(`The website’s server build lists ${rel} twice, so it was not published.`);
+      if (keys.some((k) => listed.has(k)))
+        throw new DeployListError(`The website’s server build lists ${rel} twice, so it was not published.`);
       for (const k of keys) listed.add(k);
-      if ([atRoot, rel].filter(Boolean).join('/').split('/')[0].normalize('NFC').toUpperCase().toLowerCase() === 'node_modules') throw unreadable();
+      if ([atRoot, rel].filter(Boolean).join('/').split('/')[0].normalize('NFC').toUpperCase().toLowerCase() === 'node_modules')
+        throw unreadable();
     }
   const stopped = () => {
     if (opts.signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
@@ -271,7 +301,10 @@ export async function serverArtifact(build: StagedServerBuild, opts: ListOptions
       const file = last && lastIsFile;
       if (!file && seen.has(abs)) continue;
       const st = await fs.lstat(abs).catch(() => null);
-      if (!st || (file ? !st.isFile() : !st.isDirectory())) throw new DeployListError(`The website’s server build has ${shown(at.slice(0, i).join('/'))}, which is not a plain ${file ? 'file' : 'folder'}, so it was not published.`);
+      if (!st || (file ? !st.isFile() : !st.isDirectory()))
+        throw new DeployListError(
+          `The website’s server build has ${shown(at.slice(0, i).join('/'))}, which is not a plain ${file ? 'file' : 'folder'}, so it was not published.`
+        );
       if (!file) seen.add(abs);
     }
   };
@@ -324,16 +357,29 @@ async function linkedFolders(
   for (const path of links) {
     if (opts.signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
     const shown = `${prefix}${path}`;
-    const refused = () => new DeployListError(`The website’s server build has ${shown}, a link that does not lead to a folder of its own server code, so it was not published.`);
+    const refused = () =>
+      new DeployListError(
+        `The website’s server build has ${shown}, a link that does not lead to a folder of its own server code, so it was not published.`
+      );
     const parent = path.split('/').slice(0, -1).join('/');
     if (prefix || parent) await opts.plainFolders([dir, parent].filter(Boolean).join('/'));
     const abs = join(root, ...shown.split('/'));
     const st = await fs.lstat(abs).catch(() => null);
-    if (!st?.isSymbolicLink()) throw new DeployListError(`The website’s server build has ${shown}, which is not a link, so it was not published.`);
+    if (!st?.isSymbolicLink())
+      throw new DeployListError(`The website’s server build has ${shown}, which is not a link, so it was not published.`);
     const raw = await fs.readlink(abs).catch(() => null);
     // Windows writes a relative link with its own separator; the host reads one with forward slashes.
     const target = typeof raw === 'string' && sep === '\\' ? raw.replace(/\\/g, '/') : raw;
-    if (typeof target !== 'string' || !target || target.length > 1024 || isAbsolute(target) || /^[a-z]:/i.test(target) || target.includes('\\') || target.includes('\0')) throw refused();
+    if (
+      typeof target !== 'string' ||
+      !target ||
+      target.length > 1024 ||
+      isAbsolute(target) ||
+      /^[a-z]:/i.test(target) ||
+      target.includes('\\') ||
+      target.includes('\0')
+    )
+      throw refused();
     const bytes = Buffer.from(target, 'utf8');
     const sha256 = sha256Of(bytes);
     const why = opts.inspect?.(shown, bytes, sha256);
@@ -353,7 +399,14 @@ async function linkedFolders(
       }
     }
     const to = at.join('/');
-    if (!to || to === path || path.startsWith(`${to}/`) || [...linked].some((l) => to === l || to.startsWith(`${l}/`)) || !serverFiles.some((f) => f.startsWith(`${to}/`))) throw refused();
+    if (
+      !to ||
+      to === path ||
+      path.startsWith(`${to}/`) ||
+      [...linked].some((l) => to === l || to.startsWith(`${l}/`)) ||
+      !serverFiles.some((f) => f.startsWith(`${to}/`))
+    )
+      throw refused();
     out.push({
       path,
       size: bytes.length,
@@ -363,7 +416,8 @@ async function linkedFolders(
       read: async () => {
         // Still the link that was checked, leading where it did.
         const now = await fs.lstat(abs).catch(() => null);
-        if (!now?.isSymbolicLink() || (await fs.readlink(abs).catch(() => null)) !== raw) throw new DeployListError(`${shown} changed after the website was checked, so it was not uploaded.`);
+        if (!now?.isSymbolicLink() || (await fs.readlink(abs).catch(() => null)) !== raw)
+          throw new DeployListError(`${shown} changed after the website was checked, so it was not uploaded.`);
         return Buffer.from(target, 'utf8');
       }
     });
@@ -377,7 +431,10 @@ const MAX_UNPACKED = 64 * 1024 * 1024;
 /** The text in `bytes`, as UTF-8 or as UTF-16 with its byte order mark; null for a file that is not text. */
 function textOf(bytes: Buffer): string | null {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2, 2 + ((bytes.length - 2) & ~1))).swap16().toString('utf16le');
+  if (bytes[0] === 0xfe && bytes[1] === 0xff)
+    return Buffer.from(bytes.subarray(2, 2 + ((bytes.length - 2) & ~1)))
+      .swap16()
+      .toString('utf16le');
   return bytes.subarray(0, 8000).includes(0) ? null : bytes.toString('utf8');
 }
 
@@ -412,7 +469,8 @@ export function secretInFile(path: string, bytes: Buffer, values: readonly strin
   if (holds(bytes)) return held;
   // One not compressed after all is searched as its raw bytes alone (above); one too large to search is not published.
   const inner = unpacked(path, bytes);
-  if (inner === 'too-large') return `${path} unpacks to more than ${MAX_UNPACKED / 1024 / 1024} MB, too much to search for your secrets. Remove it, then publish again.`;
+  if (inner === 'too-large')
+    return `${path} unpacks to more than ${MAX_UNPACKED / 1024 / 1024} MB, too much to search for your secrets. Remove it, then publish again.`;
   return inner && holds(inner) ? held : null;
 }
 
@@ -495,7 +553,10 @@ export interface DeployBuiltOptions {
 }
 
 /** What a publish handed over, or found it need not (`upToDate`), and the digest of the website it built (deployDigest). */
-export type DeployBuiltResult = { ok: true; outcome: DeployOutcome; files: number; digest: string } | { ok: true; upToDate: true; files: number; digest: string } | (HostingFailure & { deployId?: string; mayBeLive?: true });
+export type DeployBuiltResult =
+  | { ok: true; outcome: DeployOutcome; files: number; digest: string }
+  | { ok: true; upToDate: true; files: number; digest: string }
+  | (HostingFailure & { deployId?: string; mayBeLive?: true });
 
 /**
  * List, search and upload the website built in `opts.root`, and wait until the provider confirms the deployment.
@@ -529,12 +590,23 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   if (opts.signal.aborted) return cancelled;
   if (!files.length) return { ok: false, code: 'failed', message: 'The built website has no files, so nothing was published.' };
   // Built with another host's adapter, it would not run there.
-  if (artifact && artifact.provider !== opts.adapter.id) return { ok: false, code: 'failed', message: 'The website’s server was built for another host, so nothing was published.' };
+  if (artifact && artifact.provider !== opts.adapter.id)
+    return { ok: false, code: 'failed', message: 'The website’s server was built for another host, so nothing was published.' };
   // A full site goes only to an adapter that can deploy one, to a kind of target that takes one: the controller checked
   // its capabilities, and this is its method.
   const deployServer = opts.adapter.deployServer?.bind(opts.adapter);
-  if (artifact && opts.server && !hostingKindTakes(opts.adapter.id, opts.server.kind, 'full')) return { ok: false, code: 'unsupported-target', message: 'That kind of site cannot take a site with a server, so nothing was published.' };
-  if (artifact && !deployServer) return { ok: false, code: 'unsupported-target', message: 'This host cannot publish a site with a server from the app yet, so nothing was published.' };
+  if (artifact && opts.server && !hostingKindTakes(opts.adapter.id, opts.server.kind, 'full'))
+    return {
+      ok: false,
+      code: 'unsupported-target',
+      message: 'That kind of site cannot take a site with a server, so nothing was published.'
+    };
+  if (artifact && !deployServer)
+    return {
+      ok: false,
+      code: 'unsupported-target',
+      message: 'This host cannot publish a site with a server from the app yet, so nothing was published.'
+    };
   let token = opts.token;
   const renew = async (uploadToken: NonNullable<DeployBuiltOptions['uploadToken']>): Promise<HostingFailure | null> => {
     const fresh = await uploadToken();
@@ -544,7 +616,8 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     // A token renewed now was issued after the files were searched, so it cannot be in them: it is kept out of what is said.
     token = fresh.token;
     // With every secret saved now, a refresh token the renewal rotated among them: none may be in what is said or kept.
-    for (const v of [token, ...fresh.secrets]) if (typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && !values.includes(v)) values.push(v);
+    for (const v of [token, ...fresh.secrets])
+      if (typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && !values.includes(v)) values.push(v);
     return null;
   };
   if (opts.uploadToken) {
@@ -579,7 +652,11 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
         }
       } catch (e) {
         if (opts.signal.aborted) return cancelled;
-        return { ok: false, code: 'failed', message: redact(e instanceof DeployListError ? e.message : `The built website could not be read (${(e as Error).message}).`) };
+        return {
+          ok: false,
+          code: 'failed',
+          message: redact(e instanceof DeployListError ? e.message : `The built website could not be read (${(e as Error).message}).`)
+        };
       }
     }
     if (opts.uploadToken) {
@@ -615,15 +692,32 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   };
   const uploading = perf.span('hosting.upload');
   try {
-    outcome = artifact && deployServer && opts.server ? await deployServer(token, { ...request, kind: opts.server.kind, artifact }) : await opts.adapter.deployFiles(token, { ...request, files });
+    outcome =
+      artifact && deployServer && opts.server
+        ? await deployServer(token, { ...request, kind: opts.server.kind, artifact })
+        : await opts.adapter.deployFiles(token, { ...request, files });
     uploading();
   } catch (e) {
     uploading({ failed: true });
     if (e instanceof HostingError) {
       if (e.code === 'cancelled') return cancelled;
       // The deployment that may have gone live, when the provider named one: Check what's live looks for it (#2656).
-      if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN, ...(typeof e.deployId === 'string' && opaqueOk(e.deployId) && !holdsSecretValue(e.deployId, values) ? { deployId: e.deployId } : {}) };
-      return { ok: false, code: e.code, message: redact(e.message), ...(e.live ? { mayBeLive: true as const } : {}), ...(e instanceof HostingPermissionRequired ? { permission: e.need } : {}) };
+      if (e.code === 'outcome-unknown')
+        return {
+          ok: false,
+          code: 'outcome-unknown',
+          message: HOSTING_OUTCOME_UNKNOWN,
+          ...(typeof e.deployId === 'string' && opaqueOk(e.deployId) && !holdsSecretValue(e.deployId, values)
+            ? { deployId: e.deployId }
+            : {})
+        };
+      return {
+        ok: false,
+        code: e.code,
+        message: redact(e.message),
+        ...(e.live ? { mayBeLive: true as const } : {}),
+        ...(e instanceof HostingPermissionRequired ? { permission: e.need } : {})
+      };
     }
     // Anything but the provider's definite answer leaves it open whether the deployment went live (provider.ts).
     return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
@@ -632,7 +726,12 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   // A query or fragment (a signed preview address's) is no part of where the site is served.
   const url = siteAddress(outcome?.url);
   if (!outcome || !url || !opaqueOk(outcome.deployId) || holdsSecretValue(`${url}\n${outcome.deployId}`, values))
-    return { ok: false, code: 'failed', mayBeLive: true, message: 'The host confirmed the deployment, but its reply could not be read. Check the site at the host.' };
+    return {
+      ok: false,
+      code: 'failed',
+      mayBeLive: true,
+      message: 'The host confirmed the deployment, but its reply could not be read. Check the site at the host.'
+    };
   return { ok: true, outcome: { url, deployId: outcome.deployId }, files: files.length, digest };
 }
 
@@ -641,7 +740,12 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
  * made, wholly (AdapterLiveDeployment.whole). Anything that leaves it unclear (no answer in time, a refusal) is no: the
  * website is sent.
  */
-async function stillLive(opts: DeployBuiltOptions, unchanged: NonNullable<DeployBuiltOptions['unchanged']>, digest: string, token: string): Promise<boolean> {
+async function stillLive(
+  opts: DeployBuiltOptions,
+  unchanged: NonNullable<DeployBuiltOptions['unchanged']>,
+  digest: string,
+  token: string
+): Promise<boolean> {
   const ask = opts.adapter.liveDeployment?.bind(opts.adapter);
   if (!ask) return false;
   const last = await unchanged.last().catch(() => null);
@@ -652,7 +756,10 @@ async function stillLive(opts: DeployBuiltOptions, unchanged: NonNullable<Deploy
   const stopped = new Promise<null>((resolve) => (stop = () => resolve(null)));
   signal.addEventListener('abort', stop, { once: true });
   try {
-    const live = await Promise.race([Promise.resolve().then(() => ask(token, { accountId: opts.accountId, kind: unchanged.kind, siteId: opts.siteId }, signal)), stopped]);
+    const live = await Promise.race([
+      Promise.resolve().then(() => ask(token, { accountId: opts.accountId, kind: unchanged.kind, siteId: opts.siteId }, signal)),
+      stopped
+    ]);
     return !signal.aborted && !!live && typeof live === 'object' && live.deployId === last.deployId && live.whole !== false;
   } catch {
     return false;

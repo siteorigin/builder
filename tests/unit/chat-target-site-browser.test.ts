@@ -39,10 +39,10 @@ const ENTRY = [
   "  index: () => flushSync(() => setState({ templateMode: { collectionId: 'team', entryId: null, archive: true } })),",
   "  entry: () => flushSync(() => setState({ templateMode: { collectionId: 'team', entryId: 'en_ana' } })),",
   "  openEntry: (collectionId, entryId) => flushSync(() => useStore.setState({ leftTab: 'posts', postView: 'write', templateMode: null, post: { collectionId, entryId } })),",
-  "  setState: (patch) => flushSync(() => useStore.setState(patch)),",
+  '  setState: (patch) => flushSync(() => useStore.setState(patch)),',
   // Edit with AI about something sets the composer's own choice, which names its own reach.
   "  handoff: () => flushSync(() => setState({ chatContextEnabled: { page: true, scope: 'selection' } })),",
-  "  idle: () => flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null, runMode: null })),",
+  '  idle: () => flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null, runMode: null })),',
   '};'
 ].join('\n');
 
@@ -72,13 +72,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'chat-target-site',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -125,12 +130,19 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), state() as unknown);
   };
-  const calls = (path: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)), path);
+  const calls = (path: string) =>
+    page.evaluate(
+      (p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)),
+      path
+    );
   const chip = () => page.locator('.composer .scope-chip');
   const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
   const sendNext = async (text: string) => {
@@ -182,7 +194,14 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
 
   it('names non-blog entry badges, Whole site origins, and widened run strips with the collection’s singular noun (#2840)', async () => {
     const start = applyOperations(createStarterState('blank', 'Site', false), [
-      { type: 'collection.create', collectionId: 'projects', name: 'Projects', kind: 'structured', singularName: 'Project', route: '/projects/' },
+      {
+        type: 'collection.create',
+        collectionId: 'projects',
+        name: 'Projects',
+        kind: 'structured',
+        singularName: 'Project',
+        route: '/projects/'
+      },
       { type: 'entry.create', collectionId: 'projects', entryId: 'en_river', title: 'River book', draft: false },
       { type: 'collection.create', collectionId: 'rd', name: 'R&D', kind: 'structured', singularName: 'R&D Project', route: '/rd/' },
       { type: 'entry.create', collectionId: 'rd', entryId: 'en_lab', title: 'North poster', draft: false }
@@ -196,7 +215,10 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), start as unknown);
@@ -205,15 +227,23 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
     // Composer chip uses the singular noun and sends the captured noun in ChatContext.post.
     await expect.poll(async () => chip().getAttribute('aria-label')).toBe('What the AI may change: River book · this project');
     await expect.poll(async () => chip().locator('.scope-where').textContent()).toBe('this project');
-    const narrow = (await sendNext('Tighten the summary')) as { post?: { collectionId: string; entryId: string; title: string; noun?: string }; scope?: string };
+    const narrow = (await sendNext('Tighten the summary')) as {
+      post?: { collectionId: string; entryId: string; title: string; noun?: string };
+      scope?: string;
+    };
     expect(narrow.post).toEqual({ collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' });
     expect(narrow.scope).toBeUndefined();
 
     // Explicit Whole site from the entry names the project in the chip menu and sends scope: 'site'.
     await chip().click();
     await page.getByRole('menuitemradio', { name: 'Whole site · from the project “River book”' }).click();
-    await expect.poll(async () => chip().getAttribute('aria-label')).toBe('What the AI may change: Whole site · from the project “River book”');
-    const wide = (await sendNext('Show credit on shared project pages')) as { post?: { collectionId: string; entryId: string; title: string; noun?: string }; scope?: string };
+    await expect
+      .poll(async () => chip().getAttribute('aria-label'))
+      .toBe('What the AI may change: Whole site · from the project “River book”');
+    const wide = (await sendNext('Show credit on shared project pages')) as {
+      post?: { collectionId: string; entryId: string; title: string; noun?: string };
+      scope?: string;
+    };
     expect(wide.scope).toBe('site');
     expect(wide.post).toEqual({ collectionId: 'projects', entryId: 'en_river', title: 'River book', noun: 'Project' });
 
@@ -224,7 +254,13 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
     await page.evaluate(
       ({ st, homeId }) => {
         (globalThis as unknown as { so: { setState(p: unknown): void } }).so.setState({
-          snapshot: { workspaceKey: 'w', dir: '/project', state: st, revision: 2, history: { canUndo: false, canRedo: false, entries: [] } },
+          snapshot: {
+            workspaceKey: 'w',
+            dir: '/project',
+            state: st,
+            revision: 2,
+            history: { canUndo: false, canRedo: false, entries: [] }
+          },
           activeRunId: 'run_1',
           runConversationId: 'c_1',
           runStatus: 'running',
@@ -235,12 +271,86 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
             createdAt: '2026-12-01T00:00:00.000Z',
             messages: [
               // Legacy context with no saved `noun`: resolves `Project` from live state for both caption and widened strip.
-              { id: 'u1', role: 'user', text: 'Tighten summary', time: '12:00', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' } } },
-              { id: 'a1', role: 'assistant', runId: 'run_1', text: '', time: '12:00', questions: [{ id: 'q1', text: 'Allow wider changes?', choices: ['Yes, allow changes across the whole site', 'No, only change the project “River book”'], widen: true }] },
-              { id: 'u2', role: 'user', text: 'Legacy wide from live project', time: '12:01', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, scope: 'site', post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' } } },
-              { id: 'u3', role: 'user', text: 'Update shared layout', time: '12:02', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, scope: 'site', post: { collectionId: 'rd', entryId: 'en_lab', title: 'North poster', noun: 'R&D Project' } } },
-              { id: 'u4', role: 'user', text: 'Check deleted collection badge', time: '12:03', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: { collectionId: 'rd', entryId: 'en_lab', title: 'North poster', noun: 'R&D Project' } } },
-              { id: 'u5', role: 'user', text: 'Damaged null post', time: '12:04', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: null } }
+              {
+                id: 'u1',
+                role: 'user',
+                text: 'Tighten summary',
+                time: '12:00',
+                context: {
+                  pageId: homeId,
+                  pageTitle: 'Home',
+                  selection: null,
+                  selectionLabel: null,
+                  viewport: 1000,
+                  post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' }
+                }
+              },
+              {
+                id: 'a1',
+                role: 'assistant',
+                runId: 'run_1',
+                text: '',
+                time: '12:00',
+                questions: [
+                  {
+                    id: 'q1',
+                    text: 'Allow wider changes?',
+                    choices: ['Yes, allow changes across the whole site', 'No, only change the project “River book”'],
+                    widen: true
+                  }
+                ]
+              },
+              {
+                id: 'u2',
+                role: 'user',
+                text: 'Legacy wide from live project',
+                time: '12:01',
+                context: {
+                  pageId: homeId,
+                  pageTitle: 'Home',
+                  selection: null,
+                  selectionLabel: null,
+                  viewport: 1000,
+                  scope: 'site',
+                  post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' }
+                }
+              },
+              {
+                id: 'u3',
+                role: 'user',
+                text: 'Update shared layout',
+                time: '12:02',
+                context: {
+                  pageId: homeId,
+                  pageTitle: 'Home',
+                  selection: null,
+                  selectionLabel: null,
+                  viewport: 1000,
+                  scope: 'site',
+                  post: { collectionId: 'rd', entryId: 'en_lab', title: 'North poster', noun: 'R&D Project' }
+                }
+              },
+              {
+                id: 'u4',
+                role: 'user',
+                text: 'Check deleted collection badge',
+                time: '12:03',
+                context: {
+                  pageId: homeId,
+                  pageTitle: 'Home',
+                  selection: null,
+                  selectionLabel: null,
+                  viewport: 1000,
+                  post: { collectionId: 'rd', entryId: 'en_lab', title: 'North poster', noun: 'R&D Project' }
+                }
+              },
+              {
+                id: 'u5',
+                role: 'user',
+                text: 'Damaged null post',
+                time: '12:04',
+                context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: null }
+              }
             ]
           }
         });
@@ -259,18 +369,54 @@ describe.skipIf(!browserInstalled)('Whole site chosen with a collection layout o
     await expect.poll(async () => page.locator('.run-strip .run-target').textContent()).toBe('Project · River book');
 
     // Renaming the collection before widening is approved still keeps the origin frozen from when the run started.
-    const renamedMidRun = applyOperations(deleted, [{ type: 'collection.update', collectionId: 'projects', singularName: 'Case Study' }]).state;
+    const renamedMidRun = applyOperations(deleted, [
+      { type: 'collection.update', collectionId: 'projects', singularName: 'Case Study' }
+    ]).state;
     await page.evaluate(
       ({ st, homeId }) => {
         (globalThis as unknown as { so: { setState(p: unknown): void } }).so.setState({
-          snapshot: { workspaceKey: 'w', dir: '/project', state: st, revision: 3, history: { canUndo: false, canRedo: false, entries: [] } },
+          snapshot: {
+            workspaceKey: 'w',
+            dir: '/project',
+            state: st,
+            revision: 3,
+            history: { canUndo: false, canRedo: false, entries: [] }
+          },
           conversation: {
             id: 'c_1',
             title: 'Projects',
             createdAt: '2026-12-01T00:00:00.000Z',
             messages: [
-              { id: 'u1', role: 'user', text: 'Tighten summary', time: '12:00', context: { pageId: homeId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1000, post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' } } },
-              { id: 'a1', role: 'assistant', runId: 'run_1', text: '', time: '12:00', questions: [{ id: 'q1', text: 'Allow wider changes?', choices: ['Yes, allow changes across the whole site', 'No, only change the project “River book”'], widen: true, answered: 'Yes, allow changes across the whole site' }] }
+              {
+                id: 'u1',
+                role: 'user',
+                text: 'Tighten summary',
+                time: '12:00',
+                context: {
+                  pageId: homeId,
+                  pageTitle: 'Home',
+                  selection: null,
+                  selectionLabel: null,
+                  viewport: 1000,
+                  post: { collectionId: 'projects', entryId: 'en_river', title: 'River book' }
+                }
+              },
+              {
+                id: 'a1',
+                role: 'assistant',
+                runId: 'run_1',
+                text: '',
+                time: '12:00',
+                questions: [
+                  {
+                    id: 'q1',
+                    text: 'Allow wider changes?',
+                    choices: ['Yes, allow changes across the whole site', 'No, only change the project “River book”'],
+                    widen: true,
+                    answered: 'Yes, allow changes across the whole site'
+                  }
+                ]
+              }
             ]
           }
         });

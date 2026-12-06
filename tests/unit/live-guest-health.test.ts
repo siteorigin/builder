@@ -51,7 +51,8 @@ async function opened() {
   return { c, session, opening: c.snapshot()!.workspaceKey };
 }
 
-const key = (d: { code: string; owner?: { kind: string; id: string }; nodeId?: string; site?: string }) => `${d.code}|${d.owner?.kind}:${d.owner?.id}|${d.nodeId ?? ''}|${d.site ?? ''}`;
+const key = (d: { code: string; owner?: { kind: string; id: string }; nodeId?: string; site?: string }) =>
+  `${d.code}|${d.owner?.kind}:${d.owner?.id}|${d.nodeId ?? ''}|${d.site ?? ''}`;
 
 describe('Project health as a live session’s guests are sent it', () => {
   it('is what the host finds wrong with the documents, including what only their code shows', async () => {
@@ -59,7 +60,11 @@ describe('Project health as a live session’s guests are sent it', () => {
     const shared = c.guestSnapshot(opening)!;
     const host = c.snapshot()!.diagnostics;
     // Found by reading the theme components' code, which guests never get: an unfilled picture, a form going nowhere.
-    for (const code of ['IMAGE_UNFILLED', 'FORM_UNCONNECTED', 'HEADING_MISSING_H1']) expect(shared.diagnostics?.some((d) => d.code === code), code).toBe(true);
+    for (const code of ['IMAGE_UNFILLED', 'FORM_UNCONNECTED', 'HEADING_MISSING_H1'])
+      expect(
+        shared.diagnostics?.some((d) => d.code === code),
+        code
+      ).toBe(true);
     expect(shared.diagnostics!.map(key)).toEqual(session.documentDiagnostics(session.state).map(key));
     // Each of them is one the host's own Project health shows.
     const own = new Set(host.map(key));
@@ -81,7 +86,9 @@ describe('Project health as a live session’s guests are sent it', () => {
     expect(after).not.toBe(before);
     expect(after.revision).toBe(session.revision);
     expect(after.diagnostics!.some((d) => key(d) === key(sample!))).toBe(false);
-    expect(after.diagnostics!.length).toBe(before.diagnostics!.length - before.diagnostics!.filter((d) => keptSampleKey(d) === keptSampleKey(sample!)).length);
+    expect(after.diagnostics!.length).toBe(
+      before.diagnostics!.length - before.diagnostics!.filter((d) => keptSampleKey(d) === keptSampleKey(sample!)).length
+    );
   });
 
   it('is worked out again when the themes are reloaded at the same revision (#3781)', async () => {

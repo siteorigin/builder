@@ -37,7 +37,11 @@ async function shot(state, check, { themes = BOTH, el = panel } = {}) {
     await win.emulateMedia({ colorScheme: theme });
     await win.mouse.move(1270, 790);
     await pause(350);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
       throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (see debug-${state}--${theme}.png)`);
@@ -51,17 +55,27 @@ async function shot(state, check, { themes = BOTH, el = panel } = {}) {
 }
 /** The picked family's preview drawn in the family itself, and every face the page asked for loaded. */
 const previewReady = async (id) => {
-  await win.locator(id ? `[data-font-library-sample="${id}"]` : '[data-font-library-sample]').first().waitFor({ timeout: 60000 });
+  await win
+    .locator(id ? `[data-font-library-sample="${id}"]` : '[data-font-library-sample]')
+    .first()
+    .waitFor({ timeout: 60000 });
   await win.evaluate(() => document.fonts.ready);
   await pause(600);
 };
 /** A kind-of-font filter, whether it is drawn as toggle buttons or as radios. */
-const kind = (name) => win.locator('[data-testid="font-library"]').getByRole('radio', { name, exact: true }).or(win.locator('[data-testid="font-library"]').getByRole('button', { name, exact: true }));
+const kind = (name) =>
+  win
+    .locator('[data-testid="font-library"]')
+    .getByRole('radio', { name, exact: true })
+    .or(win.locator('[data-testid="font-library"]').getByRole('button', { name, exact: true }));
 const source = (name) => win.locator('[data-testid="font-library"]').getByRole('radio', { name, exact: true });
 const search = () => win.locator('[data-testid="font-library"]').getByRole('searchbox');
 const sampleBox = () => win.locator('[data-testid="font-library"]').getByRole('textbox', { name: /sample|preview text/i });
 const openLibrary = async () => {
-  await panel.getByRole('button', { name: /^(Font library|Browse font library)$/ }).first().click();
+  await panel
+    .getByRole('button', { name: /^(Font library|Browse font library)$/ })
+    .first()
+    .click();
   await win.locator('[data-testid="font-library"]').waitFor();
 };
 

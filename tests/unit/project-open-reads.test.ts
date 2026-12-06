@@ -3,7 +3,18 @@
  * while the files are as they were when scanned, and any file changed, added or removed meanwhile is read as it is now.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cpSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdtempSync,
+  promises as fsp,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -87,7 +98,10 @@ describe('opening a project reads each document once (#959)', () => {
     const before = readFileSync(changed, 'utf8');
     const page = JSON.parse(before);
     // The same length, so only the file's stat tells that it changed.
-    const retitled = before.replace(JSON.stringify(page.title), JSON.stringify(page.title.slice(0, -1) + (page.title.endsWith('Z') ? 'Y' : 'Z')));
+    const retitled = before.replace(
+      JSON.stringify(page.title),
+      JSON.stringify(page.title.slice(0, -1) + (page.title.endsWith('Z') ? 'Y' : 'Z'))
+    );
     expect(retitled.length).toBe(before.length);
     const gone = JSON.parse(readFileSync(join(pageDir, second), 'utf8'));
     const added = { ...gone, id: 'p_added', title: 'Added' };
@@ -140,7 +154,9 @@ describe('opening a project whose generated files are current (#959)', () => {
     unlinkSync(join(none, MANIFEST));
     for (const d of [dir, none]) sessions.push(await ProjectSession.open(d, 'me'));
     const [empty, missing] = sessions;
-    expect(JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')).files).toEqual(JSON.parse(readFileSync(join(none, MANIFEST), 'utf8')).files);
+    expect(JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8')).files).toEqual(
+      JSON.parse(readFileSync(join(none, MANIFEST), 'utf8')).files
+    );
     expect(empty.conflicts.map((c) => c.path)).toEqual(missing.conflicts.map((c) => c.path));
   });
 });

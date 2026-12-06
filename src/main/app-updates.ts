@@ -147,7 +147,8 @@ export interface AppUpdates {
 export function updateErrorText(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   // Squirrel.Mac cannot replace an app run from the disk image or from a folder macOS keeps it apart in (translocation).
-  if (/read-only volume|translocat/i.test(text)) return 'Move SiteOrigin Builder to your Applications folder, open it from there, and check for updates again.';
+  if (/read-only volume|translocat/i.test(text))
+    return 'Move SiteOrigin Builder to your Applications folder, open it from there, and check for updates again.';
   const first = text.split('\n')[0]?.trim() ?? '';
   return first.length > 300 ? `${first.slice(0, 299)}…` : first || 'Unknown error';
 }
@@ -219,7 +220,6 @@ function withoutPathsIn(value: string | undefined, dir: string | undefined, sepa
     .filter((entry) => entry !== dir && !entry.startsWith(prefix))
     .join(separator);
 }
-
 
 /**
  * The waiter: closes every descriptor above stdio it was handed (an AppImage's runtime leaves its mount's keep-alive
@@ -299,7 +299,11 @@ export function startAfterExit(
  * Updates for a launch that has them: none (and electron-updater never loaded, `load` never called) in a build run
  * from the source or an automated launch. The checks start at once (the first after `firstCheckMs`).
  */
-export function startAppUpdates(launch: { packaged: boolean; automated: boolean }, load: () => Updater, options: Omit<AppUpdatesOptions, 'updater'>): AppUpdates | null {
+export function startAppUpdates(
+  launch: { packaged: boolean; automated: boolean },
+  load: () => Updater,
+  options: Omit<AppUpdatesOptions, 'updater'>
+): AppUpdates | null {
   if (!updatesEnabled(launch)) return null;
   let updater: Updater;
   try {

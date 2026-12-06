@@ -11,12 +11,20 @@ import { withManaged } from './fixtures/component-contract-designs';
 // reveals is read through the repeat a design draws it with.
 const s = withManaged(createStarterState('business', 'Test Studio', false), 'faq.list');
 const contact = Object.values(s.pages).find((p) => p.route === '/contact/')!;
-const faq = contact.rootIds.map((id) => contact.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'faq.list')!;
+const faq = contact.rootIds
+  .map((id) => contact.nodes[id] as InstanceNode)
+  .find((n) => s.components[n.definitionId]?.componentId === 'faq.list')!;
 const def = s.components[faq.definitionId];
 const ref: ElementRef = { owner: { kind: 'page', id: contact.id }, instancePath: [], nodeId: faq.id };
 const items = (faq.props.items ?? (def.properties.items as { default: ListItem[] }).default) as ListItem[];
 const ctx = descOf(s, ref).ctx;
-const open = (itemId: string, draft: RevealedItem['draft'] = null, list = 'items'): RevealedItem => ({ owner: 'list-1', ref, list, itemId, draft });
+const open = (itemId: string, draft: RevealedItem['draft'] = null, list = 'items'): RevealedItem => ({
+  owner: 'list-1',
+  ref,
+  list,
+  itemId,
+  draft
+});
 
 describe('revealing the list item open in the inspector', () => {
   it('finds the item by its placement and id, through what its repeat renders', () => {
@@ -32,7 +40,9 @@ describe('revealing the list item open in the inspector', () => {
 
   it('names nodes the page really renders for each item, with the item id on them', () => {
     const markup = generateProject(s, { instrument: true }).get(defFile(def))!;
-    expect(markup).toMatch(/<details[^>]*data-so-node="item" data-so-items=\{\[\(item\.id \+ ''\)\.replaceAll\('%', '%25'\)\.replaceAll\(',', '%2C'\)\]\.join\(','\)\}/);
+    expect(markup).toMatch(
+      /<details[^>]*data-so-node="item" data-so-items=\{\[\(item\.id \+ ''\)\.replaceAll\('%', '%25'\)\.replaceAll\(',', '%2C'\)\]\.join\(','\)\}/
+    );
     expect(markup).toMatch(/<hr[^>]*data-so-node="item-divider" data-so-items=/);
     expect(markup).toMatch(/<p[^>]*data-so-node="answer" data-so-items=[^>]*>\{item\.answer\}<\/p>/);
   });
@@ -43,7 +53,13 @@ describe('revealing the list item open in the inspector', () => {
     const parentId = Object.values(tree.nodes).find((n) => n.kind === 'element' && n.children.includes('questions'))!.id;
     const parent = tree.nodes[parentId] as { children: string[] };
     parent.children = parent.children.map((c) => (c === 'questions' ? 'groups' : c));
-    tree.nodes.groups = { id: 'groups', kind: 'repeat', name: 'Groups', list: { $prop: 'groups' }, children: ['questions'] } as (typeof tree.nodes)[string];
+    tree.nodes.groups = {
+      id: 'groups',
+      kind: 'repeat',
+      name: 'Groups',
+      list: { $prop: 'groups' },
+      children: ['questions']
+    } as (typeof tree.nodes)[string];
     expect(Object.values(revealTarget(nested, open(items[0].id), ctx)!.within)).toEqual([1, 1, 1, 1, 1, 1]);
   });
 
@@ -51,9 +67,17 @@ describe('revealing the list item open in the inspector', () => {
     const twice = structuredClone(s);
     const tree = twice.components[faq.definitionId].tree!;
     // The inner repeat comes first in the design's nodes; the outer one, added later, wraps it.
-    const parent = Object.values(tree.nodes).find((n) => n.kind === 'element' && n.children.includes('questions')) as { children: string[] };
+    const parent = Object.values(tree.nodes).find((n) => n.kind === 'element' && n.children.includes('questions')) as {
+      children: string[];
+    };
     parent.children = parent.children.map((c) => (c === 'questions' ? 'outer' : c));
-    tree.nodes.outer = { id: 'outer', kind: 'repeat', name: 'Outer', list: { $prop: 'items' }, children: ['questions'] } as (typeof tree.nodes)[string];
+    tree.nodes.outer = {
+      id: 'outer',
+      kind: 'repeat',
+      name: 'Outer',
+      list: { $prop: 'items' },
+      children: ['questions']
+    } as (typeof tree.nodes)[string];
     const within = revealTarget(twice, open(items[0].id), ctx)!.within;
     expect(within.questions).toBe(0);
     expect(within.answer).toBe(1);
@@ -71,7 +95,10 @@ describe('revealing the list item open in the inspector', () => {
   });
 
   it('shows typed text in the plain text bound to the field being typed in', () => {
-    expect(revealTarget(s, open(items[0].id, { field: 'answer', text: 'A new answer' }), ctx)?.text).toEqual({ nodes: ['answer'], value: 'A new answer' });
+    expect(revealTarget(s, open(items[0].id, { field: 'answer', text: 'A new answer' }), ctx)?.text).toEqual({
+      nodes: ['answer'],
+      value: 'A new answer'
+    });
     expect(revealTarget(s, open(items[0].id, { field: 'question', text: '' }), ctx)?.text).toEqual({ nodes: ['question'], value: '' });
   });
 
@@ -103,6 +130,8 @@ describe('revealing the list item open in the inspector', () => {
     expect(revealTarget(s, open(items[0].id), ctx)?.restore).toBeUndefined();
     expect(revealTarget(s, { ...open(items[0].id), cancelled: 'nope' }, ctx)?.restore).toBeUndefined();
     expect(revealTarget(s, { ...open(items[0].id, { field: 'answer', text: 'A' }), cancelled: 'answer' }, ctx)?.restore).toBeUndefined();
-    expect(sameTarget(revealTarget(s, { ...open(items[0].id), cancelled: 'answer' }, ctx), revealTarget(s, open(items[0].id), ctx))).toBe(false);
+    expect(sameTarget(revealTarget(s, { ...open(items[0].id), cancelled: 'answer' }, ctx), revealTarget(s, open(items[0].id), ctx))).toBe(
+      false
+    );
   });
 });

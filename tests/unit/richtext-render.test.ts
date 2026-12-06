@@ -59,15 +59,24 @@ describe('code components take each rich text property in the form it declares',
     '</script>',
     '<section class={className}>',
     '\t<SoRichText value={intro} class="intro" />',
-    "\t<p class=\"joined\">{body.join(' / ')}</p>",
-    "\t{#each rows as row (row.id)}<div class=\"row\"><SoRichText value={row.rich} /><span class=\"plain\">{row.plain.join(' | ')}</span></div>{/each}",
+    '\t<p class="joined">{body.join(\' / \')}</p>',
+    '\t{#each rows as row (row.id)}<div class="row"><SoRichText value={row.rich} /><span class="plain">{row.plain.join(\' | \')}</span></div>{/each}',
     '</section>',
     ''
   ].join('\n');
   const properties = {
     intro: { type: 'richtext', label: 'Intro', default: [], codeForm: 'blocks' },
     body: { type: 'richtext', label: 'Body', default: [] },
-    rows: { type: 'list', label: 'Rows', itemLabel: 'Row', default: [], fields: { rich: { type: 'richtext', label: 'Rich', default: [], codeForm: 'blocks' }, plain: { type: 'richtext', label: 'Plain', default: [], codeForm: 'paragraphs' } } }
+    rows: {
+      type: 'list',
+      label: 'Rows',
+      itemLabel: 'Row',
+      default: [],
+      fields: {
+        rich: { type: 'richtext', label: 'Rich', default: [], codeForm: 'blocks' },
+        plain: { type: 'richtext', label: 'Plain', default: [], codeForm: 'paragraphs' }
+      }
+    }
   };
 
   function mixed() {
@@ -78,7 +87,9 @@ describe('code components take each rich text property in the form it declares',
     const values = {
       intro: normalizeRichText(`Read [our story](${about.route}#team) **now**`, s, 'Intro'),
       body: normalizeRichText('First **one**\n\nSecond', s, 'Body'),
-      rows: [{ id: 'r1', rich: normalizeRichText('- [x] Checked', s, 'Rich'), plain: normalizeRichText('Plain *a*\n\nPlain b', s, 'Plain') }]
+      rows: [
+        { id: 'r1', rich: normalizeRichText('- [x] Checked', s, 'Rich'), plain: normalizeRichText('Plain *a*\n\nPlain b', s, 'Plain') }
+      ]
     };
     return { s, def, about, values };
   }
@@ -98,7 +109,14 @@ describe('code components take each rich text property in the form it declares',
     expectBoth(await renderHome(s));
     // Only the property that gets its links shows them.
     const content = renderedContent(s, home(s)).filter((c) => c.nodeId === node.id && c.rich);
-    expect(content.map((c) => [c.source && 'prop' in c.source ? `${c.source.prop}${'field' in c.source && c.source.field ? `.${c.source.field}` : ''}` : '', c.richLinks]).sort()).toEqual([
+    expect(
+      content
+        .map((c) => [
+          c.source && 'prop' in c.source ? `${c.source.prop}${'field' in c.source && c.source.field ? `.${c.source.field}` : ''}` : '',
+          c.richLinks
+        ])
+        .sort()
+    ).toEqual([
       ['body', false],
       ['intro', true],
       ['rows.plain', false],
@@ -116,7 +134,14 @@ describe('code components take each rich text property in the form it declares',
       kind: 'managed',
       source: undefined,
       sourcePath: undefined,
-      properties: { lead: { ...properties.intro, codeForm: undefined }, text: properties.body, items: { ...properties.rows, fields: { rich: { type: 'richtext', label: 'Rich', default: [] }, plain: { type: 'richtext', label: 'Plain', default: [] } } } },
+      properties: {
+        lead: { ...properties.intro, codeForm: undefined },
+        text: properties.body,
+        items: {
+          ...properties.rows,
+          fields: { rich: { type: 'richtext', label: 'Rich', default: [] }, plain: { type: 'richtext', label: 'Plain', default: [] } }
+        }
+      },
       parts: { root: { nodeId: inner.id, label: 'Root' } },
       tree: { rootIds: [inner.id], nodes: { [inner.id]: inner } }
     } as unknown as ComponentDefinition;
@@ -141,16 +166,23 @@ describe('links a code component shows', () => {
       {
         type: 'component.createCode',
         name: 'Rows',
-        source: "<script>\n\timport SoRichText from '../runtime/RichText.svelte';\n\tlet { rows = [] } = $props();\n</script>\n{#each rows as row (row.id)}<SoRichText value={row.body} />{/each}\n",
-        properties: { rows: { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { body: { type: 'richtext', label: 'Body', codeForm: 'blocks' } } } }
+        source:
+          "<script>\n\timport SoRichText from '../runtime/RichText.svelte';\n\tlet { rows = [] } = $props();\n</script>\n{#each rows as row (row.id)}<SoRichText value={row.body} />{/each}\n",
+        properties: {
+          rows: { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { body: { type: 'richtext', label: 'Body', codeForm: 'blocks' } } }
+        }
       }
     ]);
     const def = r.state.components[r.results[0].definitionId as string];
-    (def.properties.rows as unknown as { fields: { body: { default: unknown } } }).fields.body.default = [{ type: 'p', spans: [{ text: 'draft', link: { type: 'page', target: about.id } }] }];
+    (def.properties.rows as unknown as { fields: { body: { default: unknown } } }).fields.body.default = [
+      { type: 'p', spans: [{ text: 'draft', link: { type: 'page', target: about.id } }] }
+    ];
     const node = makeInstance(def, { rows: [{ id: 'r1' }] });
     home(r.state).nodes[node.id] = node;
     home(r.state).rootIds.push(node.id);
-    expect(publicationPlan(r.state).draftLinks).toEqual(expect.arrayContaining([expect.objectContaining({ nodeId: node.id, pageId: about.id, inText: true })]));
+    expect(publicationPlan(r.state).draftLinks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ nodeId: node.id, pageId: about.id, inText: true })])
+    );
   });
 });
 
@@ -189,7 +221,13 @@ describe('Convert to code keeps page links following their pages', () => {
       s,
       'project.rows',
       {
-        rows: { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { body: { type: 'richtext', label: 'Body', default: normalizeRichText(`A [row link](${about.route})`, s, 'Body') } }, default: [] },
+        rows: {
+          type: 'list',
+          label: 'Rows',
+          itemLabel: 'Row',
+          fields: { body: { type: 'richtext', label: 'Body', default: normalizeRichText(`A [row link](${about.route})`, s, 'Body') } },
+          default: []
+        },
         more: { type: 'link', label: 'More', default: { type: 'page', target: about.id } },
         // A name the generated code reads for a variant axis: the copy's property takes another.
         variant_style: { type: 'link', label: 'Style link', default: { type: 'page', target: about.id } }
@@ -214,8 +252,20 @@ describe('Convert to code keeps page links following their pages', () => {
       source: '<script>\n\tlet { notes = [], data = [] } = $props();\n</script>\n<p>{notes.length} {data.length}</p>\n',
       sourcePath: 'src/lib/siteorigin/custom/Notes-x.svelte',
       properties: {
-        notes: { type: 'list', label: 'Notes', itemLabel: 'Note', fields: { body: { type: 'richtext', label: 'Body', default: normalizeRichText(`[hidden](${about.route})`, s, 'Body') } }, default: [] },
-        data: { type: 'list', label: 'Data', itemLabel: 'Row', fields: { type: { type: 'string', label: 'Type', default: '' }, target: { type: 'string', label: 'Target', default: '' } }, default: [{ id: 'd1', type: 'page', target: 'landing' }] }
+        notes: {
+          type: 'list',
+          label: 'Notes',
+          itemLabel: 'Note',
+          fields: { body: { type: 'richtext', label: 'Body', default: normalizeRichText(`[hidden](${about.route})`, s, 'Body') } },
+          default: []
+        },
+        data: {
+          type: 'list',
+          label: 'Data',
+          itemLabel: 'Row',
+          fields: { type: { type: 'string', label: 'Type', default: '' }, target: { type: 'string', label: 'Target', default: '' } },
+          default: [{ id: 'd1', type: 'page', target: 'landing' }]
+        }
       },
       parts: { root: { nodeId: 'root', label: 'Root' } }
     } as unknown as ComponentDefinition;
@@ -225,11 +275,20 @@ describe('Convert to code keeps page links following their pages', () => {
       s,
       'project.linked',
       // `linkLabel` would read as the label of a property named `link`, deciding whether the link shows.
-      { body: { type: 'richtext', label: 'Body', default: normalizeRichText('Own words', s, 'Body') }, linkLabel: { type: 'string', label: 'Link label', default: '' } },
+      {
+        body: { type: 'richtext', label: 'Body', default: normalizeRichText('Own words', s, 'Body') },
+        linkLabel: { type: 'string', label: 'Link label', default: '' }
+      },
       [
-        ['root', { kind: 'element', tag: 'section', children: ['own', 'literal', 'button', 'card', 'quiet', nested.id, sparse.id, codeNested.id] }],
+        [
+          'root',
+          { kind: 'element', tag: 'section', children: ['own', 'literal', 'button', 'card', 'quiet', nested.id, sparse.id, codeNested.id] }
+        ],
         ['own', { kind: 'text', tag: 'div', rich: true, text: { $prop: 'body' } }],
-        ['literal', { kind: 'text', tag: 'div', rich: true, text: normalizeRichText(`See [the team](${about.route}#team) today`, s, 'Text') }],
+        [
+          'literal',
+          { kind: 'text', tag: 'div', rich: true, text: normalizeRichText(`See [the team](${about.route}#team) today`, s, 'Text') }
+        ],
         ['button', { kind: 'link', link: { type: 'page', target: about.id }, label: 'Visit us', appearance: 'primary' }],
         ['card', { kind: 'element', tag: 'div', link: { type: 'page', target: about.id }, children: ['cardText'] }],
         ['cardText', { kind: 'text', tag: 'p', text: 'Card words' }],
@@ -248,18 +307,32 @@ describe('Convert to code keeps page links following their pages', () => {
     return { s: r.state, about, contact, copy };
   }
   const followed = ['the team', 'Visit us', 'Card words', 'nested link', 'row link', 'More'];
-  const linkTo = (route: string, label: string, anchor = label === 'the team' ? '#team' : '') => new RegExp(`href="${route}${anchor}"[^>]*>(<[^>]+>)*${label}<`);
+  const linkTo = (route: string, label: string, anchor = label === 'the team' ? '#team' : '') =>
+    new RegExp(`href="${route}${anchor}"[^>]*>(<[^>]+>)*${label}<`);
 
   it('moves each literal page link into a property the project tracks', () => {
     const { copy, about } = converted();
-    expect(Object.keys(copy.properties).sort()).toEqual(['body', 'body2', 'body3', 'link2', 'link3', 'linkLabel', 'more', 'rows', 'variantStyle']);
+    expect(Object.keys(copy.properties).sort()).toEqual([
+      'body',
+      'body2',
+      'body3',
+      'link2',
+      'link3',
+      'linkLabel',
+      'more',
+      'rows',
+      'variantStyle'
+    ]);
     // Every name is one the copy's property editor accepts when the schema is saved again.
     for (const k of Object.keys(copy.properties)) expect(() => checkPropName(k), k).not.toThrow();
     expect(JSON.stringify(copy.properties.body2.default)).toContain(about.id);
-    for (const k of ['link2', 'link3', 'more', 'variantStyle']) expect(copy.properties[k].default).toEqual({ type: 'page', target: about.id });
+    for (const k of ['link2', 'link3', 'more', 'variantStyle'])
+      expect(copy.properties[k].default).toEqual({ type: 'page', target: about.id });
     // A list item without the field moves as it is, and the copied schema keeps the field's default it shows.
     expect(copy.properties.rows.default).toEqual([{ id: expect.any(String) }]);
-    expect(JSON.stringify((copy.properties.rows as { fields: Record<string, { default: unknown }> }).fields.body.default)).toContain(about.id);
+    expect(JSON.stringify((copy.properties.rows as { fields: Record<string, { default: unknown }> }).fields.body.default)).toContain(
+      about.id
+    );
     // Every rich text property and list field is passed as the blocks the converted source renders.
     for (const k of ['body', 'body2', 'body3']) expect(copy.properties[k]).toMatchObject({ type: 'richtext', codeForm: 'blocks' });
     expect((copy.properties.rows as { fields: Record<string, unknown> }).fields.body).toMatchObject({ codeForm: 'blocks' });
@@ -289,30 +362,69 @@ describe('Convert to code within what a copy can keep', () => {
     const about = Object.values(s.pages).find((x) => x.title === 'About')!;
     const managed = (id: string, properties: Record<string, unknown>, nodes: Record<string, Record<string, unknown>>) => {
       const def = {
-        schemaVersion: s.manifest.schemaVersion, id, componentId: id, contractVersion: 1, kind: 'managed', owner: 'project', name: id, description: '', category: 'custom', tags: [], icon: 'component',
-        properties, parts: { root: { nodeId: 'root', label: 'Root' } },
+        schemaVersion: s.manifest.schemaVersion,
+        id,
+        componentId: id,
+        contractVersion: 1,
+        kind: 'managed',
+        owner: 'project',
+        name: id,
+        description: '',
+        category: 'custom',
+        tags: [],
+        icon: 'component',
+        properties,
+        parts: { root: { nodeId: 'root', label: 'Root' } },
         tree: { rootIds: ['root'], nodes: Object.fromEntries(Object.entries(nodes).map(([nid, n]) => [nid, { id: nid, ...n }])) },
-        provenance: { createdBy: 'user' }, license: 'Project'
+        provenance: { createdBy: 'user' },
+        license: 'Project'
       } as unknown as ComponentDefinition;
       s.components[id] = def;
       return def;
     };
     managed(
       'project.news',
-      { news: { type: 'list', label: 'News', itemLabel: 'Story', feed: 'entries', default: [], fields: { title: { type: 'string', label: 'Title', default: '' }, note: { type: 'richtext', label: 'Note', default: normalizeRichText(`[about](${about.route})`, s, 'Note') } } } },
-      { root: { kind: 'element', tag: 'section', children: ['each'] }, each: { kind: 'repeat', list: { $prop: 'news' }, children: ['note'] }, note: { kind: 'text', tag: 'div', rich: true, text: { $item: 'note' } } }
+      {
+        news: {
+          type: 'list',
+          label: 'News',
+          itemLabel: 'Story',
+          feed: 'entries',
+          default: [],
+          fields: {
+            title: { type: 'string', label: 'Title', default: '' },
+            note: { type: 'richtext', label: 'Note', default: normalizeRichText(`[about](${about.route})`, s, 'Note') }
+          }
+        }
+      },
+      {
+        root: { kind: 'element', tag: 'section', children: ['each'] },
+        each: { kind: 'repeat', list: { $prop: 'news' }, children: ['note'] },
+        note: { kind: 'text', tag: 'div', rich: true, text: { $item: 'note' } }
+      }
     );
-    const outer = managed('project.outernews', {}, { root: { kind: 'element', tag: 'section', children: ['inner'] }, inner: { kind: 'instance', definitionId: 'project.news', props: {} } });
+    const outer = managed(
+      'project.outernews',
+      {},
+      {
+        root: { kind: 'element', tag: 'section', children: ['inner'] },
+        inner: { kind: 'instance', definitionId: 'project.news', props: {} }
+      }
+    );
     const node = makeInstance(outer, {});
     home(s).nodes[node.id] = node;
     home(s).rootIds.push(node.id);
-    expect(() => applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])).toThrow(/a list that fills itself from a collection's entries, with a page link in a field's default/);
+    expect(() =>
+      applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])
+    ).toThrow(/a list that fills itself from a collection's entries, with a page link in a field's default/);
     // A field every row supplies itself never shows its default, and text written before blocks holds no link.
     const news = s.components['project.news'].properties.news as unknown as { fields: Record<string, unknown> };
     news.fields.note = { type: 'richtext', label: 'Note', default: ['Written as a string'] };
     news.fields.pageLink = { type: 'link', label: 'Link', default: { type: 'page', target: about.id } };
     outer.properties.intro = { type: 'richtext', label: 'Intro', default: ['Written before blocks', { type: 'p' }] as never };
-    expect(() => applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])).not.toThrow();
+    expect(() =>
+      applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])
+    ).not.toThrow();
   });
 
   it('refuses rather than give the copy more properties than a component may have', () => {
@@ -320,17 +432,36 @@ describe('Convert to code within what a copy can keep', () => {
     const about = Object.values(s.pages).find((x) => x.title === 'About')!;
     const properties = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`p${i}`, { type: 'string', label: `P${i}`, default: '' }]));
     const def = {
-      schemaVersion: s.manifest.schemaVersion, id: 'project.full', componentId: 'project.full', contractVersion: 1, kind: 'managed', owner: 'project', name: 'Full', description: '', category: 'custom', tags: [], icon: 'component',
+      schemaVersion: s.manifest.schemaVersion,
+      id: 'project.full',
+      componentId: 'project.full',
+      contractVersion: 1,
+      kind: 'managed',
+      owner: 'project',
+      name: 'Full',
+      description: '',
+      category: 'custom',
+      tags: [],
+      icon: 'component',
       properties,
       parts: { root: { nodeId: 'root', label: 'Root' } },
-      tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'element', tag: 'section', children: ['go'] }, go: { id: 'go', kind: 'link', link: { type: 'page', target: about.id }, label: 'Go', appearance: 'primary' } } },
-      provenance: { createdBy: 'user' }, license: 'Project'
+      tree: {
+        rootIds: ['root'],
+        nodes: {
+          root: { id: 'root', kind: 'element', tag: 'section', children: ['go'] },
+          go: { id: 'go', kind: 'link', link: { type: 'page', target: about.id }, label: 'Go', appearance: 'primary' }
+        }
+      },
+      provenance: { createdBy: 'user' },
+      license: 'Project'
     } as unknown as ComponentDefinition;
     s.components[def.id] = def;
     const node = makeInstance(def, {});
     home(s).nodes[node.id] = node;
     home(s).rootIds.push(node.id);
-    expect(() => applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])).toThrow(/too many properties/);
+    expect(() =>
+      applyOperations(s, [{ type: 'component.convertToCode', owner: { kind: 'page', id: s.site.homePageId }, nodeId: node.id }])
+    ).toThrow(/too many properties/);
   });
 });
 
@@ -344,7 +475,10 @@ describe('the runtime helpers code components share', () => {
     const blocks = [{ type: 'p', spans: [{ text: 'A ' }, { text: 'b', strong: true }, { text: ' ' }, { text: 'c', em: true }] }];
     const line = 'A **b** *c*';
     expect(richParagraphs(blocks)).toEqual([line]);
-    expect(richParagraphs([{ id: 'r1', rich: blocks, plain: blocks }, { id: 'r2' }], ['plain'])).toEqual([{ id: 'r1', rich: blocks, plain: [line] }, { id: 'r2' }]);
+    expect(richParagraphs([{ id: 'r1', rich: blocks, plain: blocks }, { id: 'r2' }], ['plain'])).toEqual([
+      { id: 'r1', rich: blocks, plain: [line] },
+      { id: 'r2' }
+    ]);
     expect(richParagraphs([{ id: 'r1', rich: blocks, plain: blocks }])).toEqual([{ id: 'r1', rich: [line], plain: [line] }]);
   });
 });

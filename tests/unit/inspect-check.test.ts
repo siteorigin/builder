@@ -8,7 +8,21 @@ import { failedImages, missingImages, missingSections, staleImages } from '../..
 
 /** Home with an image placed on the page, showing photo B (the page changed from photo A). */
 function page() {
-  const asset = (id: string, file: string) => ({ type: 'asset.add' as const, asset: { id, name: id, file, mime: 'image/jpeg', bytes: 1, width: 1600, height: 900, hash: id, kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' } });
+  const asset = (id: string, file: string) => ({
+    type: 'asset.add' as const,
+    asset: {
+      id,
+      name: id,
+      file,
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 1600,
+      height: 900,
+      hash: id,
+      kind: 'image' as const,
+      createdAt: '2026-01-01T00:00:00Z'
+    }
+  });
   let state = createStarterState('business', 'Test', false);
   const home = state.site.homePageId;
   const owner = { kind: 'page' as const, id: home };
@@ -46,18 +60,49 @@ describe('measured preview loads', () => {
     let { state, home } = page();
     const header = { kind: 'shell' as const, id: 'header' };
     const r = applyOperations(state, [{ type: 'node.insert', owner: header, primitive: 'image' }]);
-    state = applyOperations(r.state, [{ type: 'node.setContent', owner: header, nodeId: (r.results[0] as { nodeId: string }).nodeId, field: 'image', value: 'as_a' }]).state;
+    state = applyOperations(r.state, [
+      { type: 'node.setContent', owner: header, nodeId: (r.results[0] as { nodeId: string }).nodeId, field: 'image', value: 'as_a' }
+    ]).state;
     expect(staleImages(state, home, { images: { failed: 0, sources: ['/assets/a-11111111.jpg'] } })).toEqual([]);
   });
 
   it('counts library images a collection entry shows as current, and still flags one nothing uses (#2738)', () => {
     let { state, home } = page();
-    const asset = (id: string, file: string) => ({ type: 'asset.add' as const, asset: { id, name: id, file, mime: 'image/jpeg', bytes: 1, width: 1600, height: 900, hash: id, kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' } });
+    const asset = (id: string, file: string) => ({
+      type: 'asset.add' as const,
+      asset: {
+        id,
+        name: id,
+        file,
+        mime: 'image/jpeg',
+        bytes: 1,
+        width: 1600,
+        height: 900,
+        hash: id,
+        kind: 'image' as const,
+        createdAt: '2026-01-01T00:00:00Z'
+      }
+    });
     state = applyOperations(state, [
       asset('as_c', 'static/assets/c-33333333.jpg'),
       asset('as_d', 'static/assets/d-44444444.jpg'),
-      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', route: '/about/team/', pages: { detail: true, archive: false } },
-      { type: 'entry.create', collectionId: 'team', entryId: 'en_hannah', title: 'Hannah Wells', publishedAt: '2026-01-02', draft: false, featuredImage: 'as_a' }
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        name: 'Team',
+        kind: 'structured',
+        route: '/about/team/',
+        pages: { detail: true, archive: false }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'team',
+        entryId: 'en_hannah',
+        title: 'Hannah Wells',
+        publishedAt: '2026-01-02',
+        draft: false,
+        featuredImage: 'as_a'
+      }
     ] as EditOperation[]).state;
     const shown = (...paths: string[]) => ({ images: { failed: 0, sources: paths } });
     // Photo A only as an entry's featured image, as a team list on the page shows it.
@@ -65,7 +110,11 @@ describe('measured preview loads', () => {
     // An image field's value and a picture in an entry's text count the same way.
     const entry = state.collections.team.entries.en_hannah;
     const withFields = structuredClone(state);
-    withFields.collections.team.entries.en_hannah = { ...entry, values: { ...entry.values, portrait: { assetId: 'as_c' } }, body: [{ type: 'image', assetId: 'as_d', alt: '' }] } as typeof entry;
+    withFields.collections.team.entries.en_hannah = {
+      ...entry,
+      values: { ...entry.values, portrait: { assetId: 'as_c' } },
+      body: [{ type: 'image', assetId: 'as_d', alt: '' }]
+    } as typeof entry;
     expect(staleImages(withFields, home, shown('/assets/c-33333333.jpg', '/assets/d-44444444.jpg'))).toEqual([]);
     // A library image nothing in the pages, shell, components or collections uses is still stale.
     expect(staleImages(state, home, shown('/assets/c-33333333.jpg'))).toEqual(['/assets/c-33333333.jpg']);
@@ -94,7 +143,9 @@ describe('measured preview loads', () => {
     let r = applyOperations(state, [{ type: 'node.insert', owner, definitionId: design.id }]);
     const section = (r.results[0] as { nodeId: string }).nodeId;
     r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'image' }]);
-    state = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: (r.results[0] as { nodeId: string }).nodeId, field: 'image', value: 'as_a' }]).state;
+    state = applyOperations(r.state, [
+      { type: 'node.setContent', owner, nodeId: (r.results[0] as { nodeId: string }).nodeId, field: 'image', value: 'as_a' }
+    ]).state;
     const shown = ['/assets/b-22222222.jpg'];
     expect(missingImages(state, home, { images: { failed: 0, sources: shown } })).toEqual(['/assets/a-11111111.jpg']);
     // The same slot in a copy of the component with no place for it: what is put there is never shown.
@@ -113,7 +164,9 @@ describe('measured preview loads', () => {
     // Another file that only ends like a library path is not that library image.
     expect(staleImages(state, home, shown('/campaign/assets/a-11111111.jpg'))).toEqual([]);
     // A text property naming the file (a component can show an image from an address).
-    const named = applyOperations(state, [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'lead', value: 'See /assets/a-11111111.jpg' }]).state;
+    const named = applyOperations(state, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'lead', value: 'See /assets/a-11111111.jpg' }
+    ]).state;
     expect(staleImages(named, home, shown('/assets/a-11111111.jpg'))).toEqual([]);
     // A code component on the page can build an address this cannot follow.
     state = applyOperations(state, [{ type: 'component.createCode', name: 'Photo strip', source: '<div class="g"></div>' }]).state;

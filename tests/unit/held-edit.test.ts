@@ -6,7 +6,11 @@ import { listThemes } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { checkHeld, fieldKey, heldHeading, heldPrompt, readFields, shownField, typedText } from '@shared/held';
 import { runPhase, settledState } from '../../src/renderer/src/lib/savestate';
-import { saveStatusAnnouncement as saveAnnouncement, toolbarAnnouncement, unseenRunAnnouncement } from '../../src/renderer/src/lib/announce';
+import {
+  saveStatusAnnouncement as saveAnnouncement,
+  toolbarAnnouncement,
+  unseenRunAnnouncement
+} from '../../src/renderer/src/lib/announce';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const about = (s: ProjectState) => Object.values(s.pages).find((p) => p.title === 'About')!.id;
@@ -16,7 +20,11 @@ const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops)
 function check(base: ProjectState, now: ProjectState, ops: EditOperation[]) {
   const reads = readFields(base, ops);
   expect(reads?.every((r) => r.found)).toBe(true);
-  return checkHeld(now, ops, reads!.map((r) => (r.found ? r.value : undefined)));
+  return checkHeld(
+    now,
+    ops,
+    reads!.map((r) => (r.found ? r.value : undefined))
+  );
 }
 
 /** An instance whose component has a list property with items that have a text field. */
@@ -30,7 +38,9 @@ function listInstance(s: ProjectState) {
     for (const n of Object.values(tree.nodes)) {
       if (n.kind !== 'instance') continue;
       const def = s.components[n.definitionId];
-      const list = Object.entries(def.properties).find(([k, p]) => p.type === 'list' && Array.isArray(n.props[k]) && (n.props[k] as unknown[]).length >= 2);
+      const list = Object.entries(def.properties).find(
+        ([k, p]) => p.type === 'list' && Array.isArray(n.props[k]) && (n.props[k] as unknown[]).length >= 2
+      );
       if (!list) continue;
       const [prop, schema] = list as [string, { fields: Record<string, { type: string }> }];
       const field = Object.entries(schema.fields).find(([, f]) => f.type === 'string')?.[0];
@@ -88,9 +98,14 @@ describe('held edit field check', () => {
   it('reports an element the AI inserted as gone', () => {
     const s = fresh();
     const page = about(s);
-    const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: page }, parentId: null, index: 0, componentId: 'layout.section' }]);
+    const r = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: page }, parentId: null, index: 0, componentId: 'layout.section' }
+    ]);
     const nodeId = (r.results[0] as { nodeId: string }).nodeId;
-    expect(check(r.state, s, [{ type: 'node.rename', owner: { kind: 'page', id: page }, nodeId, name: 'Intro' }])).toEqual({ kind: 'gone', what: 'element' });
+    expect(check(r.state, s, [{ type: 'node.rename', owner: { kind: 'page', id: page }, nodeId, name: 'Intro' }])).toEqual({
+      kind: 'gone',
+      what: 'element'
+    });
   });
 
   it('reads a theme style with its theme, so a style whose default the AI changed is not applied blindly', () => {
@@ -111,14 +126,19 @@ describe('held edit field check', () => {
     const { owner, node, prop } = listInstance(s);
     const def = s.components[node.definitionId];
     // A property left unset shows its default: the AI changing that default changes what the author saw.
-    const scalar = Object.entries(def.properties).find(([k, p]) => p.type === 'string' && node.props[k] === undefined)?.[0] ?? Object.keys(def.properties).find((k) => k !== prop)!;
+    const scalar =
+      Object.entries(def.properties).find(([k, p]) => p.type === 'string' && node.props[k] === undefined)?.[0] ??
+      Object.keys(def.properties).find((k) => k !== prop)!;
     const propOp: EditOperation = { type: 'instance.setProp', owner, nodeId: node.id, prop: scalar, value: 'Typed' };
     const newDefault = structuredClone(s);
     (newDefault.components[node.definitionId].properties[scalar] as { default: unknown }).default = 'AI default';
     expect(check(newDefault, s, [propOp]).kind).toBe('changed');
     // Empty text is a value: stopping that restores an unset property (its default shows) is a change.
     const emptied = structuredClone(s);
-    (emptied.pages[owner.id] ?? emptied.site.shell[owner.id as 'header']).nodes[node.id] = { ...node, props: { ...node.props, [scalar]: '' } };
+    (emptied.pages[owner.id] ?? emptied.site.shell[owner.id as 'header']).nodes[node.id] = {
+      ...node,
+      props: { ...node.props, [scalar]: '' }
+    };
     const restoredUnset = structuredClone(s);
     delete ((restoredUnset.pages[owner.id] ?? restoredUnset.site.shell[owner.id as 'header']).nodes[node.id] as InstanceNode).props[scalar];
     expect(check(emptied, restoredUnset, [propOp]).kind).toBe('changed');
@@ -131,18 +151,34 @@ describe('held edit field check', () => {
     expect(check(repointed, s, [styleOp]).kind).toBe('changed');
   });
 
-  it('holds one card\'s own style: a reorder keeps it, a change to it conflicts, and a removed card is gone (#81)', () => {
+  it("holds one card's own style: a reorder keeps it, a change to it conflicts, and a removed card is gone (#81)", () => {
     const s = fresh();
     const home = s.pages[s.site.homePageId];
-    const grid = home.rootIds.map((id) => home.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId].componentId === 'features.grid')!;
+    const grid = home.rootIds
+      .map((id) => home.nodes[id] as InstanceNode)
+      .find((n) => s.components[n.definitionId].componentId === 'features.grid')!;
     const owner = { kind: 'page' as const, id: home.id };
     const [first, second] = (grid.props.items as Array<{ id: string }>).map((i) => i.id);
-    const op: EditOperation = { type: 'node.setStyle', owner, nodeId: grid.id, partId: 'card', itemId: second, scope: 'base', property: 'background', value: '#dbeeff' };
-    expect(check(s, apply(s, [{ type: 'instance.listMove', owner, nodeId: grid.id, prop: 'items', itemId: second, index: 0 }]), [op])).toEqual({ kind: 'apply' });
+    const op: EditOperation = {
+      type: 'node.setStyle',
+      owner,
+      nodeId: grid.id,
+      partId: 'card',
+      itemId: second,
+      scope: 'base',
+      property: 'background',
+      value: '#dbeeff'
+    };
+    expect(
+      check(s, apply(s, [{ type: 'instance.listMove', owner, nodeId: grid.id, prop: 'items', itemId: second, index: 0 }]), [op])
+    ).toEqual({ kind: 'apply' });
     // A sibling's own style is a different field.
     expect(check(s, apply(s, [{ ...op, itemId: first, value: '#ffeeee' }]), [op])).toEqual({ kind: 'apply' });
     expect(check(s, apply(s, [{ ...op, value: '#ffeeee' }]), [op]).kind).toBe('changed');
-    expect(check(s, apply(s, [{ type: 'instance.listRemove', owner, nodeId: grid.id, prop: 'items', itemId: second }]), [op])).toEqual({ kind: 'gone', what: 'list item' });
+    expect(check(s, apply(s, [{ type: 'instance.listRemove', owner, nodeId: grid.id, prop: 'items', itemId: second }]), [op])).toEqual({
+      kind: 'gone',
+      what: 'list item'
+    });
     expect(fieldKey([op])).not.toBe(fieldKey([{ ...op, itemId: undefined }]));
     expect(fieldKey([op])).not.toBe(fieldKey([{ ...op, itemId: first }]));
   });
@@ -150,9 +186,20 @@ describe('held edit field check', () => {
   it('holds a hover style apart from the resting one and from other states (#348)', () => {
     const s = fresh();
     const home = s.pages[s.site.homePageId];
-    const grid = home.rootIds.map((id) => home.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId].componentId === 'features.grid')!;
+    const grid = home.rootIds
+      .map((id) => home.nodes[id] as InstanceNode)
+      .find((n) => s.components[n.definitionId].componentId === 'features.grid')!;
     const owner = { kind: 'page' as const, id: home.id };
-    const op: EditOperation = { type: 'node.setStyle', owner, nodeId: grid.id, partId: 'card', scope: 'base', state: 'hover', property: 'background', value: '#dbeeff' };
+    const op: EditOperation = {
+      type: 'node.setStyle',
+      owner,
+      nodeId: grid.id,
+      partId: 'card',
+      scope: 'base',
+      state: 'hover',
+      property: 'background',
+      value: '#dbeeff'
+    };
     // A change to the resting background is another field; a change to the hover background is this one.
     expect(check(s, apply(s, [{ ...op, state: undefined, value: '#ffeeee' }]), [op])).toEqual({ kind: 'apply' });
     expect(check(s, apply(s, [{ ...op, value: '#ffeeee' }]), [op]).kind).toBe('changed');
@@ -161,7 +208,11 @@ describe('held edit field check', () => {
   });
 
   it('holds a Publish on the old address kept where the draft is, and a move on whether the page is a draft (#1363)', () => {
-    const s = apply(fresh(), [{ type: 'redirect.add', from: '/old-team/', to: '/contact/' }, { type: 'page.create', pageId: 'pg_draft', title: 'Rewrite' }, { type: 'page.update', pageId: 'pg_draft', draft: true }]);
+    const s = apply(fresh(), [
+      { type: 'redirect.add', from: '/old-team/', to: '/contact/' },
+      { type: 'page.create', pageId: 'pg_draft', title: 'Rewrite' },
+      { type: 'page.update', pageId: 'pg_draft', draft: true }
+    ]);
     const publish: EditOperation[] = [{ type: 'page.update', pageId: 'pg_draft', draft: false }];
     // Published where it was held, the draft takes nothing over; moved meanwhile onto the old address, it would.
     expect(check(s, apply(s, [{ type: 'page.update', pageId: 'pg_draft', title: 'Rewrite 2' }]), publish)).toEqual({ kind: 'apply' });
@@ -180,25 +231,53 @@ describe('held edit field check', () => {
     const { owner, node, prop, items } = listInstance(s);
     const page = about(s);
     const aiRoute = apply(s, [{ type: 'page.update', pageId: page, route: '/our-team/' }]);
-    const linked: EditOperation = { type: 'instance.setProp', owner, nodeId: node.id, prop, itemId: items[0].id, field: 'label', value: 'See [us](/our-team/)' };
+    const linked: EditOperation = {
+      type: 'instance.setProp',
+      owner,
+      nodeId: node.id,
+      prop,
+      itemId: items[0].id,
+      field: 'label',
+      value: 'See [us](/our-team/)'
+    };
     expect(check(aiRoute, s, [linked]).kind).toBe('changed');
     expect(check(aiRoute, s, [{ ...linked, value: 'No link here' }])).toEqual({ kind: 'apply' });
     // Only the pages its links name matter: a link elsewhere ignores the AI's route change.
-    expect(check(aiRoute, s, [{ ...linked, value: 'See [our site](https://example.com/) or [contact](/contact/)' }])).toEqual({ kind: 'apply' });
+    expect(check(aiRoute, s, [{ ...linked, value: 'See [our site](https://example.com/) or [contact](/contact/)' }])).toEqual({
+      kind: 'apply'
+    });
 
-    const custom = { id: 'color.custom-accent', label: 'Accent', group: 'color', value: '#ff0000' } as unknown as ProjectState['tokens']['custom'][number];
+    const custom = {
+      id: 'color.custom-accent',
+      label: 'Accent',
+      group: 'color',
+      value: '#ff0000'
+    } as unknown as ProjectState['tokens']['custom'][number];
     const withCustom = structuredClone(s);
     withCustom.tokens.custom.push(custom);
     const recreated = structuredClone(withCustom);
     recreated.tokens.custom[recreated.tokens.custom.length - 1] = { ...custom, label: 'Highlight' };
     expect(check(recreated, withCustom, [{ type: 'token.set', tokenId: custom.id, value: '#00ff00' }]).kind).toBe('changed');
     expect(check(recreated, withCustom, [{ type: 'token.rename', tokenId: custom.id, label: 'Brand accent' }]).kind).toBe('changed');
-    expect(check(withCustom, s, [{ type: 'token.set', tokenId: custom.id, value: '#00ff00' }])).toEqual({ kind: 'gone', what: 'site style' });
+    expect(check(withCustom, s, [{ type: 'token.set', tokenId: custom.id, value: '#00ff00' }])).toEqual({
+      kind: 'gone',
+      what: 'site style'
+    });
 
-    const font = { id: 'a_font1', kind: 'font', name: 'Atlas', file: 'atlas.woff2', font: { family: 'Atlas', weight: '400', style: 'normal' } } as unknown as ProjectState['assets']['assets'][string];
+    const font = {
+      id: 'a_font1',
+      kind: 'font',
+      name: 'Atlas',
+      file: 'atlas.woff2',
+      font: { family: 'Atlas', weight: '400', style: 'normal' }
+    } as unknown as ProjectState['assets']['assets'][string];
     const withFont = structuredClone(s);
     withFont.assets.assets[font.id] = font;
-    const rename: EditOperation = { type: 'asset.update', assetId: font.id, font: { family: 'Atlas Editorial', weight: '400', style: 'normal' } };
+    const rename: EditOperation = {
+      type: 'asset.update',
+      assetId: font.id,
+      font: { family: 'Atlas Editorial', weight: '400', style: 'normal' }
+    };
     expect(check(withFont, withFont, [rename])).toEqual({ kind: 'apply' });
     // Anything the AI changed anywhere may be a use of the family the rename rewrites.
     const aiElsewhere = apply(withFont, [{ type: 'page.update', pageId: page, description: 'AI words' }]);
@@ -215,10 +294,17 @@ describe('held edit field check', () => {
   it('holds only field edits: a gesture or a variant rule is not one', () => {
     const s = fresh();
     expect(readFields(s, [{ type: 'page.remove', pageId: about(s) }])).toBeNull();
-    expect(readFields(s, [{ type: 'page.update', pageId: about(s), title: 'A' }, { type: 'page.reorder', pageIds: s.site.pageOrder }])).toBeNull();
+    expect(
+      readFields(s, [
+        { type: 'page.update', pageId: about(s), title: 'A' },
+        { type: 'page.reorder', pageIds: s.site.pageOrder }
+      ])
+    ).toBeNull();
     expect(readFields(s, [])).toBeNull();
     const { owner, node } = listInstance(s);
-    expect(readFields(s, [{ type: 'node.setStyle', owner, nodeId: node.id, variant: 'dark', scope: 'base', property: 'gap', value: null }])).toBeNull();
+    expect(
+      readFields(s, [{ type: 'node.setStyle', owner, nodeId: node.id, variant: 'dark', scope: 'base', property: 'gap', value: null }])
+    ).toBeNull();
     expect(readFields(s, [{ type: 'node.setStyle', owner, nodeId: node.id, scope: 'base', property: 'gap', value: null }])).not.toBeNull();
   });
 
@@ -233,8 +319,14 @@ describe('held edit field check', () => {
     expect(fieldKey([{ type: 'token.set', tokenId: 'text.body', value: { tracking: '0.01em' } }])).not.toBe(size);
     // An instance style with no part is its root's.
     const owner = { kind: 'page' as const, id: 'pg_1' };
-    expect(fieldKey([{ type: 'node.setStyle', owner, nodeId: 'n_1', scope: 'base', property: 'gap', value: null }])).toBe(fieldKey([{ type: 'node.setStyle', owner, nodeId: 'n_1', partId: 'root', scope: 'base', property: 'gap', value: { token: 'space.md' } }]));
-    expect(fieldKey([{ type: 'node.setStyle', owner, nodeId: 'n_1', scope: 'base', property: 'gap', value: null }])).not.toBe(fieldKey([{ type: 'node.setStyle', owner, nodeId: 'n_1', scope: 'phone', property: 'gap', value: null }]));
+    expect(fieldKey([{ type: 'node.setStyle', owner, nodeId: 'n_1', scope: 'base', property: 'gap', value: null }])).toBe(
+      fieldKey([
+        { type: 'node.setStyle', owner, nodeId: 'n_1', partId: 'root', scope: 'base', property: 'gap', value: { token: 'space.md' } }
+      ])
+    );
+    expect(fieldKey([{ type: 'node.setStyle', owner, nodeId: 'n_1', scope: 'base', property: 'gap', value: null }])).not.toBe(
+      fieldKey([{ type: 'node.setStyle', owner, nodeId: 'n_1', scope: 'phone', property: 'gap', value: null }])
+    );
   });
 
   it('shows the author what they typed and what the field holds now', () => {
@@ -249,19 +341,32 @@ describe('held edit field check', () => {
 });
 
 describe('held not-found link labels (issue #1934)', () => {
-  const relabel = (target: string, label: string): EditOperation => ({ type: 'site.update', notFoundLinkText: { link: { type: 'page', target }, label } });
+  const relabel = (target: string, label: string): EditOperation => ({
+    type: 'site.update',
+    notFoundLinkText: { link: { type: 'page', target }, label }
+  });
 
   it('reads and checks only the label of the link typed for, and says when that link is gone', () => {
     const s = apply(fresh(), [{ type: 'page.create', pageId: 'pg_courses', title: 'Courses', route: '/courses/' }]);
     const home = s.site.homePageId;
-    const base = apply(s, [{ type: 'site.update', notFoundLinks: [{ label: 'Courses', link: { type: 'page', target: 'pg_courses' } }, { label: 'Start', link: { type: 'page', target: home } }] }]);
+    const base = apply(s, [
+      {
+        type: 'site.update',
+        notFoundLinks: [
+          { label: 'Courses', link: { type: 'page', target: 'pg_courses' } },
+          { label: 'Start', link: { type: 'page', target: home } }
+        ]
+      }
+    ]);
     const op = relabel('pg_courses', 'All courses');
     expect(readFields(base, [op])).toEqual([{ found: true, value: { notFoundLinkText: 'Courses' } }]);
     expect(typedText(op)).toBe('All courses');
     expect(shownField(op, { notFoundLinkText: 'Courses' })).toBe('Courses');
     // The other link changing, or the links moving, meanwhile is no conflict.
     expect(check(base, apply(base, [relabel(home, 'Home again')]), [op])).toEqual({ kind: 'apply' });
-    expect(check(base, apply(base, [{ type: 'site.update', notFoundLinks: [...base.site.notFoundLinks!].reverse() }]), [op])).toEqual({ kind: 'apply' });
+    expect(check(base, apply(base, [{ type: 'site.update', notFoundLinks: [...base.site.notFoundLinks!].reverse() }]), [op])).toEqual({
+      kind: 'apply'
+    });
     // The label itself changing is.
     expect(check(base, apply(base, [relabel('pg_courses', 'Classes')]), [op]).kind).toBe('changed');
     // So is the link going.
@@ -282,7 +387,9 @@ describe('held visitor text (issue #71)', () => {
     expect(typedText(op)).toBe('افتح القائمة');
     expect(shownField(op, { visitorText: 'اعرض القائمة' })).toBe('اعرض القائمة');
     // Another piece, or the same piece in another language, changing meanwhile is no conflict.
-    expect(check(base, apply(base, [set('ar', { skipLink: 'إلى المحتوى' }), set('he', { menu: 'תפריט' })]), [op])).toEqual({ kind: 'apply' });
+    expect(check(base, apply(base, [set('ar', { skipLink: 'إلى المحتوى' }), set('he', { menu: 'תפריט' })]), [op])).toEqual({
+      kind: 'apply'
+    });
     // The piece itself changing is.
     expect(check(base, apply(base, [set('ar', { menu: '' })]), [op])).toEqual({ kind: 'changed', current: [{ visitorText: undefined }] });
     // Several pieces at once are read one by one, and any of them changing is a conflict.
@@ -296,7 +403,9 @@ describe('held visitor text (issue #71)', () => {
     expect(check(base, hand, [op]).kind).toBe('changed');
     // The direction is a field of its own.
     expect(readFields(base, [{ type: 'site.update', direction: 'rtl' }])).toEqual([{ found: true, value: { direction: undefined } }]);
-    expect(check(base, apply(base, [{ type: 'site.update', direction: 'ltr' }]), [{ type: 'site.update', direction: 'rtl' }]).kind).toBe('changed');
+    expect(check(base, apply(base, [{ type: 'site.update', direction: 'ltr' }]), [{ type: 'site.update', direction: 'rtl' }]).kind).toBe(
+      'changed'
+    );
   });
 
   it('keeps edits of different pieces apart, and lets a newer edit of the same piece replace an older one', () => {
@@ -308,54 +417,85 @@ describe('held visitor text (issue #71)', () => {
 
 describe('held edit row', () => {
   it('offers Save now while the AI waits for an answer it can be saved beside, and only then (#1281)', () => {
-    expect(heldPrompt({ phase: 'waiting', text: 'x' }, true, 'asking', true)).toEqual({ message: 'Not saved yet: the AI is waiting for your answer.', actions: ['save-now', 'stop-apply', 'discard'] });
+    expect(heldPrompt({ phase: 'waiting', text: 'x' }, true, 'asking', true)).toEqual({
+      message: 'Not saved yet: the AI is waiting for your answer.',
+      actions: ['save-now', 'stop-apply', 'discard']
+    });
     // The app's own question about where forms send, or the AI at work: today's choices.
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, true, 'asking', false).actions).toEqual(['stop-apply', 'discard']);
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, true, 'working', true).actions).toEqual(['stop-apply', 'discard']);
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, true, 'checking', true).actions).toEqual(['stop-apply', 'discard']);
     // Refused because the request changed what it writes: it says why and waits for the request to end.
-    expect(heldPrompt({ phase: 'waiting', text: 'x', waitsForEnd: true, note: 'Your edit can be saved once the AI request ends.' }, true, 'asking', true)).toEqual({
+    expect(
+      heldPrompt(
+        { phase: 'waiting', text: 'x', waitsForEnd: true, note: 'Your edit can be saved once the AI request ends.' },
+        true,
+        'asking',
+        true
+      )
+    ).toEqual({
       message: 'Not saved yet: the AI is waiting for your answer. Your edit can be saved once the AI request ends.',
       actions: ['stop-apply', 'discard']
     });
     // Once the AI has finished, it is applied as before.
     expect(heldPrompt({ phase: 'waiting', text: 'x', waitsForEnd: true }, false, null, false).actions).toEqual(['apply', 'discard']);
     // An edit held because its field changed somewhere else is the author's to settle, never saved beside a question.
-    expect(heldPrompt({ phase: 'waiting', text: 'x', cause: 'elsewhere' }, true, 'asking', true).actions).toEqual(['stop-apply', 'discard']);
+    expect(heldPrompt({ phase: 'waiting', text: 'x', cause: 'elsewhere' }, true, 'asking', true).actions).toEqual([
+      'stop-apply',
+      'discard'
+    ]);
   });
 
   it('offers to stop the AI while it works, and to apply once it has finished', () => {
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, true).actions).toEqual(['stop-apply', 'discard']);
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, false).actions).toEqual(['apply', 'discard']);
-    expect(heldPrompt({ phase: 'applying', text: 'x', stopping: true }, true)).toEqual({ message: 'Stopping the AI. Your edit is applied once its changes are undone.', actions: ['discard'] });
+    expect(heldPrompt({ phase: 'applying', text: 'x', stopping: true }, true)).toEqual({
+      message: 'Stopping the AI. Your edit is applied once its changes are undone.',
+      actions: ['discard']
+    });
     // Once the save is on its way it cannot be called back.
     expect(heldPrompt({ phase: 'applying', text: 'x', writing: true }, true)).toEqual({ message: 'Saving your edit.', actions: [] });
-    expect(heldPrompt({ phase: 'waiting', text: 'x', note: 'The AI is working on another request.' }, true).message).toBe('Not saved yet: the AI is working. The AI is working on another request.');
+    expect(heldPrompt({ phase: 'waiting', text: 'x', note: 'The AI is working on another request.' }, true).message).toBe(
+      'Not saved yet: the AI is working. The AI is working on another request.'
+    );
   });
 
   it('explains a changed field with what it holds now, and a gone target with what can still be done', () => {
-    expect(heldPrompt({ phase: 'changed', text: 'Mine', currentText: 'Old' }, false)).toEqual({ message: 'Not applied: this changed while the AI was working and now holds “Old”. Replace it with your edit?', actions: ['replace', 'discard'] });
+    expect(heldPrompt({ phase: 'changed', text: 'Mine', currentText: 'Old' }, false)).toEqual({
+      message: 'Not applied: this changed while the AI was working and now holds “Old”. Replace it with your edit?',
+      actions: ['replace', 'discard']
+    });
     expect(heldPrompt({ phase: 'changed', text: 'Mine', currentText: '' }, false).message).toContain('now holds nothing');
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, true, 'asking').message).toBe('Not saved yet: the AI is waiting for your answer.');
     // Stop while it waits: the row follows the toolbar to stopping, never back to working.
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, true, 'stopping').message).toBe('Not saved yet: the AI is stopping.');
     expect(heldPrompt({ phase: 'waiting', text: 'x' }, true).message).toBe('Not saved yet: the AI is working.');
     expect(heldPrompt({ phase: 'gone', text: 'Our people', note: 'page' }, false)).toEqual({
-      message: 'Not applied: the page this edit was for no longer exists, so there is nothing to apply it to. Copy your text to use it elsewhere.',
+      message:
+        'Not applied: the page this edit was for no longer exists, so there is nothing to apply it to. Copy your text to use it elsewhere.',
       actions: ['copy', 'discard']
     });
     expect(heldPrompt({ phase: 'gone', text: null, note: 'element' }, false).actions).toEqual(['discard']);
-    expect(heldPrompt({ phase: 'failed', text: 'x', note: 'Another page already uses /team/.' }, false)).toEqual({ message: 'Not applied: Another page already uses /team/.', actions: ['retry', 'discard'] });
+    expect(heldPrompt({ phase: 'failed', text: 'x', note: 'Another page already uses /team/.' }, false)).toEqual({
+      message: 'Not applied: Another page already uses /team/.',
+      actions: ['retry', 'discard']
+    });
   });
 
   it('explains a field changed somewhere else while it was typed, never as the AI’s doing, and offers the typed text (#82)', () => {
     expect(heldPrompt({ phase: 'changed', text: 'Typed', currentText: 'From the file', cause: 'elsewhere' }, false)).toEqual({
-      message: 'Not saved: this changed somewhere else while you were typing and now holds “From the file”. Replace it with your edit, or keep it and discard yours?',
+      message:
+        'Not saved: this changed somewhere else while you were typing and now holds “From the file”. Replace it with your edit, or keep it and discard yours?',
       actions: ['replace', 'copy', 'discard']
     });
-    expect(heldPrompt({ phase: 'changed', text: null, currentText: 'x', cause: 'elsewhere' }, false).actions).toEqual(['replace', 'discard']);
+    expect(heldPrompt({ phase: 'changed', text: null, currentText: 'x', cause: 'elsewhere' }, false).actions).toEqual([
+      'replace',
+      'discard'
+    ]);
     expect(heldPrompt({ phase: 'changed', text: 'Typed', currentText: 'x', cause: 'elsewhere' }, true).message).not.toMatch(/AI/);
-    expect(heldPrompt({ phase: 'failed', text: 'Typed', note: 'home.json was changed outside SiteOrigin Builder.', cause: 'elsewhere' }, false)).toEqual({
+    expect(
+      heldPrompt({ phase: 'failed', text: 'Typed', note: 'home.json was changed outside SiteOrigin Builder.', cause: 'elsewhere' }, false)
+    ).toEqual({
       message: 'Not saved: home.json was changed outside SiteOrigin Builder.',
       actions: ['retry', 'copy', 'discard']
     });
@@ -414,7 +554,9 @@ describe('toolbar save state', () => {
     // A question that ends the request (Stop, or a failure) is announced as how it ended.
     expect(saveAnnouncement('asking', 'saved', { run: 'cancelled' })).toBe('AI stopped');
     expect(saveAnnouncement('checking', 'saved', { run: 'completed' })).toBe('AI changes saved');
-    expect(saveAnnouncement('asking', 'held', { run: 'cancelled', edit: 'held' })).toBe('AI stopped. Your edit was not applied. Review it below');
+    expect(saveAnnouncement('asking', 'held', { run: 'cancelled', edit: 'held' })).toBe(
+      'AI stopped. Your edit was not applied. Review it below'
+    );
   });
 
   it('announces a request that ended before it began working, which moved no save state (#83)', () => {
@@ -437,7 +579,9 @@ describe('toolbar save state', () => {
     expect(toolbarAnnouncement('stopping', 'stopping', 'saved', true, { run: 'cancelled' }).say).toBeNull();
     expect(toolbarAnnouncement('asking', 'asking', 'saved', true, { run: 'failed' }).say).toBeNull();
     expect(toolbarAnnouncement('stopping', 'busy', 'saved', false, { run: 'cancelled' })).toEqual({ say: '', before: 'stopping' });
-    expect(toolbarAnnouncement('busy', 'saved', 'stopping', false, { run: 'cancelled', edit: 'saved' }).say).toBe('AI stopped. Your edit was saved');
+    expect(toolbarAnnouncement('busy', 'saved', 'stopping', false, { run: 'cancelled', edit: 'saved' }).say).toBe(
+      'AI stopped. Your edit was saved'
+    );
   });
 
   it('announces how the request really ended, not "AI changes saved" for every ending', () => {
@@ -446,13 +590,21 @@ describe('toolbar save state', () => {
     expect(saveAnnouncement('checking', 'saved', { run: 'failed' })).toBe('AI request failed');
     expect(saveAnnouncement('checking', 'saved', { run: 'completed' })).toBe('AI changes saved');
     expect(saveAnnouncement('checking', 'saved', { run: 'partial' })).toBe('AI did part of the request. Its changes so far were saved');
-    expect(saveAnnouncement('checking', 'saved', { run: 'partial', edit: 'saved' })).toBe('AI did part of the request. Its changes so far were saved. Your edit was saved');
-    expect(saveAnnouncement('checking', 'held', { run: 'partial' })).toBe('AI did part of the request. Its changes so far were saved. Your edit is not saved yet');
+    expect(saveAnnouncement('checking', 'saved', { run: 'partial', edit: 'saved' })).toBe(
+      'AI did part of the request. Its changes so far were saved. Your edit was saved'
+    );
+    expect(saveAnnouncement('checking', 'held', { run: 'partial' })).toBe(
+      'AI did part of the request. Its changes so far were saved. Your edit is not saved yet'
+    );
     expect(saveAnnouncement('checking', 'saved', { run: 'cancelled', edit: 'saved' })).toBe('AI stopped. Your edit was saved');
     expect(saveAnnouncement('checking', 'held', { run: 'completed' })).toBe('AI changes saved. Your edit is not saved yet');
-    expect(saveAnnouncement('checking', 'held', { run: 'cancelled', edit: 'saved' })).toBe('AI stopped. Your edit was saved. Another edit is not saved yet');
+    expect(saveAnnouncement('checking', 'held', { run: 'cancelled', edit: 'saved' })).toBe(
+      'AI stopped. Your edit was saved. Another edit is not saved yet'
+    );
     expect(saveAnnouncement('checking', 'held', { run: null, edit: 'held' })).toBe('Your edit was not applied. Review it below');
-    expect(saveAnnouncement('checking', 'saved', { run: 'conflicted' })).toBe('AI stopped. A file changed outside SiteOrigin Builder, so its changes were kept for review');
+    expect(saveAnnouncement('checking', 'saved', { run: 'conflicted' })).toBe(
+      'AI stopped. A file changed outside SiteOrigin Builder, so its changes were kept for review'
+    );
     expect(saveAnnouncement('saved', 'checking', null)).toBe('AI is checking its changes');
     // "Apply my edit" after the AI had finished: a save of the author's edit, not an AI check.
     expect(saveAnnouncement('held', 'saved', { run: null, edit: 'saved' })).toBe('Your edit was saved');
@@ -466,10 +618,22 @@ describe('toolbar save state', () => {
 describe('held custom field values (#675)', () => {
   const team = () =>
     apply(fresh(), [
-      { type: 'collection.create', collectionId: 'team', kind: 'structured', hasBody: false, pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role', default: '' }, department: { type: 'string', label: 'Department', default: '' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        kind: 'structured',
+        hasBody: false,
+        pages: { detail: false, archive: false },
+        fields: { role: { type: 'string', label: 'Role', default: '' }, department: { type: 'string', label: 'Department', default: '' } }
+      },
       { type: 'entry.create', collectionId: 'team', entryId: 'en_ana1', title: 'Ana', values: { role: 'Potter' } }
     ]);
-  const set = (values: Record<string, unknown>): EditOperation => ({ type: 'entry.update', collectionId: 'team', entryId: 'en_ana1', values });
+  const set = (values: Record<string, unknown>): EditOperation => ({
+    type: 'entry.update',
+    collectionId: 'team',
+    entryId: 'en_ana1',
+    values
+  });
 
   it('keeps each field its own: a held role is replaced by a newer role, never by a department', () => {
     expect(fieldKey([set({ role: 'Glazer' })])).toBe(fieldKey([set({ role: 'Kiln lead' })]));
@@ -481,18 +645,45 @@ describe('held custom field values (#675)', () => {
     const op = set({ role: 'Glazer' });
     expect(check(base, apply(base, [set({ department: 'Studio' })]), [op]).kind).toBe('apply');
     expect(check(base, apply(base, [set({ role: 'Kiln lead' })]), [op]).kind).toBe('changed');
-    const retyped = apply(base, [{ type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role', default: 'Maker' }, department: { type: 'string', label: 'Department', default: '' } } }]);
+    const retyped = apply(base, [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          role: { type: 'string', label: 'Role', default: 'Maker' },
+          department: { type: 'string', label: 'Department', default: '' }
+        }
+      }
+    ]);
     expect(check(base, retyped, [op]).kind).toBe('changed');
   });
 
   it('has nowhere to put a held value once its field is removed, and stops on the field made another kind', () => {
     const base = team();
     const op = set({ role: 'Glazer' });
-    const only = (fields: Record<string, unknown>) => apply(base, [{ type: 'collection.update', collectionId: 'team', fields } as EditOperation]);
-    expect(check(base, only({ department: { type: 'string', label: 'Department', default: '' } }), [op])).toEqual({ kind: 'gone', what: 'field' });
-    expect(check(base, only({ role: { type: 'string', label: 'Role', default: '', multiline: true }, department: { type: 'string', label: 'Department', default: '' } }), [op]).kind).toBe('changed');
+    const only = (fields: Record<string, unknown>) =>
+      apply(base, [{ type: 'collection.update', collectionId: 'team', fields } as EditOperation]);
+    expect(check(base, only({ department: { type: 'string', label: 'Department', default: '' } }), [op])).toEqual({
+      kind: 'gone',
+      what: 'field'
+    });
+    expect(
+      check(
+        base,
+        only({
+          role: { type: 'string', label: 'Role', default: '', multiline: true },
+          department: { type: 'string', label: 'Department', default: '' }
+        }),
+        [op]
+      ).kind
+    ).toBe('changed');
     // Groupings one by one too.
-    const tag = (terms: Record<string, string[]>): EditOperation => ({ type: 'entry.update', collectionId: 'team', entryId: 'en_ana1', terms });
+    const tag = (terms: Record<string, string[]>): EditOperation => ({
+      type: 'entry.update',
+      collectionId: 'team',
+      entryId: 'en_ana1',
+      terms
+    });
     expect(fieldKey([tag({ offices: [] })])).not.toBe(fieldKey([tag({ skills: [] })]));
   });
 
@@ -501,29 +692,71 @@ describe('held custom field values (#675)', () => {
       { type: 'collection.create', collectionId: 'posts' },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_post1', title: 'Post', body: ['Words.'] }
     ]);
-    const picture: EditOperation = { type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', bodyPicture: { block: 0, decorative: true } };
+    const picture: EditOperation = {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_post1',
+      bodyPicture: { block: 0, decorative: true }
+    };
     const quiet: EditOperation = { type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageDecorative: true };
     // The text typed meanwhile is a conflict for a held picture edit; the title is not.
-    expect(check(base, apply(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', body: ['Other words.'] }]), [picture]).kind).toBe('changed');
-    expect(check(base, apply(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', title: 'Renamed' }]), [picture]).kind).toBe('apply');
-    expect(fieldKey([quiet])).not.toBe(fieldKey([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageAlt: 'Words' }]));
+    expect(
+      check(base, apply(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', body: ['Other words.'] }]), [picture])
+        .kind
+    ).toBe('changed');
+    expect(
+      check(base, apply(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', title: 'Renamed' }]), [picture]).kind
+    ).toBe('apply');
+    expect(fieldKey([quiet])).not.toBe(
+      fieldKey([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageAlt: 'Words' }])
+    );
     // Held for one picture, it never lands on another chosen meanwhile, even with neither marked nor described.
     const [imgA, imgB] = ['img_a', 'img_b'];
-    for (const id of [imgA, imgB]) base.assets.assets[id] = { id, name: id, file: `static/assets/${id}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 10, width: 800, height: 600, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
+    for (const id of [imgA, imgB])
+      base.assets.assets[id] = {
+        id,
+        name: id,
+        file: `static/assets/${id}-1a2b3c4d.jpg`,
+        mime: 'image/jpeg',
+        bytes: 10,
+        width: 800,
+        height: 600,
+        hash: id,
+        kind: 'image',
+        createdAt: '2026-01-01T00:00:00.000Z'
+      };
     const pictured = apply(base, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImage: imgA }]);
     const other = apply(pictured, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImage: imgB }]);
     expect(check(pictured, other, [quiet]).kind).toBe('changed');
-    expect(check(pictured, other, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageAlt: 'Words' }]).kind).toBe('changed');
+    expect(
+      check(pictured, other, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageAlt: 'Words' }]).kind
+    ).toBe('changed');
     // Turning it off or clearing the words is of that picture too.
-    expect(check(pictured, other, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageDecorative: false }]).kind).toBe('changed');
-    expect(check(pictured, other, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageAlt: null }]).kind).toBe('changed');
+    expect(
+      check(pictured, other, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageDecorative: false }]).kind
+    ).toBe('changed');
+    expect(
+      check(pictured, other, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', featuredImageAlt: null }]).kind
+    ).toBe('changed');
     // Marked meanwhile on the same picture is a conflict too; its title changed is not.
     expect(check(pictured, apply(pictured, [quiet]), [quiet]).kind).toBe('changed');
-    expect(check(pictured, apply(pictured, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', title: 'Renamed' }]), [quiet]).kind).toBe('apply');
+    expect(
+      check(pictured, apply(pictured, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_post1', title: 'Renamed' }]), [quiet])
+        .kind
+    ).toBe('apply');
   });
 
   it('shows what a field with no value of its own holds: its default', () => {
-    const base = apply(team(), [{ type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role', default: 'Maker' }, department: { type: 'string', label: 'Department', default: '' } } }]);
+    const base = apply(team(), [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          role: { type: 'string', label: 'Role', default: 'Maker' },
+          department: { type: 'string', label: 'Department', default: '' }
+        }
+      }
+    ]);
     const op = set({ department: 'Studio' });
     const read = readFields(base, [op])![0];
     expect(read.found && shownField(op, read.value)).toBe('');
@@ -558,7 +791,10 @@ describe('heldHeading', () => {
 });
 
 describe('held site name and description in another language (#3127)', () => {
-  const set = (language: string, patch: { name?: string; description?: string }): EditOperation => ({ type: 'site.update', siteText: { language, ...patch } });
+  const set = (language: string, patch: { name?: string; description?: string }): EditOperation => ({
+    type: 'site.update',
+    siteText: { language, ...patch }
+  });
 
   it('reads and checks only the piece typed, in its language', () => {
     const base = apply(fresh(), [set('ar', { name: 'مركز' })]);

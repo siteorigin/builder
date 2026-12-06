@@ -64,8 +64,10 @@ async function shot(state, check, themes = BOTH, { text = null, crop = null } = 
     await setTheme(theme);
     await pause(150);
     const target = win.locator(check).first();
-    if (!(await target.isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
-    if (text && !(await target.innerText()).includes(text)) throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
+    if (!(await target.isVisible().catch(() => false)))
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+    if (text && !(await target.innerText()).includes(text))
+      throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     if (crop) await win.locator(crop).first().screenshot({ path });
     else await win.screenshot({ path });

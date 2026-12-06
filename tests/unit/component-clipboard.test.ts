@@ -21,28 +21,55 @@ let pending: Promise<unknown> = Promise.resolve();
 const track = <T>(p: Promise<T>) => ((pending = p), p);
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) => track(session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh)),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) =>
+      track(session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh)),
     undo: () => track(session.undo().then(refresh)),
     copy: (pageId: string, nodeId: string | string[], rev: number, key?: string) =>
       app.copy(
-        () => (key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' })),
+        () =>
+          key === opening ? session.copy(pageId, nodeId, rev) : Promise.resolve({ ok: false, message: 'That project is no longer open.' }),
         (r) => (r.ok ? { kind: 'element', dir, projectId: session.state.manifest.projectId } : null)
       ),
     copyComponent: (definitionId: string, key: string) =>
       app.copy(
-        () => (key === opening ? componentCopy(session.state, dir, definitionId) : { ok: false as const, message: 'That project is no longer open.' }),
+        () =>
+          key === opening
+            ? componentCopy(session.state, dir, definitionId)
+            : { ok: false as const, message: 'That project is no longer open.' },
         (r) => (r.ok ? r.copy : null)
       ),
     // A paste into another project (#3475), as the app takes it: only the copy it holds, here placed as a node.insert of
     // the same definition stands in for the package import that lands it (main/controller.ts pasteComponent).
-    pasteComponent: vi.fn(async (copyId: string, place: SavedInsertPlace, key: string, revision: number, _again?: { definitionId: string; place: SavedInsertPlace }) => {
-      const held = app.component(copyId);
-      if (!held) return { ok: false, gone: true, message: 'Nothing was pasted. Something else has been copied since. Paste again to paste it.' };
-      if (key !== opening) return { ok: false, message: 'The project was closed before the component could be pasted.' };
-      const r = await session.apply({ operations: [{ type: 'node.insert', ...place, definitionId: held.copy.definitionId }], expectedRevision: revision }, { label: `Paste ${held.copy.label}`, source: 'user' });
-      refresh(r);
-      return r.ok ? { ok: true, nodeId: r.results![0].nodeId as string, definitionId: held.copy.definitionId, name: `${held.copy.label} 2`, revision: r.revision, entryId: r.entryId, notes: ['A link was left out.'] } : { ok: false, message: r.error?.message };
-    }),
+    pasteComponent: vi.fn(
+      async (
+        copyId: string,
+        place: SavedInsertPlace,
+        key: string,
+        revision: number,
+        _again?: { definitionId: string; place: SavedInsertPlace }
+      ) => {
+        const held = app.component(copyId);
+        if (!held)
+          return { ok: false, gone: true, message: 'Nothing was pasted. Something else has been copied since. Paste again to paste it.' };
+        if (key !== opening) return { ok: false, message: 'The project was closed before the component could be pasted.' };
+        const r = await session.apply(
+          { operations: [{ type: 'node.insert', ...place, definitionId: held.copy.definitionId }], expectedRevision: revision },
+          { label: `Paste ${held.copy.label}`, source: 'user' }
+        );
+        refresh(r);
+        return r.ok
+          ? {
+              ok: true,
+              nodeId: r.results![0].nodeId as string,
+              definitionId: held.copy.definitionId,
+              name: `${held.copy.label} 2`,
+              revision: r.revision,
+              entryId: r.entryId,
+              notes: ['A link was left out.']
+            }
+          : { ok: false, message: r.error?.message };
+      }
+    ),
     saveLocalState: async () => {}
   },
   app: { heldCopy: async () => app.get() },
@@ -72,7 +99,11 @@ interface Item {
   onSelect?: () => void;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
-let actions: { selectPage: (pageId: string) => void; insertPlan: (spec: { definitionId: string }) => { at: unknown }; insert: (spec: { definitionId: string }, label: string) => Promise<unknown> };
+let actions: {
+  selectPage: (pageId: string) => void;
+  insertPlan: (spec: { definitionId: string }) => { at: unknown };
+  insert: (spec: { definitionId: string }, label: string) => Promise<unknown>;
+};
 let store: { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
 let clipboard: {
   copySelection: () => boolean;
@@ -91,7 +122,16 @@ const getState = () => store.getState();
 const setState = (p: Partial<EditorState>) => store.setState(p);
 
 function refresh<T>(r: T): T {
-  setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir } as unknown as ProjectSnapshot });
+  setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -116,7 +156,16 @@ beforeEach(async () => {
   bridge.project.pasteComponent.mockReset();
   opening = 'opening#component-clipboard';
   await loadEditor();
-  setState({ toasts: [], selection: null, layerSet: null, slotTarget: null, pageId: session.state.site.homePageId, definitionMode: null, templateMode: null, mode: 'edit' });
+  setState({
+    toasts: [],
+    selection: null,
+    layerSet: null,
+    slotTarget: null,
+    pageId: session.state.site.homePageId,
+    definitionMode: null,
+    templateMode: null,
+    mode: 'edit'
+  });
   refresh(null);
 });
 afterEach(async () => {
@@ -131,9 +180,11 @@ const contact: () => OwnerRef = () => ({ kind: 'page', id: contactId() });
 const ref = (owner: OwnerRef, nodeId: string): ElementRef => ({ owner, instancePath: [], nodeId });
 const roots = (pageId: string) => session.state.pages[pageId].rootIds;
 const nodeOf = (pageId: string, nodeId: string) => session.state.pages[pageId].nodes[nodeId] as InstanceNode;
-const sectionOf = (componentId: string, pageId = homeId()) => roots(pageId).find((id) => session.state.components[nodeOf(pageId, id).definitionId]?.componentId === componentId)!;
+const sectionOf = (componentId: string, pageId = homeId()) =>
+  roots(pageId).find((id) => session.state.components[nodeOf(pageId, id).definitionId]?.componentId === componentId)!;
 const definitions = () => Object.keys(session.state.components).sort();
-const placementsOf = (definitionId: string, pageId: string) => Object.values(session.state.pages[pageId].nodes).filter((n) => n.kind === 'instance' && n.definitionId === definitionId);
+const placementsOf = (definitionId: string, pageId: string) =>
+  Object.values(session.state.pages[pageId].nodes).filter((n) => n.kind === 'instance' && n.definitionId === definitionId);
 const entries = () => session.historyInfo().entries.filter((e) => e.applied).length;
 const lastToast = () => getState().toasts.at(-1);
 const items = () => {
@@ -161,7 +212,10 @@ async function pricingCard(): Promise<{ definitionId: string; placed: string }> 
   );
   expect(r.ok).toBe(true);
   const definitionId = r.results![0].definitionId as string;
-  const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: home(), parentId: null, index: 0, definitionId, props: { plan: 'Business' } }] }, { label: 'Place it' });
+  const placed = await bridge.project.apply(
+    { operations: [{ type: 'node.insert', owner: home(), parentId: null, index: 0, definitionId, props: { plan: 'Business' } }] },
+    { label: 'Place it' }
+  );
   expect(placed.ok).toBe(true);
   return { definitionId, placed: placed.results![0].nodeId as string };
 }
@@ -177,7 +231,13 @@ describe('Copy component', () => {
     const { definitionId, placed } = await pricingCard();
     const before = definitions();
     await copyComponent(definitionId, 'Pricing card');
-    expect(app.get()).toMatchObject({ kind: 'component', definitionId, label: 'Pricing card', dir, projectId: session.state.manifest.projectId });
+    expect(app.get()).toMatchObject({
+      kind: 'component',
+      definitionId,
+      label: 'Pricing card',
+      dir,
+      projectId: session.state.manifest.projectId
+    });
     expect(app.get()).not.toHaveProperty('theme');
     actions.selectPage(contactId());
     expect(items().paste).toMatchObject({ label: 'Paste Pricing card', disabled: false });
@@ -196,7 +256,12 @@ describe('Copy component', () => {
     expect(nodeOf(homeId(), placed).props.plan).toBe('Business');
     expect(definitions()).toEqual(before);
     expect(entries()).toBe(n + 1);
-    expect(session.historyInfo().entries.filter((e) => e.applied).at(-1)?.label).toBe('Paste Pricing card');
+    expect(
+      session
+        .historyInfo()
+        .entries.filter((e) => e.applied)
+        .at(-1)?.label
+    ).toBe('Paste Pricing card');
     await vi.waitFor(() => expect(getState().selection).toEqual(ref(contact(), pasted.id)));
     // Undo takes it back in one step.
     await bridge.project.undo();
@@ -243,7 +308,10 @@ describe('Copy component', () => {
     await pending;
     const first = getState().selection!;
     expect(first.owner).toEqual(contact());
-    const parentOf = (nodeId: string) => Object.values(session.state.pages[contactId()].nodes).find((n) => n.kind === 'instance' && Object.values(n.slots ?? {}).some((ids) => ids.includes(nodeId))) as InstanceNode;
+    const parentOf = (nodeId: string) =>
+      Object.values(session.state.pages[contactId()].nodes).find(
+        (n) => n.kind === 'instance' && Object.values(n.slots ?? {}).some((ids) => ids.includes(nodeId))
+      ) as InstanceNode;
     const section = parentOf(first.nodeId);
     expect(section).toBeTruthy();
     const before = definitions();
@@ -268,7 +336,11 @@ describe('Copy component', () => {
     const before = definitions();
     const lock = structuredClone(session.state.themeLock.components[definitionId]);
     await copyComponent(definitionId, 'Gallery');
-    expect(app.get()).toMatchObject({ kind: 'component', definitionId, theme: { packId: session.state.site.themeId, componentId: 'media.gallery' } });
+    expect(app.get()).toMatchObject({
+      kind: 'component',
+      definitionId,
+      theme: { packId: session.state.site.themeId, componentId: 'media.gallery' }
+    });
     actions.selectPage(contactId());
     const count = placementsOf(definitionId, contactId()).length;
     expect(clipboard.pasteCopy()).toBe(true);
@@ -282,7 +354,12 @@ describe('Copy component', () => {
     const { definitionId } = await pricingCard();
     await copyComponent(definitionId, 'Pricing card');
     const removed = await bridge.project.apply(
-      { operations: [{ type: 'node.remove', owner: home(), nodeId: roots(homeId())[0] }, { type: 'component.remove', definitionId }] },
+      {
+        operations: [
+          { type: 'node.remove', owner: home(), nodeId: roots(homeId())[0] },
+          { type: 'component.remove', definitionId }
+        ]
+      },
       { label: 'Delete it' }
     );
     expect(removed.ok).toBe(true);
@@ -291,7 +368,9 @@ describe('Copy component', () => {
     // Still offered: choosing it says why nothing was pasted.
     expect(items().paste).toMatchObject({ label: 'Paste Pricing card', disabled: false });
     items().paste.onSelect!();
-    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/Nothing was pasted\. Pricing card has been deleted/) }));
+    await vi.waitFor(() =>
+      expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/Nothing was pasted\. Pricing card has been deleted/) })
+    );
     expect(sent).not.toHaveBeenCalled();
     // Undo brings it back, and the copy pastes again.
     await bridge.project.undo();
@@ -320,7 +399,13 @@ describe('Copy component', () => {
     // Another project (a duplicate has a projectId of its own): on offer, and the app pastes the copy it holds there,
     // where Insert puts a section of its role: after the one selected.
     clipboard.forgetCopy();
-    const another = () => setState({ snapshot: { ...getState().snapshot!, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } } } as ProjectSnapshot });
+    const another = () =>
+      setState({
+        snapshot: {
+          ...getState().snapshot!,
+          state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } }
+        } as ProjectSnapshot
+      });
     another();
     expect(items().paste).toMatchObject({ label: 'Paste Pricing card', disabled: false });
     const first = roots(contactId())[0];
@@ -328,13 +413,22 @@ describe('Copy component', () => {
     const revision = getState().snapshot!.revision;
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(1));
-    expect(bridge.project.pasteComponent).toHaveBeenCalledWith(held.id, { owner: contact(), parentId: null, index: 1 }, opening, revision, undefined);
+    expect(bridge.project.pasteComponent).toHaveBeenCalledWith(
+      held.id,
+      { owner: contact(), parentId: null, index: 1 },
+      opening,
+      revision,
+      undefined
+    );
     await vi.waitFor(() => expect(nodeOf(contactId(), roots(contactId())[1]).definitionId).toBe(definitionId));
     const pasted = roots(contactId())[1];
     // Selected where it went, and what landed differently said: its own name here, and what was left out.
     another();
     await vi.waitFor(() => expect(getState().selection).toEqual(ref(contact(), pasted)));
-    expect(lastToast()).toMatchObject({ kind: 'info', text: 'This project already has a different Pricing card, so it was added as Pricing card 2. A link was left out.' });
+    expect(lastToast()).toMatchObject({
+      kind: 'info',
+      text: 'This project already has a different Pricing card, so it was added as Pricing card 2. A link was left out.'
+    });
   });
 
   it('pastes a theme’s component into another project through the app, placed as that project’s version of it (#3480)', async () => {
@@ -354,14 +448,28 @@ describe('Copy component', () => {
     const definitionId = 'foundation.block.callout';
     expect(session.state.components[definitionId]).toMatchObject({ owner: 'theme', name: 'Callout box' });
     expect(clipboard.copyComponent(definitionId)).toBe(true);
-    await vi.waitFor(() => expect(lastToast()?.text).toBe('Copied Callout box. Paste it on any page with ⌘V, in this project or another using the Foundation theme.'));
+    await vi.waitFor(() =>
+      expect(lastToast()?.text).toBe(
+        'Copied Callout box. Paste it on any page with ⌘V, in this project or another using the Foundation theme.'
+      )
+    );
     const held = app.get() as ComponentCopy;
     expect(held.theme).toMatchObject({ packId: 'foundation', componentId: 'block.callout' });
     // Another project using the theme, which hasn't placed the Callout box yet: on offer, and planned for the theme's
     // own, a block, so it goes into the selected section rather than after it.
     clipboard.forgetCopy();
     const another = (installed: boolean, themeId = session.state.site.themeId) =>
-      setState({ snapshot: { ...getState().snapshot!, state: { ...session.state, site: { ...session.state.site, themeId }, manifest: { ...session.state.manifest, projectId: 'another' }, components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => installed || id !== definitionId)) } } as ProjectSnapshot });
+      setState({
+        snapshot: {
+          ...getState().snapshot!,
+          state: {
+            ...session.state,
+            site: { ...session.state.site, themeId },
+            manifest: { ...session.state.manifest, projectId: 'another' },
+            components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => installed || id !== definitionId))
+          }
+        } as ProjectSnapshot
+      });
     actions.selectPage(contactId());
     another(false);
     expect(items().paste).toMatchObject({ label: 'Paste Callout box', disabled: false });
@@ -383,22 +491,42 @@ describe('Copy component', () => {
     await vi.waitFor(() => expect(getState().selection).toEqual(ref(contact(), pasted)));
     expect(lastToast()).toMatchObject({ kind: 'info', text: 'A link was left out.' });
     // A refusal from main is said where it was pasted, and nothing lands.
-    bridge.project.pasteComponent.mockResolvedValueOnce({ ok: false, message: 'Nothing was pasted. This project’s Callout box was changed outside the Foundation theme, so it is no longer the theme’s own Callout box.' } as never);
+    bridge.project.pasteComponent.mockResolvedValueOnce({
+      ok: false,
+      message:
+        'Nothing was pasted. This project’s Callout box was changed outside the Foundation theme, so it is no longer the theme’s own Callout box.'
+    } as never);
     const count = placementsOf(definitionId, contactId()).length;
     const sent = bridge.project.pasteComponent.mock.calls.length;
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(sent + 1), { timeout: 5000 });
-    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/changed outside the Foundation theme/) }));
+    await vi.waitFor(() =>
+      expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/changed outside the Foundation theme/) })
+    );
     expect(placementsOf(definitionId, contactId())).toHaveLength(count);
     // A project using another theme, without the Callout box, is told so before any place is planned.
     another(false, 'foundation-alt');
     const calls = bridge.project.pasteComponent.mock.calls.length;
     expect(clipboard.pasteCopy()).toBe(true);
-    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'info', text: 'Nothing was pasted. Callout box comes with the Foundation theme, which this project doesn’t use.' }));
+    await vi.waitFor(() =>
+      expect(lastToast()).toMatchObject({
+        kind: 'info',
+        text: 'Nothing was pasted. Callout box comes with the Foundation theme, which this project doesn’t use.'
+      })
+    );
     expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(calls);
     // Taken up again when the editor loads, still on offer elsewhere.
     await loadEditor();
-    setState({ toasts: [], selection: null, layerSet: null, slotTarget: null, pageId: contactId(), definitionMode: null, templateMode: null, mode: 'edit' });
+    setState({
+      toasts: [],
+      selection: null,
+      layerSet: null,
+      slotTarget: null,
+      pageId: contactId(),
+      definitionMode: null,
+      templateMode: null,
+      mode: 'edit'
+    });
     refresh(null);
     another(true);
     clipboard.restoreHeldCopy();
@@ -409,15 +537,28 @@ describe('Copy component', () => {
     // The app took another copy meanwhile (another window's, say): what it says is said, and nothing lands.
     const { definitionId: card } = await pricingCard();
     await copyComponent(card, 'Pricing card');
-    await app.copy(() => ({ ok: true }), () => ({ kind: 'element', dir, projectId: 'elsewhere' }));
-    setState({ snapshot: { ...getState().snapshot!, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } } } as ProjectSnapshot });
+    await app.copy(
+      () => ({ ok: true }),
+      () => ({ kind: 'element', dir, projectId: 'elsewhere' })
+    );
+    setState({
+      snapshot: {
+        ...getState().snapshot!,
+        state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } }
+      } as ProjectSnapshot
+    });
     const count = roots(contactId()).length;
     expect(clipboard.pasteCopy()).toBe(true);
-    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/Something else has been copied since/) }));
+    await vi.waitFor(() =>
+      expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/Something else has been copied since/) })
+    );
     expect(roots(contactId())).toHaveLength(count);
     // Another computer's project, shown as a guest in its live session, is not offered it.
     expect(clipboard.copiedHere()).toMatchObject({ kind: 'component', label: 'Pricing card' });
-    (store.setState as (p: object) => void)({ remote: { ...(getState() as unknown as { remote: object }).remote, phase: 'admitted', joinId: 'j1' }, snapshot: { ...getState().snapshot!, workspaceKey: 'remote:j1' } });
+    (store.setState as (p: object) => void)({
+      remote: { ...(getState() as unknown as { remote: object }).remote, phase: 'admitted', joinId: 'j1' },
+      snapshot: { ...getState().snapshot!, workspaceKey: 'remote:j1' }
+    });
     expect(clipboard.copiedHere()).toBeNull();
   });
 
@@ -425,7 +566,16 @@ describe('Copy component', () => {
     const { definitionId } = await pricingCard();
     await copyComponent(definitionId, 'Pricing card');
     await loadEditor();
-    setState({ toasts: [], selection: null, layerSet: null, slotTarget: null, pageId: contactId(), definitionMode: null, templateMode: null, mode: 'edit' });
+    setState({
+      toasts: [],
+      selection: null,
+      layerSet: null,
+      slotTarget: null,
+      pageId: contactId(),
+      definitionMode: null,
+      templateMode: null,
+      mode: 'edit'
+    });
     refresh(null);
     expect(clipboard.copiedHere()).toBeNull();
     clipboard.restoreHeldCopy();
@@ -440,7 +590,12 @@ describe('Copy component', () => {
 describe('a component pasted into another project (#3475)', () => {
   /** The project shown as another one, with what `edit` changes of it: the same session underneath, behind the stub. */
   const asAnother = (edit: (st: typeof session.state) => typeof session.state = (st) => st) =>
-    setState({ snapshot: { ...getState().snapshot!, state: edit({ ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } }) } as ProjectSnapshot });
+    setState({
+      snapshot: {
+        ...getState().snapshot!,
+        state: edit({ ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } })
+      } as ProjectSnapshot
+    });
 
   it('goes beside a selected placement of the component it would land as, and into one of another', async () => {
     const made = await bridge.project.apply(
@@ -470,8 +625,12 @@ describe('a component pasted into another project (#3475)', () => {
     await copyComponent(definitionId, 'Callout');
     const held = app.get() as ComponentCopy;
     expect(held.origin).toBe(`${session.state.manifest.projectId}/${definitionId}`);
-    const section = Object.values(session.state.pages[contactId()].nodes).find((n) => n.kind === 'instance' && Object.values(n.slots ?? {}).some((ids) => ids.includes(placed.nodeId))) as InstanceNode;
-    const index = Object.values(section.slots!).find((ids) => ids.includes(placed.nodeId))!.indexOf(placed.nodeId);
+    const section = Object.values(session.state.pages[contactId()].nodes).find(
+      (n) => n.kind === 'instance' && Object.values(n.slots ?? {}).some((ids) => ids.includes(placed.nodeId))
+    ) as InstanceNode;
+    const index = Object.values(section.slots!)
+      .find((ids) => ids.includes(placed.nodeId))!
+      .indexOf(placed.nodeId);
     const inSlot = { owner: contact(), parentId: placed.nodeId, slot: 'content' };
     // Another project's Callout of its own, which the paste never lands as: the copy goes into its slot.
     clipboard.forgetCopy();
@@ -484,8 +643,25 @@ describe('a component pasted into another project (#3475)', () => {
     await pending;
     // One that came from the Callout copied, which the paste lands as while it is unchanged: beside it then, as Insert
     // puts another of it, and into its slot when it has changed here and the paste lands as a component of its own.
-    const imported = (st: typeof session.state) => ({ ...st, components: { ...st.components, [definitionId]: { ...st.components[definitionId], provenance: { importedFrom: definitionId, importedFromProject: session.state.manifest.projectId } } } });
-    const beside = { definitionId, place: { owner: contact(), parentId: section.id, slot: Object.keys(section.slots!).find((k) => section.slots![k].includes(placed.nodeId)), index: index + 1 } };
+    const imported = (st: typeof session.state) => ({
+      ...st,
+      components: {
+        ...st.components,
+        [definitionId]: {
+          ...st.components[definitionId],
+          provenance: { importedFrom: definitionId, importedFromProject: session.state.manifest.projectId }
+        }
+      }
+    });
+    const beside = {
+      definitionId,
+      place: {
+        owner: contact(),
+        parentId: section.id,
+        slot: Object.keys(section.slots!).find((k) => section.slots![k].includes(placed.nodeId)),
+        index: index + 1
+      }
+    };
     asAnother(imported);
     setState({ selection: placed });
     expect(clipboard.pasteCopy()).toBe(true);
@@ -507,13 +683,17 @@ describe('a component pasted into another project (#3475)', () => {
       app.copy(
         () => {
           const r = componentCopy(session.state, dir, id);
-          return key === opening && r.ok ? { ok: true as const, copy: { ...r.copy, stays: 'The image “Waves” is missing from the project folder.' } } : { ok: false as const, message: 'That project is no longer open.' };
+          return key === opening && r.ok
+            ? { ok: true as const, copy: { ...r.copy, stays: 'The image “Waves” is missing from the project folder.' } }
+            : { ok: false as const, message: 'That project is no longer open.' };
         },
         (r) => (r.ok ? r.copy : null)
       )
     );
     await copyComponent(definitionId, 'Pricing card');
-    expect(lastToast()?.text).toBe('Copied Pricing card. Paste it on any page of this project with ⌘V to add another. It can’t go into another project: The image “Waves” is missing from the project folder.');
+    expect(lastToast()?.text).toBe(
+      'Copied Pricing card. Paste it on any page of this project with ⌘V to add another. It can’t go into another project: The image “Waves” is missing from the project folder.'
+    );
     actions.selectPage(contactId());
     expect(items().paste).toMatchObject({ label: 'Paste Pricing card', disabled: false });
     asAnother();
@@ -526,7 +706,13 @@ describe('a component pasted into another project (#3475)', () => {
     const first = app.get() as ComponentCopy;
     // Copy component again, which the app refuses once the project has closed meanwhile.
     let refuse!: () => void;
-    vi.spyOn(bridge.project, 'copyComponent').mockImplementationOnce(() => app.copy(() => new Promise<{ ok: false; message: string }>((r) => (refuse = () => r({ ok: false, message: 'That project is no longer open.' }))), () => null));
+    vi.spyOn(bridge.project, 'copyComponent').mockImplementationOnce(() =>
+      app.copy(
+        () =>
+          new Promise<{ ok: false; message: string }>((r) => (refuse = () => r({ ok: false, message: 'That project is no longer open.' }))),
+        () => null
+      )
+    );
     const gallery = nodeOf(homeId(), sectionOf('media.gallery')).definitionId;
     expect(clipboard.copyComponent(gallery)).toBe(true);
     clipboard.forgetCopy();
@@ -547,11 +733,18 @@ describe('copying from the Components tab (#3473)', () => {
   const projectOwned = () => Object.values(session.state.components).filter((d) => d.owner === 'project').length;
 
   it('pastes a theme block the site hasn’t installed by installing the theme’s original with its placement, as one step', async () => {
-    const listed = getTheme(session.state.site.themeId).components.find((c) => c.category !== 'shell' && c.insertAs === 'element' && !Object.hasOwn(session.state.components, c.id))!;
+    const listed = getTheme(session.state.site.themeId).components.find(
+      (c) => c.category !== 'shell' && c.insertAs === 'element' && !Object.hasOwn(session.state.components, c.id)
+    )!;
     expect(listed).toBeTruthy();
     const own = projectOwned();
     await copyComponent(listed.id, listed.name);
-    expect(app.get()).toMatchObject({ kind: 'component', definitionId: listed.id, role: 'element', theme: { componentId: listed.componentId } });
+    expect(app.get()).toMatchObject({
+      kind: 'component',
+      definitionId: listed.id,
+      role: 'element',
+      theme: { componentId: listed.componentId }
+    });
     actions.selectPage(contactId());
     const n = entries();
     expect(clipboard.pasteCopy()).toBe(true);
@@ -571,10 +764,16 @@ describe('copying from the Components tab (#3473)', () => {
 
   it('pastes the theme’s original beside a selected placement of the author’s own version of it, never another copy', async () => {
     const gallery = session.state.components[nodeOf(homeId(), sectionOf('media.gallery')).definitionId];
-    const made = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: gallery.id, name: 'My gallery' }] }, { label: 'Duplicate' });
+    const made = await bridge.project.apply(
+      { operations: [{ type: 'component.duplicate', definitionId: gallery.id, name: 'My gallery' }] },
+      { label: 'Duplicate' }
+    );
     expect(made.ok).toBe(true);
     const mine = made.results![0].definitionId as string;
-    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: null, index: 0, definitionId: mine }] }, { label: 'Place it' });
+    const placed = await bridge.project.apply(
+      { operations: [{ type: 'node.insert', owner: contact(), parentId: null, index: 0, definitionId: mine }] },
+      { label: 'Place it' }
+    );
     const version = placed.results![0].nodeId as string;
     const definitionsBefore = definitions();
     await copyComponent(gallery.id, gallery.name);
@@ -596,15 +795,27 @@ describe('copying from the Components tab (#3473)', () => {
 
   it('pastes a theme block beside a selected version of it that takes content, never into that version’s slot', async () => {
     const callout = getTheme(session.state.site.themeId).components.find((c) => c.componentId === 'block.callout')!;
-    const made = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: callout.id, name: 'My callout' }] }, { label: 'Duplicate' });
+    const made = await bridge.project.apply(
+      { operations: [{ type: 'component.duplicate', definitionId: callout.id, name: 'My callout' }] },
+      { label: 'Duplicate' }
+    );
     expect(made.ok).toBe(true);
     const mine = made.results![0].definitionId as string;
     // The author's version (an editable copy of the theme's code) takes content of its own, in a slot.
-    const slotted = await bridge.project.apply({ operations: [{ type: 'component.setSlot', definitionId: mine, slot: 'extra', label: 'Extra' }] }, { label: 'Add a slot' });
+    const slotted = await bridge.project.apply(
+      { operations: [{ type: 'component.setSlot', definitionId: mine, slot: 'extra', label: 'Extra' }] },
+      { label: 'Add a slot' }
+    );
     expect(slotted.ok, JSON.stringify(slotted)).toBe(true);
-    const section = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: null, index: 0, componentId: 'layout.section' }] }, { label: 'Add section' });
+    const section = await bridge.project.apply(
+      { operations: [{ type: 'node.insert', owner: contact(), parentId: null, index: 0, componentId: 'layout.section' }] },
+      { label: 'Add section' }
+    );
     const sectionId = section.results![0].nodeId as string;
-    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', definitionId: mine }] }, { label: 'Place it' });
+    const placed = await bridge.project.apply(
+      { operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', definitionId: mine }] },
+      { label: 'Place it' }
+    );
     const version = placed.results![0].nodeId as string;
     const own = projectOwned();
     await copyComponent(callout.id, callout.name);
@@ -614,24 +825,44 @@ describe('copying from the Components tab (#3473)', () => {
     await vi.waitFor(() => expect(placementsOf(callout.id, contactId())).toHaveLength(1));
     // In the section's content, right after the author's version, and nothing in that version's own slot.
     const content = nodeOf(contactId(), sectionId).slots!.content;
-    expect(content.slice(content.indexOf(version), content.indexOf(version) + 2)).toEqual([version, placementsOf(callout.id, contactId())[0].id]);
+    expect(content.slice(content.indexOf(version), content.indexOf(version) + 2)).toEqual([
+      version,
+      placementsOf(callout.id, contactId())[0].id
+    ]);
     expect(nodeOf(contactId(), version).slots?.extra ?? []).toEqual([]);
     expect(projectOwned()).toBe(own);
   });
 
   it('pastes the original right beside a selected version inside a section, not after that section', async () => {
     const gallery = session.state.components[nodeOf(homeId(), sectionOf('media.gallery')).definitionId];
-    const made = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: gallery.id, name: 'My gallery' }] }, { label: 'Duplicate' });
+    const made = await bridge.project.apply(
+      { operations: [{ type: 'component.duplicate', definitionId: gallery.id, name: 'My gallery' }] },
+      { label: 'Duplicate' }
+    );
     const mine = made.results![0].definitionId as string;
     // A version of a version, placed inside a Section's content.
-    const again = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: mine, name: 'My gallery again' }] }, { label: 'Duplicate again' });
+    const again = await bridge.project.apply(
+      { operations: [{ type: 'component.duplicate', definitionId: mine, name: 'My gallery again' }] },
+      { label: 'Duplicate again' }
+    );
     const deeper = again.results![0].definitionId as string;
-    const section = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: null, index: 0, componentId: 'layout.section' }] }, { label: 'Add section' });
+    const section = await bridge.project.apply(
+      { operations: [{ type: 'node.insert', owner: contact(), parentId: null, index: 0, componentId: 'layout.section' }] },
+      { label: 'Add section' }
+    );
     const sectionId = section.results![0].nodeId as string;
-    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', definitionId: deeper }] }, { label: 'Place it' });
+    const placed = await bridge.project.apply(
+      { operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', definitionId: deeper }] },
+      { label: 'Place it' }
+    );
     const version = placed.results![0].nodeId as string;
     // Something after it in the same list, so the original has to land between them rather than at the end.
-    const after = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', primitive: 'heading', text: 'After' }] }, { label: 'Add a heading' });
+    const after = await bridge.project.apply(
+      {
+        operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', primitive: 'heading', text: 'After' }]
+      },
+      { label: 'Add a heading' }
+    );
     const heading = after.results![0].nodeId as string;
     const rootsBefore = [...roots(contactId())];
     await copyComponent(gallery.id, gallery.name);
@@ -639,17 +870,32 @@ describe('copying from the Components tab (#3473)', () => {
     setState({ selection: ref(contact(), version) });
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(placementsOf(gallery.id, contactId())).toHaveLength(1));
-    expect(nodeOf(contactId(), sectionId).slots!.content.slice(-3)).toEqual([version, placementsOf(gallery.id, contactId())[0].id, heading]);
+    expect(nodeOf(contactId(), sectionId).slots!.content.slice(-3)).toEqual([
+      version,
+      placementsOf(gallery.id, contactId())[0].id,
+      heading
+    ]);
     expect(roots(contactId())).toEqual(rootsBefore);
   });
 
   it('pastes the original into a version edited everywhere when its root is selected, as Insert would', async () => {
     const sectionDef = getTheme(session.state.site.themeId).components.find((d) => d.componentId === 'layout.section')!;
-    const made = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: sectionDef.id, name: 'My section' }] }, { label: 'Duplicate' });
+    const made = await bridge.project.apply(
+      { operations: [{ type: 'component.duplicate', definitionId: sectionDef.id, name: 'My section' }] },
+      { label: 'Duplicate' }
+    );
     const mine = made.results![0].definitionId as string;
     // A design of the author's whose one root is a placement of their version of Section.
-    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: null, definitionId: mine }] }, { label: 'Place it' });
-    const wrapped = await bridge.project.apply({ operations: [{ type: 'component.createFromNode', owner: contact(), nodeId: placed.results![0].nodeId as string, name: 'Wrapper' }] }, { label: 'Create component' });
+    const placed = await bridge.project.apply(
+      { operations: [{ type: 'node.insert', owner: contact(), parentId: null, definitionId: mine }] },
+      { label: 'Place it' }
+    );
+    const wrapped = await bridge.project.apply(
+      {
+        operations: [{ type: 'component.createFromNode', owner: contact(), nodeId: placed.results![0].nodeId as string, name: 'Wrapper' }]
+      },
+      { label: 'Create component' }
+    );
     const wrapper = wrapped.results![0].definitionId as string;
     const tree = session.state.components[wrapper].tree!;
     expect((tree.nodes[tree.rootIds[0]] as InstanceNode).definitionId).toBe(mine);
@@ -666,7 +912,15 @@ describe('copying from the Components tab (#3473)', () => {
     const gallery = session.state.components[nodeOf(homeId(), sectionOf('media.gallery')).definitionId];
     await copyComponent(gallery.id, gallery.name);
     // Every placement of the original goes, and with it the original (the author switched them all to a version).
-    const r = await bridge.project.apply({ operations: [{ type: 'node.remove', owner: home(), nodeId: sectionOf('media.gallery') }, { type: 'component.remove', definitionId: gallery.id }] }, { label: 'Remove it' });
+    const r = await bridge.project.apply(
+      {
+        operations: [
+          { type: 'node.remove', owner: home(), nodeId: sectionOf('media.gallery') },
+          { type: 'component.remove', definitionId: gallery.id }
+        ]
+      },
+      { label: 'Remove it' }
+    );
     expect(r.ok).toBe(true);
     expect(Object.hasOwn(session.state.components, gallery.id)).toBe(false);
     actions.selectPage(contactId());
@@ -747,11 +1001,21 @@ describe('the copied component offered to an AI chat message (#3476)', () => {
     expect(await clipboard.confirmedComponentCopy()).toEqual({ definitionId, label: 'Pricing card' });
     // Another project open: not offered.
     const shown = getState().snapshot!;
-    setState({ snapshot: { ...shown, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } } } as ProjectSnapshot });
+    setState({
+      snapshot: { ...shown, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } } } as ProjectSnapshot
+    });
     expect(clipboard.componentCopyHere()).toBeNull();
     setState({ snapshot: shown });
     // Deleted from the project since it was copied: not offered.
-    setState({ snapshot: { ...shown, state: { ...session.state, components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => id !== definitionId)) } } as ProjectSnapshot });
+    setState({
+      snapshot: {
+        ...shown,
+        state: {
+          ...session.state,
+          components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => id !== definitionId))
+        }
+      } as ProjectSnapshot
+    });
     expect(clipboard.componentCopyHere()).toBeNull();
     setState({ snapshot: shown });
     // Content copied from a page replaces it, and is never offered.

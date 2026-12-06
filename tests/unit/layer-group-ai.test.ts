@@ -27,7 +27,14 @@ class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   constructor(private turns: Turn[]) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -40,8 +47,16 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }]
+});
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -80,7 +95,16 @@ function sections(state: ProjectState) {
 /** A request limited to C, with A and D selected together with it. */
 function groupCtx(state: ProjectState, extra: Partial<ChatContext> = {}): ChatContext {
   const { home, a, c, d, ref } = sections(state);
-  return { pageId: home.id, pageTitle: home.title, selection: ref(c), selectionLabel: '3 sections', additionalSelections: [ref(a), ref(d)], scope: 'selection', viewport: 1280, ...extra };
+  return {
+    pageId: home.id,
+    pageTitle: home.title,
+    selection: ref(c),
+    selectionLabel: '3 sections',
+    additionalSelections: [ref(a), ref(d)],
+    scope: 'selection',
+    viewport: 1280,
+    ...extra
+  };
 }
 
 /** The project with a box of its own among the home page's sections, holding one layer: a list beside the page's. */
@@ -93,11 +117,18 @@ function boxed(state: ProjectState) {
   return s;
 }
 
-const rename = (state: ProjectState, nodeId: string, name: string): EditOperation => ({ type: 'node.rename', owner: { kind: 'page', id: state.site.homePageId }, nodeId, name });
+const rename = (state: ProjectState, nodeId: string, name: string): EditOperation => ({
+  type: 'node.rename',
+  owner: { kind: 'page', id: state.site.homePageId },
+  nodeId,
+  name
+});
 const nameOf = (state: ProjectState, nodeId: string) => (state.pages[state.site.homePageId].nodes[nodeId] as { name?: string }).name;
 const editorContext = (req: CanonicalModelRequest) => {
   const user = req.items.find((i) => i.kind === 'user') as { text: string };
-  return JSON.parse(user.text.slice(user.text.indexOf('<editor_context>') + '<editor_context>'.length, user.text.indexOf('</editor_context>')));
+  return JSON.parse(
+    user.text.slice(user.text.indexOf('<editor_context>') + '<editor_context>'.length, user.text.indexOf('</editor_context>'))
+  );
 };
 
 describe('a run about layers selected together (#2064)', () => {
@@ -108,11 +139,25 @@ describe('a run about layers selected together (#2064)', () => {
       (req) => {
         seen = req;
         const { a, c, d } = sections(env.session.state);
-        return [call('c1', 'apply_operations', { expectedRevision: env.session.revision, operations: [rename(env.session.state, a, 'First picked'), rename(env.session.state, c, 'Last picked'), rename(env.session.state, d, 'Also picked')] })];
+        return [
+          call('c1', 'apply_operations', {
+            expectedRevision: env.session.revision,
+            operations: [
+              rename(env.session.state, a, 'First picked'),
+              rename(env.session.state, c, 'Last picked'),
+              rename(env.session.state, d, 'Also picked')
+            ]
+          })
+        ];
       },
       () => {
         const { b } = sections(env.session.state);
-        return [call('c2', 'apply_operations', { expectedRevision: env.session.revision, operations: [rename(env.session.state, b, 'Not picked')] })];
+        return [
+          call('c2', 'apply_operations', {
+            expectedRevision: env.session.revision,
+            operations: [rename(env.session.state, b, 'Not picked')]
+          })
+        ];
       },
       (req) => {
         refusal = (req.items.at(-1) as { content: string }).content;
@@ -164,14 +209,27 @@ describe('a run about layers selected together (#2064)', () => {
     expect(await env.orch.send('Hi', groupCtx(state, { additionalSelections: [ref('n_gone')] }))).toEqual({ ok: false, message: gone });
     expect(home.rootIds.length).toBeGreaterThan(2);
     // A page or site request sends none; a part, a repeat of the selection or another page's layer is never one of them.
-    expect(await env.orch.send('Hi', groupCtx(state, { scope: 'page', selection: null, selectionLabel: null }))).toEqual({ ok: false, message: unreadable });
-    expect(await env.orch.send('Hi', groupCtx(state, { additionalSelections: [{ ...ref(b), instancePath: [b], nodeId: 'n_part' }] }))).toEqual({ ok: false, message: unreadable });
-    expect(await env.orch.send('Hi', groupCtx(state, { additionalSelections: [groupCtx(state).selection!] }))).toEqual({ ok: false, message: unreadable });
-    expect(await env.orch.send('Hi', groupCtx(state, { additionalSelections: [{ ...ref(b), owner: { kind: 'page', id: 'pg_other' } }] }))).toEqual({ ok: false, message: unreadable });
+    expect(await env.orch.send('Hi', groupCtx(state, { scope: 'page', selection: null, selectionLabel: null }))).toEqual({
+      ok: false,
+      message: unreadable
+    });
+    expect(
+      await env.orch.send('Hi', groupCtx(state, { additionalSelections: [{ ...ref(b), instancePath: [b], nodeId: 'n_part' }] }))
+    ).toEqual({ ok: false, message: unreadable });
+    expect(await env.orch.send('Hi', groupCtx(state, { additionalSelections: [groupCtx(state).selection!] }))).toEqual({
+      ok: false,
+      message: unreadable
+    });
+    expect(
+      await env.orch.send('Hi', groupCtx(state, { additionalSelections: [{ ...ref(b), owner: { kind: 'page', id: 'pg_other' } }] }))
+    ).toEqual({ ok: false, message: unreadable });
     expect(await env.orch.send('Hi', groupCtx(state, { additionalSelections: [] }))).toEqual({ ok: false, message: unreadable });
     // Bound to the request's own page, whatever scope it says, a question's (which says none) too.
     const about = state.site.pageOrder.find((id) => id !== home.id)!;
-    expect(await env.orch.send('Hi', groupCtx(state, { pageId: about, scope: undefined, mode: 'ask' }))).toEqual({ ok: false, message: unreadable });
+    expect(await env.orch.send('Hi', groupCtx(state, { pageId: about, scope: undefined, mode: 'ask' }))).toEqual({
+      ok: false,
+      message: unreadable
+    });
     expect(await env.orch.send('Hi', groupCtx(state, { pageId: about, scope: undefined }))).toEqual({ ok: false, message: unreadable });
   });
 
@@ -183,7 +241,10 @@ describe('a run about layers selected together (#2064)', () => {
     const begin = env.session.beginRun.bind(env.session);
     env.session.beginRun = async (runId: string) => {
       const { a } = sections(env.session.state);
-      await env.session.apply({ operations: [{ type: 'node.remove', owner: { kind: 'page', id: env.session.state.site.homePageId }, nodeId: a }] }, { label: 'Delete' });
+      await env.session.apply(
+        { operations: [{ type: 'node.remove', owner: { kind: 'page', id: env.session.state.site.homePageId }, nodeId: a }] },
+        { label: 'Delete' }
+      );
       return begin(runId);
     };
     await env.run('Rename these', groupCtx(env.session.state));
@@ -220,7 +281,16 @@ describe('the authority of layers selected together (#2064)', () => {
   });
 
   it('is changed with operations that name each one, a small model’s fewer, and never History unless asked', () => {
-    const tools = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
+    const tools = (contextWindowTokens: number) =>
+      toolsForRun({
+        state,
+        selection: null,
+        group: owner,
+        capabilities: { toolCalling: 'native', contextWindowTokens },
+        codeEnabled: true,
+        definitionOps: false,
+        editor: { preview: true, history: true, asked: { preview: false, history: false } }
+      });
     const large = tools(200000);
     expect(large.focused).toBe(false);
     expect(large.tools.map((t) => t.name)).toContain('apply_operations');
@@ -234,27 +304,72 @@ describe('the authority of layers selected together (#2064)', () => {
     const operations = JSON.stringify(small.tools.find((t) => t.name === 'apply_operations')!.parameters);
     for (const type of ['node.setContent', 'node.setStyle', 'node.move', 'instance.setProp']) expect(operations).toContain(type);
     expect(operations).not.toContain('page.create');
-    for (const name of ['update_selected_props', 'upsert_page_with_sections', 'step_history', 'apply_source_patch']) expect(names).not.toContain(name);
+    for (const name of ['update_selected_props', 'upsert_page_with_sections', 'step_history', 'apply_source_patch'])
+      expect(names).not.toContain(name);
     expect(small.tools.length).toBeLessThan(large.tools.length);
     // Finding and replacing words in them is offered only when the request asks (#1948).
     for (const t of [large, small]) expect(t.tools.map((x) => x.name)).not.toContain('replace_site_text');
-    const asked = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, contentRequest: true, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
-    for (const t of [asked(200000), asked(8000)]) expect(t.tools.map((x) => x.name)).toEqual(expect.arrayContaining(['search_site_content', 'replace_site_text']));
+    const asked = (contextWindowTokens: number) =>
+      toolsForRun({
+        state,
+        selection: null,
+        group: owner,
+        contentRequest: true,
+        capabilities: { toolCalling: 'native', contextWindowTokens },
+        codeEnabled: true,
+        definitionOps: false,
+        editor: { preview: true, history: true, asked: { preview: false, history: false } }
+      });
+    for (const t of [asked(200000), asked(8000)])
+      expect(t.tools.map((x) => x.name)).toEqual(expect.arrayContaining(['search_site_content', 'replace_site_text']));
     // So is a file to save, as in any other run (#1926).
     for (const t of [large, small]) expect(t.tools.map((x) => x.name)).not.toContain('create_download');
-    const download = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, downloadRequest: true, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
+    const download = (contextWindowTokens: number) =>
+      toolsForRun({
+        state,
+        selection: null,
+        group: owner,
+        downloadRequest: true,
+        capabilities: { toolCalling: 'native', contextWindowTokens },
+        codeEnabled: true,
+        definitionOps: false,
+        editor: { preview: true, history: true, asked: { preview: false, history: false } }
+      });
     for (const t of [download(200000), download(8000)]) expect(t.tools.map((x) => x.name)).toContain('create_download');
     // And the pinned notes, read, pinned or resolved as the request asks (#2000).
-    for (const t of [large, small]) for (const name of ['list_notes', 'pin_note', 'resolve_notes']) expect(t.tools.map((x) => x.name)).not.toContain(name);
-    const notes = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, notesRequest: { list: true, resolve: true, pin: false }, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
+    for (const t of [large, small])
+      for (const name of ['list_notes', 'pin_note', 'resolve_notes']) expect(t.tools.map((x) => x.name)).not.toContain(name);
+    const notes = (contextWindowTokens: number) =>
+      toolsForRun({
+        state,
+        selection: null,
+        group: owner,
+        notesRequest: { list: true, resolve: true, pin: false },
+        capabilities: { toolCalling: 'native', contextWindowTokens },
+        codeEnabled: true,
+        definitionOps: false,
+        editor: { preview: true, history: true, asked: { preview: false, history: false } }
+      });
     for (const t of [notes(200000), notes(8000)]) {
       expect(t.tools.map((x) => x.name)).toEqual(expect.arrayContaining(['list_notes', 'resolve_notes']));
       expect(t.tools.map((x) => x.name)).not.toContain('pin_note');
     }
     // And saved versions, saved, listed and compared when asked (#1947), as in any other run.
     for (const t of [large, small]) expect(t.tools.map((x) => x.name)).not.toContain('save_version');
-    const versions = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, versionRequest: true, versionReadRequest: true, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
-    for (const t of [versions(200000), versions(8000)]) expect(t.tools.map((x) => x.name)).toEqual(expect.arrayContaining(['save_version', 'list_versions', 'review_version']));
+    const versions = (contextWindowTokens: number) =>
+      toolsForRun({
+        state,
+        selection: null,
+        group: owner,
+        versionRequest: true,
+        versionReadRequest: true,
+        capabilities: { toolCalling: 'native', contextWindowTokens },
+        codeEnabled: true,
+        definitionOps: false,
+        editor: { preview: true, history: true, asked: { preview: false, history: false } }
+      });
+    for (const t of [versions(200000), versions(8000)])
+      expect(t.tools.map((x) => x.name)).toEqual(expect.arrayContaining(['save_version', 'list_versions', 'review_version']));
   });
 
   it('lets a call name some of them, and keeps it to those', () => {
@@ -268,11 +383,15 @@ describe('the authority of layers selected together (#2064)', () => {
     expect(primary).toMatchObject({ authority: { kind: 'selection', nodeId: c } });
     expect((primary as { authority: Authority }).authority).not.toHaveProperty('others');
     expect(checkAuthority(state, [rename(state, a, 'A')], (primary as { authority: Authority }).authority)).toMatch(/outside/);
-    expect(requestedAuthority(state, { kind: 'selection', targetIds: [c, a] }, run)).toMatchObject({ authority: { kind: 'selection', nodeId: c, others: [a] } });
+    expect(requestedAuthority(state, { kind: 'selection', targetIds: [c, a] }, run)).toMatchObject({
+      authority: { kind: 'selection', nodeId: c, others: [a] }
+    });
     expect(requestedAuthority(state, { kind: 'selection', targetIds: [a, b] }, run)).toMatchObject({ code: 'INVALID_ARGUMENT' });
     expect(requestedAuthority(state, { kind: 'selection', targetIds: [a, a] }, run)).toMatchObject({ code: 'INVALID_ARGUMENT' });
     // Inside one of them, but not beside them.
-    expect(requestedAuthority(box, { kind: 'selection', targetIds: ['n_kid'] }, withBox)).toMatchObject({ authority: { kind: 'selection', nodeId: 'n_kid' } });
+    expect(requestedAuthority(box, { kind: 'selection', targetIds: ['n_kid'] }, withBox)).toMatchObject({
+      authority: { kind: 'selection', nodeId: 'n_kid' }
+    });
     expect(requestedAuthority(box, { kind: 'selection', targetIds: ['n_kid'] }, run)).toMatchObject({ code: 'SCOPE_MISMATCH' });
     // A single selection still names its element exactly as before.
     const single = requestAuthority({ ...groupCtx(state), additionalSelections: undefined }, state);
@@ -306,29 +425,48 @@ describe('the composer and the requests it sends about layers selected together 
     expect(scope.selectionLabel).toBe('3 sections');
     expect(scope.additionalSelections).toEqual([ref(a), ref(d)]);
     const ctx = chatContextFor(state, scope, { enabled: { page: true, scope: 'selection' }, viewport: 1280 });
-    expect(ctx).toMatchObject({ selection: ref(c), selectionLabel: '3 sections', additionalSelections: [ref(a), ref(d)], scope: 'selection' });
+    expect(ctx).toMatchObject({
+      selection: ref(c),
+      selectionLabel: '3 sections',
+      additionalSelections: [ref(a), ref(d)],
+      scope: 'selection'
+    });
     const asked = chatContextFor(state, scope, { enabled: { page: true, scope: 'selection' }, viewport: 1280, ask: true });
     expect(asked).toMatchObject({ selection: ref(c), additionalSelections: [ref(a), ref(d)] });
     // The page or the whole site, chosen instead, sends none of them.
-    expect(chatContextFor(state, scope, { enabled: { page: true, scope: 'page' }, viewport: 1280 })).not.toHaveProperty('additionalSelections');
+    expect(chatContextFor(state, scope, { enabled: { page: true, scope: 'page' }, viewport: 1280 })).not.toHaveProperty(
+      'additionalSelections'
+    );
     // One element alone is as it was.
     expect(composerScope(state, { ...view, group: null })).not.toHaveProperty('additionalSelections');
     // Layers no longer there are never offered.
-    expect(composerScope(state, { ...view, group: { ids: ['n_gone', c], label: '2 sections' } })).not.toHaveProperty('additionalSelections');
+    expect(composerScope(state, { ...view, group: { ids: ['n_gone', c], label: '2 sections' } })).not.toHaveProperty(
+      'additionalSelections'
+    );
   });
 
   it('tells two groups that share their selection apart, whatever order their layers are in', () => {
-    const target = (others: ElementRef[]) => requestTarget({ context: groupCtx(state, { additionalSelections: others }) } as Pick<ChatMessage, 'context'>);
+    const target = (others: ElementRef[]) =>
+      requestTarget({ context: groupCtx(state, { additionalSelections: others }) } as Pick<ChatMessage, 'context'>);
     expect(target([ref(a), ref(d)])).not.toBe(target([ref(a), ref(b)]));
     expect(target([ref(a), ref(d)])).toBe(target([ref(d), ref(a)]));
-    expect(target([ref(a), ref(d)])).not.toBe(requestTarget({ context: groupCtx(state, { additionalSelections: undefined }) } as Pick<ChatMessage, 'context'>));
+    expect(target([ref(a), ref(d)])).not.toBe(
+      requestTarget({ context: groupCtx(state, { additionalSelections: undefined }) } as Pick<ChatMessage, 'context'>)
+    );
   });
 
   it('puts them back selected together for Edit and try again, and says when one has gone', () => {
     const back = retryView(state, groupCtx(state), { pageId: home.id, definitionMode: null });
-    expect(back).toMatchObject({ selection: ref(c), layerSet: { owner: { kind: 'page', id: home.id }, ids: [a, c, d], anchor: c }, missing: null });
+    expect(back).toMatchObject({
+      selection: ref(c),
+      layerSet: { owner: { kind: 'page', id: home.id }, ids: [a, c, d], anchor: c },
+      missing: null
+    });
     // The selection first in their list stays the one they follow.
-    const first = retryView(state, groupCtx(state, { selection: ref(a), additionalSelections: [ref(c), ref(d)] }), { pageId: home.id, definitionMode: null });
+    const first = retryView(state, groupCtx(state, { selection: ref(a), additionalSelections: [ref(c), ref(d)] }), {
+      pageId: home.id,
+      definitionMode: null
+    });
     expect(first).toMatchObject({ selection: ref(a), layerSet: { ids: [a, c, d], anchor: a } });
     for (const others of [[ref('n_gone')], [{ ...ref(a), partId: 'title' }]]) {
       const lost = retryView(state, groupCtx(state, { additionalSelections: others }), { pageId: home.id, definitionMode: null });
@@ -337,11 +475,14 @@ describe('the composer and the requests it sends about layers selected together 
     }
     // One moved into another list since.
     const moved = boxed(state);
-    expect(retryView(moved, groupCtx(moved, { additionalSelections: [ref('n_kid')] }), { pageId: home.id, definitionMode: null })).toMatchObject({ missing: 'One of the selected layers' });
+    expect(
+      retryView(moved, groupCtx(moved, { additionalSelections: [ref('n_kid')] }), { pageId: home.id, definitionMode: null })
+    ).toMatchObject({ missing: 'One of the selected layers' });
   });
 
   it('carries on only while every one of them is there', () => {
-    const user = (context: ChatContext) => ({ id: 'm1', role: 'user', text: 'Rename these', context, createdAt: 0 }) as unknown as ChatMessage;
+    const user = (context: ChatContext) =>
+      ({ id: 'm1', role: 'user', text: 'Rename these', context, createdAt: 0 }) as unknown as ChatMessage;
     expect(continueContext(user(groupCtx(state)), state, 1280)).toMatchObject({ ctx: { additionalSelections: [ref(a), ref(d)] } });
     const lost = { error: expect.stringContaining('One of the selected layers is no longer where it was') };
     expect(continueContext(user(groupCtx(state, { additionalSelections: [ref('n_gone')] })), state, 1280)).toMatchObject(lost);
@@ -356,22 +497,50 @@ describe('a collaborator’s request about layers selected together (#2064)', ()
 
   it('reaches the host with every one of them', () => {
     const ctx = { ...page, selection: ref('n_c'), selectionLabel: '2 sections', additionalSelections: [ref('n_a')] };
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Rename these', ctx])).toEqual({ ok: true, value: { method: 'ai.send', args: ['Rename these', ctx] } });
+    expect(checkRpcRequest('collaborator', 'ai.send', ['Rename these', ctx])).toEqual({
+      ok: true,
+      value: { method: 'ai.send', args: ['Rename these', ctx] }
+    });
   });
 
   it('is sent to the host’s assistant with every one of them', async () => {
     const state = createStarterState('business', 'Test', false);
     const { home, a, c, ref: own } = sections(state);
     let sent: ChatContext | null = null;
-    const host = liveHostAi({ state: () => state, opening: () => 'o1', send: async (_t, ctx) => ((sent = ctx), { ok: true }), stop: async () => undefined, answer: () => false });
-    await host.send('o1', 'Rename these', { scope: 'selection', pageId: home.id, selection: own(c), additionalSelections: [own(a)], viewport: 1280 }, {} as never);
+    const host = liveHostAi({
+      state: () => state,
+      opening: () => 'o1',
+      send: async (_t, ctx) => ((sent = ctx), { ok: true }),
+      stop: async () => undefined,
+      answer: () => false
+    });
+    await host.send(
+      'o1',
+      'Rename these',
+      { scope: 'selection', pageId: home.id, selection: own(c), additionalSelections: [own(a)], viewport: 1280 },
+      {} as never
+    );
     expect(sent).toMatchObject({ selection: own(c), additionalSelections: [own(a)], scope: 'selection' });
   });
 
   it('is refused with a part, another page’s layer, or nothing selected', () => {
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Hi', { ...page, selection: ref('n_c'), additionalSelections: [{ ...ref('n_a'), instancePath: ['n_a'] }] }])).toMatchObject({ ok: false });
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Hi', { ...page, selection: ref('n_c'), additionalSelections: [ref('n_a', 'pg_about')] }])).toMatchObject({ ok: false });
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Hi', { ...page, scope: 'page', selection: null, additionalSelections: [ref('n_a')] }])).toMatchObject({ ok: false });
-    expect(checkRpcRequest('collaborator', 'ai.send', ['Hi', { ...page, selection: { ...ref('n_c'), partId: 'title' }, additionalSelections: [ref('n_a')] }])).toMatchObject({ ok: false });
+    expect(
+      checkRpcRequest('collaborator', 'ai.send', [
+        'Hi',
+        { ...page, selection: ref('n_c'), additionalSelections: [{ ...ref('n_a'), instancePath: ['n_a'] }] }
+      ])
+    ).toMatchObject({ ok: false });
+    expect(
+      checkRpcRequest('collaborator', 'ai.send', ['Hi', { ...page, selection: ref('n_c'), additionalSelections: [ref('n_a', 'pg_about')] }])
+    ).toMatchObject({ ok: false });
+    expect(
+      checkRpcRequest('collaborator', 'ai.send', ['Hi', { ...page, scope: 'page', selection: null, additionalSelections: [ref('n_a')] }])
+    ).toMatchObject({ ok: false });
+    expect(
+      checkRpcRequest('collaborator', 'ai.send', [
+        'Hi',
+        { ...page, selection: { ...ref('n_c'), partId: 'title' }, additionalSelections: [ref('n_a')] }
+      ])
+    ).toMatchObject({ ok: false });
   });
 });

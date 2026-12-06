@@ -100,7 +100,16 @@ export function readWebsiteDesign(raw: unknown): WebsiteDesign | null {
   if (!d || typeof d !== 'object' || typeof d.title !== 'string') return null;
   const c = d.colors;
   if (!c || !isColor(c.background) || !isColor(c.text) || !Array.isArray(c.palette)) return null;
-  if (!d.page || typeof d.page.height !== 'number' || !d.fonts || !Array.isArray(d.fonts.loaded) || !d.type || !Array.isArray(d.surfaces) || !Array.isArray(d.buttons)) return null;
+  if (
+    !d.page ||
+    typeof d.page.height !== 'number' ||
+    !d.fonts ||
+    !Array.isArray(d.fonts.loaded) ||
+    !d.type ||
+    !Array.isArray(d.surfaces) ||
+    !Array.isArray(d.buttons)
+  )
+    return null;
   return d as WebsiteDesign;
 }
 

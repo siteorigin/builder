@@ -32,7 +32,14 @@ const exportWebsite = async (name) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [parent] });
   }, into);
   await websiteButton.click();
-  await withTimeout(exportDialog.getByRole('status').filter({ hasText: /^Exported \d+ page/ }).waitFor({ timeout: 300000 }), 310000, `the ${name} export`);
+  await withTimeout(
+    exportDialog
+      .getByRole('status')
+      .filter({ hasText: /^Exported \d+ page/ })
+      .waitFor({ timeout: 300000 }),
+    310000,
+    `the ${name} export`
+  );
   const [folder] = readdirSync(into);
   assert.ok(folder, `the ${name} export wrote the website`);
   return join(into, folder);
@@ -40,11 +47,18 @@ const exportWebsite = async (name) => {
 /** Replace the sample a Find dialog opened for, in every place it lists. */
 const replaceAll = async (replacement, count) => {
   await find.getByTestId('find-sample-note').waitFor();
-  assert.equal(await find.locator('.modal-foot .btn-primary').isEnabled(), true, `Find and replace can choose the ${count} sample matches: ${await find.innerText()}`);
+  assert.equal(
+    await find.locator('.modal-foot .btn-primary').isEnabled(),
+    true,
+    `Find and replace can choose the ${count} sample matches: ${await find.innerText()}`
+  );
   await find.locator('.modal-foot .btn-primary').click();
   await find.getByLabel('Replace with').fill(replacement);
   await find.getByRole('button', { name: `Replace ${count} matches` }).click();
-  await find.getByRole('status').filter({ hasText: `Replaced ${count} matches` }).waitFor({ timeout: 10000 });
+  await find
+    .getByRole('status')
+    .filter({ hasText: `Replaced ${count} matches` })
+    .waitFor({ timeout: 10000 });
   await closeDialog(find);
 };
 
@@ -61,7 +75,10 @@ try {
   };
   await openPublishChecks(exportDialog);
   await review.waitFor();
-  assert.match(await review.locator('.export-review-what').first().innerText(), /^hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook are sample details from the starter\.$/);
+  assert.match(
+    await review.locator('.export-review-what').first().innerText(),
+    /^hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook are sample details from the starter\.$/
+  );
   await openSamples();
   const email = review.getByTestId('export-sample-email');
   const phone = review.getByTestId('export-sample-phone');
@@ -74,8 +91,16 @@ try {
   assert.equal(await websiteButton.isDisabled(), false, 'the website export can be started while details are under review');
   // Exported as it is, the Contact page sends enquiries to the sample address, as reported.
   const asStarted = await exportWebsite('business-as-started');
-  assert.equal((readFileSync(join(asStarted, 'contact', 'index.html'), 'utf8').match(/mailto:hello@example\.com/g) ?? []).length, 3, 'the export went ahead with the details under review');
-  assert.match(await exportDialog.locator('.export-result').innerText(), /hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook are sample details from the starter\./, 'the result repeats the details the dialog listed');
+  assert.equal(
+    (readFileSync(join(asStarted, 'contact', 'index.html'), 'utf8').match(/mailto:hello@example\.com/g) ?? []).length,
+    3,
+    'the export went ahead with the details under review'
+  );
+  assert.match(
+    await exportDialog.locator('.export-result').innerText(),
+    /hello@example\.com, \+1 555 0134 and 12 Harbor Lane, Millbrook are sample details from the starter\./,
+    'the result repeats the details the dialog listed'
+  );
   await closeDialog(exportDialog);
 
   step('Keep it sets aside one detail, listed beside the ones still under review');
@@ -85,7 +110,7 @@ try {
   await address.waitFor({ state: 'detached' });
   const kept = exportDialog.getByTestId('export-samples-kept');
   assert.match(await kept.innerText(), /12 Harbor Lane, Millbrook is kept as you chose\./);
-  assert.equal(await email.count() + (await phone.count()), 2, 'the email and number are still under review');
+  assert.equal((await email.count()) + (await phone.count()), 2, 'the email and number are still under review');
 
   step('Show where lists each place, and Open goes to that field in the inspector');
   await email.getByRole('button', { name: 'Show where' }).click();
@@ -106,7 +131,9 @@ try {
     });
     assert.deepEqual(focused, { value: 'hello@example.com', field: 'actionLink' }, 'the action link’s address is focused in the inspector');
   });
-  await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Contact/, 'the Contact page is open'));
+  await eventually(async () =>
+    assert.match(await win.locator('.toolbar .toolbar-page').innerText(), /Contact/, 'the Contact page is open')
+  );
 
   step('Replace everywhere changes the email in all five places, and the number as written and as dialled');
   await openExport();
@@ -128,7 +155,13 @@ try {
   await address.waitFor();
   await address.getByRole('button', { name: 'Keep it' }).click();
   await review.waitFor({ state: 'detached' });
-  await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.textContent?.trim()), 'Review it again', 'focus moves to what took the kept detail’s place'));
+  await eventually(async () =>
+    assert.equal(
+      await win.evaluate(() => document.activeElement?.textContent?.trim()),
+      'Review it again',
+      'focus moves to what took the kept detail’s place'
+    )
+  );
   await closeDialog(exportDialog);
   await openExport();
   await openPublishChecks(exportDialog);
@@ -149,8 +182,15 @@ try {
   step('the exported Contact page sends enquiries to the new details');
   const business = await exportWebsite('business');
   const contact = readFileSync(join(business, 'contact', 'index.html'), 'utf8');
-  assert.ok(!contact.includes('hello@example.com') && !contact.includes('15550134') && !contact.includes('555 0134'), 'no sample email or number is left');
-  assert.equal((contact.match(/mailto:studio@kloof\.example/g) ?? []).length, 3, 'the details, the action and the footer all send to the new address');
+  assert.ok(
+    !contact.includes('hello@example.com') && !contact.includes('15550134') && !contact.includes('555 0134'),
+    'no sample email or number is left'
+  );
+  assert.equal(
+    (contact.match(/mailto:studio@kloof\.example/g) ?? []).length,
+    3,
+    'the details, the action and the footer all send to the new address'
+  );
   assert.equal((contact.match(/tel:\+27215550199/g) ?? []).length, 2, 'the details and the footer dial the new number');
   await closeDialog(exportDialog);
 
@@ -164,15 +204,40 @@ try {
   // The card sits where the page's sections will go: under the shared header, and above the shared footer.
   await eventually(async () => {
     // Read inside the page, then placed through the zoomed frame: boundingBox() leaves the zoom out.
-    const shown = await win.locator('iframe[title="Website preview"]').evaluate((el) => ({ y: el.getBoundingClientRect().y, zoom: el.getBoundingClientRect().width / el.offsetWidth }));
+    const shown = await win
+      .locator('iframe[title="Website preview"]')
+      .evaluate((el) => ({ y: el.getBoundingClientRect().y, zoom: el.getBoundingClientRect().width / el.offsetWidth }));
     const onScreen = (y) => shown.y + y * shown.zoom;
-    const headerEnd = onScreen(await frame.locator('header').first().evaluate((el) => el.getBoundingClientRect().bottom));
-    const footerStart = onScreen(await frame.locator('footer').last().evaluate((el) => el.getBoundingClientRect().top));
+    const headerEnd = onScreen(
+      await frame
+        .locator('header')
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().bottom)
+    );
+    const footerStart = onScreen(
+      await frame
+        .locator('footer')
+        .last()
+        .evaluate((el) => el.getBoundingClientRect().top)
+    );
     const note = await card.boundingBox();
-    assert.ok(headerEnd <= note.y && note.y + note.height <= footerStart, `the card is between the header and footer: ${JSON.stringify({ shown, headerEnd, note, footerStart })}`);
+    assert.ok(
+      headerEnd <= note.y && note.y + note.height <= footerStart,
+      `the card is between the header and footer: ${JSON.stringify({ shown, headerEnd, note, footerStart })}`
+    );
   });
   await win.screenshot({ path: join(SHOTS, 'blank-empty-page.png') });
-  const leftovers = ['Select this text', 'Insert panel', 'A short sentence', 'example.com', '555 0134', '15550134', 'Harbor Lane', 'no sections yet', 'Visitors never see'];
+  const leftovers = [
+    'Select this text',
+    'Insert panel',
+    'A short sentence',
+    'example.com',
+    '555 0134',
+    '15550134',
+    'Harbor Lane',
+    'no sections yet',
+    'Visitors never see'
+  ];
   const live = await frame.locator('body').innerText();
   for (const t of leftovers) assert.ok(!live.includes(t), `the live preview does not show “${t}”: ${live}`);
   assert.match(live, /Second Shelf/, 'the header and footer show the site’s name');
@@ -187,7 +252,8 @@ try {
   step('Add a section opens Insert, and the first section placed takes the note’s place');
   await card.getByRole('button', { name: 'Add a section' }).click();
   const search = win.locator('.side-panel-view:not([hidden])').getByRole('combobox', { name: 'Search items to add' });
-  const searching = () => eventually(async () => assert.equal(await search.evaluate((el) => el === document.activeElement), true, 'focus is in Insert’s search'));
+  const searching = () =>
+    eventually(async () => assert.equal(await search.evaluate((el) => el === document.activeElement), true, 'focus is in Insert’s search'));
   await searching();
   // With Insert already open, the card's button still returns to search.
   await card.getByRole('button', { name: 'Add a section' }).click();
@@ -214,19 +280,39 @@ try {
   await win.getByRole('button', { name: /^New project…/ }).click();
   const form = win.getByRole('dialog', { name: 'New project' });
   await form.waitFor();
-  await eventually(async () => assert.match((await form.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder'));
+  await eventually(async () =>
+    assert.match((await form.locator('#new-project-path .path-text').textContent()) ?? '', /[/\\]/, 'the form shows its default folder')
+  );
   await form.getByLabel('Project name').fill('Every Part');
   await form.getByRole('radio', { name: 'Component showcase' }).click();
-  assert.equal(await form.getByRole('switch', { name: 'Include sample images' }).getAttribute('aria-checked'), 'true', 'the showcase takes the sample photos');
+  assert.equal(
+    await form.getByRole('switch', { name: 'Include sample images' }).getAttribute('aria-checked'),
+    'true',
+    'the showcase takes the sample photos'
+  );
   await win.screenshot({ path: join(SHOTS, 'showcase-new-project.png') });
   await form.getByRole('button', { name: 'Create project' }).click();
   await win.waitForSelector('.editor', { timeout: 180000 });
   await win.frameLocator('.frame-box iframe').locator('h1').first().waitFor({ timeout: 90000 });
   const made = (await snapshot()).state;
   const titles = made.site.pageOrder.map((id) => made.pages[id].title);
-  assert.deepEqual(titles.slice(0, 10), ['Home', 'Heroes', 'Features', 'Content', 'Media', 'Proof', 'Pricing', 'Contact', 'Blog', 'Blocks']);
+  assert.deepEqual(titles.slice(0, 10), [
+    'Home',
+    'Heroes',
+    'Features',
+    'Content',
+    'Media',
+    'Proof',
+    'Pricing',
+    'Contact',
+    'Blog',
+    'Blocks'
+  ]);
   const placedIds = new Set(
-    [...Object.values(made.pages), made.site.shell.header, made.site.shell.footer].flatMap((t) => Object.values(t.nodes)).filter((n) => n.kind === 'instance').map((n) => made.components[n.definitionId].componentId)
+    [...Object.values(made.pages), made.site.shell.header, made.site.shell.footer]
+      .flatMap((t) => Object.values(t.nodes))
+      .filter((n) => n.kind === 'instance')
+      .map((n) => made.components[n.definitionId].componentId)
   );
   assert.ok(placedIds.size >= 39, `every component is placed: ${[...placedIds].join(', ')}`);
   assert.ok(Object.keys(made.assets.assets).length >= 9, 'the sample photos are in the library');

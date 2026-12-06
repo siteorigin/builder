@@ -48,7 +48,9 @@ export function marksOf(list) {
     })
     .slice(0, 32);
 }
-export const sameMarks = (a, b) => a.length === b.length && a.every((m, i) => m.key === b[i].key && sameDesc(m.desc, b[i].desc) && m.point?.x === b[i].point?.x && m.point?.y === b[i].point?.y);
+export const sameMarks = (a, b) =>
+  a.length === b.length &&
+  a.every((m, i) => m.key === b[i].key && sameDesc(m.desc, b[i].desc) && m.point?.x === b[i].point?.x && m.point?.y === b[i].point?.y);
 /** A divider the page renders: a plain rule, or one of the decorative rules drawn in its place. */
 export function isSeparator(el) {
   return el.tagName === 'HR' || el.classList.contains('so-band') || el.classList.contains('so-band-icon');
@@ -66,29 +68,69 @@ export function sendRects() {
   const hovEls = bridge.hovered && bridge.mode === 'edit' ? findAll(bridge.hovered) : [];
   // A part shown more than once (a header's menu links) is outlined where the pointer is on it, else where it first
   // shows. Called from Node: a form's control named "contains" shadows the method.
-  const under = typeof bridge.hovered?.slot === 'string' || !bridge.pointerEl?.isConnected ? null : hovEls.find((el) => el === bridge.pointerEl || Node.prototype.contains.call(el, bridge.pointerEl));
+  const under =
+    typeof bridge.hovered?.slot === 'string' || !bridge.pointerEl?.isConnected
+      ? null
+      : hovEls.find((el) => el === bridge.pointerEl || Node.prototype.contains.call(el, bridge.pointerEl));
   const underBox = under ? rectOf(under) : null;
-  const hov = underBox ? [underBox] : (typeof bridge.hovered?.slot === 'string' ? hovEls : hovEls.slice(0, 1)).map(rectOf).filter(Boolean).slice(0, 1);
+  const hov = underBox
+    ? [underBox]
+    : (typeof bridge.hovered?.slot === 'string' ? hovEls : hovEls.slice(0, 1)).map(rectOf).filter(Boolean).slice(0, 1);
   // A divider between items is not part of the item it follows.
-  const rev = revealRoots().filter((el) => !isSeparator(el)).map(rectOf).filter(Boolean);
+  const rev = revealRoots()
+    .filter((el) => !isSeparator(el))
+    .map(rectOf)
+    .filter(Boolean);
   // The padding, border and margin of the first selected box the editor outlines, for its spacing handles, with
   // what it measured so a report from before a new selection is never taken for it.
   const first = selBoxes.findIndex(Boolean);
   // A code component's marked part has no spacing handles: its author's code lays it out. Nor has a placement's empty
   // slot: its placeholder is the editor's own.
-  const box = bridge.mode === 'edit' && first >= 0 && !bridge.selected.part && bridge.selected.slot === undefined ? spacingOf(selEls[first]) : null;
+  const box =
+    bridge.mode === 'edit' && first >= 0 && !bridge.selected.part && bridge.selected.slot === undefined ? spacingOf(selEls[first]) : null;
   // Read in the same pass, after the boxes above have brought the page's layout up to date: no further reflow.
-  const spacing = box && { ...box, layout: layoutReport(selEls[first]), ctx: bridge.selected.ctx, node: bridge.selected.node, items: bridge.selected.items || '' };
+  const spacing = box && {
+    ...box,
+    layout: layoutReport(selEls[first]),
+    ctx: bridge.selected.ctx,
+    node: bridge.selected.node,
+    items: bridge.selected.items || ''
+  };
   // Each tracked slot's placeholder where it first shows, with what it was measured for.
-  const slots = bridge.mode === 'edit' ? bridge.trackedSlots.flatMap((desc) => { const box = findAll(desc).map(rectOf).find(Boolean); return box ? [{ desc, box }] : []; }) : [];
+  const slots =
+    bridge.mode === 'edit'
+      ? bridge.trackedSlots.flatMap((desc) => {
+          const box = findAll(desc).map(rectOf).find(Boolean);
+          return box ? [{ desc, box }] : [];
+        })
+      : [];
   const marks = bridge.trackedMarks.flatMap((m) => {
     // An element that shows nowhere at this width (a spotlight on a copy hidden here) falls back to its point.
-    const box = (m.desc ? findAll(m.desc).map(rectOf).find((r) => r && (r.width || r.height)) : null) ?? (m.point ? pointBox(m.point) : null);
+    const box =
+      (m.desc
+        ? findAll(m.desc)
+            .map(rectOf)
+            .find((r) => r && (r.width || r.height))
+        : null) ?? (m.point ? pointBox(m.point) : null);
     return box ? [{ key: m.key, box }] : [];
   });
   // The marked text an Edit text from the editor's controls begins on (selectedTexts), when there is any.
   const texts = first >= 0 && bridge.selected.slot === undefined ? selectedTexts(selEls[first]) : [];
-  const report = { selected: sel, selectedDesc: bridge.selected, ...(texts.length ? { selectedTexts: texts } : {}), hovered: hov, hoveredDesc: bridge.hovered, revealed: rev, spacing, slots, marks, empty: emptyArea(), headers, viewport: { width: innerWidth, height: innerHeight, scrollY }, ...(bridge.ghost && bridge.ghost.shown && bridge.ghostSpec ? { ghost: bridge.ghostSpec.key } : {}) };
+  const report = {
+    selected: sel,
+    selectedDesc: bridge.selected,
+    ...(texts.length ? { selectedTexts: texts } : {}),
+    hovered: hov,
+    hoveredDesc: bridge.hovered,
+    revealed: rev,
+    spacing,
+    slots,
+    marks,
+    empty: emptyArea(),
+    headers,
+    viewport: { width: innerWidth, height: innerHeight, scrollY },
+    ...(bridge.ghost && bridge.ghost.shown && bridge.ghostSpec ? { ghost: bridge.ghostSpec.key } : {})
+  };
   const seen = JSON.stringify([bridge.navigationId, bridge.revision, report]);
   if (bridge.timeRects) measuringMs += performance.now() - t0;
   if (seen === bridge.rectsPosted) return;

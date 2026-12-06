@@ -37,7 +37,10 @@ export function autoTitle(text: string): string {
     // Room for the ellipsis, unless the request ends with that word.
     if (next < TITLE_MAX || (next === chars.length && next <= TITLE_MAX)) end = next;
   }
-  const cut = chars.slice(0, end).join('').replace(/[\s,;:.!?\-–—]+$/u, '');
+  const cut = chars
+    .slice(0, end)
+    .join('')
+    .replace(/[\s,;:.!?\-–—]+$/u, '');
   return end < chars.length ? `${cut}…` : cut;
 }
 
@@ -84,7 +87,8 @@ export function storedTitle(c: Pick<Conversation, 'title' | 'named' | 'messages'
   const title = typeof c.title === 'string' ? c.title : '';
   if (c.named) return title || NEW_CONVERSATION;
   const first = promptsOf(Array.isArray(c.messages) ? c.messages : [])[0];
-  if (first !== undefined && (!title || title === NEW_CONVERSATION || title === first.trim().slice(0, LEGACY_TITLE_CHARS))) return autoTitle(plainMentions(first));
+  if (first !== undefined && (!title || title === NEW_CONVERSATION || title === first.trim().slice(0, LEGACY_TITLE_CHARS)))
+    return autoTitle(plainMentions(first));
   return title || NEW_CONVERSATION;
 }
 
@@ -100,7 +104,16 @@ export function lastActivity(c: Pick<Conversation, 'createdAt' | 'messages'>): s
 /** What the list shows and searches of a stored conversation: each `@` mention as the name it shows, never its token. */
 export function summarize(c: Conversation): ConversationSummary {
   const plain = (texts: string[]) => texts.map(plainMentions);
-  return { id: c.id, title: storedTitle(c), createdAt: c.createdAt, updatedAt: lastActivity(c), prompts: plain(promptsOf(c.messages)), replies: plain(repliesOf(c.messages)), changes: plain(changesOf(c.messages)), ...(c.named ? { named: true } : {}) };
+  return {
+    id: c.id,
+    title: storedTitle(c),
+    createdAt: c.createdAt,
+    updatedAt: lastActivity(c),
+    prompts: plain(promptsOf(c.messages)),
+    replies: plain(repliesOf(c.messages)),
+    changes: plain(changesOf(c.messages)),
+    ...(c.named ? { named: true } : {})
+  };
 }
 
 /** Newest activity first; two with the same time, the one started later first. */
@@ -155,10 +168,18 @@ export interface ConversationMatch {
  * first holding the first word, titles and requests before replies and change labels, so the list can show where it
  * was found when the title alone would not explain it.
  */
-export function matchConversation(c: Pick<ConversationSummary, 'title' | 'prompts'> & Partial<Pick<ConversationSummary, 'replies' | 'changes'>>, query: string): ConversationMatch | null {
+export function matchConversation(
+  c: Pick<ConversationSummary, 'title' | 'prompts'> & Partial<Pick<ConversationSummary, 'replies' | 'changes'>>,
+  query: string
+): ConversationMatch | null {
   const words = searchWords(query);
   if (!words.length) return null;
-  const texts: Array<{ in: ConversationMatch['in']; text: string; f: ReturnType<typeof fold> }> = [{ in: 'title', text: c.title, f: fold(c.title) }, ...c.prompts.map((p) => ({ in: 'prompt' as const, text: p, f: fold(p) })), ...(c.replies ?? []).map((p) => ({ in: 'reply' as const, text: p, f: fold(p) })), ...(c.changes ?? []).map((p) => ({ in: 'change' as const, text: p, f: fold(p) }))];
+  const texts: Array<{ in: ConversationMatch['in']; text: string; f: ReturnType<typeof fold> }> = [
+    { in: 'title', text: c.title, f: fold(c.title) },
+    ...c.prompts.map((p) => ({ in: 'prompt' as const, text: p, f: fold(p) })),
+    ...(c.replies ?? []).map((p) => ({ in: 'reply' as const, text: p, f: fold(p) })),
+    ...(c.changes ?? []).map((p) => ({ in: 'change' as const, text: p, f: fold(p) }))
+  ];
   if (!words.every((w) => texts.some((t) => t.f.folded.includes(w)))) return null;
   const phrase = words.join(' ');
   const find = (needle: string) => {

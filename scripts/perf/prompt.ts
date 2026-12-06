@@ -59,7 +59,15 @@ import type { EditOperation } from '../../src/shared/ops';
 import { FONT_LIBRARY } from '../../src/catalogue/font-library';
 import { projectFontStack } from '../../src/shared/fonts';
 import { FIXTURES, fixtureHash, fixtureState, ROOT, type FixtureName } from './fixtures';
-import { changedParts, commonPrefix, PromptCache, renderMessages, renderResponses, type RenderedRequest, type Served } from './prompt-cache';
+import {
+  changedParts,
+  commonPrefix,
+  PromptCache,
+  renderMessages,
+  renderResponses,
+  type RenderedRequest,
+  type Served
+} from './prompt-cache';
 import { loadBundledPacks } from '../../src/main/packs/installed';
 import { caseTable, median, summarizeCase, type CaseResult, type Iteration, type Measured, type RunResult } from './results';
 import { capturingFirstTurn, finalChatReply, firstTurnBudget, type FirstTurn } from './prompt-budget';
@@ -93,10 +101,19 @@ type Provider = keyof typeof MODELS;
 /** The local profiles, measured on each scenario's first turn (see the top of this file). */
 const LOCAL_PROFILES = {
   'local-lean': { model: 'builder-fine-tuned-2b', toolMode: 'constrained-json', contextWindow: 12_288, prompt: 'minimal' },
-  'local-lean-native': { model: 'builder-fine-tuned-2b', toolMode: 'native', contextWindow: COMPACT_PAGE_TOOL_WINDOW_TOKENS, prompt: 'minimal', scenarios: ['page', 'selection', 'ask', 'grant'] },
+  'local-lean-native': {
+    model: 'builder-fine-tuned-2b',
+    toolMode: 'native',
+    contextWindow: COMPACT_PAGE_TOOL_WINDOW_TOKENS,
+    prompt: 'minimal',
+    scenarios: ['page', 'selection', 'ask', 'grant']
+  },
   'local-json': { model: 'general-local', toolMode: 'constrained-json', contextWindow: 12_288, prompt: 'full' },
   'local-json-32k': { model: 'general-local', toolMode: 'constrained-json', contextWindow: DEFAULT_LOCAL_CONTEXT_WINDOW, prompt: 'full' }
-} as const satisfies Record<string, { model: string; toolMode: 'native' | 'constrained-json'; contextWindow: number; prompt: PromptProfile; scenarios?: readonly string[] }>;
+} as const satisfies Record<
+  string,
+  { model: string; toolMode: 'native' | 'constrained-json'; contextWindow: number; prompt: PromptProfile; scenarios?: readonly string[] }
+>;
 type LocalProfile = keyof typeof LOCAL_PROFILES;
 type Profile = Provider | LocalProfile;
 const PROFILES = [...Object.keys(MODELS), ...Object.keys(LOCAL_PROFILES)] as Profile[];
@@ -144,7 +161,8 @@ const homeContext = (state: ProjectState, extra: Partial<ChatContext> = {}): Cha
   return { pageId: home, pageTitle: state.pages[home].title, selection: null, selectionLabel: null, viewport: 1280, ...extra };
 };
 
-const headingOf = (state: ProjectState) => (state.pages[state.site.homePageId].nodes[heroOf(state)] as { props: { heading?: unknown } }).props.heading;
+const headingOf = (state: ProjectState) =>
+  (state.pages[state.site.homePageId].nodes[heroOf(state)] as { props: { heading?: unknown } }).props.heading;
 const hasPage = (state: ProjectState) => Object.values(state.pages).some((p) => p.route === `/${SLUG}/`);
 const hasBrand = (state: ProjectState) => JSON.stringify(state.tokens).toLowerCase().includes(BRAND);
 const promoOf = (state: ProjectState) => Object.values(state.components).find((d) => d.owner === 'project' && d.name === COMPONENT);
@@ -168,12 +186,39 @@ const SCENARIOS: Record<string, Scenario> = {
           text: 'Change the hero heading and the brand color, add a Studio visits page, and build a promo band component.',
           context: (s) => homeContext(s),
           turns: [
-            { text: 'Reading the project.', tool: { name: 'read_project', args: {} }, offered: ['update_site_brand', 'upsert_managed_component', 'apply_operations'] },
+            {
+              text: 'Reading the project.',
+              tool: { name: 'read_project', args: {} },
+              offered: ['update_site_brand', 'upsert_managed_component', 'apply_operations']
+            },
             { text: 'Reading the home page.', tool: { name: 'read_page', args: { pageId: home } } },
-            { text: 'Changing the hero heading.', tool: { name: 'apply_operations', args: { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'heading', value: HEADING }] } } },
+            {
+              text: 'Changing the hero heading.',
+              tool: {
+                name: 'apply_operations',
+                args: {
+                  expectedRevision: 0,
+                  scope: { kind: 'site', targetIds: [] },
+                  operations: [
+                    { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'heading', value: HEADING }
+                  ]
+                }
+              }
+            },
             { text: 'Checking the home page.', tool: { name: 'read_page', args: { pageId: home } } },
             { text: 'Changing the brand color.', tool: { name: 'update_site_brand', args: { brandColor: BRAND } } },
-            { text: 'Adding the Studio visits page.', tool: { name: 'upsert_page_with_sections', args: { slug: SLUG, title: 'Studio visits', sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }, { componentId: 'cta.banner' }], addToHeaderNav: true } } },
+            {
+              text: 'Adding the Studio visits page.',
+              tool: {
+                name: 'upsert_page_with_sections',
+                args: {
+                  slug: SLUG,
+                  title: 'Studio visits',
+                  sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }, { componentId: 'cta.banner' }],
+                  addToHeaderNav: true
+                }
+              }
+            },
             { text: 'Building the promo band.', tool: { name: 'upsert_managed_component', args: PROMO } },
             { text: 'Reading the components.', tool: { name: 'read_project', args: { sections: ['components'] } } },
             { text: 'Validating.', tool: { name: 'validate_project', args: {} } },
@@ -196,11 +241,27 @@ const SCENARIOS: Record<string, Scenario> = {
       const hero = heroOf(state);
       return [
         {
-          text: "Change the hero heading and give the home page a better search description.",
+          text: 'Change the hero heading and give the home page a better search description.',
           context: (s) => homeContext(s, { scope: 'page' }),
           turns: [
-            { text: 'Reading the home page.', tool: { name: 'read_page', args: { pageId: home } }, offered: ['update_page_seo', 'apply_operations'], withheld: ['update_site_brand', 'upsert_managed_component'] },
-            { text: 'Changing the hero heading.', tool: { name: 'apply_operations', args: { expectedRevision: 0, operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'heading', value: HEADING }] } } },
+            {
+              text: 'Reading the home page.',
+              tool: { name: 'read_page', args: { pageId: home } },
+              offered: ['update_page_seo', 'apply_operations'],
+              withheld: ['update_site_brand', 'upsert_managed_component']
+            },
+            {
+              text: 'Changing the hero heading.',
+              tool: {
+                name: 'apply_operations',
+                args: {
+                  expectedRevision: 0,
+                  operations: [
+                    { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: hero, prop: 'heading', value: HEADING }
+                  ]
+                }
+              }
+            },
             { text: 'Setting the description.', tool: { name: 'update_page_seo', args: { pageId: home, description: DESCRIPTION } } },
             { text: 'Changed the hero heading and the home page description.' }
           ]
@@ -220,9 +281,19 @@ const SCENARIOS: Record<string, Scenario> = {
       return [
         {
           text: 'Make this heading warmer.',
-          context: (s) => homeContext(s, { scope: 'selection', selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: hero } as ChatContext['selection'], selectionLabel: 'Hero' }),
+          context: (s) =>
+            homeContext(s, {
+              scope: 'selection',
+              selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId: hero } as ChatContext['selection'],
+              selectionLabel: 'Hero'
+            }),
           turns: [
-            { text: 'Changing the heading.', tool: { name: 'update_selected_props', args: { props: { heading: HEADING } } }, offered: ['update_selected_props'], withheld: ['update_site_brand', 'upsert_page_with_sections'] },
+            {
+              text: 'Changing the heading.',
+              tool: { name: 'update_selected_props', args: { props: { heading: HEADING } } },
+              offered: ['update_selected_props'],
+              withheld: ['update_site_brand', 'upsert_page_with_sections']
+            },
             { text: 'Changed the heading.' }
           ]
         }
@@ -239,7 +310,12 @@ const SCENARIOS: Record<string, Scenario> = {
         text: 'What does the home page say about us?',
         context: (s) => homeContext(s, { mode: 'ask' } as Partial<ChatContext>),
         turns: [
-          { text: 'Reading the project.', tool: { name: 'read_project', args: {} }, offered: ['read_project'], withheld: ['apply_operations', 'update_site_brand', 'upsert_page_with_sections'] },
+          {
+            text: 'Reading the project.',
+            tool: { name: 'read_project', args: {} },
+            offered: ['read_project'],
+            withheld: ['apply_operations', 'update_site_brand', 'upsert_page_with_sections']
+          },
           { text: 'Reading the home page.', tool: { name: 'read_page', args: { pageId: state.site.homePageId } } },
           { text: 'It introduces the studio and invites visitors to get in touch.' }
         ]
@@ -253,11 +329,43 @@ const SCENARIOS: Record<string, Scenario> = {
         text: `Add a Team collection with one member, build a promo band component and put it on a new Studio visits page, then change the brand color and use ${FONT} for headings.`,
         context: (s) => homeContext(s),
         turns: [
-          { text: 'Defining the Team collection.', tool: { name: 'define_collection', args: { action: 'create', collectionId: 'team', name: 'Team', singularName: 'Team member', kind: 'structured', fields: [{ name: 'role', type: 'string', label: 'Role' }] } } },
-          { text: 'Adding a team member.', tool: { name: 'upsert_collection_entry', args: { collectionId: 'team', title: 'Ada Park', draft: false, values: [{ field: 'role', value: 'Designer' }] } } },
+          {
+            text: 'Defining the Team collection.',
+            tool: {
+              name: 'define_collection',
+              args: {
+                action: 'create',
+                collectionId: 'team',
+                name: 'Team',
+                singularName: 'Team member',
+                kind: 'structured',
+                fields: [{ name: 'role', type: 'string', label: 'Role' }]
+              }
+            }
+          },
+          {
+            text: 'Adding a team member.',
+            tool: {
+              name: 'upsert_collection_entry',
+              args: { collectionId: 'team', title: 'Ada Park', draft: false, values: [{ field: 'role', value: 'Designer' }] }
+            }
+          },
           { text: 'Building the promo band.', tool: { name: 'upsert_managed_component', args: PROMO } },
-          { text: 'Adding the Studio visits page.', tool: { name: 'upsert_page_with_sections', args: (live) => ({ slug: SLUG, title: 'Studio visits', sections: [{ componentId: 'hero.split' }, { componentId: promoOf(live.state())!.id }] }) } },
-          { text: 'Changing the brand color and heading font.', tool: { name: 'update_site_brand', args: { brandColor: BRAND, headingFont: FONT } } },
+          {
+            text: 'Adding the Studio visits page.',
+            tool: {
+              name: 'upsert_page_with_sections',
+              args: (live) => ({
+                slug: SLUG,
+                title: 'Studio visits',
+                sections: [{ componentId: 'hero.split' }, { componentId: promoOf(live.state())!.id }]
+              })
+            }
+          },
+          {
+            text: 'Changing the brand color and heading font.',
+            tool: { name: 'update_site_brand', args: { brandColor: BRAND, headingFont: FONT } }
+          },
           { text: 'Validating.', tool: { name: 'validate_project', args: {} } },
           { text: 'Added the Team collection, a Promo band on a new Studio visits page, and the new brand color and heading font.' }
         ]
@@ -270,9 +378,15 @@ const SCENARIOS: Record<string, Scenario> = {
       const promo = promoOf(state);
       expect(promo, 'the project has no Promo band component');
       const page = Object.values(state.pages).find((p) => p.route === `/${SLUG}/`);
-      expect(page && Object.values(page.nodes).some((n) => n.kind === 'instance' && n.definitionId === promo!.id), 'the Studio visits page does not show the Promo band');
+      expect(
+        page && Object.values(page.nodes).some((n) => n.kind === 'instance' && n.definitionId === promo!.id),
+        'the Studio visits page does not show the Promo band'
+      );
       expect(hasBrand(state), 'the project does not hold the new brand color');
-      expect(Object.values(state.assets.assets).some((a) => a?.kind === 'font' && a.font?.family === FONT), `the project has no ${FONT} font files`);
+      expect(
+        Object.values(state.assets.assets).some((a) => a?.kind === 'font' && a.font?.family === FONT),
+        `the project has no ${FONT} font files`
+      );
       expect(String(state.tokens.overrides['font.display'] ?? '').includes(FONT), `the headings do not use ${FONT}`);
     }
   },
@@ -282,10 +396,30 @@ const SCENARIOS: Record<string, Scenario> = {
         text: 'Add a Studio visits page to the site.',
         context: (s) => homeContext(s, { scope: 'page' }),
         turns: [
-          { text: 'Reading the home page.', tool: { name: 'read_page', args: { pageId: state.site.homePageId } }, withheld: ['update_site_brand', 'upsert_managed_component'] },
-          { text: 'A new page reaches past this one.', tool: { name: 'request_clarification', args: { question: 'May I add a page to the site?', widenScope: true } }, served: (live) => live.answerLast() },
+          {
+            text: 'Reading the home page.',
+            tool: { name: 'read_page', args: { pageId: state.site.homePageId } },
+            withheld: ['update_site_brand', 'upsert_managed_component']
+          },
+          {
+            text: 'A new page reaches past this one.',
+            tool: { name: 'request_clarification', args: { question: 'May I add a page to the site?', widenScope: true } },
+            served: (live) => live.answerLast()
+          },
           // Allowed, the run changes the whole site from its next step.
-          { text: 'Adding the Studio visits page.', tool: { name: 'upsert_page_with_sections', args: { slug: SLUG, title: 'Studio visits', sections: [{ componentId: 'hero.split' }, { componentId: 'cta.banner' }], addToHeaderNav: true } }, offered: ['update_site_brand', 'upsert_managed_component'] },
+          {
+            text: 'Adding the Studio visits page.',
+            tool: {
+              name: 'upsert_page_with_sections',
+              args: {
+                slug: SLUG,
+                title: 'Studio visits',
+                sections: [{ componentId: 'hero.split' }, { componentId: 'cta.banner' }],
+                addToHeaderNav: true
+              }
+            },
+            offered: ['update_site_brand', 'upsert_managed_component']
+          },
           { text: 'Added the Studio visits page.' }
         ]
       },
@@ -294,7 +428,11 @@ const SCENARIOS: Record<string, Scenario> = {
         // The conversation keeps the whole site once it was allowed (#1732): the composer sends what follows with it.
         context: (s) => homeContext(s, { scope: 'site' }),
         turns: [
-          { text: 'Reading the project.', tool: { name: 'read_project', args: {} }, offered: ['update_site_brand', 'upsert_managed_component'] },
+          {
+            text: 'Reading the project.',
+            tool: { name: 'read_project', args: {} },
+            offered: ['update_site_brand', 'upsert_managed_component']
+          },
           { text: 'Changing the brand color.', tool: { name: 'update_site_brand', args: { brandColor: BRAND } } },
           { text: 'Changed the brand color.' }
         ]
@@ -320,7 +458,10 @@ interface Sent {
 }
 
 const sse = (events: Array<{ event?: string; data: unknown }>) =>
-  new Response(events.map((e) => `${e.event ? `event: ${e.event}\n` : ''}data: ${JSON.stringify(e.data)}\n\n`).join(''), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  new Response(events.map((e) => `${e.event ? `event: ${e.event}\n` : ''}data: ${JSON.stringify(e.data)}\n\n`).join(''), {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' }
+  });
 
 /** Tokens for a usage report, at about four bytes each: what the app records, never what is measured. */
 const tokens = (bytes: number) => Math.round(bytes / 4);
@@ -347,20 +488,64 @@ function messagesServer(turns: ScriptTurn[], sent: Sent[], live: Live): typeof f
     const k = sent.length;
     const turn = turns[k - 1] ?? { text: 'Done.' };
     const args = argsOf(turn, live);
-    const usage = { input_tokens: tokens(served.uncached), cache_creation_input_tokens: tokens(served.write), cache_read_input_tokens: tokens(served.read), output_tokens: 1 };
-    const blocks: Array<{ type: string; [k: string]: unknown }> = [{ type: 'text', text: turn.text }, ...(turn.tool ? [{ type: 'tool_use', id: `toolu_bench_${k}`, name: turn.tool.name, input: args }] : [])];
-    const events: Array<{ event?: string; data: unknown }> = [{ event: 'message_start', data: { type: 'message_start', message: { id: `msg_bench_${k}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage } } }];
+    const usage = {
+      input_tokens: tokens(served.uncached),
+      cache_creation_input_tokens: tokens(served.write),
+      cache_read_input_tokens: tokens(served.read),
+      output_tokens: 1
+    };
+    const blocks: Array<{ type: string; [k: string]: unknown }> = [
+      { type: 'text', text: turn.text },
+      ...(turn.tool ? [{ type: 'tool_use', id: `toolu_bench_${k}`, name: turn.tool.name, input: args }] : [])
+    ];
+    const events: Array<{ event?: string; data: unknown }> = [
+      {
+        event: 'message_start',
+        data: {
+          type: 'message_start',
+          message: {
+            id: `msg_bench_${k}`,
+            type: 'message',
+            role: 'assistant',
+            model: body.model,
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage
+          }
+        }
+      }
+    ];
     blocks.forEach((b, index) => {
       if (b.type === 'text') {
-        events.push({ event: 'content_block_start', data: { type: 'content_block_start', index, content_block: { type: 'text', text: '' } } });
-        events.push({ event: 'content_block_delta', data: { type: 'content_block_delta', index, delta: { type: 'text_delta', text: b.text } } });
+        events.push({
+          event: 'content_block_start',
+          data: { type: 'content_block_start', index, content_block: { type: 'text', text: '' } }
+        });
+        events.push({
+          event: 'content_block_delta',
+          data: { type: 'content_block_delta', index, delta: { type: 'text_delta', text: b.text } }
+        });
       } else {
-        events.push({ event: 'content_block_start', data: { type: 'content_block_start', index, content_block: { type: 'tool_use', id: b.id, name: b.name, input: {} } } });
-        events.push({ event: 'content_block_delta', data: { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(b.input) } } });
+        events.push({
+          event: 'content_block_start',
+          data: { type: 'content_block_start', index, content_block: { type: 'tool_use', id: b.id, name: b.name, input: {} } }
+        });
+        events.push({
+          event: 'content_block_delta',
+          data: { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(b.input) } }
+        });
       }
       events.push({ event: 'content_block_stop', data: { type: 'content_block_stop', index } });
     });
-    events.push({ event: 'message_delta', data: { type: 'message_delta', delta: { stop_reason: turn.tool ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 40 } } });
+    events.push({
+      event: 'message_delta',
+      data: {
+        type: 'message_delta',
+        delta: { stop_reason: turn.tool ? 'tool_use' : 'end_turn', stop_sequence: null },
+        usage: { output_tokens: 40 }
+      }
+    });
     events.push({ event: 'message_stop', data: { type: 'message_stop' } });
     return sse(events);
   }) as typeof fetch;
@@ -379,14 +564,46 @@ function responsesServer(turns: ScriptTurn[], sent: Sent[], live: Live): typeof 
     const cached = commonPrefix(prev, rendered);
     const all = rendered.bytes.reduce((n, b) => n + b, 0);
     const output = [
-      { type: 'message', id: `msg_bench_${k}`, role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: turn.text, annotations: [] }] },
-      ...(turn.tool ? [{ type: 'function_call', id: `fc_bench_${k}`, call_id: `call_bench_${k}`, name: turn.tool.name, arguments: JSON.stringify(args), status: 'completed' }] : [])
+      {
+        type: 'message',
+        id: `msg_bench_${k}`,
+        role: 'assistant',
+        status: 'completed',
+        content: [{ type: 'output_text', text: turn.text, annotations: [] }]
+      },
+      ...(turn.tool
+        ? [
+            {
+              type: 'function_call',
+              id: `fc_bench_${k}`,
+              call_id: `call_bench_${k}`,
+              name: turn.tool.name,
+              arguments: JSON.stringify(args),
+              status: 'completed'
+            }
+          ]
+        : [])
     ];
-    const usage = { input_tokens: tokens(all), input_tokens_details: { cached_tokens: tokens(cached) }, output_tokens: 40, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: tokens(all) + 40 };
+    const usage = {
+      input_tokens: tokens(all),
+      input_tokens_details: { cached_tokens: tokens(cached) },
+      output_tokens: 40,
+      output_tokens_details: { reasoning_tokens: 0 },
+      total_tokens: tokens(all) + 40
+    };
     return sse([
-      { event: 'response.created', data: { type: 'response.created', response: { id: `resp_bench_${k}`, status: 'in_progress', output: [] } } },
-      { event: 'response.output_text.delta', data: { type: 'response.output_text.delta', delta: turn.text, item_id: `msg_bench_${k}`, output_index: 0, content_index: 0 } },
-      { event: 'response.completed', data: { type: 'response.completed', response: { id: `resp_bench_${k}`, status: 'completed', output, usage } } }
+      {
+        event: 'response.created',
+        data: { type: 'response.created', response: { id: `resp_bench_${k}`, status: 'in_progress', output: [] } }
+      },
+      {
+        event: 'response.output_text.delta',
+        data: { type: 'response.output_text.delta', delta: turn.text, item_id: `msg_bench_${k}`, output_index: 0, content_index: 0 }
+      },
+      {
+        event: 'response.completed',
+        data: { type: 'response.completed', response: { id: `resp_bench_${k}`, status: 'completed', output, usage } }
+      }
     ]);
   }) as typeof fetch;
 }
@@ -403,10 +620,23 @@ function responsesServer(turns: ScriptTurn[], sent: Sent[], live: Live): typeof 
 async function addLibraryFont(session: import('../../src/main/project/session').ProjectSession, runId: string, id: string) {
   const f = FONT_LIBRARY.find((x) => x.id === id);
   if (!f) return { ok: false, message: 'That font is not in the font library.' };
-  const asset = { id: `font_${id.replace(/-/g, '_')}`, name: f.name, file: `static/assets/${id}-latin-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: f.name, weight: '400', style: 'normal' as const, category: f.category }, fontSource: { package: f.package, license: 'OFL-1.1', notice: 'SIL Open Font License, Version 1.1' } };
+  const asset = {
+    id: `font_${id.replace(/-/g, '_')}`,
+    name: f.name,
+    file: `static/assets/${id}-latin-1a2b3c4d.woff2`,
+    mime: 'font/woff2',
+    bytes: 1000,
+    hash: `hash-${id}`,
+    kind: 'font' as const,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    font: { family: f.name, weight: '400', style: 'normal' as const, category: f.category },
+    fontSource: { package: f.package, license: 'OFL-1.1', notice: 'SIL Open Font License, Version 1.1' }
+  };
   const op: EditOperation = { type: 'asset.add', asset };
   const r = await session.apply({ operations: [op] }, { label: `Add ${f.name}`, source: 'ai', runId, history: false, fontLibrary: true });
-  return r.ok ? { ok: true, family: f.name, stack: projectFontStack(session.state, f.name), ops: [op] } : { ok: false, message: r.error?.message };
+  return r.ok
+    ? { ok: true, family: f.name, stack: projectFontStack(session.state, f.name), ops: [op] }
+    : { ok: false, message: r.error?.message };
 }
 
 class Failed extends Error {}
@@ -424,14 +654,30 @@ function toolResults(provider: Provider, body: Record<string, unknown>): Array<{
     }
   };
   if (provider === 'anthropic')
-    return ((body.messages as Array<{ content: unknown }>) ?? []).flatMap((m) => (Array.isArray(m.content) ? (m.content as Array<{ type: string; tool_use_id?: string; content?: unknown }>).filter((b) => b.type === 'tool_result').map((b) => ({ ...parse(b.content), id: String(b.tool_use_id) })) : []));
-  return ((body.input as Array<{ type?: string; call_id?: string; output?: unknown }>) ?? []).filter((i) => i.type === 'function_call_output').map((i) => ({ ...parse(i.output), id: String(i.call_id) }));
+    return ((body.messages as Array<{ content: unknown }>) ?? []).flatMap((m) =>
+      Array.isArray(m.content)
+        ? (m.content as Array<{ type: string; tool_use_id?: string; content?: unknown }>)
+            .filter((b) => b.type === 'tool_result')
+            .map((b) => ({ ...parse(b.content), id: String(b.tool_use_id) }))
+        : []
+    );
+  return ((body.input as Array<{ type?: string; call_id?: string; output?: unknown }>) ?? [])
+    .filter((i) => i.type === 'function_call_output')
+    .map((i) => ({ ...parse(i.output), id: String(i.call_id) }));
 }
 
 /** The names of the tools a request offered. */
-const offeredTools = (body: Record<string, unknown>): string[] => ((body.tools as Array<{ name?: string }> | undefined) ?? []).map((t) => String(t.name));
+const offeredTools = (body: Record<string, unknown>): string[] =>
+  ((body.tools as Array<{ name?: string }> | undefined) ?? []).map((t) => String(t.name));
 
-async function runOnce(name: string, scenario: Scenario, provider: Provider, fixture: FixtureName, base: { state: ProjectState; files: Map<string, Buffer> }, iteration: number | 'warm'): Promise<Record<string, Measured>> {
+async function runOnce(
+  name: string,
+  scenario: Scenario,
+  provider: Provider,
+  fixture: FixtureName,
+  base: { state: ProjectState; files: Map<string, Buffer> },
+  iteration: number | 'warm'
+): Promise<Record<string, Measured>> {
   const { ProjectSession } = await import('../../src/main/project/session');
   const { Orchestrator } = await import('../../src/agent/orchestrator');
   const dir = mkdtempSync(join(tmpdir(), `so-perf-prompt-${fixture}-`));
@@ -508,7 +754,10 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
         const summary = request.turns.at(-1)!.text;
         // Set by the run's events while it ran, which the narrowing above cannot see.
         const ended = result as ChatMessage['result'] | undefined;
-        expect(ended?.status === 'completed' || ended?.status === 'no-changes', `the run ended ${ended?.status ?? 'without a result'}: ${ended?.summary ?? ''}`);
+        expect(
+          ended?.status === 'completed' || ended?.status === 'no-changes',
+          `the run ended ${ended?.status ?? 'without a result'}: ${ended?.summary ?? ''}`
+        );
         expect(ended?.summary.includes(summary), `the run ended with "${ended?.summary ?? ''}", not "${summary}"`);
         recordedCached += (ended?.usage as { cachedInputTokens?: number } | undefined)?.cachedInputTokens ?? 0;
         ends.push(sent.length);
@@ -517,13 +766,23 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
       // What each request sent, kept whether or not the run or the checks below pass.
       if (values.dump) {
         mkdirSync(values.dump, { recursive: true });
-        sent.forEach((s, i) => writeFileSync(join(values.dump!, `${fixture}-${name}-${provider}-${iteration}-${String(i + 1).padStart(2, '0')}.json`), JSON.stringify(s.body, null, 1)));
+        sent.forEach((s, i) =>
+          writeFileSync(
+            join(values.dump!, `${fixture}-${name}-${provider}-${iteration}-${String(i + 1).padStart(2, '0')}.json`),
+            JSON.stringify(s.body, null, 1)
+          )
+        );
       }
     }
     // The run did its job: every scripted turn asked for, in each request, with the tools its scope gives; every call
     // answered, once and successfully, in the request that follows it; every change in the project.
     expect(sent.length === turns.length, `the run asked for ${sent.length} model turns, not ${turns.length}`);
-    requests.forEach((request, i) => expect(ends[i] - (ends[i - 1] ?? 0) === request.turns.length, `request ${i + 1} took ${ends[i] - (ends[i - 1] ?? 0)} model turns, not ${request.turns.length}`));
+    requests.forEach((request, i) =>
+      expect(
+        ends[i] - (ends[i - 1] ?? 0) === request.turns.length,
+        `request ${i + 1} took ${ends[i] - (ends[i - 1] ?? 0)} model turns, not ${request.turns.length}`
+      )
+    );
     turns.forEach((turn, k) => {
       const names = offeredTools(sent[k].body);
       for (const n of turn.offered ?? []) expect(names.includes(n), `turn ${k + 1} was not offered ${n}`);
@@ -549,11 +808,17 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
     const ms = (name: string, value: number) => (m[name] = { unit: 'ms', value });
     const size = (r: RenderedRequest) => r.bytes.reduce((n, b) => n + b, 0);
     count('turns', sent.length);
-    bytes('promptBytes', sent.reduce((n, s) => n + size(s.rendered), 0));
+    bytes(
+      'promptBytes',
+      sent.reduce((n, s) => n + size(s.rendered), 0)
+    );
     bytes('firstPrompt', size(sent[0].rendered));
     bytes('lastPrompt', size(sent.at(-1)!.rendered));
     // What any prefix cache could reuse, turn on turn, and which parts of the prompt moved under it.
-    bytes('reusableBytes', sent.reduce((n, s, i) => n + commonPrefix(sent[i - 1]?.rendered ?? null, s.rendered), 0));
+    bytes(
+      'reusableBytes',
+      sent.reduce((n, s, i) => n + commonPrefix(sent[i - 1]?.rendered ?? null, s.rendered), 0)
+    );
     const changes = sent.slice(1).map((s, i) => changedParts(sent[i].rendered, s.rendered));
     count('toolsChanged', changes.filter((c) => c.tools).length);
     count('systemChanged', changes.filter((c) => c.system).length);
@@ -561,11 +826,23 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
     count('markers', Math.max(...sent.map((s) => s.rendered.markers)));
     if (provider === 'anthropic') {
       const sum = (f: (s: Served) => number) => sent.reduce((n, s) => n + f(s.served!), 0);
-      bytes('cacheRead', sum((s) => s.read));
-      bytes('cacheWrite', sum((s) => s.write));
-      bytes('uncached', sum((s) => s.uncached));
+      bytes(
+        'cacheRead',
+        sum((s) => s.read)
+      );
+      bytes(
+        'cacheWrite',
+        sum((s) => s.write)
+      );
+      bytes(
+        'uncached',
+        sum((s) => s.uncached)
+      );
       // Processed by the provider rather than read from its cache: written to it, or not kept at all.
-      bytes('freshBytes', sum((s) => s.write + s.uncached));
+      bytes(
+        'freshBytes',
+        sum((s) => s.write + s.uncached)
+      );
       sent.forEach((s, i) => {
         const k = String(i + 1).padStart(2, '0');
         bytes(`turn${k}.cacheRead`, s.served!.read);
@@ -578,10 +855,16 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
     // request's first turn follows no tool call of its own, so only the turns after it count.
     const firsts = new Set([0, ...ends.slice(0, -1)]);
     const prep = sent.flatMap((s, i) => (firsts.has(i) ? [] : [s.at - Math.max(...toolEnds.filter((t) => t <= s.at))]));
-    expect(prep.every((p) => Number.isFinite(p) && p >= 0), 'a request reached the server before any tool call of its turn had ended');
+    expect(
+      prep.every((p) => Number.isFinite(p) && p >= 0),
+      'a request reached the server before any tool call of its turn had ended'
+    );
     ms('prepMs', median(prep));
     ms('prepMsMax', Math.max(...prep));
-    ms('prepMsTotal', prep.reduce((n, p) => n + p, 0));
+    ms(
+      'prepMsTotal',
+      prep.reduce((n, p) => n + p, 0)
+    );
     return m;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -593,7 +876,14 @@ async function runOnce(name: string, scenario: Scenario, provider: Provider, fix
  * is captured, and the scripted server ends the run with a final answer (any later turn, such as a nudge, gets the same
  * answer). A run that never sends its first turn, because it cannot fit the window, fails here with what it said.
  */
-async function runFirstTurn(name: string, scenario: Scenario, profile: LocalProfile, fixture: FixtureName, base: { state: ProjectState; files: Map<string, Buffer> }, iteration: number | 'warm'): Promise<Record<string, Measured>> {
+async function runFirstTurn(
+  name: string,
+  scenario: Scenario,
+  profile: LocalProfile,
+  fixture: FixtureName,
+  base: { state: ProjectState; files: Map<string, Buffer> },
+  iteration: number | 'warm'
+): Promise<Record<string, Measured>> {
   const { ProjectSession } = await import('../../src/main/project/session');
   const { Orchestrator } = await import('../../src/agent/orchestrator');
   const { LocalAdapter } = await import('../../src/agent/local');
@@ -613,7 +903,10 @@ async function runFirstTurn(name: string, scenario: Scenario, profile: LocalProf
       bodies.push(raw);
       return finalChatReply('No edits were made.', constrained);
     }) as typeof fetch;
-    const wire = new LocalAdapter({ baseURL: 'http://127.0.0.1:8080/v1', model: p.model, toolMode: p.toolMode, contextWindow: p.contextWindow }, { fetch: server, profile: { ...DEFAULT_LOCAL_PROFILE, prompt: p.prompt } });
+    const wire = new LocalAdapter(
+      { baseURL: 'http://127.0.0.1:8080/v1', model: p.model, toolMode: p.toolMode, contextWindow: p.contextWindow },
+      { fetch: server, profile: { ...DEFAULT_LOCAL_PROFILE, prompt: p.prompt } }
+    );
     let first: Omit<FirstTurn, 'body'> | null = null;
     const adapter = capturingFirstTurn(wire, (req, capabilities) => (first = { request: req, capabilities }));
     let result: ChatMessage['result'] | undefined;
@@ -647,16 +940,27 @@ async function runFirstTurn(name: string, scenario: Scenario, profile: LocalProf
       }
       if (values.dump) {
         mkdirSync(values.dump, { recursive: true });
-        bodies.forEach((b, i) => writeFileSync(join(values.dump!, `${fixture}-${name}-${profile}-${iteration}-${String(i + 1).padStart(2, '0')}.json`), JSON.stringify(JSON.parse(b), null, 1)));
+        bodies.forEach((b, i) =>
+          writeFileSync(
+            join(values.dump!, `${fixture}-${name}-${profile}-${iteration}-${String(i + 1).padStart(2, '0')}.json`),
+            JSON.stringify(JSON.parse(b), null, 1)
+          )
+        );
       }
       await session.close();
     }
     const captured = first as Omit<FirstTurn, 'body'> | null;
     const ended = result as ChatMessage['result'] | undefined;
-    expect(captured && bodies.length, `the first turn was never sent: the run ended ${ended?.status ?? 'without a result'}: ${ended?.summary ?? ''}`);
+    expect(
+      captured && bodies.length,
+      `the first turn was never sent: the run ended ${ended?.status ?? 'without a result'}: ${ended?.summary ?? ''}`
+    );
     // The scripted answer ends the run cleanly; a run that failed on it (an answer the adapter would not take) measured
     // a turn the app does not complete.
-    expect(ended?.status === 'no-changes' || ended?.status === 'completed', `the run ended ${ended?.status ?? 'without a result'} after its first turn: ${ended?.summary ?? ''}`);
+    expect(
+      ended?.status === 'no-changes' || ended?.status === 'completed',
+      `the run ended ${ended?.status ?? 'without a result'} after its first turn: ${ended?.summary ?? ''}`
+    );
     return firstTurnBudget({ ...captured!, body: bodies[0] });
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -677,7 +981,25 @@ async function main() {
   if (values.app && resolve(values.app) !== ROOT) {
     // That checkout's own copy of this script, so its own source is what runs.
     const app = resolve(values.app);
-    const r = spawnSync('npx', ['tsx', '--tsconfig', join(app, 'tsconfig.node.json'), join(app, 'scripts/perf/prompt.ts'), '--fixture', values.fixture!, ...(values.scenario ? ['--scenario', values.scenario] : []), ...(values.profile ? ['--profile', values.profile] : []), ...(values.dump ? ['--dump', resolve(values.dump)] : []), '--iterations', values.iterations!, '--out', out], { cwd: app, stdio: 'inherit' });
+    const r = spawnSync(
+      'npx',
+      [
+        'tsx',
+        '--tsconfig',
+        join(app, 'tsconfig.node.json'),
+        join(app, 'scripts/perf/prompt.ts'),
+        '--fixture',
+        values.fixture!,
+        ...(values.scenario ? ['--scenario', values.scenario] : []),
+        ...(values.profile ? ['--profile', values.profile] : []),
+        ...(values.dump ? ['--dump', resolve(values.dump)] : []),
+        '--iterations',
+        values.iterations!,
+        '--out',
+        out
+      ],
+      { cwd: app, stdio: 'inherit' }
+    );
     process.exit(r.status ?? 2);
   }
   // The theme releases committed in resources/, as the app loads them at startup.
@@ -686,7 +1008,8 @@ async function main() {
   for (const f of fixtures) if (!FIXTURES[f]) throw new Error(`Unknown fixture ${f}.`);
   const iterations = Math.max(1, Number(values.iterations));
   const scenarios = (values.scenario ?? Object.keys(SCENARIOS).join(',')).split(',').map((s) => s.trim());
-  for (const s of scenarios) if (!Object.hasOwn(SCENARIOS, s)) throw new Error(`Unknown scenario ${s}: ${Object.keys(SCENARIOS).join(', ')}.`);
+  for (const s of scenarios)
+    if (!Object.hasOwn(SCENARIOS, s)) throw new Error(`Unknown scenario ${s}: ${Object.keys(SCENARIOS).join(', ')}.`);
   const profiles = (values.profile ? values.profile.split(',').map((s) => s.trim()) : PROFILES) as Profile[];
   for (const p of profiles) if (!PROFILES.includes(p)) throw new Error(`Unknown profile ${p}: ${PROFILES.join(', ')}.`);
   const cases: CaseResult[] = [];
@@ -701,7 +1024,10 @@ async function main() {
           continue;
         }
         const id = `prompt.${name}.${provider}`;
-        const run = (i: number | 'warm') => (isLocal(provider) ? runFirstTurn(name, SCENARIOS[name], provider, fixture, base, i) : runOnce(name, SCENARIOS[name], provider, fixture, base, i));
+        const run = (i: number | 'warm') =>
+          isLocal(provider)
+            ? runFirstTurn(name, SCENARIOS[name], provider, fixture, base, i)
+            : runOnce(name, SCENARIOS[name], provider, fixture, base, i);
         // One untimed run first, as the app has run its code before a person's second request.
         await run('warm').catch(() => undefined);
         const its: Iteration[] = [];
@@ -716,7 +1042,14 @@ async function main() {
           }
         }
         const metrics = summarizeCase(its);
-        cases.push({ scenario: id, fixture, fixtureHash: hash, status: metrics ? 'passed' : 'failed', iterations: its, ...(metrics ? { metrics } : {}) });
+        cases.push({
+          scenario: id,
+          fixture,
+          fixtureHash: hash,
+          status: metrics ? 'passed' : 'failed',
+          iterations: its,
+          ...(metrics ? { metrics } : {})
+        });
       }
   }
   if (!cases.length) throw new Error(`Nothing to measure: ${profiles.join(', ')} on ${scenarios.join(', ')} has no case.`);
@@ -726,8 +1059,29 @@ async function main() {
     schemaVersion: 1,
     createdAt: new Date().toISOString(),
     // Run from source, not a build: the commit is the checkout's, and the fingerprint its source tree's.
-    build: { commit: head ? head.slice(0, 12) : null, builtAt: null, fingerprint: createHash('sha256').update(git(['rev-parse', 'HEAD:src'], ROOT) ?? '').update(dirty ?? '').digest('hex').slice(0, 16), head, dirty: dirty === null ? null : dirty !== '', appDir: ROOT, counters: null },
-    machine: { platform: platform(), arch: arch(), osRelease: release(), cpu: cpus()[0]?.model ?? null, cores: cpus().length, memoryGiB: Math.round(totalmem() / 2 ** 30), node: process.versions.node, electron: null },
+    build: {
+      commit: head ? head.slice(0, 12) : null,
+      builtAt: null,
+      fingerprint: createHash('sha256')
+        .update(git(['rev-parse', 'HEAD:src'], ROOT) ?? '')
+        .update(dirty ?? '')
+        .digest('hex')
+        .slice(0, 16),
+      head,
+      dirty: dirty === null ? null : dirty !== '',
+      appDir: ROOT,
+      counters: null
+    },
+    machine: {
+      platform: platform(),
+      arch: arch(),
+      osRelease: release(),
+      cpu: cpus()[0]?.model ?? null,
+      cores: cpus().length,
+      memoryGiB: Math.round(totalmem() / 2 ** 30),
+      node: process.versions.node,
+      electron: null
+    },
     config: { iterations, scenarios: cases.map((c) => c.scenario).filter((id, i, all) => all.indexOf(id) === i), fixtures, settleMs: 0 },
     cases
   };

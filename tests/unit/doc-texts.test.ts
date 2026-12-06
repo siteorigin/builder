@@ -17,7 +17,11 @@ describe('serializing the canonical documents', () => {
     let reads = 0;
     const title = s.pages[id].title;
     // The page's title counts its reads.
-    const watched = Object.defineProperty({ ...s.pages[id] }, 'title', { get: () => (reads++, title), enumerable: true, configurable: true });
+    const watched = Object.defineProperty({ ...s.pages[id] }, 'title', {
+      get: () => (reads++, title),
+      enumerable: true,
+      configurable: true
+    });
     const s1: ProjectState = frozen({ ...s, pages: { ...s.pages, [id]: watched } });
     reads = 0;
     const first = stateToDocs(s1);
@@ -25,7 +29,9 @@ describe('serializing the canonical documents', () => {
     // A later state holding the very same page: its text is the one it had, not read again.
     const homeId = s.site.homePageId;
     const hero = Object.values(s1.pages[homeId].nodes).find((n) => n.kind === 'instance' && typeof n.props.heading === 'string')!;
-    const s2 = applyOperations(s1, [{ type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: hero.id, prop: 'heading', value: 'Changed' } as EditOperation]).state;
+    const s2 = applyOperations(s1, [
+      { type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: hero.id, prop: 'heading', value: 'Changed' } as EditOperation
+    ]).state;
     expect(s2.pages[id]).toBe(watched);
     frozen(s2);
     reads = 0;
@@ -39,7 +45,15 @@ describe('serializing the canonical documents', () => {
 
   it('keeps a code component’s text, which leaves its source out, apart from the component itself', () => {
     const s = createStarterState('business', 'Texts', false);
-    const def = { id: 'c_code', name: 'Code', owner: 'project', kind: 'code', source: '<p>hi</p>', sourcePath: 'src/lib/components/Code.svelte', properties: {} } as unknown as ProjectState['components'][string];
+    const def = {
+      id: 'c_code',
+      name: 'Code',
+      owner: 'project',
+      kind: 'code',
+      source: '<p>hi</p>',
+      sourcePath: 'src/lib/components/Code.svelte',
+      properties: {}
+    } as unknown as ProjectState['components'][string];
     const docs = stateToDocs({ ...s, components: { ...s.components, c_code: def } });
     expect(docs.get('siteorigin/components/c_code/component.json')).not.toContain('<p>hi</p>');
     expect(docs.get('src/lib/components/Code.svelte')).toBe('<p>hi</p>');
@@ -67,7 +81,24 @@ describe('serializing the canonical documents', () => {
       }).toThrow(TypeError);
       const homeId = before.site.homePageId;
       const hero = Object.values(before.pages[homeId].nodes).find((n) => n.kind === 'instance' && typeof n.props.heading === 'string')!;
-      expect((await session.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: homeId }, nodeId: hero.id, prop: 'heading', value: 'Changed' } as EditOperation] }, { label: 'Edit' })).ok).toBe(true);
+      expect(
+        (
+          await session.apply(
+            {
+              operations: [
+                {
+                  type: 'instance.setProp',
+                  owner: { kind: 'page', id: homeId },
+                  nodeId: hero.id,
+                  prop: 'heading',
+                  value: 'Changed'
+                } as EditOperation
+              ]
+            },
+            { label: 'Edit' }
+          )
+        ).ok
+      ).toBe(true);
       // The new state shares the page the edit did not change, frozen still.
       expect(session.state.pages[id]).toBe(before.pages[id]);
       expect(Object.isFrozen(session.state.pages[homeId].nodes[hero.id])).toBe(true);

@@ -32,7 +32,8 @@ export function reopenRepaired(dir: string, replaces?: string): void {
       if (r.ok) return;
       endEditingHold();
       if (r.damaged) sayDamaged(r.damaged);
-      else if (r.needsTrust) toast('The project was restored, but its setup files changed, so it needs to be trusted again. Open it again to choose.', 'info');
+      else if (r.needsTrust)
+        toast('The project was restored, but its setup files changed, so it needs to be trusted again. Open it again to choose.', 'info');
       else if (r.message) toast(r.message, 'error');
     },
     (e: unknown) => {

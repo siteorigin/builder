@@ -33,7 +33,8 @@ function site(): ProjectState {
   );
 }
 
-const hold = (s: ProjectState, visibility: 'public' | 'coming-soon' | 'maintenance' = 'coming-soon') => run(s, { type: 'site.update', visibility });
+const hold = (s: ProjectState, visibility: 'public' | 'coming-soon' | 'maintenance' = 'coming-soon') =>
+  run(s, { type: 'site.update', visibility });
 /** The website a held site delivers, as an export makes it. */
 const delivered = (s: ProjectState) => generateProject(holdingState(publishedState(s)));
 
@@ -46,7 +47,11 @@ describe('Site visibility’s holding modes', () => {
     expect(Object.hasOwn(held.site, 'holdingPage')).toBe(false);
     expect(holdingText(held.site)).toEqual(HOLDING_DEFAULTS['coming-soon']);
     expect(holdingText(hold(s, 'maintenance').site)).toEqual(HOLDING_DEFAULTS.maintenance);
-    const worded = run(held, { type: 'site.update', holdingTitle: '  Opening   in May ', holdingMessage: 'First line\r\nsecond line\n\nNew paragraph. ' });
+    const worded = run(held, {
+      type: 'site.update',
+      holdingTitle: '  Opening   in May ',
+      holdingMessage: 'First line\r\nsecond line\n\nNew paragraph. '
+    });
     expect(worded.site.holdingPage).toEqual({ title: 'Opening in May', message: 'First line\nsecond line\n\nNew paragraph.' });
     // Kept while the site is Public, for the next time it is held; "" gives back the default.
     const back = hold(worded, 'public');
@@ -126,7 +131,13 @@ describe('Site visibility’s holding modes', () => {
     expect(holdingState(live)).toBe(projected);
     expect(holdingState(projected)).toBe(projected);
     expect(projected.site.pageOrder).toEqual([s.site.homePageId]);
-    expect(projected.pages[s.site.homePageId]).toMatchObject({ route: '/', title: HOLDING_DEFAULTS['coming-soon'].title, showHeader: false, showFooter: false, rootIds: [] });
+    expect(projected.pages[s.site.homePageId]).toMatchObject({
+      route: '/',
+      title: HOLDING_DEFAULTS['coming-soon'].title,
+      showHeader: false,
+      showFooter: false,
+      rootIds: []
+    });
     expect(siteEntries(projected)).toEqual([]);
     expect(archivePages(projected)).toEqual([]);
     expect(liveRedirects(projected)).toEqual([]);
@@ -156,7 +167,8 @@ describe('Site visibility’s holding modes', () => {
     expect([...files.keys()].filter((p) => p.endsWith('.md') || /search-index|browse/.test(p))).toEqual([]);
     expect(files.get('static/_redirects') ?? '').not.toMatch(/\b301\b/);
     // The site's own styles and robots.txt stay, so the holding page is drawn as the site is and crawlers read its noindex.
-    for (const p of ['src/lib/siteorigin/styles/tokens.css', 'src/lib/siteorigin/styles/theme.css']) expect(files.get(p), p).toBe(full.get(p));
+    for (const p of ['src/lib/siteorigin/styles/tokens.css', 'src/lib/siteorigin/styles/theme.css'])
+      expect(files.get(p), p).toBe(full.get(p));
     // Hidden from search engines, it names no sitemap.
     expect(files.get('static/robots.txt')).toBe(full.get('static/robots.txt')!.replace(/\n+Sitemap: .*\n/, '\n'));
     expect(files.get('static/_headers')).toContain('X-Robots-Tag: noindex');
@@ -166,7 +178,9 @@ describe('Site visibility’s holding modes', () => {
     expect(files.get('src/routes/+layout.svelte')).not.toMatch(shell);
     // The project and the editor keep every page.
     expect(generateProject(s).get(HOME)).not.toContain(HOLDING_PAGE_CLASS);
-    expect([...generateProject(s).keys()].filter((p) => p.endsWith('+page.svelte')).length).toBe([...full.keys()].filter((p) => p.endsWith('+page.svelte')).length);
+    expect([...generateProject(s).keys()].filter((p) => p.endsWith('+page.svelte')).length).toBe(
+      [...full.keys()].filter((p) => p.endsWith('+page.svelte')).length
+    );
   });
 
   it('lets search engines list the holding page once the author turns the switch off', () => {
@@ -177,7 +191,11 @@ describe('Site visibility’s holding modes', () => {
   });
 
   it('draws the author’s title and message, the site’s name and its logo', () => {
-    const s = run(hold(site(), 'maintenance'), { type: 'site.update', holdingTitle: 'Back at {noon} <soon>', holdingMessage: 'One\ntwo\n\nThree' });
+    const s = run(hold(site(), 'maintenance'), {
+      type: 'site.update',
+      holdingTitle: 'Back at {noon} <soon>',
+      holdingMessage: 'One\ntwo\n\nThree'
+    });
     const page = generateHoldingPage(holdingState(publishedState(s)), 'home');
     // Every piece of text is a string expression: nothing the author writes is read as markup.
     expect(page).toContain('{"Back at {noon} \\u003csoon>');
@@ -186,19 +204,29 @@ describe('Site visibility’s holding modes', () => {
     expect(page).not.toContain('<soon>');
     // The fixture's publisher has no logo: the page shows none until one is chosen.
     expect(holdingLogo(s)).toBeNull();
-    const withLogo: ProjectState = { ...s, assets: { ...s.assets, assets: { ...s.assets.assets, img_logo: image('img_logo', { width: 400, height: 100 }) } }, site: { ...s.site, identity: { ...s.site.identity, logo: 'img_logo' } } };
+    const withLogo: ProjectState = {
+      ...s,
+      assets: { ...s.assets, assets: { ...s.assets.assets, img_logo: image('img_logo', { width: 400, height: 100 }) } },
+      site: { ...s.site, identity: { ...s.site.identity, logo: 'img_logo' } }
+    };
     expect(holdingLogo(withLogo)).toMatchObject({ file: 'static/assets/img_logo-1a2b3c4d.png', width: 400, height: 100 });
     const drawn = generateHoldingPage(holdingState(publishedState(withLogo)), 'home');
     expect(drawn).toContain('src={so_asset("assets/img_logo-1a2b3c4d.png")}');
     expect(drawn).toContain("import { asset as so_asset } from '$app/paths';");
     // Without the publisher's, the shared header's logo, found before the projection empties the header.
     const header = withLogo.site.shell.header;
-    const placed = Object.values(header.nodes).find((n): n is InstanceNode => n.kind === 'instance' && withLogo.components[n.definitionId]?.properties.logo?.type === 'image');
+    const placed = Object.values(header.nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && withLogo.components[n.definitionId]?.properties.logo?.type === 'image'
+    );
     expect(placed).toBeDefined();
     const logoed: InstanceNode = { ...placed!, props: { ...placed!.props, logo: { assetId: 'img_logo', alt: 'Harbour mark' } } };
     const headerOnly: ProjectState = {
       ...withLogo,
-      site: { ...withLogo.site, identity: { ...withLogo.site.identity, logo: undefined }, shell: { ...withLogo.site.shell, header: { ...header, nodes: { ...header.nodes, [logoed.id]: logoed } } } }
+      site: {
+        ...withLogo.site,
+        identity: { ...withLogo.site.identity, logo: undefined },
+        shell: { ...withLogo.site.shell, header: { ...header, nodes: { ...header.nodes, [logoed.id]: logoed } } }
+      }
     };
     const projected = holdingState(publishedState(headerOnly));
     expect(projected.site.shell.header.rootIds).toEqual([]);

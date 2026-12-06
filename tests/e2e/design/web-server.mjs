@@ -38,17 +38,30 @@ async function modalClip() {
   const size = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 16));
   const y = Math.max(0, Math.floor(box.y - 16));
-  return { x, y, width: Math.min(size.width - x, Math.ceil(box.width + 32)), height: Math.min(size.height - y, Math.ceil(box.height + 32)) };
+  return {
+    x,
+    y,
+    width: Math.min(size.width - x, Math.ceil(box.width + 32)),
+    height: Math.min(size.height - y, Math.ceil(box.height + 32))
+  };
 }
 
 /** Capture a state; `check` must be visible at the moment of capture, in each theme. */
 async function shot(state, check, themes = BOTH, { reveal = false } = {}) {
-  if (reveal) await win.locator(check).first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  if (reveal)
+    await win
+      .locator(check)
+      .first()
+      .evaluate((el) => el.scrollIntoView({ block: 'center' }));
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme });
     await win.mouse.move(4, 4);
     await pause(300);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: await modalClip() });
@@ -113,7 +126,10 @@ try {
   await until(browser.getByTestId('web-server-folders'), /public_html\s*Suggested/);
   await pause(300);
   await shot('browse-list', '.modal [data-testid="web-server-folders"]', BOTH, { reveal: true });
-  await browser.getByTestId('web-server-folders').getByRole('button', { name: /public_html/ }).click();
+  await browser
+    .getByTestId('web-server-folders')
+    .getByRole('button', { name: /public_html/ })
+    .click();
   await until(browser.getByTestId('web-server-trail'), /Home \/ public_html/);
   await browser.getByRole('button', { name: 'Use public_html' }).click();
   await pause(300);

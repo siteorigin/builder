@@ -10,14 +10,27 @@ import { validateState } from '@pipeline/validate';
 import { assetSizeWarnings } from '../../src/main/export';
 
 const image = (id: string, width: number, height: number, extra: Partial<AssetRecord> = {}) =>
-  ({ id, name: 'Poster', kind: 'image', file: `static/assets/${id}.png`, mime: 'image/png', bytes: 500_000, hash: id, createdAt: '2026-01-01T00:00:00.000Z', width, height, ...extra }) as AssetRecord;
+  ({
+    id,
+    name: 'Poster',
+    kind: 'image',
+    file: `static/assets/${id}.png`,
+    mime: 'image/png',
+    bytes: 500_000,
+    hash: id,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    width,
+    height,
+    ...extra
+  }) as AssetRecord;
 
 describe('a picture too large to make copies of (#1444)', () => {
   it('is any raster picture over 100 megapixels, never one at the cap, an SVG, or one of unknown size', () => {
     expect(MAX_VARIANT_PIXELS).toBe(100_000_000);
     expect(overPixelLimit('image/png', 20_000, 6_000)).toBe(true);
     expect(overPixelLimit('image/jpeg', 10_000, 10_001)).toBe(true);
-    for (const mime of ['image/webp', 'image/gif', 'image/avif', 'image/heic']) expect(overPixelLimit(mime, 12_000, 12_000), mime).toBe(true);
+    for (const mime of ['image/webp', 'image/gif', 'image/avif', 'image/heic'])
+      expect(overPixelLimit(mime, 12_000, 12_000), mime).toBe(true);
     expect(overPixelLimit('image/png', 10_000, 10_000)).toBe(false);
     expect(overPixelLimit('image/svg+xml', 20_000, 6_000)).toBe(false);
     expect(overPixelLimit('image/png', undefined, undefined)).toBe(false);
@@ -33,7 +46,8 @@ describe('a picture too large to make copies of (#1444)', () => {
       {
         severity: 'warning',
         code: 'ASSET_PIXEL_LIMIT',
-        message: 'Poster is 20,000 × 6,000 pixels, too large to make smaller web copies of, so a page showing it sends all of it. Replace it everywhere in Assets with a copy under 100 megapixels, then remove it.',
+        message:
+          'Poster is 20,000 × 6,000 pixels, too large to make smaller web copies of, so a page showing it sends all of it. Replace it everywhere in Assets with a copy under 100 megapixels, then remove it.',
         owner: { kind: 'asset', id: 'a_poster' }
       },
       expect.objectContaining({ code: 'ASSET_PIXEL_LIMIT', owner: { kind: 'asset', id: 'a_heavy' } })
@@ -55,7 +69,10 @@ describe('a picture too large to make copies of (#1444)', () => {
     const both = expect.stringMatching(/^Both is 12,000 × 9,000 pixels/);
     const poster = expect.stringMatching(/^Poster is 20,000 × 6,000 pixels, too large to make smaller web copies of/);
     expect(assetSizeWarnings(s, [], new Set())).toEqual([poster, 'Heavy is 1.9 MB. Consider a smaller image for faster pages.', both]);
-    expect(assetSizeWarnings(s, [s.assets.assets.a_poster], new Set())).toEqual(['Heavy is 1.9 MB. Consider a smaller image for faster pages.', both]);
+    expect(assetSizeWarnings(s, [s.assets.assets.a_poster], new Set())).toEqual([
+      'Heavy is 1.9 MB. Consider a smaller image for faster pages.',
+      both
+    ]);
     expect(assetSizeWarnings(s, [], new Set(['a_poster', 'a_heavy', 'a_both']))).toEqual([]);
   });
 });

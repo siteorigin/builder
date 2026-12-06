@@ -34,13 +34,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'web-server-port',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -59,7 +64,17 @@ const binding = (server: Partial<WebServerFolder>): HostingBinding =>
     connectionId: 'c1',
     receipt: null,
     replaces: null,
-    server: { protocol: 'sftp', host: 'example.com', port: 22, username: 'me', folder: 'public_html', publicUrl: 'https://example.com', auth: 'password', trustedFingerprint: null, ...server }
+    server: {
+      protocol: 'sftp',
+      host: 'example.com',
+      port: 22,
+      username: 'me',
+      folder: 'public_html',
+      publicUrl: 'https://example.com',
+      auth: 'password',
+      trustedFingerprint: null,
+      ...server
+    }
   }) as unknown as HostingBinding;
 
 describe.skipIf(!browserInstalled)('the web server form’s Port follows the protocol (#3288)', { timeout: 30_000 }, () => {
@@ -82,7 +97,10 @@ describe.skipIf(!browserInstalled)('the web server form’s Port follows the pro
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script></body>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -100,7 +118,10 @@ describe.skipIf(!browserInstalled)('the web server form’s Port follows the pro
     await focusedHost.waitFor();
     return page.getByLabel('Port', { exact: true });
   };
-  const shown = async (port: ReturnType<Page['getByLabel']>) => ({ value: await port.inputValue(), placeholder: await port.getAttribute('placeholder') });
+  const shown = async (port: ReturnType<Page['getByLabel']>) => ({
+    value: await port.inputValue(),
+    placeholder: await port.getAttribute('placeholder')
+  });
 
   it('pairs User name and Password for a password sign-in, and not for a key (#3778)', async () => {
     await change({ protocol: 'ftps', port: 21 });

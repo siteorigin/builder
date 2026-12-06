@@ -30,13 +30,25 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { createProject, desktopCursor, desktopIntents, launch, scratch, step, withTimeout } from './harness.mjs';
-import { LIVE_HOSTS, NETLIFY_NODE_MAJOR, checkLive, confirmedResult, deleteTarget, liveHosts, netlifyReaches, redactor, signsIn, targetName } from './live-hosts.mjs';
+import {
+  LIVE_HOSTS,
+  NETLIFY_NODE_MAJOR,
+  checkLive,
+  confirmedResult,
+  deleteTarget,
+  liveHosts,
+  netlifyReaches,
+  redactor,
+  signsIn,
+  targetName
+} from './live-hosts.mjs';
 
 const { run: hosts, skipped } = liveHosts(process.env);
 const redact = redactor(hosts.map((h) => h.token));
 for (const method of ['log', 'error', 'warn', 'info']) {
   const own = console[method].bind(console);
-  console[method] = (...args) => own(...args.map((a) => redact(typeof a === 'string' ? a : a instanceof Error ? a.message : JSON.stringify(a))));
+  console[method] = (...args) =>
+    own(...args.map((a) => redact(typeof a === 'string' ? a : a instanceof Error ? a.message : JSON.stringify(a))));
 }
 // Playwright's own debug logging, set up as it is imported, would print the calls it makes, the token among them: any
 // DEBUG at all (`*`, `pw*` and the like reach it too) or PWDEBUG is refused before a call is made. So is NODE_DEBUG,
@@ -118,7 +130,11 @@ async function makeFixture(win, run) {
   const moved = `Moved here (${run})`;
   await apply(win, 'fixture', [
     // Hidden from search engines, so every page and file is checked for X-Robots-Tag beside the baseline headers.
-    { type: 'site.update', noindex: true, visitorText: { language: snap.state.site.language || 'en', text: { notFoundHeading: notFound } } },
+    {
+      type: 'site.update',
+      noindex: true,
+      visitorText: { language: snap.state.site.language || 'en', text: { notFoundHeading: notFound } }
+    },
     { type: 'page.update', pageId: page.id, description: moved },
     { type: 'redirect.add', from: '/old-live-check/', pageId: page.id }
   ]);
@@ -153,7 +169,9 @@ async function recover(win, host, record, code) {
   for (let i = 0; i < 3; i++) {
     if (i) await new Promise((r) => setTimeout(r, 5_000));
     const listed = await call(win, 'recover', 'hostingListSites', host.provider).catch(() => null);
-    const found = listed?.ok ? listed.sites.find((s) => s.name === record.siteName && s.kind === record.kind && s.accountId === record.accountId) : null;
+    const found = listed?.ok
+      ? listed.sites.find((s) => s.name === record.siteName && s.kind === record.kind && s.accountId === record.accountId)
+      : null;
     if (found) return void (record.siteId = found.id);
   }
   record.unsure = true;
@@ -190,7 +208,16 @@ async function signIn(app, win, host, request = {}) {
 async function publishTo(win, host, accountId, mode, expect) {
   step(`${host.label}: publish a ${mode} site`);
   const kind = host.kinds[mode];
-  const record = { host: host.label, provider: host.provider, mode, kind, accountId, siteName: targetName(host.provider, mode), siteId: null, result: null };
+  const record = {
+    host: host.label,
+    provider: host.provider,
+    mode,
+    kind,
+    accountId,
+    siteName: targetName(host.provider, mode),
+    siteId: null,
+    result: null
+  };
   targets.push(record);
   console.log(`${host.label} ${mode}: creating ${kind} ${record.siteName}`);
   try {
@@ -203,7 +230,14 @@ async function publishTo(win, host, accountId, mode, expect) {
       fail('create', `${made.code}: ${made.message}`);
     }
     Object.assign(record, { siteId: made.site.id, siteName: made.site.name, accountId: made.site.accountId });
-    const bound = await call(win, 'bind', 'hostingSetBinding', { provider: host.provider, accountId: made.site.accountId, kind, siteId: made.site.id, siteName: made.site.name, mode });
+    const bound = await call(win, 'bind', 'hostingSetBinding', {
+      provider: host.provider,
+      accountId: made.site.accountId,
+      kind,
+      siteId: made.site.id,
+      siteName: made.site.name,
+      mode
+    });
     if (!bound.ok) fail('bind', `${bound.code}: ${bound.message}`);
     const bindingId = bound.binding.id;
     let value = null;
@@ -220,7 +254,11 @@ async function publishTo(win, host, accountId, mode, expect) {
     const published = await withTimeout(publishing, PUBLISH_MS, 'The publish').catch(async (e) => {
       if (e instanceof StageError) throw e;
       // Called off, and let to settle, so nothing it sent goes live after its target is deleted.
-      await withTimeout(win.evaluate((i) => window.builder.project.hostingCancel(i), id), 30_000, 'Calling the publish off').catch(() => {});
+      await withTimeout(
+        win.evaluate((i) => window.builder.project.hostingCancel(i), id),
+        30_000,
+        'Calling the publish off'
+      ).catch(() => {});
       const settled = await withTimeout(publishing, 120_000, 'Calling the publish off').then(
         () => true,
         (e) => e instanceof StageError
@@ -232,23 +270,42 @@ async function publishTo(win, host, accountId, mode, expect) {
     active = null;
     const receipt = published.receipt;
     if (!receipt) fail('publish', `${published.code}: ${published.message}`);
-    console.log(`${host.label} ${mode}: live at ${receipt.url} after ${Math.round((Date.now() - t0) / 1000)}s (deployment ${receipt.deployId})`);
-    if (receipt.smoke) console.log(`${host.label} ${mode}: the app's own check at the host ${receipt.smoke.status}${receipt.smoke.checks.filter((c) => c.result === 'failed').map((c) => `; ${c.kind} ${c.path ?? ''} answered ${c.answer}`).join('')}`);
+    console.log(
+      `${host.label} ${mode}: live at ${receipt.url} after ${Math.round((Date.now() - t0) / 1000)}s (deployment ${receipt.deployId})`
+    );
+    if (receipt.smoke)
+      console.log(
+        `${host.label} ${mode}: the app's own check at the host ${receipt.smoke.status}${receipt.smoke.checks
+          .filter((c) => c.result === 'failed')
+          .map((c) => `; ${c.kind} ${c.path ?? ''} answered ${c.answer}`)
+          .join('')}`
+      );
     if (!published.ok) failures.push(`${host.label} ${mode}: the app's check at the host: ${published.message}`);
 
     // A full site on Vercel serves its pages and files from Vercel's own rules, which carry none of the headers yet:
     // only what its server makes is checked there.
     const headers = { noindex: true, served: !(host.provider === 'vercel' && mode === 'full') };
-    const checks = await checkLive(receipt.url, { pageMarker: expect.siteName, notFoundMarker: expect.notFound, redirect: expect.redirect, endpoint: value ? { path: ENDPOINT, value } : null, headers });
+    const checks = await checkLive(receipt.url, {
+      pageMarker: expect.siteName,
+      notFoundMarker: expect.notFound,
+      redirect: expect.redirect,
+      endpoint: value ? { path: ENDPOINT, value } : null,
+      headers
+    });
     for (const c of checks) {
-      console.log(`${host.label} ${mode}: ${c.kind} ${c.path} ${c.result === 'passed' ? 'passed' : `FAILED, it answered ${c.answer}`}${c.node ? ` (Node.js ${c.node})` : ''}`);
+      console.log(
+        `${host.label} ${mode}: ${c.kind} ${c.path} ${c.result === 'passed' ? 'passed' : `FAILED, it answered ${c.answer}`}${c.node ? ` (Node.js ${c.node})` : ''}`
+      );
       if (c.result !== 'passed') failures.push(`${host.label} ${mode}: ${c.kind} ${c.path} answered ${c.answer}`);
     }
     // Netlify runs a function on the runtime its upload names (netlify-build.ts, netlifyRuntime), not its own default.
     const ran = checks.find((c) => c.kind === 'endpoint' && c.result === 'passed');
     if (host.provider === 'netlify' && ran) {
       const major = Number(ran.node?.split('.')[0]);
-      if (major !== NETLIFY_NODE_MAJOR) failures.push(`${host.label} ${mode}: the endpoint ran on Node.js ${ran.node ?? 'it did not name'}, not the nodejs${NETLIFY_NODE_MAJOR}.x its upload asked for`);
+      if (major !== NETLIFY_NODE_MAJOR)
+        failures.push(
+          `${host.label} ${mode}: the endpoint ran on Node.js ${ran.node ?? 'it did not name'}, not the nodejs${NETLIFY_NODE_MAJOR}.x its upload asked for`
+        );
       else console.log(`${host.label} ${mode}: the endpoint ran on the Node.js ${NETLIFY_NODE_MAJOR} its upload asked for`);
     }
   } catch (e) {
@@ -259,7 +316,12 @@ async function publishTo(win, host, accountId, mode, expect) {
     if (record.siteId) {
       const done = await deleteTarget(record, host.token);
       const result = confirmedResult(host.provider, signsIn(host, process.env), done.result);
-      record.result = result === 'failed' ? `not deleted (${done.answer})` : record.unsettled ? `${result}, but its publish never settled: check nothing was made after` : result;
+      record.result =
+        result === 'failed'
+          ? `not deleted (${done.answer})`
+          : record.unsettled
+            ? `${result}, but its publish never settled: check nothing was made after`
+            : result;
       console.log(`${host.label} ${mode}: ${record.siteName} ${record.result}`);
     } else record.result = record.unsure ? 'may have been made, and was not found to delete' : 'never made';
   }
@@ -270,7 +332,12 @@ async function runHost(host) {
   step(`${host.label}: a fixture project, connected ${browser ? 'through the browser' : 'with the token'}`);
   const { WORK, cleanup } = scratch(`publish-live-${host.provider}`);
   // The app is given none of the tokens: each reaches it only through the call that connects its host.
-  const blank = Object.fromEntries(LIVE_HOSTS.flatMap((h) => [[h.tokenVar, ''], [h.accountVar, '']]));
+  const blank = Object.fromEntries(
+    LIVE_HOSTS.flatMap((h) => [
+      [h.tokenVar, ''],
+      [h.accountVar, '']
+    ])
+  );
   let app = null;
   try {
     let win;
@@ -292,14 +359,23 @@ async function runHost(host) {
     // Cloudflare's sign-in has scopes, asked for as each site needs them; Netlify's has none.
     const scoped = browser && host.provider === 'cloudflare';
     if (browser) step(`${host.label}: sign in through the browser${scoped ? ' for a static site (Pages alone)' : ''}`);
-    const connected = browser ? await signIn(app, win, host, scoped ? { features: ['pages'] } : {}) : await call(win, 'connect', 'hostingConnect', host.provider, host.token);
+    const connected = browser
+      ? await signIn(app, win, host, scoped ? { features: ['pages'] } : {})
+      : await call(win, 'connect', 'hostingConnect', host.provider, host.token);
     if (!connected.ok) fail('connect', `${connected.code}: ${connected.message}`);
     const accounts = connected.accounts;
     const account = host.account ? accounts.find((a) => a.id === host.account) : accounts[0];
-    if (!account) fail('connect', host.account ? `the token does not reach the account named in ${host.accountVar}` : 'the token reaches no account');
+    if (!account)
+      fail('connect', host.account ? `the token does not reach the account named in ${host.accountVar}` : 'the token reaches no account');
     // Asked before anything is made: what was signed in to must be deletable with the token.
-    if (browser && host.provider === 'netlify' && !(await netlifyReaches(host.token, account.id))) fail('connect', `the token in ${host.tokenVar} does not reach the team signed in to (${account.id}), so nothing made there could be deleted`);
-    console.log(`${host.label}: publishing in account ${account.name} (${account.id})${accounts.length > 1 && !host.account ? `, the first of ${accounts.length}: name another in ${host.accountVar}` : ''}`);
+    if (browser && host.provider === 'netlify' && !(await netlifyReaches(host.token, account.id)))
+      fail(
+        'connect',
+        `the token in ${host.tokenVar} does not reach the team signed in to (${account.id}), so nothing made there could be deleted`
+      );
+    console.log(
+      `${host.label}: publishing in account ${account.name} (${account.id})${accounts.length > 1 && !host.account ? `, the first of ${accounts.length}: name another in ${host.accountVar}` : ''}`
+    );
     const caps = connected.connection.capabilities.targets;
 
     for (const mode of ['static', 'full']) {
@@ -315,7 +391,8 @@ async function runHost(host) {
         if (scoped) {
           step(`${host.label}: sign in again, asking the same connection for Workers too`);
           const upgraded = await signIn(app, win, host, { features: ['workers'], connectionId: connected.connectionId });
-          if (!connected.connectionId || upgraded.connectionId !== connected.connectionId) failures.push(`${host.label}: the upgrade did not keep the connection it replaced`);
+          if (!connected.connectionId || upgraded.connectionId !== connected.connectionId)
+            failures.push(`${host.label}: the upgrade did not keep the connection it replaced`);
         }
         await addEndpoint(win);
         await apply(win, 'full', [{ type: 'site.update', deployTarget: 'node' }]);
@@ -348,7 +425,10 @@ try {
   const left = targets.filter((t) => t.result !== 'deleted' && t.result !== 'gone' && t.result !== 'never made');
   if (left.length) {
     console.error('\nCould not delete (do it at the host):');
-    for (const t of left) console.error(`  ${t.host} ${t.kind} ${t.siteName}${t.siteId && t.siteId !== t.siteName ? ` (${t.siteId})` : ''} in account ${t.accountId}: ${t.result}`);
+    for (const t of left)
+      console.error(
+        `  ${t.host} ${t.kind} ${t.siteName}${t.siteId && t.siteId !== t.siteName ? ` (${t.siteId})` : ''} in account ${t.accountId}: ${t.result}`
+      );
   }
   if (stopping) failures.push('interrupted: not every publish ran');
   if (failures.length || left.length) {

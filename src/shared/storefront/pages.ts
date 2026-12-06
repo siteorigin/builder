@@ -10,7 +10,16 @@
  */
 import type { StorefrontClient } from '../shopify/client';
 import { compareMoney, formatMoney, isMoney, isSalePrice, type MoneyV2 } from '../shopify/money';
-import type { Collection, CollectionSummary, Page, Product, ProductSummary, ProductVariant, SearchResults, ShopifyImage } from '../shopify/operations';
+import type {
+  Collection,
+  CollectionSummary,
+  Page,
+  Product,
+  ProductSummary,
+  ProductVariant,
+  SearchResults,
+  ShopifyImage
+} from '../shopify/operations';
 import { crawlerPathMatches } from './crawler-paths';
 import { shownDescription } from './description';
 import { cataloguePath, STOREFRONT_PAGES, storefrontPath } from './routes';
@@ -38,21 +47,32 @@ export async function loadProduct(client: StorefrontClient, handle: string, { si
 }
 
 /** A collection's page with one page of its products, or null when the store has none published by that handle. */
-export async function loadCollection(client: StorefrontClient, handle: string, { after, signal }: ListRequest = {}): Promise<StorefrontData | null> {
+export async function loadCollection(
+  client: StorefrontClient,
+  handle: string,
+  { after, signal }: ListRequest = {}
+): Promise<StorefrontData | null> {
   const collection = await client.getCollection({ handle, first: PAGE_PRODUCTS, after, signal });
   return collection && { kind: 'collection', collection };
 }
 
 /** The shop's own page: the store's products, with its collections above the first of them. */
 export async function loadShop(client: StorefrontClient, { after, signal }: ListRequest = {}): Promise<StorefrontData> {
-  const [products, collections] = await Promise.all([client.listProducts({ first: PAGE_PRODUCTS, after, signal }), after ? null : client.listCollections({ first: PAGE_COLLECTIONS, signal })]);
+  const [products, collections] = await Promise.all([
+    client.listProducts({ first: PAGE_PRODUCTS, after, signal }),
+    after ? null : client.listCollections({ first: PAGE_COLLECTIONS, signal })
+  ]);
   return { kind: 'shop', products, collections: collections?.nodes ?? [] };
 }
 
 /** The products matching `query`, as the visitor typed it; none are asked for while it is empty. */
 export async function loadSearch(client: StorefrontClient, query: string, { after, signal }: ListRequest = {}): Promise<StorefrontData> {
   const words = query.trim().slice(0, 200);
-  return { kind: 'search', query: words, results: words ? await client.search({ query: words, first: PAGE_PRODUCTS, after, signal }) : null };
+  return {
+    kind: 'search',
+    query: words,
+    results: words ? await client.search({ query: words, first: PAGE_PRODUCTS, after, signal }) : null
+  };
 }
 
 /** The site as the storefront's pages speak of it. */
@@ -91,7 +111,11 @@ export interface ShownImage {
 /** An image as the website's Image shows it, or null for none. */
 export function shownImage(image: ShopifyImage | null | undefined, alt: string): ShownImage | null {
   if (!image?.url || !/^https:\/\//i.test(image.url)) return null;
-  return { src: image.url, alt: image.altText?.trim() || alt, ...(image.width && image.height ? { width: image.width, height: image.height } : {}) };
+  return {
+    src: image.url,
+    alt: image.altText?.trim() || alt,
+    ...(image.width && image.height ? { width: image.width, height: image.height } : {})
+  };
 }
 
 const price = (money: MoneyV2 | null | undefined, locale: string) => (isMoney(money) ? formatMoney(money, locale) : '');
@@ -142,7 +166,9 @@ export function productProps(data: Extract<StorefrontData, { kind: 'product' }>,
     vendor: product.vendor ?? '',
     image: shownImage(variant?.image ?? product.featuredImage, product.title),
     price: price(now, site.locale),
-    compareAtPrice: isSalePrice(now, variant?.compareAtPrice) ? words.storeWas.replace('{price}', () => price(variant!.compareAtPrice, site.locale)) : '',
+    compareAtPrice: isSalePrice(now, variant?.compareAtPrice)
+      ? words.storeWas.replace('{price}', () => price(variant!.compareAtPrice, site.locale))
+      : '',
     availability: available ? words.storeInStock : words.storeSoldOut,
     soldOut: !available,
     description: shownDescription(product.descriptionHtml, product.description)
@@ -151,7 +177,9 @@ export function productProps(data: Extract<StorefrontData, { kind: 'product' }>,
 
 /** Where the next products of a list are, its own address with the cursor they start at; null on the last page. */
 export const nextLink = (path: string, page: Page<unknown>, query = ''): { href: string } | null =>
-  page.pageInfo.hasNextPage && page.pageInfo.endCursor ? { href: `${path}?${new URLSearchParams({ ...(query ? { q: query } : {}), after: page.pageInfo.endCursor })}` } : null;
+  page.pageInfo.hasNextPage && page.pageInfo.endCursor
+    ? { href: `${path}?${new URLSearchParams({ ...(query ? { q: query } : {}), after: page.pageInfo.endCursor })}` }
+    : null;
 
 /** What the Collection template's properties show of a collection and its page of products. */
 export function collectionProps(data: Extract<StorefrontData, { kind: 'collection' }>, site: StorefrontSite, words: StorefrontWords) {
@@ -184,7 +212,10 @@ export interface StorefrontHead {
 
 /** Each variant the answer holds, once. */
 function variantsOf(product: Product): ProductVariant[] {
-  const all = [...(product.variants?.nodes ?? []), ...(product.selectedOrFirstAvailableVariant ? [product.selectedOrFirstAvailableVariant] : [])];
+  const all = [
+    ...(product.variants?.nodes ?? []),
+    ...(product.selectedOrFirstAvailableVariant ? [product.selectedOrFirstAvailableVariant] : [])
+  ];
   return [...new Map(all.map((v) => [v.id, v])).values()];
 }
 
@@ -200,7 +231,9 @@ function productGraph(product: Product, canonical: string | null) {
       availability: `https://schema.org/${v.availableForSale ? 'InStock' : 'OutOfStock'}`,
       ...(canonical ? { url: canonical } : {})
     }));
-  const images = [...new Set([product.featuredImage, ...(product.images?.nodes ?? [])].flatMap((i) => (shownImage(i, '') ? [i!.url] : [])))].slice(0, 8);
+  const images = [
+    ...new Set([product.featuredImage, ...(product.images?.nodes ?? [])].flatMap((i) => (shownImage(i, '') ? [i!.url] : [])))
+  ].slice(0, 8);
   return {
     '@type': 'Product',
     ...(canonical ? { '@id': `${canonical}#product`, url: canonical } : {}),
@@ -232,17 +265,46 @@ export function storefrontHead(data: StorefrontData | null, site: StorefrontSite
   const own = oneLine(subject?.seo?.title) || oneLine(subject?.title) || (data ? '' : oneLine(held)) || name;
   const title = site.name && own !== site.name ? `${own} · ${site.name}` : own;
   const description = summary(oneLine(subject?.seo?.description) || oneLine(subject?.description) || oneLine(site.description));
-  const path = !data ? null : data.kind === 'product' ? cataloguePath('product', data.product.handle) : data.kind === 'collection' ? cataloguePath('collection', data.collection.handle) : storefrontPath(data.kind);
+  const path = !data
+    ? null
+    : data.kind === 'product'
+      ? cataloguePath('product', data.product.handle)
+      : data.kind === 'collection'
+        ? cataloguePath('collection', data.collection.handle)
+        : storefrontPath(data.kind);
   const canonical = site.url && path ? site.url + path : null;
-  const picture = shownImage(data?.kind === 'product' ? (data.product.featuredImage ?? data.product.images?.nodes?.[0]) : data?.kind === 'collection' ? data.collection.image : null, subject?.title ?? '');
+  const picture = shownImage(
+    data?.kind === 'product'
+      ? (data.product.featuredImage ?? data.product.images?.nodes?.[0])
+      : data?.kind === 'collection'
+        ? data.collection.image
+        : null,
+    subject?.title ?? ''
+  );
   // A search is a visitor's own: never listed.
   const noindex = site.noindex || !data || data.kind === 'search';
   const graph: object[] = [];
   if (data && !noindex) {
     if (data.kind === 'product') graph.push(productGraph(data.product, canonical));
-    else if (canonical) graph.push({ '@type': 'CollectionPage', '@id': `${canonical}#webpage`, url: canonical, name: own, ...(description ? { description } : {}) });
+    else if (canonical)
+      graph.push({
+        '@type': 'CollectionPage',
+        '@id': `${canonical}#webpage`,
+        url: canonical,
+        name: own,
+        ...(description ? { description } : {})
+      });
     const root = site.url;
-    if (root) graph.push({ '@type': 'BreadcrumbList', itemListElement: storefrontTrail(data, words).map((step, i) => ({ '@type': 'ListItem', position: i + 1, name: step.name, item: root + step.path })) });
+    if (root)
+      graph.push({
+        '@type': 'BreadcrumbList',
+        itemListElement: storefrontTrail(data, words).map((step, i) => ({
+          '@type': 'ListItem',
+          position: i + 1,
+          name: step.name,
+          item: root + step.path
+        }))
+      });
   }
   return {
     title,
@@ -258,10 +320,14 @@ export function storefrontHead(data: StorefrontData | null, site: StorefrontSite
 }
 
 /** The catalogue's addresses, for the sitemap: every product, then every collection, each once, at most `limit`. */
-export async function catalogueHandles(client: StorefrontClient, limit: number, signal?: AbortSignal): Promise<{ products: string[]; collections: string[] }> {
+export async function catalogueHandles(
+  client: StorefrontClient,
+  limit: number,
+  signal?: AbortSignal
+): Promise<{ products: string[]; collections: string[] }> {
   const all = async (list: (after: string | null) => Promise<Page<{ handle: string }>>) => {
     const handles = new Set<string>();
-    for (let after: string | null = null; handles.size < limit; ) {
+    for (let after: string | null = null; handles.size < limit;) {
       const page = await list(after);
       for (const n of page.nodes) if (handles.size < limit) handles.add(n.handle);
       if (!page.pageInfo.hasNextPage || !page.pageInfo.endCursor || page.pageInfo.endCursor === after) break;
@@ -279,11 +345,21 @@ export async function catalogueHandles(client: StorefrontClient, limit: number, 
  * robots.txt closes to every crawler (`closed`), and no shop page while the site has a page of its own at /shop/
  * (`ownShop`): the site's sitemap says whether that one is listed.
  */
-export function storefrontSitemap(url: string, handles: { products: readonly string[]; collections: readonly string[] }, rules: { closed?: readonly string[]; ownShop?: boolean } = {}): string {
+export function storefrontSitemap(
+  url: string,
+  handles: { products: readonly string[]; collections: readonly string[] },
+  rules: { closed?: readonly string[]; ownShop?: boolean } = {}
+): string {
   const open = (path: string) => !(rules.closed ?? []).some((pattern) => crawlerPathMatches(pattern, path));
-  const paths = [...(rules.ownShop ? [] : [STOREFRONT_PAGES.shop]), ...handles.products.map((h) => cataloguePath('product', h)), ...handles.collections.map((h) => cataloguePath('collection', h))];
+  const paths = [
+    ...(rules.ownShop ? [] : [STOREFRONT_PAGES.shop]),
+    ...handles.products.map((h) => cataloguePath('product', h)),
+    ...handles.collections.map((h) => cataloguePath('collection', h))
+  ];
   const escaped = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/'/g, '&apos;');
-  const urls = [...new Set(paths.filter((p): p is string => p !== null && open(p)))].map((p) => `\t<url><loc>${escaped(url + p)}</loc></url>`);
+  const urls = [...new Set(paths.filter((p): p is string => p !== null && open(p)))].map(
+    (p) => `\t<url><loc>${escaped(url + p)}</loc></url>`
+  );
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
 }
 
@@ -291,7 +367,11 @@ export function storefrontSitemap(url: string, handles: { products: readonly str
  * What the Collection template's properties show of any list of products: a collection, the whole shop or the products
  * a search found. One design shows them all, so an edit to it reaches each.
  */
-export function listProps(data: Exclude<StorefrontData, { kind: 'product' }>, site: StorefrontSite, words: StorefrontWords & { storeNone: string }) {
+export function listProps(
+  data: Exclude<StorefrontData, { kind: 'product' }>,
+  site: StorefrontSite,
+  words: StorefrontWords & { storeNone: string }
+) {
   if (data.kind === 'collection') return collectionProps(data, site, words);
   const page = data.kind === 'shop' ? data.products : data.results;
   const rows = (page?.nodes ?? []).map((p) => productRow(p, site, words));

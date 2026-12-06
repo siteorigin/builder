@@ -33,7 +33,11 @@ const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 const home = '/Users/alex/Websites';
 const RECENTS = [
   { name: 'Harbour Lane Studio', dir: `${home}/harbour-lane-studio`, openedAt: ago(4) },
-  { name: 'Kōwhai Garden Supplies & Landscaping Co-operative', dir: `${home}/clients/2026/kowhai-garden-supplies-and-landscaping-co-operative`, openedAt: ago(180) },
+  {
+    name: 'Kōwhai Garden Supplies & Landscaping Co-operative',
+    dir: `${home}/clients/2026/kowhai-garden-supplies-and-landscaping-co-operative`,
+    openedAt: ago(180)
+  },
   { name: 'Tide & Timber', dir: `${home}/tide-and-timber`, openedAt: ago(60 * 26) },
   { name: 'Old brochure site', dir: '/Volumes/Archive/Old Sites/old-brochure-site', openedAt: ago(60 * 24 * 40), missing: true },
   { name: 'Marlow Dental', dir: `${home}/marlow-dental`, openedAt: ago(60 * 24 * 9) },
@@ -42,14 +46,24 @@ const RECENTS = [
 ];
 const DENSE = Array.from({ length: 20 }, (_, i) => {
   const base = RECENTS[i % RECENTS.length];
-  return { ...base, name: i < RECENTS.length ? base.name : `${base.name} ${i + 1}`, dir: `${base.dir}-${i + 1}`, openedAt: ago(30 + i * i * 90) };
+  return {
+    ...base,
+    name: i < RECENTS.length ? base.name : `${base.name} ${i + 1}`,
+    dir: `${base.dir}-${i + 1}`,
+    openedAt: ago(30 + i * i * 90)
+  };
 });
 // Two copies of one project side by side: only their folder names tell them apart.
 DENSE[18] = { ...DENSE[18], name: 'Marlow Dental', dir: `${home}/marlow-dental` };
 DENSE[19] = { ...DENSE[18], dir: `${home}/marlow-dental-copy` };
 const TRUST = { name: 'Harbour Lane Studio', dir: '/Users/alex/Downloads/harbour-lane-studio', reason: 'new' };
-const TRUST_LONG = { name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region', dir: '/Users/alex/Downloads/from-client/2026/final-handover/kowhai-garden-supplies-and-landscaping-co-operative-of-the-greater-wellington-region', reason: 'unpacked' };
-const CREATE_ERROR = 'Could not create the project: a folder called harbour-lane-studio already exists in ~/Websites. Choose another name or location.';
+const TRUST_LONG = {
+  name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region',
+  dir: '/Users/alex/Downloads/from-client/2026/final-handover/kowhai-garden-supplies-and-landscaping-co-operative-of-the-greater-wellington-region',
+  reason: 'unpacked'
+};
+const CREATE_ERROR =
+  'Could not create the project: a folder called harbour-lane-studio already exists in ~/Websites. Choose another name or location.';
 
 // The renderer's seam: every channel it reads for this flow answers from a fixture the script controls.
 await app.evaluate(({ ipcMain }) => {
@@ -77,14 +91,20 @@ await app.evaluate(({ ipcMain }) => {
 });
 
 const send = (channel, payload) =>
-  app.evaluate(({ BrowserWindow }, { channel, payload }) => {
-    const p = channel === 'create:progress' ? { ...payload, attempt: globalThis.__capture.attempt } : payload;
-    BrowserWindow.getAllWindows()[0].webContents.send(channel, p);
-  }, { channel, payload });
+  app.evaluate(
+    ({ BrowserWindow }, { channel, payload }) => {
+      const p = channel === 'create:progress' ? { ...payload, attempt: globalThis.__capture.attempt } : payload;
+      BrowserWindow.getAllWindows()[0].webContents.send(channel, p);
+    },
+    { channel, payload }
+  );
 
 /** A fresh renderer over the given fixtures, so no state leaks from the capture before it. */
 async function fresh(fixture = {}, viewport = FULL) {
-  await app.evaluate((_, f) => Object.assign(globalThis.__capture, { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null }, f), fixture);
+  await app.evaluate(
+    (_, f) => Object.assign(globalThis.__capture, { recents: [], tools: 'local', open: { ok: false }, create: 'hold', attempt: null }, f),
+    fixture
+  );
   await win.setViewportSize(viewport);
   await win.reload();
   await win.waitForSelector('.welcome-main h2');
@@ -103,8 +123,10 @@ async function shot(state, check, themes = BOTH, text = null) {
     await setTheme(theme);
     await pause(120);
     const target = win.locator(check).first();
-    if (!(await target.isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
-    if (text && !(await target.innerText()).includes(text)) throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
+    if (!(await target.isVisible().catch(() => false)))
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+    if (text && !(await target.innerText()).includes(text))
+      throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path });
     written.push(path);
@@ -247,7 +269,13 @@ await shot('trust-long', '.trust-path', LIGHT, 'greater-wellington');
 
 // ---- Unpacking a project ZIP file ----
 await fresh({ recents: RECENTS });
-await send('projects:unpacking', { name: 'Harbour Lane Studio', dir: '/Users/alex/Websites', folder: 'harbour-lane-studio', done: 112, total: 486 });
+await send('projects:unpacking', {
+  name: 'Harbour Lane Studio',
+  dir: '/Users/alex/Websites',
+  folder: 'harbour-lane-studio',
+  done: 112,
+  total: 486
+});
 await win.waitForSelector('.modal .unpack-body');
 await pause(150);
 await shot('unpacking', '.modal', BOTH, 'Unpacking');

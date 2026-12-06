@@ -71,7 +71,9 @@ export function browseAddress() {
 `;
 
 /** One control as the page gives it to the browse component: what it reads, what kind it is, and what it is called. */
-export type BrowseFilter = { key: string; kind: 'choice'; label: string; options: Array<{ value: string; label: string }> } | { key: string; kind: Exclude<BrowseFilterKind, 'choice'>; label: string };
+export type BrowseFilter =
+  | { key: string; kind: 'choice'; label: string; options: Array<{ value: string; label: string }> }
+  | { key: string; kind: Exclude<BrowseFilterKind, 'choice'>; label: string };
 /** One sort: what it reads, how it compares, and its name (none for the title and date, which the site's wording names). */
 export interface BrowseSort {
   key: string;
@@ -119,7 +121,8 @@ export interface BrowseListingRow extends BrowseMatch {
   i: number;
 }
 
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
+  rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined;
 
 /**
  * The loops of an index's own design that repeat the entries of the page they are on (`{ $archive: true }`), by node
@@ -136,7 +139,15 @@ export function archiveLoopIds(layout: NodeTree | undefined): string[] {
     for (const cl of childLists(n)) cl.ids.forEach(visit);
   };
   (Array.isArray(layout?.rootIds) ? layout.rootIds : []).forEach(visit);
-  return Object.values(nodes).flatMap((n) => (n?.kind === 'repeat' && reached.has(n.id) && isCollectionLoop(n) && (n.list as { $archive?: unknown }).$archive === true && Object.keys(n.list).length === 1 ? [n.id] : []));
+  return Object.values(nodes).flatMap((n) =>
+    n?.kind === 'repeat' &&
+    reached.has(n.id) &&
+    isCollectionLoop(n) &&
+    (n.list as { $archive?: unknown }).$archive === true &&
+    Object.keys(n.list).length === 1
+      ? [n.id]
+      : []
+  );
 }
 
 /**
@@ -164,7 +175,8 @@ export function browsingCollections(state: ProjectState): string[] {
 function treeBrowses(state: ProjectState, owner: { kind: string; id: string }, tree: NodeTree): boolean {
   const offers = (query: unknown) => {
     const q = normalizeCollectionQuery(query);
-    const id = q?.collectionId === CURRENT_COLLECTION ? (owner.kind === 'template' || owner.kind === 'archive' ? owner.id : '') : q?.collectionId;
+    const id =
+      q?.collectionId === CURRENT_COLLECTION ? (owner.kind === 'template' || owner.kind === 'archive' ? owner.id : '') : q?.collectionId;
     const c = id ? own(state.collections, id) : undefined;
     return !!c && !!collectionBrowse(c.settings);
   };
@@ -187,12 +199,18 @@ function treeBrowses(state: ProjectState, owner: { kind: string; id: string }, t
  * or code of the author's that places the browse component (a design's file converted to code keeps its listing).
  */
 export function usesBrowse(state: ProjectState): boolean {
-  const named = Object.values(state.components ?? {}).some((d) => d.kind === 'code' && typeof d.source === 'string' && d.source.includes(BROWSE_COMPONENT_FILE));
+  const named = Object.values(state.components ?? {}).some(
+    (d) => d.kind === 'code' && typeof d.source === 'string' && d.source.includes(BROWSE_COMPONENT_FILE)
+  );
   return named || browsingCollections(state).length > 0 || allTrees(state).some((t) => treeBrowses(state, t.owner, t.tree));
 }
 
 /** The value one control reads for an entry, in the form the matching code compares. */
-function controlValue(ctx: EntryReadContext, key: string, kind: BrowseFilterKind | BrowseSortKind): string | number | boolean | string[] | null {
+function controlValue(
+  ctx: EntryReadContext,
+  key: string,
+  kind: BrowseFilterKind | BrowseSortKind
+): string | number | boolean | string[] | null {
   if (key.startsWith('terms.')) {
     const terms = own(ctx.collection.settings.taxonomies, key.slice(6))?.terms;
     const ids = own(ctx.entry.terms, key.slice(6));
@@ -229,18 +247,27 @@ function choiceOptions(state: ProjectState, collectionId: string, key: string): 
   const settings = state.collections[collectionId].settings;
   if (key.startsWith('terms.')) {
     const terms = own(settings.taxonomies, key.slice(6))?.terms ?? {};
-    return Object.keys(terms).map((id) => ({ value: id, label: typeof terms[id]?.label === 'string' && terms[id].label.trim() ? terms[id].label.trim() : id }));
+    return Object.keys(terms).map((id) => ({
+      value: id,
+      label: typeof terms[id]?.label === 'string' && terms[id].label.trim() ? terms[id].label.trim() : id
+    }));
   }
   const f = own(settings.fields, key.slice(6));
   if (f?.type === 'reference') {
     // Read from the collection itself, not its pages: a data-only collection's records are named too.
     const entries = Object.values(own(state.collections, f.collection)?.entries ?? {});
-    const options = entries.flatMap((e) => (e && typeof e.id === 'string' && !isDraftEntry(e) && typeof e.title === 'string' && e.title.trim() ? [{ value: e.id, label: e.title.trim() }] : []));
+    const options = entries.flatMap((e) =>
+      e && typeof e.id === 'string' && !isDraftEntry(e) && typeof e.title === 'string' && e.title.trim()
+        ? [{ value: e.id, label: e.title.trim() }]
+        : []
+    );
     const collator = siteCollator(collectionLanguage(state, settings));
     return options.sort((a, b) => collator.compare(a.label, b.label) || (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
   }
   const options = f?.type === 'enum' && Array.isArray(f.options) ? f.options : [];
-  return options.filter((o) => typeof o?.value === 'string').map((o) => ({ value: o.value, label: typeof o.label === 'string' && o.label.trim() ? o.label.trim() : o.value }));
+  return options
+    .filter((o) => typeof o?.value === 'string')
+    .map((o) => ({ value: o.value, label: typeof o.label === 'string' && o.label.trim() ? o.label.trim() : o.value }));
 }
 
 /**
@@ -276,7 +303,8 @@ export function browseControls(state: ProjectState, collectionId: string, shown?
 }
 
 /** Whether a set of controls does anything: a filter whose grouping has lost its last term offers none. */
-export const controlsAct = (c: BrowseControls | undefined): c is BrowseControls => !!c && (c.search || c.filters.length > 0 || c.sorts.length > 0);
+export const controlsAct = (c: BrowseControls | undefined): c is BrowseControls =>
+  !!c && (c.search || c.filters.length > 0 || c.sorts.length > 0);
 
 /**
  * How the matching code reads each entry of a collection for a set of controls: the value each control reads and, while
@@ -284,10 +312,18 @@ export const controlsAct = (c: BrowseControls | undefined): c is BrowseControls 
  * its card shows when `cards` says the ready-made cards list it, and the labels of the options its choice filters
  * show: nothing the site does not show of it).
  */
-function matchReader(state: ProjectState, collection: Collection, controls: BrowseControls, cards = false): (entry: EntryDoc) => BrowseMatch & { row: ReturnType<typeof entryRow>; categories: string[]; facts: RecordFact[] } {
+function matchReader(
+  state: ProjectState,
+  collection: Collection,
+  controls: BrowseControls,
+  cards = false
+): (entry: EntryDoc) => BrowseMatch & { row: ReturnType<typeof entryRow>; categories: string[]; facts: RecordFact[] } {
   const terms = new Map(archiveTerms(collection, 'categories').map((t) => [t.id, t.label]));
   const keys = [...new Set([...controls.filters.map((f) => f.key), ...controls.sorts.map((s) => s.key)])];
-  const kinds = new Map<string, BrowseFilterKind | BrowseSortKind>([...controls.sorts.map((s) => [s.key, s.kind] as const), ...controls.filters.map((f) => [f.key, f.kind] as const)]);
+  const kinds = new Map<string, BrowseFilterKind | BrowseSortKind>([
+    ...controls.sorts.map((s) => [s.key, s.kind] as const),
+    ...controls.filters.map((f) => [f.key, f.kind] as const)
+  ]);
   const choices = controls.filters.filter((f): f is Extract<BrowseFilter, { kind: 'choice' }> => f.kind === 'choice');
   return (entry) => {
     const row = entryRow(state, collection, entry);
@@ -296,14 +332,26 @@ function matchReader(state: ProjectState, collection: Collection, controls: Brow
     const values: BrowseMatch['values'] = {};
     for (const key of keys) values[key] = controlValue(ctx, key, kinds.get(key)!);
     const facts = cards ? recordFacts(state, collection, entry) : [];
-    const out: BrowseMatch & { row: typeof row; categories: string[]; facts: RecordFact[] } = { id: entry.id, values, row, categories, facts };
+    const out: BrowseMatch & { row: typeof row; categories: string[]; facts: RecordFact[] } = {
+      id: entry.id,
+      values,
+      row,
+      categories,
+      facts
+    };
     if (controls.search && !entrySearchHidden(entry)) {
       const labels = choices.flatMap((f) => {
         const v = values[f.key];
         return Array.isArray(v) ? f.options.filter((o) => v.includes(o.value)).map((o) => o.label) : [];
       });
       // A fact's value, never its label, which every card shows over it.
-      out.text = [...new Set([row.title, row.excerpt, ...categories.map((t) => terms.get(t)!), ...facts.map((f) => f.value), ...labels].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean))].join('\n');
+      out.text = [
+        ...new Set(
+          [row.title, row.excerpt, ...categories.map((t) => terms.get(t)!), ...facts.map((f) => f.value), ...labels]
+            .map((t) => t.replace(/\s+/g, ' ').trim())
+            .filter(Boolean)
+        )
+      ].join('\n');
     }
     return out;
   };
@@ -369,7 +417,11 @@ export function buildLayoutBrowseIndex(state: ProjectState, collectionId: string
  * offset, limit and most already applied), and what the matching code reads of each, with its place in the listing.
  * Undefined when the listing shows nothing, or no control would do anything for what it shows.
  */
-export function listingBrowse(state: ProjectState, collection: Collection | undefined, entries: readonly EntryDoc[]): { controls: BrowseControls; rows: BrowseListingRow[] } | undefined {
+export function listingBrowse(
+  state: ProjectState,
+  collection: Collection | undefined,
+  entries: readonly EntryDoc[]
+): { controls: BrowseControls; rows: BrowseListingRow[] } | undefined {
   if (!collection || !entries.length || !collectionBrowse(collection.settings)) return undefined;
   const controls = browseControls(state, collection.settings.id, entries);
   if (!controlsAct(controls)) return undefined;
@@ -379,7 +431,9 @@ export function listingBrowse(state: ProjectState, collection: Collection | unde
 
 /** A browsing collection's index as the file the website loads. */
 export function generateBrowseIndex(state: ProjectState, collectionId: string): string {
-  const rows = hasArchiveLayout(state.collections[collectionId].settings) ? buildLayoutBrowseIndex(state, collectionId) : buildBrowseIndex(state, collectionId);
+  const rows = hasArchiveLayout(state.collections[collectionId].settings)
+    ? buildLayoutBrowseIndex(state, collectionId)
+    : buildBrowseIndex(state, collectionId);
   return `// Generated by SiteOrigin Builder. Every published entry of this collection, for its index's search, filters and sorting.\nexport default [\n${rows.map((r) => `\t${JSON.stringify(r)}`).join(',\n')}\n];\n`;
 }
 

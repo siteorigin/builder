@@ -29,9 +29,27 @@ const SOURCE = `<script>
 
 function axes(defId: string): EditOperation[] {
   return [
-    { type: 'component.setVariant', definitionId: defId, axis: 'layout', axisLabel: 'Layout', prop: 'arrangement', variant: 'stack', label: 'Stacked', makeDefault: true },
+    {
+      type: 'component.setVariant',
+      definitionId: defId,
+      axis: 'layout',
+      axisLabel: 'Layout',
+      prop: 'arrangement',
+      variant: 'stack',
+      label: 'Stacked',
+      makeDefault: true
+    },
     { type: 'component.setVariant', definitionId: defId, axis: 'layout', variant: 'row', label: 'In a row' },
-    { type: 'component.setVariant', definitionId: defId, axis: 'tone', axisLabel: 'Tone', prop: 'palette', variant: 'light', label: 'Light', makeDefault: true },
+    {
+      type: 'component.setVariant',
+      definitionId: defId,
+      axis: 'tone',
+      axisLabel: 'Tone',
+      prop: 'palette',
+      variant: 'light',
+      label: 'Light',
+      makeDefault: true
+    },
     { type: 'component.setVariant', definitionId: defId, axis: 'tone', variant: 'dark', label: 'Dark' }
   ];
 }
@@ -39,11 +57,28 @@ function axes(defId: string): EditOperation[] {
 /** A page with the two-axis code component placed on it. */
 function placed(variants: Record<string, string> = { layout: 'row', tone: 'dark' }) {
   let s: ProjectState = createStarterState('business', 'Code variants', false);
-  const made = applyOperations(s, [{ type: 'component.createCode', name: 'Two axes', source: SOURCE, properties: { title: { type: 'string', label: 'Title', default: 'Hi' } } }]);
+  const made = applyOperations(s, [
+    {
+      type: 'component.createCode',
+      name: 'Two axes',
+      source: SOURCE,
+      properties: { title: { type: 'string', label: 'Title', default: 'Hi' } }
+    }
+  ]);
   const defId = made.results[0].definitionId as string;
   s = applyOperations(made.state, axes(defId)).state;
   const home = s.site.homePageId;
-  const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index: 0, definitionId: defId, props: { title: 'Placed' }, variants } as EditOperation]);
+  const r = applyOperations(s, [
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: home },
+      parentId: null,
+      index: 0,
+      definitionId: defId,
+      props: { title: 'Placed' },
+      variants
+    } as EditOperation
+  ]);
   return { s: r.state, defId, nodeId: r.results[0].nodeId as string };
 }
 
@@ -76,7 +111,10 @@ describe('the generator passes a code component exactly the props its axes decla
     expect([plain.arrangement, plain.palette]).toEqual(['"stack"', '"light"']);
     // A value no option has any more (a file put back from an older copy, say).
     const old = placed();
-    (old.s.pages[old.s.site.homePageId].nodes[old.nodeId] as { variants?: Record<string, string> }).variants = { layout: 'gone', tone: 'dark' };
+    (old.s.pages[old.s.site.homePageId].nodes[old.nodeId] as { variants?: Record<string, string> }).variants = {
+      layout: 'gone',
+      tone: 'dark'
+    };
     const stale = call(old.s);
     expect(stale.arrangement).toBeUndefined();
     expect(stale.palette).toBe('"dark"');
@@ -90,17 +128,31 @@ describe('the generator passes a code component exactly the props its axes decla
     expect(call(s)).toEqual({ title: '{"Placed"}', palette: '"dark"' });
     def.variantAxes!.tone.prop = 'class';
     expect(call(s)).toEqual({ title: '{"Placed"}' });
-    const said = validateState(s).filter((d) => d.code === 'VARIANT_INVALID').map((d) => d.message);
-    expect(said).toEqual([expect.stringContaining('“Layout” variant axis names no property'), expect.stringContaining('“Tone” variant axis arrives in “class”')]);
+    const said = validateState(s)
+      .filter((d) => d.code === 'VARIANT_INVALID')
+      .map((d) => d.message);
+    expect(said).toEqual([
+      expect.stringContaining('“Layout” variant axis names no property'),
+      expect.stringContaining('“Tone” variant axis arrives in “class”')
+    ]);
   });
 });
 
 describe('adding an axis to a code component declares its prop', () => {
   const made = () => {
-    const r = applyOperations(createStarterState('business', 'Code variants', false), [{ type: 'component.createCode', name: 'Note', source: SOURCE, properties: { title: { type: 'string', label: 'Title', default: 'Hi' } } }]);
+    const r = applyOperations(createStarterState('business', 'Code variants', false), [
+      {
+        type: 'component.createCode',
+        name: 'Note',
+        source: SOURCE,
+        properties: { title: { type: 'string', label: 'Title', default: 'Hi' } }
+      }
+    ]);
     return { s: r.state, defId: r.results[0].definitionId as string };
   };
-  const setVariant = (s: ProjectState, defId: string, more: Record<string, unknown>) => applyOperations(s, [{ type: 'component.setVariant', definitionId: defId, variant: 'loud', label: 'Loud', ...more } as EditOperation]).state;
+  const setVariant = (s: ProjectState, defId: string, more: Record<string, unknown>) =>
+    applyOperations(s, [{ type: 'component.setVariant', definitionId: defId, variant: 'loud', label: 'Loud', ...more } as EditOperation])
+      .state;
 
   it('names a new axis’s prop after the axis unless one is given, and keeps it while options change', () => {
     const { s, defId } = made();
@@ -123,14 +175,29 @@ describe('adding an axis to a code component declares its prop', () => {
   it('keeps an axis on its prop while code that places the component passes it there', () => {
     const { s, defId } = placed();
     const child = s.components[defId];
-    const made = applyOperations(s, [{ type: 'component.createCode', name: 'Parent', source: `<script>\n\timport Child from './${child.sourcePath!.split('/').pop()}';\n</script>\n\n<Child palette="dark" />\n` }]);
-    expect(() => setVariant(made.state, defId, { axis: 'tone', variant: 'dark', label: 'Dark', prop: 'mood' })).toThrow('"Parent" places "Two axes" in its code and passes its Tone as palette');
+    const made = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Parent',
+        source: `<script>\n\timport Child from './${child.sourcePath!.split('/').pop()}';\n</script>\n\n<Child palette="dark" />\n`
+      }
+    ]);
+    expect(() => setVariant(made.state, defId, { axis: 'tone', variant: 'dark', label: 'Dark', prop: 'mood' })).toThrow(
+      '"Parent" places "Two axes" in its code and passes its Tone as palette'
+    );
     // Repeating the prop it has is no move.
-    expect(setVariant(made.state, defId, { axis: 'tone', variant: 'dark', label: 'Dark', prop: 'palette' }).components[defId].variantAxes!.tone.prop).toBe('palette');
+    expect(
+      setVariant(made.state, defId, { axis: 'tone', variant: 'dark', label: 'Dark', prop: 'palette' }).components[defId].variantAxes!.tone
+        .prop
+    ).toBe('palette');
     // Once that code passes the new prop, in the same batch, the axis moves with it.
     const parentId = made.results[0].definitionId as string;
     const together = applyOperations(made.state, [
-      { type: 'component.updateSource', definitionId: parentId, source: made.state.components[parentId].source!.replace('palette="dark"', 'mood="dark"') },
+      {
+        type: 'component.updateSource',
+        definitionId: parentId,
+        source: made.state.components[parentId].source!.replace('palette="dark"', 'mood="dark"')
+      },
       { type: 'component.setVariant', definitionId: defId, axis: 'tone', variant: 'dark', label: 'Dark', prop: 'mood' }
     ]);
     expect(together.state.components[defId].variantAxes!.tone.prop).toBe('mood');
@@ -151,24 +218,37 @@ describe('adding an axis to a code component declares its prop', () => {
   });
 
   it('refuses a prop on a design, which takes every axis itself', () => {
-    const r = applyOperations(createStarterState('business', 'Code variants', false), [{ type: 'component.create', name: 'Block' } as EditOperation]);
+    const r = applyOperations(createStarterState('business', 'Code variants', false), [
+      { type: 'component.create', name: 'Block' } as EditOperation
+    ]);
     const id = r.results[0].definitionId as string;
     expect(() => setVariant(r.state, id, { axis: 'tone', prop: 'tone' })).toThrow('only a code component takes one through a property');
     const withAxis = setVariant(r.state, id, { axis: 'tone' });
     expect(withAxis.components[id].variantAxes!.tone.prop).toBeUndefined();
-    expect(() => setVariant(withAxis, id, { axis: 'tone', variant: 'soft', label: 'Soft', prop: 'tone' })).toThrow('only a code component takes one through a property');
+    expect(() => setVariant(withAxis, id, { axis: 'tone', variant: 'soft', label: 'Soft', prop: 'tone' })).toThrow(
+      'only a code component takes one through a property'
+    );
   });
 
   it('is reported when a property added later takes the axis’s name', () => {
     const { s, defId } = placed();
     s.components[defId].properties.palette = { type: 'string', label: 'Palette', default: '' };
-    expect(codeAxisProblems(s.components[defId])).toEqual([{ axis: 'tone', kind: 'property', message: expect.stringContaining('also one of the component') }]);
+    expect(codeAxisProblems(s.components[defId])).toEqual([
+      { axis: 'tone', kind: 'property', message: expect.stringContaining('also one of the component') }
+    ]);
   });
 });
 
 describe('the code check holds code to the props its axes declare', () => {
-  const contract = (s: ProjectState, defId: string): CodeContract => ({ slots: s.components[defId].slots, parts: s.components[defId].parts, variantAxes: s.components[defId].variantAxes });
-  const said = async (source: string, c: CodeContract) => (await checkSvelteSource(source, { contract: c })).filter((p) => /variant arrives/.test(p.message)).map((p) => `${p.severity}: ${p.message}`);
+  const contract = (s: ProjectState, defId: string): CodeContract => ({
+    slots: s.components[defId].slots,
+    parts: s.components[defId].parts,
+    variantAxes: s.components[defId].variantAxes
+  });
+  const said = async (source: string, c: CodeContract) =>
+    (await checkSvelteSource(source, { contract: c }))
+      .filter((p) => /variant arrives/.test(p.message))
+      .map((p) => `${p.severity}: ${p.message}`);
 
   it('accepts code that takes each axis’s prop, under a name of its own or its own', async () => {
     const { s, defId } = placed();
@@ -177,8 +257,12 @@ describe('the code check holds code to the props its axes declare', () => {
 
   it('refuses code that never takes an axis’s prop, however often a comment or string names it', async () => {
     const { s, defId } = placed();
-    const dropped = SOURCE.replace("palette = 'light', ", "label = 'palette', ").replace('Not read: ', 'Not read: palette, ').replace('{title}</p>', '{title} palette</p>');
-    expect(await said(dropped, contract(s, defId))).toEqual([expect.stringMatching(/^error: The “Tone” variant arrives in palette, which the code never takes from \$props\(\)/)]);
+    const dropped = SOURCE.replace("palette = 'light', ", "label = 'palette', ")
+      .replace('Not read: ', 'Not read: palette, ')
+      .replace('{title}</p>', '{title} palette</p>');
+    expect(await said(dropped, contract(s, defId))).toEqual([
+      expect.stringMatching(/^error: The “Tone” variant arrives in palette, which the code never takes from \$props\(\)/)
+    ]);
   });
 
   it('follows props read by name from the whole object, and only warns where the object is handed on', async () => {
@@ -186,8 +270,13 @@ describe('the code check holds code to the props its axes declare', () => {
     const read = `<script>\n\tlet props = $props();\n</script>\n\n<p class={[props.arrangement, props['palette']]}>{props.title}</p>\n`;
     const handed = `<script>\n\tlet props = $props();\n\tconst look = (p) => [p.arrangement, p.palette].join(' ');\n</script>\n\n<p class={look(props)}>{props.title}</p>\n`;
     expect(await said(read, contract(s, defId))).toEqual([]);
-    expect(await said(read.replace("props['palette']", 'props.title'), contract(s, defId))).toEqual([expect.stringMatching(/^error: The “Tone” variant arrives in palette/)]);
-    expect(await said(handed, contract(s, defId))).toEqual([expect.stringMatching(/^warning: The “Layout” variant arrives in arrangement/), expect.stringMatching(/^warning: The “Tone” variant arrives in palette/)]);
+    expect(await said(read.replace("props['palette']", 'props.title'), contract(s, defId))).toEqual([
+      expect.stringMatching(/^error: The “Tone” variant arrives in palette/)
+    ]);
+    expect(await said(handed, contract(s, defId))).toEqual([
+      expect.stringMatching(/^warning: The “Layout” variant arrives in arrangement/),
+      expect.stringMatching(/^warning: The “Tone” variant arrives in palette/)
+    ]);
   });
 
   it('refuses a prop left to rest props the code never uses, and only warns where it hands them on', async () => {
@@ -198,15 +287,27 @@ describe('the code check holds code to the props its axes declare', () => {
     const rest = unused.replace('<p class', '<p {...others} class');
     expect(await said(rest, contract(s, defId))).toEqual([expect.stringMatching(/^warning: The “Tone” variant arrives in palette/)]);
     // Read from the rest by name, it is taken; handed on to a helper, it may be.
-    expect(await said(rest.replace('<p {...others} class={[className, layout, palette]}', '<p class={[className, layout, others.palette]}'), contract(s, defId))).toEqual([]);
-    expect(await said(rest.replace('<p {...others} class={[className, layout, palette]}', '<p class={[className, layout, String(others)]}'), contract(s, defId))).toEqual([expect.stringMatching(/^warning: The “Tone” variant arrives in palette/)]);
+    expect(
+      await said(
+        rest.replace('<p {...others} class={[className, layout, palette]}', '<p class={[className, layout, others.palette]}'),
+        contract(s, defId)
+      )
+    ).toEqual([]);
+    expect(
+      await said(
+        rest.replace('<p {...others} class={[className, layout, palette]}', '<p class={[className, layout, String(others)]}'),
+        contract(s, defId)
+      )
+    ).toEqual([expect.stringMatching(/^warning: The “Tone” variant arrives in palette/)]);
   });
 
   it('checks the axes alone against code that is unchanged', async () => {
     const { s, defId } = placed();
     expect(await codeAxisPropProblems(SOURCE, s.components[defId].variantAxes)).toEqual([]);
     const moved = { ...s.components[defId].variantAxes!, tone: { ...s.components[defId].variantAxes!.tone, prop: 'mood' } };
-    expect(await codeAxisPropProblems(SOURCE, moved)).toEqual([expect.objectContaining({ severity: 'error', message: expect.stringContaining('arrives in mood') })]);
+    expect(await codeAxisPropProblems(SOURCE, moved)).toEqual([
+      expect.objectContaining({ severity: 'error', message: expect.stringContaining('arrives in mood') })
+    ]);
     expect(await codeAxisPropProblems('<p>{', moved)).toBeNull();
     const handed = `<script>\n\tlet props = $props();\n\tconst look = (p) => p.mood;\n</script>\n\n<p class={look(props)}></p>\n`;
     expect(await codeAxisPropProblems(handed, { tone: moved.tone })).toEqual([expect.objectContaining({ severity: 'warning' })]);
@@ -214,7 +315,8 @@ describe('the code check holds code to the props its axes declare', () => {
 
   it('passes every bundled theme’s code components, each axis declared and taken', async () => {
     const code = new Map<string, ComponentDefinition>();
-    for (const t of listThemes()) for (const d of t.components) if (d.kind === 'code' && d.source && Object.keys(d.variantAxes ?? {}).length) code.set(d.id, d);
+    for (const t of listThemes())
+      for (const d of t.components) if (d.kind === 'code' && d.source && Object.keys(d.variantAxes ?? {}).length) code.set(d.id, d);
     expect(code.size).toBeGreaterThan(0);
     for (const d of code.values()) {
       expect(codeAxisProblems(d), d.id).toEqual([]);
@@ -235,30 +337,79 @@ describe('saving a project’s code holds it to its axes’ props', () => {
     const session = await ProjectSession.create(dir, createStarterState('business', 'Code variants', false));
     try {
       const opts = { label: 'Edit', source: 'user' as const, codeAllowed: true };
-      const made = await session.apply({ operations: [{ type: 'component.createCode', name: 'Two axes', source: SOURCE, properties: { title: { type: 'string', label: 'Title', default: 'Hi' } } }] }, opts);
+      const made = await session.apply(
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Two axes',
+              source: SOURCE,
+              properties: { title: { type: 'string', label: 'Title', default: 'Hi' } }
+            }
+          ]
+        },
+        opts
+      );
       expect(made.ok).toBe(true);
       const defId = Object.values(session.state.components).find((d) => d.name === 'Two axes')!.id;
-      const missing = await session.apply({ operations: [{ type: 'component.setVariant', definitionId: defId, axis: 'tone', variant: 'dark', label: 'Dark' }] }, opts);
+      const missing = await session.apply(
+        { operations: [{ type: 'component.setVariant', definitionId: defId, axis: 'tone', variant: 'dark', label: 'Dark' }] },
+        opts
+      );
       expect(missing.ok).toBe(false);
       expect(missing.error?.message).toContain('The “Tone” variant arrives in tone, which the code never takes');
       expect(session.state.components[defId].variantAxes).toBeUndefined();
       expect((await session.apply({ operations: axes(defId) }, opts)).ok).toBe(true);
-      const dropped = await session.apply({ operations: [{ type: 'component.updateSource', definitionId: defId, source: SOURCE.replace("arrangement: layout = 'stack', ", '').replace('[className, layout, palette]', '[className, palette]') }] }, opts);
+      const dropped = await session.apply(
+        {
+          operations: [
+            {
+              type: 'component.updateSource',
+              definitionId: defId,
+              source: SOURCE.replace("arrangement: layout = 'stack', ", '').replace('[className, layout, palette]', '[className, palette]')
+            }
+          ]
+        },
+        opts
+      );
       expect(dropped.ok).toBe(false);
       expect(dropped.error?.message).toContain('The “Layout” variant arrives in arrangement');
       // Moving an existing axis to a prop the unchanged code never takes is refused, and leaves the axis where it was.
       const revision = session.revision;
-      const moved = await session.apply({ operations: [{ type: 'component.setVariant', definitionId: defId, axis: 'tone', variant: 'dark', label: 'Dark', prop: 'mood' }] }, opts);
+      const moved = await session.apply(
+        { operations: [{ type: 'component.setVariant', definitionId: defId, axis: 'tone', variant: 'dark', label: 'Dark', prop: 'mood' }] },
+        opts
+      );
       expect(moved.ok).toBe(false);
       expect(moved.error?.message).toContain('The “Tone” variant arrives in mood');
       expect(session.state.components[defId].variantAxes!.tone.prop).toBe('palette');
       expect(session.revision).toBe(revision);
       // The code and the axis renamed together is saved.
-      const renamed = await session.apply({ operations: [{ type: 'component.updateSource', definitionId: defId, source: SOURCE.replace("palette = 'light'", "mood: palette = 'light'") }, { type: 'component.setVariant', definitionId: defId, axis: 'tone', variant: 'dark', label: 'Dark', prop: 'mood' }] }, opts);
+      const renamed = await session.apply(
+        {
+          operations: [
+            { type: 'component.updateSource', definitionId: defId, source: SOURCE.replace("palette = 'light'", "mood: palette = 'light'") },
+            { type: 'component.setVariant', definitionId: defId, axis: 'tone', variant: 'dark', label: 'Dark', prop: 'mood' }
+          ]
+        },
+        opts
+      );
       expect(renamed.ok).toBe(true);
       expect(session.state.components[defId].variantAxes!.tone.prop).toBe('mood');
       // A property added later under the axis's prop is refused.
-      const clash = await session.apply({ operations: [{ type: 'component.setPropSchema', definitionId: defId, prop: 'arrangement', schema: { type: 'string', label: 'Arrangement', default: '' } }] }, opts);
+      const clash = await session.apply(
+        {
+          operations: [
+            {
+              type: 'component.setPropSchema',
+              definitionId: defId,
+              prop: 'arrangement',
+              schema: { type: 'string', label: 'Arrangement', default: '' }
+            }
+          ]
+        },
+        opts
+      );
       expect(clash.ok).toBe(false);
       expect(clash.error?.message).toContain("also one of the component's properties");
     } finally {

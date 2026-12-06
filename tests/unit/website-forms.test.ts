@@ -9,7 +9,17 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@pipeline/apply';
 import { websiteFormNotes } from '@pipeline/validate';
-import { formPageAt, formPrint, formServiceHostWarning, formTestPage, formTestPages, hostFormNotes, websiteForms, withHostFormNotes, type WebsiteForm } from '@pipeline/website-forms';
+import {
+  formPageAt,
+  formPrint,
+  formServiceHostWarning,
+  formTestPage,
+  formTestPages,
+  hostFormNotes,
+  websiteForms,
+  withHostFormNotes,
+  type WebsiteForm
+} from '@pipeline/website-forms';
 import { publishedState } from '@engine/published-state';
 import { formDestinationField, noteState } from '../../src/renderer/src/lib/destinations';
 import { receiptFormsOk } from '../../src/main/hosting/binding';
@@ -20,7 +30,9 @@ const ENDPOINT = { provider: 'endpoint', endpoint: 'https://forms.example.com/f/
 
 /** A blank site with a Lookbook page holding one contact form with `props`. */
 function lookbook(props: Record<string, unknown>): { s: ProjectState; node: InstanceNode } {
-  const s = applyOperations(createStarterState('blank', 'Test Studio', false), [{ type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', route: '/lookbook/' }]).state;
+  const s = applyOperations(createStarterState('blank', 'Test Studio', false), [
+    { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', route: '/lookbook/' }
+  ]).state;
   return { s, node: place(s, s.pages.pg_lookbook, props) };
 }
 
@@ -51,7 +63,8 @@ describe('a form whose service can’t work on the bound host', () => {
     const { s, node } = lookbook(NETLIFY);
     expect(hostFormNotes(s, 'web-server')).toEqual([
       {
-        message: 'Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on your web server. Choose another form service in its settings.',
+        message:
+          'Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on your web server. Choose another form service in its settings.',
         destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'service' }
       }
     ]);
@@ -78,7 +91,9 @@ describe('a form whose service can’t work on the bound host', () => {
   it('names a form in the shared header by where it is', () => {
     const s = createStarterState('blank', 'Test Studio', false);
     place(s, s.site.shell.header, NETLIFY);
-    expect(hostFormNotes(s, 'vercel').map((n) => n.message)).toEqual([expect.stringMatching(/^Header: the contact form “enquiries” sends to Netlify Forms/)]);
+    expect(hostFormNotes(s, 'vercel').map((n) => n.message)).toEqual([
+      expect.stringMatching(/^Header: the contact form “enquiries” sends to Netlify Forms/)
+    ]);
   });
 
   it('is said once with the forms visitors can’t send: as the host’s, whose fix is another service', () => {
@@ -103,7 +118,9 @@ describe('a form whose service can’t work on the bound host', () => {
     // Another service with nothing set for it can't send either.
     const moved = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'provider', value: 'endpoint' }]).state;
     expect(noteState(moved, note, websiteFormNotes(moved))).toBe('open');
-    const connected = applyOperations(moved, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'endpoint', value: ENDPOINT.endpoint }]).state;
+    const connected = applyOperations(moved, [
+      { type: 'instance.setProp', owner, nodeId: node.id, prop: 'endpoint', value: ENDPOINT.endpoint }
+    ]).state;
     expect(noteState(connected, note, websiteFormNotes(connected))).toBe('fixed');
   });
 
@@ -126,7 +143,9 @@ describe('the warning under a form’s Form service menu (#2989)', () => {
     ['vercel', 'Vercel'],
     ['web-server', 'your web server']
   ] as const)('names %s, where Netlify Forms can’t take messages', (host, name) => {
-    expect(formServiceHostWarning(form(NETLIFY), host)).toBe(`This site publishes to ${name}. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.`);
+    expect(formServiceHostWarning(form(NETLIFY), host)).toBe(
+      `This site publishes to ${name}. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.`
+    );
   });
 
   it('says nothing on Netlify, or with no host chosen yet', () => {
@@ -135,14 +154,22 @@ describe('the warning under a form’s Form service menu (#2989)', () => {
     expect(formServiceHostWarning(form(NETLIFY), undefined)).toBeUndefined();
   });
 
-  it.each(['netlify', 'cloudflare', 'vercel', 'web-server'] as const)('says nothing of a form that sends with another service on %s', (host) => {
-    expect(formServiceHostWarning(form(ENDPOINT), host)).toBeUndefined();
-    expect(formServiceHostWarning(form({ provider: 'web3forms', accessKey: 'k' }), host)).toBeUndefined();
-  });
+  it.each(['netlify', 'cloudflare', 'vercel', 'web-server'] as const)(
+    'says nothing of a form that sends with another service on %s',
+    (host) => {
+      expect(formServiceHostWarning(form(ENDPOINT), host)).toBeUndefined();
+      expect(formServiceHostWarning(form({ provider: 'web3forms', accessKey: 'k' }), host)).toBeUndefined();
+    }
+  );
 
   it('follows the host as it changes: a site moved off Netlify, then back', () => {
     const f = form(NETLIFY);
-    expect([undefined, 'netlify', 'cloudflare', 'netlify'].map((host) => !!formServiceHostWarning(f, host))).toEqual([false, false, true, false]);
+    expect([undefined, 'netlify', 'cloudflare', 'netlify'].map((host) => !!formServiceHostWarning(f, host))).toEqual([
+      false,
+      false,
+      true,
+      false
+    ]);
   });
 
   it('labels the menu’s Netlify Forms with where it works, still a choice', () => {
@@ -166,7 +193,15 @@ describe('the receipt’s test inquiry', () => {
     const { s, node } = lookbook(ENDPOINT);
     const last = before(s);
     expect(formTestPages(prints(s), last, 'vercel', s.site)).toEqual([]);
-    const changed = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, prop: 'endpoint', value: 'https://forms.example.com/f/new' }]).state;
+    const changed = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: 'pg_lookbook' },
+        nodeId: node.id,
+        prop: 'endpoint',
+        value: 'https://forms.example.com/f/new'
+      }
+    ]).state;
     expect(formTestPages(prints(changed), last, 'vercel', changed.site)).toEqual([{ page: 'Lookbook (/lookbook/)', form: 'contact' }]);
     // A form added elsewhere is new: only its page is named.
     const added = applyOperations(s, [{ type: 'page.create', pageId: 'pg_quote', title: 'Quote', route: '/quote/' }]).state;
@@ -178,7 +213,9 @@ describe('the receipt’s test inquiry', () => {
     const s = createStarterState('blank', 'Test Studio', false);
     place(s, s.site.shell.header, ENDPOINT);
     const home = s.pages[s.site.homePageId];
-    expect(formTestPages(prints(s), null, 'netlify', s.site)).toEqual([{ page: `the header on ${home.title} (${home.route})`, form: 'contact' }]);
+    expect(formTestPages(prints(s), null, 'netlify', s.site)).toEqual([
+      { page: `the header on ${home.title} (${home.route})`, form: 'contact' }
+    ]);
     const { s: unsent } = lookbook({ provider: 'endpoint', endpoint: '' });
     expect(formTestPages(prints(unsent), null, 'netlify', unsent.site)).toEqual([]);
   });
@@ -200,7 +237,11 @@ describe('the receipt’s test inquiry', () => {
 
   it('opens one form’s page from a first publish’s next steps: a contact form before a signup form (#3526)', () => {
     const LIVE = 'https://studio.netlify.app/';
-    const at = (title: string, route: string, form: 'contact' | 'signup' = 'contact') => ({ form, title, url: `https://studio.netlify.app${route}` });
+    const at = (title: string, route: string, form: 'contact' | 'signup' = 'contact') => ({
+      form,
+      title,
+      url: `https://studio.netlify.app${route}`
+    });
     const { s } = lookbook(ENDPOINT);
     expect(formTestPage(prints(s), null, 'netlify', s.site, LIVE)).toEqual(at('Lookbook', '/lookbook/'));
     // Only forms that can send on the host: Netlify Forms on Cloudflare reaches no one.
@@ -237,13 +278,27 @@ describe('the receipt’s test inquiry', () => {
   it('puts the form’s page on the live site, and leaves out the live site’s own address (#3526)', () => {
     const page = { form: 'contact' as const, title: 'Contact', route: '/contact/' };
     const site = (baseUrl?: string) => ({ ...createStarterState('blank', 'Test Studio', false).site, baseUrl });
-    expect(formPageAt(page, 'https://studio.netlify.app', site())).toEqual({ form: 'contact', title: 'Contact', url: 'https://studio.netlify.app/contact/' });
-    expect(formPageAt(page, 'https://studio.netlify.app/', site())).toEqual({ form: 'contact', title: 'Contact', url: 'https://studio.netlify.app/contact/' });
+    expect(formPageAt(page, 'https://studio.netlify.app', site())).toEqual({
+      form: 'contact',
+      title: 'Contact',
+      url: 'https://studio.netlify.app/contact/'
+    });
+    expect(formPageAt(page, 'https://studio.netlify.app/', site())).toEqual({
+      form: 'contact',
+      title: 'Contact',
+      url: 'https://studio.netlify.app/contact/'
+    });
     // Under the site's mount, once, whichever way the receipt's address ends.
-    expect(formPageAt(page, 'https://example.com/studio', site('https://example.com/studio'))?.url).toBe('https://example.com/studio/contact/');
-    expect(formPageAt(page, 'https://example.com/studio/', site('https://example.com/studio'))?.url).toBe('https://example.com/studio/contact/');
+    expect(formPageAt(page, 'https://example.com/studio', site('https://example.com/studio'))?.url).toBe(
+      'https://example.com/studio/contact/'
+    );
+    expect(formPageAt(page, 'https://example.com/studio/', site('https://example.com/studio'))?.url).toBe(
+      'https://example.com/studio/contact/'
+    );
     // A route in another language, escaped as an address carries it.
-    expect(formPageAt({ ...page, route: '/ja/お問い合わせ/' }, 'https://studio.netlify.app/', site())?.url).toBe('https://studio.netlify.app/ja/%E3%81%8A%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B/');
+    expect(formPageAt({ ...page, route: '/ja/お問い合わせ/' }, 'https://studio.netlify.app/', site())?.url).toBe(
+      'https://studio.netlify.app/ja/%E3%81%8A%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B/'
+    );
     // Home is the live site's own address, which the receipt opens already.
     expect(formPageAt({ ...page, title: 'Home', route: '/' }, 'https://studio.netlify.app/', site())).toBeNull();
     expect(formPageAt({ ...page, title: 'Home', route: '/' }, 'https://example.com/studio', site('https://example.com/studio'))).toBeNull();
@@ -254,24 +309,45 @@ describe('the receipt’s test inquiry', () => {
     const contact = (page: string) => ({ page, form: 'contact' as const });
     const signup = (page: string) => ({ page, form: 'signup' as const });
     expect(formTestLine([])).toBe('');
-    expect(formTestLine([contact('Contact (/contact/)')])).toBe('Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.');
-    expect(formTestLine([signup('Newsletter (/news/)')])).toBe('Send a test signup from Newsletter (/news/) on the live site, and check that it reaches you.');
-    expect(formTestLine([contact('Contact (/contact/)'), contact('Quote (/quote/)'), contact('the header on Home (/)')], true)).toBe('Once the live site answers, send a test inquiry from Contact (/contact/), Quote (/quote/) and the header on Home (/) on the live site, and check that each reaches you.');
+    expect(formTestLine([contact('Contact (/contact/)')])).toBe(
+      'Send a test inquiry from Contact (/contact/) on the live site, and check that it reaches you.'
+    );
+    expect(formTestLine([signup('Newsletter (/news/)')])).toBe(
+      'Send a test signup from Newsletter (/news/) on the live site, and check that it reaches you.'
+    );
+    expect(formTestLine([contact('Contact (/contact/)'), contact('Quote (/quote/)'), contact('the header on Home (/)')], true)).toBe(
+      'Once the live site answers, send a test inquiry from Contact (/contact/), Quote (/quote/) and the header on Home (/) on the live site, and check that each reaches you.'
+    );
     // Both kinds: inquiries first, then signups, each kind's pages in the website's order.
-    expect(formTestLine([signup('Home (/)'), contact('Contact (/contact/)')])).toBe('Send a test inquiry from Contact (/contact/) and a test signup from Home (/) on the live site, and check that each reaches you.');
+    expect(formTestLine([signup('Home (/)'), contact('Contact (/contact/)')])).toBe(
+      'Send a test inquiry from Contact (/contact/) and a test signup from Home (/) on the live site, and check that each reaches you.'
+    );
     // A kind from several pages: a comma before the next kind, so its "and" doesn't read as one more page.
-    expect(formTestLine([signup('Home (/)'), contact('Contact (/contact/)'), signup('News (/news/)')], true)).toBe('Once the live site answers, send a test inquiry from Contact (/contact/), and a test signup from Home (/) and News (/news/) on the live site, and check that each reaches you.');
+    expect(formTestLine([signup('Home (/)'), contact('Contact (/contact/)'), signup('News (/news/)')], true)).toBe(
+      'Once the live site answers, send a test inquiry from Contact (/contact/), and a test signup from Home (/) and News (/news/) on the live site, and check that each reaches you.'
+    );
     // Pages kept in the website's order, not sorted, with the comma whichever kind lists several.
-    expect(formTestLine([contact('Quote (/quote/)'), signup('Home (/)'), contact('Contact (/contact/)')])).toBe('Send a test inquiry from Quote (/quote/) and Contact (/contact/), and a test signup from Home (/) on the live site, and check that each reaches you.');
+    expect(formTestLine([contact('Quote (/quote/)'), signup('Home (/)'), contact('Contact (/contact/)')])).toBe(
+      'Send a test inquiry from Quote (/quote/) and Contact (/contact/), and a test signup from Home (/) on the live site, and check that each reaches you.'
+    );
     // One page with both kinds: a test of each from it.
-    expect(formTestLine([contact('Contact (/contact/)'), signup('Contact (/contact/)')])).toBe('Send a test inquiry from Contact (/contact/) and a test signup from Contact (/contact/) on the live site, and check that each reaches you.');
+    expect(formTestLine([contact('Contact (/contact/)'), signup('Contact (/contact/)')])).toBe(
+      'Send a test inquiry from Contact (/contact/) and a test signup from Contact (/contact/) on the live site, and check that each reaches you.'
+    );
   });
 
   it('keeps each page’s form kind with it: a Journal site’s signup on Home and contact form on Contact (#3679)', () => {
     const s = createStarterState('journal', 'Test Studio', false);
     const [home, contact] = websiteForms(publishedState(s));
-    expect([home.page, home.def.componentId, contact.page, contact.def.componentId]).toEqual(['Home (/)', 'block.signup', 'Contact (/contact/)', 'contact.form']);
-    const connect = (state: ProjectState, form: WebsiteForm, endpoint: string) => applyOperations(state, [{ type: 'instance.setProp', owner: form.owner, nodeId: form.nodeId, prop: 'endpoint', value: endpoint }]).state;
+    expect([home.page, home.def.componentId, contact.page, contact.def.componentId]).toEqual([
+      'Home (/)',
+      'block.signup',
+      'Contact (/contact/)',
+      'contact.form'
+    ]);
+    const connect = (state: ProjectState, form: WebsiteForm, endpoint: string) =>
+      applyOperations(state, [{ type: 'instance.setProp', owner: form.owner, nodeId: form.nodeId, prop: 'endpoint', value: endpoint }])
+        .state;
     const last = before(s);
     const both = connect(connect(s, home, 'https://forms.example.com/f/home'), contact, 'https://forms.example.com/f/contact');
     const tests = formTestPages(prints(both), last, 'netlify', both.site);
@@ -279,7 +355,9 @@ describe('the receipt’s test inquiry', () => {
       { page: 'Home (/)', form: 'signup' },
       { page: 'Contact (/contact/)', form: 'contact' }
     ]);
-    expect(formTestLine(tests)).toBe('Send a test inquiry from Contact (/contact/) and a test signup from Home (/) on the live site, and check that each reaches you.');
+    expect(formTestLine(tests)).toBe(
+      'Send a test inquiry from Contact (/contact/) and a test signup from Home (/) on the live site, and check that each reaches you.'
+    );
     // Only the signup form changed next: a test signup alone, though the site still shows a contact form.
     const signupOnly = connect(both, home, 'https://forms.example.com/f/home-2');
     const next = formTestPages(prints(signupOnly), before(both), 'netlify', signupOnly.site);

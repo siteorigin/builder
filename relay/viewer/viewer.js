@@ -12,7 +12,17 @@
  * shows, through the relay as a call to the host (`notes.list`, `notes.add`). The host checks and keeps them; this page
  * keeps nothing of them once the guest's access ends.
  */
-import { BRIDGE_MESSAGES, CLOSE_CODES, isFramePath, isSpotlightPath, MAX_ID_LENGTH, MAX_SELECTION_DEPTH, normalizeDisplayName, PREVIEW_ADMISSION_PATH, VIEWPORTS } from './shared.js';
+import {
+  BRIDGE_MESSAGES,
+  CLOSE_CODES,
+  isFramePath,
+  isSpotlightPath,
+  MAX_ID_LENGTH,
+  MAX_SELECTION_DEPTH,
+  normalizeDisplayName,
+  PREVIEW_ADMISSION_PATH,
+  VIEWPORTS
+} from './shared.js';
 
 const root = /** @type {HTMLElement} */ (document.getElementById('live-session'));
 const config = {
@@ -139,14 +149,16 @@ const ROLES = {
     label: 'Copy editor',
     panel: 'You’re a copy editor: you can change the words and pictures on this site’s pages in SiteOrigin Builder.',
     live: ' as a copy editor, and can change its words and pictures',
-    handoff: 'In SiteOrigin Builder on your computer, choose Join live session and paste this invite link to change the words and pictures on the site’s pages. This page only shows the preview. The host lets you in again there, and makes you a copy editor.',
+    handoff:
+      'In SiteOrigin Builder on your computer, choose Join live session and paste this invite link to change the words and pictures on the site’s pages. This page only shows the preview. The host lets you in again there, and makes you a copy editor.',
     gained: 'You can now change the words and pictures on this site’s pages. How to edit says how.'
   },
   collaborator: {
     label: 'Collaborator',
     panel: 'You’re a collaborator: you can edit this site with the host in SiteOrigin Builder.',
     live: ' as a collaborator, and can edit it with the host',
-    handoff: 'In SiteOrigin Builder on your computer, choose Join live session and paste this invite link to edit the site with the host. This page only shows the preview. The host lets you in again there, and makes you a collaborator.',
+    handoff:
+      'In SiteOrigin Builder on your computer, choose Join live session and paste this invite link to edit the site with the host. This page only shows the preview. The host lets you in again there, and makes you a collaborator.',
     gained: 'You can now edit this site with the host. How to edit says how.'
   }
 };
@@ -306,7 +318,8 @@ function storageKey() {
 function loadPlace() {
   try {
     const value = JSON.parse(sessionStorage.getItem(storageKey()) || 'null');
-    if (value && typeof value.displayName === 'string') return { displayName: value.displayName, ...(typeof value.resumeToken === 'string' ? { resumeToken: value.resumeToken } : {}) };
+    if (value && typeof value.displayName === 'string')
+      return { displayName: value.displayName, ...(typeof value.resumeToken === 'string' ? { resumeToken: value.resumeToken } : {}) };
   } catch {
     // Storage may be unavailable (a private window, a blocked site); the place is then kept in memory only.
   }
@@ -347,7 +360,12 @@ function connect() {
   if (phase !== 'pending' && phase !== 'admitted') setPhase('connecting');
   ws.addEventListener('open', () => {
     if (id !== socketId || !place) return;
-    send({ type: 'guest:join', version: config.version, displayName: place.displayName, ...(place.resumeToken ? { resumeToken: place.resumeToken } : {}) });
+    send({
+      type: 'guest:join',
+      version: config.version,
+      displayName: place.displayName,
+      ...(place.resumeToken ? { resumeToken: place.resumeToken } : {})
+    });
   });
   ws.addEventListener('message', (event) => {
     if (id !== socketId || typeof event.data !== 'string') return;
@@ -408,7 +426,10 @@ function onFrame(frame) {
       return reloadPreview();
     case 'presence:changed':
       if (frame.participant?.kind !== 'host' || !frame.presence) return;
-      hostPage = { previewPath: isFramePath(frame.presence.previewPath) ? frame.presence.previewPath : null, viewportWidth: Number(frame.presence.viewportWidth) || VIEWPORTS.desktop };
+      hostPage = {
+        previewPath: isFramePath(frame.presence.previewPath) ? frame.presence.previewPath : null,
+        viewportWidth: Number(frame.presence.viewportWidth) || VIEWPORTS.desktop
+      };
       applyFollow();
       return render();
     case 'protocol:error':
@@ -422,7 +443,11 @@ function onFrame(frame) {
       clearTimeout(call.timer);
       // The host's own UNAVAILABLE may come after the change was saved (the disk failed as it finished): it counts as an
       // answer lost, so the guest looks before sending again.
-      return call.resolve(frame.ok === true ? { ok: true, result: frame.result } : { ok: false, message: String(frame.error?.message ?? 'The host could not do that.'), lost: frame.error?.code === 'UNAVAILABLE' });
+      return call.resolve(
+        frame.ok === true
+          ? { ok: true, result: frame.result }
+          : { ok: false, message: String(frame.error?.message ?? 'The host could not do that.'), lost: frame.error?.code === 'UNAVAILABLE' }
+      );
     }
     case 'rpc:event':
       // The notes changed, or whether guests may leave them: read again, once they have been read at all.
@@ -448,7 +473,11 @@ function onStatus(frame) {
       settle();
       pastDeadline = false;
       const before = guest?.role;
-      guest = { role: Object.hasOwn(ROLES, frame.role) ? frame.role : 'viewer', projectName: String(frame.projectName ?? ''), guestExpiresAt: typeof frame.guestExpiresAt === 'number' ? frame.guestExpiresAt : null };
+      guest = {
+        role: Object.hasOwn(ROLES, frame.role) ? frame.role : 'viewer',
+        projectName: String(frame.projectName ?? ''),
+        guestExpiresAt: typeof frame.guestExpiresAt === 'number' ? frame.guestExpiresAt : null
+      };
       sessionExpiresAt = Number(frame.sessionExpiresAt) || 0;
       anchorClock(frame.now);
       wasAdmitted = true;
@@ -461,7 +490,12 @@ function onStatus(frame) {
       const { gained } = ROLES[guest.role];
       if (before && before !== guest.role) {
         if (!gained) announce('You’re now watching as a viewer, and can no longer edit this site.');
-        else announce(before === 'collaborator' ? 'You can now change only the words and pictures on this site’s pages. How to edit says how.' : gained);
+        else
+          announce(
+            before === 'collaborator'
+              ? 'You can now change only the words and pictures on this site’s pages. How to edit says how.'
+              : gained
+          );
       }
       // On a phone the way to edit is in the view options: their button carries a dot until it is opened. A change
       // between the roles that edit puts nothing new there, and options already open show it.
@@ -811,8 +845,7 @@ window.addEventListener('message', (event) => {
     bridgeReady = false;
     setPointing(false);
     render();
-  }
-  else if (data.type === BRIDGE_MESSAGES.refused) {
+  } else if (data.type === BRIDGE_MESSAGES.refused) {
     // The relay turned the frame's page away: the preview is not open, whatever the frame loaded. Try again takes the
     // guest's place back for a fresh ticket. A refusal of a page asked for under an older grant, while a newer one is
     // on its way, says nothing about the newer one: the frame is caught up once it lands.
@@ -824,8 +857,7 @@ window.addEventListener('message', (event) => {
     previewReady = false;
     unmountFrame();
     render();
-  }
-  else if (data.type === BRIDGE_MESSAGES.ready && isFramePath(data.path)) {
+  } else if (data.type === BRIDGE_MESSAGES.ready && isFramePath(data.path)) {
     // Another page, not only another query on this one (a tab or filter the site keeps in its address).
     const moved = !shownPath || !samePage(shownPath, data.path);
     framePath = data.path;
@@ -865,8 +897,8 @@ window.addEventListener('message', (event) => {
     pointedAt = now;
     send({ type: 'spotlight:point', spotlight });
     flashPointed();
-  }
-  else if (data.type === BRIDGE_MESSAGES.held && roomState() === 'host-away') announce('The host isn’t connected. Other pages open once they’re back.');
+  } else if (data.type === BRIDGE_MESSAGES.held && roomState() === 'host-away')
+    announce('The host isn’t connected. Other pages open once they’re back.');
   else if (data.type === BRIDGE_MESSAGES.pointCancelled && pointing && data.id === pointSeq) stopPointingByGuest();
 });
 
@@ -888,9 +920,23 @@ function spotlightOf(data) {
 function targetOf(t) {
   const id = (/** @type {unknown} */ v) => typeof v === 'string' && v.length > 0 && v.length <= MAX_ID_LENGTH;
   const ids = (/** @type {unknown} */ v) => Array.isArray(v) && v.length <= MAX_SELECTION_DEPTH && v.every(id);
-  if (!t || typeof t !== 'object' || !t.owner || !['page', 'shell', 'component', 'template', 'archive'].includes(t.owner.kind) || !id(t.owner.id) || !ids(t.instancePath) || !id(t.nodeId)) return null;
+  if (
+    !t ||
+    typeof t !== 'object' ||
+    !t.owner ||
+    !['page', 'shell', 'component', 'template', 'archive'].includes(t.owner.kind) ||
+    !id(t.owner.id) ||
+    !ids(t.instancePath) ||
+    !id(t.nodeId)
+  )
+    return null;
   if (t.itemPath !== undefined && !ids(t.itemPath)) return null;
-  return { owner: { kind: t.owner.kind, id: t.owner.id }, instancePath: [...t.instancePath], nodeId: t.nodeId, ...(t.itemPath?.length ? { itemPath: [...t.itemPath] } : {}) };
+  return {
+    owner: { kind: t.owner.kind, id: t.owner.id },
+    instancePath: [...t.instancePath],
+    nodeId: t.nodeId,
+    ...(t.itemPath?.length ? { itemPath: [...t.itemPath] } : {})
+  };
 }
 
 /**
@@ -928,11 +974,17 @@ function setPointing(/** @type {boolean} */ on, pin = false) {
   ui.stage.dataset.pointing = String(pointing);
   // The notes step aside while the guest picks what to pin one to, so the whole page can be clicked.
   ui.notes.dataset.pinning = String(pinning);
-  ui.pointHintText.textContent = pinning ? 'Click the part of the page your note is about.' : 'Click anything on the site to point it out to the host.';
+  ui.pointHintText.textContent = pinning
+    ? 'Click the part of the page your note is about.'
+    : 'Click anything on the site to point it out to the host.';
   ui.pointHint.hidden = !pointing;
   iframe?.contentWindow?.postMessage({ type: BRIDGE_MESSAGES.point, on: pointing, id: pointSeq }, config.previewOrigin);
   if (pointing) {
-    announce(pinning ? 'Click the part of the page your note is about. Press Escape to cancel.' : 'Click anything on the site to point it out to the host. Press Escape to cancel.');
+    announce(
+      pinning
+        ? 'Click the part of the page your note is about. Press Escape to cancel.'
+        : 'Click anything on the site to point it out to the host. Press Escape to cancel.'
+    );
     // The click is the site's to take: focus goes to the frame, so Escape reaches its bridge as well.
     iframe?.focus({ preventScroll: true });
   } else if (wasPinning && !ui.notes.hidden) renderNotes();
@@ -1102,22 +1154,90 @@ function renderRole(/** @type {string} */ time) {
  * @type {Record<Phase, { title: string; text: string; icon?: string; tone?: 'accent' | 'amber' | 'red' | 'green'; next?: string; action?: { label: string; run: () => void } } | null>}
  */
 const SCREENS = {
-  name: { title: 'Join the live session', text: 'You’ve been invited to watch a website being designed, live. The host sees your name and decides whether to let you in; you’ll see which site once you’re in.' },
+  name: {
+    title: 'Join the live session',
+    text: 'You’ve been invited to watch a website being designed, live. The host sees your name and decides whether to let you in; you’ll see which site once you’re in.'
+  },
   connecting: { title: 'Joining…', text: 'Connecting to the live session.', icon: 'spinner' },
   pending: { title: 'Waiting for the host', text: '', icon: 'spinner' },
   admitted: null,
-  unavailable: { title: 'This session isn’t available', text: 'It may have ended, or the link may be wrong. Check the invite link with the host.', icon: 'unlink', tone: 'amber', action: { label: 'Try again', run: connect } },
-  lost: { title: 'Connection lost', text: 'This page could not reach the live session for a while. Your place may still be kept.', icon: 'offline', tone: 'amber', action: { label: 'Reconnect', run: connect } },
-  replaced: { title: 'Opened in another tab', text: 'You joined this session from another tab or window, so this one has stopped.', icon: 'tab', action: { label: 'Use this tab instead', run: connect } },
-  full: { title: 'This session is full', text: 'It already has as many guests as it can hold. Try again in a little while.', icon: 'full', tone: 'amber', action: { label: 'Try again', run: connect } },
-  locked: { title: 'This session is locked', text: 'The host isn’t letting anyone new in right now. Ask them to unlock it, then try again.', icon: 'lock', tone: 'amber', action: { label: 'Try again', run: connect } },
-  declined: { title: 'The host declined your request', text: 'You can ask again if you think that was a mistake.', icon: 'declined', action: { label: 'Ask again', run: () => setPhase('name') } },
-  kicked: { title: 'You were removed', text: 'The host removed you from the live session.', icon: 'removed', next: 'Contact the host if you expected to stay. You can close this tab.' },
-  'expired-guest': { title: 'Your access has ended', text: 'The time the host gave you in this session is up. If they give you more, you can ask to join again.', icon: 'clock', action: { label: 'Ask to join again', run: () => setPhase('name') } },
-  'expired-session': { title: 'This session has ended', text: 'It reached the end of its time. Thanks for joining.', icon: 'done', next: 'You can close this tab. Ask the host for a new invite link to meet again.' },
-  ended: { title: 'The host ended the session', text: 'Thanks for joining.', icon: 'done', next: 'You can close this tab. Ask the host for a new invite link to meet again.' },
-  'host-gone': { title: 'The host left the session', text: 'The host’s connection dropped and they didn’t come back in time, so the session has ended.', icon: 'host', next: 'You can close this tab. Ask the host for a new invite link to meet again.' },
-  error: { title: 'Something went wrong', text: 'The live session could not be joined from this page.', icon: 'alert', tone: 'red', action: { label: 'Try again', run: connect } }
+  unavailable: {
+    title: 'This session isn’t available',
+    text: 'It may have ended, or the link may be wrong. Check the invite link with the host.',
+    icon: 'unlink',
+    tone: 'amber',
+    action: { label: 'Try again', run: connect }
+  },
+  lost: {
+    title: 'Connection lost',
+    text: 'This page could not reach the live session for a while. Your place may still be kept.',
+    icon: 'offline',
+    tone: 'amber',
+    action: { label: 'Reconnect', run: connect }
+  },
+  replaced: {
+    title: 'Opened in another tab',
+    text: 'You joined this session from another tab or window, so this one has stopped.',
+    icon: 'tab',
+    action: { label: 'Use this tab instead', run: connect }
+  },
+  full: {
+    title: 'This session is full',
+    text: 'It already has as many guests as it can hold. Try again in a little while.',
+    icon: 'full',
+    tone: 'amber',
+    action: { label: 'Try again', run: connect }
+  },
+  locked: {
+    title: 'This session is locked',
+    text: 'The host isn’t letting anyone new in right now. Ask them to unlock it, then try again.',
+    icon: 'lock',
+    tone: 'amber',
+    action: { label: 'Try again', run: connect }
+  },
+  declined: {
+    title: 'The host declined your request',
+    text: 'You can ask again if you think that was a mistake.',
+    icon: 'declined',
+    action: { label: 'Ask again', run: () => setPhase('name') }
+  },
+  kicked: {
+    title: 'You were removed',
+    text: 'The host removed you from the live session.',
+    icon: 'removed',
+    next: 'Contact the host if you expected to stay. You can close this tab.'
+  },
+  'expired-guest': {
+    title: 'Your access has ended',
+    text: 'The time the host gave you in this session is up. If they give you more, you can ask to join again.',
+    icon: 'clock',
+    action: { label: 'Ask to join again', run: () => setPhase('name') }
+  },
+  'expired-session': {
+    title: 'This session has ended',
+    text: 'It reached the end of its time. Thanks for joining.',
+    icon: 'done',
+    next: 'You can close this tab. Ask the host for a new invite link to meet again.'
+  },
+  ended: {
+    title: 'The host ended the session',
+    text: 'Thanks for joining.',
+    icon: 'done',
+    next: 'You can close this tab. Ask the host for a new invite link to meet again.'
+  },
+  'host-gone': {
+    title: 'The host left the session',
+    text: 'The host’s connection dropped and they didn’t come back in time, so the session has ended.',
+    icon: 'host',
+    next: 'You can close this tab. Ask the host for a new invite link to meet again.'
+  },
+  error: {
+    title: 'Something went wrong',
+    text: 'The live session could not be joined from this page.',
+    icon: 'alert',
+    tone: 'red',
+    action: { label: 'Try again', run: connect }
+  }
 };
 
 /** What the bar says above a screen the guest reached after watching. */
@@ -1152,7 +1272,11 @@ function setPhase(next) {
 /** The tab's title says where the guest is, so a guest who switched tabs while waiting sees when they are let in. */
 function renderTitle() {
   const word =
-    phase === 'admitted' ? `${guest?.projectName || 'Live session'} · ${ROOM[roomState()].word}` : phase === 'name' || phase === 'connecting' ? 'Live session' : ui.screenTitle.textContent || 'Live session';
+    phase === 'admitted'
+      ? `${guest?.projectName || 'Live session'} · ${ROOM[roomState()].word}`
+      : phase === 'name' || phase === 'connecting'
+        ? 'Live session'
+        : ui.screenTitle.textContent || 'Live session';
   document.title = `${word} · SiteOrigin Builder`;
 }
 
@@ -1293,11 +1417,45 @@ function roomState() {
 }
 
 const ROOM = {
-  'time-up': { word: 'Time’s up', veil: { icon: 'clock', title: 'Your time is up', text: 'The time the host gave you in this session has run out. If they give you more, the site comes back here.' } },
-  reconnecting: { word: 'Reconnecting', veil: { icon: 'spinner', tone: 'amber', title: 'Reconnecting', text: 'Your connection dropped. Your place is kept while this page reconnects.' } },
-  failed: { word: 'Preview unavailable', veil: { icon: 'alert', tone: 'red', title: 'The preview didn’t open', text: 'You’re still in the session. Try again to open the host’s site.' } },
-  connecting: { word: 'Opening', veil: { icon: 'spinner', title: 'Opening the preview', text: 'The host’s site will appear here in a moment.' } },
-  slow: { word: 'Opening', veil: { icon: 'spinner', tone: 'amber', title: 'The preview is taking a while', text: 'It appears here as soon as the host’s site loads. If it doesn’t, try again.' } },
+  'time-up': {
+    word: 'Time’s up',
+    veil: {
+      icon: 'clock',
+      title: 'Your time is up',
+      text: 'The time the host gave you in this session has run out. If they give you more, the site comes back here.'
+    }
+  },
+  reconnecting: {
+    word: 'Reconnecting',
+    veil: {
+      icon: 'spinner',
+      tone: 'amber',
+      title: 'Reconnecting',
+      text: 'Your connection dropped. Your place is kept while this page reconnects.'
+    }
+  },
+  failed: {
+    word: 'Preview unavailable',
+    veil: {
+      icon: 'alert',
+      tone: 'red',
+      title: 'The preview didn’t open',
+      text: 'You’re still in the session. Try again to open the host’s site.'
+    }
+  },
+  connecting: {
+    word: 'Opening',
+    veil: { icon: 'spinner', title: 'Opening the preview', text: 'The host’s site will appear here in a moment.' }
+  },
+  slow: {
+    word: 'Opening',
+    veil: {
+      icon: 'spinner',
+      tone: 'amber',
+      title: 'The preview is taking a while',
+      text: 'It appears here as soon as the host’s site loads. If it doesn’t, try again.'
+    }
+  },
   'host-away': { word: 'Host away', veil: null },
   live: { word: 'Live', veil: null }
 };
@@ -1326,7 +1484,12 @@ function renderRoom() {
   const { word } = ROOM[state];
   let veil = ROOM[state].veil;
   // At the session's own deadline, the whole session is over, not only this guest's time.
-  if (state === 'time-up' && !accessEnd()?.own) veil = { icon: 'clock', title: 'The session’s time is up', text: 'The live session reached the end of its time. If the host extends it, the site comes back here.' };
+  if (state === 'time-up' && !accessEnd()?.own)
+    veil = {
+      icon: 'clock',
+      title: 'The session’s time is up',
+      text: 'The live session reached the end of its time. If the host extends it, the site comes back here.'
+    };
   ui.connection.dataset.state = state;
   ui.connection.textContent = word;
   ui.bar.dataset.state = state;
@@ -1360,7 +1523,13 @@ function renderRoom() {
   }
   ui.siteRole.hidden = !canEdit || state === 'time-up';
   ui.siteRole.textContent = label;
-  announceState(state === 'live' ? `Live: you’re watching ${guest.projectName}${live}.` : state === 'host-away' ? ui.hostNote.textContent : `${veil?.title}. ${veil?.text}`);
+  announceState(
+    state === 'live'
+      ? `Live: you’re watching ${guest.projectName}${live}.`
+      : state === 'host-away'
+        ? ui.hostNote.textContent
+        : `${veil?.title}. ${veil?.text}`
+  );
   layout();
 }
 
@@ -1411,7 +1580,8 @@ function closeOptions() {
  * @returns {Promise<{ ok: true; result: any } | { ok: false; message: string; lost?: boolean }>}
  */
 function callHost(method, args) {
-  if (phase !== 'admitted' || reconnecting || socket?.readyState !== WebSocket.OPEN) return Promise.resolve({ ok: false, message: 'The connection to the live session is down. Try again once it is back.' });
+  if (phase !== 'admitted' || reconnecting || socket?.readyState !== WebSocket.OPEN)
+    return Promise.resolve({ ok: false, message: 'The connection to the live session is down. Try again once it is back.' });
   // Nothing is sent while the host is away: the relay would only refuse it, and nobody need wonder whether it landed.
   if (!hostConnected) return Promise.resolve({ ok: false, message: 'The host is reconnecting. Try again in a moment.' });
   const requestId = `v${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${++callSeq}`;
@@ -1436,7 +1606,15 @@ function failCalls(/** @type {string} */ message, lost = false) {
 
 /** @param {any} note */
 function isNote(note) {
-  return !!note && typeof note.id === 'string' && typeof note.text === 'string' && typeof note.authorName === 'string' && typeof note.createdAt === 'number' && typeof note.resolved === 'boolean' && (note.viewportWidth === undefined || Number.isSafeInteger(note.viewportWidth));
+  return (
+    !!note &&
+    typeof note.id === 'string' &&
+    typeof note.text === 'string' &&
+    typeof note.authorName === 'string' &&
+    typeof note.createdAt === 'number' &&
+    typeof note.resolved === 'boolean' &&
+    (note.viewportWidth === undefined || Number.isSafeInteger(note.viewportWidth))
+  );
 }
 
 /** Read the host's notes: one request at a time, and once more after it when they changed again meanwhile. */
@@ -1457,16 +1635,21 @@ function loadNotes() {
         notesList = answer.result.notes.filter(isNote);
         const places = answer.result.places;
         notePlaces = {};
-        if (places && typeof places === 'object') for (const note of notesList) if (Object.hasOwn(places, note.id) && typeof places[note.id] === 'string') notePlaces[note.id] = places[note.id];
+        if (places && typeof places === 'object')
+          for (const note of notesList)
+            if (Object.hasOwn(places, note.id) && typeof places[note.id] === 'string') notePlaces[note.id] = places[note.id];
         guestNotes = answer.result.guestNotes !== false;
         notesRetries = 0;
         renderNotes();
       } else if (!notesAgain && hostConnected && !reconnecting && notesRetries < NOTES_RETRIES) {
         // Not read (the host was busy, or the relay held it back): asked again shortly, so a change is never missed for
         // good. While the host or this connection is away, its return asks instead.
-        notesRetry = setTimeout(() => {
-          if (at === grant && phase === 'admitted') void loadNotes();
-        }, NOTES_RETRY_MS * 2 ** notesRetries++);
+        notesRetry = setTimeout(
+          () => {
+            if (at === grant && phase === 'admitted') void loadNotes();
+          },
+          NOTES_RETRY_MS * 2 ** notesRetries++
+        );
       }
     } while (notesAgain);
   })().finally(() => {
@@ -1559,7 +1742,12 @@ function noteItem(/** @type {NonNullable<typeof notesList>[number]} */ note) {
   // Notes are other people's words, and places are named by the host's project: always text, never markup.
   text.textContent = note.text;
   li.append(text);
-  const where = [Object.hasOwn(notePlaces, note.id) ? `On ${notePlaces[note.id]}` : '', note.viewportWidth ? widthLabel(note.viewportWidth) : ''].filter(Boolean).join(' · ');
+  const where = [
+    Object.hasOwn(notePlaces, note.id) ? `On ${notePlaces[note.id]}` : '',
+    note.viewportWidth ? widthLabel(note.viewportWidth) : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
   if (where) {
     const place = document.createElement('p');
     place.className = 'note-place';
@@ -1670,7 +1858,11 @@ async function sendNote() {
   if (noteSending || !page) return;
   if (!text) {
     const typed = ui.noteText.value.trim();
-    ui.noteError.textContent = !typed ? 'Write something in the note first.' : noteLength(typed) > config.noteMax ? `Keep a note to ${config.noteMax} characters.` : 'Type the note again without hidden or special characters.';
+    ui.noteError.textContent = !typed
+      ? 'Write something in the note first.'
+      : noteLength(typed) > config.noteMax
+        ? `Keep a note to ${config.noteMax} characters.`
+        : 'Type the note again without hidden or special characters.';
     ui.noteError.hidden = false;
     ui.noteText.focus();
     return;
@@ -1681,7 +1873,9 @@ async function sendNote() {
   const pin = notePin?.path === page ? notePin : null;
   // The width the note was begun at: what it is about was laid out at that width.
   const width = noteBeganWidth ?? noteWidth();
-  const answer = await callHost('notes.add', [{ text, previewPath: page, ...(pin ? { target: pin.target } : {}), ...(width ? { viewportWidth: width } : {}) }]);
+  const answer = await callHost('notes.add', [
+    { text, previewPath: page, ...(pin ? { target: pin.target } : {}), ...(width ? { viewportWidth: width } : {}) }
+  ]);
   noteSending = false;
   if (answer.ok) {
     ui.noteText.value = '';
@@ -1691,7 +1885,9 @@ async function sendNote() {
     void loadNotes();
   } else {
     // An answer that never came may still have been a note kept: the guest looks before sending it again.
-    ui.noteError.textContent = answer.lost ? `${answer.message} Your note may have been sent: look at the notes before sending it again.` : answer.message;
+    ui.noteError.textContent = answer.lost
+      ? `${answer.message} Your note may have been sent: look at the notes before sending it again.`
+      : answer.message;
     ui.noteError.hidden = false;
     if (answer.lost) void loadNotes();
   }
@@ -1709,7 +1905,11 @@ ui.form.addEventListener('submit', (event) => {
   if (!name) {
     const typed = ui.name.value.trim();
     // Say what is actually wrong: nothing typed, too long, or a character (often invisible, from a paste) a name can't hold.
-    ui.nameError.textContent = !typed ? 'Enter your name.' : [...typed].length > config.nameMax ? `Use a name of ${config.nameMax} characters or fewer.` : 'Type your name again without hidden or special characters.';
+    ui.nameError.textContent = !typed
+      ? 'Enter your name.'
+      : [...typed].length > config.nameMax
+        ? `Use a name of ${config.nameMax} characters or fewer.`
+        : 'Type your name again without hidden or special characters.';
     ui.nameError.hidden = false;
     ui.name.setAttribute('aria-invalid', 'true');
     ui.name.focus();

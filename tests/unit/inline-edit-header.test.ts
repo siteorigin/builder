@@ -58,14 +58,24 @@ let frame: Frame;
 const started = () => expect.poll(() => page.evaluate<boolean>(`window.replies.some((m) => m.type === 'textEditStarted')`)).toBe(true);
 /** Where the heading and the caret are in the frame, and where the header ends. */
 const shown = () =>
-  frame.evaluate<{ top: number; bottom: number; caretTop: number; caretBottom: number; header: number; height: number; scrollY: number }>(`(() => {
+  frame.evaluate<{
+    top: number;
+    bottom: number;
+    caretTop: number;
+    caretBottom: number;
+    header: number;
+    height: number;
+    scrollY: number;
+  }>(`(() => {
     const r = document.getElementById('title').getBoundingClientRect();
     const c = getSelection().rangeCount ? getSelection().getRangeAt(0).getBoundingClientRect() : r;
     return { top: r.top, bottom: r.bottom, caretTop: c.top, caretBottom: c.bottom, header: document.getElementById('bar').getBoundingClientRect().bottom, height: innerHeight, scrollY };
   })()`);
 /** A double-click on the heading's line `line`, where it is in the frame now. */
 const doubleClickLine = async (line: number) => {
-  const r = await frame.evaluate<{ left: number; top: number }>(`(() => { const r = document.getElementById('title').getBoundingClientRect(); return { left: r.left, top: r.top }; })()`);
+  const r = await frame.evaluate<{ left: number; top: number }>(
+    `(() => { const r = document.getElementById('title').getBoundingClientRect(); return { left: r.left, top: r.top }; })()`
+  );
   // A person's double-click, with the time between its two clicks that lets the editor answer the first.
   await page.mouse.move(r.left + 30, r.top + line * 50 + 25);
   for (const clickCount of [1, 2]) {
@@ -89,7 +99,12 @@ describe('a pick on the page', () => {
       expect(end, to).toBeGreaterThan(start);
       return source.slice(start, end);
     };
-    for (const [source, from, to] of [[bridge, "case 'select': {", "case 'dblclick': {"], [bridge, "case 'dblclick': {", "case 'textCommit': {"], [bridge, "case 'contextmenu': {", "case 'download': {"], [canvas, 'className="ov-box ov-hover"', 'onPointerEnter']]) {
+    for (const [source, from, to] of [
+      [bridge, "case 'select': {", "case 'dblclick': {"],
+      [bridge, "case 'dblclick': {", "case 'textCommit': {"],
+      [bridge, "case 'contextmenu': {", "case 'download': {"],
+      [canvas, 'className="ov-box ov-hover"', 'onPointerEnter']
+    ]) {
       const code = block(source, from, to);
       expect(code, from).toContain('selectOnPage(');
       // Only clearing the selection is set directly.
@@ -124,7 +139,10 @@ describe.skipIf(!browserInstalled)('editing a heading on the canvas under a stic
     await expect.poll(() => frame.evaluate(`document.documentElement.getAttribute('data-so-bridge')`)).toBe('edit');
   });
 
-  for (const [name, width] of [['desktop', 1000], ['phone', 390]] as const) {
+  for (const [name, width] of [
+    ['desktop', 1000],
+    ['phone', 390]
+  ] as const) {
     it(`keeps the whole heading and the caret below the header after a double-click (${name} width)`, async () => {
       await page.evaluate(`document.querySelector('iframe').style.width = '${width}px'`);
       await doubleClickLine(0);
@@ -161,7 +179,8 @@ describe.skipIf(!browserInstalled)('editing a heading on the canvas under a stic
     await started();
   };
   /** Thirty lines in the heading: taller than the frame. */
-  const makeTall = () => frame.evaluate(`document.getElementById('title').innerHTML = Array.from({ length: 30 }, (_, i) => 'Line ' + i).join('<br>')`);
+  const makeTall = () =>
+    frame.evaluate(`document.getElementById('title').innerHTML = Array.from({ length: 30 }, (_, i) => 'Line ' + i).join('<br>')`);
   const caretClear = async () => {
     const at = await shown();
     return at.caretTop >= at.header && at.caretBottom <= at.height;
@@ -227,7 +246,9 @@ describe.skipIf(!browserInstalled)('editing a heading on the canvas under a stic
     const at = await frame.evaluate<number>(`scrollY`);
     expect(at).toBeGreaterThan(0);
     // The inspector opens the item the text is in just after: centring or topping it would bury the heading.
-    await page.evaluate(`window.post('reveal', { target: { ctx: 'page:p|hero', list: 'cards', items: 'first', nodes: ['hero'], within: { hero: 0 } } })`);
+    await page.evaluate(
+      `window.post('reveal', { target: { ctx: 'page:p|hero', list: 'cards', items: 'first', nodes: ['hero'], within: { hero: 0 } } })`
+    );
     await page.waitForTimeout(300);
     expect(await frame.evaluate<number>(`scrollY`)).toBe(at);
   });
@@ -253,7 +274,10 @@ describe.skipIf(!browserInstalled)('editing a heading on the canvas under a stic
     expect(at.bottom).toBeLessThanOrEqual(at.height);
   });
 
-  for (const [name, motion] of [['', 'no-preference'], [', one the site’s own CSS animates under reduced motion', 'reduce']] as const) {
+  for (const [name, motion] of [
+    ['', 'no-preference'],
+    [', one the site’s own CSS animates under reduced motion', 'reduce']
+  ] as const) {
     it(`stops a scroll the editor asked for where a press finds it${name}`, async () => {
       await page.emulateMedia({ reducedMotion: motion });
       await frame.evaluate(`document.documentElement.style.scrollBehavior = 'smooth'`);
@@ -276,7 +300,8 @@ describe.skipIf(!browserInstalled)('editing a heading on the canvas under a stic
   }
 
   /** Scrolls so the caret's line is `y` pixels down the frame. */
-  const putCaretAt = (y: number) => frame.evaluate(`window.scrollBy({ top: getSelection().getRangeAt(0).getBoundingClientRect().top - ${y}, behavior: 'instant' })`);
+  const putCaretAt = (y: number) =>
+    frame.evaluate(`window.scrollBy({ top: getSelection().getRangeAt(0).getBoundingClientRect().top - ${y}, behavior: 'instant' })`);
   /** Starts editing tall text with the caret inside a line in its middle. */
   const editMidTall = async () => {
     await makeTall();

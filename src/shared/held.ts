@@ -42,13 +42,29 @@ import { SITE_TEXT_KEYS, ownSiteTextFor } from '@shared/site-text';
 /** A field the edit writes: its value when found, or what it belonged to when that no longer exists. */
 export type FieldRead = { found: true; value: unknown } | { found: false; what: string };
 
-const has = <T,>(o: Record<string, T> | undefined, k: string): T | undefined => (o && Object.hasOwn(o, k) ? o[k] : undefined);
+const has = <T>(o: Record<string, T> | undefined, k: string): T | undefined => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 const found = (value: unknown): FieldRead => ({ found: true, value });
 const gone = (what: string): FieldRead => ({ found: false, what });
 
 /** Entry fields `entry.update` can set, and where each is stored: most under their own name, search settings in `seo`. */
 const ENTRY_FIELDS: Record<string, string[]> = {
-  ...Object.fromEntries(['title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'featuredImageAlt', 'featuredImageDecorative', 'terms', 'values', 'body'].map((k) => [k, [k]])),
+  ...Object.fromEntries(
+    [
+      'title',
+      'slug',
+      'publishedAt',
+      'updatedAt',
+      'draft',
+      'author',
+      'excerpt',
+      'featuredImage',
+      'featuredImageAlt',
+      'featuredImageDecorative',
+      'terms',
+      'values',
+      'body'
+    ].map((k) => [k, [k]])
+  ),
   // A change to one picture in the text is a change to the text.
   bodyPicture: ['body'],
   seoTitle: ['seo', 'title'],
@@ -77,7 +93,30 @@ const PAGE_FIELDS: Record<string, string[]> = {
   updatedAt: ['updatedAt'],
   language: ['language']
 };
-const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundSearch', 'notFoundLinks', 'noindex', 'visibility', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'languageSelector', 'deployTarget', 'headerMenuOrder', 'languageSwitcher', 'headCode', 'globalCss'];
+const SITE_FIELDS = [
+  'name',
+  'language',
+  'direction',
+  'description',
+  'baseUrl',
+  'favicon',
+  'socialImage',
+  'notFoundSearch',
+  'notFoundLinks',
+  'noindex',
+  'visibility',
+  'llmsTxt',
+  'llmsFull',
+  'markdownMirrors',
+  'llmsSummary',
+  'webmcp',
+  'languageSelector',
+  'deployTarget',
+  'headerMenuOrder',
+  'languageSwitcher',
+  'headCode',
+  'globalCss'
+];
 
 /** The author's wording for these pieces of visitor text in a language: the one piece's text, or each piece's. */
 function visitorTextRead(state: ProjectState, language: string, keys: string[]): unknown {
@@ -95,12 +134,16 @@ function siteTextRead(state: ProjectState, patch: { language: string; name?: str
 }
 
 /** The identity fields a `site.update` writes. */
-const identityKeys = (patch: Record<string, unknown>) => Object.keys(patch).filter((k) => patch[k] !== undefined).sort();
+const identityKeys = (patch: Record<string, unknown>) =>
+  Object.keys(patch)
+    .filter((k) => patch[k] !== undefined)
+    .sort();
 
 /** The parts of a stored settings object an edit writes, as stored: the one part's value, each part's, or the whole object when it clears it. */
 function partsRead(stored: unknown, patch: Record<string, unknown> | null): unknown {
   if (!patch) return stored;
-  const own = (k: string) => (stored && typeof stored === 'object' && Object.hasOwn(stored, k) ? (stored as Record<string, unknown>)[k] : undefined);
+  const own = (k: string) =>
+    stored && typeof stored === 'object' && Object.hasOwn(stored, k) ? (stored as Record<string, unknown>)[k] : undefined;
   const keys = identityKeys(patch);
   return keys.length === 1 ? own(keys[0]) : Object.fromEntries(keys.map((k) => [k, own(k)]));
 }
@@ -131,8 +174,12 @@ function unlistedOverrides(overrides: unknown): Record<string, unknown> {
 function crawlerPolicyRead(state: ProjectState, patch: Record<string, unknown> | null): unknown {
   const stored: unknown = state.site.crawlerPolicy;
   if (!patch) return stored;
-  const own = (k: string) => (stored && typeof stored === 'object' && Object.hasOwn(stored, k) ? (stored as Record<string, unknown>)[k] : undefined);
-  return { preset: own('preset'), ...Object.fromEntries(identityKeys(patch).map((k) => [k, k === 'alsoBlock' ? unlistedOverrides(own('overrides')) : own(k)])) };
+  const own = (k: string) =>
+    stored && typeof stored === 'object' && Object.hasOwn(stored, k) ? (stored as Record<string, unknown>)[k] : undefined;
+  return {
+    preset: own('preset'),
+    ...Object.fromEntries(identityKeys(patch).map((k) => [k, k === 'alsoBlock' ? unlistedOverrides(own('overrides')) : own(k)]))
+  };
 }
 
 /** What a page is for search engines, as stored: its record, whatever shape it was saved in. */
@@ -145,7 +192,8 @@ const structuredRecord = (page: PageDoc): unknown => (page.seo && typeof page.se
 function structuredDataRead(page: PageDoc, patch: Record<string, unknown>): unknown {
   const stored = structuredRecord(page);
   if (patch.type !== undefined) return stored ?? null;
-  const own = (k: string) => (stored && typeof stored === 'object' && Object.hasOwn(stored, k) ? (stored as Record<string, unknown>)[k] : undefined);
+  const own = (k: string) =>
+    stored && typeof stored === 'object' && Object.hasOwn(stored, k) ? (stored as Record<string, unknown>)[k] : undefined;
   const keys = identityKeys(patch);
   return keys.length === 1 ? own(keys[0]) : Object.fromEntries(keys.map((k) => [k, own(k)]));
 }
@@ -172,11 +220,19 @@ function treeOf(state: ProjectState, owner: OwnerRef): NodeTree | undefined {
 
 function nodeOf(state: ProjectState, owner: OwnerRef, nodeId: string): GraphNode | string {
   const tree = treeOf(state, owner);
-  if (!tree) return owner.kind === 'page' ? 'page' : owner.kind === 'shell' ? 'header or footer' : owner.kind === 'template' || owner.kind === 'archive' ? 'collection' : 'component';
+  if (!tree)
+    return owner.kind === 'page'
+      ? 'page'
+      : owner.kind === 'shell'
+        ? 'header or footer'
+        : owner.kind === 'template' || owner.kind === 'archive'
+          ? 'collection'
+          : 'component';
   return has(tree.nodes, nodeId) ?? 'element';
 }
 
-const at = (v: unknown, path: string[]) => path.reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), v);
+const at = (v: unknown, path: string[]) =>
+  path.reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), v);
 
 /** Text with a Markdown link to a site address is resolved against the page routes when it is applied, so
  *  the page each address names is part of what it writes: a route the AI changed and stopping restored can
@@ -194,8 +250,12 @@ function withRoutes(state: ProjectState, value: unknown, read: Record<string, un
 function keptFor(state: ProjectState, route: string): unknown {
   const key = route.toLowerCase();
   const kept: unknown[] = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...keptPublishedAddresses(state)];
-  const holder = kept.find((r) => typeof (r as { from?: unknown })?.from === 'string' && (r as { from: string }).from.toLowerCase() === key) as { pageId?: unknown; entryId?: unknown; to?: unknown } | undefined;
-  return holder?.pageId ?? (holder?.entryId !== undefined ? { entryId: holder.entryId } : holder?.to !== undefined ? { to: holder.to } : null);
+  const holder = kept.find(
+    (r) => typeof (r as { from?: unknown })?.from === 'string' && (r as { from: string }).from.toLowerCase() === key
+  ) as { pageId?: unknown; entryId?: unknown; to?: unknown } | undefined;
+  return (
+    holder?.pageId ?? (holder?.entryId !== undefined ? { entryId: holder.entryId } : holder?.to !== undefined ? { to: holder.to } : null)
+  );
 }
 
 /**
@@ -279,17 +339,22 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
         const fields = c?.settings.fields && typeof c.settings.fields === 'object' ? c.settings.fields : {};
         // A field removed meanwhile has nowhere for the value to go: its text is offered to copy, never to replace.
         if (Object.keys(op.values).some((k) => !Object.hasOwn(fields, k))) return gone('field');
-        read.values = Object.fromEntries(Object.keys(op.values).map((k) => [k, { value: at(entry, ['values', k]), schema: Object.hasOwn(fields, k) ? fields[k] : null }]));
+        read.values = Object.fromEntries(
+          Object.keys(op.values).map((k) => [k, { value: at(entry, ['values', k]), schema: Object.hasOwn(fields, k) ? fields[k] : null }])
+        );
       }
       if (op.terms) read.terms = Object.fromEntries(Object.keys(op.terms).map((k) => [k, at(entry, ['terms', k])]));
       // A featured image's words and whether it is decorative belong to the picture they were set for: another picture
       // chosen meanwhile is a conflict, even when neither has words of its own (#2786).
-      if (op.featuredImageAlt !== undefined || op.featuredImageDecorative !== undefined) read.featuredImageOf = at(entry, ['featuredImage']);
+      if (op.featuredImageAlt !== undefined || op.featuredImageDecorative !== undefined)
+        read.featuredImageOf = at(entry, ['featuredImage']);
       return found(read);
     }
     case 'site.update': {
       const keys = SITE_FIELDS.filter((k) => (op as Record<string, unknown>)[k] !== undefined);
-      const fields: Record<string, unknown> = Object.fromEntries(keys.map((k) => [k, (state.site as unknown as Record<string, unknown>)[k]]));
+      const fields: Record<string, unknown> = Object.fromEntries(
+        keys.map((k) => [k, (state.site as unknown as Record<string, unknown>)[k]])
+      );
       // Hide from search engines is the setting of the mode the site is in; the holding page's text piece by piece (#2616).
       if (op.noindex !== undefined) fields.noindex = visibilityNoindex(state.site);
       if (op.holdingTitle !== undefined) fields.holdingTitle = state.site.holdingPage?.title;
@@ -304,7 +369,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
         fields.identity = identityRead(state, op.identity);
         if (op.identity) fields.publisher = publisherRead(state);
         // A cuisine, menu or reservations belong to a food or drink type: one typed for a Restaurant is a conflict once it is a Dentist.
-        if (op.identity && FOOD_FIELDS.some((k) => (op.identity as Record<string, unknown>)[k] !== undefined)) fields.food = isFoodBusiness((state.site.identity as Record<string, unknown> | undefined)?.businessType);
+        if (op.identity && FOOD_FIELDS.some((k) => (op.identity as Record<string, unknown>)[k] !== undefined))
+          fields.food = isFoodBusiness((state.site.identity as Record<string, unknown> | undefined)?.businessType);
       }
       // Which search the site runs, setting by setting: an address held for an AI turn never waits on, or replaces, the
       // section typed meanwhile. Going back to the site's own index (null) forgets them all, so it reads them all.
@@ -394,7 +460,12 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       const bound = isBinding(value) && '$prop' in value ? value : null;
       const def = bound && op.owner.kind === 'component' ? has(state.components, op.owner.id) : undefined;
       // One field of an object writes that field of the object's default.
-      return withRoutes(state, op.value, { kind: node.kind, value, schema: bound && def ? propBindingSchema(def.properties, bound) : undefined, ...(bound?.field !== undefined && def ? { shows: propBindingValue(has(def.properties, bound.$prop)?.default, bound) } : {}) });
+      return withRoutes(state, op.value, {
+        kind: node.kind,
+        value,
+        schema: bound && def ? propBindingSchema(def.properties, bound) : undefined,
+        ...(bound?.field !== undefined && def ? { shows: propBindingValue(has(def.properties, bound.$prop)?.default, bound) } : {})
+      });
     }
     case 'instance.setProp': {
       const node = nodeOf(state, op.owner, op.nodeId);
@@ -405,16 +476,26 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       const schema = has(has(state.components, node.definitionId)?.properties, op.prop);
       const value = has(node.props, op.prop);
       // One field of an object is its own field: an edit to another field of the same object does not touch it.
-      if (!op.itemId && op.field !== undefined) return withRoutes(state, op.value, { definitionId: node.definitionId, schema, value: propBindingValue(value === undefined ? schema?.default : value, { field: op.field }) });
+      if (!op.itemId && op.field !== undefined)
+        return withRoutes(state, op.value, {
+          definitionId: node.definitionId,
+          schema,
+          value: propBindingValue(value === undefined ? schema?.default : value, { field: op.field })
+        });
       if (!op.itemId) return withRoutes(state, op.value, { definitionId: node.definitionId, schema, value });
       // A placement without its own list shows (and edits) the definition's items.
       const items = value === undefined && schema?.type === 'list' ? schema.default : value;
-      const item = Array.isArray(items) ? items.find((i) => i && typeof i === 'object' && (i as { id?: unknown }).id === op.itemId) : undefined;
+      const item = Array.isArray(items)
+        ? items.find((i) => i && typeof i === 'object' && (i as { id?: unknown }).id === op.itemId)
+        : undefined;
       if (!item) return gone('list item');
       const row = item as Record<string, unknown>;
       // A page list's card shows its page's values in the fields it leaves empty: the page it links to, and what
       // that page gives the field, are part of what the author saw there.
-      const teaser = schema?.type === 'list' && schema.pageTeaser ? { page: row[schema.pageTeaser.link], shows: op.field ? inheritedValue(state, schema, row, op.field) : undefined } : {};
+      const teaser =
+        schema?.type === 'list' && schema.pageTeaser
+          ? { page: row[schema.pageTeaser.link], shows: op.field ? inheritedValue(state, schema, row, op.field) : undefined }
+          : {};
       return withRoutes(state, op.value, { definitionId: node.definitionId, schema, value: op.field ? row[op.field] : item, ...teaser });
     }
     case 'instance.editTable': {
@@ -441,11 +522,17 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
         const partId = op.partId ?? 'root';
         const def = has(state.components, node.definitionId);
         const part = has(def?.parts, partId);
-        if (op.itemId === undefined) return found({ definitionId: node.definitionId, part, value: at(node.overrides, [partId, key, op.property]) });
+        if (op.itemId === undefined)
+          return found({ definitionId: node.definitionId, part, value: at(node.overrides, [partId, key, op.property]) });
         // One item's own value: the item must still be in the list the part repeats over (reordering keeps it).
         const list = def ? repeatedPartList(def, partId) : undefined;
         if (!def || !list || !placementItems(def, node, list).some((i) => i.id === op.itemId)) return gone('list item');
-        return found({ definitionId: node.definitionId, part, list, value: at(itemStylesOf(def, node, partId, op.itemId), [key, op.property]) });
+        return found({
+          definitionId: node.definitionId,
+          part,
+          list,
+          value: at(itemStylesOf(def, node, partId, op.itemId), [key, op.property])
+        });
       }
       return found({ kind: node.kind, value: at((node as { styles?: unknown }).styles, [key, op.property]) });
     }
@@ -455,7 +542,14 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       const custom = state.tokens.custom.find((t) => t.id === op.tokenId);
       if (!custom && !getTheme(state.site.themeId).tokens.some((t) => t.id === op.tokenId)) return gone('site style');
       // A colour of the dark palette is its own field: its dark value over the light one, read whole.
-      if (op.scheme === 'dark') return found({ themeId: state.site.themeId, scheme: 'dark', override: has(state.tokens.darkOverrides ?? {}, op.tokenId), light: has(state.tokens.overrides, op.tokenId), custom });
+      if (op.scheme === 'dark')
+        return found({
+          themeId: state.site.themeId,
+          scheme: 'dark',
+          override: has(state.tokens.darkOverrides ?? {}, op.tokenId),
+          light: has(state.tokens.overrides, op.tokenId),
+          custom
+        });
       return found({ themeId: state.site.themeId, override: has(state.tokens.overrides, op.tokenId), custom });
     }
     case 'token.rename': {
@@ -480,13 +574,22 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       // compares, is a gesture. The list the node repeats for is part of the field: a field of the same name in
       // another list is another field, and so is the property or field it reads when its type or options change.
       const typed = op.eq ?? op.ne;
-      if ((op.field !== 'when' && op.field !== 'unless') || !op.binding || (typeof typed !== 'string' && typeof typed !== 'number')) return null;
+      if ((op.field !== 'when' && op.field !== 'unless') || !op.binding || (typeof typed !== 'string' && typeof typed !== 'number'))
+        return null;
       const def = op.owner.kind === 'component' ? has(state.components, op.owner.id) : undefined;
       // A collection's layout reads its entry's field, and a collection loop's row its entry's: the collection and,
       // for a row, the loop it is in are part of the field, as a component's list is.
       if (op.owner.kind === 'template' || '$item' in op.binding) {
         const read = entryConditionRead(state, op.owner, op.nodeId, op.binding);
-        if (read) return read.found ? found({ value: (read.node as unknown as Record<string, unknown>)[op.field], schema: read.schema, collection: read.collection, ...(read.loop ? { loop: read.loop } : {}) }) : gone(read.what);
+        if (read)
+          return read.found
+            ? found({
+                value: (read.node as unknown as Record<string, unknown>)[op.field],
+                schema: read.schema,
+                collection: read.collection,
+                ...(read.loop ? { loop: read.loop } : {})
+              })
+            : gone(read.what);
       }
       if (!def?.tree) return gone('component');
       const node = has(def.tree.nodes, op.nodeId);
@@ -494,7 +597,11 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       const schema = boundSchema(def, node.id, op.binding);
       if (!schema) return gone('property');
       // Only an item field depends on the list around the node; a property reads the same whatever repeats it.
-      return found({ value: node[op.field], schema, ...('$item' in op.binding ? { list: enclosingRepeatProp(def, node.id) ?? null } : {}) });
+      return found({
+        value: node[op.field],
+        schema,
+        ...('$item' in op.binding ? { list: enclosingRepeatProp(def, node.id) ?? null } : {})
+      });
     }
     case 'component.setPropDefault': {
       // The schema is part of the field: it decides how the default is read.
@@ -514,7 +621,12 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
  * The node and field schema a condition of a collection's layout (`$entry`) or of a collection loop's row (`$item`)
  * reads, or null when the binding reads neither (a component's own property or item field).
  */
-function entryConditionRead(state: ProjectState, owner: OwnerRef, nodeId: string, binding: object): ({ found: true; node: GraphNode; schema: PropSchema; collection: string; loop?: string } | { found: false; what: string }) | null {
+function entryConditionRead(
+  state: ProjectState,
+  owner: OwnerRef,
+  nodeId: string,
+  binding: object
+): ({ found: true; node: GraphNode; schema: PropSchema; collection: string; loop?: string } | { found: false; what: string }) | null {
   let tree: NodeTree;
   try {
     tree = getTree(state, owner);
@@ -547,7 +659,8 @@ const blank = (v: unknown) => v === undefined || v === null;
 /** Compare two field values: object key order does not matter, and null equals a missing value. */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (blank(a) && blank(b)) return true;
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
   if (a && b && typeof a === 'object' && typeof b === 'object') {
     const ao = a as Record<string, unknown>;
     const bo = b as Record<string, unknown>;
@@ -570,7 +683,17 @@ export function readFields(state: ProjectState, operations: EditOperation[]): Fi
  */
 function companionClear(state: ProjectState, op: EditOperation, operations: EditOperation[]): FieldRead | null {
   if (op.type !== 'node.setBinding' || op.binding !== null || (op.field !== 'when' && op.field !== 'unless')) return null;
-  const typed = operations.find((o) => o !== op && o.type === 'node.setBinding' && o.nodeId === op.nodeId && JSON.stringify(o.owner) === JSON.stringify(op.owner) && (o.field === 'when' || o.field === 'unless') && o.field !== op.field && o.binding && (typeof (o.eq ?? o.ne) === 'string' || typeof (o.eq ?? o.ne) === 'number'));
+  const typed = operations.find(
+    (o) =>
+      o !== op &&
+      o.type === 'node.setBinding' &&
+      o.nodeId === op.nodeId &&
+      JSON.stringify(o.owner) === JSON.stringify(op.owner) &&
+      (o.field === 'when' || o.field === 'unless') &&
+      o.field !== op.field &&
+      o.binding &&
+      (typeof (o.eq ?? o.ne) === 'string' || typeof (o.eq ?? o.ne) === 'number')
+  );
   if (!typed) return null;
   let tree: NodeTree;
   try {
@@ -626,7 +749,8 @@ export function publisherOnlyChange(state: ProjectState, operations: EditOperati
   if (!operations.length || operations.some((op) => op.type !== 'site.update' || !op.identity)) return false;
   const stored: unknown = state.site.identity;
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return false;
-  const business = (op: EditOperation) => op.type === 'site.update' && !!op.identity && BUSINESS_FIELDS.some((k) => (op.identity as Record<string, unknown>)[k] !== undefined);
+  const business = (op: EditOperation) =>
+    op.type === 'site.update' && !!op.identity && BUSINESS_FIELDS.some((k) => (op.identity as Record<string, unknown>)[k] !== undefined);
   const publisher = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>).publisher : undefined);
   if (operations.some((op, i) => business(op) && publisher(current[i]) !== 'LocalBusiness')) return false;
   // `food` stays in what is compared: a food detail never survives the type it was typed for changing.
@@ -650,7 +774,30 @@ export function savedRowName(saved: string | null | undefined, rowName: EditOper
 }
 
 /** Keys that say which field an operation writes; every other key is the value written. */
-const TARGET_KEYS = new Set(['owner', 'nodeId', 'pageId', 'collectionId', 'entryId', 'prop', 'itemId', 'field', 'partId', 'variant', 'axis', 'scope', 'state', 'property', 'tokenId', 'scheme', 'assetId', 'definitionId', 'action', 'rowId', 'columnId', 'taskId']);
+const TARGET_KEYS = new Set([
+  'owner',
+  'nodeId',
+  'pageId',
+  'collectionId',
+  'entryId',
+  'prop',
+  'itemId',
+  'field',
+  'partId',
+  'variant',
+  'axis',
+  'scope',
+  'state',
+  'property',
+  'tokenId',
+  'scheme',
+  'assetId',
+  'definitionId',
+  'action',
+  'rowId',
+  'columnId',
+  'taskId'
+]);
 
 /** Identifies the fields a batch writes, so a newer edit of the same fields replaces an older held one. */
 export function fieldKey(operations: EditOperation[]): string {
@@ -669,17 +816,21 @@ export function fieldKey(operations: EditOperation[]): string {
         .map(([k, v]) => {
           if (TARGET_KEYS.has(k)) return [k, v];
           // A text style is set part by part (size, line height, tracking): each part is its own field.
-          if (op.type === 'token.set' && k === 'value' && v && typeof v === 'object' && !Array.isArray(v) && !('token' in v)) return [k, Object.keys(v).sort()];
+          if (op.type === 'token.set' && k === 'value' && v && typeof v === 'object' && !Array.isArray(v) && !('token' in v))
+            return [k, Object.keys(v).sort()];
           // Visitor text is set piece by piece, in one language at a time: each piece in each language is its own field.
-          if (op.type === 'site.update' && k === 'visitorText' && op.visitorText) return [k, op.visitorText.language.toLowerCase(), Object.keys(op.visitorText.text).sort()];
+          if (op.type === 'site.update' && k === 'visitorText' && op.visitorText)
+            return [k, op.visitorText.language.toLowerCase(), Object.keys(op.visitorText.text).sort()];
           // So is the site's name and description in another language: each piece in each language is its own field.
-          if (op.type === 'site.update' && k === 'siteText' && op.siteText) return [k, op.siteText.language.toLowerCase(), SITE_TEXT_KEYS.filter((p) => op.siteText![p] !== undefined)];
+          if (op.type === 'site.update' && k === 'siteText' && op.siteText)
+            return [k, op.siteText.language.toLowerCase(), SITE_TEXT_KEYS.filter((p) => op.siteText![p] !== undefined)];
           // Who publishes the site is set field by field: each is its own; clearing it all writes every one.
           if (op.type === 'site.update' && k === 'identity') return [k, op.identity ? identityKeys(op.identity) : null];
           // And which search the site runs, setting by setting.
           if (op.type === 'site.update' && k === 'search') return [k, op.search ? identityKeys(op.search) : null];
           // Each recovery link's label is a field of its own, known by where the link goes.
-          if (op.type === 'site.update' && k === 'notFoundLinkText' && op.notFoundLinkText) return [k, op.notFoundLinkText.link.type, op.notFoundLinkText.link.target];
+          if (op.type === 'site.update' && k === 'notFoundLinkText' && op.notFoundLinkText)
+            return [k, op.notFoundLinkText.link.type, op.notFoundLinkText.link.target];
           // Each integration's settings are their own fields, and removing one is another.
           if (op.type === 'site.update' && k === 'integrations' && op.integrations) {
             const given = op.integrations as Record<string, Record<string, unknown> | null | undefined>;
@@ -694,11 +845,14 @@ export function fieldKey(operations: EditOperation[]): string {
           // And what a page is, fact by fact; choosing its type is a field of its own.
           if (op.type === 'page.update' && k === 'structuredData' && op.structuredData) return [k, identityKeys(op.structuredData)];
           // And each term's description, by its grouping and ID.
-          if (op.type === 'collection.update' && k === 'termSearch' && op.termSearch) return [k, op.termSearch.taxonomyId, op.termSearch.termId];
+          if (op.type === 'collection.update' && k === 'termSearch' && op.termSearch)
+            return [k, op.termSearch.taxonomyId, op.termSearch.termId];
           // And an entry's custom fields and groupings, each its own.
-          if (op.type === 'entry.update' && (k === 'values' || k === 'terms') && v && typeof v === 'object') return [k, Object.keys(v).sort()];
+          if (op.type === 'entry.update' && (k === 'values' || k === 'terms') && v && typeof v === 'object')
+            return [k, Object.keys(v).sort()];
           // A default table's step is its cell or column, by ID, as a placement's is.
-          if (op.type === 'component.setPropDefault' && k === 'tableEdit' && op.tableEdit) return [k, op.tableEdit.action, op.tableEdit.rowId ?? null, op.tableEdit.columnId ?? null];
+          if (op.type === 'component.setPropDefault' && k === 'tableEdit' && op.tableEdit)
+            return [k, op.tableEdit.action, op.tableEdit.rowId ?? null, op.tableEdit.columnId ?? null];
           return [k];
         })
         .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
@@ -710,7 +864,9 @@ export function fieldKey(operations: EditOperation[]): string {
 const listText = (v: unknown) => {
   if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v.join('\n');
   const geo = v && typeof v === 'object' ? (v as { latitude?: unknown; longitude?: unknown }) : null;
-  return geo && typeof geo.latitude === 'number' && typeof geo.longitude === 'number' ? coordinatesText(geo as { latitude: number; longitude: number }) : v;
+  return geo && typeof geo.latitude === 'number' && typeof geo.longitude === 'number'
+    ? coordinatesText(geo as { latitude: number; longitude: number })
+    : v;
 };
 
 /** A part of the crawler policy as the field it is typed in shows it: the paths, or the crawlers it also blocks, one per line. */
@@ -718,7 +874,11 @@ function crawlerPartText(key: string, v: unknown): string | null {
   if (key === 'disallowPaths' || key === 'alsoBlock') {
     if (Array.isArray(v)) return v.filter((x) => typeof x === 'string').join('\n');
     // As read from the project: the crawlers no list names that it keeps out.
-    return v && typeof v === 'object' ? Object.keys(v).filter((token) => (v as Record<string, unknown>)[token] === 'disallow').join('\n') : '';
+    return v && typeof v === 'object'
+      ? Object.keys(v)
+          .filter((token) => (v as Record<string, unknown>)[token] === 'disallow')
+          .join('\n')
+      : '';
   }
   return shownValue(v);
 }
@@ -739,7 +899,15 @@ export function shownValue(v: unknown): string | null {
 /** What the author typed into a batch: the value its first operation writes, when that is plain text. */
 export function typedText(op: EditOperation): string | null {
   const o = op as Record<string, unknown>;
-  if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'asset.update' || op.type === 'entry.update' || op.type === 'brief.update' || op.type === 'handover.update' || op.type === 'task.update') {
+  if (
+    op.type === 'page.update' ||
+    op.type === 'site.update' ||
+    op.type === 'asset.update' ||
+    op.type === 'entry.update' ||
+    op.type === 'brief.update' ||
+    op.type === 'handover.update' ||
+    op.type === 'task.update'
+  ) {
     const key = Object.keys(o).find((k) => k !== 'type' && !TARGET_KEYS.has(k) && o[k] !== undefined);
     if (key === 'font') return shownValue((o.font as { family?: unknown } | undefined)?.family);
     if (key === 'visitorText') {
@@ -809,8 +977,7 @@ export function shownField(op: EditOperation, read: unknown): string | null {
       // A field the entry has no value of its own for shows its default.
       v = reads.length === 1 ? (reads[0]?.value !== undefined ? reads[0].value : reads[0]?.schema?.default) : undefined;
     }
-  }
-  else if (op.type === 'site.update' && op.integrations) {
+  } else if (op.type === 'site.update' && op.integrations) {
     // An integration is shown by the settings typed for it, or nothing once it was removed.
     const typed = typedIntegration(op);
     const own = (o.integrations && typeof o.integrations === 'object' ? o.integrations : {}) as Record<string, unknown>;
@@ -819,7 +986,15 @@ export function shownField(op: EditOperation, read: unknown): string | null {
   } else if (op.type === 'site.update' && op.crawlerPolicy) {
     const part = (o.crawlerPolicy && typeof o.crawlerPolicy === 'object' ? o.crawlerPolicy : {}) as Record<string, unknown>;
     return crawlerPolicyText(op.crawlerPolicy, (k) => part[k]);
-  } else if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'component.rename' || op.type === 'brief.update' || op.type === 'handover.update' || op.type === 'task.update') v = listText(Object.values(o)[0]);
+  } else if (
+    op.type === 'page.update' ||
+    op.type === 'site.update' ||
+    op.type === 'component.rename' ||
+    op.type === 'brief.update' ||
+    op.type === 'handover.update' ||
+    op.type === 'task.update'
+  )
+    v = listText(Object.values(o)[0]);
   else if (op.type === 'collection.update') v = op.termSearch ? o.termSearch : o.description;
   else if (op.type === 'asset.update') {
     const asset = (o.asset ?? {}) as Record<string, unknown>;
@@ -852,7 +1027,8 @@ function conditionText(c: unknown): string | undefined {
 export function placeOf(state: ProjectState, op: EditOperation): string {
   const o = op as Record<string, unknown>;
   if (typeof o.pageId === 'string') return has(state.pages, o.pageId)?.title ?? 'Page';
-  if (typeof o.entryId === 'string' && typeof o.collectionId === 'string') return has(has(state.collections, o.collectionId)?.entries, o.entryId)?.title ?? 'Post';
+  if (typeof o.entryId === 'string' && typeof o.collectionId === 'string')
+    return has(has(state.collections, o.collectionId)?.entries, o.entryId)?.title ?? 'Post';
   if (o.owner && typeof o.owner === 'object') {
     const owner = o.owner as OwnerRef;
     if (owner.kind === 'page') return has(state.pages, owner.id)?.title ?? 'Page';
@@ -861,7 +1037,8 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
     if (owner.kind === 'archive') return `${has(state.collections ?? {}, owner.id)?.settings.name ?? 'Collection'} index layout`;
     return has(state.components, owner.id)?.name ?? 'Component';
   }
-  if (typeof o.tokenId === 'string') return [...getTheme(state.site.themeId).tokens, ...state.tokens.custom].find((t) => t.id === o.tokenId)?.label ?? 'Site style';
+  if (typeof o.tokenId === 'string')
+    return [...getTheme(state.site.themeId).tokens, ...state.tokens.custom].find((t) => t.id === o.tokenId)?.label ?? 'Site style';
   if (typeof o.assetId === 'string') return has(state.assets.assets, o.assetId)?.name ?? 'File';
   if (typeof o.definitionId === 'string') return has(state.components, o.definitionId)?.name ?? 'Component';
   if (op.type === 'brief.update') return 'Project brief';
@@ -873,8 +1050,13 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
     const search = op.termSearch;
     const term = search ? has(has(c?.settings.taxonomies ?? {}, search.taxonomyId)?.terms ?? {}, search.termId) : undefined;
     // A term of another grouping says which, since two may have a term of one name.
-    const which = search && search.taxonomyId !== 'tags' && search.taxonomyId !== 'categories' ? ` (${c ? groupingName(c, search.taxonomyId) : search.taxonomyId})` : '';
-    return search ? `${term?.label ?? (search.taxonomyId === 'tags' ? 'Tag' : search.taxonomyId === 'categories' ? 'Category' : 'Term')}${which} archive of ${name}` : `${name} index`;
+    const which =
+      search && search.taxonomyId !== 'tags' && search.taxonomyId !== 'categories'
+        ? ` (${c ? groupingName(c, search.taxonomyId) : search.taxonomyId})`
+        : '';
+    return search
+      ? `${term?.label ?? (search.taxonomyId === 'tags' ? 'Tag' : search.taxonomyId === 'categories' ? 'Category' : 'Term')}${which} archive of ${name}`
+      : `${name} index`;
   }
   return 'Site settings';
 }
@@ -918,8 +1100,14 @@ export function heldSummary(state: ProjectState, operations: EditOperation[], la
     const o = op as Record<string, unknown>;
     // The to-do list is the author's alone (#1927): the AI is told which of a task's fields changed, never what they say
     // or which task it was (an ID written by hand can say something too).
-    const target = isTaskOp(op) ? [] : Object.keys(o).filter((k) => TARGET_KEYS.has(k) && (typeof o[k] === 'string' || typeof o[k] === 'number')).map((k) => `${k} ${JSON.stringify(o[k])}`);
-    const fields = Object.keys(o).filter((k) => k !== 'type' && !TARGET_KEYS.has(k) && o[k] !== undefined).map((k) => (isTaskOp(op) ? k : `${k} = ${shown(o[k])}`));
+    const target = isTaskOp(op)
+      ? []
+      : Object.keys(o)
+          .filter((k) => TARGET_KEYS.has(k) && (typeof o[k] === 'string' || typeof o[k] === 'number'))
+          .map((k) => `${k} ${JSON.stringify(o[k])}`);
+    const fields = Object.keys(o)
+      .filter((k) => k !== 'type' && !TARGET_KEYS.has(k) && o[k] !== undefined)
+      .map((k) => (isTaskOp(op) ? k : `${k} = ${shown(o[k])}`));
     return `${op.type}${target.length ? ` ${target.join(' ')}` : ''}: ${fields.join(', ')}`;
   });
   return `${label} in ${where} (${writes.join('; ')})`;
@@ -932,21 +1120,36 @@ const QUOTE_MAX = 120;
 
 /** What a held edit's row says, and the actions it offers, in each phase. */
 export function heldPrompt(
-  h: { phase: string; text: string | null; currentText?: string | null; note?: string; stopping?: boolean; writing?: boolean; cause?: 'elsewhere'; waitsForEnd?: boolean; save?: 'failed' | 'unfinished' | 'blocked' },
+  h: {
+    phase: string;
+    text: string | null;
+    currentText?: string | null;
+    note?: string;
+    stopping?: boolean;
+    writing?: boolean;
+    cause?: 'elsewhere';
+    waitsForEnd?: boolean;
+    save?: 'failed' | 'unfinished' | 'blocked';
+  },
   aiBusy: boolean,
   phase: 'working' | 'asking' | 'checking' | 'stopping' | null = null,
   /** The AI waits for an answer its held edits can be saved beside, without stopping it (#1281). */
   saveable = false
 ): { message: string; actions: HeldAction[] } {
   // Said in the row's status, which is read out: long text (working notes) is cut short there, and shown in full above it.
-  const quote = (t: string | null | undefined) => (t === '' ? 'nothing' : t ? `“${t.length > QUOTE_MAX ? `${t.slice(0, QUOTE_MAX).trimEnd()}…` : t}”` : null);
+  const quote = (t: string | null | undefined) =>
+    t === '' ? 'nothing' : t ? `“${t.length > QUOTE_MAX ? `${t.slice(0, QUOTE_MAX).trimEnd()}…` : t}”` : null;
   // Its save did not reach the project's folder (#1435): the note says why and what to do. Nothing more is saved until
   // Retry in Project health (#3840), or a reopen, finishes one that did not finish, so neither that one nor one refused
   // meanwhile (`blocked`) is tried again here. Retry finishes the first, so dismissing its row leaves that to happen,
   // where discarding would say the edit goes; one refused meanwhile goes with its row, or is saved again once it is done.
   if (h.phase === 'failed' && h.save) {
     const copy: HeldAction[] = h.text ? ['copy'] : [];
-    const message = h.note ?? (h.save === 'unfinished' ? 'This edit is not saved yet. Choose Retry in Project health to finish saving it.' : 'This edit could not be saved.');
+    const message =
+      h.note ??
+      (h.save === 'unfinished'
+        ? 'This edit is not saved yet. Choose Retry in Project health to finish saving it.'
+        : 'This edit could not be saved.');
     if (h.save === 'unfinished') return { message, actions: [...copy, 'dismiss'] };
     return { message, actions: h.save === 'blocked' ? [...copy, 'discard'] : ['retry', ...copy, 'discard'] };
   }
@@ -954,7 +1157,8 @@ export function heldPrompt(
   // newer value in the project and the typed text here, until the author chooses.
   if (h.cause === 'elsewhere' && (h.phase === 'changed' || h.phase === 'failed')) {
     const copy: HeldAction[] = h.text ? ['copy'] : [];
-    if (h.phase === 'failed') return { message: `Not saved: ${h.note ?? 'the change could not be made.'}`, actions: ['retry', ...copy, 'discard'] };
+    if (h.phase === 'failed')
+      return { message: `Not saved: ${h.note ?? 'the change could not be made.'}`, actions: ['retry', ...copy, 'discard'] };
     const now = quote(h.currentText);
     return {
       message: `Not saved: this changed somewhere else while you were typing${now ? ` and now holds ${now}` : ''}. Replace it with your edit, or keep it and discard yours?`,
@@ -965,7 +1169,12 @@ export function heldPrompt(
     case 'applying':
       // Once the write is on its way it cannot be called back, so nothing is offered.
       if (h.writing) return { message: 'Saving your edit.', actions: [] };
-      return { message: h.stopping ? 'Stopping the AI. Your edit is applied once its changes are undone.' : 'Checking your edit before it is applied.', actions: ['discard'] };
+      return {
+        message: h.stopping
+          ? 'Stopping the AI. Your edit is applied once its changes are undone.'
+          : 'Checking your edit before it is applied.',
+        actions: ['discard']
+      };
     case 'changed': {
       const now = quote(h.currentText);
       return {
@@ -974,13 +1183,23 @@ export function heldPrompt(
       };
     }
     case 'gone':
-      return { message: `Not applied: the ${h.note ?? 'item'} this edit was for no longer exists, so there is nothing to apply it to.${h.text ? ' Copy your text to use it elsewhere.' : ''}`, actions: h.text ? ['copy', 'discard'] : ['discard'] };
+      return {
+        message: `Not applied: the ${h.note ?? 'item'} this edit was for no longer exists, so there is nothing to apply it to.${h.text ? ' Copy your text to use it elsewhere.' : ''}`,
+        actions: h.text ? ['copy', 'discard'] : ['discard']
+      };
     case 'failed':
       return { message: `Not applied: ${h.note ?? 'the change could not be made.'}`, actions: ['retry', 'discard'] };
   }
   // While the AI waits for an answer, nothing moves under the edit: it can be saved now, unless the request changed
   // what it writes (`waitsForEnd`), when it waits for the request to end as it would while the AI works.
   const now: HeldAction[] = aiBusy && phase === 'asking' && saveable && !h.waitsForEnd && h.cause !== 'elsewhere' ? ['save-now'] : [];
-  if (aiBusy) return { message: `Not saved yet: the AI is ${phase === 'asking' ? 'waiting for your answer' : phase === 'stopping' ? 'stopping' : 'working'}.${h.note ? ` ${h.note}` : ''}`, actions: [...now, 'stop-apply', 'discard'] };
-  return { message: 'Not saved yet: the AI has finished. Your edit is checked against its changes before it is applied.', actions: ['apply', 'discard'] };
+  if (aiBusy)
+    return {
+      message: `Not saved yet: the AI is ${phase === 'asking' ? 'waiting for your answer' : phase === 'stopping' ? 'stopping' : 'working'}.${h.note ? ` ${h.note}` : ''}`,
+      actions: [...now, 'stop-apply', 'discard']
+    };
+  return {
+    message: 'Not saved yet: the AI has finished. Your edit is checked against its changes before it is applied.',
+    actions: ['apply', 'discard']
+  };
 }

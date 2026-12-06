@@ -39,13 +39,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'source-graphql-editors',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -61,7 +66,12 @@ describe.skipIf(!browserInstalled)('the code editors of a GraphQL source (#3051)
   let page: Page;
   let script = '';
   const errors: string[] = [];
-  const state = run(createStarterState('blank', 'Test Studio', false), { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured' });
+  const state = run(createStarterState('blank', 'Test Studio', false), {
+    type: 'collection.create',
+    collectionId: 'team',
+    name: 'Team',
+    kind: 'structured'
+  });
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
   const query = () => page.getByTestId('source-graphql');
   const variables = () => page.getByTestId('source-variables');
@@ -86,7 +96,10 @@ describe.skipIf(!browserInstalled)('the code editors of a GraphQL source (#3051)
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>window.__project=${json(state)};${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.getByLabel('Kind of source').selectOption('graphql');
@@ -107,7 +120,12 @@ describe.skipIf(!browserInstalled)('the code editors of a GraphQL source (#3051)
     const colour = (word: string) =>
       query()
         .locator('.cm-line span')
-        .evaluateAll((spans, w) => (spans as unknown as Array<{ textContent: string | null; className: string }>).find((s) => s.textContent === w)?.className || null, word);
+        .evaluateAll(
+          (spans, w) =>
+            (spans as unknown as Array<{ textContent: string | null; className: string }>).find((s) => s.textContent === w)?.className ||
+            null,
+          word
+        );
     const [kw, variable, field] = await Promise.all([colour('query'), colour('$first'), colour('people')]);
     expect([kw, variable, field].every(Boolean)).toBe(true);
     expect(new Set([kw, variable, field]).size).toBe(3);
@@ -115,7 +133,9 @@ describe.skipIf(!browserInstalled)('the code editors of a GraphQL source (#3051)
     await page.keyboard.press('End');
     expect(await query().locator('.cm-matchingBracket').allInnerTexts()).toEqual(['{', '}']);
     // It is named by its label.
-    expect(await query().locator('.cm-content').getAttribute('aria-labelledby')).toBe(await page.getByText('Query', { exact: true }).getAttribute('id'));
+    expect(await query().locator('.cm-content').getAttribute('aria-labelledby')).toBe(
+      await page.getByText('Query', { exact: true }).getAttribute('id')
+    );
     expect(errors).toEqual([]);
   });
 
@@ -181,7 +201,9 @@ describe.skipIf(!browserInstalled)('the code editors of a GraphQL source (#3051)
     await page.getByLabel('Operation to run').fill('People');
     await page.getByTestId('source-test').click();
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __drafts: unknown[] }).__drafts.length)).toBe(1);
-    expect(await page.evaluate(() => (globalThis as unknown as { __drafts: Array<{ config: Record<string, unknown> }> }).__drafts[0].config)).toMatchObject({ graphql: 'query Drafts { drafts { id } }\nquery People { people { id } }', operationName: 'People' });
+    expect(
+      await page.evaluate(() => (globalThis as unknown as { __drafts: Array<{ config: Record<string, unknown> }> }).__drafts[0].config)
+    ).toMatchObject({ graphql: 'query Drafts { drafts { id } }\nquery People { people { id } }', operationName: 'People' });
     expect(errors).toEqual([]);
   });
 });

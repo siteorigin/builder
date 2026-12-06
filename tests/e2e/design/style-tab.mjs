@@ -29,10 +29,16 @@ const { app, win, errors } = await launch(WORK, {}, { viewport: { width: 1440, h
 const pause = (ms) => win.waitForTimeout(ms);
 const written = [];
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 await win.emulateMedia({ reducedMotion: 'reduce' });
 const dock = win.locator('#dock-panel-inspect');
-const apply = (operations) => win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Capture setup' }), operations);
+const apply = (operations) =>
+  win.evaluate((ops) => window.builder.project.apply({ operations: ops }, { label: 'Capture setup' }), operations);
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
 /** The dock from its top to the end of the Style section's controls, in each theme; every `checks` selector must show. */
@@ -43,7 +49,14 @@ async function shot(state, checks, themes = BOTH) {
     await win.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
     await pause(300);
     for (const check of [].concat(checks)) {
-      if (!(await dock.locator(check).first().isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+      if (
+        !(await dock
+          .locator(check)
+          .first()
+          .isVisible()
+          .catch(() => false))
+      )
+        throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     }
     const panel = await dock.boundingBox();
     const end = await dock.locator('.style-controls').last().boundingBox();
@@ -159,7 +172,11 @@ await openRail('Layers');
 const gridRow = win.locator('.list-item', { hasText: 'Services grid' }).first();
 await gridRow.click();
 await pause(600);
-if ((await gridRow.getAttribute('aria-expanded')) !== 'true') await gridRow.locator('.tree-toggle').click().catch(() => {});
+if ((await gridRow.getAttribute('aria-expanded')) !== 'true')
+  await gridRow
+    .locator('.tree-toggle')
+    .click()
+    .catch(() => {});
 await pause(400);
 await win.locator('.list-item', { hasText: 'Card title' }).first().click();
 await pause(800);
@@ -188,7 +205,10 @@ await typed('Scale', '1.05');
 await typed('Rotate', '-2');
 await styleSelect('Animate changes').selectOption({ index: 2 });
 await pause(500);
-await dock.locator('[data-group="motion"]').first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+await dock
+  .locator('[data-group="motion"]')
+  .first()
+  .evaluate((el) => el.scrollIntoView({ block: 'start' }));
 await pause(300);
 // The motion group, from its heading to the end of the list.
 {
@@ -197,12 +217,16 @@ await pause(300);
     await win.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await win.mouse.move(700, 2990);
     await pause(300);
-    if (!(await dock.locator('.style-row[data-prop="transitionDuration"]').first().isVisible())) throw new Error('element-effects did not render; refusing to write');
+    if (!(await dock.locator('.style-row[data-prop="transitionDuration"]').first().isVisible()))
+      throw new Error('element-effects did not render; refusing to write');
     const group = await dock.locator('[data-group="motion"]').first().boundingBox();
     const end = await dock.locator('.style-controls').last().boundingBox();
     const top = Math.max(panelBox.y, group.y - 8);
     const path = join(OUT, `element-effects--${theme}.png`);
-    await win.screenshot({ path, clip: { x: panelBox.x, y: top, width: panelBox.width, height: Math.min(end.y + end.height + 16, panelBox.y + panelBox.height) - top } });
+    await win.screenshot({
+      path,
+      clip: { x: panelBox.x, y: top, width: panelBox.width, height: Math.min(end.y + end.height + 16, panelBox.y + panelBox.height) - top }
+    });
     written.push(path);
     console.log('wrote', path);
   }
@@ -231,18 +255,31 @@ const added = async (kind) => {
   const found = await win.evaluate(async (k) => {
     const s = await window.builder.project.snapshot();
     const page = s.state.pages[s.state.site.homePageId];
-    const node = Object.values(page.nodes).filter((n) => (k === "image" ? n.kind === "image" : n.kind === "element" && n.styles?.base?.gap !== undefined)).pop();
+    const node = Object.values(page.nodes)
+      .filter((n) => (k === 'image' ? n.kind === 'image' : n.kind === 'element' && n.styles?.base?.gap !== undefined))
+      .pop();
     return node ? { owner: { kind: 'page', id: page.id }, nodeId: node.id } : null;
   }, kind);
   if (!found) throw new Error(`the added ${kind} is not on the home page`);
   return found;
 };
 const stack = await added('stack');
-const r1 = await apply([{ type: 'node.setStyle', ...stack, scope: 'base', property: 'backgroundImage', value: { assetId: asset, size: 'cover', position: '30% 20%', scrim: 'rgba(0, 0, 0, 0.45)' } }]);
+const r1 = await apply([
+  {
+    type: 'node.setStyle',
+    ...stack,
+    scope: 'base',
+    property: 'backgroundImage',
+    value: { assetId: asset, size: 'cover', position: '30% 20%', scrim: 'rgba(0, 0, 0, 0.45)' }
+  }
+]);
 if (!r1.ok) throw new Error(`could not set the background picture: ${JSON.stringify(r1.error ?? r1)}`);
 await pause(800);
 await dock.locator('.style-row[data-prop="backgroundImage"] .style-media-options').first().waitFor({ timeout: 15000 });
-await dock.locator('.style-row[data-prop="backgroundImage"]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+await dock
+  .locator('.style-row[data-prop="backgroundImage"]')
+  .first()
+  .evaluate((el) => el.scrollIntoView({ block: 'center' }));
 await pause(300);
 {
   const panelBox = await dock.boundingBox();
@@ -251,7 +288,10 @@ await pause(300);
   const path = join(OUT, 'element-background--light.png');
   await win.mouse.move(700, 2990);
   await pause(200);
-  await win.screenshot({ path, clip: { x: panelBox.x, y, width: panelBox.width, height: Math.min(row.y + row.height + 60, panelBox.y + panelBox.height) - y } });
+  await win.screenshot({
+    path,
+    clip: { x: panelBox.x, y, width: panelBox.width, height: Math.min(row.y + row.height + 60, panelBox.y + panelBox.height) - y }
+  });
   written.push(path);
   console.log('wrote', path);
 }

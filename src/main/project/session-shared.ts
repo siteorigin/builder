@@ -23,7 +23,16 @@ import { join } from 'node:path';
 export const LOCAL_DIR = '.siteorigin';
 
 /** The files at a project's top that build its website, besides its documents. */
-export const BUILD_FILES = new Set(['package.json', 'package-lock.json', 'jsconfig.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', VERCEL_CONFIG_FILE, SERVER_HEADERS_FILE]);
+export const BUILD_FILES = new Set([
+  'package.json',
+  'package-lock.json',
+  'jsconfig.json',
+  'vite.config.js',
+  'vite.config.ts',
+  'svelte.config.js',
+  VERCEL_CONFIG_FILE,
+  SERVER_HEADERS_FILE
+]);
 
 /** A file directly in the library's folder, where imports go. */
 const LIBRARY_FOLDER_FILE = /^static\/assets\/[^/]+$/;
@@ -34,9 +43,12 @@ const LIBRARY_FOLDER_FILE = /^static\/assets\/[^/]+$/;
  * named as the app names an import is the library's, kept there for Undo once removed; any other there is the author's.
  */
 export const writtenByHand = (path: string) =>
-  BUILD_FILES.has(path) || (path.startsWith('src/') && !path.startsWith(`${CUSTOM_DIR}/`)) || (heldAsMedia(path) && !(LIBRARY_FOLDER_FILE.test(path) && ASSET_TOKEN_RE.test(path)));
+  BUILD_FILES.has(path) ||
+  (path.startsWith('src/') && !path.startsWith(`${CUSTOM_DIR}/`)) ||
+  (heldAsMedia(path) && !(LIBRARY_FOLDER_FILE.test(path) && ASSET_TOKEN_RE.test(path)));
 
-export const UNSETTLED = 'An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project.';
+export const UNSETTLED =
+  'An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project.';
 
 export const LOCK_UNCHECKED = 'The project lock could not be checked, so nothing was changed. Try again.';
 
@@ -59,10 +71,14 @@ export const historyManifest = (text: string): Record<string, unknown> => {
 /** Whether two JSON values are the same document, key order aside: a null is never an absent key. */
 export const sameDocument = (a: unknown, b: unknown): boolean => {
   if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameDocument(v, b[i]));
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameDocument(v, b[i]));
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   const ka = Object.keys(a);
-  return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && sameDocument((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  return (
+    ka.length === Object.keys(b).length &&
+    ka.every((k) => Object.hasOwn(b, k) && sameDocument((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  );
 };
 
 export class DiskConflictError extends Error {
@@ -72,7 +88,19 @@ export class DiskConflictError extends Error {
 }
 
 /** Validation codes that make a project unsafe to generate from. */
-export const FATAL_CODES = new Set(['HOME_MISSING', 'PAGE_MISSING', 'PAGE_ORPHAN', 'ROUTE_INVALID', 'ROUTE_DUPLICATE', 'HOME_ROUTE', 'REDIRECT_INVALID', 'REDIRECT_TARGET', 'NODE_MISSING', 'NODE_SHARED', 'DEF_MISSING']);
+export const FATAL_CODES = new Set([
+  'HOME_MISSING',
+  'PAGE_MISSING',
+  'PAGE_ORPHAN',
+  'ROUTE_INVALID',
+  'ROUTE_DUPLICATE',
+  'HOME_ROUTE',
+  'REDIRECT_INVALID',
+  'REDIRECT_TARGET',
+  'NODE_MISSING',
+  'NODE_SHARED',
+  'DEF_MISSING'
+]);
 
 /** A held conflict is settled when the file on disk is Builder's version again: present or absent alike. */
 export function settledOnDisk(path: string, disk: string | null, builder: string | null): boolean {
@@ -147,7 +175,8 @@ export function browserGlobalDiagnostics(state: ProjectState): Diagnostic[] {
 }
 
 /** The refusal of an interrupted save another format made: replaying it here would write that format. */
-export const foreignJournal = (version: number) => new ProjectFormatError(`${formatRefusal('This project’s unfinished save', version)} Nothing was changed.`);
+export const foreignJournal = (version: number) =>
+  new ProjectFormatError(`${formatRefusal('This project’s unfinished save', version)} Nothing was changed.`);
 
 /**
  * Refuse an interrupted AI run whose rollback would write a document of another format: the project's files can have
@@ -168,7 +197,8 @@ export async function assertKnownRollback(dir: string) {
     const text = await readIfExists(join(dir, LOCAL_DIR, 'history', 'blobs', `${blob}.json`));
     // A version that is missing or damaged is held for the author by the recovery itself.
     const version = text === null ? null : foreignFormat(path, text);
-    if (version !== null) throw new ProjectFormatError(`${formatRefusal(`This project’s unfinished AI change to ${path}`, version)} Nothing was changed.`);
+    if (version !== null)
+      throw new ProjectFormatError(`${formatRefusal(`This project’s unfinished AI change to ${path}`, version)} Nothing was changed.`);
   }
 }
 
@@ -203,7 +233,8 @@ export const TEXT_LIMIT = 512 * 1024;
 
 /** A version of a file as text to show, or why it is not shown: too large, or not text (a font, an image). */
 export function textOf(content: string | Buffer): FileText {
-  if (typeof content === 'string') return Buffer.byteLength(content) > TEXT_LIMIT ? { state: 'too-large' } : { state: 'text', text: content };
+  if (typeof content === 'string')
+    return Buffer.byteLength(content) > TEXT_LIMIT ? { state: 'too-large' } : { state: 'text', text: content };
   if (content.length > TEXT_LIMIT) return { state: 'too-large' };
   const text = content.toString('utf8');
   if (content.includes(0) || !Buffer.from(text, 'utf8').equals(content)) return { state: 'binary' };

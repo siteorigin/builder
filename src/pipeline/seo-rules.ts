@@ -19,7 +19,16 @@ import { archiveNoindex, archivePages } from '@shared/archives';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkSiteUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
-import { blocksAiReaders, crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
+import {
+  blocksAiReaders,
+  crawlerAction,
+  crawlerRules,
+  isWholeSitePattern,
+  KNOWN_CRAWLERS,
+  presetAction,
+  type CrawlerKind,
+  type CrawlerRules
+} from '@shared/crawler-policy';
 import { pagesShowing, SHELL_PARTS } from '@shared/page-shell';
 import { pageLanguage } from '@shared/languages';
 import { pageShell } from '@engine/tree';
@@ -50,7 +59,20 @@ export const SEO_DESCRIPTION_RANGE = { min: 50, max: 160 } as const;
  * Link words that say nothing of where the link goes, compared lowercased with the punctuation after them left off.
  * Only phrases no destination is named by: a link to a guide called "Go" says where it goes.
  */
-export const GENERIC_LINK_TEXT: ReadonlySet<string> = new Set(['click here', 'click', 'here', 'read more', 'learn more', 'more', 'more info', 'more information', 'find out more', 'see more', 'this link', 'this page']);
+export const GENERIC_LINK_TEXT: ReadonlySet<string> = new Set([
+  'click here',
+  'click',
+  'here',
+  'read more',
+  'learn more',
+  'more',
+  'more info',
+  'more information',
+  'find out more',
+  'see more',
+  'this link',
+  'this page'
+]);
 
 /** Link words as GENERIC_LINK_TEXT holds them: lowercased, spaces collapsed, and arrows and full stops around them left off. */
 export function linkWords(label: string): string {
@@ -64,7 +86,10 @@ type Owner = NonNullable<SeoFinding['owner']>;
 const finding = (pillar: SeoPillar, f: Omit<SeoFinding, 'pillar'>): SeoFinding => ({ pillar, ...f });
 
 /** What a stand-in host is, said after the address it is in: "is on the placeholder host example.com". */
-const standIn = (h: { host: string; kind: 'placeholder' | 'local' }) => (h.kind === 'local' ? `is on ${h.host}, which each visitor’s own computer answers` : `is on ${h.host}, a placeholder address that is nobody’s website`);
+const standIn = (h: { host: string; kind: 'placeholder' | 'local' }) =>
+  h.kind === 'local'
+    ? `is on ${h.host}, which each visitor’s own computer answers`
+    : `is on ${h.host}, a placeholder address that is nobody’s website`;
 
 /** The entry a document is, with its collection, when it is one. */
 function entryOf(state: ProjectState, meta: EffectiveSeo): { collection: Collection; entry: EntryDoc } | undefined {
@@ -80,19 +105,32 @@ function named(state: ProjectState, meta: EffectiveSeo): string {
   return `“${seoText(e.entry.title) || meta.route}” (${seoText(e.collection.settings.name) || e.collection.settings.id})`;
 }
 
-const ownerOf = (meta: EffectiveSeo): Owner => (meta.subject.kind === 'page' ? { kind: 'page', id: meta.subject.pageId } : { kind: 'entry', id: meta.subject.entryId });
+const ownerOf = (meta: EffectiveSeo): Owner =>
+  meta.subject.kind === 'page' ? { kind: 'page', id: meta.subject.pageId } : { kind: 'entry', id: meta.subject.entryId };
 
 /**
  * Where a document's title or description is changed: a page's own Search & sharing field; an entry's own search
  * title or description when it has one (it is what search engines are shown), else its title or excerpt. The AI sets a
  * page's (update_page_seo) and an entry's (upsert_collection_entry), but not a synced entry's.
  */
-function fieldFix(state: ProjectState, meta: EffectiveSeo, field: 'title' | 'description'): { destination: EditorDestination; aiFixable: boolean } {
+function fieldFix(
+  state: ProjectState,
+  meta: EffectiveSeo,
+  field: 'title' | 'description'
+): { destination: EditorDestination; aiFixable: boolean } {
   if (meta.subject.kind === 'page') return { destination: { kind: 'pageSeo', pageId: meta.subject.pageId, field }, aiFixable: true };
   const at = entryOf(state, meta);
   const seo = at?.entry.seo;
   const own = seo && typeof seo === 'object' && seoText(field === 'title' ? seo.title : seo.description) !== '';
-  return { destination: { kind: 'entry', collectionId: meta.subject.collectionId, entryId: meta.subject.entryId, field: field === 'title' ? (own ? 'seoTitle' : 'title') : own ? 'seoDescription' : 'excerpt' }, aiFixable: !!at && !isSyncedCollection(at.collection.settings) };
+  return {
+    destination: {
+      kind: 'entry',
+      collectionId: meta.subject.collectionId,
+      entryId: meta.subject.entryId,
+      field: field === 'title' ? (own ? 'seoTitle' : 'title') : own ? 'seoDescription' : 'excerpt'
+    },
+    aiFixable: !!at && !isSyncedCollection(at.collection.settings)
+  };
 }
 
 const baseUrl: SeoAuditRule = {
@@ -103,13 +141,45 @@ const baseUrl: SeoAuditRule = {
     const saved = typeof raw === 'string' ? raw.trim() : raw == null ? '' : JSON.stringify(raw);
     const check = checkSiteUrl(saved);
     const destination: EditorDestination = { kind: 'site', field: 'baseUrl' };
-    const why = 'Without it the website has no canonical links, sitemap, sharing image addresses or structured data, so search engines and link previews cannot tell which address is the site’s own.';
+    const why =
+      'Without it the website has no canonical links, sitemap, sharing image addresses or structured data, so search engines and link previews cannot tell which address is the site’s own.';
     if (!check.ok)
-      return [finding('technical', { severity: 'warning', code: 'SEO_BASE_URL_INVALID', message: `The public site URL “${saved}” can’t be used. ${check.message}`, site: 'baseUrl', explanation: why, aiFixable: false, destination })];
-    if (!check.url) return [finding('technical', { severity: 'warning', code: 'SEO_BASE_URL_MISSING', message: 'No public site URL is set.', site: 'baseUrl', explanation: why, aiFixable: false, destination })];
+      return [
+        finding('technical', {
+          severity: 'warning',
+          code: 'SEO_BASE_URL_INVALID',
+          message: `The public site URL “${saved}” can’t be used. ${check.message}`,
+          site: 'baseUrl',
+          explanation: why,
+          aiFixable: false,
+          destination
+        })
+      ];
+    if (!check.url)
+      return [
+        finding('technical', {
+          severity: 'warning',
+          code: 'SEO_BASE_URL_MISSING',
+          message: 'No public site URL is set.',
+          site: 'baseUrl',
+          explanation: why,
+          aiFixable: false,
+          destination
+        })
+      ];
     // A folder alone (#2916) builds the site under it, with no address to link to.
     if (check.url.startsWith('/'))
-      return [finding('technical', { severity: 'warning', code: 'SEO_BASE_URL_MISSING', message: `The public site URL names only the folder ${check.url}, with no address.`, site: 'baseUrl', explanation: why, aiFixable: false, destination })];
+      return [
+        finding('technical', {
+          severity: 'warning',
+          code: 'SEO_BASE_URL_MISSING',
+          message: `The public site URL names only the folder ${check.url}, with no address.`,
+          site: 'baseUrl',
+          explanation: why,
+          aiFixable: false,
+          destination
+        })
+      ];
     const stand = placeholderHost(check.url);
     if (stand)
       return [
@@ -118,7 +188,8 @@ const baseUrl: SeoAuditRule = {
           code: 'SEO_BASE_URL_PLACEHOLDER',
           message: `The public site URL “${check.url}” ${standIn(stand)}.`,
           site: 'baseUrl',
-          explanation: 'Every canonical link, sitemap line, sharing image address and piece of structured data names the public URL, so search engines and link previews would be sent somewhere that is not the website. Enter the address the website is published at.',
+          explanation:
+            'Every canonical link, sitemap line, sharing image address and piece of structured data names the public URL, so search engines and link previews would be sent somewhere that is not the website. Enter the address the website is published at.',
           aiFixable: false,
           destination
         })
@@ -141,7 +212,8 @@ const siteHidden: SeoAuditRule = {
         code: 'SEO_SITE_NOINDEX',
         message: 'The whole site asks search engines not to list it.',
         site: 'noindex',
-        explanation: 'Site visibility hides every page from search engines and leaves out the sitemap and the files for AI agents, as for a staging site or an intranet. Turn it off when the site should be found.',
+        explanation:
+          'Site visibility hides every page from search engines and leaves out the sitemap and the files for AI agents, as for a staging site or an intranet. Turn it off when the site should be found.',
         aiFixable: false,
         destination: { kind: 'site', field: 'noindex' }
       })
@@ -161,7 +233,8 @@ const homeNoindex: SeoAuditRule = {
         message: 'The Home page asks search engines not to list it.',
         owner: { kind: 'page', id: state.site.homePageId },
         site: 'noindex',
-        explanation: 'The Home page is where search engines and AI answer engines start reading a site; hidden, the site is unlikely to be found by its name.',
+        explanation:
+          'The Home page is where search engines and AI answer engines start reading a site; hidden, the site is unlikely to be found by its name.',
         aiFixable: true,
         destination: { kind: 'pageSeo', pageId: state.site.homePageId, field: 'noindex' }
       })
@@ -202,7 +275,10 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
               severity: 'warning',
               code: `${CODE}_MISSING`,
               message: `${named(state, d)} has no ${what}.`,
-              explanation: field === 'title' ? 'The browser title is the link search results show; without one the page is listed by its address.' : 'Search results and AI answers describe a page by its description; without one they pick words from the page themselves.',
+              explanation:
+                field === 'title'
+                  ? 'The browser title is the link search results show; without one the page is listed by its address.'
+                  : 'Search results and AI answers describe a page by its description; without one they pick words from the page themselves.',
               ...where
             })
           );
@@ -230,7 +306,10 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
               severity: 'info',
               code: `${CODE}_LENGTH`,
               message: `${named(state, d)} has a ${what} of ${length.chars} characters; ${reads.min} to ${reads.max} reads best.`,
-              explanation: status === 'long' ? `Search results cut a ${what} this long short.` : `A ${what} this short says little about the page in search results.`,
+              explanation:
+                status === 'long'
+                  ? `Search results cut a ${what} this long short.`
+                  : `A ${what} this short says little about the page in search results.`,
               ...where
             })
           );
@@ -245,7 +324,8 @@ const socialImage: SeoAuditRule = {
   id: 'social-image',
   check({ state, documents }) {
     const out: SeoFinding[] = [];
-    const explanation = 'Links shared in messages and social posts show the sharing image; without one they show only words, and are passed over.';
+    const explanation =
+      'Links shared in messages and social posts show the sharing image; without one they show only words, and are passed over.';
     // Each collection's index and term archive is shared too, always with the site's image, and counts as one page,
     // its first, as the SEO overview lists it: the rest of its series is shared the same way.
     const archives = archivePages(publishedState(state))
@@ -301,7 +381,8 @@ const favicon: SeoAuditRule = {
         code: 'SEO_FAVICON_MISSING',
         message: 'The site has no icon of its own: browser tabs and search results show a letter in its place.',
         site: 'favicon',
-        explanation: 'Search results and browser tabs show the site’s icon beside its name; one of its own makes the site recognizable at a glance.',
+        explanation:
+          'Search results and browser tabs show the site’s icon beside its name; one of its own makes the site recognizable at a glance.',
         aiFixable: false,
         destination: { kind: 'site', field: 'favicon' }
       })
@@ -313,11 +394,22 @@ const favicon: SeoAuditRule = {
  * The links that bring a visitor to a page from somewhere else on the website, each with the page it leads to. A link
  * on the page itself, or in a header or footer only the page itself shows, leads nowhere new.
  */
-export function incomingLinks({ state, documents, links }: Pick<SeoAuditContext, 'state' | 'documents' | 'links'>): Array<SiteLink & { pageId: string }> {
+export function incomingLinks({
+  state,
+  documents,
+  links
+}: Pick<SeoAuditContext, 'state' | 'documents' | 'links'>): Array<SiteLink & { pageId: string }> {
   // Anything published besides pages shows both shared parts: an entry's page or a collection's index.
   const others = documents.some((d) => d.subject.kind === 'entry') || archivePages(state).length > 0;
   const published = new Set(documents.flatMap((d) => (d.subject.kind === 'page' ? [d.subject.pageId] : [])));
-  const showing = Object.fromEntries(SHELL_PARTS.map((part) => [part, pagesShowing(state, part).filter((p) => published.has(p.id)).map((p) => p.id)]));
+  const showing = Object.fromEntries(
+    SHELL_PARTS.map((part) => [
+      part,
+      pagesShowing(state, part)
+        .filter((p) => published.has(p.id))
+        .map((p) => p.id)
+    ])
+  );
   return links().filter((l): l is SiteLink & { pageId: string } => {
     if (!l.pageId) return false;
     if (l.owner.kind === 'page' && l.owner.id === l.pageId) return false;
@@ -362,7 +454,9 @@ const unlinkedPages: SeoAuditRule = {
   id: 'unlinked-pages',
   check(context) {
     const { state, documents } = context;
-    const pages = documents.filter((d) => d.subject.kind === 'page' && d.visibility.indexable && d.subject.pageId !== state.site.homePageId);
+    const pages = documents.filter(
+      (d) => d.subject.kind === 'page' && d.visibility.indexable && d.subject.pageId !== state.site.homePageId
+    );
     if (!pages.length) return [];
     const reached = new Set([...incomingLinks(context).map((l) => l.pageId), ...searchLinked(context)]);
     return pages
@@ -374,7 +468,8 @@ const unlinkedPages: SeoAuditRule = {
           message: `No link on the rest of the site leads to ${named(state, d)}.`,
           owner: ownerOf(d),
           site: 'incoming-links',
-          explanation: 'Search engines and visitors find pages by following links; a page nothing links to may never be found. Link to it from a menu or a related page.',
+          explanation:
+            'Search engines and visitors find pages by following links; a page nothing links to may never be found. Link to it from a menu or a related page.',
           aiFixable: false
         })
       );
@@ -385,12 +480,21 @@ const unlinkedPages: SeoAuditRule = {
 function linkFix(state: ProjectState, l: SiteLink): { owner: Owner; nodeId?: string; site: string; destination?: EditorDestination } {
   if (l.owner.kind === 'entry') {
     const at = Object.values(state.collections).find((c) => Object.hasOwn(c.entries, l.owner.id));
-    return { owner: l.owner, site: `link|${l.key}`, ...(at ? { destination: { kind: 'entry', collectionId: at.settings.id, entryId: l.owner.id, field: 'body' } } : {}) };
+    return {
+      owner: l.owner,
+      site: `link|${l.key}`,
+      ...(at ? { destination: { kind: 'entry', collectionId: at.settings.id, entryId: l.owner.id, field: 'body' } } : {})
+    };
   }
   const owner = l.owner as OwnerRef;
   // A layout's link is told apart by the entry whose page shows it, when its words differ from entry to entry.
   const entryId = l.owner.kind === 'template' ? l.entryId : undefined;
-  return { owner, nodeId: l.nodeId, site: `link|${l.nodeId}|${l.key}${entryId ? `|${entryId}` : ''}`, destination: { kind: 'element', owner, nodeId: l.nodeId, ...(entryId ? { entryId } : {}) } };
+  return {
+    owner,
+    nodeId: l.nodeId,
+    site: `link|${l.nodeId}|${l.key}${entryId ? `|${entryId}` : ''}`,
+    destination: { kind: 'element', owner, nodeId: l.nodeId, ...(entryId ? { entryId } : {}) }
+  };
 }
 
 const genericLinkText: SeoAuditRule = {
@@ -404,9 +508,14 @@ const genericLinkText: SeoAuditRule = {
           severity: 'info',
           code: 'SEO_LINK_TEXT_GENERIC',
           message: `A link says only “${seoText(l.label)}”${l.owner.kind === 'shell' ? ` in the shared ${l.owner.id}` : ''}.`,
-          explanation: 'Search engines, screen readers and AI agents read a link’s words to learn where it goes; words that name the destination say so where “read more” cannot.',
+          explanation:
+            'Search engines, screen readers and AI agents read a link’s words to learn where it goes; words that name the destination say so where “read more” cannot.',
           // A page's, the shared header's or footer's, or an entry's link is the AI's to reword (not a synced entry's); a collection's layouts are opened to be changed.
-          aiFixable: l.owner.kind === 'page' || l.owner.kind === 'shell' || (l.owner.kind === 'entry' && Object.values(state.collections).some((c) => Object.hasOwn(c.entries, l.owner.id) && !isSyncedCollection(c.settings))),
+          aiFixable:
+            l.owner.kind === 'page' ||
+            l.owner.kind === 'shell' ||
+            (l.owner.kind === 'entry' &&
+              Object.values(state.collections).some((c) => Object.hasOwn(c.entries, l.owner.id) && !isSyncedCollection(c.settings))),
           ...linkFix(state, l)
         })
       );
@@ -444,7 +553,9 @@ const brokenOwnLinks: SeoAuditRule = {
   check({ state, links }) {
     const own = links().flatMap((l) => {
       if (l.link.type !== 'url') return [];
-      const at = ownSiteAddress(state, l.link.target) ?? (/^http:/i.test(l.link.target) ? ownSiteAddress(state, l.link.target.replace(/^http:/i, 'https:')) : null);
+      const at =
+        ownSiteAddress(state, l.link.target) ??
+        (/^http:/i.test(l.link.target) ? ownSiteAddress(state, l.link.target.replace(/^http:/i, 'https:')) : null);
       return at ? [{ l, at }] : [];
     });
     if (!own.length) return [];
@@ -493,7 +604,12 @@ function shownEntries(state: ProjectState, documents: readonly EffectiveSeo[]) {
   return documents.flatMap((d) => {
     const e = entryOf(state, d);
     // Damaged text (a block that is not one) is Project health's to report.
-    return e && Array.isArray(e.entry.body) && e.entry.body.every(isRichBlock) && websiteShowsText(live, live.collections[e.collection.settings.id] ?? e.collection, e.entry) ? [{ ...e, what: `${e.collection.settings.name}: “${e.entry.title}”` }] : [];
+    return e &&
+      Array.isArray(e.entry.body) &&
+      e.entry.body.every(isRichBlock) &&
+      websiteShowsText(live, live.collections[e.collection.settings.id] ?? e.collection, e.entry)
+      ? [{ ...e, what: `${e.collection.settings.name}: “${e.entry.title}”` }]
+      : [];
   });
 }
 
@@ -508,9 +624,16 @@ const entryImages: SeoAuditRule = {
         out.push(
           finding('agentic', {
             ...d,
-            explanation: 'Search engines, screen readers and AI agents know a picture only by its description. Mark it decorative if it adds nothing to the text.',
+            explanation:
+              'Search engines, screen readers and AI agents know a picture only by its description. Mark it decorative if it adds nothing to the text.',
             aiFixable: false,
-            destination: { kind: 'entry', collectionId: collection.settings.id, entryId: entry.id, field: 'body', ...(picture ? { picture } : {}) }
+            destination: {
+              kind: 'entry',
+              collectionId: collection.settings.id,
+              entryId: entry.id,
+              field: 'body',
+              ...(picture ? { picture } : {})
+            }
           })
         );
       }
@@ -534,7 +657,10 @@ const entryHeadings: SeoAuditRule = {
         if (isImageBlock(b) || !Object.hasOwn(HEADING_LEVEL, b.type)) return;
         const next = HEADING_LEVEL[b.type];
         if (level && next > level + 1) {
-          const words = 'spans' in b && Array.isArray(b.spans) ? seoText(b.spans.map((sp) => (typeof sp?.text === 'string' ? sp.text : '')).join('')) : '';
+          const words =
+            'spans' in b && Array.isArray(b.spans)
+              ? seoText(b.spans.map((sp) => (typeof sp?.text === 'string' ? sp.text : '')).join(''))
+              : '';
           out.push(
             finding('agentic', {
               severity: 'warning',
@@ -542,7 +668,8 @@ const entryHeadings: SeoAuditRule = {
               message: `${what}: the heading${words ? ` “${words}”` : ''} is a Heading ${next} after a Heading ${level}, skipping a level.`,
               owner: { kind: 'entry', id: entry.id },
               site: `body|heading|${i}`,
-              explanation: 'Search engines, screen readers and AI agents read headings as the outline of the text; a skipped level makes that outline look like something is missing.',
+              explanation:
+                'Search engines, screen readers and AI agents read headings as the outline of the text; a skipped level makes that outline look like something is missing.',
               aiFixable: !isSyncedCollection(collection.settings),
               destination: { kind: 'entry', collectionId: collection.settings.id, entryId: entry.id, field: 'body' }
             })
@@ -572,9 +699,11 @@ const agenticDiscovery: SeoAuditRule = {
       finding('agentic', {
         severity: 'warning',
         code: 'SEO_LLMS_TXT_EMPTY',
-        message: 'llms.txt lists no pages or posts: every one is a draft, hidden from search engines, a copy of another address, or under a path Crawlers closes.',
+        message:
+          'llms.txt lists no pages or posts: every one is a draft, hidden from search engines, a copy of another address, or under a path Crawlers closes.',
         site: 'llmsTxt',
-        explanation: 'llms.txt lists only what search engines may list and crawlers may fetch, so AI agents are told of nothing on the site. Let search engines list the pages you want found, and open their paths to crawlers.',
+        explanation:
+          'llms.txt lists only what search engines may list and crawlers may fetch, so AI agents are told of nothing on the site. Let search engines list the pages you want found, and open their paths to crawlers.',
         aiFixable: false
       })
     ];
@@ -603,7 +732,9 @@ const crawlerPolicy: SeoAuditRule = {
     const rules = crawlerRules(state.site);
     const found: SeoFinding[] = [];
     const report = (kind: CrawlerKind, pillar: SeoPillar, code: string, who: string, explanation: string) => {
-      const blocked = KNOWN_CRAWLERS.filter((c) => c.kind === kind).map((c) => ({ token: c.token, why: unexpectedlyBlocked(rules, c.token) })).filter((c) => c.why);
+      const blocked = KNOWN_CRAWLERS.filter((c) => c.kind === kind)
+        .map((c) => ({ token: c.token, why: unexpectedlyBlocked(rules, c.token) }))
+        .filter((c) => c.why);
       if (!blocked.length) return;
       const why = blocked.some((c) => c.why === 'path') ? 'a path closes every page to all crawlers' : 'Custom keeps them out by name';
       found.push(
@@ -618,9 +749,21 @@ const crawlerPolicy: SeoAuditRule = {
         })
       );
     };
-    report('search', 'technical', 'SEO_SEARCH_CRAWLERS_BLOCKED', 'search engines', 'A search engine kept out of every page can’t crawl the website: its results show the pages without their titles and descriptions, if at all. Let it in, or close only the paths you mean to.');
+    report(
+      'search',
+      'technical',
+      'SEO_SEARCH_CRAWLERS_BLOCKED',
+      'search engines',
+      'A search engine kept out of every page can’t crawl the website: its results show the pages without their titles and descriptions, if at all. Let it in, or close only the paths you mean to.'
+    );
     if (!blocksAiReaders(rules))
-      report('ai-search', 'agentic', 'SEO_AI_SEARCH_CRAWLERS_BLOCKED', 'AI search engines', 'AI answer engines kept out of every page can’t read or cite the website when people ask about what it covers. Let them in, or choose “Traditional search engines only” if keeping them out is the intent.');
+      report(
+        'ai-search',
+        'agentic',
+        'SEO_AI_SEARCH_CRAWLERS_BLOCKED',
+        'AI search engines',
+        'AI answer engines kept out of every page can’t read or cite the website when people ask about what it covers. Let them in, or choose “Traditional search engines only” if keeping them out is the intent.'
+      );
     return found;
   }
 };
@@ -641,9 +784,12 @@ const entityReadiness: SeoAuditRule = {
         finding('entity', {
           severity: 'warning',
           code: 'SEO_ENTITY_IDENTITY_MISSING',
-          message: who.chosen ? 'The site’s publisher has no name.' : 'The site doesn’t say who publishes it: an organization, a local business or a person.',
+          message: who.chosen
+            ? 'The site’s publisher has no name.'
+            : 'The site doesn’t say who publishes it: an organization, a local business or a person.',
           site: 'identity',
-          explanation: 'Search engines and AI answer engines describe a site by the entity behind it. Saying who that is, by name, lets them connect the site to the business or person people ask about.',
+          explanation:
+            'Search engines and AI answer engines describe a site by the entity behind it. Saying who that is, by name, lets them connect the site to the business or person people ask about.',
           aiFixable: false,
           destination: { kind: 'site', field: 'identity' }
         })
@@ -655,7 +801,8 @@ const entityReadiness: SeoAuditRule = {
         code: 'SEO_ENTITY_SAME_AS_MISSING',
         message: `The site names ${who.kind === 'Person' ? 'its author' : 'its publisher'} but links to no profile that confirms who that is.`,
         site: 'sameAs',
-        explanation: 'Profiles elsewhere (Wikidata, LinkedIn, GitHub, X, YouTube) let search engines and AI answer engines confirm the publisher is the one they know, rather than another with the same name.',
+        explanation:
+          'Profiles elsewhere (Wikidata, LinkedIn, GitHub, X, YouTube) let search engines and AI answer engines confirm the publisher is the one they know, rather than another with the same name.',
         aiFixable: false,
         destination: { kind: 'site', field: 'sameAs' }
       })
@@ -677,7 +824,8 @@ export function pageStructuredDataFinding(state: ProjectState, d: EffectiveSeo):
   const found = inspectPageStructuredData(seo?.structuredData);
   // A service, product or event is named by the page's own title (generator/structured-data.ts): with a blank
   // one the entity is left out, however complete its facts are.
-  const unnamed = found.ready && found.type !== 'WebPage' && found.type !== 'AboutPage' && found.type !== 'ContactPage' && !seoText(page.title);
+  const unnamed =
+    found.ready && found.type !== 'WebPage' && found.type !== 'AboutPage' && found.type !== 'ContactPage' && !seoText(page.title);
   if (!found.issues.length && !unnamed) return null;
   const ready = found.ready && !unnamed;
   return finding('entity', {
@@ -686,10 +834,10 @@ export function pageStructuredDataFinding(state: ProjectState, d: EffectiveSeo):
     message: unnamed
       ? `${named(state, d)} is marked as ${typePhrase(found.type)}, but its structured data can’t name it until the page has a title: ${['Add the page’s title.', ...found.issues.map((i) => i.message)].join(' ')}`
       : ready
-      ? `${named(state, d)} has structured data that can’t all be used: ${found.issues.map((i) => i.message).join(' ')}`
-      : found.type === 'WebPage'
-        ? `${named(state, d)} has a page type that can’t be used: ${found.issues.map((i) => i.message).join(' ')}`
-        : `${named(state, d)} is marked as ${typePhrase(found.type)}, but its structured data can’t name it until its facts are complete: ${found.issues.map((i) => i.message).join(' ')}`,
+        ? `${named(state, d)} has structured data that can’t all be used: ${found.issues.map((i) => i.message).join(' ')}`
+        : found.type === 'WebPage'
+          ? `${named(state, d)} has a page type that can’t be used: ${found.issues.map((i) => i.message).join(' ')}`
+          : `${named(state, d)} is marked as ${typePhrase(found.type)}, but its structured data can’t name it until its facts are complete: ${found.issues.map((i) => i.message).join(' ')}`,
     owner: ownerOf(d),
     site: 'structuredData',
     explanation: ready
@@ -714,7 +862,12 @@ const pageStructuredData: SeoAuditRule = {
  * its values can't be used. `only` keeps the issues that are the collection's or the entry's own. Only the author knows
  * the facts, so the AI is not offered to fill them in.
  */
-export function entryStructuredDataFinding(state: ProjectState, d: EffectiveSeo, only?: (i: EntryStructuredIssue) => boolean, count = 1): SeoFinding | null {
+export function entryStructuredDataFinding(
+  state: ProjectState,
+  d: EffectiveSeo,
+  only?: (i: EntryStructuredIssue) => boolean,
+  count = 1
+): SeoFinding | null {
   if (d.subject.kind !== 'entry' || !d.visibility.indexable) return null;
   const e = entryOf(state, d);
   if (!e?.entry || !e.collection?.settings) return null;
@@ -744,7 +897,16 @@ export function entryStructuredDataFinding(state: ProjectState, d: EffectiveSeo,
         : 'Until the facts it needs (a price and its currency, a start date, an address) are there, the page’s structured data leaves the entity out; the rest of it is written as before.'
     }${shared ? ` The type, the field each fact is read from and the currency are chosen in the ${collectionName} collection’s settings.` : ''}`,
     aiFixable: false,
-    ...(shared ? {} : { destination: { kind: 'entry' as const, collectionId: e.collection.settings.id, entryId: e.entry.id, field: issues.some((i) => i.fact === 'title') ? ('title' as const) : ('structuredType' as const) } })
+    ...(shared
+      ? {}
+      : {
+          destination: {
+            kind: 'entry' as const,
+            collectionId: e.collection.settings.id,
+            entryId: e.entry.id,
+            field: issues.some((i) => i.fact === 'title') ? ('title' as const) : ('structuredType' as const)
+          }
+        })
   });
 }
 
@@ -820,13 +982,35 @@ const publisherAddresses: SeoAuditRule = {
   check({ state }) {
     const who = sitePublisher(state.site, isLibraryImage(state));
     const out: SeoFinding[] = [];
-    const explanation = 'The pages’ structured data names these addresses as the publisher’s, so search engines and AI answer engines would try to confirm who publishes the site at an address that is nobody’s. Enter the real address, or clear it.';
+    const explanation =
+      'The pages’ structured data names these addresses as the publisher’s, so search engines and AI answer engines would try to confirm who publishes the site at an address that is nobody’s. Enter the real address, or clear it.';
     const own = who.url ? placeholderHost(who.url) : null;
     if (who.url && own)
-      out.push(finding('entity', { severity: 'warning', code: 'SEO_PUBLISHER_URL_PLACEHOLDER', message: `The publisher’s web address ${who.url} ${standIn(own)}.`, site: 'identity.url', explanation, aiFixable: false, destination: { kind: 'site', field: 'publisherUrl' } }));
+      out.push(
+        finding('entity', {
+          severity: 'warning',
+          code: 'SEO_PUBLISHER_URL_PLACEHOLDER',
+          message: `The publisher’s web address ${who.url} ${standIn(own)}.`,
+          site: 'identity.url',
+          explanation,
+          aiFixable: false,
+          destination: { kind: 'site', field: 'publisherUrl' }
+        })
+      );
     for (const profile of who.sameAs) {
       const stand = placeholderHost(profile);
-      if (stand) out.push(finding('entity', { severity: 'warning', code: 'SEO_PUBLISHER_PROFILE_PLACEHOLDER', message: `The publisher’s profile ${profile} ${standIn(stand)}.`, site: `sameAs|${profile}`, explanation, aiFixable: false, destination: { kind: 'site', field: 'sameAs' } }));
+      if (stand)
+        out.push(
+          finding('entity', {
+            severity: 'warning',
+            code: 'SEO_PUBLISHER_PROFILE_PLACEHOLDER',
+            message: `The publisher’s profile ${profile} ${standIn(stand)}.`,
+            site: `sameAs|${profile}`,
+            explanation,
+            aiFixable: false,
+            destination: { kind: 'site', field: 'sameAs' }
+          })
+        );
     }
     return out;
   }
@@ -845,14 +1029,20 @@ const localBusinessDetails: SeoAuditRule = {
     const address = !!seoText(who.address) || who.areaServed.length > 0;
     const contact = !!seoText(who.telephone) || who.openingHours.length > 0;
     if (address && contact) return [];
-    const missing = !address && !contact ? 'no address or service area, and no telephone number or opening hours' : !address ? 'no address or service area' : 'no telephone number or opening hours';
+    const missing =
+      !address && !contact
+        ? 'no address or service area, and no telephone number or opening hours'
+        : !address
+          ? 'no address or service area'
+          : 'no telephone number or opening hours';
     return [
       finding('entity', {
         severity: 'warning',
         code: 'SEO_LOCAL_BUSINESS_DETAILS_MISSING',
         message: `The site is published by a local business with ${missing}.`,
         site: 'identity.local',
-        explanation: 'The site’s structured data tells search engines and maps where a local business is, by its address or, for one that works at its customers’ homes, the areas it serves, and how to reach it, by its telephone number or opening hours. Without them it names a business no one can find. Some rich results, such as Google’s business details, still need a street address.',
+        explanation:
+          'The site’s structured data tells search engines and maps where a local business is, by its address or, for one that works at its customers’ homes, the areas it serves, and how to reach it, by its telephone number or opening hours. Without them it names a business no one can find. Some rich results, such as Google’s business details, still need a street address.',
         aiFixable: false,
         destination: { kind: 'site', field: 'identity' }
       })
@@ -888,7 +1078,8 @@ const canonicalOverrides: SeoAuditRule = {
       for (const p of archivePages(live)) if (!at.has(p.route.toLowerCase())) at.set(p.route.toLowerCase(), archiveNoindex(live, p));
       const kept = new Map(liveRedirects(live).map((r) => [redirectKey(r.from), r.to.toLowerCase()]));
       const drafts = new Set<string>();
-      for (const p of Object.values(state.pages)) if (typeof p.route === 'string' && p.draft === true && p.id !== state.site.homePageId) drafts.add(p.route.toLowerCase());
+      for (const p of Object.values(state.pages))
+        if (typeof p.route === 'string' && p.draft === true && p.id !== state.site.homePageId) drafts.add(p.route.toLowerCase());
       for (const e of siteEntries(state)) if (isDraftEntry(e.entry)) drafts.add(e.route.toLowerCase());
       return (route: string) => {
         const key = route.toLowerCase();
@@ -905,7 +1096,9 @@ const canonicalOverrides: SeoAuditRule = {
         owner: ownerOf(d),
         site: 'canonical',
         aiFixable: false,
-        destination: (d.subject.kind === 'page' ? { kind: 'pageSeo', pageId: d.subject.pageId, field: 'canonical' } : { kind: 'entry', collectionId: d.subject.collectionId, entryId: d.subject.entryId, field: 'canonical' }) as EditorDestination
+        destination: (d.subject.kind === 'page'
+          ? { kind: 'pageSeo', pageId: d.subject.pageId, field: 'canonical' }
+          : { kind: 'entry', collectionId: d.subject.collectionId, entryId: d.subject.entryId, field: 'canonical' }) as EditorDestination
       };
       const check = typeof saved === 'string' ? checkCanonicalUrl(saved) : null;
       if (!check?.ok || !check.url) {
@@ -914,7 +1107,8 @@ const canonicalOverrides: SeoAuditRule = {
             severity: 'warning',
             code: 'SEO_CANONICAL_INVALID',
             message: `${named(state, d)} has a canonical URL that can’t be used${check && !check.ok ? `: ${check.message}` : '.'}`,
-            explanation: 'The website leaves a canonical URL it can’t use out, and names the page’s own address instead, so search engines are not told the original the author meant. Correct it, or clear it.',
+            explanation:
+              'The website leaves a canonical URL it can’t use out, and names the page’s own address instead, so search engines are not told the original the author meant. Correct it, or clear it.',
             ...where
           })
         );
@@ -927,7 +1121,8 @@ const canonicalOverrides: SeoAuditRule = {
             severity: 'warning',
             code: 'SEO_CANONICAL_INSECURE',
             message: `${named(state, d)} names ${url} as its canonical URL, over plain http while the website is on https.`,
-            explanation: 'Search engines prefer the secure address, and a canonical URL over http asks them to list the insecure one instead, or to ignore the canonical URL as a mistake. Write it with https://.',
+            explanation:
+              'Search engines prefer the secure address, and a canonical URL over http asks them to list the insecure one instead, or to ignore the canonical URL as a mistake. Write it with https://.',
             ...where
           })
         );
@@ -941,13 +1136,24 @@ const canonicalOverrides: SeoAuditRule = {
       answer ??= lookup();
       const found = answer(at.route);
       if (found === 'listed') continue;
-      const what = found === 'noindex' ? 'a page that asks search engines not to list it' : found === 'draft' ? 'a draft, which is not on the website' : 'an address where the website has no page';
+      const what =
+        found === 'noindex'
+          ? 'a page that asks search engines not to list it'
+          : found === 'draft'
+            ? 'a draft, which is not on the website'
+            : 'an address where the website has no page';
       out.push(
         finding('technical', {
           severity: 'warning',
-          code: found === 'noindex' ? 'SEO_CANONICAL_TARGET_NOINDEX' : found === 'draft' ? 'SEO_CANONICAL_TARGET_DRAFT' : 'SEO_CANONICAL_TARGET_MISSING',
+          code:
+            found === 'noindex'
+              ? 'SEO_CANONICAL_TARGET_NOINDEX'
+              : found === 'draft'
+                ? 'SEO_CANONICAL_TARGET_DRAFT'
+                : 'SEO_CANONICAL_TARGET_MISSING',
           message: `${named(state, d)} names ${url} as its canonical URL: ${what}.`,
-          explanation: 'A canonical URL tells search engines to list that address in this page’s place. When they can’t list it either, neither may be shown in search results. Point it at a page search engines may list, or clear it so the page is its own.',
+          explanation:
+            'A canonical URL tells search engines to list that address in this page’s place. When they can’t list it either, neither may be shown in search results. Point it at a page search engines may list, or clear it so the page is its own.',
           ...where
         })
       );
@@ -968,9 +1174,17 @@ function linksEntries(nodes: Record<string, GraphNode>, children: readonly strin
   return children.some((id) => {
     if (seen.has(id) || !Object.hasOwn(nodes, id)) return false;
     seen.add(id);
-    const n = nodes[id] as GraphNode & { link?: unknown; props?: Record<string, unknown>; children?: unknown; slots?: Record<string, string[]> };
+    const n = nodes[id] as GraphNode & {
+      link?: unknown;
+      props?: Record<string, unknown>;
+      children?: unknown;
+      slots?: Record<string, string[]>;
+    };
     if (isEntryLink(n.link) || (n.kind === 'instance' && Object.values(n.props ?? {}).some(isEntryLink))) return true;
-    const inner = [...(Array.isArray(n.children) ? (n.children as string[]) : []), ...Object.keys(n.slots ?? {}).flatMap((slot) => slotChildren(n, slot))];
+    const inner = [
+      ...(Array.isArray(n.children) ? (n.children as string[]) : []),
+      ...Object.keys(n.slots ?? {}).flatMap((slot) => slotChildren(n, slot))
+    ];
     return linksEntries(nodes, inner, seen);
   });
 }
@@ -994,18 +1208,26 @@ const collectionArchives: SeoAuditRule = {
     const reach = () => {
       const entries = siteEntries(live);
       const entryCollection = new Map(entries.map((e) => [e.entry.id, e.collection.settings.id]));
-      const routeCollection = new Map<string, string>([...entries.map((e) => [e.route.toLowerCase(), e.collection.settings.id] as const), ...pages.map((p) => [p.route.toLowerCase(), p.collectionId] as const)]);
+      const routeCollection = new Map<string, string>([
+        ...entries.map((e) => [e.route.toLowerCase(), e.collection.settings.id] as const),
+        ...pages.map((p) => [p.route.toLowerCase(), p.collectionId] as const)
+      ]);
       const kept = new Map(liveRedirects(live).map((r) => [redirectKey(r.from), r.to.toLowerCase()]));
       const found = new Set<string>();
       // The shared header and footer bring visitors in from wherever else they show: a page that shows them, or another
       // collection's pages.
-      const pagesWith = Object.fromEntries(SHELL_PARTS.map((part) => [part, pagesShowing(live, part).some((p) => Object.hasOwn(live.pages, p.id))]));
+      const pagesWith = Object.fromEntries(
+        SHELL_PARTS.map((part) => [part, pagesShowing(live, part).some((p) => Object.hasOwn(live.pages, p.id))])
+      );
       const collectionsShown = new Set([...entries.map((e) => e.collection.settings.id), ...pages.map((p) => p.collectionId)]);
-      const shownOutside = (part: string, collectionId: string) => pagesWith[part] || [...collectionsShown].some((id) => id !== collectionId);
+      const shownOutside = (part: string, collectionId: string) =>
+        pagesWith[part] || [...collectionsShown].some((id) => id !== collectionId);
       // A collection loop (a repeat over a query, outside any component) on a page or the header or footer links to the
       // entries it lists when its rows carry their links: siteLinks reads only components' lists.
       const loopSources: Array<{ tree: NodeTree; part?: string }> = [
-        ...live.site.pageOrder.flatMap((id) => (Object.hasOwn(live.pages, id) && typeof live.pages[id]?.route === 'string' ? [{ tree: live.pages[id] as NodeTree }] : [])),
+        ...live.site.pageOrder.flatMap((id) =>
+          Object.hasOwn(live.pages, id) && typeof live.pages[id]?.route === 'string' ? [{ tree: live.pages[id] as NodeTree }] : []
+        ),
         ...SHELL_PARTS.map((part) => ({ tree: live.site.shell[part], part }))
       ];
       for (const { tree, part } of loopSources) {
@@ -1023,13 +1245,22 @@ const collectionArchives: SeoAuditRule = {
         if (l.link.type === 'collection') to = l.link.target;
         else if (l.link.type === 'entry') to = entryCollection.get(l.link.target);
         else if (l.link.type === 'url') {
-          const at = ownSiteAddress(state, l.link.target) ?? (/^http:/i.test(l.link.target) ? ownSiteAddress(state, l.link.target.replace(/^http:/i, 'https:')) : null);
+          const at =
+            ownSiteAddress(state, l.link.target) ??
+            (/^http:/i.test(l.link.target) ? ownSiteAddress(state, l.link.target.replace(/^http:/i, 'https:')) : null);
           const route = at?.route.toLowerCase();
           if (route) to = routeCollection.get(route) ?? routeCollection.get(kept.get(route) ?? '');
         }
         if (!to) continue;
         // The collection's own layouts and entries' text bring no one in from elsewhere.
-        if (l.owner.kind === 'template' || l.owner.kind === 'archive' ? l.owner.id === to : l.owner.kind === 'entry' ? entryCollection.get(l.owner.id) === to : false) continue;
+        if (
+          l.owner.kind === 'template' || l.owner.kind === 'archive'
+            ? l.owner.id === to
+            : l.owner.kind === 'entry'
+              ? entryCollection.get(l.owner.id) === to
+              : false
+        )
+          continue;
         if (l.owner.kind === 'shell' && !shownOutside(l.owner.id, to)) continue;
         found.add(to);
       }
@@ -1045,7 +1276,8 @@ const collectionArchives: SeoAuditRule = {
             message: `${name(index.collectionId)} publishes an index at ${index.route} with no published entries to list.`,
             owner,
             site: 'archive',
-            explanation: 'The index is a page of the website and is listed in the sitemap, so search engines and visitors find a page with nothing on it. Publish an entry, or turn the collection’s index page off until it has one.',
+            explanation:
+              'The index is a page of the website and is listed in the sitemap, so search engines and visitors find a page with nothing on it. Publish an entry, or turn the collection’s index page off until it has one.',
             aiFixable: false
           })
         );
@@ -1060,7 +1292,8 @@ const collectionArchives: SeoAuditRule = {
           message: `No link on the rest of the site leads to ${name(index.collectionId)}: neither its index at ${index.route} nor any of its entries.`,
           owner,
           site: 'incoming-links',
-          explanation: 'Search engines and visitors find pages by following links; a collection nothing links to may never be found, beyond its line in the sitemap. Link to its index from a menu, or to its entries from a page.',
+          explanation:
+            'Search engines and visitors find pages by following links; a collection nothing links to may never be found, beyond its line in the sitemap. Link to its index from a menu, or to its entries from a page.',
           aiFixable: true
         })
       );

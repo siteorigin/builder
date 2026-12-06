@@ -13,11 +13,14 @@ await createProject(win, { name: 'Expo Hall', parentDir: join(WORK, 'sites'), st
 const project = () => win.evaluate(() => window.builder.project.snapshot());
 const snapshot = async () => (await project()).state;
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const text = (s) => s.replace(/\s+/g, ' ').trim();
 const cmdk = win.locator('.cmdk');
 /** What the app tooltip says over a control: the pointer rests on it, the bubble is read, and Escape puts it away (the menu stays open). */
@@ -35,7 +38,9 @@ const input = cmdk.getByRole('combobox');
 const openCmdk = async (q) => {
   await win.keyboard.press(`${MOD}+K`);
   await cmdk.waitFor();
-  await eventually(async () => assert.equal(await input.evaluate((el) => el === document.activeElement), true, 'the search has the cursor'));
+  await eventually(async () =>
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true, 'the search has the cursor')
+  );
   if (q) {
     await win.keyboard.type(q);
     await eventually(async () => assert.equal(await input.inputValue(), q));
@@ -84,8 +89,14 @@ const [{ nodeId: intro }, { nodeId: closing }] = await apply(
   ],
   'Add sections'
 );
-await apply([{ type: 'node.insert', owner, parentId: closing, slot: 'content', primitive: 'heading', text: 'See you there' }], 'Add a heading');
-const [{ definitionId: headingDef }] = await apply([{ type: 'component.createFromNode', owner, nodeId: closing, name: 'Heading' }], 'Create component');
+await apply(
+  [{ type: 'node.insert', owner, parentId: closing, slot: 'content', primitive: 'heading', text: 'See you there' }],
+  'Add a heading'
+);
+const [{ definitionId: headingDef }] = await apply(
+  [{ type: 'component.createFromNode', owner, nodeId: closing, name: 'Heading' }],
+  'Create component'
+);
 
 step('with nothing typed, the project’s components lead Insert, and the rest open in place');
 await openCmdk();
@@ -97,7 +108,10 @@ await more.click();
 await eventually(async () => assert.equal(await more.count(), 0, 'Show more gives way to what it held'));
 assert.equal(await cmdk.isVisible(), true, 'and the menu stays open');
 insert = await rows('Insert');
-assert.ok(insert.includes('Insert Paragraph Element') && insert.includes('Insert 2 columns Layout'), `the basic elements are listed: ${insert.join(' | ')}`);
+assert.ok(
+  insert.includes('Insert Paragraph Element') && insert.includes('Insert 2 columns Layout'),
+  `the basic elements are listed: ${insert.join(' | ')}`
+);
 await closeCmdk();
 
 step('a component and the basic element of the same name are both found, and each says where it lands');
@@ -105,14 +119,22 @@ await rail('layers').click();
 await win.locator(`[role="treeitem"][data-node="${intro}"]`).click();
 await openCmdk('heading');
 insert = await rows('Insert');
-assert.deepEqual(insert.slice(0, 2), ['Insert Heading Component', 'Insert Heading Element'], `both are listed, the project’s first: ${insert.join(' | ')}`);
+assert.deepEqual(
+  insert.slice(0, 2),
+  ['Insert Heading Component', 'Insert Heading Element'],
+  `both are listed, the project’s first: ${insert.join(' | ')}`
+);
 const component = group('Insert').getByRole('option', { name: /^Insert Heading Component/ });
 const element = group('Insert').getByRole('option', { name: /^Insert Heading Element/ });
 await highlight(component);
 assert.equal(await footer.innerText(), 'Insert after Section', 'a component made from a whole section goes after the selected one');
 assert.equal(await tipOver(footer), 'Insert after Section', 'its whole place on hover');
 assert.equal(await component.getAttribute('aria-description'), 'Insert after Section', 'and said to assistive technology');
-assert.equal(await cmdk.locator('.cmdk-foot-enter kbd').innerText(), process.platform === 'darwin' ? '↵' : 'Enter', 'Enter written for this platform');
+assert.equal(
+  await cmdk.locator('.cmdk-foot-enter kbd').innerText(),
+  process.platform === 'darwin' ? '↵' : 'Enter',
+  'Enter written for this platform'
+);
 await highlight(element);
 assert.equal(await footer.innerText(), 'Insert inside Section', 'the element goes inside the selected Section');
 assert.equal(await tipOver(footer), 'Insert inside Section');
@@ -153,7 +175,11 @@ await openCmdk('paragraph');
 assert.ok((await rows('Insert')).includes('Insert Paragraph Element'), 'Paragraph is offered');
 await closeCmdk();
 await openCmdk('two columns');
-assert.deepEqual(await rows('Insert'), ['Insert 2 columns Layout', 'Insert Sidebar + main Layout', 'Insert Asymmetric split Layout'], 'the direct match leads the column layouts found by their other words');
+assert.deepEqual(
+  await rows('Insert'),
+  ['Insert 2 columns Layout', 'Insert Sidebar + main Layout', 'Insert Asymmetric split Layout'],
+  'the direct match leads the column layouts found by their other words'
+);
 await closeCmdk();
 
 step('Show the Insert panel opens Insert with the cursor in its search');
@@ -164,14 +190,17 @@ await win.keyboard.press('Enter');
 await cmdk.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await pressed('insert'), 'true', 'Insert is open'));
 const insertSearch = win.locator('.side-panel-view:not([hidden]) input[aria-label="Search items to add"]');
-await eventually(async () => assert.equal(await insertSearch.evaluate((el) => el === document.activeElement), true, 'its search has the cursor'));
+await eventually(async () =>
+  assert.equal(await insertSearch.evaluate((el) => el === document.activeElement), true, 'its search has the cursor')
+);
 
 step('the open view is listed but cannot be chosen again; the others can');
 await openCmdk('panel');
 const panelRow = (label) => cmdk.getByRole('option', { name: new RegExp(`^Show the ${label} panel`) });
 assert.equal(await panelRow('Insert').getAttribute('aria-disabled'), 'true');
 assert.match(text(await panelRow('Insert').innerText()), /Already open$/);
-for (const label of ['Pages', 'Content', 'Layers', 'Assets', 'SEO']) assert.equal(await panelRow(label).getAttribute('aria-disabled'), null, `${label} can be opened`);
+for (const label of ['Pages', 'Content', 'Layers', 'Assets', 'SEO'])
+  assert.equal(await panelRow(label).getAttribute('aria-disabled'), null, `${label} can be opened`);
 await highlight(panelRow('Insert'));
 await win.keyboard.press('Enter');
 await win.waitForTimeout(200);
@@ -181,15 +210,27 @@ assert.equal(await pressed('insert'), 'true');
 await closeCmdk();
 
 step('the sidebar hides from the menu, focus going to the view’s rail button, and shows again');
-await eventually(async () => assert.equal(await insertSearch.evaluate((el) => el === document.activeElement), true, 'opened from Insert’s search'));
+await eventually(async () =>
+  assert.equal(await insertSearch.evaluate((el) => el === document.activeElement), true, 'opened from Insert’s search')
+);
 await openCmdk('hide sidebar');
 const toggle = cmdk.getByRole('option', { name: /^Hide the sidebar/ });
-assert.match(await toggle.locator('kbd').innerText(), process.platform === 'darwin' ? /^⌘\\$/ : /^Ctrl\+\\$/, 'its shortcut, written for this platform');
+assert.match(
+  await toggle.locator('kbd').innerText(),
+  process.platform === 'darwin' ? /^⌘\\$/ : /^Ctrl\+\\$/,
+  'its shortcut, written for this platform'
+);
 await highlight(toggle);
 await win.keyboard.press('Enter');
 await cmdk.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await win.locator('#editor-sidebar').isVisible(), false, 'the sidebar is hidden'));
-await eventually(async () => assert.equal(await rail('insert').evaluate((el) => el === document.activeElement), true, 'focus is on the Insert rail button, as the shortcut leaves it'));
+await eventually(async () =>
+  assert.equal(
+    await rail('insert').evaluate((el) => el === document.activeElement),
+    true,
+    'focus is on the Insert rail button, as the shortcut leaves it'
+  )
+);
 await openCmdk('hide sidebar');
 assert.equal(await cmdk.getByRole('option', { name: /the sidebar/ }).count(), 0, 'a hidden sidebar is not offered for “hide”');
 await closeCmdk();
@@ -206,7 +247,10 @@ await closeCmdk();
 step('code components are offered only in Developer mode');
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: true }));
 const SOURCE = `<script>\n\tlet { class: className = '' } = $props();\n</script>\n\n<p class="ticker {className}">News</p>\n`;
-const [{ definitionId: tickerDef }] = await apply([{ type: 'component.createCode', name: 'Ticker', source: SOURCE }], 'Create code component');
+const [{ definitionId: tickerDef }] = await apply(
+  [{ type: 'component.createCode', name: 'Ticker', source: SOURCE }],
+  'Create code component'
+);
 await win.evaluate(() => window.builder.app.setSettings({ developerMode: false }));
 const devMode = async (on) => {
   await openAppSettings(win);
@@ -237,7 +281,11 @@ await eventually(async () => {
 await devMode(false);
 await openCmdk('ticker');
 // The one placed on the page is still found there, under On the site.
-assert.equal(await cmdk.getByRole('option', { name: /^Insert Ticker|^Open Ticker in Component Studio/ }).count(), 0, 'and it goes again when Developer mode is turned off');
+assert.equal(
+  await cmdk.getByRole('option', { name: /^Insert Ticker|^Open Ticker in Component Studio/ }).count(),
+  0,
+  'and it goes again when Developer mode is turned off'
+);
 await closeCmdk();
 
 step('a component edited everywhere cannot be inserted into itself');
@@ -246,7 +294,11 @@ await cmdk.getByRole('option', { name: /^Open Heading in Component Studio/ }).cl
 await win.locator('.mode-band').waitFor();
 await openCmdk('heading');
 // Listed after the element it shares a name with, since a row that cannot run never outranks one that can.
-assert.deepEqual((await rows('Insert')).slice(0, 2), ['Insert Heading Element', 'Insert Heading Would contain itself'], 'the component itself says why it is unavailable, in place of what it is');
+assert.deepEqual(
+  (await rows('Insert')).slice(0, 2),
+  ['Insert Heading Element', 'Insert Heading Would contain itself'],
+  'the component itself says why it is unavailable, in place of what it is'
+);
 const self = group('Insert').getByRole('option', { name: /^Insert Heading Would contain itself/ });
 assert.equal(await self.getAttribute('aria-disabled'), 'true', 'the component itself is unavailable');
 assert.equal(await self.getAttribute('aria-description'), null, 'and names no place it would go');

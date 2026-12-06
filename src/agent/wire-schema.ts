@@ -18,7 +18,18 @@ const PREFIX = `#/${DEFS}/`;
 const isRecord = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Keywords whose value is one schema. */
-const ONE = ['additionalProperties', 'items', 'not', 'if', 'then', 'else', 'contains', 'propertyNames', 'unevaluatedItems', 'unevaluatedProperties'] as const;
+const ONE = [
+  'additionalProperties',
+  'items',
+  'not',
+  'if',
+  'then',
+  'else',
+  'contains',
+  'propertyNames',
+  'unevaluatedItems',
+  'unevaluatedProperties'
+] as const;
 /** Keywords whose value is a list of schemas. */
 const MANY = ['anyOf', 'oneOf', 'allOf', 'prefixItems'] as const;
 /** Keywords whose value maps names to schemas. */
@@ -29,7 +40,8 @@ function mapChildren(node: Json, map: (child: Json) => Json): Json {
   const out: Json = { ...node };
   for (const k of ONE) if (isRecord(node[k])) out[k] = map(node[k] as Json);
   for (const k of MANY) if (Array.isArray(node[k])) out[k] = (node[k] as unknown[]).map((v) => (isRecord(v) ? map(v) : v));
-  for (const k of MAPS) if (isRecord(node[k])) out[k] = Object.fromEntries(Object.entries(node[k] as Json).map(([n, v]) => [n, isRecord(v) ? map(v) : v]));
+  for (const k of MAPS)
+    if (isRecord(node[k])) out[k] = Object.fromEntries(Object.entries(node[k] as Json).map(([n, v]) => [n, isRecord(v) ? map(v) : v]));
   return out;
 }
 
@@ -40,7 +52,8 @@ function children(node: Json): Json[] {
 }
 
 /** The definition a lone reference names, or null for any other node. */
-const refName = (node: Json): string | null => (typeof node.$ref === 'string' && node.$ref.startsWith(PREFIX) && Object.keys(node).length === 1 ? node.$ref.slice(PREFIX.length) : null);
+const refName = (node: Json): string | null =>
+  typeof node.$ref === 'string' && node.$ref.startsWith(PREFIX) && Object.keys(node).length === 1 ? node.$ref.slice(PREFIX.length) : null;
 
 /** Whether every reference in the schema is one this can follow, and nothing gives a reference another base. */
 function followable(node: unknown): boolean {
@@ -48,7 +61,8 @@ function followable(node: unknown): boolean {
   if (!isRecord(node)) return true;
   if ('$id' in node || 'definitions' in node || '$dynamicRef' in node || '$recursiveRef' in node) return false;
   // A definition named with an escape (`~1`, `%20`) is left alone: references here are matched by plain name.
-  if ('$ref' in node && (typeof node.$ref !== 'string' || !node.$ref.startsWith(PREFIX) || /[/~%]/.test(node.$ref.slice(PREFIX.length)))) return false;
+  if ('$ref' in node && (typeof node.$ref !== 'string' || !node.$ref.startsWith(PREFIX) || /[/~%]/.test(node.$ref.slice(PREFIX.length))))
+    return false;
   return Object.values(node).every(followable);
 }
 

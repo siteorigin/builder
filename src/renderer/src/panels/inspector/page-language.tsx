@@ -5,7 +5,16 @@ import { isDraftPage } from '@engine/published-state';
 import { applyOps, useStore } from '../../store';
 import { useMenu, type MenuItem, Field, DraftInput } from '../../components/ui';
 import { selectPage } from '../../lib/actions';
-import { siteLanguage, translationPeers, linkedGroup, lookAlikePages, linkClash, languageKey, pageLanguage, isLanguageCode } from '@shared/languages';
+import {
+  siteLanguage,
+  translationPeers,
+  linkedGroup,
+  lookAlikePages,
+  linkClash,
+  languageKey,
+  pageLanguage,
+  isLanguageCode
+} from '@shared/languages';
 import { translationReview } from '@shared/translation-review';
 import { languageCodeFor } from '../site-details';
 import { pageAlive } from '../../lib/page-settings';
@@ -29,7 +38,11 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
     refocus.current = false;
     // With nothing left to link (the line said why in its place), the section's own field takes focus.
     const panel = '#dock-panel-inspect';
-    (linkButton.current ?? (typeof to === 'string' ? document.querySelector<HTMLElement>(`${panel} [data-translation="${CSS.escape(to)}"]`) : null) ?? document.querySelector<HTMLElement>(`${panel} [aria-label="Page language"]`))?.focus();
+    (
+      linkButton.current ??
+      (typeof to === 'string' ? document.querySelector<HTMLElement>(`${panel} [data-translation="${CSS.escape(to)}"]`) : null) ??
+      document.querySelector<HTMLElement>(`${panel} [aria-label="Page language"]`)
+    )?.focus();
   }, [peers.length]);
   // Two sets of translations are never merged: a page with translations joins only pages without any of their own.
   // A page that can't join is offered refused, with the reason under it: it is in another set, or a language this
@@ -38,12 +51,21 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
   const candidates = state.site.pageOrder
     .map((id) => state.pages[id])
     .filter((p) => p && !mine.has(p.id))
-    .map((p) => (group && linkedGroup(state, p) ? { page: p, reason: 'In another set of translations', direct: null } : { page: p, ...clashReason(state, page, p, mine) }));
+    .map((p) =>
+      group && linkedGroup(state, p)
+        ? { page: p, reason: 'In another set of translations', direct: null }
+        : { page: p, ...clashReason(state, page, p, mine) }
+    );
   // A link the project refuses changes no rows: nothing to move focus on from.
-  const link = (pageId: string, to: string | null, label: string) => void applyOps([{ type: 'page.update', pageId, linkTranslationTo: to }], label).then((r) => !r && (refocus.current = false));
+  const link = (pageId: string, to: string | null, label: string) =>
+    void applyOps([{ type: 'page.update', pageId, linkTranslationTo: to }], label).then((r) => !r && (refocus.current = false));
   // Closed until wanted: its heading says what the page is written in and how many versions it has.
   const name = languageName(own || site);
-  const summary = peers.length ? `${name} · ${peers.length} translation${peers.length === 1 ? '' : 's'}` : own ? name : `${name} · site language`;
+  const summary = peers.length
+    ? `${name} · ${peers.length} translation${peers.length === 1 ? '' : 's'}`
+    : own
+      ? name
+      : `${name} · site language`;
   // When nothing can be linked only because every other page is in a language this set has (a site in one language,
   // the usual case), one line says so in place of the button: a menu of refusals would say it once a row.
   const open = candidates.filter((c) => !c.reason);
@@ -52,20 +74,33 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
   const n = refused.length;
   const others = n === 1 ? 'The other page is' : n === 2 ? 'Both other pages are' : `All ${n} other pages are`;
   const give = peers.length ? 'Give one a language none of these versions has yet' : 'Give one another language';
-  const sameAll = open.length || !n || twins.has(null) ? null : twins.size === 1 ? `${others} in ${languageName([...twins][0]!)} too. ${give}, then link it here.` : `${others} in a language one of these versions already has. ${give}, then link it here.`;
+  const sameAll =
+    open.length || !n || twins.has(null)
+      ? null
+      : twins.size === 1
+        ? `${others} in ${languageName([...twins][0]!)} too. ${give}, then link it here.`
+        : `${others} in a language one of these versions already has. ${give}, then link it here.`;
   // A page with versions of its own brings them along: said on its row, before it is chosen.
   const joins = (p: PageDoc) => {
     const theirs = translationPeers(state, p).map((t) => pageLanguageName(state, t));
     return theirs.length ? ` · Also links its ${theirs.join(' and ')} version${theirs.length === 1 ? '' : 's'}` : '';
   };
   // Two rows that read alike (same title, same language) each add the page's address, so the one meant can be told.
-  const alike = lookAlikePages(state, candidates.map((c) => c.page));
+  const alike = lookAlikePages(
+    state,
+    candidates.map((c) => c.page)
+  );
   const at = (p: PageDoc) => (alike.has(p.id) ? ` · ${p.route}` : '');
   // The pages that can be linked first, each with its language; then those that can't, each saying why.
   const items = (): MenuItem[] => {
     return [
       ...(open.length ? [] : [{ info: true, label: 'No page can be linked yet. Each one says why.' }]),
-      ...open.map(({ page: p }) => ({ id: p.id, label: p.title, description: `${pageLanguageName(state, p)}${isDraftPage(state, p) ? ' · Draft' : ''}${at(p)}${joins(p)}`, onSelect: () => ((refocus.current = p.id), link(page.id, p.id, 'Link translation')) })),
+      ...open.map(({ page: p }) => ({
+        id: p.id,
+        label: p.title,
+        description: `${pageLanguageName(state, p)}${isDraftPage(state, p) ? ' · Draft' : ''}${at(p)}${joins(p)}`,
+        onSelect: () => ((refocus.current = p.id), link(page.id, p.id, 'Link translation'))
+      })),
       ...(open.length && refused.length ? [{ heading: 'Can’t be linked' }] : []),
       ...refused.map(({ page: p, reason }) => ({ id: p.id, label: p.title, description: `${reason!}${at(p)}`, disabled: true }))
     ];
@@ -76,7 +111,17 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
       {/* One line under the field: why there is no Link button when there isn't one, else what linking does. */}
       <Field
         label="Translations"
-        hint={!candidates.length ? (peers.length ? 'Every other page is already linked' : 'No other pages yet') : sameAll ? (peers.length ? 'No more translations to link' : 'No page in another language yet') : undefined}
+        hint={
+          !candidates.length
+            ? peers.length
+              ? 'Every other page is already linked'
+              : 'No other pages yet'
+            : sameAll
+              ? peers.length
+                ? 'No more translations to link'
+                : 'No page in another language yet'
+              : undefined
+        }
         info={`The same page in another language, so search engines show each visitor theirs. ${!candidates.length && !peers.length ? 'Duplicate this page, give the copy its language, then link it here.' : (sameAll ?? 'To let visitors switch, link to the other version from the page.')}`}
       >
         {peers.length > 0 && (
@@ -113,7 +158,13 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
           </ul>
         )}
         {candidates.length > 0 && !sameAll ? (
-          <button ref={linkButton} className="btn btn-sm insp-inline-btn" data-link-translation {...menu.triggerProps()} onClick={(e) => menu.openAt(e.currentTarget, items, 'Link a translation')}>
+          <button
+            ref={linkButton}
+            className="btn btn-sm insp-inline-btn"
+            data-link-translation
+            {...menu.triggerProps()}
+            onClick={(e) => menu.openAt(e.currentTarget, items, 'Link a translation')}
+          >
             <LinkIcon aria-hidden="true" /> Link a translation
           </button>
         ) : null}
@@ -128,7 +179,12 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
  * stands: "English, like this page", or, when the clash is with a page `other` is already linked to, "Its English
  * version, Home, would clash with About".
  */
-function clashReason(state: ProjectState, page: PageDoc, other: PageDoc, mine: Set<string>): { reason: string | null; direct: string | null } {
+function clashReason(
+  state: ProjectState,
+  page: PageDoc,
+  other: PageDoc,
+  mine: Set<string>
+): { reason: string | null; direct: string | null } {
   const clash = linkClash(state, page, other);
   if (!clash) return { reason: null, direct: null };
   const lang = languageName(clash.language);
@@ -151,7 +207,8 @@ export function TranslationReview({ page, state }: { page: PageDoc; state: Proje
   const entries = translationReview(state, page);
   if (!entries.length) return null;
   const pending = entries.filter((e) => e.state === 'pending').map((e) => e.page.title);
-  const names = (titles: string[]) => (titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}` : titles[0]);
+  const names = (titles: string[]) =>
+    titles.length > 1 ? `${titles.slice(0, -1).join(', ')} and ${titles[titles.length - 1]}` : titles[0];
   return (
     <Section title="Translation review" id="page-translation-review" level={LEVEL} scope={pending.length ? 'Needs review' : 'Edited since'}>
       <p className="muted insp-note">
@@ -180,7 +237,18 @@ export function TranslationReview({ page, state }: { page: PageDoc; state: Proje
           </li>
         ))}
       </ul>
-      <button id="page-translation-up-to-date" className="btn btn-sm insp-inline-btn" onClick={() => void applyOps([{ type: 'page.update', pageId: page.id, translationUpToDate: true }], `Mark ${page.title} up to date`, undefined, revision)}>
+      <button
+        id="page-translation-up-to-date"
+        className="btn btn-sm insp-inline-btn"
+        onClick={() =>
+          void applyOps(
+            [{ type: 'page.update', pageId: page.id, translationUpToDate: true }],
+            `Mark ${page.title} up to date`,
+            undefined,
+            revision
+          )
+        }
+      >
         <CheckCheck aria-hidden="true" /> Mark up to date
       </button>
     </Section>
@@ -226,10 +294,19 @@ function PageLanguageField({ page, state }: { page: PageDoc; state: ProjectState
           if (code.length > PAGE_LANGUAGE_MAX) return { message: `A language code can be at most ${PAGE_LANGUAGE_MAX} characters.` };
           // A language one of its translations already has (or, cleared, the site's) would be there twice.
           const twin = peers.find((p) => languageKey(pageLanguage(state.site, p)) === languageKey(code || site));
-          return twin ? { message: `${twin.title} is already the ${languageName(code || site)} version. Give it another language first, or unlink it.` } : null;
+          return twin
+            ? {
+                message: `${twin.title} is already the ${languageName(code || site)} version. Give it another language first, or unlink it.`
+              }
+            : null;
         }}
         onProblem={(p) => setError(p?.message ?? null)}
-        onCommit={(v) => void applyOps([{ type: 'page.update', pageId: page.id, language: languageCodeFor(v) ?? v.trim() }], `Change page language (${page.title})`)}
+        onCommit={(v) =>
+          void applyOps(
+            [{ type: 'page.update', pageId: page.id, language: languageCodeFor(v) ?? v.trim() }],
+            `Change page language (${page.title})`
+          )
+        }
         ariaLabel="Page language"
       />
     </Field>

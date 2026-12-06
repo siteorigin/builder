@@ -7,264 +7,1055 @@
      keep their names ("Medium · 12px"); a longer label wraps. */
   /* 100px at the narrowest dock, where values need the room; 118px from the default (scrollbar or not), where labels like "Vertical padding"
      fit on one line beside their reserved reset. */
-  .style-controls, .style-part { --style-rail: clamp(100px, calc(100px + (100% - 268px) * 1.2), 118px); }
-  .style-controls { display: flex; flex-direction: column; }
+  .style-controls,
+  .style-part {
+    --style-rail: clamp(100px, calc(100px + (100% - 268px) * 1.2), 118px);
+  }
+  .style-controls {
+    display: flex;
+    flex-direction: column;
+  }
   /* A section's Part picker, on the rows' rail above the scope band. */
-  .style-part { margin-bottom: 4px; }
-  .style-part > .style-label { color: var(--text-2); }
-  .style-scope { position: sticky; top: var(--style-scope-top, 0px); z-index: 1; display: flex; flex-direction: column; gap: 4px; margin: 0 -14px; padding: 8px 14px 10px; background: var(--panel); border-bottom: 1px solid var(--border-strong); }
-  .style-scope-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-  .style-scope-label { font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .style-scope-name { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .style-part {
+    margin-bottom: 4px;
+  }
+  .style-part > .style-label {
+    color: var(--text-2);
+  }
+  .style-scope {
+    position: sticky;
+    top: var(--style-scope-top, 0px);
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 -14px;
+    padding: 8px 14px 10px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .style-scope-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+  .style-scope-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .style-scope-name {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
   /* What the canvas is showing, always in view beside the scope, so the two are read together. */
-  .style-scope-now { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
-  .style-scope-now svg { width: 13px; height: 13px; flex: none; }
+  .style-scope-now {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .style-scope-now svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
   /* Every picker is the app's segmented control (primitives.css .segmented): a tray with the 3:1 --border-control edge
      on --seg-tray, 22px options at --r-xs so their corners stay concentric, the chosen one on the --seg-face fill
      with a lift and its weight and no ring of its own (#2988). Each option's hit area covers the tray's padding, so
      the target is the tray's full 28px, and a label reserves its bold width, so choosing never shifts its neighbours. */
-  .style-scope-picker { display: flex; padding: 2px; gap: 2px; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--seg-tray); }
-  .style-scope-picker button { position: relative; flex: 1 0 auto; height: 22px; padding: 0 7px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--text-2); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
-  .style-scope-picker button::before { content: ''; position: absolute; inset: -3px -1px; }
-  .style-scope-picker .seg-label { position: relative; display: inline-flex; flex-direction: column; align-items: center; }
-  .style-scope-picker .seg-label::after { content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
-  .style-scope-picker button:hover:not([aria-checked='true']) { color: var(--text); background: var(--hover); }
-  .style-scope-picker button[aria-checked='true'] { background: var(--seg-face); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+  .style-scope-picker {
+    display: flex;
+    padding: 2px;
+    gap: 2px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--seg-tray);
+  }
+  .style-scope-picker button {
+    position: relative;
+    flex: 1 0 auto;
+    height: 22px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .style-scope-picker button::before {
+    content: '';
+    position: absolute;
+    inset: -3px -1px;
+  }
+  .style-scope-picker .seg-label {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .style-scope-picker .seg-label::after {
+    content: attr(data-label);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+  }
+  .style-scope-picker button:hover:not([aria-checked='true']) {
+    color: var(--text);
+    background: var(--hover);
+  }
+  .style-scope-picker button[aria-checked='true'] {
+    background: var(--seg-face);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+  }
   /* The focused option draws above its neighbours, so the 2px-out ring stays whole across the 2px gaps. */
-  .style-scope-picker button:focus-visible { z-index: 1; }
+  .style-scope-picker button:focus-visible {
+    z-index: 1;
+  }
   /* One size picked, or a state: the selection takes the accent, so editing a single size or a state never looks like
      editing them all at rest. */
-  .style-scope-picker:is(.one-size, .in-state) button[aria-checked='true'] { background: color-mix(in srgb, var(--accent) 12%, var(--raised)); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent), var(--shadow-sm); }
-  .editor.defining .style-scope-picker:is(.one-size, .in-state) button[aria-checked='true'] { background: color-mix(in srgb, var(--plum) 12%, var(--raised)); color: var(--plum); box-shadow: inset 0 0 0 1px var(--plum), var(--shadow-sm); }
+  .style-scope-picker:is(.one-size, .in-state) button[aria-checked='true'] {
+    background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+    color: var(--accent-text);
+    box-shadow:
+      inset 0 0 0 1px var(--accent),
+      var(--shadow-sm);
+  }
+  .editor.defining .style-scope-picker:is(.one-size, .in-state) button[aria-checked='true'] {
+    background: color-mix(in srgb, var(--plum) 12%, var(--raised));
+    color: var(--plum);
+    box-shadow:
+      inset 0 0 0 1px var(--plum),
+      var(--shadow-sm);
+  }
   /* The screen sizes and, under them, the container width ranges: one radio group in two trays, each named above it
      as State is. */
-  .style-scope-group { display: flex; flex-direction: column; gap: 4px; }
+  .style-scope-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
   /* Each label sits 4px over its tray and 8px under the one before. */
-  .style-scope-sub { margin-top: 4px; }
-  .style-scope-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+  .style-scope-sub {
+    margin-top: 4px;
+  }
+  .style-scope-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex: none;
+  }
   /* In a picker the dot is a badge on its own label's top corner, so it never takes room from the label and always
      reads as that option's, not the gap before the next. */
-  .style-scope-picker .style-scope-dot { position: absolute; top: -1px; right: -5px; width: 5px; height: 5px; }
-  :where(.editor.defining) .style-scope-dot { background: var(--plum); }
-  .style-scope-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
-  .style-scope-note strong { color: var(--text); font-weight: 600; }
-  .style-scope-preview { display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: start; gap: 6px; margin: 0; font-size: 12px; line-height: 1.35; color: var(--text-2); }
+  .style-scope-picker .style-scope-dot {
+    position: absolute;
+    top: -1px;
+    right: -5px;
+    width: 5px;
+    height: 5px;
+  }
+  :where(.editor.defining) .style-scope-dot {
+    background: var(--plum);
+  }
+  .style-scope-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .style-scope-note strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .style-scope-preview {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr);
+    align-items: start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
   /* Changes being made where the canvas can't show them: the one case that is boxed. */
-  .style-scope-preview.hides { position: relative; padding: 5px 8px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border-control); color: var(--text); font-weight: 500; }
+  .style-scope-preview.hides {
+    position: relative;
+    padding: 5px 8px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+    color: var(--text);
+    font-weight: 500;
+  }
   /* The whole box takes the click its link names, so it never reads as a button that only answers on its last words. */
-  .style-scope-preview.hides .style-scope-link::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
-  .style-scope-preview > svg { width: 14px; height: 14px; color: var(--text-2); margin-top: 1px; }
-  .style-scope-preview.hides > svg { color: var(--text); }
-  .style-scope-link { border: 0; background: none; padding: 0; color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
-  .style-scope-link:hover { text-decoration-color: currentColor; }
-  .editor.defining .style-scope-link { color: var(--plum); }
+  .style-scope-preview.hides .style-scope-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .style-scope-preview > svg {
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+    margin-top: 1px;
+  }
+  .style-scope-preview.hides > svg {
+    color: var(--text);
+  }
+  .style-scope-link {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--accent-text);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+  .style-scope-link:hover {
+    text-decoration-color: currentColor;
+  }
+  .editor.defining .style-scope-link {
+    color: var(--plum);
+  }
   /* The state picker sits under the sizes, in the same sticky band. Default and its own states share one row, each
      as wide as its label needs and the spare room shared out; its card's two states, when offered, take the row under
      them, so the picker never breaks by accident. */
-  .style-state { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
-  .style-state-head { display: flex; align-items: center; gap: 2px; }
+  .style-state {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 4px;
+  }
+  .style-state-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
   /* Each option is at least its label's width and the spare room is shared evenly, so five states fit one row at the
      narrowest dock; only the card's states start a second. */
-  .style-state-picker { flex-wrap: wrap; row-gap: 6px; }
-  .style-state-picker button { flex: 1 1 0; padding: 0 4px; }
-  .style-state-break { flex-basis: 100%; height: 0; }
+  .style-state-picker {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .style-state-picker button {
+    flex: 1 1 0;
+    padding: 0 4px;
+  }
+  .style-state-break {
+    flex-basis: 100%;
+    height: 0;
+  }
   /* Groups are separated by a straight rule; a group with more options than it shows opens from its heading. */
-  .style-group { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; }
-  .style-group + .style-group { border-top: 1px solid var(--border); }
-  .style-scope + .style-group { padding-top: 12px; }
+  .style-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 0;
+  }
+  .style-group + .style-group {
+    border-top: 1px solid var(--border);
+  }
+  .style-scope + .style-group {
+    padding-top: 12px;
+  }
   /* A closed group is one band, its heading centred between the rules and clickable across it. */
-  .style-group:has(> .style-group-body:empty) { padding: 4px 0; }
+  .style-group:has(> .style-group-body:empty) {
+    padding: 4px 0;
+  }
   /* With no footer after it, the section's own padding ends the list. */
-  .style-group:not(:has(> .style-group-body:empty)):last-child { padding-bottom: 0; }
-  .style-group-body { display: flex; flex-direction: column; gap: 6px; }
-  .style-group-body:empty { display: none; }
+  .style-group:not(:has(> .style-group-body:empty)):last-child {
+    padding-bottom: 0;
+  }
+  .style-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .style-group-body:empty {
+    display: none;
+  }
   /* A group's name stands a step above its rows' labels, so the list can be scanned by group. */
-  .style-group-title { display: flex; align-items: center; min-height: 24px; font-size: 13px; font-weight: 600; color: var(--text); }
-  .style-group-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin: 0 -6px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font-size: 13px; font-weight: 600; text-align: left; }
-  .style-group-toggle:hover { background: var(--hover); }
+  .style-group-title {
+    display: flex;
+    align-items: center;
+    min-height: 24px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .style-group-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 28px;
+    margin: 0 -6px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .style-group-toggle:hover {
+    background: var(--hover);
+  }
   /* One idea, one pair of words: a closed group counts its options and its chevron points into it; a group showing its
      common rows counts the rest ("4 more") and its chevron points down to where they open; once open, "Fewer" (or the
      chevron alone, for a group that shows nothing closed) and the chevron turned back. */
-  .style-group-count { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .style-group-count svg { width: 14px; height: 14px; flex: none; transition: transform 120ms; }
-  .style-group-toggle[aria-expanded='true'] .style-group-count svg { transform: rotate(90deg); }
-  .style-row { display: grid; grid-template-columns: var(--style-rail, 116px) minmax(0, 1fr); align-items: start; column-gap: 8px; row-gap: 3px; min-height: 28px; }
+  .style-group-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .style-group-count svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    transition: transform 120ms;
+  }
+  .style-group-toggle[aria-expanded='true'] .style-group-count svg {
+    transform: rotate(90deg);
+  }
+  .style-row {
+    display: grid;
+    grid-template-columns: var(--style-rail, 116px) minmax(0, 1fr);
+    align-items: start;
+    column-gap: 8px;
+    row-gap: 3px;
+    min-height: 28px;
+  }
   /* A side of a pair (Padding top under Vertical padding, Border left under Border) sits indented under it with its
      short name, so the group reads as the box it shapes rather than ten peers. */
-  .style-row.is-side > .style-label { padding-left: 12px; }
-  .style-row.is-side > .style-label::before { content: ''; flex: none; width: 6px; height: 1px; margin: 0 6px 0 -12px; background: var(--border-strong); }
-  .style-row > .style-label { font-size: 12px; color: var(--text-2); display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 26px; line-height: 1.25; }
+  .style-row.is-side > .style-label {
+    padding-left: 12px;
+  }
+  .style-row.is-side > .style-label::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 1px;
+    margin: 0 6px 0 -12px;
+    background: var(--border-strong);
+  }
+  .style-row > .style-label {
+    font-size: 12px;
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 26px;
+    line-height: 1.25;
+  }
   /* A label always leaves room for the reset it gets once set, so setting a value never rewraps its own row. */
-  .style-row > .style-label > span { min-width: 0; max-width: calc(100% - 22px); overflow-wrap: anywhere; }
-  .style-row.set > .style-label { color: var(--text); font-weight: 500; }
+  .style-row > .style-label > span {
+    min-width: 0;
+    max-width: calc(100% - 22px);
+    overflow-wrap: anywhere;
+  }
+  .style-row.set > .style-label {
+    color: var(--text);
+    font-weight: 500;
+  }
   /* The reset sits at the end of the label rail, so every reset lines up whatever the label's length. */
-  .style-row .reset-dot { margin: -4px -4px -4px auto; border-radius: var(--r-sm); }
-  .style-control { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-  .style-control .input, .style-control .select { min-width: 0; }
-  .style-source { grid-column: 2; display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.35; color: var(--text-3); }
-  .style-source .previewed { display: grid; grid-template-columns: 12px minmax(0, 1fr); align-items: start; gap: 4px; color: var(--text); font-weight: 500; }
-  .style-source .previewed > svg { width: 12px; height: 12px; margin-top: 2px; color: var(--text-2); }
-  .style-row:has(> .style-source), .style-row:has(.style-custom) { margin-bottom: 4px; }
-  .style-field { position: relative; display: flex; flex: 1; min-width: 0; }
-  .style-field > .select { flex: 1; }
-  .style-field.has-lead > .select { padding-left: 27px; }
-  .style-field > .input { flex: 1; }
-  .style-unit { position: absolute; left: 10px; top: 50%; translate: 0 -50%; font-size: 12px; white-space: pre; color: var(--text-2); pointer-events: none; }
-  .style-unit.is-set { font-weight: 500; }
-  .style-unit-digits { visibility: hidden; }
-  .style-field.has-unit:focus-within .style-unit { visibility: hidden; }
+  .style-row .reset-dot {
+    margin: -4px -4px -4px auto;
+    border-radius: var(--r-sm);
+  }
+  .style-control {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+  .style-control .input,
+  .style-control .select {
+    min-width: 0;
+  }
+  .style-source {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-3);
+  }
+  .style-source .previewed {
+    display: grid;
+    grid-template-columns: 12px minmax(0, 1fr);
+    align-items: start;
+    gap: 4px;
+    color: var(--text);
+    font-weight: 500;
+  }
+  .style-source .previewed > svg {
+    width: 12px;
+    height: 12px;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .style-row:has(> .style-source),
+  .style-row:has(.style-custom) {
+    margin-bottom: 4px;
+  }
+  .style-field {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+  .style-field > .select {
+    flex: 1;
+  }
+  .style-field.has-lead > .select {
+    padding-left: 27px;
+  }
+  .style-field > .input {
+    flex: 1;
+  }
+  .style-unit {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    translate: 0 -50%;
+    font-size: 12px;
+    white-space: pre;
+    color: var(--text-2);
+    pointer-events: none;
+  }
+  .style-unit.is-set {
+    font-weight: 500;
+  }
+  .style-unit-digits {
+    visibility: hidden;
+  }
+  .style-field.has-unit:focus-within .style-unit {
+    visibility: hidden;
+  }
   /* What an unset number field takes, quiet at its end; it steps aside once typing starts. */
-  .style-field.has-takes { position: relative; }
-  .style-field.has-takes > .input { padding-right: calc(var(--takes, 3ch) + 16px); }
-  .style-takes { position: absolute; right: 9px; top: 50%; translate: 0 -50%; font-size: 12px; color: var(--text-3); pointer-events: none; font-variant-numeric: tabular-nums; }
-  .style-field.has-takes:focus-within .style-takes { visibility: hidden; }
+  .style-field.has-takes {
+    position: relative;
+  }
+  .style-field.has-takes > .input {
+    padding-right: calc(var(--takes, 3ch) + 16px);
+  }
+  .style-takes {
+    position: absolute;
+    right: 9px;
+    top: 50%;
+    translate: 0 -50%;
+    font-size: 12px;
+    color: var(--text-3);
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .style-field.has-takes:focus-within .style-takes {
+    visibility: hidden;
+  }
   /* Forced colours drop fills and shadows: the chosen scope takes the system's selected colours, as .segmented does. */
   @media (forced-colors: active) {
-    .style-scope-picker button[aria-checked='true'] { forced-color-adjust: none; background: SelectedItem !important; color: SelectedItemText !important; box-shadow: none !important; }
+    .style-scope-picker button[aria-checked='true'] {
+      forced-color-adjust: none;
+      background: SelectedItem !important;
+      color: SelectedItemText !important;
+      box-shadow: none !important;
+    }
     /* The change dot keeps a system colour too, so a high-contrast theme never paints it into its option. */
-    .style-scope-picker .style-scope-dot { forced-color-adjust: none; background: ButtonText; }
-    .style-scope-picker button[aria-checked='true'] .style-scope-dot { background: SelectedItemText; }
+    .style-scope-picker .style-scope-dot {
+      forced-color-adjust: none;
+      background: ButtonText;
+    }
+    .style-scope-picker button[aria-checked='true'] .style-scope-dot {
+      background: SelectedItemText;
+    }
   }
-  .style-lead { position: absolute; left: 8px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; pointer-events: none; color: var(--text-3); }
+  .style-lead {
+    position: absolute;
+    left: 8px;
+    top: 50%;
+    translate: 0 -50%;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+    color: var(--text-3);
+  }
   /* A colour's lead is the app's round colour chip (ColorChip): its edge, ring and checker, so a see-through colour shows as one. */
-  .style-lead.color-chip { width: 12px; height: 12px; }
-  .style-select.is-inherited, .style-input.is-inherited::placeholder { color: var(--text-3); }
-  .style-select.is-inherited, .style-input.is-inherited { background-color: transparent; }
-  .style-select.is-set, .style-input.is-set { color: var(--text); font-weight: 500; background-color: color-mix(in srgb, var(--accent) 10%, var(--raised)); }
-  .style-field:has(> .is-set) > .style-lead:not(.color-chip) { color: var(--text-2); }
+  .style-lead.color-chip {
+    width: 12px;
+    height: 12px;
+  }
+  .style-select.is-inherited,
+  .style-input.is-inherited::placeholder {
+    color: var(--text-3);
+  }
+  .style-select.is-inherited,
+  .style-input.is-inherited {
+    background-color: transparent;
+  }
+  .style-select.is-set,
+  .style-input.is-set {
+    color: var(--text);
+    font-weight: 500;
+    background-color: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  }
+  .style-field:has(> .is-set) > .style-lead:not(.color-chip) {
+    color: var(--text-2);
+  }
   /* A custom value being drafted over a stored one: the stored one still applies, so the picker is not tinted. */
-  .style-select.is-drafting { color: var(--text); background-color: var(--raised); }
-  .editor.defining .style-select.is-set, .editor.defining .style-input.is-set { background-color: color-mix(in srgb, var(--plum) 10%, var(--raised)); }
+  .style-select.is-drafting {
+    color: var(--text);
+    background-color: var(--raised);
+  }
+  .editor.defining .style-select.is-set,
+  .editor.defining .style-input.is-set {
+    background-color: color-mix(in srgb, var(--plum) 10%, var(--raised));
+  }
   /* In dark, a quieter changed fill and a lighter chevron keep the picker's arrow at 3:1 or better. */
   :where(:root[data-appearance='dark']) {
-    .style-select.is-set, .style-input.is-set { background-color: color-mix(in srgb, var(--accent) 7%, var(--raised)); }
-    .editor.defining .style-select.is-set, .editor.defining .style-input.is-set { background-color: color-mix(in srgb, var(--plum) 7%, var(--raised)); }
-    .style-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23aeb9ca' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E"); }
+    .style-select.is-set,
+    .style-input.is-set {
+      background-color: color-mix(in srgb, var(--accent) 7%, var(--raised));
+    }
+    .editor.defining .style-select.is-set,
+    .editor.defining .style-input.is-set {
+      background-color: color-mix(in srgb, var(--plum) 7%, var(--raised));
+    }
+    .style-select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23aeb9ca' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+    }
   }
-  .panel-body .style-controls :is(input, select, textarea, button) { scroll-margin-top: var(--style-scroll-top, 150px); }
+  .panel-body .style-controls :is(input, select, textarea, button) {
+    scroll-margin-top: var(--style-scroll-top, 150px);
+  }
   /* A linked colour's strength, on its own line under the picker, starting on the control column: its name, then a
      short field with the % inside it after the digits, as the focus fields have. */
-  .style-strength { display: flex; align-items: center; gap: 8px; flex: 1 0 100%; min-width: 0; font-size: 12px; color: var(--text-2); }
-  .style-strength .input { width: 64px; padding: 0 18px 0 6px; text-align: right; font-variant-numeric: tabular-nums; }
+  .style-strength {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 0 100%;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .style-strength .input {
+    width: 64px;
+    padding: 0 18px 0 6px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
   /* Background image, once it has a picture, takes the whole row under its label: the picture card, then its options
      on the rows' own rail. With none, it is an ordinary row: the Choose button in the control column. */
-  .style-row:has(> .style-control > .style-media > .style-media-options) > :is(.style-control, .style-source) { grid-column: 1 / -1; }
-  .style-media { display: flex; flex-direction: column; gap: 8px; flex: 1 0 100%; min-width: 0; }
+  .style-row:has(> .style-control > .style-media > .style-media-options) > :is(.style-control, .style-source) {
+    grid-column: 1 / -1;
+  }
+  .style-media {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1 0 100%;
+    min-width: 0;
+  }
   /* The row's label names the picture: the card drops its own title (kept for screen readers) and its frame. */
-  .style-media .insp-image { padding: 0; border: 0; background: none; }
-  .style-media .insp-image > .insp-group-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .style-media .insp-image {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .style-media .insp-image > .insp-group-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   /* With no picture, the row is just its Choose button in the control column: an empty frame and the word "None" say
      nothing the "Default"-less row doesn't, and would not fit beside the button in a narrow dock. "None" stays the
      button's description for screen readers. */
-  .style-media:not(:has(.style-media-options)) .insp-image-thumb.empty { display: none; }
-  .style-media:not(:has(.style-media-options)) .insp-image-name.none { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .style-media:not(:has(.style-media-options)) .insp-image-thumb.empty {
+    display: none;
+  }
+  .style-media:not(:has(.style-media-options)) .insp-image-name.none {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   /* The overlay as it will look, over the thumbnail. */
-  .style-media .insp-image-thumb { position: relative; }
-  .style-media .insp-image-thumb::after { content: ''; position: absolute; inset: 0; background-image: var(--overlay, none); pointer-events: none; }
+  .style-media .insp-image-thumb {
+    position: relative;
+  }
+  .style-media .insp-image-thumb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: var(--overlay, none);
+    pointer-events: none;
+  }
   /* Its swatch: the overlay over a mid tone, so lightening and darkening both show. */
-  .color-chip.style-overlay-swatch { background-image: var(--overlay), linear-gradient(rgb(128 128 128), rgb(128 128 128)); }
-  .style-media-options { display: grid; grid-template-columns: var(--style-rail, 116px) minmax(0, 1fr); align-items: center; gap: 6px 8px; font-size: 12px; color: var(--text-2); }
-  .style-media-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .style-media-custom { grid-column: 2; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .style-media-custom > label { color: var(--text-2); }
+  .color-chip.style-overlay-swatch {
+    background-image: var(--overlay), linear-gradient(rgb(128 128 128), rgb(128 128 128));
+  }
+  .style-media-options {
+    display: grid;
+    grid-template-columns: var(--style-rail, 116px) minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 8px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .style-media-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .style-media-custom {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .style-media-custom > label {
+    color: var(--text-2);
+  }
   /* A custom overlay's swatch, then its text; a refusal under both. */
-  .style-media-custom-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-  .style-media-custom-row > .input { flex: 1; min-width: 0; }
-  .style-media-custom-row > .style-media-error { flex: 1 0 100%; min-width: 0; }
-  .style-media-focus { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 2px; }
-  .style-media-focus > .focus-editor { margin: 0; }
+  .style-media-custom-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .style-media-custom-row > .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .style-media-custom-row > .style-media-error {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+  .style-media-focus {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin-top: 2px;
+  }
+  .style-media-focus > .focus-editor {
+    margin: 0;
+  }
   /* A shorter stage than an image's: the row keeps the styles under it in reach. */
-  .style-media-focus .focus-pad, .style-media-focus .focus-pad img { max-height: 140px; }
+  .style-media-focus .focus-pad,
+  .style-media-focus .focus-pad img {
+    max-height: 140px;
+  }
   /* The overlay over what stays in view, as the site will draw it; the crop's edge stays above it. */
-  .style-media .focus-window::before { content: ''; position: absolute; inset: 0; z-index: 1; background-image: var(--overlay, none); pointer-events: none; }
-  .style-media .focus-window::after { z-index: 2; }
+  .style-media .focus-window::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background-image: var(--overlay, none);
+    pointer-events: none;
+  }
+  .style-media .focus-window::after {
+    z-index: 2;
+  }
   /* Nothing cropped: the overlay covers the whole reference picture, under its edge. */
-  .style-media .focus-pad:not(.is-cropped) .focus-clip::before { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; background-image: var(--overlay, none); pointer-events: none; }
-  .style-media .focus-pad:not(.is-cropped) .focus-clip::after { z-index: 2; }
-  .style-media-label { color: var(--text-2); }
+  .style-media .focus-pad:not(.is-cropped) .focus-clip::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    background-image: var(--overlay, none);
+    pointer-events: none;
+  }
+  .style-media .focus-pad:not(.is-cropped) .focus-clip::after {
+    z-index: 2;
+  }
+  .style-media-label {
+    color: var(--text-2);
+  }
   /* The picture's own options sit under it as a side sits under its pair: indented with the same tick, so Fill,
      Overlay and Focus read as the picture's and not as rows of the group; the row ends with a little air before the
      next. */
-  .style-media-options > label, .style-media-label { display: flex; align-items: center; padding-left: 12px; }
-  .style-media-options > label::before, .style-media-label::before { content: ''; flex: none; width: 6px; height: 1px; margin: 0 6px 0 -12px; background: var(--border-strong); }
-  .style-row:has(> .style-control > .style-media > .style-media-options) { margin-bottom: 6px; }
+  .style-media-options > label,
+  .style-media-label {
+    display: flex;
+    align-items: center;
+    padding-left: 12px;
+  }
+  .style-media-options > label::before,
+  .style-media-label::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 1px;
+    margin: 0 6px 0 -12px;
+    background: var(--border-strong);
+  }
+  .style-row:has(> .style-control > .style-media > .style-media-options) {
+    margin-bottom: 6px;
+  }
   /* Custom CSS writes code, so its field takes the row's whole width under its label. */
-  .style-row[data-prop='customCss'] > :is(.style-control, .style-source) { grid-column: 1 / -1; }
-  .style-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 0 100%; min-width: 0; }
-  .style-custom > .input { flex: 1; }
-  .style-custom > .font-select-group { flex: 1 0 100%; }
-  .style-custom-error { flex: 1 0 100%; min-width: 0; margin: 0; }
-  .style-custom-hint { flex: 1 0 100%; margin: 0; font-size: 12px; line-height: 1.35; color: var(--text-3); }
-  .style-custom-keeps { display: block; margin-bottom: 3px; color: var(--text); font-weight: 500; }
-  .style-input.mono { font-family: var(--mono); font-size: 12px; }
+  .style-row[data-prop='customCss'] > :is(.style-control, .style-source) {
+    grid-column: 1 / -1;
+  }
+  .style-custom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+  .style-custom > .input {
+    flex: 1;
+  }
+  .style-custom > .font-select-group {
+    flex: 1 0 100%;
+  }
+  .style-custom-error {
+    flex: 1 0 100%;
+    min-width: 0;
+    margin: 0;
+  }
+  .style-custom-hint {
+    flex: 1 0 100%;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-3);
+  }
+  .style-custom-keeps {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--text);
+    font-weight: 500;
+  }
+  .style-input.mono {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
   /* Image focus: the whole picture with the crop it gets at the chosen size, and the point that stays in view. */
-  .focus-editor { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 2px 0 8px; }
+  .focus-editor {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    margin: 2px 0 8px;
+  }
   /* With nothing to place yet (no picture), the editor is only its reason: a row note like "From All sizes", on the
      control column in the notes' quiet ink. */
-  .style-row > .focus-editor:not(:has(.focus-pad, .focus-fields)) { grid-column: 2; margin: 0 0 4px; }
-  .style-row > .focus-editor:not(:has(.focus-pad, .focus-fields)) .focus-caption { color: var(--text-3); }
-  .focus-caption { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
-  .focus-caption > svg { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--text-2); }
-  .focus-hint { margin: -2px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
-  .focus-hint strong { font-weight: 600; color: var(--text); }
+  .style-row > .focus-editor:not(:has(.focus-pad, .focus-fields)) {
+    grid-column: 2;
+    margin: 0 0 4px;
+  }
+  .style-row > .focus-editor:not(:has(.focus-pad, .focus-fields)) .focus-caption {
+    color: var(--text-3);
+  }
+  .focus-caption {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .focus-caption > svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 2px;
+    color: var(--text-2);
+  }
+  .focus-hint {
+    margin: -2px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .focus-hint strong {
+    font-weight: 600;
+    color: var(--text);
+  }
   /* The picture sits on a quiet card, its corners concentric with the card's. */
-  .focus-stage { display: flex; flex-direction: column; align-items: center; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
+  .focus-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
   /* Its own stacking context, so the crop window and mark stay ordered inside the picture and the whole picture scrolls
      under the sticky scope band. */
-  .focus-pad { position: relative; isolation: isolate; max-width: 100%; max-height: 184px; border-radius: var(--r-xs); background: var(--canvas); touch-action: none; user-select: none; }
+  .focus-pad {
+    position: relative;
+    isolation: isolate;
+    max-width: 100%;
+    max-height: 184px;
+    border-radius: var(--r-xs);
+    background: var(--canvas);
+    touch-action: none;
+    user-select: none;
+  }
   /* The picture and its crop are clipped to its shape. The point sits outside this, so it stays whole at an edge. */
-  .focus-clip { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
+  .focus-clip {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: inherit;
+  }
   /* The picture's edge, drawn over it so a dark or pale photo never melts into the card (the crop's own edge sits above). */
-  .focus-clip::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border-strong); pointer-events: none; }
-  .focus-pad img { display: block; width: 100%; height: 100%; max-height: 184px; object-fit: fill; pointer-events: none; }
+  .focus-clip::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    pointer-events: none;
+  }
+  .focus-pad img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-height: 184px;
+    object-fit: fill;
+    pointer-events: none;
+  }
   /* What the crop cuts off is the same picture, dimmed and drained of colour: no tint of its own, in either theme. */
-  .focus-pad.is-cropped .focus-clip > img { filter: brightness(0.5) saturate(0.4); }
-  .focus-pad.is-cropped { border-radius: var(--r-sm); cursor: crosshair; }
+  .focus-pad.is-cropped .focus-clip > img {
+    filter: brightness(0.5) saturate(0.4);
+  }
+  .focus-pad.is-cropped {
+    border-radius: var(--r-sm);
+    cursor: crosshair;
+  }
   /* As a control, the picture takes the 3:1 control edge, firmer under the pointer, as a field does. */
-  .focus-pad.is-cropped .focus-clip::after { box-shadow: inset 0 0 0 1px var(--border-control); }
-  .focus-pad.is-cropped:hover .focus-clip::after { box-shadow: inset 0 0 0 1px var(--text-3); }
-  .focus-pad.is-dragging { cursor: grabbing; }
+  .focus-pad.is-cropped .focus-clip::after {
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  .focus-pad.is-cropped:hover .focus-clip::after {
+    box-shadow: inset 0 0 0 1px var(--text-3);
+  }
+  .focus-pad.is-dragging {
+    cursor: grabbing;
+  }
   /* These sit on the author's photo, so they use the mark's light sky and ink, a pair that holds on any picture in either theme. */
-  .focus-window { position: absolute; z-index: 1; overflow: hidden; pointer-events: none; }
-  .focus-window > img { position: absolute; max-width: none; max-height: none; }
+  .focus-window {
+    position: absolute;
+    z-index: 1;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .focus-window > img {
+    position: absolute;
+    max-width: none;
+    max-height: none;
+  }
   /* The crop's edge: ink outside, light sky inside, both drawn within the crop so all four sides stay whole at the
      picture's edge. */
-  .focus-window::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 70%, transparent), inset 0 0 0 2.5px var(--sky-1); --guide: linear-gradient(color-mix(in srgb, var(--sky-1) 70%, transparent), color-mix(in srgb, var(--sky-1) 70%, transparent)); --guide-ink: linear-gradient(color-mix(in srgb, var(--ink) 50%, transparent), color-mix(in srgb, var(--ink) 50%, transparent)); }
+  .focus-window::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--ink) 70%, transparent),
+      inset 0 0 0 2.5px var(--sky-1);
+    --guide: linear-gradient(color-mix(in srgb, var(--sky-1) 70%, transparent), color-mix(in srgb, var(--sky-1) 70%, transparent));
+    --guide-ink: linear-gradient(color-mix(in srgb, var(--ink) 50%, transparent), color-mix(in srgb, var(--ink) 50%, transparent));
+  }
   /* While dragging, thirds guide the composition: light lines with an ink shadow, so they show on any photo. */
-  .focus-pad.is-dragging .focus-window::after { background: var(--guide) 33.33% 0 / 1px 100% no-repeat, var(--guide) 66.67% 0 / 1px 100% no-repeat, var(--guide) 0 33.33% / 100% 1px no-repeat, var(--guide) 0 66.67% / 100% 1px no-repeat, var(--guide-ink) calc(33.33% + 1px) 0 / 1px 100% no-repeat, var(--guide-ink) calc(66.67% + 1px) 0 / 1px 100% no-repeat, var(--guide-ink) 0 calc(33.33% + 1px) / 100% 1px no-repeat, var(--guide-ink) 0 calc(66.67% + 1px) / 100% 1px no-repeat; }
+  .focus-pad.is-dragging .focus-window::after {
+    background:
+      var(--guide) 33.33% 0 / 1px 100% no-repeat,
+      var(--guide) 66.67% 0 / 1px 100% no-repeat,
+      var(--guide) 0 33.33% / 100% 1px no-repeat,
+      var(--guide) 0 66.67% / 100% 1px no-repeat,
+      var(--guide-ink) calc(33.33% + 1px) 0 / 1px 100% no-repeat,
+      var(--guide-ink) calc(66.67% + 1px) 0 / 1px 100% no-repeat,
+      var(--guide-ink) 0 calc(33.33% + 1px) / 100% 1px no-repeat,
+      var(--guide-ink) 0 calc(66.67% + 1px) / 100% 1px no-repeat;
+  }
   /* The point: hollow while it shows through from another size or is the default, solid once it is set here. */
-  .focus-mark { position: absolute; z-index: 3; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid var(--sky-1); background: transparent; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 82%, transparent), inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 82%, transparent), 0 1px 3px color-mix(in srgb, var(--ink) 50%, transparent); pointer-events: none; transition: transform 120ms; }
-  .focus-mark.is-set { background: var(--select); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 82%, transparent), 0 1px 3px color-mix(in srgb, var(--ink) 50%, transparent); }
-  .focus-pad.is-cropped:hover .focus-mark { transform: scale(1.1); }
-  .focus-pad.is-dragging .focus-mark { transform: scale(1.25); }
+  .focus-mark {
+    position: absolute;
+    z-index: 3;
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+    border-radius: 50%;
+    border: 2px solid var(--sky-1);
+    background: transparent;
+    box-shadow:
+      0 0 0 1.5px color-mix(in srgb, var(--ink) 82%, transparent),
+      inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 82%, transparent),
+      0 1px 3px color-mix(in srgb, var(--ink) 50%, transparent);
+    pointer-events: none;
+    transition: transform 120ms;
+  }
+  .focus-mark.is-set {
+    background: var(--select);
+    box-shadow:
+      0 0 0 1.5px color-mix(in srgb, var(--ink) 82%, transparent),
+      0 1px 3px color-mix(in srgb, var(--ink) 50%, transparent);
+  }
+  .focus-pad.is-cropped:hover .focus-mark {
+    transform: scale(1.1);
+  }
+  .focus-pad.is-dragging .focus-mark {
+    transform: scale(1.25);
+  }
   /* Nothing to choose: a small reference picture beside the reason and what would change it. */
-  .focus-idle { display: flex; flex-direction: column; gap: 8px; }
-  .focus-idle.has-picture { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 10px; }
-  .focus-idle .focus-stage { padding: 6px; }
-  .focus-idle .focus-pad, .focus-idle .focus-pad img { max-height: 64px; }
+  .focus-idle {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .focus-idle.has-picture {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+  .focus-idle .focus-stage {
+    padding: 6px;
+  }
+  .focus-idle .focus-pad,
+  .focus-idle .focus-pad img {
+    max-height: 64px;
+  }
   /* Across, Down and Center on one line: the numbers for precision, Center as the one-click way back. */
-  .focus-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-  .focus-saved { flex-basis: 100%; font-size: 12px; line-height: 1.4; color: var(--text-2); }
-  .focus-saved strong { font-weight: 600; color: var(--text); }
-  .focus-field { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+  .focus-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .focus-saved {
+    flex-basis: 100%;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+  }
+  .focus-saved strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .focus-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* The unit sits inside the field, right after the digits. */
-  .focus-number { position: relative; display: inline-flex; }
-  .focus-field .input { width: 54px; padding: 0 18px 0 6px; text-align: right; font-variant-numeric: tabular-nums; }
-  .focus-unit { position: absolute; right: 7px; top: 50%; translate: 0 -50%; font-size: 12px; color: var(--text-2); pointer-events: none; }
+  .focus-number {
+    position: relative;
+    display: inline-flex;
+  }
+  .focus-field .input {
+    width: 54px;
+    padding: 0 18px 0 6px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .focus-unit {
+    position: absolute;
+    right: 7px;
+    top: 50%;
+    translate: 0 -50%;
+    font-size: 12px;
+    color: var(--text-2);
+    pointer-events: none;
+  }
   /* Center sits with the fields it resets, a bordered square button so it reads as the one-click way back. */
-  .focus-center { width: 26px; padding: 0; justify-content: center; }
-  .focus-center svg { width: 14px; height: 14px; }
-  .focus-error { margin: -2px 0 0; }
+  .focus-center {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+  .focus-center svg {
+    width: 14px;
+    height: 14px;
+  }
+  .focus-error {
+    margin: -2px 0 0;
+  }
   /* A refused value is an error, not a change: the field drops the changed tint while it is marked. */
-  .focus-field .input[aria-invalid='true'] { background-color: var(--raised); }
+  .focus-field .input[aria-invalid='true'] {
+    background-color: var(--raised);
+  }
   /* A value shown through from elsewhere: its unit is as quiet as its digits. */
-  .focus-number > .is-inherited + .focus-unit { color: var(--text-3); }
-  .style-input.is-set::placeholder { color: var(--text-2); }
-  .editor.defining .style-row .reset-dot:hover { background: var(--plum-soft); }
-  .style-footer { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .style-footer-hint { font-size: 12px; color: var(--text-3); }
-  .style-footer .btn svg { width: 13px; height: 13px; }
+  .focus-number > .is-inherited + .focus-unit {
+    color: var(--text-3);
+  }
+  .style-input.is-set::placeholder {
+    color: var(--text-2);
+  }
+  .editor.defining .style-row .reset-dot:hover {
+    background: var(--plum-soft);
+  }
+  .style-footer {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .style-footer-hint {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .style-footer .btn svg {
+    width: 13px;
+    height: 13px;
+  }
   /* The wider reset is the quieter one: it reaches work at other sizes. */
-  .style-footer .style-footer-every { margin-top: 4px; font-size: 12px; min-height: 24px; color: var(--text-2); }
-  .style-footer .style-footer-every:hover { color: var(--text); }
+  .style-footer .style-footer-every {
+    margin-top: 4px;
+    font-size: 12px;
+    min-height: 24px;
+    color: var(--text-2);
+  }
+  .style-footer .style-footer-every:hover {
+    color: var(--text);
+  }
 }

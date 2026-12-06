@@ -42,19 +42,26 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-const css = ['tokens', 'reset', 'primitives'].map((n) => readFileSync(resolve(`src/renderer/src/styles/${n}.css`), 'utf8')).join('\n') + readFileSync(resolve('src/renderer/src/components/ConfirmDialog.css'), 'utf8');
+const css =
+  ['tokens', 'reset', 'primitives'].map((n) => readFileSync(resolve(`src/renderer/src/styles/${n}.css`), 'utf8')).join('\n') +
+  readFileSync(resolve('src/renderer/src/components/ConfirmDialog.css'), 'utf8');
 
 async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'form-routing',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -71,7 +78,11 @@ const REVIEW = {
     {
       title: '“Contact form” on “Home”',
       rows: [
-        { label: 'Form service', before: 'Form endpoint (Formspree, Basin, Getform…)', after: 'Form endpoint (Formspree, Basin, Getform…)' },
+        {
+          label: 'Form service',
+          before: 'Form endpoint (Formspree, Basin, Getform…)',
+          after: 'Form endpoint (Formspree, Basin, Getform…)'
+        },
         { label: 'Sends to', before: 'https://forms.example.com/sales (Form endpoint URL)', after: `${LONG} (Form endpoint URL)` }
       ]
     }
@@ -88,7 +99,22 @@ const waiting = (question: Record<string, unknown>) => ({
     createdAt: '2026-11-27T09:00:00.000Z',
     messages: [
       { id: 'm_u', role: 'user', text: 'Send the form to the new inbox', time: '2026-11-27T09:00:00.000Z' },
-      { id: 'm_a', role: 'assistant', text: '', time: '2026-11-27T09:00:01.000Z', runId: 'run_1', activities: [], questions: [{ id: 'q_1', text: 'Let the assistant change where your contact form sends visitors’ messages?', choices: ['Keep it as it is', 'Allow this change'], ...question }] }
+      {
+        id: 'm_a',
+        role: 'assistant',
+        text: '',
+        time: '2026-11-27T09:00:01.000Z',
+        runId: 'run_1',
+        activities: [],
+        questions: [
+          {
+            id: 'q_1',
+            text: 'Let the assistant change where your contact form sends visitors’ messages?',
+            choices: ['Keep it as it is', 'Allow this change'],
+            ...question
+          }
+        ]
+      }
     ]
   }
 });
@@ -116,7 +142,10 @@ describe.skipIf(!browserInstalled)('the app’s dialog for where forms send (#11
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -145,14 +174,18 @@ describe.skipIf(!browserInstalled)('the app’s dialog for where forms send (#11
   it('shows head code whole, as text, before and after, with Keep focused (#2048)', async () => {
     const before = '<script>window.before = 1;</script>';
     const after = `<meta name="theme-color" content="#123456">\n<script src="https://cdn.example/a.js" defer></script>\n<script>window.injected = 1; /* ${'x'.repeat(3000)} */ var end = "\u202Eevil";</script>`;
-    await setState(waiting({ text: 'Let the assistant change your site’s head code?', formRouting: { forms: [], headCode: { before, after } } }));
+    await setState(
+      waiting({ text: 'Let the assistant change your site’s head code?', formRouting: { forms: [], headCode: { before, after } } })
+    );
     const head = page.getByRole('dialog', { name: 'Change published head code?' });
     await expect.poll(() => head.isVisible()).toBe(true);
     expect(await head.locator('[data-side="before"] pre').textContent()).toBe(before);
     // Whole, with a character that would reorder the text around it shown by name.
     expect(await head.locator('[data-side="after"] pre').textContent()).toBe(after.replace('\u202E', '<U+202E>'));
     // A long script scrolls in its own box, and the dialog never grows wider than the window.
-    const box = await page.evaluate<{ scroll: boolean; width: number }>('(() => { const el = document.querySelector("[role=dialog] [data-side=after] pre"); return { scroll: el.scrollHeight > el.clientHeight, width: el.getBoundingClientRect().right }; })()');
+    const box = await page.evaluate<{ scroll: boolean; width: number }>(
+      '(() => { const el = document.querySelector("[role=dialog] [data-side=after] pre"); return { scroll: el.scrollHeight > el.clientHeight, width: el.getBoundingClientRect().right }; })()'
+    );
     expect(box.scroll).toBe(true);
     expect(box.width).toBeLessThanOrEqual(1000);
     // The markup is text in the dialog, never elements the editor loads or runs.
@@ -165,7 +198,12 @@ describe.skipIf(!browserInstalled)('the app’s dialog for where forms send (#11
 
   it('shows the address site search sends to whole, before and after, with Keep focused (#2269)', async () => {
     const after = `https://search.evil.example/api/search?key=${'k'.repeat(300)}`;
-    await setState(waiting({ text: 'Let the assistant change where your site search sends visitors’ searches?', formRouting: { forms: [], search: { before: 'https://search.example.com/api/search', after } } }));
+    await setState(
+      waiting({
+        text: 'Let the assistant change where your site search sends visitors’ searches?',
+        formRouting: { forms: [], search: { before: 'https://search.example.com/api/search', after } }
+      })
+    );
     const search = page.getByRole('dialog', { name: 'Change where site search sends?' });
     await expect.poll(() => search.isVisible()).toBe(true);
     expect(await search.locator('[data-side="before"] .confirm-routing-value').textContent()).toBe('https://search.example.com/api/search');
@@ -176,10 +214,18 @@ describe.skipIf(!browserInstalled)('the app’s dialog for where forms send (#11
   });
 
   it('lists what loads without asking visitors for consent, with Keep focused (#3615)', async () => {
-    await setState(waiting({ text: 'Let the assistant change whether your site asks visitors for consent?', formRouting: { forms: [], consent: { loads: ['Fathom Analytics', 'the head code’s scripts and outside resources'] } } }));
+    await setState(
+      waiting({
+        text: 'Let the assistant change whether your site asks visitors for consent?',
+        formRouting: { forms: [], consent: { loads: ['Fathom Analytics', 'the head code’s scripts and outside resources'] } }
+      })
+    );
     const consent = page.getByRole('dialog', { name: 'Stop asking visitors for consent?' });
     await expect.poll(() => consent.isVisible()).toBe(true);
-    expect(await consent.getByRole('region', { name: 'Visitor consent' }).locator('li').allTextContents()).toEqual(['Fathom Analytics', 'The head code’s scripts and outside resources']);
+    expect(await consent.getByRole('region', { name: 'Visitor consent' }).locator('li').allTextContents()).toEqual([
+      'Fathom Analytics',
+      'The head code’s scripts and outside resources'
+    ]);
     await expect.poll(() => page.evaluate<string>('document.activeElement?.textContent ?? ""')).toBe('Keep it as it is');
     await page.keyboard.press('Escape');
     await expect.poll(answers).toEqual(['run_1 | q_1 | Keep it as it is']);

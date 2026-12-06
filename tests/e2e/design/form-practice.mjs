@@ -60,7 +60,12 @@ await app.context().addInitScript(() => {
   );
 });
 
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 const panel = win.locator('.form-practice');
 const issue = win.locator('.canvas-notice.issue');
 
@@ -74,7 +79,18 @@ async function page() {
 async function bridge(type, payload) {
   const content = await page();
   await content.evaluate(
-    ([t, p]) => window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: document.documentElement.getAttribute('data-so-navigation'), revision: 0, type: t, payload: p }, '*'),
+    ([t, p]) =>
+      window.parent.postMessage(
+        {
+          protocolVersion: 1,
+          sessionId: window.name,
+          navigationId: document.documentElement.getAttribute('data-so-navigation'),
+          revision: 0,
+          type: t,
+          payload: p
+        },
+        '*'
+      ),
     [type, payload]
   );
 }
@@ -129,7 +145,14 @@ if ((await frame.locator('form.so-form__form').count()) === 0) {
   await win.getByRole('button', { name: 'Insert', exact: true }).click();
   await win.getByRole('button', { name: 'Contact form' }).click();
 } else {
-  if (!(await win.locator('[role="tree"][aria-label="Layers"]').first().isVisible().catch(() => false))) await win.locator('.rail [aria-label="Layers"]').click();
+  if (
+    !(await win
+      .locator('[role="tree"][aria-label="Layers"]')
+      .first()
+      .isVisible()
+      .catch(() => false))
+  )
+    await win.locator('.rail [aria-label="Layers"]').click();
   await win.locator('[role="tree"][aria-label="Layers"] .list-item', { hasText: 'Contact form' }).first().click();
 }
 await openInspector(win);
@@ -157,10 +180,14 @@ await shot('form-on-page', shows(panel), { themes: LIGHT, area: 'all' });
   await content.locator('form.so-form__form [name="email"]').fill('ada@example.com');
   await content.locator('form.so-form__form [name="message"]').fill('A practice enquiry about a kitchen.');
   await content.locator('form.so-form__form [name="email"]').press('Enter');
-  await shot('form-practice-page', async () => {
-    await text(panel.locator('[role="status"]'), /success message/);
-    await text((await page()).locator('.so-form__status[role="status"]'), /Thank you/);
-  }, { themes: LIGHT, area: 'all' });
+  await shot(
+    'form-practice-page',
+    async () => {
+      await text(panel.locator('[role="status"]'), /success message/);
+      await text((await page()).locator('.so-form__status[role="status"]'), /Thank you/);
+    },
+    { themes: LIGHT, area: 'all' }
+  );
 }
 
 // Practice sends, reported as the page reports them.
@@ -174,7 +201,11 @@ await pause(200);
 
 // Keyboard focus on the practice reply control.
 await tabFromFold(1);
-await shot('form-choice-focus', async () => assert.equal(await win.evaluate(() => document.activeElement?.closest('.segmented') !== null), true), { themes: LIGHT, keepFocus: true });
+await shot(
+  'form-choice-focus',
+  async () => assert.equal(await win.evaluate(() => document.activeElement?.closest('.segmented') !== null), true),
+  { themes: LIGHT, keepFocus: true }
+);
 await win.evaluate(() => document.activeElement?.blur());
 
 // The confirmation, before anything is sent.
@@ -221,18 +252,26 @@ await shot('form-live-invalid', () => text(panel.locator('[role="status"]'), /an
 
 // Folded to its title line, with the last result's lead still showing; then a practice send while folded.
 await foldButton().click();
-await shot('form-folded-live', async () => {
-  assert.equal(await foldButton().getAttribute('aria-expanded'), 'false');
-  await text(panel, /Real test not sent/);
-}, { area: 'all' });
+await shot(
+  'form-folded-live',
+  async () => {
+    assert.equal(await foldButton().getAttribute('aria-expanded'), 'false');
+    await text(panel, /Real test not sent/);
+  },
+  { area: 'all' }
+);
 await bridge('formResult', { id: 'capture', kind: 'practice', result: 'success' });
 await foldButton().focus();
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Tab');
-await shot('form-folded-focus', async () => {
-  await text(panel, /Practice send/);
-  assert.equal(await win.evaluate(() => document.activeElement?.classList.contains('form-practice-fold')), true);
-}, { themes: LIGHT, keepFocus: true });
+await shot(
+  'form-folded-focus',
+  async () => {
+    await text(panel, /Practice send/);
+    assert.equal(await win.evaluate(() => document.activeElement?.classList.contains('form-practice-fold')), true);
+  },
+  { themes: LIGHT, keepFocus: true }
+);
 await foldButton().click();
 await pause(300);
 
@@ -240,35 +279,62 @@ await pause(300);
 await bridge('navigated', { path: await (await page()).evaluate(() => location.pathname) });
 await eventually(async () => assert.equal((await panel.locator('[role="status"]').innerText()).trim(), ''), 8000);
 await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")' });
-await shot('form-with-problem', async () => {
-  assert.equal(await issue.isVisible(), true);
-  assert.equal(await panel.isVisible(), true);
-}, { area: 'all', themes: LIGHT });
+await shot(
+  'form-with-problem',
+  async () => {
+    assert.equal(await issue.isVisible(), true);
+    assert.equal(await panel.isVisible(), true);
+  },
+  { area: 'all', themes: LIGHT }
+);
 await bridge('revisionApplied', {});
 await issue.waitFor({ state: 'detached' });
 
 // ---- Many forms of every kind, with long names and a long address ----
 const MANY = [
-  { id: 'capture-a', label: 'Tell us about your kitchen or joinery project', place: 'page', service: 'endpoint', destination: 'https://forms.harbour-lane.test/f/studio-enquiries/kitchen-and-joinery?source=contact-page', live: true },
+  {
+    id: 'capture-a',
+    label: 'Tell us about your kitchen or joinery project',
+    place: 'page',
+    service: 'endpoint',
+    destination: 'https://forms.harbour-lane.test/f/studio-enquiries/kitchen-and-joinery?source=contact-page',
+    live: true
+  },
   { id: 'capture-b', label: 'Newsletter', place: 'footer', service: 'netlify', destination: '', live: false },
   { id: 'capture-c', label: '', place: 'header', service: 'none', destination: '', live: false },
-  { id: 'capture-d', label: 'Book a site visit', place: 'page', service: 'endpoint', destination: 'https://forms.harbour-lane.test/f/site-visits', live: true }
+  {
+    id: 'capture-d',
+    label: 'Book a site visit',
+    place: 'page',
+    service: 'endpoint',
+    destination: 'https://forms.harbour-lane.test/f/site-visits',
+    live: true
+  }
 ];
 await bridge('forms', { forms: MANY });
 await shot('form-many', () => text(panel, /4 forms/), { area: 'all' });
 await bridge('formResult', { id: 'capture-a', kind: 'practice', result: 'error' });
-await shot('form-many-practice', () => text(panel.locator('[role="status"]'), /joinery project” showed its error message/), { themes: LIGHT });
+await shot('form-many-practice', () => text(panel.locator('[role="status"]'), /joinery project” showed its error message/), {
+  themes: LIGHT
+});
 const summary = panel.locator('summary');
 await tabFromFold(1);
-await shot('form-many-focus', async () => assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'SUMMARY'), { themes: LIGHT, keepFocus: true });
+await shot('form-many-focus', async () => assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'SUMMARY'), {
+  themes: LIGHT,
+  keepFocus: true
+});
 await summary.click();
 await shot('form-many-open', () => text(panel, /Netlify Forms/), { themes: LIGHT, area: 'all' });
 await summary.click();
 await liveButton().click();
-await shot('form-many-choose', async () => {
-  await text(panel, /Choose the form to send from/);
-  assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'SELECT');
-}, { themes: LIGHT, keepFocus: true });
+await shot(
+  'form-many-choose',
+  async () => {
+    await text(panel, /Choose the form to send from/);
+    assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'SELECT');
+  },
+  { themes: LIGHT, keepFocus: true }
+);
 await panel.locator('select').selectOption('capture-a');
 await shot('form-many-confirm', () => text(panel, /go to forms\.harbour-lane\.test/), { themes: LIGHT });
 await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -287,7 +353,10 @@ await pause(300);
 await win.getByRole('radio', { name: 'Phone', exact: true }).click();
 await pause(900);
 await shot('form-phone', shows(panel), { area: 'all' });
-await win.getByRole('radio', { name: 'Desktop', exact: true }).click().catch(() => undefined);
+await win
+  .getByRole('radio', { name: 'Desktop', exact: true })
+  .click()
+  .catch(() => undefined);
 await pause(500);
 
 // A form that is not connected to anything: no live test to offer.

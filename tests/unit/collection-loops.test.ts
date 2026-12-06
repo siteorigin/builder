@@ -43,14 +43,82 @@ const home = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePage
 function studio(): ProjectState {
   return run(
     createStarterState('business', 'Riverside Studio', false),
-    { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false }, fields: { role: { type: 'string', label: 'Role' }, location: { type: 'string', label: 'Location' }, senior: { type: 'boolean', label: 'Senior' } } },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false, excerpt: 'Leads every build.', values: { role: 'Architect', location: 'London', senior: true } },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_okafor', title: 'Ben Okafor', draft: false, values: { role: 'Engineer', location: 'Leeds' } },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_patel', title: 'Dev Patel', draft: false, values: { role: 'Architect', location: '' } },
-    { type: 'entry.create', collectionId: 'team', entryId: 'en_diaz', title: 'Cara Diaz', draft: true, values: { role: 'Architect', location: 'Bristol' } },
-    { type: 'collection.create', collectionId: 'projects', kind: 'structured', singularName: 'Project', route: '/work/', pages: { detail: true, archive: true }, pageSize: 1, fields: { client: { type: 'string', label: 'Client' }, completed: { type: 'date', label: 'Completed' } } },
-    { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'The Old Mill', slug: 'old-mill', draft: false, publishedAt: '2026-03-01', values: { client: 'Hart Family', completed: '2025-11-20' } },
-    { type: 'entry.create', collectionId: 'projects', entryId: 'en_dock', title: 'Dockside Offices', slug: 'dockside', draft: false, publishedAt: '2026-05-01', values: { client: 'Northwind Ltd' } }
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      kind: 'structured',
+      singularName: 'Team member',
+      hasBody: false,
+      pages: { detail: false, archive: false },
+      fields: {
+        role: { type: 'string', label: 'Role' },
+        location: { type: 'string', label: 'Location' },
+        senior: { type: 'boolean', label: 'Senior' }
+      }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_ruiz',
+      title: 'Ana Ruiz',
+      draft: false,
+      excerpt: 'Leads every build.',
+      values: { role: 'Architect', location: 'London', senior: true }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_okafor',
+      title: 'Ben Okafor',
+      draft: false,
+      values: { role: 'Engineer', location: 'Leeds' }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_patel',
+      title: 'Dev Patel',
+      draft: false,
+      values: { role: 'Architect', location: '' }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'team',
+      entryId: 'en_diaz',
+      title: 'Cara Diaz',
+      draft: true,
+      values: { role: 'Architect', location: 'Bristol' }
+    },
+    {
+      type: 'collection.create',
+      collectionId: 'projects',
+      kind: 'structured',
+      singularName: 'Project',
+      route: '/work/',
+      pages: { detail: true, archive: true },
+      pageSize: 1,
+      fields: { client: { type: 'string', label: 'Client' }, completed: { type: 'date', label: 'Completed' } }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'projects',
+      entryId: 'en_mill',
+      title: 'The Old Mill',
+      slug: 'old-mill',
+      draft: false,
+      publishedAt: '2026-03-01',
+      values: { client: 'Hart Family', completed: '2025-11-20' }
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'projects',
+      entryId: 'en_dock',
+      title: 'Dockside Offices',
+      slug: 'dockside',
+      draft: false,
+      publishedAt: '2026-05-01',
+      values: { client: 'Northwind Ltd' }
+    }
   );
 }
 
@@ -69,7 +137,13 @@ function withWrappedTeam(s: ProjectState, depth: number): { s: ProjectState; id:
   const team = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId === 'team.grid')!;
   let inner = team.id;
   for (let i = depth; i >= 1; i--) {
-    const def = projectDesign(s, { componentId: `project.wrap${i}`, name: `Wrap ${i}`, properties: { people: structuredClone(team.properties.people) }, parts: { root: { nodeId: 'root', label: 'Wrap' } }, build: (b) => b.el('root', 'section', { name: 'Wrap' }, []) });
+    const def = projectDesign(s, {
+      componentId: `project.wrap${i}`,
+      name: `Wrap ${i}`,
+      properties: { people: structuredClone(team.properties.people) },
+      parts: { root: { nodeId: 'root', label: 'Wrap' } },
+      build: (b) => b.el('root', 'section', { name: 'Wrap' }, [])
+    });
     def.tree!.nodes.inner = { id: 'inner', kind: 'instance', definitionId: inner, props: { people: { $prop: 'people' } } } as InstanceNode;
     (def.tree!.nodes.root as { children: string[] }).children.push('inner');
     inner = def.id;
@@ -89,14 +163,22 @@ function withTeamDesign(s: ProjectState, parentId: string | null = null): { s: P
     name: 'Team',
     properties: {
       heading: P.str('Heading', 'The people you will work with'),
-      people: P.list('People', 'Person', { name: P.str('Name', 'Name'), role: P.str('Role', ''), bio: P.text('Bio', '') }, [{ name: 'Hannah Wells', role: 'Founder', bio: 'Fifteen years designing homes.' }])
+      people: P.list('People', 'Person', { name: P.str('Name', 'Name'), role: P.str('Role', ''), bio: P.text('Bio', '') }, [
+        { name: 'Hannah Wells', role: 'Founder', bio: 'Fifteen years designing homes.' }
+      ])
     },
     parts: { root: { nodeId: 'root', label: 'Team' } },
     build: (b) =>
       b.el('root', 'section', { name: 'Team' }, [
         b.text('heading', 'h2', prop('heading'), { name: 'Heading' }),
         b.el('grid', 'ul', { name: 'People' }, [
-          b.repeat('members', 'people', [b.el('member', 'li', { name: 'Person' }, [b.text('name', 'h3', item('name'), { name: 'Name' }), b.text('role', 'p', item('role'), { name: 'Role' }), b.text('bio', 'p', item('bio'), { name: 'Bio' })])])
+          b.repeat('members', 'people', [
+            b.el('member', 'li', { name: 'Person' }, [
+              b.text('name', 'h3', item('name'), { name: 'Name' }),
+              b.text('role', 'p', item('role'), { name: 'Role' }),
+              b.text('bio', 'p', item('bio'), { name: 'Bio' })
+            ])
+          ])
         ])
       ])
   });
@@ -104,15 +186,31 @@ function withTeamDesign(s: ProjectState, parentId: string | null = null): { s: P
   return { s: r.state, id: r.results[0].nodeId as string };
 }
 
-const ARCHITECTS = { collectionId: 'team', where: [{ field: 'field.role', op: 'eq', value: 'Architect' }], sort: [{ field: 'title', direction: 'desc' }], limit: 5 };
+const ARCHITECTS = {
+  collectionId: 'team',
+  where: [{ field: 'field.role', op: 'eq', value: 'Architect' }],
+  sort: [{ field: 'title', direction: 'desc' }],
+  limit: 5
+};
 /** Architects by name, A to Z, at most two: the collection's own order (newest first) would put Dev Patel first. */
-const FIRST_TWO = { collectionId: 'team', where: [{ field: 'field.role', op: 'eq', value: 'Architect' }], sort: [{ field: 'title' }], limit: 2 };
+const FIRST_TWO = {
+  collectionId: 'team',
+  where: [{ field: 'field.role', op: 'eq', value: 'Architect' }],
+  sort: [{ field: 'title' }],
+  limit: 2
+};
 const PEOPLE = { name: 'title', role: 'field.role', bio: 'field.location' };
 
 describe('a list property connected to a collection', () => {
   it("shows a Team grid's people from the published entries its query finds, in its order, in the exported page", async () => {
     let { s, id } = withTeam(studio());
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: ARCHITECTS, fields: PEOPLE } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: ARCHITECTS, fields: PEOPLE }
+    });
     expect(errors(s)).toEqual([]);
     const files = generateProject(publishedState(s));
     const html = await serverHtml(files, 'loops-team-');
@@ -129,7 +227,7 @@ describe('a list property connected to a collection', () => {
     expect(files.get(pageFile(s.pages[s.site.homePageId]))).not.toContain('$query');
   });
 
-  it('sorts and limits as its query says, against the collection\'s own order, and leaves drafts out of the unpublished state too', async () => {
+  it("sorts and limits as its query says, against the collection's own order, and leaves drafts out of the unpublished state too", async () => {
     let { s, id } = withTeam(studio());
     // A third architect, so the limit of two leaves one out; the draft architect would sort first by name.
     s = run(
@@ -151,7 +249,13 @@ describe('a list property connected to a collection', () => {
     let { s, id } = withTeam(studio());
     const own = (st: ProjectState) => (st.pages[st.site.homePageId].nodes[id] as InstanceNode).props.people as ListItem[];
     const before = own(s);
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: ARCHITECTS, fields: PEOPLE } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: ARCHITECTS, fields: PEOPLE }
+    });
     expect(own(s)).toEqual(before);
     s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: null });
     expect((s.pages[s.site.homePageId].nodes[id] as InstanceNode).listSources).toBeUndefined();
@@ -160,7 +264,13 @@ describe('a list property connected to a collection', () => {
 
   it('is written again when an entry it shows changes, even though the same entries are found', () => {
     let { s, id } = withTeam(studio());
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: ARCHITECTS, fields: PEOPLE } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: ARCHITECTS, fields: PEOPLE }
+    });
     const cache = new GenerationCache();
     const file = pageFile(s.pages[s.site.homePageId]);
     expect(generateProject(s, {}, cache).get(file)).toContain('London');
@@ -181,7 +291,8 @@ describe('a list property connected to a collection', () => {
 
   it('refuses a connection that cannot show: a field items lack, an entry field the collection lacks, a kind that does not fit, an item field left unfilled', () => {
     const { s, id } = withTeam(studio());
-    const connect = (fields: Record<string, string>, query: Record<string, unknown> = ARCHITECTS) => refusal(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query, fields } });
+    const connect = (fields: Record<string, string>, query: Record<string, unknown> = ARCHITECTS) =>
+      refusal(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query, fields } });
     expect(connect({ ...PEOPLE, shoe: 'title' })).toMatch(/fills "shoe"/);
     expect(connect({ ...PEOPLE, role: 'field.salary' })).toMatch(/from "field.salary", which entries of Team do not have/);
     // A field an item needs is filled from one every entry has: an excerpt can be empty.
@@ -190,7 +301,9 @@ describe('a list property connected to a collection', () => {
     expect(connect({ role: 'field.role' })).toMatch(/unfilled/);
     expect(connect(PEOPLE, { collectionId: 'staff' })).toMatch(/does not have/);
     expect(connect(PEOPLE, { collectionId: '$current' })).toMatch(/collection of the page it is on/);
-    expect(connect(PEOPLE, { collectionId: 'team', where: [{ field: 'field.salary', op: 'eq', value: 1 }] })).toMatch(/filters by "field.salary"/);
+    expect(connect(PEOPLE, { collectionId: 'team', where: [{ field: 'field.salary', op: 'eq', value: 1 }] })).toMatch(
+      /filters by "field.salary"/
+    );
     expect(connect(PEOPLE, { collectionId: 'team', sort: [{ field: 'field.salary' }] })).toMatch(/sorts by "field.salary"/);
     // A link to an entry's page is the row's, not a value a query sorts by.
     expect(connect(PEOPLE, { collectionId: 'team', sort: [{ field: 'entryLink' }] })).toMatch(/sorts by "entryLink"/);
@@ -198,26 +311,60 @@ describe('a list property connected to a collection', () => {
 
   it('refuses a change elsewhere that would break it: the collection removed, a field it shows retyped', () => {
     let { s, id } = withTeam(studio());
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: ARCHITECTS, fields: PEOPLE } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: ARCHITECTS, fields: PEOPLE }
+    });
     expect(refusal(s, { type: 'collection.remove', collectionId: 'team' })).toMatch(/does not have/);
     // Location (shown as each bio) turned into a yes/no, its values cleared first so the entries allow it.
-    s = run(s, ...['en_ruiz', 'en_okafor', 'en_patel', 'en_diaz'].map((entryId): EditOperation => ({ type: 'entry.update', collectionId: 'team', entryId, values: { location: null } })));
-    expect(refusal(s, { type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role' }, location: { type: 'boolean', label: 'Location' }, senior: { type: 'boolean', label: 'Senior' } } })).toMatch(/fills “Bio” of “People”, but "Location" \(yes\/no\) cannot fill "Bio"/);
+    s = run(
+      s,
+      ...['en_ruiz', 'en_okafor', 'en_patel', 'en_diaz'].map((entryId): EditOperation => ({
+        type: 'entry.update',
+        collectionId: 'team',
+        entryId,
+        values: { location: null }
+      }))
+    );
+    expect(
+      refusal(s, {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          role: { type: 'string', label: 'Role' },
+          location: { type: 'boolean', label: 'Location' },
+          senior: { type: 'boolean', label: 'Senior' }
+        }
+      })
+    ).toMatch(/fills “Bio” of “People”, but "Location" \(yes\/no\) cannot fill "Bio"/);
     // Disconnected first, the collection can go.
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: null }, { type: 'collection.remove', collectionId: 'team' });
+    s = run(
+      s,
+      { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: null },
+      { type: 'collection.remove', collectionId: 'team' }
+    );
     expect(s.collections.team).toBeUndefined();
   });
 
   it("reports a connection broken by hand, and the site shows the placement's own items meanwhile", () => {
     let { s, id } = withTeam(studio());
     s = structuredClone(s);
-    (s.pages[s.site.homePageId].nodes[id] as InstanceNode).listSources = { people: { query: { collectionId: 'team' }, fields: { name: 'field.nickname' } } };
+    (s.pages[s.site.homePageId].nodes[id] as InstanceNode).listSources = {
+      people: { query: { collectionId: 'team' }, fields: { name: 'field.nickname' } }
+    };
     expect(errors(s).map((d) => d.code)).toContain('COLLECTION_SOURCE');
   });
 });
 
 /** A collection loop on Home: a container whose loop over `query` shows each entry's title, client and link. */
-function withLoop(s: ProjectState, query: Record<string, unknown>, owner: OwnerRef = home(s)): { s: ProjectState; loop: string; title: string; client: string; link: string } {
+function withLoop(
+  s: ProjectState,
+  query: Record<string, unknown>,
+  owner: OwnerRef = home(s)
+): { s: ProjectState; loop: string; title: string; client: string; link: string } {
   const box = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, primitive: 'container' }]);
   s = box.state;
   const parentId = box.results[0].nodeId as string;
@@ -269,7 +416,10 @@ describe('collection loops', () => {
 
   it('shows a number a row gives as zero, and leaves out one left at its default of zero (#2227)', async () => {
     let { s, client } = withLoop(studio(), { collectionId: 'projects', sort: [{ field: 'publishedAt', direction: 'asc' }] });
-    const fields = { ...structuredClone(s.collections.projects.settings.fields), seats: { type: 'number', label: 'Open seats', default: 0 } };
+    const fields = {
+      ...structuredClone(s.collections.projects.settings.fields),
+      seats: { type: 'number', label: 'Open seats', default: 0 }
+    };
     s = run(
       s,
       { type: 'collection.update', collectionId: 'projects', fields } as unknown as EditOperation,
@@ -295,19 +445,37 @@ describe('collection loops', () => {
 
   it('refuses an element of a loop reading a field the collection lacks, or a date as a <time> that is none', () => {
     const { s, title, client } = withLoop(studio(), { collectionId: 'projects' });
-    expect(refusal(s, { type: 'node.setBinding', owner: home(s), nodeId: title, field: 'text', binding: { $item: 'field.budget' } })).toMatch(/no field "field.budget"/);
-    expect(refusal(s, { type: 'node.setBinding', owner: home(s), nodeId: client, field: 'datetime', binding: { $item: 'field.client' } })).toMatch(/not a date/);
+    expect(
+      refusal(s, { type: 'node.setBinding', owner: home(s), nodeId: title, field: 'text', binding: { $item: 'field.budget' } })
+    ).toMatch(/no field "field.budget"/);
+    expect(
+      refusal(s, { type: 'node.setBinding', owner: home(s), nodeId: client, field: 'datetime', binding: { $item: 'field.client' } })
+    ).toMatch(/not a date/);
     // A date field states its date.
-    const ok = run(s, { type: 'node.setBinding', owner: home(s), nodeId: client, field: 'datetime', binding: { $item: 'field.completed' } });
+    const ok = run(s, {
+      type: 'node.setBinding',
+      owner: home(s),
+      nodeId: client,
+      field: 'datetime',
+      binding: { $item: 'field.completed' }
+    });
     expect(errors(ok)).toEqual([]);
   });
 
   it('refuses a loop inside a list, a query the page cannot have, and a field outside every loop', () => {
     const { s, loop } = withLoop(studio(), { collectionId: 'projects' });
-    expect(refusal(s, { type: 'node.insert', owner: home(s), parentId: loop, primitive: 'repeat', query: { collectionId: 'team' } })).toMatch(/another list/);
-    expect(refusal(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: { collectionId: '$current' } } })).toMatch(/collection of the page it is on/);
-    expect(refusal(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $archive: true } })).toMatch(/archive layout/);
-    expect(refusal(s, { type: 'collection.remove', collectionId: 'projects' })).toMatch(/collection “projects”, which the project does not have/);
+    expect(
+      refusal(s, { type: 'node.insert', owner: home(s), parentId: loop, primitive: 'repeat', query: { collectionId: 'team' } })
+    ).toMatch(/another list/);
+    expect(
+      refusal(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: { collectionId: '$current' } } })
+    ).toMatch(/collection of the page it is on/);
+    expect(refusal(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $archive: true } })).toMatch(
+      /archive layout/
+    );
+    expect(refusal(s, { type: 'collection.remove', collectionId: 'projects' })).toMatch(
+      /collection “projects”, which the project does not have/
+    );
   });
 
   it("in a collection's layout, lists the collection's other entries", async () => {
@@ -331,7 +499,9 @@ describe('collection loops', () => {
     const defId = made.results[0].definitionId as string;
     const owner: OwnerRef = { kind: 'component', id: defId };
     const root = s.components[defId].tree!.rootIds[0];
-    const loopR = applyOperations(s, [{ type: 'node.insert', owner, parentId: root, primitive: 'repeat', query: { collectionId: 'projects' } }]);
+    const loopR = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: root, primitive: 'repeat', query: { collectionId: 'projects' } }
+    ]);
     s = loopR.state;
     const loop = loopR.results[0].nodeId as string;
     const t = applyOperations(s, [{ type: 'node.insert', owner, parentId: loop, primitive: 'paragraph', text: 'x' }]);
@@ -341,7 +511,9 @@ describe('collection loops', () => {
     expect(file).toContain('Dockside Offices');
     expect(file).toContain('The Old Mill');
     // A design shown on every page cannot read "the collection of the page it is on".
-    expect(refusal(s, { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: { collectionId: '$current' } } })).toMatch(/component's design/);
+    expect(refusal(s, { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: { collectionId: '$current' } } })).toMatch(
+      /component's design/
+    );
   });
 });
 
@@ -376,12 +548,20 @@ describe("a collection's archive layout", () => {
     const loop = Object.values(s.collections.projects.settings.archiveTemplate!.nodes).find((n) => n.kind === 'repeat')!;
     const card = (loop as RepeatNode).children[0];
     const r = applyOperations(s, [{ type: 'node.insert', owner, parentId: card, primitive: 'paragraph', text: 'Client' }]);
-    s = run(r.state, { type: 'node.setBinding', owner, nodeId: r.results[0].nodeId as string, field: 'text', binding: { $item: 'field.client' } });
+    s = run(r.state, {
+      type: 'node.setBinding',
+      owner,
+      nodeId: r.results[0].nodeId as string,
+      field: 'text',
+      binding: { $item: 'field.client' }
+    });
     expect(errors(s)).toEqual([]);
     const html = await serverHtml(generateProject(publishedState(s)), 'loops-archive-edit-', 'src/routes/work/+page.svelte');
     expect(html).toContain('Northwind Ltd');
     // Only an archive layout repeats the archive page's entries.
-    expect(refusal(s, { type: 'node.insert', owner: home(s), parentId: null, primitive: 'repeat', archive: true })).toMatch(/archive layout/);
+    expect(refusal(s, { type: 'node.insert', owner: home(s), parentId: null, primitive: 'repeat', archive: true })).toMatch(
+      /archive layout/
+    );
   });
 });
 
@@ -413,7 +593,13 @@ describe('the editor', () => {
 describe('detaching', () => {
   it('refuses to detach a section that shows a collection, which would freeze it to its own items', () => {
     let { s, id } = withTeam(studio());
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: ARCHITECTS, fields: PEOPLE } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: ARCHITECTS, fields: PEOPLE }
+    });
     expect(refusal(s, { type: 'component.detachInstance', owner: home(s), nodeId: id } as EditOperation)).toMatch(/cannot be detached/);
   });
 });
@@ -438,14 +624,29 @@ describe('review regressions', () => {
     const defId = made.results[0].definitionId as string;
     const owner: OwnerRef = { kind: 'component', id: defId };
     const root = s.components[defId].tree!.rootIds[0];
-    s = run(s, { type: 'component.setPropSchema', definitionId: defId, prop: 'showClient', schema: { type: 'boolean', label: 'Show client', default: true } } as EditOperation);
-    const loop = applyOperations(s, [{ type: 'node.insert', owner, parentId: root, primitive: 'repeat', query: { collectionId: 'projects' } }]);
+    s = run(s, {
+      type: 'component.setPropSchema',
+      definitionId: defId,
+      prop: 'showClient',
+      schema: { type: 'boolean', label: 'Show client', default: true }
+    } as EditOperation);
+    const loop = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: root, primitive: 'repeat', query: { collectionId: 'projects' } }
+    ]);
     s = loop.state;
-    const p = applyOperations(s, [{ type: 'node.insert', owner, parentId: loop.results[0].nodeId as string, primitive: 'paragraph', text: 'x' }]);
+    const p = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: loop.results[0].nodeId as string, primitive: 'paragraph', text: 'x' }
+    ]);
     const para = p.results[0].nodeId as string;
-    s = run(p.state, { type: 'node.setBinding', owner, nodeId: para, field: 'text', binding: { $item: 'field.client' } }, { type: 'node.setBinding', owner, nodeId: para, field: 'when', binding: { $prop: 'showClient' } });
+    s = run(
+      p.state,
+      { type: 'node.setBinding', owner, nodeId: para, field: 'text', binding: { $item: 'field.client' } },
+      { type: 'node.setBinding', owner, nodeId: para, field: 'when', binding: { $prop: 'showClient' } }
+    );
     expect(errors(s)).toEqual([]);
-    const placed = applyOperations(s, [{ type: 'node.insert', owner: home(s), parentId: null, index: 0, definitionId: defId, props: { showClient: false } }]);
+    const placed = applyOperations(s, [
+      { type: 'node.insert', owner: home(s), parentId: null, index: 0, definitionId: defId, props: { showClient: false } }
+    ]);
     s = placed.state;
     const off = await serverHtml(generateProject(publishedState(s)), 'loops-design-off-');
     expect(off).not.toContain('Hart Family');
@@ -454,7 +655,9 @@ describe('review regressions', () => {
     expect(on).toContain('Hart Family');
     expect(on).not.toMatch(/data-so-/);
     // A design showing a collection is never frozen into code.
-    expect(refusal(s, { type: 'component.convertToCode', owner: home(s), nodeId: placed.results[0].nodeId as string } as EditOperation)).toMatch(/collection's entries/);
+    expect(
+      refusal(s, { type: 'component.convertToCode', owner: home(s), nodeId: placed.results[0].nodeId as string } as EditOperation)
+    ).toMatch(/collection's entries/);
   });
 
   it("keys the site's rows by place in the loop, not by editor node", () => {
@@ -467,29 +670,54 @@ describe('review regressions', () => {
   it('refuses to detach a section a loop repeats while it shows each entry', () => {
     const { s: looped, loop } = withLoop(studio(), { collectionId: 'projects' });
     const { s, id: grid } = withTeamDesign(looped, loop);
-    const bound = run(s, { type: 'node.setBinding', owner: home(s), nodeId: grid, field: 'prop', prop: 'heading', binding: { $item: 'title' } });
-    expect(refusal(bound, { type: 'component.detachInstance', owner: home(s), nodeId: grid } as EditOperation)).toMatch(/each entry’s fields/);
+    const bound = run(s, {
+      type: 'node.setBinding',
+      owner: home(s),
+      nodeId: grid,
+      field: 'prop',
+      prop: 'heading',
+      binding: { $item: 'title' }
+    });
+    expect(refusal(bound, { type: 'component.detachInstance', owner: home(s), nodeId: grid } as EditOperation)).toMatch(
+      /each entry’s fields/
+    );
   });
 
   it('refuses to detach a placement repeated by a loop that shows each entry, and detaches once disconnected', () => {
     let { s, id } = withTeamDesign(studio());
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: ARCHITECTS, fields: PEOPLE } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: ARCHITECTS, fields: PEOPLE }
+    });
     s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: null });
     const after = run(s, { type: 'component.detachInstance', owner: home(s), nodeId: id } as EditOperation);
     expect(after.pages[after.site.homePageId].nodes[id]).toBeUndefined();
   });
 
   it("refuses removing a grouping's term a loop filters by, and leaves a project's existing problem alone when the collection is renamed", () => {
-    let s = run(studio(), { type: 'collection.update', collectionId: 'projects', taxonomies: { sectors: { label: 'Sectors', terms: { homes: { label: 'Homes' }, offices: { label: 'Offices' } } } } });
+    let s = run(studio(), {
+      type: 'collection.update',
+      collectionId: 'projects',
+      taxonomies: { sectors: { label: 'Sectors', terms: { homes: { label: 'Homes' }, offices: { label: 'Offices' } } } }
+    });
     ({ s } = withLoop(s, { collectionId: 'projects', where: [{ field: 'terms.sectors', op: 'eq', value: 'homes' }] }));
-    expect(refusal(s, { type: 'collection.removeTerm', collectionId: 'projects', taxonomyId: 'sectors', termId: 'homes' } as EditOperation)).toMatch(/term of “Sectors”/);
+    expect(
+      refusal(s, { type: 'collection.removeTerm', collectionId: 'projects', taxonomyId: 'sectors', termId: 'homes' } as EditOperation)
+    ).toMatch(/term of “Sectors”/);
     // A loop element reading a field the collection lacks (a hand edit) is reported, and renaming the collection,
     // which changes how the problem is worded, is not refused for it.
     const broken = structuredClone(s);
-    const text = Object.values(broken.pages[broken.site.homePageId].nodes).find((n) => n.kind === 'text' && (n as { text?: unknown }).text && typeof (n as { text?: unknown }).text === 'object')!;
+    const text = Object.values(broken.pages[broken.site.homePageId].nodes).find(
+      (n) => n.kind === 'text' && (n as { text?: unknown }).text && typeof (n as { text?: unknown }).text === 'object'
+    )!;
     (text as unknown as { text: unknown }).text = { $item: 'field.gone' };
     expect(errors(broken).map((d) => d.code)).toContain('COLLECTION_SOURCE');
-    expect(run(broken, { type: 'collection.update', collectionId: 'projects', name: 'Work' }).collections.projects.settings.name).toBe('Work');
+    expect(run(broken, { type: 'collection.update', collectionId: 'projects', name: 'Work' }).collections.projects.settings.name).toBe(
+      'Work'
+    );
   });
 
   it('connects a list that fills itself from posts, which then shows the collection instead', async () => {
@@ -498,7 +726,16 @@ describe('review regressions', () => {
     s = r.state;
     const id = r.results[0].nodeId as string;
     // Only the projects for one client: the feed it fills itself with would list them all.
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'items', source: { query: { collectionId: 'projects', where: [{ field: 'field.client', op: 'eq', value: 'Hart Family' }] }, fields: { title: 'title', pageLink: 'entryLink' } } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'items',
+      source: {
+        query: { collectionId: 'projects', where: [{ field: 'field.client', op: 'eq', value: 'Hart Family' }] },
+        fields: { title: 'title', pageLink: 'entryLink' }
+      }
+    });
     expect(errors(s)).toEqual([]);
     const html = await serverHtml(generateProject(publishedState(s)), 'loops-feed-');
     expect(html).toContain('The Old Mill');
@@ -508,21 +745,55 @@ describe('review regressions', () => {
 
   it('refuses a guest binding a form destination to each entry of a loop', async () => {
     const { checkEditBatch } = await import('@shared/live/capabilities');
-    const op = { type: 'node.setBinding', owner: { kind: 'page', id: 'p' }, nodeId: 'n_abcd', field: 'prop', prop: 'endpoint', binding: { $item: 'title' } };
+    const op = {
+      type: 'node.setBinding',
+      owner: { kind: 'page', id: 'p' },
+      nodeId: 'n_abcd',
+      field: 'prop',
+      prop: 'endpoint',
+      binding: { $item: 'title' }
+    };
     expect(checkEditBatch('collaborator', { operations: [op] })).toMatchObject({ ok: false });
   });
 
   it('gives an archive layout given whole fresh node IDs, so it shares no node with the page it was copied from', () => {
     const s0 = studio();
     const page = s0.pages[s0.site.homePageId];
-    const s = run(s0, { type: 'collection.update', collectionId: 'projects', archiveTemplate: { rootIds: page.rootIds, nodes: page.nodes as Record<string, unknown> } });
+    const s = run(s0, {
+      type: 'collection.update',
+      collectionId: 'projects',
+      archiveTemplate: { rootIds: page.rootIds, nodes: page.nodes as Record<string, unknown> }
+    });
     const layout = s.collections.projects.settings.archiveTemplate!;
     expect(Object.keys(layout.nodes).length).toBe(Object.keys(page.nodes).length);
     expect(Object.keys(layout.nodes).some((id) => Object.hasOwn(page.nodes, id))).toBe(false);
-    expect(refusal(s0, { type: 'collection.update', collectionId: 'projects', archiveTemplate: { rootIds: ['x'], nodes: { x: { id: 'x', kind: 'slot', slot: 'a' } } } })).toMatch(/not one it can hold/);
-    expect(refusal(s0, { type: 'collection.update', collectionId: 'projects', archiveTemplate: { rootIds: ['x'], nodes: { x: { id: 'x', kind: 'element', tag: 'div', children: ['y', 'y'] }, y: { id: 'y', kind: 'text', tag: 'p', text: 'Hi' } } } })).toMatch(/twice/);
+    expect(
+      refusal(s0, {
+        type: 'collection.update',
+        collectionId: 'projects',
+        archiveTemplate: { rootIds: ['x'], nodes: { x: { id: 'x', kind: 'slot', slot: 'a' } } }
+      })
+    ).toMatch(/not one it can hold/);
+    expect(
+      refusal(s0, {
+        type: 'collection.update',
+        collectionId: 'projects',
+        archiveTemplate: {
+          rootIds: ['x'],
+          nodes: { x: { id: 'x', kind: 'element', tag: 'div', children: ['y', 'y'] }, y: { id: 'y', kind: 'text', tag: 'p', text: 'Hi' } }
+        }
+      })
+    ).toMatch(/twice/);
     // A layout whose IDs are its own keeps them, so the same batch can go on to edit its nodes.
-    const own = run(s0, { type: 'collection.update', collectionId: 'projects', archiveTemplate: { rootIds: ['n_arch1'], nodes: { n_arch1: { id: 'n_arch1', kind: 'element', tag: 'section', children: [] } } } }, { type: 'node.rename', owner: { kind: 'archive', id: 'projects' }, nodeId: 'n_arch1', name: 'Entries' });
+    const own = run(
+      s0,
+      {
+        type: 'collection.update',
+        collectionId: 'projects',
+        archiveTemplate: { rootIds: ['n_arch1'], nodes: { n_arch1: { id: 'n_arch1', kind: 'element', tag: 'section', children: [] } } }
+      },
+      { type: 'node.rename', owner: { kind: 'archive', id: 'projects' }, nodeId: 'n_arch1', name: 'Entries' }
+    );
     expect(own.collections.projects.settings.archiveTemplate!.nodes.n_arch1.name).toBe('Entries');
   });
 });
@@ -532,25 +803,78 @@ describe('last review regressions', () => {
     const { s, loop } = withLoop(studio(), { collectionId: 'projects' });
     const r = applyOperations(s, [{ type: 'node.insert', owner: home(s), parentId: loop, componentId: 'contact.form' }]);
     const form = r.results[0].nodeId as string;
-    expect(refusal(r.state, { type: 'node.setBinding', owner: home(s), nodeId: form, field: 'prop', prop: 'endpoint', binding: { $item: 'field.client' } })).toMatch(/destination/);
+    expect(
+      refusal(r.state, {
+        type: 'node.setBinding',
+        owner: home(s),
+        nodeId: form,
+        field: 'prop',
+        prop: 'endpoint',
+        binding: { $item: 'field.client' }
+      })
+    ).toMatch(/destination/);
   });
 
   it('refuses filling a required text field from a number, which can show as nothing', () => {
     const { s, id } = withTeam(studio());
-    const r = applyOperations(s, [{ type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role' }, location: { type: 'string', label: 'Location' }, senior: { type: 'boolean', label: 'Senior' }, years: { type: 'number', label: 'Years' } } }]);
-    expect(refusal(r.state, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: { collectionId: 'team' }, fields: { name: 'field.years' } } })).toMatch(/can show as nothing/);
+    const r = applyOperations(s, [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          role: { type: 'string', label: 'Role' },
+          location: { type: 'string', label: 'Location' },
+          senior: { type: 'boolean', label: 'Senior' },
+          years: { type: 'number', label: 'Years' }
+        }
+      }
+    ]);
+    expect(
+      refusal(r.state, {
+        type: 'instance.setListSource',
+        owner: home(s),
+        nodeId: id,
+        prop: 'people',
+        source: { query: { collectionId: 'team' }, fields: { name: 'field.years' } }
+      })
+    ).toMatch(/can show as nothing/);
   });
 
   it('fills a required rich text field from text every entry has, and refuses text one may leave empty (#2178)', async () => {
     const { s } = withTeam(studio());
     const r = applyOperations(s, [
-      { type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role' }, location: { type: 'string', label: 'Location' }, senior: { type: 'boolean', label: 'Senior' } } },
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          role: { type: 'string', label: 'Role' },
+          location: { type: 'string', label: 'Location' },
+          senior: { type: 'boolean', label: 'Senior' }
+        }
+      },
       { type: 'node.insert', owner: home(s), parentId: null, componentId: 'faq.list' }
     ] as EditOperation[]);
     const nodeId = r.results[1].nodeId as string;
-    const source = (answer: string): EditOperation => ({ type: 'instance.setListSource', owner: home(s), nodeId, prop: 'items', source: { query: { collectionId: 'team' }, fields: { question: 'title', answer } } }) as EditOperation;
+    const source = (answer: string): EditOperation =>
+      ({
+        type: 'instance.setListSource',
+        owner: home(s),
+        nodeId,
+        prop: 'items',
+        source: { query: { collectionId: 'team' }, fields: { question: 'title', answer } }
+      }) as EditOperation;
     expect(refusal(r.state, source('field.role'))).toMatch(/“Content” is required, but “Role” can be empty/);
-    const role = applyOperations(r.state, [{ type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role', required: true, default: 'Member' }, location: { type: 'string', label: 'Location' }, senior: { type: 'boolean', label: 'Senior' } } }] as EditOperation[]).state;
+    const role = applyOperations(r.state, [
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: {
+          role: { type: 'string', label: 'Role', required: true, default: 'Member' },
+          location: { type: 'string', label: 'Location' },
+          senior: { type: 'boolean', label: 'Senior' }
+        }
+      }
+    ] as EditOperation[]).state;
     const shown = applyOperations(role, [source('field.role')]).state;
     expect(validateState(shown).filter((d) => d.severity === 'error')).toEqual([]);
     const html = await serverHtml(generateProject(publishedState(shown)), 'collection-loops-faq-', 'src/routes/+page.svelte');
@@ -561,12 +885,24 @@ describe('last review regressions', () => {
 
   it('refuses an archive layout given whole whose list repeats nothing', () => {
     const s = studio();
-    expect(refusal(s, { type: 'collection.update', collectionId: 'projects', archiveTemplate: { rootIds: ['r1'], nodes: { r1: { id: 'r1', kind: 'repeat', children: [] } } } })).toMatch(/repeats nothing/);
+    expect(
+      refusal(s, {
+        type: 'collection.update',
+        collectionId: 'projects',
+        archiveTemplate: { rootIds: ['r1'], nodes: { r1: { id: 'r1', kind: 'repeat', children: [] } } }
+      })
+    ).toMatch(/repeats nothing/);
   });
 
   it('counts a connected list as rows Find cannot replace in place', async () => {
     let { s, id } = withTeamDesign(studio());
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: ARCHITECTS, fields: PEOPLE } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: ARCHITECTS, fields: PEOPLE }
+    });
     const { renderedContent } = await import('@generator/checks');
     const rows = renderedContent(s, s.pages[s.site.homePageId]).filter((t) => t.value === 'Ana Ruiz');
     expect(rows.length).toBeGreaterThan(0);
@@ -575,7 +911,13 @@ describe('last review regressions', () => {
 
   it('counts a connected list in the shipped theme’s Team grid as rows Find cannot replace in place', async () => {
     let { s, id } = withTeam(studio());
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: ARCHITECTS, fields: PEOPLE } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: ARCHITECTS, fields: PEOPLE }
+    });
     const { renderedContent } = await import('@generator/checks');
     const rows = renderedContent(s, s.pages[s.site.homePageId]).filter((t) => t.value === 'Ana Ruiz');
     expect(rows.length).toBeGreaterThan(0);
@@ -592,10 +934,19 @@ describe('last review regressions', () => {
     const { renderedContent } = await import('@generator/checks');
     for (const depth of [1, 2]) {
       let { s, id } = withWrappedTeam(studio(), depth);
-      s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: ARCHITECTS, fields: PEOPLE } });
+      s = run(s, {
+        type: 'instance.setListSource',
+        owner: home(s),
+        nodeId: id,
+        prop: 'people',
+        source: { query: ARCHITECTS, fields: PEOPLE }
+      });
       const rows = renderedContent(s, s.pages[s.site.homePageId]).filter((t) => t.value === 'Ana Ruiz');
       expect(rows.length, `${depth} designs`).toBeGreaterThan(0);
-      expect(rows.every((t) => t.computed && !t.source), `${depth} designs`).toBe(true);
+      expect(
+        rows.every((t) => t.computed && !t.source),
+        `${depth} designs`
+      ).toBe(true);
     }
   });
 });
@@ -604,18 +955,31 @@ describe('an empty-state message (#2870)', () => {
   /** Only Cara Diaz, a draft, is in Bristol: nothing published matches until she is. */
   const BRISTOL = { collectionId: 'team', where: [{ field: 'field.location', op: 'eq' as const, value: 'Bristol' }] };
   const NO_CLIENT = { collectionId: 'projects', where: [{ field: 'field.client', op: 'eq' as const, value: 'Nobody' }] };
-  const publishCara = (s: ProjectState) => run(s, { type: 'entry.update', collectionId: 'team', entryId: 'en_diaz', draft: false } as EditOperation);
+  const publishCara = (s: ProjectState) =>
+    run(s, { type: 'entry.update', collectionId: 'team', entryId: 'en_diaz', draft: false } as EditOperation);
 
   it("shows a connected Team grid's message after it, in the site's container, while its query finds no published entry, and drops it once one is", async () => {
     let { s, id } = withTeam(studio());
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE, empty: '  Nobody in <Bristol> {yet}.  ' } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: BRISTOL, fields: PEOPLE, empty: '  Nobody in <Bristol> {yet}.  ' }
+    });
     expect(errors(s)).toEqual([]);
     // Kept trimmed, beside the query and never part of it.
-    expect((s.pages[s.site.homePageId].nodes[id] as InstanceNode).listSources!.people).toEqual({ query: BRISTOL, fields: PEOPLE, empty: 'Nobody in <Bristol> {yet}.' });
+    expect((s.pages[s.site.homePageId].nodes[id] as InstanceNode).listSources!.people).toEqual({
+      query: BRISTOL,
+      fields: PEOPLE,
+      empty: 'Nobody in <Bristol> {yet}.'
+    });
     const html = await serverHtml(generateProject(publishedState(s)), 'empty-team-');
     // Text, never markup or a Svelte expression, after the section and not inside it.
     // Just after the Team grid's own section, never inside it.
-    expect(html).toMatch(/<\/section>(\s|<!--[^>]*-->)*<div class="so-container"><p class="so-collection-empty">Nobody in &lt;Bristol(>|&gt;) \{yet\}\.<\/p><\/div>/);
+    expect(html).toMatch(
+      /<\/section>(\s|<!--[^>]*-->)*<div class="so-container"><p class="so-collection-empty">Nobody in &lt;Bristol(>|&gt;) \{yet\}\.<\/p><\/div>/
+    );
     // The site's stylesheet has its rule though no loop on the site has a message.
     expect(generateProject(publishedState(s)).get(`${STYLES_DIR}/components.css`)).toContain(':where(.so-collection-empty)');
     expect(html).not.toContain('Cara Diaz');
@@ -627,7 +991,13 @@ describe('an empty-state message (#2870)', () => {
 
   it('shows nothing extra while the message is left blank, as before, and keeps none', async () => {
     let { s, id } = withTeam(studio());
-    s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE, empty: '   ' } });
+    s = run(s, {
+      type: 'instance.setListSource',
+      owner: home(s),
+      nodeId: id,
+      prop: 'people',
+      source: { query: BRISTOL, fields: PEOPLE, empty: '   ' }
+    });
     expect((s.pages[s.site.homePageId].nodes[id] as InstanceNode).listSources!.people).not.toHaveProperty('empty');
     const html = await serverHtml(generateProject(publishedState(s)), 'empty-blank-');
     expect(html).not.toContain('so-collection-empty');
@@ -635,16 +1005,33 @@ describe('an empty-state message (#2870)', () => {
 
   it("shows a loop's message in its rows' place while its query finds nothing, and only then", async () => {
     let { s, loop } = withLoop(studio(), NO_CLIENT);
-    s = run(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 'No projects for this client yet.' } });
+    s = run(s, {
+      type: 'node.setRepeatSource',
+      owner: home(s),
+      nodeId: loop,
+      source: { $query: NO_CLIENT, empty: 'No projects for this client yet.' }
+    });
     expect(errors(s)).toEqual([]);
-    expect((s.pages[s.site.homePageId].nodes[loop] as RepeatNode).list).toEqual({ $query: NO_CLIENT, empty: 'No projects for this client yet.' });
+    expect((s.pages[s.site.homePageId].nodes[loop] as RepeatNode).list).toEqual({
+      $query: NO_CLIENT,
+      empty: 'No projects for this client yet.'
+    });
     const html = await serverHtml(generateProject(publishedState(s)), 'empty-loop-');
     expect(html).toContain('<p class="so-collection-empty">No projects for this client yet.</p>');
     // In the loop's own place: what its rows show when there are none.
-    expect(generateProject(publishedState(s)).get(pageFile(s.pages[s.site.homePageId]))).toMatch(/\{:else\}\s*<p class="so-collection-empty">\{"No projects for this client yet\."\}<\/p>\s*\{\/each\}/);
+    expect(generateProject(publishedState(s)).get(pageFile(s.pages[s.site.homePageId]))).toMatch(
+      /\{:else\}\s*<p class="so-collection-empty">\{"No projects for this client yet\."\}<\/p>\s*\{\/each\}/
+    );
     // The site's stylesheet stretches it across a grid's columns.
-    expect(generateProject(publishedState(s)).get(`${STYLES_DIR}/components.css`)).toContain(':where(.so-collection-empty) { grid-column: 1 / -1;');
-    const matching = run(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: { collectionId: 'projects' }, empty: 'No projects for this client yet.' } });
+    expect(generateProject(publishedState(s)).get(`${STYLES_DIR}/components.css`)).toContain(
+      ':where(.so-collection-empty) { grid-column: 1 / -1;'
+    );
+    const matching = run(s, {
+      type: 'node.setRepeatSource',
+      owner: home(s),
+      nodeId: loop,
+      source: { $query: { collectionId: 'projects' }, empty: 'No projects for this client yet.' }
+    });
     const html2 = await serverHtml(generateProject(publishedState(matching)), 'empty-loop2-');
     expect(html2).toContain('The Old Mill');
     expect(html2).not.toContain('so-collection-empty');
@@ -652,15 +1039,27 @@ describe('an empty-state message (#2870)', () => {
 
   it('is a list item inside a bulleted list, and each placement says it in its own words', () => {
     let { s, loop } = withLoop(studio(), NO_CLIENT);
-    s = run(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 'Aucun projet pour le moment.' } });
+    s = run(s, {
+      type: 'node.setRepeatSource',
+      owner: home(s),
+      nodeId: loop,
+      source: { $query: NO_CLIENT, empty: 'Aucun projet pour le moment.' }
+    });
     const second = withLoop(s, NO_CLIENT);
-    s = run(second.s, { type: 'node.setRepeatSource', owner: home(s), nodeId: second.loop, source: { $query: NO_CLIENT, empty: 'لا توجد مشاريع بعد.' } });
+    s = run(second.s, {
+      type: 'node.setRepeatSource',
+      owner: home(s),
+      nodeId: second.loop,
+      source: { $query: NO_CLIENT, empty: 'لا توجد مشاريع بعد.' }
+    });
     s = structuredClone(s);
     const nodes = s.pages[s.site.homePageId].nodes;
     const holder = Object.values(nodes).find((n) => n.kind === 'element' && n.children.includes(loop))!;
     (holder as { tag: string }).tag = 'ul';
     const file = generateProject(publishedState(s)).get(pageFile(s.pages[s.site.homePageId]))!;
-    expect(file).toMatch(/<ul[^>]*>\s*\{#each [^\n]*\n[\s\S]*?\{:else\}\s*<li class="so-collection-empty">\{"Aucun projet pour le moment\."\}<\/li>\s*\{\/each\}\s*<\/ul>/);
+    expect(file).toMatch(
+      /<ul[^>]*>\s*\{#each [^\n]*\n[\s\S]*?\{:else\}\s*<li class="so-collection-empty">\{"Aucun projet pour le moment\."\}<\/li>\s*\{\/each\}\s*<\/ul>/
+    );
     expect(file).toMatch(/\{:else\}\s*<p class="so-collection-empty">\{"لا توجد مشاريع بعد\."\}<\/p>\s*\{\/each\}/);
   });
 
@@ -669,15 +1068,28 @@ describe('an empty-state message (#2870)', () => {
     const make = (op: string) => {
       const query = { collectionId: 'projects', where: [{ field: 'field.completed', op, value: 'today' }] };
       let { s, loop } = withLoop(studio(), query);
-      s = run(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: query, empty: 'Nothing on the list for today.' } });
+      s = run(s, {
+        type: 'node.setRepeatSource',
+        owner: home(s),
+        nodeId: loop,
+        source: { $query: query, empty: 'Nothing on the list for today.' }
+      });
       const team = withTeam(s);
-      return run(team.s, { type: 'instance.setListSource', owner: home(team.s), nodeId: team.id, prop: 'people', source: { query, fields: { name: 'title' }, empty: 'Nobody listed for today.' } });
+      return run(team.s, {
+        type: 'instance.setListSource',
+        owner: home(team.s),
+        nodeId: team.id,
+        prop: 'people',
+        source: { query, fields: { name: 'title' }, empty: 'Nobody listed for today.' }
+      });
     };
     const upcoming = make('gte');
     expect(errors(upcoming)).toEqual([]);
     // Both are decided as the page shows them, on the visitor's date, never fixed when the site is generated.
     const file = generateProject(publishedState(upcoming)).get(pageFile(upcoming.pages[upcoming.site.homePageId]))!;
-    expect(file).toMatch(/\{#if soPickOnDay\([^\n]*\)\.length === 0\}\s*<div class="so-container">\s*<p class="so-collection-empty">\{"Nobody listed for today\."\}/);
+    expect(file).toMatch(
+      /\{#if soPickOnDay\([^\n]*\)\.length === 0\}\s*<div class="so-container">\s*<p class="so-collection-empty">\{"Nobody listed for today\."\}/
+    );
     expect(file).toMatch(/\{#each soOnDay\([\s\S]*?\{:else\}\s*<p class="so-collection-empty">\{"Nothing on the list for today\."\}/);
     const html = await serverHtml(generateProject(publishedState(upcoming)), 'empty-today-');
     expect(html).toContain('<p class="so-collection-empty">Nothing on the list for today.</p>');
@@ -690,40 +1102,118 @@ describe('an empty-state message (#2870)', () => {
 
   it('refuses a message that is not text or too long, and reports one damaged by hand', () => {
     const { s, loop } = withLoop(studio(), NO_CLIENT);
-    expect(refusal(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 5 as unknown as string } })).toMatch(/message for when nothing matches that is not text/);
-    expect(refusal(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 'x'.repeat(301) } })).toMatch(/too long/);
+    expect(
+      refusal(s, {
+        type: 'node.setRepeatSource',
+        owner: home(s),
+        nodeId: loop,
+        source: { $query: NO_CLIENT, empty: 5 as unknown as string }
+      })
+    ).toMatch(/message for when nothing matches that is not text/);
+    expect(
+      refusal(s, { type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 'x'.repeat(301) } })
+    ).toMatch(/too long/);
     const team = withTeam(studio());
-    expect(refusal(team.s, { type: 'instance.setListSource', owner: home(team.s), nodeId: team.id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE, empty: 'x'.repeat(301) } })).toMatch(/too long/);
+    expect(
+      refusal(team.s, {
+        type: 'instance.setListSource',
+        owner: home(team.s),
+        nodeId: team.id,
+        prop: 'people',
+        source: { query: BRISTOL, fields: PEOPLE, empty: 'x'.repeat(301) }
+      })
+    ).toMatch(/too long/);
     // The operations' own schemas hold the same line before the engine sees them.
     const parse = (op: unknown) => EditOperationSchema.safeParse(op).success;
-    expect(parse({ type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 'None yet.' } })).toBe(true);
-    expect(parse({ type: 'instance.setListSource', owner: home(s), nodeId: team.id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE, empty: 'x'.repeat(300) } })).toBe(true);
+    expect(parse({ type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 'None yet.' } })).toBe(
+      true
+    );
+    expect(
+      parse({
+        type: 'instance.setListSource',
+        owner: home(s),
+        nodeId: team.id,
+        prop: 'people',
+        source: { query: BRISTOL, fields: PEOPLE, empty: 'x'.repeat(300) }
+      })
+    ).toBe(true);
     expect(parse({ type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $query: NO_CLIENT, empty: 5 } })).toBe(false);
-    expect(parse({ type: 'instance.setListSource', owner: home(s), nodeId: team.id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE, empty: 'x'.repeat(301) } })).toBe(false);
-    expect(parse({ type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $archive: true, empty: 'None yet.' } })).toBe(false);
+    expect(
+      parse({
+        type: 'instance.setListSource',
+        owner: home(s),
+        nodeId: team.id,
+        prop: 'people',
+        source: { query: BRISTOL, fields: PEOPLE, empty: 'x'.repeat(301) }
+      })
+    ).toBe(false);
+    expect(parse({ type: 'node.setRepeatSource', owner: home(s), nodeId: loop, source: { $archive: true, empty: 'None yet.' } })).toBe(
+      false
+    );
     const damaged = structuredClone(s);
-    (damaged.pages[damaged.site.homePageId].nodes[loop] as RepeatNode).list = { $query: NO_CLIENT, empty: ['no'] } as unknown as RepeatNode['list'];
+    (damaged.pages[damaged.site.homePageId].nodes[loop] as RepeatNode).list = {
+      $query: NO_CLIENT,
+      empty: ['no']
+    } as unknown as RepeatNode['list'];
     expect(errors(damaged).length).toBeGreaterThan(0);
     const damagedTeam = structuredClone(team.s);
-    (damagedTeam.pages[damagedTeam.site.homePageId].nodes[team.id] as InstanceNode).listSources = { people: { query: BRISTOL, fields: PEOPLE, empty: 7 as unknown as string } };
+    (damagedTeam.pages[damagedTeam.site.homePageId].nodes[team.id] as InstanceNode).listSources = {
+      people: { query: BRISTOL, fields: PEOPLE, empty: 7 as unknown as string }
+    };
     expect(errors(damagedTeam).map((d) => d.code)).toContain('COLLECTION_SOURCE');
-    expect(errors(damagedTeam).map((d) => d.message).join('\n')).toMatch(/message for when nothing matches that is not text/);
+    expect(
+      errors(damagedTeam)
+        .map((d) => d.message)
+        .join('\n')
+    ).toMatch(/message for when nothing matches that is not text/);
   });
 
   it("says in the assistant's report when only the message changed", () => {
     let { s, id } = withTeam(studio());
     s = run(s, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE } });
-    const ops: EditOperation[] = [{ type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: BRISTOL, fields: PEOPLE, empty: 'Nobody yet.' } }];
+    const ops: EditOperation[] = [
+      {
+        type: 'instance.setListSource',
+        owner: home(s),
+        nodeId: id,
+        prop: 'people',
+        source: { query: BRISTOL, fields: PEOPLE, empty: 'Nobody yet.' }
+      }
+    ];
     const r = applyOperations(s, ops);
-    expect(describeOps(ops, s, r.state, r.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Changed what the people of .* says when nothing matches$/)]);
+    expect(describeOps(ops, s, r.state, r.results).map((c) => c.label)).toEqual([
+      expect.stringMatching(/^Changed what the people of .* says when nothing matches$/)
+    ]);
     // A new query is still reported as one.
-    const other: EditOperation[] = [{ type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: { collectionId: 'team' }, fields: PEOPLE, empty: 'Nobody yet.' } }];
+    const other: EditOperation[] = [
+      {
+        type: 'instance.setListSource',
+        owner: home(s),
+        nodeId: id,
+        prop: 'people',
+        source: { query: { collectionId: 'team' }, fields: PEOPLE, empty: 'Nobody yet.' }
+      }
+    ];
     const r2 = applyOperations(s, other);
-    expect(describeOps(other, s, r2.state, r2.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Showed “team” in the people/)]);
+    expect(describeOps(other, s, r2.state, r2.results).map((c) => c.label)).toEqual([
+      expect.stringMatching(/^Showed “team” in the people/)
+    ]);
     // In one run, a message set after a new query is compared with that query, not the run's first one.
-    const both: EditOperation[] = [...other, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: { collectionId: 'team' }, fields: PEOPLE, empty: '  ' } }];
+    const both: EditOperation[] = [
+      ...other,
+      {
+        type: 'instance.setListSource',
+        owner: home(s),
+        nodeId: id,
+        prop: 'people',
+        source: { query: { collectionId: 'team' }, fields: PEOPLE, empty: '  ' }
+      }
+    ];
     const r3 = applyOperations(s, both);
-    expect(describeOps(both, s, r3.state, r3.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Showed “team” in the people/), expect.stringMatching(/^Removed what the people of .* says when nothing matches$/)]);
+    expect(describeOps(both, s, r3.state, r3.results).map((c) => c.label)).toEqual([
+      expect.stringMatching(/^Showed “team” in the people/),
+      expect.stringMatching(/^Removed what the people of .* says when nothing matches$/)
+    ]);
     // A loop's message alone, set and removed.
     const { s: ls, loop } = withLoop(studio(), NO_CLIENT);
     const set: EditOperation[] = [
@@ -731,6 +1221,9 @@ describe('an empty-state message (#2870)', () => {
       { type: 'node.setRepeatSource', owner: home(ls), nodeId: loop, source: { $query: NO_CLIENT } }
     ];
     const r4 = applyOperations(ls, set);
-    expect(describeOps(set, ls, r4.state, r4.results).map((c) => c.label)).toEqual([expect.stringMatching(/^Changed what .* says when nothing matches$/), expect.stringMatching(/^Removed what .* says when nothing matches$/)]);
+    expect(describeOps(set, ls, r4.state, r4.results).map((c) => c.label)).toEqual([
+      expect.stringMatching(/^Changed what .* says when nothing matches$/),
+      expect.stringMatching(/^Removed what .* says when nothing matches$/)
+    ]);
   });
 });

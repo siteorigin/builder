@@ -7,7 +7,12 @@ const { WORK, SHOTS: OUT, cleanup } = scratch('tour');
 const { app, win, errors } = await launch(WORK);
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'dark', developerMode: true }));
 await win.emulateMedia({ colorScheme: 'dark' });
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 await win.waitForTimeout(1200);
 const shot = (n) => win.screenshot({ path: join(OUT, n) });
 await shot('30-dark-editor.png');
@@ -25,7 +30,8 @@ step('view the packed component and make a project copy');
 await gridRow.click();
 await openInspector(win);
 await openAppSettings(win);
-if ((await win.getByRole('switch', { name: 'Developer mode' }).getAttribute('aria-checked')) !== 'true') await win.getByRole('switch', { name: 'Developer mode' }).click();
+if ((await win.getByRole('switch', { name: 'Developer mode' }).getAttribute('aria-checked')) !== 'true')
+  await win.getByRole('switch', { name: 'Developer mode' }).click();
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 const compSection = win.locator('.section-head', { hasText: 'Component' });
@@ -73,7 +79,8 @@ step('source view (Developer mode)');
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'light' }));
 await win.emulateMedia({ colorScheme: 'light' });
 await openAppSettings(win);
-if ((await win.getByRole('switch', { name: 'Developer mode' }).getAttribute('aria-checked')) !== 'true') await win.getByRole('switch', { name: 'Developer mode' }).click();
+if ((await win.getByRole('switch', { name: 'Developer mode' }).getAttribute('aria-checked')) !== 'true')
+  await win.getByRole('switch', { name: 'Developer mode' }).click();
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 await clickPreview(win, frame.locator('h1').first());

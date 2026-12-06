@@ -72,7 +72,12 @@ async function menuClip() {
   const m = 24;
   const x = Math.max(0, Math.floor(box.x - m));
   const y = Math.max(0, Math.floor(box.y - m));
-  return { x, y, width: Math.min(view.width - x, Math.ceil(box.width + m * 2)), height: Math.min(view.height - y, Math.ceil(box.height + m * 2)) };
+  return {
+    x,
+    y,
+    width: Math.min(view.width - x, Math.ceil(box.width + m * 2)),
+    height: Math.min(view.height - y, Math.ceil(box.height + m * 2))
+  };
 }
 
 /**
@@ -81,23 +86,35 @@ async function menuClip() {
  * re-hovers a row after each theme switch, and that row must take the highlight. `active` must be in the highlighted row.
  * `highlight: false` expects no row highlighted (a search that found nothing, with only the AI rows to choose).
  */
-async function shot(state, { query = '', expects = [], count = null, note = null, themes = BOTH, full = false, hover = null, active = null, highlight = true } = {}) {
+async function shot(
+  state,
+  { query = '', expects = [], count = null, note = null, themes = BOTH, full = false, hover = null, active = null, highlight = true } = {}
+) {
   for (const theme of themes) {
     await setTheme(theme);
     if (hover) await hover.hover();
     await pause(200);
     if (!(await menu.isVisible())) throw new Error(`state "${state}" (${theme}): the menu is not open; refusing to write`);
-    if ((await input.inputValue()) !== query) throw new Error(`state "${state}" (${theme}): field holds "${await input.inputValue()}", expected "${query}"`);
+    if ((await input.inputValue()) !== query)
+      throw new Error(`state "${state}" (${theme}): field holds "${await input.inputValue()}", expected "${query}"`);
     const focused = await input.evaluate((el) => document.activeElement === el);
     if (!focused) throw new Error(`state "${state}" (${theme}): focus left the search field`);
     const rows = await optionRows.count();
-    if (count !== null && count !== 'any' && rows !== count) throw new Error(`state "${state}" (${theme}): expected ${count} rows, found ${rows}`);
+    if (count !== null && count !== 'any' && rows !== count)
+      throw new Error(`state "${state}" (${theme}): expected ${count} rows, found ${rows}`);
     if (count !== 0 && count !== 'any' && !rows) throw new Error(`state "${state}" (${theme}): no results rendered`);
-    if ((await activeRow.count()) !== (!highlight || count === 0 || (count === 'any' && !rows) ? 0 : 1)) throw new Error(`state "${state}" (${theme}): wrong number of highlighted rows`);
-    for (const text of expects) if (!(await optionRows.filter({ hasText: text }).first().isVisible())) throw new Error(`state "${state}" (${theme}): no visible row has "${text}"`);
+    if ((await activeRow.count()) !== (!highlight || count === 0 || (count === 'any' && !rows) ? 0 : 1))
+      throw new Error(`state "${state}" (${theme}): wrong number of highlighted rows`);
+    for (const text of expects)
+      if (!(await optionRows.filter({ hasText: text }).first().isVisible()))
+        throw new Error(`state "${state}" (${theme}): no visible row has "${text}"`);
     if (note && !(await menu.getByText(note).first().isVisible())) throw new Error(`state "${state}" (${theme}): "${note}" is not shown`);
-    if (hover && (await hover.getAttribute('aria-selected')) !== 'true') throw new Error(`state "${state}" (${theme}): the hovered row is not highlighted`);
-    if (active && !(await activeRow.innerText()).includes(active)) throw new Error(`state "${state}" (${theme}): the highlighted row is "${await activeRow.innerText()}", expected it to have "${active}"`);
+    if (hover && (await hover.getAttribute('aria-selected')) !== 'true')
+      throw new Error(`state "${state}" (${theme}): the hovered row is not highlighted`);
+    if (active && !(await activeRow.innerText()).includes(active))
+      throw new Error(
+        `state "${state}" (${theme}): the highlighted row is "${await activeRow.innerText()}", expected it to have "${active}"`
+      );
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await menuClip() }) });
     written.push(path);
@@ -106,21 +123,38 @@ async function shot(state, { query = '', expects = [], count = null, note = null
   await setTheme('light');
 }
 
-const apply = (operations, label) => win.evaluate(({ operations, label }) => window.builder.project.apply({ operations }, { label }), { operations, label });
+const apply = (operations, label) =>
+  win.evaluate(({ operations, label }) => window.builder.project.apply({ operations }, { label }), { operations, label });
 
 // ---- Project: the business starter plus a realistic spread of pages, with same-title pages and long addresses ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 // The menu reads the project, not the preview, so a preview slow to start (a busy machine checking a new project's
 // native modules can hold Vite for minutes) is waited for a while and then left to finish on its own.
-if (!(await frame.locator('h1').first().waitFor({ timeout: 90000 }).then(() => true, () => false))) console.log('command menu capture: the preview had not started; capturing without it');
+if (
+  !(await frame
+    .locator('h1')
+    .first()
+    .waitFor({ timeout: 90000 })
+    .then(
+      () => true,
+      () => false
+    ))
+)
+  console.log('command menu capture: the preview had not started; capturing without it');
 await pause(1500);
 {
   const extra = [
     ['Our team', '/about/team/'],
     ['Careers', '/about/careers/'],
-    ['Residential interior design, renovation and colour for heritage villas', '/services/residential-interior-design-and-renovation/heritage-villas/'],
+    [
+      'Residential interior design, renovation and colour for heritage villas',
+      '/services/residential-interior-design-and-renovation/heritage-villas/'
+    ],
     ['Commercial fit-outs', '/services/commercial/'],
     ['Colour consultations', '/services/colour/'],
     ['Portfolio', '/portfolio/'],
@@ -132,7 +166,10 @@ await pause(1500);
   ];
   let after;
   for (const [title, route] of extra) {
-    const r = await apply([{ type: 'page.create', title, route, ...(after ? { afterPageId: after } : {}), layoutId: 'intro' }], `Add ${title}`);
+    const r = await apply(
+      [{ type: 'page.create', title, route, ...(after ? { afterPageId: after } : {}), layoutId: 'intro' }],
+      `Add ${title}`
+    );
     if (!r?.ok) throw new Error(`could not add page ${title}: ${JSON.stringify(r?.error)}`);
     after = r.results?.[0]?.pageId;
   }
@@ -141,13 +178,45 @@ await pause(1500);
 // A blog with a few posts, so a search lists collections and entries with where they live.
 {
   const posts = [
-    ['A guide to sustainable timber finishes for floors, decks and joinery', false, 'Oils, waxes and lacquers compared for how they wear.', 'Every finish is a trade between looks and upkeep. Hard-wax oil on oak floors is easy to patch; lacquer lasts longer but shows every scratch.'],
-    ['Choosing a kitchen benchtop', false, 'Stone, laminate or timber: what lasts in a busy kitchen.', 'Benchtops take more punishment than any other surface in the house, so we start with how you cook.'],
-    ['Small bathrooms, big tiles', true, 'Why large-format tiles make a small room feel bigger.', 'Fewer grout lines mean less visual noise, and in a small bathroom that reads as space.'],
-    ['Timber windows: repair or replace?', false, 'Most old sashes can be saved for less than you think.', 'Before you price new joinery, check the sills and bottom rails: rot there is usually local and repairable in timber of the same species.']
+    [
+      'A guide to sustainable timber finishes for floors, decks and joinery',
+      false,
+      'Oils, waxes and lacquers compared for how they wear.',
+      'Every finish is a trade between looks and upkeep. Hard-wax oil on oak floors is easy to patch; lacquer lasts longer but shows every scratch.'
+    ],
+    [
+      'Choosing a kitchen benchtop',
+      false,
+      'Stone, laminate or timber: what lasts in a busy kitchen.',
+      'Benchtops take more punishment than any other surface in the house, so we start with how you cook.'
+    ],
+    [
+      'Small bathrooms, big tiles',
+      true,
+      'Why large-format tiles make a small room feel bigger.',
+      'Fewer grout lines mean less visual noise, and in a small bathroom that reads as space.'
+    ],
+    [
+      'Timber windows: repair or replace?',
+      false,
+      'Most old sashes can be saved for less than you think.',
+      'Before you price new joinery, check the sills and bottom rails: rot there is usually local and repairable in timber of the same species.'
+    ]
   ];
   const r = await apply(
-    [{ type: 'collection.create', collectionId: 'posts' }, ...posts.map(([title, draft, excerpt, body], i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post${i}`, title, publishedAt: '2026-10-0' + (i + 1), draft, excerpt, body: [body] }))],
+    [
+      { type: 'collection.create', collectionId: 'posts' },
+      ...posts.map(([title, draft, excerpt, body], i) => ({
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: `en_post${i}`,
+        title,
+        publishedAt: '2026-10-0' + (i + 1),
+        draft,
+        excerpt,
+        body: [body]
+      }))
+    ],
     'Start the journal'
   );
   if (!r?.ok) throw new Error(`could not add posts: ${JSON.stringify(r?.error)}`);

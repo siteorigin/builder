@@ -29,14 +29,29 @@ import { agentProps, compactNode, catalogueIndex } from '@agent/context';
 import { OP_REACH } from '@agent/scope';
 import { describeOps } from '@agent/report';
 import { checkHeld, fieldKey, readField, savedRowName, shownField, tableRowNameEdit, typedText } from '@shared/held';
-import { ALIGN_OPTIONS, addColumnNote, addRowNote, cellSource, cellText, columnAlignment, focusAfterRemove, readTable, removeColumnNote, rowTitle, tableCount, tableMoveAnnouncement, tableMoveFocus } from '@shared/table-editor';
+import {
+  ALIGN_OPTIONS,
+  addColumnNote,
+  addRowNote,
+  cellSource,
+  cellText,
+  columnAlignment,
+  focusAfterRemove,
+  readTable,
+  removeColumnNote,
+  rowTitle,
+  tableCount,
+  tableMoveAnnouncement,
+  tableMoveFocus
+} from '@shared/table-editor';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { ProjectSession } from '../../src/main/project/session';
 
 /** A cell as stored: its words as one plain span, nothing at all when it has none. */
 const cell = (text: string) => (text ? [{ text }] : []);
 /** A row's cells as stored, from their words (a cell already stored is kept). */
-const spanned = (cells: Record<string, string | RichSpan[]>): Record<string, RichSpan[]> => Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, typeof v === 'string' ? cell(v) : v]));
+const spanned = (cells: Record<string, string | RichSpan[]>): Record<string, RichSpan[]> =>
+  Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, typeof v === 'string' ? cell(v) : v]));
 /** Each cell's words, keyed as stored. */
 const words = (cells: Record<string, unknown>) => Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, cellWords(v)]));
 const PROJECT = createStarterState('business', 'Cells', false);
@@ -76,8 +91,13 @@ function withTable(): { s: ProjectState; owner: { kind: 'page'; id: string }; no
   return { s: r.state, owner, nodeId: r.results[0].nodeId as string };
 }
 
-const tableOf = (s: ProjectState, owner: { id: string }, nodeId: string) => (s.pages[owner.id].nodes[nodeId] as InstanceNode).props.table as TableValue;
-const edit = (nodeId: string, owner: { kind: 'page'; id: string }, step: Omit<Extract<EditOperation, { type: 'instance.editTable' }>, 'type' | 'owner' | 'nodeId' | 'prop'>): EditOperation => ({
+const tableOf = (s: ProjectState, owner: { id: string }, nodeId: string) =>
+  (s.pages[owner.id].nodes[nodeId] as InstanceNode).props.table as TableValue;
+const edit = (
+  nodeId: string,
+  owner: { kind: 'page'; id: string },
+  step: Omit<Extract<EditOperation, { type: 'instance.editTable' }>, 'type' | 'owner' | 'nodeId' | 'prop'>
+): EditOperation => ({
   type: 'instance.editTable',
   owner,
   nodeId,
@@ -115,18 +135,67 @@ describe('table values', () => {
     ['no columns', { columns: [], rows: [] }, 'at least one column'],
     ['a column with no name', { columns: ['Day', '  '], rows: [] }, 'every column needs a name'],
     ['a row with more cells than columns', { columns: ['Day'], rows: [['Monday', 'extra']] }, 'has 2 cells, but the table has 1 column'],
-    ['a cell under a column the table does not have', { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: spanned({ col_b: 'lost' }) }] }, 'no column has the ID "col_b"'],
-    ['a column ID used twice', { columns: [{ id: 'col_a', label: 'A' }, { id: 'col_a', label: 'B' }], rows: [] }, 'used twice'],
-    ['a row ID used twice', { columns: ['A'], rows: [{ id: 'row_1', cells: spanned({}) }, { id: 'row_1', cells: spanned({}) }] }, 'used twice'],
+    [
+      'a cell under a column the table does not have',
+      { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: spanned({ col_b: 'lost' }) }] },
+      'no column has the ID "col_b"'
+    ],
+    [
+      'a column ID used twice',
+      {
+        columns: [
+          { id: 'col_a', label: 'A' },
+          { id: 'col_a', label: 'B' }
+        ],
+        rows: []
+      },
+      'used twice'
+    ],
+    [
+      'a row ID used twice',
+      {
+        columns: ['A'],
+        rows: [
+          { id: 'row_1', cells: spanned({}) },
+          { id: 'row_1', cells: spanned({}) }
+        ]
+      },
+      'used twice'
+    ],
     ['an ID in the wrong form', { columns: [{ id: 'assetId', label: 'A' }], rows: [] }, 'is not a valid ID'],
-    ['too many columns', { columns: Array.from({ length: TABLE_LIMITS.columns + 1 }, (_, i) => `C${i}`), rows: [] }, `at most ${TABLE_LIMITS.columns} columns`],
-    ['far too many columns', { columns: Array.from({ length: TABLE_LIMITS.columns + 5 }, (_, i) => `C${i}`), rows: [] }, `at most ${TABLE_LIMITS.columns} columns`],
+    [
+      'too many columns',
+      { columns: Array.from({ length: TABLE_LIMITS.columns + 1 }, (_, i) => `C${i}`), rows: [] },
+      `at most ${TABLE_LIMITS.columns} columns`
+    ],
+    [
+      'far too many columns',
+      { columns: Array.from({ length: TABLE_LIMITS.columns + 5 }, (_, i) => `C${i}`), rows: [] },
+      `at most ${TABLE_LIMITS.columns} columns`
+    ],
     ['a cell that is not text', { columns: ['A'], rows: [[{ text: 'x' }]] }, 'expected text'],
     ['a row object with keys a row does not have', { columns: ['Day'], rows: [{ Day: 'Friday' }] }, '"Day" is not part of a row'],
-    ['a column object with keys a column does not have', { columns: [{ label: 'Day', width: 2 }], rows: [] }, '"width" is not part of a column'],
+    [
+      'a column object with keys a column does not have',
+      { columns: [{ label: 'Day', width: 2 }], rows: [] },
+      '"width" is not part of a column'
+    ],
     ['a table with keys a table does not have', { columns: ['Day'], rows: [], caption: 'x' }, '"caption" is not part of a table'],
-    ['a shortened view written back as the whole table', { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: ['x…'] }], cellsClipped: true, note: 'Long cells are shortened' }, 'shortened view'],
-    ['too many rows', { columns: ['A'], rows: Array.from({ length: TABLE_LIMITS.rows + 1 }, () => ['x']) }, `at most ${TABLE_LIMITS.rows} rows`],
+    [
+      'a shortened view written back as the whole table',
+      {
+        columns: [{ id: 'col_a', label: 'A' }],
+        rows: [{ id: 'row_1', cells: ['x…'] }],
+        cellsClipped: true,
+        note: 'Long cells are shortened'
+      },
+      'shortened view'
+    ],
+    [
+      'too many rows',
+      { columns: ['A'], rows: Array.from({ length: TABLE_LIMITS.rows + 1 }, () => ['x']) },
+      `at most ${TABLE_LIMITS.rows} rows`
+    ],
     ['a cell that is too long', { columns: ['A'], rows: [['x'.repeat(TABLE_LIMITS.cell + 1)]] }, `longer than ${TABLE_LIMITS.cell}`],
     ['something that is not a table', ['Day', 'Workshop'], 'expected a table']
   ])('refuses %s, losing nothing silently', (_name, value, message) => {
@@ -142,7 +211,10 @@ describe('table edits by ID', () => {
     const rowId = added.results[0].rowId as string;
     expect(rowId).toMatch(/^row_/);
     let s = added.state;
-    expect(tableOf(s, owner, nodeId).rows.at(-1)).toEqual({ id: rowId, cells: spanned({ col_day: 'Friday', col_workshop: 'Raku', col_time: '17:00' }) });
+    expect(tableOf(s, owner, nodeId).rows.at(-1)).toEqual({
+      id: rowId,
+      cells: spanned({ col_day: 'Friday', col_workshop: 'Raku', col_time: '17:00' })
+    });
     s = applyOperations(s, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time', value: 'Starts' })]).state;
     s = applyOperations(s, [edit(nodeId, owner, { action: 'moveColumn', columnId: 'col_time', index: 0 })]).state;
     s = applyOperations(s, [edit(nodeId, owner, { action: 'moveRow', rowId, index: 0 })]).state;
@@ -188,28 +260,45 @@ describe('table edits by ID', () => {
   it('refuses a step whose row or column has gone, instead of bringing it back', () => {
     const { s: s0, owner, nodeId } = withTable();
     const s = applyOperations(s0, [edit(nodeId, owner, { action: 'removeColumn', columnId: 'col_time' })]).state;
-    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_time', value: '11:00' })]))).toContain('no column has the ID "col_time"');
-    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'removeRow', rowId: 'row_9' })]))).toContain('no row has the ID "row_9"');
+    expect(
+      refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_time', value: '11:00' })]))
+    ).toContain('no column has the ID "col_time"');
+    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'removeRow', rowId: 'row_9' })]))).toContain(
+      'no row has the ID "row_9"'
+    );
     expect(tableOf(s, owner, nodeId).columns.map((c) => c.id)).toEqual(['col_day', 'col_workshop']);
   });
 
   it('keeps one column, the size limits and named columns', () => {
     const { s: s0, owner, nodeId } = withTable();
-    let s = applyOperations(s0, [edit(nodeId, owner, { action: 'removeColumn', columnId: 'col_time' }), edit(nodeId, owner, { action: 'removeColumn', columnId: 'col_workshop' })]).state;
-    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'removeColumn', columnId: 'col_day' })]))).toContain('at least one column');
-    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_day', value: '' })]))).toContain('needs a name');
+    let s = applyOperations(s0, [
+      edit(nodeId, owner, { action: 'removeColumn', columnId: 'col_time' }),
+      edit(nodeId, owner, { action: 'removeColumn', columnId: 'col_workshop' })
+    ]).state;
+    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'removeColumn', columnId: 'col_day' })]))).toContain(
+      'at least one column'
+    );
+    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_day', value: '' })]))).toContain(
+      'needs a name'
+    );
     const wide = { columns: Array.from({ length: TABLE_LIMITS.columns }, (_, i) => `C${i}`), rows: [] };
     const sWide = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: wide }]).state;
-    expect(refused(() => applyOperations(sWide, [edit(nodeId, owner, { action: 'insertColumn' })]))).toContain(`at most ${TABLE_LIMITS.columns} columns`);
+    expect(refused(() => applyOperations(sWide, [edit(nodeId, owner, { action: 'insertColumn' })]))).toContain(
+      `at most ${TABLE_LIMITS.columns} columns`
+    );
     const full = { columns: ['A'], rows: Array.from({ length: TABLE_LIMITS.rows }, () => ['x']) };
     s = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: full }]).state;
-    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'insertRow' })]))).toContain(`at most ${TABLE_LIMITS.rows} rows`);
+    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'insertRow' })]))).toContain(
+      `at most ${TABLE_LIMITS.rows} rows`
+    );
   });
 
   it('edits the definition’s table for a placement that has none of its own', () => {
     const { s: s0, owner, nodeId } = withTable();
     delete (s0.pages[owner.id].nodes[nodeId] as InstanceNode).props.table;
-    const s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_3', columnId: 'col_workshop', value: 'Raku' })]).state;
+    const s = applyOperations(s0, [
+      edit(nodeId, owner, { action: 'setCell', rowId: 'row_3', columnId: 'col_workshop', value: 'Raku' })
+    ]).state;
     expect(tableOf(s, owner, nodeId).rows.map((r) => cellWords(r.cells.col_workshop))).toEqual(['Wheel throwing', 'Hand building', 'Raku']);
     // The definition's own table, which other placements show, is unchanged.
     const def = s.components[(s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId];
@@ -218,8 +307,12 @@ describe('table edits by ID', () => {
 
   it('needs the text it writes: a missing value never clears a cell, and "" does', () => {
     const { s, owner, nodeId } = withTable();
-    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time' })]))).toContain('setCell needs a value');
-    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time' })]))).toContain('renameColumn needs a value');
+    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time' })]))).toContain(
+      'setCell needs a value'
+    );
+    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time' })]))).toContain(
+      'renameColumn needs a value'
+    );
     const cleared = applyOperations(s, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: '' })]).state;
     expect(tableOf(cleared, owner, nodeId).rows[1].cells.col_time).toEqual([]);
   });
@@ -227,21 +320,46 @@ describe('table edits by ID', () => {
   it('reports a damaged saved table, and editing it keeps what can be read', () => {
     const { s: s0, owner, nodeId } = withTable();
     const node = s0.pages[owner.id].nodes[nodeId] as InstanceNode;
-    node.props.table = { ...TIMETABLE, columns: [...TIMETABLE.columns, null], rows: [TIMETABLE.rows[0], null, { ...TIMETABLE.rows[1], cells: spanned({ ...TIMETABLE.rows[1].cells, col_gone: 'x' }) }] };
-    expect(validateState(s0).filter((d) => d.code === 'TABLE_DAMAGED').map((d) => d.nodeId)).toEqual([nodeId]);
+    node.props.table = {
+      ...TIMETABLE,
+      columns: [...TIMETABLE.columns, null],
+      rows: [TIMETABLE.rows[0], null, { ...TIMETABLE.rows[1], cells: spanned({ ...TIMETABLE.rows[1].cells, col_gone: 'x' }) }]
+    };
+    expect(
+      validateState(s0)
+        .filter((d) => d.code === 'TABLE_DAMAGED')
+        .map((d) => d.nodeId)
+    ).toEqual([nodeId]);
     const s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: '19:00' })]).state;
-    expect(tableOf(s, owner, nodeId)).toEqual({ columns: TIMETABLE.columns, rows: [TIMETABLE.rows[0], { ...TIMETABLE.rows[1], cells: spanned({ ...TIMETABLE.rows[1].cells, col_time: '19:00' }) }] });
+    expect(tableOf(s, owner, nodeId)).toEqual({
+      columns: TIMETABLE.columns,
+      rows: [TIMETABLE.rows[0], { ...TIMETABLE.rows[1], cells: spanned({ ...TIMETABLE.rows[1].cells, col_time: '19:00' }) }]
+    });
     expect(validateState(s).filter((d) => d.code === 'TABLE_DAMAGED')).toEqual([]);
     // Cells saved in column order follow their own column past a damaged one, and a bare row of texts is kept.
-    node.props.table = { columns: [TIMETABLE.columns[0], null, TIMETABLE.columns[2]], rows: [{ id: 'row_1', cells: ['Monday', 'orphan', '10:00'] }, ['Friday', 'lost', '17:00']] };
-    const realigned = tableOf(applyOperations(s0, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time', value: 'Starts' })]).state, owner, nodeId);
+    node.props.table = {
+      columns: [TIMETABLE.columns[0], null, TIMETABLE.columns[2]],
+      rows: [{ id: 'row_1', cells: ['Monday', 'orphan', '10:00'] }, ['Friday', 'lost', '17:00']]
+    };
+    const realigned = tableOf(
+      applyOperations(s0, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time', value: 'Starts' })]).state,
+      owner,
+      nodeId
+    );
     expect(realigned.rows.map((r) => words(r.cells))).toEqual([
       { col_day: 'Monday', col_time: '10:00' },
       { col_day: 'Friday', col_time: '17:00' }
     ]);
     // A saved cell that is not text reads as empty, in a bare row or under a column ID, so the rest stays editable.
-    node.props.table = { columns: TIMETABLE.columns, rows: [['Monday', {}, '10:00'], { id: 'row_2', cells: spanned({ col_day: 'Friday', col_workshop: [], col_time: '17:00' }) }] };
-    const blanked = tableOf(applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_workshop', value: 'Raku' })]).state, owner, nodeId);
+    node.props.table = {
+      columns: TIMETABLE.columns,
+      rows: [['Monday', {}, '10:00'], { id: 'row_2', cells: spanned({ col_day: 'Friday', col_workshop: [], col_time: '17:00' }) }]
+    };
+    const blanked = tableOf(
+      applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_workshop', value: 'Raku' })]).state,
+      owner,
+      nodeId
+    );
     expect(blanked.rows.map((r) => Object.values(r.cells).map(cellWords))).toEqual([
       ['Monday', '', '10:00'],
       ['Friday', 'Raku', '17:00']
@@ -250,7 +368,9 @@ describe('table edits by ID', () => {
     node.props.table = { columns: TIMETABLE.columns, rows: [{ id: 'row_1', cells: ['Monday', 'Clay', '10:00'] }] };
     expect(validateState(s0).filter((d) => d.code === 'TABLE_DAMAGED')).toHaveLength(1);
     const renamed = applyOperations(s0, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time', value: 'Starts' })]).state;
-    expect(tableOf(renamed, owner, nodeId).rows).toEqual([{ id: 'row_1', cells: spanned({ col_day: 'Monday', col_workshop: 'Clay', col_time: '10:00' }) }]);
+    expect(tableOf(renamed, owner, nodeId).rows).toEqual([
+      { id: 'row_1', cells: spanned({ col_day: 'Monday', col_workshop: 'Clay', col_time: '10:00' }) }
+    ]);
   });
 
   it('opens a project whose saved table holds a value that cannot even be named', () => {
@@ -263,22 +383,53 @@ describe('table edits by ID', () => {
 
   it('refuses a table step on a property that is not a table', () => {
     const { s, owner, nodeId } = withTable();
-    expect(refused(() => applyOperations(s, [{ ...edit(nodeId, owner, { action: 'insertRow' }), prop: 'caption' } as EditOperation]))).toContain('not a table property');
+    expect(
+      refused(() => applyOperations(s, [{ ...edit(nodeId, owner, { action: 'insertRow' }), prop: 'caption' } as EditOperation]))
+    ).toContain('not a table property');
   });
 
   it('applies the same pure step the engine uses', () => {
     const r = editStep(TIMETABLE, { action: 'moveRow', rowId: 'row_3', index: 0 }, 'Table');
     expect(r.value.rows.map((x) => x.id)).toEqual(['row_3', 'row_1', 'row_2']);
-    expect(editStep(TIMETABLE, { action: 'moveRow', rowId: 'row_1', index: 1 }, 'Table').value.rows.map((x) => x.id)).toEqual(['row_2', 'row_1', 'row_3']);
-    expect(editStep(TIMETABLE, { action: 'moveColumn', columnId: 'col_day', index: 9 }, 'Table').value.columns.map((x) => x.id)).toEqual(['col_workshop', 'col_time', 'col_day']);
+    expect(editStep(TIMETABLE, { action: 'moveRow', rowId: 'row_1', index: 1 }, 'Table').value.rows.map((x) => x.id)).toEqual([
+      'row_2',
+      'row_1',
+      'row_3'
+    ]);
+    expect(editStep(TIMETABLE, { action: 'moveColumn', columnId: 'col_day', index: 9 }, 'Table').value.columns.map((x) => x.id)).toEqual([
+      'col_workshop',
+      'col_time',
+      'col_day'
+    ]);
     expect(TIMETABLE.rows.map((x) => x.id)).toEqual(['row_1', 'row_2', 'row_3']);
   });
 
   it('is an operation the run authority treats as a change to one element', () => {
     expect(OP_REACH['instance.editTable']).toBe('node');
-    expect(validateOperation({ type: 'instance.editTable', owner: { kind: 'page', id: 'p' }, nodeId: 'n', prop: 'table', action: 'explode' }).ok).toBe(false);
-    expect(validateOperation({ type: 'instance.editTable', owner: { kind: 'page', id: 'p' }, nodeId: 'n', prop: 'table', action: 'insertRow', cells: ['a'] }).ok).toBe(true);
-    expect(validateOperation({ type: 'instance.editTable', owner: { kind: 'page', id: 'p' }, nodeId: 'n', prop: 'table', action: 'moveRow', rowId: 'row_1', index: -1 }).ok).toBe(false);
+    expect(
+      validateOperation({ type: 'instance.editTable', owner: { kind: 'page', id: 'p' }, nodeId: 'n', prop: 'table', action: 'explode' }).ok
+    ).toBe(false);
+    expect(
+      validateOperation({
+        type: 'instance.editTable',
+        owner: { kind: 'page', id: 'p' },
+        nodeId: 'n',
+        prop: 'table',
+        action: 'insertRow',
+        cells: ['a']
+      }).ok
+    ).toBe(true);
+    expect(
+      validateOperation({
+        type: 'instance.editTable',
+        owner: { kind: 'page', id: 'p' },
+        nodeId: 'n',
+        prop: 'table',
+        action: 'moveRow',
+        rowId: 'row_1',
+        index: -1
+      }).ok
+    ).toBe(false);
   });
 });
 
@@ -288,22 +439,41 @@ describe('duplicating and importing rows', () => {
   const names = (t: TableValue) => t.columns.map((c) => c.label);
 
   it('copies a row right after itself, with its own ID and the same cells', () => {
-    const linked: TableValue = { ...TIMETABLE, rows: [{ id: 'row_1', cells: { ...TIMETABLE.rows[0].cells, col_workshop: [{ text: 'Wheel', strong: true }] } }, TIMETABLE.rows[1]] };
+    const linked: TableValue = {
+      ...TIMETABLE,
+      rows: [{ id: 'row_1', cells: { ...TIMETABLE.rows[0].cells, col_workshop: [{ text: 'Wheel', strong: true }] } }, TIMETABLE.rows[1]]
+    };
     const r = editStep(linked, { action: 'duplicateRow', rowId: 'row_1' }, 'Table');
     expect(r.value.rows.map((x) => x.id)).toEqual(['row_1', r.rowId, 'row_2']);
     expect(r.rowId).not.toBe('row_1');
     expect(r.value.rows[1].cells).toEqual(r.value.rows[0].cells);
     const middle = editStep(TIMETABLE, { action: 'duplicateRow', rowId: 'row_2' }, 'Table');
     expect(middle.value.rows.map((x) => x.id)).toEqual(['row_1', 'row_2', middle.rowId, 'row_3']);
-    const full = { ...TIMETABLE, rows: Array.from({ length: TABLE_LIMITS.rows }, (_, i) => ({ id: `row_${i}`, cells: spanned({ col_day: 'x' }) })) };
+    const full = {
+      ...TIMETABLE,
+      rows: Array.from({ length: TABLE_LIMITS.rows }, (_, i) => ({ id: `row_${i}`, cells: spanned({ col_day: 'x' }) }))
+    };
     expect(refused(() => step({ action: 'duplicateRow', rowId: 'row_0' }, full))).toContain(`at most ${TABLE_LIMITS.rows} rows`);
     expect(refused(() => step({ action: 'duplicateRow', rowId: 'row_gone' }))).toContain('no row has the ID');
   });
 
   it('adds rows after its own as plain words, padding short ones and dropping blank cells past the last column', () => {
-    const r = editStep(TIMETABLE, { action: 'importRows', rows: [['Friday', '*Subject to change'], ['*optional*', '[Menu](/missing/)', '5* hotel', '', '']] }, 'Table');
+    const r = editStep(
+      TIMETABLE,
+      {
+        action: 'importRows',
+        rows: [
+          ['Friday', '*Subject to change'],
+          ['*optional*', '[Menu](/missing/)', '5* hotel', '', '']
+        ]
+      },
+      'Table'
+    );
     expect(r.value.rows.slice(0, 3)).toEqual(TIMETABLE.rows);
-    expect(grid(r.value).slice(3)).toEqual([['Friday', '*Subject to change', ''], ['*optional*', '[Menu](/missing/)', '5* hotel']]);
+    expect(grid(r.value).slice(3)).toEqual([
+      ['Friday', '*Subject to change', ''],
+      ['*optional*', '[Menu](/missing/)', '5* hotel']
+    ]);
     expect(r.value.rows[4].cells.col_day).toEqual([{ text: '*optional*' }]);
     expect(r.rowId).toBe(r.value.rows[3].id);
     expect(new Set(r.value.rows.map((x) => x.id)).size).toBe(5);
@@ -313,36 +483,58 @@ describe('duplicating and importing rows', () => {
     const rows = [['Friday', 'Raku', '17:00']];
     expect(grid(step({ action: 'importRows', rows, headers: ['day', ' Workshop ', 'Start time', ''] }))).toHaveLength(4);
     expect(refused(() => step({ action: 'importRows', rows, headers: ['Workshop', 'Day', 'Start time'] }))).toContain('choose Replace');
-    expect(refused(() => step({ action: 'importRows', rows: [['a', 'b', 'c', 'd']] }))).toContain('has 4 cells, but the table has 3 columns');
+    expect(refused(() => step({ action: 'importRows', rows: [['a', 'b', 'c', 'd']] }))).toContain(
+      'has 4 cells, but the table has 3 columns'
+    );
   });
 
   it('replaces the rows, keeping the columns unless headers name new ones', () => {
     const kept = step({ action: 'importRows', mode: 'replace', rows: [['Friday', 'Raku']] });
     expect(kept.columns).toEqual(TIMETABLE.columns);
     expect(grid(kept)).toEqual([['Friday', 'Raku', '']]);
-    const aligned: TableValue = { ...TIMETABLE, columns: TIMETABLE.columns.map((c) => (c.id === 'col_time' ? { ...c, align: 'end' as const } : c)) };
+    const aligned: TableValue = {
+      ...TIMETABLE,
+      columns: TIMETABLE.columns.map((c) => (c.id === 'col_time' ? { ...c, align: 'end' as const } : c))
+    };
     const named = step({ action: 'importRows', mode: 'replace', headers: ['start time', 'Price'], rows: [['17:00', '£20']] }, aligned);
     expect(named.columns[0]).toEqual({ id: 'col_time', label: 'start time', align: 'end' });
     expect(named.columns[1]).toMatchObject({ label: 'Price' });
     expect(Object.keys(named.rows[0].cells)).toEqual(named.columns.map((c) => c.id));
     expect(grid(named)).toEqual([['17:00', '£20']]);
-    expect(names(step({ action: 'importRows', mode: 'replace', headers: ['A', 'B', 'C', 'D'], rows: [['1']] }))).toEqual(['A', 'B', 'C', 'D']);
-    expect(refused(() => step({ action: 'importRows', mode: 'replace', headers: ['Day', '', 'Price'], rows: [['1']] }))).toContain('every column needs a name');
+    expect(names(step({ action: 'importRows', mode: 'replace', headers: ['A', 'B', 'C', 'D'], rows: [['1']] }))).toEqual([
+      'A',
+      'B',
+      'C',
+      'D'
+    ]);
+    expect(refused(() => step({ action: 'importRows', mode: 'replace', headers: ['Day', '', 'Price'], rows: [['1']] }))).toContain(
+      'every column needs a name'
+    );
   });
 
   it('takes nothing when the rows break a limit', () => {
     const many = (n: number) => Array.from({ length: n }, () => ['x']);
-    expect(refused(() => step({ action: 'importRows', rows: many(TABLE_LIMITS.rows - 2) }))).toContain(`room for ${TABLE_LIMITS.rows - 3} more rows`);
+    expect(refused(() => step({ action: 'importRows', rows: many(TABLE_LIMITS.rows - 2) }))).toContain(
+      `room for ${TABLE_LIMITS.rows - 3} more rows`
+    );
     expect(step({ action: 'importRows', mode: 'replace', rows: many(TABLE_LIMITS.rows) }).rows).toHaveLength(TABLE_LIMITS.rows);
-    expect(refused(() => step({ action: 'importRows', mode: 'replace', rows: many(TABLE_LIMITS.rows + 1) }))).toContain(`at most ${TABLE_LIMITS.rows} rows`);
-    expect(refused(() => step({ action: 'importRows', mode: 'replace', headers: Array.from({ length: 13 }, (_, i) => `c${i}`), rows: many(1) }))).toContain('at most 12 columns');
-    expect(refused(() => step({ action: 'importRows', rows: [['ok'], ['x'.repeat(TABLE_LIMITS.cell + 1)]] }))).toContain('imported row 2 → Day');
+    expect(refused(() => step({ action: 'importRows', mode: 'replace', rows: many(TABLE_LIMITS.rows + 1) }))).toContain(
+      `at most ${TABLE_LIMITS.rows} rows`
+    );
+    expect(
+      refused(() => step({ action: 'importRows', mode: 'replace', headers: Array.from({ length: 13 }, (_, i) => `c${i}`), rows: many(1) }))
+    ).toContain('at most 12 columns');
+    expect(refused(() => step({ action: 'importRows', rows: [['ok'], ['x'.repeat(TABLE_LIMITS.cell + 1)]] }))).toContain(
+      'imported row 2 → Day'
+    );
     expect(refused(() => step({ action: 'importRows', rows: [] }))).toContain('no rows to import');
   });
 
   it('reads a header with a long run of space without stalling', () => {
     const started = Date.now();
-    expect(refused(() => step({ action: 'importRows', mode: 'replace', headers: [`a${' '.repeat(100_000)}b`], rows: [['x']] }))).toContain('longer than');
+    expect(refused(() => step({ action: 'importRows', mode: 'replace', headers: [`a${' '.repeat(100_000)}b`], rows: [['x']] }))).toContain(
+      'longer than'
+    );
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
@@ -362,12 +554,16 @@ describe('duplicating and importing rows', () => {
     expect(refused(() => step({ action: 'importRows', mode: 'replace', rows, seen: replace }, bolded))).toContain('the table changed');
     // A damaged row the editor does not show never stands in the way of replacing.
     const damaged = { ...TIMETABLE, rows: [...TIMETABLE.rows, { cells: {} }] } as unknown as TableValue;
-    expect(step({ action: 'importRows', mode: 'replace', rows, seen: tableSeen(readTable(damaged, TIMETABLE), 'replace') }, damaged).rows).toHaveLength(1);
+    expect(
+      step({ action: 'importRows', mode: 'replace', rows, seen: tableSeen(readTable(damaged, TIMETABLE), 'replace') }, damaged).rows
+    ).toHaveLength(1);
   });
 
   it('is one operation on the placement, accepted by the schema and told apart in a report', () => {
     const { s, owner, nodeId } = withTable();
-    const columns = (s.components[(s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId].properties.table as { default: TableValue }).default.columns;
+    const columns = (
+      s.components[(s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId].properties.table as { default: TableValue }
+    ).default.columns;
     const op = edit(nodeId, owner, { action: 'importRows', mode: 'replace', rows: [columns.map(() => 'a'), columns.map(() => 'b')] });
     expect(validateOperation(op).ok).toBe(true);
     expect(validateOperation(edit(nodeId, owner, { action: 'duplicateRow', rowId: 'row_1' })).ok).toBe(true);
@@ -397,14 +593,20 @@ describe('the Data table section', () => {
   it('is found in Insert search by "table", "timetable" and "comparison"', () => {
     for (const q of ['table', 'timetable']) expect(searchCatalogue('foundation', q)[0]?.componentId, q).toBe('data.table');
     // Named for it, the Pricing comparison comes first; the Data table is next.
-    expect(searchCatalogue('foundation', 'comparison').slice(0, 2).map((e) => e.componentId)).toEqual(['pricing.compare', 'data.table']);
+    expect(
+      searchCatalogue('foundation', 'comparison')
+        .slice(0, 2)
+        .map((e) => e.componentId)
+    ).toEqual(['pricing.compare', 'data.table']);
   });
 
   it('has the same contract in every theme', () => {
     const a = catalogueComponent('foundation', 'data.table')!;
     const b = catalogueComponent('foundation-alt', 'data.table')!;
     expect(b.properties).toEqual(a.properties);
-    expect(Object.keys(getTheme('foundation-alt').components.find((c) => c.componentId === 'data.table')!.variantAxes!.tone.options)).toEqual(['default', 'muted', 'inverse']);
+    expect(
+      Object.keys(getTheme('foundation-alt').components.find((c) => c.componentId === 'data.table')!.variantAxes!.tone.options)
+    ).toEqual(['default', 'muted', 'inverse']);
   });
 
   it('ships source the code check accepts', async () => {
@@ -414,7 +616,9 @@ describe('the Data table section', () => {
 
   it('exports the table value into the page, the same bytes every time, with no editor attributes', () => {
     const { s: s0, owner, nodeId } = withTable();
-    const s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: 'Raku firing' })]).state;
+    const s = applyOperations(s0, [
+      edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: 'Raku firing' })
+    ]).state;
     const files = generateProject(s);
     const def = s.components[(s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId];
     // The section draws its table with the site's runtime Table (#3454), which heads each column for screen readers.
@@ -453,7 +657,9 @@ describe('table properties in component schemas', () => {
     expect(normalizePropSchema({ type: 'table', label: 'Hours', default: TIMETABLE }, state, 'hours').default).toEqual(TIMETABLE);
   });
   it('refuses a table inside a list item', () => {
-    expect(refused(() => normalizePropSchema({ type: 'list', fields: { grid: { type: 'table' } } }, state, 'items'))).toContain('needs a type of');
+    expect(refused(() => normalizePropSchema({ type: 'list', fields: { grid: { type: 'table' } } }, state, 'items'))).toContain(
+      'needs a type of'
+    );
   });
 });
 
@@ -487,7 +693,12 @@ describe('the AI’s view of a table', () => {
 
   it('shows every row and column ID, and says when it shortens cells, even for the largest table', () => {
     const { s: s0, owner, nodeId } = withTable();
-    type Summary = { columns: Array<{ id: string; label: string }>; rows: Array<{ id: string; cells: string[] }>; cellsClipped?: boolean; note?: string };
+    type Summary = {
+      columns: Array<{ id: string; label: string }>;
+      rows: Array<{ id: string; cells: string[] }>;
+      cellsClipped?: boolean;
+      note?: string;
+    };
     const columns = Array.from({ length: TABLE_LIMITS.columns }, (_, i) => `Column ${i + 1}`);
     const rows = Array.from({ length: TABLE_LIMITS.rows }, (_, r) => columns.map((_, c) => `${r + 1}.${c + 1} ${'x'.repeat(200)}`));
     const s = applyOperations(s0, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: { columns, rows } }]).state;
@@ -500,14 +711,31 @@ describe('the AI’s view of a table', () => {
     expect(props.table.note).toContain('instance.editTable');
     expect(JSON.stringify(props).length).toBeLessThan(20000);
     // Full props (inspect_element) shorten only a table too large to show whole, and it can never be written back.
-    const full = agentProps(s.components[(s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId], (s.pages[owner.id].nodes[nodeId] as InstanceNode).props, s.pages, true);
+    const full = agentProps(
+      s.components[(s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId],
+      (s.pages[owner.id].nodes[nodeId] as InstanceNode).props,
+      s.pages,
+      true
+    );
     expect((full.table as Summary).rows).toHaveLength(TABLE_LIMITS.rows);
-    expect(refused(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: full.table }]))).toContain('shortened view');
+    expect(refused(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: full.table }]))).toContain(
+      'shortened view'
+    );
     // Full props keep a table whole while it fits in a tool result.
     const node0 = s0.pages[owner.id].nodes[nodeId] as InstanceNode;
-    const longCells = applyOperations(s0, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: { columns: ['Notes'], rows: Array.from({ length: TABLE_LIMITS.rows }, (_, i) => [`${i} ${'y'.repeat(230)}`]) } }]).state;
+    const longCells = applyOperations(s0, [
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId,
+        prop: 'table',
+        value: { columns: ['Notes'], rows: Array.from({ length: TABLE_LIMITS.rows }, (_, i) => [`${i} ${'y'.repeat(230)}`]) }
+      }
+    ]).state;
     const longNode = longCells.pages[owner.id].nodes[nodeId] as InstanceNode;
-    expect(agentProps(longCells.components[longNode.definitionId], longNode.props, longCells.pages, true).table).toEqual(longNode.props.table);
+    expect(agentProps(longCells.components[longNode.definitionId], longNode.props, longCells.pages, true).table).toEqual(
+      longNode.props.table
+    );
     expect(agentProps(s0.components[node0.definitionId], node0.props, s0.pages, true).table).toEqual(TIMETABLE);
     // A table shown whole reads back as exactly the stored table.
     const small = compactNode(s0, s0.pages[owner.id], nodeId).props as { table: Summary };
@@ -516,8 +744,17 @@ describe('the AI’s view of a table', () => {
   });
 
   it('keeps every row ID within a tool result, with escaped text and two large tables in one placement', () => {
-    const big = { columns: Array.from({ length: TABLE_LIMITS.columns }, (_, i) => ({ id: `col_${'c'.repeat(28)}${String(i).padStart(2, '0')}`, label: `"Column" \\ ${i}` })), rows: [] as TableValue['rows'] };
-    big.rows = Array.from({ length: TABLE_LIMITS.rows }, (_, r) => ({ id: `row_${'r'.repeat(28)}${String(r).padStart(2, '0')}`, cells: Object.fromEntries(big.columns.map((c) => [c.id, cell('\\'.repeat(15) + '"'.repeat(200))])) }));
+    const big = {
+      columns: Array.from({ length: TABLE_LIMITS.columns }, (_, i) => ({
+        id: `col_${'c'.repeat(28)}${String(i).padStart(2, '0')}`,
+        label: `"Column" \\ ${i}`
+      })),
+      rows: [] as TableValue['rows']
+    };
+    big.rows = Array.from({ length: TABLE_LIMITS.rows }, (_, r) => ({
+      id: `row_${'r'.repeat(28)}${String(r).padStart(2, '0')}`,
+      cells: Object.fromEntries(big.columns.map((c) => [c.id, cell('\\'.repeat(15) + '"'.repeat(200))]))
+    }));
     const schema = { type: 'table', label: 'T', default: TIMETABLE } as const;
     const def = { properties: { first: schema, second: schema } } as unknown as ComponentDefinition;
     const { s } = withTable();
@@ -527,7 +764,10 @@ describe('the AI’s view of a table', () => {
       for (const k of ['first', 'second']) expect(props[k].rows.map((r) => r.id)).toEqual(big.rows.map((r) => r.id));
     }
     // Two tables that each fit share the room: the second is shortened rather than overflowing the result.
-    const mid = { columns: [{ id: 'col_a', label: 'Notes' }], rows: Array.from({ length: 60 }, (_, i) => ({ id: `row_${i}`, cells: spanned({ col_a: 'z'.repeat(200) }) })) };
+    const mid = {
+      columns: [{ id: 'col_a', label: 'Notes' }],
+      rows: Array.from({ length: 60 }, (_, i) => ({ id: `row_${i}`, cells: spanned({ col_a: 'z'.repeat(200) }) }))
+    };
     const both = agentProps(def, { first: mid, second: mid }, s.pages, true) as Record<string, unknown>;
     expect(both.first).toEqual(mid);
     expect(both.second).toHaveProperty('cellsClipped', true);
@@ -537,8 +777,27 @@ describe('the AI’s view of a table', () => {
     const { s, owner, nodeId } = withTable();
     const node = s.pages[owner.id].nodes[nodeId] as InstanceNode;
     delete node.props.table;
-    expect((compactNode(s, s.pages[owner.id], nodeId).props as { table: { rows: Array<{ id: string }> } }).table.rows.map((r) => r.id)).toEqual(['row_1', 'row_2', 'row_3']);
-    const lists = { properties: { columns: { type: 'list', label: 'Columns', itemLabel: 'Column', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] }, rows: { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] } } } as unknown as ComponentDefinition;
+    expect(
+      (compactNode(s, s.pages[owner.id], nodeId).props as { table: { rows: Array<{ id: string }> } }).table.rows.map((r) => r.id)
+    ).toEqual(['row_1', 'row_2', 'row_3']);
+    const lists = {
+      properties: {
+        columns: {
+          type: 'list',
+          label: 'Columns',
+          itemLabel: 'Column',
+          fields: { title: { type: 'string', label: 'Title', default: '' } },
+          default: []
+        },
+        rows: {
+          type: 'list',
+          label: 'Rows',
+          itemLabel: 'Row',
+          fields: { title: { type: 'string', label: 'Title', default: '' } },
+          default: []
+        }
+      }
+    } as unknown as ComponentDefinition;
     const props = { columns: [{ id: 'i_1', title: 'Plans' }], rows: [{ id: 'i_2', title: 'Monthly' }] };
     expect(agentProps(lists, props, s.pages)).toEqual(props);
   });
@@ -576,7 +835,10 @@ describe('typed table edits held while the AI works', () => {
     const { s, owner, nodeId } = withTable();
     const cell = edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_time', value: '11:00' });
     const base = [(readField(s, cell) as { value: unknown }).value];
-    const replaced = { ...TIMETABLE, rows: [{ id: 'row_1', cells: spanned({ col_day: 'Sunday', col_workshop: 'Raku', col_time: '10:00' }) }, ...TIMETABLE.rows.slice(1)] };
+    const replaced = {
+      ...TIMETABLE,
+      rows: [{ id: 'row_1', cells: spanned({ col_day: 'Sunday', col_workshop: 'Raku', col_time: '10:00' }) }, ...TIMETABLE.rows.slice(1)]
+    };
     const after = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: replaced }]).state;
     expect(checkHeld(after, [cell], base).kind).toBe('changed');
   });
@@ -588,7 +850,10 @@ describe('typed table edits held while the AI works', () => {
     const base = [(readField(s, time) as { value: unknown }).value];
     const renamed = applyOperations(s, [day]).state;
     const edited = applyOperations(renamed, [time]).state;
-    expect(tableRowNameEdit([time], base, [(readField(renamed, time) as { value: unknown }).value])).toEqual({ ...day, value: [{ text: 'Tuesday' }] });
+    expect(tableRowNameEdit([time], base, [(readField(renamed, time) as { value: unknown }).value])).toEqual({
+      ...day,
+      value: [{ text: 'Tuesday' }]
+    });
     expect(tableRowNameEdit([time], base, [(readField(edited, time) as { value: unknown }).value])).toBeNull();
     // The author's own save of that first cell is what is there now: typed as text, read back as its spans (issue #1901).
     const rowName = tableRowNameEdit([time], base, [(readField(renamed, time) as { value: unknown }).value])!;
@@ -607,15 +872,23 @@ describe('typed table edits held while the AI works', () => {
   it('reports a removed row or column as gone', () => {
     const { s: s0, owner, nodeId } = withTable();
     const s = applyOperations(s0, [edit(nodeId, owner, { action: 'removeRow', rowId: 'row_2' })]).state;
-    expect(readField(s, edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: 'x' }))).toEqual({ found: false, what: 'table row' });
-    expect(readField(s, edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_nope', value: 'x' }))).toEqual({ found: false, what: 'table column' });
+    expect(readField(s, edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: 'x' }))).toEqual({
+      found: false,
+      what: 'table row'
+    });
+    expect(readField(s, edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_nope', value: 'x' }))).toEqual({
+      found: false,
+      what: 'table column'
+    });
   });
 });
 
 describe('the table editor’s wording and focus', () => {
   it('names rows by their first cells, and counts the table', () => {
     expect(rowTitle(TIMETABLE, TIMETABLE.rows[0], 0)).toBe('Monday · Wheel throwing');
-    expect(rowTitle(TIMETABLE, { id: 'row_x', cells: spanned({ col_day: '', col_workshop: 'Raku', col_time: '17:00' }) }, 0)).toBe('Raku · 17:00');
+    expect(rowTitle(TIMETABLE, { id: 'row_x', cells: spanned({ col_day: '', col_workshop: 'Raku', col_time: '17:00' }) }, 0)).toBe(
+      'Raku · 17:00'
+    );
     expect(rowTitle(TIMETABLE, { id: 'row_x', cells: spanned({}) }, 3)).toBe('Row 4');
     expect(tableCount(TIMETABLE)).toBe('3 columns · 3 rows');
     expect(tableCount({ columns: [TIMETABLE.columns[0]], rows: [TIMETABLE.rows[0]] })).toBe('1 column · 1 row');
@@ -623,7 +896,10 @@ describe('the table editor’s wording and focus', () => {
 
   it('shows a cell’s words in the grid and its text form in its field, and each column’s alignment (issue #1901)', () => {
     const pages = { pg_visit: { id: 'pg_visit', route: '/visit/' } };
-    const row = { id: 'row_1', cells: { col_a: [{ text: 'Book', strong: true, link: { type: 'page' as const, target: 'pg_visit' } }, { text: ' or *call*' }] } };
+    const row = {
+      id: 'row_1',
+      cells: { col_a: [{ text: 'Book', strong: true, link: { type: 'page' as const, target: 'pg_visit' } }, { text: ' or *call*' }] }
+    };
     expect(cellText(row, 'col_a')).toBe('Book or *call*');
     expect(cellSource(row, 'col_a', pages)).toBe('[**Book**](/visit/) or \\*call\\*');
     expect(cellSource(row, 'col_missing', pages)).toBe('');
@@ -635,7 +911,10 @@ describe('the table editor’s wording and focus', () => {
   });
 
   it('reads an odd value without failing', () => {
-    expect(readTable({ columns: [null, { id: 'col_a', label: 'A' }], rows: 'x' }, TIMETABLE)).toEqual({ columns: [{ id: 'col_a', label: 'A' }], rows: [] });
+    expect(readTable({ columns: [null, { id: 'col_a', label: 'A' }], rows: 'x' }, TIMETABLE)).toEqual({
+      columns: [{ id: 'col_a', label: 'A' }],
+      rows: []
+    });
     expect(readTable(undefined, TIMETABLE)).toEqual(TIMETABLE);
   });
 
@@ -679,7 +958,11 @@ describe('a table in a saved project (issue #179)', () => {
     const added = await s.apply({ operations: [edit(nodeId, owner, { action: 'insertRow' })] }, { label: 'Edit Table' });
     const rowId = added.results![0].rowId as string;
     // Typing in one cell is one step, however many times it is saved; another cell is another step.
-    const cell = (columnId: string, value: string) => s.apply({ operations: [edit(nodeId, owner, { action: 'setCell', rowId, columnId, value })] }, { label: 'Edit Table', coalesceKey: `${nodeId}:table:${rowId}:${columnId}` });
+    const cell = (columnId: string, value: string) =>
+      s.apply(
+        { operations: [edit(nodeId, owner, { action: 'setCell', rowId, columnId, value })] },
+        { label: 'Edit Table', coalesceKey: `${nodeId}:table:${rowId}:${columnId}` }
+      );
     await cell('col_day', 'Fri');
     await cell('col_day', 'Friday');
     await cell('col_workshop', 'Raku');
@@ -705,12 +988,20 @@ describe('a table in a saved project (issue #179)', () => {
 
 describe('column alignment and rich cells (issue #1901)', () => {
   it('aligns a column from the short form or a step, storing only center and end, and keeps it through every other step', () => {
-    const t = normalizeTable({ columns: ['Dish', { label: 'Price', align: 'end' }, { label: 'Spice', align: 'start' }], rows: [['Soup', '8.50', 'Mild']] }, 'Menu');
+    const t = normalizeTable(
+      { columns: ['Dish', { label: 'Price', align: 'end' }, { label: 'Spice', align: 'start' }], rows: [['Soup', '8.50', 'Mild']] },
+      'Menu'
+    );
     expect(t.columns.map((c) => c.align)).toEqual([undefined, 'end', undefined]);
     expect(t.columns[2]).not.toHaveProperty('align');
-    expect(refused(() => normalizeTable({ columns: [{ label: 'Price', align: 'right' }], rows: [] }, 'Menu'))).toContain('"right" is not an alignment');
+    expect(refused(() => normalizeTable({ columns: [{ label: 'Price', align: 'right' }], rows: [] }, 'Menu'))).toContain(
+      '"right" is not an alignment'
+    );
     const { s: s0, owner, nodeId } = withTable();
-    let s = applyOperations(s0, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_time', value: 'end' }), edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day', value: 'center' })]).state;
+    let s = applyOperations(s0, [
+      edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_time', value: 'end' }),
+      edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day', value: 'center' })
+    ]).state;
     s = applyOperations(s, [
       edit(nodeId, owner, { action: 'moveColumn', columnId: 'col_time', index: 0 }),
       edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time', value: 'Starts' }),
@@ -725,34 +1016,71 @@ describe('column alignment and rich cells (issue #1901)', () => {
     // Back to the start, the alignment is gone from the stored column.
     s = applyOperations(s, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day', value: 'start' })]).state;
     expect(tableOf(s, owner, nodeId).columns[1]).toEqual({ id: 'col_day', label: 'Day' });
-    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day', value: 'middle' })]))).toContain('is not an alignment');
-    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day' })]))).toContain('alignColumn needs a value');
+    expect(
+      refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day', value: 'middle' })]))
+    ).toContain('is not an alignment');
+    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day' })]))).toContain(
+      'alignColumn needs a value'
+    );
     expect(validateState(s).filter((d) => d.code === 'TABLE_DAMAGED')).toEqual([]);
   });
 
   it('reads a cell’s text form into spans, a page link by its ID, and a line marker as words', () => {
     const { s: s0, owner, nodeId } = withTable();
     const about = owner.id;
-    const set = (value: string) => tableOf(applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value })]).state, owner, nodeId).rows[0].cells.col_workshop;
-    expect(set('[**Book**](/about/) today, *or* call')).toEqual([{ text: 'Book', strong: true, link: { type: 'page', target: about } }, { text: ' today, ' }, { text: 'or', em: true }, { text: ' call' }]);
+    const set = (value: string) =>
+      tableOf(
+        applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value })]).state,
+        owner,
+        nodeId
+      ).rows[0].cells.col_workshop;
+    expect(set('[**Book**](/about/) today, *or* call')).toEqual([
+      { text: 'Book', strong: true, link: { type: 'page', target: about } },
+      { text: ' today, ' },
+      { text: 'or', em: true },
+      { text: ' call' }
+    ]);
     expect(set('- 10% off')).toEqual([{ text: '- 10% off' }]);
     expect(set('1. Arrive early')).toEqual([{ text: '1. Arrive early' }]);
-    expect(set('[Menu (PDF)](https://example.com/menu.pdf "new tab")')).toEqual([{ text: 'Menu (PDF)', link: { type: 'url', target: 'https://example.com/menu.pdf', newTab: true } }]);
+    expect(set('[Menu (PDF)](https://example.com/menu.pdf "new tab")')).toEqual([
+      { text: 'Menu (PDF)', link: { type: 'url', target: 'https://example.com/menu.pdf', newTab: true } }
+    ]);
     expect(set('5 * 3 = 15')).toEqual([{ text: '5 * 3 = 15' }]);
     // The limit is on the words a visitor reads, not on where a link goes.
-    expect(set(`[${'x'.repeat(TABLE_LIMITS.cell - 5)}](https://example.com/${'p'.repeat(400)})`)[0].text).toHaveLength(TABLE_LIMITS.cell - 5);
+    expect(set(`[${'x'.repeat(TABLE_LIMITS.cell - 5)}](https://example.com/${'p'.repeat(400)})`)[0].text).toHaveLength(
+      TABLE_LIMITS.cell - 5
+    );
     expect(refused(() => set('x'.repeat(TABLE_LIMITS.cell + 1)))).toContain(`longer than ${TABLE_LIMITS.cell}`);
     expect(refused(() => set('[Visit](/no-such-page/)'))).toContain('no page or entry has the route');
     expect(refused(() => set('[Guide](document:a_guide)'))).toContain('document "a_guide" is not in the library');
     // Spans are taken as they are, their links checked.
     const spans = [{ text: 'Book', strong: true, link: { type: 'page', target: about } }];
-    expect(tableOf(applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: spans })]).state, owner, nodeId).rows[0].cells.col_day).toEqual(spans);
-    expect(refused(() => applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: [{ text: 'x', link: { type: 'page', target: 'pg_gone' } }] })]))).toBeTruthy();
+    expect(
+      tableOf(
+        applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: spans })]).state,
+        owner,
+        nodeId
+      ).rows[0].cells.col_day
+    ).toEqual(spans);
+    expect(
+      refused(() =>
+        applyOperations(s0, [
+          edit(nodeId, owner, {
+            action: 'setCell',
+            rowId: 'row_1',
+            columnId: 'col_day',
+            value: [{ text: 'x', link: { type: 'page', target: 'pg_gone' } }]
+          })
+        ])
+      )
+    ).toBeTruthy();
   });
 
   it('follows a linked page to its new address, and leaves the words when it can no longer go there', () => {
     const { s: s0, owner, nodeId } = withTable();
-    let s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '[Book](/about/)' })]).state;
+    let s = applyOperations(s0, [
+      edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '[Book](/about/)' })
+    ]).state;
     s = applyOperations(s, [{ type: 'page.update', pageId: owner.id, route: '/our-story/' } as EditOperation]).state;
     expect(generateProject(s).get('src/routes/our-story/+page.svelte')).toMatch(/"link":\{"href":"\/our-story\/"\}/);
     // Saved in the stored form, it opens with no damage reported.
@@ -765,7 +1093,21 @@ describe('column alignment and rich cells (issue #1901)', () => {
     const good = { type: 'page' as const, target: owner.id };
     node.props.table = {
       ...TIMETABLE,
-      rows: [{ ...TIMETABLE.rows[0], cells: { ...TIMETABLE.rows[0].cells, col_workshop: [{ text: 'Raku', strong: true, link: { type: 'url', target: 'javascript:alert(1)' } }, { text: ' or ' }, { text: 'about us', link: good }, { words: 'not a span' } as never] } }, ...TIMETABLE.rows.slice(1)]
+      rows: [
+        {
+          ...TIMETABLE.rows[0],
+          cells: {
+            ...TIMETABLE.rows[0].cells,
+            col_workshop: [
+              { text: 'Raku', strong: true, link: { type: 'url', target: 'javascript:alert(1)' } },
+              { text: ' or ' },
+              { text: 'about us', link: good },
+              { words: 'not a span' } as never
+            ]
+          }
+        },
+        ...TIMETABLE.rows.slice(1)
+      ]
     };
     expect(validateState(s0).filter((d) => d.code === 'TABLE_DAMAGED')).toHaveLength(1);
     const s = applyOperations(s0, [edit(nodeId, owner, { action: 'moveRow', rowId: 'row_3', index: 0 })]).state;
@@ -782,7 +1124,9 @@ describe('column alignment and rich cells (issue #1901)', () => {
       edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '[**Wheel** throwing](/about/)' }),
       edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_time', value: 'end' })
     ]).state;
-    const shown = compactNode(s, s.pages[owner.id], nodeId).props as { table: { columns: Array<{ id: string; align?: string }>; rows: Array<{ cells: string[] }> } };
+    const shown = compactNode(s, s.pages[owner.id], nodeId).props as {
+      table: { columns: Array<{ id: string; align?: string }>; rows: Array<{ cells: string[] }> };
+    };
     expect(shown.table.rows[0].cells[1]).toBe('[**Wheel**](/about/) [throwing](/about/)');
     expect(shown.table.columns.map((c) => c.align)).toEqual([undefined, undefined, 'end']);
     // Written back whole, it is the same table.
@@ -794,15 +1138,37 @@ describe('column alignment and rich cells (issue #1901)', () => {
 describe('a cell that downloads a library document (issue #1901)', () => {
   it('links a cell to a library PDF, keeps it through its text form, and downloads it from the site', () => {
     const { s: s0, owner, nodeId } = withTable();
-    s0.assets.assets.as_menu = { id: 'as_menu', kind: 'document', name: 'Lunch menu', originalName: 'Lunch menu.pdf', file: 'static/documents/lunch-menu-1a2b3c4d.pdf', mime: 'application/pdf', bytes: 1, hash: 'h', createdAt: '' } as never;
-    const s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '[Menu (PDF)](document:as_menu)' })]).state;
+    s0.assets.assets.as_menu = {
+      id: 'as_menu',
+      kind: 'document',
+      name: 'Lunch menu',
+      originalName: 'Lunch menu.pdf',
+      file: 'static/documents/lunch-menu-1a2b3c4d.pdf',
+      mime: 'application/pdf',
+      bytes: 1,
+      hash: 'h',
+      createdAt: ''
+    } as never;
+    const s = applyOperations(s0, [
+      edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '[Menu (PDF)](document:as_menu)' })
+    ]).state;
     const row = tableOf(s, owner, nodeId).rows[0];
     expect(row.cells.col_workshop).toEqual([{ text: 'Menu (PDF)', link: { type: 'document', target: 'as_menu' } }]);
     // Its field shows the same text form, which saves back unchanged.
     expect(cellSource(row, 'col_workshop', s.pages)).toBe('[Menu (PDF)](document:as_menu)');
-    const again = applyOperations(s, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: cellSource(row, 'col_workshop', s.pages) })]).state;
+    const again = applyOperations(s, [
+      edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: cellSource(row, 'col_workshop', s.pages) })
+    ]).state;
     expect(tableOf(again, owner, nodeId).rows[0].cells.col_workshop).toEqual(row.cells.col_workshop);
-    expect(generateProject(s).get('src/routes/about/+page.svelte')).toContain('"link":{"href":"/documents/lunch-menu-1a2b3c4d.pdf","download":"Lunch menu.pdf"}');
-    expect(refused(() => applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: '[Menu](document:as_gone)' })]))).toContain('is not in the library');
+    expect(generateProject(s).get('src/routes/about/+page.svelte')).toContain(
+      '"link":{"href":"/documents/lunch-menu-1a2b3c4d.pdf","download":"Lunch menu.pdf"}'
+    );
+    expect(
+      refused(() =>
+        applyOperations(s0, [
+          edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: '[Menu](document:as_gone)' })
+        ])
+      )
+    ).toContain('is not in the library');
   });
 });

@@ -5,7 +5,17 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RichText } from '@shared/types';
-import { PostDraft, flushOpenPost, openWriterPost, runWriterHistory, savePostIfOpen, saveOpenPost, setOpenWriter, setWriterHistory, type DraftSaveOutcome } from '../../src/renderer/src/lib/post-draft';
+import {
+  PostDraft,
+  flushOpenPost,
+  openWriterPost,
+  runWriterHistory,
+  savePostIfOpen,
+  saveOpenPost,
+  setOpenWriter,
+  setWriterHistory,
+  type DraftSaveOutcome
+} from '../../src/renderer/src/lib/post-draft';
 import { registerFlush, resetPendingForTests, settle } from '../../src/renderer/src/lib/pending';
 
 const para = (t: string): RichText => [{ type: 'p', spans: [{ text: t }] }];
@@ -14,7 +24,12 @@ const para = (t: string): RichText => [{ type: 'p', spans: [{ text: t }] }];
 function harness() {
   let text = '';
   // Each save, with the last step it carries as its `body` and `step` (most carry one).
-  const saves: Array<{ steps: Array<{ body: RichText; step: number }>; body: RichText; step: number; answer: (o: DraftSaveOutcome) => void }> = [];
+  const saves: Array<{
+    steps: Array<{ body: RichText; step: number }>;
+    body: RichText;
+    step: number;
+    answer: (o: DraftSaveOutcome) => void;
+  }> = [];
   const timers = new Map<number, () => void>();
   const delays = new Map<number, number>();
   let next = 0;

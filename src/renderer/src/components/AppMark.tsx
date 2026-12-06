@@ -7,10 +7,22 @@ import { addoMarkup, appMarkMarkup, MARK_VIEWBOX } from '@shared/app-icon';
  * draws the icon's heavier small-size version, as the packaged icons do. `tile={false}` draws Addo alone, in the same
  * place, for a control whose own face is the tile (the toolbar's home button, Toolbar.css .toolbar-mark).
  */
-export function AppMark({ size = 36, className, title, tile = true }: { size?: number; className?: string; title?: string; tile?: boolean }) {
+export function AppMark({
+  size = 36,
+  className,
+  title,
+  tile = true
+}: {
+  size?: number;
+  className?: string;
+  title?: string;
+  tile?: boolean;
+}) {
   // Gradient, clip and filter ids must be unique per instance and safe inside url(#...).
   const id = 'mark-' + useId().replace(/[^\w-]/g, '');
-  const markup = (title ? `<title>${title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</title>` : '') + (tile ? appMarkMarkup(size, id) : addoMarkup(size));
+  const markup =
+    (title ? `<title>${title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</title>` : '') +
+    (tile ? appMarkMarkup(size, id) : addoMarkup(size));
   return (
     <svg
       className={className}

@@ -16,11 +16,37 @@
  */
 import type { HostingEnvSetup } from '@shared/hosting';
 import { HostingError } from './provider';
-import { CommandRefused, CommandTimedOut, ConnectionLost, WebServerError, type RemoteFolder, type RemoteRun, type WebServerConnector, type WebServerTarget } from './web-server';
+import {
+  CommandRefused,
+  CommandTimedOut,
+  ConnectionLost,
+  WebServerError,
+  type RemoteFolder,
+  type RemoteRun,
+  type WebServerConnector,
+  type WebServerTarget
+} from './web-server';
 import type { WebServerLog } from './web-server-log';
-import { nodeAppHost, nodeAppWanted, ownApp, readSelectorReply, restartCommand, runChange, SELECTOR_CHANGE_TIMEOUT, selectorCommand, type SelectorReply } from './web-server-node-app';
-import { absoluteFolder, jsonIn, PROBE_TIMEOUTS, probeWebServer, SELECTOR_CHECK, SELECTOR_MAX_BYTES, selectorAppRoot } from './web-server-probe';
-
+import {
+  nodeAppHost,
+  nodeAppWanted,
+  ownApp,
+  readSelectorReply,
+  restartCommand,
+  runChange,
+  SELECTOR_CHANGE_TIMEOUT,
+  selectorCommand,
+  type SelectorReply
+} from './web-server-node-app';
+import {
+  absoluteFolder,
+  jsonIn,
+  PROBE_TIMEOUTS,
+  probeWebServer,
+  SELECTOR_CHECK,
+  SELECTOR_MAX_BYTES,
+  selectorAppRoot
+} from './web-server-probe';
 
 /** The app whose variables are read or changed, and how to reach it. */
 export interface WebServerEnvAt {
@@ -51,13 +77,15 @@ function jsonText(text: string): string {
   let out = '"';
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
-    out += c >= 0x20 && c < 0x7f && c !== 0x22 && c !== 0x27 && c !== 0x21 && c !== 0x5c ? text[i] : `\\u${c.toString(16).padStart(4, '0')}`;
+    out +=
+      c >= 0x20 && c < 0x7f && c !== 0x22 && c !== 0x27 && c !== 0x21 && c !== 0x5c ? text[i] : `\\u${c.toString(16).padStart(4, '0')}`;
   }
   return `${out}"`;
 }
 
 /** The app's whole set of variables as `--env-vars` takes it: a JSON object, written as jsonText writes each string. */
-export const envVarsJson = (vars: ReadonlyMap<string, string>): string => `{${[...vars].map(([name, value]) => `${jsonText(name)}:${jsonText(value)}`).join(',')}}`;
+export const envVarsJson = (vars: ReadonlyMap<string, string>): string =>
+  `{${[...vars].map(([name, value]) => `${jsonText(name)}:${jsonText(value)}`).join(',')}}`;
 
 /**
  * The selector's change of the app in `root` to have `vars` as its variables: one word in single quotes, checked to
@@ -65,14 +93,20 @@ export const envVarsJson = (vars: ReadonlyMap<string, string>): string => `{${[.
  */
 export function envCommand(root: string, vars: ReadonlyMap<string, string>): string {
   const json = envVarsJson(vars);
-  if (/['!\u0000-\u001f\u007f-￿]/.test(json) || /\\(?!u[0-9a-f]{4})/.test(json)) throw new Error('a value the shell can’t be given as it is');
+  if (/['!\u0000-\u001f\u007f-￿]/.test(json) || /\\(?!u[0-9a-f]{4})/.test(json))
+    throw new Error('a value the shell can’t be given as it is');
   const command = `${selectorCommand('set', root)} --env-vars='${json}'`;
   if (Buffer.byteLength(command) > ENV_COMMAND_MAX_BYTES)
-    throw new HostingError('failed', `The app’s variables together are too long to send through the server’s Node.js selector, so nothing was changed. Set them under the app in cPanel’s Setup Node.js App instead.`, { remedy: true });
+    throw new HostingError(
+      'failed',
+      `The app’s variables together are too long to send through the server’s Node.js selector, so nothing was changed. Set them under the app in cPanel’s Setup Node.js App instead.`,
+      { remedy: true }
+    );
   return command;
 }
 
-const objectOf = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const objectOf = (v: unknown): Record<string, unknown> | null =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
 /** An app's `env_vars` as the selector lists them: each a string, or null when one isn't (what it has isn't known whole). */
 function varsOf(v: unknown): Map<string, string> | null {
@@ -86,7 +120,8 @@ function varsOf(v: unknown): Map<string, string> | null {
   return vars;
 }
 
-const sameVars = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean => a.size === b.size && [...a].every(([name, value]) => b.has(name) && b.get(name) === value);
+const sameVars = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>): boolean =>
+  a.size === b.size && [...a].every(([name, value]) => b.has(name) && b.get(name) === value);
 
 /**
  * The variables of the app in `root`, as `cloudlinux-selector get --json --interpreter nodejs` lists them (read as
@@ -94,7 +129,11 @@ const sameVars = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>
  * or absolute in it): null when it lists no app there, `unread` when its answer, or the app's variables in it, can't be
  * read whole. An app listed twice (under its major and its release) must list the same variables both times.
  */
-export function readAppEnv(run: RemoteRun, account: { username: string; homes: readonly (string | null)[] }, root: string): Map<string, string> | null | 'unread' {
+export function readAppEnv(
+  run: RemoteRun,
+  account: { username: string; homes: readonly (string | null)[] },
+  root: string
+): Map<string, string> | null | 'unread' {
   if (run.truncated) return 'unread';
   const json = jsonIn(run.stdout);
   const listed = objectOf(json?.available_versions);
@@ -118,7 +157,8 @@ export function readAppEnv(run: RemoteRun, account: { username: string; homes: r
 }
 
 /** Why a command gave no answer, in a few words of Builder's own. */
-const unanswered = (e: unknown): string => (e instanceof CommandTimedOut ? 'no answer in time' : e instanceof CommandRefused ? 'the server refused to run it' : 'it failed');
+const unanswered = (e: unknown): string =>
+  e instanceof CommandTimedOut ? 'no answer in time' : e instanceof CommandRefused ? 'the server refused to run it' : 'it failed';
 
 /**
  * What signing in to the server for its app's variables came to, in Builder's own words alone: the connector's words
@@ -126,9 +166,22 @@ const unanswered = (e: unknown): string => (e instanceof CommandTimedOut ? 'no a
  */
 function signInFailed(e: unknown): HostingError {
   if (e instanceof WebServerError && e.code === 'untrusted-server')
-    return new HostingError('failed', 'The web server showed a different identity from the one accepted for it, so nothing was sent. Check it under Web server with Test and connect, then try again.', { remedy: true });
-  if (e instanceof WebServerError && e.code === 'auth-rejected') return new HostingError('failed', 'The web server refused the saved password or key. Enter it again under Web server, then try again.', { remedy: true });
-  return new HostingError('failed', 'SiteOrigin Builder couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.', { remedy: true });
+    return new HostingError(
+      'failed',
+      'The web server showed a different identity from the one accepted for it, so nothing was sent. Check it under Web server with Test and connect, then try again.',
+      { remedy: true }
+    );
+  if (e instanceof WebServerError && e.code === 'auth-rejected')
+    return new HostingError(
+      'failed',
+      'The web server refused the saved password or key. Enter it again under Web server, then try again.',
+      { remedy: true }
+    );
+  return new HostingError(
+    'failed',
+    'SiteOrigin Builder couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.',
+    { remedy: true }
+  );
 }
 
 /** Sign in for `work`, and close the connection once it is done, or as `at.signal` stops it. Signing in is said in the log in Builder's own words. */
@@ -160,7 +213,11 @@ async function connected<T>(at: WebServerEnvAt, work: (remote: RemoteFolder) => 
 async function varsNow(remote: RemoteFolder, at: WebServerEnvAt, homes: readonly string[]): Promise<Map<string, string> | null | 'unread'> {
   const said = at.log?.stage('ask the Node.js selector for the app’s variables');
   try {
-    const vars = readAppEnv(await remote.run!(SELECTOR_CHECK, { timeoutMs: at.timeouts?.selector ?? PROBE_TIMEOUTS.selector, maxBytes: SELECTOR_MAX_BYTES }), { username: at.target.username, homes }, at.root);
+    const vars = readAppEnv(
+      await remote.run!(SELECTOR_CHECK, { timeoutMs: at.timeouts?.selector ?? PROBE_TIMEOUTS.selector, maxBytes: SELECTOR_MAX_BYTES }),
+      { username: at.target.username, homes },
+      at.root
+    );
     said?.(vars === 'unread' ? 'not read' : vars ? `${vars.size} variables` : 'no app in its folder');
     return vars;
   } catch (e) {
@@ -172,23 +229,39 @@ async function varsNow(remote: RemoteFolder, at: WebServerEnvAt, homes: readonly
 
 /** What couldn't be read of the app's variables, said for `doing`. */
 const unreadVars = (doing: string) =>
-  new HostingError('failed', `The server’s Node.js selector didn’t list the app’s variables in a way SiteOrigin Builder could read, so ${doing}. Try again, or see them under the app in cPanel’s Setup Node.js App.`, { remedy: true });
+  new HostingError(
+    'failed',
+    `The server’s Node.js selector didn’t list the app’s variables in a way SiteOrigin Builder could read, so ${doing}. Try again, or see them under the app in cPanel’s Setup Node.js App.`,
+    { remedy: true }
+  );
 
 /**
  * The app, found as a publish finds it (#3341): where the selector sets it up, in its folder, this project's; with its
  * variables as listed now and the home folder by each name the selector may give it. Else where the author sets them.
  */
-async function appFound(remote: RemoteFolder, at: WebServerEnvAt, doing: string): Promise<{ setup: HostingEnvSetup } | { vars: Map<string, string>; homes: string[] }> {
+async function appFound(
+  remote: RemoteFolder,
+  at: WebServerEnvAt,
+  doing: string
+): Promise<{ setup: HostingEnvSetup } | { vars: Map<string, string>; homes: string[] }> {
   const wanted = nodeAppWanted(at.root, at.publicUrl);
   if (!wanted || !remote.run) return { setup: 'cpanel' };
-  const host = nodeAppHost(await probeWebServer(remote, at.target, { log: at.log, timeouts: at.timeouts, lost: 'throw' }), at.target.folder, wanted);
+  const host = nodeAppHost(
+    await probeWebServer(remote, at.target, { log: at.log, timeouts: at.timeouts, lost: 'throw' }),
+    at.target.folder,
+    wanted
+  );
   if (!host.managed) {
-    if (host.unsure) throw new HostingError('failed', `SiteOrigin Builder couldn’t find out what the web server runs this time, so ${doing}. Try again.`, { remedy: true });
+    if (host.unsure)
+      throw new HostingError('failed', `SiteOrigin Builder couldn’t find out what the web server runs this time, so ${doing}. Try again.`, {
+        remedy: true
+      });
     return { setup: 'cpanel' };
   }
   const app = host.apps.find((a) => a.root === at.root);
   // An app put there by hand, or another project's, is changed only once a publish of this project's has taken it on.
-  if (!app || !(await ownApp(remote, at.target.folder, at.owner, app, wanted, { major: host.version.name, claims: true }))) return { setup: 'publish-first' };
+  if (!app || !(await ownApp(remote, at.target.folder, at.owner, app, wanted, { major: host.version.name, claims: true })))
+    return { setup: 'publish-first' };
   const vars = await varsNow(remote, at, host.homes);
   // The selector listed the app a moment ago: one it now lists nowhere is an answer that can't be read, not no app.
   if (vars === 'unread' || vars === null) throw unreadVars(doing);
@@ -202,7 +275,10 @@ const gaveOut = (e: unknown): boolean => e instanceof ConnectionLost || !(e inst
  * Which of `names` the app has (#3342): only names, never a value. Where Builder can't read them, where the author
  * sets them. Throws HostingError: `cancelled` once stopped, else `failed` in words the editor may show.
  */
-export async function listWebServerEnv(at: WebServerEnvAt, names: readonly string[]): Promise<{ setup: HostingEnvSetup } | { set: string[] }> {
+export async function listWebServerEnv(
+  at: WebServerEnvAt,
+  names: readonly string[]
+): Promise<{ setup: HostingEnvSetup } | { set: string[] }> {
   if (at.target.protocol === 'ftps') return { setup: 'cpanel' };
   const doing = 'its variables couldn’t be read';
   try {
@@ -263,8 +339,17 @@ export async function changeWebServerEnv(at: WebServerEnvAt, name: string, value
     // The selector said it was done, or ended in failure, and lists the app otherwise: it didn't make the change.
     // Listed in a way that can't be read, it may have made it.
     if (reply && now instanceof Map && (reply.ok || reply.sure)) {
-      if (removing && now instanceof Map && now.has(name)) throw new HostingError('failed', `The server’s Node.js selector kept ${name}, so it wasn’t removed. Remove it under the app in cPanel’s Setup Node.js App.`, { remedy: true });
-      throw new HostingError('failed', `The server’s Node.js selector didn’t ${removing ? 'remove' : 'set'} ${name} (${reply.ok ? 'it said it had, but doesn’t list it so' : reply.why}). Try again, or ${removing ? 'remove' : 'set'} it under the app in cPanel’s Setup Node.js App.`, { remedy: true });
+      if (removing && now instanceof Map && now.has(name))
+        throw new HostingError(
+          'failed',
+          `The server’s Node.js selector kept ${name}, so it wasn’t removed. Remove it under the app in cPanel’s Setup Node.js App.`,
+          { remedy: true }
+        );
+      throw new HostingError(
+        'failed',
+        `The server’s Node.js selector didn’t ${removing ? 'remove' : 'set'} ${name} (${reply.ok ? 'it said it had, but doesn’t list it so' : reply.why}). Try again, or ${removing ? 'remove' : 'set'} it under the app in cPanel’s Setup Node.js App.`,
+        { remedy: true }
+      );
     }
     throw new HostingError('outcome-unknown', 'The server’s Node.js selector may or may not have made the change.');
   };
@@ -300,9 +385,16 @@ export async function changeWebServerEnv(at: WebServerEnvAt, name: string, value
     if (!sent) {
       if (e instanceof HostingError) throw e;
       if (at.signal.aborted) throw new HostingError('cancelled', 'Canceled.');
-      throw new HostingError('failed', e instanceof ConnectionLost ? `The connection to the web server closed, so ${doing}. Try again.` : `${doing}. Try again.`, { remedy: true });
+      throw new HostingError(
+        'failed',
+        e instanceof ConnectionLost ? `The connection to the web server closed, so ${doing}. Try again.` : `${doing}. Try again.`,
+        { remedy: true }
+      );
     }
-    if (!gaveOut(e) || at.signal.aborted) throw e instanceof HostingError && e.code !== 'cancelled' ? e : new HostingError('outcome-unknown', 'Stopped after the change was sent.');
+    if (!gaveOut(e) || at.signal.aborted)
+      throw e instanceof HostingError && e.code !== 'cancelled'
+        ? e
+        : new HostingError('outcome-unknown', 'Stopped after the change was sent.');
   }
   // The connection gave out once the set was sent: what the selector lists on a new one decides, once.
   at.log?.note('the connection closed after the change was sent: looking again on a new one');

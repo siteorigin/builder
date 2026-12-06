@@ -25,7 +25,8 @@ const GROUP_MARK = { groupHover: 'hover', groupFocus: 'within' };
  * `[title=":hover"]`), the attribute selectors a chosen tab, an on toggle or an open disclosure matches
  * (`[aria-selected="true"]`, written so by the CSSOM), and the pseudo-classes of FORCE_OF.
  */
-const FORCE_TOKEN = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\[(aria-(?:selected|pressed|expanded))=(?:"true"|'true'|true)\]|(?<!\\):(hover|focus-visible|focus-within|focus|active)(?![\w-])/g;
+const FORCE_TOKEN =
+  /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\[(aria-(?:selected|pressed|expanded))=(?:"true"|'true'|true)\]|(?<!\\):(hover|focus-visible|focus-within|focus|active)(?![\w-])/g;
 
 /**
  * A selector whose interactive pseudo-classes an element marked as in that state also matches, or null when it has
@@ -81,7 +82,10 @@ function forcedTargets() {
   const out = [];
   const group = Object.hasOwn(GROUP_MARK, bridge.forced.state);
   for (const el of findAll(bridge.forced.part ? { ...bridge.forced.desc, part: bridge.forced.part } : bridge.forced.desc)) {
-    const own = !bridge.forced.part && el.hasAttribute('data-so-code') ? [...el.children].filter((c) => c.tagName !== 'STYLE' && c.tagName !== 'SCRIPT') : [el];
+    const own =
+      !bridge.forced.part && el.hasAttribute('data-so-code')
+        ? [...el.children].filter((c) => c.tagName !== 'STYLE' && c.tagName !== 'SCRIPT')
+        : [el];
     for (const t of own) {
       if (group) {
         // A dialog over the page is the top of what can be hovered: nothing around it is.
@@ -142,7 +146,8 @@ export function installForcedStates() {
     }
     for (const n of owners) forceSheet(n.sheet);
     // A sheet a script adopts is not in the document: checked again with any change (each one is rewritten once).
-    if (owners.size && document.adoptedStyleSheets && document.adoptedStyleSheets.length) for (const sheet of document.adoptedStyleSheets) forceSheet(sheet);
+    if (owners.size && document.adoptedStyleSheets && document.adoptedStyleSheets.length)
+      for (const sheet of document.adoptedStyleSheets) forceSheet(sheet);
   });
   // A linked stylesheet is readable once it has loaded.
   document.addEventListener(

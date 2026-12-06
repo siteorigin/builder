@@ -10,12 +10,32 @@ import { ITEM_PATH, readItemPath, readPath } from '@shared/source-paths';
 import { isListMapping } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isCalendarDate } from '@shared/dates';
-import { contentfulRichText, htmlRichText, isPortableText, isStrapiBlocks, markdownRichText, plainRichText, portableText, strapiBlocks, type LinkRead } from './richtext';
+import {
+  contentfulRichText,
+  htmlRichText,
+  isPortableText,
+  isStrapiBlocks,
+  markdownRichText,
+  plainRichText,
+  portableText,
+  strapiBlocks,
+  type LinkRead
+} from './richtext';
 import { withoutArticleForms } from '@shared/richtext';
 import { decodeEntities } from '@shared/html-entities';
 import { checkCanonicalUrl } from '@shared/seo';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
-import { isImageRef, kindOf, MAX_DETAIL, type FieldKinds, type ListKind, type NormalizedRecord, type RecordSeo, type SourceImageRef, type TermNames } from './protocol';
+import {
+  isImageRef,
+  kindOf,
+  MAX_DETAIL,
+  type FieldKinds,
+  type ListKind,
+  type NormalizedRecord,
+  type RecordSeo,
+  type SourceImageRef,
+  type TermNames
+} from './protocol';
 import { canonical } from './hash';
 
 /** The most terms of one grouping an entry is filed under. */
@@ -153,7 +173,8 @@ function termReader(terms: Record<string, string>): (v: unknown, scan?: boolean)
   const named = (o: object) => ['slug', 'name', 'title', 'label'].some((k) => Object.hasOwn(o, k));
   return (v, scan = false) => {
     // A relation's wrapper, not a term that happens to have a `data` detail.
-    const list = v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, 'data') && !named(v) ? (v as { data?: unknown }).data : v;
+    const list =
+      v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, 'data') && !named(v) ? (v as { data?: unknown }).data : v;
     const out: string[] = [];
     const unknown = new Map<string, string>();
     let problem: 'ambiguous' | 'unread' | undefined;
@@ -169,7 +190,9 @@ function termReader(terms: Record<string, string>): (v: unknown, scan?: boolean)
         const a = (x as { attributes?: unknown }).attributes;
         const o = (a && typeof a === 'object' && !Array.isArray(a) ? { ...x, ...a } : x) as Record<string, unknown>;
         const slug = o.slug && typeof o.slug === 'object' ? (o.slug as { current?: unknown }).current : o.slug;
-        const words = [o.name, o.title, o.label, slug].filter((t): t is string | number => (typeof t === 'string' && !!t.trim()) || typeof t === 'number');
+        const words = [o.name, o.title, o.label, slug].filter(
+          (t): t is string | number => (typeof t === 'string' && !!t.trim()) || typeof t === 'number'
+        );
         if (![slug, o.name, o.title, o.label].some((t) => typeof t === 'string' || typeof t === 'number')) {
           problem ??= 'unread';
           if (!scan) break;
@@ -223,7 +246,12 @@ function termList(names: readonly string[], more: number): string {
  * A name too long to say whole is counted instead; so are names, then groupings, past what fits in a failure's
  * detail as `measure` measures it (its length once the secrets in it are taken out), so a detail is never cut.
  */
-export function missingTermsDetail(items: readonly unknown[], mapping: SourceMapping, taxonomies: TermNames, opts: { offset?: number; measure?: (detail: string) => number } = {}): string {
+export function missingTermsDetail(
+  items: readonly unknown[],
+  mapping: SourceMapping,
+  taxonomies: TermNames,
+  opts: { offset?: number; measure?: (detail: string) => number } = {}
+): string {
   const { offset = 0, measure = (t: string) => t.length } = opts;
   const groups: Array<{ tax: string; path: string; first: number; names: string[] }> = [];
   for (const [tax, path] of Object.entries(mapping.terms ?? {})) {
@@ -244,7 +272,11 @@ export function missingTermsDetail(items: readonly unknown[], mapping: SourceMap
   const said = groups.map((g) => g.names.filter((n) => n && n.length <= SAID_TERM && n === n.replace(/\s+/g, ' ')).slice(0, 5));
   const line = (g: (typeof groups)[number], names: string[]) => {
     const at = g.path.slice(0, 60);
-    const missing = names.length ? termList(names, g.names.length - names.length) : g.names.length === 1 ? 'a term' : `${g.names.length} terms`;
+    const missing = names.length
+      ? termList(names, g.names.length - names.length)
+      : g.names.length === 1
+        ? 'a term'
+        : `${g.names.length} terms`;
     return `the ${g.tax.slice(0, 60)} grouping is missing ${missing}, named at ${at} ${g.names.length === 1 ? 'in' : 'from'} record ${g.first + 1}`;
   };
   let shown = groups.length;
@@ -268,7 +300,15 @@ export function missingTermsDetail(items: readonly unknown[], mapping: SourceMap
   return detail();
 }
 
-const KIND_WORDS: Record<string, string> = { number: 'a number', boolean: 'true or false', date: DATE_WORDS, image: 'a picture’s web address', link: 'a web, email or phone address', richtext: 'text', audio: 'a recording’s https:// address' };
+const KIND_WORDS: Record<string, string> = {
+  number: 'a number',
+  boolean: 'true or false',
+  date: DATE_WORDS,
+  image: 'a picture’s web address',
+  link: 'a web, email or phone address',
+  richtext: 'text',
+  audio: 'a recording’s https:// address'
+};
 
 /** A value as the kind of custom field it is synced into holds it, or undefined when it cannot be. */
 export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead = { dropped: 0 }): unknown {
@@ -279,14 +319,25 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
       return Number.isFinite(n) ? n : undefined;
     }
     case 'boolean':
-      return typeof v === 'boolean' ? v : v === 'true' || v === 1 || v === '1' ? true : v === 'false' || v === 0 || v === '0' ? false : undefined;
+      return typeof v === 'boolean'
+        ? v
+        : v === 'true' || v === 1 || v === '1'
+          ? true
+          : v === 'false' || v === 0 || v === '0'
+            ? false
+            : undefined;
     case 'date':
       return calendarDay(v);
     case 'image':
       return imageRef(v);
     case 'link': {
       const t = (text(v) ?? (v && typeof v === 'object' ? text((v as { url?: unknown }).url) : undefined))?.trim();
-      return t && /^(https?:\/\/|mailto:|tel:)/i.test(t) ? ({ type: /^mailto:/i.test(t) ? 'email' : /^tel:/i.test(t) ? 'tel' : 'url', target: t.replace(/^(mailto|tel):/i, '') } satisfies LinkValue) : undefined;
+      return t && /^(https?:\/\/|mailto:|tel:)/i.test(t)
+        ? ({
+            type: /^mailto:/i.test(t) ? 'email' : /^tel:/i.test(t) ? 'tel' : 'url',
+            target: t.replace(/^(mailto|tel):/i, '')
+          } satisfies LinkValue)
+        : undefined;
     }
     // A rich text field holds words, never pictures, code, tables or rules (an entry's own text does).
     case 'richtext': {
@@ -320,9 +371,13 @@ function fieldMappingProblem(field: string, m: string | SourceListMapping, field
   if (kind === 'reference') return `the ${name} field names other entries, which a sync does not fill in`;
   // A gallery's photos are library pictures chosen in the editor; a sync brings none in yet.
   if (kind === 'gallery') return `the ${name} field is a gallery of library photos, which a sync does not fill in`;
-  if (!isListMapping(m)) return kindOf(kind) === 'list' ? `the ${name} field is a list of rows: its mapping says where the rows are and where each cell is read in a row` : null;
+  if (!isListMapping(m))
+    return kindOf(kind) === 'list'
+      ? `the ${name} field is a list of rows: its mapping says where the rows are and where each cell is read in a row`
+      : null;
   if (typeof kind === 'string') return `the ${name} field is not a list, so a mapping reads no rows into it`;
-  for (const cell of Object.keys(m.fields ?? {})) if (!Object.hasOwn(kind.cells, cell)) return `the ${name} field’s rows have no cell “${cell.slice(0, 60)}”, which its mapping reads`;
+  for (const cell of Object.keys(m.fields ?? {}))
+    if (!Object.hasOwn(kind.cells, cell)) return `the ${name} field’s rows have no cell “${cell.slice(0, 60)}”, which its mapping reads`;
   return null;
 }
 
@@ -331,7 +386,8 @@ function fieldMappingProblem(field: string, m: string | SourceListMapping, field
  * field that names other entries, or a list's rows read into what is no list or a cell it lacks.
  */
 export function mappingFieldsProblem(mapping: SourceMapping, fields: FieldKinds, taxonomies: TermNames = {}): string | null {
-  for (const tax of Object.keys(mapping.terms ?? {})) if (!Object.hasOwn(taxonomies, tax)) return `the collection has no grouping “${tax.slice(0, 60)}”, which its mapping reads`;
+  for (const tax of Object.keys(mapping.terms ?? {}))
+    if (!Object.hasOwn(taxonomies, tax)) return `the collection has no grouping “${tax.slice(0, 60)}”, which its mapping reads`;
   for (const [field, m] of Object.entries(mapping.values ?? {})) {
     const problem = fieldMappingProblem(field, m, fields);
     if (problem) return problem;
@@ -340,7 +396,11 @@ export function mappingFieldsProblem(mapping: SourceMapping, fields: FieldKinds,
 }
 
 /** A list row's ID from what names it: the same every time for the same list and name, of the alphabet row IDs are. */
-const rowIdOf = (field: string, name: unknown): string => `i_${createHash('sha256').update(JSON.stringify([field, name])).digest('hex').slice(0, 16)}`;
+const rowIdOf = (field: string, name: unknown): string =>
+  `i_${createHash('sha256')
+    .update(JSON.stringify([field, name]))
+    .digest('hex')
+    .slice(0, 16)}`;
 
 /**
  * List field `field`'s rows, each given an ID where it has none: by what it holds, so the same rows have the same IDs
@@ -350,7 +410,9 @@ const rowIdOf = (field: string, name: unknown): string => `i_${createHash('sha25
 export function withRowIds(field: string, rows: readonly unknown[]): unknown[] {
   const held = new Map<string, number>();
   // The IDs rows were given, which no row given one here may take.
-  const given = new Set(rows.flatMap((r) => (r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string' ? [(r as { id: string }).id] : [])));
+  const given = new Set(
+    rows.flatMap((r) => (r && typeof r === 'object' && typeof (r as { id?: unknown }).id === 'string' ? [(r as { id: string }).id] : []))
+  );
   return rows.map((r) => {
     if (!r || typeof r !== 'object' || Array.isArray(r) || (r as { id?: unknown }).id !== undefined) return r;
     const what = canonical(r);
@@ -373,13 +435,15 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
   const raw = readPath(item, m.path);
   if (raw === undefined || raw === null || raw === false || raw === '') return [];
   if (!Array.isArray(raw)) throw new MappingError(`${at} at ${m.path.slice(0, 60)} is not a list of rows`);
-  if (raw.length > kind.max) throw new MappingError(`${at} at ${m.path.slice(0, 60)} has more than ${kind.max} rows, the most the field holds`);
+  if (raw.length > kind.max)
+    throw new MappingError(`${at} at ${m.path.slice(0, 60)} has more than ${kind.max} rows, the most the field holds`);
   const keys = new Set<string>();
   const itemOnly = Object.values(m.fields).every((p) => p === ITEM_PATH) && (m.rowId === undefined || m.rowId === ITEM_PATH);
   const rows = raw.map((x, i) => {
     const rowAt = `${at} row ${i + 1}`;
     // An item read only as itself (a word or number in a list of them) need be no object; one read inside must be.
-    if (!itemOnly && (!x || typeof x !== 'object' || Array.isArray(x))) throw new MappingError(`${rowAt} at ${m.path.slice(0, 60)} is not an object of cells`);
+    if (!itemOnly && (!x || typeof x !== 'object' || Array.isArray(x)))
+      throw new MappingError(`${rowAt} at ${m.path.slice(0, 60)} is not an object of cells`);
     const row: Record<string, unknown> = {};
     if (m.rowId !== undefined) {
       const key = text(readItemPath(x, m.rowId))?.trim();
@@ -397,7 +461,10 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
       // Nothing there is the cell's default, and so, for a picture or a link, is the blank or `false` WordPress gives
       // one left empty. Anything else that is no value of its kind (a number left blank among them) is said.
       // An item read as itself is the row's whole value: one that is nothing (a null in a list of words) is said too.
-      else if ((path === ITEM_PATH || (v !== undefined && v !== null)) && !((cellKind === 'image' || cellKind === 'link') && (v === false || (typeof v === 'string' && !v.trim()))))
+      else if (
+        (path === ITEM_PATH || (v !== undefined && v !== null)) &&
+        !((cellKind === 'image' || cellKind === 'link') && (v === false || (typeof v === 'string' && !v.trim())))
+      )
         throw new MappingError(`${rowAt}’s ${cell.slice(0, 60)} at ${path.slice(0, 60)} is not ${KIND_WORDS[cellKind] ?? 'text'}`);
     }
     return row;
@@ -411,9 +478,17 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
  * said instead of dropped. `read` is where the record's formatted text was shown, for its relative links, and counts
  * the links in it whose address cannot be kept.
  */
-export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKinds, index: number, read: LinkRead = { dropped: 0 }, taxonomies: TermNames = {}): NormalizedRecord {
+export function mapRecord(
+  item: unknown,
+  mapping: SourceMapping,
+  fields: FieldKinds,
+  index: number,
+  read: LinkRead = { dropped: 0 },
+  taxonomies: TermNames = {}
+): NormalizedRecord {
   const where = `record ${index + 1}`;
-  const at = (k: keyof Omit<SourceMapping, 'values' | 'terms' | 'bodyFormat'>) => (mapping[k] !== undefined ? readPath(item, mapping[k]!) : undefined);
+  const at = (k: keyof Omit<SourceMapping, 'values' | 'terms' | 'bodyFormat'>) =>
+    mapping[k] !== undefined ? readPath(item, mapping[k]!) : undefined;
   const id = text(at('externalId'));
   if (!id?.trim()) throw new MappingError(`${where} has no ID at ${mapping.externalId ?? 'the path its ID is read from'}`);
   const title = text(at('title'));
@@ -423,7 +498,10 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
   const slug = text(at('slug'));
   if (slug?.trim()) r.slug = slug.trim().slice(0, 400);
   // A date there that cannot be read is said, never left for the sync's own day to stand in for it.
-  for (const [k, words] of [['publishedAt', 'published date'], ['updatedAt', 'updated date']] as const) {
+  for (const [k, words] of [
+    ['publishedAt', 'published date'],
+    ['updatedAt', 'updated date']
+  ] as const) {
     const raw = at(k);
     if (absent(raw)) continue;
     const day = calendarDay(raw);
@@ -432,7 +510,8 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
   }
   const draft = at('draft');
   // Anything that says draft, in any of the ways a source writes true, keeps it a draft.
-  if (draft !== undefined && draft !== null) r.draft = draft === true || draft === 1 || (typeof draft === 'string' && /^(true|1|yes|draft)$/i.test(draft.trim()));
+  if (draft !== undefined && draft !== null)
+    r.draft = draft === true || draft === 1 || (typeof draft === 'string' && /^(true|1|yes|draft)$/i.test(draft.trim()));
   const author = text(at('author'));
   if (author?.trim()) r.author = oneLine(author, 80);
   const excerpt = text(at('excerpt'));
@@ -442,13 +521,15 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
     const alt = text(at('featuredImageAlt'));
     const ref = imageRef(image, alt?.trim() ? oneLine(alt, TEXT_LIMITS.imageAlt) : undefined);
     // An address there that is not a picture's on the web is said, never cleared from the entry.
-    if (!ref) throw new MappingError(`${where}’s featured image at ${mapping.featuredImageUrl!.slice(0, 60)} is not a picture’s web address`);
+    if (!ref)
+      throw new MappingError(`${where}’s featured image at ${mapping.featuredImageUrl!.slice(0, 60)} is not a picture’s web address`);
     r.featuredImage = ref;
   }
   const rawBody = at('body');
   const body = richTextOf(rawBody, mapping.bodyFormat, read);
   // Text there that cannot be read is said, never synced as an entry with none.
-  if (body === undefined && !absent(rawBody)) throw new MappingError(`${where}’s text at ${mapping.body!.slice(0, 60)} is not ${TEXT_WORDS}`);
+  if (body === undefined && !absent(rawBody))
+    throw new MappingError(`${where}’s text at ${mapping.body!.slice(0, 60)} is not ${TEXT_WORDS}`);
   if (body?.length) r.body = body;
   const seo: RecordSeo = {};
   const seoTitle = text(at('seoTitle'));
@@ -458,24 +539,35 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
   const canonical = at('canonical');
   if (!absent(canonical)) {
     const checked = checkCanonicalUrl(text(canonical) ?? '');
-    if (!checked.ok || !checked.url) throw new MappingError(`${where}’s canonical address at ${mapping.canonical!.slice(0, 60)} is not a whole web address, such as https://example.com/article/`);
+    if (!checked.ok || !checked.url)
+      throw new MappingError(
+        `${where}’s canonical address at ${mapping.canonical!.slice(0, 60)} is not a whole web address, such as https://example.com/article/`
+      );
     seo.canonical = checked.url;
   }
   const noindex = at('noindex');
   if (noindex !== undefined && noindex !== null) {
     const t = text(noindex)?.trim();
     if (t !== undefined && NOINDEX_YES.test(t)) seo.noindex = true;
-    else if (t === undefined || !NOINDEX_NO.test(t)) throw new MappingError(`${where}’s noindex at ${mapping.noindex!.slice(0, 60)} is not true or false`);
+    else if (t === undefined || !NOINDEX_NO.test(t))
+      throw new MappingError(`${where}’s noindex at ${mapping.noindex!.slice(0, 60)} is not true or false`);
   }
   if (Object.keys(seo).length) r.seo = seo;
   const terms: Record<string, string[]> = {};
   for (const [tax, path] of Object.entries(mapping.terms ?? {})) {
-    if (!Object.hasOwn(taxonomies, tax)) throw new MappingError(`the collection has no grouping “${tax.slice(0, 60)}” for ${where}’s ${path.slice(0, 60)}`);
+    if (!Object.hasOwn(taxonomies, tax))
+      throw new MappingError(`the collection has no grouping “${tax.slice(0, 60)}” for ${where}’s ${path.slice(0, 60)}`);
     const ids = termReader(taxonomies[tax])(readPath(item, path));
-    if (ids === 'unread') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} are not terms named by their IDs or names`);
-    if (typeof ids === 'object' && !Array.isArray(ids)) throw new MissingTermsError(missingTermsDetail([item], { terms: { [tax]: path } }, { [tax]: taxonomies[tax] }, { offset: index }));
-    if (ids === 'ambiguous') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term that is one term’s ID and another’s name: map its terms by one of them`);
-    if (ids.length > MAX_ENTRY_TERMS) throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names more than ${MAX_ENTRY_TERMS} terms`);
+    if (ids === 'unread')
+      throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} are not terms named by their IDs or names`);
+    if (typeof ids === 'object' && !Array.isArray(ids))
+      throw new MissingTermsError(missingTermsDetail([item], { terms: { [tax]: path } }, { [tax]: taxonomies[tax] }, { offset: index }));
+    if (ids === 'ambiguous')
+      throw new MappingError(
+        `${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term that is one term’s ID and another’s name: map its terms by one of them`
+      );
+    if (ids.length > MAX_ENTRY_TERMS)
+      throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names more than ${MAX_ENTRY_TERMS} terms`);
     if (ids.length) terms[tax] = ids;
   }
   if (Object.keys(terms).length) r.terms = terms;
@@ -484,7 +576,12 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
     // A field the collection lacks, one that names other entries or holds library photos, or a list read as one value
     // (or one value read as a list), is said rather than left empty.
     const problem = fieldMappingProblem(field, m, fields);
-    if (problem) throw new MappingError(Object.hasOwn(fields, field) || isListMapping(m) ? problem : `the collection has no field “${field.slice(0, 60)}” for ${where}’s ${m.slice(0, 60)}`);
+    if (problem)
+      throw new MappingError(
+        Object.hasOwn(fields, field) || isListMapping(m)
+          ? problem
+          : `the collection has no field “${field.slice(0, 60)}” for ${where}’s ${m.slice(0, 60)}`
+      );
     // A list's rows are the source's: every one the record has, and none when it has none.
     if (isListMapping(m)) {
       values[field] = listRows(item, field, m, fields[field] as ListKind, where, read);
@@ -494,7 +591,8 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
     const raw = readPath(item, m);
     const v = fieldValue(raw, kind, read);
     // A value there that is not one its field holds is said, never cleared from the entry.
-    if (v === undefined && raw !== undefined && raw !== null) throw new MappingError(`${where}’s ${field.slice(0, 60)} at ${m.slice(0, 60)} is not ${KIND_WORDS[kind ?? ''] ?? 'text'}`);
+    if (v === undefined && raw !== undefined && raw !== null)
+      throw new MappingError(`${where}’s ${field.slice(0, 60)} at ${m.slice(0, 60)} is not ${KIND_WORDS[kind ?? ''] ?? 'text'}`);
     if (v !== undefined) values[field] = v;
   }
   if (Object.keys(values).length) r.values = values;
@@ -543,7 +641,8 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
   // page then says, so a record hashes the same whichever way its converter says it.
   if (o.seo && typeof o.seo === 'object' && !Array.isArray(o.seo)) {
     const seo = { ...(o.seo as Record<string, unknown>) };
-    for (const k of ['title', 'description', 'canonical'] as const) if (typeof seo[k] === 'string') seo[k] = (seo[k] as string).trim() || undefined;
+    for (const k of ['title', 'description', 'canonical'] as const)
+      if (typeof seo[k] === 'string') seo[k] = (seo[k] as string).trim() || undefined;
     if (typeof seo.canonical === 'string') {
       const checked = checkCanonicalUrl(seo.canonical);
       if (checked.ok) seo.canonical = checked.url;

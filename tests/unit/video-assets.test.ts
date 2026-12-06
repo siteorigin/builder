@@ -105,10 +105,22 @@ const element = (id: number[], ...parts: Buffer[]) => {
  * each type given (1 video, 2 sound), then a cluster of media.
  */
 function ebml(doc = 'webm', body = 'cluster', types: number[] = [1, 2]): Buffer {
-  const header = element([0x1a, 0x45, 0xdf, 0xa3], element([0x42, 0x86], Buffer.from([1])), element([0x42, 0x82], Buffer.from(doc, 'latin1')));
-  const tracks = element([0x16, 0x54, 0xae, 0x6b], ...types.map((t, i) => element([0xae], element([0xd7], Buffer.from([i + 1])), element([0x83], Buffer.from([t])))));
+  const header = element(
+    [0x1a, 0x45, 0xdf, 0xa3],
+    element([0x42, 0x86], Buffer.from([1])),
+    element([0x42, 0x82], Buffer.from(doc, 'latin1'))
+  );
+  const tracks = element(
+    [0x16, 0x54, 0xae, 0x6b],
+    ...types.map((t, i) => element([0xae], element([0xd7], Buffer.from([i + 1])), element([0x83], Buffer.from([t]))))
+  );
   // A segment of unknown size, as a recorder writes it.
-  return Buffer.concat([header, Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), tracks, element([0x1f, 0x43, 0xb6, 0x75], Buffer.from(body))]);
+  return Buffer.concat([
+    header,
+    Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]),
+    tracks,
+    element([0x1f, 0x43, 0xb6, 0x75], Buffer.from(body))
+  ]);
 }
 
 function sourceFile(name: string, data: Buffer): string {
@@ -116,7 +128,8 @@ function sourceFile(name: string, data: Buffer): string {
   writeFileSync(join(src, name), data);
   return join(src, name);
 }
-const importFile = (name: string, data: Buffer, project = temp('project'), existing: AssetRecord[] = []) => importAsset(project, sourceFile(name, data), existing);
+const importFile = (name: string, data: Buffer, project = temp('project'), existing: AssetRecord[] = []) =>
+  importAsset(project, sourceFile(name, data), existing);
 
 describe('telling a video file by its bytes', () => {
   it('knows an MP4 from a QuickTime movie, a picture or audio in the same kind of box', () => {
@@ -128,7 +141,8 @@ describe('telling a video file by its bytes', () => {
     expect(mp4Kind(isoMedia('qt  ', ['qt  ']))).toBe('quicktime');
     // A QuickTime movie stays one even when it lists an MP4 brand.
     expect(mp4Kind(isoMedia('qt  ', ['qt  ', 'isom']))).toBe('quicktime');
-    for (const picture of ['heic', 'mif1', 'avif', 'avis', 'M4A ']) expect(mp4Kind(isoMedia(picture, [picture, 'isom', 'mp41'])), picture).toBeNull();
+    for (const picture of ['heic', 'mif1', 'avif', 'avis', 'M4A '])
+      expect(mp4Kind(isoMedia(picture, [picture, 'isom', 'mp41'])), picture).toBeNull();
     expect(mp4Kind(Buffer.from('not a video at all'))).toBeNull();
     // A type box that says it is larger than the file, or whose brands don't come whole, is not read.
     const cut = mp4();
@@ -147,7 +161,9 @@ describe('telling a video file by its bytes', () => {
     expect(mp4Tracks(isoMedia('isom', ['isom'], 'x', ['soun']))).toBe('no-video');
     // The movie box at the end, as a file not made for the web has it.
     const type = box('ftyp', Buffer.from('isom', 'latin1'), word(512), Buffer.from('isom', 'latin1'));
-    expect(mp4Tracks(Buffer.concat([type, box('mdat', Buffer.from('x')), box('moov', box('trak', box('mdia', handler('vide'))))]))).toBe('video');
+    expect(mp4Tracks(Buffer.concat([type, box('mdat', Buffer.from('x')), box('moov', box('trak', box('mdia', handler('vide'))))]))).toBe(
+      'video'
+    );
     // Cut short: its movie box never came, or its media runs past the end.
     expect(mp4Tracks(Buffer.concat([type, box('mdat', Buffer.from('x'))]))).toBe('incomplete');
     const cut = mp4('a long stretch of media');
@@ -160,15 +176,33 @@ describe('telling a video file by its bytes', () => {
     expect(mp4Tracks(Buffer.concat([type, box('moov', box('trak', box('mdia', handler('vide')))), box('mdat')]))).toBe('incomplete');
     // A track's handler is read where its box says, never from bytes that only look like one (a free box in the movie).
     const fake = Buffer.concat([Buffer.from('hdlr', 'latin1'), word(0), word(0), Buffer.from('vide', 'latin1')]);
-    expect(mp4Tracks(Buffer.concat([type, box('moov', box('free', fake), box('trak', box('mdia', handler('soun')))), box('mdat', Buffer.from('x'))]))).toBe('no-video');
+    expect(
+      mp4Tracks(
+        Buffer.concat([type, box('moov', box('free', fake), box('trak', box('mdia', handler('soun')))), box('mdat', Buffer.from('x'))])
+      )
+    ).toBe('no-video');
     // A video handler inside a media box that isn't whole is no video track.
     const broken = box('mdia', handler('vide'), Buffer.from([0, 0, 0, 99]), Buffer.from('free', 'latin1'));
     expect(mp4Tracks(Buffer.concat([type, box('moov', box('trak', broken)), box('mdat', Buffer.from('x'))]))).toBe('no-video');
     // A second movie box later in the file doesn't stand in for the first.
-    expect(mp4Tracks(Buffer.concat([type, box('moov', box('trak', box('mdia', handler('vide')))), box('mdat', Buffer.from('x')), box('moov', box('trak', box('mdia', handler('soun')))) ]))).toBe('video');
+    expect(
+      mp4Tracks(
+        Buffer.concat([
+          type,
+          box('moov', box('trak', box('mdia', handler('vide')))),
+          box('mdat', Buffer.from('x')),
+          box('moov', box('trak', box('mdia', handler('soun'))))
+        ])
+      )
+    ).toBe('video');
     // A movie box written with a 64-bit size is read like any other.
     const moov = box('moov', box('trak', box('mdia', handler('vide'))));
-    const wide = Buffer.concat([word(1), Buffer.from('moov', 'latin1'), Buffer.from([0, 0, 0, 0, 0, 0, 0, moov.length + 8]), moov.subarray(8)]);
+    const wide = Buffer.concat([
+      word(1),
+      Buffer.from('moov', 'latin1'),
+      Buffer.from([0, 0, 0, 0, 0, 0, 0, moov.length + 8]),
+      moov.subarray(8)
+    ]);
     expect(mp4Tracks(Buffer.concat([type, wide, box('mdat', Buffer.from('x'))]))).toBe('video');
   });
 
@@ -195,16 +229,22 @@ describe('telling a video file by its bytes', () => {
     expect(webmTracks(ebml('webm', 'x', []))).toBe('no-video');
     const cluster = element([0x1f, 0x43, 0xb6, 0x75], Buffer.from('frames'));
     const header = element([0x1a, 0x45, 0xdf, 0xa3], element([0x42, 0x82], Buffer.from('webm', 'latin1')));
-    const segment = (...children: Buffer[]) => Buffer.concat([header, Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), ...children]);
+    const segment = (...children: Buffer[]) =>
+      Buffer.concat([header, Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), ...children]);
     const track = (typeField: Buffer) => element([0x16, 0x54, 0xae, 0x6b], element([0xae], element([0xd7], Buffer.from([1])), typeField));
     // A seek table naming the Tracks element (its ID as a value) before a long run of padding is no Tracks element.
-    const seek = element([0x11, 0x4d, 0x9b, 0x74], element([0x4d, 0xbb], element([0x53, 0xab], Buffer.from([0x16, 0x54, 0xae, 0x6b])), element([0x53, 0xac], Buffer.from([0x20]))));
+    const seek = element(
+      [0x11, 0x4d, 0x9b, 0x74],
+      element([0x4d, 0xbb], element([0x53, 0xab], Buffer.from([0x16, 0x54, 0xae, 0x6b])), element([0x53, 0xac], Buffer.from([0x20])))
+    );
     const padding = Buffer.concat([Buffer.from([0xec, 0x40, 0x7f]), Buffer.alloc(127)]);
     expect(webmTracks(segment(seek, padding, track(Buffer.from([0x83, 0x81, 0x01])), cluster))).toBe('video');
     // A track type written in more bytes than it needs is still read as its value.
     expect(webmTracks(segment(track(Buffer.from([0x83, 0x82, 0x00, 0x01])), cluster))).toBe('video');
     // Sound only, with a video track's bytes in what comes after the Tracks element.
-    expect(webmTracks(segment(track(Buffer.from([0x83, 0x81, 0x02])), element([0x1f, 0x43, 0xb6, 0x75], Buffer.from([0x83, 0x81, 0x01]))))).toBe('no-video');
+    expect(
+      webmTracks(segment(track(Buffer.from([0x83, 0x81, 0x02])), element([0x1f, 0x43, 0xb6, 0x75], Buffer.from([0x83, 0x81, 0x01]))))
+    ).toBe('no-video');
     // Tracks written after the first clusters, found by stepping over them.
     expect(webmTracks(segment(cluster, cluster, track(Buffer.from([0x83, 0x81, 0x01]))))).toBe('video');
     // Cut right after its Tracks: no media to play.
@@ -212,7 +252,15 @@ describe('telling a video file by its bytes', () => {
     // An empty cluster before the media hides nothing.
     expect(webmTracks(segment(track(Buffer.from([0x83, 0x81, 0x01])), element([0x1f, 0x43, 0xb6, 0x75]), cluster))).toBe('video');
     // A segment with no EBML header before it is no WebM.
-    expect(webmTracks(Buffer.concat([Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), track(Buffer.from([0x83, 0x81, 0x01])), cluster]))).toBe('incomplete');
+    expect(
+      webmTracks(
+        Buffer.concat([
+          Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]),
+          track(Buffer.from([0x83, 0x81, 0x01])),
+          cluster
+        ])
+      )
+    ).toBe('incomplete');
   });
 });
 
@@ -222,7 +270,14 @@ describe('importing a video', () => {
     const data = mp4();
     const { record, existing } = await importFile('Studio Tour.MP4', data, project);
     expect(existing).toBe(false);
-    expect(record).toMatchObject({ kind: 'video', mime: 'video/mp4', name: 'Studio Tour', originalName: 'Studio Tour.MP4', bytes: data.length, hash: sha(data) });
+    expect(record).toMatchObject({
+      kind: 'video',
+      mime: 'video/mp4',
+      name: 'Studio Tour',
+      originalName: 'Studio Tour.MP4',
+      bytes: data.length,
+      hash: sha(data)
+    });
     expect(record.file).toBe(`static/assets/studio-tour-${sha(data).slice(0, 8)}.mp4`);
     for (const k of ['width', 'height', 'variants', 'copiesPending'] as const) expect(record[k]).toBeUndefined();
     expect(readFileSync(join(project, record.file)).equals(data)).toBe(true);
@@ -230,42 +285,100 @@ describe('importing a video', () => {
     expect(loop.record).toMatchObject({ kind: 'video', mime: 'video/webm', name: 'loop' });
     expect(loop.record.file).toMatch(/^static\/assets\/loop-[a-f0-9]{8}\.webm$/);
     // The same clip again is the one the library has.
-    expect(await importFile('Copy of tour.mp4', data, project, [record, loop.record])).toMatchObject({ existing: true, record: { id: record.id } });
+    expect(await importFile('Copy of tour.mp4', data, project, [record, loop.record])).toMatchObject({
+      existing: true,
+      record: { id: record.id }
+    });
   });
 
   it('refuses a file that is not what its name says, an empty one or one too large, before writing anything', async () => {
     const project = temp('project');
-    await expect(importFile('holiday.mp4', isoMedia('qt  ', ['qt  ']), project)).rejects.toThrow(/^holiday\.mp4 was not imported because it is a QuickTime movie, which not every browser plays, although its name says MP4\. Export it as an MP4 \(H\.264\)/);
-    await expect(importFile('photo.mp4', isoMedia('heic', ['mif1', 'heic']), project)).rejects.toThrow(/it is not an MP4 video, although its name says it is/);
-    await expect(importFile('film.webm', ebml('matroska'), project)).rejects.toThrow(/it is a Matroska \(MKV\) video, which browsers don’t play, although its name says WebM/);
-    await expect(importFile('notes.webm', Buffer.from('plain text'), project)).rejects.toThrow(/it is not a WebM video, although its name says it is/);
-    await expect(importFile('voice.mp4', isoMedia('isom', ['isom', 'mp41'], 'x', ['soun']), project)).rejects.toThrow(/it has no picture, only sound/);
+    await expect(importFile('holiday.mp4', isoMedia('qt  ', ['qt  ']), project)).rejects.toThrow(
+      /^holiday\.mp4 was not imported because it is a QuickTime movie, which not every browser plays, although its name says MP4\. Export it as an MP4 \(H\.264\)/
+    );
+    await expect(importFile('photo.mp4', isoMedia('heic', ['mif1', 'heic']), project)).rejects.toThrow(
+      /it is not an MP4 video, although its name says it is/
+    );
+    await expect(importFile('film.webm', ebml('matroska'), project)).rejects.toThrow(
+      /it is a Matroska \(MKV\) video, which browsers don’t play, although its name says WebM/
+    );
+    await expect(importFile('notes.webm', Buffer.from('plain text'), project)).rejects.toThrow(
+      /it is not a WebM video, although its name says it is/
+    );
+    await expect(importFile('voice.mp4', isoMedia('isom', ['isom', 'mp41'], 'x', ['soun']), project)).rejects.toThrow(
+      /it has no picture, only sound/
+    );
     await expect(importFile('voice.webm', ebml('webm', 'x', [2]), project)).rejects.toThrow(/it has no picture, only sound/);
     const whole = mp4('a long stretch of media');
-    await expect(importFile('cut.mp4', whole.subarray(0, whole.length - 5), project)).rejects.toThrow(/it is incomplete: the end of the video is missing/);
+    await expect(importFile('cut.mp4', whole.subarray(0, whole.length - 5), project)).rejects.toThrow(
+      /it is incomplete: the end of the video is missing/
+    );
     await expect(importFile('empty.mp4', Buffer.alloc(0), project)).rejects.toThrow(/the file is empty/);
-    await expect(importFile('long.mp4', Buffer.concat([mp4(), Buffer.alloc(25 * 1024 * 1024)]), project)).rejects.toThrow(/^long\.mp4 is larger than 25 MB, the most a video in Assets can be\. .*paste its address instead\.$/);
-    await expect(importFile('holiday.mov', isoMedia('qt  ', ['qt  ']), project)).rejects.toThrow(/MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported/);
+    await expect(importFile('long.mp4', Buffer.concat([mp4(), Buffer.alloc(25 * 1024 * 1024)]), project)).rejects.toThrow(
+      /^long\.mp4 is larger than 25 MB, the most a video in Assets can be\. .*paste its address instead\.$/
+    );
+    await expect(importFile('holiday.mov', isoMedia('qt  ', ['qt  ']), project)).rejects.toThrow(
+      /MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported/
+    );
     expect(existsSync(join(project, 'static'))).toBe(false);
   });
 });
 
-const TOUR: AssetRecord = { id: 'a_tour', name: 'Studio tour', file: 'static/assets/studio-tour-1a2b3c4d.mp4', mime: 'video/mp4', bytes: 4096, hash: 'h1', kind: 'video', originalName: 'Studio tour.mp4', createdAt: '2026-11-29T00:00:00.000Z' };
-const LOOP: AssetRecord = { ...TOUR, id: 'a_loop', name: 'Kiln loop', file: 'static/assets/kiln-loop-5e6f7a8b.webm', mime: 'video/webm', hash: 'h2', originalName: 'Kiln loop.webm' };
-const PHOTO: AssetRecord = { id: 'a_pic', name: 'Studio photo', file: 'static/assets/studio-photo-9a8b7c6d.jpg', mime: 'image/jpeg', bytes: 100, width: 10, height: 10, hash: 'h0', kind: 'image', createdAt: '2026-11-29T00:00:00.000Z' };
+const TOUR: AssetRecord = {
+  id: 'a_tour',
+  name: 'Studio tour',
+  file: 'static/assets/studio-tour-1a2b3c4d.mp4',
+  mime: 'video/mp4',
+  bytes: 4096,
+  hash: 'h1',
+  kind: 'video',
+  originalName: 'Studio tour.mp4',
+  createdAt: '2026-11-29T00:00:00.000Z'
+};
+const LOOP: AssetRecord = {
+  ...TOUR,
+  id: 'a_loop',
+  name: 'Kiln loop',
+  file: 'static/assets/kiln-loop-5e6f7a8b.webm',
+  mime: 'video/webm',
+  hash: 'h2',
+  originalName: 'Kiln loop.webm'
+};
+const PHOTO: AssetRecord = {
+  id: 'a_pic',
+  name: 'Studio photo',
+  file: 'static/assets/studio-photo-9a8b7c6d.jpg',
+  mime: 'image/jpeg',
+  bytes: 100,
+  width: 10,
+  height: 10,
+  hash: 'h0',
+  kind: 'image',
+  createdAt: '2026-11-29T00:00:00.000Z'
+};
 
 /** The business starter with two videos and a picture in its library. */
 function withVideos(): ProjectState {
-  return applyOperations(createStarterState('business', 'Kloof', false), [TOUR, LOOP, PHOTO].map((asset): EditOperation => ({ type: 'asset.add', asset }))).state;
+  return applyOperations(
+    createStarterState('business', 'Kloof', false),
+    [TOUR, LOOP, PHOTO].map((asset): EditOperation => ({ type: 'asset.add', asset }))
+  ).state;
 }
 
 /** A Compact video on the home page, playing `url`. */
-function placed(s: ProjectState, url: unknown, props: Record<string, unknown> = {}): { state: ProjectState; nodeId: string; owner: { kind: 'page'; id: string } } {
+function placed(
+  s: ProjectState,
+  url: unknown,
+  props: Record<string, unknown> = {}
+): { state: ProjectState; nodeId: string; owner: { kind: 'page'; id: string } } {
   const owner = { kind: 'page' as const, id: s.site.homePageId };
-  const r = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'media.video', props: { title: 'Tour of the studio', url, ...props } }]);
+  const r = applyOperations(s, [
+    { type: 'node.insert', owner, componentId: 'media.video', props: { title: 'Tour of the studio', url, ...props } }
+  ]);
   return { state: r.state, nodeId: r.results[0].nodeId as string, owner };
 }
-const propsOf = (s: ProjectState, owner: { id: string }, nodeId: string) => (s.pages[owner.id].nodes[nodeId] as { props: Record<string, unknown> }).props;
+const propsOf = (s: ProjectState, owner: { id: string }, nodeId: string) =>
+  (s.pages[owner.id].nodes[nodeId] as { props: Record<string, unknown> }).props;
 
 describe('a library video in the project', () => {
   it('takes only an MP4 or WebM file whose name and type agree as a video, and no video file as anything else', () => {
@@ -273,7 +386,9 @@ describe('a library video in the project', () => {
     const add = (asset: AssetRecord) => applyOperations(s, [{ type: 'asset.add', asset }]);
     expect(add(TOUR).state.assets.assets.a_tour).toEqual(TOUR);
     expect(() => add({ ...TOUR, mime: 'video/webm' })).toThrow(/is not an MP4 or WebM video/);
-    expect(() => add({ ...TOUR, mime: 'image/jpeg', file: 'static/assets/studio-tour-1a2b3c4d.jpg' })).toThrow(/is not an MP4 or WebM video/);
+    expect(() => add({ ...TOUR, mime: 'image/jpeg', file: 'static/assets/studio-tour-1a2b3c4d.jpg' })).toThrow(
+      /is not an MP4 or WebM video/
+    );
     expect(() => add({ ...TOUR, width: 1920, height: 1080 })).toThrow(/is not an MP4 or WebM video/);
     expect(() => add({ ...TOUR, kind: 'image' })).toThrow(/"Studio tour" is not an image/);
     expect(() => add({ ...TOUR, kind: 'document' })).toThrow(/is not a document the library takes/);
@@ -294,7 +409,9 @@ describe('a library video in the project', () => {
     expect(propsOf(text.state, owner, text.nodeId).url).toEqual({ url: 'https://youtu.be/dQw4w9WgXcQ' });
     const typed = placed(s, { assetId: null, url: ' https://media.example.com/tour.mp4 ' });
     expect(propsOf(typed.state, owner, typed.nodeId).url).toEqual({ url: 'https://media.example.com/tour.mp4' });
-    expect(() => placed(s, { assetId: 'a_tour', url: 'https://media.example.com/tour.mp4' })).toThrow(/either a library video \(assetId\) or an address \(url\), not both/);
+    expect(() => placed(s, { assetId: 'a_tour', url: 'https://media.example.com/tour.mp4' })).toThrow(
+      /either a library video \(assetId\) or an address \(url\), not both/
+    );
     expect(() => placed(s, { assetId: 'a_pic' })).toThrow(/"Studio photo" is not a video/);
     expect(() => placed(s, { assetId: 'a_gone' })).toThrow(/asset "a_gone" does not exist/);
     expect(() => placed(s, { src: 'x' })).toThrow(/takes only assetId or url/);
@@ -302,7 +419,9 @@ describe('a library video in the project', () => {
     expect(() => placed(s, {})).toThrow(/expected a video/);
     expect(() => placed(s, [])).toThrow(/expected a video/);
     // A library ID that is gone is refused, never kept as an address.
-    expect(() => placed(s, 'a_removed')).toThrow(/"a_removed" is not a video in the library or a whole address\. Use the assetId search_assets gives, or the video's whole address\./);
+    expect(() => placed(s, 'a_removed')).toThrow(
+      /"a_removed" is not a video in the library or a whole address\. Use the assetId search_assets gives, or the video's whole address\./
+    );
     // A video's ID on its host alone is no address.
     expect(() => placed(s, 'dQw4w9WgXcQ')).toThrow(/is not a video in the library or a whole address/);
     const folded = placed(s, { url: 'https://media.example.com/\n  tour.mp4' });
@@ -313,7 +432,9 @@ describe('a library video in the project', () => {
   it('counts each place it plays as a use, and is kept while anything plays it', () => {
     const { state } = placed(withVideos(), { assetId: 'a_tour' });
     expect(assetUsages(state).a_tour).toBe(1);
-    expect(() => applyOperations(state, [{ type: 'asset.remove', assetId: 'a_tour' }])).toThrow(/This video is used 1 time\. Choose another video for those places first, or give the video a new file instead\./);
+    expect(() => applyOperations(state, [{ type: 'asset.remove', assetId: 'a_tour' }])).toThrow(
+      /This video is used 1 time\. Choose another video for those places first, or give the video a new file instead\./
+    );
     expect(applyOperations(state, [{ type: 'asset.remove', assetId: 'a_loop' }]).state.assets.assets.a_loop).toBeUndefined();
     // A library video is a video, not a picture: it needs no description, and is not reported as one.
     const codes = validateState(state).map((d) => d.code);
@@ -327,20 +448,58 @@ describe('a library video in the project', () => {
     const moved = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_tour', withAssetId: 'a_loop' }]).state;
     expect(propsOf(moved, owner, nodeId).url).toEqual({ assetId: 'a_loop' });
     expect(assetUsages(moved).a_tour ?? 0).toBe(0);
-    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: 'a_tour', withAssetId: 'a_pic' }])).toThrow(/Only a video can replace a video/);
-    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: 'a_pic', withAssetId: 'a_tour' }])).toThrow(/Only an image can replace an image/);
+    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: 'a_tour', withAssetId: 'a_pic' }])).toThrow(
+      /Only a video can replace a video/
+    );
+    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: 'a_pic', withAssetId: 'a_tour' }])).toThrow(
+      /Only an image can replace an image/
+    );
   });
 
   it('takes a new file of either format, which every use plays from then on', () => {
     const { state } = placed(withVideos(), { assetId: 'a_tour' });
     expect(resolveVideo({ assetId: 'a_tour' }, { state })).toBe('/assets/studio-tour-1a2b3c4d.mp4');
-    const relinked = applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tour', file: 'static/assets/studio-tour-2c3d4e5f.webm', mime: 'video/webm', bytes: 10, hash: 'h3', originalName: 'Studio tour v2.webm' }]).state;
-    expect(relinked.assets.assets.a_tour).toMatchObject({ id: 'a_tour', name: 'Studio tour v2', mime: 'video/webm', originalName: 'Studio tour v2.webm' });
+    const relinked = applyOperations(state, [
+      {
+        type: 'asset.relink',
+        assetId: 'a_tour',
+        file: 'static/assets/studio-tour-2c3d4e5f.webm',
+        mime: 'video/webm',
+        bytes: 10,
+        hash: 'h3',
+        originalName: 'Studio tour v2.webm'
+      }
+    ]).state;
+    expect(relinked.assets.assets.a_tour).toMatchObject({
+      id: 'a_tour',
+      name: 'Studio tour v2',
+      mime: 'video/webm',
+      originalName: 'Studio tour v2.webm'
+    });
     expect(resolveVideo({ assetId: 'a_tour' }, { state: relinked })).toBe('/assets/studio-tour-2c3d4e5f.webm');
-    expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tour', file: 'static/assets/studio-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, hash: 'h4' }])).toThrow(/is not an MP4 or WebM video/);
-    expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tour', file: 'static/assets/studio-tour-2c3d4e5f.webm', mime: 'video/mp4', bytes: 10, hash: 'h4' }])).toThrow(/is not an MP4 or WebM video/);
+    expect(() =>
+      applyOperations(state, [
+        { type: 'asset.relink', assetId: 'a_tour', file: 'static/assets/studio-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, hash: 'h4' }
+      ])
+    ).toThrow(/is not an MP4 or WebM video/);
+    expect(() =>
+      applyOperations(state, [
+        {
+          type: 'asset.relink',
+          assetId: 'a_tour',
+          file: 'static/assets/studio-tour-2c3d4e5f.webm',
+          mime: 'video/mp4',
+          bytes: 10,
+          hash: 'h4'
+        }
+      ])
+    ).toThrow(/is not an MP4 or WebM video/);
     // A picture never takes a video's file.
-    expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_pic', file: 'static/assets/tour-12345678.mp4', mime: 'image/jpeg', bytes: 10, hash: 'h5' }])).toThrow(/"Studio photo" is not an image/);
+    expect(() =>
+      applyOperations(state, [
+        { type: 'asset.relink', assetId: 'a_pic', file: 'static/assets/tour-12345678.mp4', mime: 'image/jpeg', bytes: 10, hash: 'h5' }
+      ])
+    ).toThrow(/"Studio photo" is not an image/);
   });
 
   it('reaches the code as its file in the site, and a pasted address as written', () => {
@@ -366,8 +525,13 @@ describe('a library video in the project', () => {
     expect(clip.assets.a_loop).toBeUndefined();
     const pasted = applyOperations(state, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] }).state;
     expect(assetUsages(pasted).a_loop).toBe(2);
-    const freed = applyOperations(state, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: '' } }, { type: 'asset.remove', assetId: 'a_loop' }]).state;
-    expect(() => applyOperations(freed, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] })).toThrow(/plays the video "Kiln loop", which has been removed since it was copied/);
+    const freed = applyOperations(state, [
+      { type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: '' } },
+      { type: 'asset.remove', assetId: 'a_loop' }
+    ]).state;
+    expect(() => applyOperations(freed, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] })).toThrow(
+      /plays the video "Kiln loop", which has been removed since it was copied/
+    );
   });
 });
 
@@ -380,13 +544,17 @@ describe('a picture shaped like a library video (#1899 review)', () => {
     const clip = captureClipboard(state, owner.id, nodeId);
     expect(clip.videos).toEqual({ a_tour: 'Studio tour' });
     expect(clip.assets).toEqual({ a_pic: 'Studio photo' });
-    expect(() => applyOperations(state, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] })).not.toThrow();
+    expect(() =>
+      applyOperations(state, [{ type: 'node.paste', clipboardId: clip.id, toOwner: owner }], { clipboards: [clip] })
+    ).not.toThrow();
   });
 
   it('is never reported as a video, and a list item’s video field is never reported as a picture', () => {
     const s = withVideos();
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    const r = applyOperations(s, [{ type: 'node.insert', owner, componentId: 'media.video', props: { title: 'Tour', url: { url: 'https://youtu.be/dQw4w9WgXcQ' } } }]);
+    const r = applyOperations(s, [
+      { type: 'node.insert', owner, componentId: 'media.video', props: { title: 'Tour', url: { url: 'https://youtu.be/dQw4w9WgXcQ' } } }
+    ]);
     const node = r.state.pages[owner.id].nodes[r.results[0].nodeId as string] as unknown as { props: Record<string, unknown> };
     // A lone { assetId } that names a picture, in content.
     node.props.extra = { assetId: 'a_pic' };
@@ -398,7 +566,15 @@ describe('a picture shaped like a library video (#1899 review)', () => {
       id: 'c_reel',
       owner: 'project',
       provenance: undefined,
-      properties: { clips: { type: 'list', label: 'Clips', itemLabel: 'Clip', fields: { clip: { type: 'video', label: 'Clip', default: { url: '' } } }, default: [{ id: 'r1', clip: { assetId: 'a_tour' } }] } }
+      properties: {
+        clips: {
+          type: 'list',
+          label: 'Clips',
+          itemLabel: 'Clip',
+          fields: { clip: { type: 'video', label: 'Clip', default: { url: '' } } },
+          default: [{ id: 'r1', clip: { assetId: 'a_tour' } }]
+        }
+      }
     } as typeof def;
     expect(validateState(r.state).filter((d) => d.code === 'ASSET_NOT_IMAGE')).toEqual([]);
   });
@@ -413,7 +589,8 @@ describe('a website export with videos', () => {
       writeFileSync(join(dir, path), content);
     }
     mkdirSync(join(dir, 'static/assets'), { recursive: true });
-    for (const a of Object.values(s.assets.assets)) if (a.kind === 'video') writeFileSync(join(dir, a.file), a.mime === 'video/mp4' ? mp4(a.name) : ebml('webm', a.name));
+    for (const a of Object.values(s.assets.assets))
+      if (a.kind === 'video') writeFileSync(join(dir, a.file), a.mime === 'video/mp4' ? mp4(a.name) : ebml('webm', a.name));
     return dir;
   }
 
@@ -433,17 +610,36 @@ describe('a website export with videos', () => {
     rmSync(join(dir, TOUR.file));
     expect((await findMissingAssetFiles(dir, state.assets.assets)).map((m) => m.assetId)).toContain('a_tour');
     const missing = (await missingWebsiteAssets(dir, state)).filter((m) => m.asset.kind === 'video');
-    expect(missing).toEqual([{ asset: state.assets.assets.a_tour, missing: { assetId: 'a_tour', original: true, variants: [], damaged: [] }, used: true }]);
-    expect(missingAssetsStop(missing).message).toBe('Studio tour is missing its original file in the project folder, and the website uses it. Locate the file in Assets, then export again.');
-    expect(missingFileDiagnostics(state, missing.map((m) => m.missing))[0]).toMatchObject({ severity: 'error', message: 'Studio tour is missing its original file in the project folder. Locate its file in Assets, or choose another video where it plays.' });
+    expect(missing).toEqual([
+      { asset: state.assets.assets.a_tour, missing: { assetId: 'a_tour', original: true, variants: [], damaged: [] }, used: true }
+    ]);
+    expect(missingAssetsStop(missing).message).toBe(
+      'Studio tour is missing its original file in the project folder, and the website uses it. Locate the file in Assets, then export again.'
+    );
+    expect(
+      missingFileDiagnostics(
+        state,
+        missing.map((m) => m.missing)
+      )[0]
+    ).toMatchObject({
+      severity: 'error',
+      message:
+        'Studio tour is missing its original file in the project folder. Locate its file in Assets, or choose another video where it plays.'
+    });
   });
 
   it('says a large video is a large video, and nothing of a short clip', () => {
     const s = withVideos();
     s.assets.assets.a_tour = { ...s.assets.assets.a_tour, bytes: 2_000_000 };
     s.assets.assets.a_loop = { ...s.assets.assets.a_loop, bytes: 12_000_000 };
-    expect(assetSizeWarnings(s, [], new Set()).filter((w) => /Studio tour|Kiln loop/.test(w))).toEqual(['Kiln loop is 11.4 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.']);
-    expect(validateState(s).filter((d) => d.code === 'ASSET_LARGE').map((d) => d.message)).toContain('Kiln loop is 11.4 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.');
+    expect(assetSizeWarnings(s, [], new Set()).filter((w) => /Studio tour|Kiln loop/.test(w))).toEqual([
+      'Kiln loop is 11.4 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.'
+    ]);
+    expect(
+      validateState(s)
+        .filter((d) => d.code === 'ASSET_LARGE')
+        .map((d) => d.message)
+    ).toContain('Kiln loop is 11.4 MB. Consider a shorter clip, or one exported at a lower quality or size, so it starts playing sooner.');
   });
 });
 
@@ -459,7 +655,8 @@ describe('the export preview, for a video player', () => {
     expect(byteRange('bytes=-0', 100)).toBe('unsatisfiable');
     expect(byteRange('bytes=-1', 0)).toBe('unsatisfiable');
     // Several ranges, another unit or a backwards range: the whole file, as a static host may answer.
-    for (const header of ['bytes=0-1,5-6', 'items=0-1', 'bytes=9-2', 'bytes=-', 'nonsense']) expect(byteRange(header, 100), header).toBeNull();
+    for (const header of ['bytes=0-1,5-6', 'items=0-1', 'bytes=9-2', 'bytes=-', 'nonsense'])
+      expect(byteRange(header, 100), header).toBeNull();
   });
 
   it('serves a clip whole or in part, with its type, so a visitor can seek in it', async () => {
@@ -511,9 +708,17 @@ describe('the assistant and library videos', () => {
     const host = { state: () => state, revision: () => 1 } as unknown as Parameters<typeof executeTool>[2];
     const r = await executeTool('search_assets', JSON.stringify({ query: 'webm' }), host, 'c1');
     const content = r.content as unknown as { assets: Array<Record<string, unknown>>; note: string };
-    expect(content.assets).toEqual([expect.objectContaining({ kind: 'video', assetId: 'a_loop', name: 'Kiln loop', format: 'WebM video', uses: 0 })]);
-    expect(content.note).toMatch(/A video is an MP4 or WebM file the site plays: set a video property \(the url of a Video section or a Compact video\) to its assetId\./);
-    const tour = ((await executeTool('search_assets', JSON.stringify({ query: 'studio tour' }), host, 'c2')).content as unknown as { assets: Array<Record<string, unknown>> }).assets;
+    expect(content.assets).toEqual([
+      expect.objectContaining({ kind: 'video', assetId: 'a_loop', name: 'Kiln loop', format: 'WebM video', uses: 0 })
+    ]);
+    expect(content.note).toMatch(
+      /A video is an MP4 or WebM file the site plays: set a video property \(the url of a Video section or a Compact video\) to its assetId\./
+    );
+    const tour = (
+      (await executeTool('search_assets', JSON.stringify({ query: 'studio tour' }), host, 'c2')).content as unknown as {
+        assets: Array<Record<string, unknown>>;
+      }
+    ).assets;
     expect(tour).toEqual([expect.objectContaining({ kind: 'video', assetId: 'a_tour', format: 'MP4 video', uses: 1 })]);
   });
 });
@@ -528,7 +733,10 @@ async function openProject(): Promise<{ c: InstanceType<typeof Controller>; dir:
   writeFileSync(join(dir, 'vite.config.js'), 'export default {};');
   mkdirSync(join(dir, 'node_modules/@sveltejs/kit'), { recursive: true });
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   const c = new Controller(() => null);
   c.send = () => undefined;
   controllers.push(c);
@@ -542,19 +750,32 @@ describe('videos in an open project', () => {
     const s = c.session!;
     const review = await c.reviewImport([sourceFile('Tour.mp4', mp4()), sourceFile('Holiday.mov', isoMedia('qt  ', ['qt  ']))]);
     expect(review?.rows.map((row) => row.action)).toEqual(['import', 'refuse']);
-    expect((await c.reviewImport([sourceFile('photo.png', Buffer.from('x'))], 'video'))?.rows[0]).toMatchObject({ action: 'refuse', reason: 'it is not a video.' });
+    expect((await c.reviewImport([sourceFile('photo.png', Buffer.from('x'))], 'video'))?.rows[0]).toMatchObject({
+      action: 'refuse',
+      reason: 'it is not a video.'
+    });
     const r = await c.importAssets([sourceFile('Studio Tour.mp4', mp4()), sourceFile('photo.png', Buffer.from('x'))], 'video');
     expect(r).toMatchObject({ ok: false, message: '1 file was skipped because it is not a video.' });
     const id = r.assetIds[0];
     const before = s.state.assets.assets[id];
     expect(before).toMatchObject({ kind: 'video', mime: 'video/mp4', originalName: 'Studio Tour.mp4' });
     const owner = { kind: 'page' as const, id: s.state.site.homePageId };
-    expect((await s.apply({ operations: [{ type: 'node.insert', owner, componentId: 'block.video', props: { title: 'Tour', url: { assetId: id } } }] }, { label: 'Add a video', source: 'user' })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'node.insert', owner, componentId: 'block.video', props: { title: 'Tour', url: { assetId: id } } }] },
+          { label: 'Add a video', source: 'user' }
+        )
+      ).ok
+    ).toBe(true);
     expect(c.snapshot()!.assetUsage[id]).toBe(1);
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain(before.file.replace(/^static/, ''));
 
     const next = sourceFile('Studio Tour 2027.webm', ebml('webm', 'new cut'));
-    expect(await c.locateAsset(id, next)).toEqual({ ok: true, message: 'Studio Tour 2027.webm now plays wherever Studio Tour 2027 is used.' });
+    expect(await c.locateAsset(id, next)).toEqual({
+      ok: true,
+      message: 'Studio Tour 2027.webm now plays wherever Studio Tour 2027 is used.'
+    });
     const after = s.state.assets.assets[id];
     expect(after).toMatchObject({ id, name: 'Studio Tour 2027', mime: 'video/webm', originalName: 'Studio Tour 2027.webm' });
     expect(readFileSync(join(dir, after.file)).equals(ebml('webm', 'new cut'))).toBe(true);
@@ -562,6 +783,9 @@ describe('videos in an open project', () => {
     expect((await s.undo()).ok).toBe(true);
     expect(s.state.assets.assets[id]).toEqual(before);
     // Not a video: refused, and nothing changes.
-    expect(await c.locateAsset(id, sourceFile('photo.png', Buffer.from('x')))).toMatchObject({ ok: false, message: expect.stringMatching(/it is not a video\. Choose an MP4 or WebM file\./) });
+    expect(await c.locateAsset(id, sourceFile('photo.png', Buffer.from('x')))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/it is not a video\. Choose an MP4 or WebM file\./)
+    });
   });
 });

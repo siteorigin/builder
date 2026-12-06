@@ -19,7 +19,10 @@ const MARKS = /<!-- \/?editor -->|[ \t]*\/\* \/?editor \*\/\n?/g;
 
 /** Each file of the runtime, for a website or (with `instrument`) the editor. */
 export function shopRuntime(instrument = false): Array<[name: string, source: string]> {
-  return SHOP_FILES.map(([name, source]) => [name, (name.endsWith('.svelte') ? `<!-- ${NOTE} -->\n` : `// ${NOTE}\n`) + source.replace(instrument ? MARKS : EDITOR_ONLY, '')]);
+  return SHOP_FILES.map(([name, source]) => [
+    name,
+    (name.endsWith('.svelte') ? `<!-- ${NOTE} -->\n` : `// ${NOTE}\n`) + source.replace(instrument ? MARKS : EDITOR_ONLY, '')
+  ]);
 }
 
 /**
@@ -50,7 +53,8 @@ export function routeHandle(base) {
 
 /** How a product grid keeps its view in the page's address. In the editor the address is the editor's, so it keeps none. */
 export function shopAddressJs(instrument = false): string {
-  if (instrument) return `// ${NOTE}\nimport { page } from '$app/state';\n${ROUTE_HANDLE}\nexport const currentSearch = () => '';\nexport const replaceAddress = () => {};\nexport const onArrive = () => {};\n`;
+  if (instrument)
+    return `// ${NOTE}\nimport { page } from '$app/state';\n${ROUTE_HANDLE}\nexport const currentSearch = () => '';\nexport const replaceAddress = () => {};\nexport const onArrive = () => {};\n`;
   return `// ${NOTE}
 import { afterNavigate, replaceState } from '$app/navigation';
 import { navigating, page } from '$app/state';
@@ -76,7 +80,8 @@ export function onArrive(fn) {
 const NAMES_SHOP = /['"`][^'"`\n]*\/(?:shop\.svelte\.js|Shop[A-Z][A-Za-z]*\.svelte)['"`]/;
 
 /** Whether a code component is a shop component: its code names the shop runtime. */
-export const showsShop = (def: ComponentDefinition): boolean => def.kind === 'code' && typeof def.source === 'string' && NAMES_SHOP.test(def.source);
+export const showsShop = (def: ComponentDefinition): boolean =>
+  def.kind === 'code' && typeof def.source === 'string' && NAMES_SHOP.test(def.source);
 
 /** Whether the site has a shop component (see showsShop). */
 export const usesShop = (state: ProjectState): boolean => Object.values(state.components).some(showsShop);

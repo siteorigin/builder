@@ -36,7 +36,8 @@ export function projectPath(raw: string, dir: string): string | null {
   if (viaFs || /^\/?[a-z]:\//i.test(p) || (!url && p.startsWith('/'))) {
     const root = dir.replace(/\\/g, '/').replace(/\/+$/, '');
     // A Windows drive is named in either case.
-    const starts = (prefix: string) => (/^\/?[a-z]:\//i.test(prefix) ? p.toLowerCase().startsWith(prefix.toLowerCase()) : p.startsWith(prefix));
+    const starts = (prefix: string) =>
+      /^\/?[a-z]:\//i.test(prefix) ? p.toLowerCase().startsWith(prefix.toLowerCase()) : p.startsWith(prefix);
     const at = root && starts(`${root}/`) ? root.length + 1 : root && starts(`/${root}/`) ? root.length + 2 : -1;
     const copy = p.indexOf('/.siteorigin/cache/dev/');
     if (at >= 0) p = p.slice(at);
@@ -52,7 +53,11 @@ export function projectPath(raw: string, dir: string): string | null {
  * message names, in the order they name files, so the frame nearest the throw wins. A file counts only as the whole
  * of its path from the project folder (see projectPath), never as the end of a longer one. Null when none is named.
  */
-export function errorComponent(texts: readonly (string | undefined)[], components: Readonly<Record<string, ComponentDefinition>>, dir: string): string | null {
+export function errorComponent(
+  texts: readonly (string | undefined)[],
+  components: Readonly<Record<string, ComponentDefinition>>,
+  dir: string
+): string | null {
   const byFile = new Map<string, string>();
   for (const def of Object.values(components)) {
     const file = defFile(def).replace(/^\.?\/+/, '');
@@ -96,7 +101,10 @@ const stepKey = (e: Entry) => `${e.id}@${e.revision}`;
  * (the error came from something the visitor did), with more than one change since (which of them broke the page is
  * unknown, and undoing the wrong one loses an edit for nothing), or after an Undo (undoing it again is a Redo).
  */
-export function revertStep(history: HistoryInfo | undefined, healthy: readonly string[] | null): { id: string; label: string; key: string } | null {
+export function revertStep(
+  history: HistoryInfo | undefined,
+  healthy: readonly string[] | null
+): { id: string; label: string; key: string } | null {
   if (!history || !healthy) return null;
   const applied = history.entries.filter((e) => e.applied);
   const newest = applied[applied.length - 1];

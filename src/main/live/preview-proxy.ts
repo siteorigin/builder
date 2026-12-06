@@ -1,7 +1,24 @@
 import { Agent, request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http';
-import { MAX_GUESTS, MAX_PREVIEW_HEADERS, MAX_PREVIEW_REQUESTS_IN_FLIGHT, MAX_PREVIEW_RESPONSE_BYTES, PREVIEW_CHUNK_BYTES, PREVIEW_CHUNK_OVERHEAD_BYTES } from '@shared/live/limits';
+import {
+  MAX_GUESTS,
+  MAX_PREVIEW_HEADERS,
+  MAX_PREVIEW_REQUESTS_IN_FLIGHT,
+  MAX_PREVIEW_RESPONSE_BYTES,
+  PREVIEW_CHUNK_BYTES,
+  PREVIEW_CHUNK_OVERHEAD_BYTES
+} from '@shared/live/limits';
 import type { Frame } from '@shared/live/messages';
-import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewLocation, isPreviewTarget, PREVIEW_METHODS, previewChunkCost, PreviewStream, type PreviewAbortCode, type PreviewMethod } from '@shared/live/preview';
+import {
+  isPreviewHeaderName,
+  isPreviewHeaderValue,
+  isPreviewLocation,
+  isPreviewTarget,
+  PREVIEW_METHODS,
+  previewChunkCost,
+  PreviewStream,
+  type PreviewAbortCode,
+  type PreviewMethod
+} from '@shared/live/preview';
 import { LIVE_GUEST_HEADER } from '../../runtime/policy';
 
 /**
@@ -20,7 +37,10 @@ import { LIVE_GUEST_HEADER } from '../../runtime/policy';
 
 export type PreviewRequestFrame = Frame<'relay-to-host', 'preview:request'>;
 export type PreviewCreditFrame = Frame<'relay-to-host', 'preview:credit'>;
-export type PreviewReplyFrame = Frame<'host-to-relay', 'preview:response-head' | 'preview:response-chunk' | 'preview:response-end' | 'preview:abort'>;
+export type PreviewReplyFrame = Frame<
+  'host-to-relay',
+  'preview:response-head' | 'preview:response-chunk' | 'preview:response-end' | 'preview:abort'
+>;
 
 /** The loopback preview server to ask: always 127.0.0.1, on the open project's port. */
 export interface LoopbackPreview {
@@ -39,7 +59,16 @@ export function loopbackPreview(url: string | null | undefined): LoopbackPreview
   } catch {
     return null;
   }
-  if (u.protocol !== 'http:' || u.hostname !== '127.0.0.1' || u.username || u.password || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash) return null;
+  if (
+    u.protocol !== 'http:' ||
+    u.hostname !== '127.0.0.1' ||
+    u.username ||
+    u.password ||
+    (u.pathname !== '/' && u.pathname !== '') ||
+    u.search ||
+    u.hash
+  )
+    return null;
   const port = Number(u.port);
   return Number.isInteger(port) && port > 0 && port < 65536 ? { port } : null;
 }
@@ -135,7 +164,8 @@ export function previewResponseHeaders(raw: readonly string[], target: string, p
   let location = false;
   // Headers the response names in its Connection header are for the connection to the preview server alone.
   const hopByHop = new Set<string>();
-  for (let i = 0; i + 1 < raw.length; i += 2) if (raw[i].toLowerCase() === 'connection') for (const token of raw[i + 1].split(',')) hopByHop.add(token.trim().toLowerCase());
+  for (let i = 0; i + 1 < raw.length; i += 2)
+    if (raw[i].toLowerCase() === 'connection') for (const token of raw[i + 1].split(',')) hopByHop.add(token.trim().toLowerCase());
   for (let i = 0; i + 1 < raw.length && out.length < MAX_PREVIEW_HEADERS; i += 2) {
     const name = raw[i].toLowerCase();
     let value = raw[i + 1];
@@ -179,11 +209,17 @@ export class PreviewProxy {
     if (!preview) return void this.options.send({ type: 'preview:abort', requestId, code: 'UNAVAILABLE' });
     let guestCount = 0;
     for (const p of this.pending.values()) if (p.guestId === guestId) guestCount++;
-    if (this.pending.size >= MAX_PROXY_REQUESTS || guestCount >= MAX_PREVIEW_REQUESTS_IN_FLIGHT) return void this.options.send({ type: 'preview:abort', requestId, code: 'UNAVAILABLE' });
+    if (this.pending.size >= MAX_PROXY_REQUESTS || guestCount >= MAX_PREVIEW_REQUESTS_IN_FLIGHT)
+      return void this.options.send({ type: 'preview:abort', requestId, code: 'UNAVAILABLE' });
     // The relay has checked all of this already; the host checks again, since only it knows what it would reach. The
     // target is asked exactly as written, so it must be printable ASCII (a guest's address reaches the relay
     // percent-encoded): nothing reaches the request line that Node would refuse or read another way.
-    if (!(PREVIEW_METHODS as readonly string[]).includes(frame.method) || !isPreviewTarget(frame.target) || /[^\x21-\x7e]/.test(frame.target)) return this.refuse(frame);
+    if (
+      !(PREVIEW_METHODS as readonly string[]).includes(frame.method) ||
+      !isPreviewTarget(frame.target) ||
+      /[^\x21-\x7e]/.test(frame.target)
+    )
+      return this.refuse(frame);
 
     const headers: Record<string, string> = {};
     for (const [rawName, value] of frame.headers) {
@@ -199,11 +235,32 @@ export class PreviewProxy {
     // another server (src/runtime/policy.ts).
     headers[LIVE_GUEST_HEADER] = '1';
 
-    const pending: Pending = { requestId, guestId, stream: new PreviewStream(frame.method as PreviewMethod), req: null, res: null, idle: null, drain: null, flush: null, answered: false, done: false, credit: frame.credit, body: null };
+    const pending: Pending = {
+      requestId,
+      guestId,
+      stream: new PreviewStream(frame.method as PreviewMethod),
+      req: null,
+      res: null,
+      idle: null,
+      drain: null,
+      flush: null,
+      answered: false,
+      done: false,
+      credit: frame.credit,
+      body: null
+    };
     this.pending.set(requestId, pending);
     let req: ClientRequest;
     try {
-      req = httpRequest({ host: '127.0.0.1', port: preview.port, method: frame.method, path: frame.target, headers, agent: this.agent, setHost: false });
+      req = httpRequest({
+        host: '127.0.0.1',
+        port: preview.port,
+        method: frame.method,
+        path: frame.target,
+        headers,
+        agent: this.agent,
+        setHost: false
+      });
     } catch {
       return this.fail(pending, 'UNAVAILABLE');
     }
@@ -263,7 +320,15 @@ export class PreviewProxy {
     const { requestId } = frame;
     const text = Buffer.from('Not found.');
     const body = frame.method === 'GET' && frame.credit >= previewChunkCost(text.length) ? text : null;
-    if (!this.options.send({ type: 'preview:response-head', requestId, status: 404, headers: [['content-type', 'text/plain; charset=utf-8']] })) return;
+    if (
+      !this.options.send({
+        type: 'preview:response-head',
+        requestId,
+        status: 404,
+        headers: [['content-type', 'text/plain; charset=utf-8']]
+      })
+    )
+      return;
     if (body && !this.options.send({ type: 'preview:response-chunk', requestId, seq: 0, data: body.toString('base64url') })) return;
     this.options.send({ type: 'preview:response-end', requestId, totalBytes: body?.length ?? 0 });
   }
@@ -282,7 +347,8 @@ export class PreviewProxy {
       const encoding = res.headers['content-encoding'];
       if (encoding !== undefined && encoding.trim().toLowerCase() !== 'identity') return this.fail(pending, 'INVALID_RESPONSE');
       const transfer = res.headers['transfer-encoding'];
-      if (transfer !== undefined && transfer.split(',').some((coding) => !['chunked', 'identity'].includes(coding.trim().toLowerCase()))) return this.fail(pending, 'INVALID_RESPONSE');
+      if (transfer !== undefined && transfer.split(',').some((coding) => !['chunked', 'identity'].includes(coding.trim().toLowerCase())))
+        return this.fail(pending, 'INVALID_RESPONSE');
       // The length as the preview server declared it, whatever of its headers are passed on.
       const declared = res.headers['content-length'];
       if (declared !== undefined && Number(declared) > MAX_PREVIEW_RESPONSE_BYTES) return this.fail(pending, 'TOO_LARGE');
@@ -350,10 +416,20 @@ export class PreviewProxy {
       body.flushDue = false;
       if (pending.flush) clearTimeout(pending.flush);
       pending.flush = null;
-      if (!this.send(pending, { type: 'preview:response-chunk', requestId: pending.requestId, seq: body.seq++, data: chunk.toString('base64url') }) || pending.done) return;
+      if (
+        !this.send(pending, {
+          type: 'preview:response-chunk',
+          requestId: pending.requestId,
+          seq: body.seq++,
+          data: chunk.toString('base64url')
+        }) ||
+        pending.done
+      )
+        return;
     }
     if (body.ended && body.heldBytes === 0) {
-      if (this.send(pending, { type: 'preview:response-end', requestId: pending.requestId, totalBytes: body.total })) this.finish(pending, true);
+      if (this.send(pending, { type: 'preview:response-end', requestId: pending.requestId, totalBytes: body.total }))
+        this.finish(pending, true);
       return;
     }
     // What is left of a chunk goes out soon even if no more comes for a while: the relay gives up on a response that
@@ -383,7 +459,8 @@ export class PreviewProxy {
   /** Start the preview server's idle deadline afresh, or stop it. */
   private watch(pending: Pending, on: boolean): void {
     if (pending.idle) clearTimeout(pending.idle);
-    pending.idle = on && !pending.done ? setTimeout(() => this.fail(pending, 'TIMEOUT'), this.options.upstreamIdleMs ?? UPSTREAM_IDLE_MS) : null;
+    pending.idle =
+      on && !pending.done ? setTimeout(() => this.fail(pending, 'TIMEOUT'), this.options.upstreamIdleMs ?? UPSTREAM_IDLE_MS) : null;
   }
 
   /** Stop reading from the preview server until the socket has sent most of what is waiting. */

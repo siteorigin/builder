@@ -34,7 +34,11 @@ function useLibraryDocument(assetId: string): AssetRecord | null {
 /** Every image and document in the library by ID and name, so a name shared with any of them is told apart. */
 function useLibraryRefs(): ChatImageRef[] {
   const doc = useStore((s) => s.snapshot?.state.assets.assets);
-  return useMemo(() => Object.values(doc ?? {}).flatMap((a) => (attachableRef(a) && typeof a.name === 'string' ? [{ assetId: a.id, name: a.name }] : [])), [doc]);
+  return useMemo(
+    () =>
+      Object.values(doc ?? {}).flatMap((a) => (attachableRef(a) && typeof a.name === 'string' ? [{ assetId: a.id, name: a.name }] : [])),
+    [doc]
+  );
 }
 
 /**
@@ -75,8 +79,19 @@ const sizeOf = (a: AssetRecord | null) => (a?.width && a.height ? `${a.width} ×
  * name, and (in the message being written) a button that takes it out again. The picture and name open it larger,
  * with its size and description, so those are never only in a tooltip. One no longer in Assets says so in words.
  */
-export function ImageChip({ image, label, sharedName, onRemove }: { image: ChatImageRef; label: string; sharedName: boolean; onRemove?: () => void }) {
-  if (image.kind === 'document' || image.kind === 'font') return <DocumentChip image={image} label={label} sharedName={sharedName} onRemove={onRemove} />;
+export function ImageChip({
+  image,
+  label,
+  sharedName,
+  onRemove
+}: {
+  image: ChatImageRef;
+  label: string;
+  sharedName: boolean;
+  onRemove?: () => void;
+}) {
+  if (image.kind === 'document' || image.kind === 'font')
+    return <DocumentChip image={image} label={label} sharedName={sharedName} onRemove={onRemove} />;
   return <PictureChip image={image} label={label} sharedName={sharedName} onRemove={onRemove} />;
 }
 
@@ -84,7 +99,17 @@ export function ImageChip({ image, label, sharedName, onRemove }: { image: ChatI
  * A downloadable document (#1924) or a font file (#2021, its family in place of a format) named in a message: a file glyph, its name and format, the asset ID when another
  * shown with it has the same name, and the remove button. It has nothing to show larger.
  */
-function DocumentChip({ image, label, sharedName, onRemove }: { image: ChatImageRef; label: string; sharedName: boolean; onRemove?: () => void }) {
+function DocumentChip({
+  image,
+  label,
+  sharedName,
+  onRemove
+}: {
+  image: ChatImageRef;
+  label: string;
+  sharedName: boolean;
+  onRemove?: () => void;
+}) {
   const live = useLibraryDocument(image.assetId);
   const format = (live ? attachableRef(live)?.format : image.format) || (image.kind === 'font' ? 'Font' : 'Document');
   return (
@@ -109,7 +134,17 @@ function DocumentChip({ image, label, sharedName, onRemove }: { image: ChatImage
   );
 }
 
-function PictureChip({ image, label, sharedName, onRemove }: { image: ChatImageRef; label: string; sharedName: boolean; onRemove?: () => void }) {
+function PictureChip({
+  image,
+  label,
+  sharedName,
+  onRemove
+}: {
+  image: ChatImageRef;
+  label: string;
+  sharedName: boolean;
+  onRemove?: () => void;
+}) {
   const live = useLibraryImage(image.assetId);
   const [open, setOpen] = useState(false);
   const name = image.name;
@@ -147,13 +182,29 @@ function PictureChip({ image, label, sharedName, onRemove }: { image: ChatImageR
 }
 
 /** Images and documents named in a message, in order, each told apart from the others. */
-export function ImageChips({ images, onRemove, label, among }: { images: ChatImageRef[]; onRemove?: (assetId: string) => void; label: string; among?: ChatImageRef[] }) {
+export function ImageChips({
+  images,
+  onRemove,
+  label,
+  among
+}: {
+  images: ChatImageRef[];
+  onRemove?: (assetId: string) => void;
+  label: string;
+  among?: ChatImageRef[];
+}) {
   const labelled = useLabelled(images, among);
   if (!images.length) return null;
   return (
     <div className="image-chips" role="group" aria-label={label}>
       {labelled.map((i) => (
-        <ImageChip key={i.assetId} image={i} label={i.label} sharedName={i.sharedName} onRemove={onRemove ? () => onRemove(i.assetId) : undefined} />
+        <ImageChip
+          key={i.assetId}
+          image={i}
+          label={i.label}
+          sharedName={i.sharedName}
+          onRemove={onRemove ? () => onRemove(i.assetId) : undefined}
+        />
       ))}
     </div>
   );
@@ -163,7 +214,15 @@ export function ImageChips({ images, onRemove, label, among }: { images: ChatIma
  * Text files attached to a message as source copy (#1925): a file glyph, the name, what it is and its size, and (in the
  * message being written) the button that takes it out again. Their text goes with the message.
  */
-export function TextFileChips({ files, onRemove, label }: { files: readonly ChatTextFile[]; onRemove?: (id: string) => void; label: string }) {
+export function TextFileChips({
+  files,
+  onRemove,
+  label
+}: {
+  files: readonly ChatTextFile[];
+  onRemove?: (id: string) => void;
+  label: string;
+}) {
   if (!files.length) return null;
   return (
     <div className="image-chips" role="group" aria-label={label}>
@@ -182,7 +241,12 @@ export function TextFileChips({ files, onRemove, label }: { files: readonly Chat
             </Tooltip>
             {onRemove && (
               <Tooltip label="Remove from message">
-                <button type="button" className="image-chip-remove" aria-label={`Remove ${f.name} from the message`} onClick={() => onRemove(f.id)}>
+                <button
+                  type="button"
+                  className="image-chip-remove"
+                  aria-label={`Remove ${f.name} from the message`}
+                  onClick={() => onRemove(f.id)}
+                >
                   <X />
                 </button>
               </Tooltip>
@@ -201,7 +265,15 @@ export function TextFileChips({ files, onRemove, label }: { files: readonly Chat
  * longer in Assets cannot be chosen, so it takes no tile: `MissingImageChoices`, placed after every written answer,
  * names it, so it never reads as a caption of the picture or the answer beside it.
  */
-export function ImageChoices({ images, onChoose, disabled = false }: { images: ChatImageRef[]; onChoose: (img: ChatImageRef) => void; disabled?: boolean }) {
+export function ImageChoices({
+  images,
+  onChoose,
+  disabled = false
+}: {
+  images: ChatImageRef[];
+  onChoose: (img: ChatImageRef) => void;
+  disabled?: boolean;
+}) {
   const [preview, setPreview] = useState<string | null>(null);
   const labelled = useLabelled(images);
   const library = useStore((s) => s.snapshot?.state.assets.assets);
@@ -229,8 +301,14 @@ export function ImageChoices({ images, onChoose, disabled = false }: { images: C
     if (!lostPreview && document.activeElement && document.activeElement !== document.body) return;
     const at = was.indexOf(gone);
     const next = [...was.slice(at + 1), ...was.slice(0, Math.max(at, 0)).reverse()].find((id) => now.includes(id));
-    const pick = next ? card.current?.querySelector<HTMLElement>(`.image-choice[data-asset-id="${CSS.escape(next)}"] .image-choice-pick:not(:disabled)`) : null;
-    (pick ?? card.current?.querySelector<HTMLElement>('.choices button:not(:disabled)') ?? document.querySelector<HTMLElement>('.composer.answering textarea'))?.focus();
+    const pick = next
+      ? card.current?.querySelector<HTMLElement>(`.image-choice[data-asset-id="${CSS.escape(next)}"] .image-choice-pick:not(:disabled)`)
+      : null;
+    (
+      pick ??
+      card.current?.querySelector<HTMLElement>('.choices button:not(:disabled)') ??
+      document.querySelector<HTMLElement>('.composer.answering textarea')
+    )?.focus();
   }, [liveIds]);
   return (
     <>
@@ -298,7 +376,17 @@ const countWord = (n: number) => ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven'
 /** Names as a sentence lists them: "a", "a and b", "a, b and c". */
 const listNames = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? ''));
 
-function ImageChoice({ img, onChoose, onPreview, disabled }: { img: ChatImageRef & { label: string; sharedName: boolean }; onChoose: () => void; onPreview: () => void; disabled: boolean }) {
+function ImageChoice({
+  img,
+  onChoose,
+  onPreview,
+  disabled
+}: {
+  img: ChatImageRef & { label: string; sharedName: boolean };
+  onChoose: () => void;
+  onPreview: () => void;
+  disabled: boolean;
+}) {
   const live = useLibraryImage(img.assetId);
   const devUrl = useDevUrl();
   const fileState = useFileState(img.assetId);
@@ -318,7 +406,13 @@ function ImageChoice({ img, onChoose, onPreview, disabled }: { img: ChatImageRef
     <li className={`image-choice${live ? '' : ' missing'}`} data-asset-id={img.assetId}>
       {/* No tooltip: the expand badge and the zoom cursor say it opens larger, and a tip over the picture would cover the
           question above it or the name and Choose below it. Its name says it for assistive technology. */}
-      <button type="button" className="image-choice-preview" disabled={!live} aria-label={live ? `Preview ${img.label}` : `${img.label} is no longer in Assets`} onClick={onPreview}>
+      <button
+        type="button"
+        className="image-choice-preview"
+        disabled={!live}
+        aria-label={live ? `Preview ${img.label}` : `${img.label} is no longer in Assets`}
+        onClick={onPreview}
+      >
         <Thumb key={fileState} a={live} devUrl={devUrl} />
         {live && (
           <span className="image-choice-zoom" aria-hidden="true">
@@ -334,17 +428,21 @@ function ImageChoice({ img, onChoose, onPreview, disabled }: { img: ChatImageRef
       </span>
       {/* Choose needs no tip: the name is right above it, and a tip would cover that name or the next picture. A picture
           gone while the card is open says why it can no longer be chosen. */}
-      {live ? (
-        pick
-      ) : (
-        <Tooltip state={`${img.name} is no longer in Assets`}>{pick}</Tooltip>
-      )}
+      {live ? pick : <Tooltip state={`${img.name} is no longer in Assets`}>{pick}</Tooltip>}
     </li>
   );
 }
 
 /** A library image larger, with its size and description; offered as an answer, it can be chosen from here. */
-function ImagePreview({ img, onClose, onChoose }: { img: ChatImageRef & { label: string; sharedName: boolean }; onClose: () => void; onChoose?: () => void }) {
+function ImagePreview({
+  img,
+  onClose,
+  onChoose
+}: {
+  img: ChatImageRef & { label: string; sharedName: boolean };
+  onClose: () => void;
+  onChoose?: () => void;
+}) {
   const live = useLibraryImage(img.assetId);
   const devUrl = useDevUrl();
   const fileState = useFileState(img.assetId);
@@ -375,7 +473,9 @@ function ImagePreview({ img, onClose, onChoose }: { img: ChatImageRef & { label:
           {/* Its details are here whatever the preview is doing; the picture itself loads from it. */}
           {!devUrl && <p className="image-preview-wait">The picture appears once the site preview is running.</p>}
         </div>
-        <p className="image-preview-meta">{[sizeOf(live), live.description?.trim()].filter(Boolean).join(' · ') || 'No description yet.'}</p>
+        <p className="image-preview-meta">
+          {[sizeOf(live), live.description?.trim()].filter(Boolean).join(' · ') || 'No description yet.'}
+        </p>
       </div>
     </Modal>
   );
@@ -388,7 +488,10 @@ function ImagePreview({ img, onClose, onChoose }: { img: ChatImageRef & { label:
 export function CopiedComponentChip({ copy, onRemove }: { copy: ChatCopiedComponent; onRemove?: () => void }) {
   return (
     <div className="image-chips" role="group" aria-label="Copied component in the message">
-      <span className={`image-chip document-chip copied-component-chip${onRemove ? ' removable' : ''}`} data-definition-id={copy.definitionId}>
+      <span
+        className={`image-chip document-chip copied-component-chip${onRemove ? ' removable' : ''}`}
+        data-definition-id={copy.definitionId}
+      >
         <span className="image-chip-open">
           <Component className="document-chip-icon" aria-hidden="true" />
           <span className="image-chip-text">

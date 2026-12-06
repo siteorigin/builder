@@ -42,11 +42,20 @@ const MB = 1024 * 1024;
  * The package file for one project component: its text, and what it leaves out. Each image it shows is read from the
  * project folder and must still be the file its library record names. Fails, saying why, when it can't be made.
  */
-export async function buildComponentPackage(projectDir: string, state: ProjectState, definitionId: string, app?: string): Promise<{ text: string; notes: string[]; pkg: ComponentPackage }> {
+export async function buildComponentPackage(
+  projectDir: string,
+  state: ProjectState,
+  definitionId: string,
+  app?: string
+): Promise<{ text: string; notes: string[]; pkg: ComponentPackage }> {
   const { text, notes, pkg } = await packComponent(projectDir, state, definitionId, app);
   // Only a package this app can read again is written, and only one another project can import (#1417): code the
   // author's project saves with warnings may be what an import, holding a package's code to a stricter policy, refuses.
-  await trialImport(decodeComponentPackage(text), state.site.themeId, await readIfExists(join(projectDir, 'package.json')).catch(() => null));
+  await trialImport(
+    decodeComponentPackage(text),
+    state.site.themeId,
+    await readIfExists(join(projectDir, 'package.json')).catch(() => null)
+  );
   return { text, notes, pkg };
 }
 
@@ -55,16 +64,27 @@ export async function buildComponentPackage(projectDir: string, state: ProjectSt
  * component holds for a Paste into another project (#3475), whose own import checks it against that project. `links`
  * counts the links to this site's own pages it left out. Fails, saying why, as buildComponentPackage does.
  */
-export async function packComponent(projectDir: string, state: ProjectState, definitionId: string, app?: string): Promise<{ text: string; notes: string[]; pkg: ComponentPackage; links: number }> {
+export async function packComponent(
+  projectDir: string,
+  state: ProjectState,
+  definitionId: string,
+  app?: string
+): Promise<{ text: string; notes: string[]; pkg: ComponentPackage; links: number }> {
   const { pkg, images, notes, links } = planComponentPackage(state, definitionId, app);
   const files = await packageFilesOf(projectDir, pkg.definitions);
   if (files.length) pkg.files = files;
   let total = 0;
   for (const a of images) {
     const buf = await readRegularFile(safeJoin(projectDir, a.file), MAX_PACKAGE_IMAGE_BYTES).catch(() => null);
-    if (!buf || sha(buf) !== a.hash) throw new Error(`The image “${a.name}” is missing from the project folder or has changed since it was added. Locate it in Assets, then try again.`);
+    if (!buf || sha(buf) !== a.hash)
+      throw new Error(
+        `The image “${a.name}” is missing from the project folder or has changed since it was added. Locate it in Assets, then try again.`
+      );
     total += buf.length;
-    if (total > MAX_PACKAGE_IMAGES_BYTES) throw new Error(`Its images add up to more than ${MAX_PACKAGE_IMAGES_BYTES / MB} MB, more than one package carries. Use smaller images first.`);
+    if (total > MAX_PACKAGE_IMAGES_BYTES)
+      throw new Error(
+        `Its images add up to more than ${MAX_PACKAGE_IMAGES_BYTES / MB} MB, more than one package carries. Use smaller images first.`
+      );
     pkg.images.push({
       id: a.id,
       name: a.name,
@@ -76,7 +96,8 @@ export async function packComponent(projectDir: string, state: ProjectState, def
     });
   }
   const text = `${JSON.stringify(pkg, null, 2)}\n`;
-  if (Buffer.byteLength(text) > MAX_PACKAGE_BYTES) throw new Error(`The package would be larger than ${MAX_PACKAGE_BYTES / MB} MB. Use smaller images first.`);
+  if (Buffer.byteLength(text) > MAX_PACKAGE_BYTES)
+    throw new Error(`The package would be larger than ${MAX_PACKAGE_BYTES / MB} MB. Use smaller images first.`);
   return { text, notes, pkg, links };
 }
 
@@ -91,20 +112,31 @@ const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?)$/i;
 function moduleSpecifiers(file: string, text: string): string[] {
   if (!SCRIPT_FILE.test(file)) return importSpecifiers(text);
   try {
-    const toks = [...tokenizer(text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true })] as Array<Token & { value: unknown }>;
+    const toks = [...tokenizer(text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true })] as Array<
+      Token & { value: unknown }
+    >;
     const out: string[] = [];
     for (let i = 0; i < toks.length; i++) {
       const t = toks[i];
       const before = toks[i - 1]?.type;
       // Never a property (`labels.import('x')`, `Array.from('abc')`): `from` follows what it imports (`x`, `{ x }`, `*`).
       const isImport = t.type === tokTypes._import && before !== tokTypes.dot && before !== tokTypes.questionDot;
-      const isFrom = t.type === tokTypes.name && t.value === 'from' && (before === tokTypes.braceR || before === tokTypes.star || before === tokTypes.name || before === tokTypes.string);
+      const isFrom =
+        t.type === tokTypes.name &&
+        t.value === 'from' &&
+        (before === tokTypes.braceR || before === tokTypes.star || before === tokTypes.name || before === tokTypes.string);
       if (!isImport && !isFrom) continue;
       let j = i + 1;
       // import('x') and import(`x`), as well as import 'x' and from 'x'.
       if (isImport && toks[j]?.type === tokTypes.parenL) j++;
       if (toks[j]?.type === tokTypes.string) out.push(String(toks[j].value));
-      else if (isImport && toks[j]?.type === tokTypes.backQuote && toks[j + 1]?.type === tokTypes.template && toks[j + 2]?.type === tokTypes.backQuote) out.push(String(toks[j + 1].value));
+      else if (
+        isImport &&
+        toks[j]?.type === tokTypes.backQuote &&
+        toks[j + 1]?.type === tokTypes.template &&
+        toks[j + 2]?.type === tokTypes.backQuote
+      )
+        out.push(String(toks[j + 1].value));
     }
     return out;
   } catch {
@@ -127,7 +159,9 @@ async function helperGraph(
 ): Promise<{ files: Map<string, string>; packages: Map<string, string> }> {
   const files = new Map<string, string>();
   const packages = new Map<string, string>();
-  const queue: Array<{ file: string; text: string; helper: boolean }> = defs.flatMap((d) => (d.kind === 'code' && typeof d.source === 'string' ? [{ file: d.sourcePath ?? defFile(d), text: d.source, helper: false }] : []));
+  const queue: Array<{ file: string; text: string; helper: boolean }> = defs.flatMap((d) =>
+    d.kind === 'code' && typeof d.source === 'string' ? [{ file: d.sourcePath ?? defFile(d), text: d.source, helper: false }] : []
+  );
   while (queue.length) {
     const { file, text, helper } = queue.shift()!;
     for (const spec of helper ? moduleSpecifiers(file, text) : importSpecifiers(text)) {
@@ -149,14 +183,20 @@ async function helperGraph(
       if (isAppCodePath(at)) {
         // A helper may use the runtime every site has. A component or design lands under a new name, which a helper
         // naming it by its old one would never find, and one placing a contact form would decide where it sends.
-        if (helper && !at.startsWith(`${RUNTIME_DIR}/`)) throw new Error(`${file} imports the code component or design "${spec}", which takes a new name wherever the package lands. Import it from a code component instead.`);
+        if (helper && !at.startsWith(`${RUNTIME_DIR}/`))
+          throw new Error(
+            `${file} imports the code component or design "${spec}", which takes a new name wherever the package lands. Import it from a code component instead.`
+          );
         continue;
       }
       let target: string | null = null;
       for (const candidate of moduleFiles(at)) {
         const there = await found(candidate);
         if (!there) continue;
-        if (there === 'own') throw new Error(`${file} imports "${spec}", which would load ${candidate} of this project instead of the file the package brings. Rename or remove ${candidate}, then import again.`);
+        if (there === 'own')
+          throw new Error(
+            `${file} imports "${spec}", which would load ${candidate} of this project instead of the file the package brings. Rename or remove ${candidate}, then import again.`
+          );
         target = candidate;
         break;
       }
@@ -165,7 +205,8 @@ async function helperGraph(
       if (target === null || files.has(target)) continue;
       const problem = packageFilePathProblem(target);
       if (problem) throw new Error(`${file} imports "${spec}", which a package can't bring: ${problem}.`);
-      if (files.size >= MAX_PACKAGE_FILES) throw new Error(`Its code imports more than ${MAX_PACKAGE_FILES} files of the project's own, more than one package carries.`);
+      if (files.size >= MAX_PACKAGE_FILES)
+        throw new Error(`Its code imports more than ${MAX_PACKAGE_FILES} files of the project's own, more than one package carries.`);
       const body = await read(target);
       files.set(target, body);
       queue.push({ file: target, text: body, helper: true });
@@ -191,7 +232,10 @@ async function packageFilesOf(projectDir: string, defs: readonly ComponentDefini
   );
   let bytes = 0;
   for (const text of files.values()) bytes += Buffer.byteLength(text);
-  if (bytes > MAX_PACKAGE_FILES_BYTES) throw new Error(`The files of the project's own its code imports add up to more than ${MAX_PACKAGE_FILES_BYTES / MB} MB, more than one package carries.`);
+  if (bytes > MAX_PACKAGE_FILES_BYTES)
+    throw new Error(
+      `The files of the project's own its code imports add up to more than ${MAX_PACKAGE_FILES_BYTES / MB} MB, more than one package carries.`
+    );
   return [...files].map(([path, text]) => ({ path, text }));
 }
 
@@ -248,7 +292,8 @@ async function trialImport(pkg: ComponentPackage, themeId: string, packageJson: 
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
-  if (refused) throw new Error(`another project would refuse it on import. ${refused.replace(/\s*$/, '')} Fix what it names, then try again.`);
+  if (refused)
+    throw new Error(`another project would refuse it on import. ${refused.replace(/\s*$/, '')} Fix what it names, then try again.`);
 }
 
 /** Read a package file, check its structure and bring its components to the current format. Throws a PackageError. */
@@ -258,7 +303,8 @@ export async function readComponentPackage(path: string): Promise<ComponentPacka
     () => -1
   );
   if (size < 0) throw new PackageError('That component package could not be found. It may have been moved or deleted.');
-  if (size > MAX_PACKAGE_BYTES) throw new PackageError(`This component package can’t be imported: it is larger than ${MAX_PACKAGE_BYTES / MB} MB.`);
+  if (size > MAX_PACKAGE_BYTES)
+    throw new PackageError(`This component package can’t be imported: it is larger than ${MAX_PACKAGE_BYTES / MB} MB.`);
   let buf: Buffer;
   try {
     buf = await readRegularFile(path, MAX_PACKAGE_BYTES);
@@ -277,7 +323,15 @@ export interface PreparedImport {
 }
 
 /** The refusals an edit makes before anything of it is saved: an import refused with one of them never lands. */
-const REFUSED_UNSAVED = new Set(['VALIDATION_FAILED', 'INVALID_ARGUMENT', 'SCOPE_MISMATCH', 'STALE_REVISION', 'CANCELLED', 'PATH_DENIED', 'BUSY']);
+const REFUSED_UNSAVED = new Set([
+  'VALIDATION_FAILED',
+  'INVALID_ARGUMENT',
+  'SCOPE_MISMATCH',
+  'STALE_REVISION',
+  'CANCELLED',
+  'PATH_DENIED',
+  'BUSY'
+]);
 
 /**
  * Whether an import refused with `error` never landed, so the helper files it brought (#2233) can be taken away. Any
@@ -334,7 +388,14 @@ async function checkPackageFiles(projectDir: string, pkg: ComponentPackage): Pro
   // with each extension, the file the build finds there now is the one it finds once the package's new files land.
   const here = new Map<string, boolean>();
   const inProject = async (path: string) => {
-    if (!here.has(path)) here.set(path, await fs.lstat(safeJoin(projectDir, path)).then((st) => st.isFile() || st.isSymbolicLink(), () => false));
+    if (!here.has(path))
+      here.set(
+        path,
+        await fs.lstat(safeJoin(projectDir, path)).then(
+          (st) => st.isFile() || st.isSymbolicLink(),
+          () => false
+        )
+      );
     return here.get(path)!;
   };
   const added = new Set<string>();
@@ -350,12 +411,18 @@ async function checkPackageFiles(projectDir: string, pkg: ComponentPackage): Pro
         if (then === null && (there || added.has(c))) then = c;
         if (now !== null && then !== null) break;
       }
-      if (now !== null && then !== now) refuse(`it brings ${then}, which would change what this project's own imports of ${now} load. Rename or remove ${now}, then import again.`);
+      if (now !== null && then !== now)
+        refuse(
+          `it brings ${then}, which would change what this project's own imports of ${now} load. Rename or remove ${now}, then import again.`
+        );
     }
   }
   const have = declaredPackages(await readIfExists(join(projectDir, 'package.json')).catch(() => null));
   for (const [name, file] of graph.packages)
-    if (!have.has(name)) throw new PackageError(`${file} in this component package imports "${name}", which is not a package this project has. Add it under Packages in Project health, then import it.`);
+    if (!have.has(name))
+      throw new PackageError(
+        `${file} in this component package imports "${name}", which is not a package this project has. Add it under Packages in Project health, then import it.`
+      );
 }
 
 /**
@@ -365,24 +432,37 @@ async function checkPackageFiles(projectDir: string, pkg: ComponentPackage): Pro
  * is refused. Images written for an import that then fails are swept with the project's other unused files; the
  * helper files its code imports (#2233) are written last, and an import that then fails takes them away (`discard`).
  */
-export async function preparePackageImport(projectDir: string, state: ProjectState, pkg: ComponentPackage, opts: { codeAllowed: boolean; fence?: WriteFence }): Promise<PreparedImport> {
+export async function preparePackageImport(
+  projectDir: string,
+  state: ProjectState,
+  pkg: ComponentPackage,
+  opts: { codeAllowed: boolean; fence?: WriteFence }
+): Promise<PreparedImport> {
   const input: ComponentImport = { id: newId('imp'), pkg, images: {} };
   const code = importedCode(state, input);
   if (code.length && !opts.codeAllowed)
     throw new PackageError(
       `This package includes ${code.length === 1 ? `the code component “${code[0].name}”` : `${code.length} code components`}, which ${code.length === 1 ? 'needs' : 'need'} Developer mode. Turn on Developer mode in Settings to import it.`
     );
-  if (pkg.files?.length && !opts.codeAllowed) throw new PackageError('This package includes code files, which need Developer mode. Turn on Developer mode in Settings to import it.');
+  if (pkg.files?.length && !opts.codeAllowed)
+    throw new PackageError('This package includes code files, which need Developer mode. Turn on Developer mode in Settings to import it.');
   if (pkg.files?.length) await checkPackageFiles(projectDir, pkg);
   const known = Object.values(state.assets.assets);
   const assets: PreparedImport['assets'] = [];
   const createdAt = new Date().toISOString();
   for (const img of pkg.images) {
     const bytes = Buffer.from(img.data, 'base64');
-    if (sha(bytes) !== img.hash) throw new PackageError(`This component package can’t be imported: the image “${img.name}” in it is damaged.`);
+    if (sha(bytes) !== img.hash)
+      throw new PackageError(`This component package can’t be imported: the image “${img.name}” in it is damaged.`);
     let stored: { record: AssetRecord; existing: boolean };
     try {
-      stored = await importPackageImage(projectDir, { name: img.name, mime: img.mime, ext: PACKAGE_IMAGE_EXTENSIONS[img.mime], bytes }, known, opts.fence, createdAt);
+      stored = await importPackageImage(
+        projectDir,
+        { name: img.name, mime: img.mime, ext: PACKAGE_IMAGE_EXTENSIONS[img.mime], bytes },
+        known,
+        opts.fence,
+        createdAt
+      );
     } catch (e) {
       throw new PackageError(`This component package can’t be imported: ${(e as Error).message}`);
     }

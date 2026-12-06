@@ -53,7 +53,9 @@ const VERSION_RE = /^git version (\d+\.\d+(?:\.\d+)*)(?:[ (-][^\r\n]*|\.[^\d\r\n
 function usualDirs(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
   if (platform === 'darwin') return ['/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin', '/usr/bin'];
   if (platform === 'win32') {
-    const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, 'Programs')].filter((r): r is string => !!r);
+    const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, 'Programs')].filter(
+      (r): r is string => !!r
+    );
     return roots.map((r) => win32.join(r, 'Git', 'cmd'));
   }
   return ['/usr/bin', '/usr/local/bin', '/bin'];
@@ -78,7 +80,9 @@ export function gitCandidates(platform: NodeJS.Platform, env: NodeJS.ProcessEnv,
   const path = platform === 'win32' ? win32 : posix;
   const delimiter = platform === process.platform ? hostDelimiter : platform === 'win32' ? ';' : ':';
   const pathVar = (platform === 'win32' ? (env.Path ?? env.PATH ?? env.path) : env.PATH) ?? '';
-  const dirs = [...pathVar.split(delimiter), ...(extraDirs ?? usualDirs(platform, env))].map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter((d) => d && path.isAbsolute(d));
+  const dirs = [...pathVar.split(delimiter), ...(extraDirs ?? usualDirs(platform, env))]
+    .map((d) => d.trim().replace(/^"(.*)"$/, '$1'))
+    .filter((d) => d && path.isAbsolute(d));
   const name = platform === 'win32' ? 'git.exe' : 'git';
   const seen = new Set<string>();
   const out: string[] = [];
@@ -94,10 +98,19 @@ export function gitCandidates(platform: NodeJS.Platform, env: NodeJS.ProcessEnv,
 
 const runFile: Runner = (file, args, { timeoutMs, env }) =>
   new Promise((resolve) => {
-    execFile(file, args, { timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true, env, cwd: tmpdir(), maxBuffer: MAX_OUTPUT, encoding: 'utf8' }, (error, stdout) => {
-      const e = error as (NodeJS.ErrnoException & { killed?: boolean; signal?: string | null }) | null;
-      resolve({ code: e ? (typeof e.code === 'number' ? e.code : null) : 0, stdout: String(stdout ?? ''), timedOut: !!e?.killed && !!e.signal });
-    });
+    execFile(
+      file,
+      args,
+      { timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true, env, cwd: tmpdir(), maxBuffer: MAX_OUTPUT, encoding: 'utf8' },
+      (error, stdout) => {
+        const e = error as (NodeJS.ErrnoException & { killed?: boolean; signal?: string | null }) | null;
+        resolve({
+          code: e ? (typeof e.code === 'number' ? e.code : null) : 0,
+          stdout: String(stdout ?? ''),
+          timedOut: !!e?.killed && !!e.signal
+        });
+      }
+    );
   });
 
 /**

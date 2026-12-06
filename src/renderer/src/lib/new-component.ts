@@ -16,7 +16,11 @@ export interface NewComponentPlace {
  * edited everywhere, the end of the page that editing was entered from: inserting where the editor points then
  * would change the design being edited, on every placement of it. Null when there is no page to place it on.
  */
-export function newComponentPlace(state: ProjectState, view: { pageId: string | null; definitionMode: { returnPageId: string } | null }, sectionIndex?: number): NewComponentPlace | null {
+export function newComponentPlace(
+  state: ProjectState,
+  view: { pageId: string | null; definitionMode: { returnPageId: string } | null },
+  sectionIndex?: number
+): NewComponentPlace | null {
   const editing = view.definitionMode?.returnPageId;
   const pageId = editing ?? view.pageId;
   if (!pageId || !Object.hasOwn(state.pages, pageId)) return null;
@@ -33,7 +37,14 @@ export function startBlankOps(place: NewComponentPlace, name: string, descriptio
   const desc = description.trim();
   const ops: EditOperation[] = [
     { type: 'component.create', definitionId, name: name.trim(), ...(desc ? { description: desc } : {}) },
-    { type: 'node.insert', newNodeId: nodeId, owner: { kind: 'page', id: place.pageId }, parentId: null, ...(place.index !== undefined ? { index: place.index } : {}), definitionId }
+    {
+      type: 'node.insert',
+      newNodeId: nodeId,
+      owner: { kind: 'page', id: place.pageId },
+      parentId: null,
+      ...(place.index !== undefined ? { index: place.index } : {}),
+      definitionId
+    }
   ];
   return { ops, definitionId, nodeId };
 }
@@ -53,5 +64,13 @@ export function componentRequest(name: string, description: string): string {
  */
 export function componentRequestContext(state: ProjectState, place: NewComponentPlace | null, viewport: number): ChatContext {
   const pageId = place?.pageId ?? state.site.homePageId;
-  return { pageId, pageTitle: state.pages[pageId]?.title ?? '', selection: null, selectionLabel: null, viewport, mode: 'edit', task: 'component' };
+  return {
+    pageId,
+    pageTitle: state.pages[pageId]?.title ?? '',
+    selection: null,
+    selectionLabel: null,
+    viewport,
+    mode: 'edit',
+    task: 'component'
+  };
 }

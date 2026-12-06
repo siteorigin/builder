@@ -15,7 +15,16 @@ describe('a .env value that looks like one for development (#3203)', () => {
     'Authorization: Bearer sk_test_51Hq9Zx8Yw7'
   ])('takes %s for a test key', (value) => expect(envValueWarning(value)).toBe('test-key'));
 
-  it.each(['https://api-m.sandbox.paypal.com', 'sandbox-sq0idb-AbCdEf', 'https://sandbox.plaid.com', 'SANDBOX', 'mode=sandbox', 'https://api.sandbox_eu.example.com', '//api-m.sandbox.paypal.com/v2', 'mode=sandbox_eu'])('takes %s for a sandbox value', (value) => expect(envValueWarning(value)).toBe('sandbox'));
+  it.each([
+    'https://api-m.sandbox.paypal.com',
+    'sandbox-sq0idb-AbCdEf',
+    'https://sandbox.plaid.com',
+    'SANDBOX',
+    'mode=sandbox',
+    'https://api.sandbox_eu.example.com',
+    '//api-m.sandbox.paypal.com/v2',
+    'mode=sandbox_eu'
+  ])('takes %s for a sandbox value', (value) => expect(envValueWarning(value)).toBe('sandbox'));
 
   it.each([
     'localhost',

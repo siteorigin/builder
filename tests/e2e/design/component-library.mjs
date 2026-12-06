@@ -61,7 +61,9 @@ async function settled(state) {
           return r.bottom > box.top && r.top < box.bottom;
         };
         const imgs = [...view.querySelectorAll('img.insert-shot')].filter(onScreen);
-        const sketches = [...view.querySelectorAll('.insert-tile.section .sketch, .insert-thumb .sketch')].filter((s) => !s.closest('.sparse')).filter(onScreen);
+        const sketches = [...view.querySelectorAll('.insert-tile.section .sketch, .insert-thumb .sketch')]
+          .filter((s) => !s.closest('.sparse'))
+          .filter(onScreen);
         // A component's live preview says when it is still loading.
         const loading = document.querySelectorAll('[data-preview-state="loading"]').length;
         return !sketches.length && !loading && imgs.every((i) => i.complete && i.naturalWidth > 0);
@@ -88,7 +90,11 @@ async function shot(state, check, themes = THEMES, opts = {}) {
     }
     await pause(200);
     await settled(state);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `library-${state}--${theme}.png`);
     if (opts.full) await win.screenshot({ path });
@@ -132,11 +138,15 @@ const apply = (operations, label) =>
   );
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 /** The library row for a component, by its exact name. */
-const row = (name) => library.locator('.insert-tile.project', { has: win.locator('strong', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}$`) }) });
+const row = (name) =>
+  library.locator('.insert-tile.project', { has: win.locator('strong', { hasText: new RegExp(`^${name.replace(/[()]/g, '\\$&')}$`) }) });
 
 // ---- A populated project ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1500);
@@ -162,13 +172,25 @@ const about = { kind: 'page', id: pages[1] ?? pages[0] };
 const contact = { kind: 'page', id: pages[2] ?? pages[0] };
 
 // A managed component made from a group the way Create component does: a card with a picture, a name, a role and a link.
-const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }], 'Insert Section');
-const [{ nodeId: stack }] = await apply([{ type: 'node.insert', owner: home, parentId: section, slot: 'content', primitive: 'stack' }], 'Insert Stack');
+const [{ nodeId: section }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }],
+  'Insert Section'
+);
+const [{ nodeId: stack }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: section, slot: 'content', primitive: 'stack' }],
+  'Insert Stack'
+);
 await apply(
   [
     { type: 'node.insert', owner: home, parentId: stack, primitive: 'image' },
     { type: 'node.insert', owner: home, parentId: stack, primitive: 'heading', text: 'Mara Ellison' },
-    { type: 'node.insert', owner: home, parentId: stack, primitive: 'paragraph', text: 'Lead architect. Twelve years of coastal homes and quiet studios.' },
+    {
+      type: 'node.insert',
+      owner: home,
+      parentId: stack,
+      primitive: 'paragraph',
+      text: 'Lead architect. Twelve years of coastal homes and quiet studios.'
+    },
     { type: 'node.insert', owner: home, parentId: stack, primitive: 'button', text: 'View projects' }
   ],
   'Fill card'
@@ -193,7 +215,9 @@ try {
 }
 
 // A copy of a theme section, kept in the project with its variants, placed nowhere yet.
-const hero = Object.values(st.components).find((d) => d.owner === 'theme' && d.componentId === 'hero.split') ?? Object.values(st.components).find((d) => d.owner === 'theme' && d.category === 'hero');
+const hero =
+  Object.values(st.components).find((d) => d.owner === 'theme' && d.componentId === 'hero.split') ??
+  Object.values(st.components).find((d) => d.owner === 'theme' && d.category === 'hero');
 if (hero)
   try {
     await apply([{ type: 'component.fork', definitionId: hero.id }], `Make ${hero.name} a project component`);
@@ -203,10 +227,12 @@ if (hero)
 
 // Code components: one in the shared footer, one with a long name, one placed nowhere.
 const CODE = {
-  'Newsletter signup': '<section class="w"><h2>The monthly letter</h2><p>New projects, quiet studios and the odd floor plan.</p><form><input placeholder="Email address" /><button>Sign up</button></form></section>',
+  'Newsletter signup':
+    '<section class="w"><h2>The monthly letter</h2><p>New projects, quiet studios and the odd floor plan.</p><form><input placeholder="Email address" /><button>Sign up</button></form></section>',
   'Annual and monthly pricing comparison with feature notes':
     '<section class="w"><h2>Plans</h2><div class="g"><div><h3>Monthly</h3><p>$40 a month</p><ul><li>Two site visits</li><li>Plans and elevations</li></ul><button>Choose monthly</button></div><div><h3>Annual</h3><p>$400 a year</p><ul><li>Unlimited visits</li><li>Plans, elevations and finishes</li></ul><button>Choose annual</button></div></div></section>',
-  'Booking widget': '<section class="w"><h2>Book a consultation</h2><img alt="" /><form><select><option>Tuesday</option></select><button>Book</button></form></section>'
+  'Booking widget':
+    '<section class="w"><h2>Book a consultation</h2><img alt="" /><form><select><option>Tuesday</option></select><button>Book</button></form></section>'
 };
 for (const [name, description] of [
   ['Newsletter signup', 'Collects an email address for the monthly letter.'],
@@ -221,7 +247,10 @@ const byName = (n) => Object.values(st.components).find((d) => d.owner === 'proj
 const newsletter = byName('Newsletter signup');
 const pricing = byName('Annual and monthly pricing comparison with feature notes');
 try {
-  await apply([{ type: 'node.insert', owner: { kind: 'shell', id: 'footer' }, parentId: null, definitionId: newsletter.id }], 'Insert Newsletter signup');
+  await apply(
+    [{ type: 'node.insert', owner: { kind: 'shell', id: 'footer' }, parentId: null, definitionId: newsletter.id }],
+    'Insert Newsletter signup'
+  );
 } catch (e) {
   console.log('footer placement not made:', String(e).slice(0, 200));
 }
@@ -231,7 +260,13 @@ await clearSelection();
 await openInsert();
 await scrollPanel(0);
 st = await snapshot();
-console.log('library:', Object.values(st.components).filter((d) => d.owner === 'project' && d.category !== 'shell').map((d) => d.name).join(' | '));
+console.log(
+  'library:',
+  Object.values(st.components)
+    .filter((d) => d.owner === 'project' && d.category !== 'shell')
+    .map((d) => d.name)
+    .join(' | ')
+);
 
 // ---- Rest: the library at the top of Insert ----
 await library.locator('.insert-tile.project').first().waitFor({ timeout: 15000 });
@@ -304,7 +339,13 @@ await shot('search', '.insert-results', ['light'], { wide: true });
 await win.keyboard.press('Escape');
 await pause(400);
 if ((await panel.locator('.search input').first().inputValue()) !== 'card') throw new Error('the first Escape cleared the search');
-if (await win.locator('.insert-peek').isVisible().catch(() => false)) throw new Error('the first Escape left the preview open');
+if (
+  await win
+    .locator('.insert-peek')
+    .isVisible()
+    .catch(() => false)
+)
+  throw new Error('the first Escape left the preview open');
 await shot('search-escape', '.insert-result.active', ['light'], { wide: true });
 await search('');
 await pause(300);

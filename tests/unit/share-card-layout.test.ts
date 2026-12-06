@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { cropWarning, fitWithin, pictureWarning, SHARE_PLATFORMS, shareCardLayout } from '../../src/renderer/src/lib/share-card-layout';
 
 const size = (width?: number, height?: number) => ({ width, height });
-const slot = (platform: Parameters<typeof shareCardLayout>[0], width?: number, height?: number) => shareCardLayout(platform, size(width, height)).image;
+const slot = (platform: Parameters<typeof shareCardLayout>[0], width?: number, height?: number) =>
+  shareCardLayout(platform, size(width, height)).image;
 
 describe('shareCardLayout', () => {
   it('covers a social feed, X, LinkedIn, a message thread and a team chat', () => {
@@ -14,15 +15,33 @@ describe('shareCardLayout', () => {
   });
 
   it('keeps each platform’s lines of title and description, with a picture or without', () => {
-    const lines = (picture: { width: number; height: number } | null) => SHARE_PLATFORMS.map((p) => shareCardLayout(p.id, picture)).map((l) => [l.width, l.titleLines, l.descriptionLines]);
-    expect(lines(size(1200, 630) as { width: number; height: number })).toEqual([[500, 2, 1], [500, 1, 0], [500, 2, 0], [280, 2, 2], [380, 2, 3]]);
+    const lines = (picture: { width: number; height: number } | null) =>
+      SHARE_PLATFORMS.map((p) => shareCardLayout(p.id, picture)).map((l) => [l.width, l.titleLines, l.descriptionLines]);
+    expect(lines(size(1200, 630) as { width: number; height: number })).toEqual([
+      [500, 2, 1],
+      [500, 1, 0],
+      [500, 2, 0],
+      [280, 2, 2],
+      [380, 2, 3]
+    ]);
     // Without a picture X asks for its small card, which has a description.
-    expect(lines(null)).toEqual([[500, 2, 1], [500, 1, 2], [500, 2, 0], [280, 2, 2], [380, 2, 3]]);
+    expect(lines(null)).toEqual([
+      [500, 2, 1],
+      [500, 1, 2],
+      [500, 2, 0],
+      [280, 2, 2],
+      [380, 2, 3]
+    ]);
   });
 
   it('centre-crops a large picture to each platform’s own shape', () => {
     // A tall picture: the wide slots crop most of it away.
-    for (const [platform, ratio] of [['feed', 1.91], ['x', 2], ['linkedin', 1.91], ['messages', 1.91]] as const) {
+    for (const [platform, ratio] of [
+      ['feed', 1.91],
+      ['x', 2],
+      ['linkedin', 1.91],
+      ['messages', 1.91]
+    ] as const) {
       const box = slot(platform, 1200, 1600)!;
       expect(box).toMatchObject({ at: 'top', fit: 'cover', width: shareCardLayout(platform, null).width });
       expect(box.width / box.height!).toBeCloseTo(ratio, 5);
@@ -31,21 +50,39 @@ describe('shareCardLayout', () => {
 
   it('shrinks a feed’s picture to a thumbnail under 600 × 315, and leaves it out under 200 either way', () => {
     expect(slot('feed', 600, 315)).toMatchObject({ at: 'top' });
-    for (const [w, h] of [[599, 315], [600, 314], [200, 200]]) {
+    for (const [w, h] of [
+      [599, 315],
+      [600, 314],
+      [200, 200]
+    ]) {
       expect(slot('feed', w, h), `${w} × ${h}`).toMatchObject({ at: 'side', width: 100, height: 100, fit: 'cover' });
       expect(shareCardLayout('feed', size(w, h)).note).toMatch(/small thumbnail/);
     }
-    for (const [w, h] of [[199, 900], [900, 199]]) {
+    for (const [w, h] of [
+      [199, 900],
+      [900, 199]
+    ]) {
       expect(slot('feed', w, h), `${w} × ${h}`).toBeNull();
       expect(shareCardLayout('feed', size(w, h)).note).toMatch(/leaves the picture out/);
     }
   });
 
   it('gives X the large card for any picture, warning of one under its minimum, and a square placeholder without', () => {
-    expect(shareCardLayout('x', size(300, 157))).toMatchObject({ overlay: true, host: 'outside', note: 'With a large picture, X shows no description.' });
+    expect(shareCardLayout('x', size(300, 157))).toMatchObject({
+      overlay: true,
+      host: 'outside',
+      note: 'With a large picture, X shows no description.'
+    });
     // Under it, the card is laid out the same, as the exported page still asks for it.
-    for (const [w, h] of [[299, 157], [300, 156]]) {
-      expect(shareCardLayout('x', size(w, h)), `${w} × ${h}`).toMatchObject({ overlay: true, descriptionLines: 0, image: { at: 'top', width: 500, height: 250 } });
+    for (const [w, h] of [
+      [299, 157],
+      [300, 156]
+    ]) {
+      expect(shareCardLayout('x', size(w, h)), `${w} × ${h}`).toMatchObject({
+        overlay: true,
+        descriptionLines: 0,
+        image: { at: 'top', width: 500, height: 250 }
+      });
       expect(shareCardLayout('x', size(w, h)).note, `${w} × ${h}`).toMatch(/may leave the picture out/);
     }
     expect(shareCardLayout('x', null)).toMatchObject({ overlay: false, image: { at: 'side', width: 96, height: 96 }, note: null });
@@ -68,7 +105,10 @@ describe('shareCardLayout', () => {
     // The limit is on width alone: a tall picture is cropped like any other.
     expect(slot('messages', 300, 1500)).toMatchObject({ at: 'top' });
     expect(shareCardLayout('messages', { ...size(1200, 630), bytes: 600_000 }).note).toBeNull();
-    expect(shareCardLayout('messages', { ...size(1200, 630), bytes: 600_001 })).toMatchObject({ image: { at: 'top' }, note: expect.stringMatching(/Over 600 KB/) });
+    expect(shareCardLayout('messages', { ...size(1200, 630), bytes: 600_001 })).toMatchObject({
+      image: { at: 'top' },
+      note: expect.stringMatching(/Over 600 KB/)
+    });
   });
 
   it('shows a chat’s picture whole under the text, shrunk to fit and never grown', () => {
@@ -116,9 +156,18 @@ describe('pictureWarning', () => {
 describe('LinkedIn’s card (#2166)', () => {
   it('shows a picture 401 pixels wide or more across the top, landscape, and a narrower one beside the title', () => {
     expect(SHARE_PLATFORMS.map((p) => p.name)).toContain('LinkedIn');
-    expect(shareCardLayout('linkedin', size(401, 600))).toMatchObject({ image: { at: 'top', fit: 'cover', width: 500, height: 500 / 1.91 }, note: 'A published post may show the picture as a small thumbnail.' });
-    expect(shareCardLayout('linkedin', size(400, 600))).toMatchObject({ image: { at: 'side', width: 96, height: 96 }, note: 'Under 401 pixels wide, LinkedIn shows the picture as a small thumbnail.' });
-    expect(shareCardLayout('linkedin', size())).toMatchObject({ image: { at: 'side', width: 96, height: 96 }, note: expect.stringMatching(/size isn’t known/) });
+    expect(shareCardLayout('linkedin', size(401, 600))).toMatchObject({
+      image: { at: 'top', fit: 'cover', width: 500, height: 500 / 1.91 },
+      note: 'A published post may show the picture as a small thumbnail.'
+    });
+    expect(shareCardLayout('linkedin', size(400, 600))).toMatchObject({
+      image: { at: 'side', width: 96, height: 96 },
+      note: 'Under 401 pixels wide, LinkedIn shows the picture as a small thumbnail.'
+    });
+    expect(shareCardLayout('linkedin', size())).toMatchObject({
+      image: { at: 'side', width: 96, height: 96 },
+      note: expect.stringMatching(/size isn’t known/)
+    });
     // The width alone decides.
     expect(slot('linkedin', 401)).toMatchObject({ at: 'top' });
     expect(shareCardLayout('linkedin', null)).toMatchObject({ image: null, note: null, titleLines: 2, descriptionLines: 0, host: 'below' });
@@ -129,18 +178,38 @@ describe('cropWarning (#2166)', () => {
   const crop = (width?: number, height?: number, mime = 'image/jpeg') => cropWarning({ mime, ...size(width, height) }, false);
 
   it('says a portrait, square or nearly square picture loses its top and bottom in a landscape card', () => {
-    for (const [w, h] of [[600, 800], [1080, 1350], [800, 800], [1200, 900], [1500, 1000], [1719, 1000]]) expect(crop(w, h), `${w} × ${h}`).toBe('Landscape link cards may crop the top and bottom of this image.');
+    for (const [w, h] of [
+      [600, 800],
+      [1080, 1350],
+      [800, 800],
+      [1200, 900],
+      [1500, 1000],
+      [1719, 1000]
+    ])
+      expect(crop(w, h), `${w} × ${h}`).toBe('Landscape link cards may crop the top and bottom of this image.');
   });
 
   it('says nothing of a landscape picture that loses under a tenth of its height', () => {
-    for (const [w, h] of [[1200, 630], [1200, 627], [1920, 1080], [1720, 1000], [2400, 800]]) expect(crop(w, h), `${w} × ${h}`).toBeNull();
+    for (const [w, h] of [
+      [1200, 630],
+      [1200, 627],
+      [1920, 1080],
+      [1720, 1000],
+      [2400, 800]
+    ])
+      expect(crop(w, h), `${w} × ${h}`).toBeNull();
   });
 
   it('says nothing where the size isn’t known, or where no card can show the picture', () => {
     expect(crop(undefined, 800)).toBeNull();
     expect(crop(600, undefined)).toBeNull();
     // A side of zero or no number is no measurement.
-    for (const [w, h] of [[0, 800], [-600, 800], [600, Infinity]]) expect(crop(w, h), `${w} × ${h}`).toBeNull();
+    for (const [w, h] of [
+      [0, 800],
+      [-600, 800],
+      [600, Infinity]
+    ])
+      expect(crop(w, h), `${w} × ${h}`).toBeNull();
     expect(crop(600, 800, 'image/svg+xml')).toBeNull();
     expect(cropWarning({ mime: 'image/jpeg', ...size(600, 800) }, true)).toBeNull();
     expect(cropWarning(undefined, false)).toBeNull();

@@ -37,13 +37,16 @@ async function failure(p: Promise<unknown>): Promise<HostingError> {
   throw new Error('expected a failure');
 }
 
-const writes = (requests: FakeRequest[]) => requests.filter((r) => r.method !== 'GET').map((r) => `${r.method} ${r.path.replace(`/accounts/${ACCOUNT}`, '')}`);
+const writes = (requests: FakeRequest[]) =>
+  requests.filter((r) => r.method !== 'GET').map((r) => `${r.method} ${r.path.replace(`/accounts/${ACCOUNT}`, '')}`);
 
 describe('a Cloudflare Worker’s own domains', () => {
   it('are claimed for Workers, with every domain method', () => {
     const adapter = createCloudflareAdapter({ fetch: fakeCloudflare({ token: TOKEN }).fetch });
     expect(adapter.capabilities.targets.worker?.domains).toBe(true);
-    expect([adapter.addDomain, adapter.listDomains, adapter.getDomain, adapter.removeDomain].every((f) => typeof f === 'function')).toBe(true);
+    expect([adapter.addDomain, adapter.listDomains, adapter.getDomain, adapter.removeDomain].every((f) => typeof f === 'function')).toBe(
+      true
+    );
   });
 
   it('attaches a domain whose zone is on the account, to the most specific zone, with no records for the author to add', async () => {
@@ -51,11 +54,15 @@ describe('a Cloudflare Worker’s own domains', () => {
     cf.zones.push({ id: 'b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6', name: 'shop.example.com', account: ACCOUNT, status: 'active', records: [] });
     const d = await adapter.addDomain!(TOKEN, TARGET, 'www.shop.example.com');
     expect(d).toEqual({ name: 'www.shop.example.com', status: 'issuing-certificate', records: [], needsManagedDns: false });
-    expect(domains()).toMatchObject([{ hostname: 'www.shop.example.com', service: 'bookshop', zone_id: 'b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6' }]);
+    expect(domains()).toMatchObject([
+      { hostname: 'www.shop.example.com', service: 'bookshop', zone_id: 'b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6' }
+    ]);
     const put = cf.requests.find((r) => r.method === 'PUT')!;
     expect(put.json).toEqual({ hostname: 'www.shop.example.com', service: 'bookshop', zone_id: 'b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6' });
     // The zone is found by asking for each parent name in turn, on this account alone.
-    expect(cf.requests.filter((r) => r.path.startsWith('/zones')).map((r) => new URLSearchParams(r.path.split('?')[1]).get('name'))).toEqual(['www.shop.example.com', 'shop.example.com']);
+    expect(
+      cf.requests.filter((r) => r.path.startsWith('/zones')).map((r) => new URLSearchParams(r.path.split('?')[1]).get('name'))
+    ).toEqual(['www.shop.example.com', 'shop.example.com']);
     expect(cf.requests.filter((r) => r.path.startsWith('/zones')).every((r) => r.path.includes(`account.id=${ACCOUNT}`))).toBe(true);
 
     // An apex is attached the same way.
@@ -104,7 +111,18 @@ describe('a Cloudflare Worker’s own domains', () => {
     const { cf, adapter, domains } = await setup();
     // Attached to another Worker while the zone is looked up.
     cf.hook = (r) => {
-      if (r.path.startsWith('/zones') && !domains().length) domains().push({ id: 'dom-agency', hostname: 'www.example.com', service: 'agency', environment: 'production', zone_id: ZONE, zone_name: 'example.com', cert_id: 'c', enabled: true, previews_enabled: false });
+      if (r.path.startsWith('/zones') && !domains().length)
+        domains().push({
+          id: 'dom-agency',
+          hostname: 'www.example.com',
+          service: 'agency',
+          environment: 'production',
+          zone_id: ZONE,
+          zone_name: 'example.com',
+          cert_id: 'c',
+          enabled: true,
+          previews_enabled: false
+        });
       return undefined;
     };
     expect((await failure(adapter.addDomain!(TOKEN, TARGET, 'www.example.com'))).code).toBe('domain-in-use');
@@ -116,7 +134,10 @@ describe('a Cloudflare Worker’s own domains', () => {
     const { cf, adapter } = await setup();
     const odd = (service: string) => ({ id: 'not an id!', hostname: 'www.example.com', service, environment: 'production', enabled: true });
     let service = 'agency';
-    cf.hook = (r) => (r.method === 'GET' && r.path.includes('/workers/domains') ? new Response(JSON.stringify({ success: true, errors: [], messages: [], result: [odd(service)] }), { status: 200 }) : undefined);
+    cf.hook = (r) =>
+      r.method === 'GET' && r.path.includes('/workers/domains')
+        ? new Response(JSON.stringify({ success: true, errors: [], messages: [], result: [odd(service)] }), { status: 200 })
+        : undefined;
     expect((await failure(adapter.addDomain!(TOKEN, TARGET, 'www.example.com'))).code).toBe('domain-in-use');
     service = 'bookshop';
     expect((await adapter.listDomains!(TOKEN, TARGET)).map((d) => d.name)).toEqual(['www.example.com']);
@@ -134,8 +155,15 @@ describe('a Cloudflare Worker’s own domains', () => {
     expect((await adapter.getDomain!(TOKEN, TARGET, 'www.example.com')).status).toBe('issuing-certificate');
     cf.unanswered.clear();
     cf.serving.add('www.example.com');
-    expect(await adapter.getDomain!(TOKEN, TARGET, 'www.example.com')).toEqual({ name: 'www.example.com', status: 'live', records: [], needsManagedDns: false });
-    expect(await adapter.listDomains!(TOKEN, TARGET)).toEqual([{ name: 'www.example.com', status: 'live', records: [], needsManagedDns: false }]);
+    expect(await adapter.getDomain!(TOKEN, TARGET, 'www.example.com')).toEqual({
+      name: 'www.example.com',
+      status: 'live',
+      records: [],
+      needsManagedDns: false
+    });
+    expect(await adapter.listDomains!(TOKEN, TARGET)).toEqual([
+      { name: 'www.example.com', status: 'live', records: [], needsManagedDns: false }
+    ]);
   });
 
   it('says a domain turned off at Cloudflare has failed, without asking it', async () => {
@@ -143,7 +171,10 @@ describe('a Cloudflare Worker’s own domains', () => {
     await adapter.addDomain!(TOKEN, TARGET, 'www.example.com');
     domains()[0].enabled = false;
     cf.probed.splice(0);
-    expect(await adapter.getDomain!(TOKEN, TARGET, 'www.example.com')).toMatchObject({ status: 'failed', reason: expect.stringContaining('turned off') });
+    expect(await adapter.getDomain!(TOKEN, TARGET, 'www.example.com')).toMatchObject({
+      status: 'failed',
+      reason: expect.stringContaining('turned off')
+    });
     expect(cf.probed).toEqual([]);
   });
 
@@ -173,7 +204,12 @@ describe('a Cloudflare Worker’s own domains', () => {
     expect(writes(cf.requests)).toEqual([]);
     // A Pages project's domains are its own (cloudflare-domains.ts): the Workers' are never asked for or changed.
     const pages: EnvTarget = { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' };
-    for (const call of [adapter.listDomains!(TOKEN, pages), adapter.getDomain!(TOKEN, pages, 'www.example.com'), adapter.removeDomain!(TOKEN, pages, 'www.example.com')]) await call.catch(() => undefined);
+    for (const call of [
+      adapter.listDomains!(TOKEN, pages),
+      adapter.getDomain!(TOKEN, pages, 'www.example.com'),
+      adapter.removeDomain!(TOKEN, pages, 'www.example.com')
+    ])
+      await call.catch(() => undefined);
     expect(cf.requests.length).toBeGreaterThan(0);
     expect(cf.requests.filter((r) => r.path.includes('/workers/'))).toEqual([]);
     expect(domains()).toEqual([]);
@@ -199,7 +235,10 @@ describe('a Cloudflare Worker’s own domains', () => {
     await adapter.addDomain!(TOKEN, TARGET, 'shop.example.com');
     cf.hook = (r) => {
       if (r.method !== 'DELETE') return undefined;
-      domains().splice(domains().findIndex((d) => d.hostname === 'shop.example.com'), 1);
+      domains().splice(
+        domains().findIndex((d) => d.hostname === 'shop.example.com'),
+        1
+      );
       return refusal(404, 100114, 'Domain not found.');
     };
     await adapter.removeDomain!(TOKEN, TARGET, 'shop.example.com');
@@ -213,11 +252,34 @@ describe('a Cloudflare Worker’s own domains', () => {
   it('reads only the Worker’s own production domains from what Cloudflare sends, and only the account’s zones', async () => {
     const { cf, adapter } = await setup();
     await adapter.addDomain!(TOKEN, TARGET, 'www.example.com');
-    const row = (hostname: string, service: string, environment = 'production') => ({ id: `x-${hostname.length}-${service}-${environment}`, hostname, service, environment, zone_id: ZONE, zone_name: 'example.com', cert_id: 'c', enabled: true, previews_enabled: false });
+    const row = (hostname: string, service: string, environment = 'production') => ({
+      id: `x-${hostname.length}-${service}-${environment}`,
+      hostname,
+      service,
+      environment,
+      zone_id: ZONE,
+      zone_name: 'example.com',
+      cert_id: 'c',
+      enabled: true,
+      previews_enabled: false
+    });
     // Cloudflare's filters ignored: every row of the account, another Worker's and a staging one among them.
     cf.hook = (r) =>
       r.method === 'GET' && r.path.includes('/workers/domains')
-        ? new Response(JSON.stringify({ success: true, errors: [], messages: [], result: [row('www.example.com', 'bookshop'), row('other.example.com', 'agency'), row('staging.example.com', 'bookshop', 'staging'), row('www.example.com', 'bookshop', 'staging')] }), { status: 200 })
+        ? new Response(
+            JSON.stringify({
+              success: true,
+              errors: [],
+              messages: [],
+              result: [
+                row('www.example.com', 'bookshop'),
+                row('other.example.com', 'agency'),
+                row('staging.example.com', 'bookshop', 'staging'),
+                row('www.example.com', 'bookshop', 'staging')
+              ]
+            }),
+            { status: 200 }
+          )
         : undefined;
     expect((await adapter.listDomains!(TOKEN, TARGET)).map((d) => d.name)).toEqual(['www.example.com']);
     expect((await failure(adapter.getDomain!(TOKEN, TARGET, 'other.example.com'))).code).toBe('not-found');
@@ -226,22 +288,43 @@ describe('a Cloudflare Worker’s own domains', () => {
 
     // A zone of the same name on another account is not this account's.
     cf.hook = (r) =>
-      r.path.startsWith('/zones') ? new Response(JSON.stringify({ success: true, errors: [], messages: [], result: [{ id: ZONE, name: new URLSearchParams(r.path.split('?')[1]).get('name'), status: 'active', account: { id: 'f'.repeat(32) } }] }), { status: 200 }) : undefined;
+      r.path.startsWith('/zones')
+        ? new Response(
+            JSON.stringify({
+              success: true,
+              errors: [],
+              messages: [],
+              result: [
+                { id: ZONE, name: new URLSearchParams(r.path.split('?')[1]).get('name'), status: 'active', account: { id: 'f'.repeat(32) } }
+              ]
+            }),
+            { status: 200 }
+          )
+        : undefined;
     expect((await failure(adapter.addDomain!(TOKEN, TARGET, 'new.example.com'))).code).toBe('managed-dns-required');
   });
 
   it('names the Workers Routes permission when Cloudflare refuses the attach', async () => {
     const { cf, adapter } = await setup();
     cf.hook = (r) => (r.method === 'PUT' ? refusal(403, 10000, 'Authentication error') : undefined);
-    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Zone › Workers Routes › Edit') });
+    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'www.example.com'))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Zone › Workers Routes › Edit')
+    });
   });
 
   it('says a Worker that is gone, and a token without the Workers permission, as the publish does', async () => {
     const { cf, adapter } = await setup();
     cf.workers.get(ACCOUNT)!.delete('bookshop');
-    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'not-found', message: expect.stringContaining('no Worker named bookshop') });
+    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'www.example.com'))).toMatchObject({
+      code: 'not-found',
+      message: expect.stringContaining('no Worker named bookshop')
+    });
     cf.workersDenied.add(ACCOUNT);
-    expect(await failure(adapter.listDomains!(TOKEN, TARGET))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Workers Scripts') });
+    expect(await failure(adapter.listDomains!(TOKEN, TARGET))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Workers Scripts')
+    });
   });
 
   it('sends the attach once, and asks Cloudflare again when its answer is lost', async () => {
@@ -249,35 +332,76 @@ describe('a Cloudflare Worker’s own domains', () => {
     // Attached, and the answer lost on the way back.
     cf.hook = (r) => {
       if (r.method !== 'PUT') return undefined;
-      domains().push({ id: 'dom-lost', hostname: 'www.example.com', service: 'bookshop', environment: 'production', zone_id: ZONE, zone_name: 'example.com', cert_id: 'c', enabled: true, previews_enabled: false });
+      domains().push({
+        id: 'dom-lost',
+        hostname: 'www.example.com',
+        service: 'bookshop',
+        environment: 'production',
+        zone_id: ZONE,
+        zone_name: 'example.com',
+        cert_id: 'c',
+        enabled: true,
+        previews_enabled: false
+      });
       throw new TypeError('fetch failed');
     };
-    expect(await adapter.addDomain!(TOKEN, TARGET, 'www.example.com')).toMatchObject({ name: 'www.example.com', status: 'issuing-certificate' });
+    expect(await adapter.addDomain!(TOKEN, TARGET, 'www.example.com')).toMatchObject({
+      name: 'www.example.com',
+      status: 'issuing-certificate'
+    });
     expect(cf.requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
 
     // Busy, and not attached: said so, never sent again.
     cf.requests.splice(0);
     cf.hook = (r) => (r.method === 'PUT' ? refusal(503, 10013, 'Service unavailable') : undefined);
-    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'shop.example.com'))).toMatchObject({ code: 'failed', message: expect.stringContaining('did not say whether it attached shop.example.com') });
+    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'shop.example.com'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('did not say whether it attached shop.example.com')
+    });
     expect(cf.requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
 
     // An answer naming something else is checked against what Cloudflare lists.
     cf.hook = (r) => {
       if (r.method !== 'PUT') return undefined;
-      return new Response(JSON.stringify({ success: true, errors: [], messages: [], result: { id: 'dom-odd', hostname: 'odd.example.com', service: 'bookshop', environment: 'production', enabled: true } }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          success: true,
+          errors: [],
+          messages: [],
+          result: { id: 'dom-odd', hostname: 'odd.example.com', service: 'bookshop', environment: 'production', enabled: true }
+        }),
+        { status: 200 }
+      );
     };
-    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'shop.example.com'))).toMatchObject({ code: 'failed', message: expect.stringContaining('did not say whether it attached') });
+    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'shop.example.com'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('did not say whether it attached')
+    });
     // A timeout after the request went may have attached it, and is asked about the same way.
     cf.hook = (r) => {
       if (r.method !== 'PUT') return undefined;
-      domains().push({ id: 'dom-late', hostname: 'late.example.com', service: 'bookshop', environment: 'production', zone_id: ZONE, zone_name: 'example.com', cert_id: 'c', enabled: true, previews_enabled: false });
+      domains().push({
+        id: 'dom-late',
+        hostname: 'late.example.com',
+        service: 'bookshop',
+        environment: 'production',
+        zone_id: ZONE,
+        zone_name: 'example.com',
+        cert_id: 'c',
+        enabled: true,
+        previews_enabled: false
+      });
       return refusal(408, 0, 'Request timeout');
     };
     expect(await adapter.addDomain!(TOKEN, TARGET, 'late.example.com')).toMatchObject({ name: 'late.example.com' });
 
     // Cloudflare's own refusal (a DNS record already on the name) is said in its words.
-    cf.hook = (r) => (r.method === 'PUT' ? refusal(409, 100117, 'Hostname already has externally managed DNS records (A, CNAME, etc).') : undefined);
-    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'shop.example.com'))).toMatchObject({ code: 'failed', message: expect.stringContaining('externally managed DNS records') });
+    cf.hook = (r) =>
+      r.method === 'PUT' ? refusal(409, 100117, 'Hostname already has externally managed DNS records (A, CNAME, etc).') : undefined;
+    expect(await failure(adapter.addDomain!(TOKEN, TARGET, 'shop.example.com'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('externally managed DNS records')
+    });
   });
 
   it('is called off as the author asks, the request under way included', async () => {
@@ -302,7 +426,12 @@ describe('a Cloudflare Worker’s own domains', () => {
       return probe(hostname, signal);
     };
     const a = createCloudflareAdapter({ fetch: cf.fetch, probe: (h, s) => cf.probe(h, s), sleep: async () => undefined });
-    expect(await a.addDomain!(TOKEN, TARGET, 'www.example.com', ctrl.signal)).toEqual({ name: 'www.example.com', status: 'issuing-certificate', records: [], needsManagedDns: false });
+    expect(await a.addDomain!(TOKEN, TARGET, 'www.example.com', ctrl.signal)).toEqual({
+      name: 'www.example.com',
+      status: 'issuing-certificate',
+      records: [],
+      needsManagedDns: false
+    });
     expect(domains().map((d) => d.hostname)).toEqual(['www.example.com']);
   });
 });

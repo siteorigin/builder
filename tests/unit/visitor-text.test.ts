@@ -16,10 +16,26 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
-import { NOT_FOUND_COMPONENT, RUNTIME_DIR, STYLES_DIR, generateProject, notFoundLanguageSections, routeId, type LanguageSection } from '@generator/index';
+import {
+  NOT_FOUND_COMPONENT,
+  RUNTIME_DIR,
+  STYLES_DIR,
+  generateProject,
+  notFoundLanguageSections,
+  routeId,
+  type LanguageSection
+} from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { languageDirection, pageDirection, siteDirection } from '@shared/languages';
-import { NOT_FOUND_TEXT_KEYS, VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, builtInVisitorText, resolveVisitorText, visitorTextFor } from '@shared/visitor-text';
+import {
+  NOT_FOUND_TEXT_KEYS,
+  VISITOR_TEXT_GROUPS,
+  VISITOR_TEXT_KEYS,
+  VISITOR_TEXT_LANGUAGES,
+  builtInVisitorText,
+  resolveVisitorText,
+  visitorTextFor
+} from '@shared/visitor-text';
 import { BUILT_IN_LANGUAGES, builtInLanguage } from '@shared/built-in-language';
 import { NOT_FOUND_DEFAULTS, notFoundCopy } from '@shared/not-found';
 
@@ -29,10 +45,65 @@ const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find(
 
 describe('the way a language is written', () => {
   it('runs right to left for Arabic, Hebrew and their kin, and by the script a code names', () => {
-    for (const code of ['ar', 'AR', 'ar-EG', 'arz', 'ary', 'ARZ-EG', 'ary-MA', 'arz-Arab', 'apc', 'acm', 'aeb', 'afb', 'ajp', 'arb', 'bgn', 'mey', 'mey-MR', 'jrb', 'he', 'iw', 'he-IL', 'fa', 'fa-IR', 'ur', 'ps', 'dv', 'yi', 'ckb', 'syr', 'az-Arab', 'ku-Arab', 'pa-Arab', 'zh-Hebr']) expect(languageDirection(code), code).toBe('rtl');
-    for (const code of ['en', 'en-GB', 'fr-CA', 'de', 'zh-Hant-TW', 'ja', 'ar-Latn', 'arz-Latn', 'ary-Latn', 'acy', 'pga', 'xaa', 'mey-SN', 'az-Latn', 'az', 'ku', 'sr-Cyrl']) expect(languageDirection(code), code).toBe('ltr');
+    for (const code of [
+      'ar',
+      'AR',
+      'ar-EG',
+      'arz',
+      'ary',
+      'ARZ-EG',
+      'ary-MA',
+      'arz-Arab',
+      'apc',
+      'acm',
+      'aeb',
+      'afb',
+      'ajp',
+      'arb',
+      'bgn',
+      'mey',
+      'mey-MR',
+      'jrb',
+      'he',
+      'iw',
+      'he-IL',
+      'fa',
+      'fa-IR',
+      'ur',
+      'ps',
+      'dv',
+      'yi',
+      'ckb',
+      'syr',
+      'az-Arab',
+      'ku-Arab',
+      'pa-Arab',
+      'zh-Hebr'
+    ])
+      expect(languageDirection(code), code).toBe('rtl');
+    for (const code of [
+      'en',
+      'en-GB',
+      'fr-CA',
+      'de',
+      'zh-Hant-TW',
+      'ja',
+      'ar-Latn',
+      'arz-Latn',
+      'ary-Latn',
+      'acy',
+      'pga',
+      'xaa',
+      'mey-SN',
+      'az-Latn',
+      'az',
+      'ku',
+      'sr-Cyrl'
+    ])
+      expect(languageDirection(code), code).toBe('ltr');
     // A language written in another script in one region goes that script's way there (Unicode's likely subtags).
-    for (const code of ['pa-PK', 'az-IR', 'ku-IQ', 'ku-IR', 'uz-AF', 'tg-PK', 'kk-CN', 'ky-CN']) expect(languageDirection(code), code).toBe('rtl');
+    for (const code of ['pa-PK', 'az-IR', 'ku-IQ', 'ku-IR', 'uz-AF', 'tg-PK', 'kk-CN', 'ky-CN'])
+      expect(languageDirection(code), code).toBe('rtl');
     for (const code of ['pa', 'pa-IN', 'az-AZ', 'sd-IN', 'pa-Guru-PK']) expect(languageDirection(code), code).toBe('ltr');
     expect(languageDirection('sd')).toBe('rtl');
   });
@@ -57,8 +128,11 @@ describe('visitor text', () => {
   it('has every piece in every built-in language, with the same names to fill', () => {
     const fields = VISITOR_TEXT_GROUPS.flatMap((g) => g.fields);
     // Every piece but the not-found page's, which Site styles > Not-found page edits.
-    expect(fields.map((f) => f.key).sort()).toEqual(VISITOR_TEXT_KEYS.filter((k) => !(NOT_FOUND_TEXT_KEYS as readonly string[]).includes(k)).sort());
-    for (const code of BUILT_IN_LANGUAGES) for (const key of NOT_FOUND_TEXT_KEYS) expect(builtInVisitorText(code)[key].trim(), `${code} ${key}`).not.toBe('');
+    expect(fields.map((f) => f.key).sort()).toEqual(
+      VISITOR_TEXT_KEYS.filter((k) => !(NOT_FOUND_TEXT_KEYS as readonly string[]).includes(k)).sort()
+    );
+    for (const code of BUILT_IN_LANGUAGES)
+      for (const key of NOT_FOUND_TEXT_KEYS) expect(builtInVisitorText(code)[key].trim(), `${code} ${key}`).not.toBe('');
     for (const code of BUILT_IN_LANGUAGES) {
       const text = builtInVisitorText(code);
       for (const f of fields) {
@@ -88,7 +162,19 @@ describe('visitor text', () => {
     expect(builtInVisitorText('ja').searchNone).toBe('「{query}」に一致するページはありません。');
     expect(builtInVisitorText('ko').menu).toBe('메뉴');
     // The two forms of Chinese: an explicit script wins over the region, and nothing after "x" counts.
-    for (const [code, form] of [['zh', 'zh'], ['zh-CN', 'zh'], ['zh-Hans', 'zh'], ['zh-Hans-HK', 'zh'], ['zh-x-hk', 'zh'], ['zh-Hant', 'zh-Hant'], ['ZH-hant-cn', 'zh-Hant'], ['zh-TW', 'zh-Hant'], ['zh-HK', 'zh-Hant'], ['zh-MO', 'zh-Hant']] as const) expect(builtInLanguage(code), code).toBe(form);
+    for (const [code, form] of [
+      ['zh', 'zh'],
+      ['zh-CN', 'zh'],
+      ['zh-Hans', 'zh'],
+      ['zh-Hans-HK', 'zh'],
+      ['zh-x-hk', 'zh'],
+      ['zh-Hant', 'zh-Hant'],
+      ['ZH-hant-cn', 'zh-Hant'],
+      ['zh-TW', 'zh-Hant'],
+      ['zh-HK', 'zh-Hant'],
+      ['zh-MO', 'zh-Hant']
+    ] as const)
+      expect(builtInLanguage(code), code).toBe(form);
     expect(builtInVisitorText('zh-TW').skipLink).toBe('跳至內容');
     expect(builtInVisitorText('zh-CN').skipLink).toBe('跳到内容');
     for (const code of ['sv', 'ur', 'pl', 'xx', 'zhx']) expect(builtInLanguage(code), code).toBeNull();
@@ -96,7 +182,8 @@ describe('visitor text', () => {
 
   it('marks nothing as English on a page in a language with built-in wording, and uses the author’s override over it', () => {
     const site = { visitorText: { fr: { menu: 'Ouvrir le menu' }, 'zh-hant': { menu: '選單按鈕' } } };
-    for (const code of ['es', 'fr-CA', 'de', 'pt-BR', 'it', 'nl', 'ja', 'zh-CN', 'zh-TW', 'ko']) expect(resolveVisitorText(site, code).english, code).toEqual([]);
+    for (const code of ['es', 'fr-CA', 'de', 'pt-BR', 'it', 'nl', 'ja', 'zh-CN', 'zh-TW', 'ko'])
+      expect(resolveVisitorText(site, code).english, code).toEqual([]);
     expect(visitorTextFor(site, 'fr-CA')).toMatchObject({ menu: 'Ouvrir le menu', skipLink: 'Aller au contenu' });
     // A "zh-hant" override is read for exactly that code, and the Simplified wording is untouched.
     expect(visitorTextFor(site, 'zh-Hant').menu).toBe('選單按鈕');
@@ -105,7 +192,13 @@ describe('visitor text', () => {
   });
 
   it('takes the author’s wording for the exact language, then its primary language, then the built-in wording', () => {
-    const site = { visitorText: { ar: { menu: 'اعرض القائمة', skipLink: 'إلى المحتوى' }, 'ar-eg': { skipLink: 'على طول للمحتوى' }, sv: { menu: 'Öppna menyn' } } };
+    const site = {
+      visitorText: {
+        ar: { menu: 'اعرض القائمة', skipLink: 'إلى المحتوى' },
+        'ar-eg': { skipLink: 'على طول للمحتوى' },
+        sv: { menu: 'Öppna menyn' }
+      }
+    };
     expect(visitorTextFor(site, 'ar')).toMatchObject({ menu: 'اعرض القائمة', skipLink: 'إلى المحتوى', mainNav: 'القائمة الرئيسية' });
     expect(visitorTextFor(site, 'ar-EG')).toMatchObject({ menu: 'اعرض القائمة', skipLink: 'على طول للمحتوى' });
     expect(visitorTextFor(site, 'sv')).toMatchObject({ menu: 'Öppna menyn', mainNav: 'Main' });
@@ -124,15 +217,21 @@ describe('visitor text', () => {
     expect(sv.english).toEqual(VISITOR_TEXT_KEYS.filter((k) => k !== 'menu'));
     expect(sv.english).toContain('skipLink');
     expect(resolveVisitorText(site, 'sv-CA').english).toEqual(sv.english);
-    expect(resolveVisitorText({ visitorText: { 'sv-ca': { mainNav: 'Principal' }, ...site.visitorText } }, 'sv-CA').english).toEqual(sv.english.filter((k) => k !== 'mainNav'));
+    expect(resolveVisitorText({ visitorText: { 'sv-ca': { mainNav: 'Principal' }, ...site.visitorText } }, 'sv-CA').english).toEqual(
+      sv.english.filter((k) => k !== 'mainNav')
+    );
     expect(resolveVisitorText(site, 'ur').english).toEqual([...VISITOR_TEXT_KEYS]);
     expect(resolveVisitorText(site, 'sv').words).toMatchObject({ menu: 'Menu', skipLink: 'Skip to content', mainNav: 'Main' });
     // English pages, and languages with built-in wording or the author's, have nothing to mark.
-    for (const code of ['en', 'en-GB', 'EN-us', 'ar', 'ar-MA', 'he', 'iw']) expect(resolveVisitorText(site, code).english, code).toEqual([]);
+    for (const code of ['en', 'en-GB', 'EN-us', 'ar', 'ar-MA', 'he', 'iw'])
+      expect(resolveVisitorText(site, code).english, code).toEqual([]);
   });
 
   it('is set piece by piece through the site’s settings, and cleared back to the built-in wording', () => {
-    let s = apply(fresh(), { type: 'site.update', visitorText: { language: 'AR', text: { menu: '  اعرض القائمة  ', skipLink: 'إلى المحتوى' } } });
+    let s = apply(fresh(), {
+      type: 'site.update',
+      visitorText: { language: 'AR', text: { menu: '  اعرض القائمة  ', skipLink: 'إلى المحتوى' } }
+    });
     expect(s.site.visitorText).toEqual({ ar: { menu: 'اعرض القائمة', skipLink: 'إلى المحتوى' } });
     s = apply(s, { type: 'site.update', visitorText: { language: 'he', text: { menu: 'תפריט' } } });
     // One piece changes without touching the others.
@@ -142,19 +241,29 @@ describe('visitor text', () => {
     s = apply(s, { type: 'site.update', visitorText: { language: 'ar', text: { menu: '\u200b' } } });
     s = apply(s, { type: 'site.update', visitorText: { language: 'he', text: { menu: ' ' } } });
     expect(s.site.visitorText).toBeUndefined();
-    expect(() => apply(s, { type: 'site.update', visitorText: { language: '__proto__', text: { menu: 'x' } } })).toThrow(/Language must be a code/);
+    expect(() => apply(s, { type: 'site.update', visitorText: { language: '__proto__', text: { menu: 'x' } } })).toThrow(
+      /Language must be a code/
+    );
     // A piece that does not exist is turned down, naming the ones that do, even beside real ones.
-    expect(() => apply(s, { type: 'site.update', visitorText: { language: 'ar', text: { nonsense: 'x' } } })).toThrow(/“nonsense” is not a piece of visitor text\. Use one of: skipLink, menu,/);
-    expect(() => apply(s, { type: 'site.update', visitorText: { language: 'ar', text: { '': 'x', menu: 'y' } } })).toThrow(/“” is not a piece of visitor text/);
+    expect(() => apply(s, { type: 'site.update', visitorText: { language: 'ar', text: { nonsense: 'x' } } })).toThrow(
+      /“nonsense” is not a piece of visitor text\. Use one of: skipLink, menu,/
+    );
+    expect(() => apply(s, { type: 'site.update', visitorText: { language: 'ar', text: { '': 'x', menu: 'y' } } })).toThrow(
+      /“” is not a piece of visitor text/
+    );
     // Wording kept by hand under another case is read, and folded under the lower-case code by the next edit.
     const hand = structuredClone(s);
     hand.site.visitorText = { 'Ar-Eg': { menu: 'اعرض', skipLink: '\u200b', mainNav: 7 } } as never;
     expect(visitorTextFor(hand.site, 'ar-EG')).toMatchObject({ menu: 'اعرض', skipLink: 'انتقل إلى المحتوى', mainNav: 'القائمة الرئيسية' });
-    expect(apply(hand, { type: 'site.update', visitorText: { language: 'ar-EG', text: { mainNav: 'الرئيسية' } } }).site.visitorText).toEqual({ 'ar-eg': { menu: 'اعرض', mainNav: 'الرئيسية' } });
+    expect(
+      apply(hand, { type: 'site.update', visitorText: { language: 'ar-EG', text: { mainNav: 'الرئيسية' } } }).site.visitorText
+    ).toEqual({ 'ar-eg': { menu: 'اعرض', mainNav: 'الرئيسية' } });
     // Kept under two spellings, each piece comes from the lower-case one first, then the others; an edit keeps them all.
     hand.site.visitorText = { 'AR-EG': { skipLink: 'تخطَّ', menu: 'قديم' }, 'ar-eg': { menu: 'اعرض' } };
     expect(visitorTextFor(hand.site, 'ar-eg')).toMatchObject({ menu: 'اعرض', skipLink: 'تخطَّ' });
-    expect(apply(hand, { type: 'site.update', visitorText: { language: 'ar-eg', text: { mainNav: 'الرئيسية' } } }).site.visitorText).toEqual({ 'ar-eg': { menu: 'اعرض', skipLink: 'تخطَّ', mainNav: 'الرئيسية' } });
+    expect(
+      apply(hand, { type: 'site.update', visitorText: { language: 'ar-eg', text: { mainNav: 'الرئيسية' } } }).site.visitorText
+    ).toEqual({ 'ar-eg': { menu: 'اعرض', skipLink: 'تخطَّ', mainNav: 'الرئيسية' } });
   });
 
   it('gives the not-found page its default wording in the site’s language', () => {
@@ -179,9 +288,15 @@ describe('Site search and Contact form as they are placed (#2325)', () => {
     const placed = Object.values(s.pages[about.id].nodes).filter((n): n is InstanceNode => n.kind === 'instance');
     const search = placed.find((n) => s.components[n.definitionId].componentId === 'site.search')!;
     const form = placed.find((n) => s.components[n.definitionId].componentId === 'contact.form')!;
-    expect([search.props.label, search.props.buttonLabel, search.props.clearLabel, form.props.submitLabel].map((v) => v ?? '')).toEqual(['', '', '', '']);
+    expect([search.props.label, search.props.buttonLabel, search.props.clearLabel, form.props.submitLabel].map((v) => v ?? '')).toEqual([
+      '',
+      '',
+      '',
+      ''
+    ]);
     // Nor do the components fall back on English of their own.
-    for (const def of [search, form].map((n) => s.components[n.definitionId])) expect(def.source).not.toMatch(/(['"`])(Search for|Search|Clear search|Send message)\1/);
+    for (const def of [search, form].map((n) => s.components[n.definitionId]))
+      expect(def.source).not.toMatch(/(['"`])(Search for|Search|Clear search|Send message)\1/);
     expect(visitorTextFor(s.site, 'fr').searchClear).toBe('Effacer la recherche');
   });
 });
@@ -209,27 +324,46 @@ describe('the generated wording', () => {
       fillParts: (t: string, v: Record<string, unknown>) => Array<{ text: string; name?: string }>;
     };
     // What goes in is never read for names: a search for "{shown}" says just that.
-    expect(fill('{count} pages match “{query}”. The first {shown} are shown.', { count: 3, query: '{shown}', shown: 2 })).toBe('3 pages match “{shown}”. The first 2 are shown.');
+    expect(fill('{count} pages match “{query}”. The first {shown} are shown.', { count: 3, query: '{shown}', shown: 2 })).toBe(
+      '3 pages match “{shown}”. The first 2 are shown.'
+    );
     expect(fill('{index} of {count} {other}', { index: 1, count: 2 })).toBe('1 of 2 {other}');
-    expect(fillParts('{count} pages match “{query}”, {other}', { count: 3, query: 'x' })).toEqual([{ text: '3', name: 'count' }, { text: ' pages match “' }, { text: 'x', name: 'query' }, { text: '”, {other}' }]);
-    expect(fillParts('لا توجد صفحات تطابق «{query}».', { query: 'Studio 5' })).toEqual([{ text: 'لا توجد صفحات تطابق «' }, { text: 'Studio 5', name: 'query' }, { text: '».' }]);
+    expect(fillParts('{count} pages match “{query}”, {other}', { count: 3, query: 'x' })).toEqual([
+      { text: '3', name: 'count' },
+      { text: ' pages match “' },
+      { text: 'x', name: 'query' },
+      { text: '”, {other}' }
+    ]);
+    expect(fillParts('لا توجد صفحات تطابق «{query}».', { query: 'Studio 5' })).toEqual([
+      { text: 'لا توجد صفحات تطابق «' },
+      { text: 'Studio 5', name: 'query' },
+      { text: '».' }
+    ]);
     // A site in one language carries that language alone, and its layout names no other.
     const one = generateProject(fresh());
     expect(one.get(`${RUNTIME_DIR}/visitor-text.js`)).toContain('const SITE = "en";');
-    expect(one.get('src/routes/+layout.svelte')).toContain("import { visitorText, visitorTextLang } from '../lib/siteorigin/runtime/visitor-text.js';");
+    expect(one.get('src/routes/+layout.svelte')).toContain(
+      "import { visitorText, visitorTextLang } from '../lib/siteorigin/runtime/visitor-text.js';"
+    );
     // An English site has no English to mark.
     expect(one.get(`${RUNTIME_DIR}/visitor-text.js`)).toContain('const ENGLISH = {};');
     expect(one.get('src/routes/+layout.svelte')).not.toContain('speak(');
   });
 
   it('lists the pieces each language says in English, and only for languages without wording of their own (issue #1464)', () => {
-    const english = (s: ProjectState) => JSON.parse(/const ENGLISH = (.*);/.exec(generateProject(s).get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as Record<string, string[]>;
+    const english = (s: ProjectState) =>
+      JSON.parse(/const ENGLISH = (.*);/.exec(generateProject(s).get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as Record<string, string[]>;
     let s = apply(fresh(), { type: 'site.update', language: 'sv', visitorText: { language: 'sv', text: { menu: 'Menu' } } });
-    s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ur' }, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' });
+    s = apply(
+      s,
+      { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ur' },
+      { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' }
+    );
     const consent = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings', 'consentClose'];
     // The cart's and the storefront's words go only to a site that sells from a Shopify store, which this one does not.
     // Nor do the words of a form's Turnstile check, to a site without one.
-    const all = (drop: string[], banner = false) => VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k) && (banner || !consent.includes(k)) && !/^(cart|store|formCheck)/.test(k));
+    const all = (drop: string[], banner = false) =>
+      VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k) && (banner || !consent.includes(k)) && !/^(cart|store|formCheck)/.test(k));
     // No Light/Dark switch, language selector or consent banner on this site, so their words go nowhere, English or not.
     expect(english(s)).toEqual({ sv: all(['menu', 'themeToggle', 'languages']), ur: all(['themeToggle', 'languages']) });
     s = apply(s, { type: 'token.setColorScheme', mode: 'toggle' });
@@ -240,12 +374,20 @@ describe('the generated wording', () => {
     s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, linkTranslationTo: byTitle(s, 'Contact').id });
     expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
     // A site that shows the consent banner says its words too.
-    const asking = apply(s, { type: 'site.update', privacyConsent: true, integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } });
+    const asking = apply(s, {
+      type: 'site.update',
+      privacyConsent: true,
+      integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } }
+    });
     expect(english(asking)).toEqual({ sv: all(['menu'], true), ur: all([], true) });
     s = apply(s, { type: 'site.update', languageSelector: false });
     expect(english(s)).toEqual({ sv: all(['menu', 'languages']), ur: all(['languages']) });
     // Languages with wording of their own say none of it in English, and the export carries their words.
-    s = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'es' }, { type: 'page.update', pageId: Object.values(s.pages).find((p) => !['About', 'Contact'].includes(p.title))!.id, language: 'zh-TW' });
+    s = apply(
+      s,
+      { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'es' },
+      { type: 'page.update', pageId: Object.values(s.pages).find((p) => !['About', 'Contact'].includes(p.title))!.id, language: 'zh-TW' }
+    );
     expect(english(s)).toEqual({ sv: all(['menu', 'languages']), ur: all(['languages']) });
     const js = generateProject(s).get(`${RUNTIME_DIR}/visitor-text.js`)!;
     expect(js).toContain('Saltar al contenido');
@@ -277,7 +419,10 @@ function trilingualSite() {
   home.nodes[form.id] = form;
   home.rootIds.push(form.id);
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
-  header.props = { ...header.props, links: (header.props.links as Array<{ label: string }>).map((l) => (l.label === 'Contact' ? { ...l, sub: true } : l)) };
+  header.props = {
+    ...header.props,
+    links: (header.props.links as Array<{ label: string }>).map((l) => (l.label === 'Contact' ? { ...l, sub: true } : l))
+  };
   const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
   footer.props = { ...footer.props, contact: [{ id: 'c1', label: PHONE, link: { type: 'tel', target: '+15550134' } }] };
   const files = generateProject(s);
@@ -326,12 +471,16 @@ window.go = (id) => { go(id); flushSync(); };`;
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0empty') return '';
-          if (id === '\0$app/paths') return `export const base = ${JSON.stringify(base)}; export const resolve = (p) => base + p; export const asset = (p) => "/" + p;`;
+          if (id === '\0$app/paths')
+            return `export const base = ${JSON.stringify(base)}; export const resolve = (p) => base + p; export const asset = (p) => "/" + p;`;
           if (id === '\0$app/state') return compileModule(STATE_STUB, { filename: 'state.svelte.js', generate: 'client' }).js.code;
-          if (id === '\0$app/navigation') return 'export function afterNavigate() {} export function onNavigate() {} export function beforeNavigate() {} export function snapshot() {}';
+          if (id === '\0$app/navigation')
+            return 'export function afterNavigate() {} export function onNavigate() {} export function beforeNavigate() {} export function snapshot() {}';
           const text = src.get(id);
           if (text === undefined) return null;
-          return id.endsWith('.svelte') ? compile(text, { filename: id.slice(1), generate: 'client', css: 'injected', runes: true }).js.code : text;
+          return id.endsWith('.svelte')
+            ? compile(text, { filename: id.slice(1), generate: 'client', css: 'injected', runes: true }).js.code
+            : text;
         }
       }
     ],
@@ -384,7 +533,10 @@ describe.skipIf(!browserInstalled)('a site in Arabic, Hebrew and English in a br
 
   beforeAll(async () => {
     site = trilingualSite();
-    const [bundled, launched] = await Promise.allSettled([bundleSite(site.files), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    const [bundled, launched] = await Promise.allSettled([
+      bundleSite(site.files),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (bundled.status === 'rejected') throw bundled.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -395,7 +547,9 @@ describe.skipIf(!browserInstalled)('a site in Arabic, Hebrew and English in a br
   /** The site's home page in the site's language, as app.html starts it, at a width. */
   async function open(width: number): Promise<Page> {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
-    await page.setContent(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`);
+    await page.setContent(
+      `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`
+    );
     await page.addScriptTag({ content: script });
     return page;
   }
@@ -433,7 +587,9 @@ describe.skipIf(!browserInstalled)('a site in Arabic, Hebrew and English in a br
         // right.
         await page.getByRole('button', { name: submenu, exact: true }).click();
         const [left, right] = await page.locator('.so-header__sub').evaluate((el) => {
-          const style = (globalThis as unknown as { getComputedStyle: (e: unknown) => { paddingLeft: string; paddingRight: string } }).getComputedStyle(el);
+          const style = (
+            globalThis as unknown as { getComputedStyle: (e: unknown) => { paddingLeft: string; paddingRight: string } }
+          ).getComputedStyle(el);
           return [style.paddingLeft, style.paddingRight];
         });
         const [start, end] = [right, left];
@@ -481,7 +637,12 @@ describe.skipIf(!browserInstalled)('a site in Arabic, Hebrew and English in a br
       const form = page.locator('form.so-form__form');
       // The spam trap's label, which form-filling software reads, is in Arabic too (issue #3122).
       await expect(form.locator('.so-form__trap label').textContent()).resolves.toBe(`${ar.formHoneypot} `);
-      for (const [name, value] of [['name', 'ليلى'], ['email', 'layla@example.com'], ['message', 'مرحبا']]) await form.locator(`[name="${name}"]`).fill(value);
+      for (const [name, value] of [
+        ['name', 'ليلى'],
+        ['email', 'layla@example.com'],
+        ['message', 'مرحبا']
+      ])
+        await form.locator(`[name="${name}"]`).fill(value);
       // A stock form's button and messages are the site's visitor text in Arabic, never English beside it.
       await page.getByRole('button', { name: ar.formSubmit, exact: true }).click();
       await expect.poll(() => page.locator('.so-form__status').first().innerText()).toBe(ar.formSendingStatus);
@@ -491,12 +652,23 @@ describe.skipIf(!browserInstalled)('a site in Arabic, Hebrew and English in a br
       await expect(page.getByRole('button', { name: ar.formSubmit, exact: true }).count()).resolves.toBe(1);
       // A message the service turns down says so in Arabic too.
       status = 500;
-      for (const [name, value] of [['name', 'ليلى'], ['email', 'layla@example.com'], ['message', 'مرة أخرى']]) await form.locator(`[name="${name}"]`).fill(value);
+      for (const [name, value] of [
+        ['name', 'ليلى'],
+        ['email', 'layla@example.com'],
+        ['message', 'مرة أخرى']
+      ])
+        await form.locator(`[name="${name}"]`).fill(value);
       await page.getByRole('button', { name: ar.formSubmit, exact: true }).click();
       // Said as an alert, beside the (then empty) status line.
       await expect.poll(() => page.locator('.so-form__status--error[role="alert"]').innerText()).toBe(ar.formFailed);
       // An email address is typed left to right, whichever way the page runs.
-      await expect(form.locator('[name="email"]').evaluate((el) => (globalThis as unknown as { getComputedStyle: (e: unknown) => { direction: string } }).getComputedStyle(el).direction)).resolves.toBe('ltr');
+      await expect(
+        form
+          .locator('[name="email"]')
+          .evaluate(
+            (el) => (globalThis as unknown as { getComputedStyle: (e: unknown) => { direction: string } }).getComputedStyle(el).direction
+          )
+      ).resolves.toBe('ltr');
     } finally {
       await page.close();
     }
@@ -514,7 +686,10 @@ function englishFallbackSite() {
   s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ur' });
   s = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' });
   const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
-  header.props = { ...header.props, links: (header.props.links as Array<{ label: string }>).map((l) => (l.label === 'Contact' ? { ...l, sub: true } : l)) };
+  header.props = {
+    ...header.props,
+    links: (header.props.links as Array<{ label: string }>).map((l) => (l.label === 'Contact' ? { ...l, sub: true } : l))
+  };
   const files = generateProject(s);
   const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   return { files, css, routes: { home: '/', ur: routeId(byTitle(s, 'About').route), en: routeId(byTitle(s, 'Contact').route) } };
@@ -549,7 +724,10 @@ describe.skipIf(!browserInstalled)('English wording on a page in Swedish or Urdu
 
   beforeAll(async () => {
     site = englishFallbackSite();
-    const [bundled, launched] = await Promise.allSettled([bundleSite(site.files), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    const [bundled, launched] = await Promise.allSettled([
+      bundleSite(site.files),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (bundled.status === 'rejected') throw bundled.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -560,9 +738,22 @@ describe.skipIf(!browserInstalled)('English wording on a page in Swedish or Urdu
   it('marks the skip link, the menu, the navigation and the submenu as English where they fall back to it, without a reload', async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
     try {
-      await page.setContent(`<!doctype html><html lang="sv" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`);
+      await page.setContent(
+        `<!doctype html><html lang="sv" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`
+      );
       await page.addScriptTag({ content: script });
-      const english = (en: string | null, link: string, side: string, skip = en) => ({ skip, skipSide: side, nav: null, name: en, submenu: [['About', null], [' submenu', en]], link: [link], nameHidden: true });
+      const english = (en: string | null, link: string, side: string, skip = en) => ({
+        skip,
+        skipSide: side,
+        nav: null,
+        name: en,
+        submenu: [
+          ['About', null],
+          [' submenu', en]
+        ],
+        link: [link],
+        nameHidden: true
+      });
       const steps: Array<[string, string, string | null, ReturnType<typeof english>]> = [
         // route, the page's language, the menu button's mark (the author's Swedish "Menu" is Swedish), the rest
         [site.routes.home, 'sv', null, english('en', 'sv', 'left')],
@@ -623,10 +814,13 @@ async function prerender(files: Map<string, string>): Promise<(route: string) =>
           if (id === '\0entry') return entry;
           if (id === '\0empty') return { code: '', moduleType: 'js' };
           // Published at the site root, unless a test sets the base path it is published under.
-          if (id === '\0$app/paths') return "export const resolve = (p) => (globalThis.__base ?? '') + p; export const asset = (p) => '/' + p; export const base = '';";
+          if (id === '\0$app/paths')
+            return "export const resolve = (p) => (globalThis.__base ?? '') + p; export const asset = (p) => '/' + p; export const base = '';";
           // The page being prerendered, which the test sets before each render.
-          if (id === '\0$app/state') return "export const page = { get route() { return { id: globalThis.__route }; }, get url() { return new URL('https://site.test' + globalThis.__route); } };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
+          if (id === '\0$app/state')
+            return "export const page = { get route() { return { id: globalThis.__route }; }, get url() { return new URL('https://site.test' + globalThis.__route); } };";
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           if (path.endsWith('.css')) return { code: '', moduleType: 'js' };
@@ -636,7 +830,12 @@ async function prerender(files: Map<string, string>): Promise<(route: string) =>
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The layout did not bundle');
@@ -644,10 +843,16 @@ async function prerender(files: Map<string, string>): Promise<(route: string) =>
   try {
     const file = join(tmp, 'layout.mjs');
     writeFileSync(file, chunk.code);
-    const mod = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as { render: (c: unknown, o: { props: Record<string, unknown> }) => { body: string }; createRawSnippet: (f: () => { render: () => string }) => unknown; Layout: unknown };
+    const mod = (await import(/* @vite-ignore */ pathToFileURL(file).href)) as {
+      render: (c: unknown, o: { props: Record<string, unknown> }) => { body: string };
+      createRawSnippet: (f: () => { render: () => string }) => unknown;
+      Layout: unknown;
+    };
     return (route) => {
       (globalThis as unknown as { __route: string }).__route = route;
-      return mod.render(mod.Layout, { props: { children: mod.createRawSnippet(() => ({ render: () => '<div></div>' })) } }).body.replace(/<!--[\s\S]*?-->/g, '');
+      return mod
+        .render(mod.Layout, { props: { children: mod.createRawSnippet(() => ({ render: () => '<div></div>' })) } })
+        .body.replace(/<!--[\s\S]*?-->/g, '');
     };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -665,7 +870,11 @@ describe('English wording on a page in Swedish or Urdu, as the export prerenders
       menu: tag(html, /<span class="so-visually-hidden"[^>]*>Menu<\/span>/),
       nav: nav.replace(/ class="[^"]*"/, ''),
       // Svelte's scoping class, which it gives the element when its selectors could reach it, is no part of the wording.
-      name: nameId ? tag(html, new RegExp(`<span id="${nameId}"[^>]*>[^<]*</span>`)).replace(nameId, 'ID').replace(/ class="svelte-[a-z0-9]+"/, '') : '',
+      name: nameId
+        ? tag(html, new RegExp(`<span id="${nameId}"[^>]*>[^<]*</span>`))
+            .replace(nameId, 'ID')
+            .replace(/ class="svelte-[a-z0-9]+"/, '')
+        : '',
       submenu: tag(html, /<span class="so-visually-hidden">About[\s\S]*?submenu(<\/span>)+/)
     };
   };
@@ -680,9 +889,15 @@ describe('English wording on a page in Swedish or Urdu, as the export prerenders
       submenu: '<span class="so-visually-hidden">About<span lang="en"> submenu</span></span>'
     };
     const sv = read(page(site.routes.home));
-    expect({ ...sv, nav: sv.nav.replace(/"so-nav-name:[^"]+"/, '"ID"') }).toEqual({ ...marked, menu: '<span class="so-visually-hidden">Menu</span>' });
+    expect({ ...sv, nav: sv.nav.replace(/"so-nav-name:[^"]+"/, '"ID"') }).toEqual({
+      ...marked,
+      menu: '<span class="so-visually-hidden">Menu</span>'
+    });
     const ur = read(page(site.routes.ur));
-    expect({ ...ur, nav: ur.nav.replace(/"so-nav-name:[^"]+"/, '"ID"') }).toEqual({ ...marked, menu: '<span class="so-visually-hidden" lang="en">Menu</span>' });
+    expect({ ...ur, nav: ur.nav.replace(/"so-nav-name:[^"]+"/, '"ID"') }).toEqual({
+      ...marked,
+      menu: '<span class="so-visually-hidden" lang="en">Menu</span>'
+    });
     const en = read(page(site.routes.en));
     // The skip link is in the page's own English. The header is the site's Swedish one and says so (issue #2841), so
     // its wording in the page's English says that.
@@ -712,10 +927,16 @@ describe('English wording on a page in Swedish or Urdu, as the export prerenders
     expect(unnamed).toContain('aria-label="Home"');
     expect(unnamed).toContain('lang="en"');
     // The author's own name for the link is in the page's language, shown or not.
-    for (const props of [{ siteName: 'Atelier Nord', showSiteName: true, logo: null }, { siteName: 'Atelier Nord', showSiteName: false, logo: null }]) expect(await render(props)).not.toContain('lang=');
+    for (const props of [
+      { siteName: 'Atelier Nord', showSiteName: true, logo: null },
+      { siteName: 'Atelier Nord', showSiteName: false, logo: null }
+    ])
+      expect(await render(props)).not.toContain('lang=');
     // The skip link on that page is marked too, without the layout naming a language.
     const s2 = generateProject(s);
-    expect((await prerender(s2))('/')).toContain('<a class="so-skip-link" href="#main" lang="en" data-search-ignore="">Skip to content</a>');
+    expect((await prerender(s2))('/')).toContain(
+      '<a class="so-skip-link" href="#main" lang="en" data-search-ignore="">Skip to content</a>'
+    );
   });
 });
 
@@ -744,7 +965,9 @@ describe('the site’s own header and footer on a page in another language, as t
     expect(wrappers(arabic)).toEqual([english, english]);
     // The header opens its wrapper and the footer its own, after the page, which keeps the page's language.
     expect(arabic).toMatch(/<div class="so-shell-language" style="display: contents" lang="en" dir="ltr">\s*<header\b/);
-    expect(arabic).toMatch(/<main id="main">[\s\S]*<\/main>\s*<div class="so-shell-language" style="display: contents" lang="en" dir="ltr">\s*<footer\b/);
+    expect(arabic).toMatch(
+      /<main id="main">[\s\S]*<\/main>\s*<div class="so-shell-language" style="display: contents" lang="en" dir="ltr">\s*<footer\b/
+    );
     expect(arabic.slice(arabic.indexOf('<main id="main">'), arabic.indexOf('</main>'))).not.toContain('so-shell-language');
     // The menu button's name is the Arabic wording: it says so inside the English header.
     expect(menuMark(arabic)).toBe(' lang="ar"');
@@ -757,7 +980,13 @@ describe('the site’s own header and footer on a page in another language, as t
     const { s, ar } = arabicAbout();
     const res = applyOperations(s, [{ type: 'shell.localize', part: 'header', language: 'ar' }]);
     const [copy] = (res.results[0] as { nodeIds: string[] }).nodeIds;
-    const localized = apply(res.state, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: copy, prop: 'ctaLabel', value: 'احجز الآن' });
+    const localized = apply(res.state, {
+      type: 'instance.setProp',
+      owner: { kind: 'shell', id: 'header' },
+      nodeId: copy,
+      prop: 'ctaLabel',
+      value: 'احجز الآن'
+    });
     const files = generateProject(localized);
     // The Arabic header is the page's own; the footer is still the English one.
     const arabic = (await prerender(files))(ar);
@@ -768,7 +997,9 @@ describe('the site’s own header and footer on a page in another language, as t
     // An alias of the site's language is its language; a page in it running the other way still gets the site's.
     const hebrew = (direction?: 'ltr') => {
       const base = apply(fresh(), { type: 'site.update', language: 'he', ...(direction ? { direction } : {}) });
-      return generateProject(apply(base, { type: 'page.update', pageId: byTitle(base, 'About').id, language: 'iw' })).get('src/routes/+layout.svelte')!;
+      return generateProject(apply(base, { type: 'page.update', pageId: byTitle(base, 'About').id, language: 'iw' })).get(
+        'src/routes/+layout.svelte'
+      )!;
     };
     expect(hebrew()).not.toContain('SoShellLanguage');
     const forced = hebrew('ltr');
@@ -820,8 +1051,13 @@ describe('the visitor’s language selector, as the export prerenders it (issue 
     const en = '<a href="/club/about/" lang="en" hreflang="en" dir="ltr">English</a>';
     const ar = '<a href="/club/ar/جلسات/" lang="ar" hreflang="ar" dir="rtl">العربية</a>';
     const ur = '<a href="/club/ur/sessions/" lang="ur" hreflang="ur" dir="rtl">اردو</a>';
-    const current = (link: string) => link.replace(/^<a href="[^"]*"/, '<span class="so-language-selector__current" aria-current="page"').replace(/ hreflang="[^"]*"/, '').replace(/<\/a>$/, '</span>');
-    const nav = (label: string, ...items: string[]) => `<nav class="so-language-selector" ${label} data-search-ignore=""><ul class="so-language-selector__list">${items.map((i) => `<li>${i}</li>`).join('')}</ul></nav>`;
+    const current = (link: string) =>
+      link
+        .replace(/^<a href="[^"]*"/, '<span class="so-language-selector__current" aria-current="page"')
+        .replace(/ hreflang="[^"]*"/, '')
+        .replace(/<\/a>$/, '</span>');
+    const nav = (label: string, ...items: string[]) =>
+      `<nav class="so-language-selector" ${label} data-search-ignore=""><ul class="so-language-selector__list">${items.map((i) => `<li>${i}</li>`).join('')}</ul></nav>`;
     // In page order, the same on every version: the Arabic page is listed in the Arabic Home's section, which comes
     // first (#2294). The landmark is named in the page's language; Urdu has no built-in wording, so its name is
     // English, and says so.
@@ -829,7 +1065,13 @@ describe('the visitor’s language selector, as the export prerenders it (issue 
     expect(selector(page(routeId('/ar/جلسات/')))).toBe(nav('aria-label="اللغة"', current(ar), en, ur));
     expect(selector(page(routeId('/ur/sessions/')))).toBe(nav('aria-label="Language" lang="en"', ar, en, current(ur)));
     // Home's own set of versions is listed on Home's versions, never on the sessions pages; a page in one language has none.
-    expect(selector(page('/'))).toBe(nav('aria-label="Language"', current('<a href="/club/" lang="en" hreflang="en" dir="ltr">English</a>'), '<a href="/club/ar/" lang="ar" hreflang="ar" dir="rtl">العربية</a>'));
+    expect(selector(page('/'))).toBe(
+      nav(
+        'aria-label="Language"',
+        current('<a href="/club/" lang="en" hreflang="en" dir="ltr">English</a>'),
+        '<a href="/club/ar/" lang="ar" hreflang="ar" dir="rtl">العربية</a>'
+      )
+    );
     expect(selector(page(routeId(byTitle(s, 'Contact').route)))).toBe('');
     // It sits just before the shared header, after the skip link.
     const html = page(routeId('/about/'));
@@ -879,7 +1121,12 @@ function translatedHomeSite() {
   const files = generateProject(s);
   const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   const route = (title: string) => routeId(byTitle(s, title).route);
-  return { s, files, css, routes: { home: '/', ar: route('About'), ur: route('Contact'), sv: route('Équipe'), arHome: '/ar', urHome: '/ur' } };
+  return {
+    s,
+    files,
+    css,
+    routes: { home: '/', ar: route('About'), ur: route('Contact'), sv: route('Équipe'), arHome: '/ar', urHome: '/ur' }
+  };
 }
 
 describe.skipIf(!browserInstalled)('the site name on a translated page, in a browser', () => {
@@ -890,7 +1137,10 @@ describe.skipIf(!browserInstalled)('the site name on a translated page, in a bro
   beforeAll(async () => {
     site = translatedHomeSite();
     // Published under a sub-path, which the brand's address keeps.
-    const [bundled, launched] = await Promise.allSettled([bundleSite(site.files, '/exchange'), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    const [bundled, launched] = await Promise.allSettled([
+      bundleSite(site.files, '/exchange'),
+      chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+    ]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (bundled.status === 'rejected') throw bundled.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -901,7 +1151,9 @@ describe.skipIf(!browserInstalled)('the site name on a translated page, in a bro
   it('leads to Home in the page’s language when it has one, and to the default Home otherwise, without a reload', async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     try {
-      await page.setContent(`<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`);
+      await page.setContent(
+        `<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`
+      );
       await page.addScriptTag({ content: script });
       const steps: Array<[string, string]> = [
         [site.routes.home, '/exchange/'],
@@ -923,7 +1175,8 @@ describe.skipIf(!browserInstalled)('the site name on a translated page, in a bro
 });
 
 describe('Home in each language, as the export writes it (issue #1845)', () => {
-  const homes = (files: Map<string, string>) => JSON.parse(/\nconst HOME = (\{[\s\S]*?\});\n/.exec(files.get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as Record<string, string>;
+  const homes = (files: Map<string, string>) =>
+    JSON.parse(/\nconst HOME = (\{[\s\S]*?\});\n/.exec(files.get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as Record<string, string>;
 
   it('names a version of Home only while it is published and linked, an exact language at a time, in a cached run too', () => {
     const cache = new GenerationCache();
@@ -963,7 +1216,8 @@ describe('Home in each language, as the export writes it (issue #1845)', () => {
 
 describe('the not-found page in each language section (issue #1910)', () => {
   /** A section as the generated runtime lists it. */
-  const sections = (files: Map<string, string>) => JSON.parse(/\nconst SECTIONS = (\[[\s\S]*?\]);\n/.exec(files.get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as LanguageSection[];
+  const sections = (files: Map<string, string>) =>
+    JSON.parse(/\nconst SECTIONS = (\[[\s\S]*?\]);\n/.exec(files.get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as LanguageSection[];
 
   it('makes a section of each published, linked translation of Home, deepest first, in a cached run too', () => {
     const cache = new GenerationCache();
@@ -988,7 +1242,9 @@ describe('the not-found page in each language section (issue #1910)', () => {
     // A deeper section comes first, so an address under both is in the deeper one.
     const res = applyOperations(s, [{ type: 'page.duplicate', pageId: s.site.homePageId, title: 'الرئيسية مصر' }]);
     const eg = (res.results[0] as { pageId: string }).pageId;
-    expect(run(apply(res.state, { type: 'page.update', pageId: eg, route: '/ar/eg/', language: 'ar-EG', linkTranslationTo: s.site.homePageId }))).toEqual([{ route: '/ar/eg/', language: 'ar-EG', dir: 'rtl' }, ar, ur]);
+    expect(
+      run(apply(res.state, { type: 'page.update', pageId: eg, route: '/ar/eg/', language: 'ar-EG', linkTranslationTo: s.site.homePageId }))
+    ).toEqual([{ route: '/ar/eg/', language: 'ar-EG', dir: 'rtl' }, ar, ur]);
     // A site in one language has none.
     expect(run(fresh())).toEqual([]);
   });
@@ -1003,7 +1259,9 @@ describe('the not-found page in each language section (issue #1910)', () => {
       const load = async (state: ProjectState, name: string) => {
         const file = join(dir, `${name}.mjs`);
         writeFileSync(file, generateProject(state).get(`${RUNTIME_DIR}/visitor-text.js`)!);
-        return (await import(pathToFileURL(file).href)) as { missingSection: (path: string, resolve: (p: string) => string) => LanguageSection | null };
+        return (await import(pathToFileURL(file).href)) as {
+          missingSection: (path: string, resolve: (p: string) => string) => LanguageSection | null;
+        };
       };
       const { missingSection } = await load(s, 'site');
       const under = (path: string, base = '/exchange') => missingSection(path, (p) => base + p)?.language ?? null;
@@ -1022,7 +1280,10 @@ describe('the not-found page in each language section (issue #1910)', () => {
       // Under two sections, the deeper one; an empty segment inside the path is part of the address.
       const res = applyOperations(s, [{ type: 'page.duplicate', pageId: s.site.homePageId, title: 'الرئيسية مصر' }]);
       const eg = (res.results[0] as { pageId: string }).pageId;
-      const nested = await load(apply(res.state, { type: 'page.update', pageId: eg, route: '/ar/eg/', language: 'ar-EG', linkTranslationTo: s.site.homePageId }), 'nested');
+      const nested = await load(
+        apply(res.state, { type: 'page.update', pageId: eg, route: '/ar/eg/', language: 'ar-EG', linkTranslationTo: s.site.homePageId }),
+        'nested'
+      );
       const nestedUnder = (path: string) => nested.missingSection(path, (p) => '/exchange' + p)?.language ?? null;
       expect(nestedUnder('/exchange/ar/eg/missing')).toBe('ar-EG');
       expect(nestedUnder('/exchange/ar/egypt/missing')).toBe('ar');
@@ -1083,7 +1344,10 @@ describe('the not-found page in each language section (issue #1910)', () => {
       site.files = generateProject(site.s);
       // As 404.html starts at a missing address: no route, the not-found page inside the layout, until the visitor
       // moves on to a page.
-      const [bundled, launched] = await Promise.allSettled([bundleSite(site.files, '/exchange', null, '{#if page.route.id === null}<NotFound />{:else}<Page />{/if}'), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+      const [bundled, launched] = await Promise.allSettled([
+        bundleSite(site.files, '/exchange', null, '{#if page.route.id === null}<NotFound />{:else}<Page />{/if}'),
+        chromium.launch({ headless: true, executablePath: chromium.executablePath() })
+      ]);
       if (launched.status === 'fulfilled') browser = launched.value;
       if (bundled.status === 'rejected') throw bundled.reason;
       if (launched.status === 'rejected') throw launched.reason;
@@ -1096,14 +1360,20 @@ describe('the not-found page in each language section (issue #1910)', () => {
       const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
       try {
         await page.route('https://site.test/**', (route) =>
-          route.fulfill({ status: 404, contentType: 'text/html', body: `<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>` })
+          route.fulfill({
+            status: 404,
+            contentType: 'text/html',
+            body: `<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`
+          })
         );
         const response = await page.goto(`https://site.test${path}`);
         await page.addScriptTag({ content: script });
         await page.waitForFunction(`!!document.querySelector('.so-not-found__heading')`);
         if (then !== undefined) {
           await page.evaluate(`window.go(${JSON.stringify(then)})`);
-          return await page.evaluate(`({ lang: document.documentElement.lang, dir: document.documentElement.dir, notFound: !!document.querySelector('.so-not-found'), brand: document.querySelector('a.so-header__brand')?.getAttribute('href') })`);
+          return await page.evaluate(
+            `({ lang: document.documentElement.lang, dir: document.documentElement.dir, notFound: !!document.querySelector('.so-not-found'), brand: document.querySelector('a.so-header__brand')?.getAttribute('href') })`
+          );
         }
         return {
           status: response?.status(),
@@ -1161,10 +1431,18 @@ describe('the not-found page in each language section (issue #1910)', () => {
       const ways = async (path: string, lang: string) => {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
         try {
-          await page.route('https://site.test/**', (route) => route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"></head><body><div id="app"></div></body></html>' }));
+          await page.route('https://site.test/**', (route) =>
+            route.fulfill({
+              status: 404,
+              contentType: 'text/html',
+              body: '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"></head><body><div id="app"></div></body></html>'
+            })
+          );
           await page.goto(`https://site.test${path}`);
           await page.addScriptTag({ content: script });
-          await page.waitForFunction(`document.documentElement.lang === ${JSON.stringify(lang)} && !!document.querySelector('.so-not-found__links')`);
+          await page.waitForFunction(
+            `document.documentElement.lang === ${JSON.stringify(lang)} && !!document.querySelector('.so-not-found__links')`
+          );
           return await page.evaluate(`({
             search: document.querySelector('.so-not-found__search').getAttribute('action'),
             links: [...document.querySelectorAll('.so-not-found__links a')].map((a) => [a.getAttribute('href'), a.textContent, a.querySelector('span')?.getAttribute('lang') ?? null, a.querySelector('span')?.getAttribute('dir') ?? null, a.attributes.length])
@@ -1205,7 +1483,17 @@ describe('the not-found page in each language section (issue #1910)', () => {
       for (const path of ['/exchange/sessions/missing', '/exchange/ar-news/missing', '/exchange/sv/missing'])
         expect([path, await visit(path)]).toEqual([
           path,
-          expect.objectContaining({ status: 404, url: `https://site.test${path}`, lang: 'en', dir: 'ltr', title: `${NOT_FOUND_DEFAULTS.heading} · Test Studio`, heading: NOT_FOUND_DEFAULTS.heading, link: NOT_FOUND_DEFAULTS.linkLabel, href: '/exchange/', brand: '/exchange/' })
+          expect.objectContaining({
+            status: 404,
+            url: `https://site.test${path}`,
+            lang: 'en',
+            dir: 'ltr',
+            title: `${NOT_FOUND_DEFAULTS.heading} · Test Studio`,
+            heading: NOT_FOUND_DEFAULTS.heading,
+            link: NOT_FOUND_DEFAULTS.linkLabel,
+            href: '/exchange/',
+            brand: '/exchange/'
+          })
         ]);
     });
   });

@@ -67,10 +67,29 @@ await app.evaluate(({ ipcMain }) => {
   globalThis.fetch = async (input, init) => {
     const url = String(input?.url ?? input);
     if (!/^https:\/\/api\.(anthropic|openai)\.com\//.test(url)) return real(input, init);
-    if (!globalThis.__hostedAccepts) return url.includes('openai') ? json(401, { error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } }) : json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+    if (!globalThis.__hostedAccepts)
+      return url.includes('openai')
+        ? json(401, { error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } })
+        : json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
     return url.includes('openai')
-      ? json(200, { id: 'resp_fixture', object: 'response', status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [], model: 'fixture' })
-      : json(200, { id: 'msg_fixture', type: 'message', role: 'assistant', model: 'fixture', content: [{ type: 'text', text: 'OK' }], stop_reason: 'max_tokens', stop_sequence: null, usage: { input_tokens: 9, output_tokens: 1 } });
+      ? json(200, {
+          id: 'resp_fixture',
+          object: 'response',
+          status: 'incomplete',
+          incomplete_details: { reason: 'max_output_tokens' },
+          output: [],
+          model: 'fixture'
+        })
+      : json(200, {
+          id: 'msg_fixture',
+          type: 'message',
+          role: 'assistant',
+          model: 'fixture',
+          content: [{ type: 'text', text: 'OK' }],
+          stop_reason: 'max_tokens',
+          stop_sequence: null,
+          usage: { input_tokens: 9, output_tokens: 1 }
+        });
   };
 });
 const testAnswers = (result) => app.evaluate((_electron, r) => void (globalThis.__settingsTestResult = r), result);
@@ -84,8 +103,17 @@ const urlInput = win.locator('#settings-local-url');
 const STATUS = '.settings-status';
 const PROBLEM = '.settings-status.problem';
 const statusSays = (text) => win.locator(STATUS, { hasText: text }).first().waitFor({ timeout: 20000 });
-const button = (name) => win.locator('.modal').last().locator('button, [role="radio"], [role="tab"]').filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) }).first();
-const testButton = win.locator('.modal button').filter({ hasText: /^\s*Test/ }).first();
+const button = (name) =>
+  win
+    .locator('.modal')
+    .last()
+    .locator('button, [role="radio"], [role="tab"]')
+    .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) })
+    .first();
+const testButton = win
+  .locator('.modal button')
+  .filter({ hasText: /^\s*Test/ })
+  .first();
 
 async function setTheme(theme) {
   await win.emulateMedia({ colorScheme: theme });
@@ -98,7 +126,12 @@ async function dialogClip() {
   const view = win.viewportSize();
   const x = Math.max(0, Math.floor(box.x - 20));
   const y = Math.max(0, Math.floor(box.y - 20));
-  return { x, y, width: Math.min(view.width - x, Math.ceil(box.width + 40)), height: Math.min(view.height - y, Math.ceil(box.height + 40)) };
+  return {
+    x,
+    y,
+    width: Math.min(view.width - x, Math.ceil(box.width + 40)),
+    height: Math.min(view.height - y, Math.ceil(box.height + 40))
+  };
 }
 
 /** Capture a state; `check` must be visible at the moment of capture, in every theme. */
@@ -108,7 +141,11 @@ async function shot(state, check, themes = BOTH, { full = false, keepFocus = fal
     await win.mouse.move(4, 4);
     await pause(150);
     const write = async (name) => {
-      const visible = await win.locator(check).first().isVisible().catch(() => false);
+      const visible = await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
       const path = join(OUT, `${name}--${theme}.png`);
       await win.screenshot({ path, ...(full ? {} : { clip: await dialogClip() }) });
@@ -176,7 +213,10 @@ await shot('context', '.modal', LIGHT, { full: true, keepFocus: true });
 
 // ---- Keyboard shortcuts: Edit with AI's recorder ----
 const shortcutRow = '.modal .settings-shortcut';
-await win.locator(shortcutRow).getByRole('button', { name: /^Change/ }).focus();
+await win
+  .locator(shortcutRow)
+  .getByRole('button', { name: /^Change/ })
+  .focus();
 await win.keyboard.press('Enter');
 await win.locator('.modal .settings-shortcut .recording').first().waitFor();
 await pause(200);

@@ -6,7 +6,20 @@
 import { axesOf, findVariant, variantOptions } from '@shared/variants';
 import { propBindingValue } from '@shared/bindings';
 import { z } from 'zod';
-import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, ListItem, LinkValue, PageDoc, ProjectState, PropSchema, ScalarPropSchema, SlotDef, VariantAxis } from '@shared/types';
+import type {
+  ComponentDefinition,
+  GraphNode,
+  ImageValue,
+  InstanceNode,
+  ListItem,
+  LinkValue,
+  PageDoc,
+  ProjectState,
+  PropSchema,
+  ScalarPropSchema,
+  SlotDef,
+  VariantAxis
+} from '@shared/types';
 import { slotChildren } from '@shared/types';
 import { effectiveItem, followsPage, teaserFields } from '@shared/page-teasers';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
@@ -40,9 +53,17 @@ const MAX_SECTIONS = 16;
 const MAX_BLOCKS = 12;
 
 /** The installed theme whose design a section or block is, when not the site theme's (#3801): two themes may each ship one under the same componentId. */
-const PACK_ARG = z.string().min(1).max(40).optional().describe("The installed theme whose design this is, when not the site theme's. Omit for the site theme.");
+const PACK_ARG = z
+  .string()
+  .min(1)
+  .max(40)
+  .optional()
+  .describe("The installed theme whose design this is, when not the site theme's. Omit for the site theme.");
 
-const VARIANTS_ARG = z.record(z.string(), z.string()).optional().describe('Options by axis, such as { "tone": "muted", "layout": "two-columns" }. Axes left out keep their choice.');
+const VARIANTS_ARG = z
+  .record(z.string(), z.string())
+  .optional()
+  .describe('Options by axis, such as { "tone": "muted", "layout": "two-columns" }. Axes left out keep their choice.');
 
 /**
  * A block (a feature card, a callout, a signup form) placed in one of a section's slots. Other keys are kept for the
@@ -60,7 +81,8 @@ export const BLOCK_ARGS = z
 export type BlockInput = z.infer<typeof BLOCK_ARGS>;
 const BLOCK_KEYS = new Set(['componentId', 'packId', 'variant', 'variants', 'props']);
 
-const SLOTS_DESCRIPTION = 'For a section with slots, such as layout.section ("content") or layout.split ("primary", "secondary"): the blocks in each slot, in order. A slot sent sets its blocks: one of the same componentId is updated in place, others are added, and blocks left out go. Slots left out keep what they hold.';
+const SLOTS_DESCRIPTION =
+  'For a section with slots, such as layout.section ("content") or layout.split ("primary", "secondary"): the blocks in each slot, in order. A slot sent sets its blocks: one of the same componentId is updated in place, others are added, and blocks left out go. Slots left out keep what they hold.';
 
 export const SECTION_ARGS = z.object({
   componentId: z.string().min(1),
@@ -77,11 +99,14 @@ export const SECTION_ARGS = z.object({
 });
 export type SectionInput = Omit<z.infer<typeof SECTION_ARGS>, 'index'>;
 
-const DRAFT_DESCRIPTION = 'true keeps the page as a draft: editable and previewed, but left out of the exported website. false publishes it. Omit to leave it as it is. The home page is never a draft.';
+const DRAFT_DESCRIPTION =
+  'true keeps the page as a draft: editable and previewed, but left out of the exported website. false publishes it. Omit to leave it as it is. The home page is never a draft.';
 const LANGUAGE_DESCRIPTION = 'Language code such as "fr", when not the site language. "" uses the site language. Omit to leave it.';
-const TRANSLATION_DESCRIPTION = 'Slug of the page this one translates, such as "about": links them, joining any versions it has. Each version needs its own language; a page without one uses the site language. "" unlinks. Omit to leave it.';
+const TRANSLATION_DESCRIPTION =
+  'Slug of the page this one translates, such as "about": links them, joining any versions it has. Each version needs its own language; a page without one uses the site language. "" unlinks. Omit to leave it.';
 
-const SEO_TITLE_DESCRIPTION = 'Search result title, about 50 to 60 characters, a Chinese, Japanese or Korean character counting as two. "" uses the page title.';
+const SEO_TITLE_DESCRIPTION =
+  'Search result title, about 50 to 60 characters, a Chinese, Japanese or Korean character counting as two. "" uses the page title.';
 const SOCIAL_IMAGE_DESCRIPTION = 'Link preview image assetId. "" uses the site\'s.';
 const NOINDEX_DESCRIPTION = 'true keeps the page out of search engines and AI answers.';
 const CANONICAL_DESCRIPTION = 'The original https:// address, when published elsewhere first. "" uses its own.';
@@ -106,31 +131,33 @@ const SAMPLE_PRICE_PATH_CHARS = 200;
 export const SAMPLE_PRICES_DESCRIPTION =
   'Each price in these sections that you made up because the user gave none, by its place, such as "sections[2].props.plans[0].price" (a list item by its position as sent). Project health shows each as a sample price until the author changes it or keeps it as it is; sending it again unchanged leaves it a sample. Never list a price the user gave.';
 
-export const UPSERT_ARGS = z.object({
-  slug: z.string().min(1).max(SLUG_CHARS).describe('Page path such as "services" or "/about/team/". "home" or "/" is the home page.'),
-  title: z.string().min(1).max(80).optional().describe('Page title. Defaults to one made from the slug for a new page.'),
-  navLabel: z.string().max(40).optional(),
-  description: z.string().max(320).optional().describe('Search engine description.'),
-  seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe(SEO_TITLE_DESCRIPTION),
-  socialImage: z.string().max(200).optional().describe(SOCIAL_IMAGE_DESCRIPTION),
-  noindex: z.boolean().optional().describe(NOINDEX_DESCRIPTION),
-  searchHidden: z.boolean().optional().describe(SEARCH_HIDDEN_DESCRIPTION),
-  canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
-  draft: z.boolean().optional().describe(DRAFT_DESCRIPTION),
-  showHeader: z.boolean().optional().describe(SHOW_HEADER_DESCRIPTION),
-  showFooter: z.boolean().optional().describe(SHOW_FOOTER_DESCRIPTION),
-  preferStaticHtml: z.boolean().optional().describe(STATIC_HTML_DESCRIPTION),
-  language: z.string().max(20).optional().describe(LANGUAGE_DESCRIPTION),
-  translationOf: z.string().max(120).optional().describe(TRANSLATION_DESCRIPTION),
-  structuredData: STRUCTURED_DATA_PATCH_BRIEF.optional().describe(STRUCTURED_DATA_DESCRIPTION),
-  addToHeaderNav: z.boolean().optional(),
-  addToFooterNav: z.boolean().optional(),
-  removeOtherSections: z.boolean().optional(),
-  sections: z.array(SECTION_ARGS).min(1).max(MAX_SECTIONS).optional(),
-  placements: PLACEMENT_LIST.max(MAX_SECTIONS).optional(),
-  samplePrices: z.array(z.string().max(SAMPLE_PRICE_PATH_CHARS)).max(MAX_SAMPLE_PRICES).optional().describe(SAMPLE_PRICES_DESCRIPTION),
-  repair: z.boolean().optional().describe('After an error: sections holds only the failed sections, each with its index.')
-}).strict();
+export const UPSERT_ARGS = z
+  .object({
+    slug: z.string().min(1).max(SLUG_CHARS).describe('Page path such as "services" or "/about/team/". "home" or "/" is the home page.'),
+    title: z.string().min(1).max(80).optional().describe('Page title. Defaults to one made from the slug for a new page.'),
+    navLabel: z.string().max(40).optional(),
+    description: z.string().max(320).optional().describe('Search engine description.'),
+    seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe(SEO_TITLE_DESCRIPTION),
+    socialImage: z.string().max(200).optional().describe(SOCIAL_IMAGE_DESCRIPTION),
+    noindex: z.boolean().optional().describe(NOINDEX_DESCRIPTION),
+    searchHidden: z.boolean().optional().describe(SEARCH_HIDDEN_DESCRIPTION),
+    canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
+    draft: z.boolean().optional().describe(DRAFT_DESCRIPTION),
+    showHeader: z.boolean().optional().describe(SHOW_HEADER_DESCRIPTION),
+    showFooter: z.boolean().optional().describe(SHOW_FOOTER_DESCRIPTION),
+    preferStaticHtml: z.boolean().optional().describe(STATIC_HTML_DESCRIPTION),
+    language: z.string().max(20).optional().describe(LANGUAGE_DESCRIPTION),
+    translationOf: z.string().max(120).optional().describe(TRANSLATION_DESCRIPTION),
+    structuredData: STRUCTURED_DATA_PATCH_BRIEF.optional().describe(STRUCTURED_DATA_DESCRIPTION),
+    addToHeaderNav: z.boolean().optional(),
+    addToFooterNav: z.boolean().optional(),
+    removeOtherSections: z.boolean().optional(),
+    sections: z.array(SECTION_ARGS).min(1).max(MAX_SECTIONS).optional(),
+    placements: PLACEMENT_LIST.max(MAX_SECTIONS).optional(),
+    samplePrices: z.array(z.string().max(SAMPLE_PRICE_PATH_CHARS)).max(MAX_SAMPLE_PRICES).optional().describe(SAMPLE_PRICES_DESCRIPTION),
+    repair: z.boolean().optional().describe('After an error: sections holds only the failed sections, each with its index.')
+  })
+  .strict();
 export type UpsertArgs = z.infer<typeof UPSERT_ARGS>;
 
 const UPSERT_HEAD =
@@ -145,7 +172,7 @@ export const UPSERT_DESCRIPTION = `${UPSERT_HEAD} ${UPSERT_TAIL}`;
 export const UPSERT_BLOCKS_DESCRIPTION = `${UPSERT_HEAD} ${UPSERT_BLOCKS} ${UPSERT_TAIL}`;
 
 const UPSERT_BRIEF_HEAD =
-  'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked.';
+  "Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author's own unless asked.";
 const UPSERT_BRIEF_TAIL =
   'Links may use routes of pages not built yet. A contact form\'s formName names it in Netlify Forms and in the site\'s analytics: give each form on a site its own. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave. samplePrices names each price you made up, by place ("sections[2].props.plans[0].price"). News and blog posts are entries of the "posts" collection, never pages.';
 export const UPSERT_BRIEF = `${UPSERT_BRIEF_HEAD} ${UPSERT_BRIEF_TAIL}`;
@@ -224,7 +251,9 @@ export function shareChoiceLists(issues: FieldIssue[]): FieldIssue[] {
 /** A call refused for problems in its fields, each named by its path (in details.fields) and in the message. */
 export function fieldError(issues: FieldIssue[], note: string): ToolOutcome {
   const shared = shareChoiceLists(issues);
-  return toolError('VALIDATION_FAILED', `${shared.map((i) => `${i.field}: ${i.message}`).join('; ')}. ${note}`, { details: { fields: shared } });
+  return toolError('VALIDATION_FAILED', `${shared.map((i) => `${i.field}: ${i.message}`).join('; ')}. ${note}`, {
+    details: { fields: shared }
+  });
 }
 
 /**
@@ -232,12 +261,19 @@ export function fieldError(issues: FieldIssue[], note: string): ToolOutcome {
  * one per axis, so tone and layout can be set together. Returns undefined when nothing is picked. `at` prefixes the
  * field names of any problems (for example "sections[2].").
  */
-export function chooseVariants(def: ComponentDefinition, variant: string | undefined, variants: Record<string, string> | undefined, at: string, issues: FieldIssue[]): Record<string, string> | undefined {
+export function chooseVariants(
+  def: ComponentDefinition,
+  variant: string | undefined,
+  variants: Record<string, string> | undefined,
+  at: string,
+  issues: FieldIssue[]
+): Record<string, string> | undefined {
   const out: Record<string, string> = {};
   const options = () => [...new Set(variantOptions(def).map((o) => o.id))].join(', ') || 'none';
   if (variant !== undefined) {
     const found = findVariant(def, variant);
-    if ('error' in found) issues.push({ field: `${at}variant`, message: `"${def.name}" has no variant "${variant}". Variants: ${options()}` });
+    if ('error' in found)
+      issues.push({ field: `${at}variant`, message: `"${def.name}" has no variant "${variant}". Variants: ${options()}` });
     else out[found.axis] = found.id;
   }
   for (const [axis, id] of Object.entries(variants ?? {})) {
@@ -247,7 +283,10 @@ export function chooseVariants(def: ComponentDefinition, variant: string | undef
       continue;
     }
     if (Object.hasOwn(out, axis) && out[axis] !== found.id) {
-      issues.push({ field: `${at}variants.${axis}`, message: `conflicts with variant "${variant}", which is a ${axis} option. Send one choice per axis.` });
+      issues.push({
+        field: `${at}variants.${axis}`,
+        message: `conflicts with variant "${variant}", which is a ${axis} option. Send one choice per axis.`
+      });
       continue;
     }
     out[axis] = found.id;
@@ -265,7 +304,12 @@ export function variantsJsonSchema(def: ComponentDefinition, describe = false): 
   if (axes.length < 2) return null;
   return {
     type: 'object',
-    properties: Object.fromEntries(axes.map(([axis, a]) => [axis, { type: 'string', enum: Object.keys(a.options), ...(describe && a.label ? { description: a.label } : {}) }])),
+    properties: Object.fromEntries(
+      axes.map(([axis, a]) => [
+        axis,
+        { type: 'string', enum: Object.keys(a.options), ...(describe && a.label ? { description: a.label } : {}) }
+      ])
+    ),
     additionalProperties: false,
     ...(describe ? { description: 'One option per axis, such as tone and layout together. Axes left out keep their choice.' } : {})
   };
@@ -285,12 +329,16 @@ const isThemeBlock = (def: ComponentDefinition | undefined): boolean => def?.own
  */
 function themeDesign(state: ProjectState, componentId: string, packId?: string): ComponentDefinition | undefined {
   // Another theme is looked up strictly: never the default theme in place of one this app doesn't have.
-  const themed = packId === undefined ? catalogueComponent(state.site.themeId, componentId) : findTheme(packId)?.components.find((c) => c.componentId === componentId);
+  const themed =
+    packId === undefined
+      ? catalogueComponent(state.site.themeId, componentId)
+      : findTheme(packId)?.components.find((c) => c.componentId === componentId);
   return themed && Object.hasOwn(state.components, themed.id) ? state.components[themed.id] : themed;
 }
 
 /** The theme a call names, or undefined for the site theme's: naming the site theme outright reads as a bare ID does. */
-const namedPack = (state: ProjectState, packId: string | undefined): string | undefined => (packId !== undefined && packId !== state.site.themeId ? packId : undefined);
+const namedPack = (state: ProjectState, packId: string | undefined): string | undefined =>
+  packId !== undefined && packId !== state.site.themeId ? packId : undefined;
 
 type DefinitionRef = { componentId: string; packId?: string } | { definitionId: string };
 
@@ -301,7 +349,8 @@ type DefinitionRef = { componentId: string; packId?: string } | { definitionId: 
 function sectionDefinition(state: ProjectState, id: string, packId?: string): { def: ComponentDefinition; ref: DefinitionRef } | null {
   const pack = namedPack(state, packId);
   const themed = themeDesign(state, id, pack);
-  if (themed && themed.category !== 'shell' && !isThemeBlock(themed)) return { def: themed, ref: { componentId: id, ...(pack ? { packId: pack } : {}) } };
+  if (themed && themed.category !== 'shell' && !isThemeBlock(themed))
+    return { def: themed, ref: { componentId: id, ...(pack ? { packId: pack } : {}) } };
   // A theme named, the site's included, is that theme's section: never a project component by its definition ID.
   if (packId !== undefined) return null;
   const own = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
@@ -313,10 +362,12 @@ function sectionDefinition(state: ProjectState, id: string, packId?: string): { 
 function blockDefinition(state: ProjectState, id: string, packId?: string): { def: ComponentDefinition; ref: DefinitionRef } | null {
   const pack = namedPack(state, packId);
   const themed = themeDesign(state, id, pack);
-  if (themed && themed.category !== 'shell' && isThemeBlock(themed)) return { def: themed, ref: { componentId: id, ...(pack ? { packId: pack } : {}) } };
+  if (themed && themed.category !== 'shell' && isThemeBlock(themed))
+    return { def: themed, ref: { componentId: id, ...(pack ? { packId: pack } : {}) } };
   if (packId !== undefined) return null;
   const own = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
-  if (own && own.owner === 'project' && own.category !== 'shell' && definitionRole(state, own.id) === 'element') return { def: own, ref: { definitionId: id } };
+  if (own && own.owner === 'project' && own.category !== 'shell' && definitionRole(state, own.id) === 'element')
+    return { def: own, ref: { definitionId: id } };
   return null;
 }
 
@@ -327,12 +378,15 @@ function slotBlocks(state: ProjectState, offered: (d: ComponentDefinition) => bo
       const d = themeDesign(state, e.componentId);
       return d && d.category !== 'shell' && isThemeBlock(d) && offered(d) ? [d] : [];
     }),
-    ...Object.values(state.components).filter((d) => d.owner === 'project' && d.category !== 'shell' && definitionRole(state, d.id) === 'element' && offered(d))
+    ...Object.values(state.components).filter(
+      (d) => d.owner === 'project' && d.category !== 'shell' && definitionRole(state, d.id) === 'element' && offered(d)
+    )
   ];
 }
 
 /** What a request may call the blocks the page tool places: each one's name and componentId (see asksForBlocks). */
-export const slotBlockNames = (state: ProjectState): string[] => slotBlocks(state).flatMap((d) => [d.name, d.owner === 'project' ? d.id : (d.componentId ?? d.id)]);
+export const slotBlockNames = (state: ProjectState): string[] =>
+  slotBlocks(state).flatMap((d) => [d.name, d.owner === 'project' ? d.id : (d.componentId ?? d.id)]);
 
 /** A slot's declaration as it can be enforced: one damaged by hand decides nothing, as the engine reads it. */
 const usableSlot = (def: ComponentDefinition, name: string): SlotDef | undefined => {
@@ -361,7 +415,8 @@ function slotHome(state: ProjectState, block: ComponentDefinition): { componentI
 /** Why a block cannot be one of the page's sections, and the section slot that takes it instead. */
 function blockAsSection(state: ProjectState, block: ComponentDefinition, componentId: string, packId?: string): string {
   const home = slotHome(state, block);
-  if (!home) return `"${componentId}" is a block, not a section: it goes inside a section's slot or a column, and no section of this theme has a slot that takes it.`;
+  if (!home)
+    return `"${componentId}" is a block, not a section: it goes inside a section's slot or a column, and no section of this theme has a slot that takes it.`;
   const pack = packId ? `, "packId": "${packId}"` : '';
   return `"${componentId}" is a block, not a section: it goes in a section's slots. Send it as { "componentId": "${home.componentId}", "slots": { "${home.slot}": [{ "componentId": "${componentId}"${pack}, "props": { ... } }] } } in its place, or in a slot of another section that has them.`;
 }
@@ -370,16 +425,34 @@ function blockAsSection(state: ProjectState, block: ComponentDefinition, compone
  * Why another theme named by a section or block has nothing under its componentId (#3801): the theme isn't installed,
  * or it ships no such section or block. Null when the theme has the component, so its role is what is wrong.
  */
-function namedPackProblem(packId: string, componentId: string, block: boolean): { field: 'packId' | 'componentId'; message: string } | null {
+function namedPackProblem(
+  packId: string,
+  componentId: string,
+  block: boolean
+): { field: 'packId' | 'componentId'; message: string } | null {
   const pack = findTheme(packId);
-  if (!pack) return { field: 'packId', message: `the theme "${packId}" is not installed. Installed themes: ${listThemes().map((t) => t.id).join(', ')}` };
+  if (!pack)
+    return {
+      field: 'packId',
+      message: `the theme "${packId}" is not installed. Installed themes: ${listThemes()
+        .map((t) => t.id)
+        .join(', ')}`
+    };
   if (pack.components.some((c) => c.componentId === componentId && c.category !== 'shell')) return null;
-  const names = catalogueEntries(packId).filter((e) => !!e.block === block).map((e) => e.componentId).join(', ') || 'none';
-  return { field: 'componentId', message: `${pack.name} (${packId}) has no ${block ? 'block' : 'section'} "${componentId}". Its ${block ? 'blocks' : 'sections'}: ${names}` };
+  const names =
+    catalogueEntries(packId)
+      .filter((e) => !!e.block === block)
+      .map((e) => e.componentId)
+      .join(', ') || 'none';
+  return {
+    field: 'componentId',
+    message: `${pack.name} (${packId}) has no ${block ? 'block' : 'section'} "${componentId}". Its ${block ? 'blocks' : 'sections'}: ${names}`
+  };
 }
 
 /** A lowercase address, in any script ("/about/", "/お問い合わせ/"); a capitalised word is a label, not an address. */
-const ROUTE_LIKE = /^\/?[\p{Ll}\p{Lo}\p{Lm}\p{Nd}][\p{Ll}\p{Lo}\p{Lm}\p{M}\p{Nd}-]*(\/[\p{Ll}\p{Lo}\p{Lm}\p{Nd}][\p{Ll}\p{Lo}\p{Lm}\p{M}\p{Nd}-]*)*\/?$/u;
+const ROUTE_LIKE =
+  /^\/?[\p{Ll}\p{Lo}\p{Lm}\p{Nd}][\p{Ll}\p{Lo}\p{Lm}\p{M}\p{Nd}-]*(\/[\p{Ll}\p{Lo}\p{Lm}\p{Nd}][\p{Ll}\p{Lo}\p{Lm}\p{M}\p{Nd}-]*)*\/?$/u;
 
 const pageAtRoute = (state: ProjectState, route: string): PageDoc | undefined => Object.values(state.pages).find((p) => p.route === route);
 
@@ -388,7 +461,12 @@ const pageAtRoute = (state: ProjectState, route: string): PageDoc | undefined =>
  * exist yet. Anything that is not a route is left for the value normalizer.
  */
 function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pendingRoute?: string } {
-  const raw = typeof v === 'string' ? v : v && typeof v === 'object' && (v as LinkValue).type === 'page' ? String((v as LinkValue).target ?? '') : null;
+  const raw =
+    typeof v === 'string'
+      ? v
+      : v && typeof v === 'object' && (v as LinkValue).type === 'page'
+        ? String((v as LinkValue).target ?? '')
+        : null;
   if (raw === null || !raw || Object.hasOwn(state.pages, raw) || raw === '/') {
     if (raw === '/') return { value: { type: 'page', target: state.site.homePageId } };
     return { value: v };
@@ -406,7 +484,15 @@ function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pe
   const { anchor, newTab } = (v && typeof v === 'object' ? v : {}) as Partial<LinkValue>;
   const archive = archivePages(state).find((p) => p.page === 1 && p.route.toLowerCase() === route.toLowerCase());
   if (archive && anchor) return { value: v };
-  if (archive) return { value: { type: 'collection', target: archive.collectionId, ...(archive.term ? { term: { taxonomy: archive.term.taxonomy, id: archive.term.id } } : {}), ...(newTab ? { newTab } : {}) } };
+  if (archive)
+    return {
+      value: {
+        type: 'collection',
+        target: archive.collectionId,
+        ...(archive.term ? { term: { taxonomy: archive.term.taxonomy, id: archive.term.id } } : {}),
+        ...(newTab ? { newTab } : {})
+      }
+    };
   return { value: { type: 'none', target: '' }, pendingRoute: route };
 }
 
@@ -434,7 +520,8 @@ function storedIfUnchanged(schema: PropSchema, sent: unknown, stored: unknown, s
   if (same(sent, stored)) return stored;
   const was = stored as Partial<LinkValue & ImageValue> | null;
   if (!was || typeof was !== 'object') return undefined;
-  if (schema.type === 'link' && typeof sent === 'string' && was.type === 'page' && was.target === sent && !Object.hasOwn(state.pages, sent)) return stored;
+  if (schema.type === 'link' && typeof sent === 'string' && was.type === 'page' && was.target === sent && !Object.hasOwn(state.pages, sent))
+    return stored;
   // Only the settings it leaves out come from the stored image: one it sends is the one it means.
   if (
     schema.type === 'image' &&
@@ -472,7 +559,10 @@ export function checkProps(
   for (const [k, v] of Object.entries(props)) {
     const schema: PropSchema | undefined = Object.hasOwn(def.properties, k) ? def.properties[k] : undefined;
     if (!schema) {
-      issues.push({ field: `${path}.${k}`, message: `"${def.name}" has no property "${k}". Properties: ${Object.keys(def.properties).join(', ')}` });
+      issues.push({
+        field: `${path}.${k}`,
+        message: `"${def.name}" has no property "${k}". Properties: ${Object.keys(def.properties).join(', ')}`
+      });
       continue;
     }
     if (schema.type === 'list' && schema.feed) {
@@ -522,7 +612,8 @@ export function checkProps(
       const kept = storedProp(k);
       const storedItems = Array.isArray(kept) ? (kept as unknown[]).filter((x): x is ListItem => isRow(x) && typeof x.id === 'string') : [];
       // An id two stored items share names neither of them.
-      const storedItem = (id: unknown) => (typeof id === 'string' && storedItems.filter((x) => x.id === id).length === 1 ? storedItems.find((x) => x.id === id) : undefined);
+      const storedItem = (id: unknown) =>
+        typeof id === 'string' && storedItems.filter((x) => x.id === id).length === 1 ? storedItems.find((x) => x.id === id) : undefined;
       // Links written as routes resolve first, so items are matched to stored ones as the write matches them.
       const waiting = new Set<string>();
       const rows = v.map((it, i) => {
@@ -563,7 +654,10 @@ export function checkProps(
           }
           const fs = Object.hasOwn(schema.fields, f) ? schema.fields[f] : undefined;
           if (!fs) {
-            issues.push({ field: `${itemPath}.${f}`, message: `${schema.itemLabel} has no field "${f}". Fields: ${Object.keys(schema.fields).join(', ')}` });
+            issues.push({
+              field: `${itemPath}.${f}`,
+              message: `${schema.itemLabel} has no field "${f}". Fields: ${Object.keys(schema.fields).join(', ')}`
+            });
             continue;
           }
           if (waiting.has(`${i}|${f}`)) continue;
@@ -600,17 +694,29 @@ function checkValue(run: () => unknown, field: string, issues: FieldIssue[]) {
 // ---------------------------------------------------------------------------
 
 /** The menu of the header or footer a page shows: in the page's language (shared/shell-languages.ts). */
-function shellLinks(state: ProjectState, shell: 'header' | 'footer', pageId: string): { node: InstanceNode; schema: Extract<PropSchema, { type: 'list' }>; items: ListItem[] } | null {
+function shellLinks(
+  state: ProjectState,
+  shell: 'header' | 'footer',
+  pageId: string
+): { node: InstanceNode; schema: Extract<PropSchema, { type: 'list' }>; items: ListItem[] } | null {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   const menu = shellMenu(state, shell, page ? pageLanguage(state.site, page) : undefined);
   // An unset list shows its default items, and an insertion starts from them.
-  return menu && { ...menu, items: (menu.node.props.links as ListItem[] | undefined) ?? (menu.schema.default as ListItem[] | undefined) ?? [] };
+  return (
+    menu && { ...menu, items: (menu.node.props.links as ListItem[] | undefined) ?? (menu.schema.default as ListItem[] | undefined) ?? [] }
+  );
 }
 
-function navOps(state: ProjectState, shell: 'header' | 'footer', pageId: string, label: string): { ops: EditOperation[]; status: 'added' | 'present' | 'locked' | 'full' | 'unavailable' } {
+function navOps(
+  state: ProjectState,
+  shell: 'header' | 'footer',
+  pageId: string,
+  label: string
+): { ops: EditOperation[]; status: 'added' | 'present' | 'locked' | 'full' | 'unavailable' } {
   const menu = shellLinks(state, shell, pageId);
   if (!menu) return { ops: [], status: 'unavailable' };
-  if (menu.items.some((i) => (i.link as LinkValue | undefined)?.type === 'page' && (i.link as LinkValue).target === pageId)) return { ops: [], status: 'present' };
+  if (menu.items.some((i) => (i.link as LinkValue | undefined)?.type === 'page' && (i.link as LinkValue).target === pageId))
+    return { ops: [], status: 'present' };
   // A menu its author locked (#2404) takes no link, however much room it has: the lock is the reason to give.
   if (lockedAt(state.site.shell[shell], menu.node.id)) return { ops: [], status: 'locked' };
   // In the header, a page inside another goes under that page's link, as Add page puts it (see headerMenuSlot).
@@ -620,7 +726,10 @@ function navOps(state: ProjectState, shell: 'header' | 'footer', pageId: string,
   if (!(slot.sub ? room.sub : room.top)) return { ops: [], status: 'full' };
   const item = { label, link: { type: 'page', target: pageId }, ...(slot.sub ? { sub: true } : {}) };
   const at = slot.index < menu.items.length ? { index: slot.index } : {};
-  return { status: 'added', ops: [{ type: 'instance.listInsert', owner: { kind: 'shell', id: shell }, nodeId: menu.node.id, prop: 'links', ...at, item }] };
+  return {
+    status: 'added',
+    ops: [{ type: 'instance.listInsert', owner: { kind: 'shell', id: shell }, nodeId: menu.node.id, prop: 'links', ...at, item }]
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -651,7 +760,14 @@ const stillWaiting = (state: ProjectState, p: PendingLink) => {
  * `skip` names links this call replaces with a value of its own: they are neither filled nor kept. A run limited to one
  * page (`limit`) fills only links on that page: one waiting on another page keeps waiting.
  */
-function pendingLinkOps(state: ProjectState, memory: MacroMemory, route: string, pageId: string, skip?: (p: PendingLink) => boolean, limit?: string | null): { ops: EditOperation[]; filled: PendingLink[] } {
+function pendingLinkOps(
+  state: ProjectState,
+  memory: MacroMemory,
+  route: string,
+  pageId: string,
+  skip?: (p: PendingLink) => boolean,
+  limit?: string | null
+): { ops: EditOperation[]; filled: PendingLink[] } {
   const ops: EditOperation[] = [];
   const filled: PendingLink[] = [];
   for (const p of memory.pendingLinks) {
@@ -675,7 +791,11 @@ function pendingLinkOps(state: ProjectState, memory: MacroMemory, route: string,
  * `deferred`: routes that exist, whose links wait on pages a run limited to one page may not change; a run that may
  * change those pages connects them.
  */
-export async function connectPendingLinks(host: ToolHost, memory: MacroMemory, key: string): Promise<{ outcome?: Extract<ToolOutcome, { ok: true }>; missing: string[]; deferred: string[]; error?: string }> {
+export async function connectPendingLinks(
+  host: ToolHost,
+  memory: MacroMemory,
+  key: string
+): Promise<{ outcome?: Extract<ToolOutcome, { ok: true }>; missing: string[]; deferred: string[]; error?: string }> {
   const state = host.state();
   memory.pendingLinks = memory.pendingLinks.filter((p) => stillWaiting(state, p));
   const ops: EditOperation[] = [];
@@ -691,13 +811,22 @@ export async function connectPendingLinks(host: ToolHost, memory: MacroMemory, k
   let outcome: Extract<ToolOutcome, { ok: true }> | undefined;
   if (ops.length) {
     const res = await host.apply(ops, host.revision(), 'Connect page links', key);
-    if (!res.ok) return { missing: [...new Set(memory.pendingLinks.map((p) => p.route))], deferred: [], error: res.error?.message ?? 'The links could not be connected.' };
+    if (!res.ok)
+      return {
+        missing: [...new Set(memory.pendingLinks.map((p) => p.route))],
+        deferred: [],
+        error: res.error?.message ?? 'The links could not be connected.'
+      };
     outcome = { ok: true, mutated: true, ops, results: res.results, content: { revision: res.revision } };
   }
   memory.pendingLinks = memory.pendingLinks.filter((p) => !filled.includes(p));
   // Only a route no page has is missing: a link on another page that a run limited to one page leaves waiting is not.
   const routes = [...new Set(memory.pendingLinks.map((p) => p.route))];
-  return { outcome, missing: routes.filter((r) => !pageAtRoute(state, r)), deferred: limit ? routes.filter((r) => pageAtRoute(state, r)) : [] };
+  return {
+    outcome,
+    missing: routes.filter((r) => !pageAtRoute(state, r)),
+    deferred: limit ? routes.filter((r) => pageAtRoute(state, r)) : []
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -751,7 +880,9 @@ function expressibleBlock(state: ProjectState, nodes: Record<string, GraphNode>,
 /** Whether a definition is one the macro places in slots: a theme block, or a project component that inserts as an element. */
 function isBlock(state: ProjectState, definitionId: string): boolean {
   const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
-  return !!def && def.category !== 'shell' && (isThemeBlock(def) || (def.owner === 'project' && definitionRole(state, def.id) === 'element'));
+  return (
+    !!def && def.category !== 'shell' && (isThemeBlock(def) || (def.owner === 'project' && definitionRole(state, def.id) === 'element'))
+  );
 }
 
 /**
@@ -765,7 +896,13 @@ function isBlock(state: ProjectState, definitionId: string): boolean {
  * Move the email or phone links of a stored item to the visible text a sent copy of it changes, when the link
  * opened the old text and the sent copy leaves the link out (see followText). Returns the link fields it moved.
  */
-export function followStoredLinks(def: ComponentDefinition | undefined, prop: string, stored: ListItem | undefined, sent: unknown, merged: unknown): string[] {
+export function followStoredLinks(
+  def: ComponentDefinition | undefined,
+  prop: string,
+  stored: ListItem | undefined,
+  sent: unknown,
+  merged: unknown
+): string[] {
   if (!def || !stored || !sent || typeof sent !== 'object' || !merged || typeof merged !== 'object') return [];
   const row = sent as Record<string, unknown>;
   const out = merged as Record<string, unknown>;
@@ -791,7 +928,12 @@ export function followStoredLinks(def: ComponentDefinition | undefined, prop: st
  * Merge sent list items with the stored ones they stand for, so fields the sender left out keep their values. `shown`
  * gives a stored item as it shows (a page list's empty fields filled from their pages), which is what the sender saw.
  */
-export function withStoredFields(schema: Extract<PropSchema, { type: 'list' }>, sent: unknown[], stored: unknown[], shown: (item: ListItem) => Record<string, unknown> = (item) => item): { items: unknown[]; ids: Array<string | undefined> } {
+export function withStoredFields(
+  schema: Extract<PropSchema, { type: 'list' }>,
+  sent: unknown[],
+  stored: unknown[],
+  shown: (item: ListItem) => Record<string, unknown> = (item) => item
+): { items: unknown[]; ids: Array<string | undefined> } {
   const all = stored.filter((i): i is ListItem => !!i && typeof i === 'object' && typeof (i as ListItem).id === 'string');
   // An id two stored items share names neither of them.
   const items = all.filter((i) => all.filter((x) => x.id === i.id).length === 1);
@@ -809,7 +951,12 @@ export function withStoredFields(schema: Extract<PropSchema, { type: 'list' }>, 
    * Match each item without an id to the one stored item with the same key, when only one sent item has that key
    * (with `unclaimed`, only one of those an id has not already matched).
    */
-  const matchBy = (keyOf: (it: unknown) => string | undefined, eligible: (it: Record<string, unknown>) => boolean = () => true, storedKey: (it: ListItem) => string | undefined = keyOf, unclaimed = false) => {
+  const matchBy = (
+    keyOf: (it: unknown) => string | undefined,
+    eligible: (it: Record<string, unknown>) => boolean = () => true,
+    storedKey: (it: ListItem) => string | undefined = keyOf,
+    unclaimed = false
+  ) => {
     const count = (k: string) => sent.filter((x, j) => keyOf(x) === k && !(unclaimed && matched[j])).length;
     const countStored = (k: string) => all.filter((x) => storedKey(x) === k).length;
     sent.forEach((it, i) => {
@@ -840,7 +987,11 @@ export function withStoredFields(schema: Extract<PropSchema, { type: 'list' }>, 
       return typeof t === 'string' && t.trim() ? t : undefined;
     };
     // A card is known by the title it shows, its page's own while it has none.
-    matchBy(titleOf, (it) => !teaser || it[teaser.link] === undefined, (it) => titleOf(teaser ? shown(it) : it));
+    matchBy(
+      titleOf,
+      (it) => !teaser || it[teaser.link] === undefined,
+      (it) => titleOf(teaser ? shown(it) : it)
+    );
   }
   // A card's field sent back as the page shows it stays empty, so it keeps following the page: only while the card
   // still stands for that page (a card pointed elsewhere keeps the text it was sent).
@@ -851,7 +1002,16 @@ export function withStoredFields(schema: Extract<PropSchema, { type: 'list' }>, 
     if (typeof v === 'string') return typeof now === 'string' && v.trim() === now.trim();
     const img = v as Partial<ImageValue> | null;
     const was = now as Partial<ImageValue> | undefined;
-    return !!img && typeof img === 'object' && !!was && typeof was === 'object' && !!img.assetId && img.assetId === was.assetId && String(img.alt ?? '').trim() === String(was.alt ?? '').trim() && !img.decorative;
+    return (
+      !!img &&
+      typeof img === 'object' &&
+      !!was &&
+      typeof was === 'object' &&
+      !!img.assetId &&
+      img.assetId === was.assetId &&
+      String(img.alt ?? '').trim() === String(was.alt ?? '').trim() &&
+      !img.decorative
+    );
   };
   return {
     items: sent.map((it, i) => {
@@ -897,10 +1057,11 @@ function planSections(
   const matches = sections.map((s) => claim((n) => n.definitionId === s.defId));
   sections.forEach((s, i) => {
     // Only a placement of the same theme's design: two themes may each ship one under the same componentId (#3801).
-    if (!matches[i] && s.publicId) matches[i] = claim((n) => {
-      const def = state.components[n.definitionId];
-      return def?.componentId === s.publicId && definitionPack(state, def) === s.pack && standsIn(n);
-    });
+    if (!matches[i] && s.publicId)
+      matches[i] = claim((n) => {
+        const def = state.components[n.definitionId];
+        return def?.componentId === s.publicId && definitionPack(state, def) === s.pack && standsIn(n);
+      });
   });
   const wanted: Slot[] = matches.map((id, i) => (id ? { kind: 'keep', id, section: i } : { kind: 'new', section: i }));
   const others = roots.filter((id) => !used.has(id));
@@ -912,14 +1073,19 @@ function planSections(
 }
 
 /** What a page call says of a menu its author locked (#2404), which took no link. */
-const lockedMenuWarning = (menus: string[]) => `The ${menus.join(' and ')} is locked by the author, so no link was added to its menu. Tell the author they can unlock it in the editor.`;
+const lockedMenuWarning = (menus: string[]) =>
+  `The ${menus.join(' and ')} is locked by the author, so no link was added to its menu. Tell the author they can unlock it in the editor.`;
 
 /**
  * A page call whose arguments did not parse still replaces the draft its page holds: a repair must not build on the
  * draft before it, which would apply what this call meant to change.
  */
 export function supersedeDraft(state: ProjectState, memory: MacroMemory, args: unknown) {
-  const { slug, repair, sections } = (args && typeof args === 'object' ? args : {}) as { slug?: unknown; repair?: unknown; sections?: unknown };
+  const { slug, repair, sections } = (args && typeof args === 'object' ? args : {}) as {
+    slug?: unknown;
+    repair?: unknown;
+    sections?: unknown;
+  };
   // Only a call that sends the page's sections replaces their draft. A repair that did not parse changed nothing the
   // draft holds: the draft is still the page as last sent.
   if (typeof slug !== 'string' || sections === undefined || repair === true) return;
@@ -930,7 +1096,11 @@ export function supersedeDraft(state: ProjectState, memory: MacroMemory, args: u
 /** Sorted IDs of a page's linked translation peers, for checking whether a translation link changed. */
 function translationPeerIds(state: ProjectState, pageId: string): string[] {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
-  return page ? translationPeers(state, page).map((p) => p.id).sort() : [];
+  return page
+    ? translationPeers(state, page)
+        .map((p) => p.id)
+        .sort()
+    : [];
 }
 
 /**
@@ -954,24 +1124,34 @@ function prunePageUpdate(
   if (op.seoTitle !== undefined && afterSeo?.title !== beforeSeo?.title) kept.seoTitle = op.seoTitle;
   if (op.socialImage !== undefined && afterSeo?.socialImage !== beforeSeo?.socialImage) kept.socialImage = op.socialImage;
   if (op.noindex !== undefined && Boolean(afterSeo?.noindex) !== Boolean(beforeSeo?.noindex)) kept.noindex = op.noindex;
-  if (op.searchHidden !== undefined && Boolean(afterSeo?.searchHidden) !== Boolean(beforeSeo?.searchHidden)) kept.searchHidden = op.searchHidden;
+  if (op.searchHidden !== undefined && Boolean(afterSeo?.searchHidden) !== Boolean(beforeSeo?.searchHidden))
+    kept.searchHidden = op.searchHidden;
   if (op.showHeader !== undefined && showsPart(afterPage, 'header') !== showsPart(beforePage, 'header')) kept.showHeader = op.showHeader;
   if (op.showFooter !== undefined && showsPart(afterPage, 'footer') !== showsPart(beforePage, 'footer')) kept.showFooter = op.showFooter;
-  if (op.preferStaticHtml !== undefined && (afterPage.preferStaticHtml === true) !== (beforePage.preferStaticHtml === true)) kept.preferStaticHtml = op.preferStaticHtml;
+  if (op.preferStaticHtml !== undefined && (afterPage.preferStaticHtml === true) !== (beforePage.preferStaticHtml === true))
+    kept.preferStaticHtml = op.preferStaticHtml;
   if (op.canonical !== undefined && afterSeo?.canonical !== beforeSeo?.canonical) kept.canonical = op.canonical;
-  if (op.structuredData !== undefined && (malformedSeo || !sameValue(beforeSeo?.structuredData, afterSeo?.structuredData))) kept.structuredData = op.structuredData;
+  if (op.structuredData !== undefined && (malformedSeo || !sameValue(beforeSeo?.structuredData, afterSeo?.structuredData)))
+    kept.structuredData = op.structuredData;
   if (op.draft !== undefined && (afterPage.draft === true) !== (beforePage.draft === true)) kept.draft = op.draft;
   if (op.language !== undefined && afterPage.language !== beforePage.language) kept.language = op.language;
   if (
     op.linkTranslationTo !== undefined &&
-    (beforePage.translationGroup !== afterPage.translationGroup || !sameValue(beforePage.translationReview, afterPage.translationReview) || !sameValue(beforePeers, afterPeers))
+    (beforePage.translationGroup !== afterPage.translationGroup ||
+      !sameValue(beforePage.translationReview, afterPage.translationReview) ||
+      !sameValue(beforePeers, afterPeers))
   ) {
     kept.linkTranslationTo = op.linkTranslationTo;
   }
   return Object.keys(kept).length ? { type: 'page.update', pageId: op.pageId, ...kept } : null;
 }
 
-export async function runUpsert(rawArgs: UpsertArgs, host: ToolHost, callId: string, memory: MacroMemory): Promise<ToolOutcome | ResultOutcome> {
+export async function runUpsert(
+  rawArgs: UpsertArgs,
+  host: ToolHost,
+  callId: string,
+  memory: MacroMemory
+): Promise<ToolOutcome | ResultOutcome> {
   const fingerprint = JSON.stringify(rawArgs);
   const revision = host.revision();
   const prior = memory.replay.get(callId);
@@ -1010,7 +1190,14 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       // A repair sending one index twice keeps the last, as the draft merge below does.
       const i = rest.repair ? sent.findLastIndex((s) => s.index === index) : index < sent.length ? index : -1;
       if (i < 0 || sentAt.has(index)) {
-        bad.push({ field: `placements[${k}].index`, message: sentAt.has(index) ? `another placement names section ${index}` : rest.repair ? `no section sent with this repair has index ${index}` : `sections has ${sent.length ? `indexes 0 to ${sent.length - 1}` : 'no sections'}` });
+        bad.push({
+          field: `placements[${k}].index`,
+          message: sentAt.has(index)
+            ? `another placement names section ${index}`
+            : rest.repair
+              ? `no section sent with this repair has index ${index}`
+              : `sections has ${sent.length ? `indexes 0 to ${sent.length - 1}` : 'no sections'}`
+        });
         return;
       }
       sentAt.set(index, k);
@@ -1021,7 +1208,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   }
   // The prices each section made up go with it from here too, by its index, as places within its props. A section
   // names them only through the call's samplePrices: what it holds of its own is the page tool's, from a draft.
-  if (rawArgs.sections?.some((s) => s.samplePrices !== undefined)) rawArgs = { ...rawArgs, sections: rawArgs.sections.map(({ samplePrices: _p, ...s }) => s) };
+  if (rawArgs.sections?.some((s) => s.samplePrices !== undefined))
+    rawArgs = { ...rawArgs, sections: rawArgs.sections.map(({ samplePrices: _p, ...s }) => s) };
   if (rawArgs.samplePrices) {
     const { samplePrices, ...rest } = rawArgs;
     const sent = [...(rest.sections ?? [])];
@@ -1031,7 +1219,14 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       const index = m ? Number(m[1]) : -1;
       const i = !m ? -1 : rest.repair ? sent.findLastIndex((s) => s.index === index) : index < sent.length ? index : -1;
       if (i < 0) {
-        bad.push({ field: `samplePrices[${k}]`, message: !m ? 'name a price by its place, such as "sections[2].props.plans[0].price"' : rest.repair ? `no section sent with this repair has index ${index}` : `sections has ${sent.length ? `indexes 0 to ${sent.length - 1}` : 'no sections'}` });
+        bad.push({
+          field: `samplePrices[${k}]`,
+          message: !m
+            ? 'name a price by its place, such as "sections[2].props.plans[0].price"'
+            : rest.repair
+              ? `no section sent with this repair has index ${index}`
+              : `sections has ${sent.length ? `indexes 0 to ${sent.length - 1}` : 'no sections'}`
+        });
         return;
       }
       sent[i] = { ...sent[i], samplePrices: [...(sent[i].samplePrices ?? []), m![2].trim()] };
@@ -1046,19 +1241,35 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   let args: UpsertArgs = rawArgs;
   if (rawArgs.repair) {
     const draft = memory.drafts.get(route);
-    if (!draft) return fieldError([{ field: 'repair', message: `there is no rejected draft of ${route}` }], 'Send the whole page in sections, without repair.');
-    if (memory.outdated?.has(route)) return fieldError([{ field: 'repair', message: `the author saved edits of their own since that draft of ${route} was rejected` }], 'Read the page again, then send it whole in sections, without repair.');
-    if (memory.replaced?.has(route)) return fieldError([{ field: 'repair', message: `a later call for ${route} replaced that draft, and it could not be read` }], 'Send the whole page in sections, without repair.');
+    if (!draft)
+      return fieldError(
+        [{ field: 'repair', message: `there is no rejected draft of ${route}` }],
+        'Send the whole page in sections, without repair.'
+      );
+    if (memory.outdated?.has(route))
+      return fieldError(
+        [{ field: 'repair', message: `the author saved edits of their own since that draft of ${route} was rejected` }],
+        'Read the page again, then send it whole in sections, without repair.'
+      );
+    if (memory.replaced?.has(route))
+      return fieldError(
+        [{ field: 'repair', message: `a later call for ${route} replaced that draft, and it could not be read` }],
+        'Send the whole page in sections, without repair.'
+      );
     if (draft.pageId !== (page?.id ?? null)) {
       memory.drafts.delete(route);
-      return fieldError([{ field: 'repair', message: `${route} changed since that draft was rejected` }], 'Send the whole page in sections, without repair.');
+      return fieldError(
+        [{ field: 'repair', message: `${route} changed since that draft was rejected` }],
+        'Send the whole page in sections, without repair.'
+      );
     }
     const merged = [...draft.sections];
     const issues: FieldIssue[] = [];
     if (!rawArgs.sections?.length) issues.push({ field: 'sections', message: 'send the sections to repair, each with its index' });
     (rawArgs.sections ?? []).forEach(({ index, ...section }, n) => {
       if (index === undefined) issues.push({ field: `sections[${n}].index`, message: 'required with repair' });
-      else if (index >= merged.length) issues.push({ field: `sections[${n}].index`, message: `the draft has sections 0 to ${merged.length - 1}` });
+      else if (index >= merged.length)
+        issues.push({ field: `sections[${n}].index`, message: `the draft has sections 0 to ${merged.length - 1}` });
       // Its placement fields not sent again stay as the draft held them, as the sections not repaired keep theirs.
       else {
         // The prices it made up: those the repair names for it, or else those of the draft's still at the same place
@@ -1070,7 +1281,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         });
         const prices = section.samplePrices ?? kept;
         const { samplePrices: _p, ...rest } = section;
-        merged[index] = { ...(draft.placement ? { ...rest, placement: { ...draft.placement, ...section.placement } } : rest), ...(prices?.length ? { samplePrices: prices } : {}) };
+        merged[index] = {
+          ...(draft.placement ? { ...rest, placement: { ...draft.placement, ...section.placement } } : rest),
+          ...(prices?.length ? { samplePrices: prices } : {})
+        };
       }
     });
     if (issues.length) return fieldError(issues, 'Nothing was applied.');
@@ -1078,15 +1292,26 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     const { pageId: _p, ...held } = draft;
     args = { ...held, ...Object.fromEntries(Object.entries(meta).filter(([, v]) => v !== undefined)), sections: merged };
   }
-  if (!args.sections && !page) return fieldError([{ field: 'sections', message: 'a new page needs at least one section' }], 'Nothing was applied.');
-  if (args.language?.trim() && !isLanguageCode(args.language.trim())) return fieldError([{ field: 'language', message: 'use a language code such as "fr" or "en-GB"' }], 'Nothing was applied.');
+  if (!args.sections && !page)
+    return fieldError([{ field: 'sections', message: 'a new page needs at least one section' }], 'Nothing was applied.');
+  if (args.language?.trim() && !isLanguageCode(args.language.trim()))
+    return fieldError([{ field: 'language', message: 'use a language code such as "fr" or "en-GB"' }], 'Nothing was applied.');
   const image = args.socialImage?.trim();
   if (image && !(Object.hasOwn(state.assets.assets, image) && state.assets.assets[image].kind === 'image'))
-    return fieldError([{ field: 'socialImage', message: `no library image has the assetId "${image}". Use an assetId search_assets returns, or "" for the site's image` }], 'Nothing was applied.');
+    return fieldError(
+      [
+        {
+          field: 'socialImage',
+          message: `no library image has the assetId "${image}". Use an assetId search_assets returns, or "" for the site's image`
+        }
+      ],
+      'Nothing was applied.'
+    );
   let linkTranslationTo: string | null | undefined;
   if (args.translationOf !== undefined) {
     const other = args.translationOf.trim() ? findPage(state, args.translationOf) : null;
-    if (other && (other.error || !other.page)) return fieldError([{ field: 'translationOf', message: other.error ?? `there is no page at ${other.route}` }], 'Nothing was applied.');
+    if (other && (other.error || !other.page))
+      return fieldError([{ field: 'translationOf', message: other.error ?? `there is no page at ${other.route}` }], 'Nothing was applied.');
     linkTranslationTo = other ? other.page!.id : null;
   }
   const sections = args.sections ?? [];
@@ -1103,7 +1328,9 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const title = (args.title ?? page?.title ?? titleFromRoute(route)).trim();
   if (!title) return fieldError([{ field: 'title', message: 'the title is empty' }], 'Nothing was applied.');
   // A new draft is made one as it is created, so it never takes over an old address kept at its route (#1363).
-  const createOp: EditOperation | null = page ? null : { type: 'page.create', pageId, title, route, ...(args.draft ? { draft: true } : {}) };
+  const createOp: EditOperation | null = page
+    ? null
+    : { type: 'page.create', pageId, title, route, ...(args.draft ? { draft: true } : {}) };
   const scratch = structuredClone(state);
   if (createOp) {
     try {
@@ -1118,7 +1345,12 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const resolved = sections.map((s) => sectionDefinition(scratch, s.componentId, s.packId));
   type Resolved = NonNullable<(typeof resolved)[number]>;
   // Only a catalogue request may match another definition of the same component, of the same theme; a project one names its own.
-  const wantOf = (r: Resolved | null) => (r ? ('componentId' in r.ref ? { defId: r.def.id, publicId: r.def.componentId, pack: definitionPack(scratch, r.def) } : { defId: r.def.id }) : { defId: '' });
+  const wantOf = (r: Resolved | null) =>
+    r
+      ? 'componentId' in r.ref
+        ? { defId: r.def.id, publicId: r.def.componentId, pack: definitionPack(scratch, r.def) }
+        : { defId: r.def.id }
+      : { defId: '' };
   const nodes = page?.nodes ?? {};
   // Where each section lands decides what its values are checked against: a placement it updates is checked
   // against its own stored values, as the engine checks them, so a value sent back unchanged is never refused.
@@ -1131,10 +1363,19 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const pinned = (id: string) => locked(id) || (!!page && !!lockedInside(page, id));
   /** The locked sections and blocks the call matched or would have taken, left as they are: said in the result. */
   const leftLocked = new Set<string>();
-  const plan = planSections(scratch, nodes, page?.rootIds ?? [], resolved.map(wantOf), !!args.removeOtherSections && !!args.sections, (id) => expressible(scratch, page!, id) && !pinned(id));
-  if (args.removeOtherSections && args.sections) for (const id of plan.kept) if (pinned(id) && expressible(scratch, page!, id)) leftLocked.add(id);
+  const plan = planSections(
+    scratch,
+    nodes,
+    page?.rootIds ?? [],
+    resolved.map(wantOf),
+    !!args.removeOtherSections && !!args.sections,
+    (id) => expressible(scratch, page!, id) && !pinned(id)
+  );
+  if (args.removeOtherSections && args.sections)
+    for (const id of plan.kept) if (pinned(id) && expressible(scratch, page!, id)) leftLocked.add(id);
   const updates = new Map<number, InstanceNode>();
-  for (const slot of plan.slots) if (slot.kind === 'keep' && slot.section !== undefined) updates.set(slot.section, page!.nodes[slot.id] as InstanceNode);
+  for (const slot of plan.slots)
+    if (slot.kind === 'keep' && slot.section !== undefined) updates.set(slot.section, page!.nodes[slot.id] as InstanceNode);
 
   /** One section or slotted block as it will be written: to the node it updates, or to a new node with this ID. */
   type Placement = {
@@ -1161,7 +1402,9 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     const itemIds = (prop: string, sent: unknown[]) => {
       const schema = Object.hasOwn(nodeProps, prop) ? nodeProps[prop] : undefined;
       const list = node?.props[prop];
-      return schema?.type === 'list' && Array.isArray(list) ? withStoredFields(schema, sent, list, (item) => effectiveItem(scratch, schema, item)).ids : [];
+      return schema?.type === 'list' && Array.isArray(list)
+        ? withStoredFields(schema, sent, list, (item) => effectiveItem(scratch, schema, item)).ids
+        : [];
     };
     const { props, deferred } = checkProps(placed, s.props ?? {}, scratch, `${path}.props`, issues, node?.props, itemIds);
     // A new placement's node ID is chosen here, so the blocks of a new section can go into it in the same batch.
@@ -1172,20 +1415,39 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       const prop = parsePricePath(place)?.prop;
       // A list connected to a collection shows its entries: a price written to its own items is never seen.
       const connected = prop !== undefined && !!node?.listSources && Object.hasOwn(node.listSources, prop);
-      const problem = connected ? `${prop} shows a collection's entries: write the price in the entry, or disconnect the list first` : pricePathProblem(placed, s.props ?? {}, place);
+      const problem = connected
+        ? `${prop} shows a collection's entries: write the price in the entry, or disconnect the list first`
+        : pricePathProblem(placed, s.props ?? {}, place);
       if (problem) issues.push({ field: `${path}.samplePrices`, message: `"${place}": ${problem}` });
     }
-    return { def: r.def, ref: r.ref, props, deferred, variants, path, nodeId: node?.id ?? newId('n'), node, sent: { componentId: s.componentId, ...('packId' in r.ref && r.ref.packId ? { packId: r.ref.packId } : {}) }, ...(prices ? { samplePrices: prices } : {}) };
+    return {
+      def: r.def,
+      ref: r.ref,
+      props,
+      deferred,
+      variants,
+      path,
+      nodeId: node?.id ?? newId('n'),
+      node,
+      sent: { componentId: s.componentId, ...('packId' in r.ref && r.ref.packId ? { packId: r.ref.packId } : {}) },
+      ...(prices ? { samplePrices: prices } : {})
+    };
   };
 
   /** The blocks a section's call sends for one of its slots, and where each lands among what the slot holds. */
   type SlotPlan = { name: string; plan: ReturnType<typeof planSections>; blocks: Placement[] };
   const placeSlots = (s: SectionInput, section: Placement, at: string): SlotPlan[] => {
     if (s.slots === undefined) return [];
-    const holder = section.node && Object.hasOwn(scratch.components, section.node.definitionId) ? scratch.components[section.node.definitionId] : section.def;
+    const holder =
+      section.node && Object.hasOwn(scratch.components, section.node.definitionId)
+        ? scratch.components[section.node.definitionId]
+        : section.def;
     const names = Object.keys(holder.slots ?? {});
     if (!names.length) {
-      issues.push({ field: `${at}.slots`, message: `"${holder.name}" has no slots. Leave slots out, or use a section that has them, such as layout.section` });
+      issues.push({
+        field: `${at}.slots`,
+        message: `"${holder.name}" has no slots. Leave slots out, or use a section that has them, such as layout.section`
+      });
       return [];
     }
     const out: SlotPlan[] = [];
@@ -1198,7 +1460,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       const blocks = list.map((b, j) => {
         const path = `${at}.slots.${name}[${j}]`;
         const extra = Object.keys(b).filter((k) => !BLOCK_KEYS.has(k));
-        for (const k of extra) issues.push({ field: `${path}.${k}`, message: 'a block takes only componentId, packId, variant, variants and props' });
+        for (const k of extra)
+          issues.push({ field: `${path}.${k}`, message: 'a block takes only componentId, packId, variant, variants and props' });
         if (extra.length) return null;
         const r = blockDefinition(scratch, b.componentId, b.packId);
         if (!r) {
@@ -1209,7 +1472,11 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
             return null;
           }
           const section = sectionDefinition(scratch, b.componentId, b.packId);
-          const fits = slotBlocks(scratch).filter((d) => !decl || takesComponent(decl, d)).map((d) => (d.owner === 'project' ? d.id : d.componentId)).join(', ') || 'none';
+          const fits =
+            slotBlocks(scratch)
+              .filter((d) => !decl || takesComponent(decl, d))
+              .map((d) => (d.owner === 'project' ? d.id : d.componentId))
+              .join(', ') || 'none';
           issues.push({
             field: `${path}.componentId`,
             message: section
@@ -1219,7 +1486,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
           return null;
         }
         if (decl && !takesComponent(decl, r.def)) {
-          issues.push({ field: `${path}.componentId`, message: `the “${decl.label}” slot of “${holder.name}” takes ${slotAccepts(decl, scratch)}, not “${r.def.name}”` });
+          issues.push({
+            field: `${path}.componentId`,
+            message: `the “${decl.label}” slot of “${holder.name}” takes ${slotAccepts(decl, scratch)}, not “${r.def.name}”`
+          });
           return null;
         }
         return r;
@@ -1227,11 +1497,24 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       // A slot sent sets its blocks: those it leaves out go, and what is no block (text, a container) stays where it is.
       const held = section.node ? slotChildren(section.node, name) : [];
       // A copy of the block made a section is no longer the block: it stays, and the block is added.
-      const plan = planSections(scratch, nodes, held, blocks.map(wantOf), true, (id) => expressibleBlock(scratch, nodes, id) && !pinned(id), (n) => isBlock(scratch, n.definitionId));
+      const plan = planSections(
+        scratch,
+        nodes,
+        held,
+        blocks.map(wantOf),
+        true,
+        (id) => expressibleBlock(scratch, nodes, id) && !pinned(id),
+        (n) => isBlock(scratch, n.definitionId)
+      );
       for (const id of plan.kept) if (pinned(id) && expressibleBlock(scratch, nodes, id)) leftLocked.add(id);
       const matched = new Map<number, InstanceNode>();
-      for (const slot of plan.slots) if (slot.kind === 'keep' && slot.section !== undefined) matched.set(slot.section, nodes[slot.id] as InstanceNode);
-      out.push({ name, plan, blocks: blocks.flatMap((r, j) => (r ? [place(list[j], r, `${at}.slots.${name}[${j}]`, matched.get(j))] : [])) });
+      for (const slot of plan.slots)
+        if (slot.kind === 'keep' && slot.section !== undefined) matched.set(slot.section, nodes[slot.id] as InstanceNode);
+      out.push({
+        name,
+        plan,
+        blocks: blocks.flatMap((r, j) => (r ? [place(list[j], r, `${at}.slots.${name}[${j}]`, matched.get(j))] : []))
+      });
     }
     return out;
   };
@@ -1251,17 +1534,29 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         issues.push({ field: `${at}.componentId`, message: blockAsSection(scratch, block.def, s.componentId, pack) });
         return null;
       }
-      const names = catalogueEntries(state.site.themeId).filter((e) => !e.block).map((e) => e.componentId).join(', ');
+      const names = catalogueEntries(state.site.themeId)
+        .filter((e) => !e.block)
+        .map((e) => e.componentId)
+        .join(', ');
       issues.push({ field: `${at}.componentId`, message: `unknown component "${s.componentId}". Components: ${names}` });
       return null;
     }
     const section = place(s, r, at, updates.get(i));
     // Its anchor, entrance and form tool, set on the placement it updates or on the one it places, by the ID place chose.
-    const holder = section.node && Object.hasOwn(scratch.components, section.node.definitionId) ? scratch.components[section.node.definitionId] : r.def;
-    const content = placementOps(owner, section.nodeId, s.placement ?? {}, placementFields(scratch, holder, section.node), placementAt(i), issues);
+    const holder =
+      section.node && Object.hasOwn(scratch.components, section.node.definitionId) ? scratch.components[section.node.definitionId] : r.def;
+    const content = placementOps(
+      owner,
+      section.nodeId,
+      s.placement ?? {},
+      placementFields(scratch, holder, section.node),
+      placementAt(i),
+      issues
+    );
     return { ...section, content, slots: placeSlots(s, section, at) };
   });
-  const repairNote = 'Nothing was applied. Call again with repair: true and only the named sections, each with its index; the other sections are kept.';
+  const repairNote =
+    'Nothing was applied. Call again with repair: true and only the named sections, each with its index; the other sections are kept.';
   if (issues.length) {
     keepDraft();
     return fieldError(issues, repairNote);
@@ -1295,18 +1590,25 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ...(linkTranslationTo !== undefined ? { linkTranslationTo } : {})
   };
   if (createOp) push(createOp);
-  const pageUpdateOp: Extract<EditOperation, { type: 'page.update' }> | null = Object.keys(settings).length ? { type: 'page.update', pageId, ...settings } : null;
+  const pageUpdateOp: Extract<EditOperation, { type: 'page.update' }> | null = Object.keys(settings).length
+    ? { type: 'page.update', pageId, ...settings }
+    : null;
   if (pageUpdateOp) push(pageUpdateOp);
 
   for (const id of plan.removed) push({ type: 'node.remove', owner, nodeId: id });
   /** Where an anchor, entrance or form tool the engine refuses is named: by its field, as a property is. */
-  const contentAt = (op: EditOperation, section: number) => ({ field: op.type === 'node.setContent' ? `${placementAt(section)}${op.field}` : `sections[${section}]`, section });
+  const contentAt = (op: EditOperation, section: number) => ({
+    field: op.type === 'node.setContent' ? `${placementAt(section)}${op.field}` : `sections[${section}]`,
+    section
+  });
   // An anchor a kept section gives up is let go before any section takes one, so sections can trade theirs in one call.
   good.forEach((c, i) => {
     if (locked(c.nodeId)) return;
     const held = updates.get(i)?.anchor;
-    const next = c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as Extract<EditOperation, { type: 'node.setContent' }> | undefined;
-    if (held && next && String(next.value ?? '').replace(/^#/, '') !== held) push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: '' }, contentAt(next, i));
+    const next = c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as
+      Extract<EditOperation, { type: 'node.setContent' }> | undefined;
+    if (held && next && String(next.value ?? '').replace(/^#/, '') !== held)
+      push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: '' }, contentAt(next, i));
   });
   // Places this call gives a value of its own. A link still waiting there is replaced by that value, never
   // filled later; an item field left out keeps its waiting link.
@@ -1336,18 +1638,27 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
           if (!id) return;
           for (const f of Object.keys(value[i] as object)) if (f !== 'id') written.add(slotKey(node.id, prop, id, f));
           // An item whose visible email or phone changes carries the link that opened it, as an edit to it would.
-          for (const link of followStoredLinks(def, prop, (stored as ListItem[]).find((x) => x.id === id), value[i], merged.items[i])) written.add(slotKey(node.id, prop, id, link));
+          for (const link of followStoredLinks(
+            def,
+            prop,
+            (stored as ListItem[]).find((x) => x.id === id),
+            value[i],
+            merged.items[i]
+          ))
+            written.add(slotKey(node.id, prop, id, link));
         });
         push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value: merged.items, ...pricesFor(c, prop) }, at);
         continue;
       }
       // An object merges what is sent over what it holds: only the fields sent are written.
-      if (schema?.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) for (const f of Object.keys(value)) written.add(slotKey(node.id, prop, '', f));
+      if (schema?.type === 'object' && value && typeof value === 'object' && !Array.isArray(value))
+        for (const f of Object.keys(value)) written.add(slotKey(node.id, prop, '', f));
       else written.add(slotKey(node.id, prop));
       push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value, ...pricesFor(c, prop) }, at);
     }
     // One choice per axis, so tone and layout set together each keep the other.
-    for (const [axis, variant] of Object.entries(c.variants ?? {})) push({ type: 'instance.setVariant', owner, nodeId: node.id, variant, axis }, at);
+    for (const [axis, variant] of Object.entries(c.variants ?? {}))
+      push({ type: 'instance.setVariant', owner, nodeId: node.id, variant, axis }, at);
   };
 
   /** Place a section's blocks in the slots it sends: removals first, so a full slot can take their replacements. */
@@ -1364,7 +1675,20 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         }
         if (slot.kind === 'new') {
           const b = blocks[slot.section];
-          push({ type: 'node.insert', newNodeId: b.nodeId, owner, parentId: c.nodeId, slot: name, index: position, ...b.ref, ...(b.variants ? { variants: b.variants } : {}), props: b.props }, { field: b.path, section });
+          push(
+            {
+              type: 'node.insert',
+              newNodeId: b.nodeId,
+              owner,
+              parentId: c.nodeId,
+              slot: name,
+              index: position,
+              ...b.ref,
+              ...(b.variants ? { variants: b.variants } : {}),
+              props: b.props
+            },
+            { field: b.path, section }
+          );
           order.splice(position, 0, b.nodeId);
           return;
         }
@@ -1372,9 +1696,13 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         if (!pinned(slot.id) && order[position] !== slot.id) {
           order.splice(order.indexOf(slot.id), 1);
           order.splice(position, 0, slot.id);
-          push({ type: 'node.move', owner, nodeId: slot.id, parentId: c.nodeId, slot: name, index: position }, slot.section === undefined ? at : { field: blocks[slot.section].path, section });
+          push(
+            { type: 'node.move', owner, nodeId: slot.id, parentId: c.nodeId, slot: name, index: position },
+            slot.section === undefined ? at : { field: blocks[slot.section].path, section }
+          );
         }
-        if (slot.section !== undefined) update(blocks[slot.section], blocks[slot.section].node!, { field: blocks[slot.section].path, section });
+        if (slot.section !== undefined)
+          update(blocks[slot.section], blocks[slot.section].node!, { field: blocks[slot.section].path, section });
       });
     }
   };
@@ -1384,7 +1712,19 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     plan.slots.forEach((slot, position) => {
       if (slot.kind === 'new') {
         const c = good[slot.section];
-        push({ type: 'node.insert', newNodeId: c.nodeId, owner, index: position, ...c.ref, ...(c.variants ? { variants: c.variants } : {}), props: c.props, ...(c.samplePrices ? { samplePrices: c.samplePrices } : {}) }, { field: c.path, section: slot.section });
+        push(
+          {
+            type: 'node.insert',
+            newNodeId: c.nodeId,
+            owner,
+            index: position,
+            ...c.ref,
+            ...(c.variants ? { variants: c.variants } : {}),
+            props: c.props,
+            ...(c.samplePrices ? { samplePrices: c.samplePrices } : {})
+          },
+          { field: c.path, section: slot.section }
+        );
         for (const op of c.content) push(op, contentAt(op, slot.section));
         order.splice(position, 0, c.nodeId);
         fillSlots(c, slot.section);
@@ -1400,7 +1740,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       if (!pinned(slot.id) && order[position] !== slot.id) {
         order.splice(order.indexOf(slot.id), 1);
         order.splice(position, 0, slot.id);
-        push({ type: 'node.move', owner, nodeId: slot.id, parentId: null, index: position }, slot.section === undefined ? null : { field: `sections[${slot.section}]`, section: slot.section });
+        push(
+          { type: 'node.move', owner, nodeId: slot.id, parentId: null, index: position },
+          slot.section === undefined ? null : { field: `sections[${slot.section}]`, section: slot.section }
+        );
       }
       if (slot.section === undefined) return;
       const c = good[slot.section];
@@ -1409,7 +1752,6 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       fillSlots(c, slot.section);
     });
   }
-
 
   // Everything compiled so far, on a draft: an engine error is reported against the section or block that made it.
   // Validate the full candidate page.update on a separate probe so pruning cannot leave side effects (such as header
@@ -1446,7 +1788,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const nav: Record<string, string> = {};
   /** The menu links this call asked for: a run limited to the page may add these to the shared menus, and no more. */
   const navigation: EditOperation[] = [];
-  for (const [shell, wanted] of [['header', args.addToHeaderNav], ['footer', args.addToFooterNav]] as const) {
+  for (const [shell, wanted] of [
+    ['header', args.addToHeaderNav],
+    ['footer', args.addToFooterNav]
+  ] as const) {
     if (!wanted) continue;
     const r = navOps(scratch, shell, pageId, label);
     // A locked menu has no operations: the page is built without a link, and the result says why.
@@ -1456,7 +1801,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         applyOperation(scratch, op);
       } catch (e) {
         keepDraft();
-        return fieldError([{ field: shell === 'header' ? 'addToHeaderNav' : 'addToFooterNav', message: (e as Error).message }], 'Nothing was applied. Use a shorter navLabel, or leave this page out of that menu.');
+        return fieldError(
+          [{ field: shell === 'header' ? 'addToHeaderNav' : 'addToFooterNav', message: (e as Error).message }],
+          'Nothing was applied. Use a shorter navLabel, or leave this page out of that menu.'
+        );
       }
       push(op);
       navigation.push(op);
@@ -1469,8 +1817,12 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const lockedNote = () =>
     leftLocked.size
       ? {
-          lockedSections: [...leftLocked].map((id) => ({ nodeId: id, name: page && Object.hasOwn(page.nodes, id) ? displayName(state, page.nodes[id]) : id })),
-          lockedNote: 'The author locked these, so they were left exactly as they are. If the request asked to change them, tell the author they are locked and can be unlocked in the editor.'
+          lockedSections: [...leftLocked].map((id) => ({
+            nodeId: id,
+            name: page && Object.hasOwn(page.nodes, id) ? displayName(state, page.nodes[id]) : id
+          })),
+          lockedNote:
+            'The author locked these, so they were left exactly as they are. If the request asked to change them, tell the author they are locked and can be unlocked in the editor.'
         }
       : {};
   const placed = () =>
@@ -1480,7 +1832,11 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       // As it was sent, so it names the same design when sent again: a fork by its definition ID, another theme's with packId.
       ...c.sent,
       // A locked section took nothing this call sent it, its blocks included.
-      ...(locked(c.nodeId) ? { locked: true } : c.slots.length ? { slots: Object.fromEntries(c.slots.map((slot) => [slot.name, slot.blocks.map((b) => ({ ...b.sent, nodeId: b.nodeId }))])) } : {})
+      ...(locked(c.nodeId)
+        ? { locked: true }
+        : c.slots.length
+          ? { slots: Object.fromEntries(c.slots.map((slot) => [slot.name, slot.blocks.map((b) => ({ ...b.sent, nodeId: b.nodeId }))])) }
+          : {})
     }));
   if (!ops.length) {
     // A repair is merged into the whole rejected draft: with nothing to change, the page already is that draft.
@@ -1489,7 +1845,9 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       memory.outdated?.delete(route);
       memory.replaced?.delete(route);
     }
-    const lockedMenus = Object.entries(nav).filter(([, s]) => s === 'locked').map(([k]) => k);
+    const lockedMenus = Object.entries(nav)
+      .filter(([, s]) => s === 'locked')
+      .map(([k]) => k);
     return {
       ok: true,
       content: {
@@ -1517,9 +1875,13 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const after = host.state();
   const saved = after.pages[pageId];
   // Links this call replaced, and any on this page whose place is gone or holds a value now, wait no longer.
-  memory.pendingLinks = memory.pendingLinks.filter((p) => !pending.filled.includes(p) && !superseded(p) && (p.pageId !== pageId || stillWaiting(after, p)));
+  memory.pendingLinks = memory.pendingLinks.filter(
+    (p) => !pending.filled.includes(p) && !superseded(p) && (p.pageId !== pageId || stillWaiting(after, p))
+  );
   // Not those in a locked section, or locked themselves, which took nothing (#2404).
-  const placements = good.flatMap((c) => (locked(c.nodeId) ? [] : [c, ...c.slots.flatMap((slot) => slot.blocks.filter((b) => !locked(b.nodeId)))]));
+  const placements = good.flatMap((c) =>
+    locked(c.nodeId) ? [] : [c, ...c.slots.flatMap((slot) => slot.blocks.filter((b) => !locked(b.nodeId)))]
+  );
   for (const { nodeId, deferred } of placements) {
     for (const d of deferred) {
       if (d.itemIndex === undefined) {
@@ -1537,8 +1899,12 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   memory.replaced?.delete(route);
 
   const waiting = [...new Set(memory.pendingLinks.map((p) => p.route))].filter((r) => !pageAtRoute(after, r));
-  const fullNav = Object.entries(nav).filter(([, s]) => s === 'full').map(([k]) => k);
-  const lockedNav = Object.entries(nav).filter(([, s]) => s === 'locked').map(([k]) => k);
+  const fullNav = Object.entries(nav)
+    .filter(([, s]) => s === 'full')
+    .map(([k]) => k);
+  const lockedNav = Object.entries(nav)
+    .filter(([, s]) => s === 'locked')
+    .map(([k]) => k);
   // The prices this call made up, as the page now holds them, and what the reply owes the author about them (#3961).
   const samplesNote = () => {
     if (!saved) return {};
@@ -1548,7 +1914,11 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       const named = new Set(c.samplePrices!.map((p) => parsePricePath(p)?.prop));
       return liveSamplePrices(n, after.components[n.definitionId]).flatMap((m) => (named.has(m.prop) ? [m.value] : []));
     });
-    return shown.length ? { samplePrices: { prices: shown, note: 'Say in your reply that these are sample prices for the author to replace with real ones.' } } : {};
+    return shown.length
+      ? {
+          samplePrices: { prices: shown, note: 'Say in your reply that these are sample prices for the author to replace with real ones.' }
+        }
+      : {};
   };
   const content = {
     ok: true,
@@ -1584,7 +1954,15 @@ export function focusedListing(state: ProjectState, def: ComponentDefinition): C
   const axes = def.variantAxes;
   const dropped = (a: VariantAxis, id: string) => !!a.options[id]?.fullListingOnly && id !== a.default;
   if (!axes || !Object.values(axes).some((a) => a && Object.keys(a.options ?? {}).some((id) => dropped(a, id)))) return def;
-  return { ...def, variantAxes: Object.fromEntries(Object.entries(axes).map(([axis, a]) => [axis, { ...a, options: Object.fromEntries(Object.entries(a.options).filter(([id]) => !dropped(a, id))) }])) };
+  return {
+    ...def,
+    variantAxes: Object.fromEntries(
+      Object.entries(axes).map(([axis, a]) => [
+        axis,
+        { ...a, options: Object.fromEntries(Object.entries(a.options).filter(([id]) => !dropped(a, id))) }
+      ])
+    )
+  };
 }
 
 /** The page's structured data as a JSON schema, for the tool schema built by hand. */
@@ -1605,17 +1983,30 @@ function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSche
   const properties = { ...(props.properties as Record<string, JsonSchema>) };
   for (const [provider, service] of Object.entries(FORM_SERVICES)) {
     if (!Object.hasOwn(properties, service.prop)) continue;
-    properties[service.prop] = { ...properties[service.prop], description: `Set only when provider is "${provider}"; leave it out otherwise.` };
+    properties[service.prop] = {
+      ...properties[service.prop],
+      description: `Set only when provider is "${provider}"; leave it out otherwise.`
+    };
   }
   // The form's name also names its submissions in the site's analytics (#3613), whatever sends it.
-  if (Object.hasOwn(properties, 'formName')) properties.formName = { ...properties.formName, description: 'The form’s name: Netlify Forms lists its messages under it (required when provider is "netlify"), and the site’s analytics count its submissions by it.' };
+  if (Object.hasOwn(properties, 'formName'))
+    properties.formName = {
+      ...properties.formName,
+      description:
+        'The form’s name: Netlify Forms lists its messages under it (required when provider is "netlify"), and the site’s analytics count its submissions by it.'
+    };
   // A made-up key would leave the form unable to send.
-  if (Object.hasOwn(properties, TURNSTILE_PROP)) properties[TURNSTILE_PROP] = { ...properties[TURNSTILE_PROP], description: 'Set only to a Cloudflare Turnstile site key the user gave, never its secret key; leave it out otherwise.' };
+  if (Object.hasOwn(properties, TURNSTILE_PROP))
+    properties[TURNSTILE_PROP] = {
+      ...properties[TURNSTILE_PROP],
+      description: 'Set only to a Cloudflare Turnstile site key the user gave, never its secret key; leave it out otherwise.'
+    };
   return { ...props, properties };
 }
 
 /** The slots of the compact form, which name no section: a layout it names may not be one the tool offers. */
-const COMPACT_SLOTS_DESCRIPTION = "For a section with slots (read_component names them): the blocks in each slot, in order. A slot sent sets its blocks: one of the same componentId is updated in place, others are added, and blocks left out go. Slots left out keep what they hold.";
+const COMPACT_SLOTS_DESCRIPTION =
+  'For a section with slots (read_component names them): the blocks in each slot, in order. A slot sent sets its blocks: one of the same componentId is updated in place, others are added, and blocks left out go. Slots left out keep what they hold.';
 
 /**
  * The one shape every section takes in the page tool's compact form: its componentId from `ids`, its variant choices and
@@ -1624,7 +2015,12 @@ const COMPACT_SLOTS_DESCRIPTION = "For a section with slots (read_component name
 function compactSection(ids: string[], blockIds: string[]): JsonSchema {
   const variants = { variant: { type: 'string' }, variants: { type: 'object', additionalProperties: { type: 'string' } } };
   const props = { type: 'object', description: 'By prop name, as read_component lists them. An image is { "assetId", "alt" }.' };
-  const block = { type: 'object', properties: { componentId: { type: 'string', enum: blockIds }, ...variants, props: { type: 'object' } }, required: ['componentId'], additionalProperties: false };
+  const block = {
+    type: 'object',
+    properties: { componentId: { type: 'string', enum: blockIds }, ...variants, props: { type: 'object' } },
+    required: ['componentId'],
+    additionalProperties: false
+  };
   return {
     type: 'object',
     properties: {
@@ -1632,7 +2028,15 @@ function compactSection(ids: string[], blockIds: string[]): JsonSchema {
       index: { type: 'integer' },
       ...variants,
       props,
-      ...(blockIds.length ? { slots: { type: 'object', description: COMPACT_SLOTS_DESCRIPTION, additionalProperties: { type: 'array', maxItems: MAX_BLOCKS, items: block } } } : {})
+      ...(blockIds.length
+        ? {
+            slots: {
+              type: 'object',
+              description: COMPACT_SLOTS_DESCRIPTION,
+              additionalProperties: { type: 'array', maxItems: MAX_BLOCKS, items: block }
+            }
+          }
+        : {})
     },
     required: ['componentId'],
     additionalProperties: false
@@ -1645,7 +2049,8 @@ export function shopComponentOffered(state: ProjectState, def: ComponentDefiniti
 }
 
 /** What a large model's page tool says of another installed theme's sections (#3801). */
-const OTHER_THEME_NOTE = 'A section or block of another installed theme names it with packId, and its componentId in that theme; without packId, componentId is the site theme\'s. Its props are checked against that theme\'s design when the call arrives.';
+const OTHER_THEME_NOTE =
+  "A section or block of another installed theme names it with packId, and its componentId in that theme; without packId, componentId is the site theme's. Its props are checked against that theme's design when the call arrives.";
 
 /**
  * The one branch a large model's page tool takes another installed theme's section by (#3801): its theme and
@@ -1653,7 +2058,9 @@ const OTHER_THEME_NOTE = 'A section or block of another installed theme names it
  * theme's sections would send each theme's whole catalogue with every request. Null when no other theme is installed.
  */
 function otherThemeSchemas(state: ProjectState, blocks: boolean): { section: JsonSchema; block: JsonSchema } | null {
-  const others = listThemes().map((t) => t.id).filter((id) => id !== state.site.themeId);
+  const others = listThemes()
+    .map((t) => t.id)
+    .filter((id) => id !== state.site.themeId);
   if (!others.length) return null;
   const options = {
     variant: { type: 'string' },
@@ -1668,7 +2075,11 @@ function otherThemeSchemas(state: ProjectState, blocks: boolean): { section: Jso
     additionalProperties: false
   };
   // In a typed section's slots, beside the site theme's typed blocks, which forbid packId.
-  const block = { ...anyBlock, properties: { ...anyBlock.properties, packId: { type: 'string', enum: others } }, required: ['componentId', 'packId'] };
+  const block = {
+    ...anyBlock,
+    properties: { ...anyBlock.properties, packId: { type: 'string', enum: others } },
+    required: ['componentId', 'packId']
+  };
   const section = {
     type: 'object',
     properties: {
@@ -1696,7 +2107,14 @@ function otherThemeSchemas(state: ProjectState, blocks: boolean): { section: Jso
  * own closed props (#3862, COMPACT_PAGE_TOOL_WINDOW_TOKENS). For a native call only: a grammar-constrained model needs
  * the closed shapes to write valid props. The page check refuses a prop or variant the section does not have.
  */
-export function upsertToolSchema(state: ProjectState, only?: string, focused = false, blocks = false, offerShop = true, compact = false): JsonSchema {
+export function upsertToolSchema(
+  state: ProjectState,
+  only?: string,
+  focused = false,
+  blocks = false,
+  offerShop = true,
+  compact = false
+): JsonSchema {
   // A section that lists a collection's posts is offered once the project has a collection.
   // Keep installed shop components addressable when the small tool set omits the rest of the shop catalogue.
   const offered = (d: ComponentDefinition) => (hasCollections(state) || !listsEntries(d)) && shopComponentOffered(state, d, offerShop);
@@ -1712,7 +2130,9 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       // A block goes inside a section, not among the page's sections.
       return d && offered(d) && !isThemeBlock(d) ? listed(d) : [];
     }),
-    ...Object.values(state.components).filter((d) => d.owner === 'project' && d.category !== 'shell').flatMap(listed)
+    ...Object.values(state.components)
+      .filter((d) => d.owner === 'project' && d.category !== 'shell')
+      .flatMap(listed)
   ];
   /** A placement's closed branch: its componentId, variant choices and props. */
   const branch = (d: ComponentDefinition, index = false, slots: JsonSchema | null = null) => {
@@ -1754,7 +2174,11 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       // Another theme's block too, in a full run: the slot's rules are checked against its design when the call arrives.
       if (foreign) blockDefs.otherThemeBlock = foreign.block;
       const items = [...fits.map(blockRef), ...(foreign ? [{ $ref: '#/$defs/otherThemeBlock' }] : [])];
-      properties[name] = { type: 'array', ...(decl?.max !== undefined ? { maxItems: Math.min(MAX_BLOCKS, decl.max) } : {}), items: { oneOf: items } };
+      properties[name] = {
+        type: 'array',
+        ...(decl?.max !== undefined ? { maxItems: Math.min(MAX_BLOCKS, decl.max) } : {}),
+        items: { oneOf: items }
+      };
     }
     return Object.keys(properties).length ? { type: 'object', properties, additionalProperties: false } : null;
   };
@@ -1771,9 +2195,17 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
   return {
     type: 'object',
     // The compact sections refer to no image: their props are read with read_component.
-    ...(compact ? {} : { $defs: { image: IMAGE_SCHEMA, ...(requiredImage ? { requiredImage: REQUIRED_IMAGE_SCHEMA } : {}), ...blockDefs } }),
+    ...(compact
+      ? {}
+      : { $defs: { image: IMAGE_SCHEMA, ...(requiredImage ? { requiredImage: REQUIRED_IMAGE_SCHEMA } : {}), ...blockDefs } }),
     properties: {
-      slug: { type: 'string', maxLength: SLUG_CHARS, description: only ? `This request may build only the page at ${only}: use "${only}".` : 'Page path such as "services". "home" is the home page.' },
+      slug: {
+        type: 'string',
+        maxLength: SLUG_CHARS,
+        description: only
+          ? `This request may build only the page at ${only}: use "${only}".`
+          : 'Page path such as "services". "home" is the home page.'
+      },
       title: { type: 'string', maxLength: 80 },
       navLabel: { type: 'string', maxLength: 40 },
       description: { type: 'string', maxLength: 320, description: 'Search engine description.' },
@@ -1794,20 +2226,35 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       language: { type: 'string', maxLength: 20, description: LANGUAGE_DESCRIPTION },
       ...(only ? {} : { translationOf: { type: 'string', maxLength: 120, description: TRANSLATION_DESCRIPTION } }),
       structuredData: structuredDataSchema(),
-      addToHeaderNav: { type: 'boolean', description: 'true adds a header link if missing (a child page\'s goes under its parent\'s). false or omitted leaves navigation as it is.' },
+      addToHeaderNav: {
+        type: 'boolean',
+        description:
+          "true adds a header link if missing (a child page's goes under its parent's). false or omitted leaves navigation as it is."
+      },
       addToFooterNav: { type: 'boolean', description: 'true adds a footer link if missing. false or omitted leaves navigation as it is.' },
-      removeOtherSections: { type: 'boolean', description: 'Remove existing sections (theme or project components) that are not in this list. Use it when a draft of the whole page replaces a title-only introduction or starter sample sections, or the user asks to replace the page; omit it to add to a page or to keep sections the author wrote. Hand-built layout stays.' },
+      removeOtherSections: {
+        type: 'boolean',
+        description:
+          'Remove existing sections (theme or project components) that are not in this list. Use it when a draft of the whole page replaces a title-only introduction or starter sample sections, or the user asks to replace the page; omit it to add to a page or to keep sections the author wrote. Hand-built layout stays.'
+      },
       sections: {
         type: 'array',
         minItems: 1,
         maxItems: MAX_SECTIONS,
         items: section,
-        description:
-          `The page, top to bottom.${compact ? " A section's props and variant axes are its component's: read_component shows them." : ''}${Object.keys(blockDefs).length || (compact && typed.length) ? " A block goes in a section's slots, never here." : ''}${foreign ? ` ${OTHER_THEME_NOTE}` : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.`
+        description: `The page, top to bottom.${compact ? " A section's props and variant axes are its component's: read_component shows them." : ''}${Object.keys(blockDefs).length || (compact && typed.length) ? " A block goes in a section's slots, never here." : ''}${foreign ? ` ${OTHER_THEME_NOTE}` : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.`
       },
       placements: { ...PLACEMENT_LIST_SCHEMA, maxItems: MAX_SECTIONS },
-      samplePrices: { type: 'array', maxItems: MAX_SAMPLE_PRICES, items: { type: 'string', maxLength: SAMPLE_PRICE_PATH_CHARS }, description: SAMPLE_PRICES_DESCRIPTION },
-      repair: { type: 'boolean', description: 'After an error: sections holds only the failed sections, each with the index the error named.' }
+      samplePrices: {
+        type: 'array',
+        maxItems: MAX_SAMPLE_PRICES,
+        items: { type: 'string', maxLength: SAMPLE_PRICE_PATH_CHARS },
+        description: SAMPLE_PRICES_DESCRIPTION
+      },
+      repair: {
+        type: 'boolean',
+        description: 'After an error: sections holds only the failed sections, each with the index the error named.'
+      }
     },
     required: ['slug'],
     additionalProperties: false

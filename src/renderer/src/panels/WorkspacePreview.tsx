@@ -60,7 +60,17 @@ export interface PreviewTools {
   pageTabId: string;
 }
 
-export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale, errors = 0, onShowLog, place }: {
+export function WorkspacePreview({
+  file,
+  saves,
+  defaults,
+  onIssues,
+  tools,
+  stale,
+  errors = 0,
+  onShowLog,
+  place
+}: {
   file: WorkspaceFile | null;
   saves: number;
   /** The open component's defaults edited in Properties and not saved yet, by property name (#3152). */
@@ -86,7 +96,9 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
   const [typed, setTyped] = useState<string | null>(null);
   // The prepared component preview (its address, and the component it shows), and why there is none.
   // `defaults` says it shows unsaved defaults, and `savedOnly` why it shows the saved ones in place of those asked for.
-  const [prepared, setPrepared] = useState<{ path: string; definitionId: string; defaults: boolean; savedOnly: string | null } | null>(null);
+  const [prepared, setPrepared] = useState<{ path: string; definitionId: string; defaults: boolean; savedOnly: string | null } | null>(
+    null
+  );
   const [problem, setProblem] = useState<string | null>(null);
   const loads = useMemo(() => new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined)), []);
   useEffect(() => () => loads.end(), [loads]);
@@ -106,7 +118,10 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
   // put back), so a save prepares it only once.
   const project = useStore((s) => s.snapshot?.state);
   // Checked against the saved properties only when one of them, the project or the edits change, never per render.
-  const wanted = useMemo(() => (component && project ? previewDefaults(component, project, defaults) : null), [component, project, defaults]);
+  const wanted = useMemo(
+    () => (component && project ? previewDefaults(component, project, defaults) : null),
+    [component, project, defaults]
+  );
   const wantedKey = wanted ? JSON.stringify(wanted) : null;
   // Until new ones settle, those shown before stay.
   const [calm, setCalm] = useState<string | null>(wantedKey);
@@ -116,7 +131,9 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
     return () => clearTimeout(timer);
   }, [wantedKey]);
   const shownDefaults = wantedKey === null || calm === null ? null : (JSON.parse(calm) as Record<string, unknown>);
-  const componentKey = component ? JSON.stringify([component.id, component.source ?? '', component.properties, ready, saves, retries, shownDefaults]) : null;
+  const componentKey = component
+    ? JSON.stringify([component.id, component.source ?? '', component.properties, ready, saves, retries, shownDefaults])
+    : null;
   useEffect(() => {
     if (!componentKey || !component || !ready) {
       // No component shown any more (a file is open now, or the server stopped): its preview's files are let go of.
@@ -149,7 +166,8 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
         }
       } catch (e) {
         clearTimeout(timer);
-        if (!settled && loads.latest(request)) setProblem(`The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`);
+        if (!settled && loads.latest(request))
+          setProblem(`The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`);
         settled = true;
         return;
       }
@@ -183,7 +201,15 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
   const reload = () => (component ? setRetries((n) => n + 1) : showPage());
 
   // Only ever the preview of the component open now: one prepared for another is not shown meanwhile.
-  const src = !ready ? null : component ? (prepared?.definitionId === component.id ? ready + prepared.path : null) : page !== null ? ready + page : null;
+  const src = !ready
+    ? null
+    : component
+      ? prepared?.definitionId === component.id
+        ? ready + prepared.path
+        : null
+      : page !== null
+        ? ready + page
+        : null;
   const origin = ready ? new URL(ready).origin : null;
   const session = useMemo(() => MEASURING_SESSION_PREFIX + newSessionId(), []);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -211,9 +237,17 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
         // Shown as visitors see it.
         postToFrame(frame.current, origin, session, 'mode', { mode: 'preview' }, view.current);
         if (typeof p.path === 'string' && showing.current === 'page') arrived(p.path);
-        if (p.preview && p.preview.mounted === false) add({ message: typeof p.preview.error === 'string' ? `The component could not be shown: ${p.preview.error}` : 'The component could not be shown.', at: Date.now() });
+        if (p.preview && p.preview.mounted === false)
+          add({
+            message:
+              typeof p.preview.error === 'string'
+                ? `The component could not be shown: ${p.preview.error}`
+                : 'The component could not be shown.',
+            at: Date.now()
+          });
       } else if (m.type === 'navigated' && typeof p.path === 'string' && showing.current === 'page') arrived(p.path);
-      else if (m.type === 'runtimeError' && typeof p.message === 'string') add({ message: p.message.slice(0, 400), ...(typeof p.file === 'string' ? { file: p.file } : {}), at: Date.now() });
+      else if (m.type === 'runtimeError' && typeof p.message === 'string')
+        add({ message: p.message.slice(0, 400), ...(typeof p.file === 'string' ? { file: p.file } : {}), at: Date.now() });
     };
     // The page the frame reports (a path, without the query or fragment it was asked for): an address the developer
     // typed for that same page keeps its query, so a reload asks a loader for the same thing again.
@@ -260,7 +294,9 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
         setLoadFailed(path);
         // Said in the preview's log too, where the way to it leads: once, however often it is tried.
         const message = path ? `${path} did not load.` : 'The address did not load.';
-        issues.current = [...issues.current.filter((i) => i.message !== message), { message, at: Date.now(), kind: 'load' as const }].slice(-20);
+        issues.current = [...issues.current.filter((i) => i.message !== message), { message, at: Date.now(), kind: 'load' as const }].slice(
+          -20
+        );
         told.current(issues.current);
       }),
     [session]
@@ -290,11 +326,23 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
   // What the frame shows now: the heading never runs ahead of a preview still being prepared.
   const shown = component && prepared?.definitionId === component.id ? prepared : null;
   const savedOnly = shown?.savedOnly ?? null;
-  const heading = !component ? where : savedOnly ? `${component.name}, on its own, with its saved defaults` : shown?.defaults ? `${component.name}, on its own, with unsaved defaults` : `${component.name}, on its own`;
+  const heading = !component
+    ? where
+    : savedOnly
+      ? `${component.name}, on its own, with its saved defaults`
+      : shown?.defaults
+        ? `${component.name}, on its own, with unsaved defaults`
+        : `${component.name}, on its own`;
   return (
     <section className="cw-preview" aria-label={tools ? 'Preview and endpoint tools' : 'Preview'}>
       {tools ? tools.node : null}
-      <div className="cw-preview-page" id={tools?.pageId} role={tools ? 'tabpanel' : undefined} aria-labelledby={tools?.pageTabId} hidden={!!tools && !tools.page}>
+      <div
+        className="cw-preview-page"
+        id={tools?.pageId}
+        role={tools ? 'tabpanel' : undefined}
+        aria-labelledby={tools?.pageTabId}
+        hidden={!!tools && !tools.page}
+      >
         <div className="cw-preview-head">
           {component ? (
             <Tooltip label={savedOnly ? `${heading}: ${savedOnly}` : heading} skip={savedOnly ? undefined : untruncated}>
@@ -327,7 +375,13 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
           {/* The edits on screen are not in the preview until they are saved. */}
           {stale && <span className="code-chip readonly cw-preview-stale">{stale}</span>}
           <Tooltip label="Reload">
-            <button type="button" className="icon-btn" onClick={reload} disabled={!ready || (!src && !component)} aria-label="Reload the preview">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={reload}
+              disabled={!ready || (!src && !component)}
+              aria-label="Reload the preview"
+            >
               <RefreshCw aria-hidden="true" />
             </button>
           </Tooltip>
@@ -351,7 +405,14 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
           ) : (
             <>
               {/* Named before it loads, so its page knows from its first moment that it does not speak for the canvas. */}
-              <iframe key={load} ref={frame} name={session} title={component ? `${component.name} preview` : 'Page preview'} src={src} sandbox="allow-scripts allow-same-origin allow-forms" />
+              <iframe
+                key={load}
+                ref={frame}
+                name={session}
+                title={component ? `${component.name} preview` : 'Page preview'}
+                src={src}
+                sandbox="allow-scripts allow-same-origin allow-forms"
+              />
               {(loadFailed !== null || errors > 0) && (
                 <div className="cw-preview-note over" role="alert">
                   <CircleAlert aria-hidden="true" />
@@ -364,7 +425,8 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools, stale
                           {confirmed.current && confirmed.current !== loadFailed.replace(/[?#].*$/, '') && (
                             <>
                               {' '}
-                              Still showing{'\u00a0'}<span className="mono">{confirmed.current}</span>.
+                              Still showing{'\u00a0'}
+                              <span className="mono">{confirmed.current}</span>.
                             </>
                           )}
                         </>

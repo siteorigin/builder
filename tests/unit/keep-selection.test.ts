@@ -16,7 +16,8 @@ const block = (node: string, h: number, phone: number, inner = '') =>
   `<section id="${node}" data-so-ctx="page:p" data-so-node="${node}" style="--h:${h}px;--ph:${phone}px">${inner}</section>`;
 // The first three paragraphs grow far more than the rest at phone width, so the same share of the whole section lands
 // in another paragraph there: only the paragraph itself says where the author was.
-const para = (i: number) => `<p id="t${i}"${i < 3 ? ' class="grow"' : ''} data-so-ctx="page:p|tall" data-so-node="para-${i}">Paragraph ${i}</p>`;
+const para = (i: number) =>
+  `<p id="t${i}"${i < 3 ? ' class="grow"' : ''} data-so-ctx="page:p|tall" data-so-node="para-${i}">Paragraph ${i}</p>`;
 // A hero, a row of cards that stack at phone width, a gallery, a section taller than the frame at any width, one with
 // nothing of the editor's inside it, and a footer. The browser's own scroll anchoring is off, so what moves the page
 // is the bridge alone.
@@ -77,7 +78,8 @@ describe.skipIf(!browserInstalled)('keeping the selection in view across preview
   });
 
   /** Waits two frames in the page, so a command's effects and the next outline report have landed. */
-  const settle = () => page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
+  const settle = () =>
+    page.frames()[1].evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))`);
   /** Waits until a change of width has settled and nothing puts the selection back any more. */
   const settled = async () => {
     await page.waitForTimeout(SETTLED_MS);
@@ -96,22 +98,31 @@ describe.skipIf(!browserInstalled)('keeping the selection in view across preview
   };
   /** Runs `code` (with `win`, `doc` and the host's `document`) two frames after the frame's next resize event. */
   const afterNextResize = (code: string) =>
-    inFrame(`win.addEventListener('resize', () => win.requestAnimationFrame(() => win.requestAnimationFrame(() => { ${code} })), { once: true });`);
+    inFrame(
+      `win.addEventListener('resize', () => win.requestAnimationFrame(() => win.requestAnimationFrame(() => { ${code} })), { once: true });`
+    );
   const scrollTo = async (y: number) => {
     await inFrame(`win.scrollTo({ top: ${y}, behavior: 'instant' });`);
     await settle();
   };
   /** Scrolls so the element's top sits `offset` pixels below the frame's top. */
   const placeAt = async (id: string, offset: number) => {
-    await inFrame(`win.scrollTo({ top: doc.getElementById('${id}').getBoundingClientRect().top + win.scrollY - ${offset}, behavior: 'instant' });`);
+    await inFrame(
+      `win.scrollTo({ top: doc.getElementById('${id}').getBoundingClientRect().top + win.scrollY - ${offset}, behavior: 'instant' });`
+    );
     await settle();
   };
   const scrollY = () => inFrame<number>(`return win.scrollY;`);
   /** Where an element is in the frame now, and how tall the frame is. */
-  const box = (id: string) => inFrame<{ top: number; bottom: number; height: number }>(`const r = doc.getElementById('${id}').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: win.innerHeight };`);
+  const box = (id: string) =>
+    inFrame<{ top: number; bottom: number; height: number }>(
+      `const r = doc.getElementById('${id}').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: win.innerHeight };`
+    );
   /** The element at the middle of the frame, and how far down it that point is, as a share of its height. */
   const atMiddle = () =>
-    inFrame<{ id: string; depth: number }>(`const el = doc.elementFromPoint(win.innerWidth / 2, win.innerHeight / 2); const r = el.getBoundingClientRect(); return { id: el.id, depth: (win.innerHeight / 2 - r.top) / r.height };`);
+    inFrame<{ id: string; depth: number }>(
+      `const el = doc.elementFromPoint(win.innerWidth / 2, win.innerHeight / 2); const r = el.getBoundingClientRect(); return { id: el.id, depth: (win.innerHeight / 2 - r.top) / r.height };`
+    );
   /** How far down the frame the element's top is, as a share of the frame's height. */
   const share = async (id: string) => {
     const b = await box(id);
@@ -129,7 +140,9 @@ describe.skipIf(!browserInstalled)('keeping the selection in view across preview
   };
 
   beforeEach(async () => {
-    await inFrame(`win.remount = false; for (const id of ['hero', 'footer']) Object.assign(doc.getElementById(id).style, { height: '', display: '' });`);
+    await inFrame(
+      `win.remount = false; for (const id of ['hero', 'footer']) Object.assign(doc.getElementById(id).style, { height: '', display: '' });`
+    );
     await send('reveal', { target: null });
     await send('mode', { mode: 'edit' });
     await send('track', { selected: null, hovered: null });
@@ -206,7 +219,9 @@ describe.skipIf(!browserInstalled)('keeping the selection in view across preview
     await placeAt('gallery', 250);
     const at = await share('gallery');
     // The page grows above the gallery and shrinks below it, so neither its height nor its elements change.
-    await afterNextResize(`win.setTimeout(() => { doc.getElementById('hero').style.height = '900px'; doc.getElementById('footer').style.height = '200px'; }, 30);`);
+    await afterNextResize(
+      `win.setTimeout(() => { doc.getElementById('hero').style.height = '900px'; doc.getElementById('footer').style.height = '200px'; }, 30);`
+    );
     await resize(PHONE);
     await settled();
     expect(Math.abs((await share('gallery')) - at) * PHONE.height).toBeLessThan(2);
@@ -233,7 +248,9 @@ describe.skipIf(!browserInstalled)('keeping the selection in view across preview
   it('never undoes the author scrolling while the new width settles', async () => {
     await send('track', { selected: sel('gallery'), hovered: null });
     await placeAt('gallery', 250);
-    await afterNextResize(`win.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -100 })); win.scrollTo({ top: 100, behavior: 'instant' });`);
+    await afterNextResize(
+      `win.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -100 })); win.scrollTo({ top: 100, behavior: 'instant' });`
+    );
     await resize(PHONE);
     await settled();
     expect(await scrollY()).toBe(100);
@@ -267,7 +284,9 @@ describe.skipIf(!browserInstalled)('keeping the selection in view across preview
     const b = await box('plain');
     const depth = (150 - b.top) / (b.bottom - b.top);
     // Two frames into the new width, the footer goes, so the page ends above the frame's bottom, then comes back.
-    await afterNextResize(`doc.getElementById('footer').style.display = 'none'; win.setTimeout(() => { doc.getElementById('footer').style.display = ''; }, 50);`);
+    await afterNextResize(
+      `doc.getElementById('footer').style.display = 'none'; win.setTimeout(() => { doc.getElementById('footer').style.display = ''; }, 50);`
+    );
     await resize(PHONE);
     await settled();
     const a = await box('plain');

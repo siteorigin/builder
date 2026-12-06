@@ -74,7 +74,11 @@ async function shot(state, check, { themes = BOTH, area = 'popover', keepPointer
         for (const a of document.getAnimations()) a instanceof CSSTransition ? a.finish() : (a.pause(), (a.currentTime = 0));
       });
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, clip: region(area) });
@@ -85,7 +89,7 @@ async function shot(state, check, { themes = BOTH, area = 'popover', keepPointer
 }
 
 const escape = async (n = 1) => {
-  for (let i = 0; i < n; i++) await win.keyboard.press('Escape'), await pause(150);
+  for (let i = 0; i < n; i++) (await win.keyboard.press('Escape'), await pause(150));
 };
 // A press of Remove or End session reaches no session here (the states are pushed, not run), and says so in a notice:
 // dismiss those, so they never sit in a later capture.
@@ -100,14 +104,19 @@ async function clearNotices() {
 
 // ---- A project ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1200);
 const workspaceKey = await win.evaluate(async () => (await window.builder.project.snapshot()).workspaceKey);
 if (!workspaceKey) throw new Error('no workspaceKey for the open project');
 // The headless window is not focused, so the page's clipboard would refuse; take what is copied instead.
-await win.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } }));
+await win.evaluate(() =>
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => undefined } })
+);
 
 /** Push a host state through the editor's own channel, as the main process sends it. */
 async function live(state) {
@@ -135,7 +144,15 @@ const room = (over = {}) => ({
   ai: {},
   ...over
 });
-const admitted = (guestId, displayName, role = 'viewer', guestExpiresAt = null, colorSlot = 0) => ({ guestId, displayName, status: 'admitted', role, guestExpiresAt, colorSlot, connected: true });
+const admitted = (guestId, displayName, role = 'viewer', guestExpiresAt = null, colorSlot = 0) => ({
+  guestId,
+  displayName,
+  status: 'admitted',
+  role,
+  guestExpiresAt,
+  colorSlot,
+  connected: true
+});
 const pending = (guestId, displayName) => ({ guestId, displayName, status: 'pending' });
 const crowd = [
   pending('g5', 'Priya Raman'),
@@ -199,7 +216,9 @@ await openShare();
 await shot('pop-full', '.share-popover .live-waiting');
 // Scrolled to its end: what stays and what goes.
 await win.locator('.share-popover').evaluate((el) => {
-  const s = [el, ...el.querySelectorAll('*')].find((n) => n.scrollHeight > n.clientHeight + 4 && getComputedStyle(n).overflowY !== 'visible');
+  const s = [el, ...el.querySelectorAll('*')].find(
+    (n) => n.scrollHeight > n.clientHeight + 4 && getComputedStyle(n).overflowY !== 'visible'
+  );
   if (s) s.scrollTop = s.scrollHeight;
 });
 await pause(200);
@@ -227,7 +246,11 @@ await win.locator('.share-popover').getByRole('button', { name: 'More for Mo Had
 await pause(200);
 await win.locator('.share-popover').getByRole('button', { name: 'Remove from session, Mo Haddad' }).click();
 await pause(400);
-const removeAsk = await win.locator('.modal, .share-confirm').first().isVisible().catch(() => false);
+const removeAsk = await win
+  .locator('.modal, .share-confirm')
+  .first()
+  .isVisible()
+  .catch(() => false);
 if (removeAsk) {
   await shot('confirm-remove', '.modal, .share-confirm', { area: 'window', keepPointer: true });
   // Escape answers the row's question and leaves the popover open.
@@ -239,7 +262,11 @@ const moreMo = win.locator('.share-popover').getByRole('button', { name: 'More f
 if ((await moreMo.getAttribute('aria-expanded').catch(() => null)) === 'true') await moreMo.click();
 await win.locator('.share-popover').getByRole('button', { name: 'End session' }).click();
 await pause(400);
-const endAsk = await win.locator('.modal, .share-confirm').first().isVisible().catch(() => false);
+const endAsk = await win
+  .locator('.modal, .share-confirm')
+  .first()
+  .isVisible()
+  .catch(() => false);
 if (endAsk) {
   await shot('confirm-end', '.modal, .share-confirm', { area: 'window' });
   await escape();
@@ -306,7 +333,14 @@ await shot('pop-ending', '.share-popover .share-busy', { themes: ['light'] });
 await closeShare();
 
 // ---- Join requests: a crowd at once, then with a dialog open ----
-const many = ['Priya Raman', 'Bartholomew Okonkwo-Fitzgerald', 'Lena Sørensen', 'Tavita Fa’alogo', 'Marguerite Delacroix-Beaumont', 'Jun Park'].map((n, i) => pending(`w${i}`, n));
+const many = [
+  'Priya Raman',
+  'Bartholomew Okonkwo-Fitzgerald',
+  'Lena Sørensen',
+  'Tavita Fa’alogo',
+  'Marguerite Delacroix-Beaumont',
+  'Jun Park'
+].map((n, i) => pending(`w${i}`, n));
 await live(room({ participants: [...many, admitted('g1', 'Ann Whitaker', 'collaborator')] }));
 await shot('notices-crowd', '.toast.live-request', { area: 'window' });
 await live(room({ participants: [pending('g5', 'Priya Raman'), admitted('g1', 'Ann Whitaker', 'collaborator')] }));
@@ -318,7 +352,9 @@ if (await hide.isVisible().catch(() => false)) {
   await pause(300);
   await shot('notices-hidden', '.share-btn .share-badge', { themes: ['light'], area: 'toolbar' });
   // A new arrival brings a notice back.
-  await live(room({ participants: [pending('g5', 'Priya Raman'), pending('g8', 'Jun Park'), admitted('g1', 'Ann Whitaker', 'collaborator')] }));
+  await live(
+    room({ participants: [pending('g5', 'Priya Raman'), pending('g8', 'Jun Park'), admitted('g1', 'Ann Whitaker', 'collaborator')] })
+  );
 }
 await openAppSettings(win);
 await win.waitForSelector('.modal');

@@ -34,19 +34,28 @@ export function DefinitionOverview({ state, def, nested }: { state: ProjectState
         ) : (
           <p>
             {nested ? `That belongs to a component inside ${def.name}, so it can’t be changed here. ` : ''}
-            {trying ? `Previewing: clicks use ${def.name} as a visitor would. Choose a part to change it:` : `Click a part of ${def.name} ${studio ? 'in the preview' : 'on the page'}, or choose one:`}
+            {trying
+              ? `Previewing: clicks use ${def.name} as a visitor would. Choose a part to change it:`
+              : `Click a part of ${def.name} ${studio ? 'in the preview' : 'on the page'}, or choose one:`}
           </p>
         )}
         <div className="insp-part-list" role="group" aria-label={`Parts of ${def.name}`}>
           {def.tree?.rootIds[0] && (
-            <button className="btn btn-sm" onClick={() => selectAndFocus({ owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: def.tree!.rootIds[0] })}>
+            <button
+              className="btn btn-sm"
+              onClick={() => selectAndFocus({ owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: def.tree!.rootIds[0] })}
+            >
               Whole {def.name}
             </button>
           )}
           {Object.entries(def.parts)
             .filter(([id]) => id !== 'root' && def.kind === 'managed')
             .map(([id, p]) => (
-              <button key={id} className="btn btn-sm" onClick={() => selectAndFocus({ owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: p.nodeId, partId: id })}>
+              <button
+                key={id}
+                className="btn btn-sm"
+                onClick={() => selectAndFocus({ owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: p.nodeId, partId: id })}
+              >
                 {p.label}
               </button>
             ))}
@@ -98,8 +107,26 @@ function StudioOverview({ state, def }: { state: ProjectState; def: ComponentDef
             {places.map((p) => (
               <li key={`${p.owner.kind}:${p.owner.id}`}>
                 <Tooltip label={p.unavailable ?? (p.count > 1 ? 'Go to the first placement here' : 'Go to this placement')}>
-                  <button type="button" className="insp-mini" data-place={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`} aria-disabled={p.unavailable ? true : undefined} onClick={() => (p.unavailable ? toast(p.unavailable, 'info') : void showOverviewPlace(def.id, p))}>
-                    {p.owner.kind === 'shell' ? p.owner.id === 'footer' ? <PanelBottom aria-hidden="true" /> : <PanelTop aria-hidden="true" /> : p.owner.kind === 'component' ? <Component aria-hidden="true" /> : p.owner.kind === 'page' ? <FileText aria-hidden="true" /> : <LayoutTemplate aria-hidden="true" />}
+                  <button
+                    type="button"
+                    className="insp-mini"
+                    data-place={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`}
+                    aria-disabled={p.unavailable ? true : undefined}
+                    onClick={() => (p.unavailable ? toast(p.unavailable, 'info') : void showOverviewPlace(def.id, p))}
+                  >
+                    {p.owner.kind === 'shell' ? (
+                      p.owner.id === 'footer' ? (
+                        <PanelBottom aria-hidden="true" />
+                      ) : (
+                        <PanelTop aria-hidden="true" />
+                      )
+                    ) : p.owner.kind === 'component' ? (
+                      <Component aria-hidden="true" />
+                    ) : p.owner.kind === 'page' ? (
+                      <FileText aria-hidden="true" />
+                    ) : (
+                      <LayoutTemplate aria-hidden="true" />
+                    )}
                     <span>{p.label}</span>
                   </button>
                 </Tooltip>
@@ -128,7 +155,13 @@ function StudioOverview({ state, def }: { state: ProjectState; def: ComponentDef
           </h3>
           {axes.map(([axis, a]) => (
             <Field key={axis} label={a.label || axis} controlId={`${uid}-axis-${axis}`}>
-              <select id={`${uid}-axis-${axis}`} className="select" data-overview-axis={axis} value={shown[axis]} onChange={(e) => showStudioVariant(def.id, axis, e.target.value)}>
+              <select
+                id={`${uid}-axis-${axis}`}
+                className="select"
+                data-overview-axis={axis}
+                value={shown[axis]}
+                onChange={(e) => showStudioVariant(def.id, axis, e.target.value)}
+              >
                 {Object.entries(a.options).map(([id, o]) => (
                   <option key={id} value={id}>
                     {(o.label || id) + (id === a.default ? ' (default)' : '')}
@@ -169,7 +202,11 @@ function CodeOverview({ state, def }: { state: ProjectState; def: ComponentDefin
     <>
       <p>
         {def.name} is a code component: its layout and styles are in its code.{' '}
-        {!studio ? '' : choices.length ? `Try ${words} above to see how it looks; nothing chosen there is saved.` : 'It has no variants, properties or sample content to try in the preview.'}
+        {!studio
+          ? ''
+          : choices.length
+            ? `Try ${words} above to see how it looks; nothing chosen there is saved.`
+            : 'It has no variants, properties or sample content to try in the preview.'}
       </p>
       {dev && (
         <div className="insp-part-list">
@@ -183,7 +220,13 @@ function CodeOverview({ state, def }: { state: ProjectState; def: ComponentDefin
         Object.entries(def.properties)
           .filter(([, schema]) => schema.type === 'table')
           .map(([prop, schema]) => (
-            <Section key={prop} title={`Default ${schema.label.toLowerCase()}`} id={`def-table-${prop}`} level={LEVEL} scope="Filled in on each placement">
+            <Section
+              key={prop}
+              title={`Default ${schema.label.toLowerCase()}`}
+              id={`def-table-${prop}`}
+              level={LEVEL}
+              scope="Filled in on each placement"
+            >
               <DefaultTableField state={state} def={def} prop={prop} />
             </Section>
           ))}

@@ -15,10 +15,16 @@ await win.evaluate(() => {
   window.__lastWorkingReport = Date.now();
   window.addEventListener('message', (e) => {
     if (['ready', 'navigated', 'revisionApplied'].includes(e.data?.type)) window.__lastWorkingReport = Date.now();
-    if (e.data?.type === 'revisionApplied' && Number.isSafeInteger(e.data.payload?.revision)) window.__shownRevisions.push(e.data.payload.revision);
+    if (e.data?.type === 'revisionApplied' && Number.isSafeInteger(e.data.payload?.revision))
+      window.__shownRevisions.push(e.data.payload.revision);
   });
 });
-const shown = (revision) => eventually(async () => assert.ok(await win.evaluate((r) => window.__shownRevisions.includes(r), revision), `the preview has shown revision ${revision}`), 30000);
+const shown = (revision) =>
+  eventually(
+    async () =>
+      assert.ok(await win.evaluate((r) => window.__shownRevisions.includes(r), revision), `the preview has shown revision ${revision}`),
+    30000
+  );
 
 async function frame() {
   const content = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
@@ -27,19 +33,38 @@ async function frame() {
 }
 /** Report something to the editor from the preview page, as its bridge does. */
 async function bridge(type, payload) {
-  await eventually(async () => (await frame()).evaluate(([t, p]) => {
-    const navigationId = document.documentElement.dataset.soNavigation;
-    if (!navigationId) throw new Error('the preview bridge has not named its navigation');
-    window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId, revision: p.revision ?? 0, type: t, payload: p }, '*');
-  }, [type, payload]), 10000);
+  await eventually(
+    async () =>
+      (await frame()).evaluate(
+        ([t, p]) => {
+          const navigationId = document.documentElement.dataset.soNavigation;
+          if (!navigationId) throw new Error('the preview bridge has not named its navigation');
+          window.parent.postMessage(
+            { protocolVersion: 1, sessionId: window.name, navigationId, revision: p.revision ?? 0, type: t, payload: p },
+            '*'
+          );
+        },
+        [type, payload]
+      ),
+    10000
+  );
 }
 /** The bar's buttons, by name, in order. */
 const buttons = () => issue.getByRole('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? e.textContent.trim()));
 /** Long enough for the page to count as working (1.5 s without an error). */
-const settle = () => eventually(async () => assert.ok(await win.evaluate(() => Date.now() - window.__lastWorkingReport > 1700), 'the preview has had a quiet working interval'), 30000);
+const settle = () =>
+  eventually(
+    async () =>
+      assert.ok(await win.evaluate(() => Date.now() - window.__lastWorkingReport > 1700), 'the preview has had a quiet working interval'),
+    30000
+  );
 const apply = async (prop, value, label) => {
   const r = await win.evaluate(
-    ([pageId, nodeId, prop, value, label]) => window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop, value }] }, { label }),
+    ([pageId, nodeId, prop, value, label]) =>
+      window.builder.project.apply(
+        { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop, value }] },
+        { label }
+      ),
     [home.id, heroNode.id, prop, value, label]
   );
   assert.equal(r.ok, true, `${label}: ${r.error?.message}`);
@@ -67,7 +92,11 @@ await issue.waitFor({ state: 'detached' });
 
 step('an error with no edit before it offers no Revert, and Open source opens the generated component read only');
 await settle();
-await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")', file: `http://127.0.0.1:5173/src/lib/siteorigin/generated/${heroKey}.svelte?t=1`, revision: s0.revision });
+await bridge('runtimeError', {
+  message: 'Cannot read properties of undefined (reading "title")',
+  file: `http://127.0.0.1:5173/src/lib/siteorigin/generated/${heroKey}.svelte?t=1`,
+  revision: s0.revision
+});
 await issue.getByRole('button', { name: 'Open source' }).waitFor();
 assert.deepEqual(await buttons(), ['Project health', 'Open source', 'Try again'], 'nothing was changed since the page last worked');
 await issue.getByRole('button', { name: 'Open source' }).click();
@@ -104,7 +133,11 @@ step('an error after an edit offers to revert it, and Revert brings the page bac
 await settle();
 const r = await apply(brokenProp, 'Broken by this edit', 'Break the hero');
 // The edit's error, as the page reports it, either side of the page's own word that it shows the edit.
-await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")', stack: `at http://127.0.0.1:5173/src/lib/siteorigin/generated/${heroKey}.svelte:4:1`, revision: r.revision });
+await bridge('runtimeError', {
+  message: 'Cannot read properties of undefined (reading "title")',
+  stack: `at http://127.0.0.1:5173/src/lib/siteorigin/generated/${heroKey}.svelte:4:1`,
+  revision: r.revision
+});
 await bridge('revisionApplied', { revision: r.revision });
 const revert = issue.getByRole('button', { name: 'Revert “Break the hero”' });
 await revert.waitFor({ timeout: 10000 });
@@ -117,7 +150,10 @@ const node = after.state.pages[home.id].nodes[heroNode.id];
 assert.equal(node.props[brokenProp], brokenBefore, 'the edit is undone');
 assert.equal(node.props[keptProp], 'Kept edit', 'the edit before it stays');
 assert.equal(after.history.entries.find((e) => e.id === r.entryId)?.applied, false, 'its History step is undone');
-await eventually(async () => assert.notEqual(await (await frame()).evaluate(() => window.name), sessionBefore, 'the preview loads again'), 30000);
+await eventually(
+  async () => assert.notEqual(await (await frame()).evaluate(() => window.name), sessionBefore, 'the preview loads again'),
+  30000
+);
 await eventually(async () => assert.doesNotMatch(await (await frame()).locator('body').innerText(), /Broken by this edit/), 30000);
 
 step('after an Undo, an error offers no Revert');

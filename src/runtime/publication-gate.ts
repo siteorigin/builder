@@ -59,7 +59,8 @@ const RELOAD = { type: 'full-reload', path: '*' };
  * of them.
  */
 export function mergeHotPayloads(sent: unknown[][]): unknown[][] {
-  const payload = (args: unknown[]): Payload | null => (args.length === 1 && args[0] && typeof args[0] === 'object' ? (args[0] as Payload) : null);
+  const payload = (args: unknown[]): Payload | null =>
+    args.length === 1 && args[0] && typeof args[0] === 'object' ? (args[0] as Payload) : null;
   const reloads = sent.filter((args) => payload(args)?.type === 'full-reload');
   const whole = reloads.filter((args) => {
     const path = payload(args)!.path;
@@ -101,7 +102,10 @@ export function mergeHotPayloads(sent: unknown[][]): unknown[][] {
  * temporary files, what a released batch had to wait for or fall back to, and what the pages were sent. Only when marks
  * are on; then the worker hands them to the main process.
  */
-export type GateCount = (name: 'watchEvents' | 'tmpEvents' | 'settleTimeouts' | 'collectTimeouts' | 'updates' | 'fullReloads', by?: number) => void;
+export type GateCount = (
+  name: 'watchEvents' | 'tmpEvents' | 'settleTimeouts' | 'collectTimeouts' | 'updates' | 'fullReloads',
+  by?: number
+) => void;
 /** The temporary files atomicWrite (src/main/project/fsutil.ts) writes beside the file it replaces. */
 const TEMP_FILE = /[\\/]\.[0-9a-f]{12}\.tmp$/;
 
@@ -240,7 +244,13 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
       delivered = opened;
       return runAfter();
     }
-    const c: Collecting = { due, ready: waiting.splice(0), timer: setTimeout(() => (count('collectTimeouts'), (c.reload = true), sendUpdates()), GATE_LIMITS.collectMs), covers: opened, reload };
+    const c: Collecting = {
+      due,
+      ready: waiting.splice(0),
+      timer: setTimeout(() => (count('collectTimeouts'), (c.reload = true), sendUpdates()), GATE_LIMITS.collectMs),
+      covers: opened,
+      reload
+    };
     collecting = c;
     for (const args of events) {
       const event = args[0];
@@ -360,7 +370,8 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
   return {
     /** Vite's `server.hotUpdateEnvironments`: holds each file's update while a batch's updates are gathered. */
     hotUpdateEnvironments(viteServer: unknown, hmr: Hmr): Promise<void> {
-      const all = () => Promise.all(Object.values((viteServer as GateServer).environments).map((env) => hmr(env as never))).then(() => undefined);
+      const all = () =>
+        Promise.all(Object.values((viteServer as GateServer).environments).map((env) => hmr(env as never))).then(() => undefined);
       const c = collecting;
       if (!c && !closed()) return all();
       return new Promise<void>((resolve, reject) => {
@@ -397,7 +408,13 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
           if (typeof args[0] === 'string' && TEMP_FILE.test(args[0])) count('tmpEvents');
         }
         // Already reported at its release: Vite never works on the same change twice.
-        if (typeof event === 'string' && (UPDATE_EVENTS.has(event) ? repeat(event, args[0]) : event === 'all' && typeof args[0] === 'string' && UPDATE_EVENTS.has(args[0]) && repeat(args[0], args[1]))) return true;
+        if (
+          typeof event === 'string' &&
+          (UPDATE_EVENTS.has(event)
+            ? repeat(event, args[0])
+            : event === 'all' && typeof args[0] === 'string' && UPDATE_EVENTS.has(args[0]) && repeat(args[0], args[1]))
+        )
+          return true;
         if (typeof event === 'string' && FILE_EVENTS.has(event) && closed()) {
           buffer.push([event, ...args]);
           // 'all' names the event first, then the path.

@@ -35,7 +35,12 @@ const cdp = await win.context().newCDPSession(win);
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 const home = '/Users/alex/Websites';
 const RECENTS = [
-  { name: 'Harbour Lane Studio', dir: `${home}/harbour-lane-studio`, openedAt: ago(4), description: 'A florist in Lyttelton: bouquets, weddings and a small shop.' },
+  {
+    name: 'Harbour Lane Studio',
+    dir: `${home}/harbour-lane-studio`,
+    openedAt: ago(4),
+    description: 'A florist in Lyttelton: bouquets, weddings and a small shop.'
+  },
   { name: 'Tide & Timber', dir: `${home}/tide-and-timber`, openedAt: ago(60 * 26), description: 'Boat builders and joinery, Whanganui.' },
   { name: 'Marlow Dental', dir: `${home}/marlow-dental`, openedAt: ago(60 * 24 * 9) },
   { name: 'Northside Physio', dir: `${home}/clients/northside-physio`, openedAt: ago(60 * 24 * 21) }
@@ -72,7 +77,14 @@ async function shot(state, check, { themes = BOTH, rail = true } = {}) {
   for (const theme of themes) {
     await setTheme(theme);
     await pause(150);
-    if (!(await win.locator(check).first().isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+    if (
+      !(await win
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false))
+    )
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     const box = rail ? await win.locator('.welcome-side').boundingBox() : { x: 0, y: 0, ...win.viewportSize() };
     const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...box, scale: 1 } });
@@ -123,7 +135,9 @@ await shot('window-smallest', '.welcome-side .welcome-action.primary', { themes:
 await fresh(RECENTS, SMALLEST);
 await win.evaluate(() => {
   const words = ['Ctrl+Shift+N', 'Ctrl+O'];
-  document.querySelectorAll('.welcome-side .welcome-action .kbd').forEach((k, i) => Object.assign(k, { textContent: words[i] }).setAttribute('data-keys', 'words'));
+  document
+    .querySelectorAll('.welcome-side .welcome-action .kbd')
+    .forEach((k, i) => Object.assign(k, { textContent: words[i] }).setAttribute('data-keys', 'words'));
 });
 await pause(150);
 await shot('rail-word-keys', '.welcome-side .kbd[data-keys="words"]', { themes: LIGHT });

@@ -2,7 +2,13 @@ import { useId } from 'react';
 import type { Collection, EntryDoc, EntrySeo, EntryStructuredType, ProjectState } from '@shared/types';
 import { collectionLanguage } from '@shared/languages';
 import { siteDescriptionIn, siteNameIn } from '@shared/site-text';
-import { ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, collectionEntryType, isEntryStructuredType } from '@shared/entry-structured-data';
+import {
+  ENTRY_STRUCTURED_TYPES,
+  ENTRY_STRUCTURED_TYPE_LABELS,
+  ENTRY_TYPE_FACTS,
+  collectionEntryType,
+  isEntryStructuredType
+} from '@shared/entry-structured-data';
 import { hasDetailPages } from '@shared/collections';
 import { entryRoute } from '@shared/collections';
 import { publicUrl } from '@shared/public-url';
@@ -76,7 +82,8 @@ export function PostSearchFields({
   const published = entry.draft === false;
   // What one entry is called in a sentence: "post", or the collection's own noun.
   const noun = entryNounLower(collection);
-  const isImage = (id: string | null | undefined): id is string => !!id && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image';
+  const isImage = (id: string | null | undefined): id is string =>
+    !!id && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image';
   // What a shared link shows without a picture of the post's own: its featured image, else the site's sharing image.
   const featured = isImage(entry.featuredImage);
   const siteImage = isImage(state.site.socialImage);
@@ -99,7 +106,10 @@ export function PostSearchFields({
   const subject = { kind: 'entry' as const, collectionId: collection.settings.id, entryId: entry.id };
   const withAi = !!ai && !textLocked;
   // Each text field's AI action (#3109), named by what the field shows now, typed or saved.
-  const aiFor = (field: 'title' | 'description') => (ai && withAi ? <SeoFieldAiAction state={state} subject={subject} field={field} shown={ai.typed[field] ?? seo[field]} ai={ai} /> : undefined);
+  const aiFor = (field: 'title' | 'description') =>
+    ai && withAi ? (
+      <SeoFieldAiAction state={state} subject={subject} field={field} shown={ai.typed[field] ?? seo[field]} ai={ai} />
+    ) : undefined;
   const guestNote = withAi && suggests ? ' The AI suggests one for you to paste in.' : '';
   /** Save a change, when it changes anything. */
   const change = (c: PostSeoChange) => {
@@ -109,95 +119,156 @@ export function PostSearchFields({
   return (
     <>
       <LockedFields value={textLocked}>
-      <div data-entry-field="seoTitle" style={{ display: 'contents' }}>
-        <Field
-          label="Search title"
-          action={aiFor('title')}
-          hint={
-            <>
-              The title search results and the browser tab show. {textLocked ? 'With none of its own it uses' : 'Leave empty to use'} “{defaultTitle}”.{guestNote}
-              <LengthMeter kind="title" doc={doc} />
-            </>
-          }
-        >
-          <DraftInput id={ids && `${ids}-title`} keep={`${home}:seoTitle`} keepWhile={alive} value={seo.title ?? ''} placeholder={defaultTitle} quietCount limit={TEXT_LIMITS.seoTitle} onDirty={on.title} onCommit={(v) => change({ kind: 'title', text: v })} />
-        </Field>
-      </div>
-      <div data-entry-field="seoDescription" style={{ display: 'contents' }}>
-        <Field
-          label="Description"
-          action={aiFor('description')}
-          hint={
-            <>
-              Shown by search engines and link previews. Leave empty to use {entry.excerpt?.trim() ? `the ${noun}’s excerpt` : `the site’s description (this ${noun} has no excerpt)`}.{guestNote}
-              <LengthMeter kind="description" doc={doc} />
-            </>
-          }
-        >
-          <DraftInput id={ids && `${ids}-description`} keep={`${home}:seoDescription`} keepWhile={alive} multiline rows={3} quietCount value={seo.description ?? ''} limit={TEXT_LIMITS.pageDescription} placeholder={entry.excerpt || siteDescription || `Describe this ${noun}`} onDirty={on.description} onCommit={(v) => change({ kind: 'description', text: v })} />
-        </Field>
-      </div>
-      {/* The post's own choice, or what it follows while it has none: the picker shows both, as a page's does. */}
-      </LockedFields>
-      <LockedFields value={locked}>
-      <fieldset className="col seo-field-group" disabled={locked} style={{ gap: 4 }} data-seo-field="socialImage" aria-label={`Sharing image: ${imageName ?? 'none'}`} aria-describedby={crop ? cropId : undefined}>
-        <ImageEditor
-          title="Sharing image"
-          value={{ assetId: seo.socialImage || null, alt: '' }}
-          state={state}
-          picture={picker}
-          onChange={(v) => void change({ kind: 'socialImage', assetId: v.assetId })}
-        />
-        <div className="field-hint">{locked ? imageNote.replace(/ Choose one to use a different image\.$/, '') : `${imageNote} ${SHARING_IMAGE_SHAPE}`}</div>
-        {crop && (
-          <div className="field-hint" id={cropId}>
-            {crop}
-          </div>
-        )}
-        {/* While it shows the site's image, that image is changed where the site keeps it, as a page's picker offers. */}
-        {!seo.socialImage && !featured && !hostLocked && (
-          <button type="button" className="link-btn" style={{ alignSelf: 'flex-start', fontSize: 12 }} onClick={() => openSiteSharing('socialImage')}>
-            Change the site’s sharing image
-          </button>
-        )}
-      </fieldset>
-      </LockedFields>
-      <LockedFields value={hostLocked}>
-      <SwitchRow
-        checked={!!seo.noindex}
-        onChange={(v) => void change({ kind: 'noindex', on: v })}
-        label="Hide from search engines"
-        hint={published ? 'When on, search engines are asked not to list it, and the sitemap leaves it out. Anyone with the address can still open it.' : 'When on, once it is published, search engines are asked not to list it, and the sitemap leaves it out.'}
-      />
-      <SwitchRow checked={!!seo.searchHidden} onChange={(v) => void change({ kind: 'searchHidden', on: v })} label="Hide from site search" hint={`When on, this ${noun} is left out of the site’s own search results, whatever search engines are told.`} />
-      <div data-entry-field="canonical" style={{ display: 'contents' }}>
-        <CanonicalUrlField keep={`${home}:canonical`} keepWhile={alive} value={seo.canonical} ownUrl={ownUrl} what={noun} onTyped={on.canonical} onCommit={(url) => change({ kind: 'canonical', url })} />
-      </div>
-      {/* What its page is about (#1913): its collection's type, or one of its own, read with that type's fields. */}
-      {hasDetailPages(collection.settings) && (
-        <div data-entry-field="structuredType" style={{ display: 'contents' }}>
+        <div data-entry-field="seoTitle" style={{ display: 'contents' }}>
           <Field
-            label="Search engines read it as"
-            controlId={ids && `${ids}-type`}
-            hint={isEntryStructuredType(seo.structuredType) ? (ENTRY_TYPE_FACTS[seo.structuredType].length ? `Its own choice. Its facts are read from the ${ENTRY_STRUCTURED_TYPE_LABELS[seo.structuredType].toLowerCase()} fields chosen in the ${collection.settings.name} settings.` : 'Its own choice.') : `As every ${noun} of ${collection.settings.name} is, set in its settings.`}
+            label="Search title"
+            action={aiFor('title')}
+            hint={
+              <>
+                The title search results and the browser tab show. {textLocked ? 'With none of its own it uses' : 'Leave empty to use'} “
+                {defaultTitle}”.{guestNote}
+                <LengthMeter kind="title" doc={doc} />
+              </>
+            }
           >
-            <select
-              id={ids && `${ids}-type`}
-              className="select"
-              disabled={hostLocked}
-              value={isEntryStructuredType(seo.structuredType) ? seo.structuredType : ''}
-              onChange={(e) => void change({ kind: 'structuredType', type: (e.target.value || null) as EntryStructuredType | null })}
-            >
-              <option value="">{`As its collection says (${ENTRY_STRUCTURED_TYPE_LABELS[collectionEntryType(collection.settings)]})`}</option>
-              {ENTRY_STRUCTURED_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {ENTRY_STRUCTURED_TYPE_LABELS[t]}
-                </option>
-              ))}
-            </select>
+            <DraftInput
+              id={ids && `${ids}-title`}
+              keep={`${home}:seoTitle`}
+              keepWhile={alive}
+              value={seo.title ?? ''}
+              placeholder={defaultTitle}
+              quietCount
+              limit={TEXT_LIMITS.seoTitle}
+              onDirty={on.title}
+              onCommit={(v) => change({ kind: 'title', text: v })}
+            />
           </Field>
         </div>
-      )}
+        <div data-entry-field="seoDescription" style={{ display: 'contents' }}>
+          <Field
+            label="Description"
+            action={aiFor('description')}
+            hint={
+              <>
+                Shown by search engines and link previews. Leave empty to use{' '}
+                {entry.excerpt?.trim() ? `the ${noun}’s excerpt` : `the site’s description (this ${noun} has no excerpt)`}.{guestNote}
+                <LengthMeter kind="description" doc={doc} />
+              </>
+            }
+          >
+            <DraftInput
+              id={ids && `${ids}-description`}
+              keep={`${home}:seoDescription`}
+              keepWhile={alive}
+              multiline
+              rows={3}
+              quietCount
+              value={seo.description ?? ''}
+              limit={TEXT_LIMITS.pageDescription}
+              placeholder={entry.excerpt || siteDescription || `Describe this ${noun}`}
+              onDirty={on.description}
+              onCommit={(v) => change({ kind: 'description', text: v })}
+            />
+          </Field>
+        </div>
+        {/* The post's own choice, or what it follows while it has none: the picker shows both, as a page's does. */}
+      </LockedFields>
+      <LockedFields value={locked}>
+        <fieldset
+          className="col seo-field-group"
+          disabled={locked}
+          style={{ gap: 4 }}
+          data-seo-field="socialImage"
+          aria-label={`Sharing image: ${imageName ?? 'none'}`}
+          aria-describedby={crop ? cropId : undefined}
+        >
+          <ImageEditor
+            title="Sharing image"
+            value={{ assetId: seo.socialImage || null, alt: '' }}
+            state={state}
+            picture={picker}
+            onChange={(v) => void change({ kind: 'socialImage', assetId: v.assetId })}
+          />
+          <div className="field-hint">
+            {locked ? imageNote.replace(/ Choose one to use a different image\.$/, '') : `${imageNote} ${SHARING_IMAGE_SHAPE}`}
+          </div>
+          {crop && (
+            <div className="field-hint" id={cropId}>
+              {crop}
+            </div>
+          )}
+          {/* While it shows the site's image, that image is changed where the site keeps it, as a page's picker offers. */}
+          {!seo.socialImage && !featured && !hostLocked && (
+            <button
+              type="button"
+              className="link-btn"
+              style={{ alignSelf: 'flex-start', fontSize: 12 }}
+              onClick={() => openSiteSharing('socialImage')}
+            >
+              Change the site’s sharing image
+            </button>
+          )}
+        </fieldset>
+      </LockedFields>
+      <LockedFields value={hostLocked}>
+        <SwitchRow
+          checked={!!seo.noindex}
+          onChange={(v) => void change({ kind: 'noindex', on: v })}
+          label="Hide from search engines"
+          hint={
+            published
+              ? 'When on, search engines are asked not to list it, and the sitemap leaves it out. Anyone with the address can still open it.'
+              : 'When on, once it is published, search engines are asked not to list it, and the sitemap leaves it out.'
+          }
+        />
+        <SwitchRow
+          checked={!!seo.searchHidden}
+          onChange={(v) => void change({ kind: 'searchHidden', on: v })}
+          label="Hide from site search"
+          hint={`When on, this ${noun} is left out of the site’s own search results, whatever search engines are told.`}
+        />
+        <div data-entry-field="canonical" style={{ display: 'contents' }}>
+          <CanonicalUrlField
+            keep={`${home}:canonical`}
+            keepWhile={alive}
+            value={seo.canonical}
+            ownUrl={ownUrl}
+            what={noun}
+            onTyped={on.canonical}
+            onCommit={(url) => change({ kind: 'canonical', url })}
+          />
+        </div>
+        {/* What its page is about (#1913): its collection's type, or one of its own, read with that type's fields. */}
+        {hasDetailPages(collection.settings) && (
+          <div data-entry-field="structuredType" style={{ display: 'contents' }}>
+            <Field
+              label="Search engines read it as"
+              controlId={ids && `${ids}-type`}
+              hint={
+                isEntryStructuredType(seo.structuredType)
+                  ? ENTRY_TYPE_FACTS[seo.structuredType].length
+                    ? `Its own choice. Its facts are read from the ${ENTRY_STRUCTURED_TYPE_LABELS[seo.structuredType].toLowerCase()} fields chosen in the ${collection.settings.name} settings.`
+                    : 'Its own choice.'
+                  : `As every ${noun} of ${collection.settings.name} is, set in its settings.`
+              }
+            >
+              <select
+                id={ids && `${ids}-type`}
+                className="select"
+                disabled={hostLocked}
+                value={isEntryStructuredType(seo.structuredType) ? seo.structuredType : ''}
+                onChange={(e) => void change({ kind: 'structuredType', type: (e.target.value || null) as EntryStructuredType | null })}
+              >
+                <option value="">{`As its collection says (${ENTRY_STRUCTURED_TYPE_LABELS[collectionEntryType(collection.settings)]})`}</option>
+                {ENTRY_STRUCTURED_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {ENTRY_STRUCTURED_TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        )}
       </LockedFields>
     </>
   );

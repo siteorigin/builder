@@ -6,7 +6,11 @@
 import type { Session } from 'node:inspector';
 import { compileFile, type CompileReply, type CompileRequest } from './compile-file';
 
-const port = (process as unknown as { parentPort: { on: (e: 'message', cb: (ev: { data: CompileRequest }) => void) => void; postMessage: (m: CompileReply) => void } }).parentPort;
+const port = (
+  process as unknown as {
+    parentPort: { on: (e: 'message', cb: (ev: { data: CompileRequest }) => void) => void; postMessage: (m: CompileReply) => void };
+  }
+).parentPort;
 
 let compiler: Promise<typeof import('svelte/compiler')> | null = null;
 

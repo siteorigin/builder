@@ -49,7 +49,11 @@ exports.default = async function afterPack(context) {
   const platform = context.electronPlatformName;
   const binary = join(
     context.appOutDir,
-    platform === 'darwin' ? `${context.packager.appInfo.productFilename}.app` : platform === 'win32' ? `${context.packager.appInfo.productFilename}.exe` : context.packager.executableName
+    platform === 'darwin'
+      ? `${context.packager.appInfo.productFilename}.app`
+      : platform === 'win32'
+        ? `${context.packager.appInfo.productFilename}.exe`
+        : context.packager.executableName
   );
   const problems = await packagedProblems(binary, platform, { integrity: platform !== 'darwin' || process.platform === 'darwin' });
   if (problems.length) throw new Error(`The packaged app is not hardened as build/fuses.cjs says: ${problems.join('; ')}`);
@@ -81,7 +85,9 @@ function writeToolchain(root, resources, platform, arch, appOutDir) {
     platform,
     arch
   });
-  console.log(`Starter toolchain for ${platform}-${arch}: ${packages.length} packages, ${size.files} files, ${(size.bytes / 1048576).toFixed(1)} MB.`);
+  console.log(
+    `Starter toolchain for ${platform}-${arch}: ${packages.length} packages, ${size.files} files, ${(size.bytes / 1048576).toFixed(1)} MB.`
+  );
   return packages.map((dir) => notices.readPackage(dir));
 }
 
@@ -101,7 +107,11 @@ function writeSamples(root, resources, platform, arch) {
   // The image library's settings as the app's media worker has them (src/main/project/assets.ts, workerEnv): none from
   // the build's environment, where a thread count, say, would change the AVIF copies' bytes.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(VIPS|SHARP)_/i.test(k)));
-  execFileSync(process.execPath, [require.resolve('tsx/cli'), '--tsconfig', join(root, 'tsconfig.node.json'), join(root, 'scripts', 'build-samples.ts'), out], { cwd: root, stdio: 'inherit', env });
+  execFileSync(
+    process.execPath,
+    [require.resolve('tsx/cli'), '--tsconfig', join(root, 'tsconfig.node.json'), join(root, 'scripts', 'build-samples.ts'), out],
+    { cwd: root, stdio: 'inherit', env }
+  );
 }
 
 /**

@@ -43,7 +43,13 @@ const PROVIDERS: Record<SignInProvider, Provider> = {
       withQuery('https://app.netlify.com/authorize', { response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state }),
     tokenUrl: () => 'https://api.netlify.com/oauth/token',
     tokenBody: ({ clientId, clientSecret, code, redirectUri }) =>
-      new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: clientId, client_secret: clientSecret })
+      new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+        client_id: clientId,
+        client_secret: clientSecret
+      })
   },
   // A Shopify app's authorization code grant (https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/authorization-code-grant).
   // Shopify takes no PKCE, so only the Worker's own check binds the code to the app's verifier. It signs its callback
@@ -55,9 +61,15 @@ const PROVIDERS: Record<SignInProvider, Provider> = {
     credentials: (env) => pair(env.SHOPIFY_CLIENT_ID, env.SHOPIFY_CLIENT_SECRET),
     tokenType: 'Shopify',
     authorizeUrl: (shop, { clientId, redirectUri, state }) =>
-      withQuery(`https://${shopHost(shop)}/admin/oauth/authorize`, { client_id: clientId, scope: SHOPIFY_SCOPES.join(','), redirect_uri: redirectUri, state }),
+      withQuery(`https://${shopHost(shop)}/admin/oauth/authorize`, {
+        client_id: clientId,
+        scope: SHOPIFY_SCOPES.join(','),
+        redirect_uri: redirectUri,
+        state
+      }),
     tokenUrl: (shop) => `https://${shopHost(shop)}/admin/oauth/access_token`,
-    tokenBody: ({ clientId, clientSecret, code }) => new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code, expiring: '1' })
+    tokenBody: ({ clientId, clientSecret, code }) =>
+      new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code, expiring: '1' })
   }
 };
 
@@ -118,7 +130,13 @@ export async function exchangeCode(
     response = await fetch(tokenUrl(shop), {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-      body: tokenBody({ clientId: credentials.clientId, clientSecret: credentials.clientSecret, code, codeVerifier, redirectUri }).toString(),
+      body: tokenBody({
+        clientId: credentials.clientId,
+        clientSecret: credentials.clientSecret,
+        code,
+        codeVerifier,
+        redirectUri
+      }).toString(),
       // The secret goes to this endpoint and nowhere a redirect points.
       redirect: 'manual',
       signal: AbortSignal.timeout(EXCHANGE_TIMEOUT_MS)
@@ -136,12 +154,20 @@ export async function exchangeCode(
     if (text === null) return { ok: false };
     const body = JSON.parse(text) as { access_token?: unknown; token_type?: unknown; scope?: unknown; expires_in?: unknown };
     const accessToken = body.access_token;
-    if (typeof accessToken !== 'string' || !/^[\x21-\x7e]+$/.test(accessToken) || accessToken.length > MAX_TOKEN_LENGTH) return { ok: false };
+    if (typeof accessToken !== 'string' || !/^[\x21-\x7e]+$/.test(accessToken) || accessToken.length > MAX_TOKEN_LENGTH)
+      return { ok: false };
     const tokenType = typeof body.token_type === 'string' && /^[A-Za-z]{1,32}$/.test(body.token_type) ? body.token_type : defaultTokenType;
     const result: Extract<TokenResult, { ok: true }> = { ok: true, accessToken, tokenType };
     // A scope list or lifetime that isn't plainly one is left out rather than passed on.
-    if (typeof body.scope === 'string' && body.scope.length <= MAX_SCOPE_LENGTH && /^[\x21-\x7e]+(?: [\x21-\x7e]+)*$/.test(body.scope)) result.scope = body.scope;
-    if (typeof body.expires_in === 'number' && Number.isInteger(body.expires_in) && body.expires_in > 0 && body.expires_in <= MAX_EXPIRES_IN) result.expiresIn = body.expires_in;
+    if (typeof body.scope === 'string' && body.scope.length <= MAX_SCOPE_LENGTH && /^[\x21-\x7e]+(?: [\x21-\x7e]+)*$/.test(body.scope))
+      result.scope = body.scope;
+    if (
+      typeof body.expires_in === 'number' &&
+      Number.isInteger(body.expires_in) &&
+      body.expires_in > 0 &&
+      body.expires_in <= MAX_EXPIRES_IN
+    )
+      result.expiresIn = body.expires_in;
     return result;
   } catch {
     return { ok: false };
@@ -166,7 +192,12 @@ export async function shopifyCallbackSigned(params: URLSearchParams, clientSecre
   const signed = [...params].filter(([name]) => name !== 'hmac' && name !== 'signature');
   if (new Set(signed.map(([name]) => name)).size !== signed.length) return false;
   const timestamp = params.get('timestamp');
-  if (timestamp === null || !/^\d{1,12}$/.test(timestamp) || Math.abs(Math.floor(now / 1000) - Number(timestamp)) > SHOPIFY_TIMESTAMP_TOLERANCE_S) return false;
+  if (
+    timestamp === null ||
+    !/^\d{1,12}$/.test(timestamp) ||
+    Math.abs(Math.floor(now / 1000) - Number(timestamp)) > SHOPIFY_TIMESTAMP_TOLERANCE_S
+  )
+    return false;
   // Ordered as the library orders them, so a name in another case sorts where Shopify put it.
   signed.sort(([a], [b]) => a.localeCompare(b));
   const message = new URLSearchParams(signed).toString().replace(/\+/g, '%20');

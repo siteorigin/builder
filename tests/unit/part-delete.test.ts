@@ -22,9 +22,17 @@ let session: ProjectSession;
 const opening = 'opening#parts';
 const bridge = {
   project: {
-    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) => session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh),
+    apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) =>
+      session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh),
     undo: () => session.undo().then(refresh),
-    snapshot: async () => ({ state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' }),
+    snapshot: async () => ({
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    }),
     saveLocalState: async () => {}
   },
   ai: { stop: async () => {} },
@@ -43,12 +51,27 @@ interface EditorState {
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
-const actions = (await load('../../src/renderer/src/lib/actions')) as { deleteLayers: () => Promise<void>; deletePart: (ref: ElementRef, seen?: string | null) => Promise<void> };
+const actions = (await load('../../src/renderer/src/lib/actions')) as {
+  deleteLayers: () => Promise<void>;
+  deletePart: (ref: ElementRef, seen?: string | null) => Promise<void>;
+};
 const remote = (await load('@shared/remote-snapshot')) as { remoteOpening: (joinId: string) => string };
-const parts = (await load('../../src/renderer/src/lib/part-delete')) as { partDeletable: (s: EditorState, ref: ElementRef) => string | null; partDelete: (s: EditorState, ref: ElementRef) => { why?: string } | null };
+const parts = (await load('../../src/renderer/src/lib/part-delete')) as {
+  partDeletable: (s: EditorState, ref: ElementRef) => string | null;
+  partDelete: (s: EditorState, ref: ElementRef) => { why?: string } | null;
+};
 
 function refresh<T>(r: T): T {
-  store.setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
+  store.setState({
+    snapshot: {
+      state: session.state,
+      revision: session.revision,
+      history: session.historyInfo(),
+      workspaceKey: opening,
+      aiBusy: false,
+      dir: 'project'
+    } as unknown as ProjectSnapshot
+  });
   return r;
 }
 
@@ -72,12 +95,20 @@ function cardDesign(): ComponentDefinition {
       twice: P.str('Twice', 'Shown twice'),
       cta: P.str('Button label', 'Book'),
       ctaLink: P.link('Button link', { type: 'url', target: 'https://example.com' }),
-      items: P.list('Testimonials', 'Testimonial', { quote: P.str('Quote', 'Words', { required: true } as never), role: P.str('Role', 'Owner') }, [
-        { quote: 'One', role: 'Owner' },
-        { quote: 'Two', role: 'Baker' }
-      ])
+      items: P.list(
+        'Testimonials',
+        'Testimonial',
+        { quote: P.str('Quote', 'Words', { required: true } as never), role: P.str('Role', 'Owner') },
+        [
+          { quote: 'One', role: 'Owner' },
+          { quote: 'Two', role: 'Baker' }
+        ]
+      )
     },
-    parts: { role: { nodeId: 'role', label: 'Subtitle', styleControls: [] }, eyebrow: { nodeId: 'eyebrow', label: 'Kicker', styleControls: [] } },
+    parts: {
+      role: { nodeId: 'role', label: 'Subtitle', styleControls: [] },
+      eyebrow: { nodeId: 'eyebrow', label: 'Kicker', styleControls: [] }
+    },
     build: (b) =>
       b.el('root', 'section', {}, [
         b.el('kicker', 'div', { when: prop('eyebrow') }, [b.text('eyebrow', 'p', prop('eyebrow'))]),
@@ -91,7 +122,13 @@ function cardDesign(): ComponentDefinition {
         b.text('again', 'h3', prop('twice')),
         b.link('cta', prop('ctaLink'), prop('cta'), 'primary', { when: prop('cta') }),
         b.text('fixed', 'p', 'Written in the design'),
-        b.repeat('rows', 'items', [b.el('row', 'article', {}, [b.text('quote', 'blockquote', item('quote')), b.text('role', 'span', item('role'), { when: item('role') }), b.text('stamp', 'small', prop('stamp'), { when: prop('stamp') })])])
+        b.repeat('rows', 'items', [
+          b.el('row', 'article', {}, [
+            b.text('quote', 'blockquote', item('quote')),
+            b.text('role', 'span', item('role'), { when: item('role') }),
+            b.text('stamp', 'small', prop('stamp'), { when: prop('stamp') })
+          ])
+        ])
       ])
   };
   return { ...FOUNDATION_AUTHOR.managed(spec), owner: 'project' as const };
@@ -108,8 +145,25 @@ function project(): ProjectState {
     return def;
   };
   const pages = foundation('content.pages');
-  const card = { id: 'card-1', pageLink: { type: 'page', target: s.site.homePageId }, title: 'Home', description: 'Own words', image: { assetId: null, alt: '' }, group: '' };
-  placed = { pages: makeInstance(pages, { items: [card, { ...card, id: 'card-2', pageLink: { type: 'url', target: 'https://example.com' } }] }), cards: makeInstance(cards, { eyebrow: 'Kind words from us' }), quotes: makeInstance(foundation('testimonials.grid'), { heading: 'What they say' }), hero: makeInstance(foundation('hero.centered'), { eyebrow: 'Studio', primaryLabel: 'Book', heading: 'Rooms that work', primaryLink: { type: 'url', target: 'https://example.com' } }) };
+  const card = {
+    id: 'card-1',
+    pageLink: { type: 'page', target: s.site.homePageId },
+    title: 'Home',
+    description: 'Own words',
+    image: { assetId: null, alt: '' },
+    group: ''
+  };
+  placed = {
+    pages: makeInstance(pages, { items: [card, { ...card, id: 'card-2', pageLink: { type: 'url', target: 'https://example.com' } }] }),
+    cards: makeInstance(cards, { eyebrow: 'Kind words from us' }),
+    quotes: makeInstance(foundation('testimonials.grid'), { heading: 'What they say' }),
+    hero: makeInstance(foundation('hero.centered'), {
+      eyebrow: 'Studio',
+      primaryLabel: 'Book',
+      heading: 'Rooms that work',
+      primaryLink: { type: 'url', target: 'https://example.com' }
+    })
+  };
   const page = s.pages[s.site.homePageId];
   for (const n of Object.values(placed)) {
     page.nodes[n.id] = n;
@@ -123,7 +177,14 @@ beforeEach(async () => {
   const dir = mkdtempSync(join(tmpdir(), 'so-part-delete-'));
   dirs.push(dir);
   session = await ProjectSession.create(dir, project());
-  store.setState({ toasts: [], selection: null, layerSet: null, pageId: session.state.site.homePageId, definitionMode: null, mode: 'edit' });
+  store.setState({
+    toasts: [],
+    selection: null,
+    layerSet: null,
+    pageId: session.state.site.homePageId,
+    definitionMode: null,
+    mode: 'edit'
+  });
   refresh(null);
 });
 afterEach(async () => {
@@ -137,7 +198,13 @@ const defOf = (k: keyof typeof placed) => session.state.components[placed[k].def
 const part = (k: keyof typeof placed, nodeId: string, itemIndex?: number): ElementRef => {
   const code = defOf(k).kind === 'code';
   const items = nodeOf(k).props.items as Array<{ id: string }>;
-  return { owner: home(), instancePath: [placed[k].id], nodeId: code ? defOf(k).parts[nodeId].nodeId : nodeId, ...(Object.hasOwn(defOf(k).parts, nodeId) ? { partId: nodeId } : {}), ...(itemIndex !== undefined ? { itemPath: [items[itemIndex].id] } : {}) };
+  return {
+    owner: home(),
+    instancePath: [placed[k].id],
+    nodeId: code ? defOf(k).parts[nodeId].nodeId : nodeId,
+    ...(Object.hasOwn(defOf(k).parts, nodeId) ? { partId: nodeId } : {}),
+    ...(itemIndex !== undefined ? { itemPath: [items[itemIndex].id] } : {})
+  };
 };
 const lastToast = () => store.getState().toasts.at(-1);
 const offered = (ref: ElementRef) => parts.partDeletable(store.getState(), ref) !== null;
@@ -175,7 +242,11 @@ describe('deleting an optional part of a placed section (#3356)', () => {
   });
 
   it('leaves the part out of the exported site', async () => {
-    const page = () => [...generateProject(session.state)].filter(([p]) => p.endsWith('+page.svelte')).map(([, s]) => s).join('\n');
+    const page = () =>
+      [...generateProject(session.state)]
+        .filter(([p]) => p.endsWith('+page.svelte'))
+        .map(([, s]) => s)
+        .join('\n');
     expect(page()).toContain('Kind words from us');
     await backspace(part('cards', 'eyebrow'));
     expect(page()).not.toContain('Kind words from us');
@@ -220,7 +291,11 @@ describe('deleting an optional part of a placed section (#3356)', () => {
   });
 
   it('takes a theme’s code component’s part, which has no element in the project', async () => {
-    for (const [k, id, name] of [['quotes', 'heading', 'heading'], ['hero', 'eyebrow', 'eyebrow'], ['hero', 'action', 'primaryLabel']] as const) {
+    for (const [k, id, name] of [
+      ['quotes', 'heading', 'heading'],
+      ['hero', 'eyebrow', 'eyebrow'],
+      ['hero', 'action', 'primaryLabel']
+    ] as const) {
       expect(nodeOf(k).props[name]).toBeTruthy();
       expect(offered(part(k, id))).toBe(true);
       await backspace(part(k, id));
@@ -231,13 +306,19 @@ describe('deleting an optional part of a placed section (#3356)', () => {
   it('refuses a part that changed since its menu opened, and plans again when only something else did', async () => {
     const ref = part('cards', 'heading');
     const seen = parts.partDeletable(store.getState(), ref);
-    await session.apply({ operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.cards.id, prop: 'heading', value: 'New words' }] }, { label: 'Edit', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.cards.id, prop: 'heading', value: 'New words' }] },
+      { label: 'Edit', source: 'user' }
+    );
     refresh(null);
     await actions.deletePart(ref, seen);
     expect(nodeOf('cards').props.heading).toBe('New words');
     expect(lastToast()?.text).toMatch(/changed before it could be deleted/);
     // This window is a save behind: another section's edit landed meanwhile.
-    await session.apply({ operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.hero.id, prop: 'eyebrow', value: 'Other' }] }, { label: 'Edit', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.hero.id, prop: 'eyebrow', value: 'Other' }] },
+      { label: 'Edit', source: 'user' }
+    );
     await actions.deletePart(ref);
     expect(nodeOf('cards').props.heading).toBe('');
     expect(nodeOf('hero').props.eyebrow).toBe('Other');
@@ -256,19 +337,33 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     const snap = store.getState().snapshot!;
     store.setState({ snapshot: { ...snap, readOnly: { reason: 'Opened read-only' } } as unknown as ProjectSnapshot });
     await refused(ref, /^Opened read-only$/);
-    store.setState({ snapshot: { ...snap, readOnly: { reason: 'Copy only', copyOnly: { props: { [placed.cards.definitionId]: ['heading'] } } } } as unknown as ProjectSnapshot });
+    store.setState({
+      snapshot: {
+        ...snap,
+        readOnly: { reason: 'Copy only', copyOnly: { props: { [placed.cards.definitionId]: ['heading'] } } }
+      } as unknown as ProjectSnapshot
+    });
     await refused(ref, /^Copy only$/);
-    store.setState({ snapshot: { ...snap, state: { ...snap.state, manifest: { ...snap.state.manifest, editingMode: 'content' } } } as ProjectSnapshot });
+    store.setState({
+      snapshot: { ...snap, state: { ...snap.state, manifest: { ...snap.state.manifest, editingMode: 'content' } } } as ProjectSnapshot
+    });
     await refused(ref, /Content mode protects/);
     refresh(null);
-    await session.apply({ operations: [{ type: 'node.setLocked', owner: home(), nodeId: placed.cards.id, locked: true }] }, { label: 'Lock', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'node.setLocked', owner: home(), nodeId: placed.cards.id, locked: true }] },
+      { label: 'Lock', source: 'user' }
+    );
     refresh(null);
     await refused(ref, /is locked/);
   });
 
   it('is offered to a live session’s collaborator and to no other role', async () => {
     const ref = part('cards', 'heading');
-    const as = (role: string) => store.setState({ remote: { phase: 'admitted', joinId: 'j1', role }, snapshot: { ...store.getState().snapshot!, workspaceKey: remote.remoteOpening('j1') } as ProjectSnapshot } as unknown as Partial<EditorState>);
+    const as = (role: string) =>
+      store.setState({
+        remote: { phase: 'admitted', joinId: 'j1', role },
+        snapshot: { ...store.getState().snapshot!, workspaceKey: remote.remoteOpening('j1') } as ProjectSnapshot
+      } as unknown as Partial<EditorState>);
     as('collaborator');
     expect(offered(ref)).toBe(true);
     for (const role of ['viewer', 'copyEditor']) {
@@ -283,7 +378,9 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     expect(offered(ref)).toBe(true);
     const snap = store.getState().snapshot!;
     const state = structuredClone(snap.state);
-    (state.pages[state.site.homePageId].nodes[placed.cards.id] as InstanceNode).listSources = { items: { collection: 'posts', map: {} } } as never;
+    (state.pages[state.site.homePageId].nodes[placed.cards.id] as InstanceNode).listSources = {
+      items: { collection: 'posts', map: {} }
+    } as never;
     store.setState({ snapshot: { ...snap, state } });
     const before = session.revision;
     await actions.deletePart(ref);
@@ -298,7 +395,10 @@ describe('the field a code component’s part shows (codePartField)', () => {
       {
         ...defOf('hero'),
         properties: { badge: P.str('Badge', 'New'), link: P.link('Link'), image: P.image('Image') },
-        parts: { root: { nodeId: 'root', label: 'Root', styleControls: [] }, badge: { nodeId: 'badge', label: 'Badge', styleControls: [] } },
+        parts: {
+          root: { nodeId: 'root', label: 'Root', styleControls: [] },
+          badge: { nodeId: 'badge', label: 'Badge', styleControls: [] }
+        },
         source: `<script>\n\timport SoImage from '../runtime/Image.svelte';\n\timport { has } from '../runtime/util.js';\n\tlet { badge, link, image, so_o, so_text } = $props();\n\t${script}\n</script>\n<section class={so_o?.root}>${markup}</section>\n<style>p > a { color: red }</style>`,
         ...extra
       } as ComponentDefinition,
@@ -308,14 +408,27 @@ describe('the field a code component’s part shows (codePartField)', () => {
   const shown = { binding: { $prop: 'badge' } };
 
   it('goes when it is alone in a block that tests the field', () => {
-    for (const cond of ['has(badge)', 'badge', 'has(link) && has(badge)', 'badge?.trim()']) expect(read(`{#if ${cond}}${p}{/if}`), cond).toEqual({ ...shown, goes: true });
+    for (const cond of ['has(badge)', 'badge', 'has(link) && has(badge)', 'badge?.trim()'])
+      expect(read(`{#if ${cond}}${p}{/if}`), cond).toEqual({ ...shown, goes: true });
     expect(read(`{#if has(badge)}\n\t<div>\n\t\t${p}\n\t</div>\n{/if}`)).toEqual({ ...shown, goes: true });
-    expect(read(`{#if has(badge)}<p data-so-part="badge"><span data-so-text={so_text?.('badge')}>{badge}</span></p>{/if}`)).toEqual({ ...shown, goes: true });
+    expect(read(`{#if has(badge)}<p data-so-part="badge"><span data-so-text={so_text?.('badge')}>{badge}</span></p>{/if}`)).toEqual({
+      ...shown,
+      goes: true
+    });
     expect(read(`{#if has(image)}<SoImage {image} class={so_o?.badge} />{/if}`)).toEqual({ binding: { $prop: 'image' }, goes: true });
   });
 
   it('stays when emptying the field would leave it, show something else, or take something with it', () => {
-    for (const markup of [p, `{#if has(link)}${p}{/if}`, `{#if has(badge) || has(link)}${p}{/if}`, `{#if !has(badge)}${p}{/if}`, `{#if has(badge)}${p}{:else}<i>None</i>{/if}`, `{#if has(badge)}${p}<a href="/x">Book</a>{/if}`, `{#if has(badge)}${p}{/if}{#if has(badge) && has(link)}<a href="/x">Book</a>{/if}`, `{#if has(badge)}${p}{/if}${p}`])
+    for (const markup of [
+      p,
+      `{#if has(link)}${p}{/if}`,
+      `{#if has(badge) || has(link)}${p}{/if}`,
+      `{#if !has(badge)}${p}{/if}`,
+      `{#if has(badge)}${p}{:else}<i>None</i>{/if}`,
+      `{#if has(badge)}${p}<a href="/x">Book</a>{/if}`,
+      `{#if has(badge)}${p}{/if}{#if has(badge) && has(link)}<a href="/x">Book</a>{/if}`,
+      `{#if has(badge)}${p}{/if}${p}`
+    ])
       expect(read(markup), markup).toEqual({ ...shown, goes: false });
     // An empty picture is still a value.
     expect(read(`{#if image}<SoImage {image} class={so_o?.badge} />{/if}`)).toMatchObject({ goes: false });
@@ -342,15 +455,25 @@ describe('the field a code component’s part shows (codePartField)', () => {
       [`${own}<a aria-label='Book the "{badge}" package' href="/x">Book</a>`]
     ] as Array<[string, string?]>)
       expect(read(markup, script), `${markup} ${script}`).toMatchObject({ goes: false });
-    expect(read(`{#if hasAny}<div>${own}</div>{/if}`, 'const hasAny = $derived(has(badge) || has(link));')).toEqual({ ...shown, goes: true });
+    expect(read(`{#if hasAny}<div>${own}</div>{/if}`, 'const hasAny = $derived(has(badge) || has(link));')).toEqual({
+      ...shown,
+      goes: true
+    });
     expect(read(`<nav aria-label={has(badge) ? badge : 'Tabs'}><i>x</i></nav>${own}`)).toEqual({ ...shown, goes: true });
-    expect(read(`{#if hasAny}${own}{#if has(link)}<a href="/x">Book</a>{/if}{/if}`, 'const hasAny = $derived(has(badge) || has(link));')).toEqual({ ...shown, goes: true });
+    expect(
+      read(`{#if hasAny}${own}{#if has(link)}<a href="/x">Book</a>{/if}{/if}`, 'const hasAny = $derived(has(badge) || has(link));')
+    ).toEqual({ ...shown, goes: true });
     expect(read(`{#if has(badge)}${p}{/if}<i class={so_o?.['badge']}>x</i>`)).toBeNull();
-    for (const also of [`<i data-so-part={which}>x</i>`, `<i data-so-part={'badge'}>Always here</i>`, `<i data-so-part="{'badge'}">Always here</i>`]) expect(read(own + also), also).toBeNull();
+    for (const also of [
+      `<i data-so-part={which}>x</i>`,
+      `<i data-so-part={'badge'}>Always here</i>`,
+      `<i data-so-part="{'badge'}">Always here</i>`
+    ])
+      expect(read(own + also), also).toBeNull();
   });
 
   it('is none for a part showing several fields, or markup that can’t be read', () => {
-    expect(read(`<div class={so_o?.badge}>${p}<i>x</i></div>`.replace("so_o?.badge]} data", "so_o?.other]} data"))).toBeNull();
+    expect(read(`<div class={so_o?.badge}>${p}<i>x</i></div>`.replace('so_o?.badge]} data', 'so_o?.other]} data'))).toBeNull();
     expect(read(`{#if has(badge)}<p {...rest} class={so_o?.badge} data-so-text={so_text?.('badge')}>{badge}</p>{/if}`)).toBeNull();
     expect(read(`{#if has(badge)}${p}`)).toBeNull();
   });

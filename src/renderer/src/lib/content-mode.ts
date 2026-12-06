@@ -45,7 +45,9 @@ export async function setContentMode(on: boolean): Promise<boolean> {
     if (ok !== true) return false;
   }
   // The project the question was asked about: one opened since is never changed by it.
-  const r = await api.project.setEditingMode(snap.workspaceKey, on ? 'content' : 'full').catch((e: Error) => ({ ok: false, message: e.message }));
+  const r = await api.project
+    .setEditingMode(snap.workspaceKey, on ? 'content' : 'full')
+    .catch((e: Error) => ({ ok: false, message: e.message }));
   if (!r.ok) toast(r.message ?? 'Content mode could not be changed.', 'error');
   return r.ok;
 }

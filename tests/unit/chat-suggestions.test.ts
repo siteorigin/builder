@@ -76,11 +76,15 @@ describe('starters for the page being edited', () => {
       // Home is another page, and says so.
       { kind: 'cross-page', text: 'On another page, “Home”: build out its content, it is mostly empty' },
       // お問い合わせ is the contact page, so Contact is not offered again; the next missing page is.
-      { kind: 'create-page', text: 'Create a new About page with who is behind the site, what it stands for and a call to action, and link it from the header menu' }
+      {
+        kind: 'create-page',
+        text: 'Create a new About page with who is behind the site, what it stands for and a call to action, and link it from the header menu'
+      }
     ]);
     for (const t of texts(list)) expect(t).not.toMatch(/Contact|FAQ/);
     // Every page it names is a page this site has.
-    for (const m of texts(list).flatMap((t) => [...t.matchAll(/“([^”]+)”/g)].map((x) => x[1]))) expect(['お問い合わせ', 'Home']).toContain(m);
+    for (const m of texts(list).flatMap((t) => [...t.matchAll(/“([^”]+)”/g)].map((x) => x[1])))
+      expect(['お問い合わせ', 'Home']).toContain(m);
   });
 
   it('puts the new image on the open page first, whether it is in the library, placed without alt text, or fills an empty image', () => {
@@ -97,7 +101,9 @@ describe('starters for the page being edited', () => {
     expect(starters(state, second)[0].text).toBe('Place the “Old pier” image on the “お問い合わせ” page, where it fits best');
     // Everything is in use and described: the placed image can be improved.
     delete state.assets.assets.a_old;
-    expect(starters(state, second)[0].text).toBe('Improve the placement and alt text of the “Harbor light” image on the “お問い合わせ” page');
+    expect(starters(state, second)[0].text).toBe(
+      'Improve the placement and alt text of the “Harbor light” image on the “お問い合わせ” page'
+    );
     // An image field with nothing in it takes the newest unused image from the library.
     state.assets.assets.a_new = asset('a_new', 'Sea wall', { createdAt: '2026-11-23T10:00:00.000Z' });
     hero.props.image = { assetId: null, alt: '' };
@@ -141,7 +147,12 @@ describe('starters for the page being edited', () => {
     expect(starters(blank, blank.site.homePageId)[0].text).toMatch(/^Start the “Home” page/);
     // A long piece of copy in one text node is content, however few nodes it is in.
     const long = lighthouse();
-    const text: GraphNode = { id: 'n_long', kind: 'text', tag: 'p', text: 'Lighthouse keepers wrote their days down in logbooks. '.repeat(8) };
+    const text: GraphNode = {
+      id: 'n_long',
+      kind: 'text',
+      tag: 'p',
+      text: 'Lighthouse keepers wrote their days down in logbooks. '.repeat(8)
+    };
     long.state.pages[long.second].nodes.n_long = text;
     long.state.pages[long.second].rootIds.push('n_long');
     expect(starters(long.state, long.second)[0].text).toMatch(/^Make the opening of the “お問い合わせ” page/);
@@ -191,12 +202,15 @@ describe('a missing page is offered explicitly, and a page that goes by another 
 
   it('offers Contact first on a one-page site, linked from the header', () => {
     const s = createStarterState('blank', 'Test', false);
-    expect(create(s)).toBe('Create a new Contact page with a short note, how to get in touch and a simple way to send a message, and link it from the header menu');
+    expect(create(s)).toBe(
+      'Create a new Contact page with a short note, how to get in touch and a simple way to send a message, and link it from the header menu'
+    );
   });
 
   /** Give every link in the header menu and the footer's links the same label (the page joined both when it was added). */
   const relabelMenus = (state: ProjectState, label: string) => {
-    for (const part of ['header', 'footer'] as const) (shellMenu(state, part)!.node.props.links as Array<{ label: string }>).forEach((l) => (l.label = label));
+    for (const part of ['header', 'footer'] as const)
+      (shellMenu(state, part)!.node.props.links as Array<{ label: string }>).forEach((l) => (l.label = label));
   };
 
   it('does not duplicate a destination renamed to another title, menu label or address, or in another language', () => {
@@ -293,8 +307,14 @@ describe('a missing page is offered explicitly, and a page that goes by another 
 });
 
 describe('starters for a selection', () => {
-  const onPage = (pageId: string, nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({ owner: { kind: 'page', id: pageId }, instancePath: [], nodeId, ...extra });
-  const picked = (state: ProjectState, selection: ElementRef | null, context = ALL) => starters(state, state.site.homePageId, { selection, context });
+  const onPage = (pageId: string, nodeId: string, extra: Partial<ElementRef> = {}): ElementRef => ({
+    owner: { kind: 'page', id: pageId },
+    instancePath: [],
+    nodeId,
+    ...extra
+  });
+  const picked = (state: ProjectState, selection: ElementRef | null, context = ALL) =>
+    starters(state, state.site.homePageId, { selection, context });
 
   it('shows the page starters when the message is not scoped to the selection or the selection is gone', () => {
     const { state, home } = lighthouse();
@@ -306,7 +326,9 @@ describe('starters for a selection', () => {
     expect(picked(state, ref, { page: true, selection: false })).toEqual(starters(state, home));
     // A selection that is gone (after an undo, say) leaves the page's starters rather than none.
     expect(picked(state, onPage(home, 'n_removed'))).toEqual(starters(state, home));
-    expect(picked(state, { owner: { kind: 'page', id: 'pg_removed' }, instancePath: [], nodeId: heading.id })).toEqual(starters(state, home));
+    expect(picked(state, { owner: { kind: 'page', id: 'pg_removed' }, instancePath: [], nodeId: heading.id })).toEqual(
+      starters(state, home)
+    );
   });
 
   it('offers a part of a code component its own starters, not the page’s behind it', () => {
@@ -314,7 +336,10 @@ describe('starters for a selection', () => {
     const state = createStarterState('business', 'Harbour Lane', false);
     const home = state.site.homePageId;
     const inst = Object.values(state.pages[home].nodes).find(
-      (n): n is InstanceNode => n.kind === 'instance' && !state.components[n.definitionId]?.tree && Object.keys(state.components[n.definitionId]?.parts ?? {}).length > 0
+      (n): n is InstanceNode =>
+        n.kind === 'instance' &&
+        !state.components[n.definitionId]?.tree &&
+        Object.keys(state.components[n.definitionId]?.parts ?? {}).length > 0
     )!;
     expect(inst).toBeDefined();
     const def = state.components[inst.definitionId];
@@ -348,7 +373,10 @@ describe('starters for a selection', () => {
     // The only image in the library is the one placed: there is no other to swap in.
     expect(ask(imageNode({ assetId: 'a_one', alt: 'One' }))).toEqual(['Write better alt text for the Image']);
     state.assets.assets.a_two = asset('a_two', 'Two');
-    expect(ask(imageNode({ assetId: 'a_one', alt: 'One' }))).toEqual(['Write better alt text for the Image', 'Find a better image for the Image from my images']);
+    expect(ask(imageNode({ assetId: 'a_one', alt: 'One' }))).toEqual([
+      'Write better alt text for the Image',
+      'Find a better image for the Image from my images'
+    ]);
     // A decorative image has no alt text to improve.
     expect(ask(imageNode({ assetId: 'a_one', alt: '', decorative: true }))).toEqual(['Find a better image for the Image from my images']);
     // A font is no image.
@@ -364,8 +392,12 @@ describe('starters for a selection', () => {
       if (!state.pages[home].rootIds.includes('n_link')) state.pages[home].rootIds.push('n_link');
       return onPage(home, 'n_link');
     };
-    expect(texts(picked(state, link({ type: 'page', target: second })))[0]).toBe('Reword the Button so it clearly leads to the “お問い合わせ” page');
-    expect(texts(picked(state, link({ type: 'none', target: '' })))[0]).toBe('Link the Button to the “お問い合わせ” page and word it to match');
+    expect(texts(picked(state, link({ type: 'page', target: second })))[0]).toBe(
+      'Reword the Button so it clearly leads to the “お問い合わせ” page'
+    );
+    expect(texts(picked(state, link({ type: 'none', target: '' })))[0]).toBe(
+      'Link the Button to the “お問い合わせ” page and word it to match'
+    );
     // A link to an address outside the site has no page to name.
     expect(texts(picked(state, link({ type: 'url', target: 'https://example.com' })))[0]).toBe('Make the Button warmer and more confident');
   });
@@ -379,7 +411,10 @@ describe('starters for a selection', () => {
     expect(texts(picked(state, onPage(home, section.id)))[0]).toBe('Make the Section more polished and easier to scan');
     // An empty section is filled before it is polished.
     section.slots = { content: [] };
-    expect(texts(picked(state, onPage(home, section.id)))).toEqual(['Add a heading, some text and a button to the Section', 'Suggest a better layout for the Section']);
+    expect(texts(picked(state, onPage(home, section.id)))).toEqual([
+      'Add a heading, some text and a button to the Section',
+      'Suggest a better layout for the Section'
+    ]);
     // An element of a design the project made, edited everywhere: Foundation's Section is code, with no element to pick.
     const def = sectionDesign(state);
     const inComponent: ElementRef = { owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: def.tree!.rootIds[0] };
@@ -431,7 +466,8 @@ describe('what the page holds, counted the way the page shows it', () => {
     return strip;
   };
   /** The one starter about the page's own copy: the opening to make better, or a mostly empty page to build out. */
-  const copyStarter = (state: ProjectState, pageId: string) => texts(starters(state, pageId)).find((t) => /^(Make the opening|Build out the)/.test(t));
+  const copyStarter = (state: ProjectState, pageId: string) =>
+    texts(starters(state, pageId)).find((t) => /^(Make the opening|Build out the)/.test(t));
 
   it('counts a list item as the list shows it: a field the item leaves out is the list default, and four short pieces are not a mostly empty page', () => {
     for (const managed of [true, false]) {
@@ -443,7 +479,12 @@ describe('what the page holds, counted the way the page shows it', () => {
       if (managed) expect(starters(state, second)[0].text).toMatch(/^Make the opening/);
       delete state.pages[second].nodes[strip.id];
       state.pages[second].rootIds = [];
-      const feature = makeInstance(state.components[installComponent(state, 'features.grid')], { eyebrow: '', heading: 'Ways', lead: '', items: [] });
+      const feature = makeInstance(state.components[installComponent(state, 'features.grid')], {
+        eyebrow: '',
+        heading: 'Ways',
+        lead: '',
+        items: []
+      });
       state.pages[second].nodes[feature.id] = feature;
       state.pages[second].rootIds.push(feature.id);
       expect(copyStarter(state, second), String(managed)).toMatch(/^Build out the/);
@@ -453,7 +494,12 @@ describe('what the page holds, counted the way the page shows it', () => {
 
   it('does not take an optional logo or portrait left empty for an image to fill, nor ask to describe a logo that is named by itself', () => {
     const { state, second } = pageOf();
-    const logos = logoStrip(state, second, { heading: 'Trusted by', logos: [{ id: 'l1', name: 'Fernhill', logo: { assetId: null, alt: '' } }] }, true);
+    const logos = logoStrip(
+      state,
+      second,
+      { heading: 'Trusted by', logos: [{ id: 'l1', name: 'Fernhill', logo: { assetId: null, alt: '' } }] },
+      true
+    );
     expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);
     // A placed logo has no alt text of its own, and needs none: the component says the company's name.
     state.assets.assets.a_logo = asset('a_logo', 'Fernhill logo');
@@ -476,7 +522,12 @@ describe('what the page holds, counted the way the page shows it', () => {
   it.fails("does not ask to describe the release's logo that is named by itself", () => {
     const { state, second } = pageOf();
     state.assets.assets.a_logo = asset('a_logo', 'Fernhill logo');
-    logoStrip(state, second, { heading: 'Trusted by', logos: [{ id: 'l1', name: 'Fernhill', logo: { assetId: 'a_logo', alt: '' } }] }, false);
+    logoStrip(
+      state,
+      second,
+      { heading: 'Trusted by', logos: [{ id: 'l1', name: 'Fernhill', logo: { assetId: 'a_logo', alt: '' } }] },
+      false
+    );
     expect(texts(starters(state, second)).join('\n')).not.toMatch(/Write alt text/);
   });
 
@@ -598,12 +649,25 @@ describe('other pages and missing pages, more closely', () => {
 
 describe('selection starters follow the component the element belongs to', () => {
   /** A selected part of a placed component, as the canvas makes it. */
-  function part(state: ProjectState, pageId: string, componentId: string, props: Record<string, unknown>, partId: string, extra: Partial<ElementRef> = {}) {
+  function part(
+    state: ProjectState,
+    pageId: string,
+    componentId: string,
+    props: Record<string, unknown>,
+    partId: string,
+    extra: Partial<ElementRef> = {}
+  ) {
     const def = state.components[installComponent(state, componentId)];
     const inst = makeInstance(def, props);
     state.pages[pageId].nodes[inst.id] = inst;
     state.pages[pageId].rootIds.push(inst.id);
-    const ref: ElementRef = { owner: { kind: 'page', id: pageId }, instancePath: [inst.id], nodeId: def.parts[partId].nodeId, partId, ...extra };
+    const ref: ElementRef = {
+      owner: { kind: 'page', id: pageId },
+      instancePath: [inst.id],
+      nodeId: def.parts[partId].nodeId,
+      partId,
+      ...extra
+    };
     return { ref, inst, def };
   }
   const ask = (state: ProjectState, pageId: string, ref: ElementRef) => texts(starters(state, pageId, { selection: ref }));
@@ -622,7 +686,18 @@ describe('selection starters follow the component the element belongs to', () =>
     expect(ask(state, second, hero.ref)[0]).toBe('Make the Heading warmer and more confident');
     // A repeated card: its own title decides, not the list's first item.
     const blank = { link: { type: 'none', target: '' }, linkLabel: '', description: '', icon: 'compass' };
-    const grid = part(state, second, 'features.grid', { items: [{ ...blank, title: 'Planning' }, { ...blank, title: '' }] }, 'cardTitle');
+    const grid = part(
+      state,
+      second,
+      'features.grid',
+      {
+        items: [
+          { ...blank, title: 'Planning' },
+          { ...blank, title: '' }
+        ]
+      },
+      'cardTitle'
+    );
     expect(grid.def.kind).toBe('managed');
     const [a, b] = (grid.inst.props.items as Array<{ id: string }>).map((i) => i.id);
     expect(ask(state, second, { ...grid.ref, itemPath: [b] })[0]).toBe('Write the text for the Card title');
@@ -643,21 +718,41 @@ describe('selection starters follow the component the element belongs to', () =>
     // Foundation's managed design of the gallery, whose image is an element to select.
     withManaged(state, 'media.gallery');
     state.assets.assets.a_one = asset('a_one', 'One');
-    const gallery = part(state, second, 'media.gallery', { images: [{ image: { assetId: 'a_one', alt: '', decorative: true }, caption: '' }, { image: { assetId: null, alt: '' }, caption: '' }] }, 'image');
+    const gallery = part(
+      state,
+      second,
+      'media.gallery',
+      {
+        images: [
+          { image: { assetId: 'a_one', alt: '', decorative: true }, caption: '' },
+          { image: { assetId: null, alt: '' }, caption: '' }
+        ]
+      },
+      'image'
+    );
     expect(gallery.def.kind).toBe('managed');
     const [g1, g2] = (gallery.inst.props.images as Array<{ id: string }>).map((i) => i.id);
     // The only image in the library is the placed one, and it is decorative: nothing to describe, nothing to swap in.
     expect(ask(state, second, { ...gallery.ref, itemPath: [g1] })).toEqual(['Suggest a better layout for the Image']);
     expect(ask(state, second, { ...gallery.ref, itemPath: [g2] })).toEqual(['Choose an image for the Image from my images']);
     // An item that is not in the list is not known to be anything: both are offered.
-    expect(ask(state, second, { ...gallery.ref, itemPath: ['i_gone'] })).toEqual(['Write better alt text for the Image', 'Find a better image for the Image from my images']);
+    expect(ask(state, second, { ...gallery.ref, itemPath: ['i_gone'] })).toEqual([
+      'Write better alt text for the Image',
+      'Find a better image for the Image from my images'
+    ]);
   });
 
   // Release gap: chat starters read parts from managed trees only (resolveRef), so a part of a release code component offers the page's starters instead.
-  it.fails("reads a repeated image of the release gallery from its own item", () => {
+  it.fails('reads a repeated image of the release gallery from its own item', () => {
     const { state, second } = lighthouse();
     state.assets.assets.a_one = asset('a_one', 'One');
-    const gallery = part(state, second, 'media.gallery', { images: [{ image: { assetId: 'a_one', alt: '', decorative: true }, caption: '' }] }, 'image');
+    const gallery = part(
+      state,
+      second,
+      'media.gallery',
+      { images: [{ image: { assetId: 'a_one', alt: '', decorative: true }, caption: '' }] },
+      'image'
+    );
     const [g1] = (gallery.inst.props.images as Array<{ id: string }>).map((i) => i.id);
     expect(ask(state, second, { ...gallery.ref, itemPath: [g1] })).toEqual(['Suggest a better layout for the Image']);
   });
@@ -673,14 +768,32 @@ describe('selection starters follow the component the element belongs to', () =>
     };
     const asks = (target: LinkNode['link']) => texts(starters(third.state, home, { selection: link(target) }));
     expect(asks({ type: 'page', target: keepers })[0]).toBe('Reword the Button so it clearly leads to the “Keepers” page');
-    expect(asks({ type: 'page', target: 'pg_deleted' })).toEqual(['Make the Button warmer and more confident', 'Make the Button shorter and easier to scan']);
-    expect(asks({ type: 'url', target: 'https://example.com' })).toEqual(['Make the Button warmer and more confident', 'Make the Button shorter and easier to scan']);
+    expect(asks({ type: 'page', target: 'pg_deleted' })).toEqual([
+      'Make the Button warmer and more confident',
+      'Make the Button shorter and easier to scan'
+    ]);
+    expect(asks({ type: 'url', target: 'https://example.com' })).toEqual([
+      'Make the Button warmer and more confident',
+      'Make the Button shorter and easier to scan'
+    ]);
     // An unlinked button is offered the first other page; with no other page there is nothing to link it to.
     expect(asks({ type: 'none', target: '' })[0]).toBe('Link the Button to the “お問い合わせ” page and word it to match');
     const only = createStarterState('blank', 'Test', false);
-    only.pages[only.site.homePageId].nodes.n_link = { id: 'n_link', kind: 'link', label: 'Go', link: { type: 'none', target: '' }, appearance: 'primary' };
+    only.pages[only.site.homePageId].nodes.n_link = {
+      id: 'n_link',
+      kind: 'link',
+      label: 'Go',
+      link: { type: 'none', target: '' },
+      appearance: 'primary'
+    };
     only.pages[only.site.homePageId].rootIds.push('n_link');
-    expect(texts(starters(only, only.site.homePageId, { selection: { owner: { kind: 'page', id: only.site.homePageId }, instancePath: [], nodeId: 'n_link' } }))).toEqual(['Make the Button warmer and more confident', 'Make the Button shorter and easier to scan']);
+    expect(
+      texts(
+        starters(only, only.site.homePageId, {
+          selection: { owner: { kind: 'page', id: only.site.homePageId }, instancePath: [], nodeId: 'n_link' }
+        })
+      )
+    ).toEqual(['Make the Button warmer and more confident', 'Make the Button shorter and easier to scan']);
     void second;
   });
 
@@ -698,18 +811,41 @@ describe('selection starters follow the component the element belongs to', () =>
     expect(ask(state, second, on('n_font'))).toEqual(['Suggest what kind of photo suits the Image']);
     expect(ask(state, second, on('n_icon'))).toEqual(['Choose a better icon for the Icon']);
     expect(ask(state, second, on('n_div'))).toEqual(['Suggest a better layout for the Divider']);
-    expect(ask(state, second, on('n_box'))).toEqual(['Add a heading, some text and a button to the Section', 'Suggest a better layout for the Section']);
+    expect(ask(state, second, on('n_box'))).toEqual([
+      'Add a heading, some text and a button to the Section',
+      'Suggest a better layout for the Section'
+    ]);
     state.pages[second].nodes.n_text = { id: 'n_text', kind: 'text', tag: 'p', text: 'Words' };
     state.pages[second].rootIds.push('n_text');
-    expect(ask(state, second, on('n_text'))).toEqual(['Make the Text warmer and more confident', 'Make the Text shorter and easier to scan', 'Suggest three other ways to write the Text']);
+    expect(ask(state, second, on('n_text'))).toEqual([
+      'Make the Text warmer and more confident',
+      'Make the Text shorter and easier to scan',
+      'Suggest three other ways to write the Text'
+    ]);
   });
 });
 
 describe('a starter about search and AI readiness, from the SEO audit (#599)', () => {
   const biz = () => createStarterState('business', 'Studio', false);
   const idOf = (state: ProjectState, title: string) => state.site.pageOrder.find((id) => state.pages[id].title === title)!;
-  const meta = (code: string, pageId: string, field: 'title' | 'description' | 'noindex'): SeoFinding => ({ code, severity: 'warning', message: code, pillar: 'content', explanation: '', aiFixable: true, owner: { kind: 'page', id: pageId }, destination: { kind: 'pageSeo', pageId, field } });
-  const siteFinding = (code: string, aiFixable = true): SeoFinding => ({ code, severity: 'info', message: code, pillar: 'agentic', explanation: '', aiFixable });
+  const meta = (code: string, pageId: string, field: 'title' | 'description' | 'noindex'): SeoFinding => ({
+    code,
+    severity: 'warning',
+    message: code,
+    pillar: 'content',
+    explanation: '',
+    aiFixable: true,
+    owner: { kind: 'page', id: pageId },
+    destination: { kind: 'pageSeo', pageId, field }
+  });
+  const siteFinding = (code: string, aiFixable = true): SeoFinding => ({
+    code,
+    severity: 'info',
+    message: code,
+    pillar: 'agentic',
+    explanation: '',
+    aiFixable
+  });
 
   it('comes second, beside the page’s own first starter, when the audit finds something the AI can fix on a page with copy', () => {
     const state = biz();
@@ -717,9 +853,15 @@ describe('a starter about search and AI readiness, from the SEO audit (#599)', (
     const without = starters(state, home);
     const audited = runSeoAudit(state);
     // The Studio starter's Home is titled by the site's name alone, which is short for a search result.
-    expect(audited).toContainEqual(expect.objectContaining({ code: 'SEO_TITLE_LENGTH', owner: { kind: 'page', id: home }, aiFixable: true }));
+    expect(audited).toContainEqual(
+      expect.objectContaining({ code: 'SEO_TITLE_LENGTH', owner: { kind: 'page', id: home }, aiFixable: true })
+    );
     const list = starters(state, home, { seoFindings: audited });
-    expect(list).toEqual([without[0], { kind: 'page', text: 'Improve the search title of the “Home” page for search results and AI answers' }, ...without.slice(1)]);
+    expect(list).toEqual([
+      without[0],
+      { kind: 'page', text: 'Improve the search title of the “Home” page for search results and AI answers' },
+      ...without.slice(1)
+    ]);
     // Nothing to fix leaves the starters as they were.
     expect(starters(state, home, { seoFindings: [] })).toEqual(without);
   });
@@ -728,35 +870,71 @@ describe('a starter about search and AI readiness, from the SEO audit (#599)', (
     const state = biz();
     const about = idOf(state, 'About');
     const at = (findings: SeoFinding[]) => starters(state, about, { seoFindings: findings })[1];
-    expect(at([meta('SEO_DESCRIPTION_MISSING', about, 'description')])).toEqual({ kind: 'page', text: 'Write the missing meta description for the “About” page' });
-    expect(at([meta('SEO_TITLE_MISSING', about, 'title'), meta('SEO_DESCRIPTION_MISSING', about, 'description')])).toEqual({ kind: 'page', text: 'Write the missing search title and meta description for the “About” page' });
-    expect(at([meta('SEO_DESCRIPTION_MISSING', about, 'description'), meta('SEO_TITLE_DUPLICATE', about, 'title')])).toEqual({ kind: 'page', text: 'Improve the search title and meta description of the “About” page for search results and AI answers' });
+    expect(at([meta('SEO_DESCRIPTION_MISSING', about, 'description')])).toEqual({
+      kind: 'page',
+      text: 'Write the missing meta description for the “About” page'
+    });
+    expect(at([meta('SEO_TITLE_MISSING', about, 'title'), meta('SEO_DESCRIPTION_MISSING', about, 'description')])).toEqual({
+      kind: 'page',
+      text: 'Write the missing search title and meta description for the “About” page'
+    });
+    expect(at([meta('SEO_DESCRIPTION_MISSING', about, 'description'), meta('SEO_TITLE_DUPLICATE', about, 'title')])).toEqual({
+      kind: 'page',
+      text: 'Improve the search title and meta description of the “About” page for search results and AI answers'
+    });
     // Home asked not to be listed comes first.
     const home = state.site.homePageId;
-    expect(starters(state, home, { seoFindings: [meta('SEO_DESCRIPTION_MISSING', home, 'description'), meta('SEO_HOME_NOINDEX', home, 'noindex')] })[1]).toEqual({ kind: 'page', text: 'Let search engines list the “Home” page again' });
+    expect(
+      starters(state, home, {
+        seoFindings: [meta('SEO_DESCRIPTION_MISSING', home, 'description'), meta('SEO_HOME_NOINDEX', home, 'noindex')]
+      })[1]
+    ).toEqual({ kind: 'page', text: 'Let search engines list the “Home” page again' });
     // Seen from another page, Home's listing is the whole site's to fix, not the open page's.
-    expect(starters(state, about, { seoFindings: [meta('SEO_HOME_NOINDEX', home, 'noindex')] })[1]).toEqual({ kind: 'site', text: 'Audit the site’s SEO and AI readiness and fix what you can' });
+    expect(starters(state, about, { seoFindings: [meta('SEO_HOME_NOINDEX', home, 'noindex')] })[1]).toEqual({
+      kind: 'site',
+      text: 'Audit the site’s SEO and AI readiness and fix what you can'
+    });
   });
 
   it('asks for other pages’ search titles and meta descriptions as a change to the whole site', () => {
     const state = biz();
     const about = idOf(state, 'About');
     const contact = idOf(state, 'Contact');
-    expect(starters(state, about, { seoFindings: [meta('SEO_DESCRIPTION_MISSING', contact, 'description')] })[1]).toEqual({ kind: 'site', text: 'Write the missing meta descriptions for the site’s pages' });
-    expect(starters(state, about, { seoFindings: [meta('SEO_DESCRIPTION_MISSING', contact, 'description'), meta('SEO_TITLE_LENGTH', state.site.homePageId, 'title')] })[1]).toEqual({ kind: 'site', text: 'Improve the search titles and meta descriptions the audit flags on the site’s pages' });
+    expect(starters(state, about, { seoFindings: [meta('SEO_DESCRIPTION_MISSING', contact, 'description')] })[1]).toEqual({
+      kind: 'site',
+      text: 'Write the missing meta descriptions for the site’s pages'
+    });
+    expect(
+      starters(state, about, {
+        seoFindings: [meta('SEO_DESCRIPTION_MISSING', contact, 'description'), meta('SEO_TITLE_LENGTH', state.site.homePageId, 'title')]
+      })[1]
+    ).toEqual({ kind: 'site', text: 'Improve the search titles and meta descriptions the audit flags on the site’s pages' });
     // A finding the AI can't fix, or about a page that has gone, asks for nothing.
-    expect(starters(state, about, { seoFindings: [{ ...meta('SEO_DESCRIPTION_MISSING', contact, 'description'), aiFixable: false }] })).toEqual(starters(state, about));
-    expect(starters(state, about, { seoFindings: [meta('SEO_DESCRIPTION_MISSING', 'pg_gone', 'description')] })).toEqual(starters(state, about));
+    expect(
+      starters(state, about, { seoFindings: [{ ...meta('SEO_DESCRIPTION_MISSING', contact, 'description'), aiFixable: false }] })
+    ).toEqual(starters(state, about));
+    expect(starters(state, about, { seoFindings: [meta('SEO_DESCRIPTION_MISSING', 'pg_gone', 'description')] })).toEqual(
+      starters(state, about)
+    );
   });
 
   it('sets up structured data for AI agents, asking for what only the author knows', () => {
     const state = biz();
     const home = state.site.homePageId;
     const at = (findings: SeoFinding[]) => starters(state, home, { seoFindings: findings })[1];
-    expect(at([siteFinding('SEO_ENTITY_IDENTITY_MISSING', false)])).toEqual({ kind: 'site', text: 'Set up the site’s structured data for search engines and AI agents, and ask me for any details you need' });
-    expect(at([siteFinding('SEO_ENTITY_SAME_AS_MISSING', false)])).toEqual({ kind: 'site', text: 'Set up the site’s structured data for search engines and AI agents, and ask me for any details you need' });
+    expect(at([siteFinding('SEO_ENTITY_IDENTITY_MISSING', false)])).toEqual({
+      kind: 'site',
+      text: 'Set up the site’s structured data for search engines and AI agents, and ask me for any details you need'
+    });
+    expect(at([siteFinding('SEO_ENTITY_SAME_AS_MISSING', false)])).toEqual({
+      kind: 'site',
+      text: 'Set up the site’s structured data for search engines and AI agents, and ask me for any details you need'
+    });
     // Anything else the AI can fix is for an audit to find.
-    expect(at([siteFinding('SEO_SEARCH_CRAWLERS_BLOCKED')])).toEqual({ kind: 'site', text: 'Audit the site’s SEO and AI readiness and fix what you can' });
+    expect(at([siteFinding('SEO_SEARCH_CRAWLERS_BLOCKED')])).toEqual({
+      kind: 'site',
+      text: 'Audit the site’s SEO and AI readiness and fix what you can'
+    });
   });
 
   it('waits for copy: an empty or mostly empty page has nothing to describe, and a site without copy nothing to set up', () => {
@@ -771,7 +949,10 @@ describe('a starter about search and AI readiness, from the SEO audit (#599)', (
     expect(blank.pages[blank.site.homePageId].rootIds).toEqual([]);
     expect(starters(blank, blank.site.homePageId, { seoFindings: runSeoAudit(blank) })).toEqual(starters(blank, blank.site.homePageId));
     // Home kept out of search engines needs no copy to fix.
-    expect(starters(state, home, { seoFindings: [meta('SEO_HOME_NOINDEX', home, 'noindex')] })[1]).toEqual({ kind: 'page', text: 'Let search engines list the “Home” page again' });
+    expect(starters(state, home, { seoFindings: [meta('SEO_HOME_NOINDEX', home, 'noindex')] })[1]).toEqual({
+      kind: 'page',
+      text: 'Let search engines list the “Home” page again'
+    });
   });
 
   it('steps aside for a scoped selection’s own starters', () => {

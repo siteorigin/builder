@@ -28,7 +28,10 @@ const apply = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) =
 const byTitle = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
 
 /** Prerender the instrumented `+layout.svelte` and collect only the CSS files it actually imports. */
-async function exportedSite(state: ProjectState, opts: { beforeCss?: string; afterCss?: string } = {}): Promise<{ renderRoute: (route: string, lang: string, dir: 'ltr' | 'rtl') => string }> {
+async function exportedSite(
+  state: ProjectState,
+  opts: { beforeCss?: string; afterCss?: string } = {}
+): Promise<{ renderRoute: (route: string, lang: string, dir: 'ltr' | 'rtl') => string }> {
   const files = generateProject(state, { instrument: true });
   mkdirSync(resolve('.tmp'), { recursive: true });
   const GEN = '\0gen:';
@@ -57,8 +60,10 @@ async function exportedSite(state: ProjectState, opts: { beforeCss?: string; aft
           if (id === '\0entry') return entry;
           if (id === '\0empty') return { code: '', moduleType: 'js' };
           if (id === '\0$app/paths') return 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";';
-          if (id === '\0$app/state') return "export const page = { get route() { return { id: globalThis.__langSelRoute }; }, get url() { return new URL('http://lang-selector.test' + globalThis.__langSelRoute); } };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
+          if (id === '\0$app/state')
+            return "export const page = { get route() { return { id: globalThis.__langSelRoute }; }, get url() { return new URL('http://lang-selector.test' + globalThis.__langSelRoute); } };";
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           if (path.endsWith('.css')) {
@@ -71,7 +76,12 @@ async function exportedSite(state: ProjectState, opts: { beforeCss?: string; aft
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The layout did not bundle');
@@ -91,8 +101,13 @@ async function exportedSite(state: ProjectState, opts: { beforeCss?: string; aft
     const renderRoute = (route: string, lang: string, dir: 'ltr' | 'rtl') => {
       (globalThis as unknown as { __langSelRoute: string }).__langSelRoute = route;
       const body = mod
-        .render(mod.Layout, { props: { children: mod.createRawSnippet(() => ({ render: () => '<section style="padding:24px"><h1>Page</h1></section>' })) } })
-        .body.replace('<nav class="so-language-selector"', `<nav data-so-ctx="${TARGET_DESC.ctx}" data-so-node="${TARGET_DESC.node}" class="so-language-selector"`);
+        .render(mod.Layout, {
+          props: { children: mod.createRawSnippet(() => ({ render: () => '<section style="padding:24px"><h1>Page</h1></section>' })) }
+        })
+        .body.replace(
+          '<nav class="so-language-selector"',
+          `<nav data-so-ctx="${TARGET_DESC.ctx}" data-so-node="${TARGET_DESC.node}" class="so-language-selector"`
+        );
       return `<!doctype html><html lang="${lang}" dir="${dir}" class="so-js"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><div id="app">${body}</div><script type="module" src="/bridge.js"></script></body></html>`;
     };
     return { renderRoute };
@@ -178,7 +193,8 @@ interface InspectResult {
 }
 
 /** True when two boxes overlap by more than 0.5px on both axes. */
-const boxesOverlap = (a: Box, b: Box) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+const boxesOverlap = (a: Box, b: Box) =>
+  Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
 
 describe.skipIf(!browserInstalled)('built-in language selector at phone and desktop widths (#2836)', () => {
   let browser: Browser;
@@ -204,8 +220,10 @@ describe.skipIf(!browserInstalled)('built-in language selector at phone and desk
     // selector text on `zz-WWWWWWWW-MMMMMMMM` so a single 8-char segment exceeds the 320px row and requires wrapping.
     const stress = stressSite();
     const stressRendered = await exportedSite(stress, {
-      beforeCss: '*, *::before, *::after { box-sizing: content-box; } nav ul { width: 100%; } nav { white-space: nowrap; } nav a { min-height: 32px; }',
-      afterCss: 'body { overflow-wrap: normal; } .so-language-selector { font-family: monospace; } .so-language-selector [lang="zz-WWWWWWWW-MMMMMMMM"] { font-size: 48px; }'
+      beforeCss:
+        '*, *::before, *::after { box-sizing: content-box; } nav ul { width: 100%; } nav { white-space: nowrap; } nav a { min-height: 32px; }',
+      afterCss:
+        'body { overflow-wrap: normal; } .so-language-selector { font-family: monospace; } .so-language-selector [lang="zz-WWWWWWWW-MMMMMMMM"] { font-size: 48px; }'
     });
     pages.set('stress-ar', stressRendered.renderRoute(routeId('/ar/about/'), 'ar', 'rtl'));
     pages.set('stress-zz', stressRendered.renderRoute(routeId('/zz/about/'), 'zz', 'ltr'));
@@ -284,32 +302,36 @@ describe.skipIf(!browserInstalled)('built-in language selector at phone and desk
     ['en', 767, 'ltr', 'English', ['/ar/about/', '/fr/a-propos/']],
     ['fr', 390, 'ltr', 'Français', ['/about/', '/ar/about/']],
     ['ar', 390, 'rtl', 'العربية', ['/about/', '/fr/a-propos/']]
-  ] as const)('gives every language link and current marker a 44×44px target without overflow on %s at %ipx', async (lang, width, dir, currentLabel, expectedHrefs) => {
-    const result = await inspect(lang, width);
-    expect(result.viewportWidth).toBe(width);
-    expect(result.docDir).toBe(dir);
-    expect(result.currentCount).toBe(1);
-    expect(result.current).toMatchObject({ text: currentLabel, lang, dir });
-    expect(result.links.map((l) => l.href).sort()).toEqual([...expectedHrefs]);
-    const all = [...result.links, result.current!];
-    for (const item of all) {
-      expect(item.width, `${item.text} width`).toBeGreaterThanOrEqual(44);
-      expect(item.height, `${item.text} height`).toBeGreaterThanOrEqual(44);
-      expect(item.left, `${item.text} left`).toBeGreaterThanOrEqual(-0.5);
-      expect(item.right, `${item.text} right`).toBeLessThanOrEqual(width + 0.5);
-    }
-    for (let i = 0; i < all.length; i++) {
-      for (let j = i + 1; j < all.length; j++) {
-        expect(boxesOverlap(all[i], all[j]), `${all[i].text} vs ${all[j].text}`).toBe(false);
+  ] as const)(
+    'gives every language link and current marker a 44×44px target without overflow on %s at %ipx',
+    async (lang, width, dir, currentLabel, expectedHrefs) => {
+      const result = await inspect(lang, width);
+      expect(result.viewportWidth).toBe(width);
+      expect(result.docDir).toBe(dir);
+      expect(result.currentCount).toBe(1);
+      expect(result.current).toMatchObject({ text: currentLabel, lang, dir });
+      expect(result.links.map((l) => l.href).sort()).toEqual([...expectedHrefs]);
+      const all = [...result.links, result.current!];
+      for (const item of all) {
+        expect(item.width, `${item.text} width`).toBeGreaterThanOrEqual(44);
+        expect(item.height, `${item.text} height`).toBeGreaterThanOrEqual(44);
+        expect(item.left, `${item.text} left`).toBeGreaterThanOrEqual(-0.5);
+        expect(item.right, `${item.text} right`).toBeLessThanOrEqual(width + 0.5);
       }
-    }
-    expect(result.sideways).toBeLessThanOrEqual(0);
-    expect(result.checks.tapTargets.checked).toBe(result.links.length);
-    expect(result.checks.tapTargets.failed).toBe(0);
-    expect(result.checks.tapTargets.skipped).toBeUndefined();
-    expect(result.checks.tapTargets.incomplete).toBeUndefined();
-    expect(result.issues.filter((i) => i.kind === 'small-tap-target' || i.kind === 'horizontal-overflow')).toEqual([]);
-  }, 30_000);
+      for (let i = 0; i < all.length; i++) {
+        for (let j = i + 1; j < all.length; j++) {
+          expect(boxesOverlap(all[i], all[j]), `${all[i].text} vs ${all[j].text}`).toBe(false);
+        }
+      }
+      expect(result.sideways).toBeLessThanOrEqual(0);
+      expect(result.checks.tapTargets.checked).toBe(result.links.length);
+      expect(result.checks.tapTargets.failed).toBe(0);
+      expect(result.checks.tapTargets.skipped).toBeUndefined();
+      expect(result.checks.tapTargets.incomplete).toBeUndefined();
+      expect(result.issues.filter((i) => i.kind === 'small-tap-target' || i.kind === 'horizontal-overflow')).toEqual([]);
+    },
+    30_000
+  );
 
   it('catches a 32px selector link regression through the bridge and still lets targeted theme CSS override height', async () => {
     const shrunk = await inspect('shrunk-en', 390);
@@ -320,16 +342,20 @@ describe.skipIf(!browserInstalled)('built-in language selector at phone and desk
     for (const link of themed.links) expect(link.height).toBeGreaterThanOrEqual(52);
   }, 30_000);
 
-  it.each([768, 1280])('keeps the compact 32px minimum height at %ipx', async (width) => {
-    const result = await inspect('en', width);
-    expect(result.viewportWidth).toBe(width);
-    expect(result.links).toHaveLength(2);
-    expect(result.current).not.toBeNull();
-    for (const item of [...result.links, result.current!]) {
-      expect(item.minHeight, `${item.text} min-height`).toBe('32px');
-      expect(item.height, `${item.text} height`).toBeLessThan(44);
-    }
-  }, 30_000);
+  it.each([768, 1280])(
+    'keeps the compact 32px minimum height at %ipx',
+    async (width) => {
+      const result = await inspect('en', width);
+      expect(result.viewportWidth).toBe(width);
+      expect(result.links).toHaveLength(2);
+      expect(result.current).not.toBeNull();
+      for (const item of [...result.links, result.current!]) {
+        expect(item.minHeight, `${item.text} min-height`).toBe('32px');
+        expect(item.height, `${item.text} height`).toBeLessThan(44);
+      }
+    },
+    30_000
+  );
 
   it('expands narrow codes (`zz`), resists generic nav rules, and wraps enlarged unbroken segments at 320px without overflow', async () => {
     // Precondition: at tablet width `zz` is naturally narrower than 43.5px, so 44px on phone depends on `min-width: 44px`.

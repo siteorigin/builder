@@ -61,7 +61,11 @@ async function shot(state, check, { themes = BOTH, pointer = null, crop = '.ov-c
     if (typeof pointer === 'function') await pointer();
     else if (pointer !== 'keep') await win.mouse.move(2, 450);
     await pause(300);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     const clip = crop === 'canvas' ? await win.locator('.canvas').boundingBox() : await around(crop, pad);
@@ -109,7 +113,8 @@ const setWidth = async (name) => {
 
 // 1. The first section selected: grip, name, Edit with AI, Move up (unavailable: it is first), Move down, Duplicate, More.
 await selectHeading();
-if ((await win.locator('.ov-chip [aria-label="Move up"]').getAttribute('aria-disabled')) !== 'true') throw new Error('Move up should be unavailable on the first section');
+if ((await win.locator('.ov-chip [aria-label="Move up"]').getAttribute('aria-disabled')) !== 'true')
+  throw new Error('Move up should be unavailable on the first section');
 await shot('section-first', '.ov-chip [aria-label="Move up"]');
 
 // 2. A section further down the page: both moves available.
@@ -121,7 +126,8 @@ await win.locator('.list-item', { hasText: 'Logo strip' }).first().click();
 await layersRail.click();
 await win.locator('.ov-chip').waitFor({ timeout: 8000 });
 await pause(600);
-if ((await win.locator('.ov-chip [aria-label="Move up"]').getAttribute('aria-disabled')) === 'true') throw new Error('Move up should be available on the second section');
+if ((await win.locator('.ov-chip [aria-label="Move up"]').getAttribute('aria-disabled')) === 'true')
+  throw new Error('Move up should be available on the second section');
 await shot('section-middle', '.ov-chip [aria-label="Move up"]', { themes: LIGHT });
 
 // 3. More actions open, then keyboard focus on a neighbouring button: the two must not look alike.
@@ -194,7 +200,10 @@ await pause(600);
 
 // 9. The shared header selected: the green scope.
 await clearSelection();
-await frame.locator('header').first().click({ position: { x: 4, y: 4 } });
+await frame
+  .locator('header')
+  .first()
+  .click({ position: { x: 4, y: 4 } });
 await pause(700);
 await shot('shared-selected', '.ov-chip');
 
@@ -205,7 +214,11 @@ const overHero = async () => {
   await win.mouse.move(b.x + b.width * 0.35, b.y + 150, { steps: 6 });
   await win.waitForFunction(() => !!document.querySelector('.ov-hover .ov-label'), null, { timeout: 8000 });
 };
-await shot('hover-inside', '.ov-hover .ov-label', { pointer: overHero, crop: '.ov-hover .ov-label', pad: { left: 40, right: 260, up: 30, down: 90 } });
+await shot('hover-inside', '.ov-hover .ov-label', {
+  pointer: overHero,
+  crop: '.ov-hover .ov-label',
+  pad: { left: 40, right: 260, up: 30, down: 90 }
+});
 // The hover beside a selection: the tag next to the chip.
 await selectHeading();
 const overNext = async () => {
@@ -223,7 +236,11 @@ const overHeader = async () => {
   await win.mouse.move(b.x + b.width * 0.5, b.y + 6, { steps: 6 });
   await win.waitForFunction(() => !!document.querySelector('.ov-hover .ov-label.outside'), null, { timeout: 8000 });
 };
-await shot('hover-outside', '.ov-hover .ov-label.outside', { pointer: overHeader, crop: '.ov-hover .ov-label', pad: { left: 40, right: 260, up: 30, down: 60 } });
+await shot('hover-outside', '.ov-hover .ov-label.outside', {
+  pointer: overHeader,
+  crop: '.ov-hover .ov-label',
+  pad: { left: 40, right: 260, up: 30, down: 60 }
+});
 await setWidth('Desktop');
 
 // 11. A phone frame: the chip under pressure, on a part with a parent and on a card of a repeat.
@@ -246,17 +263,22 @@ await setWidth('Desktop');
 
 // 12. Two sections selected together in Layers: the chip names the one picked and counts the other.
 await clearSelection();
-if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Layers"]').click();
 await pause(400);
 await win.locator('.list-item', { hasText: 'Split hero' }).first().click();
-await win.locator('.list-item', { hasText: 'Logo strip' }).first().click({ modifiers: ['Shift'] });
+await win
+  .locator('.list-item', { hasText: 'Logo strip' })
+  .first()
+  .click({ modifiers: ['Shift'] });
 await pause(700);
 await chipSays('and 1 more');
 await shot('layers-group', '.ov-chip', { themes: LIGHT });
 
 // 13. A component's own design open (Edit everywhere): the plum scope, on the chip and on the hover tag.
 await clearSelection();
-if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail [aria-label="Layers"]').click();
+if ((await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed')) !== 'true')
+  await win.locator('.rail [aria-label="Layers"]').click();
 await win.locator('.list-item', { hasText: 'Split hero' }).first().click();
 await pause(500);
 await showRightPanel(win, 'inspect').catch(() => {});
@@ -275,7 +297,12 @@ if (await editEverywhere.isVisible().catch(() => false)) {
   await win.locator('.ov-chip').waitFor({ timeout: 8000 });
   await shot('defining-part', '.editor.defining .ov-chip');
   await clearSelection();
-  await shot('defining-hover', '.editor.defining .ov-hover .ov-label', { themes: LIGHT, pointer: overHero, crop: '.ov-hover .ov-label', pad: { left: 40, right: 260, up: 30, down: 60 } });
+  await shot('defining-hover', '.editor.defining .ov-hover .ov-label', {
+    themes: LIGHT,
+    pointer: overHero,
+    crop: '.ov-hover .ov-label',
+    pad: { left: 40, right: 260, up: 30, down: 60 }
+  });
 } else console.log('skipped defining-part and defining-hover: the section has no Edit everywhere');
 
 await app.close();

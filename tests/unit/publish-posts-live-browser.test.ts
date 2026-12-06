@@ -51,8 +51,8 @@ const ENTRY = [
   "  return { ok: true, revision, entryId: 'h' + revision, results: r.results };",
   '};',
   'window.so = {',
-  "  draft: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.draft,",
-  "  title: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.title,",
+  '  draft: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.draft,',
+  '  title: () => useStore.getState().snapshot.state.collections.posts.entries.en_spring.title,',
   '  toasts: () => useStore.getState().toasts.map((t) => ({ text: t.text, action: t.action?.label ?? null })),',
   // Each time a publish to the host began (Publish changes reads the host's status first), and each one sent to it.
   "  asked: () => window.calls.filter((p) => p === 'project.hostingStatus').length,",
@@ -97,20 +97,40 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-const TARGET = { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'test-studio.netlify.app', provider: 'netlify', state: 'changes', publishedAt: '2026-11-30T09:00:00.000Z' };
-const BOUND = { state: 'changes', by: 'host', host: 'Netlify', site: 'test-studio.netlify.app', address: 'https://test-studio.netlify.app/', hostTarget: TARGET, publishedAt: '2026-11-30T09:00:00.000Z' };
+const TARGET = {
+  bindingId: 'hb_0123456789abcdef01234567',
+  host: 'Netlify',
+  site: 'test-studio.netlify.app',
+  provider: 'netlify',
+  state: 'changes',
+  publishedAt: '2026-11-30T09:00:00.000Z'
+};
+const BOUND = {
+  state: 'changes',
+  by: 'host',
+  host: 'Netlify',
+  site: 'test-studio.netlify.app',
+  address: 'https://test-studio.netlify.app/',
+  hostTarget: TARGET,
+  publishedAt: '2026-11-30T09:00:00.000Z'
+};
 
 async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'publish-posts-live',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -130,7 +150,17 @@ function site({ on = true, draft = true }: { on?: boolean; draft?: boolean } = {
   const made = run(
     s,
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', publishedAt: '2001-06-01', draft, excerpt: 'Six weeks at the wheel.', featuredImage: 'img_cover', body: ['Six weeks at the wheel.'] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring classes',
+      publishedAt: '2001-06-01',
+      draft,
+      excerpt: 'Six weeks at the wheel.',
+      featuredImage: 'img_cover',
+      body: ['Six weeks at the wheel.']
+    }
   );
   // Its Public URL is the address the host serves it at, so nothing stops a publish there.
   made.site.baseUrl = 'https://test-studio.netlify.app/';
@@ -144,8 +174,17 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
   let page: Page;
   let errors: string[];
 
-  const mount = (state: ProjectState, extra: Record<string, unknown> = { publishStatus: BOUND }) => page.evaluate(([state, extra]) => (globalThis as unknown as { mount(s: unknown, e: unknown): void }).mount(state, extra), [state, extra] as const);
-  const so = <T,>(fn: string, ...args: unknown[]) => page.evaluate(([fn, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])), [fn, args] as const) as Promise<T>;
+  const mount = (state: ProjectState, extra: Record<string, unknown> = { publishStatus: BOUND }) =>
+    page.evaluate(([state, extra]) => (globalThis as unknown as { mount(s: unknown, e: unknown): void }).mount(state, extra), [
+      state,
+      extra
+    ] as const);
+  const so = <T>(fn: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([fn, args]) =>
+        (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])),
+      [fn, args] as const
+    ) as Promise<T>;
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   /** Move to drafts, behind the writer bar's More button: its item, with what it does under its name. */
   const moveItem = async () => {
@@ -156,8 +195,13 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     await (await moveItem()).focus();
     await page.keyboard.press('Enter');
   };
-  const draftIs = (value: boolean) => page.waitForFunction((value) => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === value, value);
-  const said = (text: string) => page.waitForFunction((text) => (globalThis as unknown as { so: { toasts(): Array<{ text: string }> } }).so.toasts().some((t) => t.text === text), text);
+  const draftIs = (value: boolean) =>
+    page.waitForFunction((value) => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === value, value);
+  const said = (text: string) =>
+    page.waitForFunction(
+      (text) => (globalThis as unknown as { so: { toasts(): Array<{ text: string }> } }).so.toasts().some((t) => t.text === text),
+      text
+    );
   const toasts = () => so<Array<{ text: string; action: string | null }>>('toasts');
 
   beforeAll(async () => {
@@ -175,7 +219,10 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -184,12 +231,15 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     expect(errors).toEqual([]);
   });
 
-  const sent = (n: number) => page.waitForFunction((n) => (globalThis as unknown as { so: { publishes(): unknown[] } }).so.publishes().length === n, n);
+  const sent = (n: number) =>
+    page.waitForFunction((n) => (globalThis as unknown as { so: { publishes(): unknown[] } }).so.publishes().length === n, n);
   const publishes = () => so<Array<{ checked?: number; bindingId: string }>>('publishes');
 
   it('says Publish post and site publishes the bound site, then publishes the site once the post is out of drafts', async () => {
     await mount(site());
-    expect((await hoverTip(page, button('Publish post and site'))).state).toBe('Publishes the site to test-studio.netlify.app now, with this post and every other saved change');
+    expect((await hoverTip(page, button('Publish post and site'))).state).toBe(
+      'Publishes the site to test-studio.netlify.app now, with this post and every other saved change'
+    );
     await page.evaluate(() => ((globalThis as unknown as { late: boolean }).late = true));
     await button('Publish post and site').click();
     await page.waitForFunction(() => (globalThis as unknown as { batches: unknown[] }).batches.length === 1);
@@ -210,7 +260,9 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
 
   it('says Move to drafts publishes the bound site, asks first, then saves the draft and publishes the site', async () => {
     await mount(site({ draft: false }));
-    expect(await (await moveItem()).textContent()).toContain('Takes the post off the website and publishes the site to test-studio.netlify.app now');
+    expect(await (await moveItem()).textContent()).toContain(
+      'Takes the post off the website and publishes the site to test-studio.netlify.app now'
+    );
     await page.keyboard.press('Escape');
     await moveToDrafts();
     // It sends every other saved change too, so it asks first: nothing is saved until it is answered.
@@ -247,12 +299,17 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
 
   it('never publishes the site while the setting is off, says how to turn it on, and publishes once from the notice', async () => {
     await mount(site({ on: false }));
-    expect((await hoverTip(page, button('Add to next publish'))).state).toBe('Takes the post out of drafts. It goes live the next time you publish to test-studio.netlify.app, with every other saved change. To publish the site in the same click, turn on Publish the site with each post in Site settings › Project.');
+    expect((await hoverTip(page, button('Add to next publish'))).state).toBe(
+      'Takes the post out of drafts. It goes live the next time you publish to test-studio.netlify.app, with every other saved change. To publish the site in the same click, turn on Publish the site with each post in Site settings › Project.'
+    );
     await button('Add to next publish').click();
     await draftIs(false);
-    expect(await (await moveItem()).textContent()).toContain('Takes the post off the website the next time you publish to test-studio.netlify.app');
+    expect(await (await moveItem()).textContent()).toContain(
+      'Takes the post off the website the next time you publish to test-studio.netlify.app'
+    );
     await page.keyboard.press('Escape');
-    const added = 'Added to the next publish. It goes live the next time you publish to test-studio.netlify.app, with every other saved change.';
+    const added =
+      'Added to the next publish. It goes live the next time you publish to test-studio.netlify.app, with every other saved change.';
     await said(added);
     // The notice's action is the toolbar's Publish changes (#3068): nothing is published until it is clicked, then once.
     expect((await toasts()).find((t) => t.text === added)?.action).toBe('Publish changes');
@@ -282,7 +339,8 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     // The publish under way started before this change: it is saved, said to wait for the next publish, and not joined.
     await moveToDrafts();
     await draftIs(true);
-    const moved = 'Moved to drafts: it comes off the website the next time you publish to test-studio.netlify.app, with every other saved change.';
+    const moved =
+      'Moved to drafts: it comes off the website the next time you publish to test-studio.netlify.app, with every other saved change.';
     await said(moved);
     expect(await so('asked')).toBe(1);
     // Its notice's Publish changes, clicked while that publish runs, says it doesn't carry the change, and starts none.

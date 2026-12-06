@@ -20,10 +20,25 @@ const { app, win, errors } = await launch(WORK);
  * app's own preview server picks a new port for every export, so a bookmark to it would point at nothing.
  */
 let root = null;
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.xml': 'application/xml', '.txt': 'text/plain' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.xml': 'application/xml',
+  '.txt': 'text/plain'
+};
 const server = createServer((req, res) => {
   const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
-  const send = (status, body, type = 'text/plain') => (res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }), res.end(body));
+  const send = (status, body, type = 'text/plain') => (
+    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }),
+    res.end(body)
+  );
   if (!root || !path.startsWith('/studio/')) return send(404, 'Not found');
   let file = normalize(join(root, path.slice('/studio/'.length)));
   const rel = relative(root, file);
@@ -55,10 +70,10 @@ async function visit(url, { javascript = true } = {}) {
           // Settled: a finished load and the same address for a full second.
           let last = '';
           let since = Date.now();
-          for (const end = Date.now() + 20000; Date.now() < end; ) {
+          for (const end = Date.now() + 20000; Date.now() < end;) {
             await new Promise((r) => setTimeout(r, 100));
             const now = w.webContents.getURL();
-            if (now !== last) (last = now), (since = Date.now());
+            if (now !== last) ((last = now), (since = Date.now()));
             else if (loads && !w.webContents.isLoading() && Date.now() - since > 1000) break;
           }
           const finalUrl = w.webContents.getURL();
@@ -86,7 +101,8 @@ async function servedHeading(url) {
 }
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([operations, label]) => window.builder.project.apply({ operations }, { label }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([operations, label]) => window.builder.project.apply({ operations }, { label }), [operations, label]);
 
 try {
   await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
@@ -105,11 +121,28 @@ try {
   const formerHome = state.site.homePageId;
   const header = state.site.shell.header.rootIds[0];
   const aboutItem = state.site.shell.header.nodes[header].props.links.find((l) => l.label === 'About').id;
-  const label = await apply([{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'links', itemId: aboutItem, field: 'label', value: 'Our practice' }], 'Rename menu item');
+  const label = await apply(
+    [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: header,
+        prop: 'links',
+        itemId: aboutItem,
+        field: 'label',
+        value: 'Our practice'
+      }
+    ],
+    'Rename menu item'
+  );
   assert.equal(label.ok, true, `the menu label changes: ${label.error?.message}`);
 
   step('first export: About is at /studio/about/');
-  const first = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'First export');
+  const first = await withTimeout(
+    win.evaluate(() => window.builder.project.exportStatic()),
+    300000,
+    'First export'
+  );
   assert.equal(first.ok, true, `the first export succeeds: ${first.message} ${first.warnings?.join(' ')}`);
   root = first.path;
   const bookmark = `${ORIGIN}/studio/about/`;
@@ -124,12 +157,25 @@ try {
   await win.getByRole('menuitem', { name: 'Make home page…' }).click();
   const modal = win.locator('.modal');
   await modal.waitFor();
-  const moves = (await modal.getByRole('list', { name: 'Address changes' }).locator('li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  const moves = (await modal.getByRole('list', { name: 'Address changes' }).locator('li').allInnerTexts()).map((t) =>
+    t.replace(/\s+/g, ' ').trim()
+  );
   assert.deepEqual(moves, ['About /about/ → moves to /', 'Home / → moves to /home/'], 'both address changes are shown');
   const keep = modal.getByRole('checkbox', { name: 'Keep /about/ working' });
   assert.equal(await keep.isChecked(), true, 'keeping the old address is the default');
-  const review = (await modal.getByRole('list', { name: 'Header and footer links to review' }).locator('li').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(review, ['Header “Home” → will go to /home/', 'Header “Our practice” → will go to /', 'Footer “Home” → will go to /home/', 'Footer “About” → will go to /'], 'the header and footer links that change destination are listed with their own words');
+  const review = (await modal.getByRole('list', { name: 'Header and footer links to review' }).locator('li').allInnerTexts()).map((t) =>
+    t.replace(/\s+/g, ' ').trim()
+  );
+  assert.deepEqual(
+    review,
+    [
+      'Header “Home” → will go to /home/',
+      'Header “Our practice” → will go to /',
+      'Footer “Home” → will go to /home/',
+      'Footer “About” → will go to /'
+    ],
+    'the header and footer links that change destination are listed with their own words'
+  );
   assert.equal((await snapshot()).state.site.homePageId, formerHome, 'nothing changes until the choice is confirmed');
   await modal.getByRole('button', { name: 'Make home page' }).click();
   await modal.waitFor({ state: 'detached' });
@@ -143,7 +189,11 @@ try {
   assert.deepEqual(state.site.redirects, [{ from: '/about/', pageId: about }]);
 
   step('second export: the old bookmark still reaches About, with and without JavaScript');
-  const second = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Second export');
+  const second = await withTimeout(
+    win.evaluate(() => window.builder.project.exportStatic()),
+    300000,
+    'Second export'
+  );
   assert.equal(second.ok, true, `the second export succeeds: ${second.message} ${second.warnings?.join(' ')}`);
   assert.notEqual(second.path, first.path, 'the second export is a new folder');
   assert.ok(existsSync(join(second.path, 'about', 'index.html')), 'the old address is in the export');
@@ -155,9 +205,17 @@ try {
   // A shared link with a query and a section keeps both on the way.
   const tagged = await visit(`${bookmark}?ref=partner#team`);
   const taggedUrl = new URL(tagged.finalUrl);
-  assert.equal(`${taggedUrl.pathname}${taggedUrl.search}${taggedUrl.hash}`, '/studio/?ref=partner#team', `the query and section come along (ended at ${tagged.finalUrl})`);
+  assert.equal(
+    `${taggedUrl.pathname}${taggedUrl.search}${taggedUrl.hash}`,
+    '/studio/?ref=partner#team',
+    `the query and section come along (ended at ${tagged.finalUrl})`
+  );
   assert.equal(tagged.heading, ABOUT_HEADING);
-  assert.deepEqual(after.header.concat(after.footer).filter(([, href]) => href === '/studio/about/'), [], 'nothing on the site links to the old address');
+  assert.deepEqual(
+    after.header.concat(after.footer).filter(([, href]) => href === '/studio/about/'),
+    [],
+    'nothing on the site links to the old address'
+  );
   const noScript = await visit(bookmark, { javascript: false });
   assert.equal(new URL(noScript.finalUrl).pathname, '/studio/', `without JavaScript too (ended at ${noScript.finalUrl})`);
   assert.equal(await servedHeading(noScript.finalUrl), ABOUT_HEADING);

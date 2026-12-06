@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import { Response as SimulatedResponse, type Request as SimulatedRequest } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { unstable_startWorker } from 'wrangler';
-import { MAX_SIGNIN_BODY_BYTES, SHOPIFY_SCOPES, SIGNIN_EXCHANGE_PATH, SIGNIN_START_PATH, type SignInStartResponse } from '../../src/shared/signin/protocol';
+import {
+  MAX_SIGNIN_BODY_BYTES,
+  SHOPIFY_SCOPES,
+  SIGNIN_EXCHANGE_PATH,
+  SIGNIN_START_PATH,
+  type SignInStartResponse
+} from '../../src/shared/signin/protocol';
 
 /**
  * The sign-in Worker (signin/) run in Cloudflare's local simulator, offline, as the relay's tests run the relay. Its
@@ -63,7 +69,11 @@ class FakeNetlify {
       form.redirect_uri === issued.redirectUri &&
       // As the real Netlify does (#2627): a code exchanged with any code_verifier is refused, since it stored none.
       !('code_verifier' in form);
-    if (!valid) return SimulatedResponse.json({ error: 'invalid_grant', error_description: 'The provided authorization grant is invalid.' }, { status: 401 });
+    if (!valid)
+      return SimulatedResponse.json(
+        { error: 'invalid_grant', error_description: 'The provided authorization grant is invalid.' },
+        { status: 401 }
+      );
     return SimulatedResponse.json({ access_token: `token-for-${form.code}`, token_type: 'Bearer', created_at: 1 });
   };
 }
@@ -108,10 +118,25 @@ class FakeShopify {
     const issuedBy = this.codes.get(form.code);
     this.codes.delete(form.code);
     if (this.answer === 'redirect') return new SimulatedResponse(null, { status: 307, headers: { location: 'https://evil.test/steal' } });
-    const valid = this.answer !== 'refuse' && issuedBy === url.hostname && form.client_id === SHOPIFY_CLIENT_ID && form.client_secret === SHOPIFY_CLIENT_SECRET && form.expiring === '1';
-    if (!valid) return SimulatedResponse.json({ error: 'invalid_request', error_description: 'The authorization code was not found or was already used' }, { status: 400 });
+    const valid =
+      this.answer !== 'refuse' &&
+      issuedBy === url.hostname &&
+      form.client_id === SHOPIFY_CLIENT_ID &&
+      form.client_secret === SHOPIFY_CLIENT_SECRET &&
+      form.expiring === '1';
+    if (!valid)
+      return SimulatedResponse.json(
+        { error: 'invalid_request', error_description: 'The authorization code was not found or was already used' },
+        { status: 400 }
+      );
     if (this.answer === 'bare') return SimulatedResponse.json({ access_token: `shpat_${form.code}` });
-    return SimulatedResponse.json({ access_token: `shpat_${form.code}`, scope: SHOPIFY_SCOPES.join(','), expires_in: 3599, refresh_token: `shprt_${form.code}`, refresh_token_expires_in: 7775999 });
+    return SimulatedResponse.json({
+      access_token: `shpat_${form.code}`,
+      scope: SHOPIFY_SCOPES.join(','),
+      expires_in: 3599,
+      refresh_token: `shprt_${form.code}`,
+      refresh_token_expires_in: 7775999
+    });
   };
 }
 
@@ -121,7 +146,13 @@ class FakeShopify {
  * `%20`, and every other byte of the UTF-8 is `%XX`.
  */
 const shopifyEncode = (text: string) =>
-  [...Buffer.from(text, 'utf8')].map((byte) => (/[A-Za-z0-9*\-._]/.test(String.fromCharCode(byte)) ? String.fromCharCode(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)).join('');
+  [...Buffer.from(text, 'utf8')]
+    .map((byte) =>
+      /[A-Za-z0-9*\-._]/.test(String.fromCharCode(byte))
+        ? String.fromCharCode(byte)
+        : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`
+    )
+    .join('');
 
 type ShopifyParams = Record<string, string> | Array<[string, string]>;
 const entriesOf = (params: ShopifyParams) => (Array.isArray(params) ? params : Object.entries(params));
@@ -180,7 +211,13 @@ class SignIn {
   }
 
   async startShopify(shop: unknown = SHOP, port = 49152, verifier = newVerifier()) {
-    const started = await this.post(SIGNIN_START_PATH, { provider: 'shopify', shop, port, codeChallenge: pkce(verifier), codeChallengeMethod: 'S256' });
+    const started = await this.post(SIGNIN_START_PATH, {
+      provider: 'shopify',
+      shop,
+      port,
+      codeChallenge: pkce(verifier),
+      codeChallengeMethod: 'S256'
+    });
     return { ...started, verifier, start: started.body as unknown as SignInStartResponse };
   }
 
@@ -215,7 +252,9 @@ class SignIn {
 
   /** The stored outcome rows, exactly as the Worker keeps them. */
   async outcomeRows(): Promise<Array<Record<string, unknown>>> {
-    const response = await this.worker.fetch('http://signin.localhost/v1/outcomes', { headers: { authorization: `Bearer ${STATS_TOKEN}` } });
+    const response = await this.worker.fetch('http://signin.localhost/v1/outcomes', {
+      headers: { authorization: `Bearer ${STATS_TOKEN}` }
+    });
     return ((await response.json()) as { counts: Array<Record<string, unknown>> }).counts;
   }
 
@@ -223,7 +262,8 @@ class SignIn {
   async outcomes(ready: (totals: Record<string, number>) => boolean = () => true): Promise<Record<string, number>> {
     for (let tries = 0; ; tries++) {
       const totals: Record<string, number> = {};
-      for (const row of await this.outcomeRows()) totals[row.outcome as string] = (totals[row.outcome as string] ?? 0) + (row.count as number);
+      for (const row of await this.outcomeRows())
+        totals[row.outcome as string] = (totals[row.outcome as string] ?? 0) + (row.count as number);
       if (ready(totals) || tries >= 100) return totals;
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
@@ -241,12 +281,20 @@ async function startSignIn(vars: Record<string, string> = {}): Promise<SignIn> {
     STATS_TOKEN: { type: 'secret_text', value: STATS_TOKEN }
   };
   // Every store's endpoints go to the fake Shopify; everything else to the fake Netlify, which refuses what isn't its own.
-  const outbound = (request: SimulatedRequest) => (new URL(request.url).hostname.endsWith('.myshopify.com') ? shopify.outbound(request) : netlify.outbound(request));
+  const outbound = (request: SimulatedRequest) =>
+    new URL(request.url).hostname.endsWith('.myshopify.com') ? shopify.outbound(request) : netlify.outbound(request);
   for (const [name, value] of Object.entries(vars)) bindings[name] = { type: 'plain_text', value };
   const worker = await unstable_startWorker({
     config: 'signin/wrangler.toml',
     bindings,
-    dev: { server: { hostname: '127.0.0.1', port: 0 }, inspector: false, watch: false, persist: false, logLevel: 'none', outboundService: outbound as never }
+    dev: {
+      server: { hostname: '127.0.0.1', port: 0 },
+      inspector: false,
+      watch: false,
+      persist: false,
+      logLevel: 'none',
+      outboundService: outbound as never
+    }
   });
   await worker.ready;
   return new SignIn(worker, netlify, shopify);
@@ -290,7 +338,13 @@ describe('a sign-in', () => {
     expectPrivate(exchanged.headers);
     expect(exchanged.body).toEqual({ provider: 'netlify', accessToken: `token-for-${flow.code}`, tokenType: 'Bearer' });
     expect(signIn.netlify.tokenRequests.slice(requestsBefore)).toEqual([
-      { grant_type: 'authorization_code', code: flow.code, redirect_uri: flow.redirectUri, client_id: CLIENT_ID, client_secret: CLIENT_SECRET }
+      {
+        grant_type: 'authorization_code',
+        code: flow.code,
+        redirect_uri: flow.redirectUri,
+        client_id: CLIENT_ID,
+        client_secret: CLIENT_SECRET
+      }
     ]);
 
     // The attempt is gone: the same exchange again never reaches Netlify.
@@ -309,9 +363,14 @@ describe('a sign-in', () => {
 
   it('passes a denial on to the app as a fixed value and ends the attempt', async () => {
     const started = await signIn.start(50000);
-    const response = await signIn.callback(`/callback/netlify?error=access_denied&error_description=${encodeURIComponent('<script>')}&state=${started.start.state}`);
+    const response = await signIn.callback(
+      `/callback/netlify?error=access_denied&error_description=${encodeURIComponent('<script>')}&state=${started.start.state}`
+    );
     expect(response.status).toBe(302);
-    expect(Object.fromEntries(new URL(response.headers.get('location')!).searchParams)).toEqual({ error: 'access_denied', state: started.start.state });
+    expect(Object.fromEntries(new URL(response.headers.get('location')!).searchParams)).toEqual({
+      error: 'access_denied',
+      state: started.start.state
+    });
     const odd = await signIn.start(50000);
     const other = await signIn.callback(`/callback/netlify?error=${encodeURIComponent('https://evil.test')}&state=${odd.start.state}`);
     expect(new URL(other.headers.get('location')!).searchParams.get('error')).toBe('server_error');
@@ -389,7 +448,13 @@ describe('the callback', () => {
     expect(wrong.status).toBe(404);
     expect(wrong.headers.get('location')).toBeNull();
     // Another provider's callback, even one Shopify signed, never reaches a Netlify attempt.
-    const params = { code: approved.code, host: 'aG9zdA', shop: SHOP, state: approved.state, timestamp: String(Math.floor(Date.now() / 1000)) };
+    const params = {
+      code: approved.code,
+      host: 'aG9zdA',
+      shop: SHOP,
+      state: approved.state,
+      timestamp: String(Math.floor(Date.now() / 1000))
+    };
     const crossed = await signIn.callback(`/callback/shopify?${shopifyQuery(params)}`);
     expect(crossed.status).toBe(400);
     expect(crossed.headers.get('location')).toBeNull();
@@ -406,7 +471,10 @@ describe('the callback', () => {
     expect(stolen.status).toBe(400);
     expect(stolen.headers.get('location')).toBeNull();
     const requests = signIn.netlify.tokenRequests.length;
-    expect(await signIn.exchange({ state: other.start.state, code: victim.code, codeVerifier: other.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+    expect(await signIn.exchange({ state: other.start.state, code: victim.code, codeVerifier: other.verifier })).toMatchObject({
+      status: 400,
+      body: { error: 'invalid_grant' }
+    });
     expect(signIn.netlify.tokenRequests.length).toBe(requests);
     // The victim's own sign-in finishes.
     expect((await signIn.exchange({ state: victim.state, code: victim.code, codeVerifier: victim.verifier })).status).toBe(200);
@@ -416,7 +484,9 @@ describe('the callback', () => {
     const started = await signIn.start(43000);
     const approved = signIn.netlify.authorize(started.start.authorizeUrl);
     // The code arrives first with a state that isn't live (mistyped, spent or someone else's)...
-    expect((await signIn.callback(`/callback/netlify?code=${approved.code}&state=${randomBytes(32).toString('base64url')}`)).status).toBe(400);
+    expect((await signIn.callback(`/callback/netlify?code=${approved.code}&state=${randomBytes(32).toString('base64url')}`)).status).toBe(
+      400
+    );
     // ...and still works with its own.
     const response = await signIn.callback(`/callback/netlify?code=${approved.code}&state=${approved.state}`);
     expect(response.status).toBe(302);
@@ -435,7 +505,9 @@ describe('the callback', () => {
   it('never redirects anywhere a request names', async () => {
     const flow = await signIn.start(40000);
     const approved = signIn.netlify.authorize(flow.start.authorizeUrl);
-    const response = await signIn.callback(`/callback/netlify?code=${approved.code}&state=${approved.state}&next=https://evil.test/&redirect_uri=https://evil.test/`);
+    const response = await signIn.callback(
+      `/callback/netlify?code=${approved.code}&state=${approved.state}&next=https://evil.test/&redirect_uri=https://evil.test/`
+    );
     expect(new URL(response.headers.get('location')!).origin).toBe('http://127.0.0.1:40000');
     expect(response.headers.get('location')).not.toContain('evil');
   });
@@ -456,8 +528,13 @@ describe('the exchange', () => {
   it('refuses an exchange before the callback, and for another provider', async () => {
     const started = await signIn.start();
     const approved = signIn.netlify.authorize(started.start.authorizeUrl);
-    expect(await signIn.exchange({ state: started.start.state, code: approved.code, codeVerifier: started.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
-    expect(await signIn.exchange({ provider: 'github', state: started.start.state, code: approved.code, codeVerifier: started.verifier })).toMatchObject({ status: 400, body: { error: 'unsupported_provider' } });
+    expect(await signIn.exchange({ state: started.start.state, code: approved.code, codeVerifier: started.verifier })).toMatchObject({
+      status: 400,
+      body: { error: 'invalid_grant' }
+    });
+    expect(
+      await signIn.exchange({ provider: 'github', state: started.start.state, code: approved.code, codeVerifier: started.verifier })
+    ).toMatchObject({ status: 400, body: { error: 'unsupported_provider' } });
   });
 
   it('answers a refused exchange with a failure and no detail, and the attempt is spent', async () => {
@@ -470,7 +547,10 @@ describe('the exchange', () => {
     } finally {
       signIn.netlify.refuse = false;
     }
-    expect(await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_state' } });
+    expect(await signIn.exchange({ state: flow.state, code: flow.code, codeVerifier: flow.verifier })).toMatchObject({
+      status: 400,
+      body: { error: 'invalid_state' }
+    });
   });
 
   it('exchanges a code once when two exchanges race', async () => {
@@ -484,7 +564,8 @@ describe('the exchange', () => {
 
 describe('starting', () => {
   it('takes only ports from 1024 to 65535', async () => {
-    for (const port of [0, 80, 1023, 65536, 70000, -1, 1.5, '50000', null]) expect((await signIn.start(port as number)).status, String(port)).toBe(400);
+    for (const port of [0, 80, 1023, 65536, 70000, -1, 1.5, '50000', null])
+      expect((await signIn.start(port as number)).status, String(port)).toBe(400);
     for (const port of [1024, 65535]) expect((await signIn.start(port)).status, String(port)).toBe(200);
   });
 
@@ -492,13 +573,18 @@ describe('starting', () => {
     const base = { provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' };
     expect((await signIn.post(SIGNIN_START_PATH, { ...base, codeChallengeMethod: 'plain' })).status).toBe(400);
     expect((await signIn.post(SIGNIN_START_PATH, { ...base, codeChallenge: 'short' })).status).toBe(400);
-    expect(await signIn.post(SIGNIN_START_PATH, { ...base, provider: 'github' })).toMatchObject({ status: 400, body: { error: 'unsupported_provider' } });
+    expect(await signIn.post(SIGNIN_START_PATH, { ...base, provider: 'github' })).toMatchObject({
+      status: 400,
+      body: { error: 'unsupported_provider' }
+    });
   });
 
   it('refuses browser requests, other content types and bodies over the cap', async () => {
     const body = { provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' };
     for (const path of [SIGNIN_START_PATH, SIGNIN_EXCHANGE_PATH]) {
-      for (const headers of [{ origin: 'https://evil.test' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'none' }] as Array<Record<string, string>>) {
+      for (const headers of [{ origin: 'https://evil.test' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'none' }] as Array<
+        Record<string, string>
+      >) {
         const refused = await signIn.post(path, body, headers);
         expect(refused, `${path} ${JSON.stringify(headers)}`).toMatchObject({ status: 403, body: { error: 'browser_request' } });
         expectPrivate(refused.headers);
@@ -538,7 +624,15 @@ describe('starting', () => {
     // Every provider's starts count against the same limit.
     for (let i = 0; i < 12; i++) {
       const provider = i % 2 ? { provider: 'shopify', shop: SHOP } : { provider: 'netlify' };
-      statuses.push((await signIn.post(SIGNIN_START_PATH, { ...provider, port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' }, { 'cf-connecting-ip': address })).status);
+      statuses.push(
+        (
+          await signIn.post(
+            SIGNIN_START_PATH,
+            { ...provider, port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' },
+            { 'cf-connecting-ip': address }
+          )
+        ).status
+      );
     }
     expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true);
     expect(statuses.slice(10)).toEqual([429, 429]);
@@ -546,7 +640,14 @@ describe('starting', () => {
     const exchanges: number[] = [];
     for (let i = 0; i < 12; i++) {
       const provider = i % 2 ? 'shopify' : 'netlify';
-      exchanges.push((await signIn.exchange({ provider, state: randomBytes(32).toString('base64url'), code: 'c', codeVerifier: newVerifier() }, { 'cf-connecting-ip': address })).status);
+      exchanges.push(
+        (
+          await signIn.exchange(
+            { provider, state: randomBytes(32).toString('base64url'), code: 'c', codeVerifier: newVerifier() },
+            { 'cf-connecting-ip': address }
+          )
+        ).status
+      );
     }
     expect(exchanges.slice(0, 10).every((status) => status === 400)).toBe(true);
     expect(exchanges.slice(10)).toEqual([429, 429]);
@@ -555,7 +656,10 @@ describe('starting', () => {
     // Callbacks have their own count, by the browser's address, shared by every provider.
     const callbacks: number[] = [];
     for (let i = 0; i < 22; i++) {
-      const response = await signIn.callback(`/callback/${i % 2 ? 'shopify' : 'netlify'}?code=c${i}&state=${randomBytes(32).toString('base64url')}`, address);
+      const response = await signIn.callback(
+        `/callback/${i % 2 ? 'shopify' : 'netlify'}?code=c${i}&state=${randomBytes(32).toString('base64url')}`,
+        address
+      );
       await response.arrayBuffer();
       callbacks.push(response.status);
     }
@@ -608,9 +712,18 @@ describe('a Shopify sign-in', () => {
     expect(exchanged.status).toBe(200);
     expectPrivate(exchanged.headers);
     // The token, its kind, what Shopify granted and how long it lasts; never the refresh token, which only the secret can use.
-    expect(exchanged.body).toEqual({ provider: 'shopify', accessToken: `shpat_${flow.code}`, tokenType: 'Shopify', scope: SHOPIFY_SCOPES.join(','), expiresIn: 3599 });
+    expect(exchanged.body).toEqual({
+      provider: 'shopify',
+      accessToken: `shpat_${flow.code}`,
+      tokenType: 'Shopify',
+      scope: SHOPIFY_SCOPES.join(','),
+      expiresIn: 3599
+    });
     expect(signIn.shopify.tokenRequests.slice(requestsBefore)).toEqual([
-      { url: `https://${SHOP}/admin/oauth/access_token`, form: { client_id: SHOPIFY_CLIENT_ID, client_secret: SHOPIFY_CLIENT_SECRET, code: flow.code, expiring: '1' } }
+      {
+        url: `https://${SHOP}/admin/oauth/access_token`,
+        form: { client_id: SHOPIFY_CLIENT_ID, client_secret: SHOPIFY_CLIENT_SECRET, code: flow.code, expiring: '1' }
+      }
     ]);
 
     const again = await signIn.exchange({ provider: 'shopify', state: flow.state, code: flow.code, codeVerifier: flow.verifier });
@@ -626,9 +739,16 @@ describe('a Shopify sign-in', () => {
     expect(approved.params.shop).toBe('second-shop.myshopify.com');
     expect((await signIn.callback(`/callback/shopify?${shopifyQuery(approved.params)}`)).status).toBe(302);
     const requests = signIn.shopify.tokenRequests.length;
-    const exchanged = await signIn.exchange({ provider: 'shopify', state: approved.state, code: approved.code, codeVerifier: approved.verifier });
+    const exchanged = await signIn.exchange({
+      provider: 'shopify',
+      state: approved.state,
+      code: approved.code,
+      codeVerifier: approved.verifier
+    });
     expect(exchanged).toMatchObject({ status: 200, body: { accessToken: `shpat_${approved.code}` } });
-    expect(signIn.shopify.tokenRequests.slice(requests).map((request) => request.url)).toEqual(['https://second-shop.myshopify.com/admin/oauth/access_token']);
+    expect(signIn.shopify.tokenRequests.slice(requests).map((request) => request.url)).toEqual([
+      'https://second-shop.myshopify.com/admin/oauth/access_token'
+    ]);
   });
 
   it('takes only a store’s own myshopify.com host, in any case', async () => {
@@ -660,10 +780,26 @@ describe('a Shopify sign-in', () => {
       // The Kelvin sign lower-cases to a plain k: it is still not a letter a store's host can have.
       'exaKmple.myshopify.com'
     ];
-    for (const shop of refused) expect(await signIn.startShopify(shop), JSON.stringify(shop)).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
-    expect(await signIn.post(SIGNIN_START_PATH, { provider: 'shopify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' })).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
+    for (const shop of refused)
+      expect(await signIn.startShopify(shop), JSON.stringify(shop)).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
+    expect(
+      await signIn.post(SIGNIN_START_PATH, {
+        provider: 'shopify',
+        port: 50000,
+        codeChallenge: pkce(newVerifier()),
+        codeChallengeMethod: 'S256'
+      })
+    ).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
     // Netlify takes no store.
-    expect(await signIn.post(SIGNIN_START_PATH, { provider: 'netlify', shop: SHOP, port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' })).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
+    expect(
+      await signIn.post(SIGNIN_START_PATH, {
+        provider: 'netlify',
+        shop: SHOP,
+        port: 50000,
+        codeChallenge: pkce(newVerifier()),
+        codeChallengeMethod: 'S256'
+      })
+    ).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
 
     for (const [given, host] of [
       ['Example-Store.MyShopify.COM', 'example-store.myshopify.com'],
@@ -688,7 +824,10 @@ describe('a Shopify sign-in', () => {
       ['a changed parameter', shopifyQuery({ ...params, shop: 'other-store.myshopify.com' }, shopifyHmac(params))],
       ['an added parameter', shopifyQuery({ ...params, next: 'https://evil.test/' }, shopifyHmac(params))],
       ['a signed callback for another store', shopifyQuery({ ...params, shop: 'other-store.myshopify.com' })],
-      ['a signed callback naming no store', shopifyQuery({ code: params.code, host: params.host, state: params.state, timestamp: params.timestamp })],
+      [
+        'a signed callback naming no store',
+        shopifyQuery({ code: params.code, host: params.host, state: params.state, timestamp: params.timestamp })
+      ],
       ['a signed callback naming a host that is not a store', shopifyQuery({ ...params, shop: 'evil.test' })],
       ['a stale timestamp', shopifyQuery({ ...params, timestamp: String(now - 100) })],
       ['a future timestamp', shopifyQuery({ ...params, timestamp: String(now + 100) })],
@@ -709,7 +848,9 @@ describe('a Shopify sign-in', () => {
     const genuine = await signIn.callback(`/callback/shopify?${shopifyQuery(params)}`);
     expect(genuine.status).toBe(302);
     expect(new URL(genuine.headers.get('location')!).searchParams.get('code')).toBe(approved.code);
-    expect((await signIn.exchange({ provider: 'shopify', state: approved.state, code: approved.code, codeVerifier: approved.verifier })).status).toBe(200);
+    expect(
+      (await signIn.exchange({ provider: 'shopify', state: approved.state, code: approved.code, codeVerifier: approved.verifier })).status
+    ).toBe(200);
   });
 
   it('checks every signed parameter as Shopify’s library encodes it, spaces and all', async () => {
@@ -725,7 +866,9 @@ describe('a Shopify sign-in', () => {
 
   it('takes a callback Shopify signed up to 90 seconds ago', async () => {
     const approved = await signIn.approveShopify();
-    const response = await signIn.callback(`/callback/shopify?${shopifyQuery({ ...approved.params, timestamp: String(Math.floor(Date.now() / 1000) - 80) })}`);
+    const response = await signIn.callback(
+      `/callback/shopify?${shopifyQuery({ ...approved.params, timestamp: String(Math.floor(Date.now() / 1000) - 80) })}`
+    );
     expect(response.status).toBe(302);
   });
 
@@ -737,9 +880,16 @@ describe('a Shopify sign-in', () => {
     signIn.shopify.codes.delete(shopify.code);
     signIn.shopify.codes.set(approvedNetlify.code, SHOP);
     expect((await signIn.callback(`/callback/netlify?code=${approvedNetlify.code}&state=${approvedNetlify.state}`)).status).toBe(302);
-    expect((await signIn.callback(`/callback/shopify?${shopifyQuery({ ...shopify.params, code: approvedNetlify.code })}`)).status).toBe(302);
-    expect((await signIn.exchange({ state: approvedNetlify.state, code: approvedNetlify.code, codeVerifier: netlify.verifier })).status).toBe(200);
-    expect((await signIn.exchange({ provider: 'shopify', state: shopify.state, code: approvedNetlify.code, codeVerifier: shopify.verifier })).status).toBe(200);
+    expect((await signIn.callback(`/callback/shopify?${shopifyQuery({ ...shopify.params, code: approvedNetlify.code })}`)).status).toBe(
+      302
+    );
+    expect(
+      (await signIn.exchange({ state: approvedNetlify.state, code: approvedNetlify.code, codeVerifier: netlify.verifier })).status
+    ).toBe(200);
+    expect(
+      (await signIn.exchange({ provider: 'shopify', state: shopify.state, code: approvedNetlify.code, codeVerifier: shopify.verifier }))
+        .status
+    ).toBe(200);
   });
 
   it('passes on a signed denial and ends the attempt, but an unsigned one changes nothing', async () => {
@@ -763,7 +913,9 @@ describe('a Shopify sign-in', () => {
     expect((await signIn.callback(`/callback/shopify?${shopifyQuery(approved.params)}`)).status).toBe(302);
     const netlify = await signIn.throughCallback();
     const requests = signIn.shopify.tokenRequests.length;
-    expect(await signIn.exchange({ provider: 'shopify', state: netlify.state, code: netlify.code, codeVerifier: netlify.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_state' } });
+    expect(
+      await signIn.exchange({ provider: 'shopify', state: netlify.state, code: netlify.code, codeVerifier: netlify.verifier })
+    ).toMatchObject({ status: 400, body: { error: 'invalid_state' } });
     expect(signIn.shopify.tokenRequests.length).toBe(requests);
     expect((await signIn.exchange({ state: netlify.state, code: netlify.code, codeVerifier: netlify.verifier })).status).toBe(200);
   });
@@ -777,15 +929,26 @@ describe('a Shopify sign-in', () => {
     const wrongCode = await signIn.exchange({ provider: 'shopify', state: flow.state, code: 'another-code', codeVerifier: flow.verifier });
     expect(wrongCode).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
     expect(signIn.shopify.tokenRequests.length).toBe(requests);
-    expect((await signIn.exchange({ provider: 'shopify', state: flow.state, code: flow.code, codeVerifier: flow.verifier })).status).toBe(200);
+    expect((await signIn.exchange({ provider: 'shopify', state: flow.state, code: flow.code, codeVerifier: flow.verifier })).status).toBe(
+      200
+    );
   });
 
   it('never follows the store’s redirect, and passes on only what Shopify said', async () => {
     const redirected = await signIn.throughShopifyCallback();
-    const before = { requests: signIn.shopify.tokenRequests.length, netlify: signIn.netlify.unexpected.length, shopify: signIn.shopify.unexpected.length };
+    const before = {
+      requests: signIn.shopify.tokenRequests.length,
+      netlify: signIn.netlify.unexpected.length,
+      shopify: signIn.shopify.unexpected.length
+    };
     signIn.shopify.answer = 'redirect';
     try {
-      const refused = await signIn.exchange({ provider: 'shopify', state: redirected.state, code: redirected.code, codeVerifier: redirected.verifier });
+      const refused = await signIn.exchange({
+        provider: 'shopify',
+        state: redirected.state,
+        code: redirected.code,
+        codeVerifier: redirected.verifier
+      });
       expect(refused.status).toBe(502);
       expect(refused.body).toEqual({ error: 'exchange_failed' });
     } finally {
@@ -799,7 +962,12 @@ describe('a Shopify sign-in', () => {
     const refusedFlow = await signIn.throughShopifyCallback();
     signIn.shopify.answer = 'refuse';
     try {
-      const refused = await signIn.exchange({ provider: 'shopify', state: refusedFlow.state, code: refusedFlow.code, codeVerifier: refusedFlow.verifier });
+      const refused = await signIn.exchange({
+        provider: 'shopify',
+        state: refusedFlow.state,
+        code: refusedFlow.code,
+        codeVerifier: refusedFlow.verifier
+      });
       expect(refused.status).toBe(502);
       expect(refused.body).toEqual({ error: 'exchange_failed' });
     } finally {
@@ -835,7 +1003,12 @@ describe('the public origin', () => {
     const pinned = await startSignIn({ SIGNIN_ORIGIN: 'http://signin.localhost' });
     try {
       const body = { provider: 'netlify', port: 50000, codeChallenge: pkce(newVerifier()), codeChallengeMethod: 'S256' };
-      const call = (origin: string) => pinned.worker.fetch(`${origin}${SIGNIN_START_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': randomAddress() }, body: JSON.stringify(body) });
+      const call = (origin: string) =>
+        pinned.worker.fetch(`${origin}${SIGNIN_START_PATH}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'cf-connecting-ip': randomAddress() },
+          body: JSON.stringify(body)
+        });
       // The simulator hands the Worker every request as http:, so the pinned origin is a local one here.
       const started = await call('http://signin.localhost');
       expect(started.status).toBe(200);
@@ -878,7 +1051,10 @@ describe('expiry', () => {
       const late = await quick.throughCallback();
       expect(late.response.status).toBe(302);
       await new Promise((resolve) => setTimeout(resolve, 2500));
-      expect(await quick.exchange({ state: late.state, code: late.code, codeVerifier: late.verifier })).toMatchObject({ status: 400, body: { error: 'invalid_state' } });
+      expect(await quick.exchange({ state: late.state, code: late.code, codeVerifier: late.verifier })).toMatchObject({
+        status: 400,
+        body: { error: 'invalid_state' }
+      });
       expect(quick.netlify.tokenRequests).toEqual([]);
     } finally {
       await quick.worker.dispose();
@@ -917,6 +1093,7 @@ describe('what the Worker keeps', () => {
     // Secrets are never in the config; the repository holds only the example vars file.
     expect(toml).not.toMatch(/^\s*(NETLIFY_CLIENT_SECRET|NETLIFY_CLIENT_ID|SHOPIFY_CLIENT_SECRET|SHOPIFY_CLIENT_ID|STATS_TOKEN)\s*=/m);
     const example = readFileSync('signin/.dev.vars.example', 'utf8');
-    for (const name of ['NETLIFY_CLIENT_ID', 'NETLIFY_CLIENT_SECRET', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET']) expect(example).toMatch(new RegExp(`^${name}=$`, 'm'));
+    for (const name of ['NETLIFY_CLIENT_ID', 'NETLIFY_CLIENT_SECRET', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET'])
+      expect(example).toMatch(new RegExp(`^${name}=$`, 'm'));
   });
 });

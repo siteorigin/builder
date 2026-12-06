@@ -6,17 +6,90 @@
  * (#2525): a static site, or a site with a server that runs its own server code, picked from what the site contains
  * and chosen only in Developer mode (#2798), the same setting as Site settings › Deployment.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+  type Ref
+} from 'react';
 import { formTestLine } from '../lib/form-tests';
-import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, LoaderCircle, QrCode as QrCodeIcon, TriangleAlert } from 'lucide-react';
-import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_HOST_NOTE, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostingCanPreview, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingFormPage, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishIntent, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
+import {
+  CircleAlert,
+  CircleCheck,
+  Copy,
+  ExternalLink,
+  GitBranch,
+  Info,
+  LoaderCircle,
+  QrCode as QrCodeIcon,
+  TriangleAlert
+} from 'lucide-react';
+import {
+  appRestartPending,
+  connectedAccount,
+  targetAccountName,
+  hostingKindNoun,
+  HOSTING_SUMMARIES,
+  RECOMMENDED_HOST_NOTE,
+  RECOMMENDED_STATIC_HOST,
+  HOSTING_KIND_MODES,
+  HOSTING_PROVIDER_KINDS,
+  HOSTING_PROVIDERS,
+  HOSTING_PROVIDER_LABELS,
+  HOSTING_PUBLISH_MODES,
+  hostingCan,
+  hostingCanPreview,
+  hostWithAccount,
+  type HostingBinding,
+  type HostingBindingResult,
+  type HostingBindings,
+  type HostingConnection,
+  type HostingFormPage,
+  type HostingLiveDeployment,
+  type HostingProgress,
+  type HostingProviderId,
+  type HostingPublishIntent,
+  type HostingPublishMode,
+  type HostingPublishRequest,
+  type HostingReceipt,
+  type HostingSetBindingOptions,
+  type HostingTarget,
+  type WebServerBackup
+} from '@shared/hosting';
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
 import { websiteFormNotes, websiteTrees } from '@pipeline/validate';
 import { publishedState } from '@engine/published-state';
 import { api, getState, useStore } from '../store';
-import { hostingStageText, cancelHostingRun, forgetHostingOutcome, heldGone, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, releaseHeldGone, settleHeldGone, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type GoneTarget, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
+import {
+  hostingStageText,
+  cancelHostingRun,
+  forgetHostingOutcome,
+  heldGone,
+  hostingRunBusy,
+  keepOutcome,
+  keptOutcome,
+  keptRefusal,
+  nextReport,
+  releaseHeldGone,
+  settleHeldGone,
+  publishModeOf,
+  releaseDialogRun,
+  startHostingRun,
+  targetChanges,
+  targetPublishable,
+  type GoneTarget,
+  type HostingRunView,
+  type PublishOutcome,
+  type ShownOutcome
+} from '../lib/hosting-run';
 import { openEditorDestination } from '../lib/open-destination';
 import { Segmented } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
@@ -100,14 +173,24 @@ export type { GoneTarget };
  * Each host's own controls, by host: connecting it, and choosing its account and site (#2499, #2500, #2501). A host with
  * none here yet is listed with its connection, and a site already chosen for it still publishes.
  */
-export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = { cloudflare: CloudflarePanel, netlify: NetlifyPanel, vercel: VercelHost, 'web-server': WebServerPanel };
+export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = {
+  cloudflare: CloudflarePanel,
+  netlify: NetlifyPanel,
+  vercel: VercelHost,
+  'web-server': WebServerPanel
+};
 
 /**
  * The ways of publishing each host's own controls choose a target for: Cloudflare's a Pages project for a static site
  * and a Worker for a full site (#2530); Netlify's and Vercel's a site that takes either way (#2526); a web server's a
  * folder for a static site and a Node.js app for a full site (#3339).
  */
-export const HOST_PANEL_MODES: Partial<Record<HostingProviderId, readonly HostingPublishMode[]>> = { cloudflare: ['static', 'full'], netlify: ['static', 'full'], vercel: ['static', 'full'], 'web-server': ['static', 'full'] };
+export const HOST_PANEL_MODES: Partial<Record<HostingProviderId, readonly HostingPublishMode[]>> = {
+  cloudflare: ['static', 'full'],
+  netlify: ['static', 'full'],
+  vercel: ['static', 'full'],
+  'web-server': ['static', 'full']
+};
 
 /** No target for either way of publishing. */
 const NO_BINDINGS: HostingBindings = { static: null, full: null };
@@ -124,7 +207,10 @@ const bindingsOf = (read: [HostingPublishMode, HostingBinding | null][]): Hostin
 type Destination = HostingProviderId | 'git';
 
 /** Each way of publishing as the dialog names it: Site settings › Deployment's own names (shared/deploy-target.ts). */
-export const PUBLISH_MODE_LABELS: Record<HostingPublishMode, string> = { static: DEPLOY_TARGET_LABELS.static, full: DEPLOY_TARGET_LABELS.node };
+export const PUBLISH_MODE_LABELS: Record<HostingPublishMode, string> = {
+  static: DEPLOY_TARGET_LABELS.static,
+  full: DEPLOY_TARGET_LABELS.node
+};
 
 export { publishModeOf };
 
@@ -161,11 +247,19 @@ export const staticBlockedText = (routes: string[]): string =>
  * adapter for it declares (main/controller.ts, hostingCapabilities). Not until that is known: `problem` is why the
  * hosts could not be read, when they could not.
  */
-export function fullSiteUnavailable(provider: HostingProviderId, connection: HostingConnection | null | undefined, problem = ''): string | null {
+export function fullSiteUnavailable(
+  provider: HostingProviderId,
+  connection: HostingConnection | null | undefined,
+  problem = ''
+): string | null {
   const host = HOSTING_PROVIDER_LABELS[provider];
-  if (!connection) return problem ? `Site with server isn’t available at ${host} now: what it can take couldn’t be read.` : `Checking whether ${host} takes a site with a server…`;
+  if (!connection)
+    return problem
+      ? `Site with server isn’t available at ${host} now: what it can take couldn’t be read.`
+      : `Checking whether ${host} takes a site with a server…`;
   if (!connection.available) return `Site with server isn’t available at ${host}: publishing to ${host} isn’t available in this version.`;
-  if (!HOSTING_PROVIDER_KINDS[provider].some((kind) => hostingCan(connection.capabilities, kind, 'full'))) return `Site with server isn’t available at ${host}: it takes a static site only from SiteOrigin Builder for now.`;
+  if (!HOSTING_PROVIDER_KINDS[provider].some((kind) => hostingCan(connection.capabilities, kind, 'full')))
+    return `Site with server isn’t available at ${host}: it takes a static site only from SiteOrigin Builder for now.`;
   return null;
 }
 
@@ -225,7 +319,13 @@ export interface HostingState {
    * changes nothing for it. `replaceLive`: the deployment live at the site that the author confirmed replacing (#2656).
    * `force`: Publish anyway, sent even when the host already serves the website as it builds (#2651).
    */
-  publish(opts: { published: () => string[] | undefined; ready: (stopped: () => boolean) => Promise<Pick<HostingPublishRequest, 'publicUrl'> | null>; hostProtected?: boolean } & PublishPress): Promise<void>;
+  publish(
+    opts: {
+      published: () => string[] | undefined;
+      ready: (stopped: () => boolean) => Promise<Pick<HostingPublishRequest, 'publicUrl'> | null>;
+      hostProtected?: boolean;
+    } & PublishPress
+  ): Promise<void>;
   /** Accept the identity the web server showed (the `trust` outcome, #2659): true once it is kept, to publish again. */
   trustServer(): Promise<boolean>;
   cancel(): void;
@@ -302,7 +402,8 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     }
     setRefusedHosts((now) => {
       const next = { ...now };
-      for (const m of only ? [only] : HOSTING_PUBLISH_MODES) next[m] = now[m].includes(provider) === is ? now[m] : is ? [...now[m], provider] : now[m].filter((p) => p !== provider);
+      for (const m of only ? [only] : HOSTING_PUBLISH_MODES)
+        next[m] = now[m].includes(provider) === is ? now[m] : is ? [...now[m], provider] : now[m].filter((p) => p !== provider);
       return HOSTING_PUBLISH_MODES.every((m) => next[m] === now[m]) ? now : next;
     });
   }, []);
@@ -346,19 +447,30 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     if (!at) return Promise.resolve();
     const n = ++reads.current;
     // Each way of publishing's target, read on its own: a full site's never stands in for a static site's.
-    const read: Promise<void> = Promise.all([api.project.hostingStatus().catch(() => null), ...HOSTING_PUBLISH_MODES.map((m) => api.project.hostingBinding(m).catch(() => null))]).then(([status, ...bound]) => {
+    const read: Promise<void> = Promise.all([
+      api.project.hostingStatus().catch(() => null),
+      ...HOSTING_PUBLISH_MODES.map((m) => api.project.hostingBinding(m).catch(() => null))
+    ]).then(([status, ...bound]) => {
       // Overtaken by a later read: done once that one is.
       if (n !== reads.current) return latest.current === read ? undefined : latest.current;
       if (live.current !== at) return;
       const listed = status?.ok === true && Array.isArray(status.connections);
       const answers = bound as (HostingBindingResult | null)[];
       // Each way's target stands on its own: one that cannot be read is none, and the other is still shown.
-      const readOk = (b: HostingBindingResult | null): b is Extract<HostingBindingResult, { ok: true }> => b?.ok === true && (b.binding === null || typeof b.binding?.id === 'string');
+      const readOk = (b: HostingBindingResult | null): b is Extract<HostingBindingResult, { ok: true }> =>
+        b?.ok === true && (b.binding === null || typeof b.binding?.id === 'string');
       const ok = answers.every(readOk);
-      const said = (r: unknown) => (r && typeof (r as { message?: unknown }).message === 'string' ? (r as { message: string }).message : '');
+      const said = (r: unknown) =>
+        r && typeof (r as { message?: unknown }).message === 'string' ? (r as { message: string }).message : '';
       setConnections(listed ? (status as { connections: HostingConnection[] }).connections : null);
       setBindings(bindingsOf(HOSTING_PUBLISH_MODES.map((m, i) => [m, readOk(answers[i]) ? answers[i].binding : null])));
-      setProblem(!listed ? said(status) || 'The hosts could not be read.' : !ok ? said(answers.find((b) => !readOk(b))) || 'Where this project publishes to could not be read.' : '');
+      setProblem(
+        !listed
+          ? said(status) || 'The hosts could not be read.'
+          : !ok
+            ? said(answers.find((b) => !readOk(b))) || 'Where this project publishes to could not be read.'
+            : ''
+      );
       setTargetsRead(true);
     });
     return (latest.current = read);
@@ -383,7 +495,9 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     if (targetChanges.size) {
       const pending = [...targetChanges];
       const release = hold();
-      void Promise.all(pending).then(() => (here ? refresh() : undefined)).finally(release);
+      void Promise.all(pending)
+        .then(() => (here ? refresh() : undefined))
+        .finally(release);
     }
     return () => {
       here = false;
@@ -412,7 +526,13 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       // token: a Pages project, where a Worker did not).
       const said = run.outcome;
       // A target the host no longer has is held by hosting-run, whoever started the publish (#3073).
-      if (said.kind === 'failed' && said.code === 'auth-rejected' && run.provider && run.provider !== 'web-server' && HOST_PANELS[run.provider]) {
+      if (
+        said.kind === 'failed' &&
+        said.code === 'auth-rejected' &&
+        run.provider &&
+        run.provider !== 'web-server' &&
+        HOST_PANELS[run.provider]
+      ) {
         refusalSaid.current = { provider: run.provider, report: said.report, ...(said.mode ? { mode: said.mode } : {}) };
         setRefused(run.provider, true, said.mode);
       }
@@ -440,7 +560,9 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
         else setPendingTarget(null);
         if (r.ok) {
           // Only the way it was chosen for changes: none (null) is none for either.
-          setBindings((now) => (target ? { ...now, [target.mode]: r.binding && r.binding.mode === target.mode ? r.binding : null } : NO_BINDINGS));
+          setBindings((now) =>
+            target ? { ...now, [target.mode]: r.binding && r.binding.mode === target.mode ? r.binding : null } : NO_BINDINGS
+          );
           // What the last publish this way came to was said of the target as it was, and so was a refusal there: a new
           // target is tried afresh (its host's controls say again when they know it will be refused). A publish the other
           // way is still that way's to say.
@@ -509,7 +631,21 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       if (busy || holds.current || !at || !binding || !publishable || discarding) return;
       // Named with the account it publishes with (#2653): “Publishing to client-site on Cloudflare (Client Co)”.
       const accountName = targetAccountName(bound, binding);
-      await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), ...(hostProtected ? { hostProtected: true } : {}), ...(intent ? { intent } : {}), alive: () => mounted.current && live.current === at });
+      await startHostingRun({
+        source: 'dialog',
+        opening: at,
+        mode,
+        host: hostWithAccount(binding.provider, accountName),
+        target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }),
+        ready: async (stopped) => (await ready(stopped)) ?? false,
+        published,
+        ...(replaceLive ? { replaceLive } : {}),
+        ...(force ? { force: true } : {}),
+        ...(replaceSite ? { replaceSite } : {}),
+        ...(hostProtected ? { hostProtected: true } : {}),
+        ...(intent ? { intent } : {}),
+        alive: () => mounted.current && live.current === at
+      });
     },
     [binding, bound, mode, publishable, busy, discarding]
   );
@@ -523,8 +659,23 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     // show once it has.
     // Through a server identity trusted on the way, too.
     const first =
-      outcome?.kind === 'live' && outcome.bindingId === binding.id && outcome.firstPublish ? { formTests: outcome.formTests, formPage: outcome.formPage } : outcome?.kind === 'trust' && outcome.bindingId === binding.id ? outcome.restart?.firstPublish : undefined;
-    await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, restart: true, ...(first ? { firstPublish: first } : {}), alive: () => mounted.current && live.current === at });
+      outcome?.kind === 'live' && outcome.bindingId === binding.id && outcome.firstPublish
+        ? { formTests: outcome.formTests, formPage: outcome.formPage }
+        : outcome?.kind === 'trust' && outcome.bindingId === binding.id
+          ? outcome.restart?.firstPublish
+          : undefined;
+    await startHostingRun({
+      source: 'dialog',
+      opening: at,
+      mode,
+      host: hostWithAccount(binding.provider, accountName),
+      target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }),
+      ready: async () => true,
+      published: () => undefined,
+      restart: true,
+      ...(first ? { firstPublish: first } : {}),
+      alive: () => mounted.current && live.current === at
+    });
   }, [binding, bound, mode, publishable, busy, outcome]);
 
   // Roll back to an earlier deployment (#3880): a run of its own in the publish's place, named and called off as a
@@ -534,7 +685,17 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       const at = live.current;
       if (busy || holds.current || !at || !binding || binding.server) return;
       const accountName = targetAccountName(bound, binding);
-      await startHostingRun({ source: 'dialog', opening: at, mode: binding.mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, rollback: { deployId, expectedLive }, alive: () => mounted.current && live.current === at });
+      await startHostingRun({
+        source: 'dialog',
+        opening: at,
+        mode: binding.mode,
+        host: hostWithAccount(binding.provider, accountName),
+        target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }),
+        ready: async () => true,
+        published: () => undefined,
+        rollback: { deployId, expectedLive },
+        alive: () => mounted.current && live.current === at
+      });
     },
     [binding, bound, busy]
   );
@@ -556,13 +717,40 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       const r = await api.project.hostingCheckLive(id);
       if (!current()) return;
       if (r.ok) {
-        setOutcome({ kind: 'checked', status: r.status, message: r.message, live: r.live, bindingId: id, mode: asked, report: nextReport() });
+        setOutcome({
+          kind: 'checked',
+          status: r.status,
+          message: r.message,
+          live: r.live,
+          bindingId: id,
+          mode: asked,
+          report: nextReport()
+        });
         // Kept only under the way it was chosen for (#2530).
         if (r.status === 'recorded') setBindings((now) => ({ ...now, [r.binding.mode]: r.binding }));
-      } else setOutcome({ kind: 'failed', code: 'outcome-unknown', message: r.message, warnings: [], bindingId: id, mode: asked, report: nextReport() });
+      } else
+        setOutcome({
+          kind: 'failed',
+          code: 'outcome-unknown',
+          message: r.message,
+          warnings: [],
+          bindingId: id,
+          mode: asked,
+          report: nextReport()
+        });
       void refresh();
     } catch (e) {
-      if (current()) setOutcome({ kind: 'failed', code: 'outcome-unknown', message: 'What the site serves could not be checked. Try again.', warnings: [], details: (e as Error).message, bindingId: id, mode: asked, report: nextReport() });
+      if (current())
+        setOutcome({
+          kind: 'failed',
+          code: 'outcome-unknown',
+          message: 'What the site serves could not be checked. Try again.',
+          warnings: [],
+          details: (e as Error).message,
+          bindingId: id,
+          mode: asked,
+          report: nextReport()
+        });
     } finally {
       if (live.current === at) setChecking(false);
     }
@@ -575,7 +763,18 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   // Once the targets are read: an outcome kept from the toolbar's Publish changes (Open details) is still for its target.
   useEffect(() => {
     if (!targetsRead) return;
-    setOutcome((o) => (o && (o.kind === 'replace' || o.kind === 'checked' || o.kind === 'trust' || o.kind === 'existing-site' || (o.kind === 'failed' && o.code === 'outcome-unknown')) && o.bindingId && o.bindingId !== binding?.id ? null : o));
+    setOutcome((o) =>
+      o &&
+      (o.kind === 'replace' ||
+        o.kind === 'checked' ||
+        o.kind === 'trust' ||
+        o.kind === 'existing-site' ||
+        (o.kind === 'failed' && o.code === 'outcome-unknown')) &&
+      o.bindingId &&
+      o.bindingId !== binding?.id
+        ? null
+        : o
+    );
   }, [binding?.id, targetsRead]);
 
   // Discard preview (#3882): only the preview the card showed, for the target it showed it on. The target is read again
@@ -593,12 +792,24 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
         if (r.ok) {
           if (r.binding?.mode === 'static' && r.binding.id === id) setBindings((now) => ({ ...now, static: r.binding }));
           // What was said of it goes with it: its result, and a question about publishing it live.
-          setOutcome((o) => (o?.kind === 'preview' || (o?.kind === 'replace' && o.intent?.kind === 'promote' && o.intent.deployId === deployId) ? null : o));
+          setOutcome((o) =>
+            o?.kind === 'preview' || (o?.kind === 'replace' && o.intent?.kind === 'promote' && o.intent.deployId === deployId) ? null : o
+          );
           forgetHostingOutcome();
         } else setOutcome({ kind: 'failed', code: r.code, message: r.message, warnings: [], bindingId: id, mode, report: nextReport() });
         void refresh();
       } catch (e) {
-        if (live.current === at) setOutcome({ kind: 'failed', code: 'failed', message: 'The preview could not be discarded. Try again.', warnings: [], details: (e as Error).message, bindingId: id, mode, report: nextReport() });
+        if (live.current === at)
+          setOutcome({
+            kind: 'failed',
+            code: 'failed',
+            message: 'The preview could not be discarded. Try again.',
+            warnings: [],
+            details: (e as Error).message,
+            bindingId: id,
+            mode,
+            report: nextReport()
+          });
       } finally {
         release();
         if (live.current === at) setDiscarding(false);
@@ -640,7 +851,15 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       const r = await api.project.hostingTrustServer(o.bindingId, o.identity.fingerprint);
       if (live.current !== at || attempt !== trustAttempt.current || !mounted.current) return false;
       if (!r.ok) {
-        setOutcome({ kind: 'failed', code: r.code, message: r.message, warnings: [], bindingId: o.bindingId, mode: o.mode, report: nextReport() });
+        setOutcome({
+          kind: 'failed',
+          code: r.code,
+          message: r.message,
+          warnings: [],
+          bindingId: o.bindingId,
+          mode: o.mode,
+          report: nextReport()
+        });
         return false;
       }
       setOutcome(null);
@@ -648,7 +867,13 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       await refresh();
       // Still this attempt, for the same target, once the target is read again; and not an app whose server is now
       // another, which waits for the author's word that it is set up there (#3343): its card asks for it.
-      return live.current === at && attempt === trustAttempt.current && mounted.current && boundId.current === o.bindingId && !webServerAppAwaitsSetup(r.binding);
+      return (
+        live.current === at &&
+        attempt === trustAttempt.current &&
+        mounted.current &&
+        boundId.current === o.bindingId &&
+        !webServerAppAwaitsSetup(r.binding)
+      );
     } catch {
       if (live.current === at) setProblem('The server could not be trusted. Try again.');
       return false;
@@ -657,7 +882,40 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     }
   }, [binding?.id, hold, outcome, refresh]);
 
-  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, restartApp, rollback, dismiss, trustServer, gone, settleGone, discardPreview, discarding };
+  return {
+    connections,
+    binding,
+    bindings,
+    publishable,
+    problem,
+    busy,
+    host: run?.host ?? '',
+    progress: run?.progress ?? null,
+    stopping: !!run?.stopping,
+    finalizing: !!run?.finalizing,
+    outcome,
+    publish,
+    cancel: cancelHostingRun,
+    keep,
+    refresh,
+    setTarget,
+    held,
+    hold,
+    refused,
+    setRefused,
+    pendingTarget,
+    confirmTarget,
+    checking,
+    checkLive,
+    restartApp,
+    rollback,
+    dismiss,
+    trustServer,
+    gone,
+    settleGone,
+    discardPreview,
+    discarding
+  };
 }
 
 /** Where the files a publish to a web server replaced were backed up (#2659), with a way to show them. */
@@ -679,7 +937,9 @@ function BackupLine({ backup }: { backup: WebServerBackup }) {
 function publishedOn(iso: string): string {
   const d = new Date(iso);
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return d.toDateString() === new Date().toDateString() ? `today at ${time}` : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })} at ${time}`;
+  return d.toDateString() === new Date().toDateString()
+    ? `today at ${time}`
+    : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })} at ${time}`;
 }
 
 /** Open what a site serves now, at its address, to see it before replacing it (#2656). */
@@ -696,9 +956,26 @@ function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
  * said to have gone there, with what the check found under it.
  */
 /** Restart a web server's Node.js app and check it again (#3340), as a receipt whose app hadn't restarted offers it. */
-function RestartAppButton({ describedBy, disabled, primary = true, onRestart }: { describedBy: string; disabled: boolean; /** The card's one accent, unless edits wait to be published, which restarts it too. */ primary?: boolean; onRestart: () => Promise<void> }) {
+function RestartAppButton({
+  describedBy,
+  disabled,
+  primary = true,
+  onRestart
+}: {
+  describedBy: string;
+  disabled: boolean;
+  /** The card's one accent, unless edits wait to be published, which restarts it too. */ primary?: boolean;
+  onRestart: () => Promise<void>;
+}) {
   return (
-    <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} data-testid="publish-restart-app" aria-describedby={describedBy} aria-disabled={disabled || undefined} onClick={() => !disabled && void onRestart()}>
+    <button
+      type="button"
+      className={`btn${primary ? ' btn-primary' : ''}`}
+      data-testid="publish-restart-app"
+      aria-describedby={describedBy}
+      aria-disabled={disabled || undefined}
+      onClick={() => !disabled && void onRestart()}
+    >
       Restart app and check again
     </button>
   );
@@ -708,7 +985,13 @@ function RestartAppButton({ describedBy, disabled, primary = true, onRestart }: 
 export const previewTitle = (host: string) => `Preview published on ${host}. The live site is unchanged.`;
 
 export const liveTitle = (live: { host: string; unverified?: string; rolledBack?: true }) =>
-  live.rolledBack ? (live.unverified ? `Rolled back on ${live.host}, but a check found a problem.` : `Rolled back on ${live.host}: it serves the earlier deployment again.`) : live.unverified ? `Published to ${live.host}, but a check found a problem.` : `Your website is live on ${live.host}.`;
+  live.rolledBack
+    ? live.unverified
+      ? `Rolled back on ${live.host}, but a check found a problem.`
+      : `Rolled back on ${live.host}: it serves the earlier deployment again.`
+    : live.unverified
+      ? `Published to ${live.host}, but a check found a problem.`
+      : `Your website is live on ${live.host}.`;
 
 /** Copying an address to the clipboard: how it went, and the copy. */
 function useCopyAddress(url: string): [copied: 'copied' | 'failed' | null, copy: () => Promise<void>] {
@@ -725,7 +1008,19 @@ function useCopyAddress(url: string): [copied: 'copied' | 'failed' | null, copy:
 }
 
 /** The address a publish went live at, with the two things to do with it: open it, and copy it. */
-export function LiveReceipt({ receipt, title, line, primary = !!title, children }: { receipt: HostingReceipt; /** With none, the address alone, under the target that already names it. */ title?: string; line?: string; /** Open live site is the one accent: not when the check failed, or when later edits wait to be published. */ primary?: boolean; /** What the title needs said with it, before the address: what the check at the host found. */ children?: ReactNode }) {
+export function LiveReceipt({
+  receipt,
+  title,
+  line,
+  primary = !!title,
+  children
+}: {
+  receipt: HostingReceipt;
+  /** With none, the address alone, under the target that already names it. */ title?: string;
+  line?: string;
+  /** Open live site is the one accent: not when the check failed, or when later edits wait to be published. */ primary?: boolean;
+  /** What the title needs said with it, before the address: what the check at the host found. */ children?: ReactNode;
+}) {
   const urlId = useId();
   const [copied, copy] = useCopyAddress(receipt.url);
   return (
@@ -738,7 +1033,12 @@ export function LiveReceipt({ receipt, title, line, primary = !!title, children 
       {line && <span className="publish-receipt-line">{line}</span>}
       <span className="publish-receipt-actions">
         {/* The one primary action of a fresh receipt; under the target, Publish is. */}
-        <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} aria-describedby={urlId} onClick={() => void api.app.openExternal(receipt.url)}>
+        <button
+          type="button"
+          className={`btn${primary ? ' btn-primary' : ''}`}
+          aria-describedby={urlId}
+          onClick={() => void api.app.openExternal(receipt.url)}
+        >
           <ExternalLink size={13} aria-hidden /> Open live site
         </button>
         <button type="button" className="btn" aria-describedby={urlId} onClick={() => void copy()}>
@@ -760,7 +1060,16 @@ function ReceiptNotes({ notes, disabled, onLeave }: { notes: ExportNote[]; disab
   return (
     <div className="publish-notes" data-testid="publish-notes">
       {notes.map((note, i) => (
-        <ExportNoteLine key={i} note={note} project={project} forms={forms} trees={trees} disabled={disabled} by="publish" onLeave={onLeave} />
+        <ExportNoteLine
+          key={i}
+          note={note}
+          project={project}
+          forms={forms}
+          trees={trees}
+          disabled={disabled}
+          by="publish"
+          onLeave={onLeave}
+        />
       ))}
     </div>
   );
@@ -770,7 +1079,22 @@ function ReceiptNotes({ notes, disabled, onLeave }: { notes: ExportNote[]; disab
  * What to do after a website's first publish, under its receipt, whose buttons open the site and copy its address
  * (#3526): each step a short label with the one button that does it, and at most a line of why.
  */
-function FirstPublishSteps({ url, host, formPage, unverified, disabled, revealDomain }: { /** The address the website went live at, which the QR code opens. */ url: string; /** The host by name alone, without the account. */ host: string; /** The page of a form that can send there, to test it from (#2657). */ formPage: HostingFormPage | null; /** Its check at the host failed: a test waits for the site to answer. */ unverified: boolean; disabled: boolean; /** Opens Use your own domain, below, at its field: null when it offers none to add (a web server's, #3287). */ revealDomain: (() => void) | null }) {
+function FirstPublishSteps({
+  url,
+  host,
+  formPage,
+  unverified,
+  disabled,
+  revealDomain
+}: {
+  /** The address the website went live at, which the QR code opens. */ url: string;
+  /** The host by name alone, without the account. */ host: string;
+  /** The page of a form that can send there, to test it from (#2657). */ formPage: HostingFormPage | null;
+  /** Its check at the host failed: a test waits for the site to answer. */ unverified: boolean;
+  disabled: boolean;
+  /** Opens Use your own domain, below, at its field: null when it offers none to add (a web server's, #3287). */ revealDomain:
+    (() => void) | null;
+}) {
   const titleId = useId();
   const qrId = useId();
   const [qr, setQr] = useState(false);
@@ -800,7 +1124,9 @@ function FirstPublishSteps({ url, host, formPage, unverified, disabled, revealDo
                 <ExternalLink size={13} aria-hidden /> <span className="label">Open the {formPage.title} page</span>
               </button>
             </span>
-            <span className="publish-next-hint">{unverified ? `Once the live site answers, ${test[0].toLowerCase()}${test.slice(1)}` : test}</span>
+            <span className="publish-next-hint">
+              {unverified ? `Once the live site answers, ${test[0].toLowerCase()}${test.slice(1)}` : test}
+            </span>
           </li>
         )}
         {revealDomain && (
@@ -858,12 +1184,51 @@ export interface HostPasswordConfirmation {
   onConfirm(confirmed: boolean): void;
 }
 
-export function PublishPanel({ hosting, env, envDisabled, domains, choice, unavailable, describedBy, locked, hostPassword, onPublish, publishRef, outcomeRef, git, gitBusy, afterTarget }: { /** What the dialog says under the target card once there is one to publish to (#2866): the address question and the checks. */ afterTarget?: ReactNode; hostPassword?: HostPasswordConfirmation | null; hosting: HostingState; env: HostingEnvState; envDisabled: boolean; /** The author's own domain on the target (#2645). */ domains: PublishDomainsProps; choice: PublishModeChoice; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: (press?: PublishPress) => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement>; /** Publishing to a Git repository (#2289): a destination beside the hosts, drawn for whether it is chosen. */ git?: (shown: boolean, onConnected: (connected: boolean) => void) => ReactNode; /** It is at work: it stays shown. */ gitBusy?: boolean }) {
+export function PublishPanel({
+  hosting,
+  env,
+  envDisabled,
+  domains,
+  choice,
+  unavailable,
+  describedBy,
+  locked,
+  hostPassword,
+  onPublish,
+  publishRef,
+  outcomeRef,
+  git,
+  gitBusy,
+  afterTarget
+}: {
+  /** What the dialog says under the target card once there is one to publish to (#2866): the address question and the checks. */ afterTarget?: ReactNode;
+  hostPassword?: HostPasswordConfirmation | null;
+  hosting: HostingState;
+  env: HostingEnvState;
+  envDisabled: boolean;
+  /** The author's own domain on the target (#2645). */ domains: PublishDomainsProps;
+  choice: PublishModeChoice;
+  unavailable: boolean;
+  describedBy: string[];
+  locked: boolean;
+  onPublish: (press?: PublishPress) => void;
+  publishRef: Ref<HTMLButtonElement>;
+  outcomeRef: Ref<HTMLDivElement>;
+  /** Publishing to a Git repository (#2289): a destination beside the hosts, drawn for whether it is chosen. */ git?: (
+    shown: boolean,
+    onConnected: (connected: boolean) => void
+  ) => ReactNode;
+  /** It is at work: it stays shown. */ gitBusy?: boolean;
+}) {
   const { connections, binding, problem } = hosting;
   const { mode } = choice;
   // A publish that went live is said while its way of publishing is chosen, and the target it went to still is: the
   // other way's target, or one chosen in its place, is another site.
-  const outcome = (hosting.outcome?.kind === 'live' || hosting.outcome?.kind === 'preview') && (hosting.outcome.mode !== mode || hosting.outcome.bindingId !== binding?.id) ? null : hosting.outcome;
+  const outcome =
+    (hosting.outcome?.kind === 'live' || hosting.outcome?.kind === 'preview') &&
+    (hosting.outcome.mode !== mode || hosting.outcome.bindingId !== binding?.id)
+      ? null
+      : hosting.outcome;
   // The other way of publishing's target, when this way has none yet: named, so the author knows it is kept.
   const otherMode: HostingPublishMode = mode === 'full' ? 'static' : 'full';
   const other = binding ? null : hosting.bindings[otherMode];
@@ -885,11 +1250,24 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const targetId = useId();
   const connection = (p: HostingProviderId) => connections?.find((c) => c.provider === p) ?? null;
   // A full site goes only to a host that takes one: one that can't is never shown for it, unless the target is there.
-  const hostOff = (p: HostingProviderId) => mode === 'full' && binding?.provider !== p && !!connections && !!fullSiteUnavailable(p, connections.find((c) => c.provider === p));
+  const hostOff = (p: HostingProviderId) =>
+    mode === 'full' &&
+    binding?.provider !== p &&
+    !!connections &&
+    !!fullSiteUnavailable(
+      p,
+      connections.find((c) => c.provider === p)
+    );
   const handedOver = handoverPublication(useStore((s) => s.snapshot?.state.handover))?.provider;
   // A host connected with a token first: the author's own web server needs none, so it is always ready, and is shown
   // first only once it is chosen (#2659), or when the handover note names it (#2655).
-  const wanted: HostingProviderId = chosen ?? binding?.provider ?? other?.provider ?? handedOver ?? connections?.find((c) => c.connected && c.provider !== 'web-server')?.provider ?? HOSTING_PROVIDERS[0];
+  const wanted: HostingProviderId =
+    chosen ??
+    binding?.provider ??
+    other?.provider ??
+    handedOver ??
+    connections?.find((c) => c.connected && c.provider !== 'web-server')?.provider ??
+    HOSTING_PROVIDERS[0];
   const shown: HostingProviderId = hostOff(wanted) ? (HOSTING_PROVIDERS.find((p) => !hostOff(p)) ?? wanted) : wanted;
   const bound = binding ? connection(binding.provider) : null;
   // The account the target publishes with, while it is connected (#2653): “client-site on Cloudflare (Client Co)”.
@@ -914,20 +1292,23 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     : outcome.kind === 'preview'
       ? 'shared'
       : outcome.kind === 'live'
-      ? outcome.unverified
-        ? 'site'
-        : 'shared'
-      : outcome.kind === 'cancelled'
-        ? 'info'
-        : outcome.kind === 'checked'
-          ? outcome.status === 'recorded'
-            ? 'shared'
-            : outcome.status === 'other'
+        ? outcome.unverified
+          ? 'site'
+          : 'shared'
+        : outcome.kind === 'cancelled'
+          ? 'info'
+          : outcome.kind === 'checked'
+            ? outcome.status === 'recorded'
+              ? 'shared'
+              : outcome.status === 'other'
+                ? 'site'
+                : 'info'
+            : outcome.kind === 'replace' ||
+                outcome.kind === 'trust' ||
+                outcome.kind === 'existing-site' ||
+                outcome.code === 'outcome-unknown'
               ? 'site'
-              : 'info'
-          : outcome.kind === 'replace' || outcome.kind === 'trust' || outcome.kind === 'existing-site' || outcome.code === 'outcome-unknown'
-            ? 'site'
-            : 'danger';
+              : 'danger';
   const { pendingTarget } = hosting;
   const Panel = HOST_PANELS[shown];
   const shownConnection = connection(shown);
@@ -939,7 +1320,10 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   useEffect(() => setStaticTried(false), [mode]);
   // Full site is unavailable only when no destination takes one: choosing it moves the hosts shown to one that does.
   // A Git repository takes either: the host builds it.
-  const fullOff = !gitChosen && HOSTING_PROVIDERS.every((p) => !!fullSiteUnavailable(p, connection(p), connections ? '' : problem)) ? fullSiteUnavailable(shown, shownConnection, connections ? '' : problem) : null;
+  const fullOff =
+    !gitChosen && HOSTING_PROVIDERS.every((p) => !!fullSiteUnavailable(p, connection(p), connections ? '' : problem))
+      ? fullSiteUnavailable(shown, shownConnection, connections ? '' : problem)
+      : null;
   // The host asked for (or the target's) can't take a full site, so another is shown: said under Site type.
   const movedFrom = !gitChosen && wanted !== shown && (!!chosen || !!binding || !!other) ? wanted : null;
   // A target of the right kind is chosen with a host's own controls, for the way the website goes out; a host without
@@ -949,14 +1333,36 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // Each way of publishing in a sentence: “a static site”, “the site with a server”.
   const modeSite = (m: HostingPublishMode) => (m === 'full' ? 'site with a server' : 'static site');
   // The kind of target this host keeps a site of this way in: Cloudflare's Worker for a full site, its Pages project for a static one.
-  const kindFor = (p: HostingProviderId, m: HostingPublishMode) => hostingKindNoun(HOSTING_PROVIDER_KINDS[p].find((k) => HOSTING_KIND_MODES[k].includes(m)) ?? HOSTING_PROVIDER_KINDS[p][0]);
+  const kindFor = (p: HostingProviderId, m: HostingPublishMode) =>
+    hostingKindNoun(HOSTING_PROVIDER_KINDS[p].find((k) => HOSTING_KIND_MODES[k].includes(m)) ?? HOSTING_PROVIDER_KINDS[p][0]);
   // Where the site at this target stands, as the toolbar says it (#2649): only while it is the one Publish changes goes to.
-  const siteNow = hostTarget && binding && hostTarget.bindingId === binding.id ? (hostTarget.state === 'live' && hostTarget.checkFailed ? 'check-failed' : hostTarget.state) : null;
+  const siteNow =
+    hostTarget && binding && hostTarget.bindingId === binding.id
+      ? hostTarget.state === 'live' && hostTarget.checkFailed
+        ? 'check-failed'
+        : hostTarget.state
+      : null;
   // While it publishes, the card says how far along it is, under its own head, in place of where it stands.
   const previewing = useStore((s) => !!s.hostingRun?.busy && !!s.hostingRun.preview);
-  const stageSaid = hosting.busy ? hostingStageText(hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback' ? { stage: 'finalize' } : hosting.progress, hosting.host || label, hosting.stopping, previewing) : null;
+  const stageSaid = hosting.busy
+    ? hostingStageText(
+        hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback'
+          ? { stage: 'finalize' }
+          : hosting.progress,
+        hosting.host || label,
+        hosting.stopping,
+        previewing
+      )
+    : null;
   // Where the site stands, before when it was last published (said whole, beside it).
-  const receiptPrefix = live?.bindingId === binding?.id ? '' : siteNow === 'changes' ? 'You have edits that aren’t live yet. ' : siteNow === 'live' ? 'Up to date. ' : '';
+  const receiptPrefix =
+    live?.bindingId === binding?.id
+      ? ''
+      : siteNow === 'changes'
+        ? 'You have edits that aren’t live yet. '
+        : siteNow === 'live'
+          ? 'Up to date. '
+          : '';
   const targetState = !binding
     ? ''
     : !bound?.available
@@ -966,38 +1372,49 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
         : !boundAccount && !binding.server
           ? `The ${label} account this website published with is no longer connected. Choose a connected account below, then choose the site again.`
           : hosting.gone
-          ? // Said once, here, with the sites to choose from open below it (#3073).
-            hosting.gone.deleted
-            ? `${binding.siteName} was deleted on ${HOSTING_PROVIDER_LABELS[binding.provider]}. Choose another site or create one.`
-            : 'Choose another site or create one.'
-          : hosting.refused.includes(binding.provider)
-          ? // The refusal itself is said once, in the host's account row, with what fixes it (#3073).
-            `Publishing waits until ${HOSTING_PROVIDER_LABELS[binding.provider]} accepts the account again.`
-          : !hostingCan(bound.capabilities, binding.kind, mode)
-            ? `${label} can’t take a ${modeSite(mode)} in a ${hostingKindNoun(binding.kind)} from SiteOrigin Builder yet.`
-            : binding.app?.nodeUnavailable
-              ? // Said with why on the card, below (#3343).
-                'This server runs no Node.js apps, so the site with a server can’t be published there.'
-              : webServerAppAwaitsSetup(binding)
-                ? 'Set up its Node.js app in cPanel first, with the values below.'
-            : mode === 'static' && staticBlocked
-              ? 'Static site isn’t available for this website: it publishes with a server.'
-              : binding.receipt
-                ? receiptPrefix
-                : binding.replaces
-                  ? // Live already, from elsewhere or the project's author before a handover (#3070): replaced by the first publish.
-                    'Ready. Publishing replaces what’s live there now.'
-                  : 'Ready. Nothing is live until you publish.';
+            ? // Said once, here, with the sites to choose from open below it (#3073).
+              hosting.gone.deleted
+              ? `${binding.siteName} was deleted on ${HOSTING_PROVIDER_LABELS[binding.provider]}. Choose another site or create one.`
+              : 'Choose another site or create one.'
+            : hosting.refused.includes(binding.provider)
+              ? // The refusal itself is said once, in the host's account row, with what fixes it (#3073).
+                `Publishing waits until ${HOSTING_PROVIDER_LABELS[binding.provider]} accepts the account again.`
+              : !hostingCan(bound.capabilities, binding.kind, mode)
+                ? `${label} can’t take a ${modeSite(mode)} in a ${hostingKindNoun(binding.kind)} from SiteOrigin Builder yet.`
+                : binding.app?.nodeUnavailable
+                  ? // Said with why on the card, below (#3343).
+                    'This server runs no Node.js apps, so the site with a server can’t be published there.'
+                  : webServerAppAwaitsSetup(binding)
+                    ? 'Set up its Node.js app in cPanel first, with the values below.'
+                    : mode === 'static' && staticBlocked
+                      ? 'Static site isn’t available for this website: it publishes with a server.'
+                      : binding.receipt
+                        ? receiptPrefix
+                        : binding.replaces
+                          ? // Live already, from elsewhere or the project's author before a handover (#3070): replaced by the first publish.
+                            'Ready. Publishing replaces what’s live there now.'
+                          : 'Ready. Nothing is live until you publish.';
   // The state line is the last publish's: its time follows, kept whole.
   const stateIsReceipt = !!binding?.receipt && targetState === receiptPrefix;
   const unconfirmed = !!hostPassword && !hostPassword.confirmed;
   // A web server's Node.js app its server can't run, or one the author hasn't said is set up in cPanel yet (#3343).
   const appWaits = !!binding?.app && (!!binding.app.nodeUnavailable || webServerAppAwaitsSetup(binding));
-  const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || !!choice.pending || unconfirmed || appWaits;
+  const publishOff =
+    locked ||
+    unavailable ||
+    choice.saving ||
+    hosting.held ||
+    !hosting.publishable ||
+    !!env.saving ||
+    (mode === 'static' && staticBlocked) ||
+    !!choice.pending ||
+    unconfirmed ||
+    appWaits;
   // The way the website goes out now, for a host's choice that lands after it changed (a project made, then chosen).
   const modeNow = useRef(mode);
   modeNow.current = mode;
-  const wrongMode = (p: HostingProviderId) => `Choosing a ${kindFor(p, mode)} for the ${modeSite(mode)} at ${HOSTING_PROVIDER_LABELS[p]} isn’t available in this version yet: export it under Export files to put it online by hand.`;
+  const wrongMode = (p: HostingProviderId) =>
+    `Choosing a ${kindFor(p, mode)} for the ${modeSite(mode)} at ${HOSTING_PROVIDER_LABELS[p]} isn’t available in this version yet: export it under Export files to put it online by hand.`;
   // The other way's target, kept for when the website goes out that way again, and how this way gets one of its own.
   const otherText = other
     ? `Your ${modeSite(otherMode)} publishes to ${other.siteName} on ${HOSTING_PROVIDER_LABELS[other.provider]}, kept for when you publish it that way. ${pickable(other.provider) ? (mode === 'full' ? `Choose a ${kindFor(other.provider, mode)} below to publish it with a server.` : `Choose a ${kindFor(other.provider, mode)} for the static site below to publish it.`) : wrongMode(other.provider)}`
@@ -1009,7 +1426,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const [changing, setChanging] = useState(false);
   // A web server's target is the same one over another protocol, port or way of signing in (#3294): saving that is
   // choosing it again, so the picker folds as for a new target.
-  const boundKey = binding ? `${binding.provider}:${binding.id}${binding.server ? `:${binding.server.protocol}:${binding.server.port}:${binding.server.auth}` : ''}` : '';
+  const boundKey = binding
+    ? `${binding.provider}:${binding.id}${binding.server ? `:${binding.server.protocol}:${binding.server.port}:${binding.server.auth}` : ''}`
+    : '';
   const lastBound = useRef(boundKey);
   const targetRef = useRef<HTMLElement>(null);
   // A site that serves something else, asked about beside the sites it was chosen from: focus goes to the question, and
@@ -1023,13 +1442,16 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   }, [pendingTarget]);
   // Asked of one host's site for one way of publishing: another host or site type chosen meanwhile answers it, keep.
   useEffect(() => {
-    if (pendingTarget && (gitChosen || pendingTarget.target.provider !== shown || pendingTarget.target.mode !== mode)) void hosting.confirmTarget(false);
+    if (pendingTarget && (gitChosen || pendingTarget.target.provider !== shown || pendingTarget.target.mode !== mode))
+      void hosting.confirmTarget(false);
   }, [pendingTarget, gitChosen, shown, mode]);
   const backToDestination = () =>
     requestAnimationFrame(() => {
       const at = document.activeElement;
       if (at && at !== document.body && (at as HTMLElement).offsetParent) return;
-      (targetRef.current?.querySelector<HTMLElement>('.publish-go') ?? destRef.current?.querySelector<HTMLElement>('.option-select-button'))?.focus();
+      (
+        targetRef.current?.querySelector<HTMLElement>('.publish-go') ?? destRef.current?.querySelector<HTMLElement>('.option-select-button')
+      )?.focus();
     });
   useEffect(() => {
     // A new target chosen while changing: the change is done.
@@ -1042,13 +1464,19 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     const open = !(!!binding && hosting.publishable && !pendingTarget && !working && !hosting.held) || changing;
     if (wasOpen.current && !open) {
       const at = document.activeElement;
-      if (!at || at === document.body || !(at as HTMLElement).offsetParent) targetRef.current?.querySelector<HTMLElement>('.publish-go')?.focus();
+      if (!at || at === document.body || !(at as HTMLElement).offsetParent)
+        targetRef.current?.querySelector<HTMLElement>('.publish-go')?.focus();
     }
     wasOpen.current = open;
   });
   // A publish the host refused the token for, while its account row says so with Replace token and Try again (#3073):
   // said there alone, not again above it. It is put away once the host takes the token again.
-  const refusalInRow = outcome?.kind === 'failed' && outcome.code === 'auth-rejected' && !!binding && outcome.bindingId === binding.id && hosting.refused.includes(binding.provider);
+  const refusalInRow =
+    outcome?.kind === 'failed' &&
+    outcome.code === 'auth-rejected' &&
+    !!binding &&
+    outcome.bindingId === binding.id &&
+    hosting.refused.includes(binding.provider);
   // A target found deleted, said on the card in place of the stop that found it: the focus that stop had goes to the
   // sites to choose from, unless the author has moved it.
   const goneDeleted = hosting.gone?.deleted ? hosting.gone.report : null;
@@ -1056,10 +1484,19 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     if (!goneDeleted) return;
     const at = document.activeElement;
     if (at && at !== document.body && (at as HTMLElement).offsetParent) return;
-    destRef.current?.querySelector<HTMLElement>('.publish-host .host-panel-create input, .publish-host .host-panel-sites button:not([aria-disabled="true"])')?.focus();
+    destRef.current
+      ?.querySelector<HTMLElement>(
+        '.publish-host .host-panel-create input, .publish-host .host-panel-sites button:not([aria-disabled="true"])'
+      )
+      ?.focus();
   }, [goneDeleted]);
   // A decision a publish or a choice left to make (replace what a site serves, check what is live): it alone is primary.
-  const recovering = !!pendingTarget || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' || (outcome?.kind === 'failed' && outcome.code === 'outcome-unknown');
+  const recovering =
+    !!pendingTarget ||
+    outcome?.kind === 'replace' ||
+    outcome?.kind === 'trust' ||
+    outcome?.kind === 'existing-site' ||
+    (outcome?.kind === 'failed' && outcome.code === 'outcome-unknown');
   const settled = !!binding && hosting.publishable && !pendingTarget && !working && !hosting.held;
   // A target that can be published to: the target card offers Change (or Cancel), whatever is being asked below it.
   const boundReady = !!binding && hosting.publishable;
@@ -1085,20 +1522,37 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const flippedText = choice.flipped
     ? `Until now it was set to publish ${choice.flipped === 'full' ? 'with a server' : 'as a static site'}. ${binding ? `Publish now goes to ${binding.siteName} on ${label}.` : `Choose where to publish the ${modeSite(mode)} below.`}`
     : null;
-  const destinations: Array<OptionSelectOption<Destination>> = ([
-    ...HOSTING_PROVIDERS.map((p) => ({
-      value: p as Destination,
-      label: HOSTING_PROVIDER_LABELS[p],
-      icon: <HostMark provider={p} size={16} decorative />,
-      // The host recommended for the way it publishes is said so in words, first in its line (#4003).
-      detail: hostOff(p) ? 'Takes a static site only from SiteOrigin Builder for now.' : p === RECOMMENDED_STATIC_HOST && mode === 'static' ? `${RECOMMENDED_HOST_NOTE} ${HOSTING_SUMMARIES[p]}` : HOSTING_SUMMARIES[p],
-      status: hostState(p),
-      // What can't take this site is listed last, under its own name, so the choices that work are read first.
-      group: hostOff(p) ? 'Not for a site with a server' : p === 'web-server' ? 'Your own setup' : 'Hosting services',
-      disabled: hostOff(p)
-    })),
-    ...(git ? [{ value: 'git' as Destination, label: 'Git repository', icon: <GitBranch aria-hidden />, detail: 'For developers: push your website to a branch that a host builds from.', ...(gitConnected ? { status: 'Connected' } : {}), group: 'Your own setup' }] : [])
-  ] as Array<OptionSelectOption<Destination>>).sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled));
+  const destinations: Array<OptionSelectOption<Destination>> = (
+    [
+      ...HOSTING_PROVIDERS.map((p) => ({
+        value: p as Destination,
+        label: HOSTING_PROVIDER_LABELS[p],
+        icon: <HostMark provider={p} size={16} decorative />,
+        // The host recommended for the way it publishes is said so in words, first in its line (#4003).
+        detail: hostOff(p)
+          ? 'Takes a static site only from SiteOrigin Builder for now.'
+          : p === RECOMMENDED_STATIC_HOST && mode === 'static'
+            ? `${RECOMMENDED_HOST_NOTE} ${HOSTING_SUMMARIES[p]}`
+            : HOSTING_SUMMARIES[p],
+        status: hostState(p),
+        // What can't take this site is listed last, under its own name, so the choices that work are read first.
+        group: hostOff(p) ? 'Not for a site with a server' : p === 'web-server' ? 'Your own setup' : 'Hosting services',
+        disabled: hostOff(p)
+      })),
+      ...(git
+        ? [
+            {
+              value: 'git' as Destination,
+              label: 'Git repository',
+              icon: <GitBranch aria-hidden />,
+              detail: 'For developers: push your website to a branch that a host builds from.',
+              ...(gitConnected ? { status: 'Connected' } : {}),
+              group: 'Your own setup'
+            }
+          ]
+        : [])
+    ] as Array<OptionSelectOption<Destination>>
+  ).sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled));
   // Before anything is connected, a line under the one shown says there are others (their own hosting among them), so
   // nobody has to open the list to learn it.
   // The web server needs nothing connected, so it always counts as connected: it doesn't make a first run a later one.
@@ -1115,11 +1569,30 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     <div className="publish-panel">
       {/* Always mounted, so what a publish came to is announced when it is said: the result below holds its details. */}
       <div className="sr-only" role="status" data-testid="publish-announce">
-        {outcome?.kind === 'preview' ? previewTitle(outcome.host) : outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? liveTitle(outcome) : outcome?.kind === 'cancelled' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
+        {outcome?.kind === 'preview'
+          ? previewTitle(outcome.host)
+          : outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified
+            ? `The live site on ${outcome.host} is already up to date.`
+            : outcome?.kind === 'live' && !outcome.unverified
+              ? liveTitle(outcome)
+              : outcome?.kind === 'cancelled' ||
+                  outcome?.kind === 'replace' ||
+                  outcome?.kind === 'trust' ||
+                  outcome?.kind === 'existing-site'
+                ? outcome.message
+                : outcome?.kind === 'checked' && outcome.status !== 'other'
+                  ? outcome.message
+                  : ''}
       </div>
       {/* And what needs the author: a failure, or a decision to make, said at once. */}
       <div className="sr-only" role="alert" data-testid="publish-alert">
-        {outcome?.kind === 'failed' ? outcome.message : outcome?.kind === 'live' && outcome.unverified ? `${liveTitle(outcome)} ${outcome.unverified}` : outcome?.kind === 'checked' && outcome.status === 'other' ? outcome.message : ''}
+        {outcome?.kind === 'failed'
+          ? outcome.message
+          : outcome?.kind === 'live' && outcome.unverified
+            ? `${liveTitle(outcome)} ${outcome.unverified}`
+            : outcome?.kind === 'checked' && outcome.status === 'other'
+              ? outcome.message
+              : ''}
       </div>
       {outcome && !refusalInRow && (
         <div
@@ -1128,7 +1601,17 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           className={`scope-note publish-outcome ${tone}`}
           data-report={outcome.report}
           data-testid="publish-outcome"
-          data-outcome={outcome.kind === 'failed' ? outcome.code : outcome.kind === 'live' && outcome.unverified ? 'smoke-failed' : outcome.kind === 'live' && outcome.upToDate ? 'up-to-date' : outcome.kind === 'checked' ? `checked-${outcome.status}` : outcome.kind}
+          data-outcome={
+            outcome.kind === 'failed'
+              ? outcome.code
+              : outcome.kind === 'live' && outcome.unverified
+                ? 'smoke-failed'
+                : outcome.kind === 'live' && outcome.upToDate
+                  ? 'up-to-date'
+                  : outcome.kind === 'checked'
+                    ? `checked-${outcome.status}`
+                    : outcome.kind
+          }
         >
           {outcome.kind === 'preview' ? (
             <CircleCheck />
@@ -1144,7 +1627,11 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             ) : (
               <Info />
             )
-          ) : outcome.kind === 'replace' || outcome.kind === 'checked' || outcome.kind === 'trust' || outcome.kind === 'existing-site' || outcome.code === 'outcome-unknown' ? (
+          ) : outcome.kind === 'replace' ||
+            outcome.kind === 'checked' ||
+            outcome.kind === 'trust' ||
+            outcome.kind === 'existing-site' ||
+            outcome.code === 'outcome-unknown' ? (
             <TriangleAlert />
           ) : (
             <CircleAlert />
@@ -1160,15 +1647,26 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                     <span className="export-note-line warn" data-testid="publish-preview-unsaved">
                       <TriangleAlert aria-hidden />
                       <span id={`${targetId}-preview-unsaved`}>
-                        The preview is at <bdi dir="ltr">{outcome.preview.url}</bdi>, but the project couldn’t keep it, so it can’t be published live from here. Publish a new preview.
+                        The preview is at <bdi dir="ltr">{outcome.preview.url}</bdi>, but the project couldn’t keep it, so it can’t be
+                        published live from here. Publish a new preview.
                       </span>
                     </span>
                     {/* Not kept, so the card below doesn't offer it: its address is here to open or copy. */}
                     <span className="publish-receipt-actions">
-                      <button type="button" className="btn" aria-describedby={`${targetId}-preview-unsaved`} onClick={() => void api.app.openExternal(outcome.preview.url)}>
+                      <button
+                        type="button"
+                        className="btn"
+                        aria-describedby={`${targetId}-preview-unsaved`}
+                        onClick={() => void api.app.openExternal(outcome.preview.url)}
+                      >
                         <ExternalLink size={13} aria-hidden /> Open preview
                       </button>
-                      <button type="button" className="btn" aria-describedby={`${targetId}-preview-unsaved`} onClick={() => void navigator.clipboard.writeText(outcome.preview.url).catch(() => undefined)}>
+                      <button
+                        type="button"
+                        className="btn"
+                        aria-describedby={`${targetId}-preview-unsaved`}
+                        onClick={() => void navigator.clipboard.writeText(outcome.preview.url).catch(() => undefined)}
+                      >
                         <Copy size={13} aria-hidden /> Copy address
                       </button>
                     </span>
@@ -1177,13 +1675,23 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 {outcome.laterEdits && (
                   <span className="export-note-line warn" data-testid="publish-later-edits">
                     <TriangleAlert aria-hidden />
-                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in the preview. Publish a new preview to include them.
+                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in the preview. Publish
+                    a new preview to include them.
                   </span>
                 )}
               </>
             ) : outcome.kind === 'live' && outcome.upToDate ? (
               <>
-                <LiveReceipt receipt={outcome.receipt} primary={!!outcome.unverified && !outcome.laterEdits} title={outcome.unverified ? liveTitle(outcome) : `The live site on ${outcome.host} is already up to date.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`}>
+                <LiveReceipt
+                  receipt={outcome.receipt}
+                  primary={!!outcome.unverified && !outcome.laterEdits}
+                  title={outcome.unverified ? liveTitle(outcome) : `The live site on ${outcome.host} is already up to date.`}
+                  line={
+                    binding?.id === outcome.bindingId
+                      ? undefined
+                      : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`
+                  }
+                >
                   {outcome.unverified && (
                     <span className="publish-unverified" data-testid="publish-unverified">
                       {outcome.unverified}
@@ -1192,23 +1700,41 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 </LiveReceipt>
                 <span className="export-note-line publish-up-to-date" data-testid="publish-up-to-date">
                   <span>
-                    Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such as turning on form detection or setting a variable, publish anyway to deploy it again.
+                    Nothing was sent: the website builds the same as what {outcome.host} serves. After a change made at {outcome.host}, such
+                    as turning on form detection or setting a variable, publish anyway to deploy it again.
                   </span>
                   {/* Shown only while its target is still the one chosen (outcome, above): Publish anyway goes there. */}
-                  <button type="button" className="btn" aria-describedby={unconfirmed ? `${targetId}-password` : undefined} aria-disabled={publishOff || undefined} onClick={() => !publishOff && onPublish({ force: true })} data-testid="publish-anyway">
+                  <button
+                    type="button"
+                    className="btn"
+                    aria-describedby={unconfirmed ? `${targetId}-password` : undefined}
+                    aria-disabled={publishOff || undefined}
+                    onClick={() => !publishOff && onPublish({ force: true })}
+                    data-testid="publish-anyway"
+                  >
                     Publish anyway
                   </button>
                 </span>
                 {outcome.laterEdits && (
                   <span className="export-note-line warn" data-testid="publish-later-edits">
                     <TriangleAlert aria-hidden />
-                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t live yet. Publish again to put them online.
+                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t live yet. Publish again
+                    to put them online.
                   </span>
                 )}
               </>
             ) : outcome.kind === 'live' ? (
               <>
-                <LiveReceipt receipt={outcome.receipt} primary={!outcome.laterEdits && !restartPending} title={liveTitle(outcome)} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`}>
+                <LiveReceipt
+                  receipt={outcome.receipt}
+                  primary={!outcome.laterEdits && !restartPending}
+                  title={liveTitle(outcome)}
+                  line={
+                    binding?.id === outcome.bindingId
+                      ? undefined
+                      : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`
+                  }
+                >
                   {outcome.unverified && (
                     <span className="publish-unverified" id={`${targetId}-unverified`} data-testid="publish-unverified">
                       {outcome.unverified}
@@ -1218,7 +1744,12 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 {/* A web server's app still running the release before (#3340): restarted, and checked again, with nothing sent. */}
                 {restartPending && binding?.id === outcome.bindingId && (
                   <span className="publish-receipt-actions">
-                    <RestartAppButton describedBy={`${targetId}-unverified`} disabled={locked || !hosting.publishable} primary={!outcome.laterEdits} onRestart={hosting.restartApp} />
+                    <RestartAppButton
+                      describedBy={`${targetId}-unverified`}
+                      disabled={locked || !hosting.publishable}
+                      primary={!outcome.laterEdits}
+                      onRestart={hosting.restartApp}
+                    />
                   </span>
                 )}
                 {!outcome.firstPublish && !restartPending && outcome.formTests.length > 0 && (
@@ -1230,7 +1761,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 {outcome.laterEdits && (
                   <span className="export-note-line warn" data-testid="publish-later-edits">
                     <TriangleAlert aria-hidden />
-                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t live yet. Publish again to put them online.
+                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t live yet. Publish again
+                    to put them online.
                   </span>
                 )}
               </>
@@ -1249,7 +1781,16 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <>
                 <strong id={`${targetId}-replace`}>{outcome.message}</strong>
                 <span className="publish-receipt-actions">
-                  <button type="button" className="btn btn-primary" aria-describedby={[`${targetId}-replace`, ...(unconfirmed ? [`${targetId}-password`] : [])].join(' ')} aria-disabled={locked || unavailable || !hosting.publishable || unconfirmed || undefined} onClick={() => !(locked || unavailable || !hosting.publishable || unconfirmed) && onPublish({ replaceLive: outcome.live.deployId, ...(outcome.intent ? { intent: outcome.intent } : {}) })}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    aria-describedby={[`${targetId}-replace`, ...(unconfirmed ? [`${targetId}-password`] : [])].join(' ')}
+                    aria-disabled={locked || unavailable || !hosting.publishable || unconfirmed || undefined}
+                    onClick={() =>
+                      !(locked || unavailable || !hosting.publishable || unconfirmed) &&
+                      onPublish({ replaceLive: outcome.live.deployId, ...(outcome.intent ? { intent: outcome.intent } : {}) })
+                    }
+                  >
                     Replace live site
                   </button>
                   <button type="button" className="btn" onClick={() => (hosting.dismiss(), backToDestination())}>
@@ -1260,16 +1801,34 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </>
             ) : outcome.kind === 'trust' ? (
               <>
-                <strong id={`${targetId}-trust`}>{outcome.identity.changed ? 'The server’s identity has changed.' : 'Check the server’s identity before publishing.'}</strong>
+                <strong id={`${targetId}-trust`}>
+                  {outcome.identity.changed ? 'The server’s identity has changed.' : 'Check the server’s identity before publishing.'}
+                </strong>
                 <span id={`${targetId}-trust-message`}>{outcome.message}</span>
                 <span className="export-note-line" id={`${targetId}-fingerprint`} data-testid="publish-fingerprint">
-                  {outcome.identity.kind === 'host-key' ? 'Host key fingerprint' : 'Certificate fingerprint'}: <code>{outcome.identity.fingerprint}</code>
+                  {outcome.identity.kind === 'host-key' ? 'Host key fingerprint' : 'Certificate fingerprint'}:{' '}
+                  <code>{outcome.identity.fingerprint}</code>
                 </span>
                 <span className="publish-receipt-actions">
                   {/* Asked as the app was restarted (#3340): trusted, it is restarted again, and nothing is published, so
                       nothing in the draft that would stop a publish holds it back. */}
-                  <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`} aria-disabled={locked || (unavailable && !outcome.restart) || !hosting.publishable || undefined} onClick={() => !(locked || (unavailable && !outcome.restart) || !hosting.publishable) && void hosting.trustServer().then((ok) => ok && (outcome.restart ? void hosting.restartApp() : onPublish()))}>
-                    {outcome.restart ? (outcome.identity.changed ? 'Trust the new identity and restart the app' : 'Trust this server and restart the app') : outcome.identity.changed ? 'Trust the new identity and publish' : 'Trust this server and publish'}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`}
+                    aria-disabled={locked || (unavailable && !outcome.restart) || !hosting.publishable || undefined}
+                    onClick={() =>
+                      !(locked || (unavailable && !outcome.restart) || !hosting.publishable) &&
+                      void hosting.trustServer().then((ok) => ok && (outcome.restart ? void hosting.restartApp() : onPublish()))
+                    }
+                  >
+                    {outcome.restart
+                      ? outcome.identity.changed
+                        ? 'Trust the new identity and restart the app'
+                        : 'Trust this server and restart the app'
+                      : outcome.identity.changed
+                        ? 'Trust the new identity and publish'
+                        : 'Trust this server and publish'}
                   </button>
                   <button type="button" className="btn" onClick={() => (hosting.dismiss(), backToDestination())}>
                     {outcome.restart ? 'Don’t restart' : 'Don’t publish'}
@@ -1282,39 +1841,53 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 <span className="publish-receipt-actions">
                   {/* A Node.js app's folder is the app's own (#3339): there is no subfolder to try it in. */}
                   {binding?.kind !== 'app' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      aria-describedby={`${targetId}-existing`}
+                      aria-disabled={locked || !binding?.server || undefined}
+                      onClick={() => {
+                        if (locked || !binding?.server) return;
+                        // The web server's controls, opened from behind Change on the subfolder to try.
+                        setGitChosen(false);
+                        setChosen('web-server');
+                        setChanging(true);
+                        setSubfolder((n) => n + 1);
+                        hosting.dismiss();
+                      }}
+                    >
+                      Try it in a subfolder
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className={binding?.kind === 'app' ? 'btn btn-primary' : 'btn'}
                     aria-describedby={`${targetId}-existing`}
-                    aria-disabled={locked || !binding?.server || undefined}
-                    onClick={() => {
-                      if (locked || !binding?.server) return;
-                      // The web server's controls, opened from behind Change on the subfolder to try.
-                      setGitChosen(false);
-                      setChosen('web-server');
-                      setChanging(true);
-                      setSubfolder((n) => n + 1);
-                      hosting.dismiss();
-                    }}
+                    aria-disabled={locked || unavailable || !hosting.publishable || appWaits || undefined}
+                    onClick={() => !(locked || unavailable || !hosting.publishable || appWaits) && onPublish({ replaceSite: true })}
                   >
-                    Try it in a subfolder
-                  </button>
-                  )}
-                  <button type="button" className={binding?.kind === 'app' ? 'btn btn-primary' : 'btn'} aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || appWaits || undefined} onClick={() => !(locked || unavailable || !hosting.publishable || appWaits) && onPublish({ replaceSite: true })}>
                     Back up and replace the site
                   </button>
                 </span>
               </>
             ) : (
               <>
-                <strong className="publish-receipt-title">{outcome.code === 'outcome-unknown' ? 'We couldn’t confirm your changes are live.' : 'Publishing failed.'}</strong>
+                <strong className="publish-receipt-title">
+                  {outcome.code === 'outcome-unknown' ? 'We couldn’t confirm your changes are live.' : 'Publishing failed.'}
+                </strong>
                 <span id={`${targetId}-failed`}>
                   {outcome.message}
                   {outcome.code !== 'outcome-unknown' && binding?.receipt ? ' Your live site hasn’t changed.' : ''}
                 </span>
                 {outcome.code === 'outcome-unknown' && binding && !binding.server && (
                   <span className="publish-receipt-actions">
-                    <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-failed`} aria-disabled={locked || hosting.checking || undefined} onClick={() => !locked && !hosting.checking && void hosting.checkLive()}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      aria-describedby={`${targetId}-failed`}
+                      aria-disabled={locked || hosting.checking || undefined}
+                      onClick={() => !locked && !hosting.checking && void hosting.checkLive()}
+                    >
                       {hosting.checking ? 'Checking…' : 'Check what’s live'}
                     </button>
                   </span>
@@ -1328,24 +1901,54 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </span>
             )}
             {/* A browser sign-in that doesn't allow publishing there: allowed from here, then published again (#2637). */}
-            {outcome.kind === 'failed' && outcome.code === 'permission-required' && outcome.permission && binding && outcome.bindingId === binding.id && <HostAllowMore key={hosting.outcome?.report} provider={binding.provider} need={outcome.permission} disabled={locked} done="Allowed. Publish again." />}
+            {outcome.kind === 'failed' &&
+              outcome.code === 'permission-required' &&
+              outcome.permission &&
+              binding &&
+              outcome.bindingId === binding.id && (
+                <HostAllowMore
+                  key={hosting.outcome?.report}
+                  provider={binding.provider}
+                  need={outcome.permission}
+                  disabled={locked}
+                  done="Allowed. Publish again."
+                />
+              )}
             {outcome.kind === 'failed' &&
               outcome.warnings.map((w, i) => (
                 <span className="export-note-line" key={i}>
                   {w}
                 </span>
               ))}
-            {(outcome.kind === 'live' || outcome.kind === 'failed' || outcome.kind === 'trust' || outcome.kind === 'existing-site') && outcome.backup && <BackupLine backup={outcome.backup} />}
+            {(outcome.kind === 'live' || outcome.kind === 'failed' || outcome.kind === 'trust' || outcome.kind === 'existing-site') &&
+              outcome.backup && <BackupLine backup={outcome.backup} />}
             {/* A first publish's steps show open, under the receipt: they show once, and the notes fold. */}
-            {live?.firstPublish && !restartPending && <FirstPublishSteps url={live.receipt.url} host={binding ? HOSTING_PROVIDER_LABELS[binding.provider] : live.host} formPage={live.formPage} unverified={!!live.unverified} disabled={locked} revealDomain={revealDomain} />}
+            {live?.firstPublish && !restartPending && (
+              <FirstPublishSteps
+                url={live.receipt.url}
+                host={binding ? HOSTING_PROVIDER_LABELS[binding.provider] : live.host}
+                formPage={live.formPage}
+                unverified={!!live.unverified}
+                disabled={locked}
+                revealDomain={revealDomain}
+              />
+            )}
             {live && live.notes.length > 0 && (
-              <Disclosure className="publish-more" summary={live.notes.length === 1 ? '1 note about this publish' : `${live.notes.length} notes about this publish`} testId="publish-more">
+              <Disclosure
+                className="publish-more"
+                summary={live.notes.length === 1 ? '1 note about this publish' : `${live.notes.length} notes about this publish`}
+                testId="publish-more"
+              >
                 <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />
               </Disclosure>
             )}
             {/* A preview's notes (#3882), an earlier preview the host still has among them. */}
             {outcome.kind === 'preview' && outcome.notes.length > 0 && (
-              <Disclosure className="publish-more" summary={outcome.notes.length === 1 ? '1 note about this preview' : `${outcome.notes.length} notes about this preview`} testId="publish-preview-notes">
+              <Disclosure
+                className="publish-more"
+                summary={outcome.notes.length === 1 ? '1 note about this preview' : `${outcome.notes.length} notes about this preview`}
+                testId="publish-preview-notes"
+              >
                 <ReceiptNotes notes={outcome.notes} disabled={locked} onLeave={hosting.keep} />
               </Disclosure>
             )}
@@ -1380,12 +1983,42 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             {/* While another destination is being chosen, the card only names where it publishes now, with Cancel in
                 Publish's place: Publish waits. Otherwise Publish is the card's one button on this row (#2866). */}
             {changing && boundReady ? (
-              <button type="button" className="btn publish-change" aria-expanded aria-controls={`${targetId}-dest`} disabled={locked} onClick={() => (pendingTarget && void hosting.confirmTarget(false), setChosen(null), setGitChosen(false), setChanging(false))}>
+              <button
+                type="button"
+                className="btn publish-change"
+                aria-expanded
+                aria-controls={`${targetId}-dest`}
+                disabled={locked}
+                onClick={() => (
+                  pendingTarget && void hosting.confirmTarget(false),
+                  setChosen(null),
+                  setGitChosen(false),
+                  setChanging(false)
+                )}
+              >
                 Cancel
               </button>
             ) : stageSaid ? null : (
-              <button ref={publishRef} type="button" className={`btn ${(live && !live.laterEdits) || (!live && (siteNow === 'live' || siteNow === 'check-failed')) || changing || recovering || hosting.gone ? '' : 'btn-primary '}publish-go`} aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked && choice.developer ? [`${targetId}-static`] : []), ...((mode === 'static' && staticBlocked) || choice.pending ? [`${targetId}-picked`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...(appWaits ? [`${targetId}-app`] : []), ...describedBy].join(' ')} onClick={() => !publishOff && !hosting.checking && !pendingTarget && onPublish()}>
-                {(live && !live.laterEdits) || (!live && (siteNow === 'live' || siteNow === 'check-failed')) ? 'Publish again' : (siteNow === 'changes' && binding.receipt) || live?.laterEdits ? 'Publish changes' : 'Publish'}
+              <button
+                ref={publishRef}
+                type="button"
+                className={`btn ${(live && !live.laterEdits) || (!live && (siteNow === 'live' || siteNow === 'check-failed')) || changing || recovering || hosting.gone ? '' : 'btn-primary '}publish-go`}
+                aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined}
+                aria-describedby={[
+                  `${targetId}-state`,
+                  ...(mode === 'static' && staticBlocked && choice.developer ? [`${targetId}-static`] : []),
+                  ...((mode === 'static' && staticBlocked) || choice.pending ? [`${targetId}-picked`] : []),
+                  ...(unconfirmed ? [`${targetId}-password`] : []),
+                  ...(appWaits ? [`${targetId}-app`] : []),
+                  ...describedBy
+                ].join(' ')}
+                onClick={() => !publishOff && !hosting.checking && !pendingTarget && onPublish()}
+              >
+                {(live && !live.laterEdits) || (!live && (siteNow === 'live' || siteNow === 'check-failed'))
+                  ? 'Publish again'
+                  : (siteNow === 'changes' && binding.receipt) || live?.laterEdits
+                    ? 'Publish changes'
+                    : 'Publish'}
               </button>
             )}
           </div>
@@ -1399,7 +2032,12 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 {/* Its app still ran the release before when checked (#3340): restarted, and checked again, with nothing sent. */}
                 {appRestartPending(binding?.receipt) && (
                   <span className="publish-receipt-actions">
-                    <RestartAppButton describedBy={`${targetId}-check-said`} disabled={locked || !hosting.publishable} primary={siteNow !== 'changes'} onRestart={hosting.restartApp} />
+                    <RestartAppButton
+                      describedBy={`${targetId}-check-said`}
+                      disabled={locked || !hosting.publishable}
+                      primary={siteNow !== 'changes'}
+                      onRestart={hosting.restartApp}
+                    />
                   </span>
                 )}
               </span>
@@ -1407,26 +2045,39 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           )}
           {/* How far the publish is, with where it goes: the dialog's banner only announces it (#2898). */}
           {stageSaid && (
-            <div className={`publish-target-progress${hosting.progress?.total ? ' is-counted' : ''}`} data-testid="publish-target-progress" data-publish-stage={hosting.progress?.stage ?? 'prepare'}>
+            <div
+              className={`publish-target-progress${hosting.progress?.total ? ' is-counted' : ''}`}
+              data-testid="publish-target-progress"
+              data-publish-stage={hosting.progress?.stage ?? 'prepare'}
+            >
               {!hosting.progress?.total && <LoaderCircle className="spin" aria-hidden />}
               <span>
                 <strong>{stageSaid.title}</strong>
                 <span className="faint">{stageSaid.hint}</span>
                 {stageSaid.count && <span className="publish-target-count">{stageSaid.count}</span>}
-                {hosting.progress?.total ? <progress className="publish-target-bar" max={hosting.progress.total} value={hosting.progress.done ?? 0} aria-hidden /> : null}
+                {hosting.progress?.total ? (
+                  <progress className="publish-target-bar" max={hosting.progress.total} value={hosting.progress.done ?? 0} aria-hidden />
+                ) : null}
               </span>
             </div>
           )}
           {!(changing && boundReady) && hostPassword && (
             <div className="publish-host-password" data-testid="publish-host-password">
               <p id={`${targetId}-password`}>
-                <strong>Password protected is on.</strong> Only {HOSTING_PROVIDER_LABELS[hostPassword.provider]}’s own protection can check a password for this website. Turn it on first, then confirm it here to publish.
+                <strong>Password protected is on.</strong> Only {HOSTING_PROVIDER_LABELS[hostPassword.provider]}’s own protection can check
+                a password for this website. Turn it on first, then confirm it here to publish.
               </p>
               <PasswordHostGuides hosts={[hostPassword.provider]} />
               <label className="publish-host-password-confirm">
-                <input type="checkbox" checked={hostPassword.confirmed} disabled={locked || hosting.busy} onChange={(e) => hostPassword.onConfirm(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={hostPassword.confirmed}
+                  disabled={locked || hosting.busy}
+                  onChange={(e) => hostPassword.onConfirm(e.target.checked)}
+                />
                 <span>
-                  {HOSTING_PROVIDER_LABELS[hostPassword.provider]}’s protection is turned on for {binding.siteName}, including its live address
+                  {HOSTING_PROVIDER_LABELS[hostPassword.provider]}’s protection is turned on for {binding.siteName}, including its live
+                  address
                 </span>
               </label>
             </div>
@@ -1446,26 +2097,57 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               onDiscard={(deployId) => void hosting.discardPreview(deployId)}
             />
           )}
-          <PublishVisitorAccess key={binding.id} binding={binding} disabled={locked || hosting.busy} published={live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt} ${live.unverified ?? ''}` : undefined} />
+          <PublishVisitorAccess
+            key={binding.id}
+            binding={binding}
+            disabled={locked || hosting.busy}
+            published={
+              live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt} ${live.unverified ?? ''}` : undefined
+            }
+          />
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
-          {!(changing && boundReady) && binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} primary={siteNow === 'check-failed' && !appRestartPending(binding.receipt)} />}
+          {!(changing && boundReady) &&
+            binding.receipt &&
+            !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && (
+              <LiveReceipt receipt={binding.receipt} primary={siteNow === 'check-failed' && !appRestartPending(binding.receipt)} />
+            )}
           {/* Behind the host's own password (#2620), and not seen to ask for one: still said once the result is gone. */}
           {binding.receipt?.hostProtected && binding.receipt.smoke?.status !== 'passed' && !live && (
             <p className="publish-host-unverified" data-testid="publish-host-unverified">
               <TriangleAlert aria-hidden />
-              <span>When it was last published, {label} wasn’t seen to ask for a password. Open the site in a private window to check that it does.</span>
+              <span>
+                When it was last published, {label} wasn’t seen to ask for a password. Open the site in a private window to check that it
+                does.
+              </span>
             </p>
           )}
           {/* What Test and connect found the author's own web server can run (#3336), to copy and send: here, unless the
               web server's own controls are open below, which offer it then. */}
           {!(changing && boundReady) && binding.provider === 'web-server' && !webServerShown && <WebServerHostReport binding={binding} />}
           {/* Its Node.js app (#3343): the Setup Node.js App step until the author says it is done, then its values to hand. */}
-          {!(changing && boundReady) && binding.provider === 'web-server' && <WebServerAppCard binding={binding} disabled={locked || domains.readOnly || hosting.busy || hosting.held} refresh={hosting.refresh} describedId={`${targetId}-app`} smoke={live?.bindingId === binding.id ? (live.receipt.smoke ?? null) : undefined} />}
+          {!(changing && boundReady) && binding.provider === 'web-server' && (
+            <WebServerAppCard
+              binding={binding}
+              disabled={locked || domains.readOnly || hosting.busy || hosting.held}
+              refresh={hosting.refresh}
+              describedId={`${targetId}-app`}
+              smoke={live?.bindingId === binding.id ? (live.receipt.smoke ?? null) : undefined}
+            />
+          )}
           {!(changing && boundReady) && (
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />
               <PublishDomainsSection hosting={hosting} {...domains} disabled={locked || hosting.held} onRevealable={onRevealDomain} />
-              {bound?.capabilities.targets[binding.kind]?.rollback && !binding.server && <PublishRollback key={binding.id} binding={binding} host={label} disabled={locked || domains.readOnly || hosting.busy || hosting.held || hosting.checking} published={live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt}` : undefined} onRollback={hosting.rollback} />}
+              {bound?.capabilities.targets[binding.kind]?.rollback && !binding.server && (
+                <PublishRollback
+                  key={binding.id}
+                  binding={binding}
+                  host={label}
+                  disabled={locked || domains.readOnly || hosting.busy || hosting.held || hosting.checking}
+                  published={live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt}` : undefined}
+                  onRollback={hosting.rollback}
+                />
+              )}
             </>
           )}
           {/* Where it publishes is settled: choosing another is the card's last, quiet line (#2866). */}
@@ -1496,7 +2178,14 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           <Info aria-hidden /> <span>{otherText}</span>
         </p>
       )}
-      <section className="publish-hosts" aria-labelledby={`${targetId}-hosts`} data-testid="publish-hosts" id={`${targetId}-dest`} hidden={!destinationsOpen} ref={destRef}>
+      <section
+        className="publish-hosts"
+        aria-labelledby={`${targetId}-hosts`}
+        data-testid="publish-hosts"
+        id={`${targetId}-dest`}
+        hidden={!destinationsOpen}
+        ref={destRef}
+      >
         <h3 id={`${targetId}-hosts`}>{boundReady ? 'Publish somewhere else' : 'Where to publish'}</h3>
         {/* Not while a destination's controls are at work (a project being made and chosen): its answer would be lost. */}
         <div className="publish-dest">
@@ -1521,17 +2210,31 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           <div className="publish-dest-about" id={`${targetId}-dest-about`}>
             {/* What choosing it costs (#2663), until it is connected. The author's own web server has nothing to connect:
                 what it is stays said (#2659). A Git repository says what it is in its own controls. */}
-            {!gitChosen && (chosen || connections || problem) && (!shownConnection?.connected || shown === 'web-server') && <HostPlan provider={shown} recommended={shown === RECOMMENDED_STATIC_HOST && mode === 'static'} />}
+            {!gitChosen && (chosen || connections || problem) && (!shownConnection?.connected || shown === 'web-server') && (
+              <HostPlan provider={shown} recommended={shown === RECOMMENDED_STATIC_HOST && mode === 'static'} />
+            )}
             {movedFrom && mode === 'full' && (
               <p className="publish-dest-note" data-testid="publish-host-moved">
-                <Info aria-hidden /> <span>{HOSTING_PROVIDER_LABELS[movedFrom]} takes a static site only from SiteOrigin Builder for now, so {HOSTING_PROVIDER_LABELS[shown]} is shown instead.</span>
+                <Info aria-hidden />{' '}
+                <span>
+                  {HOSTING_PROVIDER_LABELS[movedFrom]} takes a static site only from SiteOrigin Builder for now, so{' '}
+                  {HOSTING_PROVIDER_LABELS[shown]} is shown instead.
+                </span>
               </p>
             )}
-            {firstRun && !gitChosen && shown === RECOMMENDED_STATIC_HOST && <p className="publish-dest-others">Have web hosting already, or prefer another service? Choose it above.</p>}
+            {firstRun && !gitChosen && shown === RECOMMENDED_STATIC_HOST && (
+              <p className="publish-dest-others">Have web hosting already, or prefer another service? Choose it above.</p>
+            )}
           </div>
         </div>
         {/* A host whose controls are used stays shown, though disconnecting it would leave another to show by default. */}
-        <div className="publish-host" data-testid="publish-host" data-host={shownDest} hidden={gitChosen} onFocusCapture={() => !movedFrom && setChosen(shown)}>
+        <div
+          className="publish-host"
+          data-testid="publish-host"
+          data-host={shownDest}
+          hidden={gitChosen}
+          onFocusCapture={() => !movedFrom && setChosen(shown)}
+        >
           {/* Above the host's controls, so it is said when the connections couldn't be read. Not before which host is shown
               is settled: the line would change under its reader, and focus on its link would keep the wrong host shown. */}
           {Panel && shownConnection ? (
@@ -1540,7 +2243,10 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 connection={shownConnection}
                 mode={mode}
                 binding={binding?.provider === shown ? binding : null}
-                bindings={{ static: hosting.bindings.static?.provider === shown ? hosting.bindings.static : null, full: hosting.bindings.full?.provider === shown ? hosting.bindings.full : null }}
+                bindings={{
+                  static: hosting.bindings.static?.provider === shown ? hosting.bindings.static : null,
+                  full: hosting.bindings.full?.provider === shown ? hosting.bindings.full : null
+                }}
                 disabled={locked || hosting.held || choice.saving}
                 refresh={() => {
                   setChosen(shown);
@@ -1548,7 +2254,11 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 }}
                 // Only a target for the way the website goes out now: a choice that lands after it changed (a project made,
                 // then chosen) is the other way's, and changes nothing, so the other way's kept target never changes unseen.
-                setTarget={(t) => (t && t.mode !== modeNow.current ? Promise.resolve({ ok: false, code: 'unsupported-target', message: wrongMode(t.provider) }) : hosting.setTarget(t))}
+                setTarget={(t) =>
+                  t && t.mode !== modeNow.current
+                    ? Promise.resolve({ ok: false, code: 'unsupported-target', message: wrongMode(t.provider) })
+                    : hosting.setTarget(t)
+                }
                 // The host being worked on stays the one shown, whichever else is connected once it changes.
                 hold={() => {
                   setChosen(shown);
@@ -1566,7 +2276,11 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             </HostStateId.Provider>
           ) : (
             <p className="publish-host-status">
-              <strong>{HOSTING_PROVIDER_LABELS[shown]}</strong> <span>{!connections ? 'Checking the connection…' : shownConnection?.connected ? 'Connected.' : 'Not connected.'}</span> <span className="faint">Connecting {HOSTING_PROVIDER_LABELS[shown]} and choosing its site from here isn’t available in this version yet.</span>
+              <strong>{HOSTING_PROVIDER_LABELS[shown]}</strong>{' '}
+              <span>{!connections ? 'Checking the connection…' : shownConnection?.connected ? 'Connected.' : 'Not connected.'}</span>{' '}
+              <span className="faint">
+                Connecting {HOSTING_PROVIDER_LABELS[shown]} and choosing its site from here isn’t available in this version yet.
+              </span>
             </p>
           )}
         </div>
@@ -1587,13 +2301,29 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             <TriangleAlert />
             <div className="export-note-body">
               {/* What choosing it would replace, with its address, before anything is chosen (#2866). */}
-              <strong id={`${targetId}-pending`}>Publishing will replace what’s live at {pendingTarget.live.url ? <bdi dir="ltr">{pendingTarget.live.url.replace(/\/$/, '')}</bdi> : pendingTarget.target.siteName}.</strong>
+              <strong id={`${targetId}-pending`}>
+                Publishing will replace what’s live at{' '}
+                {pendingTarget.live.url ? <bdi dir="ltr">{pendingTarget.live.url.replace(/\/$/, '')}</bdi> : pendingTarget.target.siteName}.
+              </strong>
               <span>Nothing changes there until you publish.</span>
               <span className="publish-receipt-actions">
-                <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-pending`} disabled={locked} onClick={() => void hosting.confirmTarget(true)}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  aria-describedby={`${targetId}-pending`}
+                  disabled={locked}
+                  onClick={() => void hosting.confirmTarget(true)}
+                >
                   Replace on next publish
                 </button>
-                <button type="button" className="btn" onClick={() => (void hosting.confirmTarget(false), requestAnimationFrame(() => destRef.current?.querySelector<HTMLElement>('.option-select-button')?.focus()))}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => (
+                    void hosting.confirmTarget(false),
+                    requestAnimationFrame(() => destRef.current?.querySelector<HTMLElement>('.option-select-button')?.focus())
+                  )}
+                >
                   {binding ? 'Keep current site' : 'Cancel'}
                 </button>
                 {pendingTarget.live.url && <OpenLive url={pendingTarget.live.url} describedBy={`${targetId}-pending`} />}
@@ -1609,16 +2339,28 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
         )}
       </section>
       {/* While another destination is chosen, the current one's notes wait: they are about the site being left. */}
-      {(!!binding || !!hosting.connections) && !notesFirst && !(changing && boundReady) && afterTarget && <div className="publish-after-target">{afterTarget}</div>}
+      {(!!binding || !!hosting.connections) && !notesFirst && !(changing && boundReady) && afterTarget && (
+        <div className="publish-after-target">{afterTarget}</div>
+      )}
       {/* The site type, compact (#2866): in Developer mode a choice, the chosen one explained under it; otherwise picked
           from what the site contains, and only said when there is something to say (#2798). */}
       {modeShown && (
-        <section className="publish-mode" data-testid="publish-mode" data-mode={mode} data-developer={choice.developer || undefined} aria-labelledby={`${targetId}-mode`}>
+        <section
+          className="publish-mode"
+          data-testid="publish-mode"
+          data-mode={mode}
+          data-developer={choice.developer || undefined}
+          aria-labelledby={`${targetId}-mode`}
+        >
           {modeChoice ? (
             <div className="publish-mode-row">
               <h3 id={`${targetId}-mode`}>Site type</h3>
               {/* Not while a host's controls change the target: one they choose is chosen for the way it goes out now (#2526). */}
-              <fieldset className="publish-mode-control" role="presentation" disabled={choice.disabled || locked || working || hosting.held}>
+              <fieldset
+                className="publish-mode-control"
+                role="presentation"
+                disabled={choice.disabled || locked || working || hosting.held}
+              >
                 <Segmented<HostingPublishMode>
                   radio
                   onRefused={(m) => m === 'static' && staticBlocked && setStaticTried(true)}
@@ -1628,13 +2370,19 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                   onChange={(m) => {
                     // Pressing Static site is the moment to say why it is unavailable, once endpoints are known to block it.
                     setStaticTried(m === 'static');
-                    if (choice.disabled || choice.saving || locked || working || hosting.held || (m === 'static' ? staticBlocked : fullOff)) return;
+                    if (choice.disabled || choice.saving || locked || working || hosting.held || (m === 'static' ? staticBlocked : fullOff))
+                      return;
                     // The host shown is the one the author is looking at: if this way of publishing moves it, that is said.
                     if (!chosen && !gitChosen) setChosen(shown);
                     choice.onChange(m);
                   }}
                   options={[
-                    { value: 'static', label: PUBLISH_MODE_LABELS.static, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
+                    {
+                      value: 'static',
+                      label: PUBLISH_MODE_LABELS.static,
+                      disabled: staticBlocked,
+                      ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {})
+                    },
                     { value: 'full', label: PUBLISH_MODE_LABELS.full, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
                   ]}
                 />
@@ -1646,7 +2394,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 Site type
               </h3>
               <p className="publish-mode-shown" data-testid="publish-mode-shown">
-                <strong>{PUBLISH_MODE_LABELS[shownMode]}</strong> <span className="faint">{DEPLOY_TARGET_DETAILS[shownMode === 'full' ? 'node' : 'static']}</span>
+                <strong>{PUBLISH_MODE_LABELS[shownMode]}</strong>{' '}
+                <span className="faint">{DEPLOY_TARGET_DETAILS[shownMode === 'full' ? 'node' : 'static']}</span>
               </p>
             </>
           )}
@@ -1668,17 +2417,27 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <span className="publish-mode-reason" data-testid="publish-mode-pending">
                 Its Deployment setting in Site settings still says {PUBLISH_MODE_LABELS[mode]}, so it isn’t published until that changes.{' '}
                 {choice.onFollow && (
-                  <button type="button" className="link-btn" disabled={choice.saving || locked || working || hosting.held} onClick={() => choice.onFollow?.()}>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    disabled={choice.saving || locked || working || hosting.held}
+                    onClick={() => choice.onFollow?.()}
+                  >
                     Set Deployment to {PUBLISH_MODE_LABELS[choice.pending]}
                   </button>
                 )}
               </span>
             )}
             {/* Said here too, where the choice was made: the destination above changed with it. */}
-            {movedFrom && mode === 'full' && <span className="publish-mode-reason">{HOSTING_PROVIDER_LABELS[shown]} is shown above instead of {HOSTING_PROVIDER_LABELS[movedFrom]}.</span>}
+            {movedFrom && mode === 'full' && (
+              <span className="publish-mode-reason">
+                {HOSTING_PROVIDER_LABELS[shown]} is shown above instead of {HOSTING_PROVIDER_LABELS[movedFrom]}.
+              </span>
+            )}
             {modeChoice && staticBlocked && (staticTried || mode === 'static') && (
               <span className="publish-mode-reason" id={`${targetId}-static`} data-testid="publish-static-blocked" tabIndex={-1}>
-                {staticBlockedText(choice.staticRoutes)} Choose Site with server, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+                {staticBlockedText(choice.staticRoutes)} Choose Site with server, or add <code>export const prerender = true</code> to an
+                endpoint that answers the same every time.
               </span>
             )}
             {fullOff && (modeChoice || shownMode === 'full') && (
@@ -1690,7 +2449,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           </div>
         </section>
       )}
-      <p className="publish-lock-in" data-testid="publish-lock-in" hidden={hosting.busy}>Your published website keeps working if you stop using or uninstall SiteOrigin Builder.</p>
+      <p className="publish-lock-in" data-testid="publish-lock-in" hidden={hosting.busy}>
+        Your published website keeps working if you stop using or uninstall SiteOrigin Builder.
+      </p>
     </div>
   );
 }

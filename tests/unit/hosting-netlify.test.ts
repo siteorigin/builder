@@ -10,8 +10,21 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createNetlifyAdapter, FORM_DETECTION_OFF, NETLIFY_API, netlifyVisitorAccess, type NetlifyAdapterOptions } from '../../src/main/hosting/netlify';
-import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest, type ServerBuildArtifact, type ServerDeployRequest } from '../../src/main/hosting/provider';
+import {
+  createNetlifyAdapter,
+  FORM_DETECTION_OFF,
+  NETLIFY_API,
+  netlifyVisitorAccess,
+  type NetlifyAdapterOptions
+} from '../../src/main/hosting/netlify';
+import {
+  HostingError,
+  HostingUnreachable,
+  type DeployFile,
+  type DeployRequest,
+  type ServerBuildArtifact,
+  type ServerDeployRequest
+} from '../../src/main/hosting/provider';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { ADAPTER_SERVER, BOOT, ENTRY, FUNCTION, netlifyArtifact, SERVER } from './fixtures/netlify-build';
 
@@ -40,7 +53,16 @@ function fakeNetlify() {
     { id: 'acc_books', slug: 'bookshop-team', name: 'Bookshop team', type: 'team' },
     { id: 'acc_empty', slug: 'empty-team', name: 'No sites yet' }
   ];
-  const sites: Record<string, unknown>[] = [{ id: 'site_1', name: 'bookshop', account_id: 'acc_books', account_slug: 'bookshop-team', ssl_url: 'https://books.example', url: 'http://books.example' }];
+  const sites: Record<string, unknown>[] = [
+    {
+      id: 'site_1',
+      name: 'bookshop',
+      account_id: 'acc_books',
+      account_slug: 'bookshop-team',
+      ssl_url: 'https://books.example',
+      url: 'http://books.example'
+    }
+  ];
   /** Contents Netlify already has, by SHA1, and function bundles, by SHA256. */
   const has = new Set<string>();
   const hasFns = new Set<string>();
@@ -65,7 +87,12 @@ function fakeNetlify() {
     }
   >();
   /** The variables set on site_1 (team acc_books), as Netlify keeps them. */
-  const env: Array<{ key: string; scopes?: string[]; is_secret?: boolean; values: Array<{ id?: string; context: string; value: string }> }> = [];
+  const env: Array<{
+    key: string;
+    scopes?: string[];
+    is_secret?: boolean;
+    values: Array<{ id?: string; context: string; value: string }>;
+  }> = [];
   const net = {
     requests,
     teams,
@@ -114,7 +141,8 @@ function fakeNetlify() {
       const reply = custom && custom !== 'lost' && custom !== 'cut-off' ? custom : handle(req);
       if (custom === 'lost') throw new TypeError('fetch failed');
       // Taken, and its answer's headers arrived, but its body was cut off on the way.
-      if (custom === 'cut-off') return new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }), { status: reply.status });
+      if (custom === 'cut-off')
+        return new Response(new ReadableStream({ start: (c) => c.error(new TypeError('terminated')) }), { status: reply.status });
       return new Response(reply.json === undefined ? null : JSON.stringify(reply.json), { status: reply.status, headers: reply.headers });
     }
   };
@@ -143,7 +171,8 @@ function fakeNetlify() {
   function handle(req: Req): { status: number; json?: unknown; headers?: Record<string, string> } {
     if (req.auth !== `Bearer ${TOKEN}`) return { status: 401, json: { code: 401, message: 'Access Denied: Invalid token' } };
     const p = req.path;
-    if (req.method === 'GET' && p === '/user') return { status: 200, json: { id: 'user_1', full_name: 'Sam Example', email: 'sam@example.com' } };
+    if (req.method === 'GET' && p === '/user')
+      return { status: 200, json: { id: 'user_1', full_name: 'Sam Example', email: 'sam@example.com' } };
     if (req.method === 'GET' && p === '/accounts') return { status: 200, json: teams };
     const page = /^\/sites\?filter=all&page=(\d+)&per_page=100$/.exec(p);
     if (req.method === 'GET' && page) {
@@ -156,9 +185,18 @@ function fakeNetlify() {
       const acc = teams.find((t) => t.slug === slug);
       if (!acc) return { status: 404, json: { message: 'Not Found' } };
       const name = (req.json as { name?: string }).name ?? `quiet-river-${sites.length + 1}`;
-      if (sites.some((s) => s.name === name)) return { status: 422, json: { code: 422, message: 'Validation Failed', errors: { subdomain: ['must be unique'] } } };
+      if (sites.some((s) => s.name === name))
+        return { status: 422, json: { code: 422, message: 'Validation Failed', errors: { subdomain: ['must be unique'] } } };
       // Made with form detection off, as Netlify makes a new site (#2991).
-      const site = { id: `site_${sites.length + 1}`, name, account_id: acc.id, account_slug: acc.slug, ssl_url: `https://${name}.netlify.app`, url: `http://${name}.netlify.app`, processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: true } };
+      const site = {
+        id: `site_${sites.length + 1}`,
+        name,
+        account_id: acc.id,
+        account_slug: acc.slug,
+        ssl_url: `https://${name}.netlify.app`,
+        url: `http://${name}.netlify.app`,
+        processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: true }
+      };
       sites.push(site);
       return { status: 201, json: site };
     }
@@ -166,7 +204,13 @@ function fakeNetlify() {
     if (req.method === 'GET' && siteGet) {
       const site = sites.find((s) => s.id === siteGet[1]);
       if (!site) return { status: 404 };
-      const published = [...deploys.values()].filter((d) => d.siteId === site.id && (d.published_at || (d.state === 'ready' && !d.draft && net.publishLate && ++siteAsks >= net.publishLate))).pop();
+      const published = [...deploys.values()]
+        .filter(
+          (d) =>
+            d.siteId === site.id &&
+            (d.published_at || (d.state === 'ready' && !d.draft && net.publishLate && ++siteAsks >= net.publishLate))
+        )
+        .pop();
       const other = { id: 'dpl_before', locked: net.locked };
       return { status: 200, json: { ...site, published_deploy: published && !net.locked ? { id: published.id, locked: false } : other } };
     }
@@ -180,7 +224,13 @@ function fakeNetlify() {
     const create = /^\/sites\/([^/]+)\/deploys$/.exec(p);
     if (req.method === 'POST' && create) {
       if (!sites.some((s) => s.id === create[1])) return { status: 404, json: { message: 'Not Found' } };
-      const body = req.json as { files: Record<string, string>; functions?: Record<string, string>; functions_config?: unknown; async: boolean; draft: boolean };
+      const body = req.json as {
+        files: Record<string, string>;
+        functions?: Record<string, string>;
+        functions_config?: unknown;
+        async: boolean;
+        draft: boolean;
+      };
       const required = [...new Set(Object.values(body.files).filter((s) => !has.has(s)))];
       const requiredFns = [...new Set(Object.values(body.functions ?? {}).filter((s) => !hasFns.has(s)))];
       const id = `dpl_${deploys.size + 1}`;
@@ -196,7 +246,9 @@ function fakeNetlify() {
         published_at: null,
         async: body.async,
         draft: body.draft === true,
-        formDetection: (sites.find((s) => s.id === create[1])?.processing_settings as { ignore_html_forms?: boolean } | undefined)?.ignore_html_forms === false
+        formDetection:
+          (sites.find((s) => s.id === create[1])?.processing_settings as { ignore_html_forms?: boolean } | undefined)?.ignore_html_forms ===
+          false
       };
       deploys.set(id, d);
       if (body.async) Object.assign(d, { pending: required, pendingFns: requiredFns });
@@ -254,13 +306,20 @@ function fakeNetlify() {
     if (envList && req.method === 'POST') {
       const made = req.json as typeof env;
       // Without its own scopes a plan takes only every scope a variable may have: a secret's are all but post-processing.
-      const everyScope = (v: (typeof env)[number]) => [...(v.scopes ?? [])].sort().join() === (v.is_secret ? 'builds,functions,runtime' : 'builds,functions,post-processing,runtime');
-      if (!net.envPlan.scopes && made.some((v) => v.scopes && !everyScope(v))) return { status: 403, json: { message: 'Upgrade your Netlify account to set specific scopes' } };
-      if (!net.envPlan.secrets && made.some((v) => v.is_secret)) return { status: 403, json: { message: 'Upgrade your Netlify account to use secret values' } };
+      const everyScope = (v: (typeof env)[number]) =>
+        [...(v.scopes ?? [])].sort().join() === (v.is_secret ? 'builds,functions,runtime' : 'builds,functions,post-processing,runtime');
+      if (!net.envPlan.scopes && made.some((v) => v.scopes && !everyScope(v)))
+        return { status: 403, json: { message: 'Upgrade your Netlify account to set specific scopes' } };
+      if (!net.envPlan.secrets && made.some((v) => v.is_secret))
+        return { status: 403, json: { message: 'Upgrade your Netlify account to use secret values' } };
       // A secret is never given to post-processing (which a variable without scopes reaches), nor to every context.
       if (made.some((v) => v.is_secret && (!v.scopes || v.scopes.includes('post-processing') || v.values.some((x) => x.context === 'all'))))
         return { status: 400, json: { message: 'Secret values cannot be used in the post-processing scope or the all context' } };
-      if (made.some((v) => env.some((e) => e.key === v.key))) return { status: 409, json: { message: `Environment variable ${made[0]!.key} with value ${made[0]!.values[0]!.value} already exists` } };
+      if (made.some((v) => env.some((e) => e.key === v.key)))
+        return {
+          status: 409,
+          json: { message: `Environment variable ${made[0]!.key} with value ${made[0]!.values[0]!.value} already exists` }
+        };
       env.push(...made);
       return { status: 201, json: made };
     }
@@ -326,7 +385,15 @@ function adapter(net: ReturnType<typeof fakeNetlify>, opts: NetlifyAdapterOption
 
 const request = (files: DeployFile[], extra: Partial<DeployRequest> = {}): DeployRequest & { progress: [number, number][] } => {
   const progress: [number, number][] = [];
-  return { accountId: 'acc_books', siteId: 'site_1', files, signal: new AbortController().signal, onProgress: (d, t) => progress.push([d, t]), progress, ...extra };
+  return {
+    accountId: 'acc_books',
+    siteId: 'site_1',
+    files,
+    signal: new AbortController().signal,
+    onProgress: (d, t) => progress.push([d, t]),
+    progress,
+    ...extra
+  };
 };
 
 const failing = async (p: Promise<unknown>): Promise<HostingError> => {
@@ -341,7 +408,8 @@ const failing = async (p: Promise<unknown>): Promise<HostingError> => {
 };
 
 const website = {
-  'index.html': '<!doctype html><html><body><form name="contact" method="POST" data-netlify="true"><input name="email"></form></body></html>',
+  'index.html':
+    '<!doctype html><html><body><form name="contact" method="POST" data-netlify="true"><input name="email"></form></body></html>',
   '404.html': '<!doctype html><title>Not found</title>',
   _redirects: '/old /new 301\n',
   _headers: '/*\n  X-Frame-Options: DENY\n',
@@ -356,7 +424,14 @@ describe('Netlify: connecting', () => {
   it('checks the token with the user it belongs to and names every team it reaches', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await a.verifyToken(TOKEN)).toEqual({ user: 'Sam Example', userId: 'user_1', accounts: [{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }] });
+    expect(await a.verifyToken(TOKEN)).toEqual({
+      user: 'Sam Example',
+      userId: 'user_1',
+      accounts: [
+        { id: 'acc_books', name: 'Bookshop team' },
+        { id: 'acc_empty', name: 'No sites yet' }
+      ]
+    });
     expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /user', 'GET /accounts']);
     expect(net.requests.every((r) => r.auth === `Bearer ${TOKEN}`)).toBe(true);
   });
@@ -370,13 +445,19 @@ describe('Netlify: connecting', () => {
     expect(refused.message).toMatch(/revoked or expired/);
     expect(refused.message).not.toContain(wrong);
     net.intercept = () => ({ status: 403, json: { message: `Forbidden for ${TOKEN}` } });
-    expect(await failing(a.verifyToken(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/did not let this connection/) });
+    expect(await failing(a.verifyToken(TOKEN))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringMatching(/did not let this connection/)
+    });
   });
 
   it('says an account out of credits is blocked from deploying, not that the token was refused (#3678)', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    net.intercept = () => ({ status: 403, json: { code: 403, message: 'Account credit usage exceeded - new deploys are blocked until credits are added' } });
+    net.intercept = () => ({
+      status: 403,
+      json: { code: 403, message: 'Account credit usage exceeded - new deploys are blocked until credits are added' }
+    });
     const err = await failing(a.verifyToken(TOKEN));
     expect(err.code).toBe('failed');
     expect(err.message).toMatch(/stopped new deploys.*credits are added.*billing/);
@@ -386,7 +467,10 @@ describe('Netlify: connecting', () => {
   it('reads the credits reason from `error`, where Netlify puts it, and keeps the sign-in (#4005)', async () => {
     const net = fakeNetlify();
     const { files } = filesOf(website);
-    net.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 403, json: { error: 'Account credit usage exceeded - new deploys are blocked until credits are added' } } : undefined);
+    net.intercept = (r) =>
+      r.method === 'POST' && r.path.endsWith('/deploys')
+        ? { status: 403, json: { error: 'Account credit usage exceeded - new deploys are blocked until credits are added' } }
+        : undefined;
     const err = await failing(adapter(net).a.deployFiles(TOKEN, request(files)));
     expect(err.code).toBe('failed');
     expect(err.message).toMatch(/stopped new deploys.*credits are added/);
@@ -404,7 +488,15 @@ describe('Netlify: connecting', () => {
   it('says it of the deployment request itself, even when the reason comes late in a long message (#3678)', async () => {
     const net = fakeNetlify();
     const { files } = filesOf(website);
-    net.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 403, json: { message: `${'Team plan notice. '.repeat(20)}Account credit usage exceeded - new deploys are blocked until credits are added` } } : undefined);
+    net.intercept = (r) =>
+      r.method === 'POST' && r.path.endsWith('/deploys')
+        ? {
+            status: 403,
+            json: {
+              message: `${'Team plan notice. '.repeat(20)}Account credit usage exceeded - new deploys are blocked until credits are added`
+            }
+          }
+        : undefined;
     const err = await failing(adapter(net).a.deployFiles(TOKEN, request(files)));
     expect(err.code).toBe('failed');
     expect(err.message).toMatch(/stopped new deploys.*billing/);
@@ -414,7 +506,10 @@ describe('Netlify: connecting', () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
     net.intercept = () => ({ status: 403, json: { message: 'Team plan does not allow this' } });
-    expect(await failing(a.verifyToken(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/did not let this connection.*Netlify said: Team plan does not allow this/) });
+    expect(await failing(a.verifyToken(TOKEN))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringMatching(/did not let this connection.*Netlify said: Team plan does not allow this/)
+    });
   });
 
   it('says Netlify was unreachable, or too slow, and stops at its signal', async () => {
@@ -426,7 +521,10 @@ describe('Netlify: connecting', () => {
     expect(net.requests).toHaveLength(3);
     net.intercept = () => 'hang';
     const slow = adapter(net, { requestMs: 20 }).a;
-    expect(await failing(slow.verifyToken(TOKEN))).toMatchObject({ code: 'failed', message: expect.stringMatching(/did not answer in time/) });
+    expect(await failing(slow.verifyToken(TOKEN))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/did not answer in time/)
+    });
     const stop = new AbortController();
     const pending = a.verifyToken(TOKEN, stop.signal);
     stop.abort();
@@ -437,19 +535,44 @@ describe('Netlify: connecting', () => {
 describe('Netlify: sites', () => {
   it('lists every page of sites with the team each is in, and every team, sites or not', async () => {
     const net = fakeNetlify();
-    for (let i = 2; i <= 101; i++) net.sites.push({ id: `site_${i}`, name: `site-${i}`, account_slug: 'bookshop-team', ssl_url: `https://site-${i}.netlify.app`, url: `http://site-${i}.netlify.app` });
+    for (let i = 2; i <= 101; i++)
+      net.sites.push({
+        id: `site_${i}`,
+        name: `site-${i}`,
+        account_slug: 'bookshop-team',
+        ssl_url: `https://site-${i}.netlify.app`,
+        url: `http://site-${i}.netlify.app`
+      });
     // A site in a team the token does not list, and one with too little said of it, are left out.
     net.sites.push({ id: 'site_x', name: 'elsewhere', account_id: 'acc_other', account_slug: 'other' }, { id: 'site_y' });
     const { a } = adapter(net);
     const listed = await a.listSites(TOKEN);
     expect(listed.user).toBe('Sam Example');
-    expect(listed.accounts).toEqual([{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }]);
+    expect(listed.accounts).toEqual([
+      { id: 'acc_books', name: 'Bookshop team' },
+      { id: 'acc_empty', name: 'No sites yet' }
+    ]);
     expect(listed.sites).toHaveLength(101);
     // Addresses as the app keeps them, so the editor shows them.
-    expect(listed.sites[0]).toEqual({ id: 'site_1', name: 'bookshop', accountId: 'acc_books', kind: 'site', url: 'https://books.example/' });
+    expect(listed.sites[0]).toEqual({
+      id: 'site_1',
+      name: 'bookshop',
+      accountId: 'acc_books',
+      kind: 'site',
+      url: 'https://books.example/'
+    });
     // Joined by the team's slug when the site does not name the team's ID.
-    expect(listed.sites[100]).toEqual({ id: 'site_101', name: 'site-101', accountId: 'acc_books', kind: 'site', url: 'https://site-101.netlify.app/' });
-    expect(net.requests.filter((r) => r.path.startsWith('/sites?')).map((r) => r.path)).toEqual(['/sites?filter=all&page=1&per_page=100', '/sites?filter=all&page=2&per_page=100']);
+    expect(listed.sites[100]).toEqual({
+      id: 'site_101',
+      name: 'site-101',
+      accountId: 'acc_books',
+      kind: 'site',
+      url: 'https://site-101.netlify.app/'
+    });
+    expect(net.requests.filter((r) => r.path.startsWith('/sites?')).map((r) => r.path)).toEqual([
+      '/sites?filter=all&page=1&per_page=100',
+      '/sites?filter=all&page=2&per_page=100'
+    ]);
     // Every page read: nothing past them (#3073).
     expect(listed.partial).toBeUndefined();
   });
@@ -467,11 +590,20 @@ describe('Netlify: sites', () => {
   it('makes a site in the team by its current slug, named or named by Netlify', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: ' My-Shop ', kind: 'site' })).toEqual({ id: 'site_2', name: 'my-shop', accountId: 'acc_books', kind: 'site', url: 'https://my-shop.netlify.app/' });
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: ' My-Shop ', kind: 'site' })).toEqual({
+      id: 'site_2',
+      name: 'my-shop',
+      accountId: 'acc_books',
+      kind: 'site',
+      url: 'https://my-shop.netlify.app/'
+    });
     // Open to visitors whatever the team's default visibility (#2815): a new team's makes production private.
     expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/bookshop-team/sites' });
     expect(net.requests.at(-1)!.json).toEqual({ name: 'my-shop', sso_login: false });
-    expect(await a.createSite(TOKEN, { accountId: 'acc_empty', kind: 'site' })).toMatchObject({ name: 'quiet-river-3', accountId: 'acc_empty' });
+    expect(await a.createSite(TOKEN, { accountId: 'acc_empty', kind: 'site' })).toMatchObject({
+      name: 'quiet-river-3',
+      accountId: 'acc_empty'
+    });
     expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/empty-team/sites' });
     expect(net.requests.at(-1)!.json).toEqual({ sso_login: false });
   });
@@ -479,37 +611,60 @@ describe('Netlify: sites', () => {
   it('makes a site’s address of a plain-language name (#2815)', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: 'M&M Villas', kind: 'site' })).toMatchObject({ name: 'm-m-villas', url: 'https://m-m-villas.netlify.app/' });
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: 'M&M Villas', kind: 'site' })).toMatchObject({
+      name: 'm-m-villas',
+      url: 'https://m-m-villas.netlify.app/'
+    });
     expect(net.requests.at(-1)!.json).toEqual({ name: 'm-m-villas', sso_login: false });
     // A letter that decomposes into a plain one is that letter: the Kelvin sign is k, and an accent is dropped.
-    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: '\u212Aiosk Café', kind: 'site' })).toMatchObject({ name: 'kiosk-cafe' });
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: '\u212Aiosk Café', kind: 'site' })).toMatchObject({
+      name: 'kiosk-cafe'
+    });
     // Cut to the 63 characters an address's label may have, never ending in a hyphen.
-    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: `${'a'.repeat(62)} b`, kind: 'site' })).toMatchObject({ name: 'a'.repeat(62) });
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: `${'a'.repeat(62)} b`, kind: 'site' })).toMatchObject({
+      name: 'a'.repeat(62)
+    });
   });
 
   it('refuses a name that is no address, a name taken, and a team out of reach, saying what to do', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
     // Only a name with nothing left of it once made an address is refused.
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '&& !!', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/needs letters or numbers/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '&& !!', kind: 'site' }))).toMatchObject({
+      code: 'invalid',
+      message: expect.stringMatching(/needs letters or numbers/)
+    });
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '日本', kind: 'site' }))).toMatchObject({ code: 'invalid' });
     expect(net.requests).toHaveLength(0);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'bookshop', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/already has a site named bookshop/) });
-    net.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { errors: { name: ['has a reserved word'] }, message: `token ${TOKEN}` } } : undefined);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'admin', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/keeps the name admin/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'bookshop', kind: 'site' }))).toMatchObject({
+      code: 'invalid',
+      message: expect.stringMatching(/already has a site named bookshop/)
+    });
+    net.intercept = (r) =>
+      r.method === 'POST' ? { status: 422, json: { errors: { name: ['has a reserved word'] }, message: `token ${TOKEN}` } } : undefined;
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'admin', kind: 'site' }))).toMatchObject({
+      code: 'invalid',
+      message: expect.stringMatching(/keeps the name admin/)
+    });
     net.intercept = null;
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_gone', name: 'shop', kind: 'site' }))).toMatchObject({ code: 'not-found' });
     // A lost answer is not tried again, and the author is told to look first: the site may have been made.
     const before = net.requests.length;
     net.intercept = (r) => (r.method === 'POST' ? 'lost' : undefined);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/)
+    });
     expect(net.requests.slice(before).filter((r) => r.method === 'POST')).toHaveLength(1);
     expect(net.sites.at(-1)).toMatchObject({ name: expect.stringMatching(/^quiet-river-/) });
     // Nor is a request Netlify says it timed out waiting for.
     const posts = () => net.requests.filter((r) => r.method === 'POST').length;
     const sent = posts();
     net.intercept = (r) => (r.method === 'POST' ? { status: 408 } : undefined);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/)
+    });
     expect(posts()).toBe(sent + 1);
   });
 });
@@ -591,9 +746,15 @@ describe('Netlify: who can see a site (#2815, #2990)', () => {
   });
 
   it('says a site that does not answer is not known, and stops when called off', async () => {
-    const hang = (_url: string, init: RequestInit) => new Promise<Response>((_, reject) => (init.signal!.aborted ? reject(init.signal!.reason) : init.signal!.addEventListener('abort', () => reject(init.signal!.reason))));
+    const hang = (_url: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) =>
+        init.signal!.aborted ? reject(init.signal!.reason) : init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
+      );
     // No answer is a failure, never an answer: a warning already shown stays.
-    await expect(netlifyVisitorAccess(HOME, HOSTS, hang, undefined, 5)).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/bookshop\.netlify\.app did not answer/) });
+    await expect(netlifyVisitorAccess(HOME, HOSTS, hang, undefined, 5)).rejects.toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/bookshop\.netlify\.app did not answer/)
+    });
     await expect(netlifyVisitorAccess(HOME, HOSTS, hang, new AbortController().signal, 5)).rejects.toMatchObject({ code: 'failed' });
     await expect(netlifyVisitorAccess(HOME, HOSTS, visitor('lost').visit)).rejects.toMatchObject({ code: 'failed' });
     const thrown = () => {
@@ -601,22 +762,40 @@ describe('Netlify: who can see a site (#2815, #2990)', () => {
     };
     await expect(netlifyVisitorAccess(HOME, HOSTS, thrown)).rejects.toMatchObject({ code: 'failed' });
     // A page that comes only after its time ran out is not taken as one.
-    await expect(netlifyVisitorAccess(HOME, HOSTS, () => new Promise((done) => setTimeout(() => done(new Response(null, { status: 200 })), 30)), undefined, 5)).rejects.toMatchObject({ code: 'failed' });
+    await expect(
+      netlifyVisitorAccess(
+        HOME,
+        HOSTS,
+        () => new Promise((done) => setTimeout(() => done(new Response(null, { status: 200 })), 30)),
+        undefined,
+        5
+      )
+    ).rejects.toMatchObject({ code: 'failed' });
     const stop = new AbortController();
     const asking = netlifyVisitorAccess(HOME, HOSTS, hang, stop.signal, 60_000);
     stop.abort();
     await expect(asking).rejects.toBeDefined();
     // An answer that comes in as it is called off is not given.
     const late = new AbortController();
-    await expect(netlifyVisitorAccess(HOME, HOSTS, async () => (late.abort(), new Response(null, { status: 200 })), late.signal)).rejects.toBeDefined();
+    await expect(
+      netlifyVisitorAccess(HOME, HOSTS, async () => (late.abort(), new Response(null, { status: 200 })), late.signal)
+    ).rejects.toBeDefined();
   });
 
   it('says a site that follows its team’s sign-in is private, whatever its own record says (#2990)', async () => {
     const net = fakeNetlify();
     const visited: string[] = [];
-    const { a } = adapter(net, { visit: async (url) => (visited.push(url), new Response('', { status: 401, headers: { location: 'https://app.netlify.com/edge-access?site=bookshop' } })) });
+    const { a } = adapter(net, {
+      visit: async (url) => (
+        visited.push(url),
+        new Response('', { status: 401, headers: { location: 'https://app.netlify.com/edge-access?site=bookshop' } })
+      )
+    });
     const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
-    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: false, has_password: false } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/sites/site_1' && r.method === 'GET'
+        ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: false, has_password: false } }
+        : undefined;
     expect(await a.visitorAccess!(TOKEN, target)).toBe('team');
     expect(visited).toEqual(['https://bookshop.netlify.app/']);
   });
@@ -627,7 +806,21 @@ describe('Netlify: who can see a site (#2815, #2990)', () => {
     const { a } = adapter(net, { visit: v.visit });
     const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
     // Said private to the team by its record while a visitor gets its page: the visitor's answer is what counts.
-    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', default_domain: 'bookshop.netlify.app', ssl_url: 'https://books.example', sso_login: true, sso_login_context: 'all', has_password: false } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/sites/site_1' && r.method === 'GET'
+        ? {
+            status: 200,
+            json: {
+              id: 'site_1',
+              name: 'bookshop',
+              default_domain: 'bookshop.netlify.app',
+              ssl_url: 'https://books.example',
+              sso_login: true,
+              sso_login_context: 'all',
+              has_password: false
+            }
+          }
+        : undefined;
     expect(await a.visitorAccess!(TOKEN, target)).toBe('public');
     // At its own netlify.app address, which reaches it before any custom domain points there.
     expect(v.asked.map((x) => x.url)).toEqual([HOME]);
@@ -638,9 +831,16 @@ describe('Netlify: who can see a site (#2815, #2990)', () => {
     expect(await failing(a.visitorAccess!(TOKEN, { ...target, kind: 'pages' as never }))).toMatchObject({ code: 'not-found' });
     expect(v.asked).toHaveLength(1);
     // On to its primary domain and its aliases, its own, where the team's sign-in may be asked.
-    const moved = visitor([301, { location: 'https://books.example/' }], [301, { location: 'https://shop.example/' }], [302, { location: 'https://app.netlify.com/edge-access' }]);
+    const moved = visitor(
+      [301, { location: 'https://books.example/' }],
+      [301, { location: 'https://shop.example/' }],
+      [302, { location: 'https://app.netlify.com/edge-access' }]
+    );
     const b = adapter(net, { visit: moved.visit }).a;
-    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', custom_domain: 'books.example.', domain_aliases: ['shop.example', 7] } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/sites/site_1'
+        ? { status: 200, json: { id: 'site_1', name: 'bookshop', custom_domain: 'books.example.', domain_aliases: ['shop.example', 7] } }
+        : undefined;
     expect(await b.visitorAccess!(TOKEN, target)).toBe('team');
     expect(moved.asked.map((x) => x.url)).toEqual([HOME, 'https://books.example/', 'https://shop.example/']);
     // No answer is said as Netlify's failure, not as a site nobody can see.
@@ -654,7 +854,8 @@ describe('Netlify: who can see a site (#2815, #2990)', () => {
     const { a } = adapter(net, { visit: v.visit });
     const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
     // The author's choice (#2620): its password page answers visitors.
-    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', has_password: true } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', has_password: true } } : undefined;
     expect(await a.visitorAccess!(TOKEN, target)).toBe('unknown');
     net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1' } } : undefined);
     expect(await a.visitorAccess!(TOKEN, target)).toBe('unknown');
@@ -666,9 +867,18 @@ describe('Netlify: who can see a site (#2815, #2990)', () => {
   it('says a site called off while it is asked was stopped', async () => {
     const net = fakeNetlify();
     const stop = new AbortController();
-    const { a } = adapter(net, { visit: (_url, init) => (stop.abort(), new Promise((_, reject) => (init.signal!.aborted ? reject(init.signal!.reason) : init.signal!.addEventListener('abort', () => reject(init.signal!.reason))))) });
+    const { a } = adapter(net, {
+      visit: (_url, init) => (
+        stop.abort(),
+        new Promise((_, reject) =>
+          init.signal!.aborted ? reject(init.signal!.reason) : init.signal!.addEventListener('abort', () => reject(init.signal!.reason))
+        )
+      )
+    });
     net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop' } } : undefined);
-    expect(await failing(a.visitorAccess!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' }, stop.signal))).toMatchObject({ code: 'cancelled' });
+    expect(await failing(a.visitorAccess!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' }, stop.signal))).toMatchObject({
+      code: 'cancelled'
+    });
     // Called off before it is asked: the site is never visited.
     const before = visitor([200]);
     const early = new AbortController();
@@ -689,10 +899,26 @@ describe('Netlify: what a site serves (#2656)', () => {
     expect(await a.liveDeployment(TOKEN, target)).toEqual({ deployId: outcome.deployId, deployedAt: null, url: 'https://books.example/' });
     expect(net.requests.at(-1)).toMatchObject({ method: 'GET', path: '/sites/site_1' });
     // A rollback in Netlify's dashboard publishes an earlier deploy, with its time.
-    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', ssl_url: 'https://books.example', published_deploy: { id: 'dpl_old', published_at: '2026-11-20T09:30:00Z' } } } : undefined);
-    expect(await a.liveDeployment(TOKEN, target)).toEqual({ deployId: 'dpl_old', deployedAt: '2026-11-20T09:30:00.000Z', url: 'https://books.example/' });
+    net.intercept = (r) =>
+      r.path === '/sites/site_1'
+        ? {
+            status: 200,
+            json: {
+              id: 'site_1',
+              name: 'bookshop',
+              ssl_url: 'https://books.example',
+              published_deploy: { id: 'dpl_old', published_at: '2026-11-20T09:30:00Z' }
+            }
+          }
+        : undefined;
+    expect(await a.liveDeployment(TOKEN, target)).toEqual({
+      deployId: 'dpl_old',
+      deployedAt: '2026-11-20T09:30:00.000Z',
+      url: 'https://books.example/'
+    });
     // Nothing published yet.
-    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', published_deploy: null } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', published_deploy: null } } : undefined;
     expect(await a.liveDeployment(TOKEN, target)).toBeNull();
   });
 
@@ -726,14 +952,21 @@ describe('Netlify: what a site serves (#2656)', () => {
     const resent = () => {
       if (limited) beforeRetry();
     };
-    const e = await failing(adapter(later).a.deployFiles(TOKEN, request(files, { beforeRetry: resent, beforeLive: async () => void looks++ })));
+    const e = await failing(
+      adapter(later).a.deployFiles(TOKEN, request(files, { beforeRetry: resent, beforeLive: async () => void looks++ }))
+    );
     expect(e).toMatchObject({ code: 'failed', message: 'Password protected is on.' });
     expect(limited).toBe(1);
     expect([...later.deploys.values()].every((d) => !d.published_at)).toBe(true);
     // Nor sent a first time, when it may no longer be once its file has been read.
     const slow = fakeNetlify();
     let seen = 0;
-    const held = await failing(adapter(slow).a.deployFiles(TOKEN, request(files, { beforeLive: async () => void seen++, beforeRetry: () => (seen === 2 ? beforeRetry() : undefined) })));
+    const held = await failing(
+      adapter(slow).a.deployFiles(
+        TOKEN,
+        request(files, { beforeLive: async () => void seen++, beforeRetry: () => (seen === 2 ? beforeRetry() : undefined) })
+      )
+    );
     expect(held).toMatchObject({ code: 'failed', message: 'Password protected is on.' });
     expect(slow.uploads).toHaveLength(new Set(Object.values(website).map((c) => sha1(c))).size - 1);
     expect([...slow.deploys.values()].every((d) => !d.published_at)).toBe(true);
@@ -754,7 +987,9 @@ describe('Netlify: what a site serves (#2656)', () => {
     const { files } = filesOf(website);
     let asked = 0;
     const stop = new HostingError('failed', 'The site changed while the files were uploaded.');
-    const e = await failing(a.deployFiles(TOKEN, request(files, { beforeLive: async () => void (++asked === 2 && (await Promise.reject(stop))) })));
+    const e = await failing(
+      a.deployFiles(TOKEN, request(files, { beforeLive: async () => void (++asked === 2 && (await Promise.reject(stop))) }))
+    );
     expect(e).toMatchObject({ code: 'failed', message: 'The site changed while the files were uploaded.' });
     expect(asked).toBe(2);
     // Every content Netlify needed but the last was sent, and the deployment was called off: never live.
@@ -767,12 +1002,34 @@ describe('Netlify: what a site serves (#2656)', () => {
 
 describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
   const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
-  const deploy = (id: string, extra: Record<string, unknown> = {}) => ({ id, site_id: 'site_1', state: 'ready', context: 'production', created_at: `2026-11-${id.slice(-2)}T10:00:00Z`, published_at: `2026-11-${id.slice(-2)}T10:00:05Z`, deploy_ssl_url: `https://${id}--bookshop.netlify.app`, ...extra });
+  const deploy = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    site_id: 'site_1',
+    state: 'ready',
+    context: 'production',
+    created_at: `2026-11-${id.slice(-2)}T10:00:00Z`,
+    published_at: `2026-11-${id.slice(-2)}T10:00:05Z`,
+    deploy_ssl_url: `https://${id}--bookshop.netlify.app`,
+    ...extra
+  });
   /** A site serving `live`, whose restore puts the deploy asked for live, unless `restore` answers otherwise. */
-  function history(net: ReturnType<typeof fakeNetlify>, list: unknown[], opts: { restore?: (id: string) => Reply | undefined; follows?: boolean } = {}) {
+  function history(
+    net: ReturnType<typeof fakeNetlify>,
+    list: unknown[],
+    opts: { restore?: (id: string) => Reply | undefined; follows?: boolean } = {}
+  ) {
     const state = { live: 'dpl_12' as string | null, restored: [] as string[] };
     net.intercept = (r) => {
-      if (r.method === 'GET' && r.path === '/sites/site_1') return { status: 200, json: { id: 'site_1', name: 'bookshop', ssl_url: 'https://books.example', published_deploy: state.live ? { id: state.live, published_at: '2026-11-12T10:00:05Z' } : null } };
+      if (r.method === 'GET' && r.path === '/sites/site_1')
+        return {
+          status: 200,
+          json: {
+            id: 'site_1',
+            name: 'bookshop',
+            ssl_url: 'https://books.example',
+            published_deploy: state.live ? { id: state.live, published_at: '2026-11-12T10:00:05Z' } : null
+          }
+        };
       if (r.method === 'GET' && r.path.startsWith('/sites/site_1/deploys?')) return { status: 200, json: list };
       const m = /^\/sites\/site_1\/deploys\/([^/]+)\/restore$/.exec(r.path);
       if (r.method === 'POST' && m) {
@@ -863,7 +1120,9 @@ describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
     expect(gone.code).toBe('failed');
     expect(gone.message).toMatch(/no longer has that deploy/);
     history(net, [], { restore: () => ({ status: 403, json: { message: `nope ${TOKEN}` } }), follows: false });
-    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).toMatchObject({ code: 'auth-rejected' });
+    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).toMatchObject({
+      code: 'auth-rejected'
+    });
     expect(state.restored).toEqual(['dpl_10']);
     // One POST for every refusal, none of them asked twice.
     expect(net.requests.filter((r) => r.method === 'POST').length).toBe(3);
@@ -883,14 +1142,18 @@ describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
     expect(state.restored).toEqual(['dpl_10']);
     // A server error may have been done too.
     history(net, [], { restore: () => ({ status: 502, json: {} }), follows: false });
-    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).toMatchObject({ code: 'outcome-unknown' });
+    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).toMatchObject({
+      code: 'outcome-unknown'
+    });
     // So may a request that timed out at Netlify: one taken is found by what the site serves, and not sent again.
     state = history(net, [], { restore: () => ({ status: 408, json: {} }) });
     expect(await a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal)).toMatchObject({ deployId: 'dpl_10' });
     expect(state.restored).toEqual(['dpl_10']);
     // Taken, but the site serves another after it.
     history(net, [], { follows: false });
-    expect((await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).message).toMatch(/now serves another/);
+    expect((await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', new AbortController().signal))).message).toMatch(
+      /now serves another/
+    );
   });
 
   it('sends nothing once called off before it asks, and leaves it unknown when called off after', async () => {
@@ -903,7 +1166,10 @@ describe('Netlify: earlier deploys and rolling back to one (#3880)', () => {
     expect(state.restored).toEqual([]);
     const later = new AbortController();
     history(net, [], { restore: () => (later.abort(), 'hang') });
-    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', later.signal))).toMatchObject({ code: 'outcome-unknown', deployId: 'dpl_10' });
+    expect(await failing(a.rollbackDeployment!(TOKEN, target, 'dpl_10', later.signal))).toMatchObject({
+      code: 'outcome-unknown',
+      deployId: 'dpl_10'
+    });
   });
 });
 
@@ -950,12 +1216,18 @@ describe('Netlify: checking the target before a publish builds (#2652)', () => {
   it('says a refused token, a site that is gone and a site now in another team, and nothing definite for a busy Netlify', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await failing(a.checkTarget!('nfp_revoked', target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Connect Netlify again') });
+    expect(await failing(a.checkTarget!('nfp_revoked', target, signal()))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Connect Netlify again')
+    });
     expect(await failing(a.checkTarget!(TOKEN, { ...target, siteId: 'site_gone' }, signal()))).toMatchObject({ code: 'not-found' });
     // Another site than the one asked for is not it; the same site joined to its team by slug alone still is.
     net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_other', name: 'other' } } : undefined);
     expect(await failing(a.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'not-found' });
-    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', account_id: 'acc_unlisted', account_slug: 'bookshop-team' } } : undefined);
+    net.intercept = (r) =>
+      r.path === '/sites/site_1'
+        ? { status: 200, json: { id: 'site_1', name: 'bookshop', account_id: 'acc_unlisted', account_slug: 'bookshop-team' } }
+        : undefined;
     await a.checkTarget!(TOKEN, target, signal());
     net.intercept = () => ({ status: 503 });
     const before = net.requests.length;
@@ -982,10 +1254,20 @@ describe('Netlify: deploying', () => {
     expect(create.json).toEqual({ files: Object.fromEntries(files.map((f) => [`/${f.path}`, f.sha1])), draft: false, async: false });
     // _redirects, _headers and the form's markup go as they were built; of two copies of one content, one goes.
     const uploaded = Object.fromEntries(net.uploads.map((u) => [u.path, u.bytes.toString('latin1')]));
-    expect(Object.keys(uploaded).sort()).toEqual(['_headers', '_redirects', 'images/a copy (1) 100%.png', 'images/café.svg', 'index.html', 'twin/one.css']);
-    for (const [path, bytes] of Object.entries(uploaded)) expect(bytes).toBe(Buffer.from(website[path as keyof typeof website]).toString('latin1'));
+    expect(Object.keys(uploaded).sort()).toEqual([
+      '_headers',
+      '_redirects',
+      'images/a copy (1) 100%.png',
+      'images/café.svg',
+      'index.html',
+      'twin/one.css'
+    ]);
+    for (const [path, bytes] of Object.entries(uploaded))
+      expect(bytes).toBe(Buffer.from(website[path as keyof typeof website]).toString('latin1'));
     expect(reads.sort()).toEqual(Object.keys(uploaded).sort());
-    expect(net.requests.filter((r) => r.method === 'PUT').map((r) => r.path)).toContain('/deploys/dpl_1/files/images/a%20copy%20(1)%20100%25.png');
+    expect(net.requests.filter((r) => r.method === 'PUT').map((r) => r.path)).toContain(
+      '/deploys/dpl_1/files/images/a%20copy%20(1)%20100%25.png'
+    );
     expect(net.requests.filter((r) => r.method === 'PUT').map((r) => r.path)).toContain('/deploys/dpl_1/files/images/caf%C3%A9.svg');
     // Counted from what Netlify had, to every file: the copy counts with the file uploaded for it.
     expect(req.progress[0]).toEqual([2, 9]);
@@ -1029,7 +1311,10 @@ describe('Netlify: deploying', () => {
     const net = fakeNetlify();
     net.publishLate = 3;
     const { a } = adapter(net);
-    expect(await a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'late' }).files))).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
+    expect(await a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'late' }).files))).toEqual({
+      deployId: 'dpl_1',
+      url: 'https://books.example/'
+    });
     expect(net.requests.filter((r) => r.path === '/sites/site_1').length).toBeGreaterThanOrEqual(3);
 
     const locked = fakeNetlify();
@@ -1042,12 +1327,21 @@ describe('Netlify: deploying', () => {
 
   it('says what Netlify said of a deployment that failed, never with the token', async () => {
     const net = fakeNetlify();
-    net.intercept = (r) => (r.method === 'GET' && r.path === '/sites/site_1/deploys/dpl_1' ? { status: 200, json: { id: 'dpl_1', state: 'error', error_message: 'Deploy directory has a file that is too large' } } : undefined);
+    net.intercept = (r) =>
+      r.method === 'GET' && r.path === '/sites/site_1/deploys/dpl_1'
+        ? { status: 200, json: { id: 'dpl_1', state: 'error', error_message: 'Deploy directory has a file that is too large' } }
+        : undefined;
     const { a } = adapter(net);
-    expect(await failing(a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/could not publish the new version\. It said: Deploy directory has a file that is too large/) });
+    expect(await failing(a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/could not publish the new version\. It said: Deploy directory has a file that is too large/)
+    });
     // Said back by Netlify where the quote is cut short: none of it is kept.
     const echoed = fakeNetlify();
-    echoed.intercept = (r) => (r.method === 'GET' && r.path.includes('/deploys/') ? { status: 200, json: { id: 'dpl_1', state: 'error', error_message: `${'x'.repeat(260)} Authorization: Bearer ${TOKEN}` } } : undefined);
+    echoed.intercept = (r) =>
+      r.method === 'GET' && r.path.includes('/deploys/')
+        ? { status: 200, json: { id: 'dpl_1', state: 'error', error_message: `${'x'.repeat(260)} Authorization: Bearer ${TOKEN}` } }
+        : undefined;
     const err = await failing(adapter(echoed).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)));
     expect(err.message).not.toContain(TOKEN.slice(0, 12));
   });
@@ -1055,7 +1349,10 @@ describe('Netlify: deploying', () => {
   it('refuses a file Netlify cannot take by its name before asking for anything', async () => {
     const net = fakeNetlify();
     const err = await failing(adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x', 'notes/what?.txt': 'y' }).files)));
-    expect(err).toMatchObject({ code: 'failed', message: expect.stringMatching(/cannot publish notes\/what\?\.txt: a file’s name may not have # or \?/) });
+    expect(err).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/cannot publish notes\/what\?\.txt: a file’s name may not have # or \?/)
+    });
     expect(net.requests).toEqual([]);
   });
 
@@ -1063,7 +1360,10 @@ describe('Netlify: deploying', () => {
     const net = fakeNetlify();
     net.intercept = (r) => (r.method === 'PUT' ? 'cut-off' : undefined);
     const { a } = adapter(net);
-    expect(await a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files))).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
+    expect(await a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files))).toEqual({
+      deployId: 'dpl_1',
+      url: 'https://books.example/'
+    });
     expect(net.requests.filter((r) => r.method === 'PUT')).toHaveLength(1);
     expect(net.requests.some((r) => r.path.endsWith('/cancel'))).toBe(false);
   });
@@ -1072,28 +1372,43 @@ describe('Netlify: deploying', () => {
     const { files } = filesOf({ 'index.html': 'x' });
     const revoked = adapter(fakeNetlify()).a;
     expect(await failing(revoked.deployFiles(`${TOKEN}-old`, request(files)))).toMatchObject({ code: 'auth-rejected' });
-    expect(await failing(revoked.deployFiles(TOKEN, request(files, { siteId: 'site_gone' })))).toMatchObject({ code: 'not-found', message: expect.stringMatching(/Choose the site again/) });
+    expect(await failing(revoked.deployFiles(TOKEN, request(files, { siteId: 'site_gone' })))).toMatchObject({
+      code: 'not-found',
+      message: expect.stringMatching(/Choose the site again/)
+    });
 
     // Limited once with a short wait: asked for again once, after it.
     const net = fakeNetlify();
     let limited = 0;
-    net.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') && limited++ < 1 ? { status: 429, headers: { 'Retry-After': '2' } } : undefined);
+    net.intercept = (r) =>
+      r.method === 'POST' && r.path.endsWith('/deploys') && limited++ < 1 ? { status: 429, headers: { 'Retry-After': '2' } } : undefined;
     const { a, slept } = adapter(net);
     expect(await a.deployFiles(TOKEN, request(files))).toMatchObject({ deployId: 'dpl_1' });
     expect(slept[0]).toBe(2000);
     // Limited again, or asked to wait too long: said, and asked for no more.
     const again = fakeNetlify();
-    again.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 429, headers: { 'Retry-After': '1' } } : undefined);
-    expect(await failing(adapter(again).a.deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/limiting requests/) });
+    again.intercept = (r) =>
+      r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 429, headers: { 'Retry-After': '1' } } : undefined;
+    expect(await failing(adapter(again).a.deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/limiting requests/)
+    });
     expect(again.requests.filter((r) => r.method === 'POST')).toHaveLength(2);
     const long = fakeNetlify();
-    long.intercept = (r) => (r.method === 'POST' ? { status: 429, headers: { 'X-RateLimit-Reset': String(Math.floor(Date.now() / 1000) + 3600) } } : undefined);
+    long.intercept = (r) =>
+      r.method === 'POST' ? { status: 429, headers: { 'X-RateLimit-Reset': String(Math.floor(Date.now() / 1000) + 3600) } } : undefined;
     // A day's limit says how long it is until it lifts.
-    expect(await failing(adapter(long).a.deployFiles(TOKEN, request(files)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/Try again in about 60 minutes/) });
+    expect(await failing(adapter(long).a.deployFiles(TOKEN, request(files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/Try again in about 60 minutes/)
+    });
     expect(long.requests).toHaveLength(1);
     const day = fakeNetlify();
-    day.intercept = (r) => (r.method === 'POST' ? { status: 429, headers: { 'Retry-After': new Date(Date.now() + 5 * 3600_000).toUTCString() } } : undefined);
-    expect(await failing(adapter(day).a.deployFiles(TOKEN, request(files)))).toMatchObject({ message: expect.stringMatching(/about 5 hours/) });
+    day.intercept = (r) =>
+      r.method === 'POST' ? { status: 429, headers: { 'Retry-After': new Date(Date.now() + 5 * 3600_000).toUTCString() } } : undefined;
+    expect(await failing(adapter(day).a.deployFiles(TOKEN, request(files)))).toMatchObject({
+      message: expect.stringMatching(/about 5 hours/)
+    });
   });
 
   it('never asks again for a deployment whose answer was lost: it may be live', async () => {
@@ -1105,7 +1420,9 @@ describe('Netlify: deploying', () => {
     // A server error is no definite answer either.
     const broken = fakeNetlify();
     broken.intercept = (r) => (r.method === 'POST' ? { status: 502 } : undefined);
-    expect((await failing(adapter(broken).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).code).toBe('outcome-unknown');
+    expect((await failing(adapter(broken).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).code).toBe(
+      'outcome-unknown'
+    );
   });
 
   it('tries an upload again when its answer is lost, and says nothing went live when an upload is refused', async () => {
@@ -1118,7 +1435,8 @@ describe('Netlify: deploying', () => {
 
     // Refused: the content was never taken, so the deployment cannot go live; it is called off.
     const refused = fakeNetlify();
-    refused.intercept = (r) => (r.method === 'PUT' && r.path.endsWith('/b.html') ? { status: 401, json: { message: `bad ${TOKEN}` } } : undefined);
+    refused.intercept = (r) =>
+      r.method === 'PUT' && r.path.endsWith('/b.html') ? { status: 401, json: { message: `bad ${TOKEN}` } } : undefined;
     const err = await failing(adapter(refused, { concurrency: 1 }).a.deployFiles(TOKEN, request(files)));
     expect(err.code).toBe('auth-rejected');
     expect(refused.requests.at(-1)).toMatchObject({ method: 'POST', path: '/deploys/dpl_1/cancel' });
@@ -1134,7 +1452,10 @@ describe('Netlify: deploying', () => {
     // Called off at Netlify, it cannot go live: a definite failure.
     const calledOff = fakeNetlify();
     calledOff.intercept = (r) => (r.method === 'PUT' ? 'lost' : undefined);
-    expect(await failing(adapter(calledOff).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/could not be reached/) });
+    expect(await failing(adapter(calledOff).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/could not be reached/)
+    });
   });
 
   it('calls off while waiting to ask again after a refusal: the deployment was never taken', async () => {
@@ -1142,7 +1463,9 @@ describe('Netlify: deploying', () => {
     const stop = new AbortController();
     net.intercept = (r) => (r.method === 'POST' ? { status: 429, headers: { 'Retry-After': '5' } } : undefined);
     const { a } = adapter(net, { sleep: (ms, signal) => (ms === 5000 && stop.abort(), quickSleep!(ms, signal)) });
-    expect(await failing(a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { signal: stop.signal })))).toMatchObject({ code: 'cancelled' });
+    expect(await failing(a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { signal: stop.signal })))).toMatchObject({
+      code: 'cancelled'
+    });
     expect(net.requests).toHaveLength(1);
   });
 
@@ -1151,7 +1474,10 @@ describe('Netlify: deploying', () => {
     for (const sslUrl of ['https://books.example', null]) {
       const net = fakeNetlify();
       const stop = new AbortController();
-      net.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 200, json: { id: 'dpl_7', state: 'ready', required: [], published_at: '2026-11-30T10:00:00Z', ssl_url: sslUrl } } : undefined);
+      net.intercept = (r) =>
+        r.method === 'POST' && r.path.endsWith('/deploys')
+          ? { status: 200, json: { id: 'dpl_7', state: 'ready', required: [], published_at: '2026-11-30T10:00:00Z', ssl_url: sslUrl } }
+          : undefined;
       const req = request(filesOf({ 'index.html': 'x' }).files, { signal: stop.signal, onProgress: () => stop.abort() });
       expect(await adapter(net).a.deployFiles(TOKEN, req)).toEqual({ deployId: 'dpl_7', url: 'https://books.example/' });
       expect(net.requests.some((r) => r.path.endsWith('/cancel'))).toBe(false);
@@ -1163,7 +1489,11 @@ describe('Netlify: deploying', () => {
     const net = fakeNetlify();
     const stop = new AbortController();
     net.intercept = (r) =>
-      r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 200, json: { id: 'dpl_7', name: 'bookshop', state: 'ready', required: [], published_at: '2026-11-30T10:00:00Z' } } : r.path === '/sites/site_1' ? { status: 503 } : undefined;
+      r.method === 'POST' && r.path.endsWith('/deploys')
+        ? { status: 200, json: { id: 'dpl_7', name: 'bookshop', state: 'ready', required: [], published_at: '2026-11-30T10:00:00Z' } }
+        : r.path === '/sites/site_1'
+          ? { status: 503 }
+          : undefined;
     const req = request(filesOf({ 'index.html': 'x' }).files, { signal: stop.signal, onProgress: () => stop.abort() });
     expect(await adapter(net).a.deployFiles(TOKEN, req)).toEqual({ deployId: 'dpl_7', url: 'https://bookshop.netlify.app/' });
 
@@ -1181,7 +1511,10 @@ describe('Netlify: deploying', () => {
   it('says a live deployment is served at the site’s netlify.app address when Netlify gives no HTTPS one', async () => {
     const net = fakeNetlify();
     delete net.sites[0]!.ssl_url;
-    expect(await adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files))).toEqual({ deployId: 'dpl_1', url: 'https://bookshop.netlify.app/' });
+    expect(await adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files))).toEqual({
+      deployId: 'dpl_1',
+      url: 'https://bookshop.netlify.app/'
+    });
   });
 
   it('says a run called off as called off, though its deadline passes while a read ends', async () => {
@@ -1205,7 +1538,9 @@ describe('Netlify: deploying', () => {
     const stop = new AbortController();
     stop.abort();
     const { a } = adapter(net);
-    expect(await failing(a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { signal: stop.signal })))).toMatchObject({ code: 'cancelled' });
+    expect(await failing(a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { signal: stop.signal })))).toMatchObject({
+      code: 'cancelled'
+    });
     expect(net.requests).toEqual([]);
 
     // Two files: the first read is held while the run is called off, so the second is never sent.
@@ -1261,7 +1596,10 @@ describe('Netlify: deploying', () => {
     // Live by the time it is called off: what went live is returned.
     const live = fakeNetlify();
     live.processPolls = 1000;
-    live.cancelReply = { status: 200, json: { id: 'dpl_1', state: 'ready', published_at: '2026-11-30T10:00:00Z', ssl_url: 'https://books.example' } };
+    live.cancelReply = {
+      status: 200,
+      json: { id: 'dpl_1', state: 'ready', published_at: '2026-11-30T10:00:00Z', ssl_url: 'https://books.example' }
+    };
     const stop3 = new AbortController();
     const run3 = adapter(live).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { signal: stop3.signal }));
     await new Promise((r) => setTimeout(r, 20));
@@ -1279,17 +1617,32 @@ describe('Netlify: deploying', () => {
     const stuck = fakeNetlify();
     stuck.processPolls = 100_000;
     stuck.cancelReply = { status: 500 };
-    expect((await failing(adapter(stuck, { deployMs: 40 }).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).code).toBe('outcome-unknown');
+    expect((await failing(adapter(stuck, { deployMs: 40 }).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files)))).code).toBe(
+      'outcome-unknown'
+    );
   });
 });
 
-const serverRequest = (artifact: ServerBuildArtifact, extra: Partial<ServerDeployRequest> = {}): ServerDeployRequest & { progress: [number, number][] } => {
+const serverRequest = (
+  artifact: ServerBuildArtifact,
+  extra: Partial<ServerDeployRequest> = {}
+): ServerDeployRequest & { progress: [number, number][] } => {
   const progress: [number, number][] = [];
-  return { accountId: 'acc_books', siteId: 'site_1', kind: 'site', artifact, signal: new AbortController().signal, onProgress: (d, t) => progress.push([d, t]), progress, ...extra };
+  return {
+    accountId: 'acc_books',
+    siteId: 'site_1',
+    kind: 'site',
+    artifact,
+    signal: new AbortController().signal,
+    onProgress: (d, t) => progress.push([d, t]),
+    progress,
+    ...extra
+  };
 };
 
 const FULL_ASSETS = {
-  'index.html': '<!doctype html><html><body><form name="contact" method="POST" data-netlify="true" netlify-honeypot="bot-field"><input type="hidden" name="form-name" value="contact"><input name="email"></form></body></html>',
+  'index.html':
+    '<!doctype html><html><body><form name="contact" method="POST" data-netlify="true" netlify-honeypot="bot-field"><input type="hidden" name="form-name" value="contact"><input name="email"></form></body></html>',
   '404.html': '<!doctype html><title>Not found</title>',
   'about/index.html': '<!doctype html><title>About</title>',
   '_app/immutable/app.js': 'export const start = () => {};',
@@ -1316,7 +1669,10 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
     const order: string[] = [];
     net.intercept = (r) => void order.push(`${r.method} ${r.path}`);
     const beforeLive = async () => void order.push('beforeLive');
-    expect(await a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn, beforeLive }))).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
+    expect(await a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn, beforeLive }))).toEqual({
+      deployId: 'dpl_1',
+      url: 'https://books.example/'
+    });
     const patch = net.requests.find((r) => r.method === 'PATCH')!;
     expect(patch.path).toBe('/sites/site_1');
     expect(patch.json).toEqual({ processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: false } });
@@ -1324,7 +1680,13 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
     // On when Netlify made the deployment, which is when it finds the form; the target asked about before anything is
     // written, and last, after it.
     expect(net.deploys.get('dpl_1')!.formDetection).toBe(true);
-    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual(['beforeLive', 'GET /sites/site_1', 'PATCH /sites/site_1', 'beforeLive', 'POST /sites/site_1/deploys']);
+    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual([
+      'beforeLive',
+      'GET /sites/site_1',
+      'PATCH /sites/site_1',
+      'beforeLive',
+      'POST /sites/site_1/deploys'
+    ]);
     expect(messages).toEqual([]);
   });
 
@@ -1333,10 +1695,18 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
     const { messages, warn } = said();
     const order: string[] = [];
     on.intercept = (r) => void order.push(`${r.method} ${r.path}`);
-    await adapter(on).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn, beforeLive: async () => void order.push('beforeLive') }));
+    await adapter(on).a.deployFiles(
+      TOKEN,
+      request(filesOf(contact).files, { netlifyForms: true, warn, beforeLive: async () => void order.push('beforeLive') })
+    );
     expect(on.requests.filter((r) => r.method === 'PATCH')).toEqual([]);
     expect(on.deploys.get('dpl_1')!.formDetection).toBe(true);
-    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual(['beforeLive', 'GET /sites/site_1', 'beforeLive', 'POST /sites/site_1/deploys']);
+    expect(order.slice(0, order.indexOf('POST /sites/site_1/deploys') + 1)).toEqual([
+      'beforeLive',
+      'GET /sites/site_1',
+      'beforeLive',
+      'POST /sites/site_1/deploys'
+    ]);
     expect(messages).toEqual([]);
 
     const off = withDetection(false);
@@ -1346,11 +1716,16 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
   });
 
   it('still publishes when Netlify refuses the change, and says what to do', async () => {
-    for (const reply of [{ status: 403, json: { message: 'Forbidden' } }, { status: 422, json: { message: 'Invalid processing settings' } }]) {
+    for (const reply of [
+      { status: 403, json: { message: 'Forbidden' } },
+      { status: 422, json: { message: 'Invalid processing settings' } }
+    ]) {
       const net = withDetection(false);
       net.intercept = (r) => (r.method === 'PATCH' ? reply : undefined);
       const { messages, warn } = said();
-      expect(await adapter(net).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn }))).toMatchObject({ deployId: 'dpl_1' });
+      expect(await adapter(net).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn }))).toMatchObject({
+        deployId: 'dpl_1'
+      });
       expect(net.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
       // Refused outright: not asked again what the site has.
       expect(net.requests.filter((r) => r.method === 'GET' && r.path === '/sites/site_1')).toHaveLength(1);
@@ -1368,7 +1743,11 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
     // Sent once, as a lost answer may mean Netlify has it: what the site has now is read instead, before the deployment.
     expect(net.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
     const asked = net.requests.map((r) => `${r.method} ${r.path}`);
-    expect(asked.slice(0, asked.indexOf('POST /sites/site_1/deploys'))).toEqual(['GET /sites/site_1', 'PATCH /sites/site_1', 'GET /sites/site_1']);
+    expect(asked.slice(0, asked.indexOf('POST /sites/site_1/deploys'))).toEqual([
+      'GET /sites/site_1',
+      'PATCH /sites/site_1',
+      'GET /sites/site_1'
+    ]);
     expect(net.deploys.get('dpl_1')!.formDetection).toBe(true);
     expect(messages).toEqual([]);
 
@@ -1378,7 +1757,11 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
     const later = said();
     await adapter(failed).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn: later.warn }));
     const read = failed.requests.map((r) => `${r.method} ${r.path}`);
-    expect(read.slice(0, read.indexOf('POST /sites/site_1/deploys'))).toEqual(['GET /sites/site_1', 'PATCH /sites/site_1', 'GET /sites/site_1']);
+    expect(read.slice(0, read.indexOf('POST /sites/site_1/deploys'))).toEqual([
+      'GET /sites/site_1',
+      'PATCH /sites/site_1',
+      'GET /sites/site_1'
+    ]);
     expect(later.messages).toEqual([FORM_DETECTION_OFF]);
   });
 
@@ -1394,7 +1777,15 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
 
     // Changed before the publish reached Netlify: nothing is written to the site.
     const changed = withDetection(false);
-    const refused = await failing(adapter(changed).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, beforeLive: async () => Promise.reject(new HostingError('failed', 'The site now serves another deployment.')) })));
+    const refused = await failing(
+      adapter(changed).a.deployFiles(
+        TOKEN,
+        request(filesOf(contact).files, {
+          netlifyForms: true,
+          beforeLive: async () => Promise.reject(new HostingError('failed', 'The site now serves another deployment.'))
+        })
+      )
+    );
     expect(refused.message).toBe('The site now serves another deployment.');
     expect(changed.requests).toEqual([]);
     expect(changed.sites[0]!.processing_settings).toMatchObject({ ignore_html_forms: true });
@@ -1407,15 +1798,22 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
       return 'hang';
     };
     const { messages, warn } = said();
-    const stopped = await failing(adapter(off).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, signal: caller.signal, warn })));
+    const stopped = await failing(
+      adapter(off).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, signal: caller.signal, warn }))
+    );
     expect(stopped.code).toBe('cancelled');
     expect(off.requests.some((r) => r.method === 'POST')).toBe(false);
 
     // The deployment's own deadline passes while Netlify is asked about the site.
     const slow = withDetection(false);
     slow.intercept = (r) => (r.method === 'GET' && r.path === '/sites/site_1' ? 'hang' : undefined);
-    const late = await failing(adapter(slow, { deployMs: 20 }).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn })));
-    expect([late.code, late.message]).toEqual(['failed', 'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.']);
+    const late = await failing(
+      adapter(slow, { deployMs: 20 }).a.deployFiles(TOKEN, request(filesOf(contact).files, { netlifyForms: true, warn }))
+    );
+    expect([late.code, late.message]).toEqual([
+      'failed',
+      'Netlify took too long with the deployment, so it was called off. Try publishing again in a few minutes.'
+    ]);
     expect(slow.requests.some((r) => r.method === 'PATCH' || r.method === 'POST')).toBe(false);
     expect(messages).toEqual([]);
   });
@@ -1423,15 +1821,21 @@ describe('Netlify: form detection for Netlify Forms (#2991)', () => {
   it('turns detection on before a full site’s deployment too', async () => {
     const net = withDetection(false);
     const { a } = adapter(net);
-    expect(await a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ assets: FULL_ASSETS }), { netlifyForms: true }))).toMatchObject({ deployId: 'dpl_1' });
-    expect(net.requests.filter((r) => r.method === 'PATCH').map((r) => r.json)).toEqual([{ processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: false } }]);
+    expect(await a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ assets: FULL_ASSETS }), { netlifyForms: true }))).toMatchObject({
+      deployId: 'dpl_1'
+    });
+    expect(net.requests.filter((r) => r.method === 'PATCH').map((r) => r.json)).toEqual([
+      { processing_settings: { html: { pretty_urls: true }, skip: false, ignore_html_forms: false } }
+    ]);
     expect(net.deploys.get('dpl_1')!.formDetection).toBe(true);
   });
 });
 
 describe('Netlify: full sites', () => {
   it('says it takes a full site and the site’s variables', () => {
-    expect(adapter(fakeNetlify()).a.capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true, previews: true } } });
+    expect(adapter(fakeNetlify()).a.capabilities).toEqual({
+      targets: { site: { modes: ['static', 'full'], env: true, domains: true, rollback: true, previews: true } }
+    });
   });
 
   it('sends the files and the function with its routes, uploads only the files and functions Netlify needs, and waits until it is live', async () => {
@@ -1443,9 +1847,22 @@ describe('Netlify: full sites', () => {
 
     const create = net.requests.find((r) => r.method === 'POST')!;
     expect(create.path).toBe('/sites/site_1/deploys');
-    const body = create.json as { files: Record<string, string>; functions: Record<string, string>; functions_config: unknown; draft: boolean; async: boolean };
+    const body = create.json as {
+      files: Record<string, string>;
+      functions: Record<string, string>;
+      functions_config: unknown;
+      draft: boolean;
+      async: boolean;
+    };
     // The publish folder, with the Frameworks API's headers as _headers, and none of the server code as a file.
-    expect(Object.keys(body.files).sort()).toEqual(['/404.html', '/_app/immutable/app.js', '/_headers', '/_redirects', '/about/index.html', '/index.html']);
+    expect(Object.keys(body.files).sort()).toEqual([
+      '/404.html',
+      '/_app/immutable/app.js',
+      '/_headers',
+      '/_redirects',
+      '/about/index.html',
+      '/index.html'
+    ]);
     const fn = net.fnUploads[0]!;
     expect(body.functions).toEqual({ 'sveltekit-render': sha256(fn.bytes) });
     expect(body.functions_config).toEqual({
@@ -1465,7 +1882,9 @@ describe('Netlify: full sites', () => {
     // The form's markup goes as it was built, so Netlify finds the form; the page Netlify had is not sent again.
     expect(net.uploads.map((u) => u.path).sort()).toEqual(['404.html', '_app/immutable/app.js', '_headers', '_redirects', 'index.html']);
     expect(net.uploads.find((u) => u.path === 'index.html')!.bytes.toString()).toBe(FULL_ASSETS['index.html']);
-    expect(net.uploads.find((u) => u.path === '_headers')!.bytes.toString()).toBe('/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n');
+    expect(net.uploads.find((u) => u.path === '_headers')!.bytes.toString()).toBe(
+      '/_app/immutable/*\n  cache-control: public, immutable, max-age=31536000\n'
+    );
     // Every file and the function counted, from what Netlify had.
     expect(req.progress[0]).toEqual([1, 7]);
     expect(req.progress.at(-1)).toEqual([7, 7]);
@@ -1473,7 +1892,10 @@ describe('Netlify: full sites', () => {
 
     // The same build again: Netlify has the bundle, so only the deployment is asked for.
     net.uploads.length = 0;
-    expect(await a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ assets: FULL_ASSETS })))).toEqual({ deployId: 'dpl_2', url: 'https://books.example/' });
+    expect(await a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ assets: FULL_ASSETS })))).toEqual({
+      deployId: 'dpl_2',
+      url: 'https://books.example/'
+    });
     expect(net.fnUploads).toHaveLength(1);
     expect(net.uploads).toEqual([]);
     expect((net.requests.filter((r) => r.method === 'POST').at(-1)!.json as { functions: object }).functions).toEqual(body.functions);
@@ -1495,9 +1917,13 @@ describe('Netlify: full sites', () => {
   it('says a function bundle Netlify refuses, and calls the deployment off', async () => {
     for (const status of [400, 413, 422]) {
       const net = fakeNetlify();
-      net.intercept = (r) => (r.method === 'PUT' && r.path.includes('/functions/') ? { status, json: { message: `Invalid bundle for ${TOKEN}` } } : undefined);
+      net.intercept = (r) =>
+        r.method === 'PUT' && r.path.includes('/functions/') ? { status, json: { message: `Invalid bundle for ${TOKEN}` } } : undefined;
       const err = await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ assets: FULL_ASSETS }))));
-      expect(err).toMatchObject({ code: 'failed', message: expect.stringContaining(`Netlify refused the website’s server code (its function sveltekit-render, error ${status})`) });
+      expect(err).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining(`Netlify refused the website’s server code (its function sveltekit-render, error ${status})`)
+      });
       expect(net.requests.filter((r) => r.path.includes('/functions/'))).toHaveLength(1);
       expect(net.requests.some((r) => r.path === '/deploys/dpl_1/cancel')).toBe(true);
     }
@@ -1514,20 +1940,37 @@ describe('Netlify: full sites', () => {
     const net = fakeNetlify();
     net.intercept = (r) =>
       r.method === 'GET' && r.path === '/sites/site_1/deploys/dpl_1' && net.fnUploads.length
-        ? { status: 200, json: { id: 'dpl_1', state: 'error', error_message: `Failed to bundle function sveltekit-render: Cannot find module 'fake-kit/node' (token ${TOKEN})` } }
+        ? {
+            status: 200,
+            json: {
+              id: 'dpl_1',
+              state: 'error',
+              error_message: `Failed to bundle function sveltekit-render: Cannot find module 'fake-kit/node' (token ${TOKEN})`
+            }
+          }
         : undefined;
     const err = await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ assets: FULL_ASSETS }))));
-    expect(err).toMatchObject({ code: 'failed', message: expect.stringMatching(/could not publish the new version\. It said: Failed to bundle function sveltekit-render: Cannot find module 'fake-kit\/node'/) });
+    expect(err).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(
+        /could not publish the new version\. It said: Failed to bundle function sveltekit-render: Cannot find module 'fake-kit\/node'/
+      )
+    });
   });
 
   it('is limited as any deployment is, and tries a function’s upload again after a short wait', async () => {
     const limited = fakeNetlify();
-    limited.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 429, headers: { 'Retry-After': '1' } } : undefined);
-    expect(await failing(adapter(limited).a.deployServer!(TOKEN, serverRequest(netlifyArtifact())))).toMatchObject({ code: 'failed', message: expect.stringMatching(/limiting requests/) });
+    limited.intercept = (r) =>
+      r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 429, headers: { 'Retry-After': '1' } } : undefined;
+    expect(await failing(adapter(limited).a.deployServer!(TOKEN, serverRequest(netlifyArtifact())))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/limiting requests/)
+    });
     expect(limited.requests.filter((r) => r.method === 'POST')).toHaveLength(2);
     const once = fakeNetlify();
     let left = 1;
-    once.intercept = (r) => (r.method === 'PUT' && r.path.includes('/functions/') && left-- > 0 ? { status: 429, headers: { 'Retry-After': '1' } } : undefined);
+    once.intercept = (r) =>
+      r.method === 'PUT' && r.path.includes('/functions/') && left-- > 0 ? { status: 429, headers: { 'Retry-After': '1' } } : undefined;
     expect(await adapter(once).a.deployServer!(TOKEN, serverRequest(netlifyArtifact()))).toMatchObject({ deployId: 'dpl_1' });
     expect(once.fnUploads).toHaveLength(1);
   });
@@ -1541,8 +1984,21 @@ describe('Netlify: full sites', () => {
     ] as const) {
       const net = fakeNetlify();
       // Netlify has the deployment, so calling it off is confirmed.
-      net.deploys.set('dpl_1', { id: 'dpl_1', siteId: 'site_1', files: {}, state: 'uploading', required: [], requiredFns: [], polls: 0, published_at: null, async: false });
-      net.intercept = (r) => (r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 200, json: { id: 'dpl_1', state: 'uploading', required: [], required_functions } } : undefined);
+      net.deploys.set('dpl_1', {
+        id: 'dpl_1',
+        siteId: 'site_1',
+        files: {},
+        state: 'uploading',
+        required: [],
+        requiredFns: [],
+        polls: 0,
+        published_at: null,
+        async: false
+      });
+      net.intercept = (r) =>
+        r.method === 'POST' && r.path.endsWith('/deploys')
+          ? { status: 200, json: { id: 'dpl_1', state: 'uploading', required: [], required_functions } }
+          : undefined;
       const err = await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(netlifyArtifact())));
       expect(err.code).toBe('failed');
       expect(err.message).toMatch(said);
@@ -1551,17 +2007,30 @@ describe('Netlify: full sites', () => {
   });
 
   it('refuses a build it cannot publish before asking Netlify for anything', async () => {
-    for (const artifact of [netlifyArtifact({ config: { 'config.json': JSON.stringify({ redirects: [] }) } }), netlifyArtifact({ server: { ...SERVER, [FUNCTION]: ENTRY.replace(/export const config[\s\S]*/, '') } })]) {
+    for (const artifact of [
+      netlifyArtifact({ config: { 'config.json': JSON.stringify({ redirects: [] }) } }),
+      netlifyArtifact({ server: { ...SERVER, [FUNCTION]: ENTRY.replace(/export const config[\s\S]*/, '') } })
+    ]) {
       const net = fakeNetlify();
-      expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(artifact)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/cannot publish yet, so nothing was published/) });
+      expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(artifact)))).toMatchObject({
+        code: 'failed',
+        message: expect.stringMatching(/cannot publish yet, so nothing was published/)
+      });
       expect(net.requests).toEqual([]);
     }
     // The adapter's own server code, which imports SvelteKit by name from no node_modules, would answer HTTP 502 (#2992).
     const unbundled = fakeNetlify();
-    expect(await failing(adapter(unbundled).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: ADAPTER_SERVER }))))).toMatchObject({ code: 'failed', message: expect.stringMatching(/imports the package @sveltejs\/kit\/node \(in serverless\.js\).*nothing was published/) });
+    expect(
+      await failing(adapter(unbundled).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: ADAPTER_SERVER }))))
+    ).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/imports the package @sveltejs\/kit\/node \(in serverless\.js\).*nothing was published/)
+    });
     expect(unbundled.requests).toEqual([]);
     const worker = fakeNetlify();
-    expect(await failing(adapter(worker).a.deployServer!(TOKEN, serverRequest(netlifyArtifact(), { kind: 'worker' })))).toMatchObject({ code: 'unsupported-target' });
+    expect(await failing(adapter(worker).a.deployServer!(TOKEN, serverRequest(netlifyArtifact(), { kind: 'worker' })))).toMatchObject({
+      code: 'unsupported-target'
+    });
     expect(worker.requests).toEqual([]);
   });
 
@@ -1570,19 +2039,35 @@ describe('Netlify: full sites', () => {
     const stop = new AbortController();
     const base = netlifyArtifact();
     const reads: string[] = [];
-    const artifact = { ...base, server: { ...base.server, files: base.server.files.map((f, i) => ({ ...f, read: async () => (reads.push(f.path), i === 0 && stop.abort(), f.read()) })) } };
-    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(artifact, { signal: stop.signal })))).toMatchObject({ code: 'cancelled' });
+    const artifact = {
+      ...base,
+      server: {
+        ...base.server,
+        files: base.server.files.map((f, i) => ({ ...f, read: async () => (reads.push(f.path), i === 0 && stop.abort(), f.read()) }))
+      }
+    };
+    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(artifact, { signal: stop.signal })))).toMatchObject({
+      code: 'cancelled'
+    });
     // Nothing read once it was called off.
     expect(reads).toEqual([base.server.files[0]!.path]);
     const at = (read: () => Promise<Buffer>) => {
       const a = netlifyArtifact();
       return { ...a, server: { ...a.server, files: a.server.files.map((f, i) => (i === 1 ? { ...f, read } : f)) } };
     };
-    const changed = at(async () => Promise.reject(new DeployListError('bundle/sveltekit-render.mjs changed after the website was checked, so it was not uploaded.')));
-    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(changed)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/bundle\/sveltekit-render\.mjs changed after the website was checked/) });
+    const changed = at(async () =>
+      Promise.reject(new DeployListError('bundle/sveltekit-render.mjs changed after the website was checked, so it was not uploaded.'))
+    );
+    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(changed)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/bundle\/sveltekit-render\.mjs changed after the website was checked/)
+    });
     // Any other failure is said without quoting it.
     const odd = at(async () => Promise.reject(new Error(`EIO reading ${TOKEN}`)));
-    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(odd)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/could not be made ready for Netlify/) });
+    expect(await failing(adapter(net).a.deployServer!(TOKEN, serverRequest(odd)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/could not be made ready for Netlify/)
+    });
     expect(net.requests).toEqual([]);
   });
 
@@ -1595,13 +2080,17 @@ describe('Netlify: full sites', () => {
     const going = fakeNetlify();
     going.intercept = (r) => (r.method === 'PUT' && r.path.includes('/functions/') ? 'lost' : undefined);
     going.cancelReply = { status: 200, json: { id: 'dpl_1', state: 'processing' } };
-    expect(await failing(adapter(going).a.deployServer!(TOKEN, serverRequest(netlifyArtifact())))).toMatchObject({ code: 'outcome-unknown' });
+    expect(await failing(adapter(going).a.deployServer!(TOKEN, serverRequest(netlifyArtifact())))).toMatchObject({
+      code: 'outcome-unknown'
+    });
   });
 
   it('names the Node.js version the function asks for in its upload', async () => {
     const net = fakeNetlify();
     const entry = ENTRY.replace('"preferStatic": true', '"preferStatic": true,\n\t"nodeVersion": "22"');
-    expect(await adapter(net).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: { ...SERVER, [FUNCTION]: entry } })))).toMatchObject({ deployId: 'dpl_1' });
+    expect(
+      await adapter(net).a.deployServer!(TOKEN, serverRequest(netlifyArtifact({ server: { ...SERVER, [FUNCTION]: entry } })))
+    ).toMatchObject({ deployId: 'dpl_1' });
     expect(net.fnUploads[0]!.query).toBe('?runtime=nodejs22.x&invocation_mode=stream');
   });
 });
@@ -1622,7 +2111,9 @@ describe('Netlify: environment variables', () => {
     const names = await adapter(net).a.listEnv!(TOKEN, target, ['MAIL_TO', 'API_KEY', 'PREVIEW_ONLY', 'BUILD_ONLY', 'MISSING', 'API_KEY']);
     expect(names).toEqual(['MAIL_TO', 'API_KEY']);
     expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /accounts/acc_books/env?site_id=site_1']);
-    expect(await failing(adapter(net).a.listEnv!(TOKEN, { ...target, siteId: 'site_gone' }, ['API_KEY']))).toMatchObject({ code: 'not-found' });
+    expect(await failing(adapter(net).a.listEnv!(TOKEN, { ...target, siteId: 'site_gone' }, ['API_KEY']))).toMatchObject({
+      code: 'not-found'
+    });
     expect(await failing(adapter(net).a.listEnv!(`${TOKEN}-old`, target, ['API_KEY']))).toMatchObject({ code: 'auth-rejected' });
   });
 
@@ -1630,32 +2121,56 @@ describe('Netlify: environment variables', () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
     expect(await a.setEnv!(TOKEN, target, 'API_KEY', VALUE)).toBeUndefined();
-    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /accounts/acc_books/env/API_KEY?site_id=site_1', 'POST /accounts/acc_books/env?site_id=site_1']);
+    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /accounts/acc_books/env/API_KEY?site_id=site_1',
+      'POST /accounts/acc_books/env?site_id=site_1'
+    ]);
     // Secret, and for the site's functions alone (#3201).
-    expect(net.requests[1]!.json).toEqual([{ key: 'API_KEY', scopes: ['functions'], is_secret: true, values: [{ context: 'production', value: VALUE }] }]);
+    expect(net.requests[1]!.json).toEqual([
+      { key: 'API_KEY', scopes: ['functions'], is_secret: true, values: [{ context: 'production', value: VALUE }] }
+    ]);
     expect(await a.listEnv!(TOKEN, target, ['API_KEY'])).toEqual(['API_KEY']);
     net.requests.length = 0;
     await a.setEnv!(TOKEN, target, 'API_KEY', `${VALUE}-2`);
-    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /accounts/acc_books/env/API_KEY?site_id=site_1', 'PATCH /accounts/acc_books/env/API_KEY?site_id=site_1']);
+    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /accounts/acc_books/env/API_KEY?site_id=site_1',
+      'PATCH /accounts/acc_books/env/API_KEY?site_id=site_1'
+    ]);
     expect(net.requests[1]!.json).toEqual({ context: 'production', value: `${VALUE}-2` });
-    expect(net.env).toEqual([{ key: 'API_KEY', scopes: ['functions'], is_secret: true, values: [{ context: 'production', value: `${VALUE}-2` }] }]);
+    expect(net.env).toEqual([
+      { key: 'API_KEY', scopes: ['functions'], is_secret: true, values: [{ context: 'production', value: `${VALUE}-2` }] }
+    ]);
   });
 
   it('removes the published site’s value alone, by its ID, and leaves every other context’s (#3202)', async () => {
     const net = fakeNetlify();
     net.env.push(
-      { key: 'API_KEY', scopes: ['functions'], values: [{ id: 'v_prod', context: 'production', value: VALUE }, { id: 'v_prev', context: 'deploy-preview', value: 'preview' }] },
+      {
+        key: 'API_KEY',
+        scopes: ['functions'],
+        values: [
+          { id: 'v_prod', context: 'production', value: VALUE },
+          { id: 'v_prev', context: 'deploy-preview', value: 'preview' }
+        ]
+      },
       { key: 'MAIL_TO', values: [{ id: 'v_mail', context: 'production', value: 'a@b.example' }] }
     );
     const { a } = adapter(net);
     expect(await a.removeEnv!(TOKEN, target, 'API_KEY')).toBeUndefined();
-    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /accounts/acc_books/env/API_KEY?site_id=site_1', 'DELETE /accounts/acc_books/env/API_KEY/value/v_prod?site_id=site_1']);
+    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /accounts/acc_books/env/API_KEY?site_id=site_1',
+      'DELETE /accounts/acc_books/env/API_KEY/value/v_prod?site_id=site_1'
+    ]);
     expect(net.env[0]!.values).toEqual([{ id: 'v_prev', context: 'deploy-preview', value: 'preview' }]);
     // Production its only context: still its value alone, so a preview's added since it was read stays.
     net.requests.length = 0;
-    net.intercept = (r) => (r.method === 'DELETE' ? (net.env[1]!.values.push({ id: 'v_late', context: 'branch-deploy', value: 'late' }), undefined) : undefined);
+    net.intercept = (r) =>
+      r.method === 'DELETE' ? (net.env[1]!.values.push({ id: 'v_late', context: 'branch-deploy', value: 'late' }), undefined) : undefined;
     expect(await a.removeEnv!(TOKEN, target, 'MAIL_TO')).toBeUndefined();
-    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /accounts/acc_books/env/MAIL_TO?site_id=site_1', 'DELETE /accounts/acc_books/env/MAIL_TO/value/v_mail?site_id=site_1']);
+    expect(net.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /accounts/acc_books/env/MAIL_TO?site_id=site_1',
+      'DELETE /accounts/acc_books/env/MAIL_TO/value/v_mail?site_id=site_1'
+    ]);
     expect(net.env[1]!.values).toEqual([{ id: 'v_late', context: 'branch-deploy', value: 'late' }]);
     expect(await a.listEnv!(TOKEN, target, ['API_KEY', 'MAIL_TO'])).toEqual([]);
   });
@@ -1669,24 +2184,46 @@ describe('Netlify: environment variables', () => {
     expect(net.requests.filter((r) => r.method !== 'GET')).toEqual([]);
     // The variable gone, but the site with it: no such site is not a variable removed.
     expect(await failing(a.removeEnv!(TOKEN, { ...target, siteId: 'site_gone' }, 'MISSING'))).toMatchObject({ code: 'not-found' });
-    expect(await failing(a.removeEnv!(TOKEN, { ...target, kind: 'worker' as unknown as 'site' }, 'MISSING'))).toMatchObject({ code: 'unsupported-target' });
+    expect(await failing(a.removeEnv!(TOKEN, { ...target, kind: 'worker' as unknown as 'site' }, 'MISSING'))).toMatchObject({
+      code: 'unsupported-target'
+    });
   });
 
   it('removes nothing every context shares, nothing kept from the site’s functions, and nothing it cannot read (#3202)', async () => {
     const net = fakeNetlify();
     net.env.push(
       { key: 'ALL', values: [{ id: 'v_all', context: 'all', value: VALUE }] },
-      { key: 'ALL_AND_PROD', values: [{ id: 'v_all2', context: 'all', value: VALUE }, { id: 'v_p2', context: 'production', value: VALUE }] },
+      {
+        key: 'ALL_AND_PROD',
+        values: [
+          { id: 'v_all2', context: 'all', value: VALUE },
+          { id: 'v_p2', context: 'production', value: VALUE }
+        ]
+      },
       { key: 'BUILD_ONLY', scopes: ['builds'], values: [{ id: 'v_b', context: 'production', value: 'x' }] },
       { key: 'NO_ID', values: [{ context: 'production', value: 'x' }] },
-      { key: 'TWICE', values: [{ id: 'v_t1', context: 'production', value: 'x' }, { id: 'v_t2', context: 'production', value: 'y' }] }
+      {
+        key: 'TWICE',
+        values: [
+          { id: 'v_t1', context: 'production', value: 'x' },
+          { id: 'v_t2', context: 'production', value: 'y' }
+        ]
+      }
     );
     const { a } = adapter(net);
-    for (const name of ['ALL', 'ALL_AND_PROD']) expect(await failing(a.removeEnv!(TOKEN, target, name)), name).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('every deploy context') });
-    expect(await failing(a.removeEnv!(TOKEN, target, 'BUILD_ONLY'))).toMatchObject({ code: 'invalid', message: expect.stringContaining('other uses than the site’s functions') });
+    for (const name of ['ALL', 'ALL_AND_PROD'])
+      expect(await failing(a.removeEnv!(TOKEN, target, name)), name).toMatchObject({
+        code: 'unsupported-target',
+        message: expect.stringContaining('every deploy context')
+      });
+    expect(await failing(a.removeEnv!(TOKEN, target, 'BUILD_ONLY'))).toMatchObject({
+      code: 'invalid',
+      message: expect.stringContaining('other uses than the site’s functions')
+    });
     for (const name of ['NO_ID', 'TWICE']) expect(await failing(a.removeEnv!(TOKEN, target, name)), name).toMatchObject({ code: 'failed' });
     // Not found by its name while the site's list still has it: no proof it is gone.
-    net.intercept = (r) => (r.method === 'GET' && r.path.startsWith('/accounts/acc_books/env/ALL?') ? { status: 404, json: { message: 'Not Found' } } : undefined);
+    net.intercept = (r) =>
+      r.method === 'GET' && r.path.startsWith('/accounts/acc_books/env/ALL?') ? { status: 404, json: { message: 'Not Found' } } : undefined;
     expect(await failing(a.removeEnv!(TOKEN, target, 'ALL'))).toMatchObject({ code: 'failed' });
     // A read that failed sent nothing: said as a failure, not as a removal that may have happened.
     for (const status of [502, 408]) {
@@ -1706,16 +2243,26 @@ describe('Netlify: environment variables', () => {
     gone.intercept = (r) => (r.method === 'DELETE' ? ((gone.env.length = 0), undefined) : undefined);
     expect(await adapter(gone).a.removeEnv!(TOKEN, target, 'API_KEY')).toBeUndefined();
     const replaced = fresh();
-    replaced.intercept = (r) => (r.method === 'DELETE' ? ((replaced.env[0]!.values = [{ id: 'v_new', context: 'production', value: 'new' }]), undefined) : undefined);
-    expect(await failing(adapter(replaced).a.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({ code: 'failed', message: expect.stringContaining('changed at Netlify while it was being removed') });
+    replaced.intercept = (r) =>
+      r.method === 'DELETE' ? ((replaced.env[0]!.values = [{ id: 'v_new', context: 'production', value: 'new' }]), undefined) : undefined;
+    expect(await failing(adapter(replaced).a.removeEnv!(TOKEN, target, 'API_KEY'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('changed at Netlify while it was being removed')
+    });
     expect(replaced.env[0]!.values).toEqual([{ id: 'v_new', context: 'production', value: 'new' }]);
     for (const reply of ['lost', { status: 502 }, { status: 408 }] as const) {
       const net = fresh();
       net.intercept = (r) => (r.method === 'DELETE' ? reply : undefined);
       const err = await failing(adapter(net).a.removeEnv!(TOKEN, target, 'API_KEY'));
-      expect(err, JSON.stringify(reply)).toMatchObject({ code: 'outcome-unknown', message: expect.stringContaining('may or may not still have API_KEY') });
+      expect(err, JSON.stringify(reply)).toMatchObject({
+        code: 'outcome-unknown',
+        message: expect.stringContaining('may or may not still have API_KEY')
+      });
       expect(err.message).not.toContain(VALUE);
-      expect(net.requests.filter((r) => r.method === 'DELETE'), JSON.stringify(reply)).toHaveLength(1);
+      expect(
+        net.requests.filter((r) => r.method === 'DELETE'),
+        JSON.stringify(reply)
+      ).toHaveLength(1);
     }
     const refused = fresh();
     refused.intercept = (r) => (r.method === 'DELETE' ? { status: 422, json: { message: `No: ${VALUE}` } } : undefined);
@@ -1724,7 +2271,10 @@ describe('Netlify: environment variables', () => {
     expect(err.message).not.toContain(VALUE);
     const stop = new AbortController();
     stop.abort();
-    expect(await failing(adapter(fresh()).a.removeEnv!(TOKEN, target, 'API_KEY', stop.signal))).toMatchObject({ code: 'cancelled', message: 'API_KEY was not removed from Netlify.' });
+    expect(await failing(adapter(fresh()).a.removeEnv!(TOKEN, target, 'API_KEY', stop.signal))).toMatchObject({
+      code: 'cancelled',
+      message: 'API_KEY was not removed from Netlify.'
+    });
   });
 
   it('makes a new variable as private as the account’s plan lets, each asked for only once the last was refused', async () => {
@@ -1744,7 +2294,8 @@ describe('Netlify: environment variables', () => {
     // A refusal said as a bad request is taken the same way.
     let first = true;
     const bad = fakeNetlify();
-    bad.intercept = (r) => (r.method === 'POST' && first ? ((first = false), { status: 400, json: { message: 'Invalid scopes' } }) : undefined);
+    bad.intercept = (r) =>
+      r.method === 'POST' && first ? ((first = false), { status: 400, json: { message: 'Invalid scopes' } }) : undefined;
     await adapter(bad).a.setEnv!(TOKEN, target, 'API_KEY', VALUE);
     expect(posts(bad)).toEqual([A, C]);
     expect(bad.env).toEqual(C);
@@ -1752,14 +2303,21 @@ describe('Netlify: environment variables', () => {
     const refused = fakeNetlify();
     refused.envPlan = { scopes: true, secrets: false };
     const err = await failing(adapter(refused).a.setEnv!(TOKEN, target, 'API_KEY', VALUE));
-    expect(err).toMatchObject({ code: 'failed', remedy: true, message: expect.stringMatching(/^Netlify did not let API_KEY be made as a secret .*plan.*Set it in the site’s settings at Netlify\.$/) });
+    expect(err).toMatchObject({
+      code: 'failed',
+      remedy: true,
+      message: expect.stringMatching(/^Netlify did not let API_KEY be made as a secret .*plan.*Set it in the site’s settings at Netlify\.$/)
+    });
     expect(err.message).not.toContain(VALUE);
     expect(posts(refused)).toEqual([A, C]);
     expect(refused.env).toEqual([]);
     // Refused for something else, with the value said back: said as before, and never asked for without secrecy.
     const echoed = fakeNetlify();
     echoed.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { message: 'Invalid value "my-secret-key"' } } : undefined);
-    expect(await failing(adapter(echoed).a.setEnv!(TOKEN, target, 'API_KEY', 'my-secret-key'))).toMatchObject({ code: 'failed', message: expect.stringMatching(/Netlify did not set API_KEY \(error 422\)/) });
+    expect(await failing(adapter(echoed).a.setEnv!(TOKEN, target, 'API_KEY', 'my-secret-key'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/Netlify did not set API_KEY \(error 422\)/)
+    });
     expect(posts(echoed)).toHaveLength(2);
     expect(posts(echoed).every((p) => (p as typeof A)[0]!.is_secret === true)).toBe(true);
   });
@@ -1788,7 +2346,10 @@ describe('Netlify: environment variables', () => {
     stopped.envPlan = { scopes: false, secrets: true };
     const stop = new AbortController();
     stopped.intercept = (r) => (r.method === 'POST' ? (stop.abort(), undefined) : undefined);
-    expect(await failing(adapter(stopped).a.setEnv!(TOKEN, target, 'API_KEY', VALUE, stop.signal))).toMatchObject({ code: 'cancelled', message: 'API_KEY was not set on Netlify.' });
+    expect(await failing(adapter(stopped).a.setEnv!(TOKEN, target, 'API_KEY', VALUE, stop.signal))).toMatchObject({
+      code: 'cancelled',
+      message: 'API_KEY was not set on Netlify.'
+    });
     expect(posts(stopped)).toEqual([A]);
     expect(stopped.env).toEqual([]);
     // Refused for anything but what was asked: said at once.
@@ -1802,8 +2363,14 @@ describe('Netlify: environment variables', () => {
     for (const status of [409, 429]) {
       const net = fakeNetlify();
       net.envPlan = { scopes: false, secrets: true };
-      net.intercept = (r) => (r.method === 'POST' && (r.json as typeof A)[0]!.scopes.length === 3 ? { status, headers: { 'Retry-After': '1' }, json: { message: 'No secret here' } } : undefined);
-      expect(await failing(adapter(net).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({ code: 'failed', message: status === 409 ? expect.stringMatching(/error 409/) : expect.stringMatching(/limiting requests/) });
+      net.intercept = (r) =>
+        r.method === 'POST' && (r.json as typeof A)[0]!.scopes.length === 3
+          ? { status, headers: { 'Retry-After': '1' }, json: { message: 'No secret here' } }
+          : undefined;
+      expect(await failing(adapter(net).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({
+        code: 'failed',
+        message: status === 409 ? expect.stringMatching(/error 409/) : expect.stringMatching(/limiting requests/)
+      });
       expect(posts(net)).toEqual(status === 429 ? [A, C, C] : [A, C]);
       expect(net.env).toEqual([]);
     }
@@ -1811,16 +2378,37 @@ describe('Netlify: environment variables', () => {
 
   it('replaces only the published site’s value, leaving the other contexts, the scopes and secrecy as they were', async () => {
     const net = fakeNetlify();
-    net.env.push({ key: 'API_KEY', is_secret: true, scopes: ['functions', 'runtime'], values: [{ context: 'deploy-preview', value: 'sandbox' }, { context: 'production', value: 'old' }] });
+    net.env.push({
+      key: 'API_KEY',
+      is_secret: true,
+      scopes: ['functions', 'runtime'],
+      values: [
+        { context: 'deploy-preview', value: 'sandbox' },
+        { context: 'production', value: 'old' }
+      ]
+    });
     await adapter(net).a.setEnv!(TOKEN, target, 'API_KEY', VALUE);
-    expect(net.env).toEqual([{ key: 'API_KEY', is_secret: true, scopes: ['functions', 'runtime'], values: [{ context: 'deploy-preview', value: 'sandbox' }, { context: 'production', value: VALUE }] }]);
+    expect(net.env).toEqual([
+      {
+        key: 'API_KEY',
+        is_secret: true,
+        scopes: ['functions', 'runtime'],
+        values: [
+          { context: 'deploy-preview', value: 'sandbox' },
+          { context: 'production', value: VALUE }
+        ]
+      }
+    ]);
   });
 
   it('refuses to set a variable the site’s functions are not let read, saying what to change', async () => {
     const net = fakeNetlify();
     net.env.push({ key: 'API_KEY', scopes: ['builds'], values: [{ context: 'all', value: 'old' }] });
     const err = await failing(adapter(net).a.setEnv!(TOKEN, target, 'API_KEY', VALUE));
-    expect(err).toMatchObject({ code: 'invalid', message: expect.stringMatching(/Let functions use it in the site’s settings at Netlify/) });
+    expect(err).toMatchObject({
+      code: 'invalid',
+      message: expect.stringMatching(/Let functions use it in the site’s settings at Netlify/)
+    });
     expect(err.message).not.toContain(VALUE);
     expect(net.requests.map((r) => r.method)).toEqual(['GET']);
   });
@@ -1841,23 +2429,41 @@ describe('Netlify: environment variables', () => {
     };
     // Refused, with the value said back.
     const echoed = fakeNetlify();
-    echoed.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { message: `Invalid value ${VALUE}`, errors: { value: [VALUE] } } } : undefined);
-    expect(said(await failing(adapter(echoed).a.setEnv!(TOKEN, target, 'API_KEY', VALUE)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/Netlify did not set API_KEY \(error 422\)/) });
+    echoed.intercept = (r) =>
+      r.method === 'POST' ? { status: 422, json: { message: `Invalid value ${VALUE}`, errors: { value: [VALUE] } } } : undefined;
+    expect(said(await failing(adapter(echoed).a.setEnv!(TOKEN, target, 'API_KEY', VALUE)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/Netlify did not set API_KEY \(error 422\)/)
+    });
     // Made meanwhile by someone else: the fake says it back with the value.
     const raced = fakeNetlify();
-    raced.intercept = (r) => (r.method === 'POST' ? (raced.env.push({ key: 'API_KEY', values: [{ context: 'all', value: 'other' }] }), undefined) : undefined);
-    expect(said(await failing(adapter(raced).a.setEnv!(TOKEN, target, 'API_KEY', VALUE)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/error 409/) });
-    expect(said(await failing(adapter(fakeNetlify()).a.setEnv!(`${TOKEN}-old`, target, 'API_KEY', VALUE)))).toMatchObject({ code: 'auth-rejected' });
+    raced.intercept = (r) =>
+      r.method === 'POST' ? (raced.env.push({ key: 'API_KEY', values: [{ context: 'all', value: 'other' }] }), undefined) : undefined;
+    expect(said(await failing(adapter(raced).a.setEnv!(TOKEN, target, 'API_KEY', VALUE)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/error 409/)
+    });
+    expect(said(await failing(adapter(fakeNetlify()).a.setEnv!(`${TOKEN}-old`, target, 'API_KEY', VALUE)))).toMatchObject({
+      code: 'auth-rejected'
+    });
     // Replacing one is refused the same way.
     const replaced = fakeNetlify();
     replaced.env.push({ key: 'API_KEY', values: [{ context: 'all', value: 'old' }] });
     replaced.intercept = (r) => (r.method === 'PATCH' ? { status: 422, json: { message: `Bad value ${VALUE}` } } : undefined);
-    expect(said(await failing(adapter(replaced).a.setEnv!(TOKEN, target, 'API_KEY', VALUE)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/error 422/) });
-    expect(said(await failing(adapter(fakeNetlify()).a.setEnv!(TOKEN, { ...target, siteId: 'site_gone' }, 'API_KEY', VALUE)))).toMatchObject({ code: 'not-found' });
+    expect(said(await failing(adapter(replaced).a.setEnv!(TOKEN, target, 'API_KEY', VALUE)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/error 422/)
+    });
+    expect(
+      said(await failing(adapter(fakeNetlify()).a.setEnv!(TOKEN, { ...target, siteId: 'site_gone' }, 'API_KEY', VALUE)))
+    ).toMatchObject({ code: 'not-found' });
     // Limited twice: said, and sent no more.
     const limited = fakeNetlify();
     limited.intercept = (r) => (r.method === 'POST' ? { status: 429, headers: { 'Retry-After': '1' } } : undefined);
-    expect(said(await failing(adapter(limited).a.setEnv!(TOKEN, target, 'API_KEY', VALUE)))).toMatchObject({ code: 'failed', message: expect.stringMatching(/limiting requests/) });
+    expect(said(await failing(adapter(limited).a.setEnv!(TOKEN, target, 'API_KEY', VALUE)))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/limiting requests/)
+    });
     expect(limited.requests.filter((r) => r.method === 'POST')).toHaveLength(2);
   });
 
@@ -1867,7 +2473,10 @@ describe('Netlify: environment variables', () => {
       net.env.push({ key: 'API_KEY', values: [{ context: 'all', value: 'old' }] });
       net.intercept = (r) => (r.method === 'PATCH' ? reply : undefined);
       const err = await failing(adapter(net).a.setEnv!(TOKEN, target, 'API_KEY', VALUE));
-      expect(err).toMatchObject({ code: 'outcome-unknown', message: expect.stringMatching(/may or may not have the new value of API_KEY/) });
+      expect(err).toMatchObject({
+        code: 'outcome-unknown',
+        message: expect.stringMatching(/may or may not have the new value of API_KEY/)
+      });
       expect(err.message).not.toContain(VALUE);
       expect(net.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
     }
@@ -1875,7 +2484,9 @@ describe('Netlify: environment variables', () => {
     const lost = fakeNetlify();
     lost.intercept = (r) => (r.method === 'POST' ? 'lost' : undefined);
     expect(await failing(adapter(lost).a.setEnv!(TOKEN, target, 'API_KEY', VALUE))).toMatchObject({ code: 'outcome-unknown' });
-    expect(lost.env).toEqual([{ key: 'API_KEY', scopes: ['functions'], is_secret: true, values: [{ context: 'production', value: VALUE }] }]);
+    expect(lost.env).toEqual([
+      { key: 'API_KEY', scopes: ['functions'], is_secret: true, values: [{ context: 'production', value: VALUE }] }
+    ]);
     expect(lost.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
   });
 
@@ -1888,7 +2499,9 @@ describe('Netlify: environment variables', () => {
     const midway = fakeNetlify();
     const late = new AbortController();
     midway.intercept = (r) => (r.method === 'POST' ? (late.abort(), 'hang') : undefined);
-    expect(await failing(adapter(midway).a.setEnv!(TOKEN, target, 'API_KEY', VALUE, late.signal))).toMatchObject({ code: 'outcome-unknown' });
+    expect(await failing(adapter(midway).a.setEnv!(TOKEN, target, 'API_KEY', VALUE, late.signal))).toMatchObject({
+      code: 'outcome-unknown'
+    });
   });
 });
 
@@ -1917,9 +2530,22 @@ describe('Netlify: a built website published end to end', () => {
       signal: new AbortController().signal,
       stage: (s, d, t) => stages.push([s, d, t])
     });
-    expect(result).toEqual({ ok: true, outcome: { deployId: 'dpl_1', url: 'https://books.example/' }, files: 9, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    expect(Object.keys((net.requests.find((r) => r.method === 'POST')!.json as { files: object }).files).sort()).toEqual(Object.keys(website).map((p) => `/${p}`).sort());
-    expect(net.uploads.map((u) => u.path).sort()).toEqual(Object.keys(website).filter((p) => p !== 'twin/two.css').sort());
+    expect(result).toEqual({
+      ok: true,
+      outcome: { deployId: 'dpl_1', url: 'https://books.example/' },
+      files: 9,
+      digest: expect.stringMatching(/^[0-9a-f]{64}$/)
+    });
+    expect(Object.keys((net.requests.find((r) => r.method === 'POST')!.json as { files: object }).files).sort()).toEqual(
+      Object.keys(website)
+        .map((p) => `/${p}`)
+        .sort()
+    );
+    expect(net.uploads.map((u) => u.path).sort()).toEqual(
+      Object.keys(website)
+        .filter((p) => p !== 'twin/two.css')
+        .sort()
+    );
     expect(stages.at(-1)).toEqual(['upload', 9, 9]);
   });
 
@@ -1933,7 +2559,17 @@ describe('Netlify: a built website published end to end', () => {
     const net = fakeNetlify();
     const a = adapter(net).a;
     const publish = (extra: Partial<Parameters<typeof deployBuilt>[0]> = {}) =>
-      deployBuilt({ root, adapter: a, token: TOKEN, accountId: 'acc_books', siteId: 'site_1', secrets: [], signal: new AbortController().signal, stage: () => undefined, ...extra });
+      deployBuilt({
+        root,
+        adapter: a,
+        token: TOKEN,
+        accountId: 'acc_books',
+        siteId: 'site_1',
+        secrets: [],
+        signal: new AbortController().signal,
+        stage: () => undefined,
+        ...extra
+      });
     const first = await publish();
     if (!first.ok || !('outcome' in first)) throw new Error('not published');
     const last = { digest: first.digest, deployId: first.outcome.deployId };
@@ -1941,7 +2577,12 @@ describe('Netlify: a built website published end to end', () => {
     expect(creates()).toBe(1);
 
     // Netlify has every file now: a deployment of them would upload none, and still count. None is made.
-    expect(await publish({ unchanged: { kind: 'site', last: async () => last } })).toEqual({ ok: true, upToDate: true, files: 9, digest: first.digest });
+    expect(await publish({ unchanged: { kind: 'site', last: async () => last } })).toEqual({
+      ok: true,
+      upToDate: true,
+      files: 9,
+      digest: first.digest
+    });
     expect(creates()).toBe(1);
     expect(net.requests.filter((r) => r.method === 'GET' && r.path === '/sites/site_1').length).toBeGreaterThanOrEqual(1);
 
@@ -1953,7 +2594,10 @@ describe('Netlify: a built website published end to end', () => {
     expect(net.uploads.length).toBe(uploads);
 
     // Netlify now serves dpl_2, not the deployment the comparison names: sent.
-    expect(await publish({ unchanged: { kind: 'site', last: async () => last } })).toMatchObject({ ok: true, outcome: { deployId: 'dpl_3' } });
+    expect(await publish({ unchanged: { kind: 'site', last: async () => last } })).toMatchObject({
+      ok: true,
+      outcome: { deployId: 'dpl_3' }
+    });
     expect(creates()).toBe(3);
   });
 
@@ -1967,7 +2611,10 @@ describe('Netlify: a built website published end to end', () => {
     };
     for (const [p, c] of Object.entries(FULL_ASSETS)) put(`build/${p}`, c);
     for (const [p, c] of Object.entries(SERVER)) put(`function/${p}`, c);
-    put('config/config.json', JSON.stringify({ headers: [{ for: '/_app/immutable/*', values: { 'cache-control': 'public, immutable, max-age=31536000' } }] }));
+    put(
+      'config/config.json',
+      JSON.stringify({ headers: [{ for: '/_app/immutable/*', values: { 'cache-control': 'public, immutable, max-age=31536000' } }] })
+    );
     const net = fakeNetlify();
     const stages: [string, number?, number?][] = [];
     const result = await deployBuilt({
@@ -2007,7 +2654,13 @@ describe('Netlify: previews (#3882)', () => {
     const live = await a.deployFiles(TOKEN, request(filesOf({ 'index.html': '<h1>Live</h1>' }).files));
     expect(live).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
     const before = JSON.stringify(net.sites);
-    const made = await a.deployFiles(TOKEN, request(filesOf({ 'index.html': '<h1>Next</h1>', 'contact/index.html': '<form data-netlify="true"></form>' }).files, { preview: true, netlifyForms: true }));
+    const made = await a.deployFiles(
+      TOKEN,
+      request(filesOf({ 'index.html': '<h1>Next</h1>', 'contact/index.html': '<form data-netlify="true"></form>' }).files, {
+        preview: true,
+        netlifyForms: true
+      })
+    );
     expect(made).toEqual({ deployId: 'dpl_2', url: 'https://dpl_2--bookshop.netlify.app/' });
     const create = net.requests.filter((r) => r.method === 'POST' && r.path === '/sites/site_1/deploys');
     expect(create.map((r) => (r.json as { draft: boolean }).draft)).toEqual([false, true]);

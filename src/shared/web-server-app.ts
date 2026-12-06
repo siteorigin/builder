@@ -6,7 +6,15 @@
  * main/hosting/node-server-layout.ts.
  */
 import { NODE_SERVER_MIN_VERSION } from './deploy-target';
-import { hostingDomainName, WEB_SERVER_PROTOCOLS, webServerFolder, webServerPublicUrl, type HostingSmoke, type WebServerFolder, type WebServerProtocol } from './hosting';
+import {
+  hostingDomainName,
+  WEB_SERVER_PROTOCOLS,
+  webServerFolder,
+  webServerPublicUrl,
+  type HostingSmoke,
+  type WebServerFolder,
+  type WebServerProtocol
+} from './hosting';
 
 /** The startup file a Node.js server's build has for Passenger, which loads it with `require()`: CommonJS, whatever its package.json says. */
 export const WEB_SERVER_STARTUP_FILE = 'app.cjs';
@@ -112,10 +120,17 @@ export function nodeVersionMeets(version: string, min: string): boolean | null {
 }
 
 /** Whether `v` is a minimum Node.js version as a target keeps it: a full version, no older than every Node.js server build needs. */
-export const webServerMinNodeOk = (v: unknown): v is string => nodeVersionOk(v) && v.split('.').length === 3 && nodeVersionMeets(v, NODE_SERVER_MIN_VERSION) === true;
+export const webServerMinNodeOk = (v: unknown): v is string =>
+  nodeVersionOk(v) && v.split('.').length === 3 && nodeVersionMeets(v, NODE_SERVER_MIN_VERSION) === true;
 
 /** Whether `v` is how a Node.js app is set up, as a target keeps it. */
-const manualSetupOk = (v: unknown): boolean => v === null || (!!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && typeof (v as { confirmed?: unknown }).confirmed === 'boolean');
+const manualSetupOk = (v: unknown): boolean =>
+  v === null ||
+  (!!v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.keys(v).length === 1 &&
+    typeof (v as { confirmed?: unknown }).confirmed === 'boolean');
 
 /**
  * Whether `v` is a Node.js app as a target keeps it. Its minimum is what the build needed when the target was saved, any
@@ -123,7 +138,17 @@ const manualSetupOk = (v: unknown): boolean => v === null || (!!v && typeof v ==
  */
 export function webServerNodeAppOk(v: unknown): v is WebServerNodeApp {
   const a = v as WebServerNodeApp;
-  return !!a && typeof a === 'object' && webServerAppRoot(a.root) !== null && webServerAppRoot(a.root) === a.root && webServerStartupFile(a.startupFile) !== null && nodeVersionOk(a.minNode) && a.minNode.split('.').length === 3 && manualSetupOk(a.manualSetup) && (a.nodeUnavailable === null || WEB_SERVER_NODE_UNAVAILABLE.includes(a.nodeUnavailable));
+  return (
+    !!a &&
+    typeof a === 'object' &&
+    webServerAppRoot(a.root) !== null &&
+    webServerAppRoot(a.root) === a.root &&
+    webServerStartupFile(a.startupFile) !== null &&
+    nodeVersionOk(a.minNode) &&
+    a.minNode.split('.').length === 3 &&
+    manualSetupOk(a.manualSetup) &&
+    (a.nodeUnavailable === null || WEB_SERVER_NODE_UNAVAILABLE.includes(a.nodeUnavailable))
+  );
 }
 
 /**
@@ -142,7 +167,10 @@ export interface WebServerAppSetupValues {
 }
 
 /** The values cPanel's Setup Node.js App is given for `app` reached at `publicUrl`; null when either is not one cPanel takes. */
-export function webServerAppSetupValues(app: Pick<WebServerNodeApp, 'root' | 'startupFile' | 'minNode'>, publicUrl: unknown): WebServerAppSetupValues | null {
+export function webServerAppSetupValues(
+  app: Pick<WebServerNodeApp, 'root' | 'startupFile' | 'minNode'>,
+  publicUrl: unknown
+): WebServerAppSetupValues | null {
   const root = webServerAppRoot(app.root);
   const address = webServerAppAddress(publicUrl);
   if (!root || !address) return null;
@@ -150,7 +178,11 @@ export function webServerAppSetupValues(app: Pick<WebServerNodeApp, 'root' | 'st
 }
 
 /** A full site's target as the author's word that its app is set up is given for (#3343): the server, how it is reached, the folder, the address and the app. */
-type AppTarget = { provider: string; server?: Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username' | 'folder' | 'publicUrl' | 'trustedFingerprint'>; app?: WebServerNodeApp };
+type AppTarget = {
+  provider: string;
+  server?: Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username' | 'folder' | 'publicUrl' | 'trustedFingerprint'>;
+  app?: WebServerNodeApp;
+};
 
 /** A hosting account's way in, as what a test found of its Node.js apps is kept for (#3343). */
 export type WebServerNodeAccount = Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username'>;
@@ -160,10 +192,12 @@ export type WebServerNodeAccount = Pick<WebServerFolder, 'protocol' | 'host' | '
  * and FTPS (cPanel's two ways in to one account), or at the very same port. Two SFTP services on one host name at
  * different ports may be different machines.
  */
-export const webServerSameNodeAccount = (a: WebServerNodeAccount, b: WebServerNodeAccount): boolean => a.host === b.host && a.username === b.username && (a.protocol !== b.protocol || a.port === b.port);
+export const webServerSameNodeAccount = (a: WebServerNodeAccount, b: WebServerNodeAccount): boolean =>
+  a.host === b.host && a.username === b.username && (a.protocol !== b.protocol || a.port === b.port);
 
 /** Whether `b` is a Node.js app the author sets up in cPanel and hasn't yet said is set up (#3343): nothing is published to it until they do. */
-export const webServerAppAwaitsSetup = (b: AppTarget | null | undefined): boolean => !!b && b.provider === 'web-server' && !!b.server && b.app?.manualSetup?.confirmed === false;
+export const webServerAppAwaitsSetup = (b: AppTarget | null | undefined): boolean =>
+  !!b && b.provider === 'web-server' && !!b.server && b.app?.manualSetup?.confirmed === false;
 
 /**
  * The app an author's word that it is set up holds for (#3343): its server, the account and the identity accepted
@@ -173,7 +207,9 @@ export const webServerAppAwaitsSetup = (b: AppTarget | null | undefined): boolea
 export const webServerAppSetupKey = (b: AppTarget): string => {
   const s = b.server;
   const a = b.app;
-  return JSON.stringify(s && a ? [s.protocol, s.host, s.port, s.username, s.trustedFingerprint, s.folder, s.publicUrl, a.root, a.startupFile, a.minNode] : null);
+  return JSON.stringify(
+    s && a ? [s.protocol, s.host, s.port, s.username, s.trustedFingerprint, s.folder, s.publicUrl, a.root, a.startupFile, a.minNode] : null
+  );
 };
 
 /**
@@ -197,7 +233,8 @@ export const webServerAppNotAnswering = (smoke: HostingSmoke | null | undefined)
   !smoke.checks.some((c) => c.kind === 'redirect' && c.result === 'passed');
 
 /** What a publish says when its app is set up by the author and their word for it isn't given yet (#3343). */
-export const WEB_SERVER_APP_SETUP_NEEDED = 'Set up the Node.js app in cPanel’s Setup Node.js App with the values shown under the web server, then confirm it there. Nothing was published.';
+export const WEB_SERVER_APP_SETUP_NEEDED =
+  'Set up the Node.js app in cPanel’s Setup Node.js App with the values shown under the web server, then confirm it there. Nothing was published.';
 
 /**
  * What a full site's check says when it found no Node.js app the author set up answering at its address (#3343,
@@ -290,7 +327,10 @@ export type WebServerNodeUnknown =
   /** The selector offers a version that may be new enough, without saying which release it is. */
   | 'version-unclear';
 
-export type WebServerNodeVerdict = { status: 'available'; reason: null } | { status: 'unavailable'; reason: WebServerNodeUnavailable } | { status: 'unknown'; reason: WebServerNodeUnknown };
+export type WebServerNodeVerdict =
+  | { status: 'available'; reason: null }
+  | { status: 'unavailable'; reason: WebServerNodeUnavailable }
+  | { status: 'unknown'; reason: WebServerNodeUnknown };
 
 /**
  * What Test and connect found a web server can run (#3336), as the editor gets it: the verdict, and the host report as
@@ -324,7 +364,8 @@ export const WEB_SERVER_REPORT_VERSIONS = 100;
 export const WEB_SERVER_REPORT_APPS = 500;
 
 /** Whether `v` is an object with exactly the fields of `keys`: nothing a probe read beyond them (an app's environment variables) rides along. */
-const exactly = (v: unknown, keys: readonly string[]): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
+const exactly = (v: unknown, keys: readonly string[]): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 const orNull = (v: unknown, ok: (v: unknown) => boolean): boolean => v === null || ok(v);
 const shortLine = (v: unknown): boolean => typeof v === 'string' && v.length > 0 && v.length <= 255 && !/[\u0000-\u001f\u007f]/.test(v);
 const listOf = (v: unknown, max: number, ok: (v: unknown) => boolean, key: string): boolean =>
@@ -339,7 +380,8 @@ export const webServerNodeVersionOk = (v: unknown): v is WebServerNodeVersion =>
   (v.full === null || (nodeVersionOk(v.full) && v.full.split('.').length === 3 && `${v.full}.`.startsWith(`${v.name}.`))) &&
   typeof v.enabled === 'boolean';
 
-const mountPathOk = (v: unknown): boolean => v === '' || (shortLine(v) && (v as string).split('/').every((p) => p !== '' && p !== '.' && p !== '..'));
+const mountPathOk = (v: unknown): boolean =>
+  v === '' || (shortLine(v) && (v as string).split('/').every((p) => p !== '' && p !== '.' && p !== '..'));
 
 /** Whether `v` is a Node.js app already on the account, as a report keeps it. */
 export const webServerExistingAppOk = (v: unknown): v is WebServerExistingApp =>
@@ -383,7 +425,11 @@ export function webServerFactsOk(v: unknown): v is WebServerFacts {
 }
 
 /** The report of `facts` for a build that needs Node.js `minNode`. */
-export const webServerNodeReport = (facts: WebServerFacts, minNode: string = NODE_SERVER_MIN_VERSION): WebServerNodeReport => ({ ...webServerNodeVerdict(facts, minNode), minNode, facts });
+export const webServerNodeReport = (facts: WebServerFacts, minNode: string = NODE_SERVER_MIN_VERSION): WebServerNodeReport => ({
+  ...webServerNodeVerdict(facts, minNode),
+  minNode,
+  facts
+});
 
 /**
  * Whether `v` is a report as the app writes one: facts that can be true together, and the verdict they come to. So FTPS

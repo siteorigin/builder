@@ -34,7 +34,9 @@ function withHero(componentId: string) {
   s = apply(s, [{ type: 'node.insert', owner: pageOwner(home), componentId }]);
   s.pages[home].preferStaticHtml = true;
   const page = s.pages[home];
-  const hero = page.rootIds.map((id) => page.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === componentId)!;
+  const hero = page.rootIds
+    .map((id) => page.nodes[id] as InstanceNode)
+    .find((n) => s.components[n.definitionId]?.componentId === componentId)!;
   return { s, hero, def: s.components[hero.definitionId] };
 }
 const reveal = (s: ProjectState, nodeId: string, value: unknown = 'words', page = s.site.homePageId): ProjectState =>
@@ -51,7 +53,15 @@ function entrances(files: Map<string, string>): boolean {
 describe.each(HEROES)("Foundation's %s heading entrance", (componentId) => {
   it('offers the Heading entrance as a property, None by default, which the AI reads with the component', () => {
     const { def } = withHero(componentId);
-    expect(def.properties.headingEntrance).toMatchObject({ type: 'enum', default: 'none', group: 'Text', options: [{ value: 'none', label: 'None' }, { value: 'words', label: 'Words' }] });
+    expect(def.properties.headingEntrance).toMatchObject({
+      type: 'enum',
+      default: 'none',
+      group: 'Text',
+      options: [
+        { value: 'none', label: 'None' },
+        { value: 'words', label: 'Words' }
+      ]
+    });
     expect(def.properties.headingEntrance.description).toMatch(/one after another/);
     const detail = componentDetail(def) as { properties: Record<string, unknown> };
     expect(detail.properties.headingEntrance).toMatchObject({ type: 'enum', label: 'Heading entrance', options: ['none', 'words'] });
@@ -119,7 +129,9 @@ describe('gated entrances read per placement', () => {
     }
     state = apply(state, [{ type: 'node.insert', owner: pageOwner(second), componentId: 'hero.centered' }]);
     state.pages[second].preferStaticHtml = true;
-    const other = state.pages[second].rootIds.map((id) => state.pages[second].nodes[id] as InstanceNode).find((n) => n.definitionId === hero.definitionId)!;
+    const other = state.pages[second].rootIds
+      .map((id) => state.pages[second].nodes[id] as InstanceNode)
+      .find((n) => n.definitionId === hero.definitionId)!;
     expect(usesAppear(state)).toBe(false);
     // One placement reveals, the other stays off: each page gets its own verdict, whichever is asked first.
     const homeOn = reveal(state, hero.id);
@@ -138,7 +150,10 @@ describe('gated entrances read per placement', () => {
     const props = (s.pages[s.site.homePageId].nodes[hero.id] as InstanceNode).props;
     delete props.headingEntrance;
     expect(gateOpen(def, props)).toBe(false);
-    const wordsByDefault: ComponentDefinition = { ...def, properties: { ...def.properties, headingEntrance: { ...def.properties.headingEntrance, default: 'words' } as never } };
+    const wordsByDefault: ComponentDefinition = {
+      ...def,
+      properties: { ...def.properties, headingEntrance: { ...def.properties.headingEntrance, default: 'words' } as never }
+    };
     expect(gateOpen(wordsByDefault, props)).toBe(true);
     expect(gateOpen(wordsByDefault, { headingEntrance: null })).toBe(true);
     expect(gateOpen(def, { headingEntrance: { $prop: 'entrance' } })).toBe(true);
@@ -160,18 +175,37 @@ describe('gated entrances read per placement', () => {
     home.rootIds = home.rootIds.filter((id) => id !== hero.id);
     delete home.nodes[hero.id];
     expect(usesAppear(s)).toBe(false);
-    const outer: ComponentDefinition = { ...def, id: 'cmp_outer', componentId: 'project.outer', properties: {}, source: '<script>import H from "./h.svelte";</script>\n<H />', dependencies: [def.id] };
+    const outer: ComponentDefinition = {
+      ...def,
+      id: 'cmp_outer',
+      componentId: 'project.outer',
+      properties: {},
+      source: '<script>import H from "./h.svelte";</script>\n<H />',
+      dependencies: [def.id]
+    };
     s.components[outer.id] = outer;
     home.nodes.n_outer = { id: 'n_outer', kind: 'instance', definitionId: outer.id, props: {} } as InstanceNode;
     home.rootIds.push('n_outer');
     expect(usesAppear(s)).toBe(true);
     // Not recorded, but handing Words on.
-    for (const pass of ['<H headingEntrance="words" />', "<H headingEntrance={'words'} />", '<H headingEntrance={`words`} />', "<H {...{ headingEntrance: 'words' }} />", "<svelte:component this={H} headingEntrance=\"words\" />", '<heroes.Centered headingEntrance="words" />', "<H heading={count > 1 ? 'Our homes' : 'Our home'} headingEntrance=\"words\" />"]) {
+    for (const pass of [
+      '<H headingEntrance="words" />',
+      "<H headingEntrance={'words'} />",
+      '<H headingEntrance={`words`} />',
+      "<H {...{ headingEntrance: 'words' }} />",
+      '<svelte:component this={H} headingEntrance="words" />',
+      '<heroes.Centered headingEntrance="words" />',
+      "<H heading={count > 1 ? 'Our homes' : 'Our home'} headingEntrance=\"words\" />"
+    ]) {
       s.components[outer.id] = { ...outer, source: `<script>import H from "./h.svelte";</script>\n${pass}`, dependencies: undefined };
       expect(usesAppear(s), pass).toBe(true);
     }
     // Nested braces and a > before the preset, read in one pass.
-    s.components[outer.id] = { ...outer, source: `<script>import H from "./h.svelte";</script>\n<H heading={count > 1 ? title({ plural: true }) : 'Welcome'} headingEntrance="words" />`, dependencies: undefined };
+    s.components[outer.id] = {
+      ...outer,
+      source: `<script>import H from "./h.svelte";</script>\n<H heading={count > 1 ? title({ plural: true }) : 'Welcome'} headingEntrance="words" />`,
+      dependencies: undefined
+    };
     expect(usesAppear(s)).toBe(true);
     // A long tag with no preset is read at once, not one way after another.
     const long = `<Panel ${Array.from({ length: 40 }, (_, i) => `p${i}={${i}}`).join(' ')} {...{ a: { b: 1 } }} />\n<script>const gap =${' '.repeat(60_000)}0;</script>`;
@@ -180,8 +214,18 @@ describe('gated entrances read per placement', () => {
     expect(usesAppear(s)).toBe(false);
     expect(performance.now() - t0).toBeLessThan(200);
     // Comparing with it, or saying the word in text, passes nothing.
-    for (const quiet of ["<p>{look === 'words' ? 'yes' : 'no'}</p>", "<p>{look == 'words' ? 'yes' : 'no'}</p>", "<p>{look !== 'words' ? 'yes' : 'no'}</p>", '<p>A few words</p>', "<p>{look <= 'words'}</p>"]) {
-      s.components[outer.id] = { ...outer, source: `<script>let { look = 'none' } = $props();</script>\n${quiet}`, dependencies: undefined };
+    for (const quiet of [
+      "<p>{look === 'words' ? 'yes' : 'no'}</p>",
+      "<p>{look == 'words' ? 'yes' : 'no'}</p>",
+      "<p>{look !== 'words' ? 'yes' : 'no'}</p>",
+      '<p>A few words</p>',
+      "<p>{look <= 'words'}</p>"
+    ]) {
+      s.components[outer.id] = {
+        ...outer,
+        source: `<script>let { look = 'none' } = $props();</script>\n${quiet}`,
+        dependencies: undefined
+      };
       expect(usesAppear(s), quiet).toBe(false);
     }
   });
@@ -195,11 +239,28 @@ describe('gated entrances read per placement', () => {
     ];
     const multi: ComponentDefinition = {
       ...def,
-      properties: { ...def.properties, pictureEntrance: { type: 'enum', label: 'Picture entrance', default: 'none', options: [{ value: 'none', label: 'None' }, { value: 'settle', label: 'Settle in' }] } as never },
+      properties: {
+        ...def.properties,
+        pictureEntrance: {
+          type: 'enum',
+          label: 'Picture entrance',
+          default: 'none',
+          options: [
+            { value: 'none', label: 'None' },
+            { value: 'settle', label: 'Settle in' }
+          ]
+        } as never
+      },
       source: `${def.source}\n<p ${gates[1]}>a</p><img ${gates[2]} alt="" />`
     };
     expect(multi.source).toContain(gates[0]);
-    expect(codeEntrances(multi)).toMatchObject({ always: false, gates: [{ prop: 'headingEntrance', preset: 'words' }, { prop: 'pictureEntrance', preset: 'settle' }] });
+    expect(codeEntrances(multi)).toMatchObject({
+      always: false,
+      gates: [
+        { prop: 'headingEntrance', preset: 'words' },
+        { prop: 'pictureEntrance', preset: 'settle' }
+      ]
+    });
     expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'none' })).toBe(false);
     expect(gateOpen(multi, { headingEntrance: 'words', pictureEntrance: 'none' })).toBe(true);
     expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'settle' })).toBe(true);
@@ -208,10 +269,27 @@ describe('gated entrances read per placement', () => {
     // A heading gated on its line reveal is read as its word reveal is.
     const lines: ComponentDefinition = {
       ...def,
-      properties: { ...def.properties, titleEntrance: { type: 'enum', label: 'Title entrance', default: 'none', options: [{ value: 'none', label: 'None' }, { value: 'lines', label: 'Lines' }] } as never },
+      properties: {
+        ...def.properties,
+        titleEntrance: {
+          type: 'enum',
+          label: 'Title entrance',
+          default: 'none',
+          options: [
+            { value: 'none', label: 'None' },
+            { value: 'lines', label: 'Lines' }
+          ]
+        } as never
+      },
       source: `${def.source}\n<h2 data-appear={titleEntrance === 'lines' ? 'lines' : undefined}>b</h2>`
     };
-    expect(codeEntrances(lines)).toMatchObject({ always: false, gates: [{ prop: 'headingEntrance', preset: 'words' }, { prop: 'titleEntrance', preset: 'lines' }] });
+    expect(codeEntrances(lines)).toMatchObject({
+      always: false,
+      gates: [
+        { prop: 'headingEntrance', preset: 'words' },
+        { prop: 'titleEntrance', preset: 'lines' }
+      ]
+    });
     expect(gateOpen(lines, { headingEntrance: 'none', titleEntrance: 'none' })).toBe(false);
     expect(gateOpen(lines, { headingEntrance: 'none', titleEntrance: 'lines' })).toBe(true);
   });
@@ -230,9 +308,36 @@ describe('gated entrances read per placement', () => {
     home.rootIds = home.rootIds.filter((id) => id !== hero.id);
     delete home.nodes[hero.id];
     // A design holding the hero, placed twice by another design, which code places.
-    const inner: ComponentDefinition = { id: 'cmp_inner', kind: 'managed', componentId: 'project.inner', name: 'Inner', owner: 'project', properties: {}, parts: {}, tree: { rootIds: ['h'], nodes: { h: { ...structuredClone(hero), id: 'h' } } } } as unknown as ComponentDefinition;
-    const twice: ComponentDefinition = { ...inner, id: 'cmp_twice', componentId: 'project.twice', tree: { rootIds: ['a', 'b'], nodes: { a: { id: 'a', kind: 'instance', definitionId: inner.id, props: {} }, b: { id: 'b', kind: 'instance', definitionId: inner.id, props: {} } } } } as unknown as ComponentDefinition;
-    const outer: ComponentDefinition = { ...def, id: 'cmp_outer', componentId: 'project.outer', properties: {}, source: '<script>import T from "./t.svelte";</script>\n<T />', dependencies: [twice.id] };
+    const inner: ComponentDefinition = {
+      id: 'cmp_inner',
+      kind: 'managed',
+      componentId: 'project.inner',
+      name: 'Inner',
+      owner: 'project',
+      properties: {},
+      parts: {},
+      tree: { rootIds: ['h'], nodes: { h: { ...structuredClone(hero), id: 'h' } } }
+    } as unknown as ComponentDefinition;
+    const twice: ComponentDefinition = {
+      ...inner,
+      id: 'cmp_twice',
+      componentId: 'project.twice',
+      tree: {
+        rootIds: ['a', 'b'],
+        nodes: {
+          a: { id: 'a', kind: 'instance', definitionId: inner.id, props: {} },
+          b: { id: 'b', kind: 'instance', definitionId: inner.id, props: {} }
+        }
+      }
+    } as unknown as ComponentDefinition;
+    const outer: ComponentDefinition = {
+      ...def,
+      id: 'cmp_outer',
+      componentId: 'project.outer',
+      properties: {},
+      source: '<script>import T from "./t.svelte";</script>\n<T />',
+      dependencies: [twice.id]
+    };
     Object.assign(s.components, { [inner.id]: inner, [twice.id]: twice, [outer.id]: outer });
     home.nodes.n_outer = { id: 'n_outer', kind: 'instance', definitionId: outer.id, props: {} } as InstanceNode;
     home.rootIds.push('n_outer');
@@ -246,7 +351,12 @@ describe('gated entrances read per placement', () => {
     const { s, hero } = withHero('hero.split');
     const on = reveal(s, hero.id);
     const off = reveal(on, hero.id, 'none');
-    for (const [state, want] of [[s, false], [on, true], [off, false], [on, true]] as const) {
+    for (const [state, want] of [
+      [s, false],
+      [on, true],
+      [off, false],
+      [on, true]
+    ] as const) {
       const files = generateProject(state, {}, cache);
       expect(entrances(files)).toBe(want);
       expect(files).toEqual(generateProject(state));

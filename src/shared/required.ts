@@ -28,7 +28,9 @@ const runText = (run: unknown) => Array.isArray(run) && run.some((s) => !blank((
 
 function richEmpty(v: unknown): boolean {
   if (!Array.isArray(v)) return blank(v);
-  return !(v as RichText).some((b) => !!b && typeof b === 'object' && (isImageBlock(b) || (Array.isArray(spanRuns(b)) && spanRuns(b).some(runText))));
+  return !(v as RichText).some(
+    (b) => !!b && typeof b === 'object' && (isImageBlock(b) || (Array.isArray(spanRuns(b)) && spanRuns(b).some(runText)))
+  );
 }
 
 /** Whether a stored value of `schema` is empty, by the rules above. A binding is never a stored value: check its source instead. */
@@ -117,7 +119,8 @@ export const requiredMessage = (schema: PropSchema, label: string) => `${label} 
 export const REQUIRED_REFUSAL = { required: true } as const;
 
 /** Whether a refusal's details say it would have emptied a required value. */
-export const isRequiredRefusal = (details: unknown): boolean => !!details && typeof details === 'object' && (details as { required?: unknown }).required === true;
+export const isRequiredRefusal = (details: unknown): boolean =>
+  !!details && typeof details === 'object' && (details as { required?: unknown }).required === true;
 
 /**
  * Whether every value `from` can hold satisfies a required `to`, so a binding of `to` to `from` can never hand it an
@@ -146,7 +149,8 @@ export function guaranteesValue(from: PropSchema | ScalarPropSchema): boolean {
  * text, which shows it as a paragraph of its words, so text that is never blank is rich text that is never empty. Any
  * other kind the field can show (a number, a choice) may show as nothing.
  */
-export const requiredKindFits = (from: PropSchema['type'], to: PropSchema['type']): boolean => from === to || (from === 'string' && to === 'richtext');
+export const requiredKindFits = (from: PropSchema['type'], to: PropSchema['type']): boolean =>
+  from === to || (from === 'string' && to === 'richtext');
 
 /**
  * `schema` with no value required, its fields' included: what a default, or a value a placement already holds, is
@@ -157,7 +161,10 @@ export function optionalSchema<T extends PropSchema | ScalarPropSchema>(schema: 
   if (!hasRequired(schema as PropSchema)) return schema;
   const { required: _required, ...rest } = schema as PropSchema;
   if ((rest.type === 'list' || rest.type === 'object') && rest.fields && typeof rest.fields === 'object')
-    return { ...rest, fields: Object.fromEntries(Object.entries(rest.fields).map(([k, f]) => [k, f && typeof f === 'object' ? optionalSchema(f) : f])) } as unknown as T;
+    return {
+      ...rest,
+      fields: Object.fromEntries(Object.entries(rest.fields).map(([k, f]) => [k, f && typeof f === 'object' ? optionalSchema(f) : f]))
+    } as unknown as T;
   return rest as unknown as T;
 }
 
@@ -166,7 +173,9 @@ export function shownValue(schema: PropSchema, v: unknown): unknown {
   if (schema.type !== 'object' || !v || typeof v !== 'object' || Array.isArray(v)) return v;
   const o = v as Record<string, unknown>;
   const defaults = schema.default && typeof schema.default === 'object' ? (schema.default as Record<string, unknown>) : {};
-  return Object.fromEntries(fieldsOf(schema).map(([k, f]) => [k, Object.hasOwn(o, k) ? o[k] : Object.hasOwn(defaults, k) ? defaults[k] : f.default]));
+  return Object.fromEntries(
+    fieldsOf(schema).map(([k, f]) => [k, Object.hasOwn(o, k) ? o[k] : Object.hasOwn(defaults, k) ? defaults[k] : f.default])
+  );
 }
 
 /** Whether a property or any of its fields is required. */
@@ -175,7 +184,9 @@ export const hasRequired = (schema: PropSchema): boolean =>
 
 /** A list's or an object's fields, as entries; none for a schema edited by hand into one without them. */
 export const fieldsOf = (schema: PropSchema): Array<[string, ScalarPropSchema]> =>
-  (schema.type === 'list' || schema.type === 'object') && schema.fields && typeof schema.fields === 'object' ? Object.entries(schema.fields).filter(([, f]) => !!f && typeof f === 'object') : [];
+  (schema.type === 'list' || schema.type === 'object') && schema.fields && typeof schema.fields === 'object'
+    ? Object.entries(schema.fields).filter(([, f]) => !!f && typeof f === 'object')
+    : [];
 
 /**
  * Why a binding of a property `to` to a value of `from` could hand `to` an empty value where it is required, or null
@@ -191,7 +202,8 @@ export function requiredGap(from: PropSchema, to: PropSchema): string | null {
       const src = Object.hasOwn(fields, k) ? fields[k] : undefined;
       if (!src) return `its field “${f.label}” is required, but “${from.label}” has no field “${k}”`;
       // A value of another type is no value for it, however sure it is to be set (a number is no picture).
-      if (src.type !== f.type) return `its field “${f.label}” is required, but “${src.label}” of “${from.label}” is a ${src.type}, not a ${f.type}`;
+      if (src.type !== f.type)
+        return `its field “${f.label}” is required, but “${src.label}” of “${from.label}” is a ${src.type}, not a ${f.type}`;
       if (!guaranteesValue(src)) return `its field “${f.label}” is required, but “${src.label}” of “${from.label}” can be empty`;
     }
   }

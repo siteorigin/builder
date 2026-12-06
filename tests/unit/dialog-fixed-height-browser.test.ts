@@ -20,7 +20,10 @@ const browserInstalled = existsSync(chromium.executablePath());
 const read = (n: string) => readFileSync(resolve(`src/renderer/src/${n}.css`), 'utf8');
 const layers = /^@layer [\w, ]+;$/m.exec(read('styles/index'))?.[0];
 if (!layers) throw new Error('styles/index.css no longer declares the layer order');
-const css = [layers, ...['styles/tokens', 'styles/reset', 'styles/primitives', 'panels/SettingsModal', 'panels/ExportModal'].map(read)].join('\n');
+const css = [
+  layers,
+  ...['styles/tokens', 'styles/reset', 'styles/primitives', 'panels/SettingsModal', 'panels/ExportModal'].map(read)
+].join('\n');
 
 const dialog = (body: string) =>
   `<div class="overlay-backdrop settled"><div class="modal"><div class="modal-head"><h2>Title</h2></div><div class="modal-body">${body}</div><div class="modal-foot"><button class="btn">Close</button></div></div></div>`;
@@ -37,10 +40,31 @@ const DIALOGS = {
 const WINDOWS = [
   { name: 'a tall window', width: 1200, height: 900, band: 0, heights: { 'App settings': 640, Publish: 836 }, top: 32 },
   { name: 'a short window', width: 1000, height: 600, band: 0, heights: { 'App settings': 552, Publish: 536 }, top: 32 },
-  { name: 'a window just over the short layout', width: 1000, height: 700, band: 0, heights: { 'App settings': 591, Publish: 636 }, top: 32 },
+  {
+    name: 'a window just over the short layout',
+    width: 1000,
+    height: 700,
+    band: 0,
+    heights: { 'App settings': 591, Publish: 636 },
+    top: 32
+  },
   { name: 'a short window with a notice', width: 1000, height: 600, band: 120, heights: { 'App settings': 456, Publish: 448 }, top: 32 },
-  { name: 'a window taller than Publish needs', width: 1440, height: 1000, band: 0, heights: { 'App settings': 640, Publish: 840 }, top: 80 },
-  { name: 'a window taller than Publish needs, with a notice', width: 1440, height: 1000, band: 200, heights: { 'App settings': 640, Publish: 720 }, top: 80 }
+  {
+    name: 'a window taller than Publish needs',
+    width: 1440,
+    height: 1000,
+    band: 0,
+    heights: { 'App settings': 640, Publish: 840 },
+    top: 80
+  },
+  {
+    name: 'a window taller than Publish needs, with a notice',
+    width: 1440,
+    height: 1000,
+    band: 200,
+    heights: { 'App settings': 640, Publish: 720 },
+    top: 80
+  }
 ];
 
 describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30_000 }, () => {
@@ -65,7 +89,10 @@ describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30
     })()`);
 
   // Headless Chromium hides scrollbars, so the width above can't show the gutter: ask for the rule itself.
-  it.each([['App settings', '.settings-panel'], ['Publish', '.modal-body']] as const)('%s keeps room for its scrollbar', async (name, scroller) => {
+  it.each([
+    ['App settings', '.settings-panel'],
+    ['Publish', '.modal-body']
+  ] as const)('%s keeps room for its scrollbar', async (name, scroller) => {
     await page.setContent(`<!doctype html><style>${css}</style><body>${DIALOGS[name]}</body>`);
     expect(await page.evaluate(`getComputedStyle(document.querySelector('${scroller}')).scrollbarGutter`)).toBe('stable');
   });
@@ -73,7 +100,9 @@ describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30
   for (const size of WINDOWS) {
     it(`App settings holds still in ${size.name}`, async () => {
       await page.setViewportSize(size);
-      await page.setContent(`<!doctype html><html style="--toast-band: ${size.band}px"><style>${css}</style><body>${DIALOGS['App settings']}</body></html>`);
+      await page.setContent(
+        `<!doctype html><html style="--toast-band: ${size.band}px"><style>${css}</style><body>${DIALOGS['App settings']}</body></html>`
+      );
       const short = await edges(1);
       const long = await edges(60);
       expect(long).toEqual(short);
@@ -85,7 +114,9 @@ describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30
 
     it(`Publish keeps its top edge and fits what it holds in ${size.name} (#3430)`, async () => {
       await page.setViewportSize(size);
-      await page.setContent(`<!doctype html><html style="--toast-band: ${size.band}px"><style>${css}</style><body>${DIALOGS.Publish}</body></html>`);
+      await page.setContent(
+        `<!doctype html><html style="--toast-band: ${size.band}px"><style>${css}</style><body>${DIALOGS.Publish}</body></html>`
+      );
       // Five lines are more than the body's least height and less than any window here leaves: the dialog ends where
       // they do, with no band of empty body under them.
       const short = await edges(5);
@@ -111,8 +142,12 @@ describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30
   it('Publish keeps the height it holds, and holds still while a job runs (#3430)', async () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.setContent(`<!doctype html><style>${css}</style><body>${DIALOGS.Publish}</body>`);
-    const hold = () => page.evaluate(`(() => { const m = document.querySelector('.modal'); m.style.setProperty('--dialog-held', getComputedStyle(m).height); })()`);
-    const job = (running: boolean) => page.evaluate(`void (document.querySelector('.modal-foot > .btn').className = 'btn${running ? ' export-cancel' : ''}')`);
+    const hold = () =>
+      page.evaluate(
+        `(() => { const m = document.querySelector('.modal'); m.style.setProperty('--dialog-held', getComputedStyle(m).height); })()`
+      );
+    const job = (running: boolean) =>
+      page.evaluate(`void (document.querySelector('.modal-foot > .btn').className = 'btn${running ? ' export-cancel' : ''}')`);
     const fits = await edges(5);
     await edges(10);
     await hold();
@@ -122,7 +157,9 @@ describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30
     // A job starts at that height; what it adds doesn't move Cancel, and the body scrolls instead.
     await job(true);
     expect(await edges(14)).toEqual(held);
-    expect(await page.evaluate<boolean>(`(() => { const b = document.querySelector('.modal-body'); return b.scrollHeight > b.clientHeight; })()`)).toBe(true);
+    expect(
+      await page.evaluate<boolean>(`(() => { const b = document.querySelector('.modal-body'); return b.scrollHeight > b.clientHeight; })()`)
+    ).toBe(true);
     // Done: the dialog fits what it holds again, from the same top edge.
     await job(false);
     const after = await edges(14);

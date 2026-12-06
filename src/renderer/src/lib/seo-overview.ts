@@ -95,13 +95,33 @@ export interface SeoOverviewRow {
   level: SeoOverviewLevel;
 }
 
-const WARNINGS: ReadonlySet<SeoOverviewProblem> = new Set(['title-missing', 'title-duplicate', 'description-missing', 'description-duplicate', 'image-missing', 'home-hidden', 'archive-empty', 'archive-unlinked']);
+const WARNINGS: ReadonlySet<SeoOverviewProblem> = new Set([
+  'title-missing',
+  'title-duplicate',
+  'description-missing',
+  'description-duplicate',
+  'image-missing',
+  'home-hidden',
+  'archive-empty',
+  'archive-unlinked'
+]);
 
 /** The audit's findings about a collection's index, as the problems the overview names them by. */
-const ARCHIVE_FINDINGS: Readonly<Record<string, SeoOverviewProblem>> = { SEO_ARCHIVE_EMPTY: 'archive-empty', SEO_ARCHIVE_UNLINKED: 'archive-unlinked' };
+const ARCHIVE_FINDINGS: Readonly<Record<string, SeoOverviewProblem>> = {
+  SEO_ARCHIVE_EMPTY: 'archive-empty',
+  SEO_ARCHIVE_UNLINKED: 'archive-unlinked'
+};
 
 const levelOf = (problems: readonly SeoOverviewProblem[], listed: boolean): SeoOverviewLevel =>
-  problems.includes('home-hidden') ? 'warning' : !listed ? 'excluded' : problems.some((p) => WARNINGS.has(p)) ? 'warning' : problems.length ? 'note' : 'ok';
+  problems.includes('home-hidden')
+    ? 'warning'
+    : !listed
+      ? 'excluded'
+      : problems.some((p) => WARNINGS.has(p))
+        ? 'warning'
+        : problems.length
+          ? 'note'
+          : 'ok';
 export type SeoOverviewLevel = 'warning' | 'note' | 'ok' | 'excluded';
 const LEVEL_RANK: Record<SeoOverviewLevel, number> = { warning: 0, note: 1, ok: 2, excluded: 3 };
 
@@ -166,7 +186,13 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
         const key = seoDuplicateKey(meta, f);
         const same = key ? (counts[f].get(key) ?? 0) : 0;
         // A listed document is counted among its own peers; any other is not one of them.
-        const from = own[f] ? undefined : f === 'title' ? 'name' : doc.subject.kind === 'entry' && entryExcerpt(state, doc.subject) ? 'excerpt' : 'site';
+        const from = own[f]
+          ? undefined
+          : f === 'title'
+            ? 'name'
+            : doc.subject.kind === 'entry' && entryExcerpt(state, doc.subject)
+              ? 'excerpt'
+              : 'site';
         return { ...seoTextStatus(meta[f], f), fallback: !own[f], from, duplicates: listed ? Math.max(0, same - 1) : same, peers: [] };
       };
       const title = field('title');
@@ -208,14 +234,19 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
   for (const row of rows)
     for (const f of ['title', 'description'] as const) {
       const key = keys.get(row)?.[f];
-      if (row[f].duplicates > 0 && key) row[f].peers = rows.filter((o) => o !== row && o.listed && keys.get(o)?.[f] === key).map((o) => o.name);
+      if (row[f].duplicates > 0 && key)
+        row[f].peers = rows.filter((o) => o !== row && o.listed && keys.get(o)?.[f] === key).map((o) => o.name);
     }
   // A stable sort: each level keeps the view's order.
-  return rows.map((row, i) => ({ row, i })).sort((a, b) => LEVEL_RANK[a.row.level] - LEVEL_RANK[b.row.level] || a.i - b.i).map(({ row }) => row);
+  return rows
+    .map((row, i) => ({ row, i }))
+    .sort((a, b) => LEVEL_RANK[a.row.level] - LEVEL_RANK[b.row.level] || a.i - b.i)
+    .map(({ row }) => row);
 }
 
 /** The overview's rows with something to fix, in the same order: never one search engines can't list. */
-export const seoOverviewProblems = (rows: readonly SeoOverviewRow[]): SeoOverviewRow[] => rows.filter((r) => r.level === 'warning' || r.level === 'note');
+export const seoOverviewProblems = (rows: readonly SeoOverviewRow[]): SeoOverviewRow[] =>
+  rows.filter((r) => r.level === 'warning' || r.level === 'note');
 
 /**
  * A collection's index or a category's or tag's archive as the overview lists it, judged on what its first page says
@@ -223,7 +254,14 @@ export const seoOverviewProblems = (rows: readonly SeoOverviewRow[]): SeoOvervie
  * a length is a note, a missing sharing image a warning as on every row, and what the audit finds about a collection's
  * index (nothing published to list, nothing linking to it) is its index's warning.
  */
-function archiveRow(project: ProjectState, state: ProjectState, subject: Extract<SeoViewSubject, { kind: 'archive' }>, archive: ArchivePage, name: string, collection: string): SeoOverviewRow {
+function archiveRow(
+  project: ProjectState,
+  state: ProjectState,
+  subject: Extract<SeoViewSubject, { kind: 'archive' }>,
+  archive: ArchivePage,
+  name: string,
+  collection: string
+): SeoOverviewRow {
   const meta = archiveMetadata(state, archive);
   const ownDescription = !!archiveOwnDescription(state, subject);
   const title: SeoOverviewText = { ...seoTextStatus(meta.title, 'title'), fallback: true, from: 'name', duplicates: 0, peers: [] };
@@ -248,7 +286,8 @@ function archiveRow(project: ProjectState, state: ProjectState, subject: Extract
     if (audit.ok)
       for (const f of audit.findings) {
         const problem = ARCHIVE_FINDINGS[f.code];
-        if (problem && f.owner?.kind === 'collection' && f.owner.id === subject.collectionId && !problems.includes(problem)) problems.push(problem);
+        if (problem && f.owner?.kind === 'collection' && f.owner.id === subject.collectionId && !problems.includes(problem))
+          problems.push(problem);
       }
   }
   return {

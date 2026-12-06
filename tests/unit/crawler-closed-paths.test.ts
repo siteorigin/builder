@@ -12,7 +12,8 @@ import { crawlerPathMatches } from '@shared/crawler-policy';
 import { structuredPreview } from '../../src/renderer/src/lib/seo-preview';
 import { run, seoSite } from './fixtures/seo-site';
 
-const closing = (s: ProjectState, ...paths: string[]) => run(s, { type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'allow-all', disallowPaths: paths } });
+const closing = (s: ProjectState, ...paths: string[]) =>
+  run(s, { type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'allow-all', disallowPaths: paths } });
 const withDiscovery = (s: ProjectState) => run(s, { type: 'site.update', llmsFull: true, markdownMirrors: true });
 
 function site() {
@@ -93,7 +94,9 @@ describe('closed paths', () => {
     const closed = same(closing(open, '/board-preview/'));
     expect(closed.has('static/board-preview/index.html.md')).toBe(false);
     expect(closed.get('static/llms.txt')).not.toContain('/board-preview/');
-    expect(same(run(closing(open, '/board-preview/'), { type: 'site.update', crawlerPolicy: null })).get('static/llms.txt')).toContain('/board-preview/');
+    expect(same(run(closing(open, '/board-preview/'), { type: 'site.update', crawlerPolicy: null })).get('static/llms.txt')).toContain(
+      '/board-preview/'
+    );
   });
 
   it('match by robots.txt’s rules: a prefix closes the addresses that start with it, "$" only the one', () => {
@@ -104,7 +107,10 @@ describe('closed paths', () => {
     expect(generateSitemap(exact)).not.toContain('/board-preview/');
     expect(generateSitemap(exact)).toContain('/board-room/</loc>');
     // Any one of several paths closes an address, whichever order robots.txt lists them in.
-    for (const paths of [['/board-preview/$', '/zzz/'], ['/aaa/', '/board-preview/$']]) {
+    for (const paths of [
+      ['/board-preview/$', '/zzz/'],
+      ['/aaa/', '/board-preview/$']
+    ]) {
       expect(generateSitemap(closing(site(), ...paths)), paths.join(' ')).not.toContain('/board-preview/');
     }
   });
@@ -120,7 +126,9 @@ describe('closed paths', () => {
   it('leave a collection’s archives under them out of the sitemap', () => {
     const open = site();
     const listed = [...generateSitemap(open)!.matchAll(/<loc>https:\/\/example\.com\/studio(\/[^<]*)<\/loc>/g)].map((m) => m[1]);
-    const archives = createSeoResolver(open).published().map((m) => m.route);
+    const archives = createSeoResolver(open)
+      .published()
+      .map((m) => m.route);
     // The fixture's posts collection has an index archive the sitemap lists beside its pages and entries.
     expect(listed.some((a) => !archives.includes(a))).toBe(true);
     // Every address the sitemap lists goes when its own path is closed, archives included.
@@ -174,7 +182,9 @@ describe('closed paths', () => {
     const both = structuredPreview(copied, { kind: 'page', pageId: 'pg_board' })!.status.find((l) => l.id === 'sitemap')!;
     expect(both.value).toMatch(/closed path.*canonical URL names another address/);
     // An open page that is a copy keeps the copy's reason alone.
-    const reopened = structuredPreview(closing(copied, '/zzz/'), { kind: 'page', pageId: 'pg_board' })!.status.find((l) => l.id === 'sitemap')!;
+    const reopened = structuredPreview(closing(copied, '/zzz/'), { kind: 'page', pageId: 'pg_board' })!.status.find(
+      (l) => l.id === 'sitemap'
+    )!;
     expect(reopened.value).toBe('No: its canonical URL names another address, so this copy is left out');
   });
 });

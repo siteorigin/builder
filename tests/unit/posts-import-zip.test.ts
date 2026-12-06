@@ -32,13 +32,17 @@ const encrypt = (zip: Buffer, name: string): Buffer => {
       const local = sig === 0x04034b50;
       const nameAt = at + (local ? 30 : 46);
       const length = out.readUInt16LE(at + (local ? 26 : 28));
-      if (out.subarray(nameAt, nameAt + length).toString() === name) out.writeUInt16LE(out.readUInt16LE(at + (local ? 6 : 8)) | 1, at + (local ? 6 : 8));
+      if (out.subarray(nameAt, nameAt + length).toString() === name)
+        out.writeUInt16LE(out.readUInt16LE(at + (local ? 6 : 8)) | 1, at + (local ? 6 : 8));
     }
   }
   return out;
 };
 const read = (file: string, member: string, opts: { stamp?: string; keeping?: Parameters<typeof readWordPress>[7] } = {}) =>
-  readWordPress(file, {}, undefined, undefined, false, undefined, undefined, opts.keeping, { member, ...(opts.stamp ? { stamp: opts.stamp } : {}) });
+  readWordPress(file, {}, undefined, undefined, false, undefined, undefined, opts.keeping, {
+    member,
+    ...(opts.stamp ? { stamp: opts.stamp } : {})
+  });
 
 describe('the folder a ZIP file’s uploads are in', () => {
   const prefix = async (entries: string[], member: string) => {
@@ -52,7 +56,9 @@ describe('the folder a ZIP file’s uploads are in', () => {
 
   it('is the export’s own folder when its uploads are beside it, at the top or inside one folder', async () => {
     expect(await prefix(['export.xml', 'uploads/2019/03/a.jpg'], 'export.xml')).toBe('');
-    expect(await prefix(['site/export.xml', 'site/wp-content/uploads/2019/03/a.jpg', 'wp-content/uploads/b.jpg'], 'site/export.xml')).toBe('site/');
+    expect(await prefix(['site/export.xml', 'site/wp-content/uploads/2019/03/a.jpg', 'wp-content/uploads/b.jpg'], 'site/export.xml')).toBe(
+      'site/'
+    );
   });
 
   it('is the ZIP file’s top, or its one folder holding them, when they are not beside the export', async () => {
@@ -83,7 +89,11 @@ describe('reading a WordPress export from a ZIP file (#3702)', () => {
     const found = source.media.filter((m) => m.path).map((m) => m.path);
     expect(new Set(found)).toEqual(new Set([`${uploads}/03/snow.jpg`, `${uploads}/03/loaf-300x200.jpg`, `${uploads}/04/tart.png`]));
     const missing = source.media.find((m) => m.ref.endsWith('missing.jpg'))!;
-    expect(missing).toMatchObject({ problem: 'it is not in the ZIP file', notFound: true, download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' });
+    expect(missing).toMatchObject({
+      problem: 'it is not in the ZIP file',
+      notFound: true,
+      download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg'
+    });
     // Nothing was unpacked beside it.
     expect(readdirSync(join(file, '..'))).toEqual(['site.zip']);
 
@@ -110,26 +120,38 @@ describe('reading a WordPress export from a ZIP file (#3702)', () => {
     writeFileSync(file, encrypt(readFileSync(file), 'uploads/2019/03/snow.jpg'));
     const source = await read(file, 'export.xml');
     const snow = source.media.find((m) => m.ref.endsWith('snow.jpg'))!;
-    expect(snow).toMatchObject({ problem: 'it is protected by a password in the ZIP file, so it can’t be read', download: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg' });
+    expect(snow).toMatchObject({
+      problem: 'it is protected by a password in the ZIP file, so it can’t be read',
+      download: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg'
+    });
     expect([snow.path, snow.notFound]).toEqual([undefined, undefined]);
   });
 
   it('reads only the ZIP file it first read when asked to, and never one put in its place, whatever it holds', async () => {
-    const file = await zipFile([['export.xml', wxr], ['uploads/2019/03/snow.jpg', 'snow']]);
+    const file = await zipFile([
+      ['export.xml', wxr],
+      ['uploads/2019/03/snow.jpg', 'snow']
+    ]);
     const first = await read(file, 'export.xml');
     const origin = first.pictures as Extract<PictureOrigin, { kind: 'zip' }>;
     expect(await read(file, 'export.xml', { stamp: origin.stamp })).toMatchObject({ pictures: { stamp: origin.stamp } });
     const bytes = readFileSync(file);
     rmSync(file);
     writeFileSync(file, bytes);
-    await expect(read(file, 'export.xml', { stamp: origin.stamp })).rejects.toThrow('site.zip changed after it was read. Choose Import… again.');
+    await expect(read(file, 'export.xml', { stamp: origin.stamp })).rejects.toThrow(
+      'site.zip changed after it was read. Choose Import… again.'
+    );
     await expect(openPictures(origin)).rejects.toThrow(ZIP_CHANGED);
   });
 
   it('says so of an export gone from the ZIP file, or larger than an export is read', async () => {
     const file = await zipFile([['notes.txt', 'x']]);
-    await expect(read(file, 'export.xml')).rejects.toThrow('site.zip no longer holds the WordPress export it was chosen for. Choose Import… again.');
+    await expect(read(file, 'export.xml')).rejects.toThrow(
+      'site.zip no longer holds the WordPress export it was chosen for. Choose Import… again.'
+    );
     const big = await zipFile([['site/export.xml', Buffer.alloc(64 * 1024 * 1024 + 1, 0x20)]], 'big.zip');
-    await expect(read(big, 'site/export.xml')).rejects.toThrow('big.zip can’t be read: its WordPress export, “export.xml”, is larger than 64 MB.');
+    await expect(read(big, 'site/export.xml')).rejects.toThrow(
+      'big.zip can’t be read: its WordPress export, “export.xml”, is larger than 64 MB.'
+    );
   });
 });

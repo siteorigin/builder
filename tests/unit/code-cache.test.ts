@@ -7,7 +7,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CODE_CACHE_NOTE, createEditorCodeCache, keepsMainCode, MAIN_CODE_CACHE, mainCodeCacheDir, pruneMainCodeCache } from '../../src/main/code-cache';
+import {
+  CODE_CACHE_NOTE,
+  createEditorCodeCache,
+  keepsMainCode,
+  MAIN_CODE_CACHE,
+  mainCodeCacheDir,
+  pruneMainCodeCache
+} from '../../src/main/code-cache';
 
 const dirs: string[] = [];
 const profile = () => {
@@ -93,4 +100,3 @@ describe('the main process’s compiled scripts (boot.ts)', () => {
     expect(keepsMainCode({ APPIMAGE: '/home/a/SiteOrigin Builder.AppImage' })).toBe(false);
   });
 });
-

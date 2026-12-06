@@ -5,7 +5,17 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { load } from 'js-yaml';
 import { describe, expect, it } from 'vitest';
-import { CHANNELS, METADATA_SUFFIXES, PLATFORMS, PUBLISH_URL, channelOf, isMain, metadataFilename, publishedUrl, uncached } from '../../scripts/release/feed';
+import {
+  CHANNELS,
+  METADATA_SUFFIXES,
+  PLATFORMS,
+  PUBLISH_URL,
+  channelOf,
+  isMain,
+  metadataFilename,
+  publishedUrl,
+  uncached
+} from '../../scripts/release/feed';
 
 describe('the release feed', () => {
   it('is served from the downloads domain under releases/', () => {
@@ -73,13 +83,21 @@ function workflowBash(): string {
 // with channelOf, which the scripts and tests use.
 describe('the resolve-update-metadata-prefix action', () => {
   const bash = workflowBash();
-  const action = load(readFileSync('.github/actions/resolve-update-metadata-prefix/action.yml', 'utf8')) as { runs: { steps: { run: string }[] } };
+  const action = load(readFileSync('.github/actions/resolve-update-metadata-prefix/action.yml', 'utf8')) as {
+    runs: { steps: { run: string }[] };
+  };
   const script = action.runs.steps[0].run;
 
   function resolve(refType: string, refName: string): { status: number; prefix: string | null } {
     const dir = mkdtempSync(join(tmpdir(), 'so-prefix-'));
     try {
-      const env = { ...process.env, GITHUB_REF_TYPE: refType, GITHUB_REF_NAME: refName, GITHUB_ENV: join(dir, 'env'), GITHUB_OUTPUT: join(dir, 'out') };
+      const env = {
+        ...process.env,
+        GITHUB_REF_TYPE: refType,
+        GITHUB_REF_NAME: refName,
+        GITHUB_ENV: join(dir, 'env'),
+        GITHUB_OUTPUT: join(dir, 'out')
+      };
       const result = spawnSync(bash, ['-e', '-c', script], { env, encoding: 'utf8' });
       const out = result.status === 0 ? readFileSync(join(dir, 'out'), 'utf8') : '';
       return { status: result.status ?? -1, prefix: /^prefix=(.*)$/m.exec(out)?.[1] ?? null };
@@ -88,9 +106,12 @@ describe('the resolve-update-metadata-prefix action', () => {
     }
   }
 
-  it.each(['v1.2.0', 'v1.2.0-rc.1', 'v1.2.0-beta.3', 'v1.2.0-rc.1+build.5', 'v1.2.0+build-rc.5', 'v1.2.0+build-5'])('resolves the tag %s to the channel channelOf names', (tag) => {
-    expect(resolve('tag', tag)).toEqual({ status: 0, prefix: channelOf(tag) });
-  });
+  it.each(['v1.2.0', 'v1.2.0-rc.1', 'v1.2.0-beta.3', 'v1.2.0-rc.1+build.5', 'v1.2.0+build-rc.5', 'v1.2.0+build-5'])(
+    'resolves the tag %s to the channel channelOf names',
+    (tag) => {
+      expect(resolve('tag', tag)).toEqual({ status: 0, prefix: channelOf(tag) });
+    }
+  );
 
   it.each(['v1.2.0-alpha.1', 'v1.2.0-rc1'])('fails the run for the tag %s, which channelOf refuses too', (tag) => {
     expect(resolve('tag', tag).status).not.toBe(0);

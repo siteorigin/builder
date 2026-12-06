@@ -26,7 +26,10 @@ const FOOTER_PARTS: Record<string, [string, string[]]> = {
   linkCurrent: ['Current page link', ['fontWeight', 'color']]
 };
 
-const shell = (s: ProjectState, id: 'header' | 'footer') => ({ owner: { kind: 'shell' as const, id }, nodeId: s.site.shell[id].rootIds[0] });
+const shell = (s: ProjectState, id: 'header' | 'footer') => ({
+  owner: { kind: 'shell' as const, id },
+  nodeId: s.site.shell[id].rootIds[0]
+});
 const defOf = (s: ProjectState, id: 'header' | 'footer') => {
   const node = s.site.shell[id].nodes[shell(s, id).nodeId];
   return s.components[(node as { definitionId: string }).definitionId];
@@ -40,10 +43,15 @@ describe('the shared header and footer expose their type as parts (#1492)', () =
   for (const themeId of ['foundation', 'foundation-alt']) {
     it(`declares the header's site name, links, current link and action, and the footer's links and current link (${themeId})`, () => {
       const s = createStarterState('business', 'Parts Studio', false, themeId);
-      for (const [shellId, parts] of [['header', HEADER_PARTS], ['footer', FOOTER_PARTS]] as const) {
+      for (const [shellId, parts] of [
+        ['header', HEADER_PARTS],
+        ['footer', FOOTER_PARTS]
+      ] as const) {
         const def = defOf(s, shellId);
         expect(codeTakesOverrides(def), shellId).toBe(true);
-        expect(Object.keys(def.parts).sort(), shellId).toEqual([...Object.keys(parts), ...(shellId === 'header' ? ['root'] : ['brand', 'copyright', 'root'])].sort());
+        expect(Object.keys(def.parts).sort(), shellId).toEqual(
+          [...Object.keys(parts), ...(shellId === 'header' ? ['root'] : ['brand', 'copyright', 'root'])].sort()
+        );
         for (const [id, [label, controls]] of Object.entries(parts)) {
           expect(def.parts[id], `${shellId}.${id}`).toEqual({ nodeId: id, label, styleControls: controls });
           const offered = placementStyleControls(def, id, codeTakesOverrides(def))!;
@@ -72,7 +80,8 @@ describe('the shared header and footer expose their type as parts (#1492)', () =
       set(f, 'link', 'textTransform', 'uppercase'),
       set(f, 'linkCurrent', 'color', '#ff0000')
     ]);
-    const stored = (id: 'header' | 'footer', at: typeof h) => Object.keys((state.site.shell[id].nodes[at.nodeId] as { overrides?: Record<string, unknown> }).overrides ?? {}).sort();
+    const stored = (id: 'header' | 'footer', at: typeof h) =>
+      Object.keys((state.site.shell[id].nodes[at.nodeId] as { overrides?: Record<string, unknown> }).overrides ?? {}).sort();
     expect(stored('header', h)).toEqual(['action', 'brand', 'link', 'linkCurrent']);
     expect(stored('footer', f)).toEqual(['link', 'linkCurrent']);
 
@@ -82,7 +91,10 @@ describe('the shared header and footer expose their type as parts (#1492)', () =
     const footerMarks = preview.find((m) => Object.hasOwn(m, 'copyright'))!;
     expect(Object.keys(headerMarks).sort()).toEqual(['action', 'brand', 'link', 'linkCurrent']);
     expect(Object.keys(footerMarks).sort()).toEqual(['brand', 'copyright', 'link', 'linkCurrent']);
-    for (const [map, ids] of [[headerMarks, Object.keys(HEADER_PARTS)], [footerMarks, Object.keys(FOOTER_PARTS)]] as const)
+    for (const [map, ids] of [
+      [headerMarks, Object.keys(HEADER_PARTS)],
+      [footerMarks, Object.keys(FOOTER_PARTS)]
+    ] as const)
       for (const id of ids) expect(tokens(map[id]), id).toContain(`so-part--${id}`);
 
     const site = generateProject(state, { instrument: false });
@@ -93,15 +105,25 @@ describe('the shared header and footer expose their type as parts (#1492)', () =
     const footerMap = exported.find((m) => !Object.hasOwn(m, 'action'))!;
     expect(Object.keys(footerMap).sort()).toEqual(['link', 'linkCurrent']);
     const cls = (map: Record<string, string>, part: string) => tokens(map[part])[0];
-    const css = [...site.entries()].filter(([p]) => p.endsWith('.css')).map(([, c]) => c).join('\n');
+    const css = [...site.entries()]
+      .filter(([p]) => p.endsWith('.css'))
+      .map(([, c]) => c)
+      .join('\n');
     /** The rule for exactly this part's override (three classes, as a code part's), in this state, setting this. */
-    const rule = (c: string, decl: string, pseudo = '') => new RegExp(`(?:^|[\\s,}])\\.${escape(c)}\\.${escape(c)}\\.${escape(c)}${pseudo} \\{[^}]*${decl} !important;`, 'm');
+    const rule = (c: string, decl: string, pseudo = '') =>
+      new RegExp(`(?:^|[\\s,}])\\.${escape(c)}\\.${escape(c)}\\.${escape(c)}${pseudo} \\{[^}]*${decl} !important;`, 'm');
     expect(css).toMatch(rule(cls(headerMap, 'brand'), 'text-transform: uppercase'));
     expect(css).toMatch(rule(cls(headerMap, 'brand'), 'letter-spacing: 0\\.08em'));
     expect(css).toMatch(rule(cls(headerMap, 'link'), 'color: #123456'));
     expect(css).toMatch(rule(cls(headerMap, 'link'), 'color: #654321', ':where\\(:hover\\)'));
     expect(css).toMatch(rule(cls(headerMap, 'linkCurrent'), 'font-weight: 700'));
-    expect(css).toMatch(rule(cls(headerMap, 'action'), 'background: #0a0a0a', ':where\\(:focus-visible, \\.so-action:focus-visible > \\*, :has\\(:focus-visible\\)\\)'));
+    expect(css).toMatch(
+      rule(
+        cls(headerMap, 'action'),
+        'background: #0a0a0a',
+        ':where\\(:focus-visible, \\.so-action:focus-visible > \\*, :has\\(:focus-visible\\)\\)'
+      )
+    );
     expect(css).toMatch(rule(cls(footerMap, 'link'), 'text-transform: uppercase'));
     expect(css).toMatch(rule(cls(footerMap, 'linkCurrent'), 'color: #ff0000'));
     // Both set the weight at rest for every size: the current link's rule comes after every link's, so it wins.

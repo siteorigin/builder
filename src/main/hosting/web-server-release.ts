@@ -37,7 +37,8 @@ export const newReleaseKey = (): string => randomBytes(32).toString('hex');
 export const newRelease = (): string => randomBytes(16).toString('hex');
 
 /** The release file's text. */
-export const releaseFileText = (file: AppReleaseFile): string => `${JSON.stringify({ key: file.key, release: file.release, deployId: file.deployId })}\n`;
+export const releaseFileText = (file: AppReleaseFile): string =>
+  `${JSON.stringify({ key: file.key, release: file.release, deployId: file.deployId })}\n`;
 
 /** The release file read back, or null when it is not one a publish wrote (none, damaged, or written by hand). */
 export function readReleaseFile(bytes: Buffer | null): AppReleaseFile | null {
@@ -46,14 +47,22 @@ export function readReleaseFile(bytes: Buffer | null): AppReleaseFile | null {
     const v: unknown = JSON.parse(bytes.toString('utf8'));
     if (!v || typeof v !== 'object') return null;
     const { key, release, deployId } = v as Record<string, unknown>;
-    return typeof key === 'string' && KEY_RE.test(key) && typeof release === 'string' && RELEASE_RE.test(release) && typeof deployId === 'string' && DEPLOY_ID_RE.test(deployId) ? { key, release, deployId } : null;
+    return typeof key === 'string' &&
+      KEY_RE.test(key) &&
+      typeof release === 'string' &&
+      RELEASE_RE.test(release) &&
+      typeof deployId === 'string' &&
+      DEPLOY_ID_RE.test(deployId)
+      ? { key, release, deployId }
+      : null;
   } catch {
     return null;
   }
 }
 
 /** An HMAC of `parts` with `key`, each step named by its first part, as the startup file computes it. */
-const mac = (key: string, ...parts: string[]): string => createHmac('sha256', Buffer.from(key, 'hex')).update(parts.join('\0')).digest('hex');
+const mac = (key: string, ...parts: string[]): string =>
+  createHmac('sha256', Buffer.from(key, 'hex')).update(parts.join('\0')).digest('hex');
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 /**
@@ -62,7 +71,10 @@ const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(
  * `answer`, what the app's signed reply means: `same`, `different`, or null when it is no reply of the app's to this
  * question (none, a header reflected back, or one from another key).
  */
-export function releaseAsk(asked: AppRelease, nonce = randomBytes(16).toString('hex')): { header: string; answer(reply: string | null): 'same' | 'different' | null } {
+export function releaseAsk(
+  asked: AppRelease,
+  nonce = randomBytes(16).toString('hex')
+): { header: string; answer(reply: string | null): 'same' | 'different' | null } {
   if (!KEY_RE.test(asked.key) || !RELEASE_RE.test(asked.release) || !NONCE_RE.test(nonce)) throw new Error('Not a release to ask about.');
   const header = `${nonce}.${mac(asked.key, 'compare', nonce, asked.release)}.${mac(asked.key, 'ask', nonce)}`;
   const signed = { same: mac(asked.key, 'answer', nonce, 'same'), different: mac(asked.key, 'answer', nonce, 'different') };

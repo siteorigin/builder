@@ -46,7 +46,10 @@ const { Controller } = await import('../../src/main/controller');
 const { applyOperations, assetUsages, captureClipboard } = await import('@pipeline/apply');
 const { validateState } = await import('@pipeline/validate');
 const { createStarterState } = await import('@catalogue/starters');
-const { downloadName, generateProject, resolveLink, RUNTIME_DIR, LINK_SVELTE } = await import('@generator/index').then(async (g) => ({ ...g, LINK_SVELTE: (await import('@generator/runtime-files')).LINK_SVELTE }));
+const { downloadName, generateProject, resolveLink, RUNTIME_DIR, LINK_SVELTE } = await import('@generator/index').then(async (g) => ({
+  ...g,
+  LINK_SVELTE: (await import('@generator/runtime-files')).LINK_SVELTE
+}));
 const { describeLink, findContent, planReplace } = await import('@shared/find-content');
 const { normalizeImage } = await import('@engine/values');
 const { documentLabels } = await import('../../src/renderer/src/lib/documents');
@@ -74,15 +77,27 @@ afterEach(async () => {
 afterAll(() => stopMediaWorker());
 
 /** A small but real-looking PDF. */
-const pdf = (text = 'Exhibitor guide') => Buffer.from(`%PDF-1.7\n% ${text}\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n`);
+const pdf = (text = 'Exhibitor guide') =>
+  Buffer.from(`%PDF-1.7\n% ${text}\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n`);
 const ZIP = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
 /**
  * The signature an Office Open XML file is recognised by (not a whole, usable file): an archive's local file header,
  * the parts list, and an entry in the main part's folder ("word/", "xl/" or "ppt/").
  */
-const ooxml = (main: 'word' | 'xl' | 'ppt' = 'word') => Buffer.concat([ZIP, Buffer.alloc(22), Buffer.from([19, 0, 0, 0]), Buffer.from('[Content_Types].xml'), Buffer.from('<Types/>'), ZIP, Buffer.alloc(22), Buffer.from(`${main}/document.xml`)]);
+const ooxml = (main: 'word' | 'xl' | 'ppt' = 'word') =>
+  Buffer.concat([
+    ZIP,
+    Buffer.alloc(22),
+    Buffer.from([19, 0, 0, 0]),
+    Buffer.from('[Content_Types].xml'),
+    Buffer.from('<Types/>'),
+    ZIP,
+    Buffer.alloc(22),
+    Buffer.from(`${main}/document.xml`)
+  ]);
 /** The start of an OpenDocument archive: its first entry is "mimetype", stored, naming the format. */
-const opendocument = (mime: string) => Buffer.concat([ZIP, Buffer.alloc(22), Buffer.from([8, 0, 0, 0]), Buffer.from('mimetype'), Buffer.from(mime)]);
+const opendocument = (mime: string) =>
+  Buffer.concat([ZIP, Buffer.alloc(22), Buffer.from([8, 0, 0, 0]), Buffer.from('mimetype'), Buffer.from(mime)]);
 /** The compound-file signature the older Office formats share. */
 const OLE = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
 
@@ -91,7 +106,8 @@ function sourceFile(name: string, data: Buffer): string {
   writeFileSync(join(src, name), data);
   return join(src, name);
 }
-const importFile = (name: string, data: Buffer, project = temp('project'), existing: AssetRecord[] = []) => importAsset(project, sourceFile(name, data), existing);
+const importFile = (name: string, data: Buffer, project = temp('project'), existing: AssetRecord[] = []) =>
+  importAsset(project, sourceFile(name, data), existing);
 
 describe('importing a document', () => {
   it('copies a PDF byte for byte, named for its file, and keeps the name visitors download it under', async () => {
@@ -99,7 +115,14 @@ describe('importing a document', () => {
     const data = pdf();
     const { record, existing } = await importFile('Exhibitor Guide.pdf', data, project);
     expect(existing).toBe(false);
-    expect(record).toMatchObject({ kind: 'document', mime: 'application/pdf', name: 'Exhibitor Guide', originalName: 'Exhibitor Guide.pdf', bytes: data.length, hash: sha(data) });
+    expect(record).toMatchObject({
+      kind: 'document',
+      mime: 'application/pdf',
+      name: 'Exhibitor Guide',
+      originalName: 'Exhibitor Guide.pdf',
+      bytes: data.length,
+      hash: sha(data)
+    });
     expect(record.file).toBe(`static/assets/exhibitor-guide-${sha(data).slice(0, 8)}.pdf`);
     expect(record.width).toBeUndefined();
     expect(record.variants).toBeUndefined();
@@ -124,21 +147,34 @@ describe('importing a document', () => {
       ['stands.csv', Buffer.from('stand,exhibitor\n1,Paper Co\n'), 'text/csv'],
       ['press-kit.zip', Buffer.concat([ZIP, Buffer.alloc(40)]), 'application/zip']
     ];
-    for (const [name, data, mime] of cases) expect((await importFile(name, data)).record, name).toMatchObject({ kind: 'document', mime, originalName: name });
+    for (const [name, data, mime] of cases)
+      expect((await importFile(name, data)).record, name).toMatchObject({ kind: 'document', mime, originalName: name });
   });
 
   it('refuses a file that is not what its name says, or is empty, before writing anything', async () => {
     const project = temp('project');
-    await expect(importFile('guide.pdf', Buffer.from('just some text'), project)).rejects.toThrow(/^guide\.pdf was not imported because it is not a PDF, although its name says it is\./);
-    await expect(importFile('form.docx', Buffer.concat([ZIP, Buffer.alloc(40)]), project)).rejects.toThrow(/^form\.docx was not imported because it is not a Word document/);
+    await expect(importFile('guide.pdf', Buffer.from('just some text'), project)).rejects.toThrow(
+      /^guide\.pdf was not imported because it is not a PDF, although its name says it is\./
+    );
+    await expect(importFile('form.docx', Buffer.concat([ZIP, Buffer.alloc(40)]), project)).rejects.toThrow(
+      /^form\.docx was not imported because it is not a Word document/
+    );
     // A workbook renamed .docx is no Word document.
-    await expect(importFile('workbook.docx', ooxml('xl'), project)).rejects.toThrow(/^workbook\.docx was not imported because it is not a Word document/);
+    await expect(importFile('workbook.docx', ooxml('xl'), project)).rejects.toThrow(
+      /^workbook\.docx was not imported because it is not a Word document/
+    );
     await expect(importFile('letter.xlsx', ooxml('word'), project)).rejects.toThrow(/not an Excel spreadsheet/);
     await expect(importFile('old.doc', ooxml('word'), project)).rejects.toThrow(/not a Word document/);
-    await expect(importFile('sheet.ods', opendocument('application/vnd.oasis.opendocument.text'), project)).rejects.toThrow(/not an OpenDocument spreadsheet/);
+    await expect(importFile('sheet.ods', opendocument('application/vnd.oasis.opendocument.text'), project)).rejects.toThrow(
+      /not an OpenDocument spreadsheet/
+    );
     await expect(importFile('data.csv', Buffer.from([0x41, 0, 0x42]), project)).rejects.toThrow(/not a CSV file/);
-    await expect(importFile('empty.pdf', Buffer.alloc(0), project)).rejects.toThrow(/^empty\.pdf was not imported because the file is empty\./);
-    await expect(importFile('page.html', Buffer.from('<script>alert(1)</script>'), project)).rejects.toThrow(/only JPEG, PNG.*documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported/);
+    await expect(importFile('empty.pdf', Buffer.alloc(0), project)).rejects.toThrow(
+      /^empty\.pdf was not imported because the file is empty\./
+    );
+    await expect(importFile('page.html', Buffer.from('<script>alert(1)</script>'), project)).rejects.toThrow(
+      /only JPEG, PNG.*documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported/
+    );
     expect(existsSync(join(project, 'static'))).toBe(false);
   });
 
@@ -167,7 +203,9 @@ describe('importing a document', () => {
     // A name another library record claims stays its own, even while that record's file is missing.
     const away = temp('project');
     const claimed: AssetRecord = { ...record, id: 'a_moved', file: planned, hash: 'another file' };
-    expect((await importAsset(away, sourceFile('Guide.pdf', data), [claimed])).record.file).toBe(`static/assets/guide-2-${sha(data).slice(0, 8)}.pdf`);
+    expect((await importAsset(away, sourceFile('Guide.pdf', data), [claimed])).record.file).toBe(
+      `static/assets/guide-2-${sha(data).slice(0, 8)}.pdf`
+    );
     // The same bytes already there are used as they are.
     const same = temp('project');
     mkdirSync(join(same, 'static/assets'), { recursive: true });
@@ -179,10 +217,17 @@ describe('importing a document', () => {
     const project = temp('project');
     const { record } = await importFile('Guide.pdf', pdf(), project);
     const next = await locateAssetFile(project, record, sourceFile('Guide 2027.docx', ooxml('word')));
-    expect(next).toMatchObject({ same: false, stored: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', originalName: 'Guide 2027.docx' } });
-    await expect(locateAssetFile(project, record, sourceFile('photo.png', Buffer.from('x')))).rejects.toThrow(/^photo\.png can't be used because it is not a document/);
+    expect(next).toMatchObject({
+      same: false,
+      stored: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', originalName: 'Guide 2027.docx' }
+    });
+    await expect(locateAssetFile(project, record, sourceFile('photo.png', Buffer.from('x')))).rejects.toThrow(
+      /^photo\.png can't be used because it is not a document/
+    );
     rmSync(join(project, record.file));
-    expect(await findMissingAssetFiles(project, { [record.id]: record })).toEqual([{ assetId: record.id, original: true, variants: [], damaged: [] }]);
+    expect(await findMissingAssetFiles(project, { [record.id]: record })).toEqual([
+      { assetId: record.id, original: true, variants: [], damaged: [] }
+    ]);
     const back = await locateAssetFile(project, record, sourceFile('copy.pdf', pdf()));
     expect(back).toEqual({ same: true, written: [record.file], failed: [] });
     expect(await findMissingAssetFiles(project, { [record.id]: record })).toEqual([]);
@@ -191,9 +236,33 @@ describe('importing a document', () => {
 
 /** A Business site with an exhibitor guide in its library. */
 function withGuide(): { s: ProjectState; guide: AssetRecord } {
-  const guide: AssetRecord = { id: 'a_guide', name: 'Exhibitor guide', file: 'static/assets/exhibitor-guide-1a2b3c4d.pdf', mime: 'application/pdf', bytes: 2048, hash: 'h1', kind: 'document', originalName: 'Exhibitor Guide 2026.pdf', createdAt: '2026-01-01T00:00:00.000Z' };
-  const picture: AssetRecord = { id: 'a_pic', name: 'Hall photo', file: 'static/assets/hall-5d6e7f80.jpg', mime: 'image/jpeg', bytes: 100, width: 10, height: 10, hash: 'h0', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
-  const s = applyOperations(createStarterState('business', 'Print Fair', false), [{ type: 'asset.add', asset: guide }, { type: 'asset.add', asset: picture }]).state;
+  const guide: AssetRecord = {
+    id: 'a_guide',
+    name: 'Exhibitor guide',
+    file: 'static/assets/exhibitor-guide-1a2b3c4d.pdf',
+    mime: 'application/pdf',
+    bytes: 2048,
+    hash: 'h1',
+    kind: 'document',
+    originalName: 'Exhibitor Guide 2026.pdf',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  };
+  const picture: AssetRecord = {
+    id: 'a_pic',
+    name: 'Hall photo',
+    file: 'static/assets/hall-5d6e7f80.jpg',
+    mime: 'image/jpeg',
+    bytes: 100,
+    width: 10,
+    height: 10,
+    hash: 'h0',
+    kind: 'image',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  };
+  const s = applyOperations(createStarterState('business', 'Print Fair', false), [
+    { type: 'asset.add', asset: guide },
+    { type: 'asset.add', asset: picture }
+  ]).state;
   return { s, guide: s.assets.assets.a_guide };
 }
 
@@ -214,7 +283,9 @@ describe('linking to a document', () => {
     expect(() => linkHero(s, { type: 'document', target: 'a_missing' })).toThrow(/document "a_missing" is not in the library/);
     expect(() => linkHero(s, { type: 'document', target: 'a_pic' })).toThrow(/document "a_pic" is not in the library/);
     // Written as text, as a focused tool's link field takes it (#1924): the same download, checked the same way.
-    expect((linkHero(s, 'document:a_guide').state.pages[s.site.homePageId].nodes[nodeId] as { props: Record<string, unknown> }).props.primaryLink).toEqual({ type: 'document', target: 'a_guide' });
+    expect(
+      (linkHero(s, 'document:a_guide').state.pages[s.site.homePageId].nodes[nodeId] as { props: Record<string, unknown> }).props.primaryLink
+    ).toEqual({ type: 'document', target: 'a_guide' });
     expect(() => linkHero(s, 'document:a_pic')).toThrow(/document "a_pic" is not in the library/);
     expect(() => linkHero(s, 'document:a_missing')).toThrow(/document "a_missing" is not in the library/);
     // A web address is still a full URL: a relative path is not a way round the library.
@@ -223,7 +294,10 @@ describe('linking to a document', () => {
 
   it('downloads the file from the site under the name it was imported with', () => {
     const { s, guide } = withGuide();
-    expect(resolveLink({ type: 'document', target: 'a_guide' }, { state: s })).toEqual({ href: '/assets/exhibitor-guide-1a2b3c4d.pdf', download: 'Exhibitor Guide 2026.pdf' });
+    expect(resolveLink({ type: 'document', target: 'a_guide' }, { state: s })).toEqual({
+      href: '/assets/exhibitor-guide-1a2b3c4d.pdf',
+      download: 'Exhibitor Guide 2026.pdf'
+    });
     expect(resolveLink({ type: 'document', target: 'a_gone' }, { state: s })).toBeNull();
     expect(downloadName({ ...guide, originalName: 'a/b:c?.PDF' })).toBe('a b c.pdf');
     expect(downloadName({ ...guide, originalName: undefined })).toBe('Exhibitor guide.pdf');
@@ -237,7 +311,9 @@ describe('linking to a document', () => {
     // The Link helper gives both its anchors (a link, and a whole card) the download name, for site files only; the
     // client router leaves such a link to the browser.
     expect(LINK_SVELTE.match(/<a\s+\{href\}\s+\{download\}/g)).toHaveLength(2);
-    expect(LINK_SVELTE).toContain("const download = $derived(href && safe.startsWith('/') && typeof link?.download === 'string' && link.download ? link.download : undefined);");
+    expect(LINK_SVELTE).toContain(
+      "const download = $derived(href && safe.startsWith('/') && typeof link?.download === 'string' && link.download ? link.download : undefined);"
+    );
     expect(files.get(`${RUNTIME_DIR}/Link.svelte`)).toBe(LINK_SVELTE);
   });
 
@@ -249,10 +325,20 @@ describe('linking to a document', () => {
     const owner = { kind: 'shell' as const, id: 'header' };
     const state = applyOperations(s, [
       { type: 'instance.setProp', owner, nodeId: node.id, prop: 'ctaLink', value: { type: 'document', target: 'a_guide' } },
-      { type: 'instance.setProp', owner, nodeId: node.id, prop: 'links', itemId: first.id, field: 'link', value: { type: 'document', target: 'a_guide' } }
+      {
+        type: 'instance.setProp',
+        owner,
+        nodeId: node.id,
+        prop: 'links',
+        itemId: first.id,
+        field: 'link',
+        value: { type: 'document', target: 'a_guide' }
+      }
     ]).state;
     const source = [...generateProject(state, { instrument: false })].map(([, text]) => text).join('\n');
-    expect(source).toContain("const download = (link) => (link?.href?.startsWith('/') && typeof link.download === 'string' && link.download ? link.download : undefined);");
+    expect(source).toContain(
+      "const download = (link) => (link?.href?.startsWith('/') && typeof link.download === 'string' && link.download ? link.download : undefined);"
+    );
     expect(source).toContain('download={download(ctaLink)}');
     expect(source).toContain('download={download(item.link)}');
     // Both destinations reach the header as the file and its download name.
@@ -264,53 +350,167 @@ describe('linking to a document', () => {
     expect(assetUsages(s).a_guide).toBeUndefined();
     const { state, op } = linkHero(s, { type: 'document', target: 'a_guide' });
     expect(assetUsages(state).a_guide).toBe(1);
-    expect(() => applyOperations(state, [{ type: 'asset.remove', assetId: 'a_guide' }])).toThrow(/^This document is linked 1 time\. Point those links somewhere else first, or give the document a new file instead\./);
+    expect(() => applyOperations(state, [{ type: 'asset.remove', assetId: 'a_guide' }])).toThrow(
+      /^This document is linked 1 time\. Point those links somewhere else first, or give the document a new file instead\./
+    );
     // Unlinked first, it goes in the same step.
-    const unlinked = applyOperations(state, [{ ...op, value: { type: 'none', target: '' } } as EditOperation, { type: 'asset.remove', assetId: 'a_guide' }]).state;
+    const unlinked = applyOperations(state, [
+      { ...op, value: { type: 'none', target: '' } } as EditOperation,
+      { type: 'asset.remove', assetId: 'a_guide' }
+    ]).state;
     expect(unlinked.assets.assets.a_guide).toBeUndefined();
   });
 
   it('moves every link to another document, and never mixes documents with images', () => {
     const { s, guide } = withGuide();
-    const next: AssetRecord = { ...guide, id: 'a_guide2', file: 'static/assets/exhibitor-guide-5e6f7a8b.pdf', hash: 'h2', originalName: 'Exhibitor Guide 2027.pdf' };
+    const next: AssetRecord = {
+      ...guide,
+      id: 'a_guide2',
+      file: 'static/assets/exhibitor-guide-5e6f7a8b.pdf',
+      hash: 'h2',
+      originalName: 'Exhibitor Guide 2027.pdf'
+    };
     const linked = linkHero(applyOperations(s, [{ type: 'asset.add', asset: next }]).state, { type: 'document', target: 'a_guide' });
     const header = Object.values(linked.state.site.shell.header.nodes).find((n) => n.kind === 'instance')!;
     // A second link, in the shared header.
-    const state = applyOperations(linked.state, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: { type: 'document', target: 'a_guide' } }]).state;
+    const state = applyOperations(linked.state, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: header.id,
+        prop: 'ctaLink',
+        value: { type: 'document', target: 'a_guide' }
+      }
+    ]).state;
     expect(assetUsages(state).a_guide).toBe(2);
-    const moved = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_guide', withAssetId: 'a_guide2' }, { type: 'asset.remove', assetId: 'a_guide' }]).state;
-    expect((moved.pages[moved.site.homePageId].nodes[linked.nodeId] as { props: Record<string, unknown> }).props.primaryLink).toEqual({ type: 'document', target: 'a_guide2' });
-    expect((moved.site.shell.header.nodes[header.id] as { props: Record<string, unknown> }).props.ctaLink).toEqual({ type: 'document', target: 'a_guide2' });
+    const moved = applyOperations(state, [
+      { type: 'asset.replace', assetId: 'a_guide', withAssetId: 'a_guide2' },
+      { type: 'asset.remove', assetId: 'a_guide' }
+    ]).state;
+    expect((moved.pages[moved.site.homePageId].nodes[linked.nodeId] as { props: Record<string, unknown> }).props.primaryLink).toEqual({
+      type: 'document',
+      target: 'a_guide2'
+    });
+    expect((moved.site.shell.header.nodes[header.id] as { props: Record<string, unknown> }).props.ctaLink).toEqual({
+      type: 'document',
+      target: 'a_guide2'
+    });
     expect(assetUsages(moved).a_guide2).toBe(2);
-    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: 'a_guide', withAssetId: 'a_pic' }])).toThrow(/Only a document can replace a document/);
-    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: 'a_pic', withAssetId: 'a_guide' }])).toThrow(/Only an image can replace an image/);
+    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: 'a_guide', withAssetId: 'a_pic' }])).toThrow(
+      /Only a document can replace a document/
+    );
+    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: 'a_pic', withAssetId: 'a_guide' }])).toThrow(
+      /Only an image can replace an image/
+    );
     // A document is no picture to show, nor the site's icon or sharing image.
     expect(() => normalizeImage({ assetId: 'a_guide', alt: '' }, state, 'Image')).toThrow(/"Exhibitor guide" is not an image/);
     expect(() => normalizeImage('a_guide', state, 'Image')).toThrow(/is not an image/);
     expect(normalizeImage({ assetId: 'a_pic', alt: 'Hall' }, state, 'Image')).toEqual({ assetId: 'a_pic', alt: 'Hall' });
     expect(() => applyOperations(state, [{ type: 'site.update', favicon: 'a_guide' } as EditOperation])).toThrow(/Favicon asset not found/);
-    expect(() => applyOperations(state, [{ type: 'site.update', socialImage: 'a_guide' } as EditOperation])).toThrow(/Social image asset not found/);
+    expect(() => applyOperations(state, [{ type: 'site.update', socialImage: 'a_guide' } as EditOperation])).toThrow(
+      /Social image asset not found/
+    );
   });
 
   it('gives a document a new file in one step, its links unchanged, and checks what the file is', () => {
     const { s } = withGuide();
     const { state } = linkHero(s, { type: 'document', target: 'a_guide' });
-    const relinked = applyOperations(state, [{ type: 'asset.relink', assetId: 'a_guide', file: 'static/assets/guide-9f8e7d6c.docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes: 10, hash: 'h3', originalName: 'Guide.docx' }]).state;
-    expect(relinked.assets.assets.a_guide).toMatchObject({ id: 'a_guide', name: 'Exhibitor guide', file: 'static/assets/guide-9f8e7d6c.docx', originalName: 'Guide.docx' });
-    expect(resolveLink({ type: 'document', target: 'a_guide' }, { state: relinked })).toEqual({ href: '/assets/guide-9f8e7d6c.docx', download: 'Guide.docx' });
-    expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_guide', file: 'static/assets/guide-9f8e7d6c.png', mime: 'image/png', bytes: 10, hash: 'h3' }])).toThrow(/is not a document the library takes/);
-    expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_guide', file: 'static/assets/guide-9f8e7d6c.pdf', mime: 'text/plain', bytes: 10, hash: 'h3' }])).toThrow(/is not a document the library takes/);
+    const relinked = applyOperations(state, [
+      {
+        type: 'asset.relink',
+        assetId: 'a_guide',
+        file: 'static/assets/guide-9f8e7d6c.docx',
+        mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        bytes: 10,
+        hash: 'h3',
+        originalName: 'Guide.docx'
+      }
+    ]).state;
+    expect(relinked.assets.assets.a_guide).toMatchObject({
+      id: 'a_guide',
+      name: 'Exhibitor guide',
+      file: 'static/assets/guide-9f8e7d6c.docx',
+      originalName: 'Guide.docx'
+    });
+    expect(resolveLink({ type: 'document', target: 'a_guide' }, { state: relinked })).toEqual({
+      href: '/assets/guide-9f8e7d6c.docx',
+      download: 'Guide.docx'
+    });
+    expect(() =>
+      applyOperations(state, [
+        { type: 'asset.relink', assetId: 'a_guide', file: 'static/assets/guide-9f8e7d6c.png', mime: 'image/png', bytes: 10, hash: 'h3' }
+      ])
+    ).toThrow(/is not a document the library takes/);
+    expect(() =>
+      applyOperations(state, [
+        { type: 'asset.relink', assetId: 'a_guide', file: 'static/assets/guide-9f8e7d6c.pdf', mime: 'text/plain', bytes: 10, hash: 'h3' }
+      ])
+    ).toThrow(/is not a document the library takes/);
     // A record whose kind and file disagree is refused as it is added, and a picture never takes a document's file.
-    expect(() => applyOperations(state, [{ type: 'asset.add', asset: { id: 'a_odd', name: 'Odd', file: 'static/assets/odd-1a2b3c4d.pdf', mime: 'application/pdf', bytes: 1, hash: 'h4', kind: 'image', createdAt: '' } }])).toThrow(/"Odd" is not an image/);
-    expect(() => applyOperations(state, [{ type: 'asset.add', asset: { id: 'a_odd', name: 'Odd', file: 'static/assets/odd-1a2b3c4d.pdf', mime: 'image/png', bytes: 1, hash: 'h4', kind: 'image', createdAt: '' } }])).toThrow(/"Odd" is not an image/);
-    expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_pic', file: 'static/assets/hall-1a2b3c4d.pdf', mime: 'image/jpeg', bytes: 1, hash: 'h5' }])).toThrow(/"Hall photo" is not an image/);
+    expect(() =>
+      applyOperations(state, [
+        {
+          type: 'asset.add',
+          asset: {
+            id: 'a_odd',
+            name: 'Odd',
+            file: 'static/assets/odd-1a2b3c4d.pdf',
+            mime: 'application/pdf',
+            bytes: 1,
+            hash: 'h4',
+            kind: 'image',
+            createdAt: ''
+          }
+        }
+      ])
+    ).toThrow(/"Odd" is not an image/);
+    expect(() =>
+      applyOperations(state, [
+        {
+          type: 'asset.add',
+          asset: {
+            id: 'a_odd',
+            name: 'Odd',
+            file: 'static/assets/odd-1a2b3c4d.pdf',
+            mime: 'image/png',
+            bytes: 1,
+            hash: 'h4',
+            kind: 'image',
+            createdAt: ''
+          }
+        }
+      ])
+    ).toThrow(/"Odd" is not an image/);
+    expect(() =>
+      applyOperations(state, [
+        { type: 'asset.relink', assetId: 'a_pic', file: 'static/assets/hall-1a2b3c4d.pdf', mime: 'image/jpeg', bytes: 1, hash: 'h5' }
+      ])
+    ).toThrow(/"Hall photo" is not an image/);
   });
 
   it('renames a document still named for its old file after its new one, and keeps a name the author chose (#2261)', () => {
     const { s } = withGuide();
     const named = (name: string, originalName: string | undefined, file = 'static/assets/2025-safety-handbook-1a2b3c4d.pdf') => {
-      const state = applyOperations(s, [{ type: 'asset.add', asset: { id: 'a_hand', name, file, mime: 'application/pdf', bytes: 1, hash: '1a2b3c4d'.repeat(8), kind: 'document', ...(originalName ? { originalName } : {}), createdAt: '' } }]).state;
-      return (next: { file: string; originalName?: string }) => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_hand', mime: 'application/pdf', bytes: 2, hash: '9f8e7d6c'.repeat(8), ...next }]).state.assets.assets.a_hand.name;
+      const state = applyOperations(s, [
+        {
+          type: 'asset.add',
+          asset: {
+            id: 'a_hand',
+            name,
+            file,
+            mime: 'application/pdf',
+            bytes: 1,
+            hash: '1a2b3c4d'.repeat(8),
+            kind: 'document',
+            ...(originalName ? { originalName } : {}),
+            createdAt: ''
+          }
+        }
+      ]).state;
+      return (next: { file: string; originalName?: string }) =>
+        applyOperations(state, [
+          { type: 'asset.relink', assetId: 'a_hand', mime: 'application/pdf', bytes: 2, hash: '9f8e7d6c'.repeat(8), ...next }
+        ]).state.assets.assets.a_hand.name;
     };
     const next = { file: 'static/assets/2026-safety-handbook-9f8e7d6c.pdf', originalName: '2026-Safety-Handbook.pdf' };
     expect(named('2025 Safety Handbook', '2025-Safety-Handbook.pdf')(next)).toBe('2026 Safety Handbook');
@@ -324,38 +524,90 @@ describe('linking to a document', () => {
     // The original name decides when there is one: a name that only matches the stored file's was typed by the author.
     expect(named('2025 safety handbook', '2025-Safety-Handbook.pdf')(next)).toBe('2025 safety handbook');
     // A file whose name says nothing leaves the plain name an import would give it, and that is refreshed in turn.
-    expect(named('2025 Safety Handbook', '2025-Safety-Handbook.pdf')({ file: 'static/assets/document-9f8e7d6c.pdf', originalName: '___.pdf' })).toBe('Document');
+    expect(
+      named('2025 Safety Handbook', '2025-Safety-Handbook.pdf')({ file: 'static/assets/document-9f8e7d6c.pdf', originalName: '___.pdf' })
+    ).toBe('Document');
     expect(named('Document', '___.pdf')(next)).toBe('2026 Safety Handbook');
   });
 
   it('keeps document links in text, which an edit on the page reads back by the address it shows (#3876)', () => {
     const { s } = withGuide();
     const home = s.pages[s.site.homePageId];
-    const node = Object.values(home.nodes).find((n) => n.kind === 'instance' && Object.values(s.components[n.definitionId]?.properties ?? {}).some((p) => p.type === 'richtext'))!;
-    const prop = Object.entries(s.components[(node as { definitionId: string }).definitionId].properties).find(([, p]) => p.type === 'richtext')![0];
+    const node = Object.values(home.nodes).find(
+      (n) => n.kind === 'instance' && Object.values(s.components[n.definitionId]?.properties ?? {}).some((p) => p.type === 'richtext')
+    )!;
+    const prop = Object.entries(s.components[(node as { definitionId: string }).definitionId].properties).find(
+      ([, p]) => p.type === 'richtext'
+    )![0];
     const kept = [{ type: 'p', spans: [{ text: 'Get the guide', link: { type: 'document', target: 'a_guide' } }] }];
-    const set = (value: unknown) => applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: node.id, prop, value }]).state.pages[home.id].nodes[node.id];
+    const set = (value: unknown) =>
+      applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: node.id, prop, value }]).state.pages[
+        home.id
+      ].nodes[node.id];
     expect((set(kept) as { props: Record<string, unknown> }).props[prop]).toEqual(kept);
     // As Markdown with the link-field spelling (#1924), and by the address the page shows it at.
     expect((set('[Get the guide](document:a_guide)') as { props: Record<string, unknown> }).props[prop]).toEqual(kept);
-    expect((set(`[Get the guide](/${s.assets.assets.a_guide.file.slice('static/'.length)})`) as { props: Record<string, unknown> }).props[prop]).toEqual(kept);
+    expect(
+      (set(`[Get the guide](/${s.assets.assets.a_guide.file.slice('static/'.length)})`) as { props: Record<string, unknown> }).props[prop]
+    ).toEqual(kept);
     // A document that is not in the library is refused.
     expect(() => set('[Get the guide](document:a_gone)')).toThrow(/is not in the library/);
   });
 
   it('points the text’s downloads of a recording or video at the one that replaces it (#3876)', () => {
     const { s } = withGuide();
-    const file = (id: string, kind: 'audio' | 'video', ext: string): AssetRecord => ({ id, name: id, file: `static/assets/${id}-1a2b3c4d.${ext}`, mime: kind === 'audio' ? 'audio/mpeg' : 'video/mp4', bytes: 10, hash: id, kind, createdAt: '2026-01-01T00:00:00.000Z' });
-    const withFiles = applyOperations(s, [file('a_talk', 'audio', 'mp3'), file('a_talk2', 'audio', 'mp3'), file('a_tour', 'video', 'mp4'), file('a_tour2', 'video', 'mp4')].map((asset) => ({ type: 'asset.add' as const, asset }))).state;
+    const file = (id: string, kind: 'audio' | 'video', ext: string): AssetRecord => ({
+      id,
+      name: id,
+      file: `static/assets/${id}-1a2b3c4d.${ext}`,
+      mime: kind === 'audio' ? 'audio/mpeg' : 'video/mp4',
+      bytes: 10,
+      hash: id,
+      kind,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    });
+    const withFiles = applyOperations(
+      s,
+      [
+        file('a_talk', 'audio', 'mp3'),
+        file('a_talk2', 'audio', 'mp3'),
+        file('a_tour', 'video', 'mp4'),
+        file('a_tour2', 'video', 'mp4')
+      ].map((asset) => ({ type: 'asset.add' as const, asset }))
+    ).state;
     const home = withFiles.pages[withFiles.site.homePageId];
-    const node = Object.values(home.nodes).find((n) => n.kind === 'instance' && Object.values(withFiles.components[n.definitionId]?.properties ?? {}).some((p) => p.type === 'richtext'))!;
-    const prop = Object.entries(withFiles.components[(node as { definitionId: string }).definitionId].properties).find(([, p]) => p.type === 'richtext')![0];
-    const linked = applyOperations(withFiles, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: node.id, prop, value: '[Listen](document:a_talk) or [watch](document:a_tour)' }]).state;
+    const node = Object.values(home.nodes).find(
+      (n) =>
+        n.kind === 'instance' && Object.values(withFiles.components[n.definitionId]?.properties ?? {}).some((p) => p.type === 'richtext')
+    )!;
+    const prop = Object.entries(withFiles.components[(node as { definitionId: string }).definitionId].properties).find(
+      ([, p]) => p.type === 'richtext'
+    )![0];
+    const linked = applyOperations(withFiles, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: home.id },
+        nodeId: node.id,
+        prop,
+        value: '[Listen](document:a_talk) or [watch](document:a_tour)'
+      }
+    ]).state;
     const replaced = applyOperations(linked, [
       { type: 'asset.replace', assetId: 'a_talk', withAssetId: 'a_talk2' },
       { type: 'asset.replace', assetId: 'a_tour', withAssetId: 'a_tour2' }
     ]).state;
-    expect(JSON.stringify((replaced.pages[home.id].nodes[node.id] as { props: Record<string, unknown> }).props[prop])).toBe(JSON.stringify([{ type: 'p', spans: [{ text: 'Listen', link: { type: 'document', target: 'a_talk2' } }, { text: ' or ' }, { text: 'watch', link: { type: 'document', target: 'a_tour2' } }] }]));
+    expect(JSON.stringify((replaced.pages[home.id].nodes[node.id] as { props: Record<string, unknown> }).props[prop])).toBe(
+      JSON.stringify([
+        {
+          type: 'p',
+          spans: [
+            { text: 'Listen', link: { type: 'document', target: 'a_talk2' } },
+            { text: ' or ' },
+            { text: 'watch', link: { type: 'document', target: 'a_tour2' } }
+          ]
+        }
+      ])
+    );
   });
 
   it('reports a link to a document that has left the library, and pastes nothing that links to one', () => {
@@ -364,11 +616,22 @@ describe('linking to a document', () => {
     expect(validateState(state).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
     const broken = structuredClone(state);
     delete broken.assets.assets.a_guide;
-    expect(validateState(broken).find((d) => d.code === 'LINK_BROKEN')).toMatchObject({ severity: 'error', nodeId, message: expect.stringMatching(/a link goes to a document that is no longer in Assets/) });
+    expect(validateState(broken).find((d) => d.code === 'LINK_BROKEN')).toMatchObject({
+      severity: 'error',
+      nodeId,
+      message: expect.stringMatching(/a link goes to a document that is no longer in Assets/)
+    });
     const clip = captureClipboard(state, state.site.homePageId, nodeId);
     expect(clip.documents).toEqual({ a_guide: 'Exhibitor guide' });
-    const removed = applyOperations(state, [{ ...op, value: { type: 'none', target: '' } } as EditOperation, { type: 'asset.remove', assetId: 'a_guide' }]).state;
-    expect(() => applyOperations(removed, [{ type: 'node.paste', clipboardId: clip.id, toOwner: { kind: 'page', id: removed.site.homePageId } }], { clipboards: [clip] })).toThrow(/links to the document "Exhibitor guide", which has been removed/);
+    const removed = applyOperations(state, [
+      { ...op, value: { type: 'none', target: '' } } as EditOperation,
+      { type: 'asset.remove', assetId: 'a_guide' }
+    ]).state;
+    expect(() =>
+      applyOperations(removed, [{ type: 'node.paste', clipboardId: clip.id, toOwner: { kind: 'page', id: removed.site.homePageId } }], {
+        clipboards: [clip]
+      })
+    ).toThrow(/links to the document "Exhibitor guide", which has been removed/);
   });
 
   it('is found by its file name in Find and Replace, never rewritten there', () => {
@@ -379,7 +642,15 @@ describe('linking to a document', () => {
     const home = s.pages[s.site.homePageId];
     home.nodes[hero.id] = hero;
     home.rootIds.unshift(hero.id);
-    const state = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: hero.id, prop: 'primaryLink', value: { type: 'document', target: 'a_guide' } }]).state;
+    const state = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: home.id },
+        nodeId: hero.id,
+        prop: 'primaryLink',
+        value: { type: 'document', target: 'a_guide' }
+      }
+    ]).state;
     const found = findContent(state, 'Guide 2026').filter((m) => m.kind === 'link');
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ match: 'Guide 2026', blocked: expect.stringMatching(/^This downloads a document from Assets\./) });
@@ -397,7 +668,11 @@ describe('linking to a document', () => {
   it('says a link of the release’s hero downloads a document from Assets, not that it belongs to custom code', () => {
     const { s } = withGuide();
     const { state } = linkHero(s, { type: 'document', target: 'a_guide' });
-    expect(findContent(state, 'Guide 2026').filter((m) => m.kind === 'link').map((m) => m.blocked)).toEqual([expect.stringMatching(/^This downloads a document from Assets\./)]);
+    expect(
+      findContent(state, 'Guide 2026')
+        .filter((m) => m.kind === 'link')
+        .map((m) => m.blocked)
+    ).toEqual([expect.stringMatching(/^This downloads a document from Assets\./)]);
   });
 
   it('describes a document link by its file, and tells apart documents with the same name', () => {
@@ -428,11 +703,24 @@ describe('a website export with documents', () => {
 
   it('ships a linked document and leaves out one nothing links to', async () => {
     const { s, guide } = withGuide();
-    const spare: AssetRecord = { ...guide, id: 'a_spare', name: 'Old floor plan', file: 'static/assets/old-floor-plan-9a8b7c6d.pdf', hash: 'h9' };
+    const spare: AssetRecord = {
+      ...guide,
+      id: 'a_spare',
+      name: 'Old floor plan',
+      file: 'static/assets/old-floor-plan-9a8b7c6d.pdf',
+      hash: 'h9'
+    };
     const { state } = linkHero(applyOperations(s, [{ type: 'asset.add', asset: spare }]).state, { type: 'document', target: 'a_guide' });
     const dir = staged(state);
     // A library file whose name is the start of a name the site uses is not named by it.
-    const offer: AssetRecord = { ...guide, id: 'a_offer', name: 'Offer', file: 'static/assets/offer-2b3c4d5e.doc', mime: 'application/msword', hash: 'h8' };
+    const offer: AssetRecord = {
+      ...guide,
+      id: 'a_offer',
+      name: 'Offer',
+      file: 'static/assets/offer-2b3c4d5e.doc',
+      mime: 'application/msword',
+      hash: 'h8'
+    };
     state.assets.assets.a_offer = offer;
     writeFileSync(join(dir, offer.file), 'doc');
     writeFileSync(join(dir, 'src/lib/links.json'), '{"form":"/assets/offer-2b3c4d5e.docx"}');
@@ -451,8 +739,19 @@ describe('a website export with documents', () => {
     // (The library's picture has no file in this staged copy; only the document matters here.)
     const missing = (await missingWebsiteAssets(dir, state)).filter((m) => m.asset.kind === 'document');
     expect(missing).toEqual([{ asset: guide, missing: { assetId: 'a_guide', original: true, variants: [], damaged: [] }, used: true }]);
-    expect(missingAssetsStop(missing).message).toBe('Exhibitor guide is missing its original file in the project folder, and the website uses it. Locate the file in Assets, then export again.');
-    expect(missingFileDiagnostics(state, missing.map((m) => m.missing))[0]).toMatchObject({ severity: 'error', code: 'ASSET_FILE_MISSING', message: 'Exhibitor guide is missing its original file in the project folder. Locate its file in Assets, or link to something else.' });
+    expect(missingAssetsStop(missing).message).toBe(
+      'Exhibitor guide is missing its original file in the project folder, and the website uses it. Locate the file in Assets, then export again.'
+    );
+    expect(
+      missingFileDiagnostics(
+        state,
+        missing.map((m) => m.missing)
+      )[0]
+    ).toMatchObject({
+      severity: 'error',
+      code: 'ASSET_FILE_MISSING',
+      message: 'Exhibitor guide is missing its original file in the project folder. Locate its file in Assets, or link to something else.'
+    });
   });
 });
 
@@ -466,7 +765,10 @@ async function openProject(): Promise<{ c: InstanceType<typeof Controller>; dir:
   writeFileSync(join(dir, 'vite.config.js'), 'export default {};');
   mkdirSync(join(dir, 'node_modules/@sveltejs/kit'), { recursive: true });
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   const c = new Controller(() => null);
   c.send = () => undefined;
   controllers.push(c);
@@ -479,10 +781,19 @@ describe('documents in an open project', () => {
     const { c, dir } = await openProject();
     const s = c.session!;
     // The import review lets a document straight through, and names what a document-only import would skip.
-    const review = await c.reviewImport([sourceFile('Guide.pdf', pdf()), sourceFile('notes.txt', Buffer.from('Doors open at nine.')), sourceFile('notes.md', Buffer.from('x'))]);
+    const review = await c.reviewImport([
+      sourceFile('Guide.pdf', pdf()),
+      sourceFile('notes.txt', Buffer.from('Doors open at nine.')),
+      sourceFile('notes.md', Buffer.from('x'))
+    ]);
     expect(review?.rows.map((row) => row.action)).toEqual(['import', 'import', 'refuse']);
-    expect(review?.rows[2].reason).toMatch(/PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be added\.$/);
-    expect((await c.reviewImport([sourceFile('photo.png', Buffer.from('x'))], 'document'))?.rows[0]).toMatchObject({ action: 'refuse', reason: 'it is not a document.' });
+    expect(review?.rows[2].reason).toMatch(
+      /PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be added\.$/
+    );
+    expect((await c.reviewImport([sourceFile('photo.png', Buffer.from('x'))], 'document'))?.rows[0]).toMatchObject({
+      action: 'refuse',
+      reason: 'it is not a document.'
+    });
     const r = await c.importAssets([sourceFile('Exhibitor Guide.pdf', pdf()), sourceFile('photo.png', Buffer.from('x'))], 'document');
     expect(r).toMatchObject({ ok: false, message: '1 file was skipped because it is not a document.' });
     expect(r.assetIds).toHaveLength(1);
@@ -495,9 +806,17 @@ describe('documents in an open project', () => {
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain(before.file.replace(/^static/, ''));
 
     const next = sourceFile('Exhibitor Guide 2027.pdf', pdf('new edition'));
-    expect(await c.locateAsset(id, next)).toEqual({ ok: true, message: 'Every link to Exhibitor Guide 2027 now downloads Exhibitor Guide 2027.pdf.' });
+    expect(await c.locateAsset(id, next)).toEqual({
+      ok: true,
+      message: 'Every link to Exhibitor Guide 2027 now downloads Exhibitor Guide 2027.pdf.'
+    });
     const after = s.state.assets.assets[id];
-    expect(after).toMatchObject({ id, name: 'Exhibitor Guide 2027', originalName: 'Exhibitor Guide 2027.pdf', hash: sha(pdf('new edition')) });
+    expect(after).toMatchObject({
+      id,
+      name: 'Exhibitor Guide 2027',
+      originalName: 'Exhibitor Guide 2027.pdf',
+      hash: sha(pdf('new edition'))
+    });
     expect(readFileSync(join(dir, after.file)).equals(pdf('new edition'))).toBe(true);
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain('Exhibitor Guide 2027.pdf');
     expect((await s.undo()).ok).toBe(true);
@@ -523,17 +842,31 @@ describe('documents in an open project', () => {
     const one = await c.importAssets([sourceFile('Spring menu.pdf', pdf())], 'document');
     expect(one).toEqual({ ok: true, assetIds: [first] });
     // A file refused ahead of them does not shift which names are told.
-    const r = await c.importAssets([sourceFile('Empty.pdf', Buffer.alloc(0)), sourceFile('Spring menu.pdf', pdf()), sourceFile('Hall plan.pdf', pdf('hall')), sourceFile('Summer menu.pdf', pdf()), sourceFile('Autumn menu.pdf', pdf())], 'document');
+    const r = await c.importAssets(
+      [
+        sourceFile('Empty.pdf', Buffer.alloc(0)),
+        sourceFile('Spring menu.pdf', pdf()),
+        sourceFile('Hall plan.pdf', pdf('hall')),
+        sourceFile('Summer menu.pdf', pdf()),
+        sourceFile('Autumn menu.pdf', pdf())
+      ],
+      'document'
+    );
     expect(r.assetIds).toHaveLength(2);
     expect(r.assetIds[0]).toBe(first);
     expect(c.session!.state.assets.assets[r.assetIds[1]]).toMatchObject({ originalName: 'Hall plan.pdf' });
     expect(r.message).toContain('Empty.pdf');
-    expect(r.note).toBe('Spring menu.pdf, Summer menu.pdf and Autumn menu.pdf match, so Assets keeps only one file for them: Catering.pdf.');
+    expect(r.note).toBe(
+      'Spring menu.pdf, Summer menu.pdf and Autumn menu.pdf match, so Assets keeps only one file for them: Catering.pdf.'
+    );
   });
 
   it('makes one library entry of the same document imported twice at once', async () => {
     const { c } = await openProject();
-    const [a, b] = await Promise.all([c.importAssets([sourceFile('Guide.pdf', pdf())], 'document'), c.importAssets([sourceFile('Guide.pdf', pdf())])]);
+    const [a, b] = await Promise.all([
+      c.importAssets([sourceFile('Guide.pdf', pdf())], 'document'),
+      c.importAssets([sourceFile('Guide.pdf', pdf())])
+    ]);
     expect(a.assetIds).toEqual(b.assetIds);
     expect(Object.values(c.session!.state.assets.assets).filter((x) => x.kind === 'document')).toHaveLength(1);
   });

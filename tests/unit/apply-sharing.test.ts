@@ -21,8 +21,24 @@ function project(): ProjectState {
   s = applyOperations(s, [
     { type: 'page.create', pageId: 'pg_extra', title: 'Extra', route: '/extra/', layoutId: 'about' },
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'One', publishedAt: '2026-01-01', draft: false, body: ['One.'] },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Two', publishedAt: '2026-01-02', draft: false, body: ['Two.'] }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_one',
+      title: 'One',
+      publishedAt: '2026-01-01',
+      draft: false,
+      body: ['One.']
+    },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_two',
+      title: 'Two',
+      publishedAt: '2026-01-02',
+      draft: false,
+      body: ['Two.']
+    }
   ] as EditOperation[]).state;
   const made = applyOperations(s, [
     {
@@ -35,12 +51,32 @@ function project(): ProjectState {
       ]
     } as EditOperation
   ]);
-  const section = applyOperations(made.state, [{ type: 'node.insert', owner: { kind: 'page', id: 'pg_extra' }, parentId: null, componentId: 'layout.section' } as EditOperation]);
-  return applyOperations(section.state, [{ type: 'node.insert', owner: { kind: 'page', id: 'pg_extra' }, parentId: section.results[0].nodeId as string, slot: 'content', definitionId: made.results[0].definitionId as string } as EditOperation]).state;
+  const section = applyOperations(made.state, [
+    { type: 'node.insert', owner: { kind: 'page', id: 'pg_extra' }, parentId: null, componentId: 'layout.section' } as EditOperation
+  ]);
+  return applyOperations(section.state, [
+    {
+      type: 'node.insert',
+      owner: { kind: 'page', id: 'pg_extra' },
+      parentId: section.results[0].nodeId as string,
+      slot: 'content',
+      definitionId: made.results[0].definitionId as string
+    } as EditOperation
+  ]).state;
 }
 
-const hero = (s: ProjectState) => Object.values(s.pages[s.site.homePageId].nodes).find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
-const setHeading = (s: ProjectState, value: string): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'page', id: s.site.homePageId }, nodeId: hero(s).id, prop: 'heading', value }) as EditOperation;
+const hero = (s: ProjectState) =>
+  Object.values(s.pages[s.site.homePageId].nodes).find(
+    (n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string'
+  )!;
+const setHeading = (s: ProjectState, value: string): EditOperation =>
+  ({
+    type: 'instance.setProp',
+    owner: { kind: 'page', id: s.site.homePageId },
+    nodeId: hero(s).id,
+    prop: 'heading',
+    value
+  }) as EditOperation;
 
 describe('applying a batch to part of a project', () => {
   it('keeps every page, component, entry and document the edit does not change as the very object it was', () => {
@@ -95,7 +131,9 @@ describe('applying a batch to part of a project', () => {
   it('leaves the state it was handed as it was when a batch is refused part way', () => {
     const s = deepFreeze(project());
     const before = JSON.stringify(s);
-    expect(() => applyOperations(s, [setHeading(s, 'Changed'), { type: 'page.remove', pageId: 'pg_missing' } as EditOperation])).toThrow(EngineError);
+    expect(() => applyOperations(s, [setHeading(s, 'Changed'), { type: 'page.remove', pageId: 'pg_missing' } as EditOperation])).toThrow(
+      EngineError
+    );
     expect(JSON.stringify(s)).toBe(before);
   });
 
@@ -104,7 +142,13 @@ describe('applying a batch to part of a project', () => {
     const homeId = s.site.homePageId;
     const contact = Object.values(s.pages).find((p) => p.title === 'Contact')!.id;
     const about = Object.values(s.pages).find((p) => p.title === 'About')!.id;
-    const [nodeId, prop] = Object.values(s.pages[homeId].nodes).flatMap((n) => (n.kind === 'instance' ? Object.entries(n.props).filter(([, v]) => (v as { target?: unknown })?.target === contact).map(([k]) => [n.id, k] as const) : []))[0];
+    const [nodeId, prop] = Object.values(s.pages[homeId].nodes).flatMap((n) =>
+      n.kind === 'instance'
+        ? Object.entries(n.props)
+            .filter(([, v]) => (v as { target?: unknown })?.target === contact)
+            .map(([k]) => [n.id, k] as const)
+        : []
+    )[0];
     // An edit elsewhere: the next state holds Home, and the link in it, as the very objects this one does.
     const next = applyOperations(s, [{ type: 'page.update', pageId: 'pg_extra', title: 'Extra, renamed' } as EditOperation]).state;
     const kept = (next.pages[homeId].nodes[nodeId] as InstanceNode).props[prop];

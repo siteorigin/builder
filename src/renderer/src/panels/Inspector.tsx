@@ -79,13 +79,26 @@ function InspectorBody() {
   if (workspace) return <PostOverview state={st} />;
   // A live session's copy editor (#1318) is shown only what it can change: the words and pictures of what is selected.
   const grant = copyGrant(snap);
-  if (grant) return <CopyInspector key={`${snap.workspaceKey}:${selection ? JSON.stringify(selection) : `page:${pageId}`}`} state={st} grant={grant} selection={selection} pageId={pageId} reason={snap.readOnly!.reason} />;
+  if (grant)
+    return (
+      <CopyInspector
+        key={`${snap.workspaceKey}:${selection ? JSON.stringify(selection) : `page:${pageId}`}`}
+        state={st}
+        grant={grant}
+        selection={selection}
+        pageId={pageId}
+        reason={snap.readOnly!.reason}
+      />
+    );
   const editingDef = definitionMode ? st.components[definitionMode.definitionId] : undefined;
   // While editing a component everywhere, every route (canvas, Layers, nothing selected) shows that component.
-  const throughPlacement = !!selection && selection.instancePath.length > 0 && (() => {
-    const inst = resolveRef(st, { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] }).node;
-    return inst?.kind === 'instance' && inst.definitionId === editingDef?.id;
-  })();
+  const throughPlacement =
+    !!selection &&
+    selection.instancePath.length > 0 &&
+    (() => {
+      const inst = resolveRef(st, { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] }).node;
+      return inst?.kind === 'instance' && inst.definitionId === editingDef?.id;
+    })();
   if (editingDef && (!selection || (selection.owner.kind === 'component' && selection.owner.id === editingDef.id) || !throughPlacement)) {
     // Outside picks (another section) show the overview: the mode edits this component only. A part of a component
     // placed in the design (its row in Layers) shows that part, as this design sets it.
@@ -106,7 +119,12 @@ function InspectorBody() {
   if (!selection && templateMode && st.collections[templateMode.collectionId])
     return (
       <div className="panel-body insp" key={`layout:${templateMode.collectionId}`}>
-        <LayoutOverview state={st} collectionId={templateMode.collectionId} entryId={templateMode.entryId} archive={!!templateMode.archive} />
+        <LayoutOverview
+          state={st}
+          collectionId={templateMode.collectionId}
+          entryId={templateMode.entryId}
+          archive={!!templateMode.archive}
+        />
       </div>
     );
   // Keyed by page: fields being typed in belong to their page, never to the one shown after it.
@@ -136,7 +154,12 @@ function InspectorBody() {
   if (slot)
     return (
       <div className="panel-body insp" key={JSON.stringify(selection)}>
-        <SlotInspector label={slot.label} description={slot.def.slots?.[slot.slot]?.description} placement={withoutSlot(selection)} placementName={refLabel(st, withoutSlot(selection))} />
+        <SlotInspector
+          label={slot.label}
+          description={slot.def.slots?.[slot.slot]?.description}
+          placement={withoutSlot(selection)}
+          placementName={refLabel(st, withoutSlot(selection))}
+        />
       </div>
     );
   // Deeper inside the placement being edited (a component nested in it): stay in the design's own view.

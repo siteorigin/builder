@@ -29,7 +29,14 @@ let loaded: ThemePack[] = [];
 const twoThemes = (devOnly = false) =>
   registerPacks(
     loaded.map((p) =>
-      p.id === OTHER ? { ...p, name: OTHER_NAME, devOnly, components: p.components.map((c) => (c.componentId === 'pricing.plans' ? { ...c, name: 'Kowhai pricing' } : c)) } : p
+      p.id === OTHER
+        ? {
+            ...p,
+            name: OTHER_NAME,
+            devOnly,
+            components: p.components.map((c) => (c.componentId === 'pricing.plans' ? { ...c, name: 'Kowhai pricing' } : c))
+          }
+        : p
     )
   );
 beforeAll(() => {
@@ -48,7 +55,15 @@ class FakeAdapter implements AgentModelAdapter {
     private caps: Partial<ReturnType<AgentModelAdapter['capabilities']>> = {}
   ) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000, ...this.caps } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000,
+      ...this.caps
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -61,8 +76,13 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent[] => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }];
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent[] => [
+  { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+];
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
 /** The result of the last tool call the request carries. */
 const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
 
@@ -87,7 +107,13 @@ async function setup(turns: Turn[], caps: Partial<ReturnType<AgentModelAdapter['
     onBusyChange: (b) => (busy = b),
     codeEnabled: async () => false
   });
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280
+  };
   const run = async (text: string) => {
     const r = await orch.send(text, ctx);
     expect(r.ok).toBe(true);
@@ -114,9 +140,11 @@ function host(start: ProjectState, findsOtherThemes?: boolean): ToolHost {
     ...(findsOtherThemes === undefined ? {} : { findsOtherThemes: () => findsOtherThemes })
   };
 }
-const tool = async (h: ToolHost, name: string, args: unknown) => (await executeTool(name, JSON.stringify(args), h, `call_${name}`)) as { ok: boolean; content: Record<string, any> };
+const tool = async (h: ToolHost, name: string, args: unknown) =>
+  (await executeTool(name, JSON.stringify(args), h, `call_${name}`)) as { ok: boolean; content: Record<string, any> };
 type Hit = { componentId?: string; packId?: string; theme?: string; name: string };
-const pricing = (results: Hit[]) => results.filter((r) => r.componentId === 'pricing.plans').map((r) => ({ packId: r.packId, theme: r.theme, name: r.name }));
+const pricing = (results: Hit[]) =>
+  results.filter((r) => r.componentId === 'pricing.plans').map((r) => ({ packId: r.packId, theme: r.theme, name: r.name }));
 
 describe('another installed theme’s components, from Chat', () => {
   it('finds both themes’ pricing, reads the other theme’s before the project has it, and places each by its theme', async () => {
@@ -160,12 +188,20 @@ describe('another installed theme’s components, from Chat', () => {
       { packId: undefined, theme: undefined, name: 'Pricing' },
       { packId: OTHER, theme: OTHER_NAME, name: 'Kowhai pricing' }
     ]);
-    expect(searched.findIndex((r) => r.componentId === 'pricing.plans' && !r.packId)).toBeLessThan(searched.findIndex((r) => r.packId === OTHER && r.componentId === 'pricing.plans'));
+    expect(searched.findIndex((r) => r.componentId === 'pricing.plans' && !r.packId)).toBeLessThan(
+      searched.findIndex((r) => r.packId === OTHER && r.componentId === 'pricing.plans')
+    );
 
     // Read from that theme before the project had it, naming how to place it.
     expect(installedWhenRead).toBe(false);
     expect(unchanged).toBe(true);
-    expect(read).toMatchObject({ packId: OTHER, theme: OTHER_NAME, placeWith: { componentId: 'pricing.plans', packId: OTHER }, definitionId: `${OTHER}.pricing.plans`, name: 'Kowhai pricing' });
+    expect(read).toMatchObject({
+      packId: OTHER,
+      theme: OTHER_NAME,
+      placeWith: { componentId: 'pricing.plans', packId: OTHER },
+      definitionId: `${OTHER}.pricing.plans`,
+      name: 'Kowhai pricing'
+    });
     // The site theme's worked examples place a bare ID: never offered for another theme's design.
     expect(read.workedExamples).toBeUndefined();
 
@@ -239,15 +275,25 @@ describe('search_components and read_component across themes', () => {
       { type: 'node.insert', owner, parentId: null, componentId: 'pricing.plans' },
       { type: 'node.insert', owner, parentId: null, ...other.content.placeWith }
     ]);
-    expect(r.results.map((x) => (r.state.pages[s.site.homePageId].nodes[x.nodeId as string] as InstanceNode).definitionId)).toEqual([`${OTHER}.pricing.plans`, 'foundation.pricing.plans']);
+    expect(r.results.map((x) => (r.state.pages[s.site.homePageId].nodes[x.nodeId as string] as InstanceNode).definitionId)).toEqual([
+      `${OTHER}.pricing.plans`,
+      'foundation.pricing.plans'
+    ]);
   });
 
   it('leaves a development fixture out, and another theme out where the run cannot place it', async () => {
-    expect(pricing((await tool(host(blank()), 'search_components', { query: 'pricing' })).content.results).map((r) => r.packId)).toEqual([undefined, OTHER]);
-    expect(pricing((await tool(host(blank(), false), 'search_components', { query: 'pricing' })).content.results).map((r) => r.packId)).toEqual([undefined]);
+    expect(pricing((await tool(host(blank()), 'search_components', { query: 'pricing' })).content.results).map((r) => r.packId)).toEqual([
+      undefined,
+      OTHER
+    ]);
+    expect(
+      pricing((await tool(host(blank(), false), 'search_components', { query: 'pricing' })).content.results).map((r) => r.packId)
+    ).toEqual([undefined]);
     twoThemes(true);
     try {
-      expect(pricing((await tool(host(blank()), 'search_components', { query: 'pricing' })).content.results).map((r) => r.packId)).toEqual([undefined]);
+      expect(pricing((await tool(host(blank()), 'search_components', { query: 'pricing' })).content.results).map((r) => r.packId)).toEqual([
+        undefined
+      ]);
     } finally {
       twoThemes();
     }
@@ -258,7 +304,9 @@ describe('search_components and read_component across themes', () => {
     expect(refused.ok).toBe(false);
     expect(refused.content.error.message).toMatch(/not offered to this request/);
     const s = blank();
-    const st = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, componentId: 'pricing.plans', packId: OTHER }]).state;
+    const st = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, componentId: 'pricing.plans', packId: OTHER }
+    ]).state;
     const kept = await tool(host(st, false), 'read_component', { componentId: 'pricing.plans', packId: OTHER });
     expect(kept.content).toMatchObject({ packId: OTHER, definitionId: `${OTHER}.pricing.plans` });
   });
@@ -278,7 +326,9 @@ describe('search_components and read_component across themes', () => {
 
   it('reads the project’s copy once it has one, still naming its theme', async () => {
     const s = blank();
-    const st = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, componentId: 'pricing.plans', packId: OTHER }]).state;
+    const st = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, componentId: 'pricing.plans', packId: OTHER }
+    ]).state;
     st.components[`${OTHER}.pricing.plans`].description = 'As this project keeps it';
     const r = await tool(host(st), 'read_component', { componentId: 'pricing.plans', packId: OTHER });
     expect(r.content).toMatchObject({ packId: OTHER, definitionId: `${OTHER}.pricing.plans`, description: 'As this project keeps it' });
@@ -288,7 +338,11 @@ describe('search_components and read_component across themes', () => {
     expect(design.content.packId).toBe(OTHER);
     const css = await tool(host(st), 'read_component', { componentId: 'pricing.plans', packId: OTHER, structure: true, section: 'css' });
     expect(css.ok).toBe(true);
-    expect(css.content).toMatchObject({ packId: OTHER, placeWith: { componentId: 'pricing.plans', packId: OTHER }, definitionId: `${OTHER}.pricing.plans` });
+    expect(css.content).toMatchObject({
+      packId: OTHER,
+      placeWith: { componentId: 'pricing.plans', packId: OTHER },
+      definitionId: `${OTHER}.pricing.plans`
+    });
     // Read by its definitionId, as the page names it: still that theme's, without the site theme's examples.
     const byId = await tool(host(st), 'read_component', { definitionId: `${OTHER}.pricing.plans` });
     expect(byId.content).toMatchObject({ packId: OTHER, theme: OTHER_NAME, placeWith: { componentId: 'pricing.plans', packId: OTHER } });
@@ -316,7 +370,9 @@ describe('search_components and read_component across themes', () => {
       return String(r.content.error.message);
     };
     expect(await refusal({ componentId: 'pricing.plans', packId: 'nowhere' })).toMatch(/"nowhere" is not installed/);
-    registerPacks(listThemes().map((p) => (p.id === OTHER ? { ...p, components: p.components.filter((c) => c.componentId !== 'pricing.plans') } : p)));
+    registerPacks(
+      listThemes().map((p) => (p.id === OTHER ? { ...p, components: p.components.filter((c) => c.componentId !== 'pricing.plans') } : p))
+    );
     try {
       // The site theme has it; the named theme does not, and it is never read in its place.
       expect(await refusal({ componentId: 'pricing.plans', packId: OTHER })).toMatch(/Kowhai has no component "pricing.plans"/);
@@ -325,7 +381,9 @@ describe('search_components and read_component across themes', () => {
     }
     expect(await refusal({ packId: OTHER })).toMatch(/packId names the theme of a componentId/);
     expect(await refusal({ definitionId: 'foundation.pricing.plans', packId: OTHER })).toMatch(/packId names the theme of a componentId/);
-    expect(await refusal({ componentId: 'pricing.plans', definitionId: 'foundation.pricing.plans', packId: OTHER })).toMatch(/packId names the theme of a componentId/);
+    expect(await refusal({ componentId: 'pricing.plans', definitionId: 'foundation.pricing.plans', packId: OTHER })).toMatch(
+      /packId names the theme of a componentId/
+    );
     // The shared header and footer are no component to place.
     expect(await refusal({ componentId: 'shell.header', packId: OTHER })).toMatch(/Kowhai has no component "shell.header"/);
   });

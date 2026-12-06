@@ -41,7 +41,13 @@ async function shot(state, checks) {
     await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
     await pause(300);
     for (const check of [checks].flat()) {
-      if (!(await win.locator(check).first().isVisible().catch(() => false))) {
+      if (
+        !(await win
+          .locator(check)
+          .first()
+          .isVisible()
+          .catch(() => false))
+      ) {
         await win.screenshot({ path: join(OUT, `debug-${state}--${theme}.png`) }).catch(() => {});
         throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write (see debug-${state}--${theme}.png)`);
       }
@@ -80,7 +86,14 @@ async function width(px) {
   console.log(`sidebar: ${got}px`);
 }
 const thumbs = async () => {
-  await win.waitForFunction(() => [...document.querySelectorAll('aside.side-panel .asset-thumb img')].filter((i) => i.getBoundingClientRect().height > 0).every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30000 });
+  await win.waitForFunction(
+    () =>
+      [...document.querySelectorAll('aside.side-panel .asset-thumb img')]
+        .filter((i) => i.getBoundingClientRect().height > 0)
+        .every((i) => i.complete && i.naturalWidth > 0),
+    null,
+    { timeout: 30000 }
+  );
   await pause(400);
 };
 
@@ -109,7 +122,13 @@ try {
   // ---- The business starter with its sample images: a populated grid, series and the storage footer ----
   await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites2'), starter: 'business', sampleImages: true });
   await pause(1500);
-  if (!(await win.locator(`${view} .asset-sections`).isVisible().catch(() => false))) await win.locator('.rail [aria-label="Assets"]').click();
+  if (
+    !(await win
+      .locator(`${view} .asset-sections`)
+      .isVisible()
+      .catch(() => false))
+  )
+    await win.locator('.rail [aria-label="Assets"]').click();
   await win.locator(`${view} .asset-grid`).waitFor({ timeout: 30000 });
   await width(260);
   await openTab('Images', 'images');

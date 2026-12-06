@@ -12,10 +12,31 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { openWebServerLog, type WebServerLog, type WebServerLogWrite } from '../../src/main/hosting/web-server-log';
 import { testWebServer, type RemoteFolder, type RemoteRun, type WebServerTarget } from '../../src/main/hosting/web-server';
-import { folderPlace, hostReportText, logHostReport, probeWebServer, readSelectorAnswer, softwareOf, type HostProbe } from '../../src/main/hosting/web-server-probe';
+import {
+  folderPlace,
+  hostReportText,
+  logHostReport,
+  probeWebServer,
+  readSelectorAnswer,
+  softwareOf,
+  type HostProbe
+} from '../../src/main/hosting/web-server-probe';
 import { createMainLog } from '../../src/main/main-log';
 import { webServerNodeReport, webServerNodeReportOk } from '@shared/web-server-app';
-import { ACCOUNT, answers, APP_SECRETS, READ_AS, SELECTOR_APPS, SELECTOR_COMMAND, SELECTOR_FAILED, SELECTOR_OFF, SELECTOR_ONLY_OLD, SELECTOR_WITH_APPS, SHELL_COMMAND, shellSays } from './fixtures/cloudlinux-selector';
+import {
+  ACCOUNT,
+  answers,
+  APP_SECRETS,
+  READ_AS,
+  SELECTOR_APPS,
+  SELECTOR_COMMAND,
+  SELECTOR_FAILED,
+  SELECTOR_OFF,
+  SELECTOR_ONLY_OLD,
+  SELECTOR_WITH_APPS,
+  SHELL_COMMAND,
+  shellSays
+} from './fixtures/cloudlinux-selector';
 import { NODE_REPORTS, nodeVersion, serverFacts } from './fixtures/web-server-node';
 import { FTPS_HOST_AVAILABLE, startFtpsHost } from './ftps-test-server';
 import { startSftpHost, type ExecAnswer, type SftpHost } from './sftp-test-server';
@@ -41,7 +62,15 @@ async function account(exec: SftpHost['exec'], opts: { start?: string; links?: R
   host.links = opts.links ?? {};
   mkdirSync(join(host.root, 'home/books/public_html/site'), { recursive: true });
   host.exec = exec;
-  const target: WebServerTarget = { protocol: 'sftp', host: '127.0.0.1', port: host.port, username: host.username, password: PASSWORD, folder: 'public_html', trustedFingerprint: host.fingerprint };
+  const target: WebServerTarget = {
+    protocol: 'sftp',
+    host: '127.0.0.1',
+    port: host.port,
+    username: host.username,
+    password: PASSWORD,
+    folder: 'public_html',
+    trustedFingerprint: host.fingerprint
+  };
   return { host, target };
 }
 
@@ -70,9 +99,16 @@ function logFile() {
   return { write: ((entry) => log.write('web-server', entry)) as WebServerLogWrite, text: () => readFileSync(file, 'utf8') };
 }
 
-const ran = (stdout: string, code: number | null = 0, extra: Partial<RemoteRun> = {}): RemoteRun => ({ code, stdout, stderr: '', truncated: false, ...extra });
+const ran = (stdout: string, code: number | null = 0, extra: Partial<RemoteRun> = {}): RemoteRun => ({
+  code,
+  stdout,
+  stderr: '',
+  truncated: false,
+  ...extra
+});
 /** What the selector's answer listing `listed` is read as. */
-const listing = (listed: Record<string, unknown>) => readSelectorAnswer(ran(JSON.stringify({ result: 'success', available_versions: listed })), READ_AS);
+const listing = (listed: Record<string, unknown>) =>
+  readSelectorAnswer(ran(JSON.stringify({ result: 'success', available_versions: listed })), READ_AS);
 /** The host with apps, as the probe finds it: SELECTOR_WITH_APPS's apps at the releases it lists them under. */
 const AVAILABLE = webServerNodeReport(serverFacts({ apps: SELECTOR_APPS }));
 
@@ -85,7 +121,13 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
 
   it('takes versions named by their major with their release beside them, after a warning printed first', () => {
     const answer = readSelectorAnswer(ran(`WARNING: the selector's cache is being rebuilt\n${SELECTOR_ONLY_OLD}`), READ_AS);
-    expect(answer).toEqual({ selector: 'on', versions: NODE_REPORTS.onlyOldVersions.facts.versions, apps: [], appsLeftOut: 0, unread: null });
+    expect(answer).toEqual({
+      selector: 'on',
+      versions: NODE_REPORTS.onlyOldVersions.facts.versions,
+      apps: [],
+      appsLeftOut: 0,
+      unread: null
+    });
     // A login script's line that never ended, before it.
     expect(readSelectorAnswer(ran(`Welcome back${SELECTOR_ONLY_OLD}`), READ_AS)).toEqual(answer);
   });
@@ -96,8 +138,13 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     expect(versions({ '22': { status: 'enabled' }, '22.18.0': { status: 'disabled' } })).toEqual([nodeVersion('22', null, true)]);
     expect(versions({ '22.16.0': { status: 'enabled' }, '22.18.0': { status: 'enabled' } })).toEqual([nodeVersion('22', '22.18.0')]);
     expect(versions({ '22.18.0': { status: 'enabled' }, '22.16.0': { status: 'enabled' } })).toEqual([nodeVersion('22', '22.18.0')]);
-    expect(versions({ '22.16.0': { status: 'not_installed' }, '22.18.0': { status: 'installing' } })).toEqual([nodeVersion('22', '22.18.0', false)]);
-    expect(versions({ '20.19.0': { status: 'enabled' }, '18': { status: 'removing' } })).toEqual([nodeVersion('18', null, false), nodeVersion('20', '20.19.0')]);
+    expect(versions({ '22.16.0': { status: 'not_installed' }, '22.18.0': { status: 'installing' } })).toEqual([
+      nodeVersion('22', '22.18.0', false)
+    ]);
+    expect(versions({ '20.19.0': { status: 'enabled' }, '18': { status: 'removing' } })).toEqual([
+      nodeVersion('18', null, false),
+      nodeVersion('20', '20.19.0')
+    ]);
     // An enabled 22 beside an enabled 22.16.0 may be a newer 22; beside an enabled 22.18.0, 22.18.0 is new enough.
     expect(versions({ '22': { status: 'enabled' }, '22.16.0': { status: 'enabled' } })).toEqual([nodeVersion('22')]);
     expect(versions({ '22': { status: 'enabled' }, '22.18.0': { status: 'enabled' } })).toEqual([nodeVersion('22', '22.18.0')]);
@@ -110,13 +157,18 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     expect(listing({ '22.18.0': { status: 'paused' }, '20.19.0': { status: 'enabled' } })).toMatchObject(partial);
     // Not a release: never Node.js 24 on the strength of it.
     expect(listing({ '24.01.0': { status: 'enabled' } })).toMatchObject(partial);
-    expect(listing({ 'nodejs-latest': { status: 'enabled' }, '22.18.0': { status: 'enabled' } })).toMatchObject({ versions: [nodeVersion('22', '22.18.0')], unread: null });
+    expect(listing({ 'nodejs-latest': { status: 'enabled' }, '22.18.0': { status: 'enabled' } })).toMatchObject({
+      versions: [nodeVersion('22', '22.18.0')],
+      unread: null
+    });
   });
 
   it('says a selector the host switched off is off, by its switch or in words naming it', () => {
     const off = { selector: 'off', versions: null, apps: null, appsLeftOut: 0, unread: null };
     expect(readSelectorAnswer(ran(SELECTOR_OFF), READ_AS)).toEqual(off);
-    expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector is disabled for this account', timestamp: 1 }), 1), READ_AS)).toEqual(off);
+    expect(
+      readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector is disabled for this account', timestamp: 1 }), 1), READ_AS)
+    ).toEqual(off);
     expect(readSelectorAnswer(ran('', 1, { stderr: 'ERROR: Node.js Selector is disabled\n' }), READ_AS)).toEqual(off);
     expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector disabled for this account' }), 1), READ_AS)).toEqual(off);
     expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector not enabled for this account' }), 1), READ_AS)).toEqual(off);
@@ -129,7 +181,12 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     expect(readSelectorAnswer(ran(`${'x\n'.repeat(1987)} Node.js selector disabled\n${'y'.repeat(5000)}`, 1), READ_AS)).toEqual(off);
     expect(readSelectorAnswer(ran(`${'x'.repeat(5000)}\nNode.js is disabled.${' y'.repeat(1990)}`, 1), READ_AS)).toEqual(off);
     // Said on its error output, after a login script's long banner.
-    expect(readSelectorAnswer(ran(`${'Welcome to Books Hosting. '.repeat(400)}\n`, 1, { stderr: 'ERROR: Node.js Selector is disabled\n' }), READ_AS)).toEqual(off);
+    expect(
+      readSelectorAnswer(
+        ran(`${'Welcome to Books Hosting. '.repeat(400)}\n`, 1, { stderr: 'ERROR: Node.js Selector is disabled\n' }),
+        READ_AS
+      )
+    ).toEqual(off);
   });
 
   it('never takes another thing switched off, or a folder named so, for the selector off', () => {
@@ -155,18 +212,46 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
 
   it('leaves what it can’t read unsettled, saying why in its own words and never the selector’s', () => {
     const failed = readSelectorAnswer(ran(SELECTOR_FAILED, 1), READ_AS);
-    expect(failed).toEqual({ selector: 'on', versions: null, apps: null, appsLeftOut: 0, unread: 'it answered with an error: permission denied' });
-    expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Cannot read /srv/customer ledger/config.json for books at sftp.internal.example' }), 1), READ_AS)).toMatchObject({ unread: 'it answered with an error (exit status 1)' });
+    expect(failed).toEqual({
+      selector: 'on',
+      versions: null,
+      apps: null,
+      appsLeftOut: 0,
+      unread: 'it answered with an error: permission denied'
+    });
+    expect(
+      readSelectorAnswer(
+        ran(JSON.stringify({ result: 'Cannot read /srv/customer ledger/config.json for books at sftp.internal.example' }), 1),
+        READ_AS
+      )
+    ).toMatchObject({ unread: 'it answered with an error (exit status 1)' });
     // An answer cut short is never read, even where what was kept parses.
-    expect(readSelectorAnswer(ran(SELECTOR_WITH_APPS, 0, { truncated: true }), READ_AS)).toMatchObject({ versions: null, unread: 'its answer was too long to read' });
-    expect(readSelectorAnswer(ran('Traceback (most recent call last):', 1), READ_AS)).toMatchObject({ versions: null, unread: 'it stopped with exit status 1' });
-    expect(readSelectorAnswer(ran(JSON.stringify({ result: 'success' })), READ_AS)).toMatchObject({ versions: null, unread: 'its answer listed no versions' });
+    expect(readSelectorAnswer(ran(SELECTOR_WITH_APPS, 0, { truncated: true }), READ_AS)).toMatchObject({
+      versions: null,
+      unread: 'its answer was too long to read'
+    });
+    expect(readSelectorAnswer(ran('Traceback (most recent call last):', 1), READ_AS)).toMatchObject({
+      versions: null,
+      unread: 'it stopped with exit status 1'
+    });
+    expect(readSelectorAnswer(ran(JSON.stringify({ result: 'success' })), READ_AS)).toMatchObject({
+      versions: null,
+      unread: 'its answer listed no versions'
+    });
   });
 
   it('reads an answer as long as the most it keeps in time, whatever it holds', () => {
     // As long as SELECTOR_MAX_BYTES allows, and shaped to make a careless pattern go back over it again and again.
     const slashes = { domain: 'books.example', app_uri: `a${'/'.repeat(1_500_000)}b`, startup_file: 'app.cjs' };
-    const app = JSON.stringify({ result: 'success', available_versions: { '22.18.0': { status: 'enabled', users: { books: { applications: { [`apps/${'/'.repeat(900_000)}x`]: slashes, 'apps/shop': slashes } } } } } });
+    const app = JSON.stringify({
+      result: 'success',
+      available_versions: {
+        '22.18.0': {
+          status: 'enabled',
+          users: { books: { applications: { [`apps/${'/'.repeat(900_000)}x`]: slashes, 'apps/shop': slashes } } }
+        }
+      }
+    });
     expect(app.length).toBeLessThan(4 * 1024 * 1024);
     for (const [r, versions] of [
       [ran(JSON.stringify({ result: 'x'.repeat(3_000_000) }), 1), null],
@@ -180,7 +265,14 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
       expect(performance.now() - started).toBeLessThan(1000);
     }
     // A path padded with slashes is still its path.
-    expect(listing({ '22.18.0': { status: 'enabled', users: { books: { applications: { 'apps/shop': { domain: 'books.example', app_uri: `${'/'.repeat(1001)}shop/` } } } } } }).apps?.[0]).toMatchObject({ path: 'shop' });
+    expect(
+      listing({
+        '22.18.0': {
+          status: 'enabled',
+          users: { books: { applications: { 'apps/shop': { domain: 'books.example', app_uri: `${'/'.repeat(1001)}shop/` } } } }
+        }
+      }).apps?.[0]
+    ).toMatchObject({ path: 'shop' });
   });
 
   it('takes the apps of the user signed in as, wherever the selector puts its home folder, and no other user’s', () => {
@@ -197,12 +289,24 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     });
     expect(answer.apps?.map((a) => a.root)).toEqual(['apps/shop']);
     // As the selector lists them to the account itself: under the version, with no user named.
-    expect(listing({ '22.18.0': { status: 'enabled', applications: { 'apps/direct': app } } }).apps?.map((a) => a.root)).toEqual(['apps/direct']);
+    expect(listing({ '22.18.0': { status: 'enabled', applications: { 'apps/direct': app } } }).apps?.map((a) => a.root)).toEqual([
+      'apps/direct'
+    ]);
     // An app listed under its major and under its release runs that release.
     const both = { status: 'enabled', users: { books: { applications: { 'apps/shop': app } } } };
     expect(listing({ '22': both, '22.18.0': both }).apps).toMatchObject([{ root: 'apps/shop', version: '22.18.0' }]);
     // Named as a folder of the home folder the account's shell or SFTP gives, too.
-    expect(readSelectorAnswer(ran(JSON.stringify({ result: 'success', available_versions: { '22.18.0': { status: 'enabled', users: { books: { applications: { '/home2/books/apps/shop': app } } } } } })), { username: 'books', homes: ['/home/books', '/home2/books'] }).apps?.map((a) => a.root)).toEqual(['apps/shop']);
+    expect(
+      readSelectorAnswer(
+        ran(
+          JSON.stringify({
+            result: 'success',
+            available_versions: { '22.18.0': { status: 'enabled', users: { books: { applications: { '/home2/books/apps/shop': app } } } } }
+          })
+        ),
+        { username: 'books', homes: ['/home/books', '/home2/books'] }
+      ).apps?.map((a) => a.root)
+    ).toEqual(['apps/shop']);
   });
 
   it('leaves out an app whose folder can’t be read, and counts it; what it can’t read of an app is null', () => {
@@ -210,12 +314,32 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     const listed = {
       '22.18.0': {
         status: 'enabled',
-        users: { books: { applications: { '../etc': {}, '/home/other/app': {}, '': {}, '\u202e/srv/private/app': odd, 'apps/odd': odd, 'apps/away': { ...odd, startup_file: '/srv/private/start.cjs' }, 'apps/up': { ...odd, startup_file: '../up.js' }, 'apps/c1': { ...odd, startup_file: 'app\u0085.cjs' }, 'apps/dot': { ...odd, startup_file: './app.cjs' } } } }
+        users: {
+          books: {
+            applications: {
+              '../etc': {},
+              '/home/other/app': {},
+              '': {},
+              '\u202e/srv/private/app': odd,
+              'apps/odd': odd,
+              'apps/away': { ...odd, startup_file: '/srv/private/start.cjs' },
+              'apps/up': { ...odd, startup_file: '../up.js' },
+              'apps/c1': { ...odd, startup_file: 'app\u0085.cjs' },
+              'apps/dot': { ...odd, startup_file: './app.cjs' }
+            }
+          }
+        }
       }
     };
     const app = { domain: null, path: null, version: '22.18.0', startupFile: null, mode: null, running: null };
     expect(listing(listed)).toMatchObject({
-      apps: [{ ...app, root: 'apps/away' }, { ...app, root: 'apps/c1' }, { ...app, root: 'apps/dot', startupFile: './app.cjs' }, { ...app, root: 'apps/odd' }, { ...app, root: 'apps/up' }],
+      apps: [
+        { ...app, root: 'apps/away' },
+        { ...app, root: 'apps/c1' },
+        { ...app, root: 'apps/dot', startupFile: './app.cjs' },
+        { ...app, root: 'apps/odd' },
+        { ...app, root: 'apps/up' }
+      ],
       appsLeftOut: 4
     });
   });
@@ -264,7 +388,13 @@ describe('probing a server over SFTP (#3336)', () => {
   });
 
   it('leaves whether commands run unsettled when the shell itself couldn’t start, or nothing came back', async () => {
-    for (const shell of [{ stderr: '/bin/sh: No such file or directory\n', code: 127 }, { code: null }, 'hang', 'withhold', 'drop'] as ExecAnswer[]) {
+    for (const shell of [
+      { stderr: '/bin/sh: No such file or directory\n', code: 127 },
+      { code: null },
+      'hang',
+      'withhold',
+      'drop'
+    ] as ExecAnswer[]) {
       const started = Date.now();
       const { probe } = await probed(answers(shell));
       expect(probe.report).toEqual(NODE_REPORTS.timedOut);
@@ -287,7 +417,9 @@ describe('probing a server over SFTP (#3336)', () => {
   it('reads apps the selector names under the home folder as SFTP takes it, through a link', async () => {
     // /home/books is a link to /home2/books, which is how the selector names the account's apps.
     const selector = SELECTOR_WITH_APPS.replace('"/home/books/apps/books"', '"/home2/books/apps/books"');
-    const { probe } = await probed(answers({ stdout: shellSays('found') }, { stdout: selector }), { links: { '/home/books': '/home2/books' } });
+    const { probe } = await probed(answers({ stdout: shellSays('found') }, { stdout: selector }), {
+      links: { '/home/books': '/home2/books' }
+    });
     expect(probe.report).toEqual(AVAILABLE);
     expect(probe.report.facts).toMatchObject({ home: '/home/books', folder: 'public_html' });
   });
@@ -308,7 +440,9 @@ describe('probing a server over SFTP (#3336)', () => {
     // A server's own name or address in the place of its software is never repeated.
     expect(softwareOf('sftp', '203.0.113.9')).toBeNull();
     expect(softwareOf('sftp', 'books.ssh.example')).toBeNull();
-    expect(softwareOf('ftps', '---------- Welcome to Pure-FTPd [privsep] [TLS] ----------\nYou are user number 1 of 50 allowed.')).toBe('FTP server Pure-FTPd');
+    expect(softwareOf('ftps', '---------- Welcome to Pure-FTPd [privsep] [TLS] ----------\nYou are user number 1 of 50 allowed.')).toBe(
+      'FTP server Pure-FTPd'
+    );
     expect(softwareOf('ftps', 'ProFTPD 1.3.8b Server (books.example) [203.0.113.9]')).toBe('FTP server ProFTPD 1.3.8b');
     expect(softwareOf('ftps', 'Books Hosting FTP')).toBeNull();
     expect(softwareOf('ftps', undefined)).toBeNull();
@@ -348,42 +482,102 @@ describe('the host report (#3336)', () => {
   });
 
   /** The report of `facts`' verdict, without checks. */
-  const verdictOf = (report: (typeof NODE_REPORTS)[keyof typeof NODE_REPORTS]) => hostReportText({ report, software: null, checks: [], appsLeftOut: 0, homeReal: null, startReal: null }, at).split('\n')[6];
+  const verdictOf = (report: (typeof NODE_REPORTS)[keyof typeof NODE_REPORTS]) =>
+    hostReportText({ report, software: null, checks: [], appsLeftOut: 0, homeReal: null, startReal: null }, at).split('\n')[6];
 
   it('says why a host can’t run the build, or why that isn’t known, in plain words', () => {
-    expect(verdictOf(NODE_REPORTS.onlyOldVersions)).toBe('Node.js apps: unavailable. The newest Node.js the host offers is 22.16.0, older than the build needs.');
-    expect(verdictOf(NODE_REPORTS.noSelector)).toBe('Node.js apps: unavailable. The server has no CloudLinux Node.js selector (cloudlinux-selector), which cPanel hosting runs Node.js apps with.');
+    expect(verdictOf(NODE_REPORTS.onlyOldVersions)).toBe(
+      'Node.js apps: unavailable. The newest Node.js the host offers is 22.16.0, older than the build needs.'
+    );
+    expect(verdictOf(NODE_REPORTS.noSelector)).toBe(
+      'Node.js apps: unavailable. The server has no CloudLinux Node.js selector (cloudlinux-selector), which cPanel hosting runs Node.js apps with.'
+    );
     expect(verdictOf(NODE_REPORTS.selectorOff)).toBe('Node.js apps: unavailable. The host has switched Node.js apps off.');
-    expect(verdictOf(NODE_REPORTS.noVersions)).toBe('Node.js apps: unavailable. The Node.js selector offers no Node.js version an app can use.');
+    expect(verdictOf(NODE_REPORTS.noVersions)).toBe(
+      'Node.js apps: unavailable. The Node.js selector offers no Node.js version an app can use.'
+    );
     expect(verdictOf(NODE_REPORTS.ftps)).toBe('Node.js apps: unknown. FTPS can’t run commands, so nothing could be looked at.');
-    expect(verdictOf(NODE_REPORTS.sftpOnly)).toBe('Node.js apps: unknown. This account can’t run commands over SSH, so nothing could be looked at.');
-    expect(verdictOf(NODE_REPORTS.unclearVersion)).toBe('Node.js apps: unknown. The host doesn’t say which release of Node.js 22 it offers, so whether it is 22.17.0 or newer can’t be told.');
+    expect(verdictOf(NODE_REPORTS.sftpOnly)).toBe(
+      'Node.js apps: unknown. This account can’t run commands over SSH, so nothing could be looked at.'
+    );
+    expect(verdictOf(NODE_REPORTS.unclearVersion)).toBe(
+      'Node.js apps: unknown. The host doesn’t say which release of Node.js 22 it offers, so whether it is 22.17.0 or newer can’t be told.'
+    );
     expect(verdictOf(NODE_REPORTS.timedOut)).toBe('Node.js apps: unknown. Not everything could be found out: see the checks below.');
   });
 
   it('takes the credential out of what the server named, in every form the log does, and leaves the report’s own words alone', () => {
     const body = 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ';
-    const credential = { password: 'horse+pond/42', passphrase: 'correct horse battery staple', privateKey: `-----BEGIN OPENSSH PRIVATE KEY-----\n${body}\n-----END OPENSSH PRIVATE KEY-----\n` };
+    const credential = {
+      password: 'horse+pond/42',
+      passphrase: 'correct horse battery staple',
+      privateKey: `-----BEGIN OPENSSH PRIVATE KEY-----\n${body}\n-----END OPENSSH PRIVATE KEY-----\n`
+    };
     const base64 = Buffer.from(credential.passphrase).toString('base64').replace(/=+$/, '');
-    const shop = { root: 'apps/shop', domain: 'books.example', path: encodeURIComponent(credential.password), version: '22.18.0', startupFile: `start-${base64}.cjs`, mode: 'production' as const, running: true };
-    const apps = [shop, { ...shop, root: `apps/${body}`, path: 'horse%2bpond%2f42', startupFile: 'app.cjs' }, { ...shop, root: 'apps/mixed', path: 'horse%2Bpond%2f42', startupFile: 'app.cjs' }];
-    const probe: HostProbe = { report: webServerNodeReport(serverFacts({ apps })), software: `OpenSSH_${credential.password}`, checks: [], appsLeftOut: 0, homeReal: null, startReal: null };
+    const shop = {
+      root: 'apps/shop',
+      domain: 'books.example',
+      path: encodeURIComponent(credential.password),
+      version: '22.18.0',
+      startupFile: `start-${base64}.cjs`,
+      mode: 'production' as const,
+      running: true
+    };
+    const apps = [
+      shop,
+      { ...shop, root: `apps/${body}`, path: 'horse%2bpond%2f42', startupFile: 'app.cjs' },
+      { ...shop, root: 'apps/mixed', path: 'horse%2Bpond%2f42', startupFile: 'app.cjs' }
+    ];
+    const probe: HostProbe = {
+      report: webServerNodeReport(serverFacts({ apps })),
+      software: `OpenSSH_${credential.password}`,
+      checks: [],
+      appsLeftOut: 0,
+      homeReal: null,
+      startReal: null
+    };
     const text = hostReportText(probe, { ...at, credential });
-    expect(text).toContain('  - apps/shop: books.example/[secret], Node.js 22.18.0, startup file start-[secret].cjs, production, running\n');
+    expect(text).toContain(
+      '  - apps/shop: books.example/[secret], Node.js 22.18.0, startup file start-[secret].cjs, production, running\n'
+    );
     expect(text).toContain('  - apps/[secret]: books.example/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');
     expect(text).toContain('  - apps/mixed: books.example/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');
-    for (const leak of [credential.password, encodeURIComponent(credential.password), 'horse%2bpond%2f42', 'horse%2Bpond%2f42', base64, body]) expect(text).not.toContain(leak);
+    for (const leak of [
+      credential.password,
+      encodeURIComponent(credential.password),
+      'horse%2bpond%2f42',
+      'horse%2Bpond%2f42',
+      base64,
+      body
+    ])
+      expect(text).not.toContain(leak);
     // A password that is a word of the report's own leaves that word be; one a server names as a version is taken out.
     expect(hostReportText(probe, { ...at, credential: { password: 'SFTP' } })).toContain('Protocol: SFTP\n');
     expect(hostReportText(probe, { ...at, credential: { password: '22.18.0' } })).not.toContain('22.18.0');
     expect(hostReportText(probe, { ...at, credential: { password: 'production' } })).not.toContain('production');
     // A password with an escape of its own in it, as the server names it in either case.
-    const escaped: HostProbe = { ...probe, report: webServerNodeReport(serverFacts({ apps: [{ ...shop, path: 'a%2fbcd' }, { ...shop, root: 'apps/upper', path: 'a%2Fbcd' }] })) };
+    const escaped: HostProbe = {
+      ...probe,
+      report: webServerNodeReport(
+        serverFacts({
+          apps: [
+            { ...shop, path: 'a%2fbcd' },
+            { ...shop, root: 'apps/upper', path: 'a%2Fbcd' }
+          ]
+        })
+      )
+    };
     expect(hostReportText(escaped, { ...at, credential: { password: 'a%2fbcd' } })).not.toMatch(/a%2fbcd/i);
-    const exited: HostProbe = { ...probe, checks: [{ name: 'Shell commands', outcome: 'not found out: the check could not start (exit status 4242)' }] };
+    const exited: HostProbe = {
+      ...probe,
+      checks: [{ name: 'Shell commands', outcome: 'not found out: the check could not start (exit status 4242)' }]
+    };
     expect(hostReportText(exited, { ...at, credential: { password: '4242' } })).not.toContain('4242');
     // A character that is taken out of the report can't hide a password.
-    const split: HostProbe = { ...probe, report: webServerNodeReport(serverFacts({ apps: [{ ...shop, startupFile: 'pond\u008542.cjs' }] })) };
+    const split: HostProbe = {
+      ...probe,
+      report: webServerNodeReport(serverFacts({ apps: [{ ...shop, startupFile: 'pond\u008542.cjs' }] }))
+    };
     expect(hostReportText(split, { ...at, credential: { password: 'pond42' } })).not.toContain('pond42');
   });
 
@@ -416,14 +610,29 @@ describe('Test and connect, with what the server can run (#3336)', () => {
     const selector = SELECTOR_WITH_APPS.replace('"server.mjs"', JSON.stringify(PASSWORD));
     const { host, target } = await account(answers({ stdout: shellSays('found') }, { stdout: selector }));
     const log = logFile();
-    const result = await testWebServer(target, connectWebServer, signal(), { log: openWebServerLog(log.write, 'Test and connect', target), builder: '1.4.0', probeTimeouts: QUICK });
+    const result = await testWebServer(target, connectWebServer, signal(), {
+      log: openWebServerLog(log.write, 'Test and connect', target),
+      builder: '1.4.0',
+      probeTimeouts: QUICK
+    });
     expect(result).toMatchObject({ found: [], host: { status: 'available', reason: null } });
     expect(result.host.text).toContain('- Node.js apps on the account: 3\n');
     expect(result.host.text).toContain('startup file [secret]');
     const written = log.text();
     // Each line of the report, marked as the server's text, in the log.
     for (const line of result.host.text.trimEnd().split('\n')) if (line) expect(written).toContain(`  | ${line}\n`);
-    for (const text of [result.host.text, written]) for (const secret of [PASSWORD, ...APP_SECRETS, 'neighbour', 'apps/private', '/opt/alt', '/home/books/logs', 'API_KEY', 'DATABASE_URL']) expect(text).not.toContain(secret);
+    for (const text of [result.host.text, written])
+      for (const secret of [
+        PASSWORD,
+        ...APP_SECRETS,
+        'neighbour',
+        'apps/private',
+        '/opt/alt',
+        '/home/books/logs',
+        'API_KEY',
+        'DATABASE_URL'
+      ])
+        expect(text).not.toContain(secret);
     // The log names the server it is about (#3334); the report, which is sent on, doesn't.
     expect(result.host.text).not.toMatch(/127\.0\.0\.1|books@|:\d{4,5}\b/);
     // The selector's own answer is never written: only what the report kept of it.
@@ -461,7 +670,15 @@ describe('Test and connect, with what the server can run (#3336)', () => {
     const host = await startFtpsHost({ welcome: '---------- Welcome to Pure-FTPd [privsep] [TLS] ----------' });
     closing.push(() => host.close());
     mkdirSync(join(host.root, 'public_html'));
-    const target: WebServerTarget = { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'public_html', trustedFingerprint: host.fingerprint };
+    const target: WebServerTarget = {
+      protocol: 'ftps',
+      host: '127.0.0.1',
+      port: host.port,
+      username: host.username,
+      password: host.password,
+      folder: 'public_html',
+      trustedFingerprint: host.fingerprint
+    };
     const result = await testWebServer(target, connectWebServer, signal());
     expect(result.host).toMatchObject({ status: 'unknown', reason: 'no-commands' });
     expect(result.host.text).toContain('Protocol: FTPS\nServer software: FTP server Pure-FTPd\n');

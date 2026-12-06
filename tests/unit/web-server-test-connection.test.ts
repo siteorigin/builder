@@ -8,7 +8,14 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ConnectionLost, MissingFolderError, testWebServer, WRITE_TEST_PREFIX, WebServerError, type WebServerTarget } from '../../src/main/hosting/web-server';
+import {
+  ConnectionLost,
+  MissingFolderError,
+  testWebServer,
+  WRITE_TEST_PREFIX,
+  WebServerError,
+  type WebServerTarget
+} from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
 import { startSftpHost, type SftpHost } from './sftp-test-server';
@@ -19,10 +26,22 @@ const protocols = [
   { server: 'SFTP', protocol: 'sftp' as const, start: async () => Object.assign(await startSftpHost(), { protocol: 'sftp' as const }) },
   ...(FTPS_HOST_AVAILABLE
     ? [
-        { server: 'FTPS', protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const }) },
+        {
+          server: 'FTPS',
+          protocol: 'ftps' as const,
+          start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const })
+        },
         // As cPanel's FTP server answers (#3293): a folder that isn't there is listed as an empty one.
-        { server: 'FTPS on Pure-FTPd', protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true }) },
-        { server: 'FTPS with only LIST', protocol: 'ftps' as const, start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true, noMlsd: true }) }
+        {
+          server: 'FTPS on Pure-FTPd',
+          protocol: 'ftps' as const,
+          start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true })
+        },
+        {
+          server: 'FTPS with only LIST',
+          protocol: 'ftps' as const,
+          start: async () => Object.assign(await startFtpsHost(), { protocol: 'ftps' as const, listsMissingAsEmpty: true, noMlsd: true })
+        }
       ]
     : [])
 ];
@@ -45,11 +64,32 @@ describe.each(protocols)('Test and connect, over $server', ({ protocol, start })
     return host;
   };
   const served = (host: Host, folder = 'public_html') => join(host.root, folder);
-  const targetOf = (host: Host, extra: Partial<WebServerTarget> = {}): WebServerTarget => ({ protocol, host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'public_html', trustedFingerprint: host.fingerprint, ...extra });
-  const test = (host: Host, extra: Partial<WebServerTarget> = {}, opts: Parameters<typeof testWebServer>[3] = {}) => testWebServer(targetOf(host, extra), connectWebServer, new AbortController().signal, opts);
-  const failure = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as WebServerError);
+  const targetOf = (host: Host, extra: Partial<WebServerTarget> = {}): WebServerTarget => ({
+    protocol,
+    host: '127.0.0.1',
+    port: host.port,
+    username: host.username,
+    password: host.password,
+    folder: 'public_html',
+    trustedFingerprint: host.fingerprint,
+    ...extra
+  });
+  const test = (host: Host, extra: Partial<WebServerTarget> = {}, opts: Parameters<typeof testWebServer>[3] = {}) =>
+    testWebServer(targetOf(host, extra), connectWebServer, new AbortController().signal, opts);
+  const failure = (p: Promise<unknown>) =>
+    p.then(
+      () => null,
+      (e: unknown) => e as WebServerError
+    );
   /** Passed, with what the server can run (#3336): neither server here runs commands, so that is unknown. */
-  const passed = (found: string[] = []) => ({ found, host: expect.objectContaining({ status: 'unknown', reason: 'no-commands', text: expect.stringContaining(`Protocol: ${protocol.toUpperCase()}`) }) });
+  const passed = (found: string[] = []) => ({
+    found,
+    host: expect.objectContaining({
+      status: 'unknown',
+      reason: 'no-commands',
+      text: expect.stringContaining(`Protocol: ${protocol.toUpperCase()}`)
+    })
+  });
 
   it('signs in, puts a file in the folder and deletes it again, leaving the folder as it was', async () => {
     const host = await open();
@@ -98,13 +138,17 @@ describe.each(protocols)('Test and connect, over $server', ({ protocol, start })
     mkdirSync(served(host), { recursive: true });
     const offered = await failure(test(host, { folder: 'public_html/ftps-test' }));
     expect(offered).toBeInstanceOf(MissingFolderError);
-    expect(offered!.message).toBe('public_html/ftps-test isn’t on the server yet. If the name is right, SiteOrigin Builder can make the folder.');
+    expect(offered!.message).toBe(
+      'public_html/ftps-test isn’t on the server yet. If the name is right, SiteOrigin Builder can make the folder.'
+    );
     // The part missing is the first one, however much of the path is below it; nothing is offered, or made.
     for (const makeFolder of [false, true]) {
       const deeper = await failure(test(host, { folder: 'public_html/clients/books/new' }, { makeFolder }));
       expect(deeper).not.toBeInstanceOf(MissingFolderError);
       expect(deeper!.code).toBe('not-found');
-      expect(deeper!.message).toBe('public_html/clients isn’t on the server, so public_html/clients/books/new can’t be made in it. Check its name, or choose a folder with Browse….');
+      expect(deeper!.message).toBe(
+        'public_html/clients isn’t on the server, so public_html/clients/books/new can’t be made in it. Check its name, or choose a folder with Browse….'
+      );
     }
     // A file with the folder's name is there: it isn't offered to be made.
     writeFileSync(join(served(host), 'notes'), 'a file');
@@ -180,7 +224,15 @@ describe.runIf(FTPS_HOST_AVAILABLE)('folders over FTPS (#3293)', () => {
     const host = await startFtpsHost();
     hosts.push(Object.assign(host, { protocol: 'ftps' as const }, extra));
     mkdirSync(join(host.root, 'public_html'));
-    const target: WebServerTarget = { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'public_html', trustedFingerprint: host.fingerprint };
+    const target: WebServerTarget = {
+      protocol: 'ftps',
+      host: '127.0.0.1',
+      port: host.port,
+      username: host.username,
+      password: host.password,
+      folder: 'public_html',
+      trustedFingerprint: host.fingerprint
+    };
     return { host, remote: await connectWebServer(target, new AbortController().signal) };
   };
 
@@ -201,7 +253,13 @@ describe.runIf(FTPS_HOST_AVAILABLE)('folders over FTPS (#3293)', () => {
     expect(await remote.list('~')).toBeNull();
     expect([...(await remote.list('site[12]'))!.keys()]).toEqual(['index.html']);
     // No path is ever LIST's own argument, which a server may read as a pattern.
-    expect(host.commands.filter((c) => /^(LIST|CWD)/.test(c))).toEqual(['CWD /account/gone', 'CWD /account/~', 'CWD /account/site[12]', 'LIST -a', 'CWD /account']);
+    expect(host.commands.filter((c) => /^(LIST|CWD)/.test(c))).toEqual([
+      'CWD /account/gone',
+      'CWD /account/~',
+      'CWD /account/site[12]',
+      'LIST -a',
+      'CWD /account'
+    ]);
     await remote.write('home.txt', Buffer.from('home'));
     expect(readdirSync(join(host.root, 'account')).sort()).toEqual(['home.txt', 'site[12]']);
     remote.close();
@@ -218,8 +276,19 @@ describe.runIf(FTPS_HOST_AVAILABLE)('folders over FTPS (#3293)', () => {
     const { host, remote } = await connected({ listsMissingAsEmpty: true, noMlsd: true, unlistable: ['/public_html'] });
     remote.close();
     writeFileSync(join(host.root, 'public_html/index.html'), 'old');
-    const target: WebServerTarget = { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'public_html', trustedFingerprint: host.fingerprint };
-    const e = await testWebServer(target, connectWebServer, new AbortController().signal).then(() => null, (x: unknown) => x as WebServerError);
+    const target: WebServerTarget = {
+      protocol: 'ftps',
+      host: '127.0.0.1',
+      port: host.port,
+      username: host.username,
+      password: host.password,
+      folder: 'public_html',
+      trustedFingerprint: host.fingerprint
+    };
+    const e = await testWebServer(target, connectWebServer, new AbortController().signal).then(
+      () => null,
+      (x: unknown) => x as WebServerError
+    );
     expect(e?.message).toContain('takes files, but the server doesn’t list them');
     expect(readdirSync(join(host.root, 'public_html'))).toEqual(['index.html']);
   });

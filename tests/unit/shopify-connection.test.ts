@@ -29,8 +29,22 @@ import type { ProjectState } from '@shared/types';
 vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }));
 const { ProjectFormatError, readState, stateToDocs } = await import('../../src/main/project/documents');
 
-const live: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'riverside-studio.myshopify.com', apiVersion: '2026-10', publicToken: '0123456789abcdef0123456789abcdef', market: { country: 'US', language: 'EN' } };
-const mock: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+const live: ShopifyConnection = {
+  connectionId: 'store',
+  provider: 'shopify',
+  mode: 'live',
+  shopDomain: 'riverside-studio.myshopify.com',
+  apiVersion: '2026-10',
+  publicToken: '0123456789abcdef0123456789abcdef',
+  market: { country: 'US', language: 'EN' }
+};
+const mock: ShopifyConnection = {
+  connectionId: 'demo',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
 const withSite = (patch: Record<string, unknown>): ProjectState => {
   const s = createStarterState('blank', 'Riverside Studio', false);
   return { ...s, site: { ...s.site, ...patch } } as ProjectState;
@@ -45,7 +59,8 @@ describe('store addresses', () => {
   });
 
   it('accepts a single-label myshopify.com store and every allowlisted Mock.shop store', () => {
-    for (const d of ['a.myshopify.com', 'riverside-studio.myshopify.com', '0shop9.myshopify.com', `${'a'.repeat(63)}.myshopify.com`]) expect(shopDomainMode(d), d).toBe('live');
+    for (const d of ['a.myshopify.com', 'riverside-studio.myshopify.com', '0shop9.myshopify.com', `${'a'.repeat(63)}.myshopify.com`])
+      expect(shopDomainMode(d), d).toBe('live');
     for (const { domain } of MOCK_SHOP_STORES) expect(shopDomainMode(domain), domain).toBe('mock');
     expect(MOCK_SHOP_STORES.map((s) => s.domain)).toEqual(['mock.shop', 'candles.mock.shop', 'coffee.mock.shop', 'pets.mock.shop']);
   });
@@ -172,8 +187,22 @@ describe('connections', () => {
 
 describe('bindings and IDs', () => {
   it('binds a product or collection by connection, opaque GID and handle', () => {
-    expect(shopifyBindingProblem({ kind: 'product', connectionId: 'store', id: 'gid://shopify/Product/8123456789', handle: 'deep-orange-soy-candle' })).toBeNull();
-    expect(shopifyBindingProblem({ kind: 'collection', connectionId: 'store', id: 'gid://shopify/Collection/42', handle: 'earthen-glow-vessels' })).toBeNull();
+    expect(
+      shopifyBindingProblem({
+        kind: 'product',
+        connectionId: 'store',
+        id: 'gid://shopify/Product/8123456789',
+        handle: 'deep-orange-soy-candle'
+      })
+    ).toBeNull();
+    expect(
+      shopifyBindingProblem({
+        kind: 'collection',
+        connectionId: 'store',
+        id: 'gid://shopify/Collection/42',
+        handle: 'earthen-glow-vessels'
+      })
+    ).toBeNull();
     expect(shopifyBindingProblem({ kind: 'product', connectionId: 'store', id: 'gid://shopify/Product/1', handle: 'ろうそく' })).toBeNull();
   });
 
@@ -195,7 +224,17 @@ describe('bindings and IDs', () => {
     expect(shopifyGidType(cart)).toBe('Cart');
     expect(isShopifyGid('gid://shopify/CartLine/0b3b1a1c-1?cart=c1-fixture0001', 'CartLine')).toBe(true);
     expect(isShopifyGid('gid://shopify/ProductVariant/24460', 'Product')).toBe(false);
-    for (const bad of ['', 'gid://shopify/', 'gid://shopify/Product', 'gid://other/Product/1', 'https://shop/Product/1', 'gid://shopify/Product/1\n', 42, null]) expect(isShopifyGid(bad), String(bad)).toBe(false);
+    for (const bad of [
+      '',
+      'gid://shopify/',
+      'gid://shopify/Product',
+      'gid://other/Product/1',
+      'https://shop/Product/1',
+      'gid://shopify/Product/1\n',
+      42,
+      null
+    ])
+      expect(isShopifyGid(bad), String(bad)).toBe(false);
     expect(shopifyGidType('nope')).toBeNull();
   });
 });
@@ -213,9 +252,17 @@ describe('money', () => {
   });
 
   it('adds, multiplies and compares exactly, in one currency only', () => {
-    expect(addMoney({ amount: '0.1', currencyCode: 'USD' }, { amount: '0.2', currencyCode: 'USD' })).toEqual({ amount: '0.3', currencyCode: 'USD' });
-    expect(addMoney({ amount: '19.99', currencyCode: 'USD' }, { amount: '0.01', currencyCode: 'USD' }, { amount: '5', currencyCode: 'USD' })).toEqual({ amount: '25.00', currencyCode: 'USD' });
-    expect(addMoney({ amount: '-1.5', currencyCode: 'USD' }, { amount: '0.25', currencyCode: 'USD' })).toEqual({ amount: '-1.25', currencyCode: 'USD' });
+    expect(addMoney({ amount: '0.1', currencyCode: 'USD' }, { amount: '0.2', currencyCode: 'USD' })).toEqual({
+      amount: '0.3',
+      currencyCode: 'USD'
+    });
+    expect(
+      addMoney({ amount: '19.99', currencyCode: 'USD' }, { amount: '0.01', currencyCode: 'USD' }, { amount: '5', currencyCode: 'USD' })
+    ).toEqual({ amount: '25.00', currencyCode: 'USD' });
+    expect(addMoney({ amount: '-1.5', currencyCode: 'USD' }, { amount: '0.25', currencyCode: 'USD' })).toEqual({
+      amount: '-1.25',
+      currencyCode: 'USD'
+    });
     expect(multiplyMoney({ amount: '26.25', currencyCode: 'USD' }, 3)).toEqual({ amount: '78.75', currencyCode: 'USD' });
     expect(multiplyMoney({ amount: '0.1', currencyCode: 'USD' }, 3)).toEqual({ amount: '0.3', currencyCode: 'USD' });
     expect(compareMoney({ amount: '30.0', currencyCode: 'USD' }, { amount: '25', currencyCode: 'USD' })).toBe(1);
@@ -255,7 +302,10 @@ describe('the project’s diagnostics', () => {
     const secret = 'shpss_SENTINEL_PRIVATE_TOKEN_0002';
     for (const bad of [{ ...live, shopDomain: 'evil.example' }, { ...live, privateToken: secret }, 'x', null]) {
       const found = validateState(withSite({ shopify: bad })).filter((d) => d.code === 'SHOPIFY_CONNECTION_INVALID');
-      expect(found.map((d) => [d.severity, d.site]), JSON.stringify(bad)).toEqual([['warning', 'shopify']]);
+      expect(
+        found.map((d) => [d.severity, d.site]),
+        JSON.stringify(bad)
+      ).toEqual([['warning', 'shopify']]);
       expect(found[0].message).toMatch(/built without its Shopify library/);
       expect(found[0].message).not.toContain(secret);
       expect(found[0].message).not.toContain('evil.example');
@@ -284,10 +334,18 @@ describe('a stored connection', () => {
 
   it('stops the project opening when a hand edit broke it, without repeating what it holds', async () => {
     const secret = 'shpss_SENTINEL_PRIVATE_TOKEN_0003';
-    for (const bad of [{ ...live, privateToken: secret }, { ...live, publicToken: secret }, { ...live, apiVersion: '2026-1' }, { ...live, shopDomain: 'evil.example' }, 'x']) {
+    for (const bad of [
+      { ...live, privateToken: secret },
+      { ...live, publicToken: secret },
+      { ...live, apiVersion: '2026-1' },
+      { ...live, shopDomain: 'evil.example' },
+      'x'
+    ]) {
       const read = await open(bad).catch((e: Error) => e);
       expect(read, JSON.stringify(bad)).toBeInstanceOf(ProjectFormatError);
-      expect((read as Error).message).toMatch(/^siteorigin\/site\.json cannot be used: its Shopify connection is not one the website can use, as /);
+      expect((read as Error).message).toMatch(
+        /^siteorigin\/site\.json cannot be used: its Shopify connection is not one the website can use, as /
+      );
       expect((read as Error).message).not.toContain(secret);
       expect((read as Error).message).not.toContain('evil.example');
     }

@@ -13,7 +13,27 @@ import { constants as fsConstants, existsSync, promises as fs, statSync } from '
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { WordPressStart } from '@shared/api';
-import type { ConflictChoice, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, FileText, LocalWorkspaceState, RetrySaveResult, SavedAltReview, ProgressEvent, RuntimeState, WebsiteTools, ProjectPackages, DamagedProject, RepairProjectResult, SavedCopy, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
+import type {
+  ConflictChoice,
+  CreateProjectOptions,
+  DuplicateProjectOptions,
+  DuplicateProjectResult,
+  FileText,
+  LocalWorkspaceState,
+  RetrySaveResult,
+  SavedAltReview,
+  ProgressEvent,
+  RuntimeState,
+  WebsiteTools,
+  ProjectPackages,
+  DamagedProject,
+  RepairProjectResult,
+  SavedCopy,
+  SourceSyncStatus,
+  TrustRequest,
+  Downloading,
+  Unpacking
+} from '@shared/api';
 import { HOSTING_PROVIDER_LABELS, type HostingProviderId } from '@shared/hosting';
 import type { ProjectState } from '@shared/types';
 import { createStarterState, markStarterPictures, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
@@ -23,10 +43,26 @@ import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../e
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { notAProject, NOT_A_PROJECT } from '../near-project';
 import { expectedFolder, filesToWrite, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from '../unzip';
-import { copyProjectSource, leaveOutRetiredAssets, type ExportHashes, projectReadme, replaceEmptyFolder, writeExportedSources } from '../export';
+import {
+  copyProjectSource,
+  leaveOutRetiredAssets,
+  type ExportHashes,
+  projectReadme,
+  replaceEmptyFolder,
+  writeExportedSources
+} from '../export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
 import { written } from '../project/save-error';
-import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from '../project/documents';
+import {
+  couldNotRead,
+  DOC_DIR,
+  MANIFEST_FILE,
+  NOT_JSON,
+  ProjectFormatError,
+  readState,
+  stateToDocs,
+  type DamagedFile
+} from '../project/documents';
 import { startFreshSite } from '@engine/fresh-site';
 import { generateProject } from '@generator/index';
 import { releaseMediaWorkers } from '../project/assets';
@@ -41,22 +77,61 @@ import { PUBLISHED_FILE } from '@shared/published';
 import type { FolderWatch } from '../folder-watch';
 import { bundledSampleBuild, importSamples, type SampleCache } from '../project/starter-samples';
 import { cloudFiles, downloadCloudOnly, removeConflictCopies } from '../runtime/cloud-files';
-import { DevServer, dependenciesReady, nativeCheckStuck, prepareDependencies, prepareSharedTools, previewOutputReady, resolvePackageFiles, retireStoreTools, stageDependencies, starterTools, unmarkTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from '../runtime/manager';
+import {
+  DevServer,
+  dependenciesReady,
+  nativeCheckStuck,
+  prepareDependencies,
+  prepareSharedTools,
+  previewOutputReady,
+  resolvePackageFiles,
+  retireStoreTools,
+  stageDependencies,
+  starterTools,
+  unmarkTools,
+  type PackageFiles,
+  type RuntimeStatus,
+  type StagedDependencies
+} from '../runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from '../runtime/packages';
-import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools, seededHostToolsLock } from '../runtime/host-tools';
+import {
+  hostToolSpecs,
+  hostToolsFailure,
+  hostToolsLockProblem,
+  hostToolsOf,
+  hostToolsResolvedProblem,
+  missingHostTools,
+  seededHostToolsLock
+} from '../runtime/host-tools';
 import { declaredTestScript, VITEST, withVitestScript } from '../runtime/project-tests';
 import { NETWORK_CODES } from '../runtime/availability';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from '../runtime/stage';
 import { toolsLocation } from '../runtime/project-tools';
 import { nativeStore } from '../runtime/native-store';
-import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from '../runtime/component-preview';
+import {
+  clearComponentPreviews,
+  componentPreviewsLeft,
+  previewSpec,
+  removeComponentPreview,
+  writeComponentPreview
+} from '../runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from '../runtime/warm-preview';
 import { inlinePackFonts } from '../runtime/ai-turn-captures';
 import { generateComponentPreview } from '@generator/preview';
 import { canonicalDir, LOCAL_ENV, realFileInside } from '../../runtime/policy';
 import { unservableLocation, unservableProject } from '../project-location';
 import { waitForPreviewPage } from '../../runtime/preview-ready';
-import { addRecent, isTrusted, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, renameRecent, trust, untrust } from '../settings';
+import {
+  addRecent,
+  isTrusted,
+  wasTrusted,
+  loadSettings,
+  rememberGetStartedHidden,
+  rememberProjectParent,
+  renameRecent,
+  trust,
+  untrust
+} from '../settings';
 import { MAX_COPY_NAME, packageNameFor, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { newId } from '@shared/ids';
@@ -73,7 +148,19 @@ import { takeInputs } from '../kept-page-inputs';
 import { StarterStandIn, type StarterPicture, type StarterShoot } from '../starter-pictures';
 import { readKeptFrame, readKeptPlace, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
 import type { ControllerContext, Coordinators } from './context';
-import { READ_ONLY, TRUST_CHANGED, resourcesDir, CONFIG_FILES, readConfig, hashConfig, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type ConfigFiles } from './shared';
+import {
+  READ_ONLY,
+  TRUST_CHANGED,
+  resourcesDir,
+  CONFIG_FILES,
+  readConfig,
+  hashConfig,
+  configHash,
+  isInside,
+  TOOLS_SETTING_UP,
+  TOOLS_MISSING,
+  type ConfigFiles
+} from './shared';
 import { defaultProjectsFolder, type CreateResult, type OpenResult } from './support';
 import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
 
@@ -115,7 +202,9 @@ async function writeChangedDocs(dir: string, prev: ProjectState, next: ProjectSt
   // A file is the app's as it was last written, or as a publication that stopped part way was about to write it.
   const claims = new Map<string, Set<string>>();
   for (const list of [parsed?.files, parsed?.pending])
-    if (list && typeof list === 'object') for (const [path, hash] of Object.entries(list)) if (typeof hash === 'string') claims.set(path, (claims.get(path) ?? new Set()).add(hash));
+    if (list && typeof list === 'object')
+      for (const [path, hash] of Object.entries(list))
+        if (typeof hash === 'string') claims.set(path, (claims.get(path) ?? new Set()).add(hash));
   for (const [path, hashes] of claims) {
     if ((CONFIG_FILES as readonly string[]).includes(path)) continue;
     let abs: string;
@@ -144,10 +233,18 @@ export interface HostToolsOptions {
 
 /** Why a package can't be removed: code components still import it, by name. */
 const packageInUse = (name: string, users: string[]): string =>
-  `“${name}” is still imported by ${users.length === 1 ? `the code component “${users[0]}”` : `${users.length} code components (${users.slice(0, 3).map((u) => `“${u}”`).join(', ')}${users.length > 3 ? ', …' : ''})`}. Remove the import from ${users.length === 1 ? 'it' : 'them'} first.`;
+  `“${name}” is still imported by ${
+    users.length === 1
+      ? `the code component “${users[0]}”`
+      : `${users.length} code components (${users
+          .slice(0, 3)
+          .map((u) => `“${u}”`)
+          .join(', ')}${users.length > 3 ? ', …' : ''})`
+  }. Remove the import from ${users.length === 1 ? 'it' : 'them'} first.`;
 
 /** A file's text, or null when there is none; one that is there but can't be read throws. */
-const readStrict = (path: string): Promise<string | null> => fs.readFile(path, 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+const readStrict = (path: string): Promise<string | null> =>
+  fs.readFile(path, 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
 
 /** A project's own npm settings, or null when it has none; settings that are there but can't be read throw. */
 const readNpmrc = (dir: string): Promise<string | null> => readStrict(join(dir, '.npmrc'));
@@ -185,7 +282,9 @@ async function writePackageFiles(dir: string, files: PackageFiles, before: Confi
       if (before['package-lock.json'] !== null) await atomicWrite(lockPath, before['package-lock.json'], { beforeReplace: ours });
       else if (await ours()) await fs.rm(lockPath, { force: true });
     } catch (e) {
-      throw new Error(`package-lock.json no longer matches package.json, and the old one couldn’t be put back (${(e as Error).message}). Reinstall the website tools once package.json is as you want it.`);
+      throw new Error(
+        `package-lock.json no longer matches package.json, and the old one couldn’t be put back (${(e as Error).message}). Reinstall the website tools once package.json is as you want it.`
+      );
     }
     if (failure) throw failure;
     return false;
@@ -210,7 +309,10 @@ function sampleCache(): SampleCache | null {
   if (typeof __BUILD_DATE__ !== 'string' || (!app.isPackaged && process.env.ELECTRON_RENDERER_URL)) return null;
   const commit = typeof __BUILD_COMMIT__ === 'string' ? __BUILD_COMMIT__ : '';
   // A packaged app also has the photos of the themes it ships made when it was packaged (#3833, build/after-pack.cjs).
-  const bundled = app.isPackaged && commit ? { dir: join(process.resourcesPath, 'starter-samples'), build: bundledSampleBuild(app.getVersion(), commit) } : null;
+  const bundled =
+    app.isPackaged && commit
+      ? { dir: join(process.resourcesPath, 'starter-samples'), build: bundledSampleBuild(app.getVersion(), commit) }
+      : null;
   return { dir: join(app.getPath('userData'), 'starter-samples'), build: `${app.getVersion()} ${commit} ${__BUILD_DATE__}`, bundled };
 }
 
@@ -236,7 +338,12 @@ const SESSION_ENTRIES = [MANIFEST_FILE, DOC_DIR, 'src', 'static', VERCEL_CONFIG_
  * unless the attempt made it. The local folder goes last: it is the attempt's claim on the folder, and while it stands
  * no other creation can start writing there. Says whether everything the attempt wrote is gone.
  */
-async function removeCreatedProject(dir: string, session: ProjectSession | null, wrote: Set<string>, madeFolder: boolean): Promise<boolean> {
+async function removeCreatedProject(
+  dir: string,
+  session: ProjectSession | null,
+  wrote: Set<string>,
+  madeFolder: boolean
+): Promise<boolean> {
   let removed = true;
   const remove = (name: string) => fs.rm(join(dir, name), { recursive: true, force: true }).catch(() => void (removed = false));
   for (const name of wrote) if (name !== LOCAL_DIR) await remove(name);
@@ -255,7 +362,14 @@ async function removeCreatedProject(dir: string, session: ProjectSession | null,
  */
 async function warmInputs(dir: string): Promise<string> {
   const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => LOCAL_ENV.test(n)).sort();
-  const env = await Promise.all(names.map((n) => fs.stat(join(dir, n)).then((st) => `${n}:${st.size}:${st.mtimeMs}`, () => `${n}:gone`)));
+  const env = await Promise.all(
+    names.map((n) =>
+      fs.stat(join(dir, n)).then(
+        (st) => `${n}:${st.size}:${st.mtimeMs}`,
+        () => `${n}:gone`
+      )
+    )
+  );
   return [await configHash(dir), ...env].join('\0');
 }
 
@@ -311,7 +425,8 @@ interface WarmRuntime {
  */
 function openProjectDialog(folder: boolean): OpenDialogOptions {
   const defaultPath = existsSync(defaultProjectsFolder()) ? defaultProjectsFolder() : undefined;
-  if (folder && process.platform !== 'darwin') return { title: 'Open a SiteOrigin Builder project folder', defaultPath, properties: ['openDirectory'] };
+  if (folder && process.platform !== 'darwin')
+    return { title: 'Open a SiteOrigin Builder project folder', defaultPath, properties: ['openDirectory'] };
   return {
     title: 'Open a SiteOrigin Builder project',
     defaultPath,
@@ -357,7 +472,8 @@ function actionable(e: unknown): 'full' | 'denied' | null {
 function openFailure(e: unknown, dir?: string): string | null {
   const cause = actionable(e);
   if (cause === 'full') return 'Your disk is full. Free up some space, then open the project again.';
-  if (cause === 'denied') return `SiteOrigin Builder does not have permission to open the files in ${dir || 'that folder'}. Move the project folder somewhere you own, such as your projects folder (${defaultProjectsFolder()}), then open it again.`;
+  if (cause === 'denied')
+    return `SiteOrigin Builder does not have permission to open the files in ${dir || 'that folder'}. Move the project folder somewhere you own, such as your projects folder (${defaultProjectsFolder()}), then open it again.`;
   return null;
 }
 
@@ -378,7 +494,9 @@ export function projectNotFound(dir: string): string {
  * Read just enough of a project's manifest to name it. A missing, empty, truncated or otherwise unreadable
  * manifest comes back as a message naming the file and folder; nothing is thrown and nothing is changed.
  */
-export async function readManifestSummary(dir: string): Promise<{ ok: true; name: string } | { ok: false; message: string; damaged?: DamagedFile }> {
+export async function readManifestSummary(
+  dir: string
+): Promise<{ ok: true; name: string } | { ok: false; message: string; damaged?: DamagedFile }> {
   const where = `${MANIFEST_FILE} in "${dir}"`;
   let text: string | null;
   try {
@@ -389,7 +507,11 @@ export async function readManifestSummary(dir: string): Promise<{ ok: true; name
   // A manifest that is there but cannot be read is a damaged file, not a folder that is no project.
   if (text === null && existsSync(join(dir, MANIFEST_FILE))) {
     const reason = couldNotRead(MANIFEST_FILE, 'the file could not be opened');
-    return { ok: false, message: `Could not read ${where}: the file could not be opened. The folder was not changed.`, damaged: { file: MANIFEST_FILE, reason } };
+    return {
+      ok: false,
+      message: `Could not read ${where}: the file could not be opened. The folder was not changed.`,
+      damaged: { file: MANIFEST_FILE, reason }
+    };
   }
   if (text === null) return { ok: false, message: NOT_A_PROJECT };
   let parsed: unknown;
@@ -397,11 +519,19 @@ export async function readManifestSummary(dir: string): Promise<{ ok: true; name
     parsed = JSON.parse(text);
   } catch {
     const damaged = { file: MANIFEST_FILE, reason: couldNotRead(MANIFEST_FILE, NOT_JSON) };
-    return { ok: false, message: `${where} is incomplete or damaged, so the project was not opened. If it was copied or downloaded, replace it with a complete copy and try again, or choose another project. The folder was not changed.`, damaged };
+    return {
+      ok: false,
+      message: `${where} is incomplete or damaged, so the project was not opened. If it was copied or downloaded, replace it with a complete copy and try again, or choose another project. The folder was not changed.`,
+      damaged
+    };
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     const damaged = { file: MANIFEST_FILE, reason: couldNotRead(MANIFEST_FILE, 'it is not a valid project file') };
-    return { ok: false, message: `${where} is not a valid project file, so the project was not opened. The folder was not changed.`, damaged };
+    return {
+      ok: false,
+      message: `${where} is not a valid project file, so the project was not opened. The folder was not changed.`,
+      damaged
+    };
   }
   const name = (parsed as { name?: unknown }).name;
   return { ok: true, name: typeof name === 'string' && name.trim() ? name : basename(dir) };
@@ -412,7 +542,17 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
   if (!opts || typeof opts !== 'object') return false;
   const o = opts as Record<string, unknown>;
   const optionalText = (v: unknown) => v === undefined || typeof v === 'string';
-  return typeof o.name === 'string' && typeof o.parentDir === 'string' && typeof o.starter === 'string' && o.starter.length <= 80 && (o.variation === undefined || o.variation === null || (typeof o.variation === 'string' && o.variation.length <= 80)) && (o.sampleImages === undefined || typeof o.sampleImages === 'boolean') && optionalText(o.themeId) && optionalText(o.attempt) && (o.redesign === undefined || typeof o.redesign === 'boolean');
+  return (
+    typeof o.name === 'string' &&
+    typeof o.parentDir === 'string' &&
+    typeof o.starter === 'string' &&
+    o.starter.length <= 80 &&
+    (o.variation === undefined || o.variation === null || (typeof o.variation === 'string' && o.variation.length <= 80)) &&
+    (o.sampleImages === undefined || typeof o.sampleImages === 'boolean') &&
+    optionalText(o.themeId) &&
+    optionalText(o.attempt) &&
+    (o.redesign === undefined || typeof o.redesign === 'boolean')
+  );
 }
 
 /** Plain-language explanations for setup failures; the technical detail stays available in diagnostics. */
@@ -426,7 +566,8 @@ async function occupied(dir: string): Promise<boolean> {
 class FolderTakenError extends Error {}
 
 /** A website build asked for once setting the tools up has failed (#1395): Project health has the details and the way back. */
-const TOOLS_FAILED = 'The website tools could not be set up, so the website cannot be built. Open Project health and choose Reinstall website tools, then try again.';
+const TOOLS_FAILED =
+  'The website tools could not be set up, so the website cannot be built. Open Project health and choose Reinstall website tools, then try again.';
 
 /**
  * Whether a line from setting the website tools up is written for people (the app's own, such as a saved copy being
@@ -443,9 +584,12 @@ export function friendlyError(msg: string): string {
   if (/Downloading the website tools failed|network|offline|ENOTCACHED/i.test(msg) || NETWORK_CODES.some((code) => msg.includes(code)))
     return 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.';
   if (/ENOSPC/i.test(msg)) return 'Your disk is full. Free up some space and try again.';
-  if (/EACCES|EPERM/i.test(msg)) return 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
+  if (/EACCES|EPERM/i.test(msg))
+    return 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
   if (/^Canceled$/.test(msg)) return 'Canceled.';
-  return msg.length > 200 || /^Installing dependencies failed/.test(msg) ? 'Setting up the website tools failed. Open Project health for the details, then choose Reinstall website tools.' : msg;
+  return msg.length > 200 || /^Installing dependencies failed/.test(msg)
+    ? 'Setting up the website tools failed. Open Project health for the details, then choose Reinstall website tools.'
+    : msg;
 }
 
 /** The open project's lifecycle: create, open, attach and close, and the preview in between. */
@@ -625,7 +769,12 @@ export class ProjectLifecycle {
    * while its photos were encoded (`staged`, or none), its own abort, and the span that times the setup. The first
    * start of that project's preview takes them (startRuntimeChecked); a close or a takeover first stops them.
    */
-  private createdTools: { session: ProjectSession; staged: StagedDependencies | null; abort: AbortController; settled: (() => void) | null } | null = null;
+  private createdTools: {
+    session: ProjectSession;
+    staged: StagedDependencies | null;
+    abort: AbortController;
+    settled: (() => void) | null;
+  } | null = null;
 
   /**
    * The website tools being set up or reinstalled in the open project's folder (#1395): how many such jobs are under
@@ -666,7 +815,8 @@ export class ProjectLifecycle {
     if (s && previewUnavailable(s)) return { state: 'unavailable', message: s.readOnly?.preview ?? PREVIEW_UNAVAILABLE };
     // A preview at rest starting again for a window that has just come up is starting, not paused, until a server of
     // its own speaks for it: never the one its rest is still stopping.
-    if (this.resuming > 0 && !this.pendingStatus && (!this.context.dev || this.context.dev === this.stoppingDev)) return { state: 'starting' };
+    if (this.resuming > 0 && !this.pendingStatus && (!this.context.dev || this.context.dev === this.stoppingDev))
+      return { state: 'starting' };
     return (this.context.dev?.status ?? this.pendingStatus ?? { state: 'idle' }) as RuntimeState;
   }
 
@@ -691,7 +841,11 @@ export class ProjectLifecycle {
     // (the window was closed and opened again meanwhile) has its own, which this one never clears.
     const abort = new AbortController();
     this.createAbort = abort;
-    const run = timed('controller.create', () => this.createProject(opts, abort), (r) => ({ ok: r?.ok ?? false }))();
+    const run = timed(
+      'controller.create',
+      () => this.createProject(opts, abort),
+      (r) => ({ ok: r?.ok ?? false })
+    )();
     this.creations.set(run, abort);
     try {
       return await run;
@@ -718,12 +872,24 @@ export class ProjectLifecycle {
     if (!name) return { ok: false, message: 'Enter a project name.' };
     // A theme chosen in the dialog must be one this app offers, with every section the starter places, before anything is
     // written: the project would otherwise open on another theme, or stop half made.
-    if (opts.themeId !== undefined && findTheme(opts.themeId)?.devOnly) return { ok: false, message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.` };
+    if (opts.themeId !== undefined && findTheme(opts.themeId)?.devOnly)
+      return {
+        ok: false,
+        message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.`
+      };
     const starterOption = startersFor(opts.themeId).find((s) => s.id === opts.starter);
     // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens.
-    const redesignFrom = opts.redesign ? (this.context.session ? { state: structuredClone(this.context.session.state), dir: this.context.session.dir } : null) : null;
+    const redesignFrom = opts.redesign
+      ? this.context.session
+        ? { state: structuredClone(this.context.session.state), dir: this.context.session.dir }
+        : null
+      : null;
     if (opts.redesign && !redesignFrom) return { ok: false, message: 'Open the project to redesign first.' };
-    if (app.isPackaged && starterOption?.devOnly) return { ok: false, message: `The ${starterOption.name} starter is a development fixture, which cannot start a project. Choose another starter.` };
+    if (app.isPackaged && starterOption?.devOnly)
+      return {
+        ok: false,
+        message: `The ${starterOption.name} starter is a development fixture, which cannot start a project. Choose another starter.`
+      };
     const themeProblem = starterProblem(opts.starter, opts.themeId);
     if (themeProblem) return { ok: false, message: themeProblem };
     const { folder, fallback } = projectFolder(name);
@@ -924,7 +1090,9 @@ export class ProjectLifecycle {
       }
       // Before the switch and its ownership check, so a New project opened at once already proposes this folder and the
       // write cannot outlast the lock check.
-      await Promise.resolve().then(() => rememberProjectParent(opts.parentDir)).catch(() => undefined);
+      await Promise.resolve()
+        .then(() => rememberProjectParent(opts.parentDir))
+        .catch(() => undefined);
       committed = true;
       staged.off('lock-lost', stop);
       // Nothing reads its lock again before the editor has it: read it now, since another app may have taken it while the
@@ -940,14 +1108,21 @@ export class ProjectLifecycle {
       const seed = !!starterOption?.kit || starterOption?.id === 'blank';
       const hidden = seed && !!(await loadSettings().catch(() => null))?.getStartedHidden;
       const colorIds = (findTheme(staged.state.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
-      const firstSteps = seed ? { firstSteps: { start: firstStepsStart(staged.state, colorIds), ...(hidden ? { hidden: true } : {}) } } : {};
+      const firstSteps = seed
+        ? { firstSteps: { start: firstStepsStart(staged.state, colorIds), ...(hidden ? { hidden: true } : {}) } }
+        : {};
       // The showcase's sections show their designs' defaults and the sample photos on purpose: Project health names
       // only what the author adds to it.
       const fixtures = opts.starter === 'showcase' ? { sampleFixtures: sampleFixtures(staged.state) } : {};
       // The tools are the new project's from here, in the same turn as it becomes the open project (attachShown), so a
       // close or a takeover of it stops them.
       const handed = tools as StagedDependencies | null;
-      this.createdTools = { session: staged, staged: handed, abort: toolsAbort, settled: handed ? (settingUp as (() => void) | null) : null };
+      this.createdTools = {
+        session: staged,
+        staged: handed,
+        abort: toolsAbort,
+        settled: handed ? (settingUp as (() => void) | null) : null
+      };
       tools = null;
       // A starter's page stands in on the canvas while the tools are set up and the preview starts (#3832); a Blank
       // site's empty page, and a redesign carrying another site's content and pictures, show the outline as before.
@@ -969,7 +1144,8 @@ export class ProjectLifecycle {
         void this.enqueue(async () => {
           if (this.context.session !== staged || this.context.dev !== failed) return;
           await this.stopPreview();
-          if (this.context.session === staged) this.status({ state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
+          if (this.context.session === staged)
+            this.status({ state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
         }).catch(() => undefined);
       });
       // The editor has the project, and the author may be editing it: nothing from here undoes it.
@@ -993,7 +1169,13 @@ export class ProjectLifecycle {
       // Keeping editing (or quitting) at the switch is no failure to explain: the dialog just makes way.
       // A handover that never reached the editor ends here, so later switches are not held up by it.
       if (committed && !attached) this.handingOver = false;
-      let msg = refused ? (refused.message ?? '') : takenOver ? 'The new project’s lock was taken or removed while it was being set up, so it was not opened.' : e instanceof FolderTakenError ? e.message : friendlyError((e as Error).message);
+      let msg = refused
+        ? (refused.message ?? '')
+        : takenOver
+          ? 'The new project’s lock was taken or removed while it was being set up, so it was not opened.'
+          : e instanceof FolderTakenError
+            ? e.message
+            : friendlyError((e as Error).message);
       const note = (more: string) => (msg = msg ? `${msg} ${more}` : more);
       // Once the project's own documents are being written it may be another app's: it opened the project before this
       // attempt had the lock (a lock file this attempt never made), or took it over since (Unlock in another window).
@@ -1026,8 +1208,13 @@ export class ProjectLifecycle {
         wrote.clear();
         createdDir = false;
       }
-      if (!(await removeCreatedProject(dir, closed ? session : null, wrote, createdDir))) note(`Some of the new project’s files could not be removed from ${dir}.`);
-      progress({ step: 'error', message: msg === 'Canceled' ? 'Project creation was canceled.' : 'The project could not be created.', detail: msg });
+      if (!(await removeCreatedProject(dir, closed ? session : null, wrote, createdDir)))
+        note(`Some of the new project’s files could not be removed from ${dir}.`);
+      progress({
+        step: 'error',
+        message: msg === 'Canceled' ? 'Project creation was canceled.' : 'The project could not be created.',
+        detail: msg
+      });
       return msg ? { ok: false, message: msg } : { ok: false };
     }
   }
@@ -1038,7 +1225,11 @@ export class ProjectLifecycle {
 
   /** Whether creating a project downloads website tools, decided by the same check setup makes. */
   websiteTools(): Promise<WebsiteTools> {
-    return timed('controller.websiteTools', () => starterTools(templateFiles()), (t) => ({ tools: t ?? null }))();
+    return timed(
+      'controller.websiteTools',
+      () => starterTools(templateFiles()),
+      (t) => ({ tools: t ?? null })
+    )();
   }
 
   /**
@@ -1046,7 +1237,11 @@ export class ProjectLifecycle {
    * `replaces` is the missing recent entry the author is finding this project for (#217): see addRecent.
    */
   open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean } = {}): Promise<OpenResult> {
-    return timed('controller.open', () => this.openNow(dirArg, opts), (r) => ({ ok: r?.ok ?? false }))();
+    return timed(
+      'controller.open',
+      () => this.openNow(dirArg, opts),
+      (r) => ({ ok: r?.ok ?? false })
+    )();
   }
 
   private async openNow(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<OpenResult> {
@@ -1068,7 +1263,14 @@ export class ProjectLifecycle {
     }
   }
 
-  private async openChosen(dirArg: string | undefined, folder: boolean, abort: AbortController, replaces?: string, warm?: WarmRuntime | null, dropped = false): Promise<OpenResult> {
+  private async openChosen(
+    dirArg: string | undefined,
+    folder: boolean,
+    abort: AbortController,
+    replaces?: string,
+    warm?: WarmRuntime | null,
+    dropped = false
+  ): Promise<OpenResult> {
     let dir = dirArg;
     if (!dir) {
       const win = this.context.getWindow();
@@ -1079,7 +1281,8 @@ export class ProjectLifecycle {
       if (basename(dir) === MANIFEST_FILE) dir = join(dir, '..');
     }
     if (await isZipFile(dir)) {
-      if (replaces !== undefined) return { ok: false, message: 'Choose the folder the project is in now. A ZIP file would make a new copy of it.' };
+      if (replaces !== undefined)
+        return { ok: false, message: 'Choose the folder the project is in now. A ZIP file would make a new copy of it.' };
       return this.openZip(dir, abort, dropped);
     }
     if (!existsSync(join(dir, MANIFEST_FILE))) {
@@ -1105,9 +1308,13 @@ export class ProjectLifecycle {
       // The trust prompt names the project, so a manifest that cannot be read (a truncated copy, say) stops here.
       const manifest = await readManifestSummary(dir);
       trace('open', `not trusted: ${manifest.ok ? 'asking to trust it' : manifest.message}`);
-      if (!manifest.ok) return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
+      if (!manifest.ok)
+        return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
       // What it holds is said beside the warning (#2406), read without running anything.
-      const [reason, summary] = await Promise.all([wasTrusted(dir).then((was): TrustRequest['reason'] => (was ? 'changed' : 'new')), trustSummary(dir)]);
+      const [reason, summary] = await Promise.all([
+        wasTrusted(dir).then((was): TrustRequest['reason'] => (was ? 'changed' : 'new')),
+        trustSummary(dir)
+      ]);
       return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary } };
     }
     return this.openTrusted(dir, { replaces, warm });
@@ -1138,7 +1345,11 @@ export class ProjectLifecycle {
       if (dropped && abort.signal.aborted) return { ok: false };
       if (wordpress) return { ok: false, wordpress };
       if (e instanceof ZipError) return { ok: false, message: e.message };
-      if (actionable(e) === 'denied') return { ok: false, message: `SiteOrigin Builder does not have permission to read ${basename(file)}. Copy it into your projects folder (${defaultProjectsFolder()}), then open the copy.` };
+      if (actionable(e) === 'denied')
+        return {
+          ok: false,
+          message: `SiteOrigin Builder does not have permission to read ${basename(file)}. Copy it into your projects folder (${defaultProjectsFolder()}), then open the copy.`
+        };
       return { ok: false, message: `Could not read the ZIP file: ${(e as Error).message}` };
     }
     // Its window went while the ZIP file was read: no picker is shown over whatever replaced it.
@@ -1163,7 +1374,8 @@ export class ProjectLifecycle {
     if (r.canceled || !r.filePaths[0] || this.context.quitting || abort.signal.aborted) return { ok: false };
     // Resolved first: a link or shortcut chosen as the folder must not lead into the open project (whose preview runs).
     const parent = canonicalDir(r.filePaths[0]);
-    if (this.context.session && isInside(this.context.session.dir, parent)) return { ok: false, message: 'Choose a location outside the open project’s folder.' };
+    if (this.context.session && isInside(this.context.session.dir, parent))
+      return { ok: false, message: 'Choose a location outside the open project’s folder.' };
     // Nothing is unpacked where the preview could not run (#1366).
     const unservable = unservableLocation(parent);
     if (unservable) return { ok: false, message: unservable };
@@ -1179,7 +1391,12 @@ export class ProjectLifecycle {
       sent = now;
       this.context.send('projects:unpacking', { name, dir: parent, folder, done, total } satisfies Unpacking);
     };
-    const run = unpackProject(file, project, parent, slug, { signal: abort.signal, beforePublish: (dir) => untrust(canonicalDir(dir)), onProgress: progress, handover: true });
+    const run = unpackProject(file, project, parent, slug, {
+      signal: abort.signal,
+      beforePublish: (dir) => untrust(canonicalDir(dir)),
+      onProgress: progress,
+      handover: true
+    });
     // Quitting calls it off and waits for it, as for a new project being made.
     this.creations.set(run, abort);
     this.unpacking = abort;
@@ -1192,8 +1409,16 @@ export class ProjectLifecycle {
       if (e instanceof ZipError) return { ok: false, message: e.message };
       if (abort.signal.aborted) return { ok: false };
       const cause = actionable(e);
-      if (cause === 'full') return { ok: false, message: `There is not enough space to unpack ${name} in ${parent}. Free up some space, or open the ZIP file again and choose a folder on another drive.` };
-      if (cause === 'denied') return { ok: false, message: `SiteOrigin Builder does not have permission to write to ${parent}. Open the ZIP file again and choose another folder, such as your projects folder (${defaultProjectsFolder()}).` };
+      if (cause === 'full')
+        return {
+          ok: false,
+          message: `There is not enough space to unpack ${name} in ${parent}. Free up some space, or open the ZIP file again and choose a folder on another drive.`
+        };
+      if (cause === 'denied')
+        return {
+          ok: false,
+          message: `SiteOrigin Builder does not have permission to write to ${parent}. Open the ZIP file again and choose another folder, such as your projects folder (${defaultProjectsFolder()}).`
+        };
       return { ok: false, message: `Could not unpack ${name} into ${parent}: ${(e as Error).message}` };
     } finally {
       this.creations.delete(run);
@@ -1230,7 +1455,11 @@ export class ProjectLifecycle {
     let found = 0;
     const progress = (done: number, total: number) => {
       const more = total !== found;
-      if (more) trace('open', `${total - found} ${total - found === 1 ? 'file is' : 'files are'} in the cloud only: downloading ${found ? 'them too' : 'them first'}`);
+      if (more)
+        trace(
+          'open',
+          `${total - found} ${total - found === 1 ? 'file is' : 'files are'} in the cloud only: downloading ${found ? 'them too' : 'them first'}`
+        );
       if (!found) this.downloading = mine;
       found = total;
       const now = Date.now();
@@ -1250,15 +1479,30 @@ export class ProjectLifecycle {
     if (r.state === 'none') return null;
     if (r.state === 'unanswered') {
       trace('open', `the look for files in the cloud only stopped answering after ${Date.now() - began}ms`);
-      return { ok: false, message: inFolder('SiteOrigin Builder couldn’t check whether this project’s files are on this Mac: its folder stopped responding, as it does when a cloud drive can’t be reached. Check that this Mac is connected to the internet, then open the project again', dir) };
+      return {
+        ok: false,
+        message: inFolder(
+          'SiteOrigin Builder couldn’t check whether this project’s files are on this Mac: its folder stopped responding, as it does when a cloud drive can’t be reached. Check that this Mac is connected to the internet, then open the project again',
+          dir
+        )
+      };
     }
     if (r.state === 'cancelled') {
       trace('open', `downloading called off after ${Date.now() - began}ms`);
       return { ok: false };
     }
     if (r.state === 'failed') {
-      trace('open', `downloading failed after ${Date.now() - began}ms, ${r.done} of ${r.total} down: ${relative(dir, r.file)} could not be downloaded`);
-      return { ok: false, message: inFolder('Some of this project’s files are stored only in the cloud, and they could not be downloaded. Check that this Mac is connected to the internet, then open the project again', dir) };
+      trace(
+        'open',
+        `downloading failed after ${Date.now() - began}ms, ${r.done} of ${r.total} down: ${relative(dir, r.file)} could not be downloaded`
+      );
+      return {
+        ok: false,
+        message: inFolder(
+          'Some of this project’s files are stored only in the cloud, and they could not be downloaded. Check that this Mac is connected to the internet, then open the project again',
+          dir
+        )
+      };
     }
     trace('open', `downloaded ${r.total} ${r.total === 1 ? 'file' : 'files'} in ${Date.now() - began}ms`);
     return null;
@@ -1280,7 +1524,10 @@ export class ProjectLifecycle {
       /* The manifest stands for the folder. */
     }
     this.damagedReveals.set(reveal, canonicalDir(dir));
-    const recents = await loadSettings().then((s) => s.recents, () => []);
+    const recents = await loadSettings().then(
+      (s) => s.recents,
+      () => []
+    );
     // The entry as it is listed: by this folder, or by a link that leads to it.
     const listed = recents.find((r) => r.dir === dir) ?? recents.find((r) => existsSync(r.dir) && canonicalDir(r.dir) === dir);
     // The saved versions it could be restored from (#3837), read from its own folder with no session.
@@ -1299,10 +1546,12 @@ export class ProjectLifecycle {
    */
   async repairDamaged(dir: unknown, version: unknown): Promise<RepairProjectResult> {
     const offer = typeof dir === 'string' ? this.repairable.get(dir) : undefined;
-    if (typeof dir !== 'string' || typeof version !== 'string' || !offer?.versions.has(version)) return { ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' };
+    if (typeof dir !== 'string' || typeof version !== 'string' || !offer?.versions.has(version))
+      return { ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' };
     const closed = !!this.context.session && canonicalDir(this.context.session.dir) === dir;
     if (closed) {
-      if (!(await this.mayLeave())) return { ok: false, message: 'Nothing was restored: the project stays open while a change in it can’t be saved.' };
+      if (!(await this.mayLeave()))
+        return { ok: false, message: 'Nothing was restored: the project stays open while a change in it can’t be saved.' };
       await this.close();
     }
     trace('open', `restoring ${dir} from saved version ${version}`);
@@ -1320,16 +1569,25 @@ export class ProjectLifecycle {
       return { ok: false, message: `The saved version could not be restored: ${(e as Error).message}` };
     }
     if ('locked' in r) return { ok: false, message: `${r.locked.message} Close it there, then restore it. Nothing was changed.` };
-    trace('open', r.done.ok ? `restored “${r.done.name}”, the project's own files kept in ${r.done.archive}` : `not restored: ${r.done.message}`);
+    trace(
+      'open',
+      r.done.ok ? `restored “${r.done.name}”, the project's own files kept in ${r.done.archive}` : `not restored: ${r.done.message}`
+    );
     if (r.done.ok) {
       this.repairable.delete(dir);
-      this.repairNotes.set(dir, `This project was restored from “${r.done.name}”. Its files as they were before are kept in ${r.done.archive}.`);
+      this.repairNotes.set(
+        dir,
+        `This project was restored from “${r.done.name}”. Its files as they were before are kept in ${r.done.archive}.`
+      );
       if (closed) return { ...r.done, closed };
     }
     return r.done;
   }
 
-  async trustAndOpen(opened: string, opts: { replaces?: string } = {}): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+  async trustAndOpen(
+    opened: string,
+    opts: { replaces?: string } = {}
+  ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Its window going calls off a download of the project's files, as for any open.
     const abort = new AbortController();
     this.openAborts.add(abort);
@@ -1348,13 +1606,17 @@ export class ProjectLifecycle {
     }
   }
 
-  private async openTrusted(dir: string, opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null } = {}): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+  private async openTrusted(
+    dir: string,
+    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null } = {}
+  ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
     // is left (what is being typed in it saved first) and closed before it opens again.
     if (this.context.session?.dir === dir) {
       // Its manifest is read first, so a damaged one is explained with the project still open.
       const manifest = await readManifestSummary(dir);
-      if (!manifest.ok) return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
+      if (!manifest.ok)
+        return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
       if (!(await this.mayLeave())) return { ok: false };
       await this.close();
     }
@@ -1368,10 +1630,15 @@ export class ProjectLifecycle {
     let shown: () => void = () => {};
     const gate = new Promise<void>((r) => (shown = r));
     let ready!: (s: ProjectSession) => void;
-    const readied = new Promise<{ session: ProjectSession; shownEarly: boolean }>((r) => (ready = (session) => r({ session, shownEarly: true })));
+    const readied = new Promise<{ session: ProjectSession; shownEarly: boolean }>(
+      (r) => (ready = (session) => r({ session, shownEarly: true }))
+    );
     const early = !this.context.session && !this.context.remote.active;
     const began = Date.now();
-    trace('open', `reading ${dir}${this.context.session ? ` (beside ${this.context.session.dir}, which stays open until it has opened)` : ''}`);
+    trace(
+      'open',
+      `reading ${dir}${this.context.session ? ` (beside ${this.context.session.dir}, which stays open until it has opened)` : ''}`
+    );
     // The picture kept from the project's last opening is checked against its files while they are read (#1766), and
     // the editor decodes it meanwhile, however the opening was asked for (a card fetched it already).
     if (this.kept && !this.context.remote.active) {
@@ -1393,12 +1660,21 @@ export class ProjectLifecycle {
         if (warm && !warm.adopted && warm.lease === s) await this.endWarm(warm);
       }
     };
-    const opening = ProjectSession.open(dir, INSTANCE_ID, { force: opts.force, preview, sweepLater: true, ...(warm?.lease ? { lease: warm.lease } : {}), ...(early ? { shown: (s: ProjectSession) => (ready(s), gate) } : {}) });
+    const opening = ProjectSession.open(dir, INSTANCE_ID, {
+      force: opts.force,
+      preview,
+      sweepLater: true,
+      ...(warm?.lease ? { lease: warm.lease } : {}),
+      ...(early ? { shown: (s: ProjectSession) => (ready(s), gate) } : {})
+    });
     let session: ProjectSession;
     try {
       const first = await Promise.race([readied, opening.then((s) => ({ session: s, shownEarly: false }))]);
       session = first.session;
-      trace('open', `read in ${Date.now() - began}ms: revision ${typeof session.revision === 'number' ? session.revision : '?'}${session.readOnly ? ', read-only' : ''}, ${first.shownEarly ? 'shown before its publication' : 'opened whole'}`);
+      trace(
+        'open',
+        `read in ${Date.now() - began}ms: revision ${typeof session.revision === 'number' ? session.revision : '?'}${session.readOnly ? ', read-only' : ''}, ${first.shownEarly ? 'shown before its publication' : 'opened whole'}`
+      );
       if (first.shownEarly)
         void opening.then(
           () => trace('open', `publication done ${Date.now() - began}ms after the open began`),
@@ -1406,7 +1682,13 @@ export class ProjectLifecycle {
         );
       // Shown before its publication: the preview waits for it (startRuntimeWork), the editor is told what it found.
       if (first.shownEarly) {
-        this.publications.set(session, opening.then(() => undefined, () => undefined));
+        this.publications.set(
+          session,
+          opening.then(
+            () => undefined,
+            () => undefined
+          )
+        );
         void this.afterPublication(session, opening).catch(() => undefined);
       }
     } catch (e) {
@@ -1425,10 +1707,12 @@ export class ProjectLifecycle {
           });
         } catch (again) {
           // Behind another app's lock, a damaged file is what really stops the project opening.
-          if (locked && again instanceof ProjectFormatError && again.damaged) return this.damagedProject(dir, again.damaged, inFolder(again.message, dir));
+          if (locked && again instanceof ProjectFormatError && again.damaged)
+            return this.damagedProject(dir, again.damaged, inFolder(again.message, dir));
           return { ok: false, message: inFolder(e.message, dir) };
         }
-      } else if (e instanceof ProjectFormatError) return e.damaged ? this.damagedProject(dir, e.damaged, inFolder(e.message, dir)) : { ok: false, message: inFolder(e.message, dir) };
+      } else if (e instanceof ProjectFormatError)
+        return e.damaged ? this.damagedProject(dir, e.damaged, inFolder(e.message, dir)) : { ok: false, message: inFolder(e.message, dir) };
       else return { ok: false, message: openFailure(e, dir) ?? inFolder(`Could not open the project: ${(e as Error).message}`, dir) };
     }
     // A project restored from a saved version (#3837) says where its own files were kept, once it is open to edit.
@@ -1456,7 +1740,10 @@ export class ProjectLifecycle {
       // And its exports from this computer (#2137), so its first snapshot lists them and says what changed since.
       const kept = await readExportHistory(session.local(EXPORT_HISTORY_FILE));
       if (kept.unread) this.peers.exports.exportHistoryUnread.add(session);
-      const way = await this.makeWay(since).catch((e: Error) => ({ ok: false, message: `The open project could not be closed: ${e.message}` }));
+      const way = await this.makeWay(since).catch((e: Error) => ({
+        ok: false,
+        message: `The open project could not be closed: ${e.message}`
+      }));
       trace('open', way.ok ? 'attaching' : `not attached: ${way.message ?? 'the project open now stays'}`);
       if (!way.ok) {
         shown();
@@ -1470,13 +1757,20 @@ export class ProjectLifecycle {
       if (!handed) shown();
     }
     // Only an opening that is listed takes over a missing entry: one open read-only leaves the list as it was.
-    if (!session.readOnly) await addRecent(dir, projectDisplayName(session.state), session.state.manifest.projectId, opts.replaces).catch(() => undefined);
+    if (!session.readOnly)
+      await addRecent(dir, projectDisplayName(session.state), session.state.manifest.projectId, opts.replaces).catch(() => undefined);
     trace('open', `answered ok ${Date.now() - began}ms after the open began`);
     return { ok: true };
   }
 
   /** Attach a session opened by openTrusted, closing it again, and saying so, should that fail. */
-  private attachOpened(session: ProjectSession, workspace: LocalWorkspaceState, shown: () => void, syncStatus: Record<string, SourceSyncStatus>, history?: ExportHistory) {
+  private attachOpened(
+    session: ProjectSession,
+    workspace: LocalWorkspaceState,
+    shown: () => void,
+    syncStatus: Record<string, SourceSyncStatus>,
+    history?: ExportHistory
+  ) {
     // Attached in the same turn as the switch (attach makes it the open project before it waits on anything), so no
     // other switch can come between the two.
     void this.attach(session, workspace, null, shown, syncStatus, history).catch(async (e) => {
@@ -1503,7 +1797,8 @@ export class ProjectLifecycle {
    */
   async setEditingMode(opening: unknown, mode: unknown): Promise<{ ok: boolean; message?: string }> {
     const s = this.context.session;
-    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey)
+      return { ok: false, message: 'The project was closed, so nothing was changed.' };
     if (mode !== 'full' && mode !== 'content') return { ok: false, message: 'That editing mode is not one a project can have.' };
     const r = await s.setEditingMode(mode);
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'Content mode could not be changed.' };
@@ -1512,14 +1807,17 @@ export class ProjectLifecycle {
   /** Turn on or off updating the live site when publishing posts (#3069) for the project `opening` names, never another opened since. */
   async setPublishPostsLive(opening: unknown, on: unknown): Promise<{ ok: boolean; message?: string }> {
     const s = this.context.session;
-    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey)
+      return { ok: false, message: 'The project was closed, so nothing was changed.' };
     if (typeof on !== 'boolean') return { ok: false, message: 'That setting can only be on or off.' };
     const r = await s.setPublishPostsLive(on);
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'The setting could not be changed.' };
   }
 
   /** Both versions of a file in conflict, for the author to compare before choosing. */
-  async compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
+  async compareConflict(
+    path: string
+  ): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
     const s = this.context.session;
     if (!s) return { ok: false, message: 'No project is open.' };
     return s.compareConflict(path);
@@ -1534,16 +1832,23 @@ export class ProjectLifecycle {
   }
 
   /** Keep the original or a cloud drive's conflict copy of it, in the opening of the project it was chosen in (#3836). */
-  async resolveCloudCopy(path: unknown, choice: unknown, opts?: { expect?: unknown; opening?: unknown }): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
+  async resolveCloudCopy(
+    path: unknown,
+    choice: unknown,
+    opts?: { expect?: unknown; opening?: unknown }
+  ): Promise<{ ok: boolean; message?: string; movedTo?: string; saved?: number }> {
     const s = this.context.session;
     if (!s) return { ok: false, message: 'No project is open.' };
     // Settled only in the opening of the project it was chosen in, never another opened at the same folder since.
-    if (this.closing || typeof opts?.opening !== 'string' || opts.opening !== this.workspaceKey) return { ok: false, message: 'The project was closed before this could be settled.' };
+    if (this.closing || typeof opts?.opening !== 'string' || opts.opening !== this.workspaceKey)
+      return { ok: false, message: 'The project was closed before this could be settled.' };
     if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish first.' };
     // Only an exact choice is acted on: a missing or mistyped one must never change a file.
-    if (typeof path !== 'string' || (choice !== 'original' && choice !== 'copy')) return { ok: false, message: 'Choose which version to keep.' };
+    if (typeof path !== 'string' || (choice !== 'original' && choice !== 'copy'))
+      return { ok: false, message: 'Choose which version to keep.' };
     const expect = opts?.expect;
-    if (expect !== undefined && (typeof expect !== 'string' || !/^[0-9a-f]{64}$/.test(expect))) return { ok: false, message: 'Choose which version to keep.' };
+    if (expect !== undefined && (typeof expect !== 'string' || !/^[0-9a-f]{64}$/.test(expect)))
+      return { ok: false, message: 'Choose which version to keep.' };
     return s.resolveCloudCopy(path, choice, expect);
   }
 
@@ -1578,9 +1883,11 @@ export class ProjectLifecycle {
    */
   async retrySave(opening: unknown): Promise<RetrySaveResult> {
     const s = this.context.session;
-    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey)
+      return { ok: false, message: 'The project was closed, so nothing was changed.' };
     // An AI request still running ends first: what becomes of its changes is its own rollback's to decide.
-    if (this.context.aiBusy()) return { ok: false, message: 'The AI is still working. Wait for it to finish, or stop it, then choose Retry.' };
+    if (this.context.aiBusy())
+      return { ok: false, message: 'The AI is still working. Wait for it to finish, or stop it, then choose Retry.' };
     return s.retrySave();
   }
 
@@ -1598,7 +1905,11 @@ export class ProjectLifecycle {
    * own file) convert the edited file into a code component, which needs Developer mode as all code does, or (a code
    * component's file deleted outside the app) remove the component with its placements.
    */
-  async resolveConflict(path: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][] }> {
+  async resolveConflict(
+    path: string,
+    choice: ConflictChoice,
+    opts?: { expect?: unknown; opening?: unknown }
+  ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][] }> {
     const s = this.context.session;
     if (!s) return { ok: false, message: 'No project is open.' };
     // Which versions settling it kept under Saved copies, so the dialog says only what is there.
@@ -1607,15 +1918,23 @@ export class ProjectLifecycle {
     return r.ok ? { ...r, saved: s.savedCopies.filter((c) => !listed.has(c.id) && c.path === path).map((c) => c.side) } : r;
   }
 
-  private async resolveConflictIn(s: ProjectSession, path: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
+  private async resolveConflictIn(
+    s: ProjectSession,
+    path: string,
+    choice: ConflictChoice,
+    opts?: { expect?: unknown; opening?: unknown }
+  ): Promise<{ ok: boolean; message?: string; definitionId?: string }> {
     if (this.context.aiBusy()) return { ok: false, message: 'Wait for the AI to finish first.' };
     // Only an exact choice is acted on: a missing or mistyped one must never overwrite a file.
-    if (typeof path !== 'string' || (choice !== 'keep' && choice !== 'restore' && choice !== 'convert' && choice !== 'remove')) return { ok: false, message: 'Choose which version to keep.' };
+    if (typeof path !== 'string' || (choice !== 'keep' && choice !== 'restore' && choice !== 'convert' && choice !== 'remove'))
+      return { ok: false, message: 'Choose which version to keep.' };
     // A removal is made in the opening of the project it was asked in, never another one opened at the same folder since.
-    if (choice === 'remove' && opts?.opening !== undefined && opts.opening !== this.workspaceKey) return { ok: false, message: 'The project was closed before this could be settled.' };
+    if (choice === 'remove' && opts?.opening !== undefined && opts.opening !== this.workspaceKey)
+      return { ok: false, message: 'The project was closed before this could be settled.' };
     if (choice !== 'convert') return s.resolveConflict(path, choice);
     const expect = opts?.expect;
-    if (expect !== undefined && (typeof expect !== 'string' || !/^[0-9a-f]{64}$/.test(expect))) return { ok: false, message: 'Choose which version to keep.' };
+    if (expect !== undefined && (typeof expect !== 'string' || !/^[0-9a-f]{64}$/.test(expect)))
+      return { ok: false, message: 'Choose which version to keep.' };
     // Made in the opening of the project it was asked in, never another one opened at the same folder since.
     const closed = { ok: false, message: 'The project was closed before this could be settled.' };
     if (opts?.opening !== undefined && opts.opening !== this.workspaceKey) return closed;
@@ -1628,7 +1947,14 @@ export class ProjectLifecycle {
    * Make `session` the open project, with its own workspace state installed in the same step. With `runtimeError` the
    * preview is not started: the project opens showing that error, and Try again starts it.
    */
-  private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void, syncStatus: Record<string, SourceSyncStatus> = {}, history?: ExportHistory) {
+  private async attach(
+    session: ProjectSession,
+    workspace: LocalWorkspaceState,
+    runtimeError: RuntimeState | null = null,
+    shown?: () => void,
+    syncStatus: Record<string, SourceSyncStatus> = {},
+    history?: ExportHistory
+  ) {
     const attaching = perf.span('controller.attach');
     try {
       await this.attachShown(session, workspace, runtimeError, syncStatus, history);
@@ -1637,7 +1963,10 @@ export class ProjectLifecycle {
       shown?.();
     }
     attaching({ revision: session.revision });
-    trace('open', `attached as ${this.workspaceKey}${runtimeError ? `, with the preview's error: ${runtimeError.state}` : ', starting the preview'}`);
+    trace(
+      'open',
+      `attached as ${this.workspaceKey}${runtimeError ? `, with the preview's error: ${runtimeError.state}` : ', starting the preview'}`
+    );
     await this.startAttached(session, runtimeError);
   }
 
@@ -1656,7 +1985,13 @@ export class ProjectLifecycle {
   }
 
   /** attach, up to the editor's first snapshot of the project; answers the opening it made (its `workspaceKey`). */
-  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null, syncStatus: Record<string, SourceSyncStatus> = {}, history?: ExportHistory): Promise<string> {
+  private async attachShown(
+    session: ProjectSession,
+    workspace: LocalWorkspaceState,
+    runtimeError: RuntimeState | null,
+    syncStatus: Record<string, SourceSyncStatus> = {},
+    history?: ExportHistory
+  ): Promise<string> {
     // The handover that closed the open project for this one ends here, as this one becomes the open project.
     this.handingOver = false;
     // A new opening lists only its own exports, even if an earlier one was never closed.
@@ -1750,11 +2085,17 @@ export class ProjectLifecycle {
       this.peers.snapshots.settled.set(session, { state: session.state, revision: session.revision });
       // The page kept from the last opening is not the page once anything it is made from has changed (#1766): an
       // edit, or files alone (a restored version's pictures, a change made outside the app).
-      if (this.keptPage && (session.revision !== this.keptRevision || ev.changedDocs.length || ev.changedFiles.length)) this.keptPage = null;
+      if (this.keptPage && (session.revision !== this.keptRevision || ev.changedDocs.length || ev.changedFiles.length))
+        this.keptPage = null;
       // A new project's page as its starter made it is not the page once the project changes, or a file it showed does.
-      if (this.starter?.session === session && (ev.changedDocs.length || ev.changedFiles.some((f: string) => this.starter!.standIn.reads(f)))) this.dropStarter();
+      if (
+        this.starter?.session === session &&
+        (ev.changedDocs.length || ev.changedFiles.some((f: string) => this.starter!.standIn.reads(f)))
+      )
+        this.dropStarter();
       // An export's record of the addresses it delivered changes nothing the website downloads.
-      if (!(ev.changedDocs.length === 1 && ev.changedDocs[0] === PUBLISHED_FILE && !ev.changedFiles.length)) this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
+      if (!(ev.changedDocs.length === 1 && ev.changedDocs[0] === PUBLISHED_FILE && !ev.changedFiles.length))
+        this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
       if (!session.readOnly && projectDisplayName(session.state) !== listedName) {
         listedName = projectDisplayName(session.state);
         void renameRecent(session.dir, listedName).catch(() => undefined);
@@ -1770,7 +2111,8 @@ export class ProjectLifecycle {
     });
     // The pinned notes AI turns changed follow their History steps (#2000); a move a crash cut short is finished now.
     session.on('notes', () => void this.peers.notes.notesFollow(session));
-    if (!session.readOnly && (session.notesPending().length || session.notesPendingUnreadable().length)) void this.peers.notes.notesFollow(session);
+    if (!session.readOnly && (session.notesPending().length || session.notesPendingUnreadable().length))
+      void this.peers.notes.notesFollow(session);
     // An AI turn that changed components has them pictured before and after it (#3466), in the opening it was made in.
     session.on('ai-turn', (turn: AiTurnCommitted) => {
       if (this.context.session === session && this.workspaceKey) this.context.turnCaptures.add(this.workspaceKey, turn);
@@ -1791,7 +2133,8 @@ export class ProjectLifecycle {
     // An AI request's endpoint files taken back or put back with its step (#1974): the preview's server reads changed
     // variable declarations only as it starts. The endpoints themselves reach it as any edit does.
     session.on('run-files', (paths: string[]) => {
-      if (this.context.session === session && paths.some((p) => p === ENV_NAMES_FILE || p === ENV_DECLARATIONS_FILE)) this.peers.endpoints.restartForEnvironment(session);
+      if (this.context.session === session && paths.some((p) => p === ENV_NAMES_FILE || p === ENV_DECLARATIONS_FILE))
+        this.peers.endpoints.restartForEnvironment(session);
     });
     await this.context.onSessionOpened?.(session);
     // Watching starts before the first look, so a file removed while it runs is seen too.
@@ -1888,7 +2231,8 @@ export class ProjectLifecycle {
     const dev = this.context.dev;
     const session = this.context.session;
     const s = dev?.status;
-    if (!dev || !session || s?.state !== 'starting' || s.attempt === undefined || s.attempt !== attempt || dev === this.stoppingDev) return Promise.resolve();
+    if (!dev || !session || s?.state !== 'starting' || s.attempt === undefined || s.attempt !== attempt || dev === this.stoppingDev)
+      return Promise.resolve();
     trace('preview', `restarting start ${s.attempt} at the author's request`);
     this.resuming++;
     this.stoppingDev = dev;
@@ -1904,7 +2248,8 @@ export class ProjectLifecycle {
     return next.finally(() => {
       if (this.stoppingDev === dev && this.context.dev !== dev) this.stoppingDev = null;
       // A restart that ended without a server (another project opened, nobody to see it) says where the preview is.
-      if (--this.resuming === 0 && !this.context.dev && this.context.session === session) this.context.send('runtime:status', this.runtimeStatus());
+      if (--this.resuming === 0 && !this.context.dev && this.context.session === session)
+        this.context.send('runtime:status', this.runtimeStatus());
     });
   }
 
@@ -1918,7 +2263,11 @@ export class ProjectLifecycle {
   private startRuntimeNow(): Promise<void> {
     const session = this.context.session;
     // A server started early for this opening that the start did not take over (a check failed, it was closed) goes.
-    return timed('controller.startRuntime', () => this.startRuntimeWork(), () => ({ state: this.context.dev?.status.state ?? 'none' }))().finally(() => (session ? this.dropEarly(session) : undefined));
+    return timed(
+      'controller.startRuntime',
+      () => this.startRuntimeWork(),
+      () => ({ state: this.context.dev?.status.state ?? 'none' })
+    )().finally(() => (session ? this.dropEarly(session) : undefined));
   }
 
   /**
@@ -1934,7 +2283,16 @@ export class ProjectLifecycle {
     void this.dropEarly();
     const dir = session.dir;
     const taken = warm && !warm.ended && warm.lease === session && warm.dev ? warm : null;
-    const early: EarlyRuntime = { session, dev: taken?.dev ?? null, started: taken?.started ?? Promise.resolve(), held: false, landed: 0, holding: 0, idle: [], inputs: taken?.inputs ?? null };
+    const early: EarlyRuntime = {
+      session,
+      dev: taken?.dev ?? null,
+      started: taken?.started ?? Promise.resolve(),
+      held: false,
+      landed: 0,
+      holding: 0,
+      idle: [],
+      inputs: taken?.inputs ?? null
+    };
     this.early = early;
     if (taken) {
       taken.adopted = true;
@@ -1969,7 +2327,7 @@ export class ProjectLifecycle {
       if (!(await isTrusted(dir, await configHash(dir)))) return void trace('preview', 'early start skipped: not trusted');
       if (this.early !== early) return;
       if (!(await dependenciesReady(dir))) return void trace('preview', 'early start skipped: the website tools need setting up');
-      if (!(await mine())) return void trace('preview', 'early start skipped: the lock is not this app\'s');
+      if (!(await mine())) return void trace('preview', "early start skipped: the lock is not this app's");
       // One started for this folder by an earlier opening and stopped since has exited first.
       await this.earlyExits.get(dir);
       await clearComponentPreviews(dir).catch(() => undefined);
@@ -2015,7 +2373,15 @@ export class ProjectLifecycle {
   private async usableEarly(session: ProjectSession): Promise<EarlyRuntime | null> {
     const early = this.early;
     if (!early || early.session !== session) return null;
-    if (earlyTakeable({ forked: !!early.dev, state: early.dev?.status.state, held: early.held, landed: early.landed, readOnly: !!session.readOnly })) {
+    if (
+      earlyTakeable({
+        forked: !!early.dev,
+        state: early.dev?.status.state,
+        held: early.held,
+        landed: early.landed,
+        readOnly: !!session.readOnly
+      })
+    ) {
       // One started when the project was pointed at read its configuration and environment files then: changed since
       // (an edit to .env.local while the pointer rested), a server of its own reads them as they are now.
       if (!early.inputs || (await warmInputs(session.dir)) === early.inputs) return this.early === early ? early : null;
@@ -2039,7 +2405,21 @@ export class ProjectLifecycle {
     this.warmed = null;
     if (prior) void this.endWarm(prior);
     if (asked === null || !this.mayWarm()) return;
-    const warm: WarmRuntime = { asked, dir: asked, lease: null, dev: null, started: Promise.resolve(), inputs: null, handed: false, adopted: false, ended: false, ending: null, expiry: null, watch: null, lost: () => undefined };
+    const warm: WarmRuntime = {
+      asked,
+      dir: asked,
+      lease: null,
+      dev: null,
+      started: Promise.resolve(),
+      inputs: null,
+      handed: false,
+      adopted: false,
+      ended: false,
+      ending: null,
+      expiry: null,
+      watch: null,
+      lost: () => undefined
+    };
     warm.lost = () => {
       if (warm.adopted) return;
       trace('preview', 'warm start stopped: its lock went');
@@ -2065,7 +2445,17 @@ export class ProjectLifecycle {
 
   /** Whether a project pointed at may have its preview started: Welcome is shown, with nothing else under way. */
   private mayWarm(): boolean {
-    return !this.context.quitting && !this.context.session && !this.context.remote.active && !this.closing && !this.handingOver && this.openAborts.size === 0 && this.creations.size === 0 && this.duplicates.size === 0 && !this.previewUnseen();
+    return (
+      !this.context.quitting &&
+      !this.context.session &&
+      !this.context.remote.active &&
+      !this.closing &&
+      !this.handingOver &&
+      this.openAborts.size === 0 &&
+      this.creations.size === 0 &&
+      this.duplicates.size === 0 &&
+      !this.previewUnseen()
+    );
   }
 
   /** warm's checks and fork, each check looked at again after every wait: one called off meanwhile goes no further. */
@@ -2161,10 +2551,15 @@ export class ProjectLifecycle {
     const warm = this.warmed;
     if (!warm) return null;
     this.warmed = null;
-    if (warmForOpen({ asked: warm.asked, forked: !!warm.dev, ended: warm.ended }, { dir: dirArg, folder: opts.folder === true, replaces: opts.replaces }) === 'reserve') {
+    if (
+      warmForOpen(
+        { asked: warm.asked, forked: !!warm.dev, ended: warm.ended },
+        { dir: dirArg, folder: opts.folder === true, replaces: opts.replaces }
+      ) === 'reserve'
+    ) {
       if (warm.expiry) clearTimeout(warm.expiry);
       this.reserved.add(warm);
-      trace('preview', 'opening the project pointed at: its preview is the opening\'s to take');
+      trace('preview', "opening the project pointed at: its preview is the opening's to take");
       return warm;
     }
     void this.endWarm(warm);
@@ -2233,7 +2628,7 @@ export class ProjectLifecycle {
     const session = this.context.session;
     if (!session) return;
     // The server started while it opened is judged only once the opening's publication is done (usableEarly).
-    if (this.publications.has(session)) trace('preview', 'start waits for the opening\'s publication');
+    if (this.publications.has(session)) trace('preview', "start waits for the opening's publication");
     await this.publications.get(session);
     if (this.context.session !== session) return void trace('preview', 'start dropped: another project is open now');
     await this.stopPreview();
@@ -2262,7 +2657,12 @@ export class ProjectLifecycle {
    * ok when it did not finish: `error` is npm's when the setup failed, none when it was stopped or not begun. A new
    * project's install staged beside it (`held.created`, #3830) is moved in (or, when it cannot be, run here) and taken.
    */
-  private async setUpTools(session: ProjectSession, unservableHere: string | null, signal?: AbortSignal, held?: { created: ProjectLifecycle['createdTools'] }): Promise<{ ok: true } | { ok: false; error?: unknown }> {
+  private async setUpTools(
+    session: ProjectSession,
+    unservableHere: string | null,
+    signal?: AbortSignal,
+    held?: { created: ProjectLifecycle['createdTools'] }
+  ): Promise<{ ok: true } | { ok: false; error?: unknown }> {
     if (session.readOnly) return this.setUpSharedTools(session, signal);
     // The lock is read again first: a takeover the heartbeat has not seen yet must not get an install.
     if (!(await session.stillOwner()) || this.context.session !== session) return { ok: false };
@@ -2299,7 +2699,11 @@ export class ProjectLifecycle {
     } catch (e) {
       // Taken over by another app or closed: a restart already queued previews it from a copy instead.
       if (abort.signal.aborted) return { ok: false };
-      this.status(unservableHere ? { state: 'unavailable', message: unservableHere } : { state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
+      this.status(
+        unservableHere
+          ? { state: 'unavailable', message: unservableHere }
+          : { state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message }
+      );
       this.peers.snapshots.broadcast();
       return { ok: false, error: e };
     } finally {
@@ -2312,7 +2716,12 @@ export class ProjectLifecycle {
     // Setting the tools up takes a while: the configuration the preview is about to run must still be the one trusted.
     // A lock npm wrote for a project with none is trusted with it, when nothing else changed from what was trusted.
     const now = await readConfig(session.dir);
-    if (unlocked && CONFIG_FILES.every((f) => f === 'package-lock.json' || now[f] === unlocked[f]) && (await isTrusted(session.dir, hashConfig(unlocked)))) await trust(session.dir, hashConfig(now));
+    if (
+      unlocked &&
+      CONFIG_FILES.every((f) => f === 'package-lock.json' || now[f] === unlocked[f]) &&
+      (await isTrusted(session.dir, hashConfig(unlocked)))
+    )
+      await trust(session.dir, hashConfig(now));
     else if (!(await isTrusted(session.dir, hashConfig(now)))) {
       if (this.context.session === session) this.status({ state: 'error', message: TRUST_CHANGED });
       return { ok: false, error: new Error(TRUST_CHANGED) };
@@ -2326,7 +2735,11 @@ export class ProjectLifecycle {
    * project. A project the store does not serve has tools of its own, which only a writable session sets up.
    */
   private async setUpSharedTools(session: ProjectSession, signal?: AbortSignal): Promise<{ ok: true } | { ok: false; error?: unknown }> {
-    const unset = () => this.status({ state: 'error', message: 'The preview is not available while this project is read-only, because its website tools are not set up.' });
+    const unset = () =>
+      this.status({
+        state: 'error',
+        message: 'The preview is not available while this project is read-only, because its website tools are not set up.'
+      });
     if (this.context.session !== session) return { ok: false };
     const abort = (this.prepareAbort = new AbortController());
     const stop = () => abort.abort();
@@ -2390,7 +2803,11 @@ export class ProjectLifecycle {
   }
 
   /** startRuntimeChecked, with the new project's tools it may set up (`held.created`, taken from it once used). */
-  private async startRuntimeSetUp(session: ProjectSession, usable: EarlyRuntime | null, held: { created: ProjectLifecycle['createdTools'] }) {
+  private async startRuntimeSetUp(
+    session: ProjectSession,
+    usable: EarlyRuntime | null,
+    held: { created: ProjectLifecycle['createdTools'] }
+  ) {
     if (this.context.session !== session) return;
     // Nothing to start and nothing to retry: no worker is ever forked for it.
     if (previewUnavailable(session)) {
@@ -2480,7 +2897,13 @@ export class ProjectLifecycle {
       if (this.context.session !== session || !(await session.stillOwner()) || this.context.session !== session) return;
     }
     if (early) this.early = null;
-    const dev: DevServer = early?.dev ?? new DevServer(stage ?? session.dir, async (): Promise<boolean> => this.context.dev === dev && (!!stage || (await session.stillOwner())), session.dir);
+    const dev: DevServer =
+      early?.dev ??
+      new DevServer(
+        stage ?? session.dir,
+        async (): Promise<boolean> => this.context.dev === dev && (!!stage || (await session.stillOwner())),
+        session.dir
+      );
     this.context.dev = dev;
     // A new preview server has published nothing yet.
     this.publishedRevision = null;
@@ -2540,9 +2963,12 @@ export class ProjectLifecycle {
     const root = join(app.getPath('userData'), 'preview-staging');
     // The copies are made, cleared and swept inside this folder, so it must not be (or lead to) the project itself.
     if (isInside(session.dir, root) || isInside(session.dir, canonicalDir(root)))
-      return fail('The preview is not available while this project is read-only, because SiteOrigin Builder keeps its own data inside the project folder.');
+      return fail(
+        'The preview is not available while this project is read-only, because SiteOrigin Builder keeps its own data inside the project folder.'
+      );
     // Clearing old copies there must never reach a project that lives inside that folder.
-    if (isInside(canonicalDir(root), session.dir)) return fail('The preview is not available for a project kept inside SiteOrigin Builder’s own data folder.');
+    if (isInside(canonicalDir(root), session.dir))
+      return fail('The preview is not available for a project kept inside SiteOrigin Builder’s own data folder.');
     this.status({ state: 'preparing', message: 'Copying the project to preview it without changing it…' });
     let stage: string;
     try {
@@ -2577,7 +3003,11 @@ export class ProjectLifecycle {
    * Keep pictures of the project's pages for their next opening (#1766), in `store`, taken by `shoot`; `build` names
    * the app's build and theme packs, which make the page from the project's files.
    */
-  keepPages(setup: { store: KeptPageStore; shoot: (server: string, route: string, frame: KeptFrame, signal: AbortSignal, headers?: Record<string, string>) => Promise<KeptShot>; build: () => string }) {
+  keepPages(setup: {
+    store: KeptPageStore;
+    shoot: (server: string, route: string, frame: KeptFrame, signal: AbortSignal, headers?: Record<string, string>) => Promise<KeptShot>;
+    build: () => string;
+  }) {
     let build: string | null = null;
     this.starterShoot = setup.shoot;
     this.kept = new KeptPages(
@@ -2588,7 +3018,15 @@ export class ProjectLifecycle {
           const opening = this.workspaceKey ?? this.keptClosing;
           // Only a project of this computer's, written to here and previewed from its own folder, held as its files are.
           if (!s || !opening || s.readOnly || this.stage || this.context.remote.active || !s.heldAsOnDisk) return null;
-          return { dir: s.dir, opening, revision: s.revision, state: s.state, settleMs: s.settleMs, hashes: this.hashesOf(s), docs: s.heldDocs };
+          return {
+            dir: s.dir,
+            opening,
+            revision: s.revision,
+            state: s.state,
+            settleMs: s.settleMs,
+            hashes: this.hashesOf(s),
+            docs: s.heldDocs
+          };
         },
         previewServer: () => (this.context.dev?.status.state === 'ready' ? (this.context.dev.status as { url: string }).url : null),
         settle: async () => {
@@ -2669,7 +3107,8 @@ export class ProjectLifecycle {
   async starterPicture(opening: unknown, frame: unknown): Promise<StarterPicture | null> {
     const f = readKeptFrame(frame);
     const starter = this.starter;
-    if (typeof opening !== 'string' || !f || !starter || opening !== this.workspaceKey || starter.session !== this.context.session) return null;
+    if (typeof opening !== 'string' || !f || !starter || opening !== this.workspaceKey || starter.session !== this.context.session)
+      return null;
     const picture = await starter.standIn.picture(f);
     // Still the page: nothing changed, and the project still open, while it was taken.
     return picture && this.starter === starter && starter.standIn.active && opening === this.workspaceKey ? picture : null;
@@ -2704,7 +3143,9 @@ export class ProjectLifecycle {
           },
           () => undefined
         );
-    return found ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) } : null;
+    return found
+      ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) }
+      : null;
   }
 
   /**
@@ -2715,7 +3156,9 @@ export class ProjectLifecycle {
   async recentPicture(dir: unknown): Promise<{ token: string; type: string; bytes: Uint8Array } | null> {
     if (typeof dir !== 'string' || !this.kept || this.context.remote.active) return null;
     const found = await this.kept.peek(canonicalDir(dir), this.context.session?.settleMs ?? 3000, { check: false }).catch(() => null);
-    return found ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) } : null;
+    return found
+      ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) }
+      : null;
   }
 
   /** The file hashes the open project's last pass over its files took (projectInventory), shared by its exports and kept pictures. */
@@ -2734,7 +3177,10 @@ export class ProjectLifecycle {
    */
   previewPublished(revision: number, capMs: number): Promise<boolean> {
     const ticket = this.noticeTicket;
-    const done = () => !this.context.dev || this.context.dev.status.state !== 'ready' || (this.publishedRevision !== null && this.publishedRevision >= revision && this.publishedTicket >= ticket);
+    const done = () =>
+      !this.context.dev ||
+      this.context.dev.status.state !== 'ready' ||
+      (this.publishedRevision !== null && this.publishedRevision >= revision && this.publishedTicket >= ticket);
     if (done()) return Promise.resolve(true);
     return new Promise((resolve) => {
       const look = () => {
@@ -2921,7 +3367,8 @@ export class ProjectLifecycle {
       .finally(() => {
         // A start that ended without a server (taken over, closed, or nobody to see it again) says where the preview
         // is now, so a window it told "starting" is never left waiting.
-        if (--this.resuming === 0 && !this.context.dev && this.context.session === session) this.context.send('runtime:status', this.runtimeStatus());
+        if (--this.resuming === 0 && !this.context.dev && this.context.session === session)
+          this.context.send('runtime:status', this.runtimeStatus());
       });
   }
 
@@ -2984,7 +3431,9 @@ export class ProjectLifecycle {
    * its files are written under a new key, and the address the server shows it at is returned. Release it with
    * releaseComponentPreview once it is no longer shown.
    */
-  async prepareComponentPreview(request: unknown): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
+  async prepareComponentPreview(
+    request: unknown
+  ): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
     if (!perf.on) return this.preparedComponentPreview(request);
     // The whole preparation, as the editor waits for it (scripts/perf: the studioEdit scenario).
     const end = perf.span('componentPreview.prepare');
@@ -2998,7 +3447,10 @@ export class ProjectLifecycle {
    * than the one open now (a picture of how a component looked before an AI turn, #3466), whose own stylesheets and
    * theme fonts the preview then carries, so the files the project has now change nothing of it.
    */
-  async preparedComponentPreview(request: unknown, at?: ProjectState): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
+  async preparedComponentPreview(
+    request: unknown,
+    at?: ProjectState
+  ): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
     const session = this.context.session;
     const dev = this.context.dev;
     if (!session || !dev || dev.status.state !== 'ready') return { ok: false, message: 'The preview is not running.' };
@@ -3035,7 +3487,12 @@ export class ProjectLifecycle {
     }
     endWrite();
     // The preview server it was made for stopped (or started stopping) meanwhile: its files go with it.
-    if (this.context.dev !== dev || dev.status.state !== 'ready' || this.context.session !== session || (this.stage ?? session.dir) !== root) {
+    if (
+      this.context.dev !== dev ||
+      dev.status.state !== 'ready' ||
+      this.context.session !== session ||
+      (this.stage ?? session.dir) !== root
+    ) {
       await removeComponentPreview(root, written.key).catch(() => undefined);
       return { ok: false, message: 'The preview is not running.' };
     }
@@ -3119,7 +3576,11 @@ export class ProjectLifecycle {
     const s = this.context.session;
     if (!s) return { packages: [], locked: 'No project is open.' };
     // A package.json that is there but can't be read is said so, never listed as one with no packages.
-    const pkg = await fs.readFile(join(s.dir, 'package.json'), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(new Error(`package.json can’t be read: ${e.message}`))));
+    const pkg = await fs
+      .readFile(join(s.dir, 'package.json'), 'utf8')
+      .catch((e: NodeJS.ErrnoException) =>
+        e.code === 'ENOENT' ? null : Promise.reject(new Error(`package.json can’t be read: ${e.message}`))
+      );
     const packages = await listPackages(s.dir, pkg);
     return { packages, locked: await this.packagesLocked(s) };
   }
@@ -3167,7 +3628,8 @@ export class ProjectLifecycle {
       req = asked;
       const users = req.verb === 'remove' ? await s.packageUsers(req.name) : [];
       if (users.length) return stopped() ?? { ok: false, message: packageInUse(req.name, users) };
-      if (before['package.json'] === null) return { ok: false, message: 'The project has no package.json, so it has no packages to change.' };
+      if (before['package.json'] === null)
+        return { ok: false, message: 'The project has no package.json, so it has no packages to change.' };
       // The project's own npm settings (its registry) decide what npm finds: settings it can't read are never taken for none.
       try {
         npmrc = await readNpmrc(s.dir);
@@ -3177,7 +3639,13 @@ export class ProjectLifecycle {
       const halt = stopped();
       if (halt) return halt;
       try {
-        files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, req.command, req.options, req.spec, abort.signal);
+        files = await resolvePackageFiles(
+          { 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc },
+          req.command,
+          req.options,
+          req.spec,
+          abort.signal
+        );
       } catch (e) {
         return stopped() ?? { ok: false, message: packageFailure(req, e) };
       }
@@ -3188,18 +3656,30 @@ export class ProjectLifecycle {
     if (halt) return halt;
     // npm says it succeeded: what it wrote must say so too (an `.npmrc` of the author's can tell it to change nothing).
     const declared = declaredVersion(files['package.json'], req.name);
-    if ((req.verb === 'remove') !== (declared === null)) return { ok: false, message: `npm didn’t change the project’s package files for “${req.name}”, so nothing was changed. Check the project’s npm settings (.npmrc).` };
+    if ((req.verb === 'remove') !== (declared === null))
+      return {
+        ok: false,
+        message: `npm didn’t change the project’s package files for “${req.name}”, so nothing was changed. Check the project’s npm settings (.npmrc).`
+      };
     // An update keeps the package where package.json had it (npm settings can move one: `save-prod` turns a peer into a dependency).
-    if (req.verb === 'update' && placeOf(files['package.json'], req.name) !== placeOf(before['package.json'], req.name)) return { ok: false, message: `npm would move “${req.name}” to another part of package.json (the project’s npm settings ask for that), so nothing was changed. Check the project’s .npmrc.` };
-    if (files['package.json'] === before['package.json'] && files['package-lock.json'] === before['package-lock.json']) return { ok: true, message: `The project already has that version of “${req.name}”.` };
+    if (req.verb === 'update' && placeOf(files['package.json'], req.name) !== placeOf(before['package.json'], req.name))
+      return {
+        ok: false,
+        message: `npm would move “${req.name}” to another part of package.json (the project’s npm settings ask for that), so nothing was changed. Check the project’s .npmrc.`
+      };
+    if (files['package.json'] === before['package.json'] && files['package-lock.json'] === before['package-lock.json'])
+      return { ok: true, message: `The project already has that version of “${req.name}”.` };
     const result = await this.commitPackageFiles(s, opening, before, npmrc, files, async () => {
       const using = req.verb === 'remove' ? await s.packageUsers(req.name) : [];
       return using.length ? packageInUse(req.name, using) : null;
     });
     if (!result.ok) return result;
-    const what = req.verb === 'remove' ? `Removed “${req.name}”.` : `${req.verb === 'add' ? 'Added' : 'Updated'} “${req.name}” ${declared}.`;
+    const what =
+      req.verb === 'remove' ? `Removed “${req.name}”.` : `${req.verb === 'add' ? 'Added' : 'Updated'} “${req.name}” ${declared}.`;
     if (gone()) return { ok: true, message: what };
-    return (await dependenciesReady(s.dir)) ? { ok: true, message: what } : { ok: true, message: `${what} The website tools couldn’t be set up for it yet: Project health says why.` };
+    return (await dependenciesReady(s.dir))
+      ? { ok: true, message: what }
+      : { ok: true, message: `${what} The website tools couldn’t be set up for it yet: Project health says why.` };
   }
 
   /**
@@ -3211,7 +3691,14 @@ export class ProjectLifecycle {
    * reviewed. The preview then sets the website tools up for the new files, as for any changed lock, and starts again.
    * Run in the runtime queue.
    */
-  private async commitPackageFiles(s: ProjectSession, opening: string, before: ConfigFiles, npmrc: string | null, files: PackageFiles, still: () => Promise<string | null>): Promise<{ ok: boolean; message?: string }> {
+  private async commitPackageFiles(
+    s: ProjectSession,
+    opening: string,
+    before: ConfigFiles,
+    npmrc: string | null,
+    files: PackageFiles,
+    still: () => Promise<string | null>
+  ): Promise<{ ok: boolean; message?: string }> {
     const closed = { ok: false, message: PACKAGES_CLOSED };
     const gone = () => this.context.session !== s || this.workspaceKey !== opening || !!this.closing;
     await this.stopPreview();
@@ -3222,10 +3709,14 @@ export class ProjectLifecycle {
       const wrote = await this.peers.assets.writeFence(s)(async () => {
         if (gone()) return void (result = closed);
         // Settings changed meanwhile: what was asked with Developer mode on lands only while it still is.
-        if (!(await loadSettings()).settings.developerMode) return void (result = { ok: false, message: 'Developer mode was turned off, so the project’s packages were not changed.' });
+        if (!(await loadSettings()).settings.developerMode)
+          return void (result = { ok: false, message: 'Developer mode was turned off, so the project’s packages were not changed.' });
         const refused = await still();
         if (refused) return void (result = { ok: false, message: refused });
-        const changedMeanwhile = { ok: false, message: 'The project’s build settings changed while the package was being worked out, so nothing was changed. Try again.' };
+        const changedMeanwhile = {
+          ok: false,
+          message: 'The project’s build settings changed while the package was being worked out, so nothing was changed. Try again.'
+        };
         // The website tools are changing from here: a website build copying them meanwhile is called off (toolsWork).
         done = this.changingTools();
         // Right before the files are replaced, the build settings and npm settings are still what npm started from. The
@@ -3242,7 +3733,10 @@ export class ProjectLifecycle {
           // Trusted as written, with the rest of the build settings as they were trusted.
           await trust(s.dir, hashConfig({ ...before, ...files }));
         } catch (e) {
-          return void (result = { ok: false, message: `The package files changed, but saving them as trusted failed (${(e as Error).message}). They are used until SiteOrigin Builder restarts, which then asks to review them.` });
+          return void (result = {
+            ok: false,
+            message: `The package files changed, but saving them as trusted failed (${(e as Error).message}). They are used until SiteOrigin Builder restarts, which then asks to review them.`
+          });
         }
         result = { ok: true };
       });
@@ -3264,7 +3758,11 @@ export class ProjectLifecycle {
    * website tools up for them, showing its progress as for any install. `changed` says the package files were changed,
    * and `message` then how. A stop (`signal`) before they are written leaves the project as it was.
    */
-  async setUpVitest(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string; warning?: string }> {
+  async setUpVitest(
+    s: ProjectSession,
+    opening: string,
+    signal?: AbortSignal
+  ): Promise<{ ok: boolean; changed?: boolean; message?: string; warning?: string }> {
     if (this.context.session !== s || this.workspaceKey !== opening || this.closing) return { ok: false, message: PACKAGES_CLOSED };
     let result: { ok: boolean; changed?: boolean; message?: string; warning?: string } = { ok: false, message: PACKAGES_CLOSED };
     await this.enqueue(async () => {
@@ -3273,7 +3771,11 @@ export class ProjectLifecycle {
     return result;
   }
 
-  private async setUpVitestNow(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string; warning?: string }> {
+  private async setUpVitestNow(
+    s: ProjectSession,
+    opening: string,
+    signal?: AbortSignal
+  ): Promise<{ ok: boolean; changed?: boolean; message?: string; warning?: string }> {
     const closed = { ok: false, message: PACKAGES_CLOSED };
     // A close or takeover stops npm (prepareAbort), as it stops an install; so does a stop of whatever asked.
     const abort = new AbortController();
@@ -3281,7 +3783,14 @@ export class ProjectLifecycle {
     const onStop = () => abort.abort();
     signal?.addEventListener('abort', onStop, { once: true });
     const gone = () => this.context.session !== s || this.workspaceKey !== opening || !!this.closing;
-    const stopped = () => (gone() ? closed : signal?.aborted ? { ok: false, message: 'Stopped before Vitest was set up.' } : abort.signal.aborted ? { ok: false, message: s.readOnly?.reason ?? READ_ONLY } : null);
+    const stopped = () =>
+      gone()
+        ? closed
+        : signal?.aborted
+          ? { ok: false, message: 'Stopped before Vitest was set up.' }
+          : abort.signal.aborted
+            ? { ok: false, message: s.readOnly?.reason ?? READ_ONLY }
+            : null;
     const cannot = (why: string) => ({ ok: false, message: `Vitest, which runs the project’s tests, couldn’t be set up: ${why}` });
     let before: ConfigFiles;
     let npmrc: string | null;
@@ -3311,15 +3820,29 @@ export class ProjectLifecycle {
       if (declaredVersion(pkg, VITEST.name) !== null) {
         // The project has a Vitest of its own, at the version it chose: only the script that runs it is added.
         const lock = before['package-lock.json'];
-        if (lock === null) return cannot(`the project has Vitest but no package-lock.json. Add a test script, such as "test": "${VITEST.script}", to its package.json.`);
+        if (lock === null)
+          return cannot(
+            `the project has Vitest but no package-lock.json. Add a test script, such as "test": "${VITEST.script}", to its package.json.`
+          );
         files = { 'package.json': scripted, 'package-lock.json': lock };
         added = `Added the test script "${VITEST.script}" to package.json.`;
       } else {
         const spec = `${VITEST.name}@${VITEST.version}`;
         try {
-          files = await resolvePackageFiles({ 'package.json': scripted, 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, 'install', ['--save-exact', '--save-dev'], spec, abort.signal);
+          files = await resolvePackageFiles(
+            { 'package.json': scripted, 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc },
+            'install',
+            ['--save-exact', '--save-dev'],
+            spec,
+            abort.signal
+          );
         } catch (e) {
-          return stopped() ?? { ok: false, message: packageFailure({ ok: true, verb: 'add', name: VITEST.name, command: 'install', options: [], spec }, e) };
+          return (
+            stopped() ?? {
+              ok: false,
+              message: packageFailure({ ok: true, verb: 'add', name: VITEST.name, command: 'install', options: [], spec }, e)
+            }
+          );
         }
       }
     } finally {
@@ -3329,12 +3852,20 @@ export class ProjectLifecycle {
     const halt = stopped();
     if (halt) return halt;
     // npm says it succeeded: what it wrote must say so too (an `.npmrc` of the author's can tell it to change nothing).
-    if (declaredVersion(files['package.json'], VITEST.name) === null || !declaredTestScript(files['package.json'])) return cannot('npm didn’t add it to the project’s package files. Check the project’s npm settings (.npmrc).');
-    const result = await this.commitPackageFiles(s, opening, before, npmrc, files, async () => (signal?.aborted ? 'Stopped before Vitest was set up.' : null));
+    if (declaredVersion(files['package.json'], VITEST.name) === null || !declaredTestScript(files['package.json']))
+      return cannot('npm didn’t add it to the project’s package files. Check the project’s npm settings (.npmrc).');
+    const result = await this.commitPackageFiles(s, opening, before, npmrc, files, async () =>
+      signal?.aborted ? 'Stopped before Vitest was set up.' : null
+    );
     if (!result.ok) return result;
     // The package files changed; the website tools may not have been set up for them (npm couldn't download Vitest).
     if (gone() || (await dependenciesReady(s.dir).catch(() => false))) return { ok: true, changed: true, message: added };
-    return { ok: true, changed: true, message: added, warning: 'Vitest was added, but the website tools couldn’t be set up for it yet: Project health says why.' };
+    return {
+      ok: true,
+      changed: true,
+      message: added,
+      warning: 'Vitest was added, but the website tools couldn’t be set up for it yet: Project health says why.'
+    };
   }
 
   /**
@@ -3354,7 +3885,8 @@ export class ProjectLifecycle {
     // Looked at first outside the preview's queue, so a project that has them waits for no preview work. One with no
     // package.json (or one that can't be read) has nothing to add them to: it is built as it is, and the build says why not.
     const pkg = await readIfExists(join(s.dir, 'package.json')).catch(() => null);
-    if (pkg === null || (!missingHostTools(pkg, provider).length && (opts.declareOnly || !(await this.hostToolsUnset(s, provider))))) return null;
+    if (pkg === null || (!missingHostTools(pkg, provider).length && (opts.declareOnly || !(await this.hostToolsUnset(s, provider)))))
+      return null;
     let result: string | null = HOST_TOOLS_CLOSED;
     await this.enqueue(async () => {
       result = await this.ensureHostToolsNow(s, provider, opts);
@@ -3382,7 +3914,14 @@ export class ProjectLifecycle {
     if (pending !== undefined && pending === (await configHash(s.dir))) return true;
     // In the install that serves the project, wherever it is (project-tools.ts).
     const { modules } = toolsLocation(s.dir);
-    const found = await Promise.all(hostToolsOf(provider).map((name) => fs.stat(join(modules, name, 'package.json')).then(() => true, () => false)));
+    const found = await Promise.all(
+      hostToolsOf(provider).map((name) =>
+        fs.stat(join(modules, name, 'package.json')).then(
+          () => true,
+          () => false
+        )
+      )
+    );
     return found.includes(false);
   }
 
@@ -3401,7 +3940,10 @@ export class ProjectLifecycle {
     // Being set up by something else (a new project's install, say): the build waits for that as it always has.
     if (!missing.length && (opts.declareOnly || this.toolsWork.running > 0 || !(await this.hostToolsUnset(s, provider)))) return null;
     // A read-only project's build runs from a copy, with what it has: one that declares them says the rest as ever.
-    if (s.readOnly) return missing.length ? `This project is read-only, so the build tools for ${host} can’t be added to it, and the site can’t be built for ${host}.` : null;
+    if (s.readOnly)
+      return missing.length
+        ? `This project is read-only, so the build tools for ${host} can’t be added to it, and the site can’t be built for ${host}.`
+        : null;
     // What npm starts from is what was trusted, byte for byte.
     if (!(await isTrusted(s.dir, hashConfig(before)))) return TRUST_CHANGED;
     opts.onSetup?.();
@@ -3429,7 +3971,18 @@ export class ProjectLifecycle {
         if (halted) return halted;
         try {
           // Worked out from the public registry alone, whatever any npm settings say (but the network ones): the lock is trusted unreviewed.
-          files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': seededHostToolsLock(before['package-lock.json'] ?? '', reference), '.npmrc': npmrc }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal, { publicRegistry: true });
+          files = await resolvePackageFiles(
+            {
+              'package.json': before['package.json'],
+              'package-lock.json': seededHostToolsLock(before['package-lock.json'] ?? '', reference),
+              '.npmrc': npmrc
+            },
+            'install',
+            ['--save-dev', '--save-exact'],
+            specs,
+            abort.signal,
+            { publicRegistry: true }
+          );
         } catch (e) {
           return stopped() ?? (abort.signal.aborted ? readOnlyReason() : hostToolsFailure(provider, e));
         }
@@ -3464,7 +4017,8 @@ export class ProjectLifecycle {
               const now = await readConfig(s.dir);
               return !CONFIG_FILES.some((f) => now[f] !== before[f]) && (await readNpmrc(s.dir).catch(() => undefined)) === npmrc;
             };
-            if (!(await writePackageFiles(s.dir, resolved, before, ready))) return void (said = `The project’s build settings changed while the build tools for ${host} were being worked out, so nothing was changed. Publish again.`);
+            if (!(await writePackageFiles(s.dir, resolved, before, ready)))
+              return void (said = `The project’s build settings changed while the build tools for ${host} were being worked out, so nothing was changed. Publish again.`);
             this.toolsLooked.delete(s);
             // Set up for these files from here on, by this build or, should it stop or fail, by the next.
             this.hostToolsPending.set(s, hashConfig({ ...before, ...resolved }));
@@ -3581,7 +4135,16 @@ export class ProjectLifecycle {
   close(): Promise<void> {
     const [key, session] = [this.workspaceKey, this.context.session];
     // A close that fails leaves the project open and editable under the same opening, and tells the editor.
-    this.closing ??= timed('controller.close', () => this.closeNow())().catch((e) => { if (session && this.context.session === session && !this.workspaceKey) (this.workspaceKey = key), this.peers.external.watchExternalChanges(session, { owed: true }), this.context.onOpeningChange?.(), this.peers.snapshots.broadcast(); throw e; }).finally(() => (this.closing = null));
+    this.closing ??= timed('controller.close', () => this.closeNow())()
+      .catch((e) => {
+        if (session && this.context.session === session && !this.workspaceKey)
+          ((this.workspaceKey = key),
+            this.peers.external.watchExternalChanges(session, { owed: true }),
+            this.context.onOpeningChange?.(),
+            this.peers.snapshots.broadcast());
+        throw e;
+      })
+      .finally(() => (this.closing = null));
     return this.closing;
   }
 
@@ -3732,7 +4295,8 @@ export class ProjectLifecycle {
    * making changes, or a save failed or did not finish), nothing is copied and the reason is given (#1373).
    */
   async duplicate(opts: DuplicateProjectOptions): Promise<DuplicateProjectResult> {
-    if (this.context.quitting) return { ok: false, field: 'form', message: 'SiteOrigin Builder is quitting, so the project was not copied.' };
+    if (this.context.quitting)
+      return { ok: false, field: 'form', message: 'SiteOrigin Builder is quitting, so the project was not copied.' };
     const run = this.duplicateProject(opts);
     this.duplicates.add(run);
     try {
@@ -3757,20 +4321,27 @@ export class ProjectLifecycle {
    */
   private duplicateBlocked(s: ProjectSession): string | null {
     if (this.context.aiBusy()) return 'Wait for the AI to finish before duplicating the project.';
-    if (s.saveUnfinished) return 'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then duplicate the project.';
-    if (s.saveFailure) return 'A change could not be saved, so the copy would leave it out. Make the change again (Project health says what went wrong), then duplicate the project.';
+    if (s.saveUnfinished)
+      return 'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then duplicate the project.';
+    if (s.saveFailure)
+      return 'A change could not be saved, so the copy would leave it out. Make the change again (Project health says what went wrong), then duplicate the project.';
     return null;
   }
 
   private async duplicateProject(opts: DuplicateProjectOptions): Promise<DuplicateProjectResult> {
     const s = this.context.session;
-    const stale = { ok: false as const, field: 'form' as const, message: 'The project was closed or opened again before it was copied. Choose Duplicate project again.' };
+    const stale = {
+      ok: false as const,
+      field: 'form' as const,
+      message: 'The project was closed or opened again before it was copied. Choose Duplicate project again.'
+    };
     const current = () => this.context.session === s && this.workspaceKey === opts.opening;
     if (!s || !opts || !current()) return stale;
     const name = typeof opts.name === 'string' ? opts.name.replace(/\s+/g, ' ').trim() : '';
     if (!name) return { ok: false, field: 'name', message: 'Enter a name for the copy.' };
     if (name.length > MAX_COPY_NAME) return { ok: false, field: 'name', message: `Use a name of up to ${MAX_COPY_NAME} characters.` };
-    if (typeof opts.parentDir !== 'string' || !isAbsolute(opts.parentDir)) return { ok: false, field: 'location', message: 'Choose a folder for the copy.' };
+    if (typeof opts.parentDir !== 'string' || !isAbsolute(opts.parentDir))
+      return { ok: false, field: 'location', message: 'Choose a folder for the copy.' };
     const dest = join(opts.parentDir, projectFolderName(name));
     // The copy would land inside the folder it copies, and write into a project that may be read-only here. Named after
     // the project's own folder, beside it, it is that folder: a folder by that name is already there, which another
@@ -3781,7 +4352,11 @@ export class ProjectLifecycle {
     const unservable = unservableLocation(opts.parentDir);
     if (unservable) return { ok: false, field: 'location', message: unservable };
     // A folder by the copy's name: another name answers it as well as another folder does.
-    const taken = { ok: false as const, field: 'name' as const, message: `A folder named “${basename(dest)}” is already there. Choose another name or folder.` };
+    const taken = {
+      ok: false as const,
+      field: 'name' as const,
+      message: `A folder named “${basename(dest)}” is already there. Choose another name or folder.`
+    };
     // A change the project does not hold yet would be left out of the copy without a word (#1373): no folder is made.
     const unsaved = this.duplicateBlocked(s);
     if (unsaved) return { ok: false, field: 'form', message: unsaved };
@@ -3792,8 +4367,14 @@ export class ProjectLifecycle {
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       if (code === 'EEXIST') return taken;
-      if (code === 'ENOENT' || code === 'ENOTDIR') return { ok: false, field: 'location', message: `${opts.parentDir} is no longer there. Choose another folder.` };
-      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') return { ok: false, field: 'location', message: `SiteOrigin Builder does not have permission to write to ${opts.parentDir}. Choose another folder.` };
+      if (code === 'ENOENT' || code === 'ENOTDIR')
+        return { ok: false, field: 'location', message: `${opts.parentDir} is no longer there. Choose another folder.` };
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
+        return {
+          ok: false,
+          field: 'location',
+          message: `SiteOrigin Builder does not have permission to write to ${opts.parentDir}. Choose another folder.`
+        };
       if (code === 'ENOSPC') return { ok: false, field: 'form', message: 'Your disk is full. Free up some space and try again.' };
       return { ok: false, field: 'location', message: `The copy could not be made in ${opts.parentDir}: ${(e as Error).message}` };
     }
@@ -3859,7 +4440,8 @@ export class ProjectLifecycle {
       if (err.code === 'STALE_OPENING') return stale;
       if (err.code === 'UNSAVED') return { ok: false, field: 'form', message: err.message };
       if (err.code === 'FRESH') return { ok: false, field: 'form', message: err.message };
-      if (err.code === 'ENOENT' && !existsSync(opts.parentDir)) return { ok: false, field: 'location', message: `${opts.parentDir} is no longer there. Choose another folder.` };
+      if (err.code === 'ENOENT' && !existsSync(opts.parentDir))
+        return { ok: false, field: 'location', message: `${opts.parentDir} is no longer there. Choose another folder.` };
       if (err.code === 'EEXIST') return taken;
       if (err.code === 'ENOSPC') return { ok: false, field: 'form', message: 'Your disk is full. Free up some space and try again.' };
       return { ok: false, field: 'form', message: `The project could not be copied: ${err.message}` };
@@ -3902,7 +4484,8 @@ export class ProjectLifecycle {
   /** Drop a draft of the project open in `opening`, up to version `upTo` (see KeptDraftStore.drop). */
   async dropDraft(opening: unknown, id: unknown, upTo?: unknown): Promise<void> {
     const p = this.keptProject(opening);
-    if (p && this.keptDrafts && typeof id === 'string') await this.keptDrafts.drop(p, id, typeof upTo === 'number' ? upTo : undefined).catch(() => undefined);
+    if (p && this.keptDrafts && typeof id === 'string')
+      await this.keptDrafts.drop(p, id, typeof upTo === 'number' ? upTo : undefined).catch(() => undefined);
   }
 
   /**
@@ -3915,7 +4498,8 @@ export class ProjectLifecycle {
     if (!this.context.session || !key || this.workspaceKey !== key) return;
     // Hiding Get started (or undoing that) is also the author's choice for the projects made after this one.
     const hidden = state.firstSteps?.hidden;
-    if (hidden !== undefined && hidden !== !!this.localState.firstSteps?.hidden) void rememberGetStartedHidden(hidden).catch(() => undefined);
+    if (hidden !== undefined && hidden !== !!this.localState.firstSteps?.hidden)
+      void rememberGetStartedHidden(hidden).catch(() => undefined);
     if (Array.isArray(state.altReviews)) {
       for (const r of state.altReviews) if (typeof r?.entryId === 'string') this.locatedChecks.delete(r.entryId);
       if (this.locatedChecks.size) state = { ...state, altReviews: [...state.altReviews, ...this.locatedChecks.values()] };
@@ -3960,7 +4544,7 @@ export class ProjectLifecycle {
       back.chatSiteGrants = { [id]: true };
     }
     // Left out of the file when it is written: the project reopens on the conversation main shows first.
-    if (chatConversation === id) (patch.chatConversation = undefined), (back.chatConversation = id);
+    if (chatConversation === id) ((patch.chatConversation = undefined), (back.chatConversation = id));
     if (!Object.keys(patch).length) return () => undefined;
     this.saveLocalState(patch, key);
     return () => {
@@ -3994,7 +4578,8 @@ export class ProjectLifecycle {
    */
   async flush(opening?: string): Promise<boolean> {
     const s = this.context.session;
-    const current = () => this.context.session === s && this.workspaceKey !== null && (opening === undefined || opening === this.workspaceKey);
+    const current = () =>
+      this.context.session === s && this.workspaceKey !== null && (opening === undefined || opening === this.workspaceKey);
     if (!s || !current()) return false;
     await s.exclusive(async () => undefined);
     return current() && !s.saveUnfinished && !this.context.aiBusy();

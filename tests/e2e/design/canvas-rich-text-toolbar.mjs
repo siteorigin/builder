@@ -53,9 +53,14 @@ async function unionClip(locators, pad = 28) {
   const canvas = await win.locator('.canvas').boundingBox();
   let box = null;
   for (const l of locators) {
-    const b = await l.first().boundingBox().catch(() => null);
+    const b = await l
+      .first()
+      .boundingBox()
+      .catch(() => null);
     if (!b || !b.width || !b.height) continue;
-    box = box ? { x1: Math.min(box.x1, b.x), y1: Math.min(box.y1, b.y), x2: Math.max(box.x2, b.x + b.width), y2: Math.max(box.y2, b.y + b.height) } : { x1: b.x, y1: b.y, x2: b.x + b.width, y2: b.y + b.height };
+    box = box
+      ? { x1: Math.min(box.x1, b.x), y1: Math.min(box.y1, b.y), x2: Math.max(box.x2, b.x + b.width), y2: Math.max(box.y2, b.y + b.height) }
+      : { x1: b.x, y1: b.y, x2: b.x + b.width, y2: b.y + b.height };
   }
   if (!box) throw new Error('nothing to crop around');
   const x = Math.max(canvas.x, box.x1 - pad);
@@ -71,9 +76,21 @@ async function shot(state, check, { themes = BOTH, crop = 'close' } = {}) {
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme });
     await pause(450);
-    const visible = await check.first().isVisible().catch(() => false);
+    const visible = await check
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render its check; refusing to write`);
-    const clip = crop === 'canvas' ? await win.locator('.canvas').boundingBox() : await unionClip([win.locator('.ov-chip.editing'), editingText, toolbar, frame.locator('form:has(input[aria-label="Link destination"])'), frame.locator('[id="so-link-error"]:not([hidden])')]);
+    const clip =
+      crop === 'canvas'
+        ? await win.locator('.canvas').boundingBox()
+        : await unionClip([
+            win.locator('.ov-chip.editing'),
+            editingText,
+            toolbar,
+            frame.locator('form:has(input[aria-label="Link destination"])'),
+            frame.locator('[id="so-link-error"]:not([hidden])')
+          ]);
     const path = join(OUT, `${state}--${theme}.png`);
     const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: 1 } });
     writeFileSync(path, Buffer.from(data, 'base64'));
@@ -101,7 +118,11 @@ const setZoom = async (label) => {
   }
   await win.locator('[role="menu"]').waitFor({ timeout: 5000 });
   // An item can carry a hint after its label (Fit to window names the scale it draws at).
-  await win.locator('[role="menu"] [role^="menuitem"]').filter({ hasText: new RegExp(`^\\s*${label.replace('%', '\\%')}`) }).first().click();
+  await win
+    .locator('[role="menu"] [role^="menuitem"]')
+    .filter({ hasText: new RegExp(`^\\s*${label.replace('%', '\\%')}`) })
+    .first()
+    .click();
   await pause(1200);
 };
 
@@ -172,7 +193,13 @@ const pressByKeyboard = async (name) => {
   }
   throw new Error(`no toolbar button named ${name}`);
 };
-const hasSelection = async () => (await frame.locator('html').evaluate(() => String(getSelection())).catch(() => '')).trim().length > 0;
+const hasSelection = async () =>
+  (
+    await frame
+      .locator('html')
+      .evaluate(() => String(getSelection()))
+      .catch(() => '')
+  ).trim().length > 0;
 
 // ---- Desktop at the canvas's fit zoom ----
 await editProse();
@@ -211,7 +238,14 @@ await shot('linked', toolbar, { themes: LIGHT });
 await win.keyboard.press(`${MOD}+k`);
 await linkInput.waitFor({ timeout: 5000 });
 await pause(400);
-if (!(await frame.getByRole('button', { name: /Remove/ }).first().isVisible().catch(() => false))) throw new Error('an existing link offers no Remove');
+if (
+  !(await frame
+    .getByRole('button', { name: /Remove/ })
+    .first()
+    .isVisible()
+    .catch(() => false))
+)
+  throw new Error('an existing link offers no Remove');
 await shot('link-existing', linkInput);
 await win.keyboard.press('Escape');
 await pause(500);
@@ -268,7 +302,10 @@ await shot('scrolled-header', toolbar, { themes: LIGHT, crop: 'canvas' });
 await clearSelection();
 
 // ---- Other zooms ----
-for (const [label, name] of [['50%', 'zoom-50'], ['100%', 'zoom-100']]) {
+for (const [label, name] of [
+  ['50%', 'zoom-50'],
+  ['100%', 'zoom-100']
+]) {
   await setZoom(label);
   await editProse();
   await selectLastWords();

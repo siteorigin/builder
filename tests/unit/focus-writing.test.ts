@@ -41,15 +41,31 @@ function blog(): ProjectState {
   return run(
     createStarterState('business', 'Riverside Studio', false),
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio', publishedAt: '2027-03-02', draft: false },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio',
+      publishedAt: '2027-03-02',
+      draft: false
+    },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14' },
-    { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', hasBody: false, route: '/team/', pages: { detail: true, archive: false } } as EditOperation,
+    {
+      type: 'collection.create',
+      collectionId: 'team',
+      name: 'Team',
+      kind: 'structured',
+      hasBody: false,
+      route: '/team/',
+      pages: { detail: true, archive: false }
+    } as EditOperation,
     { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana' }
   );
 }
 
 const spring = { collectionId: 'posts', entryId: 'en_spring' };
-const snap = (state: ProjectState, workspaceKey = OPENING) => ({ state, revision: 1, workspaceKey, conflicts: [] }) as unknown as ProjectSnapshot;
+const snap = (state: ProjectState, workspaceKey = OPENING) =>
+  ({ state, revision: 1, workspaceKey, conflicts: [] }) as unknown as ProjectSnapshot;
 
 describe('which writer focus writing mode is offered in', () => {
   const state = blog();
@@ -108,7 +124,15 @@ describe('focus writing mode in the editor', () => {
 
   const panels = () => {
     const s = store.getState();
-    return { leftTab: s.leftTab, workspace: s.workspace, dockOpen: s.dockOpen, aiOpen: s.aiOpen, rightTab: s.rightTab, leftWidth: s.leftWidth, rightWidth: s.rightWidth };
+    return {
+      leftTab: s.leftTab,
+      workspace: s.workspace,
+      dockOpen: s.dockOpen,
+      aiOpen: s.aiOpen,
+      rightTab: s.rightTab,
+      leftWidth: s.leftWidth,
+      rightWidth: s.rightWidth
+    };
   };
   const shown = () => focusWritingShown(store.getState() as never);
 
@@ -217,7 +241,12 @@ describe('focus writing mode in the editor', () => {
 
   it('leaves the View menu’s panels unchecked, and its choices show them', () => {
     store.toggleFocusWriting();
-    expect(viewMenu.editorViewMenuSnapshot(store.getState())).toMatchObject({ sidebar: false, rightPanel: false, ai: false, mode: 'other' });
+    expect(viewMenu.editorViewMenuSnapshot(store.getState())).toMatchObject({
+      sidebar: false,
+      rightPanel: false,
+      ai: false,
+      mode: 'other'
+    });
     expect(viewMenu.runViewMenuAction('sidebar', OPENING)).toBe(true);
     expect(store.getState().focusWriting).toBeNull();
     expect(store.getState().leftTab).toBe('posts');

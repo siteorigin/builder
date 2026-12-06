@@ -9,7 +9,8 @@ import { createSeoResolver } from '@generator/seo-metadata';
 import { buildSeoGraph, graphIds, graphScriptText, type GraphContributor, type GraphNode, type SeoGraph } from '@generator/seo-graph';
 import { run, seoSite, SEO_SITE_PROFILE } from './fixtures/seo-site';
 
-const graphOf = (s: ProjectState, subject: SeoSubject, contributors: GraphContributor[] = []) => buildSeoGraph(s, createSeoResolver(s), subject, contributors);
+const graphOf = (s: ProjectState, subject: SeoSubject, contributors: GraphContributor[] = []) =>
+  buildSeoGraph(s, createSeoResolver(s), subject, contributors);
 const node = (g: SeoGraph, id: string) => g['@graph'].find((n) => n['@id'] === id) as GraphNode;
 const SPRING: SeoSubject = { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' };
 
@@ -24,7 +25,9 @@ function refs(value: unknown): string[] {
 function expectLinked(g: SeoGraph) {
   const ids = g['@graph'].map((n) => n['@id']);
   expect(new Set(ids).size).toBe(ids.length);
-  for (const n of g['@graph']) for (const id of refs(Object.fromEntries(Object.entries(n).filter(([k]) => k !== '@id')))) expect(ids, `${n['@id']} → ${id}`).toContain(id);
+  for (const n of g['@graph'])
+    for (const id of refs(Object.fromEntries(Object.entries(n).filter(([k]) => k !== '@id'))))
+      expect(ids, `${n['@id']} → ${id}`).toContain(id);
 }
 
 describe('buildSeoGraph', () => {
@@ -39,8 +42,19 @@ describe('buildSeoGraph', () => {
       ['BreadcrumbList', 'https://example.com/studio/#breadcrumb']
     ]);
     expectLinked(g);
-    expect(node(g, 'https://example.com/studio/#organization')).toEqual({ '@type': 'Organization', '@id': 'https://example.com/studio/#organization', name: 'Riverside Studio', url: 'https://example.com/studio/', sameAs: SEO_SITE_PROFILE });
-    expect(node(g, 'https://example.com/studio/#website')).toMatchObject({ url: 'https://example.com/studio/', name: 'Riverside Studio', inLanguage: 'en', publisher: { '@id': 'https://example.com/studio/#organization' } });
+    expect(node(g, 'https://example.com/studio/#organization')).toEqual({
+      '@type': 'Organization',
+      '@id': 'https://example.com/studio/#organization',
+      name: 'Riverside Studio',
+      url: 'https://example.com/studio/',
+      sameAs: SEO_SITE_PROFILE
+    });
+    expect(node(g, 'https://example.com/studio/#website')).toMatchObject({
+      url: 'https://example.com/studio/',
+      name: 'Riverside Studio',
+      inLanguage: 'en',
+      publisher: { '@id': 'https://example.com/studio/#organization' }
+    });
     expect(node(g, 'https://example.com/studio/#webpage')).toMatchObject({
       url: 'https://example.com/studio/',
       name: 'Riverside Studio · Pottery classes and handmade work',
@@ -49,7 +63,9 @@ describe('buildSeoGraph', () => {
       breadcrumb: { '@id': 'https://example.com/studio/#breadcrumb' },
       primaryImageOfPage: { '@type': 'ImageObject', url: 'https://example.com/studio/assets/img_share-1a2b3c4d.png' }
     });
-    expect(node(g, 'https://example.com/studio/#breadcrumb').itemListElement).toEqual([{ '@type': 'ListItem', position: 1, name: 'Home', item: 'https://example.com/studio/' }]);
+    expect(node(g, 'https://example.com/studio/#breadcrumb').itemListElement).toEqual([
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://example.com/studio/' }
+    ]);
   });
 
   it('gives a nested page and an entry a breadcrumb through the pages and the collection index above them', () => {
@@ -133,7 +149,12 @@ describe('buildSeoGraph', () => {
     expect(crumbs(s, SPRING)).toEqual([
       { '@type': 'ListItem', position: 1, name: 'Accueil', item: 'https://example.com/studio/fr/' },
       { '@type': 'ListItem', position: 2, name: 'Posts', item: 'https://example.com/studio/fr/blog/' },
-      { '@type': 'ListItem', position: 3, name: 'Spring pottery classes', item: 'https://example.com/studio/fr/blog/spring-pottery-classes/' }
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: 'Spring pottery classes',
+        item: 'https://example.com/studio/fr/blog/spring-pottery-classes/'
+      }
     ]);
     // A draft version of the Home page heads no trail.
     expect(crumbs(run(s, { type: 'page.update', pageId: 'pg_fr', draft: true }), { kind: 'page', pageId: 'pg_about_fr' })).toEqual([
@@ -165,7 +186,12 @@ describe('buildSeoGraph', () => {
     expect(crumbs(SPRING)).toEqual([
       { '@type': 'ListItem', position: 1, name: 'Startseite', item: 'https://example.com/studio/es/de/' },
       { '@type': 'ListItem', position: 2, name: 'Posts', item: 'https://example.com/studio/es/de/blog/' },
-      { '@type': 'ListItem', position: 3, name: 'Spring pottery classes', item: 'https://example.com/studio/es/de/blog/spring-pottery-classes/' }
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: 'Spring pottery classes',
+        item: 'https://example.com/studio/es/de/blog/spring-pottery-classes/'
+      }
     ]);
   });
 
@@ -177,7 +203,11 @@ describe('buildSeoGraph', () => {
     expect(graphOf(state, { kind: 'page', pageId: 'pg_gone' })).toBeNull();
     // Contributors are not asked about a document with no graph.
     let asked = 0;
-    expect(graphOf(run(state, { type: 'page.update', pageId: services, noindex: true }), { kind: 'page', pageId: services }, [() => (asked++, null)])).toBeNull();
+    expect(
+      graphOf(run(state, { type: 'page.update', pageId: services, noindex: true }), { kind: 'page', pageId: services }, [
+        () => (asked++, null)
+      ])
+    ).toBeNull();
     expect(asked).toBe(0);
   });
 
@@ -187,13 +217,31 @@ describe('buildSeoGraph', () => {
       meta.subject.kind !== 'entry'
         ? null
         : {
-            nodes: [{ '@type': 'BlogPosting', '@id': ids.page('blogposting'), headline: 'Spring pottery classes', publisher: { '@id': ids.organization }, mainEntityOfPage: { '@id': ids.webpage }, author: { '@id': ids.site('person') } }],
+            nodes: [
+              {
+                '@type': 'BlogPosting',
+                '@id': ids.page('blogposting'),
+                headline: 'Spring pottery classes',
+                publisher: { '@id': ids.organization },
+                mainEntityOfPage: { '@id': ids.webpage },
+                author: { '@id': ids.site('person') }
+              }
+            ],
             extend: [{ id: ids.organization, add: { sameAs: ['https://social.example/riverside'] } }]
           };
     const person: GraphContributor = ({ ids }) => ({
       nodes: [{ '@type': 'Person', '@id': ids.site('person'), name: 'Ana Ruiz', worksFor: { '@id': ids.organization } }],
       extend: [
-        { id: ids.website, set: { potentialAction: { '@type': 'SearchAction', target: 'https://example.com/studio/search/?q={query}', 'query-input': 'required name=query' } } },
+        {
+          id: ids.website,
+          set: {
+            potentialAction: {
+              '@type': 'SearchAction',
+              target: 'https://example.com/studio/search/?q={query}',
+              'query-input': 'required name=query'
+            }
+          }
+        },
         { id: ids.organization, add: { sameAs: 'https://wiki.example/Riverside_Studio', '@type': 'LocalBusiness' } }
       ]
     });
@@ -208,7 +256,10 @@ describe('buildSeoGraph', () => {
       'https://example.com/studio/blog/spring-pottery-classes/#blogposting'
     ]);
     // Added values follow the ones the site's identity gives, in an order of their own.
-    expect(node(g, 'https://example.com/studio/#organization')).toMatchObject({ '@type': ['Organization', 'LocalBusiness'], sameAs: [SEO_SITE_PROFILE, 'https://social.example/riverside', 'https://wiki.example/Riverside_Studio'] });
+    expect(node(g, 'https://example.com/studio/#organization')).toMatchObject({
+      '@type': ['Organization', 'LocalBusiness'],
+      sameAs: [SEO_SITE_PROFILE, 'https://social.example/riverside', 'https://wiki.example/Riverside_Studio']
+    });
     expect(node(g, 'https://example.com/studio/#website').potentialAction).toMatchObject({ '@type': 'SearchAction' });
     expect(node(g, 'https://example.com/studio/blog/spring-pottery-classes/#blogposting')).toEqual({
       '@type': 'BlogPosting',
@@ -220,10 +271,20 @@ describe('buildSeoGraph', () => {
     });
     expect(JSON.stringify(graphOf(state, SPRING, [person, posting]))).toBe(JSON.stringify(g));
     // A page the posting says nothing about has only what the person adds.
-    expect(graphOf(state, { kind: 'page', pageId: state.site.homePageId }, [posting, person])!['@graph'].map((n) => n['@type'])).toEqual([['Organization', 'LocalBusiness'], 'WebSite', 'WebPage', 'BreadcrumbList', 'Person']);
+    expect(graphOf(state, { kind: 'page', pageId: state.site.homePageId }, [posting, person])!['@graph'].map((n) => n['@type'])).toEqual([
+      ['Organization', 'LocalBusiness'],
+      'WebSite',
+      'WebPage',
+      'BreadcrumbList',
+      'Person'
+    ]);
     // Setting a value a node already has is no conflict, nor is the same value with its keys in another order.
-    expect(() => graphOf(state, SPRING, [() => ({ extend: [{ id: 'https://example.com/studio/#website', set: { name: 'Riverside Studio' } }] })])).not.toThrow();
-    const action = (a: Record<string, string>): GraphContributor => ({ ids }) => ({ extend: [{ id: ids.website, set: { potentialAction: a } }] });
+    expect(() =>
+      graphOf(state, SPRING, [() => ({ extend: [{ id: 'https://example.com/studio/#website', set: { name: 'Riverside Studio' } }] })])
+    ).not.toThrow();
+    const action =
+      (a: Record<string, string>): GraphContributor =>
+      ({ ids }) => ({ extend: [{ id: ids.website, set: { potentialAction: a } }] });
     const a = action({ '@type': 'SearchAction', target: 'x' });
     const b = action({ target: 'x', '@type': 'SearchAction' });
     expect(graphScriptText(graphOf(state, SPRING, [a, b])!)).toBe(graphScriptText(graphOf(state, SPRING, [b, a])!));
@@ -231,14 +292,23 @@ describe('buildSeoGraph', () => {
 
   it('links entities described in place to the node that holds them', () => {
     const { state } = seoSite();
-    const shop: GraphContributor = ({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': ids.site('shop'), '@type': 'Store', name: 'The studio shop' } } }] });
-    const worker: GraphContributor = ({ ids }) => ({ nodes: [{ '@type': 'Person', '@id': ids.site('ana'), worksFor: { '@id': ids.site('shop') } }] });
+    const shop: GraphContributor = ({ ids }) => ({
+      extend: [{ id: ids.webpage, set: { about: { '@id': ids.site('shop'), '@type': 'Store', name: 'The studio shop' } } }]
+    });
+    const worker: GraphContributor = ({ ids }) => ({
+      nodes: [{ '@type': 'Person', '@id': ids.site('ana'), worksFor: { '@id': ids.site('shop') } }]
+    });
     const g = graphOf(state, SPRING, [shop, worker])!;
     expect(node(g, 'https://example.com/studio/#ana')).toMatchObject({ worksFor: { '@id': 'https://example.com/studio/#shop' } });
     // An address elsewhere that two nodes both name does not link them to each other.
     const elsewhere: GraphContributor = ({ ids }) => ({
       nodes: [
-        { '@type': 'Person', '@id': ids.site('ana'), worksFor: { '@id': ids.organization }, knows: { '@id': 'https://people.example/ben' } },
+        {
+          '@type': 'Person',
+          '@id': ids.site('ana'),
+          worksFor: { '@id': ids.organization },
+          knows: { '@id': 'https://people.example/ben' }
+        },
         { '@type': 'Person', '@id': ids.site('cat'), knows: { '@id': 'https://people.example/ben' } }
       ] as GraphNode[]
     });
@@ -248,27 +318,49 @@ describe('buildSeoGraph', () => {
   it('writes the same bytes whichever contributor sets new properties on a node first', () => {
     const { state } = seoSite();
     const alternate: GraphContributor = ({ ids }) => ({ extend: [{ id: ids.organization, set: { alternateName: 'Riverside' } }] });
-    const logo: GraphContributor = ({ ids }) => ({ extend: [{ id: ids.organization, set: { logo: 'https://example.com/studio/assets/logo.png' }, add: { knowsAbout: ['Pottery', 'Glazing'] } }] });
-    const topics: GraphContributor = ({ ids }) => ({ extend: [{ id: ids.organization, add: { knowsAbout: 'Kilns', areaServed: 'Riverside' } }] });
+    const logo: GraphContributor = ({ ids }) => ({
+      extend: [
+        { id: ids.organization, set: { logo: 'https://example.com/studio/assets/logo.png' }, add: { knowsAbout: ['Pottery', 'Glazing'] } }
+      ]
+    });
+    const topics: GraphContributor = ({ ids }) => ({
+      extend: [{ id: ids.organization, add: { knowsAbout: 'Kilns', areaServed: 'Riverside' } }]
+    });
     const one = graphScriptText(graphOf(state, SPRING, [alternate, logo, topics])!);
     expect(graphScriptText(graphOf(state, SPRING, [topics, logo, alternate])!)).toBe(one);
-    expect(JSON.parse(one)['@graph'][0]).toMatchObject({ alternateName: 'Riverside', logo: 'https://example.com/studio/assets/logo.png', knowsAbout: ['Glazing', 'Kilns', 'Pottery'], areaServed: 'Riverside' });
+    expect(JSON.parse(one)['@graph'][0]).toMatchObject({
+      alternateName: 'Riverside',
+      logo: 'https://example.com/studio/assets/logo.png',
+      knowsAbout: ['Glazing', 'Kilns', 'Pottery'],
+      areaServed: 'Riverside'
+    });
   });
 
   it('refuses contributions that would make the graph say two things', () => {
     const { state } = seoSite();
-    const refused = (...contributors: GraphContributor[]) => () => graphOf(state, SPRING, contributors);
+    const refused =
+      (...contributors: GraphContributor[]) =>
+      () =>
+        graphOf(state, SPRING, contributors);
     const person: GraphContributor = ({ ids }) => ({ nodes: [{ '@type': 'Person', '@id': ids.site('person'), name: 'Ana' }] });
     expect(refused(person, person)).toThrow(/another contributor added too/);
     expect(refused(({ ids }) => ({ nodes: [{ '@type': 'WebPage', '@id': ids.webpage }] }))).toThrow(/already has: extend it instead/);
     expect(refused(({ ids }) => ({ extend: [{ id: ids.site('nobody'), set: { name: 'x' } }] }))).toThrow(/does not have/);
     expect(refused(({ ids }) => ({ extend: [{ id: ids.website, set: { name: 'Another name' } }] }))).toThrow(/already has another value/);
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.website, set: { '@id': 'https://elsewhere.example/#x' } }] }))).toThrow(/tried to change @id/);
-    expect(refused(({ ids }) => ({ nodes: [{ '@type': 'BlogPosting', '@id': ids.page('blogposting'), author: { '@id': ids.site('person') } }] }))).toThrow(/refers to https:\/\/example\.com\/studio\/#person/);
+    expect(refused(({ ids }) => ({ extend: [{ id: ids.website, set: { '@id': 'https://elsewhere.example/#x' } }] }))).toThrow(
+      /tried to change @id/
+    );
+    expect(
+      refused(({ ids }) => ({ nodes: [{ '@type': 'BlogPosting', '@id': ids.page('blogposting'), author: { '@id': ids.site('person') } }] }))
+    ).toThrow(/refers to https:\/\/example\.com\/studio\/#person/);
     expect(refused(() => ({ nodes: [{ '@type': 'Thing' } as unknown as GraphNode] }))).toThrow(/without an @id/);
-    expect(refused(({ ids }) => ({ nodes: [{ '@id': ids.site('thing') } as unknown as GraphNode] }))).toThrow(/without an @id and an @type/);
+    expect(refused(({ ids }) => ({ nodes: [{ '@id': ids.site('thing') } as unknown as GraphNode] }))).toThrow(
+      /without an @id and an @type/
+    );
     // A node is one of this site's or document's, made by ids, and is linked to the rest of the graph.
-    expect(refused(() => ({ nodes: [{ '@type': 'Person', '@id': 'https://elsewhere.example/#ana', name: 'Ana' }] }))).toThrow(/not an ID of this site or document/);
+    expect(refused(() => ({ nodes: [{ '@type': 'Person', '@id': 'https://elsewhere.example/#ana', name: 'Ana' }] }))).toThrow(
+      /not an ID of this site or document/
+    );
     expect(refused(() => ({ nodes: [{ '@type': 'WebPage', '@id': '#webpage' }] }))).toThrow(/not an ID of this site or document/);
     expect(refused(person)).toThrow(/#person is linked to nothing else/);
     expect(
@@ -280,11 +372,19 @@ describe('buildSeoGraph', () => {
       }))
     ).toThrow(/linked to nothing else/);
     // References are absolute addresses, written without spaces.
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { author: { '@id': '#missing' } } }] }))).toThrow(/not an absolute address/);
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { author: { '@id': ` ${ids.site('person')}` } } }] }))).toThrow(/not an absolute address/);
+    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { author: { '@id': '#missing' } } }] }))).toThrow(
+      /not an absolute address/
+    );
+    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { author: { '@id': ` ${ids.site('person')}` } } }] }))).toThrow(
+      /not an absolute address/
+    );
     // A reference to the graph's own address must resolve, however its fragment is written; a web address is written whole.
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': `${ids.webpage.split('#')[0]}#service_details` } } }] }))).toThrow(/which the graph does not have/);
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': 'https:elsewhere.example' } } }] }))).toThrow(/not an absolute address/);
+    expect(
+      refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': `${ids.webpage.split('#')[0]}#service_details` } } }] }))
+    ).toThrow(/which the graph does not have/);
+    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': 'https:elsewhere.example' } } }] }))).toThrow(
+      /not an absolute address/
+    );
     // Entities come as nodes of their own, never through @included.
     expect(
       refused(({ ids }) => ({
@@ -293,34 +393,84 @@ describe('buildSeoGraph', () => {
       }))
     ).toThrow(/@included/);
     expect(
-      refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { mentions: { '@included': [{ '@id': ids.site('x'), '@type': 'Thing' }] } }, add: { mentions: { '@id': ids.organization } } }] }))
+      refused(({ ids }) => ({
+        extend: [
+          {
+            id: ids.webpage,
+            set: { mentions: { '@included': [{ '@id': ids.site('x'), '@type': 'Thing' }] } },
+            add: { mentions: { '@id': ids.organization } }
+          }
+        ]
+      }))
     ).toThrow(/@included/);
     // An entity has properties, not a value; addresses have whole escapes and no backslashes.
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': 'https://other.example/#a', '@value': 'text' } } }] }))).toThrow(/@value/);
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { citation: { '@id': 'urn:isbn:%ZZ' } } }] }))).toThrow(/not an absolute address/);
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { citation: { '@id': 'https://\\elsewhere.example' } } }] }))).toThrow(/not an absolute address/);
+    expect(
+      refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': 'https://other.example/#a', '@value': 'text' } } }] }))
+    ).toThrow(/@value/);
+    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { citation: { '@id': 'urn:isbn:%ZZ' } } }] }))).toThrow(
+      /not an absolute address/
+    );
+    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { citation: { '@id': 'https://\\elsewhere.example' } } }] }))).toThrow(
+      /not an absolute address/
+    );
     // An @nest beside an @id describes the entity in place.
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': ids.page('alice'), '@nest': { name: 'Alice' } } } }] }))).not.toThrow();
+    expect(
+      refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': ids.page('alice'), '@nest': { name: 'Alice' } } } }] }))
+    ).not.toThrow();
     // An @index beside an @id keeps it a reference, and an IRI of another scheme is an address.
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': ids.organization, '@index': 'publisher' } } }] }))).not.toThrow();
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { citation: { '@id': 'urn:isbn:9780000000001', '@type': 'Book', name: 'Clay' } } }] }))).not.toThrow();
+    expect(
+      refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': ids.organization, '@index': 'publisher' } } }] }))
+    ).not.toThrow();
+    expect(
+      refused(({ ids }) => ({
+        extend: [{ id: ids.webpage, set: { citation: { '@id': 'urn:isbn:9780000000001', '@type': 'Book', name: 'Clay' } } }]
+      }))
+    ).not.toThrow();
     // An entity is described once, in place or as a node.
     expect(
-      refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': ids.site('shop'), '@type': 'Store', name: 'Shop' }, mentions: { '@id': ids.site('shop'), '@type': 'Store', name: 'Other shop' } } }] }))
+      refused(({ ids }) => ({
+        extend: [
+          {
+            id: ids.webpage,
+            set: {
+              about: { '@id': ids.site('shop'), '@type': 'Store', name: 'Shop' },
+              mentions: { '@id': ids.site('shop'), '@type': 'Store', name: 'Other shop' }
+            }
+          }
+        ]
+      }))
     ).toThrow(/describes too: describe it once/);
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { about: { '@id': ids.organization, '@type': 'Organization', name: 'Other' } } }] }))).toThrow(/refer to it instead/);
+    expect(
+      refused(({ ids }) => ({
+        extend: [{ id: ids.webpage, set: { about: { '@id': ids.organization, '@type': 'Organization', name: 'Other' } } }]
+      }))
+    ).toThrow(/refer to it instead/);
     // A reference to an entity somewhere else on the web is not the graph's to have, and one described in place is there.
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.organization, set: { parentOrganization: { '@id': 'https://group.example/#org' } } }] }))).not.toThrow();
-    expect(refused(({ ids }) => ({ extend: [{ id: ids.webpage, set: { author: { '@id': ids.page('author'), '@type': 'Person', name: 'Ana' } } }] }))).not.toThrow();
+    expect(
+      refused(({ ids }) => ({ extend: [{ id: ids.organization, set: { parentOrganization: { '@id': 'https://group.example/#org' } } }] }))
+    ).not.toThrow();
+    expect(
+      refused(({ ids }) => ({
+        extend: [{ id: ids.webpage, set: { author: { '@id': ids.page('author'), '@type': 'Person', name: 'Ana' } } }]
+      }))
+    ).not.toThrow();
   });
 
   it('keeps what a contributor holds on to from changing the graph after it is built', () => {
     const { state } = seoSite();
-    const held: GraphNode = { '@type': 'Person', '@id': 'https://example.com/studio/#person', name: 'Ana', worksFor: { '@id': 'https://example.com/studio/#organization' } };
+    const held: GraphNode = {
+      '@type': 'Person',
+      '@id': 'https://example.com/studio/#person',
+      name: 'Ana',
+      worksFor: { '@id': 'https://example.com/studio/#organization' }
+    };
     const g = graphOf(state, SPRING, [() => ({ nodes: [held] })])!;
     held.name = 'Changed';
     (held.worksFor as { '@id': string })['@id'] = 'https://elsewhere.example/';
-    expect(node(g, 'https://example.com/studio/#person')).toMatchObject({ name: 'Ana', worksFor: { '@id': 'https://example.com/studio/#organization' } });
+    expect(node(g, 'https://example.com/studio/#person')).toMatchObject({
+      name: 'Ana',
+      worksFor: { '@id': 'https://example.com/studio/#organization' }
+    });
   });
 });
 

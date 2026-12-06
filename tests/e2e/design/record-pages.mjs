@@ -34,7 +34,9 @@ const rich = (...paragraphs) => paragraphs.map((text) => ({ type: 'p', spans: [{
 try {
   await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
   const state = (await win.evaluate(() => window.builder.project.snapshot())).state;
-  const pictures = Object.values(state.assets.assets).filter((a) => (a.kind === 'image' || /\.(jpe?g|png|webp)$/i.test(a.file ?? '')) && !/portrait/i.test(a.name ?? ''));
+  const pictures = Object.values(state.assets.assets).filter(
+    (a) => (a.kind === 'image' || /\.(jpe?g|png|webp)$/i.test(a.file ?? '')) && !/portrait/i.test(a.name ?? '')
+  );
   assert.ok(pictures.length >= 4, `the starter has sample pictures: ${pictures.length}`);
   const pic = (i) => pictures[i % pictures.length].id;
   const portrait = Object.values(state.assets.assets).find((a) => /portrait/i.test(a.name ?? ''))?.id ?? pic(4);
@@ -117,7 +119,8 @@ try {
               title: 'Bastide de Lourmarin',
               publishedAt: '2026-10-20',
               draft: false,
-              excerpt: 'An eighteenth-century bastide in the southern Luberon, with twelve hectares of olive groves and a private guest pavilion.',
+              excerpt:
+                'An eighteenth-century bastide in the southern Luberon, with twelve hectares of olive groves and a private guest pavilion.',
               featuredImage: pics[0],
               body: story,
               values: {
@@ -143,7 +146,15 @@ try {
               excerpt: 'A 1930s villa above the bay of Villefranche, restored by an Italian architect.',
               featuredImage: pics[1],
               body: villa,
-              values: { guidePrice: '€6,850,000', region: 'Côte d’Azur', bedrooms: 5, landArea: '0.8 hectares', era: '1930s', availability: 'under-offer', advisor: 'Marc Duval' }
+              values: {
+                guidePrice: '€6,850,000',
+                region: 'Côte d’Azur',
+                bedrooms: 5,
+                landArea: '0.8 hectares',
+                era: '1930s',
+                availability: 'under-offer',
+                advisor: 'Marc Duval'
+              }
             },
             {
               type: 'entry.create',
@@ -165,7 +176,11 @@ try {
         'Villa Solis sits on the corniche above the bay of Villefranche, its terraces stepping down through a garden of agaves and old olive trees to a private gate onto the coast path.',
         'Restored in 2019 by an Italian architect, it keeps its original terrazzo floors, steel windows and a curved stair lit by a lantern roof.'
       ],
-      highlights: rich('Restored eighteenth-century stone stair and vaulted wine cellars.', 'South-facing terraces with views to the Luberon ridge.', 'Separate two-bedroom guest pavilion with its own entrance.')
+      highlights: rich(
+        'Restored eighteenth-century stone stair and vaulted wine cellars.',
+        'South-facing terraces with views to the Luberon ridge.',
+        'Separate two-bedroom guest pavilion with its own entrance.'
+      )
     }
   );
   assert.equal(entries.ok, true, `the properties are added: ${entries.error?.message}`);
@@ -177,7 +192,16 @@ try {
       window.builder.project.apply(
         {
           operations: [
-            { type: 'collection.create', collectionId: 'people', name: 'People', kind: 'structured', singularName: 'Person', hasBody: false, pages: { detail: true, archive: true }, route: '/people/' },
+            {
+              type: 'collection.create',
+              collectionId: 'people',
+              name: 'People',
+              kind: 'structured',
+              singularName: 'Person',
+              hasBody: false,
+              pages: { detail: true, archive: true },
+              route: '/people/'
+            },
             {
               type: 'collection.update',
               collectionId: 'people',
@@ -203,7 +227,8 @@ try {
                 joined: '2014-03-01',
                 email: { type: 'email', target: 'hannah@example.com' },
                 portrait: { assetId: pics[4], alt: 'Hannah in the studio' },
-                biography: 'Hannah trained as an architect in Glasgow and spent eight years restoring Georgian townhouses before founding the studio.\nShe still draws every plan by hand first.'
+                biography:
+                  'Hannah trained as an architect in Glasgow and spent eight years restoring Georgian townhouses before founding the studio.\nShe still draws every plan by hand first.'
               }
             }
           ]
@@ -246,8 +271,15 @@ try {
               draft: false,
               excerpt: 'A narrow Victorian townhouse opened up around a new garden kitchen.',
               featuredImage: pics[2],
-              body: ['We took the back wall out, moved the kitchen to the garden side and rebuilt the stair in oak, so the light now reaches the front door.'],
-              values: { client: 'The Okafor family', completed: '2026-06-30', image: { assetId: pics[3], alt: 'The finished main bedroom, with linen bedding and a brass wall lamp' }, website: { type: 'url', target: 'https://example.com/' } }
+              body: [
+                'We took the back wall out, moved the kitchen to the garden side and rebuilt the stair in oak, so the light now reaches the front door.'
+              ],
+              values: {
+                client: 'The Okafor family',
+                completed: '2026-06-30',
+                image: { assetId: pics[3], alt: 'The finished main bedroom, with linen bedding and a brass wall lamp' },
+                website: { type: 'url', target: 'https://example.com/' }
+              }
             },
             {
               type: 'entry.create',
@@ -270,7 +302,10 @@ try {
               draft: false,
               excerpt: 'Why we draw the light first, and the furniture last.',
               featuredImage: pics[1],
-              body: ['We start every project by photographing each room at nine, twelve and four.', 'Then we draw where the light falls, and only then where the sofa goes.']
+              body: [
+                'We start every project by photographing each room at nine, twelve and four.',
+                'Then we draw where the light falls, and only then where the sofa goes.'
+              ]
             },
             {
               type: 'entry.create',
@@ -327,7 +362,11 @@ try {
   // Export the website into the scratch folder, answering the folder chooser, and capture from its preview.
   mkdirSync(join(WORK, 'out'), { recursive: true });
   await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [join(WORK, 'out')] }]);
-  const stat = await withTimeout(win.evaluate(() => window.builder.project.exportStatic()), 300000, 'Static export');
+  const stat = await withTimeout(
+    win.evaluate(() => window.builder.project.exportStatic()),
+    300000,
+    'Static export'
+  );
   assert.equal(stat.ok, true, `static export succeeds: ${stat.message} ${stat.warnings?.join(' ')}`);
   assert.ok(stat.previewUrl, 'the export starts a preview');
   const base = stat.previewUrl.endsWith('/') ? stat.previewUrl : `${stat.previewUrl}/`;
@@ -337,7 +376,13 @@ try {
     const [page] = await Promise.all([
       app.waitForEvent('window'),
       app.evaluate(({ BrowserWindow }, w) => {
-        const bw = new BrowserWindow({ show: false, width: w, height: 900, useContentSize: true, webPreferences: { sandbox: true, contextIsolation: true } });
+        const bw = new BrowserWindow({
+          show: false,
+          width: w,
+          height: 900,
+          useContentSize: true,
+          webPreferences: { sandbox: true, contextIsolation: true }
+        });
         void bw.loadURL('about:blank');
       }, width)
     ]);
@@ -368,10 +413,16 @@ try {
       scrollTo(0, 0);
       await Promise.all([...document.images].map((i) => i.decode().catch(() => null)));
     });
-    const blank = await page.evaluate(() => [...document.images].filter((i) => !i.complete || !i.naturalWidth).map((i) => i.currentSrc || i.src));
+    const blank = await page.evaluate(() =>
+      [...document.images].filter((i) => !i.complete || !i.naturalWidth).map((i) => i.currentSrc || i.src)
+    );
     if (blank.length) throw new Error(`state "${state}" has pictures that did not load: ${blank.join(', ')}; refusing to write`);
     await page.waitForTimeout(300);
-    const visible = await page.locator(check).first().isVisible().catch(() => false);
+    const visible = await page
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" did not render "${check}" at ${path}; refusing to write`);
     const inner = await page.evaluate(() => innerWidth);
     if (inner !== width) throw new Error(`state "${state}" rendered ${inner}px wide, not ${width}px; refusing to write`);

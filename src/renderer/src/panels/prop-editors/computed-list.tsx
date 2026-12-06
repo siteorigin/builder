@@ -5,7 +5,19 @@ import { isEntryBinding } from '@shared/types';
 import { setState, useStore } from '../../store';
 import type { ListPlace } from '../../lib/reveal';
 import { announcementText } from '../../lib/announce';
-import { feedLimit, entryQuery, ENTRY_QUERY_PROPS, feedCollection, listedEntries, publishedEntries, termsNamed, type EntryQuery, pinState, type PinState, hasCollections } from '@shared/entry-feed';
+import {
+  feedLimit,
+  entryQuery,
+  ENTRY_QUERY_PROPS,
+  feedCollection,
+  listedEntries,
+  publishedEntries,
+  termsNamed,
+  type EntryQuery,
+  pinState,
+  type PinState,
+  hasCollections
+} from '@shared/entry-feed';
 import { findEntry } from '@shared/collections';
 import { openPost } from '../../lib/actions';
 import { resolveRef, placedFeedRows, sampleQuery } from '@shared/model';
@@ -33,14 +45,36 @@ interface ComputedEmpty {
  * The rows a computed list shows, each a button that opens where that item is changed, or why it shows none. The
  * count says how many of the items that could show are shown; one row (a featured post) is shown without a number.
  */
-function ComputedRows({ label, rows, total, source, opens, rule, empty, single }: { label: string; rows: ComputedRow[]; total?: number; source?: ReactNode; opens: string; rule: string; empty: ComputedEmpty; single?: boolean }) {
+function ComputedRows({
+  label,
+  rows,
+  total,
+  source,
+  opens,
+  rule,
+  empty,
+  single
+}: {
+  label: string;
+  rows: ComputedRow[];
+  total?: number;
+  source?: ReactNode;
+  opens: string;
+  rule: string;
+  empty: ComputedEmpty;
+  single?: boolean;
+}) {
   const labelId = useId();
   const opensId = useId();
   const listRef = useRef<HTMLOListElement>(null);
   // A featured post shows one row, unnumbered; its count still says how many it was chosen from.
   const counted = rows.length > 0 && total !== undefined && (!single || total > 1);
   // What the list shows now, said once each time a setting changes it (never on first showing).
-  const summary = rows.length ? `${label}:${total === undefined ? '' : ` ${total > rows.length ? `${rows.length} of ${total}` : rows.length} shown.`}${source ? ` ${source}` : ''}` : typeof empty.text === 'string' ? empty.text : '';
+  const summary = rows.length
+    ? `${label}:${total === undefined ? '' : ` ${total > rows.length ? `${rows.length} of ${total}` : rows.length} shown.`}${source ? ` ${source}` : ''}`
+    : typeof empty.text === 'string'
+      ? empty.text
+      : '';
   const [said, setSaid] = useState({ text: '', count: 0 });
   const first = useRef(true);
   useEffect(() => {
@@ -66,7 +100,9 @@ function ComputedRows({ label, rows, total, source, opens, rule, empty, single }
         {counted && (
           <span className="insp-count">
             <span aria-hidden="true">{total !== undefined && total > rows.length ? `${rows.length} of ${total}` : rows.length}</span>
-            <span className="sr-only">{total !== undefined && total > rows.length ? `${rows.length} shown of ${total}` : `${rows.length} shown`}</span>
+            <span className="sr-only">
+              {total !== undefined && total > rows.length ? `${rows.length} shown of ${total}` : `${rows.length} shown`}
+            </span>
           </span>
         )}
       </div>
@@ -76,7 +112,13 @@ function ComputedRows({ label, rows, total, source, opens, rule, empty, single }
           {rows.map((r, i) => (
             <li key={r.id}>
               {/* Named by its title; its date and where it opens are its description. */}
-              <button type="button" className="computed-row" aria-labelledby={`${opensId}-t${i}`} aria-describedby={[r.meta ? `${opensId}-m${i}` : '', opensId].filter(Boolean).join(' ')} onClick={r.open}>
+              <button
+                type="button"
+                className="computed-row"
+                aria-labelledby={`${opensId}-t${i}`}
+                aria-describedby={[r.meta ? `${opensId}-m${i}` : '', opensId].filter(Boolean).join(' ')}
+                onClick={r.open}
+              >
                 {!single && (
                   <span className="computed-row-num" aria-hidden="true">
                     {i + 1}
@@ -133,7 +175,19 @@ const rowMeta = (...parts: Array<string | undefined>) => parts.filter((p) => p &
  * A computed list (a post feed): what it shows where it is placed, and where each of those things is changed. It holds nothing of its own to edit; `setProp` changes the placement's other settings,
  * so an empty list can offer the one change that fills it (show every category, use the blog).
  */
-export function ComputedList({ name, schema, state, place, setProps }: { name: string; schema: ListProp; state: ProjectState; place?: ListPlace; setProps?: (patch: Record<string, unknown>, label: string) => void }) {
+export function ComputedList({
+  name,
+  schema,
+  state,
+  place,
+  setProps
+}: {
+  name: string;
+  schema: ListProp;
+  state: ProjectState;
+  place?: ListPlace;
+  setProps?: (patch: Record<string, unknown>, label: string) => void;
+}) {
   const limit = feedLimit(schema);
   const node = place ? resolveRef(state, place.ref).node : undefined;
   const instance = node?.kind === 'instance' ? node : undefined;
@@ -142,8 +196,16 @@ export function ComputedList({ name, schema, state, place, setProps }: { name: s
   // In a collection's layout, the rows of the entry the canvas shows it on.
   const templateMode = useStore((s) => s.templateMode);
   const inLayout = place?.ref.owner.kind === 'template';
-  const sample = templateMode && inLayout && !place!.ref.instancePath.length ? { entryId: templateMode.entryId, nodeId: place!.ref.nodeId } : undefined;
-  const raw = placedFeedRows(state, schema, place?.ref.owner, properties, props, sample) as unknown as Array<{ id: string; title: string; date?: string; dateLabel?: string; byline?: string; excerpt?: string }>;
+  const sample =
+    templateMode && inLayout && !place!.ref.instancePath.length ? { entryId: templateMode.entryId, nodeId: place!.ref.nodeId } : undefined;
+  const raw = placedFeedRows(state, schema, place?.ref.owner, properties, props, sample) as unknown as Array<{
+    id: string;
+    title: string;
+    date?: string;
+    dateLabel?: string;
+    byline?: string;
+    excerpt?: string;
+  }>;
   const single = limit === 1;
   if (schema.feed === 'entries') {
     // In a layout, the entry the canvas shows it on: the rows, the count and the summary all read the query as the
@@ -159,7 +221,10 @@ export function ComputedList({ name, schema, state, place, setProps }: { name: s
     // Every entry that could show here, before the placement's own number and the list's limit; and the same with the
     // entry this layout page shows put back, which tells a filter matching only that entry from one matching nothing.
     const total = collection ? listedEntries(state, { ...query, count: undefined }, where).entries.length : 0;
-    const withHere = collection && layoutId ? listedEntries(state, { ...query, count: undefined }, { entry: { collectionId: layoutId, entryId: '' } }).entries.length : total;
+    const withHere =
+      collection && layoutId
+        ? listedEntries(state, { ...query, count: undefined }, { entry: { collectionId: layoutId, entryId: '' } }).entries.length
+        : total;
     const published = collection ? publishedEntries(state, collection).length : 0;
     const fallback = feedCollection(state, { collection: '' }, where);
     const rows: ComputedRow[] = raw.map((r) => ({
@@ -174,18 +239,24 @@ export function ComputedList({ name, schema, state, place, setProps }: { name: s
     }));
     // A filter by the names its terms have now, as the selects show them; a value naming no term, as it was written.
     const termWords = (taxonomy: 'categories' | 'tags', wanted: string) => {
-      const terms = collection && Object.hasOwn(collection.settings.taxonomies ?? {}, taxonomy) ? collection.settings.taxonomies[taxonomy].terms : undefined;
+      const terms =
+        collection && Object.hasOwn(collection.settings.taxonomies ?? {}, taxonomy)
+          ? collection.settings.taxonomies[taxonomy].terms
+          : undefined;
       const ids = collection && wanted ? termsNamed(collection, taxonomy, wanted) : [];
       return ids.length ? ids.map((id) => `“${terms?.[id]?.label || id}”`).join(' or ') : `“${wanted}”`;
     };
-    const missingTerm = (taxonomy: 'categories' | 'tags', wanted: string) => !!collection && !!wanted && !termsNamed(collection, taxonomy, wanted).length;
+    const missingTerm = (taxonomy: 'categories' | 'tags', wanted: string) =>
+      !!collection && !!wanted && !termsNamed(collection, taxonomy, wanted).length;
     const inWords = query.category ? `in ${termWords('categories', query.category)}` : '';
     const taggedWords = query.tag ? `tagged ${termWords('tags', query.tag)}` : '';
     // A filter read from each entry (in a layout) is changed in Entry content, never cleared from here.
     const bound = (prop: string) => isEntryBinding(props[prop]);
     // How many could show with `patch` applied: a fix is offered only when it would fill the list.
-    const after = (patch: Partial<EntryQuery>) => (collection ? listedEntries(state, { ...query, ...patch, count: undefined }, where).entries.length : 0);
-    const fix = (patch: Partial<EntryQuery>, words: string): ComputedEmpty['action'] => (setProps && after(patch) > 0 && !Object.keys(patch).some(bound) ? { label: words, run: () => setProps(patch, words) } : undefined);
+    const after = (patch: Partial<EntryQuery>) =>
+      collection ? listedEntries(state, { ...query, ...patch, count: undefined }, where).entries.length : 0;
+    const fix = (patch: Partial<EntryQuery>, words: string): ComputedEmpty['action'] =>
+      setProps && after(patch) > 0 && !Object.keys(patch).some(bound) ? { label: words, run: () => setProps(patch, words) } : undefined;
     const another = 'Publish another entry to fill it.';
     const filterFix = (patch: Partial<EntryQuery>, words: string, text: string): ComputedEmpty => {
       const action = fix(patch, words);
@@ -207,43 +278,76 @@ export function ComputedList({ name, schema, state, place, setProps }: { name: s
       here: 'The pinned entry is the one this page shows, and a list leaves that one out.'
     };
     const empty: ComputedEmpty = !hasCollections(state)
-      ? { text: 'This site has no blog or other collection yet. Start one in Content.', action: { label: 'Open Content', run: openContentPanel } }
+      ? {
+          text: 'This site has no blog or other collection yet. Start one in Content.',
+          action: { label: 'Open Content', run: openContentPanel }
+        }
       : !collection
         ? isEntryBinding(props.collection)
           ? { text: `There is no collection called “${query.collection}”. The collection is read from each entry, in Entry content.` }
           : setProps && fallback && listedEntries(state, { ...query, collection: '', count: undefined }, where).entries.length > 0
-            ? { text: `There is no collection called “${query.collection}”.`, action: { label: `Use ${fallback.settings.name} instead`, run: () => setProps({ collection: '' }, `Show ${fallback.settings.name}`) } }
+            ? {
+                text: `There is no collection called “${query.collection}”.`,
+                action: {
+                  label: `Use ${fallback.settings.name} instead`,
+                  run: () => setProps({ collection: '' }, `Show ${fallback.settings.name}`)
+                }
+              }
             : { text: `There is no collection called “${query.collection}”. Choose one under Which entries.` }
         : pinWords[pin]
           ? // Its own recovery: publishing another entry never brings back the one pinned.
             bound('entry')
             ? { text: `${pinWords[pin]} The pinned entry is read from each entry, in Entry content.` }
             : setProps
-              ? { text: `${pinWords[pin]} Choose another under Pinned entry, or use the automatic choice.`, action: { label: 'Use automatic', run: () => setProps({ entry: '' }, 'Use automatic') } }
+              ? {
+                  text: `${pinWords[pin]} Choose another under Pinned entry, or use the automatic choice.`,
+                  action: { label: 'Use automatic', run: () => setProps({ entry: '' }, 'Use automatic') }
+                }
               : { text: `${pinWords[pin]} Choose another under Pinned entry, or Automatic.` }
           : missingTerm('categories', query.category)
-          ? filterFix({ category: '' }, 'Show every category', `${named} has no category called “${query.category}”.`)
-          : missingTerm('tags', query.tag)
-            ? filterFix({ tag: '' }, 'Show every tag', `${named} has no tag called “${query.tag}”.`)
-            : !published
-              ? { text: `Nothing in ${named} is published yet. Drafts don’t show.`, action: { label: 'Open Content', run: openContentPanel } }
-              : withHere > 0 && (query.category || query.tag) && fix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, 'x')
-                ? filterFix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag', `The only published entry ${[inWords, taggedWords].filter(Boolean).join(' and ')} is the one this page shows, and a list leaves that one out.`)
-              : withHere > 0
+            ? filterFix({ category: '' }, 'Show every category', `${named} has no category called “${query.category}”.`)
+            : missingTerm('tags', query.tag)
+              ? filterFix({ tag: '' }, 'Show every tag', `${named} has no tag called “${query.tag}”.`)
+              : !published
                 ? {
-                    text: `The only published entry${query.category || query.tag ? ` ${[inWords, taggedWords].filter(Boolean).join(' and ')}` : ` in ${named}`} is the one this page shows, and a list leaves that one out. ${another}`,
+                    text: `Nothing in ${named} is published yet. Drafts don’t show.`,
                     action: { label: 'Open Content', run: openContentPanel }
                   }
-                : query.category || query.tag
-                  ? filterFix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag', `${named} has nothing published ${[inWords, taggedWords].filter(Boolean).join(' and ')}.`)
-                  : { text: `Nothing in ${named} can show here. ${another}`, action: { label: 'Open Content', run: openContentPanel } };
+                : withHere > 0 &&
+                    (query.category || query.tag) &&
+                    fix(both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' }, 'x')
+                  ? filterFix(
+                      both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
+                      both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
+                      `The only published entry ${[inWords, taggedWords].filter(Boolean).join(' and ')} is the one this page shows, and a list leaves that one out.`
+                    )
+                  : withHere > 0
+                    ? {
+                        text: `The only published entry${query.category || query.tag ? ` ${[inWords, taggedWords].filter(Boolean).join(' and ')}` : ` in ${named}`} is the one this page shows, and a list leaves that one out. ${another}`,
+                        action: { label: 'Open Content', run: openContentPanel }
+                      }
+                    : query.category || query.tag
+                      ? filterFix(
+                          both ? { category: '', tag: '' } : query.category ? { category: '' } : { tag: '' },
+                          both ? 'Clear both filters' : query.category ? 'Show every category' : 'Show every tag',
+                          `${named} has nothing published ${[inWords, taggedWords].filter(Boolean).join(' and ')}.`
+                        )
+                      : { text: `Nothing in ${named} can show here. ${another}`, action: { label: 'Open Content', run: openContentPanel } };
     const filters = [inWords, taggedWords].filter(Boolean).join(', ');
     // A layout with no entry to show it on: which entries appear depends on that entry, so none are listed as if they did.
     const unresolved = !!layoutId && !shown;
     if (unresolved)
       return (
         <div className="field computed-list" data-list={name}>
-          <ComputedRows label={schema.label} rows={[]} opens="" rule="" empty={{ text: 'Which entries show here depends on the entry the layout is shown for. Choose an entry to preview the layout on, and they are listed here.' }} />
+          <ComputedRows
+            label={schema.label}
+            rows={[]}
+            opens=""
+            rule=""
+            empty={{
+              text: 'Which entries show here depends on the entry the layout is shown for. Choose an entry to preview the layout on, and they are listed here.'
+            }}
+          />
         </div>
       );
     const order = collection?.settings.entryOrder;
@@ -257,7 +361,17 @@ export function ComputedList({ name, schema, state, place, setProps }: { name: s
           single={single}
           // Said only of a collection that exists: with none, the box below says what is wrong. With nothing to show,
           // only where it fills from: the box names the filter.
-          source={!collection ? undefined : pin !== 'none' && raw.length ? `Shows the pinned entry, from ${named}.` : !raw.length ? `Fills itself from ${named}.` : single ? `Fills itself with the ${ordered ? 'first' : 'newest'} published entry of ${named}${filters ? ` ${filters}` : ''}.` : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, ${ordered ? 'in collection order' : 'newest first'}.`}
+          source={
+            !collection
+              ? undefined
+              : pin !== 'none' && raw.length
+                ? `Shows the pinned entry, from ${named}.`
+                : !raw.length
+                  ? `Fills itself from ${named}.`
+                  : single
+                    ? `Fills itself with the ${ordered ? 'first' : 'newest'} published entry of ${named}${filters ? ` ${filters}` : ''}.`
+                    : `Fills itself from ${named}${filters ? `, ${filters}` : ''}, ${ordered ? 'in collection order' : 'newest first'}.`
+          }
           opens={single ? 'Select the entry to open it in Content.' : 'Select one to open it in Content.'}
           rule={`Drafts are left out${inLayout ? ', and so is the entry whose page shows the list' : ''}.`}
           empty={empty}
@@ -266,5 +380,9 @@ export function ComputedList({ name, schema, state, place, setProps }: { name: s
     );
   }
   // A feed this version does not have (a hand edit) fills nothing; Project health reports it (FEED_INVALID).
-  return <p className="faint insp-note">“{schema.label}” fills itself from a feed this version does not have, so it shows nothing. Project health says what to change.</p>;
+  return (
+    <p className="faint insp-note">
+      “{schema.label}” fills itself from a feed this version does not have, so it shows nothing. Project health says what to change.
+    </p>
+  );
 }

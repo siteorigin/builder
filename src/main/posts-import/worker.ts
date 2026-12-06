@@ -11,7 +11,11 @@ import { readWpressBackup } from './wpress-backup';
 import { readMarkdownFolder } from './folder';
 import { BackupLocked, type NetworkRead, type ReportProgress, type SourcePost, type WordPressBackup } from './source';
 
-const port = (process as unknown as { parentPort: { on: (e: 'message', cb: (ev: { data: ReadRequest }) => void) => void; postMessage: (m: ReadReply) => void } }).parentPort;
+const port = (
+  process as unknown as {
+    parentPort: { on: (e: 'message', cb: (ev: { data: ReadRequest }) => void) => void; postMessage: (m: ReadReply) => void };
+  }
+).parentPort;
 
 port.on('message', async ({ data: m }) => {
   const start = performance.now();
@@ -35,7 +39,8 @@ port.on('message', async ({ data: m }) => {
     if (m.stats) port.postMessage({ id: m.id, stats: { ms: performance.now() - start, peakRss: process.resourceUsage().maxRSS * 1024 } });
   } catch (e) {
     // A backup's password missing or wrong (#3709) is said as that alone.
-    if (e instanceof BackupLocked) return port.postMessage({ id: m.id, ok: false, error: e.message, locked: e.wrong ? 'incorrect' : 'required' });
+    if (e instanceof BackupLocked)
+      return port.postMessage({ id: m.id, ok: false, error: e.message, locked: e.wrong ? 'incorrect' : 'required' });
     port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : 'The posts could not be read.' });
   }
 });
@@ -44,11 +49,41 @@ port.on('message', async ({ data: m }) => {
  * A backup of a whole WordPress site, read by its format's reader: only the very file Import looked at (`stamp`). A
  * network's is read for the site chosen (#3710), or with none chosen, for its sites.
  */
-function readBackup(m: ReadRequest, backup: WordPressBackup, emit: (posts: SourcePost[]) => void, progress: ReportProgress): Promise<WordPressRead | NetworkRead> {
+function readBackup(
+  m: ReadRequest,
+  backup: WordPressBackup,
+  emit: (posts: SourcePost[]) => void,
+  progress: ReportProgress
+): Promise<WordPressRead | NetworkRead> {
   switch (backup.format) {
     case 'duplicator':
-      return readDuplicator(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp, backup.site, m.password);
+      return readDuplicator(
+        m.path,
+        m.pages,
+        emit,
+        m.known,
+        !!m.withPages,
+        m.postTypes,
+        progress,
+        m.keeping,
+        backup.stamp,
+        backup.site,
+        m.password
+      );
     case 'wpress':
-      return readWpressBackup(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp, undefined, backup.site, m.password);
+      return readWpressBackup(
+        m.path,
+        m.pages,
+        emit,
+        m.known,
+        !!m.withPages,
+        m.postTypes,
+        progress,
+        m.keeping,
+        backup.stamp,
+        undefined,
+        backup.site,
+        m.password
+      );
   }
 }

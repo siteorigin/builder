@@ -51,12 +51,15 @@ const setTheme = async (theme) => {
 
 /** Scroll the panel so `sel` sits `offset` pixels below its top edge, clear of the sticky header. */
 const scrollToEl = async (sel, offset = 150) => {
-  const top = await win.evaluate(([s, scr, o]) => {
-    const el = document.querySelector(s);
-    if (!el) throw new Error(`nothing matches ${s}`);
-    const box = document.querySelector(scr);
-    return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-  }, [sel, SCROLLER, offset]);
+  const top = await win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, SCROLLER, offset]
+  );
   await win.evaluate(([scr, t]) => (document.querySelector(scr).scrollTop = t), [SCROLLER, top]);
 };
 
@@ -67,11 +70,18 @@ async function shot(state, check, { themes = THEMES, at, offset = 150, keepFocus
     if (at) await scrollToEl(at, offset);
     if (!keepFocus) await win.mouse.move(2, 450);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     const b = await win.locator('.dock').boundingBox();
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+    });
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
     console.log('wrote', path);
@@ -79,13 +89,18 @@ async function shot(state, check, { themes = THEMES, at, offset = 150, keepFocus
   await setTheme('light');
 }
 
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 const mustApply = async (operations, label) => {
   const r = await apply(operations, label);
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
   await pause(900);
 };
-const reset = (ids) => apply(ids.map((tokenId) => ({ type: 'token.set', tokenId, value: null })), 'Design capture: reset');
+const reset = (ids) =>
+  apply(
+    ids.map((tokenId) => ({ type: 'token.set', tokenId, value: null })),
+    'Design capture: reset'
+  );
 
 /** Open every collapsed section in the panel. */
 async function expandAll() {
@@ -98,7 +113,10 @@ async function expandAll() {
 }
 
 // ---- A populated business site, open in the editor, Site styles showing every section ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -125,10 +143,17 @@ await win.keyboard.press('Enter');
 await pause(400);
 const focusedList = await win.evaluate(() => !!document.activeElement?.closest('.ss-detail'));
 if (!focusedList) throw new Error('Show all did not move focus into the details');
-await shot('text-detail', `${row('color.text')} .ss-detail:not([hidden]) .ss-pair.fail`, { at: row('color.text'), offset: 110, keepFocus: true });
+await shot('text-detail', `${row('color.text')} .ss-detail:not([hidden]) .ss-pair.fail`, {
+  at: row('color.text'),
+  offset: 110,
+  keepFocus: true
+});
 
 // ---- 3. A ground that cannot be measured: the list with a pair that can't be checked ----
-await mustApply([{ type: 'token.set', tokenId: 'color.surface', value: 'color-mix(in srgb, currentColor 6%, white)' }], 'Design capture: unmeasurable surface');
+await mustApply(
+  [{ type: 'token.set', tokenId: 'color.surface', value: 'color-mix(in srgb, currentColor 6%, white)' }],
+  'Design capture: unmeasurable surface'
+);
 await shot('unknown-detail', `${row('color.text')} .ss-detail:not([hidden]) .ss-pair.unknown`, { at: row('color.text'), offset: 110 });
 // A colour whose only trouble is a pair that cannot be measured: its collapsed row says so, quietly.
 // Basics, with links on that ground unmeasurable: the brand block says so beside three readable previews.

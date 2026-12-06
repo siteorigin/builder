@@ -24,7 +24,8 @@ export type Resolver = { lookup: Lookup; promises: { lookup: PromiseLookup } };
 
 /** The loopback addresses a lookup asking for `options` gets, IPv4 first. */
 function loopback(options: unknown): { all: boolean; addresses: dns.LookupAddress[] } {
-  const opts: dns.LookupOptions = typeof options === 'number' ? { family: options } : typeof options === 'object' && options ? (options as dns.LookupOptions) : {};
+  const opts: dns.LookupOptions =
+    typeof options === 'number' ? { family: options } : typeof options === 'object' && options ? (options as dns.LookupOptions) : {};
   const family = opts.family === 'IPv4' ? 4 : opts.family === 'IPv6' ? 6 : (opts.family ?? 0);
   const addresses = [
     { address: '127.0.0.1', family: 4 },
@@ -55,7 +56,8 @@ export function resolveLocalhostNames(_platform: NodeJS.Platform = process.platf
   }) as Lookup;
   const originalPromise = target.promises.lookup;
   target.promises.lookup = (async (hostname: string, options?: unknown) => {
-    if (!isLocalhostName(hostname)) return (originalPromise as (...args: unknown[]) => Promise<unknown>).call(target.promises, hostname, options);
+    if (!isLocalhostName(hostname))
+      return (originalPromise as (...args: unknown[]) => Promise<unknown>).call(target.promises, hostname, options);
     const { all, addresses } = loopback(options);
     return all ? addresses : addresses[0];
   }) as PromiseLookup;
@@ -65,7 +67,18 @@ export const WORKER_NAME = 'siteorigin-live-relay';
 export const SIGNING_KEY = 'relay-test-signing-key-0123456789abcdefghijkl';
 export const ORIGIN = 'http://relay.test';
 
-export type RelayVars = Partial<Record<'HOST_RECONNECT_GRACE_MS' | 'GUEST_RECONNECT_GRACE_MS' | 'HANDSHAKE_TIMEOUT_MS' | 'PREVIEW_HEAD_TIMEOUT_MS' | 'PREVIEW_IDLE_TIMEOUT_MS' | 'SESSION_SIGNING_KEY' | 'RELAY_ORIGIN', string>>;
+export type RelayVars = Partial<
+  Record<
+    | 'HOST_RECONNECT_GRACE_MS'
+    | 'GUEST_RECONNECT_GRACE_MS'
+    | 'HANDSHAKE_TIMEOUT_MS'
+    | 'PREVIEW_HEAD_TIMEOUT_MS'
+    | 'PREVIEW_IDLE_TIMEOUT_MS'
+    | 'SESSION_SIGNING_KEY'
+    | 'RELAY_ORIGIN',
+    string
+  >
+>;
 
 type Worker = Awaited<ReturnType<typeof unstable_startWorker>>;
 type SimulatedResponse = Awaited<ReturnType<Worker['fetch']>>;
@@ -78,7 +91,10 @@ export class Relay {
   constructor(private readonly worker: Worker) {}
 
   /** An HTTP request to the relay. `path` may be a full URL to set the scheme the Worker sees. */
-  fetch(path: string, init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {}): Promise<SimulatedResponse> {
+  fetch(
+    path: string,
+    init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {}
+  ): Promise<SimulatedResponse> {
     return this.worker.fetch(path.startsWith('http') ? path : `${ORIGIN}${path}`, init);
   }
 
@@ -89,16 +105,27 @@ export class Relay {
    * the connection goes to the simulator and the URL's host is sent as the Host header, as a browser resolving it
    * there would send it.
    */
-  async http(path: string, init: { method?: string; headers?: Record<string, string>; signal?: AbortSignal; redirect?: 'manual' } = {}): Promise<Response> {
+  async http(
+    path: string,
+    init: { method?: string; headers?: Record<string, string>; signal?: AbortSignal; redirect?: 'manual' } = {}
+  ): Promise<Response> {
     // Node's own HTTP client never follows a redirect, so `redirect: 'manual'` is how every request here behaves.
     const target = new URL(path, ORIGIN);
     const server = await this.miniflare.ready;
     return new Promise((resolve, reject) => {
       const req = httpRequest(
-        { host: server.hostname, port: server.port, method: init.method ?? 'GET', path: `${target.pathname}${target.search}`, headers: { ...init.headers, host: target.host }, signal: init.signal },
+        {
+          host: server.hostname,
+          port: server.port,
+          method: init.method ?? 'GET',
+          path: `${target.pathname}${target.search}`,
+          headers: { ...init.headers, host: target.host },
+          signal: init.signal
+        },
         (res) => {
           const headers = new Headers();
-          for (const [name, value] of Object.entries(res.headers)) for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, one);
+          for (const [name, value] of Object.entries(res.headers))
+            for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, one);
           const status = res.statusCode ?? 502;
           const bodyless = status === 204 || status === 304 || (init.method ?? 'GET') === 'HEAD';
           if (bodyless) res.resume();
@@ -120,9 +147,13 @@ export class Relay {
   }
 
   /** Open a WebSocket to the relay, collecting what arrives from the moment it is accepted. */
-  async socket<In extends Incoming = 'relay-to-guest', Out extends Outgoing = 'guest-to-relay'>(path: string, headers: Record<string, string> = {}): Promise<Peer<In, Out>> {
+  async socket<In extends Incoming = 'relay-to-guest', Out extends Outgoing = 'guest-to-relay'>(
+    path: string,
+    headers: Record<string, string> = {}
+  ): Promise<Peer<In, Out>> {
     const response = await this.fetch(path, { headers: { upgrade: 'websocket', ...headers } });
-    if (response.status !== 101 || !response.webSocket) throw new Error(`Expected a WebSocket from ${path}, got ${response.status}: ${await response.text()}`);
+    if (response.status !== 101 || !response.webSocket)
+      throw new Error(`Expected a WebSocket from ${path}, got ${response.status}: ${await response.text()}`);
     const peer = new Peer<In, Out>(response.webSocket);
     this.peers.add(peer as unknown as Peer<Incoming, Outgoing>);
     return peer;
@@ -162,12 +193,18 @@ export class Relay {
   /** Evict a room's object as Cloudflare does when it hibernates: memory goes, sockets stay connected. */
   async hibernate(roomId: string): Promise<void> {
     // Rooms' objects are named by their preview host's label (relay/src/index.ts).
-    await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'SessionRoom', { name: await previewHostLabel(roomId), webSockets: 'hibernate' });
+    await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'SessionRoom', {
+      name: await previewHostLabel(roomId),
+      webSockets: 'hibernate'
+    });
   }
 
   /** Reset a room's object as a deployment does: memory goes and every socket is disconnected; storage stays. */
   async reset(roomId: string): Promise<void> {
-    await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'SessionRoom', { name: await previewHostLabel(roomId), webSockets: 'close' });
+    await this.miniflare.unsafeEvictDurableObject(WORKER_NAME, 'SessionRoom', {
+      name: await previewHostLabel(roomId),
+      webSockets: 'close'
+    });
   }
 
   async dispose(): Promise<void> {
@@ -177,8 +214,11 @@ export class Relay {
 }
 
 export async function startRelay(vars: RelayVars = {}): Promise<Relay> {
-  const bindings: Record<string, { type: 'plain_text' | 'secret_text'; value: string }> = { SESSION_SIGNING_KEY: { type: 'secret_text', value: SIGNING_KEY } };
-  for (const [name, value] of Object.entries(vars)) bindings[name] = { type: name === 'SESSION_SIGNING_KEY' ? 'secret_text' : 'plain_text', value: value! };
+  const bindings: Record<string, { type: 'plain_text' | 'secret_text'; value: string }> = {
+    SESSION_SIGNING_KEY: { type: 'secret_text', value: SIGNING_KEY }
+  };
+  for (const [name, value] of Object.entries(vars))
+    bindings[name] = { type: name === 'SESSION_SIGNING_KEY' ? 'secret_text' : 'plain_text', value: value! };
   const worker = await unstable_startWorker({
     config: 'relay/wrangler.toml',
     bindings,
@@ -225,7 +265,10 @@ export class Peer<In extends Incoming, Out extends Outgoing> {
     for (;;) {
       const at = this.frames.findIndex((frame) => frame.type === type);
       if (at >= 0) return this.frames.splice(at, 1)[0] as Frame<In, T>;
-      if (Date.now() > deadline) throw new Error(`No ${type} frame within ${timeoutMs} ms; queued: ${this.frames.map((f) => f.type).join(', ') || 'nothing'}; closed: ${JSON.stringify(this.closeEvent)}`);
+      if (Date.now() > deadline)
+        throw new Error(
+          `No ${type} frame within ${timeoutMs} ms; queued: ${this.frames.map((f) => f.type).join(', ') || 'nothing'}; closed: ${JSON.stringify(this.closeEvent)}`
+        );
       await wait(10);
     }
   }
@@ -250,7 +293,8 @@ export class Peer<In extends Incoming, Out extends Outgoing> {
   async closed(timeoutMs = 5000): Promise<{ code: number; reason: string }> {
     const deadline = Date.now() + timeoutMs;
     while (!this.closeEvent) {
-      if (Date.now() > deadline) throw new Error(`Socket still open after ${timeoutMs} ms; queued: ${this.frames.map((f) => f.type).join(', ') || 'nothing'}`);
+      if (Date.now() > deadline)
+        throw new Error(`Socket still open after ${timeoutMs} ms; queued: ${this.frames.map((f) => f.type).join(', ') || 'nothing'}`);
       await wait(10);
     }
     return this.closeEvent;
@@ -281,22 +325,41 @@ export interface OpenedRoom {
 export const previewOrigin = (roomId: string) => roomPreviewOrigin(ORIGIN, roomId);
 
 /** Open a room as a host would: a fresh key pair, room:create on the host socket, room:ready back. */
-export async function openRoom(relay: Relay, options: { duration?: SessionDuration; projectName?: string; ip?: string } = {}): Promise<OpenedRoom> {
+export async function openRoom(
+  relay: Relay,
+  options: { duration?: SessionDuration; projectName?: string; ip?: string } = {}
+): Promise<OpenedRoom> {
   const keys = await generateHostKeyPair();
   // Each room comes from its own address unless a test says otherwise, so the creation rate limit only bites when meant to.
   const host = await relay.socket<'relay-to-host', 'host-to-relay'>('/ws/host', { 'cf-connecting-ip': options.ip ?? randomAddress() });
-  host.send('host-to-relay', { type: 'room:create', version: 3, publicKey: keys.publicKey, duration: options.duration ?? '2h', projectName: options.projectName ?? 'Test site' });
+  host.send('host-to-relay', {
+    type: 'room:create',
+    version: 3,
+    publicKey: keys.publicKey,
+    duration: options.duration ?? '2h',
+    projectName: options.projectName ?? 'Test site'
+  });
   const ready = await host.next('room:ready');
   await host.next('room:roster');
   return { host, keys, roomId: ready.roomId, previewOrigin: await previewOrigin(ready.roomId), ready };
 }
 
 /** Take a room back as its host: host:reconnect, sign the challenge, room:ready back. */
-export async function reconnectHost(relay: Relay, roomId: string, keys: HostKeyPair, headers: Record<string, string> = {}): Promise<{ host: HostPeer; ready: Frame<'relay-to-host', 'room:ready'> }> {
+export async function reconnectHost(
+  relay: Relay,
+  roomId: string,
+  keys: HostKeyPair,
+  headers: Record<string, string> = {}
+): Promise<{ host: HostPeer; ready: Frame<'relay-to-host', 'room:ready'> }> {
   const host = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${roomId}/ws`, headers);
   host.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId });
   const challenge = await host.next('host:challenge');
-  host.send('host-to-relay', { type: 'host:proof', roomId, nonce: challenge.nonce, signature: await signHostChallenge(keys.privateKey, challenge) });
+  host.send('host-to-relay', {
+    type: 'host:proof',
+    roomId,
+    nonce: challenge.nonce,
+    signature: await signHostChallenge(keys.privateKey, challenge)
+  });
   return { host, ready: await host.next('room:ready') };
 }
 
@@ -324,15 +387,30 @@ export async function admitGuest(host: HostPeer, joined: JoinedGuest, role: Gues
 }
 
 /** Redeem a preview ticket on the room's preview origin; resolves with the response and the cookie to send back (`so_preview=…`), if one was set. */
-export async function redeemTicket(relay: Relay, roomId: string, ticket: string | undefined, headers: Record<string, string> = {}): Promise<{ status: number; setCookie: string | null; cookie: string | null; response: SimulatedResponse }> {
-  const response = await relay.fetch(`${await previewOrigin(roomId)}${PREVIEW_ADMISSION_PATH}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ ticket }) });
+export async function redeemTicket(
+  relay: Relay,
+  roomId: string,
+  ticket: string | undefined,
+  headers: Record<string, string> = {}
+): Promise<{ status: number; setCookie: string | null; cookie: string | null; response: SimulatedResponse }> {
+  const response = await relay.fetch(`${await previewOrigin(roomId)}${PREVIEW_ADMISSION_PATH}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ ticket })
+  });
   await response.arrayBuffer();
   const setCookie = response.headers.get('set-cookie');
   return { status: response.status, setCookie, cookie: setCookie ? setCookie.split(';')[0] : null, response };
 }
 
 /** A guest that is in the room and holds a working preview cookie. */
-export async function admittedGuest(relay: Relay, room: OpenedRoom, displayName = 'Ann', role: GuestRole = 'viewer', guestExpiresAt: number | null = null) {
+export async function admittedGuest(
+  relay: Relay,
+  room: OpenedRoom,
+  displayName = 'Ann',
+  role: GuestRole = 'viewer',
+  guestExpiresAt: number | null = null
+) {
   const joined = await joinGuest(relay, room.roomId, displayName);
   await room.host.next('room:roster');
   const status = await admitGuest(room.host, joined, role, guestExpiresAt);
@@ -343,12 +421,22 @@ export async function admittedGuest(relay: Relay, room: OpenedRoom, displayName 
 }
 
 /** The host answers a preview request: a head, the body in chunks of at most `chunkBytes`, and the end. */
-export function answerPreview(host: HostPeer, requestId: string, response: { status?: number; headers?: Array<[string, string]>; body?: Uint8Array; chunkBytes?: number; end?: boolean }): void {
-  host.send('host-to-relay', { type: 'preview:response-head', requestId, status: response.status ?? 200, headers: response.headers ?? [['content-type', 'text/html; charset=utf-8']] });
+export function answerPreview(
+  host: HostPeer,
+  requestId: string,
+  response: { status?: number; headers?: Array<[string, string]>; body?: Uint8Array; chunkBytes?: number; end?: boolean }
+): void {
+  host.send('host-to-relay', {
+    type: 'preview:response-head',
+    requestId,
+    status: response.status ?? 200,
+    headers: response.headers ?? [['content-type', 'text/html; charset=utf-8']]
+  });
   const body = response.body ?? new Uint8Array();
   const size = response.chunkBytes ?? PREVIEW_CHUNK_BYTES;
   let seq = 0;
-  for (let at = 0; at < body.length; at += size) host.send('host-to-relay', { type: 'preview:response-chunk', requestId, seq: seq++, data: toBase64Url(body.subarray(at, at + size)) });
+  for (let at = 0; at < body.length; at += size)
+    host.send('host-to-relay', { type: 'preview:response-chunk', requestId, seq: seq++, data: toBase64Url(body.subarray(at, at + size)) });
   if (response.end !== false) host.send('host-to-relay', { type: 'preview:response-end', requestId, totalBytes: body.length });
 }
 
@@ -365,19 +453,34 @@ export interface PreviewSender {
  * it has too little, then the end. `done` fails as soon as the relay stops the request or closes the socket, or when no
  * credit comes for `timeoutMs`.
  */
-export function streamPreview(host: HostPeer, request: Frame<'relay-to-host', 'preview:request'>, response: { status?: number; headers?: Array<[string, string]>; body: Uint8Array; chunkBytes?: number }, timeoutMs = 10_000): PreviewSender {
+export function streamPreview(
+  host: HostPeer,
+  request: Frame<'relay-to-host', 'preview:request'>,
+  response: { status?: number; headers?: Array<[string, string]>; body: Uint8Array; chunkBytes?: number },
+  timeoutMs = 10_000
+): PreviewSender {
   const { requestId } = request;
   const sender: PreviewSender = { sent: 0, mostOwed: request.credit, done: Promise.resolve() };
   let credit = request.credit;
   const collect = () => {
-    for (let more = host.take('preview:credit', (frame) => frame.requestId === requestId); more; more = host.take('preview:credit', (frame) => frame.requestId === requestId)) credit += more.bytes;
+    for (
+      let more = host.take('preview:credit', (frame) => frame.requestId === requestId);
+      more;
+      more = host.take('preview:credit', (frame) => frame.requestId === requestId)
+    )
+      credit += more.bytes;
     sender.mostOwed = Math.max(sender.mostOwed, credit);
     const stop = host.take('preview:abort', (frame) => frame.requestId === requestId);
     if (stop) throw new Error(`The relay stopped ${requestId} (${stop.code}) after ${sender.sent} bytes`);
     if (host.closeEvent) throw new Error(`The host's socket closed after ${sender.sent} bytes: ${JSON.stringify(host.closeEvent)}`);
   };
   sender.done = (async () => {
-    host.send('host-to-relay', { type: 'preview:response-head', requestId, status: response.status ?? 200, headers: response.headers ?? [['content-type', 'application/octet-stream']] });
+    host.send('host-to-relay', {
+      type: 'preview:response-head',
+      requestId,
+      status: response.status ?? 200,
+      headers: response.headers ?? [['content-type', 'application/octet-stream']]
+    });
     const size = response.chunkBytes ?? PREVIEW_CHUNK_BYTES;
     let seq = 0;
     while (sender.sent < response.body.length) {

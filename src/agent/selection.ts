@@ -5,11 +5,43 @@
  */
 import { variantOptions } from '@shared/variants';
 import { z } from 'zod';
-import { DIVIDER_ICON, DIVIDER_SHAPES, IMAGE_APPEAR_PRESETS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, isBinding, isGroupStyleState, type ButtonAppearance, type ComponentDefinition, type ElementRef, type GraphNode, type NodeTree, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
+import {
+  DIVIDER_ICON,
+  DIVIDER_SHAPES,
+  IMAGE_APPEAR_PRESETS,
+  STYLE_SCOPES,
+  STYLE_STATES,
+  TEXT_TAGS,
+  isBinding,
+  isGroupStyleState,
+  type ButtonAppearance,
+  type ComponentDefinition,
+  type ElementRef,
+  type GraphNode,
+  type NodeTree,
+  type OwnerRef,
+  type ProjectState,
+  type PropSchema
+} from '@shared/types';
 import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { TILE_SIZE } from '@shared/background-image';
-import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_PROPS, isStateStyleProp, placementStyleControls, stateStyleError, styleOptionWords } from '@shared/styles';
-import { HOVER_PRESETS, HOVER_PRESET_LABELS, hoverPresetHelp, hoverPresetMatch, hoverPresetParam, hoverPresetProblem } from '@shared/hover-presets';
+import {
+  CONTAINER_SCOPE_HELP,
+  STATE_STYLE_WORDS,
+  STYLE_PROPS,
+  isStateStyleProp,
+  placementStyleControls,
+  stateStyleError,
+  styleOptionWords
+} from '@shared/styles';
+import {
+  HOVER_PRESETS,
+  HOVER_PRESET_LABELS,
+  hoverPresetHelp,
+  hoverPresetMatch,
+  hoverPresetParam,
+  hoverPresetProblem
+} from '@shared/hover-presets';
 import { hoverPresetTarget } from '@engine/hover-presets';
 import { codeTakesOverrides, getTree } from '@engine/tree';
 import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
@@ -30,7 +62,12 @@ import { PLACEMENT_ARGS, placementBrief, placementFields, placementFieldsSchema,
 type ContentField = Extract<EditOperation, { type: 'node.setContent' }>['field'];
 
 export const SELECTION_ARGS = {
-  update_selected_props: z.object({ props: z.record(z.string(), z.unknown()).optional(), variant: z.string().optional(), variants: z.record(z.string(), z.string()).optional(), ...PLACEMENT_ARGS }),
+  update_selected_props: z.object({
+    props: z.record(z.string(), z.unknown()).optional(),
+    variant: z.string().optional(),
+    variants: z.record(z.string(), z.string()).optional(),
+    ...PLACEMENT_ARGS
+  }),
   edit_selected_list: z.object({
     prop: z.string(),
     action: z.enum(['update', 'insert', 'remove', 'move']),
@@ -55,8 +92,20 @@ export const SELECTION_ARGS = {
       resetItem: z.boolean().optional(),
       scope: z.enum(STYLE_SCOPES),
       state: z.enum(STYLE_STATES).optional(),
-      styles: z.array(z.object({ property: z.string(), value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, z.null()]) }).strict()).max(12),
-      hoverPreset: z.object({ preset: z.enum(HOVER_PRESETS), on: z.boolean() }).strict().optional()
+      styles: z
+        .array(
+          z
+            .object({
+              property: z.string(),
+              value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, z.null()])
+            })
+            .strict()
+        )
+        .max(12),
+      hoverPreset: z
+        .object({ preset: z.enum(HOVER_PRESETS), on: z.boolean() })
+        .strict()
+        .optional()
     })
     .strict(),
   request_wider_scope: z.object({ question: z.string().min(1).max(300) })
@@ -64,14 +113,22 @@ export const SELECTION_ARGS = {
 
 /** What style_selected_element says before and after the group states, which only a selection a group can reach is offered. */
 const STYLE_DESCRIPTION_HEAD =
-  'Style the selected element. Use scope "phone", "tablet" or "desktop" for one screen size, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only (' + STATE_STYLE_WORDS + '); ';
+  'Style the selected element. Use scope "phone", "tablet" or "desktop" for one screen size, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only (' +
+  STATE_STYLE_WORDS +
+  '); ';
 const STYLE_DESCRIPTION_TAIL =
-  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration milliseconds such as 200 and transitionEasing ' + styleOptionWords('transitionEasing') + '. Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes one row height ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style.';
+  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
+  styleOptionWords('transition', ', ') +
+  '), transitionDuration milliseconds such as 200 and transitionEasing ' +
+  styleOptionWords('transitionEasing') +
+  '. Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes one row height ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style.';
 /** What the style brief adds where a part repeats per item, so itemId is offered. */
-const STYLE_ITEM_BRIEF = ' A repeated part (a card) is styled for every item unless itemId names one; null values return it to the shared style.';
+const STYLE_ITEM_BRIEF =
+  ' A repeated part (a card) is styled for every item unless itemId names one; null values return it to the shared style.';
 /** Code whose buttons can be chosen, which the selected state styles. */
 const SELECTABLE_CODE = /aria-(?:selected|pressed|expanded)/;
-const STYLE_DESCRIPTION_GROUP_STATES = 'state "groupHover" or "groupFocus" styles it while the nearest interaction group around it (a card) is hovered or holds focus, and may also shift, scale or rotate it; ';
+const STYLE_DESCRIPTION_GROUP_STATES =
+  'state "groupHover" or "groupFocus" styles it while the nearest interaction group around it (a card) is hovered or holds focus, and may also shift, scale or rotate it; ';
 
 export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string> = {
   update_selected_props: 'Change the content of the selected element. Send only the properties that change.',
@@ -86,9 +143,14 @@ export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string>
 export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   update_selected_props: 'Send only the properties that change.',
   edit_selected_list: 'Update, insert, remove or move one item of a list.',
-  edit_selected_table: 'Set a cell, rename or align a column, duplicate a row, or insert, remove or move a row or column, by the IDs in its content.',
+  edit_selected_table:
+    'Set a cell, rename or align a column, duplicate a row, or insert, remove or move a row or column, by the IDs in its content.',
   style_selected_element:
-    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration ms, transitionEasing ' + styleOptionWords('transitionEasing') + '. gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows is one row size.',
+    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' +
+    styleOptionWords('transition', ', ') +
+    '), transitionDuration ms, transitionEasing ' +
+    styleOptionWords('transitionEasing') +
+    '. gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows is one row size.',
   // The run's instructions say when to ask with it, and allowedScope names it: a line here would say it a third time.
   request_wider_scope: ''
 };
@@ -116,17 +178,28 @@ export function selectionTarget(ref: ElementRef | null | undefined): SelectionTa
   };
 }
 
-const choice = (label: string, values: readonly string[]): PropSchema => ({ type: 'enum', label, default: values[0], options: values.map((value) => ({ value, label: value })) });
+const choice = (label: string, values: readonly string[]): PropSchema => ({
+  type: 'enum',
+  label,
+  default: values[0],
+  options: values.map((value) => ({ value, label: value }))
+});
 /** The tags the engine lets a plain text element change to. */
 const TEXT_TAG_CHOICES = TEXT_TAGS;
 const APPEARANCES: readonly ButtonAppearance[] = ['primary', 'secondary', 'text', 'light', 'link', 'plain'];
 
 /** Content fields of a basic element, expressed as properties so one tool edits every kind of selection. */
 const NODE_FIELDS: Partial<Record<GraphNode['kind'], Record<string, PropSchema>>> = {
-  text: { text: { type: 'string', label: 'Text', default: '', multiline: true, maxLength: 20000 }, tag: choice('HTML tag: heading level, paragraph, or inline, quote, term or caption text', TEXT_TAG_CHOICES) },
+  text: {
+    text: { type: 'string', label: 'Text', default: '', multiline: true, maxLength: 20000 },
+    tag: choice('HTML tag: heading level, paragraph, or inline, quote, term or caption text', TEXT_TAG_CHOICES)
+  },
   image: {
     image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } },
-    appear: choice('Entrance on first scroll into view: "settle" fades in, easing to size in its frame; "reveal" uncovers from the bottom edge ("reveal-top", "reveal-left", "reveal-right": that edge; append "-settle" to any reveal to also ease); "" for none', ['', ...IMAGE_APPEAR_PRESETS])
+    appear: choice(
+      'Entrance on first scroll into view: "settle" fades in, easing to size in its frame; "reveal" uncovers from the bottom edge ("reveal-top", "reveal-left", "reveal-right": that edge; append "-settle" to any reveal to also ease); "" for none',
+      ['', ...IMAGE_APPEAR_PRESETS]
+    )
   },
   link: {
     label: { type: 'string', label: 'Button label', default: '' },
@@ -134,8 +207,19 @@ const NODE_FIELDS: Partial<Record<GraphNode['kind'], Record<string, PropSchema>>
     appearance: choice('Button style', APPEARANCES)
   },
   icon: { icon: { type: 'icon', label: 'Icon', default: 'sparkles' } },
-  divider: { shape: choice('Shape: a plain line, or a decorative fine zigzag (angle), wavy (wave) or icon rule in the divider\'s text color', DIVIDER_SHAPES) },
-  element: { interactionGroup: { type: 'boolean', label: 'Interaction group: hovering it, or focus inside it, shows the groupHover and groupFocus styles of what is inside', default: false } }
+  divider: {
+    shape: choice(
+      "Shape: a plain line, or a decorative fine zigzag (angle), wavy (wave) or icon rule in the divider's text color",
+      DIVIDER_SHAPES
+    )
+  },
+  element: {
+    interactionGroup: {
+      type: 'boolean',
+      label: 'Interaction group: hovering it, or focus inside it, shows the groupHover and groupFocus styles of what is inside',
+      default: false
+    }
+  }
 };
 
 /**
@@ -148,7 +232,11 @@ export function nodeFields(node: GraphNode): Record<string, PropSchema> {
   if (node.kind === 'link' && isBinding(node.appearance)) delete fields.appearance;
   // Only a plain bulleted list can be a carousel; one left with the mark can still have it taken off.
   if (node.kind === 'element' && (node.carousel !== undefined || isCarouselTrack({ ...node, carousel: true })))
-    fields.carousel = { type: 'boolean', label: 'Carousel: the list scrolls sideways a slide at a time, with Previous and Next buttons', default: false };
+    fields.carousel = {
+      type: 'boolean',
+      label: 'Carousel: the list scrolls sideways a slide at a time, with Previous and Next buttons',
+      default: false
+    };
   // Only an icon divider shows an icon: its shape is set first, then its icon.
   if (node.kind === 'divider' && node.shape === 'icon') fields.icon = { type: 'icon', label: 'Icon', default: DIVIDER_ICON };
   return fields;
@@ -186,7 +274,10 @@ export function selectionHasList(state: ProjectState, target: SelectionTarget | 
   if (!r?.def || r.node.kind !== 'instance') return false;
   const node = r.node;
   const def = r.def;
-  return Object.entries(def.properties).some(([prop, schema]) => schema.type === 'list' && !schema.feed && (Object.hasOwn(node.listSources ?? {}, prop) || placementItems(def, node, prop).length > 0));
+  return Object.entries(def.properties).some(
+    ([prop, schema]) =>
+      schema.type === 'list' && !schema.feed && (Object.hasOwn(node.listSources ?? {}, prop) || placementItems(def, node, prop).length > 0)
+  );
 }
 
 /**
@@ -210,7 +301,13 @@ export const STYLE_VALUE: JsonSchema = {
       type: 'object',
       properties: {
         token: { type: 'string', description: 'A site token such as space.lg or color.brand.' },
-        alpha: { type: 'number', minimum: 0, maximum: 1, description: 'color and background only: the color token at part strength, 0 to 1 (0.7 is 70%), for a see-through surface. Leave it out for full strength.' }
+        alpha: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          description:
+            'color and background only: the color token at part strength, 0 to 1 (0.7 is 70%), for a see-through surface. Leave it out for full strength.'
+        }
       },
       required: ['token'],
       additionalProperties: false
@@ -219,10 +316,27 @@ export const STYLE_VALUE: JsonSchema = {
       type: 'object',
       properties: {
         assetId: { type: 'string', description: 'backgroundImage only: the ID of a library image (search_assets finds one).' },
-        size: { type: 'string', enum: ['cover', 'contain', 'tile'], description: 'cover (the default) fills the box and crops; contain shows the whole picture; tile repeats it, for a pattern or grain.' },
-        tileSize: { type: 'integer', minimum: TILE_SIZE.min, maximum: TILE_SIZE.max, description: 'tile only: the width of one tile in CSS pixels. Without it the picture keeps its own size.' },
-        position: { type: 'string', description: 'The focus kept in view when cropped: "X% Y%" across and down, such as "50% 30%". Defaults to the center.' },
-        scrim: { type: 'string', description: 'A color such as "rgba(0, 0, 0, 0.55)" or one linear-gradient() painted over the picture, so text on top stays readable.' }
+        size: {
+          type: 'string',
+          enum: ['cover', 'contain', 'tile'],
+          description:
+            'cover (the default) fills the box and crops; contain shows the whole picture; tile repeats it, for a pattern or grain.'
+        },
+        tileSize: {
+          type: 'integer',
+          minimum: TILE_SIZE.min,
+          maximum: TILE_SIZE.max,
+          description: 'tile only: the width of one tile in CSS pixels. Without it the picture keeps its own size.'
+        },
+        position: {
+          type: 'string',
+          description: 'The focus kept in view when cropped: "X% Y%" across and down, such as "50% 30%". Defaults to the center.'
+        },
+        scrim: {
+          type: 'string',
+          description:
+            'A color such as "rgba(0, 0, 0, 0.55)" or one linear-gradient() painted over the picture, so text on top stays readable.'
+        }
       },
       required: ['assetId'],
       additionalProperties: false
@@ -256,7 +370,9 @@ function listShapes(lists: Array<[string, ListSchema]>): Map<string, Shape[]> {
 function describeShape(shape: Shape, name: string, alone: boolean): string | undefined {
   const descriptions = [...new Set(shape.lists.map((l) => l.description ?? name))];
   if (descriptions.length > 1) return shape.lists.map((l) => `When prop is "${l.key}": ${l.description ?? name}`).join('. ');
-  return alone ? (shape.schema.description as string | undefined) : `When prop is ${shape.lists.map((l) => `"${l.key}"`).join(' or ')}: ${descriptions[0]}`;
+  return alone
+    ? (shape.schema.description as string | undefined)
+    : `When prop is ${shape.lists.map((l) => `"${l.key}"`).join(' or ')}: ${descriptions[0]}`;
 }
 
 /**
@@ -281,8 +397,10 @@ function listFields(lists: Array<[string, ListSchema]>): Record<string, JsonSche
  * image, or an image or a list of choices for a link.
  */
 function emptiedBy(field: PropSchema, v: unknown): string | null {
-  if (field.type === 'image' && (typeof v === 'number' || typeof v === 'boolean' || Array.isArray(v))) return 'must be an image: an asset ID or { assetId, alt }';
-  if (field.type === 'link' && !!v && typeof v === 'object' && (Array.isArray(v) || !('type' in v))) return 'must be a link: a route, a URL or { type, target }';
+  if (field.type === 'image' && (typeof v === 'number' || typeof v === 'boolean' || Array.isArray(v)))
+    return 'must be an image: an asset ID or { assetId, alt }';
+  if (field.type === 'link' && !!v && typeof v === 'object' && (Array.isArray(v) || !('type' in v)))
+    return 'must be a link: a route, a URL or { type, target }';
   return null;
 }
 
@@ -299,7 +417,11 @@ export function selectionTakesBackground(state: ProjectState, target: SelectionT
   return list === undefined || !!list?.includes('backgroundImage');
 }
 
-export function selectionTools(state: ProjectState, target: SelectionTarget | null, opts: { widened?: boolean } = {}): ToolDefinition[] | null {
+export function selectionTools(
+  state: ProjectState,
+  target: SelectionTarget | null,
+  opts: { widened?: boolean } = {}
+): ToolDefinition[] | null {
   if (!target || target.nested || target.owner.kind === 'component') return null;
   const r = resolve(state, target);
   // A layout element takes the general tools, as before it could be an interaction group: its content is its children.
@@ -319,12 +441,22 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
     tools.push({
       name: 'update_selected_props',
       description: SELECTION_DESCRIPTIONS.update_selected_props,
-      brief: Object.keys(own).length ? `${SELECTION_BRIEFS.update_selected_props} ${placementBrief(Object.keys(own))}` : SELECTION_BRIEFS.update_selected_props,
+      brief: Object.keys(own).length
+        ? `${SELECTION_BRIEFS.update_selected_props} ${placementBrief(Object.keys(own))}`
+        : SELECTION_BRIEFS.update_selected_props,
       parameters: {
         type: 'object',
         properties: {
           props: propsJsonSchema({ properties: shown }),
-          ...(variants.length ? { variant: { type: 'string', enum: variants, description: 'Visual variant: one option, on whichever axis has it. To set several axes, use variants.' } } : {}),
+          ...(variants.length
+            ? {
+                variant: {
+                  type: 'string',
+                  enum: variants,
+                  description: 'Visual variant: one option, on whichever axis has it. To set several axes, use variants.'
+                }
+              }
+            : {}),
           ...(byAxis ? { variants: byAxis } : {}),
           ...own
         },
@@ -332,7 +464,9 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
       }
     });
   // A computed list (a feed of posts) is filled from a collection's entries: it has no items to edit.
-  const lists = Object.entries(r.properties).filter(([k, s]) => s.type === 'list' && !s.feed && (!reach || placementWide(k) || reach.itemFields.has(k))) as Array<[string, ListSchema]>;
+  const lists = Object.entries(r.properties).filter(
+    ([k, s]) => s.type === 'list' && !s.feed && (!reach || placementWide(k) || reach.itemFields.has(k))
+  ) as Array<[string, ListSchema]>;
   if (lists.length) {
     const fields = listFields(lists);
     tools.push({
@@ -364,17 +498,34 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
         properties: {
           prop: { type: 'string', enum: tables.map(([k]) => k) },
           action: { type: 'string', enum: [...SELECTION_TABLE_ACTIONS] },
-          rowId: { type: 'string', description: 'The row to change: setCell, duplicateRow (the copy goes right after it), removeRow, moveRow.' },
+          rowId: {
+            type: 'string',
+            description: 'The row to change: setCell, duplicateRow (the copy goes right after it), removeRow, moveRow.'
+          },
           columnId: { type: 'string', description: 'The column to change: setCell, renameColumn, alignColumn, removeColumn, moveColumn.' },
           index: { type: 'integer', minimum: 0, description: 'Position for insert or move. Inserts default to the end.' },
-          value: { type: 'string', maxLength: TABLE_LIMITS.cellSource, description: "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links. renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)." },
-          cells: { type: 'array', maxItems: TABLE_LIMITS.columns, items: { type: 'string', maxLength: TABLE_LIMITS.cellSource }, description: "insertRow: the new row's cells in column order, each in the same text form as setCell." }
+          value: {
+            type: 'string',
+            maxLength: TABLE_LIMITS.cellSource,
+            description:
+              "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links. renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."
+          },
+          cells: {
+            type: 'array',
+            maxItems: TABLE_LIMITS.columns,
+            items: { type: 'string', maxLength: TABLE_LIMITS.cellSource },
+            description: "insertRow: the new row's cells in column order, each in the same text form as setCell."
+          }
         },
         required: ['prop', 'action'],
         additionalProperties: false
       }
     });
-  const parts = r.def ? Object.keys(r.def.parts).filter((p) => !reach || p === target.partId || reach.nodes.has(r.def!.parts[p].nodeId) || reach.parts?.has(p)) : [];
+  const parts = r.def
+    ? Object.keys(r.def.parts).filter(
+        (p) => !reach || p === target.partId || reach.nodes.has(r.def!.parts[p].nodeId) || reach.parts?.has(p)
+      )
+    : [];
   // Parts shown once per list item, which can be styled for one item alone.
   const perItem = r.def ? parts.filter((p) => repeatedPartList(r.def!, p)) : [];
   // With one item selected, its part is styled for that item alone unless the user widens the request.
@@ -389,7 +540,10 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   const grouped = placed || (!!r.def && parts.some((p) => partInInteractionGroup(r.def, p, false, lookups)));
   // "selected" likewise, only on a component whose buttons can be chosen: a managed design that declares UI state, or
   // code that sets aria-selected, aria-pressed or aria-expanded.
-  const selectable = r.def?.kind === 'managed' ? Object.keys(r.def.state ?? {}).length > 0 : typeof r.def?.source === 'string' && SELECTABLE_CODE.test(r.def.source);
+  const selectable =
+    r.def?.kind === 'managed'
+      ? Object.keys(r.def.state ?? {}).length > 0
+      : typeof r.def?.source === 'string' && SELECTABLE_CODE.test(r.def.source);
   const states = STYLE_STATES.filter((st) => (grouped || !isGroupStyleState(st)) && (selectable || st !== 'selected'));
   // The hover presets are offered only where one fits a part it can style: a small model reads every word it is given.
   const presetParts = r.node.kind === 'instance' ? (parts.length ? parts : ['root']) : [undefined];
@@ -410,20 +564,35 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   );
   tools.push({
     name: 'style_selected_element',
-    description: STYLE_DESCRIPTION_HEAD + (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') + STYLE_DESCRIPTION_TAIL + (presets.length ? ` ${hoverPresetHelp(presets)}` : ''),
-      // itemId is offered only where a part repeats per item, and only there does the brief say how it is used.
-      brief: SELECTION_BRIEFS.style_selected_element + (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.') + (presets.length ? ` hoverPreset {preset, on} applies or removes ${presets.join(' or ')} in one step, with styles [] and no state.` : ''),
+    description:
+      STYLE_DESCRIPTION_HEAD +
+      (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') +
+      STYLE_DESCRIPTION_TAIL +
+      (presets.length ? ` ${hoverPresetHelp(presets)}` : ''),
+    // itemId is offered only where a part repeats per item, and only there does the brief say how it is used.
+    brief:
+      SELECTION_BRIEFS.style_selected_element +
+      (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.') +
+      (presets.length
+        ? ` hoverPreset {preset, on} applies or removes ${presets.join(' or ')} in one step, with styles [] and no state.`
+        : ''),
     parameters: {
       type: 'object',
       properties: {
-        ...(parts.length ? { partId: { type: 'string', enum: parts, description: `Part to style. Defaults to ${target.partId ?? 'root'}.` } } : {}),
+        ...(parts.length
+          ? { partId: { type: 'string', enum: parts, description: `Part to style. Defaults to ${target.partId ?? 'root'}.` } }
+          : {}),
         ...(perItem.length
           ? {
               itemId: {
                 type: 'string',
                 description: `Style only this list item (its stable ID), on a repeated part (${perItem.join(', ')}); the other items keep the shared style.${itemOnly ? ` Omitted, it is the selected item "${target.itemId}": styling every item needs request_wider_scope first.` : ` Omit to style every item.${selectedItem}`}`
               },
-              resetItem: { type: 'boolean', description: 'With itemId: first return that item to the shared style at every size, clearing its own styles (with state, only its rule for that state at scope); then apply styles, which may be empty.' }
+              resetItem: {
+                type: 'boolean',
+                description:
+                  'With itemId: first return that item to the shared style at every size, clearing its own styles (with state, only its rule for that state at scope); then apply styles, which may be empty.'
+              }
             }
           : {}),
         scope: { type: 'string', enum: [...STYLE_SCOPES], description: CONTAINER_SCOPE_HELP },
@@ -437,7 +606,12 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
           type: 'array',
           minItems: 0,
           maxItems: 12,
-          items: { type: 'object', properties: { property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: STYLE_VALUE }, required: ['property', 'value'], additionalProperties: false }
+          items: {
+            type: 'object',
+            properties: { property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: STYLE_VALUE },
+            required: ['property', 'value'],
+            additionalProperties: false
+          }
         },
         ...(presets.length ? { hoverPreset: hoverPresetParam(presets) } : {})
       },
@@ -448,8 +622,13 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   tools.push({
     name: 'request_wider_scope',
     description: SELECTION_DESCRIPTIONS.request_wider_scope,
-      brief: SELECTION_BRIEFS.request_wider_scope,
-    parameters: { type: 'object', properties: { question: { type: 'string', maxLength: 300 } }, required: ['question'], additionalProperties: false }
+    brief: SELECTION_BRIEFS.request_wider_scope,
+    parameters: {
+      type: 'object',
+      properties: { question: { type: 'string', maxLength: 300 } },
+      required: ['question'],
+      additionalProperties: false
+    }
   });
   return tools;
 }
@@ -460,10 +639,25 @@ export async function applySelected(ops: EditOperation[], host: ToolHost, label:
   if (!ops.length) return { ok: true, content: { ok: true, revision: host.revision(), note: 'Nothing to change.' } };
   const res = await host.apply(ops, host.revision(), label, callId);
   if (!res.ok) return applyFailure(res);
-  return { ok: true, mutated: true, ops, results: res.results, content: { ok: true, revision: res.revision, ...(res.results?.some((x) => (x as { itemId?: string }).itemId) ? { results: res.results } : {}) } };
+  return {
+    ok: true,
+    mutated: true,
+    ops,
+    results: res.results,
+    content: {
+      ok: true,
+      revision: res.revision,
+      ...(res.results?.some((x) => (x as { itemId?: string }).itemId) ? { results: res.results } : {})
+    }
+  };
 }
 
-export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: unknown, host: ToolHost, callId: string): Promise<ToolOutcome> {
+export async function runSelectionTool(
+  name: keyof typeof SELECTION_ARGS,
+  args: unknown,
+  host: ToolHost,
+  callId: string
+): Promise<ToolOutcome> {
   if (name === 'request_wider_scope') {
     const a = args as z.infer<(typeof SELECTION_ARGS)['request_wider_scope']>;
     return { ok: true, content: answered(await host.ask(a.question, [], true), host) };
@@ -480,9 +674,20 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
     const issues: FieldIssue[] = [];
     const def: ComponentDefinition = r.def ?? ({ name: 'Element', properties: r.properties } as ComponentDefinition);
     // Checked against the element's own values, as the engine checks them: one sent back unchanged is kept.
-    const { props, deferred } = checkProps(def, a.props ?? {}, state, 'props', issues, r.node.kind === 'instance' ? r.node.props : undefined);
+    const { props, deferred } = checkProps(
+      def,
+      a.props ?? {},
+      state,
+      'props',
+      issues,
+      r.node.kind === 'instance' ? r.node.props : undefined
+    );
     // A selection edit cannot create pages, so a link must point at one that exists.
-    for (const d of deferred) issues.push({ field: `props.${d.prop}${d.itemIndex !== undefined ? `[${d.itemIndex}].${d.field}` : d.field !== undefined ? `.${d.field}` : ''}`, message: `no page uses the route ${d.route}` });
+    for (const d of deferred)
+      issues.push({
+        field: `props.${d.prop}${d.itemIndex !== undefined ? `[${d.itemIndex}].${d.field}` : d.field !== undefined ? `.${d.field}` : ''}`,
+        message: `no page uses the route ${d.route}`
+      });
     let chosen: Record<string, string> | undefined;
     if (a.variant === undefined && a.variants === undefined) chosen = undefined;
     else if (!r.def) issues.push({ field: a.variant !== undefined ? 'variant' : 'variants', message: 'this element has no variants' });
@@ -490,15 +695,23 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
       const found: FieldIssue[] = [];
       chosen = chooseVariants(r.def, a.variant, a.variants, '', found);
       // The selected element's own options are the only ones there are, so the message lists them.
-      for (const i of found) issues.push(i.field === 'variant' ? { field: 'variant', message: `must be one of: ${[...new Set(variantOptions(r.def).map((o) => o.id))].join(', ') || 'none'}` } : i);
+      for (const i of found)
+        issues.push(
+          i.field === 'variant'
+            ? { field: 'variant', message: `must be one of: ${[...new Set(variantOptions(r.def).map((o) => o.id))].join(', ') || 'none'}` }
+            : i
+        );
     }
     // A selected part shows none of them: they change the whole placement.
     const fields = placementFields(state, r.def, r.node);
-    if (selectedPartReach(r, target)) for (const f of fields.keys()) fields.set(f, `belongs to the whole ${r.def?.name ?? 'section'}, not the selected part`);
+    if (selectedPartReach(r, target))
+      for (const f of fields.keys()) fields.set(f, `belongs to the whole ${r.def?.name ?? 'section'}, not the selected part`);
     const own = placementOps(owner, nodeId, a, fields, '', issues, r.node);
     if (issues.length) return fieldError(issues, note);
     const ops: EditOperation[] = Object.entries(props).map(([prop, value]) =>
-      r.node.kind === 'instance' ? { type: 'instance.setProp', owner, nodeId, prop, value } : { type: 'node.setContent', owner, nodeId, field: prop as ContentField, value }
+      r.node.kind === 'instance'
+        ? { type: 'instance.setProp', owner, nodeId, prop, value }
+        : { type: 'node.setContent', owner, nodeId, field: prop as ContentField, value }
     );
     // One choice per axis, so tone and layout sent together each keep the other.
     for (const [axis, variant] of Object.entries(chosen ?? {})) ops.push({ type: 'instance.setVariant', owner, nodeId, variant, axis });
@@ -509,7 +722,8 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
   if (name === 'edit_selected_list') {
     const a = args as z.infer<(typeof SELECTION_ARGS)['edit_selected_list']>;
     const schema = Object.hasOwn(r.properties, a.prop) ? r.properties[a.prop] : undefined;
-    if (r.node.kind !== 'instance' || schema?.type !== 'list') return fieldError([{ field: 'prop', message: `"${a.prop}" is not a list here` }], note);
+    if (r.node.kind !== 'instance' || schema?.type !== 'list')
+      return fieldError([{ field: 'prop', message: `"${a.prop}" is not a list here` }], note);
     if (schema.feed)
       return fieldError(
         [
@@ -522,12 +736,16 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
       );
     // A placement without its own list shows (and edits) the definition's items.
     const own = r.node.props[a.prop];
-    const items = (Array.isArray(own) ? own : own === undefined && Array.isArray(schema.default) ? schema.default : []) as Array<{ id: string }>;
+    const items = (Array.isArray(own) ? own : own === undefined && Array.isArray(schema.default) ? schema.default : []) as Array<{
+      id: string;
+    }>;
     const selectedItem = target.itemId && items.some((i) => i.id === target.itemId) ? target.itemId : undefined;
     const itemId = a.itemId ?? selectedItem;
     const issues: FieldIssue[] = [];
-    if (a.action !== 'insert' && !itemId) issues.push({ field: 'itemId', message: `required for ${a.action}. Items: ${items.map((i) => i.id).join(', ')}` });
-    else if (a.action !== 'insert' && !items.some((i) => i.id === itemId)) issues.push({ field: 'itemId', message: `no item "${itemId}". Items: ${items.map((i) => i.id).join(', ')}` });
+    if (a.action !== 'insert' && !itemId)
+      issues.push({ field: 'itemId', message: `required for ${a.action}. Items: ${items.map((i) => i.id).join(', ')}` });
+    else if (a.action !== 'insert' && !items.some((i) => i.id === itemId))
+      issues.push({ field: 'itemId', message: `no item "${itemId}". Items: ${items.map((i) => i.id).join(', ')}` });
     if (a.action === 'move' && a.index === undefined) issues.push({ field: 'index', message: 'required for move' });
     let fields: Record<string, unknown> = {};
     if (a.action === 'update' || a.action === 'insert') {
@@ -543,7 +761,10 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
         issues.push({ field: `fields.${name}`, message: `${problem} for "${a.prop}"` });
       }
       // One item is checked here; the list's length rules are the engine's, against the real list.
-      const list = { name: schema.label, properties: { [a.prop]: { ...schema, min: undefined, max: undefined } } } as unknown as ComponentDefinition;
+      const list = {
+        name: schema.label,
+        properties: { [a.prop]: { ...schema, min: undefined, max: undefined } }
+      } as unknown as ComponentDefinition;
       const fieldIssues: FieldIssue[] = [];
       // An update is checked against the item it changes, as the engine checks it: a field sent back unchanged is kept.
       const was = a.action === 'update' ? items.find((i) => i.id === itemId) : undefined;
@@ -553,7 +774,8 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
         const field = i.field.replace(`fields.${a.prop}[0]`, 'fields');
         if (!misshapen.has(field)) issues.push({ field, message: i.message });
       }
-      if (checked.deferred.length) issues.push({ field: `fields.${checked.deferred[0].field}`, message: `no page uses the route ${checked.deferred[0].route}` });
+      if (checked.deferred.length)
+        issues.push({ field: `fields.${checked.deferred[0].field}`, message: `no page uses the route ${checked.deferred[0].route}` });
       const { id: _id, ...checkedFields } = (checked.props[a.prop] as Array<Record<string, unknown>>)?.[0] ?? {};
       fields = checkedFields;
       if (a.action === 'update' && !Object.keys(fields).length) issues.push({ field: 'fields', message: 'send the fields to change' });
@@ -574,7 +796,8 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
   if (name === 'edit_selected_table') {
     const a = args as z.infer<(typeof SELECTION_ARGS)['edit_selected_table']>;
     const schema = Object.hasOwn(r.properties, a.prop) ? r.properties[a.prop] : undefined;
-    if (r.node.kind !== 'instance' || schema?.type !== 'table') return fieldError([{ field: 'prop', message: `"${a.prop}" is not a table here` }], note);
+    if (r.node.kind !== 'instance' || schema?.type !== 'table')
+      return fieldError([{ field: 'prop', message: `"${a.prop}" is not a table here` }], note);
     // The engine checks the row and column against the table as it is when the step lands.
     const op: EditOperation = { type: 'instance.editTable', owner, nodeId, prop: a.prop, action: a.action };
     for (const k of ['rowId', 'columnId', 'index', 'value', 'cells'] as const) if (a[k] !== undefined) Object.assign(op, { [k]: a[k] });
@@ -587,32 +810,89 @@ export async function runSelectionTool(name: keyof typeof SELECTION_ARGS, args: 
   const a = args as z.infer<(typeof SELECTION_ARGS)['style_selected_element']>;
   const perItem = r.node.kind === 'instance' && r.def ? Object.keys(r.def.parts).filter((p) => repeatedPartList(r.def!, p)) : [];
   // One item's style needs a repeated part: the one named, the selected one, or the only one there is.
-  const partId = r.node.kind === 'instance' ? (a.partId ?? target.partId ?? (a.itemId && perItem.length === 1 ? perItem[0] : undefined)) : undefined;
+  const partId =
+    r.node.kind === 'instance' ? (a.partId ?? target.partId ?? (a.itemId && perItem.length === 1 ? perItem[0] : undefined)) : undefined;
   // While the run is limited to a selected item, a part shown for every item is styled for that item alone.
-  if (a.itemId === undefined && target.itemId !== undefined && partId && perItem.includes(partId) && host.selectionLimited?.() !== false && selectedPartReach(r, target)) a.itemId = target.itemId;
+  if (
+    a.itemId === undefined &&
+    target.itemId !== undefined &&
+    partId &&
+    perItem.includes(partId) &&
+    host.selectionLimited?.() !== false &&
+    selectedPartReach(r, target)
+  )
+    a.itemId = target.itemId;
   if (r.node.kind !== 'instance' && a.partId) return fieldError([{ field: 'partId', message: 'this element has no parts' }], note);
   if (a.itemId !== undefined && (!partId || !perItem.includes(partId)))
-    return fieldError([{ field: a.partId ? 'partId' : 'itemId', message: perItem.length ? `to style one item, name a repeated part: ${perItem.join(', ')}` : 'this element has no part repeated per item' }], note);
-  if (a.resetItem && a.itemId === undefined) return fieldError([{ field: 'itemId', message: 'resetItem needs the itemId of the item to return to the shared style' }], note);
+    return fieldError(
+      [
+        {
+          field: a.partId ? 'partId' : 'itemId',
+          message: perItem.length
+            ? `to style one item, name a repeated part: ${perItem.join(', ')}`
+            : 'this element has no part repeated per item'
+        }
+      ],
+      note
+    );
+  if (a.resetItem && a.itemId === undefined)
+    return fieldError([{ field: 'itemId', message: 'resetItem needs the itemId of the item to return to the shared style' }], note);
   if (a.hoverPreset) {
     const mixed = a.styles.length ? 'styles' : a.state !== undefined ? 'state' : a.resetItem ? 'resetItem' : null;
-    if (mixed) return fieldError([{ field: mixed, message: 'a hoverPreset is sent on its own: styles [], no state and no resetItem' }], note);
-    if (partId && partId !== 'root' && !Object.hasOwn(r.def?.parts ?? {}, partId)) return fieldError([{ field: 'partId', message: `must be one of: ${Object.keys(r.def?.parts ?? {}).join(', ')}` }], note);
+    if (mixed)
+      return fieldError([{ field: mixed, message: 'a hoverPreset is sent on its own: styles [], no state and no resetItem' }], note);
+    if (partId && partId !== 'root' && !Object.hasOwn(r.def?.parts ?? {}, partId))
+      return fieldError([{ field: 'partId', message: `must be one of: ${Object.keys(r.def?.parts ?? {}).join(', ')}` }], note);
     const { preset, on } = a.hoverPreset;
-    const op: EditOperation = { type: 'node.setHoverPreset', owner, nodeId, ...(partId ? { partId } : {}), ...(a.itemId !== undefined ? { itemId: a.itemId } : {}), scope: a.scope, preset, on };
+    const op: EditOperation = {
+      type: 'node.setHoverPreset',
+      owner,
+      nodeId,
+      ...(partId ? { partId } : {}),
+      ...(a.itemId !== undefined ? { itemId: a.itemId } : {}),
+      scope: a.scope,
+      preset,
+      on
+    };
     return applySelected([op], host, `${on ? 'Apply' : 'Remove'} ${HOVER_PRESET_LABELS[preset].toLowerCase()}`, callId);
   }
-  if (!a.styles.length && !a.resetItem) return fieldError([{ field: 'styles', message: 'send at least one style, or a hoverPreset' }], note);
-  if (partId && partId !== 'root' && !Object.hasOwn(r.def?.parts ?? {}, partId)) return fieldError([{ field: 'partId', message: `must be one of: ${Object.keys(r.def?.parts ?? {}).join(', ')}` }], note);
+  if (!a.styles.length && !a.resetItem)
+    return fieldError([{ field: 'styles', message: 'send at least one style, or a hoverPreset' }], note);
+  if (partId && partId !== 'root' && !Object.hasOwn(r.def?.parts ?? {}, partId))
+    return fieldError([{ field: 'partId', message: `must be one of: ${Object.keys(r.def?.parts ?? {}).join(', ')}` }], note);
   const known = new Set(STYLE_PROPS.map((p) => p.id));
   const issues: FieldIssue[] = [];
   a.styles.forEach((s, i) => {
     if (!known.has(s.property)) issues.push({ field: `styles[${i}].property`, message: `unknown style property "${s.property}"` });
-    else if (a.state !== undefined && s.value !== null && !isStateStyleProp(s.property, a.state)) issues.push({ field: `styles[${i}].property`, message: stateStyleError(s.property, a.state)! });
+    else if (a.state !== undefined && s.value !== null && !isStateStyleProp(s.property, a.state))
+      issues.push({ field: `styles[${i}].property`, message: stateStyleError(s.property, a.state)! });
   });
   if (issues.length) return fieldError(issues, note);
-  const ops: EditOperation[] = a.styles.map((s) => ({ type: 'node.setStyle', owner, nodeId, ...(partId ? { partId } : {}), ...(a.itemId !== undefined ? { itemId: a.itemId } : {}), scope: a.scope, ...(a.state ? { state: a.state } : {}), property: s.property, value: s.value }));
+  const ops: EditOperation[] = a.styles.map((s) => ({
+    type: 'node.setStyle',
+    owner,
+    nodeId,
+    ...(partId ? { partId } : {}),
+    ...(a.itemId !== undefined ? { itemId: a.itemId } : {}),
+    scope: a.scope,
+    ...(a.state ? { state: a.state } : {}),
+    property: s.property,
+    value: s.value
+  }));
   // The reset and any new values are one batch: one change in history.
-  if (a.resetItem) ops.unshift({ type: 'node.resetStyles', owner, nodeId, partId, itemId: a.itemId, ...(a.state ? { scope: a.scope, state: a.state } : {}) });
-  return applySelected(ops, host, a.resetItem && !a.styles.length ? 'Reset one item to the shared style' : a.itemId !== undefined ? 'Style one item' : 'Style selection', callId);
+  if (a.resetItem)
+    ops.unshift({
+      type: 'node.resetStyles',
+      owner,
+      nodeId,
+      partId,
+      itemId: a.itemId,
+      ...(a.state ? { scope: a.scope, state: a.state } : {})
+    });
+  return applySelected(
+    ops,
+    host,
+    a.resetItem && !a.styles.length ? 'Reset one item to the shared style' : a.itemId !== undefined ? 'Style one item' : 'Style selection',
+    callId
+  );
 }

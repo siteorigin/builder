@@ -11,10 +11,34 @@ import type { ProjectState } from '@shared/types';
 type Listener = (payload: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
 const emit = (channel: string, payload: unknown) => listeners.get(channel)?.forEach((cb) => cb(payload));
-const BINDING: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'bookshop', mode: 'static', receipt: null } as unknown as HostingBinding;
+const BINDING: HostingBinding = {
+  id: 'hb_0123456789abcdef01234567',
+  connectionId: 'hc_0123456789abcdef01234567',
+  provider: 'netlify',
+  accountId: 'acc-1',
+  kind: 'site',
+  siteId: 'site-1',
+  siteName: 'bookshop',
+  mode: 'static',
+  receipt: null
+} as unknown as HostingBinding;
 /** The author's own web server (#2659): no account at the host, a Node.js app for a site with a server (#3339). */
-const WEB_SERVER_CONNECTION = { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } } } };
-const CONNECTION = { provider: 'netlify', available: true, connected: true, accounts: [{ id: 'hc_0123456789abcdef01234567', name: 'Client Co', method: 'token' }], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } };
+const WEB_SERVER_CONNECTION = {
+  provider: 'web-server',
+  available: true,
+  connected: true,
+  accounts: [],
+  capabilities: {
+    targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }
+  }
+};
+const CONNECTION = {
+  provider: 'netlify',
+  available: true,
+  connected: true,
+  accounts: [{ id: 'hc_0123456789abcdef01234567', name: 'Client Co', method: 'token' }],
+  capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } }
+};
 
 /** What the main process answers, set by each test; publishes are held until the test settles them. */
 const host = {
@@ -53,7 +77,13 @@ vi.stubGlobal('window', {
     },
     project: {
       saveLocalState: async () => undefined,
-      hostingStatus: async () => ({ ok: true, connections: [{ ...CONNECTION, ...(host.accounts ? { accounts: host.accounts, connected: host.accounts.length > 0 } : {}) }, WEB_SERVER_CONNECTION] }),
+      hostingStatus: async () => ({
+        ok: true,
+        connections: [
+          { ...CONNECTION, ...(host.accounts ? { accounts: host.accounts, connected: host.accounts.length > 0 } : {}) },
+          WEB_SERVER_CONNECTION
+        ]
+      }),
       hostingBinding: () =>
         new Promise((resolve) => {
           const answer = () => resolve({ ok: true, binding: host.binding });
@@ -61,7 +91,10 @@ vi.stubGlobal('window', {
           else answer();
         }),
       hostingEnv: async () => host.env,
-      publicEnv: async (opening: string) => (host.publicEnvReads.push(opening), host.publicEnv instanceof Error ? Promise.reject(host.publicEnv) : host.publicEnv),
+      publicEnv: async (opening: string) => (
+        host.publicEnvReads.push(opening),
+        host.publicEnv instanceof Error ? Promise.reject(host.publicEnv) : host.publicEnv
+      ),
       hostingProductionUrl: async (bindingId: string) => (host.productionReads.push(bindingId), host.production),
       staticExportEndpoints: () =>
         new Promise((resolve) => {
@@ -90,17 +123,56 @@ vi.stubGlobal('window', {
 });
 // Nothing is being typed, unless a test says a change couldn't be saved: the edits are settled at once.
 const unsaved = { problems: [] as string[] };
-vi.mock('../../src/renderer/src/lib/leave', async (original) => ({ ...(await original<object>()), settleEdits: async () => ({ problems: unsaved.problems, finish: () => undefined }) }));
+vi.mock('../../src/renderer/src/lib/leave', async (original) => ({
+  ...(await original<object>()),
+  settleEdits: async () => ({ problems: unsaved.problems, finish: () => undefined })
+}));
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the renderer is loaded untyped, as other node tests load it, so its DOM types stay out of this project. */
 type Outcome = { kind: string; code?: string; message?: string; details?: string; [k: string]: unknown };
-type RunView = { id: string; opening: string; source: string; busy: boolean; host: string; provider: string | null; stopping: boolean; progress: { stage: string; done?: number } | null; outcome: Outcome | null };
-type Editor = { modal: unknown; publishOpen: false | 'focus' | 'quiet'; hostingRun: RunView | null; snapshot: any; keptSamples: string[]; keptPublicUrl: { url: string; live: string } | null };
+type RunView = {
+  id: string;
+  opening: string;
+  source: string;
+  busy: boolean;
+  host: string;
+  provider: string | null;
+  stopping: boolean;
+  progress: { stage: string; done?: number } | null;
+  outcome: Outcome | null;
+};
+type Editor = {
+  modal: unknown;
+  publishOpen: false | 'focus' | 'quiet';
+  hostingRun: RunView | null;
+  snapshot: any;
+  keptSamples: string[];
+  keptPublicUrl: { url: string; live: string } | null;
+};
 type Stop = { at: string; kind: 'blocker' | 'review' };
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 let store: { getState: () => Editor & Record<string, unknown>; setState: (p: Partial<Editor> | Record<string, unknown>) => void };
-let run: { startHostingRun: (o: Record<string, unknown>) => Promise<{ kind: string }>; hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown, provider?: string) => void; keptOutcome: (o: string) => unknown; keptRefusal: (o: string) => unknown; heldGone: (bindingId: string | undefined) => Record<string, unknown> | null; settleHeldGone: (report: unknown, deleted: boolean, bindingId: string) => boolean; releaseHeldGone: (bindingId: string) => boolean };
-let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void; sayWebsiteChange: (text: string, opening: string) => void; updateLiveSite: (bindingId: string, opening: string) => void; liveUpdateTarget: (s: unknown) => { bindingId: string } | null; boundSite: (s: unknown) => string | null };
+let run: {
+  startHostingRun: (o: Record<string, unknown>) => Promise<{ kind: string }>;
+  hostingRunBusy: () => boolean;
+  cancelHostingRun: () => void;
+  releaseDialogRun: () => void;
+  keepOutcome: (o: string, x: unknown, provider?: string) => void;
+  keptOutcome: (o: string) => unknown;
+  keptRefusal: (o: string) => unknown;
+  heldGone: (bindingId: string | undefined) => Record<string, unknown> | null;
+  settleHeldGone: (report: unknown, deleted: boolean, bindingId: string) => boolean;
+  releaseHeldGone: (bindingId: string) => boolean;
+};
+let changes: {
+  publishChanges: () => void;
+  publishesInOneClick: (s: unknown) => boolean;
+  openPublishDialog: (f?: string) => void;
+  sayWebsiteChange: (text: string, opening: string) => void;
+  updateLiveSite: (bindingId: string, opening: string) => void;
+  liveUpdateTarget: (s: unknown) => { bindingId: string } | null;
+  boundSite: (s: unknown) => string | null;
+};
 let readiness: {
   publishStops: (f: Record<string, unknown>) => Stop[];
   publishStopsNow: (s: unknown, host?: string) => Stop[];
@@ -139,7 +211,22 @@ const open = (state: ProjectState = clean, extra: Record<string, unknown> = {}) 
     keptPublicUrl: null,
     runStatus: null,
     runtime: { state: 'ready' },
-    snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [], publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } }, ...extra }
+    snapshot: {
+      state,
+      revision: 1,
+      workspaceKey: 'w1',
+      conflicts: [],
+      diagnostics: [],
+      publishStatus: {
+        state: 'changes',
+        by: 'host',
+        host: 'Netlify',
+        site: 'bookshop.netlify.app',
+        address: 'https://bookshop.netlify.app/',
+        hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' }
+      },
+      ...extra
+    }
   } as never);
 
 beforeEach(async () => {
@@ -150,12 +237,41 @@ beforeEach(async () => {
   host.settle?.({ ok: false, code: 'failed', message: 'done', warnings: [] });
   await until(() => !run.hostingRunBusy());
   unsaved.problems = [];
-  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, publicEnv: { ok: true, variables: [] }, publicEnvReads: [], holdBinding: false, releaseBinding: null, routes: [], hook: undefined, holdEndpoints: false, releaseEndpoints: null, publishes: [], restarts: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
+  Object.assign(host, {
+    binding: BINDING,
+    accounts: null,
+    env: { ok: true, variables: [] },
+    publicEnv: { ok: true, variables: [] },
+    publicEnvReads: [],
+    holdBinding: false,
+    releaseBinding: null,
+    routes: [],
+    hook: undefined,
+    holdEndpoints: false,
+    releaseEndpoints: null,
+    publishes: [],
+    restarts: [],
+    settle: null,
+    cancels: [],
+    production: { ok: true, url: 'https://bookshop.netlify.app/' },
+    productionReads: []
+  });
 });
 
 describe('the checks Publish changes and the dialog share', () => {
   it('lists what stops a publish before what to review, in the dialog’s order', () => {
-    const none = { readOnly: false, aiBusy: false, heldBack: false, toolsSettingUp: false, draftsStopWebsite: false, forms: 0, search: false, samples: 0, notices: 0, sourceSyncs: 0 };
+    const none = {
+      readOnly: false,
+      aiBusy: false,
+      heldBack: false,
+      toolsSettingUp: false,
+      draftsStopWebsite: false,
+      forms: 0,
+      search: false,
+      samples: 0,
+      notices: 0,
+      sourceSyncs: 0
+    };
     expect(readiness.publishStops(none)).toEqual([]);
     expect(readiness.publishStops({ ...none, samples: 2, draftsStopWebsite: true, aiBusy: true }).map((s) => [s.at, s.kind])).toEqual([
       ['ai', 'blocker'],
@@ -164,7 +280,12 @@ describe('the checks Publish changes and the dialog share', () => {
     ]);
     // Read-only says it for itself: the AI's note is not added to it.
     expect(readiness.publishStops({ ...none, readOnly: true, aiBusy: true }).map((s) => s.at)).toEqual(['read-only']);
-    expect(readiness.publishStops({ ...none, forms: 1, search: true, notices: 1, sourceSyncs: 1 }).map((s) => s.at)).toEqual(['forms', 'search', 'notices', 'source-sync']);
+    expect(readiness.publishStops({ ...none, forms: 1, search: true, notices: 1, sourceSyncs: 1 }).map((s) => s.at)).toEqual([
+      'forms',
+      'search',
+      'notices',
+      'source-sync'
+    ]);
   });
 
   it('leaves sample details kept on purpose out, and counts a file changed outside the app or a missing code file', () => {
@@ -172,7 +293,12 @@ describe('the checks Publish changes and the dialog share', () => {
     const r = { ...readiness.websiteReadiness(business, '2026-12-01'), sourceSyncs: [] };
     expect(r.samples.length).toBeGreaterThan(0);
     expect(readiness.contentFacts(r, []).samples).toBe(r.samples.length);
-    expect(readiness.contentFacts(r, r.samples.map((g) => g.value)).samples).toBe(0);
+    expect(
+      readiness.contentFacts(
+        r,
+        r.samples.map((g) => g.value)
+      ).samples
+    ).toBe(0);
     expect(readiness.heldBackOf({ conflicts: [], diagnostics: [] })).toBe(false);
     expect(readiness.heldBackOf({ conflicts: [{ path: 'x' }], diagnostics: [] } as never)).toBe(true);
     expect(readiness.heldBackOf({ conflicts: [], diagnostics: [{ code: 'CODE_SOURCE_MISSING' }] } as never)).toBe(true);
@@ -182,16 +308,39 @@ describe('the checks Publish changes and the dialog share', () => {
     const { applyOperations } = await load('../../src/pipeline/apply');
     const made: ProjectState = applyOperations(clean, [
       { type: 'collection.create', collectionId: 'catalog', name: 'Catalog' },
-      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        name: 'Team',
+        kind: 'structured',
+        singularName: 'Team member',
+        hasBody: false,
+        pages: { detail: false, archive: false }
+      },
       { type: 'collection.create', collectionId: 'archive', name: 'Archive' },
       { type: 'collection.create', collectionId: 'events', name: 'Events' }
     ]).state;
-    const attach = (id: string, sourceId: string) => ({ ...made.collections[id], settings: { ...made.collections[id].settings, sourceId } });
-    const source = (id: string, name: string, collectionId: string) => ({ schemaVersion: 1, id, name, adapter: 'rest', collectionId, config: { url: 'https://example.com/items' } });
+    const attach = (id: string, sourceId: string) => ({
+      ...made.collections[id],
+      settings: { ...made.collections[id].settings, sourceId }
+    });
+    const source = (id: string, name: string, collectionId: string) => ({
+      schemaVersion: 1,
+      id,
+      name,
+      adapter: 'rest',
+      collectionId,
+      config: { url: 'https://example.com/items' }
+    });
     const s: ProjectState = {
       ...made,
       // Archive is attached to a source gone from the project; Events syncs fine.
-      collections: { ...made.collections, catalog: attach('catalog', 'stock'), archive: attach('archive', 'removed'), events: attach('events', 'feed') },
+      collections: {
+        ...made.collections,
+        catalog: attach('catalog', 'stock'),
+        archive: attach('archive', 'removed'),
+        events: attach('events', 'feed')
+      },
       sources: {
         // Team's source is saved but its first sync never landed; listed first, it still comes after Catalog by name.
         crew: source('crew', 'Crew API', 'team'),
@@ -207,16 +356,44 @@ describe('the checks Publish changes and the dialog share', () => {
     const OK = '2026-11-28T09:30:00.000Z';
     const FAILED = '2026-11-29T14:05:00.000Z';
     const failure = (code: string) => ({ at: FAILED, code });
-    const failed = { crew: { lastFailure: failure('auth') }, stock: { lastSuccessAt: OK, lastFailure: failure('network') }, spare: { lastFailure: failure('network') }, pending: { lastFailure: failure('network') }, feed: { lastSuccessAt: OK }, gone: { lastFailure: failure('network') } };
+    const failed = {
+      crew: { lastFailure: failure('auth') },
+      stock: { lastSuccessAt: OK, lastFailure: failure('network') },
+      spare: { lastFailure: failure('network') },
+      pending: { lastFailure: failure('network') },
+      feed: { lastSuccessAt: OK },
+      gone: { lastFailure: failure('network') }
+    };
     expect(readiness.failedSourceSyncs(s, failed)).toEqual([
-      { sourceId: 'stock', sourceName: 'Stock API', collectionId: 'catalog', collectionName: 'Catalog', failedAt: FAILED, code: 'network', lastSuccessAt: OK, attached: true },
-      { sourceId: 'crew', sourceName: 'Crew API', collectionId: 'team', collectionName: 'Team', failedAt: FAILED, code: 'auth', attached: false }
+      {
+        sourceId: 'stock',
+        sourceName: 'Stock API',
+        collectionId: 'catalog',
+        collectionName: 'Catalog',
+        failedAt: FAILED,
+        code: 'network',
+        lastSuccessAt: OK,
+        attached: true
+      },
+      {
+        sourceId: 'crew',
+        sourceName: 'Crew API',
+        collectionId: 'team',
+        collectionName: 'Team',
+        failedAt: FAILED,
+        code: 'auth',
+        attached: false
+      }
     ]);
     open(s, { sourceSyncStatus: failed });
     // A review, never a blocker: the last entries that came through can still be published.
     expect(readiness.publishStopsNow(store.getState(), 'netlify')).toEqual([{ at: 'source-sync', kind: 'review' }]);
     // A sync that succeeds since clears its failure (controller.ts), and the stop with it.
-    const recovered = { ...failed, stock: { lastSuccessAt: '2026-11-30T08:00:00.000Z' }, crew: { lastSuccessAt: '2026-11-30T08:00:00.000Z' } };
+    const recovered = {
+      ...failed,
+      stock: { lastSuccessAt: '2026-11-30T08:00:00.000Z' },
+      crew: { lastSuccessAt: '2026-11-30T08:00:00.000Z' }
+    };
     expect(readiness.failedSourceSyncs(s, recovered)).toEqual([]);
     open(s, { sourceSyncStatus: recovered });
     expect(readiness.publishStopsNow(store.getState(), 'netlify')).toEqual([]);
@@ -230,7 +407,9 @@ describe('the checks Publish changes and the dialog share', () => {
   it('counts a form whose service can’t work on the host it publishes to, as Publish to web names it (#2657)', async () => {
     const { installComponent, makeInstance } = await load('../../src/engine/install');
     const { applyOperations } = await load('../../src/pipeline/apply');
-    const s: ProjectState = applyOperations(clean, [{ type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', route: '/lookbook/' }]).state;
+    const s: ProjectState = applyOperations(clean, [
+      { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', route: '/lookbook/' }
+    ]).state;
     const node = makeInstance(s.components[installComponent(s, 'contact.form')], { provider: 'netlify', formName: 'enquiries' });
     s.pages.pg_lookbook.nodes[node.id] = node;
     s.pages.pg_lookbook.rootIds.push(node.id);
@@ -255,7 +434,11 @@ describe('Publish changes', () => {
     expect(store.getState().publishOpen).toBe('focus');
     expect(store.getState().hostingRun).toMatchObject({ source: 'toolbar', busy: true, host: 'Netlify' });
     await until(() => host.publishes.length === 1);
-    expect(host.publishes[0]).toMatchObject({ bindingId: BINDING.id, mode: 'static', published: expect.arrayContaining([clean.site.homePageId]) });
+    expect(host.publishes[0]).toMatchObject({
+      bindingId: BINDING.id,
+      mode: 'static',
+      published: expect.arrayContaining([clean.site.homePageId])
+    });
     // A second click, or the shortcut again, shows the same publish and starts none.
     changes.publishChanges();
     await tick();
@@ -269,7 +452,12 @@ describe('Publish changes', () => {
     host.settle!({ ok: true, receipt, warnings: [], notes: [], firstPublish: false } as never);
     await until(() => !store.getState().hostingRun?.busy);
     // Named with the account it publishes with (#2653).
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', receipt, host: 'Netlify (Client Co)', siteName: 'bookshop' });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({
+      kind: 'live',
+      receipt,
+      host: 'Netlify (Client Co)',
+      siteName: 'bookshop'
+    });
     expect(store.getState().modal).toBeNull();
   });
 
@@ -279,7 +467,16 @@ describe('Publish changes', () => {
     changes.publishChanges();
     expect(store.getState().modal).toEqual({ kind: 'export' });
     // A Git repository is published from the dialog.
-    open(clean, { publishStatus: { state: 'live', by: 'git', host: 'Git', site: 'github.com/a/b', address: 'https://github.com/a/b.git', branch: 'main' } });
+    open(clean, {
+      publishStatus: {
+        state: 'live',
+        by: 'git',
+        host: 'Git',
+        site: 'github.com/a/b',
+        address: 'https://github.com/a/b.git',
+        branch: 'main'
+      }
+    });
     expect(changes.publishesInOneClick(store.getState())).toBe(false);
     changes.publishChanges();
     expect(store.getState().modal).toEqual({ kind: 'export' });
@@ -300,7 +497,13 @@ describe('Publish changes', () => {
     expect(store.getState().publishOpen).toBe('focus');
     await until(() => host.publishes.length === 1);
     expect(store.getState().modal).toBeNull();
-    host.settle!({ ok: true, receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 'r1', publishedAt: '2026-12-01T10:00:00.000Z' }, warnings: [], notes: [], firstPublish: false } as never);
+    host.settle!({
+      ok: true,
+      receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 'r1', publishedAt: '2026-12-01T10:00:00.000Z' },
+      warnings: [],
+      notes: [],
+      firstPublish: false
+    } as never);
     await until(() => !store.getState().hostingRun?.busy);
     expect(store.getState().hostingRun?.outcome?.kind).toBe('live');
     // A blocker comes first, before anything is saved or read: the AI at work.
@@ -313,13 +516,26 @@ describe('Publish changes', () => {
   });
 
   it('keeps only blockers apart, as the dialog does, and every kind worth checking in its order', () => {
-    const all = { readOnly: false, aiBusy: true, heldBack: true, toolsSettingUp: true, draftsStopWebsite: true, forms: 2, search: true, samples: 1, notices: 3, sourceSyncs: 1 };
+    const all = {
+      readOnly: false,
+      aiBusy: true,
+      heldBack: true,
+      toolsSettingUp: true,
+      draftsStopWebsite: true,
+      forms: 2,
+      search: true,
+      samples: 1,
+      notices: 3,
+      sourceSyncs: 1
+    };
     const stops = readiness.publishStops(all);
     expect(readiness.firstBlocker(stops)).toEqual({ at: 'ai', kind: 'blocker' });
     // The first, not the last: each blocker in turn once those before it are gone.
     expect(readiness.firstBlocker(readiness.publishStops({ ...all, aiBusy: false }))?.at).toBe('conflict');
     expect(readiness.firstBlocker(readiness.publishStops({ ...all, aiBusy: false, heldBack: false }))?.at).toBe('tools');
-    expect(readiness.firstBlocker(readiness.publishStops({ ...all, aiBusy: false, heldBack: false, toolsSettingUp: false }))?.at).toBe('draft-links');
+    expect(readiness.firstBlocker(readiness.publishStops({ ...all, aiBusy: false, heldBack: false, toolsSettingUp: false }))?.at).toBe(
+      'draft-links'
+    );
     expect(readiness.firstBlocker(readiness.worthChecking(stops))).toBeUndefined();
     expect(readiness.worthChecking(stops).map((stop) => stop.at)).toEqual(['forms', 'search', 'samples', 'notices', 'source-sync']);
   });
@@ -401,7 +617,13 @@ describe('Publish changes', () => {
     const full = { ...clean, site: { ...clean.site, deployTarget: 'node' as const } };
     host.binding = { ...BINDING, mode: 'full' } as HostingBinding;
     host.routes = ['/api/contact'];
-    host.env = { ok: true, variables: [{ name: 'SET_KEY', host: true, local: false }, { name: 'API_KEY', host: false, local: true }] };
+    host.env = {
+      ok: true,
+      variables: [
+        { name: 'SET_KEY', host: true, local: false },
+        { name: 'API_KEY', host: false, local: true }
+      ]
+    };
     open(full);
     changes.publishChanges();
     await until(() => store.getState().modal !== null);
@@ -421,7 +643,13 @@ describe('Publish changes', () => {
   });
 
   it('reviews a static website’s public variables in the dialog first when this computer gives one no value, or can’t say (#3041)', async () => {
-    host.publicEnv = { ok: true, variables: [{ name: 'PUBLIC_MAP_KEY', local: true }, { name: 'PUBLIC_FEED_URL', local: false }] };
+    host.publicEnv = {
+      ok: true,
+      variables: [
+        { name: 'PUBLIC_MAP_KEY', local: true },
+        { name: 'PUBLIC_FEED_URL', local: false }
+      ]
+    };
     open(clean);
     changes.publishChanges();
     await until(() => store.getState().modal !== null);
@@ -465,13 +693,37 @@ describe('Publish changes', () => {
 
   it('checks the site in the dialog, publishing nothing, while its Node.js app waits for the Setup Node.js App step or its server runs none (#3343)', async () => {
     const settings = store.getState().settings;
-    const server = { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: null };
-    const app = (a: object) => ({ ...BINDING, provider: 'web-server', accountId: 'sftp://books@ftp.example.com:22', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: null, nodeUnavailable: null, ...a } }) as unknown as HostingBinding;
+    const server = {
+      protocol: 'sftp',
+      host: 'ftp.example.com',
+      port: 22,
+      username: 'books',
+      folder: 'apps/books',
+      publicUrl: 'https://books.example',
+      auth: 'password',
+      trustedFingerprint: null
+    };
+    const app = (a: object) =>
+      ({
+        ...BINDING,
+        provider: 'web-server',
+        accountId: 'sftp://books@ftp.example.com:22',
+        kind: 'app',
+        siteId: 'apps/books',
+        siteName: 'books.example',
+        mode: 'full',
+        server,
+        app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: null, nodeUnavailable: null, ...a }
+      }) as unknown as HostingBinding;
     const node = { ...clean, site: { ...clean.site, deployTarget: 'node' as const } };
     try {
       // A site with a server, as the developer chose it.
       store.setState({ settings: { ...(settings ?? {}), developerMode: true } as never });
-      for (const waits of [{ manualSetup: { confirmed: false } }, { manualSetup: { confirmed: true }, nodeUnavailable: 'no-selector' }, { nodeUnavailable: 'old-node' }]) {
+      for (const waits of [
+        { manualSetup: { confirmed: false } },
+        { manualSetup: { confirmed: true }, nodeUnavailable: 'no-selector' },
+        { nodeUnavailable: 'old-node' }
+      ]) {
         open(node);
         host.binding = app(waits);
         changes.publishChanges();
@@ -498,10 +750,21 @@ describe('Publish changes', () => {
     open();
     changes.publishChanges();
     await until(() => host.publishes.length === 1);
-    host.settle!({ ok: false, code: 'not-found', message: 'Netlify no longer has bookshop, or the saved token can’t reach it, so nothing was built.', warnings: [] });
+    host.settle!({
+      ok: false,
+      code: 'not-found',
+      message: 'Netlify no longer has bookshop, or the saved token can’t reach it, so nothing was built.',
+      warnings: []
+    });
     await until(() => !run.hostingRunBusy());
     const stopped = store.getState().hostingRun!.outcome!;
-    expect(run.heldGone(BINDING.id)).toEqual({ bindingId: BINDING.id, mode: 'static', provider: 'netlify', report: stopped.report, deleted: false });
+    expect(run.heldGone(BINDING.id)).toEqual({
+      bindingId: BINDING.id,
+      mode: 'static',
+      provider: 'netlify',
+      report: stopped.report,
+      deleted: false
+    });
     open();
     changes.publishChanges();
     await until(() => store.getState().modal !== null);
@@ -541,7 +804,13 @@ describe('Publish changes', () => {
     changes.publishChanges();
     await until(() => host.publishes.length === 1);
     expect(store.getState().hostingRun).toMatchObject({ busy: true, host: 'Netlify (Client Co)', site: 'bookshop' });
-    host.settle!({ ok: true, receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 1, publishedAt: '2026-12-01T10:00:00.000Z' }, warnings: [], notes: [], firstPublish: false } as never);
+    host.settle!({
+      ok: true,
+      receipt: { url: 'https://bookshop.netlify.app/', deployId: 'dep-1', revision: 1, publishedAt: '2026-12-01T10:00:00.000Z' },
+      warnings: [],
+      notes: [],
+      firstPublish: false
+    } as never);
     await until(() => !store.getState().hostingRun?.busy);
     expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', host: 'Netlify (Client Co)', siteName: 'bookshop' });
   });
@@ -595,7 +864,12 @@ describe('Publish changes', () => {
     await until(() => host.publishes.length === 2);
     host.settle!({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [], details: 'HTTP 500' });
     await until(() => !run.hostingRunBusy());
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'failed', code: 'failed', message: 'Netlify refused the upload.', details: 'HTTP 500' });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({
+      kind: 'failed',
+      code: 'failed',
+      message: 'Netlify refused the upload.',
+      details: 'HTTP 500'
+    });
     // Open details: the dialog opens at that failure, kept for it.
     const outcome = store.getState().hostingRun!.outcome!;
     run.keepOutcome('w1', outcome);
@@ -618,7 +892,17 @@ describe('Publish changes', () => {
   });
 
   it('publishes to the host the project is bound to though a Git repository was published to last', async () => {
-    open(clean, { publishStatus: { state: 'live', by: 'git', host: 'Git', site: 'github.com/a/b', address: 'https://github.com/a/b.git', branch: 'main', hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } } });
+    open(clean, {
+      publishStatus: {
+        state: 'live',
+        by: 'git',
+        host: 'Git',
+        site: 'github.com/a/b',
+        address: 'https://github.com/a/b.git',
+        branch: 'main',
+        hostTarget: { bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' }
+      }
+    });
     expect(changes.publishesInOneClick(store.getState())).toBe(true);
     changes.publishChanges();
     await until(() => host.publishes.length === 1);
@@ -762,13 +1046,27 @@ describe('Publish changes', () => {
     for (const visibility of ['coming-soon', 'maintenance']) {
       const r = readiness.websiteReadiness({ ...business, site: { ...business.site, visibility } } as ProjectState, '2026-12-01');
       expect(r.held).toBe(visibility);
-      const facts = readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }], searchNote: { message: 'y' }, noticeNotes: [{ message: 'z' }], sourceSyncs: [{ collectionId: 'catalog' }] }, []);
+      const facts = readiness.contentFacts(
+        {
+          ...r,
+          formNotes: [{ message: 'x' }],
+          searchNote: { message: 'y' },
+          noticeNotes: [{ message: 'z' }],
+          sourceSyncs: [{ collectionId: 'catalog' }]
+        },
+        []
+      );
       expect(facts).toMatchObject({ forms: 0, search: false, notices: 0, sourceSyncs: 0, draftsStopWebsite: false });
       expect(facts.samples).toBe(r.samples.length);
     }
     // Public: every item counts.
     const r = readiness.websiteReadiness(business, '2026-12-01');
-    expect(readiness.contentFacts({ ...r, formNotes: [{ message: 'x' }], sourceSyncs: [{ collectionId: 'catalog' }, { collectionId: 'team' }] }, [])).toMatchObject({ forms: 1, sourceSyncs: 2 });
+    expect(
+      readiness.contentFacts(
+        { ...r, formNotes: [{ message: 'x' }], sourceSyncs: [{ collectionId: 'catalog' }, { collectionId: 'team' }] },
+        []
+      )
+    ).toMatchObject({ forms: 1, sourceSyncs: 2 });
   });
 
   it('says nothing of a publish for a project closed while it ran', async () => {
@@ -787,7 +1085,14 @@ describe('Update live site from Content (#3068)', () => {
   type Toasted = { id: number; text: string; kind: string; action?: { label: string; run: () => void; opening?: string } };
   const toasts = () => store.getState().toasts as unknown as Toasted[];
   const offer = () => toasts().find((t) => t.action?.label === 'Publish changes');
-  const status = (bindingId = BINDING.id) => ({ state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } });
+  const status = (bindingId = BINDING.id) => ({
+    state: 'changes',
+    by: 'host',
+    host: 'Netlify',
+    site: 'bookshop.netlify.app',
+    address: 'https://bookshop.netlify.app/',
+    hostTarget: { bindingId, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' }
+  });
   const fresh = (extra: Record<string, unknown> = {}) => {
     open(clean, extra);
     store.setState({ toasts: [], remote: { phase: 'idle', ended: null } });
@@ -829,7 +1134,9 @@ describe('Update live site from Content (#3068)', () => {
     const later = offer()!;
     later.action!.run();
     expect(store.getState().publishOpen).toBe(false);
-    expect(toasts().map((x) => x.text)).toContain('A publish already under way doesn’t include this change. Publish again once it finishes.');
+    expect(toasts().map((x) => x.text)).toContain(
+      'A publish already under way doesn’t include this change. Publish again once it finishes.'
+    );
     await tick();
     expect(host.publishes).toHaveLength(1);
     expect(offer()?.id).toBe(later.id);
@@ -839,7 +1146,11 @@ describe('Update live site from Content (#3068)', () => {
     fresh();
     changes.sayWebsiteChange('Published: one.', 'w1');
     changes.sayWebsiteChange('Published: two.', 'w1');
-    expect(toasts().filter((t) => t.action?.label === 'Publish changes').map((t) => t.text)).toEqual(['Published: two.']);
+    expect(
+      toasts()
+        .filter((t) => t.action?.label === 'Publish changes')
+        .map((t) => t.text)
+    ).toEqual(['Published: two.']);
     fresh({ publishStatus: null });
     changes.sayWebsiteChange('Published: it is on the website from the next export.', 'w1');
     expect(toasts()).toEqual([expect.objectContaining({ text: 'Published: it is on the website from the next export.', kind: 'success' })]);
@@ -856,7 +1167,10 @@ describe('Update live site from Content (#3068)', () => {
   });
 
   it('takes the offer down once the site is published, but not for the status from before the change', () => {
-    const at = (state: string) => store.setState({ snapshot: { ...store.getState().snapshot, publishStatus: { ...status(), hostTarget: { ...status().hostTarget, state } } } });
+    const at = (state: string) =>
+      store.setState({
+        snapshot: { ...store.getState().snapshot, publishStatus: { ...status(), hostTarget: { ...status().hostTarget, state } } }
+      });
     fresh();
     at('live');
     changes.sayWebsiteChange('Published.', 'w1');
@@ -896,12 +1210,22 @@ describe('Update live site from Content (#3068)', () => {
 });
 
 describe('the toolbar’s main button (#2898)', () => {
-  const target = (state: 'live' | 'changes' | 'never') => ({ bindingId: BINDING.id, host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state });
+  const target = (state: 'live' | 'changes' | 'never') => ({
+    bindingId: BINDING.id,
+    host: 'Netlify',
+    site: 'bookshop.netlify.app',
+    provider: 'netlify',
+    state
+  });
   let label: (status: unknown, running: boolean) => string;
   let worthText: (n: number) => string;
   let ago: (iso: string, now: Date) => string | null;
   beforeAll(async () => {
-    ({ publishButtonLabel: label, worthCheckingText: worthText, publishedAgo: ago } = await load('../../src/renderer/src/lib/publish-state'));
+    ({
+      publishButtonLabel: label,
+      worthCheckingText: worthText,
+      publishedAgo: ago
+    } = await load('../../src/renderer/src/lib/publish-state'));
   });
 
   it('says a publish just made was a moment ago, then the time today, then the day, and nothing of a time it can’t read', () => {
@@ -941,9 +1265,34 @@ describe('the toolbar’s main button (#2898)', () => {
 });
 
 describe('Restart app and check again (#3340)', () => {
-  const APP: HostingBinding = { ...BINDING, provider: 'web-server', kind: 'app', siteId: 'apps/books', siteName: 'apps/books', mode: 'full' } as HostingBinding;
-  const receipt = { url: 'https://books.example/', deployId: 'ws_0123456789abcdef', revision: 4, publishedAt: '2026-12-04T10:00:00.000Z', kind: 'app', mode: 'full', forms: {} };
-  const restart = () => run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true });
+  const APP: HostingBinding = {
+    ...BINDING,
+    provider: 'web-server',
+    kind: 'app',
+    siteId: 'apps/books',
+    siteName: 'apps/books',
+    mode: 'full'
+  } as HostingBinding;
+  const receipt = {
+    url: 'https://books.example/',
+    deployId: 'ws_0123456789abcdef',
+    revision: 4,
+    publishedAt: '2026-12-04T10:00:00.000Z',
+    kind: 'app',
+    mode: 'full',
+    forms: {}
+  };
+  const restart = () =>
+    run.startHostingRun({
+      source: 'dialog',
+      opening: 'w1',
+      mode: 'full',
+      host: 'Your web server',
+      target: async () => APP,
+      ready: async () => true,
+      published: () => undefined,
+      restart: true
+    });
 
   it('restarts the app the last publish went to in place of publishing, and shows what its check found as a publish’s outcome', async () => {
     // The site was set to go out the other way since: the app on the server is restarted all the same.
@@ -954,11 +1303,35 @@ describe('Restart app and check again (#3340)', () => {
     expect(host.publishes).toEqual([]);
     // Said as a restart from the start: nothing of the website is prepared.
     expect(store.getState().hostingRun).toMatchObject({ busy: true, progress: { stage: 'restart' } });
-    const still = 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then choose Restart app and check again.';
-    const failed = { ...receipt, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
-    host.settle!({ ok: false, code: 'smoke-failed', message: still, receipt: failed, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [] } as never);
+    const still =
+      'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then choose Restart app and check again.';
+    const failed = {
+      ...receipt,
+      smoke: {
+        status: 'failed',
+        checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }],
+        asks: { mount: '', page: '/' }
+      }
+    };
+    host.settle!({
+      ok: false,
+      code: 'smoke-failed',
+      message: still,
+      receipt: failed,
+      receiptSaved: true,
+      firstPublish: false,
+      formTests: [],
+      warnings: [],
+      notes: []
+    } as never);
     expect(await ended).toMatchObject({ kind: 'done' });
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', unverified: still, receipt: failed, bindingId: APP.id, firstPublish: false });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({
+      kind: 'live',
+      unverified: still,
+      receipt: failed,
+      bindingId: APP.id,
+      firstPublish: false
+    });
 
     // Again, once it restarts: live, as a publish that passed its check.
     open();
@@ -976,7 +1349,15 @@ describe('Restart app and check again (#3340)', () => {
     unsaved.problems = ['The heading couldn’t be saved.'];
     const ended = restart();
     await until(() => host.restarts.length === 1);
-    host.settle!({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [] } }, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [] } as never);
+    host.settle!({
+      ok: true,
+      receipt: { ...receipt, smoke: { status: 'passed', checks: [] } },
+      receiptSaved: true,
+      firstPublish: false,
+      formTests: [],
+      warnings: [],
+      notes: []
+    } as never);
     expect(await ended).toMatchObject({ kind: 'done' });
   });
 
@@ -984,24 +1365,71 @@ describe('Restart app and check again (#3340)', () => {
     open();
     const ended = restart();
     await until(() => host.restarts.length === 1);
-    host.settle!({ ok: false, code: 'untrusted-server', message: 'The server’s identity has changed.', identity: { kind: 'host-key', fingerprint: 'SHA256:abc', changed: true }, warnings: [] } as never);
+    host.settle!({
+      ok: false,
+      code: 'untrusted-server',
+      message: 'The server’s identity has changed.',
+      identity: { kind: 'host-key', fingerprint: 'SHA256:abc', changed: true },
+      warnings: []
+    } as never);
     await ended;
     expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: {}, bindingId: APP.id });
     // A first publish's steps go along with it, to show once the app answers.
-    const first = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { formTests: [{ page: '/join/', form: 'signup' }] } });
+    const first = run.startHostingRun({
+      source: 'dialog',
+      opening: 'w1',
+      mode: 'full',
+      host: 'Your web server',
+      target: async () => APP,
+      ready: async () => true,
+      published: () => undefined,
+      restart: true,
+      firstPublish: { formTests: [{ page: '/join/', form: 'signup' }] }
+    });
     await until(() => host.restarts.length === 2);
-    host.settle!({ ok: false, code: 'untrusted-server', message: 'The server’s identity has changed.', identity: { kind: 'host-key', fingerprint: 'SHA256:abc', changed: true }, warnings: [] } as never);
+    host.settle!({
+      ok: false,
+      code: 'untrusted-server',
+      message: 'The server’s identity has changed.',
+      identity: { kind: 'host-key', fingerprint: 'SHA256:abc', changed: true },
+      warnings: []
+    } as never);
     await first;
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: { firstPublish: { formTests: [{ page: '/join/', form: 'signup' }] } } });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({
+      kind: 'trust',
+      restart: { firstPublish: { formTests: [{ page: '/join/', form: 'signup' }] } }
+    });
   });
 
   it('shows the first publish’s steps and its forms to test once the app answers as it', async () => {
     open();
-    const ended = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { formTests: [{ page: '/contact/', form: 'contact' }] } });
+    const ended = run.startHostingRun({
+      source: 'dialog',
+      opening: 'w1',
+      mode: 'full',
+      host: 'Your web server',
+      target: async () => APP,
+      ready: async () => true,
+      published: () => undefined,
+      restart: true,
+      firstPublish: { formTests: [{ page: '/contact/', form: 'contact' }] }
+    });
     await until(() => host.restarts.length === 1);
-    host.settle!({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [] } }, receiptSaved: true, firstPublish: false, formTests: [], warnings: [], notes: [] } as never);
+    host.settle!({
+      ok: true,
+      receipt: { ...receipt, smoke: { status: 'passed', checks: [] } },
+      receiptSaved: true,
+      firstPublish: false,
+      formTests: [],
+      warnings: [],
+      notes: []
+    } as never);
     await ended;
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', firstPublish: true, formTests: [{ page: '/contact/', form: 'contact' }] });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({
+      kind: 'live',
+      firstPublish: true,
+      formTests: [{ page: '/contact/', form: 'contact' }]
+    });
   });
 
   it('is called off by its ID until the app is asked to restart, as a publish is', async () => {

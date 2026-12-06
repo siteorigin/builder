@@ -6,7 +6,22 @@ import { validateOperation } from '@shared/ops';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { generateProject } from '@generator/index';
 import { IMAGE_SCHEMA } from '@agent/propschema';
-import { clearKeptDrafts, dropKeptDraft, goneReport, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, pruneKeptDrafts, tooLongReport, unsavedReport } from '../../src/renderer/src/lib/kept-drafts';
+import {
+  clearKeptDrafts,
+  dropKeptDraft,
+  goneReport,
+  keepDraft,
+  keptDraft,
+  keptDraftKey,
+  keptField,
+  keptOnLeave,
+  keptRefusal,
+  limitNote,
+  notSentReport,
+  pruneKeptDrafts,
+  tooLongReport,
+  unsavedReport
+} from '../../src/renderer/src/lib/kept-drafts';
 import { draftCount, refusedDraftCount, reportRefused, resetPendingForTests, setDraft, settle } from '../../src/renderer/src/lib/pending';
 import { projectDesign } from './fixtures/packs';
 import { splitHero } from './fixtures/inspector-workflows-designs';
@@ -24,7 +39,8 @@ const heroImage = (s: ProjectState) => hero(s).props.image as ImageValue;
 const pageNamed = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
 /** Text of exactly `n` characters, ending a sentence, like copy pasted from elsewhere. */
 const sentence = (n: number) => 'A bright living room with oak furniture. '.repeat(20).slice(0, n - 1) + '.';
-const setAlt = (s: ProjectState, alt: string) => applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: hero(s).id, prop: 'image', value: { ...heroImage(s), alt } }]);
+const setAlt = (s: ProjectState, alt: string) =>
+  applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: hero(s).id, prop: 'image', value: { ...heroImage(s), alt } }]);
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 describe('placed image descriptions', () => {
@@ -37,7 +53,16 @@ describe('placed image descriptions', () => {
 
   it('keeps a description at the limit whole, and renders it as the image’s alt', () => {
     const s = fresh();
-    s.assets.assets.img_hero = { id: 'img_hero', name: 'hero.jpg', file: 'static/assets/hero.jpg', mime: 'image/jpeg', bytes: 1, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00Z' };
+    s.assets.assets.img_hero = {
+      id: 'img_hero',
+      name: 'hero.jpg',
+      file: 'static/assets/hero.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      hash: 'h',
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00Z'
+    };
     hero(s).props.image = { assetId: 'img_hero', alt: '' };
     const alt = sentence(TEXT_LIMITS.imageAlt);
     const next = setAlt(s, alt).state;
@@ -48,21 +73,43 @@ describe('placed image descriptions', () => {
   it('refuses a standalone image’s description the same way', () => {
     const s = createStarterState('blank', 'Blank', false);
     const sec = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, componentId: 'layout.section' }]);
-    const r = applyOperations(sec.state, [{ type: 'node.insert', owner: owner(s), parentId: sec.results[0].nodeId as string, slot: 'content', primitive: 'image' }]);
+    const r = applyOperations(sec.state, [
+      { type: 'node.insert', owner: owner(s), parentId: sec.results[0].nodeId as string, slot: 'content', primitive: 'image' }
+    ]);
     const id = r.results[0].nodeId as string;
-    expect(() => applyOperations(r.state, [{ type: 'node.setContent', owner: owner(s), nodeId: id, field: 'image', value: { assetId: null, alt: sentence(301) } }])).toThrow(/301 characters is longer than the 300 allowed/);
-    const ok = applyOperations(r.state, [{ type: 'node.setContent', owner: owner(s), nodeId: id, field: 'image', value: { assetId: null, alt: sentence(300) } }]).state;
+    expect(() =>
+      applyOperations(r.state, [
+        { type: 'node.setContent', owner: owner(s), nodeId: id, field: 'image', value: { assetId: null, alt: sentence(301) } }
+      ])
+    ).toThrow(/301 characters is longer than the 300 allowed/);
+    const ok = applyOperations(r.state, [
+      { type: 'node.setContent', owner: owner(s), nodeId: id, field: 'image', value: { assetId: null, alt: sentence(300) } }
+    ]).state;
     expect((ok.pages[ok.site.homePageId].nodes[id] as { image: ImageValue }).image.alt).toHaveLength(300);
   });
 
   it('places a library image by ID only while its suggested description fits', () => {
     const s = fresh();
     const id = heroImage(s).assetId ?? 'img_long';
-    s.assets.assets[id] = { id, name: 'hero.jpg', file: 'static/assets/hero.jpg', mime: 'image/jpeg', bytes: 1, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00Z', altSuggestion: sentence(300) };
-    expect(heroImage(applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: hero(s).id, prop: 'image', value: id }]).state).alt).toHaveLength(300);
+    s.assets.assets[id] = {
+      id,
+      name: 'hero.jpg',
+      file: 'static/assets/hero.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      hash: 'h',
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00Z',
+      altSuggestion: sentence(300)
+    };
+    expect(
+      heroImage(applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: hero(s).id, prop: 'image', value: id }]).state).alt
+    ).toHaveLength(300);
     // A suggestion longer than the limit (saved before it had one) is not cut short either: it is shortened in Assets.
     s.assets.assets[id].altSuggestion = sentence(310);
-    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: hero(s).id, prop: 'image', value: id }])).toThrow(/suggested alt text of "hero.jpg" \(shorten it in Assets\): 310 characters/);
+    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner: owner(s), nodeId: hero(s).id, prop: 'image', value: id }])).toThrow(
+      /suggested alt text of "hero.jpg" \(shorten it in Assets\): 310 characters/
+    );
   });
 
   it('keeps a longer description saved before the limit while it is not being changed', () => {
@@ -83,13 +130,25 @@ describe('placed image descriptions', () => {
 
   it('keeps a standalone image’s longer saved description while its picture or Decorative changes', () => {
     const s = createStarterState('blank', 'Blank', false);
-    s.assets.assets.img_a = { id: 'img_a', name: 'a.jpg', file: 'static/assets/a.jpg', mime: 'image/jpeg', bytes: 1, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00Z' };
+    s.assets.assets.img_a = {
+      id: 'img_a',
+      name: 'a.jpg',
+      file: 'static/assets/a.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      hash: 'h',
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00Z'
+    };
     const sec = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, componentId: 'layout.section' }]);
-    const r = applyOperations(sec.state, [{ type: 'node.insert', owner: owner(s), parentId: sec.results[0].nodeId as string, slot: 'content', primitive: 'image' }]);
+    const r = applyOperations(sec.state, [
+      { type: 'node.insert', owner: owner(s), parentId: sec.results[0].nodeId as string, slot: 'content', primitive: 'image' }
+    ]);
     const id = r.results[0].nodeId as string;
     const legacy = sentence(310);
     (r.state.pages[r.state.site.homePageId].nodes[id] as { image: ImageValue }).image = { assetId: null, alt: legacy };
-    const set = (value: ImageValue) => applyOperations(r.state, [{ type: 'node.setContent', owner: owner(s), nodeId: id, field: 'image', value }]);
+    const set = (value: ImageValue) =>
+      applyOperations(r.state, [{ type: 'node.setContent', owner: owner(s), nodeId: id, field: 'image', value }]);
     const image = (st: ProjectState) => (st.pages[st.site.homePageId].nodes[id] as { image: ImageValue }).image;
     expect(image(set({ assetId: null, alt: legacy, decorative: true }).state)).toEqual({ assetId: null, alt: legacy, decorative: true });
     expect(image(set({ assetId: 'img_a', alt: legacy }).state)).toEqual({ assetId: 'img_a', alt: legacy });
@@ -104,7 +163,8 @@ describe('placed image descriptions', () => {
     const legacy = sentence(310);
     const prop = s.components[defId].properties.image as { default: ImageValue };
     prop.default = { assetId: null, alt: legacy };
-    const set = (value: ImageValue) => applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'component', id: defId }, nodeId: 'media', field: 'image', value }]);
+    const set = (value: ImageValue) =>
+      applyOperations(s, [{ type: 'node.setContent', owner: { kind: 'component', id: defId }, nodeId: 'media', field: 'image', value }]);
     const next = set({ assetId: null, alt: legacy, decorative: true }).state;
     expect(next.components[defId].properties.image.default).toEqual({ assetId: null, alt: legacy, decorative: true });
     expect(() => set({ assetId: null, alt: legacy.slice(0, -1) + '!' })).toThrow(/310 characters is longer than the 300 allowed/);
@@ -134,8 +194,19 @@ describe('page details, site description and library text', () => {
     });
 
   it('adds a library file with the text it comes with, as a web-sized copy of an older one does', () => {
-    const asset = { id: 'img_x', name: 'x.jpg', file: 'static/assets/x.jpg', mime: 'image/jpeg', bytes: 1, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00Z' };
-    expect(validateOperation({ type: 'asset.add', asset: { ...asset, altSuggestion: sentence(301), description: sentence(501) } }).ok).toBe(true);
+    const asset = {
+      id: 'img_x',
+      name: 'x.jpg',
+      file: 'static/assets/x.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      hash: 'h',
+      kind: 'image',
+      createdAt: '2026-01-01T00:00:00Z'
+    };
+    expect(validateOperation({ type: 'asset.add', asset: { ...asset, altSuggestion: sentence(301), description: sentence(501) } }).ok).toBe(
+      true
+    );
   });
 
   it('says how long the reported 342-character description is, not “Too big”', () => {
@@ -187,7 +258,15 @@ describe('text a field refused, handed between the places that show the same fie
   });
 
   it('is never kept or dropped by a control another control of its place has taken it from', () => {
-    for (const f of [{ checked: true }, { tooLong: true }, { over: true }, { checked: true, over: true }, { checked: true, open: false }, { tooLong: true, gone: true }]) expect(keptOnLeave({ ...leaving, ...f, mine: false })).toBeNull();
+    for (const f of [
+      { checked: true },
+      { tooLong: true },
+      { over: true },
+      { checked: true, over: true },
+      { checked: true, open: false },
+      { tooLong: true, gone: true }
+    ])
+      expect(keptOnLeave({ ...leaving, ...f, mine: false })).toBeNull();
   });
 
   it('passes from the SEO view to the Inspector and back as the same text, never to another page', () => {
@@ -249,20 +328,29 @@ describe('text kept for a field while it is too long to save', () => {
     expect(unsavedReport('Image description')).toBe('What you typed in Image description has not been saved.');
     // A live session's ending says why the text was not sent, or that it was on its way (#1462).
     expect(notSentReport('The host ended the live session.')).toBe('Not sent: the host ended the live session. Copy it to keep it.');
-    expect(notSentReport('Your access to the live session has ended.', true)).toBe('Not confirmed: your access to the live session has ended. It was on its way, so the host may have it. Copy it to keep it.');
+    expect(notSentReport('Your access to the live session has ended.', true)).toBe(
+      'Not confirmed: your access to the live session has ended. It was on its way, so the host may have it. Copy it to keep it.'
+    );
   });
 
   it('counts against the limit as the author types, and says by how much to shorten once refused', () => {
     expect(limitNote(0, 320, false)).toEqual({ text: '0 / 320', over: false });
     expect(limitNote(320, 320, false)).toEqual({ text: '320 / 320', over: false });
     expect(limitNote(342, 320, false)).toEqual({ text: '342 / 320. Shorten it by 22 characters to save it.', over: true });
-    expect(limitNote(342, 320, true)).toEqual({ text: 'Not saved: 342 / 320 characters. Shorten it by 22 characters to save it.', over: true });
+    expect(limitNote(342, 320, true)).toEqual({
+      text: 'Not saved: 342 / 320 characters. Shorten it by 22 characters to save it.',
+      over: true
+    });
     expect(limitNote(301, 300, true).text).toBe('Not saved: 301 / 300 characters. Shorten it by 1 character to save it.');
   });
 
   it('names the field and the lengths when saving or leaving reports it', () => {
-    expect(tooLongReport('Description', 342, 320)).toBe('What you typed in Description is 342 characters, longer than the 320 allowed, so it has not been saved.');
-    expect(tooLongReport('', 328, 300)).toBe('Something you typed is 328 characters, longer than the 300 allowed, so it has not been saved.');
+    expect(tooLongReport('Description', 342, 320)).toBe(
+      'What you typed in Description is 342 characters, longer than the 320 allowed, so it has not been saved.'
+    );
+    expect(tooLongReport('', 328, 300)).toBe(
+      'Something you typed is 328 characters, longer than the 300 allowed, so it has not been saved.'
+    );
   });
 
   it('says what the field has to say about text over its limit in place of the count, a Turnstile secret key above all (#3683)', () => {
@@ -271,7 +359,9 @@ describe('text kept for a field while it is too long to save', () => {
     expect(limitNote(60, 32, true, words)).toEqual({ text: `Not saved: ${words}`, over: true });
     expect(limitNote(33, 32, true, words)).toEqual({ text: `Not saved: ${words}`, over: true });
     expect(limitNote(20, 32, true, words)).toEqual({ text: '20 / 32', over: false });
-    expect(tooLongReport('Cloudflare Turnstile site key', 60, 32, words)).toBe(`What you typed in Cloudflare Turnstile site key has not been saved. ${words}`);
+    expect(tooLongReport('Cloudflare Turnstile site key', 60, 32, words)).toBe(
+      `What you typed in Cloudflare Turnstile site key has not been saved. ${words}`
+    );
     expect(tooLongReport('', 60, 32, words)).toBe(`Something you typed has not been saved. ${words}`);
   });
 

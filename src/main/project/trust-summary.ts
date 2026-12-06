@@ -105,7 +105,8 @@ async function countCodeComponents(dir: string): Promise<number | null> {
     const def = await plainJson(dir, `siteorigin/components/${e.name}/component.json`);
     if (def === null) return null;
     if (!isRecord(def) || def.kind !== 'code' || def.owner === 'theme') continue;
-    const path = typeof def.sourcePath === 'string' ? /^src\/lib\/siteorigin\/custom\/([A-Za-z0-9_-]+)\.svelte$/.exec(def.sourcePath) : null;
+    const path =
+      typeof def.sourcePath === 'string' ? /^src\/lib\/siteorigin\/custom\/([A-Za-z0-9_-]+)\.svelte$/.exec(def.sourcePath) : null;
     names.add(path ? path[1] : `definition:${e.name}`);
   }
   return names.size;

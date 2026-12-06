@@ -13,7 +13,14 @@ import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type ReportProgre
 import { ZipError } from '../unzip';
 import type { ZipArchive } from '../zip-members';
 import { postMeta, type PostMeta } from './wordpress-meta';
-import { authorSlug, wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite, type WordPressTerm } from './wordpress-site';
+import {
+  authorSlug,
+  wordpressSiteKey,
+  type WordPressItem,
+  type WordPressItemTerm,
+  type WordPressSite,
+  type WordPressTerm
+} from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
 import { keepSite, keptSite, type KeptSite } from './kept-site';
 
@@ -35,7 +42,13 @@ export function wxrPostMeta(item: XmlElement): PostMeta {
 /** The export's text: its bytes, read as the import reads a file, are let go of once it is decoded. */
 async function exportText(realRoot: string, file: string, label: string, progress?: ReportProgress): Promise<string> {
   progress?.({ phase: 'file', done: 0 });
-  const bytes = await readContained(realRoot, file, MAX_EXPORT_BYTES, undefined, progress && ((done, total) => progress({ phase: 'file', done, total }))).catch((e: Error) => {
+  const bytes = await readContained(
+    realRoot,
+    file,
+    MAX_EXPORT_BYTES,
+    undefined,
+    progress && ((done, total) => progress({ phase: 'file', done, total }))
+  ).catch((e: Error) => {
     throw new Error(`${label} can’t be read: ${e.message}`);
   });
   return bytes.toString('utf8');
@@ -49,7 +62,9 @@ async function zipExportText(archive: ZipArchive, member: string, label: string,
   const m = archive.get(member);
   if (!m || m.directory) throw new Error(`${label} no longer holds the WordPress export it was chosen for. Choose Import… again.`);
   if (m.size > MAX_EXPORT_BYTES)
-    throw new Error(`${label} can’t be read: its WordPress export, “${member.slice(member.lastIndexOf('/') + 1)}”, is larger than ${MAX_EXPORT_BYTES / (1024 * 1024)} MB. In WordPress, export the posts a few months at a time, then import each export.`);
+    throw new Error(
+      `${label} can’t be read: its WordPress export, “${member.slice(member.lastIndexOf('/') + 1)}”, is larger than ${MAX_EXPORT_BYTES / (1024 * 1024)} MB. In WordPress, export the posts a few months at a time, then import each export.`
+    );
   progress?.({ phase: 'file', done: 0, total: m.size });
   const chunks: Buffer[] = [];
   let done = 0;
@@ -102,7 +117,12 @@ function wxrItem(item: XmlElement): WordPressItem {
  * tags are only ever its own `wp:category` and `wp:tag`: a `wp:term` naming either taxonomy is not one WordPress writes.
  */
 function wxrTerms(channel: XmlElement): WordPressTerm[] {
-  const term = (c: XmlElement, taxonomy: string, slug: string, name: string): WordPressTerm => ({ id: childText(c, 'wp:term_id').trim(), taxonomy, slug: childText(c, slug).trim(), name: childText(c, name) });
+  const term = (c: XmlElement, taxonomy: string, slug: string, name: string): WordPressTerm => ({
+    id: childText(c, 'wp:term_id').trim(),
+    taxonomy,
+    slug: childText(c, slug).trim(),
+    name: childText(c, name)
+  });
   const out: WordPressTerm[] = [];
   for (const c of childElements(channel)) {
     if (c.name === 'wp:category') out.push(term(c, 'category', 'wp:category_nicename', 'wp:cat_name'));
@@ -129,7 +149,8 @@ export function readWxr(text: string, label: string, progress?: ReportProgress):
     throw new Error(`${label} is not a WordPress export that can be read: ${e instanceof XmlError ? e.message : 'it is damaged.'}`);
   }
   const channel = doc.name === 'rss' ? childElement(doc, 'channel') : undefined;
-  if (!channel || !childText(channel, 'wp:wxr_version').trim()) throw new Error(`${label} is not a WordPress export. In WordPress, choose Tools → Export, then All content or Posts.`);
+  if (!channel || !childText(channel, 'wp:wxr_version').trim())
+    throw new Error(`${label} is not a WordPress export. In WordPress, choose Tools → Export, then All content or Posts.`);
   // The site's address, which its posts' are on: the blog's, or else the feed's.
   const home = (childText(channel, 'wp:base_blog_url') || childText(channel, 'link')).trim();
   const url = childText(channel, 'wp:base_site_url').trim();
@@ -195,10 +216,22 @@ export async function readWordPress(
     if (keeping && 'keep' in keeping) {
       // Kept before it is converted, which lets go of its items.
       kept = await keepSite(site, keeping.keep, progress).catch(() => {
-        throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
+        throw new Error(
+          `${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`
+        );
       });
     }
-    const source = await wordpressSource(site, { label, pictures: lookup, pages, emit, known, withPages, postTypes, consume: true, progress });
+    const source = await wordpressSource(site, {
+      label,
+      pictures: lookup,
+      pages,
+      emit,
+      known,
+      withPages,
+      postTypes,
+      consume: true,
+      progress
+    });
     return kept ? { ...source, kept } : source;
   };
   if (!zip) {
@@ -209,10 +242,22 @@ export async function readWordPress(
   // Opened once for the export and its pictures, and closed once they are read, however the read ends. A review read
   // again reads the same ZIP file only, never one put in its place.
   const { archive, stamp } = await openImportZip(file, zip.stamp === undefined ? {} : { stamp: zip.stamp }).catch((e: Error) => {
-    throw new Error(e instanceof ArchiveChanged ? `${label} changed after it was read. Choose Import… again.` : e instanceof ZipError ? e.message : `${label} can’t be read: ${e.message}`);
+    throw new Error(
+      e instanceof ArchiveChanged
+        ? `${label} changed after it was read. Choose Import… again.`
+        : e instanceof ZipError
+          ? e.message
+          : `${label} can’t be read: ${e.message}`
+    );
   });
   try {
-    const lookup = zipLookup(archive, { kind: 'zip', place: ZIP_WORDING.place, file, stamp, prefix: zipUploadsPrefix(archive, zip.member) });
+    const lookup = zipLookup(archive, {
+      kind: 'zip',
+      place: ZIP_WORDING.place,
+      file,
+      stamp,
+      prefix: zipUploadsPrefix(archive, zip.member)
+    });
     return await read(lookup, () => zipExportText(archive, zip.member, label, progress));
   } finally {
     await archive.close();

@@ -23,7 +23,13 @@ const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://shop-site.test';
 const STORE = 'https://candles.mock.shop/api';
 const GEN = '\0gen:';
-const MOCK: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+const MOCK: ShopifyConnection = {
+  connectionId: 'demo',
+  provider: 'shopify',
+  mode: 'mock',
+  shopDomain: 'candles.mock.shop',
+  apiVersion: '2026-10'
+};
 /** The shared cart's file (generator/shopify-cart.ts), written for a site connected to a store. */
 const CART_FILE = `${RUNTIME_DIR}/shopify-cart.svelte.js`;
 /** What a page's layout gives the shared cart (cartConfigJs), set as `window.cartConfig` before the page runs. */
@@ -42,7 +48,8 @@ export const invalidate = async (what) => { (window.invalidated ??= []).push(Str
 window.arrive = () => heard.forEach((fn) => fn({ shallow: false }));`;
 const APP: Record<string, string> = {
   '$app/paths': "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';",
-  '$app/state': "export const page = { route: { id: '/' }, params: {}, state: {}, url: new URL(location.href) }; export const navigating = { type: null };",
+  '$app/state':
+    "export const page = { route: { id: '/' }, params: {}, state: {}, url: new URL(location.href) }; export const navigating = { type: null };",
   '$app/navigation': NAVIGATION
 };
 
@@ -110,8 +117,14 @@ async function bundle(state: ProjectState, instrument: boolean): Promise<string>
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
           if (path.endsWith('.ts')) return { code: source, moduleType: 'ts' };
-          if (path.endsWith('.svelte.js')) return { code: compileModule(source, { filename: path, generate: 'client' }).js.code, moduleType: 'js' };
-          return { code: path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code : source, moduleType: 'js' };
+          if (path.endsWith('.svelte.js'))
+            return { code: compileModule(source, { filename: path, generate: 'client' }).js.code, moduleType: 'js' };
+          return {
+            code: path.endsWith('.svelte')
+              ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code
+              : source,
+            moduleType: 'js'
+          };
         }
       }
     ],
@@ -122,7 +135,16 @@ async function bundle(state: ProjectState, instrument: boolean): Promise<string>
   return chunk.code;
 }
 
-type Vars = Record<string, unknown> & { selectedOptions?: Array<{ name: string; value: string }>; first?: number; after?: string | null; filters?: unknown[]; sortKey?: string; reverse?: boolean; id?: string; handle?: string };
+type Vars = Record<string, unknown> & {
+  selectedOptions?: Array<{ name: string; value: string }>;
+  first?: number;
+  after?: string | null;
+  filters?: unknown[];
+  sortKey?: string;
+  reverse?: boolean;
+  id?: string;
+  handle?: string;
+};
 /** What the store answers an operation with, after waiting as long as `wait` says, or until `hold` is let go. */
 type Store = (op: string, v: Vars) => { data: unknown; wait?: number; hold?: Promise<void> } | null;
 
@@ -133,17 +155,31 @@ const PRODUCT = (() => {
   for (const v of p.variants.nodes) v.image = image(v.selectedOptions[0].value.toLowerCase());
   p.images.nodes = [image('sand'), image('charcoal')];
   p.selectedOrFirstAvailableVariant = p.variants.nodes[0];
-  Object.assign(p, { encodedVariantExistence: 'v1_0:0-2,1:0-2,', encodedVariantAvailability: 'v1_0:0-2,1:0-1,', requiresSellingPlan: false, descriptionHtml: '<p>Hand <b>poured</b><img src=x onerror="window.hacked=1"><script>window.hacked=1</scr' + 'ipt><a href="javascript:window.hacked=1">bad</a></p>' });
+  Object.assign(p, {
+    encodedVariantExistence: 'v1_0:0-2,1:0-2,',
+    encodedVariantAvailability: 'v1_0:0-2,1:0-1,',
+    requiresSellingPlan: false,
+    descriptionHtml:
+      '<p>Hand <b>poured</b><img src=x onerror="window.hacked=1"><script>window.hacked=1</scr' +
+      'ipt><a href="javascript:window.hacked=1">bad</a></p>'
+  });
   return p;
 })();
 const BINDING = { kind: 'product', connectionId: 'demo', id: PRODUCT.id, handle: PRODUCT.handle };
 
 const COLLECTION = collectionFixture.data.collection as unknown as Record<string, any>;
-const NAMES = Array.from({ length: 5 }, (_, i) => ({ ...COLLECTION.products.nodes[0], id: `gid://shopify/Product/${100 + i}`, handle: `candle-${i + 1}`, title: `Candle ${i + 1}` }));
+const NAMES = Array.from({ length: 5 }, (_, i) => ({
+  ...COLLECTION.products.nodes[0],
+  id: `gid://shopify/Product/${100 + i}`,
+  handle: `candle-${i + 1}`,
+  title: `Candle ${i + 1}`
+}));
 const IN_STOCK = '{"available":true}';
 const collectionStore: Store = (op, v) => {
   if (op !== 'GetCollection') return null;
-  const nodes = (v.filters?.length ? NAMES.slice(0, 1) : v.sortKey === 'PRICE' && v.reverse ? [...NAMES].reverse() : NAMES).slice(v.after ? Number(v.after) : 0);
+  const nodes = (v.filters?.length ? NAMES.slice(0, 1) : v.sortKey === 'PRICE' && v.reverse ? [...NAMES].reverse() : NAMES).slice(
+    v.after ? Number(v.after) : 0
+  );
   const first = v.first ?? 2;
   const end = (v.after ? Number(v.after) : 0) + first;
   return {
@@ -151,7 +187,20 @@ const collectionStore: Store = (op, v) => {
       collection: {
         ...COLLECTION,
         products: {
-          filters: [{ id: 'availability', label: 'Availability', type: 'LIST', values: [{ id: 'in', label: 'In stock', count: 1, input: IN_STOCK }] }, { id: 'price', label: 'Price', type: 'PRICE_RANGE', values: [{ id: 'range', label: 'Price', count: 5, input: '{"price":{"min":0,"max":50}}' }] }],
+          filters: [
+            {
+              id: 'availability',
+              label: 'Availability',
+              type: 'LIST',
+              values: [{ id: 'in', label: 'In stock', count: 1, input: IN_STOCK }]
+            },
+            {
+              id: 'price',
+              label: 'Price',
+              type: 'PRICE_RANGE',
+              values: [{ id: 'range', label: 'Price', count: 5, input: '{"price":{"min":0,"max":50}}' }]
+            }
+          ],
           pageInfo: { hasNextPage: nodes.length > first, endCursor: String(end) },
           nodes: nodes.slice(0, first)
         }
@@ -174,7 +223,12 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     await browser?.close();
   });
 
-  async function open(kind: string, props: Record<string, unknown>, store: Store, opts: { path?: string; script?: string; prepare?: string } = {}) {
+  async function open(
+    kind: string,
+    props: Record<string, unknown>,
+    store: Store,
+    opts: { path?: string; script?: string; prepare?: string } = {}
+  ) {
     const page = await browser.newPage();
     const asked: Array<{ op: string; v: Vars }> = [];
     const errors: string[] = [];
@@ -182,7 +236,10 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     await page.route('**/*', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
-      if (url.origin === ORIGIN) return url.pathname === '/app.js' ? route.fulfill({ contentType: 'text/javascript', body: opts.script ?? website }) : route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en-US"><body><div id="app"></div></body></html>' });
+      if (url.origin === ORIGIN)
+        return url.pathname === '/app.js'
+          ? route.fulfill({ contentType: 'text/javascript', body: opts.script ?? website })
+          : route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en-US"><body><div id="app"></div></body></html>' });
       if (request.url() !== STORE) return route.abort();
       const body = request.postDataJSON() as { query: string; variables: Vars };
       const op = /(?:query|mutation) (\w+)/.exec(body.query)![1];
@@ -191,7 +248,13 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       if (!answer) return route.abort();
       if (answer.wait) await new Promise((r) => setTimeout(r, answer.wait));
       await answer.hold;
-      await route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ data: answer.data }) }).catch(() => undefined);
+      await route
+        .fulfill({
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({ data: answer.data })
+        })
+        .catch(() => undefined);
     });
     const load = async (path: string) => {
       await page.goto(ORIGIN + path);
@@ -251,9 +314,16 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     const many = { ...PRODUCT, variants: { nodes: all.slice(0, 1), pageInfo: { hasNextPage: true, endCursor: 'x' } } };
     const { page, asked } = await open('details', { product: BINDING }, (op, v) => {
       if (op === 'GetProduct') return { data: { product: many } };
-      const found = all.find((x) => x.selectedOptions.every((o: { name: string; value: string }) => v.selectedOptions!.some((s) => s.name === o.name && s.value === o.value)));
+      const found = all.find((x) =>
+        x.selectedOptions.every((o: { name: string; value: string }) =>
+          v.selectedOptions!.some((s) => s.name === o.name && s.value === o.value)
+        )
+      );
       // The first choice's answer comes long after the second's.
-      return { data: { product: { id: PRODUCT.id, variantBySelectedOptions: found } }, wait: v.selectedOptions![0].value === 'Charcoal' ? 600 : 0 };
+      return {
+        data: { product: { id: PRODUCT.id, variantBySelectedOptions: found } },
+        wait: v.selectedOptions![0].value === 'Charcoal' ? 600 : 0
+      };
     });
     try {
       await page.getByRole('heading', { name: 'Deep Orange Soy Candle' }).waitFor();
@@ -264,15 +334,26 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       await expect.poll(() => text(page, '.shop-price')).toMatch(/\$25\.00.*\$30\.00/s);
       await new Promise((r) => setTimeout(r, 800));
       expect(await text(page, '.shop-price')).toMatch(/\$25\.00.*\$30\.00/s);
-      expect(asked.filter((a) => a.op === 'GetProductVariant').at(-1)!.v.selectedOptions).toEqual([{ name: 'Vessel Color', value: 'Sand' }, { name: 'Wax Finish', value: 'Satin' }]);
+      expect(asked.filter((a) => a.op === 'GetProductVariant').at(-1)!.v.selectedOptions).toEqual([
+        { name: 'Vessel Color', value: 'Sand' },
+        { name: 'Wax Finish', value: 'Satin' }
+      ]);
     } finally {
       await page.close();
     }
   });
 
   it('buys through the site’s shared cart, opening it, and says when the site has no cart', async () => {
-    for (const [prepare, said] of [[CART_CONFIG, 'Added to cart.'], ['0', 'The cart is not available here yet.']]) {
-      const { page, asked } = await open('details', { product: BINDING }, (op) => (op === 'CreateCart' ? { data: cartCreated.data } : { data: { product: PRODUCT } }), { prepare });
+    for (const [prepare, said] of [
+      [CART_CONFIG, 'Added to cart.'],
+      ['0', 'The cart is not available here yet.']
+    ]) {
+      const { page, asked } = await open(
+        'details',
+        { product: BINDING },
+        (op) => (op === 'CreateCart' ? { data: cartCreated.data } : { data: { product: PRODUCT } }),
+        { prepare }
+      );
       try {
         await page.getByRole('button', { name: 'Increase quantity' }).click();
         await page.locator('.shop-buy__button').click();
@@ -299,7 +380,12 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   });
 
   it('pages, sorts and filters a collection by Shopify’s answers, and comes back to the same list from its address', async () => {
-    const { page, asked, load, errors } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true }, collectionStore, { path: '/shop/' });
+    const { page, asked, load, errors } = await open(
+      'grid',
+      { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true },
+      collectionStore,
+      { path: '/shop/' }
+    );
     const titles = () => page.locator('.shop-card__title').allInnerTexts();
     try {
       await expect.poll(titles).toEqual(['Candle 1', 'Candle 2']);
@@ -336,7 +422,10 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     const other = { ...PRODUCT, id: 'gid://shopify/Product/2', handle: 'other', title: 'Other candle' };
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
-    const { page, asked } = await open('details', { product: BINDING }, (op, v) => ({ data: { product: v.id === other.id ? other : PRODUCT }, hold: v.id === other.id ? held : undefined }));
+    const { page, asked } = await open('details', { product: BINDING }, (op, v) => ({
+      data: { product: v.id === other.id ? other : PRODUCT },
+      hold: v.id === other.id ? held : undefined
+    }));
     try {
       await page.getByRole('heading', { name: 'Deep Orange Soy Candle' }).waitFor();
       await page.evaluate(`window.change(${JSON.stringify({ product: { ...BINDING, id: other.id, handle: 'other' } })})`);
@@ -369,7 +458,10 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   it('asks for no more of a list that is being replaced, and changes nothing for a filter already as chosen', async () => {
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
-    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2 }, (op, v) => ({ ...collectionStore(op, v)!, hold: v.sortKey === 'PRICE' ? held : undefined }));
+    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2 }, (op, v) => ({
+      ...collectionStore(op, v)!,
+      hold: v.sortKey === 'PRICE' ? held : undefined
+    }));
     const titles = () => page.locator('.shop-card__title').allInnerTexts();
     try {
       await expect.poll(titles).toEqual(['Candle 1', 'Candle 2']);
@@ -399,7 +491,12 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
 
   it('keeps its place when the price range applied is the one already there', async () => {
     const path = `/?candles.show=4&candles.filter=${encodeURIComponent('{"price":{"max":30,"min":5}}')}`;
-    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2 }, (op, v) => (v.filters?.length ? collectionStore(op, { ...v, filters: [] }) : collectionStore(op, v)), { path });
+    const { page, asked } = await open(
+      'grid',
+      { collection: COLLECTION_BINDING, pageSize: 2 },
+      (op, v) => (v.filters?.length ? collectionStore(op, { ...v, filters: [] }) : collectionStore(op, v)),
+      { path }
+    );
     try {
       await expect.poll(() => page.locator('.shop-card__title').count()).toBe(4);
       const before = asked.length;
@@ -433,7 +530,10 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     let gone = false;
     let held: Promise<void> | undefined;
     let release = () => {};
-    const { page, asked } = await open('details', { product: BINDING }, (_op, v) => ({ data: { product: v.id !== PRODUCT.id ? { ...PRODUCT, id: v.id, title: 'Other candle' } : gone ? null : PRODUCT }, hold: v.id === PRODUCT.id ? held : undefined }));
+    const { page, asked } = await open('details', { product: BINDING }, (_op, v) => ({
+      data: { product: v.id !== PRODUCT.id ? { ...PRODUCT, id: v.id, title: 'Other candle' } : gone ? null : PRODUCT },
+      hold: v.id === PRODUCT.id ? held : undefined
+    }));
     const go = (id: string) => page.evaluate(`window.change(${JSON.stringify({ product: { ...BINDING, id } })})`);
     const other = async () => {
       await go('gid://shopify/Product/2');
@@ -460,7 +560,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   });
 
   it('keeps two lists of one collection apart by their anchors', async () => {
-    const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, so_id: 'featured' }, collectionStore, { path: '/?candles.sort=price-down&other.show=4' });
+    const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, so_id: 'featured' }, collectionStore, {
+      path: '/?candles.sort=price-down&other.show=4'
+    });
     try {
       await expect.poll(() => page.locator('.shop-card__title').allInnerTexts()).toEqual(['Candle 1', 'Candle 2']);
       await page.getByRole('button', { name: 'Show more' }).click();
@@ -471,8 +573,12 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   });
 
   it('shows chosen products once each, a page at a time, with no filters to offer', async () => {
-    const bound = [0, 1, 0, 2].map((i) => ({ product: { kind: 'product', connectionId: 'demo', id: NAMES[i].id, handle: NAMES[i].handle } }));
-    const { page, asked, errors } = await open('grid', { source: 'manual', products: bound, pageSize: 2 }, (op) => (op === 'GetProductsById' ? { data: { nodes: NAMES.slice(0, 3) } } : null));
+    const bound = [0, 1, 0, 2].map((i) => ({
+      product: { kind: 'product', connectionId: 'demo', id: NAMES[i].id, handle: NAMES[i].handle }
+    }));
+    const { page, asked, errors } = await open('grid', { source: 'manual', products: bound, pageSize: 2 }, (op) =>
+      op === 'GetProductsById' ? { data: { nodes: NAMES.slice(0, 3) } } : null
+    );
     const titles = () => page.locator('.shop-card__title').allInnerTexts();
     try {
       await expect.poll(titles).toEqual(['Candle 1', 'Candle 2']);
@@ -489,8 +595,37 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   it('quick adds a product of one variant, and opens one with a choice to make', async () => {
     const prepare = `${CART_CONFIG} document.addEventListener('click', (e) => { const a = e.target.closest('a'); if (a) { e.preventDefault(); window.went = a.getAttribute('href'); } });`;
     const variant = (n: number) => ({ id: `gid://shopify/ProductVariant/${n}`, availableForSale: true });
-    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true }, (op, v) => (op === 'CreateCart' ? { data: cartCreated.data } : op === 'GetProductPurchase' ? { data: { product: { id: v.id, requiresSellingPlan: false, variants: { nodes: v.id === NAMES[0].id ? [variant(1)] : [variant(2), variant(3)], pageInfo: { hasNextPage: false, endCursor: null } } } } } : collectionStore(op, v)), { prepare });
-    const added = () => asked.filter((a) => a.op === 'CreateCart' || a.op === 'AddCartLines').flatMap((a) => ((a.v.input as { lines?: Array<{ merchandiseId: string }> } | undefined)?.lines ?? (a.v.lines as Array<{ merchandiseId: string }>)).map((l) => l.merchandiseId));
+    const { page, asked } = await open(
+      'grid',
+      { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true },
+      (op, v) =>
+        op === 'CreateCart'
+          ? { data: cartCreated.data }
+          : op === 'GetProductPurchase'
+            ? {
+                data: {
+                  product: {
+                    id: v.id,
+                    requiresSellingPlan: false,
+                    variants: {
+                      nodes: v.id === NAMES[0].id ? [variant(1)] : [variant(2), variant(3)],
+                      pageInfo: { hasNextPage: false, endCursor: null }
+                    }
+                  }
+                }
+              }
+            : collectionStore(op, v),
+      { prepare }
+    );
+    const added = () =>
+      asked
+        .filter((a) => a.op === 'CreateCart' || a.op === 'AddCartLines')
+        .flatMap((a) =>
+          (
+            (a.v.input as { lines?: Array<{ merchandiseId: string }> } | undefined)?.lines ??
+            (a.v.lines as Array<{ merchandiseId: string }>)
+          ).map((l) => l.merchandiseId)
+        );
     try {
       await page.locator('.shop-card__add').nth(0).click();
       await expect.poll(added).toEqual(['gid://shopify/ProductVariant/1']);
@@ -506,12 +641,28 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   /** A store selling in the US and Canada (#3223): the product's prices in Canadian dollars when asked in Canada. */
   const marketStore = (rest: Store = () => null): Store => {
     const language = (isoCode: string, name: string) => ({ isoCode, name, endonymName: name });
-    const country = (isoCode: string, name: string, currency: string, languages: ReturnType<typeof language>[]) => ({ isoCode, name, currency: { isoCode: currency, name: currency, symbol: '$' }, availableLanguages: languages, defaultLanguage: languages[0] });
+    const country = (isoCode: string, name: string, currency: string, languages: ReturnType<typeof language>[]) => ({
+      isoCode,
+      name,
+      currency: { isoCode: currency, name: currency, symbol: '$' },
+      availableLanguages: languages,
+      defaultLanguage: languages[0]
+    });
     const us = country('US', 'United States', 'USD', [language('EN', 'English')]);
     const ca = country('CA', 'Canada', 'CAD', [language('EN', 'English'), language('FR', 'Français')]);
     const canadian = JSON.parse(JSON.stringify(PRODUCT).replaceAll('"USD"', '"CAD"'));
     return (op, v) => {
-      if (op === 'GetLocalization') return { data: { localization: { country: v.country === 'CA' ? ca : us, language: language('EN', 'English'), availableCountries: [us, ca], availableLanguages: [language('EN', 'English'), language('FR', 'Français')] } } };
+      if (op === 'GetLocalization')
+        return {
+          data: {
+            localization: {
+              country: v.country === 'CA' ? ca : us,
+              language: language('EN', 'English'),
+              availableCountries: [us, ca],
+              availableLanguages: [language('EN', 'English'), language('FR', 'Français')]
+            }
+          }
+        };
       if (op === 'GetProduct') return { data: { product: v.country === 'CA' ? canadian : PRODUCT } };
       return rest(op, v);
     };
@@ -544,7 +695,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     const held = new Promise<void>((done) => (release = done));
     const store = marketStore((op, v) => {
       const answer = collectionStore(op, v);
-      return answer && v.country === 'CA' ? { data: JSON.parse(JSON.stringify(answer.data).replaceAll('"USD"', '"CAD"')), hold: held } : answer;
+      return answer && v.country === 'CA'
+        ? { data: JSON.parse(JSON.stringify(answer.data).replaceAll('"USD"', '"CAD"')), hold: held }
+        : answer;
     });
     const { page, errors } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2 }, store, { prepare: MARKET_CONFIG });
     const prices = () => page.locator('.shop-card .shop-price').allInnerTexts();
@@ -566,12 +719,29 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
 
   it('quick adds in the buyer’s market (#3223)', async () => {
     const variant = { id: 'gid://shopify/ProductVariant/1', availableForSale: true };
-    const store = marketStore((op, v) => (op === 'CreateCart' ? { data: cartCreated.data } : op === 'GetProductPurchase' ? { data: { product: { id: v.id, requiresSellingPlan: false, variants: { nodes: [variant], pageInfo: { hasNextPage: false, endCursor: null } } } } } : collectionStore(op, v)));
-    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true }, store, { prepare: `${CART_CONFIG} ${MARKET_CONFIG} document.cookie = 'so-market-test=CA-EN';` });
+    const store = marketStore((op, v) =>
+      op === 'CreateCart'
+        ? { data: cartCreated.data }
+        : op === 'GetProductPurchase'
+          ? {
+              data: {
+                product: {
+                  id: v.id,
+                  requiresSellingPlan: false,
+                  variants: { nodes: [variant], pageInfo: { hasNextPage: false, endCursor: null } }
+                }
+              }
+            }
+          : collectionStore(op, v)
+    );
+    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, quickAdd: true }, store, {
+      prepare: `${CART_CONFIG} ${MARKET_CONFIG} document.cookie = 'so-market-test=CA-EN';`
+    });
     try {
       await page.locator('.shop-card__add').nth(0).click();
       await expect.poll(() => asked.filter((a) => a.op === 'CreateCart').length).toBe(1);
-      for (const op of ['GetCollection', 'GetProductPurchase', 'CreateCart']) expect(asked.find((a) => a.op === op)!.v, op).toMatchObject({ country: 'CA', language: 'EN' });
+      for (const op of ['GetCollection', 'GetProductPurchase', 'CreateCart'])
+        expect(asked.find((a) => a.op === op)!.v, op).toMatchObject({ country: 'CA', language: 'EN' });
       expect(asked.find((a) => a.op === 'CreateCart')!.v.input).toMatchObject({ buyerIdentity: { countryCode: 'CA' } });
     } finally {
       await page.close();
@@ -580,7 +750,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
 
   it('says it could not load, and tries again', async () => {
     let down = true;
-    const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, errorMessage: 'The shop is resting.' }, (op, v) => (down ? null : collectionStore(op, v)));
+    const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2, errorMessage: 'The shop is resting.' }, (op, v) =>
+      down ? null : collectionStore(op, v)
+    );
     try {
       await page.getByText('The shop is resting.').waitFor({ timeout: 20_000 });
       down = false;
@@ -610,7 +782,18 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     const { page } = await open('details', { product: BINDING }, (op, v) => {
       if (op === 'GetProduct') return { data: { product: many } };
       if (down) return null;
-      return { data: { product: { id: PRODUCT.id, variantBySelectedOptions: all.find((x) => x.selectedOptions.every((o: { name: string; value: string }) => v.selectedOptions!.some((s) => s.name === o.name && s.value === o.value))) } } };
+      return {
+        data: {
+          product: {
+            id: PRODUCT.id,
+            variantBySelectedOptions: all.find((x) =>
+              x.selectedOptions.every((o: { name: string; value: string }) =>
+                v.selectedOptions!.some((s) => s.name === o.name && s.value === o.value)
+              )
+            )
+          }
+        }
+      };
     });
     try {
       await page.getByRole('heading', { name: 'Deep Orange Soy Candle' }).waitFor();
@@ -627,7 +810,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   }, 60_000);
 
   it('searches once a visitor pauses, for what they typed last', async () => {
-    const { page, asked } = await open('search', { variant_layout: 'suggestions' }, (op) => (op === 'PredictiveSearch' ? { data: { predictiveSearch: { products: NAMES.slice(0, 2), collections: [], queries: [] } } } : null));
+    const { page, asked } = await open('search', { variant_layout: 'suggestions' }, (op) =>
+      op === 'PredictiveSearch' ? { data: { predictiveSearch: { products: NAMES.slice(0, 2), collections: [], queries: [] } } } : null
+    );
     try {
       await page.getByRole('searchbox').pressSequentially('candle', { delay: 20 });
       await expect.poll(() => page.locator('.shop-search__link').allInnerTexts()).toEqual(['Candle 1', 'Candle 2']);
@@ -640,7 +825,19 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   });
 
   it('drops what it found for other words as soon as they change', async () => {
-    const { page } = await open('search', { variant_layout: 'suggestions' }, (op, v) => (op === 'PredictiveSearch' ? { data: { predictiveSearch: { products: String(v.query) === 'red' ? NAMES.slice(0, 1) : NAMES.slice(1, 2), collections: [], queries: [] } } } : null));
+    const { page } = await open('search', { variant_layout: 'suggestions' }, (op, v) =>
+      op === 'PredictiveSearch'
+        ? {
+            data: {
+              predictiveSearch: {
+                products: String(v.query) === 'red' ? NAMES.slice(0, 1) : NAMES.slice(1, 2),
+                collections: [],
+                queries: []
+              }
+            }
+          }
+        : null
+    );
     const links = () => page.locator('.shop-search__link').allInnerTexts();
     try {
       await page.getByRole('searchbox').fill('red');
@@ -687,14 +884,22 @@ describe('the shop components in an exported website', () => {
     const s = site(MOCK);
     s.site.markdownMirrors = true;
     const def = Object.values(s.components).find((c) => c.componentId === 'shop.product-grid')!;
-    const page = Object.values(s.pages).find((p) => Object.values(p.nodes).some((n) => n.kind === 'instance' && n.definitionId === def.id))!;
-    for (const n of Object.values(page.nodes)) if (n.kind === 'instance' && n.definitionId === def.id) n.props = { ...n.props, heading: 'Candles we pour', lead: 'Small batches.' };
-    const copies = [...generateProject(s)].filter(([path, source]) => path.endsWith('.md') && source.includes('Candles we pour')).map(([, source]) => source);
+    const page = Object.values(s.pages).find((p) =>
+      Object.values(p.nodes).some((n) => n.kind === 'instance' && n.definitionId === def.id)
+    )!;
+    for (const n of Object.values(page.nodes))
+      if (n.kind === 'instance' && n.definitionId === def.id) n.props = { ...n.props, heading: 'Candles we pour', lead: 'Small batches.' };
+    const copies = [...generateProject(s)]
+      .filter(([path, source]) => path.endsWith('.md') && source.includes('Candles we pour'))
+      .map(([, source]) => source);
     expect(copies.length).toBeGreaterThan(0);
     expect(copies[0]).toMatch(/## Candles we pour\n\nSmall batches\./);
     // Left out where the placement hides it at every size.
-    for (const n of Object.values(page.nodes)) if (n.kind === 'instance' && n.definitionId === def.id) n.overrides = { heading: { base: { hidden: true } } };
-    const hidden = [...generateProject(s)].filter(([path, source]) => path.endsWith('.md') && source.includes('Small batches.')).map(([, source]) => source);
+    for (const n of Object.values(page.nodes))
+      if (n.kind === 'instance' && n.definitionId === def.id) n.overrides = { heading: { base: { hidden: true } } };
+    const hidden = [...generateProject(s)]
+      .filter(([path, source]) => path.endsWith('.md') && source.includes('Small batches.'))
+      .map(([, source]) => source);
     expect(hidden.length).toBeGreaterThan(0);
     for (const source of hidden) expect(source).not.toContain('Candles we pour');
   });
@@ -709,6 +914,7 @@ describe('the shop components in an exported website', () => {
     }
     expect(files.get(`${RUNTIME_DIR}/shop-connection.js`)).toContain('export const samples = null;');
     // Nor in any component or page written from the theme.
-    for (const [path, source] of files) if (/\.(?:svelte|js|ts)$/.test(path)) expect(source, path).not.toMatch(/data-so-editor-only|Sample product/);
+    for (const [path, source] of files)
+      if (/\.(?:svelte|js|ts)$/.test(path)) expect(source, path).not.toMatch(/data-so-editor-only|Sample product/);
   });
 });

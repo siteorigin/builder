@@ -63,13 +63,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'studio-board',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -87,7 +92,9 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
   let errors: string[];
   const state = createStarterState('blank', 'Board', false);
   const def = servicesGrid();
-  def.variantAxes = { tone: { label: 'Tone', default: 'o0', options: { o0: { label: 'Plain' }, o1: { label: 'Soft' }, o2: { label: 'Bold' } } } };
+  def.variantAxes = {
+    tone: { label: 'Tone', default: 'o0', options: { o0: { label: 'Plain' }, o1: { label: 'Soft' }, o2: { label: 'Bold' } } }
+  };
   state.components[def.id] = def;
   const project = JSON.stringify(state).replace(/</g, '\\u003c');
 
@@ -106,7 +113,9 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     page = await (await browser.newContext()).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>preview</title><body>component</body>' }));
+    await page.route(`${PREVIEW}/**`, (route) =>
+      route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>preview</title><body>component</body>' })
+    );
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -119,18 +128,26 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     await page.getByTestId('studio-board').waitFor();
   }
 
-  const asked = () => page.evaluate<Array<{ definitionId: string; variants?: Record<string, string> }>>('window.__asked.map((a) => a.spec)');
+  const asked = () =>
+    page.evaluate<Array<{ definitionId: string; variants?: Record<string, string> }>>('window.__asked.map((a) => a.spec)');
   const released = () => page.evaluate<string[]>('window.__released.slice().sort()');
   const answer = (i: number, ok = true) => page.evaluate(`window.__answer(${i}, ${ok})`);
   const frames = () => page.locator('[data-studio-board-option] iframe');
   /** Each board frame's address, width and whether it is a measuring frame, read in the page (no DOM types here). */
-  const frameFacts = () => page.evaluate<Array<[string, string, boolean]>>(`[...document.querySelectorAll('[data-studio-board-option] iframe')].map((el) => [el.getAttribute('src'), el.style.width, (el.getAttribute('name') ?? '').startsWith('so-measure-')])`);
+  const frameFacts = () =>
+    page.evaluate<Array<[string, string, boolean]>>(
+      `[...document.querySelectorAll('[data-studio-board-option] iframe')].map((el) => [el.getAttribute('src'), el.style.width, (el.getAttribute('name') ?? '').startsWith('so-measure-')])`
+    );
 
   it('prepares a frame for each option at the editor’s width, and choosing one edits it with the board closed', async () => {
     await open();
     await expect.poll(async () => (await asked()).length).toBe(3);
     // Each option's own request, in the axis's order: the look styled on the axis gives way to each frame's option.
-    expect(await asked()).toEqual([{ definitionId: def.id }, { definitionId: def.id, variants: { tone: 'o1' } }, { definitionId: def.id, variants: { tone: 'o2' } }]);
+    expect(await asked()).toEqual([
+      { definitionId: def.id },
+      { definitionId: def.id, variants: { tone: 'o1' } },
+      { definitionId: def.id, variants: { tone: 'o2' } }
+    ]);
     for (const i of [0, 1, 2]) await answer(i);
     await expect.poll(() => frames().count()).toBe(3);
     expect(await frameFacts()).toEqual([
@@ -143,7 +160,10 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(await page.getByTestId('studio-board-hidden').count()).toBe(0);
     await page.getByRole('button', { name: /^Edit Plain/ }).click();
     await page.getByTestId('studio-board').waitFor({ state: 'detached' });
-    expect(await page.evaluate('[window.store.getState().definitionMode.studio, window.store.getState().variantStyle]')).toEqual([{ variants: { tone: 'o0' }, sample: 'defaults' }, null]);
+    expect(await page.evaluate('[window.store.getState().definitionMode.studio, window.store.getState().variantStyle]')).toEqual([
+      { variants: { tone: 'o0' }, sample: 'defaults' },
+      null
+    ]);
     // Every preview the board was given is let go of as it closes.
     await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa', 'k1aaaaaaaaaaaaaaaa', 'k2aaaaaaaaaaaaaaaa']);
   });
@@ -155,7 +175,9 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     await answer(1, false);
     await page.locator('[data-studio-board-option="o1"] [role="alert"]').filter({ hasText: 'It broke.' }).waitFor();
     expect(await page.getByRole('alert').count()).toBe(1);
-    await page.evaluate("window.store.getState().definitionMode.studio.board && window.store.setState((s) => ({ definitionMode: { ...s.definitionMode, studio: { ...s.definitionMode.studio, board: undefined } } }))");
+    await page.evaluate(
+      'window.store.getState().definitionMode.studio.board && window.store.setState((s) => ({ definitionMode: { ...s.definitionMode, studio: { ...s.definitionMode.studio, board: undefined } } }))'
+    );
     await page.getByTestId('studio-board').waitFor({ state: 'detached' });
     await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa']);
     // Prepared once the board had gone: never shown, let go of at once.

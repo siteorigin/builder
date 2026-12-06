@@ -420,7 +420,8 @@ export interface SourceMenu {
 }
 
 /** The same file of the import's pictures, or of the review's downloads, as two references naming it share it. */
-export const pictureFile = (m: Pick<SourceMedia, 'path' | 'downloaded'>) => (m.path === undefined ? undefined : `${m.downloaded ? 'downloaded' : 'source'}\n${m.path}`);
+export const pictureFile = (m: Pick<SourceMedia, 'path' | 'downloaded'>) =>
+  m.path === undefined ? undefined : `${m.downloaded ? 'downloaded' : 'source'}\n${m.path}`;
 
 /**
  * The most new posts one import brings (#3652): those already in the project are counted apart, up to as many again,
@@ -435,7 +436,13 @@ export const MAX_IMPORT_PAGES = 200;
  * `source` again brings (null: a source whose posts can't be known again), or with `here`, beyond as many again of
  * those already in the project.
  */
-export function overLimit(n: number, [one, many]: [string, string], max: number, source: 'export' | 'dump' | 'folder' | null, here = false): string {
+export function overLimit(
+  n: number,
+  [one, many]: [string, string],
+  max: number,
+  source: 'export' | 'dump' | 'folder' | null,
+  here = false
+): string {
   const what = `${n.toLocaleString('en')} more ${n === 1 ? one : many}`;
   const most = max.toLocaleString('en');
   if (here) return `${what} already in the project: an import updates at most ${most}.`;

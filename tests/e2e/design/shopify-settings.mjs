@@ -36,42 +36,46 @@ const GOOD_TOKEN = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6';
 const BAD_TOKEN = 'f0e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5';
 
 // ---- Shopify, answered in the main process ----
-await app.evaluate(async (_electron, { store, empty, paused, bad }) => {
-  const real = globalThis.fetch.bind(globalThis);
-  const fake = (globalThis.__soShopifyFake = { hang: false, offline: false });
-  const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  globalThis.fetch = async (input, init = {}) => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-    const host = url.hostname;
-    const shopify = host === 'mock.shop' || host.endsWith('.mock.shop') || host.endsWith('.myshopify.com');
-    if (!shopify) return real(input, init);
-    if (fake.hang)
-      return new Promise((_, reject) => {
-        const signal = init.signal;
-        if (signal?.aborted) return reject(new DOMException('aborted', 'AbortError'));
-        signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
-      });
-    if (fake.offline) throw new TypeError('fetch failed');
-    if (!host.endsWith('.myshopify.com')) return real(input, init);
-    const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
-    const token = Object.entries(headers).find(([k]) => k.includes('token'))?.[1];
-    if (token === bad) return json({ errors: [{ message: 'Unauthorized' }] }, 401);
-    if (host === paused) return json({ errors: [{ message: 'Unavailable Shop' }] }, 402);
-    const body = JSON.parse(String(init.body));
-    const op = /^(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(body.query)?.[1];
-    if (op === 'ShopIdentity') return json({ data: { shop: { name: 'Harbour Lane Goods' }, localization: { country: { currency: { isoCode: 'NZD' } } } } });
-    if (host === empty) {
-      const page = { hasNextPage: false, hasPreviousPage: false, startCursor: null, endCursor: null };
-      if (op === 'ListProducts') return json({ data: { products: { pageInfo: page, nodes: [] } } });
-      if (op === 'ListCollections') return json({ data: { collections: { pageInfo: page, nodes: [] } } });
-    }
-    // The live store is Mock.shop's coffee catalogue.
-    const h = { ...headers };
-    for (const k of Object.keys(h)) if (k.includes('token') || k.includes('buyer')) delete h[k];
-    if (host === store || host === empty) return real('https://coffee.mock.shop/api', { ...init, headers: h, redirect: 'follow' });
-    return json({ errors: [{ message: 'Not Found' }] }, 404);
-  };
-}, { store: STORE, empty: EMPTY, paused: PAUSED, bad: BAD_TOKEN });
+await app.evaluate(
+  async (_electron, { store, empty, paused, bad }) => {
+    const real = globalThis.fetch.bind(globalThis);
+    const fake = (globalThis.__soShopifyFake = { hang: false, offline: false });
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      const host = url.hostname;
+      const shopify = host === 'mock.shop' || host.endsWith('.mock.shop') || host.endsWith('.myshopify.com');
+      if (!shopify) return real(input, init);
+      if (fake.hang)
+        return new Promise((_, reject) => {
+          const signal = init.signal;
+          if (signal?.aborted) return reject(new DOMException('aborted', 'AbortError'));
+          signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      if (fake.offline) throw new TypeError('fetch failed');
+      if (!host.endsWith('.myshopify.com')) return real(input, init);
+      const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+      const token = Object.entries(headers).find(([k]) => k.includes('token'))?.[1];
+      if (token === bad) return json({ errors: [{ message: 'Unauthorized' }] }, 401);
+      if (host === paused) return json({ errors: [{ message: 'Unavailable Shop' }] }, 402);
+      const body = JSON.parse(String(init.body));
+      const op = /^(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(body.query)?.[1];
+      if (op === 'ShopIdentity')
+        return json({ data: { shop: { name: 'Harbour Lane Goods' }, localization: { country: { currency: { isoCode: 'NZD' } } } } });
+      if (host === empty) {
+        const page = { hasNextPage: false, hasPreviousPage: false, startCursor: null, endCursor: null };
+        if (op === 'ListProducts') return json({ data: { products: { pageInfo: page, nodes: [] } } });
+        if (op === 'ListCollections') return json({ data: { collections: { pageInfo: page, nodes: [] } } });
+      }
+      // The live store is Mock.shop's coffee catalogue.
+      const h = { ...headers };
+      for (const k of Object.keys(h)) if (k.includes('token') || k.includes('buyer')) delete h[k];
+      if (host === store || host === empty) return real('https://coffee.mock.shop/api', { ...init, headers: h, redirect: 'follow' });
+      return json({ errors: [{ message: 'Not Found' }] }, 404);
+    };
+  },
+  { store: STORE, empty: EMPTY, paused: PAUSED, bad: BAD_TOKEN }
+);
 const fake = (patch) => app.evaluate((_e, p) => Object.assign(globalThis.__soShopifyFake, p), patch);
 
 await win.waitForSelector('.welcome');
@@ -90,7 +94,11 @@ async function shot(state, check, { themes = ['light', 'dark'], before } = {}) {
     if (before) await before();
     await win.mouse.move(2, 600);
     await pause(250);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path });
@@ -115,12 +123,20 @@ const settled = async () => {
   await pause(800);
 };
 /** Wait for every product image the panel shows to have loaded (or failed). */
-const images = () => win.waitForFunction((p) => [...document.querySelectorAll(`${p} img`)].every((i) => i.complete), panel, { timeout: 30000 }).then(() => pause(300));
+const images = () =>
+  win
+    .waitForFunction((p) => [...document.querySelectorAll(`${p} img`)].every((i) => i.complete), panel, { timeout: 30000 })
+    .then(() => pause(300));
 const field = (label) => win.locator(panel).getByLabel(label);
 
 // ---- A populated business site ----
 // Site settings needs no preview, so only the editor is waited for: a busy machine can take minutes to start one.
-const made = await win.evaluate((o) => window.builder.projects.create(o), { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const made = await win.evaluate((o) => window.builder.projects.create(o), {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 if (!made.ok) throw new Error(`could not create the project: ${made.message ?? JSON.stringify(made)}`);
 await win.waitForSelector('.editor');
 await pause(1500);
@@ -155,13 +171,19 @@ await blur();
 await shot('demo-tested', `${panel} .shopify-result`, { before: top });
 await button('Connect').click();
 await settled();
-await win.locator(panel).getByRole('button', { name: /Switch to my store/ }).waitFor({ timeout: 30000 });
+await win
+  .locator(panel)
+  .getByRole('button', { name: /Switch to my store/ })
+  .waitFor({ timeout: 30000 });
 await images();
 await blur();
 await shot('demo-connected', `${panel} .shopify-catalog`, { before: top });
 
 // ---- Switching to a live store: each state a test can come to ----
-await win.locator(panel).getByRole('button', { name: /Switch to my store/ }).click();
+await win
+  .locator(panel)
+  .getByRole('button', { name: /Switch to my store/ })
+  .click();
 await field('Store address').waitFor();
 await blur();
 await shot('switch-start', `${panel} input[placeholder="your-store.myshopify.com"]`, { themes: ['light'], before: top });
@@ -183,9 +205,16 @@ await tryStore('live-empty', EMPTY, GOOD_TOKEN);
 await tryStore('live-paused', PAUSED, GOOD_TOKEN);
 await tryStore('live-tested', STORE, GOOD_TOKEN, { themes: ['light', 'dark'] });
 
-await win.locator(panel).getByRole('button', { name: /Switch to this store|Save|Connect/ }).last().click();
+await win
+  .locator(panel)
+  .getByRole('button', { name: /Switch to this store|Save|Connect/ })
+  .last()
+  .click();
 await settled();
-await win.locator(panel).getByRole('button', { name: /Replace token/ }).waitFor({ timeout: 30000 });
+await win
+  .locator(panel)
+  .getByRole('button', { name: /Replace token/ })
+  .waitFor({ timeout: 30000 });
 await images();
 await blur();
 await shot('live-connected', `${panel} .shopify-catalog`, { before: top });
@@ -199,7 +228,10 @@ await button('Cancel').click();
 await pause(400);
 
 // ---- Replacing the token ----
-await win.locator(panel).getByRole('button', { name: /Replace token/ }).click();
+await win
+  .locator(panel)
+  .getByRole('button', { name: /Replace token/ })
+  .click();
 await field('Public access token').waitFor();
 await blur();
 await shot('replace-token', `${panel} input.shopify-token`, { themes: ['light'], before: top });
@@ -208,7 +240,12 @@ await pause(400);
 
 // ---- The storefront note under Site settings > Deployment ----
 await choose('deployment').catch(() => undefined);
-if (await win.locator(`${view} .ssv-group[data-ssv-group="deployment"]:not([hidden])`).isVisible().catch(() => false))
+if (
+  await win
+    .locator(`${view} .ssv-group[data-ssv-group="deployment"]:not([hidden])`)
+    .isVisible()
+    .catch(() => false)
+)
   await shot('deployment-storefront', `${view} .ssv-group[data-ssv-group="deployment"]:not([hidden])`, { themes: ['light'], before: top });
 await choose('commerce');
 
@@ -225,7 +262,13 @@ await shot('disconnected', panel, { themes: ['light'], before: top });
 // ---- Undone: the store is back, saved but not tested since ----
 await win.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+z`);
 await pause(1500);
-if (await win.locator(panel).getByRole('button', { name: 'Disconnect', exact: true }).isVisible().catch(() => false)) {
+if (
+  await win
+    .locator(panel)
+    .getByRole('button', { name: 'Disconnect', exact: true })
+    .isVisible()
+    .catch(() => false)
+) {
   await blur();
   await shot('restored-untested', panel, { themes: ['light'], before: top });
 }

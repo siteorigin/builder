@@ -54,12 +54,21 @@ async function shot(state, check, { themes = THEMES, before, hover = false, whol
     if (before) await before();
     if (!hover) await win.mouse.move(2, 450);
     await pause(150);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     // Captured through CDP so the 2x device scale holds (Playwright's own screenshot renders at 1x here).
-    const b = whole ? { x: 0, y: 0, ...(await win.evaluate(() => ({ width: innerWidth, height: innerHeight }))) } : await win.locator('.dock').boundingBox();
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+    const b = whole
+      ? { x: 0, y: 0, ...(await win.evaluate(() => ({ width: innerWidth, height: innerHeight }))) }
+      : await win.locator('.dock').boundingBox();
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+    });
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
     console.log('wrote', path);
@@ -70,15 +79,19 @@ async function shot(state, check, { themes = THEMES, before, hover = false, whol
 const scrollTo = (top) => win.evaluate(([sel, t]) => (document.querySelector(sel).scrollTop = t), [SCROLLER, top]);
 /** Scroll the panel so `sel` sits `offset` pixels below its top edge, clear of the sticky header. */
 const scrollToEl = async (sel, offset = 120) => {
-  const top = await win.evaluate(([s, scr, o]) => {
-    const el = document.querySelector(s);
-    if (!el) throw new Error(`nothing matches ${s}`);
-    const box = document.querySelector(scr);
-    return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
-  }, [sel, SCROLLER, offset]);
+  const top = await win.evaluate(
+    ([s, scr, o]) => {
+      const el = document.querySelector(s);
+      if (!el) throw new Error(`nothing matches ${s}`);
+      const box = document.querySelector(scr);
+      return el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - o;
+    },
+    [sel, SCROLLER, offset]
+  );
   await scrollTo(top);
 };
-const apply = (operations, label) => win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([ops, l]) => window.builder.project.apply({ operations: ops }, { label: l }), [operations, label]);
 const mustApply = async (operations, label) => {
   const r = await apply(operations, label);
   if (!r?.ok) throw new Error(`could not apply "${label}": ${JSON.stringify(r?.error)}`);
@@ -91,7 +104,10 @@ const openYours = async () => {
 const blur = () => win.evaluate(() => document.activeElement?.blur());
 
 // ---- A populated business site, open in the editor ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
@@ -111,7 +127,12 @@ await mustApply(
     { type: 'token.create', group: 'space', label: 'Card gap', value: '28px' },
     { type: 'token.create', group: 'radius', label: 'Soft corners', value: '14px' },
     { type: 'token.create', group: 'font', label: 'Quote font', value: "Georgia, 'Times New Roman', serif" },
-    { type: 'token.create', group: 'text', label: 'Callout', value: { family: { token: 'font.body' }, size: '1.25rem', weight: 500, lineHeight: '1.5', tracking: '0em' } }
+    {
+      type: 'token.create',
+      group: 'text',
+      label: 'Callout',
+      value: { family: { token: 'font.body' }, size: '1.25rem', weight: 500, lineHeight: '1.5', tracking: '0em' }
+    }
   ],
   'Design capture: add your own styles'
 );
@@ -133,25 +154,23 @@ await shot('rows', `${SECTION} .ss-custom-row`, { before: () => scrollToEl(`${PA
 await shot('rows-end', `${SECTION} .ss-new-style`, { before: () => scrollToEl(`${SECTION} .ss-new-style`, 520) });
 
 // ---- Hover on a row: what the pointer reveals ----
-await shot(
-  'row-hover',
-  `${SECTION} .ss-custom-row`,
-  {
-    themes: ['light'],
-    hover: true,
-    before: async () => {
-      await scrollToEl(`${PANEL} .section:has(.ss-custom)`, 70);
-      await pause(100);
-      const b = await win.locator(`${SECTION} .ss-custom-row[data-token-id="space.custom-card-gap"]`).boundingBox();
-      await win.mouse.move(b.x + b.width / 2, b.y + 14);
-    }
+await shot('row-hover', `${SECTION} .ss-custom-row`, {
+  themes: ['light'],
+  hover: true,
+  before: async () => {
+    await scrollToEl(`${PANEL} .section:has(.ss-custom)`, 70);
+    await pause(100);
+    const b = await win.locator(`${SECTION} .ss-custom-row[data-token-id="space.custom-card-gap"]`).boundingBox();
+    await win.mouse.move(b.x + b.width / 2, b.y + 14);
   }
-);
+});
 
 // ---- Removing the style in use: the step that asks what takes its place ----
 await seaRow.getByRole('button', { name: 'Remove Sea glass' }).click();
 await pause(300);
-await shot('remove-step', `${SECTION} .ss-custom-row [role="group"]`, { before: () => scrollToEl(`${SECTION} .ss-custom-row[data-token-id="color.custom-sea-glass"]`, 80) });
+await shot('remove-step', `${SECTION} .ss-custom-row [role="group"]`, {
+  before: () => scrollToEl(`${SECTION} .ss-custom-row[data-token-id="color.custom-sea-glass"]`, 80)
+});
 await seaRow.getByRole('button', { name: 'Cancel' }).click();
 await pause(200);
 // The step opens its row to show itself; close it again so the list is back at rest.
@@ -172,7 +191,10 @@ await shot('form-ready', `${SECTION} .ss-new-style`, { before: () => scrollToEl(
 await form.getByLabel('Value').fill('seaweed');
 await form.getByRole('button', { name: /Add/ }).click();
 await pause(300);
-await shot('form-refused', `${SECTION} .ss-new-style .field-error`, { themes: ['light'], before: () => scrollToEl(`${SECTION} .ss-new-style`, 300) });
+await shot('form-refused', `${SECTION} .ss-new-style .field-error`, {
+  themes: ['light'],
+  before: () => scrollToEl(`${SECTION} .ss-new-style`, 300)
+});
 await form.getByLabel('Value').fill('');
 await form.getByLabel('Name').fill('');
 await pause(150);
@@ -191,11 +213,16 @@ const rowOf = (id) => `${SECTION} .ss-custom-row[data-token-id="${id}"]`;
 await toggleOf('color.custom-sea-glass').click();
 await pause(250);
 await blur();
-await shot('open-color', `${rowOf('color.custom-sea-glass')} input.mono`, { before: () => scrollToEl(rowOf('color.custom-sea-glass'), 80) });
+await shot('open-color', `${rowOf('color.custom-sea-glass')} input.mono`, {
+  before: () => scrollToEl(rowOf('color.custom-sea-glass'), 80)
+});
 await toggleOf('color.custom-button-hover').click();
 await pause(250);
 await blur();
-await shot('open-linked', `${rowOf('color.custom-button-hover')} select`, { themes: ['light'], before: () => scrollToEl(rowOf('color.custom-button-hover'), 80) });
+await shot('open-linked', `${rowOf('color.custom-button-hover')} select`, {
+  themes: ['light'],
+  before: () => scrollToEl(rowOf('color.custom-button-hover'), 80)
+});
 await toggleOf('color.custom-button-hover').click();
 await pause(200);
 
@@ -222,7 +249,10 @@ await shot('narrow-end', `${SECTION} .ss-new-style`, { themes: ['light'], before
 await toggleOf('font.custom-quote-font').click();
 await pause(250);
 await blur();
-await shot('narrow-open-font', `${rowOf('font.custom-quote-font')} select`, { themes: ['light'], before: () => scrollToEl(rowOf('font.custom-quote-font'), 80) });
+await shot('narrow-open-font', `${rowOf('font.custom-quote-font')} select`, {
+  themes: ['light'],
+  before: () => scrollToEl(rowOf('font.custom-quote-font'), 80)
+});
 await toggleOf('font.custom-quote-font').click();
 await pause(200);
 

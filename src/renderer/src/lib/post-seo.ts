@@ -43,7 +43,10 @@ export function postSeoEdit(entry: EntryDoc, change: PostSeoChange): PostSeoEdit
       return text !== (seo.description ?? '') ? { fields: { description: text }, label: 'Change post description' } : null;
     }
     case 'socialImage':
-      return { fields: { socialImage: change.assetId || null }, label: change.assetId ? 'Change post sharing image' : 'Use the default sharing image' };
+      return {
+        fields: { socialImage: change.assetId || null },
+        label: change.assetId ? 'Change post sharing image' : 'Use the default sharing image'
+      };
     case 'canonical':
       return { fields: { canonical: change.url }, label: change.url ? 'Change post canonical URL' : 'Clear post canonical URL' };
     case 'noindex':
@@ -52,7 +55,10 @@ export function postSeoEdit(entry: EntryDoc, change: PostSeoChange): PostSeoEdit
       return { fields: { searchHidden: change.on }, label: change.on ? 'Hide post from site search' : 'Show post in site search' };
     case 'structuredType':
       if ((seo.structuredType ?? null) === change.type) return null;
-      return { fields: { structuredType: change.type }, label: change.type ? `Make post ${typePhrase(change.type)} for search engines` : 'Use the collection’s type for search engines' };
+      return {
+        fields: { structuredType: change.type },
+        label: change.type ? `Make post ${typePhrase(change.type)} for search engines` : 'Use the collection’s type for search engines'
+      };
   }
 }
 
@@ -87,7 +93,10 @@ export function seoSlugUnsaved(workspaceKey: string | undefined, post: PostRef, 
  * and Save draft wait for it and hear when it was refused. Resolves to the project's answer, or null when refused.
  */
 export function savePostSeo(post: PostRef, edit: PostSeoEdit): Promise<Array<Record<string, unknown>> | null> {
-  const saved = applyOps([{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, ...edit.fields } as never], edit.label);
+  const saved = applyOps(
+    [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, ...edit.fields } as never],
+    edit.label
+  );
   followPostChange(post, saved);
   return saved;
 }

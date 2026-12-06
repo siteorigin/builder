@@ -4,7 +4,22 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { keepViewValid } from '@shared/model';
-import { inGroup, duplicateOps, extendTo, groupOf, liveSet, moveIntoOps, moveStepOps, moveToPageOps, rangeOf, removeOps, toggle, besideOf, type LayerSet, type PickResult } from '../../src/renderer/src/lib/layer-set';
+import {
+  inGroup,
+  duplicateOps,
+  extendTo,
+  groupOf,
+  liveSet,
+  moveIntoOps,
+  moveStepOps,
+  moveToPageOps,
+  rangeOf,
+  removeOps,
+  toggle,
+  besideOf,
+  type LayerSet,
+  type PickResult
+} from '../../src/renderer/src/lib/layer-set';
 
 /** The Business starter: Home holds hero, logos, features, media, stats, gallery, testimonials, cta. */
 function business() {
@@ -14,16 +29,39 @@ function business() {
   const owner: OwnerRef = { kind: 'page', id: homeId };
   const roots = s.pages[homeId].rootIds;
   const byComponent = (componentId: string, st: ProjectState = s, pageId = homeId) =>
-    st.pages[pageId].rootIds.find((id) => st.components[(st.pages[pageId].nodes[id] as InstanceNode).definitionId]?.componentId === componentId)!;
-  return { s, homeId, aboutId, owner, roots, gallery: byComponent('media.gallery'), testimonials: byComponent('testimonials.grid'), byComponent };
+    st.pages[pageId].rootIds.find(
+      (id) => st.components[(st.pages[pageId].nodes[id] as InstanceNode).definitionId]?.componentId === componentId
+    )!;
+  return {
+    s,
+    homeId,
+    aboutId,
+    owner,
+    roots,
+    gallery: byComponent('media.gallery'),
+    testimonials: byComponent('testimonials.grid'),
+    byComponent
+  };
 }
 const at = (owner: OwnerRef, nodeId: string): ElementRef => ({ owner, instancePath: [], nodeId });
 
 /** Business Home with a Section on top holding three headings, side by side in its "content" slot. */
 function withSlot() {
   const t = business();
-  let s = apply(t.s, [{ type: 'node.insert', newNodeId: 'n_holder', owner: t.owner, parentId: null, index: 0, componentId: 'layout.section' }]).state;
-  s = apply(s, ['One', 'Two', 'Three'].map((text): EditOperation => ({ type: 'node.insert', owner: t.owner, parentId: 'n_holder', slot: 'content', primitive: 'heading', text }))).state;
+  let s = apply(t.s, [
+    { type: 'node.insert', newNodeId: 'n_holder', owner: t.owner, parentId: null, index: 0, componentId: 'layout.section' }
+  ]).state;
+  s = apply(
+    s,
+    ['One', 'Two', 'Three'].map((text): EditOperation => ({
+      type: 'node.insert',
+      owner: t.owner,
+      parentId: 'n_holder',
+      slot: 'content',
+      primitive: 'heading',
+      text
+    }))
+  ).state;
   const slot = () => (s.pages[t.homeId].nodes.n_holder as InstanceNode).slots!.content;
   const [h1, h2, h3] = slot();
   return { ...t, s, h1, h2, h3, slotOf: (st: ProjectState) => (st.pages[t.homeId].nodes.n_holder as InstanceNode).slots!.content };
@@ -72,7 +110,14 @@ describe('picking several layers in Layers', () => {
     expect(less.selection).toEqual(at(t.owner, t.roots[3]));
     expect(less.layerSet?.ids).toEqual([t.roots[1], t.roots[3]]);
     // Equally near above and below: the one above.
-    const mid = picked(toggle(home, at(t.owner, t.roots[3]), { owner: t.owner, ids: [t.roots[1], t.roots[3], t.roots[5]], anchor: t.roots[1] }, at(t.owner, t.roots[3])));
+    const mid = picked(
+      toggle(
+        home,
+        at(t.owner, t.roots[3]),
+        { owner: t.owner, ids: [t.roots[1], t.roots[3], t.roots[5]], anchor: t.roots[1] },
+        at(t.owner, t.roots[3])
+      )
+    );
     expect(mid.selection).toEqual(at(t.owner, t.roots[1]));
     // Down to one: no set; then none.
     const one = picked(toggle(home, less.selection, less.layerSet, at(t.owner, t.roots[1])));
@@ -88,31 +133,50 @@ describe('picking several layers in Layers', () => {
     expect(above).toEqual({ selection: at(t.owner, r[1]), layerSet: { owner: t.owner, ids: [r[1], r[3]], anchor: r[1] } });
     const three: LayerSet = { owner: t.owner, ids: [r[1], r[3], r[5]], anchor: r[1] };
     // Taking the anchor away: the next range starts at the selection.
-    expect(picked(toggle(home, at(t.owner, r[5]), three, at(t.owner, r[1]))).layerSet).toEqual({ owner: t.owner, ids: [r[3], r[5]], anchor: r[5] });
+    expect(picked(toggle(home, at(t.owner, r[5]), three, at(t.owner, r[1]))).layerSet).toEqual({
+      owner: t.owner,
+      ids: [r[3], r[5]],
+      anchor: r[5]
+    });
     // Taking another away: the anchor stays.
-    expect(picked(toggle(home, at(t.owner, r[5]), three, at(t.owner, r[3]))).layerSet).toEqual({ owner: t.owner, ids: [r[1], r[5]], anchor: r[1] });
+    expect(picked(toggle(home, at(t.owner, r[5]), three, at(t.owner, r[3]))).layerSet).toEqual({
+      owner: t.owner,
+      ids: [r[1], r[5]],
+      anchor: r[1]
+    });
     // The selection leaving passes to the nearest one left, below when that is nearer.
     const near = picked(toggle(home, at(t.owner, r[3]), { owner: t.owner, ids: [r[0], r[3], r[4]], anchor: r[0] }, at(t.owner, r[3])));
     expect(near.selection).toEqual(at(t.owner, r[4]));
   });
 
-  it('a pick that can\'t join never replaces what is selected: it says why, and with nothing selected it selects alone', () => {
+  it("a pick that can't join never replaces what is selected: it says why, and with nothing selected it selects alone", () => {
     const t = business();
     const home = t.s.pages[t.homeId];
     const hOwner: OwnerRef = { kind: 'shell', id: 'header' };
     // A header with two layers side by side, as a synthetic tree: still selected one at a time.
-    const header: NodeTree = { rootIds: ['n_hdr_a', 'n_hdr_b'], nodes: { n_hdr_a: { id: 'n_hdr_a', kind: 'divider' }, n_hdr_b: { id: 'n_hdr_b', kind: 'divider' } } } as unknown as NodeTree;
-    expect(extendTo(header, at(hOwner, 'n_hdr_a'), null, at(hOwner, 'n_hdr_b'))).toEqual({ refused: expect.stringMatching(/shared header and footer/) });
-    expect(toggle(header, at(hOwner, 'n_hdr_a'), null, at(hOwner, 'n_hdr_b'))).toEqual({ refused: expect.stringMatching(/shared header and footer/) });
+    const header: NodeTree = {
+      rootIds: ['n_hdr_a', 'n_hdr_b'],
+      nodes: { n_hdr_a: { id: 'n_hdr_a', kind: 'divider' }, n_hdr_b: { id: 'n_hdr_b', kind: 'divider' } }
+    } as unknown as NodeTree;
+    expect(extendTo(header, at(hOwner, 'n_hdr_a'), null, at(hOwner, 'n_hdr_b'))).toEqual({
+      refused: expect.stringMatching(/shared header and footer/)
+    });
+    expect(toggle(header, at(hOwner, 'n_hdr_a'), null, at(hOwner, 'n_hdr_b'))).toEqual({
+      refused: expect.stringMatching(/shared header and footer/)
+    });
     // Two page sections selected, then Cmd on a header layer: refused, so the two stay selected.
     const set: LayerSet = { owner: t.owner, ids: [t.gallery, t.testimonials], anchor: t.gallery };
-    expect(toggle(header, at(t.owner, t.testimonials), set, at(hOwner, 'n_hdr_a'))).toEqual({ refused: expect.stringMatching(/shared header and footer/) });
+    expect(toggle(header, at(t.owner, t.testimonials), set, at(hOwner, 'n_hdr_a'))).toEqual({
+      refused: expect.stringMatching(/shared header and footer/)
+    });
     // A part of a placement, with a section selected: refused; with nothing selected, it is selected alone.
     const part: ElementRef = { owner: t.owner, instancePath: [t.gallery], nodeId: 'n_part', partId: 'title' };
     expect(extendTo(home, at(t.owner, t.testimonials), set, part)).toEqual({ refused: expect.stringMatching(/Parts of a component/) });
     expect(toggle(home, null, null, part)).toEqual({ selection: part, layerSet: null });
     // A layer of another page's tree selected (shown elsewhere): a Shift pick here can't extend it.
-    expect(extendTo(home, at({ kind: 'page', id: t.aboutId }, t.s.pages[t.aboutId].rootIds[0]), null, at(t.owner, t.gallery))).toEqual({ refused: expect.stringMatching(/side by side/) });
+    expect(extendTo(home, at({ kind: 'page', id: t.aboutId }, t.s.pages[t.aboutId].rootIds[0]), null, at(t.owner, t.gallery))).toEqual({
+      refused: expect.stringMatching(/side by side/)
+    });
   });
 
   it('refuses layers that are not side by side, or that are shared header and footer layers, and says why', () => {
@@ -122,16 +186,23 @@ describe('picking several layers in Layers', () => {
     const section = home.nodes[t.gallery] as InstanceNode;
     const s2 = apply(t.s, [{ type: 'node.insert', owner: t.owner, parentId: null, index: 0, componentId: 'layout.section' }]).state;
     const sectionId = s2.pages[t.homeId].rootIds[0];
-    const s3 = apply(s2, [{ type: 'node.insert', owner: t.owner, parentId: sectionId, slot: 'content', primitive: 'heading', text: 'Inside' }]).state;
+    const s3 = apply(s2, [
+      { type: 'node.insert', owner: t.owner, parentId: sectionId, slot: 'content', primitive: 'heading', text: 'Inside' }
+    ]).state;
     const inner = (s3.pages[t.homeId].nodes[sectionId] as InstanceNode).slots!.content[0];
     const r = extendTo(s3.pages[t.homeId], at(t.owner, t.gallery), null, at(t.owner, inner));
     expect(r).toEqual({ refused: expect.stringMatching(/side by side/) });
-    expect(toggle(s3.pages[t.homeId], at(t.owner, t.gallery), null, at(t.owner, inner))).toEqual({ refused: expect.stringMatching(/side by side/) });
+    expect(toggle(s3.pages[t.homeId], at(t.owner, t.gallery), null, at(t.owner, inner))).toEqual({
+      refused: expect.stringMatching(/side by side/)
+    });
     expect(section.kind).toBe('instance');
     // The shared header's layers are selected one at a time.
     const header = t.s.site.shell.header;
     const hOwner: OwnerRef = { kind: 'shell', id: 'header' };
-    if (header.rootIds.length > 1) expect(extendTo(header, at(hOwner, header.rootIds[0]), null, at(hOwner, header.rootIds[1]))).toEqual({ refused: expect.stringMatching(/shared header and footer/) });
+    if (header.rootIds.length > 1)
+      expect(extendTo(header, at(hOwner, header.rootIds[0]), null, at(hOwner, header.rootIds[1]))).toEqual({
+        refused: expect.stringMatching(/shared header and footer/)
+      });
     const root = header.rootIds[0];
     expect(toggle(header, at(hOwner, root), null, at(hOwner, root))).toEqual({ selection: null, layerSet: null });
   });
@@ -172,7 +243,8 @@ describe('picking several layers in Layers', () => {
     const dup = apply(t.s, [{ type: 'page.duplicate', pageId: t.homeId }]);
     const copyId = dup.results[0].pageId as string;
     const sel = at({ kind: 'page', id: copyId }, dup.state.pages[copyId].rootIds[0]);
-    const kept = (st: ProjectState, selection: ElementRef | null, pageId = t.homeId) => keepViewValid(st, { pageId, selection, definitionMode: null });
+    const kept = (st: ProjectState, selection: ElementRef | null, pageId = t.homeId) =>
+      keepViewValid(st, { pageId, selection, definitionMode: null });
     expect(kept(dup.state, sel, copyId)).not.toHaveProperty('selection');
     // Selected on the copy while Home shows: kept while the copy is there, gone with it.
     expect(kept(dup.state, sel)).not.toHaveProperty('selection');
@@ -183,7 +255,9 @@ describe('picking several layers in Layers', () => {
     // Redone: the copy is back, and nothing on it is selected while Home shows.
     expect(kept(dup.state, undone.selection ?? null, undone.pageId)).toStrictEqual({ pageId: t.homeId, definitionMode: null });
     expect(kept(t.s, at(t.owner, t.gallery))).not.toHaveProperty('selection');
-    expect(kept(t.s, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: t.s.site.shell.header.rootIds[0] })).not.toHaveProperty('selection');
+    expect(
+      kept(t.s, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: t.s.site.shell.header.rootIds[0] })
+    ).not.toHaveProperty('selection');
     expect(kept(t.s, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: 'n_gone' })).toHaveProperty('selection', null);
     expect(kept(t.s, null)).not.toHaveProperty('selection');
   });
@@ -195,7 +269,11 @@ describe('picking several layers in Layers', () => {
     const live = liveSet(moved.pages[n.homeId], at(n.owner, n.h2), set);
     expect(live?.ids).toEqual([n.h1, n.h2]);
     // Its menu is its own again: the layer moved away is not one of the group, though it was picked with it.
-    expect([inGroup(live, at(n.owner, n.h1)), inGroup(live, at(n.owner, n.h3)), inGroup(live, { ...at(n.owner, n.h1), instancePath: [n.h1] })]).toEqual([true, false, false]);
+    expect([
+      inGroup(live, at(n.owner, n.h1)),
+      inGroup(live, at(n.owner, n.h3)),
+      inGroup(live, { ...at(n.owner, n.h1), instancePath: [n.h1] })
+    ]).toEqual([true, false, false]);
     // The selection itself moved away: the set no longer applies.
     expect(liveSet(moved.pages[n.homeId], at(n.owner, n.h3), set)).toBeNull();
   });
@@ -243,7 +321,9 @@ describe('each action on several layers is one change that keeps their order', (
 
   it('refuses a duplicate placed past the end of its list, and keeps a single duplicate right after its original', () => {
     const t = business();
-    expect(() => apply(t.s, [{ type: 'node.duplicate', owner: t.owner, nodeId: t.gallery, index: t.roots.length + 1 }])).toThrow(/past the end/);
+    expect(() => apply(t.s, [{ type: 'node.duplicate', owner: t.owner, nodeId: t.gallery, index: t.roots.length + 1 }])).toThrow(
+      /past the end/
+    );
     const first = apply(t.s, [{ type: 'node.duplicate', owner: t.owner, nodeId: t.gallery, index: 0 }]);
     expect(ids(first.state, t.homeId)[0]).toBe(first.results[0].nodeId);
     const last = apply(t.s, [{ type: 'node.duplicate', owner: t.owner, nodeId: t.gallery, index: t.roots.length }]);
@@ -270,16 +350,28 @@ describe('each action on several layers is one change that keeps their order', (
     ]).state;
     const [one, two] = (s3.pages[t.homeId].nodes[sectionId] as InstanceNode).slots!.content;
     const target = s3.pages[t.homeId].rootIds[1];
-    const out = apply(s3, moveIntoOps(groupOf(s3.pages[t.homeId], t.owner, [two, one])!, { parentId: target, slot: 'content', index: 0 })).state;
+    const out = apply(
+      s3,
+      moveIntoOps(groupOf(s3.pages[t.homeId], t.owner, [two, one])!, { parentId: target, slot: 'content', index: 0 })
+    ).state;
     expect((out.pages[t.homeId].nodes[target] as InstanceNode).slots!.content).toEqual([one, two]);
     expect((out.pages[t.homeId].nodes[sectionId] as InstanceNode).slots?.content ?? []).toEqual([]);
     // Into a slot that already holds a layer, at its second place.
     const n = withSlot();
-    const filled = apply(n.s, moveIntoOps(groupOf(n.s.pages[n.homeId], n.owner, [n.h3, n.h2])!, { parentId: 'n_holder', slot: 'content', index: 1 }));
+    const filled = apply(
+      n.s,
+      moveIntoOps(groupOf(n.s.pages[n.homeId], n.owner, [n.h3, n.h2])!, { parentId: 'n_holder', slot: 'content', index: 1 })
+    );
     expect(n.slotOf(filled.state)).toEqual([n.h1, n.h2, n.h3]);
-    const target2 = apply(n.s, [{ type: 'node.insert', newNodeId: 'n_target2', owner: n.owner, parentId: null, index: 1, componentId: 'layout.section' }, { type: 'node.insert', owner: n.owner, parentId: 'n_target2', slot: 'content', primitive: 'divider' }]).state;
+    const target2 = apply(n.s, [
+      { type: 'node.insert', newNodeId: 'n_target2', owner: n.owner, parentId: null, index: 1, componentId: 'layout.section' },
+      { type: 'node.insert', owner: n.owner, parentId: 'n_target2', slot: 'content', primitive: 'divider' }
+    ]).state;
     const divider = (target2.pages[n.homeId].nodes.n_target2 as InstanceNode).slots!.content[0];
-    const into = apply(target2, moveIntoOps(groupOf(target2.pages[n.homeId], n.owner, [n.h1, n.h3])!, { parentId: 'n_target2', slot: 'content', index: 1 })).state;
+    const into = apply(
+      target2,
+      moveIntoOps(groupOf(target2.pages[n.homeId], n.owner, [n.h1, n.h3])!, { parentId: 'n_target2', slot: 'content', index: 1 })
+    ).state;
     expect((into.pages[n.homeId].nodes.n_target2 as InstanceNode).slots!.content).toEqual([divider, n.h1, n.h3]);
     expect(n.slotOf(into)).toEqual([n.h2]);
   });
@@ -287,7 +379,10 @@ describe('each action on several layers is one change that keeps their order', (
   it('moves two sections to the end of another page, in order, and off this one', () => {
     const t = business();
     const aboutBefore = ids(t.s, t.aboutId);
-    const out = apply(t.s, moveToPageOps(groupOf(t.s.pages[t.homeId], t.owner, [t.testimonials, t.gallery])!, t.aboutId, aboutBefore.length));
+    const out = apply(
+      t.s,
+      moveToPageOps(groupOf(t.s.pages[t.homeId], t.owner, [t.testimonials, t.gallery])!, t.aboutId, aboutBefore.length)
+    );
     const about = ids(out.state, t.aboutId);
     expect(about.slice(0, aboutBefore.length)).toEqual(aboutBefore);
     expect(about.slice(aboutBefore.length)).toEqual(out.results.slice(0, 2).map((x) => x.nodeId));

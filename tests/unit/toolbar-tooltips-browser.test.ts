@@ -46,13 +46,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'toolbar-tooltips',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -84,7 +89,10 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('.toolbar-page').waitFor();
@@ -94,8 +102,16 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     expect(errors).toEqual([]);
   });
 
-  const set = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
-  const history = (h: Record<string, unknown>) => page.evaluate((h) => (globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> }).set({ snapshot: { ...(globalThis as unknown as { current: () => Record<string, unknown> }).current(), history: h } }), h);
+  const set = (patch: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { set: (p: unknown) => void }).set(p), patch);
+  const history = (h: Record<string, unknown>) =>
+    page.evaluate(
+      (h) =>
+        (globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> }).set({
+          snapshot: { ...(globalThis as unknown as { current: () => Record<string, unknown> }).current(), history: h }
+        }),
+      h
+    );
   const toolbar = () => page.locator('.toolbar');
 
   it('shows Undo and Redo with their keys, follows what they would do, and says why they are unavailable', async () => {
@@ -103,18 +119,27 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     const undo = toolbar().getByRole('button', { name: 'Undo', exact: true });
     expect(await undo.getAttribute('aria-disabled')).toBe('true');
     expect(await hoverTip(page, undo)).toEqual({ name: 'Undo', keys: ['⌘Z'], state: 'Nothing to undo' });
-    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Redo', exact: true }))).toEqual({ name: 'Redo', keys: ['⇧⌘Z'], state: 'Nothing to redo' });
+    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Redo', exact: true }))).toEqual({
+      name: 'Redo',
+      keys: ['⇧⌘Z'],
+      state: 'Nothing to redo'
+    });
 
     await history({ canUndo: true, canRedo: true, undoLabel: 'Delete section', redoLabel: 'Rename page' });
     const named = toolbar().getByRole('button', { name: 'Undo Delete section' });
     expect(await named.getAttribute('aria-disabled')).toBeNull();
     expect(await hoverTip(page, named)).toEqual({ name: 'Undo Delete section', keys: ['⌘Z'], state: null });
-    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Redo Rename page' }))).toEqual({ name: 'Redo Rename page', keys: ['⇧⌘Z'], state: null });
+    expect(await hoverTip(page, toolbar().getByRole('button', { name: 'Redo Rename page' }))).toEqual({
+      name: 'Redo Rename page',
+      keys: ['⇧⌘Z'],
+      state: null
+    });
   });
 
   it('has no panel toggle or AI button: the rails name those with their keys (#2966)', async () => {
     await open(1440);
-    for (const name of ['Sidebar', 'Right panel', 'AI']) expect(await toolbar().getByRole('button', { name, exact: true }).count(), name).toBe(0);
+    for (const name of ['Sidebar', 'Right panel', 'AI'])
+      expect(await toolbar().getByRole('button', { name, exact: true }).count(), name).toBe(0);
     // A run's state is carried by the right rail's AI button, and the save state in the bar still says it in words.
     await set({ aiOpen: true, runStatus: 'running' });
     expect(await toolbar().getByRole('button', { name: 'AI', exact: true }).count()).toBe(0);
@@ -124,8 +149,16 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
   it('names the preview widths and the two modes, which have no key', async () => {
     await open(1440);
     expect(await hoverTip(page, page.getByRole('radio', { name: 'Tablet' }))).toEqual({ name: 'Tablet', keys: [], state: '834 px' });
-    expect(await hoverTip(page, page.getByRole('radio', { name: 'Preview', exact: true }))).toEqual({ name: null, keys: [], state: 'Use the site as a visitor would' });
-    expect(await hoverTip(page, page.getByLabel('Preview width in pixels'))).toEqual({ name: 'Preview width, from 240 to 2560 px', keys: [], state: null });
+    expect(await hoverTip(page, page.getByRole('radio', { name: 'Preview', exact: true }))).toEqual({
+      name: null,
+      keys: [],
+      state: 'Use the site as a visitor would'
+    });
+    expect(await hoverTip(page, page.getByLabel('Preview width in pixels'))).toEqual({
+      name: 'Preview width, from 240 to 2560 px',
+      keys: [],
+      state: null
+    });
   });
 
   it('leaves Escape to the width field: it takes a typed width back instead of closing a hint over it', async () => {
@@ -142,25 +175,28 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     await expect.poll(() => field.inputValue()).toBe(before);
   });
 
-  it.each([1440, 640])("leaves no native title on a toolbar control at %ipx, and names Zoom's combined menu when the window is narrow", async (width) => {
-    await open(width);
-    expect(await toolbar().locator('[title]').count()).toBe(0);
-    if (width < 1000) {
-      // A site with one palette has Zoom alone in the bar (#3113).
-      expect(await toolbar().locator('.toolbar-more').count()).toBe(0);
-      expect(await toolbar().locator('.zoom-btn').count()).toBe(1);
-      // With a dark palette too, Zoom's menu takes Preview colors, and its trigger, still saying the scale, names both.
-      await page.evaluate(() => {
-        const g = globalThis as unknown as { set: (p: unknown) => void; current: () => { state: { tokens: Record<string, unknown> } } };
-        const snap = g.current();
-        g.set({ snapshot: { ...snap, state: { ...snap.state, tokens: { ...snap.state.tokens, colorSchemeMode: 'toggle' } } } });
-      });
+  it.each([1440, 640])(
+    "leaves no native title on a toolbar control at %ipx, and names Zoom's combined menu when the window is narrow",
+    async (width) => {
+      await open(width);
       expect(await toolbar().locator('[title]').count()).toBe(0);
-      const more = toolbar().getByRole('button', { name: /^Zoom: .*; preview colors: / });
-      expect(await more.innerText()).toMatch(/^(\d+%|Fit)/);
-      const tip = await hoverTip(page, more);
-      expect(tip.name).toBe('Zoom and preview colors');
-      expect(tip.state).toMatch(/preview colors: /i);
+      if (width < 1000) {
+        // A site with one palette has Zoom alone in the bar (#3113).
+        expect(await toolbar().locator('.toolbar-more').count()).toBe(0);
+        expect(await toolbar().locator('.zoom-btn').count()).toBe(1);
+        // With a dark palette too, Zoom's menu takes Preview colors, and its trigger, still saying the scale, names both.
+        await page.evaluate(() => {
+          const g = globalThis as unknown as { set: (p: unknown) => void; current: () => { state: { tokens: Record<string, unknown> } } };
+          const snap = g.current();
+          g.set({ snapshot: { ...snap, state: { ...snap.state, tokens: { ...snap.state.tokens, colorSchemeMode: 'toggle' } } } });
+        });
+        expect(await toolbar().locator('[title]').count()).toBe(0);
+        const more = toolbar().getByRole('button', { name: /^Zoom: .*; preview colors: / });
+        expect(await more.innerText()).toMatch(/^(\d+%|Fit)/);
+        const tip = await hoverTip(page, more);
+        expect(tip.name).toBe('Zoom and preview colors');
+        expect(tip.state).toMatch(/preview colors: /i);
+      }
     }
-  });
+  );
 });

@@ -32,11 +32,22 @@ const session = (themeId: string) => {
 describe('a package is checked on the theme it was made on (#1417)', () => {
   it('exports code using a style of a font only its theme ships', async () => {
     const s = await session(SECOND_THEME_ID);
-    const made = await s.apply({ operations: [{ type: 'token.create', group: 'font', label: 'Quote face', value: `'${SECOND_THEME_FONT.family}', monospace` }] }, { label: 'Add' });
+    const made = await s.apply(
+      { operations: [{ type: 'token.create', group: 'font', label: 'Quote face', value: `'${SECOND_THEME_FONT.family}', monospace` }] },
+      { label: 'Add' }
+    );
     expect(made.ok, made.error?.message).toBe(true);
     const token = made.results![0].tokenId as string;
     const code = await s.apply(
-      { operations: [{ type: 'component.createCode', name: 'Quote', source: `<blockquote style="font-family: var(--so-${token.replace(/\./g, '-')})">Quote</blockquote>\n` }] },
+      {
+        operations: [
+          {
+            type: 'component.createCode',
+            name: 'Quote',
+            source: `<blockquote style="font-family: var(--so-${token.replace(/\./g, '-')})">Quote</blockquote>\n`
+          }
+        ]
+      },
       { label: 'Create', codeAllowed: true }
     );
     expect(code.ok, code.error?.message).toBe(true);

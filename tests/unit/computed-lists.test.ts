@@ -26,7 +26,13 @@ const page = (id: string) => ({ kind: 'page' as const, id });
 /** The market site: two published posts, newer than any the starter has, and a list of posts on Home. */
 function market() {
   let s = addPosts(createStarterState('business', 'Riverside Market', false), [
-    { entryId: 'en_spring', title: 'Spring makers announced', publishedAt: '2099-03-02', author: 'Market team', excerpt: 'Twenty new stallholders join in March.' },
+    {
+      entryId: 'en_spring',
+      title: 'Spring makers announced',
+      publishedAt: '2099-03-02',
+      author: 'Market team',
+      excerpt: 'Twenty new stallholders join in March.'
+    },
     { entryId: 'en_winter', title: 'Winter opening hours', publishedAt: '2098-11-14', excerpt: 'Shorter days from December.' }
   ]);
   s.site.language = 'en-GB';
@@ -50,12 +56,22 @@ describe('a computed list placed on a page', () => {
     // Its items as a whole, and each one, say where they come from and where to change them.
     const whole = /fills itself from a collection's published entries; choose which with its collection/;
     const one = /shows a collection’s published entries .* Edit a post in Posts/;
-    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'items', value: [{ title: 'Typed' }] }])).toThrow(whole);
-    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: 'en_winter', field: 'title', value: 'Typed' }])).toThrow(one);
-    expect(() => applyOperations(s, [{ type: 'instance.listInsert', owner, nodeId, prop: 'items', item: { title: 'Typed' } }])).toThrow(one);
-    expect(() => applyOperations(s, [{ type: 'instance.listMove', owner, nodeId, prop: 'items', itemId: 'en_winter', index: 0 }])).toThrow(one);
+    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'items', value: [{ title: 'Typed' }] }])).toThrow(
+      whole
+    );
+    expect(() =>
+      applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: 'en_winter', field: 'title', value: 'Typed' }])
+    ).toThrow(one);
+    expect(() => applyOperations(s, [{ type: 'instance.listInsert', owner, nodeId, prop: 'items', item: { title: 'Typed' } }])).toThrow(
+      one
+    );
+    expect(() => applyOperations(s, [{ type: 'instance.listMove', owner, nodeId, prop: 'items', itemId: 'en_winter', index: 0 }])).toThrow(
+      one
+    );
     expect(() => applyOperations(s, [{ type: 'instance.listRemove', owner, nodeId, prop: 'items', itemId: 'en_winter' }])).toThrow(one);
-    expect(() => applyOperations(s, [{ type: 'node.insert', owner, definitionId: list, props: { items: [{ title: 'Typed' }] } }])).toThrow(whole);
+    expect(() => applyOperations(s, [{ type: 'node.insert', owner, definitionId: list, props: { items: [{ title: 'Typed' }] } }])).toThrow(
+      whole
+    );
     // An empty list is what it stores anyway.
     expect(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'items', value: [] }])).not.toThrow();
   });
@@ -65,19 +81,42 @@ describe('a computed list placed on a page', () => {
     const def = defOf(s, instance(s, home, nodeId));
     // Its rows are entries worked out where it is placed, so no card is offered to the editor or the AI as an item to style.
     expect(repeatedPartList(def, 'card')).toBeUndefined();
-    const selected = describeSelection(s, { owner: page(home), nodeId: 'card', instancePath: [nodeId], partId: 'card', itemPath: ['en_winter'] });
+    const selected = describeSelection(s, {
+      owner: page(home),
+      nodeId: 'card',
+      instancePath: [nodeId],
+      partId: 'card',
+      itemPath: ['en_winter']
+    });
     expect(selected).not.toHaveProperty('styleReach');
     expect(String(selected?.note)).not.toMatch(/itemId to style one item/);
-    expect(() => applyOperations(s, [{ type: 'node.setStyle', owner: page(home), nodeId, partId: 'card', itemId: 'en_winter', scope: 'base', property: 'background', value: '#fff5cc' }])).toThrow(/not shown once per list item/);
+    expect(() =>
+      applyOperations(s, [
+        {
+          type: 'node.setStyle',
+          owner: page(home),
+          nodeId,
+          partId: 'card',
+          itemId: 'en_winter',
+          scope: 'base',
+          property: 'background',
+          value: '#fff5cc'
+        }
+      ])
+    ).toThrow(/not shown once per list item/);
     // The shared card style still applies to every post.
-    const styled = applyOperations(s, [{ type: 'node.setStyle', owner: page(home), nodeId, partId: 'card', scope: 'base', property: 'background', value: '#fff5cc' }]).state;
+    const styled = applyOperations(s, [
+      { type: 'node.setStyle', owner: page(home), nodeId, partId: 'card', scope: 'base', property: 'background', value: '#fff5cc' }
+    ]).state;
     expect(instance(styled, home, nodeId).overrides?.card?.base?.background).toBe('#fff5cc');
     expect(homeSource(styled, home)).not.toContain('so_oi');
   });
 
   it('tells the checks and search what the visitor sees, without offering the computed words as fields to edit', () => {
     const { s, home } = market();
-    const content = renderedContent(s, s.pages[home]).filter((c) => c.kind === 'text' && (c.value === 'Winter opening hours' || c.value === 'Shorter days from December.'));
+    const content = renderedContent(s, s.pages[home]).filter(
+      (c) => c.kind === 'text' && (c.value === 'Winter opening hours' || c.value === 'Shorter days from December.')
+    );
     expect(content.map((c) => c.value).sort()).toEqual(['Shorter days from December.', 'Winter opening hours']);
     for (const c of content) {
       expect(c.computed).toBe(true);
@@ -108,7 +147,13 @@ describe('computed lists inside designs', () => {
       tags: [],
       properties: {},
       parts: { root: { nodeId: 'root', label: 'Root' } },
-      tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'element', tag: 'div', children: ['inner'] }, inner: { id: 'inner', kind: 'instance', definitionId: childDef.id, props } } }
+      tree: {
+        rootIds: ['root'],
+        nodes: {
+          root: { id: 'root', kind: 'element', tag: 'div', children: ['inner'] },
+          inner: { id: 'inner', kind: 'instance', definitionId: childDef.id, props }
+        }
+      }
     };
     s.components[childDef.id] = childDef;
     s.components[wrapper.id] = wrapper;
@@ -126,7 +171,11 @@ describe('computed lists inside designs', () => {
     def.owner = 'project';
     return def;
   };
-  const code = (id: string, items: ListProp, source = '<script>let { items = [] } = $props();</script>{#each items as item}<p>{item.title}</p>{/each}'): ComponentDefinition => ({
+  const code = (
+    id: string,
+    items: ListProp,
+    source = '<script>let { items = [] } = $props();</script>{#each items as item}<p>{item.title}</p>{/each}'
+  ): ComponentDefinition => ({
     schemaVersion: 1,
     id,
     componentId: id,
@@ -148,11 +197,25 @@ describe('computed lists inside designs', () => {
     const s = addPosts(base, [{ entryId: 'en_autumn', title: 'Autumn market', publishedAt: '2098-09-01' }]);
     const home = s.pages[s.site.homePageId];
     home.rootIds = home.rootIds.filter((id) => (home.nodes[id] as InstanceNode).definitionId !== list);
-    const files = wrap(s, code('project.code-news', { type: 'list', label: 'News', itemLabel: 'Post', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [], feed: 'entries', max: 2 }), s.site.homePageId);
+    const files = wrap(
+      s,
+      code('project.code-news', {
+        type: 'list',
+        label: 'News',
+        itemLabel: 'Post',
+        fields: { title: { type: 'string', label: 'Title', default: '' } },
+        default: [],
+        feed: 'entries',
+        max: 2
+      }),
+      s.site.homePageId
+    );
     const wrapper = fileOf(files, 'so-project-wrapper');
     expect(wrapper).toContain('so_pages = undefined,');
     // Shaped as the list's own items: its ID and its declared fields, nothing else a row carries.
-    expect(wrapper).toContain(`items={(so_pages?.entries?.[${JSON.stringify(plainKey(2))}] ?? []).slice(0, 2).map((row) => ({ id: row.id, "title": row["title"] }))}`);
+    expect(wrapper).toContain(
+      `items={(so_pages?.entries?.[${JSON.stringify(plainKey(2))}] ?? []).slice(0, 2).map((row) => ({ id: row.id, "title": row["title"] }))}`
+    );
     const route = files.get(pageFile(s.pages[s.site.homePageId]))!;
     const handed = /so_pages=\{(\{"entries":.*?\}\]\}\})\}/.exec(route)?.[1];
     expect(Object.keys(JSON.parse(handed!).entries)).toEqual([plainKey(2)]);
@@ -177,9 +240,12 @@ describe('computed lists inside designs', () => {
     const { s, home, nodeId } = market();
     // The list of posts made a component of its own, twice over: an outer design placing one placing the list.
     /** The placement on Home of the design named `name`. */
-    const placedAs = (st: ProjectState, name: string) => st.pages[home].rootIds.find((id) => st.components[(st.pages[home].nodes[id] as InstanceNode).definitionId]?.name === name)!;
+    const placedAs = (st: ProjectState, name: string) =>
+      st.pages[home].rootIds.find((id) => st.components[(st.pages[home].nodes[id] as InstanceNode).definitionId]?.name === name)!;
     const once = applyOperations(s, [{ type: 'component.createFromNode', owner: page(home), nodeId, name: 'News block' }]);
-    const twice = applyOperations(once.state, [{ type: 'component.createFromNode', owner: page(home), nodeId: placedAs(once.state, 'News block'), name: 'Outer news block' }]);
+    const twice = applyOperations(once.state, [
+      { type: 'component.createFromNode', owner: page(home), nodeId: placedAs(once.state, 'News block'), name: 'Outer news block' }
+    ]);
     const outer = placedAs(twice.state, 'Outer news block');
     expect(outer).toBeTruthy();
     const files = generateProject(twice.state);
@@ -212,7 +278,17 @@ describe('computed lists inside designs', () => {
     const { s } = market();
     const notes = code(
       'project.code-notes',
-      { type: 'list', label: 'News', itemLabel: 'Post', fields: { title: { type: 'string', label: 'Title', default: '' }, note: { type: 'richtext', label: 'Note', default: [{ type: 'p', spans: [{ text: 'Read more' }] }] } }, default: [], feed: 'entries' },
+      {
+        type: 'list',
+        label: 'News',
+        itemLabel: 'Post',
+        fields: {
+          title: { type: 'string', label: 'Title', default: '' },
+          note: { type: 'richtext', label: 'Note', default: [{ type: 'p', spans: [{ text: 'Read more' }] }] }
+        },
+        default: [],
+        feed: 'entries'
+      },
       '<script>let { items = [] } = $props();</script>{#each items as item}<p>{item.title} {item.note[0]}</p>{/each}'
     );
     s.components[notes.id] = notes;
@@ -236,22 +312,49 @@ describe('computed lists inside designs', () => {
       category: 'custom',
       tags: [],
       properties: {
-        items: { type: 'list', label: 'News', itemLabel: 'Post', fields: { title: { type: 'string', label: 'Title', default: '' }, prefix: { type: 'string', label: 'Prefix', default: 'Published' } }, default: [], feed: 'entries', max: 'twelve' as never }
+        items: {
+          type: 'list',
+          label: 'News',
+          itemLabel: 'Post',
+          fields: {
+            title: { type: 'string', label: 'Title', default: '' },
+            prefix: { type: 'string', label: 'Prefix', default: 'Published' }
+          },
+          default: [],
+          feed: 'entries',
+          max: 'twelve' as never
+        }
       },
       parts: { root: { nodeId: 'root', label: 'Root' } },
-      tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'repeat', list: { $prop: 'items' }, children: ['t'] }, t: { id: 't', kind: 'text', tag: 'p', text: { $item: 'prefix' } } } }
+      tree: {
+        rootIds: ['root'],
+        nodes: {
+          root: { id: 'root', kind: 'repeat', list: { $prop: 'items' }, children: ['t'] },
+          t: { id: 't', kind: 'text', tag: 'p', text: { $item: 'prefix' } }
+        }
+      }
     };
     // Even bound to a property of the design around it, a computed list is the collection's rows.
     const wrapper = fileOf(wrap(s, news, s.site.homePageId, { items: { $prop: 'nothing' } }), 'so-project-wrapper');
-    expect(wrapper).toContain(`items={(so_pages?.entries?.[${JSON.stringify(plainKey())}] ?? []).map((row) => ({ id: row.id, "title": row["title"], "prefix": "Published" }))}`);
+    expect(wrapper).toContain(
+      `items={(so_pages?.entries?.[${JSON.stringify(plainKey())}] ?? []).map((row) => ({ id: row.id, "title": row["title"], "prefix": "Published" }))}`
+    );
     expect(wrapper).not.toContain('twelve');
-    expect(validateState(s).find((d) => d.code === 'FEED_INVALID')).toMatchObject({ owner: { kind: 'component', id: 'project.news-prefix' } });
+    expect(validateState(s).find((d) => d.code === 'FEED_INVALID')).toMatchObject({
+      owner: { kind: 'component', id: 'project.news-prefix' }
+    });
     expect(pageText(s, s.pages[s.site.homePageId])).toContain('Published');
   });
 
   it('never offers a computed list handed to another component’s ordinary list as that placement’s items', () => {
     const { s } = market();
-    const plain = code('project.code-list', { type: 'list', label: 'Items', itemLabel: 'Item', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] });
+    const plain = code('project.code-list', {
+      type: 'list',
+      label: 'Items',
+      itemLabel: 'Item',
+      fields: { title: { type: 'string', label: 'Title', default: '' } },
+      default: []
+    });
     const fed: ComponentDefinition = {
       schemaVersion: 1,
       id: 'project.fed',
@@ -263,9 +366,21 @@ describe('computed lists inside designs', () => {
       description: '',
       category: 'custom',
       tags: [],
-      properties: { news: { type: 'list', label: 'News', itemLabel: 'Post', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [], feed: 'entries' } },
+      properties: {
+        news: {
+          type: 'list',
+          label: 'News',
+          itemLabel: 'Post',
+          fields: { title: { type: 'string', label: 'Title', default: '' } },
+          default: [],
+          feed: 'entries'
+        }
+      },
       parts: { root: { nodeId: 'root', label: 'Root' } },
-      tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'instance', definitionId: plain.id, props: { items: { $prop: 'news' } } } } }
+      tree: {
+        rootIds: ['root'],
+        nodes: { root: { id: 'root', kind: 'instance', definitionId: plain.id, props: { items: { $prop: 'news' } } } }
+      }
     };
     s.components[plain.id] = plain;
     s.components[fed.id] = fed;
@@ -281,7 +396,13 @@ describe('computed lists inside designs', () => {
       ...structuredClone(fed),
       id: 'project.bylines',
       componentId: 'project.bylines',
-      tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'repeat', list: { $prop: 'news' }, children: ['t'] }, t: { id: 't', kind: 'text', tag: 'p', text: { $item: 'byline' } } } }
+      tree: {
+        rootIds: ['root'],
+        nodes: {
+          root: { id: 'root', kind: 'repeat', list: { $prop: 'news' }, children: ['t'] },
+          t: { id: 't', kind: 'text', tag: 'p', text: { $item: 'byline' } }
+        }
+      }
     };
     s.components[bylines.id] = bylines;
     home.nodes.n_bylines = { id: 'n_bylines', kind: 'instance', definitionId: bylines.id, props: {} };
@@ -294,7 +415,11 @@ describe('computed lists inside designs', () => {
     s.components[titled.id] = titled;
     home.nodes.n_titles = { id: 'n_titles', kind: 'instance', definitionId: titled.id, props: {} };
     home.rootIds.push('n_titles');
-    expect(renderedContent(s, home).filter((c) => c.nodeId === 'n_titles').map((c) => c.value)).toEqual(expect.arrayContaining(['Spring makers announced', 'Winter opening hours']));
+    expect(
+      renderedContent(s, home)
+        .filter((c) => c.nodeId === 'n_titles')
+        .map((c) => c.value)
+    ).toEqual(expect.arrayContaining(['Spring makers announced', 'Winter opening hours']));
   });
 });
 
@@ -315,9 +440,16 @@ describe('computed lists in the editor and the AI tools', () => {
     const newsDesign = projectDesign(market0, {
       componentId: 'project.news',
       name: 'News',
-      properties: { heading: P.str('Heading', 'Latest news'), items: P.list('Posts', 'Post', fields, [], { titleField: 'title', min: 0, max: 12, feed: 'entries' }) },
+      properties: {
+        heading: P.str('Heading', 'Latest news'),
+        items: P.list('Posts', 'Post', fields, [], { titleField: 'title', min: 0, max: 12, feed: 'entries' })
+      },
       parts: {},
-      build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h2', prop('heading')), b.repeat('cards', 'items', [b.link('card-title', dslItem('pageLink'), dslItem('title'), 'plain')])])
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.text('heading', 'h2', prop('heading')),
+          b.repeat('cards', 'items', [b.link('card-title', dslItem('pageLink'), dslItem('title'), 'plain')])
+        ])
     });
     const placed = applyOperations(market0, [{ type: 'node.insert', owner: page(home), definitionId: newsDesign.id }]);
     const s = placed.state;

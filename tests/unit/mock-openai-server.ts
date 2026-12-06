@@ -35,7 +35,11 @@ export interface MockRequest {
   body: Record<string, any>;
 }
 
-const chunk = (delta: unknown, finish: string | null = null) => ({ id: 'chatcmpl-1', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] });
+const chunk = (delta: unknown, finish: string | null = null) => ({
+  id: 'chatcmpl-1',
+  object: 'chat.completion.chunk',
+  choices: [{ index: 0, delta, finish_reason: finish }]
+});
 export const DONE = 'data: [DONE]\n\n';
 
 export function pieces(text: string, size = 5): string[] {
@@ -43,7 +47,15 @@ export function pieces(text: string, size = 5): string[] {
 }
 
 /** A plain streamed reply, without a usage chunk unless one is given. */
-export function textReply(text: string, opts: { finish?: string; usage?: { prompt_tokens: number; completion_tokens: number; prompt_tokens_details?: { cached_tokens: number } }; size?: number; frameMs?: number } = {}): MockReply {
+export function textReply(
+  text: string,
+  opts: {
+    finish?: string;
+    usage?: { prompt_tokens: number; completion_tokens: number; prompt_tokens_details?: { cached_tokens: number } };
+    size?: number;
+    frameMs?: number;
+  } = {}
+): MockReply {
   return {
     ...(opts.frameMs ? { frameMs: opts.frameMs } : {}),
     frames: [
@@ -94,7 +106,8 @@ export function renderStrictTemplate(messages: WireMessage[]): string {
   rest
     .filter((m) => m.role !== 'tool' && m.tool_calls === undefined)
     .forEach((m, i) => {
-      if ((m.role === 'user') !== (i % 2 === 0)) throw new Error('After the optional system message, conversation roles must alternate user/assistant/user/assistant/...');
+      if ((m.role === 'user') !== (i % 2 === 0))
+        throw new Error('After the optional system message, conversation roles must alternate user/assistant/user/assistant/...');
     });
   let open = new Set<string>();
   return rest
@@ -183,7 +196,13 @@ export class MockOpenAIServer {
       if (route?.delayMs) await new Promise((resolve) => setTimeout(resolve, route.delayMs));
       if (res.destroyed) return;
       res.writeHead(route ? (route.status ?? 200) : 404, { 'content-type': 'application/json' });
-      res.end(route ? (typeof route.body === 'string' ? route.body : JSON.stringify(route.body)) : JSON.stringify({ error: { message: 'Not found' } }));
+      res.end(
+        route
+          ? typeof route.body === 'string'
+            ? route.body
+            : JSON.stringify(route.body)
+          : JSON.stringify({ error: { message: 'Not found' } })
+      );
       return;
     }
     const next = this.replies.shift() ?? this.respond ?? undefined;

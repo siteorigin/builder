@@ -27,9 +27,12 @@ const sizes: Record<string, number> = {};
 
 /** What SvelteKit adds once it has hydrated the page. */
 const STARTED = `const a = document.createElement('div'); a.id = 'svelte-announcer'; document.body.append(a);`;
-const head = (extra: string) => `<!doctype html><html><head><meta charset="utf-8"><title>Page</title><link rel="stylesheet" href="/client/_app/immutable/assets/app.css"><link rel="modulepreload" href="/client/_app/immutable/entry/app.js">${extra}</head>`;
-const body = (sections: string) => `<body style="margin:0"><main id="main">${sections}</main><script>{ __sveltekit_1x = { base: '/client' }; import('/client/_app/immutable/entry/start.js'); }</script></body></html>`;
-const hero = (sizes = '100vw') => `<img src="/client/assets/hero-1280.png" srcset="/client/assets/hero-640.png 640w, /client/assets/hero-1280.png 1280w" sizes="${sizes}" alt="" style="display:block;width:100%;height:600px;object-fit:cover">`;
+const head = (extra: string) =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>Page</title><link rel="stylesheet" href="/client/_app/immutable/assets/app.css"><link rel="modulepreload" href="/client/_app/immutable/entry/app.js">${extra}</head>`;
+const body = (sections: string) =>
+  `<body style="margin:0"><main id="main">${sections}</main><script>{ __sveltekit_1x = { base: '/client' }; import('/client/_app/immutable/entry/start.js'); }</script></body></html>`;
+const hero = (sizes = '100vw') =>
+  `<img src="/client/assets/hero-1280.png" srcset="/client/assets/hero-640.png 640w, /client/assets/hero-1280.png 1280w" sizes="${sizes}" alt="" style="display:block;width:100%;height:600px;object-fit:cover">`;
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'so-page-performance-'));
@@ -38,33 +41,65 @@ beforeAll(async () => {
     writeFileSync(join(root, rel), bytes);
     sizes[rel] = Buffer.byteLength(bytes);
   };
-  const png = async (rel: string, width: number, height: number) => put(rel, await sharp({ create: { width, height, channels: 3, background: { r: 200, g: 120, b: 40 } } }).png().toBuffer());
+  const png = async (rel: string, width: number, height: number) =>
+    put(
+      rel,
+      await sharp({ create: { width, height, channels: 3, background: { r: 200, g: 120, b: 40 } } })
+        .png()
+        .toBuffer()
+    );
   await png('assets/hero-640.png', 640, 300);
   await png('assets/hero-1280.png', 1280, 600);
   await png('assets/side-640.png', 640, 400);
   await png('assets/side-1280.png', 1280, 800);
   await png('assets/photo.png', 2400, 1600);
   put('fonts/body.woff2', Buffer.alloc(3000, 1));
-  put('_app/immutable/assets/app.css', `@font-face { font-family: Body; src: url('../../../fonts/body.woff2') format('woff2'); } @font-face { font-family: Unused; src: url('../../../fonts/unused.woff2') format('woff2'); } body { font-family: Body, sans-serif; }`);
+  put(
+    '_app/immutable/assets/app.css',
+    `@font-face { font-family: Body; src: url('../../../fonts/body.woff2') format('woff2'); } @font-face { font-family: Unused; src: url('../../../fonts/unused.woff2') format('woff2'); } body { font-family: Body, sans-serif; }`
+  );
   put('_app/immutable/entry/app.js', `export const app = true;\n`);
   put('_app/immutable/chunks/nested.js', `export const nested = true;\n`);
   put('_app/immutable/entry/start.js', `await import('./app.js'); await import('../chunks/nested.js'); ${STARTED}\n`);
   // The hero, preloaded as the generator preloads it (the same set and sizes the body asks for), and a picture in a
   // 400px column whose sizes says the whole window.
-  put('preloaded/index.html', head(`<link rel="preload" as="image" fetchpriority="high" imagesrcset="/client/assets/hero-640.png 640w, /client/assets/hero-1280.png 1280w" imagesizes="100vw">`) + body(`<section>${hero()}<p>Welcome</p></section><section style="width:400px"><img src="/client/assets/side-1280.png" srcset="/client/assets/side-640.png 640w, /client/assets/side-1280.png 1280w" sizes="100vw" alt="" style="display:block;width:400px"></section>`));
+  put(
+    'preloaded/index.html',
+    head(
+      `<link rel="preload" as="image" fetchpriority="high" imagesrcset="/client/assets/hero-640.png 640w, /client/assets/hero-1280.png 1280w" imagesizes="100vw">`
+    ) +
+      body(
+        `<section>${hero()}<p>Welcome</p></section><section style="width:400px"><img src="/client/assets/side-1280.png" srcset="/client/assets/side-640.png 640w, /client/assets/side-1280.png 1280w" sizes="100vw" alt="" style="display:block;width:400px"></section>`
+      )
+  );
   // The hero with no preload, and a plain file far wider than its space.
-  put('unpreloaded/index.html', head('') + body(`<section>${hero()}<p>Welcome</p></section><section><img src="/client/assets/photo.png" alt="" style="display:block;width:300px"></section>`));
+  put(
+    'unpreloaded/index.html',
+    head('') +
+      body(
+        `<section>${hero()}<p>Welcome</p></section><section><img src="/client/assets/photo.png" alt="" style="display:block;width:300px"></section>`
+      )
+  );
   // A preload for a copy the page never shows: the body's sizes picks the other.
-  put('wasted/index.html', head(`<link rel="preload" as="image" imagesrcset="/client/assets/hero-640.png 640w, /client/assets/hero-1280.png 1280w" imagesizes="400px">`) + body(`<section>${hero()}</section>`));
+  put(
+    'wasted/index.html',
+    head(
+      `<link rel="preload" as="image" imagesrcset="/client/assets/hero-640.png 640w, /client/assets/hero-1280.png 1280w" imagesizes="400px">`
+    ) + body(`<section>${hero()}</section>`)
+  );
   // Two pictures in a 400px column whose sizes starts with "auto": the browser measures the lazy one, and passes over
   // "auto" for the one it loads at once (issue #1988).
   for (const name of ['lazy', 'eager', 'mixed']) for (const w of [640, 1280]) await png(`assets/${name}-${w}.png`, w, w / 2);
-  const side = (name: string) => `<img src="/client/assets/${name}-1280.png" srcset="/client/assets/${name}-640.png 640w, /client/assets/${name}-1280.png 1280w" sizes="auto, 100vw" loading="${name}" alt="" style="display:block;width:400px">`;
+  const side = (name: string) =>
+    `<img src="/client/assets/${name}-1280.png" srcset="/client/assets/${name}-640.png 640w, /client/assets/${name}-1280.png 1280w" sizes="auto, 100vw" loading="${name}" alt="" style="display:block;width:400px">`;
   // A lazy <picture> whose <source> starts with "auto" but whose <img> does not: the browser does not size it itself.
   const mixed = `<picture><source srcset="/client/assets/mixed-640.png 640w, /client/assets/mixed-1280.png 1280w" sizes="auto, 100vw"><img src="/client/assets/mixed-1280.png" srcset="/client/assets/mixed-640.png 640w, /client/assets/mixed-1280.png 1280w" sizes="100vw" loading="lazy" alt="" style="display:block;width:400px"></picture>`;
   put('auto/index.html', head('') + body(`<section style="width:400px">${side('lazy')}${side('eager')}${mixed}</section>`));
   // A page built without SvelteKit's script: it works at once, and is measured all the same.
-  put('static/index.html', `<!doctype html><html><head><link rel="stylesheet" href="/client/_app/immutable/assets/app.css"></head><body><main id="main"><section><h1>Plain</h1></section></main></body></html>`);
+  put(
+    'static/index.html',
+    `<!doctype html><html><head><link rel="stylesheet" href="/client/_app/immutable/assets/app.css"></head><body><main id="main"><section><h1>Plain</h1></section></main></body></html>`
+  );
   server = await previews.serve(root, '/client');
   if (browserInstalled) browser = await chromium.launch();
 });
@@ -81,15 +116,31 @@ async function session(): Promise<{ cdp: CdpPage; close: () => Promise<void> }> 
   const p = await context.newPage();
   const s: CDPSession = await context.newCDPSession(p);
   const listeners = new Set<(method: string, params: Record<string, unknown>) => void>();
-  const events = ['Network.requestWillBeSent', 'Network.responseReceived', 'Network.dataReceived', 'Network.loadingFinished', 'Network.loadingFailed', 'Page.loadEventFired', 'Runtime.consoleAPICalled', 'Runtime.exceptionThrown'] as const;
+  const events = [
+    'Network.requestWillBeSent',
+    'Network.responseReceived',
+    'Network.dataReceived',
+    'Network.loadingFinished',
+    'Network.loadingFailed',
+    'Page.loadEventFired',
+    'Runtime.consoleAPICalled',
+    'Runtime.exceptionThrown'
+  ] as const;
   for (const name of events) s.on(name, (params: unknown) => listeners.forEach((l) => l(name, params as Record<string, unknown>)));
   return {
-    cdp: { send: (method, params) => s.send(method as never, params as never) as Promise<unknown>, listen: (l) => (listeners.add(l), () => void listeners.delete(l)) },
+    cdp: {
+      send: (method, params) => s.send(method as never, params as never) as Promise<unknown>,
+      listen: (l) => (listeners.add(l), () => void listeners.delete(l))
+    },
     close: () => context.close()
   };
 }
 
-async function measure(route: string, opts: { measureUntil?: number } = { measureUntil: Date.now() + 10_000 }, wrap: (cdp: CdpPage) => CdpPage = (c) => c): Promise<PageCheck> {
+async function measure(
+  route: string,
+  opts: { measureUntil?: number } = { measureUntil: Date.now() + 10_000 },
+  wrap: (cdp: CdpPage) => CdpPage = (c) => c
+): Promise<PageCheck> {
   const { cdp, close } = await session();
   try {
     return await checkBuiltPage(wrap(cdp), new URL(`${route}/`, server).href, opts);
@@ -127,7 +178,12 @@ describe.skipIf(!browserInstalled)('measuring a built page’s first visit in a 
     expect(bytesOf(s, '/client/assets/hero-1280.png')).toBe(sizes['assets/hero-1280.png']);
     expect(bytesOf(s, '/client/_app/immutable/entry/start.js')).toBe(sizes['_app/immutable/entry/start.js']);
     // What the head preloads says so: the hero and the app's module.
-    expect(s.resources.filter((r) => r.preloaded).map((r) => r.url).sort()).toEqual(['/client/_app/immutable/entry/app.js', '/client/assets/hero-1280.png']);
+    expect(
+      s.resources
+        .filter((r) => r.preloaded)
+        .map((r) => r.url)
+        .sort()
+    ).toEqual(['/client/_app/immutable/entry/app.js', '/client/assets/hero-1280.png']);
     expect(s.resources.every((r) => r.own)).toBe(true);
   });
 
@@ -135,16 +191,47 @@ describe.skipIf(!browserInstalled)('measuring a built page’s first visit in a 
     const s = sampleOf(await measure('preloaded'));
     expect(s.lcp).toEqual({ kind: 'image', url: '/client/assets/hero-1280.png', from: 'browser' });
     const heroImage = s.images.find((i) => i.url === '/client/assets/hero-1280.png');
-    expect(heroImage).toMatchObject({ renderedWidth: 1280, renderedHeight: 600, neededWidth: 1280, fileWidth: 1280, slotWidth: 1280, sizes: '100vw', copyWidths: [640, 1280], inView: true });
+    expect(heroImage).toMatchObject({
+      renderedWidth: 1280,
+      renderedHeight: 600,
+      neededWidth: 1280,
+      fileWidth: 1280,
+      slotWidth: 1280,
+      sizes: '100vw',
+      copyWidths: [640, 1280],
+      inView: true
+    });
     const side = s.images.find((i) => i.url.includes('/side-'));
-    expect(side).toMatchObject({ url: '/client/assets/side-1280.png', renderedWidth: 400, neededWidth: 400, fileWidth: 1280, slotWidth: 1280, sizes: '100vw' });
+    expect(side).toMatchObject({
+      url: '/client/assets/side-1280.png',
+      renderedWidth: 400,
+      neededWidth: 400,
+      fileWidth: 1280,
+      slotWidth: 1280,
+      sizes: '100vw'
+    });
   });
 
   it('reads a leading "auto" in sizes as the picture’s own width only for one that loads lazily', async () => {
     const s = sampleOf(await measure('auto'));
-    expect(s.images.find((i) => i.url.includes('/lazy-'))).toMatchObject({ url: '/client/assets/lazy-640.png', renderedWidth: 400, slotWidth: 400, sizes: 'auto, 100vw' });
-    expect(s.images.find((i) => i.url.includes('/eager-'))).toMatchObject({ url: '/client/assets/eager-1280.png', renderedWidth: 400, slotWidth: 1280, sizes: 'auto, 100vw' });
-    expect(s.images.find((i) => i.url.includes('/mixed-'))).toMatchObject({ url: '/client/assets/mixed-1280.png', renderedWidth: 400, slotWidth: 1280, sizes: 'auto, 100vw' });
+    expect(s.images.find((i) => i.url.includes('/lazy-'))).toMatchObject({
+      url: '/client/assets/lazy-640.png',
+      renderedWidth: 400,
+      slotWidth: 400,
+      sizes: 'auto, 100vw'
+    });
+    expect(s.images.find((i) => i.url.includes('/eager-'))).toMatchObject({
+      url: '/client/assets/eager-1280.png',
+      renderedWidth: 400,
+      slotWidth: 1280,
+      sizes: 'auto, 100vw'
+    });
+    expect(s.images.find((i) => i.url.includes('/mixed-'))).toMatchObject({
+      url: '/client/assets/mixed-1280.png',
+      renderedWidth: 400,
+      slotWidth: 1280,
+      sizes: 'auto, 100vw'
+    });
   });
 
   it('measures a picture that covers its space as needing the width the cover crops it from', async () => {
@@ -157,7 +244,12 @@ describe.skipIf(!browserInstalled)('measuring a built page’s first visit in a 
     const s = sampleOf(await measure('unpreloaded'));
     expect(s.lcp).toMatchObject({ kind: 'image', url: '/client/assets/hero-1280.png' });
     expect(s.resources.filter((r) => r.preloaded && r.kind === 'images')).toEqual([]);
-    expect(s.images.find((i) => i.url === '/client/assets/photo.png')).toMatchObject({ renderedWidth: 300, fileWidth: 2400, slotWidth: null, sizes: null });
+    expect(s.images.find((i) => i.url === '/client/assets/photo.png')).toMatchObject({
+      renderedWidth: 300,
+      fileWidth: 2400,
+      slotWidth: null,
+      sizes: null
+    });
   });
 
   it('finds a preloaded copy the page never shows', async () => {
@@ -181,13 +273,23 @@ describe.skipIf(!browserInstalled)('measuring a built page’s first visit in a 
   });
 
   it('checks a page it cannot set up to measure all the same, unmeasured', async () => {
-    const refusing = (cdp: CdpPage): CdpPage => ({ ...cdp, send: (method, params) => (method === 'Emulation.setDeviceMetricsOverride' ? Promise.reject(new Error('Not allowed')) : cdp.send(method, params)) });
+    const refusing = (cdp: CdpPage): CdpPage => ({
+      ...cdp,
+      send: (method, params) =>
+        method === 'Emulation.setDeviceMetricsOverride' ? Promise.reject(new Error('Not allowed')) : cdp.send(method, params)
+    });
     expect(await measure('preloaded', undefined, refusing)).toEqual({ status: 'working' });
   });
 
   it('keeps what the files said of a page whose pictures cannot be read in time, without waiting past it', async () => {
     // The page never answers the read of its pictures.
-    const stalled = (cdp: CdpPage): CdpPage => ({ ...cdp, send: (method, params) => (method === 'Runtime.evaluate' && String((params as { expression?: string })?.expression).includes('probe') ? new Promise(() => undefined) : cdp.send(method, params)) });
+    const stalled = (cdp: CdpPage): CdpPage => ({
+      ...cdp,
+      send: (method, params) =>
+        method === 'Runtime.evaluate' && String((params as { expression?: string })?.expression).includes('probe')
+          ? new Promise(() => undefined)
+          : cdp.send(method, params)
+    });
     const started = Date.now();
     const s = sampleOf(await measure('preloaded', undefined, stalled));
     expect(Date.now() - started).toBeLessThan(6000);

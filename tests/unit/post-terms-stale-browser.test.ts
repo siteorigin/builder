@@ -36,7 +36,7 @@ const ENTRY = [
   'window.mainApply = (batch) => {',
   '  main.sent.push(batch);',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== main.revision) return Promise.resolve({ ok: false, revision: main.revision, error: { code: 'STALE_REVISION', message: 'stale', recoverable: true } });",
-  "  if (main.refuse) return Promise.resolve({ ok: false, revision: main.revision, error: { code: main.refuse.code, message: main.refuse.message } });",
+  '  if (main.refuse) return Promise.resolve({ ok: false, revision: main.revision, error: { code: main.refuse.code, message: main.refuse.message } });',
   '  main.state = applyOperations(main.state, batch.operations).state;',
   '  main.revision++;',
   '  deliver();',
@@ -78,13 +78,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'post-terms-stale',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -106,8 +111,24 @@ const site = (): ProjectState =>
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', draft: true }
   );
 
-type Main = { revision: number; lag: number; hold: boolean; refuse: { code: string; message: string } | null; sent: Array<{ expectedRevision?: number }>; state: ProjectState };
-type So = { main: Main; release(): void; reopen(): void; sends(): Array<[number | undefined, string[] | null]>; elsewhere(title: string): void; fileElsewhere(id: string): void; terms(): string[]; toasts(): string[] };
+type Main = {
+  revision: number;
+  lag: number;
+  hold: boolean;
+  refuse: { code: string; message: string } | null;
+  sent: Array<{ expectedRevision?: number }>;
+  state: ProjectState;
+};
+type So = {
+  main: Main;
+  release(): void;
+  reopen(): void;
+  sends(): Array<[number | undefined, string[] | null]>;
+  elsewhere(title: string): void;
+  fileElsewhere(id: string): void;
+  terms(): string[];
+  toasts(): string[];
+};
 
 describe.skipIf(!browserInstalled)('a post’s category boxes while other saves of it land (#3114)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -116,8 +137,13 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
   let page: Page;
   let errors: string[];
 
-  const so = <T>(fn: (so: So, arg: unknown) => T, arg?: unknown) => page.evaluate(([body, arg]) => new Function('so', 'arg', `return (${body})(so, arg)`)((globalThis as unknown as { so: So }).so, arg), [fn.toString(), arg] as const) as Promise<T>;
-  const box = (label: string) => page.locator('#writer .post-terms[data-taxonomy="categories"]').getByRole('checkbox', { name: label, exact: true });
+  const so = <T>(fn: (so: So, arg: unknown) => T, arg?: unknown) =>
+    page.evaluate(([body, arg]) => new Function('so', 'arg', `return (${body})(so, arg)`)((globalThis as unknown as { so: So }).so, arg), [
+      fn.toString(),
+      arg
+    ] as const) as Promise<T>;
+  const box = (label: string) =>
+    page.locator('#writer .post-terms[data-taxonomy="categories"]').getByRole('checkbox', { name: label, exact: true });
   const failed = () => page.locator('#writer .post-terms[data-taxonomy="categories"] .post-terms-failed');
   const mount = async () => {
     await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), site());
@@ -140,7 +166,10 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   });
@@ -218,12 +247,16 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
   it('says why beside the box when the project’s copy never arrives in time', async () => {
     // A timer may come a little before the clock reaches its time (a delay is whole milliseconds; a busy runner): the
     // wait for the copy then ends just short of the deadline, and is still the end of trying.
-    await page.evaluate(`(() => { const set = window.setTimeout; window.setTimeout = (f, ms, ...rest) => set(f, ms > 1000 ? ms - 20 : ms, ...rest); })()`);
+    await page.evaluate(
+      `(() => { const set = window.setTimeout; window.setTimeout = (f, ms, ...rest) => set(f, ms > 1000 ? ms - 20 : ms, ...rest); })()`
+    );
     await mount();
     await so((s) => ((s.main.hold = true), s.elsewhere('Spring classes, booking now')));
     await box('News').check();
     await failed().waitFor({ state: 'visible', timeout: 10_000 });
-    expect(await failed().locator('span').first().textContent()).toBe('This post could not be filed under “News”. The latest changes to the project didn’t reach the editor in time.');
+    expect(await failed().locator('span').first().textContent()).toBe(
+      'This post could not be filed under “News”. The latest changes to the project didn’t reach the editor in time.'
+    );
     // Never sent again against a copy it never had.
     expect(await so((s) => s.sends())).toEqual([[1, ['news']]]);
     expect(await box('News').isChecked()).toBe(false);
@@ -236,7 +269,9 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
     await sentCount(1);
     await so((s) => s.reopen());
     await failed().waitFor({ state: 'visible' });
-    expect(await failed().locator('span').first().textContent()).toBe('This post could not be filed under “News”. The project was closed before it was saved.');
+    expect(await failed().locator('span').first().textContent()).toBe(
+      'This post could not be filed under “News”. The project was closed before it was saved.'
+    );
     await so((s) => s.release());
     await wait(200);
     expect(await so((s) => s.main.sent.length)).toBe(1);
@@ -247,12 +282,17 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
     await so((s) => (s.main.refuse = { code: 'VALIDATION_FAILED', message: 'A guest cannot file posts under categories.' }));
     await box('News').click();
     await failed().waitFor({ state: 'visible' });
-    expect(await failed().locator('span').first().textContent()).toBe('This post could not be filed under “News”. A guest cannot file posts under categories.');
+    expect(await failed().locator('span').first().textContent()).toBe(
+      'This post could not be filed under “News”. A guest cannot file posts under categories.'
+    );
     expect(await box('News').isChecked()).toBe(false);
     expect(await box('News').getAttribute('aria-invalid')).toBe('true');
     // The box is described by the note with the reason in it.
     const describedBy = await box('News').evaluate((input) => {
-      const el = input as unknown as { getAttribute(n: string): string | null; ownerDocument: { getElementById(id: string): { textContent: string } | null } };
+      const el = input as unknown as {
+        getAttribute(n: string): string | null;
+        ownerDocument: { getElementById(id: string): { textContent: string } | null };
+      };
       return el.ownerDocument.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
     });
     expect(describedBy).toContain('A guest cannot file posts under categories.');

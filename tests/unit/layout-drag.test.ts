@@ -4,7 +4,17 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { projectDesign } from './fixtures/packs';
-import { dragLabel, dragValue, draggedSize, groupSignature, groupTokens, spacingOp, spacingTarget, type SpaceStop, type SpacingTarget } from '../../src/renderer/src/lib/spacing-drag';
+import {
+  dragLabel,
+  dragValue,
+  draggedSize,
+  groupSignature,
+  groupTokens,
+  spacingOp,
+  spacingTarget,
+  type SpaceStop,
+  type SpacingTarget
+} from '../../src/renderer/src/lib/spacing-drag';
 import {
   RATIO_STOPS,
   WIDE_MEDIA,
@@ -61,7 +71,14 @@ const layout = (over: Partial<FrameLayout> = {}): FrameLayout => ({
   width: null,
   ...over
 });
-const element = (offered: string[], styles: SpacingTarget['styles'] = {}, more: Partial<SpacingTarget> = {}): SpacingTarget => ({ owner: { kind: 'page', id: 'p' }, nodeId: 'n', styles, offered, everyItem: false, ...more });
+const element = (offered: string[], styles: SpacingTarget['styles'] = {}, more: Partial<SpacingTarget> = {}): SpacingTarget => ({
+  owner: { kind: 'page', id: 'p' },
+  nodeId: 'n',
+  styles,
+  offered,
+  everyItem: false,
+  ...more
+});
 const GAPS = ['gap', 'rowGap', 'columnGap'];
 
 // ---------------------------------------------------------------------------
@@ -70,7 +87,15 @@ const GAPS = ['gap', 'rowGap', 'columnGap'];
 
 describe('gutters: where gap handles sit', () => {
   it('puts one between each item of a row and the next', () => {
-    const row = layout({ kind: 'flex', columnGap: 20, items: [{ x: 0, y: 0, width: 100, height: 40 }, { x: 120, y: 0, width: 100, height: 40 }, { x: 240, y: 10, width: 100, height: 20 }] });
+    const row = layout({
+      kind: 'flex',
+      columnGap: 20,
+      items: [
+        { x: 0, y: 0, width: 100, height: 40 },
+        { x: 120, y: 0, width: 100, height: 40 },
+        { x: 240, y: 10, width: 100, height: 20 }
+      ]
+    });
     expect(gutters(row, EDGES, false)).toEqual([
       { axis: 'x', index: 0, rect: { x: 100, y: 0, width: 20, height: 40 } },
       { axis: 'x', index: 1, rect: { x: 220, y: 10, width: 20, height: 20 } }
@@ -79,28 +104,60 @@ describe('gutters: where gap handles sit', () => {
 
   it('follows the order items show in, and never joins the end of one line to the start of the next', () => {
     // A wrapped row in reverse: the second line starts under the first.
-    const row = layout({ kind: 'flex', wrap: true, items: [{ x: 200, y: 0, width: 100, height: 40 }, { x: 0, y: 0, width: 180, height: 40 }, { x: 0, y: 60, width: 100, height: 40 }] });
+    const row = layout({
+      kind: 'flex',
+      wrap: true,
+      items: [
+        { x: 200, y: 0, width: 100, height: 40 },
+        { x: 0, y: 0, width: 180, height: 40 },
+        { x: 0, y: 60, width: 100, height: 40 }
+      ]
+    });
     const g = gutters(row, EDGES, false);
     expect(g).toHaveLength(1);
     expect(g[0].rect).toEqual({ x: 180, y: 0, width: 20, height: 40 });
   });
 
   it('runs down a stack, and leaves out a stack that spreads its room between its items', () => {
-    const items = [{ x: 0, y: 0, width: 300, height: 50 }, { x: 0, y: 66, width: 200, height: 50 }];
-    expect(gutters(layout({ kind: 'flex', column: true, items }), EDGES, false)).toEqual([{ axis: 'y', index: 0, rect: { x: 0, y: 50, width: 200, height: 16 } }]);
+    const items = [
+      { x: 0, y: 0, width: 300, height: 50 },
+      { x: 0, y: 66, width: 200, height: 50 }
+    ];
+    expect(gutters(layout({ kind: 'flex', column: true, items }), EDGES, false)).toEqual([
+      { axis: 'y', index: 0, rect: { x: 0, y: 50, width: 200, height: 16 } }
+    ]);
     expect(gutters(layout({ kind: 'flex', column: true, spread: true, items }), EDGES, false)).toEqual([]);
   });
 
   it('gives a gap of nothing a handle all the same, and none between items that overlap', () => {
-    const touching = layout({ kind: 'flex', items: [{ x: 0, y: 0, width: 100, height: 40 }, { x: 100, y: 0, width: 100, height: 40 }] });
+    const touching = layout({
+      kind: 'flex',
+      items: [
+        { x: 0, y: 0, width: 100, height: 40 },
+        { x: 100, y: 0, width: 100, height: 40 }
+      ]
+    });
     expect(gutters(touching, EDGES, false)[0].rect.width).toBe(0);
-    const overlapping = layout({ kind: 'flex', items: [{ x: 0, y: 0, width: 100, height: 40 }, { x: 60, y: 0, width: 100, height: 40 }] });
+    const overlapping = layout({
+      kind: 'flex',
+      items: [
+        { x: 0, y: 0, width: 100, height: 40 },
+        { x: 60, y: 0, width: 100, height: 40 }
+      ]
+    });
     expect(gutters(overlapping, EDGES, false)).toEqual([]);
   });
 
   it('places a grid’s column and row gutters inside its padding, from the right on a right-to-left page', () => {
     const pad = { top: 10, right: 20, bottom: 10, left: 20 };
-    const grid = layout({ kind: 'grid', columnGap: 24, rowGap: 16, box: { x: 0, y: 0, width: 1000, height: 236 }, cols: [304, 304, 304], rows: [100, 100] });
+    const grid = layout({
+      kind: 'grid',
+      columnGap: 24,
+      rowGap: 16,
+      box: { x: 0, y: 0, width: 1000, height: 236 },
+      cols: [304, 304, 304],
+      rows: [100, 100]
+    });
     const g = gutters(grid, { padding: pad, border: NONE }, false);
     expect(g.filter((x) => x.axis === 'x').map((x) => x.rect)).toEqual([
       { x: 324, y: 10, width: 24, height: 216 },
@@ -109,12 +166,23 @@ describe('gutters: where gap handles sit', () => {
     expect(g.filter((x) => x.axis === 'y').map((x) => x.rect)).toEqual([{ x: 20, y: 110, width: 960, height: 16 }]);
     expect(columnBoxes(grid, { padding: pad, border: NONE }, false)!.map((c) => c.x)).toEqual([20, 348, 676]);
     // The first column is on the right: the first gutter is the one nearer the right.
-    expect(gutters(grid, { padding: pad, border: NONE }, true).filter((x) => x.axis === 'x').map((x) => x.rect.x)).toEqual([652, 324]);
+    expect(
+      gutters(grid, { padding: pad, border: NONE }, true)
+        .filter((x) => x.axis === 'x')
+        .map((x) => x.rect.x)
+    ).toEqual([652, 324]);
     expect(columnBoxes(grid, { padding: pad, border: NONE }, true)!.map((c) => c.x)).toEqual([676, 348, 20]);
   });
 
   it('numbers a row’s gutters in the order the items show, whatever order the page holds them in', () => {
-    const row = layout({ kind: 'flex', items: [{ x: 120, y: 0, width: 100, height: 40 }, { x: 0, y: 0, width: 100, height: 40 }, { x: 240, y: 0, width: 100, height: 40 }] });
+    const row = layout({
+      kind: 'flex',
+      items: [
+        { x: 120, y: 0, width: 100, height: 40 },
+        { x: 0, y: 0, width: 100, height: 40 },
+        { x: 240, y: 0, width: 100, height: 40 }
+      ]
+    });
     expect(gutters(row, EDGES, false).map((g) => [g.index, g.rect.x])).toEqual([
       [0, 100],
       [1, 220]
@@ -122,16 +190,26 @@ describe('gutters: where gap handles sit', () => {
   });
 
   it('spans only where two wrapped neighbours overlap across their line, and the whole way between two on one line', () => {
-    const items = [{ x: 0, y: 0, width: 100, height: 40 }, { x: 120, y: 20, width: 100, height: 40 }];
+    const items = [
+      { x: 0, y: 0, width: 100, height: 40 },
+      { x: 120, y: 20, width: 100, height: 40 }
+    ];
     expect(gutters(layout({ kind: 'flex', wrap: true, items }), EDGES, false)[0].rect).toEqual({ x: 100, y: 20, width: 20, height: 20 });
     // Aligned to opposite ends of one line, so they do not overlap across it: still neighbours.
-    const apart = [{ x: 0, y: 0, width: 100, height: 20 }, { x: 120, y: 80, width: 100, height: 20 }];
+    const apart = [
+      { x: 0, y: 0, width: 100, height: 20 },
+      { x: 120, y: 80, width: 100, height: 20 }
+    ];
     expect(gutters(layout({ kind: 'flex', items: apart }), EDGES, false)[0].rect).toEqual({ x: 100, y: 0, width: 20, height: 100 });
     expect(gutters(layout({ kind: 'flex', wrap: true, items: apart }), EDGES, false)).toEqual([]);
   });
 
   it('runs a packed grid’s gutters only across its tracks, not its spare room', () => {
-    const g = gutters(layout({ kind: 'grid', columnGap: 24, rowGap: 16, cols: [200, 200], rows: [40, 40], box: { x: 0, y: 0, width: 1000, height: 300 } }), EDGES, false);
+    const g = gutters(
+      layout({ kind: 'grid', columnGap: 24, rowGap: 16, cols: [200, 200], rows: [40, 40], box: { x: 0, y: 0, width: 1000, height: 300 } }),
+      EDGES,
+      false
+    );
     expect(g.map((x) => [x.axis, x.rect])).toEqual([
       ['x', { x: 200, y: 0, width: 24, height: 96 }],
       ['y', { x: 0, y: 40, width: 424, height: 16 }]
@@ -140,7 +218,14 @@ describe('gutters: where gap handles sit', () => {
 
   it('takes the content box\u2019s size from the page, less any scrollbar', () => {
     // A 1000px grid with a 15px scrollbar: 1fr 1fr columns share 985px less the gap.
-    const scrolled = layout({ kind: 'grid', columnGap: 24, cols: [480.5, 480.5], rows: [80], box: { x: 0, y: 0, width: 1000, height: 80 }, inner: { x: 0, y: 0, width: 985, height: 80 } });
+    const scrolled = layout({
+      kind: 'grid',
+      columnGap: 24,
+      cols: [480.5, 480.5],
+      rows: [80],
+      box: { x: 0, y: 0, width: 1000, height: 80 },
+      inner: { x: 0, y: 0, width: 985, height: 80 }
+    });
     expect(gutters(scrolled, EDGES, false)[0].rect.x).toBe(480.5);
     // Right to left, the scrollbar is on the left: the content box starts after it, and the columns run from the right edge.
     const rtl = { ...scrolled, inner: { x: 15, y: 0, width: 985, height: 80 } };
@@ -150,7 +235,10 @@ describe('gutters: where gap handles sit', () => {
   });
 
   it('places none for a gap the page could not size', () => {
-    const items = [{ x: 0, y: 0, width: 100, height: 40 }, { x: 120, y: 0, width: 100, height: 40 }];
+    const items = [
+      { x: 0, y: 0, width: 100, height: 40 },
+      { x: 120, y: 0, width: 100, height: 40 }
+    ];
     expect(gutters(layout({ kind: 'flex', columnGap: null, items }), EDGES, false)).toEqual([]);
     const g = gutters(layout({ kind: 'grid', columnGap: null, rowGap: 16, cols: [488, 488], rows: [40, 40] }), EDGES, false);
     expect(g.map((x) => x.axis)).toEqual(['y']);
@@ -166,7 +254,15 @@ describe('gutters: where gap handles sit', () => {
       { x: 328, y: 232, width: 304, height: 100 },
       { x: 656, y: 232, width: 304, height: 100 }
     ];
-    const grid = layout({ kind: 'grid', columnGap: 24, rowGap: 16, box: { x: 0, y: 0, width: 960, height: 332 }, cols: [304, 304, 304], rows: [100, 100, 100], items });
+    const grid = layout({
+      kind: 'grid',
+      columnGap: 24,
+      rowGap: 16,
+      box: { x: 0, y: 0, width: 960, height: 332 },
+      cols: [304, 304, 304],
+      rows: [100, 100, 100],
+      items
+    });
     const g = gutters(grid, EDGES, false);
     expect(g).toEqual([
       // Through the card's two columns: only below it, from the row gap down.
@@ -185,8 +281,21 @@ describe('gutters: where gap handles sit', () => {
   });
 
   it('splits a grid gutter around a card in its middle rows, and leaves none where cards span it all along', () => {
-    const cols = { kind: 'grid' as const, columnGap: 24, rowGap: 16, box: { x: 0, y: 0, width: 1000, height: 382 }, cols: [488, 488], rows: [100, 100, 150] };
-    const middle = [{ x: 0, y: 0, width: 488, height: 100 }, { x: 512, y: 0, width: 488, height: 100 }, { x: 0, y: 116, width: 1000, height: 100 }, { x: 0, y: 232, width: 488, height: 150 }, { x: 512, y: 232, width: 488, height: 150 }];
+    const cols = {
+      kind: 'grid' as const,
+      columnGap: 24,
+      rowGap: 16,
+      box: { x: 0, y: 0, width: 1000, height: 382 },
+      cols: [488, 488],
+      rows: [100, 100, 150]
+    };
+    const middle = [
+      { x: 0, y: 0, width: 488, height: 100 },
+      { x: 512, y: 0, width: 488, height: 100 },
+      { x: 0, y: 116, width: 1000, height: 100 },
+      { x: 0, y: 232, width: 488, height: 150 },
+      { x: 512, y: 232, width: 488, height: 150 }
+    ];
     const [gap] = gutters(layout({ ...cols, items: middle }), EDGES, false);
     expect(gap.pieces).toEqual([
       { x: 488, y: 0, width: 24, height: 116 },
@@ -201,8 +310,25 @@ describe('gutters: where gap handles sit', () => {
     const over = middle.map((r, i) => (i === 2 ? { x: 0, y: 116, width: 495, height: 100 } : r));
     expect(gutters(layout({ ...cols, items: over }), EDGES, false)[0].pieces).toHaveLength(2);
     // Gap 0: cards that only meet at the line do not span it.
-    const touching = [{ x: 0, y: 0, width: 500, height: 100 }, { x: 500, y: 0, width: 500, height: 100 }];
-    expect(gutters(layout({ kind: 'grid', columnGap: 0, rowGap: 0, box: { x: 0, y: 0, width: 1000, height: 100 }, cols: [500, 500], rows: [100], items: touching }), EDGES, false)[0]).toEqual({ axis: 'x', index: 0, rect: { x: 500, y: 0, width: 0, height: 100 } });
+    const touching = [
+      { x: 0, y: 0, width: 500, height: 100 },
+      { x: 500, y: 0, width: 500, height: 100 }
+    ];
+    expect(
+      gutters(
+        layout({
+          kind: 'grid',
+          columnGap: 0,
+          rowGap: 0,
+          box: { x: 0, y: 0, width: 1000, height: 100 },
+          cols: [500, 500],
+          rows: [100],
+          items: touching
+        }),
+        EDGES,
+        false
+      )[0]
+    ).toEqual({ axis: 'x', index: 0, rect: { x: 500, y: 0, width: 0, height: 100 } });
     // Every row one card across both columns: the column gap shows nowhere, and the row gutters keep their numbers.
     const wide = [0, 116, 232].map((y, i) => ({ x: 0, y, width: 1000, height: i === 2 ? 150 : 100 }));
     expect(gutters(layout({ ...cols, items: wide }), EDGES, false).map((x) => [x.axis, x.index])).toEqual([
@@ -224,12 +350,21 @@ describe('gutters: where gap handles sit', () => {
 
 describe('planGap: what a gap handle writes', () => {
   it('writes Gap, moving both gaps, when nothing keeps either', () => {
-    expect(planGap('x', element(GAPS, { base: { gap: '16px' } }), 'base', 'desktop')).toEqual({ axis: 'x', property: 'gap', label: 'Gap', axes: ['x', 'y'] });
+    expect(planGap('x', element(GAPS, { base: { gap: '16px' } }), 'base', 'desktop')).toEqual({
+      axis: 'x',
+      property: 'gap',
+      label: 'Gap',
+      axes: ['x', 'y']
+    });
     expect(planGap('y', element(['gap']), 'base', 'desktop')).toMatchObject({ property: 'gap', axes: ['y', 'x'] });
   });
 
   it('edits the one gap the selection keeps its own value for where the edit lands', () => {
-    expect(planGap('x', element(GAPS, { base: { gap: '16px', columnGap: '40px' } }), 'base', 'desktop')).toMatchObject({ property: 'columnGap', label: 'Column gap', axes: ['x'] });
+    expect(planGap('x', element(GAPS, { base: { gap: '16px', columnGap: '40px' } }), 'base', 'desktop')).toMatchObject({
+      property: 'columnGap',
+      label: 'Column gap',
+      axes: ['x']
+    });
     // Under All sizes, a value of the size shown counts as its own too.
     expect(planGap('x', element(GAPS, { desktop: { columnGap: '40px' } }), 'base', 'desktop')).toBeNull();
     expect(planGap('x', element(GAPS, { desktop: { columnGap: '40px' } }), 'desktop', 'desktop')).toMatchObject({ property: 'columnGap' });
@@ -275,7 +410,8 @@ describe('planGap: what a gap handle writes', () => {
 // ---------------------------------------------------------------------------
 
 describe('max width handles', () => {
-  const centred = (over: Partial<NonNullable<FrameLayout['width']>> = {}) => layout({ box: { x: 100, y: 0, width: 800, height: 400 }, width: { centered: true, max: 800, content: false, basis: 1000, ...over } });
+  const centred = (over: Partial<NonNullable<FrameLayout['width']>> = {}) =>
+    layout({ box: { x: 100, y: 0, width: 800, height: 400 }, width: { centered: true, max: 800, content: false, basis: 1000, ...over } });
 
   it('show on a box centred by its margins that offers Max width, at the size shown', () => {
     expect(planWidth(element(['maxWidth']), 'base', 'desktop', centred())).toEqual({ property: 'maxWidth', label: 'Max width' });
@@ -293,7 +429,12 @@ describe('max width handles', () => {
     const pad = { top: 0, right: 20, bottom: 0, left: 20 };
     expect(widthReach(centred({ content: true, max: 760 }), { padding: pad, border: NONE })).toEqual({ start: 760, most: 960, max: 760 });
     // Filling its container, under a wider cap.
-    expect(widthReach(layout({ box: { x: 0, y: 0, width: 1000, height: 1 }, width: { centered: true, max: 1200, content: false, basis: 1000 } }), EDGES)).toMatchObject({ start: 1000, most: 1000 });
+    expect(
+      widthReach(
+        layout({ box: { x: 0, y: 0, width: 1000, height: 1 }, width: { centered: true, max: 1200, content: false, basis: 1000 } }),
+        EDGES
+      )
+    ).toMatchObject({ start: 1000, most: 1000 });
     // Narrower than both: sized by its content, where a drag would not show what it saves.
     expect(widthReach(centred({ max: 900 }), EDGES)).toBeNull();
   });
@@ -301,7 +442,10 @@ describe('max width handles', () => {
   it('snap to a page-width style within reach, or the nearest 8px, or whole pixels with Alt', () => {
     const reach = { most: 1000, max: 800 };
     // Both edges move: 40 screen pixels inward on the right at zoom 1 takes 80 off the width.
-    expect(widthDragValue(draggedSize(800, -40 * 2, 1, 1), WIDTHS, false, reach)).toMatchObject({ value: { token: 'container.reading' }, px: 720 });
+    expect(widthDragValue(draggedSize(800, -40 * 2, 1, 1), WIDTHS, false, reach)).toMatchObject({
+      value: { token: 'container.reading' },
+      px: 720
+    });
     expect(widthDragValue(draggedSize(800, 35 * 2, 1, -1), WIDTHS, false, reach)).toMatchObject({ value: { token: 'container.reading' } });
     // Further than the magnet reaches, it moves in 8px steps.
     expect(widthDragValue(draggedSize(800, 30 * 2, 1, -1), WIDTHS, false, reach)).toEqual({ value: '744px', px: 744 });
@@ -323,7 +467,10 @@ describe('max width handles', () => {
     expect(widthDragValue(988, WIDTHS, false, { most: 1000, max: null })).toEqual({ value: '992px', px: 992 });
     expect(widthDragValue(1000, WIDTHS, false, { most: 1000, max: 900 })).toMatchObject({ value: { token: 'container.content' } });
     // One exactly as wide as the container counts the same.
-    expect(widthDragValue(988, [{ token: 'container.full', label: 'Full', px: 1000 }], false, { most: 1000, max: null })).toEqual({ value: '992px', px: 992 });
+    expect(widthDragValue(988, [{ token: 'container.full', label: 'Full', px: 1000 }], false, { most: 1000, max: null })).toEqual({
+      value: '992px',
+      px: 992
+    });
   });
 
   it('leave a box that already fills its container as it is when dragged out past it', () => {
@@ -344,7 +491,12 @@ const placed = (s: ProjectState, componentId: string) => {
   const p = s.pages[s.site.homePageId];
   return p.rootIds.map((id) => p.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === componentId)!;
 };
-const partRef = (s: ProjectState, n: InstanceNode, partId: string): ElementRef => ({ owner: homeOwner(s), instancePath: [n.id], nodeId: s.components[n.definitionId].parts[partId].nodeId, partId });
+const partRef = (s: ProjectState, n: InstanceNode, partId: string): ElementRef => ({
+  owner: homeOwner(s),
+  instancePath: [n.id],
+  nodeId: s.components[n.definitionId].parts[partId].nodeId,
+  partId
+});
 /** A section designed in the editor, its Container part styled by the design itself. */
 const designedSection = (s: ProjectState) =>
   projectDesign(s, {
@@ -352,7 +504,10 @@ const designedSection = (s: ProjectState) =>
     name: 'Section',
     properties: {},
     slots: { content: { label: 'Content' } },
-    parts: { root: { nodeId: 'root', label: 'Section' }, container: { nodeId: 'inner', label: 'Container', styleControls: ['layout', 'columns', 'gridTemplate', 'gap', 'rowGap', 'columnGap'] } },
+    parts: {
+      root: { nodeId: 'root', label: 'Section' },
+      container: { nodeId: 'inner', label: 'Container', styleControls: ['layout', 'columns', 'gridTemplate', 'gap', 'rowGap', 'columnGap'] }
+    },
     build: (b) => b.el('root', 'section', {}, [b.el('inner', 'div', { name: 'Container' }, [b.slot('content-slot', 'content')])])
   });
 /** A business site with an empty Section added to Home (Foundation's, or one designed in the editor), and its Container part. */
@@ -362,12 +517,22 @@ function withSection(overrides?: Record<string, unknown>, design?: (s: ProjectSt
   const r = applyOperations(s, [{ type: 'node.insert', owner: homeOwner(s), parentId: null, index: 0, ...what } as EditOperation]);
   s = r.state;
   const id = r.results[0].nodeId as string;
-  for (const [property, value] of Object.entries(overrides ?? {})) s = applyOperations(s, [{ type: 'node.setStyle', owner: homeOwner(s), nodeId: id, partId: 'container', scope: 'base', property, value } as never]).state;
+  for (const [property, value] of Object.entries(overrides ?? {}))
+    s = applyOperations(s, [
+      { type: 'node.setStyle', owner: homeOwner(s), nodeId: id, partId: 'container', scope: 'base', property, value } as never
+    ]).state;
   const n = s.pages[s.site.homePageId].nodes[id] as InstanceNode;
   return { s, n, t: spacingTarget(s, partRef(s, n, 'container'))! };
 }
 /** A grid of these columns, `gap` apart, as wide as they make it. */
-const grid = (cols: number[], gap = 24) => layout({ kind: 'grid', cols, rows: [80], columnGap: gap, box: { x: 0, y: 0, width: cols.reduce((a, b) => a + b, 0) + gap * (cols.length - 1), height: 80 } });
+const grid = (cols: number[], gap = 24) =>
+  layout({
+    kind: 'grid',
+    cols,
+    rows: [80],
+    columnGap: gap,
+    box: { x: 0, y: 0, width: cols.reduce((a, b) => a + b, 0) + gap * (cols.length - 1), height: 80 }
+  });
 
 describe('planSplit: column dividers', () => {
   it('reads the columns a grid shows from its column count or its column sizes', () => {
@@ -394,7 +559,11 @@ describe('planSplit: column dividers', () => {
 
   it('shows dividers on a two-column Section container at tablet and desktop, writing Column sizes', () => {
     const { s, t } = withSection({ layout: 'grid', columns: 2 });
-    expect(planSplit(s, t, 'base', 'desktop', grid([488, 488]), EDGES)).toEqual({ property: 'gridTemplate', label: 'Column sizes', shares: [1, 1] });
+    expect(planSplit(s, t, 'base', 'desktop', grid([488, 488]), EDGES)).toEqual({
+      property: 'gridTemplate',
+      label: 'Column sizes',
+      shares: [1, 1]
+    });
     expect(planSplit(s, t, 'tablet', 'tablet', grid([300, 300]), EDGES)).toMatchObject({ shares: [1, 1] });
     // Under All sizes, phones keep their own layout; another size than the canvas shows edits nothing here.
     expect(planSplit(s, t, 'base', 'phone', grid([300, 300]), EDGES)).toBeNull();
@@ -403,7 +572,17 @@ describe('planSplit: column dividers', () => {
 
   it('shows dividers for Phone’s own column sizes while Phone is edited and shown', () => {
     const { s, n } = withSection({ layout: 'grid' });
-    const phone = applyOperations(s, [{ type: 'node.setStyle', owner: homeOwner(s), nodeId: n.id, partId: 'container', scope: 'phone', property: 'gridTemplate', value: '1fr 2fr' }]).state;
+    const phone = applyOperations(s, [
+      {
+        type: 'node.setStyle',
+        owner: homeOwner(s),
+        nodeId: n.id,
+        partId: 'container',
+        scope: 'phone',
+        property: 'gridTemplate',
+        value: '1fr 2fr'
+      }
+    ]).state;
     const t = spacingTarget(phone, partRef(phone, n, 'container'))!;
     expect(planSplit(phone, t, 'phone', 'phone', grid([100, 200]), EDGES)).toMatchObject({ shares: [1, 2] });
     expect(planSplit(phone, t, 'base', 'phone', grid([100, 200]), EDGES)).toBeNull();
@@ -422,12 +601,30 @@ describe('planSplit: column dividers', () => {
     expect(planSplit(s2, t, 'base', 'desktop', grid([200, 400]), EDGES)).toBeNull();
     expect(planSplit(s2, t, 'base', 'desktop', layout({ cols: [300, 300] }), EDGES)).toBeNull();
     // Split evenly, but 200px each where 1fr 1fr would make them 500px: something else sizes them (Custom CSS in the design).
-    expect(planSplit(s2, t, 'base', 'desktop', layout({ kind: 'grid', cols: [200, 200], rows: [80], columnGap: 0, box: { x: 0, y: 0, width: 1000, height: 80 } }), EDGES)).toBeNull();
+    expect(
+      planSplit(
+        s2,
+        t,
+        'base',
+        'desktop',
+        layout({ kind: 'grid', cols: [200, 200], rows: [80], columnGap: 0, box: { x: 0, y: 0, width: 1000, height: 80 } }),
+        EDGES
+      )
+    ).toBeNull();
     // A gap the page could not say the size of leaves the columns' places unknown.
     expect(planSplit(s2, t, 'base', 'desktop', { ...grid([488, 488]), columnGap: null }, EDGES)).toBeNull();
     // Inside the grid's padding.
     const pad = { top: 0, right: 20, bottom: 0, left: 20 };
-    expect(planSplit(s2, t, 'base', 'desktop', { ...grid([488, 488]), box: { x: 0, y: 0, width: 1040, height: 80 } }, { padding: pad, border: NONE })).not.toBeNull();
+    expect(
+      planSplit(
+        s2,
+        t,
+        'base',
+        'desktop',
+        { ...grid([488, 488]), box: { x: 0, y: 0, width: 1040, height: 80 } },
+        { padding: pad, border: NONE }
+      )
+    ).not.toBeNull();
   });
 
   it('shows none under All sizes where the size shown has column sizes of its own, or Custom CSS sets them', () => {
@@ -436,8 +633,19 @@ describe('planSplit: column dividers', () => {
     expect(planSplit(s, own, 'base', 'desktop', grid([488, 488]), EDGES)).toBeNull();
     expect(planSplit(s, own, 'desktop', 'desktop', grid([488, 488]), EDGES)).toMatchObject({ shares: [1, 1] });
     // A column count of the size shown gives way to column sizes for All sizes, as the stylesheet writes them.
-    expect(planSplit(s, { ...t, styles: { ...t.styles, desktop: { columns: 2 } } }, 'base', 'desktop', grid([488, 488]), EDGES)).not.toBeNull();
-    expect(planSplit(s, { ...t, styles: { ...t.styles, base: { ...t.styles?.base, customCss: 'grid-template-columns: 1fr 1fr' } } }, 'base', 'desktop', grid([488, 488]), EDGES)).toBeNull();
+    expect(
+      planSplit(s, { ...t, styles: { ...t.styles, desktop: { columns: 2 } } }, 'base', 'desktop', grid([488, 488]), EDGES)
+    ).not.toBeNull();
+    expect(
+      planSplit(
+        s,
+        { ...t, styles: { ...t.styles, base: { ...t.styles?.base, customCss: 'grid-template-columns: 1fr 1fr' } } },
+        'base',
+        'desktop',
+        grid([488, 488]),
+        EDGES
+      )
+    ).toBeNull();
   });
 
   it('saves one valid edit for the Section container that the page then shows', () => {
@@ -528,13 +736,24 @@ describe('freeSpot: handles never cover each other', () => {
 
   it('finds the clear place nearest to it, however narrow, and takes the later of two as near', () => {
     // Clear only from 24 to 25 (two 24px targets): between the steps a coarser search would try.
-    expect(freeSpot([{ x: 10, y: 0, axis: 'y' }], { x: 10, y: 12, axis: 'x' }, { along: 'y', from: 0, to: 25 })).toEqual({ x: 10, y: 24, axis: 'x' });
+    expect(freeSpot([{ x: 10, y: 0, axis: 'y' }], { x: 10, y: 12, axis: 'x' }, { along: 'y', from: 0, to: 25 })).toEqual({
+      x: 10,
+      y: 24,
+      axis: 'x'
+    });
     // A short row whose top and bottom padding handles fill its height: the gap handle goes just past it, and of
     // above and below, as near, below.
-    const pads = [{ x: 500, y: 100, axis: 'y' as const }, { x: 500, y: 128, axis: 'y' as const }];
+    const pads = [
+      { x: 500, y: 100, axis: 'y' as const },
+      { x: 500, y: 128, axis: 'y' as const }
+    ];
     expect(freeSpot(pads, { x: 500, y: 114, axis: 'x' }, { along: 'y', from: 76, to: 152 })).toEqual({ x: 500, y: 152, axis: 'x' });
     // One beside it, not level with it, is no obstacle.
-    expect(freeSpot([{ x: 540, y: 114, axis: 'y' }], { x: 500, y: 114, axis: 'x' }, { along: 'y', from: 76, to: 152 })).toEqual({ x: 500, y: 114, axis: 'x' });
+    expect(freeSpot([{ x: 540, y: 114, axis: 'y' }], { x: 500, y: 114, axis: 'x' }, { along: 'y', from: 76, to: 152 })).toEqual({
+      x: 500,
+      y: 114,
+      axis: 'x'
+    });
   });
 
   it('gives up when the whole stretch is taken, and keeps within it', () => {
@@ -563,7 +782,12 @@ describe('layoutOf: the selected box’s layout from the page', () => {
 
   it('reads a grid’s report', () => {
     expect(layoutOf(report)).toEqual({ ...report, inner: null, kind: 'grid', column: false, wrap: false, spread: false, items: [] });
-    expect(layoutOf({ ...report, inner: { x: 16, y: 2, width: 285, height: 100 } })?.inner).toEqual({ x: 16, y: 2, width: 285, height: 100 });
+    expect(layoutOf({ ...report, inner: { x: 16, y: 2, width: 285, height: 100 } })?.inner).toEqual({
+      x: 16,
+      y: 2,
+      width: 285,
+      height: 100
+    });
     expect(layoutOf({ ...report, inner: { x: 16, y: 2, width: -1, height: 100 } })?.inner).toBeNull();
     expect(layoutOf({ ...report, inner: { width: 285, height: 100 } })?.inner).toBeNull();
     expect(layoutOf({ ...report, width: { ...report.width, content: false } })?.width?.content).toBe(false);

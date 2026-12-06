@@ -36,7 +36,11 @@ export type OpenTarget =
  * The shared header or footer placement of `definitionId` a page shows, the page on screen (`preferred`) first: its
  * part and node. Undefined when none of its placements is in the shared header or footer, or no page shows one.
  */
-export function shellPlacement(st: ProjectState, definitionId: string, preferred?: string | null): { part: string; nodeId: string } | undefined {
+export function shellPlacement(
+  st: ProjectState,
+  definitionId: string,
+  preferred?: string | null
+): { part: string; nodeId: string } | undefined {
   let first: { part: string; nodeId: string } | undefined;
   for (const p of placesOf(st, definitionId)) {
     if (p.owner.kind !== 'shell') continue;
@@ -79,7 +83,10 @@ export function previewSubject(st: ProjectState, id: string): { def: ComponentDe
 }
 
 /** The variant options chosen that `def` still offers: an axis or option gone since (an update) shows the default. */
-export function previewVariants(def: Pick<ComponentDefinition, 'variantAxes'>, variants: Record<string, string> | undefined): Record<string, string> | undefined {
+export function previewVariants(
+  def: Pick<ComponentDefinition, 'variantAxes'>,
+  variants: Record<string, string> | undefined
+): Record<string, string> | undefined {
   if (!variants) return undefined;
   const axes = new Map(axesOf(def));
   const kept = Object.entries(variants).filter(([axis, option]) => {
@@ -93,22 +100,33 @@ export function previewVariants(def: Pick<ComponentDefinition, 'variantAxes'>, v
  * The options a design compared with `def` (#3478) is shown with: those `def` is shown with, its defaults included,
  * where the design has the same ones. A design whose own default differs then still shows what `def` shows.
  */
-export function comparedVariants(def: Pick<ComponentDefinition, 'variantAxes'>, other: Pick<ComponentDefinition, 'variantAxes'>, variants: Record<string, string> | undefined): Record<string, string> | undefined {
+export function comparedVariants(
+  def: Pick<ComponentDefinition, 'variantAxes'>,
+  other: Pick<ComponentDefinition, 'variantAxes'>,
+  variants: Record<string, string> | undefined
+): Record<string, string> | undefined {
   const chosen = previewVariants(def, variants) ?? {};
   return previewVariants(other, Object.fromEntries(axesOf(def).map(([axis, a]) => [axis, chosen[axis] ?? a.default])));
 }
 
 /** The isolated preview of the subject with those options: an installed one by its definition, the catalogue's by its component ID. */
-export function subjectSpec(subject: { def: ComponentDefinition; installed: boolean }, variants?: Record<string, string>): ComponentPreviewSpec & InsertSpec {
+export function subjectSpec(
+  subject: { def: ComponentDefinition; installed: boolean },
+  variants?: Record<string, string>
+): ComponentPreviewSpec & InsertSpec {
   const v = previewVariants(subject.def, variants);
-  return { ...(subject.installed ? { definitionId: subject.def.id } : { componentId: subject.def.componentId }), ...(v ? { variants: v } : {}) };
+  return {
+    ...(subject.installed ? { definitionId: subject.def.id } : { componentId: subject.def.componentId }),
+    ...(v ? { variants: v } : {})
+  };
 }
 
 /**
  * The key a theme component is listed under once the project has installed it, or before (`def:` and `theme:` name the
  * same definition ID): Insert here installs one, and undoing that takes it back to the catalogue.
  */
-const otherKey = (key: string): string | null => (key.startsWith('theme:') ? `def:${key.slice('theme:'.length)}` : key.startsWith('def:') ? `theme:${key.slice('def:'.length)}` : null);
+const otherKey = (key: string): string | null =>
+  key.startsWith('theme:') ? `def:${key.slice('theme:'.length)}` : key.startsWith('def:') ? `theme:${key.slice('def:'.length)}` : null;
 
 /** The entry a card chosen under `key` is listed as now: the same key, or the same theme component installed or taken back since. */
 export function pickedEntry<E extends { key: string }>(library: readonly E[], key: string): E | undefined {
@@ -118,7 +136,8 @@ export function pickedEntry<E extends { key: string }>(library: readonly E[], ke
 
 /** The card a key chose, as the tab draws it now (see pickedEntry). */
 const cardFor = (key: string): HTMLElement | null => {
-  const shown = (k: string) => document.querySelector<HTMLElement>(`.side-panel-view:not([hidden]) .components-panel .cmp-card[data-key="${CSS.escape(k)}"]`);
+  const shown = (k: string) =>
+    document.querySelector<HTMLElement>(`.side-panel-view:not([hidden]) .components-panel .cmp-card[data-key="${CSS.escape(k)}"]`);
   const other = otherKey(key);
   return shown(key) ?? (other ? shown(other) : null);
 };
@@ -161,14 +180,21 @@ export function openComponentEntry(entry: LibraryEntry): void {
   }
   setState({ componentsPicked: picked, componentPreview: null });
   if (target.kind === 'studio') {
-    if (!openComponentStudio(target.definitionId, { keepList: true })) return void toast(`${entry.name} can’t be opened in Component Studio now.`, 'info');
+    if (!openComponentStudio(target.definitionId, { keepList: true }))
+      return void toast(`${entry.name} can’t be opened in Component Studio now.`, 'info');
     setState({ componentsStudio: { opening: snap.workspaceKey, definitionId: target.definitionId, key: entry.key } });
     return;
   }
-  if (target.kind === 'unshown') return void toast(`No page shows ${entry.name}. Turn the header or footer on in a page’s settings to see it.`, 'info');
+  if (target.kind === 'unshown')
+    return void toast(`No page shows ${entry.name}. Turn the header or footer on in a page’s settings to see it.`, 'info');
   if (target.kind === 'shell') {
     if (!goToShellPart(target.part, target.nodeId)) return void toast(`No page shows the shared ${target.part}.`, 'info');
-    setState({ selection: { owner: { kind: 'shell', id: target.part }, instancePath: [], nodeId: target.nodeId }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
+    setState({
+      selection: { owner: { kind: 'shell', id: target.part }, instancePath: [], nodeId: target.nodeId },
+      rightTab: 'inspect',
+      dockOpen: true,
+      definitionMode: null
+    });
   }
 }
 
@@ -198,4 +224,5 @@ export async function insertPreviewed(): Promise<boolean> {
 }
 
 /** Whether a theme component from the Components tab is shown over the canvas now. */
-export const componentPreviewShown = (s: Pick<State, 'componentPreview' | 'leftTab' | 'snapshot'>): boolean => !!s.componentPreview && s.leftTab === 'components' && s.componentPreview.opening === s.snapshot?.workspaceKey;
+export const componentPreviewShown = (s: Pick<State, 'componentPreview' | 'leftTab' | 'snapshot'>): boolean =>
+  !!s.componentPreview && s.leftTab === 'components' && s.componentPreview.opening === s.snapshot?.workspaceKey;

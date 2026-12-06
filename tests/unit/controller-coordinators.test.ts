@@ -17,19 +17,65 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     file: 'src/main/controller/shopify.ts',
     cls: 'ShopifyCoordinator',
     field: 'shopify',
-    delegated: ['shopifyStatus', 'shopifyTest', 'shopifyCancel', 'shopifySave', 'shopifyDisconnect', 'shopifyInstallEndpoints', 'shopifySetPrivateToken', 'shopifyAllowDemo', 'shopifyCatalogue', 'shopifyCatalogueCount', 'stopShopifyCatalogue', 'shopifyRemap', 'agentShopify']
+    delegated: [
+      'shopifyStatus',
+      'shopifyTest',
+      'shopifyCancel',
+      'shopifySave',
+      'shopifyDisconnect',
+      'shopifyInstallEndpoints',
+      'shopifySetPrivateToken',
+      'shopifyAllowDemo',
+      'shopifyCatalogue',
+      'shopifyCatalogueCount',
+      'stopShopifyCatalogue',
+      'shopifyRemap',
+      'agentShopify'
+    ]
   },
   {
     file: 'src/main/controller/endpoints.ts',
     cls: 'EndpointCoordinator',
     field: 'endpoints',
-    delegated: ['agentEndpoints', 'sourceSecretNames', 'setSourceSecret', 'sourceSecretLinks', 'linkSourceSecret', 'staticExportEndpoints', 'publicEnv', 'listEndpoints', 'readEndpoint', 'saveEndpoint', 'createEndpoint', 'deleteEndpoint', 'sendEndpointRequest', 'stopEndpointRequest', 'endpointEnvironment', 'changeEndpointVariable', 'reloadEndpointEnvironment']
+    delegated: [
+      'agentEndpoints',
+      'sourceSecretNames',
+      'setSourceSecret',
+      'sourceSecretLinks',
+      'linkSourceSecret',
+      'staticExportEndpoints',
+      'publicEnv',
+      'listEndpoints',
+      'readEndpoint',
+      'saveEndpoint',
+      'createEndpoint',
+      'deleteEndpoint',
+      'sendEndpointRequest',
+      'stopEndpointRequest',
+      'endpointEnvironment',
+      'changeEndpointVariable',
+      'reloadEndpointEnvironment'
+    ]
   },
   {
     file: 'src/main/controller/code-workspace.ts',
     cls: 'CodeWorkspace',
     field: 'code',
-    delegated: ['codeFiles', 'readCodeFile', 'saveCodeFile', 'createCodeFile', 'renameCodeFile', 'deleteCodeFile', 'openInEditor', 'chooseExternalEditor', 'projectChecks', 'runProjectCheck', 'stopProjectCheck', 'stopProjectChecks', 'previewLog']
+    delegated: [
+      'codeFiles',
+      'readCodeFile',
+      'saveCodeFile',
+      'createCodeFile',
+      'renameCodeFile',
+      'deleteCodeFile',
+      'openInEditor',
+      'chooseExternalEditor',
+      'projectChecks',
+      'runProjectCheck',
+      'stopProjectCheck',
+      'stopProjectChecks',
+      'previewLog'
+    ]
   },
   {
     file: 'src/main/controller/snapshots.ts',
@@ -47,7 +93,66 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     file: 'src/main/controller/lifecycle.ts',
     cls: 'ProjectLifecycle',
     field: 'lifecycle',
-    delegated: ['create', 'stopCreating', 'cancelCreate', 'websiteTools', 'open', 'cancelUnpacking', 'cancelDownload', 'cancelOpen', 'repairDamaged', 'trustAndOpen', 'unlock', 'setEditingMode', 'setPublishPostsLive', 'compareConflict', 'compareCloudCopy', 'resolveCloudCopy', 'readSavedCopy', 'dismissSavedCopy', 'restoreSavedCopy', 'retrySave', 'reloadFromDisk', 'resolveConflict', 'startRuntime', 'retryPreview', 'warm', 'dropWarm', 'previewRevision', 'keepPages', 'keepPage', 'starterPicture', 'keepPlace', 'keptPicture', 'recentPicture', 'previewPublished', 'previewServerUrl', 'previewRouteReady', 'warmPreviewRoute', 'windowClosed', 'windowOpened', 'settlePreview', 'prepareComponentPreview', 'releaseComponentPreview', 'repairDependencies', 'ensureHostTools', 'projectPackages', 'changeProjectPackage', 'mayLeave', 'closeProject', 'close', 'duplicate', 'settleDuplicates', 'keptDraftsOf', 'keepDraft', 'dropDraft', 'saveLocalState', 'forgetConversation', 'flush', 'flushLocalState']
+    delegated: [
+      'create',
+      'stopCreating',
+      'cancelCreate',
+      'websiteTools',
+      'open',
+      'cancelUnpacking',
+      'cancelDownload',
+      'cancelOpen',
+      'repairDamaged',
+      'trustAndOpen',
+      'unlock',
+      'setEditingMode',
+      'setPublishPostsLive',
+      'compareConflict',
+      'compareCloudCopy',
+      'resolveCloudCopy',
+      'readSavedCopy',
+      'dismissSavedCopy',
+      'restoreSavedCopy',
+      'retrySave',
+      'reloadFromDisk',
+      'resolveConflict',
+      'startRuntime',
+      'retryPreview',
+      'warm',
+      'dropWarm',
+      'previewRevision',
+      'keepPages',
+      'keepPage',
+      'starterPicture',
+      'keepPlace',
+      'keptPicture',
+      'recentPicture',
+      'previewPublished',
+      'previewServerUrl',
+      'previewRouteReady',
+      'warmPreviewRoute',
+      'windowClosed',
+      'windowOpened',
+      'settlePreview',
+      'prepareComponentPreview',
+      'releaseComponentPreview',
+      'repairDependencies',
+      'ensureHostTools',
+      'projectPackages',
+      'changeProjectPackage',
+      'mayLeave',
+      'closeProject',
+      'close',
+      'duplicate',
+      'settleDuplicates',
+      'keptDraftsOf',
+      'keepDraft',
+      'dropDraft',
+      'saveLocalState',
+      'forgetConversation',
+      'flush',
+      'flushLocalState'
+    ]
   },
   {
     file: 'src/main/controller/external-changes.ts',
@@ -59,25 +164,94 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
     file: 'src/main/controller/editing.ts',
     cls: 'EditingCoordinator',
     field: 'editing',
-    delegated: ['apply', 'saveWhileAsking', 'undo', 'undoEntry', 'reviewAiTurn', 'aiTurnCaptures', 'revertAiTurn', 'stepHistory', 'storageInfo', 'reclaimStorage', 'copy', 'copiedFrom', 'draftCopyProject', 'copyComponent', 'pasteComponent', 'saveVersion', 'reviewVersion', 'restoreVersion', 'renameVersion', 'pinVersion', 'deleteVersion']
+    delegated: [
+      'apply',
+      'saveWhileAsking',
+      'undo',
+      'undoEntry',
+      'reviewAiTurn',
+      'aiTurnCaptures',
+      'revertAiTurn',
+      'stepHistory',
+      'storageInfo',
+      'reclaimStorage',
+      'copy',
+      'copiedFrom',
+      'draftCopyProject',
+      'copyComponent',
+      'pasteComponent',
+      'saveVersion',
+      'reviewVersion',
+      'restoreVersion',
+      'renameVersion',
+      'pinVersion',
+      'deleteVersion'
+    ]
   },
   {
     file: 'src/main/controller/assets.ts',
     cls: 'AssetCoordinator',
     field: 'assets',
-    delegated: ['fileDiagnostics', 'photoMetadata', 'copiesMade', 'reviewImport', 'importAssets', 'fontFile', 'webCopyPlan', 'makeWebCopy', 'editImage', 'locateEditSource', 'locateAsset', 'regenerateAssetCopies']
+    delegated: [
+      'fileDiagnostics',
+      'photoMetadata',
+      'copiesMade',
+      'reviewImport',
+      'importAssets',
+      'fontFile',
+      'webCopyPlan',
+      'makeWebCopy',
+      'editImage',
+      'locateEditSource',
+      'locateAsset',
+      'regenerateAssetCopies'
+    ]
   },
   {
     file: 'src/main/controller/library.ts',
     cls: 'LibraryCoordinator',
     field: 'library',
-    delegated: ['componentThumb', 'addLibraryFont', 'agentFontLibrary', 'agentImages', 'openThemeId', 'whileProjectQuiet', 'themeIdsInUse', 'themesReloaded', 'importThemeSamples', 'fontLibraryPreview', 'fontsourceFamilies', 'exportComponent', 'importComponent', 'savedComponents', 'saveComponentToLibrary', 'savedComponentThumb', 'renameSavedComponent', 'exportSavedComponent', 'removeSavedComponent', 'insertSavedComponent', 'agentLibrary']
+    delegated: [
+      'componentThumb',
+      'addLibraryFont',
+      'agentFontLibrary',
+      'agentImages',
+      'openThemeId',
+      'whileProjectQuiet',
+      'themeIdsInUse',
+      'themesReloaded',
+      'importThemeSamples',
+      'fontLibraryPreview',
+      'fontsourceFamilies',
+      'exportComponent',
+      'importComponent',
+      'savedComponents',
+      'saveComponentToLibrary',
+      'savedComponentThumb',
+      'renameSavedComponent',
+      'exportSavedComponent',
+      'removeSavedComponent',
+      'insertSavedComponent',
+      'agentLibrary'
+    ]
   },
   {
     file: 'src/main/controller/posts-import.ts',
     cls: 'PostsImport',
     field: 'posts',
-    delegated: ['chooseWordPress', 'reviewContentImport', 'chooseImportSite', 'unlockBackup', 'forgetBackupPassword', 'dropBackupPasswords', 'reviewPostImport', 'refreshPostImport', 'stopPostRead', 'cancelPostImport', 'commitPostImport']
+    delegated: [
+      'chooseWordPress',
+      'reviewContentImport',
+      'chooseImportSite',
+      'unlockBackup',
+      'forgetBackupPassword',
+      'dropBackupPasswords',
+      'reviewPostImport',
+      'refreshPostImport',
+      'stopPostRead',
+      'cancelPostImport',
+      'commitPostImport'
+    ]
   },
   {
     file: 'src/main/controller/sources.ts',
@@ -87,9 +261,25 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
   }
 ];
 const CONTROLLER = 'src/main/controller.ts';
-const ALIASES: Record<string, string> = { '@shared': 'src/shared', '@engine': 'src/engine', '@generator': 'src/generator', '@pipeline': 'src/pipeline', '@catalogue': 'src/catalogue', '@agent': 'src/agent', '@runtime': 'src/runtime', '@renderer': 'src/renderer/src' };
+const ALIASES: Record<string, string> = {
+  '@shared': 'src/shared',
+  '@engine': 'src/engine',
+  '@generator': 'src/generator',
+  '@pipeline': 'src/pipeline',
+  '@catalogue': 'src/catalogue',
+  '@agent': 'src/agent',
+  '@runtime': 'src/runtime',
+  '@renderer': 'src/renderer/src'
+};
 
-const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+const parse = (file: string) =>
+  ts.createSourceFile(
+    file,
+    readFileSync(file, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+  );
 
 /** The source file a specifier names, or null for a package or an asset. */
 function sourceOf(from: string, spec: string): string | null {
@@ -105,10 +295,23 @@ function sourceOf(from: string, spec: string): string | null {
 function specifiers(source: ts.SourceFile): string[] {
   const out: string[] = [];
   (function walk(node: ts.Node) {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) out.push(node.moduleSpecifier.text);
-    else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) out.push(node.moduleReference.expression.text);
-    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) out.push(node.argument.literal.text);
-    else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) out.push(node.arguments[0].text);
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier))
+      out.push(node.moduleSpecifier.text);
+    else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      ts.isStringLiteral(node.moduleReference.expression)
+    )
+      out.push(node.moduleReference.expression.text);
+    else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal))
+      out.push(node.argument.literal.text);
+    else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0] &&
+      ts.isStringLiteralLike(node.arguments[0])
+    )
+      out.push(node.arguments[0].text);
     ts.forEachChild(node, walk);
   })(source);
   return out;
@@ -138,7 +341,8 @@ function reached(entry: string): Map<string, string> {
 }
 
 /** The members of class `name` in `file`. */
-const members = (file: string, name: string) => parse(file).statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === name)!.members;
+const members = (file: string, name: string) =>
+  parse(file).statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === name)!.members;
 
 /** What each of the Controller's one-line delegates (`return this.<field>.<name>(…)`) hands on, by method name. */
 function delegates(): Map<string, { field: string; target: string; forwards: boolean }> {
@@ -147,10 +351,17 @@ function delegates(): Map<string, { field: string; target: string; forwards: boo
     const ret = ts.isMethodDeclaration(m) && m.body?.statements.length === 1 ? m.body.statements[0] : null;
     const call = ret && ts.isReturnStatement(ret) && ret.expression && ts.isCallExpression(ret.expression) ? ret.expression : null;
     const on = call && ts.isPropertyAccessExpression(call.expression) ? call.expression : null;
-    const owner = on && ts.isPropertyAccessExpression(on.expression) && on.expression.expression.kind === ts.SyntaxKind.ThisKeyword ? on.expression.name.text : null;
+    const owner =
+      on && ts.isPropertyAccessExpression(on.expression) && on.expression.expression.kind === ts.SyntaxKind.ThisKeyword
+        ? on.expression.name.text
+        : null;
     if (!call || !on || !owner) continue;
     const method = m as ts.MethodDeclaration;
-    out.set(method.name.getText(), { field: owner, target: on.name.text, forwards: call.arguments.map((a) => a.getText()).join(', ') === method.parameters.map((p) => p.name.getText()).join(', ') });
+    out.set(method.name.getText(), {
+      field: owner,
+      target: on.name.text,
+      forwards: call.arguments.map((a) => a.getText()).join(', ') === method.parameters.map((p) => p.name.getText()).join(', ')
+    });
   }
   return out;
 }
@@ -164,8 +375,19 @@ describe('the coordinators the Controller delegates to (#3715)', () => {
       expect(via.get(resolve(CONTROLLER)), file).toBeUndefined();
     }
     // Even a type named through import('…') or import … = require(…) counts.
-    const named = specifiers(ts.createSourceFile('x.ts', "import type C = require('../controller'); let c: import('../controller').Controller; void import('../controller.js');", ts.ScriptTarget.Latest, true));
-    expect(named.map((spec) => sourceOf(resolve('src/main/controller/x.ts'), spec))).toEqual([resolve(CONTROLLER), resolve(CONTROLLER), resolve(CONTROLLER)]);
+    const named = specifiers(
+      ts.createSourceFile(
+        'x.ts',
+        "import type C = require('../controller'); let c: import('../controller').Controller; void import('../controller.js');",
+        ts.ScriptTarget.Latest,
+        true
+      )
+    );
+    expect(named.map((spec) => sourceOf(resolve('src/main/controller/x.ts'), spec))).toEqual([
+      resolve(CONTROLLER),
+      resolve(CONTROLLER),
+      resolve(CONTROLLER)
+    ]);
   });
 
   it('are each reached from controller.ts, and made by it', () => {
@@ -184,27 +406,76 @@ describe('the coordinators the Controller delegates to (#3715)', () => {
   it('keep every method the Controller delegates to them, which forwards each parameter in order', () => {
     const all = delegates();
     for (const { file, cls, field, delegated } of COORDINATORS) {
-      const own = new Set(members(file, cls).flatMap((m) => (ts.isMethodDeclaration(m) && !m.modifiers?.some((x) => x.kind === ts.SyntaxKind.PrivateKeyword) ? [m.name.getText()] : [])));
+      const own = new Set(
+        members(file, cls).flatMap((m) =>
+          ts.isMethodDeclaration(m) && !m.modifiers?.some((x) => x.kind === ts.SyntaxKind.PrivateKeyword) ? [m.name.getText()] : []
+        )
+      );
       const mine = [...all].filter(([, d]) => d.field === field);
       // Each of the Controller's methods of this part stands for a method of the same name, kept there as it was.
       expect(mine.map(([name]) => name).sort(), field).toEqual([...delegated].sort());
-      expect(mine.filter(([name, d]) => d.target !== name || !own.has(name) || !d.forwards).map(([name]) => name), field).toEqual([]);
+      expect(
+        mine.filter(([name, d]) => d.target !== name || !own.has(name) || !d.forwards).map(([name]) => name),
+        field
+      ).toEqual([]);
     }
   });
 
   it('left the Controller none of the code they took with them', () => {
     const text = readFileSync(CONTROLLER, 'utf8');
-    for (const word of ['shopifyRuns', 'shopifyDemoFor', 'shopifyQueue', 'shopifyListings', 'shopifyTestRun', 'endpointRequest', 'endpointRequestsNamed', 'environmentRestart', 'codeChecks', 'checksEnding', 'codeEpoch']) expect(text, word).not.toMatch(new RegExp(`\\b${word}\\b`));
+    for (const word of [
+      'shopifyRuns',
+      'shopifyDemoFor',
+      'shopifyQueue',
+      'shopifyListings',
+      'shopifyTestRun',
+      'endpointRequest',
+      'endpointRequestsNamed',
+      'environmentRestart',
+      'codeChecks',
+      'checksEnding',
+      'codeEpoch'
+    ])
+      expect(text, word).not.toMatch(new RegExp(`\\b${word}\\b`));
     // #3716: the state of the parts it moved, and the module helpers that went with them.
-    for (const word of ['feedTo', 'settled', 'notesStore', 'warmEnds', 'openAborts', 'earlyExits', 'previewRest', 'closeNow', 'watchTimer', 'folderPoll', 'importQueue', 'copyRuns', 'postReviews', 'syncStatusWrites', 'stagedRunStatus', 'writePackageFiles', 'warmInputs', 'openFailure'])
+    for (const word of [
+      'feedTo',
+      'settled',
+      'notesStore',
+      'warmEnds',
+      'openAborts',
+      'earlyExits',
+      'previewRest',
+      'closeNow',
+      'watchTimer',
+      'folderPoll',
+      'importQueue',
+      'copyRuns',
+      'postReviews',
+      'syncStatusWrites',
+      'stagedRunStatus',
+      'writePackageFiles',
+      'warmInputs',
+      'openFailure'
+    ])
       expect(text, word).not.toMatch(new RegExp(`\\b${word}\\b`));
     // Nothing a coordinator has is declared on the Controller again, but for the delegates and accessors that hand on to it.
     const all = delegates();
     const controller = members(CONTROLLER, 'Controller');
     for (const { file, cls, field } of COORDINATORS) {
       const theirs = new Set(members(file, cls).flatMap((m) => (m.name ? [m.name.getText()] : [])));
-      const again = controller.filter((m) => m.name && theirs.has(m.name.getText()) && all.get(m.name.getText())?.field !== field && !ts.isGetAccessor(m) && !ts.isSetAccessor(m));
-      expect(again.map((m) => m.name!.getText()), field).toEqual([]);
+      const again = controller.filter(
+        (m) =>
+          m.name &&
+          theirs.has(m.name.getText()) &&
+          all.get(m.name.getText())?.field !== field &&
+          !ts.isGetAccessor(m) &&
+          !ts.isSetAccessor(m)
+      );
+      expect(
+        again.map((m) => m.name!.getText()),
+        field
+      ).toEqual([]);
     }
   });
 });

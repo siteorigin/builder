@@ -1,13 +1,15 @@
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 /** The box-shadow layers of a rule in Canvas.css, outside any @media block. */
 function shadowLayers(selector: string): string[] {
   const css = readFileSync('src/renderer/src/panels/Canvas.css', 'utf8');
-  const at = css.indexOf(`${selector} { box-shadow:`);
+  const at = css.indexOf(`${selector} {`);
   expect(at).toBeGreaterThan(-1);
   const rule = css.slice(at, css.indexOf('}', at));
-  const value = rule.slice(rule.indexOf('box-shadow:') + 'box-shadow:'.length).replace(/;\s*$/, '');
+  const value = /box-shadow:\s*([^;]+);/.exec(rule)?.[1];
+  assert.ok(value, `Expected a box shadow for ${selector}`);
   // Split on the commas between layers, not those inside var() or color-mix().
   const layers: string[] = [];
   let depth = 0;
@@ -32,7 +34,8 @@ describe('the ring around text being edited on the canvas (#3768)', () => {
   });
 
   it('reads apart from a plain selection by a heavier band of the selection colour', () => {
-    const width = (layers: string[]) => Math.max(...layers.filter((l) => l.includes('var(--select)')).map((l) => Number(/0 0 0 (\d+)px/.exec(l)?.[1])));
+    const width = (layers: string[]) =>
+      Math.max(...layers.filter((l) => l.includes('var(--select)')).map((l) => Number(/0 0 0 (\d+)px/.exec(l)?.[1])));
     expect(width(shadowLayers('.ov-selected.editing'))).toBeGreaterThan(width(shadowLayers('.ov-selected')));
   });
 });

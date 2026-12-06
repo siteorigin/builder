@@ -13,7 +13,15 @@ import { getTheme } from '@catalogue/index';
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const NOTES_PATH = '../../src/renderer/src/panels/ContrastNotes';
 type Model = { results: unknown[] };
-type FlagProps = { model: Model; tokenId: string; onUse: () => void; onJump?: () => void; onShowAll?: () => void; expanded?: boolean; controls?: string };
+type FlagProps = {
+  model: Model;
+  tokenId: string;
+  onUse: () => void;
+  onJump?: () => void;
+  onShowAll?: () => void;
+  expanded?: boolean;
+  controls?: string;
+};
 let buildContrastModel: (tokens: TokenDef[], pairs: readonly ContrastPair[]) => Model;
 let ContrastFlags: FunctionComponent<FlagProps>;
 let BrandContrast: FunctionComponent<{ model: Model; onUse: () => void; onJump?: () => void }>;
@@ -29,15 +37,20 @@ beforeAll(async () => {
 /** Foundation's colours as the app loads them, with the pairs it sets against each other, some recoloured. */
 const model = (values: Record<string, string>) => {
   const foundation = getTheme('foundation');
-  return buildContrastModel(foundation.tokens.map((t) => (t.id in values ? { ...t, value: values[t.id] } : t)), foundation.contrastPairs ?? []);
+  return buildContrastModel(
+    foundation.tokens.map((t) => (t.id in values ? { ...t, value: values[t.id] } : t)),
+    foundation.contrastPairs ?? []
+  );
 };
 const noop = () => undefined;
 /** The rendered text, tags dropped, as a reader meets it. */
 const text = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&#x27;|’/g, "'");
-const flags = (m: Model, tokenId: string, extra: Partial<FlagProps> = {}) => renderToStaticMarkup(createElement(ContrastFlags, { model: m, tokenId, onUse: noop, onJump: noop, ...extra }));
+const flags = (m: Model, tokenId: string, extra: Partial<FlagProps> = {}) =>
+  renderToStaticMarkup(createElement(ContrastFlags, { model: m, tokenId, onUse: noop, onJump: noop, ...extra }));
 
 describe('the Brand shortcut in Basics', () => {
-  const yellow = () => renderToStaticMarkup(createElement(BrandContrast, { model: model({ 'color.brand': '#f4d35e' }), onUse: noop, onJump: noop }));
+  const yellow = () =>
+    renderToStaticMarkup(createElement(BrandContrast, { model: model({ 'color.brand': '#f4d35e' }), onUse: noop, onJump: noop }));
 
   it('gives each preview its ratio and, when it fails, the ratio it needs', () => {
     const t = text(yellow());
@@ -57,15 +70,21 @@ describe('the Brand shortcut in Basics', () => {
   });
 
   it('keeps its word: the shade it offers leaves Basics readable', () => {
-    const t = text(renderToStaticMarkup(createElement(BrandContrast, { model: model({ 'color.brand': '#826a00' }), onUse: noop, onJump: noop })));
+    const t = text(
+      renderToStaticMarkup(createElement(BrandContrast, { model: model({ 'color.brand': '#826a00' }), onUse: noop, onJump: noop }))
+    );
     expect(t).toContain('Buttons and links are readable');
     expect(t).not.toContain('Needs 4.5:1');
   });
 
   it('says when brand-coloured links sit on a background that cannot be measured', () => {
-    const t = text(renderToStaticMarkup(createElement(BrandContrast, { model: model({ 'color.surface': 'currentColor' }), onUse: noop, onJump: noop })));
+    const t = text(
+      renderToStaticMarkup(createElement(BrandContrast, { model: model({ 'color.surface': 'currentColor' }), onUse: noop, onJump: noop }))
+    );
     // Callout boxes are tinted from cards and panels, so their brand-coloured icons cannot be measured either.
-    expect(t).toContain("Links on cards and panels and Brand-colored icons and eyebrows in callout boxes can't be checked until Cards and panels has a plain color.");
+    expect(t).toContain(
+      "Links on cards and panels and Brand-colored icons and eyebrows in callout boxes can't be checked until Cards and panels has a plain color."
+    );
   });
 });
 
@@ -100,7 +119,9 @@ describe('the notes under a colour’s row', () => {
   it('is not silent about a colour whose only trouble is a pair that cannot be measured', () => {
     const m = model({ 'color.surface': 'currentColor' });
     // Muted text in callout boxes, tinted from cards and panels, is the 1 more.
-    expect(text(flags(m, 'color.muted'))).toContain("Muted text on cards and panels and 1 more can't be checked until Cards and panels has a plain color.");
+    expect(text(flags(m, 'color.muted'))).toContain(
+      "Muted text on cards and panels and 1 more can't be checked until Cards and panels has a plain color."
+    );
     expect(flags(model({}), 'color.muted')).toBe('');
   });
 });

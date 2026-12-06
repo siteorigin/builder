@@ -44,7 +44,8 @@ export function menuSection(def: ComponentDefinition, props: Readonly<Record<str
   // A row's value the placement never set is its field's default, as the site fills it in; a list handed in by the
   // design around it arrives as that design gives it.
   const filled = !isBinding(n.props.items);
-  const field = (r: Record<string, unknown>, k: string) => words(Object.hasOwn(r, k) || !filled ? r[k] : (fields[k] as { default?: unknown } | undefined)?.default);
+  const field = (r: Record<string, unknown>, k: string) =>
+    words(Object.hasOwn(r, k) || !filled ? r[k] : (fields[k] as { default?: unknown } | undefined)?.default);
   const named = new Map<string, MenuGroup>();
   const plain: MenuGroup = { label: '', items: [] };
   const [noItems, noNames, noPrices, noCategories] = [hidden('item'), hidden('item', 'name'), hidden('item', 'price'), hidden('category')];
@@ -52,7 +53,10 @@ export function menuSection(def: ComponentDefinition, props: Readonly<Record<str
     if (!r || typeof r !== 'object') continue;
     const row = r as Record<string, unknown>;
     const [name, price, description, tags] = ['name', 'price', 'description', 'tags'].map((k) => field(row, k));
-    const badges = tags.split(/[,،，、]/).map(words).filter(Boolean);
+    const badges = tags
+      .split(/[,،，、]/)
+      .map(words)
+      .filter(Boolean);
     if (!name && !price && !description && !badges.length) continue;
     const label = field(row, 'category');
     const key = label.toLowerCase();

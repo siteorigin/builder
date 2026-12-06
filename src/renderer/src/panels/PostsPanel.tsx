@@ -1,8 +1,46 @@
 import './PostsPanel.css';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileCheck, FileUp, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
-import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
+import {
+  ArrowLeft,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCopy,
+  Copy,
+  FileDown,
+  FilePen,
+  FileText,
+  FileCheck,
+  FileUp,
+  LayoutTemplate,
+  ListChecks,
+  MoreHorizontal,
+  Newspaper,
+  Plug,
+  Plus,
+  Search,
+  Settings2,
+  Sparkles,
+  Tags,
+  Trash2,
+  X
+} from 'lucide-react';
+import {
+  api,
+  commitIfUnchanged,
+  commitOps,
+  confirmDialog,
+  getState,
+  markDraft,
+  setState,
+  shownAt,
+  toast,
+  undoAction,
+  useStore
+} from '../store';
 import { aiHandoffOffered, guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, dialogOpener, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
@@ -11,7 +49,41 @@ import { Picture } from '../components/AssetPicture';
 import { openImport } from './ImportDialog';
 import { importOffer } from '@pipeline/content-import';
 import { isImeComposing } from '../lib/ime';
-import { POST_LIVE_WORDS, postLive, POST_SORTS, POST_STATUSES, changeDatePlan, futureDateWarning, websiteUpdate, futureDraftNote, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
+import {
+  POST_LIVE_WORDS,
+  postLive,
+  POST_SORTS,
+  POST_STATUSES,
+  changeDatePlan,
+  futureDateWarning,
+  websiteUpdate,
+  futureDraftNote,
+  bulkDeletePlan,
+  bulkStatusOps,
+  bulkTermOps,
+  pickRows,
+  MAX_ENTRY_TERMS,
+  type TermChange,
+  duplicatePostOps,
+  filedUnder,
+  newPostOps,
+  postAt,
+  postCounts,
+  postShown,
+  postRows,
+  postSummaries,
+  listedCollection,
+  MAX_POST_TITLE,
+  deleteAsksWhere,
+  deleteFingerprint,
+  deleteHolds,
+  type PostGrouping,
+  type PostRef,
+  type PostRow,
+  type PostSort,
+  type PostSummary,
+  type PostStatus
+} from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { AddCollection } from './AddCollection';
@@ -21,7 +93,16 @@ import { detachOps, sourceOfCollection } from '../lib/sources';
 import { syncSourceNow } from '../lib/source-sync';
 import { boundSite } from '../lib/publish-changes';
 import { sourceFingerprint } from '@shared/sources';
-import { contentRows, entryNoun, entryNounLower, isReadOnlyCollection, previewShowingNote, withArticle, pluralNoun, isArticleCollection } from '@shared/content';
+import {
+  contentRows,
+  entryNoun,
+  entryNounLower,
+  isReadOnlyCollection,
+  previewShowingNote,
+  withArticle,
+  pluralNoun,
+  isArticleCollection
+} from '@shared/content';
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
@@ -64,11 +145,24 @@ function countsNeedStacking(row: HTMLElement): boolean {
   const need = options.reduce((w, o) => {
     const button = getComputedStyle(o.parentElement!);
     const [label, count] = [...o.children] as HTMLElement[];
-    return w + label.getBoundingClientRect().width + px(getComputedStyle(o).columnGap) + count.getBoundingClientRect().width + px(button.paddingLeft) + px(button.paddingRight);
+    return (
+      w +
+      label.getBoundingClientRect().width +
+      px(getComputedStyle(o).columnGap) +
+      count.getBoundingClientRect().width +
+      px(button.paddingLeft) +
+      px(button.paddingRight)
+    );
   }, 0);
   const t = getComputedStyle(tray);
   const r = getComputedStyle(row);
-  const width = need + px(t.columnGap) * Math.max(0, options.length - 1) + px(t.paddingLeft) + px(t.paddingRight) + px(t.borderLeftWidth) + px(t.borderRightWidth);
+  const width =
+    need +
+    px(t.columnGap) * Math.max(0, options.length - 1) +
+    px(t.paddingLeft) +
+    px(t.paddingRight) +
+    px(t.borderLeftWidth) +
+    px(t.borderRightWidth);
   return width > row.clientWidth - px(r.paddingLeft) - px(r.paddingRight) + 0.5;
 }
 
@@ -111,7 +205,13 @@ const OPENING_NOW = 'An entry is still opening. Try again once it has.';
  * (deleteFingerprint): a save landing meanwhile sends it again only while that still holds and the replacement can
  * still take its place, so nothing they were not shown is changed.
  */
-async function deletePost(ref: PostRef, title: string, replacement: { replacementPageId?: string; replacementEntryId?: string }, revision: number, checked: string): Promise<boolean> {
+async function deletePost(
+  ref: PostRef,
+  title: string,
+  replacement: { replacementPageId?: string; replacementEntryId?: string },
+  revision: number,
+  checked: string
+): Promise<boolean> {
   // The writer lets go of the post itself once it is gone, keeping anything typed meanwhile.
   const ops = [{ type: 'entry.remove' as const, collectionId: ref.collectionId, entryId: ref.entryId, ...replacement }];
   let r = await commitOps(ops, 'Delete post', undefined, revision, { replanStale: true });
@@ -119,11 +219,19 @@ async function deletePost(ref: PostRef, title: string, replacement: { replacemen
     const now = await api.project.snapshot().catch(() => null);
     const to = replacement.replacementEntryId ?? replacement.replacementPageId;
     const still = (s: NonNullable<typeof now>) => to === undefined || deleteHolds(s.state, ref).choices.some((x) => x.id === to);
-    r = now && deleteFingerprint(now.state, ref) === checked && still(now) ? await commitOps(ops, 'Delete post', undefined, now.revision) : null;
-    if (!r && now) toast('Something now links to or names this post, or what was to take its place has changed. Delete it again to choose.', 'error');
+    r =
+      now && deleteFingerprint(now.state, ref) === checked && still(now)
+        ? await commitOps(ops, 'Delete post', undefined, now.revision)
+        : null;
+    if (!r && now)
+      toast('Something now links to or names this post, or what was to take its place has changed. Delete it again to choose.', 'error');
   }
   if (!r?.ok) return false;
-  toast(`Deleted “${title}”`, 'info', r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined);
+  toast(
+    `Deleted “${title}”`,
+    'info',
+    r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined
+  );
   return true;
 }
 
@@ -168,10 +276,24 @@ function DeletePostDialog({ target, onClose }: { target: PostRef; onClose: () =>
     // Checked again now: a destination that has become a draft (or gone) since it was chosen is chosen again.
     const now = getState().snapshot;
     if (!now) return;
-    if (deleteFingerprint(now.state, target) !== checked || !deleteHolds(now.state, target).choices.some((x) => x.kind === kind && x.id === id))
-      return toast(deleteFingerprint(now.state, target) === checked ? 'That destination can no longer take its place. Choose another.' : 'What points to it has changed. Choose again.', 'error');
+    if (
+      deleteFingerprint(now.state, target) !== checked ||
+      !deleteHolds(now.state, target).choices.some((x) => x.kind === kind && x.id === id)
+    )
+      return toast(
+        deleteFingerprint(now.state, target) === checked
+          ? 'That destination can no longer take its place. Choose another.'
+          : 'What points to it has changed. Choose again.',
+        'error'
+      );
     setBusy(true);
-    const done = await deletePost(target, e.title, kind === 'entry' ? { replacementEntryId: id } : { replacementPageId: id }, now.revision, checked);
+    const done = await deletePost(
+      target,
+      e.title,
+      kind === 'entry' ? { replacementEntryId: id } : { replacementPageId: id },
+      now.revision,
+      checked
+    );
     setBusy(false);
     if (done) onClose();
   };
@@ -180,7 +302,11 @@ function DeletePostDialog({ target, onClose }: { target: PostRef; onClose: () =>
   if (references) said.push(`is named by ${someOf(referencedFrom)} (${references === 1 ? 'one reference' : `${references} references`})`);
   if (links) said.push(`is linked from ${someOf(linkedFrom)} (${links === 1 ? 'one link' : `${links} links`})`);
   if (kept) said.push(`has ${kept === 1 ? 'an old address' : `${kept} old addresses`} kept working for visitors`);
-  const what = [references ? (references === 1 ? 'that reference' : 'those references') : '', links ? (links === 1 ? 'that link' : 'those links') : '', kept ? (kept === 1 ? 'its old address' : 'its old addresses') : ''].filter(Boolean);
+  const what = [
+    references ? (references === 1 ? 'that reference' : 'those references') : '',
+    links ? (links === 1 ? 'that link' : 'those links') : '',
+    kept ? (kept === 1 ? 'its old address' : 'its old addresses') : ''
+  ].filter(Boolean);
   const named = what.length > 1 ? `${what.slice(0, -1).join(', ')} and ${what[what.length - 1]}` : (what[0] ?? '');
   const one = what.length === 1 && (references === 1 || links === 1 || kept === 1);
   return (
@@ -201,8 +327,12 @@ function DeletePostDialog({ target, onClose }: { target: PostRef; onClose: () =>
       }
     >
       <p>
-        <strong>{e.title}</strong> {said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : (said[0] ?? 'is no longer linked to or named')}.{' '}
-        {stuck ?? (named ? `${named.charAt(0).toUpperCase()}${named.slice(1)} ${one ? 'goes' : 'go'} here instead:` : 'Choose what takes its place:')}
+        <strong>{e.title}</strong>{' '}
+        {said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : (said[0] ?? 'is no longer linked to or named')}.{' '}
+        {stuck ??
+          (named
+            ? `${named.charAt(0).toUpperCase()}${named.slice(1)} ${one ? 'goes' : 'go'} here instead:`
+            : 'Choose what takes its place:')}
       </p>
       {!stuck && (
         <Field label={references ? 'Replace it with' : links ? 'Send its links to' : 'Send visitors to'} controlId={`${uid}-to`}>
@@ -230,7 +360,15 @@ function DeletePostDialog({ target, onClose }: { target: PostRef; onClose: () =>
 }
 
 /** One entry's Publication date, changed from the list without opening it (#3031). `onApply` is true once the dialog is done. */
-function ChangeDateDialog({ target, onApply, onClose }: { target: { collectionId: string; entryId: string; date: string }; onApply: (date: string) => Promise<boolean>; onClose: () => void }) {
+function ChangeDateDialog({
+  target,
+  onApply,
+  onClose
+}: {
+  target: { collectionId: string; entryId: string; date: string };
+  onApply: (date: string) => Promise<boolean>;
+  onClose: () => void;
+}) {
   const snap = useStore((s) => s.snapshot);
   const [value, setValue] = useState(target.date);
   const [busy, setBusy] = useState(false);
@@ -240,7 +378,8 @@ function ChangeDateDialog({ target, onApply, onClose }: { target: { collectionId
   const today = todayDate();
   const valid = isCalendarDate(value);
   const site = useStore(boundSite);
-  const warning = entry && valid ? futureDateWarning({ draft: entry.draft, publishedAt: value }, noun, snap?.state.site.language, today, site) : null;
+  const warning =
+    entry && valid ? futureDateWarning({ draft: entry.draft, publishedAt: value }, noun, snap?.state.site.language, today, site) : null;
   const draftNote = entry && valid ? futureDraftNote({ draft: entry.draft, publishedAt: value }, noun, today) : null;
   const apply = async () => {
     if (busy || !valid) return;
@@ -279,11 +418,20 @@ function ChangeDateDialog({ target, onApply, onClose }: { target: { collectionId
           hint={
             <>
               {warning && <span className="field-warning">{warning} </span>}
-              {draftNote ?? `A date in the past backdates the ${noun}.`} {site ? 'A future date doesn’t schedule publishing' : 'Static exports don’t schedule publishing'}, and changing the date does not publish a draft.
+              {draftNote ?? `A date in the past backdates the ${noun}.`}{' '}
+              {site ? 'A future date doesn’t schedule publishing' : 'Static exports don’t schedule publishing'}, and changing the date does
+              not publish a draft.
             </>
           }
         >
-          <input type="date" autoFocus value={value} onChange={(e) => setValue(e.target.value)} disabled={busy} data-testid="change-date-input" />
+          <input
+            type="date"
+            autoFocus
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            disabled={busy}
+            data-testid="change-date-input"
+          />
         </Field>
       </form>
     </Modal>
@@ -295,7 +443,17 @@ function ChangeDateDialog({ target, onApply, onClose }: { target: { collectionId
  * part-checked when some are, and left as it is until changed. Apply files every one under the terms checked and takes
  * every one out of those cleared, as one change.
  */
-function BulkTermsDialog({ collectionId, ids, onApply, onClose }: { collectionId: string; ids: string[]; onApply: (changes: TermChange[]) => Promise<boolean>; onClose: () => void }) {
+function BulkTermsDialog({
+  collectionId,
+  ids,
+  onApply,
+  onClose
+}: {
+  collectionId: string;
+  ids: string[];
+  onApply: (changes: TermChange[]) => Promise<boolean>;
+  onClose: () => void;
+}) {
   const snap = useStore((s) => s.snapshot);
   const [want, setWant] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -398,7 +556,10 @@ function previewBanner(state: ProjectState, post: PostRef, at: string | null): s
 
 /** True while the button's own label shows whole (the header drops it to an icon when narrow), so a tooltip would repeat it. */
 /** What Import takes into a collection (#3695), as its button and menu item say: articles' formats, or records'. */
-const importHint = (c: Collection | null | undefined) => (collectionKind(c?.settings) === 'structured' ? 'A spreadsheet (.csv) or JSON file, a row for each entry' : 'A WordPress export, database dump or backup, or a folder of Markdown posts');
+const importHint = (c: Collection | null | undefined) =>
+  collectionKind(c?.settings) === 'structured'
+    ? 'A spreadsheet (.csv) or JSON file, a row for each entry'
+    : 'A WordPress export, database dump or backup, or a folder of Markdown posts';
 
 const labelFits = (el: HTMLElement) => {
   const label = el.querySelector<HTMLElement>('.posts-head-label');
@@ -426,7 +587,16 @@ function findReason(r: PostRow, words: string[]): { node: React.ReactNode; text:
   }
   const shown = chars.slice(from).join('');
   const lead = r.matched === 'author' ? 'By ' : r.matchedLabel ? `${r.matchedLabel}: ` : '';
-  const said = r.matched === 'author' ? 'By' : r.matched === 'route' ? 'Address' : r.matched === 'excerpt' ? 'Excerpt' : r.matched === 'body' ? 'Text' : (r.matchedLabel ?? 'Field');
+  const said =
+    r.matched === 'author'
+      ? 'By'
+      : r.matched === 'route'
+        ? 'Address'
+        : r.matched === 'excerpt'
+          ? 'Excerpt'
+          : r.matched === 'body'
+            ? 'Text'
+            : (r.matchedLabel ?? 'Field');
   return {
     node: (
       <>
@@ -443,7 +613,10 @@ function findReason(r: PostRow, words: string[]): { node: React.ReactNode; text:
  *  matched is said once, by its reason; the rest follows. */
 function articleWordsOf(e: EntryDoc | undefined, matched?: string): string[] {
   const excerpt = e?.excerpt?.trim();
-  return [matched !== 'author' && e?.author && `By ${e.author}`, matched !== 'excerpt' && excerpt && (excerpt.length > 160 ? `${excerpt.slice(0, 157).trimEnd()}…` : excerpt)].filter(Boolean) as string[];
+  return [
+    matched !== 'author' && e?.author && `By ${e.author}`,
+    matched !== 'excerpt' && excerpt && (excerpt.length > 160 ? `${excerpt.slice(0, 157).trimEnd()}…` : excerpt)
+  ].filter(Boolean) as string[];
 }
 
 /** What a row of the Posts list does when it is clicked, keyed or asks for its options: the panel's own, as it is now. */
@@ -489,15 +662,34 @@ const sameRow = (a: PostListRowProps, b: PostListRowProps): boolean => {
   }
   const [x, y] = [a.r, b.r];
   return (
-    x.id === y.id && x.title === y.title && x.date === y.date && x.draft === y.draft && x.route === y.route && x.matched === y.matched && x.matchedText === y.matchedText && x.matchedLabel === y.matchedLabel &&
-    a.words.length === b.words.length && a.words.every((w, i) => w === b.words[i]) &&
+    x.id === y.id &&
+    x.title === y.title &&
+    x.date === y.date &&
+    x.draft === y.draft &&
+    x.route === y.route &&
+    x.matched === y.matched &&
+    x.matchedText === y.matchedText &&
+    x.matchedLabel === y.matchedLabel &&
+    a.words.length === b.words.length &&
+    a.words.every((w, i) => w === b.words[i]) &&
     // Summaries are made again for any change to the project: the same words are the same summary.
-    a.summary?.text === b.summary?.text && a.summary?.spoken === b.summary?.spoken
+    a.summary?.text === b.summary?.text &&
+    a.summary?.spoken === b.summary?.spoken
   );
 };
 
 /** A row's options button: the same while the find's words change under it. */
-const RowMore = memo(function RowMore({ label, title, menuOpen, onMenu }: { label: string; title: string; menuOpen: boolean; onMenu: (at: HTMLElement) => void }) {
+const RowMore = memo(function RowMore({
+  label,
+  title,
+  menuOpen,
+  onMenu
+}: {
+  label: string;
+  title: string;
+  menuOpen: boolean;
+  onMenu: (at: HTMLElement) => void;
+}) {
   return (
     <span className="actions">
       <Tooltip label={label} keys="Shift+F10">
@@ -520,17 +712,46 @@ const RowMore = memo(function RowMore({ label, title, menuOpen, onMenu }: { labe
 });
 
 /** A row's picture or icon: the same while the find's words change under it. */
-const RowGlyph = memo(function RowGlyph({ isPicked, pic, devUrl, dated }: { isPicked: boolean; pic: AssetRecord | null; devUrl: string | null; dated: boolean }) {
+const RowGlyph = memo(function RowGlyph({
+  isPicked,
+  pic,
+  devUrl,
+  dated
+}: {
+  isPicked: boolean;
+  pic: AssetRecord | null;
+  devUrl: string | null;
+  dated: boolean;
+}) {
   const glyph = dated ? <Newspaper /> : <FileText />;
   return isPicked ? <Check /> : pic ? <Picture a={pic} devUrl={devUrl} lazy fallback={glyph} /> : glyph;
 });
 
 /** One post in the list, drawn again only when what it shows changes (a list of hundreds is drawn for every change). */
-const PostListRow = memo(function PostListRow({ r, entry, current, picking, isPicked, menuOpen, tabbable, dated, language, summary, pic, devUrl, words, readOnly, optionsLabel, actions }: PostListRowProps) {
+const PostListRow = memo(function PostListRow({
+  r,
+  entry,
+  current,
+  picking,
+  isPicked,
+  menuOpen,
+  tabbable,
+  dated,
+  language,
+  summary,
+  pic,
+  devUrl,
+  words,
+  readOnly,
+  optionsLabel,
+  actions
+}: PostListRowProps) {
   const date = dated && r.date ? shortDate(r.date, language) : null;
   // The row's name says the date with its year, which the row itself leaves out for this year's.
   const status = [r.draft && 'draft', dated && r.date && shortDate(r.date, language, { withYear: true })].filter(Boolean).join(', ');
-  const cls = ['list-item', 'post-row', r.draft && 'draft', current && 'selected', isPicked && 'picked', menuOpen && 'menu-open'].filter(Boolean).join(' ');
+  const cls = ['list-item', 'post-row', r.draft && 'draft', current && 'selected', isPicked && 'picked', menuOpen && 'menu-open']
+    .filter(Boolean)
+    .join(' ');
   const why = findReason(r, words);
   const meta = r.draft || !!date || !!summary;
   // On a dated row (or a record with facts) the … sits at the end of the Draft and date (or facts) line, so the title keeps the row's whole width;
@@ -550,7 +771,11 @@ const PostListRow = memo(function PostListRow({ r, entry, current, picking, isPi
       aria-current={current || undefined}
       aria-label={status ? `${r.title}, ${status}` : r.title}
       // What the preview card shows the eye, said once: the byline and opening words (an article's), the address.
-      aria-description={[summary?.spoken, why?.text, ...(dated ? articleWordsOf(entry, r.matched) : []), r.matched === 'route' ? undefined : r.route].filter(Boolean).join('. ') || undefined}
+      aria-description={
+        [summary?.spoken, why?.text, ...(dated ? articleWordsOf(entry, r.matched) : []), r.matched === 'route' ? undefined : r.route]
+          .filter(Boolean)
+          .join('. ') || undefined
+      }
       aria-keyshortcuts="Shift+F10"
       tabIndex={tabbable ? 0 : -1}
       // Shift's click picks rows, never the page's text between them.
@@ -634,7 +859,14 @@ export function PostsPanel() {
    */
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const anchor = useRef<string | null>(null);
-  const pickedNow = useRef<{ collectionId: string | null; ids: string[]; shown: string[]; query: string; sort: PostSort; filter: { status: PostStatus; grouping?: PostGrouping } }>({ collectionId: null, ids: [], shown: [], query: '', sort: 'newest', filter: { status: 'all' } });
+  const pickedNow = useRef<{
+    collectionId: string | null;
+    ids: string[];
+    shown: string[];
+    query: string;
+    sort: PostSort;
+    filter: { status: PostStatus; grouping?: PostGrouping };
+  }>({ collectionId: null, ids: [], shown: [], query: '', sort: 'newest', filter: { status: 'all' } });
   /** The picked posts' categories and tags being changed, in a dialog. */
   const [filing, setFiling] = useState<string[] | null>(null);
   /** One entry's date being changed, in a dialog, with the date it showed when it opened. */
@@ -668,7 +900,14 @@ export function PostsPanel() {
   /** Whether a row has a card to show (set where the list is drawn): a picture, words, or a title it cuts short. */
   const hasCard = useRef<(id: string, row: HTMLElement) => boolean>(() => true);
   const rowHandlers = useRef<RowActions>(null!);
-  const rowActions = useMemo<RowActions>(() => ({ click: (e, r) => rowHandlers.current.click(e, r), keyDown: (e, r) => rowHandlers.current.keyDown(e, r), menu: (at, r) => rowHandlers.current.menu(at, r) }), []);
+  const rowActions = useMemo<RowActions>(
+    () => ({
+      click: (e, r) => rowHandlers.current.click(e, r),
+      keyDown: (e, r) => rowHandlers.current.keyDown(e, r),
+      menu: (at, r) => rowHandlers.current.menu(at, r)
+    }),
+    []
+  );
   useEffect(
     () => () => {
       window.clearTimeout(hoverPeek.current);
@@ -777,8 +1016,15 @@ export function PostsPanel() {
     } else {
       // A new entry begun for another collection is never turned into one of this: it is said, and resumed.
       const cols = getState().snapshot?.state.collections ?? {};
-      const other = addTarget.current && addTarget.current.collectionId !== request.collectionId && Object.hasOwn(cols, addTarget.current.collectionId) ? cols[addTarget.current.collectionId] : undefined;
-      if (other) toast(`The new ${entryNounLower(other)} begun in ${other.settings.name} is still open. Create or cancel it, then add ${withArticle(entryNounLower(Object.hasOwn(cols, request.collectionId) ? cols[request.collectionId] : undefined))}.`, 'info');
+      const other =
+        addTarget.current && addTarget.current.collectionId !== request.collectionId && Object.hasOwn(cols, addTarget.current.collectionId)
+          ? cols[addTarget.current.collectionId]
+          : undefined;
+      if (other)
+        toast(
+          `The new ${entryNounLower(other)} begun in ${other.settings.name} is still open. Create or cancel it, then add ${withArticle(entryNounLower(Object.hasOwn(cols, request.collectionId) ? cols[request.collectionId] : undefined))}.`,
+          'info'
+        );
     }
     requestAnimationFrame(() => {
       formRef.current?.scrollIntoView({ block: 'nearest' });
@@ -790,13 +1036,17 @@ export function PostsPanel() {
     if (dating && !collection) setDating(null);
   }, [dating, collection]);
   // Every grouping with terms to choose (categories, tags, the collection's own), each a group of the filter's options.
-  const filterGroups = (collection ? postTaxonomies(collection) : []).map((g) => ({ ...g, terms: termsOf(collection, g.id) })).filter((g) => g.terms.length > 0);
+  const filterGroups = (collection ? postTaxonomies(collection) : [])
+    .map((g) => ({ ...g, terms: termsOf(collection, g.id) }))
+    .filter((g) => g.terms.length > 0);
   // A term renamed, deleted or undone away, or one of another collection, filters nothing.
   const groupKey = filterGroups.some((g) => g.terms.some((t) => groupKeyOf(g.id, t.id) === group)) ? group : '';
   const grouping = groupKeyToFilter(groupKey);
   // What the filter is called, by the groupings it offers ("categories and tags").
   const filterNames = filterGroups.map((g) => g.label);
-  const filterTitle = (filterNames.length > 1 ? `${filterNames.slice(0, -1).join(', ')} and ${filterNames.at(-1)}` : (filterNames[0] ?? '')).toLowerCase();
+  const filterTitle = (
+    filterNames.length > 1 ? `${filterNames.slice(0, -1).join(', ')} and ${filterNames.at(-1)}` : (filterNames[0] ?? '')
+  ).toLowerCase();
   // Forgotten once gone (deleted, undone away), so a later category given the same address is never chosen on its own;
   // one renamed to is kept while the project's copy with it is on its way.
   const known = useRef<Set<string>>(new Set());
@@ -806,17 +1056,29 @@ export function PostsPanel() {
     known.current = ids;
   });
   const projectCollections = state?.collections;
-  const rows = useMemo(() => (collection ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections) : []), [collection, projectCollections, query, sort, status, groupKey]);
+  const rows = useMemo(
+    () => (collection ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections) : []),
+    [collection, projectCollections, query, sort, status, groupKey]
+  );
   // With timing marks on (scripts/perf), each list of rows as it is committed, with the find it was made for.
   useLayoutEffect(() => {
     if (perfOn) perfMark('posts.listed', { chars: query.length, rows: rows.length, sort });
   }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // A record's facts under its title (#2869), read once for every entry, so a find or sort only looks them up; an
   // article's line is its date.
-  const summaries = useMemo(() => (state && collection ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map<string, PostSummary>()), [state, collection]);
+  const summaries = useMemo(
+    () => (state && collection ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map<string, PostSummary>()),
+    [state, collection]
+  );
   // Each entry's picture, read again only when the library or the collection changes (entryPicture reads nothing else).
   const assets = state?.assets;
-  const pictures = useMemo(() => (state && collection ? new Map(Object.keys(collection.entries).map((id) => [id, entryPicture(state, collection, id)] as const)) : new Map<string, AssetRecord | null>()), [assets, collection]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pictures = useMemo(
+    () =>
+      state && collection
+        ? new Map(Object.keys(collection.entries).map((id) => [id, entryPicture(state, collection, id)] as const))
+        : new Map<string, AssetRecord | null>(),
+    [assets, collection]
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   // A pick is of the posts shown: another collection or project starts again, and a post a filter or find hides (or
   // one deleted, or undone away) is let go of, so nothing hidden is ever changed with the rest.
   const pickScope = `${snap?.workspaceKey ?? ''}:${collection?.settings.id ?? ''}`;
@@ -942,9 +1204,13 @@ export function PostsPanel() {
   // A project open read-only (another window has it, or it is a copy) changes nothing, whoever is looking.
   const readOnly = synced || guest || !!snap.readOnly;
   // A copy editor's read-only state carries its grant, and the grant still adds entries (#2187); a pause is `held`.
-  const canDraft = !synced && !held && !(snap.readOnly && !snap.readOnly.copyOnly) && (!guest || role === 'collaborator' || role === 'copy-editor');
+  const canDraft =
+    !synced && !held && !(snap.readOnly && !snap.readOnly.copyOnly) && (!guest || role === 'collaborator' || role === 'copy-editor');
   // What the new-entry form makes, named as the collection it was opened for, whichever the list shows by now.
-  const formTarget = addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId) ? state.collections[addTarget.current.collectionId] : collection;
+  const formTarget =
+    addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId)
+      ? state.collections[addTarget.current.collectionId]
+      : collection;
   const dated = collectionKind(collection?.settings) === 'editorial';
   const groupings = collection ? postTaxonomies(collection) : [];
   // Import (#3695) takes into any collection that is the project's to write, or that can still take an export's pages
@@ -998,7 +1264,11 @@ export function PostsPanel() {
       const now = document.activeElement;
       if (now && now !== document.body && now !== from) return;
       const panel = document.querySelector('.posts-panel');
-      (panel?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ?? panel?.querySelector<HTMLElement>('.posts-empty .btn') ?? panel?.querySelector<HTMLElement>('.posts-head-add, .posts-back'))?.focus();
+      (
+        panel?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ??
+        panel?.querySelector<HTMLElement>('.posts-empty .btn') ??
+        panel?.querySelector<HTMLElement>('.posts-head-add, .posts-back')
+      )?.focus();
     });
   const made = (id: string, ctx: { workspaceKey: string | undefined; staleChoice: boolean }) => {
     setAddingCollection(false);
@@ -1008,7 +1278,12 @@ export function PostsPanel() {
     void choose(id).then(() =>
       requestAnimationFrame(() => {
         if (document.activeElement && document.activeElement !== document.body) return;
-        (document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ?? headAdd.current ?? headOptions.current ?? document.querySelector<HTMLElement>(`.posts-panel [data-collection="${CSS.escape(id)}"]`))?.focus();
+        (
+          document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn-primary') ??
+          headAdd.current ??
+          headOptions.current ??
+          document.querySelector<HTMLElement>(`.posts-panel [data-collection="${CSS.escape(id)}"]`)
+        )?.focus();
       })
     );
   };
@@ -1030,7 +1305,8 @@ export function PostsPanel() {
     const collectionId = collection.settings.id;
     await open(entryId);
     const now = getState().post;
-    if (now?.collectionId === collectionId && now.entryId === entryId) void openSeoChat({ mode: 'edit', scope: 'entry', collectionId, entryId, text: '' });
+    if (now?.collectionId === collectionId && now.entryId === entryId)
+      void openSeoChat({ mode: 'edit', scope: 'entry', collectionId, entryId, text: '' });
   };
 
   const create = async () => {
@@ -1061,13 +1337,15 @@ export function PostsPanel() {
     // Still the one the writer waits for, in the project it was typed in: another project opened meanwhile owns all that.
     const mine = () => getState().postOpening === opening && getState().snapshot?.workspaceKey === to.workspaceKey;
     // Nothing made: the form keeps its title, and what was typed for the entry is said to be gone, never quietly.
-    const notMade = () => void (mine() && typedAhead().text.trim() && toast(`What you typed for “${t}” was not kept: it was not made.`, 'error'));
+    const notMade = () =>
+      void (mine() && typedAhead().text.trim() && toast(`What you typed for “${t}” was not kept: it was not made.`, 'error'));
     if (!(await openSaved())) return notMade();
     const s = getState().snapshot;
     if (!s) return;
     const target = to.collectionId;
     // Only ever into the collection it was typed for: one gone meanwhile (an Undo), or another project, keeps the title.
-    if (s.workspaceKey !== to.workspaceKey || !Object.hasOwn(s.state.collections, target)) return void (toast('The collection this was typed for is no longer in the project.', 'error'), notMade());
+    if (s.workspaceKey !== to.workspaceKey || !Object.hasOwn(s.state.collections, target))
+      return void (toast('The collection this was typed for is no longer in the project.', 'error'), notMade());
     const { ops, ref } = newPostOps(s.state, target, t);
     const r = await commitOps(ops, `New ${noun}`);
     if (!r) return notMade();
@@ -1103,7 +1381,12 @@ export function PostsPanel() {
     const s = getState().snapshot;
     const c = s && Object.hasOwn(s.state.collections, ref.collectionId) ? s.state.collections[ref.collectionId] : undefined;
     const e = s && postAt(s.state, ref);
-    const outcome = s && c && e && collectionHasBody(c.settings) && !e.body?.length ? commitIfUnchanged(s, () => commitOps([{ type: 'entry.update', collectionId: ref.collectionId, entryId: ref.entryId, body }], `Edit ${noun} text`)) : null;
+    const outcome =
+      s && c && e && collectionHasBody(c.settings) && !e.body?.length
+        ? commitIfUnchanged(s, () =>
+            commitOps([{ type: 'entry.update', collectionId: ref.collectionId, entryId: ref.entryId, body }], `Edit ${noun} text`)
+          )
+        : null;
     if (outcome) trackApply(outcome.then((o) => (o.kind === 'applied' ? { ok: true } : { ok: false })));
     const o = await outcome;
     if (o?.kind === 'applied') toast(`What you typed is saved in “${t}”.`, 'info');
@@ -1134,7 +1417,11 @@ export function PostsPanel() {
       // Filters that would hide the copy (a draft at a new address) let go of it once it opens; a find it matches stays.
       if (!(await openSaved()) || seq !== navigation.current || !mine()) return;
       setState({ post: plan.ref, postView: 'write', postReveal: null, postOpening: null });
-      toast(`Duplicated as a draft: “${postAt(getState().snapshot!.state, plan.ref)?.title ?? 'copy'}”`, 'info', r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined);
+      toast(
+        `Duplicated as a draft: “${postAt(getState().snapshot!.state, plan.ref)?.title ?? 'copy'}”`,
+        'info',
+        r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined
+      );
     } finally {
       if (getState().postOpening === opening) setState({ postOpening: null });
     }
@@ -1173,7 +1460,8 @@ export function PostsPanel() {
     const here = () => getState().snapshot?.workspaceKey === opening;
     const saved = await savePostIfOpen({ collectionId, entryId });
     if (!here()) return;
-    if (!saved) return void toast('This entry has a change that could not be saved, so it was not copied. Save it, then copy it again.', 'error');
+    if (!saved)
+      return void toast('This entry has a change that could not be saved, so it was not copied. Save it, then copy it again.', 'error');
     let md: ReturnType<typeof entryMarkdown>;
     try {
       md = entryMarkdown(getState().snapshot!.state, collectionId, entryId);
@@ -1220,10 +1508,23 @@ export function PostsPanel() {
     const fresh = getState().snapshot;
     if (!fresh || fresh.workspaceKey !== was.workspaceKey) return;
     const cNow = Object.hasOwn(fresh.state.collections, collectionId) ? fresh.state.collections[collectionId] : undefined;
-    if (sourceFingerprint(sourceOfCollection(fresh.state, collectionId)) !== sourceFingerprint(source) || cNow?.settings.sourceId !== c.settings.sourceId)
+    if (
+      sourceFingerprint(sourceOfCollection(fresh.state, collectionId)) !== sourceFingerprint(source) ||
+      cNow?.settings.sourceId !== c.settings.sourceId
+    )
       return toast('The collection’s source changed meanwhile. Look at it again before detaching it.', 'error');
-    const r = await commitOps(detachOps(fresh.state, collectionId), source ? `Detach ${c.settings.name} from “${source.name}”` : `Detach ${c.settings.name}`, undefined, fresh.revision);
-    if (r?.ok) toast(`${c.settings.name} is a local collection now: its entries are edited here.`, 'info', r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined);
+    const r = await commitOps(
+      detachOps(fresh.state, collectionId),
+      source ? `Detach ${c.settings.name} from “${source.name}”` : `Detach ${c.settings.name}`,
+      undefined,
+      fresh.revision
+    );
+    if (r?.ok)
+      toast(
+        `${c.settings.name} is a local collection now: its entries are edited here.`,
+        'info',
+        r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined
+      );
   };
 
   /** What can be done with a collection's external source, as items of its options menu. */
@@ -1233,21 +1534,46 @@ export function PostsPanel() {
     // Synced from a source the project has no settings for: it can only be detached.
     const orphan = !source && c.settings.sourceId !== undefined;
     // A project open read-only changes nothing: each change is there, unavailable, and says why.
-    const locked = (item: MenuItem): MenuItem => (snap.readOnly && 'onSelect' in item ? { ...item, disabled: true, description: 'The project is open read-only.' } : item);
-    if (orphan) return [locked({ label: 'Detach to local collection', icon: <Plug />, description: 'Its source is no longer in the project. Keep its entries here, to edit them in the app.', onSelect: () => void detach(collectionId) })];
+    const locked = (item: MenuItem): MenuItem =>
+      snap.readOnly && 'onSelect' in item ? { ...item, disabled: true, description: 'The project is open read-only.' } : item;
+    if (orphan)
+      return [
+        locked({
+          label: 'Detach to local collection',
+          icon: <Plug />,
+          description: 'Its source is no longer in the project. Keep its entries here, to edit them in the app.',
+          onSelect: () => void detach(collectionId)
+        })
+      ];
     if (source)
       return [
         { heading: `Synced from ${source.name}` },
-        { label: syncing === collectionId ? 'Syncing…' : 'Sync now', icon: <Plug />, description: snap.readOnly ? 'The project is open read-only.' : syncing && syncing !== collectionId ? 'Another collection is syncing: this one can sync once it is done.' : 'Bring in what changed in the source.', disabled: !!syncing || !!snap.readOnly, onSelect: () => void syncNow(collectionId, source.id, source.name) },
+        {
+          label: syncing === collectionId ? 'Syncing…' : 'Sync now',
+          icon: <Plug />,
+          description: snap.readOnly
+            ? 'The project is open read-only.'
+            : syncing && syncing !== collectionId
+              ? 'Another collection is syncing: this one can sync once it is done.'
+              : 'Bring in what changed in the source.',
+          disabled: !!syncing || !!snap.readOnly,
+          onSelect: () => void syncNow(collectionId, source.id, source.name)
+        },
         { label: 'Source settings…', onSelect: () => setConnecting(collectionId) },
-        locked({ label: 'Detach to local collection', description: 'Keep its entries here, to edit them in the app. A collection with entries cannot be connected to a source again.', onSelect: () => void detach(collectionId) })
+        locked({
+          label: 'Detach to local collection',
+          description: 'Keep its entries here, to edit them in the app. A collection with entries cannot be connected to a source again.',
+          onSelect: () => void detach(collectionId)
+        })
       ];
     if (snap.readOnly) return [];
     return [
       {
         label: 'Connect external source…',
         icon: <Plug />,
-        description: Object.keys(c.entries).length ? 'Only an empty collection can be connected: its first sync brings in every entry.' : 'Sync its entries from a CMS or an API.',
+        description: Object.keys(c.entries).length
+          ? 'Only an empty collection can be connected: its first sync brings in every entry.'
+          : 'Sync its entries from a CMS or an API.',
         disabled: Object.keys(c.entries).length > 0,
         onSelect: () => setConnecting(collectionId)
       }
@@ -1268,7 +1594,8 @@ export function PostsPanel() {
     if (!s || !e) return;
     // Text the open post could not save is part of it: dealt with first, so an Undo of the delete brings back all of it.
     if (post?.entryId === entryId && !(await openSaved())) return;
-    if (deleteAsksWhere(s.state, { collectionId: collection.settings.id, entryId })) return setDeleting({ collectionId: collection.settings.id, entryId });
+    if (deleteAsksWhere(s.state, { collectionId: collection.settings.id, entryId }))
+      return setDeleting({ collectionId: collection.settings.id, entryId });
     const ok = await confirmDialog({
       title: `Delete this ${noun}?`,
       body: `The ${noun} and everything it holds are removed from the project.`,
@@ -1282,15 +1609,29 @@ export function PostsPanel() {
     // Linked to, named or given an old address while the question was open: where those go is asked first.
     const now = getState().snapshot;
     if (!now) return;
-    if (deleteAsksWhere(now.state, { collectionId: collection.settings.id, entryId })) return setDeleting({ collectionId: collection.settings.id, entryId });
-    void deletePost({ collectionId: collection.settings.id, entryId }, e.title, {}, now.revision, deleteFingerprint(now.state, { collectionId: collection.settings.id, entryId }));
+    if (deleteAsksWhere(now.state, { collectionId: collection.settings.id, entryId }))
+      return setDeleting({ collectionId: collection.settings.id, entryId });
+    void deletePost(
+      { collectionId: collection.settings.id, entryId },
+      e.title,
+      {},
+      now.revision,
+      deleteFingerprint(now.state, { collectionId: collection.settings.id, entryId })
+    );
   };
 
   /** The picked posts shown, in the list's order: what the selection's actions change. */
   const chosen = picked ? rows.filter((r) => picked.has(r.id)).map((r) => r.id) : [];
   // What the panel shows and has picked as of its last render, for an action that waited (a save, a question) to see
   // whether it still acts on what is picked.
-  pickedNow.current = { collectionId: collection?.settings.id ?? null, ids: chosen, shown: rows.map((r) => r.id), query, sort, filter: { status, ...(grouping ? { grouping } : {}) } };
+  pickedNow.current = {
+    collectionId: collection?.settings.id ?? null,
+    ids: chosen,
+    shown: rows.map((r) => r.id),
+    query,
+    sort,
+    filter: { status, ...(grouping ? { grouping } : {}) }
+  };
   /**
    * Pick with Shift (the range from the anchor) or Cmd/Ctrl (one more, or one less), as in a file manager. The first
    * pick starts from the open post, the list's selection until then. A pick is a choice too: an entry still opening
@@ -1332,7 +1673,13 @@ export function PostsPanel() {
     const p = getState().post;
     if (p && p.collectionId === collectionId && ids.includes(p.entryId) && !(await openSaved())) return null;
     const s = getState().snapshot;
-    if (!s || s.workspaceKey !== workspaceKey || !Object.hasOwn(s.state.collections, collectionId) || isReadOnlyCollection(s.state.collections[collectionId])) return null;
+    if (
+      !s ||
+      s.workspaceKey !== workspaceKey ||
+      !Object.hasOwn(s.state.collections, collectionId) ||
+      isReadOnlyCollection(s.state.collections[collectionId])
+    )
+      return null;
     if (!stillPicked(ids, collectionId)) return null;
     return { s, collectionId, workspaceKey };
   };
@@ -1346,9 +1693,11 @@ export function PostsPanel() {
     const g = getState();
     const live = g.snapshot?.state;
     const listedNow = live ? listedCollection(live, g.contentCollection, g.post)?.settings.id : undefined;
-    const c = live && listedNow === collectionId && Object.hasOwn(live.collections, collectionId) ? live.collections[collectionId] : undefined;
+    const c =
+      live && listedNow === collectionId && Object.hasOwn(live.collections, collectionId) ? live.collections[collectionId] : undefined;
     const shown = new Set(c ? postRows(c, now.query, now.sort, now.filter, live?.collections).map((r) => r.id) : []);
-    const same = now.collectionId === collectionId && now.ids.length === ids.length && ids.every((id) => now.ids.includes(id) && shown.has(id));
+    const same =
+      now.collectionId === collectionId && now.ids.length === ids.length && ids.every((id) => now.ids.includes(id) && shown.has(id));
     if (!same) toast(`The ${pluralNoun(noun)} picked changed meanwhile, so nothing was changed. Choose again.`, 'error');
     return same;
   };
@@ -1363,7 +1712,8 @@ export function PostsPanel() {
     }
   };
   const many = (n: number) => `${n} ${plural(n)}`;
-  const undoOf = (r: { entryId?: string; revision: number; workspaceKey: string }) => (r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined);
+  const undoOf = (r: { entryId?: string; revision: number; workspaceKey: string }) =>
+    r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined;
   /** The shown project, still the one asked about. */
   const sameProject = (workspaceKey: string | undefined) => {
     const now = getState().snapshot;
@@ -1399,7 +1749,8 @@ export function PostsPanel() {
         const now = sameProject(at.workspaceKey);
         if (!now || !stillPicked(ids, at.collectionId)) return;
         const again = bulkStatusOps(now.state, at.collectionId, ids, draft, today);
-        if (JSON.stringify(again) !== JSON.stringify(plan)) return void toast(`Those ${pluralNoun(noun)} changed meanwhile, so none was added. Add them again to check them.`, 'error');
+        if (JSON.stringify(again) !== JSON.stringify(plan))
+          return void toast(`Those ${pluralNoun(noun)} changed meanwhile, so none was added. Add them again to check them.`, 'error');
         s = now;
         plan = again;
       }
@@ -1408,7 +1759,13 @@ export function PostsPanel() {
       // Said of the host the project publishes to now, if any (#3068); the action stays Undo.
       const when = websiteUpdate(boundSite(getState()));
       const site = boundSite(getState());
-      toast(draft ? `Moved ${many(n)} to drafts: they come off the website ${when.at}.` : `Added ${many(n)} to the next publish: ${site ? `they go live ${when.from}` : `they are included ${when.inNext}`}.`, 'success', undoOf(r));
+      toast(
+        draft
+          ? `Moved ${many(n)} to drafts: they come off the website ${when.at}.`
+          : `Added ${many(n)} to the next publish: ${site ? `they go live ${when.from}` : `they are included ${when.inNext}`}.`,
+        'success',
+        undoOf(r)
+      );
     });
 
   /**
@@ -1425,7 +1782,8 @@ export function PostsPanel() {
       for (let attempt = 0; attempt < 2; attempt++) {
         const s = getState().snapshot;
         if (!s || s.workspaceKey !== workspaceKey) return void (done = true);
-        if (s.readOnly || guestNow()) return void (toast('The project is read-only here, so the date was not changed.', 'error'), (done = true));
+        if (s.readOnly || guestNow())
+          return void (toast('The project is read-only here, so the date was not changed.', 'error'), (done = true));
         const plan = changeDatePlan(s.state, target, target.date, next, noun);
         if (!plan.ok) {
           toast(plan.reason, 'error');
@@ -1436,14 +1794,21 @@ export function PostsPanel() {
         if (!r) return;
         if (!r.ok) {
           // The renderer's copy of the project may trail the one that refused: planned again only once it has moved on.
-          for (let wait = 0; wait < 20 && getState().snapshot?.revision === s.revision; wait++) await new Promise((res) => setTimeout(res, 100));
+          for (let wait = 0; wait < 20 && getState().snapshot?.revision === s.revision; wait++)
+            await new Promise((res) => setTimeout(res, 100));
           continue;
         }
         done = true;
         const fresh = postAt(getState().snapshot?.state ?? s.state, target);
         const ahead = fresh && fresh.draft === false && next > todayDate();
         const when = websiteUpdate(boundSite(getState()));
-        toast(ahead ? `Changed the date. It isn’t a draft, so it is still ${when.inNext}, dated ${formatCalendarDate(next, language)}. ${when.schedule}` : `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}.`, ahead ? 'info' : 'success', undoOf(r));
+        toast(
+          ahead
+            ? `Changed the date. It isn’t a draft, so it is still ${when.inNext}, dated ${formatCalendarDate(next, language)}. ${when.schedule}`
+            : `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}.`,
+          ahead ? 'info' : 'success',
+          undoOf(r)
+        );
         return;
       }
       toast(`The project changed meanwhile, so the date was not changed. Try again.`, 'error');
@@ -1453,7 +1818,10 @@ export function PostsPanel() {
   /** The date dialog for one entry, with the date as it is stored now (a save the menu waited for has landed). */
   const openDateDialog = (collectionId: string, entryId: string) => {
     const s = getState().snapshot;
-    const e = s && !s.readOnly && !guestNow() && !isReadOnlyCollection(s.state.collections[collectionId]) ? postAt(s.state, { collectionId, entryId }) : undefined;
+    const e =
+      s && !s.readOnly && !guestNow() && !isReadOnlyCollection(s.state.collections[collectionId])
+        ? postAt(s.state, { collectionId, entryId })
+        : undefined;
     if (!e) return void toast(`The ${noun} can no longer have its date changed.`, 'error');
     setDating({ collectionId, entryId, date: e.publishedAt ?? '' });
   };
@@ -1469,12 +1837,20 @@ export function PostsPanel() {
       if (!at) return;
       const { ops, full } = bulkTermOps(at.s.state, at.collectionId, ids, changes);
       // Every one is filed as asked, or none is: one already at the most it can hold says so, and the dialog stays.
-      if (full.length) return void toast(`${someOf(full)} would be filed under more than ${MAX_ENTRY_TERMS} of one grouping, the most ${withArticle(noun)} can have. Check fewer, or clear some.`, 'error');
+      if (full.length)
+        return void toast(
+          `${someOf(full)} would be filed under more than ${MAX_ENTRY_TERMS} of one grouping, the most ${withArticle(noun)} can have. Check fewer, or clear some.`,
+          'error'
+        );
       if (!ops.length) return void (done = true);
       const r = await commitOps(ops, `File ${many(ops.length)}`, undefined, at.s.revision);
       if (!r?.ok) return;
       done = true;
-      toast(`Changed the ${termsManagerTitle(state.collections[at.collectionId]).toLowerCase()} of ${many(ops.length)}.`, 'success', undoOf(r));
+      toast(
+        `Changed the ${termsManagerTitle(state.collections[at.collectionId]).toLowerCase()} of ${many(ops.length)}.`,
+        'success',
+        undoOf(r)
+      );
     }).finally(() => (filingNow.current = false));
     return done;
   };
@@ -1492,7 +1868,10 @@ export function PostsPanel() {
       const h = plan.held.length;
       const heldSaid = `${h === 1 ? `“${plan.held[0].title}” is` : `${someOf(plan.held.map((x) => x.title))} are`} linked to or named elsewhere`;
       if (!plan.free.length)
-        return void toast(`${heldSaid}, so ${h === 1 ? 'it asks' : 'each asks'} what takes ${h === 1 ? 'its' : 'their'} place. Delete ${h === 1 ? 'it' : 'them one at a time'} from ${h === 1 ? 'its' : 'their'} options.`, 'error');
+        return void toast(
+          `${heldSaid}, so ${h === 1 ? 'it asks' : 'each asks'} what takes ${h === 1 ? 'its' : 'their'} place. Delete ${h === 1 ? 'it' : 'them one at a time'} from ${h === 1 ? 'its' : 'their'} options.`,
+          'error'
+        );
       const n = plan.free.length;
       const ok = await confirmDialog({
         title: `Delete ${many(n)}?`,
@@ -1502,7 +1881,14 @@ export function PostsPanel() {
         icon: 'delete',
         subject: someOf(plan.free.map((f) => f.title)),
         details: [
-          ...(h ? [{ kind: 'keep' as const, text: `${h === 1 ? 'One stays' : `${h} stay`}: ${heldSaid}. Delete ${h === 1 ? 'it' : 'each'} on its own to choose what takes its place.` }] : []),
+          ...(h
+            ? [
+                {
+                  kind: 'keep' as const,
+                  text: `${h === 1 ? 'One stays' : `${h} stay`}: ${heldSaid}. Delete ${h === 1 ? 'it' : 'each'} on its own to choose what takes its place.`
+                }
+              ]
+            : []),
           { kind: 'undo', text: 'You can undo it.' }
         ]
       });
@@ -1510,7 +1896,11 @@ export function PostsPanel() {
       const now = sameProject(at.workspaceKey);
       if (!now || !stillPicked(ids, at.collectionId)) return;
       const again = bulkDeletePlan(now.state, at.collectionId, ids);
-      if (JSON.stringify(again.free) !== JSON.stringify(plan.free)) return void toast(`What links to or names those ${pluralNoun(noun)} changed meanwhile, so none was deleted. Delete them again to check.`, 'error');
+      if (JSON.stringify(again.free) !== JSON.stringify(plan.free))
+        return void toast(
+          `What links to or names those ${pluralNoun(noun)} changed meanwhile, so none was deleted. Delete them again to check.`,
+          'error'
+        );
       const r = await commitOps(again.ops, `Delete ${many(n)}`, undefined, now.revision);
       if (!r?.ok) return;
       // The ones that stay are still picked, to delete one at a time: the deleted ones go from the pick as they go from
@@ -1526,9 +1916,30 @@ export function PostsPanel() {
     const published = collection ? bulkStatusOps(s, collection.settings.id, ids, true).ops.length : 0;
     return [
       { heading: `${many(n)} selected` },
-      { label: drafts && drafts < n ? `Add ${drafts} ${drafts === 1 ? 'draft' : 'drafts'} to next publish` : 'Add to next publish', icon: <FileCheck />, disabled: !drafts, description: drafts ? undefined : `None of them is a draft.`, onSelect: () => void bulkStatus(ids, false) },
-      { label: published && published < n ? `Move ${published} to drafts` : 'Move to drafts', icon: <FilePen />, disabled: !published, description: published ? undefined : 'Every one of them is a draft.', onSelect: () => void bulkStatus(ids, true) },
-      ...(groupings.length > 0 ? [{ label: `${termsManagerTitle(collection!)}…`, icon: <Tags />, description: 'File them under one, or take them out of it.', onSelect: () => setFiling(ids) }] : []),
+      {
+        label: drafts && drafts < n ? `Add ${drafts} ${drafts === 1 ? 'draft' : 'drafts'} to next publish` : 'Add to next publish',
+        icon: <FileCheck />,
+        disabled: !drafts,
+        description: drafts ? undefined : `None of them is a draft.`,
+        onSelect: () => void bulkStatus(ids, false)
+      },
+      {
+        label: published && published < n ? `Move ${published} to drafts` : 'Move to drafts',
+        icon: <FilePen />,
+        disabled: !published,
+        description: published ? undefined : 'Every one of them is a draft.',
+        onSelect: () => void bulkStatus(ids, true)
+      },
+      ...(groupings.length > 0
+        ? [
+            {
+              label: `${termsManagerTitle(collection!)}…`,
+              icon: <Tags />,
+              description: 'File them under one, or take them out of it.',
+              onSelect: () => setFiling(ids)
+            }
+          ]
+        : []),
       { separator: true },
       ...(n < rows.length ? [{ label: `Select all ${rows.length} shown`, icon: <ListChecks />, onSelect: pickAll }] : []),
       { label: 'Clear selection', onSelect: unpick },
@@ -1543,10 +1954,16 @@ export function PostsPanel() {
   const needle = fold(query.trim());
   const words = needle ? [needle] : [];
   const finding = words.length > 0;
-  const tabStop = focusedRow && rows.some((r) => r.id === focusedRow) ? focusedRow : post && rows.some((r) => r.id === post.entryId) ? post.entryId : rows[0]?.id;
+  const tabStop =
+    focusedRow && rows.some((r) => r.id === focusedRow)
+      ? focusedRow
+      : post && rows.some((r) => r.id === post.entryId)
+        ? post.entryId
+        : rows[0]?.id;
   const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-post="${id}"]`);
   /** Keyboard focus on a row: its card beside the list shows while its title is cut short (past its two lines). */
-  const showPeek = (row: HTMLElement | null) => setPeek(row?.matches(':focus-visible') && hasCard.current(row.dataset.post!, row) ? { id: row.dataset.post! } : null);
+  const showPeek = (row: HTMLElement | null) =>
+    setPeek(row?.matches(':focus-visible') && hasCard.current(row.dataset.post!, row) ? { id: row.dataset.post! } : null);
   /** The row keyboard focus is on, while it shows (its preview comes back when the pointer leaves another). */
   const keyboardPeek = () => {
     const row = listRef.current?.querySelector<HTMLElement>('[role="option"]:focus-visible');
@@ -1588,7 +2005,9 @@ export function PostsPanel() {
     setTitle('');
     // To the New button, the empty list's own add (the head has none while it shows), or the options button where the
     // shown collection has neither (a synced one).
-    requestAnimationFrame(() => (headAdd.current ?? document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn') ?? headOptions.current)?.focus());
+    requestAnimationFrame(() =>
+      (headAdd.current ?? document.querySelector<HTMLElement>('.posts-panel .posts-empty .btn') ?? headOptions.current)?.focus()
+    );
   };
 
   /** The collection's options: its order, its groupings, imports, settings, layout and source. */
@@ -1597,34 +2016,87 @@ export function PostsPanel() {
     const id = collection.settings.id;
     // Its settings and layout first (the host's, never a guest's), then how the list is shown.
     const items: MenuItem[] = [
-      ...(guest ? [] : ([
-      { label: 'Collection settings…', icon: <Settings2 />, description: 'Fields, groupings and pages.', onSelect: () => void openSaved().then((ok) => ok && setSchema(id)) },
-      {
-        label: 'Edit layout',
-        icon: <LayoutTemplate />,
-        description: hasDetailPages(collection.settings) ? `The layout every ${noun}’s page is shown with.` : 'Its entries have no pages: turn them on in its settings.',
-        disabled: !hasDetailPages(collection.settings),
-        onSelect: () => void editLayout(id)
-      },
-      { separator: true }
-      ] as MenuItem[])),
+      ...(guest
+        ? []
+        : ([
+            {
+              label: 'Collection settings…',
+              icon: <Settings2 />,
+              description: 'Fields, groupings and pages.',
+              onSelect: () => void openSaved().then((ok) => ok && setSchema(id))
+            },
+            {
+              label: 'Edit layout',
+              icon: <LayoutTemplate />,
+              description: hasDetailPages(collection.settings)
+                ? `The layout every ${noun}’s page is shown with.`
+                : 'Its entries have no pages: turn them on in its settings.',
+              disabled: !hasDetailPages(collection.settings),
+              onSelect: () => void editLayout(id)
+            },
+            { separator: true }
+          ] as MenuItem[])),
       { heading: 'Sort' },
       ...POST_SORTS.map((s) => ({ label: s.label, checked: sort === s.id, onSelect: () => setSort(s.id) })),
       { separator: true },
-      { label: 'Show full titles', checked: fullTitles, toggle: true, description: 'Every title whole, rather than in two lines.', onSelect: () => setFullTitles(!fullTitles) }
+      {
+        label: 'Show full titles',
+        checked: fullTitles,
+        toggle: true,
+        description: 'Every title whole, rather than in two lines.',
+        onSelect: () => setFullTitles(!fullTitles)
+      }
     ];
-    if (!guest) items.push(
-      ...(!readOnly && rows.length > 1
-        ? [{ label: `Select all ${rows.length} shown`, icon: <ListChecks />, description: `To add them to the next publish, move them to drafts, file or delete them together. Shift+click or ${isMac ? '⌘' : 'Ctrl+'}click picks some.`, onSelect: pickAll }]
-        : []),
-      { separator: true },
-      ...(groupings.length > 0 && !readOnly ? [{ label: `${termsManagerTitle(collection)}…`, icon: <Tags />, description: `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}.`, onSelect: () => setManaging(true) }] : []),
-      // One Import for every kind of file (#3695): a collection that can take none says why.
-      ...(canImport ? [{ label: 'Import…', icon: <FileDown />, description: offer?.note ?? importHint(collection), disabled: !!offer?.refused, onSelect: () => void startImport() }] : []),
-      ...(!dated ? [{ label: 'Export as a spreadsheet (.csv)…', icon: <FileUp />, description: readOnly ? `Every ${noun}, to read in a spreadsheet.` : `Every ${noun}, to edit in a spreadsheet and import again.`, onSelect: () => void exportRecords(id) }] : []),
-      { separator: true },
-      ...sourceItems(id)
-    );
+    if (!guest)
+      items.push(
+        ...(!readOnly && rows.length > 1
+          ? [
+              {
+                label: `Select all ${rows.length} shown`,
+                icon: <ListChecks />,
+                description: `To add them to the next publish, move them to drafts, file or delete them together. Shift+click or ${isMac ? '⌘' : 'Ctrl+'}click picks some.`,
+                onSelect: pickAll
+              }
+            ]
+          : []),
+        { separator: true },
+        ...(groupings.length > 0 && !readOnly
+          ? [
+              {
+                label: `${termsManagerTitle(collection)}…`,
+                icon: <Tags />,
+                description: `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}.`,
+                onSelect: () => setManaging(true)
+              }
+            ]
+          : []),
+        // One Import for every kind of file (#3695): a collection that can take none says why.
+        ...(canImport
+          ? [
+              {
+                label: 'Import…',
+                icon: <FileDown />,
+                description: offer?.note ?? importHint(collection),
+                disabled: !!offer?.refused,
+                onSelect: () => void startImport()
+              }
+            ]
+          : []),
+        ...(!dated
+          ? [
+              {
+                label: 'Export as a spreadsheet (.csv)…',
+                icon: <FileUp />,
+                description: readOnly
+                  ? `Every ${noun}, to read in a spreadsheet.`
+                  : `Every ${noun}, to edit in a spreadsheet and import again.`,
+                onSelect: () => void exportRecords(id)
+              }
+            ]
+          : []),
+        { separator: true },
+        ...sourceItems(id)
+      );
     menu.openAt(el, items, `${heading} options`);
   };
 
@@ -1635,11 +2107,22 @@ export function PostsPanel() {
     const several = !readOnly && chosen.length > 1 && chosen.includes(r.id);
     const isPicked = chosen.includes(r.id);
     // Picking from the menu too, for a keyboard where ⌘Space is the system's.
-    const pickItem: MenuItem[] = readOnly ? [] : [{ label: isPicked ? `Deselect ${noun}` : `Select ${noun}`, icon: <ListChecks />, description: isPicked ? undefined : 'To add it to the next publish, move it to drafts, file or delete it with others.', onSelect: () => pick(r.id, 'toggle') }];
+    const pickItem: MenuItem[] = readOnly
+      ? []
+      : [
+          {
+            label: isPicked ? `Deselect ${noun}` : `Select ${noun}`,
+            icon: <ListChecks />,
+            description: isPicked ? undefined : 'To add it to the next publish, move it to drafts, file or delete it with others.',
+            onSelect: () => pick(r.id, 'toggle')
+          }
+        ];
     const own: MenuItem[] = [
       { label: current ? 'Open (already open)' : `Open ${noun}`, disabled: current, onSelect: () => void open(r.id) },
       // An article's words and details, for drafts, published and synced ones alike.
-      ...(isArticleCollection(collection) ? [{ label: 'Copy as Markdown', icon: <ClipboardCopy />, onSelect: () => void copyMarkdown(collection!.settings.id, r.id) }] : []),
+      ...(isArticleCollection(collection)
+        ? [{ label: 'Copy as Markdown', icon: <ClipboardCopy />, onSelect: () => void copyMarkdown(collection!.settings.id, r.id) }]
+        : []),
       ...(readOnly
         ? []
         : [
@@ -1653,7 +2136,9 @@ export function PostsPanel() {
     ];
     // Of several picked: what is done to them all first, then this one's own commands (Delete asks what takes the
     // place of one that is linked to, which deleting them all leaves).
-    const items: MenuItem[] = several ? [...bulkItems(chosen), { separator: true }, { heading: r.title }, ...own, { separator: true }, ...pickItem] : [...own, ...(pickItem.length ? [{ separator: true }, ...pickItem] : [])];
+    const items: MenuItem[] = several
+      ? [...bulkItems(chosen), { separator: true }, { heading: r.title }, ...own, { separator: true }, ...pickItem]
+      : [...own, ...(pickItem.length ? [{ separator: true }, ...pickItem] : [])];
     setRowMenuFor(r.id);
     const label = several ? `${many(chosen.length)} selected` : `${r.title} options`;
     if (at instanceof HTMLElement) rowMenu.openAt(at, items, label);
@@ -1703,7 +2188,13 @@ export function PostsPanel() {
   const importButton = canImport && (
     <Tooltip label="Import" skip={labelFits}>
       {/* Named for itself: a narrow panel shows only its icon. */}
-      <button className="btn btn-sm btn-ghost posts-head-menu" data-testid="posts-import" aria-haspopup="dialog" aria-label="Import…" onClick={() => void startImport()}>
+      <button
+        className="btn btn-sm btn-ghost posts-head-menu"
+        data-testid="posts-import"
+        aria-haspopup="dialog"
+        aria-label="Import…"
+        onClick={() => void startImport()}
+      >
         <FileDown aria-hidden="true" /> <span className="posts-head-label">Import…</span>
       </button>
     </Tooltip>
@@ -1735,7 +2226,9 @@ export function PostsPanel() {
         onCancel={() => {
           setAddingCollection(false);
           const back = collectionOpener.current;
-          requestAnimationFrame(() => (back?.isConnected ? back : document.querySelector<HTMLElement>('.posts-panel [data-collection]'))?.focus());
+          requestAnimationFrame(() =>
+            (back?.isConnected ? back : document.querySelector<HTMLElement>('.posts-panel [data-collection]'))?.focus()
+          );
         }}
       />
     </div>
@@ -1750,7 +2243,12 @@ export function PostsPanel() {
           <h3>Content</h3>
           {!guest && !snap.readOnly && (
             <Tooltip label="Add a collection" skip={labelFits}>
-              <button className="btn btn-sm btn-ghost posts-head-add" aria-label="Add a collection" aria-expanded={addingCollection} onClick={(e) => ((collectionOpener.current = e.currentTarget), setAddingCollection(!addingCollection))}>
+              <button
+                className="btn btn-sm btn-ghost posts-head-add"
+                aria-label="Add a collection"
+                aria-expanded={addingCollection}
+                onClick={(e) => ((collectionOpener.current = e.currentTarget), setAddingCollection(!addingCollection))}
+              >
                 <Plus aria-hidden="true" /> <span className="posts-head-label">Add collection</span>
               </button>
             </Tooltip>
@@ -1774,10 +2272,21 @@ export function PostsPanel() {
               const nounOf = entryNounLower(col);
               // The open entry's collection, as Pages marks it; with none open, focus says where Back came from.
               const current = post?.collectionId === c.id;
-              const facts = [n.all ? `${n.all} ${n.all === 1 ? nounOf : pluralNoun(nounOf)}` : `No ${pluralNoun(nounOf)} yet`, n.drafts > 0 && `${n.drafts} ${n.drafts === 1 ? 'draft' : 'drafts'}`, c.synced && 'Synced'].filter(Boolean).join(' · ');
+              const facts = [
+                n.all ? `${n.all} ${n.all === 1 ? nounOf : pluralNoun(nounOf)}` : `No ${pluralNoun(nounOf)} yet`,
+                n.drafts > 0 && `${n.drafts} ${n.drafts === 1 ? 'draft' : 'drafts'}`,
+                c.synced && 'Synced'
+              ]
+                .filter(Boolean)
+                .join(' · ');
               return (
                 <li key={c.id}>
-                  <button className={`list-item content-collection${current ? ' current' : ''}`} data-collection={c.id} aria-current={current ? 'true' : undefined} onClick={() => void choose(c.id)}>
+                  <button
+                    className={`list-item content-collection${current ? ' current' : ''}`}
+                    data-collection={c.id}
+                    aria-current={current ? 'true' : undefined}
+                    onClick={() => void choose(c.id)}
+                  >
                     <span className="post-glyph" aria-hidden="true">
                       {isArticleCollection(col) ? <Newspaper /> : <FileText />}
                     </span>
@@ -1864,9 +2373,15 @@ export function PostsPanel() {
             <h3 className="ellipsis">{heading}</h3>
           </Tooltip>
           {!canDraft || (!all && !resumes) ? (
-            synced ? <span className="badge posts-readonly">Read-only</span> : null
+            synced ? (
+              <span className="badge posts-readonly">Read-only</span>
+            ) : null
           ) : (
-            <Tooltip label={resumes ? 'Continue draft' : `New ${noun}`} state={resumes ? `New ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : undefined} skip={labelFits}>
+            <Tooltip
+              label={resumes ? 'Continue draft' : `New ${noun}`}
+              state={resumes ? `New ${entryNounLower(formTarget)} in ${formTarget!.settings.name}` : undefined}
+              skip={labelFits}
+            >
               <button
                 ref={headAdd}
                 className="btn btn-sm btn-ghost posts-head-add"
@@ -1881,7 +2396,14 @@ export function PostsPanel() {
           )}
           {/* The collection's options, beside the name they act on. */}
           <Tooltip label={`${heading} options`} state="Settings, layout, sort and import">
-            <button ref={headOptions} className="icon-btn sm posts-head-options" aria-label={`${heading} options`} {...menu.triggerProps('options')} data-testid={`collection-options-${collection.settings.id}`} onClick={(e) => openOptions(e.currentTarget)}>
+            <button
+              ref={headOptions}
+              className="icon-btn sm posts-head-options"
+              aria-label={`${heading} options`}
+              {...menu.triggerProps('options')}
+              data-testid={`collection-options-${collection.settings.id}`}
+              onClick={(e) => openOptions(e.currentTarget)}
+            >
               <MoreHorizontal />
             </button>
           </Tooltip>
@@ -1894,122 +2416,174 @@ export function PostsPanel() {
           attached={synced}
           orphaned={orphaned}
           syncing={syncingHere}
-          status={source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined}
+          status={
+            source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined
+          }
           canSync={!syncing && !snap.readOnly && !guest}
-          onSync={source && !orphaned && !snap.readOnly && !guest ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined}
+          onSync={
+            source && !orphaned && !snap.readOnly && !guest ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined
+          }
         />
       )}
       {(showFind || showStatus || showGroups) && (
         <div className="posts-tools">
           {showFind && (
-          <div className={`search posts-find${query ? ' has-query' : ''}`}>
-            <Search aria-hidden="true" />
-            <input
-              ref={findInput}
-              className="input"
-              placeholder={`Find among ${all} ${plural(all)}`}
-              aria-label={`Find ${withArticle(noun)} by its words, groupings or fields`}
-              aria-controls={`${uid}-list`}
-              value={query}
-              spellCheck={false}
-              onChange={perfOn ? (e) => perfWork('posts.findKey', () => setQuery(e.target.value), { chars: e.target.value.length }) : (e) => setQuery(e.target.value)}
-              onKeyDown={onFindKey}
-            />
-            {query && (
-              <Tooltip label="Clear">
-                <button className="icon-btn sm search-clear" aria-label="Clear find" onClick={() => (setQuery(''), findInput.current?.focus())}>
-                  <X />
-                </button>
-              </Tooltip>
-            )}
-          </div>
+            <div className={`search posts-find${query ? ' has-query' : ''}`}>
+              <Search aria-hidden="true" />
+              <input
+                ref={findInput}
+                className="input"
+                placeholder={`Find among ${all} ${plural(all)}`}
+                aria-label={`Find ${withArticle(noun)} by its words, groupings or fields`}
+                aria-controls={`${uid}-list`}
+                value={query}
+                spellCheck={false}
+                onChange={
+                  perfOn
+                    ? (e) => perfWork('posts.findKey', () => setQuery(e.target.value), { chars: e.target.value.length })
+                    : (e) => setQuery(e.target.value)
+                }
+                onKeyDown={onFindKey}
+              />
+              {query && (
+                <Tooltip label="Clear">
+                  <button
+                    className="icon-btn sm search-clear"
+                    aria-label="Clear find"
+                    onClick={() => (setQuery(''), findInput.current?.focus())}
+                  >
+                    <X />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
           )}
           {(showStatus || showGroups) && (
-          <div ref={filtersRef} className={`posts-filters${stackCounts ? ' stacked' : ''}`}>
-            {showStatus && (
-            <Segmented radio label={`Show ${plural(2)}`} value={status} onChange={setStatus} options={POST_STATUSES.map((s) => ({
-                value: s.id,
-                label: (
-                  // Each count beside its label, or under it when the row has no room for that (countsNeedStacking); both
-                  // reserve their chosen (bold) width, so choosing a filter never moves its neighbours.
-                  <span className="posts-filter-option">
-                    <span className="seg-label" data-label={s.label}>
-                      {s.label}
-                    </span>{' '}
-                    <span className="seg-label posts-filter-count" data-label={String(counts[s.id])}>
-                      {counts[s.id]}
-                    </span>
-                  </span>
-                )
-              }))}
-            />
-            )}
-            {showGroups && (
-              // One term of any grouping: each grouping a group of options when there are several.
-              <select className="select sm posts-category" aria-label={`Filter by ${filterTitle}`} value={groupKey} onChange={(e) => setGroup(e.target.value)}>
-                <option value="">All {filterTitle}</option>
-                {filterGroups.length === 1
-                  ? filterGroups[0].terms.map((t) => (
-                      <option key={t.id} value={groupKeyOf(filterGroups[0].id, t.id)}>
-                        {t.label}
-                      </option>
-                    ))
-                  : filterGroups.map((g) => (
-                      <optgroup key={g.id} label={g.label}>
-                        {g.terms.map((t) => (
-                          <option key={t.id} value={groupKeyOf(g.id, t.id)}>
-                            {t.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-              </select>
-            )}
-          </div>
+            <div ref={filtersRef} className={`posts-filters${stackCounts ? ' stacked' : ''}`}>
+              {showStatus && (
+                <Segmented
+                  radio
+                  label={`Show ${plural(2)}`}
+                  value={status}
+                  onChange={setStatus}
+                  options={POST_STATUSES.map((s) => ({
+                    value: s.id,
+                    label: (
+                      // Each count beside its label, or under it when the row has no room for that (countsNeedStacking); both
+                      // reserve their chosen (bold) width, so choosing a filter never moves its neighbours.
+                      <span className="posts-filter-option">
+                        <span className="seg-label" data-label={s.label}>
+                          {s.label}
+                        </span>{' '}
+                        <span className="seg-label posts-filter-count" data-label={String(counts[s.id])}>
+                          {counts[s.id]}
+                        </span>
+                      </span>
+                    )
+                  }))}
+                />
+              )}
+              {showGroups && (
+                // One term of any grouping: each grouping a group of options when there are several.
+                <select
+                  className="select sm posts-category"
+                  aria-label={`Filter by ${filterTitle}`}
+                  value={groupKey}
+                  onChange={(e) => setGroup(e.target.value)}
+                >
+                  <option value="">All {filterTitle}</option>
+                  {filterGroups.length === 1
+                    ? filterGroups[0].terms.map((t) => (
+                        <option key={t.id} value={groupKeyOf(filterGroups[0].id, t.id)}>
+                          {t.label}
+                        </option>
+                      ))
+                    : filterGroups.map((g) => (
+                        <optgroup key={g.id} label={g.label}>
+                          {g.terms.map((t) => (
+                            <option key={t.id} value={groupKeyOf(g.id, t.id)}>
+                              {t.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                </select>
+              )}
+            </div>
           )}
         </div>
       )}
       <span className="sr-only" aria-live="polite">
-        {filtered ? (rows.length ? `${rows.length} of ${all} ${plural(all)}` : `No ${noun} matches`) : restored ? `All ${all} ${plural(all)} shown` : ''}
+        {filtered
+          ? rows.length
+            ? `${rows.length} of ${all} ${plural(all)}`
+            : `No ${noun} matches`
+          : restored
+            ? `All ${all} ${plural(all)} shown`
+            : ''}
       </span>
       {/* Mounted before a sync starts, so its start is said; the note under the head is for the eye. */}
       <span className="sr-only" role="status">
         {syncingHere ? `Syncing ${heading} from ${source?.name ?? 'its source'}…` : ''}
       </span>
       {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
-      {managing && <TermsManager collectionId={collection.settings.id} onClose={() => setManaging(false)} onRenamed={(tax, from, to) => group === groupKeyOf(tax, from) && setGroup(groupKeyOf(tax, to))} />}
+      {managing && (
+        <TermsManager
+          collectionId={collection.settings.id}
+          onClose={() => setManaging(false)}
+          onRenamed={(tax, from, to) => group === groupKeyOf(tax, from) && setGroup(groupKeyOf(tax, to))}
+        />
+      )}
       {deleting && <DeletePostDialog target={deleting} onClose={() => setDeleting(null)} />}
       {dating && <ChangeDateDialog target={dating} onApply={(d) => changeDate(dating, d)} onClose={() => setDating(null)} />}
-      {filing && <BulkTermsDialog collectionId={collection.settings.id} ids={filing} onApply={(changes) => bulkTerms(filing, changes)} onClose={() => setFiling(null)} />}
+      {filing && (
+        <BulkTermsDialog
+          collectionId={collection.settings.id}
+          ids={filing}
+          onApply={(changes) => bulkTerms(filing, changes)}
+          onClose={() => setFiling(null)}
+        />
+      )}
       <div className={`panel-body${scrolled ? ' scrolled' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
         {adding && !isReadOnlyCollection(formTarget) && (
           <div ref={formRef}>
-          <form
-            id={`${uid}-add`}
-            className="posts-add-form"
-            aria-labelledby={`${uid}-add-heading`}
-            onSubmit={(e) => {
-              e.preventDefault();
-              // Held while a guest's editing is paused: what was typed stays for when it resumes.
-              if (canDraft) void create();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), !busy && cancelAdd());
-            }}
-          >
-            <div className="posts-add-heading" id={`${uid}-add-heading`}>
-              {formTarget && formTarget !== collection ? `New ${entryNounLower(formTarget)} in ${formTarget.settings.name}` : `New ${entryNounLower(formTarget)}`}
-            </div>
-            <input ref={addInput} className="input inline-edit" placeholder={collectionKind(formTarget?.settings) === 'editorial' ? 'Title' : 'Name or title'} aria-label={`New ${entryNounLower(formTarget)} title`} maxLength={MAX_POST_TITLE} value={title} readOnly={busy} onChange={(e) => setTitle(e.target.value)} />
-            <div className="posts-add-actions">
-              <button type="submit" className="btn btn-sm btn-primary" disabled={!title.trim() || busy || !canDraft}>
-                {busy ? 'Creating draft…' : 'Create draft'}
-              </button>
-              <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={cancelAdd}>
-                Cancel
-              </button>
-            </div>
-          </form>
+            <form
+              id={`${uid}-add`}
+              className="posts-add-form"
+              aria-labelledby={`${uid}-add-heading`}
+              onSubmit={(e) => {
+                e.preventDefault();
+                // Held while a guest's editing is paused: what was typed stays for when it resumes.
+                if (canDraft) void create();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), !busy && cancelAdd());
+              }}
+            >
+              <div className="posts-add-heading" id={`${uid}-add-heading`}>
+                {formTarget && formTarget !== collection
+                  ? `New ${entryNounLower(formTarget)} in ${formTarget.settings.name}`
+                  : `New ${entryNounLower(formTarget)}`}
+              </div>
+              <input
+                ref={addInput}
+                className="input inline-edit"
+                placeholder={collectionKind(formTarget?.settings) === 'editorial' ? 'Title' : 'Name or title'}
+                aria-label={`New ${entryNounLower(formTarget)} title`}
+                maxLength={MAX_POST_TITLE}
+                value={title}
+                readOnly={busy}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              <div className="posts-add-actions">
+                <button type="submit" className="btn btn-sm btn-primary" disabled={!title.trim() || busy || !canDraft}>
+                  {busy ? 'Creating draft…' : 'Create draft'}
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={cancelAdd}>
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
         )}
         {previewing && post && (
@@ -2022,7 +2596,11 @@ export function PostsPanel() {
         )}
         {!all && !adding && (
           <div className="posts-empty">
-            <p>{isBlog ? `Write articles, news and updates. Each ${noun} gets a page of its own on the site.` : `No ${pluralNoun(noun)} yet.`}</p>
+            <p>
+              {isBlog
+                ? `Write articles, news and updates. Each ${noun} gets a page of its own on the site.`
+                : `No ${pluralNoun(noun)} yet.`}
+            </p>
             {canDraft && !connectedUnsynced && (
               <button className="btn btn-sm btn-primary" onClick={openForm}>
                 <Plus aria-hidden="true" /> {isBlog ? `Write the first ${noun}` : `Add the first ${noun}`}
@@ -2031,7 +2609,13 @@ export function PostsPanel() {
             {/* Offered only where something can come in: the options' Import… says why when nothing can. */}
             {canImport && !readOnly && !connectedUnsynced && !offer?.refused && (
               <Tooltip state={importHint(collection)}>
-                <button className="btn btn-sm" data-testid="posts-import-empty" aria-haspopup="dialog" aria-label={`Import into ${collection.settings.name}…`} onClick={() => void startImport()}>
+                <button
+                  className="btn btn-sm"
+                  data-testid="posts-import-empty"
+                  aria-haspopup="dialog"
+                  aria-label={`Import into ${collection.settings.name}…`}
+                  onClick={() => void startImport()}
+                >
                   <FileDown aria-hidden="true" /> Import…
                 </button>
               </Tooltip>
@@ -2047,7 +2631,11 @@ export function PostsPanel() {
         )}
         {all > 0 && filtered && !rows.length && (
           <div className="posts-none">
-            <p>{query.trim() && status === 'all' && !groupKey ? `No ${noun} has “${query.trim()}” in its words, groupings or fields.` : `No ${noun} matches these filters.`}</p>
+            <p>
+              {query.trim() && status === 'all' && !groupKey
+                ? `No ${noun} has “${query.trim()}” in its words, groupings or fields.`
+                : `No ${noun} matches these filters.`}
+            </p>
             {(status !== 'all' || groupKey || query.trim()) && (
               <button
                 className="btn btn-sm"
@@ -2069,7 +2657,12 @@ export function PostsPanel() {
           // What narrows or orders the list beyond what the filter row shows: the count found, and a sort other than
           // newest first (chosen in the options menu).
           <p className="posts-count" aria-hidden="true">
-            {[(finding || groupKey) && `${rows.length} of ${all} ${plural(all)}`, sort !== 'newest' && `Sorted by ${POST_SORTS.find((s) => s.id === sort)!.label.toLowerCase()}`].filter(Boolean).join(' · ')}
+            {[
+              (finding || groupKey) && `${rows.length} of ${all} ${plural(all)}`,
+              sort !== 'newest' && `Sorted by ${POST_SORTS.find((s) => s.id === sort)!.label.toLowerCase()}`
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
         )}
         {!readOnly && chosen.length > 0 && (
@@ -2077,7 +2670,12 @@ export function PostsPanel() {
             <span className="posts-picked-count" aria-live="polite">
               {chosen.length} selected
             </span>
-            <button className="btn btn-sm" {...rowMenu.triggerProps('bulk')} data-testid="posts-bulk-actions" onClick={(e) => (setRowMenuFor(null), rowMenu.openAt(e.currentTarget, bulkItems(chosen), `${many(chosen.length)} selected`))}>
+            <button
+              className="btn btn-sm"
+              {...rowMenu.triggerProps('bulk')}
+              data-testid="posts-bulk-actions"
+              onClick={(e) => (setRowMenuFor(null), rowMenu.openAt(e.currentTarget, bulkItems(chosen), `${many(chosen.length)} selected`))}
+            >
               Actions <ChevronDown aria-hidden="true" />
             </button>
             <Tooltip label="Clear selection">
@@ -2088,131 +2686,140 @@ export function PostsPanel() {
           </div>
         )}
         <div className="posts-list-wrap">
-        <div
-          id={`${uid}-list`}
-          className={`list posts-list${finding ? ' finding' : ''}${fullTitles ? ' full-titles' : ''}${pictured ? ' pictured' : ''}`}
-          role="listbox"
-          aria-multiselectable={readOnly ? undefined : true}
-          aria-label={finding ? `${heading} matching “${query.trim()}”` : heading}
-          aria-description={`Type a title to jump to it. Enter opens it; Shift+F10 opens its options.${readOnly ? '' : ` Shift+Up or Down picks a range, ${isMac ? '⌘' : 'Ctrl+'}Space picks one more, ${isMac ? '⌘' : 'Ctrl+'}A picks every one shown.`}`}
-          ref={listRef}
-          hidden={!rows.length}
-          onFocus={(e) => {
-            const row = e.target.closest<HTMLElement>('[role="option"]');
-            setFocusedRow(row?.dataset.post ?? null);
-            showPeek(row);
-          }}
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek((p) => (p?.hover ? p : null));
-          }}
-          // An entry's preview shows beside the sidebar when the pointer rests on its row, as it does for keyboard focus;
-          // once one shows, the next row's replaces it at once. The row's … is a control of its own, with its tooltip.
-          onPointerMove={(e) => {
-            if (e.pointerType !== 'mouse') return;
-            const target = e.target as HTMLElement;
-            const row = target.closest<HTMLElement>('[role="option"]');
-            const id = row?.dataset.post;
-            const over = target.closest('.actions');
-            const at = !row || !id ? '' : over ? `${id} …` : id;
-            if (hoverOn.current === at) return;
-            hoverOn.current = at;
-            window.clearTimeout(hoverPeek.current);
-            // Between rows, or crossing the list's edge on the way to the card: the same moment's grace as leaving it.
-            if (!row || !id) return leavePeek();
-            window.clearTimeout(peekGrace.current);
-            // Over the row's … (its own tooltip): no card from either source. The open entry (its writer is beside it)
-            // and a row with nothing to add show none, and leave a keyboard row's card be.
-            if (over) return setPeek(null);
-            if (id === openId || !hasCard.current(id, row)) return setPeek((p) => (p?.hover ? null : p));
-            if (peek?.hover && peek.id === id) return;
-            const warm = !!peek?.hover && peek.id !== openId;
-            const show = () => row.isConnected && row.matches(':hover') && setPeek({ id, hover: true });
-            if (warm) show();
-            else hoverPeek.current = window.setTimeout(show, 450);
-          }}
-          onPointerLeave={() => {
-            hoverOn.current = null;
-            leavePeek();
-          }}
-          onKeyDown={(e) => {
-            const t = e.target as HTMLElement;
-            const onRow = t.getAttribute('role') === 'option';
-            if (onRow && !readOnly && pickKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') return void (e.preventDefault(), pickAll());
-            if (onRow && !readOnly && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-              // Focus moves on, and the range runs from the anchor (the row it started on) to the row it reaches.
-              e.preventDefault();
-              const els = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
-              const i = els.indexOf(t);
-              const next = els[e.key === 'ArrowDown' ? Math.min(els.length - 1, i + 1) : Math.max(0, i - 1)];
-              if (!next) return;
-              if (!anchor.current || !rows.some((r) => r.id === anchor.current)) anchor.current = t.dataset.post ?? null;
-              next.focus();
-              pick(next.dataset.post!, 'range');
-              return;
-            }
-            if (!typeAhead(e)) rovingKeys(e, 'option', { follow: false });
-          }}
-        >
-          {rows.map((r) => {
-            const current = post?.entryId === r.id && post.collectionId === collection.settings.id;
+          <div
+            id={`${uid}-list`}
+            className={`list posts-list${finding ? ' finding' : ''}${fullTitles ? ' full-titles' : ''}${pictured ? ' pictured' : ''}`}
+            role="listbox"
+            aria-multiselectable={readOnly ? undefined : true}
+            aria-label={finding ? `${heading} matching “${query.trim()}”` : heading}
+            aria-description={`Type a title to jump to it. Enter opens it; Shift+F10 opens its options.${readOnly ? '' : ` Shift+Up or Down picks a range, ${isMac ? '⌘' : 'Ctrl+'}Space picks one more, ${isMac ? '⌘' : 'Ctrl+'}A picks every one shown.`}`}
+            ref={listRef}
+            hidden={!rows.length}
+            onFocus={(e) => {
+              const row = e.target.closest<HTMLElement>('[role="option"]');
+              setFocusedRow(row?.dataset.post ?? null);
+              showPeek(row);
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek((p) => (p?.hover ? p : null));
+            }}
+            // An entry's preview shows beside the sidebar when the pointer rests on its row, as it does for keyboard focus;
+            // once one shows, the next row's replaces it at once. The row's … is a control of its own, with its tooltip.
+            onPointerMove={(e) => {
+              if (e.pointerType !== 'mouse') return;
+              const target = e.target as HTMLElement;
+              const row = target.closest<HTMLElement>('[role="option"]');
+              const id = row?.dataset.post;
+              const over = target.closest('.actions');
+              const at = !row || !id ? '' : over ? `${id} …` : id;
+              if (hoverOn.current === at) return;
+              hoverOn.current = at;
+              window.clearTimeout(hoverPeek.current);
+              // Between rows, or crossing the list's edge on the way to the card: the same moment's grace as leaving it.
+              if (!row || !id) return leavePeek();
+              window.clearTimeout(peekGrace.current);
+              // Over the row's … (its own tooltip): no card from either source. The open entry (its writer is beside it)
+              // and a row with nothing to add show none, and leave a keyboard row's card be.
+              if (over) return setPeek(null);
+              if (id === openId || !hasCard.current(id, row)) return setPeek((p) => (p?.hover ? null : p));
+              if (peek?.hover && peek.id === id) return;
+              const warm = !!peek?.hover && peek.id !== openId;
+              const show = () => row.isConnected && row.matches(':hover') && setPeek({ id, hover: true });
+              if (warm) show();
+              else hoverPeek.current = window.setTimeout(show, 450);
+            }}
+            onPointerLeave={() => {
+              hoverOn.current = null;
+              leavePeek();
+            }}
+            onKeyDown={(e) => {
+              const t = e.target as HTMLElement;
+              const onRow = t.getAttribute('role') === 'option';
+              if (onRow && !readOnly && pickKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a')
+                return void (e.preventDefault(), pickAll());
+              if (
+                onRow &&
+                !readOnly &&
+                e.shiftKey &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.altKey &&
+                (e.key === 'ArrowDown' || e.key === 'ArrowUp')
+              ) {
+                // Focus moves on, and the range runs from the anchor (the row it started on) to the row it reaches.
+                e.preventDefault();
+                const els = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
+                const i = els.indexOf(t);
+                const next = els[e.key === 'ArrowDown' ? Math.min(els.length - 1, i + 1) : Math.max(0, i - 1)];
+                if (!next) return;
+                if (!anchor.current || !rows.some((r) => r.id === anchor.current)) anchor.current = t.dataset.post ?? null;
+                next.focus();
+                pick(next.dataset.post!, 'range');
+                return;
+              }
+              if (!typeAhead(e)) rovingKeys(e, 'option', { follow: false });
+            }}
+          >
+            {rows.map((r) => {
+              const current = post?.entryId === r.id && post.collectionId === collection.settings.id;
+              return (
+                <PostListRow
+                  key={r.id}
+                  r={r}
+                  entry={Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined}
+                  current={current}
+                  picking={!!picked}
+                  isPicked={!!picked?.has(r.id)}
+                  menuOpen={rowMenu.isOpen && rowMenuFor === r.id}
+                  tabbable={r.id === tabStop}
+                  dated={dated}
+                  language={language}
+                  year={new Date().getFullYear()}
+                  summary={dated ? undefined : summaries.get(r.id)}
+                  pic={pictures.get(r.id) ?? null}
+                  devUrl={devUrl}
+                  words={words}
+                  readOnly={readOnly}
+                  optionsLabel={`${entryNoun(collection)} options`}
+                  actions={rowActions}
+                />
+              );
+            })}
+          </div>
+          {(() => {
+            // The open entry is in the writer beside it already: its row shows no preview.
+            const r = peek && !rowMenu.isOpen && peek.id !== openId ? rows.find((x) => x.id === peek.id) : undefined;
+            if (!r) return null;
+            const entry = collection.entries[r.id];
+            const pic = pictures.get(r.id) ?? null;
+            const when = dated && r.date ? shortDate(r.date, language, { withYear: true }) : null;
+            const byline = [when, dated && entry?.author && `By ${entry.author}`].filter(Boolean).join(' · ');
+            const meta = (
+              <>
+                <span className="badge">{POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, snap?.unexported, false)]}</span>
+                {byline && <span>{byline}</span>}
+              </>
+            );
+            const text = (dated ? entry?.excerpt?.trim() : summaries.get(r.id)?.text) || undefined;
+            // A portrait (taller than wide) is framed taller and from its top, so a face is never cut at the brow.
+            const tall = !!pic?.width && !!pic.height && pic.height > pic.width;
             return (
-              <PostListRow
+              <ListPeek
                 key={r.id}
-                r={r}
-                entry={Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined}
-                current={current}
-                picking={!!picked}
-                isPicked={!!picked?.has(r.id)}
-                menuOpen={rowMenu.isOpen && rowMenuFor === r.id}
-                tabbable={r.id === tabStop}
-                dated={dated}
-                language={language}
-                year={new Date().getFullYear()}
-                summary={dated ? undefined : summaries.get(r.id)}
-                pic={pictures.get(r.id) ?? null}
-                devUrl={devUrl}
-                words={words}
-                readOnly={readOnly}
-                optionsLabel={`${entryNoun(collection)} options`}
-                actions={rowActions}
+                row={() => rowEl(r.id)}
+                // A card only where it adds to the row: a picture, words, or the title the row cuts short.
+                cut={(row) => hasCard.current(r.id, row)}
+                title={r.title}
+                route={r.route}
+                media={pic ? <Picture a={pic} devUrl={devUrl} lazy /> : undefined}
+                mediaShape={tall ? 'tall' : 'wide'}
+                meta={meta}
+                text={text}
+                onPointerEnter={() => window.clearTimeout(peekGrace.current)}
+                onPointerLeave={leavePeek}
               />
             );
-          })}
-        </div>
-        {(() => {
-          // The open entry is in the writer beside it already: its row shows no preview.
-          const r = peek && !rowMenu.isOpen && peek.id !== openId ? rows.find((x) => x.id === peek.id) : undefined;
-          if (!r) return null;
-          const entry = collection.entries[r.id];
-          const pic = pictures.get(r.id) ?? null;
-          const when = dated && r.date ? shortDate(r.date, language, { withYear: true }) : null;
-          const byline = [when, dated && entry?.author && `By ${entry.author}`].filter(Boolean).join(' · ');
-          const meta = (
-            <>
-              <span className="badge">{POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, snap?.unexported, false)]}</span>
-              {byline && <span>{byline}</span>}
-            </>
-          );
-          const text = (dated ? entry?.excerpt?.trim() : summaries.get(r.id)?.text) || undefined;
-          // A portrait (taller than wide) is framed taller and from its top, so a face is never cut at the brow.
-          const tall = !!pic?.width && !!pic.height && pic.height > pic.width;
-          return (
-            <ListPeek
-              key={r.id}
-              row={() => rowEl(r.id)}
-              // A card only where it adds to the row: a picture, words, or the title the row cuts short.
-              cut={(row) => hasCard.current(r.id, row)}
-              title={r.title}
-              route={r.route}
-              media={pic ? <Picture a={pic} devUrl={devUrl} lazy /> : undefined}
-              mediaShape={tall ? 'tall' : 'wide'}
-              meta={meta}
-              text={text}
-              onPointerEnter={() => window.clearTimeout(peekGrace.current)}
-              onPointerLeave={leavePeek}
-            />
-          );
-        })()}
+          })()}
         </div>
       </div>
       {rowMenu.node}

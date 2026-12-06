@@ -35,9 +35,16 @@ const COPY_ONLY = (paused: boolean) => ({ reason: 'Copy only', canUnlock: false,
 
 /** The editor as it shows the host's project to a guest holding `role`, or this computer's own project. */
 function shown(role: Role | null, { readOnly = null as unknown, ai = false } = {}) {
-  const remote = role ? { phase: 'admitted', joinId: 'join-1', role, projectName: 'Acme', participants: [] } : { phase: 'idle', ended: null };
-  const remoteAi = role === 'collaborator' ? { joinId: 'join-1', access: { allowed: ai, turnsLeft: null }, turns: [], activeRunId: null } : null;
-  store.setState({ remote, remoteAi, snapshot: { state, revision: 1, workspaceKey: role ? 'remote:join-1' : 'w1', readOnly } as unknown as ProjectSnapshot });
+  const remote = role
+    ? { phase: 'admitted', joinId: 'join-1', role, projectName: 'Acme', participants: [] }
+    : { phase: 'idle', ended: null };
+  const remoteAi =
+    role === 'collaborator' ? { joinId: 'join-1', access: { allowed: ai, turnsLeft: null }, turns: [], activeRunId: null } : null;
+  store.setState({
+    remote,
+    remoteAi,
+    snapshot: { state, revision: 1, workspaceKey: role ? 'remote:join-1' : 'w1', readOnly } as unknown as ProjectSnapshot
+  });
   return store.getState();
 }
 
@@ -52,13 +59,23 @@ beforeEach(async () => {
 describe('the selection’s controls for a live session’s guest (#2778)', () => {
   it.each([
     ['this computer’s project', null, {}, { chat: true, ai: true, structure: true }],
-    ['this computer’s project, read-only', null, { readOnly: { reason: 'Read-only', canUnlock: true } }, { chat: true, ai: true, structure: true }],
+    [
+      'this computer’s project, read-only',
+      null,
+      { readOnly: { reason: 'Read-only', canUnlock: true } },
+      { chat: true, ai: true, structure: true }
+    ],
     ['a viewer', 'viewer', { readOnly: { reason: 'Viewing', canUnlock: false } }, { chat: false, ai: false, structure: false }],
     ['a copy editor', 'copy-editor', { readOnly: COPY_ONLY(false) }, { chat: false, ai: false, structure: false }],
     ['a copy editor whose editing is paused', 'copy-editor', { readOnly: COPY_ONLY(true) }, { chat: false, ai: false, structure: false }],
     ['a collaborator the host allows AI', 'collaborator', { ai: true }, { chat: true, ai: true, structure: true }],
     ['a collaborator the host allows no AI', 'collaborator', { ai: false }, { chat: true, ai: false, structure: true }],
-    ['a collaborator whose editing is paused', 'collaborator', { ai: true, readOnly: { reason: 'The host is reconnecting', canUnlock: false } }, { chat: true, ai: true, structure: true }]
+    [
+      'a collaborator whose editing is paused',
+      'collaborator',
+      { ai: true, readOnly: { reason: 'The host is reconnecting', canUnlock: false } },
+      { chat: true, ai: true, structure: true }
+    ]
   ] as const)('offers %s what its role uses', (_who, role, opts, want) => {
     const s = shown(role, opts);
     expect({ chat: session.aiChatOffered(s), ai: session.editWithAiOffered(s), structure: session.structureOffered(s) }).toEqual(want);
@@ -88,17 +105,46 @@ describe('the selection’s controls for a live session’s guest (#2778)', () =
       inspect: { label: 'Inspect' },
       ask: { label: 'Edit with AI…' },
       style: [{ label: 'Copy style' }, { label: 'Paste style' }],
-      structure: [{ separator: true }, { label: 'Move up' }, { label: 'Move down' }, { label: 'Duplicate' }, { separator: true }, { label: 'Delete' }],
+      structure: [
+        { separator: true },
+        { label: 'Move up' },
+        { label: 'Move down' },
+        { label: 'Duplicate' },
+        { separator: true },
+        { label: 'Delete' }
+      ],
       lock: [{ separator: true }, { label: 'Lock Hero' }]
     });
     const labels = (items: Item[]) => items.map((i) => i.label ?? i.heading ?? '—');
 
     it('offers everything where the AI and the structure are offered', () => {
-      expect(labels(menus.elementMenu({ ai: true, structure: true }, parts()))).toEqual(['Hero', 'Edit text', 'Select Cards', 'Inspect', 'Edit with AI…', '—', 'Copy style', 'Paste style', '—', 'Move up', 'Move down', 'Duplicate', '—', 'Delete', '—', 'Lock Hero']);
+      expect(labels(menus.elementMenu({ ai: true, structure: true }, parts()))).toEqual([
+        'Hero',
+        'Edit text',
+        'Select Cards',
+        'Inspect',
+        'Edit with AI…',
+        '—',
+        'Copy style',
+        'Paste style',
+        '—',
+        'Move up',
+        'Move down',
+        'Duplicate',
+        '—',
+        'Delete',
+        '—',
+        'Lock Hero'
+      ]);
     });
 
     it('offers a viewer or copy editor its name, Edit text, its parent and Inspect alone', () => {
-      expect(labels(menus.elementMenu({ ai: false, structure: false }, { ...parts(), lock: [] }))).toEqual(['Hero', 'Edit text', 'Select Cards', 'Inspect']);
+      expect(labels(menus.elementMenu({ ai: false, structure: false }, { ...parts(), lock: [] }))).toEqual([
+        'Hero',
+        'Edit text',
+        'Select Cards',
+        'Inspect'
+      ]);
     });
 
     it('leaves out Edit with AI for a collaborator the host allows no AI, and keeps the structure', () => {

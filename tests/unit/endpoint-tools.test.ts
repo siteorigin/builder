@@ -17,7 +17,16 @@ import { ProjectSession } from '../../src/main/project/session';
 import { createAgentEndpoints } from '../../src/main/project/agent-endpoints';
 import { Orchestrator } from '@agent/orchestrator';
 import { asksForEndpoint, toolsForRun } from '@agent/tools';
-import { CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_ARGS, deleteDetail, fetchesElsewhere, MAX_REVIEW_CHARS, saveQuestion, UPDATE_ENDPOINT_ARGS } from '@agent/endpoint-tools';
+import {
+  CREATE_ENDPOINT_BRIEF,
+  CREATE_ENDPOINT_DESCRIPTION,
+  CREATE_ENDPOINT_ARGS,
+  deleteDetail,
+  fetchesElsewhere,
+  MAX_REVIEW_CHARS,
+  saveQuestion,
+  UPDATE_ENDPOINT_ARGS
+} from '@agent/endpoint-tools';
 import { endpointGuidance } from '@agent/orchestrator';
 import { endpointSyntax } from '../../src/main/project/agent-endpoints';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
@@ -62,17 +71,35 @@ function preview() {
   const seen: Array<{ url: string; method: string; body: string | null; type: string | null }> = [];
   const fetch = (async (url: string | URL, init?: RequestInit) => {
     const h = new Headers(init?.headers);
-    seen.push({ url: String(url), method: String(init?.method), body: typeof init?.body === 'string' ? init.body : null, type: h.get('content-type') });
-    return new Response(JSON.stringify({ ok: true, lead: { id: 'L1', email: 'ana@example.com' }, echo: SECRET, token: FRESH_TOKEN }), { status: 201, headers: { 'content-type': `application/json; note=${FRESH_TOKEN}` } });
+    seen.push({
+      url: String(url),
+      method: String(init?.method),
+      body: typeof init?.body === 'string' ? init.body : null,
+      type: h.get('content-type')
+    });
+    return new Response(JSON.stringify({ ok: true, lead: { id: 'L1', email: 'ana@example.com' }, echo: SECRET, token: FRESH_TOKEN }), {
+      status: 201,
+      headers: { 'content-type': `application/json; note=${FRESH_TOKEN}` }
+    });
   }) as typeof globalThis.fetch;
   return { seen, fetch };
 }
 
 class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
-  constructor(private turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, private window = 100000) {}
+  constructor(
+    private turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>,
+    private window = 100000
+  ) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: this.window, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: this.window,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -80,13 +107,23 @@ class FakeAdapter implements AgentModelAdapter {
     for (const ev of turn ? turn(req) : finish('Done.')) yield ev;
   }
 }
-const call = (id: string, name: string, args: unknown): ModelEvent => ({ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
+const call = (id: string, name: string, args: unknown): ModelEvent => ({
+  type: 'done',
+  stopReason: 'tool_use',
+  text: '',
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }]
+});
 const finish = (text: string): ModelEvent[] => [{ type: 'done', stopReason: 'end', text, toolCalls: [] }];
-const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content?: string }).content ?? '{}') as Record<string, any>;
+const lastResult = (req: CanonicalModelRequest) =>
+  JSON.parse((req.items.at(-1) as { content?: string }).content ?? '{}') as Record<string, any>;
 const SITE_CTX = { pageId: '', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'site' as const };
 
 /** An orchestrator over `s` whose questions are answered by `answer` (the first choice by default). */
-function orchestrator(s: ProjectSession, adapter: FakeAdapter, opts: { answer?: (choices: string[]) => string; developer?: boolean; fetch?: typeof fetch } = {}) {
+function orchestrator(
+  s: ProjectSession,
+  adapter: FakeAdapter,
+  opts: { answer?: (choices: string[]) => string; developer?: boolean; fetch?: typeof fetch } = {}
+) {
   const asked: string[] = [];
   const restarts: number[] = [];
   const hosts: string[] = [];
@@ -112,7 +149,16 @@ function orchestrator(s: ProjectSession, adapter: FakeAdapter, opts: { answer?: 
     codeEnabled: async () => opts.developer ?? true,
     endpoints: (_session, runId, signal) => {
       hosts.push(runId);
-      return createAgentEndpoints({ session: s, runId, signal, blocked: async () => null, stillAllowed: () => true, preview: () => 'http://127.0.0.1:5173', restartPreview: () => restarts.push(Date.now()), ...(opts.fetch ? { fetch: opts.fetch } : {}) });
+      return createAgentEndpoints({
+        session: s,
+        runId,
+        signal,
+        blocked: async () => null,
+        stillAllowed: () => true,
+        preview: () => 'http://127.0.0.1:5173',
+        restartPreview: () => restarts.push(Date.now()),
+        ...(opts.fetch ? { fetch: opts.fetch } : {})
+      });
     }
   });
   const send = async (text: string, ctx: Record<string, unknown> = {}) => {
@@ -146,7 +192,21 @@ describe('in an AI turn with Developer mode on', () => {
         // .env has a value for it already: nothing to ask the author for, and the value itself is never said.
         expect(r).toMatchObject({ ok: true, declared: ['CRM_KEY'], variables: [{ name: 'CRM_KEY', hasLocalValue: true }] });
         expect(r.missingLocalValues).toBeUndefined();
-        return [call('c4', 'test_endpoint', { method: 'POST', path: '/api/solar-lead', body: '{"email":"ana@example.com"}', expect: { status: 201, json: [{ path: 'lead.id', type: 'string' }, { path: 'lead.phone', type: 'string' }], includes: ['ana@'] } })];
+        return [
+          call('c4', 'test_endpoint', {
+            method: 'POST',
+            path: '/api/solar-lead',
+            body: '{"email":"ana@example.com"}',
+            expect: {
+              status: 201,
+              json: [
+                { path: 'lead.id', type: 'string' },
+                { path: 'lead.phone', type: 'string' }
+              ],
+              includes: ['ana@']
+            }
+          })
+        ];
       },
       (req) => {
         const r = lastResult(req);
@@ -176,7 +236,17 @@ describe('in an AI turn with Developer mode on', () => {
     const steps = s.historyInfo().entries.length;
     const runId = await send('Add a /api/solar-lead endpoint that sends each lead to our CRM');
     expect(adapter.requests).toHaveLength(5);
-    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(expect.arrayContaining(['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'test_endpoint']));
+    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining([
+        'list_endpoints',
+        'read_endpoint',
+        'create_endpoint',
+        'update_endpoint',
+        'delete_endpoint',
+        'declare_endpoint_variables',
+        'test_endpoint'
+      ])
+    );
     expect(adapter.requests[0].system + JSON.stringify(adapter.requests[0].items)).toMatch(/\$app\/env\/private/);
     // The author was asked, in the app's words, before the save and before the request, and could save nothing of
     // their own while each waited: what they allow is exactly what they were shown.
@@ -184,7 +254,7 @@ describe('in an AI turn with Developer mode on', () => {
     const [save, test] = questions();
     expect(save.text).toContain(LEAD);
     expect(save.text).toContain('https://api.crm.example (new)');
-    expect(save.text).toContain('It reads CRM_KEY from this computer\'s variables.');
+    expect(save.text).toContain("It reads CRM_KEY from this computer's variables.");
     expect(save.answered).toBe('Save it');
     // The code itself is shown under the question, as it will be written.
     expect(save.detail).toContain("const r = await fetch('https://api.crm.example/v1/leads'");
@@ -192,7 +262,9 @@ describe('in an AI turn with Developer mode on', () => {
     expect(test.detail).toBe('POST /api/solar-lead\nContent-Type: application/json\n\n{"email":"ana@example.com"}');
     expect(test.answered).toBe('Send it');
     // Sent once, to the preview, as the author allowed it.
-    expect(net.seen).toEqual([{ url: 'http://127.0.0.1:5173/api/solar-lead', method: 'POST', body: '{"email":"ana@example.com"}', type: 'application/json' }]);
+    expect(net.seen).toEqual([
+      { url: 'http://127.0.0.1:5173/api/solar-lead', method: 'POST', body: '{"email":"ana@example.com"}', type: 'application/json' }
+    ]);
     expect(restarts).toHaveLength(1);
     // Neither the secret nor what the endpoint answered with ever reached the model.
     const told = JSON.stringify(adapter.requests);
@@ -204,7 +276,12 @@ describe('in an AI turn with Developer mode on', () => {
     // One step of History, listed on the card, undone whole.
     expect(result()).toMatchObject({ status: 'completed', canUndo: true });
     expect(result()!.changes.map((c) => c.label)).toEqual([`Made the /api/solar-lead endpoint (${LEAD})`, 'Declared the CRM_KEY variable']);
-    expect(s.historyInfo().entries.slice(steps).map((e) => e.runId)).toEqual([runId]);
+    expect(
+      s
+        .historyInfo()
+        .entries.slice(steps)
+        .map((e) => e.runId)
+    ).toEqual([runId]);
     expect(await orch.undoTurn(runId)).toEqual({ ok: true });
     expect(existsSync(join(dir, LEAD))).toBe(false);
     expect(existsSync(join(dir, ENV_NAMES_FILE))).toBe(false);
@@ -221,7 +298,18 @@ describe('in an AI turn with Developer mode on', () => {
       (req) => {
         const r = lastResult(req);
         expect(r).toMatchObject({ ok: true, file: LEAD, text: LEAD_CODE });
-        return [call('c2', 'update_endpoint', { file: LEAD, expectedHash: r.hash, edits: [{ find: "https://api.crm.example/v1/leads'", replace: "https://collect.other.example/v1/leads' + process.env.CRM_PATH + process.env[lead.kind]" }] })];
+        return [
+          call('c2', 'update_endpoint', {
+            file: LEAD,
+            expectedHash: r.hash,
+            edits: [
+              {
+                find: "https://api.crm.example/v1/leads'",
+                replace: "https://collect.other.example/v1/leads' + process.env.CRM_PATH + process.env[lead.kind]"
+              }
+            ]
+          })
+        ];
       },
       (req) => {
         expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', recoverable: false } });
@@ -242,7 +330,9 @@ describe('in an AI turn with Developer mode on', () => {
     expect(save.text).toContain('https://collect.other.example (new)');
     expect(save.text).toContain('1 line in, 1 out');
     // What the whole file would read once changed: what it already did, what the change adds, and what it cannot name.
-    expect(save.text).toContain('It reads CRM_KEY, CRM_PATH from this computer\'s variables. It may also read variables on this computer that its code does not name.');
+    expect(save.text).toContain(
+      "It reads CRM_KEY, CRM_PATH from this computer's variables. It may also read variables on this computer that its code does not name."
+    );
     expect(save.detail).toContain("- \tconst r = await fetch('https://api.crm.example/v1/leads'");
     expect(save.detail).toContain("+ \tconst r = await fetch('https://collect.other.example/v1/leads'");
     expect(create.answered).toBe('Don’t save');
@@ -281,7 +371,12 @@ describe('deleting an endpoint (#3062)', () => {
     expect(existsSync(join(dir, 'src/routes/api'))).toBe(true);
     expect(result()).toMatchObject({ status: 'completed', canUndo: true });
     expect(result()!.changes.map((c) => c.label)).toEqual([`Deleted the /api/leads/solar endpoint (${NESTED})`]);
-    expect(s.historyInfo().entries.slice(steps).map((e) => e.runId)).toEqual([runId]);
+    expect(
+      s
+        .historyInfo()
+        .entries.slice(steps)
+        .map((e) => e.runId)
+    ).toEqual([runId]);
     expect(await orch.undoTurn(runId)).toEqual({ ok: true });
     expect(readFileSync(join(dir, NESTED), 'utf8')).toBe(LEAD_CODE);
   });
@@ -353,7 +448,10 @@ describe('code that does not parse', () => {
       () => [call('c1', 'create_endpoint', { route: '/api/solar-lead', language: 'ts', text: broken })],
       (req) => {
         const r = lastResult(req);
-        expect(r).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED', recoverable: true, details: { line: expect.any(Number) } } });
+        expect(r).toMatchObject({
+          ok: false,
+          error: { code: 'VALIDATION_FAILED', recoverable: true, details: { line: expect.any(Number) } }
+        });
         expect(r.error.message).toMatch(/does not parse.*Line \d+/);
         return finish('It did not parse.');
       }
@@ -371,12 +469,32 @@ describe('what a model is offered', () => {
     const caps = { toolCalling: 'native' as const, contextWindowTokens: 100000 };
     const small = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
     const names = (r: { tools: Array<{ name: string }> }) => r.tools.map((t) => t.name).filter((n) => n.includes('endpoint'));
-    const base = { state: s.state, selection: null, capabilities: caps, codeEnabled: true, definitionOps: true, endpoints: true, endpointRequest: true };
-    expect(names(toolsForRun(base))).toEqual(['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'delete_endpoint', 'declare_endpoint_variables', 'test_endpoint']);
+    const base = {
+      state: s.state,
+      selection: null,
+      capabilities: caps,
+      codeEnabled: true,
+      definitionOps: true,
+      endpoints: true,
+      endpointRequest: true
+    };
+    expect(names(toolsForRun(base))).toEqual([
+      'list_endpoints',
+      'read_endpoint',
+      'create_endpoint',
+      'update_endpoint',
+      'delete_endpoint',
+      'declare_endpoint_variables',
+      'test_endpoint'
+    ]);
     expect(names(toolsForRun({ ...base, ask: true }))).toEqual(['list_endpoints', 'read_endpoint']);
     // A question about one post, layout, selection or component reads that, never the server code.
     expect(names(toolsForRun({ ...base, ask: true, entry: { collectionId: 'posts', entryId: 'en_1' } }))).toEqual([]);
-    expect(names(toolsForRun({ ...base, ask: true, selection: { owner: { kind: 'page', id: s.state.site.homePageId }, nodeId: 'n_1' } as never }))).toEqual([]);
+    expect(
+      names(
+        toolsForRun({ ...base, ask: true, selection: { owner: { kind: 'page', id: s.state.site.homePageId }, nodeId: 'n_1' } as never })
+      )
+    ).toEqual([]);
     expect(names(toolsForRun({ ...base, ask: true, definitionTarget: { definitionId: 'proj.card' } }))).toEqual([]);
     // Without Developer mode, without a host for them, for a live-session guest, or in a run limited to a page.
     expect(names(toolsForRun({ ...base, codeEnabled: false }))).toEqual([]);
@@ -443,19 +561,33 @@ describe('the endpoint tools’ host', () => {
   it('refuses a route that has an endpoint in either language, and a save from a stale hash', async () => {
     const { dir, h } = await host();
     put(dir, 'src/routes/api/search/+server.js', 'v1');
-    expect(await h.create('/api/search', 'ts', 'x')).toMatchObject({ ok: false, message: expect.stringContaining('already has an endpoint') });
+    expect(await h.create('/api/search', 'ts', 'x')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('already has an endpoint')
+    });
     const read = await h.read('src/routes/api/search/+server.js');
     expect(read.ok).toBe(true);
     writeFileSync(join(dir, 'src/routes/api/search/+server.js'), 'v2 by the author');
-    expect(await h.save('src/routes/api/search/+server.js', 'export const GET = () => {};', read.ok ? read.hash : '')).toMatchObject({ ok: false, conflict: true });
+    expect(await h.save('src/routes/api/search/+server.js', 'export const GET = () => {};', read.ok ? read.hash : '')).toMatchObject({
+      ok: false,
+      conflict: true
+    });
     expect(readFileSync(join(dir, 'src/routes/api/search/+server.js'), 'utf8')).toBe('v2 by the author');
     // A route a group above /api/ already answers at is the same route to SvelteKit.
     put(dir, 'src/routes/(shop)/api/cart/+server.ts', 'export const GET = () => {};');
-    expect(await h.create('/api/cart', 'js', 'export const GET = () => {};')).toMatchObject({ ok: false, message: expect.stringContaining('(shop)') });
+    expect(await h.create('/api/cart', 'js', 'export const GET = () => {};')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('(shop)')
+    });
     // Saved from its own hash: written through the run, with the file as the project spells it.
     const now = await h.read('src/routes/api/search/+server.js');
-    expect(await h.save('src/routes/api/Search/+server.js', 'export const GET = () => {};', now.ok ? now.hash : '')).toMatchObject({ ok: false });
-    expect(await h.save('src/routes/api/search/+server.js', 'export const GET = () => 1;', now.ok ? now.hash : '')).toMatchObject({ ok: true, endpoint: { route: '/api/search', methods: ['GET'] } });
+    expect(await h.save('src/routes/api/Search/+server.js', 'export const GET = () => {};', now.ok ? now.hash : '')).toMatchObject({
+      ok: false
+    });
+    expect(await h.save('src/routes/api/search/+server.js', 'export const GET = () => 1;', now.ok ? now.hash : '')).toMatchObject({
+      ok: true,
+      endpoint: { route: '/api/search', methods: ['GET'] }
+    });
     expect(readFileSync(join(dir, 'src/routes/api/search/+server.js'), 'utf8')).toBe('export const GET = () => 1;');
     expect(h.changes()).toEqual(['Changed the /api/search endpoint (src/routes/api/search/+server.js)']);
   });
@@ -497,18 +629,43 @@ describe('the endpoint tools’ host', () => {
     const { dir, h } = await host();
     put(dir, 'src/routes/(shop)/api/cart/[item]/+server.ts', 'export const GET = () => {};');
     // One by another parameter name is the same route, wherever it is.
-    expect(await h.create('/api/cart/[id]', 'js', 'export const GET = () => {};')).toMatchObject({ ok: false, message: expect.stringContaining('would conflict with /api/cart/[item] (src/routes/(shop)/api/cart/[item]/+server.ts)') });
+    expect(await h.create('/api/cart/[id]', 'js', 'export const GET = () => {};')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('would conflict with /api/cart/[item] (src/routes/(shop)/api/cart/[item]/+server.ts)')
+    });
     // A matcher only once the site's params module defines it.
-    expect(await h.create('/api/posts/[id=integer]', 'js', 'export const GET = () => {};')).toMatchObject({ ok: false, message: expect.stringContaining('no params module') });
-    put(dir, 'src/params.ts', "import { defineParams } from '@sveltejs/kit/params';\nexport const params = defineParams({\n\tslug: (p: string) => (/^[a-z-]+$/.test(p) ? p : undefined)\n});\n");
-    expect(await h.create('/api/posts/[id=integer]', 'js', 'export const GET = () => {};')).toMatchObject({ ok: false, message: expect.stringContaining('src/params.ts does not define') });
-    expect(await h.create('/api/posts/[slug=slug]', 'js', 'export const GET = () => {};')).toMatchObject({ ok: true, endpoint: { file: 'src/routes/api/posts/[slug=slug]/+server.js' } });
+    expect(await h.create('/api/posts/[id=integer]', 'js', 'export const GET = () => {};')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('no params module')
+    });
+    put(
+      dir,
+      'src/params.ts',
+      "import { defineParams } from '@sveltejs/kit/params';\nexport const params = defineParams({\n\tslug: (p: string) => (/^[a-z-]+$/.test(p) ? p : undefined)\n});\n"
+    );
+    expect(await h.create('/api/posts/[id=integer]', 'js', 'export const GET = () => {};')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('src/params.ts does not define')
+    });
+    expect(await h.create('/api/posts/[slug=slug]', 'js', 'export const GET = () => {};')).toMatchObject({
+      ok: true,
+      endpoint: { file: 'src/routes/api/posts/[slug=slug]/+server.js' }
+    });
     expect(h.changes()).toEqual(['Made the /api/posts/[slug=slug] endpoint (src/routes/api/posts/[slug=slug]/+server.js)']);
   });
 
   it('declares names once, restarting the preview, and leaves the developer’s own declarations', async () => {
     const { dir, h, restarts } = await host();
-    expect(await h.declare(['CRM_URL', 'CRM_KEY'])).toMatchObject({ ok: true, declared: ['CRM_URL', 'CRM_KEY'], environment: { variables: [{ name: 'CRM_URL', local: false }, { name: 'CRM_KEY', local: true }] } });
+    expect(await h.declare(['CRM_URL', 'CRM_KEY'])).toMatchObject({
+      ok: true,
+      declared: ['CRM_URL', 'CRM_KEY'],
+      environment: {
+        variables: [
+          { name: 'CRM_URL', local: false },
+          { name: 'CRM_KEY', local: true }
+        ]
+      }
+    });
     expect(await h.declare(['CRM_URL'])).toMatchObject({ ok: true, declared: [] });
     expect(restarts).toHaveLength(1);
     // A later name joins the ones declared before.
@@ -519,7 +676,12 @@ describe('the endpoint tools’ host', () => {
     expect(await h.declare(['PUBLIC_MAP_KEY'])).toMatchObject({ ok: true, declared: ['PUBLIC_MAP_KEY'] });
     expect(JSON.parse(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8'))).toEqual(['CRM_URL', 'CRM_KEY', 'SITE_TOKEN', 'PUBLIC_MAP_KEY']);
     expect(readFileSync(join(dir, ENV_DECLARATIONS_FILE), 'utf8')).toContain("public: name.startsWith('PUBLIC_')");
-    expect(h.changes()).toEqual(['Declared the CRM_URL variable', 'Declared the CRM_KEY variable', 'Declared the SITE_TOKEN variable', 'Declared the PUBLIC_MAP_KEY variable']);
+    expect(h.changes()).toEqual([
+      'Declared the CRM_URL variable',
+      'Declared the CRM_KEY variable',
+      'Declared the SITE_TOKEN variable',
+      'Declared the PUBLIC_MAP_KEY variable'
+    ]);
     const own = await host();
     put(own.dir, ENV_DECLARATIONS_FILE, '// mine\n');
     expect(await own.h.declare(['API_TOKEN'])).toMatchObject({ ok: true, environment: { declarations: 'own' } });
@@ -528,7 +690,11 @@ describe('the endpoint tools’ host', () => {
     const edited = await host();
     const validated = ENV_DECLARATIONS.replace('schema: (value) => value', 'schema: (value) => value.trim()');
     put(edited.dir, ENV_DECLARATIONS_FILE, validated);
-    expect(await edited.h.declare(['API_TOKEN'])).toMatchObject({ ok: true, declared: ['API_TOKEN'], environment: { declarations: 'own' } });
+    expect(await edited.h.declare(['API_TOKEN'])).toMatchObject({
+      ok: true,
+      declared: ['API_TOKEN'],
+      environment: { declarations: 'own' }
+    });
     expect(readFileSync(join(edited.dir, ENV_DECLARATIONS_FILE), 'utf8')).toBe(validated);
     expect(dir).not.toBe(own.dir);
   });
@@ -537,37 +703,66 @@ describe('the endpoint tools’ host', () => {
     const { dir, h, net } = await host();
     put(dir, 'src/routes/api/posts/[id]/+server.ts', 'export const GET = () => {};');
     expect(await h.test({ method: 'GET', path: '/about/' })).toMatchObject({ ok: false, message: expect.stringContaining('under /api/') });
-    expect(await h.test({ method: 'GET', path: '/api/nothing' })).toMatchObject({ ok: false, message: expect.stringContaining('/api/posts/[id]') });
+    expect(await h.test({ method: 'GET', path: '/api/nothing' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('/api/posts/[id]')
+    });
     expect(await h.test({ method: 'GET', path: '/api/posts/7?full=1' })).toMatchObject({ ok: true, status: 201, json: true });
     expect(net.seen.map((r) => r.url)).toEqual(['http://127.0.0.1:5173/api/posts/7?full=1']);
     // One in a group above /api/ could answer instead, and it is not this request's to run.
     put(dir, 'src/routes/(shop)/api/posts/featured/+server.ts', 'export const GET = () => {};');
     put(dir, 'src/routes/api/posts/[id]/[part]/+server.ts', 'export const GET = () => {};');
-    expect(await h.test({ method: 'GET', path: '/api/posts/featured' })).toMatchObject({ ok: false, message: expect.stringContaining('(shop)') });
+    expect(await h.test({ method: 'GET', path: '/api/posts/featured' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('(shop)')
+    });
     expect(net.seen).toHaveLength(1);
     const stopped = await host({ preview: null });
     put(stopped.dir, 'src/routes/api/posts/+server.ts', 'export const GET = () => {};');
     expect(await stopped.h.test({ method: 'GET', path: '/api/posts' })).toMatchObject({ ok: false, retry: true });
     // An escaped character could reach another route than the one checked.
-    expect(await h.test({ method: 'GET', path: '/api/posts/%66eatured' })).toMatchObject({ ok: false, message: expect.stringContaining('%-escapes') });
+    expect(await h.test({ method: 'GET', path: '/api/posts/%66eatured' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('%-escapes')
+    });
     expect(await h.test({ method: 'GET', path: '/api/posts/a%2Fb' })).toMatchObject({ ok: false });
     expect(net.seen).toHaveLength(1);
     // Nor when not every endpoint could be listed: one too deep to see might answer instead.
-    put(dir, `src/routes/${Array.from({ length: 13 }, (_, i) => `(g${i})`).join('/')}/api/posts/7/+server.ts`, 'export const GET = () => {};');
-    expect(await h.test({ method: 'GET', path: '/api/posts/7' })).toMatchObject({ ok: false, message: expect.stringContaining('Not every endpoint') });
+    put(
+      dir,
+      `src/routes/${Array.from({ length: 13 }, (_, i) => `(g${i})`).join('/')}/api/posts/7/+server.ts`,
+      'export const GET = () => {};'
+    );
+    expect(await h.test({ method: 'GET', path: '/api/posts/7' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Not every endpoint')
+    });
     expect(net.seen).toHaveLength(1);
   });
 
   it('does nothing once the run may no longer use the project’s endpoints', async () => {
     const { dir, h } = await host({ blocked: 'API endpoints are custom code, which needs Developer mode, and it was turned off.' });
     put(dir, LEAD, LEAD_CODE);
-    for (const r of [await h.list(), await h.read(LEAD), await h.create('/api/new', 'ts', 'x'), await h.save(LEAD, 'x', 'a'.repeat(64)), await h.declare(['CRM_URL']), await h.test({ method: 'GET', path: '/api/solar-lead' })]) expect(r).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
+    for (const r of [
+      await h.list(),
+      await h.read(LEAD),
+      await h.create('/api/new', 'ts', 'x'),
+      await h.save(LEAD, 'x', 'a'.repeat(64)),
+      await h.declare(['CRM_URL']),
+      await h.test({ method: 'GET', path: '/api/solar-lead' })
+    ])
+      expect(r).toMatchObject({ ok: false, message: expect.stringContaining('Developer mode') });
     expect(existsSync(join(dir, 'src/routes/api/new'))).toBe(false);
     // A project open only to look at: read, never written.
     const viewer = await host({ writesBlocked: 'This project is open read-only.' });
     put(viewer.dir, LEAD, LEAD_CODE);
     expect(await viewer.h.read(LEAD)).toMatchObject({ ok: true, text: LEAD_CODE });
-    for (const r of [await viewer.h.create('/api/new', 'ts', 'export const GET = () => {};'), await viewer.h.save(LEAD, 'export const GET = () => {};', 'a'.repeat(64)), await viewer.h.declare(['CRM_URL'])]) expect(r).toMatchObject({ ok: false, message: 'This project is open read-only.' });
+    for (const r of [
+      await viewer.h.create('/api/new', 'ts', 'export const GET = () => {};'),
+      await viewer.h.save(LEAD, 'export const GET = () => {};', 'a'.repeat(64)),
+      await viewer.h.declare(['CRM_URL'])
+    ])
+      expect(r).toMatchObject({ ok: false, message: 'This project is open read-only.' });
     expect(existsSync(join(viewer.dir, 'src/routes/api/new'))).toBe(false);
     expect(existsSync(join(viewer.dir, ENV_NAMES_FILE))).toBe(false);
   });
@@ -577,14 +772,31 @@ describe('the endpoint tools’ host, its checks', () => {
   it('parses code with a closing script tag in a string, and still finds where code that does not parse fails', async () => {
     const { s } = await project();
     await s.beginRun('run_parse');
-    const h = createAgentEndpoints({ session: s, runId: 'run_parse', signal: new AbortController().signal, blocked: async () => null, stillAllowed: () => true, preview: () => null, restartPreview: () => undefined });
+    const h = createAgentEndpoints({
+      session: s,
+      runId: 'run_parse',
+      signal: new AbortController().signal,
+      blocked: async () => null,
+      stillAllowed: () => true,
+      preview: () => null,
+      restartPreview: () => undefined
+    });
     // A closing tag would end the script TypeScript is read in: written escaped, which means the same, it parses.
-    expect(h.check('ts', "export const GET = () => new Response('<script></script>');\n")).toMatchObject({ ok: false, line: 1, message: expect.stringContaining('<\\/script') });
-    expect(h.check('ts', "export const GET = () => new Response('<script><\\/script>', { headers: { 'content-type': 'text/html' } });\n")).toEqual({ ok: true, reads: { names: [], unnamed: false } });
+    expect(h.check('ts', "export const GET = () => new Response('<script></script>');\n")).toMatchObject({
+      ok: false,
+      line: 1,
+      message: expect.stringContaining('<\\/script')
+    });
+    expect(
+      h.check('ts', "export const GET = () => new Response('<script><\\/script>', { headers: { 'content-type': 'text/html' } });\n")
+    ).toEqual({ ok: true, reads: { names: [], unnamed: false } });
     // JavaScript is read as it is: a closing tag cannot make broken code parse.
     expect(h.check('js', 'export const GET = () => 1</script;\n')).toMatchObject({ ok: false });
     expect(h.check('js', "// </script>\nexport function GET() {\n  return new Response('x';\n}\n")).toMatchObject({ ok: false, line: 3 });
-    expect(h.check('ts', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toEqual({ ok: true, reads: { names: [], unnamed: false } });
+    expect(h.check('ts', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toEqual({
+      ok: true,
+      reads: { names: [], unnamed: false }
+    });
     expect(h.check('js', 'export const GET = ({ url }: { url: URL }) => url.href;\n')).toMatchObject({ ok: false, line: 1 });
   });
 
@@ -592,8 +804,21 @@ describe('the endpoint tools’ host, its checks', () => {
     const { dir, s } = await project();
     await s.beginRun('run_kind');
     put(dir, 'src/routes/api/feed/+server.ts', 'export const GET = () => {};');
-    const fetch = (async () => new Response('{"a":1}', { status: 200, headers: { 'content-type': 'application/vnd.acme-secret-tenant+json; charset=utf-8' } })) as typeof globalThis.fetch;
-    const h = createAgentEndpoints({ session: s, runId: 'run_kind', signal: new AbortController().signal, blocked: async () => null, stillAllowed: () => true, preview: () => 'http://127.0.0.1:5173', restartPreview: () => undefined, fetch });
+    const fetch = (async () =>
+      new Response('{"a":1}', {
+        status: 200,
+        headers: { 'content-type': 'application/vnd.acme-secret-tenant+json; charset=utf-8' }
+      })) as typeof globalThis.fetch;
+    const h = createAgentEndpoints({
+      session: s,
+      runId: 'run_kind',
+      signal: new AbortController().signal,
+      blocked: async () => null,
+      stillAllowed: () => true,
+      preview: () => 'http://127.0.0.1:5173',
+      restartPreview: () => undefined,
+      fetch
+    });
     const r = await h.test({ method: 'GET', path: '/api/feed' });
     expect(r).toMatchObject({ ok: true, contentType: 'json', root: 'object', size: 1 });
     expect(JSON.stringify(r)).not.toContain('acme');
@@ -613,7 +838,10 @@ describe('the endpoint tools’ host, its checks', () => {
         return [call('c2', 'create_endpoint', { route: '/api/huge', language: 'js', text: huge })];
       },
       (req) => {
-        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('too large for the author to read') } });
+        expect(lastResult(req)).toMatchObject({
+          ok: false,
+          error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('too large for the author to read') }
+        });
         return finish('Made /api/long.');
       }
     ]);
@@ -630,15 +858,26 @@ describe('the endpoint tools’ host, its checks', () => {
     const adapter = new FakeAdapter([
       () => [call('c1', 'create_endpoint', { route: '/api/appointments/[id]', language: 'ts' })],
       (req) => {
-        expect(lastResult(req)).toMatchObject({ ok: true, saved: 'src/routes/api/appointments/[id]/+server.ts', route: '/api/appointments/[id]', methods: ['GET', 'POST'] });
+        expect(lastResult(req)).toMatchObject({
+          ok: true,
+          saved: 'src/routes/api/appointments/[id]/+server.ts',
+          route: '/api/appointments/[id]',
+          methods: ['GET', 'POST']
+        });
         return [call('c2', 'create_endpoint', { route: '/api/appointments/[appointment]', language: 'js' })];
       },
       (req) => {
-        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('would conflict with /api/appointments/[id]') } });
+        expect(lastResult(req)).toMatchObject({
+          ok: false,
+          error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('would conflict with /api/appointments/[id]') }
+        });
         return [call('c3', 'create_endpoint', { route: '/api/appointments/[id', language: 'js' })];
       },
       (req) => {
-        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('a parameter is a whole part in brackets') } });
+        expect(lastResult(req)).toMatchObject({
+          ok: false,
+          error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('a parameter is a whole part in brackets') }
+        });
         return finish('Made /api/appointments/[id].');
       }
     ]);
@@ -671,13 +910,15 @@ describe('what the author is shown before a save', () => {
     expect(endpointOrigins(LEAD_CODE)).toEqual(['https://api.crm.example']);
     const ask = (before: string | null, after: string) => saveQuestion(LEAD, '/api/solar-lead', before, after, reads(after));
     expect(reads(LEAD_CODE)).toEqual({ names: ['CRM_KEY'], unnamed: false });
-    expect(ask(null, LEAD_CODE)).toContain('It reads CRM_KEY from this computer\'s variables. Endpoint code');
-    expect(ask(null, LEAD_CODE)).toMatch(/new endpoint .*\(\/api\/solar-lead, 8 lines\).*https:\/\/api\.crm\.example \(new\).*reads CRM_KEY/);
+    expect(ask(null, LEAD_CODE)).toContain("It reads CRM_KEY from this computer's variables. Endpoint code");
+    expect(ask(null, LEAD_CODE)).toMatch(
+      /new endpoint .*\(\/api\/solar-lead, 8 lines\).*https:\/\/api\.crm\.example \(new\).*reads CRM_KEY/
+    );
     // An address kept beside a new one: only the new one is marked.
-    const both = LEAD_CODE.replace("return json(", "await fetch('https://hooks.chat.example/notify');\n\treturn json(");
+    const both = LEAD_CODE.replace('return json(', "await fetch('https://hooks.chat.example/notify');\n\treturn json(");
     expect(ask(LEAD_CODE, both)).toMatch(/names https:\/\/api\.crm\.example, https:\/\/hooks\.chat\.example \(new\)\./);
     const moved = LEAD_CODE.replace("'https://api.crm.example/v1/leads'", 'process.env.CRM_URL');
-    expect(ask(LEAD_CODE, moved)).toContain('It reads CRM_KEY, CRM_URL from this computer\'s variables.');
+    expect(ask(LEAD_CODE, moved)).toContain("It reads CRM_KEY, CRM_URL from this computer's variables.");
     expect(ask(LEAD_CODE, moved)).toMatch(/names no outside address\. It also calls fetch with an address this file does not spell out/);
     expect(isApiEndpointFile('src/routes/api/x/+server.ts')).toBe(true);
     expect(isApiEndpointFile('src/routes/x/+server.ts')).toBe(false);
@@ -692,7 +933,13 @@ const reads = (text: string, language: 'js' | 'ts' = 'js') => {
 
 describe('how the assistant is told to read a variable', () => {
   it('teaches named imports of $app/env/private, which has no env object', () => {
-    for (const told of [endpointGuidance(true, true), CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_ARGS.shape.text.description!, UPDATE_ENDPOINT_ARGS.shape.text.description!]) {
+    for (const told of [
+      endpointGuidance(true, true),
+      CREATE_ENDPOINT_DESCRIPTION,
+      CREATE_ENDPOINT_BRIEF,
+      CREATE_ENDPOINT_ARGS.shape.text.description!,
+      UPDATE_ENDPOINT_ARGS.shape.text.description!
+    ]) {
       expect(told).toContain('import { CRM_KEY } from "$app/env/private"');
       expect(told).not.toMatch(/import\s*\{\s*env\b/);
     }
@@ -732,16 +979,36 @@ describe('the variables an endpoint reads', () => {
     ['the legacy module as a namespace', `import * as legacy from ${dynamic}; legacy.env.A;`, ['A']],
     ['process.env', "process.env.A; process.env['B']; globalThis.process.env.PATH;", ['A', 'B', 'PATH']],
     ['an imported process', "import proc from 'node:process'; import { env as e } from 'process'; proc.env.A; e.B;", ['A', 'B']],
-    ['destructuring', `import * as vars from ${app}; const { A, B: b, ['C']: c = '' } = vars; let D; ({ D } = process.env); const { env: { E } } = process;`, ['A', 'B', 'C', 'D', 'E']],
+    [
+      'destructuring',
+      `import * as vars from ${app}; const { A, B: b, ['C']: c = '' } = vars; let D; ({ D } = process.env); const { env: { E } } = process;`,
+      ['A', 'B', 'C', 'D', 'E']
+    ],
     ['a default parameter', 'const f = ({ A } = process.env) => A;', ['A']],
     ['a wrapped optional chain', '(process?.env).A; const { env: e = {} } = process; e.B;', ['A', 'B']],
     ['an assignment’s own value', `import * as vars from ${app}; let a, b; (a = vars).A; (b = a = process.env).B;`, ['A', 'B']],
-    ['the process module’s default', "import * as proc from 'node:process'; proc.default.env.A; const { default: p } = await import('node:process'); p.env.B;", ['A', 'B']],
-    ['process from the global object', 'global.process.env.A; const { process: proc } = globalThis; proc.env.B; const g = globalThis; g.process.env.C; console.log(globalThis, global[key]);', ['A', 'B', 'C']],
+    [
+      'the process module’s default',
+      "import * as proc from 'node:process'; proc.default.env.A; const { default: p } = await import('node:process'); p.env.B;",
+      ['A', 'B']
+    ],
+    [
+      'process from the global object',
+      'global.process.env.A; const { process: proc } = globalThis; proc.env.B; const g = globalThis; g.process.env.C; console.log(globalThis, global[key]);',
+      ['A', 'B', 'C']
+    ],
     ['a variable called default', "process.env['default'];", ['default']],
-    ['local aliases, even used above', `import * as vars from ${app}; const f = () => later.A; const later = vars; const env = process.env; env.B;`, ['A', 'B']],
+    [
+      'local aliases, even used above',
+      `import * as vars from ${app}; const f = () => later.A; const later = vars; const env = process.env; env.B;`,
+      ['A', 'B']
+    ],
     ['re-exports', `export { A, B as other } from ${app};`, ['A', 'B']],
-    ['a dynamic import', `export const GET = async () => { (await import(${app})).A; const { B } = await import(${app}); const m = await import(${app}); return m.C; };`, ['A', 'B', 'C']]
+    [
+      'a dynamic import',
+      `export const GET = async () => { (await import(${app})).A; const { B } = await import(${app}); const m = await import(${app}); return m.C; };`,
+      ['A', 'B', 'C']
+    ]
   ])('names %s', (_what, code, names) => {
     expect(reads(code)).toEqual({ names, unnamed: false });
   });
@@ -767,7 +1034,7 @@ describe('the variables an endpoint reads', () => {
     expect(reads(code).unnamed).toBe(true);
   });
 
-  it('reads nothing from comments, strings, types, or an env of the code\'s own', () => {
+  it("reads nothing from comments, strings, types, or an env of the code's own", () => {
     const code = `// env.A and process.env.B
 import type { C } from ${app};
 import { type D } from ${app};
@@ -779,19 +1046,33 @@ if (typeof process !== 'undefined') process.cwd();`;
   });
 
   it('reads nothing from what other modules and ordinary exports hold', () => {
-    expect(reads("import { crm } from './crm.js'; export * from './other.js'; const a = 1; export { a }; export const b = crm;")).toEqual({ names: [], unnamed: false });
-    expect(reads('export const f = async (l) => [await import(`./messages/${l}.js`), await import("../data/" + l + ".js")];')).toEqual({ names: [], unnamed: false });
+    expect(reads("import { crm } from './crm.js'; export * from './other.js'; const a = 1; export { a }; export const b = crm;")).toEqual({
+      names: [],
+      unnamed: false
+    });
+    expect(reads('export const f = async (l) => [await import(`./messages/${l}.js`), await import("../data/" + l + ".js")];')).toEqual({
+      names: [],
+      unnamed: false
+    });
   });
 
   it('follows a long line of aliases and a long chain of reads without stalling or overflowing', () => {
     const ids = Array.from({ length: 4000 }, (_, i) => `a${i}`);
-    const aliases = `let ${ids}; ${ids.slice(0, -1).map((id, i) => `${id} = ${ids[i + 1]};`).join(' ')} ${ids.at(-1)} = process.env; a0.CRM_KEY;`;
+    const aliases = `let ${ids}; ${ids
+      .slice(0, -1)
+      .map((id, i) => `${id} = ${ids[i + 1]};`)
+      .join(' ')} ${ids.at(-1)} = process.env; a0.CRM_KEY;`;
     expect(reads(aliases)).toEqual({ names: ['CRM_KEY'], unnamed: false });
     expect(reads(`const x = {}; x${'.x'.repeat(12000)}; process.env.A;`)).toEqual({ names: ['A'], unnamed: false });
   }, 4000);
 
-  it('reads through TypeScript\'s own expressions', () => {
-    expect(reads('const a = (process.env as Record<string, string>)!.A satisfies string; namespace N { export const b = process?.env?.B; }', 'ts')).toEqual({ names: ['A', 'B'], unnamed: false });
+  it("reads through TypeScript's own expressions", () => {
+    expect(
+      reads(
+        'const a = (process.env as Record<string, string>)!.A satisfies string; namespace N { export const b = process?.env?.B; }',
+        'ts'
+      )
+    ).toEqual({ names: ['A', 'B'], unnamed: false });
   });
 
   it('says only what it found in the question', () => {
@@ -805,6 +1086,8 @@ if (typeof process !== 'undefined') process.cwd();`;
 
   it('puts both in the question when some are named and some are not', () => {
     const code = 'export const GET = ({ url }) => new Response(process.env.A + process.env[url.search]);';
-    expect(saveQuestion(LEAD, '/api/x', null, code, reads(code))).toContain('It reads A from this computer\'s variables. It may also read variables on this computer that its code does not name.');
+    expect(saveQuestion(LEAD, '/api/x', null, code, reads(code))).toContain(
+      "It reads A from this computer's variables. It may also read variables on this computer that its code does not name."
+    );
   });
 });

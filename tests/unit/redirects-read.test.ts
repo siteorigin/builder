@@ -33,7 +33,8 @@ function hostFor(session: ProjectSession): ToolHost {
     state: () => session.state,
     revision: () => session.revision,
     diagnostics: () => session.diagnostics(),
-    apply: async (operations, expectedRevision, label, key) => session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key }),
+    apply: async (operations, expectedRevision, label, key) =>
+      session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key }),
     compileAll: async () => [],
     inspectLayout: async () => ({}),
     ask: async () => ''
@@ -53,7 +54,10 @@ describe('read_project redirects', () => {
     await tool(h, 'manage_redirects', { action: 'add', from: '/old-about/', pageId: about.id });
     await tool(h, 'manage_redirects', { action: 'add', from: '/older-about/', to: '/old-about/' });
 
-    const out = (await tool(h, 'read_project', { sections: ['redirects'] })).content as unknown as { ok: boolean; redirects: ReturnType<typeof redirectsRead> };
+    const out = (await tool(h, 'read_project', { sections: ['redirects'] })).content as unknown as {
+      ok: boolean;
+      redirects: ReturnType<typeof redirectsRead>;
+    };
     expect(out.ok).toBe(true);
     // Every host's rules are written (#3101): the read names none.
     expect('redirectHost' in out.redirects).toBe(false);
@@ -70,13 +74,26 @@ describe('read_project redirects', () => {
     expect('redirectHost' in summary.site.seo).toBe(false);
     expect('redirects' in summary).toBe(false);
     // The rules are read alone, and offset only goes on reading them.
-    expect((await tool(h, 'read_project', { sections: ['redirects', 'tokens'] })).content).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect((await tool(h, 'read_project', { sections: ['redirects', 'tokens'] })).content).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT' }
+    });
     expect((await tool(h, 'read_project', { offset: 2 })).content).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-    const rest = (await tool(h, 'read_project', { sections: ['redirects'], offset: 1 })).content as unknown as { redirects: ReturnType<typeof redirectsRead> };
+    const rest = (await tool(h, 'read_project', { sections: ['redirects'], offset: 1 })).content as unknown as {
+      redirects: ReturnType<typeof redirectsRead>;
+    };
     expect(rest.redirects).toMatchObject({ count: 2, offset: 1, redirects: [{ from: '/older-about/' }] });
     // Each argument goes with the section it reads.
-    for (const args of [{ sections: ['siteCode'], offset: 1 }, { sections: ['visitorText'], offset: 1 }, { sections: ['redirects'], language: 'fr' }, { sections: ['redirects'], keys: ['searchLabel'] }])
-      expect((await tool(h, 'read_project', args)).content, JSON.stringify(args)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    for (const args of [
+      { sections: ['siteCode'], offset: 1 },
+      { sections: ['visitorText'], offset: 1 },
+      { sections: ['redirects'], language: 'fr' },
+      { sections: ['redirects'], keys: ['searchLabel'] }
+    ])
+      expect((await tool(h, 'read_project', args)).content, JSON.stringify(args)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
   });
 
   it('says why an old address sends visitors nowhere, or is left out, as the website works it out', () => {
@@ -99,7 +116,12 @@ describe('read_project redirects', () => {
     expect(at('/gone-page/')).toEqual([
       { from: '/gone-page/', pageId: 'pg_gone', source: 'author', inactive: 'the page it leads to is gone' },
       { from: '/gone-page/', to: '/about/', source: 'author', leadsTo: '/about/', title: about.title },
-      { from: '/gone-page/', to: '/contact/', source: 'author', inactive: 'an earlier redirect has this address (update and remove change the first one kept at an address)' }
+      {
+        from: '/gone-page/',
+        to: '/contact/',
+        source: 'author',
+        inactive: 'an earlier redirect has this address (update and remove change the first one kept at an address)'
+      }
     ]);
     expect(at('/team/')).toEqual([{ from: '/team/', pageId: about.id, source: 'move', leadsTo: '/about/', title: about.title }]);
     expect(at('/about/')[0].inactive).toMatch(/a page has this address now/);
@@ -112,7 +134,13 @@ describe('read_project redirects', () => {
     const about = byRoute(s, '/about/');
     s.published = { pages: { '/our-story/': about.id }, entries: {} };
     const read = redirectsRead(s);
-    expect(read.redirects).toContainEqual({ from: '/our-story/', pageId: about.id, source: 'published', leadsTo: '/about/', title: about.title });
+    expect(read.redirects).toContainEqual({
+      from: '/our-story/',
+      pageId: about.id,
+      source: 'published',
+      leadsTo: '/about/',
+      title: about.title
+    });
     expect(projectSummary(s, 1).site.seo).toMatchObject({ redirectCount: 1 });
   });
 
@@ -163,13 +191,24 @@ describe('read_project redirects', () => {
     ];
     const read = redirectsRead(s);
     expect(read.redirects[0]).toEqual({ from: '/contact/', pageId: about.id, source: 'author', leadsTo: '/about/', title: about.title });
-    expect(read.redirects[1]).toMatchObject({ from: '/old-contact/', leadsTo: '/contact/', inactive: expect.stringMatching(/leads to a draft/) });
+    expect(read.redirects[1]).toMatchObject({
+      from: '/old-contact/',
+      leadsTo: '/contact/',
+      inactive: expect.stringMatching(/leads to a draft/)
+    });
   });
 
   it('is offered to Ask runs, whose tools include read_project with the redirects section', () => {
     const state = starter();
     expect(ASK_TOOLS).toContain('read_project');
-    const ask = toolsForRun({ state, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 200000 }, codeEnabled: false, definitionOps: true, ask: true } as Parameters<typeof toolsForRun>[0]);
+    const ask = toolsForRun({
+      state,
+      selection: null,
+      capabilities: { toolCalling: 'native', contextWindowTokens: 200000 },
+      codeEnabled: false,
+      definitionOps: true,
+      ask: true
+    } as Parameters<typeof toolsForRun>[0]);
     const read = ask.tools.find((t) => t.name === 'read_project')!;
     expect(JSON.stringify(read.parameters)).toContain('"redirects"');
   });
@@ -213,7 +252,15 @@ describe('read_project redirects with collection entries and drafts', () => {
         operations: [
           { type: 'collection.create', collectionId: 'posts' },
           { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
-          { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Coming soon', publishedAt: '2026-04-02', draft: true, terms: { categories: ['internal'] } },
+          {
+            type: 'entry.create',
+            collectionId: 'posts',
+            entryId: 'en_soon',
+            title: 'Coming soon',
+            publishedAt: '2026-04-02',
+            draft: true,
+            terms: { categories: ['internal'] }
+          },
           { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' },
           { type: 'redirect.add', from: '/older/', to: '/category/internal/' }
         ],
@@ -222,7 +269,8 @@ describe('read_project redirects with collection entries and drafts', () => {
       { label: 'Add posts' }
     );
     expect(session.state.collections.posts.entries.en_soon).toMatchObject({ draft: true, terms: { categories: ['internal'] } });
-    const waits = 'it leads to /blog/category/internal/, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published';
+    const waits =
+      'it leads to /blog/category/internal/, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published';
     const rows = redirectsRead(session.state).redirects;
     // One leading there through another old address says where it ends, not where it goes next.
     expect(rows).toEqual([
@@ -233,7 +281,16 @@ describe('read_project redirects with collection entries and drafts', () => {
 
   it('never calls live a redirect the exported website leaves out', async () => {
     const session = await sessionFor();
-    await session.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }], expectedRevision: session.revision }, { label: 'Add posts' });
+    await session.apply(
+      {
+        operations: [
+          { type: 'collection.create', collectionId: 'posts' },
+          { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }
+        ],
+        expectedRevision: session.revision
+      },
+      { label: 'Add posts' }
+    );
     const s = structuredClone(session.state) as ProjectState;
     const blog = s.collections.posts.settings.route as string;
     byRoute(s, '/contact/').draft = true;
@@ -246,23 +303,49 @@ describe('read_project redirects with collection entries and drafts', () => {
     ];
     const exported = new Set(resolveRedirects(publishedState(s), 'website').live.map((l) => l.from.toLowerCase()));
     const rows = redirectsRead(s).redirects;
-    for (const r of rows) if (r.leadsTo !== undefined && r.inactive === undefined) expect(exported.has((r.from as string).toLowerCase()), r.from as string).toBe(true);
+    for (const r of rows)
+      if (r.leadsTo !== undefined && r.inactive === undefined)
+        expect(exported.has((r.from as string).toLowerCase()), r.from as string).toBe(true);
     expect(rows.find((r) => r.from === '/old-about/')).toMatchObject({ leadsTo: '/about/' });
-    expect(rows.find((r) => r.from === blog)).toMatchObject({ to: 'https://example.com/', inactive: expect.stringMatching(/^the published website has something else/) });
+    expect(rows.find((r) => r.from === blog)).toMatchObject({
+      to: 'https://example.com/',
+      inactive: expect.stringMatching(/^the published website has something else/)
+    });
   });
 });
 
 describe('read_project redirects in a long conversation', () => {
   it('lets a later read of a part stand in only for an earlier read of the same part', () => {
-    const part = (offset: number) => JSON.stringify({ revision: 1, redirects: { count: 300, offset, redirects: [{ from: `/x-${offset}/`, to: '/', source: 'author', leadsTo: '/', title: 'Home', pad: 'x'.repeat(6000) }] } });
+    const part = (offset: number) =>
+      JSON.stringify({
+        revision: 1,
+        redirects: {
+          count: 300,
+          offset,
+          redirects: [{ from: `/x-${offset}/`, to: '/', source: 'author', leadsTo: '/', title: 'Home', pad: 'x'.repeat(6000) }]
+        }
+      });
     const summary = JSON.stringify({ revision: 1, site: { name: 'Riverside' }, pages: [], pad: 'y'.repeat(6000) });
     const read = (callId: string, args: Record<string, unknown>, content: string): CanonicalItem[] => [
       { kind: 'assistant', text: '', toolCalls: [{ id: callId, name: 'read_project', arguments: JSON.stringify(args) }] },
       { kind: 'tool_result', callId, name: 'read_project', content }
     ];
-    const items: CanonicalItem[] = [{ kind: 'user', text: 'go' }, ...read('a', { sections: ['redirects'] }, part(0)), ...read('b', {}, summary), ...read('c', { sections: ['redirects'], offset: 100 }, part(100)), ...read('d', { sections: ['redirects'] }, part(0))];
-    applyContextBudget(items, { system: 'sys', tools: [], capabilities: { contextWindowTokens: 6000, maxOutputTokens: 500 }, isMutation: () => false });
-    const kept = (items.filter((i) => i.kind === 'tool_result') as Array<{ content: string }>).map((r) => !('superseded' in JSON.parse(r.content)));
+    const items: CanonicalItem[] = [
+      { kind: 'user', text: 'go' },
+      ...read('a', { sections: ['redirects'] }, part(0)),
+      ...read('b', {}, summary),
+      ...read('c', { sections: ['redirects'], offset: 100 }, part(100)),
+      ...read('d', { sections: ['redirects'] }, part(0))
+    ];
+    applyContextBudget(items, {
+      system: 'sys',
+      tools: [],
+      capabilities: { contextWindowTokens: 6000, maxOutputTokens: 500 },
+      isMutation: () => false
+    });
+    const kept = (items.filter((i) => i.kind === 'tool_result') as Array<{ content: string }>).map(
+      (r) => !('superseded' in JSON.parse(r.content))
+    );
     expect(kept).toEqual([false, true, true, true]);
   });
 });
@@ -271,7 +354,13 @@ describe('update_site_seo with no host to choose (#3101)', () => {
   it('offers no redirect host, and refuses one, since every host’s rules are written', async () => {
     const session = await sessionFor();
     const h = hostFor(session);
-    const small = toolsForRun({ state: session.state, selection: null, capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 }, codeEnabled: false, definitionOps: false });
+    const small = toolsForRun({
+      state: session.state,
+      selection: null,
+      capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 },
+      codeEnabled: false,
+      definitionOps: false
+    });
     expect(small.focused).toBe(true);
     expect(JSON.stringify(small.tools.find((t) => t.name === 'update_site_seo')!.parameters)).not.toContain('redirectHost');
     expect((await tool(h, 'update_site_seo', { redirectHost: 'netlify' })).content).toMatchObject({ ok: false });

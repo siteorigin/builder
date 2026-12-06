@@ -29,7 +29,8 @@ export function inlineLinkProblem(href: string, pages: RichPages, indexes: RichI
   const hash = t.indexOf('#');
   if (hash >= 0 && !SECTION.test(t.slice(hash + 1))) return 'A section name starts with a letter and uses only letters, numbers, - and _.';
   const path = hash < 0 ? t : t.slice(0, hash);
-  if (path.startsWith('/') && !path.startsWith('//')) return `No page has the address ${path.length > 60 ? `${path.slice(0, 59)}…` : path}. Check the spelling, or link to one of the site’s pages.`;
+  if (path.startsWith('/') && !path.startsWith('//'))
+    return `No page has the address ${path.length > 60 ? `${path.slice(0, 59)}…` : path}. Check the spelling, or link to one of the site’s pages.`;
   return 'Use a page address such as /about/, a web address, an email address or a phone number.';
 }
 
@@ -44,7 +45,10 @@ export function linkFieldProblem(type: LinkValue['type'], target: string, state:
     normalizeLink({ type, target: t }, state, 'Link');
     return null;
   } catch {
-    if (type === 'url') return BARE_DOMAIN.test(t) ? `A web address starts with https://, such as https://${t.length > 60 ? 'example.com' : t}.` : 'Use a full web address, such as https://example.com.';
+    if (type === 'url')
+      return BARE_DOMAIN.test(t)
+        ? `A web address starts with https://, such as https://${t.length > 60 ? 'example.com' : t}.`
+        : 'Use a full web address, such as https://example.com.';
     if (type === 'storefront') return 'Use shop, search, cart, products/handle or collections/handle, with the handle as Shopify shows it.';
     if (type === 'email') return 'Use a complete email address, such as hello@example.com.';
     return 'A phone number uses only digits, spaces and + ( ) . -, from 3 to 30 characters with at least 3 digits.';

@@ -28,13 +28,29 @@ export function swapChoices(state: ProjectState, node: InstanceNode, dev = false
   const out: SwapChoice[] = [];
   for (const it of quickItems(state, definitionRole(state, source.id), dev)) {
     if (it.spec.primitive) continue;
-    const spec = it.spec.componentId !== undefined ? { componentId: it.spec.componentId } : it.spec.definitionId !== undefined ? { definitionId: it.spec.definitionId } : null;
+    const spec =
+      it.spec.componentId !== undefined
+        ? { componentId: it.spec.componentId }
+        : it.spec.definitionId !== undefined
+          ? { definitionId: it.spec.definitionId }
+          : null;
     const def = spec ? swapTarget(state, spec) : undefined;
     if (!spec || !def || def.id === source.id || def.category === 'shell') continue;
     const similar = def.category === source.category && def.category !== 'custom';
     const kind = it.kind === 'block' ? 'blocks' : 'sections';
-    out.push({ key: it.key, name: it.name, group: it.kind === 'component' ? 'Your components' : similar ? `Similar ${kind}` : `Other ${kind}`, spec, def, kind: it.kind === 'component' ? 'component' : it.kind === 'block' ? 'block' : 'section', icon: it.icon });
+    out.push({
+      key: it.key,
+      name: it.name,
+      group: it.kind === 'component' ? 'Your components' : similar ? `Similar ${kind}` : `Other ${kind}`,
+      spec,
+      def,
+      kind: it.kind === 'component' ? 'component' : it.kind === 'block' ? 'block' : 'section',
+      icon: it.icon
+    });
   }
   const rank = (c: SwapChoice) => (c.group.startsWith('Similar ') ? 0 : c.group === 'Your components' ? 1 : 2);
-  return out.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map(({ c }) => c);
+  return out
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i)
+    .map(({ c }) => c);
 }

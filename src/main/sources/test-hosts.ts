@@ -66,12 +66,17 @@ export function readTestHosts(env: Readonly<Record<string, string | undefined>>)
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const hosts = new Map<string, number>();
-  for (const [host, port] of Object.entries(parsed)) if (isHost(host) && Number.isInteger(port) && (port as number) > 0 && (port as number) < 65536) hosts.set(host, port as number);
+  for (const [host, port] of Object.entries(parsed))
+    if (isHost(host) && Number.isInteger(port) && (port as number) > 0 && (port as number) < 65536) hosts.set(host, port as number);
   return hosts.size ? hosts : null;
 }
 
 /** A host name as the address checks read it: lowercase, without brackets or the root's dot ("pictures.example."). */
-const bare = (host: string) => host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+const bare = (host: string) =>
+  host
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
 
 /** A lookup that answers the test hosts with TEST_HOST_ADDRESS, and asks `system` for every other name. */
 export const testHostLookup =

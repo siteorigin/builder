@@ -95,7 +95,9 @@ async function withPastedPaths<T>(files: File[], use: (paths: string[]) => Promi
     if (pathless.length) {
       const pictures = await Promise.all(pathless.map(async (f) => ({ type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) })));
       if (!here()) return null;
-      const r = await api.project.stagePastedImages(pictures).catch((e: Error) => ({ ok: false as const, message: `The pasted image couldn’t be added: ${e.message}` }));
+      const r = await api.project
+        .stagePastedImages(pictures)
+        .catch((e: Error) => ({ ok: false as const, message: `The pasted image couldn’t be added: ${e.message}` }));
       if (!r.ok) {
         if (here()) toast(r.message, 'error');
         return null;
@@ -135,7 +137,9 @@ export async function importAnswerImage(paths: string[] | undefined, q: Answered
   if (paths && paths.length !== 1) return oneImage();
   const started = getState().snapshot?.workspaceKey;
   // The chooser takes one file; a late failure is said only in the project it was for.
-  const plan = await reviewImport(paths, 'image', stillAsked, true).catch((e: Error) => (getState().snapshot?.workspaceKey === started && toast(`The image couldn’t be added: ${e.message}`, 'error'), null));
+  const plan = await reviewImport(paths, 'image', stillAsked, true).catch(
+    (e: Error) => (getState().snapshot?.workspaceKey === started && toast(`The image couldn’t be added: ${e.message}`, 'error'), null)
+  );
   if (!plan) return null;
   if (plan.chosen !== 1) return oneImage();
   if (!plan.paths.length) return null;
@@ -175,16 +179,26 @@ function oneImage(): null {
 
 /** The question was answered, or the request ended, while the image was on its way. */
 function answered(added: boolean): null {
-  toast(added ? 'The image is in Assets, but the AI is no longer waiting for that answer.' : 'The AI is no longer waiting for that answer, so the image was not added.', 'info');
+  toast(
+    added
+      ? 'The image is in Assets, but the AI is no longer waiting for that answer.'
+      : 'The AI is no longer waiting for that answer, so the image was not added.',
+    'info'
+  );
   return null;
 }
 
 /** One kind of dropped file imported through the verified importer, after its review: null when nothing was imported. */
-async function importDropped(paths: string[], kind: 'image' | 'document' | 'font'): Promise<{ opening: string; assetIds: string[]; message?: string; note?: string } | null> {
+async function importDropped(
+  paths: string[],
+  kind: 'image' | 'document' | 'font'
+): Promise<{ opening: string; assetIds: string[]; message?: string; note?: string } | null> {
   const what = kind === 'image' ? 'images' : kind === 'font' ? 'fonts' : 'documents';
   const plan = await reviewImport(paths, kind).catch((e: Error) => (toast(`The ${what} couldn’t be added: ${e.message}`, 'error'), null));
   if (!plan) return null;
-  const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(plan.paths, kind, plan.choices).catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The ${what} couldn’t be added: ${e.message}` }));
+  const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project
+    .importAssets(plan.paths, kind, plan.choices)
+    .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The ${what} couldn’t be added: ${e.message}` }));
   return { opening: plan.choices.opening, assetIds: r.assetIds, message: r.message, note: r.note };
 }
 
@@ -197,7 +211,11 @@ async function attachDropped(paths: string[], target: () => string | null, takes
   const pictures = paths.filter((p) => !documents.includes(p) && !fonts.includes(p));
   const started = getState().snapshot?.workspaceKey;
   const results = [];
-  for (const [kind, list] of [['image', pictures], ['document', documents], ['font', fonts]] as const) {
+  for (const [kind, list] of [
+    ['image', pictures],
+    ['document', documents],
+    ['font', fonts]
+  ] as const) {
     if (!list.length) continue;
     // Another project opened while the first kind was imported: the rest of the drop was for this one, never that one.
     if (!started || getState().snapshot?.workspaceKey !== started) return [];
@@ -230,12 +248,22 @@ async function attachDropped(paths: string[], target: () => string | null, takes
   const lost = assetIds.length - ids.length;
   const conversationId = target();
   if (!conversationId) {
-    toast(`${plural(ids.length, `${noun} is`, `${noun}s are`)} in Assets, but the message ${ids.length === 1 ? 'it was' : 'they were'} for has gone.`, 'info');
+    toast(
+      `${plural(ids.length, `${noun} is`, `${noun}s are`)} in Assets, but the message ${ids.length === 1 ? 'it was' : 'they were'} for has gone.`,
+      'info'
+    );
     return [];
   }
   const done = attachImages(getState().chatImages, conversationId, ids);
   if (done.images !== getState().chatImages) setState({ chatImages: done.images });
-  const said = [droppedImagesNote({ added: done.added.length, already: done.already, full: done.full }, noun), lost ? `${plural(lost, noun, `${noun}s`)} could not be attached: add ${lost === 1 ? 'it' : 'them'} from Assets.` : '', note, message].filter(Boolean).join(' ');
+  const said = [
+    droppedImagesNote({ added: done.added.length, already: done.already, full: done.full }, noun),
+    lost ? `${plural(lost, noun, `${noun}s`)} could not be attached: add ${lost === 1 ? 'it' : 'them'} from Assets.` : '',
+    note,
+    message
+  ]
+    .filter(Boolean)
+    .join(' ');
   if (said) toast(said, message && !done.added.length ? 'error' : 'info');
   return done.added;
 }

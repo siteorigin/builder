@@ -28,12 +28,18 @@ export const copyEditing = (snap: Snap): CopyOnlyGrant | null => {
   return grant && !grant.paused ? grant : null;
 };
 
-const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && Object.hasOwn(record, key) ? record[key] : undefined);
+const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
+  record && Object.hasOwn(record, key) ? record[key] : undefined;
 
 /** An element of a page's own, or of the shared header or footer, placed on it at the top (not inside a placed component), shown once: what a copy editor can reach. */
 function pageNode(state: ProjectState, ref: Pick<ElementRef, 'owner' | 'instancePath' | 'nodeId' | 'itemPath' | 'partId' | 'slot'>) {
   if (ref.instancePath.length || ref.itemPath?.length || ref.partId !== undefined || ref.slot !== undefined) return null;
-  const page = ref.owner.kind === 'page' ? own(state.pages, ref.owner.id) : ref.owner.kind === 'shell' && (ref.owner.id === 'header' || ref.owner.id === 'footer') ? state.site.shell[ref.owner.id] : undefined;
+  const page =
+    ref.owner.kind === 'page'
+      ? own(state.pages, ref.owner.id)
+      : ref.owner.kind === 'shell' && (ref.owner.id === 'header' || ref.owner.id === 'footer')
+        ? state.site.shell[ref.owner.id]
+        : undefined;
   const node = page ? own(page.nodes, ref.nodeId) : undefined;
   return page && node && shownOnceIn(state, page, node.id) ? node : null;
 }
@@ -98,13 +104,18 @@ export function copyEditableListsOf(state: ProjectState, grant: CopyOnlyGrant, r
 }
 
 /** Whether a copy editor may reword this field of the items of this placement's list (copyEditableListsOf). */
-export const copyEditableItemField = (state: ProjectState, grant: CopyOnlyGrant, ref: ElementRef, prop: string, field: string): boolean => copyEditableListsOf(state, grant, ref).some((l) => l.prop === prop && l.fields.includes(field));
+export const copyEditableItemField = (state: ProjectState, grant: CopyOnlyGrant, ref: ElementRef, prop: string, field: string): boolean =>
+  copyEditableListsOf(state, grant, ref).some((l) => l.prop === prop && l.fields.includes(field));
 
 /**
  * Whether a copy editor may type over a code placement's marked text on the page (#2191): a property, or one field of
  * a list's item, its editor offers for that placement; never one field of an object.
  */
-export function copyEditableCode(state: ProjectState, grant: CopyOnlyGrant, t: Pick<CodeTextTarget, 'owner' | 'nodeId' | 'prop' | 'field' | 'itemId'>): boolean {
+export function copyEditableCode(
+  state: ProjectState,
+  grant: CopyOnlyGrant,
+  t: Pick<CodeTextTarget, 'owner' | 'nodeId' | 'prop' | 'field' | 'itemId'>
+): boolean {
   const ref: ElementRef = { owner: t.owner, instancePath: [], nodeId: t.nodeId };
   if (t.field === undefined) return copyEditablePropsOf(state, grant, ref).includes(t.prop);
   return t.itemId !== undefined && copyEditableItemField(state, grant, ref, t.prop, t.field);
@@ -117,7 +128,11 @@ export function copyEditableCode(state: ProjectState, grant: CopyOnlyGrant, t: P
  * a picture removed) is the host's to refuse. A page's search title and description, and the words and search text of
  * an entry of a collection kept in the project (not synced from elsewhere), or of a draft the batch adds (#2187).
  */
-export function copyBatchProblem(state: ProjectState, grant: CopyOnlyGrant, operations: readonly EditOperation[]): { message: string; operationIndex: number } | null {
+export function copyBatchProblem(
+  state: ProjectState,
+  grant: CopyOnlyGrant,
+  operations: readonly EditOperation[]
+): { message: string; operationIndex: number } | null {
   const created = new Set<string>();
   for (const [operationIndex, op] of operations.entries()) {
     const shape = copyEditorOperationProblem(op);
@@ -128,12 +143,18 @@ export function copyBatchProblem(state: ProjectState, grant: CopyOnlyGrant, oper
     }
     if (op.type === 'entry.create' || op.type === 'entry.update') {
       const collection = own(state.collections, op.collectionId);
-      if (!collection || isSyncedCollection(collection.settings)) return { message: 'A copy editor writes only the entries of the site’s own collections.', operationIndex };
+      if (!collection || isSyncedCollection(collection.settings))
+        return { message: 'A copy editor writes only the entries of the site’s own collections.', operationIndex };
       const key = `${op.collectionId}\u0000${op.entryId}`;
       if (op.type === 'entry.create') created.add(key);
-      else if (!own(collection.entries, op.entryId) && !created.has(key)) return { message: 'A copy editor changes only entries the collection has.', operationIndex };
+      else if (!own(collection.entries, op.entryId) && !created.has(key))
+        return { message: 'A copy editor changes only entries the collection has.', operationIndex };
       const field = Object.keys(op.values ?? {}).find((name) => !copyEditableField(own(collection.settings.fields, name)));
-      if (field !== undefined) return { message: `Only the host can change “${(own(collection.settings.fields, field)?.label ?? field).slice(0, 60)}”.`, operationIndex };
+      if (field !== undefined)
+        return {
+          message: `Only the host can change “${(own(collection.settings.fields, field)?.label ?? field).slice(0, 60)}”.`,
+          operationIndex
+        };
       continue;
     }
     // One cell's words or one column's name (the step's shape is checked above), of a table the grant names (#3458).
@@ -144,12 +165,16 @@ export function copyBatchProblem(state: ProjectState, grant: CopyOnlyGrant, oper
       if (problem) return { message: problem, operationIndex };
       continue;
     }
-    if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return { message: 'A copy editor changes only text and pictures.', operationIndex };
+    if (op.type !== 'node.setContent' && op.type !== 'instance.setProp')
+      return { message: 'A copy editor changes only text and pictures.', operationIndex };
     const ref: ElementRef = { owner: op.owner, instancePath: [], nodeId: op.nodeId };
-    if (op.type === 'node.setContent' && !copyEditableText(state, ref)) return { message: 'A copy editor changes only the written words of a text element on a page.', operationIndex };
+    if (op.type === 'node.setContent' && !copyEditableText(state, ref))
+      return { message: 'A copy editor changes only the written words of a text element on a page.', operationIndex };
     if (op.type === 'instance.setProp' && op.itemId !== undefined && op.field !== undefined) {
-      if (!copyEditableItemField(state, grant, ref, op.prop, op.field)) return { message: 'Only the host can change that.', operationIndex };
-    } else if (op.type === 'instance.setProp' && !copyEditablePropsOf(state, grant, ref).includes(op.prop)) return { message: 'Only the host can change that.', operationIndex };
+      if (!copyEditableItemField(state, grant, ref, op.prop, op.field))
+        return { message: 'Only the host can change that.', operationIndex };
+    } else if (op.type === 'instance.setProp' && !copyEditablePropsOf(state, grant, ref).includes(op.prop))
+      return { message: 'Only the host can change that.', operationIndex };
   }
   return null;
 }
@@ -162,7 +187,11 @@ const cellLinks = (cell: unknown): unknown[] => cellSpans(cell).flatMap((span) =
  * with too long a one, a cell the engine can't read (too long, or a link to a page that has gone), or a cell whose
  * words add, remove or change a link. The host checks again against its own project, the one that decides.
  */
-function tableStepProblem(state: ProjectState, node: InstanceNode, op: Extract<EditOperation, { type: 'instance.editTable' }>): string | null {
+function tableStepProblem(
+  state: ProjectState,
+  node: InstanceNode,
+  op: Extract<EditOperation, { type: 'instance.editTable' }>
+): string | null {
   if (op.action === 'renameColumn') {
     const name = typeof op.value === 'string' ? op.value.replace(/\s+/g, ' ').trim() : '';
     if (!name) return 'A copy editor renames a table’s columns but does not leave one without a name.';
@@ -179,5 +208,7 @@ function tableStepProblem(state: ProjectState, node: InstanceNode, op: Extract<E
     // The engine's own words, as the host would answer.
     return e instanceof Error ? e.message : String(e);
   }
-  return sameValue(cellLinks(row?.cells?.[op.columnId ?? '']), cellLinks(next)) ? null : 'A copy editor rewords a table’s cells but does not add, remove or change its links.';
+  return sameValue(cellLinks(row?.cells?.[op.columnId ?? '']), cellLinks(next))
+    ? null
+    : 'A copy editor rewords a table’s cells but does not add, remove or change its links.';
 }

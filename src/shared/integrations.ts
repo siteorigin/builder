@@ -78,7 +78,21 @@
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'goatcounter', 'cloudflare', 'clarity', 'googleAnalytics', 'googleAds', 'posthog', 'matomo'] as const;
+export const INTEGRATION_IDS = [
+  'fathom',
+  'plausible',
+  'simpleAnalytics',
+  'pirsch',
+  'umami',
+  'rybbit',
+  'goatcounter',
+  'cloudflare',
+  'clarity',
+  'googleAnalytics',
+  'googleAds',
+  'posthog',
+  'matomo'
+] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -119,9 +133,24 @@ export interface IntegrationField {
 
 /** What a service is for, as Site settings groups and filters the ones not yet added, in the order it shows the groups. */
 export const INTEGRATION_CATEGORIES = [
-  { id: 'cookieless', label: 'No cookies', heading: 'Visit counts without cookies', note: 'These set no cookies unless you choose them. With Ask visitors for consent on, they still wait for it.' },
-  { id: 'behavior', label: 'Heatmaps and recordings', heading: 'Heatmaps and recordings', note: 'These watch how visitors use a page and may set cookies. Where visitors must agree first, turn on Ask visitors for consent.' },
-  { id: 'advertising', label: 'Advertising', heading: 'Advertising and Google', note: 'These set cookies. Where visitors must agree first, turn on Ask visitors for consent.' }
+  {
+    id: 'cookieless',
+    label: 'No cookies',
+    heading: 'Visit counts without cookies',
+    note: 'These set no cookies unless you choose them. With Ask visitors for consent on, they still wait for it.'
+  },
+  {
+    id: 'behavior',
+    label: 'Heatmaps and recordings',
+    heading: 'Heatmaps and recordings',
+    note: 'These watch how visitors use a page and may set cookies. Where visitors must agree first, turn on Ask visitors for consent.'
+  },
+  {
+    id: 'advertising',
+    label: 'Advertising',
+    heading: 'Advertising and Google',
+    note: 'These set cookies. Where visitors must agree first, turn on Ask visitors for consent.'
+  }
 ] as const;
 export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number]['id'];
 
@@ -318,13 +347,20 @@ function requestProblem(v: string, problem: string): string | null {
   if (!path || !requestPath(path)) return problem;
   try {
     const url = new URL(v);
-    return url.protocol === 'https:' && !url.username && !url.password && HOST.test(url.hostname) && `${url.origin}${path}` === v ? null : problem;
+    return url.protocol === 'https:' && !url.username && !url.password && HOST.test(url.hostname) && `${url.origin}${path}` === v
+      ? null
+      : problem;
   } catch {
     return problem;
   }
 }
 /** A script's or collector's address field of a service that may be self-hosted or proxied (#3618). */
-function requestField(key: 'script' | 'collector', info: string, placeholder: string, extra?: (v: string) => string | null): IntegrationField {
+function requestField(
+  key: 'script' | 'collector',
+  info: string,
+  placeholder: string,
+  extra?: (v: string) => string | null
+): IntegrationField {
   const what = key === 'script' ? 'script' : 'collector';
   return {
     key,
@@ -335,7 +371,10 @@ function requestField(key: 'script' | 'collector', info: string, placeholder: st
     optional: true,
     text: requestText,
     problem: (v) =>
-      requestProblem(v, `Enter the ${what}’s https:// address, or its path on the site’s own domain starting with / (such as ${placeholder}), without a query, or leave it empty.`) ??
+      requestProblem(
+        v,
+        `Enter the ${what}’s https:// address, or its path on the site’s own domain starting with / (such as ${placeholder}), without a query, or leave it empty.`
+      ) ??
       extra?.(v) ??
       null
   };
@@ -378,7 +417,11 @@ export const CLOUDFLARE_BEACON = 'https://static.cloudflareinsights.com/beacon.m
 const CLOUDFLARE_REPORTS = 'https://cloudflareinsights.com';
 /** Where Clarity's tag is served from (with the project ID after it), and the addresses it loads from and reports to. */
 export const CLARITY_TAG = 'https://www.clarity.ms/tag/';
-const CLARITY_REPORTS = ['https://scripts.clarity.ms', ...'abcdefghijklmnopqrstuvwxyz'.split('').map((l) => `https://${l}.clarity.ms`), 'https://c.bing.com'];
+const CLARITY_REPORTS = [
+  'https://scripts.clarity.ms',
+  ...'abcdefghijklmnopqrstuvwxyz'.split('').map((l) => `https://${l}.clarity.ms`),
+  'https://c.bing.com'
+];
 /** A Clarity project ID: letters and digits, ten lower-case ones in the projects made today. */
 const CLARITY_ID = /^[A-Za-z0-9]{6,16}$/;
 /**
@@ -417,7 +460,13 @@ const googleAdsIdText = (v: unknown): string => {
   const t = trimmed(v);
   return googleAdsSendTo(t) ? t : t.toUpperCase();
 };
-const GOOGLE_ANALYTICS_REPORTS = ['https://www.google-analytics.com', 'https://region1.google-analytics.com', 'https://analytics.google.com', 'https://region1.analytics.google.com', 'https://stats.g.doubleclick.net'];
+const GOOGLE_ANALYTICS_REPORTS = [
+  'https://www.google-analytics.com',
+  'https://region1.google-analytics.com',
+  'https://analytics.google.com',
+  'https://region1.analytics.google.com',
+  'https://stats.g.doubleclick.net'
+];
 
 /** A Plausible script ID: its site's own script is …/js/pa-<id>.js. Opaque, so its case is kept. */
 const PLAUSIBLE_ID = /^pa-[A-Za-z0-9_-]{6,64}$/;
@@ -465,7 +514,8 @@ const goatcounterCollector = (code: string): string => (GOATCOUNTER_CODE.test(co
 /** Why a GoatCounter setting cannot be used, or null when it can. */
 function goatcounterProblem(v: string): string | null {
   if (GOATCOUNTER_CODE.test(v)) return null;
-  const problem = 'Enter your GoatCounter code (mycode, from mycode.goatcounter.com), or your own instance’s full collector address, such as https://stats.example.com/count.';
+  const problem =
+    'Enter your GoatCounter code (mycode, from mycode.goatcounter.com), or your own instance’s full collector address, such as https://stats.example.com/count.';
   return v.startsWith('https://') ? requestProblem(v, problem) : problem;
 }
 
@@ -552,7 +602,9 @@ const UMAMI_SEND = '/api/send';
  */
 function plausibleAddresses(s: Readonly<Record<string, string>>): { script: string; collector: string; own: boolean } {
   const script = s.script || `${s.host || PLAUSIBLE_HOST}/js/${PLAUSIBLE_ID.test(s.site) ? s.site : 'script'}.js`;
-  const collector = s.collector || (s.script && !s.host ? `${directory(s.script).replace(/\/js$/, '')}/api/event` : `${s.host || PLAUSIBLE_HOST}/api/event`);
+  const collector =
+    s.collector ||
+    (s.script && !s.host ? `${directory(s.script).replace(/\/js$/, '')}/api/event` : `${s.host || PLAUSIBLE_HOST}/api/event`);
   return { script, collector, own: Boolean(s.host || s.script || s.collector) };
 }
 
@@ -615,22 +667,32 @@ function posthogProxyText(v: unknown): string {
   if (!t) return '';
   try {
     const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`);
-    return url.username || url.password || url.search || url.hash || /[?#]/.test(t) ? t : `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+    return url.username || url.password || url.search || url.hash || /[?#]/.test(t)
+      ? t
+      : `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
   } catch {
     return t;
   }
 }
 /** Why a proxy address cannot be used: an https address, with a plain path at most, which needs no escaping in a script. */
 function posthogProxyProblem(v: string): string | null {
-  const problem = 'Enter the https:// address your PostHog proxy answers at, such as https://ph.example.com or https://www.example.com/ingest, or leave it empty.';
+  const problem =
+    'Enter the https:// address your PostHog proxy answers at, such as https://ph.example.com or https://www.example.com/ingest, or leave it empty.';
   try {
     const url = new URL(v);
     // PostHog Cloud's own, or an address PostHog's snippet and code would take for it (the snippet rewrites
     // .i.posthog.com wherever it is in the address, and its code sends to the Cloud itself from any address with one
     // of the Cloud's hosts in it): choosing the region says the same.
-    if (/(?:^|\.)posthog\.com$/.test(url.hostname) || v.includes('.i.posthog.com') || /https:\/\/(?:app|us|us-assets|eu|eu-assets)(?:\.i)?\.posthog\.com/i.test(v)) return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
+    if (
+      /(?:^|\.)posthog\.com$/.test(url.hostname) ||
+      v.includes('.i.posthog.com') ||
+      /https:\/\/(?:app|us|us-assets|eu|eu-assets)(?:\.i)?\.posthog\.com/i.test(v)
+    )
+      return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
     const path = url.pathname.replace(/\/$/, '');
-    return url.protocol === 'https:' && HOST.test(url.hostname) && /^(?:\/[A-Za-z0-9._~-]+)*$/.test(path) && `${url.origin}${path}` === v ? null : problem;
+    return url.protocol === 'https:' && HOST.test(url.hostname) && /^(?:\/[A-Za-z0-9._~-]+)*$/.test(path) && `${url.origin}${path}` === v
+      ? null
+      : problem;
   } catch {
     return problem;
   }
@@ -663,14 +725,18 @@ function matomoHostText(v: unknown): string {
 }
 /** Why a Matomo address cannot be used: an https address, which may have a path, with nothing in it needing escaping. */
 function matomoHostProblem(v: string): string | null {
-  const problem = 'Enter the https:// address of your Matomo, such as https://example.matomo.cloud, or https://example.com/matomo for one you host under a path.';
+  const problem =
+    'Enter the https:// address of your Matomo, such as https://example.matomo.cloud, or https://example.com/matomo for one you host under a path.';
   const path = /^https:\/\/[^/?#\\]+(\/.*)?$/.exec(v)?.[1];
   if (!/^https:\/\//.test(v) || (path !== undefined && !requestPath(path))) return problem;
   try {
     const url = new URL(v);
     if (url.username || url.password || !HOST.test(url.hostname) || `${url.origin}${path ?? ''}` !== v) return problem;
-    if (/^cdn\.(?:matomo|innocraft)\.cloud$/.test(url.hostname)) return 'That is Matomo Cloud’s script server: enter your own Matomo Cloud address, such as https://example.matomo.cloud.';
-    return MATOMO_CLOUD.test(url.hostname) && (url.port || path) ? 'A Matomo Cloud address is its name alone, such as https://example.matomo.cloud, without a path.' : null;
+    if (/^cdn\.(?:matomo|innocraft)\.cloud$/.test(url.hostname))
+      return 'That is Matomo Cloud’s script server: enter your own Matomo Cloud address, such as https://example.matomo.cloud.';
+    return MATOMO_CLOUD.test(url.hostname) && (url.port || path)
+      ? 'A Matomo Cloud address is its name alone, such as https://example.matomo.cloud, without a path.'
+      : null;
   } catch {
     return problem;
   }
@@ -682,14 +748,19 @@ function matomoHostProblem(v: string): string | null {
 function matomoAddresses(s: Readonly<Record<string, string>>): { script: string; collector: string; cloud: boolean } {
   const host = new URL(s.host).hostname;
   const cloud = MATOMO_CLOUD.test(host);
-  return { script: cloud && host.endsWith('.matomo.cloud') ? `${MATOMO_CDN}/${host}/matomo.js` : `${s.host}/matomo.js`, collector: `${s.host}/matomo.php`, cloud };
+  return {
+    script: cloud && host.endsWith('.matomo.cloud') ? `${MATOMO_CDN}/${host}/matomo.js` : `${s.host}/matomo.js`,
+    collector: `${s.host}/matomo.php`,
+    cloud
+  };
 }
 /**
  * The cookies Matomo's tracker sets for a site ID: _pk_id.<site>.<hash> and the like, and its test cookie. Another
  * Matomo site's on the same host, and the consent cookies of Matomo's own consent API (which Builder never uses), are
  * left alone.
  */
-const matomoCookies = (siteId: string): RegExp => new RegExp(`^(?:_pk_(?:id|ses|ref|cvar|hsr)\\.${siteId}\\.[0-9a-f]{4}|_pk_testcookie(?:\\.${siteId}\\.[0-9a-f]{4})?)$`);
+const matomoCookies = (siteId: string): RegExp =>
+  new RegExp(`^(?:_pk_(?:id|ses|ref|cvar|hsr)\\.${siteId}\\.[0-9a-f]{4}|_pk_testcookie(?:\\.${siteId}\\.[0-9a-f]{4})?)$`);
 /**
  * The statement a script of Matomo's starts with on a site that asks for consent, which runs only once the visitor has
  * accepted: what it queued is sent only while that yes still holds (MATOMO_SENDS), so a tracker that loads after it is
@@ -724,7 +795,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" data-canonical="false" defer></script>`,
     origins: [new URL(FATHOM_SCRIPT).origin],
     // An event of Fathom's has a name and nothing else (bar a value in cents), so the form's name goes in it.
-    formEvent: () => ({ ready: 'window.fathom?.trackEvent', send: `(form) => window.fathom.trackEvent(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` }),
+    formEvent: () => ({
+      ready: 'window.fathom?.trackEvent',
+      send: `(form) => window.fathom.trackEvent(${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)`
+    }),
     // https://usefathom.com/docs/events/overview: only once its script has loaded, which keeps no queue before.
     event: () => '(name) => window.fathom?.trackEvent?.(name)'
   },
@@ -753,7 +827,10 @@ export const INTEGRATIONS: readonly Integration[] = [
           return script && PLAUSIBLE_ID.test(script.id) ? { host: script.host } : null;
         },
         text: plausibleSiteText,
-        problem: (v) => (PLAUSIBLE_ID.test(v) || (HOST.test(v) && v.includes('.')) ? null : 'Enter the domain as Plausible knows the site (example.com), or the script ID from its snippet (pa-…).')
+        problem: (v) =>
+          PLAUSIBLE_ID.test(v) || (HOST.test(v) && v.includes('.'))
+            ? null
+            : 'Enter the domain as Plausible knows the site (example.com), or the script ID from its snippet (pa-…).'
       },
       {
         key: 'host',
@@ -766,8 +843,16 @@ export const INTEGRATIONS: readonly Integration[] = [
         text: addressText,
         problem: (v) => addressProblem(v, 'Plausible')
       },
-      requestField('script', 'Only for Plausible served through a proxy or under another name: the script’s full address, such as /stats/js/script.js on your own domain. Leave it empty to use the custom domain’s /js/script.js, or plausible.io’s.', '/stats/js/script.js'),
-      requestField('collector', 'Only for Plausible served through a proxy: where it sends visits, such as /stats/api/event on your own domain. Leave it empty to use the custom domain’s /api/event, or the one beside the script address.', '/stats/api/event')
+      requestField(
+        'script',
+        'Only for Plausible served through a proxy or under another name: the script’s full address, such as /stats/js/script.js on your own domain. Leave it empty to use the custom domain’s /js/script.js, or plausible.io’s.',
+        '/stats/js/script.js'
+      ),
+      requestField(
+        'collector',
+        'Only for Plausible served through a proxy: where it sends visits, such as /stats/api/event on your own domain. Leave it empty to use the custom domain’s /api/event, or the one beside the script address.',
+        '/stats/api/event'
+      )
     ],
     // A domain and a script ID are letters, digits, dots and dashes, and an address an origin or a path of unreserved
     // characters: none needs escaping.
@@ -786,10 +871,14 @@ export const INTEGRATIONS: readonly Integration[] = [
       return own ? [script, collector] : [];
     },
     // Its callback runs once the event has been sent (or ignored, or failed): https://plausible.io/docs/custom-event-goals
-    formEvent: () => ({ ready: 'window.plausible', send: `(form) => new Promise((done) => window.plausible(${JSON.stringify(FORM_EVENT_NAME)}, { props: { form }, callback: () => done() }))` }),
+    formEvent: () => ({
+      ready: 'window.plausible',
+      send: `(form) => new Promise((done) => window.plausible(${JSON.stringify(FORM_EVENT_NAME)}, { props: { form }, callback: () => done() }))`
+    }),
     // https://plausible.io/docs/custom-event-goals: the queue its snippet sets up, which either script reads once it
     // loads, so an event before then still counts. It shows once the site has a custom event goal of that name.
-    event: () => '(name, url) => (window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); })(name, { props: { url } })'
+    event: () =>
+      '(name, url) => (window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); })(name, { props: { url } })'
   },
   {
     id: 'simpleAnalytics',
@@ -809,7 +898,10 @@ export const INTEGRATIONS: readonly Integration[] = [
         max: 253,
         optional: true,
         text: hostText,
-        problem: (v) => (HOST.test(v) && v.includes('.') ? null : 'Enter the domain of the website in Simple Analytics to count visits under (example.com), or leave it empty.')
+        problem: (v) =>
+          HOST.test(v) && v.includes('.')
+            ? null
+            : 'Enter the domain of the website in Simple Analytics to count visits under (example.com), or leave it empty.'
       }
     ],
     // A domain is letters, digits, dots and dashes: it needs no escaping.
@@ -817,7 +909,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     origins: [new URL(SIMPLE_ANALYTICS_SCRIPT).origin, SIMPLE_ANALYTICS_REPORTS],
     // Its event names are letters, digits and underscores (anything else it turns into an underscore), so it takes
     // Google Analytics' name; its callback runs once the event has been sent, or failed: https://docs.simpleanalytics.com/events
-    formEvent: () => ({ ready: 'window.sa_event', send: `(form) => new Promise((done) => window.sa_event(${JSON.stringify(GA_FORM_EVENT_NAME)}, { form }, () => done()))` }),
+    formEvent: () => ({
+      ready: 'window.sa_event',
+      send: `(form) => new Promise((done) => window.sa_event(${JSON.stringify(GA_FORM_EVENT_NAME)}, { form }, () => done()))`
+    }),
     // https://docs.simpleanalytics.com/events: only once its script has loaded. It turns the name's spaces and
     // punctuation into underscores itself.
     event: () => '(name, url) => window.sa_event?.(name, { url })'
@@ -839,7 +934,8 @@ export const INTEGRATIONS: readonly Integration[] = [
         max: 32,
         missing: 'Enter the identification code from your Pirsch dashboard’s Integration settings.',
         text: trimmed,
-        problem: (v) => (/^[A-Za-z0-9]{32}$/.test(v) ? null : 'A Pirsch identification code is 32 letters and digits, from its snippet’s data-code.')
+        problem: (v) =>
+          /^[A-Za-z0-9]{32}$/.test(v) ? null : 'A Pirsch identification code is 32 letters and digits, from its snippet’s data-code.'
       }
     ],
     // The code is letters and digits alone, so it needs no escaping. The script finds its settings by its ID.
@@ -867,7 +963,10 @@ export const INTEGRATIONS: readonly Integration[] = [
         max: 36,
         missing: 'Enter the website ID from your Umami website’s settings.',
         text: (v) => trimmed(v).toLowerCase(),
-        problem: (v) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v) ? null : 'An Umami website ID looks like 94db1cb1-74f4-4a40-ad6c-962362670409.')
+        problem: (v) =>
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)
+            ? null
+            : 'An Umami website ID looks like 94db1cb1-74f4-4a40-ad6c-962362670409.'
       },
       {
         key: 'host',
@@ -880,9 +979,16 @@ export const INTEGRATIONS: readonly Integration[] = [
         text: addressText,
         problem: (v) => addressProblem(v, 'Umami')
       },
-      requestField('script', 'Only for Umami served through a proxy or under another name: the script’s full address, such as /stats/script.js on your own domain. Leave it empty to use the custom domain’s /script.js, or Umami Cloud’s.', '/stats/script.js'),
-      requestField('collector', 'Only for Umami served through a proxy: where it sends visits, ending /api/send, such as /stats/api/send on your own domain. Leave it empty to use the custom domain’s, or the one beside the script address.', '/stats/api/send', (v) =>
-        v.endsWith(UMAMI_SEND) ? null : `Umami’s script sends visits to an address ending ${UMAMI_SEND}, such as /stats/api/send.`
+      requestField(
+        'script',
+        'Only for Umami served through a proxy or under another name: the script’s full address, such as /stats/script.js on your own domain. Leave it empty to use the custom domain’s /script.js, or Umami Cloud’s.',
+        '/stats/script.js'
+      ),
+      requestField(
+        'collector',
+        'Only for Umami served through a proxy: where it sends visits, ending /api/send, such as /stats/api/send on your own domain. Leave it empty to use the custom domain’s, or the one beside the script address.',
+        '/stats/api/send',
+        (v) => (v.endsWith(UMAMI_SEND) ? null : `Umami’s script sends visits to an address ending ${UMAMI_SEND}, such as /stats/api/send.`)
       )
     ],
     tags: (s) => {
@@ -916,7 +1022,8 @@ export const INTEGRATIONS: readonly Integration[] = [
         max: 12,
         missing: 'Enter the site ID from your Rybbit site’s settings.',
         text: (v) => trimmed(v).toLowerCase(),
-        problem: (v) => (rybbitSiteId(v) ? null : 'A Rybbit site ID is 12 letters and digits, such as a1b2c3d4e5f6, or an older site’s number.')
+        problem: (v) =>
+          rybbitSiteId(v) ? null : 'A Rybbit site ID is 12 letters and digits, such as a1b2c3d4e5f6, or an older site’s number.'
       },
       {
         key: 'host',
@@ -936,10 +1043,21 @@ export const INTEGRATIONS: readonly Integration[] = [
     // The script, the site's tracking settings it fetches first, and everywhere it reports.
     ownRequests: (s) =>
       s.host
-        ? ['/api/script.js', `/api/site/tracking-config/${s.siteId}`, '/api/track', '/api/identify', '/api/replay.js', `/api/session-replay/record/${s.siteId}`, `/api/site/${s.siteId}/feature-flags/evaluate`].map((path) => `${s.host}${path}`)
+        ? [
+            '/api/script.js',
+            `/api/site/tracking-config/${s.siteId}`,
+            '/api/track',
+            '/api/identify',
+            '/api/replay.js',
+            `/api/session-replay/record/${s.siteId}`,
+            `/api/site/${s.siteId}/feature-flags/evaluate`
+          ].map((path) => `${s.host}${path}`)
         : [],
     // rybbit.event queues until the site's tracking settings arrive, then sends: https://rybbit.com/docs/track-events
-    formEvent: () => ({ ready: 'window.rybbit?.event', send: `(form) => window.rybbit.event(${JSON.stringify(FORM_EVENT_NAME)}, { form })` }),
+    formEvent: () => ({
+      ready: 'window.rybbit?.event',
+      send: `(form) => window.rybbit.event(${JSON.stringify(FORM_EVENT_NAME)}, { form })`
+    }),
     // https://rybbit.com/docs/track-events: only once its script has loaded.
     event: () => '(name, url) => window.rybbit?.event?.(name, { url })'
   },
@@ -965,12 +1083,16 @@ export const INTEGRATIONS: readonly Integration[] = [
       }
     ],
     // A code is letters, digits and dashes, and an address an origin and a path of unreserved characters: neither needs escaping.
-    tags: (s) => `<script>window.soGoatCounter?.start();</script>\n<script data-goatcounter="${goatcounterCollector(s.site)}" data-goatcounter-settings='{"no_onload": true}' async src="${GOATCOUNTER_SCRIPT}"></script>`,
+    tags: (s) =>
+      `<script>window.soGoatCounter?.start();</script>\n<script data-goatcounter="${goatcounterCollector(s.site)}" data-goatcounter-settings='{"no_onload": true}' async src="${GOATCOUNTER_SCRIPT}"></script>`,
     pageChanges: () => GOATCOUNTER_QUEUE,
     origins: [new URL(GOATCOUNTER_SCRIPT).origin],
     ownRequests: (s) => (GOATCOUNTER_CODE.test(s.site) ? [] : [s.site]),
     // An event is a count of its own path (https://www.goatcounter.com/help/events).
-    formEvent: () => ({ ready: 'window.goatcounter?.count', send: `(form) => window.goatcounter.count({ path: ${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form, title: ${JSON.stringify(FORM_EVENT_NAME)}, referrer: '', event: true })` })
+    formEvent: () => ({
+      ready: 'window.goatcounter?.count',
+      send: `(form) => window.goatcounter.count({ path: ${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form, title: ${JSON.stringify(FORM_EVENT_NAME)}, referrer: '', event: true })`
+    })
   },
   {
     id: 'cloudflare',
@@ -979,8 +1101,12 @@ export const INTEGRATIONS: readonly Integration[] = [
     rank: 1,
     terms: ['analytics', 'stats', 'tracking', 'cookieless', 'privacy', 'free', 'page speed', 'web vitals'],
     summary: 'Free, privacy-first visit counts and page speed.',
-    links: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
-    setup: 'If the site is proxied through Cloudflare, set its Web Analytics up with the JS snippet, not automatic setup: Cloudflare’s own beacon would load before visitors are asked.',
+    links: {
+      service: 'https://dash.cloudflare.com/?to=/:account/web-analytics',
+      setting: 'https://developers.cloudflare.com/web-analytics/get-started/'
+    },
+    setup:
+      'If the site is proxied through Cloudflare, set its Web Analytics up with the JS snippet, not automatic setup: Cloudflare’s own beacon would load before visitors are asked.',
     fields: [
       {
         key: 'token',
@@ -990,7 +1116,8 @@ export const INTEGRATIONS: readonly Integration[] = [
         max: 32,
         missing: 'Enter the token from your site’s JS snippet in Cloudflare Web Analytics.',
         text: (v) => trimmed(v).toLowerCase(),
-        problem: (v) => (/^[0-9a-f]{32}$/.test(v) ? null : 'A Cloudflare Web Analytics token is 32 letters and digits, from your site’s JS snippet.')
+        problem: (v) =>
+          /^[0-9a-f]{32}$/.test(v) ? null : 'A Cloudflare Web Analytics token is 32 letters and digits, from your site’s JS snippet.'
       }
     ],
     // The token is hex alone, so the attribute's JSON needs no escaping.
@@ -1004,7 +1131,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     rank: 1,
     terms: ['Microsoft', 'heatmaps', 'session recordings', 'session replay', 'analytics', 'cookies'],
     summary: 'Heatmaps and recordings of visitors’ sessions. Sets cookies.',
-    links: { service: 'https://clarity.microsoft.com/projects', setting: 'https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup' },
+    links: {
+      service: 'https://clarity.microsoft.com/projects',
+      setting: 'https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup'
+    },
     // Its own on the site's domain, as Clarity's cookie list names them: _clck (its user ID) and _clsk (the session).
     cookies: /^_cl(?:ck|sk)$/,
     handover: 'it records visitors’ sessions',
@@ -1032,7 +1162,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     }),
     origins: [new URL(CLARITY_TAG).origin, ...CLARITY_REPORTS],
     // An event of Clarity's (its client API's clarity('event', name)) is a name alone, so the form's name goes in it.
-    formEvent: () => ({ ready: 'window.clarity', send: `(form) => window.clarity('event', ${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` }),
+    formEvent: () => ({
+      ready: 'window.clarity',
+      send: `(form) => window.clarity('event', ${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)`
+    }),
     // A name alone, through the queue its tags set up, so an event before its tag has loaded still counts.
     event: () => "(name) => window.clarity?.('event', name)"
   },
@@ -1044,7 +1177,8 @@ export const INTEGRATIONS: readonly Integration[] = [
     terms: ['analytics', 'stats', 'tracking', 'GA', 'GA4', 'gtag', 'Google', 'cookies'],
     summary: 'Visits and how they use the site, in Google Analytics 4.',
     links: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' },
-    setup: 'Keep Page changes based on browser history events on in the data stream’s Enhanced measurement settings, or pages opened without a reload go uncounted.',
+    setup:
+      'Keep Page changes based on browser history events on in the data stream’s Enhanced measurement settings, or pages opened without a reload go uncounted.',
     // gtag.js's own: _ga, a stream's _ga_<id>, _gid, and the throttling _gat (with a tag's suffix as gtag names it).
     cookies: /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?)$/,
     fields: [
@@ -1078,9 +1212,11 @@ export const INTEGRATIONS: readonly Integration[] = [
     category: 'advertising',
     rank: 2,
     terms: ['Google', 'AdWords', 'ads', 'advertising', 'conversion tracking', 'conversions', 'AW', 'gtag', 'cookies'],
-    summary: 'Records the forms visitors send as a Google Ads conversion, so Google can optimize your campaigns. Sets cookies for advertising.',
+    summary:
+      'Records the forms visitors send as a Google Ads conversion, so Google can optimize your campaigns. Sets cookies for advertising.',
     links: { service: 'https://ads.google.com/', setting: 'https://support.google.com/google-ads/answer/6331304' },
-    setup: 'In Google Ads, make a website conversion action set up with code (Goals > Conversions), and copy the conversion ID and label from its event snippet’s send_to (AW-…/…).',
+    setup:
+      'In Google Ads, make a website conversion action set up with code (Goals > Conversions), and copy the conversion ID and label from its event snippet’s send_to (AW-…/…).',
     // Its own on the site's domain: the conversion linker's _gcl_au, and the ad click IDs it keeps (_gcl_aw, _gcl_dc, _gcl_gb…).
     cookies: /^_gcl_[a-z]+$/,
     advertising: true,
@@ -1121,10 +1257,16 @@ export const INTEGRATIONS: readonly Integration[] = [
         max: 64,
         optional: true,
         text: trimmed,
-        problem: (v) => (GOOGLE_ADS_LABEL.test(v) ? null : 'A conversion label is the letters, digits, dashes and underscores after the slash in send_to, such as AbC-D_efG123.')
+        problem: (v) =>
+          GOOGLE_ADS_LABEL.test(v)
+            ? null
+            : 'A conversion label is the letters, digits, dashes and underscores after the slash in send_to, such as AbC-D_efG123.'
       }
     ],
-    status: (s) => (s.label ? 'Sets cookies for advertising, and records each form the website sends as the conversion.' : 'Sets cookies for advertising. Records no conversion until it has a conversion label.'),
+    status: (s) =>
+      s.label
+        ? 'Sets cookies for advertising, and records each form the website sends as the conversion.'
+        : 'Sets cookies for advertising. Records no conversion until it has a conversion label.',
     googleTagId: (s) => s.conversionId,
     // The Google tag hears a withdrawal on its queue (consentDenials); this forgets the ad click the conversion linker
     // may have kept in local storage beside its cookies. Granted, there is nothing of its own to say.
@@ -1145,7 +1287,17 @@ export const INTEGRATIONS: readonly Integration[] = [
     name: 'PostHog',
     category: 'behavior',
     rank: 2,
-    terms: ['product analytics', 'analytics', 'events', 'session recordings', 'session replay', 'heatmaps', 'autocapture', 'EU', 'open source'],
+    terms: [
+      'product analytics',
+      'analytics',
+      'events',
+      'session recordings',
+      'session replay',
+      'heatmaps',
+      'autocapture',
+      'EU',
+      'open source'
+    ],
     summary: 'Product analytics: visits, events and, if you choose, session recordings and cookies.',
     links: { service: 'https://app.posthog.com/', setting: 'https://posthog.com/docs/libraries/js' },
     // Its own on the site's domain, with persistence localStorage+cookie: ph_<project API key>_posthog, which holds the
@@ -1161,7 +1313,12 @@ export const INTEGRATIONS: readonly Integration[] = [
         max: 100,
         missing: 'Enter the project API key from your PostHog project’s settings.',
         text: trimmed,
-        problem: (v) => (POSTHOG_KEY.test(v) ? null : v.startsWith('phx_') ? 'That is a personal API key, which must never be in a website: use the project API key, starting phc_.' : 'A PostHog project API key starts phc_, from your project’s settings.')
+        problem: (v) =>
+          POSTHOG_KEY.test(v)
+            ? null
+            : v.startsWith('phx_')
+              ? 'That is a personal API key, which must never be in a website: use the project API key, starting phc_.'
+              : 'A PostHog project API key starts phc_, from your project’s settings.'
       },
       choice('region', 'Region', 'Where your PostHog Cloud project is: the address you sign in at, us.posthog.com or eu.posthog.com.', [
         { value: 'us', label: 'US' },
@@ -1177,20 +1334,36 @@ export const INTEGRATIONS: readonly Integration[] = [
         text: posthogProxyText,
         problem: posthogProxyProblem
       },
-      choice('storage', 'Storage', 'Memory only: PostHog keeps no visitor ID in the browser, so each visit counts as a new visitor. Cookies: it keeps an ID in a cookie and local storage, to know a visitor who comes back.', [
-        { value: 'memory', label: 'Memory only' },
-        { value: 'cookies', label: 'Cookies' }
-      ]),
-      choice('recordings', 'Session recordings', 'Off: no session is recorded. On: sessions are recorded when your PostHog project has session replay turned on.', [
-        { value: 'off', label: 'Off' },
-        { value: 'on', label: 'On' }
-      ]),
-      choice('autocapture', 'Autocapture', 'Off: PostHog records no clicks, form changes or heatmaps. On: it records them, as your PostHog project allows. Pages seen and left are counted either way.', [
-        { value: 'off', label: 'Off' },
-        { value: 'on', label: 'On' }
-      ])
+      choice(
+        'storage',
+        'Storage',
+        'Memory only: PostHog keeps no visitor ID in the browser, so each visit counts as a new visitor. Cookies: it keeps an ID in a cookie and local storage, to know a visitor who comes back.',
+        [
+          { value: 'memory', label: 'Memory only' },
+          { value: 'cookies', label: 'Cookies' }
+        ]
+      ),
+      choice(
+        'recordings',
+        'Session recordings',
+        'Off: no session is recorded. On: sessions are recorded when your PostHog project has session replay turned on.',
+        [
+          { value: 'off', label: 'Off' },
+          { value: 'on', label: 'On' }
+        ]
+      ),
+      choice(
+        'autocapture',
+        'Autocapture',
+        'Off: PostHog records no clicks, form changes or heatmaps. On: it records them, as your PostHog project allows. Pages seen and left are counted either way.',
+        [
+          { value: 'off', label: 'Off' },
+          { value: 'on', label: 'On' }
+        ]
+      )
     ],
-    status: (s) => `${s.storage === 'cookies' ? 'Sets cookies' : 'Sets no cookies'}, and ${s.recordings === 'on' ? 'records sessions where your PostHog project allows' : 'records no sessions'}.`,
+    status: (s) =>
+      `${s.storage === 'cookies' ? 'Sets cookies' : 'Sets no cookies'}, and ${s.recordings === 'on' ? 'records sessions where your PostHog project allows' : 'records no sessions'}.`,
     // The key and the addresses are checked to need no escaping, and JSON writes them as script strings all the same.
     tags: (s) => {
       const options = {
@@ -1220,11 +1393,26 @@ export const INTEGRATIONS: readonly Integration[] = [
     }),
     origins: Object.values(POSTHOG_REGIONS).flatMap((r) => [r.api, r.assets]),
     // Its code, its settings, and where it sends events, flags and recordings, at the proxy.
-    ownRequests: (s) => (s.host ? [POSTHOG_SCRIPT_PATH, `/array/${s.apiKey}/config.js`, `/array/${s.apiKey}/config`, '/i/v0/e/', '/e/', '/flags/', '/decide/', '/s/'].map((p) => `${s.host}${p}`) : []),
+    ownRequests: (s) =>
+      s.host
+        ? [
+            POSTHOG_SCRIPT_PATH,
+            `/array/${s.apiKey}/config.js`,
+            `/array/${s.apiKey}/config`,
+            '/i/v0/e/',
+            '/e/',
+            '/flags/',
+            '/decide/',
+            '/s/'
+          ].map((p) => `${s.host}${p}`)
+        : [],
     // posthog.capture takes an event's name and properties (https://posthog.com/docs/product-analytics/capture-events),
     // queued by its snippet until its code has loaded, and sent with its next batch or as the page goes: it returns no
     // promise of the report.
-    formEvent: () => ({ ready: 'window.posthog?.capture', send: `(form) => { window.posthog.capture(${JSON.stringify(FORM_EVENT_NAME)}, { form }); }` }),
+    formEvent: () => ({
+      ready: 'window.posthog?.capture',
+      send: `(form) => { window.posthog.capture(${JSON.stringify(FORM_EVENT_NAME)}, { form }); }`
+    }),
     // Queued by its snippet until its code has loaded (https://posthog.com/docs/product-analytics/capture-events).
     event: () => '(name, url) => window.posthog?.capture?.(name, { url })'
   },
@@ -1261,10 +1449,15 @@ export const INTEGRATIONS: readonly Integration[] = [
         text: matomoHostText,
         problem: matomoHostProblem
       },
-      choice('cookies', 'Cookie use', 'Without cookies, Matomo counts visits but cannot tell a returning visitor from a new one. With cookies it can; where visitors must agree to that first, turn on Ask visitors for consent.', [
-        { value: 'off', label: 'Without cookies' },
-        { value: 'on', label: 'With cookies' }
-      ])
+      choice(
+        'cookies',
+        'Cookie use',
+        'Without cookies, Matomo counts visits but cannot tell a returning visitor from a new one. With cookies it can; where visitors must agree to that first, turn on Ask visitors for consent.',
+        [
+          { value: 'off', label: 'Without cookies' },
+          { value: 'on', label: 'With cookies' }
+        ]
+      )
     ],
     cookies: (s) => matomoCookies(s.siteId),
     setsCookies: (s) => s.cookies === 'on',
@@ -1314,7 +1507,13 @@ export const INTEGRATIONS: readonly Integration[] = [
 ];
 
 /** Words as a search compares them: lower case, without accents or punctuation. */
-const searchWords = (text: string): string[] => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const searchWords = (text: string): string[] =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
 
 /**
  * Whether a service answers a search: each word typed starts a word of its name or of one of its terms, so "GA" finds
@@ -1333,7 +1532,8 @@ export const integrationKeywords = (): string => [...new Set(INTEGRATIONS.flatMa
 /** An integration by its key. */
 export const integration = (id: IntegrationId): Integration => INTEGRATIONS.find((i) => i.id === id)!;
 
-export const isIntegrationId = (v: unknown): v is IntegrationId => typeof v === 'string' && (INTEGRATION_IDS as readonly string[]).includes(v);
+export const isIntegrationId = (v: unknown): v is IntegrationId =>
+  typeof v === 'string' && (INTEGRATION_IDS as readonly string[]).includes(v);
 
 /** The site's integrations as stored, or none when a hand edit left them something other than a set of settings. */
 function ownIntegrations(site: Pick<SiteDoc, 'integrations'>): Record<string, unknown> {
@@ -1342,16 +1542,19 @@ function ownIntegrations(site: Pick<SiteDoc, 'integrations'>): Record<string, un
 }
 
 /** The first key of stored settings that is none of the integration's own, or null. */
-const unknownSetting = (id: IntegrationId, settings: object): string | null => Object.keys(settings).find((k) => !integration(id).fields.some((f) => f.key === k)) ?? null;
+const unknownSetting = (id: IntegrationId, settings: object): string | null =>
+  Object.keys(settings).find((k) => !integration(id).fields.some((f) => f.key === k)) ?? null;
 
 /** The keys under `site.integrations` (a hand edit) that are no integration Builder has. */
-export const unknownIntegrations = (site: Pick<SiteDoc, 'integrations'>): string[] => Object.keys(ownIntegrations(site)).filter((k) => !isIntegrationId(k));
+export const unknownIntegrations = (site: Pick<SiteDoc, 'integrations'>): string[] =>
+  Object.keys(ownIntegrations(site)).filter((k) => !isIntegrationId(k));
 
 /**
  * Whether the website asks each visitor before analytics and marketing load (SiteDoc.privacyConsent): on, or anything a
  * hand edit left there but off, so a typo never loads trackers unasked.
  */
-export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean => site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
+export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean =>
+  site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
 
 /**
  * What an added integration with usable settings says (#3616): only what Builder knows, that its code is in the
@@ -1359,7 +1562,9 @@ export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean => s
  * (the site published, the ID its own, the domain known to the service) only the service's dashboard can tell.
  */
 export const integrationStatus = (site: Pick<SiteDoc, 'privacyConsent'>): string =>
-  asksConsent(site) ? 'Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.' : 'Set up. Its code is on every page of the published website, never in the editor’s preview.';
+  asksConsent(site)
+    ? 'Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.'
+    : 'Set up. Its code is on every page of the published website, never in the editor’s preview.';
 
 /** Why a setting's value (as typed) cannot be used, or null when it can, empty included for an optional one. */
 export function integrationFieldProblem(field: IntegrationField, value: unknown): string | null {
@@ -1398,7 +1603,10 @@ export function integrationProblem(site: Pick<SiteDoc, 'integrations'>, id: Inte
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return 'Its settings are not a set of settings.';
   // A setting it does not have (a misspelt "hots") may have been meant for one it does: none is guessed at.
   const unknown = unknownSetting(id, settings);
-  if (unknown !== null) return `“${unknown}” is not one of its settings (${integration(id).fields.map((f) => f.key).join(', ')}).`;
+  if (unknown !== null)
+    return `“${unknown}” is not one of its settings (${integration(id)
+      .fields.map((f) => f.key)
+      .join(', ')}).`;
   for (const field of integration(id).fields) {
     const value = (settings as Record<string, unknown>)[field.key];
     if (value !== undefined && typeof value !== 'string') return `${field.label}: it is not text.`;
@@ -1415,7 +1623,9 @@ export function addedIntegrations(site: Pick<SiteDoc, 'integrations'>): Integrat
 }
 
 /** The integrations the website runs, with their settings, in the order Site settings lists them. */
-export function usableIntegrations(site: Pick<SiteDoc, 'integrations'>): Array<{ integration: Integration; settings: Record<string, string> }> {
+export function usableIntegrations(
+  site: Pick<SiteDoc, 'integrations'>
+): Array<{ integration: Integration; settings: Record<string, string> }> {
   return INTEGRATIONS.flatMap((i) => {
     const settings = integrationSettings(site, i.id);
     return settings ? [{ integration: i, settings }] : [];
@@ -1423,7 +1633,8 @@ export function usableIntegrations(site: Pick<SiteDoc, 'integrations'>): Array<{
 }
 
 /** The names of the added services that record events (Integration.event), such as clicks on counted links (#3614). */
-export const eventServices = (site: Pick<SiteDoc, 'integrations'>): string[] => usableIntegrations(site).flatMap(({ integration: i }) => (i.event ? [i.name] : []));
+export const eventServices = (site: Pick<SiteDoc, 'integrations'>): string[] =>
+  usableIntegrations(site).flatMap(({ integration: i }) => (i.event ? [i.name] : []));
 
 /** The services Builder offers that record events, by name, in the order Site settings lists them. */
 export const EVENT_SERVICES: readonly string[] = INTEGRATIONS.filter((i) => i.event).map((i) => i.name);
@@ -1440,7 +1651,8 @@ const ownRequests = new Set<string>();
 const ownPaths = new Set<string>();
 
 /** Whether a host is this computer, where Builder serves the builds its hidden windows open. */
-const thisComputer = (hostname: string): boolean => hostname === '127.0.0.1' || hostname === '[::1]' || hostname === 'localhost' || hostname.endsWith('.localhost');
+const thisComputer = (hostname: string): boolean =>
+  hostname === '127.0.0.1' || hostname === '[::1]' || hostname === 'localhost' || hostname.endsWith('.localhost');
 
 /**
  * Remembers the addresses of a site's self-hosted integrations (a Plausible, Umami, Rybbit or GoatCounter at the author's own address, a PostHog proxy),
@@ -1474,13 +1686,19 @@ export function forgetOwnIntegrations(): void {
 }
 
 /** Whether a host is a GoatCounter account's (its collector and dashboard), not GoatCounter's own website. */
-const goatcounterAccount = (hostname: string): boolean => hostname.endsWith(`.${GOATCOUNTER_DOMAIN}`) && hostname !== `www.${GOATCOUNTER_DOMAIN}`;
+const goatcounterAccount = (hostname: string): boolean =>
+  hostname.endsWith(`.${GOATCOUNTER_DOMAIN}`) && hostname !== `www.${GOATCOUNTER_DOMAIN}`;
 
 /** Whether a request is for an integration's code, reports to one, or loads Turnstile: none goes out from Builder's own hidden windows. */
 export function integrationRequest(url: string): boolean {
   try {
     const at = new URL(url);
-    return INTEGRATION_ORIGINS.includes(at.origin) || goatcounterAccount(at.hostname) || ownRequests.has(`${at.origin}${at.pathname}`) || (thisComputer(at.hostname) && ownPaths.has(at.pathname));
+    return (
+      INTEGRATION_ORIGINS.includes(at.origin) ||
+      goatcounterAccount(at.hostname) ||
+      ownRequests.has(`${at.origin}${at.pathname}`) ||
+      (thisComputer(at.hostname) && ownPaths.has(at.pathname))
+    );
   } catch {
     return false;
   }
@@ -1501,7 +1719,8 @@ export function posthogScript(url: string, resourceType: string): boolean {
  * code is left out at any proxy: without it its snippet never starts, so a site whose proxy this run never built (one
  * published before, opened by its address) reports nothing either.
  */
-export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url) || posthogScript(url, resourceType);
+export const quietRequest = (url: string, resourceType: string): boolean =>
+  resourceType === 'ping' || integrationRequest(url) || posthogScript(url, resourceType);
 
 /**
  * The tags of the integrations served from the author's own address (a self-hosted Plausible, Umami, Rybbit or GoatCounter, a PostHog proxy): code from an
@@ -1515,7 +1734,8 @@ export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string[] {
 }
 
 /** Whether an integration, with these settings, sets the cookies it names (Integration.cookies, Integration.setsCookies). */
-export const setsCookies = (i: Integration, settings: Readonly<Record<string, string>>): boolean => !!i.cookies && (i.setsCookies?.(settings) ?? true);
+export const setsCookies = (i: Integration, settings: Readonly<Record<string, string>>): boolean =>
+  !!i.cookies && (i.setsCookies?.(settings) ?? true);
 
 /**
  * The cookies the integrations the website runs set, as one pattern of whole names (RegExp source), or '' when none
@@ -1560,7 +1780,8 @@ export function googleTag(ids: readonly string[], granted: readonly GoogleConsen
 }
 
 /** Whether the website has the Google tag (googleTag): one of its integrations is a Google service. */
-export const usesGoogleTag = (site: Pick<SiteDoc, 'integrations'>): boolean => usableIntegrations(site).some(({ integration: i }) => i.googleTagId);
+export const usesGoogleTag = (site: Pick<SiteDoc, 'integrations'>): boolean =>
+  usableIntegrations(site).some(({ integration: i }) => i.googleTagId);
 
 /**
  * What the services the website runs hear when a visitor's yes no longer holds, before the page reloads
@@ -1569,8 +1790,15 @@ export const usesGoogleTag = (site: Pick<SiteDoc, 'integrations'>): boolean => u
  * a consent API of its own told no (Integration.consent).
  */
 export function consentDenials(site: Pick<SiteDoc, 'integrations'>): string[] {
-  const google = usesGoogleTag(site) ? [`if (Array.isArray(window.dataLayer)) window.dataLayer.push((function () { return arguments; })('consent', 'update', ${GOOGLE_CONSENT_DENIED}));`] : [];
-  return [...google, ...usableIntegrations(site).flatMap(({ integration: i, settings }) => (i.consent ? [i.consent(settings).denied] : []))];
+  const google = usesGoogleTag(site)
+    ? [
+        `if (Array.isArray(window.dataLayer)) window.dataLayer.push((function () { return arguments; })('consent', 'update', ${GOOGLE_CONSENT_DENIED}));`
+      ]
+    : [];
+  return [
+    ...google,
+    ...usableIntegrations(site).flatMap(({ integration: i, settings }) => (i.consent ? [i.consent(settings).denied] : []))
+  ];
 }
 
 /**
@@ -1598,7 +1826,9 @@ export const tellsPageChanges = (site: Pick<SiteDoc, 'integrations'>): boolean =
  * back reloads the page, but a reload the page's own code holds up leaves it in place.
  */
 function pageChangeListener(id: IntegrationId, code: string, consent: boolean): string {
-  const held = consent ? `\n\t\tif (document.documentElement.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept') return;` : '';
+  const held = consent
+    ? `\n\t\tif (document.documentElement.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept') return;`
+    : '';
   return `<script>(() => {\n\tconst mark = Symbol.for(${JSON.stringify(`so-page-changes:${id}`)});\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${code};\n\taddEventListener(${JSON.stringify(PAGE_CHANGE_EVENT)}, (e) => {${held}\n\t\ttell({ url: e.detail.url, title: e.detail.title });\n\t});\n})();</script>`;
 }
 

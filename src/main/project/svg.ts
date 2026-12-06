@@ -5,24 +5,119 @@
  */
 
 const ELEMENTS = new Set([
-  'svg', 'g', 'path', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'rect', 'defs', 'title', 'desc', 'style',
-  'lineargradient', 'radialgradient', 'stop', 'clippath', 'mask', 'pattern', 'symbol', 'use', 'text', 'tspan'
+  'svg',
+  'g',
+  'path',
+  'circle',
+  'ellipse',
+  'line',
+  'polyline',
+  'polygon',
+  'rect',
+  'defs',
+  'title',
+  'desc',
+  'style',
+  'lineargradient',
+  'radialgradient',
+  'stop',
+  'clippath',
+  'mask',
+  'pattern',
+  'symbol',
+  'use',
+  'text',
+  'tspan'
 ]);
 const ATTRIBUTES = new Set([
-  'xmlns', 'viewbox', 'width', 'height', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'd', 'points',
-  'fill', 'fill-rule', 'fill-opacity', 'clip-rule', 'clip-path', 'mask', 'stroke', 'stroke-width', 'stroke-linecap',
-  'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity',
-  'transform', 'id', 'class', 'offset', 'stop-color', 'stop-opacity', 'gradientunits', 'gradienttransform',
-  'spreadmethod', 'fx', 'fy', 'preserveaspectratio', 'patternunits', 'patterncontentunits', 'patterntransform',
-  'clippathunits', 'maskunits', 'maskcontentunits', 'font-family', 'font-size', 'font-weight', 'text-anchor',
-  'dominant-baseline', 'letter-spacing', 'dx', 'dy', 'vector-effect', 'shape-rendering', 'version', 'href', 'xlink:href',
-  'xmlns:xlink', 'visibility', 'display', 'color', 'style', 'font-style', 'mix-blend-mode', 'paint-order', 'data-name'
+  'xmlns',
+  'viewbox',
+  'width',
+  'height',
+  'x',
+  'y',
+  'x1',
+  'x2',
+  'y1',
+  'y2',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'd',
+  'points',
+  'fill',
+  'fill-rule',
+  'fill-opacity',
+  'clip-rule',
+  'clip-path',
+  'mask',
+  'stroke',
+  'stroke-width',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-miterlimit',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'stroke-opacity',
+  'opacity',
+  'transform',
+  'id',
+  'class',
+  'offset',
+  'stop-color',
+  'stop-opacity',
+  'gradientunits',
+  'gradienttransform',
+  'spreadmethod',
+  'fx',
+  'fy',
+  'preserveaspectratio',
+  'patternunits',
+  'patterncontentunits',
+  'patterntransform',
+  'clippathunits',
+  'maskunits',
+  'maskcontentunits',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'text-anchor',
+  'dominant-baseline',
+  'letter-spacing',
+  'dx',
+  'dy',
+  'vector-effect',
+  'shape-rendering',
+  'version',
+  'href',
+  'xlink:href',
+  'xmlns:xlink',
+  'visibility',
+  'display',
+  'color',
+  'style',
+  'font-style',
+  'mix-blend-mode',
+  'paint-order',
+  'data-name'
 ]);
 const CANONICAL: Record<string, string> = {
-  viewbox: 'viewBox', lineargradient: 'linearGradient', radialgradient: 'radialGradient', clippath: 'clipPath',
-  gradientunits: 'gradientUnits', gradienttransform: 'gradientTransform', spreadmethod: 'spreadMethod',
-  preserveaspectratio: 'preserveAspectRatio', patternunits: 'patternUnits', patterncontentunits: 'patternContentUnits',
-  patterntransform: 'patternTransform', clippathunits: 'clipPathUnits', maskunits: 'maskUnits', maskcontentunits: 'maskContentUnits'
+  viewbox: 'viewBox',
+  lineargradient: 'linearGradient',
+  radialgradient: 'radialGradient',
+  clippath: 'clipPath',
+  gradientunits: 'gradientUnits',
+  gradienttransform: 'gradientTransform',
+  spreadmethod: 'spreadMethod',
+  preserveaspectratio: 'preserveAspectRatio',
+  patternunits: 'patternUnits',
+  patterncontentunits: 'patternContentUnits',
+  patterntransform: 'patternTransform',
+  clippathunits: 'clipPathUnits',
+  maskunits: 'maskUnits',
+  maskcontentunits: 'maskContentUnits'
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -32,18 +127,87 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  * and Inkscape export them. Anything else (behaviour, layout of the host page, imports) is dropped.
  */
 const CSS_PROPERTIES = new Set([
-  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit',
-  'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity', 'stop-color', 'stop-opacity', 'clip-rule', 'clip-path',
-  'mask', 'color', 'display', 'visibility', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor',
-  'letter-spacing', 'dominant-baseline', 'mix-blend-mode', 'isolation', 'paint-order', 'vector-effect', 'shape-rendering',
-  'transform', 'transform-origin', 'transform-box', 'enable-background'
+  'fill',
+  'fill-opacity',
+  'fill-rule',
+  'stroke',
+  'stroke-width',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-miterlimit',
+  'stroke-dasharray',
+  'stroke-dashoffset',
+  'stroke-opacity',
+  'opacity',
+  'stop-color',
+  'stop-opacity',
+  'clip-rule',
+  'clip-path',
+  'mask',
+  'color',
+  'display',
+  'visibility',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'text-anchor',
+  'letter-spacing',
+  'dominant-baseline',
+  'mix-blend-mode',
+  'isolation',
+  'paint-order',
+  'vector-effect',
+  'shape-rendering',
+  'transform',
+  'transform-origin',
+  'transform-box',
+  'enable-background'
 ]);
 
 /** The only CSS functions a drawing's values may call: colors, math, transforms, shapes and local url(#id). */
 const CSS_FUNCTIONS = new Set([
-  'url', 'rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'calc', 'min', 'max', 'clamp', 'var',
-  'matrix', 'matrix3d', 'translate', 'translatex', 'translatey', 'translatez', 'translate3d', 'scale', 'scalex', 'scaley', 'scalez', 'scale3d',
-  'rotate', 'rotatex', 'rotatey', 'rotatez', 'rotate3d', 'skew', 'skewx', 'skewy', 'perspective', 'inset', 'circle', 'ellipse', 'polygon'
+  'url',
+  'rgb',
+  'rgba',
+  'hsl',
+  'hsla',
+  'hwb',
+  'lab',
+  'lch',
+  'oklab',
+  'oklch',
+  'color',
+  'calc',
+  'min',
+  'max',
+  'clamp',
+  'var',
+  'matrix',
+  'matrix3d',
+  'translate',
+  'translatex',
+  'translatey',
+  'translatez',
+  'translate3d',
+  'scale',
+  'scalex',
+  'scaley',
+  'scalez',
+  'scale3d',
+  'rotate',
+  'rotatex',
+  'rotatey',
+  'rotatez',
+  'rotate3d',
+  'skew',
+  'skewx',
+  'skewy',
+  'perspective',
+  'inset',
+  'circle',
+  'ellipse',
+  'polygon'
 ]);
 
 /**
@@ -89,7 +253,10 @@ function sanitizeDeclarations(text: string): string {
     const i = decl.indexOf(':');
     if (i < 0) continue;
     const prop = decl.slice(0, i).trim().toLowerCase();
-    const value = decl.slice(i + 1).trim().replace(/\s*!important$/i, '');
+    const value = decl
+      .slice(i + 1)
+      .trim()
+      .replace(/\s*!important$/i, '');
     if (!CSS_PROPERTIES.has(prop) || !value || !safeCssValue(value)) continue;
     out.push(`${prop}:${value}`);
   }
@@ -195,7 +362,8 @@ function decodeEntities(s: string): string {
 /** Real drawings nest a few dozen levels; this keeps the parser's work linear in the file size. */
 const MAX_DEPTH = 256;
 
-const INCOMPLETE = 'it is incomplete: the end of the file is missing, so the copy or download was probably cut short. Copy or download it again, then import the new copy';
+const INCOMPLETE =
+  'it is incomplete: the end of the file is missing, so the copy or download was probably cut short. Copy or download it again, then import the new copy';
 
 /** Returns the sanitized SVG, or throws with a user-facing reason. */
 export function sanitizeSvg(bytes: Buffer): string {
@@ -225,7 +393,8 @@ export function sanitizeSvg(bytes: Buffer): string {
   // A file cut short leaves its root open; what is still open at the end would otherwise be closed for it.
   let rootClosed = false;
   let styleText = '';
-  const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE[^>]*>|<\/\s*([A-Za-z][\w:.-]*)\s*>|<([A-Za-z][\w:.-]*)((?:\s+[^\s=/><]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(\/?)>|([^<]+)|</g;
+  const re =
+    /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<!DOCTYPE[^>]*>|<\/\s*([A-Za-z][\w:.-]*)\s*>|<([A-Za-z][\w:.-]*)((?:\s+[^\s=/><]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(\/?)>|([^<]+)|</g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const [token, closeName, openName, attrText, selfClose, chars] = m;

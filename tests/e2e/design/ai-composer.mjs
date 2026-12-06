@@ -73,7 +73,14 @@ async function shot(state, check, { themes = THEMES, dock = false, keep = false,
     if (!keep) await win.mouse.move(700, 450);
     await pause(150);
     // A busy machine can take a moment to settle what the last event pushed: wait for it, then refuse if it never came.
-    const visible = await win.locator(check).first().waitFor({ state: 'visible', timeout: 6000 }).then(() => true, () => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .waitFor({ state: 'visible', timeout: 6000 })
+      .then(
+        () => true,
+        () => false
+      );
     // The run strip and a waiting question are pushed through several events; on a loaded machine one can be missed.
     // Those states are marked optional: skipped, never written, and listed at the end.
     if (!visible && optional) {
@@ -96,7 +103,8 @@ async function emit(e) {
   await pause(120);
 }
 const openAiTab = async () => {
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await pause(300);
 };
 async function setDockWidth(width) {
@@ -117,12 +125,17 @@ const blur = () => win.evaluate(() => document.activeElement instanceof HTMLElem
 
 // ---- A project to work in, with a provider connected (a placeholder key; nothing is ever sent) ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 const snap = await win.evaluate(() => window.builder.project.snapshot());
 const home = snap.state.pages[snap.state.site.homePageId];
-const libraryImages = Object.values(snap.state.assets.assets).filter((a) => a.kind === 'image').slice(0, 2);
+const libraryImages = Object.values(snap.state.assets.assets)
+  .filter((a) => a.kind === 'image')
+  .slice(0, 2);
 if (libraryImages.length < 2) throw new Error('the sample project has fewer than two images to attach');
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
@@ -157,7 +170,10 @@ await pause(200);
 await shot('focused', '.chat textarea:focus', { keep: true });
 
 // A draft long enough to wrap.
-await ta.pressSequentially('Make this heading shorter and more confident, and keep the line about family-run. Use sentence case and no exclamation marks.', { delay: 0 });
+await ta.pressSequentially(
+  'Make this heading shorter and more confident, and keep the line about family-run. Use sentence case and no exclamation marks.',
+  { delay: 0 }
+);
 await pause(300);
 await shot('draft', '.chat textarea:focus', { keep: true });
 await ta.fill('');
@@ -226,13 +242,26 @@ const runId = 'r_live';
 const t = new Date(Date.UTC(2026, 10, 20, 9, 58)).toISOString();
 const ctx = { pageId: home.id, pageTitle: home.title, selection: null, selectionLabel: 'Heading', viewport: 1280 };
 const liveUser = { id: 'm_lu', role: 'user', text: 'Make the hero heading shorter and more confident', time: t, context: ctx, runId };
-const liveAi = { id: 'm_la', role: 'assistant', text: '', time: t, runId, activities: [], model: { provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' } };
+const liveAi = {
+  id: 'm_la',
+  role: 'assistant',
+  text: '',
+  time: t,
+  runId,
+  activities: [],
+  model: { provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' }
+};
 const done = (id, label) => ({ id, label, status: 'done' });
 await emit({ runId, conversationId: convId, kind: 'status', status: 'preparing' });
 await emit({ runId, conversationId: convId, kind: 'message', message: liveUser });
 await emit({ runId, conversationId: convId, kind: 'message', message: liveAi });
 await emit({ runId, conversationId: convId, kind: 'status', status: 'running' });
-await emit({ runId, conversationId: convId, kind: 'message', message: { ...liveAi, activities: [done('l1', `Reading ${home.title}`), { id: 'l3', label: 'Updating content', status: 'running' }] } });
+await emit({
+  runId,
+  conversationId: convId,
+  kind: 'message',
+  message: { ...liveAi, activities: [done('l1', `Reading ${home.title}`), { id: 'l3', label: 'Updating content', status: 'running' }] }
+});
 await pause(300);
 await blur();
 await shot('running', '.run-strip >> text=Updating content', { optional: true });
@@ -246,7 +275,13 @@ await emit({
   message: {
     ...liveAi,
     activities: [done('l1', `Reading ${home.title}`), { id: 'l4', label: 'Waiting for your answer', status: 'running' }],
-    questions: [{ id: 'q_tone', text: 'Should the heading keep “family-run”, or lead with the service area instead?', choices: ['Keep family-run', 'Lead with the service area'] }]
+    questions: [
+      {
+        id: 'q_tone',
+        text: 'Should the heading keep “family-run”, or lead with the service area instead?',
+        choices: ['Keep family-run', 'Lead with the service area']
+      }
+    ]
   }
 });
 await pause(400);

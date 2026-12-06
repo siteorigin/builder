@@ -1,9 +1,41 @@
 import { Braces, CodeXml, ExternalLink, Search } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { SiteDoc } from '@shared/types';
-import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
-import { addedIntegrations, asksConsent, INTEGRATION_CATEGORIES, INTEGRATIONS, integrationFieldProblem, integrationMatches, integrationProblem, integrationSettings, integrationStatus, setsCookies, usableIntegrations, type Integration, type IntegrationCategory, type IntegrationField } from '@shared/integrations';
-import { readVerification, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, verificationCode, verificationProblem, verificationSet, type VerificationService } from '@shared/site-verification';
+import {
+  GLOBAL_CSS_MAX,
+  globalCssProblem,
+  hasCode,
+  HEAD_CODE_MAX,
+  headCodeByConsent,
+  headCodeProblem,
+  siteHeadCode,
+  type CodeProblem
+} from '@shared/site-code';
+import {
+  addedIntegrations,
+  asksConsent,
+  INTEGRATION_CATEGORIES,
+  INTEGRATIONS,
+  integrationFieldProblem,
+  integrationMatches,
+  integrationProblem,
+  integrationSettings,
+  integrationStatus,
+  setsCookies,
+  usableIntegrations,
+  type Integration,
+  type IntegrationCategory,
+  type IntegrationField
+} from '@shared/integrations';
+import {
+  readVerification,
+  VERIFICATION_INPUT_MAX,
+  VERIFICATION_SERVICES,
+  verificationCode,
+  verificationProblem,
+  verificationSet,
+  type VerificationService
+} from '@shared/site-verification';
 import { ChoiceField, DraftInput, Field, goToCode, Segmented, SwitchRow, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
@@ -24,7 +56,10 @@ export function integrationsScope(site: SiteDoc, turnstile = false): string | un
 
 /** What waits for a visitor's consent on a site that asks: the integrations that run, the forms' Turnstile check, then what the head code holds back. */
 function waitingFor(site: SiteDoc, turnstile: boolean): string[] {
-  const names = [...usableIntegrations(site).map(({ integration }) => integration.name), ...(turnstile ? ['Cloudflare Turnstile in your forms'] : [])];
+  const names = [
+    ...usableIntegrations(site).map(({ integration }) => integration.name),
+    ...(turnstile ? ['Cloudflare Turnstile in your forms'] : [])
+  ];
   return headCodeByConsent(siteHeadCode(site)).waits ? [...names, 'your head code’s scripts and outside resources'] : names;
 }
 
@@ -45,7 +80,8 @@ export function siteCodeScope(site: SiteDoc): string | undefined {
 
 /** A problem a code check found, as a field shows it: where first (a jump to it), then what. */
 type CodeDraftProblem = DraftProblem & { at?: { line: number; column: number }; reason?: string };
-const asDraftProblem = (p: CodeProblem | null): CodeDraftProblem | null => (p ? { message: `Line ${p.line}, column ${p.column}: ${p.message}`, at: { line: p.line, column: p.column }, reason: p.message } : null);
+const asDraftProblem = (p: CodeProblem | null): CodeDraftProblem | null =>
+  p ? { message: `Line ${p.line}, column ${p.column}: ${p.message}`, at: { line: p.line, column: p.column }, reason: p.message } : null;
 
 const revealSection = (id: SiteSettingsSection) => () => revealSiteSection(id);
 
@@ -57,13 +93,50 @@ const revealSection = (id: SiteSettingsSection) => () => revealSiteSection(id);
  * is named beside the label (and describes the field); `example`, what such code looks like, sits under the field
  * while it can be changed.
  */
-function CodeField({ id, label, language, info, example, value: saved, check, limit, rows, keep, section, readOnly, describedBy, onCommit }: { id: string; label: string; language: string; info: ReactNode; example: ReactNode; value: unknown; check: (v: string) => CodeProblem | null; limit: number; rows: number; keep: string; section: SiteSettingsSection; readOnly?: boolean; describedBy?: string; onCommit: (v: string) => unknown }) {
+function CodeField({
+  id,
+  label,
+  language,
+  info,
+  example,
+  value: saved,
+  check,
+  limit,
+  rows,
+  keep,
+  section,
+  readOnly,
+  describedBy,
+  onCommit
+}: {
+  id: string;
+  label: string;
+  language: string;
+  info: ReactNode;
+  example: ReactNode;
+  value: unknown;
+  check: (v: string) => CodeProblem | null;
+  limit: number;
+  rows: number;
+  keep: string;
+  section: SiteSettingsSection;
+  readOnly?: boolean;
+  describedBy?: string;
+  onCommit: (v: string) => unknown;
+}) {
   const value = typeof saved === 'string' ? saved : '';
   const [problem, setProblem] = useState<CodeDraftProblem | null>(null);
   const [dirty, setDirty] = useState(false);
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   // What is wrong with the saved code describes the field only while it shows that code.
-  const savedProblem: CodeDraftProblem | null = !dirty && typeof saved === 'string' ? (hasCode(saved) ? asDraftProblem(check(saved)) : null) : !dirty && saved !== undefined ? { message: 'What is saved here is not text.', reason: 'What is saved here is not text.' } : null;
+  const savedProblem: CodeDraftProblem | null =
+    !dirty && typeof saved === 'string'
+      ? hasCode(saved)
+        ? asDraftProblem(check(saved))
+        : null
+      : !dirty && saved !== undefined
+        ? { message: 'What is saved here is not text.', reason: 'What is saved here is not text.' }
+        : null;
   const shown = problem ?? savedProblem;
   const at = shown?.at;
   // Whether the website still has code of its own here while a draft is refused: saved code it can use.
@@ -84,7 +157,11 @@ function CodeField({ id, label, language, info, example, value: saved, check, li
     <span>
       {at && (
         <>
-          <button type="button" className="code-jump" onClick={() => goToCode(input.current as HTMLTextAreaElement | null, at.line, at.column)}>
+          <button
+            type="button"
+            className="code-jump"
+            onClick={() => goToCode(input.current as HTMLTextAreaElement | null, at.line, at.column)}
+          >
             Line {at.line}, column {at.column}
           </button>
           {': '}
@@ -92,7 +169,13 @@ function CodeField({ id, label, language, info, example, value: saved, check, li
       )}
       {shown.reason ?? shown.message}
       <span className="field-saved site-code-saved">
-        {problem ? (savedUsable ? 'Not saved: the website keeps the code saved before.' : hasCode(value) ? 'Not saved, and the code saved before has a problem too: the website is built without it.' : 'Not saved.') : 'The website is built without it until it is corrected.'}
+        {problem
+          ? savedUsable
+            ? 'Not saved: the website keeps the code saved before.'
+            : hasCode(value)
+              ? 'Not saved, and the code saved before has a problem too: the website is built without it.'
+              : 'Not saved.'
+          : 'The website is built without it until it is corrected.'}
         {problem && !readOnly && ' Esc in the field discards this draft.'}
       </span>
     </span>
@@ -141,7 +224,15 @@ function CodeField({ id, label, language, info, example, value: saved, check, li
  * (shared/site-code.ts). Both are code the author writes by hand, so they change in Developer mode alone; without
  * it, what the site has is shown to read.
  */
-export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; developer: boolean; onChange: (patch: Record<string, unknown>) => unknown }) {
+export function SiteCodeFields({
+  site,
+  developer,
+  onChange
+}: {
+  site: SiteDoc;
+  developer: boolean;
+  onChange: (patch: Record<string, unknown>) => unknown;
+}) {
   const has = hasCode(site.headCode) || hasCode(site.globalCss);
   if (!developer && !has)
     return (
@@ -226,7 +317,8 @@ function placeholderFor(field: IntegrationField, site: SiteDoc): string {
 }
 
 /** The other settings a value pasted into one names, where they differ from what `current` gives for them. */
-const filledBy = (field: IntegrationField, value: string, current: (key: string) => string): Array<[string, string]> => Object.entries(field.fills?.(value) ?? {}).filter(([key, v]) => current(key) !== v);
+const filledBy = (field: IntegrationField, value: string, current: (key: string) => string): Array<[string, string]> =>
+  Object.entries(field.fills?.(value) ?? {}).filter(([key, v]) => current(key) !== v);
 
 /**
  * Why what is typed for a setting cannot be used: its own problem, or that of a setting it names. One that names its
@@ -237,7 +329,10 @@ function typedProblem({ fields }: Integration, field: IntegrationField, value: s
   const own = Object.hasOwn(filled, field.key) ? null : integrationFieldProblem(field, value);
   if (own) return own;
   for (const [key, v] of Object.entries(filled)) {
-    const problem = integrationFieldProblem(fields.find((f) => f.key === key)!, v);
+    const problem = integrationFieldProblem(
+      fields.find((f) => f.key === key)!,
+      v
+    );
     if (problem) return problem;
   }
   return null;
@@ -270,15 +365,21 @@ function IntegrationLinks({ integration: { id, name, fields, links, setup }, set
 }
 
 /** The settings typed in an integration's Add form, as the operation takes them: what is typed, kept as its setting keeps it. */
-const typedSettings = ({ fields }: Integration, typed: Record<string, string>) => Object.fromEntries(fields.map((f) => [f.key, f.text(typed[f.key] ?? '')]));
+const typedSettings = ({ fields }: Integration, typed: Record<string, string>) =>
+  Object.fromEntries(fields.map((f) => [f.key, f.text(typed[f.key] ?? '')]));
 
 /** The services as they are listed: group by group, the most used first in each. */
-const LISTED: readonly Integration[] = INTEGRATION_CATEGORIES.flatMap((c) => INTEGRATIONS.filter((i) => i.category === c.id).sort((a, b) => a.rank - b.rank));
+const LISTED: readonly Integration[] = INTEGRATION_CATEGORIES.flatMap((c) =>
+  INTEGRATIONS.filter((i) => i.category === c.id).sort((a, b) => a.rank - b.rank)
+);
 
 type CategoryFilter = 'all' | IntegrationCategory;
 
 /** The filters offered: All, then each group that has a service. */
-const FILTERS: Array<{ value: CategoryFilter; label: string }> = [{ value: 'all', label: 'All' }, ...INTEGRATION_CATEGORIES.filter((c) => LISTED.some((i) => i.category === c.id)).map((c) => ({ value: c.id, label: c.label }))];
+const FILTERS: Array<{ value: CategoryFilter; label: string }> = [
+  { value: 'all', label: 'All' },
+  ...INTEGRATION_CATEGORIES.filter((c) => LISTED.some((i) => i.category === c.id)).map((c) => ({ value: c.id, label: c.label }))
+];
 
 /**
  * Site settings' Integrations section: services the website works with, each added from what it needs (its site ID,
@@ -292,7 +393,15 @@ const FILTERS: Array<{ value: CategoryFilter; label: string }> = [{ value: 'all'
  * row stays with it as the list is narrowed or the row moves. A service being added, one with a setting typed or
  * refused and not saved, and those worked in since the search or filter changed stay in view whatever it says.
  */
-export function IntegrationFields({ site, turnstile = false, onChange }: { site: SiteDoc; turnstile?: boolean; onChange: (patch: Record<string, unknown>) => unknown }) {
+export function IntegrationFields({
+  site,
+  turnstile = false,
+  onChange
+}: {
+  site: SiteDoc;
+  turnstile?: boolean;
+  onChange: (patch: Record<string, unknown>) => unknown;
+}) {
   const added = addedIntegrations(site);
   // The integration being added, and what is typed for it, by setting.
   const [adding, setAdding] = useState<string | null>(null);
@@ -330,7 +439,12 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
   // Cancel and Escape take the form away with the focus in it: it goes to the service's Add button.
   const cancelAdding = (id: Integration['id']) => ((follow.current = { id, added: false }), stopAdding());
   const matches = (i: Integration) => (filter === 'all' || i.category === filter) && integrationMatches(i, query);
-  const busy = (id: string) => adding === id || kept.has(id) || (added.includes(id as Integration['id']) && (Object.entries(unsaved).some(([k, v]) => v && k.startsWith(`${id}.`)) || Object.entries(problems).some(([k, v]) => v && k.startsWith(`${id}.`))));
+  const busy = (id: string) =>
+    adding === id ||
+    kept.has(id) ||
+    (added.includes(id as Integration['id']) &&
+      (Object.entries(unsaved).some(([k, v]) => v && k.startsWith(`${id}.`)) ||
+        Object.entries(problems).some(([k, v]) => v && k.startsWith(`${id}.`))));
   const shows = (i: Integration) => matches(i) || busy(i.id);
   const found = LISTED.filter(matches).length;
   // A service removed any way (its button, Undo, the assistant) takes its fields, and what was wrong in them, with it.
@@ -347,7 +461,12 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
   // The headings and rows in order, as one list of siblings.
   const groups = [
     { key: 'added', heading: 'Added', note: null as string | null, items: mine },
-    ...INTEGRATION_CATEGORIES.map((c) => ({ key: c.id as string, heading: c.heading as string, note: c.note as string | null, items: LISTED.filter((i) => i.category === c.id && !added.includes(i.id)) }))
+    ...INTEGRATION_CATEGORIES.map((c) => ({
+      key: c.id as string,
+      heading: c.heading as string,
+      note: c.note as string | null,
+      items: LISTED.filter((i) => i.category === c.id && !added.includes(i.id))
+    }))
   ].filter((g) => g.items.length);
   const asks = asksConsent(site);
   const waiting = waitingFor(site, turnstile);
@@ -358,7 +477,13 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
         checked={asks}
         onChange={(v) => onChange({ privacyConsent: v })}
         label="Ask visitors for consent"
-        hint={asks ? (waiting.length ? `Waits until a visitor accepts: ${listed(waiting)}.` : 'Nothing here waits for consent yet, so visitors are not asked.') : 'Turn on to ask each visitor before analytics and advertising load.'}
+        hint={
+          asks
+            ? waiting.length
+              ? `Waits until a visitor accepts: ${listed(waiting)}.`
+              : 'Nothing here waits for consent yet, so visitors are not asked.'
+            : 'Turn on to ask each visitor before analytics and advertising load.'
+        }
         info="Integrations, the forms’ Cloudflare Turnstile checks, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
       {/* The services, one row each: a list under the switch that governs them all. */}
@@ -392,179 +517,272 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
       </p>
       {!found && (
         <div className="site-integration-none">
-          <p>{query.trim() ? `No services match “${query.trim()}”${filter === 'all' ? '' : ' in this category'}.` : 'No services in this category.'}</p>
+          <p>
+            {query.trim()
+              ? `No services match “${query.trim()}”${filter === 'all' ? '' : ' in this category'}.`
+              : 'No services in this category.'}
+          </p>
           <button type="button" className="btn btn-sm" onClick={() => (search(''), narrow('all'), searchRef.current?.focus())}>
             Show all services
           </button>
         </div>
       )}
       <div className="site-integrations" ref={listRef}>
-      {groups.flatMap((group) => [
-        <div className="site-integration-group" key={`group-${group.key}`} hidden={!group.items.some(shows)}>
-          <h4>{group.heading}</h4>
-          {group.note && <p>{group.note}</p>}
-        </div>,
-        ...group.items.map((integration) => {
-        const { id, name, summary, fields } = integration;
-        const on = added.includes(id);
-        const own = on ? ((site.integrations as Record<string, unknown> | undefined)?.[id] as Record<string, unknown> | undefined) : undefined;
-        const raw = (field: IntegrationField): unknown => (own && typeof own === 'object' ? own[field.key] : undefined);
-        const saved = (field: IntegrationField) => field.text(raw(field));
-        // Added, but with a setting a hand edit left unusable: the website is built without it until it is corrected.
-        const usable = on ? integrationSettings(site, id) : null;
-        const working = !!usable;
-        const broken = on && !working ? fields.find((f) => (raw(f) !== undefined && typeof raw(f) !== 'string') || integrationFieldProblem(f, raw(f))) : undefined;
-        // A hand edit's problem no field shows: a setting it does not have, or settings that are not a set of them.
-        const otherProblem = on && !working && !broken ? integrationProblem(site, id) : null;
-        const add = async (e: FormEvent) => {
-          e.preventDefault();
-          // An address typed rather than pasted names another setting too: it is shown there before anything is saved.
-          const named = fields.flatMap((f) => filledBy(f, typed[f.key] ?? '', (key) => fields.find((other) => other.key === key)!.text(typed[key] ?? '')).length ? [f] : []);
-          if (named.length) {
-            setAddProblem(null);
-            return setTyped((t) => Object.fromEntries([...Object.entries(t), ...named.flatMap((f) => [[f.key, f.text(t[f.key])], ...Object.entries(f.fills!(t[f.key])!)])]));
-          }
-          for (const field of fields) {
-            const p = integrationFieldProblem(field, typed[field.key] ?? '');
-            if (p) return setAddProblem({ key: field.key, message: p });
-          }
-          // The form keeps what was typed until the change is taken: refused (the AI is changing the site), it is still there.
-          setSaving(true);
-          const settings = Object.fromEntries(Object.entries(typedSettings(integration, typed)).filter(([, v]) => v !== ''));
-          // Both before the change is sent: the project can show the service added before the call returns.
-          const to = { id, added: true };
-          follow.current = to;
-          keep(id);
-          const done = await onChange({ integrations: { [id]: settings } });
-          setSaving(false);
-          if (done !== null) stopAdding();
-          else if (follow.current === to) follow.current = null;
-        };
-        return (
-          <div className={`site-integration${on ? ' on' : ''}`} key={id} data-integration={id} hidden={!shows(integration)} onFocus={() => keep(id)} role="group" aria-labelledby={`integration-${id}`}>
-            <div className="site-integration-head">
-              <div className="site-integration-name">
-                <span id={`integration-${id}`}>{name}</span>
-                <span className="site-integration-summary" id={`integration-${id}-summary`}>
-                  {usable ? `${integrationStatus(site)}${integration.status ? ` ${integration.status(usable)}` : ''}` : on ? `Added, but left out of the website until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.${otherProblem ? ` ${otherProblem}` : ''}` : summary}
-                  {on && setsCookies(integration, usable ?? {}) && !asks && ' It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'}
-                </span>
-              </div>
-              {on ? (
-                <button
-                  type="button"
-                  className="btn btn-sm site-integration-toggle"
-                  aria-describedby={`integration-${id}-summary`}
-                  onClick={async () => {
-                    const to = { id, added: false };
-                    follow.current = to;
-                    keep(id);
-                    // Refused, the row stays added, with what is typed in it.
-                    if ((await onChange({ integrations: { [id]: null } })) === null && follow.current === to) follow.current = null;
-                  }}
-                >
-                  Remove<span className="sr-only"> {name}</span>
-                </button>
-              ) : (
-                adding !== id && (
-                  <button type="button" className="btn btn-sm site-integration-toggle" aria-describedby={`integration-${id}-summary`} disabled={saving} onClick={() => (setAdding(id), setTyped({}), setAddProblem(null))}>
-                    Add<span className="sr-only"> {name}</span>
-                  </button>
-                )
-              )}
-            </div>
-            <IntegrationLinks integration={integration} setup={on || adding === id} />
-            {on &&
-              fields.map((field) => {
-                const stored = raw(field);
-                if (field.options) {
-                  // A choice saves as soon as it is made. One a hand edit left unusable shows none chosen, with why.
-                  const value = stored === undefined || typeof stored === 'string' ? field.text(stored) : null;
-                  const chosen = value !== null && field.options.some((o) => o.value === value) ? value : null;
-                  const shown = chosen ? null : typeof stored === 'string' ? integrationFieldProblem(field, stored) : 'What is saved here is not text.';
-                  // Choosing what is already in effect (the default, while none is saved) changes nothing.
-                  return <ChoiceField key={field.key} full label={fieldLabel(field)} info={field.info} error={shown} value={chosen} options={[...field.options]} onChange={(v) => (v === chosen ? undefined : onChange({ integrations: { [id]: { [field.key]: v } } }))} />;
-                }
-                // What a hand edit left that is not text shows as it is stored, so clearing it saves.
-                const value = stored === undefined || typeof stored === 'string' ? saved(field) : JSON.stringify(stored);
-                const problem = problems[`${id}.${field.key}`];
-                const savedProblem = problem ? null : stored !== undefined && typeof stored !== 'string' ? 'What is saved here is not text.' : value || !field.optional ? integrationFieldProblem(field, value) : null;
-                const shown = problem?.message ?? savedProblem;
-                return (
-                  <Field key={field.key} label={fieldLabel(field)} info={field.info} error={shown && <span role={problem ? 'alert' : undefined}>{shown}{problem && <span className="field-saved"> Not saved.</span>}</span>}>
-                    <DraftInput
-                      id={`integration-${id}-${field.key}`}
-                      code={{}}
-                      // An address is cut down to what is kept before its length counts (its check).
-                      limit={field.takesAddress ? undefined : field.max}
-                      quietCount
-                      value={value}
-                      placeholder={placeholderFor(field, site)}
-                      reveal={revealSection('site-integrations')}
-                      check={(v) => {
-                        const p = typedProblem(integration, field, v);
-                        return p ? { message: p } : null;
-                      }}
-                      onProblem={(p) => setProblems((all) => ({ ...all, [`${id}.${field.key}`]: p }))}
-                      onDirty={(dirty) => (dirty && keep(id), setUnsaved((all) => (!!all[`${id}.${field.key}`] === dirty ? all : { ...all, [`${id}.${field.key}`]: dirty })))}
-                      onCommit={(v) => {
-                        const same = typeof stored === 'string' ? field.text(v) === value : stored === undefined && field.text(v) === '';
-                        // What a pasted address names is saved with it in one change, even where it matches what was there:
-                        // the two go together, so one changed meanwhile (by the AI) is noticed.
-                        if (same && !filledBy(field, v, (key) => String(own?.[key] ?? '')).length) return undefined;
-                        const others = Object.entries(field.fills?.(v) ?? {});
-                        return onChange({ integrations: { [id]: Object.fromEntries([[field.key, field.text(v)], ...others]) } });
-                      }}
-                    />
-                  </Field>
+        {groups.flatMap((group) => [
+          <div className="site-integration-group" key={`group-${group.key}`} hidden={!group.items.some(shows)}>
+            <h4>{group.heading}</h4>
+            {group.note && <p>{group.note}</p>}
+          </div>,
+          ...group.items.map((integration) => {
+            const { id, name, summary, fields } = integration;
+            const on = added.includes(id);
+            const own = on
+              ? ((site.integrations as Record<string, unknown> | undefined)?.[id] as Record<string, unknown> | undefined)
+              : undefined;
+            const raw = (field: IntegrationField): unknown => (own && typeof own === 'object' ? own[field.key] : undefined);
+            const saved = (field: IntegrationField) => field.text(raw(field));
+            // Added, but with a setting a hand edit left unusable: the website is built without it until it is corrected.
+            const usable = on ? integrationSettings(site, id) : null;
+            const working = !!usable;
+            const broken =
+              on && !working
+                ? fields.find((f) => (raw(f) !== undefined && typeof raw(f) !== 'string') || integrationFieldProblem(f, raw(f)))
+                : undefined;
+            // A hand edit's problem no field shows: a setting it does not have, or settings that are not a set of them.
+            const otherProblem = on && !working && !broken ? integrationProblem(site, id) : null;
+            const add = async (e: FormEvent) => {
+              e.preventDefault();
+              // An address typed rather than pasted names another setting too: it is shown there before anything is saved.
+              const named = fields.flatMap((f) =>
+                filledBy(f, typed[f.key] ?? '', (key) => fields.find((other) => other.key === key)!.text(typed[key] ?? '')).length
+                  ? [f]
+                  : []
+              );
+              if (named.length) {
+                setAddProblem(null);
+                return setTyped((t) =>
+                  Object.fromEntries([
+                    ...Object.entries(t),
+                    ...named.flatMap((f) => [[f.key, f.text(t[f.key])], ...Object.entries(f.fills!(t[f.key])!)])
+                  ])
                 );
-              })}
-            {!on && adding === id && (
-              <form className="site-integration-add" onSubmit={add} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.preventDefault(), cancelAdding(id))}>
-                {fields.map((field, i) =>
-                  field.options ? (
-                    // While Add saves, what it shows is what is being saved: the choices hold still.
-                    <ChoiceField key={field.key} full label={fieldLabel(field)} info={field.info} value={field.text(typed[field.key] ?? '')} options={field.options.map((o) => ({ ...o, disabled: saving }))} onChange={(v) => (setTyped((t) => ({ ...t, [field.key]: v })), setAddProblem(null))} />
-                  ) : (
-                  <Field key={field.key} label={fieldLabel(field)} info={field.info} error={addProblem?.key === field.key && <span role="alert">{addProblem.message}</span>}>
-                    <input
-                      id={`integration-${id}-new-${field.key}`}
-                      className="input code"
-                      value={typed[field.key] ?? ''}
-                      readOnly={saving}
-                      maxLength={field.takesAddress ? undefined : field.max}
-                      placeholder={placeholderFor(field, site)}
-                      spellCheck={false}
-                      autoCorrect="off"
-                      autoCapitalize="off"
-                      autoComplete="off"
-                      autoFocus={i === 0}
-                      aria-describedby={i === 0 && integration.setup ? `integration-${id}-setup` : undefined}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        // Pasted or dropped, an address that names other settings fills them in at once.
-                        const fills = (e.nativeEvent as InputEvent).inputType?.startsWith('insertFrom') ? field.fills?.(v) : null;
-                        setTyped((t) => ({ ...t, [field.key]: fills ? field.text(v) : v, ...fills }));
-                        setAddProblem(null);
+              }
+              for (const field of fields) {
+                const p = integrationFieldProblem(field, typed[field.key] ?? '');
+                if (p) return setAddProblem({ key: field.key, message: p });
+              }
+              // The form keeps what was typed until the change is taken: refused (the AI is changing the site), it is still there.
+              setSaving(true);
+              const settings = Object.fromEntries(Object.entries(typedSettings(integration, typed)).filter(([, v]) => v !== ''));
+              // Both before the change is sent: the project can show the service added before the call returns.
+              const to = { id, added: true };
+              follow.current = to;
+              keep(id);
+              const done = await onChange({ integrations: { [id]: settings } });
+              setSaving(false);
+              if (done !== null) stopAdding();
+              else if (follow.current === to) follow.current = null;
+            };
+            return (
+              <div
+                className={`site-integration${on ? ' on' : ''}`}
+                key={id}
+                data-integration={id}
+                hidden={!shows(integration)}
+                onFocus={() => keep(id)}
+                role="group"
+                aria-labelledby={`integration-${id}`}
+              >
+                <div className="site-integration-head">
+                  <div className="site-integration-name">
+                    <span id={`integration-${id}`}>{name}</span>
+                    <span className="site-integration-summary" id={`integration-${id}-summary`}>
+                      {usable
+                        ? `${integrationStatus(site)}${integration.status ? ` ${integration.status(usable)}` : ''}`
+                        : on
+                          ? `Added, but left out of the website until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.${otherProblem ? ` ${otherProblem}` : ''}`
+                          : summary}
+                      {on &&
+                        setsCookies(integration, usable ?? {}) &&
+                        !asks &&
+                        ' It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'}
+                    </span>
+                  </div>
+                  {on ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm site-integration-toggle"
+                      aria-describedby={`integration-${id}-summary`}
+                      onClick={async () => {
+                        const to = { id, added: false };
+                        follow.current = to;
+                        keep(id);
+                        // Refused, the row stays added, with what is typed in it.
+                        if ((await onChange({ integrations: { [id]: null } })) === null && follow.current === to) follow.current = null;
                       }}
-                    />
-                  </Field>
-                  )
-                )}
-                <div className="site-integration-actions">
-                  <button type="button" className="btn btn-sm" disabled={saving} onClick={() => cancelAdding(id)}>
-                    Cancel<span className="sr-only"> adding {name}</span>
-                  </button>
-                  <button type="submit" className="btn btn-sm btn-primary" disabled={saving}>
-                    Add<span className="sr-only"> {name}</span>
-                  </button>
+                    >
+                      Remove<span className="sr-only"> {name}</span>
+                    </button>
+                  ) : (
+                    adding !== id && (
+                      <button
+                        type="button"
+                        className="btn btn-sm site-integration-toggle"
+                        aria-describedby={`integration-${id}-summary`}
+                        disabled={saving}
+                        onClick={() => (setAdding(id), setTyped({}), setAddProblem(null))}
+                      >
+                        Add<span className="sr-only"> {name}</span>
+                      </button>
+                    )
+                  )}
                 </div>
-              </form>
-            )}
-          </div>
-        );
-        })
-      ])}
+                <IntegrationLinks integration={integration} setup={on || adding === id} />
+                {on &&
+                  fields.map((field) => {
+                    const stored = raw(field);
+                    if (field.options) {
+                      // A choice saves as soon as it is made. One a hand edit left unusable shows none chosen, with why.
+                      const value = stored === undefined || typeof stored === 'string' ? field.text(stored) : null;
+                      const chosen = value !== null && field.options.some((o) => o.value === value) ? value : null;
+                      const shown = chosen
+                        ? null
+                        : typeof stored === 'string'
+                          ? integrationFieldProblem(field, stored)
+                          : 'What is saved here is not text.';
+                      // Choosing what is already in effect (the default, while none is saved) changes nothing.
+                      return (
+                        <ChoiceField
+                          key={field.key}
+                          full
+                          label={fieldLabel(field)}
+                          info={field.info}
+                          error={shown}
+                          value={chosen}
+                          options={[...field.options]}
+                          onChange={(v) => (v === chosen ? undefined : onChange({ integrations: { [id]: { [field.key]: v } } }))}
+                        />
+                      );
+                    }
+                    // What a hand edit left that is not text shows as it is stored, so clearing it saves.
+                    const value = stored === undefined || typeof stored === 'string' ? saved(field) : JSON.stringify(stored);
+                    const problem = problems[`${id}.${field.key}`];
+                    const savedProblem = problem
+                      ? null
+                      : stored !== undefined && typeof stored !== 'string'
+                        ? 'What is saved here is not text.'
+                        : value || !field.optional
+                          ? integrationFieldProblem(field, value)
+                          : null;
+                    const shown = problem?.message ?? savedProblem;
+                    return (
+                      <Field
+                        key={field.key}
+                        label={fieldLabel(field)}
+                        info={field.info}
+                        error={
+                          shown && (
+                            <span role={problem ? 'alert' : undefined}>
+                              {shown}
+                              {problem && <span className="field-saved"> Not saved.</span>}
+                            </span>
+                          )
+                        }
+                      >
+                        <DraftInput
+                          id={`integration-${id}-${field.key}`}
+                          code={{}}
+                          // An address is cut down to what is kept before its length counts (its check).
+                          limit={field.takesAddress ? undefined : field.max}
+                          quietCount
+                          value={value}
+                          placeholder={placeholderFor(field, site)}
+                          reveal={revealSection('site-integrations')}
+                          check={(v) => {
+                            const p = typedProblem(integration, field, v);
+                            return p ? { message: p } : null;
+                          }}
+                          onProblem={(p) => setProblems((all) => ({ ...all, [`${id}.${field.key}`]: p }))}
+                          onDirty={(dirty) => (
+                            dirty && keep(id),
+                            setUnsaved((all) => (!!all[`${id}.${field.key}`] === dirty ? all : { ...all, [`${id}.${field.key}`]: dirty }))
+                          )}
+                          onCommit={(v) => {
+                            const same =
+                              typeof stored === 'string' ? field.text(v) === value : stored === undefined && field.text(v) === '';
+                            // What a pasted address names is saved with it in one change, even where it matches what was there:
+                            // the two go together, so one changed meanwhile (by the AI) is noticed.
+                            if (same && !filledBy(field, v, (key) => String(own?.[key] ?? '')).length) return undefined;
+                            const others = Object.entries(field.fills?.(v) ?? {});
+                            return onChange({ integrations: { [id]: Object.fromEntries([[field.key, field.text(v)], ...others]) } });
+                          }}
+                        />
+                      </Field>
+                    );
+                  })}
+                {!on && adding === id && (
+                  <form
+                    className="site-integration-add"
+                    onSubmit={add}
+                    onKeyDown={(e) => e.key === 'Escape' && !saving && (e.preventDefault(), cancelAdding(id))}
+                  >
+                    {fields.map((field, i) =>
+                      field.options ? (
+                        // While Add saves, what it shows is what is being saved: the choices hold still.
+                        <ChoiceField
+                          key={field.key}
+                          full
+                          label={fieldLabel(field)}
+                          info={field.info}
+                          value={field.text(typed[field.key] ?? '')}
+                          options={field.options.map((o) => ({ ...o, disabled: saving }))}
+                          onChange={(v) => (setTyped((t) => ({ ...t, [field.key]: v })), setAddProblem(null))}
+                        />
+                      ) : (
+                        <Field
+                          key={field.key}
+                          label={fieldLabel(field)}
+                          info={field.info}
+                          error={addProblem?.key === field.key && <span role="alert">{addProblem.message}</span>}
+                        >
+                          <input
+                            id={`integration-${id}-new-${field.key}`}
+                            className="input code"
+                            value={typed[field.key] ?? ''}
+                            readOnly={saving}
+                            maxLength={field.takesAddress ? undefined : field.max}
+                            placeholder={placeholderFor(field, site)}
+                            spellCheck={false}
+                            autoCorrect="off"
+                            autoCapitalize="off"
+                            autoComplete="off"
+                            autoFocus={i === 0}
+                            aria-describedby={i === 0 && integration.setup ? `integration-${id}-setup` : undefined}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              // Pasted or dropped, an address that names other settings fills them in at once.
+                              const fills = (e.nativeEvent as InputEvent).inputType?.startsWith('insertFrom') ? field.fills?.(v) : null;
+                              setTyped((t) => ({ ...t, [field.key]: fills ? field.text(v) : v, ...fills }));
+                              setAddProblem(null);
+                            }}
+                          />
+                        </Field>
+                      )
+                    )}
+                    <div className="site-integration-actions">
+                      <button type="button" className="btn btn-sm" disabled={saving} onClick={() => cancelAdding(id)}>
+                        Cancel<span className="sr-only"> adding {name}</span>
+                      </button>
+                      <button type="submit" className="btn btn-sm btn-primary" disabled={saving}>
+                        Add<span className="sr-only"> {name}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            );
+          })
+        ])}
       </div>
     </>
   );
@@ -576,10 +794,19 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
  * <meta> tag can be pasted; only the code is kept, and the published website writes the tag. "" removes it. Each
  * service's change is labelled with its name, so an edit held while the AI works says which one it is.
  */
-export function VerificationFields({ site, onChange }: { site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown }) {
+export function VerificationFields({
+  site,
+  onChange
+}: {
+  site: SiteDoc;
+  onChange: (patch: Record<string, unknown>, label: string) => unknown;
+}) {
   return (
     <>
-      <p className="site-code-note">Proves to a search engine that the website is yours. Paste the code, or the whole &lt;meta&gt; tag, it gives. The published website adds the tag to every page.</p>
+      <p className="site-code-note">
+        Proves to a search engine that the website is yours. Paste the code, or the whole &lt;meta&gt; tag, it gives. The published website
+        adds the tag to every page.
+      </p>
       {VERIFICATION_SERVICES.map((service) => (
         <VerificationField key={service.id} service={service} site={site} onChange={onChange} />
       ))}
@@ -587,25 +814,50 @@ export function VerificationFields({ site, onChange }: { site: SiteDoc; onChange
   );
 }
 
-function VerificationField({ service, site, onChange }: { service: VerificationService; site: SiteDoc; onChange: (patch: Record<string, unknown>, label: string) => unknown }) {
+function VerificationField({
+  service,
+  site,
+  onChange
+}: {
+  service: VerificationService;
+  site: SiteDoc;
+  onChange: (patch: Record<string, unknown>, label: string) => unknown;
+}) {
   const { id, name, meta } = service;
   // As stored: a hand edit can leave something other than a code, which is shown as text to be corrected.
-  const own: unknown = site.verification && typeof site.verification === 'object' && !Array.isArray(site.verification) ? (site.verification as Record<string, unknown>)[id] : undefined;
+  const own: unknown =
+    site.verification && typeof site.verification === 'object' && !Array.isArray(site.verification)
+      ? (site.verification as Record<string, unknown>)[id]
+      : undefined;
   const saved = typeof own === 'string' ? own : own == null ? '' : JSON.stringify(own);
   // The code the website writes, if any.
   const usable = verificationCode(site, id);
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [dirty, setDirty] = useState(false);
   // Set, but to something the website cannot use: it is built without it until it is corrected.
-  const savedProblem = !dirty && own !== undefined && !usable ? ((typeof own === 'string' ? verificationProblem(id, own) : null) ?? 'What is saved here is not a code.') : null;
+  const savedProblem =
+    !dirty && own !== undefined && !usable
+      ? ((typeof own === 'string' ? verificationProblem(id, own) : null) ?? 'What is saved here is not a code.')
+      : null;
   const shown = problem?.message ?? savedProblem;
   const error = shown && (
     <span role={problem ? 'alert' : undefined}>
-      {shown} <span className="field-saved">{problem ? (usable ? 'Not saved: the website keeps the code saved before.' : 'Not saved.') : 'The website is built without it until it is corrected.'}</span>
+      {shown}{' '}
+      <span className="field-saved">
+        {problem
+          ? usable
+            ? 'Not saved: the website keeps the code saved before.'
+            : 'Not saved.'
+          : 'The website is built without it until it is corrected.'}
+      </span>
     </span>
   );
   return (
-    <Field label={name} info={`The code from the ${meta} <meta> tag ${name} gives when you choose to verify with an HTML tag. Paste the code or the whole tag.`} error={error}>
+    <Field
+      label={name}
+      info={`The code from the ${meta} <meta> tag ${name} gives when you choose to verify with an HTML tag. Paste the code or the whole tag.`}
+      error={error}
+    >
       <DraftInput
         id={`site-verification-${id}`}
         code={{}}

@@ -28,12 +28,16 @@ describe('wxrSiteName', () => {
     expect(wxrSiteName('<channel><item id="1"><title>A post</title></item></channel>')).toBeNull();
     expect(wxrSiteName('<channel><!-- <title>Old Name</title> --><title>New Name</title>')).toBe('New Name');
     expect(wxrSiteName('<channel><title><![CDATA[Studio <!-- archive --> East]]></title>')).toBe('Studio <!-- archive --> East');
-    expect(wxrSiteName('<channel><title><![CDATA[Studio <item> East]]></title><item><title>A post</title></item>')).toBe('Studio <item> East');
+    expect(wxrSiteName('<channel><title><![CDATA[Studio <item> East]]></title><item><title>A post</title></item>')).toBe(
+      'Studio <item> East'
+    );
   });
 
   it('reads CDATA and entities, folds space and stops at a name’s length', () => {
     expect(wxrSiteName('<channel><title><![CDATA[Fish & Chips <Co>]]></title>')).toBe('Fish & Chips <Co>');
-    expect(wxrSiteName('<channel>\n<title>Caf&#233; &amp; Bar &#x2014; &quot;Sea&quot; &bogus;</title>')).toBe('Café & Bar — "Sea" &bogus;');
+    expect(wxrSiteName('<channel>\n<title>Caf&#233; &amp; Bar &#x2014; &quot;Sea&quot; &bogus;</title>')).toBe(
+      'Café & Bar — "Sea" &bogus;'
+    );
     expect(wxrSiteName('<channel><title>  Two\n\tlines  </title>')).toBe('Two lines');
     expect(wxrSiteName('<channel><title>   </title>')).toBeNull();
     expect(wxrSiteName(`<channel><title>${'a'.repeat(200)}</title>`)).toBe('a'.repeat(80));
@@ -46,7 +50,11 @@ describe('wordpressStart', () => {
   it('takes a WordPress export, in UTF-8 or UTF-16, and nothing else', async () => {
     const dir = tmp();
     writeFileSync(join(dir, 'export.xml'), WXR);
-    expect(await wordpressStart(join(dir, 'export.xml'))).toEqual({ path: join(dir, 'export.xml'), file: 'export.xml', siteName: 'Riverside Bakery' });
+    expect(await wordpressStart(join(dir, 'export.xml'))).toEqual({
+      path: join(dir, 'export.xml'),
+      file: 'export.xml',
+      siteName: 'Riverside Bakery'
+    });
     writeFileSync(join(dir, 'utf16.xml'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(WXR, 'utf16le')]));
     expect((await wordpressStart(join(dir, 'utf16.xml')))?.siteName).toBe('Riverside Bakery');
     const be = Buffer.from(WXR, 'utf16le');

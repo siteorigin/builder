@@ -73,7 +73,9 @@ async function openInController() {
   /** The system telling the watches that each of `files` (project-relative, with /) changed, by its own name for it. */
   const tell = (...files: string[]) => {
     for (const f of files) {
-      const root = [...watches.keys()].filter((w) => f.startsWith(`${relative(dir, w).split(sep).join('/')}/`)).sort((x, y) => y.length - x.length)[0];
+      const root = [...watches.keys()]
+        .filter((w) => f.startsWith(`${relative(dir, w).split(sep).join('/')}/`))
+        .sort((x, y) => y.length - x.length)[0];
       expect(root, `no watch covers ${f}`).toBeDefined();
       watches.get(root)!.tell('change', relative(root, join(dir, f)));
     }
@@ -168,7 +170,9 @@ describe('a generated file edited outside the app', () => {
     await vi.waitFor(() => expect(named(session)).toEqual([ROUTE]), WAIT);
     // The page changes in the app while its route is held: the app would write something else there now.
     expect((await c.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Retitled in the app' }] })).ok).toBe(true);
-    const now = (session as unknown as { generate(state: unknown, dev: boolean): Map<string, string> }).generate(session.state, false).get(ROUTE)!;
+    const now = (session as unknown as { generate(state: unknown, dev: boolean): Map<string, string> })
+      .generate(session.state, false)
+      .get(ROUTE)!;
     expect(now).not.toBe(first);
     expect(readFileSync(join(dir, ROUTE), 'utf8')).not.toBe(now);
     expect(named(session)).toEqual([ROUTE]);
@@ -224,7 +228,9 @@ describe('a generated file edited outside the app', () => {
       const modules = Object.keys(files).filter((p) => p.endsWith('/+page.js') && readFileSync(join(dir, p), 'utf8') === STATIC_PAGE_JS);
       expect(modules.length).toBeGreaterThan(0);
       // Another page's route is saved in another editor just as the app writes its replacement.
-      const route = Object.keys(files).find((p) => p.startsWith('src/routes/') && p.endsWith('/+page.svelte') && p !== ROUTE && !modules.includes(p))!;
+      const route = Object.keys(files).find(
+        (p) => p.startsWith('src/routes/') && p.endsWith('/+page.svelte') && p !== ROUTE && !modules.includes(p)
+      )!;
       const file = join(dir, route);
       const theirs = `${readFileSync(file, 'utf8')}\n<script>console.log('theirs');</script>\n`;
       const open = fsp.open.bind(fsp) as (...a: unknown[]) => Promise<unknown>;
@@ -237,7 +243,9 @@ describe('a generated file edited outside the app', () => {
         return open(p, flags, ...rest);
       }) as typeof fsp.open);
       const pageId = Object.keys(s.state.pages).find((id) => route.includes(`/${s.state.pages[id].route.replace(/^\//, '')}/`)) ?? about;
-      expect((await s.apply({ operations: [{ type: 'page.update', pageId, seoTitle: 'Retitled in the app' }] }, { label: 'Retitle' })).ok).toBe(true);
+      expect(
+        (await s.apply({ operations: [{ type: 'page.update', pageId, seoTitle: 'Retitled in the app' }] }, { label: 'Retitle' })).ok
+      ).toBe(true);
       vi.restoreAllMocks();
       expect(fired).toBe(true);
       expect(named(s)).toEqual([route]);

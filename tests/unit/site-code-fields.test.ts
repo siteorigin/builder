@@ -18,7 +18,9 @@ let verificationScope: (site: SiteDoc) => string | undefined;
 let VerificationFields: Fields;
 
 beforeAll(async () => {
-  ({ integrationsScope, siteCodeScope, SiteCodeFields, IntegrationFields, verificationScope, VerificationFields } = (await import(/* @vite-ignore */ PATH)) as {
+  ({ integrationsScope, siteCodeScope, SiteCodeFields, IntegrationFields, verificationScope, VerificationFields } = (await import(
+    /* @vite-ignore */ PATH
+  )) as {
     integrationsScope: typeof integrationsScope;
     siteCodeScope: typeof siteCodeScope;
     SiteCodeFields: Fields;
@@ -31,7 +33,8 @@ beforeAll(async () => {
 const GOOGLE = 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2';
 const BING = '0123456789ABCDEF0123456789ABCDEF';
 const site = (extra: Partial<SiteDoc>) => ({ name: 'Riverside', language: 'en', pageOrder: [], ...extra }) as unknown as SiteDoc;
-const render = (C: Fields, props: { site: SiteDoc; developer?: boolean }) => renderToStaticMarkup(createElement(C, { ...props, onChange: () => undefined }));
+const render = (C: Fields, props: { site: SiteDoc; developer?: boolean }) =>
+  renderToStaticMarkup(createElement(C, { ...props, onChange: () => undefined }));
 
 describe('closed headings', () => {
   it('say which code the site has, and which integrations are added, or how many past two', () => {
@@ -42,7 +45,9 @@ describe('closed headings', () => {
     expect(siteCodeScope(site({ headCode: '<meta name="a" content="b">', globalCss: 'a { color: red }' }))).toBe('Head code and CSS');
     expect(integrationsScope(site({}))).toBeUndefined();
     expect(integrationsScope(site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }))).toBe('Fathom Analytics');
-    expect(integrationsScope(site({ integrations: { fathom: { siteId: 'ABCDEFGH' }, plausible: { site: 'riverside.example' } } }))).toBe('Fathom Analytics and Plausible Analytics');
+    expect(integrationsScope(site({ integrations: { fathom: { siteId: 'ABCDEFGH' }, plausible: { site: 'riverside.example' } } }))).toBe(
+      'Fathom Analytics and Plausible Analytics'
+    );
   });
 
   it('name the search engines the site has a verification code for', () => {
@@ -56,7 +61,9 @@ describe('closed headings', () => {
 describe('Custom code', () => {
   it('asks for Developer mode before any code can be added', () => {
     const html = render(SiteCodeFields, { site: site({}), developer: false });
-    expect(html).toMatch(/Turn on Developer mode to add head code or CSS of your own\. <button type="button" class="link-btn">Open App settings<\/button>/);
+    expect(html).toMatch(
+      /Turn on Developer mode to add head code or CSS of your own\. <button type="button" class="link-btn">Open App settings<\/button>/
+    );
     expect(html).not.toContain('<textarea');
   });
 
@@ -113,7 +120,9 @@ describe('Search engine verification', () => {
     // Something other than a code, or nothing, saved by hand is pointed out too.
     for (const bad of [12345, null]) {
       const shown = render(VerificationFields, { site: site({ verification: { bing: bad } as never }) });
-      expect(shown, JSON.stringify(bad)).toContain('What is saved here is not a code. <span class="field-saved">The website is built without it until it is corrected.');
+      expect(shown, JSON.stringify(bad)).toContain(
+        'What is saved here is not a code. <span class="field-saved">The website is built without it until it is corrected.'
+      );
     }
     expect(render(VerificationFields, { site: site({ verification: { bing: BING } }) })).not.toContain('field-saved');
   });

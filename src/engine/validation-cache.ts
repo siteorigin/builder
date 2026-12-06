@@ -46,7 +46,9 @@ function samePageFields(a: PageDoc, b: PageDoc): boolean {
   const ka = Object.keys(a).filter((k) => !TREE_FIELDS.has(k));
   const kb = Object.keys(b).filter((k) => !TREE_FIELDS.has(k));
   if (ka.length !== kb.length) return false;
-  for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i] || !sameValue((a as unknown as Record<string, unknown>)[ka[i]], (b as unknown as Record<string, unknown>)[kb[i]])) return false;
+  for (let i = 0; i < ka.length; i++)
+    if (ka[i] !== kb[i] || !sameValue((a as unknown as Record<string, unknown>)[ka[i]], (b as unknown as Record<string, unknown>)[kb[i]]))
+      return false;
   return true;
 }
 
@@ -60,7 +62,8 @@ const sameKeys = (a: string[], b: string[]) => a.length === b.length && a.every(
 function sameContext(a: ProjectState, b: ProjectState): boolean {
   const ka = Object.keys(a);
   if (!sameKeys(ka, Object.keys(b))) return false;
-  for (const k of ka) if (k !== 'pages' && (a as unknown as Record<string, unknown>)[k] !== (b as unknown as Record<string, unknown>)[k]) return false;
+  for (const k of ka)
+    if (k !== 'pages' && (a as unknown as Record<string, unknown>)[k] !== (b as unknown as Record<string, unknown>)[k]) return false;
   if (a.pages === b.pages) return true;
   const ids = Object.keys(a.pages);
   if (!sameKeys(ids, Object.keys(b.pages))) return false;
@@ -92,7 +95,8 @@ export class ValidationCache {
     const cards = this.cardProblems(state);
     const broken = JSON.stringify([...new Set(cards.flatMap((p) => p.cards.map(cardKey)))].sort());
     const last = this.last;
-    const context: Context = last && last.themes === themes && last.cards === broken && sameContext(last.state, state) ? last.context : { kept: new Map() };
+    const context: Context =
+      last && last.themes === themes && last.cards === broken && sameContext(last.state, state) ? last.context : { kept: new Map() };
     this.last = { state, themes, cards: broken, context };
     const keeper: Keeper = {
       cards,

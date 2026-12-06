@@ -2,8 +2,25 @@ import { app } from 'electron';
 import { createHash } from 'node:crypto';
 import { promises as fs, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AppSettings, KeyCheck, KeyProviderId, LocalCheck, SettingsPatch, ProviderId, ProviderStatus, ProviderTestResult, RecentProject, SavedLayout } from '@shared/api';
-import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL, SITEORIGIN_AI_ORIGIN, serviceOrigin, type ServiceCheck } from '@shared/siteorigin-ai';
+import type {
+  AppSettings,
+  KeyCheck,
+  KeyProviderId,
+  LocalCheck,
+  SettingsPatch,
+  ProviderId,
+  ProviderStatus,
+  ProviderTestResult,
+  RecentProject,
+  SavedLayout
+} from '@shared/api';
+import {
+  SITEORIGIN_AI_DISCLOSURE,
+  SITEORIGIN_AI_MODEL,
+  SITEORIGIN_AI_ORIGIN,
+  serviceOrigin,
+  type ServiceCheck
+} from '@shared/siteorigin-ai';
 import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
@@ -15,7 +32,15 @@ import { canonicalDir } from '../runtime/policy';
 import { PROVIDER_MODELS } from '@agent/models';
 import type { LocalEndpoint } from '@agent/local';
 import { DEFAULT_SHORTCUTS, normalShortcut, shortcutConflict, type ShortcutSettings } from '@shared/shortcuts';
-import { checkLocalBaseURL, DEFAULT_LOCAL_SETTINGS, localContextWindow, localKeyProblem, localModelFor, localServerKey, type LocalProviderSettings } from '@shared/local';
+import {
+  checkLocalBaseURL,
+  DEFAULT_LOCAL_SETTINGS,
+  localContextWindow,
+  localKeyProblem,
+  localModelFor,
+  localServerKey,
+  type LocalProviderSettings
+} from '@shared/local';
 import { checkRelayUrl } from '@shared/live/relay-url';
 import type { ExternalEditor } from '@shared/code-workspace';
 import { storedEditor } from './external-editor';
@@ -45,7 +70,12 @@ const DEFAULTS: SettingsFile = {
       enabled: true,
       provider: 'openai',
       // No local model is preselected: the running server says what it offers.
-      models: { siteorigin: SITEORIGIN_AI_MODEL.id, openai: PROVIDER_MODELS.openai[0].id, anthropic: PROVIDER_MODELS.anthropic[0].id, local: '' },
+      models: {
+        siteorigin: SITEORIGIN_AI_MODEL.id,
+        openai: PROVIDER_MODELS.openai[0].id,
+        anthropic: PROVIDER_MODELS.anthropic[0].id,
+        local: ''
+      },
       local: DEFAULT_LOCAL_SETTINGS,
       // Nothing changes until the author turns automatic routing on, and no request goes to a paid frontier model on its
       // own until they choose one for it (#3866).
@@ -91,7 +121,9 @@ const keyDigest = (key: string) => createHash('sha256').update(key).digest('hex'
 export async function recordKeyCheck(provider: KeyProviderId, model: string, key: string, r: ProviderTestResult) {
   const now = await getKey(provider).catch(() => null);
   if (now?.key !== key) return;
-  const check: KeyCheck = r.ok ? { ok: true, message: r.message } : { ok: false, message: r.message, ...(r.billing ? { billing: true as const } : {}), ...(r.reason ? { reason: r.reason } : {}) };
+  const check: KeyCheck = r.ok
+    ? { ok: true, message: r.message }
+    : { ok: false, message: r.message, ...(r.billing ? { billing: true as const } : {}), ...(r.reason ? { reason: r.reason } : {}) };
   keyChecks.set(provider, { check, model, digest: keyDigest(key) });
 }
 let checkEpoch = 0;
@@ -145,9 +177,20 @@ export async function loadSettings(): Promise<SettingsFile> {
     // Settings from before models were kept per server hold one local model, chosen for the server saved with it.
     const legacy = raw.settings?.ai?.models?.local;
     const legacyServer = localServerKey(local.baseURL);
-    if (rawLocal?.modelsByServer === undefined && typeof legacy === 'string' && legacy && legacyServer) local.modelsByServer = { [legacyServer]: legacy };
+    if (rawLocal?.modelsByServer === undefined && typeof legacy === 'string' && legacy && legacyServer)
+      local.modelsByServer = { [legacyServer]: legacy };
     cache = {
-      settings: { ...DEFAULTS.settings, ...raw.settings, shortcuts: storedShortcuts(raw.settings?.shortcuts), ai: withLocalModel({ ...DEFAULTS.settings.ai, ...raw.settings?.ai, models: { ...DEFAULTS.settings.ai.models, ...raw.settings?.ai?.models }, local }) },
+      settings: {
+        ...DEFAULTS.settings,
+        ...raw.settings,
+        shortcuts: storedShortcuts(raw.settings?.shortcuts),
+        ai: withLocalModel({
+          ...DEFAULTS.settings.ai,
+          ...raw.settings?.ai,
+          models: { ...DEFAULTS.settings.ai.models, ...raw.settings?.ai?.models },
+          local
+        })
+      },
       recents: raw.recents ?? [],
       trusted: raw.trusted ?? {},
       ...(typeof raw.lastProjectParent === 'string' && raw.lastProjectParent ? { lastProjectParent: raw.lastProjectParent } : {}),
@@ -246,7 +289,8 @@ export function settingsPatch(raw: unknown): SettingsPatch {
       take(from, local, 'allowRemote', bool);
       take(from, local, 'toolMode', (v) => v === 'auto' || v === 'native' || v === 'constrained-json');
       take(from, local, 'contextWindow', any);
-      if (isRecord(from.modelsByServer)) local.modelsByServer = Object.fromEntries(Object.entries(from.modelsByServer).filter(([, id]) => typeof id === 'string'));
+      if (isRecord(from.modelsByServer))
+        local.modelsByServer = Object.fromEntries(Object.entries(from.modelsByServer).filter(([, id]) => typeof id === 'string'));
       ai.local = local;
     }
     patch.ai = ai;
@@ -525,10 +569,21 @@ export async function recents(): Promise<RecentProject[]> {
   return Promise.all(
     s.recents.map(async ({ folderId: _kept, ...r }) => {
       // Checked without blocking: a folder on a share that has stopped answering holds up this card, never every request.
-      const missing = !(await fs.access(join(r.dir, MANIFEST)).then(() => true, () => false));
+      const missing = !(await fs.access(join(r.dir, MANIFEST)).then(
+        () => true,
+        () => false
+      ));
       // Read from the folder each time, so a card says what the project's brief says now, however it was changed.
-      const [description, icon, layout] = missing ? ['', '', null] : await Promise.all([briefDescription(r.dir), siteIcon(r.dir), savedLayout(r.dir)]);
-      return { ...withPin(r, r.pinned === true), missing, ...(description ? { description } : {}), ...(icon ? { icon } : {}), ...(layout ? { layout } : {}) };
+      const [description, icon, layout] = missing
+        ? ['', '', null]
+        : await Promise.all([briefDescription(r.dir), siteIcon(r.dir), savedLayout(r.dir)]);
+      return {
+        ...withPin(r, r.pinned === true),
+        missing,
+        ...(description ? { description } : {}),
+        ...(icon ? { icon } : {}),
+        ...(layout ? { layout } : {})
+      };
     })
   );
 }
@@ -662,14 +717,17 @@ export const isProviderId = (v: unknown): v is ProviderId => typeof v === 'strin
 const isRouting = (v: unknown): v is AiRouting => v === 'automatic' || v === 'fixed';
 /** The providers a key can be saved for: any other name the editor window sends is refused, never stored. */
 const KEY_PROVIDERS: readonly KeyProviderId[] = ['openai', 'anthropic', 'local'];
-export const isKeyProviderId = (v: unknown): v is KeyProviderId => typeof v === 'string' && (KEY_PROVIDERS as readonly string[]).includes(v);
+export const isKeyProviderId = (v: unknown): v is KeyProviderId =>
+  typeof v === 'string' && (KEY_PROVIDERS as readonly string[]).includes(v);
 
 /**
  * The saved key of each known provider: anything else in the file (another name, a value that is not a key) is left out,
  * and a damaged file holds none. Keys that are there but locked or unreadable reject, so a save never replaces them.
  */
 async function readStoredKeys(): Promise<Partial<Record<ProviderId, string>>> {
-  const text = await readCredentialFile(credFile()).catch((e: unknown) => Promise.reject(new Error(unreadableCredentials('Your API keys', e), { cause: e })));
+  const text = await readCredentialFile(credFile()).catch((e: unknown) =>
+    Promise.reject(new Error(unreadableCredentials('Your API keys', e), { cause: e }))
+  );
   let stored: unknown;
   try {
     stored = JSON.parse(text ?? '{}');
@@ -692,7 +750,12 @@ async function readStoredKeys(): Promise<Partial<Record<ProviderId, string>>> {
  */
 export async function keyValues(): Promise<string[]> {
   const text = await readCredentialFile(credFile()).catch((e: unknown) => {
-    throw new Error(e instanceof CredentialsLockedError ? unreadableCredentials('Your API keys', e) : 'Your API keys could not be read, so the website could not be checked for them.', { cause: e });
+    throw new Error(
+      e instanceof CredentialsLockedError
+        ? unreadableCredentials('Your API keys', e)
+        : 'Your API keys could not be read, so the website could not be checked for them.',
+      { cause: e }
+    );
   });
   let stored: unknown = {};
   try {
@@ -700,13 +763,24 @@ export async function keyValues(): Promise<string[]> {
   } catch {
     throw new Error('Your API keys file is damaged, so the website could not be checked for them. Save your keys again in Settings.');
   }
-  const values = stored && typeof stored === 'object' ? Object.values(stored as Record<string, unknown>).filter((v): v is string => typeof v === 'string' && v !== '') : [];
+  const values =
+    stored && typeof stored === 'object'
+      ? Object.values(stored as Record<string, unknown>).filter((v): v is string => typeof v === 'string' && v !== '')
+      : [];
   for (const provider of Object.keys(ENV_KEYS) as ProviderId[]) {
     const env = envKey(provider);
     if (env) values.push(env);
   }
   // The SiteOrigin AI session's secrets too; reading them never starts a session.
-  values.push(...(await siteOriginSession().secrets().catch((e: unknown) => Promise.reject(new Error(`${unreadableCredentials('Your SiteOrigin AI session', e)} The website could not be checked for it.`, { cause: e })))));
+  values.push(
+    ...(await siteOriginSession()
+      .secrets()
+      .catch((e: unknown) =>
+        Promise.reject(
+          new Error(`${unreadableCredentials('Your SiteOrigin AI session', e)} The website could not be checked for it.`, { cause: e })
+        )
+      ))
+  );
   return values;
 }
 
@@ -748,7 +822,10 @@ export async function getKey(provider: KeyProviderId): Promise<{ key: string; so
   return keyFrom(await readStoredKeys(), provider);
 }
 
-function keyFrom(saved: Partial<Record<ProviderId, string>>, provider: ProviderId): { key: string; source: ProviderStatus['source'] } | null {
+function keyFrom(
+  saved: Partial<Record<ProviderId, string>>,
+  provider: ProviderId
+): { key: string; source: ProviderStatus['source'] } | null {
   const stored = saved[provider];
   if (stored) return { key: stored, source: 'stored' };
   const env = envKey(provider);
@@ -808,7 +885,9 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
     models: [],
     ...locked,
     ...(url.ok && url.remote ? { warning: `Project content is sent to ${new URL(url.url).host}, which is not this computer.` } : {}),
-    ...(url.ok && localChecks.has(checkKey(url.url, localModelFor(local))) ? { check: localChecks.get(checkKey(url.url, localModelFor(local)))!.check } : {})
+    ...(url.ok && localChecks.has(checkKey(url.url, localModelFor(local)))
+      ? { check: localChecks.get(checkKey(url.url, localModelFor(local)))!.check }
+      : {})
   });
   return out;
 }
@@ -820,7 +899,14 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
  */
 export async function localEndpoint(ai?: AppSettings['ai']): Promise<LocalEndpoint> {
   const { local } = ai ?? (await loadSettings()).settings.ai;
-  return { baseURL: local.baseURL, allowRemote: local.allowRemote, toolMode: local.toolMode, contextWindow: local.contextWindow, model: localModelFor(local), apiKey: (await getKey('local').catch(() => null))?.key ?? null };
+  return {
+    baseURL: local.baseURL,
+    allowRemote: local.allowRemote,
+    toolMode: local.toolMode,
+    contextWindow: local.contextWindow,
+    model: localModelFor(local),
+    apiKey: (await getKey('local').catch(() => null))?.key ?? null
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -840,7 +926,10 @@ export function siteOriginOrigin(): string {
 
 /** The app's session with the tier, made the first time it is needed; it asks the service for nothing until a request. */
 export function siteOriginSession(): SiteOriginSession {
-  return (session ??= createSiteOriginSession({ origin: siteOriginOrigin(), file: join(app.getPath('userData'), 'siteorigin-ai-session.json') }));
+  return (session ??= createSiteOriginSession({
+    origin: siteOriginOrigin(),
+    file: join(app.getPath('userData'), 'siteorigin-ai-session.json')
+  }));
 }
 
 /** What a request to the tier showed, for Settings and Chat, until the next one. */

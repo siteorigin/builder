@@ -88,7 +88,11 @@ function useInView(ref: RefObject<Element | null>): boolean {
  * pictured, asked for while `active` (the panel is open and the tile in view) and not yet given for the project's
  * revision.
  */
-function useComponentThumb(definitionId: string, active: boolean, variants?: Record<string, string>): { url: string | null; failed: boolean } {
+function useComponentThumb(
+  definitionId: string,
+  active: boolean,
+  variants?: Record<string, string>
+): { url: string | null; failed: boolean } {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const revision = useStore((s) => s.snapshot?.revision);
   const ready = useStore((s) => s.runtime.state === 'ready');
@@ -161,7 +165,10 @@ function contentBox(img: HTMLImageElement): Box | null {
     g.drawImage(img, 0, 0);
     const px = g.getImageData(0, 0, w, h).data;
     const b = (h - 1) * w * 4;
-    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    let x0 = w,
+      y0 = h,
+      x1 = -1,
+      y1 = -1;
     for (let y = 0; y < h; y += 2)
       for (let x = 0; x < w; x += 2) {
         const i = (y * w + x) * 4;
@@ -187,7 +194,10 @@ function frameOf(box: Box | null | undefined, aspect: number): CSSProperties | u
   if (!box || !aspect) return undefined;
   const { w, h } = box;
   const pad = Math.max(12, Math.round((box.x1 - box.x0) * 0.06));
-  let x0 = Math.max(0, box.x0 - pad), x1 = Math.min(w, box.x1 + pad), y0 = Math.max(0, box.y0 - pad), y1 = Math.min(h, box.y1 + pad);
+  let x0 = Math.max(0, box.x0 - pad),
+    x1 = Math.min(w, box.x1 + pad),
+    y0 = Math.max(0, box.y0 - pad),
+    y1 = Math.min(h, box.y1 + pad);
   // Never closer than a quarter of the page's width: a tiny mark would otherwise fill the tile as a blur.
   if (x1 - x0 < w / 4) {
     const c = (x0 + x1) / 2;
@@ -216,7 +226,19 @@ function frameOf(box: Box | null | undefined, aspect: number): CSSProperties | u
  * A project component's thumbnail in Insert, showing the variant options `variants` chooses (by axis ID; none: its
  * default look). Its design sketch stands in while it draws.
  */
-export function ComponentThumb({ definitionId, variants, active, fallback, className }: { definitionId: string; variants?: Record<string, string>; active: boolean; fallback: ReactNode; className?: string }) {
+export function ComponentThumb({
+  definitionId,
+  variants,
+  active,
+  fallback,
+  className
+}: {
+  definitionId: string;
+  variants?: Record<string, string>;
+  active: boolean;
+  fallback: ReactNode;
+  className?: string;
+}) {
   const tile = useRef<HTMLSpanElement>(null);
   const seen = useInView(tile);
   const { url, failed } = useComponentThumb(definitionId, active && seen, variants);
@@ -233,8 +255,27 @@ export function ComponentThumb({ definitionId, variants, active, fallback, class
     redraw((n) => n + 1);
   };
   return (
-    <span ref={tile} className={`insert-lib-thumb component-thumb${className ? ` ${className}` : ''}`} aria-hidden="true" data-definition-id={definitionId} data-variants={selectionOf(variants) || undefined} data-thumb={shot ? 'ready' : failed ? 'failed' : 'pending'}>
-      {shot ? <img className="insert-shot" src={shot} alt="" draggable={false} style={frameOf(boxes.get(shot), aspect)} onLoad={onLoad} onError={() => setBroken(shot)} /> : fallback}
+    <span
+      ref={tile}
+      className={`insert-lib-thumb component-thumb${className ? ` ${className}` : ''}`}
+      aria-hidden="true"
+      data-definition-id={definitionId}
+      data-variants={selectionOf(variants) || undefined}
+      data-thumb={shot ? 'ready' : failed ? 'failed' : 'pending'}
+    >
+      {shot ? (
+        <img
+          className="insert-shot"
+          src={shot}
+          alt=""
+          draggable={false}
+          style={frameOf(boxes.get(shot), aspect)}
+          onLoad={onLoad}
+          onError={() => setBroken(shot)}
+        />
+      ) : (
+        fallback
+      )}
     </span>
   );
 }
@@ -248,7 +289,17 @@ const savedShown = new Map<string, string>();
 const SAVED_KEPT = 200;
 
 /** A saved component's picture in Insert, asked for once its tile is in view. The library's mark stands in until then, or without one. */
-export function SavedComponentThumb({ id, thumb, active, fallback }: { id: string; thumb: string | undefined; active: boolean; fallback: ReactNode }) {
+export function SavedComponentThumb({
+  id,
+  thumb,
+  active,
+  fallback
+}: {
+  id: string;
+  thumb: string | undefined;
+  active: boolean;
+  fallback: ReactNode;
+}) {
   const tile = useRef<HTMLSpanElement>(null);
   const seen = useInView(tile);
   const key = thumb ? `${id}.${thumb}` : null;
@@ -274,7 +325,13 @@ export function SavedComponentThumb({ id, thumb, active, fallback }: { id: strin
   const url = key ? (savedShown.get(key) ?? null) : null;
   const shot = url && url !== broken ? url : null;
   return (
-    <span ref={tile} className="insert-lib-thumb component-thumb saved-thumb" aria-hidden="true" data-saved-id={id} data-thumb={shot ? 'ready' : thumb ? 'pending' : 'none'}>
+    <span
+      ref={tile}
+      className="insert-lib-thumb component-thumb saved-thumb"
+      aria-hidden="true"
+      data-saved-id={id}
+      data-thumb={shot ? 'ready' : thumb ? 'pending' : 'none'}
+    >
       {shot ? <img className="insert-shot" src={shot} alt="" draggable={false} onError={() => setBroken(shot)} /> : fallback}
     </span>
   );

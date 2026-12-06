@@ -34,7 +34,9 @@ export function RepeatAsListModal({ target, workspaceKey }: { target: ElementRef
   const [refused, setRefused] = useState<{ state: ProjectState; why: string } | null>(null);
   // Said when a confirmation met a project that had changed since the dialog showed it, so nothing was sent.
   const [notice, setNotice] = useState<string | null>(null);
-  const [opened] = useState(() => (st && def && node ? { name: displayName(st, node, def), plan: planRepeatAsList(st, def, target.nodeId) } : null));
+  const [opened] = useState(() =>
+    st && def && node ? { name: displayName(st, node, def), plan: planRepeatAsList(st, def, target.nodeId) } : null
+  );
   const [label, setLabel] = useState(() => (opened && !('problem' in opened.plan) ? opened.plan.label : 'Items'));
   // Planned again as the project or the name changes, so what the dialog says is what Repeat as list does; the IDs are
   // made new when it is chosen.
@@ -52,7 +54,8 @@ export function RepeatAsListModal({ target, workspaceKey }: { target: ElementRef
   const gone = !busy && (!sameOpening || !node);
   // Read-only is a state, not a fault: said as the session's reason, in the info face, in place of the form.
   const hold = busy || gone ? null : readOnlyBlock(snap);
-  const problem = busy || gone || hold ? null : plan && 'problem' in plan ? plan.problem : refused && refused.state === st ? refused.why : preflight;
+  const problem =
+    busy || gone || hold ? null : plan && 'problem' in plan ? plan.problem : refused && refused.state === st ? refused.why : preflight;
   // The AI at work only holds the change: the form stays as it is, with why under it.
   const runStatus = useStore((s) => s.runStatus);
   const wait: Blocked | null = busy || gone || hold ? null : projectBlock({ aiBusy: snap?.aiBusy }, 'repeat it as a list', runStatus);
@@ -69,7 +72,8 @@ export function RepeatAsListModal({ target, workspaceKey }: { target: ElementRef
     if (!now || now.workspaceKey !== workspace || now.readOnly) return;
     setNotice(null);
     // Only the list the dialog showed: a project that changed since is shown again, for the author to confirm.
-    if (now.revision !== snap?.revision) return setNotice('The project changed while this was open. Check what this will do, then choose Repeat as list again.');
+    if (now.revision !== snap?.revision)
+      return setNotice('The project changed while this was open. Check what this will do, then choose Repeat as list again.');
     const at = repeatAsListTarget(now, target);
     const fresh = at ? planRepeatAsList(now.state, now.state.components[target.owner.id], target.nodeId, { label }) : null;
     if (!fresh || 'problem' in fresh) return;
@@ -93,7 +97,9 @@ export function RepeatAsListModal({ target, workspaceKey }: { target: ElementRef
       icon={<Badge icon={<Repeat />} tone={gone ? 'caution' : problem ? 'neutral' : 'definition'} />}
       onClose={close}
       busy={busy}
-      describedBy={gone || problem || hold ? GONE_ID : `repeat-list-desc repeat-list-subject repeat-list-details${wait ? ' repeat-list-wait' : ''}`}
+      describedBy={
+        gone || problem || hold ? GONE_ID : `repeat-list-desc repeat-list-subject repeat-list-details${wait ? ' repeat-list-wait' : ''}`
+      }
       footer={
         gone || problem || hold ? (
           <GoneClose onClose={close} />
@@ -102,7 +108,12 @@ export function RepeatAsListModal({ target, workspaceKey }: { target: ElementRef
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className="btn btn-primary" disabled={!ready || !!labelError || !!wait || busy} aria-describedby={wait ? 'repeat-list-wait' : undefined} onClick={() => void repeat()}>
+            <button
+              className="btn btn-primary"
+              disabled={!ready || !!labelError || !!wait || busy}
+              aria-describedby={wait ? 'repeat-list-wait' : undefined}
+              onClick={() => void repeat()}
+            >
               {busy ? 'Repeating…' : 'Repeat as list'}
             </button>
           </>
@@ -130,19 +141,52 @@ export function RepeatAsListModal({ target, workspaceKey }: { target: ElementRef
           <p id="repeat-list-desc" className="confirm-lead">
             This container becomes the first item of a list. Each placement can then add, remove and edit its own items.
           </p>
-          <Subject id="repeat-list-subject" icon={<Box />} name={st && def && node ? displayName(st, node, def) : name} note={def ? `${def.name} · ${placements === 0 ? 'Not placed anywhere' : placements === 1 ? '1 placement' : `${placements} placements`}` : undefined} tone="definition" />
+          <Subject
+            id="repeat-list-subject"
+            icon={<Box />}
+            name={st && def && node ? displayName(st, node, def) : name}
+            note={
+              def
+                ? `${def.name} · ${placements === 0 ? 'Not placed anywhere' : placements === 1 ? '1 placement' : `${placements} placements`}`
+                : undefined
+            }
+            tone="definition"
+          />
           {ready && (
             <Details
               id="repeat-list-details"
               items={[
-                { kind: 'change', icon: <ListPlus />, text: `Each item has its own ${listed(ready.fields.map((f) => f.label.toLowerCase()))}.` },
-                { kind: 'change', icon: <Repeat />, text: `${placements > 0 ? 'Every placement starts' : 'The list starts'} with ${STARTER_ITEMS} items, each a copy of this one.` },
-                ...(ready.shared ? [{ kind: 'keep' as const, icon: <ShieldCheck />, text: `${ready.shared === 1 ? 'One value stays' : `${ready.shared} values stay`} the same in every item.` }] : []),
+                {
+                  kind: 'change',
+                  icon: <ListPlus />,
+                  text: `Each item has its own ${listed(ready.fields.map((f) => f.label.toLowerCase()))}.`
+                },
+                {
+                  kind: 'change',
+                  icon: <Repeat />,
+                  text: `${placements > 0 ? 'Every placement starts' : 'The list starts'} with ${STARTER_ITEMS} items, each a copy of this one.`
+                },
+                ...(ready.shared
+                  ? [
+                      {
+                        kind: 'keep' as const,
+                        icon: <ShieldCheck />,
+                        text: `${ready.shared === 1 ? 'One value stays' : `${ready.shared} values stay`} the same in every item.`
+                      }
+                    ]
+                  : []),
                 { kind: 'keep', icon: <ShieldCheck />, text: 'Undo brings the single container back.' }
               ]}
             />
           )}
-          <Field label="List name" hint={label.length >= LABEL_MAX ? `Names can be up to ${LABEL_MAX} characters.` : 'What each placement’s Content calls the list.'} error={labelError} extra={<Count length={label.length} max={LABEL_MAX} />}>
+          <Field
+            label="List name"
+            hint={
+              label.length >= LABEL_MAX ? `Names can be up to ${LABEL_MAX} characters.` : 'What each placement’s Content calls the list.'
+            }
+            error={labelError}
+            extra={<Count length={label.length} max={LABEL_MAX} />}
+          >
             <input
               ref={input}
               className="input"
@@ -158,11 +202,7 @@ export function RepeatAsListModal({ target, workspaceKey }: { target: ElementRef
               onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void repeat()}
             />
           </Field>
-          {notice && (
-            <p className="field-hint">
-              {notice}
-            </p>
-          )}
+          {notice && <p className="field-hint">{notice}</p>}
           {wait && <BlockedNote block={wait} id="repeat-list-wait" live={false} />}
         </div>
       )}

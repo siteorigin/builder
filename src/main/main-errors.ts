@@ -30,13 +30,16 @@ export function errorText(error: unknown): string {
 
 function describe(error: unknown): string {
   if (error instanceof Error) return error.message || error.name;
-  const text = typeof error === 'string' ? error : (() => {
-    try {
-      return JSON.stringify(error) ?? String(error);
-    } catch {
-      return String(error);
-    }
-  })();
+  const text =
+    typeof error === 'string'
+      ? error
+      : (() => {
+          try {
+            return JSON.stringify(error) ?? String(error);
+          } catch {
+            return String(error);
+          }
+        })();
   return text || 'An unknown error.';
 }
 
@@ -46,9 +49,11 @@ export const MAIN_ERROR_BUTTONS = ['Quit', 'Keep Working'];
 const REPORT_ADDRESS = 'github.com/siteorigin/builder/issues';
 
 /** What to do after an error nothing caught, in general. */
-const RUNNING = 'Your saved work is safe. Quit and open SiteOrigin Builder again to carry on. Choose Keep Working only to copy text you were still typing.';
+const RUNNING =
+  'Your saved work is safe. Quit and open SiteOrigin Builder again to carry on. Choose Keep Working only to copy text you were still typing.';
 /** A full disk is the one cause a restart alone does not fix: it says what does. */
-const DISK_FULL = 'Your saved work is safe, but the disk is full, so new changes cannot be saved. If you were still typing, choose Keep Working to copy that text. Then quit, free up disk space, and open SiteOrigin Builder again.';
+const DISK_FULL =
+  'Your saved work is safe, but the disk is full, so new changes cannot be saved. If you were still typing, choose Keep Working to copy that text. Then quit, free up disk space, and open SiteOrigin Builder again.';
 
 function diskFull(error: unknown): boolean {
   try {

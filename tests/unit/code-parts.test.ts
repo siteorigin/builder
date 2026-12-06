@@ -31,7 +31,14 @@ async function calculator(source = SOURCE) {
   let s: ProjectState = createStarterState('business', 'Code Parts', false);
   const pageId = s.site.homePageId;
   const owner = { kind: 'page' as const, id: pageId };
-  const made = applyOperations(s, [{ type: 'component.createCode', name: 'Price calculator', source, properties: { title: { type: 'string', label: 'Title', default: 'Total' } } }]);
+  const made = applyOperations(s, [
+    {
+      type: 'component.createCode',
+      name: 'Price calculator',
+      source,
+      properties: { title: { type: 'string', label: 'Title', default: 'Total' } }
+    }
+  ]);
   const defId = made.results[0].definitionId as string;
   s = made.state;
   declareCodeNames(s.components[defId], (await codeContractNames(source))!);
@@ -41,7 +48,8 @@ async function calculator(source = SOURCE) {
   return { s, pageId, owner, defId, calc };
 }
 
-const homeFile = (s: ProjectState, pageId: string) => (s.pages[pageId].route === '/' ? 'src/routes/+page.svelte' : `src/routes${s.pages[pageId].route}+page.svelte`);
+const homeFile = (s: ProjectState, pageId: string) =>
+  s.pages[pageId].route === '/' ? 'src/routes/+page.svelte' : `src/routes${s.pages[pageId].route}+page.svelte`;
 /** The component as saving `source` leaves it: the code, and what it declares. */
 async function save(s: ProjectState, defId: string, source: string) {
   const def = applyOperations(s, [{ type: 'component.updateSource', definitionId: defId, source }]).state.components[defId];
@@ -65,7 +73,11 @@ describe('a code component declares what its code shows', () => {
     expect(next.parts.footNote).toEqual({ nodeId: 'footNote', label: 'Foot note' });
     expect(next.parts.badge).toEqual({ nodeId: 'badge', label: 'Badge' });
     // A typed $props() pattern, and a hook written with a plain dot.
-    const typed = await save(s, defId, `<script lang="ts">\n\tlet { slot_aside, so_o }: { slot_aside?: () => unknown; so_o?: Record<string, string> } = $props();\n</script>\n\n<p class={so_o.lede}>{@render slot_aside?.()}</p>\n`);
+    const typed = await save(
+      s,
+      defId,
+      `<script lang="ts">\n\tlet { slot_aside, so_o }: { slot_aside?: () => unknown; so_o?: Record<string, string> } = $props();\n</script>\n\n<p class={so_o.lede}>{@render slot_aside?.()}</p>\n`
+    );
     expect(typed.slots?.aside).toEqual({ label: 'Aside' });
     expect(typed.parts.lede).toEqual({ nodeId: 'lede', label: 'Lede' });
     // Nothing is taken away: the "total" part keeps its placements' styles until it is removed.
@@ -88,9 +100,19 @@ describe('a code component declares what its code shows', () => {
 describe('saving code declares what it shows inside the operation itself', () => {
   it('lets the same batch fill a slot the code just gained, and declares again on a save of the same code', async () => {
     const { s, owner, defId, calc } = await calculator();
-    const source = SOURCE.replace('slot_content = undefined', 'slot_content = undefined, slot_aside = undefined').replace('</section>', '\t<aside>{@render slot_aside?.()}</aside>\n</section>');
+    const source = SOURCE.replace('slot_content = undefined', 'slot_content = undefined, slot_aside = undefined').replace(
+      '</section>',
+      '\t<aside>{@render slot_aside?.()}</aside>\n</section>'
+    );
     const names = (await codeContractNames(source))!;
-    const r = applyOperations(s, [{ type: 'component.updateSource', definitionId: defId, source }, { type: 'node.insert', owner, parentId: calc, slot: 'aside', primitive: 'button', text: 'Aside' }], { codeNames: (src) => (src === source ? names : undefined) });
+    const r = applyOperations(
+      s,
+      [
+        { type: 'component.updateSource', definitionId: defId, source },
+        { type: 'node.insert', owner, parentId: calc, slot: 'aside', primitive: 'button', text: 'Aside' }
+      ],
+      { codeNames: (src) => (src === source ? names : undefined) }
+    );
     expect(r.state.components[defId].slots?.aside).toEqual({ label: 'Aside' });
     expect((r.state.pages[owner.id].nodes[calc] as InstanceNode).slots?.aside).toHaveLength(1);
     // The same code saved again (after an edit outside the app, say) still declares what it shows.
@@ -102,8 +124,13 @@ describe('saving code declares what it shows inside the operation itself', () =>
 });
 
 describe('the code check holds code to its contract', () => {
-  const contract = (s: ProjectState, defId: string, more: Partial<CodeContract> = {}): CodeContract => ({ slots: s.components[defId].slots, parts: s.components[defId].parts, ...more });
-  const errors = async (source: string, c: CodeContract) => (await checkSvelteSource(source, { contract: c })).filter((p) => p.severity === 'error').map((p) => p.message);
+  const contract = (s: ProjectState, defId: string, more: Partial<CodeContract> = {}): CodeContract => ({
+    slots: s.components[defId].slots,
+    parts: s.components[defId].parts,
+    ...more
+  });
+  const errors = async (source: string, c: CodeContract) =>
+    (await checkSvelteSource(source, { contract: c })).filter((p) => p.severity === 'error').map((p) => p.message);
 
   it('accepts code that renders its slots safely and marks its parts with their classes', async () => {
     const { s, defId } = await calculator();
@@ -115,7 +142,9 @@ describe('the code check holds code to its contract', () => {
     const c = contract(s, defId);
     const with_ = (render: string) => SOURCE.replace('{@render slot_content?.()}', render);
     const plain = await checkSvelteSource(with_('{@render slot_content()}'), { contract: c });
-    expect(plain.filter((p) => p.severity === 'error').map((e) => e.message)).toEqual([expect.stringContaining('{@render slot_content?.()}')]);
+    expect(plain.filter((p) => p.severity === 'error').map((e) => e.message)).toEqual([
+      expect.stringContaining('{@render slot_content?.()}')
+    ]);
     expect(plain.find((p) => p.severity === 'error')!.line).toBe(7);
     // Shown only while it is given: safe.
     expect(await errors(with_('{#if slot_content}{@render slot_content()}{/if}'), c)).toEqual([]);
@@ -131,33 +160,74 @@ describe('the code check holds code to its contract', () => {
     expect(await errors(with_('{#if slot_content !== null}{@render slot_content()}{/if}'), c)).toHaveLength(1);
     expect(await errors(with_('{#if slot_content !== undefined}{@render slot_content()}{/if}'), c)).toHaveLength(1);
     // A variable as the default may hold undefined itself: no fallback.
-    expect(await errors(SOURCE.replace('slot_content = undefined', 'slot_content = fallback').replace('{@render slot_content?.()}', '{@render slot_content()}').replace('</script>', '\tconst fallback = undefined;\n</script>'), c)).toHaveLength(1);
+    expect(
+      await errors(
+        SOURCE.replace('slot_content = undefined', 'slot_content = fallback')
+          .replace('{@render slot_content?.()}', '{@render slot_content()}')
+          .replace('</script>', '\tconst fallback = undefined;\n</script>'),
+        c
+      )
+    ).toHaveLength(1);
     // A default that may itself be missing is no fallback.
-    expect(await errors(SOURCE.replace('slot_content = undefined', 'slot_content = open ? fallback : undefined').replace('{@render slot_content?.()}', '{@render slot_content()}'), c)).toHaveLength(1);
+    expect(
+      await errors(
+        SOURCE.replace('slot_content = undefined', 'slot_content = open ? fallback : undefined').replace(
+          '{@render slot_content?.()}',
+          '{@render slot_content()}'
+        ),
+        c
+      )
+    ).toHaveLength(1);
     // A fallback of the code's own is never missing.
-    expect(await errors(SOURCE.replace('slot_content = undefined', 'slot_content = fallback').replace('{@render slot_content?.()}', '{@render slot_content()}').replace('<section', '{#snippet fallback()}<i>none</i>{/snippet}\n<section'), c)).toEqual([]);
+    expect(
+      await errors(
+        SOURCE.replace('slot_content = undefined', 'slot_content = fallback')
+          .replace('{@render slot_content?.()}', '{@render slot_content()}')
+          .replace('<section', '{#snippet fallback()}<i>none</i>{/snippet}\n<section'),
+        c
+      )
+    ).toEqual([]);
   });
 
   it('follows a slot taken under another name, and says when one is not taken from $props() or never shown', async () => {
     const { s, defId } = await calculator();
     const c = contract(s, defId);
-    const aliased = SOURCE.replace('slot_content = undefined', 'slot_content: body').replace('{@render slot_content?.()}', '{@render body?.()}');
+    const aliased = SOURCE.replace('slot_content = undefined', 'slot_content: body').replace(
+      '{@render slot_content?.()}',
+      '{@render body?.()}'
+    );
     expect(await errors(aliased, c)).toEqual([]);
-    expect(await errors(aliased.replace('{@render body?.()}', '{@render body()}'), c)).toEqual([expect.stringContaining('{@render body?.()}')]);
+    expect(await errors(aliased.replace('{@render body?.()}', '{@render body()}'), c)).toEqual([
+      expect.stringContaining('{@render body?.()}')
+    ]);
     const typo = SOURCE.replace('{@render slot_content?.()}', '{@render slot_contnet?.()}');
-    expect(await checkSvelteSource(typo, { contract: c })).toContainEqual(expect.objectContaining({ severity: 'warning', message: expect.stringContaining('“Content” slot is never shown') }));
-    expect(await errors(SOURCE.replace(', slot_content = undefined', ''), c)).toContainEqual(expect.stringContaining('slot_content must be taken from $props()'));
+    expect(await checkSvelteSource(typo, { contract: c })).toContainEqual(
+      expect.objectContaining({ severity: 'warning', message: expect.stringContaining('“Content” slot is never shown') })
+    );
+    expect(await errors(SOURCE.replace(', slot_content = undefined', ''), c)).toContainEqual(
+      expect.stringContaining('slot_content must be taken from $props()')
+    );
   });
 
   it('refuses code that stops showing a slot holding content, which would hide that content', async () => {
     const { s, defId } = await calculator();
     const gone = SOURCE.replace('{@render slot_content?.()}', '');
     expect(await errors(gone, contract(s, defId))).toEqual([]);
-    expect(await errors(gone, contract(s, defId, { filled: ['other', 'content'] }))).toEqual([expect.stringContaining('holds content on the site')]);
+    expect(await errors(gone, contract(s, defId, { filled: ['other', 'content'] }))).toEqual([
+      expect.stringContaining('holds content on the site')
+    ]);
     // Only tested, never rendered or handed on, the content still disappears.
-    expect(await errors(SOURCE.replace('{@render slot_content?.()}', '{#if slot_content}<i></i>{/if}'), contract(s, defId, { filled: ['content'] }))).toEqual([expect.stringContaining('holds content on the site')]);
+    expect(
+      await errors(
+        SOURCE.replace('{@render slot_content?.()}', '{#if slot_content}<i></i>{/if}'),
+        contract(s, defId, { filled: ['content'] })
+      )
+    ).toEqual([expect.stringContaining('holds content on the site')]);
     // Handed on to a snippet of its own that renders it, the slot is still shown.
-    const handed = SOURCE.replace('{@render slot_content?.()}', '{#snippet frame(inner)}<i>{@render inner?.()}</i>{/snippet}{@render frame(slot_content)}');
+    const handed = SOURCE.replace(
+      '{@render slot_content?.()}',
+      '{#snippet frame(inner)}<i>{@render inner?.()}</i>{/snippet}{@render frame(slot_content)}'
+    );
     expect(await errors(handed, contract(s, defId, { filled: ['content'] }))).toEqual([]);
   });
 
@@ -174,12 +244,22 @@ describe('the code check holds code to its contract', () => {
     expect(messages).toContainEqual(expect.stringMatching(/^warning: The “Note” part is not in the code/));
     expect(messages).toContainEqual(expect.stringMatching(/^warning: Mark a part with its name written out/));
     // A part given only its class is in the code.
-    expect(await said(SOURCE.replace('<div class="extras">', '<div class={["extras", so_o?.note]}>'))).not.toContainEqual(expect.stringMatching(/“Note” part is not in the code/));
-    expect(await errors(SOURCE.replace('data-so-part="total"', 'data-so-part=" total "'), c)).toEqual([expect.stringContaining('camelCase')]);
-    expect(await errors(SOURCE.replace('<div class="extras">', `<div class="extras" {...{ "data-so-part": 'note' }}>`), c)).toEqual([expect.stringContaining('not in a spread')]);
-    expect(await errors(SOURCE.replace('<div class="extras">', `<div class="extras" {...{ "DATA-SO-PART": 'note' }}>`), c)).toEqual([expect.stringContaining('not in a spread')]);
+    expect(await said(SOURCE.replace('<div class="extras">', '<div class={["extras", so_o?.note]}>'))).not.toContainEqual(
+      expect.stringMatching(/“Note” part is not in the code/)
+    );
+    expect(await errors(SOURCE.replace('data-so-part="total"', 'data-so-part=" total "'), c)).toEqual([
+      expect.stringContaining('camelCase')
+    ]);
+    expect(await errors(SOURCE.replace('<div class="extras">', `<div class="extras" {...{ "data-so-part": 'note' }}>`), c)).toEqual([
+      expect.stringContaining('not in a spread')
+    ]);
+    expect(await errors(SOURCE.replace('<div class="extras">', `<div class="extras" {...{ "DATA-SO-PART": 'note' }}>`), c)).toEqual([
+      expect.stringContaining('not in a spread')
+    ]);
     // A default so_o of its own is replaced by each placement's classes.
-    expect((await checkSvelteSource(SOURCE.replace('so_o = undefined', "so_o = { total: 'amount' }"), { contract: c })).map((p) => p.message)).toContainEqual(expect.stringContaining('Give so_o no default of its own'));
+    expect(
+      (await checkSvelteSource(SOURCE.replace('so_o = undefined', "so_o = { total: 'amount' }"), { contract: c })).map((p) => p.message)
+    ).toContainEqual(expect.stringContaining('Give so_o no default of its own'));
     // Words that only mention a marker are not one.
     expect(await errors(SOURCE.replace('<div class="extras">', `<div class="extras" {...{ title: 'data-so-part' }}>`), c)).toEqual([]);
   });
@@ -191,7 +271,9 @@ describe('a code placement takes managed content in its slot', () => {
     const dev = generateProject(s, { instrument: true }).get(homeFile(s, pageId))!;
     // Empty: the placeholder is given only while editing, so the code's own {:else} still shows in Preview. It names the
     // code placement it belongs to, as a managed placement's does (#652).
-    expect(dev).toMatch(/\{#snippet (so_slot_empty_\d+)\(\)\}\s*<span class="so-slot-empty" data-so-editor-only="" data-so-slot-empty=\{"content"\} data-so-slot-ctx=\{"page:[^"]+"\} data-so-slot-node=\{"[^"]+"\}>[\s\S]*slot_content=\{so_editing \? \1 : undefined\}/);
+    expect(dev).toMatch(
+      /\{#snippet (so_slot_empty_\d+)\(\)\}\s*<span class="so-slot-empty" data-so-editor-only="" data-so-slot-empty=\{"content"\} data-so-slot-ctx=\{"page:[^"]+"\} data-so-slot-node=\{"[^"]+"\}>[\s\S]*slot_content=\{so_editing \? \1 : undefined\}/
+    );
     expect(dev).toContain(`data-so-slot-node={"${calc}"}`);
     const clean = generateProject(s, { instrument: false }).get(homeFile(s, pageId))!;
     expect(clean).not.toContain('slot_content');
@@ -228,17 +310,33 @@ describe('a marked part of a code placement is picked and styled', () => {
     expect(desc).toEqual({ ctx: `page:${owner.id}`, node: calc, items: '', part: 'total' });
     const placement = descOf(s, { owner, instancePath: [], nodeId: calc });
     // A click on the part: the bridge names the part just inside its placement.
-    const chain = [{ ...desc, tag: 'output' }, { ...placement, code: true }];
+    const chain = [
+      { ...desc, tag: 'output' },
+      { ...placement, code: true }
+    ];
     const first = selectionFromChain(s, chain, null, false);
     expect(first).toEqual({ owner, instancePath: [], nodeId: calc });
     expect(selectionFromChain(s, chain, first, false)).toEqual(part);
     // A part it does not declare, or its root, names nothing more than the placement.
-    for (const other of ['gone', 'root']) expect(selectionFromChain(s, [{ ...desc, part: other }, { ...placement, code: true }], first, false)).toEqual(first);
+    for (const other of ['gone', 'root'])
+      expect(
+        selectionFromChain(
+          s,
+          [
+            { ...desc, part: other },
+            { ...placement, code: true }
+          ],
+          first,
+          false
+        )
+      ).toEqual(first);
   });
 
   it('goes from the placement straight to content placed in its slot, past the part around it', async () => {
     const { s, owner, pageId, calc } = await calculator();
-    const next = applyOperations(s, [{ type: 'node.insert', owner, parentId: calc, slot: 'content', primitive: 'button', text: 'Book' }]).state;
+    const next = applyOperations(s, [
+      { type: 'node.insert', owner, parentId: calc, slot: 'content', primitive: 'button', text: 'Book' }
+    ]).state;
     const button = (next.pages[pageId].nodes[calc] as InstanceNode).slots!.content[0];
     const placement = descOf(next, { owner, instancePath: [], nodeId: calc });
     const part = descOf(next, { owner, instancePath: [calc], nodeId: 'total', partId: 'total' });
@@ -246,7 +344,17 @@ describe('a marked part of a code placement is picked and styled', () => {
     const first = selectionFromChain(next, chain, null, false);
     expect(selectionFromChain(next, chain, first, false)).toEqual({ owner, instancePath: [], nodeId: button });
     // With the part itself clicked, the part is the next step.
-    expect(selectionFromChain(next, [{ ...part, tag: 'output' }, { ...placement, code: true }], first, false)).toEqual({ owner, instancePath: [calc], nodeId: 'total', partId: 'total' });
+    expect(
+      selectionFromChain(
+        next,
+        [
+          { ...part, tag: 'output' },
+          { ...placement, code: true }
+        ],
+        first,
+        false
+      )
+    ).toEqual({ owner, instancePath: [calc], nodeId: 'total', partId: 'total' });
   });
 
   it('applies the part’s phone and hover styles through the class the code places', async () => {
@@ -260,7 +368,10 @@ describe('a marked part of a code placement is picked and styled', () => {
     const map = page.match(/so_o=\{(\{[^}]*\})\}/);
     expect(map).not.toBeNull();
     const cls = (JSON.parse(map![1]) as Record<string, string>).total.split(' ')[0];
-    const css = [...files.entries()].filter(([p]) => p.endsWith('.css')).map(([, c]) => c).join('\n');
+    const css = [...files.entries()]
+      .filter(([p]) => p.endsWith('.css'))
+      .map(([, c]) => c)
+      .join('\n');
     expect(css).toMatch(new RegExp(`@media \\(max-width: 767\\.98px\\) \\{[^}]*\\.${cls}[^{]*\\{[^}]*color: #ff0000`));
     expect(css).toMatch(new RegExp(`@media \\(hover: hover\\)[^{]*\\{[^}]*\\.${cls}:where\\(:hover\\)[^{]*\\{[^}]*color: #00ff00`));
   });
@@ -276,8 +387,14 @@ describe('converting a design to code keeps its parts and slots', () => {
       name: 'Section',
       properties: {},
       slots: { content: { label: 'Content' } },
-      parts: { root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock', 'background'] }, container: { nodeId: 'inner', label: 'Container', styleControls: ['maxWidth', 'gap'] } },
-      build: (b) => b.el('root', 'section', { name: 'Section' }, [b.el('inner', 'div', { name: 'Container' }, [b.slot('content-slot', 'content', { name: 'Content' })])])
+      parts: {
+        root: { nodeId: 'root', label: 'Section', styleControls: ['paddingBlock', 'background'] },
+        container: { nodeId: 'inner', label: 'Container', styleControls: ['maxWidth', 'gap'] }
+      },
+      build: (b) =>
+        b.el('root', 'section', { name: 'Section' }, [
+          b.el('inner', 'div', { name: 'Container' }, [b.slot('content-slot', 'content', { name: 'Content' })])
+        ])
     });
     s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: design.id } as EditOperation]).state;
     const section = s.pages[owner.id].rootIds[0];
@@ -302,7 +419,10 @@ describe('converting a design to code keeps its parts and slots', () => {
 
 describe('the website’s build carries no part marker', () => {
   it('takes every marker out of the code, on elements and components alike, and leaves the rest as it was', async () => {
-    const src = SOURCE.replace('<div class="extras">', '<div class="extras" data-so-part={"extras"}>').replace('</section>', '\t<Thing data-so-part="thing" />\n</section>');
+    const src = SOURCE.replace('<div class="extras">', '<div class="extras" data-so-part={"extras"}>').replace(
+      '</section>',
+      '\t<Thing data-so-part="thing" />\n</section>'
+    );
     const clean = await withoutCodeMarkers(src);
     expect(clean).not.toContain('data-so-part');
     expect(clean).toBe(SOURCE.replace(' data-so-part="total"', '').replace('</section>', '\t<Thing />\n</section>'));

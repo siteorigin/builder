@@ -21,7 +21,8 @@ export const isRemoteOpening = (key: string | null | undefined) => typeof key ==
 export type AdmittedRemote = Extract<RemoteState, { phase: 'admitted' }>;
 
 /** What a copy editor's editor says of the project while it can change the words and pictures on its pages (#1318). */
-export const COPY_ONLY_REASON = 'You’re a copy editor: you can change the words and pictures on the site’s pages. Everything else is the host’s to change.';
+export const COPY_ONLY_REASON =
+  'You’re a copy editor: you can change the words and pictures on the site’s pages. Everything else is the host’s to change.';
 
 /** Why editing waits while the host's AI works: one request at a time, the host's own or a collaborator's. */
 export const HOST_AI_BUSY_REASON = 'The host’s AI is making changes. Editing resumes when it finishes.';
@@ -30,7 +31,8 @@ export const HOST_AI_BUSY_REASON = 'The host’s AI is making changes. Editing r
 function remotePause(remote: AdmittedRemote, live: LiveProjectSnapshot): string | null {
   if (!remote.hostConnected) return 'The host is reconnecting to the live session. Editing resumes when they are back.';
   if (remote.reconnecting) return 'Your connection to the live session dropped. Editing resumes once it is back.';
-  if (remote.tooLarge) return 'The host’s project has grown too large to share in a live session, so what you see may be out of date and editing is paused.';
+  if (remote.tooLarge)
+    return 'The host’s project has grown too large to share in a live session, so what you see may be out of date and editing is paused.';
   if (live.readOnly) return 'The host’s project is open read-only, so nobody can edit it right now.';
   if (live.aiBusy) return HOST_AI_BUSY_REASON;
   return null;
@@ -45,7 +47,10 @@ export function remoteReadOnly(remote: AdmittedRemote, live: LiveProjectSnapshot
     const pause = remotePause(remote, live);
     return { reason: pause ?? COPY_ONLY_REASON, canUnlock: false, copyOnly: { props: live.copyEditable, paused: pause !== null } };
   }
-  const reason = remote.role !== 'collaborator' ? 'You joined this live session as a viewer: you can follow the host’s work, but not edit it. Ask the host to make you a collaborator.' : remotePause(remote, live);
+  const reason =
+    remote.role !== 'collaborator'
+      ? 'You joined this live session as a viewer: you can follow the host’s work, but not edit it. Ask the host to make you a collaborator.'
+      : remotePause(remote, live);
   return reason ? { reason, canUnlock: false } : null;
 }
 
@@ -70,7 +75,12 @@ export function remoteRuntime(remote: AdmittedRemote): RuntimeState {
  * with it: never "No problems" over problems the host has.
  */
 export const HEALTH_WITHHELD: ProjectSnapshot['diagnostics'] = [
-  { severity: 'warning', code: 'LIVE_HEALTH_WITHHELD', message: 'The host’s project is too large to share what Project health finds in it during this live session. The host still sees each problem.' }
+  {
+    severity: 'warning',
+    code: 'LIVE_HEALTH_WITHHELD',
+    message:
+      'The host’s project is too large to share what Project health finds in it during this live session. The host still sees each problem.'
+  }
 ];
 
 const restored = new WeakMap<LiveProjectSnapshot, { generation: number; state: ProjectState }>();
@@ -120,7 +130,16 @@ export function remoteSnapshot(remote: AdmittedRemote, live: LiveProjectSnapshot
 }
 
 /** Engine refusals the editor knows by their own code; a live session's own are said in words. */
-const EDITOR_CODES: ReadonlySet<string> = new Set<ToolErrorCode>(['INVALID_ARGUMENT', 'STALE_REVISION', 'SCOPE_MISMATCH', 'PATH_DENIED', 'VALIDATION_FAILED', 'CONFLICT', 'CANCELLED', 'BUSY']);
+const EDITOR_CODES: ReadonlySet<string> = new Set<ToolErrorCode>([
+  'INVALID_ARGUMENT',
+  'STALE_REVISION',
+  'SCOPE_MISMATCH',
+  'PATH_DENIED',
+  'VALIDATION_FAILED',
+  'CONFLICT',
+  'CANCELLED',
+  'BUSY'
+]);
 
 /**
  * A refusal from the host or the relay as the editor's own: the engine's codes as they are, and the rest (a live
@@ -129,7 +148,12 @@ const EDITOR_CODES: ReadonlySet<string> = new Set<ToolErrorCode>(['INVALID_ARGUM
  */
 export function remoteToolError(error: RpcError): NonNullable<ApplyResult['error']> {
   const code = (EDITOR_CODES.has(error.code) && error.code !== 'BUSY' ? error.code : 'CANCELLED') as ToolErrorCode;
-  return { code, message: error.message, recoverable: error.recoverable, ...(error.operationIndex !== undefined ? { operationIndex: error.operationIndex } : {}) };
+  return {
+    code,
+    message: error.message,
+    recoverable: error.recoverable,
+    ...(error.operationIndex !== undefined ? { operationIndex: error.operationIndex } : {})
+  };
 }
 
 /** The host's answer to an edit, as the editor reads an edit's result. A refusal keeps the revision the editor holds. */

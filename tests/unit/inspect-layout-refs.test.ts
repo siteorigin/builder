@@ -16,7 +16,8 @@ import { projectDesign } from './fixtures/packs';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const homeOf = (s: ProjectState) => s.pages[s.site.homePageId];
-const placementOf = (s: ProjectState, definitionId: string) => Object.values(homeOf(s).nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === definitionId)!;
+const placementOf = (s: ProjectState, definitionId: string) =>
+  Object.values(homeOf(s).nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === definitionId)!;
 const ctxOf = (s: ProjectState, ...path: string[]) => [`page:${s.site.homePageId}`, ...path].join('|');
 
 /** A host whose preview answers each element asked for as `answer` says, recording what it was asked. */
@@ -52,12 +53,22 @@ function withCards(): { s: ProjectState; grid: InstanceNode } {
         { title: 'Delivery', description: 'Trusted specialists.' }
       ])
     },
-    parts: { root: { nodeId: 'root', label: 'Section' }, heading: { nodeId: 'heading', label: 'Heading' }, card: { nodeId: 'card', label: 'Card' }, cardTitle: { nodeId: 'card-title', label: 'Card title' } },
+    parts: {
+      root: { nodeId: 'root', label: 'Section' },
+      heading: { nodeId: 'heading', label: 'Heading' },
+      card: { nodeId: 'card', label: 'Card' },
+      cardTitle: { nodeId: 'card-title', label: 'Card title' }
+    },
     build: (b) =>
       b.el('root', 'section', { name: 'Section' }, [
         b.text('heading', 'h2', { $prop: 'heading' }, { name: 'Heading' }),
         b.el('grid', 'ul', { name: 'Card grid' }, [
-          b.repeat('cards', 'items', [b.el('card', 'li', { name: 'Card' }, [b.text('card-title', 'h3', { $item: 'title' }, { name: 'Title' }), b.text('card-text', 'p', { $item: 'description' }, { name: 'Text' })])])
+          b.repeat('cards', 'items', [
+            b.el('card', 'li', { name: 'Card' }, [
+              b.text('card-title', 'h3', { $item: 'title' }, { name: 'Title' }),
+              b.text('card-text', 'p', { $item: 'description' }, { name: 'Text' })
+            ])
+          ])
         ])
       ])
   });
@@ -81,13 +92,35 @@ describe('inspect_layout with refs', () => {
       viewportWidth: 390,
       issues: [{ kind: 'horizontal-overflow', message: 'The page is 420px wide in a 390px viewport.' }],
       runtimeErrors: [],
-      targets: targets!.map((_, i) => (i === 0 ? { visible: true, elements: [measuredBox] } : { visible: false, elements: [{ box: null, scrollWidth: 0, scrollHeight: 0, visible: false }] }))
+      targets: targets!.map((_, i) =>
+        i === 0
+          ? { visible: true, elements: [measuredBox] }
+          : { visible: false, elements: [{ box: null, scrollWidth: 0, scrollHeight: 0, visible: false }] }
+      )
     }));
-    const r = await executeTool('inspect_layout', JSON.stringify({ pageId: '/', viewport: 'phone', refs: [{ owner: page, nodeId: grid.id }, cardRef] }), host, 'c1');
+    const r = await executeTool(
+      'inspect_layout',
+      JSON.stringify({ pageId: '/', viewport: 'phone', refs: [{ owner: page, nodeId: grid.id }, cardRef] }),
+      host,
+      'c1'
+    );
     expect(r.ok).toBe(true);
     // The preview is asked for the elements the refs name, as the canvas finds them.
-    expect(asked).toEqual([{ pageId: s.site.homePageId, width: 390, targets: [{ owner: page, instancePath: [], nodeId: grid.id }, { owner: page, instancePath: [grid.id], nodeId: 'card', partId: 'card', itemPath: [item] }] }]);
-    const content = r.content as unknown as { scope?: string; pageId: string; report: { targets: Array<{ ref: unknown; visible: boolean }>; issues: unknown[] } };
+    expect(asked).toEqual([
+      {
+        pageId: s.site.homePageId,
+        width: 390,
+        targets: [
+          { owner: page, instancePath: [], nodeId: grid.id },
+          { owner: page, instancePath: [grid.id], nodeId: 'card', partId: 'card', itemPath: [item] }
+        ]
+      }
+    ]);
+    const content = r.content as unknown as {
+      scope?: string;
+      pageId: string;
+      report: { targets: Array<{ ref: unknown; visible: boolean }>; issues: unknown[] };
+    };
     expect(content.scope).toBe('elements');
     expect(content.pageId).toBe(s.site.homePageId);
     // Each element by the ref it was asked by, without what explained the finding.
@@ -117,15 +150,25 @@ describe('inspect_layout with refs', () => {
     ];
     for (const [bad, message] of cases) {
       const { host, asked } = hostFor(s, () => ({ issues: [] }));
-      const r = await executeTool('inspect_layout', JSON.stringify({ pageId: '/', viewport: 'phone', refs: [{ owner: page, nodeId: grid.id }, bad] }), host, 'c1');
+      const r = await executeTool(
+        'inspect_layout',
+        JSON.stringify({ pageId: '/', viewport: 'phone', refs: [{ owner: page, nodeId: grid.id }, bad] }),
+        host,
+        'c1'
+      );
       expect(r.ok, JSON.stringify(bad)).toBe(false);
-      expect(r.content).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', recoverable: true, details: { viewport: 'phone' } } });
+      expect(r.content).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT', recoverable: true, details: { viewport: 'phone' } }
+      });
       expect(r.ok ? '' : r.content.error.message).toMatch(message);
       expect(asked).toEqual([]);
     }
     // An empty list would check nothing: it is refused rather than read as a clean page.
     const empty = hostFor(s, () => ({ issues: [], targets: [] }));
-    expect(await executeTool('inspect_layout', JSON.stringify({ pageId: '/', viewport: 'phone', refs: [] }), empty.host, 'c1')).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
+    expect(
+      await executeTool('inspect_layout', JSON.stringify({ pageId: '/', viewport: 'phone', refs: [] }), empty.host, 'c1')
+    ).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT' } } });
     expect(empty.asked).toEqual([]);
   });
 
@@ -133,11 +176,17 @@ describe('inspect_layout with refs', () => {
     const s = fresh();
     const header = s.site.shell.header;
     const ref = { owner: { kind: 'shell' as const, id: 'header' }, nodeId: header.rootIds[0] };
-    expect(resolveLayoutTargets(s, s.site.homePageId, [ref])).toEqual({ ok: true, targets: [{ owner: ref.owner, instancePath: [], nodeId: header.rootIds[0] }] });
+    expect(resolveLayoutTargets(s, s.site.homePageId, [ref])).toEqual({
+      ok: true,
+      targets: [{ owner: ref.owner, instancePath: [], nodeId: header.rootIds[0] }]
+    });
     const footer = { owner: { kind: 'shell' as const, id: 'footer' }, nodeId: s.site.shell.footer.rootIds[0] };
     expect(resolveLayoutTargets(s, s.site.homePageId, [footer])).toMatchObject({ ok: true });
     const hidden = applyOperations(s, [{ type: 'page.update', pageId: s.site.homePageId, showHeader: false }]).state;
-    expect(resolveLayoutTargets(hidden, s.site.homePageId, [ref])).toMatchObject({ ok: false, message: expect.stringMatching(/header this page does not show/) });
+    expect(resolveLayoutTargets(hidden, s.site.homePageId, [ref])).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/header this page does not show/)
+    });
     expect(resolveLayoutTargets(hidden, s.site.homePageId, [footer])).toMatchObject({ ok: true });
   });
 
@@ -151,12 +200,32 @@ describe('inspect_layout with refs', () => {
     expect((r.content as { scope?: string }).scope).toBeUndefined();
     // A preview that answered without the elements (an older frame) is a check that did not run.
     const blind = hostFor(s, () => ({ issues: [] }));
-    const one = JSON.stringify({ pageId: '/', viewport: 'desktop', refs: [{ owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id }] });
-    expect(await executeTool('inspect_layout', one, blind.host, 'c1')).toMatchObject({ ok: false, content: { error: { code: 'VALIDATION_FAILED' } } });
+    const one = JSON.stringify({
+      pageId: '/',
+      viewport: 'desktop',
+      refs: [{ owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id }]
+    });
+    expect(await executeTool('inspect_layout', one, blind.host, 'c1')).toMatchObject({
+      ok: false,
+      content: { error: { code: 'VALIDATION_FAILED' } }
+    });
     // Nor one that answered for each element without measuring it.
-    for (const targets of [[null], [{ visible: true }], [{ visible: 'yes', elements: [] }], [{ visible: false, elements: [{ box: null, visible: false, measured: false }] }], [], [{ visible: true, elements: [] }, { visible: true, elements: [] }]]) {
+    for (const targets of [
+      [null],
+      [{ visible: true }],
+      [{ visible: 'yes', elements: [] }],
+      [{ visible: false, elements: [{ box: null, visible: false, measured: false }] }],
+      [],
+      [
+        { visible: true, elements: [] },
+        { visible: true, elements: [] }
+      ]
+    ]) {
       const odd = hostFor(s, () => ({ issues: [], targets }));
-      expect(await executeTool('inspect_layout', one, odd.host, 'c1'), JSON.stringify(targets)).toMatchObject({ ok: false, content: { error: { code: 'VALIDATION_FAILED' } } });
+      expect(await executeTool('inspect_layout', one, odd.host, 'c1'), JSON.stringify(targets)).toMatchObject({
+        ok: false,
+        content: { error: { code: 'VALIDATION_FAILED' } }
+      });
     }
   });
 
@@ -180,7 +249,9 @@ describe('inspect_layout with refs', () => {
 
   it('finds a part a code component marks by its marker inside the placement, and the placement by its root part', () => {
     const page = { kind: 'page' as const, id: '' };
-    const made = applyOperations(fresh(), [{ type: 'component.createCode', name: 'Note', source: '<p data-so-part="total">x</p>\n', properties: {} }]);
+    const made = applyOperations(fresh(), [
+      { type: 'component.createCode', name: 'Note', source: '<p data-so-part="total">x</p>\n', properties: {} }
+    ]);
     const definitionId = made.results[0].definitionId as string;
     page.id = made.state.site.homePageId;
     const placed = applyOperations(made.state, [{ type: 'node.insert', owner: page, definitionId }]);
@@ -188,7 +259,11 @@ describe('inspect_layout with refs', () => {
     const code = placed.results[0].nodeId as string;
     // Declared as saving the code declares it.
     s.components[definitionId].parts = { ...s.components[definitionId].parts, total: { nodeId: 'total', label: 'Total' } };
-    const found = resolveLayoutTargets(s, page.id, [{ owner: page, nodeId: code, partId: 'total' }, { owner: page, nodeId: code, partId: 'root' }, { owner: page, nodeId: code }]);
+    const found = resolveLayoutTargets(s, page.id, [
+      { owner: page, nodeId: code, partId: 'total' },
+      { owner: page, nodeId: code, partId: 'root' },
+      { owner: page, nodeId: code }
+    ]);
     if (!found.ok) throw new Error(found.message);
     expect(found.targets.map((t) => descOf(s, t))).toEqual([
       { ctx: ctxOf(s), node: code, items: '', part: 'total' },
@@ -203,14 +278,19 @@ describe('the result card after a check of chosen elements', () => {
     const state = fresh();
     const home = state.site.homePageId;
     const log = new InspectionLog();
-    log.record(home, 'phone', true, { viewport: 'phone', report: { issues: [{ kind: 'element-overflow', message: 'Extends beyond the viewport.' }] } });
+    log.record(home, 'phone', true, {
+      viewport: 'phone',
+      report: { issues: [{ kind: 'element-overflow', message: 'Extends beyond the viewport.' }] }
+    });
     const before = log.checks(state);
     expect(before[0].status).toBe('issue');
     // The hero was fixed and checked on its own: the page is not thereby checked.
     log.invalidate(new Set([home]));
     log.record(home, 'phone', true, { viewport: 'phone', scope: 'elements', report: { issues: [] } }, undefined, true);
     log.record(home, 'phone', false, { error: 'INVALID_ARGUMENT', viewport: 'phone' }, undefined, true);
-    expect(log.checks(state)).toEqual(before.map((c) => ({ status: 'unverified', text: `${c.text.replace(/\.$/, '')}, before later changes.` })));
+    expect(log.checks(state)).toEqual(
+      before.map((c) => ({ status: 'unverified', text: `${c.text.replace(/\.$/, '')}, before later changes.` }))
+    );
     // A page only ever checked element by element has no row, whether the checks passed or failed.
     const other = new InspectionLog();
     other.record(home, 'desktop', true, { viewport: 'desktop', scope: 'elements', report: { issues: [] } }, undefined, true);
@@ -222,7 +302,9 @@ describe('the result card after a check of chosen elements', () => {
   });
 
   it('tells a narrowed call by its arguments, whether or not it ran', () => {
-    expect(narrowedInspection(JSON.stringify({ pageId: '/', viewport: 'phone', refs: [{ owner: { kind: 'page', id: 'p' }, nodeId: 'n' }] }))).toBe(true);
+    expect(
+      narrowedInspection(JSON.stringify({ pageId: '/', viewport: 'phone', refs: [{ owner: { kind: 'page', id: 'p' }, nodeId: 'n' }] }))
+    ).toBe(true);
     expect(narrowedInspection(JSON.stringify({ pageId: '/', viewport: 'phone', refs: [] }))).toBe(true);
     expect(narrowedInspection(JSON.stringify({ pageId: '/', viewport: 'phone', refs: null }))).toBe(true);
     expect(narrowedInspection(JSON.stringify({ pageId: '/', viewport: 'phone' }))).toBe(false);

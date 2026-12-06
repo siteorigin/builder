@@ -4,7 +4,17 @@
  * Junctions are Windows' own, so here a `real` file system refuses every link that is not one (as Windows does without
  * Developer Mode) and makes a junction as an ordinary link to the same absolute path, which is how it reads back.
  */
-import fs, { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import fs, {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -69,7 +79,12 @@ describe('links without the symbolic-link privilege', () => {
     const { real } = unprivileged();
     expect(() => linkWithoutPrivilege('missing.func', join(root, 'a.func'), undefined, real)).toThrow(/EPERM/);
     expect(existsSync(join(root, 'a.func'))).toBe(false);
-    const busy = { ...real, symlinkSync: () => { throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' }); } } as typeof real;
+    const busy = {
+      ...real,
+      symlinkSync: () => {
+        throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
+      }
+    } as typeof real;
     write(root, 'there/x', 'x');
     expect(() => linkWithoutPrivilege('there', join(root, 'b'), undefined, busy)).toThrow(/EEXIST/);
   });
@@ -111,9 +126,20 @@ describe('links without the symbolic-link privilege', () => {
     linkWithoutPrivilege('![-]/catchall.func', join(out, 'functions/index.func'), undefined, real);
     mkdirSync(join(out, 'functions/api'), { recursive: true });
     linkWithoutPrivilege('../![-]/catchall.func', join(out, 'functions/api/hello.func'), undefined, real);
-    write(out, 'config.json', JSON.stringify({ version: 3, routes: [{ handle: 'filesystem' }, { src: '^/?$', dest: '/' }, { src: '^/api/hello/?$', dest: '/api/hello' }] }));
+    write(
+      out,
+      'config.json',
+      JSON.stringify({
+        version: 3,
+        routes: [{ handle: 'filesystem' }, { src: '^/?$', dest: '/' }, { src: '^/api/hello/?$', dest: '/api/hello' }]
+      })
+    );
     const located = await locateServerBuild(project, 'vercel');
-    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest?: string }) => r.dest)).toEqual([undefined, '/![-]/catchall', '/![-]/catchall']);
+    expect(JSON.parse(readFileSync(join(out, 'config.json'), 'utf8')).routes.map((r: { dest?: string }) => r.dest)).toEqual([
+      undefined,
+      '/![-]/catchall',
+      '/![-]/catchall'
+    ]);
     expect(existsSync(join(out, 'functions/index.func'))).toBe(false);
     expect(existsSync(join(out, 'functions/api/hello.func'))).toBe(false);
     expect(located.build.server.entries).toEqual(['![-]/catchall.func/index.js']);

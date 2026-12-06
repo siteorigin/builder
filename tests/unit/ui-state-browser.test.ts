@@ -21,7 +21,16 @@ const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://tabs.test';
 const SESSION = 'so-test';
 const NONE = { type: 'none' as const, target: '' };
-const PLAN: UiStateSchema = { type: 'enum', label: 'Plan', options: [{ value: 'a', label: 'Starter' }, { value: 'b', label: 'Team' }, { value: 'c', label: 'Studio' }], initial: 'b' };
+const PLAN: UiStateSchema = {
+  type: 'enum',
+  label: 'Plan',
+  options: [
+    { value: 'a', label: 'Starter' },
+    { value: 'b', label: 'Team' },
+    { value: 'c', label: 'Studio' }
+  ],
+  initial: 'b'
+};
 
 /**
  * A project whose Home places, twice, a design with a tab list over a three-option choice that starts on its middle
@@ -43,11 +52,24 @@ function project(): ProjectState {
       state: { plan: PLAN, open: { type: 'boolean', label: 'Open', initial: false } },
       build: (b) =>
         b.el('root', 'section', {}, [
-          b.el('list', 'div', {}, (['a', 'c', 'b'] as const).map((v) => b.link(`tab-${v}`, NONE, label[v], 'secondary', { stateAction: { state: 'plan', op: 'set', value: v } }))),
-          ...(['a', 'b', 'c'] as const).map((v) => b.el(`panel-${v}`, 'div', { when: eq(uiState('plan'), v), styles: { layout: 'grid' } }, [b.text(`text-${v}`, 'p', `${label[v]} plan details`)])),
+          b.el(
+            'list',
+            'div',
+            {},
+            (['a', 'c', 'b'] as const).map((v) =>
+              b.link(`tab-${v}`, NONE, label[v], 'secondary', { stateAction: { state: 'plan', op: 'set', value: v } })
+            )
+          ),
+          ...(['a', 'b', 'c'] as const).map((v) =>
+            b.el(`panel-${v}`, 'div', { when: eq(uiState('plan'), v), styles: { layout: 'grid' } }, [
+              b.text(`text-${v}`, 'p', `${label[v]} plan details`)
+            ])
+          ),
           b.link('next', NONE, 'Next plan', 'text', { stateAction: { state: 'plan', op: 'next', wrap: true } }),
           b.link('more', NONE, 'More', 'secondary', { stateAction: { state: 'open', op: 'toggle' } }),
-          b.el('wrap', 'div', { collapseEmpty: true }, [b.el('details', 'div', { when: uiState('open') }, [b.text('details-text', 'p', 'Cancel any time')])])
+          b.el('wrap', 'div', { collapseEmpty: true }, [
+            b.el('details', 'div', { when: uiState('open') }, [b.text('details-text', 'p', 'Cancel any time')])
+          ])
         ])
     }),
     owner: 'project' as const
@@ -137,7 +159,9 @@ describe.skipIf(!browserInstalled)('generated tabs and disclosures in a browser'
 
   /** Switches the preview between Edit and Preview, as the editor does. */
   async function mode({ page, site }: Opened, to: 'edit' | 'preview') {
-    await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`);
+    await page.evaluate(
+      `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`
+    );
     await site.waitForFunction(`document.documentElement.hasAttribute('data-so-editing') === ${to === 'edit'}`);
   }
 
@@ -160,14 +184,39 @@ describe.skipIf(!browserInstalled)('generated tabs and disclosures in a browser'
       // The server's markup, hydrated in place: Team chosen in both placements, its panel the only one on screen.
       await site.waitForFunction('document.querySelectorAll("[role=tab]").length === 6');
       expect(await site.evaluate(`document.querySelector('[role="tablist"]').fromServer === true`)).toBe(true);
-      expect(await state(site)).toEqual([...Array(2)].map(() => ({ tabs: [['Starter', 'false', '-1'], ['Studio', 'false', '-1'], ['Team', 'true', '0']], shown: ['Team plan details'] })));
+      expect(await state(site)).toEqual(
+        [...Array(2)].map(() => ({
+          tabs: [
+            ['Starter', 'false', '-1'],
+            ['Studio', 'false', '-1'],
+            ['Team', 'true', '0']
+          ],
+          shown: ['Team plan details']
+        }))
+      );
       const [first, second] = [0, 1].map((i) => site.locator('[role="tablist"]').nth(i));
       await first.getByRole('tab', { name: 'Starter' }).click();
-      await expect.poll(async () => (await state(site))[0]).toEqual({ tabs: [['Starter', 'true', '0'], ['Studio', 'false', '-1'], ['Team', 'false', '-1']], shown: ['Starter plan details'] });
+      await expect
+        .poll(async () => (await state(site))[0])
+        .toEqual({
+          tabs: [
+            ['Starter', 'true', '0'],
+            ['Studio', 'false', '-1'],
+            ['Team', 'false', '-1']
+          ],
+          shown: ['Starter plan details']
+        });
       // The other placement keeps its own choice.
       expect((await state(site))[1].shown).toEqual(['Team plan details']);
       // Right and Left follow the tabs on the page, round the ends; Home and End go to the first and last.
-      const steps: Array<[string, string]> = [['ArrowRight', 'Studio'], ['ArrowRight', 'Team'], ['ArrowRight', 'Starter'], ['ArrowLeft', 'Team'], ['Home', 'Starter'], ['End', 'Team']];
+      const steps: Array<[string, string]> = [
+        ['ArrowRight', 'Studio'],
+        ['ArrowRight', 'Team'],
+        ['ArrowRight', 'Starter'],
+        ['ArrowLeft', 'Team'],
+        ['Home', 'Starter'],
+        ['End', 'Team']
+      ];
       for (const [key, to] of steps) {
         await page.keyboard.press(key);
         await expect.poll(async () => selected((await state(site))[0].tabs)).toEqual([to]);
@@ -215,7 +264,13 @@ describe.skipIf(!browserInstalled)('generated tabs and disclosures in a browser'
         details: [...document.querySelectorAll('p')].filter((p) => p.textContent === 'Cancel any time').map((p) => p.checkVisibility())
       })`)) as { panels: string[][]; lists: string[]; details: boolean[] };
       // The label spans the panel's whole grid, above its content.
-      expect(printed.panels).toEqual([...Array(2)].flatMap(() => [['grid', '"Starter"', '1 / -1'], ['grid', '"Team"', '1 / -1'], ['grid', '"Studio"', '1 / -1']]));
+      expect(printed.panels).toEqual(
+        [...Array(2)].flatMap(() => [
+          ['grid', '"Starter"', '1 / -1'],
+          ['grid', '"Team"', '1 / -1'],
+          ['grid', '"Studio"', '1 / -1']
+        ])
+      );
       expect(printed.lists).toEqual(['none', 'none']);
       expect(printed.details).toEqual([true, true]);
       // Back on screen, nothing has changed.
@@ -233,7 +288,8 @@ describe.skipIf(!browserInstalled)('generated tabs and disclosures in a browser'
     const { page, site } = opened;
     try {
       const starter = site.locator('[role="tablist"]').first().getByRole('tab', { name: 'Starter' });
-      const selects = () => page.evaluate(`window.sent.filter((m) => m.type === 'select').map((m) => m.payload.chain?.[0]?.node)`) as Promise<string[]>;
+      const selects = () =>
+        page.evaluate(`window.sent.filter((m) => m.type === 'select').map((m) => m.payload.chain?.[0]?.node)`) as Promise<string[]>;
       await starter.click();
       // The editor is told to select the tab, and the canvas still shows Team.
       await expect.poll(selects).toEqual(['tab-a']);
@@ -250,7 +306,12 @@ describe.skipIf(!browserInstalled)('generated tabs and disclosures in a browser'
       await more.click();
       expect(await more.getAttribute('aria-expanded')).toBe('false');
       const ctx = await more.getAttribute('data-so-ctx');
-      const begin = { protocolVersion: 1, sessionId: SESSION, type: 'beginTextEdit', payload: { desc: { ctx, node: 'more', items: '' }, editId: 'edit-1' } };
+      const begin = {
+        protocolVersion: 1,
+        sessionId: SESSION,
+        type: 'beginTextEdit',
+        payload: { desc: { ctx, node: 'more', items: '' }, editId: 'edit-1' }
+      };
       await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify(begin)}, '*')`);
       await site.waitForFunction(`document.querySelector('[data-so-node="more"][contenteditable]') !== null`);
       await more.click();

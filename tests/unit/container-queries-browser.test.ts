@@ -15,7 +15,12 @@ import { STYLES_DIR, generateProject } from '@generator/index';
 import { removeRendered, serverHtml } from './generated-site';
 import { containerSite } from './container-queries';
 
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 
 /** The site above, with the page's sidebar column sticky beside a tall main column, and one more card on its own. */
 async function site() {

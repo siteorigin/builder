@@ -17,7 +17,13 @@ try {
   const launched = await launch(WORK);
   app = launched.app;
   const { win, errors } = launched;
-  await win.evaluate((baseURL) => window.builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } } }), server.baseURL);
+  await win.evaluate(
+    (baseURL) =>
+      window.builder.app.setSettings({
+        ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } }
+      }),
+    server.baseURL
+  );
   await win.reload();
   await win.waitForSelector('.welcome');
 
@@ -38,12 +44,17 @@ try {
 
   step('a project, with the AI tab open');
   await createProject(win, { name: 'Kloof Light Studio', parentDir: WORK, starter: 'blank', sampleImages: false });
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await message().waitFor();
 
   step('an interview request; a message drafted while the AI starts');
   // The first question takes a moment, as a real model would, so there is time to draft the next message.
-  server.script({ ...envelopeReply('request_clarification', audience, 'Asking about the audience'), delayMs: 2500 }, envelopeReply('request_clarification', tone, 'Asking about the tone'), envelopeReply('finish', { message: 'Headline idea: Talk to us, whenever suits you.' }));
+  server.script(
+    { ...envelopeReply('request_clarification', audience, 'Asking about the audience'), delayMs: 2500 },
+    envelopeReply('request_clarification', tone, 'Asking about the tone'),
+    envelopeReply('finish', { message: 'Headline idea: Talk to us, whenever suits you.' })
+  );
   await message().fill('Interview me about the Contact page in two separate questions, then suggest a headline in chat only');
   await message().press('Enter');
   await eventually(async () => assert.equal(await message().inputValue(), ''));
@@ -62,12 +73,17 @@ try {
   assert.equal(await win.locator('.canvas-notice.ai-run').count(), 0, 'no canvas notice while the chat shows the question');
   await win.locator('.rail-right [data-rail="ai"]').click();
   assert.match(await win.locator('.canvas-notice.ai-run').innerText(), /question for you/);
-  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true')
+    await win.locator('.rail-right [data-rail="ai"]').click();
   await card().getByText(audience.question).waitFor();
   assert.equal(await win.locator('.ai-column-head .col-status').innerText(), 'Waiting for your answer');
   assert.equal(await win.locator('.chat .spinner').count(), 0, 'no spinner in the chat while it waits');
   assert.equal(await log().getAttribute('aria-busy'), null, 'the log is ready while the question waits for the author');
-  const running = () => win.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations === Infinity).length);
+  const running = () =>
+    win.evaluate(
+      () =>
+        document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations === Infinity).length
+    );
   assert.equal(await running(), 0, 'no animation runs without end while the AI waits for an answer');
 
   step('an empty answer sends nothing');
@@ -96,7 +112,11 @@ try {
   await answerBox().press('Enter');
   await log().getByText('No changes made').waitFor({ timeout: 15000 });
   assert.equal(await card().count(), 0, 'no question waits once the request is done');
-  assert.deepEqual(await exchanges().allInnerTexts(), [`${audience.question}\nYou answered: Both equally`, `${tone.question}\nYou answered: Calm and understated`], 'both exchanges, in the order asked');
+  assert.deepEqual(
+    await exchanges().allInnerTexts(),
+    [`${audience.question}\nYou answered: Both equally`, `${tone.question}\nYou answered: Calm and understated`],
+    'both exchanges, in the order asked'
+  );
   assert.match(await log().innerText(), /Talk to us, whenever suits you/);
   assert.match(userSaid(), /Calm and understated/, 'the model heard the typed answer');
 
@@ -115,7 +135,8 @@ try {
   await log().getByText('Noted, nothing to change yet.').waitFor({ timeout: 15000 });
   await eventually(async () => assert.equal(await message().inputValue(), ''));
   const followUp = lastSent();
-  for (const said of [audience.question, 'Both equally', tone.question, 'Calm and understated']) assert.ok(followUp.includes(said), `the next request includes "${said}"`);
+  for (const said of [audience.question, 'Both equally', tone.question, 'Calm and understated'])
+    assert.ok(followUp.includes(said), `the next request includes "${said}"`);
 
   step('reopening the thread shows every question and answer');
   await win.getByRole('button', { name: 'New conversation' }).click();
@@ -123,7 +144,10 @@ try {
   await win.getByRole('button', { name: 'Earlier conversations' }).click();
   await win.locator('.menu [role^="menuitem"]', { hasText: 'Interview me about the Contact page' }).click();
   await exchanges().getByText(tone.question).waitFor();
-  assert.deepEqual(await exchanges().allInnerTexts(), [`${audience.question}\nYou answered: Both equally`, `${tone.question}\nYou answered: Calm and understated`]);
+  assert.deepEqual(await exchanges().allInnerTexts(), [
+    `${audience.question}\nYou answered: Both equally`,
+    `${tone.question}\nYou answered: Calm and understated`
+  ]);
 
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;

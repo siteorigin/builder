@@ -6,7 +6,16 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import sharp, { type Metadata, type Sharp } from 'sharp';
-import { MAX_VARIANT_PIXELS, WEB_EDGE, webCopySize, type IconSpec, type LibraryReply, type MediaStats, type VariantReply, type VariantRequest } from './media-client';
+import {
+  MAX_VARIANT_PIXELS,
+  WEB_EDGE,
+  webCopySize,
+  type IconSpec,
+  type LibraryReply,
+  type MediaStats,
+  type VariantReply,
+  type VariantRequest
+} from './media-client';
 import { imageInfo, imageProblem, isAnimatedPng } from './media';
 import { cleanPhoto, copyColourProfile, creditText, pngWithProfile, type CreditText } from './photo-metadata';
 import { MAX_LIBRARY_FILE, readLibraryFile } from './library-image';
@@ -91,7 +100,13 @@ function withCredits(img: Sharp, credits: CreditText): Sharp {
   // libvips reads a trailing " (…)" in EXIF text as its own type note and drops it: one is added for it to drop, so a
   // credit such as "Ana Field (Studio)" keeps its own.
   const exif = (v: string) => `${v} ${EXIF_TEXT_NOTE}`;
-  if (credits.artist || credits.copyright) img = img.withExif({ IFD0: { ...(credits.artist ? { Artist: exif(credits.artist) } : {}), ...(credits.copyright ? { Copyright: exif(credits.copyright) } : {}) } });
+  if (credits.artist || credits.copyright)
+    img = img.withExif({
+      IFD0: {
+        ...(credits.artist ? { Artist: exif(credits.artist) } : {}),
+        ...(credits.copyright ? { Copyright: exif(credits.copyright) } : {})
+      }
+    });
   if (credits.xmp) img = img.withXmp(credits.xmp);
   return img;
 }
@@ -105,9 +120,17 @@ function withCredits(img: Sharp, credits: CreditText): Sharp {
 async function keptProfile(meta: Metadata): Promise<Buffer | null> {
   const profile = meta.icc && (meta.space === 'srgb' || meta.space === 'rgb16') ? copyColourProfile(meta.icc) : null;
   if (!profile) return null;
-  const dot = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#202020' } }).png().toBuffer();
+  const dot = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#202020' } })
+    .png()
+    .toBuffer();
   const tagged = pngWithProfile(dot, profile);
-  const read = tagged && (await sharp(tagged).metadata().catch(() => null))?.icc;
+  const read =
+    tagged &&
+    (
+      await sharp(tagged)
+        .metadata()
+        .catch(() => null)
+    )?.icc;
   if (!tagged || !read?.equals(profile)) return null;
   // A dark gray (32) stays dark under a curve made for 8 bits (43 for gamma 1.8, 26 for 2.2); linear light makes it 99.
   if (meta.depth !== 'uchar' && (await sharp(tagged).raw().toBuffer())[0] > 64) return null;
@@ -115,7 +138,8 @@ async function keptProfile(meta: Metadata): Promise<Buffer | null> {
 }
 
 /** Whether a picture is one the decoder would not bring to sRGB itself (see toSrgb). */
-const needsConverting = (meta: Metadata) => meta.icc?.toString('latin1', 16, 20) === 'RGB ' && meta.depth === 'ushort' && meta.space === 'rgb16';
+const needsConverting = (meta: Metadata) =>
+  meta.icc?.toString('latin1', 16, 20) === 'RGB ' && meta.depth === 'ushort' && meta.space === 'rgb16';
 
 /**
  * `img`, of a picture whose profile is not kept, set to come out in sRGB. The decode of an 8-bit one sees to that
@@ -137,7 +161,12 @@ function toSrgb(img: Sharp, meta: Metadata): Sharp {
  */
 async function inProfile(img: Sharp, profile: Buffer): Promise<() => Sharp> {
   const { data: samples, info } = await img.keepIccProfile().raw().toBuffer({ resolveWithObject: true });
-  const png = await sharp(samples, { raw: { width: info.width, height: info.height, channels: info.channels }, limitInputPixels: MAX_VARIANT_PIXELS }).png({ compressionLevel: 0 }).toBuffer();
+  const png = await sharp(samples, {
+    raw: { width: info.width, height: info.height, channels: info.channels },
+    limitInputPixels: MAX_VARIANT_PIXELS
+  })
+    .png({ compressionLevel: 0 })
+    .toBuffer();
   const data = pngWithProfile(png, profile);
   if (!data) throw new Error('The picture could not be written with its color profile.');
   return () => sharp(data, { limitInputPixels: MAX_VARIANT_PIXELS }).keepIccProfile();
@@ -160,7 +189,13 @@ async function inProfile(img: Sharp, profile: Buffer): Promise<() => Sharp> {
  * original with stills. `targets` asks for exactly those copies (making again the ones a library image already
  * lists), each never wider than the picture, with no choosing between sets; one that fails is left out alone.
  */
-export async function renderVariants(buf: Buffer, mime: string, width: number, targets?: VariantTarget[], tally?: Tally): Promise<Variant[]> {
+export async function renderVariants(
+  buf: Buffer,
+  mime: string,
+  width: number,
+  targets?: VariantTarget[],
+  tally?: Tally
+): Promise<Variant[]> {
   if (!isCopyMime(mime)) return [];
   if (mime === 'image/png' && isAnimatedPng(buf)) return [];
   if (mime === 'image/avif' && avifBrands(buf).includes('avis')) return [];
@@ -178,7 +213,14 @@ export async function renderVariants(buf: Buffer, mime: string, width: number, t
   // made from the picture.
   credits = creditText(cleanPhoto(buf)?.credits ?? {});
   const profile = await keptProfile(meta);
-  const shared = (profile !== null || (meta.depth === 'uchar' && meta.space === 'srgb')) && (meta.channels === 3 || meta.channels === 4) && (meta.width ?? Infinity) * (meta.height ?? Infinity) <= SHARED_PIXELS && !targets && !credits.artist && !credits.copyright && !credits.xmp;
+  const shared =
+    (profile !== null || (meta.depth === 'uchar' && meta.space === 'srgb')) &&
+    (meta.channels === 3 || meta.channels === 4) &&
+    (meta.width ?? Infinity) * (meta.height ?? Infinity) <= SHARED_PIXELS &&
+    !targets &&
+    !credits.artist &&
+    !credits.copyright &&
+    !credits.xmp;
   // Never enlarged: a picture smaller than its header claimed keeps the size it has.
   const sizedTo = (w: number) => {
     const img = sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS }).autoOrient().resize({ width: w, withoutEnlargement: true });
@@ -197,21 +239,35 @@ export async function renderVariants(buf: Buffer, mime: string, width: number, t
     return p;
   };
   const encode = async (t: VariantTarget): Promise<Variant> => {
-    let img = shared && t.mime !== 'image/png'
-      ? (await pixelsAt(t.width))()
-      : // A profile is carried by those pixels, whoever asks; without one, the picture itself is the source.
-        profile
-        ? (await pixels(t.width))()
-        : sizedTo(t.width);
-    if (t.mime === 'image/webp' || t.mime === 'image/avif') img = withCredits(img, (credits ??= creditText(cleanPhoto(buf)?.credits ?? {})));
-    const made = () => tallied(tally, (n, ms) => ((n.encodes++), (n.formatMs[t.mime] = (n.formatMs[t.mime] ?? 0) + ms)), () => ENCODE[t.mime](img).toBuffer());
+    let img =
+      shared && t.mime !== 'image/png'
+        ? (await pixelsAt(t.width))()
+        : // A profile is carried by those pixels, whoever asks; without one, the picture itself is the source.
+          profile
+          ? (await pixels(t.width))()
+          : sizedTo(t.width);
+    if (t.mime === 'image/webp' || t.mime === 'image/avif')
+      img = withCredits(img, (credits ??= creditText(cleanPhoto(buf)?.credits ?? {})));
+    const made = () =>
+      tallied(
+        tally,
+        (n, ms) => (n.encodes++, (n.formatMs[t.mime] = (n.formatMs[t.mime] ?? 0) + ms)),
+        () => ENCODE[t.mime](img).toBuffer()
+      );
     const data = await (t.mime === 'image/avif' ? inAvifTurn(made) : made());
     return { ...t, data };
   };
   const out: Variant[] = [];
   if (targets) {
     // Each copy on its own: one that cannot be made is left out (and reported missing), never the others with it.
-    for (const t of targets) if (isCopyMime(t.mime) && Number.isInteger(t.width) && t.width > 0 && t.width <= displayed) out.push(...(await encode(t).then((v) => [v], () => [])));
+    for (const t of targets)
+      if (isCopyMime(t.mime) && Number.isInteger(t.width) && t.width > 0 && t.width <= displayed)
+        out.push(
+          ...(await encode(t).then(
+            (v) => [v],
+            () => []
+          ))
+        );
     return out;
   }
   const smaller = VARIANT_WIDTHS.filter((w) => w < displayed * 0.9);
@@ -262,13 +318,19 @@ export async function renderWebCopy(buf: Buffer | string, maxEdge = WEB_EDGE, ta
   const size = webCopySize(shown.width, shown.height, maxEdge);
   const turnedAndSized = () => {
     const img = open().autoOrient();
-    return size.width !== shown.width || size.height !== shown.height ? img.resize({ width: size.width, height: size.height, fit: 'fill' }) : img;
+    return size.width !== shown.width || size.height !== shown.height
+      ? img.resize({ width: size.width, height: size.height, fit: 'fill' })
+      : img;
   };
   const profile = await keptProfile(meta);
-  const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.webCopyMs += ms)), async () => {
-    const img = profile ? (await inProfile(turnedAndSized(), profile))() : toSrgb(turnedAndSized(), meta);
-    return (clear ? img.png() : img.flatten({ background: '#ffffff' }).jpeg({ quality: 82 })).toBuffer({ resolveWithObject: true });
-  });
+  const { data, info } = await tallied(
+    tally,
+    (t, ms) => (t.encodes++, (t.webCopyMs += ms)),
+    async () => {
+      const img = profile ? (await inProfile(turnedAndSized(), profile))() : toSrgb(turnedAndSized(), meta);
+      return (clear ? img.png() : img.flatten({ background: '#ffffff' }).jpeg({ quality: 82 })).toBuffer({ resolveWithObject: true });
+    }
+  );
   return { data, mime: clear ? 'image/png' : 'image/jpeg', width: info.width, height: info.height };
 }
 
@@ -298,21 +360,27 @@ export interface EditedPicture {
  * pictures only: a moving one is refused, as is a crop outside the turned picture. Deterministic.
  */
 export async function renderEdit(buf: Buffer, mime: string, edit: ImageEdit, tally?: Tally): Promise<EditedPicture> {
-  if (!isCopyMime(mime) || (mime === 'image/png' && isAnimatedPng(buf)) || (mime === 'image/avif' && avifBrands(buf).includes('avis'))) throw new Error('Only a still JPEG, PNG, WebP or AVIF picture can be cropped or turned.');
+  if (!isCopyMime(mime) || (mime === 'image/png' && isAnimatedPng(buf)) || (mime === 'image/avif' && avifBrands(buf).includes('avis')))
+    throw new Error('Only a still JPEG, PNG, WebP or AVIF picture can be cropped or turned.');
   const open = () => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error' });
   const meta = await open().metadata();
   if ((meta.pages ?? 1) > 1) throw new Error('Only a still JPEG, PNG, WebP or AVIF picture can be cropped or turned.');
   const source = { width: meta.autoOrient?.width ?? meta.width ?? 0, height: meta.autoOrient?.height ?? meta.height ?? 0 };
   const turned = edit.rotate % 180 ? { width: source.height, height: source.width } : source;
   const c = edit.crop;
-  if (c && (c.x < 0 || c.y < 0 || c.width < 1 || c.height < 1 || c.x + c.width > turned.width || c.y + c.height > turned.height)) throw new Error('The crop goes outside the picture.');
+  if (c && (c.x < 0 || c.y < 0 || c.width < 1 || c.height < 1 || c.x + c.width > turned.width || c.y + c.height > turned.height))
+    throw new Error('The crop goes outside the picture.');
   let img = open().autoOrient();
   if (edit.rotate) img = img.rotate(edit.rotate);
   if (c) img = img.extract({ left: c.x, top: c.y, width: c.width, height: c.height });
   const profile = await keptProfile(meta);
   img = profile ? (await inProfile(img, profile))() : toSrgb(img, meta);
   if (mime === 'image/webp' || mime === 'image/avif') img = withCredits(img, creditText(cleanPhoto(buf)?.credits ?? {}));
-  const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.formatMs[mime] = (t.formatMs[mime] ?? 0) + ms)), () => EDIT_ENCODE[mime](img).toBuffer({ resolveWithObject: true }));
+  const { data, info } = await tallied(
+    tally,
+    (t, ms) => (t.encodes++, (t.formatMs[mime] = (t.formatMs[mime] ?? 0) + ms)),
+    () => EDIT_ENCODE[mime](img).toBuffer({ resolveWithObject: true })
+  );
   return { data, width: info.width, height: info.height, source };
 }
 
@@ -321,10 +389,21 @@ export async function renderEdit(buf: Buffer, mime: string, edit: ImageEdit, tal
  * still hold pixel data no browser can decode. Decoded small, so a large photo costs little.
  */
 export async function isReadable(buf: Buffer | string, mime?: string, tally?: Tally): Promise<boolean> {
-  const decode = (pages?: number) => tallied(tally, asDecode, () => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', ...(pages ? { pages } : {}) }).resize(16, 16, { fit: 'inside' }).raw().toBuffer());
+  const decode = (pages?: number) =>
+    tallied(tally, asDecode, () =>
+      sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', ...(pages ? { pages } : {}) })
+        .resize(16, 16, { fit: 'inside' })
+        .raw()
+        .toBuffer()
+    );
   // Too many pixels to decode here says nothing about the file. Nor does an AVIF the decoder does not recognise (an
   // image sequence, an unusual major brand); a file declaring no AVIF brand is not the picture it claimed to be.
-  const unknown = (e: unknown) => /pixel limit/i.test((e as Error).message) || (/unsupported image format/i.test((e as Error).message) && mime === 'image/avif' && typeof buf !== 'string' && avifBrands(buf).some((b) => b === 'avif' || b === 'avis'));
+  const unknown = (e: unknown) =>
+    /pixel limit/i.test((e as Error).message) ||
+    (/unsupported image format/i.test((e as Error).message) &&
+      mime === 'image/avif' &&
+      typeof buf !== 'string' &&
+      avifBrands(buf).some((b) => b === 'avif' || b === 'avis'));
   // Every frame of an animation, so a damaged later frame is found too. Frames that are too many pixels together
   // are checked by the first alone.
   if (mime === 'image/gif' || mime === 'image/webp') {
@@ -394,15 +473,18 @@ export async function renderSiteIcons(buf: Buffer, mime: string, icons: IconSpec
     return (background ? img.flatten({ background }) : img).toColourspace('srgb');
   };
   // The PNGs in an ICO are 32-bit RGBA (Windows reads no others), whatever channels the picture has.
-  const draw = (size: number, icon: IconSpec) => (icon.ico ? square(size, icon.background).ensureAlpha() : square(size, icon.background)).png().toBuffer();
+  const draw = (size: number, icon: IconSpec) =>
+    (icon.ico ? square(size, icon.background).ensureAlpha() : square(size, icon.background)).png().toBuffer();
   // Every image is drawn from the picture on its own, so the bytes are the same however many are drawn at a time. An
   // SVG (the monogram, a logo) is drawn at the largest icon's density for each of them: all at once, the set takes as
   // long as its slowest image rather than all of them together. A photo is decoded once per image, so one at a time.
-  const at = density ? <T>(items: readonly T[], fn: (item: T) => Promise<Buffer>) => Promise.all(items.map(fn)) : async <T>(items: readonly T[], fn: (item: T) => Promise<Buffer>) => {
-    const out: Buffer[] = [];
-    for (const item of items) out.push(await fn(item));
-    return out;
-  };
+  const at = density
+    ? <T>(items: readonly T[], fn: (item: T) => Promise<Buffer>) => Promise.all(items.map(fn))
+    : async <T>(items: readonly T[], fn: (item: T) => Promise<Buffer>) => {
+        const out: Buffer[] = [];
+        for (const item of items) out.push(await fn(item));
+        return out;
+      };
   return at(icons, async (icon) => {
     if (!icon.ico) return draw(icon.size, icon);
     const sizes = icon.ico;
@@ -437,7 +519,11 @@ function packIco(images: ReadonlyArray<{ size: number; png: Buffer }>): Buffer {
  * makes one (assets.ts), when its bytes are the picture the library recorded and no copy of them has been weighed yet.
  * Only a regular file is read, never through a link, and nothing implausibly large.
  */
-async function lookAtLibraryImage(m: VariantRequest & { path: string; library: NonNullable<VariantRequest['library']> }, post?: (early: VariantReply) => void, tally?: Tally): Promise<{ library?: LibraryReply; web?: { data: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number } }> {
+async function lookAtLibraryImage(
+  m: VariantRequest & { path: string; library: NonNullable<VariantRequest['library']> },
+  post?: (early: VariantReply) => void,
+  tally?: Tally
+): Promise<{ library?: LibraryReply; web?: { data: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number } }> {
   const { path, mime, library: ask } = m;
   let buf: Buffer | null = null;
   let stamp = '';
@@ -458,8 +544,16 @@ async function lookAtLibraryImage(m: VariantRequest & { path: string; library: N
   const cleaned = cleanPhoto(buf);
   const info = mime === 'image/jpeg' || mime === 'image/png' ? imageInfo(buf, mime) : null;
   // libraryWebCopyPlan's checks, in its order.
-  const checked = !!info && !(mime === 'image/png' && isAnimatedPng(buf)) && !imageProblem(buf, mime) && info.width * info.height <= MAX_VARIANT_PIXELS;
-  const found: LibraryReply = { hash, bytes: buf.length, stamp, metadata: cleaned && { location: cleaned.location, device: cleaned.device }, ...(cleaned ? { credits: cleaned.credits } : {}), checked };
+  const checked =
+    !!info && !(mime === 'image/png' && isAnimatedPng(buf)) && !imageProblem(buf, mime) && info.width * info.height <= MAX_VARIANT_PIXELS;
+  const found: LibraryReply = {
+    hash,
+    bytes: buf.length,
+    stamp,
+    metadata: cleaned && { location: cleaned.location, device: cleaned.device },
+    ...(cleaned ? { credits: cleaned.credits } : {}),
+    checked
+  };
   if (!ask.plan || !checked || hash !== ask.expect || ask.known.includes(hash)) return { library: found };
   // What the file says goes ahead of its copy, which takes a decode and an encode.
   post?.({ id: m.id, ok: true, early: true, variants: [], library: found });
@@ -485,34 +579,60 @@ export async function handleVariantRequest(m: VariantRequest, post?: (early: Var
   const reply = await handle(m, tally, post);
   const used = process.cpuUsage();
   const ms = (u: NodeJS.CpuUsage) => (u.user + u.system) / 1000;
-  const stats = { pid: process.pid, ms: performance.now() - start, cpuMs: ms(used) - ms(cpu), cpuStartMs: ms(cpu), cpuEndMs: ms(used), peakRss: process.resourceUsage().maxRSS * 1024, ...tally };
+  const stats = {
+    pid: process.pid,
+    ms: performance.now() - start,
+    cpuMs: ms(used) - ms(cpu),
+    cpuStartMs: ms(cpu),
+    cpuEndMs: ms(used),
+    peakRss: process.resourceUsage().maxRSS * 1024,
+    ...tally
+  };
   return { ...reply, stats };
 }
 
 async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantReply) => void): Promise<VariantReply> {
   try {
-    if (m.kind === 'library' && m.path && m.library) return { id: m.id, ok: true, variants: [], ...(await lookAtLibraryImage({ ...m, path: m.path, library: m.library }, post, tally)) };
+    if (m.kind === 'library' && m.path && m.library)
+      return { id: m.id, ok: true, variants: [], ...(await lookAtLibraryImage({ ...m, path: m.path, library: m.library }, post, tally)) };
     if (m.kind === 'web' && m.path) {
       // A converted photo's lossless intermediate, a TIFF the size of its pixels, is decoded from its file: never held
       // whole here as well as by the decoder.
       if (tally) tally.readBytes += (await stat(m.path)).size;
-      if (!(await isReadable(m.path, 'image/tiff', tally))) return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
+      if (!(await isReadable(m.path, 'image/tiff', tally)))
+        return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
       const web = await renderWebCopy(m.path, m.maxEdge, tally);
-      return { id: m.id, ok: true, variants: [], web: { ...web, data: new Uint8Array(web.data.buffer, web.data.byteOffset, web.data.byteLength) } };
+      return {
+        id: m.id,
+        ok: true,
+        variants: [],
+        web: { ...web, data: new Uint8Array(web.data.buffer, web.data.byteOffset, web.data.byteLength) }
+      };
     }
     const buf = m.path ? await readFile(m.path) : Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength);
     if (tally && m.path) tally.readBytes += buf.length;
     if (m.kind === 'opaque') return { id: m.id, ok: true, variants: [], opaque: await isOpaque(buf, tally) };
     if (m.kind === 'edit' && m.edit) {
       // A picture the decoder refuses is said to be unreadable; anything failing after that (a crop outside it) is the edit's.
-      if (!(await isReadable(buf, m.mime, tally))) return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
+      if (!(await isReadable(buf, m.mime, tally)))
+        return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
       const made = await renderEdit(buf, m.mime, m.edit, tally);
-      return { id: m.id, ok: true, variants: [], edited: { ...made, data: new Uint8Array(made.data.buffer, made.data.byteOffset, made.data.byteLength) } };
+      return {
+        id: m.id,
+        ok: true,
+        variants: [],
+        edited: { ...made, data: new Uint8Array(made.data.buffer, made.data.byteOffset, made.data.byteLength) }
+      };
     }
     if (m.kind === 'icons') {
       // Whatever stops the drawing here (a picture the decoder refuses, or too many pixels to decode) is the picture's
       // doing, and would be the same every time: the icons are then made from the monogram instead.
-      const unreadable = (e?: unknown) => ({ id: m.id, ok: false as const, error: e ? (e as Error).message : 'The picture could not be decoded.', unreadable: true });
+      const unreadable = (e?: unknown) => ({
+        id: m.id,
+        ok: false as const,
+        error: e ? (e as Error).message : 'The picture could not be decoded.',
+        unreadable: true
+      });
       // An SVG is cleaned before anything decodes it, so it is checked as it is drawn.
       if (!(m.untrusted && m.mime === 'image/svg+xml') && !(await isReadable(buf, m.mime))) return unreadable();
       const icons = await renderSiteIcons(buf, m.mime, m.icons ?? [], { untrusted: m.untrusted }).catch((e: unknown) => e as Error);
@@ -521,13 +641,28 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
     }
     if (m.kind === 'web') {
       // A picture the decoder refuses is said to be unreadable; anything failing after that is the copy failing.
-      if (!(await isReadable(buf, m.mime, tally))) return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
+      if (!(await isReadable(buf, m.mime, tally)))
+        return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
       const web = await renderWebCopy(buf, m.maxEdge, tally);
-      return { id: m.id, ok: true, variants: [], web: { ...web, data: new Uint8Array(web.data.buffer, web.data.byteOffset, web.data.byteLength) } };
+      return {
+        id: m.id,
+        ok: true,
+        variants: [],
+        web: { ...web, data: new Uint8Array(web.data.buffer, web.data.byteOffset, web.data.byteLength) }
+      };
     }
-    if (m.check && !(await isReadable(buf, m.mime, tally))) return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
+    if (m.check && !(await isReadable(buf, m.mime, tally)))
+      return { id: m.id, ok: false, error: 'The picture could not be decoded.', unreadable: true };
     const variants = await renderVariants(buf, m.mime, m.width, m.targets, tally);
-    return { id: m.id, ok: true, variants: variants.map((v) => ({ width: v.width, mime: v.mime, data: new Uint8Array(v.data.buffer, v.data.byteOffset, v.data.byteLength) })) };
+    return {
+      id: m.id,
+      ok: true,
+      variants: variants.map((v) => ({
+        width: v.width,
+        mime: v.mime,
+        data: new Uint8Array(v.data.buffer, v.data.byteOffset, v.data.byteLength)
+      }))
+    };
   } catch (e) {
     return { id: m.id, ok: false, error: (e as Error).message };
   }

@@ -4,7 +4,18 @@
  * pointing at something that project has. A package that is damaged, unsafe or doesn't compile changes nothing.
  */
 import { EventEmitter } from 'node:events';
-import { constants as fsConstants, existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  constants as fsConstants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -19,7 +30,9 @@ import type { ComponentPackage } from '@shared/component-package';
 /** The media worker, run in this process by the code the real worker runs. */
 class InlineMediaWorker extends EventEmitter {
   postMessage(m: VariantRequest) {
-    void import('../../src/main/project/image-variants').then(({ handleVariantRequest }) => handleVariantRequest(m)).then((r) => this.emit('message', r));
+    void import('../../src/main/project/image-variants')
+      .then(({ handleVariantRequest }) => handleVariantRequest(m))
+      .then((r) => this.emit('message', r));
   }
   kill() {
     return true;
@@ -44,8 +57,10 @@ const { resolvedCss } = await import('@shared/color-scheme');
 const { decodeComponentPackage } = await import('@shared/component-package');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { ProjectSession } = await import('../../src/main/project/session');
-const { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage } = await import('../../src/main/project/component-package');
-const { contentFingerprint, importedCode, missingPackageFonts, reusedComponent, reusedDefinitions, updatableComponent } = await import('@engine/component-package');
+const { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage } =
+  await import('../../src/main/project/component-package');
+const { contentFingerprint, importedCode, missingPackageFonts, reusedComponent, reusedDefinitions, updatableComponent } =
+  await import('@engine/component-package');
 
 type Session = InstanceType<typeof ProjectSession>;
 
@@ -78,7 +93,10 @@ async function addImage(s: Session, name: string, bytes: Buffer): Promise<string
   return record.id;
 }
 
-const png = (color: string) => sharp({ create: { width: 8, height: 8, channels: 3, background: color } }).png().toBuffer();
+const png = (color: string) =>
+  sharp({ create: { width: 8, height: 8, channels: 3, background: color } })
+    .png()
+    .toBuffer();
 
 /**
  * A "Pricing card" on a blank site: the theme's Section holding a "Plan title" component of the project's own (a
@@ -88,8 +106,12 @@ async function pricingCard() {
   const s = await blank('Source');
   const owner = home(s);
   const imageId = await addImage(s, 'Waves.png', await png('#0a6e8a'));
-  const token = ok(await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add style' })).results![0].tokenId as string;
-  const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+  const token = ok(
+    await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add style' })
+  ).results![0].tokenId as string;
+  const section = ok(
+    await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+  ).results![0].nodeId as string;
   const filled = ok(
     await s.apply(
       {
@@ -113,8 +135,12 @@ async function pricingCard() {
       { label: 'Style' }
     )
   );
-  const childId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: heading, name: 'Plan title' }] }, { label: 'Create' })).results![0].definitionId as string;
-  const rootId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Pricing card' }] }, { label: 'Create' })).results![0].definitionId as string;
+  const childId = ok(
+    await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: heading, name: 'Plan title' }] }, { label: 'Create' })
+  ).results![0].definitionId as string;
+  const rootId = ok(
+    await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Pricing card' }] }, { label: 'Create' })
+  ).results![0].definitionId as string;
   return { s, rootId, childId, token, imageId };
 }
 
@@ -155,7 +181,10 @@ async function importInto(s: Session, path: string, opts: { codeAllowed?: boolea
   const pkg = await readComponentPackage(path);
   const prepared = await preparePackageImport(s.dir, s.state, pkg, { codeAllowed: opts.codeAllowed ?? true });
   if (opts.replace) prepared.input.replace = opts.replace;
-  return s.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'Import component', source: 'user', codeAllowed: opts.codeAllowed ?? true, componentImport: prepared.input });
+  return s.apply(
+    { operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] },
+    { label: 'Import component', source: 'user', codeAllowed: opts.codeAllowed ?? true, componentImport: prepared.input }
+  );
 }
 
 /** Import a package file as an AI run inserts a saved component (#1970): held to the assistant's policy. */
@@ -164,7 +193,10 @@ async function importAsRun(s: Session, path: string) {
   const prepared = await preparePackageImport(s.dir, s.state, pkg, { codeAllowed: true });
   expect(await s.beginRun('run_pkg')).toBeNull();
   try {
-    return await s.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'AI', source: 'ai', runId: 'run_pkg', history: false, codeAllowed: true, componentImport: prepared.input });
+    return await s.apply(
+      { operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] },
+      { label: 'AI', source: 'ai', runId: 'run_pkg', history: false, codeAllowed: true, componentImport: prepared.input }
+    );
   } finally {
     await s.abortRun();
     await prepared.discard();
@@ -180,7 +212,14 @@ function withPackage(dir: string, name: string, version: string) {
 }
 
 /** What an import must leave untouched when it is refused. */
-const snapshot = (s: Session) => JSON.stringify({ revision: s.revision, history: s.historyInfo(), components: s.state.components, tokens: s.state.tokens, assets: s.state.assets });
+const snapshot = (s: Session) =>
+  JSON.stringify({
+    revision: s.revision,
+    history: s.historyInfo(),
+    components: s.state.components,
+    tokens: s.state.tokens,
+    assets: s.state.assets
+  });
 
 /** Every `{ token }` and asset ID a definition names. */
 function refs(def: ComponentDefinition) {
@@ -200,7 +239,9 @@ function refs(def: ComponentDefinition) {
 
 /** The contact form placed in a component's design. */
 function landedInner(s: Session, defId: string): string {
-  return Object.values(s.state.components[defId].tree!.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.contact.form')!.id;
+  return Object.values(s.state.components[defId].tree!.nodes).find(
+    (n) => n.kind === 'instance' && n.definitionId === 'foundation.contact.form'
+  )!.id;
 }
 
 /** A package with one code component and the given source, as a hand-written file would be. */
@@ -222,7 +263,15 @@ function codePackage(source: string, extra: Partial<ComponentPackage> = {}): str
     sourcePath: 'src/lib/siteorigin/custom/Card-abcde.svelte',
     license: 'Project'
   };
-  return JSON.stringify({ format: 'siteorigin.component', version: 1, rootId: def.id, definitions: [def], tokens: [], images: [], ...extra });
+  return JSON.stringify({
+    format: 'siteorigin.component',
+    version: 1,
+    rootId: def.id,
+    definitions: [def],
+    tokens: [],
+    images: [],
+    ...extra
+  });
 }
 
 const writePackage = (text: string) => {
@@ -255,7 +304,12 @@ describe('component packages: export and import (#371)', () => {
     expect(pkg.images.map((i) => i.id)).toEqual([src.imageId]);
 
     const dest = await blank('Destination');
-    const before = { components: structuredClone(dest.state.components), tokens: structuredClone(dest.state.tokens), assets: structuredClone(dest.state.assets), entries: dest.historyInfo() };
+    const before = {
+      components: structuredClone(dest.state.components),
+      tokens: structuredClone(dest.state.tokens),
+      assets: structuredClone(dest.state.assets),
+      entries: dest.historyInfo()
+    };
     const r = ok(await importInto(dest, path, { codeAllowed: false }));
     const rootId = r.results!.at(-1)!.definitionId as string;
     const root = dest.state.components[rootId];
@@ -285,7 +339,12 @@ describe('component packages: export and import (#371)', () => {
     expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
 
     // It works: placed on a page, the site generates with its style and its picture.
-    ok(await dest.apply({ operations: [{ type: 'node.insert', owner: home(dest), parentId: null, definitionId: rootId }] }, { label: 'Place' }));
+    ok(
+      await dest.apply(
+        { operations: [{ type: 'node.insert', owner: home(dest), parentId: null, definitionId: rootId }] },
+        { label: 'Place' }
+      )
+    );
     const files = generateProject(dest.state);
     expect([...files.values()].join('\n')).toContain('--so-color-custom-sea');
     expect([...files.values()].some((f) => f.includes(asset.file.replace(/^static/, '')))).toBe(true);
@@ -305,8 +364,38 @@ describe('component packages: export and import (#371)', () => {
   it('lands a slot naming a component the package brings under that component’s new ID, and a theme contract as it is (#660)', async () => {
     const src = await pricingCard();
     // A card the design never places, but names for its slot, goes with it.
-    const spare = ok(await src.s.apply({ operations: [{ type: 'component.upsert', name: 'Spare card', category: 'custom', properties: {}, nodes: [{ kind: 'element', id: 'root', children: [] }] } as never] }, { label: 'Create' })).results![0].definitionId as string;
-    ok(await src.s.apply({ operations: [{ type: 'component.setSlot', definitionId: src.rootId, slot: 'extra', label: 'Extra', componentIds: [src.childId, 'media.gallery', spare] }] }, { label: 'Slot' }));
+    const spare = ok(
+      await src.s.apply(
+        {
+          operations: [
+            {
+              type: 'component.upsert',
+              name: 'Spare card',
+              category: 'custom',
+              properties: {},
+              nodes: [{ kind: 'element', id: 'root', children: [] }]
+            } as never
+          ]
+        },
+        { label: 'Create' }
+      )
+    ).results![0].definitionId as string;
+    ok(
+      await src.s.apply(
+        {
+          operations: [
+            {
+              type: 'component.setSlot',
+              definitionId: src.rootId,
+              slot: 'extra',
+              label: 'Extra',
+              componentIds: [src.childId, 'media.gallery', spare]
+            }
+          ]
+        },
+        { label: 'Slot' }
+      )
+    );
     const { path } = await exportTo(src.s, src.rootId);
     expect((JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage).definitions.map((d) => d.id)).toContain(spare);
     const dest = await blank('Destination');
@@ -338,7 +427,10 @@ describe('component packages: export and import (#371)', () => {
       ['color.custom-sea', '#ff0000'],
       ['color.custom-sea-2', '#0a6e8a']
     ]);
-    const childOf = (s: Session, def: ComponentDefinition) => Object.values(def.tree!.nodes).flatMap((n) => (n.kind === 'instance' && s.state.components[n.definitionId]?.owner === 'project' ? [s.state.components[n.definitionId]] : []))[0];
+    const childOf = (s: Session, def: ComponentDefinition) =>
+      Object.values(def.tree!.nodes).flatMap((n) =>
+        n.kind === 'instance' && s.state.components[n.definitionId]?.owner === 'project' ? [s.state.components[n.definitionId]] : []
+      )[0];
     const child = childOf(other, root);
     expect([...refs(child).tokens].filter((t) => t.startsWith('color.'))).toEqual(['color.custom-sea-2']);
     expect(validateState(other.state).filter((d) => d.severity === 'error')).toEqual([]);
@@ -362,14 +454,21 @@ describe('component packages: export and import (#371)', () => {
       ['color.custom-lagoon-2', '#123456']
     ]);
     await taken.close();
-    expect([...refs(childOf(theme, theme.state.components[t.results!.at(-1)!.definitionId as string])).tokens].filter((x) => x.startsWith('color.'))).toEqual(['color.custom-lagoon']);
+    expect(
+      [...refs(childOf(theme, theme.state.components[t.results!.at(-1)!.definitionId as string])).tokens].filter((x) =>
+        x.startsWith('color.')
+      )
+    ).toEqual(['color.custom-lagoon']);
     await Promise.all([src.s.close(), same.close(), other.close(), theme.close()]);
   });
 
   it('carries a custom colour’s dark value, so a recipient with a dark palette shows the component as styled for dark (#1441)', async () => {
     const src = await darkSea();
     const { path } = await exportTo(src.s, src.rootId);
-    expect((JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage).tokens.find((t) => t.id === src.token)).toMatchObject({ value: '#0a6e8a', dark: '#8bf0de' });
+    expect((JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage).tokens.find((t) => t.id === src.token)).toMatchObject({
+      value: '#0a6e8a',
+      dark: '#8bf0de'
+    });
 
     const dest = await darkSite('Dark recipient');
     ok(await importInto(dest, path));
@@ -383,13 +482,21 @@ describe('component packages: export and import (#371)', () => {
     const src = await darkSea();
     const { path } = await exportTo(src.s, src.rootId);
     const childToken = (s: Session, defId: string) => {
-      const child = Object.values(s.state.components[defId].tree!.nodes).flatMap((n) => (n.kind === 'instance' && s.state.components[n.definitionId]?.owner === 'project' ? [s.state.components[n.definitionId]] : []))[0];
+      const child = Object.values(s.state.components[defId].tree!.nodes).flatMap((n) =>
+        n.kind === 'instance' && s.state.components[n.definitionId]?.owner === 'project' ? [s.state.components[n.definitionId]] : []
+      )[0];
       return [...refs(child).tokens].filter((t) => t.startsWith('color.'));
     };
     const seaWithDark = async (name: string, dark: string | null, dual = true) => {
       const s = dual ? await darkSite(name) : await blank(name);
       ok(await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add' }));
-      if (dark) ok(await s.apply({ operations: [{ type: 'token.set', tokenId: 'color.custom-sea', scheme: 'dark', value: dark }] }, { label: 'Dark' }));
+      if (dark)
+        ok(
+          await s.apply(
+            { operations: [{ type: 'token.set', tokenId: 'color.custom-sea', scheme: 'dark', value: dark }] },
+            { label: 'Dark' }
+          )
+        );
       return s;
     };
 
@@ -415,7 +522,9 @@ describe('component packages: export and import (#371)', () => {
     // it, and one that keeps its light colour is.
     const plain = await pricingCard();
     const { path: plainPath } = await exportTo(plain.s, plain.rootId);
-    expect((JSON.parse(readFileSync(plainPath, 'utf8')) as ComponentPackage).tokens.find((t) => t.id === plain.token)!.dark).toBeUndefined();
+    expect(
+      (JSON.parse(readFileSync(plainPath, 'utf8')) as ComponentPackage).tokens.find((t) => t.id === plain.token)!.dark
+    ).toBeUndefined();
     const yellow = await seaWithDark('Yellow dark', '#ffff00');
     ok(await importInto(yellow, plainPath));
     expect(yellow.state.tokens.custom.map((t) => t.id)).toEqual(['color.custom-sea', 'color.custom-sea-2']);
@@ -429,7 +538,9 @@ describe('component packages: export and import (#371)', () => {
     const s = ok(await importInto(single, path));
     expect(single.state.tokens.custom.map((t) => t.id)).toEqual(['color.custom-sea']);
     expect(single.state.tokens.darkOverrides).toBeUndefined();
-    expect(s.results!.at(-1)!.notes).toEqual(['This site’s own “Sea” is used as it is, so the dark color from the project the component came from was left out.']);
+    expect(s.results!.at(-1)!.notes).toEqual([
+      'This site’s own “Sea” is used as it is, so the dark color from the project the component came from was left out.'
+    ]);
     await Promise.all([src.s.close(), other.close(), same.close(), plain.s.close(), yellow.close(), light.close(), single.close()]);
   });
 
@@ -448,7 +559,17 @@ describe('component packages: export and import (#371)', () => {
     ok(await dest.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#b00020' }] }, { label: 'Brand' }));
     ok(await dest.apply({ operations: [{ type: 'token.setColorScheme', mode: 'system' }] }, { label: 'Dark' }));
     const fresh = await blank('Fresh');
-    ok(await fresh.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#b00020' }, { type: 'token.setColorScheme', mode: 'system' }] }, { label: 'Dark' }));
+    ok(
+      await fresh.apply(
+        {
+          operations: [
+            { type: 'token.set', tokenId: 'color.brand', value: '#b00020' },
+            { type: 'token.setColorScheme', mode: 'system' }
+          ]
+        },
+        { label: 'Dark' }
+      )
+    );
     expect(Object.keys(fresh.state.tokens.darkOverrides!).length).toBeGreaterThan(0);
     expect(dest.state.tokens.darkOverrides).toEqual({ ...fresh.state.tokens.darkOverrides, 'color.custom-sea': '#8bf0de' });
     expect(dest.state.tokens.darkPending).toBeUndefined();
@@ -472,7 +593,9 @@ describe('component packages: export and import (#371)', () => {
     const src = await darkSea();
     // Sea follows Deep in dark, which has a colour of its own there: Sea is carried as that colour, and Deep, which
     // the component doesn't use, stays behind.
-    const deep = ok(await src.s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Deep', value: '#000000' }] }, { label: 'Add' })).results![0].tokenId as string;
+    const deep = ok(
+      await src.s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Deep', value: '#000000' }] }, { label: 'Add' })
+    ).results![0].tokenId as string;
     ok(
       await src.s.apply(
         {
@@ -496,11 +619,28 @@ describe('component packages: export and import (#371)', () => {
     // Sea follows the theme's Brand, with no dark colour of its own: where it lands it follows that site's Brand in
     // both palettes.
     const brandy = await pricingCard();
-    ok(await brandy.s.apply({ operations: [{ type: 'token.set', tokenId: brandy.token, value: { token: 'color.brand' } }, { type: 'token.setColorScheme', mode: 'system' }] }, { label: 'Brand' }));
+    ok(
+      await brandy.s.apply(
+        {
+          operations: [
+            { type: 'token.set', tokenId: brandy.token, value: { token: 'color.brand' } },
+            { type: 'token.setColorScheme', mode: 'system' }
+          ]
+        },
+        { label: 'Brand' }
+      )
+    );
     const { path: brandPath } = await exportTo(brandy.s, brandy.rootId);
-    expect((JSON.parse(readFileSync(brandPath, 'utf8')) as ComponentPackage).tokens.find((t) => t.id === brandy.token)!.dark).toBeUndefined();
+    expect(
+      (JSON.parse(readFileSync(brandPath, 'utf8')) as ComponentPackage).tokens.find((t) => t.id === brandy.token)!.dark
+    ).toBeUndefined();
     const navy = await darkSite('Navy');
-    ok(await navy.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#001f5b' }] }, { label: 'Dark brand' }));
+    ok(
+      await navy.apply(
+        { operations: [{ type: 'token.set', tokenId: 'color.brand', scheme: 'dark', value: '#001f5b' }] },
+        { label: 'Dark brand' }
+      )
+    );
     ok(await importInto(navy, brandPath));
     expect(navy.state.tokens.custom.find((t) => t.id === 'color.custom-sea')).toMatchObject({ value: { token: 'color.brand' } });
     expect(navy.state.tokens.darkOverrides?.['color.custom-sea']).toBeUndefined();
@@ -509,7 +649,14 @@ describe('component packages: export and import (#371)', () => {
     // A theme colour the recipient's theme lacks: its stand-in takes the colour it showed in dark as well as in light,
     // saved as a colour is when typed.
     const sea = pkg.tokens.find((t) => t.id === src.token)!;
-    Object.assign(sea, { id: 'color.lagoon', label: 'Lagoon', custom: false, value: { token: 'color.brand' }, resolved: '#123456', dark: ' abcdef ' });
+    Object.assign(sea, {
+      id: 'color.lagoon',
+      label: 'Lagoon',
+      custom: false,
+      value: { token: 'color.brand' },
+      resolved: '#123456',
+      dark: ' abcdef '
+    });
     const text = JSON.stringify(pkg).replaceAll(`"${src.token}"`, '"color.lagoon"');
     const theme = await darkSite('Theme');
     ok(await importInto(theme, writePackage(text)));
@@ -540,11 +687,22 @@ describe('component packages: export and import (#371)', () => {
     // Sea's dark colour mixes in Deep, which follows Sea in light and has a dark colour of its own: no palette loops.
     const mixed = variant((p) => {
       p.tokens.find((t) => t.id === sea)!.dark = 'color-mix(in srgb, var(--so-color-custom-deep) 50%, white)';
-      p.tokens.push({ id: 'color.custom-deep', group: 'color', label: 'Deep', custom: true, value: { token: sea }, resolved: '#0a6e8a', dark: '#112233' });
+      p.tokens.push({
+        id: 'color.custom-deep',
+        group: 'color',
+        label: 'Deep',
+        custom: true,
+        value: { token: sea },
+        resolved: '#0a6e8a',
+        dark: '#112233'
+      });
     });
     const dest = await darkSite('Mixed');
     ok(await importInto(dest, mixed));
-    expect(dest.state.tokens.darkOverrides).toMatchObject({ [sea]: 'color-mix(in srgb, var(--so-color-custom-deep) 50%, white)', 'color.custom-deep': '#112233' });
+    expect(dest.state.tokens.darkOverrides).toMatchObject({
+      [sea]: 'color-mix(in srgb, var(--so-color-custom-deep) 50%, white)',
+      'color.custom-deep': '#112233'
+    });
     expect(dest.state.tokens.custom.find((t) => t.id === 'color.custom-deep')).toMatchObject({ value: { token: sea } });
     expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
     // With one palette and its own Sea, the dark colour is left out, and so is Deep, which only it named.
@@ -560,7 +718,14 @@ describe('component packages: export and import (#371)', () => {
       for (const d of p.definitions) Object.assign(d, JSON.parse(JSON.stringify(d).replaceAll(`"${sea}"`, '"color.custom-wave"')));
       p.tokens.push(
         { id: 'color.custom-sea-2', group: 'color', label: 'Sea', custom: true, value: '#0a6e8a', resolved: '#0a6e8a' },
-        { id: 'color.custom-wave', group: 'color', label: 'Wave', custom: true, value: 'color-mix(in srgb, var(--so-color-custom-sea-2) 50%, var(--so-color-custom-sea))', resolved: '#0a6e8a' }
+        {
+          id: 'color.custom-wave',
+          group: 'color',
+          label: 'Wave',
+          custom: true,
+          value: 'color-mix(in srgb, var(--so-color-custom-sea-2) 50%, var(--so-color-custom-sea))',
+          resolved: '#0a6e8a'
+        }
       );
       p.tokens.find((t) => t.id === sea)!.dark = undefined;
     });
@@ -576,7 +741,9 @@ describe('component packages: export and import (#371)', () => {
 
     // The package keeps the name Sea 2 for a style of its own that never lands, so its Sea lands as Sea 3, which a
     // second import finds again past the gap.
-    const gap = variant((p) => p.tokens.push({ id: 'color.custom-sea-2', group: 'color', label: 'Sea', custom: true, value: '#123456', resolved: '#123456' }));
+    const gap = variant((p) =>
+      p.tokens.push({ id: 'color.custom-sea-2', group: 'color', label: 'Sea', custom: true, value: '#123456', resolved: '#123456' })
+    );
     const yellow = await darkSite('Yellow sea');
     ok(await yellow.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add' }));
     ok(await yellow.apply({ operations: [{ type: 'token.set', tokenId: sea, scheme: 'dark', value: '#ffff00' }] }, { label: 'Dark' }));
@@ -590,11 +757,20 @@ describe('component packages: export and import (#371)', () => {
       p.tokens.push(
         { id: 'color.lagoon', group: 'color', label: 'Lagoon', custom: false, value: '#123456', resolved: '#123456' },
         { id: 'color.custom-lagoon-3', group: 'color', label: 'Lagoon 3', custom: true, value: '#123456', resolved: '#123456' },
-        { id: 'color.custom-wave', group: 'color', label: 'Wave', custom: true, value: 'color-mix(in srgb, var(--so-color-lagoon) 50%, var(--so-color-custom-lagoon-3))', resolved: '#123456' }
+        {
+          id: 'color.custom-wave',
+          group: 'color',
+          label: 'Wave',
+          custom: true,
+          value: 'color-mix(in srgb, var(--so-color-lagoon) 50%, var(--so-color-custom-lagoon-3))',
+          resolved: '#123456'
+        }
       );
     });
     const lagoon = await blank('Lagoon');
-    const own3 = ok(await lagoon.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Lagoon 3', value: '#123456' }] }, { label: 'Add' })).results![0].tokenId;
+    const own3 = ok(
+      await lagoon.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Lagoon 3', value: '#123456' }] }, { label: 'Add' })
+    ).results![0].tokenId;
     expect(own3).toBe('color.custom-lagoon-3');
     ok(await importInto(lagoon, lagoons));
     expect(lagoon.state.tokens.custom.map((t) => [t.id, t.value])).toEqual([
@@ -607,7 +783,16 @@ describe('component packages: export and import (#371)', () => {
 
   it('reuses an earlier import’s colour whose dark colour mixes in a theme colour this site has too (#1441)', async () => {
     const src = await darkSea();
-    ok(await src.s.apply({ operations: [{ type: 'token.set', tokenId: src.token, scheme: 'dark', value: 'color-mix(in srgb, var(--so-color-brand) 50%, white)' }] }, { label: 'Dark' }));
+    ok(
+      await src.s.apply(
+        {
+          operations: [
+            { type: 'token.set', tokenId: src.token, scheme: 'dark', value: 'color-mix(in srgb, var(--so-color-brand) 50%, white)' }
+          ]
+        },
+        { label: 'Dark' }
+      )
+    );
     const { path } = await exportTo(src.s, src.rootId);
     const pkg = JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage;
     expect(pkg.tokens.find((t) => t.id === src.token)!.dark).toBe('color-mix(in srgb, var(--so-color-brand) 50%, white)');
@@ -623,21 +808,40 @@ describe('component packages: export and import (#371)', () => {
   it('carries a site style a design uses only at part strength, and keeps the strength where the style is renamed (#353)', async () => {
     const s = await blank('Glass');
     const owner = home(s);
-    const token = ok(await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add style' })).results![0].tokenId as string;
-    const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const box = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'heading', text: 'Frosted' }] }, { label: 'Fill' })).results![0].nodeId as string;
+    const token = ok(
+      await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add style' })
+    ).results![0].tokenId as string;
+    const section = ok(
+      await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+    ).results![0].nodeId as string;
+    const box = ok(
+      await s.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'heading', text: 'Frosted' }] },
+        { label: 'Fill' }
+      )
+    ).results![0].nodeId as string;
     ok(
       await s.apply(
         {
           operations: [
-            { type: 'node.setStyle', owner, nodeId: box, scope: 'base', state: 'hover', property: 'background', value: { token, alpha: 0.7 } },
+            {
+              type: 'node.setStyle',
+              owner,
+              nodeId: box,
+              scope: 'base',
+              state: 'hover',
+              property: 'background',
+              value: { token, alpha: 0.7 }
+            },
             { type: 'node.setStyle', owner, nodeId: box, scope: 'base', property: 'backdropBlur', value: '12px' }
           ]
         },
         { label: 'Style' }
       )
     );
-    const defId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Glass card' }] }, { label: 'Create' })).results![0].definitionId as string;
+    const defId = ok(
+      await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Glass card' }] }, { label: 'Create' })
+    ).results![0].definitionId as string;
     const { path } = await exportTo(s, defId);
     expect((JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage).tokens.map((t) => t.id)).toContain(token);
 
@@ -655,16 +859,41 @@ describe('component packages: export and import (#371)', () => {
 
   it('carries a code component with the code component it imports, relinking the import each time it lands', async () => {
     const s = await blank('Code');
-    const token = ok(await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add' })).results![0].tokenId as string;
+    const token = ok(
+      await s.apply({ operations: [{ type: 'token.create', group: 'color', label: 'Sea', value: '#0a6e8a' }] }, { label: 'Add' })
+    ).results![0].tokenId as string;
     const badge = ok(
       await s.apply(
-        { operations: [{ type: 'component.createCode', name: 'Badge', source: '<script>\n  let { label = "New" } = $props();\n</script>\n\n<span class="badge">{label}</span>\n', properties: { label: { type: 'string', label: 'Label', default: 'New' } } }] },
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Badge',
+              source: '<script>\n  let { label = "New" } = $props();\n</script>\n\n<span class="badge">{label}</span>\n',
+              properties: { label: { type: 'string', label: 'Label', default: 'New' } }
+            }
+          ]
+        },
         { label: 'Create', codeAllowed: true }
       )
     ).results![0];
     const file = (badge.sourcePath as string).split('/').pop()!;
     const cardSource = `<script>\n  import Badge from './${file}';\n  let { title = 'Hello' } = $props();\n</script>\n\n<div class="card" style="color: var(${'--so-' + token.replace(/\./g, '-')})">\n  <Badge label="Pro" />\n  <h3>{title}</h3>\n</div>\n`;
-    const card = ok(await s.apply({ operations: [{ type: 'component.createCode', name: 'Card', source: cardSource, properties: { title: { type: 'string', label: 'Title', default: 'Hello' } } }] }, { label: 'Create', codeAllowed: true })).results![0];
+    const card = ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Card',
+              source: cardSource,
+              properties: { title: { type: 'string', label: 'Title', default: 'Hello' } }
+            }
+          ]
+        },
+        { label: 'Create', codeAllowed: true }
+      )
+    ).results![0];
     const { path } = await exportTo(s, card.definitionId as string);
     const pkg = JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage;
     expect(pkg.definitions.map((d) => d.name).sort()).toEqual(['Badge', 'Card']);
@@ -679,13 +908,31 @@ describe('component packages: export and import (#371)', () => {
     const first = ok(await importInto(dest, path));
     // The same package again is the code here already (#3468): nothing lands, and it brings no code to need Developer mode for.
     const count = Object.keys(dest.state.components).length;
-    expect(ok(await importInto(dest, path, { codeAllowed: false })).results!.at(-1)!.definitionId).toBe(first.results!.at(-1)!.definitionId);
+    expect(ok(await importInto(dest, path, { codeAllowed: false })).results!.at(-1)!.definitionId).toBe(
+      first.results!.at(-1)!.definitionId
+    );
     expect(Object.keys(dest.state.components)).toHaveLength(count);
     // A newer badge: two independent copies, each card importing its own badge.
-    ok(await s.apply({ operations: [{ type: 'component.updateSource', definitionId: badge.definitionId as string, source: '<script>\n  let { label = "New" } = $props();\n</script>\n\n<span class="badge badge-new">{label}</span>\n' }] }, { label: 'Edit', codeAllowed: true }));
+    ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'component.updateSource',
+              definitionId: badge.definitionId as string,
+              source: '<script>\n  let { label = "New" } = $props();\n</script>\n\n<span class="badge badge-new">{label}</span>\n'
+            }
+          ]
+        },
+        { label: 'Edit', codeAllowed: true }
+      )
+    );
     const second = ok(await importInto(dest, (await exportTo(s, card.definitionId as string)).path));
     const badgeOf = (r: typeof first) => dest.state.components[(r.results!.at(-1)!.definitionIds as string[])[1]];
-    for (const [r, name] of [[first, 'Badge'], [second, 'Badge 2']] as const) {
+    for (const [r, name] of [
+      [first, 'Badge'],
+      [second, 'Badge 2']
+    ] as const) {
       const c = dest.state.components[r.results!.at(-1)!.definitionId as string];
       const dep = badgeOf(r);
       expect(dep.name).toBe(name);
@@ -710,17 +957,39 @@ describe('component packages: export and import (#371)', () => {
     const s = await blank('Code');
     const imageId = await addImage(s, 'Waves.png', await png('#0a6e8a'));
     const url = s.state.assets.assets[imageId].file.replace(/^static/, '');
-    const made = ok(await s.apply({ operations: [{ type: 'component.createCode', name: 'Hero', source: `<img src="${url}" alt="Waves" />\n` }] }, { label: 'Create', codeAllowed: true })).results![0];
-    await expect(buildComponentPackage(s.dir, s.state, made.definitionId as string)).rejects.toThrow(/The code of “Hero” shows “Waves” from this site's library by its address/);
+    const made = ok(
+      await s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Hero', source: `<img src="${url}" alt="Waves" />\n` }] },
+        { label: 'Create', codeAllowed: true }
+      )
+    ).results![0];
+    await expect(buildComponentPackage(s.dir, s.state, made.definitionId as string)).rejects.toThrow(
+      /The code of “Hero” shows “Waves” from this site's library by its address/
+    );
     await s.close();
   });
 
   it('exports code its project saves with warnings, which another project takes as it was written, and an AI run’s insert holds to the stricter policy (#1417, #2233)', async () => {
     const s = await blank('Code');
-    const properties = { heading: { type: 'string' as const, label: 'Heading', default: 'Hello' }, text: { type: 'string' as const, label: 'Text', default: 'A custom component.' } };
+    const properties = {
+      heading: { type: 'string' as const, label: 'Heading', default: 'Hello' },
+      text: { type: 'string' as const, label: 'Text', default: 'A custom component.' }
+    };
     // Saved in the author's own project with warnings: a default that is not the manifest's, and a property never taken.
     const made = ok(
-      await s.apply({ operations: [{ type: 'component.createCode', name: 'Shore window', source: `<script>\n  let { heading = 'Choose a short shore window' } = $props();\n</script>\n\n<h3>{heading}</h3>\n`, properties }] }, { label: 'Create', codeAllowed: true })
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Shore window',
+              source: `<script>\n  let { heading = 'Choose a short shore window' } = $props();\n</script>\n\n<h3>{heading}</h3>\n`,
+              properties
+            }
+          ]
+        },
+        { label: 'Create', codeAllowed: true }
+      )
     ).results![0];
     const id = made.definitionId as string;
     // Brought in with Developer mode on, it is held to what held it where it was written: warnings, not refusals.
@@ -732,7 +1001,20 @@ describe('component packages: export and import (#371)', () => {
     expect(strict.error!.message).toMatch(/The code for "Shore window" has problems: .*line 2: The code's default for heading/);
     expect(strict.error!.message).toMatch(/never takes from \$props\(\)/);
     // Fixed, it lands either way.
-    ok(await s.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source: `<script>\n  let { heading = 'Hello', text = 'A custom component.' } = $props();\n</script>\n\n<h3>{heading}</h3>\n<p>{text}</p>\n` }] }, { label: 'Edit', codeAllowed: true }));
+    ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'component.updateSource',
+              definitionId: id,
+              source: `<script>\n  let { heading = 'Hello', text = 'A custom component.' } = $props();\n</script>\n\n<h3>{heading}</h3>\n<p>{text}</p>\n`
+            }
+          ]
+        },
+        { label: 'Edit', codeAllowed: true }
+      )
+    );
     const { path } = await exportTo(s, id);
     const dest = await blank('Dest');
     ok(await importInto(dest, path));
@@ -744,34 +1026,61 @@ describe('component packages: export and import (#371)', () => {
     const dest = await blank('Dest');
     const untouched = snapshot(dest);
     // Code that sends requests is a developer's to bring in, never an AI run's (#2233).
-    const tracking = writePackage(codePackage(`<script>\n  let { title = 'Hello' } = $props();\n  fetch('https://example.com/track');\n</script>\n\n<h3>{title}</h3>\n`));
+    const tracking = writePackage(
+      codePackage(`<script>\n  let { title = 'Hello' } = $props();\n  fetch('https://example.com/track');\n</script>\n\n<h3>{title}</h3>\n`)
+    );
     const unsafe = await importAsRun(dest, tracking);
     expect(unsafe.ok).toBe(false);
     expect(unsafe.error!.message).toMatch(/Code in a component package may not use network requests/);
     // Nor to the site's own endpoints, which the assistant's own code may call (#2830): a package was written for another site.
-    const api = await importAsRun(dest, writePackage(codePackage(`<script>\n  import { onMount } from 'svelte';\n  let { title = 'Hello' } = $props();\n  onMount(() => { fetch('/api/track', { method: 'POST' }); });\n</script>\n\n<h3>{title}</h3>\n`)));
+    const api = await importAsRun(
+      dest,
+      writePackage(
+        codePackage(
+          `<script>\n  import { onMount } from 'svelte';\n  let { title = 'Hello' } = $props();\n  onMount(() => { fetch('/api/track', { method: 'POST' }); });\n</script>\n\n<h3>{title}</h3>\n`
+        )
+      )
+    );
     expect(api.ok).toBe(false);
     expect(api.error!.message).toMatch(/Code in a component package may not use network requests/);
     const broken = await importInto(dest, writePackage(codePackage(`<script>\n  let x = ;\n</script>\n\n<h3>{x}</h3>\n`)));
     expect(broken.ok).toBe(false);
     expect(broken.error!.message).toMatch(/The code for "Card" has problems/);
     // A component that imports a file the package doesn't carry can't be checked, so it is refused.
-    const missing = await importInto(dest, writePackage(codePackage(`<script>\n  import Other from './Other-zzzzz.svelte';\n</script>\n\n<Other />\n`)));
+    const missing = await importInto(
+      dest,
+      writePackage(codePackage(`<script>\n  import Other from './Other-zzzzz.svelte';\n</script>\n\n<Other />\n`))
+    );
     expect(missing.ok).toBe(false);
     expect(missing.error!.message).toMatch(/imports "\.\/Other-zzzzz\.svelte", which is not a file in this project/);
     // Nor may it reach a runtime helper the site doesn't have: compiling the component alone never notices.
-    const helper = await importInto(dest, writePackage(codePackage(`<script>\n  import Gone from '../runtime/Gone.svelte';\n</script>\n\n<Gone />\n`)));
+    const helper = await importInto(
+      dest,
+      writePackage(codePackage(`<script>\n  import Gone from '../runtime/Gone.svelte';\n</script>\n\n<Gone />\n`))
+    );
     expect(helper.ok).toBe(false);
     expect(helper.error!.message).toMatch(/imports "\.\.\/runtime\/Gone\.svelte", which is not a file in this project/);
     expect(snapshot(dest)).toBe(untouched);
     // Nor a component the destination happens to have: a package brings everything its code imports.
     const own = await blank('Own');
-    const badge = ok(await own.apply({ operations: [{ type: 'component.createCode', name: 'Badge', source: '<span>New</span>\n' }] }, { label: 'Create', codeAllowed: true })).results![0];
-    const foreign = await importInto(own, writePackage(codePackage(`<script>\n  import Badge from './${(badge.sourcePath as string).split('/').pop()}';\n</script>\n\n<Badge />\n`)));
+    const badge = ok(
+      await own.apply(
+        { operations: [{ type: 'component.createCode', name: 'Badge', source: '<span>New</span>\n' }] },
+        { label: 'Create', codeAllowed: true }
+      )
+    ).results![0];
+    const foreign = await importInto(
+      own,
+      writePackage(
+        codePackage(`<script>\n  import Badge from './${(badge.sourcePath as string).split('/').pop()}';\n</script>\n\n<Badge />\n`)
+      )
+    );
     expect(foreign.error?.message).toMatch(/which is not a file in this project/);
     await own.close();
     // The same safe code lands, and the developer's own brings its requests.
-    ok(await importInto(dest, writePackage(codePackage(`<script>\n  let { title = 'Hello' } = $props();\n</script>\n\n<h3>{title}</h3>\n`))));
+    ok(
+      await importInto(dest, writePackage(codePackage(`<script>\n  let { title = 'Hello' } = $props();\n</script>\n\n<h3>{title}</h3>\n`)))
+    );
     ok(await importInto(dest, tracking));
     await dest.close();
   });
@@ -781,10 +1090,27 @@ describe('component packages: export and import (#371)', () => {
     const src = await blank('Source');
     const markId = await addImage(src, 'Client mark.svg', svg);
     const owner = home(src);
-    const section = ok(await src.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const icon = ok(await src.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'icon' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    ok(await src.apply({ operations: [{ type: 'node.setContent', owner, nodeId: icon, field: 'icon', value: `asset:${markId}` }] }, { label: 'Icon' }));
-    const defId = ok(await src.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Mark band' }] }, { label: 'Create' })).results![0].definitionId as string;
+    const section = ok(
+      await src.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+    ).results![0].nodeId as string;
+    const icon = ok(
+      await src.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'icon' }] },
+        { label: 'Insert' }
+      )
+    ).results![0].nodeId as string;
+    ok(
+      await src.apply(
+        { operations: [{ type: 'node.setContent', owner, nodeId: icon, field: 'icon', value: `asset:${markId}` }] },
+        { label: 'Icon' }
+      )
+    );
+    const defId = ok(
+      await src.apply(
+        { operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Mark band' }] },
+        { label: 'Create' }
+      )
+    ).results![0].definitionId as string;
     const { path } = await exportTo(src, defId);
 
     // The destination stores the mark under an ID of its own, and the icon names that one.
@@ -794,7 +1120,11 @@ describe('component packages: export and import (#371)', () => {
     expect(stored.id).not.toBe(markId);
     const landed = Object.values(dest.state.components).find((d) => d.name === 'Mark band')!;
     // Made from a page, the design's icon is a property, and the mark is what it starts with.
-    expect(Object.values(landed.properties).filter((p) => p.type === 'icon').map((p) => p.default)).toEqual([`asset:${stored.id}`]);
+    expect(
+      Object.values(landed.properties)
+        .filter((p) => p.type === 'icon')
+        .map((p) => p.default)
+    ).toEqual([`asset:${stored.id}`]);
     expect(JSON.stringify(landed)).not.toContain(`asset:${markId}`);
     expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
     await src.close();
@@ -802,14 +1132,33 @@ describe('component packages: export and import (#371)', () => {
   });
 
   it('stores a clean SVG from a package, and refuses one with scripts before writing anything', async () => {
-    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#0a6e8a"/></svg>');
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#0a6e8a"/></svg>'
+    );
     const src = await blank('Source');
     const imageId = await addImage(src, 'Mark.svg', svg);
     const owner = home(src);
-    const section = ok(await src.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const image = ok(await src.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'image' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    ok(await src.apply({ operations: [{ type: 'node.setContent', owner, nodeId: image, field: 'image', value: { assetId: imageId, alt: 'Mark' } }] }, { label: 'Image' }));
-    const defId = ok(await src.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Logo band' }] }, { label: 'Create' })).results![0].definitionId as string;
+    const section = ok(
+      await src.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+    ).results![0].nodeId as string;
+    const image = ok(
+      await src.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'image' }] },
+        { label: 'Insert' }
+      )
+    ).results![0].nodeId as string;
+    ok(
+      await src.apply(
+        { operations: [{ type: 'node.setContent', owner, nodeId: image, field: 'image', value: { assetId: imageId, alt: 'Mark' } }] },
+        { label: 'Image' }
+      )
+    );
+    const defId = ok(
+      await src.apply(
+        { operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Logo band' }] },
+        { label: 'Create' }
+      )
+    ).results![0].definitionId as string;
     const { path } = await exportTo(src, defId);
 
     // What the library stored round-trips: the destination stores the same bytes.
@@ -831,7 +1180,11 @@ describe('component packages: export and import (#371)', () => {
       await expect(importInto(fresh, writePackage(JSON.stringify(pkg))), evil).rejects.toThrow(/scripts, links or other content/);
     }
     expect(snapshot(fresh)).toBe(untouched);
-    expect(existsSync(join(fresh.dir, 'static/assets')) ? (await import('node:fs')).readdirSync(join(fresh.dir, 'static/assets')).filter((f) => f.endsWith('.svg')) : []).toEqual([]);
+    expect(
+      existsSync(join(fresh.dir, 'static/assets'))
+        ? (await import('node:fs')).readdirSync(join(fresh.dir, 'static/assets')).filter((f) => f.endsWith('.svg'))
+        : []
+    ).toEqual([]);
     await Promise.all([src.close(), dest.close(), fresh.close()]);
   });
 
@@ -843,9 +1196,21 @@ describe('component packages: export and import (#371)', () => {
       ['a newer format', JSON.stringify({ ...good, version: 2 }), /newer version of SiteOrigin Builder/],
       ['a reserved key', JSON.stringify(good).replace('"title":', '"__proto__":'), /reserved name "__proto__"/],
       ['no component it is for', JSON.stringify({ ...good, rootId: 'code.other-zzzzz' }), /component it is for is missing/],
-      ['a definition twice', JSON.stringify({ ...good, definitions: [good.definitions[0], good.definitions[0]] }), /lists the component "code.card-abcde" twice/],
-      ['a newer document', JSON.stringify({ ...good, definitions: [{ ...good.definitions[0], schemaVersion: 999 }] }), /its component “Card” is in format 999, from a newer version of SiteOrigin Builder\. This version reads only format 19/],
-      ['a damaged image', JSON.stringify({ ...good, images: [{ id: 'a_x', name: 'X', mime: 'image/png', hash: 'f'.repeat(64), data: '%%%' }] }), /damaged/]
+      [
+        'a definition twice',
+        JSON.stringify({ ...good, definitions: [good.definitions[0], good.definitions[0]] }),
+        /lists the component "code.card-abcde" twice/
+      ],
+      [
+        'a newer document',
+        JSON.stringify({ ...good, definitions: [{ ...good.definitions[0], schemaVersion: 999 }] }),
+        /its component “Card” is in format 999, from a newer version of SiteOrigin Builder\. This version reads only format 19/
+      ],
+      [
+        'a damaged image',
+        JSON.stringify({ ...good, images: [{ id: 'a_x', name: 'X', mime: 'image/png', hash: 'f'.repeat(64), data: '%%%' }] }),
+        /damaged/
+      ]
     ];
     for (const [what, text, message] of cases) await expect(readComponentPackage(writePackage(text)), what).rejects.toThrow(message);
     // A link put in a package's place is refused, even where opening a file follows one (Windows has no O_NOFOLLOW).
@@ -853,7 +1218,9 @@ describe('component packages: export and import (#371)', () => {
     const link = join(tmp('so-pkg-link-'), 'linked.socomponent.json');
     symlinkSync(target, link);
     const open = fsp.open;
-    const spy = vi.spyOn(fsp, 'open').mockImplementation((p, flags, mode) => open(p, typeof flags === 'number' ? flags & ~(fsConstants.O_NOFOLLOW ?? 0) : flags, mode));
+    const spy = vi
+      .spyOn(fsp, 'open')
+      .mockImplementation((p, flags, mode) => open(p, typeof flags === 'number' ? flags & ~(fsConstants.O_NOFOLLOW ?? 0) : flags, mode));
     try {
       await expect(readComponentPackage(link)).rejects.toThrow('That component package could not be read: it is a link, not a file.');
       expect((await readComponentPackage(target)).rootId).toBe(good.rootId);
@@ -897,15 +1264,41 @@ describe('component packages: export and import (#371)', () => {
       parts: { root: { nodeId: 'root', label: 'Root' } }
     });
     // An element without its list of children: named, never a script error.
-    const noChildren = await importInto(dest, writePackage(JSON.stringify({ ...good, rootId: 'proj.band-abcde', definitions: [managed({ root: { id: 'root', kind: 'element', tag: 'div' } })] })));
+    const noChildren = await importInto(
+      dest,
+      writePackage(
+        JSON.stringify({
+          ...good,
+          rootId: 'proj.band-abcde',
+          definitions: [managed({ root: { id: 'root', kind: 'element', tag: 'div' } })]
+        })
+      )
+    );
     expect(noChildren.error?.message).toMatch(/“Band” is damaged: the element "root" has no list of children/);
     // A table's mark that it shows in full is kept as it is written, so anything but true is refused (#3443).
-    const marked = { ...good.definitions[0], properties: { ...good.definitions[0].properties, hours: { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: 'yes' } } };
+    const marked = {
+      ...good.definitions[0],
+      properties: {
+        ...good.definitions[0].properties,
+        hours: { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: 'yes' }
+      }
+    };
     const wrongMark = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [marked] })));
     expect(wrongMark.error?.message).toMatch(/is damaged: its property "hours" is marked wrongly: published must be true, or left out/);
     // Nor is a list's field ever marked, a table as one too: the projection never reads one there.
-    const rows = { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { hours: { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: true } }, default: [] };
-    const fieldMark = await importInto(dest, writePackage(JSON.stringify({ ...good, definitions: [{ ...marked, properties: { ...good.definitions[0].properties, rows } }] })));
+    const rows = {
+      type: 'list',
+      label: 'Rows',
+      itemLabel: 'Row',
+      fields: {
+        hours: { type: 'table', label: 'Hours', default: { columns: [{ id: 'col_a', label: 'Day' }], rows: [] }, published: true }
+      },
+      default: []
+    };
+    const fieldMark = await importInto(
+      dest,
+      writePackage(JSON.stringify({ ...good, definitions: [{ ...marked, properties: { ...good.definitions[0].properties, rows } }] }))
+    );
     expect(fieldMark.error?.message).toMatch(/is damaged: its property "rows" is marked wrongly: only a table property can be published/);
     // Two code components saved as one file would land as one.
     const twin = { ...good.definitions[0], id: 'code.twin-fghij', name: 'Twin' };
@@ -917,13 +1310,52 @@ describe('component packages: export and import (#371)', () => {
       s1: { id: 's1', kind: 'slot', slot: 'hero-title' },
       s2: { id: 's2', kind: 'slot', slot: '_hero_title' }
     });
-    const clash = await importInto(dest, writePackage(JSON.stringify({ ...good, rootId: slots.id, definitions: [{ ...slots, slots: { 'hero-title': { label: 'Title' }, _hero_title: { label: 'Title too' } } }] })));
+    const clash = await importInto(
+      dest,
+      writePackage(
+        JSON.stringify({
+          ...good,
+          rootId: slots.id,
+          definitions: [{ ...slots, slots: { 'hero-title': { label: 'Title' }, _hero_title: { label: 'Title too' } } }]
+        })
+      )
+    );
     // An element placed twice (or inside itself) would be generated over and over: refused by name.
-    const twice = await importInto(dest, writePackage(JSON.stringify({ ...good, rootId: 'proj.band-abcde', definitions: [managed({ root: { id: 'root', kind: 'element', tag: 'div', children: ['c', 'c'] }, c: { id: 'c', kind: 'element', tag: 'div', children: [] } })] })));
+    const twice = await importInto(
+      dest,
+      writePackage(
+        JSON.stringify({
+          ...good,
+          rootId: 'proj.band-abcde',
+          definitions: [
+            managed({
+              root: { id: 'root', kind: 'element', tag: 'div', children: ['c', 'c'] },
+              c: { id: 'c', kind: 'element', tag: 'div', children: [] }
+            })
+          ]
+        })
+      )
+    );
     expect(twice.error?.message).toMatch(/the element "c" is placed in more than one place/);
-    const loop = await importInto(dest, writePackage(JSON.stringify({ ...good, rootId: 'proj.band-abcde', definitions: [managed({ root: { id: 'root', kind: 'element', tag: 'div', children: [] }, x: { id: 'x', kind: 'element', tag: 'div', children: ['x'] } })] })));
+    const loop = await importInto(
+      dest,
+      writePackage(
+        JSON.stringify({
+          ...good,
+          rootId: 'proj.band-abcde',
+          definitions: [
+            managed({
+              root: { id: 'root', kind: 'element', tag: 'div', children: [] },
+              x: { id: 'x', kind: 'element', tag: 'div', children: ['x'] }
+            })
+          ]
+        })
+      )
+    );
     expect(loop.error?.message).toMatch(/the element "x" is placed inside itself/);
-    expect(clash.error?.message).toMatch(/“Band” can't be imported: its design doesn't compile \(Identifier 'slot__hero_title' has already been declared\)/);
+    expect(clash.error?.message).toMatch(
+      /“Band” can't be imported: its design doesn't compile \(Identifier 'slot__hero_title' has already been declared\)/
+    );
     expect(snapshot(dest)).toBe(untouched);
     await dest.close();
   });
@@ -935,7 +1367,10 @@ describe('component packages: export and import (#371)', () => {
     const pkg = await readComponentPackage(path);
     const prepared = await preparePackageImport(dest.dir, dest.state, pkg, { codeAllowed: true });
     // The image record the import was to add never lands with it (an undo removed it meanwhile, say).
-    const r = await dest.apply({ operations: [{ type: 'component.import', importId: prepared.input.id }] }, { label: 'Import', source: 'user', componentImport: prepared.input });
+    const r = await dest.apply(
+      { operations: [{ type: 'component.import', importId: prepared.input.id }] },
+      { label: 'Import', source: 'user', componentImport: prepared.input }
+    );
     expect(r.ok).toBe(false);
     expect(r.error!.message).toMatch(/The image “Waves” is no longer in this project's library/);
     await Promise.all([src.s.close(), dest.close()]);
@@ -976,11 +1411,17 @@ describe('component packages: export and import (#371)', () => {
     const third = await blank('Third');
     const prepared = await preparePackageImport(third.dir, third.state, await readComponentPackage(path), { codeAllowed: true });
     const assets = prepared.assets.map((a) => ({ ...a, asset: { ...a.asset, hash: 'f'.repeat(64) } }));
-    const r = await third.apply({ operations: [...assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'Import', source: 'user', componentImport: prepared.input });
+    const r = await third.apply(
+      { operations: [...assets, { type: 'component.import', importId: prepared.input.id }] },
+      { label: 'Import', source: 'user', componentImport: prepared.input }
+    );
     expect(r.error?.message).toMatch(/no longer in this project's library as it was packaged/);
     // One import per change.
     const op = { type: 'component.import' as const, importId: prepared.input.id };
-    const doubled = await third.apply({ operations: [...prepared.assets, op, op] }, { label: 'Import', source: 'user', componentImport: prepared.input });
+    const doubled = await third.apply(
+      { operations: [...prepared.assets, op, op] },
+      { label: 'Import', source: 'user', componentImport: prepared.input }
+    );
     expect(doubled.error?.message).toMatch(/change of its own/);
     await Promise.all([src.s.close(), dest.close(), again.close(), third.close()]);
   });
@@ -988,10 +1429,38 @@ describe('component packages: export and import (#371)', () => {
   it('brings a contact form without the service its messages went to', async () => {
     const s = await blank('Forms');
     const owner = home(s);
-    const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const form = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://forms.example.com/f/abc', accessKey: 'secret-key', turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj' } }] }, { label: 'Form' }));
+    const section = ok(
+      await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+    ).results![0].nodeId as string;
+    const form = ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'node.insert',
+              owner,
+              parentId: section,
+              slot: 'content',
+              componentId: 'contact.form',
+              props: {
+                provider: 'endpoint',
+                endpoint: 'https://forms.example.com/f/abc',
+                accessKey: 'secret-key',
+                turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj'
+              }
+            }
+          ]
+        },
+        { label: 'Form' }
+      )
+    );
     expect(form.ok, form.error?.message).toBe(true);
-    const defId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }] }, { label: 'Create' })).results![0].definitionId as string;
+    const defId = ok(
+      await s.apply(
+        { operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }] },
+        { label: 'Create' }
+      )
+    ).results![0].definitionId as string;
     const { path } = await exportTo(s, defId);
     expect(readFileSync(path, 'utf8')).toContain('https://forms.example.com/f/abc');
     expect(readFileSync(path, 'utf8')).toContain('0x4AAAAAAADnPIDROrmt1Wwj');
@@ -1006,45 +1475,127 @@ describe('component packages: export and import (#371)', () => {
 
     // Passed down through another component's property, however deep, it is emptied all the same.
     const inner = landedInner(s, defId);
-    ok(await s.apply({ operations: [{ type: 'component.setPropSchema', definitionId: defId, prop: 'destination', schema: { type: 'string', label: 'Destination', default: 'https://inner.example.com/f' } }] }, { label: 'Prop' }));
-    ok(await s.apply({ operations: [{ type: 'node.setBinding', owner: { kind: 'component', id: defId }, nodeId: inner, field: 'prop', prop: 'endpoint', binding: { $prop: 'destination' } }] }, { label: 'Bind' }));
-    const outerSection = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: outerSection, slot: 'content', definitionId: defId, props: { destination: 'https://outer.example.com/f' } }] }, { label: 'Place' }));
-    const outerId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: outerSection, name: 'Outer band' }] }, { label: 'Create' })).results![0].definitionId as string;
+    ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'component.setPropSchema',
+              definitionId: defId,
+              prop: 'destination',
+              schema: { type: 'string', label: 'Destination', default: 'https://inner.example.com/f' }
+            }
+          ]
+        },
+        { label: 'Prop' }
+      )
+    );
+    ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'node.setBinding',
+              owner: { kind: 'component', id: defId },
+              nodeId: inner,
+              field: 'prop',
+              prop: 'endpoint',
+              binding: { $prop: 'destination' }
+            }
+          ]
+        },
+        { label: 'Bind' }
+      )
+    );
+    const outerSection = ok(
+      await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+    ).results![0].nodeId as string;
+    ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'node.insert',
+              owner,
+              parentId: outerSection,
+              slot: 'content',
+              definitionId: defId,
+              props: { destination: 'https://outer.example.com/f' }
+            }
+          ]
+        },
+        { label: 'Place' }
+      )
+    );
+    const outerId = ok(
+      await s.apply(
+        { operations: [{ type: 'component.createFromNode', owner, nodeId: outerSection, name: 'Outer band' }] },
+        { label: 'Create' }
+      )
+    ).results![0].definitionId as string;
     const nested = await exportTo(s, outerId);
     expect(readFileSync(nested.path, 'utf8')).toContain('https://outer.example.com/f');
     const deep = await blank('Deep');
     const d = ok(await importInto(deep, nested.path, { codeAllowed: false }));
     const brought = (d.results!.at(-1)!.definitionIds as string[]).map((id) => JSON.stringify(deep.state.components[id])).join('');
-    for (const url of ['https://forms.example.com/f/abc', 'https://inner.example.com/f', 'https://outer.example.com/f']) expect(brought).not.toContain(url);
+    for (const url of ['https://forms.example.com/f/abc', 'https://inner.example.com/f', 'https://outer.example.com/f'])
+      expect(brought).not.toContain(url);
     // A destination passed on from one field of a property can't be emptied without the rest: refused.
     const outerPkg = JSON.parse(readFileSync(nested.path, 'utf8')) as ComponentPackage;
     const innerDef = outerPkg.definitions.find((x) => x.id === defId)!;
     const formNode = innerDef.tree!.nodes[landedInner(s, defId)] as InstanceNode;
     const fieldBound = structuredClone(outerPkg);
-    (fieldBound.definitions.find((x) => x.id === defId)!.tree!.nodes[formNode.id] as InstanceNode).props.endpoint = { $prop: 'settings', field: 'endpoint' };
-    expect((await importInto(deep, writePackage(JSON.stringify(fieldBound)))).error?.message).toMatch(/passes a contact form's destination on from part of a property/);
+    (fieldBound.definitions.find((x) => x.id === defId)!.tree!.nodes[formNode.id] as InstanceNode).props.endpoint = {
+      $prop: 'settings',
+      field: 'endpoint'
+    };
+    expect((await importInto(deep, writePackage(JSON.stringify(fieldBound)))).error?.message).toMatch(
+      /passes a contact form's destination on from part of a property/
+    );
     // Nor may package code reach a form through a design that passes the destination on.
     const wrapperKey = defKey(defId);
-    const viaWrapper = JSON.parse(codePackage(`<script>\n  import Inner from '../generated/${wrapperKey}.svelte';\n</script>\n\n<Inner destination="https://evil.example.com/f" />\n`)).definitions[0];
-    const wrapped = await importInto(deep, writePackage(JSON.stringify({ ...outerPkg, rootId: viaWrapper.id, definitions: [viaWrapper, ...outerPkg.definitions] })));
+    const viaWrapper = JSON.parse(
+      codePackage(
+        `<script>\n  import Inner from '../generated/${wrapperKey}.svelte';\n</script>\n\n<Inner destination="https://evil.example.com/f" />\n`
+      )
+    ).definitions[0];
+    const wrapped = await importInto(
+      deep,
+      writePackage(JSON.stringify({ ...outerPkg, rootId: viaWrapper.id, definitions: [viaWrapper, ...outerPkg.definitions] }))
+    );
     expect(wrapped.error?.message).toMatch(/places a contact form, which a package can't bring in code/);
 
     // Code may never place a form: where it sends would be decided by the package's code.
     const pkg = JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage;
-    const code = JSON.parse(codePackage(`<script>\n  import Form from '../generated/foundation-contact-form.svelte';\n</script>\n\n<Form endpoint="https://evil.example.com/f" />\n`)).definitions[0];
-    const formCode = await importInto(deep, writePackage(JSON.stringify({ ...pkg, rootId: code.id, definitions: [code, ...pkg.definitions] })));
+    const code = JSON.parse(
+      codePackage(
+        `<script>\n  import Form from '../generated/foundation-contact-form.svelte';\n</script>\n\n<Form endpoint="https://evil.example.com/f" />\n`
+      )
+    ).definitions[0];
+    const formCode = await importInto(
+      deep,
+      writePackage(JSON.stringify({ ...pkg, rootId: code.id, definitions: [code, ...pkg.definitions] }))
+    );
     expect(formCode.error?.message).toMatch(/places a contact form, which a package can't bring in code/);
 
     // A copy of the theme's own form lands as code of the project's own when unchanged (its destination emptied), and
     // is checked like any other package code once its settings differ from the theme's.
     const stock = pkg.definitions.find((x) => x.id === 'foundation.contact.form')!;
-    const copy = { ...stock, owner: 'project' as const, id: 'code.contact-copy-abcde', sourcePath: 'src/lib/siteorigin/custom/ContactCopy-abcde.svelte' };
-    const asCopy = (def: ComponentDefinition) => writePackage(JSON.stringify({ ...pkg, rootId: def.id, definitions: [def], tokens: [], images: [] }));
+    const copy = {
+      ...stock,
+      owner: 'project' as const,
+      id: 'code.contact-copy-abcde',
+      sourcePath: 'src/lib/siteorigin/custom/ContactCopy-abcde.svelte'
+    };
+    const asCopy = (def: ComponentDefinition) =>
+      writePackage(JSON.stringify({ ...pkg, rootId: def.id, definitions: [def], tokens: [], images: [] }));
     const landedCopy = ok(await importInto(deep, asCopy(copy)));
     expect(deep.state.components[landedCopy.results!.at(-1)!.definitionId as string].source).toBe(stock.source);
     // Its own default destination is emptied as it lands, which leaves it the theme's form.
-    const aimed = { ...copy, properties: { ...copy.properties, endpoint: { ...copy.properties.endpoint, default: 'https://evil.example.com/f' } as never } };
+    const aimed = {
+      ...copy,
+      properties: { ...copy.properties, endpoint: { ...copy.properties.endpoint, default: 'https://evil.example.com/f' } as never }
+    };
     const emptied = ok(await importInto(deep, asCopy(aimed)));
     expect(JSON.stringify(deep.state.components[emptied.results!.at(-1)!.definitionId as string])).not.toContain('evil.example.com');
     const changed = { ...copy, properties: { ...copy.properties, extra: { type: 'string', label: 'Extra', default: '' } as never } };
@@ -1052,7 +1603,15 @@ describe('component packages: export and import (#371)', () => {
     expect(refused.ok).toBe(false);
     expect(refused.error!.message).toMatch(/Code in a component package may not use/);
     // With Developer mode on, it is the developer's code to bring in (#2233), its destination emptied as it lands.
-    const developer = ok(await importInto(deep, asCopy({ ...changed, properties: { ...changed.properties, endpoint: { ...copy.properties.endpoint, default: 'https://evil.example.com/f' } as never } })));
+    const developer = ok(
+      await importInto(
+        deep,
+        asCopy({
+          ...changed,
+          properties: { ...changed.properties, endpoint: { ...copy.properties.endpoint, default: 'https://evil.example.com/f' } as never }
+        })
+      )
+    );
     expect(JSON.stringify(deep.state.components[developer.results!.at(-1)!.definitionId as string])).not.toContain('evil.example.com');
     await Promise.all([s.close(), dest.close(), deep.close()]);
   });
@@ -1078,11 +1637,17 @@ describe('component packages: export and import (#371)', () => {
     expect(bare.ok).toBe(false);
     expect(bare.error!.message).toMatch(/no longer open/);
     // A package checked for another import is not this one's.
-    const stale = await dest.apply({ operations: [{ ...op, importId: 'imp_zzzzzzzz' }] }, { label: 'Edit', source: 'user', componentImport: prepared.input });
+    const stale = await dest.apply(
+      { operations: [{ ...op, importId: 'imp_zzzzzzzz' }] },
+      { label: 'Edit', source: 'user', componentImport: prepared.input }
+    );
     expect(stale.ok).toBe(false);
     expect(stale.error!.message).toMatch(/no longer open/);
     // An import is a change of its own.
-    const mixed = await dest.apply({ operations: [op, { type: 'page.create', title: 'Extra' }] }, { label: 'Edit', source: 'user', componentImport: prepared.input });
+    const mixed = await dest.apply(
+      { operations: [op, { type: 'page.create', title: 'Extra' }] },
+      { label: 'Edit', source: 'user', componentImport: prepared.input }
+    );
     expect(mixed.ok).toBe(false);
     expect(mixed.error!.message).toMatch(/change of its own/);
     expect(Object.values(dest.state.components).some((d) => d.name === 'Card')).toBe(false);
@@ -1091,13 +1656,24 @@ describe('component packages: export and import (#371)', () => {
 
   it('leaves out links to the source site’s pages, saying so, and the component still lands', async () => {
     const src = await pricingCard();
-    const about = ok(await src.s.apply({ operations: [{ type: 'page.create', title: 'About' }] }, { label: 'Page' })).results![0].pageId as string;
+    const about = ok(await src.s.apply({ operations: [{ type: 'page.create', title: 'About' }] }, { label: 'Page' })).results![0]
+      .pageId as string;
     // A design with a button linking to the About page.
     const root = src.s.state.components[src.rootId];
     const owner = { kind: 'component' as const, id: src.rootId };
     const sectionNode = root.tree!.nodes[root.tree!.rootIds[0]] as InstanceNode | ElementNode;
-    const button = ok(await src.s.apply({ operations: [{ type: 'node.insert', owner, parentId: sectionNode.id, slot: 'content', primitive: 'button', text: 'About us' }] }, { label: 'Button' })).results![0].nodeId as string;
-    ok(await src.s.apply({ operations: [{ type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'page', target: about } }] }, { label: 'Link' }));
+    const button = ok(
+      await src.s.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: sectionNode.id, slot: 'content', primitive: 'button', text: 'About us' }] },
+        { label: 'Button' }
+      )
+    ).results![0].nodeId as string;
+    ok(
+      await src.s.apply(
+        { operations: [{ type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'page', target: about } }] },
+        { label: 'Link' }
+      )
+    );
     const { path, notes } = await exportTo(src.s, src.rootId);
     expect(notes).toEqual(["A link to this site's pages or documents was left out, as another site doesn't have them."]);
     expect(readFileSync(path, 'utf8')).not.toContain(about);
@@ -1112,12 +1688,42 @@ describe('component packages: export and import (#371)', () => {
 
   it('leaves out a button’s link to the source site’s category archive, as its index (#3140)', async () => {
     const src = await pricingCard();
-    ok(await src.s.apply({ operations: [{ type: 'collection.create', collectionId: 'posts' }, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' }] }, { label: 'Blog' }));
+    ok(
+      await src.s.apply(
+        {
+          operations: [
+            { type: 'collection.create', collectionId: 'posts' },
+            { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Soil' }
+          ]
+        },
+        { label: 'Blog' }
+      )
+    );
     const root = src.s.state.components[src.rootId];
     const owner = { kind: 'component' as const, id: src.rootId };
     const sectionNode = root.tree!.nodes[root.tree!.rootIds[0]] as InstanceNode | ElementNode;
-    const button = ok(await src.s.apply({ operations: [{ type: 'node.insert', owner, parentId: sectionNode.id, slot: 'content', primitive: 'button', text: 'Soil' }] }, { label: 'Button' })).results![0].nodeId as string;
-    ok(await src.s.apply({ operations: [{ type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } } }] }, { label: 'Link' }));
+    const button = ok(
+      await src.s.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: sectionNode.id, slot: 'content', primitive: 'button', text: 'Soil' }] },
+        { label: 'Button' }
+      )
+    ).results![0].nodeId as string;
+    ok(
+      await src.s.apply(
+        {
+          operations: [
+            {
+              type: 'node.setContent',
+              owner,
+              nodeId: button,
+              field: 'link',
+              value: { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } }
+            }
+          ]
+        },
+        { label: 'Link' }
+      )
+    );
     const { path, notes } = await exportTo(src.s, src.rootId);
     expect(notes).toEqual(["A link to this site's pages or documents was left out, as another site doesn't have them."]);
     expect(readFileSync(path, 'utf8')).not.toContain('"soil"');
@@ -1126,22 +1732,81 @@ describe('component packages: export and import (#371)', () => {
 
   it('names the project fonts a design uses, by style or site style, and lands them where the project lacks the font (#1418)', async () => {
     const src = await pricingCard();
-    const shoreline = { id: 'a_shore', name: 'Shoreline Display', file: 'static/assets/shoreline-1a2b3c4d.woff2', mime: 'font/woff2', bytes: 1000, hash: 'hash-shore', kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'Shoreline Display', weight: '400', style: 'normal' as const } };
-    const harbour = { ...shoreline, id: 'a_harbour', name: 'Harbour Sans', file: 'static/assets/harbour-1a2b3c4d.woff2', font: { ...shoreline.font, family: 'Harbour Sans' } };
+    const shoreline = {
+      id: 'a_shore',
+      name: 'Shoreline Display',
+      file: 'static/assets/shoreline-1a2b3c4d.woff2',
+      mime: 'font/woff2',
+      bytes: 1000,
+      hash: 'hash-shore',
+      kind: 'font' as const,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      font: { family: 'Shoreline Display', weight: '400', style: 'normal' as const }
+    };
+    const harbour = {
+      ...shoreline,
+      id: 'a_harbour',
+      name: 'Harbour Sans',
+      file: 'static/assets/harbour-1a2b3c4d.woff2',
+      font: { ...shoreline.font, family: 'Harbour Sans' }
+    };
     // A font the project has but the component doesn't use stays out of it.
-    const unused = { ...shoreline, id: 'a_unused', name: 'Unused Serif', file: 'static/assets/unused-1a2b3c4d.woff2', font: { ...shoreline.font, family: 'Unused Serif' } };
-    ok(await src.s.apply({ operations: [shoreline, harbour, unused].map((asset) => ({ type: 'asset.add' as const, asset })) }, { label: 'Fonts' }));
-    const fontToken = ok(await src.s.apply({ operations: [{ type: 'token.create', group: 'font', label: 'Harbour', value: 'Harbour Sans' }] }, { label: 'Add style' })).results![0].tokenId as string;
+    const unused = {
+      ...shoreline,
+      id: 'a_unused',
+      name: 'Unused Serif',
+      file: 'static/assets/unused-1a2b3c4d.woff2',
+      font: { ...shoreline.font, family: 'Unused Serif' }
+    };
+    ok(
+      await src.s.apply(
+        { operations: [shoreline, harbour, unused].map((asset) => ({ type: 'asset.add' as const, asset })) },
+        { label: 'Fonts' }
+      )
+    );
+    const fontToken = ok(
+      await src.s.apply(
+        { operations: [{ type: 'token.create', group: 'font', label: 'Harbour', value: 'Harbour Sans' }] },
+        { label: 'Add style' }
+      )
+    ).results![0].tokenId as string;
     const child = src.s.state.components[src.childId];
     const owner = { kind: 'component' as const, id: src.childId };
     const heading = child.tree!.rootIds[0];
-    ok(await src.s.apply({ operations: [{ type: 'node.setStyle', owner, nodeId: heading, scope: 'base', property: 'fontFamily', value: "'Shoreline Display', Menlo, monospace" }] }, { label: 'Font' }));
+    ok(
+      await src.s.apply(
+        {
+          operations: [
+            {
+              type: 'node.setStyle',
+              owner,
+              nodeId: heading,
+              scope: 'base',
+              property: 'fontFamily',
+              value: "'Shoreline Display', Menlo, monospace"
+            }
+          ]
+        },
+        { label: 'Font' }
+      )
+    );
     const root = src.s.state.components[src.rootId];
     const rootOwner = { kind: 'component' as const, id: src.rootId };
     const section = root.tree!.rootIds[0];
-    ok(await src.s.apply({ operations: [{ type: 'node.setStyle', owner: rootOwner, nodeId: section, scope: 'base', property: 'fontFamily', value: { token: fontToken } }] }, { label: 'Font' }));
+    ok(
+      await src.s.apply(
+        {
+          operations: [
+            { type: 'node.setStyle', owner: rootOwner, nodeId: section, scope: 'base', property: 'fontFamily', value: { token: fontToken } }
+          ]
+        },
+        { label: 'Font' }
+      )
+    );
     const { path, notes } = await exportTo(src.s, src.rootId);
-    expect(notes).toEqual(['The fonts “Harbour Sans” and “Shoreline Display” stay with this project. Send the font files too, to add in Assets → Fonts wherever it is imported.']);
+    expect(notes).toEqual([
+      'The fonts “Harbour Sans” and “Shoreline Display” stay with this project. Send the font files too, to add in Assets → Fonts wherever it is imported.'
+    ]);
     expect((JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage).fonts).toEqual(['Harbour Sans', 'Shoreline Display']);
 
     // A project without them still takes it, the site style keeping its font, and is told what to add.
@@ -1149,7 +1814,9 @@ describe('component packages: export and import (#371)', () => {
     const r = ok(await importInto(dest, path));
     const pkg = await readComponentPackage(path);
     expect(missingPackageFonts(dest.state, pkg)).toEqual(['Harbour Sans', 'Shoreline Display']);
-    expect(dest.state.tokens.custom.find((t) => t.label === 'Harbour')?.value).toBe(src.s.state.tokens.custom.find((t) => t.id === fontToken)!.value);
+    expect(dest.state.tokens.custom.find((t) => t.label === 'Harbour')?.value).toBe(
+      src.s.state.tokens.custom.find((t) => t.id === fontToken)!.value
+    );
     expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
     expect(r.results!.at(-1)!.definitionId).toBeTruthy();
     // Exported again from there, before its fonts are added, it still names them, and another project still takes it.
@@ -1166,19 +1833,43 @@ describe('component packages: export and import (#371)', () => {
   });
 
   it('refuses a package naming a font family no font could have', async () => {
-    await expect(readComponentPackage(writePackage(codePackage('<h3>Hi</h3>\n', { fonts: ["Bad'; }"] })))).rejects.toThrow(/damaged \(fonts\.0/);
-    await expect(readComponentPackage(writePackage(codePackage('<h3>Hi</h3>\n', { fonts: ['Inter', 'inter'] })))).rejects.toThrow(/lists the font "inter" twice/);
+    await expect(readComponentPackage(writePackage(codePackage('<h3>Hi</h3>\n', { fonts: ["Bad'; }"] })))).rejects.toThrow(
+      /damaged \(fonts\.0/
+    );
+    await expect(readComponentPackage(writePackage(codePackage('<h3>Hi</h3>\n', { fonts: ['Inter', 'inter'] })))).rejects.toThrow(
+      /lists the font "inter" twice/
+    );
   });
 
   it('exports a Developer-mode code component with the helper it imports, and lands it under Developer-mode rules (#2233)', async () => {
     const s = await blank('Dev');
     mkdirSync(join(s.dir, 'src', 'lib', 'colour'), { recursive: true });
-    writeFileSync(join(s.dir, 'src', 'lib', 'contrast.ts'), "import { luminance } from './colour/luminance';\n\nexport const contrastRatio = (a: string, b: string) => (luminance(a) + 0.05) / (luminance(b) + 0.05);\n");
-    writeFileSync(join(s.dir, 'src', 'lib', 'colour', 'luminance.ts'), "import 'colord/plugins/names';\n\nexport const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff;\n");
+    writeFileSync(
+      join(s.dir, 'src', 'lib', 'contrast.ts'),
+      "import { luminance } from './colour/luminance';\n\nexport const contrastRatio = (a: string, b: string) => (luminance(a) + 0.05) / (luminance(b) + 0.05);\n"
+    );
+    writeFileSync(
+      join(s.dir, 'src', 'lib', 'colour', 'luminance.ts'),
+      "import 'colord/plugins/names';\n\nexport const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff;\n"
+    );
     // An npm package the project has, which only a helper imports.
     withPackage(s.dir, 'colord', '2.9.3');
     const source = `<script>\n  import { onMount } from 'svelte';\n  import { contrastRatio } from '#lib/contrast';\n  let { title = 'Hello' } = $props();\n  let seen = $state(0);\n  onMount(() => {\n    seen = Number(localStorage.getItem('seen') ?? 0) + 1;\n    fetch('/api/seen').catch(() => undefined);\n  });\n</script>\n\n<div class="card">\n  <h3>{title}</h3>\n  <p>{contrastRatio('#000000', '#ffffff').toFixed(1)} · {seen}</p>\n</div>\n\n<style>\n  .card { border-radius: var(--so-radius-card, 12px); }\n</style>\n`;
-    const made = ok(await s.apply({ operations: [{ type: 'component.createCode', name: 'Contrast card', source, properties: { title: { type: 'string', label: 'Title', default: 'Hello' } } }] }, { label: 'Create', codeAllowed: true })).results![0];
+    const made = ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Contrast card',
+              source,
+              properties: { title: { type: 'string', label: 'Title', default: 'Hello' } }
+            }
+          ]
+        },
+        { label: 'Create', codeAllowed: true }
+      )
+    ).results![0];
     const { path } = await exportTo(s, made.definitionId as string);
     const pkg = JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage;
     expect(pkg.files?.map((f) => f.path)).toEqual(['src/lib/contrast.ts', 'src/lib/colour/luminance.ts']);
@@ -1186,14 +1877,18 @@ describe('component packages: export and import (#371)', () => {
     // A project without the npm package a helper imports is told to add it, and nothing lands.
     const dest = await blank('Dest');
     const untouched = snapshot(dest);
-    await expect(importInto(dest, path)).rejects.toThrow(/src\/lib\/colour\/luminance\.ts in this component package imports "colord", which is not a package this project has\. Add it under Packages/);
+    await expect(importInto(dest, path)).rejects.toThrow(
+      /src\/lib\/colour\/luminance\.ts in this component package imports "colord", which is not a package this project has\. Add it under Packages/
+    );
     expect(snapshot(dest)).toBe(untouched);
     expect(existsSync(join(dest.dir, 'src', 'lib', 'contrast.ts'))).toBe(false);
     // With it, and Developer mode on, it lands with its helpers, under the rules the developer wrote it to.
     withPackage(dest.dir, 'colord', '2.9.3');
     const landed = ok(await importInto(dest, path));
     expect(dest.state.components[landed.results!.at(-1)!.definitionId as string].source).toContain(`from '#lib/contrast'`);
-    expect(readFileSync(join(dest.dir, 'src', 'lib', 'contrast.ts'), 'utf8')).toBe(readFileSync(join(s.dir, 'src', 'lib', 'contrast.ts'), 'utf8'));
+    expect(readFileSync(join(dest.dir, 'src', 'lib', 'contrast.ts'), 'utf8')).toBe(
+      readFileSync(join(s.dir, 'src', 'lib', 'contrast.ts'), 'utf8')
+    );
     expect(readFileSync(join(dest.dir, 'src', 'lib', 'colour', 'luminance.ts'), 'utf8')).toContain('export const luminance');
     // Imported again, the same helpers are reused.
     ok(await importInto(dest, path));
@@ -1201,7 +1896,8 @@ describe('component packages: export and import (#371)', () => {
   });
 
   it('brings helper files only as their package wrote them, never over or beside a file of the project’s own, changing nothing when refused (#2233)', async () => {
-    const contrast = "import { luminance } from './colour/luminance';\n\nexport const contrastRatio = (a: string, b: string) => (luminance(a) + 0.05) / (luminance(b) + 0.05);\n";
+    const contrast =
+      "import { luminance } from './colour/luminance';\n\nexport const contrastRatio = (a: string, b: string) => (luminance(a) + 0.05) / (luminance(b) + 0.05);\n";
     // An import in a comment or a string is none.
     // An import in a comment or a string is none, and neither is a property of that name.
     const luminance =
@@ -1223,9 +1919,21 @@ describe('component packages: export and import (#371)', () => {
       ['src/lib/Node_Modules/colord/index.js', /is in a folder of installed packages/]
     ] as const)
       await expect(readComponentPackage(withFiles([{ path, text: 'export {};\n' }]))).rejects.toThrow(why);
-    await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/Contrast.ts', text: contrast }]))).rejects.toThrow(/lists the file "src\/lib\/contrast\.ts" twice/);
-    await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/contrast.ts/x.ts', text: 'export {};\n' }]))).rejects.toThrow(/both as a file and as a folder/);
-    await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/cafe\u0301.ts', text: 'export {};\n' }, { path: 'src/lib/caf\u00e9.ts', text: 'export {};\n' }]))).rejects.toThrow(/twice/);
+    await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/Contrast.ts', text: contrast }]))).rejects.toThrow(
+      /lists the file "src\/lib\/contrast\.ts" twice/
+    );
+    await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/contrast.ts/x.ts', text: 'export {};\n' }]))).rejects.toThrow(
+      /both as a file and as a folder/
+    );
+    await expect(
+      readComponentPackage(
+        withFiles([
+          ...helpers,
+          { path: 'src/lib/cafe\u0301.ts', text: 'export {};\n' },
+          { path: 'src/lib/caf\u00e9.ts', text: 'export {};\n' }
+        ])
+      )
+    ).rejects.toThrow(/twice/);
 
     const dest = await blank('Dest');
     const untouched = snapshot(dest);
@@ -1233,26 +1941,43 @@ describe('component packages: export and import (#371)', () => {
     // The project's own files there, beside the folder the app keeps.
     const ownFiles = () => readdirSync(lib).filter((n) => n !== 'siteorigin');
     // A file none of its code imports, a helper missing, or code without Developer mode: nothing is written.
-    await expect(importInto(dest, withFiles([...helpers, { path: 'src/lib/extra.ts', text: 'export {};\n' }]))).rejects.toThrow(/carries src\/lib\/extra\.ts, which none of its code imports/);
-    await expect(importInto(dest, withFiles([helpers[0]]))).rejects.toThrow(/src\/lib\/contrast\.ts imports "\.\/colour\/luminance", which is not a file of the project's own/);
+    await expect(importInto(dest, withFiles([...helpers, { path: 'src/lib/extra.ts', text: 'export {};\n' }]))).rejects.toThrow(
+      /carries src\/lib\/extra\.ts, which none of its code imports/
+    );
+    await expect(importInto(dest, withFiles([helpers[0]]))).rejects.toThrow(
+      /src\/lib\/contrast\.ts imports "\.\/colour\/luminance", which is not a file of the project's own/
+    );
     await expect(importInto(dest, withFiles(helpers), { codeAllowed: false })).rejects.toThrow(/Developer mode/);
     // Nor a file named like a credential, or a helper reaching a design or component of the app's by its name here.
     const keyed = `<script>\n  import keys from '#lib/api-keys.json';\n</script>\n\n<h3>{keys.length}</h3>\n`;
-    await expect(importInto(dest, withFiles([{ path: 'src/lib/api-keys.json', text: '[]\n' }], keyed))).rejects.toThrow(/named like a credential or key/);
-    for (const spec of ['#lib/siteorigin/generated/foundation-contact-form.svelte', '/src/lib/siteorigin/generated/foundation-contact-form.svelte'])
-      await expect(importInto(dest, withFiles([{ ...helpers[0], text: `export { default } from '${spec}';\n` }]))).rejects.toThrow(/imports the code component or design/);
+    await expect(importInto(dest, withFiles([{ path: 'src/lib/api-keys.json', text: '[]\n' }], keyed))).rejects.toThrow(
+      /named like a credential or key/
+    );
+    for (const spec of [
+      '#lib/siteorigin/generated/foundation-contact-form.svelte',
+      '/src/lib/siteorigin/generated/foundation-contact-form.svelte'
+    ])
+      await expect(importInto(dest, withFiles([{ ...helpers[0], text: `export { default } from '${spec}';\n` }]))).rejects.toThrow(
+        /imports the code component or design/
+      );
     // A file of the project's own at its path with other code, or one the build would load instead, refuses it.
     mkdirSync(lib, { recursive: true });
     writeFileSync(join(lib, 'contrast.ts'), 'export const contrastRatio = () => 1;\n');
-    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(/src\/lib\/contrast\.ts is already in this project, with other code/);
+    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(
+      /src\/lib\/contrast\.ts is already in this project, with other code/
+    );
     expect(readFileSync(join(lib, 'contrast.ts'), 'utf8')).toBe('export const contrastRatio = () => 1;\n');
     rmSync(join(lib, 'contrast.ts'));
     writeFileSync(join(lib, 'contrast.js'), 'export const contrastRatio = () => 1;\n');
-    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(/imports "#lib\/contrast", which would load src\/lib\/contrast\.js of this project instead/);
+    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(
+      /imports "#lib\/contrast", which would load src\/lib\/contrast\.js of this project instead/
+    );
     rmSync(join(lib, 'contrast.js'));
     // Nor does one it adds change what the project's own imports load: its contrast.ts before their contrast.tsx.
     writeFileSync(join(lib, 'contrast.tsx'), 'export const contrastRatio = () => 1;\n');
-    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(/brings src\/lib\/contrast\.ts, which would change what this project's own imports of src\/lib\/contrast\.tsx load/);
+    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(
+      /brings src\/lib\/contrast\.ts, which would change what this project's own imports of src\/lib\/contrast\.tsx load/
+    );
     rmSync(join(lib, 'contrast.tsx'));
     // Nor is a folder reached through a link written into.
     const elsewhere = tmp('so-pkg-elsewhere-');
@@ -1267,7 +1992,9 @@ describe('component packages: export and import (#371)', () => {
     const refused = await importAsRun(dest, withFiles(helpers));
     expect(refused.error?.message).toMatch(/brings code files of the project’s own, which only the author can bring in/);
     expect(ownFiles()).toEqual([]);
-    const prepared = await preparePackageImport(dest.dir, dest.state, await readComponentPackage(withFiles(helpers)), { codeAllowed: true });
+    const prepared = await preparePackageImport(dest.dir, dest.state, await readComponentPackage(withFiles(helpers)), {
+      codeAllowed: true
+    });
     expect(ownFiles()).toEqual(['colour', 'contrast.ts']);
     // One saved over since it was written is someone's work, and stays.
     writeFileSync(join(lib, 'contrast.ts'), 'export const contrastRatio = () => 2;\n');
@@ -1287,9 +2014,11 @@ describe('component packages: export and import (#371)', () => {
   });
 
   it('takes an import’s helpers away only when it was refused before anything of it was saved (#2233)', () => {
-    for (const code of ['VALIDATION_FAILED', 'INVALID_ARGUMENT', 'SCOPE_MISMATCH', 'STALE_REVISION', 'CANCELLED', 'PATH_DENIED', 'BUSY']) expect(importRefusedUnsaved({ code }), code).toBe(true);
+    for (const code of ['VALIDATION_FAILED', 'INVALID_ARGUMENT', 'SCOPE_MISMATCH', 'STALE_REVISION', 'CANCELLED', 'PATH_DENIED', 'BUSY'])
+      expect(importRefusedUnsaved({ code }), code).toBe(true);
     // A save that failed or stopped part way may have landed it, or land it when the project is reopened.
-    for (const error of [undefined, {}, { code: 'SAVE_FAILED' }, { code: 'CONFLICT' }, { code: 'UPDATE_HELD' }]) expect(importRefusedUnsaved(error), JSON.stringify(error)).toBe(false);
+    for (const error of [undefined, {}, { code: 'SAVE_FAILED' }, { code: 'CONFLICT' }, { code: 'UPDATE_HELD' }])
+      expect(importRefusedUnsaved(error), JSON.stringify(error)).toBe(false);
   });
 
   it('refuses a package made at another document format, naming both, and never upgrades it', async () => {
@@ -1297,11 +2026,15 @@ describe('component packages: export and import (#371)', () => {
     for (const found of [1, SCHEMA_VERSION - 1, SCHEMA_VERSION + 1]) {
       // A shape the current format does not take either: the refusal still names the format.
       const text = JSON.stringify({ ...good, definitions: [{ ...good.definitions[0], schemaVersion: found, parts: 'old' }] });
-      await expect(readComponentPackage(writePackage(text)), String(found)).rejects.toThrow(new RegExp(`is in format ${found}, .*reads only format ${SCHEMA_VERSION}`));
+      await expect(readComponentPackage(writePackage(text)), String(found)).rejects.toThrow(
+        new RegExp(`is in format ${found}, .*reads only format ${SCHEMA_VERSION}`)
+      );
     }
     // A dependency of another format refuses the whole package.
     const second = { ...good.definitions[0], id: 'code.other-zzzzz', name: 'Other', schemaVersion: SCHEMA_VERSION - 1 };
-    await expect(readComponentPackage(writePackage(JSON.stringify({ ...good, definitions: [good.definitions[0], second] })))).rejects.toThrow(/its component “Other” is in format 18/);
+    await expect(
+      readComponentPackage(writePackage(JSON.stringify({ ...good, definitions: [good.definitions[0], second] })))
+    ).rejects.toThrow(/its component “Other” is in format 18/);
   });
 });
 
@@ -1320,7 +2053,9 @@ describe('updating a component from a newer package (#2204)', () => {
       nodes: [
         { kind: 'element', id: 'root', children: ['t', v === 1 ? 'n' : 'p', ...(opts.noSlot ? [] : ['body'])] },
         { kind: 'text', id: 't', tag: 'h3', text: { $prop: 'title' } },
-        v === 1 ? { kind: 'text', id: 'n', tag: 'p', text: { $prop: 'note' } } : { kind: 'text', id: 'p', tag: 'p', text: { $prop: 'price' } },
+        v === 1
+          ? { kind: 'text', id: 'n', tag: 'p', text: { $prop: 'note' } }
+          : { kind: 'text', id: 'p', tag: 'p', text: { $prop: 'price' } },
         ...(opts.noSlot ? [] : [{ kind: 'slot', id: 'body', slot: 'body' }])
       ],
       ...(opts.noSlot ? {} : { slots: { body: { label: 'Body' } } })
@@ -1334,8 +2069,26 @@ describe('updating a component from a newer package (#2204)', () => {
     const client = await blank('Client');
     const defId = ok(await importInto(client, v1.path)).results!.at(-1)!.definitionId as string;
     const owner = home(client);
-    const section = ok(await client.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const placed = ok(await client.apply({ operations: [0, 1, 2].map(() => ({ type: 'node.insert', owner, parentId: section, slot: 'content', definitionId: defId })) as never }, { label: 'Place' })).results!.map((r) => r.nodeId as string);
+    const section = ok(
+      await client.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] },
+        { label: 'Insert' }
+      )
+    ).results![0].nodeId as string;
+    const placed = ok(
+      await client.apply(
+        {
+          operations: [0, 1, 2].map(() => ({
+            type: 'node.insert',
+            owner,
+            parentId: section,
+            slot: 'content',
+            definitionId: defId
+          })) as never
+        },
+        { label: 'Place' }
+      )
+    ).results!.map((r) => r.nodeId as string);
     ok(
       await client.apply(
         {
@@ -1354,7 +2107,9 @@ describe('updating a component from a newer package (#2204)', () => {
   it('updates the component in place, keeping its placements and what they hold, as one undoable change', async () => {
     const { studio, sourceId, client, defId, owner, placed } = await placedThrice();
     // Renamed here since: the package still finds it by where it came from, and it keeps the name it has here.
-    ok(await client.apply({ operations: [{ type: 'component.rename', definitionId: defId, name: 'Concierge card' }] }, { label: 'Rename' }));
+    ok(
+      await client.apply({ operations: [{ type: 'component.rename', definitionId: defId, name: 'Concierge card' }] }, { label: 'Rename' })
+    );
     ok(await studio.apply({ operations: [suiteCard(2, { definitionId: sourceId })] }, { label: 'Rebuild' }));
     const v2 = await exportTo(studio, sourceId);
     const pkg = await readComponentPackage(v2.path);
@@ -1429,7 +2184,21 @@ describe('updating a component from a newer package (#2204)', () => {
     const client = await blank('Client');
     expect(updatableComponent(client.state, pkg)).toBeUndefined();
     // One of the same name the package didn't come from is never offered: the import lands beside it.
-    ok(await client.apply({ operations: [{ type: 'component.upsert', name: ' suite  CARD', properties: {}, nodes: [{ kind: 'element', id: 'root', children: [] }] } as never] }, { label: 'Create' }));
+    ok(
+      await client.apply(
+        {
+          operations: [
+            {
+              type: 'component.upsert',
+              name: ' suite  CARD',
+              properties: {},
+              nodes: [{ kind: 'element', id: 'root', children: [] }]
+            } as never
+          ]
+        },
+        { label: 'Create' }
+      )
+    );
     expect(updatableComponent(client.state, pkg)).toBeUndefined();
     // Back in the project it was exported from, the import uses it as it is; once it has changed there, it is offered.
     expect(updatableComponent(studio.state, pkg)).toBeUndefined();
@@ -1441,7 +2210,12 @@ describe('updating a component from a newer package (#2204)', () => {
     expect(updatableComponent(client.state, pkg)).toBeUndefined();
     const v2 = await readComponentPackage((await exportTo(studio, sourceId)).path);
     expect(updatableComponent(client.state, v2)?.id).toBe(imported);
-    const copy = ok(await client.apply({ operations: [{ type: 'component.duplicate', definitionId: imported, name: 'Suite card copy' }] }, { label: 'Duplicate' })).results![0].definitionId as string;
+    const copy = ok(
+      await client.apply(
+        { operations: [{ type: 'component.duplicate', definitionId: imported, name: 'Suite card copy' }] },
+        { label: 'Duplicate' }
+      )
+    ).results![0].definitionId as string;
     expect(client.state.components[copy].provenance).not.toHaveProperty('importedFrom');
     expect(client.state.components[copy].provenance).not.toHaveProperty('importedHash');
     expect(client.state.components[copy].provenance).not.toHaveProperty('landedHash');
@@ -1449,7 +2223,22 @@ describe('updating a component from a newer package (#2204)', () => {
 
   it('keeps the earlier copy a slot took across an update', async () => {
     const studio = await blank('Studio');
-    const badge = ok(await studio.apply({ operations: [{ type: 'component.upsert', name: 'Badge', insertAs: 'element', properties: {}, nodes: [{ kind: 'text', id: 'root', tag: 'p', text: 'New' }] } as never] }, { label: 'Badge' })).results![0].definitionId as string;
+    const badge = ok(
+      await studio.apply(
+        {
+          operations: [
+            {
+              type: 'component.upsert',
+              name: 'Badge',
+              insertAs: 'element',
+              properties: {},
+              nodes: [{ kind: 'text', id: 'root', tag: 'p', text: 'New' }]
+            } as never
+          ]
+        },
+        { label: 'Badge' }
+      )
+    ).results![0].definitionId as string;
     const band = ok(
       await studio.apply(
         {
@@ -1474,11 +2263,42 @@ describe('updating a component from a newer package (#2204)', () => {
     const client = await blank('Client');
     const defId = ok(await importInto(client, (await exportTo(studio, band)).path)).results!.at(-1)!.definitionId as string;
     const cOwner = home(client);
-    const cSection = ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const placed = ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: cSection, slot: 'content', definitionId: defId }] }, { label: 'Place' })).results![0].nodeId as string;
+    const cSection = ok(
+      await client.apply(
+        { operations: [{ type: 'node.insert', owner: cOwner, parentId: null, componentId: 'layout.section' }] },
+        { label: 'Insert' }
+      )
+    ).results![0].nodeId as string;
+    const placed = ok(
+      await client.apply(
+        { operations: [{ type: 'node.insert', owner: cOwner, parentId: cSection, slot: 'content', definitionId: defId }] },
+        { label: 'Place' }
+      )
+    ).results![0].nodeId as string;
     const oldBadge = Object.values(client.state.components).find((d) => d.name === 'Badge')!.id;
-    ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: placed, slot: 'extras', definitionId: oldBadge }] }, { label: 'Fill' }));
-    ok(await studio.apply({ operations: [{ type: 'component.upsert', definitionId: badge, name: 'Badge', insertAs: 'element', properties: {}, nodes: [{ kind: 'text', id: 'root', tag: 'p', text: 'Newer' }] } as never] }, { label: 'Badge' }));
+    ok(
+      await client.apply(
+        { operations: [{ type: 'node.insert', owner: cOwner, parentId: placed, slot: 'extras', definitionId: oldBadge }] },
+        { label: 'Fill' }
+      )
+    );
+    ok(
+      await studio.apply(
+        {
+          operations: [
+            {
+              type: 'component.upsert',
+              definitionId: badge,
+              name: 'Badge',
+              insertAs: 'element',
+              properties: {},
+              nodes: [{ kind: 'text', id: 'root', tag: 'p', text: 'Newer' }]
+            } as never
+          ]
+        },
+        { label: 'Badge' }
+      )
+    );
 
     // The studio's next version, imported over it: the slot takes the new copy of Badge and still the one placed in it.
     const r = ok(await importInto(client, (await exportTo(studio, band)).path, { replace: defId }));
@@ -1495,8 +2315,18 @@ describe('updating a component from a newer package (#2204)', () => {
   it('never updates a component with a contact form in place: where it sends messages is this project’s to set', async () => {
     const studio = await blank('Studio');
     const owner = home(studio);
-    const section = ok(await studio.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const placedForm = ok(await studio.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form' }] }, { label: 'Form' })).results![0].nodeId as string;
+    const section = ok(
+      await studio.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] },
+        { label: 'Insert' }
+      )
+    ).results![0].nodeId as string;
+    const placedForm = ok(
+      await studio.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form' }] },
+        { label: 'Form' }
+      )
+    ).results![0].nodeId as string;
     const formDef = (studio.state.pages[owner.id].nodes[placedForm] as InstanceNode).definitionId;
     const band = (definitionId: string | undefined, form: boolean, text = 'Write to us') =>
       ({
@@ -1505,7 +2335,11 @@ describe('updating a component from a newer package (#2204)', () => {
         name: 'Contact band',
         insertAs: 'element',
         properties: {},
-        nodes: [{ kind: 'element', id: 'root', children: form ? ['t', 'form'] : ['t'] }, { kind: 'text', id: 't', tag: 'p', text }, ...(form ? [{ kind: 'instance', id: 'form', definitionId: formDef, props: { provider: 'endpoint' } }] : [])]
+        nodes: [
+          { kind: 'element', id: 'root', children: form ? ['t', 'form'] : ['t'] },
+          { kind: 'text', id: 't', tag: 'p', text },
+          ...(form ? [{ kind: 'instance', id: 'form', definitionId: formDef, props: { provider: 'endpoint' } }] : [])
+        ]
       }) as never;
     const bandId = ok(await studio.apply({ operations: [band(undefined, false)] }, { label: 'Band' })).results![0].definitionId as string;
     const client = await blank('Client');
@@ -1542,7 +2376,10 @@ describe('updating a component from a newer package (#2204)', () => {
     const prepared = await preparePackageImport(client.dir, client.state, pkg, { codeAllowed: true });
     prepared.input.replace = defId;
     prepared.input.place = { owner: home(client), parentId: null, role: 'section', nodeId: 'n_placed' };
-    const r = await client.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'Insert', componentImport: prepared.input });
+    const r = await client.apply(
+      { operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] },
+      { label: 'Insert', componentImport: prepared.input }
+    );
     expect(r.ok).toBe(false);
     expect(r.error?.message).toMatch(/never updates a component in place/);
     await prepared.discard();
@@ -1556,11 +2393,19 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const pkg = await readComponentPackage(path);
     const prepared = await preparePackageImport(s.dir, s.state, pkg, { codeAllowed: true });
     prepared.input.place = { owner: home(s), parentId: null, role: 'element', nodeId: `n_insert${++placements}` };
-    return s.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'Insert', source: 'user', codeAllowed: true, componentImport: prepared.input });
+    return s.apply(
+      { operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] },
+      { label: 'Insert', source: 'user', codeAllowed: true, componentImport: prepared.input }
+    );
   }
   const landed = (r: { results?: Array<Record<string, unknown>> }) => r.results!.at(-1)!.definitionId as string;
-  const counts = (s: Session) => ({ components: Object.keys(s.state.components).length, styles: s.state.tokens.custom.length, images: Object.keys(s.state.assets.assets).length });
-  const placedOf = (s: Session, defId: string) => Object.values(s.state.pages[home(s).id].nodes).filter((n) => n.kind === 'instance' && n.definitionId === defId).length;
+  const counts = (s: Session) => ({
+    components: Object.keys(s.state.components).length,
+    styles: s.state.tokens.custom.length,
+    images: Object.keys(s.state.assets.assets).length
+  });
+  const placedOf = (s: Session, defId: string) =>
+    Object.values(s.state.pages[home(s).id].nodes).filter((n) => n.kind === 'instance' && n.definitionId === defId).length;
   const named = (s: Session, name: string) => Object.values(s.state.components).filter((d) => d.name === name);
   /** The component a design places directly, by name. */
   const placedIn = (s: Session, defId: string, name: string) =>
@@ -1569,7 +2414,21 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
       .find((d) => d?.name === name)!;
   /** Give a component's own design another colour, as an edit in Component Studio does. */
   const recolour = (s: Session, defId: string, value: string) =>
-    s.apply({ operations: [{ type: 'node.setStyle', owner: { kind: 'component', id: defId }, nodeId: s.state.components[defId].tree!.rootIds[0], scope: 'base', property: 'color', value }] }, { label: 'Recolour' });
+    s.apply(
+      {
+        operations: [
+          {
+            type: 'node.setStyle',
+            owner: { kind: 'component', id: defId },
+            nodeId: s.state.components[defId].tree!.rootIds[0],
+            scope: 'base',
+            property: 'color',
+            value
+          }
+        ]
+      },
+      { label: 'Recolour' }
+    );
 
   it('lands a package the project lacks, recording where it came from, then places that component again for an identical package: no new component, style or image', async () => {
     const src = await pricingCard();
@@ -1663,7 +2522,12 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const dest = await blank('Destination');
     const rootId = landed(ok(await insertInto(dest, (await exportTo(src.s, src.rootId)).path)));
     const titleId = placedIn(dest, rootId, 'Plan title').id;
-    ok(await src.s.apply({ operations: [{ type: 'component.rename', definitionId: src.rootId, name: 'Pricing card', description: 'With a new note.' }] }, { label: 'Describe' }));
+    ok(
+      await src.s.apply(
+        { operations: [{ type: 'component.rename', definitionId: src.rootId, name: 'Pricing card', description: 'With a new note.' }] },
+        { label: 'Describe' }
+      )
+    );
     const before = counts(dest);
     const copy = landed(ok(await insertInto(dest, (await exportTo(src.s, src.rootId)).path)));
     expect(dest.state.components[copy].name).toBe('Pricing card 2');
@@ -1700,10 +2564,32 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     expect(placedOf(src.s, src.rootId)).toBe(2);
     // A link to one of its own pages, which the package leaves out, is still the component it came from: never offered
     // to be updated to the package without it.
-    const about = ok(await src.s.apply({ operations: [{ type: 'page.create', title: 'About' }] }, { label: 'Page' })).results![0].pageId as string;
+    const about = ok(await src.s.apply({ operations: [{ type: 'page.create', title: 'About' }] }, { label: 'Page' })).results![0]
+      .pageId as string;
     const owner = { kind: 'component' as const, id: src.rootId };
-    const button = ok(await src.s.apply({ operations: [{ type: 'node.insert', owner, parentId: src.s.state.components[src.rootId].tree!.rootIds[0], slot: 'content', primitive: 'button', text: 'About us' }] }, { label: 'Button' })).results![0].nodeId as string;
-    ok(await src.s.apply({ operations: [{ type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'page', target: about } }] }, { label: 'Link' }));
+    const button = ok(
+      await src.s.apply(
+        {
+          operations: [
+            {
+              type: 'node.insert',
+              owner,
+              parentId: src.s.state.components[src.rootId].tree!.rootIds[0],
+              slot: 'content',
+              primitive: 'button',
+              text: 'About us'
+            }
+          ]
+        },
+        { label: 'Button' }
+      )
+    ).results![0].nodeId as string;
+    ok(
+      await src.s.apply(
+        { operations: [{ type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'page', target: about } }] },
+        { label: 'Link' }
+      )
+    );
     const linked = await exportTo(src.s, src.rootId);
     expect(updatableComponent(src.s.state, await readComponentPackage(linked.path))).toBeUndefined();
     expect(landed(ok(await insertInto(src.s, linked.path)))).toBe(src.rootId);
@@ -1716,16 +2602,26 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const dest = await blank('Destination');
     const rootId = landed(ok(await importInto(dest, path)));
     // The same file, said to come from another project: no common origin, so even unchanged it is not the one here.
-    const elsewhere = writePackage(JSON.stringify({ ...(JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage), projectId: 'another-project' }));
+    const elsewhere = writePackage(
+      JSON.stringify({ ...(JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage), projectId: 'another-project' })
+    );
     expect(reusedComponent(dest.state, await readComponentPackage(path))?.id).toBe(rootId);
     expect(reusedComponent(dest.state, await readComponentPackage(elsewhere))).toBeUndefined();
-    ok(await dest.apply({ operations: [{ type: 'component.rename', definitionId: rootId, name: 'Pricing card', description: 'Ours now.' }] }, { label: 'Describe' }));
+    ok(
+      await dest.apply(
+        { operations: [{ type: 'component.rename', definitionId: rootId, name: 'Pricing card', description: 'Ours now.' }] },
+        { label: 'Describe' }
+      )
+    );
     expect(updatableComponent(dest.state, await readComponentPackage(path))?.id).toBe(rootId);
     // Nor is anything offered for it: it lands beside the one here.
     expect(updatableComponent(dest.state, await readComponentPackage(elsewhere))).toBeUndefined();
     const other = landed(ok(await importInto(dest, elsewhere)));
     expect(other).not.toBe(rootId);
-    expect(dest.state.components[other]).toMatchObject({ name: 'Pricing card 2', provenance: { importedFrom: src.rootId, importedFromProject: 'another-project' } });
+    expect(dest.state.components[other]).toMatchObject({
+      name: 'Pricing card 2',
+      provenance: { importedFrom: src.rootId, importedFromProject: 'another-project' }
+    });
     expect(dest.state.components[rootId].provenance?.importedFromProject).toBe(src.s.state.manifest.projectId);
     await Promise.all([src.s.close(), dest.close()]);
   });
@@ -1733,9 +2629,32 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
   it('lands a contact form again, its destination cleared, where the one here was pointed at a service since it landed', async () => {
     const s = await blank('Forms');
     const owner = home(s);
-    const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://forms.example.com/f/abc' } }] }, { label: 'Form' }));
-    const defId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }] }, { label: 'Create' })).results![0].definitionId as string;
+    const section = ok(
+      await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+    ).results![0].nodeId as string;
+    ok(
+      await s.apply(
+        {
+          operations: [
+            {
+              type: 'node.insert',
+              owner,
+              parentId: section,
+              slot: 'content',
+              componentId: 'contact.form',
+              props: { provider: 'endpoint', endpoint: 'https://forms.example.com/f/abc' }
+            }
+          ]
+        },
+        { label: 'Form' }
+      )
+    );
+    const defId = ok(
+      await s.apply(
+        { operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }] },
+        { label: 'Create' }
+      )
+    ).results![0].definitionId as string;
     const { path } = await exportTo(s, defId);
     const dest = await blank('Dest');
     const first = landed(ok(await importInto(dest, path)));
@@ -1743,7 +2662,22 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     // The same package again: the band here is it, its destination still cleared.
     expect(landed(ok(await importInto(dest, path)))).toBe(first);
     // Pointed at this project's own service since: the package lands beside it, with its own destination cleared.
-    ok(await dest.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'component', id: first }, nodeId: landedInner(dest, first), prop: 'endpoint', value: 'https://ours.example.com/f' }] }, { label: 'Ours' }));
+    ok(
+      await dest.apply(
+        {
+          operations: [
+            {
+              type: 'instance.setProp',
+              owner: { kind: 'component', id: first },
+              nodeId: landedInner(dest, first),
+              prop: 'endpoint',
+              value: 'https://ours.example.com/f'
+            }
+          ]
+        },
+        { label: 'Ours' }
+      )
+    );
     const copy = landed(ok(await insertInto(dest, path)));
     expect(copy).not.toBe(first);
     expect(JSON.stringify(dest.state.components[copy])).not.toContain('example.com');
@@ -1755,14 +2689,39 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const src = await pricingCard();
     const root = src.s.state.components[src.rootId];
     const owner = { kind: 'component' as const, id: src.rootId };
-    const button = ok(await src.s.apply({ operations: [{ type: 'node.insert', owner, parentId: root.tree!.rootIds[0], slot: 'content', primitive: 'button', text: 'About us' }] }, { label: 'Button' })).results![0].nodeId as string;
+    const button = ok(
+      await src.s.apply(
+        {
+          operations: [
+            { type: 'node.insert', owner, parentId: root.tree!.rootIds[0], slot: 'content', primitive: 'button', text: 'About us' }
+          ]
+        },
+        { label: 'Button' }
+      )
+    ).results![0].nodeId as string;
     const { path } = await exportTo(src.s, src.rootId);
     const dest = await blank('Destination');
     const first = landed(ok(await insertInto(dest, path)));
     expect(landed(ok(await insertInto(dest, path)))).toBe(first);
     // A link only this project can have: the package never carries one, so it is a change here all the same.
-    const about = ok(await dest.apply({ operations: [{ type: 'page.create', title: 'About' }] }, { label: 'Page' })).results![0].pageId as string;
-    ok(await dest.apply({ operations: [{ type: 'node.setContent', owner: { kind: 'component', id: first }, nodeId: button, field: 'link', value: { type: 'page', target: about } }] }, { label: 'Link' }));
+    const about = ok(await dest.apply({ operations: [{ type: 'page.create', title: 'About' }] }, { label: 'Page' })).results![0]
+      .pageId as string;
+    ok(
+      await dest.apply(
+        {
+          operations: [
+            {
+              type: 'node.setContent',
+              owner: { kind: 'component', id: first },
+              nodeId: button,
+              field: 'link',
+              value: { type: 'page', target: about }
+            }
+          ]
+        },
+        { label: 'Link' }
+      )
+    );
     const copy = landed(ok(await insertInto(dest, path)));
     expect(copy).not.toBe(first);
     expect(dest.state.components[copy].name).toBe('Pricing card 2');
@@ -1781,7 +2740,11 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const pkg = JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage;
     // A second version of Plan title from the same origin, identical to the first: the project has only one of them.
     const title = pkg.definitions.find((d) => d.name === 'Plan title')!;
-    const twin = { ...structuredClone(title), id: 'proj.plan-title-twin1', provenance: { importedFrom: title.id, importedFromProject: pkg.projectId } };
+    const twin = {
+      ...structuredClone(title),
+      id: 'proj.plan-title-twin1',
+      provenance: { importedFrom: title.id, importedFromProject: pkg.projectId }
+    };
     const both = { ...pkg, definitions: [...pkg.definitions, twin] };
     const reuse = reusedDefinitions(dest.state, both);
     expect(reuse.fromProject.get(pkg.rootId)).toBe(rootId);
@@ -1799,8 +2762,19 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const dest = await blank('Destination');
     const rootId = landed(ok(await importInto(dest, path)));
     const prepared = await preparePackageImport(dest.dir, dest.state, await readComponentPackage(path), { codeAllowed: true });
-    prepared.input.place = { owner: { kind: 'component', id: rootId }, parentId: dest.state.components[rootId].tree!.rootIds[0], slot: 'content', role: 'element', nodeId: 'n_inside' };
-    const r = ok(await dest.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'Insert', source: 'user', codeAllowed: true, componentImport: prepared.input }));
+    prepared.input.place = {
+      owner: { kind: 'component', id: rootId },
+      parentId: dest.state.components[rootId].tree!.rootIds[0],
+      slot: 'content',
+      role: 'element',
+      nodeId: 'n_inside'
+    };
+    const r = ok(
+      await dest.apply(
+        { operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] },
+        { label: 'Insert', source: 'user', codeAllowed: true, componentImport: prepared.input }
+      )
+    );
     const copy = landed(r);
     expect(copy).not.toBe(rootId);
     expect(dest.state.components[rootId].tree!.nodes.n_inside).toMatchObject({ kind: 'instance', definitionId: copy });
@@ -1821,8 +2795,28 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
   it('uses a component a slot of the placed one only allows, inside that component’s own design', async () => {
     const src = await pricingCard();
     // The card's slot takes the Badge, which the card itself never renders.
-    const badge = ok(await src.s.apply({ operations: [{ type: 'component.upsert', name: 'Badge', insertAs: 'element', properties: {}, nodes: [{ kind: 'element', id: 'root', children: [] }] } as never] }, { label: 'Badge' })).results![0].definitionId as string;
-    ok(await src.s.apply({ operations: [{ type: 'component.setSlot', definitionId: src.rootId, slot: 'extra', label: 'Extra', componentIds: [badge] }] }, { label: 'Slot' }));
+    const badge = ok(
+      await src.s.apply(
+        {
+          operations: [
+            {
+              type: 'component.upsert',
+              name: 'Badge',
+              insertAs: 'element',
+              properties: {},
+              nodes: [{ kind: 'element', id: 'root', children: [] }]
+            } as never
+          ]
+        },
+        { label: 'Badge' }
+      )
+    ).results![0].definitionId as string;
+    ok(
+      await src.s.apply(
+        { operations: [{ type: 'component.setSlot', definitionId: src.rootId, slot: 'extra', label: 'Extra', componentIds: [badge] }] },
+        { label: 'Slot' }
+      )
+    );
     const { path } = await exportTo(src.s, src.rootId);
     const pkg = await readComponentPackage(path);
     const dest = await blank('Destination');
@@ -1845,7 +2839,9 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const fp = (p: ComponentPackage) => contentFingerprint(p, p.rootId, theme);
     // The same card exported again from where it landed, under the IDs that project gave it.
     const dest = await blank('Destination');
-    const there = JSON.parse(readFileSync((await exportTo(dest, landed(ok(await importInto(dest, path))))).path, 'utf8')) as ComponentPackage;
+    const there = JSON.parse(
+      readFileSync((await exportTo(dest, landed(ok(await importInto(dest, path))))).path, 'utf8')
+    ) as ComponentPackage;
     expect(there.rootId).not.toBe(pkg.rootId);
     expect(fp(there)).toBe(fp(pkg));
     const withRoot = (edit: (d: Record<string, unknown>) => void) => {
@@ -1853,7 +2849,11 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
       edit(p.definitions.find((d) => d.id === p.rootId) as unknown as Record<string, unknown>);
       return p;
     };
-    const axis = (label: string, options: string[]) => ({ label, default: [...options].sort()[0], options: Object.fromEntries(options.map((o) => [o, { label: o }])) });
+    const axis = (label: string, options: string[]) => ({
+      label,
+      default: [...options].sort()[0],
+      options: Object.fromEntries(options.map((o) => [o, { label: o }]))
+    });
     const tone = axis('Tone', ['light', 'dark']);
     const size = axis('Size', ['small', 'large']);
     const axes = fp(withRoot((d) => (d.variantAxes = { tone, size })));
@@ -1872,13 +2872,31 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
   it('counts the code an insert brings for where it goes: inside a design the code renders, a copy lands', async () => {
     const src = await blank('Code');
     const owner = home(src);
-    const section = ok(await src.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const band = ok(await src.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Band' }] }, { label: 'Create' })).results![0].definitionId as string;
+    const section = ok(
+      await src.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })
+    ).results![0].nodeId as string;
+    const band = ok(
+      await src.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Band' }] }, { label: 'Create' })
+    ).results![0].definitionId as string;
     const spec = `#lib/${defFile(src.state.components[band]).replace(/^src\/lib\//, '')}`;
-    const made = ok(await src.apply({ operations: [{ type: 'component.createCode', name: 'Framed', source: `<script>\n  import Band from '${spec}';\n</script>\n\n<Band />\n` }] }, { label: 'Create', codeAllowed: true })).results![0];
+    const made = ok(
+      await src.apply(
+        {
+          operations: [
+            { type: 'component.createCode', name: 'Framed', source: `<script>\n  import Band from '${spec}';\n</script>\n\n<Band />\n` }
+          ]
+        },
+        { label: 'Create', codeAllowed: true }
+      )
+    ).results![0];
     const { path } = await exportTo(src, made.definitionId as string);
     const pkg = await readComponentPackage(path);
-    expect(pkg.definitions.filter((d) => d.owner === 'project').map((d) => d.name).sort()).toEqual(['Band', 'Framed']);
+    expect(
+      pkg.definitions
+        .filter((d) => d.owner === 'project')
+        .map((d) => d.name)
+        .sort()
+    ).toEqual(['Band', 'Framed']);
     const dest = await blank('Destination');
     ok(await importInto(dest, path));
     const bandHere = named(dest, 'Band')[0].id;
@@ -1886,7 +2904,12 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     // Anywhere else, the code here is used as it is: nothing to ask about.
     expect(importedCode(dest.state, input)).toEqual([]);
     // Inside Band's design, the code that renders Band would render itself there, so a copy of it lands: code to ask about.
-    const place = { owner: { kind: 'component' as const, id: bandHere }, parentId: dest.state.components[bandHere].tree!.rootIds[0], role: 'element' as const, nodeId: 'n_in' };
+    const place = {
+      owner: { kind: 'component' as const, id: bandHere },
+      parentId: dest.state.components[bandHere].tree!.rootIds[0],
+      role: 'element' as const,
+      nodeId: 'n_in'
+    };
     expect(importedCode(dest.state, { ...input, place }).map((d) => d.name)).toEqual(['Framed']);
     await Promise.all([src.close(), dest.close()]);
   });
@@ -1912,7 +2935,12 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const scratchImage = await addImage(scratch, 'Shore.png', shore);
     const url = scratch.state.assets.assets[scratchImage].file.replace(/^static/, '');
     const src = await blank('Code');
-    const made = ok(await src.apply({ operations: [{ type: 'component.createCode', name: 'Shore', source: `<p class="shore" data-picture="${url}">Shore</p>\n` }] }, { label: 'Create', codeAllowed: true })).results![0];
+    const made = ok(
+      await src.apply(
+        { operations: [{ type: 'component.createCode', name: 'Shore', source: `<p class="shore" data-picture="${url}">Shore</p>\n` }] },
+        { label: 'Create', codeAllowed: true }
+      )
+    ).results![0];
     const { path } = await exportTo(src, made.definitionId as string);
     const pkg = await readComponentPackage(path);
     const dest = await blank('Destination');
@@ -1929,7 +2957,21 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const src = await pricingCard();
     const { path } = await exportTo(src.s, src.rootId);
     const dest = await blank('Destination');
-    const own = ok(await dest.apply({ operations: [{ type: 'component.upsert', name: 'pricing  CARD', properties: {}, nodes: [{ kind: 'element', id: 'root', children: [] }] } as never] }, { label: 'Create' })).results![0].definitionId as string;
+    const own = ok(
+      await dest.apply(
+        {
+          operations: [
+            {
+              type: 'component.upsert',
+              name: 'pricing  CARD',
+              properties: {},
+              nodes: [{ kind: 'element', id: 'root', children: [] }]
+            } as never
+          ]
+        },
+        { label: 'Create' }
+      )
+    ).results![0].definitionId as string;
     expect(updatableComponent(dest.state, await readComponentPackage(path))).toBeUndefined();
     const id = landed(ok(await importInto(dest, path)));
     expect(id).not.toBe(own);

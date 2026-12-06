@@ -74,7 +74,9 @@ describe('copies made after an image lands (#979)', () => {
     const rec = waiting();
     await s.apply({ operations: [{ type: 'asset.add', asset: rec }] }, { label: 'Import image' });
     await s.apply({ operations: [{ type: 'site.update', name: 'Elsewhere' }] }, { label: 'Rename site' });
-    expect((await s.apply({ operations: [{ type: 'asset.update', assetId: rec.id, name: 'Harbour at dusk' }] }, { label: 'Rename image' })).ok).toBe(true);
+    expect(
+      (await s.apply({ operations: [{ type: 'asset.update', assetId: rec.id, name: 'Harbour at dusk' }] }, { label: 'Rename image' })).ok
+    ).toBe(true);
     expect((await s.fillCopies([fillOf(rec)])).filled).toEqual([rec.id]);
     expect(s.state.assets.assets[rec.id]).toMatchObject({ name: 'Harbour at dusk', variants: copiesOf(rec) });
     // Undo of the rename restores the image as it was then, still waiting (the app makes its copies again).
@@ -94,14 +96,24 @@ describe('copies made after an image lands (#979)', () => {
     const { s } = await make();
     const rec = waiting();
     const other = waiting('a_other', 'Pier');
-    await s.apply({ operations: [{ type: 'asset.add', asset: rec }, { type: 'asset.add', asset: other }] }, { label: 'Import 2 images' });
+    await s.apply(
+      {
+        operations: [
+          { type: 'asset.add', asset: rec },
+          { type: 'asset.add', asset: other }
+        ]
+      },
+      { label: 'Import 2 images' }
+    );
     // Undone while its copies were being made: there is nothing to fill.
     await s.undo();
     expect(await s.fillCopies([fillOf(rec)])).toEqual({ ok: true, filled: [] });
     await s.redo();
     // Copies of other content, or named as no copy of its file is, are not this image's.
     expect((await s.fillCopies([{ ...fillOf(rec), hash: 'cd'.repeat(32) }])).filled).toEqual([]);
-    expect((await s.fillCopies([{ ...fillOf(rec), variants: [{ width: 160, file: other.file.replace(/\.jpg$/, '-160w.webp') }] }])).filled).toEqual([]);
+    expect(
+      (await s.fillCopies([{ ...fillOf(rec), variants: [{ width: 160, file: other.file.replace(/\.jpg$/, '-160w.webp') }] }])).filled
+    ).toEqual([]);
     expect((await s.fillCopies([{ ...fillOf(rec), variants: [{ width: 160, file: 'static/assets/elsewhere.webp' }] }])).filled).toEqual([]);
     expect(s.state.assets.assets[rec.id].copiesPending).toBe(true);
     // Both in one change; then again, nothing.
@@ -130,10 +142,25 @@ describe('copies made after an image lands (#979)', () => {
     const rec = waiting();
     // A new file for the image (Locate) leaves the copies still to be made of the old one behind.
     const added = applyOperations(state, [{ type: 'asset.add', asset: rec }]).state;
-    const relinked = applyOperations(added, [{ type: 'asset.relink', assetId: rec.id, file: rec.file.replace('abababab', 'cdcdcdcd'), mime: 'image/jpeg', bytes: 10, hash: 'cd'.repeat(32) }]).state;
+    const relinked = applyOperations(added, [
+      {
+        type: 'asset.relink',
+        assetId: rec.id,
+        file: rec.file.replace('abababab', 'cdcdcdcd'),
+        mime: 'image/jpeg',
+        bytes: 10,
+        hash: 'cd'.repeat(32)
+      }
+    ]).state;
     expect(relinked.assets.assets[rec.id].copiesPending).toBeUndefined();
-    expect(() => applyOperations(state, [{ type: 'asset.add', asset: { ...rec, variants: copiesOf(rec) } }])).toThrow(/has no copies to wait for/);
-    expect(() => applyOperations(state, [{ type: 'asset.add', asset: { ...rec, kind: 'document', mime: 'application/pdf', file: 'static/assets/guide-abababab.pdf' } }])).toThrow(/has no copies to wait for/);
+    expect(() => applyOperations(state, [{ type: 'asset.add', asset: { ...rec, variants: copiesOf(rec) } }])).toThrow(
+      /has no copies to wait for/
+    );
+    expect(() =>
+      applyOperations(state, [
+        { type: 'asset.add', asset: { ...rec, kind: 'document', mime: 'application/pdf', file: 'static/assets/guide-abababab.pdf' } }
+      ])
+    ).toThrow(/has no copies to wait for/);
   });
 
   it('finishes a fill stopped after its journal was down when the project opens again, History and all', async () => {

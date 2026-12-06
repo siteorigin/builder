@@ -71,7 +71,8 @@ export function showsFile(src: string, file: string): boolean {
 
 export const descKey = (d: Pick<BridgeDesc, 'ctx' | 'node' | 'items'>) => JSON.stringify([d.ctx, d.node, d.items]);
 const sameDesc = (a: BridgeDesc, b: BridgeDesc) => a.ctx === b.ctx && a.node === b.node && a.items === b.items;
-const fieldKey = (owner: OwnerRef, f: ImageField) => JSON.stringify([owner.kind, owner.id, f.nodeId, f.prop ?? null, f.itemId ?? null, f.field ?? null]);
+const fieldKey = (owner: OwnerRef, f: ImageField) =>
+  JSON.stringify([owner.kind, owner.id, f.nodeId, f.prop ?? null, f.itemId ?? null, f.field ?? null]);
 const row = (repeat: string, item: string) => JSON.stringify([repeat, item]);
 
 /** The component a placement's design belongs to, named as Layers names it. */
@@ -102,7 +103,12 @@ export function imageDropTargets(state: ProjectState, pageId: string): ImageTarg
   for (const { owner, tree } of trees) {
     if (!tree) continue;
     for (const r of renderedImages(state, tree)) {
-      const ref: ElementRef = { owner, instancePath: r.instancePath, nodeId: r.nodeId, ...(r.itemPath.length ? { itemPath: r.itemPath } : {}) };
+      const ref: ElementRef = {
+        owner,
+        instancePath: r.instancePath,
+        nodeId: r.nodeId,
+        ...(r.itemPath.length ? { itemPath: r.itemPath } : {})
+      };
       const desc = descOf(state, ref);
       const box = r.box ? descOf(state, { ...ref, nodeId: r.box }) : desc;
       const where = r.code ? componentName(state, owner, [...r.instancePath, r.nodeId]) : componentName(state, owner, r.instancePath);
@@ -119,7 +125,10 @@ export function imageDropTargets(state: ProjectState, pageId: string): ImageTarg
         scope: r.code
           ? { ctx: `${desc.ctx}|${desc.node}`, rows: [] }
           : r.shownIn
-            ? { ctx: [`${owner.kind}:${owner.id}`, ...r.shownIn.instancePath].join('|'), rows: r.shownIn.repeats.map((rep, i) => row(rep, encodeItemId(r.shownIn!.itemPath[i] ?? ''))) }
+            ? {
+                ctx: [`${owner.kind}:${owner.id}`, ...r.shownIn.instancePath].join('|'),
+                rows: r.shownIn.repeats.map((rep, i) => row(rep, encodeItemId(r.shownIn!.itemPath[i] ?? '')))
+              }
             : { ctx: desc.ctx, rows: r.repeats.map((rep, i) => row(rep, encodeItemId(r.itemPath[i] ?? ''))) },
         label: `${r.name}${r.item ? ` · ${r.item}` : ''}${where ? ` in ${where}` : owner.kind === 'shell' ? ` in the ${owner.id}` : ''}`
       };
@@ -149,7 +158,9 @@ function designAt(state: ProjectState, ctx: string) {
   const at = parseCtx(ctx);
   if (!at?.path.length) return undefined;
   const r = resolveRef(state, { owner: at.owner, instancePath: at.path.slice(0, -1), nodeId: at.path[at.path.length - 1] });
-  return r.node?.kind === 'instance' && Object.hasOwn(state.components, r.node.definitionId) ? state.components[r.node.definitionId] : undefined;
+  return r.node?.kind === 'instance' && Object.hasOwn(state.components, r.node.definitionId)
+    ? state.components[r.node.definitionId]
+    : undefined;
 }
 
 /**
@@ -181,7 +192,12 @@ export function scopeAt(state: ProjectState, chain: BridgeDesc[]): { ctx: string
  * placement shows that can't take it (another item, or other content of the placement, shows the same file): the drop
  * is the picture's, and does nothing.
  */
-export function resolveImageDrop(state: ProjectState, targets: readonly ImageTarget[], at: PointedAt, shown: (t: ImageTarget) => boolean = () => true): ImageHit | null {
+export function resolveImageDrop(
+  state: ProjectState,
+  targets: readonly ImageTarget[],
+  at: PointedAt,
+  shown: (t: ImageTarget) => boolean = () => true
+): ImageHit | null {
   const first = at.chain[0];
   if (!first) return null;
   const on = targets.find((t) => !t.code && !t.hidden && sameDesc(t.desc, first));
@@ -234,7 +250,10 @@ export function imageDropOps(owner: OwnerRef, field: ImageField, assetId: string
  * of its own at a page's top level), named `nodeId`, showing the library image with its suggested alt text.
  */
 export function imageInsertOps(at: InsertAt, assetId: string, nodeId: string): EditOperation[] {
-  return [...insertOps(at, { primitive: 'image' }, 'element', nodeId), { type: 'node.setContent', owner: at.owner, nodeId, field: 'image', value: assetId }];
+  return [
+    ...insertOps(at, { primitive: 'image' }, 'element', nodeId),
+    { type: 'node.setContent', owner: at.owner, nodeId, field: 'image', value: assetId }
+  ];
 }
 
 /**
@@ -242,7 +261,8 @@ export function imageInsertOps(at: InsertAt, assetId: string, nodeId: string): E
  * content as a new Image element, where an Insert tile would (#506; `aim.at` null where nothing can go), nothing, or
  * not known yet, which a release waits out.
  */
-export type AssetAim = { kind: 'pending' } | { kind: 'none' } | { kind: 'image'; target: ImageTarget; outline: Box } | { kind: 'insert'; aim: InsertAim };
+export type AssetAim =
+  { kind: 'pending' } | { kind: 'none' } | { kind: 'image'; target: ImageTarget; outline: Box } | { kind: 'insert'; aim: InsertAim };
 
 /**
  * The image the page says is at the pointer takes the drop first (#505); a new Image goes between content only where
@@ -263,7 +283,9 @@ export function assetAim(hit: ImageHit | null, outline: Box | null, ready: boole
 /** What an aim would do, to tell whether two aims at the same point agree: null while it is not known yet. */
 export function aimKey(a: AssetAim): string | null {
   if (a.kind === 'pending') return null;
-  if (a.kind === 'image') return JSON.stringify(['image', descKey(a.target.desc), a.target.field && fieldKey(a.target.owner, a.target.field)]);
-  if (a.kind === 'insert') return JSON.stringify(['insert', a.aim.at && [a.aim.at.owner, a.aim.at.parentId, a.aim.at.slot ?? null, a.aim.at.index ?? null]]);
+  if (a.kind === 'image')
+    return JSON.stringify(['image', descKey(a.target.desc), a.target.field && fieldKey(a.target.owner, a.target.field)]);
+  if (a.kind === 'insert')
+    return JSON.stringify(['insert', a.aim.at && [a.aim.at.owner, a.aim.at.parentId, a.aim.at.slot ?? null, a.aim.at.index ?? null]]);
   return 'none';
 }

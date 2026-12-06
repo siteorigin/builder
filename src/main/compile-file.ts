@@ -49,4 +49,5 @@ export interface CompileRequest {
   id: number;
   files: Array<[string, string]>;
 }
-export type CompileReply = { id: number; ok: true; outcomes: Array<CompileFailure | null>; runs: number } | { id: number; ok: false; error: string };
+export type CompileReply =
+  { id: number; ok: true; outcomes: Array<CompileFailure | null>; runs: number } | { id: number; ok: false; error: string };

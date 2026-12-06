@@ -38,10 +38,20 @@ const RECENTS = [
   { name: 'Tide & Timber', dir: `${home}/tide-and-timber`, openedAt: new Date(Date.now() - 26 * 3600000).toISOString() }
 ];
 const TRUST = { name: 'Harbour Lane Studio', dir: '/Users/alex/Downloads/harbour-lane-studio', reason: 'new' };
-const TRUST_LONG = { name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region', dir: '/Users/alex/Downloads/from-client/2026/final-handover/kowhai-garden-supplies-and-landscaping-co-operative-of-the-greater-wellington-region', reason: 'unpacked' };
+const TRUST_LONG = {
+  name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region',
+  dir: '/Users/alex/Downloads/from-client/2026/final-handover/kowhai-garden-supplies-and-landscaping-co-operative-of-the-greater-wellington-region',
+  reason: 'unpacked'
+};
 // As main sends it (controller.ts openZipNow): the folder chosen, the new folder's name, and the files written so far.
 const UNPACK = { name: 'Harbour Lane Studio', dir: home, folder: 'harbour-lane-studio', done: 0, total: 486 };
-const UNPACK_LONG = { name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region', dir: '/Users/alex/Documents/Client work/2026', folder: 'kowhai-garden-supplies-landscaping-co-operative-of-the-greater-wellington-region', done: 1204, total: 3318 };
+const UNPACK_LONG = {
+  name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region',
+  dir: '/Users/alex/Documents/Client work/2026',
+  folder: 'kowhai-garden-supplies-landscaping-co-operative-of-the-greater-wellington-region',
+  done: 1204,
+  total: 3318
+};
 // The main process's own messages for these outcomes (src/main/controller.ts).
 const TRUST_FAILED = `SiteOrigin Builder does not have permission to open the files in ${TRUST.dir}. Move the project folder somewhere you own, such as your projects folder, then open it again.`;
 const UNPACK_FAILED = `There is not enough space to unpack Harbour Lane Studio in ${home}. Free up some space, or open the ZIP file again and choose a folder on another drive.`;
@@ -74,7 +84,10 @@ const fixture = (f) => app.evaluate((_, f) => Object.assign(globalThis.__capture
 const settleOpen = (r) => app.evaluate((_, r) => globalThis.__capture.pending?.(r), r);
 
 const send = (channel, payload) =>
-  app.evaluate(({ BrowserWindow }, { channel, payload }) => BrowserWindow.getAllWindows()[0].webContents.send(channel, payload), { channel, payload });
+  app.evaluate(({ BrowserWindow }, { channel, payload }) => BrowserWindow.getAllWindows()[0].webContents.send(channel, payload), {
+    channel,
+    payload
+  });
 
 /** A fresh Welcome over the given fixtures, so no state leaks from the capture before it. */
 async function fresh(f = {}, viewport = FULL) {
@@ -98,7 +111,12 @@ async function dialogClip(margin = 40) {
   if (!box) throw new Error('no dialog to crop to');
   const x = Math.max(0, Math.floor(box.x - margin));
   const y = Math.max(0, Math.floor(box.y - margin));
-  return { x, y, width: Math.min(vp.width - x, Math.ceil(box.width + margin * 2)), height: Math.min(vp.height - y, Math.ceil(box.height + margin * 2)) };
+  return {
+    x,
+    y,
+    width: Math.min(vp.width - x, Math.ceil(box.width + margin * 2)),
+    height: Math.min(vp.height - y, Math.ceil(box.height + margin * 2))
+  };
 }
 
 /** Capture a state in each theme; `check` must be visible, and `text` in it, at the moment of capture. */
@@ -107,8 +125,10 @@ async function shot(state, check, { themes = BOTH, text = null, full = false } =
     await setTheme(theme);
     await pause(120);
     const target = win.locator(check).first();
-    if (!(await target.isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
-    if (text && !(await target.innerText()).includes(text)) throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
+    if (!(await target.isVisible().catch(() => false)))
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+    if (text && !(await target.innerText()).includes(text))
+      throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path, ...(full ? {} : { clip: await dialogClip() }) });
     written.push(path);
@@ -268,7 +288,14 @@ await shot('dup-taken', '.modal', { text: 'already there' });
 if (await duplicateButton().isEnabled()) throw new Error('Duplicate is offered again for a folder found taken');
 await closeDialog();
 
-await fixture({ duplicate: { ok: false, field: 'location', message: `SiteOrigin Builder does not have permission to write to ${NO_PERMISSION}. Choose another folder.` }, folder: NO_PERMISSION });
+await fixture({
+  duplicate: {
+    ok: false,
+    field: 'location',
+    message: `SiteOrigin Builder does not have permission to write to ${NO_PERMISSION}. Choose another folder.`
+  },
+  folder: NO_PERMISSION
+});
 await openDuplicate();
 await win.locator('.modal').getByRole('button', { name: 'Choose…' }).click();
 await pause(150);

@@ -5,7 +5,17 @@
  * reads the run's date too (generationDay), so its files are made again once the date changes.
  */
 import type { EntryDoc, ProjectState } from '@shared/types';
-import { CURRENT_COLLECTION, collectionQueryKey, mayReadToday, normalizeCollectionQuery, normalizePlace, queryCollection, queryEntries, type CollectionQuery, type QueryPlace } from '@shared/collection-query';
+import {
+  CURRENT_COLLECTION,
+  collectionQueryKey,
+  mayReadToday,
+  normalizeCollectionQuery,
+  normalizePlace,
+  queryCollection,
+  queryEntries,
+  type CollectionQuery,
+  type QueryPlace
+} from '@shared/collection-query';
 import { todayDate } from '@shared/dates';
 import { derived } from './cache';
 
@@ -45,7 +55,10 @@ function detached(state: ProjectState, query: unknown, place: unknown): Detached
 
 // One for each place a query excluding it is shown (every entry's page of a layout), each reading the whole collection:
 // worked out for every state.
-const idsOf = (state: ProjectState, d: Detached): readonly string[] => derived(state, `collectionQuery:${d.key}`, (s) => queryEntries(s, d.q, d.here, d.day ? { today: d.day } : {}).map((e) => e.id), { opaque: true });
+const idsOf = (state: ProjectState, d: Detached): readonly string[] =>
+  derived(state, `collectionQuery:${d.key}`, (s) => queryEntries(s, d.q, d.here, d.day ? { today: d.day } : {}).map((e) => e.id), {
+    opaque: true
+  });
 
 /** The IDs of the entries a query finds where it runs, in its order: the derived value a file depends on. */
 export function queriedEntryIds(state: ProjectState, query: unknown, place: QueryPlace = {}): readonly string[] {

@@ -45,14 +45,17 @@ const written = [];
 async function size(w, h) {
   const zoomLevel = w < 1100 ? 0.5 : 0;
   const factor = Math.pow(1.2, zoomLevel);
-  const native = await app.evaluate(({ BrowserWindow }, [cw, ch, z, url]) => {
-    // The editor's own window: the app keeps other, hidden windows once a project is open.
-    const bw = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL() === url);
-    bw.unmaximize();
-    bw.webContents.setZoomLevel(z);
-    bw.setContentSize(cw, ch);
-    return bw.getContentSize().join('x');
-  }, [Math.round(w * factor), Math.round(h * factor), zoomLevel, win.url()]);
+  const native = await app.evaluate(
+    ({ BrowserWindow }, [cw, ch, z, url]) => {
+      // The editor's own window: the app keeps other, hidden windows once a project is open.
+      const bw = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL() === url);
+      bw.unmaximize();
+      bw.webContents.setZoomLevel(z);
+      bw.setContentSize(cw, ch);
+      return bw.getContentSize().join('x');
+    },
+    [Math.round(w * factor), Math.round(h * factor), zoomLevel, win.url()]
+  );
   // A busy machine takes a while to resize and relayout: wait for the size rather than for a fixed time.
   let got = [];
   for (let i = 0; i < 40; i++) {
@@ -60,7 +63,8 @@ async function size(w, h) {
     got = await win.evaluate(() => [innerWidth, innerHeight]);
     if (Math.abs(got[0] - w) <= 1 && Math.abs(got[1] - h) <= 1) break;
   }
-  if (Math.abs(got[0] - w) > 1 || Math.abs(got[1] - h) > 1) throw new Error(`window is ${got.join('x')} CSS px (native ${native}), expected ${w}x${h}`);
+  if (Math.abs(got[0] - w) > 1 || Math.abs(got[1] - h) > 1)
+    throw new Error(`window is ${got.join('x')} CSS px (native ${native}), expected ${w}x${h}`);
   await pause(600);
 }
 
@@ -111,19 +115,31 @@ async function shot(state, check, { themes = BOTH, area = 'window', pointer = 'r
       await win.mouse.move(Math.round(w / 3), h - 6);
     }
     await pause(250);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     // Electron's own capture of the window as drawn: Playwright's screenshot measures the page without the app's zoom
     // and would cut a zoomed window short. A region is in CSS pixels; the capture's rectangle is in window points.
     const clip = await region(area);
-    const png = await app.evaluate(async ({ BrowserWindow }, [url, c]) => {
-      const bw = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL() === url);
-      const z = bw.webContents.getZoomFactor();
-      const rect = c && { x: Math.round(c.x * z), y: Math.round(c.y * z), width: Math.round(c.width * z), height: Math.round(c.height * z) };
-      const img = await (rect ? bw.webContents.capturePage(rect) : bw.webContents.capturePage());
-      return img.toPNG().toString('base64');
-    }, [win.url(), clip ?? null]);
+    const png = await app.evaluate(
+      async ({ BrowserWindow }, [url, c]) => {
+        const bw = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL() === url);
+        const z = bw.webContents.getZoomFactor();
+        const rect = c && {
+          x: Math.round(c.x * z),
+          y: Math.round(c.y * z),
+          width: Math.round(c.width * z),
+          height: Math.round(c.height * z)
+        };
+        const img = await (rect ? bw.webContents.capturePage(rect) : bw.webContents.capturePage());
+        return img.toPNG().toString('base64');
+      },
+      [win.url(), clip ?? null]
+    );
     writeFileSync(path, Buffer.from(png, 'base64'));
     written.push(path);
     console.log('wrote', path);
@@ -132,14 +148,15 @@ async function shot(state, check, { themes = BOTH, area = 'window', pointer = 'r
 }
 
 const escape = async (n = 1) => {
-  for (let i = 0; i < n; i++) await win.keyboard.press('Escape'), await pause(150);
+  for (let i = 0; i < n; i++) (await win.keyboard.press('Escape'), await pause(150));
 };
 const rightButton = (id) => win.locator(`.rail-right [data-rail="${id}"]`);
 const pressed = async (id) => (await rightButton(id).getAttribute('aria-pressed')) === 'true';
 /** The right column on one of its views, or hidden (`null`). */
 async function right(view) {
   if (view === null) {
-    for (const id of ['ai', 'inspect', 'styles']) if ((await rightButton(id).count()) && (await pressed(id))) await rightButton(id).click(), await pause(300);
+    for (const id of ['ai', 'inspect', 'styles'])
+      if ((await rightButton(id).count()) && (await pressed(id))) (await rightButton(id).click(), await pause(300));
   } else if (view === 'ai') {
     if (!(await pressed('ai'))) await rightButton('ai').click();
     await win.locator('#editor-ai').waitFor();
@@ -155,7 +172,13 @@ async function pages(open = true) {
 }
 /** The AI's run, pushed through the agent's own event channel. */
 const run = async (status) => {
-  await app.evaluate(({ BrowserWindow }, [e, url]) => BrowserWindow.getAllWindows().find((b) => b.webContents.getURL() === url).webContents.send('ai:event', e), [{ runId: 'r_frame', conversationId: 'frame', kind: 'status', status }, win.url()]);
+  await app.evaluate(
+    ({ BrowserWindow }, [e, url]) =>
+      BrowserWindow.getAllWindows()
+        .find((b) => b.webContents.getURL() === url)
+        .webContents.send('ai:event', e),
+    [{ runId: 'r_frame', conversationId: 'frame', kind: 'status', status }, win.url()]
+  );
   await pause(600);
 };
 
@@ -165,7 +188,10 @@ await size(1440, 900);
 
 // ---- A populated project: the business starter with its sample images ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 180000 });
 await pause(1500);

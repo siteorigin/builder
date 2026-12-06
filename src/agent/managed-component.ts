@@ -13,7 +13,19 @@ import type { EditOperation, Op } from '@shared/ops';
 import type { ComponentDefinition, LinkValue, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
 import { linkRels, withRels } from '@shared/link-rel';
 import { linkCount, withCount } from '@shared/link-count';
-import { APPEAR_FROMS, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, ELEMENT_ACTIONS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from '@shared/types';
+import {
+  APPEAR_FROMS,
+  APPEAR_PRESETS,
+  IMAGE_APPEAR_PRESETS,
+  TEXT_APPEAR_PRESETS,
+  COMPONENT_CATEGORIES,
+  DIVIDER_SHAPES,
+  ELEMENT_ACTIONS,
+  OVERLAY_MODES,
+  SLOT_PRIMITIVES,
+  STYLE_SCOPES,
+  STYLE_STATES
+} from '@shared/types';
 import { TABLE_LIMITS } from '@engine/table';
 import { MAX_CHOICES } from '@engine/values';
 import { CONTAINER_SCOPE_HELP, STYLE_PROP_MAP } from '@shared/styles';
@@ -27,7 +39,18 @@ import { findVariant } from '@shared/variants';
 import { catalogueComponent } from '@catalogue/index';
 import { designPublishesTable } from '@engine/table';
 import type { EngineError } from '@engine/tree';
-import { MAX_UI_STATES, acceptedTypes, checkPropName, declaredState, isProtoKey, normalizePropSchema, normalizeUiState, stateActionProblem, stateUsers, type BindField } from '@engine/schema';
+import {
+  MAX_UI_STATES,
+  acceptedTypes,
+  checkPropName,
+  declaredState,
+  isProtoKey,
+  normalizePropSchema,
+  normalizeUiState,
+  stateActionProblem,
+  stateUsers,
+  type BindField
+} from '@engine/schema';
 import { normalizeLink } from '@engine/values';
 import { fieldError, type FieldIssue, type MacroMemory } from './macros';
 import type { JsonSchema } from './propschema';
@@ -46,36 +69,57 @@ const CATEGORIES = COMPONENT_CATEGORIES.filter((c) => c !== 'shell') as unknown 
 const NODE_ID = z.string().min(1).max(64);
 const NAME = z.string().min(1).max(40);
 const SCALAR = z.union([z.string(), z.number(), z.boolean()]);
-const IMAGE = z.object({ assetId: z.string().nullable().describe('An ID from search_assets, or null.'), alt: z.string().max(300) }).strict();
+const IMAGE = z
+  .object({ assetId: z.string().nullable().describe('An ID from search_assets, or null.'), alt: z.string().max(300) })
+  .strict();
 const LINK = z.string().max(500).describe('A route such as /contact/, an https:// URL, mailto:, tel: or #anchor; "" for none.');
-const BINDING = [
-  z.object({ $prop: z.string(), field: z.string().optional() }).strict(),
-  z.object({ $item: z.string() }).strict()
-] as const;
+const BINDING = [z.object({ $prop: z.string(), field: z.string().optional() }).strict(), z.object({ $item: z.string() }).strict()] as const;
 /** A literal, or the property ({"$prop"}) or list item field ({"$item"}) it shows. */
 const bindable = <T extends z.ZodType>(literal: T) => z.union([literal, ...BINDING]);
 /** What a condition reads: a property, a list item field, or one of the component's own UI state variables. */
 const CONDITION_REF = [...BINDING, z.object({ $state: z.string() }).strict()] as const;
-const CONDITION = z.union([...CONDITION_REF, z.object({ ref: z.union(CONDITION_REF), eq: SCALAR }).strict(), z.object({ ref: z.union(CONDITION_REF), ne: SCALAR }).strict()]);
+const CONDITION = z.union([
+  ...CONDITION_REF,
+  z.object({ ref: z.union(CONDITION_REF), eq: SCALAR }).strict(),
+  z.object({ ref: z.union(CONDITION_REF), ne: SCALAR }).strict()
+]);
 /** What clicking a button does to the component's UI state. */
 const STATE_ACTION = z
   .discriminatedUnion('op', [
-    z.object({ op: z.literal('set'), state: z.string(), value: z.union([z.string(), z.boolean()]).describe('true or false for a yes/no state; an option value of a choice.') }).strict(),
+    z
+      .object({
+        op: z.literal('set'),
+        state: z.string(),
+        value: z.union([z.string(), z.boolean()]).describe('true or false for a yes/no state; an option value of a choice.')
+      })
+      .strict(),
     z.object({ op: z.literal('toggle'), state: z.string() }).strict(),
     z.object({ op: z.literal('next'), state: z.string(), wrap: z.boolean().optional() }).strict(),
     z.object({ op: z.literal('prev'), state: z.string(), wrap: z.boolean().optional() }).strict(),
     z.object({ op: z.literal('select'), state: z.string() }).strict()
   ])
-  .describe("Sets a state, toggles a yes/no one, steps a choice or a list's active item to its next or prev (wrap: round to the other end), or (select, a button in a repeat of an item state's list) makes the button's own item the active one.");
+  .describe(
+    "Sets a state, toggles a yes/no one, steps a choice or a list's active item to its next or prev (wrap: round to the other end), or (select, a button in a repeat of an item state's list) makes the button's own item the active one."
+  );
 /** One UI state variable: yes/no, or a choice between options. */
 const STATE = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('boolean'), name: NAME.describe('camelCase, such as "open"; not a property name.'), label: z.string().min(1).max(80), initial: z.boolean().optional().describe('Defaults to false.') }).strict(),
+  z
+    .object({
+      type: z.literal('boolean'),
+      name: NAME.describe('camelCase, such as "open"; not a property name.'),
+      label: z.string().min(1).max(80),
+      initial: z.boolean().optional().describe('Defaults to false.')
+    })
+    .strict(),
   z
     .object({
       type: z.literal('enum'),
       name: NAME.describe('camelCase, such as "tab" or "billing"; not a property name.'),
       label: z.string().min(1).max(80),
-      options: z.array(z.object({ value: z.string().min(1).max(60), label: z.string().min(1).max(80) }).strict()).min(2).max(50),
+      options: z
+        .array(z.object({ value: z.string().min(1).max(60), label: z.string().min(1).max(80) }).strict())
+        .min(2)
+        .max(50),
       initial: z.string().optional().describe('An option value; defaults to the first.')
     })
     .strict(),
@@ -85,13 +129,19 @@ const STATE = z.discriminatedUnion('type', [
       name: NAME.describe('camelCase, such as "activeStep"; not a property name.'),
       label: z.string().min(1).max(80),
       list: NAME.describe('The list property whose active item it holds.'),
-      initial: z.number().int().min(0).optional().describe('The position of the item each placement starts at, from 0; defaults to the first.')
+      initial: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe('The position of the item each placement starts at, from 0; defaults to the first.')
     })
     .strict()
 ]);
 const SCOPE_HELP = `Screen size; "base" (the default) is every size. ${CONTAINER_SCOPE_HELP}`;
 /** The scopes in the words a focused run's prompt gives style_selected_element: a small window has no room for the rest. */
-const FOCUSED_SCOPE_HELP = 'Screen size; "base" (the default) is every size. "cq-narrow", "cq-medium" or "cq-wide": the width of the column it sits in (a box with containerType "inline-size" around it).';
+const FOCUSED_SCOPE_HELP =
+  'Screen size; "base" (the default) is every size. "cq-narrow", "cq-medium" or "cq-wide": the width of the column it sits in (a box with containerType "inline-size" around it).';
 const STYLE_FIELDS = {
   property: z.string().describe('A style property such as layout, gap, columns, paddingBlock, background, color, textStyle, radius.'),
   value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, STYLE_PROP_REF]),
@@ -100,27 +150,50 @@ const STYLE_FIELDS = {
 };
 const STYLES = z.array(z.object(STYLE_FIELDS).strict()).max(80).optional();
 const CONDITIONS = {
-  when: CONDITION.optional().describe('Shown only while the property, item field or UI state ({"$state": name}) is set (a yes/no state on), or compared with eq / ne.'),
+  when: CONDITION.optional().describe(
+    'Shown only while the property, item field or UI state ({"$state": name}) is set (a yes/no state on), or compared with eq / ne.'
+  ),
   unless: CONDITION.optional().describe('Hidden while it is set, or while the comparison holds.')
 };
 const CHILDREN = z.array(NODE_ID).max(200).optional().describe('IDs of the nodes inside it, in order.');
-const NODE_HEAD = { id: NODE_ID.describe('Its ID in the design, such as "title" or "card".'), name: z.string().max(60).optional(), anchor: z.string().max(62).optional() };
+const NODE_HEAD = {
+  id: NODE_ID.describe('Its ID in the design, such as "title" or "card".'),
+  name: z.string().max(60).optional(),
+  anchor: z.string().max(62).optional()
+};
 /** A placed component's property value: text (a link, an icon or a token ID too), a number, yes/no, or an image. */
 const PROP_VALUE = z.union([z.string(), z.number(), z.boolean(), IMAGE]);
 const APPEAR = z
   .enum([...APPEAR_PRESETS, 'none'] as unknown as [string, ...string[]])
   .optional()
-  .describe('How it enters when first scrolled into view. "none": turned off, whatever a design or the site\'s motion style would give it.');
-const IMAGE_APPEAR = z.enum(IMAGE_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('On first scroll into view: "settle" fades in, easing to size in its frame; "reveal" uncovers from the bottom edge ("reveal-top", "reveal-left", "reveal-right": that edge; append "-settle" to any reveal to also ease). For photos, not logos.');
-const APPEAR_FROM = z.enum(APPEAR_FROMS as unknown as [string, ...string[]]).optional().describe('A lift only: "above" comes down into place, for content low on the screen. Defaults to "below".');
+  .describe(
+    'How it enters when first scrolled into view. "none": turned off, whatever a design or the site\'s motion style would give it.'
+  );
+const IMAGE_APPEAR = z
+  .enum(IMAGE_APPEAR_PRESETS as unknown as [string, ...string[]])
+  .optional()
+  .describe(
+    'On first scroll into view: "settle" fades in, easing to size in its frame; "reveal" uncovers from the bottom edge ("reveal-top", "reveal-left", "reveal-right": that edge; append "-settle" to any reveal to also ease). For photos, not logos.'
+  );
+const APPEAR_FROM = z
+  .enum(APPEAR_FROMS as unknown as [string, ...string[]])
+  .optional()
+  .describe('A lift only: "above" comes down into place, for content low on the screen. Defaults to "below".');
 const APPEAR_DELAY = z
   .number()
   .int()
   .min(0)
   .max(3)
   .optional()
-  .describe('Steps (1 to 3) its entrance waits, so a design brings its parts in one after another: a hero\'s heading, then its text (1), then its button (2). Adds to a staggered item\'s own step.');
-const TEXT_APPEAR = z.enum(TEXT_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('A plain-text heading (h1 to h6) only, as it first scrolls into view: "words" brings its words in one after another; "lines" brings its lines up one after another, each rising out of its own line. Never body text.');
+  .describe(
+    "Steps (1 to 3) its entrance waits, so a design brings its parts in one after another: a hero's heading, then its text (1), then its button (2). Adds to a staggered item's own step."
+  );
+const TEXT_APPEAR = z
+  .enum(TEXT_APPEAR_PRESETS as unknown as [string, ...string[]])
+  .optional()
+  .describe(
+    'A plain-text heading (h1 to h6) only, as it first scrolls into view: "words" brings its words in one after another; "lines" brings its lines up one after another, each rising out of its own line. Never body text.'
+  );
 
 const DESIGN_NODES = [
   z
@@ -132,19 +205,25 @@ const DESIGN_NODES = [
       link: bindable(LINK).optional().describe('Makes the whole container one link (a card): nothing inside may be a link.'),
       ariaLabel: bindable(z.string()).optional(),
       collapseEmpty: z.boolean().optional().describe('Hidden when everything inside it is hidden.'),
-      action: bindable(z.enum(ELEMENT_ACTIONS as unknown as [string, ...string[]])).optional().describe('What clicking it does: none, image (open its image full size) or link.'),
+      action: bindable(z.enum(ELEMENT_ACTIONS as unknown as [string, ...string[]]))
+        .optional()
+        .describe('What clicking it does: none, image (open its image full size) or link.'),
       carousel: z.literal(true).optional().describe('A list whose items scroll sideways as a carousel.'),
       interactionGroup: z
         .literal(true)
         .optional()
-        .describe('An interaction group (a card): hovering it, or focus inside it, shows the groupHover and groupFocus styles of the nodes inside it.'),
+        .describe(
+          'An interaction group (a card): hovering it, or focus inside it, shows the groupHover and groupFocus styles of the nodes inside it.'
+        ),
       appear: APPEAR,
       appearFrom: APPEAR_FROM,
       appearDelay: APPEAR_DELAY,
       overlay: z
         .enum(OVERLAY_MODES as unknown as [string, ...string[]])
         .optional()
-        .describe('A div below the root shown only while a yes/no state is on (its one condition): a dialog or drawer over the page, opened and closed by that state\'s buttons.'),
+        .describe(
+          "A div below the root shown only while a yes/no state is on (its one condition): a dialog or drawer over the page, opened and closed by that state's buttons."
+        ),
       styles: STYLES,
       ...CONDITIONS
     })
@@ -163,7 +242,18 @@ const DESIGN_NODES = [
       ...CONDITIONS
     })
     .strict(),
-  z.object({ kind: z.literal('image'), ...NODE_HEAD, image: bindable(IMAGE), fallbackAlt: bindable(z.string()).optional(), appear: IMAGE_APPEAR, appearDelay: APPEAR_DELAY, styles: STYLES, ...CONDITIONS }).strict(),
+  z
+    .object({
+      kind: z.literal('image'),
+      ...NODE_HEAD,
+      image: bindable(IMAGE),
+      fallbackAlt: bindable(z.string()).optional(),
+      appear: IMAGE_APPEAR,
+      appearDelay: APPEAR_DELAY,
+      styles: STYLES,
+      ...CONDITIONS
+    })
+    .strict(),
   z
     .object({
       kind: z.literal('link'),
@@ -178,7 +268,16 @@ const DESIGN_NODES = [
       ...CONDITIONS
     })
     .strict(),
-  z.object({ kind: z.literal('icon'), ...NODE_HEAD, icon: bindable(z.string()), ariaLabel: bindable(z.string()).optional(), styles: STYLES, ...CONDITIONS }).strict(),
+  z
+    .object({
+      kind: z.literal('icon'),
+      ...NODE_HEAD,
+      icon: bindable(z.string()),
+      ariaLabel: bindable(z.string()).optional(),
+      styles: STYLES,
+      ...CONDITIONS
+    })
+    .strict(),
   z
     .object({
       kind: z.literal('divider'),
@@ -227,12 +326,16 @@ const INSTANCE_NODE = z
       .array(z.object({ name: z.string().describe('One of its properties.'), value: bindable(PROP_VALUE) }).strict())
       .max(60)
       .optional()
-      .describe('Its property values, or this design\'s properties ({"$prop"}) and item fields ({"$item"}) it shows. A property left out starts at its default; a rebuild keeps what the placement holds.'),
+      .describe(
+        'Its property values, or this design\'s properties ({"$prop"}) and item fields ({"$item"}) it shows. A property left out starts at its default; a rebuild keeps what the placement holds.'
+      ),
     variants: z
       .array(z.object({ axis: z.string(), option: z.string() }).strict())
       .max(8)
       .optional()
-      .describe('The option it shows on its variant axes. An axis left out uses its default; a rebuild keeps the option the placement shows.'),
+      .describe(
+        'The option it shows on its variant axes. An axis left out uses its default; a rebuild keeps the option the placement shows.'
+      ),
     styles: z
       .array(z.object({ part: z.string().max(60).optional(), ...STYLE_FIELDS }).strict())
       .max(80)
@@ -260,25 +363,60 @@ const PROP_HEAD = {
   name: NAME.describe('camelCase, such as "heading".'),
   label: z.string().min(1).max(80),
   description: z.string().max(300).optional(),
-  required: z.boolean().optional().describe('true only when the design cannot render without a value (a question’s text, a quote): no placement may leave it empty, so give it a non-empty default.')
+  required: z
+    .boolean()
+    .optional()
+    .describe(
+      'true only when the design cannot render without a value (a question’s text, a quote): no placement may leave it empty, so give it a non-empty default.'
+    )
 };
 /** Defaults shared by a property and a field of its type, so the schema writes each once (under $defs). */
-const RICH_DEFAULT = z.union([z.string(), z.array(z.string())]).optional().describe('Paragraphs separated by a blank line; **bold**, *italic*, [label](/route/) and "- " list lines.');
+const RICH_DEFAULT = z
+  .union([z.string(), z.array(z.string())])
+  .optional()
+  .describe('Paragraphs separated by a blank line; **bold**, *italic*, [label](/route/) and "- " list lines.');
 const TOKEN_DEFAULT = z.string().optional().describe('A token ID of that group, such as color.brand.');
 /** The single-value property types: a component property, or a field of a list item or of an object. */
 const scalarProps = () =>
   [
     z.object({ type: z.literal('string'), ...PROP_HEAD, default: z.string().optional(), multiline: z.boolean().optional() }).strict(),
     z.object({ type: z.literal('richtext'), ...PROP_HEAD, default: RICH_DEFAULT }).strict(),
-    z.object({ type: z.literal('number'), ...PROP_HEAD, default: z.number().optional(), min: z.number().optional(), max: z.number().optional(), step: z.number().optional() }).strict(),
+    z
+      .object({
+        type: z.literal('number'),
+        ...PROP_HEAD,
+        default: z.number().optional(),
+        min: z.number().optional(),
+        max: z.number().optional(),
+        step: z.number().optional()
+      })
+      .strict(),
     z.object({ type: z.literal('boolean'), ...PROP_HEAD, default: z.boolean().optional() }).strict(),
-    z.object({ type: z.literal('enum'), ...PROP_HEAD, options: z.array(z.object({ value: z.string().max(60), label: z.string().max(80) }).strict()).min(1).max(50), default: z.string().optional() }).strict(),
+    z
+      .object({
+        type: z.literal('enum'),
+        ...PROP_HEAD,
+        options: z
+          .array(z.object({ value: z.string().max(60), label: z.string().max(80) }).strict())
+          .min(1)
+          .max(50),
+        default: z.string().optional()
+      })
+      .strict(),
     z.object({ type: z.literal('link'), ...PROP_HEAD, default: LINK.optional() }).strict(),
     z.object({ type: z.literal('image'), ...PROP_HEAD, default: IMAGE.optional() }).strict(),
     z.object({ type: z.literal('icon'), ...PROP_HEAD, default: z.string().max(80).optional() }).strict(),
     z.object({ type: z.literal('token'), ...PROP_HEAD, tokenGroup: z.enum(TOKEN_GROUPS), default: TOKEN_DEFAULT }).strict(),
     z
-      .object({ type: z.literal('choices'), ...PROP_HEAD, default: z.array(z.object({ label: z.string().max(200), value: z.string().max(200).optional() }).strict()).max(MAX_CHOICES).optional().describe('Answers a visitor picks from, in order.') })
+      .object({
+        type: z.literal('choices'),
+        ...PROP_HEAD,
+        default: z
+          .array(z.object({ label: z.string().max(200), value: z.string().max(200).optional() }).strict())
+          .max(MAX_CHOICES)
+          .optional()
+          .describe('Answers a visitor picks from, in order.')
+      })
       .strict()
   ] as const;
 const FIELD = z.discriminatedUnion('type', [...scalarProps()]);
@@ -293,7 +431,11 @@ const PROPERTY = z.discriminatedUnion('type', [
       itemLabel: z.string().max(40).optional().describe('What one item is called, such as "Card".'),
       titleField: z.string().optional(),
       fields: z.array(FIELD).min(1).max(20),
-      default: z.array(z.object({ id: z.string().optional(), values: VALUES }).strict()).max(50).optional().describe('The items a new placement starts with.'),
+      default: z
+        .array(z.object({ id: z.string().optional(), values: VALUES }).strict())
+        .max(50)
+        .optional()
+        .describe('The items a new placement starts with.'),
       min: z.number().int().min(0).optional(),
       max: z.number().int().min(1).optional()
     })
@@ -311,7 +453,9 @@ const PROPERTY = z.discriminatedUnion('type', [
         })
         .strict()
         .optional()
-        .describe('Column names, then one row per entry with one text per column; a cell may hold **bold**, *italic* and [label](/route/) links.')
+        .describe(
+          'Column names, then one row per entry with one text per column; a cell may hold **bold**, *italic* and [label](/route/) links.'
+        )
     })
     .strict()
 ]);
@@ -324,11 +468,18 @@ export const MANAGED_COMPONENT_ARGS = z
     description: z.string().max(300).optional().describe('What it is for, as the Insert panel shows it.'),
     category: z.enum(CATEGORIES).optional(),
     tags: z.array(z.string().min(1).max(40)).max(12).optional(),
-    insertAs: z.enum(['section', 'element']).optional().describe('"element" for a subcomponent that goes in slots and columns; "section" for a whole page section.'),
+    insertAs: z
+      .enum(['section', 'element'])
+      .optional()
+      .describe('"element" for a subcomponent that goes in slots and columns; "section" for a whole page section.'),
     properties: z.array(PROPERTY).max(60).optional().describe('What an author fills in on each placement, in order.'),
     nodes: z.array(NODE).min(1).max(300).optional().describe(NODES_HELP),
     parts: z
-      .array(z.object({ id: NAME, nodeId: NODE_ID, label: z.string().min(1).max(60), styleControls: z.array(z.string()).max(80).optional() }).strict())
+      .array(
+        z
+          .object({ id: NAME, nodeId: NODE_ID, label: z.string().min(1).max(60), styleControls: z.array(z.string()).max(80).optional() })
+          .strict()
+      )
       .max(30)
       .optional()
       .describe('Elements authors can style on each placement. "root" is always the root node.'),
@@ -339,9 +490,22 @@ export const MANAGED_COMPONENT_ARGS = z
             name: NAME,
             label: z.string().min(1).max(60),
             description: z.string().max(300).optional(),
-            categories: z.array(z.enum(COMPONENT_CATEGORIES as unknown as [string, ...string[]])).max(20).optional().describe('Component categories it takes.'),
-            componentIds: z.array(z.string().min(1).max(120)).max(50).optional().describe('Components it takes by ID whatever their category: a contract ID such as "features.grid", or a project component\'s definition ID.'),
-            primitives: z.array(z.enum(SLOT_PRIMITIVES as unknown as [string, ...string[]])).max(6).optional(),
+            categories: z
+              .array(z.enum(COMPONENT_CATEGORIES as unknown as [string, ...string[]]))
+              .max(20)
+              .optional()
+              .describe('Component categories it takes.'),
+            componentIds: z
+              .array(z.string().min(1).max(120))
+              .max(50)
+              .optional()
+              .describe(
+                'Components it takes by ID whatever their category: a contract ID such as "features.grid", or a project component\'s definition ID.'
+              ),
+            primitives: z
+              .array(z.enum(SLOT_PRIMITIVES as unknown as [string, ...string[]]))
+              .max(6)
+              .optional(),
             max: z.number().int().min(0).max(1000).optional()
           })
           .strict()
@@ -362,7 +526,11 @@ export const MANAGED_COMPONENT_ARGS = z
                   .object({
                     id: z.string().min(1).max(40).describe('lowercase-with-hyphens, such as "dark".'),
                     label: z.string().min(1).max(60),
-                    styles: z.array(z.object({ nodeId: NODE_ID, ...STYLE_FIELDS }).strict()).max(80).optional().describe('The rules this option adds, by node.')
+                    styles: z
+                      .array(z.object({ nodeId: NODE_ID, ...STYLE_FIELDS }).strict())
+                      .max(80)
+                      .optional()
+                      .describe('The rules this option adds, by node.')
                   })
                   .strict()
               )
@@ -377,16 +545,23 @@ export const MANAGED_COMPONENT_ARGS = z
       .array(STATE)
       .max(MAX_UI_STATES)
       .optional()
-      .describe('UI state each placement holds and its buttons change (stateAction), read by when/unless as {"$state": name}: tabs, a toggle, a dialog. Placements never set it.'),
+      .describe(
+        'UI state each placement holds and its buttons change (stateAction), read by when/unless as {"$state": name}: tabs, a toggle, a dialog. Placements never set it.'
+      ),
     placeOnPage: z
-      .object({ pageId: z.string().describe('A page ID or route.'), index: z.number().int().min(0).optional().describe('Among its sections; omit for the end.') })
+      .object({
+        pageId: z.string().describe('A page ID or route.'),
+        index: z.number().int().min(0).optional().describe('Among its sections; omit for the end.')
+      })
       .strict()
       .optional()
       .describe('Also place it on this page, in the same step.'),
     repair: z
       .boolean()
       .optional()
-      .describe('After an error: send name (and definitionId) with only the corrected nodes (by id) and properties (by name), and any other list to replace whole; the rest of the rejected call is kept.'),
+      .describe(
+        'After an error: send name (and definitionId) with only the corrected nodes (by id) and properties (by name), and any other list to replace whole; the rest of the rejected call is kept.'
+      ),
     removeNodes: z.array(z.string()).max(100).optional().describe('With repair: node IDs to leave out of the rejected call.'),
     removeProperties: z.array(z.string()).max(60).optional().describe('With repair: property names to leave out of the rejected call.')
   })
@@ -398,7 +573,9 @@ type FieldArgs = z.infer<typeof FIELD>;
 type StyleRow = { property: string; value: unknown; scope?: (typeof SCOPES)[number]; state?: (typeof STATES)[number] };
 
 /** The arguments a focused model is offered: the same, with its nodes as FOCUSED_NODE gives them. */
-const FOCUSED_ARGS = MANAGED_COMPONENT_ARGS.extend({ nodes: z.array(FOCUSED_NODE).min(1).max(300).optional().describe(NODES_HELP) }).strict();
+const FOCUSED_ARGS = MANAGED_COMPONENT_ARGS.extend({
+  nodes: z.array(FOCUSED_NODE).min(1).max(300).optional().describe(NODES_HELP)
+}).strict();
 
 /** The tool's parameter schema: closed and finite, with no map or open value anywhere. */
 export function managedComponentSchema(focused = false): JsonSchema {
@@ -407,19 +584,22 @@ export function managedComponentSchema(focused = false): JsonSchema {
   const schema = z.toJSONSchema(focused ? FOCUSED_ARGS : MANAGED_COMPONENT_ARGS, { io: 'input', reused: 'ref' }) as JsonSchema;
   delete schema.$schema;
   // A focused model's style rows say what the scopes are in fewer words (FOCUSED_SCOPE_HELP).
-  return focused ? (JSON.parse(JSON.stringify(schema).replaceAll(JSON.stringify(SCOPE_HELP), JSON.stringify(FOCUSED_SCOPE_HELP))) as JsonSchema) : schema;
+  return focused
+    ? (JSON.parse(JSON.stringify(schema).replaceAll(JSON.stringify(SCOPE_HELP), JSON.stringify(FOCUSED_SCOPE_HELP))) as JsonSchema)
+    : schema;
 }
 
 /** How a table property is shown (#3456): by the theme's Table block bound to it, never rebuilt from elements. */
-export const TABLE_BLOCK_NOTE = 'A table property is shown by the theme\'s Table block: an instance with componentId "block.table" and props [{"name": "table", "value": {"$prop": its name}}]; never build a table from divs.';
+export const TABLE_BLOCK_NOTE =
+  'A table property is shown by the theme\'s Table block: an instance with componentId "block.table" and props [{"name": "table", "value": {"$prop": its name}}]; never build a table from divs.';
 const THEME_BLOCKS = ' A theme block goes in by componentId, installed with it; a style row may name one of its parts.';
-export const MANAGED_COMPONENT_DESCRIPTION =
-  `Create a reusable managed component, or rebuild one (definitionId), in one call: its properties (what authors fill in on each placement), its design as a flat list of nodes that name their children by ID, the parts authors can style, slots, variant options and UI state. Bind a node to a property with {"$prop": name} ({"$prop": name, "field": f} for one field of an object property); inside a repeat of a list property, bind to each item's field with {"$item": field}. Style with site tokens such as {"token": "space.lg"} and add phone/tablet/desktop rules with scope. Interactive parts work in the published site with no code: declare UI state (a choice such as "plan" with options, or a yes/no "open"), give buttons a stateAction and link "", and show content only for one value with when. Tabs: a div holding nothing but one button per option (stateAction {"op": "set", "state": "plan", "value": option}), and one div panel per option with when {"ref": {"$state": "plan"}, "eq": option}. A toggle: a button with stateAction {"op": "toggle", "state": "open"} and content with when {"$state": "open"}; add overlay "dialog" or "drawer-end" to that div to show it over the page. Steps whose button shows their own text and picture from one list: an item state {"type": "item", "name": "active", "list": "steps"}; in a repeat of steps, a button with stateAction {"op": "select", "state": "active"} and a div with when {"$state": "active"}; a second repeat of steps (the picture side) whose div also has when {"$state": "active"}. Reuse a component the site already has with an instance node: {"kind": "instance", "id": "badge", "definitionId": its ID, "props": [{"name": "label", "value": {"$prop": "badgeText"}}]}; changes to that component then show wherever it is placed.${THEME_BLOCKS} ${TABLE_BLOCK_NOTE} A rebuild replaces the whole design and its UI state; placements keep the values the new properties still take, and an instance sent again by id and definitionId keeps the values it leaves out. placeOnPage places it on a page in the same step. If anything is invalid nothing is applied and the error names each field by its path: call again with repair: true and only the corrected nodes (by id) and properties (by name).`;
+export const MANAGED_COMPONENT_DESCRIPTION = `Create a reusable managed component, or rebuild one (definitionId), in one call: its properties (what authors fill in on each placement), its design as a flat list of nodes that name their children by ID, the parts authors can style, slots, variant options and UI state. Bind a node to a property with {"$prop": name} ({"$prop": name, "field": f} for one field of an object property); inside a repeat of a list property, bind to each item's field with {"$item": field}. Style with site tokens such as {"token": "space.lg"} and add phone/tablet/desktop rules with scope. Interactive parts work in the published site with no code: declare UI state (a choice such as "plan" with options, or a yes/no "open"), give buttons a stateAction and link "", and show content only for one value with when. Tabs: a div holding nothing but one button per option (stateAction {"op": "set", "state": "plan", "value": option}), and one div panel per option with when {"ref": {"$state": "plan"}, "eq": option}. A toggle: a button with stateAction {"op": "toggle", "state": "open"} and content with when {"$state": "open"}; add overlay "dialog" or "drawer-end" to that div to show it over the page. Steps whose button shows their own text and picture from one list: an item state {"type": "item", "name": "active", "list": "steps"}; in a repeat of steps, a button with stateAction {"op": "select", "state": "active"} and a div with when {"$state": "active"}; a second repeat of steps (the picture side) whose div also has when {"$state": "active"}. Reuse a component the site already has with an instance node: {"kind": "instance", "id": "badge", "definitionId": its ID, "props": [{"name": "label", "value": {"$prop": "badgeText"}}]}; changes to that component then show wherever it is placed.${THEME_BLOCKS} ${TABLE_BLOCK_NOTE} A rebuild replaces the whole design and its UI state; placements keep the values the new properties still take, and an instance sent again by id and definitionId keeps the values it leaves out. placeOnPage places it on a page in the same step. If anything is invalid nothing is applied and the error names each field by its path: call again with repair: true and only the corrected nodes (by id) and properties (by name).`;
 /** A focused model's description: its placements are components the site has (FOCUSED_NODE). */
 export const MANAGED_COMPONENT_FOCUSED_DESCRIPTION = MANAGED_COMPONENT_DESCRIPTION.replace(THEME_BLOCKS, '');
 
 export const MANAGED_COMPONENT_BRIEF =
-  'A whole reusable component in one call: properties authors fill in, nodes (a flat list; children name node IDs; one root element), parts, slots, variant options and UI state; definitionId rebuilds one whole. Bind with {"$prop": name}, or {"$item": field} inside a repeat of a list. Tabs: declare an enum state; a div holding only one button per option (stateAction set to the option, link ""); one div panel per option with when {"ref":{"$state":name},"eq":option}; style the chosen tab with state "selected". A toggle: a toggle button and when {"$state":name}; overlay makes that div a dialog or drawer. Steps from one list: an item state (type "item", list); in each repeat of that list, a select button and divs with when {"$state":name}. Reuse a component the site has: {"kind":"instance","id":"badge","definitionId":id,"props":[{"name":"label","value":{"$prop":"badgeText"}}]}. Style with tokens such as {"token":"space.lg"}; scope adds phone/tablet/desktop rules. placeOnPage also places it. On an error nothing is applied: call again with repair: true and only the corrected nodes (by id) and properties (by name). ' + TABLE_BLOCK_NOTE;
+  'A whole reusable component in one call: properties authors fill in, nodes (a flat list; children name node IDs; one root element), parts, slots, variant options and UI state; definitionId rebuilds one whole. Bind with {"$prop": name}, or {"$item": field} inside a repeat of a list. Tabs: declare an enum state; a div holding only one button per option (stateAction set to the option, link ""); one div panel per option with when {"ref":{"$state":name},"eq":option}; style the chosen tab with state "selected". A toggle: a toggle button and when {"$state":name}; overlay makes that div a dialog or drawer. Steps from one list: an item state (type "item", list); in each repeat of that list, a select button and divs with when {"$state":name}. Reuse a component the site has: {"kind":"instance","id":"badge","definitionId":id,"props":[{"name":"label","value":{"$prop":"badgeText"}}]}. Style with tokens such as {"token":"space.lg"}; scope adds phone/tablet/desktop rules. placeOnPage also places it. On an error nothing is applied: call again with repair: true and only the corrected nodes (by id) and properties (by name). ' +
+  TABLE_BLOCK_NOTE;
 
 // ---------------------------------------------------------------------------
 // Running the tool
@@ -433,13 +613,22 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  */
 function keptLinkOptions(link: LinkValue, was: unknown): LinkValue {
   const term = (t: unknown) => (isRecord(t) ? `${String(t.taxonomy)}/${String(t.id)}` : undefined);
-  if (!isRecord(was) || was.type !== link.type || was.target !== link.target || (was.anchor || undefined) !== link.anchor || term(was.term) !== term(link.term)) return link;
+  if (
+    !isRecord(was) ||
+    was.type !== link.type ||
+    was.target !== link.target ||
+    (was.anchor || undefined) !== link.anchor ||
+    term(was.term) !== term(link.term)
+  )
+    return link;
   return withCount(withRels(was.newTab === true ? { ...link, newTab: true } : link, linkRels(was)), linkCount(was));
 }
 
 /** A zod issue path as the arguments are written: `nodes[3].text`. */
 function pathOf(path: readonly PropertyKey[]): string {
-  return path.reduce<string>((out, k) => (typeof k === 'number' ? `${out}[${k}]` : out ? `${out}.${String(k)}` : String(k)), '') || 'arguments';
+  return (
+    path.reduce<string>((out, k) => (typeof k === 'number' ? `${out}[${k}]` : out ? `${out}.${String(k)}` : String(k)), '') || 'arguments'
+  );
 }
 
 /**
@@ -458,7 +647,8 @@ function issueRows(issue: z.core.$ZodIssue, base: readonly PropertyKey[] = []): 
 }
 
 /** The key of a row a repair addresses: a node's id or a property's name. Rows without one cannot be addressed. */
-const keyOf = (row: unknown, key: string): string | undefined => (isRecord(row) && typeof row[key] === 'string' ? (row[key] as string) : undefined);
+const keyOf = (row: unknown, key: string): string | undefined =>
+  isRecord(row) && typeof row[key] === 'string' ? (row[key] as string) : undefined;
 
 /**
  * A rejected call's rows with a repair's applied: each row sent replaces every held row with its key (so a key that
@@ -488,27 +678,38 @@ function mergeRows(held: unknown, sent: unknown, key: string, removed: ReadonlyS
 
 const REPAIR_KEYS = new Set(['repair', 'removeNodes', 'removeProperties', 'nodes', 'properties']);
 /** Checked before a repair uses them: a list of names, or nothing. */
-const names = (v: unknown, max: number): v is string[] | undefined => v === undefined || (Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string'));
+const names = (v: unknown, max: number): v is string[] | undefined =>
+  v === undefined || (Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string'));
 
 function mergeRepair(held: Record<string, unknown>, sent: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...held };
   for (const [k, v] of Object.entries(sent)) if (!REPAIR_KEYS.has(k) && v !== undefined) out[k] = v;
-  if (held.nodes !== undefined || sent.nodes !== undefined) out.nodes = mergeRows(held.nodes, sent.nodes, 'id', new Set((sent.removeNodes as string[] | undefined) ?? []));
-  if (held.properties !== undefined || sent.properties !== undefined) out.properties = mergeRows(held.properties, sent.properties, 'name', new Set((sent.removeProperties as string[] | undefined) ?? []));
+  if (held.nodes !== undefined || sent.nodes !== undefined)
+    out.nodes = mergeRows(held.nodes, sent.nodes, 'id', new Set((sent.removeNodes as string[] | undefined) ?? []));
+  if (held.properties !== undefined || sent.properties !== undefined)
+    out.properties = mergeRows(held.properties, sent.properties, 'name', new Set((sent.removeProperties as string[] | undefined) ?? []));
   return out;
 }
 
 /** Which component a call is about: the one it rebuilds, or a new one by its name. */
-const draftKey = (a: Record<string, unknown>) => (typeof a.definitionId === 'string' ? `id:${a.definitionId}` : `new:${typeof a.name === 'string' ? a.name.trim().toLowerCase() : ''}`);
+const draftKey = (a: Record<string, unknown>) =>
+  typeof a.definitionId === 'string' ? `id:${a.definitionId}` : `new:${typeof a.name === 'string' ? a.name.trim().toLowerCase() : ''}`;
 /** The component a rebuild was described against, so a repair never applies a description made before it changed. */
 const targetOf = (state: ProjectState, a: Record<string, unknown>): string | null =>
-  typeof a.definitionId === 'string' && Object.hasOwn(state.components, a.definitionId) ? sha256Hex(JSON.stringify(state.components[a.definitionId])) : null;
+  typeof a.definitionId === 'string' && Object.hasOwn(state.components, a.definitionId)
+    ? sha256Hex(JSON.stringify(state.components[a.definitionId]))
+    : null;
 
 const NOTHING_APPLIED =
   'Nothing was applied. Call again with repair: true, the same name (and definitionId), and only what needs fixing: the corrected nodes (by id) and properties (by name), removeNodes or removeProperties for any to leave out, and any other list to replace whole.';
 const SEND_WHOLE = 'Send the whole component, without repair.';
 
-export async function runManagedComponent(raw: unknown, host: ToolHost, callId: string, memory: MacroMemory): Promise<ToolOutcome | ResultOutcome> {
+export async function runManagedComponent(
+  raw: unknown,
+  host: ToolHost,
+  callId: string,
+  memory: MacroMemory
+): Promise<ToolOutcome | ResultOutcome> {
   // Named with the tool, so another tool's call ID is never taken as this one's.
   const fingerprint = JSON.stringify(['upsert_managed_component', raw]);
   const revision = host.revision();
@@ -526,18 +727,24 @@ export async function runManagedComponent(raw: unknown, host: ToolHost, callId: 
 async function compileAndApply(raw: unknown, host: ToolHost, callId: string, memory: MacroMemory): Promise<ToolOutcome> {
   if (!isRecord(raw)) return fieldError([{ field: 'arguments', message: 'expected an object' }], 'Nothing was applied.');
   // Anything but a plain true or false would be taken for a whole new description, losing what a repair keeps.
-  if (raw.repair !== undefined && typeof raw.repair !== 'boolean') return fieldError([{ field: 'repair', message: 'expected true or false' }], 'Nothing was applied.');
-  for (const [k, max] of [['removeNodes', 100], ['removeProperties', 60]] as const) {
+  if (raw.repair !== undefined && typeof raw.repair !== 'boolean')
+    return fieldError([{ field: 'repair', message: 'expected true or false' }], 'Nothing was applied.');
+  for (const [k, max] of [
+    ['removeNodes', 100],
+    ['removeProperties', 60]
+  ] as const) {
     if (raw[k] === undefined) continue;
     if (raw.repair !== true) return fieldError([{ field: k, message: 'only with repair: true' }], 'Nothing was applied.');
     if (!names(raw[k], max)) return fieldError([{ field: k, message: `expected a list of up to ${max} names` }], 'Nothing was applied.');
   }
   // Refused before it is merged: merged, it would take the place of every row the held call has.
   for (const k of ['nodes', 'properties'] as const)
-    if (raw.repair === true && raw[k] !== undefined && !Array.isArray(raw[k])) return fieldError([{ field: k, message: 'expected a list' }], NOTHING_APPLIED);
+    if (raw.repair === true && raw[k] !== undefined && !Array.isArray(raw[k]))
+      return fieldError([{ field: k, message: 'expected a list' }], NOTHING_APPLIED);
   // Read below before the arguments are checked: anything but text is the arguments' to name, never a crash here.
   for (const k of ['name', 'definitionId'] as const)
-    if (raw[k] !== undefined && typeof raw[k] !== 'string') return fieldError([{ field: k, message: 'expected text' }], 'Nothing was applied.');
+    if (raw[k] !== undefined && typeof raw[k] !== 'string')
+      return fieldError([{ field: k, message: 'expected text' }], 'Nothing was applied.');
   const state = host.state();
   const drafts = (memory.componentDrafts ??= new Map());
   let given = raw;
@@ -549,12 +756,25 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
     const draft = drafts.get(from);
     if (!draft)
       return fieldError(
-        [{ field: 'repair', message: `there is no rejected call ${raw.definitionId !== undefined ? `rebuilding "${raw.definitionId as string}"` : `creating "${(raw.name as string | undefined) ?? ''}"`} to repair. A rebuild's repair names its definitionId` }],
+        [
+          {
+            field: 'repair',
+            message: `there is no rejected call ${raw.definitionId !== undefined ? `rebuilding "${raw.definitionId as string}"` : `creating "${(raw.name as string | undefined) ?? ''}"`} to repair. A rebuild's repair names its definitionId`
+          }
+        ],
         SEND_WHOLE
       );
     if (draft.target !== targetOf(state, draft.args)) {
       drafts.delete(from);
-      return fieldError([{ field: 'repair', message: `"${typeof draft.args.name === 'string' ? draft.args.name : ''}" changed since that call was rejected` }], `Read it again and ${SEND_WHOLE.charAt(0).toLowerCase()}${SEND_WHOLE.slice(1)}`);
+      return fieldError(
+        [
+          {
+            field: 'repair',
+            message: `"${typeof draft.args.name === 'string' ? draft.args.name : ''}" changed since that call was rejected`
+          }
+        ],
+        `Read it again and ${SEND_WHOLE.charAt(0).toLowerCase()}${SEND_WHOLE.slice(1)}`
+      );
     }
     given = mergeRepair(draft.args, raw);
     target = draft.target;
@@ -570,7 +790,8 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
     for (const r of rows) {
       const m = /^(nodes|properties)\[(\d+)\]\.(id|name)$/.exec(r.field);
       const row = m && Array.isArray(held[m[1]]) ? (held[m[1]] as unknown[])[Number(m[2])] : undefined;
-      if (m && keyOf(row, m[3]) === undefined) r.message += `. A row without its ${m[3]} cannot be repaired by it: send the whole component again, without repair`;
+      if (m && keyOf(row, m[3]) === undefined)
+        r.message += `. A row without its ${m[3]} cannot be repaired by it: send the whole component again, without repair`;
     }
     return fieldError(rows, NOTHING_APPLIED);
   }
@@ -580,9 +801,23 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
   if (pin) {
     const a = parsed.data;
     const refused: FieldIssue[] = [];
-    if (a.placeOnPage) refused.push({ field: 'placeOnPage', message: 'Make it my own places nothing: leave placeOnPage out. The author places the new design when they choose' });
-    if (a.definitionId !== undefined && a.definitionId !== pin.made) refused.push({ field: 'definitionId', message: pin.made ? `this request changes only the component it built, "${pin.made}"` : 'Make it my own builds one new component: leave definitionId out' });
-    if (a.definitionId === undefined && pin.made) refused.push({ field: 'definitionId', message: `this request already built "${pin.made}": change it with definitionId "${pin.made}"` });
+    if (a.placeOnPage)
+      refused.push({
+        field: 'placeOnPage',
+        message: 'Make it my own places nothing: leave placeOnPage out. The author places the new design when they choose'
+      });
+    if (a.definitionId !== undefined && a.definitionId !== pin.made)
+      refused.push({
+        field: 'definitionId',
+        message: pin.made
+          ? `this request changes only the component it built, "${pin.made}"`
+          : 'Make it my own builds one new component: leave definitionId out'
+      });
+    if (a.definitionId === undefined && pin.made)
+      refused.push({
+        field: 'definitionId',
+        message: `this request already built "${pin.made}": change it with definitionId "${pin.made}"`
+      });
     if (refused.length) return fieldError(refused, 'Nothing was applied.');
   }
   // Every call, the new design and each repair of it, is held to what a rebuild may place (never the original).
@@ -595,7 +830,10 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
     const v = validateOperation(o);
     if (v.ok) continue;
     const node = /^nodes\.(\d+)/.exec(v.message)?.[1];
-    return fieldError([{ field: o === place ? 'placeOnPage' : node !== undefined ? `nodes[${node}]` : 'arguments', message: v.message }], NOTHING_APPLIED);
+    return fieldError(
+      [{ field: o === place ? 'placeOnPage' : node !== undefined ? `nodes[${node}]` : 'arguments', message: v.message }],
+      NOTHING_APPLIED
+    );
   }
 
   // The engine checks the description as the finished component: run it on a copy first, with its placement as the
@@ -607,7 +845,14 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
     const owner = isRecord(details) && isRecord(details.owner) ? details.owner.kind : undefined;
     // Alone, a page's problem is an existing placement the design no longer fits; only what the placement adds fails
     // with it, and is the placement's unless it names a node of the design.
-    const field = owner === 'page' ? (placing ? 'placeOnPage' : 'nodes') : placing && owner !== 'component' ? 'placeOnPage' : index.locate((e as Error).message, details);
+    const field =
+      owner === 'page'
+        ? placing
+          ? 'placeOnPage'
+          : 'nodes'
+        : placing && owner !== 'component'
+          ? 'placeOnPage'
+          : index.locate((e as Error).message, details);
     return fieldError([{ field, message: (e as Error).message }], NOTHING_APPLIED);
   };
   try {
@@ -664,7 +909,9 @@ function unshownTables(state: ProjectState, definitionId: string | undefined): s
 
 const tableRepairHint = (names: string[], block: boolean) =>
   `Nothing in the design shows the table ${names.length === 1 ? 'property' : 'properties'} ${names.map((n) => `"${n}"`).join(', ')}, so visitors see none of its rows. Rebuild with this definitionId, ${
-    block ? 'adding for each an instance node with componentId "block.table" and props [{"name": "table", "value": {"$prop": name}}]' : "binding each whole to a component of the site's that shows a table"
+    block
+      ? 'adding for each an instance node with componentId "block.table" and props [{"name": "table", "value": {"$prop": name}}]'
+      : "binding each whole to a component of the site's that shows a table"
   }; never build its cells from divs.`;
 
 // ---------------------------------------------------------------------------
@@ -696,7 +943,8 @@ function reservedKey(key: string, field: string, issues: FieldIssue[]): boolean 
   return true;
 }
 
-const isBindingValue = (v: unknown): v is { $prop: string; field?: string } | { $item: string } => isRecord(v) && (typeof v.$prop === 'string' || typeof v.$item === 'string');
+const isBindingValue = (v: unknown): v is { $prop: string; field?: string } | { $item: string } =>
+  isRecord(v) && (typeof v.$prop === 'string' || typeof v.$item === 'string');
 
 /** A page by its ID or its route. */
 function pageFor(state: ProjectState, ref: string): string | null {
@@ -715,7 +963,8 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
   // A rebuild keeps what this tool cannot say about a property or slot it keeps (a list filled from a collection's entries,
   // a page list's card fields, a rich text's list kind, an Inspector group, the categories a slot takes), rather than
   // dropping it unseen.
-  const was = args.definitionId !== undefined && Object.hasOwn(state.components, args.definitionId) ? state.components[args.definitionId] : undefined;
+  const was =
+    args.definitionId !== undefined && Object.hasOwn(state.components, args.definitionId) ? state.components[args.definitionId] : undefined;
 
   // Properties: each checked as the engine will store it, so a problem is named by its row and field.
   const props = new Map<string, { at: number; schema: PropSchema }>();
@@ -723,7 +972,11 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
   (args.properties ?? []).forEach((p, i) => {
     const at = `properties[${i}]`;
     if (reservedKey(p.name, `${at}.name`, issues)) return;
-    if (props.has(p.name) || Object.hasOwn(properties, p.name)) return issues.push({ field: `${at}.name`, message: `"${p.name}" is already the name of properties[${props.get(p.name)?.at ?? '?'}]` });
+    if (props.has(p.name) || Object.hasOwn(properties, p.name))
+      return issues.push({
+        field: `${at}.name`,
+        message: `"${p.name}" is already the name of properties[${props.get(p.name)?.at ?? '?'}]`
+      });
     try {
       checkPropName(p.name);
     } catch (e) {
@@ -740,7 +993,9 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     } catch (e) {
       // What it kept no longer fits the fields this call gives it: said, never dropped unseen (a list filled from a
       // collection's entries would become an empty list on every placement).
-      const why = carried.length ? ` It keeps ${carried.join(' and ')} from the component as it is, which this tool cannot change: keep the fields that needs, or give the property a new name.` : '';
+      const why = carried.length
+        ? ` It keeps ${carried.join(' and ')} from the component as it is, which this tool cannot change: keep the fields that needs, or give the property a new name.`
+        : '';
       issues.push({ field: propertyField(p, at, (e as Error).message), message: `${(e as Error).message}${why}` });
     }
   });
@@ -768,7 +1023,16 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     } catch (e) {
       refusedStates.add(st.name);
       const message = (e as Error).message;
-      issues.push({ field: /starts (as|at)/.test(message) ? `${at}.initial` : /option/.test(message) ? `${at}.options` : /"list"/.test(message) ? `${at}.list` : at, message });
+      issues.push({
+        field: /starts (as|at)/.test(message)
+          ? `${at}.initial`
+          : /option/.test(message)
+            ? `${at}.options`
+            : /"list"/.test(message)
+              ? `${at}.list`
+              : at,
+        message
+      });
     }
   });
   // Left out of a rebuild, the component keeps the state its design does not use, which the new design may read; state
@@ -776,7 +1040,11 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
   const known: Record<string, UiStateSchema> = args.state !== undefined ? uiState : {};
   if (args.state === undefined && was?.state && typeof was.state === 'object' && !Array.isArray(was.state)) {
     const used = Object.keys(was.state).filter((name) => stateUsers(was, name).length);
-    if (used.length) issues.push({ field: 'state', message: `"${was.name}" has UI state its design reads or its buttons change (${used.join(', ')}). Send state again with the rebuild; an empty list removes it` });
+    if (used.length)
+      issues.push({
+        field: 'state',
+        message: `"${was.name}" has UI state its design reads or its buttons change (${used.join(', ')}). Send state again with the rebuild; an empty list removes it`
+      });
     for (const name of Object.keys(was.state)) {
       const kept = declaredState(was, name);
       if (kept && !Object.hasOwn(properties, name)) known[name] = kept;
@@ -787,14 +1055,23 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
   const checkStateCondition = (v: unknown, name: string, at: string, id: string) => {
     const s = Object.hasOwn(known, name) ? known[name] : undefined;
     if (refusedStates.has(name)) return;
-    if (!s) return issues.push({ field: at, message: `"${id}" reads the UI state "${name}", which is not one of the state${stateNames()}` });
-    if (s.type === 'item' && isRecord(v) && 'ref' in v) return issues.push({ field: at, message: `"${name}" is the active item of a list: read it plainly, {"$state": "${name}"}, as whether this item is the active one` });
+    if (!s)
+      return issues.push({ field: at, message: `"${id}" reads the UI state "${name}", which is not one of the state${stateNames()}` });
+    if (s.type === 'item' && isRecord(v) && 'ref' in v)
+      return issues.push({
+        field: at,
+        message: `"${name}" is the active item of a list: read it plainly, {"$state": "${name}"}, as whether this item is the active one`
+      });
     if (!isRecord(v) || !('ref' in v)) return;
     const key = 'eq' in v ? 'eq' : 'ne';
     const value = v[key];
-    if (s.type === 'boolean' && typeof value !== 'boolean') issues.push({ field: `${at}.${key}`, message: `"${name}" is yes/no: compare it with true or false` });
+    if (s.type === 'boolean' && typeof value !== 'boolean')
+      issues.push({ field: `${at}.${key}`, message: `"${name}" is yes/no: compare it with true or false` });
     if (s.type === 'enum' && !(typeof value === 'string' && s.options.some((o) => o.value === value)))
-      issues.push({ field: `${at}.${key}`, message: `${JSON.stringify(value)} is not one of the options of "${name}" (${s.options.map((o) => o.value).join(', ')})` });
+      issues.push({
+        field: `${at}.${key}`,
+        message: `${JSON.stringify(value)} is not one of the options of "${name}" (${s.options.map((o) => o.value).join(', ')})`
+      });
   };
 
   // The design: one tree under one root, every node in one place.
@@ -802,7 +1079,11 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
   nodes.forEach((n, i) => {
     if (!NODE_ID_RE.test(n.id)) issues.push({ field: `nodes[${i}].id`, message: 'use a letter, then letters, numbers, - or _ (up to 64)' });
     else if (reservedKey(n.id, `nodes[${i}].id`, issues)) return;
-    else if (byId.has(n.id)) issues.push({ field: `nodes[${i}].id`, message: `"${n.id}" is already the ID of nodes[${byId.get(n.id)}]. Give each node an ID of its own` });
+    else if (byId.has(n.id))
+      issues.push({
+        field: `nodes[${i}].id`,
+        message: `"${n.id}" is already the ID of nodes[${byId.get(n.id)}]. Give each node an ID of its own`
+      });
     else byId.set(n.id, i);
   });
   const parentOf = new Map<string, string>();
@@ -812,14 +1093,22 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
       const at = `nodes[${i}].children[${j}]`;
       if (!byId.has(c)) issues.push({ field: at, message: `"${c}" is not the id of any node` });
       else if (c === n.id) issues.push({ field: at, message: `"${n.id}" cannot be inside itself` });
-      else if (parentOf.has(c)) issues.push({ field: at, message: `"${c}" is already inside "${parentOf.get(c)}". A node goes in one place` });
+      else if (parentOf.has(c))
+        issues.push({ field: at, message: `"${c}" is already inside "${parentOf.get(c)}". A node goes in one place` });
       else parentOf.set(c, n.id);
     });
   });
   const roots = nodes.filter((n) => byId.get(n.id) !== undefined && !parentOf.has(n.id));
-  if (nodes.length && !roots.length) issues.push({ field: 'nodes', message: 'every node is inside another, so there is no root. Leave the root out of every children list' });
+  if (nodes.length && !roots.length)
+    issues.push({
+      field: 'nodes',
+      message: 'every node is inside another, so there is no root. Leave the root out of every children list'
+    });
   for (const extra of roots.slice(1))
-    issues.push({ field: `nodes[${byId.get(extra.id)}]`, message: `"${extra.id}" is inside no other node, but "${roots[0].id}" is already the root. Add it to the children of the node it belongs in` });
+    issues.push({
+      field: `nodes[${byId.get(extra.id)}]`,
+      message: `"${extra.id}" is inside no other node, but "${roots[0].id}" is already the root. Add it to the children of the node it belongs in`
+    });
 
   // The list each node repeats over: the nearest repeat around it.
   const nodeAt = (id: string) => nodes[byId.get(id)!];
@@ -839,7 +1128,11 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     if ('$prop' in b) {
       const p = props.get(b.$prop)?.schema;
       if (!p) {
-        if (!Object.hasOwn(properties, b.$prop)) issues.push({ field: at, message: `"${id}" shows "${b.$prop}", which is not one of the properties${props.size ? ` (${[...props.keys()].join(', ')})` : ''}` });
+        if (!Object.hasOwn(properties, b.$prop))
+          issues.push({
+            field: at,
+            message: `"${id}" shows "${b.$prop}", which is not one of the properties${props.size ? ` (${[...props.keys()].join(', ')})` : ''}`
+          });
         return null;
       }
       if (b.field === undefined) return p;
@@ -868,7 +1161,8 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     const at = `nodes[${i}]`;
     const out: Record<string, unknown> = { ...n };
     // A text a rebuild sends back as read_component shortened it keeps its whole text.
-    const prev = was?.tree && Object.hasOwn(was.tree.nodes, n.id) ? (was.tree.nodes[n.id] as unknown as Record<string, unknown>) : undefined;
+    const prev =
+      was?.tree && Object.hasOwn(was.tree.nodes, n.id) ? (was.tree.nodes[n.id] as unknown as Record<string, unknown>) : undefined;
     if (prev?.kind === 'text' && n.kind === 'text') out.text = unclip(n.text, prev.text);
     for (const field of BINDABLE[n.kind] ?? []) {
       const v = (n as Record<string, unknown>)[field];
@@ -876,7 +1170,11 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
       if (isBindingValue(v)) {
         const schema = checkBinding(v, `${at}.${field}`, n.id);
         const ok = schema ? acceptedTypes({ kind: n.kind, rich: n.kind === 'text' ? n.rich : undefined } as never, field) : null;
-        if (schema && ok && !ok.includes(schema.type)) issues.push({ field: `${at}.${field}`, message: `"${n.id}" cannot show a ${schema.type} property as its ${field}: it needs a ${ok.join(' or ')}` });
+        if (schema && ok && !ok.includes(schema.type))
+          issues.push({
+            field: `${at}.${field}`,
+            message: `"${n.id}" cannot show a ${schema.type} property as its ${field}: it needs a ${ok.join(' or ')}`
+          });
         continue;
       }
       // A link is written as a route, URL or address here, and stored as the link it names.
@@ -902,13 +1200,19 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     }
     if (n.kind === 'repeat') {
       const p = props.get(n.list)?.schema;
-      if (!p && !Object.hasOwn(properties, n.list)) issues.push({ field: `${at}.list`, message: `"${n.list}" is not one of the properties. Add a list property for the items` });
+      if (!p && !Object.hasOwn(properties, n.list))
+        issues.push({ field: `${at}.list`, message: `"${n.list}" is not one of the properties. Add a list property for the items` });
       else if (p && p.type !== 'list') issues.push({ field: `${at}.list`, message: `"${n.list}" is a ${p.type} property, not a list` });
     }
     if (n.kind === 'instance') placedComponent(state, args, n, at, out, prev, (b, field) => checkBinding(b, field, n.id), issues);
     if (n.kind === 'slot') {
-      if (!(args.slots ?? []).some((s) => s.name === n.slot)) issues.push({ field: `${at}.slot`, message: `"${n.slot}" is not one of the slots. Declare it in slots` });
-      else if (slotsShown.has(n.slot)) issues.push({ field: `${at}.slot`, message: `the slot "${n.slot}" is already shown by "${slotsShown.get(n.slot)}". Each slot is shown once` });
+      if (!(args.slots ?? []).some((s) => s.name === n.slot))
+        issues.push({ field: `${at}.slot`, message: `"${n.slot}" is not one of the slots. Declare it in slots` });
+      else if (slotsShown.has(n.slot))
+        issues.push({
+          field: `${at}.slot`,
+          message: `the slot "${n.slot}" is already shown by "${slotsShown.get(n.slot)}". Each slot is shown once`
+        });
       else slotsShown.set(n.slot, n.id);
     }
     // A placement's style rows may name its parts: placedComponent settles them.
@@ -927,7 +1231,8 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     if (reservedKey(p.id, `${at}.id`, issues)) return;
     if (Object.hasOwn(parts, p.id)) return issues.push({ field: `${at}.id`, message: `"${p.id}" is listed twice` });
     if (!byId.has(p.nodeId)) issues.push({ field: `${at}.nodeId`, message: `"${p.nodeId}" is not the id of any node` });
-    else if (p.id === 'root' && roots.length === 1 && p.nodeId !== roots[0].id) issues.push({ field: `${at}.nodeId`, message: `the root part is always the root node, "${roots[0].id}"` });
+    else if (p.id === 'root' && roots.length === 1 && p.nodeId !== roots[0].id)
+      issues.push({ field: `${at}.nodeId`, message: `the root part is always the root node, "${roots[0].id}"` });
     const bad = (p.styleControls ?? []).filter((s) => !Object.hasOwn(STYLE_PROP_MAP, s));
     if (bad.length) issues.push({ field: `${at}.styleControls`, message: `unknown style properties: ${bad.join(', ')}` });
     parts[p.id] = { nodeId: p.nodeId, label: p.label, ...(p.styleControls ? { styleControls: p.styleControls } : {}) };
@@ -937,10 +1242,18 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
     const at = `slots[${i}]`;
     if (reservedKey(s.name, `${at}.name`, issues)) return;
     if (Object.hasOwn(slots, s.name)) return issues.push({ field: `${at}.name`, message: `"${s.name}" is listed twice` });
-    if (!slotsShown.has(s.name)) issues.push({ field: at, message: `no slot node shows "${s.name}", so content put there would never appear. Add a node { "kind": "slot", "slot": "${s.name}" }` });
+    if (!slotsShown.has(s.name))
+      issues.push({
+        field: at,
+        message: `no slot node shows "${s.name}", so content put there would never appear. Add a node { "kind": "slot", "slot": "${s.name}" }`
+      });
     const { name: _n, ...rest } = s;
     const old = was?.slots && Object.hasOwn(was.slots, s.name) ? was.slots[s.name] : undefined;
-    slots[s.name] = { ...rest, ...(old?.categories && rest.categories === undefined ? { categories: old.categories } : {}), ...(old?.componentIds && rest.componentIds === undefined ? { componentIds: old.componentIds } : {}) };
+    slots[s.name] = {
+      ...rest,
+      ...(old?.categories && rest.categories === undefined ? { categories: old.categories } : {}),
+      ...(old?.componentIds && rest.componentIds === undefined ? { componentIds: old.componentIds } : {})
+    };
   });
   const variantAxes: Record<string, unknown> = {};
   (args.variantAxes ?? []).forEach((a, i) => {
@@ -959,12 +1272,21 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
       });
       const styles: Record<string, unknown> = {};
       for (const [nodeId, rows] of Object.entries(byNode)) {
-        const rules = styleRules(rows, `${oat}.styles`, issues, (o.styles ?? []).map((r, k) => (r.nodeId === nodeId ? k : -1)).filter((k) => k >= 0));
+        const rules = styleRules(
+          rows,
+          `${oat}.styles`,
+          issues,
+          (o.styles ?? []).map((r, k) => (r.nodeId === nodeId ? k : -1)).filter((k) => k >= 0)
+        );
         if (rules) styles[nodeId] = rules;
       }
       options[o.id] = { label: o.label, ...(Object.keys(styles).length ? { styles } : {}) };
     });
-    if (a.default !== undefined && !a.options.some((o) => o.id === a.default)) issues.push({ field: `${at}.default`, message: `"${a.default}" is not one of its options (${a.options.map((o) => o.id).join(', ')})` });
+    if (a.default !== undefined && !a.options.some((o) => o.id === a.default))
+      issues.push({
+        field: `${at}.default`,
+        message: `"${a.default}" is not one of its options (${a.options.map((o) => o.id).join(', ')})`
+      });
     variantAxes[a.name] = { label: a.label, ...(a.default !== undefined ? { default: a.default } : {}), options };
   });
 
@@ -972,12 +1294,27 @@ function compile(state: ProjectState, args: ManagedComponentArgs, rebuiltFrom?: 
   let place: Op<'node.insert'> | null = null;
   if (args.placeOnPage) {
     const pageId = pageFor(state, args.placeOnPage.pageId);
-    if (!pageId) issues.push({ field: 'placeOnPage.pageId', message: `there is no page "${args.placeOnPage.pageId}". Use a page ID or route from read_project` });
+    if (!pageId)
+      issues.push({
+        field: 'placeOnPage.pageId',
+        message: `there is no page "${args.placeOnPage.pageId}". Use a page ID or route from read_project`
+      });
     else {
       const count = state.pages[pageId].rootIds.length;
       const at = args.placeOnPage.index;
-      if (at !== undefined && at > count) issues.push({ field: 'placeOnPage.index', message: `the page has ${count} sections: use 0 to ${count}, or leave it out for the end` });
-      place = { type: 'node.insert', newNodeId: newId('n'), owner: { kind: 'page', id: pageId }, parentId: null, ...(at !== undefined ? { index: at } : {}), definitionId: '' };
+      if (at !== undefined && at > count)
+        issues.push({
+          field: 'placeOnPage.index',
+          message: `the page has ${count} sections: use 0 to ${count}, or leave it out for the end`
+        });
+      place = {
+        type: 'node.insert',
+        newNodeId: newId('n'),
+        owner: { kind: 'page', id: pageId },
+        parentId: null,
+        ...(at !== undefined ? { index: at } : {}),
+        definitionId: ''
+      };
     }
   }
   if (issues.length) return { issues };
@@ -1021,7 +1358,10 @@ function placedComponent(
 ) {
   const self = args.definitionId;
   if ((n.definitionId === undefined) === (n.componentId === undefined)) {
-    issues.push({ field: at, message: `name the component "${n.id}" places by its definitionId (one the site has) or by its componentId (one of the theme's), one of them` });
+    issues.push({
+      field: at,
+      message: `name the component "${n.id}" places by its definitionId (one the site has) or by its componentId (one of the theme's), one of them`
+    });
     return;
   }
   // A theme component is the copy the site has when it has one, which is the one the engine places, else the theme's.
@@ -1031,11 +1371,23 @@ function placedComponent(
   const found = id !== undefined && Object.hasOwn(state.components, id) ? state.components[id] : theme;
   // Only a component it can place has its rows checked against it: a refused one is named once, by its reference.
   let def = found;
-  if (n.componentId !== undefined && !theme) issues.push({ field: ref, message: `the theme has no component "${n.componentId}". search_components finds them` });
-  else if (self !== undefined && id !== undefined && (id === self || (found && Object.hasOwn(state.components, id) && dependsOn(state, id, self)))) {
-    issues.push({ field: ref, message: `a component cannot contain itself: ${id === self ? 'this is the component being rebuilt' : `"${found!.name}" already places it`}` });
+  if (n.componentId !== undefined && !theme)
+    issues.push({ field: ref, message: `the theme has no component "${n.componentId}". search_components finds them` });
+  else if (
+    self !== undefined &&
+    id !== undefined &&
+    (id === self || (found && Object.hasOwn(state.components, id) && dependsOn(state, id, self)))
+  ) {
+    issues.push({
+      field: ref,
+      message: `a component cannot contain itself: ${id === self ? 'this is the component being rebuilt' : `"${found!.name}" already places it`}`
+    });
     def = undefined;
-  } else if (!found) issues.push({ field: ref, message: `"${n.definitionId}" is not a component of the site. Use a definitionId from read_project or read_component, or a theme component's componentId from search_components` });
+  } else if (!found)
+    issues.push({
+      field: ref,
+      message: `"${n.definitionId}" is not a component of the site. Use a definitionId from read_project or read_component, or a theme component's componentId from search_components`
+    });
   else if (found.category === 'shell') {
     issues.push({ field: ref, message: `"${found.name}" is the site's shared header or footer, which cannot be placed in a component` });
     def = undefined;
@@ -1046,7 +1398,11 @@ function placedComponent(
     if (reservedKey(r.name, `${rat}.name`, issues)) return;
     if (Object.hasOwn(props, r.name)) return issues.push({ field: `${rat}.name`, message: `"${r.name}" is given twice` });
     const schema = def && Object.hasOwn(def.properties, r.name) ? def.properties[r.name] : undefined;
-    if (def && !schema) issues.push({ field: `${rat}.name`, message: `"${def.name}" has no property "${r.name}". Properties: ${Object.keys(def.properties).join(', ') || 'none'}` });
+    if (def && !schema)
+      issues.push({
+        field: `${rat}.name`,
+        message: `"${def.name}" has no property "${r.name}". Properties: ${Object.keys(def.properties).join(', ') || 'none'}`
+      });
     if (isBindingValue(r.value)) checkBinding(r.value, `${rat}.value`);
     // A token property names its token as { token } in the operation; a text a read shortened is the whole text it
     // stands for, while the placement is the same component's.
@@ -1068,18 +1424,38 @@ function placedComponent(
   (n.styles ?? []).forEach((r, j) => {
     if (r.part === undefined) return;
     const rat = `${at}.styles[${j}]`;
-    if (isRecord(r.value) && '$prop' in r.value) return issues.push({ field: `${rat}.value`, message: "a part of a placed component cannot follow a property of this design: give a value or a token" });
+    if (isRecord(r.value) && '$prop' in r.value)
+      return issues.push({
+        field: `${rat}.value`,
+        message: 'a part of a placed component cannot follow a property of this design: give a value or a token'
+      });
     if (r.part === 'root' || reservedKey(r.part, `${rat}.part`, issues)) return;
-    if (def && !Object.hasOwn(def.parts, r.part)) return issues.push({ field: `${rat}.part`, message: `"${def.name}" has no part "${r.part}". Parts: ${Object.keys(def.parts).join(', ') || 'none'}` });
+    if (def && !Object.hasOwn(def.parts, r.part))
+      return issues.push({
+        field: `${rat}.part`,
+        message: `"${def.name}" has no part "${r.part}". Parts: ${Object.keys(def.parts).join(', ') || 'none'}`
+      });
     byPart.set(r.part, [...(byPart.get(r.part) ?? []), j]);
   });
   const overrides: Record<string, unknown> = {};
   for (const [part, rows] of byPart) {
-    const rules = styleRules(rows.map((j) => n.styles![j]), `${at}.styles`, issues, rows);
+    const rules = styleRules(
+      rows.map((j) => n.styles![j]),
+      `${at}.styles`,
+      issues,
+      rows
+    );
     if (rules) overrides[part] = rules;
   }
   const whole = (n.styles ?? []).map((r, j) => [r, j] as const).filter(([r]) => r.part === undefined || r.part === 'root');
-  const rootRules = whole.length ? styleRules(whole.map(([r]) => r), `${at}.styles`, issues, whole.map(([, j]) => j)) : null;
+  const rootRules = whole.length
+    ? styleRules(
+        whole.map(([r]) => r),
+        `${at}.styles`,
+        issues,
+        whole.map(([, j]) => j)
+      )
+    : null;
   if (rootRules) out.styles = rootRules;
   else delete out.styles;
   delete out.props;
@@ -1091,7 +1467,17 @@ function placedComponent(
 }
 
 /** What a property, or a field of a list or object, keeps through a rebuild that this tool has no field for. */
-const KEPT_PROPERTY_KEYS = ['group', 'feed', 'pageTeaser', 'plainAs', 'codeForm', 'copyEditable', 'sampleDefault', 'published', 'maxTopLevel'] as const;
+const KEPT_PROPERTY_KEYS = [
+  'group',
+  'feed',
+  'pageTeaser',
+  'plainAs',
+  'codeForm',
+  'copyEditable',
+  'sampleDefault',
+  'published',
+  'maxTopLevel'
+] as const;
 
 /** `sent` with the settings `old` had that this tool cannot give, its fields' included, where `sent` names none. */
 function keptSettings(old: Record<string, unknown>, sent: Record<string, unknown>): Record<string, unknown> {
@@ -1115,7 +1501,14 @@ function keptSettings(old: Record<string, unknown>, sent: Record<string, unknown
 const SHOWN_CHARS = 220;
 /** A text sent back as a read shortened it: the stored whole text it stands for, else what was sent. */
 function unclip(sent: unknown, stored: unknown): unknown {
-  return typeof sent === 'string' && sent.length === SHOWN_CHARS && sent.endsWith('…') && typeof stored === 'string' && stored.length > SHOWN_CHARS && stored.startsWith(sent.slice(0, -1)) ? stored : sent;
+  return typeof sent === 'string' &&
+    sent.length === SHOWN_CHARS &&
+    sent.endsWith('…') &&
+    typeof stored === 'string' &&
+    stored.length > SHOWN_CHARS &&
+    stored.startsWith(sent.slice(0, -1))
+    ? stored
+    : sent;
 }
 
 /** A property's default, its list items' (by ID) and its object's values, with texts sent back shortened made whole. */
@@ -1123,10 +1516,16 @@ function restoreClipped(sent: Record<string, unknown>, old: Record<string, unkno
   const given = sent.default;
   if (given === undefined) return sent;
   if (typeof given === 'string') return { ...sent, default: unclip(given, old.default) };
-  const values = (v: Record<string, unknown>, was: Record<string, unknown>) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unclip(x, was[k])]));
+  const values = (v: Record<string, unknown>, was: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unclip(x, was[k])]));
   if (Array.isArray(given) && Array.isArray(old.default)) {
     const byId = new Map(old.default.filter(isRecord).map((item) => [item.id, item]));
-    return { ...sent, default: given.map((item) => (isRecord(item) && typeof item.id === 'string' && byId.has(item.id) ? values(item, byId.get(item.id)!) : item)) };
+    return {
+      ...sent,
+      default: given.map((item) =>
+        isRecord(item) && typeof item.id === 'string' && byId.has(item.id) ? values(item, byId.get(item.id)!) : item
+      )
+    };
   }
   if (isRecord(given) && isRecord(old.default)) return { ...sent, default: values(given, old.default) };
   return sent;
@@ -1174,7 +1573,12 @@ function withScalarDefault(schema: Record<string, unknown>): Record<string, unkn
 }
 
 /** One item's or one object's values, from its rows. */
-function rowValues(rows: Array<{ field: string; value: unknown }>, fields: Record<string, unknown>, at: string, issues: FieldIssue[]): Record<string, unknown> | null {
+function rowValues(
+  rows: Array<{ field: string; value: unknown }>,
+  fields: Record<string, unknown>,
+  at: string,
+  issues: FieldIssue[]
+): Record<string, unknown> | null {
   const out: Record<string, unknown> = {};
   let ok = true;
   rows.forEach((r, m) => {
@@ -1184,7 +1588,8 @@ function rowValues(rows: Array<{ field: string; value: unknown }>, fields: Recor
     } else if (Object.hasOwn(out, r.field)) {
       ok = false;
       issues.push({ field: `${at}[${m}].field`, message: `"${r.field}" is given twice` });
-    } else out[r.field] = (fields[r.field] as { type?: string }).type === 'token' && typeof r.value === 'string' ? { token: r.value } : r.value;
+    } else
+      out[r.field] = (fields[r.field] as { type?: string }).type === 'token' && typeof r.value === 'string' ? { token: r.value } : r.value;
   });
   return ok ? out : null;
 }
@@ -1202,11 +1607,17 @@ function propertyField(p: PropertyArgs, at: string, message: string): string {
 }
 
 /** Style rows as the operation keeps them, by size and state: `{ base: {...}, "desktop": {...}, "base:hover": {...} }`. */
-function styleRules(rows: StyleRow[], at: string, issues: FieldIssue[], positions?: number[]): Record<string, Record<string, unknown>> | null {
+function styleRules(
+  rows: StyleRow[],
+  at: string,
+  issues: FieldIssue[],
+  positions?: number[]
+): Record<string, Record<string, unknown>> | null {
   const out: Record<string, Record<string, unknown>> = {};
   rows.forEach((r, k) => {
     const row = `${at}[${positions?.[k] ?? k}]`;
-    if (!Object.hasOwn(STYLE_PROP_MAP, r.property)) return issues.push({ field: `${row}.property`, message: `"${r.property}" is not a style property` });
+    if (!Object.hasOwn(STYLE_PROP_MAP, r.property))
+      return issues.push({ field: `${row}.property`, message: `"${r.property}" is not a style property` });
     const key = `${r.scope ?? 'base'}${r.state ? `:${r.state}` : ''}`;
     const rules = (out[key] ??= {});
     if (Object.hasOwn(rules, r.property)) return issues.push({ field: row, message: `${r.property} is already set for ${key}` });
@@ -1233,7 +1644,10 @@ function sourceIndex(args: ManagedComponentArgs): SourceIndex {
   (args.state ?? []).forEach((st, i) => names.push([st.name, `state[${i}]`]));
   return {
     locate(message: string, details?: unknown) {
-      const node = isRecord(details) && isRecord(details.owner) && details.owner.kind === 'component' && typeof details.nodeId === 'string' ? details.nodeId : undefined;
+      const node =
+        isRecord(details) && isRecord(details.owner) && details.owner.kind === 'component' && typeof details.nodeId === 'string'
+          ? details.nodeId
+          : undefined;
       const at = node === undefined ? -1 : (args.nodes ?? []).findIndex((n) => n.id === node);
       if (at >= 0) return `nodes[${at}]`;
       const quoted = [...message.matchAll(/"([^"]+)"/g)].map((m) => m[1]);

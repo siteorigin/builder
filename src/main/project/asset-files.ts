@@ -19,7 +19,9 @@ export const IMPORTED_MEDIA_FILE = /^[a-z0-9][a-z0-9-]*-[a-f0-9]{8}(-\d+w)?\.(jp
  * A document, a video or a recording as the asset importer names it: a slug and the first eight characters of the
  * SHA-256 of its bytes, which it keeps as they are.
  */
-export const IMPORTED_WHOLE_FILE = new RegExp(`^[a-z0-9][a-z0-9-]*-[a-f0-9]{8}\\.(${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`);
+export const IMPORTED_WHOLE_FILE = new RegExp(
+  `^[a-z0-9][a-z0-9-]*-[a-f0-9]{8}\\.(${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`
+);
 
 /**
  * What each library image, document, video or font is missing: its original, and which of the smaller copies it lists (only
@@ -50,7 +52,11 @@ export async function findMissingAssetFiles(projectDir: string, assets: Record<s
   };
   const out: MissingAssetFiles[] = [];
   for (const a of Object.values(assets)) {
-    if ((a?.kind !== 'image' && a?.kind !== 'document' && a?.kind !== 'video' && a?.kind !== 'audio' && a?.kind !== 'font') || typeof a.file !== 'string') continue;
+    if (
+      (a?.kind !== 'image' && a?.kind !== 'document' && a?.kind !== 'video' && a?.kind !== 'audio' && a?.kind !== 'font') ||
+      typeof a.file !== 'string'
+    )
+      continue;
     const original = !(await present(a.file));
     const variants: string[] = [];
     const hurt: string[] = [];
@@ -60,7 +66,7 @@ export async function findMissingAssetFiles(projectDir: string, assets: Record<s
         if (typeof v?.file !== 'string') continue;
         if (!(await present(v.file))) variants.push(v.file);
         // Only a picture's copies are pictures: a copy listed on a document (assets.json edited by hand) is not judged.
-        else if (a.kind === 'image' && (await damaged(v.file))) variants.push(v.file), hurt.push(v.file);
+        else if (a.kind === 'image' && (await damaged(v.file))) (variants.push(v.file), hurt.push(v.file));
       }
     if (original || variants.length) out.push({ assetId: a.id, original, variants, damaged: hurt });
   }
@@ -94,7 +100,7 @@ export async function damagedCopy(path: string): Promise<boolean> {
     // Exactly the size the handle said, never more: a file that grows meanwhile is judged by what it held then.
     const size = Number(st.size);
     const buf = Buffer.alloc(size);
-    for (let got = 0; got < size; ) {
+    for (let got = 0; got < size;) {
       const { bytesRead } = await handle.read(buf, got, size - got, got);
       if (!bytesRead) return false;
       got += bytesRead;
@@ -136,13 +142,27 @@ export function fileTrouble(a: AssetRecord | undefined, m: Pick<MissingAssetFile
   const absent = m.variants.filter((v) => !m.damaged.includes(v));
   const parts: string[] = [];
   if (m.original || absent.length) parts.push(`is missing ${missingFiles(a, { original: m.original, variants: absent })}`);
-  if (m.damaged.length) parts.push(`has ${m.damaged.length === 1 ? 'a damaged smaller copy' : `${m.damaged.length} damaged smaller copies`} (${m.damaged.map((f) => basename(f)).join(', ')})`);
+  if (m.damaged.length)
+    parts.push(
+      `has ${m.damaged.length === 1 ? 'a damaged smaller copy' : `${m.damaged.length} damaged smaller copies`} (${m.damaged.map((f) => basename(f)).join(', ')})`
+    );
   return parts.join(' and ');
 }
 
 /** A library file's name, or what it is when it has none. */
 export function libraryName(a: AssetRecord | undefined): string {
-  return (typeof a?.name === 'string' && a.name.trim()) || (a?.kind === 'document' ? 'A document' : a?.kind === 'video' ? 'A video' : a?.kind === 'audio' ? 'A recording' : a?.kind === 'font' ? 'A font' : 'An image');
+  return (
+    (typeof a?.name === 'string' && a.name.trim()) ||
+    (a?.kind === 'document'
+      ? 'A document'
+      : a?.kind === 'video'
+        ? 'A video'
+        : a?.kind === 'audio'
+          ? 'A recording'
+          : a?.kind === 'font'
+            ? 'A font'
+            : 'An image')
+  );
 }
 
 /**
@@ -150,7 +170,11 @@ export function libraryName(a: AssetRecord | undefined): string {
  * a style or code that names its family) is a problem, one it does not use a warning. The message never mentions the
  * uses themselves, so it reads the same while they change.
  */
-export function missingFileDiagnostics(state: ProjectState, missing: MissingAssetFiles[], usages: () => Record<string, number> = () => assetUsages(state)): Diagnostic[] {
+export function missingFileDiagnostics(
+  state: ProjectState,
+  missing: MissingAssetFiles[],
+  usages: () => Record<string, number> = () => assetUsages(state)
+): Diagnostic[] {
   if (!missing.length) return [];
   const used = usages();
   const out: Diagnostic[] = [];
@@ -162,9 +186,13 @@ export function missingFileDiagnostics(state: ProjectState, missing: MissingAsse
         ? 'Locate its file in Assets, or link to something else.'
         : a.kind === 'video'
           ? 'Locate its file in Assets, or choose another video where it plays.'
-        : a.kind === 'audio'
-          ? 'Locate its file in Assets, or choose another recording where it plays.'
-          : a.kind === 'font' ? 'Locate the file in Assets, or remove the font.' : m.original ? 'Locate the file or choose another image in Assets.' : 'Make the copies again in Assets.';
+          : a.kind === 'audio'
+            ? 'Locate its file in Assets, or choose another recording where it plays.'
+            : a.kind === 'font'
+              ? 'Locate the file in Assets, or remove the font.'
+              : m.original
+                ? 'Locate the file or choose another image in Assets.'
+                : 'Make the copies again in Assets.';
     out.push({
       severity: used[a.id] ? 'error' : 'warning',
       code: 'ASSET_FILE_MISSING',
@@ -188,7 +216,9 @@ export function libraryFiles(text: string | null | undefined): string[] {
   try {
     const doc = JSON.parse(text) as ProjectState['assets'];
     // A cropped or turned picture's source (#1932) is the library's too: the edit is changed or undone from it.
-    return Object.values(doc.assets ?? {}).flatMap((a) => [a?.file, ...(a?.variants ?? []).map((v) => v?.file), a?.edit?.source?.file]).filter((f): f is string => typeof f === 'string');
+    return Object.values(doc.assets ?? {})
+      .flatMap((a) => [a?.file, ...(a?.variants ?? []).map((v) => v?.file), a?.edit?.source?.file])
+      .filter((f): f is string => typeof f === 'string');
   } catch {
     return [];
   }

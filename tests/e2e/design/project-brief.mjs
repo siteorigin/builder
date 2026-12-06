@@ -21,8 +21,12 @@ const OUT = process.env.DESIGN_CAPTURE_DIR ?? join(realpathSync(tmpdir()), 'so-d
 mkdirSync(OUT, { recursive: true });
 const BOTH = ['light', 'dark'];
 const LIGHT = ['light'];
-const READ_ONLY = { reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.', canUnlock: true };
-const DESCRIPTION = 'A brochure site for Harbour Lane Studio, a two-person architecture practice in Lyttelton. For homeowners planning a renovation.';
+const READ_ONLY = {
+  reason: 'Another SiteOrigin Builder took over this project, so it is read-only here. Close and reopen it to edit.',
+  canUnlock: true
+};
+const DESCRIPTION =
+  'A brochure site for Harbour Lane Studio, a two-person architecture practice in Lyttelton. For homeowners planning a renovation.';
 const NOTES = [
   'Client: Marama Tuhoe and Sam Price. They want enquiries for residential renovations, not new builds.',
   '',
@@ -78,16 +82,28 @@ async function shot(state, checks, { themes = LIGHT, before } = {}) {
     if (held) await push(held);
     if (before) await before();
     await pause(300);
-    if (!(await brief.isVisible().catch(() => false))) throw new Error(`"${state}" (${theme}): the brief is not on screen; refusing to write`);
+    if (!(await brief.isVisible().catch(() => false)))
+      throw new Error(`"${state}" (${theme}): the brief is not on screen; refusing to write`);
     for (const check of [].concat(checks)) {
-      if (!(await brief.locator(check).first().isVisible().catch(() => false))) {
+      if (
+        !(await brief
+          .locator(check)
+          .first()
+          .isVisible()
+          .catch(() => false))
+      ) {
         await win.screenshot({ path: join(WORK, `failed-${state}.png`) }).catch(() => undefined);
-        throw new Error(`"${state}" (${theme}): ${check} is not on screen; refusing to write (window: ${join(WORK, `failed-${state}.png`)})`);
+        throw new Error(
+          `"${state}" (${theme}): ${check} is not on screen; refusing to write (window: ${join(WORK, `failed-${state}.png`)})`
+        );
       }
     }
     const box = await dock.boundingBox();
     const path = join(OUT, `${state}--${theme}.png`);
-    await win.screenshot({ path, clip: { x: Math.floor(box.x), y: Math.max(0, Math.floor(box.y) - 1), width: Math.ceil(box.width), height: Math.ceil(box.height) + 1 } });
+    await win.screenshot({
+      path,
+      clip: { x: Math.floor(box.x), y: Math.max(0, Math.floor(box.y) - 1), width: Math.ceil(box.width), height: Math.ceil(box.height) + 1 }
+    });
     written.push(path);
     console.log('wrote', path);
   }
@@ -96,21 +112,24 @@ async function shot(state, checks, { themes = LIGHT, before } = {}) {
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const send = (channel, payload) =>
-  app.evaluate(({ BrowserWindow }, [channel, payload]) => {
-    const known = globalThis[Symbol.for('siteorigin.desktopFixtures')]?.editor;
-    const editor =
-      (known !== null && known !== undefined ? BrowserWindow.fromId(known) : null) ??
-      BrowserWindow.getAllWindows().find((w) => {
-        try {
-          const u = new URL(w.webContents.getURL());
-          return !w.isDestroyed() && u.protocol === 'app:' && u.host === 'editor';
-        } catch {
-          return false;
-        }
-      });
-    if (!editor) throw new Error('no editor window');
-    editor.webContents.send(channel, payload);
-  }, [channel, payload]);
+  app.evaluate(
+    ({ BrowserWindow }, [channel, payload]) => {
+      const known = globalThis[Symbol.for('siteorigin.desktopFixtures')]?.editor;
+      const editor =
+        (known !== null && known !== undefined ? BrowserWindow.fromId(known) : null) ??
+        BrowserWindow.getAllWindows().find((w) => {
+          try {
+            const u = new URL(w.webContents.getURL());
+            return !w.isDestroyed() && u.protocol === 'app:' && u.host === 'editor';
+          } catch {
+            return false;
+          }
+        });
+      if (!editor) throw new Error('no editor window');
+      editor.webContents.send(channel, payload);
+    },
+    [channel, payload]
+  );
 async function push(change) {
   held = change;
   const s = await snapshot();
@@ -123,7 +142,11 @@ const real = async () => {
   held = null;
 };
 async function setBrief(description, notes) {
-  const r = await win.evaluate(([d, n]) => window.builder.project.apply({ operations: [{ type: 'brief.update', description: d, notes: n }] }, { label: 'Capture brief' }), [description, notes]);
+  const r = await win.evaluate(
+    ([d, n]) =>
+      window.builder.project.apply({ operations: [{ type: 'brief.update', description: d, notes: n }] }, { label: 'Capture brief' }),
+    [description, notes]
+  );
   if (!r?.ok) throw new Error(`brief.update: ${JSON.stringify(r?.error ?? r)}`);
   await pause(400);
 }
@@ -173,7 +196,9 @@ try {
       const field = brief.locator('textarea').first();
       await field.click();
       await field.evaluate((t) => t.setSelectionRange(t.value.length, t.value.length));
-      await win.keyboard.type(' Most work comes by word of mouth from neighbours of past clients, so the site has to answer the questions a neighbour would ask first.');
+      await win.keyboard.type(
+        ' Most work comes by word of mouth from neighbours of past clients, so the site has to answer the questions a neighbour would ask first.'
+      );
     }
   });
   await win.keyboard.press('Escape');

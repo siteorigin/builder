@@ -2,7 +2,24 @@
  * The website tools a production build runs from (KeptTools, #978): kept between exports so the files stay the ones the
  * system has already loaded and checked, and used again only for what the project's tools still are.
  */
-import { chmodSync, existsSync, promises as fsp, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  promises as fsp,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -55,7 +72,11 @@ function tree(dir: string): Record<string, string> {
     const p = join(e.parentPath, e.name);
     const rel = relative(dir, p).split('\\').join('/');
     const st = lstatSync(p);
-    out[rel] = st.isSymbolicLink() ? `link ${readlinkSync(p)}` : st.isDirectory() ? `dir ${(st.mode & 0o7777).toString(8)}` : `file ${(st.mode & 0o7777).toString(8)} ${readFileSync(p, 'utf8')}`;
+    out[rel] = st.isSymbolicLink()
+      ? `link ${readlinkSync(p)}`
+      : st.isDirectory()
+        ? `dir ${(st.mode & 0o7777).toString(8)}`
+        : `file ${(st.mode & 0o7777).toString(8)} ${readFileSync(p, 'utf8')}`;
   }
   return out;
 }
@@ -279,7 +300,8 @@ describe('the build’s copy of the website tools', () => {
     // attribute is all a chmod sets and whose folders have no execute bits.
     expect(statSync(join(second, 'node_modules/svelte/src')).mode & 0o777).toBe(statSync(join(nm, 'svelte/src')).mode & 0o777);
     if (process.platform !== 'win32') expect(statSync(join(second, 'node_modules/svelte/src')).mode & 0o777).toBe(0o555);
-    for (const d of [join(nm, 'svelte/src'), join(second, 'node_modules/svelte/src'), join(slot, 'node_modules/svelte/src')]) if (existsSync(d)) chmodSync(d, 0o755);
+    for (const d of [join(nm, 'svelte/src'), join(second, 'node_modules/svelte/src'), join(slot, 'node_modules/svelte/src')])
+      if (existsSync(d)) chmodSync(d, 0o755);
   });
 
   it('keeps no stamp from a copy made while a folder of the tools changed (a package swapped in and back)', async () => {

@@ -42,6 +42,12 @@ export function outlinesFirstPage(w: FirstPageWait): boolean {
  * guest's view, a frame of another size, zoom or scheme, a place below the first screen) keeps the outline, and any
  * wait with something to say keeps its card.
  */
-export function showsKeptPage(w: FirstPageWait, kept: KeptPageInfo | null | undefined, now: KeptFrame | null, decoded: boolean, place: string): boolean {
+export function showsKeptPage(
+  w: FirstPageWait,
+  kept: KeptPageInfo | null | undefined,
+  now: KeptFrame | null,
+  decoded: boolean,
+  place: string
+): boolean {
   return !!kept && !!now && decoded && outlinesFirstPage(w) && keptPageFits(kept, now) && keptPlaceFits(kept, place);
 }

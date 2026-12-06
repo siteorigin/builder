@@ -4,7 +4,18 @@
  * they find is still shown.
  */
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,7 +66,14 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 
-type Snap = { dir: string; conflicts: Array<{ path: string; kind?: string }>; saveFailure: { kind: string } | null; state: { pages: Record<string, unknown> }; missingAssets: Array<{ assetId: string }>; diagnostics: Array<{ code: string }> };
+type Snap = {
+  dir: string;
+  conflicts: Array<{ path: string; kind?: string }>;
+  saveFailure: { kind: string } | null;
+  state: { pages: Record<string, unknown> };
+  missingAssets: Array<{ assetId: string }>;
+  diagnostics: Array<{ code: string }>;
+};
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -79,7 +97,17 @@ afterEach(async () => {
 async function makeProject(name: string, opts: { gone?: string } = {}): Promise<string> {
   const dir = temp(name);
   const state = createStarterState('blank', name, false);
-  if (opts.gone) state.assets.assets[opts.gone] = { id: opts.gone, name: 'Gone', file: `static/assets/${opts.gone.slice(2)}-00000000.jpg`, mime: 'image/jpeg', bytes: 1, hash: opts.gone, kind: 'image', createdAt: 'now' };
+  if (opts.gone)
+    state.assets.assets[opts.gone] = {
+      id: opts.gone,
+      name: 'Gone',
+      file: `static/assets/${opts.gone.slice(2)}-00000000.jpg`,
+      mime: 'image/jpeg',
+      bytes: 1,
+      hash: opts.gone,
+      kind: 'image',
+      createdAt: 'now'
+    };
   const created = await ProjectSession.create(dir, state);
   await created.close();
   const pkg = '{"name":"site","type":"module"}';
@@ -89,7 +117,10 @@ async function makeProject(name: string, opts: { gone?: string } = {}): Promise<
   writeFileSync(join(dir, 'node_modules/@sveltejs/kit/package.json'), '{"name":"@sveltejs/kit"}');
   mkdirSync(join(dir, 'node_modules/.bin'));
   symlinkSync('../@sveltejs/kit/package.json', join(dir, 'node_modules/.bin/kit'));
-  writeFileSync(join(dir, '.siteorigin/cache/deps.json'), JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' }));
+  writeFileSync(
+    join(dir, '.siteorigin/cache/deps.json'),
+    JSON.stringify({ lockHash: sha('' + pkg), preparedAt: '2026-01-01T00:00:00.000Z' })
+  );
   return dir;
 }
 
@@ -112,7 +143,9 @@ async function until(check: () => boolean, what: string) {
   if (!check()) throw new Error(`Timed out waiting for ${what}`);
 }
 
-const proto = ProjectSession.prototype as unknown as { publishGenerated(this: InstanceType<typeof ProjectSession>, initial: boolean, ...rest: unknown[]): Promise<string[]> };
+const proto = ProjectSession.prototype as unknown as {
+  publishGenerated(this: InstanceType<typeof ProjectSession>, initial: boolean, ...rest: unknown[]): Promise<string[]>;
+};
 
 /** Hold the first publication of a project being opened (never a new project's) until `release` is called. */
 function holdOpeningPublication(events: string[]) {
@@ -120,7 +153,11 @@ function holdOpeningPublication(events: string[]) {
   const held = new Promise<void>((r) => (release = r));
   const real = proto.publishGenerated;
   let first = true;
-  vi.spyOn(proto, 'publishGenerated').mockImplementation(async function (this: InstanceType<typeof ProjectSession>, initial: boolean, ...rest: unknown[]) {
+  vi.spyOn(proto, 'publishGenerated').mockImplementation(async function (
+    this: InstanceType<typeof ProjectSession>,
+    initial: boolean,
+    ...rest: unknown[]
+  ) {
     if (!initial && first) {
       first = false;
       events.push('publish');
@@ -132,7 +169,10 @@ function holdOpeningPublication(events: string[]) {
 }
 
 /** A generated website file the project's manifest claims. */
-const generatedRoute = (dir: string) => Object.keys((JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> }).files).find((f) => f.startsWith('src/routes/') && f.endsWith('.svelte'))!;
+const generatedRoute = (dir: string) =>
+  Object.keys(
+    (JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> }).files
+  ).find((f) => f.startsWith('src/routes/') && f.endsWith('.svelte'))!;
 
 describe('a project opened from Welcome (#959)', () => {
   it('reaches the editor before its publication generates the website, which then still runs', async () => {
@@ -169,7 +209,10 @@ describe('a project opened from Welcome (#959)', () => {
     // No preview start, so nothing but the publication's own news can tell the editor.
     partOf(c, 'lifecycle').startRuntime = async () => undefined;
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
-    await until(() => snapshots().some((s) => s.conflicts.some((x) => x.path === route && x.kind === 'generated')), 'the editor to be told of the edited file');
+    await until(
+      () => snapshots().some((s) => s.conflicts.some((x) => x.path === route && x.kind === 'generated')),
+      'the editor to be told of the edited file'
+    );
     // The editor had the project before the publication looked at its files.
     expect(snapshots()[0].conflicts.some((x) => x.path === route)).toBe(false);
     expect(readFileSync(join(dir, route), 'utf8')).toBe(edited);
@@ -182,7 +225,9 @@ describe('a project opened from Welcome (#959)', () => {
     const { c, snapshots } = controller();
     partOf(c, 'lifecycle').startRuntime = async () => undefined;
     let mid: Snap | null = null;
-    const target = ProjectSession.prototype as unknown as { writeManifest(this: InstanceType<typeof ProjectSession>, files: unknown): Promise<void> };
+    const target = ProjectSession.prototype as unknown as {
+      writeManifest(this: InstanceType<typeof ProjectSession>, files: unknown): Promise<void>;
+    };
     const real = target.writeManifest;
     vi.spyOn(target, 'writeManifest').mockImplementation(async function (this: InstanceType<typeof ProjectSession>, files: unknown) {
       // Mid-publication the session knows of the edited file: a snapshot sent now still shows the list from before.
@@ -203,7 +248,11 @@ describe('a project opened from Welcome (#959)', () => {
     const real = proto.publishGenerated;
     let healthyFirst: boolean | null = null;
     const { c, snapshots } = controller();
-    vi.spyOn(proto, 'publishGenerated').mockImplementation(async function (this: InstanceType<typeof ProjectSession>, initial: boolean, ...rest: unknown[]) {
+    vi.spyOn(proto, 'publishGenerated').mockImplementation(async function (
+      this: InstanceType<typeof ProjectSession>,
+      initial: boolean,
+      ...rest: unknown[]
+    ) {
       if (!initial && healthyFirst === null) {
         healthyFirst = snapshots().some((s) => s.dir === dir && !s.saveFailure);
         throw new Error('EIO: the disk could not be written');
@@ -233,7 +282,10 @@ describe('a project opened from Welcome (#959)', () => {
       shown: async (opened) => {
         opened.on('lock-lost', () => lost++);
         // Another app's lock in its place: its claim on the project outlived this one's.
-        writeFileSync(lock, JSON.stringify({ pid: 1, host: 'other.local', instance: 'other', token: 'theirs', started: new Date().toISOString() }));
+        writeFileSync(
+          lock,
+          JSON.stringify({ pid: 1, host: 'other.local', instance: 'other', token: 'theirs', started: new Date().toISOString() })
+        );
       }
     });
     expect(existsSync(join(dir, route))).toBe(false);
@@ -244,12 +296,20 @@ describe('a project opened from Welcome (#959)', () => {
 
   it('starts a preview of its own when a save lands files after the one started while it opened was judged usable', async () => {
     const dir = await makeProject('saved');
-    const target = ProjectLifecycle.prototype as unknown as { startRuntimeChecked(this: unknown, s: unknown, usable: unknown): Promise<void> };
+    const target = ProjectLifecycle.prototype as unknown as {
+      startRuntimeChecked(this: unknown, s: unknown, usable: unknown): Promise<void>;
+    };
     const real = target.startRuntimeChecked;
     let saved: boolean | null = null;
     vi.spyOn(target, 'startRuntimeChecked').mockImplementation(async function (this: unknown, s: unknown, usable: unknown) {
       // An edit made from the first snapshot lands between the server being judged usable and being taken over.
-      if (usable && saved === null) saved = (await (s as InstanceType<typeof ProjectSession>).apply({ operations: [{ type: 'site.update', name: 'Saved early' }] }, { label: 'Rename' })).ok;
+      if (usable && saved === null)
+        saved = (
+          await (s as InstanceType<typeof ProjectSession>).apply(
+            { operations: [{ type: 'site.update', name: 'Saved early' }] },
+            { label: 'Rename' }
+          )
+        ).ok;
       return real.call(this, s, usable);
     });
     const { c } = controller();
@@ -269,7 +329,9 @@ describe('a project opened from Welcome (#959)', () => {
     let entered = false;
     const now = ProjectSession.prototype as unknown as { publishGeneratedNow(this: unknown, ...args: unknown[]): Promise<string[]> };
     const realNow = now.publishGeneratedNow;
-    const target = ProjectLifecycle.prototype as unknown as { startRuntimeChecked(this: unknown, s: unknown, usable: unknown): Promise<void> };
+    const target = ProjectLifecycle.prototype as unknown as {
+      startRuntimeChecked(this: unknown, s: unknown, usable: unknown): Promise<void>;
+    };
     const real = target.startRuntimeChecked;
     let saving: Promise<unknown> | null = null;
     vi.spyOn(target, 'startRuntimeChecked').mockImplementation(async function (this: unknown, s: unknown, usable: unknown) {
@@ -282,7 +344,10 @@ describe('a project opened from Welcome (#959)', () => {
           await held;
           return realNow.apply(this, args);
         });
-        saving = (s as InstanceType<typeof ProjectSession>).apply({ operations: [{ type: 'site.update', name: 'Saved while starting' }] }, { label: 'Rename' });
+        saving = (s as InstanceType<typeof ProjectSession>).apply(
+          { operations: [{ type: 'site.update', name: 'Saved while starting' }] },
+          { label: 'Rename' }
+        );
         await until(() => entered, 'the save to start writing');
       }
       return real.call(this, s, usable);
@@ -353,7 +418,11 @@ describe('what an opening finds after the editor has the project (#959)', () => 
     expect(snapshots().every((s) => s.missingAssets.length === 0)).toBe(true);
     look.release();
     await until(() => snapshots().some((s) => s.missingAssets.some((m) => m.assetId === 'a_gone')), 'the missing file to be shown');
-    expect(snapshots().at(-1)!.diagnostics.some((d) => d.code === 'ASSET_FILE_MISSING')).toBe(true);
+    expect(
+      snapshots()
+        .at(-1)!
+        .diagnostics.some((d) => d.code === 'ASSET_FILE_MISSING')
+    ).toBe(true);
   });
 
   it('sweeps history it no longer needs as the next command after the open, which does not wait for it', async () => {
@@ -361,11 +430,16 @@ describe('what an opening finds after the editor has the project (#959)', () => 
     const orphan = '{"orphan":true}\n';
     writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(orphan)}.json`), orphan);
     const sweep = holdMethod('sweep');
-    const s = await Promise.race([ProjectSession.open(dir, 'me', { sweepLater: true }), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+    const s = await Promise.race([
+      ProjectSession.open(dir, 'me', { sweepLater: true }),
+      new Promise<null>((r) => setTimeout(() => r(null), 3000))
+    ]);
     expect(s).not.toBeNull();
     // The sweep is queued ahead of what is asked for next: an edit waits for it.
     let edited = false;
-    const edit = s!.apply({ operations: [{ type: 'site.update', name: 'After the sweep' }] }, { label: 'Rename' }).then((r) => (edited = r.ok));
+    const edit = s!
+      .apply({ operations: [{ type: 'site.update', name: 'After the sweep' }] }, { label: 'Rename' })
+      .then((r) => (edited = r.ok));
     await until(() => sweep.calls.length > 0, 'the sweep to be asked for');
     await new Promise((r) => setTimeout(r, 100));
     expect(edited).toBe(false);

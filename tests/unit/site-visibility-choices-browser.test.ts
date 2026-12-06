@@ -31,7 +31,7 @@ const ENTRY = [
   "  const [visibility, setVisibility] = useState('public');",
   "  const site = { language: 'en', pageOrder: [], visibility };",
   "  return h('div', { className: 'ss' }, h('div', { className: 'section-body' },",
-  "    h(SiteVisibilityFields, { site, onChange: (patch) => patch.visibility && setVisibility(patch.visibility) })));",
+  '    h(SiteVisibilityFields, { site, onChange: (patch) => patch.visibility && setVisibility(patch.visibility) })));',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
 ].join('\n');
@@ -53,13 +53,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'site-visibility',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -149,7 +154,10 @@ describe.skipIf(!browserInstalled)('Who can see the site fits its dock', { timeo
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body style="margin:0"><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body style="margin:0"><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
   }, 120_000);
@@ -157,27 +165,30 @@ describe.skipIf(!browserInstalled)('Who can see the site fits its dock', { timeo
     await browser?.close();
   }, 60_000);
 
-  it.each([PANEL_LIMITS.right.min, PANEL_DEFAULTS.right])('shows every label inside its option at a %i px dock, whichever is chosen', async (width) => {
-    // The dock, less the room a classic scrollbar takes from it.
-    await page.setViewportSize({ width: width - 16, height: 900 });
-    for (const chosen of LABELS) {
-      await page.getByRole('radio', { name: chosen, exact: true }).click();
-      const options = (await page.evaluate(MEASURE)) as Option[];
-      expect(options.map((o) => o.label)).toEqual(LABELS);
-      for (const o of options) {
-        const where = `${o.label}, with ${chosen} chosen`;
-        expect(o.checked, where).toBe(String(o.label === chosen));
-        // The tray's border is the one edge; the chosen option is marked by its face, not a ring of its own (#2988).
-        expect(o.bordered, where).toBe(false);
-        expect(o.inDock, where).toBe(true);
-        expect(o.inTray, where).toBe(true);
-        expect(o.above, where).toBeGreaterThanOrEqual(3);
-        expect(o.below, where).toBeGreaterThanOrEqual(3);
-        expect(o.beside, where).toBeGreaterThanOrEqual(4);
+  it.each([PANEL_LIMITS.right.min, PANEL_DEFAULTS.right])(
+    'shows every label inside its option at a %i px dock, whichever is chosen',
+    async (width) => {
+      // The dock, less the room a classic scrollbar takes from it.
+      await page.setViewportSize({ width: width - 16, height: 900 });
+      for (const chosen of LABELS) {
+        await page.getByRole('radio', { name: chosen, exact: true }).click();
+        const options = (await page.evaluate(MEASURE)) as Option[];
+        expect(options.map((o) => o.label)).toEqual(LABELS);
+        for (const o of options) {
+          const where = `${o.label}, with ${chosen} chosen`;
+          expect(o.checked, where).toBe(String(o.label === chosen));
+          // The tray's border is the one edge; the chosen option is marked by its face, not a ring of its own (#2988).
+          expect(o.bordered, where).toBe(false);
+          expect(o.inDock, where).toBe(true);
+          expect(o.inTray, where).toBe(true);
+          expect(o.above, where).toBeGreaterThanOrEqual(3);
+          expect(o.below, where).toBeGreaterThanOrEqual(3);
+          expect(o.beside, where).toBeGreaterThanOrEqual(4);
+        }
       }
+      expect(errors).toEqual([]);
     }
-    expect(errors).toEqual([]);
-  });
+  );
 
   it('keeps a focused option’s ring inside the tray and off the options beside it, the arrows going in reading order', async () => {
     await page.setViewportSize({ width: PANEL_LIMITS.right.min - 16, height: 900 });

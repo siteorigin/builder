@@ -44,10 +44,17 @@ async function shot(state, checks, { themes = THEMES, root = dialog, scrollEnd =
     await win.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await win.mouse.move(2, 880);
     await pause(300);
-    if (scrollEnd) await win.evaluate(() => document.querySelectorAll('.modal *').forEach((el) => el.scrollHeight > el.clientHeight + 2 && (el.scrollTop = el.scrollHeight)));
+    if (scrollEnd)
+      await win.evaluate(() =>
+        document.querySelectorAll('.modal *').forEach((el) => el.scrollHeight > el.clientHeight + 2 && (el.scrollTop = el.scrollHeight))
+      );
     await pause(150);
     for (const check of [].concat(checks)) {
-      const visible = await root.locator(check).first().isVisible().catch(() => false);
+      const visible = await root
+        .locator(check)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -59,7 +66,10 @@ async function shot(state, checks, { themes = THEMES, root = dialog, scrollEnd =
 }
 
 // ---- A populated project ----
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), join(WORK, 'sites'));
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  join(WORK, 'sites')
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
@@ -74,12 +84,24 @@ const home = async () => {
 };
 const { pageId, hero, media, stats } = await home();
 const owner = { kind: 'page', id: pageId };
-const set = (nodeId, partId, scope, property, value, state) => ({ type: 'node.setStyle', owner, nodeId, partId, scope, ...(state ? { state } : {}), property, value });
+const set = (nodeId, partId, scope, property, value, state) => ({
+  type: 'node.setStyle',
+  owner,
+  nodeId,
+  partId,
+  scope,
+  ...(state ? { state } : {}),
+  property,
+  value
+});
 async function apply(ops, label) {
   for (const op of ops) {
     // One at a time, so a value this build refuses is named and skipped rather than sinking the whole fixture.
     const r = await win.evaluate(([o, l]) => window.builder.project.apply({ operations: [o] }, { label: l }), [op, label]);
-    if (!r.ok) console.log(`fixture: skipped ${op.partId}.${op.property} at ${op.scope}${op.state ? `:${op.state}` : ''}: ${JSON.stringify(r.error ?? r).slice(0, 160)}`);
+    if (!r.ok)
+      console.log(
+        `fixture: skipped ${op.partId}.${op.property} at ${op.scope}${op.state ? `:${op.state}` : ''}: ${JSON.stringify(r.error ?? r).slice(0, 160)}`
+      );
   }
 }
 
@@ -181,7 +203,11 @@ await closePaste();
 // ---- Blocked: read-only and the AI working (the snapshot the main process would send) ----
 const push = async (change) => {
   const s = await snapshot();
-  await app.evaluate(({ BrowserWindow }, next) => BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: next.revision, snapshot: next }), change(s));
+  await app.evaluate(
+    ({ BrowserWindow }, next) =>
+      BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: next.revision, snapshot: next }),
+    change(s)
+  );
   await pause(500);
 };
 await openPaste('Content with image');

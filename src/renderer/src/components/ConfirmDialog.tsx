@@ -1,5 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Ban, Bookmark, CircleMinus, Code, Globe, Info, KeyRound, LockOpen, LogOut, Mail, Phone, RotateCcw, ShieldCheck, SquarePen, TextCursorInput, Trash2, TriangleAlert, Undo2, FileCheck, Upload } from 'lucide-react';
+import {
+  Ban,
+  Bookmark,
+  CircleMinus,
+  Code,
+  Globe,
+  Info,
+  KeyRound,
+  LockOpen,
+  LogOut,
+  Mail,
+  Phone,
+  RotateCcw,
+  ShieldCheck,
+  SquarePen,
+  TextCursorInput,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+  FileCheck,
+  Upload
+} from 'lucide-react';
 import type { FormRoutingPrompt } from '@shared/api';
 import { getConfirm, onConfirmChange, type ConfirmDetail, type ConfirmIcon, type ConfirmRequest } from '../store';
 import { Modal, openDialogs, openMenus } from './ui';
@@ -72,10 +93,16 @@ const NO_SEARCH_ADDRESS = 'No search address in use';
  * then where site search sends; then what loads without asking once the site stops asking for consent.
  */
 const routingText = (req: ConfirmRequest): string[] => [
-  ...(req.formRouting?.forms ?? []).flatMap((f) => [`${f.title}.`, ...f.rows.map((r) => (r.before === r.after ? `${r.label}: stays ${r.after}.` : `${r.label}: before ${r.before}, after ${r.after}.`)), ...(f.note ? [f.note] : [])]),
+  ...(req.formRouting?.forms ?? []).flatMap((f) => [
+    `${f.title}.`,
+    ...f.rows.map((r) => (r.before === r.after ? `${r.label}: stays ${r.after}.` : `${r.label}: before ${r.before}, after ${r.after}.`)),
+    ...(f.note ? [f.note] : [])
+  ]),
   // Head code is read from the dialog itself: announced whole, a long script would come before the warning about it.
   ...(req.formRouting?.headCode ? ['The head code is shown before and after.'] : []),
-  ...(req.formRouting?.search ? [`Site search address: before ${req.formRouting.search.before ?? NO_SEARCH_ADDRESS}, after ${req.formRouting.search.after}.`] : []),
+  ...(req.formRouting?.search
+    ? [`Site search address: before ${req.formRouting.search.before ?? NO_SEARCH_ADDRESS}, after ${req.formRouting.search.after}.`]
+    : []),
   ...(req.formRouting?.consent ? [`Loads without asking visitors for consent: ${req.formRouting.consent.loads.join('; ')}.`] : [])
 ];
 
@@ -103,7 +130,11 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
           <h3 className="confirm-routing-title">Head code on every page of the published website</h3>
           <div className="confirm-head-side" data-side="before">
             <span className="confirm-routing-side">Before</span>
-            {head.before ? <pre className="confirm-head-markup">{markup(head.before)}</pre> : <p className="confirm-head-empty">{NO_HEAD_CODE}</p>}
+            {head.before ? (
+              <pre className="confirm-head-markup">{markup(head.before)}</pre>
+            ) : (
+              <p className="confirm-head-empty">{NO_HEAD_CODE}</p>
+            )}
           </div>
           <div className="confirm-head-side" data-side="after">
             <span className="confirm-routing-side">After</span>
@@ -201,7 +232,13 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
     let said = 0;
     if (req.id !== first.current) {
       setAnnounce('');
-      said = requestAnimationFrame(() => setAnnounce([req.title, req.body, req.subject, req.subjectNote, ...routingText(req), ...(req.details ?? []).map((d) => d.text)].filter(Boolean).join(' ')));
+      said = requestAnimationFrame(() =>
+        setAnnounce(
+          [req.title, req.body, req.subject, req.subjectNote, ...routingText(req), ...(req.details ?? []).map((d) => d.text)]
+            .filter(Boolean)
+            .join(' ')
+        )
+      );
     }
     const outside = () => !!safe.current && !safe.current.closest('.modal')?.contains(document.activeElement);
     // Held while any menu is still closing, and for a few frames after the last one has gone.
@@ -218,7 +255,13 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
     // on anything else and Tab starts from it. Escape keeps its meaning (stay) through the dialog's own handler, and
     // a notice's dismiss button keeps its keys: it acts on nothing but the notice.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || (e.target as Element | null)?.closest?.('.toast-dismiss') || !outside() || openDialogs[openDialogs.length - 1] !== safe.current?.closest('.modal')) return;
+      if (
+        e.key === 'Escape' ||
+        (e.target as Element | null)?.closest?.('.toast-dismiss') ||
+        !outside() ||
+        openDialogs[openDialogs.length - 1] !== safe.current?.closest('.modal')
+      )
+        return;
       e.preventDefault();
       e.stopPropagation();
       safe.current?.focus();
@@ -236,7 +279,12 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
       title={req.title}
       wide={!!req.formRouting}
       icon={
-        <span className="confirm-icon" data-tone={tone} data-icon={req.icon ?? (tone === 'neutral' ? 'note' : 'warning')} aria-hidden="true">
+        <span
+          className="confirm-icon"
+          data-tone={tone}
+          data-icon={req.icon ?? (tone === 'neutral' ? 'note' : 'warning')}
+          aria-hidden="true"
+        >
           {req.icon ? ICONS[req.icon] : tone === 'neutral' ? <Info /> : <TriangleAlert />}
         </span>
       }
@@ -250,10 +298,18 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
             </button>
           )}
           {/* With a stay choice beside it, cancel is the choice that throws the work away, so it reads as one. */}
-          <button ref={req.stayLabel || req.confirmFirst ? undefined : safe} className={req.stayLabel ? 'btn btn-danger' : 'btn'} data-autofocus={req.stayLabel || req.confirmFirst ? undefined : true} onClick={() => req.resolve(false)}>
+          <button
+            ref={req.stayLabel || req.confirmFirst ? undefined : safe}
+            className={req.stayLabel ? 'btn btn-danger' : 'btn'}
+            data-autofocus={req.stayLabel || req.confirmFirst ? undefined : true}
+            onClick={() => req.resolve(false)}
+          >
             {req.cancelLabel ?? 'Cancel'}
           </button>
-          <button ref={req.confirmFirst && !req.stayLabel ? safe : undefined} className={confirmClass} data-autofocus={req.confirmFirst && !req.stayLabel ? true : undefined}
+          <button
+            ref={req.confirmFirst && !req.stayLabel ? safe : undefined}
+            className={confirmClass}
+            data-autofocus={req.confirmFirst && !req.stayLabel ? true : undefined}
             // An Enter still held from the question before never answers this one: only a fresh press does.
             onKeyDown={(e) => {
               if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();

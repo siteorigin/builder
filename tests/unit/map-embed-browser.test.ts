@@ -75,7 +75,9 @@ async function bundle(): Promise<string> {
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code : source;
+          const code = path.endsWith('.svelte')
+            ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code
+            : source;
           return { code, moduleType: 'js' };
         }
       }
@@ -115,7 +117,12 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: script });
         if (url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
         if (url.pathname === '/site') return route.fulfill({ contentType: 'text/html', body: site });
-        return route.fulfill({ contentType: 'text/html', body: opts.editor ? `<!doctype html><iframe name="${SESSION}" src="/site" style="width:800px;height:600px;border:0"></iframe>` : site });
+        return route.fulfill({
+          contentType: 'text/html',
+          body: opts.editor
+            ? `<!doctype html><iframe name="${SESSION}" src="/site" style="width:800px;height:600px;border:0"></iframe>`
+            : site
+        });
       }
       hosts.push(route.request().url());
       return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Provider</title><button>Inside</button>' });
@@ -138,7 +145,9 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
   }
 
   async function mode({ page, site }: Opened, to: 'edit' | 'preview') {
-    await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`);
+    await page.evaluate(
+      `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`
+    );
     await site.waitForFunction(`document.documentElement.hasAttribute('data-so-editing') === ${to === 'edit'}`);
   }
 
@@ -182,9 +191,20 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
 
   it('prints an unpressed button as the content’s name and address, and a shown frame at its own size', async () => {
     const cases = [
-      { props: { kind: 'map', ...PLACE, title: 'Our studio' }, root: 'map', link: '.so-map__directions', href: mapDirectionsUrl(readMap(PLACE)!) },
+      {
+        props: { kind: 'map', ...PLACE, title: 'Our studio' },
+        root: 'map',
+        link: '.so-map__directions',
+        href: mapDirectionsUrl(readMap(PLACE)!)
+      },
       { props: { kind: 'embed', url: BOOKING, title: 'Our studio' }, root: 'embed', link: '.so-embed__open', href: BOOKING },
-      { props: { kind: 'embed', url: BOOKING, title: 'Our studio', size: 'fixed', height: 650 }, root: 'embed', link: '.so-embed__open', href: BOOKING, fixed: 650 }
+      {
+        props: { kind: 'embed', url: BOOKING, title: 'Our studio', size: 'fixed', height: 650 },
+        root: 'embed',
+        link: '.so-embed__open',
+        href: BOOKING,
+        fixed: 650
+      }
     ];
     for (const { props, root, link, href, fixed } of cases) {
       const { page, site, hosts } = await open(props);
@@ -202,7 +222,12 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         expect(Math.abs((await height()) - title.height)).toBeLessThan(2);
         expect(await site.locator(`.so-${root}__title`).isVisible()).toBe(true);
         for (const part of ['icon', 'label', 'note']) expect(await site.locator(`.so-${root}__${part}`).isVisible()).toBe(false);
-        expect(await printedAddress(site, link)).toEqual({ content: `"${href}"`, display: 'block', textTransform: 'none', whiteSpace: 'normal' });
+        expect(await printedAddress(site, link)).toEqual({
+          content: `"${href}"`,
+          display: 'block',
+          textTransform: 'none',
+          whiteSpace: 'normal'
+        });
         if (root === 'map') expect(await site.getByText(PLACE.address).isVisible()).toBe(true);
         expect(hosts).toEqual([]);
         // Content the visitor chose to show prints in its frame.

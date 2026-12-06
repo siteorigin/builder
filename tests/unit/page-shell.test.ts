@@ -47,7 +47,12 @@ function site() {
 function guarded(layout: string) {
   const block = (cond: string) => layout.match(new RegExp(`\\{#if ${cond}\\}\\n([\\s\\S]*?)\\n\\{/if\\}`))?.[1] ?? '';
   const set = (name: string) => JSON.parse(layout.match(new RegExp(`const ${name} = new Set\\((.*)\\);`))![1]) as string[];
-  return { header: block('showHeader'), footer: block('showFooter'), withoutHeader: set('pagesWithoutHeader'), withoutFooter: set('pagesWithoutFooter') };
+  return {
+    header: block('showHeader'),
+    footer: block('showFooter'),
+    withoutHeader: set('pagesWithoutHeader'),
+    withoutFooter: set('pagesWithoutFooter')
+  };
 }
 
 describe('choosing the shared header and footer per page', () => {
@@ -55,7 +60,9 @@ describe('choosing the shared header and footer per page', () => {
     let s = createStarterState('business', 'Test Studio', false);
     s = applyOperations(s, [{ type: 'page.create', title: 'Kitchen' }]).state;
     for (const id of s.site.pageOrder) expect(s.pages[id]).toMatchObject({ showHeader: true, showFooter: true });
-    expect(createStarterState('blank', 'Blank', false).pages).toSatisfy((pages: ProjectState['pages']) => Object.values(pages).every((p) => p.showHeader && p.showFooter));
+    expect(createStarterState('blank', 'Blank', false).pages).toSatisfy((pages: ProjectState['pages']) =>
+      Object.values(pages).every((p) => p.showHeader && p.showFooter)
+    );
   });
 
   it('changes one part on one page, leaving the other part, the other pages and the shared content alone', () => {
@@ -71,7 +78,10 @@ describe('choosing the shared header and footer per page', () => {
     expect(both.pages[about]).toMatchObject({ showHeader: false, showFooter: false });
     const back = applyOperations(both, [{ type: 'page.update', pageId: about, showHeader: true }]).state;
     expect(back.pages[about]).toMatchObject({ showHeader: true, showFooter: false });
-    expect(applyOperations(back, [{ type: 'page.update', pageId: about, showFooter: true }]).state.pages[about]).toMatchObject({ showHeader: true, showFooter: true });
+    expect(applyOperations(back, [{ type: 'page.update', pageId: about, showFooter: true }]).state.pages[about]).toMatchObject({
+      showHeader: true,
+      showFooter: true
+    });
     // A copy of a page keeps its choices.
     const copied = applyOperations(back, [{ type: 'page.duplicate', pageId: about }]).state;
     const copy = copied.site.pageOrder.find((id) => !back.site.pageOrder.includes(id))!;
@@ -99,7 +109,9 @@ describe('choosing the shared header and footer per page', () => {
     expect(generateProject(s).get(LAYOUT)).toContain("const showHeader = $derived(!pagesWithoutHeader.has(page.route.id ?? ''));");
     expect(generateProject(s).get(LAYOUT)).toContain("const showFooter = $derived(!pagesWithoutFooter.has(page.route.id ?? ''));");
     // The main landmark and skip link are on every page, whatever it shows.
-    expect(generateProject(s).get(LAYOUT)).toMatch(/<a class="so-skip-link" href="#main" lang=\{textLang\('skipLink'\)\} data-search-ignore>\{text\(\)\.skipLink\}<\/a>\n\{#if showHeader\}[\s\S]*\{\/if\}\n<main id="main">/);
+    expect(generateProject(s).get(LAYOUT)).toMatch(
+      /<a class="so-skip-link" href="#main" lang=\{textLang\('skipLink'\)\} data-search-ignore>\{text\(\)\.skipLink\}<\/a>\n\{#if showHeader\}[\s\S]*\{\/if\}\n<main id="main">/
+    );
     // An instrumented build for the canvas decides the same way.
     const dev = guarded(generateProject(s, { instrument: true }).get(LAYOUT)!);
     expect([dev.withoutHeader, dev.withoutFooter]).toEqual([g.withoutHeader, g.withoutFooter]);
@@ -120,14 +132,17 @@ describe('choosing the shared header and footer per page', () => {
   it('shows a change to the shared footer on the landing page, and leaves the pages themselves unchanged', () => {
     const { s, kitchen } = site();
     const before = generateProject(s);
-    const edited = applyOperations(s, [{ type: 'instance.setProp', owner: footer, nodeId: footerOf(s).id, prop: 'tagline', value: 'Open Tuesday to Saturday.' }]).state;
+    const edited = applyOperations(s, [
+      { type: 'instance.setProp', owner: footer, nodeId: footerOf(s).id, prop: 'tagline', value: 'Open Tuesday to Saturday.' }
+    ]).state;
     const after = generateProject(edited);
     const g = guarded(after.get(LAYOUT)!);
     expect(g.footer).toContain('Open Tuesday to Saturday.');
     expect(g.withoutFooter).not.toContain('/work/kitchen');
     expect(showsPart(edited.pages[kitchen], 'footer')).toBe(true);
     // Every page file is the same: what a page shows is the layout's decision, not the page's.
-    for (const [path, text] of before) if (path.startsWith('src/routes/') && path.endsWith('+page.svelte')) expect(after.get(path), path).toBe(text);
+    for (const [path, text] of before)
+      if (path.startsWith('src/routes/') && path.endsWith('+page.svelte')) expect(after.get(path), path).toBe(text);
   });
 
   it('publishes a notice from the shared header once, on every page that shows it, and removes it the same way (#269)', () => {
@@ -135,7 +150,8 @@ describe('choosing the shared header and footer per page', () => {
     const [, about] = s.site.pageOrder;
     const before = generateProject(s);
     const notice = 'Studio closed on Friday for repairs';
-    const set = (state: ProjectState, prop: string, value: unknown) => applyOperations(state, [{ type: 'instance.setProp', owner: header, nodeId: headerOf(state).id, prop, value }]).state;
+    const set = (state: ProjectState, prop: string, value: unknown) =>
+      applyOperations(state, [{ type: 'instance.setProp', owner: header, nodeId: headerOf(state).id, prop, value }]).state;
     const published = set(set(s, 'notice', notice), 'noticeLabel', 'Directions');
     const linked = set(published, 'noticeLink', { type: 'page', target: s.site.pageOrder[2] });
     const after = generateProject(linked);
@@ -145,11 +161,15 @@ describe('choosing the shared header and footer per page', () => {
     expect(g.header).toContain('noticeLink={{"href":"/contact/"}}');
     // Every page shows the header, so every page shows the notice, and no page's own file changes for it.
     expect(g.withoutHeader).toEqual([]);
-    for (const [path, text] of before) if (path.startsWith('src/routes/') && path.endsWith('+page.svelte')) expect(after.get(path), path).toBe(text);
+    for (const [path, text] of before)
+      if (path.startsWith('src/routes/') && path.endsWith('+page.svelte')) expect(after.get(path), path).toBe(text);
     // The site name and the header's action keep their own fields.
     expect(headerOf(linked).props).toMatchObject({ siteName: 'Test Studio', ctaLabel: 'Book a call' });
     // A page that hides the header hides its notice with it.
-    expect(guarded(generateProject(applyOperations(linked, [{ type: 'page.update', pageId: about, showHeader: false }]).state).get(LAYOUT)!).withoutHeader).toEqual(['/about']);
+    expect(
+      guarded(generateProject(applyOperations(linked, [{ type: 'page.update', pageId: about, showHeader: false }]).state).get(LAYOUT)!)
+        .withoutHeader
+    ).toEqual(['/about']);
     // Clearing the words removes it everywhere; the header's markup then leaves its link out too (foundation-html).
     const removed = generateProject(set(linked, 'notice', ''));
     expect(guarded(removed.get(LAYOUT)!).header).not.toContain(notice);
@@ -212,12 +232,24 @@ describe('choosing the shared header and footer per page', () => {
     const s = createStarterState('business', 'Test Studio', false);
     const [home, about, contact] = s.site.pageOrder;
     // A button with no destination in the shared footer.
-    s.site.shell.footer.nodes.n_book = { id: 'n_book', kind: 'link', label: 'Book a visit', appearance: 'primary', link: { type: 'none', target: '' } };
+    s.site.shell.footer.nodes.n_book = {
+      id: 'n_book',
+      kind: 'link',
+      label: 'Book a visit',
+      appearance: 'primary',
+      link: { type: 'none', target: '' }
+    };
     s.site.shell.footer.rootIds.push('n_book');
     expect(unlinkedButtonWarnings(s).join(' ')).toContain('Footer: “Book a visit”');
-    const noFooter = applyOperations(s, [home, about, contact].map((pageId) => ({ type: 'page.update' as const, pageId, showFooter: false }))).state;
+    const noFooter = applyOperations(
+      s,
+      [home, about, contact].map((pageId) => ({ type: 'page.update' as const, pageId, showFooter: false }))
+    ).state;
     expect(unlinkedButtonWarnings(noFooter)).toEqual([]);
-    const noHeader = applyOperations(s, [home, about, contact].map((pageId) => ({ type: 'page.update' as const, pageId, showHeader: false }))).state;
+    const noHeader = applyOperations(
+      s,
+      [home, about, contact].map((pageId) => ({ type: 'page.update' as const, pageId, showHeader: false }))
+    ).state;
     expect(unlinkedButtonWarnings(noHeader).join(' ')).toContain('Footer: “Book a visit”');
     expect(shellPageLinks(noHeader, [about]).map((l) => l.part)).toEqual(['footer']);
     expect(shellPageLinks(s, [about]).map((l) => l.part)).toEqual(['header', 'footer']);
@@ -243,7 +275,10 @@ describe('choosing the shared header and footer per page', () => {
     expect(contentTarget(s, headerMatch.field, about)!.pageId).toBe(about);
     expect(contentTarget(s, footerMatch.field, about)!.pageId).toBe(home);
     // With no page showing the footer, there is nowhere to show it, and the message says which part.
-    const none = applyOperations(s, [home, kitchen].map((pageId) => ({ type: 'page.update' as const, pageId, showFooter: false }))).state;
+    const none = applyOperations(
+      s,
+      [home, kitchen].map((pageId) => ({ type: 'page.update' as const, pageId, showFooter: false }))
+    ).state;
     expect(pagesShowing(none, 'footer')).toEqual([]);
     expect(changeTarget(none, contact, { label: 'x', owner: footer, nodeId: foot })).toEqual({ error: 'No page shows the shared footer.' });
     expect(partsShown(none.pages[home])).toEqual(['header']);
@@ -294,7 +329,8 @@ describe('choosing the shared header and footer per page', () => {
     ]).state;
     expect(shellPageNames(all, 'header').text).toBe('Home, About, Contact and Kitchen (draft)');
     // A long list names the first pages and counts the rest; the tooltip names them all.
-    for (const title of ['Team', 'Services', 'Journal']) all = applyOperations(all, [{ type: 'page.create', title, route: `/${title.toLowerCase()}/` }]).state;
+    for (const title of ['Team', 'Services', 'Journal'])
+      all = applyOperations(all, [{ type: 'page.create', title, route: `/${title.toLowerCase()}/` }]).state;
     const many = shellPageNames(all, 'header');
     expect(many.text).toBe('Home, About, Contact, Kitchen (draft) and 3 more');
     expect(many.all).toBe('Home, About, Contact, Kitchen (draft), Team, Services and Journal');

@@ -19,7 +19,9 @@ const opts = (extra: Partial<ReadHtmlOptions> = {}): ReadHtmlOptions => ({
 
 describe('the XML reader', () => {
   it('reads elements, attributes, CDATA and the five entities', () => {
-    const doc = parseXml('<?xml version="1.0"?>\n<rss a="1 &amp; 2"><title>Tom &amp; Jerry &#8217;s &#x41; &lt;b&gt; &quot;q&quot; &apos;a&apos;</title><body><![CDATA[<p>Hi & bye &amp;</p>]]><![CDATA[ more]]></body><!-- note --></rss>');
+    const doc = parseXml(
+      '<?xml version="1.0"?>\n<rss a="1 &amp; 2"><title>Tom &amp; Jerry &#8217;s &#x41; &lt;b&gt; &quot;q&quot; &apos;a&apos;</title><body><![CDATA[<p>Hi & bye &amp;</p>]]><![CDATA[ more]]></body><!-- note --></rss>'
+    );
     expect(doc.name).toBe('rss');
     expect(doc.attrs.a).toBe('1 & 2');
     expect(childText(doc, 'title')).toBe('Tom & Jerry ’s A <b> "q" \'a\'');
@@ -66,10 +68,24 @@ describe('the XML reader', () => {
 
 describe('the HTML reader', () => {
   it('keeps prose: paragraphs, headings, quotes, lists, marks and links', () => {
-    const blocks = htmlToRichText('<h1>Big</h1><p>Hello <strong>bold <em>both</em></strong> and <a href="https://example.com/x" target="_blank">a link</a>.</p><h3>Small</h3><blockquote><p>Quoted</p></blockquote><ul><li><em>One</em><li>Two</ul><ol><li><a href="https://example.com/y">First</a></li></ol>', opts());
+    const blocks = htmlToRichText(
+      '<h1>Big</h1><p>Hello <strong>bold <em>both</em></strong> and <a href="https://example.com/x" target="_blank">a link</a>.</p><h3>Small</h3><blockquote><p>Quoted</p></blockquote><ul><li><em>One</em><li>Two</ul><ol><li><a href="https://example.com/y">First</a></li></ol>',
+      opts()
+    );
     expect(blocks).toEqual([
       { type: 'h2', spans: [{ text: 'Big' }] },
-      { type: 'p', spans: [{ text: 'Hello ' }, { text: 'bold', strong: true }, { text: ' ' }, { text: 'both', strong: true, em: true }, { text: ' and ' }, { text: 'a link', link: { type: 'url', target: 'https://example.com/x', newTab: true } }, { text: '.' }] },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Hello ' },
+          { text: 'bold', strong: true },
+          { text: ' ' },
+          { text: 'both', strong: true, em: true },
+          { text: ' and ' },
+          { text: 'a link', link: { type: 'url', target: 'https://example.com/x', newTab: true } },
+          { text: '.' }
+        ]
+      },
       { type: 'h3', spans: [{ text: 'Small' }] },
       { type: 'blockquote', spans: [{ text: 'Quoted' }] },
       { type: 'ul', items: [[{ text: 'One', em: true }], [{ text: 'Two' }]] },
@@ -80,32 +96,46 @@ describe('the HTML reader', () => {
   it('reads a quote as one block, its paragraphs and attribution on lines of their own (#3644)', () => {
     const quote = (text: string) => [{ type: 'blockquote', spans: [{ text }] }];
     // A block-editor Quote, its citation under the words.
-    expect(htmlToRichText('<blockquote class="wp-block-quote"><p>A garden is never finished.</p><cite>A gardener</cite></blockquote>', opts())).toEqual(quote('A garden is never finished.\nA gardener'));
+    expect(
+      htmlToRichText('<blockquote class="wp-block-quote"><p>A garden is never finished.</p><cite>A gardener</cite></blockquote>', opts())
+    ).toEqual(quote('A garden is never finished.\nA gardener'));
     // A Pullquote: a figure with no picture around the same quote.
-    expect(htmlToRichText('<figure class="wp-block-pullquote"><blockquote><p>A garden is never finished.</p><cite>A gardener</cite></blockquote></figure>', opts())).toEqual(quote('A garden is never finished.\nA gardener'));
+    expect(
+      htmlToRichText(
+        '<figure class="wp-block-pullquote"><blockquote><p>A garden is never finished.</p><cite>A gardener</cite></blockquote></figure>',
+        opts()
+      )
+    ).toEqual(quote('A garden is never finished.\nA gardener'));
     // A quote of two paragraphs, and one written in a classic post, paragraphs made by autop.
-    expect(htmlToRichText('<blockquote><p>First paragraph of the quote.</p><p>Second paragraph.</p></blockquote>', opts())).toEqual(quote('First paragraph of the quote.\nSecond paragraph.'));
+    expect(htmlToRichText('<blockquote><p>First paragraph of the quote.</p><p>Second paragraph.</p></blockquote>', opts())).toEqual(
+      quote('First paragraph of the quote.\nSecond paragraph.')
+    );
     expect(htmlToRichText('<blockquote>First paragraph.\n\nSecond paragraph.</blockquote>\n\nAfter.', opts({ autop: true }))).toEqual([
       ...quote('First paragraph.\nSecond paragraph.'),
       { type: 'p', spans: [{ text: 'After.' }] }
     ]);
     // A line break the writer made inside a paragraph stays one, and marks stay on their words.
-    expect(htmlToRichText('<blockquote><p>One<br>two</p><p><em>Three</em></p><footer>— <cite>Someone</cite></footer></blockquote>', opts())).toEqual([
-      { type: 'blockquote', spans: [{ text: 'One\ntwo\n' }, { text: 'Three', em: true }, { text: '\n— Someone' }] }
-    ]);
+    expect(
+      htmlToRichText('<blockquote><p>One<br>two</p><p><em>Three</em></p><footer>— <cite>Someone</cite></footer></blockquote>', opts())
+    ).toEqual([{ type: 'blockquote', spans: [{ text: 'One\ntwo\n' }, { text: 'Three', em: true }, { text: '\n— Someone' }] }]);
     // A Markdown quote of two paragraphs.
     expect(htmlToRichText(markdownToHtml('> First paragraph.\n>\n> Second paragraph.\n\nAfter.'), opts())).toEqual([
       ...quote('First paragraph.\nSecond paragraph.'),
       { type: 'p', spans: [{ text: 'After.' }] }
     ]);
     // Empty paragraphs and a paragraph's closing break add no lines.
-    expect(htmlToRichText('<blockquote><p></p><p>One<br></p><p>&nbsp;</p><p><br></p><p> Two </p></blockquote>', opts())).toEqual(quote('One\nTwo'));
+    expect(htmlToRichText('<blockquote><p></p><p>One<br></p><p>&nbsp;</p><p><br></p><p> Two </p></blockquote>', opts())).toEqual(
+      quote('One\nTwo')
+    );
     // A closing break inside a paragraph's marks is the paragraph's own too, and an indent at a line's start stays.
     expect(htmlToRichText('<blockquote><p><em>One<br></em></p><p><em> </em></p><p>&emsp;Two</p></blockquote>', opts())).toEqual([
       { type: 'blockquote', spans: [{ text: 'One', em: true }, { text: '\n\u2003Two' }] }
     ]);
     // Two quotes stay two.
-    expect(htmlToRichText('<blockquote><p>One</p></blockquote><blockquote><p>Two</p></blockquote>', opts())).toEqual([...quote('One'), ...quote('Two')]);
+    expect(htmlToRichText('<blockquote><p>One</p></blockquote><blockquote><p>Two</p></blockquote>', opts())).toEqual([
+      ...quote('One'),
+      ...quote('Two')
+    ]);
     // A quote holding more than words keeps its blocks, read as before.
     expect(htmlToRichText('<blockquote><p>Steps:</p><ul><li>One</li></ul><cite>A gardener</cite></blockquote>', opts())).toEqual([
       ...quote('Steps:'),
@@ -113,7 +143,9 @@ describe('the HTML reader', () => {
       ...quote('A gardener')
     ]);
     // So does one with a picture, inside a link.
-    expect(htmlToRichText('<blockquote><p>Words</p><p><a href="https://example.com/"><img src="b.jpg" alt=""></a></p></blockquote>', opts())).toEqual([...quote('Words'), { type: 'image', assetId: 'm:b.jpg', alt: '' }]);
+    expect(
+      htmlToRichText('<blockquote><p>Words</p><p><a href="https://example.com/"><img src="b.jpg" alt=""></a></p></blockquote>', opts())
+    ).toEqual([...quote('Words'), { type: 'image', assetId: 'm:b.jpg', alt: '' }]);
   });
 
   it('drops scripts, styles, frames, forms and event handlers, and counts them', () => {
@@ -123,13 +155,21 @@ describe('the HTML reader', () => {
       opts(),
       report
     );
-    expect(blocks).toEqual([{ type: 'p', spans: [{ text: 'Safe' }] }, { type: 'p', spans: [{ text: 'click' }] }]);
+    expect(blocks).toEqual([
+      { type: 'p', spans: [{ text: 'Safe' }] },
+      { type: 'p', spans: [{ text: 'click' }] }
+    ]);
     expect(report).toMatchObject({ scripts: 2, forms: 1, droppedLinks: 1 });
     expect(report.embeds.sort()).toEqual(['https://evil.example/x', 'https://x/y.swf']);
   });
 
-  it('keeps a block of code\'s language from the class a highlighter reads, the code\'s before the block\'s (#2236)', () => {
-    expect(htmlToRichText('<pre class="wp-block-code"><code lang="bash" class="language-bash">ls\n-la</code></pre><pre class="lang-js">x()</pre><pre class="language-a&quot;b">y</pre>', opts())).toEqual([
+  it("keeps a block of code's language from the class a highlighter reads, the code's before the block's (#2236)", () => {
+    expect(
+      htmlToRichText(
+        '<pre class="wp-block-code"><code lang="bash" class="language-bash">ls\n-la</code></pre><pre class="lang-js">x()</pre><pre class="language-a&quot;b">y</pre>',
+        opts()
+      )
+    ).toEqual([
       { type: 'pre', spans: [{ text: 'ls\n-la' }], lang: 'bash' },
       { type: 'pre', spans: [{ text: 'x()' }], lang: 'js' },
       { type: 'pre', spans: [{ text: 'y' }] }
@@ -137,7 +177,9 @@ describe('the HTML reader', () => {
   });
 
   it('reads an unclosed script to the end without reading what follows as markup', () => {
-    expect(htmlToRichText('<p>Before</p><script>document.write("<p>after</p>")', opts())).toEqual([{ type: 'p', spans: [{ text: 'Before' }] }]);
+    expect(htmlToRichText('<p>Before</p><script>document.write("<p>after</p>")', opts())).toEqual([
+      { type: 'p', spans: [{ text: 'Before' }] }
+    ]);
     // An end tag never finished is no end: the rest is still the script's.
     expect(htmlToRichText('<p>Before</p><script>x("<p>after</p>")</script', opts())).toEqual([{ type: 'p', spans: [{ text: 'Before' }] }]);
   });
@@ -145,7 +187,10 @@ describe('the HTML reader', () => {
   it('turns pictures into the import’s keys, with captions', () => {
     // A picture not found leaves the words around it in one paragraph.
     expect(htmlToRichText('<p>Before <img src="gone.png"> after</p>', opts())).toEqual([{ type: 'p', spans: [{ text: 'Before after' }] }]);
-    const blocks = htmlToRichText('<p>Text <img src="a.jpg" alt="A cat"> more</p><figure class="wp-block-image"><img src="b.jpg" alt=""><figcaption>The <em>barn</em></figcaption></figure><img src="remote.png">', opts());
+    const blocks = htmlToRichText(
+      '<p>Text <img src="a.jpg" alt="A cat"> more</p><figure class="wp-block-image"><img src="b.jpg" alt=""><figcaption>The <em>barn</em></figcaption></figure><img src="remote.png">',
+      opts()
+    );
     expect(blocks).toEqual([
       { type: 'p', spans: [{ text: 'Text' }] },
       { type: 'image', assetId: 'm:a.jpg', alt: 'A cat' },
@@ -155,7 +200,8 @@ describe('the HTML reader', () => {
   });
 
   it('keeps each picture’s own caption in a block-editor gallery of figures (#2230)', () => {
-    const figure = (src: string, alt: string, caption: string) => `<!-- wp:image --><figure class="wp-block-image"><a href="/${src}"><img src="${src}" alt="${alt}"/></a>${caption ? `<figcaption class="wp-element-caption">${caption}</figcaption>` : ''}</figure><!-- /wp:image -->`;
+    const figure = (src: string, alt: string, caption: string) =>
+      `<!-- wp:image --><figure class="wp-block-image"><a href="/${src}"><img src="${src}" alt="${alt}"/></a>${caption ? `<figcaption class="wp-element-caption">${caption}</figcaption>` : ''}</figure><!-- /wp:image -->`;
     const gallery = `<figure class="wp-block-gallery has-nested-images">${figure('a.jpg', 'A', 'First <em>one</em>')}${figure('b.jpg', 'B', '')}${figure('c.jpg', 'C', 'Third')}<figcaption class="blocks-gallery-caption">The whole gallery</figcaption></figure>`;
     expect(htmlToRichText(gallery, opts())).toEqual([
       { type: 'image', assetId: 'm:a.jpg', alt: 'A', caption: 'First one' },
@@ -163,13 +209,20 @@ describe('the HTML reader', () => {
       { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Third' }
     ]);
     // A picture beside them with no figure of its own takes none, and they keep theirs.
-    expect(htmlToRichText(`<figure class="wp-block-gallery">${figure('a.jpg', 'A', 'First')}<img src="d.jpg" alt="D">${figure('c.jpg', 'C', 'Third')}</figure>`, opts())).toEqual([
+    expect(
+      htmlToRichText(
+        `<figure class="wp-block-gallery">${figure('a.jpg', 'A', 'First')}<img src="d.jpg" alt="D">${figure('c.jpg', 'C', 'Third')}</figure>`,
+        opts()
+      )
+    ).toEqual([
       { type: 'image', assetId: 'm:a.jpg', alt: 'A', caption: 'First' },
       { type: 'image', assetId: 'm:d.jpg', alt: 'D' },
       { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Third' }
     ]);
     // Pictures sharing one figure share no caption.
-    expect(htmlToRichText('<figure><img src="a.jpg" alt="A"><img src="b.jpg" alt="B"><figcaption>Both</figcaption></figure>', opts())).toEqual([
+    expect(
+      htmlToRichText('<figure><img src="a.jpg" alt="A"><img src="b.jpg" alt="B"><figcaption>Both</figcaption></figure>', opts())
+    ).toEqual([
       { type: 'image', assetId: 'm:a.jpg', alt: 'A' },
       { type: 'image', assetId: 'm:b.jpg', alt: 'B' }
     ]);
@@ -177,8 +230,17 @@ describe('the HTML reader', () => {
 
   it('keeps an embedded video as a link to it', () => {
     const report = emptyReport();
-    const blocks = htmlToRichText('<!-- wp:embed --><figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">\nhttps://www.youtube.com/watch?v=abc\n</div></figure><!-- /wp:embed -->', opts(), report);
-    expect(blocks).toEqual([{ type: 'p', spans: [{ text: 'https://www.youtube.com/watch?v=abc', link: { type: 'url', target: 'https://www.youtube.com/watch?v=abc' } }] }]);
+    const blocks = htmlToRichText(
+      '<!-- wp:embed --><figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">\nhttps://www.youtube.com/watch?v=abc\n</div></figure><!-- /wp:embed -->',
+      opts(),
+      report
+    );
+    expect(blocks).toEqual([
+      {
+        type: 'p',
+        spans: [{ text: 'https://www.youtube.com/watch?v=abc', link: { type: 'url', target: 'https://www.youtube.com/watch?v=abc' } }]
+      }
+    ]);
     expect(report.embedLinks).toBe(1);
   });
 
@@ -198,30 +260,54 @@ describe('the HTML reader', () => {
       { type: 'p', spans: [{ text: 'A short film' }] }
     ]);
     // The address is the wrapper's, whatever else the figure says; each of its own captions follows in order.
-    expect(htmlToRichText(`<figure class="wp-block-embed">Watch: <div class="wp-block-embed__wrapper">${url}</div><figcaption>One</figcaption><figcaption>Two</figcaption></figure>`, opts())).toEqual([
+    expect(
+      htmlToRichText(
+        `<figure class="wp-block-embed">Watch: <div class="wp-block-embed__wrapper">${url}</div><figcaption>One</figcaption><figcaption>Two</figcaption></figure>`,
+        opts()
+      )
+    ).toEqual([
       { type: 'p', spans: [{ text: url, link }] },
       { type: 'p', spans: [{ text: 'One' }] },
       { type: 'p', spans: [{ text: 'Two' }] }
     ]);
     // A wrapper holding no address leaves the figure's own text to give it.
-    expect(htmlToRichText(`<figure class="wp-block-embed"><div class="wp-block-embed__wrapper"><iframe></iframe></div>${url}</figure>`, opts())).toEqual([{ type: 'p', spans: [{ text: url, link }] }]);
+    expect(
+      htmlToRichText(`<figure class="wp-block-embed"><div class="wp-block-embed__wrapper"><iframe></iframe></div>${url}</figure>`, opts())
+    ).toEqual([{ type: 'p', spans: [{ text: url, link }] }]);
     // A figure inside the caption keeps its caption to itself: the outer one reads it once.
     const inner = 'https://www.youtube.com/watch?v=inner';
-    expect(htmlToRichText(`<figure class="wp-block-embed">${url}<figcaption>Outer <figure class="wp-block-embed"><div class="wp-block-embed__wrapper">${inner}</div><figcaption>Inner</figcaption></figure></figcaption></figure>`, opts())).toEqual([
+    expect(
+      htmlToRichText(
+        `<figure class="wp-block-embed">${url}<figcaption>Outer <figure class="wp-block-embed"><div class="wp-block-embed__wrapper">${inner}</div><figcaption>Inner</figcaption></figure></figcaption></figure>`,
+        opts()
+      )
+    ).toEqual([
       { type: 'p', spans: [{ text: url, link }] },
       { type: 'p', spans: [{ text: 'Outer\n' }, { text: inner, link: { type: 'url', target: inner } }, { text: '\nInner' }] }
     ]);
     // A framed embed's caption is kept too; an empty caption adds nothing.
-    expect(htmlToRichText(`<figure><iframe src="https://player.vimeo.com/video/1"></iframe><figcaption>Clip</figcaption></figure><figure><iframe src="https://player.vimeo.com/video/2"></iframe><figcaption> </figcaption></figure>`, opts())).toEqual([
-      { type: 'p', spans: [{ text: 'https://player.vimeo.com/video/1', link: { type: 'url', target: 'https://player.vimeo.com/video/1' } }] },
+    expect(
+      htmlToRichText(
+        `<figure><iframe src="https://player.vimeo.com/video/1"></iframe><figcaption>Clip</figcaption></figure><figure><iframe src="https://player.vimeo.com/video/2"></iframe><figcaption> </figcaption></figure>`,
+        opts()
+      )
+    ).toEqual([
+      {
+        type: 'p',
+        spans: [{ text: 'https://player.vimeo.com/video/1', link: { type: 'url', target: 'https://player.vimeo.com/video/1' } }]
+      },
       { type: 'p', spans: [{ text: 'Clip' }] },
-      { type: 'p', spans: [{ text: 'https://player.vimeo.com/video/2', link: { type: 'url', target: 'https://player.vimeo.com/video/2' } }] }
+      {
+        type: 'p',
+        spans: [{ text: 'https://player.vimeo.com/video/2', link: { type: 'url', target: 'https://player.vimeo.com/video/2' } }]
+      }
     ]);
   });
 
   it('reads WordPress classic paragraphs and shortcodes', () => {
     const report = emptyReport();
-    const html = 'First line\nsecond line\n\nNext <strong>para</strong>.\n\n[caption id="attachment_7" width="300"]<img src="c.jpg" alt="Cake"> A cake[/caption]\n\n[gallery ids="1,2"]\n\n[sic] stays\n\n<ul>\n<li>Item</li>\n</ul>';
+    const html =
+      'First line\nsecond line\n\nNext <strong>para</strong>.\n\n[caption id="attachment_7" width="300"]<img src="c.jpg" alt="Cake"> A cake[/caption]\n\n[gallery ids="1,2"]\n\n[sic] stays\n\n<ul>\n<li>Item</li>\n</ul>';
     expect(htmlToRichText(html, opts({ autop: true, shortcodes: true }), report)).toEqual([
       { type: 'p', spans: [{ text: 'First line\nsecond line' }] },
       { type: 'p', spans: [{ text: 'Next ' }, { text: 'para', strong: true }, { text: '.' }] },
@@ -258,10 +344,12 @@ describe('the HTML reader', () => {
   });
 
   it('finds captions and preformatted text wherever the post’s letters change length in lower case', () => {
-    expect(htmlToRichText('İstanbul\n\n[caption]<img src="c.jpg" alt="C"> Cap[/caption]', opts({ autop: true, shortcodes: true }))).toEqual([
-      { type: 'p', spans: [{ text: 'İstanbul' }] },
-      { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Cap' }
-    ]);
+    expect(htmlToRichText('İstanbul\n\n[caption]<img src="c.jpg" alt="C"> Cap[/caption]', opts({ autop: true, shortcodes: true }))).toEqual(
+      [
+        { type: 'p', spans: [{ text: 'İstanbul' }] },
+        { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Cap' }
+      ]
+    );
     expect(autop('İ <prefix>x</prefix>\n\n<pre>a  b\nc</pre>')).toContain('<pre>a  b\nc</pre>');
   });
 
@@ -288,17 +376,27 @@ describe('formatting post text has no form for (#1506)', () => {
   const read = (html: string, extra: Partial<ReadHtmlOptions> = {}) => {
     const report = emptyReport();
     const blocks = htmlToRichText(html, opts(extra), report);
-    return { text: blocks.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : '')), report, notes: reportNotes(report), blocks };
+    return {
+      text: blocks.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : '')),
+      report,
+      notes: reportNotes(report),
+      blocks
+    };
   };
 
   it('keeps superscript and subscript digits apart from the text before them', () => {
-    expect(read('<p>1.2 × 10<sup>6</sup> cells, m<sup>2</sup>, CO<sub>2</sub>, H<sub>2</sub>O, October<sup>1</sup> and x<sup>n+1</sup>.</p>').text).toEqual([
-      '1.2 × 10⁶ cells, m², CO₂, H₂O, October¹ and xⁿ⁺¹.'
-    ]);
+    expect(
+      read('<p>1.2 × 10<sup>6</sup> cells, m<sup>2</sup>, CO<sub>2</sub>, H<sub>2</sub>O, October<sup>1</sup> and x<sup>n+1</sup>.</p>')
+        .text
+    ).toEqual(['1.2 × 10⁶ cells, m², CO₂, H₂O, October¹ and xⁿ⁺¹.']);
     // No character of its own: a mark keeps the digits apart; letters alone (an ordinal) read as they are.
-    expect(read('<p>10<sup>-1.5</sup>2, x<sub>i,2</sub>, x<sup>٦</sup>7, the 19<sup>th</sup> century and <sup>[1]</sup></p>').text).toEqual(['10^(-1.5)2, x_(i,2), x^(٦)7, the 19th century and ^([1])']);
+    expect(read('<p>10<sup>-1.5</sup>2, x<sub>i,2</sub>, x<sup>٦</sup>7, the 19<sup>th</sup> century and <sup>[1]</sup></p>').text).toEqual(
+      ['10^(-1.5)2, x_(i,2), x^(٦)7, the 19th century and ^([1])']
+    );
     // One inside another is bracketed (never 10²³); one with nothing to show is no superscript at all.
-    const nested = read('<p>10<sup>2<sup>3</sup></sup>, e<sup>x<sub>2</sub></sup> and <strong>m<sup>2</sup></strong> and a<sup> </sup>b</p>');
+    const nested = read(
+      '<p>10<sup>2<sup>3</sup></sup>, e<sup>x<sub>2</sub></sup> and <strong>m<sup>2</sup></strong> and a<sup> </sup>b</p>'
+    );
     expect(nested.text).toEqual(['10^(2³), e^(x₂) and m² and a b']);
     expect(nested.blocks[0]).toMatchObject({ spans: expect.arrayContaining([{ text: 'm²', strong: true }]) });
     expect(nested.report.raised).toBe(5);
@@ -306,18 +404,28 @@ describe('formatting post text has no form for (#1506)', () => {
   });
 
   it('writes superscripts and subscripts on the line in a picture’s caption', () => {
-    const { blocks, notes } = read('<figure><img src="c.jpg" alt="Gas"><figcaption>CO<sub>2</sub> at 10<sup>-1.5</sup>2 and 10<sup>2<sup>3</sup></sup>, <del>old</del></figcaption></figure>', { autop: true });
+    const { blocks, notes } = read(
+      '<figure><img src="c.jpg" alt="Gas"><figcaption>CO<sub>2</sub> at 10<sup>-1.5</sup>2 and 10<sup>2<sup>3</sup></sup>, <del>old</del></figcaption></figure>',
+      { autop: true }
+    );
     expect(blocks).toEqual([{ type: 'image', assetId: 'm:c.jpg', alt: 'Gas', caption: 'CO₂ at 10^(-1.5)2 and 10^(2³), old' }]);
-    expect(notes).toEqual(['4 superscripts and subscripts became ordinary text on the line.', 'Kept a struck-through passage as ordinary text, no longer struck through.']);
+    expect(notes).toEqual([
+      '4 superscripts and subscripts became ordinary text on the line.',
+      'Kept a struck-through passage as ordinary text, no longer struck through.'
+    ]);
     // Pictures that share a caption show none: nothing of it is said to be kept.
-    expect(read('<figure><img src="a.jpg" alt="A"><img src="b.jpg" alt="B"><figcaption>10<sup>6</sup></figcaption></figure>').notes).toEqual([]);
+    expect(
+      read('<figure><img src="a.jpg" alt="A"><img src="b.jpg" alt="B"><figcaption>10<sup>6</sup></figcaption></figure>').notes
+    ).toEqual([]);
   });
 
   it('keeps a superscript’s link, as a footnote marker has', () => {
     expect(read('<p>October<sup><a href="https://example.com/#fn1">1</a></sup></p>').blocks).toEqual([
       { type: 'p', spans: [{ text: 'October' }, { text: '¹', link: { type: 'url', target: 'https://example.com/#fn1' } }] }
     ]);
-    expect(read('<p>October<sup><a href="https://example.com/#fn1">1</a></sup></p>').notes).toEqual(['A superscript or subscript became ordinary text on the line.']);
+    expect(read('<p>October<sup><a href="https://example.com/#fn1">1</a></sup></p>').notes).toEqual([
+      'A superscript or subscript became ordinary text on the line.'
+    ]);
     expect(read('<p>October<a href="https://example.com/#fn1"><sup>1</sup></a></p>').blocks).toEqual([
       { type: 'p', spans: [{ text: 'October' }, { text: '¹', link: { type: 'url', target: 'https://example.com/#fn1' } }] }
     ]);
@@ -328,13 +436,18 @@ describe('formatting post text has no form for (#1506)', () => {
       '<p>Text with <u>underline</u>, <s>strike</s>, H<sub>2</sub>O and m<sup>2</sup>, and <mark>highlight</mark>.</p>\n<!-- wp:code -->\n<pre class="wp-block-code"><code>model &lt;- lmer(yield ~ treatment + (1|block), data = trials)</code></pre>\n<!-- /wp:code -->',
       { autop: true }
     );
-    expect(text).toEqual(['Text with underline, strike, H₂O and m², and highlight.', 'model <- lmer(yield ~ treatment + (1|block), data = trials)']);
+    expect(text).toEqual([
+      'Text with underline, strike, H₂O and m², and highlight.',
+      'model <- lmer(yield ~ treatment + (1|block), data = trials)'
+    ]);
     // The block of code stays one (#1880): nothing of it is said.
     expect(notes).toEqual([
       '2 superscripts and subscripts became ordinary text on the line.',
       'Kept a struck-through passage as ordinary text, no longer struck through.'
     ]);
-    expect(read('<p><del>12%</del> 21%, <strike>a</strike> and <s></s></p><pre>a</pre><pre>b</pre><p><sup> </sup></p>').notes).toEqual(['Kept 2 struck-through passages as ordinary text, no longer struck through.']);
+    expect(read('<p><del>12%</del> 21%, <strike>a</strike> and <s></s></p><pre>a</pre><pre>b</pre><p><sup> </sup></p>').notes).toEqual([
+      'Kept 2 struck-through passages as ordinary text, no longer struck through.'
+    ]);
     expect(read('<p>Plain <strong>bold</strong> text.</p>').notes).toEqual([]);
     // Preformatted text in a table cell keeps its lines in the cell.
     const cell = read('<table><tr><td><pre>a\nb</pre></td></tr></table>', { autop: true });
@@ -356,7 +469,9 @@ describe('formatting post text has no form for (#1506)', () => {
     expect(md('**a ~~b ~ c** then:~~remove A~~; keep B:~~remove C~~.').text).toEqual(['a ~~b ~ c then:remove A; keep B:remove C.']);
     expect(md('~~**bold** gone~~').notes).toEqual(['Kept a struck-through passage as ordinary text, no longer struck through.']);
     const tasks = md('- [ ] task\n- [x] done\n- [X] **also**\n- [ ] ---');
-    expect(tasks.blocks).toEqual([{ type: 'check', items: [[{ text: 'task' }], [{ text: 'done' }], [{ text: 'also', strong: true }], [{ text: '---' }]] }]);
+    expect(tasks.blocks).toEqual([
+      { type: 'check', items: [[{ text: 'task' }], [{ text: 'done' }], [{ text: 'also', strong: true }], [{ text: '---' }]] }
+    ]);
     expect(tasks.notes).toEqual(['Left out the tick of 2 done tasks: a check list shows every item alike.']);
     expect(md('- [ ] a\n- [ ] b').notes).toEqual([]);
     // A list with only some task items, or tasks inside a list (a list of its own in the item), keep their markers as written.
@@ -377,7 +492,9 @@ describe('formatting post text has no form for (#1506)', () => {
     expect(md('- \\[x] literal').blocks).toEqual([{ type: 'ul', items: [[{ text: '[x] literal' }]] }]);
     expect(md('- [x]\n  done').blocks).toEqual([{ type: 'check', items: [[{ text: 'done' }]] }]);
     // GitHub's own task list markup is a form's checkboxes, not this reader's check list.
-    expect(read('<ul class="contains-task-list"><li><input type="checkbox" checked>Done</li></ul>').blocks).toEqual([{ type: 'ul', items: [[{ text: 'Done' }]] }]);
+    expect(read('<ul class="contains-task-list"><li><input type="checkbox" checked>Done</li></ul>').blocks).toEqual([
+      { type: 'ul', items: [[{ text: 'Done' }]] }
+    ]);
     // A fenced block of code stays one, its lines and spaces as written, and a fence inside a longer fence is its text (#1880).
     expect(md('```\nx\n```').notes).toEqual([]);
     expect(md('````js\n  ```\n  y\n````').blocks).toEqual([{ type: 'pre', spans: [{ text: '  ```\n  y' }], lang: 'js' }]);
@@ -395,13 +512,26 @@ describe('formatting post text has no form for (#1506)', () => {
       }
     ]);
     // Nested items keep their depth, and a fenced block keeps its tabs and what a reference definition looks like in it.
-    expect(md('- A\n  - B\n    - C').blocks).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }]] }, { type: 'ul', depth: 2, items: [[{ text: 'C' }]] }]);
-    expect(md('```\n\tif (a)\n```js\n[example]: /target\n```').blocks).toEqual([{ type: 'pre', spans: [{ text: '\tif (a)\n```js\n[example]: /target' }] }]);
-    expect(md('9. A\n10. B\n\n       - C').blocks).toEqual([{ type: 'ol', items: [[{ text: 'A' }], [{ text: 'B' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'C' }]] }]);
+    expect(md('- A\n  - B\n    - C').blocks).toEqual([
+      { type: 'ul', items: [[{ text: 'A' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: 'B' }]] },
+      { type: 'ul', depth: 2, items: [[{ text: 'C' }]] }
+    ]);
+    expect(md('```\n\tif (a)\n```js\n[example]: /target\n```').blocks).toEqual([
+      { type: 'pre', spans: [{ text: '\tif (a)\n```js\n[example]: /target' }] }
+    ]);
+    expect(md('9. A\n10. B\n\n       - C').blocks).toEqual([
+      { type: 'ol', items: [[{ text: 'A' }], [{ text: 'B' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: 'C' }]] }
+    ]);
     // A table larger than a post's table can be keeps its words, a row a paragraph, and the review says so.
     const big = read(`<table><tr>${Array.from({ length: 31 }, (_, i) => `<td>c${i}</td>`).join('')}</tr></table>`);
     expect(big.blocks).toEqual([{ type: 'p', spans: [{ text: Array.from({ length: 31 }, (_, i) => `c${i}`).join(' · ') }] }]);
     expect(big.notes).toEqual(['A table too large for a post’s table became plain lines of text.']);
-    expect(md('Above\n\n---\n\nBelow').blocks).toEqual([{ type: 'p', spans: [{ text: 'Above' }] }, { type: 'hr' }, { type: 'p', spans: [{ text: 'Below' }] }]);
+    expect(md('Above\n\n---\n\nBelow').blocks).toEqual([
+      { type: 'p', spans: [{ text: 'Above' }] },
+      { type: 'hr' },
+      { type: 'p', spans: [{ text: 'Below' }] }
+    ]);
   });
 });

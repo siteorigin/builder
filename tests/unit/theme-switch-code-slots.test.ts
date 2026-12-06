@@ -46,7 +46,12 @@ const NONE = splitSource('', '');
 /** Foundation Alt's Split layout as a code component with this source, keeping the managed one's contract. */
 function codeSplit(base: ComponentDefinition, source: string): ComponentDefinition {
   const { tree: _tree, ...rest } = structuredClone(base);
-  return { ...rest, kind: 'code', source, sourcePath: `src/lib/components/theme/SplitLayout-${base.id.split('.')[0]}.svelte` } as ComponentDefinition;
+  return {
+    ...rest,
+    kind: 'code',
+    source,
+    sourcePath: `src/lib/components/theme/SplitLayout-${base.id.split('.')[0]}.svelte`
+  } as ComponentDefinition;
 }
 
 /** A blank site with a Split layout on Home holding a paragraph in each of its two slots. */

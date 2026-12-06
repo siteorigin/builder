@@ -57,7 +57,9 @@ export interface RedesignCarried {
 
 /** Every file of the project a library record names: its own, its copies, and the picture an edit was made from. */
 export function assetRecordFiles(a: AssetRecord): string[] {
-  return [a.file, ...(a.variants ?? []).map((v) => v.file), ...(a.edit?.source?.file ? [a.edit.source.file] : [])].filter((f): f is string => typeof f === 'string' && f.startsWith('static/assets/'));
+  return [a.file, ...(a.variants ?? []).map((v) => v.file), ...(a.edit?.source?.file ? [a.edit.source.file] : [])].filter(
+    (f): f is string => typeof f === 'string' && f.startsWith('static/assets/')
+  );
 }
 
 /**

@@ -28,13 +28,26 @@ const inst = (s: ProjectState, id: string) => home(s).nodes[id] as InstanceNode;
 /** The business starter, with the home page's sections found by their component. */
 function project() {
   const s = createStarterState('business', 'Test', false);
-  s.assets.assets.a1 = { id: 'a1', name: 'Studio', file: 'static/assets/studio.jpg', mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' };
+  s.assets.assets.a1 = {
+    id: 'a1',
+    name: 'Studio',
+    file: 'static/assets/studio.jpg',
+    mime: 'image/jpeg',
+    bytes: 1,
+    width: 10,
+    height: 10,
+    hash: 'x',
+    kind: 'image',
+    createdAt: ''
+  };
   const find = (componentId: string) => home(s).rootIds.find((id) => s.components[inst(s, id).definitionId]?.componentId === componentId)!;
   return { s, find };
 }
 
 const swap = (s: ProjectState, nodeId: string, target: { componentId?: string; definitionId?: string }, allowDrops?: boolean) =>
-  applyOperations(s, [{ type: 'instance.swapComponent', owner: owner(s), nodeId, ...target, ...(allowDrops ? { allowDrops } : {}) } as EditOperation]);
+  applyOperations(s, [
+    { type: 'instance.swapComponent', owner: owner(s), nodeId, ...target, ...(allowDrops ? { allowDrops } : {}) } as EditOperation
+  ]);
 
 /**
  * A hero built in the editor, as the project's own, with the content properties of `like` (the split hero): its
@@ -47,7 +60,13 @@ function editorHero(s: ProjectState, componentId: string, name: string, at: { an
     category: 'hero',
     properties: structuredClone(like.properties),
     parts: { root: { nodeId: 'root', label: 'Section' } },
-    variantAxes: { tone: { label: 'Tone', default: at.tone ?? 'default', options: { default: { label: 'Default' }, muted: { label: 'Soft background' }, inverse: { label: 'Dark' } } } },
+    variantAxes: {
+      tone: {
+        label: 'Tone',
+        default: at.tone ?? 'default',
+        options: { default: { label: 'Default' }, muted: { label: 'Soft background' }, inverse: { label: 'Dark' } }
+      }
+    },
     build: (b) => b.el('root', 'section', { anchor: at.anchor }, [b.text('heading', { $prop: 'headingLevel' }, { $prop: 'heading' })])
   });
 }
@@ -78,7 +97,11 @@ function planFrom(s: ProjectState, componentId: string, props: Record<string, un
 }
 
 function newErrors(before: ProjectState, after: ProjectState) {
-  const was = new Set(validateState(before).filter((d) => d.severity === 'error').map((d) => `${d.code}:${d.message}`));
+  const was = new Set(
+    validateState(before)
+      .filter((d) => d.severity === 'error')
+      .map((d) => `${d.code}:${d.message}`)
+  );
   return validateState(after).filter((d) => d.severity === 'error' && !was.has(`${d.code}:${d.message}`));
 }
 
@@ -102,17 +125,30 @@ describe('instance.swapComponent', () => {
     expect(now.definitionId).toBe('foundation.hero.centered');
     expect(home(r.state).rootIds.indexOf(id)).toBe(at);
     expect(home(r.state).rootIds).toEqual(home(s).rootIds);
-    for (const key of ['eyebrow', 'heading', 'headingLevel', 'lead', 'primaryLabel', 'primaryLink', 'secondaryLabel', 'secondaryLink']) expect(now.props[key], key).toEqual(was[key]);
+    for (const key of ['eyebrow', 'heading', 'headingLevel', 'lead', 'primaryLabel', 'primaryLink', 'secondaryLabel', 'secondaryLink'])
+      expect(now.props[key], key).toEqual(was[key]);
     // A centered hero has no picture: an empty one goes without a word.
     expect(now.props).not.toHaveProperty('image');
-    expect(now).toMatchObject({ name: 'Opening', variants: { tone: 'muted' }, overrides: { root: { base: { paddingBlock: { token: 'space.lg' } } } } });
+    expect(now).toMatchObject({
+      name: 'Opening',
+      variants: { tone: 'muted' },
+      overrides: { root: { base: { paddingBlock: { token: 'space.lg' } } } }
+    });
     // Its layout option has no counterpart in the new design.
     expect(now.variants).toEqual({ tone: 'muted' });
     expect(now.props.headingLevel).toBe('h2');
     // Styles of the section stay; those of its picture have no part to go to.
     expect(now.overrides).toEqual({ root: { base: { paddingBlock: { token: 'space.lg' } } } });
-    expect(r.results[0]).toMatchObject({ nodeId: id, from: 'Opening', definitionId: 'foundation.hero.centered', dropped: [], restyled: ['Layout: Image first on wide screens', 'Styles of Image'] });
-    expect(r.results[0].kept).toEqual(expect.arrayContaining(['Eyebrow', 'Heading', 'Supporting text', 'Primary button label', 'Primary button link']));
+    expect(r.results[0]).toMatchObject({
+      nodeId: id,
+      from: 'Opening',
+      definitionId: 'foundation.hero.centered',
+      dropped: [],
+      restyled: ['Layout: Image first on wide screens', 'Styles of Image']
+    });
+    expect(r.results[0].kept).toEqual(
+      expect.arrayContaining(['Eyebrow', 'Heading', 'Supporting text', 'Primary button label', 'Primary button link'])
+    );
     // The new design was installed and locked, as inserting it would.
     expect(r.state.components['foundation.hero.centered']).toBeDefined();
     expect(r.state.themeLock.components['foundation.hero.centered']).toBeDefined();
@@ -153,7 +189,12 @@ describe('instance.swapComponent', () => {
     if (def.type === 'string') def.multiline = true;
     inst(s, id).props.lead = 'Two *stars* and a [bracket](here)\n\n- not a list';
     const r = swap(s, id, { componentId: 'content.text' }, true);
-    expect(r.results[0].dropped).toEqual(['Primary button label', 'Primary button link', 'Secondary button label', 'Secondary button link']);
+    expect(r.results[0].dropped).toEqual([
+      'Primary button label',
+      'Primary button link',
+      'Secondary button label',
+      'Secondary button link'
+    ]);
     const now = inst(r.state, id);
     expect(now.definitionId).toBe('foundation.content.text');
     expect(now.props.eyebrow).toBe(inst(s, id).props.eyebrow);
@@ -168,7 +209,9 @@ describe('instance.swapComponent', () => {
     const { s, find } = project();
     const id = find('hero.split');
     inst(s, id).props.image = { assetId: 'a1', alt: 'Living room' };
-    expect(() => swap(s, id, { componentId: 'hero.centered' })).toThrow(/would drop Image: the new design has no place for it\. Pick another design, or remove that content first if it should go\.$/);
+    expect(() => swap(s, id, { componentId: 'hero.centered' })).toThrow(
+      /would drop Image: the new design has no place for it\. Pick another design, or remove that content first if it should go\.$/
+    );
     const r = swap(s, id, { componentId: 'hero.centered' }, true);
     expect(inst(r.state, id).definitionId).toBe('foundation.hero.centered');
     expect(r.results[0].dropped).toEqual(['Image']);
@@ -179,7 +222,9 @@ describe('instance.swapComponent', () => {
     inst(s, media).props.linkLabel = '';
     inst(s, media).props.body = [{ type: 'p', spans: [{ text: 'Bold', strong: true }, { text: ' claim' }] }];
     expect(() => swap(s, media, { componentId: 'hero.centered' })).toThrow(/Text \(its formatting/);
-    inst(s, media).props.body = [{ type: 'p', spans: [{ text: 'See ' }, { text: 'us', link: { type: 'url', target: 'https://example.com' } }] }];
+    inst(s, media).props.body = [
+      { type: 'p', spans: [{ text: 'See ' }, { text: 'us', link: { type: 'url', target: 'https://example.com' } }] }
+    ];
     expect(() => swap(s, media, { componentId: 'hero.centered' })).toThrow(/Text \(its formatting, links/);
     // A paragraph broken over lines (an address) keeps its break in text that takes several lines, and has no plain
     // form in text of one line.
@@ -212,13 +257,28 @@ describe('instance.swapComponent', () => {
     const id = find('features.grid');
     const first = (inst(s, id).props.items as ListItem[])[0];
     // Eight cards, two more than a pricing table holds.
-    const items = Array.from({ length: 8 }, (_, i) => ({ ...first, id: `i_card${i}`, title: `Card ${i}`, description: `About ${i}`, linkLabel: `More ${i}`, link: { type: 'url', target: `https://example.com/${i}` } }));
+    const items = Array.from({ length: 8 }, (_, i) => ({
+      ...first,
+      id: `i_card${i}`,
+      title: `Card ${i}`,
+      description: `About ${i}`,
+      linkLabel: `More ${i}`,
+      link: { type: 'url', target: `https://example.com/${i}` }
+    }));
     inst(s, id).props.items = items;
-    expect(() => swap(s, id, { componentId: 'pricing.plans' })).toThrow(/would drop Cards \(2 items past the new limit of 6\); Cards → Icon/);
+    expect(() => swap(s, id, { componentId: 'pricing.plans' })).toThrow(
+      /would drop Cards \(2 items past the new limit of 6\); Cards → Icon/
+    );
     const r = swap(s, id, { componentId: 'pricing.plans' }, true);
     const plans = inst(r.state, id).props.plans as ListItem[];
     expect(plans.map((p) => p.id)).toEqual(items.slice(0, 6).map((it) => it.id));
-    for (const [i, p] of plans.entries()) expect(p).toMatchObject({ name: `Card ${i}`, description: `About ${i}`, actionLabel: `More ${i}`, actionLink: { type: 'url', target: `https://example.com/${i}` } });
+    for (const [i, p] of plans.entries())
+      expect(p).toMatchObject({
+        name: `Card ${i}`,
+        description: `About ${i}`,
+        actionLabel: `More ${i}`,
+        actionLink: { type: 'url', target: `https://example.com/${i}` }
+      });
     expect(r.results[0].dropped).toEqual(['Cards', 'Cards → Icon']);
     const field = catalogueComponent(s.site.themeId, 'pricing.plans')!.properties.plans;
     expect(plans[0].price).toEqual(field.type === 'list' ? field.fields.price.default : undefined);
@@ -229,13 +289,25 @@ describe('instance.swapComponent', () => {
     const { s } = project();
     const placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'features.grid' }]);
     const id = placed.results[0].nodeId as string;
-    const cards = Array.from({ length: 4 }, (_, i) => ({ id: `i_card${i}`, icon: '', title: `Card ${i}`, description: `About ${i}`, linkLabel: `More ${i}`, link: { type: 'url', target: `https://example.com/${i}` } }));
+    const cards = Array.from({ length: 4 }, (_, i) => ({
+      id: `i_card${i}`,
+      icon: '',
+      title: `Card ${i}`,
+      description: `About ${i}`,
+      linkLabel: `More ${i}`,
+      link: { type: 'url', target: `https://example.com/${i}` }
+    }));
     inst(placed.state, id).props.items = cards;
     const r = swap(placed.state, id, { componentId: 'tabs.showcase' });
     const tabs = inst(r.state, id).props.tabs as ListItem[];
     expect(tabs.map((t) => t.id)).toEqual(cards.map((c) => c.id));
     for (const [i, t] of tabs.entries())
-      expect(t).toMatchObject({ heading: `Card ${i}`, copy: [{ type: 'p', spans: [{ text: `About ${i}` }] }], actionLabel: `More ${i}`, actionLink: { type: 'url', target: `https://example.com/${i}` } });
+      expect(t).toMatchObject({
+        heading: `Card ${i}`,
+        copy: [{ type: 'p', spans: [{ text: `About ${i}` }] }],
+        actionLabel: `More ${i}`,
+        actionLink: { type: 'url', target: `https://example.com/${i}` }
+      });
     expect(r.results[0]).toMatchObject({ dropped: [] });
     expect(r.results[0].kept).toEqual(expect.arrayContaining(['Tabs']));
     expect(newErrors(placed.state, r.state)).toEqual([]);
@@ -244,7 +316,13 @@ describe('instance.swapComponent', () => {
     expect(returned.results[0].dropped).toEqual(['Tabs → Tab label']);
     const back = inst(returned.state, id).props.items as ListItem[];
     expect(back.map((c) => c.id)).toEqual(cards.map((c) => c.id));
-    for (const [i, c] of back.entries()) expect(c).toMatchObject({ title: `Card ${i}`, description: `About ${i}`, linkLabel: `More ${i}`, link: { type: 'url', target: `https://example.com/${i}` } });
+    for (const [i, c] of back.entries())
+      expect(c).toMatchObject({
+        title: `Card ${i}`,
+        description: `About ${i}`,
+        linkLabel: `More ${i}`,
+        link: { type: 'url', target: `https://example.com/${i}` }
+      });
 
     // Process steps become tabs the same way, and a card's description becomes a checklist point.
     const steps = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'content.steps' }]);
@@ -252,7 +330,9 @@ describe('instance.swapComponent', () => {
     const was = inst(steps.state, sid).props.steps as ListItem[];
     const asTabs = inst(swap(steps.state, sid, { componentId: 'tabs.showcase' }, true).state, sid).props.tabs as ListItem[];
     expect(was.length).toBeGreaterThan(1);
-    expect(asTabs.map((t) => [t.id, t.heading, t.copy])).toEqual(was.map((st) => [st.id, st.title, [{ type: 'p', spans: [{ text: st.description }] }]]));
+    expect(asTabs.map((t) => [t.id, t.heading, t.copy])).toEqual(
+      was.map((st) => [st.id, st.title, [{ type: 'p', spans: [{ text: st.description }] }]])
+    );
     const asPoints = inst(swap(placed.state, id, { componentId: 'content.media' }, true).state, id).props.points as ListItem[];
     expect(asPoints.map((p) => p.text)).toEqual(cards.map((c) => c.description));
 
@@ -265,26 +345,62 @@ describe('instance.swapComponent', () => {
   it('carries a hero’s second action to the secondary link of content with an image, and back (#2202)', () => {
     const { s, find } = project();
     const id = find('hero.split');
-    Object.assign(inst(s, id).props, { primaryLabel: 'Book', primaryLink: { type: 'url', target: 'https://example.com/book' }, secondaryLabel: 'See work', secondaryLink: { type: 'url', target: 'https://example.com/work' } });
+    Object.assign(inst(s, id).props, {
+      primaryLabel: 'Book',
+      primaryLink: { type: 'url', target: 'https://example.com/book' },
+      secondaryLabel: 'See work',
+      secondaryLink: { type: 'url', target: 'https://example.com/work' }
+    });
     const r = swap(s, id, { componentId: 'content.media' });
-    expect(inst(r.state, id).props).toMatchObject({ actionLabel: 'Book', actionLink: { type: 'url', target: 'https://example.com/book' }, linkLabel: 'See work', link: { type: 'url', target: 'https://example.com/work' } });
+    expect(inst(r.state, id).props).toMatchObject({
+      actionLabel: 'Book',
+      actionLink: { type: 'url', target: 'https://example.com/book' },
+      linkLabel: 'See work',
+      link: { type: 'url', target: 'https://example.com/work' }
+    });
     expect(r.results[0].dropped).toEqual([]);
     const back = swap(r.state, id, { componentId: 'cta.banner' }, true);
-    expect(inst(back.state, id).props).toMatchObject({ primaryLabel: 'Book', primaryLink: { type: 'url', target: 'https://example.com/book' }, secondaryLabel: 'See work', secondaryLink: { type: 'url', target: 'https://example.com/work' } });
+    expect(inst(back.state, id).props).toMatchObject({
+      primaryLabel: 'Book',
+      primaryLink: { type: 'url', target: 'https://example.com/book' },
+      secondaryLabel: 'See work',
+      secondaryLink: { type: 'url', target: 'https://example.com/work' }
+    });
     // A design with one action takes the primary one, never the second.
     const one = swap(s, id, { componentId: 'content.steps' }, true);
-    expect(inst(one.state, id).props).toMatchObject({ actionLabel: 'Book', actionLink: { type: 'url', target: 'https://example.com/book' } });
+    expect(inst(one.state, id).props).toMatchObject({
+      actionLabel: 'Book',
+      actionLink: { type: 'url', target: 'https://example.com/book' }
+    });
     // A card's only link is its main action, never the second one of a design with both, whatever it is called.
-    const card = planFrom(s, 'block.feature', { linkLabel: 'Read more', link: { type: 'url', target: 'https://example.com/more' } }, 'content.media');
+    const card = planFrom(
+      s,
+      'block.feature',
+      { linkLabel: 'Read more', link: { type: 'url', target: 'https://example.com/more' } },
+      'content.media'
+    );
     expect(card.props).toMatchObject({ actionLabel: 'Read more', actionLink: { type: 'url', target: 'https://example.com/more' } });
     expect(card.props.linkLabel).not.toBe('Read more');
-    const media = planFrom(s, 'content.media', { actionLabel: 'Book', actionLink: { type: 'url', target: 'https://example.com/book' }, linkLabel: 'See work', link: { type: 'url', target: 'https://example.com/work' } }, 'block.feature');
+    const media = planFrom(
+      s,
+      'content.media',
+      {
+        actionLabel: 'Book',
+        actionLink: { type: 'url', target: 'https://example.com/book' },
+        linkLabel: 'See work',
+        link: { type: 'url', target: 'https://example.com/work' }
+      },
+      'block.feature'
+    );
     expect(media.props).toMatchObject({ linkLabel: 'Book', link: { type: 'url', target: 'https://example.com/book' } });
     // A link is a second action only beside another link: a plain-text property that shares an action's name doesn't make it one.
     const tagged = structuredClone(catalogueComponent(s.site.themeId, 'block.feature')!);
     tagged.properties.actionLink = { type: 'string', label: 'Analytics name', default: '' };
     const plain = { ...tagged, id: 'foundation.block.feature-tagged' } as ComponentDefinition;
-    expect(planFrom(s, 'block.feature', { link: { type: 'url', target: 'https://example.com/more' } }, plain).props.link).toEqual({ type: 'url', target: 'https://example.com/more' });
+    expect(planFrom(s, 'block.feature', { link: { type: 'url', target: 'https://example.com/more' } }, plain).props.link).toEqual({
+      type: 'url',
+      target: 'https://example.com/more'
+    });
   });
 
   it('carries gallery and carousel captions into the descriptions of steps with pictures (#2202)', () => {
@@ -295,7 +411,11 @@ describe('instance.swapComponent', () => {
     ] as const) {
       const placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId }]);
       const id = placed.results[0].nodeId as string;
-      const items = Array.from({ length: 3 }, (_, i) => ({ id: `i_pic${i}`, image: { assetId: 'a1', alt: `Room ${i}` }, caption: `Caption ${i}` }));
+      const items = Array.from({ length: 3 }, (_, i) => ({
+        id: `i_pic${i}`,
+        image: { assetId: 'a1', alt: `Room ${i}` },
+        caption: `Caption ${i}`
+      }));
       inst(placed.state, id).props[list] = items;
       const r = swap(placed.state, id, { componentId: 'content.steps-media' });
       expect(r.results[0].dropped).toEqual([]);
@@ -317,7 +437,9 @@ describe('instance.swapComponent', () => {
     const { s } = project();
     const placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'faq.list' }]);
     const id = placed.results[0].nodeId as string;
-    expect(swap(placed.state, id, { componentId: 'content.steps' }, true).results[0].restyled).not.toEqual(expect.arrayContaining([expect.stringMatching(/structured data/)]));
+    expect(swap(placed.state, id, { componentId: 'content.steps' }, true).results[0].restyled).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/structured data/)])
+    );
     inst(placed.state, id).props.structuredData = false;
     const r = swap(placed.state, id, { componentId: 'content.steps' });
     expect(r.results[0]).toMatchObject({ dropped: [] });
@@ -351,9 +473,30 @@ describe('instance.swapComponent', () => {
     const id = find('features.grid');
     const query = { collectionId: 'services', sort: [{ field: 'title' }], limit: 6 };
     const s = applyOperations(base, [
-      { type: 'collection.create', collectionId: 'services', kind: 'structured', singularName: 'Service', hasBody: false, pages: { detail: false, archive: false }, fields: { summary: { type: 'string', label: 'Summary' } } },
-      { type: 'entry.create', collectionId: 'services', entryId: 'en_plan', title: 'Planning', draft: false, values: { summary: 'Drawings and permits.' } },
-      { type: 'instance.setListSource', owner: owner(base), nodeId: id, prop: 'items', source: { query, fields: { title: 'title', description: 'field.summary' } } }
+      {
+        type: 'collection.create',
+        collectionId: 'services',
+        kind: 'structured',
+        singularName: 'Service',
+        hasBody: false,
+        pages: { detail: false, archive: false },
+        fields: { summary: { type: 'string', label: 'Summary' } }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'services',
+        entryId: 'en_plan',
+        title: 'Planning',
+        draft: false,
+        values: { summary: 'Drawings and permits.' }
+      },
+      {
+        type: 'instance.setListSource',
+        owner: owner(base),
+        nodeId: id,
+        prop: 'items',
+        source: { query, fields: { title: 'title', description: 'field.summary' } }
+      }
     ] as EditOperation[]).state;
     const steps = swapTarget(s, { componentId: 'content.steps' })!;
     const plan = planSwap(s, owner(s), home(s), inst(s, id), steps);
@@ -371,8 +514,13 @@ describe('instance.swapComponent', () => {
 
     // A design with no list for the cards drops the connection with them, said, and refused unless allowed.
     const hero = swapTarget(s, { componentId: 'hero.centered' })!;
-    expect(planSwap(s, owner(s), home(s), inst(s, id), hero).dropped).toContainEqual({ label: 'Cards from Services', reason: 'the new design has no list to show the collection' });
-    expect(() => swap(s, id, { componentId: 'hero.centered' })).toThrow(/Cards from Services \(the new design has no list to show the collection\)/);
+    expect(planSwap(s, owner(s), home(s), inst(s, id), hero).dropped).toContainEqual({
+      label: 'Cards from Services',
+      reason: 'the new design has no list to show the collection'
+    });
+    expect(() => swap(s, id, { componentId: 'hero.centered' })).toThrow(
+      /Cards from Services \(the new design has no list to show the collection\)/
+    );
     const gone = swap(s, id, { componentId: 'hero.centered' }, true);
     expect(inst(gone.state, id).listSources).toBeUndefined();
     expect(newErrors(s, gone.state)).toEqual([]);
@@ -382,44 +530,97 @@ describe('instance.swapComponent', () => {
     const { s: base, find } = project();
     const grid = find('features.grid');
     const r0 = applyOperations(base, [
-      { type: 'collection.create', collectionId: 'services', kind: 'structured', singularName: 'Service', hasBody: false, pages: { detail: false, archive: false }, fields: { summary: { type: 'string', label: 'Summary' } } },
+      {
+        type: 'collection.create',
+        collectionId: 'services',
+        kind: 'structured',
+        singularName: 'Service',
+        hasBody: false,
+        pages: { detail: false, archive: false },
+        fields: { summary: { type: 'string', label: 'Summary' } }
+      },
       { type: 'node.insert', owner: owner(base), parentId: null, componentId: 'blog.posts' }
     ] as EditOperation[]);
     const posts = r0.results[1].nodeId as string;
     const query = { collectionId: 'services' };
     const s = applyOperations(r0.state, [
-      { type: 'instance.setListSource', owner: owner(base), nodeId: posts, prop: 'items', source: { query, fields: { title: 'title', excerpt: 'field.summary' }, browse: true } },
-      { type: 'instance.setListSource', owner: owner(base), nodeId: grid, prop: 'items', source: { query, fields: { title: 'title', linkLabel: 'field.summary' } } }
+      {
+        type: 'instance.setListSource',
+        owner: owner(base),
+        nodeId: posts,
+        prop: 'items',
+        source: { query, fields: { title: 'title', excerpt: 'field.summary' }, browse: true }
+      },
+      {
+        type: 'instance.setListSource',
+        owner: owner(base),
+        nodeId: grid,
+        prop: 'items',
+        source: { query, fields: { title: 'title', linkLabel: 'field.summary' } }
+      }
     ] as EditOperation[]).state;
     const list = swap(s, posts, { componentId: 'blog.featured' });
-    expect(inst(list.state, posts).listSources).toEqual({ items: { query, fields: { excerpt: 'field.summary', title: 'title' }, browse: true } });
+    expect(inst(list.state, posts).listSources).toEqual({
+      items: { query, fields: { excerpt: 'field.summary', title: 'title' }, browse: true }
+    });
     expect(newErrors(s, list.state)).toEqual([]);
     // A list filled by hand that shows the same fields takes the connection too, saying nothing of the feed it overrode.
     const fromPosts = swap(s, posts, { componentId: 'content.steps' });
-    expect(inst(fromPosts.state, posts).listSources).toEqual({ steps: { query, fields: { description: 'field.summary', title: 'title' }, browse: true } });
+    expect(inst(fromPosts.state, posts).listSources).toEqual({
+      steps: { query, fields: { description: 'field.summary', title: 'title' }, browse: true }
+    });
     expect(fromPosts.results[0].dropped).toEqual([]);
     expect(newErrors(s, fromPosts.state)).toEqual([]);
     // A list whose items each need a field the connection leaves unfilled cannot show it: that goes, said.
-    const unnamed = applyOperations(s, [{ type: 'instance.setListSource', owner: owner(s), nodeId: grid, prop: 'items', source: { query, fields: { description: 'field.summary' } } }] as EditOperation[]).state;
+    const unnamed = applyOperations(s, [
+      {
+        type: 'instance.setListSource',
+        owner: owner(s),
+        nodeId: grid,
+        prop: 'items',
+        source: { query, fields: { description: 'field.summary' } }
+      }
+    ] as EditOperation[]).state;
     const team = planSwap(unnamed, owner(s), home(unnamed), inst(unnamed, grid), swapTarget(unnamed, { componentId: 'team.grid' })!);
     expect(team.listSources).toBeUndefined();
-    expect(team.dropped).toContainEqual({ label: 'Cards from Services', reason: '“Team” leaves “Name” of “People” unfilled, which every item needs: choose the entry field that fills it.' });
+    expect(team.dropped).toContainEqual({
+      label: 'Cards from Services',
+      reason: '“Team” leaves “Name” of “People” unfilled, which every item needs: choose the entry field that fills it.'
+    });
     // The steps have no link label to show the summary in: that goes, said, while the titles stay connected.
     const steps = planSwap(s, owner(s), home(s), inst(s, grid), swapTarget(s, { componentId: 'content.steps' })!);
     expect(steps.listSources).toEqual({ steps: { query, fields: { title: 'title' } } });
-    expect(steps.dropped).toContainEqual({ label: 'Cards from Services → Link label', reason: 'the new design’s Steps have no place for it' });
+    expect(steps.dropped).toContainEqual({
+      label: 'Cards from Services → Link label',
+      reason: 'the new design’s Steps have no place for it'
+    });
   });
 
   it('changes Posts to Featured post freely while its Read more cue is off, saying only wording the author changed (#2626)', () => {
     const { s } = project();
-    const r0 = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, componentId: 'blog.posts', props: { heading: 'From the studio' } }] as EditOperation[]);
+    const r0 = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), parentId: null, componentId: 'blog.posts', props: { heading: 'From the studio' } }
+    ] as EditOperation[]);
     const posts = r0.results[0].nodeId as string;
     // Its wording waits in the Posts section for the cue, and the page shows none of it.
     const fresh = swap(r0.state, posts, { componentId: 'blog.featured' });
     expect(fresh.results[0]).toMatchObject({ dropped: [], restyled: [] });
     expect(inst(fresh.state, posts).props).toMatchObject({ heading: 'From the studio' });
-    const set = (props: Record<string, unknown>) => applyOperations(r0.state, Object.entries(props).map(([prop, value]) => ({ type: 'instance.setProp', owner: owner(s), nodeId: posts, prop, value })) as EditOperation[]).state;
-    expect(swap(set({ readMoreLabel: 'Keep reading' }), posts, { componentId: 'blog.featured' }).results[0]).toMatchObject({ dropped: [], restyled: ['Read more wording: Keep reading'] });
+    const set = (props: Record<string, unknown>) =>
+      applyOperations(
+        r0.state,
+        Object.entries(props).map(([prop, value]) => ({
+          type: 'instance.setProp',
+          owner: owner(s),
+          nodeId: posts,
+          prop,
+          value
+        })) as EditOperation[]
+      ).state;
+    expect(swap(set({ readMoreLabel: 'Keep reading' }), posts, { componentId: 'blog.featured' }).results[0]).toMatchObject({
+      dropped: [],
+      restyled: ['Read more wording: Keep reading']
+    });
     // Shown under every entry, it is content the new design has no place for.
     const shown = set({ showReadMore: true, readMoreLabel: 'Keep reading' });
     expect(() => swap(shown, posts, { componentId: 'blog.featured' })).toThrow(/would drop Read more wording/);
@@ -438,7 +639,11 @@ describe('instance.swapComponent', () => {
     inst(centered, id).props.note = '';
     const r = swap(centered, id, { definitionId: defId });
     expect(inst(r.state, id).definitionId).toBe(defId);
-    expect(inst(r.state, id).props).toMatchObject({ heading: 'Edited while centered', primaryLink: inst(s, id).props.primaryLink, secondaryLink: { type: 'url', target: 'https://example.com/tour' } });
+    expect(inst(r.state, id).props).toMatchObject({
+      heading: 'Edited while centered',
+      primaryLink: inst(s, id).props.primaryLink,
+      secondaryLink: { type: 'url', target: 'https://example.com/tour' }
+    });
     expect(() => swap(r.state, id, { definitionId: 'proj.missing' })).toThrow(/is not installed/);
     expect(() => swap(r.state, id, { definitionId: defId })).toThrow(/already shows “Studio hero”/);
   });
@@ -446,10 +651,16 @@ describe('instance.swapComponent', () => {
   it('refuses what it cannot change: the shared header, both or neither target, slots the new design lacks, an anchor it cannot show', () => {
     const { s, find } = project();
     const header = s.site.shell.header.rootIds[0];
-    expect(() => applyOperations(s, [{ type: 'instance.swapComponent', owner: { kind: 'shell', id: 'header' }, nodeId: header, componentId: 'hero.split' }])).toThrow(/shared header and footer/);
+    expect(() =>
+      applyOperations(s, [
+        { type: 'instance.swapComponent', owner: { kind: 'shell', id: 'header' }, nodeId: header, componentId: 'hero.split' }
+      ])
+    ).toThrow(/shared header and footer/);
     const hero = find('hero.split');
     expect(() => swap(s, hero, {})).toThrow(/either componentId or definitionId/);
-    expect(() => swap(s, hero, { componentId: 'hero.centered', definitionId: 'foundation.hero.centered' })).toThrow(/either componentId or definitionId/);
+    expect(() => swap(s, hero, { componentId: 'hero.centered', definitionId: 'foundation.hero.centered' })).toThrow(
+      /either componentId or definitionId/
+    );
     expect(() => swap(s, hero, { componentId: 'nope.nope' })).toThrow(/no component "nope.nope"/);
     expect(() => swap(s, hero, { componentId: 'shell.footer' })).toThrow(/shared header and footer/);
     // A section holding content in its slot.
@@ -481,7 +692,9 @@ describe('instance.swapComponent', () => {
     expect(newErrors(st.state, r.state)).toEqual([]);
     // A slot that takes only heroes keeps a hero in it from becoming a call to action.
     r.state.components[band].slots!.content.categories = ['hero'];
-    expect(() => swap(r.state, 'n_inside', { componentId: 'cta.banner' })).toThrow(/The “Content” slot of “Band” takes hero components, not “Call to action”/);
+    expect(() => swap(r.state, 'n_inside', { componentId: 'cta.banner' })).toThrow(
+      /The “Content” slot of “Band” takes hero components, not “Call to action”/
+    );
     expect(() => swap(r.state, 'n_inside', { componentId: 'hero.split' })).not.toThrow();
   });
 
@@ -523,12 +736,18 @@ describe('instance.swapComponent', () => {
     const plain = anchorlessCode(s);
     expect(() => swap(plain.state, id, { definitionId: plain.definitionId }, true)).toThrow(/can’t take the anchor #studio/);
     const contact = editorHero(s, 'hero.contact', 'Contact hero', { anchor: 'contact' }, split);
-    expect(() => swap(s, id, { definitionId: contact.id })).toThrow(/would drop Anchor #studio \(the new design gives the section its own anchor, #contact\)/);
+    expect(() => swap(s, id, { definitionId: contact.id })).toThrow(
+      /would drop Anchor #studio \(the new design gives the section its own anchor, #contact\)/
+    );
     expect(inst(swap(s, id, { definitionId: contact.id }, true).state, id).anchor).toBeUndefined();
     // A list the site fills from its posts has no place in a services grid.
     const withList = addPosts(structuredClone(s), [{ entryId: 'en_kiln', title: 'Our new kiln', publishedAt: '2099-01-02' }]);
-    const news = applyOperations(withList, [{ type: 'node.insert', owner: owner(s), newNodeId: 'n_news', definitionId: addEntryList(withList) }]).state;
-    expect(() => swap(news, 'n_news', { componentId: 'features.grid' })).toThrow(/would drop Posts \(the new design does not fill it from the site's published posts\)/);
+    const news = applyOperations(withList, [
+      { type: 'node.insert', owner: owner(s), newNodeId: 'n_news', definitionId: addEntryList(withList) }
+    ]).state;
+    expect(() => swap(news, 'n_news', { componentId: 'features.grid' })).toThrow(
+      /would drop Posts \(the new design does not fill it from the site's published posts\)/
+    );
     // Another design filled from the posts takes them on, and shows them.
     const listed = swap(news, 'n_news', { componentId: 'blog.posts' }).state;
     expect(inst(listed, 'n_news').definitionId).toBe('foundation.blog.posts');
@@ -590,7 +809,12 @@ describe('instance.swapComponent', () => {
       category: 'content',
       properties: {
         heading: structuredClone(catalogueComponent(s.site.themeId, 'data.table')!.properties.heading),
-        ...Object.fromEntries(Object.entries(tables).map(([k, label]) => [k, { ...structuredClone(catalogueComponent(s.site.themeId, 'data.table')!.properties.table), label }]))
+        ...Object.fromEntries(
+          Object.entries(tables).map(([k, label]) => [
+            k,
+            { ...structuredClone(catalogueComponent(s.site.themeId, 'data.table')!.properties.table), label }
+          ])
+        )
       },
       parts: { root: { nodeId: 'root', label: 'Section' } },
       build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h2', { $prop: 'heading' })])
@@ -598,7 +822,9 @@ describe('instance.swapComponent', () => {
   const HOURS = { columns: [{ id: 'col_day', label: 'Day' }], rows: [{ id: 'row_1', cells: { col_day: [{ text: 'Monday' }] } }] };
   const placedTable = () => {
     const { s } = project();
-    const r = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, componentId: 'data.table', newNodeId: 'n_table', props: { table: HOURS } }] as EditOperation[]);
+    const r = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), parentId: null, componentId: 'data.table', newNodeId: 'n_table', props: { table: HOURS } }
+    ] as EditOperation[]);
     return r.state;
   };
 
@@ -634,8 +860,19 @@ describe('instance.swapComponent', () => {
     // `title` goes to `name` by alias, which leaves one table each.
     const from = tabled(s, 'pricing.titled', { title: 'Titled', extra: 'Extra' });
     const to = tabled(s, 'pricing.named', { name: 'Named', prices: 'Prices' });
-    const plan = planSwap(s, owner(s), home(s), { id: 'n_plan', kind: 'instance', definitionId: from.id, props: { title: HOURS, extra: HOURS } }, to);
-    expect(plan.kept).toEqual(expect.arrayContaining([{ from: 'Titled', to: 'Named' }, { from: 'Extra', to: 'Prices' }]));
+    const plan = planSwap(
+      s,
+      owner(s),
+      home(s),
+      { id: 'n_plan', kind: 'instance', definitionId: from.id, props: { title: HOURS, extra: HOURS } },
+      to
+    );
+    expect(plan.kept).toEqual(
+      expect.arrayContaining([
+        { from: 'Titled', to: 'Named' },
+        { from: 'Extra', to: 'Prices' }
+      ])
+    );
   });
 
   it('carries no table when either side has more than one left unmatched (#3445)', () => {
@@ -647,7 +884,13 @@ describe('instance.swapComponent', () => {
     expect(into.props.prices).toBeUndefined();
     expect(into.props.hours).toBeUndefined();
     const one = tabled(s, 'pricing.one', { fees: 'Fees' });
-    const outOf = planSwap(s, owner(s), home(s), { id: 'n_plan', kind: 'instance', definitionId: two.id, props: { prices: HOURS, hours: HOURS } }, one);
+    const outOf = planSwap(
+      s,
+      owner(s),
+      home(s),
+      { id: 'n_plan', kind: 'instance', definitionId: two.id, props: { prices: HOURS, hours: HOURS } },
+      one
+    );
     expect(outOf.dropped.map((d) => d.label)).toEqual(expect.arrayContaining(['Prices', 'Hours']));
     expect(outOf.props.fees).toBeUndefined();
   });
@@ -682,8 +925,12 @@ describe('instance.swapComponent', () => {
     expect(ids).not.toContain('shell.header');
     expect(ids).not.toContain('shell.footer');
     // Other heroes first, then everything else in Insert's order.
-    expect(choices.filter((c) => c.group === 'Similar sections').map((c) => c.def.componentId)).toEqual(expect.arrayContaining(['hero.centered', 'intro.page']));
-    expect(choices.findIndex((c) => c.group !== 'Similar sections')).toBeGreaterThan(choices.findLastIndex((c) => c.group === 'Similar sections'));
+    expect(choices.filter((c) => c.group === 'Similar sections').map((c) => c.def.componentId)).toEqual(
+      expect.arrayContaining(['hero.centered', 'intro.page'])
+    );
+    expect(choices.findIndex((c) => c.group !== 'Similar sections')).toBeGreaterThan(
+      choices.findLastIndex((c) => c.group === 'Similar sections')
+    );
     expect(choices.find((c) => c.def.componentId === 'hero.centered')?.spec).toEqual({ componentId: 'hero.centered' });
     // A project component (one built in the editor: Insert offers a project's code components only in developer mode)
     // is offered by its definition ID.
@@ -694,7 +941,10 @@ describe('instance.swapComponent', () => {
   it('offers a block the theme’s other blocks, similar ones first, and never a section (#664)', () => {
     const { s } = project();
     const page = owner(s);
-    const next = applyOperations(s, [{ type: 'node.insert', newNodeId: 'n_stat', owner: page, parentId: null, index: 2, componentId: 'layout.section' }, { type: 'node.insert', newNodeId: 'n_card', owner: page, parentId: 'n_stat', slot: 'content', componentId: 'block.stat' }]).state;
+    const next = applyOperations(s, [
+      { type: 'node.insert', newNodeId: 'n_stat', owner: page, parentId: null, index: 2, componentId: 'layout.section' },
+      { type: 'node.insert', newNodeId: 'n_card', owner: page, parentId: 'n_stat', slot: 'content', componentId: 'block.stat' }
+    ]).state;
     const choices = swapChoices(next, inst(next, 'n_card'));
     expect(choices.map((c) => [c.group, c.def.componentId])).toEqual([
       ['Similar blocks', 'block.testimonial'],
@@ -729,7 +979,8 @@ describe('instance.swapComponent', () => {
     // A fork of the form: still the theme's contact form contract, with its own default fields.
     copy.state.components[defId].componentId = 'contact.form';
     const schema = copy.state.components[defId].properties.fields;
-    if (schema.type === 'list') schema.default = [{ id: 'i_d1', label: '氏名', name: '', type: 'text', options: [], required: false, placeholder: '' }];
+    if (schema.type === 'list')
+      schema.default = [{ id: 'i_d1', label: '氏名', name: '', type: 'text', options: [], required: false, placeholder: '' }];
     const node = inst(copy.state, 'n_form');
     node.definitionId = defId;
     delete node.props.fields;
@@ -747,16 +998,33 @@ describe('instance.swapComponent', () => {
         componentId,
         name,
         category: 'layout',
-        properties: { rows: { type: 'list', label: 'Rows', itemLabel: 'Row', fields: { title: { type: 'string', label: 'Title', default: '' } }, default: [] } },
+        properties: {
+          rows: {
+            type: 'list',
+            label: 'Rows',
+            itemLabel: 'Row',
+            fields: { title: { type: 'string', label: 'Title', default: '' } },
+            default: []
+          }
+        },
         parts: { root: { nodeId: 'root', label: 'Section' } },
         slots: { content: { label: 'Content' } },
-        build: (b) => b.el('root', 'section', {}, [b.el('inner', 'div', {}, [b.repeat('n_rows', 'rows', [b.slot('content-slot', 'content')])])])
+        build: (b) =>
+          b.el('root', 'section', {}, [b.el('inner', 'div', {}, [b.repeat('n_rows', 'rows', [b.slot('content-slot', 'content')])])])
       }).id;
     const first = band('layout.band', 'Band');
     const second = band('layout.band-2', 'Band 2');
     const placed = applyOperations(s, [
       { type: 'node.insert', owner: owner(s), newNodeId: 'n_band', definitionId: first },
-      { type: 'node.insert', owner: owner(s), parentId: 'n_band', slot: 'content', newNodeId: 'n_inside', primitive: 'heading', text: 'Inside' }
+      {
+        type: 'node.insert',
+        owner: owner(s),
+        parentId: 'n_band',
+        slot: 'content',
+        newNodeId: 'n_inside',
+        primitive: 'heading',
+        text: 'Inside'
+      }
     ]);
     const r = swap(placed.state, 'n_band', { definitionId: second });
     expect(inst(r.state, 'n_band').slots).toEqual({ content: ['n_inside'] });
@@ -773,7 +1041,12 @@ describe('instance.swapComponent', () => {
       build: (b) => b.el('root', 'section', {}, [b.text('heading', 'h1', { $prop: 'heading' })])
     });
     registerPacks(listThemes().map((p) => (p.id === s.site.themeId ? { ...p, components: [...p.components, centered] } : p)));
-    const wrap = { ...structuredClone(centered), id: 'foundation.hero.wrapped', componentId: 'hero.wrapped', tree: { rootIds: ['r'], nodes: { r: { id: 'r', kind: 'instance', definitionId: centered.id, props: {} } } } } as ComponentDefinition;
+    const wrap = {
+      ...structuredClone(centered),
+      id: 'foundation.hero.wrapped',
+      componentId: 'hero.wrapped',
+      tree: { rootIds: ['r'], nodes: { r: { id: 'r', kind: 'instance', definitionId: centered.id, props: {} } } }
+    } as ComponentDefinition;
     expect(s.components[centered.id]).toBeUndefined();
     expect(planSwap(s, owner(s), home(s), hero, wrap).problems).toEqual([]);
   });
@@ -786,10 +1059,17 @@ describe('instance.swapComponent', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, s);
     const before = structuredClone(session.state);
-    const r = await session.apply({ operations: [{ type: 'instance.swapComponent', owner: owner(s), nodeId: id, componentId: 'hero.centered' }] }, { label: 'Change section design' });
+    const r = await session.apply(
+      { operations: [{ type: 'instance.swapComponent', owner: owner(s), nodeId: id, componentId: 'hero.centered' }] },
+      { label: 'Change section design' }
+    );
     expect(r.ok).toBe(true);
     const swapped = structuredClone(session.state);
-    expect(inst(swapped, id)).toMatchObject({ definitionId: 'foundation.hero.centered', name: 'Welcome', props: { heading: inst(before, id).props.heading, lead: inst(before, id).props.lead } });
+    expect(inst(swapped, id)).toMatchObject({
+      definitionId: 'foundation.hero.centered',
+      name: 'Welcome',
+      props: { heading: inst(before, id).props.heading, lead: inst(before, id).props.lead }
+    });
     expect(session.historyInfo().undoLabel).toBe('Change section design');
     await session.undo();
     expect(home(session.state)).toEqual(home(before));

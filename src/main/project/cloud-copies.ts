@@ -33,7 +33,8 @@ export async function cloudCopyFiles(dir: string, copy: CloudCopy): Promise<Map<
       if (e.isDirectory()) await walk(inner);
       else if (!e.isFile()) throw new Error(`${at}/${e.name} is not a plain file or folder.`);
       else if (isCanonicalPath(`${copy.original}/${inner}`)) files.set(`${copy.original}/${inner}`, `${copy.path}/${inner}`);
-      else if (!e.name.startsWith('.') && !/^(thumbs\.db|desktop\.ini)$/i.test(e.name)) throw new Error(`${at}/${e.name} is no document of the project.`);
+      else if (!e.name.startsWith('.') && !/^(thumbs\.db|desktop\.ini)$/i.test(e.name))
+        throw new Error(`${at}/${e.name} is no document of the project.`);
     }
   };
   await walk('');
@@ -67,7 +68,10 @@ export function comparedDigest(original: string | null, copy: string): string {
  */
 export async function archiveCloudCopy(dir: string, copy: CloudCopy): Promise<string> {
   await ensureDir(safeJoin(dir, CLOUD_COPIES_DIR));
-  const name = copy.path.slice(copy.path.lastIndexOf('/') + 1).replace(/[^A-Za-z0-9._ ()-]+/g, '_').slice(-80);
+  const name = copy.path
+    .slice(copy.path.lastIndexOf('/') + 1)
+    .replace(/[^A-Za-z0-9._ ()-]+/g, '_')
+    .slice(-80);
   const to = `${CLOUD_COPIES_DIR}/${Date.now()}-${randomBytes(4).toString('hex')}-${name}`;
   await fs.rename(safeJoin(dir, copy.path), safeJoin(dir, to));
   return to;

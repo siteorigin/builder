@@ -31,7 +31,29 @@ const OWN_STEP: PendingEdit = { operations: [], separate: true };
  * with one store's product, it only says where it is chosen. In the Product template (`template`), a product left empty
  * is each product page's own, and it says that instead (#3533).
  */
-export function ShopifyBindingField({ schema, value, onChange, state, label, id, describedBy, invalid, everywhere, template }: { schema: ShopifyBindingProp; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label: string; id?: string; describedBy?: string; invalid?: boolean; everywhere?: boolean; template?: CatalogueKind | null }) {
+export function ShopifyBindingField({
+  schema,
+  value,
+  onChange,
+  state,
+  label,
+  id,
+  describedBy,
+  invalid,
+  everywhere,
+  template
+}: {
+  schema: ShopifyBindingProp;
+  value: unknown;
+  onChange: (v: unknown, edit?: PendingEdit) => unknown;
+  state: ProjectState;
+  label: string;
+  id?: string;
+  describedBy?: string;
+  invalid?: boolean;
+  everywhere?: boolean;
+  template?: CatalogueKind | null;
+}) {
   const kind = schema.bindingKind;
   const panelId = useId();
   const locked = useLockedFields();
@@ -43,14 +65,26 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
   const bound = shopifyBindingProblem(value) === null && (value as ShopifyBinding).kind === kind ? (value as ShopifyBinding) : null;
   const damaged = !bound && value !== null && value !== undefined;
   const elsewhere = !!bound && bound.connectionId !== connection?.connectionId;
-  const shown = bound ? ((!elsewhere && connection && titles.get(titleKey(connection.shopDomain, bound.id))) || bound.handle) : damaged ? `Not a ${kind}` : `Choose a ${kind}`;
+  const shown = bound
+    ? (!elsewhere && connection && titles.get(titleKey(connection.shopDomain, bound.id))) || bound.handle
+    : damaged
+      ? `Not a ${kind}`
+      : `Choose a ${kind}`;
   const close = () => {
     setOpen(false);
     requestAnimationFrame(() => (trigger.current?.disabled ? field : trigger).current?.focus());
   };
   // In the Product template, a product left empty is each product page's own; one chosen there shows on all of them.
   if (everywhere && template === 'product' && kind === 'product' && !damaged)
-    return <p className="field-hint insp-note">{elsewhere ? 'This product is from another store, so no product’s page shows it.' : bound ? `Shows ${shown} on every product’s page, in place of the page’s own product.` : 'Shows the product of the page: each product’s page shows its own.'}</p>;
+    return (
+      <p className="field-hint insp-note">
+        {elsewhere
+          ? 'This product is from another store, so no product’s page shows it.'
+          : bound
+            ? `Shows ${shown} on every product’s page, in place of the page’s own product.`
+            : 'Shows the product of the page: each product’s page shows its own.'}
+      </p>
+    );
   if (everywhere) return <p className="field-hint insp-note">{`Each placement chooses its own ${kind} in the Inspector.`}</p>;
   const note = !connection
     ? `${bound ? `This ${kind} is from a store the site is not connected to. ` : ''}Connect a Shopify store to the site first, then choose a ${kind}.`
@@ -118,8 +152,15 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
             const now = getState().snapshot;
             const store = now?.state.site.shopify;
             // The project or its store changed between the list and the click: what was listed is not its own.
-            if (now?.workspaceKey !== opening || !isShopifyConnection(store) || store.connectionId !== connectionId || JSON.stringify(store) !== JSON.stringify(connection)) return;
-            if (bound?.id !== item.id || bound.handle !== item.handle || elsewhere) onChange({ kind, connectionId, id: item.id, handle: item.handle }, OWN_STEP);
+            if (
+              now?.workspaceKey !== opening ||
+              !isShopifyConnection(store) ||
+              store.connectionId !== connectionId ||
+              JSON.stringify(store) !== JSON.stringify(connection)
+            )
+              return;
+            if (bound?.id !== item.id || bound.handle !== item.handle || elsewhere)
+              onChange({ kind, connectionId, id: item.id, handle: item.handle }, OWN_STEP);
             close();
           }}
         />
@@ -129,11 +170,35 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
 }
 
 /** The store's products or collections, a page at a time. */
-function Catalogue({ opening, id, kind, label, store, current, onPick, onClose }: { opening: string | null; id: string; kind: ShopifyBinding['kind']; label: string; store: string; current: string | null; onPick: (item: Item, connectionId: string) => void; onClose: () => void }) {
+function Catalogue({
+  opening,
+  id,
+  kind,
+  label,
+  store,
+  current,
+  onPick,
+  onClose
+}: {
+  opening: string | null;
+  id: string;
+  kind: ShopifyBinding['kind'];
+  label: string;
+  store: string;
+  current: string | null;
+  onPick: (item: Item, connectionId: string) => void;
+  onClose: () => void;
+}) {
   const [search, setSearch] = useState('');
   const words = search.trim();
   /** What the store last gave, and what it was asked for: only that is ever chosen from. */
-  const [found, setFound] = useState<{ items: Item[]; cursor: string | null; connectionId: string; kind: ShopifyBinding['kind']; words: string } | null>(null);
+  const [found, setFound] = useState<{
+    items: Item[];
+    cursor: string | null;
+    connectionId: string;
+    kind: ShopifyBinding['kind'];
+    words: string;
+  } | null>(null);
   const fresh = !!found && found.kind === kind && found.words === words;
   /** What went wrong, and the page it was asked for, to ask again. */
   const [problem, setProblem] = useState<{ message: string; after: string | null } | null>(null);
@@ -162,7 +227,9 @@ function Catalogue({ opening, id, kind, label, store, current, onPick, onClose }
     const request = `shopify-${++asked}`;
     live.current = request;
     setBusy(true);
-    const r: ShopifyCatalogueResult = await api.project.shopifyCatalogue({ kind, search: words, after }, opening, request).catch(() => ({ ok: false as const, message: 'The store could not answer. Try again.' }));
+    const r: ShopifyCatalogueResult = await api.project
+      .shopifyCatalogue({ kind, search: words, after }, opening, request)
+      .catch(() => ({ ok: false as const, message: 'The store could not answer. Try again.' }));
     if (live.current !== request) return;
     live.current = null;
     setBusy(false);
@@ -174,7 +241,13 @@ function Catalogue({ opening, id, kind, label, store, current, onPick, onClose }
     }
     setProblem(null);
     for (const x of r.items) titles.set(titleKey(store, x.id), x.title);
-    setFound((was) => ({ connectionId: r.connectionId, kind, words, cursor: r.cursor, items: after && was ? [...was.items, ...r.items.filter((x) => !was.items.some((y) => y.id === x.id))] : r.items }));
+    setFound((was) => ({
+      connectionId: r.connectionId,
+      kind,
+      words,
+      cursor: r.cursor,
+      items: after && was ? [...was.items, ...r.items.filter((x) => !was.items.some((y) => y.id === x.id))] : r.items
+    }));
   };
   const first = useRef(true);
   useEffect(() => {
@@ -218,13 +291,29 @@ function Catalogue({ opening, id, kind, label, store, current, onPick, onClose }
     >
       <div className="shopify-catalog-search">
         <Search aria-hidden="true" />
-        <input ref={box} className="input sm" type="search" autoFocus value={search} maxLength={100} placeholder={`Search ${plural}`} aria-label={`Search ${plural}`} onChange={(e) => setSearch(e.target.value)} />
+        <input
+          ref={box}
+          className="input sm"
+          type="search"
+          autoFocus
+          value={search}
+          maxLength={100}
+          placeholder={`Search ${plural}`}
+          aria-label={`Search ${plural}`}
+          onChange={(e) => setSearch(e.target.value)}
+        />
       </div>
       {!!items.length && (
         <ul ref={list} className="shopify-catalog-list" aria-busy={busy}>
           {items.map((x) => (
             <li key={x.id}>
-              <button type="button" className="shopify-catalog-item" aria-current={x.id === current || undefined} disabled={!fresh} onClick={() => fresh && onPick(x, found.connectionId)}>
+              <button
+                type="button"
+                className="shopify-catalog-item"
+                aria-current={x.id === current || undefined}
+                disabled={!fresh}
+                onClick={() => fresh && onPick(x, found.connectionId)}
+              >
                 <span>{x.title}</span>
                 <span className="shopify-catalog-handle">{x.handle}</span>
               </button>
@@ -243,7 +332,13 @@ function Catalogue({ opening, id, kind, label, store, current, onPick, onClose }
       )}
       {/* Kept while its page is read, so the keyboard keeps its place. */}
       {(problem || (fresh && found.cursor)) && (
-        <button ref={more} type="button" className="btn btn-sm" aria-disabled={busy || undefined} onClick={() => !busy && void ask(problem ? problem.after : (found?.cursor ?? null))}>
+        <button
+          ref={more}
+          type="button"
+          className="btn btn-sm"
+          aria-disabled={busy || undefined}
+          onClick={() => !busy && void ask(problem ? problem.after : (found?.cursor ?? null))}
+        >
           {problem ? 'Try again' : 'Show more'}
         </button>
       )}

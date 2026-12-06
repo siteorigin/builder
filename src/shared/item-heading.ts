@@ -17,7 +17,12 @@ type AstNode = { type: string; start?: number; end?: number; [key: string]: unkn
 /** Keys of a parsed Svelte source that hold no code. */
 const SKIP = new Set(['css', 'comments', 'options', 'metadata', 'loc', 'name_loc', 'start', 'end']);
 
-function walk(value: unknown, visit: (n: AstNode, parent: AstNode | undefined, grand: AstNode | undefined) => void, parent?: AstNode, grand?: AstNode): void {
+function walk(
+  value: unknown,
+  visit: (n: AstNode, parent: AstNode | undefined, grand: AstNode | undefined) => void,
+  parent?: AstNode,
+  grand?: AstNode
+): void {
   if (!value || typeof value !== 'object') return;
   if (Array.isArray(value)) return value.forEach((v) => walk(v, visit, parent, grand));
   const n = value as AstNode;
@@ -42,7 +47,14 @@ export function itemHeadingNames(root: AstNode, source: string): Set<string> {
     const init = decls[0].init as AstNode | null;
     const args = init?.type === 'CallExpression' ? (init.arguments as AstNode[]) : [];
     const callee = init?.callee as AstNode | undefined;
-    if (id.type === 'Identifier' && callee?.type === 'Identifier' && callee.name === '$derived' && args.length === 1 && source.slice(args[0].start, args[0].end) === ITEM_HEADING) declared.set(String(id.name), id);
+    if (
+      id.type === 'Identifier' &&
+      callee?.type === 'Identifier' &&
+      callee.name === '$derived' &&
+      args.length === 1 &&
+      source.slice(args[0].start, args[0].end) === ITEM_HEADING
+    )
+      declared.set(String(id.name), id);
   }
   if (!declared.size) return new Set();
   const out = new Set(declared.keys());
@@ -54,7 +66,13 @@ export function itemHeadingNames(root: AstNode, source: string): Set<string> {
     if (n.type !== 'Identifier') return;
     const name = String(n.name);
     if (name === 'Math' || name === 'Number') {
-      const method = name === 'Math' && parent?.type === 'MemberExpression' && parent.object === n && !parent.computed && grand?.type === 'CallExpression' && grand.callee === parent;
+      const method =
+        name === 'Math' &&
+        parent?.type === 'MemberExpression' &&
+        parent.object === n &&
+        !parent.computed &&
+        grand?.type === 'CallExpression' &&
+        grand.callee === parent;
       const called = name === 'Number' && parent?.type === 'CallExpression' && parent.callee === n;
       if (!method && !called) globals = false;
       return;

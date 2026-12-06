@@ -16,18 +16,20 @@ function project() {
   let running = 0;
   let most = 0;
   /** `asEdit`: sent the way store.ts sends an edit, which sends every held pick ahead of itself first. */
-  const save = (text: string, asEdit = false) => () => {
-    if (asEdit) sendHeldPicks();
-    sent.push(text);
-    most = Math.max(most, ++running);
-    return new Promise((answer, fail) =>
-      waiting.push({
-        text,
-        answer: (r) => (running--, answer(r)),
-        fail: (e) => (running--, fail(e))
-      })
-    );
-  };
+  const save =
+    (text: string, asEdit = false) =>
+    () => {
+      if (asEdit) sendHeldPicks();
+      sent.push(text);
+      most = Math.max(most, ++running);
+      return new Promise((answer, fail) =>
+        waiting.push({
+          text,
+          answer: (r) => (running--, answer(r)),
+          fail: (e) => (running--, fail(e))
+        })
+      );
+    };
   return {
     sent,
     save,

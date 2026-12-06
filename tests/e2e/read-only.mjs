@@ -24,7 +24,8 @@ function snapshotTree(root) {
       else if (st.isDirectory()) {
         out[rel] = { kind: 'dir', mtimeMs: st.mtimeMs };
         walk(p);
-      } else out[rel] = { kind: 'file', size: st.size, mtimeMs: st.mtimeMs, hash: createHash('sha256').update(readFileSync(p)).digest('hex') };
+      } else
+        out[rel] = { kind: 'file', size: st.size, mtimeMs: st.mtimeMs, hash: createHash('sha256').update(readFileSync(p)).digest('hex') };
     }
   };
   walk(root);
@@ -40,7 +41,10 @@ function assertSameTree(after, before, what) {
 
 /** Another SiteOrigin Builder holds the project: a fresh lock from a live process on this computer. */
 const lockByAnother = (dir) =>
-  writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+  writeFileSync(
+    join(dir, '.siteorigin/lock.json'),
+    JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+  );
 
 const { app, win, errors } = await launch(WORK);
 
@@ -108,8 +112,14 @@ step('a project of another document format, newer or older, is refused and nothi
 rmSync(join(dir, '.siteorigin/lock.json'));
 const manifestPath = join(dir, 'siteorigin.project.json');
 const manifestText = readFileSync(manifestPath, 'utf8');
-for (const [offset, which] of [[1, 'newer'], [-1, 'older']]) {
-  writeFileSync(manifestPath, JSON.stringify({ ...JSON.parse(manifestText), schemaVersion: JSON.parse(manifestText).schemaVersion + offset }, null, 2));
+for (const [offset, which] of [
+  [1, 'newer'],
+  [-1, 'older']
+]) {
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({ ...JSON.parse(manifestText), schemaVersion: JSON.parse(manifestText).schemaVersion + offset }, null, 2)
+  );
   before = snapshotTree(dir);
   const r = await win.evaluate((d) => window.builder.projects.open(d), dir);
   assert.equal(r.ok, false, `a ${which} format is refused`);
@@ -161,17 +171,29 @@ assert.equal(stages().length, 1, 'still one private copy');
 const unlocked = await win.evaluate(() => window.builder.project.unlock());
 assert.equal(unlocked.ok, true, 'Unlock reopens the project for editing');
 await win.waitForSelector('.editor');
-await eventually(async () => assert.equal((await win.evaluate(() => window.builder.project.snapshot()))?.readOnly ?? null, null, 'the project is editable'));
-assert.notEqual(JSON.parse(readFileSync(join(dir, '.siteorigin/lock.json'), 'utf8')).instance, 'another-window', 'this app holds the lock now');
+await eventually(async () =>
+  assert.equal((await win.evaluate(() => window.builder.project.snapshot()))?.readOnly ?? null, null, 'the project is editable')
+);
+assert.notEqual(
+  JSON.parse(readFileSync(join(dir, '.siteorigin/lock.json'), 'utf8')).instance,
+  'another-window',
+  'this app holds the lock now'
+);
 await eventually(() => assert.deepEqual(stages(), [], 'the private copy is removed once the project is editable'));
 await waitForPreview();
-const renamed = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', name: 'Harbour Lane Studio (unlocked)' }] }, { label: 'Rename' }));
+const renamed = await win.evaluate(() =>
+  window.builder.project.apply({ operations: [{ type: 'site.update', name: 'Harbour Lane Studio (unlocked)' }] }, { label: 'Rename' })
+);
 assert.equal(renamed.ok, true, 'an edit is saved');
 assert.match(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8'), /unlocked/, 'the edit is written to the project');
 
 step('a static export builds with its own copy of the website tools');
 const nodeModules = snapshotTree(join(dir, 'node_modules'));
-const exported = await withTimeout(win.evaluate((d) => window.builderTest.exportStatic(d), join(WORK, 'export-site')), 300000, 'Static export');
+const exported = await withTimeout(
+  win.evaluate((d) => window.builderTest.exportStatic(d), join(WORK, 'export-site')),
+  300000,
+  'Static export'
+);
 assert.equal(exported.ok, true, `the static export succeeds (${exported.message})`);
 assert.ok(existsSync(join(WORK, 'export-site', 'index.html')), 'the export has its home page');
 assertSameTree(snapshotTree(join(dir, 'node_modules')), nodeModules, 'node_modules after a static export');

@@ -34,7 +34,8 @@ describe('the packaged app’s metadata', () => {
   });
 
   it('ships the app icon beside the resources on Windows and Linux, where About and a Linux window read it (window-icon.ts)', () => {
-    for (const platform of [config.win, config.linux]) expect(platform.extraResources).toContainEqual({ from: 'build/icon-flat.png', to: 'icon.png' });
+    for (const platform of [config.win, config.linux])
+      expect(platform.extraResources).toContainEqual({ from: 'build/icon-flat.png', to: 'icon.png' });
   });
 
   it('files the app under graphics on macOS and Linux, not under developer tools', () => {
@@ -46,7 +47,9 @@ describe('the packaged app’s metadata', () => {
 describe('the theme packs the installers carry', () => {
   it('ships the packs folder, and the development fixtures in no installer (#2336)', () => {
     expect(config.extraResources).toContainEqual(expect.objectContaining({ from: 'resources/packs', to: 'resources/packs' }));
-    const copied = [config, config.mac, config.win, config.linux].flatMap((c) => c.extraResources ?? []).map((r) => posix.normalize(r.from));
+    const copied = [config, config.mac, config.win, config.linux]
+      .flatMap((c) => c.extraResources ?? [])
+      .map((r) => posix.normalize(r.from));
     // Neither the fixtures' folder nor one that holds it.
     for (const from of copied) expect(from).not.toMatch(/^(\.\/?$|resources\/?$|resources\/(packs-dev|\*))/);
     for (const pattern of config.files.filter((f) => !f.startsWith('!'))) expect(pattern).not.toMatch(/^(resources|\*)/);
@@ -65,7 +68,12 @@ describe('the installers the release feed lists', () => {
 
   it('names each installer the way the feed generator picks them out, one per architecture', () => {
     const name = (os: string, arch: string, ext: string) =>
-      config.artifactName.replace('${name}', 'siteorigin-builder').replace('${version}', '0.1.0').replace('${os}', os).replace('${arch}', arch).replace('${ext}', ext);
+      config.artifactName
+        .replace('${name}', 'siteorigin-builder')
+        .replace('${version}', '0.1.0')
+        .replace('${os}', os)
+        .replace('${arch}', arch)
+        .replace('${ext}', ext);
     expect(selectArtifacts('mac', [name('mac', 'arm64', 'zip'), name('mac', 'x64', 'zip'), name('mac', 'arm64', 'dmg')])).toEqual([
       'siteorigin-builder-0.1.0-mac-x64.zip',
       'siteorigin-builder-0.1.0-mac-arm64.zip'

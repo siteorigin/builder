@@ -25,7 +25,9 @@ export { VERSION_NAME_MAX } from '@shared/version-review';
 /** A media file a version can hold: a public file of the site, anywhere under static/, by a plain relative path. */
 export function isVersionMedia(path: string): boolean {
   const parts = path.split('/');
-  return parts.length >= 2 && parts[0] === 'static' && parts.slice(1).every((p) => p !== '' && p !== '.' && p !== '..' && !/[\\\0]/.test(p));
+  return (
+    parts.length >= 2 && parts[0] === 'static' && parts.slice(1).every((p) => p !== '' && p !== '.' && p !== '..' && !/[\\\0]/.test(p))
+  );
 }
 /**
  * Public files a version never holds: those the generator writes from the documents (robots.txt, the sitemap, the
@@ -34,7 +36,17 @@ export function isVersionMedia(path: string): boolean {
  * copies of pages are at addresses of their own; the session leaves them out as it does every file its generated
  * manifest claims.
  */
-const GENERATED_STATIC = new Set(['static/robots.txt', 'static/sitemap.xml', 'static/llms.txt', 'static/llms-full.txt', 'static/rss.xml', 'static/_redirects', 'static/_headers', 'static/.nojekyll', ...SITE_ICON_FILES.map((f) => `static/${f}`)]);
+const GENERATED_STATIC = new Set([
+  'static/robots.txt',
+  'static/sitemap.xml',
+  'static/llms.txt',
+  'static/llms-full.txt',
+  'static/rss.xml',
+  'static/_redirects',
+  'static/_headers',
+  'static/.nojekyll',
+  ...SITE_ICON_FILES.map((f) => `static/${f}`)
+]);
 export function heldAsMedia(path: string): boolean {
   return isVersionMedia(path) && !GENERATED_STATIC.has(path) && !isPrivateFileName(path.slice(path.lastIndexOf('/') + 1));
 }
@@ -58,10 +70,12 @@ const UNREADABLE_RECORDING_RE = /^unreadable-recording-\d+\.json$/;
 /** A copy left by a save that stopped part way is removed once it is this old. */
 const LEFTOVER_MS = 10 * 60_000;
 
-export const VERSIONS_UNREADABLE = 'The list of saved versions could not be read, so versions can’t be saved or deleted. It was left as it is.';
+export const VERSIONS_UNREADABLE =
+  'The list of saved versions could not be read, so versions can’t be saved or deleted. It was left as it is.';
 export const VERSIONS_NEWER = 'The saved versions were made by a newer version of SiteOrigin Builder. Update the app to use them.';
 export const VERSION_DAMAGED = 'Part of this saved version is missing or damaged, so it can’t be restored.';
-export const VERSIONS_LINKED = 'The saved versions folder in .siteorigin is a link rather than a folder of its own, so versions can’t be saved there.';
+export const VERSIONS_LINKED =
+  'The saved versions folder in .siteorigin is a link rather than a folder of its own, so versions can’t be saved there.';
 
 export interface SavedVersion {
   id: string;
@@ -160,9 +174,25 @@ function validVersion(v: unknown): v is SavedVersion {
   if (v.restored !== undefined && (v.restored !== true || v.auto !== true || !record(v.git))) return false;
   if (!record(v.docs) || !record(v.media)) return false;
   if (!Object.entries(v.docs).every(([p, h]) => isCanonicalPath(p) && typeof h === 'string' && OBJECT_RE.test(h))) return false;
-  if (v.filled !== undefined && (!record(v.filled) || !Object.entries(v.filled).every(([p, h]) => isVersionMedia(p) && typeof h === 'string' && OBJECT_RE.test(h)))) return false;
-  if (v.git !== undefined && (!record(v.git) || typeof v.git.commit !== 'string' || !OID_RE.test(v.git.commit) || typeof v.git.tree !== 'string' || !OID_RE.test(v.git.tree))) return false;
-  if (v.git?.outside !== undefined && (!Array.isArray(v.git.outside) || !v.git.outside.every((p) => typeof p === 'string' && isVersionMedia(p)))) return false;
+  if (
+    v.filled !== undefined &&
+    (!record(v.filled) || !Object.entries(v.filled).every(([p, h]) => isVersionMedia(p) && typeof h === 'string' && OBJECT_RE.test(h)))
+  )
+    return false;
+  if (
+    v.git !== undefined &&
+    (!record(v.git) ||
+      typeof v.git.commit !== 'string' ||
+      !OID_RE.test(v.git.commit) ||
+      typeof v.git.tree !== 'string' ||
+      !OID_RE.test(v.git.tree))
+  )
+    return false;
+  if (
+    v.git?.outside !== undefined &&
+    (!Array.isArray(v.git.outside) || !v.git.outside.every((p) => typeof p === 'string' && isVersionMedia(p)))
+  )
+    return false;
   return Object.entries(v.media).every(([p, h]) => isVersionMedia(p) && (h === null || (typeof h === 'string' && OBJECT_RE.test(h))));
 }
 
@@ -182,7 +212,10 @@ export function localObjectsOf(v: SavedVersion): Set<string> {
 }
 
 /** Whether two versions hold exactly the same documents and media, and record the same files filled. */
-export function sameContents(a: Pick<SavedVersion, 'docs' | 'media' | 'filled'>, b: Pick<SavedVersion, 'docs' | 'media' | 'filled'>): boolean {
+export function sameContents(
+  a: Pick<SavedVersion, 'docs' | 'media' | 'filled'>,
+  b: Pick<SavedVersion, 'docs' | 'media' | 'filled'>
+): boolean {
   const key = (m: Record<string, string | null> = {}) => JSON.stringify(Object.entries(m).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
   return key(a.docs) === key(b.docs) && key(a.media) === key(b.media) && key(a.filled) === key(b.filled);
 }
@@ -209,7 +242,8 @@ export class VersionStore {
   /** Counts the changes to `sizes`, so what is worked out from them is known to be current. */
   private sized = 0;
   /** The bytes of `usage`, for the list and sizes they were worked out from. */
-  private used: { versions: readonly SavedVersion[]; sized: number; total: number; exclusive: Map<SavedVersion, number> | null } | null = null;
+  private used: { versions: readonly SavedVersion[]; sized: number; total: number; exclusive: Map<SavedVersion, number> | null } | null =
+    null;
   /** Changes whenever an object's size does: with the list and its problem, all the sizes shown depend on. */
   get sizesChanged(): number {
     return this.sized;
@@ -262,7 +296,13 @@ export class VersionStore {
         const file = JSON.parse(text) as Partial<VersionsFile>;
         const ids = new Set(Array.isArray(file?.versions) ? file.versions.map((v) => (record(v) ? v.id : null)) : []);
         if (Number.isInteger(file?.format) && file.format! > VERSIONS_FORMAT) this.problem = VERSIONS_NEWER;
-        else if (file?.format !== VERSIONS_FORMAT || !Array.isArray(file.versions) || !file.versions.every(validVersion) || ids.size !== file.versions.length) this.problem = VERSIONS_UNREADABLE;
+        else if (
+          file?.format !== VERSIONS_FORMAT ||
+          !Array.isArray(file.versions) ||
+          !file.versions.every(validVersion) ||
+          ids.size !== file.versions.length
+        )
+          this.problem = VERSIONS_UNREADABLE;
         else {
           this.versions = file.versions;
           this.listed = true;
@@ -402,7 +442,10 @@ export class VersionStore {
     const st = await fs.stat(this.objectPath(h)).catch(() => null);
     if (!st?.isFile() || st.size !== bytes) return false;
     if (this.verified.has(h)) return true;
-    const ok = await fs.readFile(this.objectPath(h)).then((b) => (countMediaRead(b.length), sha(b) === h), () => false);
+    const ok = await fs.readFile(this.objectPath(h)).then(
+      (b) => (countMediaRead(b.length), sha(b) === h),
+      () => false
+    );
     if (ok) this.verified.add(h);
     return ok;
   }
@@ -543,7 +586,8 @@ export class VersionStore {
    */
   async sameAs(v: SavedVersion, name?: string, oldest = false): Promise<SavedVersion | undefined> {
     for (const x of oldest ? this.versions : [...this.versions].reverse()) {
-      if ((name !== undefined && (x.name !== name || !x.auto)) || !sameContents(x, v) || (v.git ? x.git?.tree !== v.git.tree : !!x.git)) continue;
+      if ((name !== undefined && (x.name !== name || !x.auto)) || !sameContents(x, v) || (v.git ? x.git?.tree !== v.git.tree : !!x.git))
+        continue;
       if (v.git && !(await this.holdsTree(x, v.git.tree))) continue;
       return x;
     }
@@ -556,7 +600,13 @@ export class VersionStore {
    * not be fully undone is kept as it is (and true returned), so reopening still tells of it.
    */
   async markRestoring(version: string, backup: string, op?: string): Promise<boolean> {
-    if (await fs.lstat(this.restoringPath).then(() => true, () => false)) return true;
+    if (
+      await fs.lstat(this.restoringPath).then(
+        () => true,
+        () => false
+      )
+    )
+      return true;
     await atomicWrite(this.restoringPath, toJson({ version, backup, time: new Date().toISOString(), ...(op ? { op } : {}) }));
     return false;
   }
@@ -644,7 +694,9 @@ export class VersionStore {
     try {
       await this.checkFolders(false);
     } catch (e) {
-      return p === 'unreadable' ? { state: 'unreadable' } : { state: 'pending', op: p.op, version: p.version, backup: p.backup, reason: (e as Error).message };
+      return p === 'unreadable'
+        ? { state: 'unreadable' }
+        : { state: 'pending', op: p.op, version: p.version, backup: p.backup, reason: (e as Error).message };
     }
     if (p === 'unreadable') {
       // Kept, out of the way, so it is told of once and never stands in the way of the versions saved after it.
@@ -664,8 +716,13 @@ export class VersionStore {
           if (tip !== p.expected) return await this.setPendingAside(p);
           // Only the commit the record names, whole and on the commit the branch is at, is put there. One that can't be
           // read just now (the worker busy or gone) is tried again; only one not there, or damaged, is set aside.
-          const c = await repo.readCommit(target).catch((e: unknown) => (e instanceof GitError && ['not-found', 'corrupt', 'invalid'].includes(e.code) ? null : Promise.reject(e)));
-          if (!c || c.tree !== row.git!.tree || c.parents.length !== (p.expected ? 1 : 0) || (p.expected && c.parents[0] !== p.expected)) return await this.setPendingAside(p);
+          const c = await repo
+            .readCommit(target)
+            .catch((e: unknown) =>
+              e instanceof GitError && ['not-found', 'corrupt', 'invalid'].includes(e.code) ? null : Promise.reject(e)
+            );
+          if (!c || c.tree !== row.git!.tree || c.parents.length !== (p.expected ? 1 : 0) || (p.expected && c.parents[0] !== p.expected))
+            return await this.setPendingAside(p);
           try {
             await repo.advanceRef(VERSIONS_BRANCH, target, p.expected);
           } catch (e) {

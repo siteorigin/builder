@@ -15,20 +15,43 @@ const FIELDS = {
   prepNotes: { type: 'richtext', label: 'Prep notes', default: [] },
   photo: { type: 'image', label: 'Photo', default: null },
   startsOn: { type: 'date', label: 'Starts on', default: '' },
-  level: { type: 'enum', label: 'Level', default: 'easy', options: [{ value: 'easy', label: 'Easy' }, { value: 'hard', label: 'Hard' }] },
+  level: {
+    type: 'enum',
+    label: 'Level',
+    default: 'easy',
+    options: [
+      { value: 'easy', label: 'Easy' },
+      { value: 'hard', label: 'Hard' }
+    ]
+  },
   // A key a converter may not name as a property: still given, as data.
   process: { type: 'string', label: 'Process\nsteps', default: '' },
-  steps: { type: 'list', label: 'Steps', itemLabel: 'Step', default: [], fields: { label: { type: 'string', label: 'Label', default: '' }, picture: { type: 'image', label: 'Picture', default: null } } },
+  steps: {
+    type: 'list',
+    label: 'Steps',
+    itemLabel: 'Step',
+    default: [],
+    fields: { label: { type: 'string', label: 'Label', default: '' }, picture: { type: 'image', label: 'Picture', default: null } }
+  },
   related: { type: 'reference', label: 'Related', collection: 'team', default: [] },
   photos: { type: 'gallery', label: 'Photos', default: [] },
   // A list and a cell named by keys a converter may not name as properties.
-  exports: { type: 'list', label: 'Exports', itemLabel: 'Export', default: [], fields: { constructor: { type: 'string', label: 'Maker', default: '' } } }
+  exports: {
+    type: 'list',
+    label: 'Exports',
+    itemLabel: 'Export',
+    default: [],
+    fields: { constructor: { type: 'string', label: 'Maker', default: '' } }
+  }
 };
 
 const collection = (over: Partial<CollectionDoc>): CollectionDoc =>
   ({ id: 'treatments', name: 'Treatments', kind: 'structured', taxonomies: {}, fields: FIELDS, ...over }) as unknown as CollectionDoc;
 
-const editorial = collection({ kind: 'editorial', taxonomies: { 'service-type': { label: 'Service type', terms: { facial: { label: 'Facial' } } } } as CollectionDoc['taxonomies'] });
+const editorial = collection({
+  kind: 'editorial',
+  taxonomies: { 'service-type': { label: 'Service type', terms: { facial: { label: 'Facial' } } } } as CollectionDoc['taxonomies']
+});
 const structured = collection({ hasBody: false });
 
 /** The starter with every line it leaves commented out written in: the script an author gets by uncommenting it all. */
@@ -48,13 +71,27 @@ const RECORD = {
   level: 'hard',
   process: 'Three steps',
   // A cell the record has nothing for is left to its default.
-  steps: [{ label: 'Cleanse', picture: { url: 'https://cdn.example/s1.jpg' } }, { label: null, picture: 'https://cdn.example/s2.jpg' }],
+  steps: [
+    { label: 'Cleanse', picture: { url: 'https://cdn.example/s1.jpg' } },
+    { label: null, picture: 'https://cdn.example/s2.jpg' }
+  ],
   exports: [{ constructor: 'Acme' }],
   'service-type': ['facial'],
   content: '<p>The treatment.</p>'
 };
 
-const kinds = { treatmentId: 'string', prepNotes: 'richtext', photo: 'image', startsOn: 'date', level: 'enum', process: 'string', steps: { type: 'list', cells: { label: 'string', picture: 'image' } }, exports: { type: 'list', cells: { constructor: 'string' } }, related: 'reference', photos: 'gallery' } as const;
+const kinds = {
+  treatmentId: 'string',
+  prepNotes: 'richtext',
+  photo: 'image',
+  startsOn: 'date',
+  level: 'enum',
+  process: 'string',
+  steps: { type: 'list', cells: { label: 'string', picture: 'image' } },
+  exports: { type: 'list', cells: { constructor: 'string' } },
+  related: 'reference',
+  photos: 'gallery'
+} as const;
 
 /** What the converter gives for RECORD, shaped and checked as a sync does. */
 async function converted(code: string, record: Record<string, unknown> = RECORD): Promise<Record<string, unknown>> {
@@ -74,7 +111,9 @@ describe('a new converter’s starter script (#3049)', () => {
     expect(code).toContain('    //   photo: helpers.image(item.photo?.url ?? item.photo, { alt: item.photo?.alt }), // Photo (picture)');
     expect(code).toContain('    //   startsOn: helpers.date(item.startsOn), // Starts on (date)');
     expect(code).toContain('    //   level: item.level, // Level (choice: "easy", "hard")');
-    expect(code).toContain('    //     picture: helpers.image(row.picture?.url ?? row.picture, { alt: row.picture?.alt }), // Picture (picture)');
+    expect(code).toContain(
+      '    //     picture: helpers.image(row.picture?.url ?? row.picture, { alt: row.picture?.alt }), // Picture (picture)'
+    );
     expect(code).toContain('    //   "service-type": item["service-type"], // Service type: a list of term IDs');
     // A label's line break never ends its comment.
     expect(code).toContain('// Process steps (text)');
@@ -104,7 +143,10 @@ describe('a new converter’s starter script (#3049)', () => {
         startsOn: '2026-12-01',
         level: 'hard',
         process: 'Three steps',
-        steps: [expect.objectContaining({ label: 'Cleanse', picture: { $image: { url: 'https://cdn.example/s1.jpg' } } }), expect.objectContaining({ picture: { $image: { url: 'https://cdn.example/s2.jpg' } } })],
+        steps: [
+          expect.objectContaining({ label: 'Cleanse', picture: { $image: { url: 'https://cdn.example/s1.jpg' } } }),
+          expect.objectContaining({ picture: { $image: { url: 'https://cdn.example/s2.jpg' } } })
+        ],
         exports: [expect.objectContaining({ constructor: 'Acme' })]
       }
     });
@@ -127,8 +169,12 @@ describe('a new converter’s starter script (#3049)', () => {
 
   it('names a choice’s options exactly, and only the first few of a long list', () => {
     const options = Array.from({ length: 50 }, (_, i) => ({ value: i === 0 ? 'needs  review' : `option ${i}`, label: `Option ${i}` }));
-    const code = converterTemplate(collection({ fields: { state: { type: 'enum', label: 'State', default: 'option 1', options } } as never }));
-    expect(code).toContain('    //   state: item.state, // State (choice: "needs  review", "option 1", "option 2", "option 3", "option 4", "option 5", "option 6", "option 7", and 42 more)');
+    const code = converterTemplate(
+      collection({ fields: { state: { type: 'enum', label: 'State', default: 'option 1', options } } as never })
+    );
+    expect(code).toContain(
+      '    //   state: item.state, // State (choice: "needs  review", "option 1", "option 2", "option 3", "option 4", "option 5", "option 6", "option 7", and 42 more)'
+    );
   });
 
   it('gives a collection with no fields no values', () => {
@@ -162,7 +208,11 @@ describe('whether a script reads its own records', () => {
   it('counts fetchAll in its code, never in its comments', () => {
     expect(namesFetchAll(converterTemplate(editorial))).toBe(false);
     expect(namesFetchAll('/* fetchAll */\nexport function convert(items) { return items; }')).toBe(false);
-    expect(namesFetchAll('export async function fetchAll(helpers) { return helpers.fetchJson("https://api.example/a"); } // fetchAll\nexport function convert(items) { return items; }')).toBe(true);
+    expect(
+      namesFetchAll(
+        'export async function fetchAll(helpers) { return helpers.fetchJson("https://api.example/a"); } // fetchAll\nexport function convert(items) { return items; }'
+      )
+    ).toBe(true);
     expect(namesFetchAll('const u = "https://api.example"; export async function fetchAll() { return []; }')).toBe(true);
   });
 });

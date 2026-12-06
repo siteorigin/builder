@@ -9,13 +9,29 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Copy } from 'lucide-react';
 import type { HostingBinding } from '@shared/hosting';
-import { webServerSameNodeAccount, type WebServerHostReport as HostReport, type WebServerNodeAccount, type WebServerNodeUnavailable } from '@shared/web-server-app';
+import {
+  webServerSameNodeAccount,
+  type WebServerHostReport as HostReport,
+  type WebServerNodeAccount,
+  type WebServerNodeUnavailable
+} from '@shared/web-server-app';
 import { useStore } from '../store';
 import './WebServerPanel.css';
 
 /** The target a host report was found for: any change to the server, who signs in there, or its identity is another. */
 export const hostReportKey = (b: HostingBinding): string =>
-  b.server ? JSON.stringify([b.id, b.server.protocol, b.server.host, b.server.port, b.server.username, b.server.folder, b.server.auth, b.server.trustedFingerprint]) : '';
+  b.server
+    ? JSON.stringify([
+        b.id,
+        b.server.protocol,
+        b.server.host,
+        b.server.port,
+        b.server.username,
+        b.server.folder,
+        b.server.auth,
+        b.server.trustedFingerprint
+      ])
+    : '';
 
 interface Found {
   key: string;
@@ -36,9 +52,11 @@ const kept = () => found;
  * What host reports found of the Node.js apps behind each way in to an account, latest last, by the project they were
  * found from (#3343): why they are unavailable, or null where a report found them running.
  */
-let nodeApps: readonly { account: WebServerNodeAccount; workspace: string | undefined; unavailable: WebServerNodeUnavailable | null }[] = [];
+let nodeApps: readonly { account: WebServerNodeAccount; workspace: string | undefined; unavailable: WebServerNodeUnavailable | null }[] =
+  [];
 const nodeAppsNow = () => nodeApps;
-const sameWayIn = (a: WebServerNodeAccount, b: WebServerNodeAccount) => a.protocol === b.protocol && a.host === b.host && a.port === b.port && a.username === b.username;
+const sameWayIn = (a: WebServerNodeAccount, b: WebServerNodeAccount) =>
+  a.protocol === b.protocol && a.host === b.host && a.port === b.port && a.username === b.username;
 
 /**
  * Keep what `report` found of the Node.js apps behind `account`, a way in to an account, from the project at
@@ -48,7 +66,10 @@ const sameWayIn = (a: WebServerNodeAccount, b: WebServerNodeAccount) => a.protoc
 export function rememberNodeApps(account: WebServerNodeAccount, workspace: string | undefined, report: HostReport): void {
   if (report.status === 'unknown') return;
   const way = { protocol: account.protocol, host: account.host, port: account.port, username: account.username };
-  nodeApps = [...nodeApps.filter((u) => u.workspace !== workspace || !sameWayIn(u.account, way)), { account: way, workspace, unavailable: report.status === 'unavailable' ? report.reason : null }];
+  nodeApps = [
+    ...nodeApps.filter((u) => u.workspace !== workspace || !sameWayIn(u.account, way)),
+    { account: way, workspace, unavailable: report.status === 'unavailable' ? report.reason : null }
+  ];
   for (const listener of listeners) listener();
 }
 
@@ -60,7 +81,8 @@ export function useNodeAppsUnavailable(account: WebServerNodeAccount | null): We
   const workspace = useStore((s) => s.snapshot?.workspaceKey);
   const known = useSyncExternalStore(subscribe, nodeAppsNow);
   if (!account) return null;
-  for (let i = known.length - 1; i >= 0; i--) if (known[i].workspace === workspace && webServerSameNodeAccount(known[i].account, account)) return known[i].unavailable;
+  for (let i = known.length - 1; i >= 0; i--)
+    if (known[i].workspace === workspace && webServerSameNodeAccount(known[i].account, account)) return known[i].unavailable;
   return null;
 }
 
@@ -102,21 +124,35 @@ export function WebServerHostReport({ binding }: { binding: HostingBinding }) {
       setShown(true);
     };
     try {
-      void (navigator.clipboard?.writeText(report.text) ?? Promise.reject(new Error('No clipboard'))).then(() => attempt.current === mine && setCopied('yes'), failed);
+      void (navigator.clipboard?.writeText(report.text) ?? Promise.reject(new Error('No clipboard'))).then(
+        () => attempt.current === mine && setCopied('yes'),
+        failed
+      );
     } catch {
       failed();
     }
   };
   return (
     <div className="web-server-report" data-testid="web-server-host-report">
-      <p className="web-server-report-note">Test and connect also checked what this server can run. The host report says what it found, to send if you ask for help.</p>
+      <p className="web-server-report-note">
+        Test and connect also checked what this server can run. The host report says what it found, to send if you ask for help.
+      </p>
       <button type="button" className="btn btn-sm" onClick={copy}>
         <Copy size={13} aria-hidden /> Copy host report
       </button>
       <span className="web-server-report-said" role="status">
         {copied === 'yes' ? 'Copied.' : copied === 'no' ? 'Couldn’t copy it. Select the report below and copy it instead.' : ''}
       </span>
-      {shown && <textarea className="input web-server-report-text" readOnly rows={8} value={report.text} aria-label="Host report" spellCheck={false} />}
+      {shown && (
+        <textarea
+          className="input web-server-report-text"
+          readOnly
+          rows={8}
+          value={report.text}
+          aria-label="Host report"
+          spellCheck={false}
+        />
+      )}
     </div>
   );
 }

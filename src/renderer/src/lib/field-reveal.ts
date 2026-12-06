@@ -8,7 +8,10 @@ import { fieldControl } from './inspector-focus';
 export type FieldRequest = { prop: string; itemId?: string; field?: string; control?: 'alt' | 'text' };
 
 /** The controls a request can name within a field. */
-const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = { alt: 'textarea.insp-alt', text: 'textarea, [contenteditable="true"]' };
+const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = {
+  alt: 'textarea.insp-alt',
+  text: 'textarea, [contenteditable="true"]'
+};
 
 /** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
 export function revealField(slot: HTMLElement, control?: FieldRequest['control']) {
@@ -31,7 +34,9 @@ export function revealField(slot: HTMLElement, control?: FieldRequest['control']
  * list item's (once open), or a table's cell (once its row is open), a whole row (at its first cell), or a column's name.
  */
 export function findField(panel: HTMLElement | null, req: FieldRequest): HTMLElement | null {
-  const own = [...(panel?.querySelectorAll<HTMLElement>(`[data-field="${CSS.escape(req.prop)}"]`) ?? [])].find((el) => !el.parentElement?.closest('.list-editor-body'));
+  const own = [...(panel?.querySelectorAll<HTMLElement>(`[data-field="${CSS.escape(req.prop)}"]`) ?? [])].find(
+    (el) => !el.parentElement?.closest('.list-editor-body')
+  );
   const table = own?.matches('[data-table]') ? own : own?.querySelector<HTMLElement>('[data-table]');
   if (table && (req.itemId || req.field !== undefined)) {
     // A column alone is its name, in the Columns list.
@@ -40,10 +45,13 @@ export function findField(panel: HTMLElement | null, req: FieldRequest): HTMLEle
     const row = table.querySelector<HTMLElement>(`[data-row="${CSS.escape(req.itemId)}"]`);
     if (!row || row.hidden) return null;
     // A whole row is revealed at its first cell, which is in view however tall the open row is.
-    return req.field === undefined ? (row.querySelector<HTMLElement>('[data-cell-field]') ?? row) : row.querySelector<HTMLElement>(`[data-cell-field="${CSS.escape(req.field)}"]`);
+    return req.field === undefined
+      ? (row.querySelector<HTMLElement>('[data-cell-field]') ?? row)
+      : row.querySelector<HTMLElement>(`[data-cell-field="${CSS.escape(req.field)}"]`);
   }
   // One field of an object, inside the object's own fields.
-  if (own && !req.itemId && req.field !== undefined) return own.querySelector<HTMLElement>(`[data-object-field="${CSS.escape(req.field)}"]`) ?? own;
+  if (own && !req.itemId && req.field !== undefined)
+    return own.querySelector<HTMLElement>(`[data-object-field="${CSS.escape(req.field)}"]`) ?? own;
   if (!own || !req.itemId) return own ?? null;
   const body = own.querySelector<HTMLElement>(`#list-item-${CSS.escape(req.itemId)}`);
   if (!body || body.hidden) return null;

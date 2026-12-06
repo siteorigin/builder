@@ -61,23 +61,40 @@ async function shot(state, pointer, { themes = LIGHT, expect, check = '.ov-hover
     await pause(150);
     await pointer();
     // The page reports what is under the pointer as it moves; a still pointer after a scroll is nudged once.
-    const shown = () => win.waitForFunction((sel) => !!document.querySelector(sel), check, { timeout: 4000 }).then(() => true, () => false);
+    const shown = () =>
+      win
+        .waitForFunction((sel) => !!document.querySelector(sel), check, { timeout: 4000 })
+        .then(
+          () => true,
+          () => false
+        );
     if (!(await shown())) {
       await pointer(6);
       await shown();
     }
     await pause(350);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) {
       if (process.env.DESIGN_CAPTURE_DEBUG) {
         await win.screenshot({ path: join(OUT, `debug-failed-${state}.png`) });
-        console.log('debug', await win.evaluate(() => ({ hover: document.querySelectorAll('.ov-hover').length, labels: document.querySelectorAll('.ov-label').length })));
+        console.log(
+          'debug',
+          await win.evaluate(() => ({
+            hover: document.querySelectorAll('.ov-hover').length,
+            labels: document.querySelectorAll('.ov-label').length
+          }))
+        );
       }
       throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     }
     if (expect) {
       const text = (await win.locator(check).first().textContent())?.trim();
-      if (text !== expect) throw new Error(`state "${state}" (${theme}): the label reads "${text}", expected "${expect}"; refusing to write`);
+      if (text !== expect)
+        throw new Error(`state "${state}" (${theme}): the label reads "${text}", expected "${expect}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
     const clip = crop === 'canvas' ? await win.locator('.canvas').boundingBox() : await around(check, pad);
@@ -97,7 +114,10 @@ await pause(1800);
 const clearSelection = async () => {
   const box = await win.locator('.canvas-scroll').boundingBox();
   await win.mouse.click(box.x + 16, box.y + 120);
-  await win.locator('.ov-chip').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
+  await win
+    .locator('.ov-chip')
+    .waitFor({ state: 'detached', timeout: 8000 })
+    .catch(() => {});
   await pause(250);
 };
 /** Scroll the page so `locator` sits `y` page pixels below the top of the page's view, then rest. */
@@ -107,11 +127,13 @@ const bringInto = async (locator, y = 180) => {
   await pause(700);
 };
 /** Rest the pointer at a fraction of the element's box. */
-const over = (locator, fx = 0.5, fy = 0.5) => async (nudge = 0) => {
-  const b = await locator.boundingBox();
-  if (!b) throw new Error('nothing to hover');
-  await win.mouse.move(b.x + b.width * fx + nudge, b.y + b.height * fy + nudge, { steps: 6 });
-};
+const over =
+  (locator, fx = 0.5, fy = 0.5) =>
+  async (nudge = 0) => {
+    const b = await locator.boundingBox();
+    if (!b) throw new Error('nothing to hover');
+    await win.mouse.move(b.x + b.width * fx + nudge, b.y + b.height * fy + nudge, { steps: 6 });
+  };
 /** Select a section by its name in Layers (the rail is closed again before the capture). */
 const selectInLayers = async (name) => {
   await clearSelection();

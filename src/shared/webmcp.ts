@@ -81,5 +81,8 @@ export const WEBMCP_TYPED_NAME_MAX = 128;
 /** A placement's own tool name and description, as typed; empty for one it has not given (or a hand-edited value of another kind). */
 export function toolOverrides(node: Pick<InstanceNode, 'webmcp'>): { toolName: string; toolDescription: string } {
   const own = node.webmcp && typeof node.webmcp === 'object' ? node.webmcp : {};
-  return { toolName: typeof own.toolName === 'string' ? own.toolName : '', toolDescription: typeof own.toolDescription === 'string' ? own.toolDescription : '' };
+  return {
+    toolName: typeof own.toolName === 'string' ? own.toolName : '',
+    toolDescription: typeof own.toolDescription === 'string' ? own.toolDescription : ''
+  };
 }

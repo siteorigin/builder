@@ -23,7 +23,14 @@ class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   constructor(private turns: Turn[]) {}
   capabilities() {
-    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native' as const,
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -32,8 +39,13 @@ class FakeAdapter implements AgentModelAdapter {
   }
 }
 
-const call = (id: string, name: string, args: unknown): ModelEvent[] => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }];
-const finish = (text: string): ModelEvent[] => [{ type: 'text', delta: text }, { type: 'done', stopReason: 'end', text, toolCalls: [] }];
+const call = (id: string, name: string, args: unknown): ModelEvent[] => [
+  { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+];
+const finish = (text: string): ModelEvent[] => [
+  { type: 'text', delta: text },
+  { type: 'done', stopReason: 'end', text, toolCalls: [] }
+];
 /** What the last tool call answered, as the model reads it. */
 const answer = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
 
@@ -63,7 +75,14 @@ const SCHEDULE: TableProp = {
       { id: 'col_price', label: 'Price', align: 'end' }
     ],
     rows: [
-      { id: 'row_mon', cells: { col_day: [{ text: 'Monday' }], col_workshop: [{ text: 'Clay ' }, { text: 'basics', strong: true }], col_price: [{ text: '$40' }] } },
+      {
+        id: 'row_mon',
+        cells: {
+          col_day: [{ text: 'Monday' }],
+          col_workshop: [{ text: 'Clay ' }, { text: 'basics', strong: true }],
+          col_price: [{ text: '$40' }]
+        }
+      },
       { id: 'row_wed', cells: { col_day: [{ text: 'Wednesday' }], col_workshop: [{ text: 'Glazing' }], col_price: [{ text: '$55' }] } }
     ]
   }
@@ -75,14 +94,24 @@ describe('a table component written as code by the AI (#3453)', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
     const home = session.state.site.homePageId;
-    let created: { ok?: boolean; error?: unknown; revision: number; results: Array<{ definitionId: string }> } = { revision: 0, results: [] };
+    let created: { ok?: boolean; error?: unknown; revision: number; results: Array<{ definitionId: string }> } = {
+      revision: 0,
+      results: []
+    };
     let placed: { ok?: boolean; error?: unknown; results: Array<{ nodeId: string }> } = { results: [] };
     const adapter = new FakeAdapter([
       () =>
         call('c1', 'apply_operations', {
           expectedRevision: session.revision,
           scope: { kind: 'site', targetIds: [] },
-          operations: [{ type: 'component.createCode', name: 'Timetable', source: SOURCE, properties: { heading: { type: 'string', label: 'Heading', default: 'Workshops' }, schedule: SCHEDULE } }]
+          operations: [
+            {
+              type: 'component.createCode',
+              name: 'Timetable',
+              source: SOURCE,
+              properties: { heading: { type: 'string', label: 'Heading', default: 'Workshops' }, schedule: SCHEDULE }
+            }
+          ]
         }),
       (req) => {
         created = answer(req);
@@ -136,6 +165,8 @@ describe('a table component written as code by the AI (#3453)', () => {
     const mine = tableOccurrences(session.state).filter((o) => o.nodeId === nodeId);
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ owner: { kind: 'page', id: home }, prop: 'schedule', value: SCHEDULE.default });
-    expect(mine[0].rendersAt).toEqual([{ at: { owner: { kind: 'page', id: home }, nodeId, instancePath: [] }, definitionId: def.id, prop: 'schedule' }]);
+    expect(mine[0].rendersAt).toEqual([
+      { at: { owner: { kind: 'page', id: home }, nodeId, instancePath: [] }, definitionId: def.id, prop: 'schedule' }
+    ]);
   });
 });

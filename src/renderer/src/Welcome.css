@@ -1,243 +1,853 @@
 @layer components {
   /* ---------- Welcome ---------- */
   /* The rail's width, shared with the drag strip over the main pane. */
-  .welcome { --welcome-rail: 304px; display: grid; grid-template-columns: var(--welcome-rail) minmax(0, 1fr); height: 100%; }
+  .welcome {
+    --welcome-rail: 304px;
+    display: grid;
+    grid-template-columns: var(--welcome-rail) minmax(0, 1fr);
+    height: 100%;
+  }
   /* Under the editor's outline while a project opens (App): kept, not drawn. */
-  .welcome[hidden] { display: none; }
-  @media (max-width: 1200px) { .welcome { --welcome-rail: 280px; } }
+  .welcome[hidden] {
+    display: none;
+  }
+  @media (max-width: 1200px) {
+    .welcome {
+      --welcome-rail: 280px;
+    }
+  }
   /* On a short window with the theme-pack note open the rail scrolls rather than cutting off Settings. */
-  .welcome-side { position: relative; display: flex; flex-direction: column; gap: 28px; padding: 52px 20px 16px; background: var(--panel); border-right: 1px solid var(--border); overflow: hidden auto; }
+  .welcome-side {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    padding: 52px 20px 16px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    overflow: hidden auto;
+  }
   /* The one brand wash in the app, in dark only: the mark's sky as a faint light behind the brand block. On light
      panels any tint of it darkens the surface into a stain, so light keeps the plain panel. */
-  :where(:root[data-appearance='dark']) { .welcome-side::before { content: ''; position: absolute; inset: 0 0 auto; height: 300px; background: radial-gradient(130% 100% at 0% 0%, rgb(134 197 255 / 0.2), transparent 70%); pointer-events: none; } }
-  .welcome-side > * { position: relative; }
+  :where(:root[data-appearance='dark']) {
+    .welcome-side::before {
+      content: '';
+      position: absolute;
+      inset: 0 0 auto;
+      height: 300px;
+      background: radial-gradient(130% 100% at 0% 0%, rgb(134 197 255 / 0.2), transparent 70%);
+      pointer-events: none;
+    }
+  }
+  .welcome-side > * {
+    position: relative;
+  }
   /* The mark's tile sits on the cards' edge (their ring is drawn 1px outside them; the tile 1px inside its box) and the
      name starts where the cards' titles do (-1 + 48 + 11 = icon tile + card padding + gap = 58px), so the rail reads
      as one column at either width. */
-  .brand { display: flex; align-items: center; gap: 11px; }
-  .brand-mark { display: grid; flex: none; margin-left: -1px; }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .brand-mark {
+    display: grid;
+    flex: none;
+    margin-left: -1px;
+  }
   /* A card's lift, no more: the tile's own edge already holds it on the light panel. */
-  .brand-mark svg { display: block; filter: drop-shadow(0 1px 3px rgb(28 39 66 / 0.12)); }
-  :where(:root[data-appearance='dark']) { .brand-mark svg { filter: drop-shadow(0 6px 16px rgb(0 0 0 / 0.45)); } }
-  .brand h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
-  .brand h1 span { font-weight: 500; color: var(--text-2); }
-  .brand p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
-  @media (max-width: 1200px) { .brand p { font-size: 12px; } }
-  .welcome-actions { display: flex; flex-direction: column; gap: 8px; }
+  .brand-mark svg {
+    display: block;
+    filter: drop-shadow(0 1px 3px rgb(28 39 66 / 0.12));
+  }
+  :where(:root[data-appearance='dark']) {
+    .brand-mark svg {
+      filter: drop-shadow(0 6px 16px rgb(0 0 0 / 0.45));
+    }
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .brand h1 span {
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .brand p {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  @media (max-width: 1200px) {
+    .brand p {
+      font-size: 12px;
+    }
+  }
+  .welcome-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
   /* Welcome's own rail actions; Export reuses .welcome-action, so everything below is scoped. */
-  .welcome-side .welcome-action { padding: 11px 12px; transition: background 140ms, box-shadow 140ms; }
-  .welcome-side .welcome-action .title { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .welcome-side .welcome-action .grow > span:not(.title) { display: block; margin-top: 1px; }
+  .welcome-side .welcome-action {
+    padding: 11px 12px;
+    transition:
+      background 140ms,
+      box-shadow 140ms;
+  }
+  .welcome-side .welcome-action .title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .welcome-side .welcome-action .grow > span:not(.title) {
+    display: block;
+    margin-top: 1px;
+  }
   /* Shortcuts are hints, set the way menus set them: the keys alone in the quiet ink, no keycap frame to outweigh the
      title they annotate. Spelled-out keys (Ctrl+Shift+N, on Windows and Linux) are untracked, so they still share the
      title's line in the narrow rail. While an open is on its way no key does anything, so the hints go, keeping their
      space. */
-  .welcome-side .welcome-action .kbd { flex: none; padding: 0; border: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.04em; color: var(--text-3); }
-  .welcome-side .welcome-action .kbd[data-keys='words'] { letter-spacing: 0; }
-  .welcome-side .welcome-action:disabled .kbd { visibility: hidden; }
+  .welcome-side .welcome-action .kbd {
+    flex: none;
+    padding: 0;
+    border: 0;
+    font-size: 12px;
+    line-height: 16px;
+    letter-spacing: 0.04em;
+    color: var(--text-3);
+  }
+  .welcome-side .welcome-action .kbd[data-keys='words'] {
+    letter-spacing: 0;
+  }
+  .welcome-side .welcome-action:disabled .kbd {
+    visibility: hidden;
+  }
   /* With recent projects, New project is the screen's one primary action: the filled accent, without a coloured glow,
      so it stays a calm control and the newest project keeps the first glance. Enabled only: waiting draws it neutral.
      A 1px ring in its own fill puts its edge where the hairline cards below draw theirs. */
-  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) { background: var(--accent-fill); box-shadow: 0 0 0 1px var(--accent-fill), var(--shadow-sm); }
-  .welcome-side .welcome-action.primary:hover:not(:disabled, [aria-disabled='true']) { background: var(--accent-fill-hover); box-shadow: 0 0 0 1px var(--accent-fill-hover), var(--shadow-sm); }
+  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) {
+    background: var(--accent-fill);
+    box-shadow:
+      0 0 0 1px var(--accent-fill),
+      var(--shadow-sm);
+  }
+  .welcome-side .welcome-action.primary:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--accent-fill-hover);
+    box-shadow:
+      0 0 0 1px var(--accent-fill-hover),
+      var(--shadow-sm);
+  }
   /* That ring takes 1px of the focus outline's 2px gap, so the outline steps out one more. */
-  .welcome-side .welcome-action.primary:focus-visible { outline-offset: 3px; }
-  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) :is(strong, span) { color: var(--on-accent); }
-  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) .grow > span:not(.title) { color: color-mix(in srgb, var(--on-accent) 88%, var(--accent-fill)); }
-  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) .ico { background: rgb(255 255 255 / 0.18); color: var(--on-accent); }
-  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) .kbd { color: color-mix(in srgb, var(--on-accent) 88%, var(--accent-fill)); }
+  .welcome-side .welcome-action.primary:focus-visible {
+    outline-offset: 3px;
+  }
+  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) :is(strong, span) {
+    color: var(--on-accent);
+  }
+  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) .grow > span:not(.title) {
+    color: color-mix(in srgb, var(--on-accent) 88%, var(--accent-fill));
+  }
+  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) .ico {
+    background: rgb(255 255 255 / 0.18);
+    color: var(--on-accent);
+  }
+  .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) .kbd {
+    color: color-mix(in srgb, var(--on-accent) 88%, var(--accent-fill));
+  }
   :where(:root[data-appearance='dark']) {
-    .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) { box-shadow: 0 0 0 1px var(--accent-fill); }
-    .welcome-side .welcome-action.primary:hover:not(:disabled, [aria-disabled='true']) { box-shadow: 0 0 0 1px var(--accent-fill-hover); }
-    .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) .ico { background: rgb(16 32 63 / 0.12); }
+    .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) {
+      box-shadow: 0 0 0 1px var(--accent-fill);
+    }
+    .welcome-side .welcome-action.primary:hover:not(:disabled, [aria-disabled='true']) {
+      box-shadow: 0 0 0 1px var(--accent-fill-hover);
+    }
+    .welcome-side .welcome-action.primary:not(:disabled, [aria-disabled='true']) .ico {
+      background: rgb(16 32 63 / 0.12);
+    }
   }
   /* Waiting is drawn, not faded: the shared unavailable face (primitives.css). */
-  .welcome-side .welcome-action:disabled:not([aria-busy='true']) { opacity: 1; }
+  .welcome-side .welcome-action:disabled:not([aria-busy='true']) {
+    opacity: 1;
+  }
   /* The rail action that started an open is the one thing on its way: raised, ringed, and saying so. */
-  .welcome-side .welcome-action[aria-busy='true'] { opacity: 1; background: var(--raised); box-shadow: 0 0 0 1px var(--accent); }
-  .welcome-side .welcome-action[aria-busy='true'] .ico { background: var(--accent-soft); }
-  .welcome-side .welcome-action[aria-busy='true'] strong { color: var(--text); }
-  .welcome-side .welcome-action[aria-busy='true'] .grow > span:not(.title) { color: var(--accent-text); font-weight: 600; }
-  .welcome-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .welcome-side .welcome-action[aria-busy='true'] {
+    opacity: 1;
+    background: var(--raised);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .welcome-side .welcome-action[aria-busy='true'] .ico {
+    background: var(--accent-soft);
+  }
+  .welcome-side .welcome-action[aria-busy='true'] strong {
+    color: var(--text);
+  }
+  .welcome-side .welcome-action[aria-busy='true'] .grow > span:not(.title) {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .welcome-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
   /* As wide as its label, its padding hung outside the column, so its icon and the text below share the cards' left
      edge and its hover (or waiting) face hugs the words instead of running past the divider. */
-  .welcome-foot .btn { align-self: flex-start; padding-inline: 8px; margin-left: -8px; }
-  .welcome-foot .btn:disabled { opacity: 1; }
-  .welcome-foot p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-3); }
+  .welcome-foot .btn {
+    align-self: flex-start;
+    padding-inline: 8px;
+    margin-left: -8px;
+  }
+  .welcome-foot .btn:disabled {
+    opacity: 1;
+  }
+  .welcome-foot p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-3);
+  }
 
-  .welcome-main { --pane-x: 40px; --measure: 880px; padding: 56px var(--pane-x) 40px; overflow: auto; }
+  .welcome-main {
+    --pane-x: 40px;
+    --measure: 880px;
+    padding: 56px var(--pane-x) 40px;
+    overflow: auto;
+  }
   /* In light, a pane of projects is the rail's own panel, so the window reads as one surface split by the rail's edge
      rather than a pale rail beside a grey well. The rows then sit on a surface every text token holds 4.5:1 on. */
-  :where(:root:not([data-appearance='dark'])) .welcome-main:has(.recents) { background: var(--panel); }
-  @media (max-width: 1200px) { .welcome-main { --pane-x: 32px; } }
+  :where(:root:not([data-appearance='dark'])) .welcome-main:has(.recents) {
+    background: var(--panel);
+  }
+  @media (max-width: 1200px) {
+    .welcome-main {
+      --pane-x: 32px;
+    }
+  }
   /* The smallest window at View zoom's 207% step (530px), where the rail already takes over half: the column keeps the
      width its filter and dates need (#1846). */
-  @media (max-width: 600px) { .welcome-main { --pane-x: 20px; } }
+  @media (max-width: 600px) {
+    .welcome-main {
+      --pane-x: 20px;
+    }
+  }
   /* With projects the heading and filter hold still and only the results scroll, so the filter is always in reach. */
-  .welcome-main:has(.recent-scroll) { display: flex; flex-direction: column; padding-bottom: 0; overflow: hidden; }
+  .welcome-main:has(.recent-scroll) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
+    overflow: hidden;
+  }
   /* A query container, so the heading and the cards can rearrange when the pane is narrow: the window's smallest size
      at a large View zoom leaves the column a third of its usual width (#1846). */
-  .recents { container: recents / inline-size; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .recents {
+    container: recents / inline-size;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
   /* One column holds the heading, the filter and every card, so they share their edges at any window width and a
      project's name, date and buttons stay within one glance of each other, however wide the monitor. */
-  .recent-column { width: 100%; max-width: var(--measure); margin-inline: auto; }
+  .recent-column {
+    width: 100%;
+    max-width: var(--measure);
+    margin-inline: auto;
+  }
   /* A short list (three projects or fewer when Welcome opened) is set narrower, and one project narrower still, so the
      card fits what it holds. It starts in the upper third of the pane: lower than a long list, so it is not a strip
      along the top of an empty pane, and at most level with the rail's actions, so the eye goes straight across. */
-  .welcome-main.sparse { --measure: 720px; }
-  .welcome-main.sparse.one { --measure: 640px; }
-  .welcome-main.sparse .recents { padding-top: clamp(0px, calc(12vh - 56px), 72px); }
-  .welcome-main.sparse .recent-scroll { flex: 0 1 auto; }
-  .recent-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-color: var(--border-control) transparent; margin: 14px calc(-1 * var(--pane-x)) 0; border-top: 1px solid transparent; padding: 7px var(--pane-x) 16px; scroll-padding: 8px 0 16px; }
-  .recent-scroll .recent-column > :first-child { margin-top: 0; }
+  .welcome-main.sparse {
+    --measure: 720px;
+  }
+  .welcome-main.sparse.one {
+    --measure: 640px;
+  }
+  .welcome-main.sparse .recents {
+    padding-top: clamp(0px, calc(12vh - 56px), 72px);
+  }
+  .welcome-main.sparse .recent-scroll {
+    flex: 0 1 auto;
+  }
+  .recent-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    scrollbar-color: var(--border-control) transparent;
+    margin: 14px calc(-1 * var(--pane-x)) 0;
+    border-top: 1px solid transparent;
+    padding: 7px var(--pane-x) 16px;
+    scroll-padding: 8px 0 16px;
+  }
+  .recent-scroll .recent-column > :first-child {
+    margin-top: 0;
+  }
   /* Once the list has scrolled, a straight hairline under the heading says the rows run on beneath it: a border, so
      the rows scrolling under it never paint over it. */
-  .recent-scroll[data-scrolled] { border-top-color: var(--border); }
-  .welcome-main h2 { margin: 0 0 4px; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
-  .welcome-head .recent-column { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+  .recent-scroll[data-scrolled] {
+    border-top-color: var(--border);
+  }
+  .welcome-main h2 {
+    margin: 0 0 4px;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .welcome-head .recent-column {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+  }
   /* Reserves the same gutter as the results below, so the column is centred on the same line in both; the 4px pad
      keeps the field's focus outline inside the clip. */
   /* The heading keeps its whole height in a short window: the list under it scrolls instead. */
-  .welcome-main:has(.recent-scroll) .welcome-head { flex: none; overflow: hidden; scrollbar-gutter: stable; scrollbar-width: thin; margin: -4px; padding: 4px; }
-  .welcome-head p { margin: 0; }
-  .recent-filter { position: relative; flex: 0 1 280px; min-width: 200px; }
-  .recent-filter > svg { position: absolute; left: 9px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+  .welcome-main:has(.recent-scroll) .welcome-head {
+    flex: none;
+    overflow: hidden;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    margin: -4px;
+    padding: 4px;
+  }
+  .welcome-head p {
+    margin: 0;
+  }
+  .recent-filter {
+    position: relative;
+    flex: 0 1 280px;
+    min-width: 200px;
+  }
+  .recent-filter > svg {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    transform: translateY(-50%);
+    color: var(--text-3);
+    pointer-events: none;
+  }
   /* A hint cut short by a narrow column ends in an ellipsis rather than mid-word. */
-  .recent-filter .input { padding-left: 29px; padding-right: 32px; text-overflow: ellipsis; }
-  .recent-filter .input::-webkit-search-cancel-button { display: none; }
+  .recent-filter .input {
+    padding-left: 29px;
+    padding-right: 32px;
+    text-overflow: ellipsis;
+  }
+  .recent-filter .input::-webkit-search-cancel-button {
+    display: none;
+  }
   /* The house focus: one 2px outline, 2px out, no halo, the edge unchanged. */
-  .recent-filter .input:is(:focus, :focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; border-color: var(--border-control); box-shadow: none; }
+  .recent-filter .input:is(:focus, :focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-color: var(--border-control);
+    box-shadow: none;
+  }
   /* Waiting is drawn by the shared unavailable face (primitives.css), not faded. */
-  .recent-filter .input:disabled { opacity: 1; }
-  .recent-filter .clear { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); color: var(--text-3); }
-  .recent-filter .clear svg { width: 14px; height: 14px; }
-  .recent-filter .clear:is(:disabled, [aria-disabled='true']) { opacity: 1; visibility: hidden; }
-  .recent-none { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 14px 14px 18px; border-radius: var(--r-md); background: var(--raised); color: var(--text-2); box-shadow: var(--card-ring); }
-  .recent-none p { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-  .recent-none .btn { flex: none; }
-  .recent-none .btn:disabled { opacity: 1; }
-  .recent-none q { color: var(--text); font-weight: 600; }
+  .recent-filter .input:disabled {
+    opacity: 1;
+  }
+  .recent-filter .clear {
+    position: absolute;
+    right: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-3);
+  }
+  .recent-filter .clear svg {
+    width: 14px;
+    height: 14px;
+  }
+  .recent-filter .clear:is(:disabled, [aria-disabled='true']) {
+    opacity: 1;
+    visibility: hidden;
+  }
+  .recent-none {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 14px 14px 18px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    color: var(--text-2);
+    box-shadow: var(--card-ring);
+  }
+  .recent-none p {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .recent-none .btn {
+    flex: none;
+  }
+  .recent-none .btn:disabled {
+    opacity: 1;
+  }
+  .recent-none q {
+    color: var(--text);
+    font-weight: 600;
+  }
 
   /* The newest project leads on its own, then pinned projects, then the rest, each under a quiet title once there
      are pins (#259). */
-  .recent-continue + .recent-group { margin-top: 18px; }
-  .recent-continue + .recent-group:has(> .recent-group-title), .recent-group + .recent-group { margin-top: 24px; }
+  .recent-continue + .recent-group {
+    margin-top: 18px;
+  }
+  .recent-continue + .recent-group:has(> .recent-group-title),
+  .recent-group + .recent-group {
+    margin-top: 24px;
+  }
   /* Group titles stand on the rows' icon edge, which is the newest card's too, so the column has one plumb line inside
      the heading's. */
-  .recent-group-title { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; padding-left: 16px; font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .recent-group-title svg { width: 13px; height: 13px; color: var(--text-3); }
-  .recent-grid { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
-  .recent-item { position: relative; display: flex; }
+  .recent-group-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 6px;
+    padding-left: 16px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .recent-group-title svg {
+    width: 13px;
+    height: 13px;
+    color: var(--text-3);
+  }
+  .recent-grid {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .recent-item {
+    position: relative;
+    display: flex;
+  }
 
   /* A row of the list, not a card: the site's icon, its name over its folder (and its brief, when it has one), then
      its date in a column of its own; Pin and Remove sit side by side at the end, outside the card's button. Rows sit
      straight on the pane with no edge of their own, so twenty of them read as names, not a stack of boxes; the one
      card on the pane is the newest project's (tokens.css). */
-  .recent-card { --tools: 76px; position: relative; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; width: 100%; min-height: 54px; border-radius: var(--r-sm); border: 0; background: transparent; overflow: hidden; text-align: left; padding: 9px calc(var(--tools) + 12px) 9px 16px; transition: box-shadow 160ms, transform 160ms, background 120ms; }
+  .recent-card {
+    --tools: 76px;
+    position: relative;
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    width: 100%;
+    min-height: 54px;
+    border-radius: var(--r-sm);
+    border: 0;
+    background: transparent;
+    overflow: hidden;
+    text-align: left;
+    padding: 9px calc(var(--tools) + 12px) 9px 16px;
+    transition:
+      box-shadow 160ms,
+      transform 160ms,
+      background 120ms;
+  }
   /* A row under the pointer takes the hover fill, whether the pointer is on the row or on its Pin or Remove, and so
      does a row whose Pin or Remove has keyboard focus, so the button is seen to belong to its project across the row. */
-  .recent-item:not(.latest, .enter-target):has(.recent-card:hover:not(:disabled, [aria-disabled='true']), .recent-tools .icon-btn:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true'])) .recent-card { background: var(--hover); }
+  .recent-item:not(.latest, .enter-target):has(
+      .recent-card:hover:not(:disabled, [aria-disabled='true']),
+      .recent-tools .icon-btn:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true'])
+    )
+    .recent-card {
+    background: var(--hover);
+  }
   /* On the card itself the name is underlined too, so it says it opens something even with motion reduced. A missing
      project's card finds its folder instead, so it underlines that. */
-  .recent-item:not(.missing) .recent-card:hover:not(:disabled, [aria-disabled='true']) .recent-meta strong { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+  .recent-item:not(.missing) .recent-card:hover:not(:disabled, [aria-disabled='true']) .recent-meta strong {
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+    text-underline-offset: 3px;
+  }
   /* Rows sit 2px apart in a scrolling list, so their outline is drawn 2px in (tokens.css); the newest project's card
      keeps it 2px out, as every card does. */
-  .recent-card:focus-visible { outline-offset: -2px; }
-  .recent-item.latest .recent-card:focus-visible { outline-offset: 2px; }
-  .recent-thumb { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); font-size: 13px; font-weight: 650; letter-spacing: 0; }
+  .recent-card:focus-visible {
+    outline-offset: -2px;
+  }
+  .recent-item.latest .recent-card:focus-visible {
+    outline-offset: 2px;
+  }
+  .recent-thumb {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0;
+  }
   /* The site's own icon, in its own colours, with a hairline inside its edge so a white or a near-black icon keeps
      its shape on either appearance. */
-  .recent-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .has-icon .recent-thumb { background: transparent; }
-  .has-icon .recent-thumb::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border-strong); pointer-events: none; }
-  .has-icon .recent-thumb:has(.spinner)::after { content: none; }
-  .recent-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .recent-meta strong { font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .recent-meta .desc { font-size: 12px; line-height: 1.4; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .recent-meta .where { display: flex; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-3); }
+  .recent-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .has-icon .recent-thumb {
+    background: transparent;
+  }
+  .has-icon .recent-thumb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    pointer-events: none;
+  }
+  .has-icon .recent-thumb:has(.spinner)::after {
+    content: none;
+  }
+  .recent-meta {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .recent-meta strong {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .recent-meta .desc {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .recent-meta .where {
+    display: flex;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-3);
+  }
   /* A missing project's whole path, up to two lines, breaking after any folder: it is what the user has to go and find. */
-  .recent-meta .path-full { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
-  .recent-meta .path-full .seg { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .recent-meta .path-full {
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    line-height: 1.35;
+  }
+  .recent-meta .path-full .seg {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
   /* The rows' dates: one column, right-aligned against the buttons, figures of one width. */
-  .recent-card > .when { min-width: 84px; text-align: right; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .recent-card .busy, .recent-card > .when.busy { color: var(--accent-text); font-weight: 600; }
-  .recent-meta .recent-status { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding-top: 1px; font-size: 12px; }
-  .recent-meta .recent-status .label { display: inline-flex; align-items: center; gap: 4px; color: var(--amber); font-weight: 500; }
-  .recent-status svg { width: 12px; height: 12px; flex: none; }
+  .recent-card > .when {
+    min-width: 84px;
+    text-align: right;
+    font-size: 12px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .recent-card .busy,
+  .recent-card > .when.busy {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .recent-meta .recent-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    padding-top: 1px;
+    font-size: 12px;
+  }
+  .recent-meta .recent-status .label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--amber);
+    font-weight: 500;
+  }
+  .recent-status svg {
+    width: 12px;
+    height: 12px;
+    flex: none;
+  }
   /* The row's own action, in ink and underlined, so the warning keeps the one colour on the line and the accent stays
      for focus and the primary action. Under the pointer or focus the underline firms up. */
-  .recent-meta .recent-status .find { color: var(--text); font-weight: 500; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
-  .recent-card:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .find { text-decoration-color: currentColor; }
+  .recent-meta .recent-status .find {
+    color: var(--text);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-underline-offset: 2px;
+  }
+  .recent-card:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .find {
+    text-decoration-color: currentColor;
+  }
   /* Always visible (quiet), so pinning or removing a project never depends on hovering; side by side, Remove last,
      each 28px with room between, since the card around them is also a target. */
-  .recent-tools { position: absolute; top: 50%; right: 12px; display: flex; gap: 4px; transform: translateY(-50%); }
-  .recent-tools .icon-btn { width: 28px; height: 28px; }
+  .recent-tools {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    display: flex;
+    gap: 4px;
+    transform: translateY(-50%);
+  }
+  .recent-tools .icon-btn {
+    width: 28px;
+    height: 28px;
+  }
   /* Enabled only: while a project opens they take the shared unavailable ink (primitives.css), pinned or not. */
-  @media (forced-colors: none) { .recent-tools .icon-btn:not(:disabled, [aria-disabled='true']) { color: var(--text-3); } }
-  .recent-tools .icon-btn svg { width: 14px; height: 14px; }
+  @media (forced-colors: none) {
+    .recent-tools .icon-btn:not(:disabled, [aria-disabled='true']) {
+      color: var(--text-3);
+    }
+  }
+  .recent-tools .icon-btn svg {
+    width: 14px;
+    height: 14px;
+  }
   /* Pinned, the pin is filled in the accent, which tells the pinned group's cards apart at a glance (#259). */
   /* Its button keeps the plain face of its neighbours: the filled pin is the state, under a Pinned title already, so
      the shared pressed face (a raised, ringed key) would only box it. Pinned stays pinned under the pointer: the accent
      face deepens rather than turning grey. With forced colours the shared pressed face (system selected colours) stays. */
   @media (forced-colors: none) {
-    .recent-item .pin[aria-pressed='true']:not(:disabled, [aria-disabled='true']) { color: var(--accent-text); }
-    .recent-tools .pin[aria-pressed='true']:not(:disabled, [aria-disabled='true']) { background: transparent; box-shadow: none; }
-    .recent-tools .pin[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent-text); }
+    .recent-item .pin[aria-pressed='true']:not(:disabled, [aria-disabled='true']) {
+      color: var(--accent-text);
+    }
+    .recent-tools .pin[aria-pressed='true']:not(:disabled, [aria-disabled='true']) {
+      background: transparent;
+      box-shadow: none;
+    }
+    .recent-tools .pin[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+      color: var(--accent-text);
+    }
   }
-  .recent-item .pin[aria-pressed='true'] svg { fill: currentColor; }
+  .recent-item .pin[aria-pressed='true'] svg {
+    fill: currentColor;
+  }
 
   /* A missing project's tile is hollow: the folder it stood for is not there. The amber is in the words beside it. */
-  .recent-item.missing .recent-thumb { background: transparent; box-shadow: inset 0 0 0 1px var(--border-control); color: var(--text-3); }
+  .recent-item.missing .recent-thumb {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-control);
+    color: var(--text-3);
+  }
   /* Its name steps back a shade too, so the row reads as not available before the warning is read. */
-  .recent-item.missing .recent-meta strong { color: var(--text-2); }
+  .recent-item.missing .recent-meta strong {
+    color: var(--text-2);
+  }
 
   /* The project to come back to: the one card on the pane, first and larger, led by its site as it was last left (a
      picture of its first screen) and its name at a size of its own. Its edge is the shared card ring the rail's cards
      wear, and under the pointer it lifts as they do, card and buttons together; blue stays for focus. The picture is
      larger when the project is the only one, and gives way to the words as the column narrows. */
-  .recent-item.latest { --preview-max: 216px; --preview-w: min(var(--preview-max), 34cqi); }
-  .welcome-main.sparse.one .recent-item.latest { --preview-max: 248px; }
-  .recent-item.latest .recent-card { grid-template-columns: var(--preview-w) minmax(0, 1fr); column-gap: 20px; border-radius: var(--r-md); background: var(--raised); padding: 14px calc(var(--tools) + 12px) 14px 14px; box-shadow: var(--card-ring); }
-  .recent-item.latest { transition: transform 160ms; }
-  @media (prefers-reduced-motion: no-preference) { .recent-item.latest:has(.recent-card:hover:not(:disabled, [aria-disabled='true']), .recent-tools .icon-btn:hover:not(:disabled, [aria-disabled='true'])) { transform: translateY(-1px); } }
-  .recent-item.latest:has(.recent-card:hover:not(:disabled, [aria-disabled='true']), .recent-tools .icon-btn:hover:not(:disabled, [aria-disabled='true'])) .recent-card { box-shadow: var(--card-ring-hover); }
+  .recent-item.latest {
+    --preview-max: 216px;
+    --preview-w: min(var(--preview-max), 34cqi);
+  }
+  .welcome-main.sparse.one .recent-item.latest {
+    --preview-max: 248px;
+  }
+  .recent-item.latest .recent-card {
+    grid-template-columns: var(--preview-w) minmax(0, 1fr);
+    column-gap: 20px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    padding: 14px calc(var(--tools) + 12px) 14px 14px;
+    box-shadow: var(--card-ring);
+  }
+  .recent-item.latest {
+    transition: transform 160ms;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .recent-item.latest:has(
+        .recent-card:hover:not(:disabled, [aria-disabled='true']),
+        .recent-tools .icon-btn:hover:not(:disabled, [aria-disabled='true'])
+      ) {
+      transform: translateY(-1px);
+    }
+  }
+  .recent-item.latest:has(
+      .recent-card:hover:not(:disabled, [aria-disabled='true']),
+      .recent-tools .icon-btn:hover:not(:disabled, [aria-disabled='true'])
+    )
+    .recent-card {
+    box-shadow: var(--card-ring-hover);
+  }
   /* The picture's place: a desktop screen's shape, the top of the page, set into the card on a sunken mat with a
      hairline inside its edge so a white page or a dark one keeps its shape on either appearance. With no picture kept
      the mat shows a plain page, quiet, never standing in for the site: its icon is beside its name either way. */
-  .recent-item.latest .recent-preview { width: var(--preview-w); height: auto; aspect-ratio: 16 / 10; border-radius: var(--r-sm); background: var(--panel-2); color: var(--text-3); }
-  .recent-item.latest .recent-preview::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border-strong); pointer-events: none; }
-  .recent-item.latest .recent-preview.shot img { object-fit: cover; object-position: top center; }
+  .recent-item.latest .recent-preview {
+    width: var(--preview-w);
+    height: auto;
+    aspect-ratio: 16 / 10;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    color: var(--text-3);
+  }
+  .recent-item.latest .recent-preview::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    pointer-events: none;
+  }
+  .recent-item.latest .recent-preview.shot img {
+    object-fit: cover;
+    object-position: top center;
+  }
   /* A page pictured on a frame taller than it is wide (a phone's, a tablet's) shows its whole first screen in its own
      shape, centred on the mat at the mat's height, rather than a sliver of its top. */
-  .recent-item.latest .recent-preview.tall img { width: min(100%, calc(62.5% * var(--shot-aspect, 0.5))); margin-inline: auto; box-shadow: 0 0 0 1px var(--border-strong); }
-  .recent-item.latest .recent-preview .glyph { width: 28px; height: 28px; stroke-width: 1.5; }
-  @media (prefers-reduced-motion: no-preference) { .recent-item.latest .recent-preview.shot img { animation: recent-preview-in 180ms ease-out; } }
-  @keyframes recent-preview-in { from { opacity: 0; } }
+  .recent-item.latest .recent-preview.tall img {
+    width: min(100%, calc(62.5% * var(--shot-aspect, 0.5)));
+    margin-inline: auto;
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .recent-item.latest .recent-preview .glyph {
+    width: 28px;
+    height: 28px;
+    stroke-width: 1.5;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .recent-item.latest .recent-preview.shot img {
+      animation: recent-preview-in 180ms ease-out;
+    }
+  }
+  @keyframes recent-preview-in {
+    from {
+      opacity: 0;
+    }
+  }
   /* Opening: the picture stays, under a veil carrying the spinner, so the card still shows which site is on its way. */
-  .recent-preview-busy { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--raised) 62%, transparent); }
+  .recent-preview-busy {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--raised) 62%, transparent);
+  }
   /* A folder that has gone: the mat is hollow, with a folder that is not there. */
-  .recent-item.latest.missing .recent-preview { background: transparent; box-shadow: none; }
-  .recent-item.latest.missing .recent-preview::after { box-shadow: none; border: 1px dashed var(--border-control); }
+  .recent-item.latest.missing .recent-preview {
+    background: transparent;
+    box-shadow: none;
+  }
+  .recent-item.latest.missing .recent-preview::after {
+    box-shadow: none;
+    border: 1px dashed var(--border-control);
+  }
   /* The site's own icon beside its name, once the picture has taken the icon's place. */
-  .recent-title { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+  .recent-title {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
   /* Level with the name's first line, however many lines the name takes. */
-  .recent-favicon { width: 20px; height: 20px; flex: none; margin-top: 2px; object-fit: cover; border-radius: var(--r-xs); outline: 1px solid var(--border-strong); outline-offset: -1px; }
-  .recent-item.latest .recent-meta { gap: 3px; }
-  .recent-item.latest .recent-meta strong { font-size: 19px; line-height: 1.25; letter-spacing: -0.015em; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .recent-item.latest .recent-meta .desc { font-size: 13px; }
-  .recent-item.latest .recent-meta .when { font-size: 12px; line-height: 1.4; color: var(--text-3); white-space: nowrap; }
-  .recent-item.latest .recent-meta .when.busy { color: var(--accent-text); }
+  .recent-favicon {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    margin-top: 2px;
+    object-fit: cover;
+    border-radius: var(--r-xs);
+    outline: 1px solid var(--border-strong);
+    outline-offset: -1px;
+  }
+  .recent-item.latest .recent-meta {
+    gap: 3px;
+  }
+  .recent-item.latest .recent-meta strong {
+    font-size: 19px;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .recent-item.latest .recent-meta .desc {
+    font-size: 13px;
+  }
+  .recent-item.latest .recent-meta .when {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .recent-item.latest .recent-meta .when.busy {
+    color: var(--accent-text);
+  }
   /* Its Pin and Remove sit in its top corner, beside the start of its name rather than across the middle of the card. */
-  .recent-item.latest .recent-tools { top: 12px; transform: none; }
+  .recent-item.latest .recent-tools {
+    top: 12px;
+    transform: none;
+  }
   /* Its arrow, under the pointer or the keyboard, in the card's bottom corner below Pin and Remove: it takes no column
      of its own from the words. */
-  .recent-item.latest .recent-go { position: absolute; right: 12px; bottom: 12px; }
+  .recent-item.latest .recent-go {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+  }
   /* The card's arrow, in the column where the rows' dates end, shown only under the pointer or the keyboard: at rest
      the card ends in its Pin and Remove alone, and the arrow never reads as a third button beside them. */
-  .recent-go { display: grid; place-items: center; width: 28px; height: 28px; color: var(--text-2); opacity: 0; transition: opacity 120ms; }
-  .recent-card:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .recent-go { opacity: 1; }
-  .recent-go svg { width: 18px; height: 18px; transition: transform 160ms; }
-  @media (prefers-reduced-motion: no-preference) { .recent-card:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .recent-go svg { transform: translateX(2px); } }
+  .recent-go {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    color: var(--text-2);
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+  .recent-card:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .recent-go {
+    opacity: 1;
+  }
+  .recent-go svg {
+    width: 18px;
+    height: 18px;
+    transition: transform 160ms;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .recent-card:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) .recent-go svg {
+      transform: translateX(2px);
+    }
+  }
 
   /* A narrow column (the smallest window at 200% View zoom, #1846). Too narrow for the heading and the filter side by
      side, the filter goes under the heading at the column's full width, so it is never clipped. Too narrow too for a
@@ -246,138 +856,567 @@
      buttons on a top line and everything it says under them, at the card's full width. Its arrow goes: the card is
      plainly the thing to click. */
   @container recents (max-width: 419.98px) {
-    .welcome-head .recent-column { flex-direction: column; align-items: stretch; gap: 12px; }
-    .recent-filter { flex: none; min-width: 0; }
-    .recent-card { grid-template-columns: 36px minmax(0, 1fr); row-gap: 2px; padding-right: 12px; }
-    .recent-card > .when { grid-column: 1 / -1; min-width: 0; padding-right: calc(var(--tools) - 8px); text-align: left; line-height: 28px; overflow: hidden; text-overflow: ellipsis; }
+    .welcome-head .recent-column {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+    .recent-filter {
+      flex: none;
+      min-width: 0;
+    }
+    .recent-card {
+      grid-template-columns: 36px minmax(0, 1fr);
+      row-gap: 2px;
+      padding-right: 12px;
+    }
+    .recent-card > .when {
+      grid-column: 1 / -1;
+      min-width: 0;
+      padding-right: calc(var(--tools) - 8px);
+      text-align: left;
+      line-height: 28px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     /* The result Enter opens keeps its accent ring; the key's mark would cut its date short beside Pin and Remove. */
-    .recent-card > .when .recent-enter { display: none; }
-    .recent-item:not(.latest) .recent-tools { top: auto; bottom: 9px; transform: none; }
-    .recent-item.latest .recent-go { display: none; }
+    .recent-card > .when .recent-enter {
+      display: none;
+    }
+    .recent-item:not(.latest) .recent-tools {
+      top: auto;
+      bottom: 9px;
+      transform: none;
+    }
+    .recent-item.latest .recent-go {
+      display: none;
+    }
   }
   /* A column too narrow for the newest project's picture and its words side by side: the picture goes on a line of its
      own at the top, beside Pin and Remove and never under them, and the words take the card's full width below it. */
   @container recents (max-width: 559.98px) {
     /* Set on the card, where Pin and Remove's room (--tools) is known. */
-    .recent-item.latest .recent-card { --preview-w: min(calc(100% - var(--tools) - 4px), 208px); grid-template-columns: minmax(0, 1fr); row-gap: 12px; align-items: start; padding: 14px 16px 16px 14px; }
+    .recent-item.latest .recent-card {
+      --preview-w: min(calc(100% - var(--tools) - 4px), 208px);
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 12px;
+      align-items: start;
+      padding: 14px 16px 16px 14px;
+    }
   }
 
   /* While one project opens, the rest wait: quieter, never faded, so every word stays readable. The newest project's
      card goes flat, the shared unavailable face; rows have no face to give up. */
-  .recent-item.latest .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { background: var(--disabled-fill); box-shadow: 0 0 0 1px var(--border-strong); }
-  .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) :is(strong, .desc, .where, .find, .label) { color: var(--text-3); }
-  .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .recent-go { visibility: hidden; }
-  .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .find { font-weight: 500; }
-  .recent-item.missing:not(.latest) .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .recent-thumb { background: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
-  .recent-item:not(.has-icon, .missing) .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .recent-thumb { color: var(--text-3); background: var(--hover); }
+  .recent-item.latest .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+    background: var(--disabled-fill);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) :is(strong, .desc, .where, .find, .label) {
+    color: var(--text-3);
+  }
+  .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .recent-go {
+    visibility: hidden;
+  }
+  .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .find {
+    font-weight: 500;
+  }
+  .recent-item.missing:not(.latest) .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .recent-thumb {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .recent-item:not(.has-icon, .missing) .recent-card:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) .recent-thumb {
+    color: var(--text-3);
+    background: var(--hover);
+  }
   /* The one project on its way: a row takes the selected row's accent wash and ring; the newest card stays raised with
      the ring and a lift. Its tile carries the spinner. Wins over every other look. */
-  .recent-grid .recent-item .recent-card[aria-busy='true'] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
-  .recent-grid .recent-item.latest .recent-card[aria-busy='true'] { background: var(--raised); box-shadow: 0 0 0 1px var(--accent), 0 8px 20px -12px rgb(28 39 66 / 0.3); }
-  .recent-grid .recent-item:not(.latest) .recent-card[aria-busy='true'] .recent-thumb { background: var(--accent-soft); box-shadow: none; }
+  .recent-grid .recent-item .recent-card[aria-busy='true'] {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .recent-grid .recent-item.latest .recent-card[aria-busy='true'] {
+    background: var(--raised);
+    box-shadow:
+      0 0 0 1px var(--accent),
+      0 8px 20px -12px rgb(28 39 66 / 0.3);
+  }
+  .recent-grid .recent-item:not(.latest) .recent-card[aria-busy='true'] .recent-thumb {
+    background: var(--accent-soft);
+    box-shadow: none;
+  }
   /* The result Enter in the filter opens, while the filter has focus: ringed in the accent and marked with the key. */
-  .recent-item.enter-target .recent-card { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
-  .recent-card > .when .recent-enter { margin-right: 8px; padding: 0 5px; line-height: 16px; font-size: 11px; color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: transparent; }
-  @media (prefers-reduced-motion: reduce) { .recent-item, .recent-card, .recent-go, .recent-go svg { transition: none; } }
+  .recent-item.enter-target .recent-card {
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .recent-card > .when .recent-enter {
+    margin-right: 8px;
+    padding: 0 5px;
+    line-height: 16px;
+    font-size: 11px;
+    color: var(--accent-text);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: transparent;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .recent-item,
+    .recent-card,
+    .recent-go,
+    .recent-go svg {
+      transition: none;
+    }
+  }
 
   /* First run: the promise and the one action, the site it starts you with, then the three steps. */
   /* First run has nothing else on the pane, so the panel sits at its optical centre: the deeper bottom padding lifts
      it above the middle, more on a tall window. */
-  .welcome-main:has(> .welcome-hero) { display: flex; flex-direction: column; padding-bottom: max(72px, 11vh); }
-  .welcome-hero { display: grid; grid-template-columns: minmax(0, 1fr) min(440px, 46%); gap: 32px 48px; align-items: center; width: 100%; max-width: 1040px; margin: auto; padding: 44px 44px 32px; border-radius: var(--r-md); background: var(--raised); color: var(--text-2); box-shadow: var(--card-ring); }
-  .welcome-hero .hero-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
-  .welcome-main .welcome-hero h2 { margin: 0; font-size: 32px; line-height: 1.15; letter-spacing: -0.025em; color: var(--text); }
-  .hero-pitch { margin: 0; max-width: 40ch; text-wrap: pretty; font-size: 16px; line-height: 1.55; color: var(--text-2); }
-  .welcome-hero .hero-copy .btn { margin-top: 8px; }
+  .welcome-main:has(> .welcome-hero) {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: max(72px, 11vh);
+  }
+  .welcome-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(440px, 46%);
+    gap: 32px 48px;
+    align-items: center;
+    width: 100%;
+    max-width: 1040px;
+    margin: auto;
+    padding: 44px 44px 32px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    color: var(--text-2);
+    box-shadow: var(--card-ring);
+  }
+  .welcome-hero .hero-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .welcome-main .welcome-hero h2 {
+    margin: 0;
+    font-size: 32px;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+    color: var(--text);
+  }
+  .hero-pitch {
+    margin: 0;
+    max-width: 40ch;
+    text-wrap: pretty;
+    font-size: 16px;
+    line-height: 1.55;
+    color: var(--text-2);
+  }
+  .welcome-hero .hero-copy .btn {
+    margin-top: 8px;
+  }
   /* Numbered by plain figures in the quiet ink: the order is the list's, and a ringed badge would outweigh the titles. */
-  .first-steps { grid-column: 1 / -1; counter-reset: first-step; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 32px; margin: 0; padding: 24px 0 0; list-style: none; border-top: 1px solid var(--border); }
-  .first-steps li { counter-increment: first-step; display: grid; grid-template-columns: 14px minmax(0, 1fr); align-content: start; column-gap: 10px; row-gap: 2px; text-wrap: balance; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+  .first-steps {
+    grid-column: 1 / -1;
+    counter-reset: first-step;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px 32px;
+    margin: 0;
+    padding: 24px 0 0;
+    list-style: none;
+    border-top: 1px solid var(--border);
+  }
+  .first-steps li {
+    counter-increment: first-step;
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr);
+    align-content: start;
+    column-gap: 10px;
+    row-gap: 2px;
+    text-wrap: balance;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
   /* Drawn only: the list already numbers its items for a screen reader. */
-  .first-steps li::before { content: counter(first-step) / ''; grid-row: 1 / span 2; font-size: 14px; font-weight: 600; line-height: 21px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-  .first-steps li b { font-size: 14px; color: var(--text); font-weight: 600; line-height: 21px; }
+  .first-steps li::before {
+    content: counter(first-step) / '';
+    grid-row: 1 / span 2;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 21px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .first-steps li b {
+    font-size: 14px;
+    color: var(--text);
+    font-weight: 600;
+    line-height: 21px;
+  }
 
   /* The sketch: the Business starter's home page on Foundation, in a window. The page is a website, so like the canvas
      it keeps its own colours (Foundation's paper, ink, green and display serif) in both themes; only the window around
      it follows the app. Everything in it is sized in em from one base that follows the sketch's width, so it scales as
      one picture and its words stay readable at every window size. */
-  .hero-art { align-self: stretch; display: grid; place-items: center; container-type: inline-size; }
-  .sketch-window { --site-paper: #fbfaf7; --site-ink: #191a18; --site-muted: #5c5f59; --site-line: #e3dfd5; --site-brand: #1f5a4c; --site-display: Georgia, 'Times New Roman', serif; width: 100%; font-size: max(8.6px, 2.273cqi); border-radius: var(--r-md); background: var(--panel); box-shadow: 0 0 0 1px var(--border-strong), 0 14px 32px -18px rgb(28 39 66 / 0.3); overflow: hidden; }
-  :where(:root[data-appearance='dark']) { .sketch-window { box-shadow: 0 0 0 1px var(--border-strong), 0 16px 36px -18px rgb(0 0 0 / 0.7); } }
-  .sketch-bar { display: flex; align-items: center; gap: 0.5em; height: 2.6em; padding: 0 1em; background: var(--panel-2); box-shadow: inset 0 -1px 0 var(--border); }
-  .sketch-bar i { display: block; width: 0.75em; height: 0.75em; border-radius: 50%; background: color-mix(in srgb, var(--text-3) 35%, transparent); }
-  .sketch-bar b { flex: 1; height: 1.2em; margin-left: 1em; margin-right: 3.4em; border-radius: var(--r-xs); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); }
-  :where(:root[data-appearance='dark']) { .sketch-bar b { background: var(--panel); box-shadow: inset 0 0 0 1px var(--border-strong); } }
-  .sketch-page { overflow: hidden; padding: 1.3em 1.8em 0; background: var(--site-paper); color: var(--site-ink); }
-  .sketch-nav { display: flex; align-items: center; gap: 1.5em; font-size: 1.05em; white-space: nowrap; color: var(--site-muted); }
-  .sketch-nav .logo { margin-right: auto; font-family: var(--site-display); font-size: 1.3em; font-weight: 600; letter-spacing: -0.01em; color: var(--site-ink); }
+  .hero-art {
+    align-self: stretch;
+    display: grid;
+    place-items: center;
+    container-type: inline-size;
+  }
+  .sketch-window {
+    --site-paper: #fbfaf7;
+    --site-ink: #191a18;
+    --site-muted: #5c5f59;
+    --site-line: #e3dfd5;
+    --site-brand: #1f5a4c;
+    --site-display: Georgia, 'Times New Roman', serif;
+    width: 100%;
+    font-size: max(8.6px, 2.273cqi);
+    border-radius: var(--r-md);
+    background: var(--panel);
+    box-shadow:
+      0 0 0 1px var(--border-strong),
+      0 14px 32px -18px rgb(28 39 66 / 0.3);
+    overflow: hidden;
+  }
+  :where(:root[data-appearance='dark']) {
+    .sketch-window {
+      box-shadow:
+        0 0 0 1px var(--border-strong),
+        0 16px 36px -18px rgb(0 0 0 / 0.7);
+    }
+  }
+  .sketch-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+    height: 2.6em;
+    padding: 0 1em;
+    background: var(--panel-2);
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  .sketch-bar i {
+    display: block;
+    width: 0.75em;
+    height: 0.75em;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--text-3) 35%, transparent);
+  }
+  .sketch-bar b {
+    flex: 1;
+    height: 1.2em;
+    margin-left: 1em;
+    margin-right: 3.4em;
+    border-radius: var(--r-xs);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  :where(:root[data-appearance='dark']) {
+    .sketch-bar b {
+      background: var(--panel);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
+  }
+  .sketch-page {
+    overflow: hidden;
+    padding: 1.3em 1.8em 0;
+    background: var(--site-paper);
+    color: var(--site-ink);
+  }
+  .sketch-nav {
+    display: flex;
+    align-items: center;
+    gap: 1.5em;
+    font-size: 1.05em;
+    white-space: nowrap;
+    color: var(--site-muted);
+  }
+  .sketch-nav .logo {
+    margin-right: auto;
+    font-family: var(--site-display);
+    font-size: 1.3em;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--site-ink);
+  }
   /* The header's button as an outline, so the page has no second filled block beside the app's own button. */
-  .sketch-cta { padding: 0.4em 0.95em; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--site-brand); color: var(--site-brand); font-weight: 600; }
+  .sketch-cta {
+    padding: 0.4em 0.95em;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px var(--site-brand);
+    color: var(--site-brand);
+    font-weight: 600;
+  }
   /* The page is as tall as its words: the picture takes the copy's height and runs off the window's bottom edge. */
-  .sketch-hero { display: grid; grid-template-columns: minmax(0, 1fr) 15.5em; align-items: stretch; gap: 1.8em; margin-top: 2.4em; }
-  .sketch-copy { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 1.1em; padding: 1.6em 0 2.2em; }
+  .sketch-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 15.5em;
+    align-items: stretch;
+    gap: 1.8em;
+    margin-top: 2.4em;
+  }
+  .sketch-copy {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1.1em;
+    padding: 1.6em 0 2.2em;
+  }
   /* Selected the way the canvas selects: a ring and a name tag in the fixed selection blue, with the caret of the
      text being typed and the pointer that clicked it. */
-  .sketch-selected { position: relative; padding: 0.3em 0.45em; margin: 0 -0.45em 0.3em; border-radius: 0 2px 2px; box-shadow: 0 0 0 1.5px var(--select); }
-  .sketch-tag { position: absolute; left: -1.5px; bottom: calc(100% + 1.5px); padding: 0 0.55em; border-radius: 3px 3px 0 0; background: var(--select); color: #fff; font-size: 1em; font-weight: 600; line-height: 1.6em; }
-  .sketch-h1 { display: block; font-family: var(--site-display); font-size: 2.5em; font-weight: 500; line-height: 1.1; letter-spacing: -0.01em; text-wrap: balance; color: var(--site-ink); }
-  .sketch-caret { display: inline-block; width: max(1.5px, 0.06em); height: 0.95em; margin-left: 0.04em; vertical-align: -0.12em; background: var(--select); }
-  .sketch-pointer { position: absolute; right: -0.9em; bottom: -1.2em; width: 1.6em; height: 2.2em; overflow: visible; fill: #111; stroke: #fff; stroke-width: 1.3; stroke-linejoin: round; filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.3)); }
-  .sketch-p { max-width: 21em; font-size: 1.15em; line-height: 1.45; color: var(--site-muted); }
-  .sketch-pic { display: block; width: 100%; height: auto; min-height: 14em; contain: size; object-fit: cover; border-radius: 0.8em 0.8em 0 0; }
+  .sketch-selected {
+    position: relative;
+    padding: 0.3em 0.45em;
+    margin: 0 -0.45em 0.3em;
+    border-radius: 0 2px 2px;
+    box-shadow: 0 0 0 1.5px var(--select);
+  }
+  .sketch-tag {
+    position: absolute;
+    left: -1.5px;
+    bottom: calc(100% + 1.5px);
+    padding: 0 0.55em;
+    border-radius: 3px 3px 0 0;
+    background: var(--select);
+    color: #fff;
+    font-size: 1em;
+    font-weight: 600;
+    line-height: 1.6em;
+  }
+  .sketch-h1 {
+    display: block;
+    font-family: var(--site-display);
+    font-size: 2.5em;
+    font-weight: 500;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+    color: var(--site-ink);
+  }
+  .sketch-caret {
+    display: inline-block;
+    width: max(1.5px, 0.06em);
+    height: 0.95em;
+    margin-left: 0.04em;
+    vertical-align: -0.12em;
+    background: var(--select);
+  }
+  .sketch-pointer {
+    position: absolute;
+    right: -0.9em;
+    bottom: -1.2em;
+    width: 1.6em;
+    height: 2.2em;
+    overflow: visible;
+    fill: #111;
+    stroke: #fff;
+    stroke-width: 1.3;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.3));
+  }
+  .sketch-p {
+    max-width: 21em;
+    font-size: 1.15em;
+    line-height: 1.45;
+    color: var(--site-muted);
+  }
+  .sketch-pic {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 14em;
+    contain: size;
+    object-fit: cover;
+    border-radius: 0.8em 0.8em 0 0;
+  }
   /* At the window's smallest sizes the sketch is narrow: the site keeps its heading, lead and picture, and lets its
      menu links go one by one, as a narrow site would, rather than shrinking its words below reading. */
   @container (max-width: 380px) {
-    .sketch-nav { gap: 1.2em; }
-    .sketch-nav span:nth-child(3) { display: none; }
+    .sketch-nav {
+      gap: 1.2em;
+    }
+    .sketch-nav span:nth-child(3) {
+      display: none;
+    }
   }
   @container (max-width: 355px) {
-    .sketch-nav span:nth-child(2) { display: none; }
-    .sketch-hero { grid-template-columns: minmax(0, 1fr) 13em; gap: 1.4em; }
-    .sketch-copy { padding-top: 1.2em; }
-    .sketch-h1 { font-size: 2.3em; }
+    .sketch-nav span:nth-child(2) {
+      display: none;
+    }
+    .sketch-hero {
+      grid-template-columns: minmax(0, 1fr) 13em;
+      gap: 1.4em;
+    }
+    .sketch-copy {
+      padding-top: 1.2em;
+    }
+    .sketch-h1 {
+      font-size: 2.3em;
+    }
   }
 
-
   @media (max-width: 1200px) {
-    .welcome-hero { padding: 32px 32px 26px; gap: 26px 32px; }
-    .welcome-main .welcome-hero h2 { font-size: 28px; }
-    .hero-pitch { font-size: 15px; text-wrap: balance; }
+    .welcome-hero {
+      padding: 32px 32px 26px;
+      gap: 26px 32px;
+    }
+    .welcome-main .welcome-hero h2 {
+      font-size: 28px;
+    }
+    .hero-pitch {
+      font-size: 15px;
+      text-wrap: balance;
+    }
   }
   /* A large monitor: the panel, its words and its picture grow together, so the first run is not a postcard in an
      empty pane. */
   @media (min-width: 1800px) and (min-height: 1000px) {
-    .welcome-hero { grid-template-columns: minmax(0, 1fr) min(520px, 46%); max-width: 1280px; padding: 60px 60px 44px; gap: 44px 72px; }
-    .welcome-main .welcome-hero h2 { font-size: 42px; }
-    .hero-pitch { font-size: 18px; }
-    .welcome-hero .btn-lg { height: 44px; padding: 0 22px; font-size: 17px; }
-    .welcome-hero .btn-lg svg { width: 18px; height: 18px; }
+    .welcome-hero {
+      grid-template-columns: minmax(0, 1fr) min(520px, 46%);
+      max-width: 1280px;
+      padding: 60px 60px 44px;
+      gap: 44px 72px;
+    }
+    .welcome-main .welcome-hero h2 {
+      font-size: 42px;
+    }
+    .hero-pitch {
+      font-size: 18px;
+    }
+    .welcome-hero .btn-lg {
+      height: 44px;
+      padding: 0 22px;
+      font-size: 17px;
+    }
+    .welcome-hero .btn-lg svg {
+      width: 18px;
+      height: 18px;
+    }
     /* A short list's column and the newest project's picture grow with the monitor too. */
-    .welcome-main.sparse { --measure: 800px; }
-    .welcome-main.sparse.one { --measure: 760px; }
-    .recent-item.latest { --preview-max: 256px; }
-    .welcome-main.sparse.one .recent-item.latest { --preview-max: 304px; }
-    .first-steps { padding-top: 30px; gap: 16px 40px; }
-    .first-steps li { font-size: 14.5px; }
-    .first-steps li b, .first-steps li::before { font-size: 15.5px; line-height: 23px; }
+    .welcome-main.sparse {
+      --measure: 800px;
+    }
+    .welcome-main.sparse.one {
+      --measure: 760px;
+    }
+    .recent-item.latest {
+      --preview-max: 256px;
+    }
+    .welcome-main.sparse.one .recent-item.latest {
+      --preview-max: 304px;
+    }
+    .first-steps {
+      padding-top: 30px;
+      gap: 16px 40px;
+    }
+    .first-steps li {
+      font-size: 14.5px;
+    }
+    .first-steps li b,
+    .first-steps li::before {
+      font-size: 15.5px;
+      line-height: 23px;
+    }
   }
 
-  .welcome { width: 100%; }
+  .welcome {
+    width: 100%;
+  }
   /* The top of Welcome's main area is a window drag strip; the scrolling pane itself is not. */
-  .welcome-main::before { content: ''; position: fixed; top: 0; left: var(--welcome-rail); right: 0; height: 44px; -webkit-app-region: drag; }
+  .welcome-main::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: var(--welcome-rail);
+    right: 0;
+    height: 44px;
+    -webkit-app-region: drag;
+  }
   /* The light and dark toggle sits in that strip's top right, where the editor's toolbar is once a project opens. */
-  .welcome-main .appearance-toggle { position: fixed; top: 7px; right: calc(16px + var(--chrome-end, 0px)); -webkit-app-region: no-drag; }
+  .welcome-main .appearance-toggle {
+    position: fixed;
+    top: 7px;
+    right: calc(16px + var(--chrome-end, 0px));
+    -webkit-app-region: no-drag;
+  }
   /* Installed theme packs that could not be loaded: a neutral note, as Site styles gives it, folded (ui.tsx Disclosure). */
-  .welcome-packs { margin: 0 12px 10px; font-size: 12px; color: var(--text-2); }
+  .welcome-packs {
+    margin: 0 12px 10px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* Development themes (#3781): amber, as the editor's status bar says it, and a way to Settings › Themes to reload them. */
-  .welcome-dev-themes { display: flex; align-items: flex-start; gap: 8px; margin: 0 12px 10px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: var(--amber-soft); color: var(--text); font-size: 12px; line-height: 1.45; text-align: left; overflow-wrap: anywhere; }
-  .welcome-dev-themes .welcome-packs-icon { margin-top: 1px; color: var(--amber); }
-  .welcome-dev-themes:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--amber); }
-  .welcome-packs-icon { flex: none; width: 14px; height: 14px; color: var(--text-2); }
-  .welcome-packs ul { margin: 0; padding-left: 34px; max-height: 160px; overflow: auto; }
-  .welcome-packs li { margin: 2px 0; overflow-wrap: anywhere; }
+  .welcome-dev-themes {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 12px 10px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--amber-soft);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .welcome-dev-themes .welcome-packs-icon {
+    margin-top: 1px;
+    color: var(--amber);
+  }
+  .welcome-dev-themes:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--amber);
+  }
+  .welcome-packs-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+  }
+  .welcome-packs ul {
+    margin: 0;
+    padding-left: 34px;
+    max-height: 160px;
+    overflow: auto;
+  }
+  .welcome-packs li {
+    margin: 2px 0;
+    overflow-wrap: anywhere;
+  }
   /* A project folder or ZIP file dragged over the window (#2406): the whole window takes the drop, the side rail too. */
-  .welcome-drop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--bg) 72%, transparent); outline: 2px dashed var(--accent); outline-offset: -12px; border-radius: 14px; -webkit-app-region: no-drag; }
-  .welcome-drop-card { display: grid; justify-items: center; gap: 6px; padding: 22px 28px; border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / 0.16)); color: var(--text-2); text-align: center; pointer-events: none; }
-  .welcome-drop-card svg { color: var(--accent); }
-  .welcome-drop-card strong { font-size: 15px; color: var(--text); }
+  .welcome-drop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
+    outline: 2px dashed var(--accent);
+    outline-offset: -12px;
+    border-radius: 14px;
+    -webkit-app-region: no-drag;
+  }
+  .welcome-drop-card {
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+    padding: 22px 28px;
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / 0.16));
+    color: var(--text-2);
+    text-align: center;
+    pointer-events: none;
+  }
+  .welcome-drop-card svg {
+    color: var(--accent);
+  }
+  .welcome-drop-card strong {
+    font-size: 15px;
+    color: var(--text);
+  }
 }

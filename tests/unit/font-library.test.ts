@@ -81,7 +81,11 @@ describe('the families the app ships', () => {
       expect(entry.package, f.id).toBe(f.package);
       expect(entry.license, f.id).toBe('OFL-1.1');
       expect(readFileSync(join(LIBRARY_DIR, f.id, 'LICENSE'), 'utf8'), f.id).toMatch(/SIL Open Font License/);
-      for (const s of f.subsets) expect(entry.faces.some((x) => lib.subsetOf(f.id, x.file) === s), `${f.id} ${s}`).toBe(true);
+      for (const s of f.subsets)
+        expect(
+          entry.faces.some((x) => lib.subsetOf(f.id, x.file) === s),
+          `${f.id} ${s}`
+        ).toBe(true);
       for (const face of entry.faces) {
         const bytes = readFileSync(join(LIBRARY_DIR, f.id, face.file));
         expect(sha(bytes), face.file).toBe(face.sha256);
@@ -106,8 +110,16 @@ describe('the families the app ships', () => {
   it('include a variable monospace family with real italics, and Japanese and Arabic families', async () => {
     const mono = await fontInfo(readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-wght-normal.woff2')));
     expect(mono).toMatchObject({ family: 'JetBrains Mono', category: 'monospace', weight: '100 800' });
-    expect(jetbrains.faces.filter((f) => f.style === 'italic').map((f) => lib.subsetOf('jetbrains-mono', f.file)).sort()).toEqual(['latin', 'latin-ext']);
-    expect(library['noto-sans-jp'].faces.filter((f) => lib.subsetOf('noto-sans-jp', f.file) === 'japanese').map((f) => f.weight)).toEqual(['400', '700']);
+    expect(
+      jetbrains.faces
+        .filter((f) => f.style === 'italic')
+        .map((f) => lib.subsetOf('jetbrains-mono', f.file))
+        .sort()
+    ).toEqual(['latin', 'latin-ext']);
+    expect(library['noto-sans-jp'].faces.filter((f) => lib.subsetOf('noto-sans-jp', f.file) === 'japanese').map((f) => f.weight)).toEqual([
+      '400',
+      '700'
+    ]);
     expect(library['noto-naskh-arabic'].faces.some((f) => lib.subsetOf('noto-naskh-arabic', f.file) === 'arabic')).toBe(true);
   });
 
@@ -116,7 +128,8 @@ describe('the families the app ships', () => {
     mkdirSync(join(dir, 'jetbrains-mono'));
     writeFileSync(join(dir, 'library.json'), JSON.stringify({ 'jetbrains-mono': jetbrains }));
     writeFileSync(join(dir, 'jetbrains-mono', 'LICENSE'), 'SIL Open Font License');
-    for (const f of jetbrains.faces) writeFileSync(join(dir, 'jetbrains-mono', f.file), readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', f.file)));
+    for (const f of jetbrains.faces)
+      writeFileSync(join(dir, 'jetbrains-mono', f.file), readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', f.file)));
     expect((await lib.bundledFamily(dir, 'jetbrains-mono')).files).toHaveLength(jetbrains.faces.length);
     lib.resetFontLibraryCaches();
     writeFileSync(join(dir, 'jetbrains-mono', jetbrains.faces[0].file), 'not a font');
@@ -125,13 +138,23 @@ describe('the families the app ships', () => {
 });
 
 describe('Fontsource stylesheets', () => {
-  const rule = (file: string, range = 'U+0000-00FF') => `@font-face {\n  font-family: 'Test Variable';\n  font-style: normal;\n  font-weight: 100 900;\n  src: url(./files/${file}) format('woff2-variations');\n  unicode-range: ${range};\n}\n`;
+  const rule = (file: string, range = 'U+0000-00FF') =>
+    `@font-face {\n  font-family: 'Test Variable';\n  font-style: normal;\n  font-weight: 100 900;\n  src: url(./files/${file}) format('woff2-variations');\n  unicode-range: ${range};\n}\n`;
 
   it('give each subset by its exact name, and keep the numbered pieces CJK characters are split into (#2329)', () => {
-    const css = rule('test-latin-ext-wght-normal.woff2') + rule('test-latin-wght-normal.woff2') + rule('test-0-wght-normal.woff2', 'U+4E00-4FFF') + rule('test-1-wght-normal.woff2', 'U+3041-30FF');
+    const css =
+      rule('test-latin-ext-wght-normal.woff2') +
+      rule('test-latin-wght-normal.woff2') +
+      rule('test-0-wght-normal.woff2', 'U+4E00-4FFF') +
+      rule('test-1-wght-normal.woff2', 'U+3041-30FF');
     expect(lib.facesFromCss('test', css, ['latin']).map((f) => f.file)).toEqual(['test-latin-wght-normal.woff2']);
     const all = lib.facesFromCss('test', css);
-    expect(all.map((f) => f.file)).toEqual(['test-latin-ext-wght-normal.woff2', 'test-latin-wght-normal.woff2', 'test-0-wght-normal.woff2', 'test-1-wght-normal.woff2']);
+    expect(all.map((f) => f.file)).toEqual([
+      'test-latin-ext-wght-normal.woff2',
+      'test-latin-wght-normal.woff2',
+      'test-0-wght-normal.woff2',
+      'test-1-wght-normal.woff2'
+    ]);
     expect(all[0]).toEqual({ file: 'test-latin-ext-wght-normal.woff2', style: 'normal', weight: '100 900', unicodeRange: 'U+0000-00FF' });
     expect(all[3]).toEqual({ file: 'test-1-wght-normal.woff2', style: 'normal', weight: '100 900', unicodeRange: 'U+3041-30FF' });
   });
@@ -160,13 +183,28 @@ function fakeFontsource(files: Record<string, Buffer | string | number>) {
 function testMono(extra: Record<string, Buffer | string | number> = {}) {
   const base = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-mono@1.2.3/';
   const faces = jetbrains.faces.filter((f) => f.style === 'normal');
-  const css = faces.map((f) => `@font-face {\n  font-family: 'Test Mono Variable';\n  font-style: normal;\n  font-weight: 100 800;\n  src: url(./files/${f.file.replace('jetbrains-mono', 'test-mono')}) format('woff2-variations');\n  unicode-range: ${f.unicodeRange};\n}`).join('\n');
+  const css = faces
+    .map(
+      (f) =>
+        `@font-face {\n  font-family: 'Test Mono Variable';\n  font-style: normal;\n  font-weight: 100 800;\n  src: url(./files/${f.file.replace('jetbrains-mono', 'test-mono')}) format('woff2-variations');\n  unicode-range: ${f.unicodeRange};\n}`
+    )
+    .join('\n');
   const files: Record<string, Buffer | string | number> = {
     'https://data.jsdelivr.com/v1/packages/npm/@fontsource-variable/test-mono/resolved': JSON.stringify({ version: '1.2.3' }),
-    [`${base}metadata.json`]: JSON.stringify({ family: 'Test Mono', category: 'monospace', styles: ['normal'], license: { type: 'OFL-1.1' } }),
+    [`${base}metadata.json`]: JSON.stringify({
+      family: 'Test Mono',
+      category: 'monospace',
+      styles: ['normal'],
+      license: { type: 'OFL-1.1' }
+    }),
     [`${base}index.css`]: css,
     [`${base}LICENSE`]: 'Copyright Test Mono Authors\n\nSIL Open Font License, Version 1.1',
-    ...Object.fromEntries(faces.map((f) => [`${base}files/${f.file.replace('jetbrains-mono', 'test-mono')}`, readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', f.file))])),
+    ...Object.fromEntries(
+      faces.map((f) => [
+        `${base}files/${f.file.replace('jetbrains-mono', 'test-mono')}`,
+        readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', f.file))
+      ])
+    ),
     ...extra
   };
   return { base, faces, ...fakeFontsource(files) };
@@ -178,22 +216,35 @@ describe('downloading a family from Fontsource', () => {
     const got = await lib.acquireFamily({ source: 'fontsource', id: 'test-mono' }, { resources: process.cwd(), fetch: fetcher });
     expect(got.family).toBe('Test Mono');
     expect(got.files.map((f) => f.name)).toEqual(faces.map((f) => f.file.replace('jetbrains-mono', 'test-mono')));
-    expect(got.files[0].fontSource).toEqual({ package: '@fontsource-variable/test-mono@1.2.3', license: 'OFL-1.1', notice: 'Copyright Test Mono Authors\n\nSIL Open Font License, Version 1.1', unicodeRange: faces[0].unicodeRange });
+    expect(got.files[0].fontSource).toEqual({
+      package: '@fontsource-variable/test-mono@1.2.3',
+      license: 'OFL-1.1',
+      notice: 'Copyright Test Mono Authors\n\nSIL Open Font License, Version 1.1',
+      unicodeRange: faces[0].unicodeRange
+    });
     for (const a of asked) expect(a.init).toMatchObject({ redirect: 'error', credentials: 'omit' });
     expect(new Set(asked.map((a) => new URL(a.url).hostname))).toEqual(new Set(['data.jsdelivr.com', 'cdn.jsdelivr.net']));
   });
 
   it('refuses a family under a licence a site may not serve, and asks for none of its files', async () => {
     const base = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-mono@1.2.3/';
-    const restricted = testMono({ [`${base}metadata.json`]: JSON.stringify({ family: 'Test Mono', styles: ['normal'], license: { type: 'proprietary' } }) });
-    await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-mono' }, { resources: process.cwd(), fetch: restricted.fetcher })).rejects.toThrow('Test Mono is not under a license the font library can add (proprietary).');
+    const restricted = testMono({
+      [`${base}metadata.json`]: JSON.stringify({ family: 'Test Mono', styles: ['normal'], license: { type: 'proprietary' } })
+    });
+    await expect(
+      lib.acquireFamily({ source: 'fontsource', id: 'test-mono' }, { resources: process.cwd(), fetch: restricted.fetcher })
+    ).rejects.toThrow('Test Mono is not under a license the font library can add (proprietary).');
     expect(restricted.asked.some((a) => a.url.endsWith('.woff2'))).toBe(false);
   });
 
   it('refuses a family whose name the site’s styles cannot hold, before fetching its files', async () => {
     const base = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-mono@1.2.3/';
-    const odd = testMono({ [`${base}metadata.json`]: JSON.stringify({ family: "Test 'Mono'", styles: ['normal'], license: { type: 'OFL-1.1' } }) });
-    await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-mono' }, { resources: process.cwd(), fetch: odd.fetcher })).rejects.toThrow('has a name the site’s styles cannot use');
+    const odd = testMono({
+      [`${base}metadata.json`]: JSON.stringify({ family: "Test 'Mono'", styles: ['normal'], license: { type: 'OFL-1.1' } })
+    });
+    await expect(
+      lib.acquireFamily({ source: 'fontsource', id: 'test-mono' }, { resources: process.cwd(), fetch: odd.fetcher })
+    ).rejects.toThrow('has a name the site’s styles cannot use');
     expect(odd.asked.some((a) => a.url.endsWith('.css') || a.url.endsWith('.woff2'))).toBe(false);
   });
 
@@ -205,9 +256,13 @@ describe('downloading a family from Fontsource', () => {
       }
     });
     const fetcher = async () => new Response(huge, { status: 200 });
-    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2', 1_000_000, fetcher)).rejects.toThrow('a.woff2 is larger than the font library takes.');
+    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2', 1_000_000, fetcher)).rejects.toThrow(
+      'a.woff2 is larger than the font library takes.'
+    );
     const said = async () => new Response('x', { status: 200, headers: { 'content-length': '9000000' } });
-    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2', 1_000_000, said)).rejects.toThrow('larger than the font library takes');
+    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/files/a.woff2', 1_000_000, said)).rejects.toThrow(
+      'larger than the font library takes'
+    );
   });
 
   it('asks no host but Fontsource and jsDelivr, and says when it cannot reach them', async () => {
@@ -218,14 +273,33 @@ describe('downloading a family from Fontsource', () => {
     const offline = async () => {
       throw new TypeError('fetch failed');
     };
-    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2', 10, offline)).rejects.toThrow('Fontsource could not be reached. Check your internet connection and try again.');
+    await expect(lib.fetchLimited('https://cdn.jsdelivr.net/npm/x@1.0.0/a.woff2', 10, offline)).rejects.toThrow(
+      'Fontsource could not be reached. Check your internet connection and try again.'
+    );
   });
 
   it('lists the variable families under a licence it takes, without icon fonts', () => {
     const rows = lib.parseListing(
       JSON.stringify([
-        { id: 'zeta-sans', family: 'Zeta Sans', variable: true, license: 'OFL-1.1', category: 'sans-serif', subsets: ['latin'], styles: ['normal', 'italic'], weights: [700, 100, 400, 900] },
-        { id: 'alpha-serif', family: 'Alpha Serif', variable: true, license: 'Apache-2.0', category: 'serif', subsets: ['latin'], styles: ['normal'] },
+        {
+          id: 'zeta-sans',
+          family: 'Zeta Sans',
+          variable: true,
+          license: 'OFL-1.1',
+          category: 'sans-serif',
+          subsets: ['latin'],
+          styles: ['normal', 'italic'],
+          weights: [700, 100, 400, 900]
+        },
+        {
+          id: 'alpha-serif',
+          family: 'Alpha Serif',
+          variable: true,
+          license: 'Apache-2.0',
+          category: 'serif',
+          subsets: ['latin'],
+          styles: ['normal']
+        },
         { id: 'static-only', family: 'Static Only', variable: false, license: 'OFL-1.1', category: 'serif' },
         { id: 'ufl-face', family: 'UFL Face', variable: true, license: 'UFL-1.0', category: 'sans-serif' },
         { id: 'material-symbols', family: 'Material Symbols', variable: true, license: 'Apache-2.0', category: 'icons' },
@@ -244,18 +318,32 @@ describe('downloading a family from Fontsource', () => {
  * `pieces - 1` splitting U+4E00-9FFF between them and the last holding kana, as Noto Serif JP's do. `bytes(i)` is
  * numbered file i's content.
  */
-function testJp(pieces = 120, bytes: (i: number) => Buffer = () => readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-ext-wght-normal.woff2'))) {
+function testJp(
+  pieces = 120,
+  bytes: (i: number) => Buffer = () => readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-ext-wght-normal.woff2'))
+) {
   const base = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-jp@2.0.0/';
   const hex = (n: number) => n.toString(16).toUpperCase();
   const span = Math.floor((0xa000 - 0x4e00) / (pieces - 1));
-  const ranges = Array.from({ length: pieces }, (_, i) => (i === pieces - 1 ? 'U+3041-30FF' : `U+${hex(0x4e00 + i * span)}-${hex(Math.min(0x9fff, 0x4e00 + (i + 1) * span - 1))}`));
+  const ranges = Array.from({ length: pieces }, (_, i) =>
+    i === pieces - 1 ? 'U+3041-30FF' : `U+${hex(0x4e00 + i * span)}-${hex(Math.min(0x9fff, 0x4e00 + (i + 1) * span - 1))}`
+  );
   const latin = jetbrains.faces.find((f) => f.file === 'jetbrains-mono-latin-wght-normal.woff2')!;
-  const rule = (file: string, range: string) => `@font-face {\n  font-family: 'Test JP Variable';\n  font-style: normal;\n  font-weight: 200 900;\n  src: url(./files/${file}) format('woff2-variations');\n  unicode-range: ${range};\n}\n`;
-  const css = ranges.map((r, i) => rule(`test-jp-${i}-wght-normal.woff2`, r)).join('') + rule('test-jp-latin-wght-normal.woff2', latin.unicodeRange!);
+  const rule = (file: string, range: string) =>
+    `@font-face {\n  font-family: 'Test JP Variable';\n  font-style: normal;\n  font-weight: 200 900;\n  src: url(./files/${file}) format('woff2-variations');\n  unicode-range: ${range};\n}\n`;
+  const css =
+    ranges.map((r, i) => rule(`test-jp-${i}-wght-normal.woff2`, r)).join('') + rule('test-jp-latin-wght-normal.woff2', latin.unicodeRange!);
   const files: Record<string, Buffer | string | number> = {
     'https://data.jsdelivr.com/v1/packages/npm/@fontsource-variable/test-jp/resolved': JSON.stringify({ version: '2.0.0' }),
     // As Noto Serif JP's: Japanese among its subsets, though its default subset is Latin.
-    [`${base}metadata.json`]: JSON.stringify({ family: 'Test JP', category: 'serif', styles: ['normal'], subsets: ['cyrillic', 'japanese', 'latin', 'latin-ext', 'vietnamese'], defSubset: 'latin', license: { type: 'OFL-1.1' } }),
+    [`${base}metadata.json`]: JSON.stringify({
+      family: 'Test JP',
+      category: 'serif',
+      styles: ['normal'],
+      subsets: ['cyrillic', 'japanese', 'latin', 'latin-ext', 'vietnamese'],
+      defSubset: 'latin',
+      license: { type: 'OFL-1.1' }
+    }),
     [`${base}index.css`]: css,
     [`${base}LICENSE`]: 'Copyright Test JP Authors\n\nSIL Open Font License, Version 1.1',
     [`${base}files/test-jp-latin-wght-normal.woff2`]: readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', latin.file)),
@@ -269,7 +357,10 @@ describe('a Chinese, Japanese or Korean family from Fontsource (#2329)', () => {
     const { fetcher, asked, ranges } = testJp();
     const got = await lib.acquireFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: fetcher });
     expect(got.family).toBe('Test JP');
-    expect(got.files.map((f) => f.name)).toEqual([...ranges.map((_, i) => `test-jp-${i}-wght-normal.woff2`), 'test-jp-latin-wght-normal.woff2']);
+    expect(got.files.map((f) => f.name)).toEqual([
+      ...ranges.map((_, i) => `test-jp-${i}-wght-normal.woff2`),
+      'test-jp-latin-wght-normal.woff2'
+    ]);
     expect(got.files.slice(0, -1).map((f) => f.fontSource.unicodeRange)).toEqual(ranges);
     expect(got).not.toHaveProperty('note');
     // Each file asked for once.
@@ -280,8 +371,12 @@ describe('a Chinese, Japanese or Korean family from Fontsource (#2329)', () => {
 
   it('stops at the first file that fails, adding none of the family', async () => {
     const { fetcher, asked, base } = testJp();
-    const failing = vi.fn(async (url: string, init: RequestInit) => (url === `${base}files/test-jp-5-wght-normal.woff2` ? new Response('gone', { status: 500 }) : fetcher(url, init)));
-    await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: failing })).rejects.toThrow('Fontsource could not send test-jp-5-wght-normal.woff2 (error 500).');
+    const failing = vi.fn(async (url: string, init: RequestInit) =>
+      url === `${base}files/test-jp-5-wght-normal.woff2` ? new Response('gone', { status: 500 }) : fetcher(url, init)
+    );
+    await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: failing })).rejects.toThrow(
+      'Fontsource could not send test-jp-5-wght-normal.woff2 (error 500).'
+    );
     // The downloads after it were never started.
     expect(asked.filter((a) => a.url.endsWith('.woff2')).length).toBeLessThan(20);
   });
@@ -289,7 +384,9 @@ describe('a Chinese, Japanese or Korean family from Fontsource (#2329)', () => {
   it('takes a family of up to 256 files, and refuses one of more', async () => {
     // 255 numbered pieces and a Latin file.
     expect((await lib.planFamily({ id: 'test-jp' }, testJp(255).fetcher)).faces).toHaveLength(256);
-    await expect(lib.planFamily({ id: 'test-jp' }, testJp(256).fetcher)).rejects.toThrow('Test JP has more files than the font library adds at once.');
+    await expect(lib.planFamily({ id: 'test-jp' }, testJp(256).fetcher)).rejects.toThrow(
+      'Test JP has more files than the font library adds at once.'
+    );
   });
 
   it('previews in Japanese, from the pieces that have the sample’s characters and the Latin file', async () => {
@@ -307,7 +404,11 @@ describe('a Chinese, Japanese or Korean family from Fontsource (#2329)', () => {
     const { c, key } = await openProject();
     const s = c.session!;
     // Three distinct real files, so the importer keeps each as its own asset.
-    const real = [join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-wght-normal.woff2'), join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-ext-wght-normal.woff2'), join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-ext-wght-normal.woff2')];
+    const real = [
+      join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-wght-normal.woff2'),
+      join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-ext-wght-normal.woff2'),
+      join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-ext-wght-normal.woff2')
+    ];
     const { fetcher, ranges } = testJp(3, (i) => readFileSync(real[i]));
     vi.stubGlobal('fetch', fetcher);
     const r = await c.addLibraryFont({ source: 'fontsource', id: 'test-jp' }, key);
@@ -350,13 +451,17 @@ describe('font library previews (#2329)', () => {
     // A file with the sample's characters, and the Latin one.
     expect(jp.files.length).toBeGreaterThanOrEqual(2);
     expect(japanese.map((f) => f.unicodeRange)).toContain(jp.files[0].unicodeRange);
-    expect(jp.files.at(-1)!.unicodeRange).toBe(faces.find((f) => f.style === 'normal' && lib.subsetOf('noto-sans-jp', f.file) === 'latin')!.unicodeRange);
+    expect(jp.files.at(-1)!.unicodeRange).toBe(
+      faces.find((f) => f.style === 'normal' && lib.subsetOf('noto-sans-jp', f.file) === 'latin')!.unicodeRange
+    );
     const arabic = await lib.previewFamily({ source: 'bundled', id: 'noto-naskh-arabic' }, { resources: process.cwd() });
     expect(arabic.sample).toBe(SCRIPT_SAMPLES.arabic);
     const mono = await lib.previewFamily({ source: 'bundled', id: 'jetbrains-mono' }, { resources: process.cwd() });
     expect(mono.sample).toBe(LIBRARY_SAMPLE);
     expect(mono.files).toHaveLength(1);
-    expect(mono.files[0].bytes.equals(readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-wght-normal.woff2')))).toBe(true);
+    expect(mono.files[0].bytes.equals(readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-wght-normal.woff2')))).toBe(
+      true
+    );
   });
 
   it('bring the files the author’s own words need, Latin Extended for “Łódź”', async () => {
@@ -366,19 +471,32 @@ describe('font library previews (#2329)', () => {
     const ext = readFileSync(join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-ext-wght-normal.woff2'));
     expect(r.files.find((f) => f.file === 'fira-code-latin-ext-wght-normal.woff2')!.bytes.equals(ext)).toBe(true);
     // Words Latin covers need nothing more.
-    expect((await lib.previewFamily({ source: 'bundled', id: 'fira-code' }, { resources: process.cwd(), text: 'Acme 2026' })).files.map((f) => f.file)).toEqual(['fira-code-latin-wght-normal.woff2']);
+    expect(
+      (await lib.previewFamily({ source: 'bundled', id: 'fira-code' }, { resources: process.cwd(), text: 'Acme 2026' })).files.map(
+        (f) => f.file
+      )
+    ).toEqual(['fira-code-latin-wght-normal.woff2']);
   });
 
   it('draw with the files that arrive when one of them fails', async () => {
     const { fetcher, base } = testJp();
-    const failing = vi.fn(async (url: string, init: RequestInit) => (url === `${base}files/test-jp-0-wght-normal.woff2` ? new Response('gone', { status: 500 }) : fetcher(url, init)));
+    const failing = vi.fn(async (url: string, init: RequestInit) =>
+      url === `${base}files/test-jp-0-wght-normal.woff2` ? new Response('gone', { status: 500 }) : fetcher(url, init)
+    );
     // U+4E00 is in piece 0, U+4EB0 in piece 1.
-    const r = await lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: failing, text: '\u4e00\u4eb0' });
+    const r = await lib.previewFamily(
+      { source: 'fontsource', id: 'test-jp' },
+      { resources: process.cwd(), fetch: failing, text: '\u4e00\u4eb0' }
+    );
     expect(r.files.map((f) => f.file)).toEqual(['test-jp-1-wght-normal.woff2', 'test-jp-latin-wght-normal.woff2']);
     // Nothing arriving is a failure the author can retry.
     lib.resetFontLibraryCaches();
-    const offline = vi.fn(async (url: string, init: RequestInit) => (url.endsWith('.woff2') ? new Response('gone', { status: 500 }) : fetcher(url, init)));
-    await expect(lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: offline })).rejects.toThrow('Fontsource could not send');
+    const offline = vi.fn(async (url: string, init: RequestInit) =>
+      url.endsWith('.woff2') ? new Response('gone', { status: 500 }) : fetcher(url, init)
+    );
+    await expect(lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: offline })).rejects.toThrow(
+      'Fontsource could not send'
+    );
   });
 
   it('draw the author’s words with up to twelve files, eleven for their characters and the Latin one', async () => {
@@ -387,7 +505,10 @@ describe('font library previews (#2329)', () => {
     const text = Array.from({ length: 40 }, (_, i) => String.fromCodePoint(0x4e00 + i * 176)).join('');
     const r = await lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: fetcher, text });
     expect(r.sample).toBe('日本語のウェブサイト');
-    expect(r.files.map((f) => f.file)).toEqual([...Array.from({ length: 11 }, (_, i) => `test-jp-${i}-wght-normal.woff2`), 'test-jp-latin-wght-normal.woff2']);
+    expect(r.files.map((f) => f.file)).toEqual([
+      ...Array.from({ length: 11 }, (_, i) => `test-jp-${i}-wght-normal.woff2`),
+      'test-jp-latin-wght-normal.woff2'
+    ]);
   });
 });
 
@@ -410,14 +531,27 @@ describe('adding a family from the font library to a project', () => {
     const before = s.revision;
     const entries = s.historyInfo().entries.length;
     const r = await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key);
-    expect(r).toMatchObject({ ok: true, family: 'JetBrains Mono', stack: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace" });
+    expect(r).toMatchObject({
+      ok: true,
+      family: 'JetBrains Mono',
+      stack: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
+    });
     expect(s.revision).toBe(before + 1);
-    expect(s.historyInfo().entries.slice(entries).map((e) => e.label)).toEqual(['Add JetBrains Mono']);
+    expect(
+      s
+        .historyInfo()
+        .entries.slice(entries)
+        .map((e) => e.label)
+    ).toEqual(['Add JetBrains Mono']);
     const fonts = r.assetIds!.map((id) => s.state.assets.assets[id]);
     expect(fonts).toHaveLength(jetbrains.faces.length);
     for (const a of fonts) {
       expect(a.font).toMatchObject({ family: 'JetBrains Mono', category: 'monospace' });
-      expect(a.fontSource).toMatchObject({ package: '@fontsource-variable/jetbrains-mono@5.3.0', license: 'OFL-1.1', notice: expect.stringContaining('SIL Open Font License') });
+      expect(a.fontSource).toMatchObject({
+        package: '@fontsource-variable/jetbrains-mono@5.3.0',
+        license: 'OFL-1.1',
+        notice: expect.stringContaining('SIL Open Font License')
+      });
       expect(a.fontSource!.unicodeRange).toBe(jetbrains.faces.find((f) => f.file === a.originalName)!.unicodeRange);
       expect(existsSync(join(dir, a.file))).toBe(true);
     }
@@ -426,7 +560,10 @@ describe('adding a family from the font library to a project', () => {
     const used = { ...s.state, tokens: { ...s.state.tokens, overrides: { ...s.state.tokens.overrides, 'font.display': r.stack! } } };
     const css = fontFaceCss(used, new Set(['font.display']));
     // Each file's rule carries that file's own range.
-    for (const a of fonts) expect(css).toContain(`src: url('/assets/${a.file.split('/').pop()}') format('woff2');\n\tfont-weight: 100 800;\n\tfont-style: ${a.font!.style};\n\tfont-display: swap;\n\tunicode-range: ${a.fontSource!.unicodeRange};`);
+    for (const a of fonts)
+      expect(css).toContain(
+        `src: url('/assets/${a.file.split('/').pop()}') format('woff2');\n\tfont-weight: 100 800;\n\tfont-style: ${a.font!.style};\n\tfont-display: swap;\n\tunicode-range: ${a.fontSource!.unicodeRange};`
+      );
     expect(css).not.toMatch(/https?:/);
     const notice = fontLicenseNotice(used, new Set(['font.display']))!;
     expect(notice.match(/JetBrains Mono: @fontsource-variable\/jetbrains-mono@5\.3\.0 \(OFL-1\.1\)/g)).toHaveLength(1);
@@ -452,17 +589,23 @@ describe('adding a family from the font library to a project', () => {
     // Named as Fontsource names the family, whatever its files' tables say (here, JetBrains Mono's).
     expect(r).toMatchObject({ ok: true, family: 'Test Mono', stack: "'Test Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace" });
     expect(r.assetIds!.map((id) => s.state.assets.assets[id].font!.family)).toEqual(r.assetIds!.map(() => 'Test Mono'));
-    expect(r.assetIds!.map((id) => s.state.assets.assets[id].fontSource!.package)).toEqual(r.assetIds!.map(() => '@fontsource-variable/test-mono@1.2.3'));
+    expect(r.assetIds!.map((id) => s.state.assets.assets[id].fontSource!.package)).toEqual(
+      r.assetIds!.map(() => '@fontsource-variable/test-mono@1.2.3')
+    );
 
     lib.resetFontLibraryCaches();
     const { c: c2, key: key2 } = await openProject();
     const broken = testMono({ [`${good.base}files/test-mono-latin-wght-normal.woff2`]: Buffer.from('wOF2 but not really a font') });
     vi.stubGlobal('fetch', broken.fetcher);
     const revision = c2.session!.revision;
-    const files = () => (existsSync(join(c2.session!.dir, 'static', 'assets')) ? readdirSync(join(c2.session!.dir, 'static', 'assets')).sort() : []);
+    const files = () =>
+      existsSync(join(c2.session!.dir, 'static', 'assets')) ? readdirSync(join(c2.session!.dir, 'static', 'assets')).sort() : [];
     const before = files();
     const failed = await c2.addLibraryFont({ source: 'fontsource', id: 'test-mono' }, key2);
-    expect(failed).toMatchObject({ ok: false, message: expect.stringContaining('Test Mono was not added because test-mono-latin-wght-normal.woff2 is not a font the site can use') });
+    expect(failed).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Test Mono was not added because test-mono-latin-wght-normal.woff2 is not a font the site can use')
+    });
     expect(c2.session!.revision).toBe(revision);
     // Not one file of the family was written, the good one included.
     expect(files()).toEqual(before);
@@ -494,7 +637,10 @@ describe('adding a family from the font library to a project', () => {
     expect(importing).not.toHaveBeenCalled();
     expect(Object.values(c.session!.state.assets.assets).filter((a) => a.kind === 'font')).toEqual([]);
     // A request naming an opening that has gone adds nothing either.
-    expect(await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key)).toEqual({ ok: false, message: 'That project is no longer open.' });
+    expect(await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key)).toEqual({
+      ok: false,
+      message: 'That project is no longer open.'
+    });
   });
 
   it('adds the faces a family lacks under the name the project already gives it, as one change', async () => {
@@ -513,8 +659,16 @@ describe('adding a family from the font library to a project', () => {
     expect(faces.map((a) => a.font!.family)).toEqual(['Fira Code', 'Fira Code']);
     // The file the project had learns where it came from, in the same change as the file added beside it.
     expect(faces.every((a) => a.fontSource?.package === '@fontsource-variable/fira-code@5.3.0')).toBe(true);
-    for (const a of faces) expect(a.fontSource!.unicodeRange, a.originalName).toBe(library['fira-code'].faces.find((f) => f.file === a.originalName)!.unicodeRange);
-    expect(s.historyInfo().entries.slice(entries).map((e) => e.label)).toEqual(['Add Fira Code']);
+    for (const a of faces)
+      expect(a.fontSource!.unicodeRange, a.originalName).toBe(
+        library['fira-code'].faces.find((f) => f.file === a.originalName)!.unicodeRange
+      );
+    expect(
+      s
+        .historyInfo()
+        .entries.slice(entries)
+        .map((e) => e.label)
+    ).toEqual(['Add Fira Code']);
   });
 
   it('names the family as the library does when its files name only their default instance', async () => {
@@ -530,11 +684,19 @@ describe('adding a family from the font library to a project', () => {
     expect((await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key)).ok).toBe(true);
     const revision = c.session!.revision;
     const base = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-mono@1.2.3/';
-    const newer = testMono({ [`${base}metadata.json`]: JSON.stringify({ family: 'JetBrains Mono', category: 'monospace', styles: ['normal'], license: { type: 'OFL-1.1' } }) });
+    const newer = testMono({
+      [`${base}metadata.json`]: JSON.stringify({
+        family: 'JetBrains Mono',
+        category: 'monospace',
+        styles: ['normal'],
+        license: { type: 'OFL-1.1' }
+      })
+    });
     vi.stubGlobal('fetch', newer.fetcher);
     expect(await c.addLibraryFont({ source: 'fontsource', id: 'test-mono' }, key)).toEqual({
       ok: false,
-      message: 'JetBrains Mono is already in your fonts from @fontsource-variable/jetbrains-mono@5.3.0. Remove its files in Assets first to add @fontsource-variable/test-mono@1.2.3.'
+      message:
+        'JetBrains Mono is already in your fonts from @fontsource-variable/jetbrains-mono@5.3.0. Remove its files in Assets first to add @fontsource-variable/test-mono@1.2.3.'
     });
     expect(c.session!.revision).toBe(revision);
   });
@@ -551,12 +713,19 @@ describe('adding a family from the font library to a project', () => {
     const entries = s.historyInfo().entries.length;
     const live = () => new AbortController().signal;
     // The editor's own picker still waits for the assistant; another run's, or a stopped one's, adds nothing.
-    expect(await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, c.snapshot()!.workspaceKey as string)).toMatchObject({ ok: false, message: expect.stringMatching(/AI is making changes/) });
+    expect(await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, c.snapshot()!.workspaceKey as string)).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/AI is making changes/)
+    });
     expect(await fonts.add('run_other', 'jetbrains-mono', live())).toMatchObject({ ok: false, message: 'Canceled' });
     expect(await fonts.add('run_fonts', 'jetbrains-mono', AbortSignal.abort())).toMatchObject({ ok: false, message: 'Canceled' });
     expect(s.revision).toBe(before);
     const r = await fonts.add('run_fonts', 'jetbrains-mono', live());
-    expect(r).toMatchObject({ ok: true, family: 'JetBrains Mono', stack: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace" });
+    expect(r).toMatchObject({
+      ok: true,
+      family: 'JetBrains Mono',
+      stack: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
+    });
     expect(r.ops!.filter((o) => o.type === 'asset.add')).toHaveLength(jetbrains.faces.length);
     const added = Object.values(s.state.assets.assets).filter((a) => a.font?.family === 'JetBrains Mono');
     expect(added).toHaveLength(jetbrains.faces.length);
@@ -575,14 +744,25 @@ describe('adding a family from the font library to a project', () => {
 
   it('refuses a family the library does not ship', async () => {
     const { c, key } = await openProject();
-    expect(await c.addLibraryFont({ source: 'bundled', id: 'comic-sans' }, key)).toEqual({ ok: false, message: 'That font is not in the font library.' });
-    expect(await c.addLibraryFont({ source: 'fontsource', id: '../../etc' }, key)).toEqual({ ok: false, message: 'That font is not in the font library.' });
+    expect(await c.addLibraryFont({ source: 'bundled', id: 'comic-sans' }, key)).toEqual({
+      ok: false,
+      message: 'That font is not in the font library.'
+    });
+    expect(await c.addLibraryFont({ source: 'fontsource', id: '../../etc' }, key)).toEqual({
+      ok: false,
+      message: 'That font is not in the font library.'
+    });
   });
 });
 
 describe('a library font in the project record', () => {
   const NOTICE = 'Copyright The Authors\n\nSIL Open Font License, Version 1.1';
-  const face = (id: string, family: string, file: string, source: Partial<import('@shared/types').FontSource> | undefined): import('@shared/types').AssetRecord => ({
+  const face = (
+    id: string,
+    family: string,
+    file: string,
+    source: Partial<import('@shared/types').FontSource> | undefined
+  ): import('@shared/types').AssetRecord => ({
     id,
     name: family,
     file: `static/assets/${file}`,
@@ -617,7 +797,10 @@ describe('a library font in the project record', () => {
       face('a_latin', 'Test Mono', 'test-mono-latin-12345678.woff2', { unicodeRange: 'U+0000-00FF' }),
       face('a_ext', 'Test Mono', 'test-mono-latin-ext-12345678.woff2', { unicodeRange: 'U+0100-024F' }),
       // assets.json edited by hand: a range that is not one is left out, never written into the CSS.
-      face('a_bad', 'Other Serif', 'other-serif-latin-12345678.woff2', { package: '@fontsource-variable/other@2.0.0', unicodeRange: 'U+0000; } body { color: red' }),
+      face('a_bad', 'Other Serif', 'other-serif-latin-12345678.woff2', {
+        package: '@fontsource-variable/other@2.0.0',
+        unicodeRange: 'U+0000; } body { color: red'
+      }),
       face('a_own', 'Own Sans', 'own-sans-12345678.woff2', undefined)
     );
     const css = fontFaceCss(state);
@@ -635,11 +818,16 @@ describe('a library font in the project record', () => {
   });
 
   it('refuses a range that is not one in an operation', () => {
-    const op = (unicodeRange: string) => ({ type: 'asset.update', assetId: 'a_one', fontSource: { package: 'p', license: 'OFL-1.1', notice: NOTICE, unicodeRange } });
+    const op = (unicodeRange: string) => ({
+      type: 'asset.update',
+      assetId: 'a_one',
+      fontSource: { package: 'p', license: 'OFL-1.1', notice: NOTICE, unicodeRange }
+    });
     expect(validateOperation(op('U+0000-00FF, U+0131')).ok).toBe(true);
     expect(validateOperation(op('U+0000; } body {')).ok).toBe(false);
     // Ranges a browser's FontFace refuses, which would hide the font in the editor.
-    for (const bad of ['U+?A', 'U+00FF-0000', 'U+110000', 'U+0000-110000', 'U+??????', 'U+', 'U+0000-00FF,', 'U+0041\u00a0,U+0042']) expect(validateOperation(op(bad)).ok, bad).toBe(false);
+    for (const bad of ['U+?A', 'U+00FF-0000', 'U+110000', 'U+0000-110000', 'U+??????', 'U+', 'U+0000-00FF,', 'U+0041\u00a0,U+0042'])
+      expect(validateOperation(op(bad)).ok, bad).toBe(false);
     expect(validateOperation(op('U+4??')).ok).toBe(true);
   });
 
@@ -647,7 +835,10 @@ describe('a library font in the project record', () => {
     const dir = temp('ai');
     const s = await ProjectSession.create(dir, withFonts(face('a_one', 'Test Mono', 'test-mono-latin-12345678.woff2', undefined)));
     try {
-      const r = await s.apply({ operations: [{ type: 'asset.update', assetId: 'a_one', fontSource: { package: 'p', license: 'OFL-1.1', notice: NOTICE } }] }, { label: 'Claim', source: 'ai' });
+      const r = await s.apply(
+        { operations: [{ type: 'asset.update', assetId: 'a_one', fontSource: { package: 'p', license: 'OFL-1.1', notice: NOTICE } }] },
+        { label: 'Claim', source: 'ai' }
+      );
       expect(r).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
       expect(s.state.assets.assets.a_one.fontSource).toBeUndefined();
     } finally {

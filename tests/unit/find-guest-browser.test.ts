@@ -45,13 +45,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'find-guest',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -66,7 +71,14 @@ async function bundle(): Promise<string> {
 function site(): ProjectState {
   let s = applyOperations(createStarterState('business', 'Acme Kilns', false), [
     { type: 'collection.create', collectionId: 'posts', name: 'Posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_launch', title: 'Launching Acme Kilns', draft: false, publishedAt: '2026-01-02' }
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_launch',
+      title: 'Launching Acme Kilns',
+      draft: false,
+      publishedAt: '2026-01-02'
+    }
   ]).state;
   const owner = { kind: 'page' as const, id: s.site.homePageId };
   s = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, primitive: 'paragraph', text: 'Acme fires on Fridays.' }]).state;
@@ -95,7 +107,10 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE};window.project=${data};window.grant=${grant}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE};window.project=${data};window.grant=${grant}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.getByRole('dialog').waitFor();
@@ -153,12 +168,31 @@ describe.skipIf(!browserInstalled)('Find and replace for a live session’s gues
     expect(await details.locator('li.find-match:not(.blocked)').count()).toBe(0);
     expect(await details.locator('li input:checked').count()).toBe(0);
     // An entry's words are a collaborator's (#2187), and open in the post writer.
-    expect(await groupOf(/Launching/).locator('li.find-match:not(.blocked)').count()).toBeGreaterThan(0);
-    expect(await groupOf(/Launching/).getByRole('button', { name: /^Open .* in the post writer$/ }).first().isEnabled()).toBe(true);
+    expect(
+      await groupOf(/Launching/)
+        .locator('li.find-match:not(.blocked)')
+        .count()
+    ).toBeGreaterThan(0);
+    expect(
+      await groupOf(/Launching/)
+        .getByRole('button', { name: /^Open .* in the post writer$/ })
+        .first()
+        .isEnabled()
+    ).toBe(true);
     // Nor are the site's details, whose fields in Site styles would only fail to save.
-    expect(await groupOf(/Site details/).getByRole('button', { name: /^Open / }).first().isDisabled()).toBe(true);
+    expect(
+      await groupOf(/Site details/)
+        .getByRole('button', { name: /^Open / })
+        .first()
+        .isDisabled()
+    ).toBe(true);
     // A page's own words are the collaborator's, and open in its Inspector.
-    expect(await page.locator('li.find-match', { hasText: 'fires on Fridays' }).getByRole('button', { name: /^Open / }).isEnabled()).toBe(true);
+    expect(
+      await page
+        .locator('li.find-match', { hasText: 'fires on Fridays' })
+        .getByRole('button', { name: /^Open / })
+        .isEnabled()
+    ).toBe(true);
     expect(await page.getByRole('dialog').innerText()).toMatch(/\d+ for the host only/);
   });
 });

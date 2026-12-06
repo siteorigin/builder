@@ -20,18 +20,31 @@ export function dayName(iso: string, now: Date = new Date(), locale?: string): s
   const ago = daysAgo(iso, now);
   if (ago === 0) return 'Today';
   if (ago === 1) return 'Yesterday';
-  return d.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  return d.toLocaleDateString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+    ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
+  });
 }
 
 /** The time of day, without a leading zero: 9:58 AM. */
 export const clock = (iso: string, locale?: string) => new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 /** The clock time to the second, for changes made in the same minute. */
-export const clockSeconds = (iso: string, locale?: string) => new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+export const clockSeconds = (iso: string, locale?: string) =>
+  new Date(iso).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 
 /** A day and a time on one line: “Today, 2:34 PM”, “Nov 21, 10:34 AM”. */
 export function dayAndTime(iso: string, now: Date = new Date(), locale?: string): string {
   const ago = daysAgo(iso, now);
-  const day = ago === 0 || ago === 1 ? dayName(iso, now, locale) : new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(new Date(iso).getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  const day =
+    ago === 0 || ago === 1
+      ? dayName(iso, now, locale)
+      : new Date(iso).toLocaleDateString(locale, {
+          day: 'numeric',
+          month: 'short',
+          ...(new Date(iso).getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
+        });
   return `${day}, ${clock(iso, locale)}`;
 }
 
@@ -40,4 +53,11 @@ export const lowerDay = (when: string) => when.replace(/^(Today|Yesterday)\b/, (
 
 /** The whole date and time, for a tooltip or a screen reader: Tuesday 24 November 2026 at 9:58 AM. */
 export const fullWhen = (iso: string, locale?: string) =>
-  new Date(iso).toLocaleString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  new Date(iso).toLocaleString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });

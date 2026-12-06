@@ -61,7 +61,8 @@ export function useRevealedItem(place: ListPlace | undefined, item: ListItem | u
       },
       // A text field leaves on Escape, putting back what was saved (see DraftInput): the field typed in is cancelled.
       onKeyDownCapture: (e: ReactKeyboardEvent) => {
-        if (e.key === 'Escape' && !isImeComposing(e) && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) cancelling.current = getState().revealedItem?.draft?.field ?? null;
+        if (e.key === 'Escape' && !isImeComposing(e) && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement))
+          cancelling.current = getState().revealedItem?.draft?.field ?? null;
       }
     }
   };

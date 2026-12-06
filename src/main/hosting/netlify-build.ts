@@ -44,7 +44,8 @@ export function loadNetlifyBootstrap(): Promise<NetlifyBootstrap> {
   bootstrapLoad ??= (async () => {
     const pkgPath = createRequire(import.meta.url).resolve(`${BOOTSTRAP_PACKAGE}/package.json`);
     const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf8')) as Record<string, unknown>;
-    if (pkg.name !== BOOTSTRAP_PACKAGE || typeof pkg.version !== 'string' || typeof pkg.main !== 'string') throw new Error('Netlify’s function runtime could not be read.');
+    if (pkg.name !== BOOTSTRAP_PACKAGE || typeof pkg.version !== 'string' || typeof pkg.main !== 'string')
+      throw new Error('Netlify’s function runtime could not be read.');
     return { source: await fs.readFile(join(dirname(pkgPath), pkg.main)), version: pkg.version };
   })();
   bootstrapLoad.catch(() => (bootstrapLoad = null));
@@ -97,11 +98,13 @@ const CONFIG_KEYS = new Set(['name', 'generator', 'path', 'excludedPath', 'prefe
 const NODE_RUNTIMES = new Set([18, 20, 22, 24]);
 const DEFAULT_NODE = 24;
 
-const unsupported = (what: string) => new HostingError('failed', `The website’s server build for Netlify ${what}, which the app cannot publish yet, so nothing was published.`);
+const unsupported = (what: string) =>
+  new HostingError('failed', `The website’s server build for Netlify ${what}, which the app cannot publish yet, so nothing was published.`);
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Whether a part of a path needs a pattern, as URLPattern reads it (and zip-it-and-ship-it with it). */
-const isExpression = (part: string) => part.includes('*') || part.startsWith(':') || part.includes('{') || part.includes('[') || part.includes('(');
+const isExpression = (part: string) =>
+  part.includes('*') || part.startsWith(':') || part.includes('{') || part.includes('[') || part.includes('(');
 
 /**
  * A route for `path` as Netlify's packager writes one: the path itself when it has no pattern, or else the regular
@@ -154,23 +157,37 @@ const strings = (v: unknown): string[] | null => {
 
 /** The `runtime` a function's upload names, from its config's `nodeVersion`, as zip-it-and-ship-it chooses it. */
 export function netlifyRuntime(nodeVersion: unknown): string {
-  const major = typeof nodeVersion === 'number' ? Math.trunc(nodeVersion) : typeof nodeVersion === 'string' ? Number(/^(?:nodejs)?v?(\d+)/.exec(nodeVersion.trim())?.[1]) : NaN;
+  const major =
+    typeof nodeVersion === 'number'
+      ? Math.trunc(nodeVersion)
+      : typeof nodeVersion === 'string'
+        ? Number(/^(?:nodejs)?v?(\d+)/.exec(nodeVersion.trim())?.[1])
+        : NaN;
   if (!Number.isFinite(major) || major < 18) return `nodejs${DEFAULT_NODE}.x`;
   // A newer Node.js than the packager knows is left to Netlify.
   return NODE_RUNTIMES.has(major) ? `nodejs${major}.x` : 'js';
 }
 
 /** A function's `functions_config` entry, and its runtime, from the config its module exports. */
-export function functionSettings(entry: string, config: Record<string, unknown>, bootstrapVersion: string): { config: NetlifyFunctionConfig; runtime: string } {
+export function functionSettings(
+  entry: string,
+  config: Record<string, unknown>,
+  bootstrapVersion: string
+): { config: NetlifyFunctionConfig; runtime: string } {
   const other = Object.keys(config).find((k) => !CONFIG_KEYS.has(k));
   if (other) throw unsupported(`gives a function, ${entry}, the setting ${other.slice(0, 40)}`);
   const paths = strings(config.path);
   const excluded = config.excludedPath === undefined ? [] : strings(config.excludedPath);
   if (!paths?.length) throw unsupported(`has a function, ${entry}, with no routes`);
   if (!excluded) throw unsupported(`has a function, ${entry}, whose excluded routes could not be read`);
-  if (config.preferStatic !== undefined && typeof config.preferStatic !== 'boolean') throw unsupported(`has a function, ${entry}, whose settings could not be read`);
+  if (config.preferStatic !== undefined && typeof config.preferStatic !== 'boolean')
+    throw unsupported(`has a function, ${entry}, whose settings could not be read`);
   const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.slice(0, 200) : undefined);
-  const routes = paths.map((p) => ({ ...netlifyRoute(p), methods: [], ...(config.preferStatic === true ? { prefer_static: true as const } : {}) }));
+  const routes = paths.map((p) => ({
+    ...netlifyRoute(p),
+    methods: [],
+    ...(config.preferStatic === true ? { prefer_static: true as const } : {})
+  }));
   const display_name = text(config.name);
   const generator = text(config.generator);
   return {
@@ -205,7 +222,8 @@ export function frameworksHeaders(bytes: Buffer): string {
   if (!Array.isArray(rules)) throw unsupported('has headers that could not be read');
   return rules
     .map((rule) => {
-      if (!isRecord(rule) || !lineSafe(rule.for) || !rule.for.startsWith('/') || !isRecord(rule.values)) throw unsupported('has headers that could not be read');
+      if (!isRecord(rule) || !lineSafe(rule.for) || !rule.for.startsWith('/') || !isRecord(rule.values))
+        throw unsupported('has headers that could not be read');
       const values = Object.entries(rule.values);
       if (values.some(([k, v]) => !HEADER_NAME_RE.test(k) || !lineSafe(v))) throw unsupported('has headers that could not be read');
       return `${rule.for}\n${values.map(([k, v]) => `  ${k}: ${v as string}`).join('\n')}\n`;
@@ -217,7 +235,8 @@ export function frameworksHeaders(bytes: Buffer): string {
 function plainSpecifier(node: unknown): string | null {
   if (!isRecord(node)) return null;
   if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
-  if (node.type !== 'TemplateLiteral' || !Array.isArray(node.expressions) || node.expressions.length || !Array.isArray(node.quasis)) return null;
+  if (node.type !== 'TemplateLiteral' || !Array.isArray(node.expressions) || node.expressions.length || !Array.isArray(node.quasis))
+    return null;
   const cooked = (node.quasis[0] as { value?: { cooked?: unknown } } | undefined)?.value?.cooked;
   return typeof cooked === 'string' ? cooked : null;
 }
@@ -249,7 +268,12 @@ export function moduleLoads(file: string, source: string): ModuleLoad[] {
       continue;
     }
     if (!isRecord(node)) continue;
-    if (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration' || node.type === 'ImportExpression') {
+    if (
+      node.type === 'ImportDeclaration' ||
+      node.type === 'ExportNamedDeclaration' ||
+      node.type === 'ExportAllDeclaration' ||
+      node.type === 'ImportExpression'
+    ) {
       const spec = plainSpecifier(node.source);
       if (spec !== null) out.push({ spec, dynamic: node.type === 'ImportExpression' });
     }
@@ -271,7 +295,9 @@ function bundlePath(file: string, spec: string): string | null {
       const path = url.pathname.slice(new URL(root).pathname.length);
       // Node.js refuses a path it resolves to with an encoded slash or backslash in it.
       if (/%2f|%5c/i.test(path)) return null;
-      return decodeURIComponent(path).replace(/\/{2,}/g, '/').replace(/^\//, '');
+      return decodeURIComponent(path)
+        .replace(/\/{2,}/g, '/')
+        .replace(/^\//, '');
     } catch {
       return null;
     }
@@ -303,12 +329,19 @@ export function unloadable(entries: string[], modules: Map<string, Buffer>, stop
       const shown = `${spec.slice(0, 120)} (in ${file.slice(0, 120)})`;
       if (spec.startsWith('./') || spec.startsWith('../')) {
         const target = bundlePath(file, spec);
-        if (target === null || !modules.has(target)) return new HostingError('failed', `The website’s server code for Netlify imports ${shown}, a file its build does not have, so it would fail on Netlify and nothing was published. Publish again.`);
+        if (target === null || !modules.has(target))
+          return new HostingError(
+            'failed',
+            `The website’s server code for Netlify imports ${shown}, a file its build does not have, so it would fail on Netlify and nothing was published. Publish again.`
+          );
         queue.push(target);
       } else if (isBuiltin(spec) || /^data:/i.test(spec)) {
         continue;
       } else if (spec.startsWith('/') || spec.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(spec)) {
-        return new HostingError('failed', `The website’s server code for Netlify imports ${shown}, which is nowhere in what is sent to Netlify, so it would fail there and nothing was published.`);
+        return new HostingError(
+          'failed',
+          `The website’s server code for Netlify imports ${shown}, which is nowhere in what is sent to Netlify, so it would fail there and nothing was published.`
+        );
       } else if (!dynamic) {
         return new HostingError(
           'failed',
@@ -334,7 +367,10 @@ const madeFile = (path: string, bytes: Buffer): DeployFile => ({
  * to `_headers`), and one zipped function for each server entry. Every file is read through its DeployFile, so one
  * changed since it was searched stops it; `stopped` is asked between reads and throws to call it off.
  */
-export async function netlifyPayload(artifact: ServerBuildArtifact, opts: { bootstrap: NetlifyBootstrap; stopped(): void }): Promise<{ files: DeployFile[]; functions: NetlifyFunction[] }> {
+export async function netlifyPayload(
+  artifact: ServerBuildArtifact,
+  opts: { bootstrap: NetlifyBootstrap; stopped(): void }
+): Promise<{ files: DeployFile[]; functions: NetlifyFunction[] }> {
   const { assets, server, config } = artifact;
   // The publish folder's files, with the configuration's headers after any of its own.
   let files = [...assets.files];
@@ -357,7 +393,11 @@ export async function netlifyPayload(artifact: ServerBuildArtifact, opts: { boot
   if (!server.entries.length) throw unsupported('has no functions');
   const reserved = server.files.find((f) => f.path.includes('___netlify-entry-point') || f.path === BOOTSTRAP || f.path === METADATA);
   if (reserved) throw unsupported(`has a file named ${reserved.path.slice(0, 80)}, a name Netlify keeps for itself`);
-  const tooLarge = () => new HostingError('failed', `The website’s server code is more than ${NETLIFY_FUNCTION_UNZIPPED / 1024 / 1024} MB, more than a Netlify function can hold, so nothing was published.`);
+  const tooLarge = () =>
+    new HostingError(
+      'failed',
+      `The website’s server code is more than ${NETLIFY_FUNCTION_UNZIPPED / 1024 / 1024} MB, more than a Netlify function can hold, so nothing was published.`
+    );
   if (server.files.reduce((n, f) => n + f.size, opts.bootstrap.source.length) > NETLIFY_FUNCTION_UNZIPPED) throw tooLarge();
   const byPath = new Map(server.files.map((f) => [f.path, f]));
   const named = new Map<string, string>();
@@ -368,11 +408,16 @@ export async function netlifyPayload(artifact: ServerBuildArtifact, opts: { boot
       .split('/')
       .pop()!
       .replace(/\.m?js$/, '');
-    if (!file || !/\.m?js$/.test(entry) || entry.includes("'") || !FUNCTION_NAME_RE.test(name)) throw unsupported(`has a function, ${entry.slice(0, 80)}, Netlify cannot name`);
+    if (!file || !/\.m?js$/.test(entry) || entry.includes("'") || !FUNCTION_NAME_RE.test(name))
+      throw unsupported(`has a function, ${entry.slice(0, 80)}, Netlify cannot name`);
     if (named.has(name.toLowerCase())) throw unsupported(`has two functions named ${name}`);
     named.set(name.toLowerCase(), entry);
     opts.stopped();
-    settings.push({ entry, name, ...functionSettings(entry, entryConfig(entry, (await file.read()).toString('utf8')), opts.bootstrap.version) });
+    settings.push({
+      entry,
+      name,
+      ...functionSettings(entry, entryConfig(entry, (await file.read()).toString('utf8')), opts.bootstrap.version)
+    });
   }
   const contents: Array<{ name: string; data: Buffer }> = [];
   for (const f of server.files) {
@@ -403,13 +448,28 @@ export async function netlifyPayload(artifact: ServerBuildArtifact, opts: { boot
   const functions: NetlifyFunction[] = [];
   let zipped = 0;
   for (const s of settings) {
-    const entryPoint = Buffer.from(`import * as bootstrap from './${BOOTSTRAP}';export const handler = bootstrap.getLambdaHandler('./${s.entry}')`);
-    const entries = [...contents, { name: ENTRY_POINT, data: entryPoint }, { name: BOOTSTRAP, data: opts.bootstrap.source }, { name: METADATA, data: metadata }];
+    const entryPoint = Buffer.from(
+      `import * as bootstrap from './${BOOTSTRAP}';export const handler = bootstrap.getLambdaHandler('./${s.entry}')`
+    );
+    const entries = [
+      ...contents,
+      { name: ENTRY_POINT, data: entryPoint },
+      { name: BOOTSTRAP, data: opts.bootstrap.source },
+      { name: METADATA, data: metadata }
+    ];
     if (entries.reduce((n, e) => n + e.data.length, 0) > NETLIFY_FUNCTION_UNZIPPED) throw tooLarge();
     const bytes = await zipEntries(entries, () => opts.stopped());
-    if (bytes.length > NETLIFY_FUNCTION_ZIPPED) throw new HostingError('failed', `The website’s server code zips to more than ${NETLIFY_FUNCTION_ZIPPED / 1024 / 1024} MB, more than a Netlify function can hold, so nothing was published.`);
+    if (bytes.length > NETLIFY_FUNCTION_ZIPPED)
+      throw new HostingError(
+        'failed',
+        `The website’s server code zips to more than ${NETLIFY_FUNCTION_ZIPPED / 1024 / 1024} MB, more than a Netlify function can hold, so nothing was published.`
+      );
     zipped += bytes.length;
-    if (zipped > NETLIFY_FUNCTIONS_ZIPPED) throw new HostingError('failed', `The website’s functions zip to more than ${NETLIFY_FUNCTIONS_ZIPPED / 1024 / 1024} MB between them, more than can be published from the app, so nothing was published.`);
+    if (zipped > NETLIFY_FUNCTIONS_ZIPPED)
+      throw new HostingError(
+        'failed',
+        `The website’s functions zip to more than ${NETLIFY_FUNCTIONS_ZIPPED / 1024 / 1024} MB between them, more than can be published from the app, so nothing was published.`
+      );
     functions.push({ name: s.name, bytes, sha256: createHash('sha256').update(bytes).digest('hex'), runtime: s.runtime, config: s.config });
   }
   return { files, functions };

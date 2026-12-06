@@ -61,7 +61,10 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-const textHtml = (text: StatusText): string => (typeof text === 'string' ? escapeHtml(text) : text.map((part) => (typeof part === 'string' ? escapeHtml(part) : `<code>${escapeHtml(part.code)}</code>`)).join(''));
+const textHtml = (text: StatusText): string =>
+  typeof text === 'string'
+    ? escapeHtml(text)
+    : text.map((part) => (typeof part === 'string' ? escapeHtml(part) : `<code>${escapeHtml(part.code)}</code>`)).join('');
 
 const glyph = (icon: StatusIcon, tone?: StatusTone) =>
   `<span class="glyph"${tone ? ` data-tone="${tone}"` : ''} aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[icon]}</svg></span>`;
@@ -73,7 +76,10 @@ const markHtml = (mark: string) =>
 
 /** One page, as a whole document. */
 export function statusPage(page: StatusPage): string {
-  const brand = page.brand && !page.framed ? `<p class="brand">${page.brand.mark ? markHtml(page.brand.mark) : ''}<span>SiteOrigin Builder${page.brand.label ? ` <span class="brand-sep" aria-hidden="true">·</span> <span class="brand-label">${escapeHtml(page.brand.label)}</span>` : ''}</span></p>` : '';
+  const brand =
+    page.brand && !page.framed
+      ? `<p class="brand">${page.brand.mark ? markHtml(page.brand.mark) : ''}<span>SiteOrigin Builder${page.brand.label ? ` <span class="brand-sep" aria-hidden="true">·</span> <span class="brand-label">${escapeHtml(page.brand.label)}</span>` : ''}</span></p>`
+      : '';
   const heading = page.framed ? 'h2' : 'h1';
   const card = [
     glyph(page.icon, page.tone),
@@ -82,7 +88,9 @@ export function statusPage(page: StatusPage): string {
     page.next ? `<p class="next">${textHtml(page.next)}</p>` : '',
     page.action ? `<p class="actions"><a class="btn" href="${escapeHtml(page.action.href)}">${escapeHtml(page.action.label)}</a></p>` : ''
   ].join('');
-  const body = page.framed ? `<main class="veil"><div class="notice">${card}</div></main>` : `<main class="screen"><div class="screen-inner">${brand}<div class="card">${card}</div></div></main>`;
+  const body = page.framed
+    ? `<main class="veil"><div class="notice">${card}</div></main>`
+    : `<main class="screen"><div class="screen-inner">${brand}<div class="card">${card}</div></div></main>`;
   return `<!doctype html>
 <html lang="en">
 <head>

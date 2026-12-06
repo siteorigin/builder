@@ -23,8 +23,21 @@ export function installPageWatch() {
     (e) => {
       // The document itself scrolled, by the person's hand or in a scroll they started: the page draws the selection's
       // outline while it moves (see placeGhost).
-      if (e.target === document && bridge.ghostSpec && bridge.selected && (bridge.ghost || performance.now() - bridge.handScrollAt < HAND_SCROLL_MS)) noteGhostScroll();
-      if (e.target === document || bridge.selected || bridge.reveal || bridge.trackedMarks.length || (bridge.hovered && bridge.mode === 'edit')) scheduleRects();
+      if (
+        e.target === document &&
+        bridge.ghostSpec &&
+        bridge.selected &&
+        (bridge.ghost || performance.now() - bridge.handScrollAt < HAND_SCROLL_MS)
+      )
+        noteGhostScroll();
+      if (
+        e.target === document ||
+        bridge.selected ||
+        bridge.reveal ||
+        bridge.trackedMarks.length ||
+        (bridge.hovered && bridge.mode === 'edit')
+      )
+        scheduleRects();
     },
     { passive: true, capture: true }
   );
@@ -70,7 +83,15 @@ export function installPageWatch() {
     // Outlines are measured again only while there is one to keep in place, or an element a scroll waits for. With
     // nothing selected, hovered while editing or revealed, the editor already has none, so a change to the page is
     // neither measured nor reported.
-    if (bridge.revealDirty || bridge.selected || bridge.pendingScroll || bridge.emptySpace || bridge.trackedMarks.length || (bridge.hovered && bridge.mode === 'edit')) scheduleRects();
+    if (
+      bridge.revealDirty ||
+      bridge.selected ||
+      bridge.pendingScroll ||
+      bridge.emptySpace ||
+      bridge.trackedMarks.length ||
+      (bridge.hovered && bridge.mode === 'edit')
+    )
+      scheduleRects();
     // The element held in a state was re-rendered (an update arrived): the new one is marked before it is painted.
     if (bridge.forced) markForced();
     // A code placement that threw shows its note: the editor hears of it (#1526).

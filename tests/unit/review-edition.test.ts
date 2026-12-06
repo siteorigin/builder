@@ -5,7 +5,18 @@
  * picture that could not be taken is recorded as unavailable at its width; nothing is kept when the capture is called
  * off. The pictures here are made up by a stand-in for the hidden window, which reads the page it is sent to.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { createHash } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,13 +24,29 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { partOf } from './controller-parts';
 
-const env = vi.hoisted(() => ({ userData: '', documents: '', builds: 0, duringBuild: null as null | ((signal?: AbortSignal) => Promise<void>), saveAs: null as null | string, saveDialogs: [] as Array<{ defaultPath?: string; filters?: unknown }>, revealed: [] as string[], dialogHold: null as null | Promise<void> }));
+const env = vi.hoisted(() => ({
+  userData: '',
+  documents: '',
+  builds: 0,
+  duringBuild: null as null | ((signal?: AbortSignal) => Promise<void>),
+  saveAs: null as null | string,
+  saveDialogs: [] as Array<{ defaultPath?: string; filters?: unknown }>,
+  revealed: [] as string[],
+  dialogHold: null as null | Promise<void>
+}));
 vi.mock('electron', () => ({
-  app: { isPackaged: false, getPath: (name: string) => (name === 'documents' ? env.documents || env.userData : env.userData), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  app: {
+    isPackaged: false,
+    getPath: (name: string) => (name === 'documents' ? env.documents || env.userData : env.userData),
+    getVersion: () => '0.0.0',
+    getAppPath: () => process.cwd()
+  },
   BrowserWindow: class {},
   shell: { showItemInFolder: (p: string) => void env.revealed.push(p) },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
-  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async (_win: unknown, opts: { defaultPath?: string }) => {
+  dialog: {
+    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    showSaveDialog: async (_win: unknown, opts: { defaultPath?: string }) => {
       env.saveDialogs.push(opts);
       await env.dialogHold;
       return env.saveAs ? { canceled: false, filePath: env.saveAs } : { canceled: true };
@@ -30,7 +57,12 @@ vi.mock('electron', () => ({
 
 /** Every file under `dir`, as forward-slash paths relative to it. */
 const filesIn = (dir: string): string[] =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/'))
+        .sort()
+    : [];
 
 // The website build without SvelteKit, as in review-build.test.ts: each page module becomes the HTML file a static
 // host serves at its address.
@@ -53,7 +85,12 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     return { ok: true, logs: [] };
   }
 }));
-vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
+vi.mock('../../src/main/runtime/stage', async (original) => ({
+  ...(await original<typeof import('../../src/main/runtime/stage')>()),
+  KeptTools: class {
+    take = async () => ({ keep: async () => undefined });
+  }
+}));
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
@@ -105,7 +142,17 @@ function fakePng(width: number, height: number, what: string): Buffer {
  * The hidden window's stand-in: reads the page it is sent to over HTTP and pictures what it served (a picture of the
  * page's own HTML), or reports the page unavailable at the widths `unavailable` names for its address.
  */
-function fakeShooter(opts: { unavailable?: Record<string, number[]>; throws?: Record<string, number[]>; hold?: Promise<void>; holdAt?: number; mark?: string; words?: string; complete?: boolean } = {}) {
+function fakeShooter(
+  opts: {
+    unavailable?: Record<string, number[]>;
+    throws?: Record<string, number[]>;
+    hold?: Promise<void>;
+    holdAt?: number;
+    mark?: string;
+    words?: string;
+    complete?: boolean;
+  } = {}
+) {
   const seen: Array<{ url: string; width: number; status: number; body: string }> = [];
   /** Every picture asked for, whether or not its page could be read. */
   const asked: string[] = [];
@@ -119,7 +166,13 @@ function fakeShooter(opts: { unavailable?: Record<string, number[]>; throws?: Re
     if (opts.unavailable?.[path]?.includes(width)) return { ok: false, reason: 'fonts', detail: 'Some fonts failed to load: Brand Sans.' };
     if (opts.throws?.[path]?.includes(width)) throw new Error('the window went away');
     // The page's words as read where it was pictured: its address as a heading, and a line of its own.
-    const copy = { blocks: [{ type: 'heading' as const, level: 1 as const, text: `Page ${decodeURI(path)}` }, { type: 'text' as const, text: `${opts.words ?? 'Words'} at ${width}` }], complete: opts.complete ?? true };
+    const copy = {
+      blocks: [
+        { type: 'heading' as const, level: 1 as const, text: `Page ${decodeURI(path)}` },
+        { type: 'text' as const, text: `${opts.words ?? 'Words'} at ${width}` }
+      ],
+      complete: opts.complete ?? true
+    };
     return { ok: true, png: fakePng(width, 1000, `${width}:${body}${opts.mark ?? ''}`), height: 1000, copy };
   };
   return { shoot, seen, asked };
@@ -156,10 +209,17 @@ const hash = (file: string) => sha(readFileSync(file));
 /** The project's canonical documents and private records (revision, versions, History), by their bytes' hash. */
 const recordFiles = (dir: string): Record<string, string> => ({
   '.siteorigin/state.json': hash(join(dir, '.siteorigin/state.json')),
-  ...Object.fromEntries(['siteorigin', '.siteorigin/versions', '.siteorigin/history'].flatMap((root) => filesIn(join(dir, root)).map((f) => [`${root}/${f}`, hash(join(dir, root, f))])))
+  ...Object.fromEntries(
+    ['siteorigin', '.siteorigin/versions', '.siteorigin/history'].flatMap((root) =>
+      filesIn(join(dir, root)).map((f) => [`${root}/${f}`, hash(join(dir, root, f))])
+    )
+  )
 });
 
-const stagingLeft = () => (existsSync(join(env.userData, 'build-staging')) ? readdirSync(join(env.userData, 'build-staging')).filter((n) => n.startsWith('export-')) : []);
+const stagingLeft = () =>
+  existsSync(join(env.userData, 'build-staging'))
+    ? readdirSync(join(env.userData, 'build-staging')).filter((n) => n.startsWith('export-'))
+    : [];
 
 describe('capturing a review edition', () => {
   it('pictures each page at the desktop and phone widths and keeps them with a manifest in the project’s reviews folder', async () => {
@@ -208,16 +268,34 @@ describe('capturing a review edition', () => {
       if (x.status !== 'captured') continue;
       const bytes = readFileSync(join(r.path, x.file));
       expect(x.sha256).toBe(sha(bytes));
-      expect(bytes.subarray(24).toString()).toBe(`${x.width}:${seen.find((s) => new URL(s.url).pathname === `/client${x.route}` && s.width === x.width)!.body}`);
+      expect(bytes.subarray(24).toString()).toBe(
+        `${x.width}:${seen.find((s) => new URL(s.url).pathname === `/client${x.route}` && s.width === x.width)!.body}`
+      );
     }
-    expect(filesIn(r.path)).toEqual(['images/001-1440.png', 'images/001-390.png', 'images/002-1440.png', 'images/002-390.png', 'manifest.json', 'text/001-1440.json', 'text/001-390.json', 'text/002-1440.json', 'text/002-390.json']);
+    expect(filesIn(r.path)).toEqual([
+      'images/001-1440.png',
+      'images/001-390.png',
+      'images/002-1440.png',
+      'images/002-390.png',
+      'manifest.json',
+      'text/001-1440.json',
+      'text/001-390.json',
+      'text/002-1440.json',
+      'text/002-390.json'
+    ]);
     // Each picture keeps the words its page showed at its width in a file of their own, with its digest (#1863).
     for (const x of m.captures) {
       if (x.status !== 'captured') continue;
       expect(x.copy?.file).toBe(x.file.replace(/^images\/(.*)\.png$/, 'text/$1.json'));
       const bytes = readFileSync(join(r.path, x.copy!.file));
       expect(x.copy!.sha256).toBe(sha(bytes));
-      expect(JSON.parse(bytes.toString())).toEqual({ blocks: [{ type: 'heading', level: 1, text: `Page /client${x.route}` }, { type: 'text', text: `Words at ${x.width}` }], complete: true });
+      expect(JSON.parse(bytes.toString())).toEqual({
+        blocks: [
+          { type: 'heading', level: 1, text: `Page /client${x.route}` },
+          { type: 'text', text: `Words at ${x.width}` }
+        ],
+        complete: true
+      });
     }
     expect(JSON.parse(readFileSync(join(r.path, 'manifest.json'), 'utf8'))).toEqual(m);
     expect(m.contentDigest).toBe(sha(reviewDigestInput(m)));
@@ -238,9 +316,27 @@ describe('capturing a review edition', () => {
     const r = await c.captureReviewEdition({ routes: ['/', '/about/'] });
     expect(r).toMatchObject({ ok: true, message: 'Captured 2 of 4 pictures; 2 could not be taken.' });
     if (!r.ok) return;
-    expect(r.edition.captures[1]).toEqual({ route: '/', width: 390, status: 'unavailable', reason: 'failed', detail: 'The page could not be captured: the window went away' });
-    expect(r.edition.captures[3]).toEqual({ route: '/about/', width: 390, status: 'unavailable', reason: 'fonts', detail: 'Some fonts failed to load: Brand Sans.' });
-    expect(filesIn(r.path)).toEqual(['images/001-1440.png', 'images/002-1440.png', 'manifest.json', 'text/001-1440.json', 'text/002-1440.json']);
+    expect(r.edition.captures[1]).toEqual({
+      route: '/',
+      width: 390,
+      status: 'unavailable',
+      reason: 'failed',
+      detail: 'The page could not be captured: the window went away'
+    });
+    expect(r.edition.captures[3]).toEqual({
+      route: '/about/',
+      width: 390,
+      status: 'unavailable',
+      reason: 'fonts',
+      detail: 'Some fonts failed to load: Brand Sans.'
+    });
+    expect(filesIn(r.path)).toEqual([
+      'images/001-1440.png',
+      'images/002-1440.png',
+      'manifest.json',
+      'text/001-1440.json',
+      'text/002-1440.json'
+    ]);
     expect(r.edition.basePath).toBe('');
     expect(r.path.startsWith(join(dir, REVIEWS_DIR))).toBe(true);
   });
@@ -249,7 +345,13 @@ describe('capturing a review edition', () => {
     const { c } = await bookshop();
     const { shoot, seen } = fakeShooter();
     c.reviewShoot = shoot;
-    const r = await c.captureReviewEdition({ routes: ['/about/'], widths: [{ label: 'Wide', width: 1920 }, { label: ' Tablet ', width: 768 }] });
+    const r = await c.captureReviewEdition({
+      routes: ['/about/'],
+      widths: [
+        { label: 'Wide', width: 1920 },
+        { label: ' Tablet ', width: 768 }
+      ]
+    });
     expect(r.ok && r.edition.widths).toEqual([
       { label: 'Wide', width: 1920 },
       { label: 'Tablet', width: 768 }
@@ -273,16 +375,44 @@ describe('capturing a review edition', () => {
   it('refuses pages the website does not have and widths it cannot capture, before building anything', async () => {
     const { c } = await bookshop();
     c.reviewShoot = fakeShooter().shoot;
-    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'] })).toEqual({ ok: false, message: 'The website has no page at /secret-plans/ to capture.' });
-    expect(await c.captureReviewEdition({ routes: ['/nowhere/'] })).toEqual({ ok: false, message: 'The website has no page at /nowhere/ to capture.' });
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'] })).toEqual({
+      ok: false,
+      message: 'The website has no page at /secret-plans/ to capture.'
+    });
+    expect(await c.captureReviewEdition({ routes: ['/nowhere/'] })).toEqual({
+      ok: false,
+      message: 'The website has no page at /nowhere/ to capture.'
+    });
     expect(await c.captureReviewEdition({ routes: [] })).toEqual({ ok: false, message: 'Choose at least one page to capture.' });
     expect(await c.captureReviewEdition({ routes: ['/', '/'] })).toEqual({ ok: false, message: '/ is asked for twice.' });
-    expect(await c.captureReviewEdition({ routes: ['/'], widths: [{ label: 'Tiny', width: 100 }] })).toEqual({ ok: false, message: 'Each width must be a whole number of pixels from 320 to 2560.' });
-    expect(await c.captureReviewEdition({ routes: ['/'], widths: [{ label: 'Huge', width: 2561 }] })).toEqual({ ok: false, message: 'Each width must be a whole number of pixels from 320 to 2560.' });
-    expect(await c.captureReviewEdition({ routes: ['/'], widths: [{ label: 'Half', width: 800.5 }] })).toEqual({ ok: false, message: 'Each width must be a whole number of pixels from 320 to 2560.' });
-    expect(await c.captureReviewEdition({ routes: ['/'], widths: Array.from({ length: 9 }, (_, i) => ({ label: `W${i}`, width: 400 + i })) })).toEqual({ ok: false, message: 'Choose at most 8 widths to capture.' });
-    expect(await c.captureReviewEdition({ routes: ['/'], widths: [{ label: 'A', width: 800 }, { label: 'B', width: 800 }] })).toEqual({ ok: false, message: '800 px is asked for twice.' });
-    expect(await c.captureReviewEdition({ routes: ['/'], widths: [{ label: '  ', width: 800 }] })).toEqual({ ok: false, message: 'Each width needs a name of up to 64 characters.' });
+    expect(await c.captureReviewEdition({ routes: ['/'], widths: [{ label: 'Tiny', width: 100 }] })).toEqual({
+      ok: false,
+      message: 'Each width must be a whole number of pixels from 320 to 2560.'
+    });
+    expect(await c.captureReviewEdition({ routes: ['/'], widths: [{ label: 'Huge', width: 2561 }] })).toEqual({
+      ok: false,
+      message: 'Each width must be a whole number of pixels from 320 to 2560.'
+    });
+    expect(await c.captureReviewEdition({ routes: ['/'], widths: [{ label: 'Half', width: 800.5 }] })).toEqual({
+      ok: false,
+      message: 'Each width must be a whole number of pixels from 320 to 2560.'
+    });
+    expect(
+      await c.captureReviewEdition({ routes: ['/'], widths: Array.from({ length: 9 }, (_, i) => ({ label: `W${i}`, width: 400 + i })) })
+    ).toEqual({ ok: false, message: 'Choose at most 8 widths to capture.' });
+    expect(
+      await c.captureReviewEdition({
+        routes: ['/'],
+        widths: [
+          { label: 'A', width: 800 },
+          { label: 'B', width: 800 }
+        ]
+      })
+    ).toEqual({ ok: false, message: '800 px is asked for twice.' });
+    expect(await c.captureReviewEdition({ routes: ['/'], widths: [{ label: '  ', width: 800 }] })).toEqual({
+      ok: false,
+      message: 'Each width needs a name of up to 64 characters.'
+    });
     expect(env.builds).toBe(0);
     expect(await c.reviewEditions()).toEqual([]);
   });
@@ -343,12 +473,22 @@ describe('capturing a review edition', () => {
     // A word to stop another capture (one an editor since reloaded asked for) leaves this one going.
     c.stopReviewCapture('capture-1');
     c.stopReviewCapture();
-    expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({ ok: false, message: 'A review edition is already being captured. Wait for it to finish.' });
+    expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({
+      ok: false,
+      message: 'A review edition is already being captured. Wait for it to finish.'
+    });
     c.stopReviewCapture('capture-2');
     // Another capture waits for the stopped one to end, rather than build beside it.
-    expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({ ok: false, message: 'The review edition stopped a moment ago is still ending. Capture again in a moment.' });
+    expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({
+      ok: false,
+      message: 'The review edition stopped a moment ago is still ending. Capture again in a moment.'
+    });
     release();
-    expect(await capturing).toEqual({ ok: false, stopped: true, message: 'The capture was stopped. No edition was kept; the editions captured before are unchanged.' });
+    expect(await capturing).toEqual({
+      ok: false,
+      stopped: true,
+      message: 'The capture was stopped. No edition was kept; the editions captured before are unchanged.'
+    });
     // No more pictures, no more progress, the edition captured before exactly as it was, and the build removed.
     expect(asked.length).toBe(2);
     expect(sent.map((p) => (p as { phase: string }).phase)).toEqual(['build', 'capture', 'capture']);
@@ -370,8 +510,14 @@ describe('capturing a review edition', () => {
     c.aiRunId = () => running;
     // Asked by hand, or for another request, it waits for the AI as an export does.
     expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({ ok: false, message: 'Wait for the AI to finish before exporting.' });
-    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_b', signal: new AbortController().signal })).toEqual({ ok: false, message: 'The AI request that asked for the review edition has ended.' });
-    expect(await c.stageReviewBuild(join(temp('out'), 'review'))).toMatchObject({ ok: false, message: 'Wait for the AI to finish before exporting.' });
+    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_b', signal: new AbortController().signal })).toEqual({
+      ok: false,
+      message: 'The AI request that asked for the review edition has ended.'
+    });
+    expect(await c.stageReviewBuild(join(temp('out'), 'review'))).toMatchObject({
+      ok: false,
+      message: 'Wait for the AI to finish before exporting.'
+    });
     // Nor does History move under it: a notification's Undo waits too.
     expect(await c.undoEntry('any', c.snapshot()!.workspaceKey)).toMatchObject({ ok: false, error: { code: 'BUSY' } });
     // For the request running, the build and its snapshot under the project's lock go ahead.
@@ -380,7 +526,10 @@ describe('capturing a review edition', () => {
     // A stopped request captures nothing, and Stop part way through keeps nothing of it.
     const stopped = new AbortController();
     stopped.abort();
-    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_a', signal: stopped.signal })).toMatchObject({ ok: false, stopped: true });
+    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_a', signal: stopped.signal })).toMatchObject({
+      ok: false,
+      stopped: true
+    });
     let release!: () => void;
     const held = new Promise<void>((res) => (release = res));
     const { shoot, asked } = fakeShooter({ hold: held, holdAt: 1 });
@@ -390,14 +539,21 @@ describe('capturing a review edition', () => {
     await vi.waitFor(() => expect(asked.length).toBe(1), { timeout: 10000 });
     stop.abort();
     release();
-    expect(await capturing).toEqual({ ok: false, stopped: true, message: 'The capture was stopped. No edition was kept; the editions captured before are unchanged.' });
+    expect(await capturing).toEqual({
+      ok: false,
+      stopped: true,
+      message: 'The capture was stopped. No edition was kept; the editions captured before are unchanged.'
+    });
     expect(asked.length).toBe(1);
     expect((await c.reviewEditions()).map((m) => m.editionId)).toEqual([r.ok && r.edition.editionId]);
     expect(filesIn(join(dir, REVIEWS_DIR)).filter((f) => f.endsWith('manifest.json'))).toHaveLength(1);
     // Once that request has ended, its word captures nothing more.
     running = null;
     c.aiBusy = () => true;
-    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_a', signal: new AbortController().signal })).toEqual({ ok: false, message: 'The AI request that asked for the review edition has ended.' });
+    expect(await c.captureReviewEdition({ routes: ['/'] }, { runId: 'run_a', signal: new AbortController().signal })).toEqual({
+      ok: false,
+      message: 'The AI request that asked for the review edition has ended.'
+    });
   });
 
   it('builds nothing when stopped before the website build begins (#1413)', async () => {
@@ -418,7 +574,9 @@ describe('capturing a review edition', () => {
     const { shoot, asked } = fakeShooter();
     c.reviewShoot = shoot;
     // Stopped as the build's tools are looked at, the last step before the build itself.
-    const ready = partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready.bind(partOf(c, 'lifecycle'));
+    const ready = partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready.bind(
+      partOf(c, 'lifecycle')
+    );
     partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready = async (s) => {
       c.stopReviewCapture('late');
       return ready(s);
@@ -494,7 +652,10 @@ describe('capturing a review edition', () => {
     c.reviewShoot = shoot;
     const first = c.captureReviewEdition({ routes: ['/'] });
     await vi.waitFor(() => expect(seen.length).toBe(1), { timeout: 10000 });
-    expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({ ok: false, message: 'A review edition is already being captured. Wait for it to finish.' });
+    expect(await c.captureReviewEdition({ routes: ['/'] })).toEqual({
+      ok: false,
+      message: 'A review edition is already being captured. Wait for it to finish.'
+    });
     release();
     expect((await first).ok).toBe(true);
     expect((await c.captureReviewEdition({ routes: ['/'] })).ok).toBe(true);
@@ -525,7 +686,9 @@ describe('capturing a draft page (#1848)', () => {
     expect(seen[2].body).not.toBe(seen[0].body);
     // The label is part of what the edition holds: its digest covers it, and its manifest says it when read again.
     expect(r.edition.contentDigest).toBe(sha(reviewDigestInput(r.edition)));
-    expect(sha(reviewDigestInput({ ...r.edition, routes: r.edition.routes.map(({ route, title }) => ({ route, title })) }))).not.toBe(r.edition.contentDigest);
+    expect(sha(reviewDigestInput({ ...r.edition, routes: r.edition.routes.map(({ route, title }) => ({ route, title })) }))).not.toBe(
+      r.edition.contentDigest
+    );
     expect(await c.reviewEditions()).toEqual([r.edition]);
     // Capturing it published nothing: the page is still a draft, the records are as they were, and the website's build
     // (a review's without the draft chosen) has no page at its address.
@@ -543,11 +706,17 @@ describe('capturing a draft page (#1848)', () => {
     c.reviewShoot = fakeShooter().shoot;
     const changed = { ok: false, message: 'The pages to capture changed. Check them, then capture again.' };
     // Asked for by its address alone, a draft is not a page of the website.
-    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'] })).toEqual({ ok: false, message: 'The website has no page at /secret-plans/ to capture.' });
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'] })).toEqual({
+      ok: false,
+      message: 'The website has no page at /secret-plans/ to capture.'
+    });
     // A draft asked for is one of the pages asked for, and a page there is.
     expect(await c.captureReviewEdition({ routes: ['/'], drafts: ['pg_draft'] })).toEqual(changed);
     expect(await c.captureReviewEdition({ routes: ['/secret-plans/'], drafts: ['pg_gone'] })).toEqual(changed);
-    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'], drafts: [42] })).toEqual({ ok: false, message: 'Each draft must be given by its page’s ID.' });
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'], drafts: [42] })).toEqual({
+      ok: false,
+      message: 'Each draft must be given by its page’s ID.'
+    });
     expect(env.builds).toBe(0);
     // A draft published since it was chosen is captured as the published page it is.
     expect((await c.apply({ operations: [{ type: 'page.update', pageId: 'pg_draft', draft: false }] })).ok).toBe(true);
@@ -569,14 +738,26 @@ describe('capturing a draft page (#1848)', () => {
       }
       return sitting(...args);
     };
-    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'], drafts: ['pg_draft'] })).toEqual({ ok: false, message: 'The pages to capture changed. Check them, then capture again.' });
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/'], drafts: ['pg_draft'] })).toEqual({
+      ok: false,
+      message: 'The pages to capture changed. Check them, then capture again.'
+    });
     expect(await c.reviewEditions()).toEqual([]);
   });
 
   it('refuses two drafts that swapped addresses while the build is prepared, rather than capture each under the other', async () => {
     const { c } = await bookshop();
     c.reviewShoot = fakeShooter().shoot;
-    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_other', title: 'Other plans' }, { type: 'page.update', pageId: 'pg_other', draft: true }] })).ok).toBe(true);
+    expect(
+      (
+        await c.apply({
+          operations: [
+            { type: 'page.create', pageId: 'pg_other', title: 'Other plans' },
+            { type: 'page.update', pageId: 'pg_other', draft: true }
+          ]
+        })
+      ).ok
+    ).toBe(true);
     const ctl = (c as unknown as { exports: { snapshotSource: (...args: unknown[]) => Promise<unknown> } }).exports;
     const sitting = ctl.snapshotSource.bind(ctl);
     let once = true;
@@ -592,7 +773,10 @@ describe('capturing a draft page (#1848)', () => {
       }
       return sitting(...args);
     };
-    expect(await c.captureReviewEdition({ routes: ['/secret-plans/', '/other-plans/'], drafts: ['pg_draft', 'pg_other'] })).toEqual({ ok: false, message: 'The pages to capture changed. Check them, then capture again.' });
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/', '/other-plans/'], drafts: ['pg_draft', 'pg_other'] })).toEqual({
+      ok: false,
+      message: 'The pages to capture changed. Check them, then capture again.'
+    });
     expect(await c.reviewEditions()).toEqual([]);
     // Asked for again where they are now, both are captured, each under its own title.
     const r = await c.captureReviewEdition({ routes: ['/secret-plans/', '/other-plans/'], drafts: ['pg_other', 'pg_draft'] });
@@ -616,7 +800,10 @@ describe('capturing a draft page (#1848)', () => {
       }
       return sitting(...args);
     };
-    expect(await c.captureReviewEdition({ routes: ['/', '/about/'], drafts: [about] })).toEqual({ ok: false, message: 'The pages to capture changed. Check them, then capture again.' });
+    expect(await c.captureReviewEdition({ routes: ['/', '/about/'], drafts: [about] })).toEqual({
+      ok: false,
+      message: 'The pages to capture changed. Check them, then capture again.'
+    });
   });
 
   it('builds the review with the links to a chosen draft leading there, and stops over a link to a draft not chosen', async () => {
@@ -643,8 +830,23 @@ describe('capturing a draft collection entry (#2327)', () => {
     const r = await made.c.apply({
       operations: [
         { type: 'collection.create', collectionId: 'posts' },
-        { type: 'entry.create', collectionId: 'posts', entryId: 'en_next', title: 'Summer hours', publishedAt: '2026-12-01', body: ['Soon.'] },
-        { type: 'entry.create', collectionId: 'posts', entryId: 'en_opening', title: 'Opening day', publishedAt: '2026-11-01', draft: false, body: ['See [summer hours](/blog/summer-hours/).'] }
+        {
+          type: 'entry.create',
+          collectionId: 'posts',
+          entryId: 'en_next',
+          title: 'Summer hours',
+          publishedAt: '2026-12-01',
+          body: ['Soon.']
+        },
+        {
+          type: 'entry.create',
+          collectionId: 'posts',
+          entryId: 'en_opening',
+          title: 'Opening day',
+          publishedAt: '2026-11-01',
+          draft: false,
+          body: ['See [summer hours](/blog/summer-hours/).']
+        }
       ]
     });
     expect(r).toMatchObject({ ok: true });
@@ -691,7 +893,9 @@ describe('capturing a draft collection entry (#2327)', () => {
     // has no page of it.
     expect(c.snapshot()!.state.collections.posts.entries.en_next.draft).toBe(true);
     expect(recordFiles(dir)).toEqual(records);
-    expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_opening', body: ['Open.'] }] })).ok).toBe(true);
+    expect(
+      (await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_opening', body: ['Open.'] }] })).ok
+    ).toBe(true);
     const next = join(temp('out'), 'review');
     const built = await c.stageReviewBuild(next);
     expect(built).toMatchObject({ ok: true });
@@ -701,31 +905,55 @@ describe('capturing a draft collection entry (#2327)', () => {
 
   it('shows a draft page and several draft entries together, and none of them when one has moved before the snapshot', async () => {
     const { c } = await blog();
-    expect((await c.apply({ operations: [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_later', title: 'Winter hours', publishedAt: '2026-12-02' }] })).ok).toBe(true);
-    const asked = { routes: ['/secret-plans/', '/blog/summer-hours/', '/blog/winter-hours/'], drafts: ['pg_draft'], draftEntries: ['en_next', 'en_later'] };
+    expect(
+      (
+        await c.apply({
+          operations: [
+            { type: 'entry.create', collectionId: 'posts', entryId: 'en_later', title: 'Winter hours', publishedAt: '2026-12-02' }
+          ]
+        })
+      ).ok
+    ).toBe(true);
+    const asked = {
+      routes: ['/secret-plans/', '/blog/summer-hours/', '/blog/winter-hours/'],
+      drafts: ['pg_draft'],
+      draftEntries: ['en_next', 'en_later']
+    };
     const r = await c.captureReviewEdition(asked);
     expect(r.ok && r.edition.routes.map((p) => [p.route, p.draft])).toEqual(asked.routes.map((route) => [route, true]));
     const builds = env.builds;
-    beforeSnapshot(c, async () => expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_later', slug: 'spring-hours' }] })).ok).toBe(true));
+    beforeSnapshot(c, async () =>
+      expect(
+        (await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_later', slug: 'spring-hours' }] })).ok
+      ).toBe(true)
+    );
     expect(await c.captureReviewEdition(asked)).toEqual(changed);
     expect(env.builds).toBe(builds);
   });
 
   it('captures a draft entry published before it was asked for as the published page it is', async () => {
     const { c } = await blog();
-    expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_next', draft: false }] })).ok).toBe(true);
+    expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_next', draft: false }] })).ok).toBe(
+      true
+    );
     const r = await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], draftEntries: ['en_next'] });
     expect(r.ok && r.edition.routes).toEqual([{ route: '/blog/summer-hours/', title: 'Summer hours' }]);
   });
 
   it('captures a draft entry only when asked for by its ID, at its address', async () => {
     const { c } = await blog();
-    expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'] })).toEqual({ ok: false, message: 'The website has no page at /blog/summer-hours/ to capture.' });
+    expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'] })).toEqual({
+      ok: false,
+      message: 'The website has no page at /blog/summer-hours/ to capture.'
+    });
     expect(await c.captureReviewEdition({ routes: ['/'], draftEntries: ['en_next'] })).toEqual(changed);
     expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], draftEntries: ['en_gone'] })).toEqual(changed);
     // An entry's ID asked for as a page's is no page.
     expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], drafts: ['en_next'] })).toEqual(changed);
-    expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], draftEntries: [42] })).toEqual({ ok: false, message: 'Each draft entry must be given by its ID.' });
+    expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], draftEntries: [42] })).toEqual({
+      ok: false,
+      message: 'Each draft entry must be given by its ID.'
+    });
     expect(env.builds).toBe(0);
   });
 
@@ -734,7 +962,11 @@ describe('capturing a draft collection entry (#2327)', () => {
     ['moved', { slug: 'winter-hours' }]
   ])('refuses a draft entry %s while the build is prepared', async (_how, fields) => {
     const { c } = await blog();
-    beforeSnapshot(c, async () => expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_next', ...fields }] })).ok).toBe(true));
+    beforeSnapshot(c, async () =>
+      expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_next', ...fields }] })).ok).toBe(
+        true
+      )
+    );
     expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], draftEntries: ['en_next'] })).toEqual(changed);
     expect(env.builds).toBe(0);
     expect(await c.reviewEditions()).toEqual([]);
@@ -754,7 +986,12 @@ describe('writing a review edition', () => {
     return { root, server, stop: () => previews.stopAll() };
   }
 
-  const write = async (s: { root: string; server: string }, project: string, at: Date, extra: Partial<Parameters<typeof writeReviewEdition>[0]> = {}) =>
+  const write = async (
+    s: { root: string; server: string },
+    project: string,
+    at: Date,
+    extra: Partial<Parameters<typeof writeReviewEdition>[0]> = {}
+  ) =>
     writeReviewEdition({
       projectDir: project,
       site: s.root,
@@ -803,12 +1040,19 @@ describe('writing a review edition', () => {
       const cut = await write(s, project, new Date('2026-11-27T12:50:00.000Z'), { shoot: fakeShooter({ complete: false }).shoot });
       expect(cut.manifest.contentDigest).not.toBe(c.manifest.contentDigest);
       // A page whose text could not be read keeps its picture, with no text file.
-      const unread = await write(s, project, new Date('2026-11-27T12:55:00.000Z'), { shoot: async (url, width) => ({ ...((await fakeShooter().shoot(url, width)) as Extract<ReviewShot, { ok: true }>), copy: null }) });
+      const unread = await write(s, project, new Date('2026-11-27T12:55:00.000Z'), {
+        shoot: async (url, width) => ({ ...((await fakeShooter().shoot(url, width)) as Extract<ReviewShot, { ok: true }>), copy: null })
+      });
       expect(unread.manifest.captures.map((x) => x.status === 'captured' && x.copy)).toEqual([null, null]);
       expect(filesIn(unread.dir)).toEqual(['images/001-1440.png', 'images/002-1440.png', 'manifest.json']);
       expect(unread.manifest.contentDigest).not.toBe(c.manifest.contentDigest);
       // A title changed, with the same pictures: another edition.
-      const d = await write(s, project, new Date('2026-11-27T13:00:00.000Z'), { pages: [{ route: '/', title: 'Start' }, { route: '/über/', title: 'Über uns' }] });
+      const d = await write(s, project, new Date('2026-11-27T13:00:00.000Z'), {
+        pages: [
+          { route: '/', title: 'Start' },
+          { route: '/über/', title: 'Über uns' }
+        ]
+      });
       expect(d.manifest.contentDigest).not.toBe(c.manifest.contentDigest);
     } finally {
       s.stop();
@@ -819,11 +1063,13 @@ describe('writing a review edition', () => {
     const s = await site({ 'index.html': '<h1>Home</h1>', 'über/index.html': '<h1>Über</h1>' });
     try {
       const project = temp('project');
-      await expect(write(s, project, new Date(), {
+      await expect(
+        write(s, project, new Date(), {
           beforeCommit: () => {
             throw new Error('closed');
           }
-        })).rejects.toThrow('closed');
+        })
+      ).rejects.toThrow('closed');
       expect(readdirSync(join(project, REVIEWS_DIR))).toEqual([]);
       // Folders that are not editions, and an edition folder without a manifest, are not listed.
       const kept = await write(s, project, new Date());
@@ -844,11 +1090,25 @@ describe('writing a review edition', () => {
       const short = '2026-11-27T08-00-00Z-2badc0de';
       const m = JSON.parse(whole) as Manifest;
       mkdirSync(join(project, REVIEWS_DIR, short));
-      writeFileSync(join(project, REVIEWS_DIR, short, 'manifest.json'), JSON.stringify({ ...m, editionId: short, captures: m.captures.slice(1) }));
+      writeFileSync(
+        join(project, REVIEWS_DIR, short, 'manifest.json'),
+        JSON.stringify({ ...m, editionId: short, captures: m.captures.slice(1) })
+      );
       // An edition of a thousand pages and more names its later pictures with more digits, and is listed all the same.
       const many = '2026-11-27T07-00-00Z-3badc0de';
       mkdirSync(join(project, REVIEWS_DIR, many));
-      writeFileSync(join(project, REVIEWS_DIR, many, 'manifest.json'), JSON.stringify({ ...m, editionId: many, captures: m.captures.map((c, i) => (i === 1 && c.status === 'captured' ? { ...c, file: 'images/1000-1440.png', copy: c.copy && { ...c.copy, file: 'text/1000-1440.json' } } : c)) }));
+      writeFileSync(
+        join(project, REVIEWS_DIR, many, 'manifest.json'),
+        JSON.stringify({
+          ...m,
+          editionId: many,
+          captures: m.captures.map((c, i) =>
+            i === 1 && c.status === 'captured'
+              ? { ...c, file: 'images/1000-1440.png', copy: c.copy && { ...c.copy, file: 'text/1000-1440.json' } }
+              : c
+          )
+        })
+      );
       expect((await listReviewEditions(project)).map((e: Manifest) => e.editionId)).toEqual([kept.manifest.editionId, many]);
     } finally {
       s.stop();
@@ -875,7 +1135,12 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     const r = await c.exportReviewSheet(edition.editionId);
     expect(r).toEqual({ ok: true, path: env.saveAs, message: 'Saved the review pages as one file.' });
     // Offered in Documents under the site's and the edition's names.
-    expect(env.saveDialogs).toEqual([expect.objectContaining({ defaultPath: join(out, `bookshop-review-${edition.editionId}.html`), filters: [{ name: 'Web page', extensions: ['html'] }] })]);
+    expect(env.saveDialogs).toEqual([
+      expect.objectContaining({
+        defaultPath: join(out, `bookshop-review-${edition.editionId}.html`),
+        filters: [{ name: 'Web page', extensions: ['html'] }]
+      })
+    ]);
     expect(readdirSync(out)).toEqual(['for the client.html']);
     const html = readFileSync(env.saveAs, 'utf8');
     expect(html).toContain(`<meta name="siteorigin-review-edition" content="${edition.editionId}">`);
@@ -884,12 +1149,17 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     expect(html).toContain('Desktop <span>· 1440 px</span>');
     expect(html).toContain('Phone <span>· 390 px</span>');
     // Each captured picture's own bytes, and the one that could not be taken said as such.
-    for (const cap of edition.captures.filter((x) => x.status === 'captured')) expect(html).toContain(`data:image/png;base64,${readFileSync(join(path, cap.file)).toString('base64')}`);
+    for (const cap of edition.captures.filter((x) => x.status === 'captured'))
+      expect(html).toContain(`data:image/png;base64,${readFileSync(join(path, cap.file)).toString('base64')}`);
     expect(html.match(/data:image\/png;base64,/g)).toHaveLength(3);
     expect(html).toContain('Not pictured. A font did not load.');
     // Each page's words beside its pictures, as text (#1863).
-    expect(html).toContain('<strong id="copy-1">Text of Home</strong>, as shown at Desktop · 1440 px:</p><h3>Page /</h3><p>Words at 1440</p>');
-    expect(html).toContain('<strong id="copy-2">Text of About</strong>, as shown at Desktop · 1440 px:</p><h3>Page /about/</h3><p>Words at 1440</p>');
+    expect(html).toContain(
+      '<strong id="copy-1">Text of Home</strong>, as shown at Desktop · 1440 px:</p><h3>Page /</h3><p>Words at 1440</p>'
+    );
+    expect(html).toContain(
+      '<strong id="copy-2">Text of About</strong>, as shown at Desktop · 1440 px:</p><h3>Page /about/</h3><p>Words at 1440</p>'
+    );
     expect(html).toContain('Links, menus, forms and anything else that moves or responds only work in a live preview');
     // The project is only read.
     expect(recordFiles(dir)).toEqual(records);
@@ -951,9 +1221,13 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     expect(await c.exportReviewSheet(edition.editionId)).toEqual({ ok: false });
     expect(env.saveDialogs).toHaveLength(1);
     // Asked about before any chooser opens.
-    for (const id of ['2026-11-27T10-00-00Z-0badc0de', '../reviews', 42]) expect(await c.exportReviewSheet(id)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
+    for (const id of ['2026-11-27T10-00-00Z-0badc0de', '../reviews', 42])
+      expect(await c.exportReviewSheet(id)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
     expect(env.saveDialogs).toHaveLength(1);
-    expect(await c.exportReviewSheet(edition.editionId, join(dir, 'sheet.html'))).toEqual({ ok: false, message: 'Choose a location outside the project folder.' });
+    expect(await c.exportReviewSheet(edition.editionId, join(dir, 'sheet.html'))).toEqual({
+      ok: false,
+      message: 'Choose a location outside the project folder.'
+    });
     expect(existsSync(join(dir, 'sheet.html'))).toBe(false);
   });
 
@@ -962,7 +1236,10 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     const out = temp('out');
     const dest = join(out, 'sheet.html');
     writeFileSync(dest, 'the earlier sheet');
-    const changed = { ok: false, message: 'That review edition has changed or lost pictures since it was captured. Capture the pages again.' };
+    const changed = {
+      ok: false,
+      message: 'That review edition has changed or lost pictures since it was captured. Capture the pages again.'
+    };
     const first = join(path, (edition.captures[0] as { file: string }).file);
     const png = readFileSync(first);
     // A picture with other bytes.
@@ -1010,16 +1287,39 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     writeFileSync(words, wordsBytes);
     // Two pictures given one file, with a digest made to match: not an edition at all.
     const m = JSON.parse(whole) as Manifest;
-    const twice = { ...m, captures: m.captures.map((x) => (x.status === 'captured' ? { ...x, file: (m.captures[0] as { file: string }).file, sha256: (m.captures[0] as { sha256: string }).sha256 } : x)) };
+    const twice = {
+      ...m,
+      captures: m.captures.map((x) =>
+        x.status === 'captured'
+          ? { ...x, file: (m.captures[0] as { file: string }).file, sha256: (m.captures[0] as { sha256: string }).sha256 }
+          : x
+      )
+    };
     writeFileSync(manifest, JSON.stringify({ ...twice, contentDigest: sha(reviewDigestInput(twice)) }));
-    expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
+    expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual({
+      ok: false,
+      message: 'That review edition is no longer in this project.'
+    });
     writeFileSync(manifest, whole);
     // A picture's text named as another picture's, with a digest made to match: not an edition at all.
-    const swapped = { ...m, captures: m.captures.map((x) => (x.status === 'captured' && x.copy ? { ...x, copy: { ...x.copy, file: 'text/777-1234.json' } } : x)) };
+    const swapped = {
+      ...m,
+      captures: m.captures.map((x) => (x.status === 'captured' && x.copy ? { ...x, copy: { ...x.copy, file: 'text/777-1234.json' } } : x))
+    };
     writeFileSync(manifest, JSON.stringify({ ...swapped, contentDigest: sha(reviewDigestInput(swapped)) }));
-    expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
+    expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual({
+      ok: false,
+      message: 'That review edition is no longer in this project.'
+    });
     // Words of the right digest that are not text an edition keeps.
-    const odd = { ...m, captures: m.captures.map((x) => (x.status === 'captured' && x.copy ? { ...x, copy: { ...x.copy, sha256: sha(Buffer.from('{"blocks":[{"type":"text","text":"x","extra":1}],"complete":true}')) } } : x)) };
+    const odd = {
+      ...m,
+      captures: m.captures.map((x) =>
+        x.status === 'captured' && x.copy
+          ? { ...x, copy: { ...x.copy, sha256: sha(Buffer.from('{"blocks":[{"type":"text","text":"x","extra":1}],"complete":true}')) } }
+          : x
+      )
+    };
     const oddWords = join(path, (m.captures.find((x) => x.status === 'captured') as { copy: { file: string } }).copy.file);
     const oddBytes = readFileSync(oddWords);
     writeFileSync(oddWords, '{"blocks":[{"type":"text","text":"x","extra":1}],"complete":true}');
@@ -1056,7 +1356,10 @@ describe('review rounds and deleting editions (#2138)', () => {
       if (!r.ok) throw new Error(r.message);
       return r;
     };
-    const first = await capture({ round: '  Round 1:\n Initial   concept ', note: ' Look at the header.  \r\n \r\n\t\r\n\r\nThen the footer. ' });
+    const first = await capture({
+      round: '  Round 1:\n Initial   concept ',
+      note: ' Look at the header.  \r\n \r\n\t\r\n\r\nThen the footer. '
+    });
     const second = await capture({ round: '   ', note: '' });
     return { ...b, first, second, opening: b.c.snapshot()!.workspaceKey };
   }
@@ -1074,7 +1377,9 @@ describe('review rounds and deleting editions (#2138)', () => {
     env.documents = out;
     env.saveAs = join(out, 'client.html');
     expect(await c.exportReviewSheet(first.edition.editionId)).toMatchObject({ ok: true });
-    expect(env.saveDialogs).toEqual([expect.objectContaining({ defaultPath: join(out, `bookshop-review-round-1-initial-concept-${first.edition.editionId}.html`) })]);
+    expect(env.saveDialogs).toEqual([
+      expect.objectContaining({ defaultPath: join(out, `bookshop-review-round-1-initial-concept-${first.edition.editionId}.html`) })
+    ]);
     const html = readFileSync(env.saveAs, 'utf8');
     expect(html).toContain('Round 1: Initial concept</p>');
     expect(html).toContain('Look at the header.\n\nThen the footer.');
@@ -1087,13 +1392,17 @@ describe('review rounds and deleting editions (#2138)', () => {
     const { c, first } = await two();
     const file = join(first.path, 'manifest.json');
     writeFileSync(file, readFileSync(file, 'utf8').replace(was, now));
-    expect(await c.exportReviewSheet(first.edition.editionId, join(temp('out'), 'x.html'))).toMatchObject({ ok: false, message: expect.stringMatching(/changed or lost pictures/) });
+    expect(await c.exportReviewSheet(first.edition.editionId, join(temp('out'), 'x.html'))).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/changed or lost pictures/)
+    });
   });
 
   it('refuses a round or note too long, or not text, before building anything', async () => {
     const { c } = await bookshop();
     c.reviewShoot = fakeShooter().shoot;
-    for (const extra of [{ round: 'r'.repeat(81) }, { note: 'n'.repeat(601) }, { round: 2 }, { note: ['x'] }]) expect(await c.captureReviewEdition({ routes: ['/'], ...extra })).toMatchObject({ ok: false });
+    for (const extra of [{ round: 'r'.repeat(81) }, { note: 'n'.repeat(601) }, { round: 2 }, { note: ['x'] }])
+      expect(await c.captureReviewEdition({ routes: ['/'], ...extra })).toMatchObject({ ok: false });
     expect(env.builds).toBe(0);
     expect(await c.reviewEditions()).toEqual([]);
     expect(await c.captureReviewEdition({ routes: ['/'], round: 'r'.repeat(80), note: 'n'.repeat(600) })).toMatchObject({ ok: true });
@@ -1111,7 +1420,10 @@ describe('review rounds and deleting editions (#2138)', () => {
     expect(readdirSync(join(dir, REVIEWS_DIR)).sort()).toEqual(['.notes.deleted', second.edition.editionId]);
     expect(await listed(c)).toEqual([second.edition.editionId]);
     expect(recordFiles(dir)).toEqual(records);
-    expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
+    expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({
+      ok: false,
+      message: 'That review edition is no longer in this project.'
+    });
   });
 
   it('says when a deleted edition’s files cannot be removed yet, and removes them with the next delete', async () => {
@@ -1122,7 +1434,10 @@ describe('review rounds and deleting editions (#2138)', () => {
       return rm(path, options);
     });
     try {
-      expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({ ok: true, message: `Deleted the review edition. Some of its files could not be removed from ${REVIEWS_DIR} yet.` });
+      expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toEqual({
+        ok: true,
+        message: `Deleted the review edition. Some of its files could not be removed from ${REVIEWS_DIR} yet.`
+      });
     } finally {
       held.mockRestore();
     }
@@ -1140,7 +1455,10 @@ describe('review rounds and deleting editions (#2138)', () => {
       return readdir(path, options);
     }) as never);
     try {
-      expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toMatchObject({ ok: true, message: expect.stringContaining('could not be removed') });
+      expect(await c.deleteReviewEdition(first.edition.editionId, opening)).toMatchObject({
+        ok: true,
+        message: expect.stringContaining('could not be removed')
+      });
     } finally {
       denied.mockRestore();
     }
@@ -1168,7 +1486,9 @@ describe('review rounds and deleting editions (#2138)', () => {
   });
 
   it('reads a note of a very long run of spaces at once', () => {
-    expect(reviewRoundWords(undefined, `a${' '.repeat(500_000)}b`)).toEqual({ error: 'The note to the reviewer can be up to 600 characters.' });
+    expect(reviewRoundWords(undefined, `a${' '.repeat(500_000)}b`)).toEqual({
+      error: 'The note to the reviewer can be up to 600 characters.'
+    });
   });
 
   it('moves nothing when the reviews folder is swapped for a link while Windows holds the edition', async () => {
@@ -1199,12 +1519,16 @@ describe('review rounds and deleting editions (#2138)', () => {
     const both = [first.edition.editionId, second.edition.editionId].sort();
     expect(await c.deleteReviewEdition(first.edition.editionId, `${opening}-earlier`)).toMatchObject({ ok: false });
     expect(await c.deleteReviewEdition(first.edition.editionId, undefined)).toMatchObject({ ok: false });
-    for (const id of ['..', '../reviews', '', 42]) expect(await c.deleteReviewEdition(id, opening)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
+    for (const id of ['..', '../reviews', '', 42])
+      expect(await c.deleteReviewEdition(id, opening)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
     // A whole edition kept elsewhere, linked in under its own name: neither the link nor what it leads to goes.
     const elsewhere = temp('elsewhere');
     const linked = '2026-11-27T09-00-00Z-1badc0de';
     cpSync(first.path, elsewhere, { recursive: true });
-    writeFileSync(join(elsewhere, 'manifest.json'), readFileSync(join(elsewhere, 'manifest.json'), 'utf8').split(first.edition.editionId).join(linked));
+    writeFileSync(
+      join(elsewhere, 'manifest.json'),
+      readFileSync(join(elsewhere, 'manifest.json'), 'utf8').split(first.edition.editionId).join(linked)
+    );
     symlinkSync(elsewhere, join(dir, REVIEWS_DIR, linked));
     const kept = filesIn(elsewhere);
     expect(await c.deleteReviewEdition(linked, opening)).toMatchObject({ ok: false });

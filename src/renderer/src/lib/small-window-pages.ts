@@ -21,6 +21,7 @@ export function followSmallWindowEdits(): () => void {
   let userReopened = false;
   return useStore.subscribe((s, prev) => {
     if (s.leftTab && !prev.leftTab) userReopened = true;
-    if (!held && !userReopened && s.selection && !prev.selection && s.leftTab === 'pages' && window.innerWidth < 1360) setState({ leftTab: null });
+    if (!held && !userReopened && s.selection && !prev.selection && s.leftTab === 'pages' && window.innerWidth < 1360)
+      setState({ leftTab: null });
   });
 }

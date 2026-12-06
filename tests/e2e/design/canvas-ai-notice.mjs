@@ -47,7 +47,8 @@ async function shot(state, check, { themes = BOTH, area = 'foot', text, keepFocu
     const el = win.locator(check).first();
     const ok = await el.isVisible().catch(() => false);
     if (!ok) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
-    if (text && !text.test(await el.innerText())) throw new Error(`state "${state}" (${theme}): "${check}" does not say ${text}; refusing to write`);
+    if (text && !text.test(await el.innerText()))
+      throw new Error(`state "${state}" (${theme}): "${check}" does not say ${text}; refusing to write`);
     const box = await win.locator('.canvas').boundingBox();
     const height = area === 'foot' ? Math.min(box.height, 300) : box.height;
     const path = join(OUT, `${state}--${theme}.png`);
@@ -64,7 +65,13 @@ let runs = 0;
 async function emit(status, mode = 'edit') {
   // Filed in the conversation the chat shows, so its question is answered there.
   const conversationId = await win.evaluate(() => window.builder.ai.conversations().then((c) => c.active.id));
-  await app.evaluate(({ BrowserWindow }, ev) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', ev), { runId: `r_${mode}_${runs}`, conversationId, kind: 'status', status, mode });
+  await app.evaluate(({ BrowserWindow }, ev) => BrowserWindow.getAllWindows()[0].webContents.send('ai:event', ev), {
+    runId: `r_${mode}_${runs}`,
+    conversationId,
+    kind: 'status',
+    status,
+    mode
+  });
   await pause(250);
 }
 /** Fails unless `upper` stands clear above `lower` by at least `gap` px: stacked cards never meet. */
@@ -79,7 +86,13 @@ async function clearAbove(upper, lower, gap = 8) {
 async function keyFocus(selector) {
   await win.keyboard.press('Shift');
   await win.locator(selector).first().focus();
-  if (!(await win.locator(selector).first().evaluate((el) => el.matches(':focus-visible')))) throw new Error(`${selector} has no visible focus; refusing to write`);
+  if (
+    !(await win
+      .locator(selector)
+      .first()
+      .evaluate((el) => el.matches(':focus-visible')))
+  )
+    throw new Error(`${selector} has no visible focus; refusing to write`);
 }
 async function endRun(mode = 'edit') {
   await emit('cancelled', mode);
@@ -95,10 +108,18 @@ async function page() {
 }
 /** Report something to the editor from the preview page, exactly as its bridge does. */
 async function bridge(type, payload) {
-  await (await page()).evaluate(([t, p]) => {
-    const navigationId = document.documentElement.dataset.soNavigation;
-    window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId, revision: p.revision ?? 0, type: t, payload: p }, '*');
-  }, [type, payload]);
+  await (
+    await page()
+  ).evaluate(
+    ([t, p]) => {
+      const navigationId = document.documentElement.dataset.soNavigation;
+      window.parent.postMessage(
+        { protocolVersion: 1, sessionId: window.name, navigationId, revision: p.revision ?? 0, type: t, payload: p },
+        '*'
+      );
+    },
+    [type, payload]
+  );
 }
 const toPreview = async () => {
   await win.locator('button[role="radio"][aria-label="Preview"]').click();
@@ -111,7 +132,12 @@ const toEdit = async () => {
   await pause(900);
 };
 
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 await pause(1500);
 
 // ---- Edit mode: an edit request through each of its phases ----
@@ -139,7 +165,10 @@ await endRun('ask');
 // ---- A narrow canvas: a small laptop's window with both side panels open ----
 await win.setViewportSize({ width: 1024, height: 760 });
 await pause(900);
-await win.locator('.rail [aria-label="Pages"]').click().catch(() => undefined);
+await win
+  .locator('.rail [aria-label="Pages"]')
+  .click()
+  .catch(() => undefined);
 await openInspector(win).catch(() => undefined);
 await pause(700);
 await emit('running');

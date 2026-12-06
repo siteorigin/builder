@@ -29,7 +29,15 @@ beforeAll(async () => {
 });
 
 const REFERENCE = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
-const press = (over: Partial<{ key: string; code: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }> = {}) => ({ key: '/', code: 'Slash', meta: false, ctrl: false, shift: false, alt: false, ...over });
+const press = (over: Partial<{ key: string; code: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }> = {}) => ({
+  key: '/',
+  code: 'Slash',
+  meta: false,
+  ctrl: false,
+  shift: false,
+  alt: false,
+  ...over
+});
 const canvas: HistoryContext = { editor: true, mode: 'edit', inlineEdit: false, frameText: false, overlay: false, focus: 'canvas' };
 
 describe('Cmd/Ctrl+/ opens the keyboard shortcuts reference', () => {
@@ -97,7 +105,10 @@ describe('F6 from the page', () => {
 });
 
 describe('the reference', () => {
-  const rows = (platform: string, askAi = 'Mod+J') => new Map(shortcutReference(platform, askAi).flatMap((g) => g.rows.map((r) => [r.action, r.keys.join(r.join === 'then' ? ' then ' : ' or ')])));
+  const rows = (platform: string, askAi = 'Mod+J') =>
+    new Map(
+      shortcutReference(platform, askAi).flatMap((g) => g.rows.map((r) => [r.action, r.keys.join(r.join === 'then' ? ' then ' : ' or ')]))
+    );
 
   it('writes the keys the Mac way on a Mac, and by name on Windows and Linux', () => {
     const mac = rows('darwin');

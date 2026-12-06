@@ -8,7 +8,12 @@ import { MOD, createProject, eventually, launch, openInspector, scratch, step } 
 
 const { WORK, cleanup } = scratch('reveal');
 const { app, win, errors } = await launch(WORK);
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: false
+});
 const dir = join(WORK, 'sites', 'harbour-lane-studio');
 const read = (rel) => readFileSync(join(dir, rel), 'utf8');
 const start = await win.evaluate(() => window.builder.project.snapshot());
@@ -20,23 +25,47 @@ const items = [
   { question: 'Can you recommend builders?', answer: 'We work with trusted contractors.' }
 ];
 const apply = async (operations, label) => {
-  const result = await win.evaluate(([ops, name]) => window.builder.project.apply({ operations: ops }, { label: name }), [operations, label]);
+  const result = await win.evaluate(
+    ([ops, name]) => window.builder.project.apply({ operations: ops }, { label: name }),
+    [operations, label]
+  );
   assert.equal(result.ok, true, `${label}: ${result.error?.message}`);
   return result.results;
 };
-const [{ definitionId: faqDefinition }] = await apply([{ type: 'component.upsert', name: 'Editable FAQ', properties: {
-  items: { type: 'list', label: 'Questions', itemLabel: 'Question', titleField: 'question', fields: {
-    question: { type: 'string', label: 'Question', default: '' }, answer: { type: 'string', label: 'Answer', default: '', multiline: true }
-  }, default: items }
-}, nodes: [
-  { kind: 'element', id: 'root', tag: 'section', children: ['questions'] },
-  { kind: 'repeat', id: 'questions', list: 'items', children: ['item'] },
-  { kind: 'element', id: 'item', tag: 'details', children: ['summary', 'answer'] },
-  { kind: 'element', id: 'summary', tag: 'summary', children: ['question'] },
-  { kind: 'text', id: 'question', name: 'Question text', tag: 'span', text: { $item: 'question' } },
-  { kind: 'text', id: 'answer', name: 'Answer', tag: 'p', text: { $item: 'answer' } }
-] }], 'Make editable FAQ');
-const [{ nodeId: faqPlacement }] = await apply([{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, definitionId: faqDefinition, index: 0 }], 'Place editable FAQ');
+const [{ definitionId: faqDefinition }] = await apply(
+  [
+    {
+      type: 'component.upsert',
+      name: 'Editable FAQ',
+      properties: {
+        items: {
+          type: 'list',
+          label: 'Questions',
+          itemLabel: 'Question',
+          titleField: 'question',
+          fields: {
+            question: { type: 'string', label: 'Question', default: '' },
+            answer: { type: 'string', label: 'Answer', default: '', multiline: true }
+          },
+          default: items
+        }
+      },
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'section', children: ['questions'] },
+        { kind: 'repeat', id: 'questions', list: 'items', children: ['item'] },
+        { kind: 'element', id: 'item', tag: 'details', children: ['summary', 'answer'] },
+        { kind: 'element', id: 'summary', tag: 'summary', children: ['question'] },
+        { kind: 'text', id: 'question', name: 'Question text', tag: 'span', text: { $item: 'question' } },
+        { kind: 'text', id: 'answer', name: 'Answer', tag: 'p', text: { $item: 'answer' } }
+      ]
+    }
+  ],
+  'Make editable FAQ'
+);
+const [{ nodeId: faqPlacement }] = await apply(
+  [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, definitionId: faqDefinition, index: 0 }],
+  'Place editable FAQ'
+);
 
 step('open the FAQ on Contact from Layers');
 await win.locator('.side-panel-view:not([hidden]) [data-page]', { hasText: 'Contact' }).first().click();
@@ -65,13 +94,15 @@ await eventually(async () => assert.equal(await outlines(), 1, 'and is outlined'
 step('the answer shows as it is typed, at phone and desktop widths, with the caret kept in the field');
 const answerField = list.locator('.list-editor-body:not([hidden])').getByRole('textbox', { name: 'Answer', exact: true });
 const answerOnPage = questions.nth(1).locator('p');
-const typed = 'Yes. We work across the whole region, and we are happy to arrange remote consultations for early planning, site visits by appointment, and regular video calls while drawings are prepared.';
+const typed =
+  'Yes. We work across the whole region, and we are happy to arrange remote consultations for early planning, site visits by appointment, and regular video calls while drawings are prepared.';
 await answerField.click();
 await win.keyboard.press(`${MOD}+a`);
 await win.keyboard.type(typed);
 await eventually(async () => assert.equal(await answerOnPage.innerText(), typed, 'the page shows the answer being typed'));
 assert.ok(!read('src/routes/contact/+page.svelte').includes(typed), 'nothing is saved while typing');
-const inField = () => win.evaluate(() => document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.closest('[data-list="items"]') !== null);
+const inField = () =>
+  win.evaluate(() => document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.closest('[data-list="items"]') !== null);
 const tall = () => answerOnPage.evaluate((el) => el.getBoundingClientRect().height);
 const atDesktop = await tall();
 await win.getByRole('radio', { name: 'Phone', exact: true }).click();
@@ -95,7 +126,11 @@ await eventually(async () => {
 // The draft already shows the saved words while the generated page is still publishing. Load the published page
 // before observing disclosure changes so a later hot reload cannot discard the observer midway through the check.
 const savedRevision = (await win.evaluate(() => window.builder.project.snapshot())).revision;
-assert.equal(await win.evaluate((revision) => window.builder.project.previewRouteReady('/contact/', revision), savedRevision), true, 'the saved Contact page is ready');
+assert.equal(
+  await win.evaluate((revision) => window.builder.project.previewRouteReady('/contact/', revision), savedRevision),
+  true,
+  'the saved Contact page is ready'
+);
 await frame.locator('html').evaluate(() => location.reload());
 await frame.locator('html[data-so-bridge="edit"]').waitFor();
 await eventually(async () => {
@@ -111,7 +146,9 @@ await questions.nth(1).evaluate((d) => {
   const question = d.querySelector('summary').textContent.trim();
   // Each record whose old value was set is one close, however soon it opened again.
   new MutationObserver((records) => {
-    for (const r of records) if (r.oldValue !== null && r.target.isConnected && r.target.querySelector('summary')?.textContent.trim() === question) window.closes++;
+    for (const r of records)
+      if (r.oldValue !== null && r.target.isConnected && r.target.querySelector('summary')?.textContent.trim() === question)
+        window.closes++;
   }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'], attributeOldValue: true });
 });
 // Dispatched on the answer itself: the scaled canvas throws off a pointer's aim at text this far down the page.
@@ -122,13 +159,24 @@ assert.equal(await outlines(), 0, 'the selection marks the item, so it gets no s
 const partField = win.locator('#dock-panel-inspect textarea').first();
 await partField.evaluate((el) => (el.focus(), el.setSelectionRange(el.value.length, el.value.length)));
 await win.keyboard.type(' Really.');
-await eventually(async () => assert.equal(await answerOnPage.innerText(), `${typed} Ask us. Really.`, 'the page shows the answer as it is typed in the part inspector too'));
+await eventually(async () =>
+  assert.equal(
+    await answerOnPage.innerText(),
+    `${typed} Ask us. Really.`,
+    'the page shows the answer as it is typed in the part inspector too'
+  )
+);
 await win.keyboard.press('Escape');
 // Well inside the time typed text waits for a save that never comes: a cancel puts the saved answer back at once.
-await eventually(async () => assert.equal(await answerOnPage.innerText(), `${typed} Ask us.`, 'Escape puts the saved answer back on the page'), 1500);
+await eventually(
+  async () => assert.equal(await answerOnPage.innerText(), `${typed} Ask us.`, 'Escape puts the saved answer back on the page'),
+  1500
+);
 await win.keyboard.press('Escape');
 await win.locator('#dock-panel-inspect .insp-name h3', { hasText: 'FAQ' }).waitFor();
-await eventually(async () => assert.equal(await rows.nth(1).getAttribute('aria-expanded'), 'true', 'back on the section, its list opens on that question'));
+await eventually(async () =>
+  assert.equal(await rows.nth(1).getAttribute('aria-expanded'), 'true', 'back on the section, its list opens on that question')
+);
 assert.deepEqual(await opened(), onlyOpen(1), 'and the question stays open on the page');
 assert.equal(await questions.nth(1).evaluate(() => window.closes), 0, 'it never closed on the way from the list to the answer and back');
 
@@ -146,7 +194,12 @@ await rows.nth(2).click();
 await eventually(async () => assert.deepEqual(await opened(), closed, 'closing the row closes the question it opened'));
 await eventually(async () => assert.equal(await outlines(), 0, 'and its outline goes'));
 const after = new Map(await questions.evaluateAll(contentOf));
-for (const [question, answer] of before) assert.equal(after.get(question), question === title ? `${typed} Ask us.` : answer, `${question} keeps its content, apart from the answer saved`);
+for (const [question, answer] of before)
+  assert.equal(
+    after.get(question),
+    question === title ? `${typed} Ask us.` : answer,
+    `${question} keeps its content, apart from the answer saved`
+  );
 const saved = await win.evaluate(async (definitionId) => {
   const s = await window.builder.project.snapshot();
   const page = Object.values(s.state.pages).find((p) => p.title === 'Contact');

@@ -49,7 +49,8 @@ function apply(s: ProjectState, ops: unknown[]): ProjectState {
   });
   return applyOperations(s, parsed as EditOperation[]).state;
 }
-const style = (s: ProjectState, nodeId: string, property: string, value: unknown, scope = 'base') => apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId, scope, property, value }]);
+const style = (s: ProjectState, nodeId: string, property: string, value: unknown, scope = 'base') =>
+  apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId, scope, property, value }]);
 
 /** A home page with a band (`n_band`, a heading in it), a picture (`n_pic`) cropped to 16:9, and a box. */
 function studio(): ProjectState {
@@ -58,7 +59,12 @@ function studio(): ProjectState {
   const page = home(s);
   page.nodes.n_title = { id: 'n_title', kind: 'text', tag: 'h2', text: 'Sail with us' } as TextNode;
   page.nodes.n_band = { id: 'n_band', kind: 'element', tag: 'section', children: ['n_title'] } as ElementNode;
-  page.nodes.n_pic = { id: 'n_pic', kind: 'image', image: { assetId: 'a_hero', alt: 'The harbour' }, styles: { base: { aspectRatio: '16/9', objectFit: 'cover' } } } as ImageNode;
+  page.nodes.n_pic = {
+    id: 'n_pic',
+    kind: 'image',
+    image: { assetId: 'a_hero', alt: 'The harbour' },
+    styles: { base: { aspectRatio: '16/9', objectFit: 'cover' } }
+  } as ImageNode;
   page.nodes.n_box = { id: 'n_box', kind: 'element', tag: 'div', children: [] } as ElementNode;
   page.rootIds.push('n_band', 'n_pic', 'n_box');
   return s;
@@ -92,9 +98,14 @@ describe('the parallax style', () => {
     expect(styleSetFor({ kind: 'image' })).toContain('parallax');
     expect(styleSetFor({ kind: 'element' })).toContain('parallax');
     for (const kind of ['text', 'link', 'icon']) expect(styleSetFor({ kind })).not.toContain('parallax');
-    for (const state of ['hover', 'focus', 'active', 'selected', 'groupHover', 'groupFocus'] as const) expect(stateStyleError('parallax', state)).toMatch(/Parallax cannot change/);
+    for (const state of ['hover', 'focus', 'active', 'selected', 'groupHover', 'groupFocus'] as const)
+      expect(stateStyleError('parallax', state)).toMatch(/Parallax cannot change/);
     const s = studio();
-    expect(() => apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_pic', scope: 'base', state: 'hover', property: 'parallax', value: 'subtle' }])).toThrow(/Parallax cannot change/);
+    expect(() =>
+      apply(s, [
+        { type: 'node.setStyle', owner: owner(s), nodeId: 'n_pic', scope: 'base', state: 'hover', property: 'parallax', value: 'subtle' }
+      ])
+    ).toThrow(/Parallax cannot change/);
   });
 
   it('is offered on a design’s cropped image part and picture-backed box, and never on a release written in code', () => {
@@ -108,13 +119,25 @@ describe('the parallax style', () => {
         photo: { nodeId: 'photo', label: 'Photo', styleControls: ['aspectRatio', 'radius'] },
         thumb: { nodeId: 'thumb', label: 'Thumb', styleControls: ['radius'] }
       },
-      build: (b) => b.el('root', 'div', { name: 'Box' }, [b.image('photo', prop('photo'), { name: 'Photo' }), b.image('thumb', prop('photo'), { name: 'Thumb' })])
+      build: (b) =>
+        b.el('root', 'div', { name: 'Box' }, [
+          b.image('photo', prop('photo'), { name: 'Photo' }),
+          b.image('thumb', prop('photo'), { name: 'Thumb' })
+        ])
     });
     expect(partStyleControls(def, 'photo')).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius']);
     expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax']);
     // An image its design does not let authors crop is not offered it.
     expect(partStyleControls(def, 'thumb')).toEqual(['radius']);
-    const release = { kind: 'code', owner: 'theme', componentId: 'hero.centered', parts: { root: { nodeId: 'root', label: 'Hero', styleControls: ['paddingBlock', 'background'] }, media: { nodeId: 'media', label: 'Media', styleControls: ['aspectRatio'] } } } as unknown as ComponentDefinition;
+    const release = {
+      kind: 'code',
+      owner: 'theme',
+      componentId: 'hero.centered',
+      parts: {
+        root: { nodeId: 'root', label: 'Hero', styleControls: ['paddingBlock', 'background'] },
+        media: { nodeId: 'media', label: 'Media', styleControls: ['aspectRatio'] }
+      }
+    } as unknown as ComponentDefinition;
     expect(partStyleControls(release, 'root')).not.toContain('parallax');
     expect(partStyleControls(release, 'media')).not.toContain('parallax');
   });
@@ -122,7 +145,10 @@ describe('the parallax style', () => {
   it('is set by the same operation as every style, and cleared by null', () => {
     let s = style(studio(), 'n_pic', 'parallax', 'subtle');
     s = style(s, 'n_pic', 'parallax', 'none', 'phone');
-    expect(home(s).nodes.n_pic.styles).toEqual({ base: { aspectRatio: '16/9', objectFit: 'cover', parallax: 'subtle' }, phone: { parallax: 'none' } });
+    expect(home(s).nodes.n_pic.styles).toEqual({
+      base: { aspectRatio: '16/9', objectFit: 'cover', parallax: 'subtle' },
+      phone: { parallax: 'none' }
+    });
     expect(setsParallax(home(s).nodes.n_pic.styles)).toBe(true);
     expect(setsParallax({ base: { parallax: 'none' } })).toBe(false);
     s = style(s, 'n_pic', 'parallax', null);
@@ -157,9 +183,17 @@ describe('the stylesheet', () => {
     const gated = block(PARALLAX_CSS, '@supports (animation-timeline: view())');
     const motion = block(gated, '@media screen and (prefers-reduced-motion: no-preference)');
     const outside = PARALLAX_CSS.replace(gated, '');
-    for (const decl of ['animation:', 'animation-timeline:', 'view-timeline:', '--so-px-hide: none', 'position: relative', 'display: block;\n\t\t\tposition: absolute'])
+    for (const decl of [
+      'animation:',
+      'animation-timeline:',
+      'view-timeline:',
+      '--so-px-hide: none',
+      'position: relative',
+      'display: block;\n\t\t\tposition: absolute'
+    ])
       expect(motion, decl).toContain(decl);
-    for (const decl of ['animation:', 'animation-timeline', 'animation-range', 'view-timeline', '--so-px-hide: none', '\tposition:']) expect(outside, decl).not.toContain(decl);
+    for (const decl of ['animation:', 'animation-timeline', 'animation-range', 'view-timeline', '--so-px-hide: none', '\tposition:'])
+      expect(outside, decl).not.toContain(decl);
     // Outside the gates the layer is not drawn, and an image's frame clips a still picture at its own size.
     expect(outside).toContain('.so-px-layer {\n\tdisplay: none;\n}');
     // The frame's layout is SoImage's own (shared with an image that settles in): only a parallax frame's picture moves.
@@ -188,7 +222,9 @@ describe('the stylesheet', () => {
       `${band} {\n\t--so-bg-scrim: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55));\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg"));\n\t--so-px-image: url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-position: 50% 30%;\n\t--so-px-scrim: var(--so-bg-scrim);\n\t--so-bg-size: 100% 100%, cover;`
     );
     // A phone's copy of the picture reaches the layer too.
-    expect(block(css, '@media (max-width: 767.98px)')).toContain(`\t\t--so-px-image: image-set(url("/assets/harbour-1a2b3c4d-960w.jpg") 1.25x, url("/assets/harbour-1a2b3c4d.jpg") 3.125x);\n\t\t--so-px-position: 50% 30%;`);
+    expect(block(css, '@media (max-width: 767.98px)')).toContain(
+      `\t\t--so-px-image: image-set(url("/assets/harbour-1a2b3c4d-960w.jpg") 1.25x, url("/assets/harbour-1a2b3c4d.jpg") 3.125x);\n\t\t--so-px-position: 50% 30%;`
+    );
     expect(css).toMatch(/\.so-n-n_band \{[^}]*\n\t--so-px-shift: 3%;\n\t--so-px-scale: 1\.08;/);
     // The layer paints the picture alone and the scrim over it, each only from what a filling picture gives it.
     const motion = block(PARALLAX_CSS, '@supports (animation-timeline: view())');
@@ -201,14 +237,18 @@ describe('the stylesheet', () => {
     let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', size: 'tile', scrim: '#0008' });
     s = style(s, 'n_band', 'parallax', 'standard');
     const css = generateSiteCss(s);
-    expect(css).toContain(`${band} {\n\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-image: none;\n\t--so-px-scrim: none;`);
+    expect(css).toContain(
+      `${band} {\n\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-image: none;\n\t--so-px-scrim: none;`
+    );
     expect(css).not.toContain('var(--so-px-hide');
     // A filling picture for every size and a tile on phones: the phone rule takes the layer's picture and scrim away again.
     let mixed = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', scrim: '#0008' });
     mixed = style(mixed, 'n_band', 'backgroundImage', { assetId: 'a_hero', size: 'tile', scrim: '#0008' }, 'phone');
     mixed = style(mixed, 'n_band', 'parallax', 'subtle');
     const phone = block(generateSiteCss(mixed), '@media (max-width: 767.98px)');
-    expect(phone).toContain(`--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t\t--so-px-image: none;\n\t\t--so-px-scrim: none;`);
+    expect(phone).toContain(
+      `--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t\t--so-px-image: none;\n\t\t--so-px-scrim: none;`
+    );
     // A whole picture (Fit) is left to the box as a tile is.
     let whole = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero', size: 'contain' });
     whole = style(whole, 'n_band', 'parallax', 'standard');
@@ -228,7 +268,9 @@ describe('the stylesheet', () => {
     expect(css).toMatch(/\.so-n-n_band \{[^}]*\n\tposition: static;/);
     // Positioned where the picture moves, right after the rule that sets Normal, so it wins there and nowhere else.
     const moving = whereMoving(`${band} {\n\tposition: relative;\n}`);
-    expect(moving).toBe(`@supports (animation-timeline: view()) {\n\t@media screen and (prefers-reduced-motion: no-preference) {\n\t\t${band} {\n\t\t\tposition: relative;\n\t\t}\n\t}\n}`);
+    expect(moving).toBe(
+      `@supports (animation-timeline: view()) {\n\t@media screen and (prefers-reduced-motion: no-preference) {\n\t\t${band} {\n\t\t\tposition: relative;\n\t\t}\n\t}\n}`
+    );
     expect(css).toContain(moving);
     expect(css.indexOf(moving)).toBeGreaterThan(css.search(/\.so-n-n_band \{[^}]*position: static;/));
     // The base offset still reaches the desktop's Sticky: nothing where the picture moves takes it away.
@@ -253,7 +295,16 @@ describe('the stylesheet', () => {
     generateProject(s, {}, cache);
     const homeFile = pageFile(home(s));
     // Another page's box takes a height: only what shows that box is made again, never the home page with the picture.
-    s = apply(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: 'pg_notes' }, nodeId: 'n_note', scope: 'base', property: 'minHeight', value: '300px' }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: { kind: 'page', id: 'pg_notes' },
+        nodeId: 'n_note',
+        scope: 'base',
+        property: 'minHeight',
+        value: '300px'
+      }
+    ]);
     const files = generateProject(s, {}, cache);
     expect(files).toEqual(generateProject(s));
     expect(cache.made.length).toBeGreaterThan(0);
@@ -288,7 +339,9 @@ describe('the markup', () => {
     const runtime = [...files].find(([k]) => k.endsWith('/runtime/Image.svelte'))![1];
     // One frame for both: the entrance goes on it, so the picture drifts all the while and never jumps.
     expect(runtime).toContain('const framed = $derived((entering || frame) && !!image?.src);');
-    expect(runtime).toContain(`<span class={['so-img', 'so-img-frame', frame && 'so-px-frame', className]} {...frameAttrs} {...(frame ? entrance : {})}>`);
+    expect(runtime).toContain(
+      `<span class={['so-img', 'so-img-frame', frame && 'so-px-frame', className]} {...frameAttrs} {...(frame ? entrance : {})}>`
+    );
     expect(runtime).toContain('{...(frame ? {} : entrance)}');
     // The picture that drifts is the <img> inside the reveal's <picture>.
     expect(generateSiteCss(s)).toContain('.so-px-frame > picture > img, .so-px-layer::before {');
@@ -298,7 +351,9 @@ describe('the markup', () => {
     let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
     s = style(s, 'n_band', 'parallax', 'subtle');
     const own = generateProject(s).get(pageFile(home(s)))!;
-    expect(own).toMatch(/<section class=\{\["so-n-n_band", "so-px"\]\}[^>]*>\n\t*<span class="so-px-layer" aria-hidden="true"><\/span>\n\t*<h2/);
+    expect(own).toMatch(
+      /<section class=\{\["so-n-n_band", "so-px"\]\}[^>]*>\n\t*<span class="so-px-layer" aria-hidden="true"><\/span>\n\t*<h2/
+    );
     // None everywhere frames nothing.
     const off = style(s, 'n_band', 'parallax', 'none');
     expect(generateProject(off).get(pageFile(home(off)))).not.toContain('so-px');
@@ -310,13 +365,26 @@ describe('the markup', () => {
       componentId: 'project.photo',
       name: 'Photo',
       properties: { photo: { type: 'image', label: 'Photo', default: { assetId: 'a_hero', alt: '' } } },
-      parts: { root: { nodeId: 'root', label: 'Box', styleControls: ['background'] }, photo: { nodeId: 'photo', label: 'Photo', styleControls: ['aspectRatio'] } },
+      parts: {
+        root: { nodeId: 'root', label: 'Box', styleControls: ['background'] },
+        photo: { nodeId: 'photo', label: 'Photo', styleControls: ['aspectRatio'] }
+      },
       build: (b) => b.el('root', 'div', { name: 'Box' }, [b.image('photo', prop('photo'), { name: 'Photo' })])
     });
     s = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, definitionId: def.id }]);
     expect(generateProject(s).get(defFile(def))).not.toContain(' frame ');
     const inst = Object.values(home(s).nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === def.id)!;
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: inst.id, partId: 'photo', scope: 'desktop', property: 'parallax', value: 'standard' }]);
+    s = apply(s, [
+      {
+        type: 'node.setStyle',
+        owner: owner(s),
+        nodeId: inst.id,
+        partId: 'photo',
+        scope: 'desktop',
+        property: 'parallax',
+        value: 'standard'
+      }
+    ]);
     const files = generateProject(s);
     expect(files.get(defFile(def))).toMatch(/<SoImage image=\{[^\n]*\} frame class=/);
     expect(generateSiteCss(s)).toContain(PARALLAX_CSS);
@@ -324,9 +392,17 @@ describe('the markup', () => {
     const shownCss = (px: boolean) => {
       let t = structuredClone(s);
       t.components[def.id].tree!.nodes.photo.styles = { base: { hidden: true, aspectRatio: '16/9' } };
-      t = apply(t, [{ type: 'node.setStyle', owner: owner(t), nodeId: inst.id, partId: 'photo', scope: 'tablet', property: 'hidden', value: false }]);
-      if (!px) t = apply(t, [{ type: 'node.setStyle', owner: owner(t), nodeId: inst.id, partId: 'photo', scope: 'desktop', property: 'parallax', value: null }]);
-      return [...generateProject(t)].filter(([k]) => k.endsWith('.css')).map(([, v]) => v).join('\n');
+      t = apply(t, [
+        { type: 'node.setStyle', owner: owner(t), nodeId: inst.id, partId: 'photo', scope: 'tablet', property: 'hidden', value: false }
+      ]);
+      if (!px)
+        t = apply(t, [
+          { type: 'node.setStyle', owner: owner(t), nodeId: inst.id, partId: 'photo', scope: 'desktop', property: 'parallax', value: null }
+        ]);
+      return [...generateProject(t)]
+        .filter(([k]) => k.endsWith('.css'))
+        .map(([, v]) => v)
+        .join('\n');
     };
     const shownAgain = /\{\n\t*display: (block|flex);\n\t*\}/g;
     expect([...shownCss(false).matchAll(shownAgain)].map((m) => m[1])).toContain('block');
@@ -334,7 +410,10 @@ describe('the markup', () => {
     expect([...shownCss(true).matchAll(shownAgain)].map((m) => m[1])).not.toContain('block');
     // The design's own rules write the frame's Auto width as its picture's.
     s.components[def.id].tree!.nodes.photo.styles = { base: { width: 'auto' } };
-    expect(generateProject(s).get('src/lib/siteorigin/components.css') ?? [...generateProject(s)].find(([k]) => k.endsWith('components.css'))?.[1]).toContain(`.${nodeClass(def, 'photo')} {\n\twidth: fit-content;`);
+    expect(
+      generateProject(s).get('src/lib/siteorigin/components.css') ??
+        [...generateProject(s)].find(([k]) => k.endsWith('components.css'))?.[1]
+    ).toContain(`.${nodeClass(def, 'photo')} {\n\twidth: fit-content;`);
   });
 });
 
@@ -350,7 +429,8 @@ describe('a page served as plain HTML', () => {
     home(s).rootIds = home(s).rootIds.filter((id) => id !== 'n_band' && id !== 'n_pic');
     s.pages.pg_harbour.rootIds.push('n_band', 'n_pic');
     s = apply(s, [{ type: 'page.update', pageId: 'pg_harbour', showHeader: false, preferStaticHtml: true }]);
-    const on = (s: ProjectState, nodeId: string, property: string, value: unknown) => apply(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: 'pg_harbour' }, nodeId, scope: 'base', property, value }]);
+    const on = (s: ProjectState, nodeId: string, property: string, value: unknown) =>
+      apply(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: 'pg_harbour' }, nodeId, scope: 'base', property, value }]);
     expect(staticPageIds(s)).toEqual(['pg_harbour']);
     s = on(s, 'n_band', 'backgroundImage', { assetId: 'a_hero' });
     s = on(s, 'n_band', 'parallax', 'subtle');

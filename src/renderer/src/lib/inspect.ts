@@ -1,8 +1,23 @@
-import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewSpec, ComponentPreviewStep, PreparedComponentPreview } from '@shared/component-preview';
+import type {
+  ComponentPreviewMeasure,
+  ComponentPreviewResult,
+  ComponentPreviewSpec,
+  ComponentPreviewStep,
+  PreparedComponentPreview
+} from '@shared/component-preview';
 import { api, getState, shownAt } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type BridgeMessage, type FrameView } from './bridge';
 import type { InspectLayoutOptions } from '@shared/api';
-import { attributeFindings, elsewhere, failedImages, measuredTree, missingImages, missingSections, notIndex, staleImages } from './inspect-check';
+import {
+  attributeFindings,
+  elsewhere,
+  failedImages,
+  measuredTree,
+  missingImages,
+  missingSections,
+  notIndex,
+  staleImages
+} from './inspect-check';
 import { descOf } from '@shared/model';
 import { MEASURING_SESSION_PREFIX, measuringFrameStyle, measuringScheme, withMeasuredScheme } from './measuring-frame';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -33,11 +48,25 @@ export async function runInspection(req: InspectRequest) {
   // just changed) is missing some of its sections or images, or shows an image it no longer uses, and a file the
   // server has not picked up yet fails to load; give it one more chance before reporting.
   // An element asked for that rendered nowhere may be one the server has not shown yet, rather than one this width hides.
-  const unfound = (r: unknown) => Array.isArray((r as { targets?: unknown } | null)?.targets) && ((r as { targets: Array<{ elements?: unknown[] } | null> }).targets.some((t) => !t?.elements?.length));
-  const behind = (r: unknown) => elsewhere(state(), req.pageId, r) || notIndex(state(), req.pageId, r) || missingSections(state(), req.pageId, r).length || missingImages(state(), req.pageId, r).length || staleImages(state(), req.pageId, r).length || unfound(r);
+  const unfound = (r: unknown) =>
+    Array.isArray((r as { targets?: unknown } | null)?.targets) &&
+    (r as { targets: Array<{ elements?: unknown[] } | null> }).targets.some((t) => !t?.elements?.length);
+  const behind = (r: unknown) =>
+    elsewhere(state(), req.pageId, r) ||
+    notIndex(state(), req.pageId, r) ||
+    missingSections(state(), req.pageId, r).length ||
+    missingImages(state(), req.pageId, r).length ||
+    staleImages(state(), req.pageId, r).length ||
+    unfound(r);
   if (behind(report) || failedImages(report)) {
     const first = report;
-    const absentOnly = !failedImages(report) && !elsewhere(state(), req.pageId, report) && !notIndex(state(), req.pageId, report) && missingSections(state(), req.pageId, report).length === 0 && missingImages(state(), req.pageId, report).length === 0 && staleImages(state(), req.pageId, report).length === 0;
+    const absentOnly =
+      !failedImages(report) &&
+      !elsewhere(state(), req.pageId, report) &&
+      !notIndex(state(), req.pageId, report) &&
+      missingSections(state(), req.pageId, report).length === 0 &&
+      missingImages(state(), req.pageId, report).length === 0 &&
+      staleImages(state(), req.pageId, report).length === 0;
     await new Promise((r) => setTimeout(r, 1500));
     report = await measure(req, 2);
     // Asked again only because an element rendered nowhere: a second load that fails leaves the first one's answer.
@@ -47,7 +76,13 @@ export async function runInspection(req: InspectRequest) {
   const page = measuredTree(state(), req.pageId)?.tree;
   // A load still showing the page from before an image change measured that old page, layout included: it is a
   // check that could not run, not a result.
-  if ((page && missing.length && missing.length === page.rootIds.length) || elsewhere(state(), req.pageId, report) || notIndex(state(), req.pageId, report) || missingImages(state(), req.pageId, report).length || staleImages(state(), req.pageId, report).length)
+  if (
+    (page && missing.length && missing.length === page.rootIds.length) ||
+    elsewhere(state(), req.pageId, report) ||
+    notIndex(state(), req.pageId, report) ||
+    missingImages(state(), req.pageId, report).length ||
+    staleImages(state(), req.pageId, report).length
+  )
     report = { error: 'The preview has not caught up with the latest changes to this page.' };
   if (report && typeof report === 'object') {
     // The section and image address lists are only for these checks; they are not evidence for the AI.
@@ -66,7 +101,8 @@ export async function runInspection(req: InspectRequest) {
 async function measure(req: InspectRequest, attempt: number): Promise<unknown> {
   // Main asks once the preview has the change's files; the page and its sections are read from the same revision.
   const opening = getState().snapshot?.workspaceKey;
-  if (typeof req.revision === 'number' && opening && !(await shownAt(req.revision, opening, SHOWN_WAIT_MS))) return { error: 'The preview has not caught up with the latest changes to this page.' };
+  if (typeof req.revision === 'number' && opening && !(await shownAt(req.revision, opening, SHOWN_WAIT_MS)))
+    return { error: 'The preview has not caught up with the latest changes to this page.' };
   const s = getState();
   const runtime = s.runtime;
   const page = measuredTree(s.snapshot?.state, req.pageId);
@@ -87,7 +123,14 @@ async function measure(req: InspectRequest, attempt: number): Promise<unknown> {
       if (perfOn) {
         const waited = (report as { settled?: Record<string, unknown> } | null)?.settled;
         const ms = (k: string) => (typeof waited?.[k] === 'number' ? (waited[k] as number) : null);
-        perfMark('inspect.done', { req: req.requestId, attempt, images: ms('images'), fonts: ms('fonts'), frame: ms('frame'), ...picturesOf(report) });
+        perfMark('inspect.done', {
+          req: req.requestId,
+          attempt,
+          images: ms('images'),
+          fonts: ms('fonts'),
+          frame: ms('frame'),
+          ...picturesOf(report)
+        });
       }
       resolve(withMeasuredScheme(report, scheme));
     };
@@ -111,8 +154,24 @@ async function measure(req: InspectRequest, attempt: number): Promise<unknown> {
         // `focus`: only findings on these elements are listed (validate_project narrowed to them).
         const focus = Array.isArray(req.focus) ? req.focus : undefined;
         // `animations`: an entrance under way is let end, so a box part way in is not measured as overflow.
-        postToFrame(frame, origin, sessionId, 'inspect', { requestId: req.requestId, ctx: page.ctx, rootIds: [...page.tree.rootIds], animations: true, ...(perfOn ? { timing: true } : {}), ...(targets ? { targets } : {}), ...(focus ? { focus } : {}) }, view);
-      } else if (m.type === 'inspectResult' && (m.payload as { requestId?: unknown }).requestId === req.requestId) done((m.payload as { report: unknown }).report);
+        postToFrame(
+          frame,
+          origin,
+          sessionId,
+          'inspect',
+          {
+            requestId: req.requestId,
+            ctx: page.ctx,
+            rootIds: [...page.tree.rootIds],
+            animations: true,
+            ...(perfOn ? { timing: true } : {}),
+            ...(targets ? { targets } : {}),
+            ...(focus ? { focus } : {})
+          },
+          view
+        );
+      } else if (m.type === 'inspectResult' && (m.payload as { requestId?: unknown }).requestId === req.requestId)
+        done((m.payload as { report: unknown }).report);
     };
     let timer = setTimeout(() => done({ error: 'Timed out loading the page.' }), 12000);
     window.addEventListener('message', onMsg);
@@ -138,7 +197,12 @@ const PREVIEW_PREPARE_MS = 15000;
  */
 function schemeFor(requested: unknown): PaletteScheme | undefined {
   const s = getState();
-  return measuringScheme(requested, hasDarkPalette(s.snapshot?.state.tokens), s.previewScheme, window.matchMedia('(prefers-color-scheme: dark)').matches);
+  return measuringScheme(
+    requested,
+    hasDarkPalette(s.snapshot?.state.tokens),
+    s.previewScheme,
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
 }
 
 /**
@@ -244,7 +308,8 @@ export function componentFrame(): ComponentFrame {
             if (prepared.ok) release(prepared.key);
           } else finish(prepared);
         },
-        (e: unknown) => finish({ ok: false, message: `The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}` })
+        (e: unknown) =>
+          finish({ ok: false, message: `The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}` })
       );
     });
 
@@ -291,7 +356,8 @@ export function componentFrame(): ComponentFrame {
       if (disposed) return fail('The component preview was closed.');
       if (!ready) return fail('Timed out loading the component preview.');
       const state = (ready.payload as { preview?: PreviewState }).preview;
-      if (!state?.mounted) return fail(state?.error ? `The component could not be shown: ${state.error}` : 'The component could not be shown.');
+      if (!state?.mounted)
+        return fail(state?.error ? `The component could not be shown: ${state.error}` : 'The component could not be shown.');
       shownFrom = from;
       // Shown as visitors see it: what only the author sees in Edit (a button with nowhere to go) stays hidden.
       postToFrame(frame, origin, sessionId, 'mode', { mode: 'preview' }, view);
@@ -301,12 +367,28 @@ export function componentFrame(): ComponentFrame {
     const measured = await next(
       (m) => m.type === 'inspectResult' && (m.payload as { requestId?: unknown }).requestId === requestId,
       PREVIEW_MEASURE_MS,
-      () => postToFrame(target, origin, sessionId, 'inspect', { requestId, width, animations: true, ...(measure?.readability ? { readability: true } : {}), ...(measure?.gaps ? { gaps: true } : {}), ...(perfOn ? { timing: true } : {}) }, view)
+      () =>
+        postToFrame(
+          target,
+          origin,
+          sessionId,
+          'inspect',
+          {
+            requestId,
+            width,
+            animations: true,
+            ...(measure?.readability ? { readability: true } : {}),
+            ...(measure?.gaps ? { gaps: true } : {}),
+            ...(perfOn ? { timing: true } : {})
+          },
+          view
+        )
     );
     if (disposed) return fail('The component preview was closed.');
     if (!measured) return fail('Timed out measuring the component preview.');
     // Said in the palette it was measured in, and never in one it was not.
-    const report = withMeasuredScheme((measured.payload as { report?: unknown }).report, scheme) as { preview?: PreviewState; error?: unknown } | undefined;
+    const report = withMeasuredScheme((measured.payload as { report?: unknown }).report, scheme) as
+      { preview?: PreviewState; error?: unknown } | undefined;
     if (typeof report?.error === 'string') return fail(report.error);
     // The pictures the preview held when it was measured (scripts/perf), kept out of the result as marks are.
     if (perfOn && report && typeof report === 'object') {
@@ -316,7 +398,14 @@ export function componentFrame(): ComponentFrame {
     }
     const state = report?.preview;
     if (!state?.mounted) return fail('The component could not be shown.');
-    return { state: 'ready', width, definitionId, bounds: state.bounds ?? null, text: typeof state.text === 'string' ? state.text : '', report };
+    return {
+      state: 'ready',
+      width,
+      definitionId,
+      bounds: state.bounds ?? null,
+      text: typeof state.text === 'string' ? state.text : '',
+      report
+    };
   }
 
   return {
@@ -376,7 +465,13 @@ export async function runComponentPreviews(req: { requestId: string; steps: Comp
       let f = frames.get(n);
       if (!f) frames.set(n, (f = componentFrame()));
       // A step that throws is answered as a failure, so the batch is always answered.
-      results.push(await f.update(step.spec, width, measure).catch((e: unknown): ComponentPreviewResult => ({ state: 'error', error: `The component preview failed: ${e instanceof Error ? e.message : String(e)}`, width })));
+      results.push(
+        await f.update(step.spec, width, measure).catch((e: unknown): ComponentPreviewResult => ({
+          state: 'error',
+          error: `The component preview failed: ${e instanceof Error ? e.message : String(e)}`,
+          width
+        }))
+      );
     }
   } finally {
     runningBatches.delete(req.requestId);

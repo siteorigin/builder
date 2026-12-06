@@ -47,17 +47,30 @@ function site() {
   const row = r.results[0].nodeId as string;
   // The component: a Stack holding an empty Section, made a component, given a property called "document".
   r = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
-  r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: r.results[0].nodeId as string, slot: 'content', primitive: 'stack' }]);
+  r = applyOperations(r.state, [
+    { type: 'node.insert', owner, parentId: r.results[0].nodeId as string, slot: 'content', primitive: 'stack' }
+  ]);
   const stack = r.results[0].nodeId as string;
   r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: stack, componentId: 'layout.section' }]);
   r = applyOperations(r.state, [{ type: 'component.createFromNode', owner, nodeId: stack, name: 'Holder' }]);
   s = applyOperations(r.state, [
-    { type: 'component.setPropSchema', definitionId: r.results[0].definitionId as string, prop: 'document', schema: { type: 'string', label: 'Document', default: 'Brochure' } },
+    {
+      type: 'component.setPropSchema',
+      definitionId: r.results[0].definitionId as string,
+      prop: 'document',
+      schema: { type: 'string', label: 'Document', default: 'Brochure' }
+    },
     { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' },
     { type: 'node.insert', owner, parentId: null, componentId: 'media.gallery' },
     { type: 'node.insert', owner, parentId: null, componentId: 'media.carousel' },
     // A Gallery with a row shows its grid, and no placeholder, in Edit as in Preview.
-    { type: 'node.insert', owner, parentId: null, componentId: 'media.gallery', props: { heading: 'Filled', images: [{ image: { assetId: null, alt: '' }, caption: 'The one row' }] } }
+    {
+      type: 'node.insert',
+      owner,
+      parentId: null,
+      componentId: 'media.gallery',
+      props: { heading: 'Filled', images: [{ image: { assetId: null, alt: '' }, caption: 'The one row' }] }
+    }
   ]).state;
   return { s, grid, row };
 }
@@ -85,11 +98,14 @@ async function bundle(files: Map<string, string>): Promise<string> {
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
           if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code : source;
+          const code = path.endsWith('.svelte')
+            ? compile(source, { filename: path, generate: 'client', runes: true, css: 'injected' }).js.code
+            : source;
           return { code, moduleType: 'js' };
         }
       }
@@ -147,7 +163,10 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
   const pages: Partial<Record<'release' | 'managed', { script: string; css: string }>> = {};
   let ids: { grid: string; row: string };
   beforeAll(async () => {
-    const page = async (files: Map<string, string>) => ({ css: ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n'), script: await bundle(files) });
+    const page = async (files: Map<string, string>) => ({
+      css: ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n'),
+      script: await bundle(files)
+    });
     const { s, grid, row } = site();
     ids = { grid, row };
     pages.release = await page(generateProject(s, { instrument: true }));
@@ -194,7 +213,9 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
 
   /** Switches the preview between Edit and Preview, as the editor does. */
   async function mode(page: Page, site: Frame, to: 'edit' | 'preview') {
-    await page.evaluate(`document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`);
+    await page.evaluate(
+      `document.querySelector('iframe').contentWindow.postMessage(${JSON.stringify({ protocolVersion: 1, sessionId: SESSION, type: 'mode', payload: { mode: to } })}, '*')`
+    );
     await site.waitForFunction(`document.documentElement.hasAttribute('data-so-editing') === ${to === 'edit'}`);
     await settle(site);
   }
@@ -216,13 +237,16 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
     const b = await box(site, id);
     const reader = await browser.newPage();
     try {
-      return await reader.evaluate<number[]>(`(${INK})(${JSON.stringify([shot.toString('base64'), Math.round(b.padLeft), Math.round(b.height)])})`);
+      return await reader.evaluate<number[]>(
+        `(${INK})(${JSON.stringify([shot.toString('base64'), Math.round(b.padLeft), Math.round(b.height)])})`
+      );
     } finally {
       await reader.close();
     }
   }
   /** The x offsets of the middle of each gap between the columns. */
-  const gutters = (b: Box) => b.tracks.slice(0, -1).map((_, i) => b.tracks.slice(0, i + 1).reduce((a, t) => a + t, 0) + b.gap * i + b.gap / 2);
+  const gutters = (b: Box) =>
+    b.tracks.slice(0, -1).map((_, i) => b.tracks.slice(0, i + 1).reduce((a, t) => a + t, 0) + b.gap * i + b.gap / 2);
 
   it('frames the empty Grid in Edit, names it, rules its three columns, and a click on it reports the Grid', async () => {
     const { page, site, close } = await open();
@@ -238,7 +262,11 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
       const ink = await inkAcross(page, site, ids.grid);
       const expected = gutters(grid);
       expect(expected).toHaveLength(2);
-      for (const x of expected) expect(ink.some((i) => Math.abs(i - x) <= 2), `a line at ${x} in ${JSON.stringify(ink)}`).toBe(true);
+      for (const x of expected)
+        expect(
+          ink.some((i) => Math.abs(i - x) <= 2),
+          `a line at ${x} in ${JSON.stringify(ink)}`
+        ).toBe(true);
       expect(ink.filter((i) => expected.every((x) => Math.abs(i - x) > 2))).toEqual([]);
 
       // The empty Row has its frame and height too, across its whole width, with no columns to draw.
@@ -252,7 +280,9 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
       const b = (await site.locator(`[data-so-node="${ids.grid}"]`).boundingBox())!;
       await page.evaluate('window.told.length = 0');
       await site.locator(`[data-so-node="${ids.grid}"]`).click({ position: { x: b.width / 2, y: b.height / 2 } });
-      await expect.poll(() => page.evaluate<string | undefined>(`window.told.find((m) => m.type === 'select')?.payload.chain[0]?.node`)).toBe(ids.grid);
+      await expect
+        .poll(() => page.evaluate<string | undefined>(`window.told.find((m) => m.type === 'select')?.payload.chain[0]?.node`))
+        .toBe(ids.grid);
 
       // At phone width the Grid has one column: the frame stays, with no line inside it.
       await width(page, site, 390);
@@ -270,7 +300,9 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
     try {
       // The page's empty Section, and the one in the component (placed there, whatever its own properties are called).
       await expect.poll(() => site.evaluate<number>(SLOTS)).toBe(2);
-      const heights = await site.evaluate<number[]>(`[...document.querySelectorAll('[data-so-slot-empty]')].map((m) => m.getBoundingClientRect().height)`);
+      const heights = await site.evaluate<number[]>(
+        `[...document.querySelectorAll('[data-so-slot-empty]')].map((m) => m.getBoundingClientRect().height)`
+      );
       expect(heights.length === 2 && heights.every((h) => h >= 72), JSON.stringify(heights)).toBe(true);
 
       await mode(page, site, 'preview');
@@ -285,7 +317,9 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
       expect((await box(site, ids.grid)).height).toBeGreaterThanOrEqual(72);
       await expect.poll(() => site.evaluate<number>(SLOTS)).toBe(2);
       // Both slot placeholders are back, as tall as before.
-      const again = await site.evaluate<number[]>(`[...document.querySelectorAll('[data-so-slot-empty]')].map((m) => m.getBoundingClientRect().height)`);
+      const again = await site.evaluate<number[]>(
+        `[...document.querySelectorAll('[data-so-slot-empty]')].map((m) => m.getBoundingClientRect().height)`
+      );
       expect(again.length === 2 && again.every((h) => h >= 72), JSON.stringify(again)).toBe(true);
     } finally {
       await close();

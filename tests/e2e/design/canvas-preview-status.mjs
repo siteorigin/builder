@@ -41,7 +41,14 @@ async function shot(state, check, { themes = BOTH, area = 'canvas' } = {}) {
     await pause(300);
     await win.mouse.move(2, 450);
     await pause(250);
-    const ok = typeof check === 'function' ? await check() : await win.locator(check).first().isVisible().catch(() => false);
+    const ok =
+      typeof check === 'function'
+        ? await check()
+        : await win
+            .locator(check)
+            .first()
+            .isVisible()
+            .catch(() => false);
     if (!ok) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const box = await win.locator('.canvas').boundingBox();
     const height = area === 'foot' ? Math.min(box.height, 360) : box.height;
@@ -53,7 +60,12 @@ async function shot(state, check, { themes = BOTH, area = 'canvas' } = {}) {
   await win.emulateMedia({ colorScheme: 'light' });
 }
 
-const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
+const frame = await createProject(win, {
+  name: 'Harbour Lane Studio',
+  parentDir: join(WORK, 'sites'),
+  starter: 'business',
+  sampleImages: true
+});
 await pause(1500);
 const issue = win.locator('.canvas-notice.issue');
 
@@ -65,10 +77,18 @@ async function page() {
 }
 /** Report something to the editor from the preview page, exactly as its bridge does. */
 async function bridge(type, payload) {
-  await (await page()).evaluate(([t, p]) => {
-    const navigationId = document.documentElement.dataset.soNavigation;
-    window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId, revision: p.revision ?? 0, type: t, payload: p }, '*');
-  }, [type, payload]);
+  await (
+    await page()
+  ).evaluate(
+    ([t, p]) => {
+      const navigationId = document.documentElement.dataset.soNavigation;
+      window.parent.postMessage(
+        { protocolVersion: 1, sessionId: window.name, navigationId, revision: p.revision ?? 0, type: t, payload: p },
+        '*'
+      );
+    },
+    [type, payload]
+  );
 }
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
@@ -82,11 +102,19 @@ const [[prop]] = Object.entries(heroNode.props).filter(([, v]) => typeof v === '
 // Long enough for the page to count as working, so the edit after it is what the problem is put down to.
 await pause(2200);
 const edit = await win.evaluate(
-  ([pageId, nodeId, prop]) => window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop, value: 'Harbour Lane, rebuilt' }] }, { label: 'Edit hero heading' }),
+  ([pageId, nodeId, prop]) =>
+    window.builder.project.apply(
+      { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId, prop, value: 'Harbour Lane, rebuilt' }] },
+      { label: 'Edit hero heading' }
+    ),
   [home.id, heroNode.id, prop]
 );
 if (!edit.ok) throw new Error(`the edit was refused: ${edit.error?.message}`);
-await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")', file: `http://127.0.0.1:5173/src/lib/siteorigin/generated/${heroKey}.svelte?t=1`, revision: edit.revision });
+await bridge('runtimeError', {
+  message: 'Cannot read properties of undefined (reading "title")',
+  file: `http://127.0.0.1:5173/src/lib/siteorigin/generated/${heroKey}.svelte?t=1`,
+  revision: edit.revision
+});
 await issue.getByRole('button', { name: /^Revert/ }).waitFor({ timeout: 10000 });
 await issue.getByRole('button', { name: 'Open source' }).waitFor({ timeout: 10000 });
 await pause(500);
@@ -135,14 +163,22 @@ if (await issue.isVisible().catch(() => false)) {
 await pause(1000);
 
 // ---- A layout with no entries to show it on ----
-const made = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'collection.create', collectionId: 'events', name: 'Events', singularName: 'Event' }] }, { label: 'Add Events' }));
+const made = await win.evaluate(() =>
+  window.builder.project.apply(
+    { operations: [{ type: 'collection.create', collectionId: 'events', name: 'Events', singularName: 'Event' }] },
+    { label: 'Add Events' }
+  )
+);
 if (!made.ok) throw new Error(`the collection was refused: ${made.error?.message}`);
 await pause(600);
-await win.locator('[data-testid="edit-layout-events"]').click().catch(async () => {
-  // The Pages panel lists the layouts; open it first when another panel is showing.
-  await win.getByRole('tab', { name: /Pages/ }).first().click();
-  await win.locator('[data-testid="edit-layout-events"]').click();
-});
+await win
+  .locator('[data-testid="edit-layout-events"]')
+  .click()
+  .catch(async () => {
+    // The Pages panel lists the layouts; open it first when another panel is showing.
+    await win.getByRole('tab', { name: /Pages/ }).first().click();
+    await win.locator('[data-testid="edit-layout-events"]').click();
+  });
 await win.locator('[data-testid="template-no-entries"]').waitFor({ timeout: 10000 });
 await pause(800);
 await shot('layout-no-entries', '[data-testid="template-no-entries"]');
@@ -173,7 +209,15 @@ await pause(90500);
 await shot('status-preparing-long', '.canvas-state .starting-mark', { themes: LIGHT });
 // A start its process speaks for, part way through its steps: a cold Vite load done, the dev server being set up (#3264).
 const begun = Date.now();
-await status({ state: 'starting', attempt: 1, steps: [{ step: 'process', at: begun - 41000 }, { step: 'loading', at: begun - 40500 }, { step: 'creating', at: begun - 1500 }] });
+await status({
+  state: 'starting',
+  attempt: 1,
+  steps: [
+    { step: 'process', at: begun - 41000 },
+    { step: 'loading', at: begun - 40500 },
+    { step: 'creating', at: begun - 1500 }
+  ]
+});
 await pause(300);
 await shot('status-starting', '.canvas-state .starting-mark');
 // Starting for longer than it usually takes.
@@ -186,7 +230,11 @@ const detail = [
   '    at doListen (node:net:2139:7)',
   '    at process.processTicksAndRejections (node:internal/process/task_queues:83:21)'
 ].join('\n');
-await status({ state: 'error', message: 'The preview hit an error while starting the dev server: listen EADDRINUSE: address already in use 127.0.0.1:5174', detail });
+await status({
+  state: 'error',
+  message: 'The preview hit an error while starting the dev server: listen EADDRINUSE: address already in use 127.0.0.1:5174',
+  detail
+});
 await pause(300);
 await shot('status-error', '.canvas-state .status-card');
 // Developer mode, switched in Settings as a person would, so the editor's own copy of the setting changes.
@@ -220,20 +268,32 @@ await shot('status-error-narrow', '.canvas-state .status-card', { themes: LIGHT 
 // A short window: the card's body scrolls and its footer, with the way back, stays in view.
 await win.setViewportSize({ width: 1024, height: 560 });
 await pause(800);
-await shot('status-error-short', async () => {
-  const foot = await win.locator('.canvas-state .status-card-foot').boundingBox();
-  const canvas = await win.locator('.canvas').boundingBox();
-  return !!foot && !!canvas && foot.y + foot.height <= canvas.y + canvas.height;
-}, { themes: LIGHT });
+await shot(
+  'status-error-short',
+  async () => {
+    const foot = await win.locator('.canvas-state .status-card-foot').boundingBox();
+    const canvas = await win.locator('.canvas').boundingBox();
+    return !!foot && !!canvas && foot.y + foot.height <= canvas.y + canvas.height;
+  },
+  { themes: LIGHT }
+);
 await win.setViewportSize({ width: 1440, height: 900 });
 await pause(800);
-await status({ state: 'error', message: 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.', detail: 'npm ERR! code ENOTFOUND\nnpm ERR! network request to https://registry.npmjs.org/vite failed' });
+await status({
+  state: 'error',
+  message: 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.',
+  detail: 'npm ERR! code ENOTFOUND\nnpm ERR! network request to https://registry.npmjs.org/vite failed'
+});
 await pause(600);
 await shot('status-error-network', '.canvas-state .status-card', { themes: LIGHT });
 await status({ state: 'idle' });
 await pause(300);
 await shot('status-paused', '.canvas-state .status-card');
-await status({ state: 'unavailable', message: 'This project was made with a newer version of SiteOrigin Builder, which is needed to show its preview. Update the app to see and edit the site.' });
+await status({
+  state: 'unavailable',
+  message:
+    'This project was made with a newer version of SiteOrigin Builder, which is needed to show its preview. Update the app to see and edit the site.'
+});
 await pause(300);
 await shot('status-unavailable', '.canvas-state .status-card');
 

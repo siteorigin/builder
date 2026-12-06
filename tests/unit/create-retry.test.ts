@@ -3,7 +3,18 @@
  * the same name and folder works. A folder the author made stays (empty); a folder the app made goes; a folder that
  * already held something is never written to.
  */
-import { existsSync, mkdirSync, mkdtempSync, promises as fs, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fs,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -170,7 +181,13 @@ function setup() {
 
 /** Every path in the folder, files and folders alike. */
 const tree = (d: string) => (readdirSync(d, { recursive: true }) as string[]).sort();
-const theirLock = JSON.stringify({ pid: 1, host: 'another computer', instance: 'other-app', token: 'f00dfacef00dface', started: new Date().toISOString() });
+const theirLock = JSON.stringify({
+  pid: 1,
+  host: 'another computer',
+  instance: 'other-app',
+  token: 'f00dfacef00dface',
+  started: new Date().toISOString()
+});
 
 const opts = (parent: string) => ({ name: 'Meadow Studio', parentDir: parent, starter: 'business' as const, sampleImages: true });
 
@@ -286,7 +303,8 @@ describe('New project after Cancel', () => {
     vi.spyOn(fs, 'cp').mockImplementation(async (from, to, o) => {
       await cp(from, to, o);
       // Something changes the copied package files before the app has made them this project's.
-      if (String(to) === dir) for (const f of ['package.json', 'package-lock.json']) writeFileSync(join(dir, f), '{"name":"x","changedMeanwhile":true}');
+      if (String(to) === dir)
+        for (const f of ['package.json', 'package-lock.json']) writeFileSync(join(dir, f), '{"name":"x","changedMeanwhile":true}');
     });
     expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
     const [staged] = deps.staged;
@@ -404,7 +422,10 @@ describe('New project whose editor opens before its website tools are set up (#3
       // A line written for people shows in the preview; npm's own output never replaces it.
       install.say('A saved copy of the website tools could not be used, so it is being downloaded again…');
       install.say('npm warn deprecated inflight@1.0.6: This module is not supported');
-      expect(c.snapshot()!.runtime).toMatchObject({ state: 'preparing', message: 'A saved copy of the website tools could not be used, so it is being downloaded again…' });
+      expect(c.snapshot()!.runtime).toMatchObject({
+        state: 'preparing',
+        message: 'A saved copy of the website tools could not be used, so it is being downloaded again…'
+      });
       expect(deps.starts).toBe(0);
       expect(deps.staged).toHaveLength(sampleImages ? 1 : 0);
       // An edit made meanwhile is saved as any other.
@@ -551,7 +572,10 @@ describe('New project when the website tools cannot be downloaded', () => {
     expect(isUntouchedStarterSite(made)).toBe(true);
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
     expect(settings.recents).toBe(1);
-    const error = { state: 'error', message: 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.' };
+    const error = {
+      state: 'error',
+      message: 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.'
+    };
     await vi.waitFor(() => expect(c.snapshot()!.runtime).toMatchObject(error), { timeout: 5000 });
     // One install, and no preview started without its tools.
     expect(deps.installs).toBe(1);
@@ -578,7 +602,14 @@ describe('New project when the website tools cannot be downloaded', () => {
       throw Object.assign(new Error('npm made no progress for 6 minutes, so it was stopped.'), { code: 'ESTALLED' });
     };
     expect(await c.create(opts(parent))).toEqual({ ok: true, workspaceKey: expect.any(String) });
-    await vi.waitFor(() => expect(c.snapshot()!.runtime).toMatchObject({ state: 'error', message: expect.stringMatching(/^Setting up the website tools stopped making progress/) }), { timeout: 5000 });
+    await vi.waitFor(
+      () =>
+        expect(c.snapshot()!.runtime).toMatchObject({
+          state: 'error',
+          message: expect.stringMatching(/^Setting up the website tools stopped making progress/)
+        }),
+      { timeout: 5000 }
+    );
     await c.startRuntime();
     expect(deps.installs).toBe(2);
     expect(deps.starts).toBe(1);
@@ -822,7 +853,10 @@ describe('protecting what was already there', () => {
     vi.spyOn(ProjectSession.prototype, 'acquireLock').mockImplementation(async () => {
       writeFileSync(join(dir, '.siteorigin', 'lock.json'), theirLock);
       before = tree(dir);
-      return new ProjectLockedError('This project is already open in SiteOrigin Builder on another computer.', { host: 'another computer', token: 'x' } as never);
+      return new ProjectLockedError('This project is already open in SiteOrigin Builder on another computer.', {
+        host: 'another computer',
+        token: 'x'
+      } as never);
     });
     const r = await c.create(opts(parent));
     expect(r.ok).toBe(false);
@@ -959,15 +993,24 @@ describe('the theme a new project starts with (#390)', () => {
       expect(await c.create({ ...opts(parent), themeId: SECOND_THEME_ID })).toEqual({ ok: true, workspaceKey: expect.any(String) });
       const site = JSON.parse(readFileSync(join(parent, 'meadow-studio', 'siteorigin', 'site.json'), 'utf8'));
       expect(site.themeId).toBe(SECOND_THEME_ID);
-      expect(JSON.parse(readFileSync(join(parent, 'meadow-studio', 'siteorigin', 'theme-lock.json'), 'utf8')).theme).toEqual({ id: SECOND_THEME_ID, version: '0.1.0' });
+      expect(JSON.parse(readFileSync(join(parent, 'meadow-studio', 'siteorigin', 'theme-lock.json'), 'utf8')).theme).toEqual({
+        id: SECOND_THEME_ID,
+        version: '0.1.0'
+      });
     } finally {
       await restorePacks();
     }
 
     const other = realpathSync(mkdtempSync(join(tmpdir(), 'so-create-theme-')));
     dirs.push(other);
-    expect(await c.create({ ...opts(other), themeId: 'nope' })).toEqual({ ok: false, message: 'The theme "nope" is not installed. Choose another theme.' });
-    expect(await c.create({ ...opts(other), themeId: 'foundation-alt' })).toEqual({ ok: false, message: expect.stringMatching(/development fixture/) });
+    expect(await c.create({ ...opts(other), themeId: 'nope' })).toEqual({
+      ok: false,
+      message: 'The theme "nope" is not installed. Choose another theme.'
+    });
+    expect(await c.create({ ...opts(other), themeId: 'foundation-alt' })).toEqual({
+      ok: false,
+      message: expect.stringMatching(/development fixture/)
+    });
     expect(readdirSync(other)).toEqual([]);
   });
 });
@@ -984,11 +1027,15 @@ describe('the folder a new project is made in (#808)', () => {
     expect(readdirSync(parent)).toEqual([folder]);
     expect(c.session!.dir).toBe(join(parent, folder));
     // The package keeps an npm-safe name.
-    expect(JSON.parse(readFileSync(join(parent, folder, 'package.json'), 'utf8')).name).toBe('kowhai-garden-supplies-and-landscaping-co-operative-of-great');
+    expect(JSON.parse(readFileSync(join(parent, folder, 'package.json'), 'utf8')).name).toBe(
+      'kowhai-garden-supplies-and-landscaping-co-operative-of-great'
+    );
     // The project file records the name as the app's to change when a renamed copy is handed on (#2755).
     const read = (f: string) => JSON.parse(readFileSync(join(parent, folder, f), 'utf8'));
     const lock = read('package-lock.json');
-    expect([read('siteorigin.project.json').generatedPackageName, lock.name, lock.packages[''].name]).toEqual(Array(3).fill('kowhai-garden-supplies-and-landscaping-co-operative-of-great'));
+    expect([read('siteorigin.project.json').generatedPackageName, lock.name, lock.packages[''].name]).toEqual(
+      Array(3).fill('kowhai-garden-supplies-and-landscaping-co-operative-of-great')
+    );
   });
 
   it('keeps a name in another script as written, so two such projects can share a parent folder beside “website”', async () => {
@@ -1011,10 +1058,14 @@ describe('the folder a new project is made in (#808)', () => {
     for (const name of ['🌸🌸', '...']) {
       const r = await c.create(named(parent, name));
       expect(r.ok).toBe(false);
-      expect(r.message).toBe(`“${name}” has no letters or numbers to name its folder, so it would go in ${join(parent, 'website')}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`);
+      expect(r.message).toBe(
+        `“${name}” has no letters or numbers to name its folder, so it would go in ${join(parent, 'website')}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`
+      );
     }
     // A project really named Website is told the folder is taken, as for any other name.
-    expect((await c.create(named(parent, 'Website'))).message).toBe(`${join(parent, 'website')} already exists and is not empty. Choose another name or folder.`);
+    expect((await c.create(named(parent, 'Website'))).message).toBe(
+      `${join(parent, 'website')} already exists and is not empty. Choose another name or folder.`
+    );
     expect(readdirSync(join(parent, 'website'))).toEqual(['notes.txt']);
   });
 
@@ -1038,7 +1089,10 @@ describe('the folder a new project is made in (#808)', () => {
       [sites, 'Archive #8', '#']
     ] as const) {
       const r = await c.create(named(where, 'Meadow Studio'));
-      expect(r).toEqual({ ok: false, message: `The preview can’t run from a folder whose path contains “${char}”, and “${folder}” does. Choose a folder with no “#” or “?” anywhere in its path, or rename that folder.` });
+      expect(r).toEqual({
+        ok: false,
+        message: `The preview can’t run from a folder whose path contains “${char}”, and “${folder}” does. Choose a folder with no “#” or “?” anywhere in its path, or rename that folder.`
+      });
     }
     expect(readdirSync(hashed)).toEqual(['target']);
     expect(readdirSync(join(hashed, 'target'))).toEqual([]);
@@ -1064,7 +1118,10 @@ describe('the folder a new project is made in (#808)', () => {
     const { c, parent } = setup();
     writeFileSync(join(parent, 'website'), 'mine');
     const r = await c.create(named(parent, '🌸🌸'));
-    expect(r).toEqual({ ok: false, message: expect.stringMatching(/^“🌸🌸” has no letters or numbers to name its folder.*already exists and is not empty/) });
+    expect(r).toEqual({
+      ok: false,
+      message: expect.stringMatching(/^“🌸🌸” has no letters or numbers to name its folder.*already exists and is not empty/)
+    });
     expect(readFileSync(join(parent, 'website'), 'utf8')).toBe('mine');
   });
 
@@ -1080,7 +1137,10 @@ describe('the folder a new project is made in (#808)', () => {
       return seen;
     }) as never);
     const r = await c.create(named(parent, '...'));
-    expect(r).toEqual({ ok: false, message: `“...” has no letters or numbers to name its folder, so it would go in ${dir}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.` });
+    expect(r).toEqual({
+      ok: false,
+      message: `“...” has no letters or numbers to name its folder, so it would go in ${dir}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`
+    });
     expect(readdirSync(dir)).toEqual(['notes.txt']);
     expect(readFileSync(join(dir, 'notes.txt'), 'utf8')).toBe('theirs');
   });
@@ -1094,7 +1154,10 @@ describe('the folder a new project is made in (#808)', () => {
       return true;
     });
     const r = await c.create(named(parent, '🌸🌸'));
-    expect(r).toEqual({ ok: false, message: expect.stringMatching(/^“🌸🌸” has no letters or numbers to name its folder.*already exists and is not empty/) });
+    expect(r).toEqual({
+      ok: false,
+      message: expect.stringMatching(/^“🌸🌸” has no letters or numbers to name its folder.*already exists and is not empty/)
+    });
     expect(readdirSync(dir)).toEqual(['notes.txt']);
   });
 });
@@ -1126,7 +1189,14 @@ const { KeptPageStore } = await import('../../src/main/kept-page-store');
 const { STARTER_PAGE_HEADER } = await import('../../src/main/starter-page');
 
 describe('New project whose starter’s page stands in while its preview starts (#3832)', () => {
-  type Shot = { server: string; route: string; frame: { pageId: string; route: string; width: number }; headers: Record<string, string>; status: number; signal: AbortSignal };
+  type Shot = {
+    server: string;
+    route: string;
+    frame: { pageId: string; route: string; width: number };
+    headers: Record<string, string>;
+    status: number;
+    signal: AbortSignal;
+  };
   type Said = { ok: true } | { ok: false; why: string };
   /** A controller that pictures pages as the app's hidden window does: each shot fetches the page it is given. */
   function picturing(answer: (shot: Shot) => Said | Promise<Said> = () => ({ ok: true })) {
@@ -1149,10 +1219,19 @@ describe('New project whose starter’s page stands in while its preview starts 
     });
     return { ...s, shots };
   }
-  const frameOf = (pageId: string, width = 1200) => ({ pageId, route: '/', width, height: 800, scale: 2, dpr: 2, scheme: 'light' as const });
+  const frameOf = (pageId: string, width = 1200) => ({
+    pageId,
+    route: '/',
+    width,
+    height: 800,
+    scale: 2,
+    dpr: 2,
+    scheme: 'light' as const
+  });
   /** npm holds until the test ends, so the preview never starts. */
   const holdTools = () => {
-    deps.run = (_d, signal) => new Promise<void>((_r, reject) => signal?.addEventListener('abort', () => reject(new Error('Canceled')), { once: true }));
+    deps.run = (_d, signal) =>
+      new Promise<void>((_r, reject) => signal?.addEventListener('abort', () => reject(new Error('Canceled')), { once: true }));
   };
 
   it('opens a Business project with its home page standing in, pictured from the starter’s files at the canvas’s frame', async () => {
@@ -1193,7 +1272,16 @@ describe('New project whose starter’s page stands in while its preview starts 
     expect((await c.apply({ operations: [{ type: 'site.update', name: 'Meadow Light' }] }, { label: 'Rename' })).ok).toBe(true);
     expect(c.snapshot()!.starterPage).toBeUndefined();
     expect(await c.starterPicture(opening, frameOf(home, 900))).toBeNull();
-    await vi.waitFor(async () => expect(await fetch(new URL('/', shots[0].server), { headers: shots[0].headers }).then(() => 'open', () => 'closed')).toBe('closed'), { timeout: 5000 });
+    await vi.waitFor(
+      async () =>
+        expect(
+          await fetch(new URL('/', shots[0].server), { headers: shots[0].headers }).then(
+            () => 'open',
+            () => 'closed'
+          )
+        ).toBe('closed'),
+      { timeout: 5000 }
+    );
   });
 
   it('stands in no longer once the live page has settled on the canvas, and is pictured ahead in that frame for the next new project', async () => {
@@ -1222,7 +1310,11 @@ describe('New project whose starter’s page stands in while its preview starts 
     const sent = hooks.sent.length;
     expect(await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(home))).toBeNull();
     expect(c.snapshot()!.starterPage).toBeUndefined();
-    expect(hooks.sent.slice(sent).some((m) => m.channel === 'project:changed' && (m.payload as { starterPage?: unknown }).starterPage === undefined)).toBe(true);
+    expect(
+      hooks.sent
+        .slice(sent)
+        .some((m) => m.channel === 'project:changed' && (m.payload as { starterPage?: unknown }).starterPage === undefined)
+    ).toBe(true);
   });
 
   it('pictures only the last of the frames asked for while one is being taken, and none taken across an edit', async () => {
@@ -1269,14 +1361,24 @@ describe('New project whose starter’s page stands in while its preview starts 
     expect(shots[1].signal.aborted).toBe(true);
     gates[1]();
     expect(await next).toBeNull();
-    await vi.waitFor(async () => expect(await fetch(new URL('/', shots[1].server), { headers: shots[1].headers }).then(() => 'open', () => 'closed')).toBe('closed'), { timeout: 5000 });
+    await vi.waitFor(
+      async () =>
+        expect(
+          await fetch(new URL('/', shots[1].server), { headers: shots[1].headers }).then(
+            () => 'open',
+            () => 'closed'
+          )
+        ).toBe('closed'),
+      { timeout: 5000 }
+    );
   });
 
   it('stands in no longer once a file its page read from the project changes, and not for one it never read', async () => {
     const pictures: string[] = [];
     const { c, parent } = picturing(async (shot) => {
       // The page's pictures, read from the project's folder.
-      for (const file of pictures) expect((await fetch(new URL(`/${file.slice('static/'.length)}`, shot.server), { headers: shot.headers })).status).toBe(200);
+      for (const file of pictures)
+        expect((await fetch(new URL(`/${file.slice('static/'.length)}`, shot.server), { headers: shot.headers })).status).toBe(200);
       return { ok: true };
     });
     holdTools();

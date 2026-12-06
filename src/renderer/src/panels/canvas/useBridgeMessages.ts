@@ -5,9 +5,40 @@ import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
 import { clickTargetIn } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
-import { aiActivity, api, commitDraft, getOverlay, getState, markDraft, setOverlay, setState, toast, type OverlayState, type Rect } from '../../store';
-import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../../lib/bridge';
-import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, rectList, sameRects, slotBoxes, spacingOf } from '../../lib/payload';
+import {
+  aiActivity,
+  api,
+  commitDraft,
+  getOverlay,
+  getState,
+  markDraft,
+  setOverlay,
+  setState,
+  toast,
+  type OverlayState,
+  type Rect
+} from '../../store';
+import {
+  PROTOCOL,
+  acceptMessage,
+  frameShowsOrigin,
+  inPage,
+  staleFor,
+  viewAfter,
+  type BridgeMessage,
+  type FrameView
+} from '../../lib/bridge';
+import {
+  bindDescOf,
+  chainOf,
+  descOrNull,
+  selectedTextsOf,
+  emptyAreaOf,
+  rectList,
+  sameRects,
+  slotBoxes,
+  spacingOf
+} from '../../lib/payload';
 import { blocksFromDom, richDom } from '../../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { gatedPick, type PageGate } from '../../lib/page-gate';
@@ -21,7 +52,17 @@ import { richTextToMarkdown } from '@shared/richtext';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { codeTextTarget, computedAt, inDefinition, resolveRef, type BridgeDesc, type CodeTextTarget } from '@shared/model';
 import type { StudioLoads } from '@shared/studio';
-import { canvasTextLimit, canvasTooLargeReport, canInlineEdit, canInlineEditCode, commitCodeText, commitText, showsCodeText, showsInlineText, selectOnPage } from '../../lib/actions';
+import {
+  canvasTextLimit,
+  canvasTooLargeReport,
+  canInlineEdit,
+  canInlineEditCode,
+  commitCodeText,
+  commitText,
+  showsCodeText,
+  showsInlineText,
+  selectOnPage
+} from '../../lib/actions';
 import type { KeptFrame } from '@shared/kept-page';
 import { pointerPickOnPage } from '../../lib/inspector-focus';
 import { keyboardLeavesPage } from '../../lib/clip-keys';
@@ -37,17 +78,39 @@ import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
 import { editDescKey, frameTextFocus, type PendingTextEdit } from './inline-edit-state';
-import { canvasDraftCommitted, canvasDraftRefused, dropCanvasDraft, keepCanvasDraft, takeCanvasDraftOffer, type CanvasDraft } from '../../lib/canvas-drafts';
+import {
+  canvasDraftCommitted,
+  canvasDraftRefused,
+  dropCanvasDraft,
+  keepCanvasDraft,
+  takeCanvasDraftOffer,
+  type CanvasDraft
+} from '../../lib/canvas-drafts';
 import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 
 /** Whether two reports measured the same element (or both nothing). */
-const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) => a === b || (!!a && !!b && a.ctx === b.ctx && a.node === b.node && (a.items || '') === (b.items || '') && (a.part || '') === (b.part || '') && a.slot === b.slot);
+const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.ctx === b.ctx &&
+    a.node === b.node &&
+    (a.items || '') === (b.items || '') &&
+    (a.part || '') === (b.part || '') &&
+    a.slot === b.slot);
 
 /** Where a click the page gate held was made: the frame, the view and way of editing it, and what was selected then. */
 /** A click held for the page to catch up, with what the editor showed when it was made (`right`: lib/right-rail rightSideKey). */
 export type HeldPick = { session: string; scene: string; selection: string | null; right: string; madeAt: number };
 const selectionKey = (s: ReturnType<typeof getState>): string | null => (s.selection ? refKey(s.selection) : null);
-const sceneKey = (s: ReturnType<typeof getState>): string => JSON.stringify([viewKey(s), s.mode, s.definitionMode?.definitionId ?? null, !!s.definitionMode?.studio, s.definitionMode?.studio?.board ?? null]);
+const sceneKey = (s: ReturnType<typeof getState>): string =>
+  JSON.stringify([
+    viewKey(s),
+    s.mode,
+    s.definitionMode?.definitionId ?? null,
+    !!s.definitionMode?.studio,
+    s.definitionMode?.studio?.board ?? null
+  ]);
 /**
  * Everything a bridge message handler reaches in the canvas, gathered on every render (the handler is bound again
  * each render, so it sees that render's frame, session and page).
@@ -120,9 +183,14 @@ export interface BridgeContext {
   endInlineEdit: (editId?: string) => void;
   endKeptHold: (ready: boolean) => void;
   holdForFirstScreen: (path: string) => void;
-  keyboardAt: (s: ReturnType<typeof getState>) => { frameFocused: boolean; mode: "preview" | "edit"; inlineEdit: boolean };
+  keyboardAt: (s: ReturnType<typeof getState>) => { frameFocused: boolean; mode: 'preview' | 'edit'; inlineEdit: boolean };
   markTimedOut: (on: boolean) => void;
-  noteIssue: (message: string, texts: Array<string | undefined>, revision: number | null, studio?: { definitionId: string; revision: number | undefined }) => void;
+  noteIssue: (
+    message: string,
+    texts: Array<string | undefined>,
+    revision: number | null,
+    studio?: { definitionId: string; revision: number | undefined }
+  ) => void;
   notePageWorking: (revision?: number) => void;
   notePostPreviewAt: (path: string) => void;
   noteSitePreviewAt: (path: string) => void;
@@ -165,7 +233,101 @@ export function useBridgeMessages(ctx: BridgeContext): void {
     return () => window.removeEventListener('message', onMsg);
   }, []);
   useLayoutEffect(() => {
-    const { origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setForms, setFormsView, setLastSend, setPaged, setReady, setRetrying, setSelTexts, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt } = ctx;
+    const {
+      origin,
+      practice,
+      ready,
+      session,
+      view,
+      arrivals,
+      assetDrag,
+      errorAt,
+      frameApplied,
+      frameAt,
+      frameLoadFailed,
+      frameRef,
+      frameRevision,
+      frameView,
+      gate,
+      ghostKey,
+      heldHover,
+      hoverChain,
+      hoverTimed,
+      journeyRef,
+      keptShownRef,
+      lastReport,
+      liveRequestRef,
+      markBoxesSeen,
+      measureWaiters,
+      nav,
+      overTag,
+      pageMessage,
+      pendingEdits,
+      placeAsked,
+      readySession,
+      recoverySeq,
+      rectsFor,
+      selTextsAt,
+      sentReveal,
+      sentTyped,
+      shownRevision,
+      slotRectsSeen,
+      spacingSeen,
+      studioAt,
+      studioLoads,
+      studioPending,
+      studioSwap,
+      stylePort,
+      timedOut,
+      setApplied,
+      setArrival,
+      setForms,
+      setFormsView,
+      setLastSend,
+      setPaged,
+      setReady,
+      setRetrying,
+      setSelTexts,
+      setTagHidden,
+      arrivalScroll,
+      backToShownPage,
+      beginTextEdit,
+      currentZoom,
+      descFor,
+      endInlineEdit,
+      endKeptHold,
+      holdForFirstScreen,
+      keyboardAt,
+      markTimedOut,
+      noteIssue,
+      notePageWorking,
+      notePostPreviewAt,
+      noteSitePreviewAt,
+      openContextMenu,
+      openShownPage,
+      pageBehind,
+      pagePick,
+      pick,
+      post,
+      recoverRoute,
+      resolveHover,
+      setFrameError,
+      setJourney,
+      setLiveRequest,
+      showsStudio,
+      studioClicked,
+      studioDefName,
+      swapStudio,
+      syncForcedState,
+      syncGhost,
+      syncPage,
+      syncReveal,
+      syncTrack,
+      syncTypedText,
+      viewNow,
+      visit,
+      visitorAt
+    } = ctx;
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
       const st = s.snapshot?.state;
@@ -173,7 +335,16 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       // A click held for the page to catch up is taken only on the frame, the navigation, the page and the way of
       // editing it was made in, while nothing else has been selected since (in Layers, say), and only when the element clicked is still in
       // the project, inside what the page showed around it.
-      if (held && (held.session !== session || m.navigationId !== viewNow()?.navigationId || held.scene !== sceneKey(s) || held.selection !== selectionKey(s) || !st || !clickTargetIn(st, chainOf(p.chain)))) return;
+      if (
+        held &&
+        (held.session !== session ||
+          m.navigationId !== viewNow()?.navigationId ||
+          held.scene !== sceneKey(s) ||
+          held.selection !== selectionKey(s) ||
+          !st ||
+          !clickTargetIn(st, chainOf(p.chain)))
+      )
+        return;
       // While a save is publishing, a pick waits for the page to show it (#755): a click is taken again
       // once the page catches up, resolved against the project as it is then; a double-click or menu is dropped, and so
       // is any pick the canvas would not take anyway (one from a page that is leaving).
@@ -184,7 +355,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       if (gated && pageBehind()) {
         if (gated === 'hold' && st && s.frameReady && !leavingForPage() && !canvasCovered(activeWorkspace(s))) {
           // When the click was made is kept through every wait, for the Inspector focus it may set aside (#1476).
-          const at: HeldPick = { session, scene: sceneKey(s), selection: selectionKey(s), right: held?.right ?? rightSideKey(s), madeAt: held?.madeAt ?? performance.now() };
+          const at: HeldPick = {
+            session,
+            scene: sceneKey(s),
+            selection: selectionKey(s),
+            right: held?.right ?? rightSideKey(s),
+            madeAt: held?.madeAt ?? performance.now()
+          };
           // Taken after whatever opened the gate (a page's `ready`) has finished with the frame.
           gate.current!.hold(() => setTimeout(() => pageMessage.current?.(m, false, at)));
         }
@@ -243,7 +420,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           assetDrag.current?.end(false);
           // The page shows the project as the preview served it: the editor's revision locally, and for the host's
           // project in a live session, the revision its host last said its preview serves (#766).
-          shownRevision.current = isRemoteShell(s) && frameRevision.current?.session === session ? frameRevision.current.revision : loadedRevision(s);
+          shownRevision.current =
+            isRemoteShell(s) && frameRevision.current?.session === session ? frameRevision.current.revision : loadedRevision(s);
           gate.current!.shown(shownRevision.current);
           const sameFrame = readySession.current === session;
           const reloaded = sameFrame && s.mode === 'preview';
@@ -275,7 +453,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (!elsewhere) notePageWorking();
           // A page loaded in full while the frame was already up (Try again, a load that could not go in place) shows the
           // selection, as an arrival in place does (`navigated`); the first load scrolls to it once the frame is ready.
-          if ((studio || ready || nav.current.request) && getState().mode !== 'preview' && (studio || (view?.route && samePath(view.route, path)))) {
+          if (
+            (studio || ready || nav.current.request) &&
+            getState().mode !== 'preview' &&
+            (studio || (view?.route && samePath(view.route, path)))
+          ) {
             const desc = descFor(getState().selection);
             if (desc) post('scrollTo', arrivalScroll(desc));
           }
@@ -290,7 +472,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             // A port's messages pass straight between the editor and the frame, where a window message between them
             // waits for the main process, which a save keeps busy.
             const channel = new MessageChannel();
-            target.postMessage({ protocolVersion: PROTOCOL, sessionId: session, navigationId: '', revision: 0, type: 'stylePort', payload: {} }, origin, [channel.port2]);
+            target.postMessage(
+              { protocolVersion: PROTOCOL, sessionId: session, navigationId: '', revision: 0, type: 'stylePort', payload: {} },
+              origin,
+              [channel.port2]
+            );
             stylePort.current = channel.port1;
           }
           // A new page load knows nothing of the last one's forms or sends.
@@ -367,7 +553,15 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // visitor's own link clicks then move the editor along with them; while editing, the page goes
           // nowhere the editor did not send it.
           const path = String(p.path);
-          if (!followReport(nav.current, path, typeof p.navId === 'number' ? p.navId : null, viewKey(getState()), getState().mode === 'preview')) {
+          if (
+            !followReport(
+              nav.current,
+              path,
+              typeof p.navId === 'number' ? p.navId : null,
+              viewKey(getState()),
+              getState().mode === 'preview'
+            )
+          ) {
             // A visitor's own step that lands after Edit began goes back to the editor's page.
             if (typeof p.navId !== 'number') backToShownPage(path);
             break;
@@ -381,7 +575,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (!getState().previewIssue) notePageWorking();
           // In Preview the page the frame is on is a visit, also when the editor opened it (the page picker).
           const at = journeyRef.current.at;
-          if (getState().mode === 'preview' && at && samePath(addressPath(at.address), path)) setJourney(observe(journeyRef.current, at, true));
+          if (getState().mode === 'preview' && at && samePath(addressPath(at.address), path))
+            setJourney(observe(journeyRef.current, at, true));
           // An open edit is not ended here: one in the shared header outlives the page change, and the page
           // ends any other (its element goes away) with its own cancel.
           setState({ frameReady: !studioPending.current });
@@ -448,7 +643,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The page drawing the selection's outline as it scrolls, as the editor would draw it now (the key it was drawn
           // for: the room, the zoom, the colour), for the selection the editor has: its own steps aside.
           const sel = s.selection;
-          setPaged(typeof p.ghost === 'string' && p.ghost === ghostKey.current && sel && JSON.stringify(descFor(sel)) === JSON.stringify(p.selectedDesc ?? null) ? JSON.stringify([refKey(sel), p.ghost]) : null);
+          setPaged(
+            typeof p.ghost === 'string' &&
+              p.ghost === ghostKey.current &&
+              sel &&
+              JSON.stringify(descFor(sel)) === JSON.stringify(p.selectedDesc ?? null)
+              ? JSON.stringify([refKey(sel), p.ghost])
+              : null
+          );
           // The pointer is on the name of what it was over (or its Add button): that element keeps its outline while it
           // rests there.
           const kept = !hovered.length && overTag.current;
@@ -459,15 +661,31 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // is drawn, even with the same boxes: two elements can share a box, and what is drawn on it (an Add button)
           // belongs to the one it was measured for.
           const was = getOverlay().rects;
-          const next = { selected: sameRects(selected, was.selected), hovered: kept ? was.hovered : sameRects(hovered, was.hovered), revealed: sameRects(rectList(p.revealed), was.revealed), headers: sameRects(rectList(p.headers), was.headers) };
-          const remeasured = !sameMeasured(measuredBefore.selected, rectsFor.current.selected) || !sameMeasured(measuredBefore.hovered, rectsFor.current.hovered);
+          const next = {
+            selected: sameRects(selected, was.selected),
+            hovered: kept ? was.hovered : sameRects(hovered, was.hovered),
+            revealed: sameRects(rectList(p.revealed), was.revealed),
+            headers: sameRects(rectList(p.headers), was.headers)
+          };
+          const remeasured =
+            !sameMeasured(measuredBefore.selected, rectsFor.current.selected) ||
+            !sameMeasured(measuredBefore.hovered, rectsFor.current.hovered);
           // What changed of what the page measures goes to the overlay in one update, for the chrome that draws it alone:
           // the canvas is not drawn again for it (#3885).
           const measured: Partial<OverlayState> = {};
-          if (remeasured || next.selected !== was.selected || next.hovered !== was.hovered || next.revealed !== was.revealed || next.headers !== was.headers) measured.rects = next;
+          if (
+            remeasured ||
+            next.selected !== was.selected ||
+            next.hovered !== was.hovered ||
+            next.revealed !== was.revealed ||
+            next.headers !== was.headers
+          )
+            measured.rects = next;
           // The others' marks: kept only when they move, as the slots' are.
           const peerBoxes: Record<string, Rect> = {};
-          if (Array.isArray(p.marks)) for (const m of p.marks.slice(0, 32)) if (m && typeof m.key === 'string') for (const r of rectList([m.box])) peerBoxes[m.key] = r;
+          if (Array.isArray(p.marks))
+            for (const m of p.marks.slice(0, 32))
+              if (m && typeof m.key === 'string') for (const r of rectList([m.box])) peerBoxes[m.key] = r;
           const peerSeen = JSON.stringify(peerBoxes);
           if (peerSeen !== markBoxesSeen.current) {
             markBoxesSeen.current = peerSeen;
@@ -485,7 +703,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const shownPage = st && s.pageId ? st.pages[s.pageId] : null;
           const drawn = s.mode === 'edit' && s.frameReady && !(s.rightTab === 'styles' && s.dockOpen);
           const own = drawn && shownPage && samePath(shownPage.route, frameAt.current) ? descFor(s.selection) : null;
-          if (takeArrival(s.selection, arrivalShown(descOrNull(p.selectedDesc), own, selected[0], p.viewport)) && s.selection) setArrival({ key: refKey(s.selection), n: ++arrivals.current });
+          if (takeArrival(s.selection, arrivalShown(descOrNull(p.selectedDesc), own, selected[0], p.viewport)) && s.selection)
+            setArrival({ key: refKey(s.selection), n: ++arrivals.current });
           const area = emptyAreaOf(p.empty);
           if (JSON.stringify(area) !== JSON.stringify(getOverlay().empty)) measured.empty = area;
           // Kept only when it changes: the page reports every frame while it scrolls.
@@ -518,7 +737,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           selectOnPage(next);
           // A pick the pointer made on the page leaves no focus ring in the Inspector (#1476). Compared whole, as the
           // Inspector keys its content (a part named in Component Studio is a new panel).
-          if (p.pointer === true) pointerPickOnPage({ changed: JSON.stringify(getState().selection ?? null) !== before, madeAt: held?.madeAt });
+          if (p.pointer === true)
+            pointerPickOnPage({ changed: JSON.stringify(getState().selection ?? null) !== before, madeAt: held?.madeAt });
           // The element picked shows in the Inspector, in the AI column's place where the AI shows (lib/right-rail), unless
           // the right side has changed since the click was made (one held for the page to catch up). Before the blur below,
           // so focus is still the page's and stays with the selection.
@@ -563,12 +783,15 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             // Words shown for one entry of a collection: a connected list's card or a loop's row, a code component's included.
             const sample = s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null;
             // Text a code component marks in a connected list's item is that entry's too, with or without a part to select.
-            const shownEntry = (r.node?.kind === 'text' || r.node?.kind === 'link' || (!r.node && !!ref.partId) ? entryAt(st, ref, sample) : null) ?? (marked && !s.definitionMode ? codeTextEntry(st, marked, sample) : null);
+            const shownEntry =
+              (r.node?.kind === 'text' || r.node?.kind === 'link' || (!r.node && !!ref.partId) ? entryAt(st, ref, sample) : null) ??
+              (marked && !s.definitionMode ? codeTextEntry(st, marked, sample) : null);
             // A copy editor (#1318) types here only into a page's own text and the copy the host lets it change (#2191),
             // and only while editing is not paused: a section's other words say where to go instead of doing nothing.
             // A live session's viewer types nothing on the host's page (#2778): its role says so.
             if (shellRole(s) === 'viewer') {
-              if (r.node?.kind === 'text' || r.node?.kind === 'link' || code || ref.instancePath.length || r.node?.kind === 'instance') toast(s.snapshot?.readOnly?.reason ?? 'Only the host can change this text.', 'info');
+              if (r.node?.kind === 'text' || r.node?.kind === 'link' || code || ref.instancePath.length || r.node?.kind === 'instance')
+                toast(s.snapshot?.readOnly?.reason ?? 'Only the host can change this text.', 'info');
             } else if (shownEntry) {
               // A card or row showing one entry of a collection shows that entry's words, changed only in Content's writer (#3018).
               const title = entryTitle(shownEntry);
@@ -576,14 +799,29 @@ export function useBridgeMessages(ctx: BridgeContext): void {
               toast(
                 `This shows “${title}” from ${shownEntry.collection.settings.name}${synced ? ', which is synced from its source' : ''}, so it is changed in the entry.`,
                 'info',
-                contentJumpsOffered(s) ? { label: `${synced ? 'View' : 'Edit'} ${title}`, run: () => void openEntryFrom(shownEntry, { section: sectionOf(st, ref), item: ref }) } : undefined
+                contentJumpsOffered(s)
+                  ? {
+                      label: `${synced ? 'View' : 'Edit'} ${title}`,
+                      run: () => void openEntryFrom(shownEntry, { section: sectionOf(st, ref), item: ref })
+                    }
+                  : undefined
               );
             } else if (copyGrant(s.snapshot) && (r.node?.kind === 'text' || r.node?.kind === 'link' || code))
-              toast(copyEditing(s.snapshot) ? 'Only the host can change this text. What you can change here is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
+              toast(
+                copyEditing(s.snapshot)
+                  ? 'Only the host can change this text. What you can change here is in the Inspector.'
+                  : s.snapshot!.readOnly!.reason,
+                'info'
+              );
             // Words a section shows without marking them (a tab's label) are changed in the Inspector, when they may be.
-            else if (copyGrant(s.snapshot) && (ref.instancePath.length || r.node?.kind === 'instance')) toast(copyEditing(s.snapshot) ? 'What you can change in this section is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
+            else if (copyGrant(s.snapshot) && (ref.instancePath.length || r.node?.kind === 'instance'))
+              toast(
+                copyEditing(s.snapshot) ? 'What you can change in this section is in the Inspector.' : s.snapshot!.readOnly!.reason,
+                'info'
+              );
             // A computed list's card shows an entry's own words, changed in that entry.
-            else if (computedAt(st, ref, bound)) toast('This comes from an entry the list shows. Change it in that entry, under Content.', 'info');
+            else if (computedAt(st, ref, bound))
+              toast('This comes from an entry the list shows. Change it in that entry, under Content.', 'info');
             else if (ref.owner.kind === 'template' && (r.node?.kind === 'text' || r.node?.kind === 'link'))
               toast('This shows each entry’s own words, so it is edited in the entry. Choose what it shows in the Inspector.', 'info');
             else if (r.node?.kind === 'text' || r.node?.kind === 'link')
@@ -615,7 +853,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const dom = p.rich !== undefined ? richDom(p.rich) : null;
           const live = getState().snapshot?.state;
           // Links to entries' pages and terms' archives read back as what they were stored as (#2278).
-          const rich = dom ? blocksFromDom(dom, live?.pages ?? {}, undefined, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {}) : null;
+          const rich = dom
+            ? blocksFromDom(dom, live?.pages ?? {}, undefined, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {})
+            : null;
           // Plain text of any length the page could send is held to its field's own limit when it is saved (#1447).
           const value = rich ? rich.blocks : p.rich === undefined && typeof p.text === 'string' ? p.text : null;
           if (rich?.droppedLinks) {
@@ -636,26 +876,37 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // The words handed back are kept as the edit's last draft before they go to be saved, so a crash before the
           // save lands still finds them (lib/canvas-drafts); a save that lands drops them.
           const opening = edit.base?.workspaceKey;
-          const kept = edit.kept && opening ? { id: editId, seq: keepCanvasDraft(opening, editId, canvasDraftOf(edit.kept, value, typedText, p.rich)) } : undefined;
+          const kept =
+            edit.kept && opening
+              ? { id: editId, seq: keepCanvasDraft(opening, editId, canvasDraftOf(edit.kept, value, typedText, p.rich)) }
+              : undefined;
           // An edit that leaves the field as it was rebuilds nothing: the page puts back the text it showed.
           const restore = (r: 'restore' | void) => {
             if (kept && opening) canvasDraftCommitted(opening, editId, r);
             if (r === 'restore') putBack();
           };
-          const commit = (base: typeof edit.base | undefined) => (edit.code ? commitCodeText(edit.code, value, base) : commitText(edit.ref, value, base));
+          const commit = (base: typeof edit.base | undefined) =>
+            edit.code ? commitCodeText(edit.code, value, base) : commitText(edit.ref, value, base);
           // Kept text put back on its element is saved only by the author leaving it: handed back by a re-render (the
           // AI's work arriving, say), it waits for them to look, whatever the page showed.
           const restoredDetached = !!edit.base && !!edit.restored && p.detached === true;
-          if (!restoredDetached && (snap?.aiBusy || aiActivity() !== edit.ai)) commitDraft(edit.base, () => void commit(edit.base).then(restore), typedText, { check: true, ...(kept ? { kept } : {}) });
+          if (!restoredDetached && (snap?.aiBusy || aiActivity() !== edit.ai))
+            commitDraft(edit.base, () => void commit(edit.base).then(restore), typedText, { check: true, ...(kept ? { kept } : {}) });
           else {
             // Built from the field editing began on, and written only while it still holds what it held then (see
             // commitOps). Text handed back because an update re-rendered its element may have been typed over text
             // the page showed before it caught up with the project: then it waits for the author to look.
             // Rich text has no plain baseline to compare, so a re-rendered one always waits for the author to look.
             const shown = p.detached === true && typeof p.before === 'string' ? p.before : null;
-            const shows = (base: NonNullable<typeof edit.base>, words: string) => (edit.code ? showsCodeText(base, edit.code, words) : showsInlineText(base, edit.ref, words));
-            const review = restoredDetached || (!!edit.base && p.detached === true && (shown === null ? Array.isArray(value) : !shows(edit.base, shown)));
-            commitDraft(edit.base, () => void commit(edit.base ?? undefined).then(restore), typedText, { ...(review ? { review, ...(shown !== null && !edit.restored ? { shown } : {}) } : {}), ...(kept ? { kept } : {}) });
+            const shows = (base: NonNullable<typeof edit.base>, words: string) =>
+              edit.code ? showsCodeText(base, edit.code, words) : showsInlineText(base, edit.ref, words);
+            const review =
+              restoredDetached ||
+              (!!edit.base && p.detached === true && (shown === null ? Array.isArray(value) : !shows(edit.base, shown)));
+            commitDraft(edit.base, () => void commit(edit.base ?? undefined).then(restore), typedText, {
+              ...(review ? { review, ...(shown !== null && !edit.restored ? { shown } : {}) } : {}),
+              ...(kept ? { kept } : {})
+            });
           }
           break;
         }
@@ -665,7 +916,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const d = descOrNull(p.desc);
           if (!edit || !d || editDescKey(d) !== edit.desc || typeof p.changed !== 'boolean') break;
           edit.changed = p.changed;
-          markDraft(CANVAS_DRAFT, [...pendingEdits.current.values()].some((e) => e.changed));
+          markDraft(
+            CANVAS_DRAFT,
+            [...pendingEdits.current.values()].some((e) => e.changed)
+          );
           break;
         }
         case 'textEditStarted': {
@@ -689,10 +943,17 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           }
           const dom = p.rich !== undefined ? richDom(p.rich) : null;
           const live = getState().snapshot?.state;
-          const rich = dom ? blocksFromDom(dom, live?.pages ?? {}, undefined, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {}) : null;
+          const rich = dom
+            ? blocksFromDom(dom, live?.pages ?? {}, undefined, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {})
+            : null;
           const value = rich ? rich.blocks : p.rich === undefined && typeof p.text === 'string' ? p.text : null;
           if (value === null) break;
-          const draft = canvasDraftOf(edit.kept, value, typeof value === 'string' ? value : richTextToMarkdown(value, live?.pages ?? {}), p.rich);
+          const draft = canvasDraftOf(
+            edit.kept,
+            value,
+            typeof value === 'string' ? value : richTextToMarkdown(value, live?.pages ?? {}),
+            p.rich
+          );
           // Rich text too large for the page to copy whole comes as its words alone: kept to be copied, never put back.
           keepCanvasDraft(opening, editId, p.wordsOnly === true && typeof value === 'string' ? { ...draft, wordsOnly: true } : draft);
           break;
@@ -702,7 +963,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // linked: the field keeps it, and says what is wrong, until it names somewhere the site can link to.
           if (!pendingEdits.current.has(String(p.editId)) || typeof p.href !== 'string') break;
           const live = getState().snapshot?.state;
-          const problem = inlineLinkProblem(p.href.slice(0, 2000), live?.pages ?? {}, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {});
+          const problem = inlineLinkProblem(
+            p.href.slice(0, 2000),
+            live?.pages ?? {},
+            live ? collectionIndexRoutes(live) : {},
+            live ? linkRoutes(live) : {}
+          );
           post('linkChecked', { check: p.check, ...(problem ? { problem } : {}) });
           break;
         }
@@ -719,8 +985,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           endInlineEdit(String(p.editId));
           // Ended with nothing to save (Escape, or the text as it was): what was kept of it goes. Kept text put back
           // whose element the page could not find stays on offer.
-          if (edit.restored && !edit.started) toast('That text could not be put back on the page. Copy it from its notice instead.', 'error');
-          else if (edit.kept && edit.base) (p.reason === 'too-large' ? canvasDraftRefused : dropCanvasDraft)(edit.base.workspaceKey, String(p.editId));
+          if (edit.restored && !edit.started)
+            toast('That text could not be put back on the page. Copy it from its notice instead.', 'error');
+          else if (edit.kept && edit.base)
+            (p.reason === 'too-large' ? canvasDraftRefused : dropCanvasDraft)(edit.base.workspaceKey, String(p.editId));
           if (p.reason === 'too-large') {
             // Said with the limit of the field the text was for, which no other panel lifts (#1447).
             const snap = getState().snapshot;
@@ -767,14 +1035,22 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         case 'feed': {
           // Previewing: a link to one of the site's RSS feeds (#3139), which feed readers read: the preview shows pages.
           const path = typeof p.path === 'string' ? p.path.slice(0, 100) : '/rss.xml';
-          toast(`Visitors open the site’s RSS feed (${path}) from this link, or add it to their feed reader. The preview shows pages, so it stays here.`, 'info');
+          toast(
+            `Visitors open the site’s RSS feed (${path}) from this link, or add it to their feed reader. The preview shows pages, so it stays here.`,
+            'info'
+          );
           break;
         }
         case 'componentLeave': {
           // Previewing in Component Studio: a link or form that would leave the component stays.
           if (!showsStudio()) break;
           const to = typeof p.to === 'string' ? p.to.slice(0, 300) : '';
-          toast(to ? `Visitors go to ${to} from this link. Component Studio shows the component on its own, so it stays here.` : 'This form opens another address. Component Studio shows the component on its own, so it stays here.', 'info');
+          toast(
+            to
+              ? `Visitors go to ${to} from this link. Component Studio shows the component on its own, so it stays here.`
+              : 'This form opens another address. Component Studio shows the component on its own, so it stays here.',
+            'info'
+          );
           break;
         }
         case 'externalLink': {
@@ -790,7 +1066,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         case 'runtimeError': {
           const message = String(p.message).slice(0, 400);
           const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
-          noteIssue(message, [text(p.file), text(p.stack), message], typeof p.revision === 'number' && Number.isSafeInteger(p.revision) ? p.revision : null);
+          noteIssue(
+            message,
+            [text(p.file), text(p.stack), message],
+            typeof p.revision === 'number' && Number.isSafeInteger(p.revision) ? p.revision : null
+          );
           markTimedOut(false);
           setFrameError(message);
           setRetrying(false);
@@ -877,7 +1157,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       // The page's reports of what moved under the pointer and where its outlines are, timed with the render and
       // commit each sets off (the `canvas` scenario).
       // A report of where the outlines are says how long the page spent measuring them (`pageMs`).
-      if (perfOn && (m.type === 'rects' || m.type === 'hover')) perfWork(`canvas.${m.type}`, () => handle(m, unmeasured), typeof m.payload.measureMs === 'number' ? { pageMs: m.payload.measureMs } : undefined);
+      if (perfOn && (m.type === 'rects' || m.type === 'hover'))
+        perfWork(
+          `canvas.${m.type}`,
+          () => handle(m, unmeasured),
+          typeof m.payload.measureMs === 'number' ? { pageMs: m.payload.measureMs } : undefined
+        );
       else handle(m, unmeasured);
     };
     onMessage.current = onMsg;

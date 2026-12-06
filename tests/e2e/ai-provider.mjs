@@ -12,7 +12,13 @@ export function liveProvider(env) {
 }
 
 /** Each ONLY value and the cases it runs: A01 and A02 when it is unset, and every other case only when it is named. */
-const CASES = { both: ['targeted', 'multi'], targeted: ['targeted'], multi: ['multi'], 'table-managed': ['table-managed'], 'table-code': ['table-code'] };
+const CASES = {
+  both: ['targeted', 'multi'],
+  targeted: ['targeted'],
+  multi: ['multi'],
+  'table-managed': ['table-managed'],
+  'table-code': ['table-code']
+};
 
 /** The cases `env.ONLY` names. Throws on any other value, before a key is read or the app launches. */
 export function liveCases(env) {

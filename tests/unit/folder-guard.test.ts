@@ -45,16 +45,24 @@ describe('the preview’s guard on its project folder', () => {
     // However the call reaches node:fs: named imports, the promise API, a callback, a URL.
     expect(() => mkdirSync(join(root, 'node_modules', '.vite'), { recursive: true })).toThrow(expect.objectContaining({ code: 'ENOENT' }));
     await expect(mkdir(join(root, 'node_modules', '.vite-temp'), { recursive: true })).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(fs.promises.mkdir(pathToFileURL(join(root, '.svelte-kit')), { recursive: true })).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(new Promise((resolve, reject) => fs.mkdir(root, (e) => (e ? reject(e) : resolve(null))))).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(() => fs.mkdirSync(Buffer.from(join(root, '.svelte-kit')), { recursive: true })).toThrow(expect.objectContaining({ code: 'ENOENT' }));
+    await expect(fs.promises.mkdir(pathToFileURL(join(root, '.svelte-kit')), { recursive: true })).rejects.toMatchObject({
+      code: 'ENOENT'
+    });
+    await expect(new Promise((resolve, reject) => fs.mkdir(root, (e) => (e ? reject(e) : resolve(null))))).rejects.toMatchObject({
+      code: 'ENOENT'
+    });
+    expect(() => fs.mkdirSync(Buffer.from(join(root, '.svelte-kit')), { recursive: true })).toThrow(
+      expect.objectContaining({ code: 'ENOENT' })
+    );
     expect(existsSync(root)).toBe(false);
   });
 
   it('makes nothing at the old address once the folder is renamed, even after a folder appears there again', () => {
     const { parent, root } = guarded();
     renameSync(root, join(parent, 'moved-away'));
-    expect(() => kitWrite(join(root, '.svelte-kit', 'generated', 'server', 'internal.js'))).toThrow(expect.objectContaining({ code: 'ENOENT' }));
+    expect(() => kitWrite(join(root, '.svelte-kit', 'generated', 'server', 'internal.js'))).toThrow(
+      expect.objectContaining({ code: 'ENOENT' })
+    );
     expect(existsSync(root)).toBe(false);
     // The folder that moved away is not this server's any more, and neither is one put back at the address.
     renameSync(join(parent, 'moved-away'), root);
@@ -112,7 +120,9 @@ describe('the preview’s guard on its project folder', () => {
     kitWrite(join(root, '.svelte-kit', 'root.js'));
     await mkdir(join(root, 'promised'), { recursive: true });
     await fs.promises.mkdir(join(root, 'promised-too'), { recursive: true });
-    await new Promise((resolve, reject) => fs.mkdir(join(root, 'called-back'), { recursive: true }, (e) => (e ? reject(e) : resolve(null))));
+    await new Promise((resolve, reject) =>
+      fs.mkdir(join(root, 'called-back'), { recursive: true }, (e) => (e ? reject(e) : resolve(null)))
+    );
     for (const made of ['.svelte-kit/root.js', 'promised', 'promised-too', 'called-back']) expect(existsSync(join(root, made))).toBe(true);
   });
 

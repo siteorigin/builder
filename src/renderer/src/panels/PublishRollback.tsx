@@ -21,9 +21,16 @@ export function deployedOn(iso: string | null): string {
 }
 
 /** Whether a rollback is offered for `binding` while the website's own setting is `protectedSite`. */
-export const rollbackOffered = (binding: HostingBinding, protectedSite: boolean): boolean => !protectedSite && !binding.receipt?.hostProtected && binding.receipt?.smoke?.expect !== 'locked';
+export const rollbackOffered = (binding: HostingBinding, protectedSite: boolean): boolean =>
+  !protectedSite && !binding.receipt?.hostProtected && binding.receipt?.smoke?.expect !== 'locked';
 
-type FoldProps = { binding: HostingBinding; /** The host by name, with the account when known. */ host: string; disabled: boolean; /** The last publish's result shown: the list is asked again when it changes. */ published?: string; onRollback: (deployId: string, expectedLive: string | null) => Promise<void> };
+type FoldProps = {
+  binding: HostingBinding;
+  /** The host by name, with the account when known. */ host: string;
+  disabled: boolean;
+  /** The last publish's result shown: the list is asked again when it changes. */ published?: string;
+  onRollback: (deployId: string, expectedLive: string | null) => Promise<void>;
+};
 
 /** The fold, while a rollback is offered: one no longer offered is put away whole, its list and question with it. */
 export function PublishRollback(props: FoldProps) {
@@ -69,8 +76,17 @@ function RollbackFold({ binding, host, disabled, published, onRollback }: FoldPr
   const live = list?.live ?? null;
   const chosen = confirming ? list?.deployments.find((d) => d.deployId === confirming) : undefined;
   return (
-    <Disclosure className="publish-rollback" summary="Earlier deployments" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} testId="publish-rollback">
-      <p className="publish-rollback-about">Put an earlier version of the site back live at {host}, in place of what it serves now. Nothing in the project changes, and publishing again replaces it.</p>
+    <Disclosure
+      className="publish-rollback"
+      summary="Earlier deployments"
+      open={open}
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      testId="publish-rollback"
+    >
+      <p className="publish-rollback-about">
+        Put an earlier version of the site back live at {host}, in place of what it serves now. Nothing in the project changes, and
+        publishing again replaces it.
+      </p>
       {loading && !list && (
         <p className="publish-rollback-state" role="status">
           <LoaderCircle className="spin" aria-hidden /> Reading the deployments…
@@ -81,7 +97,9 @@ function RollbackFold({ binding, host, disabled, published, onRollback }: FoldPr
           {problem}
         </p>
       )}
-      {list && list.deployments.length === 0 && <p className="publish-rollback-state">{host} has no earlier deployment to roll back to yet.</p>}
+      {list && list.deployments.length === 0 && (
+        <p className="publish-rollback-state">{host} has no earlier deployment to roll back to yet.</p>
+      )}
       {list && list.deployments.length > 0 && (
         <ul className="publish-rollback-list" aria-label="Earlier deployments" data-testid="publish-rollback-list">
           {list.deployments.map((d) => {
@@ -93,19 +111,34 @@ function RollbackFold({ binding, host, disabled, published, onRollback }: FoldPr
                   {isLive && <span className="publish-rollback-live">Live now</span>}
                 </span>
                 {d.url && (
-                  <a className="publish-rollback-open" href={d.url} target="_blank" rel="noreferrer" aria-label={`Open the deployment from ${deployedOn(d.createdAt)}`}>
+                  <a
+                    className="publish-rollback-open"
+                    href={d.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Open the deployment from ${deployedOn(d.createdAt)}`}
+                  >
                     Open <ExternalLink aria-hidden />
                   </a>
                 )}
                 {!isLive && (
-                  <button type="button" className="btn publish-rollback-go" aria-disabled={disabled || loading || undefined} aria-expanded={confirming === d.deployId} aria-controls={confirming === d.deployId ? confirmId : undefined} aria-label={`Roll back to the deployment from ${deployedOn(d.createdAt)}`} onClick={() => !disabled && !loading && setConfirming((c) => (c === d.deployId ? null : d.deployId))}>
+                  <button
+                    type="button"
+                    className="btn publish-rollback-go"
+                    aria-disabled={disabled || loading || undefined}
+                    aria-expanded={confirming === d.deployId}
+                    aria-controls={confirming === d.deployId ? confirmId : undefined}
+                    aria-label={`Roll back to the deployment from ${deployedOn(d.createdAt)}`}
+                    onClick={() => !disabled && !loading && setConfirming((c) => (c === d.deployId ? null : d.deployId))}
+                  >
                     Roll back
                   </button>
                 )}
                 {chosen && confirming === d.deployId && (
                   <div className="publish-rollback-confirm" id={confirmId} data-testid="publish-rollback-confirm">
                     <p id={`${confirmId}-q`}>
-                      Roll {binding.siteName} back to the deployment from {deployedOn(chosen.createdAt)}? Visitors get it in place of what {host} serves now, and its home page is checked.
+                      Roll {binding.siteName} back to the deployment from {deployedOn(chosen.createdAt)}? Visitors get it in place of what{' '}
+                      {host} serves now, and its home page is checked.
                     </p>
                     <span className="publish-rollback-actions">
                       <button
@@ -144,7 +177,12 @@ function RollbackFold({ binding, host, disabled, published, onRollback }: FoldPr
         </ul>
       )}
       {(list || problem) && (
-        <button type="button" className="link-btn publish-rollback-refresh" aria-disabled={loading || undefined} onClick={() => !loading && setAsks((n) => n + 1)}>
+        <button
+          type="button"
+          className="link-btn publish-rollback-refresh"
+          aria-disabled={loading || undefined}
+          onClick={() => !loading && setAsks((n) => n + 1)}
+        >
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
       )}

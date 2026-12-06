@@ -109,7 +109,8 @@ function parseValue(src: string, start: number): { value: Value; end: number } {
 /** Every indirect object, by number, with its decoded stream when it has one. */
 function readObjects(pdf: Buffer): Map<number, PdfObject> {
   const src = pdf.toString('latin1');
-  if (src.includes('/ObjStm') || src.includes('/Encrypt')) throw new Error('This PDF uses object streams or encryption, which pdf-text does not read');
+  if (src.includes('/ObjStm') || src.includes('/Encrypt'))
+    throw new Error('This PDF uses object streams or encryption, which pdf-text does not read');
   const objects = new Map<number, PdfObject>();
   const header = /(\d+)\s+(\d+)\s+obj\b/g;
   let m: RegExpExecArray | null;
@@ -126,7 +127,8 @@ function readObjects(pdf: Buffer): Map<number, PdfObject> {
       const filter = value.Filter;
       const filters = Array.isArray(filter) ? filter : filter === undefined ? [] : [filter];
       // Text and its CMaps are Flate-compressed; other filters (a photo's DCTDecode) hold nothing this reads.
-      if (filters.every((f) => isName(f) && f.name === 'FlateDecode')) object.stream = filters.reduce<Buffer>((data) => inflateSync(data), raw);
+      if (filters.every((f) => isName(f) && f.name === 'FlateDecode'))
+        object.stream = filters.reduce<Buffer>((data) => inflateSync(data), raw);
       header.lastIndex = stop;
     } else header.lastIndex = end;
     objects.set(Number(m[1]), object);
@@ -146,7 +148,9 @@ function readLength(src: string, num: number): number | undefined {
  */
 function literalText(raw: string): string {
   const escapes: Record<string, string> = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', '(': '(', ')': ')', '\\': '\\' };
-  const bytes = raw.replace(/\\([0-7]{1,3}|[\s\S])/g, (_, e: string) => (/^[0-7]/.test(e) ? String.fromCharCode(parseInt(e, 8)) : e === '\n' || e === '\r' ? '' : (escapes[e] ?? e)));
+  const bytes = raw.replace(/\\([0-7]{1,3}|[\s\S])/g, (_, e: string) =>
+    /^[0-7]/.test(e) ? String.fromCharCode(parseInt(e, 8)) : e === '\n' || e === '\r' ? '' : (escapes[e] ?? e)
+  );
   if (!bytes.startsWith('\xfe\xff')) return bytes;
   return utf16([...bytes.slice(2)].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join(''));
 }
@@ -161,7 +165,9 @@ function utf16(hex: string): string {
 /** A font's glyph codes mapped to text, from its /ToUnicode CMap (bfchar and bfrange sections). */
 function toUnicode(cmap: string): { map: Map<number, string>; bytes: number } {
   const map = new Map<number, string>();
-  const spaces = [...cmap.matchAll(/begincodespacerange([\s\S]*?)endcodespacerange/g)].flatMap((m) => [...m[1].matchAll(/<([0-9a-fA-F]+)>/g)].map((r) => r[1].length / 2));
+  const spaces = [...cmap.matchAll(/begincodespacerange([\s\S]*?)endcodespacerange/g)].flatMap((m) =>
+    [...m[1].matchAll(/<([0-9a-fA-F]+)>/g)].map((r) => r[1].length / 2)
+  );
   // Codes are read at one fixed width; a map that mixes widths would be misread.
   if (new Set(spaces).size > 1) throw new Error('This PDF has a font whose codes vary in length, which pdf-text does not read');
   const bytes = spaces[0] ?? 2;
@@ -198,9 +204,18 @@ export interface PdfSheet {
   fills: Set<string>;
 }
 
-const hex = (parts: number[]) => '#' + parts.map((p) => Math.round(Math.min(1, Math.max(0, p)) * 255).toString(16).padStart(2, '0')).join('');
+const hex = (parts: number[]) =>
+  '#' +
+  parts
+    .map((p) =>
+      Math.round(Math.min(1, Math.max(0, p)) * 255)
+        .toString(16)
+        .padStart(2, '0')
+    )
+    .join('');
 /** A fill colour from its components: grey, RGB or CMYK. */
-const colour = (parts: number[]) => (parts.length === 1 ? hex([parts[0], parts[0], parts[0]]) : parts.length === 3 ? hex(parts) : `cmyk(${parts.join(',')})`);
+const colour = (parts: number[]) =>
+  parts.length === 1 ? hex([parts[0], parts[0], parts[0]]) : parts.length === 3 ? hex(parts) : `cmyk(${parts.join(',')})`;
 
 /** Every sheet of the PDF, in page order. Each text run (one `BT` … `ET` block) is one run. */
 export function pdfSheets(pdf: Buffer): PdfSheet[] {
@@ -208,7 +223,8 @@ export function pdfSheets(pdf: Buffer): PdfSheet[] {
   const get = (v: Value | undefined): Value | undefined => (isRef(v) ? objects.get(v.ref)?.value : v);
   const trailer = pdf.toString('latin1').lastIndexOf('trailer');
   const root = trailer >= 0 ? (parseValue(pdf.toString('latin1'), trailer + 'trailer'.length).value as Dict).Root : undefined;
-  const catalog = get(root) ?? [...objects.values()].map((o) => o.value).find((v) => isDict(v) && isName(v.Type) && v.Type.name === 'Catalog');
+  const catalog =
+    get(root) ?? [...objects.values()].map((o) => o.value).find((v) => isDict(v) && isName(v.Type) && v.Type.name === 'Catalog');
   if (!isDict(catalog)) throw new Error('PDF catalog not found');
 
   const pages: Dict[] = [];
@@ -299,7 +315,13 @@ export function pdfSheets(pdf: Buffer): PdfSheet[] {
             const at = operands.indexOf('ActualText');
             const actual = at >= 0 ? operands[at + 1] : undefined;
             if (at >= 0 && actual === undefined) throw new Error('This PDF has /ActualText that pdf-text does not read');
-            marked.push(actual === undefined ? undefined : actual.startsWith(LITERAL) ? actual.slice(LITERAL.length) : utf16(actual.replace(/^feff/i, '')));
+            marked.push(
+              actual === undefined
+                ? undefined
+                : actual.startsWith(LITERAL)
+                  ? actual.slice(LITERAL.length)
+                  : utf16(actual.replace(/^feff/i, ''))
+            );
           } else if (op === 'EMC') {
             const actual = marked.pop();
             if (actual !== undefined && inText) line += actual;

@@ -29,10 +29,12 @@ async function run(mode) {
       assert.ok(['present', 'missing', 'unusable'].includes(runtime.system.status), 'the computer’s own Git is looked for');
     }
     await createProject(win, { name: 'Version Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
-    const versionsGit = async () => existsSync(join((await win.evaluate(() => window.builder.project.snapshot())).dir, '.siteorigin', 'versions.git'));
+    const versionsGit = async () =>
+      existsSync(join((await win.evaluate(() => window.builder.project.snapshot())).dir, '.siteorigin', 'versions.git'));
 
     const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-    const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+    const apply = (operations, label) =>
+      win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
     const versionNames = async () => (await snapshot()).versions.list.map((v) => [v.name, v.auto]);
     const history = win.getByRole('dialog', { name: 'History' });
     const projectMenu = async (item) => {
@@ -43,14 +45,20 @@ async function run(mode) {
 
     step(`[${mode}] a new project starts with its starting version (#1156)`);
     await eventually(async () => assert.deepEqual(await versionNames(), [['Starting version', true]]));
-    assert.equal(await versionsGit(), inGit, inGit ? 'the starting version is in the project’s Git repository' : 'no Git repository is made with the setting off');
+    assert.equal(
+      await versionsGit(),
+      inGit,
+      inGit ? 'the starting version is in the project’s Git repository' : 'no Git repository is made with the setting off'
+    );
 
     step(`[${mode}] save a version from the project menu`);
     const started = Date.now();
     await projectMenu('Save version…');
     const name = history.getByRole('textbox', { name: 'Version name' });
     await name.waitFor();
-    await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Version name', 'the name field has focus'));
+    await eventually(async () =>
+      assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Version name', 'the name field has focus')
+    );
     await win.keyboard.type('Approved by client');
     await win.keyboard.press('Enter');
     await eventually(async () =>
@@ -65,7 +73,11 @@ async function run(mode) {
     await row.waitFor();
     assert.match(await row.innerText(), /Today, \d{1,2}:\d{2}/, 'the row says when it was saved, the day included');
     assert.equal(await name.inputValue(), '', 'the name field is cleared for the next version');
-    assert.equal(await versionsGit(), inGit, inGit ? 'the version is in the project’s Git repository' : 'no Git repository is made with the setting off');
+    assert.equal(
+      await versionsGit(),
+      inGit,
+      inGit ? 'the version is in the project’s Git repository' : 'no Git repository is made with the setting off'
+    );
     assert.equal((await snapshot()).versions.list[0].bytes === null, inGit, 'a version in Git frees nothing when deleted');
 
     step(`[${mode}] change the site, then review what restoring the version changes`);
@@ -102,7 +114,10 @@ async function run(mode) {
     await eventually(async () => {
       const s = await snapshot();
       assert.equal(s.state.site.name, 'Redesign');
-      assert.ok(Object.values(s.state.pages).some((p) => p.title === 'Experiments'), 'the page is back');
+      assert.ok(
+        Object.values(s.state.pages).some((p) => p.title === 'Experiments'),
+        'the page is back'
+      );
     });
 
     step(`[${mode}] the versions are still there after closing and reopening the project`);
@@ -112,16 +127,27 @@ async function run(mode) {
     const reopened = await win.evaluate((d) => window.builder.projects.open(d), dir);
     assert.equal(reopened.ok, true, `the project opens: ${reopened.message ?? ''}`);
     await win.waitForSelector('.editor');
-    await eventually(async () => assert.deepEqual((await snapshot()).versions, before, 'the same versions, saved at the same times, holding as much'));
+    await eventually(async () =>
+      assert.deepEqual((await snapshot()).versions, before, 'the same versions, saved at the same times, holding as much')
+    );
 
     step(`[${mode}] delete a version once the author confirms`);
     await projectMenu('Version history…');
     await history.getByRole('tab', { name: 'Saved versions' }).click();
-    if (inGit) await history.locator('.versions-list li', { hasText: 'Restored “Approved by client”' }).getByText(/^Saved automatically after a restore/).waitFor();
+    if (inGit)
+      await history
+        .locator('.versions-list li', { hasText: 'Restored “Approved by client”' })
+        .getByText(/^Saved automatically after a restore/)
+        .waitFor();
     await history.getByRole('button', { name: 'Delete “Approved by client”' }).click();
     const confirm = win.getByRole('dialog', { name: 'Delete saved version?' });
     await confirm.waitFor();
-    if (inGit) assert.match(await confirm.innerText(), /Its snapshot stays in the project’s version history/, 'deleting a version in Git says its snapshot stays');
+    if (inGit)
+      assert.match(
+        await confirm.innerText(),
+        /Its snapshot stays in the project’s version history/,
+        'deleting a version in Git says its snapshot stays'
+      );
     else assert.doesNotMatch(await confirm.innerText(), /version history/, 'deleting a plain version says nothing of history');
     await confirm.getByRole('button', { name: 'Cancel' }).click();
     await confirm.waitFor({ state: 'detached' });
@@ -135,7 +161,11 @@ async function run(mode) {
         ['Starting version', true]
       ])
     );
-    await history.locator('.versions-list li', { hasText: 'Approved by client' }).filter({ hasNotText: 'Before restoring' }).filter({ hasNotText: 'Restored' }).waitFor({ state: 'detached' });
+    await history
+      .locator('.versions-list li', { hasText: 'Approved by client' })
+      .filter({ hasNotText: 'Before restoring' })
+      .filter({ hasNotText: 'Restored' })
+      .waitFor({ state: 'detached' });
     assert.ok(await history.isVisible(), 'History stays open after deleting');
     assert.match(await win.locator('.toast', { hasText: 'Deleted “Approved by client”' }).innerText(), /Deleted/);
 

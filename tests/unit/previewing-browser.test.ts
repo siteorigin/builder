@@ -28,13 +28,22 @@ const ENTRY = [
 ].join('\n');
 
 /** The editor's stylesheets that hold the rules: the notices', the seams', the canvas frame's. */
-const STYLES = ['styles/primitives.css', 'styles/layout.css', 'panels/Canvas.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
+const STYLES = ['styles/primitives.css', 'styles/layout.css', 'panels/Canvas.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
 
 async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    plugins: [{ name: 'previewing', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    plugins: [
+      {
+        name: 'previewing',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
     build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
@@ -74,7 +83,10 @@ describe.skipIf(!browserInstalled)('the editor’s state on the body', { timeout
   });
 
   /** Where the notices sit, once the page (and the foot's observers) have taken in the last change. */
-  const notices = () => page.evaluate<string>("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(getComputedStyle(document.querySelector('.toasts')).bottom))))");
+  const notices = () =>
+    page.evaluate<string>(
+      "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(getComputedStyle(document.querySelector('.toasts')).bottom))))"
+    );
   const inert = (id: string, on: boolean) => page.evaluate(`document.getElementById(${JSON.stringify(id)}).inert = ${on}`);
 
   it('keeps the notices above the canvas’s foot exactly while it holds something and is not inert', async () => {

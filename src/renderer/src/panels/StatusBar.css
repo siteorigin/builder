@@ -1,287 +1,1265 @@
 @layer components {
-  .status-bar { display: flex; align-items: center; gap: 12px; padding: 0 12px 0 14px; font-size: 12px; color: var(--text-2); background: var(--panel); border-top: 1px solid var(--border); }
-  .status-bar > button, .status-bar .crumbs button { border: 0; background: transparent; color: inherit; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 6px; border-radius: var(--r-sm); font-size: 12px; transition: background 120ms, color 120ms; }
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px 0 14px;
+    font-size: 12px;
+    color: var(--text-2);
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+  }
+  .status-bar > button,
+  .status-bar .crumbs button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    font-size: 12px;
+    transition:
+      background 120ms,
+      color 120ms;
+  }
   /* The bar's own items never wrap or squeeze: the selection path is what gives way in a narrow window. */
-  .status-bar > button, .status-bar > .preview-status { flex: none; white-space: nowrap; }
+  .status-bar > button,
+  .status-bar > .preview-status {
+    flex: none;
+    white-space: nowrap;
+  }
   /* A working or starting preview is reported as text; it becomes a button (with the chevron) once there is something to do. */
-  .status-bar > span.preview-status { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px; }
+  .status-bar > span.preview-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 6px;
+  }
   /* An import being read (#3691): what it has got to gives way in a narrow window, its Cancel never. */
-  .status-bar > .post-read-status { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 2px 0 6px; }
-  .post-read-status > .spinner { flex: none; }
+  .status-bar > .post-read-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 24px;
+    padding: 0 2px 0 6px;
+  }
+  .post-read-status > .spinner {
+    flex: none;
+  }
   /* A long name gives way before how far the read has got does. */
-  .post-read-status > .post-read-name { flex: 0 1 auto; min-width: 3em; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .post-read-status > .post-read-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .post-read-status > .post-read-cancel { flex: none; border: 0; background: transparent; color: var(--text); height: 22px; padding: 0 6px; border-radius: var(--r-sm); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
-  .post-read-status > .post-read-cancel:hover { background: var(--hover); }
-  .status-bar > button:hover, .status-bar .crumbs button:hover { background: var(--hover); color: var(--text); }
-  .status-bar > button svg, .status-bar .crumbs svg, .status-bar > .row svg { width: 13px; height: 13px; }
-  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
-  .status-dot.ready { background: var(--green); }
-  .status-dot.stopped { background: var(--text-3); }
+  .post-read-status > .post-read-name {
+    flex: 0 1 auto;
+    min-width: 3em;
+    max-width: 24ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .post-read-status > .post-read-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .post-read-status > .post-read-cancel {
+    flex: none;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    height: 22px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    font-size: 12px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .post-read-status > .post-read-cancel:hover {
+    background: var(--hover);
+  }
+  .status-bar > button:hover,
+  .status-bar .crumbs button:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .status-bar > button svg,
+  .status-bar .crumbs svg,
+  .status-bar > .row svg {
+    width: 13px;
+    height: 13px;
+  }
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+  .status-dot.ready {
+    background: var(--green);
+  }
+  .status-dot.stopped {
+    background: var(--text-3);
+  }
   /* Busy is a ring, ready and broken are solid: the dots differ in shape as well as hue. Busy takes the accent, like
      every spinner, so a preview that is still starting never reads as a warning. */
-  .status-dot.busy { background: transparent; box-shadow: inset 0 0 0 2px var(--accent); }
-  .status-dot.error { background: var(--red); }
-  .crumbs { display: flex; align-items: center; min-width: 0; overflow: hidden; }
-  .crumbs ol { display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+  .status-dot.busy {
+    background: transparent;
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .status-dot.error {
+    background: var(--red);
+  }
+  .crumbs {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .crumbs ol {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
   /* Ancestors shorten first; the selected element and its parent (the last two items) give way last, so the
      parent stays readable and reachable however deep the path. */
-  .crumbs li { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 8 auto; }
-  .crumbs li:nth-last-child(-n + 2) { flex: 0 1 auto; }
-  .crumbs li:last-child { max-width: 360px; }
-  .crumbs svg { width: 11px; height: 11px; color: var(--text-3); flex: none; }
-  .status-bar .crumbs button { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; color: var(--text-2); }
-  .status-bar .crumbs button:hover { color: var(--text); }
-  .status-bar .crumbs button[aria-current] { color: var(--text); font-weight: 600; }
+  .crumbs li {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    flex: 0 8 auto;
+  }
+  .crumbs li:nth-last-child(-n + 2) {
+    flex: 0 1 auto;
+  }
+  .crumbs li:last-child {
+    max-width: 360px;
+  }
+  .crumbs svg {
+    width: 11px;
+    height: 11px;
+    color: var(--text-3);
+    flex: none;
+  }
+  .status-bar .crumbs button {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 24px;
+    color: var(--text-2);
+  }
+  .status-bar .crumbs button:hover {
+    color: var(--text);
+  }
+  .status-bar .crumbs button[aria-current] {
+    color: var(--text);
+    font-weight: 600;
+  }
   /* Project health: each severity has its own glyph and words. Problems (and a failed preview) rest on a soft red
      ground with a full ring, so a blocker stands apart from a warning before anything is hovered; warnings stay text. */
-  .status-bar .problems .tally ~ .tally { margin-left: 5px; }
-  .status-bar .problems .tally { display: inline-flex; align-items: center; gap: 5px; }
-  .status-bar .problems .tally.ok svg { color: var(--green); }
-  .status-bar .tally.error, .status-bar .tally.error svg { color: var(--red); font-weight: 600; }
-  .status-bar .tally.warn, .status-bar .tally.warn svg { color: var(--amber); font-weight: 600; }
-  .status-bar .problems.error .tally.warn { font-weight: 500; }
+  .status-bar .problems .tally ~ .tally {
+    margin-left: 5px;
+  }
+  .status-bar .problems .tally {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .status-bar .problems .tally.ok svg {
+    color: var(--green);
+  }
+  .status-bar .tally.error,
+  .status-bar .tally.error svg {
+    color: var(--red);
+    font-weight: 600;
+  }
+  .status-bar .tally.warn,
+  .status-bar .tally.warn svg {
+    color: var(--amber);
+    font-weight: 600;
+  }
+  .status-bar .problems.error .tally.warn {
+    font-weight: 500;
+  }
   /* Sample content still on the website: counted after the warnings in the bar's own neutral ink, never a hue, so a
      brand-new starter does not read as a broken one and a real warning keeps the colour to itself. */
-  .status-bar .tally.sample { font-weight: 400; }
-  .status-bar .tally.sample svg { color: var(--text-2); }
+  .status-bar .tally.sample {
+    font-weight: 400;
+  }
+  .status-bar .tally.sample svg {
+    color: var(--text-2);
+  }
   /* The ring is the control's edge: 3:1 or more against the fill and the bar in both themes; hover takes it to full red. */
-  .status-bar .problems.error, .status-bar .preview-status.error { background: var(--red-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 75%, transparent); }
-  .status-bar .problems.error:hover, .status-bar .preview-status.error:hover { background: var(--red-soft); box-shadow: inset 0 0 0 1px var(--red); }
-  .status-bar .problems.warn:hover { background: var(--amber-soft); }
-  .status-bar .preview-status.error, .status-bar .preview-status.error > svg:not(.go) { color: var(--red); font-weight: 600; }
+  .status-bar .problems.error,
+  .status-bar .preview-status.error {
+    background: var(--red-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 75%, transparent);
+  }
+  .status-bar .problems.error:hover,
+  .status-bar .preview-status.error:hover {
+    background: var(--red-soft);
+    box-shadow: inset 0 0 0 1px var(--red);
+  }
+  .status-bar .problems.warn:hover {
+    background: var(--amber-soft);
+  }
+  .status-bar .preview-status.error,
+  .status-bar .preview-status.error > svg:not(.go) {
+    color: var(--red);
+    font-weight: 600;
+  }
   /* The host's project in a live session is a plain span, not a button: it shares the badge's layout, icon size and amber. */
-  .status-bar > span.read-only { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 6px; font-size: 12px; }
-  .status-bar > span.read-only > svg { width: 13px; height: 13px; }
-  .status-bar > :is(button, span).read-only, .status-bar > :is(button, span).read-only > svg:not(.go), .status-bar > button.dev-themes, .status-bar > button.dev-themes > svg:not(.go) { color: var(--amber); font-weight: 600; }
-  .status-bar > button.read-only:hover, .status-bar > button.dev-themes:hover { background: var(--amber-soft); }
-  .status-bar .preview-status .status-dot { margin: 0 3px; }
-  .status-bar > button .go { width: 11px; height: 11px; margin-left: -2px; color: var(--text-3); }
-  .status-sep { flex: none; width: 1px; height: 14px; background: var(--border-strong); }
-  .status-bar .crumbs button.more { display: inline-grid; place-items: center; width: 26px; padding: 0; }
-  .crumbs li:has(> .more) { flex: none; }
+  .status-bar > span.read-only {
+    flex: none;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 6px;
+    font-size: 12px;
+  }
+  .status-bar > span.read-only > svg {
+    width: 13px;
+    height: 13px;
+  }
+  .status-bar > :is(button, span).read-only,
+  .status-bar > :is(button, span).read-only > svg:not(.go),
+  .status-bar > button.dev-themes,
+  .status-bar > button.dev-themes > svg:not(.go) {
+    color: var(--amber);
+    font-weight: 600;
+  }
+  .status-bar > button.read-only:hover,
+  .status-bar > button.dev-themes:hover {
+    background: var(--amber-soft);
+  }
+  .status-bar .preview-status .status-dot {
+    margin: 0 3px;
+  }
+  .status-bar > button .go {
+    width: 11px;
+    height: 11px;
+    margin-left: -2px;
+    color: var(--text-3);
+  }
+  .status-sep {
+    flex: none;
+    width: 1px;
+    height: 14px;
+    background: var(--border-strong);
+  }
+  .status-bar .crumbs button.more {
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    padding: 0;
+  }
+  .crumbs li:has(> .more) {
+    flex: none;
+  }
   /* High contrast keeps the frame on a blocker and the preview's dot, which are otherwise drawn with fills and shadows. */
   @media (forced-colors: active) {
-    .status-bar .problems.error, .status-bar .preview-status.error { box-shadow: none; border: 1px solid ButtonText; }
-    .status-dot { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; }
-    .status-dot.ready, .status-dot.error { background: CanvasText; }
-    .status-dot.busy { box-shadow: none; border: 2px solid Highlight; }
+    .status-bar .problems.error,
+    .status-bar .preview-status.error {
+      box-shadow: none;
+      border: 1px solid ButtonText;
+    }
+    .status-dot {
+      forced-color-adjust: none;
+      border: 1px solid CanvasText;
+      background: Canvas;
+    }
+    .status-dot.ready,
+    .status-dot.error {
+      background: CanvasText;
+    }
+    .status-dot.busy {
+      box-shadow: none;
+      border: 2px solid Highlight;
+    }
   }
-  .status-bar .crumbs button.more svg { width: 14px; height: 14px; color: var(--text-2); }
-
+  .status-bar .crumbs button.more svg {
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+  }
 
   /* Project health: the versions of a file in conflict, or a saved copy, shown on request. One block per line, each
      wrapping under its own indent; the lines that differ from the version compared carry an amber bar and tint (a
      shape as well as a hue), and the caption counts them. */
-  .versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
-  .version-pane { margin: 0; min-width: 0; align-self: stretch; display: flex; flex-direction: column; gap: 4px; }
+  .versions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 8px;
+  }
+  .version-pane {
+    margin: 0;
+    min-width: 0;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
   /* The count always has its own line, so two compared panes start their text at the same height. */
-  .version-pane figcaption { display: flex; flex-direction: column; gap: 1px; font-size: 12px; font-weight: 600; line-height: 1.45; color: var(--text-2); }
-  .version-count { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); }
-  .version-pane .code-view { position: relative; height: auto; max-height: calc(12.5lh + 16px); padding: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--raised); }
-  .version-pane .code-view:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .version-line { display: block; padding: 0 12px 0 calc(12px + var(--indent, 0ch)); text-indent: calc(-1 * var(--indent, 0ch)); }
-  .version-line.changed { background: var(--amber-soft); box-shadow: inset 3px 0 0 var(--amber); }
+  .version-pane figcaption {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .version-count {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  .version-pane .code-view {
+    position: relative;
+    height: auto;
+    max-height: calc(12.5lh + 16px);
+    padding: 8px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--raised);
+  }
+  .version-pane .code-view:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  .version-line {
+    display: block;
+    padding: 0 12px 0 calc(12px + var(--indent, 0ch));
+    text-indent: calc(-1 * var(--indent, 0ch));
+  }
+  .version-line.changed {
+    background: var(--amber-soft);
+    box-shadow: inset 3px 0 0 var(--amber);
+  }
   /* Where the other version has lines this one doesn't: a rule across the gap. */
-  .version-line.gap-before { box-shadow: inset 0 2px 0 var(--amber); }
-  .version-line.gap-after { box-shadow: inset 0 -2px 0 var(--amber); }
+  .version-line.gap-before {
+    box-shadow: inset 0 2px 0 var(--amber);
+  }
+  .version-line.gap-after {
+    box-shadow: inset 0 -2px 0 var(--amber);
+  }
   /* For a file changed in several places: the count's own way to the next one. */
-  .version-next { display: inline-flex; align-items: center; gap: 3px; margin-left: -4px; padding: 0 4px; height: 18px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--accent-text); font: inherit; font-weight: 600; }
-  .version-next:hover { background: var(--hover); }
-  .version-next:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .version-next svg { width: 12px; height: 12px; }
-  .version-step { font-weight: 500; font-variant-numeric: tabular-nums; }
-  .version-missing { margin: 0; padding: 8px 12px; border: 1px dashed var(--border-strong); border-radius: var(--r-sm); font-size: 12px; line-height: 1.45; color: var(--text-2); }
+  .version-next {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-left: -4px;
+    padding: 0 4px;
+    height: 18px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--accent-text);
+    font: inherit;
+    font-weight: 600;
+  }
+  .version-next:hover {
+    background: var(--hover);
+  }
+  .version-next:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  .version-next svg {
+    width: 12px;
+    height: 12px;
+  }
+  .version-step {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .version-missing {
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-sm);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
 
-  .status-bar > button.row { height: 24px; }
+  .status-bar > button.row {
+    height: 24px;
+  }
 
-
-  .crumbs button.def { color: var(--plum) !important; font-weight: 600; }
+  .crumbs button.def {
+    color: var(--plum) !important;
+    font-weight: 600;
+  }
   /* A placed component in the path: marked with the component icon, plum when it was made in this project. */
-  .status-bar .crumbs button .crumb-mark { display: inline; width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; color: var(--text-3); }
-  .status-bar .crumbs button.custom .crumb-mark { color: var(--plum); }
-  .status-bar :focus-visible, .crumbs :focus-visible { outline-offset: -2px; }
+  .status-bar .crumbs button .crumb-mark {
+    display: inline;
+    width: 11px;
+    height: 11px;
+    margin-right: 4px;
+    vertical-align: -1px;
+    color: var(--text-3);
+  }
+  .status-bar .crumbs button.custom .crumb-mark {
+    color: var(--plum);
+  }
+  .status-bar :focus-visible,
+  .crumbs :focus-visible {
+    outline-offset: -2px;
+  }
 
   /* ---------- Project health dialog: a summary, then one list per severity, most urgent first ----------
      The summary's badge carries the overall state with its glyph (red problems, amber warnings, green fine), in the
      shape of the confirmation badge. Group titles carry their count in the same hue. Problems sit in a card with a
      red-tinted ring, warnings in a plain raised card, and the quiet groups (notes, updates, saved copies, the website
      tools) flat on the panel, so the eye reaches what blocks work first and a healthy row never competes with it. */
-  .health-body { display: flex; flex-direction: column; gap: 18px; }
-  .health-summary { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border-strong); font-size: 13px; line-height: 1.45; color: var(--text-2); outline: none; }
-  .modal .health-summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .health-badge { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--green-soft); color: var(--green); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent); }
-  .health-summary.danger .health-badge { background: var(--red-soft); color: var(--red); }
-  .health-summary.warn .health-badge { background: var(--amber-soft); color: var(--amber); }
-  .health-summary.busy .health-badge { background: var(--accent-soft); color: var(--accent-text); }
-  .health-badge svg { width: 17px; height: 17px; }
-  .health-badge .spinner { width: 16px; height: 16px; border-color: color-mix(in srgb, var(--accent) 22%, transparent); border-top-color: var(--accent); }
-  .health-summary-text { min-width: 0; display: flex; flex-direction: column; gap: 9px; }
-  .health-summary-text p { margin: 0; text-wrap: pretty; }
-  .health-summary strong { display: block; margin-bottom: 1px; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--text); }
+  .health-body {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .health-summary {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-2);
+    outline: none;
+  }
+  .modal .health-summary:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .health-badge {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--green-soft);
+    color: var(--green);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent);
+  }
+  .health-summary.danger .health-badge {
+    background: var(--red-soft);
+    color: var(--red);
+  }
+  .health-summary.warn .health-badge {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+  .health-summary.busy .health-badge {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .health-badge svg {
+    width: 17px;
+    height: 17px;
+  }
+  .health-badge .spinner {
+    width: 16px;
+    height: 16px;
+    border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+    border-top-color: var(--accent);
+  }
+  .health-summary-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .health-summary-text p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .health-summary strong {
+    display: block;
+    margin-bottom: 1px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text);
+  }
   /* With several lists, the summary leads to each: a control, so it takes the 3:1 control edge. */
-  .health-jumps { display: flex; flex-wrap: wrap; gap: 6px; }
-  .health-jump { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: var(--r-sm); border: 1px solid var(--border-control); background: var(--raised); color: var(--text); font-size: 12px; font-weight: 500; transition: background 120ms; }
-  .health-jump:hover { background: var(--hover); }
-  .health-jump svg { width: 13px; height: 13px; flex: none; }
-  .health-jump.danger svg { color: var(--red); }
-  .health-jump.warn svg { color: var(--amber); }
-  .health-jump-count { font-variant-numeric: tabular-nums; color: var(--text-2); }
-  .health-jump svg.health-jump-go { width: 12px; height: 12px; margin-right: -2px; color: var(--text-3); }
-  .health-jump:hover svg.health-jump-go { color: var(--text-2); }
-  .health-callout { align-items: flex-start; padding: 10px 14px; border-radius: var(--r-md); }
-  .health-callout > svg { margin-top: 2px; }
-  .health-callout .btn { flex: none; align-self: center; }
-  .health-group h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text); scroll-margin-top: 8px; }
+  .health-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .health-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-control);
+    background: var(--raised);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    transition: background 120ms;
+  }
+  .health-jump:hover {
+    background: var(--hover);
+  }
+  .health-jump svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  .health-jump.danger svg {
+    color: var(--red);
+  }
+  .health-jump.warn svg {
+    color: var(--amber);
+  }
+  .health-jump-count {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  .health-jump svg.health-jump-go {
+    width: 12px;
+    height: 12px;
+    margin-right: -2px;
+    color: var(--text-3);
+  }
+  .health-jump:hover svg.health-jump-go {
+    color: var(--text-2);
+  }
+  .health-callout {
+    align-items: flex-start;
+    padding: 10px 14px;
+    border-radius: var(--r-md);
+  }
+  .health-callout > svg {
+    margin-top: 2px;
+  }
+  .health-callout .btn {
+    flex: none;
+    align-self: center;
+  }
+  .health-group h3 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    scroll-margin-top: 8px;
+  }
   /* A group whose heading carries an action for the whole group (Keep all), at the heading's end. */
-  .health-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
-  .health-group-head > h3 { margin: 0; }
-  .health-group h3:focus { outline: none; }
-  .health-group h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-xs); }
-  .health-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .health-group.danger .health-count { background: var(--red-soft); color: var(--red-ink); }
-  .health-group.warn .health-count { background: var(--amber-soft); color: var(--amber); }
-  .health-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-sm); overflow: hidden; }
-  .health-group.danger .health-list { border-color: color-mix(in srgb, var(--red) 40%, var(--border-strong)); }
-  :root:where([data-appearance='dark']) .health-group.danger .health-list { border-color: color-mix(in srgb, var(--red) 45%, transparent); }
-  :is(.health-group.quiet, .seo-notes) .health-list { background: transparent; box-shadow: none; border-color: var(--border-strong); }
-  .health-list > li + li, .health-place .health-row + .health-row { border-top: 1px solid var(--border); }
+  .health-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 8px;
+  }
+  .health-group-head > h3 {
+    margin: 0;
+  }
+  .health-group h3:focus {
+    outline: none;
+  }
+  .health-group h3:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-xs);
+  }
+  .health-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .health-group.danger .health-count {
+    background: var(--red-soft);
+    color: var(--red-ink);
+  }
+  .health-group.warn .health-count {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+  .health-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .health-group.danger .health-list {
+    border-color: color-mix(in srgb, var(--red) 40%, var(--border-strong));
+  }
+  :root:where([data-appearance='dark']) .health-group.danger .health-list {
+    border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  }
+  :is(.health-group.quiet, .seo-notes) .health-list {
+    background: transparent;
+    box-shadow: none;
+    border-color: var(--border-strong);
+  }
+  .health-list > li + li,
+  .health-place .health-row + .health-row {
+    border-top: 1px solid var(--border);
+  }
   /* Items about one page or component are listed under its name, so the name is read once, not on every row. */
-  .health-place > h4 { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; margin: 0; padding: 6px 14px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--text-2); background: var(--panel-2); border-bottom: 1px solid var(--border); }
-  .health-place > h4 svg { width: 13px; height: 13px; flex: none; color: var(--text-3); }
+  .health-place > h4 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    margin: 0;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-2);
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .health-place > h4 svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--text-3);
+  }
   /* Items about no one place, after a place's, start below a heavier rule, so they never read as that place's (#2821). */
-  .health-list > .health-place + .health-row { border-top: 2px solid var(--border-strong); padding-top: 15px; }
-  .health-place > ul { list-style: none; margin: 0; padding: 0; }
-  .health-place-note { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 0 14px 7px; font-size: 12px; line-height: 1.45; color: var(--text-2); background: var(--panel-2); border-bottom: 1px solid var(--border); }
-  .health-place-note svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--text-3); }
-  .health-place:has(> .health-place-note) > h4 { border-bottom: 0; padding-bottom: 2px; }
-  .health-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 6px 12px; align-items: start; padding: 11px 14px; font-size: 13px; line-height: 1.5; color: var(--text); }
-  .health-icon { display: flex; height: 20px; align-items: center; color: var(--text-3); }
-  .health-icon svg { width: 15px; height: 15px; }
-  .health-icon .spinner { width: 13px; height: 13px; }
-  .health-row.danger .health-icon { color: var(--red); }
-  .health-row.warn .health-icon { color: var(--amber); }
-  .health-text { min-width: 0; max-width: 72ch; text-wrap: pretty; overflow-wrap: anywhere; }
-  .health-text strong { font-weight: 600; }
-  .health-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; margin-top: -3px; }
-  :is(.health-actions, .health-choice, .health-copy) .btn svg { width: 13px; height: 13px; }
-  .health-path { display: block; width: fit-content; max-width: 100%; margin-top: 5px; padding: 1px 6px; border-radius: var(--r-xs); background: var(--panel-2); font-family: var(--mono); font-size: 11px; line-height: 1.6; color: var(--text-2); overflow-wrap: anywhere; user-select: text; }
-  .health-hint { display: block; margin: 4px 0 0; font-size: 12px; color: var(--text-2); }
-  .health-note { display: flex; align-items: flex-start; gap: 6px; max-width: 72ch; margin: -2px 0 8px; font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
-  .health-note svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--text-3); }
-  .health-below { grid-column: 2 / -1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-  .health-below:empty { display: none; }
-  .health-below > .health-path { margin-top: -2px; }
-  .health-inline-result { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-  .health-inline-result > .health-hint { margin: 0; }
-  .health-recheck { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
+  .health-list > .health-place + .health-row {
+    border-top: 2px solid var(--border-strong);
+    padding-top: 15px;
+  }
+  .health-place > ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .health-place-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    padding: 0 14px 7px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .health-place-note svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .health-place:has(> .health-place-note) > h4 {
+    border-bottom: 0;
+    padding-bottom: 2px;
+  }
+  .health-row {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    align-items: start;
+    padding: 11px 14px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text);
+  }
+  .health-icon {
+    display: flex;
+    height: 20px;
+    align-items: center;
+    color: var(--text-3);
+  }
+  .health-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+  .health-icon .spinner {
+    width: 13px;
+    height: 13px;
+  }
+  .health-row.danger .health-icon {
+    color: var(--red);
+  }
+  .health-row.warn .health-icon {
+    color: var(--amber);
+  }
+  .health-text {
+    min-width: 0;
+    max-width: 72ch;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .health-text strong {
+    font-weight: 600;
+  }
+  .health-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 6px;
+    margin-top: -3px;
+  }
+  :is(.health-actions, .health-choice, .health-copy) .btn svg {
+    width: 13px;
+    height: 13px;
+  }
+  .health-path {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 5px;
+    padding: 1px 6px;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .health-hint {
+    display: block;
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .health-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: 72ch;
+    margin: -2px 0 8px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .health-note svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .health-below {
+    grid-column: 2 / -1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .health-below:empty {
+    display: none;
+  }
+  .health-below > .health-path {
+    margin-top: -2px;
+  }
+  .health-inline-result {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .health-inline-result > .health-hint {
+    margin: 0;
+  }
+  .health-recheck {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 0;
+  }
   /* Packages (#1480): the name to add, with its button beside it. */
-  .packages-add { display: flex; flex-direction: column; gap: 4px; }
-  .packages-add .field-label { margin: 0; }
-  .packages-add-row { display: flex; align-items: center; gap: 6px; }
-  .packages-add-row .input { flex: 1; min-width: 0; max-width: 36ch; }
+  .packages-add {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .packages-add .field-label {
+    margin: 0;
+  }
+  .packages-add-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .packages-add-row .input {
+    flex: 1;
+    min-width: 0;
+    max-width: 36ch;
+  }
   /* A file conflict's two choices, each beside what it does, on equal footing: either version can be recovered. */
-  .health-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
-  .health-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 9px 10px 10px; border-radius: var(--r-sm); background: var(--panel-2); border: 1px solid var(--border); }
-  .health-choice > span { font-size: 12px; line-height: 1.45; color: var(--text-2); text-wrap: pretty; }
+  .health-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 8px;
+  }
+  .health-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 9px 10px 10px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .health-choice > span {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
   /* A generated file has one way back: its button and what it does share a line rather than a half-empty card. */
-  .health-choices:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
-  .health-choice:only-child { flex-direction: row; align-items: center; gap: 12px; }
-  .health-choice:only-child > .btn { flex: none; }
+  .health-choices:has(> :only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .health-choice:only-child {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .health-choice:only-child > .btn {
+    flex: none;
+  }
   /* Compared: each version sits in the card of the choice that uses it, so the text read and the button under it
      always belong together. A generated file's edit, with no choice of its own, is shown in a dashed card beside. */
-  .health-choices.compared { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .health-choices.compared {
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
   /* The cards share their rows (caption, text, button, what it does, a refusal), so a longer caption on one side never
      pushes its text and button out of step with the other's. */
-  .health-choices.compared > .health-choice { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 6px; justify-items: start; align-content: start; }
-  .health-choices.compared > .health-choice > .version-pane { display: contents; }
-  .health-choices.compared > .health-choice > .version-pane > * { justify-self: stretch; }
-  .health-choices.compared .version-pane > .code-view { margin-bottom: 2px; }
-  .health-choice.view-only { background: transparent; border-style: dashed; border-color: var(--border-strong); }
-  .versions.attempted { grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: -2px; }
-  .versions.attempted > .health-hint { margin: 0; }
+  .health-choices.compared > .health-choice {
+    display: grid;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+    row-gap: 6px;
+    justify-items: start;
+    align-content: start;
+  }
+  .health-choices.compared > .health-choice > .version-pane {
+    display: contents;
+  }
+  .health-choices.compared > .health-choice > .version-pane > * {
+    justify-self: stretch;
+  }
+  .health-choices.compared .version-pane > .code-view {
+    margin-bottom: 2px;
+  }
+  .health-choice.view-only {
+    background: transparent;
+    border-style: dashed;
+    border-color: var(--border-strong);
+  }
+  .versions.attempted {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin-top: -2px;
+  }
+  .versions.attempted > .health-hint {
+    margin: 0;
+  }
   /* A control that is working says so on itself: a small spinner in place of its glyph. */
-  :is(.health-actions, .health-choice, .health-inline-actions) .btn .spinner { width: 12px; height: 12px; border-width: 1.5px; }
+  :is(.health-actions, .health-choice, .health-inline-actions) .btn .spinner {
+    width: 12px;
+    height: 12px;
+    border-width: 1.5px;
+  }
   /* Saved copies: under the day each was saved. */
-  .saved-day > h4 { color: var(--text); }
-  .health-details { font-size: 12px; color: var(--text-2); }
-  .health-details-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-left: 20px; }
-  .health-details pre { display: flex; flex-direction: column; align-self: stretch; max-height: 200px; overflow: auto; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel-2); font-family: var(--mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; color: var(--text-2); }
+  .saved-day > h4 {
+    color: var(--text);
+  }
+  .health-details {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .health-details-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding-left: 20px;
+  }
+  .health-details pre {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    max-height: 200px;
+    overflow: auto;
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    color: var(--text-2);
+  }
   /* One block per log line: a long line wraps under its own start, never as if it were a new line. */
-  .health-log-line { display: block; padding-left: 2ch; text-indent: -2ch; }
-  .health-terms { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; line-height: 1.45; }
-  .health-terms dt { grid-column: 1; font-weight: 600; color: var(--text); }
-  .health-terms dd { grid-column: 2; margin: 0; }
+  .health-log-line {
+    display: block;
+    padding-left: 2ch;
+    text-indent: -2ch;
+  }
+  .health-terms {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 14px;
+    margin: 0;
+    line-height: 1.45;
+  }
+  .health-terms dt {
+    grid-column: 1;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .health-terms dd {
+    grid-column: 2;
+    margin: 0;
+  }
   /* Search & AI readiness: its own summary, its filters, then its findings under each pillar's name. */
-  .seo-readiness-summary.ok > svg { color: var(--green); }
-  .seo-readiness-summary.warn > svg { color: var(--amber); }
-  .seo-readiness-summary strong { font-weight: 600; color: var(--text); }
-  .seo-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 8px; font-size: 12px; color: var(--text-2); }
-  .seo-filters label { font-weight: 600; color: var(--text); }
-  .seo-filters .select { width: auto; max-width: 100%; }
-  .seo-filters .select + label { margin-left: 6px; }
-  .seo-showing { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .seo-readiness-summary.ok > svg {
+    color: var(--green);
+  }
+  .seo-readiness-summary.warn > svg {
+    color: var(--amber);
+  }
+  .seo-readiness-summary strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .seo-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0 0 8px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .seo-filters label {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .seo-filters .select {
+    width: auto;
+    max-width: 100%;
+  }
+  .seo-filters .select + label {
+    margin-left: 6px;
+  }
+  .seo-showing {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
   /* One item about several elements of a page: the sections it is in, each leading to its own. */
-  .health-places { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: -2px; }
-  .health-places-label { margin-right: 2px; font-size: 12px; color: var(--text-2); }
+  .health-places {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: -2px;
+  }
+  .health-places-label {
+    margin-right: 2px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   /* Search & AI notes wait, folded, below what needs fixing. */
-  .seo-notes { margin-top: 10px; font-size: 12px; color: var(--text-2); }
-  .seo-notes > .health-note { margin: 4px 0 8px; }
-  .seo-readiness .health-details-body { max-width: 72ch; line-height: 1.45; text-wrap: pretty; }
+  .seo-notes {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .seo-notes > .health-note {
+    margin: 4px 0 8px;
+  }
+  .seo-readiness .health-details-body {
+    max-width: 72ch;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
   /* Pages sharing one description: each page's own way to its fix, the names in one column and their actions lined
      up beside them, however long a name is (to a point). */
-  .seo-shared-pages { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: fit-content(28ch) minmax(0, 1fr); gap: 4px 10px; align-items: center; }
-  .seo-shared-pages > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
-  .seo-shared-name { min-width: 0; font-size: 12px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-  .seo-shared-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-  .seo-readiness .health-row .health-hint { color: var(--text-2); }
+  .seo-shared-pages {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: fit-content(28ch) minmax(0, 1fr);
+    gap: 4px 10px;
+    align-items: center;
+  }
+  .seo-shared-pages > li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+  .seo-shared-name {
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .seo-shared-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+  .seo-readiness .health-row .health-hint {
+    color: var(--text-2);
+  }
   /* Performance: what the last export measured, its actions under its summary, each page's files below its row. */
-  .perf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; }
-  .performance-readiness .health-hint { display: block; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .performance-readiness .health-details-body { max-width: 80ch; line-height: 1.45; }
-  .performance-readiness .health-terms dd { overflow-wrap: anywhere; }
-  .perf-findings { align-self: stretch; }
-  .health-copy { display: flex; align-items: center; gap: 8px; }
-  .health-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 1px; }
-  .health-inline-actions .btn svg:not(.disclosure-mark) { width: 13px; height: 13px; }
+  .perf-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin: 0 0 8px;
+  }
+  .performance-readiness .health-hint {
+    display: block;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .performance-readiness .health-details-body {
+    max-width: 80ch;
+    line-height: 1.45;
+  }
+  .performance-readiness .health-terms dd {
+    overflow-wrap: anywhere;
+  }
+  .perf-findings {
+    align-self: stretch;
+  }
+  .health-copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .health-inline-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: 1px;
+  }
+  .health-inline-actions .btn svg:not(.disclosure-mark) {
+    width: 13px;
+    height: 13px;
+  }
   /* Held while an action runs: it keeps focus, takes the shared unavailable face, and does nothing. */
-  .health-body .btn[aria-disabled='true'] { cursor: not-allowed; }
-  @media (prefers-reduced-motion: reduce) { .health-jump { transition: none; } }
-  @media (forced-colors: active) { .health-badge, .health-count { box-shadow: none; border: 1px solid CanvasText; } }
+  .health-body .btn[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .health-jump {
+      transition: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .health-badge,
+    .health-count {
+      box-shadow: none;
+      border: 1px solid CanvasText;
+    }
+  }
 
   /* ---------- Sample content: the author's to replace or keep, after everything that needs fixing ----------
      A quiet group (flat on the panel, neutral ink, no hue): each place a whole-row fold with its count and its own Keep,
      its items under the section that shows them, one line each: what holds it, then the words it still shows. */
-  .health-samples > .health-note { margin-top: -4px; }
+  .health-samples > .health-note {
+    margin-top: -4px;
+  }
   /* Clipped without becoming a scroller, so an open place's row stays in view while its items scroll under it. */
-  .health-samples > .health-list { overflow: clip; }
-  .sample-area-head { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 6px; background: var(--panel); }
+  .health-samples > .health-list {
+    overflow: clip;
+  }
+  .sample-area-head {
+    position: sticky;
+    top: -4px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 14px 4px 6px;
+    background: var(--panel);
+  }
   /* The group's Keep all, each place's Keep and each item's Keep as is end on one line, the rows' own edge. */
-  .health-samples > .health-group-head > .btn { margin-right: 14px; }
-  .sample-area:has(> .sample-area-body:not([hidden])) > .sample-area-head { border-bottom: 1px solid var(--border); }
-  .sample-area-head > h4 { flex: 1; min-width: 0; margin: 0; font: inherit; }
-  .sample-area-toggle { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font-size: 13px; font-weight: 600; text-align: left; }
-  .sample-area-toggle:hover { background: var(--hover); }
-  .sample-area-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-  .sample-area-toggle > svg:not(.disclosure-mark) { width: 14px; height: 14px; flex: none; color: var(--text-3); }
-  .sample-area-name { min-width: 0; overflow-wrap: anywhere; }
-  .sample-area-head > .btn { flex: none; }
-  .sample-section + .sample-section { border-top: 1px solid var(--border); }
-  .sample-section > h5 { margin: 0; padding: 8px 14px 0 42px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere; }
-  .sample-section > ul { list-style: none; margin: 0; padding: 0; }
-  .health-samples .health-row { align-items: center; padding: 7px 14px; }
-  .health-samples .health-row .health-icon { height: auto; }
-  .health-samples .health-icon svg { width: 14px; height: 14px; }
-  .health-samples .health-actions { margin-top: 0; }
+  .health-samples > .health-group-head > .btn {
+    margin-right: 14px;
+  }
+  .sample-area:has(> .sample-area-body:not([hidden])) > .sample-area-head {
+    border-bottom: 1px solid var(--border);
+  }
+  .sample-area-head > h4 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font: inherit;
+  }
+  .sample-area-toggle {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-height: 30px;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .sample-area-toggle:hover {
+    background: var(--hover);
+  }
+  .sample-area-toggle:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .sample-area-toggle > svg:not(.disclosure-mark) {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .sample-area-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .sample-area-head > .btn {
+    flex: none;
+  }
+  .sample-section + .sample-section {
+    border-top: 1px solid var(--border);
+  }
+  .sample-section > h5 {
+    margin: 0;
+    padding: 8px 14px 0 42px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .sample-section > ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .health-samples .health-row {
+    align-items: center;
+    padding: 7px 14px;
+  }
+  .health-samples .health-row .health-icon {
+    height: auto;
+  }
+  .health-samples .health-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+  .health-samples .health-actions {
+    margin-top: 0;
+  }
   /* What holds it, then the words it still shows on what is left of the line (all of them in its tooltip). */
-  .health-samples .health-text { display: flex; align-items: baseline; gap: 10px; max-width: none; }
-  .sample-what { flex: none; max-width: 50%; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
-  .sample-words { flex: 1; display: flex; min-width: 0; white-space: nowrap; color: var(--text-2); }
-  .sample-quote { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .health-samples .health-text {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    max-width: none;
+  }
+  .sample-what {
+    flex: none;
+    max-width: 50%;
+    font-weight: 500;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .sample-words {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .sample-quote {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* With focus in its row (tabbing through Go to field and Keep as is), the item shows all of its words. */
-  .health-samples .health-row:focus-within .sample-words { display: block; white-space: normal; }
-  .health-samples .health-row:focus-within .sample-quote { overflow: visible; }
+  .health-samples .health-row:focus-within .sample-words {
+    display: block;
+    white-space: normal;
+  }
+  .health-samples .health-row:focus-within .sample-quote {
+    overflow: visible;
+  }
   /* The last keep of sample content and its Undo, at the start of the dialog's footer, until undone or replaced. */
-  .health-receipt { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; font-size: 12px; color: var(--text-2); }
-  .health-receipt-text { min-width: 0; overflow-wrap: anywhere; }
+  .health-receipt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin-right: auto;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .health-receipt-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
 }

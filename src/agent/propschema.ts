@@ -21,7 +21,10 @@ export const LINK_HELP_MARK = 'an https:// URL, mailto:, tel:, #anchor';
 /** The same image shape, shared by reference where one schema covers many components. */
 export const IMAGE_SCHEMA: JsonSchema = {
   type: 'object',
-  properties: { assetId: { type: ['string', 'null'], description: 'An ID from search_assets, or null.' }, alt: { type: 'string', maxLength: TEXT_LIMITS.imageAlt } },
+  properties: {
+    assetId: { type: ['string', 'null'], description: 'An ID from search_assets, or null.' },
+    alt: { type: 'string', maxLength: TEXT_LIMITS.imageAlt }
+  },
   required: ['assetId', 'alt'],
   additionalProperties: false
 };
@@ -38,7 +41,10 @@ const VIDEO_SCHEMA: JsonSchema = { type: 'string', maxLength: MAX_FILE_URL };
  */
 export const AUDIO_SCHEMA: JsonSchema = {
   type: 'object',
-  properties: { assetId: { type: ['string', 'null'], description: 'The ID of a library recording from search_assets, or null.' }, url: { type: 'string', maxLength: 2048, description: 'An https:// address of a recording, or "" when assetId is set.' } },
+  properties: {
+    assetId: { type: ['string', 'null'], description: 'The ID of a library recording from search_assets, or null.' },
+    url: { type: 'string', maxLength: 2048, description: 'An https:// address of a recording, or "" when assetId is set.' }
+  },
   required: ['assetId', 'url'],
   additionalProperties: false
 };
@@ -49,14 +55,22 @@ function choicesSchema(description?: string): JsonSchema {
     type: 'array',
     maxItems: MAX_CHOICES,
     ...(description ? { description } : {}),
-    items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string', maxLength: 200 }, value: { type: 'string', maxLength: 200 } }, required: ['label'], additionalProperties: false }
+    items: {
+      type: 'object',
+      properties: { id: { type: 'string' }, label: { type: 'string', maxLength: 200 }, value: { type: 'string', maxLength: 200 } },
+      required: ['label'],
+      additionalProperties: false
+    }
   };
 }
 
 /** A required image: its assetId is a library image's ID, never null. */
 export const REQUIRED_IMAGE_SCHEMA: JsonSchema = {
   ...IMAGE_SCHEMA,
-  properties: { ...(IMAGE_SCHEMA.properties as Record<string, JsonSchema>), assetId: { type: 'string', minLength: 1, description: 'An ID from search_assets. Required: never null.' } }
+  properties: {
+    ...(IMAGE_SCHEMA.properties as Record<string, JsonSchema>),
+    assetId: { type: 'string', minLength: 1, description: 'An ID from search_assets. Required: never null.' }
+  }
 };
 
 /**
@@ -78,17 +92,23 @@ function requiring(s: PropSchema, schema: JsonSchema, compact = false): JsonSche
       out.enum = s.options.map((o) => o.value).filter((v) => v.trim());
       break;
     case 'image':
-      return compact ? { $ref: '#/$defs/requiredImage' } : { ...REQUIRED_IMAGE_SCHEMA, ...(schema.description ? { description: schema.description } : {}) };
+      return compact
+        ? { $ref: '#/$defs/requiredImage' }
+        : { ...REQUIRED_IMAGE_SCHEMA, ...(schema.description ? { description: schema.description } : {}) };
     case 'choices':
     case 'list':
       out.minItems = Math.max(1, (schema.minItems as number | undefined) ?? 0);
       break;
     case 'table':
-      out.properties = { ...(schema.properties as Record<string, JsonSchema>), rows: { ...((schema.properties as Record<string, JsonSchema>).rows ?? {}), minItems: 1 } };
+      out.properties = {
+        ...(schema.properties as Record<string, JsonSchema>),
+        rows: { ...((schema.properties as Record<string, JsonSchema>).rows ?? {}), minItems: 1 }
+      };
       break;
   }
   // A required link offers no "" for no link.
-  if (typeof out.description === 'string') out.description = `${(s.type === 'link' ? out.description.replace(LINK_HELP, LINK_HELP.replace(', or "" for no link', '')) : out.description).replace(/\.$/, '')}. Required: ${requiredHint(s)}.`;
+  if (typeof out.description === 'string')
+    out.description = `${(s.type === 'link' ? out.description.replace(LINK_HELP, LINK_HELP.replace(', or "" for no link', '')) : out.description).replace(/\.$/, '')}. Required: ${requiredHint(s)}.`;
   return out;
 }
 
@@ -127,13 +147,22 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
   const description = s.label;
   switch (s.type) {
     case 'string':
-      if (s.format === 'date') return { type: 'string', maxLength: 10, description: `${description}. A date written as YYYY-MM-DD, or "" for none.` };
+      if (s.format === 'date')
+        return { type: 'string', maxLength: 10, description: `${description}. A date written as YYYY-MM-DD, or "" for none.` };
       return { type: 'string', maxLength: s.maxLength ?? 2000, description };
     case 'richtext':
       // A plain string is the smallest form the value normalizer accepts, whatever the stored shape is.
-      return { type: 'string', description: `${description}. Separate paragraphs with a blank line; **bold** and *italic* are allowed. End a line with \\ for a line break inside a paragraph.` };
+      return {
+        type: 'string',
+        description: `${description}. Separate paragraphs with a blank line; **bold** and *italic* are allowed. End a line with \\ for a line break inside a paragraph.`
+      };
     case 'number':
-      return { type: 'number', ...(s.min !== undefined ? { minimum: s.min } : {}), ...(s.max !== undefined ? { maximum: s.max } : {}), description };
+      return {
+        type: 'number',
+        ...(s.min !== undefined ? { minimum: s.min } : {}),
+        ...(s.max !== undefined ? { maximum: s.max } : {}),
+        description
+      };
     case 'boolean':
       return { type: 'boolean', description };
     case 'enum':
@@ -143,19 +172,33 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
     case 'image':
       return { ...IMAGE_SCHEMA, description };
     case 'video':
-      return { ...VIDEO_SCHEMA, description: `${description}. ${VIDEO_HELP_MARK} from search_assets, or the address of a YouTube or Vimeo video or an MP4 or WebM file. Never make one up.` };
+      return {
+        ...VIDEO_SCHEMA,
+        description: `${description}. ${VIDEO_HELP_MARK} from search_assets, or the address of a YouTube or Vimeo video or an MP4 or WebM file. Never make one up.`
+      };
     case 'audio':
       return { ...AUDIO_SCHEMA, description: `${description}. A recording from the library (assetId) or an https:// address (url).` };
     case 'icon':
-      return { type: 'string', maxLength: 80, description: `${description}. An icon name such as sparkles, compass, leaf, phone or mail, or an SVG's iconValue from search_assets ("asset:<assetId>").` };
+      return {
+        type: 'string',
+        maxLength: 80,
+        description: `${description}. An icon name such as sparkles, compass, leaf, phone or mail, or an SVG's iconValue from search_assets ("asset:<assetId>").`
+      };
     case 'choices':
       return choicesSchema(
         `${description}, in the order shown. Add a choice as { label }. Keep a saved choice by sending its id, label and value as read: renaming it keeps its id and value, so earlier answers stay together. Leave a choice out to remove it.`
       );
     case 'token':
-      return { type: 'string', maxLength: 80, description: `${description}. The ID of one of the site's ${s.tokenGroup} tokens, such as ${TOKEN_EXAMPLES[s.tokenGroup] ?? `${s.tokenGroup}.name`}.` };
+      return {
+        type: 'string',
+        maxLength: 80,
+        description: `${description}. The ID of one of the site's ${s.tokenGroup} tokens, such as ${TOKEN_EXAMPLES[s.tokenGroup] ?? `${s.tokenGroup}.name`}.`
+      };
     case 'shopify':
-      return { ...shopifySchema(s), description: `${description}. The Shopify ${s.bindingKind} it shows, copied exactly as another placement on this site holds it. Never make one up: bind_shopify_${s.bindingKind} chooses one from the store where it is offered, or the author chooses it in the Inspector.` };
+      return {
+        ...shopifySchema(s),
+        description: `${description}. The Shopify ${s.bindingKind} it shows, copied exactly as another placement on this site holds it. Never make one up: bind_shopify_${s.bindingKind} chooses one from the store where it is offered, or the author chooses it in the Inspector.`
+      };
   }
 }
 
@@ -171,7 +214,15 @@ function shopifySchema(s: ShopifyBindingProp): JsonSchema {
 }
 
 /** A token ID of each group, as an example in a token property's description. */
-const TOKEN_EXAMPLES: Partial<Record<string, string>> = { color: 'color.brand', space: 'space.md', radius: 'radius.md', shadow: 'shadow.md', font: 'font.body', container: 'container.content', border: 'border.default' };
+const TOKEN_EXAMPLES: Partial<Record<string, string>> = {
+  color: 'color.brand',
+  space: 'space.md',
+  radius: 'radius.md',
+  shadow: 'shadow.md',
+  font: 'font.body',
+  container: 'container.content',
+  border: 'border.default'
+};
 
 /** An object's fields, each a single value. Fields left out keep their current values. */
 function objectSchema(s: Extract<PropSchema, { type: 'object' }>, compact: boolean): JsonSchema {
@@ -194,11 +245,17 @@ function tableSchema(description?: string): JsonSchema {
   return {
     type: 'object',
     ...(description
-      ? { description: `${description}. Column names, then one row per entry with one text per column, in column order; a cell is one line that may hold **bold**, *italic* and [label](/route/) links. Replaces the whole table; align a column (end for prices and times) with instance.editTable alignColumn.` }
+      ? {
+          description: `${description}. Column names, then one row per entry with one text per column, in column order; a cell is one line that may hold **bold**, *italic* and [label](/route/) links. Replaces the whole table; align a column (end for prices and times) with instance.editTable alignColumn.`
+        }
       : {}),
     properties: {
       columns: { type: 'array', minItems: 1, maxItems: TABLE_LIMITS.columns, items: text(TABLE_LIMITS.label) },
-      rows: { type: 'array', maxItems: TABLE_LIMITS.rows, items: { type: 'array', maxItems: TABLE_LIMITS.columns, items: text(TABLE_LIMITS.cellSource) } }
+      rows: {
+        type: 'array',
+        maxItems: TABLE_LIMITS.rows,
+        items: { type: 'array', maxItems: TABLE_LIMITS.columns, items: text(TABLE_LIMITS.cellSource) }
+      }
     },
     required: ['columns', 'rows'],
     additionalProperties: false
@@ -213,7 +270,9 @@ export function propJsonSchema(s: PropSchema): JsonSchema {
 }
 
 function listSchema(s: Extract<PropSchema, { type: 'list' }>): JsonSchema {
-  const properties: Record<string, JsonSchema> = { id: { type: 'string', description: 'Keep the existing item ID when editing an item. Omit it for a new item.' } };
+  const properties: Record<string, JsonSchema> = {
+    id: { type: 'string', description: 'Keep the existing item ID when editing an item. Omit it for a new item.' }
+  };
   // A page list's fields left empty show the linked page's own values, which follow that page's later edits.
   const follows = new Map(s.pageTeaser ? teaserFields(s.pageTeaser) : []);
   for (const [k, f] of Object.entries(s.fields)) {
@@ -229,7 +288,11 @@ function listSchema(s: Extract<PropSchema, { type: 'list' }>): JsonSchema {
   }
   return {
     type: 'array',
-    description: s.pageTeaser ? `${s.label}. One card per page, in the order shown; deleting a page removes its card.` : s.maxTopLevel !== undefined ? `${s.label}. At most ${s.maxTopLevel} items at the top level${s.fields.sub?.type === 'boolean' ? '; the rest show under a link above (sub: true)' : ''}.` : s.label,
+    description: s.pageTeaser
+      ? `${s.label}. One card per page, in the order shown; deleting a page removes its card.`
+      : s.maxTopLevel !== undefined
+        ? `${s.label}. At most ${s.maxTopLevel} items at the top level${s.fields.sub?.type === 'boolean' ? '; the rest show under a link above (sub: true)' : ''}.`
+        : s.label,
     ...(s.min !== undefined ? { minItems: s.min } : {}),
     ...(s.max !== undefined ? { maxItems: s.max } : {}),
     items: { type: 'object', properties, additionalProperties: false }
@@ -249,7 +312,10 @@ const PINNED_ENTRY =
 export function propsJsonSchema(def: Pick<ComponentDefinition, 'properties'>): JsonSchema {
   const properties: Record<string, JsonSchema> = {};
   const pins = listsEntries(def);
-  for (const [k, s] of Object.entries(def.properties)) if (writableProp(s)) properties[k] = pins && k === 'entry' && s.type === 'string' ? { ...propJsonSchema(s), description: PINNED_ENTRY } : propJsonSchema(s);
+  for (const [k, s] of Object.entries(def.properties))
+    if (writableProp(s))
+      properties[k] =
+        pins && k === 'entry' && s.type === 'string' ? { ...propJsonSchema(s), description: PINNED_ENTRY } : propJsonSchema(s);
   return { type: 'object', properties, additionalProperties: false };
 }
 
@@ -272,7 +338,16 @@ export function compactPropsSchema(def: Pick<ComponentDefinition, 'properties'>)
     }
     const fields: Record<string, JsonSchema> = { id: { type: 'string' } };
     for (const [f, x] of Object.entries(s.fields)) fields[f] = compactScalar(x);
-    properties[k] = requiring(s, { type: 'array', ...(s.min !== undefined ? { minItems: s.min } : {}), ...(s.max !== undefined ? { maxItems: s.max } : {}), items: { type: 'object', properties: fields, additionalProperties: false } }, true);
+    properties[k] = requiring(
+      s,
+      {
+        type: 'array',
+        ...(s.min !== undefined ? { minItems: s.min } : {}),
+        ...(s.max !== undefined ? { maxItems: s.max } : {}),
+        items: { type: 'object', properties: fields, additionalProperties: false }
+      },
+      true
+    );
   }
   return { type: 'object', properties, additionalProperties: false };
 }
@@ -284,9 +359,7 @@ export function hasOpenSchema(v: unknown): boolean {
   const o = v as Record<string, unknown>;
   if (!('type' in o || 'enum' in o || 'const' in o || 'oneOf' in o || 'anyOf' in o || '$ref' in o)) return true;
   if (o.type === 'object' && o.additionalProperties !== false) return true;
-  for (const key of ['properties', '$defs'])
-    if (o[key] && Object.values(o[key] as object).some(hasOpenSchema)) return true;
-  for (const key of ['items', 'oneOf', 'anyOf'])
-    if (o[key] !== undefined && hasOpenSchema(o[key])) return true;
+  for (const key of ['properties', '$defs']) if (o[key] && Object.values(o[key] as object).some(hasOpenSchema)) return true;
+  for (const key of ['items', 'oneOf', 'anyOf']) if (o[key] !== undefined && hasOpenSchema(o[key])) return true;
   return false;
 }

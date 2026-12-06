@@ -71,5 +71,11 @@ export function auditSeo(project: ProjectState, rules: readonly SeoAuditRule[] =
       found.push(f);
     }
   const rank = (f: SeoFinding) => SEO_PILLARS.indexOf(f.pillar) * 3 + SEVERITY[f.severity];
-  return { context, findings: found.map((f, i) => ({ f, i, r: rank(f) })).sort((a, b) => a.r - b.r || a.i - b.i).map(({ f }) => f) };
+  return {
+    context,
+    findings: found
+      .map((f, i) => ({ f, i, r: rank(f) }))
+      .sort((a, b) => a.r - b.r || a.i - b.i)
+      .map(({ f }) => f)
+  };
 }

@@ -79,7 +79,10 @@ async function readSmall(path: string): Promise<string | null> {
  * The user's Git name and email to suggest as a publication's author, each left out when their Git settings set none or
  * one a commit cannot name (authorNameProblem, authorEmailProblem).
  */
-export async function gitConfigAuthor(home: string = homedir(), env: NodeJS.ProcessEnv = process.env): Promise<Partial<GitPublicationAuthor>> {
+export async function gitConfigAuthor(
+  home: string = homedir(),
+  env: NodeJS.ProcessEnv = process.env
+): Promise<Partial<GitPublicationAuthor>> {
   const xdg = env.XDG_CONFIG_HOME?.trim() ? env.XDG_CONFIG_HOME : join(home, '.config');
   const merged: Partial<GitPublicationAuthor> = {};
   for (const path of [join(xdg, 'git', 'config'), join(home, '.gitconfig')]) {

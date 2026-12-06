@@ -1,6 +1,27 @@
 /** The canvas's selection and drag chrome: the selection chip, what a drag carries, and the labels and glyphs they share. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Lock, ArrowDown, ArrowUp, Box, Check, ChevronLeft, ChevronRight, LocateFixed, Component, Copy, Ellipsis, GripVertical, Image, Link2, PanelRight, Pencil, Rows3, Sparkles, Type, Users } from 'lucide-react';
+import {
+  Lock,
+  ArrowDown,
+  ArrowUp,
+  Box,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  LocateFixed,
+  Component,
+  Copy,
+  Ellipsis,
+  GripVertical,
+  Image,
+  Link2,
+  PanelRight,
+  Pencil,
+  Rows3,
+  Sparkles,
+  Type,
+  Users
+} from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { treeFor } from '@shared/model';
 import type { ElementRef, ProjectState } from '@shared/types';
@@ -60,7 +81,15 @@ export interface DragPoint {
 
 /** What a drag carries, 14 px right of and 12 px below the pointer, placed on every move of it (`point.moved`) without
  *  a render: a pointer move that changes nothing else the drag shows renders nothing. */
-export function DragGhost({ point, className, children }: { point: React.MutableRefObject<DragPoint>; className: string; children: React.ReactNode }) {
+export function DragGhost({
+  point,
+  className,
+  children
+}: {
+  point: React.MutableRefObject<DragPoint>;
+  className: string;
+  children: React.ReactNode;
+}) {
   const el = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const p = point.current;
@@ -99,21 +128,59 @@ export function siblings(state: ProjectState, t: ElementRef | null): { index: nu
 
 /** Whether an Add list opened on `list` (its project, revision and page) still stands for the editor as `s` has it:
  *  editing that page, outside Component Studio, with the project writable and the AI not working. */
-export function addListHolds(list: { opening: string; revision: number; view: string; packs: object }, s: ReturnType<typeof getState>): boolean {
+export function addListHolds(
+  list: { opening: string; revision: number; view: string; packs: object },
+  s: ReturnType<typeof getState>
+): boolean {
   const snap = s.snapshot;
   const shown = snap ? shownView(snap.state, s.pageId, s.templateMode) : null;
   // The themes reloaded (#3781) change what the list offers at the same revision.
-  return !!snap && s.mode === 'edit' && !s.definitionMode && !snap.aiBusy && !snap.readOnly && snap.workspaceKey === list.opening && snap.revision === list.revision && shown?.key === list.view && s.packs === list.packs;
+  return (
+    !!snap &&
+    s.mode === 'edit' &&
+    !s.definitionMode &&
+    !snap.aiBusy &&
+    !snap.readOnly &&
+    snap.workspaceKey === list.opening &&
+    snap.revision === list.revision &&
+    shown?.key === list.view &&
+    s.packs === list.packs
+  );
 }
 
 /** The name the canvas chrome uses: the shared header and footer say so, since the green alone cannot. */
 export function chromeLabel(state: ProjectState, ref: ElementRef): string {
-  if (ref.owner.kind === 'shell' && !ref.instancePath.length && ref.slot === undefined && boundaryOf(state, ref).nodeId === ref.nodeId) return ref.owner.id === 'header' ? 'Shared header' : 'Shared footer';
+  if (ref.owner.kind === 'shell' && !ref.instancePath.length && ref.slot === undefined && boundaryOf(state, ref).nodeId === ref.nodeId)
+    return ref.owner.id === 'header' ? 'Shared header' : 'Shared footer';
   return refLabel(state, ref);
 }
 
 /** Tags whose element is a run of text, a link or a button, for a code component's part's glyph. */
-const TEXT_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'button', 'li', 'blockquote', 'figcaption', 'label', 'span', 'small', 'strong', 'em', 'cite', 'q', 'time', 'dt', 'dd', 'address']);
+const TEXT_TAGS = new Set([
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'a',
+  'button',
+  'li',
+  'blockquote',
+  'figcaption',
+  'label',
+  'span',
+  'small',
+  'strong',
+  'em',
+  'cite',
+  'q',
+  'time',
+  'dt',
+  'dd',
+  'address'
+]);
 /** Tags whose element is a picture. */
 const IMAGE_TAGS = new Set(['img', 'picture', 'svg', 'video']);
 /** The longest the hover label grows before its name is cut with an ellipsis, and the height below which a container
@@ -151,7 +218,14 @@ export function kindIcon(state: ProjectState, ref: ElementRef, tag?: string) {
 /** What a step of the selection chip is taken from: the selection, the project, and what the page shows. */
 
 export function stepKey(s: ReturnType<typeof getState>): string {
-  return JSON.stringify([s.selection ? refKey(s.selection) : null, s.snapshot?.revision ?? null, s.pageId, s.templateMode ?? null, s.definitionMode?.definitionId ?? null, s.viewport]);
+  return JSON.stringify([
+    s.selection ? refKey(s.selection) : null,
+    s.snapshot?.revision ?? null,
+    s.pageId,
+    s.templateMode ?? null,
+    s.definitionMode?.definitionId ?? null,
+    s.viewport
+  ]);
 }
 
 /**
@@ -160,7 +234,55 @@ export function stepKey(s: ReturnType<typeof getState>): string {
  * (WAI-ARIA APG toolbar); the drag handle is pointer-only, with Move up and Move down as its keyboard
  * equivalent. Delete is not here: it lives at the end of More actions, in red, and on the Delete key.
  */
-export function SelectionChip({ box, frameWidth, view, name, icon, parent, repeats, repeatsLabel, item, sib, canMove, editing, onMore, more, onGrip, onWidth, onLostFocus, onDone, onMove, onStep, stepBlocked, onEditText, onReveal }: { box: { left: number; top: number; width: number; height: number }; frameWidth: number; view: { left: number; right: number } | null; name: string; icon: React.ReactNode; parent: string | null; repeats: number; repeatsLabel: string; item: ReturnType<typeof itemStep>; sib: { index: number; count: number } | null; canMove: boolean; editing: boolean; onMore: (el: HTMLElement, focusLast?: boolean) => void; more: MenuTriggerProps; onGrip: (e: React.PointerEvent) => void; onWidth: (w: number) => void; onLostFocus: () => void; onDone: () => void; onMove: (dir: -1 | 1) => void; onStep: (dir: -1 | 1) => void; stepBlocked: { prev: boolean; next: boolean } | null; onEditText: (() => void) | null; onReveal: (() => void) | null }) {
+export function SelectionChip({
+  box,
+  frameWidth,
+  view,
+  name,
+  icon,
+  parent,
+  repeats,
+  repeatsLabel,
+  item,
+  sib,
+  canMove,
+  editing,
+  onMore,
+  more,
+  onGrip,
+  onWidth,
+  onLostFocus,
+  onDone,
+  onMove,
+  onStep,
+  stepBlocked,
+  onEditText,
+  onReveal
+}: {
+  box: { left: number; top: number; width: number; height: number };
+  frameWidth: number;
+  view: { left: number; right: number } | null;
+  name: string;
+  icon: React.ReactNode;
+  parent: string | null;
+  repeats: number;
+  repeatsLabel: string;
+  item: ReturnType<typeof itemStep>;
+  sib: { index: number; count: number } | null;
+  canMove: boolean;
+  editing: boolean;
+  onMore: (el: HTMLElement, focusLast?: boolean) => void;
+  more: MenuTriggerProps;
+  onGrip: (e: React.PointerEvent) => void;
+  onWidth: (w: number) => void;
+  onLostFocus: () => void;
+  onDone: () => void;
+  onMove: (dir: -1 | 1) => void;
+  onStep: (dir: -1 | 1) => void;
+  stepBlocked: { prev: boolean; next: boolean } | null;
+  onEditText: (() => void) | null;
+  onReveal: (() => void) | null;
+}) {
   const selection = useStore((s) => s.selection);
   const layerSet = useStore((s) => s.layerSet);
   // With the inspector out of sight (dock closed, or AI / Site styles showing), the chip offers the way back.
@@ -176,7 +298,11 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
   const focusIn = useRef(false);
   const lastFocused = useRef<HTMLElement | null>(null);
   /** Focus fell to the page body because the chip control holding it was removed (not because it was blurred). */
-  const orphaned = () => focusIn.current && !!lastFocused.current && !lastFocused.current.isConnected && (!document.activeElement || document.activeElement === document.body);
+  const orphaned = () =>
+    focusIn.current &&
+    !!lastFocused.current &&
+    !lastFocused.current.isConnected &&
+    (!document.activeElement || document.activeElement === document.body);
   const [w, setW] = useState(200);
   const buttons = () => [...(ref.current?.querySelectorAll<HTMLElement>('button') ?? [])];
   // A new selection starts the toolbar's Tab stop at its first control.
@@ -188,13 +314,17 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
    *  First Edit with AI and Edit text, which More actions also offers, step out and the labelled buttons keep only their
    *  icon; if the name is still cut, the parent link goes too (Escape still selects the parent). */
   const [compact, setCompact] = useState(0);
-  useLayoutEffect(() => setCompact(0), [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet, structure, askOffered]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(
+    () => setCompact(0),
+    [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet, structure, askOffered]
+  ); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const width = ref.current?.offsetWidth ?? 0;
     if (width && width !== w) (setW(width), onWidth(width));
     // Pressure is the name, or its parent, cut short of its own cap (a long name at its cap is not short of room). The
     // parent link counts only at the first step: the second takes it away.
-    const cut = (text: HTMLElement | null | undefined, box = text) => !!text && !!box && text.scrollWidth > text.clientWidth + 1 && box.clientWidth < parseFloat(getComputedStyle(box).maxWidth) - 1;
+    const cut = (text: HTMLElement | null | undefined, box = text) =>
+      !!text && !!box && text.scrollWidth > text.clientWidth + 1 && box.clientWidth < parseFloat(getComputedStyle(box).maxWidth) - 1;
     const label = ref.current?.querySelector<HTMLElement>('.name .label');
     const link = ref.current?.querySelector<HTMLElement>('.name .of.link');
     if (compact < 2 && (cut(label) || (compact < 1 && cut(link?.querySelector<HTMLElement>('.ellipsis'), link)))) setCompact(compact + 1);
@@ -223,7 +353,13 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
   const lockedOnly = !lock && !!snapState && !!selectionLock(snapState, selection);
   const top = -CHIP_H - 6;
   const left = chipLeft(box.left, w, frameWidth, view);
-  const parentRef = selection?.instancePath.length ? { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] } : null;
+  const parentRef = selection?.instancePath.length
+    ? {
+        owner: selection.owner,
+        instancePath: selection.instancePath.slice(0, -1),
+        nodeId: selection.instancePath[selection.instancePath.length - 1]
+      }
+    : null;
   const structural = structure && !!t && !selection?.instancePath.length;
   // Not inside a locked layer (#2404), which takes no copy.
   const canEdit = structural && t!.owner.kind !== 'shell' && !(snapState && selectionLock(snapState, t)?.own === false);
@@ -252,7 +388,16 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
     const list = buttons();
     const i = list.indexOf(document.activeElement as HTMLElement);
     if (i < 0) return;
-    const n = e.key === 'ArrowRight' ? (i + 1) % list.length : e.key === 'ArrowLeft' ? (i - 1 + list.length) % list.length : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : null;
+    const n =
+      e.key === 'ArrowRight'
+        ? (i + 1) % list.length
+        : e.key === 'ArrowLeft'
+          ? (i - 1 + list.length) % list.length
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? list.length - 1
+              : null;
     if (n === null) return;
     e.preventDefault();
     e.stopPropagation();
@@ -285,7 +430,17 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
     // text" to a letter.
     const hint = (view ? Math.min(frameWidth, view.right - view.left) : frameWidth) >= 300;
     return (
-      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }} role="toolbar" aria-label={`Editing ${what}`} aria-description={hint ? undefined : 'Esc to cancel'} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
+      <div
+        ref={ref}
+        className="ov-chip strip editing"
+        style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }}
+        role="toolbar"
+        aria-label={`Editing ${what}`}
+        aria-description={hint ? undefined : 'Esc to cancel'}
+        onKeyDown={onKeyDown}
+        onFocus={trackFocus}
+        onBlur={trackBlur}
+      >
         <span className="name">
           <Pencil />
           <span className="label">Editing {what}</span>
@@ -336,7 +491,11 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
           </Tooltip>
         )}
         {/* The part in every card (picked in Layers): say so. One card picked on the page says which, beside it. */}
-        {!item && repeats > 1 && <span className="of">· all {repeats} {repeatsLabel}</span>}
+        {!item && repeats > 1 && (
+          <span className="of">
+            · all {repeats} {repeatsLabel}
+          </span>
+        )}
         {others > 0 && <span className="of">and {others} more</span>}
       </span>
       {item && (
@@ -346,7 +505,12 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
           <span className="chip-sep" aria-hidden="true" />
           <span className="chip-step">
             <Tooltip label="Previous item" state={canPrev ? undefined : prevWhy}>
-              <button className="icon-btn step" aria-label="Previous item" aria-disabled={!canPrev || undefined} onClick={guard(canPrev, () => onStep(-1))}>
+              <button
+                className="icon-btn step"
+                aria-label="Previous item"
+                aria-disabled={!canPrev || undefined}
+                onClick={guard(canPrev, () => onStep(-1))}
+              >
                 <ChevronLeft />
               </button>
             </Tooltip>
@@ -354,7 +518,12 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
               {item.n} of {item.count}
             </span>
             <Tooltip label="Next item" state={canNext ? undefined : nextWhy}>
-              <button className="icon-btn step" aria-label="Next item" aria-disabled={!canNext || undefined} onClick={guard(canNext, () => onStep(1))}>
+              <button
+                className="icon-btn step"
+                aria-label="Next item"
+                aria-disabled={!canNext || undefined}
+                onClick={guard(canNext, () => onStep(1))}
+              >
                 <ChevronRight />
               </button>
             </Tooltip>
@@ -366,7 +535,12 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
         <>
           <span className="chip-sep" aria-hidden="true" />
           <Tooltip label={lock.label} state="Locked against changes">
-            <button className={`chip-text locked${compact ? ' icon-only' : ''}`} aria-label={`Locked. ${lock.label}`} data-testid="chip-unlock" onClick={() => void lock.run()}>
+            <button
+              className={`chip-text locked${compact ? ' icon-only' : ''}`}
+              aria-label={`Locked. ${lock.label}`}
+              data-testid="chip-unlock"
+              onClick={() => void lock.run()}
+            >
               <Lock />
               {!compact && 'Unlock'}
             </button>
@@ -429,7 +603,12 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
             </button>
           </Tooltip>
           <Tooltip label="Move down" shortcut="moveDown" state={canDown ? undefined : downWhy}>
-            <button className="icon-btn" aria-label="Move down" aria-disabled={!canDown || undefined} onClick={guard(canDown, () => onMove(1))}>
+            <button
+              className="icon-btn"
+              aria-label="Move down"
+              aria-disabled={!canDown || undefined}
+              onClick={guard(canDown, () => onMove(1))}
+            >
               <ArrowDown />
             </button>
           </Tooltip>
@@ -437,7 +616,11 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
       )}
       {canEdit && (
         <Tooltip label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'} shortcut="duplicate">
-          <button className="icon-btn" aria-label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'} onClick={() => void duplicateLayers()}>
+          <button
+            className="icon-btn"
+            aria-label={others > 0 ? `Duplicate all ${others + 1}` : 'Duplicate'}
+            onClick={() => void duplicateLayers()}
+          >
             <Copy />
           </button>
         </Tooltip>

@@ -76,11 +76,19 @@ function assertWritingMenu(m, where, word = 'recieve', { marked = false } = {}) 
   assert.equal(m.word, word, `${where}: the misspelled word under the pointer is reported`);
   if (marked && !MARKED_SUGGESTS) {
     assert.deepEqual(m.suggestions, [], `${where}: nothing to suggest for a marker the spellchecker did not set`);
-    assert.deepEqual(m.labels, ['No spelling suggestions', '—', 'Cut', 'Copy', 'Paste', '—', 'Select All'], `${where}: the word is named as misspelled, then the editing actions`);
+    assert.deepEqual(
+      m.labels,
+      ['No spelling suggestions', '—', 'Cut', 'Copy', 'Paste', '—', 'Select All'],
+      `${where}: the word is named as misspelled, then the editing actions`
+    );
     return;
   }
   assert.ok(m.suggestions.length > 0, `${where}: the spellchecker has suggestions`);
-  assert.deepEqual(m.labels, [...m.suggestions, '—', 'Cut', 'Copy', 'Paste', '—', 'Select All'], `${where}: the suggestions come first, then the editing actions`);
+  assert.deepEqual(
+    m.labels,
+    [...m.suggestions, '—', 'Cut', 'Copy', 'Paste', '—', 'Select All'],
+    `${where}: the suggestions come first, then the editing actions`
+  );
 }
 
 /**
@@ -181,7 +189,9 @@ const row = win.locator('[role="tree"][aria-label="Layers"] [role="treeitem"]').
 await row.click();
 await row.focus();
 await editMenu('edit-undo');
-await eventually(async () => assert.match(await pages(), /"recieve confirmation"/, 'Undo restores the heading as it was saved before the correction'));
+await eventually(async () =>
+  assert.match(await pages(), /"recieve confirmation"/, 'Undo restores the heading as it was saved before the correction')
+);
 assert.ok(!(await pages()).includes(JSON.stringify(fieldFix)), 'the correction is undone');
 await eventually(async () => assert.equal(await h1.innerText(), 'recieve confirmation', 'the preview shows it'));
 
@@ -190,7 +200,9 @@ await row.press('F2');
 const rename = win.locator('[role="tree"][aria-label="Layers"] input[aria-label^="Rename"]');
 await rename.waitFor();
 const renameBox = await rename.boundingBox();
-const renameMenu = await nextWritingMenu(() => win.mouse.click(renameBox.x + renameBox.width / 2, renameBox.y + renameBox.height / 2, { button: 'right' }));
+const renameMenu = await nextWritingMenu(() =>
+  win.mouse.click(renameBox.x + renameBox.width / 2, renameBox.y + renameBox.height / 2, { button: 'right' })
+);
 assert.equal(renameMenu.editable, true, 'the writing menu is for the name field');
 await settle();
 assert.equal(await openMenus(), 0, 'the layer’s actions stay closed');
@@ -198,7 +210,9 @@ await rename.press('Escape');
 await rename.waitFor({ state: 'detached' });
 // Layers scales the canvas down beside it: close it again, so clicks on the page land where they aim.
 await win.locator('.rail [aria-label="Layers"]').click();
-await eventually(async () => assert.equal(await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed'), 'false', 'Layers is closed'));
+await eventually(async () =>
+  assert.equal(await win.locator('.rail [aria-label="Layers"]').getAttribute('aria-pressed'), 'false', 'Layers is closed')
+);
 await settle();
 
 const chip = async () => win.locator('.ov-chip').first().innerText();
@@ -242,7 +256,9 @@ assert.equal(await h1.evaluate(() => getSelection().toString()), 'recieve', 'the
 await mark();
 if (MARKED_SUGGESTS) {
   await choose(freshMenu.suggestions[0]);
-  await eventually(async () => assert.equal(await h1.innerText(), `${freshMenu.suggestions[0]} confirmation`, 'the suggestion replaces the word'));
+  await eventually(async () =>
+    assert.equal(await h1.innerText(), `${freshMenu.suggestions[0]} confirmation`, 'the suggestion replaces the word')
+  );
 }
 await cdp.detach();
 assert.ok(await h1.getAttribute('contenteditable'), 'the heading is still being edited');
@@ -310,18 +326,27 @@ const richFix = richMenu.suggestions[0];
 await choose(richFix);
 // Typing a space next to a bold toggle can leave a non-breaking space: compare the words.
 const words = (t) => t.replace(/\s+/g, ' ');
-await eventually(async () => assert.equal(words(await rich.innerText()), `We ${richFix} every enquiry`, 'the suggestion replaces the word'));
+await eventually(async () =>
+  assert.equal(words(await rich.innerText()), `We ${richFix} every enquiry`, 'the suggestion replaces the word')
+);
 assert.equal(await rich.locator('b, strong').innerText(), richFix, 'the corrected word is still bold, and only it');
 await win.keyboard.press(`${MOD}+Enter`);
 const stored = () =>
   win.evaluate(async (fix) => {
     const s = await window.builder.project.snapshot();
     for (const n of Object.values(s.state.pages[s.state.site.homePageId].nodes)) {
-      for (const b of Array.isArray(n.props?.body) ? n.props.body : []) if (b.spans?.some((x) => x.text === fix)) return b.spans.map((x) => ({ ...x, text: x.text.replace(/\s+/g, ' ') }));
+      for (const b of Array.isArray(n.props?.body) ? n.props.body : [])
+        if (b.spans?.some((x) => x.text === fix)) return b.spans.map((x) => ({ ...x, text: x.text.replace(/\s+/g, ' ') }));
     }
     return null;
   }, richFix);
-await eventually(async () => assert.deepEqual(await stored(), [{ text: 'We ' }, { text: richFix, strong: true }, { text: ' every enquiry' }], 'the bold correction is saved as written'));
+await eventually(async () =>
+  assert.deepEqual(
+    await stored(),
+    [{ text: 'We ' }, { text: richFix, strong: true }, { text: ' every enquiry' }],
+    'the bold correction is saved as written'
+  )
+);
 
 step('a right-click on a section still opens its element actions');
 await scrollTo(h1);
@@ -330,7 +355,14 @@ await clickCanvas(h1);
 await settle();
 await clickCanvas(h1, { button: 'right' });
 await eventually(async () => assert.equal(await openMenus(), 1, 'the element actions open'));
-assert.equal(await win.locator('[role="menu"]').getByRole('menuitem', { name: /Edit with AI…/ }).count(), 1, 'with the element’s actions');
+assert.equal(
+  await win
+    .locator('[role="menu"]')
+    .getByRole('menuitem', { name: /Edit with AI…/ })
+    .count(),
+  1,
+  'with the element’s actions'
+);
 await win.keyboard.press('Escape');
 
 assert.equal(await app.evaluate(() => globalThis.popups), 0, 'no native menu was shown');

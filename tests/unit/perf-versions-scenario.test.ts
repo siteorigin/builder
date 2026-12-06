@@ -5,10 +5,28 @@ import { chainFor, type FixtureFacts, versionsScenario, VERSIONS_WINDOWS } from 
 import { FIXTURES } from '../../scripts/perf/fixtures';
 
 let seq = 0;
-const m = (name: string, t: number, extra: Partial<PerfRecord> = {}): PerfRecord => ({ kind: 'mark', name, t, proc: 'main', pid: 1, seq: ++seq, ...extra });
+const m = (name: string, t: number, extra: Partial<PerfRecord> = {}): PerfRecord => ({
+  kind: 'mark',
+  name,
+  t,
+  proc: 'main',
+  pid: 1,
+  seq: ++seq,
+  ...extra
+});
 const r = (name: string, t: number, extra: Partial<PerfRecord> = {}) => m(name, t, { proc: 'renderer', pid: 2, ...extra });
 const span = (name: string, t: number, ms: number, extra: Partial<PerfRecord> = {}) => m(name, t, { kind: 'span', ms, ...extra });
-const facts: FixtureFacts = { spec: FIXTURES.small, pages: 3, entries: 0, assets: 0, projectComponents: 0, homePageId: 'pg_home', homeRoute: '/', heroId: 'n_hero', heading: 'Welcome' };
+const facts: FixtureFacts = {
+  spec: FIXTURES.small,
+  pages: 3,
+  entries: 0,
+  assets: 0,
+  projectComponents: 0,
+  homePageId: 'pg_home',
+  homeRoute: '/',
+  heroId: 'n_hero',
+  heading: 'Welcome'
+};
 const edge = (window: string, e: 'start' | 'end') => ({ attrs: { scenario: 'versions', window, edge: e } });
 
 /** A trace of the three windows, each 100 ms apart, with the main process's counters at each edge. */
@@ -21,7 +39,8 @@ function trace(drop?: string): Trace {
     hashed += w === 'saveGit' ? 400 : 0;
     const after = { 'snapshot.filesHashed': hashed, 'versions.gitStats': w === 'reopen' ? 60 : 30, 'media.reads': w === 'save' ? 30 : 5 };
     records.push(r('versions.window', t, edge(w, 'start')), m('versions.window', t + 1, { ...edge(w, 'start'), c: before }));
-    if (w === 'saveGit') records.push(span('versions.capture', t + 20, 30), span('versions.gitWrite', t + 45, 20), span('versions.measureGit', t + 50, 12));
+    if (w === 'saveGit')
+      records.push(span('versions.capture', t + 20, 30), span('versions.gitWrite', t + 45, 20), span('versions.measureGit', t + 50, 12));
     if (w === 'reopen') records.push(span('versions.load', t + 60, 7));
     records.push(m('versions.window', t + 99, { ...edge(w, 'end'), c: after }), r('versions.window', t + 100, edge(w, 'end')));
     t += 1000;

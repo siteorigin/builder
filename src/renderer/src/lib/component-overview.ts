@@ -39,7 +39,12 @@ export interface OverviewPlace {
  */
 export function placeRefusal(state: ProjectState, place: Pick<PlacementRow, 'owner' | 'nodeId'>): string | undefined {
   const { owner } = place;
-  if (owner.kind === 'page' || owner.kind === 'shell') return guestReachesOwner(state, owner, place.nodeId) ? undefined : owner.kind === 'shell' ? 'No page shows this placement, so it can’t be viewed in a live session.' : 'That page is no longer on the site.';
+  if (owner.kind === 'page' || owner.kind === 'shell')
+    return guestReachesOwner(state, owner, place.nodeId)
+      ? undefined
+      : owner.kind === 'shell'
+        ? 'No page shows this placement, so it can’t be viewed in a live session.'
+        : 'That page is no longer on the site.';
   if (owner.kind === 'component') return 'Component designs are the host’s to open in a live session.';
   return 'Collection layouts are the host’s to open in a live session.';
 }
@@ -63,7 +68,14 @@ export function overviewPlaces(state: ProjectState, def: Pick<ComponentDefinitio
       continue;
     }
     const unavailable = guest ? placeRefusal(state, r) : archiveRefusal(state, r.owner);
-    out.push({ owner: r.owner, nodeId: r.nodeId, label: r.owner.kind === 'shell' && r.where ? `${r.place} · ${r.where}` : r.place, count: 1, nodeIds: [r.nodeId], ...(unavailable ? { unavailable } : {}) });
+    out.push({
+      owner: r.owner,
+      nodeId: r.nodeId,
+      label: r.owner.kind === 'shell' && r.where ? `${r.place} · ${r.where}` : r.place,
+      count: 1,
+      nodeIds: [r.nodeId],
+      ...(unavailable ? { unavailable } : {})
+    });
   }
   return out;
 }
@@ -95,7 +107,13 @@ export function componentLineage(state: ProjectState, def: ComponentDefinition):
   const forked = prov?.forkedFrom;
   if (forked) {
     const from = Object.hasOwn(state.components, forked) ? state.components[forked] : undefined;
-    out.push(!from ? 'Copy of a component no longer in this project' : from.owner === 'theme' ? `Copy of the theme’s ${from.name}` : `Copy of ${from.name}`);
+    out.push(
+      !from
+        ? 'Copy of a component no longer in this project'
+        : from.owner === 'theme'
+          ? `Copy of the theme’s ${from.name}`
+          : `Copy of ${from.name}`
+    );
   } else if (prov?.importedFrom) out.push('Imported from another project, a component file or your personal library');
   if (prov?.createdBy === 'ai') out.push('Made with AI');
   return out;
@@ -106,7 +124,9 @@ export function componentLineage(state: ProjectState, def: ComponentDefinition):
  * personal library or imported from a file, it is the project's own copy, which goes its own way. Null otherwise.
  */
 export function importedNote(def: Pick<ComponentDefinition, 'provenance'>): string | null {
-  return def.provenance?.importedFrom ? 'Imported into this project. It is independent of the site it came from: changes here don’t reach it, and changes there don’t reach here.' : null;
+  return def.provenance?.importedFrom
+    ? 'Imported into this project. It is independent of the site it came from: changes here don’t reach it, and changes there don’t reach here.'
+    : null;
 }
 
 /**
@@ -114,15 +134,20 @@ export function importedNote(def: Pick<ComponentDefinition, 'provenance'>): stri
  * removed it since the list was shown, or the host's project moved it out of a guest's reach (a page's footer turned
  * off), which is said, and nothing moves. `sidebar` is the view left open beside it. False when it was not gone to.
  */
-export function showOverviewPlace(definitionId: string, place: Pick<PlacementRow, 'owner' | 'nodeId'>, sidebar?: DestinationSidebar): boolean {
+export function showOverviewPlace(
+  definitionId: string,
+  place: Pick<PlacementRow, 'owner' | 'nodeId'>,
+  sidebar?: DestinationSidebar
+): boolean {
   const snap = getState().snapshot;
   const st = snap?.state;
   const tree = st ? treeFor(st, place.owner) : undefined;
   const node = tree && Object.hasOwn(tree.nodes, place.nodeId) ? tree.nodes[place.nodeId] : undefined;
-  if (!st || node?.kind !== 'instance' || node.definitionId !== definitionId) return void toast('That placement has been removed since the list was shown.', 'info'), false;
+  if (!st || node?.kind !== 'instance' || node.definitionId !== definitionId)
+    return (void toast('That placement has been removed since the list was shown.', 'info'), false);
   // Asked again here, of the project the guest has now, whatever the list said when it was drawn.
   const refused = isRemoteOpening(snap?.workspaceKey) ? placeRefusal(st, place) : archiveRefusal(st, place.owner);
-  if (refused) return void toast(refused, 'info'), false;
+  if (refused) return (void toast(refused, 'info'), false);
   openEditorDestination({ kind: 'element', owner: { kind: place.owner.kind, id: place.owner.id }, nodeId: place.nodeId }, sidebar);
   return true;
 }

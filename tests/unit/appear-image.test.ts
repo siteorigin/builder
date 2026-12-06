@@ -32,7 +32,13 @@ withoutThemeMotion();
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const owner = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });
-const appear = (o: OwnerRef, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner: o, nodeId, field: 'appear', value });
+const appear = (o: OwnerRef, nodeId: string, value: unknown): EditOperation => ({
+  type: 'node.setContent',
+  owner: o,
+  nodeId,
+  field: 'appear',
+  value
+});
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const runtime = `${RUNTIME_DIR}/${APPEAR_FILE}`;
 const imageFile = `${RUNTIME_DIR}/Image.svelte`;
@@ -55,11 +61,17 @@ const GALLERY = {
   name: 'Gallery',
   properties: {
     cover: P.image('Cover'),
-    photos: P.list('Photos', 'Photo', { photo: P.image('Photo') }, [{ photo: { assetId: null, alt: '' } }, { photo: { assetId: null, alt: '' } }])
+    photos: P.list('Photos', 'Photo', { photo: P.image('Photo') }, [
+      { photo: { assetId: null, alt: '' } },
+      { photo: { assetId: null, alt: '' } }
+    ])
   },
   parts: { root: { nodeId: 'root', label: 'Gallery' } },
   build: (b: { el: Function; image: Function; repeat: Function }) =>
-    b.el('root', 'section', { name: 'Gallery' }, [b.image('cover', prop('cover'), { name: 'Cover' }), b.el('grid', 'div', { name: 'Grid' }, [b.repeat('photos', 'photos', [b.image('photo', item('photo'), { name: 'Photo' })])])])
+    b.el('root', 'section', { name: 'Gallery' }, [
+      b.image('cover', prop('cover'), { name: 'Cover' }),
+      b.el('grid', 'div', { name: 'Grid' }, [b.repeat('photos', 'photos', [b.image('photo', item('photo'), { name: 'Photo' })])])
+    ])
 } as const;
 
 /** A design that is one image. */
@@ -76,7 +88,9 @@ function withDesign(spec: typeof GALLERY | typeof PHOTO) {
   let s = createStarterState('blank', 'Blank', false);
   const def = projectDesign(s, spec as never) as ComponentDefinition;
   s = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, definitionId: def.id }]);
-  const placed = home(s).rootIds.map((id) => home(s).nodes[id]).find((n) => n.kind === 'instance' && n.definitionId === def.id) as InstanceNode;
+  const placed = home(s)
+    .rootIds.map((id) => home(s).nodes[id])
+    .find((n) => n.kind === 'instance' && n.definitionId === def.id) as InstanceNode;
   return { s, def, design: { kind: 'component', id: def.id } as OwnerRef, placed };
 }
 
@@ -84,7 +98,8 @@ function withDesign(spec: typeof GALLERY | typeof PHOTO) {
 function compiles(files: Map<string, string>) {
   for (const [path, source] of files) {
     if (!path.endsWith('.svelte')) continue;
-    for (const generate of ['client', 'server'] as const) expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
+    for (const generate of ['client', 'server'] as const)
+      expect(() => compile(source, { filename: path, generate, runes: true }), path).not.toThrow();
   }
 }
 
@@ -109,12 +124,14 @@ describe('an image’s entrance through operations', () => {
 
   it('keeps the presets apart: an image only settles, and only an image does', () => {
     const { s, stack, image, section } = withImage();
-    for (const preset of ['fade', 'lift', 'scale-subtle', 'spin', true]) expect(() => apply(s, [appear(owner(s), image, preset)])).toThrow(/An image's entrance is settle, reveal, reveal-top, .*, or none/);
+    for (const preset of ['fade', 'lift', 'scale-subtle', 'spin', true])
+      expect(() => apply(s, [appear(owner(s), image, preset)])).toThrow(/An image's entrance is settle, reveal, reveal-top, .*, or none/);
     expect(() => apply(s, [appear(owner(s), stack, 'settle')])).toThrow(/fade, lift, scale-subtle or none/);
     expect(() => apply(s, [appear(owner(s), section, 'settle')])).toThrow(/fade, lift, scale-subtle or none/);
     expect(() => apply(s, [appear(owner(s), stack, 'reveal')])).toThrow(/fade, lift, scale-subtle or none/);
     expect(() => apply(s, [appear(owner(s), section, 'reveal-left-settle')])).toThrow(/fade, lift, scale-subtle or none/);
-    for (const preset of ['reveal-bottom', 'reveal-settle-top', 'reveal-up']) expect(() => apply(s, [appear(owner(s), image, preset)])).toThrow(/An image's entrance is/);
+    for (const preset of ['reveal-bottom', 'reveal-settle-top', 'reveal-up'])
+      expect(() => apply(s, [appear(owner(s), image, preset)])).toThrow(/An image's entrance is/);
   });
 
   it('gives a design that is one image its image’s entrance, which its placements follow', () => {
@@ -137,7 +154,9 @@ describe('an image’s entrance through operations', () => {
     const made = applyOperations(s, [{ type: 'component.upsert', name: 'Photo card', properties: {}, nodes: nodes('settle') } as never]);
     const id = made.results[0].definitionId as string;
     expect((made.state.components[id].tree!.nodes.photo as ImageNode).appear).toBe('settle');
-    expect(() => applyOperations(s, [{ type: 'component.upsert', name: 'Photo card', properties: {}, nodes: nodes('lift') } as never])).toThrow(/an image's entrance is settle, reveal, .* or none/);
+    expect(() =>
+      applyOperations(s, [{ type: 'component.upsert', name: 'Photo card', properties: {}, nodes: nodes('lift') } as never])
+    ).toThrow(/an image's entrance is settle, reveal, .* or none/);
   });
 });
 
@@ -174,7 +193,9 @@ describe('an image’s entrance in the generated site', () => {
       const files = generateProject(s, { instrument });
       expect(files.get(pageFile(home(s)))).toMatch(/<SoImage image=\{[^}]*\}[^>]*\bdata-appear="settle"/);
       const helper = files.get(imageFile)!;
-      expect(helper).toContain("<span class={['so-img', 'so-img-frame', className]} {...frameAttrs}>\n\t\t\t<picture class=\"so-img-mask\">");
+      expect(helper).toContain(
+        "<span class={['so-img', 'so-img-frame', className]} {...frameAttrs}>\n\t\t\t<picture class=\"so-img-mask\">"
+      );
       expect(helper).toContain(`const entering = $derived([${IMAGE_APPEAR_PRESETS.map((p) => `'${p}'`).join(', ')}].includes(appear));`);
       expect(helper).toContain('const framed = $derived(entering && !!image?.src);');
       expect(files.get(runtime)).toBe(appearJs(instrument));
@@ -187,14 +208,20 @@ describe('an image’s entrance in the generated site', () => {
     const APPEAR_CSS = appearCss();
     expect(APPEAR_CSS).toContain('@keyframes so-appear-settle { from { transform: scale(1.03); } }');
     const motion = APPEAR_CSS.match(/@media screen and \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/)![0];
-    expect(motion).toContain('.so-img-frame > picture > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }');
+    expect(motion).toContain(
+      '.so-img-frame > picture > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }'
+    );
     expect(APPEAR_CSS.replace(motion, '')).not.toMatch(/\[data-appear/);
     // The frame's layout is the image helper's own, so it holds wherever SoImage draws it (an isolated preview, print,
     // without JavaScript), and gives way to any style of the image's.
     const helper = imageSvelte(true);
     expect(helper).toMatch(/:global\(:where\(\.so-img-frame\)\) \{[^}]*display: flex;[^}]*overflow: clip;/);
-    expect(helper).toMatch(/:global\(\.so-img-frame > picture\) \{[^}]*display: flex;[^}]*align-self: stretch;[^}]*overflow: clip;[^}]*object-fit: inherit;/);
-    expect(helper).toMatch(/:global\(\.so-img-frame > picture > img\) \{[^}]*align-self: stretch;[^}]*height: auto;[^}]*object-fit: inherit;[^}]*object-position: inherit;/);
+    expect(helper).toMatch(
+      /:global\(\.so-img-frame > picture\) \{[^}]*display: flex;[^}]*align-self: stretch;[^}]*overflow: clip;[^}]*object-fit: inherit;/
+    );
+    expect(helper).toMatch(
+      /:global\(\.so-img-frame > picture > img\) \{[^}]*align-self: stretch;[^}]*height: auto;[^}]*object-fit: inherit;[^}]*object-position: inherit;/
+    );
     expect(IMAGE_SVELTE).not.toContain('so-img-frame');
   });
 
@@ -211,16 +238,30 @@ describe('an image’s entrance in the generated site', () => {
     try {
       const file = join(dir, 'Image.js');
       writeFileSync(file, compile(source, { filename: 'Image.svelte', generate: 'server' }).js.code);
-      const { default: Image } = (await import(pathToFileURL(file).href)) as { default: import('svelte').Component<Record<string, unknown>> };
+      const { default: Image } = (await import(pathToFileURL(file).href)) as {
+        default: import('svelte').Component<Record<string, unknown>>;
+      };
       const { body } = render(Image, {
-        props: { image: { src: '/a.png', alt: 'A photo', width: 8, height: 6 }, class: 'photo', 'data-appear': 'settle', tabindex: 0, role: 'button', 'aria-label': 'Open', id: 'look', crossorigin: 'anonymous', alt: 'Own words', onclick: () => {} }
+        props: {
+          image: { src: '/a.png', alt: 'A photo', width: 8, height: 6 },
+          class: 'photo',
+          'data-appear': 'settle',
+          tabindex: 0,
+          role: 'button',
+          'aria-label': 'Open',
+          id: 'look',
+          crossorigin: 'anonymous',
+          alt: 'Own words',
+          onclick: () => {}
+        }
       });
       const frame = /<span [^>]*>/.exec(body)![0];
       expect(body).toMatch(/<span [^>]*>(?:\s|<!--[^>]*-->)*<picture class="so-img-mask[^"]*">(?:\s|<!--[^>]*-->)*<img /);
       const picture = /<img [^>]*>/.exec(body)![0];
       expect(frame).toMatch(/class="so-img so-img-frame photo[^"]*"/);
       for (const attr of ['tabindex="0"', 'role="button"', 'aria-label="Open"', 'id="look"']) expect(frame).toContain(attr);
-      for (const attr of ['crossorigin="anonymous"', 'alt="Own words"', 'data-appear="settle"', 'loading="lazy"']) expect(picture).toContain(attr);
+      for (const attr of ['crossorigin="anonymous"', 'alt="Own words"', 'data-appear="settle"', 'loading="lazy"'])
+        expect(picture).toContain(attr);
       expect(picture).not.toMatch(/tabindex|role=|aria-label|id="look"/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -229,11 +270,17 @@ describe('an image’s entrance in the generated site', () => {
 
   it('marks each photo of a staggered gallery with its item, and a cover with nothing more', () => {
     let { s, design, def } = withDesign(GALLERY);
-    s = apply(s, [appear(design, 'photo', 'settle'), appear(design, 'cover', 'settle'), { type: 'node.setContent', owner: design, nodeId: 'photos', field: 'appearStagger', value: true }]);
+    s = apply(s, [
+      appear(design, 'photo', 'settle'),
+      appear(design, 'cover', 'settle'),
+      { type: 'node.setContent', owner: design, nodeId: 'photos', field: 'appearStagger', value: true }
+    ]);
     const files = generateProject(s);
     const file = files.get(defFile(s.components[def.id]))!;
     // The key names the list and then the item, as a container's does, so the photos count their steps together.
-    expect(file).toMatch(/<SoImage image=\{item\.photo\}[^>]*data-appear="settle" data-appear-stagger=\{`\$\{uid\}\.photos \$\{item\.id\}`\}/);
+    expect(file).toMatch(
+      /<SoImage image=\{item\.photo\}[^>]*data-appear="settle" data-appear-stagger=\{`\$\{uid\}\.photos \$\{item\.id\}`\}/
+    );
     expect(file).toMatch(/<SoImage image=\{cover\}[^>]*data-appear="settle"(?! data-appear-stagger)/);
     compiles(files);
   });
@@ -263,7 +310,9 @@ describe('an image’s entrance in the generated site', () => {
 
   it('lets the observer take the settle preset, wait for a picture to load, and let go of its listeners', () => {
     const js = appearJs();
-    expect(js).toContain(`const PRESETS = ['fade', 'lift', 'scale-subtle', ${IMAGE_APPEAR_PRESETS.map((p) => `'${p}'`).join(', ')}, 'words', 'lines'];`);
+    expect(js).toContain(
+      `const PRESETS = ['fade', 'lift', 'scale-subtle', ${IMAGE_APPEAR_PRESETS.map((p) => `'${p}'`).join(', ')}, 'words', 'lines'];`
+    );
     expect(js).toContain("document.addEventListener('load', loaded, true);");
     expect(js).toContain("document.removeEventListener('load', loaded, true);");
     expect(js).toContain("document.removeEventListener('error', loaded, true);");
@@ -273,7 +322,8 @@ describe('an image’s entrance in the generated site', () => {
 describe('the reveal entrance for images (#3501)', () => {
   it('names every edge, settling in or not, as one value', () => {
     expect(IMAGE_APPEAR_PRESETS.filter((p) => p !== 'settle')).toHaveLength(8);
-    for (const edge of REVEAL_EDGES) for (const settle of [false, true]) expect(revealParts(revealPreset(edge, settle))).toEqual({ edge, settle });
+    for (const edge of REVEAL_EDGES)
+      for (const settle of [false, true]) expect(revealParts(revealPreset(edge, settle))).toEqual({ edge, settle });
     expect(revealPreset('bottom', false)).toBe('reveal');
     expect(revealPreset('left', true)).toBe('reveal-left-settle');
     expect(revealParts('settle')).toBeUndefined();
@@ -296,8 +346,20 @@ describe('the reveal entrance for images (#3501)', () => {
 
   it('builds a design whose image reveals, for the AI', () => {
     const s = createStarterState('blank', 'Blank', false);
-    const made = applyOperations(s, [{ type: 'component.upsert', name: 'Photo card', properties: {}, nodes: [{ kind: 'element', id: 'root', tag: 'figure', children: ['photo'] }, { kind: 'image', id: 'photo', image: { assetId: null, alt: '' }, appear: 'reveal-left-settle' }] } as never]);
-    expect((made.state.components[made.results[0].definitionId as string].tree!.nodes.photo as ImageNode).appear).toBe('reveal-left-settle');
+    const made = applyOperations(s, [
+      {
+        type: 'component.upsert',
+        name: 'Photo card',
+        properties: {},
+        nodes: [
+          { kind: 'element', id: 'root', tag: 'figure', children: ['photo'] },
+          { kind: 'image', id: 'photo', image: { assetId: null, alt: '' }, appear: 'reveal-left-settle' }
+        ]
+      } as never
+    ]);
+    expect((made.state.components[made.results[0].definitionId as string].tree!.nodes.photo as ImageNode).appear).toBe(
+      'reveal-left-settle'
+    );
     const schema = JSON.stringify(managedComponentSchema());
     for (const preset of IMAGE_APPEAR_PRESETS) expect(schema).toContain(`"${preset}"`);
   });
@@ -323,7 +385,12 @@ describe('the reveal entrance for images (#3501)', () => {
     expect(APPEAR_CSS).toContain('@keyframes so-appear-reveal-bottom { from { transform: translateY(-100%); } }');
     expect(APPEAR_CSS).toContain('@keyframes so-appear-reveal-left-settle { from { transform: translateX(100%) scale(1.03); } }');
     // Each edge exactly: the <picture> starts past that edge, the <img> as far the other way.
-    const from = { bottom: ['translateY(100%)', 'translateY(-100%)'], top: ['translateY(-100%)', 'translateY(100%)'], left: ['translateX(-100%)', 'translateX(100%)'], right: ['translateX(100%)', 'translateX(-100%)'] };
+    const from = {
+      bottom: ['translateY(100%)', 'translateY(-100%)'],
+      top: ['translateY(-100%)', 'translateY(100%)'],
+      left: ['translateX(-100%)', 'translateX(100%)'],
+      right: ['translateX(100%)', 'translateX(-100%)']
+    };
     for (const [edge, [mask, image]] of Object.entries(from)) {
       expect(APPEAR_CSS).toContain(`@keyframes so-appear-mask-${edge} { from { transform: ${mask}; } }`);
       expect(APPEAR_CSS).toContain(`@keyframes so-appear-reveal-${edge} { from { transform: ${image}; } }`);
@@ -331,25 +398,40 @@ describe('the reveal entrance for images (#3501)', () => {
     }
     // Every stagger step delays the <picture> as the <img>'s own rule delays it.
     for (const step of [1, 2, 3, 4]) {
-      expect(motion).toContain(`.so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="${step}"]) { animation-delay: calc(var(--so-appear-step) * ${step}); }`);
-      expect(motion).toContain(`[data-appear][data-appear-state="running"][data-appear-step="${step}"] { animation-delay: calc(var(--so-appear-step) * ${step}); }`);
+      expect(motion).toContain(
+        `.so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="${step}"]) { animation-delay: calc(var(--so-appear-step) * ${step}); }`
+      );
+      expect(motion).toContain(
+        `[data-appear][data-appear-state="running"][data-appear-step="${step}"] { animation-delay: calc(var(--so-appear-step) * ${step}); }`
+      );
     }
     for (const edge of REVEAL_EDGES) {
-      const [mask, img] = [new RegExp(`so-appear-mask-${edge} \\{ from \\{ transform: (\\w+)\\((-?)100%\\)`), new RegExp(`so-appear-reveal-${edge} \\{ from \\{ transform: (\\w+)\\((-?)100%\\)`)].map((r) => r.exec(APPEAR_CSS)!);
+      const [mask, img] = [
+        new RegExp(`so-appear-mask-${edge} \\{ from \\{ transform: (\\w+)\\((-?)100%\\)`),
+        new RegExp(`so-appear-reveal-${edge} \\{ from \\{ transform: (\\w+)\\((-?)100%\\)`)
+      ].map((r) => r.exec(APPEAR_CSS)!);
       expect(mask[1]).toBe(img[1]);
       expect(mask[2]).not.toBe(img[2]);
       for (const settle of [false, true]) {
         const preset = revealPreset(edge, settle);
-        const own = new RegExp(`\\.so-img-frame > picture > \\[data-appear="${preset}"\\]\\[data-appear-state="running"\\] \\{ animation-name: so-appear-reveal-${edge}${settle ? '-settle' : ''}; animation-timing-function: ([^;]+); \\}`).exec(motion);
-        const frame = new RegExp(`\\.so-img-frame > picture:has\\(> \\[data-appear="${preset}"\\]\\[data-appear-state="running"\\]\\) \\{ animation: so-appear-mask-${edge} var\\(--so-appear-duration\\) ([^;]+) backwards; \\}`).exec(motion);
+        const own = new RegExp(
+          `\\.so-img-frame > picture > \\[data-appear="${preset}"\\]\\[data-appear-state="running"\\] \\{ animation-name: so-appear-reveal-${edge}${settle ? '-settle' : ''}; animation-timing-function: ([^;]+); \\}`
+        ).exec(motion);
+        const frame = new RegExp(
+          `\\.so-img-frame > picture:has\\(> \\[data-appear="${preset}"\\]\\[data-appear-state="running"\\]\\) \\{ animation: so-appear-mask-${edge} var\\(--so-appear-duration\\) ([^;]+) backwards; \\}`
+        ).exec(motion);
         expect(own, preset).not.toBeNull();
         expect(frame, preset).not.toBeNull();
         expect(own![1]).toBe(frame![1]);
       }
     }
     // The base rule gives the <img> the same duration and its stagger delay; the <picture> takes the same delay.
-    expect(motion).toContain('[data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade var(--so-appear-duration)');
-    expect(motion).toContain('.so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="2"]) { animation-delay: calc(var(--so-appear-step) * 2); }');
+    expect(motion).toContain(
+      '[data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade var(--so-appear-duration)'
+    );
+    expect(motion).toContain(
+      '.so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="2"]) { animation-delay: calc(var(--so-appear-step) * 2); }'
+    );
     expect(motion).not.toMatch(/so-appear-fade, so-appear-reveal|so-appear-reveal[^;]*so-appear-fade/);
     expect(APPEAR_CSS.replace(motion, '')).not.toMatch(/\[data-appear/);
   });

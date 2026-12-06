@@ -1,4 +1,14 @@
-import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageUseTarget, ImageValue, OwnerRef, ProjectState, PropSchema, ValuePlace } from '@shared/types';
+import type {
+  BackgroundImageValue,
+  ComponentDefinition,
+  GraphNode,
+  ImageUseTarget,
+  ImageValue,
+  OwnerRef,
+  ProjectState,
+  PropSchema,
+  ValuePlace
+} from '@shared/types';
 import { parseAssetIcon } from '@shared/asset-icons';
 import { allTrees, subtreeIds } from './tree';
 import { orderedEntries } from '@shared/collections';
@@ -47,7 +57,10 @@ export type ImageUse = {
 );
 
 /** Each string in `v`, at any depth, that reads as a library SVG named as an icon (`asset:<id>`, #2112), with what holds it. */
-export function iconTokens(v: unknown, visit: (assetId: string, holder: Record<string, unknown> | unknown[], key: string | number) => void): void {
+export function iconTokens(
+  v: unknown,
+  visit: (assetId: string, holder: Record<string, unknown> | unknown[], key: string | number) => void
+): void {
   if (Array.isArray(v)) {
     v.forEach((x, i) => {
       const id = parseAssetIcon(x);
@@ -88,7 +101,9 @@ function iconFed(state: ProjectState, def: ComponentDefinition | undefined): Ico
   };
   // The list property each node inside a repeat shows an item of.
   const itemOf = new Map<string, string>();
-  for (const n of Object.values(nodes)) if (n?.kind === 'repeat' && typeof n.list === 'string') for (const id of subtreeIds(def!.tree!, n.id)) if (id !== n.id) itemOf.set(id, n.list);
+  for (const n of Object.values(nodes))
+    if (n?.kind === 'repeat' && typeof n.list === 'string')
+      for (const id of subtreeIds(def!.tree!, n.id)) if (id !== n.id) itemOf.set(id, n.list);
   const fed = (v: unknown, at: string) => {
     if (!record(v)) return;
     if (typeof v.$prop === 'string') add(v.$prop, v.field);
@@ -99,20 +114,31 @@ function iconFed(state: ProjectState, def: ComponentDefinition | undefined): Ico
     fed((n as { icon?: unknown }).icon, n.id);
     if (n.kind !== 'instance' || !record(n.props)) continue;
     const nested = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-    for (const [k, v] of Object.entries(n.props)) if (nested && Object.hasOwn(nested.properties, k) && nested.properties[k]?.type === 'icon') fed(v, n.id);
+    for (const [k, v] of Object.entries(n.props))
+      if (nested && Object.hasOwn(nested.properties, k) && nested.properties[k]?.type === 'icon') fed(v, n.id);
   }
   return out;
 }
 
 /** The fields of a list or object property that are icons, of their own type or as its design shows them. */
 const iconFieldNames = (schema: PropSchema | undefined, fed?: ReadonlySet<string>): string[] =>
-  schema && (schema.type === 'list' || schema.type === 'object') ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => (record(fs) && (fs.type === 'icon' || fed?.has(f)) ? [f] : [])) : [];
+  schema && (schema.type === 'list' || schema.type === 'object')
+    ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => (record(fs) && (fs.type === 'icon' || fed?.has(f)) ? [f] : []))
+    : [];
 
 /** Whether a property is an icon, of its own type or as its design shows it. */
-const isIconProp = (schema: PropSchema | undefined, prop: string, fed: IconFed) => !!schema && (schema.type === 'icon' || ((schema.type === 'string' || schema.type === 'enum') && fed.props.has(prop)));
+const isIconProp = (schema: PropSchema | undefined, prop: string, fed: IconFed) =>
+  !!schema && (schema.type === 'icon' || ((schema.type === 'string' || schema.type === 'enum') && fed.props.has(prop)));
 
 /** Each library SVG a property's value shows as an icon: the value of an icon property, or of a list item's or an object's icon field. */
-function valueIconTokens(schema: PropSchema | undefined, prop: string, fed: IconFed, holder: Record<string, unknown> | unknown[], key: string | number, visit: IconVisit): void {
+function valueIconTokens(
+  schema: PropSchema | undefined,
+  prop: string,
+  fed: IconFed,
+  holder: Record<string, unknown> | unknown[],
+  key: string | number,
+  visit: IconVisit
+): void {
   const v = (holder as Record<string | number, unknown>)[key];
   if (isIconProp(schema, prop, fed)) {
     const id = parseAssetIcon(v);
@@ -133,7 +159,13 @@ function valueIconTokens(schema: PropSchema | undefined, prop: string, fed: Icon
 }
 
 /** Each library SVG a component's property starts with as an icon (#2112): its default, and its icon fields' defaults. */
-export function schemaIconTokens(state: ProjectState, def: ComponentDefinition, prop: string, visit: IconVisit, fed: IconFed = iconFed(state, def)): void {
+export function schemaIconTokens(
+  state: ProjectState,
+  def: ComponentDefinition,
+  prop: string,
+  visit: IconVisit,
+  fed: IconFed = iconFed(state, def)
+): void {
   const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
   if (!schema) return;
   valueIconTokens(schema, prop, fed, schema as unknown as Record<string, unknown>, 'default', visit);
@@ -162,11 +194,17 @@ export function iconTokenPlaces(n: GraphNode, visit: IconVisit, state?: ProjectS
   if (!state) return iconTokens(n.props, visit);
   const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
   const fed = iconFed(state, def);
-  for (const prop of Object.keys(n.props)) valueIconTokens(def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined, prop, fed, n.props, prop, visit);
+  for (const prop of Object.keys(n.props))
+    valueIconTokens(def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined, prop, fed, n.props, prop, visit);
 }
 
 /** Whether a placement's value at `path` (['props', prop, …]) is one of its component's icons. */
-function iconFieldAt(state: ProjectState, node: GraphNode, path: ReadonlyArray<string | number>, fedOf: (def: ComponentDefinition | undefined) => IconFed): boolean {
+function iconFieldAt(
+  state: ProjectState,
+  node: GraphNode,
+  path: ReadonlyArray<string | number>,
+  fedOf: (def: ComponentDefinition | undefined) => IconFed
+): boolean {
   if (node.kind !== 'instance' || path[0] !== 'props' || typeof path[1] !== 'string') return false;
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   const schema = def && Object.hasOwn(def.properties, path[1]) ? def.properties[path[1]] : undefined;
@@ -178,7 +216,12 @@ function iconFieldAt(state: ProjectState, node: GraphNode, path: ReadonlyArray<s
 }
 
 /** Whether a path within a component's property ([prop, …]) is where an icon starts (schemaIconTokens). */
-function iconDefaultAt(state: ProjectState, definitionId: string, path: ReadonlyArray<string | number>, fedOf: (def: ComponentDefinition | undefined) => IconFed): boolean {
+function iconDefaultAt(
+  state: ProjectState,
+  definitionId: string,
+  path: ReadonlyArray<string | number>,
+  fedOf: (def: ComponentDefinition | undefined) => IconFed
+): boolean {
   const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
   const prop = typeof path[0] === 'string' ? path[0] : '';
   const schema = def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
@@ -225,7 +268,9 @@ export function useKey(t: ImageUseTarget): string {
 function targetOf(place: ValuePlace): ImageUseTarget | null {
   if (!place.path.every((s): s is string => typeof s === 'string' && s !== '')) return null;
   const path = place.path as string[];
-  return 'definitionId' in place ? { kind: 'default', definitionId: place.definitionId, path } : { kind: 'node', owner: place.owner, nodeId: place.nodeId, path };
+  return 'definitionId' in place
+    ? { kind: 'default', definitionId: place.definitionId, path }
+    : { kind: 'node', owner: place.owner, nodeId: place.nodeId, path };
 }
 
 /**
@@ -235,21 +280,38 @@ function targetOf(place: ValuePlace): ImageUseTarget | null {
  */
 export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
   const out: ImageUse[] = [];
-  const idOf = (x: unknown) => (x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' ? (x as { id: string }).id : undefined);
+  const idOf = (x: unknown) =>
+    x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' ? (x as { id: string }).id : undefined;
   const token = `asset:${assetId}`;
   // What each component's design passes on to an icon, worked out once per component for this look.
   const fed = new Map<ComponentDefinition | undefined, IconFed>();
   const fedOf = (def: ComponentDefinition | undefined) => fed.get(def) ?? fed.set(def, iconFed(state, def)).get(def)!;
   // An SVG shown as an icon (#2112): a string in a place an icon comes from, which is the use's own value.
-  const iconAt = (x: unknown, at: { owner: OwnerRef; nodeId: string; node: GraphNode } | { definitionId: string }, path: Array<string | number>, parent: Record<string, unknown> | unknown[], key: string | number) => {
+  const iconAt = (
+    x: unknown,
+    at: { owner: OwnerRef; nodeId: string; node: GraphNode } | { definitionId: string },
+    path: Array<string | number>,
+    parent: Record<string, unknown> | unknown[],
+    key: string | number
+  ) => {
     if (x !== token) return false;
-    if ('node' in at ? !((path.length === 1 && path[0] === 'icon') || iconFieldAt(state, at.node, path, fedOf)) : !iconDefaultAt(state, at.definitionId, path, fedOf)) return true;
+    if (
+      'node' in at
+        ? !((path.length === 1 && path[0] === 'icon') || iconFieldAt(state, at.node, path, fedOf))
+        : !iconDefaultAt(state, at.definitionId, path, fedOf)
+    )
+      return true;
     const where = 'node' in at ? { owner: at.owner, nodeId: at.nodeId } : at;
     const place: ValuePlace = { ...where, path };
     out.push({ place, target: targetOf(place), icon: { in: parent, key } });
     return true;
   };
-  const walk = (v: unknown, at: { owner: OwnerRef; nodeId: string; node: GraphNode } | { definitionId: string }, path: Array<string | number>, holder?: Record<string, unknown>) => {
+  const walk = (
+    v: unknown,
+    at: { owner: OwnerRef; nodeId: string; node: GraphNode } | { definitionId: string },
+    path: Array<string | number>,
+    holder?: Record<string, unknown>
+  ) => {
     if (Array.isArray(v)) {
       // A list item is reached by its ID only when no other item of the list has it; otherwise by position, so it
       // is never mistaken for the other one.
@@ -268,15 +330,29 @@ export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
         const background = 'nodeId' in at && holder && isBackgroundPath(path);
         out.push({ place, value: v as ImageValue, target: targetOf(place), ...(background ? { background: true as const, holder } : {}) });
       }
-      for (const [k, x] of Object.entries(v)) if (!iconAt(x, at, [...path, k], v as Record<string, unknown>, k)) walk(x, at, [...path, k], v as Record<string, unknown>);
+      for (const [k, x] of Object.entries(v))
+        if (!iconAt(x, at, [...path, k], v as Record<string, unknown>, k)) walk(x, at, [...path, k], v as Record<string, unknown>);
     }
   };
   for (const t of allTrees(state)) for (const n of Object.values(t.tree.nodes)) walk(n, { owner: t.owner, nodeId: n.id, node: n }, []);
-  for (const d of Object.values(state.components)) for (const [prop, schema] of Object.entries(d.properties)) walk(schema, { definitionId: d.id }, [prop]);
+  for (const d of Object.values(state.components))
+    for (const [prop, schema] of Object.entries(d.properties)) walk(schema, { definitionId: d.id }, [prop]);
   // A design's variant options hold background images for its elements (only those: a variant styles, never fills in
   // content). Each is placed at its element, but has no target: one changes only with every other use.
-  for (const u of variantBackgrounds(state, assetId)) out.push({ place: { owner: { kind: 'component', id: u.definitionId }, nodeId: u.nodeId, path: ['variant', u.axis, u.option, u.scope, 'backgroundImage'] }, value: u.value as unknown as ImageValue, target: null, background: true, holder: u.holder });
-  for (const pg of Object.values(state.pages)) if (pg.seo.socialImage === assetId) out.push({ target: { kind: 'pageSharing', pageId: pg.id } });
+  for (const u of variantBackgrounds(state, assetId))
+    out.push({
+      place: {
+        owner: { kind: 'component', id: u.definitionId },
+        nodeId: u.nodeId,
+        path: ['variant', u.axis, u.option, u.scope, 'backgroundImage']
+      },
+      value: u.value as unknown as ImageValue,
+      target: null,
+      background: true,
+      holder: u.holder
+    });
+  for (const pg of Object.values(state.pages))
+    if (pg.seo.socialImage === assetId) out.push({ target: { kind: 'pageSharing', pageId: pg.id } });
   if (state.site.favicon === assetId) out.push({ target: { kind: 'site', field: 'favicon' } });
   if (state.site.socialImage === assetId) out.push({ target: { kind: 'site', field: 'socialImage' } });
   if (state.site.identity?.logo === assetId) out.push({ target: { kind: 'site', field: 'logo' } });
@@ -310,7 +386,16 @@ export function variantBackgrounds(state: ProjectState, assetId?: string): Varia
         for (const [nodeId, rules] of Object.entries(obj(o?.styles) ? o.styles : {}))
           for (const [scope, props] of Object.entries(obj(rules) ? rules : {})) {
             const value: unknown = obj(props) ? props.backgroundImage : undefined;
-            if (obj(value) && typeof value.assetId === 'string' && (assetId === undefined || value.assetId === assetId)) out.push({ definitionId: d.id, axis, option, nodeId, scope, value: value as BackgroundImageValue, holder: props as Record<string, unknown> });
+            if (obj(value) && typeof value.assetId === 'string' && (assetId === undefined || value.assetId === assetId))
+              out.push({
+                definitionId: d.id,
+                axis,
+                option,
+                nodeId,
+                scope,
+                value: value as BackgroundImageValue,
+                holder: props as Record<string, unknown>
+              });
           }
   }
   return out;
@@ -331,22 +416,56 @@ export function entryImageUses(state: ProjectState, assetId: string): ImageUse[]
     const galleries = Object.entries(c.settings?.fields ?? {}).filter(([, f]) => f?.type === 'gallery');
     // A list's picture cells (#2935): each one's default, and each row's own below.
     const lists = Object.entries(c.settings?.fields ?? {}).flatMap(([name, f]) => (f?.type === 'list' ? [[name, f] as const] : []));
-    for (const [, f] of pictures) if ((f.default as { assetId?: unknown } | undefined)?.assetId === assetId) out.push({ target: null, entry: { collectionId: id, entryId: '', title: c.settings.name, field: 'default', label: f.label } });
+    for (const [, f] of pictures)
+      if ((f.default as { assetId?: unknown } | undefined)?.assetId === assetId)
+        out.push({ target: null, entry: { collectionId: id, entryId: '', title: c.settings.name, field: 'default', label: f.label } });
     for (const [name, f] of lists)
       for (const [key, cell] of listCellDefaults(f, ['image']))
-        if ((cell.default as { assetId?: unknown } | undefined)?.assetId === assetId) out.push({ target: null, entry: { collectionId: id, entryId: '', title: c.settings.name, field: 'default', label: `${f.label} › ${cell.label || key}`, name, cell: key } });
+        if ((cell.default as { assetId?: unknown } | undefined)?.assetId === assetId)
+          out.push({
+            target: null,
+            entry: {
+              collectionId: id,
+              entryId: '',
+              title: c.settings.name,
+              field: 'default',
+              label: `${f.label} › ${cell.label || key}`,
+              name,
+              cell: key
+            }
+          });
     for (const e of orderedEntries(c)) {
       if (!e || typeof e !== 'object') continue;
       const at = { collectionId: id, entryId: e.id, title: typeof e.title === 'string' ? e.title : e.id };
       if (e.featuredImage === assetId) out.push({ target: null, entry: { ...at, field: 'featured' } });
-      if (e.seo && typeof e.seo === 'object' && e.seo.socialImage === assetId) out.push({ target: null, entry: { ...at, field: 'sharing' } });
-      for (const [name, f] of pictures) if ((e.values?.[name] as { assetId?: unknown } | undefined)?.assetId === assetId) out.push({ target: null, entry: { ...at, field: 'value', label: f.label } });
+      if (e.seo && typeof e.seo === 'object' && e.seo.socialImage === assetId)
+        out.push({ target: null, entry: { ...at, field: 'sharing' } });
+      for (const [name, f] of pictures)
+        if ((e.values?.[name] as { assetId?: unknown } | undefined)?.assetId === assetId)
+          out.push({ target: null, entry: { ...at, field: 'value', label: f.label } });
       // Each photo of a gallery showing it, by its place in the gallery.
-      for (const [name, f] of galleries) galleryRows(e.values?.[name]).forEach((row, i) => row.image.assetId === assetId && out.push({ target: null, entry: { ...at, field: 'gallery', label: f.label, name, photo: row.id, n: i + 1 } }));
+      for (const [name, f] of galleries)
+        galleryRows(e.values?.[name]).forEach(
+          (row, i) =>
+            row.image.assetId === assetId &&
+            out.push({ target: null, entry: { ...at, field: 'gallery', label: f.label, name, photo: row.id, n: i + 1 } })
+        );
       // Each row of a list showing it in a picture cell, by its place in the list.
       for (const [name, f] of lists)
         for (const c of listFieldCells(f, e.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined, ['image']))
-          if ((c.value as { assetId?: unknown }).assetId === assetId) out.push({ target: null, entry: { ...at, field: 'list', label: `${f.label} › ${c.cell.label || c.key}`, name, photo: c.rowId, cell: c.key, n: c.index + 1 } });
+          if ((c.value as { assetId?: unknown }).assetId === assetId)
+            out.push({
+              target: null,
+              entry: {
+                ...at,
+                field: 'list',
+                label: `${f.label} › ${c.cell.label || c.key}`,
+                name,
+                photo: c.rowId,
+                cell: c.key,
+                n: c.index + 1
+              }
+            });
       let n = 0;
       for (const b of Array.isArray(e.body) ? e.body : []) {
         if (!b || typeof b !== 'object' || b.type !== 'image') continue;

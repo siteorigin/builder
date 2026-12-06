@@ -15,7 +15,8 @@ import { asType, fieldFitProblem } from './collection-rows';
 import { listFieldProp } from './list-field';
 import { guaranteesValue, requiredKindFits } from './required';
 
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
+  rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined;
 
 /** The list field a binding reads (`field.<name>`), or undefined when it reads anything else. */
 export function entryListField(collection: Pick<Collection, 'settings'>, field: unknown): ListFieldSchema | undefined {
@@ -25,25 +26,34 @@ export function entryListField(collection: Pick<Collection, 'settings'>, field: 
 }
 
 /** A list field's cells; none for one damaged by hand. */
-const cellsOf = (f: Pick<ListFieldSchema, 'fields'>): Record<string, ListFieldCellSchema> => (f.fields && typeof f.fields === 'object' ? f.fields : {});
+const cellsOf = (f: Pick<ListFieldSchema, 'fields'>): Record<string, ListFieldCellSchema> =>
+  f.fields && typeof f.fields === 'object' ? f.fields : {};
 
 /** An item field's fields; none for a list damaged by hand. */
-const itemFieldsOf = (to: PropSchema): Record<string, ScalarPropSchema> => (to.type === 'list' && to.fields && typeof to.fields === 'object' ? to.fields : {});
+const itemFieldsOf = (to: PropSchema): Record<string, ScalarPropSchema> =>
+  to.type === 'list' && to.fields && typeof to.fields === 'object' ? to.fields : {};
 
 /** Why a cell cannot fill an item field, or null when it can. */
 export function cellFitProblem(cell: ListFieldCellSchema, target: ScalarPropSchema): string | null {
-  if (target.type === 'audio') return cell.type === 'audio' ? null : `"${cell.label}" (${cell.type === 'string' ? 'text' : cell.type}) cannot fill "${target.label}", which plays a recording.`;
+  if (target.type === 'audio')
+    return cell.type === 'audio'
+      ? null
+      : `"${cell.label}" (${cell.type === 'string' ? 'text' : cell.type}) cannot fill "${target.label}", which plays a recording.`;
   return fieldFitProblem(cell, target);
 }
 
 /** Why a cell cannot fill a required item field: it is of another kind, or a row may leave it empty. Null when it can. */
 function requiredCellProblem(cell: ListFieldCellSchema, target: ScalarPropSchema): string | null {
-  if (!requiredKindFits(cell.type, target.type)) return `“${target.label}” is required, but “${cell.label}” is ${cell.type === 'string' ? 'text' : `a ${cell.type}`}, which can show as nothing`;
-  return guaranteesValue(cell) ? null : `“${target.label}” is required, but “${cell.label}” can be empty: make it required in the collection's settings`;
+  if (!requiredKindFits(cell.type, target.type))
+    return `“${target.label}” is required, but “${cell.label}” is ${cell.type === 'string' ? 'text' : `a ${cell.type}`}, which can show as nothing`;
+  return guaranteesValue(cell)
+    ? null
+    : `“${target.label}” is required, but “${cell.label}” can be empty: make it required in the collection's settings`;
 }
 
 /** Whether a cell can fill an item field, its being required included. */
-export const cellFills = (cell: ListFieldCellSchema, target: ScalarPropSchema): boolean => !cellFitProblem(cell, target) && (!target.required || !requiredCellProblem(cell, target));
+export const cellFills = (cell: ListFieldCellSchema, target: ScalarPropSchema): boolean =>
+  !cellFitProblem(cell, target) && (!target.required || !requiredCellProblem(cell, target));
 
 /** The first cell that can fill an item field an item must have: one of its own kind before text shown as rich text. */
 function firstFilling(cells: Record<string, ListFieldCellSchema>, target: ScalarPropSchema): string | undefined {
@@ -72,10 +82,15 @@ export function defaultListMap(field: Pick<ListFieldSchema, 'fields'>, to: PropS
 }
 
 /** Whether a binding's map is one: item field names to cell names. */
-export const isListMap = (v: unknown): v is Record<string, string> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((s) => typeof s === 'string');
+export const isListMap = (v: unknown): v is Record<string, string> =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every((s) => typeof s === 'string');
 
 /** The map a list binding is read with: its own, or the one worked out for it when it has none. */
-export function listBindingMap(field: Pick<ListFieldSchema, 'fields'>, to: PropSchema | undefined, binding: { fields?: unknown }): Record<string, string> {
+export function listBindingMap(
+  field: Pick<ListFieldSchema, 'fields'>,
+  to: PropSchema | undefined,
+  binding: { fields?: unknown }
+): Record<string, string> {
   if (binding.fields === undefined) return defaultListMap(field, to);
   if (isListMap(binding.fields)) return binding.fields;
   // A map damaged by hand keeps the pairs that are still text to text, so mending it keeps them too.
@@ -84,7 +99,11 @@ export function listBindingMap(field: Pick<ListFieldSchema, 'fields'>, to: PropS
 }
 
 /** The map a list binding is judged by: its own as it is stored (a damaged one included), or the one worked out for it. */
-export const storedListMap = (field: Pick<ListFieldSchema, 'fields'>, to: PropSchema | undefined, binding: { fields?: unknown }): unknown => (binding.fields === undefined ? defaultListMap(field, to) : binding.fields);
+export const storedListMap = (
+  field: Pick<ListFieldSchema, 'fields'>,
+  to: PropSchema | undefined,
+  binding: { fields?: unknown }
+): unknown => (binding.fields === undefined ? defaultListMap(field, to) : binding.fields);
 
 /**
  * `map` with `item` filled from `cell` (or, with none, left at its default), and every other pair that no longer works
@@ -92,7 +111,13 @@ export const storedListMap = (field: Pick<ListFieldSchema, 'fields'>, to: PropSc
  * item must have that is then unfilled takes the first cell that can fill it. What an author's one choice saves, so
  * a map with two broken pairs is mended by either choice rather than refused for the other.
  */
-export function nextListMap(field: Pick<ListFieldSchema, 'fields'>, to: PropSchema, map: Record<string, string>, item: string, cell: string): Record<string, string> {
+export function nextListMap(
+  field: Pick<ListFieldSchema, 'fields'>,
+  to: PropSchema,
+  map: Record<string, string>,
+  item: string,
+  cell: string
+): Record<string, string> {
   const cells = cellsOf(field);
   const items = itemFieldsOf(to);
   const out: Record<string, string> = {};
@@ -122,21 +147,24 @@ export function listBindingProblem(field: ListFieldSchema, to: PropSchema | unde
   if (to.feed) return `“${to.label}” fills itself from a collection's entries, so it takes no rows.`;
   // An entry's list may have no rows, so a list that must have items never shows one.
   if (to.required) return `“${to.label}” is required, but an entry's “${label}” can have no rows, so it cannot fill it.`;
-  if (!isListMap(map)) return `the rows of “${label}” are matched to the items of “${to.label}” in a form that cannot be read: name the cell that fills each item field.`;
+  if (!isListMap(map))
+    return `the rows of “${label}” are matched to the items of “${to.label}” in a form that cannot be read: name the cell that fills each item field.`;
   const cells = cellsOf(field);
   const items = itemFieldsOf(to);
   for (const [name, source] of Object.entries(map)) {
     const target = own(items, name);
     if (!target) return `“${to.label}” has no item field "${name.slice(0, 60)}" to fill from “${label}”.`;
     const cell = own(cells, source);
-    if (!cell) return `“${target.label}” of “${to.label}” is filled from "${source.slice(0, 60)}", which the rows of “${label}” no longer have: choose another, or unbind it.`;
+    if (!cell)
+      return `“${target.label}” of “${to.label}” is filled from "${source.slice(0, 60)}", which the rows of “${label}” no longer have: choose another, or unbind it.`;
     const fit = cellFitProblem(cell, target);
     if (fit) return `“${target.label}” of “${to.label}” is filled from a cell of “${label}” that cannot fill it: ${fit}`;
   }
   for (const [name, target] of Object.entries(items)) {
     if (!target.required) continue;
     const source = own(map, name);
-    if (source === undefined) return `“${to.label}” needs “${target.label}” on every item, which no cell of “${label}” fills: choose the cell that fills it.`;
+    if (source === undefined)
+      return `“${to.label}” needs “${target.label}” on every item, which no cell of “${label}” fills: choose the cell that fills it.`;
     const gap = requiredCellProblem(cells[source], target);
     if (gap) return `“${to.label}” cannot show “${label}”: ${gap}.`;
   }
@@ -149,7 +177,13 @@ export function listBindingProblem(field: ListFieldSchema, to: PropSchema | unde
  * field's own default, or an empty value where that default is sample words. Rows are as the entry's layout reads them
  * (shared/entry-fields.ts).
  */
-export function listBindingItems(field: ListFieldSchema, to: PropSchema, map: Record<string, string>, rows: readonly ListItem[], shownNumber: (n: number) => string): ListItem[] {
+export function listBindingItems(
+  field: ListFieldSchema,
+  to: PropSchema,
+  map: Record<string, string>,
+  rows: readonly ListItem[],
+  shownNumber: (n: number) => string
+): ListItem[] {
   const cells = cellsOf(field);
   const items = Object.entries(itemFieldsOf(to));
   return rows.map((row) => {
@@ -165,7 +199,8 @@ export function listBindingItems(field: ListFieldSchema, to: PropSchema, map: Re
       }
       let v = row[source!];
       // A choice shown as words takes its option's label; an icon takes the value, which names the icon.
-      if (cell.type === 'enum' && (target.type === 'string' || target.type === 'richtext')) v = (Array.isArray(cell.options) ? cell.options.find((o) => o?.value === v)?.label : undefined) ?? v;
+      if (cell.type === 'enum' && (target.type === 'string' || target.type === 'richtext'))
+        v = (Array.isArray(cell.options) ? cell.options.find((o) => o?.value === v)?.label : undefined) ?? v;
       else if (cell.type === 'number' && target.type !== 'number' && typeof v === 'number' && Number.isFinite(v)) v = shownNumber(v);
       item[name] = structuredClone(asType(target.type, v));
     }
@@ -187,7 +222,10 @@ export function mappedListProp(field: ListFieldSchema, to: PropSchema | undefine
     const target = own(items, name);
     if (!cell || !target) continue;
     const { label, required } = cell;
-    fields[name] = cell.type === 'string' && target.type === 'richtext' ? { type: 'richtext', label, default: [], ...(required ? { required } : {}) } : cell;
+    fields[name] =
+      cell.type === 'string' && target.type === 'richtext'
+        ? { type: 'richtext', label, default: [], ...(required ? { required } : {}) }
+        : cell;
   }
   return { ...listFieldProp(field), fields };
 }

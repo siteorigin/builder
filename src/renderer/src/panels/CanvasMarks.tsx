@@ -39,7 +39,10 @@ export function useCanvasMarks(): { marks: CanvasMark[]; away: SpotlightAway[] }
 }
 
 /** The marks for the page to measure (see `track`): each element as the page names it, and each spotlight's point. */
-export function trackedMarks(state: ProjectState, marks: CanvasMark[]): Array<{ key: string; desc: BridgeDesc | null; point: { x: number; y: number } | null }> {
+export function trackedMarks(
+  state: ProjectState,
+  marks: CanvasMark[]
+): Array<{ key: string; desc: BridgeDesc | null; point: { x: number; y: number } | null }> {
   return marks.map((m) => {
     let desc: BridgeDesc | null = null;
     try {
@@ -58,16 +61,33 @@ type Box = { left: number; top: number; width: number; height: number };
  * `toBox` places one on the canvas; `width` and `height` are how much of the page shows, on the canvas, so a mark off
  * it is named at the edge it is past: every name past one edge in one row there, so none hides another.
  */
-export function PeerMarks({ marks, boxes, toBox, width, height }: { marks: CanvasMark[]; boxes: Record<string, Rect>; toBox: (r: Rect) => Box; width: number; height: number }) {
+export function PeerMarks({
+  marks,
+  boxes,
+  toBox,
+  width,
+  height
+}: {
+  marks: CanvasMark[];
+  boxes: Record<string, Rect>;
+  toBox: (r: Rect) => Box;
+  width: number;
+  height: number;
+}) {
   const shown = marks.flatMap((m) => (Object.hasOwn(boxes, m.key) ? [{ m, b: toBox(boxes[m.key]) }] : []));
   type Edge = 'top' | 'bottom' | 'left' | 'right';
-  const edgeOf = (b: Box): Edge | null => (b.top + b.height < 0 ? 'top' : b.top > height ? 'bottom' : b.left + b.width < 0 ? 'left' : b.left > width ? 'right' : null);
+  const edgeOf = (b: Box): Edge | null =>
+    b.top + b.height < 0 ? 'top' : b.top > height ? 'bottom' : b.left + b.width < 0 ? 'left' : b.left > width ? 'right' : null;
   // Names on the same element share one row of tags, so two people on one heading are both read; names past an edge
   // share that edge's row.
   const rows = new Map<string, { edge: Edge | null; items: Array<{ m: CanvasMark; b: Box }> }>();
   for (const one of shown) {
     const edge = edgeOf(one.b);
-    const at = edge ? `edge:${edge}` : one.m.kind === 'spotlight' && !one.b.width && !one.b.height ? `p:${one.m.key}` : `${one.b.left},${one.b.top},${one.b.width},${one.b.height}`;
+    const at = edge
+      ? `edge:${edge}`
+      : one.m.kind === 'spotlight' && !one.b.width && !one.b.height
+        ? `p:${one.m.key}`
+        : `${one.b.left},${one.b.top},${one.b.width},${one.b.height}`;
     const row = rows.get(at) ?? { edge, items: [] };
     row.items.push(one);
     rows.set(at, row);
@@ -79,20 +99,60 @@ export function PeerMarks({ marks, boxes, toBox, width, height }: { marks: Canva
         const point = !b.width && !b.height;
         // A new edit or spotlight is drawn afresh, so its pulse plays from the start.
         const key = `${m.key}#${m.seq}`;
-        if (m.kind === 'spotlight' && point) return <div key={key} className="ov-spot-dot" style={{ left: b.left, top: b.top, '--peer': peerColor(m.color) } as CSSProperties} data-peer={m.peer} />;
-        return <div key={key} className={`ov-peer ${m.kind}${m.editing ? ' editing' : ''}`} style={{ ...b, '--peer': peerColor(m.color) } as CSSProperties} data-peer={m.peer} />;
+        if (m.kind === 'spotlight' && point)
+          return (
+            <div
+              key={key}
+              className="ov-spot-dot"
+              style={{ left: b.left, top: b.top, '--peer': peerColor(m.color) } as CSSProperties}
+              data-peer={m.peer}
+            />
+          );
+        return (
+          <div
+            key={key}
+            className={`ov-peer ${m.kind}${m.editing ? ' editing' : ''}`}
+            style={{ ...b, '--peer': peerColor(m.color) } as CSSProperties}
+            data-peer={m.peer}
+          />
+        );
       })}
       {[...rows.entries()].map(([at, { edge, items }]) => {
         const { b } = items[0];
         const point = !b.width && !b.height;
         // The bottom edge's row grows upwards as it wraps, so every name in it stays in view.
         // A side's names stand in a column, lifted so the last of them stays in view.
-        const top = edge === 'bottom' ? undefined : edge === 'top' ? 4 : edge ? Math.max(4, Math.min(b.top, height - 4 - 23 * items.length)) : point ? b.top + 16 : b.top >= 24 ? b.top - 23 : b.top + b.height + 3;
-        const place = edge === 'bottom' ? { bottom: 4 } : edge === 'left' ? { left: 4 } : edge === 'right' ? { right: 4 } : edge ? {} : { left: Math.min(Math.max(0, point ? b.left - 8 : b.left), Math.max(0, width - 120)) };
+        const top =
+          edge === 'bottom'
+            ? undefined
+            : edge === 'top'
+              ? 4
+              : edge
+                ? Math.max(4, Math.min(b.top, height - 4 - 23 * items.length))
+                : point
+                  ? b.top + 16
+                  : b.top >= 24
+                    ? b.top - 23
+                    : b.top + b.height + 3;
+        const place =
+          edge === 'bottom'
+            ? { bottom: 4 }
+            : edge === 'left'
+              ? { left: 4 }
+              : edge === 'right'
+                ? { right: 4 }
+                : edge
+                  ? {}
+                  : { left: Math.min(Math.max(0, point ? b.left - 8 : b.left), Math.max(0, width - 120)) };
         return (
           <span key={at} className={`ov-peer-tags${edge ? ` edge ${edge}` : ''}`} style={{ ...place, top }}>
             {items.map(({ m }) => (
-              <span key={m.key} className={`ov-peer-tag ${m.kind}`} style={{ '--peer': peerColor(m.color) } as CSSProperties} data-peer={m.peer}>
+              <span
+                key={m.key}
+                className={`ov-peer-tag ${m.kind}`}
+                style={{ '--peer': peerColor(m.color) } as CSSProperties}
+                data-peer={m.peer}
+              >
                 {edge ? ARROWS[edge] : ''}
                 {m.kind === 'edit' ? `${m.who} edited` : m.editing ? `${m.who} · editing` : m.who}
               </span>
@@ -146,6 +206,9 @@ export function SpotlightPrompts({ away }: { away: SpotlightAway[] }) {
 
 /** What a screen reader hears of the others: the newest spotlight, here or elsewhere, said once. */
 export function marksAnnouncement(marks: CanvasMark[], away: SpotlightAway[]): string {
-  const said = [...marks.filter((m) => m.kind === 'spotlight').map((m) => ({ seq: m.seq, text: m.label })), ...away.map((a) => ({ seq: a.seq, text: `${a.who} pointed at ${a.place}` }))];
+  const said = [
+    ...marks.filter((m) => m.kind === 'spotlight').map((m) => ({ seq: m.seq, text: m.label })),
+    ...away.map((a) => ({ seq: a.seq, text: `${a.who} pointed at ${a.place}` }))
+  ];
   return said.sort((a, b) => b.seq - a.seq)[0]?.text ?? '';
 }

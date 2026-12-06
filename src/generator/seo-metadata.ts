@@ -37,14 +37,16 @@ export interface SeoResolver {
   published(): readonly EffectiveSeo[];
 }
 
-const own = <T>(record: Record<string, T> | undefined, key: unknown): T | undefined => (record && typeof record === 'object' && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined);
+const own = <T>(record: Record<string, T> | undefined, key: unknown): T | undefined =>
+  record && typeof record === 'object' && typeof key === 'string' && Object.hasOwn(record, key) ? record[key] : undefined;
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 /** Text the author set, when there is any beyond spaces; else nothing, so the fallback is used. */
 const set = (v: unknown) => (typeof v === 'string' && v.trim() ? v : '');
 const day = (v: unknown) => (isCalendarDate(v) ? (v as string) : null);
 
 /** The public URL of a library file, as the generated pages write it; none for a record without a file (hand-edited). */
-const fileUrl = (base: string, asset: AssetRecord) => (typeof asset.file === 'string' && asset.file ? `${base}/${asset.file.replace(/^static\//, '')}` : null);
+const fileUrl = (base: string, asset: AssetRecord) =>
+  typeof asset.file === 'string' && asset.file ? `${base}/${asset.file.replace(/^static\//, '')}` : null;
 
 /** A document's public URL, written as its generated page writes it (its canonical link and og:url). */
 const urlOf = (base: string | null, route: string) => (base ? base + routeUrl(route) : null);
@@ -65,7 +67,10 @@ export function sameAddress(a: string | null, b: string | null): boolean {
   if (!a || !b) return false;
   try {
     const [x, y] = [new URL(a), new URL(b)];
-    const path = (u: URL) => decodeURI(u.pathname).replace(/%[0-9a-f]{2}/gi, (e) => e.toUpperCase()).replace(/\/$/, '');
+    const path = (u: URL) =>
+      decodeURI(u.pathname)
+        .replace(/%[0-9a-f]{2}/gi, (e) => e.toUpperCase())
+        .replace(/\/$/, '');
     return x.origin === y.origin && x.search === y.search && path(x) === path(y);
   } catch {
     return false;
@@ -193,7 +198,14 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
   const image = found?.kind === 'image' ? found : undefined;
   const url = urlOf(base, archive.route);
   return {
-    subject: { kind: 'archive', collectionId: archive.collectionId, ...(archive.term ? { term: archive.term } : {}), page: archive.page, pages: archive.pages, route: archive.route },
+    subject: {
+      kind: 'archive',
+      collectionId: archive.collectionId,
+      ...(archive.term ? { term: archive.term } : {}),
+      page: archive.page,
+      pages: archive.pages,
+      route: archive.route
+    },
     route: archive.route,
     url,
     canonical: url,
@@ -216,7 +228,14 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     searchHidden: false,
     // Site search finds a collection's landing page, never its later pages or a category's or tag's archive. The files for
     // AI agents list only a collection's index (generator/llms.ts), as long as robots.txt lets crawlers there.
-    visibility: { website: true, indexable: !noindex, sitemap: !!base && !noindex && !routeClosed(state, archive.route), siteSearch: !archive.term && archive.page === 1, jsonLd: !!base && !noindex, llms: !noindex && !routeClosed(state, archive.route) }
+    visibility: {
+      website: true,
+      indexable: !noindex,
+      sitemap: !!base && !noindex && !routeClosed(state, archive.route),
+      siteSearch: !archive.term && archive.page === 1,
+      jsonLd: !!base && !noindex,
+      llms: !noindex && !routeClosed(state, archive.route)
+    }
   };
 }
 
@@ -250,7 +269,14 @@ export function createSeoResolver(state: ProjectState): SeoResolver {
     const own = sameAddress(meta.canonical, meta.url);
     // robots.txt keeps every crawler off a closed path, so neither the sitemap nor the files for AI agents send them there.
     const open = !crawlerPathClosed(rules, routeUrl(meta.route));
-    return { website: on, indexable, sitemap: listed && own && open, siteSearch: on && !meta.searchHidden, jsonLd: listed, llms: indexable && own && open };
+    return {
+      website: on,
+      indexable,
+      sitemap: listed && own && open,
+      siteSearch: on && !meta.searchHidden,
+      jsonLd: listed,
+      llms: indexable && own && open
+    };
   };
 
   const resolvePage = (pageId: string): EffectiveSeo | null => {
@@ -268,7 +294,8 @@ export function createSeoResolver(state: ProjectState): SeoResolver {
 
   const resolve = (subject: SeoSubject): EffectiveSeo | null => {
     const key = subject.kind === 'page' ? `page\n${subject.pageId}` : `entry\n${subject.collectionId}\n${subject.entryId}`;
-    if (!cache.has(key)) cache.set(key, subject.kind === 'page' ? resolvePage(subject.pageId) : resolveEntry(subject.collectionId, subject.entryId));
+    if (!cache.has(key))
+      cache.set(key, subject.kind === 'page' ? resolvePage(subject.pageId) : resolveEntry(subject.collectionId, subject.entryId));
     return cache.get(key)!;
   };
 

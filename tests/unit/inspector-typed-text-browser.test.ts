@@ -45,13 +45,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-typed-text',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -70,7 +75,9 @@ describe.skipIf(!browserInstalled)('text typed for a code section (#2146)', { ti
   let errors: string[];
   const state = createStarterState('business', 'Test Studio', false);
   const home = state.site.homePageId;
-  const hero = state.pages[home].rootIds.find((id) => state.components[(state.pages[home].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split')!;
+  const hero = state.pages[home].rootIds.find(
+    (id) => state.components[(state.pages[home].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split'
+  )!;
   const selection: ElementRef = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: hero };
 
   beforeAll(async () => {
@@ -89,18 +96,27 @@ describe.skipIf(!browserInstalled)('text typed for a code section (#2146)', { ti
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><button id="away">Away</button><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><button id="away">Away</button><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
-    await page.evaluate(([s, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: sel }), [state, selection] as const);
+    await page.evaluate(
+      ([s, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: sel }),
+      [state, selection] as const
+    );
   });
   afterEach(async () => {
     await context?.close();
     expect(errors).toEqual([]);
   });
 
-  const typed = () => page.evaluate(() => (globalThis as unknown as { typed: () => { ref: ElementRef; prop: string; text: string | null; cancelled?: boolean } | null }).typed());
+  const typed = () =>
+    page.evaluate(() =>
+      (globalThis as unknown as { typed: () => { ref: ElementRef; prop: string; text: string | null; cancelled?: boolean } | null }).typed()
+    );
   const heading = () => page.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Heading', exact: true });
 
   it('names the placement, the property and the words as they are typed, and ends it as the field is left', async () => {
@@ -128,7 +144,10 @@ describe.skipIf(!browserInstalled)('text typed for a code section (#2146)', { ti
     await heading().fill('Second revision');
     const saved = structuredClone(state);
     (saved.pages[home].nodes[hero] as InstanceNode).props.heading = 'First revision';
-    await page.evaluate(([s, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: sel }), [saved, selection] as const);
+    await page.evaluate(
+      ([s, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: sel }),
+      [saved, selection] as const
+    );
     expect(await heading().inputValue()).toBe('Second revision');
     expect(await typed()).toMatchObject({ prop: 'heading', text: 'Second revision' });
   });
@@ -140,7 +159,10 @@ describe.skipIf(!browserInstalled)('text typed for a code section (#2146)', { ti
 
   it('ends it when the selection takes the field away', async () => {
     await heading().fill('Half typed');
-    await page.evaluate(([s]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: null }), [state] as const);
+    await page.evaluate(
+      ([s]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: null }),
+      [state] as const
+    );
     expect(await typed()).toMatchObject({ prop: 'heading', text: null });
   });
 });

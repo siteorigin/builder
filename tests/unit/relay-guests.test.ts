@@ -3,7 +3,20 @@ import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { createHmac } from 'node:crypto';
 import { fromBase64Url } from '../../src/shared/live/crypto';
 import { PREVIEW_ADMISSION_PATH } from '../../src/shared/live/relay-url';
-import { admitGuest, admittedGuest, joinGuest, openRoom, ORIGIN, previewStatus, reconnectHost, redeemTicket, SIGNING_KEY, startRelay, wait, type Relay } from './relay-harness';
+import {
+  admitGuest,
+  admittedGuest,
+  joinGuest,
+  openRoom,
+  ORIGIN,
+  previewStatus,
+  reconnectHost,
+  redeemTicket,
+  SIGNING_KEY,
+  startRelay,
+  wait,
+  type Relay
+} from './relay-harness';
 
 /** Guests on the relay: the waiting room, admission, the preview cookie, roles, calls, and removal. */
 
@@ -21,8 +34,17 @@ describe('the waiting room', () => {
 
     guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'r1', method: 'project.snapshot', args: [] });
     const denied = await guest.next('rpc:response');
-    expect(denied).toEqual({ type: 'rpc:response', requestId: 'r1', method: 'project.snapshot', ok: false, error: { code: 'PERMISSION_DENIED', message: 'The host has not let you in yet.', recoverable: true } });
-    guest.send('guest-to-relay', { type: 'presence:update', presence: { pageId: null, viewportWidth: 1280, selection: null, previewPath: null } });
+    expect(denied).toEqual({
+      type: 'rpc:response',
+      requestId: 'r1',
+      method: 'project.snapshot',
+      ok: false,
+      error: { code: 'PERMISSION_DENIED', message: 'The host has not let you in yet.', recoverable: true }
+    });
+    guest.send('guest-to-relay', {
+      type: 'presence:update',
+      presence: { pageId: null, viewportWidth: 1280, selection: null, previewPath: null }
+    });
     expect((await guest.next('protocol:error')).code).toBe('FORBIDDEN');
 
     expect((await relay.fetch(`${room.previewOrigin}/`)).status).toBe(401);
@@ -40,12 +62,31 @@ describe('the waiting room', () => {
     const joined = await joinGuest(relay, room.roomId);
     await room.host.next('room:roster');
     const status = await admitGuest(room.host, joined, 'viewer');
-    expect(status).toMatchObject({ guestId: joined.guestId, role: 'viewer', guestExpiresAt: null, sessionExpiresAt: room.ready.expiresAt, projectName: 'Bakery' });
+    expect(status).toMatchObject({
+      guestId: joined.guestId,
+      role: 'viewer',
+      guestExpiresAt: null,
+      sessionExpiresAt: room.ready.expiresAt,
+      projectName: 'Bakery'
+    });
     expect(status.previewTicket).toMatch(/^[A-Za-z0-9_-]{16,256}$/);
-    expect((await joined.guest.next('room:roster')).participants).toEqual([{ guestId: joined.guestId, displayName: 'Ann', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true }]);
+    expect((await joined.guest.next('room:roster')).participants).toEqual([
+      {
+        guestId: joined.guestId,
+        displayName: 'Ann',
+        status: 'admitted',
+        role: 'viewer',
+        guestExpiresAt: null,
+        colorSlot: 0,
+        connected: true
+      }
+    ]);
 
     // Two redemptions of one ticket at once: exactly one gets the cookie.
-    const [first, second] = await Promise.all([redeemTicket(relay, room.roomId, status.previewTicket), redeemTicket(relay, room.roomId, status.previewTicket)]);
+    const [first, second] = await Promise.all([
+      redeemTicket(relay, room.roomId, status.previewTicket),
+      redeemTicket(relay, room.roomId, status.previewTicket)
+    ]);
     expect([first.status, second.status].sort()).toEqual([204, 403]);
     const setCookie = (first.setCookie ?? second.setCookie)!;
     expect(setCookie).toMatch(/^so_preview=v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+; /);
@@ -60,7 +101,13 @@ describe('the waiting room', () => {
     // Signed with the relay's own secret, for exactly this grant.
     const [, payload, mac] = /^so_preview=(v1\.[^.]+)\.([^;]+)/.exec(setCookie)!;
     expect(createHmac('sha256', SIGNING_KEY).update(payload).digest('base64url')).toBe(mac);
-    expect(JSON.parse(new TextDecoder().decode(fromBase64Url(payload.slice(3))!))).toEqual([room.roomId, joined.guestId, 'viewer', room.ready.expiresAt, 1]);
+    expect(JSON.parse(new TextDecoder().decode(fromBase64Url(payload.slice(3))!))).toEqual([
+      room.roomId,
+      joined.guestId,
+      'viewer',
+      room.ready.expiresAt,
+      1
+    ]);
     room.host.close();
   });
 
@@ -84,7 +131,11 @@ describe('the waiting room', () => {
     const joined = await joinGuest(relay, room.roomId);
     const status = await admitGuest(room.host, joined);
     const admission = `${room.previewOrigin}${PREVIEW_ADMISSION_PATH}`;
-    const ask = (origin: string) => relay.fetch(admission, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' } });
+    const ask = (origin: string) =>
+      relay.fetch(admission, {
+        method: 'OPTIONS',
+        headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' }
+      });
 
     // The viewer's preflight is answered for its origin alone, with credentials; any other page's is refused.
     const preflight = await ask(ORIGIN);
@@ -95,7 +146,9 @@ describe('the waiting room', () => {
     // The redemption is JSON, so the browser sends the POST only if Content-Type is allowed.
     expect(preflight.headers.get('access-control-allow-headers')).toBe('content-type');
     // A preflight for anything but POST is not one the viewer makes.
-    expect((await relay.fetch(admission, { method: 'OPTIONS', headers: { origin: ORIGIN, 'access-control-request-method': 'PUT' } })).status).toBe(403);
+    expect(
+      (await relay.fetch(admission, { method: 'OPTIONS', headers: { origin: ORIGIN, 'access-control-request-method': 'PUT' } })).status
+    ).toBe(403);
     for (const stranger of [room.previewOrigin, 'http://evil.test', (await openRoom(relay)).previewOrigin]) {
       const refused = await ask(stranger);
       expect(refused.status, stranger).toBe(403);
@@ -119,10 +172,25 @@ describe('the waiting room', () => {
     const status = await admitGuest(room.host, joined);
     expect((await redeemTicket(relay, other.roomId, status.previewTicket)).status).toBe(403);
     expect((await redeemTicket(relay, room.roomId, 'short')).status).toBe(400);
-    expect((await relay.fetch(`${room.previewOrigin}${PREVIEW_ADMISSION_PATH}`, { method: 'POST', body: JSON.stringify({ ticket: status.previewTicket }) })).status).toBe(415);
+    expect(
+      (
+        await relay.fetch(`${room.previewOrigin}${PREVIEW_ADMISSION_PATH}`, {
+          method: 'POST',
+          body: JSON.stringify({ ticket: status.previewTicket })
+        })
+      ).status
+    ).toBe(415);
     expect((await relay.fetch(`${room.previewOrigin}${PREVIEW_ADMISSION_PATH}`)).status).toBe(405);
     // Tickets are redeemed on the room's preview origin only: the relay's own host has no admission route.
-    expect((await relay.fetch(`/s/${room.roomId}/admission`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ticket: status.previewTicket }) })).status).toBe(404);
+    expect(
+      (
+        await relay.fetch(`/s/${room.roomId}/admission`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ticket: status.previewTicket })
+        })
+      ).status
+    ).toBe(404);
     expect((await redeemTicket(relay, room.roomId, status.previewTicket)).status).toBe(204);
     room.host.close();
     other.host.close();
@@ -149,24 +217,62 @@ describe('admitted guests', () => {
     const ann = await admittedGuest(relay, room, 'Ann', 'viewer');
 
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'snap', method: 'project.snapshot', args: [] });
-    expect(await room.host.next('rpc:request')).toEqual({ type: 'rpc:request', guestId: ann.guestId, requestId: 'snap', method: 'project.snapshot', args: [] });
-    room.host.send('host-to-relay', { type: 'rpc:response', guestId: ann.guestId, requestId: 'snap', method: 'project.snapshot', ok: true, result: { pages: 3 } });
-    expect(await ann.guest.next('rpc:response')).toEqual({ type: 'rpc:response', requestId: 'snap', method: 'project.snapshot', ok: true, result: { pages: 3 } });
+    expect(await room.host.next('rpc:request')).toEqual({
+      type: 'rpc:request',
+      guestId: ann.guestId,
+      requestId: 'snap',
+      method: 'project.snapshot',
+      args: []
+    });
+    room.host.send('host-to-relay', {
+      type: 'rpc:response',
+      guestId: ann.guestId,
+      requestId: 'snap',
+      method: 'project.snapshot',
+      ok: true,
+      result: { pages: 3 }
+    });
+    expect(await ann.guest.next('rpc:response')).toEqual({
+      type: 'rpc:response',
+      requestId: 'snap',
+      method: 'project.snapshot',
+      ok: true,
+      result: { pages: 3 }
+    });
 
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'edit', method: 'project.apply', args: [] });
     expect(await ann.guest.next('rpc:response')).toMatchObject({ requestId: 'edit', ok: false, error: { code: 'PERMISSION_DENIED' } });
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'secret', method: 'settings.get', args: [] });
-    expect(await ann.guest.next('rpc:response')).toMatchObject({ requestId: 'secret', method: 'settings.get', ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(await ann.guest.next('rpc:response')).toMatchObject({
+      requestId: 'secret',
+      method: 'settings.get',
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
     await wait(100);
     expect(room.host.has('rpc:request')).toBe(false);
 
     // Two guests may use the same request ID: each answer reaches only the guest it names.
     const bea = await admittedGuest(relay, room, 'Bea', 'viewer');
-    for (const g of [ann, bea]) g.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'same', method: 'project.snapshot', args: [g.guestId] });
+    for (const g of [ann, bea])
+      g.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'same', method: 'project.snapshot', args: [g.guestId] });
     const asked = [await room.host.next('rpc:request'), await room.host.next('rpc:request')];
     expect(asked.map((r) => [r.guestId, r.args[0]]).sort()).toEqual([ann.guestId, bea.guestId].sort().map((id) => [id, id]));
-    room.host.send('host-to-relay', { type: 'rpc:response', guestId: bea.guestId, requestId: 'same', method: 'project.snapshot', ok: true, result: 'for bea' });
-    expect(await bea.guest.next('rpc:response')).toEqual({ type: 'rpc:response', requestId: 'same', method: 'project.snapshot', ok: true, result: 'for bea' });
+    room.host.send('host-to-relay', {
+      type: 'rpc:response',
+      guestId: bea.guestId,
+      requestId: 'same',
+      method: 'project.snapshot',
+      ok: true,
+      result: 'for bea'
+    });
+    expect(await bea.guest.next('rpc:response')).toEqual({
+      type: 'rpc:response',
+      requestId: 'same',
+      method: 'project.snapshot',
+      ok: true,
+      result: 'for bea'
+    });
     await wait(100);
     expect(ann.guest.has('rpc:response')).toBe(false);
     room.host.close();
@@ -178,7 +284,17 @@ describe('admitted guests', () => {
     room.host.send('host-to-relay', { type: 'guest:set-role', guestId: ann.guestId, role: 'collaborator' });
     const promoted = await ann.guest.next('guest:status');
     expect(promoted).toMatchObject({ status: 'admitted', role: 'collaborator' });
-    expect((await room.host.next('room:roster')).participants).toEqual([{ guestId: ann.guestId, displayName: 'Ann', status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true }]);
+    expect((await room.host.next('room:roster')).participants).toEqual([
+      {
+        guestId: ann.guestId,
+        displayName: 'Ann',
+        status: 'admitted',
+        role: 'collaborator',
+        guestExpiresAt: null,
+        colorSlot: 0,
+        connected: true
+      }
+    ]);
 
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'edit', method: 'project.apply', args: [{ operations: [] }] });
     expect(await room.host.next('rpc:request')).toMatchObject({ guestId: ann.guestId, method: 'project.apply' });
@@ -193,10 +309,16 @@ describe('admitted guests', () => {
     room.host.send('host-to-relay', { type: 'guest:set-role', guestId: ann.guestId, role: 'viewer' });
     const demoted = await ann.guest.next('guest:status');
     expect(demoted).toMatchObject({ status: 'admitted', role: 'viewer' });
-    expect((await room.host.next('room:roster')).participants).toEqual([{ guestId: ann.guestId, displayName: 'Ann', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true }]);
+    expect((await room.host.next('room:roster')).participants).toEqual([
+      { guestId: ann.guestId, displayName: 'Ann', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true }
+    ]);
     for (const cookie of [ann.cookie, redeemed.cookie!]) expect(await previewStatus(relay, room, cookie)).toBe(403);
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'edit-again', method: 'project.apply', args: [] });
-    expect(await ann.guest.next('rpc:response')).toMatchObject({ requestId: 'edit-again', ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(await ann.guest.next('rpc:response')).toMatchObject({
+      requestId: 'edit-again',
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
+    });
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'look', method: 'project.snapshot', args: [] });
     expect(await room.host.next('rpc:request')).toMatchObject({ requestId: 'look', guestId: ann.guestId });
 
@@ -215,14 +337,25 @@ describe('admitted guests', () => {
     // Its preview cookie is for its own role, and works.
     expect(await previewStatus(relay, room, ann.cookie)).toBe(204);
     // Which edits it may make is the host's to say, with the arguments and against the project.
-    const batch = { operations: [{ type: 'node.setContent', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_title', field: 'text', value: 'Hello' }] };
+    const batch = {
+      operations: [{ type: 'node.setContent', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_title', field: 'text', value: 'Hello' }]
+    };
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'edit', method: 'project.apply', args: [batch] });
-    expect(await room.host.next('rpc:request')).toEqual({ type: 'rpc:request', guestId: ann.guestId, requestId: 'edit', method: 'project.apply', args: [batch] });
+    expect(await room.host.next('rpc:request')).toEqual({
+      type: 'rpc:request',
+      guestId: ann.guestId,
+      requestId: 'edit',
+      method: 'project.apply',
+      args: [batch]
+    });
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'secret', method: 'settings.get', args: [] });
     expect(await ann.guest.next('rpc:response')).toMatchObject({ requestId: 'secret', ok: false, error: { code: 'PERMISSION_DENIED' } });
     // Only a collaborator shows the others where it is.
     room.host.discard('presence:changed');
-    ann.guest.send('guest-to-relay', { type: 'presence:update', presence: { pageId: 'about', viewportWidth: 390, selection: null, previewPath: null } });
+    ann.guest.send('guest-to-relay', {
+      type: 'presence:update',
+      presence: { pageId: 'about', viewportWidth: 390, selection: null, previewPath: null }
+    });
     expect(await ann.guest.next('protocol:error')).toMatchObject({ code: 'FORBIDDEN' });
     await wait(100);
     expect(room.host.has('presence:changed')).toBe(false);
@@ -237,18 +370,35 @@ describe('admitted guests', () => {
     const waiting = await joinGuest(relay, room.roomId, 'Cy');
 
     room.host.send('host-to-relay', { type: 'rpc:event', event: 'project:changed', payload: { revision: 7 } });
-    for (const g of [ann, bea]) expect(await g.guest.next('rpc:event')).toEqual({ type: 'rpc:event', event: 'project:changed', payload: { revision: 7 } });
+    for (const g of [ann, bea])
+      expect(await g.guest.next('rpc:event')).toEqual({ type: 'rpc:event', event: 'project:changed', payload: { revision: 7 } });
     room.host.send('host-to-relay', { type: 'rpc:event', guestId: bea.guestId, event: 'runtime:status', payload: 'ready' });
     expect((await bea.guest.next('rpc:event')).event).toBe('runtime:status');
 
     const hostPresence = { pageId: 'home', viewportWidth: 1024, selection: null, previewPath: '/' };
     const annPresence = { pageId: 'about', viewportWidth: 390, selection: null, previewPath: null };
     room.host.send('host-to-relay', { type: 'presence:update', presence: hostPresence });
-    expect(await ann.guest.next('presence:changed')).toEqual({ type: 'presence:changed', participant: { kind: 'host' }, presence: hostPresence });
+    expect(await ann.guest.next('presence:changed')).toEqual({
+      type: 'presence:changed',
+      participant: { kind: 'host' },
+      presence: hostPresence
+    });
     ann.guest.send('guest-to-relay', { type: 'presence:update', presence: annPresence });
-    expect(await room.host.next('presence:changed')).toEqual({ type: 'presence:changed', participant: { kind: 'guest', guestId: ann.guestId }, presence: annPresence });
-    expect(await bea.guest.next('presence:changed')).toEqual({ type: 'presence:changed', participant: { kind: 'host' }, presence: hostPresence });
-    expect(await bea.guest.next('presence:changed')).toEqual({ type: 'presence:changed', participant: { kind: 'guest', guestId: ann.guestId }, presence: annPresence });
+    expect(await room.host.next('presence:changed')).toEqual({
+      type: 'presence:changed',
+      participant: { kind: 'guest', guestId: ann.guestId },
+      presence: annPresence
+    });
+    expect(await bea.guest.next('presence:changed')).toEqual({
+      type: 'presence:changed',
+      participant: { kind: 'host' },
+      presence: hostPresence
+    });
+    expect(await bea.guest.next('presence:changed')).toEqual({
+      type: 'presence:changed',
+      participant: { kind: 'guest', guestId: ann.guestId },
+      presence: annPresence
+    });
 
     room.host.send('host-to-relay', { type: 'preview:reload' });
     await ann.guest.next('preview:reload');
@@ -256,7 +406,8 @@ describe('admitted guests', () => {
     await wait(100);
     expect(ann.guest.has('rpc:event')).toBe(false);
     expect(ann.guest.has('presence:changed')).toBe(false);
-    for (const type of ['rpc:event', 'presence:changed', 'preview:reload', 'room:roster'] as const) expect(waiting.guest.has(type)).toBe(false);
+    for (const type of ['rpc:event', 'presence:changed', 'preview:reload', 'room:roster'] as const)
+      expect(waiting.guest.has(type)).toBe(false);
     room.host.close();
   });
 
@@ -266,12 +417,19 @@ describe('admitted guests', () => {
     const bea = await admittedGuest(relay, room, 'Bea');
     room.host.discard('presence:changed');
     // A viewer follows the session; where it is stays its own.
-    bea.guest.send('guest-to-relay', { type: 'presence:update', presence: { pageId: 'about', viewportWidth: 390, selection: null, previewPath: null } });
+    bea.guest.send('guest-to-relay', {
+      type: 'presence:update',
+      presence: { pageId: 'about', viewportWidth: 390, selection: null, previewPath: null }
+    });
     expect(await bea.guest.next('protocol:error')).toMatchObject({ code: 'FORBIDDEN' });
     await wait(100);
     expect(room.host.has('presence:changed')).toBe(false);
     // A burst past the budget: the excess is dropped, and nothing is refused.
-    for (let i = 0; i < 60; i++) ann.guest.send('guest-to-relay', { type: 'presence:update', presence: { pageId: `p${i}`, viewportWidth: 1280, selection: null, previewPath: null } });
+    for (let i = 0; i < 60; i++)
+      ann.guest.send('guest-to-relay', {
+        type: 'presence:update',
+        presence: { pageId: `p${i}`, viewportWidth: 1280, selection: null, previewPath: null }
+      });
     await wait(300);
     let passed = 0;
     while (room.host.has('presence:changed')) {
@@ -397,13 +555,17 @@ describe('a guest whose socket drops', () => {
     // relay answered, so an answer of 1000 (ENDED) would read to the viewer as the host having ended the session.
     ann.guest.close(1001);
     expect((await ann.guest.closed()).code).toBe(1001);
-    expect((await room.host.next('room:roster')).participants).toEqual([expect.objectContaining({ guestId: ann.guestId, status: 'admitted', connected: false })]);
+    expect((await room.host.next('room:roster')).participants).toEqual([
+      expect.objectContaining({ guestId: ann.guestId, status: 'admitted', connected: false })
+    ]);
 
     const back = await relay.socket(`/s/${room.roomId}/ws`);
     back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect(await back.next('guest:status')).toMatchObject({ status: 'admitted', guestId: ann.guestId });
     // The same seat, back: the host is never asked to let anyone in again.
-    expect((await room.host.next('room:roster')).participants).toEqual([expect.objectContaining({ guestId: ann.guestId, status: 'admitted', connected: true })]);
+    expect((await room.host.next('room:roster')).participants).toEqual([
+      expect.objectContaining({ guestId: ann.guestId, status: 'admitted', connected: true })
+    ]);
 
     // A normal close and an application's own code are sent back as they came; any other code is answered with none,
     // which says nothing about the session either.
@@ -508,7 +670,10 @@ describe('who is where, in color (#768)', () => {
     bea.guest.discard('room:roster');
     ann.guest.close();
     const away = (await room.host.next('room:roster')).participants;
-    expect(away).toEqual([expect.objectContaining({ guestId: ann.guestId, connected: false, colorSlot: 0 }), expect.objectContaining({ guestId: bea.guestId, connected: true })]);
+    expect(away).toEqual([
+      expect.objectContaining({ guestId: ann.guestId, connected: false, colorSlot: 0 }),
+      expect.objectContaining({ guestId: bea.guestId, connected: true })
+    ]);
     expect((await bea.guest.next('room:roster')).participants[0]).toMatchObject({ guestId: ann.guestId, connected: false });
     const back = await relay.socket(`/s/${room.roomId}/ws`);
     back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
@@ -526,7 +691,11 @@ describe('who is where, in color (#768)', () => {
     ann.guest.send('guest-to-relay', { type: 'spotlight:point', spotlight });
     expect(await room.host.next('spotlight:pointed')).toEqual({ type: 'spotlight:pointed', guestId: ann.guestId, spotlight });
     bea.guest.send('guest-to-relay', { type: 'spotlight:point', spotlight: { ...spotlight, target: null } });
-    expect(await room.host.next('spotlight:pointed')).toEqual({ type: 'spotlight:pointed', guestId: bea.guestId, spotlight: { ...spotlight, target: null } });
+    expect(await room.host.next('spotlight:pointed')).toEqual({
+      type: 'spotlight:pointed',
+      guestId: bea.guestId,
+      spotlight: { ...spotlight, target: null }
+    });
     // Someone still waiting cannot point.
     waiting.guest.send('guest-to-relay', { type: 'spotlight:point', spotlight });
     expect(await waiting.guest.next('protocol:error')).toMatchObject({ code: 'FORBIDDEN' });
@@ -534,7 +703,8 @@ describe('who is where, in color (#768)', () => {
     expect(room.host.has('spotlight:pointed')).toBe(false);
     // No other guest is shown anyone's spotlight: the relay sends a guest nothing for it at all.
     const queued = (g: typeof ann.guest, type: string) => (g as unknown as { has(type: string): boolean }).has(type);
-    for (const g of [ann.guest, bea.guest]) expect(queued(g, 'spotlight:pointed') || queued(g, 'spotlight:point') || queued(g, 'protocol:error')).toBe(false);
+    for (const g of [ann.guest, bea.guest])
+      expect(queued(g, 'spotlight:pointed') || queued(g, 'spotlight:point') || queued(g, 'protocol:error')).toBe(false);
     room.host.close();
   });
 
@@ -546,7 +716,8 @@ describe('who is where, in color (#768)', () => {
     bea.guest.send('guest-to-relay', { type: 'spotlight:point', spotlight });
     await wait(300);
     const passed = { ann: 0, bea: 0 };
-    for (let f = room.host.take('spotlight:pointed', () => true); f; f = room.host.take('spotlight:pointed', () => true)) passed[f.guestId === ann.guestId ? 'ann' : 'bea']++;
+    for (let f = room.host.take('spotlight:pointed', () => true); f; f = room.host.take('spotlight:pointed', () => true))
+      passed[f.guestId === ann.guestId ? 'ann' : 'bea']++;
     expect(passed.ann).toBeGreaterThanOrEqual(3);
     expect(passed.ann).toBeLessThan(6);
     expect(passed.bea).toBe(1);

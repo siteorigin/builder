@@ -34,12 +34,12 @@ const ENTRY = [
   // (App.tsx, project:changed), and then the answer.
   // `window.delivery` turns the two around, or holds the answer back until `window.answer()`.
   'window.engineApply = async ({ operations }) => {',
-  "  const r = applyOperations(useStore.getState().snapshot.state, operations);",
-  "  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };",
+  '  const r = applyOperations(useStore.getState().snapshot.state, operations);',
+  '  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };',
   "  if (window.delivery === 'reply-first') setTimeout(publish, 50);",
-  "  else publish();",
+  '  else publish();',
   "  if (window.delivery === 'held') await new Promise((done) => { window.answer = done; });",
-  "  return { ok: true, revision: 2, results: r.results };",
+  '  return { ok: true, revision: 2, results: r.results };',
   '};',
   'window.select = (selection) => flushSync(() => useStore.setState({ selection }));',
   'window.pickSlot = (slotTarget) => flushSync(() => useStore.setState({ slotTarget }));',
@@ -66,13 +66,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-shell-language',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -89,7 +94,9 @@ function project() {
   const about = Object.values(s.pages).find((p) => p.title === 'About')!.id;
   const dup = applyOperations(s, [{ type: 'page.duplicate', pageId: about, title: 'Sobre nosotros' }]);
   const es = dup.results[0].pageId as string;
-  s = applyOperations(dup.state, [{ type: 'page.update', pageId: es, route: '/es/sobre/', language: 'es', linkTranslationTo: about }]).state;
+  s = applyOperations(dup.state, [
+    { type: 'page.update', pageId: es, route: '/es/sobre/', language: 'es', linkTranslationTo: about }
+  ]).state;
   const r = applyOperations(s, [
     { type: 'shell.localize', part: 'header', language: 'es' },
     { type: 'shell.localize', part: 'footer', language: 'es' }
@@ -122,7 +129,10 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
@@ -132,7 +142,16 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
     expect(errors).toEqual([]);
   });
 
-  type Editor = { show: (s: unknown, p: unknown) => void; select: (r: unknown) => void; pickSlot: (t: unknown) => void; slot: () => unknown; change: (ops: unknown) => void; selection: () => unknown; delivery?: string; answer?: () => void };
+  type Editor = {
+    show: (s: unknown, p: unknown) => void;
+    select: (r: unknown) => void;
+    pickSlot: (t: unknown) => void;
+    slot: () => unknown;
+    change: (ops: unknown) => void;
+    selection: () => unknown;
+    delivery?: string;
+    answer?: () => void;
+  };
   const refTo = (part: ShellPart, nodeId: string) => ({ owner: { kind: 'shell', id: part }, instancePath: [], nodeId });
   const selected = () => page.evaluate(() => (globalThis as unknown as Editor).selection());
   /** The Spanish page with the part's Spanish version selected, and its button back to the shared one pressed. */
@@ -168,10 +187,10 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
       { type: 'page.update', pageId: about, title: first },
       { type: 'page.update', pageId: contact, title: second }
     ]).state;
-    await page.evaluate(
-      ([st, patch]) => (globalThis as unknown as Editor).show(st, patch),
-      [named, { leftTab: null, pageId: es, selection: refTo('header', shared.header) }] as const
-    );
+    await page.evaluate(([st, patch]) => (globalThis as unknown as Editor).show(st, patch), [
+      named,
+      { leftTab: null, pageId: es, selection: refTo('header', shared.header) }
+    ] as const);
     const banner = page.locator('.insp-scope-pages');
     await banner.locator('bdi').first().waitFor();
     // Every name sits in its own isolate, in site order, with the joining words outside them.
@@ -181,7 +200,9 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
 
   /** Mexican Spanish given a header of its own beside the Spanish one, and its button back to the shared one pressed. */
   const useSharedFromMexican = async (delivery?: string) => {
-    const localized = applyOperations(applyOperations(s, [{ type: 'page.update', pageId: es, language: 'es-MX' }]).state, [{ type: 'shell.localize', part: 'header', language: 'es-MX' }]);
+    const localized = applyOperations(applyOperations(s, [{ type: 'page.update', pageId: es, language: 'es-MX' }]).state, [
+      { type: 'shell.localize', part: 'header', language: 'es-MX' }
+    ]);
     const mexican = (localized.results[0].nodeIds as string[])[0];
     await page.evaluate(
       ([st, patch, how]) => {
@@ -216,11 +237,14 @@ describe.skipIf(!browserInstalled)('going back to the shared header or footer (#
   it('leaves the selection alone when the author has picked and let go of something else meanwhile', async () => {
     await useShared('header', 'held');
     await expect.poll(selected).toBeNull();
-    await page.evaluate((ref) => {
-      const editor = globalThis as unknown as Editor;
-      editor.select(ref);
-      editor.select(null);
-    }, refTo('footer', own.footer));
+    await page.evaluate(
+      (ref) => {
+        const editor = globalThis as unknown as Editor;
+        editor.select(ref);
+        editor.select(null);
+      },
+      refTo('footer', own.footer)
+    );
     await answer();
     expect(await selected()).toBeNull();
   });

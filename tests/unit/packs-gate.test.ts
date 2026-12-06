@@ -65,7 +65,10 @@ describe('the theme packs gate', () => {
   it('starts verifying when a request comes before anything else asked', async () => {
     const v = held();
     const gate = createPacksGate(v.load);
-    const answer = gate.after(() => undefined, () => 'ok');
+    const answer = gate.after(
+      () => undefined,
+      () => 'ok'
+    );
     expect(v.starts()).toBe(1);
     v.finish();
     await expect(answer).resolves.toBe('ok');
@@ -117,12 +120,24 @@ describe('the theme packs gate', () => {
       return new Promise<void>((resolve) => (finish = resolve));
     });
     let ran = 0;
-    const requests = [gate.after(() => undefined, () => void (ran += 1)), gate.after(() => undefined, () => void (ran += 1))];
+    const requests = [
+      gate.after(
+        () => undefined,
+        () => void (ran += 1)
+      ),
+      gate.after(
+        () => undefined,
+        () => void (ran += 1)
+      )
+    ];
     for (const r of requests) await expect(r).rejects.toThrow('The packs folder could not be read.');
     expect(ran).toBe(0);
     expect(gate.verified).toBe(false);
     // The editor's Reload asks for the catalogue again: the packs are read afresh, and nothing runs until they are verified.
-    const reload = gate.after(() => undefined, () => 'the catalogue');
+    const reload = gate.after(
+      () => undefined,
+      () => 'the catalogue'
+    );
     expect(attempt).toBe(2);
     await tick();
     expect(gate.verified).toBe(false);
@@ -138,8 +153,18 @@ describe('the theme packs gate', () => {
       if (attempt === 1) throw new Error('No packs folder.');
       return Promise.resolve();
     });
-    await expect(gate.after(() => undefined, () => 'first')).rejects.toThrow('No packs folder.');
-    await expect(gate.after(() => undefined, () => 'second')).resolves.toBe('second');
+    await expect(
+      gate.after(
+        () => undefined,
+        () => 'first'
+      )
+    ).rejects.toThrow('No packs folder.');
+    await expect(
+      gate.after(
+        () => undefined,
+        () => 'second'
+      )
+    ).resolves.toBe('second');
     expect(attempt).toBe(2);
   });
 });

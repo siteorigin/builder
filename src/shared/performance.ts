@@ -20,13 +20,25 @@ const KB = 1024;
  * How much of each kind a first visit to one page may download, uncompressed, before the report says it is too much:
  * advice for a brochure site on a phone connection, never a reason to stop an export.
  */
-export const PERFORMANCE_BUDGETS: Readonly<Record<BudgetedKind, number>> = { js: 300 * KB, css: 100 * KB, fonts: 200 * KB, images: 1024 * KB };
+export const PERFORMANCE_BUDGETS: Readonly<Record<BudgetedKind, number>> = {
+  js: 300 * KB,
+  css: 100 * KB,
+  fonts: 200 * KB,
+  images: 1024 * KB
+};
 
 /** How each page is opened to measure it: a laptop's window, one device pixel to each CSS pixel, nothing cached. */
 export const PERFORMANCE_VIEWPORT = { width: 1280, height: 900, deviceScaleFactor: 1 } as const;
 
 /** The kinds' names, as the report says them. */
-export const KIND_NAMES: Readonly<Record<PerformanceKind, string>> = { html: 'HTML', js: 'Scripts', css: 'Styles', fonts: 'Fonts', images: 'Images', other: 'Other' };
+export const KIND_NAMES: Readonly<Record<PerformanceKind, string>> = {
+  html: 'HTML',
+  js: 'Scripts',
+  css: 'Styles',
+  fonts: 'Fonts',
+  images: 'Images',
+  other: 'Other'
+};
 
 /** One file a visit downloaded: its address (from the site's root for the website's own files), kind and size. */
 export interface SampledResource {
@@ -286,7 +298,11 @@ export function pagePerformance(
   }
   // A preload of a picture the page then shows another file of (another width or format) is downloaded for nothing.
   // Said only of a page that was read: one that could not be shows nothing, which is not the same.
-  const usedUrls = new Set([...(sample.used ?? []), ...sample.images.map((i) => i.url), ...(sample.lcp?.kind === 'image' ? [sample.lcp.url] : [])]);
+  const usedUrls = new Set([
+    ...(sample.used ?? []),
+    ...sample.images.map((i) => i.url),
+    ...(sample.lcp?.kind === 'image' ? [sample.lcp.url] : [])
+  ]);
   // Said only once every file was in, too: a script still on its way may yet show it.
   for (const r of sample.used && sample.complete ? preloadedImages : []) {
     if (usedUrls.has(r.url)) continue;
@@ -402,7 +418,12 @@ export function unmeasuredPage(route: string, title: string, detail: string): Pa
 }
 
 /** The hosts' names, as the report says them. */
-export const HOST_NAMES: Readonly<Record<StaticHost, string>> = { cloudflare: 'Cloudflare Pages', netlify: 'Netlify', vercel: 'Vercel', apache: 'Apache' };
+export const HOST_NAMES: Readonly<Record<StaticHost, string>> = {
+  cloudflare: 'Cloudflare Pages',
+  netlify: 'Netlify',
+  vercel: 'Vercel',
+  apache: 'Apache'
+};
 
 /** The rule the report suggests for the website's hashed files. */
 export const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
@@ -418,8 +439,17 @@ export function cacheFinding(cache: CachePolicy): PerformanceFinding | null {
       message: `No caching rule the website sets covers its hashed scripts and styles (/_app/immutable/)${cache.path ? `, such as ${cache.path}` : ''}, so ${host} uses its default for them, which has browsers check each one again on every visit. ${advice} ${cache.host === 'vercel' ? 'Vercel reads it from vercel.json.' : cache.host === 'apache' ? 'Apache and LiteSpeed take it from a mod_headers rule, set in the host’s own settings or a .htaccess file.' : `${host} reads it from a _headers file in the project's static folder.`}`
     };
   if (cache.status === 'short')
-    return { code: 'PERF_CACHE_SHORT', severity: 'info', message: `${cache.file} gives the website's hashed scripts and styles "Cache-Control: ${cache.value}", which keeps them for less than a year. ${advice}` };
-  if (cache.status === 'unknown') return { code: 'PERF_CACHE_UNKNOWN', severity: 'info', message: `${cache.file} has caching rules the report cannot read, so how the website's hashed scripts and styles are cached is not known.` };
+    return {
+      code: 'PERF_CACHE_SHORT',
+      severity: 'info',
+      message: `${cache.file} gives the website's hashed scripts and styles "Cache-Control: ${cache.value}", which keeps them for less than a year. ${advice}`
+    };
+  if (cache.status === 'unknown')
+    return {
+      code: 'PERF_CACHE_UNKNOWN',
+      severity: 'info',
+      message: `${cache.file} has caching rules the report cannot read, so how the website's hashed scripts and styles are cached is not known.`
+    };
   return null;
 }
 
@@ -428,7 +458,10 @@ export function cacheFinding(cache: CachePolicy): PerformanceFinding | null {
  * from keeping it (no-store) or has it ask again each time (no-cache). Immutable alone sets no lifetime.
  */
 export function cacheValueStatus(value: string): 'long' | 'short' {
-  const directives = value.toLowerCase().split(',').map((d) => d.trim());
+  const directives = value
+    .toLowerCase()
+    .split(',')
+    .map((d) => d.trim());
   if (directives.some((d) => d === 'no-store' || d === 'no-cache' || d.startsWith('no-cache='))) return 'short';
   const age = directives.map((d) => /^max-age\s*=\s*"?(\d+)"?$/.exec(d)).find(Boolean);
   return age && Number(age[1]) >= 31536000 ? 'long' : 'short';

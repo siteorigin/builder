@@ -8,7 +8,8 @@ import { placeAdd, placeAdds, underHeader, type AddBox } from '../../src/rendere
 const frame = { width: 800, height: 600 };
 const header: AddBox = { left: 0, top: 0, width: 800, height: 60 };
 /** The button's 32px square target, clear of a box. */
-const clear = (at: { left: number; top: number }, r: AddBox) => at.left + 16 <= r.left || at.left - 16 >= r.left + r.width || at.top + 16 <= r.top || at.top - 16 >= r.top + r.height;
+const clear = (at: { left: number; top: number }, r: AddBox) =>
+  at.left + 16 <= r.left || at.left - 16 >= r.left + r.width || at.top + 16 <= r.top || at.top - 16 >= r.top + r.height;
 const section = (top: number, height = 400): AddBox => ({ left: 0, top, width: 800, height });
 
 describe('an edge Add button and the site header (#1141)', () => {
@@ -54,7 +55,12 @@ describe('an edge Add button and the site header (#1141)', () => {
   });
 
   it('goes past a second header right under the first', () => {
-    expect(placeAdd('before', section(20), frame, false, [{ ...header, height: 50 }, { ...header, top: 50, height: 50 }])).toEqual({ left: 600, top: 119 });
+    expect(
+      placeAdd('before', section(20), frame, false, [
+        { ...header, height: 50 },
+        { ...header, top: 50, height: 50 }
+      ])
+    ).toEqual({ left: 600, top: 119 });
   });
 
   // 125% display scaling puts boxes between pixels: 111.2 + 19 - 19 comes out just under 111.2.
@@ -62,7 +68,14 @@ describe('an edge Add button and the site header (#1141)', () => {
     const scaled = { ...header, height: 111.2 };
     const at = placeAdd('before', section(111.2), frame, false, [scaled])!;
     expect(at.top).toBeCloseTo(130.2);
-    const both = placeAdds([{ key: 'a', side: 'before' as const, box: section(111.2, 14) }, { key: 'b', side: 'after' as const, box: section(111.2, 14) }], frame, [scaled]);
+    const both = placeAdds(
+      [
+        { key: 'a', side: 'before' as const, box: section(111.2, 14) },
+        { key: 'b', side: 'after' as const, box: section(111.2, 14) }
+      ],
+      frame,
+      [scaled]
+    );
     expect(both.map((b) => b.at.left)).toEqual([600, 566]);
   });
 
@@ -82,8 +95,13 @@ describe('the Add buttons the canvas draws', () => {
   const lefts = (headers: AddBox[], width = 800) => placeAdds(shallow, { ...frame, width }, headers).map((b) => b.at);
 
   it('steps one of two on the same spot along, and leaves two apart alone', () => {
-    expect(lefts([header])).toEqual([{ left: 600, top: 79 }, { left: 566, top: 79 }]);
-    expect(placeAdds([edge('a', 'before', section(100)), edge('b', 'after', section(100, 300))], frame, []).map((b) => b.at.left)).toEqual([600, 600]);
+    expect(lefts([header])).toEqual([
+      { left: 600, top: 79 },
+      { left: 566, top: 79 }
+    ]);
+    expect(placeAdds([edge('a', 'before', section(100)), edge('b', 'after', section(100, 300))], frame, []).map((b) => b.at.left)).toEqual([
+      600, 600
+    ]);
   });
 
   it('never steps one onto a header', () => {

@@ -2,7 +2,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { colorFromPicker, colorWithAlpha, hsvToRgb, opacityOf, paintableColor, parseColor, pickerHex, retirePicks, rgbToHsv, toHex6 } from '@shared/color';
+import {
+  colorFromPicker,
+  colorWithAlpha,
+  hsvToRgb,
+  opacityOf,
+  paintableColor,
+  parseColor,
+  pickerHex,
+  retirePicks,
+  rgbToHsv,
+  toHex6
+} from '@shared/color';
 import { validateStyleValue } from '@shared/styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { createStarterState } from '@catalogue/starters';
@@ -57,9 +68,25 @@ describe('parseColor', () => {
 
   it('refuses what CSS refuses, so the picker never starts from text the page would not paint', () => {
     for (const v of [
-      'rgb(209, 65 49)', 'rgb(209 65, 49)', 'rgb(209,65,49,)', 'rgb(209,65,49 / .4)', 'rgb(209 65 49 .4)', 'rgb(209 65 49 / )', 'rgb(209 65 49 / 1 2)',
-      'rgb(10%, 20, 30)', 'rgb(NONE, 0, 0)', 'rgb(0, 0, 0, none)', 'rgb(5. 10 20)', 'rgb(1 2 3 / .4 / .5)',
-      'hsl(120, 50, 50)', 'hsl(120, none, 50%)', 'oklab(0.5, 0.1, 0.1)', 'lab(50, 10, 10)', 'oklch(0.5 0.1)', 'rgb()', 'rgb(, , )'
+      'rgb(209, 65 49)',
+      'rgb(209 65, 49)',
+      'rgb(209,65,49,)',
+      'rgb(209,65,49 / .4)',
+      'rgb(209 65 49 .4)',
+      'rgb(209 65 49 / )',
+      'rgb(209 65 49 / 1 2)',
+      'rgb(10%, 20, 30)',
+      'rgb(NONE, 0, 0)',
+      'rgb(0, 0, 0, none)',
+      'rgb(5. 10 20)',
+      'rgb(1 2 3 / .4 / .5)',
+      'hsl(120, 50, 50)',
+      'hsl(120, none, 50%)',
+      'oklab(0.5, 0.1, 0.1)',
+      'lab(50, 10, 10)',
+      'oklch(0.5 0.1)',
+      'rgb()',
+      'rgb(, , )'
     ]) {
       expect(parseColor(v), v).toBeNull();
     }
@@ -146,7 +173,25 @@ describe('parseColor', () => {
   });
 
   it('gives null, never black, for what it cannot resolve', () => {
-    for (const v of ['', 'currentcolor', 'var(--so-color-brand)', 'color-mix(in srgb, #fff 50%, #000)', 'rgb(from #fff r g b)', '#12345', '#1234567', '#12', '#xyz', 'rgb(1 2)', 'rgb(1 2 3', 'rgb(1 2 3 4 5)', 'rgb(a b c)', 'hsl(red 1% 1%)', 'calc(1)', 'reddish', 'red()']) {
+    for (const v of [
+      '',
+      'currentcolor',
+      'var(--so-color-brand)',
+      'color-mix(in srgb, #fff 50%, #000)',
+      'rgb(from #fff r g b)',
+      '#12345',
+      '#1234567',
+      '#12',
+      '#xyz',
+      'rgb(1 2)',
+      'rgb(1 2 3',
+      'rgb(1 2 3 4 5)',
+      'rgb(a b c)',
+      'hsl(red 1% 1%)',
+      'calc(1)',
+      'reddish',
+      'red()'
+    ]) {
       expect(parseColor(v), v).toBeNull();
       expect(pickerHex(v), v).toBeNull();
     }
@@ -154,7 +199,23 @@ describe('parseColor', () => {
   });
 
   it('resolves everything the site accepts that does not depend on another value', () => {
-    const accepted = ['#abc', '#abcd', '#d14131', '#d1413180', 'rgb(209, 65, 49)', 'rgba(209, 65, 49, 0.5)', 'rgb(209 65 49 / 50%)', 'hsl(10 63% 50%)', 'oklch(0.6 0.2 30)', 'lab(50 40 30)', 'white', 'black', 'transparent', 'red', 'RebeccaPurple'];
+    const accepted = [
+      '#abc',
+      '#abcd',
+      '#d14131',
+      '#d1413180',
+      'rgb(209, 65, 49)',
+      'rgba(209, 65, 49, 0.5)',
+      'rgb(209 65 49 / 50%)',
+      'hsl(10 63% 50%)',
+      'oklch(0.6 0.2 30)',
+      'lab(50 40 30)',
+      'white',
+      'black',
+      'transparent',
+      'red',
+      'RebeccaPurple'
+    ];
     for (const v of accepted) {
       expect(validateStyleValue('color', v), v).toBeNull();
       expect(parseColor(v), v).not.toBeNull();
@@ -224,7 +285,9 @@ describe('colorFromPicker', () => {
     expect(colorFromPicker('rgb(209 65 49 / 0.9999996)', '#c0392b')).toBe('rgb(192 57 43 / 0.9999996)');
     expect(colorFromPicker('  RGBA(209, 65, 49, 0.5) ', '#c0392b')).toBe('rgba(192, 57, 43, 0.5)');
     // A colour only a browser could resolve keeps its opacity too.
-    expect(colorFromPicker('color-mix(in srgb, #d14131 50%, transparent)', '#c0392b', { r: 209, g: 65, b: 49, a: 0.5 })).toBe('rgb(192 57 43 / 0.5)');
+    expect(colorFromPicker('color-mix(in srgb, #d14131 50%, transparent)', '#c0392b', { r: 209, g: 65, b: 49, a: 0.5 })).toBe(
+      'rgb(192 57 43 / 0.5)'
+    );
   });
 
   it('rewrites nothing when the picked colour is the one the picker showed', () => {
@@ -241,8 +304,31 @@ describe('colorFromPicker', () => {
 
 describe('paintableColor', () => {
   it('paints colors and gradients, and nothing that could load a resource or has no color of its own', () => {
-    for (const v of ['#d14131', 'rgb(209, 65, 49)', 'rgba(209 65 49 / 0.5)', 'color-mix(in srgb, #f00 50%, #00f)', 'linear-gradient(red, blue)', 'var(--so-color-brand)']) expect(paintableColor(v), v).toBe(true);
-    for (const v of ['', '   ', 'currentcolor', 'CurrentColor', 'url(http://127.0.0.1:1/x.png)', 'url("x") red', 'image-set("a.png" 1x)', 'red; background: blue', '#fff /* x */', 'red}', '\\75rl(http://127.0.0.1:1/x.png)', 'U\\rl(x)', '\\75 rl(x)']) expect(paintableColor(v), v).toBe(false);
+    for (const v of [
+      '#d14131',
+      'rgb(209, 65, 49)',
+      'rgba(209 65 49 / 0.5)',
+      'color-mix(in srgb, #f00 50%, #00f)',
+      'linear-gradient(red, blue)',
+      'var(--so-color-brand)'
+    ])
+      expect(paintableColor(v), v).toBe(true);
+    for (const v of [
+      '',
+      '   ',
+      'currentcolor',
+      'CurrentColor',
+      'url(http://127.0.0.1:1/x.png)',
+      'url("x") red',
+      'image-set("a.png" 1x)',
+      'red; background: blue',
+      '#fff /* x */',
+      'red}',
+      '\\75rl(http://127.0.0.1:1/x.png)',
+      'U\\rl(x)',
+      '\\75 rl(x)'
+    ])
+      expect(paintableColor(v), v).toBe(false);
   });
 });
 
@@ -289,7 +375,10 @@ describe('a saved colour through save, reopen, adjust and undo', () => {
       dirs.push(dir);
       const first = await ProjectSession.create(dir, createStarterState('business', 'Colors', false));
       const original = brand(first);
-      const saved = await first.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: c.saved }] }, { label: 'Change Brand color' });
+      const saved = await first.apply(
+        { operations: [{ type: 'token.set', tokenId: 'color.brand', value: c.saved }] },
+        { label: 'Change Brand color' }
+      );
       expect(saved.ok, saved.error?.message).toBe(true);
       await first.close();
 
@@ -303,7 +392,10 @@ describe('a saved colour through save, reopen, adjust and undo', () => {
       const next = colorFromPicker(brand(s), '#c0392b');
       expect(next).toBe(c.adjusted);
       expect(opacityOf(next)).toBeCloseTo(c.opacity, 2);
-      const adjusted = await s.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: next }] }, { label: 'Change Brand color' });
+      const adjusted = await s.apply(
+        { operations: [{ type: 'token.set', tokenId: 'color.brand', value: next }] },
+        { label: 'Change Brand color' }
+      );
       expect(adjusted.ok, adjusted.error?.message).toBe(true);
       expect(brand(s)).toBe(c.adjusted);
 
@@ -358,7 +450,8 @@ describe('colorWithAlpha', () => {
   });
 
   it('leaves what it cannot rewrite to the picker', () => {
-    for (const v of ['transparent', 'red', 'color-mix(in srgb, red 50%, blue)', 'rgb(var(--r) 0 0)', 'currentcolor']) expect(colorWithAlpha(v, 0.5), v).toBeNull();
+    for (const v of ['transparent', 'red', 'color-mix(in srgb, red 50%, blue)', 'rgb(var(--r) 0 0)', 'currentcolor'])
+      expect(colorWithAlpha(v, 0.5), v).toBeNull();
   });
 });
 
@@ -366,7 +459,8 @@ describe('hue, saturation and brightness', () => {
   it('turns sRGB into HSV and back', () => {
     expect(rgbToHsv({ r: 255, g: 0, b: 0, a: 1 })).toEqual({ h: 0, s: 1, v: 1, a: 1 });
     expect(hsvToRgb({ h: 120, s: 1, v: 1, a: 0.5 })).toEqual({ r: 0, g: 255, b: 0, a: 0.5 });
-    for (const hex of ['#c0392b', '#1f5a4c', '#ffffff', '#000000', '#808080', '#336699']) expect(toHex6(hsvToRgb(rgbToHsv(parseColor(hex)!))), hex).toBe(hex);
+    for (const hex of ['#c0392b', '#1f5a4c', '#ffffff', '#000000', '#808080', '#336699'])
+      expect(toHex6(hsvToRgb(rgbToHsv(parseColor(hex)!))), hex).toBe(hex);
   });
 
   it('gives a grey no saturation and a black no brightness', () => {

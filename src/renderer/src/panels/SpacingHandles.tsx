@@ -65,7 +65,11 @@ const HUD_INSET = 4;
 const LONG_HALF = 16;
 /** Half a handle's target each way: a bar's runs along it; a column divider's and a max width's are square. */
 const halves = (g: { kind: string; axis: 'x' | 'y' }) =>
-  g.kind === 'split' || g.kind === 'width' ? { hx: GRIP_HALF, hy: GRIP_HALF } : g.axis === 'y' ? { hx: LONG_HALF, hy: GRIP_HALF } : { hx: GRIP_HALF, hy: LONG_HALF };
+  g.kind === 'split' || g.kind === 'width'
+    ? { hx: GRIP_HALF, hy: GRIP_HALF }
+    : g.axis === 'y'
+      ? { hx: LONG_HALF, hy: GRIP_HALF }
+      : { hx: GRIP_HALF, hy: LONG_HALF };
 /** How far apart, centre to centre, a margin handle stands outside the padding handle on its side. */
 const STACK = 26;
 /** The readout's hint on the value's line: the gap and margin before its rule, and the rule and space after it. */
@@ -159,7 +163,21 @@ interface Drag {
  * edited when it is released: one Undo takes it back. Escape puts the page back and saves nothing. Handles show only
  * for what the inspector offers here, and only at the size the canvas is showing, so a drag always shows what it saves.
  */
-export function SpacingHandles({ state, selection, desc, box, frame, spacing, zoom, post, measureSpace, onDragging, focusCanvas, pageBehind, applied }: {
+export function SpacingHandles({
+  state,
+  selection,
+  desc,
+  box,
+  frame,
+  spacing,
+  zoom,
+  post,
+  measureSpace,
+  onDragging,
+  focusCanvas,
+  pageBehind,
+  applied
+}: {
   state: ProjectState;
   selection: ElementRef;
   desc: BridgeDesc;
@@ -243,7 +261,13 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     const stored = (property: string) => (v: StyleValue) => sameStyleValue(storedSpacing(t, scope, property), v);
     const st = getState().snapshot?.state;
     /** A value in words: its site style (as measured, or by name until it is) and size. */
-    const said = (properties: string[], px: number, scale: Scale) => restLabel(st ? shownSpacing(st, t, shown, properties) : undefined, px, current(scale) ?? [], st ? groupTokens(st, SCALE_GROUP[scale]) : []);
+    const said = (properties: string[], px: number, scale: Scale) =>
+      restLabel(
+        st ? shownSpacing(st, t, shown, properties) : undefined,
+        px,
+        current(scale) ?? [],
+        st ? groupTokens(st, SCALE_GROUP[scale]) : []
+      );
     /** A spacing scale's stops as amounts, from none up. */
     const spaceStops = (stops: SpaceStop[]) => [0, ...spaceScale(stops).map((x) => x.px)];
     /** The largest a slider goes: the scale's largest stop, or the value now if that is larger. */
@@ -252,7 +276,8 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     const midX = box.left + box.width / 2;
     const dragged = drag.current?.grip;
     // Kept inside the page only where the box's own edge is on it, as padding handles are (see paddingGripAt).
-    const inside = (v: number, edge: number, size: number | undefined) => (size === undefined || edge < 0 || edge > size ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF)));
+    const inside = (v: number, edge: number, size: number | undefined) =>
+      size === undefined || edge < 0 || edge > size ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF));
     const padAt: Partial<Record<SpacingHandle['side'], { x: number; y: number }>> = {};
     const spaceAt = (h: SpacingHandle) => {
       if (h.box === 'margin') {
@@ -275,10 +300,21 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
       const innerH = box.height - (bd.top + bd.bottom) * z;
       if (b === 'margin') {
         const m = (side === 'top' ? mg.top : mg.bottom) * z;
-        return { left: box.left, width: box.width, top: side === 'top' ? box.top - Math.max(0, m) : box.top + box.height + Math.min(0, m), height: Math.abs(m) };
+        return {
+          left: box.left,
+          width: box.width,
+          top: side === 'top' ? box.top - Math.max(0, m) : box.top + box.height + Math.min(0, m),
+          height: Math.abs(m)
+        };
       }
       if (side === 'top') return { left: box.left + bd.left * z, top: box.top + bd.top * z, width: innerW, height: pd.top * z };
-      if (side === 'bottom') return { left: box.left + bd.left * z, top: box.top + box.height - (bd.bottom + pd.bottom) * z, width: innerW, height: pd.bottom * z };
+      if (side === 'bottom')
+        return {
+          left: box.left + bd.left * z,
+          top: box.top + box.height - (bd.bottom + pd.bottom) * z,
+          width: innerW,
+          height: pd.bottom * z
+        };
       if (side === 'left') return { left: box.left + bd.left * z, top: box.top + bd.top * z, width: pd.left * z, height: innerH };
       return { left: box.left + box.width - (bd.right + pd.right) * z, top: box.top + bd.top * z, width: pd.right * z, height: innerH };
     };
@@ -294,12 +330,18 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
         if (dragged?.id === `spacing-padding-${h.side}`) at = h.axis === 'y' ? { ...at, x: dragged.at.x } : { ...at, y: dragged.at.y };
         else {
           // Along its edge, as far as the page lets a whole target sit.
-          const keep = (v: number, size: number | undefined) => (size === undefined ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF)));
+          const keep = (v: number, size: number | undefined) =>
+            size === undefined ? v : Math.max(GRIP_HALF, Math.min(v, size - GRIP_HALF));
           const along =
             h.axis === 'y'
               ? { along: 'x' as const, from: keep(box.left - 60, frame?.width), to: keep(box.left + box.width + 60, frame?.width) }
               : { along: 'y' as const, from: keep(box.top - 60, frame?.height), to: keep(box.top + box.height + 60, frame?.height) };
-          at = freeSpot(out.map((g) => ({ ...g.at, axis: g.axis })), { ...at, axis: h.axis }, along) ?? at;
+          at =
+            freeSpot(
+              out.map((g) => ({ ...g.at, axis: g.axis })),
+              { ...at, axis: h.axis },
+              along
+            ) ?? at;
         }
         padAt[h.side] = at;
       }
@@ -307,7 +349,12 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
       // edge to the nearest clear place, past the box's corners if need be.
       if (h.box === 'margin') {
         const edge = (v: number) => (frame ? Math.max(GRIP_HALF, Math.min(v, frame.width - GRIP_HALF)) : v);
-        at = freeSpot(out.map((g) => ({ ...g.at, axis: g.axis })), { ...at, axis: 'y' }, { along: 'x', from: edge(box.left - 40), to: edge(box.left + box.width + 40) }) ?? at;
+        at =
+          freeSpot(
+            out.map((g) => ({ ...g.at, axis: g.axis })),
+            { ...at, axis: 'y' },
+            { along: 'x', from: edge(box.left - 40), to: edge(box.left + box.width + 40) }
+          ) ?? at;
       }
       out.push({
         id: `spacing-${h.box}-${h.side}`,
@@ -328,7 +375,8 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
         amount: start,
         stopsAt: spaceStops,
         travelFor: (px) => (px - start) * z * h.grow,
-        reach: (travel, zm, stops, exact) => dragValue(draggedSize(h.box === 'padding' ? pd[h.side] : mg[h.side], travel, zm, h.grow, signed), stops, exact, signed),
+        reach: (travel, zm, stops, exact) =>
+          dragValue(draggedSize(h.box === 'padding' ? pd[h.side] : mg[h.side], travel, zm, h.grow, signed), stops, exact, signed),
         decls: (v) => previewDecls(plan, v, rtl),
         media: previewMedia(scope),
         unchanged: stored(plan.property),
@@ -349,8 +397,18 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     // Layout handles are gathered first and placed once all are known (see `place` below).
     type Slide = { along: 'x' | 'y'; from: number; to: number };
     // `also`: other places it may go where the first has no room (the other stretches of a gutter items interrupt).
-    const wanted: Array<{ grip: Omit<Grip, 'at'>; prefer: { x: number; y: number }; slide: Slide; also?: Array<{ prefer: { x: number; y: number }; slide: Slide }> }> = [];
-    const put = (grip: Omit<Grip, 'at'>, prefer: { x: number; y: number }, slide: Slide, also?: Array<{ prefer: { x: number; y: number }; slide: Slide }>) => void wanted.push({ grip, prefer, slide, also });
+    const wanted: Array<{
+      grip: Omit<Grip, 'at'>;
+      prefer: { x: number; y: number };
+      slide: Slide;
+      also?: Array<{ prefer: { x: number; y: number }; slide: Slide }>;
+    }> = [];
+    const put = (
+      grip: Omit<Grip, 'at'>,
+      prefer: { x: number; y: number },
+      slide: Slide,
+      also?: Array<{ prefer: { x: number; y: number }; slide: Slide }>
+    ) => void wanted.push({ grip, prefer, slide, also });
     // A divider being dragged keeps its columns while its own preview resizes them (the page no longer shows the split
     // they say), so it is drawn where its gutter has moved to.
     const split = planSplit(state, t, scope, shown, layout, edges) ?? drag.current?.grip.split ?? null;
@@ -407,7 +465,13 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
       const bands = all.filter((g) => plan.axes.includes(g.axis)).flatMap((g) => (g.pieces ?? [g.rect]).map(onScreen));
       const scale = axis === 'x' ? 'gapX' : 'gapY';
       // A stretch's middle, and the length of it a gap handle may slide along.
-      const spotOn = (r: Rect) => ({ prefer: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, slide: axis === 'x' ? { along: 'y' as const, from: r.top, to: r.top + r.height } : { along: 'x' as const, from: r.left, to: r.left + r.width } });
+      const spotOn = (r: Rect) => ({
+        prefer: { x: r.left + r.width / 2, y: r.top + r.height / 2 },
+        slide:
+          axis === 'x'
+            ? { along: 'y' as const, from: r.top, to: r.top + r.height }
+            : { along: 'x' as const, from: r.left, to: r.left + r.width }
+      });
       for (const g of mine) {
         const r = onScreen(g.rect);
         const past = g.pieces ? 0 : 24;
@@ -439,7 +503,9 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
           { x: r.left + r.width / 2, y: r.top + r.height / 2 },
           // Just past either end of a gutter with no room in it (a short row whose padding handles fill its height), but
           // never past the stretch it sits on onto an item spanning the rest.
-          axis === 'x' ? { along: 'y', from: r.top - past, to: r.top + r.height + past } : { along: 'x', from: r.left - past, to: r.left + r.width + past },
+          axis === 'x'
+            ? { along: 'y', from: r.top - past, to: r.top + r.height + past }
+            : { along: 'x', from: r.left - past, to: r.left + r.width + past },
           g.pieces?.filter((p) => p !== g.rect).map((p) => spotOn(onScreen(p)))
         );
       }
@@ -469,7 +535,16 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
             most: Math.round(wr.most),
             amount: wr.start,
             // Page-width styles and the width steps between them, up to the container's width.
-            stopsAt: (stops) => [...new Set([...spaceScale(stops).map((x) => x.px), ...Array.from({ length: Math.floor(wr.most / WIDTH_STEP) + 1 }, (_, k) => k * WIDTH_STEP), wr.most])].filter((v) => v <= wr.most).sort((m, n) => m - n),
+            stopsAt: (stops) =>
+              [
+                ...new Set([
+                  ...spaceScale(stops).map((x) => x.px),
+                  ...Array.from({ length: Math.floor(wr.most / WIDTH_STEP) + 1 }, (_, k) => k * WIDTH_STEP),
+                  wr.most
+                ])
+              ]
+                .filter((v) => v <= wr.most)
+                .sort((m, n) => m - n),
             // Centred: both edges move, so the pointer goes half as far as the width changes.
             travelFor: (px) => ((px - wr.start) * z * grow) / 2,
             // Centred: both edges move, so the width changes twice as far as the pointer goes.
@@ -480,7 +555,14 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
             text: dragLabel
           },
           // On its edge, kept on the page so the whole target can be reached.
-          { x: frame ? Math.max(GRIP_HALF, Math.min(side === 'left' ? box.left : box.left + box.width, frame.width - GRIP_HALF)) : side === 'left' ? box.left : box.left + box.width, y: box.top + Math.min(box.height / 4, 40) },
+          {
+            x: frame
+              ? Math.max(GRIP_HALF, Math.min(side === 'left' ? box.left : box.left + box.width, frame.width - GRIP_HALF))
+              : side === 'left'
+                ? box.left
+                : box.left + box.width,
+            y: box.top + Math.min(box.height / 4, 40)
+          },
           { along: 'y', from: box.top, to: box.top + box.height }
         );
       }
@@ -501,14 +583,19 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     } else if (held && held.kind !== 'padding' && held.kind !== 'margin') placed.push({ ...held.at, axis: held.axis });
     for (const w of wanted) {
       if (w === mine) continue;
-      const at = [{ prefer: w.prefer, slide: w.slide }, ...(w.also ?? [])].reduce<Spot | null>((got, o) => got ?? freeSpot(placed, { ...o.prefer, axis: w.grip.axis }, o.slide), null);
+      const at = [{ prefer: w.prefer, slide: w.slide }, ...(w.also ?? [])].reduce<Spot | null>(
+        (got, o) => got ?? freeSpot(placed, { ...o.prefer, axis: w.grip.axis }, o.slide),
+        null
+      );
       if (!at) continue;
       placed.push(at);
       out.push({ ...w.grip, at: { x: at.x, y: at.y } });
     }
     // From the keyboard the held handle is placed first but listed in its own place, so Tab order never changes.
     if (drag.current?.keyboard) {
-      const rank = new Map([...out.filter((g) => g.kind === 'padding' || g.kind === 'margin'), ...wanted.map((w) => w.grip)].map((g, i) => [g.id, i]));
+      const rank = new Map(
+        [...out.filter((g) => g.kind === 'padding' || g.kind === 'margin'), ...wanted.map((w) => w.grip)].map((g, i) => [g.id, i])
+      );
       out.sort((m, n) => (rank.get(m.id) ?? 0) - (rank.get(n.id) ?? 0));
     }
     return out;
@@ -553,7 +640,10 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     }
     // Preview shows the page as saved: a drag let go just before it shows nothing there.
     if ((!d.value || !!d.value.keep !== !!v.keep || !sameStyleValue(d.value.value, v.value)) && getState().mode === 'edit')
-      post('spacingPreview', v.keep ? { drag: d.id, clear: true } : { drag: d.id, desc: d.desc, media: d.grip.media, decls: d.grip.decls(v.value) });
+      post(
+        'spacingPreview',
+        v.keep ? { drag: d.id, clear: true } : { drag: d.id, desc: d.desc, media: d.grip.media, decls: d.grip.decls(v.value) }
+      );
     d.value = v;
     return true;
   };
@@ -609,7 +699,9 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
       const st = getState().snapshot?.state;
       const { owner, nodeId, partId } = d.target;
       // The part dragged, when it is not the placement itself: "Set vertical padding for Panel in Call to action on Home".
-      const label = st ? forLabel(st, `Set ${d.grip.label.toLowerCase()}`, refTo(owner, nodeId), partName(st, owner, nodeId, partId)) : `Set ${d.grip.label.toLowerCase()}`;
+      const label = st
+        ? forLabel(st, `Set ${d.grip.label.toLowerCase()}`, refTo(owner, nodeId), partName(st, owner, nodeId, partId))
+        : `Set ${d.grip.label.toLowerCase()}`;
       const r = await commitOps([spacingOp(d.target, d.scope, property, v.value)], label, undefined, d.revision);
       if (r?.ok) post('spacingPreview', { drag: d.id, handoff: r.revision });
       else clear();
@@ -800,7 +892,17 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     const past = (a: number | null, from: number) => a !== null && (way > 0 ? a > from + 1e-6 : a < from - 1e-6);
     const list = g.stopsAt(stops);
     let now = amountOf(g, d.value) ?? g.amount;
-    let target: number | null = ends ? (way > 0 ? (split ? 1 - MIN_SPLIT : g.kind === 'width' ? g.most : Math.max(...list)) : split ? MIN_SPLIT : 0) : null;
+    let target: number | null = ends
+      ? way > 0
+        ? split
+          ? 1 - MIN_SPLIT
+          : g.kind === 'width'
+            ? g.most
+            : Math.max(...list)
+        : split
+          ? MIN_SPLIT
+          : 0
+      : null;
     for (let n = 0; n < (ends ? 0 : times); n++) {
       // The candidates that way, nearest first; the first the drag's rules do not pull back is taken.
       const ahead = exact
@@ -819,7 +921,9 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     // An end that would save what is set already (compared as a setting, so a pixel size the largest style matches
     // is still bound to that style) changes nothing.
     const ended = ends && target !== null ? g.reach(g.travelFor(target), d.zoom, stops, endExact) : null;
-    const same = !!ended && (ended.keep || (d.value ? sameStyleValue(d.value.value, ended.value) && !!d.value.keep === !!ended.keep : g.unchanged(ended.value)));
+    const same =
+      !!ended &&
+      (ended.keep || (d.value ? sameStyleValue(d.value.value, ended.value) && !!d.value.keep === !!ended.keep : g.unchanged(ended.value)));
     // Nowhere to go: a session this key began is let go at once, so the pointer can still take the handle.
     if (target === null || same) {
       if (!d.moved) release();
@@ -846,17 +950,27 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
       e.preventDefault();
       e.stopPropagation();
     };
-    if (k === 'Escape' && keying) return done(), cancel();
+    if (k === 'Escape' && keying) return (done(), cancel());
     // A focused handle's readout goes with the first Escape, focus staying; the next reaches the editor.
-    if (k === 'Escape' && !drag.current && focused === g.id && !quiet) return done(), setQuiet(true);
-    if (k === 'Enter' && keying) return done(), saveKeys();
+    if (k === 'Escape' && !drag.current && focused === g.id && !quiet) return (done(), setQuiet(true));
+    if (k === 'Enter' && keying) return (done(), saveKeys());
     // A divider moves the way the arrow points; a value grows with Up or Right, as a slider does.
-    const way: Record<string, [1 | -1, number]> = { ArrowUp: [1, 1], ArrowRight: [1, 1], ArrowDown: [-1, 1], ArrowLeft: [-1, 1], PageUp: [1, 3], PageDown: [-1, 3], End: [1, Infinity], Home: [-1, Infinity] };
+    const way: Record<string, [1 | -1, number]> = {
+      ArrowUp: [1, 1],
+      ArrowRight: [1, 1],
+      ArrowDown: [-1, 1],
+      ArrowLeft: [-1, 1],
+      PageUp: [1, 3],
+      PageDown: [-1, 3],
+      End: [1, Infinity],
+      Home: [-1, Infinity]
+    };
     const w = way[k];
     if (!w || e.metaKey || e.ctrlKey || (drag.current && !keying)) return;
     done();
     // A divider moves the way the arrow points: on a right-to-left page its first column is on the right.
-    if (g.kind === 'split' && (k === 'ArrowLeft' || k === 'ArrowRight')) return void step(e.currentTarget, g, (w[0] * (rtl ? -1 : 1)) as 1 | -1, 1, e.altKey);
+    if (g.kind === 'split' && (k === 'ArrowLeft' || k === 'ArrowRight'))
+      return void step(e.currentTarget, g, (w[0] * (rtl ? -1 : 1)) as 1 | -1, 1, e.altKey);
     if (g.kind === 'split' && (k === 'ArrowUp' || k === 'ArrowDown')) return;
     void step(e.currentTarget, g, w[0], w[1], e.altKey);
   };
@@ -871,7 +985,13 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
   const dragged = drag.current?.grip;
   const shownDragged = dragged ? (grips.find((g) => g.id === dragged.id) ?? dragged) : null;
   // From the keyboard the handles keep their order, so Tab goes on from the one adjusted; a pointer holds no capture there.
-  const held = !shownDragged ? grips : drag.current?.keyboard ? (grips.some((g) => g.id === shownDragged.id) ? grips : [...grips, shownDragged]) : [shownDragged, ...grips.filter((g) => g.id !== shownDragged.id)];
+  const held = !shownDragged
+    ? grips
+    : drag.current?.keyboard
+      ? grips.some((g) => g.id === shownDragged.id)
+        ? grips
+        : [...grips, shownDragged]
+      : [shownDragged, ...grips.filter((g) => g.id !== shownDragged.id)];
   // A handle pointed at is described over one with keyboard focus (whose ring stays); a readout put away with Escape
   // stays away for that handle, pointed at or focused, until focus moves.
   const hotShown = hot && !(quiet && hot === focused) ? hot : null;
@@ -938,7 +1058,10 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     const leftOfBox: Spot = { left: box.left - 8 - w, top: y - h / 2, slide: 'y' };
     const rightOfBox: Spot = { left: box.left + box.width + 8, top: y - h / 2, slide: 'y' };
     // Inside its own band, beside the handle on the side away from the box's edge, where the band is deep enough.
-    const band = g.kind === 'padding' ? g.bands.find((r) => (g.axis === 'y' ? r.top <= y && y <= r.top + r.height : r.left <= x && x <= r.left + r.width)) : undefined;
+    const band =
+      g.kind === 'padding'
+        ? g.bands.find((r) => (g.axis === 'y' ? r.top <= y && y <= r.top + r.height : r.left <= x && x <= r.left + r.width))
+        : undefined;
     const inBand: Spot[] = !band
       ? []
       : g.axis === 'y'
@@ -947,11 +1070,23 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
             ...(y - band.top >= offY + h + 4 ? [above] : []),
             // In the band's own row, beside the handle, where the band is at least the readout's height: on one line,
             // or on two where only that fits beside it.
-            ...(band.height >= h + 8 ? [right, left].map((p) => ({ ...p, top: Math.max(band.top + 4, Math.min(p.top, band.top + band.height - 4 - h)) })) : []),
+            ...(band.height >= h + 8
+              ? [right, left].map((p) => ({ ...p, top: Math.max(band.top + 4, Math.min(p.top, band.top + band.height - 4 - h)) }))
+              : []),
             ...(hint && band.height >= tall.h + 8
               ? [
-                  { left: x + offX, top: Math.max(band.top + 4, Math.min(y - tall.h / 2, band.top + band.height - 4 - tall.h)), slide: 'y' as const, stacked: true },
-                  { left: x - offX - tall.w, top: Math.max(band.top + 4, Math.min(y - tall.h / 2, band.top + band.height - 4 - tall.h)), slide: 'y' as const, stacked: true }
+                  {
+                    left: x + offX,
+                    top: Math.max(band.top + 4, Math.min(y - tall.h / 2, band.top + band.height - 4 - tall.h)),
+                    slide: 'y' as const,
+                    stacked: true
+                  },
+                  {
+                    left: x - offX - tall.w,
+                    top: Math.max(band.top + 4, Math.min(y - tall.h / 2, band.top + band.height - 4 - tall.h)),
+                    slide: 'y' as const,
+                    stacked: true
+                  }
                 ]
               : [])
           ]
@@ -965,7 +1100,16 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     const pastRingBelow: Spot = { left: x - w / 2, top: y + RING_OFF, slide: 'x' };
     // Side padding: inside the box's own top padding, which holds no content, when it is deep enough.
     const { padding: pd, border: bd } = spacing;
-    const strip: Spot[] = pd.top * z >= high + 8 ? [{ left: g.where === 'left' ? box.left + bd.left * z + 8 : box.left + box.width - bd.right * z - 8 - w, top: box.top + bd.top * z + (pd.top * z - high) / 2, slide: 'x' }] : [];
+    const strip: Spot[] =
+      pd.top * z >= high + 8
+        ? [
+            {
+              left: g.where === 'left' ? box.left + bd.left * z + 8 : box.left + box.width - bd.right * z - 8 - w,
+              top: box.top + bd.top * z + (pd.top * z - high) / 2,
+              slide: 'x'
+            }
+          ]
+        : [];
     const order: Record<string, Spot[]> = {
       'padding top': [...inBand, ...(live?.keyboard ? [pastRing] : []), overBox, right, left, underBox],
       'padding bottom': [...inBand, ...(live?.keyboard ? [pastRingBelow] : []), underBox, right, left, overBox],
@@ -988,15 +1132,28 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     // it, and a pointed-at one (which takes the pointer) would block it. During a drag the others cannot be used.
     const keep = [
       { at: g.at, rx: hx + 5, ry: hy + 5 },
-      ...(live ? [] : held.filter((o) => o.id !== g.id).map((o) => { const { hx: rx, hy: ry } = halves(o); return { at: o.at, rx, ry }; }))
+      ...(live
+        ? []
+        : held
+            .filter((o) => o.id !== g.id)
+            .map((o) => {
+              const { hx: rx, hy: ry } = halves(o);
+              return { at: o.at, rx, ry };
+            }))
     ];
-    const clear = (at: { left: number; top: number }) => keep.every(({ at: o, rx, ry }) => o.x + rx <= at.left || o.x - rx >= at.left + w || o.y + ry <= at.top || o.y - ry >= at.top + h);
-    const onPage = (at: { left: number; top: number }) => at.left >= HUD_INSET && at.top >= HUD_INSET && at.left + w <= fw - HUD_INSET && at.top + h <= fh - HUD_INSET;
+    const clear = (at: { left: number; top: number }) =>
+      keep.every(({ at: o, rx, ry }) => o.x + rx <= at.left || o.x - rx >= at.left + w || o.y + ry <= at.top || o.y - ry >= at.top + h);
+    const onPage = (at: { left: number; top: number }) =>
+      at.left >= HUD_INSET && at.top >= HUD_INSET && at.left + w <= fw - HUD_INSET && at.top + h <= fh - HUD_INSET;
     // A place along a row slides along it, to stay on the page and then to step round a handle in the way.
     const along = (p: Spot) => {
       const base = p.slide === 'x' ? clampX(p.left) : clampY(p.top);
-      const steps = keep.flatMap(({ at: o, rx, ry }) => (p.slide === 'x' ? [o.x + rx + 4, o.x - rx - 4 - w] : [o.y + ry + 4, o.y - ry - 4 - h]));
-      return [base, ...steps.sort((m, n) => Math.abs(m - base) - Math.abs(n - base))].map((v) => (p.slide === 'x' ? { left: v, top: p.top } : { left: p.left, top: v }));
+      const steps = keep.flatMap(({ at: o, rx, ry }) =>
+        p.slide === 'x' ? [o.x + rx + 4, o.x - rx - 4 - w] : [o.y + ry + 4, o.y - ry - 4 - h]
+      );
+      return [base, ...steps.sort((m, n) => Math.abs(m - base) - Math.abs(n - base))].map((v) =>
+        p.slide === 'x' ? { left: v, top: p.top } : { left: p.left, top: v }
+      );
     };
     for (const p of spots) {
       w = p.stacked ? tall.w : wide;
@@ -1006,7 +1163,9 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     w = wide;
     h = high;
     // Nowhere off the content: by the handle, kept on the page and clear of the handles.
-    for (const p of [below, above, right, left]) for (const at of along({ ...p, left: clampX(p.left), top: clampY(p.top) })) if (onPage(at) && clear(at)) return { ...at, stacked: false };
+    for (const p of [below, above, right, left])
+      for (const at of along({ ...p, left: clampX(p.left), top: clampY(p.top) }))
+        if (onPage(at) && clear(at)) return { ...at, stacked: false };
     return { left: clampX(spots[0].left), top: clampY(spots[0].top), stacked: false };
   };
   // While dragging: the value it has got to, what it was, and how to get exact values. At rest, pointed at or
@@ -1020,7 +1179,9 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
       {active?.bands.map((b, i) => {
         // A side with no space (padding of 0, or a moving edge) is drawn as a line along that edge.
         const edge = b.width < 2 ? { ...b, left: b.left - 1, width: 2 } : b.height < 2 ? { ...b, top: b.top - 1, height: 2 } : null;
-        return <div key={`band-${i}`} className={`ov-space-band ${active.kind}${edge ? ' edge' : ''}`} style={edge ?? b} aria-hidden="true" />;
+        return (
+          <div key={`band-${i}`} className={`ov-space-band ${active.kind}${edge ? ' edge' : ''}`} style={edge ?? b} aria-hidden="true" />
+        );
       })}
       <div className="ov-space-group" role="group" aria-label="Spacing handles">
         {held.map((g) => {
@@ -1035,9 +1196,15 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
               role={g.kind === 'split' ? 'separator' : 'slider'}
               aria-label={`${g.label}, ${g.where}`}
               aria-orientation={g.kind === 'split' ? 'vertical' : g.axis === 'y' ? 'vertical' : 'horizontal'}
-              aria-valuemin={g.kind === 'margin' && keyed && drag.current?.value ? Math.min(g.least, Math.round(drag.current.value.px)) : g.least}
+              aria-valuemin={
+                g.kind === 'margin' && keyed && drag.current?.value ? Math.min(g.least, Math.round(drag.current.value.px)) : g.least
+              }
               aria-valuemax={Math.max(g.most, keyed && drag.current?.value ? Math.round(drag.current.value.px) : g.now)}
-              aria-valuenow={keyed && drag.current?.value ? Math.round(g.kind === 'split' ? (amountOf(g, drag.current.value) ?? 0) * 100 : drag.current.value.px) : g.now}
+              aria-valuenow={
+                keyed && drag.current?.value
+                  ? Math.round(g.kind === 'split' ? (amountOf(g, drag.current.value) ?? 0) * 100 : drag.current.value.px)
+                  : g.now
+              }
               aria-valuetext={keyed ? live!.text : g.rest}
               onPointerDown={(e) => begin(e, g)}
               aria-describedby={descId + (g.kind === 'split' ? 'split' : 'value')}
@@ -1062,7 +1229,8 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
           Arrow keys step through the site's styles, {altName} with an arrow by one pixel. Enter saves, Escape cancels.
         </span>
         <span id={`${descId}split`} hidden>
-          Left and right arrow keys move the divider to the next clean split, {altName} with an arrow by one percent. Enter saves, Escape cancels.
+          Left and right arrow keys move the divider to the next clean split, {altName} with an arrow by one percent. Enter saves, Escape
+          cancels.
         </span>
       </div>
       {active && hudPlace && (
@@ -1084,7 +1252,13 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
           </span>
           {live && !live.keyboard && (active.scale || active.kind === 'split') && (
             <span className={`hint${live.exact ? ' on' : ''}`}>
-              {live.exact ? (active.kind === 'split' ? 'Any split' : 'Exact pixels') : (
+              {live.exact ? (
+                active.kind === 'split' ? (
+                  'Any split'
+                ) : (
+                  'Exact pixels'
+                )
+              ) : (
                 <>
                   <kbd>{altName}</kbd> for {exactKey}
                 </>

@@ -34,7 +34,10 @@ const status = () => win.locator('.toolbar .save-state');
 /** Site details, in the Site settings workspace (#2894), opened from its rail button. */
 const railButton = () => win.locator('.rail [data-rail="site"]');
 const details = () => win.locator('.site-settings-view');
-const field = (name) => details().locator('.field').filter({ has: win.locator('label', { hasText: name }) });
+const field = (name) =>
+  details()
+    .locator('.field')
+    .filter({ has: win.locator('label', { hasText: name }) });
 const input = (name) => field(name).getByRole('textbox', { name, exact: true });
 const error = (name) => field(name).locator('.field-error');
 const focused = (name) => input(name).evaluate((el) => el === document.activeElement);
@@ -42,7 +45,8 @@ const expand = async () => {
   if (!(await details().isVisible())) await railButton().click();
   await details().waitFor();
   // The group last shown stays chosen: Site details is where its fields are.
-  if (await details().locator('.ssv-group[data-ssv-group="details"]').isHidden()) await win.getByRole('button', { name: /^Site details/ }).click();
+  if (await details().locator('.ssv-group[data-ssv-group="details"]').isHidden())
+    await win.getByRole('button', { name: /^Site details/ }).click();
   await details().locator('.ssv-group[data-ssv-group="details"]').waitFor();
 };
 /** Site settings left by its Close button, back to the page. */
@@ -58,9 +62,20 @@ const language = site().language;
 assert.equal(site().baseUrl, undefined, 'a new site has no public URL');
 
 step('the favicon and social image are chosen from the visual picker, with a thumbnail at their own shape');
-const picker = (name) => details().locator('.insp-image').filter({ has: win.locator('.insp-group-title', { hasText: new RegExp(`^${name}$`) }) });
-assert.equal(await details().locator('select.select:not(#site-identity-kind)').count(), 0, 'besides who publishes the site, Site details has no select: the text direction is a choice of three');
-assert.equal(await details().getByRole('radiogroup', { name: 'Text direction' }).getByRole('radio').count(), 3, 'the text direction offers Automatic, Left to right and Right to left');
+const picker = (name) =>
+  details()
+    .locator('.insp-image')
+    .filter({ has: win.locator('.insp-group-title', { hasText: new RegExp(`^${name}$`) }) });
+assert.equal(
+  await details().locator('select.select:not(#site-identity-kind)').count(),
+  0,
+  'besides who publishes the site, Site details has no select: the text direction is a choice of three'
+);
+assert.equal(
+  await details().getByRole('radiogroup', { name: 'Text direction' }).getByRole('radio').count(),
+  3,
+  'the text direction offers Automatic, Left to right and Right to left'
+);
 /** A small solid-colour PNG, so each import is a different picture. */
 const makePng = (file, [r, g, b], w = 8, h = 8) => {
   const chunk = (type, data) => {
@@ -76,10 +91,22 @@ const makePng = (file, [r, g, b], w = 8, h = 8) => {
   head.writeUInt32BE(h, 4);
   head.set([8, 2, 0, 0, 0], 8);
   const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [r, g, b]).flat())]);
-  writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), chunk('IEND', Buffer.alloc(0))]));
+  writeFileSync(
+    file,
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk('IHDR', head),
+      chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))),
+      chunk('IEND', Buffer.alloc(0))
+    ])
+  );
   return file;
 };
-const imports = [makePng(join(WORK, 'sunrise.png'), [250, 160, 60]), makePng(join(WORK, 'harbour.png'), [40, 110, 200]), makePng(join(WORK, 'meadow.png'), [60, 170, 90])];
+const imports = [
+  makePng(join(WORK, 'sunrise.png'), [250, 160, 60]),
+  makePng(join(WORK, 'harbour.png'), [40, 110, 200]),
+  makePng(join(WORK, 'meadow.png'), [60, 170, 90])
+];
 {
   // An empty library says so and offers the import, without leaving Site details.
   const box = picker('Favicon');
@@ -96,10 +123,15 @@ const imports = [makePng(join(WORK, 'sunrise.png'), [250, 160, 60]), makePng(joi
   await box.getByRole('button', { name: 'Remove favicon' }).click();
   await eventually(() => assert.equal(site().favicon ?? null, null, 'None again'));
 }
-for (const [name, key] of [['Favicon', 'favicon'], ['Social sharing image', 'socialImage']]) {
+for (const [name, key] of [
+  ['Favicon', 'favicon'],
+  ['Social sharing image', 'socialImage']
+]) {
   const box = picker(name);
   // The file is written before the editor hears of the change: the Inspector shows it once it has.
-  await eventually(async () => assert.equal(await box.locator('.insp-image-name').innerText(), 'No image chosen', `${name} starts as None`));
+  await eventually(async () =>
+    assert.equal(await box.locator('.insp-image-name').innerText(), 'No image chosen', `${name} starts as None`)
+  );
   await box.getByRole('button', { name: 'Choose image…' }).click();
   const tiles = win.locator('.insp-image-pop .insp-pick-tile');
   await tiles.first().waitFor();
@@ -107,13 +139,25 @@ for (const [name, key] of [['Favicon', 'favicon'], ['Social sharing image', 'soc
   assert.ok((await tiles.first().locator('img').count()) === 1, 'each tile shows its picture');
   await win.locator('.insp-image-pop').getByRole('listbox', { name: 'Your images' }).locator('[tabindex="0"]').focus();
   await win.keyboard.press('ArrowRight');
-  assert.equal(await win.locator('.insp-image-pop .insp-pick-tile').evaluateAll((els) => els.indexOf(document.activeElement)), 1, 'the arrow key moved to the second tile');
+  assert.equal(
+    await win.locator('.insp-image-pop .insp-pick-tile').evaluateAll((els) => els.indexOf(document.activeElement)),
+    1,
+    'the arrow key moved to the second tile'
+  );
   await win.keyboard.press('Enter');
   await eventually(() => assert.ok(site()[key], `${name} saved`));
   assert.equal(await win.locator('.insp-image-pop').count(), 0, 'the picker closed after choosing');
-  await eventually(async () => assert.equal(await box.locator('.insp-image-thumb img').evaluate((el) => el.complete && el.naturalWidth > 0), true, `${name} shows the chosen image, loaded`));
+  await eventually(async () =>
+    assert.equal(
+      await box.locator('.insp-image-thumb img').evaluate((el) => el.complete && el.naturalWidth > 0),
+      true,
+      `${name} shows the chosen image, loaded`
+    )
+  );
   assert.equal(await box.locator('.insp-alt, input[type="checkbox"], [role="switch"]').count(), 0, 'no description or decorative controls');
-  const shape = await box.locator('.insp-image-thumb').evaluate((el) => el.getBoundingClientRect().width / el.getBoundingClientRect().height);
+  const shape = await box
+    .locator('.insp-image-thumb')
+    .evaluate((el) => el.getBoundingClientRect().width / el.getBoundingClientRect().height);
   if (key === 'favicon') assert.ok(Math.abs(shape - 1) < 0.02, `the favicon preview is square (${shape})`);
   else assert.ok(Math.abs(shape - 1200 / 630) < 0.05, `the social preview is 1.91:1 (${shape})`);
   await box.getByRole('button', { name: `Remove ${name.toLowerCase()}` }).click();
@@ -134,7 +178,10 @@ for (const [name, key] of [['Favicon', 'favicon'], ['Social sharing image', 'soc
 step('a wide logo is shown whole in the single-image picker and its preview, while a photo still fills its tile (#558)');
 {
   const wordmark = join(WORK, 'wordmark.svg');
-  writeFileSync(wordmark, '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="60" viewBox="0 0 400 60"><rect width="400" height="60" fill="none"/><text x="4" y="44" font-size="40" fill="#5d2b8a">Kloof Studio</text></svg>\n');
+  writeFileSync(
+    wordmark,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="60" viewBox="0 0 400 60"><rect width="400" height="60" fill="none"/><text x="4" y="44" font-size="40" fill="#5d2b8a">Kloof Studio</text></svg>\n'
+  );
   const social = picker('Social sharing image');
   await answerChoosers(app, [{ dialog: 'open', paths: [wordmark] }]);
   await social.getByRole('button', { name: 'Choose image…' }).click();
@@ -173,7 +220,10 @@ assert.match(await error('Public URL').innerText(), /Not saved\. Nothing is save
 const describedBy = await input('Public URL').getAttribute('aria-describedby');
 assert.ok(describedBy, 'the field is described');
 assert.ok(describedBy.split(/\s+/).includes(await error('Public URL').getAttribute('id')), 'the reason describes the field');
-assert.ok(describedBy.split(/\s+/).includes(await field('Public URL').locator('[id$="-info"]').getAttribute('id')), 'the field explanation also describes it');
+assert.ok(
+  describedBy.split(/\s+/).includes(await field('Public URL').locator('[id$="-info"]').getAttribute('id')),
+  'the field explanation also describes it'
+);
 assert.equal(await field('Public URL').locator('[role="alert"]').count(), 1, 'the refusal is announced');
 assert.equal(await status().innerText(), 'Unsaved change', 'the toolbar does not claim the change is saved');
 assert.equal(site().baseUrl, undefined, 'nothing invalid was saved');
@@ -196,7 +246,9 @@ assert.match(await error('Public URL').innerText(), /The saved value is still ht
 await win.evaluate(() => document.activeElement?.blur());
 assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true, 'the project undoes the saved address');
 await eventually(() => assert.equal(site().baseUrl, undefined, 'the address is undone on disk'));
-await eventually(async () => assert.match(await error('Public URL').innerText(), /Nothing is saved here yet\./, 'the field says what is saved now'));
+await eventually(async () =>
+  assert.match(await error('Public URL').innerText(), /Nothing is saved here yet\./, 'the field says what is saved now')
+);
 assert.equal(await input('Public URL').inputValue(), 'kloof.example', 'the refused text survived the undo');
 await field('Public URL').getByRole('button', { name: 'Add https://' }).click();
 await eventually(() => assert.equal(site().baseUrl, 'https://kloof.example', 'the fix is saved over the undone value'));
@@ -225,7 +277,9 @@ await input('Public URL').fill('https://Studio.Example/studio/');
 await eventually(async () => assert.equal(await error('Public URL').count(), 0, 'the reason goes once the text can be saved'));
 await input('Public URL').press('Tab');
 await eventually(() => assert.equal(site().baseUrl, 'https://studio.example/studio'));
-await eventually(async () => assert.equal(await input('Public URL').inputValue(), 'https://studio.example/studio', 'the field shows what was saved'));
+await eventually(async () =>
+  assert.equal(await input('Public URL').inputValue(), 'https://studio.example/studio', 'the field shows what was saved')
+);
 await eventually(async () => assert.equal(await status().innerText(), 'Saved'));
 
 step('text that is neither a code nor a language name stays as typed with the reason, and Escape discards it for the saved code');
@@ -267,12 +321,21 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   const section = () => details().locator('[data-section="site-redirects"]');
   const rules = () => readFileSync(join(dir, 'static/_redirects'), 'utf8');
   const hasRules = () => existsSync(join(dir, 'static/_redirects'));
-  const row = (from) => section().locator('.so-redirect').filter({ has: win.locator('code', { hasText: from }) });
-  const contact = site().pageOrder.find((id) => JSON.parse(readFileSync(join(dir, `siteorigin/pages/${id}.json`), 'utf8')).route === '/contact/');
+  const row = (from) =>
+    section()
+      .locator('.so-redirect')
+      .filter({ has: win.locator('code', { hasText: from }) });
+  const contact = site().pageOrder.find(
+    (id) => JSON.parse(readFileSync(join(dir, `siteorigin/pages/${id}.json`), 'utf8')).route === '/contact/'
+  );
   // The group's only section is shown in full.
   await section().waitFor();
   assert.match(await section().innerText(), /No redirects yet/, 'a new site keeps no old address');
-  assert.equal(await section().locator('#site-redirect-host').count(), 0, 'there is no host to choose: every host’s rules are written (#3101)');
+  assert.equal(
+    await section().locator('#site-redirect-host').count(),
+    0,
+    'there is no host to choose: every host’s rules are written (#3101)'
+  );
   await section().getByRole('button', { name: 'Add redirect' }).click();
   await section().getByRole('textbox', { name: 'Old address' }).fill('/old-services/');
   await section().getByRole('radio', { name: 'A page' }).check();
@@ -280,7 +343,9 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   await section().getByRole('button', { name: 'Add redirect' }).click();
   await eventually(() => assert.deepEqual(site().redirects, [{ from: '/old-services/', custom: true, pageId: contact }]));
   // The site is published under /studio, so the rules are too.
-  await eventually(() => assert.match(rules(), /^\/studio\/old-services\/ \/studio\/contact\/ 301$/m, 'the 301 rule is written beside the website'));
+  await eventually(() =>
+    assert.match(rules(), /^\/studio\/old-services\/ \/studio\/contact\/ 301$/m, 'the 301 rule is written beside the website')
+  );
   assert.match(await row('/old-services/').innerText(), /Contact\s+\/contact\/[\s\S]*Added by you/);
 
   // Sent to an address instead, and a second redirect leading through it: the chain is named on its row.
@@ -297,24 +362,47 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   await section().getByRole('radio', { name: 'An address' }).check();
   await section().getByRole('textbox', { name: 'Address', exact: true }).fill('/old-services/');
   await section().getByRole('button', { name: 'Add redirect' }).click();
-  await eventually(async () => assert.match(await row('/promo/').innerText(), /straight to About \(\/about\/\), but only while \/old-services\/ leads there/, 'the chain is named where it is fixed'));
-  await eventually(() => assert.match(rules(), /^\/studio\/promo\/ \/studio\/about\/ 301$/m, 'the website goes straight to the end of the chain'));
+  await eventually(async () =>
+    assert.match(
+      await row('/promo/').innerText(),
+      /straight to About \(\/about\/\), but only while \/old-services\/ leads there/,
+      'the chain is named where it is fixed'
+    )
+  );
+  await eventually(() =>
+    assert.match(rules(), /^\/studio\/promo\/ \/studio\/about\/ 301$/m, 'the website goes straight to the end of the chain')
+  );
 
   // A loop is refused, and nothing changes.
   await row('/old-services/').getByRole('button', { name: 'Edit the redirect from /old-services/' }).click();
   await row('/old-services/').getByRole('textbox', { name: 'Address', exact: true }).fill('/promo/');
   await row('/old-services/').getByRole('button', { name: 'Save' }).click();
-  await row('/old-services/').locator('.field-error').filter({ hasText: /would make a loop of old addresses/ }).waitFor();
+  await row('/old-services/')
+    .locator('.field-error')
+    .filter({ hasText: /would make a loop of old addresses/ })
+    .waitFor();
   // An empty address is never taken for Home: the form says what it needs, and nothing is saved.
   await row('/old-services/').getByRole('textbox', { name: 'Address', exact: true }).fill('');
   await row('/old-services/').getByRole('button', { name: 'Save' }).click();
   assert.match(await row('/old-services/').locator('.field-error').innerText(), /Type the address it sends visitors to/);
   await row('/old-services/').getByRole('button', { name: 'Cancel' }).click();
-  await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Edit the redirect from /old-services/', 'focus returns to the row it was editing'));
-  assert.deepEqual(site().redirects.map((r) => r.to), ['/about/', '/old-services/'], 'the refused loop and the empty address changed nothing');
+  await eventually(async () =>
+    assert.equal(
+      await win.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+      'Edit the redirect from /old-services/',
+      'focus returns to the row it was editing'
+    )
+  );
+  assert.deepEqual(
+    site().redirects.map((r) => r.to),
+    ['/about/', '/old-services/'],
+    'the refused loop and the empty address changed nothing'
+  );
 
   step('the rules carry Netlify’s forced lines beside Cloudflare’s, and removing a redirect undoes and redoes');
-  await eventually(() => assert.match(rules(), /^\/studio\/old-services\/ \/studio\/about\/ 301!$/m, 'Netlify’s rules are forced past the old address’s page'));
+  await eventually(() =>
+    assert.match(rules(), /^\/studio\/old-services\/ \/studio\/about\/ 301!$/m, 'Netlify’s rules are forced past the old address’s page')
+  );
   assert.match(rules(), /^\/studio\/old-services\/ \/studio\/about\/ 301$/m, 'Cloudflare Pages reads the plain one');
   await row('/promo/').getByRole('button', { name: 'Remove the redirect from /promo/' }).click();
   await eventually(() => assert.equal(site().redirects.length, 1));

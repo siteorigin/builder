@@ -12,7 +12,16 @@
  */
 import type { ElementRef, OwnerRef, ProjectState, ResponsiveStyles, StyleScope, StyleState, StyleValue } from '@shared/types';
 import { isContainerScope, parseStyleScopeKey } from '@shared/types';
-import { canonicalStyleValue, isStylePropRef, STYLE_PROP_MAP, styleFallbackCss, styleReducedMotionCss, styleToCss, validateStyleValue, wideOnlyStyle } from '@shared/styles';
+import {
+  canonicalStyleValue,
+  isStylePropRef,
+  STYLE_PROP_MAP,
+  styleFallbackCss,
+  styleReducedMotionCss,
+  styleToCss,
+  validateStyleValue,
+  wideOnlyStyle
+} from '@shared/styles';
 import { normalizeColorText } from '@shared/color-names';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled } from '@generator/index';
@@ -25,7 +34,18 @@ import { treeFor } from '@shared/model';
  * variables. A family is left out (a font the page does not use yet has no face on it until the save adds one), and so
  * is anything the generator writes with more than its declarations (backgrounds, layout, visibility, motion, sizes).
  */
-export const PREVIEW_PROPS: ReadonlySet<string> = new Set(['color', 'opacity', 'textStyle', 'fontSize', 'fontWeight', 'fontStyle', 'textTransform', 'lineHeight', 'letterSpacing', 'textAlign']);
+export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
+  'color',
+  'opacity',
+  'textStyle',
+  'fontSize',
+  'fontWeight',
+  'fontStyle',
+  'textTransform',
+  'lineHeight',
+  'letterSpacing',
+  'textAlign'
+]);
 
 /** The most declarations one preview carries (a text style writes six). */
 export const MAX_PREVIEW_DECLS = 12;
@@ -93,7 +113,12 @@ export function stylePreviewDecls(p: StylePick): Array<[string, string]> | null 
     if (token !== undefined && !effectiveTokens(p.state).some((t) => t.id === token)) return null;
   }
   // Nothing the generator writes beside the declarations themselves.
-  if (wideOnlyStyle(p.property, value, true) || styleFallbackCss(p.property, value).length || styleReducedMotionCss(p.property, value).length) return null;
+  if (
+    wideOnlyStyle(p.property, value, true) ||
+    styleFallbackCss(p.property, value).length ||
+    styleReducedMotionCss(p.property, value).length
+  )
+    return null;
   const decls = styleToCss(p.property, value).map(split);
   if (!decls.length || decls.length > MAX_PREVIEW_DECLS || decls.some((d) => !d)) return null;
   const pairs = decls as Array<[string, string]>;
@@ -125,7 +150,8 @@ export function stylePreviewDecls(p: StylePick): Array<[string, string]> | null 
 /** The part a pick styles, as the canvas finds it on the page: the placement's declared part. */
 export function pickRef(owner: OwnerRef, nodeId: string, partId: string, state: ProjectState): ElementRef | null {
   const node = treeFor(state, owner)?.nodes[nodeId];
-  const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const def =
+    node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   const part = def && Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
   return part ? { owner, instancePath: [nodeId], nodeId: part.nodeId, partId } : null;
 }
@@ -197,7 +223,12 @@ export function handOverShown(id: string, saved: unknown): void {
  * returns takes the pick's save, and hands the pick over to it as it settles: to the revision it made, or ends the pick
  * when the save was refused or failed. Null when nothing is shown.
  */
-export function previewPick(id: string, ref: ElementRef | null, decls: Array<[string, string]> | null, media: string): ((saved: unknown) => void) | null {
+export function previewPick(
+  id: string,
+  ref: ElementRef | null,
+  decls: Array<[string, string]> | null,
+  media: string
+): ((saved: unknown) => void) | null {
   const s = sink;
   if (!s || !ref || !decls) return null;
   // Another control's pick of the same part still on its way to the project, writing the same CSS: which of the two

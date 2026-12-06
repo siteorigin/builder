@@ -63,16 +63,23 @@ export function checkPackSignature(manifest: Buffer, sigText: string): { ok: tru
   } catch {
     return { ok: false, reason: `${PACK_SIGNATURE} is not valid JSON.` };
   }
-  if (!sig || typeof sig.keyId !== 'string' || typeof sig.signature !== 'string' || sig.signature.length > 200) return { ok: false, reason: `${PACK_SIGNATURE} is malformed.` };
+  if (!sig || typeof sig.keyId !== 'string' || typeof sig.signature !== 'string' || sig.signature.length > 200)
+    return { ok: false, reason: `${PACK_SIGNATURE} is malformed.` };
   const key = trustedKey(sig.keyId);
-  if (!key) return { ok: false, reason: `${PACK_SIGNATURE} is signed with the key "${sig.keyId.slice(0, 40)}", which this version of SiteOrigin Builder does not trust.` };
+  if (!key)
+    return {
+      ok: false,
+      reason: `${PACK_SIGNATURE} is signed with the key "${sig.keyId.slice(0, 40)}", which this version of SiteOrigin Builder does not trust.`
+    };
   let good = false;
   try {
     good = verify(null, manifest, key, Buffer.from(sig.signature, 'base64'));
   } catch {
     good = false;
   }
-  return good ? { ok: true, keyId: sig.keyId } : { ok: false, reason: `${PACK_SIGNATURE} does not match the pack. The pack is damaged or was changed after it was signed.` };
+  return good
+    ? { ok: true, keyId: sig.keyId }
+    : { ok: false, reason: `${PACK_SIGNATURE} does not match the pack. The pack is damaged or was changed after it was signed.` };
 }
 
 /** Sign a release's pack.json with a private key (PEM): the contents of pack.sig. */
@@ -84,5 +91,8 @@ export function signPackManifest(manifest: Buffer, privateKeyPem: string, keyId:
 /** A new Ed25519 key pair, as PEM: for the signing script's keygen, and for tests. */
 export function newPackKeyPair(): { publicKey: string; privateKey: string } {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-  return { publicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(), privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() };
+  return {
+    publicKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+  };
 }

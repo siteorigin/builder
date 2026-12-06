@@ -22,11 +22,20 @@ let browser: Browser;
 let page: Page;
 let frame: Frame;
 
-const post = (type: string, payload: object) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+const post = (type: string, payload: object) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 type Box = { x: number; y: number; width: number; height: number };
 const marks = async () => {
-  const r = (await page.evaluate(`window.seen.filter((m) => m.type === 'rects').at(-1)?.payload`)) as { marks?: Array<{ key: string; box: Box }> } | undefined;
-  return r?.marks && Object.fromEntries(r.marks.map((m) => [m.key, [Math.round(m.box.x), Math.round(m.box.y), Math.round(m.box.width), Math.round(m.box.height)]]));
+  const r = (await page.evaluate(`window.seen.filter((m) => m.type === 'rects').at(-1)?.payload`)) as
+    { marks?: Array<{ key: string; box: Box }> } | undefined;
+  return (
+    r?.marks &&
+    Object.fromEntries(
+      r.marks.map((m) => [m.key, [Math.round(m.box.x), Math.round(m.box.y), Math.round(m.box.width), Math.round(m.box.height)]])
+    )
+  );
 };
 const desc = (node: string) => ({ ctx: 'page:home', node, items: '' });
 
@@ -38,10 +47,16 @@ describe.skipIf(!browserInstalled)('the others’ marks the preview reports (#76
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE) return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
@@ -82,7 +97,9 @@ describe.skipIf(!browserInstalled)('the others’ marks the preview reports (#76
   });
 
   it('keeps them where they are as the page changes, and drops them when the editor tracks none', async () => {
-    await frame.evaluate(`document.querySelector('main').insertAdjacentHTML('afterbegin', '<div id="banner" style="height:50px">New</div>')`);
+    await frame.evaluate(
+      `document.querySelector('main').insertAdjacentHTML('afterbegin', '<div id="banner" style="height:50px">New</div>')`
+    );
     await expect.poll(async () => (await marks())?.ann).toEqual([0, 650, 700, 600]);
     await post('track', { selected: null, hovered: null, slots: [], marks: [] });
     await expect.poll(marks).toEqual({});

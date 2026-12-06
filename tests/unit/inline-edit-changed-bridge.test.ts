@@ -25,8 +25,12 @@ let frame: Frame;
 
 type Message = { type: string; payload: { editId?: string; changed?: unknown; desc?: { node?: string } } };
 const messages = () => page.evaluate<Message[]>(`window.seen`);
-const changes = async () => (await messages()).filter((m) => m.type === 'textEditChanged').map((m) => [m.payload.editId, m.payload.desc?.node, m.payload.changed]);
-const post = (type: string, payload: unknown) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+const changes = async () =>
+  (await messages()).filter((m) => m.type === 'textEditChanged').map((m) => [m.payload.editId, m.payload.desc?.node, m.payload.changed]);
+const post = (type: string, payload: unknown) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 async function beginEdit(node: string) {
   await page.evaluate(`window.seen = []`);
   await post('beginTextEdit', { desc: { ctx: 'page:p', node, items: '' }, editId: `e-${node}` });
@@ -42,7 +46,11 @@ describe.skipIf(!browserInstalled)('an inline edit says when its text has change
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:500px"></iframe></body>`
+        });
       return route.abort();
     });
     await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => {

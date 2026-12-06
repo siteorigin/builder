@@ -37,14 +37,20 @@ const tmp = () => {
   return d;
 };
 const fresh = () => createStarterState('business', 'Harbour Lane', false);
-const manifest = (d: string) => JSON.parse(readFileSync(join(d, 'siteorigin/generated-manifest.json'), 'utf8')).files as Record<string, string>;
+const manifest = (d: string) =>
+  JSON.parse(readFileSync(join(d, 'siteorigin/generated-manifest.json'), 'utf8')).files as Record<string, string>;
 const at = async (png: Buffer, x?: number, y?: number) => {
   const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const i = ((y ?? info.height >> 1) * info.width + (x ?? info.width >> 1)) * 4;
   return { r: data[i], g: data[i + 1], b: data[i + 2] };
 };
 const centre = (png: Buffer) => at(png);
-const pngsIn = (dir: string) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.png')) : []);
+const pngsIn = (dir: string) =>
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true })
+        .map(String)
+        .filter((f) => f.endsWith('.png'))
+    : [];
 
 /** Draws in this process, counting each set it is asked for; `fail` makes it fail as a stuck worker does. */
 function renderer() {
@@ -73,7 +79,10 @@ async function open(d: string) {
 const rename = (s: ProjectSession, name: string) => s.apply({ operations: [{ type: 'site.update', name }] }, { label: 'Rename' });
 
 /** A one-colour square picture. */
-const square = (color: string) => sharp({ create: { width: 64, height: 64, channels: 3, background: color } }).png().toBuffer();
+const square = (color: string) =>
+  sharp({ create: { width: 64, height: 64, channels: 3, background: color } })
+    .png()
+    .toBuffer();
 
 /** A project whose favicon is a picture in its library. */
 async function withFavicon(d: string, color: string): Promise<ProjectState> {
@@ -81,7 +90,18 @@ async function withFavicon(d: string, color: string): Promise<ProjectState> {
   const bytes = await square(color);
   mkdirSync(join(d, 'static/assets'), { recursive: true });
   writeFileSync(join(d, 'static/assets/logo-1a2b3c4d.png'), bytes);
-  const record: AssetRecord = { id: 'as_logo', name: 'Logo', file: 'static/assets/logo-1a2b3c4d.png', mime: 'image/png', bytes: bytes.length, width: 64, height: 64, hash: sha(bytes), kind: 'image', createdAt: '' };
+  const record: AssetRecord = {
+    id: 'as_logo',
+    name: 'Logo',
+    file: 'static/assets/logo-1a2b3c4d.png',
+    mime: 'image/png',
+    bytes: bytes.length,
+    width: 64,
+    height: 64,
+    hash: sha(bytes),
+    kind: 'image',
+    createdAt: ''
+  };
   s.assets.assets[record.id] = record;
   s.site.favicon = record.id;
   return s;
@@ -95,7 +115,11 @@ describe('the website’s icons in a project', () => {
     const claimed = manifest(d);
     expect(icoImages(readFileSync(join(d, 'static', FAVICON_ICO))).map((i) => i.width)).toEqual([16, 32, 48]);
     expect(claimed[`static/${FAVICON_ICO}`]).toBe(sha(readFileSync(join(d, 'static', FAVICON_ICO))));
-    for (const [path, size] of [['static/apple-touch-icon.png', 180], ['static/icon-192.png', 192], ['static/icon-512.png', 512]] as const) {
+    for (const [path, size] of [
+      ['static/apple-touch-icon.png', 180],
+      ['static/icon-192.png', 192],
+      ['static/icon-512.png', 512]
+    ] as const) {
       const bytes = readFileSync(join(d, path));
       expect(await sharp(bytes).metadata()).toMatchObject({ format: 'png', width: size, height: size });
       expect(claimed[path]).toBe(sha(bytes));
@@ -157,7 +181,9 @@ describe('the website’s icons in a project', () => {
     expect((await s.undo()).ok).toBe(true);
     expect(readFileSync(join(d, SITE_ICON_PATHS[2])).equals(before)).toBe(true);
     // A new brand colour is a new monogram too.
-    expect((await s.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#aa0000' }] }, { label: 'Brand' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#aa0000' }] }, { label: 'Brand' })).ok).toBe(
+      true
+    );
     expect(await at(readFileSync(join(d, SITE_ICON_PATHS[1])), 1, 1)).toEqual({ r: 0xaa, g: 0, b: 0 });
     expect(JSON.parse(readFileSync(join(d, 'static', WEB_MANIFEST), 'utf8')).theme_color).toBe('#aa0000');
   });
@@ -181,7 +207,9 @@ describe('the website’s icons in a project', () => {
     s.on('changed', changed);
     release();
     // Published once the session says so: the icon files and the manifest are written part way through, before it does.
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith(expect.objectContaining({ changedDocs: [], label: 'Update site icons' })), { timeout: 20_000 });
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith(expect.objectContaining({ changedDocs: [], label: 'Update site icons' })), {
+      timeout: 20_000
+    });
     expect(readFileSync(join(d, SITE_ICON_PATHS[2])).equals(before)).toBe(false);
     expect(manifest(d)[SITE_ICON_PATHS[2]]).toBe(sha(readFileSync(join(d, SITE_ICON_PATHS[2]))));
     expect(s.siteIconsPublished).toBe(await s.siteIconSource());
@@ -208,7 +236,9 @@ describe('the website’s icons in a project', () => {
 
   it('take the picture drawn once more after the monogram stood in for it', async () => {
     let refuse = true;
-    setSiteIconRenderer(async (data, mime, icons, opts) => (refuse && mime === 'image/png' ? { ok: false, unreadable: true } : { ok: true, icons: await renderSiteIcons(data, mime, icons, opts) }));
+    setSiteIconRenderer(async (data, mime, icons, opts) =>
+      refuse && mime === 'image/png' ? { ok: false, unreadable: true } : { ok: true, icons: await renderSiteIcons(data, mime, icons, opts) }
+    );
     const d = tmp();
     const s = await create(d, await withFavicon(d, '#ff0000'));
     expect(await at(readFileSync(join(d, 'static/icon-192.png')), 1, 1)).toEqual({ r: 0x1f, g: 0x5a, b: 0x4c });
@@ -312,24 +342,27 @@ describe('the website’s icons in a project', () => {
     expect(s.conflicts).toEqual([]);
   });
 
-  it.each(['static/apple-touch-icon.png', 'static/favicon.ico'])('never replace a file of someone else’s at %s, whether or not the icons can be made', async (theirs) => {
-    const r = renderer();
-    r.fail = true;
-    const d = tmp();
-    await (await create(d)).close();
-    // An older project with its own icon there, opened by this version.
-    writeFileSync(join(d, theirs), 'my own icon');
-    let s = await open(d);
-    expect(s.conflicts.map((c) => c.path)).toEqual([theirs]);
-    await s.close();
-    r.fail = false;
-    s = await open(d);
-    expect(readFileSync(join(d, theirs), 'utf8')).toBe('my own icon');
-    expect(s.conflicts.map((c) => c.path)).toEqual([theirs]);
-    expect(manifest(d)[theirs]).toBeUndefined();
-    // The others are written and claimed as usual.
-    expect(manifest(d)['static/icon-192.png']).toBe(sha(readFileSync(join(d, 'static/icon-192.png'))));
-  });
+  it.each(['static/apple-touch-icon.png', 'static/favicon.ico'])(
+    'never replace a file of someone else’s at %s, whether or not the icons can be made',
+    async (theirs) => {
+      const r = renderer();
+      r.fail = true;
+      const d = tmp();
+      await (await create(d)).close();
+      // An older project with its own icon there, opened by this version.
+      writeFileSync(join(d, theirs), 'my own icon');
+      let s = await open(d);
+      expect(s.conflicts.map((c) => c.path)).toEqual([theirs]);
+      await s.close();
+      r.fail = false;
+      s = await open(d);
+      expect(readFileSync(join(d, theirs), 'utf8')).toBe('my own icon');
+      expect(s.conflicts.map((c) => c.path)).toEqual([theirs]);
+      expect(manifest(d)[theirs]).toBeUndefined();
+      // The others are written and claimed as usual.
+      expect(manifest(d)['static/icon-192.png']).toBe(sha(readFileSync(join(d, 'static/icon-192.png'))));
+    }
+  );
 
   it('keep an icon edited outside the app, and restore it byte for byte on request', async () => {
     renderer();

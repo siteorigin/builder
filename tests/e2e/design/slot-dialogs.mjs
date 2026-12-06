@@ -40,7 +40,11 @@ async function shot(state, texts, { target = modal, themes = THEMES, clip } = {}
     await pause(350);
     if (!(await target.isVisible())) throw new Error(`state "${state}" (${theme}): nothing to capture; refusing to write`);
     for (const text of [].concat(texts)) {
-      const visible = await target.getByText(text).first().isVisible().catch(() => false);
+      const visible = await target
+        .getByText(text)
+        .first()
+        .isVisible()
+        .catch(() => false);
       if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${text}"; refusing to write`);
     }
     const path = join(OUT, `${state}--${theme}.png`);
@@ -95,11 +99,16 @@ async function leaveStudio() {
   await band.waitFor({ state: 'detached' });
   await pause(500);
 }
-const studioRow = (defId, nodeId) => win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
+const studioRow = (defId, nodeId) =>
+  win.locator(`[role="tree"][aria-label="Layers"] [data-owner="component:${defId}"][data-node="${nodeId}"]`);
 async function selectInStudio(defId, nodeId) {
   await eventually(
     async () => {
-      if ((await studioRow(defId, nodeId).getAttribute('aria-selected', { timeout: 500 }).catch(() => null)) !== 'true') {
+      if (
+        (await studioRow(defId, nodeId)
+          .getAttribute('aria-selected', { timeout: 500 })
+          .catch(() => null)) !== 'true'
+      ) {
         if (await studioRow(defId, nodeId).isVisible()) await studioRow(defId, nodeId).click();
         else await frame.locator(`[data-so-ctx="preview:${defId}|preview"] [data-so-node="${nodeId}"]`).first().dispatchEvent('click');
       }
@@ -110,7 +119,10 @@ async function selectInStudio(defId, nodeId) {
   );
 }
 async function inspectorAction(item) {
-  await inspector.getByRole('button', { name: /^More actions for / }).first().click();
+  await inspector
+    .getByRole('button', { name: /^More actions for / })
+    .first()
+    .click();
   await menu.getByRole('menuitem', { name: item }).click();
   await modal.waitFor();
   await pause(400);
@@ -140,25 +152,38 @@ await apply(
     { type: 'node.rename', owner: home, nodeId: side, name: 'Side column' },
     { type: 'node.rename', owner: home, nodeId: foot, name: 'Footnote' },
     { type: 'node.insert', owner: home, parentId: main, primitive: 'heading', text: 'Welcome to the bakery' },
-    { type: 'node.insert', owner: home, parentId: main, primitive: 'paragraph', text: 'Sourdough, rye and seeded loaves, baked before dawn.' },
+    {
+      type: 'node.insert',
+      owner: home,
+      parentId: main,
+      primitive: 'paragraph',
+      text: 'Sourdough, rye and seeded loaves, baked before dawn.'
+    },
     { type: 'node.insert', owner: home, parentId: side, primitive: 'heading', text: 'Opening hours' },
     { type: 'node.insert', owner: home, parentId: side, primitive: 'paragraph', text: 'Mon to Fri, 7 to 6' }
   ],
   'Build the split'
 );
-const [{ definitionId: splitDef }] = await apply([{ type: 'component.createFromNode', owner: home, nodeId: split, name: 'Opening split' }], 'Create Split');
+const [{ definitionId: splitDef }] = await apply(
+  [{ type: 'component.createFromNode', owner: home, nodeId: split, name: 'Opening split' }],
+  'Create Split'
+);
 const splitNodes = (await snapshot()).components[splitDef].tree.nodes;
 const sideId = Object.values(splitNodes).find((n) => n.name === 'Side column').id;
 const footId = Object.values(splitNodes).find((n) => n.name === 'Footnote').id;
 /** A Section at the end of `owner`, for a placement to go in. */
-const sectionOn = async (owner) => (await apply([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }], 'Add a Section'))[0].nodeId;
+const sectionOn = async (owner) =>
+  (await apply([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }], 'Add a Section'))[0].nodeId;
 const marketsSection = await sectionOn(markets);
 const cateringSection = await sectionOn(catering);
 await apply([{ type: 'node.insert', owner: markets, parentId: marketsSection, slot: 'content', definitionId: splitDef }], 'Place split');
 await apply([{ type: 'node.insert', owner: catering, parentId: cateringSection, slot: 'content', definitionId: splitDef }], 'Place split');
 
 // Promo panel: designed but not placed anywhere yet.
-const [{ definitionId: promoDef, rootNodeId: promoRoot }] = await apply([{ type: 'component.create', name: 'Promo panel' }], 'Create Promo panel');
+const [{ definitionId: promoDef, rootNodeId: promoRoot }] = await apply(
+  [{ type: 'component.create', name: 'Promo panel' }],
+  'Create Promo panel'
+);
 const promo = { kind: 'component', id: promoDef };
 const promoBody = 'n_pbody001';
 await apply(
@@ -172,7 +197,10 @@ await apply(
 );
 
 // Feature cards: a grid holding one static card, placed twice.
-const [{ definitionId: cardsDef, rootNodeId: cardsRoot }] = await apply([{ type: 'component.create', name: 'Feature cards' }], 'Create Feature cards');
+const [{ definitionId: cardsDef, rootNodeId: cardsRoot }] = await apply(
+  [{ type: 'component.create', name: 'Feature cards' }],
+  'Create Feature cards'
+);
 const cards = { kind: 'component', id: cardsDef };
 const [grid, card] = ['n_grid0001', 'n_card0001'];
 await apply(
@@ -215,19 +243,45 @@ const [{ definitionId: offerDef }] = await apply(
   ],
   'Make Offer card'
 );
-const [{ nodeId: offerSection }] = await apply([{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }], 'Add a Section');
-const [{ nodeId: offer }] = await apply([{ type: 'node.insert', owner: home, parentId: offerSection, slot: 'content', definitionId: offerDef }], 'Place Offer card');
+const [{ nodeId: offerSection }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }],
+  'Add a Section'
+);
+const [{ nodeId: offer }] = await apply(
+  [{ type: 'node.insert', owner: home, parentId: offerSection, slot: 'content', definitionId: offerDef }],
+  'Place Offer card'
+);
 await apply(
   [
-    { type: 'node.insert', owner: home, parentId: offer, slot: 'body', primitive: 'heading', text: 'Seeded rye, sourdough and our long-proved country loaf' },
-    { type: 'node.insert', owner: home, parentId: offer, slot: 'body', primitive: 'paragraph', text: 'Order by noon for next-day collection.' },
+    {
+      type: 'node.insert',
+      owner: home,
+      parentId: offer,
+      slot: 'body',
+      primitive: 'heading',
+      text: 'Seeded rye, sourdough and our long-proved country loaf'
+    },
+    {
+      type: 'node.insert',
+      owner: home,
+      parentId: offer,
+      slot: 'body',
+      primitive: 'paragraph',
+      text: 'Order by noon for next-day collection.'
+    },
     { type: 'node.insert', owner: home, parentId: offer, slot: 'actions', primitive: 'button', text: 'Order online' },
     { type: 'node.insert', owner: home, parentId: offer, slot: 'actions', primitive: 'paragraph', text: 'Or call the shop' }
   ],
   'Fill Offer card'
 );
-const [{ nodeId: offerMarkets }] = await apply([{ type: 'node.insert', owner: markets, parentId: marketsSection, slot: 'content', definitionId: offerDef }], 'Place Offer card');
-await apply([{ type: 'node.insert', owner: markets, parentId: offerMarkets, slot: 'actions', primitive: 'button', text: 'Find our stall' }], 'Fill Offer card');
+const [{ nodeId: offerMarkets }] = await apply(
+  [{ type: 'node.insert', owner: markets, parentId: marketsSection, slot: 'content', definitionId: offerDef }],
+  'Place Offer card'
+);
+await apply(
+  [{ type: 'node.insert', owner: markets, parentId: offerMarkets, slot: 'actions', primitive: 'button', text: 'Find our stall' }],
+  'Fill Offer card'
+);
 await pause(1500);
 
 // ---- Repeat as list ----
@@ -256,14 +310,16 @@ await inspectorAction('Turn into slot…');
 await shot('turn-move', ['Move it into each placement', 'Leave the slot empty']);
 // Every placement removed while it is open: moving is no longer a way, and the dialog says why.
 st = await snapshot();
-const placementsOf = (pageId) => Object.values(st.pages[pageId].nodes).filter((n) => n.definitionId === splitDef).map((n) => ({ type: 'node.remove', owner: { kind: 'page', id: pageId }, nodeId: n.id }));
+const placementsOf = (pageId) =>
+  Object.values(st.pages[pageId].nodes)
+    .filter((n) => n.definitionId === splitDef)
+    .map((n) => ({ type: 'node.remove', owner: { kind: 'page', id: pageId }, nodeId: n.id }));
 await apply([...placementsOf(homeId), ...placementsOf(marketsId), ...placementsOf(cateringId)], 'Remove the splits');
 await shot('turn-move-off', ['isn’t placed anywhere now']);
 await win.getByRole('radio', { name: 'Leave the slot empty' }).check();
 await shot('turn-move-off-chosen', ['Leave the slot empty'], { themes: ['light'] });
 await closeModal();
 await leaveStudio();
-
 
 // ---- The Slots section of a placed component ----
 await openRail('Layers');
@@ -333,7 +389,10 @@ const heldIn = (pageId, nodeId) => st.pages[pageId].nodes[nodeId]?.slots?.action
 const offerNow = Object.values(st.pages[homeId].nodes).find((n) => n.definitionId === offerDef).id;
 const marketsNow = Object.values(st.pages[marketsId].nodes).find((n) => n.definitionId === offerDef).id;
 await apply(
-  [...heldIn(homeId, offerNow).map((id) => ({ type: 'node.remove', owner: home, nodeId: id })), ...heldIn(marketsId, marketsNow).map((id) => ({ type: 'node.remove', owner: markets, nodeId: id }))],
+  [
+    ...heldIn(homeId, offerNow).map((id) => ({ type: 'node.remove', owner: home, nodeId: id })),
+    ...heldIn(marketsId, marketsNow).map((id) => ({ type: 'node.remove', owner: markets, nodeId: id }))
+  ],
   'Clear Actions'
 );
 await shot('removal-slot-empty', ['No placement holds content in it now']);
@@ -352,7 +411,6 @@ await shot('turn-menu-refused', ['Turn into slot…'], {
 });
 await win.keyboard.press('Escape');
 await menu.waitFor({ state: 'detached' });
-
 
 if (errors.length) throw new Error(`uncaught errors in the editor: ${errors.join('; ')}`);
 await app.close();

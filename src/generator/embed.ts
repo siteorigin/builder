@@ -320,9 +320,13 @@ export function embedFrameSvelte(instrument = false): string {
 			padding: 0;
 			text-align: start;
 		}
-		${instrument ? '' : `.so-embed__icon,
+		${
+      instrument
+        ? ''
+        : `.so-embed__icon,
 		.so-embed__label,
-		`}.so-embed__note {
+		`
+    }.so-embed__note {
 			display: none;
 		}
 		.so-embed__open {

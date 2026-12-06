@@ -87,7 +87,11 @@ try {
   });
   assert.equal(cancelled.outcome, 'cancelled', `the chooser was cancelled: ${JSON.stringify(cancelled)}`);
   await until('ui.context', { screen: 'welcome', dialog: null });
-  assert.deepEqual((await ok('files.list', { path: 'workspace' })).entries.map((e) => e.name), workspaceBefore, 'nothing was made');
+  assert.deepEqual(
+    (await ok('files.list', { path: 'workspace' })).entries.map((e) => e.name),
+    workspaceBefore,
+    'nothing was made'
+  );
   assert.equal((await summary()).screen, 'welcome', 'no project is open');
 
   step('principal journey: a new site from Welcome, through the New project dialog');
@@ -130,7 +134,11 @@ try {
   const ask = await send(QUESTION);
   assert.equal(ask.request.mode, 'ask');
   const asked = await wait(ask.runId);
-  assert.deepEqual([asked.reason, asked.run.status, asked.run.text], ['terminal', 'no-changes', ANSWER], 'the answer is the one the assistant gave');
+  assert.deepEqual(
+    [asked.reason, asked.run.status, asked.run.text],
+    ['terminal', 'no-changes', ANSWER],
+    'the answer is the one the assistant gave'
+  );
   assert.equal(asked.shown.reply.result.heading, 'Answered · site unchanged');
   await until('ui.present', editor('button', 'Answered · site unchanged', { exact: false }));
   assert.equal((await summary()).revision, revisionBeforeAsk, 'a question changes nothing');
@@ -138,7 +146,10 @@ try {
   step('cancelled journey: an edit that needs more than the selection is declined, and the site keeps its name');
   // The Split hero is still selected: an edit is limited to it, and renaming the site is outside it.
   await mode('Ask, a read-only question', 'Edit');
-  await ok('assistant.script', { scenario: 'widen', params: { question: 'May I rename the whole site too?', siteName: NEW_NAME, then: 'Kept to the hero.' } });
+  await ok('assistant.script', {
+    scenario: 'widen',
+    params: { question: 'May I rename the whole site too?', siteName: NEW_NAME, then: 'Kept to the hero.' }
+  });
   const declineRun = await send(`Rename the site to ${NEW_NAME}`);
   assert.equal(declineRun.request.mode, 'edit');
   assert.equal((await wait(declineRun.runId)).reason, 'input', 'the assistant asks first');
@@ -151,7 +162,10 @@ try {
   assert.equal((await summary()).project.site.name, oldName, 'the site keeps its name');
 
   step('principal journey: an edit asked for, the request to change more allowed, and the change made');
-  await ok('assistant.script', { scenario: 'widen', params: { question: 'May I rename the whole site too?', siteName: NEW_NAME, then: 'Renamed the site.' } });
+  await ok('assistant.script', {
+    scenario: 'widen',
+    params: { question: 'May I rename the whole site too?', siteName: NEW_NAME, then: 'Renamed the site.' }
+  });
   const allowRun = await send(`Rename the site to ${NEW_NAME}, please`);
   assert.equal((await wait(allowRun.runId)).reason, 'input');
   await until('ui.present', editor('button', ALLOW));
@@ -188,7 +202,10 @@ try {
   const exported = await until('export.finished', {}, 300000);
   assert.equal(exported.outcome, 'exported', `the export finished: ${JSON.stringify(exported)}`);
   const site = await ok('exports.inspect', { path: exported.export.path, find: HEADING });
-  assert.ok(site.find.matches.some((m) => m.file === 'index.html'), `the home page has the heading: ${JSON.stringify(site.find)}`);
+  assert.ok(
+    site.find.matches.some((m) => m.file === 'index.html'),
+    `the home page has the heading: ${JSON.stringify(site.find)}`
+  );
   const named = await ok('exports.inspect', { path: exported.export.path, file: 'index.html', find: NEW_NAME });
   assert.ok(named.find.matches.length > 0, 'and the site’s new name');
   // Escape on the dialog itself: untargeted, it would go wherever the dialog has just put the focus (its result), and the
@@ -204,7 +221,10 @@ try {
   await until('preview.ready', { path: '/' }, 180000);
   const reopened = await summary(HEADING);
   assert.notEqual(reopened.opening, created.opening, 'a new opening');
-  assert.deepEqual([reopened.project.path, reopened.project.site.name, reopened.project.find.matches.length], [created.project.path, NEW_NAME, 1]);
+  assert.deepEqual(
+    [reopened.project.path, reopened.project.site.name, reopened.project.find.matches.length],
+    [created.project.path, NEW_NAME, 1]
+  );
   await until('ui.present', { role: 'heading', name: HEADING, scope: 'preview' });
 
   step('the record proves the principal journey');
@@ -220,20 +240,43 @@ try {
   replayed = await replay(record, { make: () => (replaySession = new Session({ parentDir: WORK })) });
   assert.equal(replayed.ok, true, `the replay diverged: ${JSON.stringify(replayed.divergence)}`);
   const kinds = new Set(replayed.steps.filter((s) => s.status === 'replayed').map((s) => s.op));
-  for (const op of ['desktop.setAnswers', 'assistant.script', 'ui.click', 'ui.fill', 'ui.press', 'menu.invoke', 'wait.for', 'project.summary', 'exports.inspect']) assert.ok(kinds.has(op), `it replayed ${op}`);
+  for (const op of [
+    'desktop.setAnswers',
+    'assistant.script',
+    'ui.click',
+    'ui.fill',
+    'ui.press',
+    'menu.invoke',
+    'wait.for',
+    'project.summary',
+    'exports.inspect'
+  ])
+    assert.ok(kinds.has(op), `it replayed ${op}`);
   current = replayed.session;
   assert.notEqual(replayed.session.paths.root, session.paths.root, 'in its own session');
   const again = await summary(HEADING);
-  assert.deepEqual([again.project.path, again.project.site.name, again.project.find.matches.length], [created.project.path, NEW_NAME, 1], 'the replay ends with the same project, reopened');
+  assert.deepEqual(
+    [again.project.path, again.project.site.name, again.project.find.matches.length],
+    [created.project.path, NEW_NAME, 1],
+    'the replay ends with the same project, reopened'
+  );
   // The app lists the exports of the project's current opening, and the replay reopened it: the folder is the record.
   const exportsAgain = (await ok('files.list', { path: 'exports' })).entries;
-  assert.deepEqual(exportsAgain.map((e) => e.name), [exported.export.path.split('/').pop()], 'and the one export, named as the recording named it');
+  assert.deepEqual(
+    exportsAgain.map((e) => e.name),
+    [exported.export.path.split('/').pop()],
+    'and the one export, named as the recording named it'
+  );
   const againSite = await ok('exports.inspect', { path: exported.export.path, file: 'index.html', find: HEADING });
   assert.ok(againSite.find.matches.length > 0, 'whose home page has the heading');
   const replayedRuns = (await observe({ after: 0 })).entries.filter((e) => e.type === 'run.started').map((e) => e.request.mode);
   assert.deepEqual(replayedRuns, ['ask', 'edit', 'edit'], 'the replay asked and edited as the recording did');
   const replayedChoosers = (await ok('desktop.events', { after: 0 })).entries.filter((e) => e.type === 'chooser').map((e) => e.outcome);
-  assert.equal(replayedChoosers[0], 'cancelled', `the replay cancelled the first chooser as the recording did: ${replayedChoosers.join(', ')}`);
+  assert.equal(
+    replayedChoosers[0],
+    'cancelled',
+    `the replay cancelled the first chooser as the recording did: ${replayedChoosers.join(', ')}`
+  );
   assert.deepEqual(replayed.session.pageErrors, [], 'the replayed editor raised no errors');
 
   passed = true;

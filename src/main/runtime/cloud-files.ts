@@ -57,17 +57,26 @@ const DOWNLOAD_LIMIT_MS = 60_000;
 
 /** A command's answer by LIMIT_MS (bounded): one held in a call the drive never answers is not waited for. */
 const run = (cmd: string, args: string[]) =>
-  bounded<{ ok: boolean; out: string }>((settle) => execFile(cmd, args, { killSignal: 'SIGKILL', encoding: 'utf8' }, (error, stdout) => settle({ ok: !error, out: String(stdout ?? '') })), {
-    deadline: LIMIT_MS,
-    stopped: { ok: false, out: '' }
-  });
+  bounded<{ ok: boolean; out: string }>(
+    (settle) =>
+      execFile(cmd, args, { killSignal: 'SIGKILL', encoding: 'utf8' }, (error, stdout) =>
+        settle({ ok: !error, out: String(stdout ?? '') })
+      ),
+    {
+      deadline: LIMIT_MS,
+      stopped: { ok: false, out: '' }
+    }
+  );
 
 /**
  * A child process run for an answer by `deadline`, or until `signal` ends: either way, `stopped` is the answer then,
  * at once, and the process is killed. A process held in a read the drive never answers may outlive the kill (macOS
  * waits for the drive); it is not waited for.
  */
-function bounded<T>(start: (settle: (answer: T) => void) => ChildProcess, opts: { deadline: number; signal?: AbortSignal; stopped: T }): Promise<T> {
+function bounded<T>(
+  start: (settle: (answer: T) => void) => ChildProcess,
+  opts: { deadline: number; signal?: AbortSignal; stopped: T }
+): Promise<T> {
   return new Promise<T>((resolve) => {
     if (opts.signal?.aborted) return resolve(opts.stopped);
     let child: ChildProcess | null = null;
@@ -110,7 +119,8 @@ export function cloudLookArgs(dir: string, found: string[]): string[] {
     const at = path.split('/');
     const name = at.pop()!;
     const dot = as === 'file' ? name.lastIndexOf('.') : -1;
-    const copied = dot > 0 ? `${escape(name.slice(0, dot))}${CONFLICT_NUMBER}${escape(name.slice(dot))}` : `${escape(name)}${CONFLICT_NUMBER}`;
+    const copied =
+      dot > 0 ? `${escape(name.slice(0, dot))}${CONFLICT_NUMBER}${escape(name.slice(dot))}` : `${escape(name)}${CONFLICT_NUMBER}`;
     return ['(', '-depth', String(at.length + 1), '-regex', `.*/${[...at.map(escape), copied].join('/')}`, ')'];
   };
   const or = (parts: string[][]) => parts.flatMap((p, i) => (i ? ['-o', ...p] : p));
@@ -118,7 +128,35 @@ export function cloudLookArgs(dir: string, found: string[]): string[] {
   const viteCache = ['(', '-depth', '2', '-regex', `.*/${escape('.svelte-kit')}/cache`, ')'];
   const folders = or([['-name', 'node_modules'], viteCache, ...[...GENERATED_FOLDERS, '.svelte-kit/cache'].map((f) => copy(f))]);
   const files = or(GENERATED_FILES.map((f) => copy(f, 'file')));
-  return ['-E', '-P', dir, '-mindepth', '1', '(', '-type', 'd', '(', ...folders, ')', '-prune', ')', '-o', '(', '-type', 'f', '(', ...files, ')', ')', '-o', '(', '-type', 'f', ...found, ')'];
+  return [
+    '-E',
+    '-P',
+    dir,
+    '-mindepth',
+    '1',
+    '(',
+    '-type',
+    'd',
+    '(',
+    ...folders,
+    ')',
+    '-prune',
+    ')',
+    '-o',
+    '(',
+    '-type',
+    'f',
+    '(',
+    ...files,
+    ')',
+    ')',
+    '-o',
+    '(',
+    '-type',
+    'f',
+    ...found,
+    ')'
+  ];
 }
 
 /** find's look for files in the cloud only under `dir`, as cloudOnlyFiles describes it. */
@@ -169,7 +207,13 @@ const darwin: CloudFiles = {
 /** What cat says of a file that is not there, after its path, and nothing else (macOS's messages are not translated). */
 const GONE = ['No such file or directory', 'Not a directory'];
 
-const elsewhere: CloudFiles = { cloudOnly: async () => false, keepLocal: async () => false, marked: async () => null, cloudOnlyFiles: async () => [], download: async () => true };
+const elsewhere: CloudFiles = {
+  cloudOnly: async () => false,
+  keepLocal: async () => false,
+  marked: async () => null,
+  cloudOnlyFiles: async () => [],
+  download: async () => true
+};
 
 let current: CloudFiles = process.platform === 'darwin' ? darwin : elsewhere;
 
@@ -179,7 +223,15 @@ export const cloudFiles = (): CloudFiles => current;
  * The folders of a project the app generates and can make again. Of `.wrangler` only what a build writes: the rest holds
  * the local data of the project's Cloudflare bindings.
  */
-export const GENERATED_FOLDERS = ['node_modules', '.svelte-kit', '.siteorigin/cache', 'build', '.vercel/output', '.netlify/v1', '.wrangler/deploy'];
+export const GENERATED_FOLDERS = [
+  'node_modules',
+  '.svelte-kit',
+  '.siteorigin/cache',
+  'build',
+  '.vercel/output',
+  '.netlify/v1',
+  '.wrangler/deploy'
+];
 
 /** The app's own files in a project that it writes again whenever they are needed: its lock, its revision. */
 export const GENERATED_FILES = ['.siteorigin/lock.json', '.siteorigin/state.json'];
@@ -240,7 +292,13 @@ export async function removeConflictCopies(dir: string, opts: { stillOpen?: () =
       // Looked at again just before it goes, the folders on the way to it too: none may have become a link meanwhile.
       if ((parent && !(await realFolder(dir, parent).catch(() => false))) || !(await isKind(path, as))) continue;
       // One at a time: the editor and the preview read the disk meanwhile. A file goes by itself, never as a folder.
-      const gone = as === 'folder' ? await discard(path) : await fs.unlink(path).then(() => true, () => false);
+      const gone =
+        as === 'folder'
+          ? await discard(path)
+          : await fs.unlink(path).then(
+              () => true,
+              () => false
+            );
       if (gone) removed.push(path);
     }
   }
@@ -284,7 +342,9 @@ const marking = new Map<string, Promise<boolean>>();
  */
 export function markMadeFolder(dir: string, path: string): Promise<boolean> {
   const at = join(dir, path);
-  const done: Promise<boolean> = (path.includes('/') ? realParents(dir, path).then((real) => real && current.keepLocal(at)) : current.keepLocal(at))
+  const done: Promise<boolean> = (
+    path.includes('/') ? realParents(dir, path).then((real) => real && current.keepLocal(at)) : current.keepLocal(at)
+  )
     .catch(() => false)
     .finally(() => {
       if (marking.get(at) === done) marking.delete(at);
@@ -331,7 +391,12 @@ export const DOWNLOADS_AT_ONCE = 16;
  * it found have been downloaded, `failed` at the first one that could not be (with `done` downloaded by then),
  * `cancelled` when its signal ended while it was downloading, and `unanswered` when the folder could not be looked at.
  */
-export type CloudDownload = { state: 'none' } | { state: 'done'; total: number } | { state: 'failed'; total: number; done: number; file: string } | { state: 'cancelled' } | { state: 'unanswered' };
+export type CloudDownload =
+  | { state: 'none' }
+  | { state: 'done'; total: number }
+  | { state: 'failed'; total: number; done: number; file: string }
+  | { state: 'cancelled' }
+  | { state: 'unanswered' };
 
 /**
  * Download every file under `dir` a cloud drive left in the cloud only (CloudFiles.cloudOnlyFiles), DOWNLOADS_AT_ONCE
@@ -340,7 +405,10 @@ export type CloudDownload = { state: 'none' } | { state: 'done'; total: number }
  * looked at once more, and what the drive left in the cloud only meanwhile (a newer copy from another device, a file
  * let go again) is downloaded too, the same way.
  */
-export async function downloadCloudOnly(dir: string, opts: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }): Promise<CloudDownload> {
+export async function downloadCloudOnly(
+  dir: string,
+  opts: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }
+): Promise<CloudDownload> {
   // The checks this download began with, whatever a test stands in with meanwhile.
   const drive = current;
   let done = 0;

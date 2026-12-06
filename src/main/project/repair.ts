@@ -117,7 +117,13 @@ async function restoredDocuments(dir: string, versions: VersionStore, v: SavedVe
     const text = await liveDocument(dir, rel);
     if (text === null) continue;
     const next = new Map(kept).set(rel, text);
-    if (await check(next).then(() => true, () => false)) kept = next;
+    if (
+      await check(next).then(
+        () => true,
+        () => false
+      )
+    )
+      kept = next;
   }
   return kept;
 }
@@ -127,7 +133,13 @@ async function restoredDocuments(dir: string, versions: VersionStore, v: SavedVe
  * with held conflicts, whose open reads the versions they hold in place of the files.
  */
 async function opensNow(dir: string): Promise<boolean> {
-  if (await fs.lstat(join(dir, LOCAL_DIR, 'conflicts.json')).then(() => true, () => false)) return false;
+  if (
+    await fs.lstat(join(dir, LOCAL_DIR, 'conflicts.json')).then(
+      () => true,
+      () => false
+    )
+  )
+    return false;
   try {
     const { state } = await readProject(dir);
     return !validateState(state, { sectionLinks: false }).some((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
@@ -139,7 +151,10 @@ async function opensNow(dir: string): Promise<boolean> {
 /** The project's saved versions, newest first (the order Saved versions lists them in). */
 function newestFirst(versions: readonly SavedVersion[]): SavedVersion[] {
   const at = (v: SavedVersion) => Date.parse(v.time) || 0;
-  return versions.map((v, i) => ({ v, i })).sort((a, b) => at(b.v) - at(a.v) || b.i - a.i).map(({ v }) => v);
+  return versions
+    .map((v, i) => ({ v, i }))
+    .sort((a, b) => at(b.v) - at(a.v) || b.i - a.i)
+    .map(({ v }) => v);
 }
 
 /**
@@ -154,7 +169,13 @@ export async function repairVersions(dir: string): Promise<RepairVersion[]> {
   const out: RepairVersion[] = [];
   for (const v of newestFirst(versions.versions)) {
     if (out.length >= MAX_REPAIR_VERSIONS) break;
-    if (await restoredDocuments(dir, versions, v, reads).then(() => true, () => false)) out.push({ id: v.id, name: v.name, time: v.time });
+    if (
+      await restoredDocuments(dir, versions, v, reads).then(
+        () => true,
+        () => false
+      )
+    )
+      out.push({ id: v.id, name: v.name, time: v.time });
   }
   return out;
 }
@@ -162,7 +183,11 @@ export async function repairVersions(dir: string): Promise<RepairVersion[]> {
 export type RepairResult = { ok: true; name: string; archive: string } | { ok: false; message: string };
 
 /** A name for this repair's folder that sorts by when it was made: 2026-12-06T10-30-00Z-3f2a. */
-const archiveName = () => `repair-${new Date().toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-')}-${randomBytes(2).toString('hex')}`;
+const archiveName = () =>
+  `repair-${new Date()
+    .toISOString()
+    .replace(/\.\d+Z$/, 'Z')
+    .replace(/:/g, '-')}-${randomBytes(2).toString('hex')}`;
 
 /** Copy the file at `rel` into `archive` under the same path, durably and readable by no one it wasn't: the hash of what was copied. */
 async function keep(dir: string, archive: string, rel: string): Promise<string> {
@@ -257,7 +282,13 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
     const byCase = new Map([...docs.keys()].map((p) => [p.toLowerCase(), p]));
     const sameFile = async (rel: string, twin: string) => {
       const names = await fs.readdir(join(dir, dirname(twin))).catch(() => [] as string[]);
-      return !names.includes(basename(twin)) && (await fs.stat(join(dir, twin)).then(() => true, () => false));
+      return (
+        !names.includes(basename(twin)) &&
+        (await fs.stat(join(dir, twin)).then(
+          () => true,
+          () => false
+        ))
+      );
     };
     const obsolete: string[] = [];
     for (const rel of live) {
@@ -284,11 +315,18 @@ export async function restoreForRepair(dir: string, id: string, damaged?: string
       if (st && (await fs.readFile(abs, 'utf8').catch(() => null)) === docs.get(rel)) continue;
       // Checked again the moment before the new file takes its place (and before each retry Windows needs), and with
       // the mode of the file it replaces.
-      const replaced = await atomicWrite(abs, docs.get(rel)!, { ...(st ? { mode: st.mode & 0o777 } : {}), beforeReplace: () => holdsCopy(rel), retryCheck: () => holdsCopy(rel) });
+      const replaced = await atomicWrite(abs, docs.get(rel)!, {
+        ...(st ? { mode: st.mode & 0o777 } : {}),
+        beforeReplace: () => holdsCopy(rel),
+        retryCheck: () => holdsCopy(rel)
+      });
       if (!replaced) throw changed(rel);
     }
   } catch (e) {
-    return { ok: false, message: `The saved version could not be restored: ${(e as Error).message.replace(/[.\s]+$/, '')}. Everything the project held is kept in ${REPAIR_DIR}/${name}.` };
+    return {
+      ok: false,
+      message: `The saved version could not be restored: ${(e as Error).message.replace(/[.\s]+$/, '')}. Everything the project held is kept in ${REPAIR_DIR}/${name}.`
+    };
   }
   await putBackMedia(dir, versions, v);
   return { ok: true, name: v.name, archive };

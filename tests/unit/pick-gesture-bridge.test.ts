@@ -41,7 +41,10 @@ async function tabToAbout() {
   await expect.poll(focused).toBe('about');
   await reset();
 }
-const post = (type: string, payload: unknown) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
+const post = (type: string, payload: unknown) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
 /** Start an edit of an element's text, as the editor does after a double-click, with keys reaching the frame. */
 async function editText(editId: string, node = 'title') {
   await page.evaluate(`document.querySelector('iframe').focus()`);
@@ -52,7 +55,8 @@ async function editText(editId: string, node = 'title') {
   await reset();
 }
 /** How the edits that ended since the last reset ended, and whether the keyboard was said to be left on them. */
-const ends = async () => (await flushed()).filter((m) => ['textCancel', 'textCommit', 'editLeftByKey'].includes(m.type)).map((m) => [m.type, m.payload.editId]);
+const ends = async () =>
+  (await flushed()).filter((m) => ['textCancel', 'textCommit', 'editLeftByKey'].includes(m.type)).map((m) => [m.type, m.payload.editId]);
 
 describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports it', () => {
   beforeAll(async () => {
@@ -62,17 +66,25 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><button id="layers">Split hero</button><iframe name="so-test" src="${SITE}/frame" style="border:0;display:block;width:700px;height:400px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><button id="layers">Split hero</button><iframe name="so-test" src="${SITE}/frame" style="border:0;display:block;width:700px;height:400px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
     const box = (await page.locator('iframe').boundingBox())!;
     await inputReachesFrame(page, frame, { x: box.x + 300, y: box.y + 300 });
     // Recorded after the bridge's own listeners have run: the window is the last stop of the event.
-    await frame.evaluate(`window.prevented = []; window.addEventListener('keydown', (e) => window.prevented.push([e.key, e.defaultPrevented]));`);
+    await frame.evaluate(
+      `window.prevented = []; window.addEventListener('keydown', (e) => window.prevented.push([e.key, e.defaultPrevented]));`
+    );
   }, 30000);
   afterAll(async () => {
     await browser?.close();
@@ -152,7 +164,11 @@ describe.skipIf(!browserInstalled)('where the keyboard is, as the bridge reports
   it('says so for Cmd or Ctrl+Enter in the formatting toolbar too', async () => {
     await editText('e-toolbar', 'copy');
     await page.keyboard.press('Tab');
-    await expect.poll(() => frame.evaluate(`(() => { const a = document.activeElement; return !!(a && a.shadowRoot && a.shadowRoot.activeElement); })()`)).toBe(true);
+    await expect
+      .poll(() =>
+        frame.evaluate(`(() => { const a = document.activeElement; return !!(a && a.shadowRoot && a.shadowRoot.activeElement); })()`)
+      )
+      .toBe(true);
     await page.keyboard.press('ControlOrMeta+Enter');
     expect(await ends()).toEqual([
       ['textCancel', 'e-toolbar'],

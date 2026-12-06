@@ -57,7 +57,10 @@ export function websiteForms(live: ProjectState): WebsiteForm[] {
         if (!readsFormServices(def)) return;
         // Its placement, and inside a design the placements and list items it is reached through: two cards placing
         // the same design's form, or two rows of a list, are forms of their own, each with its own settings.
-        const within = reportId === n.id ? '' : `/${[...(scope.instances ?? []), n.id].join('>')}${scope.path?.length ? `@${scope.path.join('>')}` : ''}`;
+        const within =
+          reportId === n.id
+            ? ''
+            : `/${[...(scope.instances ?? []), n.id].join('>')}${scope.path?.length ? `@${scope.path.join('>')}` : ''}`;
         const at = `${owner.kind}:${owner.id}:${reportId}${within}`;
         // Another form reached at the same place (the rows of a list a design hands on to a form inside it, where the
         // walk keeps no row) is the next one there, in the order the page shows them.
@@ -65,7 +68,17 @@ export function websiteForms(live: ProjectState): WebsiteForm[] {
         found.set(at, before + 1);
         const key = before ? `${at}#${before}` : at;
         const test = testPage(live, owner, label, entries, reportId);
-        out.push({ owner, nodeId: reportId, direct: reportId === n.id, key, label, page: test.text, at: test.at, def, props: { ...props } });
+        out.push({
+          owner,
+          nodeId: reportId,
+          direct: reportId === n.id,
+          key,
+          label,
+          page: test.text,
+          at: test.at,
+          def,
+          props: { ...props }
+        });
       }
     });
   }
@@ -76,7 +89,13 @@ export function websiteForms(live: ProjectState): WebsiteForm[] {
  * A page a form in `owner` is on: the page itself, the first that shows the header or footer, an entry of the layout's
  * collection. Said as a sentence names it, and as a visitor opens it.
  */
-function testPage(live: ProjectState, owner: OwnerRef, label: string, entries: ReturnType<typeof siteEntries>, nodeId: string): { text: string; at: WebsiteForm['at'] } {
+function testPage(
+  live: ProjectState,
+  owner: OwnerRef,
+  label: string,
+  entries: ReturnType<typeof siteEntries>,
+  nodeId: string
+): { text: string; at: WebsiteForm['at'] } {
   if (owner.kind === 'page') {
     const p = Object.hasOwn(live.pages, owner.id) ? live.pages[owner.id] : undefined;
     return p ? { text: `${p.title} (${p.route})`, at: { title: p.title, route: p.route } } : { text: label, at: null };
@@ -88,7 +107,9 @@ function testPage(live: ProjectState, owner: OwnerRef, label: string, entries: R
     // Else an entry's page, which always shows them.
     const shown = p ?? entries[0]?.entry;
     const route = p ? p.route : entries[0]?.route;
-    return shown && route ? { text: `the ${part} on ${shown.title} (${route})`, at: { title: shown.title, route } } : { text: `the ${part}`, at: null };
+    return shown && route
+      ? { text: `the ${part} on ${shown.title} (${route})`, at: { title: shown.title, route } }
+      : { text: `the ${part}`, at: null };
   }
   if (owner.kind === 'template') {
     const e = entries.find((x) => x.collection.settings.id === owner.id);
@@ -99,7 +120,8 @@ function testPage(live: ProjectState, owner: OwnerRef, label: string, entries: R
     const pages = archivePages(live).filter((a) => a.collectionId === owner.id);
     const a = pages.find((x) => !x.term && x.page === 1) ?? pages[0];
     const name = live.collections[owner.id]?.settings?.name;
-    if (a) return { text: `${name ? `the ${name} archive` : 'the archive'} (${a.route})`, at: { title: name ?? 'archive', route: a.route } };
+    if (a)
+      return { text: `${name ? `the ${name} archive` : 'the archive'} (${a.route})`, at: { title: name ?? 'archive', route: a.route } };
   }
   return { text: label, at: null };
 }
@@ -156,7 +178,8 @@ export function hostFormNotes(state: ProjectState, provider: string | null | und
  */
 export function withHostFormNotes(forms: ExportNote[], host: ExportNote[]): ExportNote[] {
   if (!host.length) return forms;
-  const at = (n: ExportNote) => (n.destination?.kind === 'form' ? `${n.destination.owner.kind}:${n.destination.owner.id}:${n.destination.nodeId}` : null);
+  const at = (n: ExportNote) =>
+    n.destination?.kind === 'form' ? `${n.destination.owner.kind}:${n.destination.owner.id}:${n.destination.nodeId}` : null;
   const hosted = new Set(host.map(at).filter((k): k is string => !!k));
   return [...forms.filter((n) => !hosted.has(at(n) ?? '')), ...host];
 }
@@ -178,7 +201,12 @@ function canonical(v: unknown): string {
 }
 
 /** The forms to send a test from once the website is live on `provider`: those `formTestPages` reads. */
-const formsToTest = (now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site']): WebsiteForm[] =>
+const formsToTest = (
+  now: Array<{ form: WebsiteForm; print: string }>,
+  before: Record<string, string> | null,
+  provider: string,
+  site: ProjectState['site']
+): WebsiteForm[] =>
   now
     .filter(({ form, print }) => !before || before[form.key] !== print)
     .filter(({ form }) => !sendsNowhereOn(form, provider) && !unsendable(form, site))
@@ -193,7 +221,12 @@ const formKind = (f: Pick<WebsiteForm, 'def'>): 'contact' | 'signup' => (formNou
  * fingerprints; null for a first publish). `now` is each form with its fingerprint now. Each page once for each kind
  * of form it shows, in the website's order.
  */
-export function formTestPages(now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site']): HostingFormTest[] {
+export function formTestPages(
+  now: Array<{ form: WebsiteForm; print: string }>,
+  before: Record<string, string> | null,
+  provider: string,
+  site: ProjectState['site']
+): HostingFormTest[] {
   const tests = new Map<string, HostingFormTest>();
   for (const form of formsToTest(now, before, provider, site)) {
     const test = { page: form.page, form: formKind(form) };
@@ -214,7 +247,13 @@ export interface FormTestPage {
  * those `formTestPages` reads, the first contact form on a page a visitor opens other than the live site's own address
  * (which the receipt's Open live site opens already), else the first signup form on one. Null with neither.
  */
-export function formTestPage(now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site'], receiptUrl: string): HostingFormPage | null {
+export function formTestPage(
+  now: Array<{ form: WebsiteForm; print: string }>,
+  before: Record<string, string> | null,
+  provider: string,
+  site: ProjectState['site'],
+  receiptUrl: string
+): HostingFormPage | null {
   const placed = formsToTest(now, before, provider, site).flatMap((f) => {
     const at = f.at && formPageAt({ form: formKind(f), ...f.at }, receiptUrl, site);
     return at ? [at] : [];

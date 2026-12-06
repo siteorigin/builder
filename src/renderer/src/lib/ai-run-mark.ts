@@ -14,7 +14,16 @@ export function aiRunMark(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi' | 'r
   if (!phase) return null;
   // A read-only question: this computer's run mode, or the guest's own request as the host's AI reports it (#1806).
   const reading = remote ? !!s.remoteAi?.turns.find((t) => t.runId === s.remoteAi?.activeRunId)?.ask : s.runMode === 'ask';
-  const label = phase === 'asking' ? 'Waiting for your answer' : phase === 'checking' ? 'Checking' : phase === 'stopping' ? 'Stopping' : reading ? 'Reading the site' : 'Working';
+  const label =
+    phase === 'asking'
+      ? 'Waiting for your answer'
+      : phase === 'checking'
+        ? 'Checking'
+        : phase === 'stopping'
+          ? 'Stopping'
+          : reading
+            ? 'Reading the site'
+            : 'Working';
   return { phase, label };
 }
 

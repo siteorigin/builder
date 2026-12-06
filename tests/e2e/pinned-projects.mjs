@@ -53,7 +53,10 @@ assert.deepEqual(await folders(latestCard()), [longstanding]);
 assert.equal(await pinnedCards().count(), 0);
 await eventually(async () =>
   assert.deepEqual(
-    await win.evaluate(() => [document.activeElement?.getAttribute('aria-label'), document.activeElement?.closest('ul')?.getAttribute('aria-label')]),
+    await win.evaluate(() => [
+      document.activeElement?.getAttribute('aria-label'),
+      document.activeElement?.closest('ul')?.getAttribute('aria-label')
+    ]),
     ['Pin Longstanding client', 'Last opened project']
   )
 );
@@ -71,7 +74,12 @@ const site = (folder) => {
 const newer = Array.from({ length: 18 }, (_, i) => [`client-${18 - i}`, `Client ${18 - i}`]);
 newer.splice(4, 0, ['harbour/mill-road', 'Mill Road']);
 newer.splice(9, 0, ['delivered/mill-road', 'Mill Road']);
-const seeded = newer.map(([folder, name], i) => ({ dir: site(folder), name, openedAt: new Date(Date.now() - i * 100).toISOString(), projectId: folder }));
+const seeded = newer.map(([folder, name], i) => ({
+  dir: site(folder),
+  name,
+  openedAt: new Date(Date.now() - i * 100).toISOString(),
+  projectId: folder
+}));
 const [millHarbour, millDelivered] = [seeded[4].dir, seeded[9].dir];
 const gone = join(realpathSync(WORK), 'archive', 'old-brochure-site');
 const minutesAgo = (m) => new Date(Date.now() - m * 60000).toISOString();
@@ -81,13 +89,25 @@ assert.deepEqual(
   [[longstanding, true]],
   'the pin is saved'
 );
-file.recents = [...seeded, ...file.recents, { dir: gone, name: 'Old brochure site', openedAt: minutesAgo(60 * 24 * 90), projectId: 'brochure', pinned: true }];
+file.recents = [
+  ...seeded,
+  ...file.recents,
+  { dir: gone, name: 'Old brochure site', openedAt: minutesAgo(60 * 24 * 90), projectId: 'brochure', pinned: true }
+];
 writeFileSync(settingsFile, JSON.stringify(file, null, 2));
 await launchAgain();
 assert.deepEqual(await folders(pinnedCards()), [longstanding, gone], 'both pinned projects are listed');
 assert.deepEqual(await folders(latestCard()), [seeded[0].dir], 'the newest leads');
-assert.deepEqual(await folders(recentCards()), seeded.slice(1).map((r) => r.dir), 'the rest of the twenty newer ones follow, newest first');
-assert.deepEqual(await folders(win.locator('.recent-card')), [seeded[0].dir, longstanding, gone, ...seeded.slice(1).map((r) => r.dir)], 'then the pinned ones, then the rest');
+assert.deepEqual(
+  await folders(recentCards()),
+  seeded.slice(1).map((r) => r.dir),
+  'the rest of the twenty newer ones follow, newest first'
+);
+assert.deepEqual(
+  await folders(win.locator('.recent-card')),
+  [seeded[0].dir, longstanding, gone, ...seeded.slice(1).map((r) => r.dir)],
+  'then the pinned ones, then the rest'
+);
 const brochure = win.getByRole('list', { name: 'Pinned projects' }).locator('.recent-item', { hasText: 'Old brochure site' });
 assert.match(await brochure.innerText(), /Folder not found/);
 assert.match(await brochure.innerText(), /Find folder…/);
@@ -133,7 +153,9 @@ assert.equal(await win.locator('.recent-card').count(), 22, 'twenty-two projects
 step('Longstanding client is reopened through Open project…: it takes no other client’s place');
 const beforeReopen = [...(await folders(latestCard())), ...(await folders(recentCards()))];
 const since = await desktopCursor(app);
-const [answer] = await answerChoosers(app, [{ dialog: 'open', paths: [process.platform === 'darwin' ? longstanding : join(longstanding, 'siteorigin.project.json')] }]);
+const [answer] = await answerChoosers(app, [
+  { dialog: 'open', paths: [process.platform === 'darwin' ? longstanding : join(longstanding, 'siteorigin.project.json')] }
+]);
 await win.locator('.welcome-action', { hasText: 'Open project…' }).click();
 await win.waitForSelector('.editor');
 const pickers = await choosersShown(app, since);
@@ -159,7 +181,11 @@ const tipOver = async (target) => {
   await tip.waitFor({ state: 'detached' });
   return text;
 };
-assert.equal(await tipOver(win.locator('.recent-item.latest .recent-card')), `Longstanding client\n${longstanding}`, 'it is the project to come back to');
+assert.equal(
+  await tipOver(win.locator('.recent-item.latest .recent-card')),
+  `Longstanding client\n${longstanding}`,
+  'it is the project to come back to'
+);
 
 step('the filter finds projects by name or folder in both groups');
 await filterInput().fill('longstanding');
@@ -181,7 +207,9 @@ await eventually(async () => assert.equal(await filterStatus().innerText(), 'Sho
 
 step('unpinned, Longstanding client goes back among the rest, newest first');
 await win.getByRole('button', { name: 'Pin Longstanding client' }).click();
-await eventually(async () => assert.equal(await win.getByRole('button', { name: 'Pin Longstanding client' }).getAttribute('aria-pressed'), 'false'));
+await eventually(async () =>
+  assert.equal(await win.getByRole('button', { name: 'Pin Longstanding client' }).getAttribute('aria-pressed'), 'false')
+);
 assert.deepEqual(await folders(latestCard()), [longstanding], 'unpinned, it still leads as the newest');
 assert.deepEqual(await folders(pinnedCards()), [gone]);
 assert.deepEqual(await folders(recentCards()), beforeReopen);
@@ -204,7 +232,9 @@ await eventually(async () => assert.equal(await win.getByRole('list', { name: 'P
 assert.equal(await kept.evaluate((e) => e.isConnected), true, 'the other cards are not drawn anew');
 assert.equal(await win.locator('.recent-group-title').count(), 0, 'one list needs no titles');
 assert.equal(await win.locator('.recent-card').count(), 22);
-await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Pin Old brochure site'));
+await eventually(async () =>
+  assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Pin Old brochure site')
+);
 
 allErrors.push(...errors);
 await app.close();

@@ -17,7 +17,15 @@ import { runSeoAudit } from '@pipeline/seo-audit';
 import { generateProject } from '@generator/index';
 import { documentGraph } from '@generator/structured-data';
 import type { GraphNode, SeoGraph } from '@generator/seo-graph';
-import { checkCurrency, checkEventDate, checkPrice, endsBeforeStart, inspectPageStructuredData, PAGE_STRUCTURED_TYPES, patchPageStructuredData } from '@shared/page-structured-data';
+import {
+  checkCurrency,
+  checkEventDate,
+  checkPrice,
+  endsBeforeStart,
+  inspectPageStructuredData,
+  PAGE_STRUCTURED_TYPES,
+  patchPageStructuredData
+} from '@shared/page-structured-data';
 import { fieldKey, readField, shownField, typedText } from '@shared/held';
 import { checkAuthority } from '../../src/agent/scope';
 import { STRUCTURED_DATA_DESCRIPTION, UPSERT_ARGS, UPSERT_BRIEF, UPSERT_DESCRIPTION } from '../../src/agent/macros';
@@ -38,7 +46,11 @@ const refusal = (s: ProjectState, ...ops: EditOperation[]) => {
   }
   return null;
 };
-const typed = (s: ProjectState, structuredData: NonNullable<Extract<EditOperation, { type: 'page.update' }>['structuredData']>, pageId = 'pg_services') => run(s, { type: 'page.update', pageId, structuredData });
+const typed = (
+  s: ProjectState,
+  structuredData: NonNullable<Extract<EditOperation, { type: 'page.update' }>['structuredData']>,
+  pageId = 'pg_services'
+) => run(s, { type: 'page.update', pageId, structuredData });
 const stored = (s: ProjectState, pageId = 'pg_services') => (s.pages[pageId] as PageDoc).seo.structuredData;
 const graph = (s: ProjectState, pageId = 'pg_services') => documentGraph(s, { kind: 'page', pageId })!;
 const node = (g: SeoGraph, id: string) => g['@graph'].find((n) => n['@id'] === id) as GraphNode;
@@ -55,7 +67,9 @@ function refs(value: unknown): string[] {
 function expectLinked(g: SeoGraph) {
   const all = ids(g);
   expect(new Set(all).size).toBe(all.length);
-  for (const n of g['@graph']) for (const id of refs(Object.fromEntries(Object.entries(n).filter(([k]) => k !== '@id')))) expect(all, `${n['@id']} → ${id}`).toContain(id);
+  for (const n of g['@graph'])
+    for (const id of refs(Object.fromEntries(Object.entries(n).filter(([k]) => k !== '@id'))))
+      expect(all, `${n['@id']} → ${id}`).toContain(id);
 }
 
 describe('the facts page.update saves for a page type', () => {
@@ -66,13 +80,22 @@ describe('the facts page.update saves for a page type', () => {
     s = typed(s, { price: ' 0 ', currency: 'zar' });
     expect(stored(s)).toEqual({ type: 'Product', price: '0', currency: 'ZAR' });
     s = typed(s, { availability: 'InStock', offerUrl: 'https://shop.example/bowls' });
-    expect(stored(s)).toEqual({ type: 'Product', price: '0', currency: 'ZAR', availability: 'InStock', offerUrl: 'https://shop.example/bowls' });
+    expect(stored(s)).toEqual({
+      type: 'Product',
+      price: '0',
+      currency: 'ZAR',
+      availability: 'InStock',
+      offerUrl: 'https://shop.example/bowls'
+    });
     // "" clears one fact, including one the type needs: an author fills them in one at a time.
     s = typed(s, { price: '', availability: '' });
     expect(stored(s)).toEqual({ type: 'Product', currency: 'ZAR', offerUrl: 'https://shop.example/bowls' });
     // The type and its facts can come in one edit; nothing else of the page's search settings changes.
     const before = (s.pages.pg_services as PageDoc).seo;
-    expect({ ...before, structuredData: undefined }).toMatchObject({ title: 'Classes and commissions · Riverside Studio', description: 'Weekly wheel classes, private lessons and commissioned tableware made to order in the studio.' });
+    expect({ ...before, structuredData: undefined }).toMatchObject({
+      title: 'Classes and commissions · Riverside Studio',
+      description: 'Weekly wheel classes, private lessons and commissioned tableware made to order in the studio.'
+    });
   });
 
   it('keeps the facts when the same type is chosen again, starts afresh with another, and removes them all for a web page', () => {
@@ -80,7 +103,12 @@ describe('the facts page.update saves for a page type', () => {
     let s = typed(state, { type: 'Event', startDate: '2027-05-14 19:30', venue: '  Riverside   Studio ' });
     expect(stored(s)).toEqual({ type: 'Event', startDate: '2027-05-14T19:30', venue: 'Riverside Studio' });
     expect(stored(typed(s, { type: 'Event' }))).toEqual(stored(s));
-    expect(stored(typed(s, { type: 'Event', endDate: '2027-05-14T22:00' }))).toEqual({ type: 'Event', startDate: '2027-05-14T19:30', endDate: '2027-05-14T22:00', venue: 'Riverside Studio' });
+    expect(stored(typed(s, { type: 'Event', endDate: '2027-05-14T22:00' }))).toEqual({
+      type: 'Event',
+      startDate: '2027-05-14T19:30',
+      endDate: '2027-05-14T22:00',
+      venue: 'Riverside Studio'
+    });
     // Another type drops the event's facts, so none come back unseen with a later switch.
     s = typed(s, { type: 'Product', price: '129.50' });
     expect(stored(s)).toEqual({ type: 'Product', price: '129.50' });
@@ -93,9 +121,15 @@ describe('the facts page.update saves for a page type', () => {
   it('refuses a fact the type does not state, a fact before any type, and a fact that does not pass its check', () => {
     const { state } = seoSite();
     const product = typed(state, { type: 'Product' });
-    expect(refusal(product, { type: 'page.update', pageId: 'pg_services', structuredData: { startDate: '2027-05-14' } })).toMatch(/Starts is not said of a Product/);
-    expect(refusal(state, { type: 'page.update', pageId: 'pg_services', structuredData: { price: '10' } })).toMatch(/Choose what the page is first/);
-    expect(refusal(state, { type: 'page.update', pageId: 'pg_services', structuredData: { type: 'WebPage', price: '10' } })).toMatch(/A web page states no facts/);
+    expect(refusal(product, { type: 'page.update', pageId: 'pg_services', structuredData: { startDate: '2027-05-14' } })).toMatch(
+      /Starts is not said of a Product/
+    );
+    expect(refusal(state, { type: 'page.update', pageId: 'pg_services', structuredData: { price: '10' } })).toMatch(
+      /Choose what the page is first/
+    );
+    expect(refusal(state, { type: 'page.update', pageId: 'pg_services', structuredData: { type: 'WebPage', price: '10' } })).toMatch(
+      /A web page states no facts/
+    );
     expect(refusal(state, { type: 'page.update', pageId: 'pg_services', structuredData: {} })).toMatch(/Choose a page type or give a fact/);
     for (const [patch, message] of [
       [{ price: 'POA' }, /is not a price/],
@@ -105,12 +139,23 @@ describe('the facts page.update saves for a page type', () => {
       [{ offerUrl: 'shop.example' }, /needs https:\/\//],
       [{ availability: 'Maybe' }, /is not an availability/]
     ] as const)
-      expect(refusal(product, { type: 'page.update', pageId: 'pg_services', structuredData: patch as never }), JSON.stringify(patch)).toMatch(message);
+      expect(
+        refusal(product, { type: 'page.update', pageId: 'pg_services', structuredData: patch as never }),
+        JSON.stringify(patch)
+      ).toMatch(message);
     // The refusal names the page, and nothing of the batch is applied.
     expect(refusal(product, { type: 'page.update', pageId: 'pg_services', structuredData: { price: 'free' } })).toMatch(/^“Services”: /);
     // The operation's schema refuses what it does not know before the engine sees it.
-    expect(OPERATION_SCHEMAS['page.update'].safeParse({ type: 'page.update', pageId: 'pg_services', structuredData: { type: 'Product', colour: 'red' } }).success).toBe(false);
-    expect(OPERATION_SCHEMAS['page.update'].safeParse({ type: 'page.update', pageId: 'pg_services', structuredData: { type: 'Recipe' } }).success).toBe(false);
+    expect(
+      OPERATION_SCHEMAS['page.update'].safeParse({
+        type: 'page.update',
+        pageId: 'pg_services',
+        structuredData: { type: 'Product', colour: 'red' }
+      }).success
+    ).toBe(false);
+    expect(
+      OPERATION_SCHEMAS['page.update'].safeParse({ type: 'page.update', pageId: 'pg_services', structuredData: { type: 'Recipe' } }).success
+    ).toBe(false);
   });
 
   it('checks prices, currencies and event dates the same way wherever they are saved', () => {
@@ -122,7 +167,18 @@ describe('the facts page.update saves for a page type', () => {
     expect(checkEventDate('2027-02-29').ok).toBe(false);
     expect(checkEventDate('2027-05-14t09:05:30z')).toEqual({ ok: true, value: '2027-05-14T09:05:30Z' });
     expect(checkEventDate('2027-05-14T19:30+02:00')).toEqual({ ok: true, value: '2027-05-14T19:30+02:00' });
-    for (const bad of ['2027-05-14T24:00', '2027-05-14T19:60', '2027-05-14T19:30:60', '2027-05-14T19:30+15:00', '2027-05-14T19:30+14:59', '2027-05-14T19:30-14:01', '2027-05-14T19:30+02:60', '14 May 2027', '2027-5-14']) expect(checkEventDate(bad).ok, bad).toBe(false);
+    for (const bad of [
+      '2027-05-14T24:00',
+      '2027-05-14T19:60',
+      '2027-05-14T19:30:60',
+      '2027-05-14T19:30+15:00',
+      '2027-05-14T19:30+14:59',
+      '2027-05-14T19:30-14:01',
+      '2027-05-14T19:30+02:60',
+      '14 May 2027',
+      '2027-5-14'
+    ])
+      expect(checkEventDate(bad).ok, bad).toBe(false);
     expect(checkEventDate('2027-05-14T19:30-14:00')).toEqual({ ok: true, value: '2027-05-14T19:30-14:00' });
     // Only the letters A to Z spell a code: "ß" upper-cased would be "SS".
     expect(checkCurrency('ßP').ok).toBe(false);
@@ -145,13 +201,23 @@ describe('the facts page.update saves for a page type', () => {
   it('refuses a how-to guide and its steps, which search engines no longer show, and reads one saved by hand as an unknown type', () => {
     const { state } = seoSite();
     expect(PAGE_STRUCTURED_TYPES).toEqual(['WebPage', 'AboutPage', 'ContactPage', 'Service', 'Product', 'Event']);
-    expect(refusal(state, { type: 'page.update', pageId: 'pg_services', structuredData: { type: 'HowTo' } } as never)).toMatch(/not a page type/);
+    expect(refusal(state, { type: 'page.update', pageId: 'pg_services', structuredData: { type: 'HowTo' } } as never)).toMatch(
+      /not a page type/
+    );
     const update = (structuredData: Record<string, unknown>) => ({ type: 'page.update', pageId: 'pg_services', structuredData });
-    for (const structuredData of [{ type: 'HowTo' }, { type: 'Service', serviceType: 'Pottery classes', steps: ['Wedge the clay'] }, { steps: ['Wedge the clay'] }]) {
+    for (const structuredData of [
+      { type: 'HowTo' },
+      { type: 'Service', serviceType: 'Pottery classes', steps: ['Wedge the clay'] },
+      { steps: ['Wedge the clay'] }
+    ]) {
       expect(OPERATION_SCHEMAS['page.update'].safeParse(update(structuredData)).success, JSON.stringify(structuredData)).toBe(false);
       expect(validateOperation(update(structuredData)).ok, JSON.stringify(structuredData)).toBe(false);
     }
-    expect(inspectPageStructuredData({ type: 'HowTo', steps: ['Wedge the clay'] })).toMatchObject({ type: 'WebPage', ready: false, issues: [{ field: 'type', blocking: true }] });
+    expect(inspectPageStructuredData({ type: 'HowTo', steps: ['Wedge the clay'] })).toMatchObject({
+      type: 'WebPage',
+      ready: false,
+      issues: [{ field: 'type', blocking: true }]
+    });
     const saved = copy(state);
     (saved.pages.pg_services as PageDoc).seo.structuredData = { type: 'HowTo', steps: ['Wedge the clay'] } as never;
     expect(ids(graph(saved))).toEqual(ids(graph(state)));
@@ -166,14 +232,29 @@ describe('the facts page.update saves for a page type', () => {
   });
 
   it('patches whatever was stored by hand without trusting it, and drops it when another type is chosen', () => {
-    expect(patchPageStructuredData({ type: 'Banana', price: '1' }, { price: '2' })).toEqual({ ok: false, message: expect.stringMatching(/Choose what the page is first/) });
-    expect(patchPageStructuredData('Product', { type: 'Product', price: '2' })).toEqual({ ok: true, value: { type: 'Product', price: '2' } });
+    expect(patchPageStructuredData({ type: 'Banana', price: '1' }, { price: '2' })).toEqual({
+      ok: false,
+      message: expect.stringMatching(/Choose what the page is first/)
+    });
+    expect(patchPageStructuredData('Product', { type: 'Product', price: '2' })).toEqual({
+      ok: true,
+      value: { type: 'Product', price: '2' }
+    });
     expect(patchPageStructuredData({ type: 'Event', startDate: 5 }, { type: 'Service' })).toEqual({ ok: true, value: { type: 'Service' } });
     // A fact of another type, written in by hand, goes with the next edit rather than staying out of reach.
-    expect(patchPageStructuredData({ type: 'Product', price: '10', currency: 'ZAR', venue: 'Old Hall' }, { price: '12' })).toEqual({ ok: true, value: { type: 'Product', price: '12', currency: 'ZAR' } });
-    expect(patchPageStructuredData({ type: 'Product', price: '10', venue: 'Old Hall' }, { type: 'Product' })).toEqual({ ok: true, value: { type: 'Product', price: '10' } });
+    expect(patchPageStructuredData({ type: 'Product', price: '10', currency: 'ZAR', venue: 'Old Hall' }, { price: '12' })).toEqual({
+      ok: true,
+      value: { type: 'Product', price: '12', currency: 'ZAR' }
+    });
+    expect(patchPageStructuredData({ type: 'Product', price: '10', venue: 'Old Hall' }, { type: 'Product' })).toEqual({
+      ok: true,
+      value: { type: 'Product', price: '10' }
+    });
     // An empty list where text belongs is no empty value: it can't be used.
-    expect(inspectPageStructuredData({ type: 'Product', price: '10', currency: 'ZAR', offerUrl: [] })).toMatchObject({ ready: true, issues: [{ field: 'offerUrl', blocking: false }] });
+    expect(inspectPageStructuredData({ type: 'Product', price: '10', currency: 'ZAR', offerUrl: [] })).toMatchObject({
+      ready: true,
+      issues: [{ field: 'offerUrl', blocking: false }]
+    });
   });
 
   it('saves facts on a page whose search settings were written by hand as something else, and leaves their limits to their checks', () => {
@@ -187,17 +268,30 @@ describe('the facts page.update saves for a page type', () => {
     // A search setting sent beside the structured data keeps too, and a page with no search settings at all gets them.
     const listed = copy(state);
     (listed.pages.pg_services as unknown as { seo: unknown }).seo = [];
-    expect((run(listed, { type: 'page.update', pageId: 'pg_services', noindex: true, structuredData: { type: 'AboutPage' } }).pages.pg_services as PageDoc).seo).toEqual({ noindex: true, structuredData: { type: 'AboutPage' } });
+    expect(
+      (
+        run(listed, { type: 'page.update', pageId: 'pg_services', noindex: true, structuredData: { type: 'AboutPage' } }).pages
+          .pg_services as PageDoc
+      ).seo
+    ).toEqual({ noindex: true, structuredData: { type: 'AboutPage' } });
     const bare = copy(state);
     delete (bare.pages.pg_services as unknown as { seo?: unknown }).seo;
-    expect((run(bare, { type: 'page.update', pageId: 'pg_services', noindex: true, structuredData: { type: 'ContactPage' } }).pages.pg_services as PageDoc).seo).toEqual({ noindex: true, structuredData: { type: 'ContactPage' } });
+    expect(
+      (
+        run(bare, { type: 'page.update', pageId: 'pg_services', noindex: true, structuredData: { type: 'ContactPage' } }).pages
+          .pg_services as PageDoc
+      ).seo
+    ).toEqual({ noindex: true, structuredData: { type: 'ContactPage' } });
     // Counted in characters after spaces close up, as the Inspector checks them: never refused by the schema first.
-    const parse = (structuredData: Record<string, unknown>) => OPERATION_SCHEMAS['page.update'].safeParse({ type: 'page.update', pageId: 'pg_services', structuredData }).success;
+    const parse = (structuredData: Record<string, unknown>) =>
+      OPERATION_SCHEMAS['page.update'].safeParse({ type: 'page.update', pageId: 'pg_services', structuredData }).success;
     expect(parse({ serviceType: '🏺'.repeat(160) })).toBe(true);
     expect(parse({ currency: ' zar ' })).toBe(true);
     const service = typed(state, { type: 'Service', serviceType: '🏺'.repeat(160) });
     expect(stored(service)).toMatchObject({ serviceType: '🏺'.repeat(160) });
-    expect(refusal(service, { type: 'page.update', pageId: 'pg_services', structuredData: { serviceType: '🏺'.repeat(161) } })).toMatch(/at most 160 characters/);
+    expect(refusal(service, { type: 'page.update', pageId: 'pg_services', structuredData: { serviceType: '🏺'.repeat(161) } })).toMatch(
+      /at most 160 characters/
+    );
     expect(stored(typed(typed(state, { type: 'Product' }), { currency: ' zar ' }))).toEqual({ type: 'Product', currency: 'ZAR' });
   });
 });
@@ -208,7 +302,13 @@ describe('the typed entity in the page’s connected graph', () => {
   it('names a service the publisher provides, as the main entity of its page', () => {
     const g = graph(service(seoSite().state));
     expectLinked(g);
-    expect(ids(g)).toEqual([`${ROOT}#organization`, `${ROOT}#website`, `${SERVICES}#webpage`, `${SERVICES}#breadcrumb`, `${SERVICES}#service`]);
+    expect(ids(g)).toEqual([
+      `${ROOT}#organization`,
+      `${ROOT}#website`,
+      `${SERVICES}#webpage`,
+      `${SERVICES}#breadcrumb`,
+      `${SERVICES}#service`
+    ]);
     expect(node(g, `${SERVICES}#service`)).toEqual({
       '@type': 'Service',
       '@id': `${SERVICES}#service`,
@@ -224,20 +324,41 @@ describe('the typed entity in the page’s connected graph', () => {
   });
 
   it('names a product with the publisher’s offer of it, its price as text and its availability as Schema.org says it', () => {
-    const s = typed(seoSite().state, { type: 'Product', price: '0.00', currency: 'ZAR', availability: 'PreOrder', offerUrl: 'https://shop.example/bowls' });
+    const s = typed(seoSite().state, {
+      type: 'Product',
+      price: '0.00',
+      currency: 'ZAR',
+      availability: 'PreOrder',
+      offerUrl: 'https://shop.example/bowls'
+    });
     const g = graph(s);
     expectLinked(g);
     expect(node(g, `${SERVICES}#product`)).toMatchObject({
       '@type': 'Product',
       name: 'Services',
       mainEntityOfPage: { '@id': `${SERVICES}#webpage` },
-      offers: { '@type': 'Offer', price: '0.00', priceCurrency: 'ZAR', availability: 'https://schema.org/PreOrder', url: 'https://shop.example/bowls', seller: { '@id': `${ROOT}#organization` } }
+      offers: {
+        '@type': 'Offer',
+        price: '0.00',
+        priceCurrency: 'ZAR',
+        availability: 'https://schema.org/PreOrder',
+        url: 'https://shop.example/bowls',
+        seller: { '@id': `${ROOT}#organization` }
+      }
     });
   });
 
   it('names an event the publisher organizes, at its venue', () => {
     const { state } = seoSite();
-    const event = graph(typed(state, { type: 'Event', startDate: '2027-05-14T19:30+02:00', endDate: '2027-05-14T22:00+02:00', venue: 'Riverside Studio', address: '1 River Road, Millbrook' }));
+    const event = graph(
+      typed(state, {
+        type: 'Event',
+        startDate: '2027-05-14T19:30+02:00',
+        endDate: '2027-05-14T22:00+02:00',
+        venue: 'Riverside Studio',
+        address: '1 River Road, Millbrook'
+      })
+    );
     expectLinked(event);
     expect(node(event, `${SERVICES}#event`)).toMatchObject({
       '@type': 'Event',
@@ -248,16 +369,47 @@ describe('the typed entity in the page’s connected graph', () => {
       mainEntityOfPage: { '@id': `${SERVICES}#webpage` }
     });
     // An address alone is somewhere too.
-    expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', address: '1 River Road' })), `${SERVICES}#event`).location).toEqual({ '@type': 'Place', address: '1 River Road' });
+    expect(
+      node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', address: '1 River Road' })), `${SERVICES}#event`).location
+    ).toEqual({ '@type': 'Place', address: '1 River Road' });
     // Tickets: a price with its currency is an offer; only where to book is an offer to that address; a price without its currency is left out.
-    const ticketed = graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', price: '25', currency: 'zar', availability: 'LimitedAvailability', offerUrl: 'https://example.com/tickets' }));
-    expect(node(ticketed, `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', price: '25', priceCurrency: 'ZAR', availability: 'https://schema.org/LimitedAvailability', url: 'https://example.com/tickets' });
-    expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', price: '0', currency: 'USD' })), `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', price: '0', priceCurrency: 'USD' });
-    expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', offerUrl: 'https://example.com/tickets' })), `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', url: 'https://example.com/tickets' });
+    const ticketed = graph(
+      typed(state, {
+        type: 'Event',
+        startDate: '2027-05-14',
+        venue: 'Studio',
+        price: '25',
+        currency: 'zar',
+        availability: 'LimitedAvailability',
+        offerUrl: 'https://example.com/tickets'
+      })
+    );
+    expect(node(ticketed, `${SERVICES}#event`).offers).toEqual({
+      '@type': 'Offer',
+      price: '25',
+      priceCurrency: 'ZAR',
+      availability: 'https://schema.org/LimitedAvailability',
+      url: 'https://example.com/tickets'
+    });
+    expect(
+      node(
+        graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', price: '0', currency: 'USD' })),
+        `${SERVICES}#event`
+      ).offers
+    ).toEqual({ '@type': 'Offer', price: '0', priceCurrency: 'USD' });
+    expect(
+      node(
+        graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', offerUrl: 'https://example.com/tickets' })),
+        `${SERVICES}#event`
+      ).offers
+    ).toEqual({ '@type': 'Offer', url: 'https://example.com/tickets' });
     const unpriced = typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', price: '25' });
     expect(node(graph(unpriced), `${SERVICES}#event`)).not.toHaveProperty('offers');
     expect(inspectPageStructuredData(stored(unpriced))).toMatchObject({ ready: true, issues: [] });
-    expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', availability: 'SoldOut' })), `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', availability: 'https://schema.org/SoldOut' });
+    expect(
+      node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', availability: 'SoldOut' })), `${SERVICES}#event`)
+        .offers
+    ).toEqual({ '@type': 'Offer', availability: 'https://schema.org/SoldOut' });
     expect(node(event, `${SERVICES}#event`)).not.toHaveProperty('offers');
   });
 
@@ -273,7 +425,11 @@ describe('the typed entity in the page’s connected graph', () => {
   /** A Person's site with a Service page made from the FAQ starter, its FAQ the release's code component. */
   const guide = () => {
     const { state } = seoSite();
-    const s = run(state, { type: 'site.update', identity: { kind: 'Person', name: 'Ana Ruiz' } }, { type: 'page.create', pageId: 'pg_guide', title: 'Glazing guide', route: '/guide/', layoutId: 'faq' });
+    const s = run(
+      state,
+      { type: 'site.update', identity: { kind: 'Person', name: 'Ana Ruiz' } },
+      { type: 'page.create', pageId: 'pg_guide', title: 'Glazing guide', route: '/guide/', layoutId: 'faq' }
+    );
     return typed(s, { type: 'Service', serviceType: 'Glazing lessons' }, 'pg_guide');
   };
 
@@ -304,7 +460,14 @@ describe('the typed entity in the page’s connected graph', () => {
   it('says nothing of an entity whose facts are incomplete, contradict each other or were saved unusable, and keeps the rest of the graph', () => {
     const { state } = seoSite();
     const core = ids(graph(state));
-    for (const patch of [{ type: 'Product', price: '10' }, { type: 'Event', venue: 'Studio' }, { type: 'Event', startDate: '2027-05-14' }, { type: 'Service', areaServed: 'Millbrook' }, { type: 'Service' }, { type: 'Event', startDate: '2027-05-14', endDate: '2027-05-13', venue: 'Studio' }] as const) {
+    for (const patch of [
+      { type: 'Product', price: '10' },
+      { type: 'Event', venue: 'Studio' },
+      { type: 'Event', startDate: '2027-05-14' },
+      { type: 'Service', areaServed: 'Millbrook' },
+      { type: 'Service' },
+      { type: 'Event', startDate: '2027-05-14', endDate: '2027-05-13', venue: 'Studio' }
+    ] as const) {
       const g = graph(typed(state, patch as never));
       expect(ids(g), JSON.stringify(patch)).toEqual(core);
       expect(node(g, `${SERVICES}#webpage`)['@type']).toBe('WebPage');
@@ -317,8 +480,19 @@ describe('the typed entity in the page’s connected graph', () => {
     const damaged = copy(state);
     (damaged.pages.pg_services as PageDoc).seo.structuredData = { type: 'Recipe' } as never;
     expect(ids(graph(damaged))).toEqual(core);
-    (damaged.pages.pg_services as PageDoc).seo.structuredData = { type: 'Product', price: '10', currency: 'USD', offerUrl: 'not a url', availability: 'Soon' } as never;
-    expect(node(graph(damaged), `${SERVICES}#product`).offers).toEqual({ '@type': 'Offer', price: '10', priceCurrency: 'USD', seller: { '@id': `${ROOT}#organization` } });
+    (damaged.pages.pg_services as PageDoc).seo.structuredData = {
+      type: 'Product',
+      price: '10',
+      currency: 'USD',
+      offerUrl: 'not a url',
+      availability: 'Soon'
+    } as never;
+    expect(node(graph(damaged), `${SERVICES}#product`).offers).toEqual({
+      '@type': 'Offer',
+      price: '10',
+      priceCurrency: 'USD',
+      seller: { '@id': `${ROOT}#organization` }
+    });
     (damaged.pages.pg_services as PageDoc).seo.structuredData = { type: 'Service', serviceType: 12 } as never;
     expect(ids(graph(damaged))).toEqual(core);
     expect(inspectPageStructuredData({ type: 'Service', serviceType: 12 }).issues).toEqual([
@@ -339,7 +513,8 @@ describe('hints for incomplete page facts', () => {
         pillar: 'entity',
         severity: 'warning',
         code: 'SEO_PAGE_STRUCTURED_DATA_INCOMPLETE',
-        message: '“Services” is marked as a Product, but its structured data can’t name it until its facts are complete: Add the price. Add the currency.',
+        message:
+          '“Services” is marked as a Product, but its structured data can’t name it until its facts are complete: Add the price. Add the currency.',
         owner: { kind: 'page', id: 'pg_services' },
         site: 'structuredData',
         explanation: expect.any(String),
@@ -349,12 +524,23 @@ describe('hints for incomplete page facts', () => {
     ]);
     s = typed(s, { price: '129', currency: 'ZAR' });
     expect(findings(s)).toEqual([]);
-    expect(findings(typed(state, { type: 'Event', startDate: '2027-05-14', endDate: '2027-05-01' }))[0].message).toMatch(/an Event, .*: It ends before it starts: correct the start or the end\. Add where it takes place: a venue or an address\.$/);
+    expect(findings(typed(state, { type: 'Event', startDate: '2027-05-14', endDate: '2027-05-01' }))[0].message).toMatch(
+      /an Event, .*: It ends before it starts: correct the start or the end\. Add where it takes place: a venue or an address\.$/
+    );
     // A complete record with an optional fact that can't be used is pointed out, without saying it is left out whole.
     const damaged = copy(s);
-    (damaged.pages.pg_services as PageDoc).seo.structuredData = { type: 'Product', price: '129', currency: 'ZAR', offerUrl: 'nope' } as never;
+    (damaged.pages.pg_services as PageDoc).seo.structuredData = {
+      type: 'Product',
+      price: '129',
+      currency: 'ZAR',
+      offerUrl: 'nope'
+    } as never;
     expect(findings(damaged).map((f) => [f.code, f.message, f.destination])).toEqual([
-      ['SEO_PAGE_STRUCTURED_DATA_UNUSABLE', expect.stringMatching(/^“Services” has structured data that can’t all be used: The saved offer address can’t be used/), { kind: 'pageSeo', pageId: 'pg_services', field: 'structuredData' }]
+      [
+        'SEO_PAGE_STRUCTURED_DATA_UNUSABLE',
+        expect.stringMatching(/^“Services” has structured data that can’t all be used: The saved offer address can’t be used/),
+        { kind: 'pageSeo', pageId: 'pg_services', field: 'structuredData' }
+      ]
     ]);
   });
 
@@ -370,12 +556,16 @@ describe('hints for incomplete page facts', () => {
 });
 
 describe('a typed edit held while the AI works', () => {
-  const op = (structuredData: Record<string, unknown>): EditOperation => ({ type: 'page.update', pageId: 'pg_services', structuredData } as EditOperation);
+  const op = (structuredData: Record<string, unknown>): EditOperation =>
+    ({ type: 'page.update', pageId: 'pg_services', structuredData }) as EditOperation;
 
   it('reads only the facts it writes, with the type they belong to, and the whole record when it chooses a type', () => {
     const s = typed(seoSite().state, { type: 'Product', price: '10', currency: 'ZAR' });
     expect(readField(s, op({ price: '12' }))).toEqual({ found: true, value: { structuredData: '10', structuredType: 'Product' } });
-    expect(readField(s, op({ type: 'Event' }))).toEqual({ found: true, value: { structuredData: { type: 'Product', price: '10', currency: 'ZAR' } } });
+    expect(readField(s, op({ type: 'Event' }))).toEqual({
+      found: true,
+      value: { structuredData: { type: 'Product', price: '10', currency: 'ZAR' } }
+    });
     // A price waits on no change to the currency, but the page made an event meanwhile is a change to it.
     const price = readField(s, op({ price: '12' }));
     expect(readField(typed(s, { currency: 'USD' }), op({ price: '12' }))).toEqual(price);
@@ -386,7 +576,9 @@ describe('a typed edit held while the AI works', () => {
     expect(fieldKey([op({ type: 'Event' })])).not.toBe(fieldKey([op({ price: '12' })]));
     expect(typedText(op({ price: '12' }))).toBe('12');
     // A list typed one per line is shown that way.
-    expect(typedText({ type: 'site.update', identity: { sameAs: ['https://one.example', 'https://two.example'] } } as EditOperation)).toBe('https://one.example\nhttps://two.example');
+    expect(typedText({ type: 'site.update', identity: { sameAs: ['https://one.example', 'https://two.example'] } } as EditOperation)).toBe(
+      'https://one.example\nhttps://two.example'
+    );
     const held = readField(s, op({ price: '12' }));
     expect(shownField(op({ price: '12' }), held?.found ? held.value : undefined)).toBe('10');
   });
@@ -429,7 +621,18 @@ describe('typed page facts in a project session and the exported website', () =>
     const page = () => readFileSync(join(dir, 'src/routes/services/+page.svelte'), 'utf8');
     expect(saved()).toEqual({ type: 'Product', price: '129', currency: 'ZAR' });
     expect(page()).toContain('services/#product');
-    const change = await session.apply({ operations: [{ type: 'page.update', pageId: 'pg_services', structuredData: { type: 'Event', startDate: '2027-05-14', venue: 'Riverside Studio' } }] }, { label: 'Mark page as an Event', source: 'user' });
+    const change = await session.apply(
+      {
+        operations: [
+          {
+            type: 'page.update',
+            pageId: 'pg_services',
+            structuredData: { type: 'Event', startDate: '2027-05-14', venue: 'Riverside Studio' }
+          }
+        ]
+      },
+      { label: 'Mark page as an Event', source: 'user' }
+    );
     expect(change.ok).toBe(true);
     expect(saved()).toEqual({ type: 'Event', startDate: '2027-05-14', venue: 'Riverside Studio' });
     expect(page()).toContain('services/#event');
@@ -455,11 +658,20 @@ describe('typed page facts in a project session and the exported website', () =>
       ['pg_open', 'Open studio', { type: 'Event', startDate: '2027-06-01T10:00+02:00', venue: 'Riverside Studio' }],
       ['pg_mug', 'Mug', { type: 'Product', price: '120' }]
     ];
-    for (const [id, title, structuredData] of pages) s = run(s, { type: 'page.create', pageId: id, title, route: `/${id.slice(3)}/` }, { type: 'page.update', pageId: id, structuredData } as EditOperation);
+    for (const [id, title, structuredData] of pages)
+      s = run(s, { type: 'page.create', pageId: id, title, route: `/${id.slice(3)}/` }, {
+        type: 'page.update',
+        pageId: id,
+        structuredData
+      } as EditOperation);
     const files = generateProject(s);
     const graphOf = (id: string): SeoGraph => {
-      const file = [...files].find(([path, content]) => path.endsWith('+page.svelte') && content.includes(`siteorigin/pages/${id}.json`))![1];
-      const scripts = [...file.matchAll(/\{@html ("(?:[^"\\]|\\.)*")\}/g)].map((m) => JSON.parse(m[1]) as string).filter((html) => html.startsWith('<script type="application/ld+json">'));
+      const file = [...files].find(
+        ([path, content]) => path.endsWith('+page.svelte') && content.includes(`siteorigin/pages/${id}.json`)
+      )![1];
+      const scripts = [...file.matchAll(/\{@html ("(?:[^"\\]|\\.)*")\}/g)]
+        .map((m) => JSON.parse(m[1]) as string)
+        .filter((html) => html.startsWith('<script type="application/ld+json">'));
       expect(scripts, id).toHaveLength(1);
       return JSON.parse(scripts[0].replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')) as SeoGraph;
     };

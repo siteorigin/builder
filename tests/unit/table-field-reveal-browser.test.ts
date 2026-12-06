@@ -13,7 +13,9 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://table-field-reveal.test';
 const css = [
   '@layer tokens, reset, base, primitives, layout, components;',
-  ...[...['tokens', 'reset', 'primitives', 'layout'].map((f) => `styles/${f}.css`), 'panels/Inspector.css', 'panels/TableEditor.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  ...[...['tokens', 'reset', 'primitives', 'layout'].map((f) => `styles/${f}.css`), 'panels/Inspector.css', 'panels/TableEditor.css'].map(
+    (f) => readFileSync(resolve('src/renderer/src', f), 'utf8')
+  )
 ].join('\n');
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
@@ -66,13 +68,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'table-field-reveal',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -104,7 +111,10 @@ describe.skipIf(!browserInstalled)('Open in inspector on a Data table, in a brow
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${css}</style><body><div id="root"></div><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.getByRole('button', { name: 'Add row' }).waitFor();
@@ -122,26 +132,47 @@ describe.skipIf(!browserInstalled)('Open in inspector on a Data table, in a brow
       return { found, label, value: el && 'value' in el ? el.value : null, open };
     })()`);
   /** Whether the Inspector's finder sees a request's field as things stand, without opening anything. */
-  const finds = (page: Page, req: { prop: string; itemId?: string; field?: string }) => page.evaluate<boolean>(`!!window.findField(${JSON.stringify(req)})`);
+  const finds = (page: Page, req: { prop: string; itemId?: string; field?: string }) =>
+    page.evaluate<boolean>(`!!window.findField(${JSON.stringify(req)})`);
 
   it('opens the located row and focuses the located cell', async () => {
     const { page, errors, close } = await open();
     // A closed row's cells are not there to find: the finder waits for the row to open, never settling on the table.
     expect(await finds(page, { prop: 'table', itemId: 'row_nine', field: 'col_host' })).toBe(false);
-    expect(await reveal(page, { prop: 'table', itemId: 'row_nine', field: 'col_host' })).toEqual({ found: true, label: 'Host', value: 'Elena Vance', open: ['row_nine'] });
+    expect(await reveal(page, { prop: 'table', itemId: 'row_nine', field: 'col_host' })).toEqual({
+      found: true,
+      label: 'Host',
+      value: 'Elena Vance',
+      open: ['row_nine']
+    });
     // Another cell in another row: that row opens in its place.
-    expect(await reveal(page, { prop: 'table', itemId: 'row_eight', field: 'col_room' })).toEqual({ found: true, label: 'Room', value: 'Hall', open: ['row_eight'] });
+    expect(await reveal(page, { prop: 'table', itemId: 'row_eight', field: 'col_room' })).toEqual({
+      found: true,
+      label: 'Room',
+      value: 'Hall',
+      open: ['row_eight']
+    });
     // Closed by hand, the same row opens again when asked again.
     await page.locator('[data-row="row_eight"]').locator('xpath=preceding-sibling::tr[1]').getByRole('button', { expanded: true }).click();
     expect(await page.locator('[data-row="row_eight"]').isHidden()).toBe(true);
-    expect(await reveal(page, { prop: 'table', itemId: 'row_eight', field: 'col_host' })).toEqual({ found: true, label: 'Host', value: 'Sam Ortiz', open: ['row_eight'] });
+    expect(await reveal(page, { prop: 'table', itemId: 'row_eight', field: 'col_host' })).toEqual({
+      found: true,
+      label: 'Host',
+      value: 'Sam Ortiz',
+      open: ['row_eight']
+    });
     expect(errors).toEqual([]);
     await close();
   });
 
   it('opens a whole row at its first cell, and finds a column by its name', async () => {
     const { page, errors, close } = await open();
-    expect(await reveal(page, { prop: 'table', itemId: 'row_nine' })).toEqual({ found: true, label: 'Time', value: '9:00 AM', open: ['row_nine'] });
+    expect(await reveal(page, { prop: 'table', itemId: 'row_nine' })).toEqual({
+      found: true,
+      label: 'Time',
+      value: '9:00 AM',
+      open: ['row_nine']
+    });
     expect(await reveal(page, { prop: 'table', field: 'col_host' })).toMatchObject({ found: true, label: 'Column 2 name', value: 'Host' });
     expect(errors).toEqual([]);
     await close();

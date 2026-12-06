@@ -120,18 +120,23 @@ export function ownedEntries<T extends ProcessEntry>(table: T[], root: number, k
 
 function run(file: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    execFile(file, args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) =>
+      err ? reject(err) : resolve(stdout)
+    );
   });
 }
 
 // Creation times in UTC ticks: local ones go back an hour when the clocks do, and would put a child before its parent.
 // A process Windows gives no creation time (System Idle) is listed with 0: calling a method on its empty time was an
 // error, which made the whole listing exit 1 and the table read as unreadable.
-const WIN_LIST = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) - $(if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks } else { 0 })" }';
+const WIN_LIST =
+  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) - $(if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().Ticks } else { 0 })" }';
 /** How long a listing may take: PowerShell and CIM can take well over ten seconds to start on a busy Windows machine. */
 const TABLE_MS = process.platform === 'win32' ? 45000 : 10000;
 const tableCommand = (): [string, string[]] =>
-  process.platform === 'win32' ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_LIST]] : ['ps', ['-A', '-o', 'pid=,ppid=,pgid=,lstart=']];
+  process.platform === 'win32'
+    ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WIN_LIST]]
+    : ['ps', ['-A', '-o', 'pid=,ppid=,pgid=,lstart=']];
 
 /** This machine's process table. Throws when it cannot be read: an empty table would look like everything had ended. */
 export async function processTable(timeoutMs = TABLE_MS): Promise<ProcessEntry[]> {
@@ -188,7 +193,10 @@ function guard(root: number) {
  * between (the preview restarts a dev server that stopped unexpectedly), then the rest, then any owned process that
  * appeared meanwhile. `known` are processes seen as owned earlier. Throws when the process table cannot be read.
  */
-export async function killTree(root: number, { waitMs = 5000, known = [] }: { waitMs?: number; known?: ProcessEntry[] } = {}): Promise<KillReport> {
+export async function killTree(
+  root: number,
+  { waitMs = 5000, known = [] }: { waitMs?: number; known?: ProcessEntry[] } = {}
+): Promise<KillReport> {
   guard(root);
   const before = await processTable();
   const owned = ownedEntries(before, root, known);
@@ -219,7 +227,8 @@ export function killTreeSync(root: number, known: ProcessEntry[] = []): void {
   if (!table.length) return;
   const ours = rootIsOurs(table, root, known);
   if (process.platform === 'win32') {
-    if (ours && table.some((p) => p.pid === root)) spawnSync('taskkill', ['/pid', String(root), '/T', '/F'], { timeout: 5000, windowsHide: true });
+    if (ours && table.some((p) => p.pid === root))
+      spawnSync('taskkill', ['/pid', String(root), '/T', '/F'], { timeout: 5000, windowsHide: true });
   } else if (ours) signal(-root);
   for (const e of ownedEntries(table, root, known)) signal(e.pid);
 }

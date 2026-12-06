@@ -45,10 +45,26 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'code-props-sync', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'code-props-sync',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the new component dialog did not bundle');
@@ -60,8 +76,23 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
   let script: string;
   let page: Page;
   let errors: string[];
-  const taken = { props: [{ name: 'heading', default: { value: 'Simple pricing' } }, { name: 'monthly', default: { value: 29 } }, { name: 'discount', default: { value: 20 } }], handed: false, axes: [] };
-  const starter = { props: [{ name: 'heading', default: { value: 'Hello' } }, { name: 'text', default: { value: 'A custom component.' } }], handed: false, axes: [] };
+  const taken = {
+    props: [
+      { name: 'heading', default: { value: 'Simple pricing' } },
+      { name: 'monthly', default: { value: 29 } },
+      { name: 'discount', default: { value: 20 } }
+    ],
+    handed: false,
+    axes: []
+  };
+  const starter = {
+    props: [
+      { name: 'heading', default: { value: 'Hello' } },
+      { name: 'text', default: { value: 'A custom component.' } }
+    ],
+    handed: false,
+    axes: []
+  };
   const PRICING = `<script>\n\tlet { heading = 'Simple pricing', monthly = 29, discount = 20, class: className = '', so_o } = $props();\n</script>\n\n<section class={className}><h2 class={so_o?.heading} data-so-part="heading">{heading}</h2><p>{monthly} less {discount}%</p></section>\n`;
 
   beforeAll(async () => {
@@ -80,8 +111,12 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) => {
-      if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__taken = ${JSON.stringify(taken)}; window.__starter = ${JSON.stringify(starter)};</script><script src="/app.js"></script>` });
+      if (new URL(route.request().url()).pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__taken = ${JSON.stringify(taken)}; window.__starter = ${JSON.stringify(starter)};</script><script src="/app.js"></script>`
+      });
     });
     await page.goto(`${SITE}/`);
     await page.locator('.cm-content').waitFor();
@@ -105,7 +140,9 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     await page.getByLabel('Name', { exact: true }).fill('Pricing');
     await page.locator('button.code-save').click();
     await page.waitForFunction('window.__applied.length > 0');
-    const [batch] = (await page.evaluate('window.__applied')) as Array<{ operations: Array<{ source: string; properties: Record<string, { type: string; default: unknown }> }> }>;
+    const [batch] = (await page.evaluate('window.__applied')) as Array<{
+      operations: Array<{ source: string; properties: Record<string, { type: string; default: unknown }> }>;
+    }>;
     expect(batch.operations[0].source).toBe(PRICING);
     const properties = batch.operations[0].properties;
     expect(Object.keys(properties)).toEqual(['heading', 'monthly', 'discount']);

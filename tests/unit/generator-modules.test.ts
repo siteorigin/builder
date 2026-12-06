@@ -11,9 +11,26 @@ import ts from 'typescript';
  * its folders and notes (the not-found route's file text) may read it while loading.
  */
 const LEAF = 'primitives';
-const STAGES = ['primitives', 'translations', 'resolve', 'tokens', 'style-rules', 'markup', 'published', 'components', 'route-languages', 'redirects', 'sitemap', 'routes', 'entries', 'not-found', 'site-handle'];
+const STAGES = [
+  'primitives',
+  'translations',
+  'resolve',
+  'tokens',
+  'style-rules',
+  'markup',
+  'published',
+  'components',
+  'route-languages',
+  'redirects',
+  'sitemap',
+  'routes',
+  'entries',
+  'not-found',
+  'site-handle'
+];
 
-const parse = (name: string) => ts.createSourceFile(`${name}.ts`, readFileSync(`src/generator/${name}.ts`, 'utf8'), ts.ScriptTarget.Latest, true);
+const parse = (name: string) =>
+  ts.createSourceFile(`${name}.ts`, readFileSync(`src/generator/${name}.ts`, 'utf8'), ts.ScriptTarget.Latest, true);
 
 /** A specifier as the generator module it names (`./x` or `@generator/x`), or null for one outside the generator. */
 function generatorModule(specifier: string): string | null {
@@ -47,7 +64,8 @@ function generatorImports(source: ts.SourceFile): Map<string, string> {
     if (!from || !clause || clause.isTypeOnly) continue;
     if (clause.name) names.set(clause.name.text, from);
     if (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings)) names.set(clause.namedBindings.name.text, from);
-    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) for (const el of clause.namedBindings.elements) if (!el.isTypeOnly) names.set(el.name.text, from);
+    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings))
+      for (const el of clause.namedBindings.elements) if (!el.isTypeOnly) names.set(el.name.text, from);
   }
   return names;
 }
@@ -69,10 +87,13 @@ function readWhileLoading(source: ts.SourceFile): string[] {
       return;
     }
     if (ts.isFunctionLike(node)) return;
-    if (ts.isIdentifier(node) && imported.has(node.text) && imported.get(node.text) !== LEAF) read.add(`${node.text} (${imported.get(node.text)})`);
+    if (ts.isIdentifier(node) && imported.has(node.text) && imported.get(node.text) !== LEAF)
+      read.add(`${node.text} (${imported.get(node.text)})`);
     ts.forEachChild(node, visit);
   };
-  for (const st of source.statements) if (!ts.isImportDeclaration(st) && !ts.isFunctionDeclaration(st) && !ts.isInterfaceDeclaration(st) && !ts.isTypeAliasDeclaration(st)) visit(st);
+  for (const st of source.statements)
+    if (!ts.isImportDeclaration(st) && !ts.isFunctionDeclaration(st) && !ts.isInterfaceDeclaration(st) && !ts.isTypeAliasDeclaration(st))
+      visit(st);
   return [...read];
 }
 
@@ -105,15 +126,35 @@ describe('generator stage modules', () => {
   it('index.ts declares only the whole-project orchestration', () => {
     const declared: string[] = [];
     for (const st of parse('index').statements) {
-      if (ts.isFunctionDeclaration(st) || ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) || ts.isClassDeclaration(st) || ts.isEnumDeclaration(st)) declared.push(st.name?.text ?? '');
-      else if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) declared.push(ts.isIdentifier(d.name) ? d.name.text : '');
+      if (
+        ts.isFunctionDeclaration(st) ||
+        ts.isInterfaceDeclaration(st) ||
+        ts.isTypeAliasDeclaration(st) ||
+        ts.isClassDeclaration(st) ||
+        ts.isEnumDeclaration(st)
+      )
+        declared.push(st.name?.text ?? '');
+      else if (ts.isVariableStatement(st))
+        for (const d of st.declarationList.declarations) declared.push(ts.isIdentifier(d.name) ? d.name.text : '');
     }
-    expect(declared.sort()).toEqual(['FileMaker', 'LibraryFile', 'addLibrary', 'generateFiles', 'generateLibrary', 'generateProject', 'libraryFiles']);
+    expect(declared.sort()).toEqual([
+      'FileMaker',
+      'LibraryFile',
+      'addLibrary',
+      'generateFiles',
+      'generateLibrary',
+      'generateProject',
+      'libraryFiles'
+    ]);
   });
 
   it('index.ts re-exports each stage binding as the stage has it', async () => {
     const generator: Record<string, unknown> = await import('@generator/index');
-    expect(Object.entries(generator).filter(([, value]) => value === undefined).map(([key]) => key)).toEqual([]);
+    expect(
+      Object.entries(generator)
+        .filter(([, value]) => value === undefined)
+        .map(([key]) => key)
+    ).toEqual([]);
     const forwarded: string[] = [];
     const differ: string[] = [];
     for (const name of STAGES) {
@@ -125,7 +166,31 @@ describe('generator stage modules', () => {
       }
     }
     expect(differ).toEqual([]);
-    expect(forwarded).toEqual(expect.arrayContaining(['resolveLink', 'packFileCopies', 'generateTokensCss', 'groupStateSelector', 'usesLanguageSelector', 'stateActionWorks', 'designCalled', 'js', 'ARTICLE_BODY_CLASS', 'generateLayout', 'generateEntry', 'generateNotFound', 'generateManagedComponent', 'generateSiteHandle', 'entryFile', 'generateRedirect', 'SEARCH_NOINDEX_META', 'generateSitemap', 'generateRobots', 'generateRedirectModule', 'ERROR_PAGE_SVELTE']));
+    expect(forwarded).toEqual(
+      expect.arrayContaining([
+        'resolveLink',
+        'packFileCopies',
+        'generateTokensCss',
+        'groupStateSelector',
+        'usesLanguageSelector',
+        'stateActionWorks',
+        'designCalled',
+        'js',
+        'ARTICLE_BODY_CLASS',
+        'generateLayout',
+        'generateEntry',
+        'generateNotFound',
+        'generateManagedComponent',
+        'generateSiteHandle',
+        'entryFile',
+        'generateRedirect',
+        'SEARCH_NOINDEX_META',
+        'generateSitemap',
+        'generateRobots',
+        'generateRedirectModule',
+        'ERROR_PAGE_SVELTE'
+      ])
+    );
     expect(forwarded.length).toBeGreaterThan(110);
   });
 });

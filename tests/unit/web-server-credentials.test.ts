@@ -8,7 +8,11 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk } from '../../src/main/hosting/web-server-credentials';
+import {
+  createWebServerCredentialStore,
+  WEB_SERVER_CREDENTIALS_FILE,
+  webServerCredentialOk
+} from '../../src/main/hosting/web-server-credentials';
 import { isCredentialFile } from '../../src/main/project/private-files';
 
 const dirs: string[] = [];

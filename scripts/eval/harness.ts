@@ -86,7 +86,13 @@ export type ScriptedProfile = 'cloud' | 'constrained-json';
 /** The capabilities each scripted profile declares: a wide native cloud model, and the local adapter's default profile. */
 export const SCRIPTED_PROFILES: Record<ScriptedProfile, Partial<ModelCapabilities>> = {
   cloud: { toolCalling: 'native', contextWindowTokens: 200_000, maxOutputTokens: 8000, parallelToolCalls: true, strictSchemas: false },
-  'constrained-json': { toolCalling: 'constrained-json', contextWindowTokens: 32_768, maxOutputTokens: 8192, parallelToolCalls: false, strictSchemas: true }
+  'constrained-json': {
+    toolCalling: 'constrained-json',
+    contextWindowTokens: 32_768,
+    maxOutputTokens: 8192,
+    parallelToolCalls: false,
+    strictSchemas: true
+  }
 };
 
 export interface TraceToolCall {
@@ -168,13 +174,24 @@ export interface CaseTrace {
 
 /** Replays a case's scripted turns. Free and deterministic, so the harness itself can be tested. */
 export class ScriptedAdapter implements AgentModelAdapter {
-  constructor(private turns: ScriptTurn[], private caps: Partial<ModelCapabilities> = {}) {}
+  constructor(
+    private turns: ScriptTurn[],
+    private caps: Partial<ModelCapabilities> = {}
+  ) {}
   /**
    * By default a native model with a small window, so a case runs the focused tools: room for their largest first
    * request (about 32,000 tokens for posts and a feed, with the collection tools) and a few steps beside it.
    */
   capabilities(): ModelCapabilities {
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 40_960, maxOutputTokens: 8000, ...this.caps };
+    return {
+      toolCalling: 'native',
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 40_960,
+      maxOutputTokens: 8000,
+      ...this.caps
+    };
   }
   async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
     const turn = this.turns.shift();
@@ -187,7 +204,8 @@ export class ScriptedAdapter implements AgentModelAdapter {
 }
 
 /** The free fake for one case: its script, as the model its profile names. */
-export const scriptedAdapter = (c: EvalCase, state: () => ProjectState): ScriptedAdapter => new ScriptedAdapter(c.script(state), c.scriptedProfile ? SCRIPTED_PROFILES[c.scriptedProfile] : {});
+export const scriptedAdapter = (c: EvalCase, state: () => ProjectState): ScriptedAdapter =>
+  new ScriptedAdapter(c.script(state), c.scriptedProfile ? SCRIPTED_PROFILES[c.scriptedProfile] : {});
 
 /** Wraps any adapter and records what a run did, without changing what it sends or receives. */
 class RecordingAdapter implements AgentModelAdapter {
@@ -240,7 +258,12 @@ class RecordingAdapter implements AgentModelAdapter {
         } else {
           this.tokensEstimated = true;
           // A constrained model is sent its tools as signatures (see budget.ts), and counted that way.
-          this.inputTokens += estimateRequestTokens(req.system, req.tools, req.items, this.inner.capabilities().toolCalling === 'constrained-json');
+          this.inputTokens += estimateRequestTokens(
+            req.system,
+            req.tools,
+            req.items,
+            this.inner.capabilities().toolCalling === 'constrained-json'
+          );
           this.outputTokens += estimateTokens(ev.text) + ev.toolCalls.reduce((n, c) => n + estimateTokens(c.arguments), 0);
         }
         const calls = ev.toolCalls.map((c) => ({ name: c.name, arguments: c.arguments }));
@@ -322,24 +345,34 @@ export async function runCase(c: EvalCase, opts: RunOptions): Promise<{ result: 
     const post = c.postScope ? session.state.collections[c.postScope.collectionId]?.entries[c.postScope.entryId] : undefined;
     if (c.postScope && !post) throw new Error(`No post ${c.postScope.collectionId}/${c.postScope.entryId} to send the request from.`);
     const component = c.component?.(session.state);
-    if (component && !Object.hasOwn(session.state.components, component.id)) throw new Error(`No component ${component.name} (${component.id}) to send the request from.`);
+    if (component && !Object.hasOwn(session.state.components, component.id))
+      throw new Error(`No component ${component.name} (${component.id}) to send the request from.`);
     const homeAt = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
     const ctx: ChatContext = post
       ? { ...homeAt, post: { ...c.postScope!, title: post.title } }
       : c.task === 'component'
-      ? // As Create component sends it: about the site, with no selection.
-        { ...homeAt, mode: 'edit', task: 'component' }
-      : component
-      ? // As the editor sends a request while a design is edited everywhere: the whole design, nothing selected.
-        { ...homeAt, mode: 'edit', component }
-      : scoped
-      ? { pageId: scoped.id, pageTitle: scoped.title, selection: null, selectionLabel: null, viewport: 1280, scope: 'page' }
-      : { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: picked?.ref ?? null, selectionLabel: picked?.label ?? null, viewport: 1280 };
+        ? // As Create component sends it: about the site, with no selection.
+          { ...homeAt, mode: 'edit', task: 'component' }
+        : component
+          ? // As the editor sends a request while a design is edited everywhere: the whole design, nothing selected.
+            { ...homeAt, mode: 'edit', component }
+          : scoped
+            ? { pageId: scoped.id, pageTitle: scoped.title, selection: null, selectionLabel: null, viewport: 1280, scope: 'page' }
+            : {
+                pageId: session.state.site.homePageId,
+                pageTitle: 'Home',
+                selection: picked?.ref ?? null,
+                selectionLabel: picked?.label ?? null,
+                viewport: 1280
+              };
     const started = Date.now();
     const sent = await orch.send(c.prompt, ctx);
     if (!sent.ok) throw new Error(sent.message ?? 'The run did not start.');
     // By default the run's own time limit ends it, with a minute to check and keep its work before this steps in.
-    const timeout = setTimeout(() => orch.stop(), opts.timeoutMs ?? (opts.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs) + 60_000);
+    const timeout = setTimeout(
+      () => orch.stop(),
+      opts.timeoutMs ?? (opts.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs) + 60_000
+    );
     while (orch.busy || busy) await new Promise((r) => setTimeout(r, 5));
     clearTimeout(timeout);
     const latencyMs = Date.now() - started;
@@ -426,7 +459,11 @@ export function summarize(cases: CaseResult[]): EvalReport['summary'] {
   };
 }
 
-export async function runSuite(cases: EvalCase[], opts: RunOptions, capabilities: ModelCapabilities): Promise<{ report: EvalReport; traces: CaseTrace[] }> {
+export async function runSuite(
+  cases: EvalCase[],
+  opts: RunOptions,
+  capabilities: ModelCapabilities
+): Promise<{ report: EvalReport; traces: CaseTrace[] }> {
   const results: CaseResult[] = [];
   const traces: CaseTrace[] = [];
   for (const c of cases) {
@@ -436,7 +473,13 @@ export async function runSuite(cases: EvalCase[], opts: RunOptions, capabilities
     opts.onCase?.(result);
   }
   return {
-    report: { schemaVersion: REPORT_SCHEMA_VERSION, generatedAt: new Date().toISOString(), adapter: { name: opts.adapterName, model: opts.model, capabilities }, summary: summarize(results), cases: results },
+    report: {
+      schemaVersion: REPORT_SCHEMA_VERSION,
+      generatedAt: new Date().toISOString(),
+      adapter: { name: opts.adapterName, model: opts.model, capabilities },
+      summary: summarize(results),
+      cases: results
+    },
     traces
   };
 }
@@ -454,12 +497,21 @@ export interface TokenPrices {
 }
 
 /** What a run costs: input read from the provider's cache at the cached price, written to it at the write price, the rest at the input price. */
-export function costUsd(usage: { inputTokens: number; outputTokens: number; cachedInputTokens?: number; cacheWriteTokens?: number }, prices: TokenPrices): number {
+export function costUsd(
+  usage: { inputTokens: number; outputTokens: number; cachedInputTokens?: number; cacheWriteTokens?: number },
+  prices: TokenPrices
+): number {
   const cached = Math.min(usage.cachedInputTokens ?? 0, usage.inputTokens);
   const written = Math.min(usage.cacheWriteTokens ?? 0, usage.inputTokens - cached);
   const cachedPrice = prices.cachedInputPerMillion ?? prices.inputPerMillion;
   const writePrice = prices.cacheWritePerMillion ?? prices.inputPerMillion;
-  return ((usage.inputTokens - cached - written) * prices.inputPerMillion + cached * cachedPrice + written * writePrice + usage.outputTokens * prices.outputPerMillion) / 1_000_000;
+  return (
+    ((usage.inputTokens - cached - written) * prices.inputPerMillion +
+      cached * cachedPrice +
+      written * writePrice +
+      usage.outputTokens * prices.outputPerMillion) /
+    1_000_000
+  );
 }
 
 /** A live model takes a couple more turns than the script (at least 4) and adds a few thousand tokens to the context each one. */

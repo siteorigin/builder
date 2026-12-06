@@ -1,7 +1,18 @@
 // The test driver's wire contract (tests/driver/protocol.ts): what a request must look like, and the shape of every
 // reply, so later clients can rely on it.
 import { describe, expect, it } from 'vitest';
-import { DriverError, ERROR_CODES, MAX_FRAME, MAX_TIMEOUT_MS, PROTOCOL_VERSION, errorInfo, failure, frameIdentity, parseRequest, success } from '../driver/protocol.ts';
+import {
+  DriverError,
+  ERROR_CODES,
+  MAX_FRAME,
+  MAX_TIMEOUT_MS,
+  PROTOCOL_VERSION,
+  errorInfo,
+  failure,
+  frameIdentity,
+  parseRequest,
+  success
+} from '../driver/protocol.ts';
 
 const ctx = { sessionId: 's-1', window: { generation: 1, nativeId: 7 }, elapsedMs: 12, events: [] };
 
@@ -23,7 +34,18 @@ describe('requests', () => {
   });
 
   it('answers a frame that is not a request with BAD_REQUEST', () => {
-    for (const frame of ['not json', '[]', 'null', { v: 1, op: 'session.describe' }, { v: 1, id: '', op: 'session.describe' }, { v: 1, id: 'x' }, { v: 1, id: 'x', op: 'describe' }, { v: 1, id: 'x', op: 'Session.Describe' }, { v: 1, id: 'x', op: 'window.Info' }, { v: 1, id: 'x', op: 'window.' }]) {
+    for (const frame of [
+      'not json',
+      '[]',
+      'null',
+      { v: 1, op: 'session.describe' },
+      { v: 1, id: '', op: 'session.describe' },
+      { v: 1, id: 'x' },
+      { v: 1, id: 'x', op: 'describe' },
+      { v: 1, id: 'x', op: 'Session.Describe' },
+      { v: 1, id: 'x', op: 'window.Info' },
+      { v: 1, id: 'x', op: 'window.' }
+    ]) {
       expect(refused(frame).code, JSON.stringify(frame)).toBe('BAD_REQUEST');
     }
     expect(refused({ id: 'x', op: 'session.describe' }).code).toBe('BAD_REQUEST');
@@ -32,9 +54,13 @@ describe('requests', () => {
   });
 
   it('bounds deadlines and window generations', () => {
-    for (const timeoutMs of [0, -1, 1.5, '100', MAX_TIMEOUT_MS + 1]) expect(refused({ v: 1, id: 'x', op: 'window.info', timeoutMs }).code).toBe('BAD_REQUEST');
+    for (const timeoutMs of [0, -1, 1.5, '100', MAX_TIMEOUT_MS + 1])
+      expect(refused({ v: 1, id: 'x', op: 'window.info', timeoutMs }).code).toBe('BAD_REQUEST');
     expect(parseRequest({ v: 1, id: 'x', op: 'window.info', timeoutMs: MAX_TIMEOUT_MS }).timeoutMs).toBe(MAX_TIMEOUT_MS);
-    expect(parseRequest({ v: 1, id: 'x', op: 'window.info', timeoutMs: 1, expectWindow: 1 })).toMatchObject({ timeoutMs: 1, expectWindow: 1 });
+    expect(parseRequest({ v: 1, id: 'x', op: 'window.info', timeoutMs: 1, expectWindow: 1 })).toMatchObject({
+      timeoutMs: 1,
+      expectWindow: 1
+    });
     for (const expectWindow of [0, 1.5, '2']) expect(refused({ v: 1, id: 'x', op: 'window.info', expectWindow }).code).toBe('BAD_REQUEST');
   });
 
@@ -42,11 +68,20 @@ describe('requests', () => {
     const big = JSON.stringify({ v: 1, id: 'x', op: 'window.info', args: { pad: 'y'.repeat(MAX_FRAME) } });
     expect(refused(big)).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining(String(MAX_FRAME)) });
     // Refused for its size, not for being unreadable.
-    expect(refused(`{${'x'.repeat(MAX_FRAME)}`)).toMatchObject({ code: 'BAD_REQUEST', message: expect.stringContaining(String(MAX_FRAME)) });
+    expect(refused(`{${'x'.repeat(MAX_FRAME)}`)).toMatchObject({
+      code: 'BAD_REQUEST',
+      message: expect.stringContaining(String(MAX_FRAME))
+    });
   });
 
   it('names the versions it speaks when asked for another', () => {
-    for (const v of [0, 2, 3]) expect(refused({ v, id: 'x', op: 'window.info' })).toEqual({ code: 'UNSUPPORTED_VERSION', message: expect.any(String), retryable: false, details: { supported: [PROTOCOL_VERSION] } });
+    for (const v of [0, 2, 3])
+      expect(refused({ v, id: 'x', op: 'window.info' })).toEqual({
+        code: 'UNSUPPORTED_VERSION',
+        message: expect.any(String),
+        retryable: false,
+        details: { supported: [PROTOCOL_VERSION] }
+      });
   });
 
   it('keeps what correlates a broken frame with its sender', () => {
@@ -59,7 +94,17 @@ describe('requests', () => {
 
 describe('replies', () => {
   it('a success carries the version, id, op, session, window, timing, events and result', () => {
-    expect(success({ id: 'a', op: 'window.info' }, { generation: 1 }, ctx)).toEqual({ v: 1, id: 'a', op: 'window.info', ok: true, sessionId: 's-1', window: { generation: 1, nativeId: 7 }, elapsedMs: 12, events: [], result: { generation: 1 } });
+    expect(success({ id: 'a', op: 'window.info' }, { generation: 1 }, ctx)).toEqual({
+      v: 1,
+      id: 'a',
+      op: 'window.info',
+      ok: true,
+      sessionId: 's-1',
+      window: { generation: 1, nativeId: 7 },
+      elapsedMs: 12,
+      events: [],
+      result: { generation: 1 }
+    });
   });
 
   it('a failure carries a closed error code, whether a retry can help, and details', () => {

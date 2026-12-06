@@ -18,7 +18,8 @@ const WHOLE_SCHEMED = /^[a-z][a-z0-9+.-]*:\/\/[^\s/?#]+(?:[/?#][^\s]*)?$/i;
  * A whole value that is an address without its scheme, `//host…`, or a host and port spelled so it can only be one
  * (`localhost:3000/api`, `127.0.0.1:8000`, `[::1]:3000`, `api.example.org:8080`): never a time or ratio such as `0:30`.
  */
-const WHOLE_UNSCHEMED = /^(?:\/\/[^\s/?#]+(?:[/?#].*)?|(?:localhost\.?|\[[0-9a-f:.]+\]|\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9_-]+(?:\.[a-z0-9_-]+)+\.?):\d{1,5}(?:[/?#]\S*)?)$/i;
+const WHOLE_UNSCHEMED =
+  /^(?:\/\/[^\s/?#]+(?:[/?#].*)?|(?:localhost\.?|\[[0-9a-f:.]+\]|\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9_-]+(?:\.[a-z0-9_-]+)+\.?):\d{1,5}(?:[/?#]\S*)?)$/i;
 
 function hostOf(address: string): string | null {
   try {
@@ -51,7 +52,11 @@ const local = (host: string | null): string | null => (host && isLocalHostname(h
 export function localAddressIn(text: string): string | null {
   const whole = text.trim();
   // One address that reads as one is decided by its own host; one that doesn't (a bracket after it) is read as prose.
-  const one = WHOLE_SCHEMED.test(whole) ? hostOf(whole) : WHOLE_UNSCHEMED.test(whole) ? hostOf(whole.startsWith('//') ? `http:${whole}` : `http://${whole}`) : null;
+  const one = WHOLE_SCHEMED.test(whole)
+    ? hostOf(whole)
+    : WHOLE_UNSCHEMED.test(whole)
+      ? hostOf(whole.startsWith('//') ? `http:${whole}` : `http://${whole}`)
+      : null;
   if (one !== null) return local(one);
   for (const [token] of text.matchAll(SCHEMED)) {
     const host = local(hostOf(trimProse(token)));

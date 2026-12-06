@@ -27,7 +27,8 @@ export function videoFormat(fileName: string): (VideoFormat & { ext: string }) |
 }
 
 /** Whether a MIME type is one of the video formats. */
-export const isVideoMime = (mime: unknown): mime is VideoFormat['mime'] => typeof mime === 'string' && VIDEO_EXTENSIONS.some((ext) => VIDEO_FORMATS[ext].mime === mime);
+export const isVideoMime = (mime: unknown): mime is VideoFormat['mime'] =>
+  typeof mime === 'string' && VIDEO_EXTENSIONS.some((ext) => VIDEO_FORMATS[ext].mime === mime);
 
 /** "MP4 video", "WebM video": what a video file is, from its MIME type, else from its file name. */
 export function videoTypeLabel(mime: string, fileName = ''): string {

@@ -32,7 +32,7 @@ const ENTRY = [
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state }, pageId: state.site.homePageId, selection: null, leftTab: null, postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
   '};',
-  "window.setRemote = (phase) => flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase } }));",
+  'window.setRemote = (phase) => flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase } }));',
   "window.bindHost = (provider) => flushSync(() => useStore.setState({ snapshot: { ...useStore.getState().snapshot, publishStatus: provider ? { state: 'never', by: 'host', host: provider, site: 'test-studio', address: 'test-studio', hostTarget: { bindingId: 'b1', host: provider, site: 'test-studio', provider, state: 'never' } } : undefined } }));"
 ].join('\n');
 
@@ -64,13 +64,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'form-endpoint-picks',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -81,8 +86,19 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-const endpoint = (route: string, methods: string[]): EndpointFile => ({ file: `src/routes${route}/+server.ts`, route, language: 'ts', methods });
-const ENDPOINTS = [endpoint('/api/search', ['GET']), endpoint('/api/newsletter', ['POST']), endpoint('/api/contact', ['GET', 'POST']), endpoint('/api/posts/[id]', ['POST']), endpoint('/api/any', ['fallback'])];
+const endpoint = (route: string, methods: string[]): EndpointFile => ({
+  file: `src/routes${route}/+server.ts`,
+  route,
+  language: 'ts',
+  methods
+});
+const ENDPOINTS = [
+  endpoint('/api/search', ['GET']),
+  endpoint('/api/newsletter', ['POST']),
+  endpoint('/api/contact', ['GET', 'POST']),
+  endpoint('/api/posts/[id]', ['POST']),
+  endpoint('/api/any', ['fallback'])
+];
 
 /** The business starter with a contact form on top of the home page, on a Node.js server unless named otherwise. */
 function project(deployTarget: 'node' | 'static' = 'node', props: Record<string, unknown> = { provider: 'endpoint', endpoint: '' }) {
@@ -126,10 +142,13 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate((list) => (globalThis as unknown as { endpoints: unknown }).endpoints = list, ENDPOINTS as unknown);
+    await page.evaluate((list) => ((globalThis as unknown as { endpoints: unknown }).endpoints = list), ENDPOINTS as unknown);
     await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
   });
   afterEach(async () => {
@@ -168,7 +187,12 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     expect(await listed()).toEqual(['w']);
     expect(await page.getByRole('button', { name: '/api/contact' }).getAttribute('aria-pressed')).toBe('false');
     await page.getByRole('button', { name: '/api/contact' }).click();
-    const sent = () => page.evaluate(() => (globalThis as unknown as { calls: Array<{ path: string; args: string }> }).calls.filter((c) => c.args.includes('instance.setProp')).map((c) => JSON.parse(c.args)));
+    const sent = () =>
+      page.evaluate(() =>
+        (globalThis as unknown as { calls: Array<{ path: string; args: string }> }).calls
+          .filter((c) => c.args.includes('instance.setProp'))
+          .map((c) => JSON.parse(c.args))
+      );
     await expect.poll(async () => JSON.stringify(await sent())).toContain('"value":"/api/contact"');
     expect(JSON.stringify(await sent())).toContain(`"nodeId":"${node.id}"`);
     expect(JSON.stringify(await sent())).toContain('"prop":"endpoint"');
@@ -240,7 +264,11 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
   it('says a value too long for the Turnstile site key may be the secret key, rather than to shorten it, and saves nothing (#3683)', async () => {
     const secret = `0x4AAAAAAA${'Bq7_k-'.repeat(8)}xy`;
     expect(secret).toHaveLength(60);
-    const { s, node } = project('static', { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj' });
+    const { s, node } = project('static', {
+      provider: 'endpoint',
+      endpoint: 'https://formspree.io/f/abc123',
+      turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj'
+    });
     await show(s, node.id);
     const field = page.getByLabel('Cloudflare Turnstile site key', { exact: true });
     await field.click();
@@ -249,7 +277,9 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     await field.press('Enter');
     const note = page.locator('.field-count.field-error');
     await note.waitFor();
-    expect(await note.innerText()).toBe('Not saved: This is too long for a site key. If it is the secret key, take it out: it belongs only in the form service’s settings.');
+    expect(await note.innerText()).toBe(
+      'Not saved: This is too long for a site key. If it is the secret key, take it out: it belongs only in the form service’s settings.'
+    );
     expect(await field.inputValue()).toBe(secret);
     expect(await field.getAttribute('aria-invalid')).toBe('true');
     // Nothing went to the project for the key: not the secret, nor any part of it.
@@ -259,7 +289,11 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
 
   it('says nothing to search engines about a web address a form goes to after sending, which no link leads to (#2326)', async () => {
     const { s, node } = project();
-    (s.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.redirect = { type: 'url', target: 'https://example.com/thanks', rel: ['nofollow'] };
+    (s.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.redirect = {
+      type: 'url',
+      target: 'https://example.com/thanks',
+      rel: ['nofollow']
+    };
     await show(s, node.id);
     const redirect = page.getByRole('group', { name: 'After sending, go to' });
     await redirect.getByRole('textbox', { name: /web address/i }).waitFor();
@@ -299,16 +333,29 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
   it('warns under Form service when the site publishes where Netlify Forms can’t take messages, as the host changes (#2989)', async () => {
     const { s, node } = project('static', { provider: 'netlify', formName: 'enquiries' });
     await show(s, node.id, false);
-    const bind = (provider: string | null) => page.evaluate((p) => (globalThis as unknown as { bindHost: (p: string | null) => void }).bindHost(p), provider);
+    const bind = (provider: string | null) =>
+      page.evaluate((p) => (globalThis as unknown as { bindHost: (p: string | null) => void }).bindHost(p), provider);
     const warning = () => page.locator('.field-warning', { hasText: 'This site publishes to' });
     // Said under the menu, as its description.
-    const said = async () => (await Promise.all(((await page.getByLabel('Form service').getAttribute('aria-describedby')) ?? '').split(' ').filter(Boolean).map((id) => page.locator(`[id="${id}"]`).innerText()))).join(' ');
+    const said = async () =>
+      (
+        await Promise.all(
+          ((await page.getByLabel('Form service').getAttribute('aria-describedby')) ?? '')
+            .split(' ')
+            .filter(Boolean)
+            .map((id) => page.locator(`[id="${id}"]`).innerText())
+        )
+      ).join(' ');
     // Still a choice, saying where it works.
     expect(await page.getByLabel('Form service').innerText()).toContain('Netlify Forms (Netlify hosting only)');
     // No host chosen yet: nothing is said of one.
     expect(await warning().count()).toBe(0);
     await bind('cloudflare');
-    await expect.poll(() => warning().allInnerTexts()).toEqual(['This site publishes to Cloudflare. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.']);
+    await expect
+      .poll(() => warning().allInnerTexts())
+      .toEqual([
+        'This site publishes to Cloudflare. Netlify Forms can’t receive messages here, so visitors’ messages won’t reach you. Choose another form service.'
+      ]);
     expect(await said()).toContain('This site publishes to Cloudflare.');
     await bind('netlify');
     await expect.poll(() => warning().count()).toBe(0);

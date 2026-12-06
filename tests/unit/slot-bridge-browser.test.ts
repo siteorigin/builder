@@ -28,10 +28,27 @@ let page: Page;
 let frame: Frame;
 
 type Box = { x: number; y: number; width: number; height: number };
-type Message = { type: string; payload: { chain?: Array<Record<string, unknown>>; selected?: Box[]; hovered?: Box[]; spacing?: unknown; slots?: Array<{ desc: Record<string, unknown>; box: Box }>; rects?: Array<(Box & { many?: boolean }) | null>; requestId?: string } };
+type Message = {
+  type: string;
+  payload: {
+    chain?: Array<Record<string, unknown>>;
+    selected?: Box[];
+    hovered?: Box[];
+    spacing?: unknown;
+    slots?: Array<{ desc: Record<string, unknown>; box: Box }>;
+    rects?: Array<(Box & { many?: boolean }) | null>;
+    requestId?: string;
+  };
+};
 const messages = () => page.evaluate<Message[]>(`window.seen`);
-const post = (type: string, payload: object) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
-const boxOf = (id: string) => frame.evaluate<Box>(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
+const post = (type: string, payload: object) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
+const boxOf = (id: string) =>
+  frame.evaluate<Box>(
+    `(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`
+  );
 const slot = (name: string) => ({ ctx: 'page:p', node: 'split', items: '', slot: name });
 
 describe.skipIf(!browserInstalled)('a placement’s empty slots in the preview (#652)', () => {
@@ -42,10 +59,16 @@ describe.skipIf(!browserInstalled)('a placement’s empty slots in the preview (
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
@@ -59,15 +82,19 @@ describe.skipIf(!browserInstalled)('a placement’s empty slots in the preview (
     await page.evaluate(`window.seen = []`);
     const label = await boxOf('side-label');
     await page.mouse.click(label.x + 2, label.y + 2);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain).toEqual([
-      { ...slot('sidebar'), tag: 'span' },
-      { ctx: 'page:p', node: 'split', items: '', tag: 'div', code: true }
-    ]);
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain)
+      .toEqual([
+        { ...slot('sidebar'), tag: 'span' },
+        { ctx: 'page:p', node: 'split', items: '', tag: 'div', code: true }
+      ]);
     // Hovering it is news of the slot too.
     await page.evaluate(`window.seen = []`);
     const main = await boxOf('main');
     await page.mouse.move(main.x + main.width / 2, main.y + main.height - 4);
-    await expect.poll(async () => (await messages()).filter((m) => m.type === 'hover').at(-1)?.payload.chain?.[0]).toEqual({ ...slot('main'), tag: 'span' });
+    await expect
+      .poll(async () => (await messages()).filter((m) => m.type === 'hover').at(-1)?.payload.chain?.[0])
+      .toEqual({ ...slot('main'), tag: 'span' });
   });
 
   it('outlines and measures a slot by its placeholder where it shows, never as the placement, with no spacing handles', async () => {
@@ -79,7 +106,10 @@ describe.skipIf(!browserInstalled)('a placement’s empty slots in the preview (
     await expect.poll(async () => (await rects())?.selected).toEqual([side]);
     expect((await rects())?.hovered).toEqual([side]);
     expect((await rects())?.spacing).toBeNull();
-    await post('measure', { requestId: 'm1', descs: [slot('main'), slot('sidebar'), { ctx: 'page:p', node: 'split', items: '' }, slot('footer')] });
+    await post('measure', {
+      requestId: 'm1',
+      descs: [slot('main'), slot('sidebar'), { ctx: 'page:p', node: 'split', items: '' }, slot('footer')]
+    });
     await expect.poll(async () => (await messages()).find((m) => m.type === 'measured')?.payload.requestId).toBe('m1');
     const measured = (await messages()).find((m) => m.type === 'measured')!.payload.rects!;
     expect(measured[0]).toMatchObject(await boxOf('main'));
@@ -90,9 +120,13 @@ describe.skipIf(!browserInstalled)('a placement’s empty slots in the preview (
     expect(measured[3]).toBeNull();
     // Any other element is measured where it first shows too (#658): a copy hidden at this width is skipped, and the one
     // copy that shows is one place, as the selection's outline finds it.
-    await frame.evaluate(`document.getElementById('root').insertAdjacentHTML('beforeend', '<i data-so-ctx="page:p" data-so-node="twice" style="display: none">a</i><i id="shown-twice" data-so-ctx="page:p" data-so-node="twice">b</i>')`);
+    await frame.evaluate(
+      `document.getElementById('root').insertAdjacentHTML('beforeend', '<i data-so-ctx="page:p" data-so-node="twice" style="display: none">a</i><i id="shown-twice" data-so-ctx="page:p" data-so-node="twice">b</i>')`
+    );
     await post('measure', { requestId: 'm2', descs: [{ ctx: 'page:p', node: 'twice', items: '' }] });
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'measured' && m.payload.requestId === 'm2')?.payload.rects?.length).toBe(1);
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'measured' && m.payload.requestId === 'm2')?.payload.rects?.length)
+      .toBe(1);
     const twice = (await messages()).find((m) => m.type === 'measured' && m.payload.requestId === 'm2')!.payload.rects![0];
     expect(twice).toMatchObject(await boxOf('shown-twice'));
     expect(twice!.many).toBeUndefined();
@@ -106,10 +140,12 @@ describe.skipIf(!browserInstalled)('a placement’s empty slots in the preview (
     // Each on its own placeholder (Sidebar's that shows, not its hidden copy); one the page does not show is left out.
     const main = await boxOf('main');
     const side = await boxOf('side');
-    await expect.poll(async () => (await rects())?.slots).toEqual([
-      { desc: slot('main'), box: main },
-      { desc: slot('sidebar'), box: side }
-    ]);
+    await expect
+      .poll(async () => (await rects())?.slots)
+      .toEqual([
+        { desc: slot('main'), box: main },
+        { desc: slot('sidebar'), box: side }
+      ]);
     // A new list replaces the old one.
     await post('track', { selected: placement, hovered: null, slots: [slot('sidebar')] });
     await expect.poll(async () => (await rects())?.slots).toEqual([{ desc: slot('sidebar'), box: side }]);
@@ -122,6 +158,8 @@ describe.skipIf(!browserInstalled)('a placement’s empty slots in the preview (
     await page.evaluate(`window.seen = []`);
     const side = await boxOf('side');
     await post('pointAt', { requestId: 'p1', x: side.x + 5, y: side.y + 5 });
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'pointed')?.payload.chain?.map((d) => d.slot ?? d.node)).toEqual(['split']);
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'pointed')?.payload.chain?.map((d) => d.slot ?? d.node))
+      .toEqual(['split']);
   });
 });

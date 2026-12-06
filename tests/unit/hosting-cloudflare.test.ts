@@ -11,10 +11,17 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { blake3 } from '@noble/hashes/blake3';
-import { bytesToHex } from '@noble/hashes/utils';
+import { blake3 } from '@noble/hashes/blake3.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assetKey, BUCKET_FILES, contentTypeOf, createCloudflareAdapter, DEPLOY_WAIT_MS, PAGES_PREVIEW_BRANCH } from '../../src/main/hosting/cloudflare';
+import {
+  assetKey,
+  BUCKET_FILES,
+  contentTypeOf,
+  createCloudflareAdapter,
+  DEPLOY_WAIT_MS,
+  PAGES_PREVIEW_BRANCH
+} from '../../src/main/hosting/cloudflare';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest } from '../../src/main/hosting/provider';
 import { publicHttpsUrl } from '../../src/main/hosting/binding';
@@ -55,7 +62,11 @@ function setup() {
 }
 
 /** A file of a built website, held in memory as deployManifest lists one. */
-function file(path: string, content: string | Buffer, opts: { read?: () => Promise<Buffer>; size?: number } = {}): DeployFile & { reads: number } {
+function file(
+  path: string,
+  content: string | Buffer,
+  opts: { read?: () => Promise<Buffer>; size?: number } = {}
+): DeployFile & { reads: number } {
   const bytes = Buffer.isBuffer(content) ? content : Buffer.from(content);
   const f = {
     path,
@@ -90,7 +101,14 @@ const website = () => [
 
 const deploy = (adapter: ReturnType<typeof setup>['adapter'], files: DeployFile[], opts: Partial<DeployRequest> = {}) => {
   const progress: [number, number][] = [];
-  const run = adapter.deployFiles(TOKEN, { accountId: ACCOUNT, siteId: 'bookshop', files, signal: new AbortController().signal, onProgress: (d, t) => progress.push([d, t]), ...opts });
+  const run = adapter.deployFiles(TOKEN, {
+    accountId: ACCOUNT,
+    siteId: 'bookshop',
+    files,
+    signal: new AbortController().signal,
+    onProgress: (d, t) => progress.push([d, t]),
+    ...opts
+  });
   return { run, progress };
 };
 
@@ -104,7 +122,11 @@ async function failure(p: Promise<unknown>): Promise<{ code: string; message: st
   );
   expect(e).toBeInstanceOf(HostingError);
   const h = e as HostingError;
-  return { code: h.code, message: h.message, serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) }) };
+  return {
+    code: h.code,
+    message: h.message,
+    serialized: JSON.stringify({ ...h, message: h.message, stack: h.stack, cause: String(h.cause) })
+  };
 }
 
 const isPoll = (r: FakeRequest) => /\/deployments\/[^/]+$/.test(r.path);
@@ -155,7 +177,12 @@ describe('connecting a Cloudflare API token', () => {
     const { cf, adapter } = setup();
     cf.pageCap = 2;
     const [readOnly, denied, empty] = ['b', 'c', 'd'].map((c) => c.repeat(32));
-    cf.accounts.push({ id: OTHER, name: 'Agency' }, { id: readOnly, name: 'Read-only client' }, { id: denied, name: 'No Pages' }, { id: empty, name: '' });
+    cf.accounts.push(
+      { id: OTHER, name: 'Agency' },
+      { id: readOnly, name: 'Read-only client' },
+      { id: denied, name: 'No Pages' },
+      { id: empty, name: '' }
+    );
     cf.projects.set(OTHER, [{ name: 'agency', subdomain: 'agency.pages.dev' }]);
     cf.projects.set(readOnly, [{ name: 'client', subdomain: 'client.pages.dev' }]);
     cf.readOnly.add(readOnly);
@@ -165,7 +192,20 @@ describe('connecting a Cloudflare API token', () => {
     // Code 9109 in Cloudflare's words for a missing permission: that account is left out, the token is not refused.
     const unauthorized = 'f'.repeat(32);
     cf.accounts.push({ id: unauthorized, name: 'Other team' });
-    cf.hook = (r) => (r.path.startsWith(`/accounts/${unauthorized}/`) ? new Response(JSON.stringify({ success: false, errors: [{ code: 9109, message: 'Unauthorized to access requested resource' }, { code: 7003, message: 'Could not route, perhaps your object identifier is invalid?' }], result: null }), { status: 403 }) : undefined);
+    cf.hook = (r) =>
+      r.path.startsWith(`/accounts/${unauthorized}/`)
+        ? new Response(
+            JSON.stringify({
+              success: false,
+              errors: [
+                { code: 9109, message: 'Unauthorized to access requested resource' },
+                { code: 7003, message: 'Could not route, perhaps your object identifier is invalid?' }
+              ],
+              result: null
+            }),
+            { status: 403 }
+          )
+        : undefined;
     expect(await adapter.verifyToken(TOKEN)).toEqual({
       accounts: [
         { id: ACCOUNT, name: 'Bookshop Ltd' },
@@ -175,7 +215,11 @@ describe('connecting a Cloudflare API token', () => {
       ]
     });
     // Accounts are paged by count: the third page is the last, and no fourth is asked for.
-    expect(cf.requests.filter((r) => r.path.startsWith('/accounts?')).map((r) => r.path)).toEqual(['/accounts?page=1&per_page=50', '/accounts?page=2&per_page=50', '/accounts?page=3&per_page=50']);
+    expect(cf.requests.filter((r) => r.path.startsWith('/accounts?')).map((r) => r.path)).toEqual([
+      '/accounts?page=1&per_page=50',
+      '/accounts?page=2&per_page=50',
+      '/accounts?page=3&per_page=50'
+    ]);
   });
 
   it('offers an account whose project went away, or whose check met a busy Cloudflare, as one with no project is', async () => {
@@ -206,10 +250,16 @@ describe('connecting a Cloudflare API token', () => {
     // Refused while each account is checked: the whole token is, not just that account.
     cf.accounts.push({ id: OTHER, name: 'Agency' });
     cf.hook = (r) => (r.path.startsWith(`/accounts/${OTHER}/`) ? refusal(403, 9109, 'Invalid access token') : undefined);
-    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('mistyped, rolled or expired') });
+    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('mistyped, rolled or expired')
+    });
 
     cf.hook = (r) => (r.path.startsWith('/accounts?') ? refusal(401, 10000, 'Authentication error') : undefined);
-    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('mistyped, rolled or expired') });
+    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('mistyped, rolled or expired')
+    });
 
     cf.hook = null;
     cf.denied.add(ACCOUNT);
@@ -221,7 +271,10 @@ describe('connecting a Cloudflare API token', () => {
     expect(neither.message).toContain('Account › Workers Scripts › Edit');
 
     cf.accounts.splice(0);
-    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('does not reach any account') });
+    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('does not reach any account')
+    });
   });
 
   it('says Cloudflare could not be reached, or is limiting requests, without the token, after trying again', async () => {
@@ -230,7 +283,10 @@ describe('connecting a Cloudflare API token', () => {
       throw new TypeError(`fetch failed: connect ECONNREFUSED (Authorization: Bearer ${TOKEN})`);
     };
     const offline = await failure(adapter.verifyToken(TOKEN));
-    expect(offline).toMatchObject({ code: 'failed', message: 'Cloudflare could not be reached. Check the internet connection, then try again.' });
+    expect(offline).toMatchObject({
+      code: 'failed',
+      message: 'Cloudflare could not be reached. Check the internet connection, then try again.'
+    });
     expect(cf.requests).toHaveLength(3);
     expect(time.c.slept).toEqual([1000, 2000]);
 
@@ -238,7 +294,8 @@ describe('connecting a Cloudflare API token', () => {
     cf.requests.splice(0);
     time.c.slept.splice(0);
     let limited = 1;
-    cf.hook = () => (limited-- > 0 ? refusal(429, 971, 'Please wait and consider throttling your request speed', { 'retry-after': '30' }) : undefined);
+    cf.hook = () =>
+      limited-- > 0 ? refusal(429, 971, 'Please wait and consider throttling your request speed', { 'retry-after': '30' }) : undefined;
     expect(await adapter.verifyToken(TOKEN)).toMatchObject({ accounts: [{ id: ACCOUNT }] });
     expect(time.c.slept).toEqual([30_000]);
 
@@ -264,11 +321,23 @@ describe('connecting a Cloudflare API token', () => {
     expect((await adapter.verifyToken(TOKEN)).accounts).toEqual([{ id: cf.accounts[1999].id, name: 'Account 1999' }]);
     expect(cf.requests.filter((r) => r.path.startsWith('/accounts?'))).toHaveLength(40);
 
-    cf.hook = (r) => (r.path.startsWith('/accounts?') ? envelope([{ id: 'e'.repeat(32), name: 'Loop' }], { page: 1, per_page: 50, total_pages: 10_000 }) : undefined);
-    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({ code: 'failed', message: expect.stringContaining('Cloudflare sent the same page') });
+    cf.hook = (r) =>
+      r.path.startsWith('/accounts?')
+        ? envelope([{ id: 'e'.repeat(32), name: 'Loop' }], { page: 1, per_page: 50, total_pages: 10_000 })
+        : undefined;
+    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('Cloudflare sent the same page')
+    });
     let n = 0;
-    cf.hook = (r) => (r.path.startsWith('/accounts?') ? envelope([{ id: `${++n}`.padStart(32, 'f'), name: 'Many' }], { per_page: 1, total_pages: 10_000 }) : undefined);
-    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({ code: 'failed', message: expect.stringContaining('more Cloudflare accounts than can be listed') });
+    cf.hook = (r) =>
+      r.path.startsWith('/accounts?')
+        ? envelope([{ id: `${++n}`.padStart(32, 'f'), name: 'Many' }], { per_page: 1, total_pages: 10_000 })
+        : undefined;
+    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('more Cloudflare accounts than can be listed')
+    });
     expect(n).toBe(40);
   });
 });
@@ -279,11 +348,16 @@ describe('Cloudflare Pages projects', () => {
     for (let i = 0; i < 24; i++) cf.projects.get(ACCOUNT)!.push({ name: `site-${i}`, subdomain: `site-${i}.pages.dev` });
     const listed = await adapter.listSites(TOKEN);
     expect(listed.sites).toHaveLength(25);
-    const sizes = cf.requests.filter((r) => r.path.includes('/pages/projects?')).map((r) => Number(new URLSearchParams(r.path.split('?')[1]).get('per_page')));
+    const sizes = cf.requests
+      .filter((r) => r.path.includes('/pages/projects?'))
+      .map((r) => Number(new URLSearchParams(r.path.split('?')[1]).get('per_page')));
     expect(sizes.length).toBeGreaterThan(2);
     expect(Math.max(...sizes)).toBe(10);
     // The fake refuses what Cloudflare refuses, and answers a request that names no size.
-    const get = (q: string) => cf.fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/pages/projects${q}`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    const get = (q: string) =>
+      cf.fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/pages/projects${q}`, {
+        headers: { authorization: `Bearer ${TOKEN}` }
+      });
     expect((await get('?page=1&per_page=11')).status).toBe(400);
     expect((await get('?page=1&per_page=10')).status).toBe(200);
     expect((await get('')).status).toBe(200);
@@ -317,9 +391,17 @@ describe('Cloudflare Pages projects', () => {
     cf.hook = (r) => {
       if (!r.path.startsWith(`/accounts/${ACCOUNT}/pages/projects?`)) return undefined;
       const p = Number(new URLSearchParams(r.path.split('?')[1]).get('page'));
-      return envelope(p === 1 ? [shop] : [shop, { id: 'id-blog', name: 'blog', subdomain: 'blog.pages.dev' }], { page: p, per_page: 1, total_pages: 2 });
+      return envelope(p === 1 ? [shop] : [shop, { id: 'id-blog', name: 'blog', subdomain: 'blog.pages.dev' }], {
+        page: p,
+        per_page: 1,
+        total_pages: 2
+      });
     };
-    expect((await adapter.listSites(TOKEN)).sites.map((s) => `${s.accountId}/${s.name}`)).toEqual([`${ACCOUNT}/bookshop`, `${ACCOUNT}/blog`, `${OTHER}/bookshop`]);
+    expect((await adapter.listSites(TOKEN)).sites.map((s) => `${s.accountId}/${s.name}`)).toEqual([
+      `${ACCOUNT}/bookshop`,
+      `${ACCOUNT}/blog`,
+      `${OTHER}/bookshop`
+    ]);
   });
 
   it('makes a project under a name Cloudflare accepts, served at the address Cloudflare gives it', async () => {
@@ -328,39 +410,74 @@ describe('Cloudflare Pages projects', () => {
     expect(pagesProjectName('Caféine')).toBe('cafeine');
     expect(pagesProjectName(`${'a'.repeat(57)} b`)).toBe('a'.repeat(57));
     expect(pagesProjectName('¡¿!')).toBe('');
-    expect(await adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop Café & Co!', kind: 'pages' })).toEqual({ id: 'bookshop-cafe-co', name: 'bookshop-cafe-co', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-cafe-co-7qx.pages.dev/' });
-    expect(cf.requests.at(-1)).toMatchObject({ method: 'POST', path: `/accounts/${ACCOUNT}/pages/projects`, auth: TOKEN, json: { name: 'bookshop-cafe-co', production_branch: 'main' } });
+    expect(await adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop Café & Co!', kind: 'pages' })).toEqual({
+      id: 'bookshop-cafe-co',
+      name: 'bookshop-cafe-co',
+      accountId: ACCOUNT,
+      kind: 'pages',
+      url: 'https://bookshop-cafe-co-7qx.pages.dev/'
+    });
+    expect(cf.requests.at(-1)).toMatchObject({
+      method: 'POST',
+      path: `/accounts/${ACCOUNT}/pages/projects`,
+      auth: TOKEN,
+      json: { name: 'bookshop-cafe-co', production_branch: 'main' }
+    });
 
     const before = cf.requests.length;
     expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: '¡¿!', kind: 'pages' }))).toMatchObject({ code: 'invalid' });
     // Cloudflare names no project itself: one asked for without a name is refused here, before any request.
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, kind: 'pages' }))).toMatchObject({ code: 'invalid', message: expect.stringContaining('Give the Cloudflare Pages project a name') });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, kind: 'pages' }))).toMatchObject({
+      code: 'invalid',
+      message: expect.stringContaining('Give the Cloudflare Pages project a name')
+    });
     expect(cf.requests).toHaveLength(before);
   });
 
   it('takes a static site in a Pages project alone, and a full site with its variables in a Worker alone', async () => {
     const { cf, adapter } = setup();
     // Direct Upload sends no Functions: a Pages project takes a static site, and has no variables to set.
-    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true, previews: true }, worker: { modes: ['full'], env: true, domains: true } } });
+    expect(adapter.capabilities).toEqual({
+      targets: {
+        pages: { modes: ['static'], env: false, domains: true, rollback: true, previews: true },
+        worker: { modes: ['full'], env: true, domains: true }
+      }
+    });
     expect(typeof adapter.deployServer).toBe('function');
     expect(typeof adapter.listEnv).toBe('function');
     expect(typeof adapter.setEnv).toBe('function');
     const before = cf.requests.length;
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop', kind: 'site' }))).toMatchObject({ code: 'unsupported-target' });
-    expect(await failure(adapter.listEnv!(TOKEN, { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' }, ['API_KEY']))).toMatchObject({ code: 'unsupported-target' });
-    expect(await failure(adapter.setEnv!(TOKEN, { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' }, 'API_KEY', 'mail-api-value-0123456789abcdef'))).toMatchObject({ code: 'unsupported-target' });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop', kind: 'site' }))).toMatchObject({
+      code: 'unsupported-target'
+    });
+    expect(await failure(adapter.listEnv!(TOKEN, { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' }, ['API_KEY']))).toMatchObject({
+      code: 'unsupported-target'
+    });
+    expect(
+      await failure(
+        adapter.setEnv!(TOKEN, { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' }, 'API_KEY', 'mail-api-value-0123456789abcdef')
+      )
+    ).toMatchObject({ code: 'unsupported-target' });
     expect(cf.requests).toHaveLength(before);
   });
 
   it('says a name is taken, the token cannot make projects, or Cloudflare may have made it without saying', async () => {
     const { cf, adapter } = setup();
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop', kind: 'pages' }))).toEqual(expect.objectContaining({ code: 'invalid', message: expect.stringContaining('already has a Pages project named bookshop') }));
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop', kind: 'pages' }))).toEqual(
+      expect.objectContaining({ code: 'invalid', message: expect.stringContaining('already has a Pages project named bookshop') })
+    );
     // Known by Cloudflare's code alone, whatever the status.
     cf.hook = (r) => (r.method === 'POST' ? refusal(400, 8000002, 'A project with this name already exists.') : undefined);
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Shop two', kind: 'pages' }))).toMatchObject({ code: 'invalid', message: expect.stringContaining('named shop-two') });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Shop two', kind: 'pages' }))).toMatchObject({
+      code: 'invalid',
+      message: expect.stringContaining('named shop-two')
+    });
     cf.hook = null;
     cf.readOnly.add(ACCOUNT);
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'New shop', kind: 'pages' }))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('permission to create Cloudflare Pages projects') });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'New shop', kind: 'pages' }))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('permission to create Cloudflare Pages projects')
+    });
     cf.readOnly.clear();
     cf.hook = (r) => {
       if (r.method === 'POST') throw new TypeError('socket hang up');
@@ -415,11 +532,20 @@ describe('checking a Pages project before a publish builds (#2652)', () => {
 
   it('says a refused token, a token that may only read Pages, and a project gone, and nothing definite for a busy Cloudflare or a bare refusal', async () => {
     const { cf, adapter } = setup();
-    expect(await rejected(adapter.checkTarget!('cfut_revoked0000000000000000000000000', target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('connect again') });
+    expect(await rejected(adapter.checkTarget!('cfut_revoked0000000000000000000000000', target, signal()))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('connect again')
+    });
     cf.readOnly.add(ACCOUNT);
-    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Pages › Edit') });
+    expect(await rejected(adapter.checkTarget!(TOKEN, target, signal()))).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Pages › Edit')
+    });
     cf.readOnly.clear();
-    expect(await rejected(adapter.checkTarget!(TOKEN, { ...target, siteId: 'gone' }, signal()))).toMatchObject({ code: 'not-found', message: expect.stringContaining('gone') });
+    expect(await rejected(adapter.checkTarget!(TOKEN, { ...target, siteId: 'gone' }, signal()))).toMatchObject({
+      code: 'not-found',
+      message: expect.stringContaining('gone')
+    });
     cf.hook = () => refusal(503, 10013, 'Service unavailable');
     const before = cf.requests.length;
     const busy = await rejected(adapter.checkTarget!(TOKEN, target, signal()));
@@ -451,12 +577,19 @@ describe('publishing a website by Direct Upload', () => {
     expect(Object.keys(made.manifest).sort()).toEqual(assets.map((f) => `/${f.path}`).sort());
     expect(made.manifest['/images/logo.png']).toBe(made.manifest['/images/copy/logo.png']);
     // The rules go as parts of their own, byte for byte, and the deployment is the production branch's (no branch named).
-    expect(made.parts).toEqual({ _headers: '/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n', _redirects: '/old-page /about/ 301\n' });
+    expect(made.parts).toEqual({
+      _headers: '/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n',
+      _redirects: '/old-page /about/ 301\n'
+    });
     expect(made.fields).toEqual(['manifest', '_headers', '_redirects']);
 
     // Each missing file once, with its type; the stylesheet Cloudflare had, never.
-    const uploads = cf.requests.filter((r) => r.path === '/pages/assets/upload').flatMap((r) => r.json as { key: string; metadata: { contentType: string } }[]);
-    expect(uploads.map((u) => u.key).sort()).toEqual([...new Set(assets.filter((f) => f !== css).map((f) => made.manifest[`/${f.path}`]))].sort());
+    const uploads = cf.requests
+      .filter((r) => r.path === '/pages/assets/upload')
+      .flatMap((r) => r.json as { key: string; metadata: { contentType: string } }[]);
+    expect(uploads.map((u) => u.key).sort()).toEqual(
+      [...new Set(assets.filter((f) => f !== css).map((f) => made.manifest[`/${f.path}`]))].sort()
+    );
     expect(uploads.find((u) => u.key === made.manifest['/index.html'])?.metadata.contentType).toBe('text/html');
     expect(cf.assets.get(made.manifest['/llms.txt'])?.bytes.toString()).toBe('# Bookshop\n');
 
@@ -478,7 +611,9 @@ describe('publishing a website by Direct Upload', () => {
       [12, 12]
     ]);
     expect(createdWith).toEqual([10, 12]);
-    const upserted = new Set(cf.requests.filter((r) => r.path === '/pages/assets/upsert-hashes').flatMap((r) => (r.json as { hashes: string[] }).hashes));
+    const upserted = new Set(
+      cf.requests.filter((r) => r.path === '/pages/assets/upsert-hashes').flatMap((r) => (r.json as { hashes: string[] }).hashes)
+    );
     expect(Object.values(made.manifest).every((k) => upserted.has(k))).toBe(true);
   });
 
@@ -561,10 +696,16 @@ describe('publishing a website by Direct Upload', () => {
   it('refuses a file too large for Cloudflare Pages, and server code, before anything is uploaded', async () => {
     const { cf, adapter } = setup();
     const big = file('video/tour.mp4', 'x', { size: 26 * MB });
-    expect(await failure(deploy(adapter, [file('index.html', 'hi'), big]).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('video/tour.mp4 is larger than 25 MB') });
+    expect(await failure(deploy(adapter, [file('index.html', 'hi'), big]).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('video/tour.mp4 is larger than 25 MB')
+    });
     expect(big.reads).toBe(0);
     for (const server of ['_worker.js', '_worker.js/index.js', '_worker.bundle', '_routes.json'])
-      expect(await failure(deploy(adapter, [file('index.html', 'hi'), file(server, '{}')]).run)).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining(server) });
+      expect(await failure(deploy(adapter, [file('index.html', 'hi'), file(server, '{}')]).run)).toMatchObject({
+        code: 'unsupported-target',
+        message: expect.stringContaining(server)
+      });
     expect(cf.requests.some((r) => r.path.startsWith('/pages/assets/'))).toBe(false);
     expect(cf.deployments).toEqual([]);
   });
@@ -582,7 +723,10 @@ describe('publishing a website by Direct Upload', () => {
       const [made] = cf.deployments;
       // As wrangler sends a _worker.js: a Worker upload of its own, the module named as its main one.
       expect(made.fields).toEqual(['manifest', '_headers', '_redirects', '_worker.bundle']);
-      expect(made.worker).toEqual({ metadata: { main_module: '_worker.js' }, modules: { '_worker.js': { type: 'application/javascript+module', text: GATE } } });
+      expect(made.worker).toEqual({
+        metadata: { main_module: '_worker.js' },
+        modules: { '_worker.js': { type: 'application/javascript+module', text: GATE } }
+      });
       expect(Object.keys(made.manifest)).not.toContain('/_worker.js');
       expect(Object.keys(made.manifest)).toContain('/index.html');
       // Set to fail closed (as Cloudflare would otherwise serve the files without the check once the requests run out),
@@ -596,7 +740,10 @@ describe('publishing a website by Direct Upload', () => {
         if (r.path.startsWith('/pages/assets/upsert-hashes')) project(cf).failOpen = true;
         return undefined;
       };
-      expect(await failure(deploy(adapter, protectedSite(), { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('fail closed') });
+      expect(await failure(deploy(adapter, protectedSite(), { passwordGate: true }).run)).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining('fail closed')
+      });
       expect(cf.deployments).toHaveLength(1);
       cf.hook = null;
       project(cf).failOpen = false;
@@ -608,12 +755,25 @@ describe('publishing a website by Direct Upload', () => {
 
     it('refuses a protected website without its check, or with another _worker.js, before anything is changed or uploaded', async () => {
       const { cf, adapter } = setup();
-      expect(await failure(deploy(adapter, website(), { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('built without its password check for Cloudflare Pages') });
-      expect(await failure(deploy(adapter, [...website(), file('_worker.js', 'export default {}')], { passwordGate: true }).run)).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_worker.js') });
+      expect(await failure(deploy(adapter, website(), { passwordGate: true }).run)).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining('built without its password check for Cloudflare Pages')
+      });
+      expect(
+        await failure(deploy(adapter, [...website(), file('_worker.js', 'export default {}')], { passwordGate: true }).run)
+      ).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_worker.js') });
       // Nor anything that routes around it.
-      expect(await failure(deploy(adapter, [...protectedSite(), file('_routes.json', '{"version":1,"include":[],"exclude":["/*"]}')], { passwordGate: true }).run)).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_routes.json') });
+      expect(
+        await failure(
+          deploy(adapter, [...protectedSite(), file('_routes.json', '{"version":1,"include":[],"exclude":["/*"]}')], { passwordGate: true })
+            .run
+        )
+      ).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_routes.json') });
       // And the check alone, for a website that is not protected, is server code like any other.
-      expect(await failure(deploy(adapter, protectedSite()).run)).toMatchObject({ code: 'unsupported-target', message: expect.stringContaining('_worker.js') });
+      expect(await failure(deploy(adapter, protectedSite()).run)).toMatchObject({
+        code: 'unsupported-target',
+        message: expect.stringContaining('_worker.js')
+      });
       expect(cf.requests.some((r) => isPatch(r) || r.path.startsWith('/pages/assets/'))).toBe(false);
       expect(cf.deployments).toEqual([]);
     });
@@ -621,10 +781,19 @@ describe('publishing a website by Direct Upload', () => {
     it('puts nothing live while the project would still fail open', async () => {
       const { cf, adapter } = setup();
       cf.hook = (r) => (isPatch(r) ? refusal(403, 10000, 'Authentication error') : undefined);
-      expect(await failure(deploy(adapter, protectedSite(), { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('Set the project to Fail closed in its settings at Cloudflare') });
+      expect(await failure(deploy(adapter, protectedSite(), { passwordGate: true }).run)).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining('Set the project to Fail closed in its settings at Cloudflare')
+      });
       // A reply that does not say it now fails closed is no better.
-      cf.hook = (r) => (isPatch(r) ? envelope({ name: 'bookshop', subdomain: 'bookshop-4xk.pages.dev', deployment_configs: { production: { fail_open: true } } }) : undefined);
-      expect(await failure(deploy(adapter, protectedSite(), { passwordGate: true }).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('fail closed') });
+      cf.hook = (r) =>
+        isPatch(r)
+          ? envelope({ name: 'bookshop', subdomain: 'bookshop-4xk.pages.dev', deployment_configs: { production: { fail_open: true } } })
+          : undefined;
+      expect(await failure(deploy(adapter, protectedSite(), { passwordGate: true }).run)).toMatchObject({
+        code: 'failed',
+        message: expect.stringContaining('fail closed')
+      });
       expect(cf.requests.some((r) => r.path.startsWith('/pages/assets/'))).toBe(false);
       expect(cf.deployments).toEqual([]);
     });
@@ -633,15 +802,25 @@ describe('publishing a website by Direct Upload', () => {
   it('refuses two different files Cloudflare would keep under one key', async () => {
     const { cf, adapter } = setup();
     // base64("abc") is "YWJj": with no extension, the same as an empty file whose extension is "YWJj".
-    expect(await failure(deploy(adapter, [file('abc', 'abc'), file('empty.YWJj', '')]).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('cannot be told apart') });
+    expect(await failure(deploy(adapter, [file('abc', 'abc'), file('empty.YWJj', '')]).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('cannot be told apart')
+    });
     expect(cf.deployments).toEqual([]);
   });
 
   it('says a project that is gone, a token that may only read Pages, and an upload token refused twice', async () => {
     const { cf, adapter } = setup();
-    expect(await failure(adapter.deployFiles(TOKEN, { accountId: ACCOUNT, siteId: 'gone-shop', files: website(), signal: new AbortController().signal }))).toMatchObject({ code: 'not-found', message: expect.stringContaining('no such Pages project') });
+    expect(
+      await failure(
+        adapter.deployFiles(TOKEN, { accountId: ACCOUNT, siteId: 'gone-shop', files: website(), signal: new AbortController().signal })
+      )
+    ).toMatchObject({ code: 'not-found', message: expect.stringContaining('no such Pages project') });
     cf.readOnly.add(ACCOUNT);
-    expect(await failure(deploy(adapter, website()).run)).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Account › Cloudflare Pages › Edit') });
+    expect(await failure(deploy(adapter, website()).run)).toMatchObject({
+      code: 'auth-rejected',
+      message: expect.stringContaining('Account › Cloudflare Pages › Edit')
+    });
     cf.readOnly.clear();
     const issued = cf.jwts.length;
     cf.hook = (r) => (r.path === '/pages/assets/check-missing' ? refusal(401, 8000013, `Authorization failed for ${r.auth}`) : undefined);
@@ -682,7 +861,8 @@ describe('publishing a website by Direct Upload', () => {
   it('waits out a busy Cloudflare while uploading, as long as it asks, and fails once it stays busy', async () => {
     const { cf, adapter, time } = setup();
     let busy = 2;
-    cf.hook = (r) => (r.path === '/pages/assets/upload' && busy-- > 0 ? refusal(429, 971, 'Too many requests', { 'retry-after': '3' }) : undefined);
+    cf.hook = (r) =>
+      r.path === '/pages/assets/upload' && busy-- > 0 ? refusal(429, 971, 'Too many requests', { 'retry-after': '3' }) : undefined;
     await deploy(adapter, [file('index.html', 'a')]).run;
     expect(time.c.slept).toEqual([3000, 3000]);
     time.c.slept.splice(0);
@@ -692,7 +872,10 @@ describe('publishing a website by Direct Upload', () => {
     expect(time.c.slept).toEqual([1000]);
     cf.hook = (r) => (r.path === '/pages/assets/upload' ? refusal(503, 10013, 'Service unavailable') : undefined);
     const before = cf.requests.length;
-    expect(await failure(deploy(adapter, [file('index.html', 'c')]).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('answered 503') });
+    expect(await failure(deploy(adapter, [file('index.html', 'c')]).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('answered 503')
+    });
     expect(cf.requests.slice(before).filter((r) => r.path === '/pages/assets/upload')).toHaveLength(3);
     expect(cf.deployments).toHaveLength(2);
   });
@@ -714,7 +897,13 @@ describe('following a deployment until it is live', () => {
       if (polls === 1) return refusal(429, 971, 'Too many requests', { 'retry-after': '10' });
       if (polls === 2) throw new TypeError('socket hang up');
       // Another deployment's answer is not this one's.
-      if (polls === 3) return envelope({ id: 'ffffffff-1f3d-4e6a-8b7c-000000000009', environment: 'production', is_skipped: false, latest_stage: { name: 'deploy', status: 'success' } });
+      if (polls === 3)
+        return envelope({
+          id: 'ffffffff-1f3d-4e6a-8b7c-000000000009',
+          environment: 'production',
+          is_skipped: false,
+          latest_stage: { name: 'deploy', status: 'success' }
+        });
       return undefined;
     };
     expect(await deploy(adapter, website()).run).toMatchObject({ url: 'https://bookshop-4xk.pages.dev/' });
@@ -728,13 +917,22 @@ describe('following a deployment until it is live', () => {
       { name: 'deploy', status: 'active' },
       { name: 'deploy', status: 'failure' }
     ];
-    expect(await failure(deploy(adapter, website()).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('its deploy step failed') });
+    expect(await failure(deploy(adapter, website()).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('its deploy step failed')
+    });
     cf.stages = [{ name: 'deploy', status: 'success' }];
     cf.skipped = true;
-    expect(await failure(deploy(adapter, website()).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('was skipped') });
+    expect(await failure(deploy(adapter, website()).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('was skipped')
+    });
     cf.skipped = false;
     cf.environment = 'preview';
-    expect(await failure(deploy(adapter, website()).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('as a preview') });
+    expect(await failure(deploy(adapter, website()).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('as a preview')
+    });
     // A step Cloudflare names that is no step it has is not repeated.
     cf.environment = 'production';
     cf.stages = [{ name: `ghost-${TOKEN}`, status: 'failure' }];
@@ -763,7 +961,10 @@ describe('following a deployment until it is live', () => {
 
     cf.hook = null;
     cf.stages = [{ name: 'deploy', status: 'active' }];
-    expect(await failure(deploy(adapter, website()).run)).toMatchObject({ code: 'outcome-unknown', message: expect.stringContaining('took too long') });
+    expect(await failure(deploy(adapter, website()).run)).toMatchObject({
+      code: 'outcome-unknown',
+      message: expect.stringContaining('took too long')
+    });
     expect(cf.requests.filter(isPoll).length).toBeLessThanOrEqual(DEPLOY_WAIT_MS / 1500 + 1);
 
     cf.hook = (r) => (isPoll(r) ? refusal(403, 10000, 'Authentication error') : undefined);
@@ -772,9 +973,14 @@ describe('following a deployment until it is live', () => {
 
   it('fails without a deployment when Cloudflare refuses it outright, saying why without the tokens', async () => {
     const { cf, adapter } = setup();
-    cf.hook = (r) => (isCreate(r) ? refusal(400, 8000096, `Invalid _redirects configuration: line 1 (${TOKEN} ${cf.jwts.at(-1)})`) : undefined);
+    cf.hook = (r) =>
+      isCreate(r) ? refusal(400, 8000096, `Invalid _redirects configuration: line 1 (${TOKEN} ${cf.jwts.at(-1)})`) : undefined;
     const refused = await failure(deploy(adapter, website()).run);
-    expect(refused).toMatchObject({ code: 'failed', message: 'Cloudflare refused to publish to Cloudflare Pages. Cloudflare said: Invalid _redirects configuration: line 1 ([secret] [secret])' });
+    expect(refused).toMatchObject({
+      code: 'failed',
+      message:
+        'Cloudflare refused to publish to Cloudflare Pages. Cloudflare said: Invalid _redirects configuration: line 1 ([secret] [secret])'
+    });
     for (const secret of [TOKEN, ...cf.jwts]) expect(refused.serialized).not.toContain(secret);
     // An upload token where Cloudflare's words are cut short: no part of it is left.
     cf.hook = (r) => (isCreate(r) ? refusal(400, 8000096, `${'x'.repeat(280)} ${cf.jwts.at(-1)}`) : undefined);
@@ -790,7 +996,11 @@ describe('what a Cloudflare Pages project serves (#2656)', () => {
     const { cf, adapter } = setup();
     expect(await adapter.liveDeployment(TOKEN, target)).toBeNull();
     const outcome = await deploy(adapter, website()).run;
-    expect(await adapter.liveDeployment(TOKEN, target)).toEqual({ deployId: outcome.deployId, deployedAt: '2026-11-20T09:30:00.000Z', url: outcome.url });
+    expect(await adapter.liveDeployment(TOKEN, target)).toEqual({
+      deployId: outcome.deployId,
+      deployedAt: '2026-11-20T09:30:00.000Z',
+      url: outcome.url
+    });
     cf.canonical.set('bookshop', 'rolled-back-1');
     expect(await adapter.liveDeployment(TOKEN, target)).toMatchObject({ deployId: 'rolled-back-1' });
     expect((await failure(adapter.liveDeployment(TOKEN, { ...target, siteId: 'gone' }))).code).toBe('not-found');
@@ -799,7 +1009,10 @@ describe('what a Cloudflare Pages project serves (#2656)', () => {
   it('asks before the deployment is made whether the project is still what it was, and makes none when it is not', async () => {
     const { cf, adapter } = setup();
     const stop = new HostingError('failed', 'The project changed.');
-    expect(await failure(deploy(adapter, website(), { beforeLive: () => Promise.reject(stop) }).run)).toMatchObject({ code: 'failed', message: 'The project changed.' });
+    expect(await failure(deploy(adapter, website(), { beforeLive: () => Promise.reject(stop) }).run)).toMatchObject({
+      code: 'failed',
+      message: 'The project changed.'
+    });
     expect(cf.requests.filter(isCreate)).toEqual([]);
   });
 
@@ -814,10 +1027,26 @@ describe('what a Cloudflare Pages project serves (#2656)', () => {
 describe('earlier deployments of a Pages project, and rolling back to one (#3880)', () => {
   const target = { accountId: ACCOUNT, kind: 'pages' as const, siteId: 'bookshop' };
   const base = `/accounts/${ACCOUNT}/pages/projects/bookshop`;
-  const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id.slice(0, 8)}.bookshop-4xk.pages.dev`, environment: 'production', is_skipped: false, created_on: `2026-11-${id.slice(-2)}T10:00:00Z`, latest_stage: { name: 'deploy', status: 'success' }, ...extra });
-  const ids = { a: 'aaaaaaaa-0000-4000-8000-000000000010', b: 'bbbbbbbb-0000-4000-8000-000000000011', c: 'cccccccc-0000-4000-8000-000000000012' };
+  const row = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    url: `https://${id.slice(0, 8)}.bookshop-4xk.pages.dev`,
+    environment: 'production',
+    is_skipped: false,
+    created_on: `2026-11-${id.slice(-2)}T10:00:00Z`,
+    latest_stage: { name: 'deploy', status: 'success' },
+    ...extra
+  });
+  const ids = {
+    a: 'aaaaaaaa-0000-4000-8000-000000000010',
+    b: 'bbbbbbbb-0000-4000-8000-000000000011',
+    c: 'cccccccc-0000-4000-8000-000000000012'
+  };
   /** A project serving `c`, listing `list`, whose rollback puts the deployment asked for live unless `rollback` answers. */
-  function history(cf: ReturnType<typeof setup>['cf'], list: unknown, opts: { rollback?: (id: string) => Response | undefined; follows?: boolean } = {}) {
+  function history(
+    cf: ReturnType<typeof setup>['cf'],
+    list: unknown,
+    opts: { rollback?: (id: string) => Response | undefined; follows?: boolean } = {}
+  ) {
     cf.canonical.set('bookshop', ids.c);
     const asked: string[] = [];
     cf.hook = (r) => {
@@ -835,7 +1064,16 @@ describe('earlier deployments of a Pages project, and rolling back to one (#3880
 
   it('lists the production deployments that finished, newest first, with what the project serves', async () => {
     const { cf, adapter } = setup();
-    history(cf, [row(ids.a), row(ids.c), row(ids.b, { url: 'not an address' }), row('dddddddd-0000-4000-8000-000000000013', { environment: 'preview' }), row('eeeeeeee-0000-4000-8000-000000000014', { is_skipped: true }), row('ffffffff-0000-4000-8000-000000000015', { latest_stage: { name: 'deploy', status: 'failure' } }), row('99999999-0000-4000-8000-000000000016', { latest_stage: { name: 'build', status: 'success' } }), { id: 'bad id!' }]);
+    history(cf, [
+      row(ids.a),
+      row(ids.c),
+      row(ids.b, { url: 'not an address' }),
+      row('dddddddd-0000-4000-8000-000000000013', { environment: 'preview' }),
+      row('eeeeeeee-0000-4000-8000-000000000014', { is_skipped: true }),
+      row('ffffffff-0000-4000-8000-000000000015', { latest_stage: { name: 'deploy', status: 'failure' } }),
+      row('99999999-0000-4000-8000-000000000016', { latest_stage: { name: 'build', status: 'success' } }),
+      { id: 'bad id!' }
+    ]);
     const got = await adapter.listDeployments!(TOKEN, target);
     expect(got.live).toMatchObject({ deployId: ids.c, url: 'https://bookshop-4xk.pages.dev/' });
     expect(got.deployments).toEqual([
@@ -854,7 +1092,9 @@ describe('earlier deployments of a Pages project, and rolling back to one (#3880
   it('offers none for a Worker, and says a list it cannot read or a project gone', async () => {
     const { cf, adapter } = setup();
     expect(await failure(adapter.listDeployments!(TOKEN, { ...target, kind: 'worker' }))).toMatchObject({ code: 'unsupported-target' });
-    expect(await failure(adapter.rollbackDeployment!(TOKEN, { ...target, kind: 'worker' }, ids.a, new AbortController().signal))).toMatchObject({ code: 'unsupported-target' });
+    expect(
+      await failure(adapter.rollbackDeployment!(TOKEN, { ...target, kind: 'worker' }, ids.a, new AbortController().signal))
+    ).toMatchObject({ code: 'unsupported-target' });
     history(cf, { not: 'a list' });
     expect(await failure(adapter.listDeployments!(TOKEN, target))).toMatchObject({ code: 'failed' });
     cf.hook = null;
@@ -864,7 +1104,10 @@ describe('earlier deployments of a Pages project, and rolling back to one (#3880
   it('rolls back with one request, and returns the deployment once the project serves it', async () => {
     const { cf, adapter } = setup();
     const asked = history(cf, []);
-    expect(await adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal)).toMatchObject({ deployId: ids.a, url: 'https://bookshop-4xk.pages.dev/' });
+    expect(await adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal)).toMatchObject({
+      deployId: ids.a,
+      url: 'https://bookshop-4xk.pages.dev/'
+    });
     expect(asked).toEqual([ids.a]);
     expect(cf.requests.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual([`${base}/deployments/${ids.a}/rollback`]);
   });
@@ -872,12 +1115,18 @@ describe('earlier deployments of a Pages project, and rolling back to one (#3880
   it('says a refusal as Cloudflare’s definite answer and a deployment gone as one to choose again, sending it once', async () => {
     const { cf, adapter } = setup();
     const asked = history(cf, [], { rollback: () => refusal(400, 8000068, 'Deployment cannot be rolled back'), follows: false });
-    expect(await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).toMatchObject({ code: 'failed' });
+    expect(await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).toMatchObject({
+      code: 'failed'
+    });
     expect(asked).toEqual([ids.a]);
     history(cf, [], { rollback: () => refusal(404, 8000009, 'Deployment not found'), follows: false });
-    expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).message).toMatch(/no longer has that deployment/);
+    expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).message).toMatch(
+      /no longer has that deployment/
+    );
     history(cf, [], { rollback: () => refusal(403, 10000, 'Authentication error'), follows: false });
-    expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).code).toMatch(/auth-rejected|permission-required/);
+    expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).code).toMatch(
+      /auth-rejected|permission-required/
+    );
     // One POST for each refusal, none of them sent twice.
     expect(cf.requests.filter((r) => r.method === 'POST').length).toBe(3);
   });
@@ -912,7 +1161,9 @@ describe('earlier deployments of a Pages project, and rolling back to one (#3880
     expect(JSON.parse(unknown.serialized).deployId).toBe(ids.a);
     // Taken, but the project serves another after it.
     history(cf, [], { follows: false });
-    expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).message).toMatch(/now serves another/);
+    expect((await failure(adapter.rollbackDeployment!(TOKEN, target, ids.a, new AbortController().signal))).message).toMatch(
+      /now serves another/
+    );
   });
 
   it('sends nothing once called off before it asks, and leaves it unknown when called off after', async () => {
@@ -935,7 +1186,9 @@ describe('calling off a publish to Cloudflare', () => {
     const { cf, adapter } = setup();
     const stop = new AbortController();
     stop.abort();
-    expect(await failure(deploy(adapter, website(), { signal: stop.signal }).run)).toEqual(expect.objectContaining({ code: 'cancelled', message: HOSTING_CANCELLED }));
+    expect(await failure(deploy(adapter, website(), { signal: stop.signal }).run)).toEqual(
+      expect.objectContaining({ code: 'cancelled', message: HOSTING_CANCELLED })
+    );
     expect(cf.requests).toEqual([]);
 
     const later = new AbortController();
@@ -954,7 +1207,9 @@ describe('calling off a publish to Cloudflare', () => {
         return Buffer.from('/a /b 301\n');
       }
     });
-    expect(await failure(deploy(adapter, [file('index.html', 'x'), redirects], { signal: last.signal }).run)).toMatchObject({ code: 'cancelled' });
+    expect(await failure(deploy(adapter, [file('index.html', 'x'), redirects], { signal: last.signal }).run)).toMatchObject({
+      code: 'cancelled'
+    });
     // Called off while the first is read: the second is not read at all.
     const first = new AbortController();
     const headers = file('_headers', '/*\n  X-Frame-Options: DENY\n', {
@@ -964,7 +1219,9 @@ describe('calling off a publish to Cloudflare', () => {
       }
     });
     const second = file('_redirects', '/a /b 301\n');
-    expect(await failure(deploy(adapter, [file('index.html', 'y'), headers, second], { signal: first.signal }).run)).toMatchObject({ code: 'cancelled' });
+    expect(await failure(deploy(adapter, [file('index.html', 'y'), headers, second], { signal: first.signal }).run)).toMatchObject({
+      code: 'cancelled'
+    });
     expect(second.reads).toBe(0);
     expect(cf.deployments).toEqual([]);
     expect(cf.requests.filter(isCreate)).toEqual([]);
@@ -1027,7 +1284,12 @@ describe('calling off a publish to Cloudflare', () => {
 
     // Confirmed live, its answer read, as the author calls it off: kept.
     const after = new AbortController();
-    const live = { id: '0b5c9e2a-1f3d-4e6a-8b7c-00000000beef', environment: 'production', is_skipped: false, latest_stage: { name: 'deploy', status: 'success' } };
+    const live = {
+      id: '0b5c9e2a-1f3d-4e6a-8b7c-00000000beef',
+      environment: 'production',
+      is_skipped: false,
+      latest_stage: { name: 'deploy', status: 'success' }
+    };
     cf.hook = (r) => {
       if (!isCreate(r)) return undefined;
       const res = envelope(live);
@@ -1041,7 +1303,10 @@ describe('calling off a publish to Cloudflare', () => {
       });
       return res;
     };
-    expect(await deploy(adapter, website(), { signal: after.signal }).run).toEqual({ deployId: live.id, url: 'https://bookshop-4xk.pages.dev/' });
+    expect(await deploy(adapter, website(), { signal: after.signal }).run).toEqual({
+      deployId: live.id,
+      url: 'https://bookshop-4xk.pages.dev/'
+    });
     expect(after.signal.aborted).toBe(true);
   });
 });
@@ -1051,20 +1316,29 @@ describe('a file changed after the website was checked', () => {
     const { cf, adapter } = setup();
     let n = 0;
     const changing = file('index.html', 'first', { read: async () => Buffer.from(n++ === 0 ? 'first' : 'second') });
-    expect(await failure(deploy(adapter, [changing]).run)).toMatchObject({ code: 'failed', message: expect.stringContaining('index.html changed after the website was checked') });
+    expect(await failure(deploy(adapter, [changing]).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining('index.html changed after the website was checked')
+    });
     expect(cf.requests.filter((r) => r.path === '/pages/assets/upload')).toEqual([]);
     const gone = file('about.html', 'x', {
       read: async () => {
         throw Object.assign(new Error('ENOENT: no such file or directory, open /Users/someone/build/about.html'), { code: 'ENOENT' });
       }
     });
-    expect(await failure(deploy(adapter, [gone]).run)).toMatchObject({ code: 'failed', message: 'about.html could not be read after the website was checked, so it was not uploaded.' });
+    expect(await failure(deploy(adapter, [gone]).run)).toMatchObject({
+      code: 'failed',
+      message: 'about.html could not be read after the website was checked, so it was not uploaded.'
+    });
     const refused = file('a.html', 'x', {
       read: async () => {
         throw new DeployListError('a.html was swapped for a link, so it was not uploaded.');
       }
     });
-    expect(await failure(deploy(adapter, [refused]).run)).toMatchObject({ code: 'failed', message: 'a.html was swapped for a link, so it was not uploaded.' });
+    expect(await failure(deploy(adapter, [refused]).run)).toMatchObject({
+      code: 'failed',
+      message: 'a.html was swapped for a link, so it was not uploaded.'
+    });
     expect(cf.deployments).toEqual([]);
   });
 
@@ -1078,15 +1352,39 @@ describe('a file changed after the website was checked', () => {
       if (r.path === '/pages/assets/check-missing') writeFileSync(join(root, 'index.html'), `<h1>Swapped</h1>${TOKEN}`);
       return undefined;
     };
-    const result = await deployBuilt({ root, adapter, token: TOKEN, accountId: ACCOUNT, siteId: 'bookshop', secrets: [], signal: new AbortController().signal, stage: () => undefined });
-    expect(result).toEqual({ ok: false, code: 'failed', message: 'index.html changed after the website was checked, so it was not uploaded.' });
+    const result = await deployBuilt({
+      root,
+      adapter,
+      token: TOKEN,
+      accountId: ACCOUNT,
+      siteId: 'bookshop',
+      secrets: [],
+      signal: new AbortController().signal,
+      stage: () => undefined
+    });
+    expect(result).toEqual({
+      ok: false,
+      code: 'failed',
+      message: 'index.html changed after the website was checked, so it was not uploaded.'
+    });
     expect(cf.deployments).toEqual([]);
     expect([...cf.assets.values()].some((a) => a.bytes.includes(TOKEN))).toBe(false);
 
     // Unchanged, the same website goes live, and deployBuilt keeps the address Cloudflare serves it at.
     cf.hook = null;
     writeFileSync(join(root, 'index.html'), '<h1>Checked</h1>');
-    expect(await deployBuilt({ root, adapter, token: TOKEN, accountId: ACCOUNT, siteId: 'bookshop', secrets: [], signal: new AbortController().signal, stage: () => undefined })).toEqual({
+    expect(
+      await deployBuilt({
+        root,
+        adapter,
+        token: TOKEN,
+        accountId: ACCOUNT,
+        siteId: 'bookshop',
+        secrets: [],
+        signal: new AbortController().signal,
+        stage: () => undefined
+      })
+    ).toEqual({
       ok: true,
       outcome: { deployId: '0b5c9e2a-1f3d-4e6a-8b7c-000000000001', url: 'https://bookshop-4xk.pages.dev/' },
       files: 2,

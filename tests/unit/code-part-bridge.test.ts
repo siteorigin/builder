@@ -48,10 +48,23 @@ let browser: Browser;
 let page: Page;
 let frame: Frame;
 
-type Message = { type: string; payload: { chain?: Array<Record<string, unknown>>; selected?: Array<{ x: number; y: number; width: number; height: number }>; hovered?: Array<{ x: number; y: number; width: number; height: number }> } };
+type Message = {
+  type: string;
+  payload: {
+    chain?: Array<Record<string, unknown>>;
+    selected?: Array<{ x: number; y: number; width: number; height: number }>;
+    hovered?: Array<{ x: number; y: number; width: number; height: number }>;
+  };
+};
 const messages = () => page.evaluate<Message[]>(`window.seen`);
-const post = (type: string, payload: object) => page.evaluate(`document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`);
-const boxOf = (id: string) => frame.evaluate<{ x: number; y: number; width: number; height: number }>(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`);
+const post = (type: string, payload: object) =>
+  page.evaluate(
+    `document.querySelector('iframe').contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: ${JSON.stringify(type)}, payload: ${JSON.stringify(payload)} }, '*')`
+  );
+const boxOf = (id: string) =>
+  frame.evaluate<{ x: number; y: number; width: number; height: number }>(
+    `(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`
+  );
 
 describe.skipIf(!browserInstalled)('marked parts of a code component in the preview', () => {
   beforeAll(async () => {
@@ -61,10 +74,16 @@ describe.skipIf(!browserInstalled)('marked parts of a code component in the prev
       const url = new URL(route.request().url());
       if (url.origin === SITE && url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.origin === SITE && url.pathname === '/frame') return route.fulfill({ contentType: 'text/html', body: FRAME });
-      if (url.origin === HOST) return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>` });
+      if (url.origin === HOST)
+        return route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/frame" style="border:0;width:700px;height:400px"></iframe></body>`
+        });
       return route.abort();
     });
-    await page.addInitScript(`if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`);
+    await page.addInitScript(
+      `if (location.origin === '${HOST}') { window.seen = []; window.addEventListener('message', (e) => { if (e.data && e.data.sessionId === 'so-test') window.seen.push({ type: e.data.type, payload: e.data.payload }); }); }`
+    );
     await page.goto(`${HOST}/`);
     frame = page.frames().find((f) => f.name() === 'so-test')!;
     await frame.waitForSelector('html[data-so-editing]', { state: 'attached' });
@@ -78,21 +97,27 @@ describe.skipIf(!browserInstalled)('marked parts of a code component in the prev
     await page.evaluate(`window.seen = []`);
     const t1 = await boxOf('t1');
     await page.mouse.click(t1.x + 5, t1.y + 5);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain).toEqual([
-      { ctx: 'page:p', node: 'calc1', items: '', part: 'total', tag: 'output' },
-      { ctx: 'page:p', node: 'calc1', items: '', tag: 'div', code: true }
-    ]);
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain)
+      .toEqual([
+        { ctx: 'page:p', node: 'calc1', items: '', part: 'total', tag: 'output' },
+        { ctx: 'page:p', node: 'calc1', items: '', tag: 'div', code: true }
+      ]);
     // A marker inside the content placed in the slot is that content's: the click names the Button, never the
     // calculator's "total".
     await page.evaluate(`window.seen = []`);
     const stray = await boxOf('stray');
     await page.mouse.click(stray.x + 2, stray.y + 2);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.map((d) => d.part ?? d.node)).toEqual(['btn', 'extras', 'calc1']);
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.map((d) => d.part ?? d.node))
+      .toEqual(['btn', 'extras', 'calc1']);
     // A part named by the class its placement gave it, as the preview gives a declared part.
     await page.evaluate(`window.seen = []`);
     const n2 = await boxOf('n2');
     await page.mouse.click(n2.x + 3, n2.y + 3);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0]).toEqual({ ctx: 'page:p', node: 'calc2', items: '', part: 'note', tag: 'p' });
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0])
+      .toEqual({ ctx: 'page:p', node: 'calc2', items: '', part: 'note', tag: 'p' });
     // The author's own marker names the part over any class.
     await page.evaluate(`window.seen = []`);
     const both = await boxOf('both');
@@ -117,7 +142,11 @@ describe.skipIf(!browserInstalled)('marked parts of a code component in the prev
     await page.mouse.move(t2.x + 5, t2.y + 5);
     await page.mouse.move(s2.x + s2.width - 5, s2.y + s2.height - 3);
     await page.mouse.move(n2.x + 5, n2.y + 5);
-    await expect.poll(async () => (await messages()).filter((m) => m.type === 'hover').map((m) => m.payload.chain?.[0]?.part ?? m.payload.chain?.[0]?.node)).toEqual(['total', 'calc2', 'note']);
+    await expect
+      .poll(async () =>
+        (await messages()).filter((m) => m.type === 'hover').map((m) => m.payload.chain?.[0]?.part ?? m.payload.chain?.[0]?.node)
+      )
+      .toEqual(['total', 'calc2', 'note']);
   });
 
   it('names a link given two parts by the last, and outlines it as either (#1492)', async () => {
@@ -126,7 +155,9 @@ describe.skipIf(!browserInstalled)('marked parts of a code component in the prev
     await page.evaluate(`window.seen = []`);
     const nl2 = await boxOf('nl2');
     await page.mouse.click(nl2.x + 3, nl2.y + 3);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0]).toEqual({ ctx: 'shell:header', node: 'hdr', items: '', part: 'linkCurrent', tag: 'a' });
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0])
+      .toEqual({ ctx: 'shell:header', node: 'hdr', items: '', part: 'linkCurrent', tag: 'a' });
     const nl1 = await boxOf('nl1');
     // Every menu link, the current one too, since every link's styles reach it.
     await post('track', { selected: { ctx: 'shell:header', node: 'hdr', items: '', part: 'link' } });
@@ -170,19 +201,25 @@ describe.skipIf(!browserInstalled)('marked parts of a code component in the prev
     await page.evaluate(`window.seen = []`);
     const c2 = await boxOf('c2');
     await page.mouse.click(c2.x + c2.width - 4, c2.y + 3);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0]).toEqual({ ctx: 'page:p', node: 'plans', items: '', part: 'card', partItem: 'p_two', tag: 'li' });
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0])
+      .toEqual({ ctx: 'page:p', node: 'plans', items: '', part: 'card', partItem: 'p_two', tag: 'li' });
     // A part inside the card names its own item, by its own class; one whose class names no item, none.
     await page.evaluate(`window.seen = []`);
     const nm2 = await boxOf('nm2');
     await page.mouse.click(nm2.x + 2, nm2.y + 2);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.slice(0, 2)).toEqual([
-      { ctx: 'page:p', node: 'plans', items: '', part: 'name', partItem: 'p_two', tag: 'b' },
-      { ctx: 'page:p', node: 'plans', items: '', part: 'card', partItem: 'p_two', tag: 'li' }
-    ]);
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.slice(0, 2))
+      .toEqual([
+        { ctx: 'page:p', node: 'plans', items: '', part: 'name', partItem: 'p_two', tag: 'b' },
+        { ctx: 'page:p', node: 'plans', items: '', part: 'card', partItem: 'p_two', tag: 'li' }
+      ]);
     await page.evaluate(`window.seen = []`);
     const c3 = await boxOf('c3');
     await page.mouse.click(c3.x + 3, c3.y + 3);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0]).toEqual({ ctx: 'page:p', node: 'plans', items: '', part: 'card', tag: 'li' });
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0])
+      .toEqual({ ctx: 'page:p', node: 'plans', items: '', part: 'card', tag: 'li' });
     // An item ID with a comma is written escaped, as the editor's item paths are, and found again the same way.
     await page.evaluate(`window.seen = []`);
     const c1 = await boxOf('c1');
@@ -202,14 +239,20 @@ describe.skipIf(!browserInstalled)('marked parts of a code component in the prev
     await page.evaluate(`window.seen = []`);
     const r2a = await boxOf('r2a');
     await page.mouse.click(r2a.x + 3, r2a.y + 3);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0]).toEqual({ ctx: 'page:p', node: 'looped', items: 'r2', part: 'card', partItem: 'a', tag: 'li' });
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0])
+      .toEqual({ ctx: 'page:p', node: 'looped', items: 'r2', part: 'card', partItem: 'a', tag: 'li' });
     await post('track', { selected: { ctx: 'page:p', node: 'looped', items: 'r2', part: 'card', partItem: 'a' } });
     await expect.poll(async () => (await messages()).filter((m) => m.type === 'rects').at(-1)?.payload.selected).toEqual([r2a]);
     // A class the map gives another part names no item of this one; a new map is read again.
-    await frame.evaluate(`document.querySelector('[data-so-node="looped"][data-so-items="r2"]').setAttribute('data-so-part-items', '{"so-oi-lll":["name","a"]}')`);
+    await frame.evaluate(
+      `document.querySelector('[data-so-node="looped"][data-so-items="r2"]').setAttribute('data-so-part-items', '{"so-oi-lll":["name","a"]}')`
+    );
     await page.evaluate(`window.seen = []`);
     await page.mouse.click(r2a.x + 3, r2a.y + 3);
-    await expect.poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0]).toEqual({ ctx: 'page:p', node: 'looped', items: 'r2', part: 'card', tag: 'li' });
+    await expect
+      .poll(async () => (await messages()).find((m) => m.type === 'select')?.payload.chain?.[0])
+      .toEqual({ ctx: 'page:p', node: 'looped', items: 'r2', part: 'card', tag: 'li' });
   });
 
   it('outlines a placement whose only content is an image in a <picture>, which lays out no box of its own', async () => {
@@ -223,7 +266,13 @@ describe.skipIf(!browserInstalled)('marked parts of a code component in the prev
 
   it('measures a placement through boxless wrappers, even a form whose control is named "children"', async () => {
     await page.evaluate(`window.seen = []`);
-    await post('measure', { requestId: 'm1', descs: [{ ctx: 'page:p', node: 'photo', items: '' }, { ctx: 'page:p', node: 'formy', items: '' }] });
+    await post('measure', {
+      requestId: 'm1',
+      descs: [
+        { ctx: 'page:p', node: 'photo', items: '' },
+        { ctx: 'page:p', node: 'formy', items: '' }
+      ]
+    });
     const [pic, input] = [await boxOf('pic'), await boxOf('formy-input')];
     await expect
       .poll(async () => ((await messages()).find((m) => m.type === 'measured')?.payload as { rects?: unknown[] } | undefined)?.rects)

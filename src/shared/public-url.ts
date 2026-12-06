@@ -21,13 +21,14 @@ const SEGMENT = /^[\w.-]+$/;
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 /** Ports browsers refuse to open whatever the URL parser says (the Fetch Standard's "bad ports"). */
 export const BLOCKED_PORTS: ReadonlySet<number> = new Set([
-  0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427,
-  465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666,
-  6667, 6668, 6669, 6679, 6697, 10080
+  0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117,
+  119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636,
+  989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080
 ]);
 const NEEDS_HOST = 'The public URL needs a host name after https://, such as https://example.com.';
 
-const refuse = (message: string, suggestion?: string): PublicUrlCheck => (suggestion ? { ok: false, message, suggestion } : { ok: false, message });
+const refuse = (message: string, suggestion?: string): PublicUrlCheck =>
+  suggestion ? { ok: false, message, suggestion } : { ok: false, message };
 
 /**
  * Check a public URL with the parser browsers and the site build use (WHATWG URL), and give back the form the site
@@ -63,10 +64,13 @@ function checkAddress(input: string, site: boolean): PublicUrlCheck {
   if (http && !(site && privateHost(text))) {
     // A port named for plain http ("http://host:8080") is no port to offer https on.
     const meant = /^http:\/\/[^/?#]*:\d*(?:[/?#]|$)/i.test(text) ? null : checkAddress(text.replace(/^http:/i, 'https:'), site);
-    const message = site ? 'Change http:// to https://, which browsers expect of a published site. Only an address on a private network, such as http://intranet.local, can use http://.' : 'Change http:// to https://, which browsers expect of a published site.';
+    const message = site
+      ? 'Change http:// to https://, which browsers expect of a published site. Only an address on a private network, such as http://intranet.local, can use http://.'
+      : 'Change http:// to https://, which browsers expect of a published site.';
     return refuse(message, meant?.ok ? meant.url : undefined);
   }
-  if (!http && scheme.toLowerCase() !== 'https') return refuse(`The public URL must start with ${site ? 'https:// (or http:// on a private network)' : 'https://'}, not ${scheme}:.`);
+  if (!http && scheme.toLowerCase() !== 'https')
+    return refuse(`The public URL must start with ${site ? 'https:// (or http:// on a private network)' : 'https://'}, not ${scheme}:.`);
   const prefix = http ? 'http' : 'https';
   if (!new RegExp(`^${prefix}://`, 'i').test(text)) return refuse(`Write ${prefix}:// with two slashes before the host name.`);
   const parts = new RegExp(`^${prefix}://([^/?#]*)([^?#]*)`, 'i').exec(text);
@@ -83,7 +87,10 @@ function checkAddress(input: string, site: boolean): PublicUrlCheck {
     if (port === '') return refuse('Add the port number after “:”, or remove the “:”.');
     if (!/^\d+$/.test(port)) return refuse(`The port “${port}” is not a number.`);
     if (Number(port) < 1 || Number(port) > 65535) return refuse(`The port ${port} is not valid. Use a port from 1 to 65535.`);
-    if (BLOCKED_PORTS.has(Number(port))) return refuse(`Browsers refuse to open web pages on port ${Number(port)}. Use another port, or leave it out for the usual ${http ? 80 : 443}.`);
+    if (BLOCKED_PORTS.has(Number(port)))
+      return refuse(
+        `Browsers refuse to open web pages on port ${Number(port)}. Use another port, or leave it out for the usual ${http ? 80 : 443}.`
+      );
   }
   const path = checkPath(rawPath);
   if (typeof path !== 'string') return path;
@@ -95,7 +102,8 @@ function checkAddress(input: string, site: boolean): PublicUrlCheck {
   }
   // The parser takes some names DNS can't have ("exa_mple.com"); an IP address is already checked by it.
   const name = url.hostname.replace(/\.$/, '');
-  if (!name.startsWith('[') && !name.split('.').every((l) => LABEL.test(l))) return refuse(`“${host}” is not a host name browsers can open.`);
+  if (!name.startsWith('[') && !name.split('.').every((l) => LABEL.test(l)))
+    return refuse(`“${host}” is not a host name browsers can open.`);
   const normalized = url.origin + path;
   if (normalized.length > PUBLIC_URL_MAX) return refuse(`The public URL can be at most ${PUBLIC_URL_MAX} characters.`);
   return { ok: true, url: normalized };
@@ -165,7 +173,14 @@ function privateHost(text: string): boolean {
 
 /** This computer (127/8), private (10/8, 172.16/12, 192.168/16), link-local (169.254/16) and shared (100.64/10) IPv4 addresses. */
 function privateV4([a, b]: number[]): boolean {
-  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  return (
+    a === 127 ||
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
 }
 
 /** Text with no https:// in front: an ordinary host name ("kloof.example") is offered with it added. */
@@ -173,7 +188,11 @@ function withoutScheme(text: string, site: boolean): PublicUrlCheck {
   const host = /^[^/:?#]*/.exec(text)![0];
   const meant = host.includes('.') && !text.startsWith('/') ? checkAddress(`https://${text}`, site) : null;
   if (meant?.ok) return refuse(`Start the public URL with https://, as in ${meant.url}.`, meant.url);
-  return refuse(site ? 'Enter the full address, starting with https://, such as https://example.com, or only the folder the site is served from, such as /handbook.' : 'Enter the full address, starting with https://, such as https://example.com.');
+  return refuse(
+    site
+      ? 'Enter the full address, starting with https://, such as https://example.com, or only the folder the site is served from, such as /handbook.'
+      : 'Enter the full address, starting with https://, such as https://example.com.'
+  );
 }
 
 /**
@@ -226,7 +245,8 @@ export function placeholderHost(address: string): { host: string; kind: 'placeho
   if (!host) return null;
   const tld = host.slice(host.lastIndexOf('.') + 1);
   if (tld === 'localhost' || isLoopbackHost(host)) return { host, kind: 'local' };
-  if (RESERVED_TLDS.includes(tld) || EXAMPLE_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) return { host, kind: 'placeholder' };
+  if (RESERVED_TLDS.includes(tld) || EXAMPLE_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`)))
+    return { host, kind: 'placeholder' };
   return null;
 }
 

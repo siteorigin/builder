@@ -6,7 +6,17 @@ import { applyOperations } from '@pipeline/apply';
 import { P } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
 import { withManaged } from './fixtures/component-contract-designs';
-import { clickTargetIn, definitionPick, descOf, listPropFor, placementsOn, resolveRef, selectionFromChain, throughPlacement, toDefinitionRef } from '@shared/model';
+import {
+  clickTargetIn,
+  definitionPick,
+  descOf,
+  listPropFor,
+  placementsOn,
+  resolveRef,
+  selectionFromChain,
+  throughPlacement,
+  toDefinitionRef
+} from '@shared/model';
 
 /**
  * The business starter, its Split hero and Services grid the managed designs of their contracts
@@ -38,7 +48,12 @@ function cards() {
   // What the bridge reports for a click on a card's heading: innermost first, every marked element up to the
   // section, the section's own Container part (which holds its slot) included.
   const inner = s.components[(s.pages[pageId].nodes[section] as InstanceNode).definitionId].parts.container.nodeId;
-  const chainTo = (card: string) => [descOf(s, at([card], heading)), descOf(s, at([], card)), descOf(s, at([section], inner)), descOf(s, at([], section))];
+  const chainTo = (card: string) => [
+    descOf(s, at([card], heading)),
+    descOf(s, at([], card)),
+    descOf(s, at([section], inner)),
+    descOf(s, at([], section))
+  ];
   return { s, owner, pageId, section, card1, card2, defId, heading, hero, at, chainTo };
 }
 
@@ -69,16 +84,26 @@ describe('a click held while a save reaches the page (#755)', () => {
     const pageId = s.site.homePageId;
     const owner = { kind: 'page' as const, id: pageId };
     const hero = s.pages[pageId].nodes[s.pages[pageId].rootIds[0]] as InstanceNode;
-    const heroChain = ['heading', 'content', 'grid', 'inner', 'root'].map((id) => descOf(s, { owner, instancePath: [hero.id], nodeId: id }));
+    const heroChain = ['heading', 'content', 'grid', 'inner', 'root'].map((id) =>
+      descOf(s, { owner, instancePath: [hero.id], nodeId: id })
+    );
     expect(clickTargetIn(s, heroChain)).toBe(true);
-    const gridPage = Object.keys(s.pages).find((id) => Object.values(s.pages[id].nodes).some((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid'))!;
+    const gridPage = Object.keys(s.pages).find((id) =>
+      Object.values(s.pages[id].nodes).some((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid')
+    )!;
     const gridOwner = { kind: 'page' as const, id: gridPage };
-    const grid = Object.values(s.pages[gridPage].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid') as InstanceNode;
+    const grid = Object.values(s.pages[gridPage].nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid'
+    ) as InstanceNode;
     const def = s.components[grid.definitionId];
     const prop = listPropFor(def, 'card-title')!;
     const item = (grid.props[prop] as Array<{ id: string }>)[0].id;
     const part = (nodeId: string): ElementRef => ({ owner: gridOwner, instancePath: [grid.id], nodeId, itemPath: [item] });
-    const chain = [descOf(s, part('card-title')), descOf(s, part('card')), descOf(s, { owner: gridOwner, instancePath: [], nodeId: grid.id })];
+    const chain = [
+      descOf(s, part('card-title')),
+      descOf(s, part('card')),
+      descOf(s, { owner: gridOwner, instancePath: [], nodeId: grid.id })
+    ];
     expect(clickTargetIn(s, chain)).toBe(true);
     s = applyOperations(s, [{ type: 'instance.listRemove', owner: gridOwner, nodeId: grid.id, prop, itemId: item }]).state;
     expect(clickTargetIn(s, chain)).toBe(false);
@@ -119,8 +144,12 @@ describe('canvas selection steps in one level per click', () => {
 
   it('moves between parts of one repeated item at the part level', () => {
     let s: ProjectState = starter();
-    const pageId = Object.keys(s.pages).find((id) => Object.values(s.pages[id].nodes).some((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid'))!;
-    const grid = Object.values(s.pages[pageId].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid') as InstanceNode;
+    const pageId = Object.keys(s.pages).find((id) =>
+      Object.values(s.pages[id].nodes).some((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid')
+    )!;
+    const grid = Object.values(s.pages[pageId].nodes).find(
+      (n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'features.grid'
+    ) as InstanceNode;
     const def = s.components[grid.definitionId];
     const item = (grid.props[listPropFor(def, 'card-title')!] as Array<{ id: string }>)[0].id;
     const owner = { kind: 'page' as const, id: pageId };
@@ -222,12 +251,17 @@ describe('editing a component everywhere', () => {
     const footer = projectDesign(s, {
       componentId: 'project.footer',
       name: 'Footer',
-      properties: { links: P.list('Links', 'Link', fields, [{ label: 'About' }]), social: P.list('Social links', 'Social link', fields, [{ label: 'Instagram' }]) },
+      properties: {
+        links: P.list('Links', 'Link', fields, [{ label: 'About' }]),
+        social: P.list('Social links', 'Social link', fields, [{ label: 'Instagram' }])
+      },
       parts: {},
       build: (b) =>
         b.el('root', 'footer', {}, [
           b.el('pages', 'ul', {}, [b.repeat('page-links', 'links', [b.link('page-link', { $item: 'link' }, { $item: 'label' }, 'text')])]),
-          b.el('socials', 'ul', {}, [b.repeat('social-links', 'social', [b.link('social-link', { $item: 'link' }, { $item: 'label' }, 'text')])])
+          b.el('socials', 'ul', {}, [
+            b.repeat('social-links', 'social', [b.link('social-link', { $item: 'link' }, { $item: 'label' }, 'text')])
+          ])
         ])
     });
     const repeats = Object.values(footer.tree!.nodes).filter((n) => n.kind === 'repeat');

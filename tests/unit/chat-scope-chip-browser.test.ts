@@ -3,15 +3,15 @@
  * a real browser with the real Chat.css: "Buying Historic Stone Houses in the Luberon · this post" keeps "this post"
  * whole, while a selection's long page name still gives way before its short "everywhere" suffix is cut.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { chromium, type Browser } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 // Read, not imported: Vitest hands a stylesheet's ?raw import over empty.
-const css = readFileSync(resolve("src/renderer/src/panels/Chat.css"), "utf8");
+const css = readFileSync(resolve('src/renderer/src/panels/Chat.css'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
-const TITLE = "Buying Historic Stone Houses in the Luberon";
+const TITLE = 'Buying Historic Stone Houses in the Luberon';
 
 const chip = (extra: string, name: string, where: string) =>
   `<span class="chip scope-chip${extra}"><svg></svg><span class="ellipsis">${name}</span><span class="scope-where ellipsis">${where}</span></span>`;
@@ -19,15 +19,15 @@ const page = (width: number) => `<!doctype html><style>${css}
   body { margin: 0; font: 13px/1.5 sans-serif; }
   .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .composer { width: ${width}px; } .composer-context { display: flex; }
-</style><div class="composer"><div class="composer-context">${chip(" keep-where", TITLE, "this post")}</div>
-<div class="composer-context">${chip("", "Selected heading", "A page with a very long name that cannot fit anywhere")}</div></div>`;
+</style><div class="composer"><div class="composer-context">${chip(' keep-where', TITLE, 'this post')}</div>
+<div class="composer-context">${chip('', 'Selected heading', 'A page with a very long name that cannot fit anywhere')}</div></div>`;
 
-describe.skipIf(!browserInstalled)("composer scope chip, in a browser", () => {
+describe.skipIf(!browserInstalled)('composer scope chip, in a browser', () => {
   let browser: Browser;
   beforeAll(async () => {
     browser = await chromium.launch({
       headless: true,
-      executablePath: chromium.executablePath(),
+      executablePath: chromium.executablePath()
     });
   });
   afterAll(async () => {

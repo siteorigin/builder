@@ -15,7 +15,8 @@ import { findTheme } from '@catalogue/index';
  * copied, with how many links to its site's own pages it left out and the collections its designs read (named as that
  * site names them). Or why it can't go into another project, when it can't travel.
  */
-export type ComponentCapture = { ok: true; pkg: ComponentPackage; links: number; collections: PackageCollection[] } | { ok: false; message: string };
+export type ComponentCapture =
+  { ok: true; pkg: ComponentPackage; links: number; collections: PackageCollection[] } | { ok: false; message: string };
 
 /**
  * The app's one clipboard for the editor's Copy (#3467), held here so it outlives the project it was copied in and the
@@ -32,7 +33,11 @@ export class AppClipboard {
    * Take a Copy in its place in line: `run` takes it, and `toHold` says what of its answer to hold (null when it was
    * refused), `capture` what a component's copy captured for another project (#3475). Resolves to `run`'s answer.
    */
-  async copy<R>(run: () => R | Promise<R>, toHold: (answer: R) => HeldCopy | null, capture?: (answer: R) => ComponentCapture | undefined): Promise<R> {
+  async copy<R>(
+    run: () => R | Promise<R>,
+    toHold: (answer: R) => HeldCopy | null,
+    capture?: (answer: R) => ComponentCapture | undefined
+  ): Promise<R> {
     const seq = ++this.asked;
     const answer = await run();
     const copy = toHold(answer);
@@ -52,7 +57,9 @@ export class AppClipboard {
   /** The component copy `id`, with what it captured, while it is the one held (#3475); null once anything else is. */
   component(id: string): { copy: ComponentCopy; capture?: ComponentCapture } | null {
     const held = this.held;
-    return held?.copy.kind === 'component' && held.copy.id === id ? { copy: held.copy, ...(held.capture ? { capture: held.capture } : {}) } : null;
+    return held?.copy.kind === 'component' && held.copy.id === id
+      ? { copy: held.copy, ...(held.capture ? { capture: held.capture } : {}) }
+      : null;
   }
 }
 
@@ -61,17 +68,26 @@ export class AppClipboard {
  * Paste to place again (shared/api HeldCopy), with the role Insert places it by, which a project without it can't work
  * out. One the project does not have, or the shared header and footer (which no page places), is refused.
  */
-export function componentCopy(state: ProjectState, dir: string, definitionId: string): { ok: true; copy: ComponentCopy } | { ok: false; message: string } {
+export function componentCopy(
+  state: ProjectState,
+  dir: string,
+  definitionId: string
+): { ok: true; copy: ComponentCopy } | { ok: false; message: string } {
   const installed = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
   // One of the site's theme the project hasn't installed yet, from the Components tab (#3473): a paste installs the
   // theme's original with its placement.
   const listed = installed ? undefined : catalogueDefinition(state, definitionId);
   const def = installed ?? listed;
   if (!def) return { ok: false, message: 'That component is no longer in this project.' };
-  if (def.category === 'shell') return { ok: false, message: `The ${def.name.toLowerCase()} is shared by the pages that show it, so it isn’t copied.` };
+  if (def.category === 'shell')
+    return { ok: false, message: `The ${def.name.toLowerCase()} is shared by the pages that show it, so it isn’t copied.` };
   // Installed from a theme: the theme's original, which a paste into another project using that theme places as that
   // project's own version of it (#3480).
-  const theme = listed?.componentId ? catalogueOrigin(state, listed, listed.componentId) : def.owner === 'theme' && def.componentId ? themeOrigin(state, def, def.componentId) : undefined;
+  const theme = listed?.componentId
+    ? catalogueOrigin(state, listed, listed.componentId)
+    : def.owner === 'theme' && def.componentId
+      ? themeOrigin(state, def, def.componentId)
+      : undefined;
   const origin = originOf(def, state.manifest.projectId);
   return {
     ok: true,
@@ -106,6 +122,14 @@ function themeOrigin(state: ProjectState, def: ComponentDefinition, componentId:
   const packId = def.provenance?.pack ?? state.site.themeId;
   const lock = Object.hasOwn(state.themeLock.components, def.id) ? state.themeLock.components[def.id] : undefined;
   const hash = definitionHash(def);
-  const origin: ThemeOrigin = { packId, packName: findTheme(packId)?.name ?? packId, componentId, version: lock?.version ?? def.provenance?.packVersion ?? '', hash };
-  return lock?.hash === hash ? { origin } : { origin, stays: `Its design was changed outside the ${origin.packName} theme, so it is no longer the theme’s own ${def.name}.` };
+  const origin: ThemeOrigin = {
+    packId,
+    packName: findTheme(packId)?.name ?? packId,
+    componentId,
+    version: lock?.version ?? def.provenance?.packVersion ?? '',
+    hash
+  };
+  return lock?.hash === hash
+    ? { origin }
+    : { origin, stays: `Its design was changed outside the ${origin.packName} theme, so it is no longer the theme’s own ${def.name}.` };
 }

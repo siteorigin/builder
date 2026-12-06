@@ -13,8 +13,17 @@ let lib: {
   rebuildOffer: (s: unknown, def: ComponentDefinition) => Offer;
   rebuildSaid: (s: unknown, def: ComponentDefinition | null) => string | null;
   rebuildRequest: (name: string, change: string) => string;
-  rebuildRequestContext: (state: unknown, def: { id: string; name: string }, view: { pageId: string | null; viewport: number }, placement?: { owner: { kind: string; id: string }; nodeId: string }) => ChatContext;
-  sendRebuild: (def: { id: string; name: string }, change: string, placement?: { owner: { kind: string; id: string }; nodeId: string }) => boolean;
+  rebuildRequestContext: (
+    state: unknown,
+    def: { id: string; name: string },
+    view: { pageId: string | null; viewport: number },
+    placement?: { owner: { kind: string; id: string }; nodeId: string }
+  ) => ChatContext;
+  sendRebuild: (
+    def: { id: string; name: string },
+    change: string,
+    placement?: { owner: { kind: string; id: string }; nodeId: string }
+  ) => boolean;
   rebuildChangeOf: (text: string, name: string) => string;
   openRebuild: (def: { id: string }, change?: string, placement?: { owner: { kind: string; id: string }; nodeId: string }) => void;
   openComparison: (from: string, definitionId: string, start?: { owner: { kind: string; id: string }; nodeId: string }) => boolean;
@@ -27,12 +36,20 @@ const theme = (componentId: string) => catalogueComponent(state.site.themeId, co
 /** The editor over this computer's project, or a guest's view of another's. */
 function shown(opts: { role?: 'viewer' | 'collaborator'; ai?: boolean; content?: boolean; readOnly?: boolean } = {}) {
   const st = opts.content ? { ...state, manifest: { ...state.manifest, editingMode: 'content' } } : state;
-  const remote = opts.role ? { phase: 'admitted', joinId: 'join-1', role: opts.role, projectName: 'Acme', participants: [] } : { phase: 'idle', ended: null };
+  const remote = opts.role
+    ? { phase: 'admitted', joinId: 'join-1', role: opts.role, projectName: 'Acme', participants: [] }
+    : { phase: 'idle', ended: null };
   store.setState({
     remote,
-    remoteAi: opts.role === 'collaborator' ? { joinId: 'join-1', access: { allowed: true, turnsLeft: null }, turns: [], activeRunId: null } : null,
+    remoteAi:
+      opts.role === 'collaborator' ? { joinId: 'join-1', access: { allowed: true, turnsLeft: null }, turns: [], activeRunId: null } : null,
     settings: { ...(store.getState().settings as object), ai: { enabled: opts.ai !== false } },
-    snapshot: { state: st, revision: 1, workspaceKey: opts.role ? 'remote:join-1' : 'w1', readOnly: opts.readOnly ? { reason: 'Read-only', canUnlock: true } : null } as unknown as ProjectSnapshot
+    snapshot: {
+      state: st,
+      revision: 1,
+      workspaceKey: opts.role ? 'remote:join-1' : 'w1',
+      readOnly: opts.readOnly ? { reason: 'Read-only', canUnlock: true } : null
+    } as unknown as ProjectSnapshot
   });
   return store.getState();
 }
@@ -73,7 +90,9 @@ describe('Make it my own in the editor (#3478)', () => {
   it('asks the chat in the author’s words, about the whole site and the one section, with nothing selected', () => {
     const hero = theme('hero.centered');
     expect(lib.rebuildRequest(hero.name, '')).toBe(`Make “${hero.name}” my own, matching it as it is.`);
-    expect(lib.rebuildRequest(hero.name, '  A dark background\nand stacked buttons ')).toBe(`Make “${hero.name}” my own: A dark background and stacked buttons`);
+    expect(lib.rebuildRequest(hero.name, '  A dark background\nand stacked buttons ')).toBe(
+      `Make “${hero.name}” my own: A dark background and stacked buttons`
+    );
     const home = state.site.homePageId;
     expect(lib.rebuildRequestContext(state, hero, { pageId: 'pg_gone', viewport: 1280 })).toEqual({
       pageId: home,
@@ -100,10 +119,18 @@ describe('Make it my own in the editor (#3478)', () => {
     shown();
     store.setState({ modal: { kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1' }, pageId: home, viewport: 390 });
     expect(lib.sendRebuild(hero, 'Make it dark')).toBe(true);
-    const s = store.getState() as { modal: unknown; aiOpen: boolean; chatRequest: { text: string; context: ChatContext; workspaceKey: string } };
+    const s = store.getState() as {
+      modal: unknown;
+      aiOpen: boolean;
+      chatRequest: { text: string; context: ChatContext; workspaceKey: string };
+    };
     expect(s.modal).toBeNull();
     expect(s.aiOpen).toBe(true);
-    expect(s.chatRequest).toMatchObject({ text: `Make “${hero.name}” my own: Make it dark`, workspaceKey: 'w1', context: { task: 'rebuild', rebuild: { definitionId: hero.id }, viewport: 390, pageId: home } });
+    expect(s.chatRequest).toMatchObject({
+      text: `Make “${hero.name}” my own: Make it dark`,
+      workspaceKey: 'w1',
+      context: { task: 'rebuild', rebuild: { definitionId: hero.id }, viewport: 390, pageId: home }
+    });
   });
 
   it('reads back the change a request asked for, and opens its dialog again with it', () => {
@@ -113,7 +140,12 @@ describe('Make it my own in the editor (#3478)', () => {
     expect(lib.rebuildChangeOf('Something else entirely', hero.name)).toBe('');
     shown();
     lib.openRebuild(hero, 'A dark background');
-    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', change: 'A dark background' });
+    expect(store.getState().modal).toEqual({
+      kind: 'rebuild-component',
+      definitionId: hero.id,
+      workspaceKey: 'w1',
+      change: 'A dark background'
+    });
     lib.openRebuild(hero);
     expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1' });
   });
@@ -124,10 +156,19 @@ describe('Make it my own in the editor (#3478)', () => {
     // What the author is writing in the box stays there.
     const draft = { c1: 'Half a thought' };
     store.setState({ conversation: { id: 'c1', messages: [] }, chatDrafts: draft });
-    const putBack = (await load('../../src/renderer/src/panels/chat/putBack')) as { putBackRequest: (id: string, request: { text: string; context: ChatContext }, confirmBody: string) => Promise<boolean> };
+    const putBack = (await load('../../src/renderer/src/panels/chat/putBack')) as {
+      putBackRequest: (id: string, request: { text: string; context: ChatContext }, confirmBody: string) => Promise<boolean>;
+    };
     const context = lib.rebuildRequestContext(state, hero, { pageId: null, viewport: 1280 });
-    expect(await putBack.putBackRequest('c1', { text: lib.rebuildRequest(hero.name, 'A dark background'), context }, 'Replace?')).toBe(true);
-    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', change: 'A dark background' });
+    expect(await putBack.putBackRequest('c1', { text: lib.rebuildRequest(hero.name, 'A dark background'), context }, 'Replace?')).toBe(
+      true
+    );
+    expect(store.getState().modal).toEqual({
+      kind: 'rebuild-component',
+      definitionId: hero.id,
+      workspaceKey: 'w1',
+      change: 'A dark background'
+    });
     expect(store.getState().chatDrafts).toBe(draft);
   });
 
@@ -144,18 +185,58 @@ describe('Make it my own in the editor (#3478)', () => {
     // Still nothing selected: the run is about the component, never the placement.
     expect(sent.context.selection).toBeNull();
     store.setState({ conversation: { id: 'c1', messages: [] }, chatDrafts: {} });
-    const putBack = (await load('../../src/renderer/src/panels/chat/putBack')) as { putBackRequest: (id: string, request: { text: string; context: ChatContext }, confirmBody: string) => Promise<boolean> };
+    const putBack = (await load('../../src/renderer/src/panels/chat/putBack')) as {
+      putBackRequest: (id: string, request: { text: string; context: ChatContext }, confirmBody: string) => Promise<boolean>;
+    };
     expect(await putBack.putBackRequest('c1', sent, 'Replace?')).toBe(true);
-    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', change: 'Make it dark', placement });
+    expect(store.getState().modal).toEqual({
+      kind: 'rebuild-component',
+      definitionId: hero.id,
+      workspaceKey: 'w1',
+      change: 'Make it dark',
+      placement
+    });
     // One that isn't a placement (a hand-edited conversation) is left out.
-    expect(await putBack.putBackRequest('c1', { ...sent, context: { ...sent.context, rebuild: { definitionId: hero.id, name: hero.name, placement: { owner: 'home', nodeId: 3 } } } as unknown as ChatContext }, 'Replace?')).toBe(true);
-    expect(store.getState().modal).toEqual({ kind: 'rebuild-component', definitionId: hero.id, workspaceKey: 'w1', change: 'Make it dark' });
+    expect(
+      await putBack.putBackRequest(
+        'c1',
+        {
+          ...sent,
+          context: {
+            ...sent.context,
+            rebuild: { definitionId: hero.id, name: hero.name, placement: { owner: 'home', nodeId: 3 } }
+          } as unknown as ChatContext
+        },
+        'Replace?'
+      )
+    ).toBe(true);
+    expect(store.getState().modal).toEqual({
+      kind: 'rebuild-component',
+      definitionId: hero.id,
+      workspaceKey: 'w1',
+      change: 'Make it dark'
+    });
   });
 
   it('opens Compare with from the request’s card while both are still here', () => {
     const hero = theme('hero.centered');
-    const made = { ...hero, id: 'proj.my-hero', owner: 'project', kind: 'managed', provenance: { createdBy: 'ai', forkedFrom: hero.id } } as unknown as ComponentDefinition;
-    store.setState({ snapshot: { state: { ...state, components: { ...state.components, [made.id]: made } }, revision: 1, workspaceKey: 'w1', readOnly: null } as unknown as ProjectSnapshot, leftTab: 'pages', componentPreview: null });
+    const made = {
+      ...hero,
+      id: 'proj.my-hero',
+      owner: 'project',
+      kind: 'managed',
+      provenance: { createdBy: 'ai', forkedFrom: hero.id }
+    } as unknown as ComponentDefinition;
+    store.setState({
+      snapshot: {
+        state: { ...state, components: { ...state.components, [made.id]: made } },
+        revision: 1,
+        workspaceKey: 'w1',
+        readOnly: null
+      } as unknown as ProjectSnapshot,
+      leftTab: 'pages',
+      componentPreview: null
+    });
     expect(lib.openComparison(hero.id, made.id)).toBe(true);
     expect(store.getState()).toMatchObject({ leftTab: 'components', componentPreview: { opening: 'w1', id: hero.id, compare: made.id } });
     // With the placement its request was asked from, which the preview's Switch placements chooses first (#3479).
@@ -168,21 +249,42 @@ describe('Make it my own in the editor (#3478)', () => {
     expect(lib.openComparison('theme.gone', made.id)).toBe(false);
     // Nor one no longer recorded as made from it (replaced from a component file, say).
     const unlinked = { ...made, provenance: { createdBy: 'ai' } } as unknown as ComponentDefinition;
-    store.setState({ snapshot: { state: { ...state, components: { ...state.components, [made.id]: unlinked } }, revision: 2, workspaceKey: 'w1', readOnly: null } as unknown as ProjectSnapshot });
+    store.setState({
+      snapshot: {
+        state: { ...state, components: { ...state.components, [made.id]: unlinked } },
+        revision: 2,
+        workspaceKey: 'w1',
+        readOnly: null
+      } as unknown as ProjectSnapshot
+    });
     expect(lib.openComparison(hero.id, made.id)).toBe(false);
     expect(store.getState()).toMatchObject({ leftTab: 'pages', componentPreview: null });
   });
 
   it('shows a design compared with the original with the options the original shows, its defaults included', async () => {
-    const open = (await load('../../src/renderer/src/lib/component-open')) as { comparedVariants: (def: unknown, other: unknown, variants?: Record<string, string>) => Record<string, string> | undefined };
-    const axis = (fallback: string, options: string[]) => ({ label: 'Tone', default: fallback, options: Object.fromEntries(options.map((o) => [o, { label: o }])) });
+    const open = (await load('../../src/renderer/src/lib/component-open')) as {
+      comparedVariants: (def: unknown, other: unknown, variants?: Record<string, string>) => Record<string, string> | undefined;
+    };
+    const axis = (fallback: string, options: string[]) => ({
+      label: 'Tone',
+      default: fallback,
+      options: Object.fromEntries(options.map((o) => [o, { label: o }]))
+    });
     const original = { variantAxes: { tone: axis('default', ['default', 'inverse']), size: axis('md', ['md', 'lg']) } };
     // Its own default differs: it is shown with the original's.
     const flipped = { variantAxes: { tone: axis('inverse', ['default', 'inverse']) } };
     expect(open.comparedVariants(original, flipped, undefined)).toEqual({ tone: 'default' });
     expect(open.comparedVariants(original, flipped, { tone: 'inverse' })).toBeUndefined();
     // An option it doesn't have, or an axis the original doesn't, is left to its own.
-    expect(open.comparedVariants(original, { variantAxes: { tone: axis('default', ['default']) } }, { tone: 'inverse', size: 'lg' })).toBeUndefined();
-    expect(open.comparedVariants(original, { variantAxes: { size: axis('md', ['md', 'lg']), extra: axis('a', ['a', 'b']) } }, { size: 'lg', extra: 'b' })).toEqual({ size: 'lg' });
+    expect(
+      open.comparedVariants(original, { variantAxes: { tone: axis('default', ['default']) } }, { tone: 'inverse', size: 'lg' })
+    ).toBeUndefined();
+    expect(
+      open.comparedVariants(
+        original,
+        { variantAxes: { size: axis('md', ['md', 'lg']), extra: axis('a', ['a', 'b']) } },
+        { size: 'lg', extra: 'b' }
+      )
+    ).toEqual({ size: 'lg' });
   });
 });

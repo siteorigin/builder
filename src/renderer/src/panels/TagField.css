@@ -1,10 +1,31 @@
 @layer components {
   /* The Tag field (TagField.tsx): the select, its note, and the fold saying why some tags can't be chosen, as one
      field in the section's rhythm. */
-  .tag-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .tag-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
   /* The fold is the house one (ui.tsx Disclosure). One rule per line: the tags it rules out, then where they go, set
      in under the label's words. */
-  .tag-why > ul { display: flex; flex-direction: column; gap: 6px; margin: 0 0 4px 20px; padding: 0; list-style: none; font-size: 12px; line-height: 1.45; }
-  .tag-why-names { display: block; color: var(--text-2); font-weight: 500; }
-  .tag-why-reason { display: block; color: var(--text-3); }
+  .tag-why > ul {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 4px 20px;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .tag-why-names {
+    display: block;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .tag-why-reason {
+    display: block;
+    color: var(--text-3);
+  }
 }

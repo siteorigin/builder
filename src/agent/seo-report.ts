@@ -12,8 +12,16 @@ import { incomingLinks } from '@pipeline/seo-rules';
 import { pageIdFor } from './context';
 
 export const AUDIT_SEO_ARGS = z.object({
-  pageId: z.string().optional().describe('One page, by its ID or route: its own findings and what links to it. Leave out for the whole site.'),
-  pillar: z.enum(SEO_PILLARS).optional().describe('Only this kind of finding: technical (public URL, search settings), entity, agentic (what AI agents read), content (titles, descriptions, links) or social (sharing image, icon).'),
+  pageId: z
+    .string()
+    .optional()
+    .describe('One page, by its ID or route: its own findings and what links to it. Leave out for the whole site.'),
+  pillar: z
+    .enum(SEO_PILLARS)
+    .optional()
+    .describe(
+      'Only this kind of finding: technical (public URL, search settings), entity, agentic (what AI agents read), content (titles, descriptions, links) or social (sharing image, icon).'
+    ),
   offset: z.number().int().min(0).optional().describe('More findings, from the nextOffset a previous call returned.'),
   linkOffset: z.number().int().min(0).optional().describe('More of the link overview, from the nextLinkOffset a previous call returned.')
 });
@@ -34,7 +42,8 @@ const LOCATOR_CHARS = 1000;
 const SEVERITY = { error: 0, warning: 1, info: 2 } as const;
 
 /** How a report in parts is read on: each part counts on the project being as it was, so a change starts it again. */
-const CONTINUE = 'Call again with offset set to nextOffset, or linkOffset set to links.nextLinkOffset, for the next part. After a change to the site, audit again from the start.';
+const CONTINUE =
+  'Call again with offset set to nextOffset, or linkOffset set to links.nextLinkOffset, for the next part. After a change to the site, audit again from the start.';
 
 const clip = (text: string) => {
   const chars = [...text];
@@ -46,8 +55,20 @@ const clip = (text: string) => {
  * the report's reasons, which `reason` indexes: findings of one code may differ (a title too long, or too short).
  */
 function compact(f: SeoFinding, reason: number) {
-  const at = { ...(f.owner ? { owner: f.owner } : {}), ...(f.nodeId ? { nodeId: f.nodeId } : {}), ...(f.destination ? { fix: f.destination } : {}) };
-  return { code: f.code, severity: f.severity, pillar: f.pillar, message: clip(f.message), reason, aiFixable: f.aiFixable, ...(JSON.stringify(at).length > LOCATOR_CHARS ? { locatorOmitted: true } : at) };
+  const at = {
+    ...(f.owner ? { owner: f.owner } : {}),
+    ...(f.nodeId ? { nodeId: f.nodeId } : {}),
+    ...(f.destination ? { fix: f.destination } : {})
+  };
+  return {
+    code: f.code,
+    severity: f.severity,
+    pillar: f.pillar,
+    message: clip(f.message),
+    reason,
+    aiFixable: f.aiFixable,
+    ...(JSON.stringify(at).length > LOCATOR_CHARS ? { locatorOmitted: true } : at)
+  };
 }
 
 /** A link overview row with an ID too long to show (see LOCATOR_CHARS) said to have one, and the rest of it kept. */
@@ -79,7 +100,10 @@ export function seoReport(project: ProjectState, revision: number, args: AuditSe
     const resolved = pageIdFor(state, args.pageId);
     if (!resolved) {
       const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id));
-      return { ok: false, message: `No page "${args.pageId}". Pages: ${pages.slice(0, 20).join(', ')}${pages.length > 20 ? `, and ${pages.length - 20} more` : ''}` };
+      return {
+        ok: false,
+        message: `No page "${args.pageId}". Pages: ${pages.slice(0, 20).join(', ')}${pages.length > 20 ? `, and ${pages.length - 20} more` : ''}`
+      };
     }
     pageId = resolved;
   }
@@ -87,11 +111,24 @@ export function seoReport(project: ProjectState, revision: number, args: AuditSe
   const scope = { ...(pageId ? shownRow({ pageId }, 'pageId') : {}), ...(args.pillar ? { pillar: args.pillar } : {}) };
   const publishedPages = documents.flatMap((d) => (d.subject.kind === 'page' ? [d.subject.pageId] : []));
   const published = new Set(publishedPages);
-  if (pageId && !published.has(pageId)) return { ok: true, content: { revision, scope, published: false, total: 0, note: 'This page is not on the website (a draft is not published), so there is nothing to audit until it is.' } };
+  if (pageId && !published.has(pageId))
+    return {
+      ok: true,
+      content: {
+        revision,
+        scope,
+        published: false,
+        total: 0,
+        note: 'This page is not on the website (a draft is not published), so there is nothing to audit until it is.'
+      }
+    };
 
   const scoped = findings.filter((f) => (!pageId || onPage(f, pageId)) && (!args.pillar || f.pillar === args.pillar));
   // Most serious first; within a severity, the audit's own order (by pillar, then the site's order).
-  const ordered = scoped.map((f, i) => ({ f, i })).sort((a, b) => SEVERITY[a.f.severity] - SEVERITY[b.f.severity] || a.i - b.i).map(({ f }) => f);
+  const ordered = scoped
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => SEVERITY[a.f.severity] - SEVERITY[b.f.severity] || a.i - b.i)
+    .map(({ f }) => f);
   const counts = { error: 0, warning: 0, info: 0 };
   const byPillar: Partial<Record<SeoPillar, number>> = {};
   for (const f of ordered) {
@@ -110,16 +147,27 @@ export function seoReport(project: ProjectState, revision: number, args: AuditSe
     from.set(key, { kind: l.owner.kind, id: l.owner.id, count: (from.get(key)?.count ?? 0) + 1 });
   }
   const outOf = new Map<string, number>();
-  for (const l of context.links()) if (l.owner.kind === 'page' && l.pageId && l.pageId !== l.owner.id && published.has(l.pageId)) outOf.set(l.owner.id, (outOf.get(l.owner.id) ?? 0) + 1);
+  for (const l of context.links())
+    if (l.owner.kind === 'page' && l.pageId && l.pageId !== l.owner.id && published.has(l.pageId))
+      outOf.set(l.owner.id, (outOf.get(l.owner.id) ?? 0) + 1);
   const orphans = new Set(findings.flatMap((f) => (f.code === 'SEO_PAGE_UNLINKED' && f.owner?.kind === 'page' ? [f.owner.id] : [])));
-  const row = (id: string) => ({ pageId: id, incoming: into.get(id) ?? 0, outgoing: outOf.get(id) ?? 0, ...(orphans.has(id) ? { orphan: true } : {}) });
+  const row = (id: string) => ({
+    pageId: id,
+    incoming: into.get(id) ?? 0,
+    outgoing: outOf.get(id) ?? 0,
+    ...(orphans.has(id) ? { orphan: true } : {})
+  });
   // One page lists where the links to it are, a page, shared part or entry at a time; the site lists its pages.
-  const rows: unknown[] = pageId ? [...from.values()].map((r) => shownRow(r, 'id')) : publishedPages.map((id) => shownRow(row(id), 'pageId'));
+  const rows: unknown[] = pageId
+    ? [...from.values()].map((r) => shownRow(r, 'id'))
+    : publishedPages.map((id) => shownRow(row(id), 'pageId'));
 
   const offset = args.offset ?? 0;
   const linkOffset = args.linkOffset ?? 0;
-  if (offset > 0 && offset >= ordered.length) return { ok: false, message: `There are ${ordered.length} findings; offset ${offset} is past the last.` };
-  if (linkOffset > 0 && linkOffset >= rows.length) return { ok: false, message: `There are ${rows.length} link overview rows; linkOffset ${linkOffset} is past the last.` };
+  if (offset > 0 && offset >= ordered.length)
+    return { ok: false, message: `There are ${ordered.length} findings; offset ${offset} is past the last.` };
+  if (linkOffset > 0 && linkOffset >= rows.length)
+    return { ok: false, message: `There are ${rows.length} link overview rows; linkOffset ${linkOffset} is past the last.` };
 
   let shown = ordered.slice(offset, offset + FINDINGS_PER_PART);
   let rowsShown = rows.slice(linkOffset, linkOffset + LINK_ROWS_PER_PART);
@@ -129,7 +177,12 @@ export function seoReport(project: ProjectState, revision: number, args: AuditSe
     const nextLinkOffset = linkOffset + rowsShown.length < rows.length ? linkOffset + rowsShown.length : null;
     const links = pageId
       ? { ...shownRow(row(pageId), 'pageId'), from: rowsShown, ...(nextLinkOffset !== null ? { nextLinkOffset } : {}) }
-      : { pages: publishedPages.length, orphans: publishedPages.filter((id) => orphans.has(id)).length, rows: rowsShown, ...(nextLinkOffset !== null ? { nextLinkOffset } : {}) };
+      : {
+          pages: publishedPages.length,
+          orphans: publishedPages.filter((id) => orphans.has(id)).length,
+          rows: rowsShown,
+          ...(nextLinkOffset !== null ? { nextLinkOffset } : {})
+        };
     return {
       revision,
       scope,

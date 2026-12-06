@@ -22,6 +22,7 @@ describe('the spam trap’s label', () => {
   it('has its own wording in every built-in language', () => {
     const english = builtInVisitorText('en').formHoneypot;
     expect(english).toBe('Leave this field empty');
-    for (const language of VISITOR_TEXT_LANGUAGES.filter((l) => l !== 'en')) expect(builtInVisitorText(language).formHoneypot, language).not.toBe(english);
+    for (const language of VISITOR_TEXT_LANGUAGES.filter((l) => l !== 'en'))
+      expect(builtInVisitorText(language).formHoneypot, language).not.toBe(english);
   });
 });

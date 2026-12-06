@@ -42,13 +42,21 @@ export function CollectionIndexSort(props: { collectionId: string; name: string;
     setSending({ used });
     // Held to the revision it was made on, so main refuses it when another change (one this panel sent before it was
     // closed and opened again, an Undo, the AI) landed meanwhile, rather than undo that change.
-    void commitOps([{ type: 'collection.update', collectionId, archiveSort }], label, undefined, snapshot.revision).then((r) => setSending(r?.ok ? { revision: r.revision, used } : null));
+    void commitOps([{ type: 'collection.update', collectionId, archiveSort }], label, undefined, snapshot.revision).then((r) =>
+      setSending(r?.ok ? { revision: r.revision, used } : null)
+    );
   };
 
   const chooseField = (field: string) => {
-    if (!field) return commit('field', () => (settings.archiveSort !== undefined ? null : undefined), `List the ${name} index in its own order`);
+    if (!field)
+      return commit('field', () => (settings.archiveSort !== undefined ? null : undefined), `List the ${name} index in its own order`);
     const choice = sorts.find((s) => s.key === field);
-    if (choice) commit('field', (now) => (field === now?.field ? undefined : { field, direction: 'asc' }), `Sort the ${name} index by ${choice.label}`);
+    if (choice)
+      commit(
+        'field',
+        (now) => (field === now?.field ? undefined : { field, direction: 'asc' }),
+        `Sort the ${name} index by ${choice.label}`
+      );
   };
 
   return (
@@ -56,10 +64,26 @@ export function CollectionIndexSort(props: { collectionId: string; name: string;
       <div className="pages-collection-lead">
         <Field
           label="Sort entries by"
-          hint={damaged ? 'Its saved field is gone or can’t be sorted by, so entries keep the collection order.' : sort ? 'Entries without a value go last.' : 'The order set in the entries list; newest first if none is set.'}
-          info={sort && !damaged ? 'New and edited entries are placed by it on the index, its term pages and the design’s entry lists.' : undefined}
+          hint={
+            damaged
+              ? 'Its saved field is gone or can’t be sorted by, so entries keep the collection order.'
+              : sort
+                ? 'Entries without a value go last.'
+                : 'The order set in the entries list; newest first if none is set.'
+          }
+          info={
+            sort && !damaged
+              ? 'New and edited entries are placed by it on the index, its term pages and the design’s entry lists.'
+              : undefined
+          }
         >
-          <select className="select sm" data-testid={`index-sort-${collectionId}`} value={damaged ? '\0' : (sort?.field ?? '')} {...lock('field')} onChange={(e) => chooseField(e.target.value)}>
+          <select
+            className="select sm"
+            data-testid={`index-sort-${collectionId}`}
+            value={damaged ? '\0' : (sort?.field ?? '')}
+            {...lock('field')}
+            onChange={(e) => chooseField(e.target.value)}
+          >
             {damaged && (
               <option value={'\0'} disabled>
                 A field it cannot sort by
@@ -84,7 +108,11 @@ export function CollectionIndexSort(props: { collectionId: string; name: string;
               {...lock('direction')}
               onChange={(e) => {
                 const direction = e.target.value as ArchiveSort['direction'];
-                commit('direction', (now) => (now && now.field === sort.field && now.direction !== direction ? { field: now.field, direction } : undefined), `Sort the ${name} index ${DIRECTION_LABEL[sort.kind][direction].toLowerCase()}`);
+                commit(
+                  'direction',
+                  (now) => (now && now.field === sort.field && now.direction !== direction ? { field: now.field, direction } : undefined),
+                  `Sort the ${name} index ${DIRECTION_LABEL[sort.kind][direction].toLowerCase()}`
+                );
               }}
             >
               {(['asc', 'desc'] as const).map((d) => (

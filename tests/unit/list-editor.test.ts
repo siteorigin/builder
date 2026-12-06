@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { placedItemId } from '../../src/engine/install';
 import type { ProjectState } from '../../src/shared/types';
-import { addLimitNote, countLabel, countText, listEditLabel, moveAnnouncement, moveFocusTarget, removeLimitNote, topLevelCountLabel, topLevelCountText, topLevelFullNote, type ListEdit } from '../../src/renderer/src/lib/list-editor';
+import {
+  addLimitNote,
+  countLabel,
+  countText,
+  listEditLabel,
+  moveAnnouncement,
+  moveFocusTarget,
+  removeLimitNote,
+  topLevelCountLabel,
+  topLevelCountText,
+  topLevelFullNote,
+  type ListEdit
+} from '../../src/renderer/src/lib/list-editor';
 import { getTheme } from '../../src/catalogue/index';
 
 describe('list capacity', () => {
@@ -26,7 +38,9 @@ describe('list capacity', () => {
     expect(topLevelCountLabel(4, 10)).toBe('4 of 10 at the top level');
     expect(topLevelFullNote(9, 10, 'Link', true)).toBeNull();
     expect(topLevelFullNote(10, undefined, 'Link', true)).toBeNull();
-    expect(topLevelFullNote(10, 10, 'Link', true)).toBe('The top level holds at most 10 items. Add a link under one of them with its + button, or remove one from the top level.');
+    expect(topLevelFullNote(10, 10, 'Link', true)).toBe(
+      'The top level holds at most 10 items. Add a link under one of them with its + button, or remove one from the top level.'
+    );
     // Over the limit too, and without submenus to take one.
     expect(topLevelFullNote(11, 10, 'Link', true)).toContain('with its + button');
     expect(topLevelFullNote(10, 10, 'Link', false)).toBe('Limit reached: the top level holds at most 10 items. Remove one to add another.');
@@ -92,11 +106,25 @@ describe('History and Undo wording for a list edit', () => {
     default: []
   };
   const state = {
-    pages: { home: { id: 'home', title: 'Home', nodes: { n1: { kind: 'instance', id: 'n1', definitionId: 'services', props: { items: cards } }, n3: { kind: 'instance', id: 'n3', definitionId: 'fromdefault', props: {} } } } },
+    pages: {
+      home: {
+        id: 'home',
+        title: 'Home',
+        nodes: {
+          n1: { kind: 'instance', id: 'n1', definitionId: 'services', props: { items: cards } },
+          n3: { kind: 'instance', id: 'n3', definitionId: 'fromdefault', props: {} }
+        }
+      }
+    },
     components: {
       services: { id: 'services', name: 'Services', properties: { items: schema } },
       fromdefault: { id: 'fromdefault', name: 'Defaults', properties: { items: { ...schema, default: cards } } },
-      host: { id: 'host', name: 'Host', properties: {}, tree: { nodes: { n2: { kind: 'instance', id: 'n2', definitionId: 'services', props: { items: cards } } } } }
+      host: {
+        id: 'host',
+        name: 'Host',
+        properties: {},
+        tree: { nodes: { n2: { kind: 'instance', id: 'n2', definitionId: 'services', props: { items: cards } } } }
+      }
     },
     assets: { assets: {} }
   } as unknown as ProjectState;
@@ -106,7 +134,9 @@ describe('History and Undo wording for a list edit', () => {
     expect(label({ kind: 'insert' })).toBe('Add card 4 to Cards (Services on Home)');
     expect(label({ kind: 'remove', itemId: 'i1' })).toBe('Remove “Planning & layout” from Cards (Services on Home)');
     expect(label({ kind: 'move', itemId: 'i2', index: 0 })).toBe('Move “Materials & colour” from 2 to 1 in Cards (Services on Home)');
-    expect(label({ kind: 'field', itemId: 'i1', field: 'text' })).toBe('Edit Description of “Planning & layout” in Cards (Services on Home)');
+    expect(label({ kind: 'field', itemId: 'i1', field: 'text' })).toBe(
+      'Edit Description of “Planning & layout” in Cards (Services on Home)'
+    );
   });
 
   it('names a card added for a page or with its own title, and the places of another move', () => {
@@ -116,7 +146,12 @@ describe('History and Undo wording for a list edit', () => {
   });
 
   it('tells an add from a remove, a move and a field edit made close together', () => {
-    const labels = [label({ kind: 'insert' }), label({ kind: 'move', itemId: 'i2', index: 0 }), label({ kind: 'insert' }), label({ kind: 'remove', itemId: 'i3' })];
+    const labels = [
+      label({ kind: 'insert' }),
+      label({ kind: 'move', itemId: 'i2', index: 0 }),
+      label({ kind: 'insert' }),
+      label({ kind: 'remove', itemId: 'i3' })
+    ];
     expect(new Set(labels).size).toBe(labels.length - 1);
     expect(labels).not.toContain('Edit Cards');
   });
@@ -131,11 +166,23 @@ describe('History and Undo wording for a list edit', () => {
   it('names a design, not a page, for an edit made everywhere', () => {
     expect(label({ kind: 'remove', itemId: 'i1' }, true)).toBe('Remove “Planning & layout” from Cards in the Services design');
     // The nested placement sits in a design, whose owner is not a page.
-    expect(listEditLabel(state, { kind: 'component', id: 'host' }, 'n2', 'items', { kind: 'field', itemId: 'i2', field: 'title' }, 'Fallback', true)).toBe('Edit Title of “Materials & colour” in Cards in the Host design');
+    expect(
+      listEditLabel(
+        state,
+        { kind: 'component', id: 'host' },
+        'n2',
+        'items',
+        { kind: 'field', itemId: 'i2', field: 'title' },
+        'Fallback',
+        true
+      )
+    ).toBe('Edit Title of “Materials & colour” in Cards in the Host design');
   });
 
   it('names a row of a list still on its default items', () => {
-    expect(listEditLabel(state, owner, 'n3', 'items', { kind: 'remove', itemId: 'i2' }, 'Fallback')).toBe('Remove “Materials & colour” from Cards (Defaults on Home)');
+    expect(listEditLabel(state, owner, 'n3', 'items', { kind: 'remove', itemId: 'i2' }, 'Fallback')).toBe(
+      'Remove “Materials & colour” from Cards (Defaults on Home)'
+    );
   });
 
   it('names a default row an edit still addresses by its default id', () => {

@@ -22,7 +22,12 @@ import { themeStorageKey, themeToggleJs } from '@generator/color-scheme';
 import { contrastBetween } from '@shared/contrast';
 import { parseColor } from '@shared/color';
 
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 const GEN = '\0gen:';
 const ORIGIN = 'https://site.test';
 
@@ -54,7 +59,8 @@ async function renderHome(files: Map<string, string>, route: string): Promise<{ 
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
           if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {}; export const snapshot = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           // The stylesheets go in the page whole (see open()); the layout's imports of them are left out here.
@@ -67,7 +73,12 @@ async function renderHome(files: Map<string, string>, route: string): Promise<{ 
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The route did not bundle');
@@ -76,7 +87,12 @@ async function renderHome(files: Map<string, string>, route: string): Promise<{ 
     const file = join(dir, 'route.mjs');
     writeFileSync(file, chunk.code);
     type Rendered = { head: string; body: string };
-    const mod = (await import(pathToFileURL(file).href)) as { render: (c: unknown, o: { props: Record<string, unknown> }) => Rendered; createRawSnippet: (f: () => { render: () => string }) => unknown; Layout: unknown; Page: unknown };
+    const mod = (await import(pathToFileURL(file).href)) as {
+      render: (c: unknown, o: { props: Record<string, unknown> }) => Rendered;
+      createRawSnippet: (f: () => { render: () => string }) => unknown;
+      Layout: unknown;
+      Page: unknown;
+    };
     const page = mod.render(mod.Page, { props: {} }).body;
     const children = mod.createRawSnippet(() => ({ render: () => `<div>${page}</div>` }));
     const r = mod.render(mod.Layout, { props: { children } });
@@ -117,7 +133,12 @@ beforeAll(async () => {
       head,
       body,
       css: [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), scoped].join('\n'),
-      light: { background: hexOf(state, 'light', 'color.background'), text: hexOf(state, 'light', 'color.text'), inverse: hexOf(state, 'light', 'color.inverse'), onInverse: hexOf(state, 'light', 'color.on-inverse') },
+      light: {
+        background: hexOf(state, 'light', 'color.background'),
+        text: hexOf(state, 'light', 'color.text'),
+        inverse: hexOf(state, 'light', 'color.inverse'),
+        onInverse: hexOf(state, 'light', 'color.on-inverse')
+      },
       dark: { background: hexOf(state, 'dark', 'color.background'), text: hexOf(state, 'dark', 'color.text') }
     };
   }
@@ -151,14 +172,26 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
    * switch as the layout does once the page's script runs; without it the page is as it arrives, before any script
    * of the site's own. `stored` is what the browser remembers from an earlier visit.
    */
-  async function open(mode: ColorSchemeMode, options: BrowserContextOptions & { script?: boolean; stored?: string; noStorage?: boolean; lang?: boolean } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+  async function open(
+    mode: ColorSchemeMode,
+    options: BrowserContextOptions & { script?: boolean; stored?: string; noStorage?: boolean; lang?: boolean } = {}
+  ): Promise<{ page: Page; close: () => Promise<void> }> {
     const { script = true, stored, noStorage, lang, ...contextOptions } = options;
     const site = sites[mode];
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, colorScheme: 'light', ...contextOptions });
-    if (noStorage) await context.addInitScript(`Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Storage is turned off', 'SecurityError'); } });`);
+    if (noStorage)
+      await context.addInitScript(
+        `Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Storage is turned off', 'SecurityError'); } });`
+      );
     const key = themeStorageKey(site.state);
-    if (!noStorage && stored) await context.addInitScript(`try { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(stored)}); sessionStorage.setItem('seeded', '1'); } } catch {}`);
-    const run = script && mode === 'toggle' ? `<script type="module">${themeToggleJs(key)}\nconst stopFollowing = followThemeChoice();\nconst stopSwitch = startThemeToggle(() => 'Dark mode'${lang ? ', () => window.__lang' : ''});\nwindow.__stop = () => (stopSwitch(), stopFollowing());\nwindow.__ready = true;</script>` : '';
+    if (!noStorage && stored)
+      await context.addInitScript(
+        `try { if (!sessionStorage.getItem('seeded')) { localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(stored)}); sessionStorage.setItem('seeded', '1'); } } catch {}`
+      );
+    const run =
+      script && mode === 'toggle'
+        ? `<script type="module">${themeToggleJs(key)}\nconst stopFollowing = followThemeChoice();\nconst stopSwitch = startThemeToggle(() => 'Dark mode'${lang ? ', () => window.__lang' : ''});\nwindow.__stop = () => (stopSwitch(), stopFollowing());\nwindow.__ready = true;</script>`
+        : '';
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">${site.head}<style>${site.css}</style></head><body>${site.body}${run}</body></html>`;
     await context.route(`${ORIGIN}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
     const page = await context.newPage();
@@ -231,7 +264,9 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
       await page.keyboard.press('Space');
       expect((await toggle(page)).pressed).toBe('true');
       // A header drawn afresh gets the switch back.
-      await page.evaluate(`(() => { const h = document.querySelector('header.so-header'); const fresh = h.cloneNode(true); fresh.querySelector('.so-theme-toggle').remove(); h.replaceWith(fresh); })()`);
+      await page.evaluate(
+        `(() => { const h = document.querySelector('header.so-header'); const fresh = h.cloneNode(true); fresh.querySelector('.so-theme-toggle').remove(); h.replaceWith(fresh); })()`
+      );
       await page.waitForFunction(`!!document.querySelector('header.so-header .so-theme-toggle')`);
       expect((await toggle(page)).count).toBe(1);
       await page.evaluate('window.__stop()');
@@ -251,11 +286,17 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
         `<!doctype html><html lang="en"><head><meta charset="utf-8">${site.head}<style>${site.css}</style></head><body>${site.body}` +
         `${header ? '' : `<script>document.querySelector('header.so-header').remove();</script>`}` +
         `<script type="module">${themeToggleJs(key)}\nwindow.__stopFollowing = followThemeChoice();\n${header ? `startThemeToggle(() => 'Dark mode');\n` : ''}window.__ready = true;</script></body></html>`;
-      await context.route(`${ORIGIN}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html(!route.request().url().endsWith('/about')) }));
+      await context.route(`${ORIGIN}/**`, (route) =>
+        route.fulfill({ status: 200, contentType: 'text/html', body: html(!route.request().url().endsWith('/about')) })
+      );
       const home = await context.newPage();
       const about = await context.newPage();
       const contact = await context.newPage();
-      for (const [page, path] of [[home, '/'], [about, '/about'], [contact, '/contact']] as const) {
+      for (const [page, path] of [
+        [home, '/'],
+        [about, '/about'],
+        [contact, '/contact']
+      ] as const) {
         await page.goto(`${ORIGIN}${path}`, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction('window.__ready === true');
       }
@@ -276,7 +317,9 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
       for (const page of [home, about]) await page.waitForFunction(`!('soTheme' in document.documentElement.dataset)`);
       // Only this site's choice, in local storage, counts: another project's on the same origin, or a session's, never.
       const heard = (event: string) =>
-        about.evaluate(`(() => { localStorage.setItem(${JSON.stringify(key)}, 'dark'); dispatchEvent(new StorageEvent('storage', ${event})); const theme = document.documentElement.dataset.soTheme ?? null; localStorage.removeItem(${JSON.stringify(key)}); delete document.documentElement.dataset.soTheme; return theme; })()`);
+        about.evaluate(
+          `(() => { localStorage.setItem(${JSON.stringify(key)}, 'dark'); dispatchEvent(new StorageEvent('storage', ${event})); const theme = document.documentElement.dataset.soTheme ?? null; localStorage.removeItem(${JSON.stringify(key)}); delete document.documentElement.dataset.soTheme; return theme; })()`
+        );
       expect(await heard(`{ key: 'so-theme:another-project', storageArea: localStorage }`)).toBeNull();
       expect(await heard(`{ key: ${JSON.stringify(key)}, storageArea: sessionStorage }`)).toBeNull();
       expect(await heard(`{ key: ${JSON.stringify(key)}, storageArea: localStorage }`)).toBe('dark');
@@ -294,7 +337,13 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
     try {
       const page = await context.newPage();
       const run = `<script type="module">window.__siteoriginBridge = true; window.__asked = []; addEventListener('siteorigin:color-scheme', (e) => window.__asked.push(e.detail));\n${themeToggleJs('k', true)}\nstartThemeToggle(() => 'Dark mode');\nwindow.__ready = true;</script>`;
-      await context.route(`${ORIGIN}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${site.css}</style></head><body>${site.body}${run}</body></html>` }));
+      await context.route(`${ORIGIN}/**`, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${site.css}</style></head><body>${site.body}${run}</body></html>`
+        })
+      );
       await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction('window.__ready === true');
       await page.click('.so-theme-toggle');
@@ -352,7 +401,11 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
   });
 
   it('prints in the light palette, dark bands still legible and the switch left out, whatever was chosen', async () => {
-    for (const [mode, stored] of [['system', undefined], ['toggle', 'dark'], ['toggle', undefined]] as const) {
+    for (const [mode, stored] of [
+      ['system', undefined],
+      ['toggle', 'dark'],
+      ['toggle', undefined]
+    ] as const) {
       const site = sites[mode];
       const { page, close } = await open(mode, { colorScheme: 'dark', stored });
       try {
@@ -396,7 +449,16 @@ describe.each(ENGINES)('visitor palettes in %s', { timeout: 30_000 }, (name, eng
     for (const beside of ['', '<span>Palette Studio and Workshop</span>']) {
       const { page, close } = await open('toggle', { viewport: { width: 320, height: 640 } });
       try {
-        const box = await page.evaluate<{ logoLeft: number; logoRight: number; logoHeight: number; brandRight: number; switchLeft: number; switchWidth: number; menuWidth: number; scroll: number }>(
+        const box = await page.evaluate<{
+          logoLeft: number;
+          logoRight: number;
+          logoHeight: number;
+          brandRight: number;
+          switchLeft: number;
+          switchWidth: number;
+          menuWidth: number;
+          scroll: number;
+        }>(
           `(async () => {
             const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="400" viewBox="0 0 2400 400"><rect width="2400" height="400" fill="black"/></svg>';
             const brand = document.querySelector('.so-header__brand');

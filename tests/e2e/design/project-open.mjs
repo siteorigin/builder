@@ -46,8 +46,10 @@ async function shot(state, check, themes = BOTH, text = null) {
   for (const theme of themes) {
     await setTheme(theme);
     const target = win.locator(check).first();
-    if (!(await target.isVisible().catch(() => false))) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
-    if (text && !(await target.innerText()).includes(text)) throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
+    if (!(await target.isVisible().catch(() => false)))
+      throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
+    if (text && !(await target.innerText()).includes(text))
+      throw new Error(`state "${state}" (${theme}) is missing "${text}"; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
     await win.screenshot({ path });
     written.push(path);
@@ -78,10 +80,15 @@ const keptAt = () => {
 };
 /** Wait until the app has kept (or found current) the project's page since `since`; throw when it has not in 30 s. */
 const keptSince = async (since) => {
-  for (const end = Date.now() + 30000; keptAt() <= since && Date.now() < end; ) await pause(250);
+  for (const end = Date.now() + 30000; keptAt() <= since && Date.now() < end;) await pause(250);
   if (keptAt() <= since) throw new Error('the app kept no picture of the page within 30 s; refusing to go on');
 };
-const origin = () => win.locator('.frame-box iframe').first().getAttribute('src').then((s) => new URL(s).origin);
+const origin = () =>
+  win
+    .locator('.frame-box iframe')
+    .first()
+    .getAttribute('src')
+    .then((s) => new URL(s).origin);
 
 /** Hold the main process's open until released: the real handler runs when it is. */
 const holdOpen = () =>
@@ -144,7 +151,13 @@ await shot('first-page-loading', 'main.canvas[data-frame="loading"]');
 // The preview's start, as the canvas shows it (the real one has passed by now): said through the app's own broadcast.
 // The editor's window, among the hidden ones that picture pages and components.
 const status = (s) =>
-  app.evaluate(({ BrowserWindow }, s) => (BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('app://editor')) ?? BrowserWindow.getAllWindows()[0]).webContents.send('runtime:status', s), s);
+  app.evaluate(
+    ({ BrowserWindow }, s) =>
+      (
+        BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('app://editor')) ?? BrowserWindow.getAllWindows()[0]
+      ).webContents.send('runtime:status', s),
+    s
+  );
 await status({ state: 'starting' });
 await pause(400);
 await shot('first-page-starting', 'main.canvas');
@@ -180,10 +193,16 @@ const must = (ok, what) => {
 must(!(await win.locator('[data-testid="canvas-skeleton"]').count()), 'the outline is drawn beside the kept page');
 must(await win.locator('main.canvas[data-frame="loading"]').count(), 'the canvas says its frame is ready under the kept page');
 must(await win.locator('.frame-wrap[inert]').count(), 'the page under the kept page can be reached');
-must((await win.locator('.status-bar .preview-status').innerText()).includes('Starting preview'), 'the status bar no longer says the preview is starting');
+must(
+  (await win.locator('.status-bar .preview-status').innerText()).includes('Starting preview'),
+  'the status bar no longer says the preview is starting'
+);
 const boxOf = async (sel) => win.locator(sel).first().boundingBox();
 const [keptBox, frameBox] = [await boxOf('[data-testid="kept-page"]'), await boxOf('.frame-box')];
-must(keptBox && frameBox && ['x', 'y', 'width', 'height'].every((k) => Math.abs(keptBox[k] - frameBox[k]) < 0.5), `the kept page (${JSON.stringify(keptBox)}) is not where the frame is (${JSON.stringify(frameBox)})`);
+must(
+  keptBox && frameBox && ['x', 'y', 'width', 'height'].every((k) => Math.abs(keptBox[k] - frameBox[k]) < 0.5),
+  `the kept page (${JSON.stringify(keptBox)}) is not where the frame is (${JSON.stringify(frameBox)})`
+);
 // Nothing on it can be picked or hovered for marks.
 await win.mouse.move(frameBox.x + frameBox.width / 2, frameBox.y + 120);
 await pause(200);
@@ -193,7 +212,12 @@ await pause(200);
 must(!(await win.locator('.ov-selected').count()), 'a click on the kept page selected something');
 await win.mouse.move(FULL.width - 4, FULL.height - 4);
 await shot('reopen-kept', '[data-testid="kept-page"]', LIGHT);
-const clip = { x: Math.round(frameBox.x), y: Math.round(frameBox.y), width: Math.floor(frameBox.width), height: Math.floor(frameBox.height) };
+const clip = {
+  x: Math.round(frameBox.x),
+  y: Math.round(frameBox.y),
+  width: Math.floor(frameBox.width),
+  height: Math.floor(frameBox.height)
+};
 const before = await win.screenshot({ clip });
 // The live page takes its place, frame by frame: never the outline, never a blank frame.
 releasePage();
@@ -207,14 +231,17 @@ const flags = () =>
   }));
 const handoff = [];
 let live = null;
-for (const t0 = Date.now(); Date.now() - t0 < 20000; ) {
+for (const t0 = Date.now(); Date.now() - t0 < 20000;) {
   const image = await win.screenshot({ clip });
   handoff.push({ image, ...(await flags()) });
   // The page as it first shows, taken once the canvas says so.
   if (!live && handoff.at(-1).ready && !handoff.at(-1).kept) live = await win.screenshot({ clip });
   if (handoff.at(-1).ready && handoff.filter((f) => f.ready).length > 6) break;
 }
-must(handoff.some((f) => f.ready), 'the page never came up after the kept page');
+must(
+  handoff.some((f) => f.ready),
+  'the page never came up after the kept page'
+);
 must(!handoff.some((f) => f.skeleton), 'the outline flashed between the kept page and the page');
 must(!handoff.some((f) => f.kept && f.ready), 'the canvas said its frame was ready while the kept page still covered it');
 /** How far apart two pictures of the frame are: the mean difference of their pixels, 0 to 1. */
@@ -233,7 +260,8 @@ const blank = async (i) => {
   return white / (data.length / info.channels);
 };
 const keptBlank = await blank(before);
-for (const [i, f] of handoff.entries()) must((await blank(f.image)) < Math.max(0.97, keptBlank + 0.1), `frame ${i} of the handoff is blank`);
+for (const [i, f] of handoff.entries())
+  must((await blank(f.image)) < Math.max(0.97, keptBlank + 0.1), `frame ${i} of the handoff is blank`);
 must(live, 'the kept page never gave way to the page');
 const moved = await apart(before, live);
 must(moved < 0.04, `the page that took the kept page's place differs from it by ${(moved * 100).toFixed(1)}%`);
@@ -296,7 +324,13 @@ await app.evaluate(({ ipcMain }) => {
 await setTheme('light', 'no-preference');
 
 /** The preview servers' processes running now (src/main/runtime/manager.ts names them). */
-const runtimes = () => app.evaluate(({ app }) => app.getAppMetrics().filter((m) => m.type === 'Utility' && (m.serviceName === 'SiteOrigin project runtime' || m.name === 'SiteOrigin project runtime')).map((m) => m.pid));
+const runtimes = () =>
+  app.evaluate(({ app }) =>
+    app
+      .getAppMetrics()
+      .filter((m) => m.type === 'Utility' && (m.serviceName === 'SiteOrigin project runtime' || m.name === 'SiteOrigin project runtime'))
+      .map((m) => m.pid)
+  );
 async function noRuntimes(when) {
   for (let i = 0; i < 50 && (await runtimes()).length; i++) await pause(100);
   const left = await runtimes();
@@ -328,9 +362,12 @@ async function filmstrip(sheet, resting = false) {
     if (readyAt === null && (await win.locator('main.canvas[data-frame="ready"]').count())) readyAt = Date.now() - t0;
     if (readyAt !== null && Date.now() - t0 > readyAt + 600) break;
   }
-  if (readyAt === null) throw new Error(`the page never came up during ${sheet} (${taken.length} frames over ${Date.now() - t0} ms); refusing to write`);
+  if (readyAt === null)
+    throw new Error(`the page never came up during ${sheet} (${taken.length} frames over ${Date.now() - t0} ms); refusing to write`);
   const end = taken[taken.length - 1].t;
-  const picks = Array.from({ length: 12 }, (_, i) => taken.reduce((best, f) => (Math.abs(f.t - (end * i) / 11) < Math.abs(best.t - (end * i) / 11) ? f : best)));
+  const picks = Array.from({ length: 12 }, (_, i) =>
+    taken.reduce((best, f) => (Math.abs(f.t - (end * i) / 11) < Math.abs(best.t - (end * i) / 11) ? f : best))
+  );
   const labelled = picks.map((f, i) => {
     const to = join(frames, `t${String(f.t).padStart(5, '0')}ms-${i}.png`);
     execFileSync('cp', [f.path, to]);
@@ -358,14 +395,20 @@ await pause(500);
 await win.locator('.recent-card', { hasText: NAME }).hover();
 await pause(rest);
 const pointed = await runtimes();
-if (pointed.length !== 1) throw new Error(`resting on the card for ${rest} ms started ${pointed.length} preview processes, not one; refusing to write`);
+if (pointed.length !== 1)
+  throw new Error(`resting on the card for ${rest} ms started ${pointed.length} preview processes, not one; refusing to write`);
 const warmReady = await filmstrip('open-warm-filmstrip', true);
 const serving = await runtimes();
-if (serving.length !== 1 || serving[0] !== pointed[0]) throw new Error(`the open did not take over the preview started when the card was pointed at (${pointed.join(', ')} then ${serving.join(', ')}); refusing to go on`);
+if (serving.length !== 1 || serving[0] !== pointed[0])
+  throw new Error(
+    `the open did not take over the preview started when the card was pointed at (${pointed.join(', ')} then ${serving.join(', ')}); refusing to go on`
+  );
 // The page it serves is the project's, editable: the home page's first heading, in the canvas.
 const heading = win.frameLocator('.frame-box iframe').locator('h1').first();
 await heading.waitFor({ timeout: 30000 });
-console.log(`warm open: preview process ${pointed[0]} started while resting ${rest} ms on the card and taken over; page ready at ${warmReady} ms after the click (${cold} ms without the rest)`);
+console.log(
+  `warm open: preview process ${pointed[0]} started while resting ${rest} ms on the card and taken over; page ready at ${warmReady} ms after the click (${cold} ms without the rest)`
+);
 
 await app.close();
 const count = readdirSync(OUT).filter((f) => f.endsWith('.png')).length;

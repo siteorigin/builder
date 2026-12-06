@@ -11,7 +11,15 @@
  */
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { HOSTING_PROVIDER_LABELS, namesInWords, type HostingConnectionMethod, type HostingConnectResult, type HostingPermissionNeed, type HostingProviderId, type HostingSignInRequest } from '@shared/hosting';
+import {
+  HOSTING_PROVIDER_LABELS,
+  namesInWords,
+  type HostingConnectionMethod,
+  type HostingConnectResult,
+  type HostingPermissionNeed,
+  type HostingProviderId,
+  type HostingSignInRequest
+} from '@shared/hosting';
 import { api } from '../store';
 import { Spinner } from './ui';
 
@@ -51,7 +59,8 @@ export function useSignOutWarning(provider: HostingProviderId): [SignOutWarning 
 }
 
 /** What a host's disconnect control is called: a browser sign-in is signed out of, a token disconnected. */
-export const disconnectLabel = (method: HostingConnectionMethod | null | undefined): string => (method === 'oauth' ? 'Sign out' : 'Disconnect');
+export const disconnectLabel = (method: HostingConnectionMethod | null | undefined): string =>
+  method === 'oauth' ? 'Sign out' : 'Disconnect';
 
 export interface HostSignInProps {
   provider: HostingProviderId;
@@ -82,7 +91,20 @@ export interface HostSignInProps {
   beside?: ReactNode;
 }
 
-export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel, request, label: buttonLabel, notice, primary, beside }: HostSignInProps) {
+export function HostSignIn({
+  provider,
+  disabled,
+  secondary,
+  onSignedIn,
+  onWaiting,
+  onUseToken,
+  onCancel,
+  request,
+  label: buttonLabel,
+  notice,
+  primary,
+  beside
+}: HostSignInProps) {
   const noticeId = useId();
   // Focus follows the control that had it: to Cancel while the browser is open, back to the sign-in button after.
   const startRef = useRef<HTMLButtonElement>(null);
@@ -208,7 +230,17 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
         </div>
       ) : (
         <div className="host-panel-actions">
-          <button type="button" ref={startRef} className={secondary && !primary ? 'btn' : 'btn btn-primary'} aria-disabled={disabled || undefined} aria-describedby={[adding || request?.connectionId || beside ? '' : `${noticeId}-hint`, notice ? noticeId : ''].filter(Boolean).join(' ') || undefined} onClick={() => void start()}>
+          <button
+            type="button"
+            ref={startRef}
+            className={secondary && !primary ? 'btn' : 'btn btn-primary'}
+            aria-disabled={disabled || undefined}
+            aria-describedby={
+              [adding || request?.connectionId || beside ? '' : `${noticeId}-hint`, notice ? noticeId : ''].filter(Boolean).join(' ') ||
+              undefined
+            }
+            onClick={() => void start()}
+          >
             {buttonLabel ?? `Sign in with ${label}`}
           </button>
           {/* Calling off another account being added: beside the action it calls off. */}
@@ -221,7 +253,12 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
           {beside}
           {!adding && !request?.connectionId && !beside && hint}
           {tokenLink && (
-            <button type="button" className="link-btn host-sign-in-token" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseToken?.()}>
+            <button
+              type="button"
+              className="link-btn host-sign-in-token"
+              aria-disabled={disabled || undefined}
+              onClick={() => !disabled && onUseToken?.()}
+            >
               Paste a token instead
             </button>
           )}
@@ -265,7 +302,14 @@ export interface HostAllowMoreProps {
  * feature's permissions, with the sign-in's own waiting and Cancel. The connection keeps its ID, and stays as it was
  * when the author does not allow them.
  */
-export function HostAllowMore({ provider, need, disabled, onAllowed, done, primary }: HostAllowMoreProps & { /** The fix for what holds a publish now: the primary action. */ primary?: boolean }) {
+export function HostAllowMore({
+  provider,
+  need,
+  disabled,
+  onAllowed,
+  done,
+  primary
+}: HostAllowMoreProps & { /** The fix for what holds a publish now: the primary action. */ primary?: boolean }) {
   const [allowed, setAllowed] = useState(false);
   if (allowed && done)
     return (

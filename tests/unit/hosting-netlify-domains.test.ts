@@ -46,9 +46,14 @@ function fakeNetlify() {
     intercept: null as null | ((req: Req) => Reply | undefined | Promise<Reply | undefined>),
     patches: () => net.requests.filter((r) => r.method === 'PATCH').map((r) => r.json!),
     fetch: async (url: string, init: RequestInit): Promise<Response> => {
-      const req: Req = { method: init.method ?? 'GET', path: url.slice(NETLIFY_API.length), json: typeof init.body === 'string' ? JSON.parse(init.body) : null };
+      const req: Req = {
+        method: init.method ?? 'GET',
+        path: url.slice(NETLIFY_API.length),
+        json: typeof init.body === 'string' ? JSON.parse(init.body) : null
+      };
       net.requests.push(req);
-      if ((init.headers as Record<string, string>).Authorization !== `Bearer ${TOKEN}`) return new Response(JSON.stringify({ message: 'Access Denied' }), { status: 401 });
+      if ((init.headers as Record<string, string>).Authorization !== `Bearer ${TOKEN}`)
+        return new Response(JSON.stringify({ message: 'Access Denied' }), { status: 401 });
       const custom = await net.intercept?.(req);
       if (custom === 'lost-untaken') throw new TypeError('fetch failed');
       const reply = custom && custom !== 'lost' ? custom : handle(req);
@@ -61,7 +66,10 @@ function fakeNetlify() {
     const m = /^\/sites\/([^/]+)(\/ssl)?$/.exec(req.path);
     const found = m && sites.find((s) => s.id === m[1]);
     if (!found) return { status: 404, json: { message: 'Not Found' } };
-    if (m[2]) return req.method === 'GET' && net.certificate !== undefined ? { status: 200, json: net.certificate } : { status: 404, json: { message: 'Not Found' } };
+    if (m[2])
+      return req.method === 'GET' && net.certificate !== undefined
+        ? { status: 200, json: net.certificate }
+        : { status: 404, json: { message: 'Not Found' } };
     if (req.method === 'GET') return { status: 200, json: structuredClone(found) };
     if (req.method !== 'PATCH') return { status: 404 };
     const body = req.json!;
@@ -71,9 +79,11 @@ function fakeNetlify() {
     const field = 'custom_domain' in body ? 'custom_domain' : 'domain_aliases';
     for (const name of [primary, ...aliases]) {
       if (!name || had.includes(name)) continue;
-      if (sites.some((s) => s !== found && [s.custom_domain, ...s.domain_aliases].includes(name))) return refused(field, 'is owned by another account');
+      if (sites.some((s) => s !== found && [s.custom_domain, ...s.domain_aliases].includes(name)))
+        return refused(field, 'is owned by another account');
       const under = net.needsTxt.get(name);
-      if (under && (!body.txt_record_value || net.txt.get(`netlify-challenge.${under}`) !== body.txt_record_value)) return refused(field, 'must be verified: add the netlify-challenge TXT record');
+      if (under && (!body.txt_record_value || net.txt.get(`netlify-challenge.${under}`) !== body.txt_record_value))
+        return refused(field, 'must be verified: add the netlify-challenge TXT record');
     }
     if (!primary && aliases.length) return refused('domain_aliases', 'need a custom domain');
     found.custom_domain = primary;
@@ -86,7 +96,13 @@ function fakeNetlify() {
 type Domains = Required<Pick<HostingProviderAdapter, 'addDomain' | 'listDomains' | 'getDomain' | 'removeDomain'>>;
 
 function adapter(net: ReturnType<typeof fakeNetlify>, opts: NetlifyAdapterOptions = {}): Domains {
-  return createNetlifyAdapter({ fetch: net.fetch, sleep: async () => undefined, ownsZone: async () => false, probe: async () => true, ...opts }) as unknown as Domains;
+  return createNetlifyAdapter({
+    fetch: net.fetch,
+    sleep: async () => undefined,
+    ownsZone: async () => false,
+    probe: async () => true,
+    ...opts
+  }) as unknown as Domains;
 }
 
 const failing = async (p: Promise<unknown>): Promise<HostingError> => {
@@ -99,7 +115,12 @@ const failing = async (p: Promise<unknown>): Promise<HostingError> => {
   return e as HostingError;
 };
 
-const apexRecord = (name: string) => ({ type: 'ALIAS', name, value: 'apex-loadbalancer.netlify.com', or: [{ type: 'A', name, value: '75.2.60.5' }] });
+const apexRecord = (name: string) => ({
+  type: 'ALIAS',
+  name,
+  value: 'apex-loadbalancer.netlify.com',
+  or: [{ type: 'A', name, value: '75.2.60.5' }]
+});
 const cname = (name: string) => ({ type: 'CNAME', name, value: 'bookshop.netlify.app' });
 const waiting = (name: string, record: object) => ({ name, status: 'waiting-dns', records: [record], needsManagedDns: false });
 const issued = (...domains: string[]) => ({ state: 'issued', domains, expires_at: '2099-01-01T00:00:00Z' });
@@ -121,7 +142,11 @@ describe('Netlify: attaching the author’s own domains', () => {
     expect(await a.addDomain(TOKEN, TARGET, 'www.example.com')).toEqual(waiting('www.example.com', cname('www.example.com')));
     expect(net.site).toMatchObject({ custom_domain: 'example.com', domain_aliases: ['shop.example.com', 'www.example.com'] });
     expect(net.patches()[0]).not.toHaveProperty('custom_domain');
-    expect(await a.listDomains(TOKEN, TARGET)).toEqual([waiting('example.com', apexRecord('example.com')), waiting('shop.example.com', cname('shop.example.com')), waiting('www.example.com', cname('www.example.com'))]);
+    expect(await a.listDomains(TOKEN, TARGET)).toEqual([
+      waiting('example.com', apexRecord('example.com')),
+      waiting('shop.example.com', cname('shop.example.com')),
+      waiting('www.example.com', cname('www.example.com'))
+    ]);
   });
 
   it('tells a bare domain from a subdomain by the public suffix list, and by a zone of the subdomain’s own', async () => {
@@ -140,21 +165,31 @@ describe('Netlify: attaching the author’s own domains', () => {
   it('never takes a netlify.app address, a bare public suffix or a name not written as the app writes names', async () => {
     const net = fakeNetlify();
     const a = adapter(net);
-    for (const name of ['bookshop.netlify.app', 'netlify.app', 'co.uk', 'Example.com', 'https://example.com']) expect((await failing(a.addDomain(TOKEN, TARGET, name))).code, name).toBe('invalid');
+    for (const name of ['bookshop.netlify.app', 'netlify.app', 'co.uk', 'Example.com', 'https://example.com'])
+      expect((await failing(a.addDomain(TOKEN, TARGET, name))).code, name).toBe('invalid');
     expect(net.requests).toHaveLength(0);
     // The site's own address, should Netlify list it as an alias, is none of the author's domains.
     net.site.custom_domain = 'example.com';
     net.site.domain_aliases = ['bookshop.netlify.app'];
     expect((await a.listDomains(TOKEN, TARGET)).map((d) => d.name)).toEqual(['example.com']);
     const pages: EnvTarget = { ...TARGET, kind: 'pages' };
-    for (const call of [a.addDomain(TOKEN, pages, 'example.com'), a.listDomains(TOKEN, pages), a.getDomain(TOKEN, pages, 'example.com'), a.removeDomain(TOKEN, pages, 'example.com')]) expect((await failing(call)).code).toBe('unsupported-target');
+    for (const call of [
+      a.addDomain(TOKEN, pages, 'example.com'),
+      a.listDomains(TOKEN, pages),
+      a.getDomain(TOKEN, pages, 'example.com'),
+      a.removeDomain(TOKEN, pages, 'example.com')
+    ])
+      expect((await failing(call)).code).toBe('unsupported-target');
   });
 
   it('reports a domain the site has already, spelled otherwise at Netlify, without changing anything', async () => {
     const net = fakeNetlify();
     net.site.custom_domain = 'WWW.Bücher.example.';
     const a = adapter(net);
-    expect(await a.addDomain(TOKEN, TARGET, 'www.xn--bcher-kva.example')).toMatchObject({ name: 'www.xn--bcher-kva.example', status: 'waiting-dns' });
+    expect(await a.addDomain(TOKEN, TARGET, 'www.xn--bcher-kva.example')).toMatchObject({
+      name: 'www.xn--bcher-kva.example',
+      status: 'waiting-dns'
+    });
     expect(net.patches()).toEqual([]);
   });
 
@@ -172,19 +207,40 @@ describe('Netlify: attaching the author’s own domains', () => {
   it('says a certificate being set up holds the domains, and any other refusal without Netlify’s words', async () => {
     const net = fakeNetlify();
     const a = adapter(net);
-    net.intercept = (r) => (r.method === 'PATCH' ? { status: 422, json: { code: 422, message: "We're provisioning a certificate for your site, you cannot change custom domains until that process completes" } } : undefined);
-    expect(await failing(a.addDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({ code: 'failed', message: expect.stringMatching(/setting up the site’s certificate/) });
+    net.intercept = (r) =>
+      r.method === 'PATCH'
+        ? {
+            status: 422,
+            json: {
+              code: 422,
+              message: "We're provisioning a certificate for your site, you cannot change custom domains until that process completes"
+            }
+          }
+        : undefined;
+    expect(await failing(a.addDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/setting up the site’s certificate/)
+    });
     // Remove hits the same certificate-provisioning refusal, keeps the domain attached, and succeeds once retried.
     net.site.custom_domain = 'www.example.com';
-    expect(await failing(a.removeDomain(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'failed', message: expect.stringMatching(/setting up the site’s certificate/) });
+    expect(await failing(a.removeDomain(TOKEN, TARGET, 'www.example.com'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/setting up the site’s certificate/)
+    });
     expect(net.site.custom_domain).toBe('www.example.com');
     net.intercept = null;
     await a.removeDomain(TOKEN, TARGET, 'www.example.com');
     expect(net.site.custom_domain).toBeNull();
     net.intercept = (r) => (r.method === 'PATCH' ? { status: 422, json: { message: `odd ${TOKEN}` } } : undefined);
-    expect(await failing(a.addDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/did not accept example\.com \(error 422\)/) });
+    expect(await failing(a.addDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({
+      code: 'invalid',
+      message: expect.stringMatching(/did not accept example\.com \(error 422\)/)
+    });
     net.intercept = () => ({ status: 429, json: {} });
-    expect(await failing(a.listDomains(TOKEN, TARGET))).toMatchObject({ code: 'failed', message: expect.not.stringMatching(/deployments/) });
+    expect(await failing(a.listDomains(TOKEN, TARGET))).toMatchObject({
+      code: 'failed',
+      message: expect.not.stringMatching(/deployments/)
+    });
     net.intercept = null;
     expect((await failing(a.listDomains(`${TOKEN}x`, TARGET))).code).toBe('auth-rejected');
     expect((await failing(a.listDomains(TOKEN, { ...TARGET, siteId: 'site_gone' }))).code).toBe('not-found');
@@ -193,11 +249,20 @@ describe('Netlify: attaching the author’s own domains', () => {
   it('reads no domains of a site whose aliases cannot be read, so none are ever written over', async () => {
     const net = fakeNetlify();
     (net.site as unknown as Record<string, unknown>).domain_aliases = 'shop.example.com';
-    expect(await failing(adapter(net).addDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({ code: 'failed', message: expect.stringMatching(/could not be read/) });
+    expect(await failing(adapter(net).addDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/could not be read/)
+    });
     expect(net.patches()).toEqual([]);
     expect(domainSite({ name: 'bookshop', custom_domain: null, domain_aliases: ['a.example.com', 7] })).toBeNull();
-    expect(domainSite({ name: 'bookshop', custom_domain: '', domain_aliases: null })).toEqual({ address: 'bookshop.netlify.app', primary: null, aliases: [] });
-    expect(domainSite({ name: 'bookshop', default_domain: 'bookshop--team.netlify.app', custom_domain: null, domain_aliases: [] })!.address).toBe('bookshop--team.netlify.app');
+    expect(domainSite({ name: 'bookshop', custom_domain: '', domain_aliases: null })).toEqual({
+      address: 'bookshop.netlify.app',
+      primary: null,
+      aliases: []
+    });
+    expect(
+      domainSite({ name: 'bookshop', default_domain: 'bookshop--team.netlify.app', custom_domain: null, domain_aliases: [] })!.address
+    ).toBe('bookshop--team.netlify.app');
   });
 });
 
@@ -320,7 +385,9 @@ describe('Netlify: the TXT record it asks for first', () => {
   });
 
   it('is read from the refusal’s words, never from the domain’s own name', () => {
-    expect(domainRefusal({ errors: { custom_domain: ['verify.example.com is owned by another account'] } }, 'verify.example.com')).toBe('in-use');
+    expect(domainRefusal({ errors: { custom_domain: ['verify.example.com is owned by another account'] } }, 'verify.example.com')).toBe(
+      'in-use'
+    );
     expect(domainRefusal({ errors: { custom_domain: ['must be unique'] } }, 'example.com')).toBe('in-use');
     expect(domainRefusal({ errors: { domain_aliases: ['is already taken'] } }, 'example.com')).toBe('in-use');
     // No TXT record of this site's releases another's claim, whatever else the refusal says.
@@ -361,9 +428,18 @@ describe('Netlify: the HTTPS certificate', () => {
     expect(await with_(async (name) => (probed.push(name), false))).toEqual(waiting('example.com', apexRecord('example.com')));
     expect(probed).toEqual(['example.com']);
     // No answer in time says neither: nothing for the author to change.
-    expect(await with_(async () => Promise.reject(new HostingError('failed', 'No answer.')))).toEqual({ name: 'example.com', status: 'verifying', records: [], needsManagedDns: false });
+    expect(await with_(async () => Promise.reject(new HostingError('failed', 'No answer.')))).toEqual({
+      name: 'example.com',
+      status: 'verifying',
+      records: [],
+      needsManagedDns: false
+    });
     const stop = new AbortController();
-    const stopped = adapter(net, { probe: async () => (stop.abort(), Promise.reject(new Error('aborted'))) }).listDomains(TOKEN, TARGET, stop.signal);
+    const stopped = adapter(net, { probe: async () => (stop.abort(), Promise.reject(new Error('aborted'))) }).listDomains(
+      TOKEN,
+      TARGET,
+      stop.signal
+    );
     expect((await failing(stopped)).code).toBe('cancelled');
     net.certificate = { state: 'new', domains: ['example.com'] };
     probed.length = 0;
@@ -376,7 +452,10 @@ describe('Netlify: the HTTPS certificate', () => {
     net.site.custom_domain = 'example.com';
     net.site.domain_aliases = ['www.example.com'];
     net.certificate = issued('example.com');
-    expect(await adapter(net).listDomains(TOKEN, TARGET)).toEqual([{ name: 'example.com', status: 'live', records: [], needsManagedDns: false }, waiting('www.example.com', cname('www.example.com'))]);
+    expect(await adapter(net).listDomains(TOKEN, TARGET)).toEqual([
+      { name: 'example.com', status: 'live', records: [], needsManagedDns: false },
+      waiting('www.example.com', cname('www.example.com'))
+    ]);
   });
 
   it('covers a name it lists or one label under its wildcard, and only while it is current', () => {
@@ -438,7 +517,10 @@ describe('Netlify: removing a domain', () => {
   it('says so when Netlify answers the removal and still has the domain', async () => {
     const net = three();
     net.intercept = (r) => (r.method === 'PATCH' ? { status: 200, json: structuredClone(net.site) } : undefined);
-    expect(await failing(adapter(net).removeDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({ code: 'failed', message: expect.stringMatching(/did not change/) });
+    expect(await failing(adapter(net).removeDomain(TOKEN, TARGET, 'example.com'))).toMatchObject({
+      code: 'failed',
+      message: expect.stringMatching(/did not change/)
+    });
   });
 });
 
@@ -493,7 +575,9 @@ describe('Netlify: changing domains safely', () => {
     };
     // A subdomain with a zone of its own is still given records that can go there.
     const a = adapter(net, { ownsZone: async () => true });
-    expect(await a.addDomain(TOKEN, TARGET, 'team.example.com', stop.signal)).toEqual(waiting('team.example.com', apexRecord('team.example.com')));
+    expect(await a.addDomain(TOKEN, TARGET, 'team.example.com', stop.signal)).toEqual(
+      waiting('team.example.com', apexRecord('team.example.com'))
+    );
     expect(net.site.custom_domain).toBe('team.example.com');
   });
 

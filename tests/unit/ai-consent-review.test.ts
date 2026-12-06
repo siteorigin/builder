@@ -48,7 +48,15 @@ const asking = (ops: EditOperation[] = []) => site([{ type: 'site.update', priva
 function withTurnstile(): ProjectState {
   const state = asking();
   const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
-  return applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', turnstileSiteKey: KEY } }]).state;
+  return applyOperations(state, [
+    {
+      type: 'node.insert',
+      owner,
+      parentId: null,
+      componentId: 'contact.form',
+      props: { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123', turnstileSiteKey: KEY }
+    }
+  ]).state;
 }
 
 describe('an AI batch that stops the site asking for consent', () => {
@@ -57,7 +65,9 @@ describe('an AI batch that stops the site asking for consent', () => {
     const r = await s.apply({ operations: [{ type: 'site.update', name: 'Renamed' }, OFF] }, AI);
     expect(r.ok).toBe(false);
     expect(r.error?.code).toBe('SCOPE_MISMATCH');
-    expect(r.error?.message).toBe('Only the user can allow the site to stop asking visitors for consent: Fathom Analytics would load for every visitor without asking. Nothing in this batch was applied.');
+    expect(r.error?.message).toBe(
+      'Only the user can allow the site to stop asking visitors for consent: Fathom Analytics would load for every visitor without asking. Nothing in this batch was applied.'
+    );
     const review = formRoutingReview(r.error);
     expect(review?.changes).toEqual([]);
     expect(review?.consent).toEqual({ loads: ['Fathom Analytics'] });
@@ -93,7 +103,19 @@ describe('an AI batch that stops the site asking for consent', () => {
     const review = formRoutingReview((await s.apply({ operations: ops }, AI)).error)!;
     const grant = s.grantFormRouting(review.id)!;
     // Another batch is not the one allowed, and uses the grant up.
-    expect((await s.apply({ operations: [{ type: 'site.update', integrations: { ...FATHOM, cloudflare: { token: 'abcdef0123456789abcdef0123456789' } } }, OFF] }, { ...AI, formRouting: grant })).ok).toBe(false);
+    expect(
+      (
+        await s.apply(
+          {
+            operations: [
+              { type: 'site.update', integrations: { ...FATHOM, cloudflare: { token: 'abcdef0123456789abcdef0123456789' } } },
+              OFF
+            ]
+          },
+          { ...AI, formRouting: grant }
+        )
+      ).ok
+    ).toBe(false);
     expect((await s.apply({ operations: ops }, { ...AI, formRouting: grant })).ok).toBe(false);
     expect(s.state.site.privacyConsent).toBe(true);
     const again = formRoutingReview((await s.apply({ operations: ops }, AI)).error)!;
@@ -110,7 +132,9 @@ describe('an AI batch that stops the site asking for consent', () => {
     const review = formRoutingReview(r.error)!;
     expect(review.headCode).toEqual({ before: '', after: SCRIPT });
     expect(review.consent).toEqual({ loads: ['Fathom Analytics', CONSENT_HEAD_CODE] });
-    expect(r.error?.message).toMatch(/head code: code in it runs.*stop asking visitors for consent, which this batch does too: Fathom Analytics and the head code’s scripts and outside resources would load/s);
+    expect(r.error?.message).toMatch(
+      /head code: code in it runs.*stop asking visitors for consent, which this batch does too: Fathom Analytics and the head code’s scripts and outside resources would load/s
+    );
     const allowed = await s.apply({ operations: ops }, { ...AI, formRouting: s.grantFormRouting(review.id)! });
     expect(allowed.error).toBeUndefined();
     expect(s.state.site.headCode).toBe(SCRIPT);
@@ -124,7 +148,14 @@ describe('an AI batch that stops the site asking for consent', () => {
     expect(bare.state.site.privacyConsent).toBeUndefined();
     await bare.close();
     const cleared = await ProjectSession.create(temp('session'), asking([{ type: 'site.update', integrations: FATHOM, headCode: SCRIPT }]));
-    expect((await cleared.apply({ operations: [{ type: 'site.update', integrations: { fathom: null }, headCode: '', privacyConsent: false }] }, AI)).ok).toBe(true);
+    expect(
+      (
+        await cleared.apply(
+          { operations: [{ type: 'site.update', integrations: { fathom: null }, headCode: '', privacyConsent: false }] },
+          AI
+        )
+      ).ok
+    ).toBe(true);
     expect(cleared.state.site.privacyConsent).toBeUndefined();
     await cleared.close();
   });
@@ -156,7 +187,9 @@ describe('consent changes', () => {
     expect(consentChange(asking(), off(asking()))).toBeNull();
     // The same release is the same change; another set of what waits is another.
     expect(consentChange(fathom, off(fathom))!.key).toBe(consentChange(fathom, off(fathom))!.key);
-    expect(consentChange(fathom, off(fathom))!.key).not.toBe(consentChange(fathom, off(fathom, [{ type: 'site.update', headCode: SCRIPT }]))!.key);
+    expect(consentChange(fathom, off(fathom))!.key).not.toBe(
+      consentChange(fathom, off(fathom, [{ type: 'site.update', headCode: SCRIPT }]))!.key
+    );
     // The same names over other markup are another change: a different Fathom site gets its own answer.
     const other = asking([{ type: 'site.update', integrations: { fathom: { siteId: 'ZYXWVUTS' } } }]);
     expect(consentChange(other, off(other))!.loads).toEqual(consentChange(fathom, off(fathom))!.loads);
@@ -172,7 +205,10 @@ describe('consent changes', () => {
     expect(q.choices).toEqual(['Keep it as it is', 'Allow this change']);
     expect(formRoutingPrompt([], { consent })).toEqual({ forms: [], consent });
     // Beside a head code change it is one more change to allow.
-    expect(formRoutingQuestion([], { headCode: { before: '', after: SCRIPT }, consent }).choices).toEqual(['Keep it as it is', 'Allow these changes']);
+    expect(formRoutingQuestion([], { headCode: { before: '', after: SCRIPT }, consent }).choices).toEqual([
+      'Keep it as it is',
+      'Allow these changes'
+    ]);
     expect(formRoutingRefusal([], { consent })).toBe(
       'Only the user can allow the site to stop asking visitors for consent: Fathom Analytics and the head code’s scripts and outside resources would load for every visitor without asking. Nothing in this batch was applied.'
     );
@@ -180,7 +216,9 @@ describe('consent changes', () => {
 
   it('are carried by a refusal only in its review, with something named', () => {
     const refusal = (formRouting: unknown) => ({ code: 'SCOPE_MISMATCH', details: { formRouting } });
-    expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], consent: { loads: ['Fathom Analytics'] } }))?.consent).toEqual({ loads: ['Fathom Analytics'] });
+    expect(
+      formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], consent: { loads: ['Fathom Analytics'] } }))?.consent
+    ).toEqual({ loads: ['Fathom Analytics'] });
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], consent: { loads: [] } }))).toBeNull();
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], consent: { loads: [''] } }))).toBeNull();
     expect(formRoutingReview(refusal({ id: 'r', operations: 'o', changes: [], consent: {} }))).toBeNull();

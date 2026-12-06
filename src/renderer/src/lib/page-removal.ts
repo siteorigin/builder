@@ -56,20 +56,31 @@ export function reviewPageRemoval(state: ProjectState, pageId: string, replaceme
   const view = cards.length ? withoutCards(base, pageId) : base;
   const ids = replacementId && Object.hasOwn(view.pages, replacementId) ? pageIds(view, replacementId) : new Set<string>();
   const missing = new Map<string, PageLinkUse[]>();
-  for (const u of uses) if (u.link.anchor && !ids.has(u.link.anchor)) missing.set(u.link.anchor, [...(missing.get(u.link.anchor) ?? []), u]);
+  for (const u of uses)
+    if (u.link.anchor && !ids.has(u.link.anchor)) missing.set(u.link.anchor, [...(missing.get(u.link.anchor) ?? []), u]);
   return { uses, cards, menu, footer, missing: [...missing].map(([fragment, list]) => ({ fragment, uses: list })) };
 }
 
 /** The project once the page's own header and footer menu items have left with it, and their labels. */
-function withoutMenuLinks(state: ProjectState, pageId: string, replacementId?: PageReplacement): { view: ProjectState; menu: string[]; footer: string[] } {
+function withoutMenuLinks(
+  state: ProjectState,
+  pageId: string,
+  replacementId?: PageReplacement
+): { view: ProjectState; menu: string[]; footer: string[] } {
   const none = { view: state, menu: [], footer: [] };
   const isHome = pageId === state.site.homePageId;
   // Home's link in a menu with its own order goes too when the page taking Home's place is already in it, as the engine does.
-  const repeat = !followsPageOrder(state) && isHome && typeof replacementId === 'string' && replacementId && Object.hasOwn(state.pages, replacementId) ? replacementId : undefined;
+  const repeat =
+    !followsPageOrder(state) && isHome && typeof replacementId === 'string' && replacementId && Object.hasOwn(state.pages, replacementId)
+      ? replacementId
+      : undefined;
   if (isHome && !followsPageOrder(state) && !repeat) return none;
   // Nothing in either menu links to the page: no copy of the project is needed to look.
   // Every language's own header and footer have menus of their own (shared/shell-languages.ts).
-  const linked = (part: 'header' | 'footer') => shellMenus(state, part).some((menu) => !!menuItems(menu)?.some((it) => (it?.link as { target?: unknown } | undefined)?.target === pageId));
+  const linked = (part: 'header' | 'footer') =>
+    shellMenus(state, part).some(
+      (menu) => !!menuItems(menu)?.some((it) => (it?.link as { target?: unknown } | undefined)?.target === pageId)
+    );
   if (!isHome && !linked('header') && !linked('footer')) return none;
   const view = structuredClone(state);
   const dropped = isHome ? { header: dropHeaderLinks(view, pageId, repeat), footer: [] as string[] } : dropOwnMenuLinks(view, pageId);
@@ -103,13 +114,22 @@ export interface PageRemovalPlan {
  * same batch, so the deletion and the new ID undo together). No edits while a missing section has no choice, a
  * choice no longer fits the page, or new IDs would take an ID away from the page that links may still use.
  */
-export function planPageRemoval(state: ProjectState, pageId: string, replacementId: PageReplacement, choices: ReadonlyMap<string, string>): PageRemovalPlan {
+export function planPageRemoval(
+  state: ProjectState,
+  pageId: string,
+  replacementId: PageReplacement,
+  choices: ReadonlyMap<string, string>
+): PageRemovalPlan {
   const none: PageRemovalPlan = { operations: null, lost: [] };
   // Only Home leaves a new blank Home behind, and it takes every link and kept address with nothing to choose.
-  if (replacementId === NEW_HOME) return pageId === state.site.homePageId && Object.hasOwn(state.pages, pageId) ? { operations: [{ type: 'page.remove', pageId, newHome: true }], lost: [] } : none;
+  if (replacementId === NEW_HOME)
+    return pageId === state.site.homePageId && Object.hasOwn(state.pages, pageId)
+      ? { operations: [{ type: 'page.remove', pageId, newHome: true }], lost: [] }
+      : none;
   const review = reviewPageRemoval(state, pageId, replacementId);
   // A kept old address of the page needs a replacement to follow to, even when nothing else links to it.
-  if (!review.uses.length && pageId !== state.site.homePageId && !redirectRecords(state).some((r) => r.pageId === pageId)) return { operations: [{ type: 'page.remove', pageId }], lost: [] };
+  if (!review.uses.length && pageId !== state.site.homePageId && !redirectRecords(state).some((r) => r.pageId === pageId))
+    return { operations: [{ type: 'page.remove', pageId }], lost: [] };
   if (!replacementId || !Object.hasOwn(state.pages, replacementId) || replacementId === pageId) return none;
   // Sections are the ones the replacement page still has once the menu's links and the cards are gone, as the engine finds them.
   const base = withoutMenuLinks(state, pageId, replacementId).view;
@@ -131,7 +151,11 @@ export function planPageRemoval(state: ProjectState, pageId: string, replacement
       if (!given.has(nodeId)) {
         // A new ID never takes another missing section's name, which still means a different place.
         // Nor one the page has today, which links may still use even if only a removed card keeps it showing.
-        const reserved = [...given.values(), ...review.missing.map((m) => m.fragment).filter((f) => f !== fragment), ...pageIds(state, replacementId)];
+        const reserved = [
+          ...given.values(),
+          ...review.missing.map((m) => m.fragment).filter((f) => f !== fragment),
+          ...pageIds(state, replacementId)
+        ];
         const plan = planSectionPick(view, replacementId, nodeId, reserved);
         if (!plan) return none;
         operations.push(...plan.operations);
@@ -160,6 +184,11 @@ export function planPageRemoval(state: ProjectState, pageId: string, replacement
     const there = pageIds(afterView, replacementId);
     if (sectionReplacements.some((r) => r.to && !there.has(r.to))) return none;
   }
-  operations.push({ type: 'page.remove', pageId, replacementPageId: replacementId, ...(sectionReplacements.length ? { sectionReplacements } : {}) });
+  operations.push({
+    type: 'page.remove',
+    pageId,
+    replacementPageId: replacementId,
+    ...(sectionReplacements.length ? { sectionReplacements } : {})
+  });
   return { operations, lost: [] };
 }

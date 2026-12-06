@@ -49,7 +49,11 @@ const LIB_ALIAS = /^#lib(?=$|[/?])/;
 const REMOVED_LIB = /^\$lib(?:\/.*|\?.*)?$/;
 /** The project path an import names, query and all, or null when it names no project file. */
 const resolveSpec = (spec: string): string | null =>
-  LIB_ALIAS.test(spec) ? posix.normalize(`src/lib${spec.slice(4)}`) : spec.startsWith('./') || spec.startsWith('../') ? posix.normalize(`${COMPONENT_DIR}/${spec}`) : null;
+  LIB_ALIAS.test(spec)
+    ? posix.normalize(`src/lib${spec.slice(4)}`)
+    : spec.startsWith('./') || spec.startsWith('../')
+      ? posix.normalize(`${COMPONENT_DIR}/${spec}`)
+      : null;
 /** The import without its query or fragment (`./data.js?raw`), which never decides which file it is; `#lib` is no fragment. */
 export const withoutQuery = (spec: string): string => {
   const from = LIB_ALIAS.test(spec) ? 4 : 0;
@@ -69,18 +73,25 @@ export function moduleFiles(p: string): string[] {
   // A component named without `.svelte` is found as it always was here; a folder's index never is one.
   // In the order the build tries them: TypeScript's source for a `.js` name first, then an extension added, then a
   // folder's index.
-  return [p, ...(TS_FOR_JS[ext] ?? []).map((e) => stem + e), ...[...MODULE_EXTENSIONS, '.svelte'].map((e) => p + e), ...MODULE_EXTENSIONS.map((e) => `${p}/index${e}`)];
+  return [
+    p,
+    ...(TS_FOR_JS[ext] ?? []).map((e) => stem + e),
+    ...[...MODULE_EXTENSIONS, '.svelte'].map((e) => p + e),
+    ...MODULE_EXTENSIONS.map((e) => `${p}/index${e}`)
+  ];
 }
 
 /** The authored source saved at each project path, so the strict check can follow imports between components. */
 export function componentSources(components: Record<string, ComponentDefinition>): (path: string) => string | undefined {
   const byPath = new Map<string, string>();
-  for (const def of Object.values(components)) if (def.kind === 'code' && def.sourcePath && def.source !== undefined) byPath.set(def.sourcePath, def.source);
+  for (const def of Object.values(components))
+    if (def.kind === 'code' && def.sourcePath && def.source !== undefined) byPath.set(def.sourcePath, def.source);
   return (path) => byPath.get(path);
 }
 
 /** The CSS variables a project's theme and own tokens define, for CheckOptions.tokens. */
-export const projectTokenVars = (state: ProjectState): Set<string> => themeTokenVars(effectiveTokens(state), getTheme(state.site.themeId).baseCss);
+export const projectTokenVars = (state: ProjectState): Set<string> =>
+  themeTokenVars(effectiveTokens(state), getTheme(state.site.themeId).baseCss);
 
 /** An npm package name: `zod`, `chart.js`, `@scope/name`, `@scope/_name`, and the capitals of an old one (`JSONStream`). */
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/(?!\.)[a-z0-9._~-]+|[a-z0-9][a-z0-9._~-]*)$/i;
@@ -118,7 +129,8 @@ export function declaredPackages(packageJson: string | null | undefined): Set<st
   if (!pkg || typeof pkg !== 'object') return names;
   for (const field of PACKAGE_SECTIONS) {
     const deps = (pkg as Record<string, unknown>)[field];
-    if (deps && typeof deps === 'object' && !Array.isArray(deps)) for (const name of Object.keys(deps)) if (PACKAGE_NAME.test(name)) names.add(name);
+    if (deps && typeof deps === 'object' && !Array.isArray(deps))
+      for (const name of Object.keys(deps)) if (PACKAGE_NAME.test(name)) names.add(name);
   }
   return names;
 }
@@ -134,7 +146,9 @@ export function importAllowed(spec: string, strict = false, packages?: ReadonlyS
     // Vite resolves `$app/env/./private` to the same module, so the path is normalized before it is compared.
     const norm = posix.normalize(spec);
     // A public variable's value goes to the browser by design (#3041), so the assistant's code may read it too.
-    return strict ? ['$app/env', '$app/env/public', '$app/environment', '$app/state', '$app/navigation', '$app/paths'].includes(spec) : norm !== '$app/server' && norm !== '$app/env/private' && !norm.startsWith('$app/env/private/');
+    return strict
+      ? ['$app/env', '$app/env/public', '$app/environment', '$app/state', '$app/navigation', '$app/paths'].includes(spec)
+      : norm !== '$app/server' && norm !== '$app/env/private' && !norm.startsWith('$app/env/private/');
   }
   const pkg = packageOf(spec);
   if (pkg !== null) return !strict && !!packages?.has(pkg);
@@ -146,7 +160,17 @@ export function importAllowed(spec: string, strict = false, packages?: ReadonlyS
 }
 
 /** Network access the assistant's code may not reach, as globals or as properties (window.fetch). */
-const NETWORK = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'importScripts', 'WebTransport', 'RTCPeerConnection', 'serviceWorker']);
+const NETWORK = new Set([
+  'fetch',
+  'XMLHttpRequest',
+  'WebSocket',
+  'EventSource',
+  'sendBeacon',
+  'importScripts',
+  'WebTransport',
+  'RTCPeerConnection',
+  'serviceWorker'
+]);
 /**
  * The address of the one network request the assistant's code may make (#2830, CheckOptions.siteApi): a path to the
  * site's own API endpoints (src/routes/api/…), the same origin as the page, in segments of letters, numbers, dots,
@@ -218,13 +242,19 @@ function browserTest(test: Node | undefined, names: ScriptNames): { t: boolean; 
     return test.operator === '&&' ? { t: l.t || r.t, f: l.f && r.f } : { t: l.t && r.t, f: l.f || r.f };
   }
   if (test.type === 'BinaryExpression') {
-    const tested = (x: Node) => x.type === 'UnaryExpression' && x.operator === 'typeof' && (x.argument as Node).type === 'Identifier' && BROWSER_TESTED.has(String((x.argument as Node).name)) && !own.has(String((x.argument as Node).name));
+    const tested = (x: Node) =>
+      x.type === 'UnaryExpression' &&
+      x.operator === 'typeof' &&
+      (x.argument as Node).type === 'Identifier' &&
+      BROWSER_TESTED.has(String((x.argument as Node).name)) &&
+      !own.has(String((x.argument as Node).name));
     const [l, r] = [test.left as Node, test.right as Node];
     const other = tested(l) ? r : tested(r) ? l : null;
     const kind = other?.type === 'Literal' && typeof other.value === 'string' ? other.value : null;
     // Defined in the browser (an object or a function), undefined on the server.
     const defined = kind === 'undefined' ? false : kind === 'object' || kind === 'function' ? true : null;
-    const equal = test.operator === '===' || test.operator === '==' ? true : test.operator === '!==' || test.operator === '!=' ? false : null;
+    const equal =
+      test.operator === '===' || test.operator === '==' ? true : test.operator === '!==' || test.operator === '!=' ? false : null;
     if (defined === null || equal === null) return none;
     return equal === defined ? { t: true, f: false } : { t: false, f: true };
   }
@@ -245,7 +275,11 @@ function browserBranch(n: Node, names: ScriptNames): string | null {
 }
 
 /** Elements whose event handlers and bind:this the server never reads (an option's and a select's it does). */
-const domElement = (n: Node | null) => (n?.type === 'RegularElement' && !['option', 'select'].includes(String(n.name).toLowerCase())) || n?.type === 'SvelteWindow' || n?.type === 'SvelteDocument' || n?.type === 'SvelteBody';
+const domElement = (n: Node | null) =>
+  (n?.type === 'RegularElement' && !['option', 'select'].includes(String(n.name).toLowerCase())) ||
+  n?.type === 'SvelteWindow' ||
+  n?.type === 'SvelteDocument' ||
+  n?.type === 'SvelteBody';
 
 /**
  * Markup that only the browser runs: actions, attachments, transitions, and an element's event handlers and bind:this.
@@ -256,10 +290,15 @@ const browserOnlyMarkup = (n: Node, parent: Node | null) =>
   n.type === 'AttachTag' ||
   n.type === 'TransitionDirective' ||
   n.type === 'AnimateDirective' ||
-  (domElement(parent) && (n.type === 'OnDirective' || (n.type === 'BindDirective' && n.name === 'this') || (n.type === 'Attribute' && /^on/.test(String(n.name)))));
+  (domElement(parent) &&
+    (n.type === 'OnDirective' ||
+      (n.type === 'BindDirective' && n.name === 'this') ||
+      (n.type === 'Attribute' && /^on/.test(String(n.name)))));
 
 /** TypeScript that is erased before the code runs: types, interfaces and annotations. */
-const typeOnly = (n: Node) => n.type.startsWith('TS') && !['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression'].includes(n.type);
+const typeOnly = (n: Node) =>
+  n.type.startsWith('TS') &&
+  !['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression'].includes(n.type);
 
 /** The names a script can see that are the component's own (`own`), and those that name SvelteKit's `browser`. */
 interface ScriptNames {
@@ -283,7 +322,8 @@ function scriptNames(script: Node | null | undefined, outer: ScriptNames = { own
     if (p.type === 'Identifier') {
       own.add(p.name as string);
       browser.delete(p.name as string);
-    } else if (p.type === 'ObjectPattern') for (const prop of p.properties as Node[]) bind((prop.type === 'RestElement' ? prop.argument : prop.value) as Node);
+    } else if (p.type === 'ObjectPattern')
+      for (const prop of p.properties as Node[]) bind((prop.type === 'RestElement' ? prop.argument : prop.value) as Node);
     else if (p.type === 'ArrayPattern') for (const e of p.elements as Array<Node | null>) bind(e);
     else if (p.type === 'AssignmentPattern') bind(p.left as Node);
     else if (p.type === 'RestElement') bind(p.argument as Node);
@@ -297,20 +337,28 @@ function scriptNames(script: Node | null | undefined, outer: ScriptNames = { own
       for (const spec of st.specifiers as Node[]) {
         if (spec.importKind === 'type') continue;
         bind(spec.local as Node);
-        if (BROWSER_MODULES.has(String((st.source as Node).value)) && spec.type === 'ImportSpecifier' && nameOf(spec.imported as Node, false) === 'browser') browser.add(String((spec.local as Node).name));
+        if (
+          BROWSER_MODULES.has(String((st.source as Node).value)) &&
+          spec.type === 'ImportSpecifier' &&
+          nameOf(spec.imported as Node, false) === 'browser'
+        )
+          browser.add(String((spec.local as Node).name));
       }
   }
   return { own, browser };
 }
 
 /** What a component that touches a browser-only object while its page renders on the server is told. */
-export const BROWSER_GLOBAL_MESSAGE = 'Browser-only objects (window, document, localStorage) must be used inside onMount or $effect, or the page cannot be prerendered.';
+export const BROWSER_GLOBAL_MESSAGE =
+  'Browser-only objects (window, document, localStorage) must be used inside onMount or $effect, or the page cannot be prerendered.';
 
 /** Is an identifier in this place a reference to a variable, rather than a property name or a label? */
 const isReference = (parent: Node | null, key: string) =>
   !(
     (parent?.type === 'MemberExpression' && key === 'property' && !parent.computed) ||
-    ((parent?.type === 'Property' || parent?.type === 'PropertyDefinition' || parent?.type === 'MethodDefinition') && key === 'key' && !parent.computed) ||
+    ((parent?.type === 'Property' || parent?.type === 'PropertyDefinition' || parent?.type === 'MethodDefinition') &&
+      key === 'key' &&
+      !parent.computed) ||
     ((parent?.type === 'LabeledStatement' || parent?.type === 'BreakStatement' || parent?.type === 'ContinueStatement') && key === 'label')
   );
 
@@ -319,7 +367,13 @@ const runsWhereWritten = (parent: Node | null, key: string) => {
   if (parent?.type !== 'CallExpression' && parent?.type !== 'NewExpression') return false;
   if (key === 'callee') return true;
   const callee = parent.callee as Node;
-  return key === 'arguments' && callee.type === 'MemberExpression' && (callee.object as Node).type === 'Identifier' && (callee.object as Node).name === '$derived' && nameOf(callee.property as Node, callee.computed) === 'by';
+  return (
+    key === 'arguments' &&
+    callee.type === 'MemberExpression' &&
+    (callee.object as Node).type === 'Identifier' &&
+    (callee.object as Node).name === '$derived' &&
+    nameOf(callee.property as Node, callee.computed) === 'by'
+  );
 };
 
 /**
@@ -330,7 +384,12 @@ const runsWhereWritten = (parent: Node | null, key: string) => {
 const browserGlobalAt = (ast: Node): Node | null =>
   renderedAt(ast, (n, parent, key, names) => {
     const name = n.name as string;
-    return BROWSER_ONLY.has(name) && !names.own.has(name) && isReference(parent, key) && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof');
+    return (
+      BROWSER_ONLY.has(name) &&
+      !names.own.has(name) &&
+      isReference(parent, key) &&
+      !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')
+    );
   });
 
 /**
@@ -518,7 +577,9 @@ export async function packagesUsed(source: string, resolve?: (path: string) => s
 }
 
 /** The packages that import specifiers name (packageOf), each once; Svelte is no package here. */
-const packagesIn = (specs: string[]): string[] => [...new Set(specs.filter((s) => s !== 'svelte' && !s.startsWith('svelte/')).flatMap((s) => packageOf(s) ?? []))];
+const packagesIn = (specs: string[]): string[] => [
+  ...new Set(specs.filter((s) => s !== 'svelte' && !s.startsWith('svelte/')).flatMap((s) => packageOf(s) ?? []))
+];
 
 /**
  * An import of the code's (`from '…'`, `import '…'`, `import('…')`), as text, for code the compiler can't read, with
@@ -544,7 +605,10 @@ async function importSpecs(source: string): Promise<string[]> {
       if (!n || typeof n !== 'object') return;
       if (Array.isArray(n)) return n.forEach(walk);
       const node = n as Node;
-      if (typeof node.type === 'string' && ['ImportDeclaration', 'ExportAllDeclaration', 'ExportNamedDeclaration', 'ImportExpression'].includes(node.type)) {
+      if (
+        typeof node.type === 'string' &&
+        ['ImportDeclaration', 'ExportAllDeclaration', 'ExportNamedDeclaration', 'ImportExpression'].includes(node.type)
+      ) {
         const src = node.source as Node | null | undefined;
         if (src?.type === 'Literal' && typeof src.value === 'string') specs.push(src.value);
       }
@@ -573,7 +637,20 @@ async function checkSibling(path: string, opts: CheckOptions, reach: Reach): Pro
   if (source === null || source === undefined) return null;
   reach.visiting.add(path);
   try {
-    const r = await check(source, { strict: true, resolve: opts.resolve, author: opts.author, siteApi: opts.siteApi, generated: opts.generated, modules: opts.modules, tokens: opts.tokens, packages: opts.packages }, reach);
+    const r = await check(
+      source,
+      {
+        strict: true,
+        resolve: opts.resolve,
+        author: opts.author,
+        siteApi: opts.siteApi,
+        generated: opts.generated,
+        modules: opts.modules,
+        tokens: opts.tokens,
+        packages: opts.packages
+      },
+      reach
+    );
     const checked = { errors: r.problems.filter((p) => p.severity === 'error'), sinks: r.sinks };
     reach.done.set(path, checked);
     return checked;
@@ -586,14 +663,16 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const strict = !!opts.strict;
   const problems: CodeProblem[] = [];
   const sinks = noSinks();
-  if (source.length > MAX_COMPONENT_SOURCE) return { problems: [{ severity: 'error', message: 'This component is too large. Split it into smaller components.' }], sinks };
+  if (source.length > MAX_COMPONENT_SOURCE)
+    return { problems: [{ severity: 'error', message: 'This component is too large. Split it into smaller components.' }], sinks };
   const { compile, parse } = svelteCompiler();
   // Both outputs must compile: pages are prerendered on the server and hydrated in the browser.
   for (const generate of ['client', 'server'] as const) {
     try {
       const r = compile(source, { filename: 'Component.svelte', generate, runes: true });
       if (generate === 'client')
-        for (const w of r.warnings.slice(0, 10)) problems.push({ severity: 'warning', message: w.message.split('\n')[0], line: w.start?.line, column: w.start?.column });
+        for (const w of r.warnings.slice(0, 10))
+          problems.push({ severity: 'warning', message: w.message.split('\n')[0], line: w.start?.line, column: w.start?.column });
     } catch (e) {
       const err = e as { message: string; start?: { line: number; column: number } };
       problems.push({ severity: 'error', message: err.message.split('\n')[0], line: err.start?.line, column: err.start?.column });
@@ -638,8 +717,17 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     // The assistant's code never brings in a package, installed or not: what a package does is beyond these checks.
     else if (pkg !== null && strict) forbid(`npm packages ("${spec}")`, node);
     else if (pkg !== null && !opts.packages?.has(pkg))
-      add('error', `${spec === pkg ? `"${spec}" is` : `"${spec}" is part of "${pkg}", which is`} not a package this project has. Add it under Packages in Project health, then import it.`, node);
-    else if (!importAllowed(spec, false, opts.packages)) add('error', `"${spec}" is not available in this project. Use relative imports inside src/lib, #lib, svelte or $app modules, or a package the project has.`, node);
+      add(
+        'error',
+        `${spec === pkg ? `"${spec}" is` : `"${spec}" is part of "${pkg}", which is`} not a package this project has. Add it under Packages in Project health, then import it.`,
+        node
+      );
+    else if (!importAllowed(spec, false, opts.packages))
+      add(
+        'error',
+        `"${spec}" is not available in this project. Use relative imports inside src/lib, #lib, svelte or $app modules, or a package the project has.`,
+        node
+      );
     else if (strict && !importAllowed(spec, true) && !generated(spec)) forbid(`"${spec}"`, node);
     else if (missing(spec)) add('error', `It imports "${spec}", which is not a file in this project.`, node);
   };
@@ -662,7 +750,8 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   /** Names the component imports: an imported Image component is not the browser's Image loader. */
   const imported = new Set<string>();
   const body = (ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? [];
-  for (const st of body) if (st.type === 'ImportDeclaration') for (const sp of st.specifiers as Node[]) imported.add(String((sp.local as Node).name));
+  for (const st of body)
+    if (st.type === 'ImportDeclaration') for (const sp of st.specifiers as Node[]) imported.add(String((sp.local as Node).name));
   /**
    * The names $app/paths' resolve is imported under, which puts the site's sub-path before an address: imported as a
    * value (a type's import is erased, leaving the name to whatever the page has by it), and written nowhere but where it
@@ -672,7 +761,9 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   const resolvers = new Set<string>();
   for (const st of body)
     if (st.type === 'ImportDeclaration' && (st.source as Node).value === '$app/paths' && st.importKind !== 'type')
-      for (const sp of st.specifiers as Node[]) if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type' && nameOf(sp.imported as Node, false) === 'resolve') resolvers.add(String((sp.local as Node).name));
+      for (const sp of st.specifiers as Node[])
+        if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type' && nameOf(sp.imported as Node, false) === 'resolve')
+          resolvers.add(String((sp.local as Node).name));
   const usedOnlyInCalls = (node: unknown, parent: Node | null, key: string) => {
     if (!resolvers.size || !node || typeof node !== 'object') return;
     if (Array.isArray(node)) return node.forEach((child) => usedOnlyInCalls(child, parent, key));
@@ -683,7 +774,10 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
     if (n.type === 'EachBlock' && typeof n.index === 'string') resolvers.delete(n.index);
     if (n.type === 'Identifier' && resolvers.has(n.name as string)) {
       const called = parent?.type === 'CallExpression' && key === 'callee';
-      const named = !parent?.computed && ((parent?.type === 'MemberExpression' && key === 'property') || (['Property', 'PropertyDefinition', 'MethodDefinition'].includes(String(parent?.type)) && key === 'key' && !parent?.shorthand));
+      const named =
+        !parent?.computed &&
+        ((parent?.type === 'MemberExpression' && key === 'property') ||
+          (['Property', 'PropertyDefinition', 'MethodDefinition'].includes(String(parent?.type)) && key === 'key' && !parent?.shorthand));
       if (!called && !named) resolvers.delete(n.name as string);
     }
     for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) usedOnlyInCalls(n[k], n, k);
@@ -700,13 +794,20 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
       if (!path?.startsWith(`${COMPONENT_DIR}/`)) continue;
       const checked = await checkSibling(path, opts, reach);
       const refuse = (why: string) => add('error', `${author} may not import "${spec}", ${why}.`, st);
-      if (checked === null) refuse(opts.resolve ? 'which is not a component in this project' : 'because that component cannot be checked here');
+      if (checked === null)
+        refuse(opts.resolve ? 'which is not a component in this project' : 'because that component cannot be checked here');
       else if (checked.errors[0]) {
         const first = checked.errors[0];
-        const reason = first.message.startsWith(`${author} may not use `) ? first.message.slice(`${author} may not use `.length, -1) : undefined;
-        refuse(`which ${reason ? `uses ${reason}` : `has a problem: ${first.message.replace(/\.$/, '')}`}${first.line ? ` (line ${first.line})` : ''}`);
+        const reason = first.message.startsWith(`${author} may not use `)
+          ? first.message.slice(`${author} may not use `.length, -1)
+          : undefined;
+        refuse(
+          `which ${reason ? `uses ${reason}` : `has a problem: ${first.message.replace(/\.$/, '')}`}${first.line ? ` (line ${first.line})` : ''}`
+        );
       }
-      if (checked) for (const sp of st.specifiers as Node[]) if (sp.type === 'ImportDefaultSpecifier') componentSinks.set(String((sp.local as Node).name), checked.sinks);
+      if (checked)
+        for (const sp of st.specifiers as Node[])
+          if (sp.type === 'ImportDefaultSpecifier') componentSinks.set(String((sp.local as Node).name), checked.sinks);
     }
 
   // What names in the code hold, so a URL kept in a variable is judged like one written in place.
@@ -799,21 +900,39 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         break;
       }
       case 'HtmlTag':
-        add('error', 'Raw HTML ({@html}) is not allowed because it can break the page or let unsafe content in. Use normal text and elements instead.', n);
+        add(
+          'error',
+          'Raw HTML ({@html}) is not allowed because it can break the page or let unsafe content in. Use normal text and elements instead.',
+          n
+        );
         break;
       case 'CallExpression':
       case 'NewExpression': {
         const callee = n.callee as Node;
-        if (callee.type === 'Identifier' && (callee.name === 'eval' || callee.name === 'Function')) add('error', 'eval and Function are not allowed.', n);
-        if (strict && n.type === 'NewExpression' && callee.type === 'Identifier' && LOADERS.has(callee.name as string) && !imported.has(callee.name as string)) forbid('network requests', n);
+        if (callee.type === 'Identifier' && (callee.name === 'eval' || callee.name === 'Function'))
+          add('error', 'eval and Function are not allowed.', n);
+        if (
+          strict &&
+          n.type === 'NewExpression' &&
+          callee.type === 'Identifier' &&
+          LOADERS.has(callee.name as string) &&
+          !imported.has(callee.name as string)
+        )
+          forbid('network requests', n);
         const args = n.arguments as Node[];
-        if (callee.type === 'Identifier' && (callee.name === 'setTimeout' || callee.name === 'setInterval') && args[0] && (args[0].type === 'Literal' || args[0].type === 'TemplateLiteral'))
+        if (
+          callee.type === 'Identifier' &&
+          (callee.name === 'setTimeout' || callee.name === 'setInterval') &&
+          args[0] &&
+          (args[0].type === 'Literal' || args[0].type === 'TemplateLiteral')
+        )
           add('error', `${callee.name} must be given a function, not a string of code.`, n);
         // el.setAttribute('src', url) and el.style.setProperty('background', css) reach the same places as markup.
         if (strict && callee.type === 'MemberExpression') {
           const method = nameOf(callee.property as Node, callee.computed);
           const name = literalText(args[0])?.toLowerCase();
-          if (method === 'setAttribute' && name && URL_ATTRS.has(name)) checkUrls(expression(args[1], scope), opensOnly(callee.object as Node, name), name === 'srcset', n);
+          if (method === 'setAttribute' && name && URL_ATTRS.has(name))
+            checkUrls(expression(args[1], scope), opensOnly(callee.object as Node, name), name === 'srcset', n);
           else if (method === 'setAttribute' && name === 'style') checkCss(expression(args[1], scope), n);
           else if (method === 'setProperty' && isStyleObject(callee.object as Node)) checkCss(expression(args[1], scope), n);
         }
@@ -826,9 +945,11 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         const prop = nameOf(left.property as Node, left.computed);
         // An SVG element's href is an object: image.href.baseVal = url sets it.
         const target = left.object as Node;
-        const svgHref = prop === 'baseVal' && target.type === 'MemberExpression' && nameOf(target.property as Node, target.computed) === 'href';
+        const svgHref =
+          prop === 'baseVal' && target.type === 'MemberExpression' && nameOf(target.property as Node, target.computed) === 'href';
         if (svgHref) checkUrls(expression(n.right as Node, scope), opensOnly(target.object as Node, 'href'), false, n);
-        else if (prop && DOM_URL_PROPS.has(prop)) checkUrls(expression(n.right as Node, scope), opensOnly(left.object as Node, prop.toLowerCase()), prop === 'srcset', n);
+        else if (prop && DOM_URL_PROPS.has(prop))
+          checkUrls(expression(n.right as Node, scope), opensOnly(left.object as Node, prop.toLowerCase()), prop === 'srcset', n);
         else if (prop === 'cssText' || isStyleObject(left.object as Node)) checkCss(expression(n.right as Node, scope), n);
         break;
       }
@@ -836,7 +957,8 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         const obj = n.object as Node;
         const propName = nameOf(n.property as Node, n.computed);
         // [].constructor.constructor('…') reaches Function without naming it.
-        if (propName === 'constructor' && obj.type === 'MemberExpression' && nameOf(obj.property as Node, obj.computed) === 'constructor') add('error', 'eval and Function are not allowed.', n);
+        if (propName === 'constructor' && obj.type === 'MemberExpression' && nameOf(obj.property as Node, obj.computed) === 'constructor')
+          add('error', 'eval and Function are not allowed.', n);
         const onGlobal = obj.type === 'Identifier' && GLOBAL_OBJECTS.has(obj.name as string);
         // window.eval and globalThis.Function are eval and Function under another name.
         if (onGlobal && (propName === 'eval' || propName === 'Function')) add('error', 'eval and Function are not allowed.', n);
@@ -848,7 +970,9 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
       case 'ObjectPattern':
         // const { constructor: C } = [] reaches the same escapes as [].constructor. (Destructuring a global
         // object itself is caught where the object is named.)
-        for (const p of n.properties as Node[]) if (strict && p.type === 'Property' && GLOBAL_ESCAPE.has(nameOf(p.key as Node, p.computed) ?? '')) forbid('global object access', p);
+        for (const p of n.properties as Node[])
+          if (strict && p.type === 'Property' && GLOBAL_ESCAPE.has(nameOf(p.key as Node, p.computed) ?? ''))
+            forbid('global object access', p);
         break;
       case 'MetaProperty':
         if (strict) forbid('import.meta', n);
@@ -857,20 +981,31 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         const name = n.name as string;
         const notRef =
           (parent?.type === 'MemberExpression' && key === 'property' && !parent.computed) ||
-          ((parent?.type === 'Property' || parent?.type === 'PropertyDefinition' || parent?.type === 'MethodDefinition') && key === 'key' && !parent.computed) ||
-          ((parent?.type === 'LabeledStatement' || parent?.type === 'BreakStatement' || parent?.type === 'ContinueStatement') && key === 'label');
+          ((parent?.type === 'Property' || parent?.type === 'PropertyDefinition' || parent?.type === 'MethodDefinition') &&
+            key === 'key' &&
+            !parent.computed) ||
+          ((parent?.type === 'LabeledStatement' || parent?.type === 'BreakStatement' || parent?.type === 'ContinueStatement') &&
+            key === 'label');
         if (notRef) break;
         if (strict) {
           // fetch('/api/interest', …) reaches the site's own endpoints, once the page is in the browser.
           if (name === 'fetch' && fetchesSiteApi(parent, key)) {
             if (refusesRedirects(parent!)) siteApiCalls.add(n);
-            else add('error', "A call to /api/ must pass its options in place with redirect: 'error', as fetch(resolve('/api/…'), { method: 'POST', …, redirect: 'error' }), so it never follows a redirect elsewhere.", n);
-          }
-          else if (NETWORK.has(name)) forbid('network requests', n);
+            else
+              add(
+                'error',
+                "A call to /api/ must pass its options in place with redirect: 'error', as fetch(resolve('/api/…'), { method: 'POST', …, redirect: 'error' }), so it never follows a redirect elsewhere.",
+                n
+              );
+          } else if (NETWORK.has(name)) forbid('network requests', n);
           else if (NODE.has(name)) forbid('Node.js features', n);
           else if (GLOBAL_ESCAPE.has(name)) forbid('global object access', n);
           // window.innerWidth is fine; passing window itself around (const w = window) hides what it reaches.
-          else if (GLOBAL_OBJECTS.has(name) && !(parent?.type === 'MemberExpression' && key === 'object') && !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof'))
+          else if (
+            GLOBAL_OBJECTS.has(name) &&
+            !(parent?.type === 'MemberExpression' && key === 'object') &&
+            !(parent?.type === 'UnaryExpression' && parent.operator === 'typeof')
+          )
             forbid('global object access', n);
         }
         break;
@@ -888,7 +1023,12 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
       }
       case 'StyleDirective': {
         // style:background on its own reads the variable of that name.
-        const values = n.value === true ? [{ type: 'ExpressionTag', expression: { type: 'Identifier', name: n.name } }] : Array.isArray(n.value) ? (n.value as Node[]) : [n.value as Node];
+        const values =
+          n.value === true
+            ? [{ type: 'ExpressionTag', expression: { type: 'Identifier', name: n.name } }]
+            : Array.isArray(n.value)
+              ? (n.value as Node[])
+              : [n.value as Node];
         if (strict) checkCss(fragments(values, scope), n);
         break;
       }
@@ -900,8 +1040,17 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
         if (!strict) break;
         const attr = String(n.name).toLowerCase();
         const values = n.value === true ? [] : Array.isArray(n.value) ? (n.value as Node[]) : [n.value as Node];
-        const texts = values.map((v) => (v.type === 'Text' ? String(v.data) : v.type === 'ExpressionTag' ? literalText(v.expression as Node) : null));
-        const host = parent?.type === 'RegularElement' ? String(parent.name) : parent?.type === 'SvelteElement' ? (typeof parent.tag === 'string' ? parent.tag : String((parent.tag as Node)?.value ?? '')) : '';
+        const texts = values.map((v) =>
+          v.type === 'Text' ? String(v.data) : v.type === 'ExpressionTag' ? literalText(v.expression as Node) : null
+        );
+        const host =
+          parent?.type === 'RegularElement'
+            ? String(parent.name)
+            : parent?.type === 'SvelteElement'
+              ? typeof parent.tag === 'string'
+                ? parent.tag
+                : String((parent.tag as Node)?.value ?? '')
+              : '';
         const navigates = attr === 'href' && ['a', 'area'].includes(host.toLowerCase());
         if (attr.startsWith('on') && texts.some((t) => t !== null)) forbid('event handlers written as text', n);
         // Every value the attribute may take counts, including URLs held in variables, arrays and objects.
@@ -938,12 +1087,21 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   if (browserOnly) add('warning', BROWSER_GLOBAL_MESSAGE, browserOnly);
   // On the server a call to /api/ has no page to be relative to, so it may only be made once the page is in the browser.
   const apiAtRender = siteApiCalls.size ? renderedAt(ast, (n) => siteApiCalls.has(n)) : null;
-  if (apiAtRender) add('error', 'A call to /api/ would run while the page is rendered on the server, where it cannot reach the site\'s endpoints. Make it in an event handler, onMount or $effect.', apiAtRender);
+  if (apiAtRender)
+    add(
+      'error',
+      "A call to /api/ would run while the page is rendered on the server, where it cannot reach the site's endpoints. Make it in an event handler, onMount or $effect.",
+      apiAtRender
+    );
   // Text markers are held to the properties the contract names, or else to the ones the manifest declares (the
   // Source editor's check gives them there alone): whether a field is a list's or an object's says how it is marked.
-  if (opts.contract) for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties })) add(p.severity, p.message, p.node);
+  if (opts.contract)
+    for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties }))
+      add(p.severity, p.message, p.node);
   if (opts.manifest) for (const p of manifestProblems(ast, source, opts.manifest, strict)) add(p.severity, p.message, p.node);
-  if (opts.tokens) for (const p of tokenReadProblems(source, { vars: opts.tokens, portable: !!opts.portable })) add(strict ? 'error' : 'warning', p.message, { type: 'Text', start: p.offset });
+  if (opts.tokens)
+    for (const p of tokenReadProblems(source, { vars: opts.tokens, portable: !!opts.portable }))
+      add(strict ? 'error' : 'warning', p.message, { type: 'Text', start: p.offset });
   // The assistant's motion: animated with no reduced-motion path, or content hidden until a script shows it (#3512).
   if (strict) for (const w of motionWarnings(ast, source)) add('warning', w.message, { type: 'Text', start: w.start }, w.code);
   return { problems, sinks };
@@ -987,7 +1145,8 @@ function propsLocals(ast: Node): Map<string, { local: string; defaulted: boolean
   walkAst(ast.fragment, (n) => {
     if (n.type === 'SnippetBlock' && (n.expression as Node)?.type === 'Identifier') callable.add(String((n.expression as Node).name));
   });
-  for (const st of ((ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? []) as Node[]) if (st.type === 'FunctionDeclaration' && (st.id as Node)?.type === 'Identifier') callable.add(String((st.id as Node).name));
+  for (const st of ((ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? []) as Node[])
+    if (st.type === 'FunctionDeclaration' && (st.id as Node)?.type === 'Identifier') callable.add(String((st.id as Node).name));
   const locals = new Map<string, { local: string; defaulted: boolean; fallback: boolean }>();
   walkAst(ast.instance, (n) => {
     if (n.type !== 'VariableDeclarator' || (n.init as Node | null)?.type !== 'CallExpression') return;
@@ -1028,7 +1187,8 @@ function wholePropsReads(ast: Node): { read: Set<string>; handed: boolean } {
     const id = n.id as Node;
     if (id?.type === 'Identifier') whole.add(String(id.name));
     if (id?.type === 'ObjectPattern')
-      for (const p of (id.properties as Node[]) ?? []) if (p.type === 'RestElement' && (p.argument as Node)?.type === 'Identifier') rests.add(String((p.argument as Node).name));
+      for (const p of (id.properties as Node[]) ?? [])
+        if (p.type === 'RestElement' && (p.argument as Node)?.type === 'Identifier') rests.add(String((p.argument as Node).name));
   });
   const read = new Set<string>();
   let handed = false;
@@ -1040,7 +1200,12 @@ function wholePropsReads(ast: Node): { read: Set<string>; handed: boolean } {
     if (parent?.type === 'RestElement') return;
     if (parent?.type === 'MemberExpression' && parent.object === n) {
       const p = parent.property as Node;
-      const name = !parent.computed && p?.type === 'Identifier' ? String(p.name) : parent.computed && p?.type === 'Literal' && typeof p.value === 'string' ? p.value : null;
+      const name =
+        !parent.computed && p?.type === 'Identifier'
+          ? String(p.name)
+          : parent.computed && p?.type === 'Literal' && typeof p.value === 'string'
+            ? p.value
+            : null;
       if (name !== null) read.add(name);
       else handed = true;
       return;
@@ -1058,7 +1223,10 @@ function wholePropsReads(ast: Node): { read: Set<string>; handed: boolean } {
  * them, it is taken. When the code hands the object on (to a helper, say), it may be read there, which the check
  * cannot follow, so it only warns; rest taken and never used pass nothing on.
  */
-function axisProblems(ast: Node, variantAxes: ComponentDefinition['variantAxes']): Array<{ severity: CodeProblem['severity']; message: string }> {
+function axisProblems(
+  ast: Node,
+  variantAxes: ComponentDefinition['variantAxes']
+): Array<{ severity: CodeProblem['severity']; message: string }> {
   const out: Array<{ severity: CodeProblem['severity']; message: string }> = [];
   const locals = propsLocals(ast);
   const whole = wholePropsReads(ast);
@@ -1067,8 +1235,14 @@ function axisProblems(ast: Node, variantAxes: ComponentDefinition['variantAxes']
     const label = typeof a.label === 'string' && a.label.trim() ? a.label.trim() : axis;
     out.push(
       whole.handed
-        ? { severity: 'warning', message: `The “${label}” variant arrives in ${a.prop}, which the code does not take from $props() by name: take it (let { ${a.prop} } = $props()) so the check can see the code reads it.` }
-        : { severity: 'error', message: `The “${label}” variant arrives in ${a.prop}, which the code never takes from $props(): take it (let { ${a.prop} } = $props()), or what placements choose there will not show.` }
+        ? {
+            severity: 'warning',
+            message: `The “${label}” variant arrives in ${a.prop}, which the code does not take from $props() by name: take it (let { ${a.prop} } = $props()) so the check can see the code reads it.`
+          }
+        : {
+            severity: 'error',
+            message: `The “${label}” variant arrives in ${a.prop}, which the code never takes from $props(): take it (let { ${a.prop} } = $props()), or what placements choose there will not show.`
+          }
     );
   }
   return out;
@@ -1094,7 +1268,19 @@ export async function codeAxisPropProblems(source: string, variantAxes: Componen
  * hand on, and in the editor's preview the hook its marked text is edited through and whether the page shows in Edit
  * (`so_editing`, see the generator's takesEditing). Its slots arrive as `slot_<name>` and its axes in the props they name.
  */
-const EDITOR_PROPS = new Set(['class', 'children', 'so_o', 'so_oi', 'so_px', 'so_id', 'so_webmcp', 'so_pages', 'so_eager', 'so_editing', CODE_TEXT_HOOK]);
+const EDITOR_PROPS = new Set([
+  'class',
+  'children',
+  'so_o',
+  'so_oi',
+  'so_px',
+  'so_id',
+  'so_webmcp',
+  'so_pages',
+  'so_eager',
+  'so_editing',
+  CODE_TEXT_HOOK
+]);
 
 /**
  * Whether a placement passes the code `name` besides its declared properties: one of the editor's own props, a slot,
@@ -1132,10 +1318,21 @@ function propsTaken(ast: Node): Map<string, { node: Node; right?: Node }> {
 /** A default written as a literal (a string, number, boolean, or an array or object of them); undefined otherwise. */
 function literalValue(n: Node | undefined, depth = 0): { value: unknown } | undefined {
   if (!n || depth > 8) return undefined;
-  if (n.type === 'Literal' && (typeof n.value === 'string' || typeof n.value === 'number' || typeof n.value === 'boolean' || n.value === null) && !n.regex) return { value: n.value };
+  if (
+    n.type === 'Literal' &&
+    (typeof n.value === 'string' || typeof n.value === 'number' || typeof n.value === 'boolean' || n.value === null) &&
+    !n.regex
+  )
+    return { value: n.value };
   const text = literalText(n);
   if (text !== null) return { value: text };
-  if (n.type === 'UnaryExpression' && n.operator === '-' && (n.argument as Node)?.type === 'Literal' && typeof (n.argument as Node).value === 'number') return { value: -((n.argument as Node).value as number) };
+  if (
+    n.type === 'UnaryExpression' &&
+    n.operator === '-' &&
+    (n.argument as Node)?.type === 'Literal' &&
+    typeof (n.argument as Node).value === 'number'
+  )
+    return { value: -((n.argument as Node).value as number) };
   if (n.type === 'ArrayExpression') {
     const items = ((n.elements as Array<Node | null>) ?? []).map((e) => (e ? literalValue(e, depth + 1) : undefined));
     return items.every((i) => i) ? { value: items.map((i) => i!.value) } : undefined;
@@ -1159,7 +1356,12 @@ function literalValue(n: Node | undefined, depth = 0): { value: unknown } | unde
 function primitiveLiteral(n: Node): boolean {
   if (n.type === 'Literal') return (typeof n.value === 'string' || typeof n.value === 'number' || typeof n.value === 'boolean') && !n.regex;
   if (n.type === 'TemplateLiteral') return literalText(n) !== null;
-  return n.type === 'UnaryExpression' && n.operator === '-' && (n.argument as Node)?.type === 'Literal' && typeof (n.argument as Node).value === 'number';
+  return (
+    n.type === 'UnaryExpression' &&
+    n.operator === '-' &&
+    (n.argument as Node)?.type === 'Literal' &&
+    typeof (n.argument as Node).value === 'number'
+  );
 }
 
 type PropDef = ComponentDefinition['properties'][string];
@@ -1183,7 +1385,15 @@ function codeValue(schema: PropDef, value: unknown, depth = 0): { value: unknown
       return value === null ? { value: null } : undefined;
     case 'table': {
       // Its columns with their alignment and its cells as spans; a cell's link is resolved against the project.
-      const linked = isRecord(value) && Array.isArray(value.rows) && value.rows.some((r) => isRecord(r) && isRecord(r.cells) && Object.values(r.cells).some((c) => Array.isArray(c) && c.some((sp) => isRecord(sp) && sp.link)));
+      const linked =
+        isRecord(value) &&
+        Array.isArray(value.rows) &&
+        value.rows.some(
+          (r) =>
+            isRecord(r) &&
+            isRecord(r.cells) &&
+            Object.values(r.cells).some((c) => Array.isArray(c) && c.some((sp) => isRecord(sp) && sp.link))
+        );
       return linked ? undefined : { value: resolveTable(value, { state: {} as never }) };
     }
     case 'number':
@@ -1196,7 +1406,9 @@ function codeValue(schema: PropDef, value: unknown, depth = 0): { value: unknown
       return isRecord(value) && typeof value.token === 'string' ? { value: `var(${tokenVar(value.token)})` } : undefined;
     case 'video':
       // An address reaches the code as it is; a library video's file depends on the site.
-      return isRecord(value) && typeof value.url === 'string' && !('assetId' in value) ? { value: resolveVideo(value, { state: { assets: { assets: {} } } as never }) } : undefined;
+      return isRecord(value) && typeof value.url === 'string' && !('assetId' in value)
+        ? { value: resolveVideo(value, { state: { assets: { assets: {} } } as never }) }
+        : undefined;
     case 'object': {
       if (!isRecord(value) || !isRecord(schema.fields)) return undefined;
       const out: Record<string, unknown> = {};
@@ -1236,10 +1448,14 @@ function codeDefault(name: string, schema: PropDef): { value: unknown } | undefi
 /** Whether two literal values are the same, whatever order an object's keys are written in. */
 function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   const ka = Object.keys(a);
-  return ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  return (
+    ka.length === Object.keys(b).length &&
+    ka.every((k) => Object.hasOwn(b, k) && sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+  );
 }
 
 const short = (v: unknown) => {
@@ -1256,12 +1472,19 @@ const short = (v: unknown) => {
  * axes' are never properties. When the code hands the props object or the rest on (to an element's attributes, a
  * helper), a declared property may be read there, which the check cannot follow, so it only warns.
  */
-function manifestProblems(ast: Node, source: string, manifest: CodeManifest, strict: boolean): Array<{ severity: CodeProblem['severity']; message: string; node?: Node }> {
+function manifestProblems(
+  ast: Node,
+  source: string,
+  manifest: CodeManifest,
+  strict: boolean
+): Array<{ severity: CodeProblem['severity']; message: string; node?: Node }> {
   const out: Array<{ severity: CodeProblem['severity']; message: string; node?: Node }> = [];
   const severity: CodeProblem['severity'] = strict ? 'error' : 'warning';
   const properties = isRecord(manifest.properties) ? (manifest.properties as ComponentDefinition['properties']) : {};
-  const declared = (name: string) => Object.hasOwn(properties, name) && isRecord(properties[name]) && typeof properties[name].type === 'string';
-  const labelOf = (name: string) => (typeof properties[name].label === 'string' && properties[name].label.trim() ? properties[name].label.trim() : name);
+  const declared = (name: string) =>
+    Object.hasOwn(properties, name) && isRecord(properties[name]) && typeof properties[name].type === 'string';
+  const labelOf = (name: string) =>
+    typeof properties[name].label === 'string' && properties[name].label.trim() ? properties[name].label.trim() : name;
   const taken = propsTaken(ast);
   const whole = wholePropsReads(ast);
   const axisProps = new Set(axesOf(manifest).flatMap(([, a]) => (typeof a.prop === 'string' ? [a.prop] : [])));
@@ -1273,13 +1496,23 @@ function manifestProblems(ast: Node, source: string, manifest: CodeManifest, str
     if (!declared(name) || taken.has(key) || whole.read.has(key) || (!manifest.designFile && axisProps.has(name))) continue;
     out.push(
       whole.handed
-        ? { severity: 'warning', message: `The “${labelOf(name)}” property arrives in ${key}, which the code does not take from $props() by name: take it (let { ${key} } = $props()) so the check can see the code reads it.` }
-        : { severity, message: `The “${labelOf(name)}” property arrives in ${key}, which the code never takes from $props(): take it (let { ${key} } = $props()), or remove the property, as what placements set there will not show.` }
+        ? {
+            severity: 'warning',
+            message: `The “${labelOf(name)}” property arrives in ${key}, which the code does not take from $props() by name: take it (let { ${key} } = $props()) so the check can see the code reads it.`
+          }
+        : {
+            severity,
+            message: `The “${labelOf(name)}” property arrives in ${key}, which the code never takes from $props(): take it (let { ${key} } = $props()), or remove the property, as what placements set there will not show.`
+          }
     );
   }
   if (manifest.designFile) return out;
   const undeclared = (name: string, node?: Node) =>
-    out.push({ severity, message: `The code takes ${name} from $props(), which is not one of the component's properties: declare it, or stop reading it, as no placement can set it.`, ...(node ? { node } : {}) });
+    out.push({
+      severity,
+      message: `The code takes ${name} from $props(), which is not one of the component's properties: declare it, or stop reading it, as no placement can set it.`,
+      ...(node ? { node } : {})
+    });
   for (const [name, { node }] of taken) if (!declared(name) && !editors(name)) undeclared(name, node);
   for (const name of whole.read) if (!taken.has(name) && !declared(name) && !editors(name)) undeclared(name);
   for (const [name, { right }] of taken) {
@@ -1295,7 +1528,11 @@ function manifestProblems(ast: Node, source: string, manifest: CodeManifest, str
       expected = undefined;
     }
     if (!expected || sameValue(written.value, expected.value)) continue;
-    out.push({ severity, message: `The code's default for ${name} (${short(written.value)}) is not the “${labelOf(name)}” property's default (${short(expected.value)}): write the manifest's default, or none.`, node: right });
+    out.push({
+      severity,
+      message: `The code's default for ${name} (${short(written.value)}) is not the “${labelOf(name)}” property's default (${short(expected.value)}): write the manifest's default, or none.`,
+      node: right
+    });
   }
   return out;
 }
@@ -1307,7 +1544,10 @@ function manifestProblems(ast: Node, source: string, manifest: CodeManifest, str
  * are left out. `handed` says the code hands the props object or the rest on, where any property may be read. Null
  * when the code cannot be parsed, or for a design's file, which takes its properties by other keys.
  */
-export async function codePropsTaken(source: string, manifest: Pick<CodeManifest, 'variantAxes' | 'designFile'> = {}): Promise<CodePropsTaken | null> {
+export async function codePropsTaken(
+  source: string,
+  manifest: Pick<CodeManifest, 'variantAxes' | 'designFile'> = {}
+): Promise<CodePropsTaken | null> {
   if (manifest.designFile) return null;
   const { parse } = svelteCompiler();
   let ast: Node;
@@ -1329,7 +1569,10 @@ export async function codePropsTaken(source: string, manifest: Pick<CodeManifest
     const fallback = callee?.type === 'Identifier' && callee.name === '$bindable' ? ((right!.arguments as Node[]) ?? [])[0] : right;
     const written = literalValue(fallback);
     // Where a default written as one plain value stands in the source, for writing a property's default there (#3152).
-    const at = written && fallback && primitiveLiteral(fallback) && typeof fallback.start === 'number' && typeof fallback.end === 'number' ? { at: [fallback.start, fallback.end] as [number, number] } : {};
+    const at =
+      written && fallback && primitiveLiteral(fallback) && typeof fallback.start === 'number' && typeof fallback.end === 'number'
+        ? { at: [fallback.start, fallback.end] as [number, number] }
+        : {};
     props.push({ name, ...(written ? { default: { ...written, ...at } } : fallback ? { computed: true } : {}) });
   }
   for (const name of whole.read) if (!seen.has(name) && !editors(name)) props.push({ name });
@@ -1349,7 +1592,11 @@ export async function codeManifestProblems(source: string, manifest: CodeManifes
   } catch {
     return null;
   }
-  return manifestProblems(ast, source, manifest, strict).map((p) => ({ severity: p.severity, message: p.message, ...(typeof p.node?.start === 'number' ? { line: source.slice(0, p.node.start).split('\n').length } : {}) }));
+  return manifestProblems(ast, source, manifest, strict).map((p) => ({
+    severity: p.severity,
+    message: p.message,
+    ...(typeof p.node?.start === 'number' ? { line: source.slice(0, p.node.start).split('\n').length } : {})
+  }));
 }
 
 /**
@@ -1361,16 +1608,22 @@ export async function packManifestProblems(components: readonly ComponentDefinit
   for (const def of components) {
     if (def.kind !== 'code' || typeof def.source !== 'string') continue;
     const problems = await codeManifestProblems(def.source, def, true);
-    const errors = problems === null ? [{ message: 'its code cannot be parsed.' } as CodeProblem] : problems.filter((p) => p.severity === 'error');
+    const errors =
+      problems === null ? [{ message: 'its code cannot be parsed.' } as CodeProblem] : problems.filter((p) => p.severity === 'error');
     // A part that declares a list styles one item at a time, so its code must give it that item's class in that list:
     // otherwise an item's style is written and never shows. One that declares none is styled for every item together.
     const lists = problems === null ? {} : ((await codeContractNames(def.source))?.lists ?? {});
     for (const [id, part] of Object.entries(def.parts ?? {})) {
       if (typeof part.list !== 'string') continue;
       const given = Object.hasOwn(lists, id) ? lists[id] : null;
-      if (given !== part.list) errors.push({ severity: 'error', message: `part "${id}" declares list "${part.list}", but its code gives it ${given === null ? 'no item\'s class inside that list' : `item classes inside the "${given}" list`}.` } as CodeProblem);
+      if (given !== part.list)
+        errors.push({
+          severity: 'error',
+          message: `part "${id}" declares list "${part.list}", but its code gives it ${given === null ? "no item's class inside that list" : `item classes inside the "${given}" list`}.`
+        } as CodeProblem);
     }
-    if (errors.length) out.push(`Component ${def.componentId}: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`);
+    if (errors.length)
+      out.push(`Component ${def.componentId}: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`);
   }
   return out;
 }
@@ -1391,9 +1644,21 @@ function hookedPart(n: Node): string | null {
 function itemHookOf(n: Node): { part: string; key: Node; guarded: boolean } | null {
   if (n.type !== 'MemberExpression') return null;
   const inner = n.object as Node;
-  if (inner?.type !== 'MemberExpression' || !inner.computed || (inner.object as Node)?.type !== 'Identifier' || (inner.object as Node).name !== 'so_oi') return null;
+  if (
+    inner?.type !== 'MemberExpression' ||
+    !inner.computed ||
+    (inner.object as Node)?.type !== 'Identifier' ||
+    (inner.object as Node).name !== 'so_oi'
+  )
+    return null;
   const p = n.property as Node;
-  const part = !n.computed ? (p?.type === 'Identifier' ? String(p.name) : null) : p?.type === 'Literal' && typeof p.value === 'string' ? p.value : null;
+  const part = !n.computed
+    ? p?.type === 'Identifier'
+      ? String(p.name)
+      : null
+    : p?.type === 'Literal' && typeof p.value === 'string'
+      ? p.value
+      : null;
   return part === null ? null : { part, key: inner.property as Node, guarded: !!inner.optional && !!n.optional };
 }
 
@@ -1412,14 +1677,16 @@ function boundNames(pattern: Node | undefined, out = new Set<string>()): Set<str
   else if (pattern.type === 'AssignmentPattern') boundNames(pattern.left as Node, out);
   else if (pattern.type === 'RestElement') boundNames(pattern.argument as Node, out);
   else if (pattern.type === 'ArrayPattern') for (const e of (pattern.elements as Node[]) ?? []) boundNames(e ?? undefined, out);
-  else if (pattern.type === 'ObjectPattern') for (const p of (pattern.properties as Node[]) ?? []) boundNames(p.type === 'Property' ? (p.value as Node) : p, out);
+  else if (pattern.type === 'ObjectPattern')
+    for (const p of (pattern.properties as Node[]) ?? []) boundNames(p.type === 'Property' ? (p.value as Node) : p, out);
   return out;
 }
 
 /** The names a markup fragment's own {@const} tags declare. */
 function constNames(fragment: Node): Set<string> {
   const out = new Set<string>();
-  for (const c of ((fragment.nodes as Node[]) ?? []).filter((x) => x.type === 'ConstTag')) for (const d of (((c.declaration as Node)?.declarations as Node[]) ?? [])) boundNames(d.id as Node, out);
+  for (const c of ((fragment.nodes as Node[]) ?? []).filter((x) => x.type === 'ConstTag'))
+    for (const d of ((c.declaration as Node)?.declarations as Node[]) ?? []) boundNames(d.id as Node, out);
   return out;
 }
 
@@ -1438,7 +1705,8 @@ const CONTENT_ONCE = new Set(['Link.svelte', 'Action.svelte', 'Carousel.svelte']
 /** The names a `let:` directive binds: its value is parsed as an expression, so a destructured one is an object or array. */
 function letNames(expr: Node | undefined, out: Set<string>): void {
   if (!expr) return;
-  if (expr.type === 'ObjectExpression') for (const p of (expr.properties as Node[]) ?? []) letNames(p.type === 'Property' ? (p.value as Node) : (p.argument as Node), out);
+  if (expr.type === 'ObjectExpression')
+    for (const p of (expr.properties as Node[]) ?? []) letNames(p.type === 'Property' ? (p.value as Node) : (p.argument as Node), out);
   else if (expr.type === 'ArrayExpression') for (const e of (expr.elements as Node[]) ?? []) letNames(e ?? undefined, out);
   else if (expr.type === 'AssignmentExpression') letNames(expr.left as Node, out);
   else if (expr.type === 'SpreadElement') letNames(expr.argument as Node, out);
@@ -1449,7 +1717,7 @@ function letNames(expr: Node | undefined, out: Set<string>): void {
 function markupNames(fragment: unknown): Set<string> {
   const out = new Set<string>();
   walkAst(fragment, (n) => {
-    if (n.type === 'ConstTag') for (const d of (((n.declaration as Node)?.declarations as Node[]) ?? [])) boundNames(d.id as Node, out);
+    if (n.type === 'ConstTag') for (const d of ((n.declaration as Node)?.declarations as Node[]) ?? []) boundNames(d.id as Node, out);
     else if (n.type === 'EachBlock') {
       boundNames(n.context as Node, out);
       if (typeof n.index === 'string') out.add(n.index);
@@ -1473,7 +1741,9 @@ function markupNames(fragment: unknown): Set<string> {
  */
 function runtimeNames(ast: Node): Map<string, string> {
   const out = new Map<string, string>();
-  const body = ((ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? []).concat((ast.module as { content?: { body?: Node[] } } | null)?.content?.body ?? []);
+  const body = ((ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? []).concat(
+    (ast.module as { content?: { body?: Node[] } } | null)?.content?.body ?? []
+  );
   for (const st of body) {
     if (st.type !== 'ImportDeclaration') continue;
     const p = resolveSpec(String((st.source as Node).value));
@@ -1511,7 +1781,16 @@ function itemHooks(ast: Node): ItemHook[] {
     if (!hook.guarded) return void out.push({ part: hook.part, list: null, node: n, host, problem: 'unguarded' });
     const row = idOf(hook.key);
     // The nearest list around the hook that names its row, the hook inside its body (not its key or its fallback).
-    const at = row === null ? -1 : around.findLastIndex((a, i) => a.type === 'EachBlock' && (a.context as Node)?.type === 'Identifier' && (a.context as Node).name === row && around[i + 1] === a.body);
+    const at =
+      row === null
+        ? -1
+        : around.findLastIndex(
+            (a, i) =>
+              a.type === 'EachBlock' &&
+              (a.context as Node)?.type === 'Identifier' &&
+              (a.context as Node).name === row &&
+              around[i + 1] === a.body
+          );
     const each = at >= 0 ? around[at] : undefined;
     let source = each?.expression as Node | undefined;
     if (source?.type === 'LogicalExpression' && (source.operator === '??' || source.operator === '||')) source = source.left as Node;
@@ -1520,11 +1799,15 @@ function itemHooks(ast: Node): ItemHook[] {
     const keyed = !!each && idOf(each.key as Node) === row;
     // The element given the class may be a runtime component that gives it to one element, and the content around it
     // may be given to runtime components that render it once.
-    const passes = (a: Node, i: number) => a.type === 'Component' && (i === attr - 1 ? CLASS_ONCE : CONTENT_ONCE).has(runtime.get(String(a.name)) ?? '');
-    const once = at >= 0 && around.every((a, i) => i === at || (a.type !== 'EachBlock' && (!ELSEWHERE.has(String(a.type)) || passes(a, i))));
+    const passes = (a: Node, i: number) =>
+      a.type === 'Component' && (i === attr - 1 ? CLASS_ONCE : CONTENT_ONCE).has(runtime.get(String(a.name)) ?? '');
+    const once =
+      at >= 0 && around.every((a, i) => i === at || (a.type !== 'EachBlock' && (!ELSEWHERE.has(String(a.type)) || passes(a, i))));
     // A name declared again on the way reads something else: the list around the loop, the row or the item classes
     // inside it, and the item classes anywhere.
-    const shadowed = around.some((a, i) => a.type === 'Fragment' && [...constNames(a)].some((name) => name === 'so_oi' || (i < at ? name === local : name === row)));
+    const shadowed = around.some(
+      (a, i) => a.type === 'Fragment' && [...constNames(a)].some((name) => name === 'so_oi' || (i < at ? name === local : name === row))
+    );
     const list = taken && prop && keyed && once && !shadowed && !/^(so|slot)_/.test(prop) ? prop : null;
     out.push({ part: hook.part, list, node: n, host, ...(list ? {} : { problem: 'unplaced' as const }) });
   });
@@ -1548,7 +1831,8 @@ function unguardedItemReads(ast: Node): Node[] {
     return undefined;
   };
   const rebinds = (a: Node) =>
-    (a.type === 'EachBlock' && (boundNames(a.context as Node).has(map) || a.index === map)) || (a.type === 'SnippetBlock' && ((a.parameters as Node[]) ?? []).some((p) => boundNames(p).has(map)));
+    (a.type === 'EachBlock' && (boundNames(a.context as Node).has(map) || a.index === map)) ||
+    (a.type === 'SnippetBlock' && ((a.parameters as Node[]) ?? []).some((p) => boundNames(p).has(map)));
   const out: Node[] = [];
   walkAst(ast.fragment, (n, around) => {
     if (n.type !== 'MemberExpression' || n.optional) return;
@@ -1569,7 +1853,11 @@ function hookLists(hooks: ItemHook[]): Record<string, string> {
 function markerName(attr: Node): string | null {
   const values = attr.value === true ? [] : Array.isArray(attr.value) ? (attr.value as Node[]) : [attr.value as Node];
   if (values.length !== 1) return null;
-  return values[0].type === 'Text' ? String(values[0].data) : values[0].type === 'ExpressionTag' ? literalText(values[0].expression as Node) : null;
+  return values[0].type === 'Text'
+    ? String(values[0].data)
+    : values[0].type === 'ExpressionTag'
+      ? literalText(values[0].expression as Node)
+      : null;
 }
 
 /**
@@ -1582,7 +1870,9 @@ function markerName(attr: Node): string | null {
  * or hands on, so content placed there can reach the page: a slot only taken, or only tested ({#if slot_content}),
  * shows nothing. Comments, strings and a script's own logic declare nothing. Null when the code cannot be parsed.
  */
-export async function codeContractNames(source: string): Promise<{ parts: string[]; slots: string[]; shown: string[]; lists: Record<string, string> } | null> {
+export async function codeContractNames(
+  source: string
+): Promise<{ parts: string[]; slots: string[]; shown: string[]; lists: Record<string, string> } | null> {
   const { parse } = svelteCompiler();
   let ast: Node;
   try {
@@ -1607,7 +1897,9 @@ export async function codeContractNames(source: string): Promise<{ parts: string
   const rendered = new Set(snippetRenders(ast).map((r) => r.name));
   const handed = handedNames(ast);
   // Any slot prop counts here, not only the camelCase names saving declares: a theme's slot may be named related_links.
-  const shown = [...locals].flatMap(([prop, { local }]) => (prop.startsWith('slot_') && (rendered.has(local) || handed.has(local)) ? [prop] : []));
+  const shown = [...locals].flatMap(([prop, { local }]) =>
+    prop.startsWith('slot_') && (rendered.has(local) || handed.has(local)) ? [prop] : []
+  );
   return { parts: [...parts], slots, shown, lists: hookLists(hooks) };
 }
 
@@ -1682,15 +1974,36 @@ function inBinding(n: Node, around: Node[]): boolean {
 }
 
 /** What may sit between a style hook and the class attribute it is in, and still hand the element the hook's class. */
-const CLASS_VALUE = new Set(['ExpressionTag', 'ArrayExpression', 'ConditionalExpression', 'LogicalExpression', 'TemplateLiteral', 'BinaryExpression', 'ChainExpression']);
+const CLASS_VALUE = new Set([
+  'ExpressionTag',
+  'ArrayExpression',
+  'ConditionalExpression',
+  'LogicalExpression',
+  'TemplateLiteral',
+  'BinaryExpression',
+  'ChainExpression'
+]);
 /** What may sit between a part's own hook and its class attribute for the element to be given exactly its class. */
 const CLASS_EXACT = new Set(['ExpressionTag', 'ArrayExpression', 'ChainExpression']);
 
 /** Whether an element's code may move it, or what is inside it, elsewhere in the page once shown: an action, an attachment (written, or given in a spread) or `bind:this`. */
-const movable = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Node[]).some((a) => a.type === 'UseDirective' || a.type === 'AttachTag' || a.type === 'SpreadAttribute' || (a.type === 'BindDirective' && a.name === 'this'));
+const movable = (n: Node) =>
+  Array.isArray(n.attributes) &&
+  (n.attributes as Node[]).some(
+    (a) =>
+      a.type === 'UseDirective' ||
+      a.type === 'AttachTag' ||
+      a.type === 'SpreadAttribute' ||
+      (a.type === 'BindDirective' && a.name === 'this')
+  );
 
 /** Whether an element's own event handlers may move it once shown (`onclick={(e) => …}`, `on:click`). */
-const handled = (n: Node) => Array.isArray(n.attributes) && (n.attributes as Node[]).some((a) => a.type === 'OnDirective' || (a.type === 'Attribute' && /^on/i.test(String(a.name)) && a.value !== true && !Array.isArray(a.value)));
+const handled = (n: Node) =>
+  Array.isArray(n.attributes) &&
+  (n.attributes as Node[]).some(
+    (a) =>
+      a.type === 'OnDirective' || (a.type === 'Attribute' && /^on/i.test(String(a.name)) && a.value !== true && !Array.isArray(a.value))
+  );
 
 /** Elements any element may sit in without the browser moving it out as it reads the page (as it does from a `<p>` or `<table>`). */
 const FLOW = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 'aside', 'nav', 'figure', 'blockquote']);
@@ -1721,14 +2034,20 @@ function nestedParts(ast: Node, source: string): Map<string, string[]> {
   /** Every name the code takes the hooks by, however many times `$props()` is destructured. */
   const hooks = new Map<string, 'o' | 'oi'>();
   walkAst(ast.instance, (n) => {
-    if (n.type !== 'VariableDeclarator' || (n.init as Node | null)?.type !== 'CallExpression' || ((n.init as Node).callee as Node)?.name !== '$props') return;
+    if (
+      n.type !== 'VariableDeclarator' ||
+      (n.init as Node | null)?.type !== 'CallExpression' ||
+      ((n.init as Node).callee as Node)?.name !== '$props'
+    )
+      return;
     const id = n.id as Node;
     if (id?.type !== 'ObjectPattern' || ((id.properties as Node[]) ?? []).some((p) => p.type === 'RestElement')) return void (open = true);
     for (const p of (id.properties as Node[]) ?? []) {
       const key = p.key as Node;
       const name = p.computed ? null : key?.type === 'Identifier' ? String(key.name) : key?.type === 'Literal' ? String(key.value) : null;
       if (p.computed) open = true;
-      if (name === 'so_o' || name === 'so_oi') for (const local of boundNames(p.value as Node)) hooks.set(local, name === 'so_o' ? 'o' : 'oi');
+      if (name === 'so_o' || name === 'so_oi')
+        for (const local of boundNames(p.value as Node)) hooks.set(local, name === 'so_o' ? 'o' : 'oi');
     }
   });
   // Taken as one object, or with the rest, the hooks may be read under any name.
@@ -1739,7 +2058,8 @@ function nestedParts(ast: Node, source: string): Map<string, string[]> {
     walkAst(root, (n, around) => {
       const parent = around[around.length - 1];
       const key = parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n;
-      if (n.type === 'Identifier' && hooks.has(String(n.name)) && !key && inBinding(n, around)) bindings.set(String(n.name), (bindings.get(String(n.name)) ?? 0) + 1);
+      if (n.type === 'Identifier' && hooks.has(String(n.name)) && !key && inBinding(n, around))
+        bindings.set(String(n.name), (bindings.get(String(n.name)) ?? 0) + 1);
     });
   if ([...bindings.values()].some((count) => count > 1) || [...markupNames(ast.fragment)].some((name) => hooks.has(name))) return none;
   const runtime = runtimeNames(ast);
@@ -1747,11 +2067,16 @@ function nestedParts(ast: Node, source: string): Map<string, string[]> {
   walkAst(ast.instance, (n, around) => {
     const parent = around[around.length - 1];
     const key = parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n;
-    if (n.type === 'Identifier' && !key && inBinding(n, around) && !around.some((a) => a.type === 'ImportDeclaration')) runtime.delete(String(n.name));
+    if (n.type === 'Identifier' && !key && inBinding(n, around) && !around.some((a) => a.type === 'ImportDeclaration'))
+      runtime.delete(String(n.name));
     if (n.type === 'ClassDeclaration' && (n.id as Node)?.type === 'Identifier') runtime.delete(String((n.id as Node).name));
   });
-  const keepsClass = (n: Node) => n.type === 'RegularElement' || n.type === 'SvelteElement' || (n.type === 'Component' && CLASS_ONCE.has(runtime.get(String(n.name)) ?? ''));
-  const keepsContent = (n: Node) => !ELSEWHERE.has(n.type) || (n.type === 'Component' && CONTENT_ONCE.has(runtime.get(String(n.name)) ?? ''));
+  const keepsClass = (n: Node) =>
+    n.type === 'RegularElement' ||
+    n.type === 'SvelteElement' ||
+    (n.type === 'Component' && CLASS_ONCE.has(runtime.get(String(n.name)) ?? ''));
+  const keepsContent = (n: Node) =>
+    !ELSEWHERE.has(n.type) || (n.type === 'Component' && CONTENT_ONCE.has(runtime.get(String(n.name)) ?? ''));
   /** Each part's elements its own hook is always given to. */
   const own = new Map<string, Set<Node>>();
   /** Each part's elements a hook of it is given to, with the nodes around each. */
@@ -1766,14 +2091,41 @@ function nestedParts(ast: Node, source: string): Map<string, string[]> {
       const item = hooks.get(String(n.name)) === 'oi';
       // `so_o?.media`, or `so_oi?.[row.id]?.media`: the part it names; any other read may name any part.
       const outer = item ? around[around.length - 2] : parent;
-      const member = item ? (parent?.type === 'MemberExpression' && parent.object === n && parent.computed && outer?.type === 'MemberExpression' && outer.object === parent ? outer : undefined) : parent?.type === 'MemberExpression' && parent.object === n ? parent : undefined;
+      const member = item
+        ? parent?.type === 'MemberExpression' &&
+          parent.object === n &&
+          parent.computed &&
+          outer?.type === 'MemberExpression' &&
+          outer.object === parent
+          ? outer
+          : undefined
+        : parent?.type === 'MemberExpression' && parent.object === n
+          ? parent
+          : undefined;
       const p = member?.property as Node | undefined;
-      const part = !member ? null : !member.computed ? (p?.type === 'Identifier' ? String(p.name) : null) : p?.type === 'Literal' && typeof p.value === 'string' ? p.value : null;
+      const part = !member
+        ? null
+        : !member.computed
+          ? p?.type === 'Identifier'
+            ? String(p.name)
+            : null
+          : p?.type === 'Literal' && typeof p.value === 'string'
+            ? p.value
+            : null;
       if (part === null) return void (whole = true);
       const attr = around.findLastIndex((a) => a.type === 'Attribute');
       const host = attr > 0 ? around[attr - 1] : undefined;
       const between = around.slice(attr + 1, around.length - (item ? 2 : 1));
-      if (root !== ast.fragment || !host || String(around[attr].name) !== 'class' || !PART_HOSTS.has(host.type) || !keepsClass(host) || movable(host) || between.some((a) => !CLASS_VALUE.has(a.type))) return void loose.add(part);
+      if (
+        root !== ast.fragment ||
+        !host ||
+        String(around[attr].name) !== 'class' ||
+        !PART_HOSTS.has(host.type) ||
+        !keepsClass(host) ||
+        movable(host) ||
+        between.some((a) => !CLASS_VALUE.has(a.type))
+      )
+        return void loose.add(part);
       uses.set(part, [...(uses.get(part) ?? []), { host, around: around.slice(0, attr - 1) }]);
       const exact = !Array.isArray(around[attr].value) && between.every((a) => CLASS_EXACT.has(a.type));
       const spread = ((host.attributes as Node[]) ?? []).some((a) => a.type === 'SpreadAttribute');
@@ -1783,15 +2135,28 @@ function nestedParts(ast: Node, source: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const [outer, hosts] of own) {
     const inner = [...uses]
-      .filter(([part, at]) => part !== outer && part !== 'root' && !loose.has(part) && at.every(({ host, around }) => {
-        if (hosts.has(host)) return !around.some((a) => movable(a) || a.type === 'SvelteElement');
-        const from = around.findLastIndex((a) => hosts.has(a));
-        if (from < 0 || !keepsContent(around[from]) || !around.slice(from + 1).every((a) => keepsContent(a) && !handled(a)) || handled(host) || around.some((a) => movable(a) || a.type === 'SvelteElement')) return false;
-        if (host.type !== 'SvelteElement') return true;
-        const tag = host.tag as Node | undefined;
-        const within = tag?.type === 'Identifier' && headings.has(String(tag.name)) ? HEADING_FLOW : FLOW;
-        return around.slice(from).every((a) => !ELEMENTS.has(a.type) || (a.type === 'RegularElement' && within.has(String(a.name))));
-      }))
+      .filter(
+        ([part, at]) =>
+          part !== outer &&
+          part !== 'root' &&
+          !loose.has(part) &&
+          at.every(({ host, around }) => {
+            if (hosts.has(host)) return !around.some((a) => movable(a) || a.type === 'SvelteElement');
+            const from = around.findLastIndex((a) => hosts.has(a));
+            if (
+              from < 0 ||
+              !keepsContent(around[from]) ||
+              !around.slice(from + 1).every((a) => keepsContent(a) && !handled(a)) ||
+              handled(host) ||
+              around.some((a) => movable(a) || a.type === 'SvelteElement')
+            )
+              return false;
+            if (host.type !== 'SvelteElement') return true;
+            const tag = host.tag as Node | undefined;
+            const within = tag?.type === 'Identifier' && headings.has(String(tag.name)) ? HEADING_FLOW : FLOW;
+            return around.slice(from).every((a) => !ELEMENTS.has(a.type) || (a.type === 'RegularElement' && within.has(String(a.name))));
+          })
+      )
       .map(([part]) => part)
       .sort();
     out.set(outer, inner);
@@ -1833,7 +2198,8 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   const withParts = (texts: Record<string, Omit<CodePartText, 'parts'>>): Record<string, CodePartText> => {
     const out: Record<string, CodePartText> = {};
     for (const [part, text] of Object.entries(texts)) out[part] = { ...text, parts: nesting.get(part) ?? [] };
-    for (const [part, inner] of nesting) if (inner.length && !Object.hasOwn(out, part)) out[part] = { paths: [], keep: [], perItem: [], parts: inner };
+    for (const [part, inner] of nesting)
+      if (inner.length && !Object.hasOwn(out, part)) out[part] = { paths: [], keep: [], perItem: [], parts: inner };
     return out;
   };
   const locals = propsLocals(ast);
@@ -1846,9 +2212,14 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   const defaults: Array<{ local: string; right: Node }> = [];
   let whole = false;
   walkAst(ast.instance, (n) => {
-    if (n.type !== 'VariableDeclarator' || (n.init as Node | null)?.type !== 'CallExpression' || ((n.init as Node).callee as Node)?.name !== '$props') return;
+    if (
+      n.type !== 'VariableDeclarator' ||
+      (n.init as Node | null)?.type !== 'CallExpression' ||
+      ((n.init as Node).callee as Node)?.name !== '$props'
+    )
+      return;
     if ((n.id as Node)?.type !== 'ObjectPattern') whole = true;
-    for (const p of (((n.id as Node)?.properties as Node[]) ?? [])) {
+    for (const p of ((n.id as Node)?.properties as Node[]) ?? []) {
       if (p.type !== 'Property' || p.computed) continue;
       const key = p.key as Node;
       const name = key.type === 'Identifier' ? String(key.name) : key.type === 'Literal' ? String(key.value) : null;
@@ -1859,7 +2230,9 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
     }
   });
   // Code that reads its properties as one object, or keeps state in a module of its own, is not read further.
-  const moduleCode = ((ast.module as { content?: { body?: Node[] } } | null)?.content?.body ?? []).some((st) => st.type !== 'ImportDeclaration');
+  const moduleCode = ((ast.module as { content?: { body?: Node[] } } | null)?.content?.body ?? []).some(
+    (st) => st.type !== 'ImportDeclaration'
+  );
   if (whole || moduleCode) return withParts({});
   const script = (ast.instance as { content?: { body?: Node[] } } | null)?.content?.body ?? [];
   // The Builder's own components, and its `has`, by the names the script imports them under.
@@ -1871,7 +2244,12 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
     for (const sp of (st.specifiers as Node[]) ?? []) {
       const local = String((sp.local as Node)?.name ?? '');
       if (sp.type === 'ImportDefaultSpecifier' && IN_PLACE.test(from)) inPlace.add(local);
-      if (sp.type === 'ImportSpecifier' && RUNTIME_UTIL.test(from) && ((sp.imported as Node)?.name ?? (sp.imported as Node)?.value) === 'has') has = local;
+      if (
+        sp.type === 'ImportSpecifier' &&
+        RUNTIME_UTIL.test(from) &&
+        ((sp.imported as Node)?.name ?? (sp.imported as Node)?.value) === 'has'
+      )
+        has = local;
     }
   }
   // A name the code binds again for something else is not the Builder's: a `has` then says nothing of presence, and a
@@ -1884,14 +2262,21 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   if (has !== null && bound.has(has)) has = null;
   for (const name of inPlace) if (bound.has(name)) inPlace.delete(name);
   /** Whether an identifier is the one value `has()` is asked about. */
-  const presence = (n: Node, parent: Node | undefined) => !!has && parent?.type === 'CallExpression' && (parent.callee as Node)?.type === 'Identifier' && (parent.callee as Node).name === has && ((parent.arguments as Node[]) ?? []).length === 1 && (parent.arguments as Node[])[0] === n;
+  const presence = (n: Node, parent: Node | undefined) =>
+    !!has &&
+    parent?.type === 'CallExpression' &&
+    (parent.callee as Node)?.type === 'Identifier' &&
+    (parent.callee as Node).name === has &&
+    ((parent.arguments as Node[]) ?? []).length === 1 &&
+    (parent.arguments as Node[])[0] === n;
   /** The property a name reads: one the code takes, or its store (`$label`). */
   const readsProp = (name: string) => propOf.get(name) ?? (name.startsWith('$') ? propOf.get(name.slice(1)) : undefined);
   /** What a node reads, each name with whether it is only asked whether it is there. */
   const readsOf = (root: unknown) => {
     const used: Array<{ name: string; presence: boolean }> = [];
     walkAst(root, (n, around) => {
-      if (n.type === 'Identifier' && isRead(n, around[around.length - 1]) && !inBinding(n, around)) used.push({ name: String(n.name), presence: presence(n, around[around.length - 1]) });
+      if (n.type === 'Identifier' && isRead(n, around[around.length - 1]) && !inBinding(n, around))
+        used.push({ name: String(n.name), presence: presence(n, around[around.length - 1]) });
     });
     return used;
   };
@@ -1906,7 +2291,8 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   /** The name an assignment or a method call changes: `copy` in `copy = …`, `copy.title = …`, `map.set(…)`. */
   const rootName = (n: Node | undefined): string | null => {
     let at = n;
-    while (at && (at.type === 'MemberExpression' || at.type === 'ChainExpression')) at = (at.type === 'ChainExpression' ? at.expression : at.object) as Node;
+    while (at && (at.type === 'MemberExpression' || at.type === 'ChainExpression'))
+      at = (at.type === 'ChainExpression' ? at.expression : at.object) as Node;
     return at?.type === 'Identifier' ? String(at.name) : null;
   };
   // What the code changes as it runs holds whatever the code that changes it reads: an assignment, or a call that may
@@ -1916,8 +2302,10 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
   const functions = new Map<string, Node[]>();
   for (const root of [ast.instance, ast.fragment])
     walkAst(root, (n) => {
-      if (n.type === 'FunctionDeclaration' && (n.id as Node)?.type === 'Identifier') functions.set(String((n.id as Node).name), (n.params as Node[]) ?? []);
-      if (n.type === 'VariableDeclarator' && (n.id as Node)?.type === 'Identifier' && FUNCTION_TYPES.has(String((n.init as Node)?.type))) functions.set(String((n.id as Node).name), ((n.init as Node).params as Node[]) ?? []);
+      if (n.type === 'FunctionDeclaration' && (n.id as Node)?.type === 'Identifier')
+        functions.set(String((n.id as Node).name), (n.params as Node[]) ?? []);
+      if (n.type === 'VariableDeclarator' && (n.id as Node)?.type === 'Identifier' && FUNCTION_TYPES.has(String((n.init as Node)?.type)))
+        functions.set(String((n.id as Node).name), ((n.init as Node).params as Node[]) ?? []);
     });
   const fnReads = new Map<Node, Array<{ name: string; presence: boolean }>>();
   for (const root of [ast.instance, ast.fragment])
@@ -1936,7 +2324,10 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
       if (n.type === 'CallExpression') {
         const callee = (n.callee as Node)?.type === 'ChainExpression' ? ((n.callee as Node).expression as Node) : (n.callee as Node);
         const args = (n.arguments as Node[]) ?? [];
-        const targets = [callee?.type === 'MemberExpression' ? rootName(callee.object as Node) : null, ...args.map((x) => rootName(x.type === 'SpreadElement' ? (x.argument as Node) : x))];
+        const targets = [
+          callee?.type === 'MemberExpression' ? rootName(callee.object as Node) : null,
+          ...args.map((x) => rootName(x.type === 'SpreadElement' ? (x.argument as Node) : x))
+        ];
         if (callee?.type === 'MemberExpression' && targets.some(Boolean)) {
           const used = scope();
           for (const name of targets) if (name) addUses(name, used);
@@ -1959,7 +2350,11 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
         const used = readsOf(n);
         for (const name of names) addUses(name, used);
         const aliased = rootName(n.init as Node);
-        if (aliased) addUses(aliased, names.map((name) => ({ name, presence: false })));
+        if (aliased)
+          addUses(
+            aliased,
+            names.map((name) => ({ name, presence: false }))
+          );
       }
       if (n.type === 'FunctionDeclaration' && (n.id as Node)?.type === 'Identifier') addUses(String((n.id as Node).name), readsOf(n));
     });
@@ -1970,7 +2365,8 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
       const from = new Map(derived.get(name) ?? []);
       for (const u of used) {
         const direct = readsProp(u.name);
-        const via: Array<[string, 'value' | 'presence']> = direct !== undefined ? [[direct, u.presence ? 'presence' : 'value']] : [...(derived.get(u.name) ?? [])];
+        const via: Array<[string, 'value' | 'presence']> =
+          direct !== undefined ? [[direct, u.presence ? 'presence' : 'value']] : [...(derived.get(u.name) ?? [])];
         for (const [prop, kind] of via) if (from.get(prop) !== 'value' && from.get(prop) !== kind) from.set(prop, kind);
       }
       if ([...from].some(([p, k]) => derived.get(name)?.get(p) !== k)) {
@@ -1985,9 +2381,15 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
       const a = around[i];
       // Named again on the way out ({@const row = …}, a snippet's or an {#await}'s own name): not the loop's item.
       const consts = a.type === 'Fragment' ? ((a.nodes as Node[]) ?? []).filter((c) => c.type === 'ConstTag') : [];
-      if (consts.some((c) => (((c.declaration as Node)?.declarations as Node[]) ?? []).some((d) => boundNames(d.id as Node).has(name)))) return null;
+      if (consts.some((c) => (((c.declaration as Node)?.declarations as Node[]) ?? []).some((d) => boundNames(d.id as Node).has(name))))
+        return null;
       if (a.type === 'SnippetBlock' && ((a.parameters as Node[]) ?? []).some((p) => boundNames(p).has(name))) return null;
-      if (a.type === 'AwaitBlock' && ((around[i + 1] === a.then && boundNames(a.value as Node).has(name)) || (around[i + 1] === a.catch && boundNames(a.error as Node).has(name)))) return null;
+      if (
+        a.type === 'AwaitBlock' &&
+        ((around[i + 1] === a.then && boundNames(a.value as Node).has(name)) ||
+          (around[i + 1] === a.catch && boundNames(a.error as Node).has(name)))
+      )
+        return null;
       if (a.type !== 'EachBlock' || ((around[i + 1] as Node | undefined) !== a.body && around[i + 1] !== a.key)) continue;
       if (!boundNames(a.context as Node).has(name)) continue;
       const list = (a.expression as Node)?.type === 'Identifier' ? propOf.get(String((a.expression as Node).name)) : undefined;
@@ -2007,16 +2409,27 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
     const prop = readsProp(name);
     if (prop !== undefined) reads.push({ prop, presence: presence(n, parent), direct: true, node: n, around });
     // `$shown` reads the store `shown` holds.
-    for (const [p, kind] of [...(derived.get(name) ?? []), ...(name.startsWith('$') ? (derived.get(name.slice(1)) ?? []) : [])]) reads.push({ prop: p, presence: kind === 'presence', direct: false, node: n, around });
+    for (const [p, kind] of [...(derived.get(name) ?? []), ...(name.startsWith('$') ? (derived.get(name.slice(1)) ?? []) : [])])
+      reads.push({ prop: p, presence: kind === 'presence', direct: false, node: n, around });
     // An item of a list the markup repeats over: one field of it, or the whole item.
     const at = eachOf(name, around);
     if (!at) return;
     const ctx = at.each.context as Node;
-    const keyed = ctx.type === 'ObjectPattern' ? ((ctx.properties as Node[]) ?? []).find((p) => p.type === 'Property' && boundNames(p.value as Node).has(name)) : undefined;
-    const field: string | null = keyed ? (keyed.computed ? null : String((keyed.key as Node)?.name ?? (keyed.key as Node)?.value)) : ctx.type === 'Identifier' && parent?.type === 'MemberExpression' && parent.object === n && !parent.computed ? String((parent.property as Node)?.name) : null;
+    const keyed =
+      ctx.type === 'ObjectPattern'
+        ? ((ctx.properties as Node[]) ?? []).find((p) => p.type === 'Property' && boundNames(p.value as Node).has(name))
+        : undefined;
+    const field: string | null = keyed
+      ? keyed.computed
+        ? null
+        : String((keyed.key as Node)?.name ?? (keyed.key as Node)?.value)
+      : ctx.type === 'Identifier' && parent?.type === 'MemberExpression' && parent.object === n && !parent.computed
+        ? String((parent.property as Node)?.name)
+        : null;
     // An item of a list worked out from the properties reads every field of each list it is worked out from.
     const lists = at.list !== undefined ? [at.list] : [...(derived.get(String((at.each.expression as Node)?.name))?.keys() ?? [])];
-    for (const list of lists) reads.push({ prop: list, field: at.list !== undefined ? field : null, presence: false, direct: true, node: n, around });
+    for (const list of lists)
+      reads.push({ prop: list, field: at.list !== undefined ? field : null, presence: false, direct: true, node: n, around });
   };
   walkAst(ast.fragment, (n, around) => {
     const parent = around[around.length - 1];
@@ -2032,7 +2445,17 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
             if (!hook) return;
             const id = hookedPart(x);
             // A part named by an expression, or given only on a condition (a choice, a test, an object's key), is not certain.
-            if (id === null || xs.some((y) => y.type === 'ConditionalExpression' || y.type === 'LogicalExpression' || y.type === 'CallExpression' || y.type === 'ObjectExpression')) conditional = true;
+            if (
+              id === null ||
+              xs.some(
+                (y) =>
+                  y.type === 'ConditionalExpression' ||
+                  y.type === 'LogicalExpression' ||
+                  y.type === 'CallExpression' ||
+                  y.type === 'ObjectExpression'
+              )
+            )
+              conditional = true;
             if (id !== null) hooked.add(id);
           });
       // A spread may give the element other classes, or another marker, than the ones written.
@@ -2056,8 +2479,12 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
    * Whether a node sits in one of the part's elements (or on one), with nothing around it that could show it elsewhere
    * too: a snippet, or a component other than the Builder's own, around the node or around the part itself.
    */
-  const opaque = (a: Node) => a.type === 'SnippetBlock' || ((a.type === 'Component' || a.type === 'SvelteComponent' || a.type === 'SvelteSelf') && !(a.type === 'Component' && inPlace.has(String(a.name))));
-  const inside = (part: string, around: Node[]) => !around.some(opaque) && (hosts.get(part) ?? []).some(({ node }) => around.includes(node));
+  const opaque = (a: Node) =>
+    a.type === 'SnippetBlock' ||
+    ((a.type === 'Component' || a.type === 'SvelteComponent' || a.type === 'SvelteSelf') &&
+      !(a.type === 'Component' && inPlace.has(String(a.name))));
+  const inside = (part: string, around: Node[]) =>
+    !around.some(opaque) && (hosts.get(part) ?? []).some(({ node }) => around.includes(node));
   const out: Record<string, Omit<CodePartText, 'parts'>> = {};
   for (const part of hosts.keys()) {
     const own = new Set((hosts.get(part) ?? []).map((h) => h.node));
@@ -2071,15 +2498,24 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
         return shown.length === 1 && own.has(shown[0]);
       });
     /** Whether a read is in an {#if}'s test. */
-    const tested = (r: { node: Node; around: Node[] }) => r.around.some((a, i) => a.type === 'IfBlock' && (r.around[i + 1] ?? r.node) === a.test);
+    const tested = (r: { node: Node; around: Node[] }) =>
+      r.around.some((a, i) => a.type === 'IfBlock' && (r.around[i + 1] ?? r.node) === a.test);
     const paths = new Set<string>();
     const outside = new Set<string>();
     const keep = new Set<string>();
     for (const m of markers) {
       const nested = m.field !== undefined && m.around.filter((a) => a.type === 'EachBlock').length > 1;
       // A field's marker names the item of the {#each} it is in, by that item's ID: any other item is shown elsewhere.
-      const item = m.field !== undefined && m.item?.type === 'MemberExpression' && !m.item.computed && (m.item.property as Node)?.name === 'id' && (m.item.object as Node)?.type === 'Identifier' ? eachOf(String((m.item.object as Node).name), m.around) : null;
-      const ownItem = m.field === undefined || (item !== null && item.list === m.prop && (item.each.context as Node)?.type === 'Identifier');
+      const item =
+        m.field !== undefined &&
+        m.item?.type === 'MemberExpression' &&
+        !m.item.computed &&
+        (m.item.property as Node)?.name === 'id' &&
+        (m.item.object as Node)?.type === 'Identifier'
+          ? eachOf(String((m.item.object as Node).name), m.around)
+          : null;
+      const ownItem =
+        m.field === undefined || (item !== null && item.list === m.prop && (item.each.context as Node)?.type === 'Identifier');
       if (nested || !ownItem || !inside(part, m.around)) outside.add(m.path);
       else paths.add(m.path);
     }
@@ -2103,12 +2539,21 @@ export async function codePartTexts(source: string): Promise<Record<string, Code
         // whether it has items, which no change to an item's field changes.
         if (r.presence && tested(r)) continue;
         const each = r.around[r.around.length - 1];
-        const repeatedOver = r.direct && each?.type === 'EachBlock' && each.expression === r.node && (each.context as Node)?.type === 'Identifier';
+        const repeatedOver =
+          r.direct && each?.type === 'EachBlock' && each.expression === r.node && (each.context as Node)?.type === 'Identifier';
         if (!repeatedOver && !(within && !repeated)) outside.add(p);
       }
     }
     const shown = [...paths].filter((p) => !outside.has(p) && locals.has(p.split('.')[0])).sort();
-    const perItem = new Set((hosts.get(part) ?? []).flatMap((h) => h.around.flatMap((a) => (a.type === 'EachBlock' && (a.expression as Node)?.type === 'Identifier' && propOf.has(String((a.expression as Node).name)) ? [propOf.get(String((a.expression as Node).name))!] : []))));
+    const perItem = new Set(
+      (hosts.get(part) ?? []).flatMap((h) =>
+        h.around.flatMap((a) =>
+          a.type === 'EachBlock' && (a.expression as Node)?.type === 'Identifier' && propOf.has(String((a.expression as Node).name))
+            ? [propOf.get(String((a.expression as Node).name))!]
+            : []
+        )
+      )
+    );
     out[part] = { paths: shown, keep: [...keep].filter((p) => shown.includes(p)).sort(), perItem: [...perItem].sort() };
   }
   return withParts(out);
@@ -2145,7 +2590,12 @@ function handedNames(ast: Node): Set<string> {
   const handed = new Set<string>();
   walkAst(ast.fragment, (n, around) => {
     if (n.type !== 'Identifier') return;
-    const passed = around.some((a, i) => (a.type === 'RenderTag' && i < around.length - 1) || ((a.type === 'Attribute' || a.type === 'SpreadAttribute') && /^(Component|SvelteComponent|SvelteSelf)$/.test(String(around[i - 1]?.type))));
+    const passed = around.some(
+      (a, i) =>
+        (a.type === 'RenderTag' && i < around.length - 1) ||
+        ((a.type === 'Attribute' || a.type === 'SpreadAttribute') &&
+          /^(Component|SvelteComponent|SvelteSelf)$/.test(String(around[i - 1]?.type)))
+    );
     if (passed) handed.add(String(n.name));
   });
   return handed;
@@ -2158,16 +2608,29 @@ function handedNames(ast: Node): Set<string> {
 function truthyTest(test: Node | undefined, name: string): boolean {
   if (!test) return false;
   const is = (n: Node | undefined) => n?.type === 'Identifier' && n.name === name;
-  const nothing = (n: Node | undefined, loose: boolean) => (n?.type === 'Identifier' && n.name === 'undefined') || (loose && n?.type === 'Literal' && n.value === null);
+  const nothing = (n: Node | undefined, loose: boolean) =>
+    (n?.type === 'Identifier' && n.name === 'undefined') || (loose && n?.type === 'Literal' && n.value === null);
   if (is(test)) return true;
-  if (test.type === 'UnaryExpression' && test.operator === '!' && (test.argument as Node)?.type === 'UnaryExpression' && (test.argument as Node).operator === '!') return is((test.argument as Node).argument as Node);
-  if (test.type === 'LogicalExpression' && test.operator === '&&') return truthyTest(test.left as Node, name) || truthyTest(test.right as Node, name);
+  if (
+    test.type === 'UnaryExpression' &&
+    test.operator === '!' &&
+    (test.argument as Node)?.type === 'UnaryExpression' &&
+    (test.argument as Node).operator === '!'
+  )
+    return is((test.argument as Node).argument as Node);
+  if (test.type === 'LogicalExpression' && test.operator === '&&')
+    return truthyTest(test.left as Node, name) || truthyTest(test.right as Node, name);
   if (test.type === 'BinaryExpression') {
     const [l, r] = [test.left as Node, test.right as Node];
     // Loosely, so null (a default of null) is ruled out with undefined.
     if (test.operator === '!=') return (is(l) && nothing(r, true)) || (is(r) && nothing(l, true));
     if (test.operator === '===' || test.operator === '==') {
-      const typed = (a: Node, b: Node) => a?.type === 'UnaryExpression' && a.operator === 'typeof' && is(a.argument as Node) && b?.type === 'Literal' && b.value === 'function';
+      const typed = (a: Node, b: Node) =>
+        a?.type === 'UnaryExpression' &&
+        a.operator === 'typeof' &&
+        is(a.argument as Node) &&
+        b?.type === 'Literal' &&
+        b.value === 'function';
       return typed(l, r) || typed(r, l);
     }
   }
@@ -2191,7 +2654,8 @@ function contractProblems(ast: Node, contract: CodeContract): Array<{ severity: 
   // Its declared slots, and every slot_<name> it takes from $props(), declared or not yet: each must render safely.
   const taken = [...locals.keys()].flatMap((prop) => /^slot_([A-Za-z][A-Za-z0-9]*)$/.exec(prop)?.[1] ?? []);
   for (const slot of [...new Set([...Object.keys(slots), ...taken])]) {
-    const label = Object.hasOwn(slots, slot) && typeof slots[slot]?.label === 'string' && slots[slot].label.trim() ? slots[slot].label.trim() : slot;
+    const label =
+      Object.hasOwn(slots, slot) && typeof slots[slot]?.label === 'string' && slots[slot].label.trim() ? slots[slot].label.trim() : slot;
     const prop = slotIdent(slot);
     const from = locals.get(prop);
     const local = from?.local ?? prop;
@@ -2199,22 +2663,42 @@ function contractProblems(ast: Node, contract: CodeContract): Array<{ severity: 
     if (!shown.length && from && handed.has(local)) continue;
     if (!shown.length) {
       // Content placed there already would disappear from the site: the code must show the slot, or the content go first.
-      if (filled.has(slot)) out.push({ severity: 'error', message: `The “${label}” slot holds content on the site, but the code does not show it. Keep rendering it with {@render ${local}?.()}, or move that content out of the slot first.` });
-      else out.push({ severity: 'warning', message: `The “${label}” slot is never shown: take ${prop} from $props() and render it with {@render ${local}?.()}, or what is placed there will not show.` });
+      if (filled.has(slot))
+        out.push({
+          severity: 'error',
+          message: `The “${label}” slot holds content on the site, but the code does not show it. Keep rendering it with {@render ${local}?.()}, or move that content out of the slot first.`
+        });
+      else
+        out.push({
+          severity: 'warning',
+          message: `The “${label}” slot is never shown: take ${prop} from $props() and render it with {@render ${local}?.()}, or what is placed there will not show.`
+        });
       continue;
     }
     if (!from) {
-      out.push({ severity: 'error', message: `${prop} must be taken from $props() (let { ${prop} } = $props()) for the “${label}” slot to show what is placed there.`, node: shown[0].node });
+      out.push({
+        severity: 'error',
+        message: `${prop} must be taken from $props() (let { ${prop} } = $props()) for the “${label}” slot to show what is placed there.`,
+        node: shown[0].node
+      });
       continue;
     }
     for (const r of shown)
       if (!r.optional && !r.guarded && !from.fallback)
-        out.push({ severity: 'error', message: `Render the “${label}” slot with {@render ${local}?.()} or inside {#if ${local}}: a placement with nothing in it gives no snippet, and the page would fail to render.`, node: r.node });
+        out.push({
+          severity: 'error',
+          message: `Render the “${label}” slot with {@render ${local}?.()} or inside {#if ${local}}: a placement with nothing in it gives no snippet, and the page would fail to render.`,
+          node: r.node
+        });
   }
   // Each variant axis arrives in the property the manifest names for it.
   out.push(...axisProblems(ast, contract.variantAxes));
   // Each placement gives the code its part classes, which replace whatever the code gives so_o itself.
-  if (locals.get('so_o')?.defaulted) out.push({ severity: 'warning', message: 'Give so_o no default of its own (let { so_o } = $props()): each placement passes its own part classes, which replace it.' });
+  if (locals.get('so_o')?.defaulted)
+    out.push({
+      severity: 'warning',
+      message: 'Give so_o no default of its own (let { so_o } = $props()): each placement passes its own part classes, which replace it.'
+    });
   const parts = contract.parts ?? {};
   const marked = new Set<string>();
   walkAst(ast.fragment, (n) => void (hookedPart(n) !== null && marked.add(hookedPart(n)!)));
@@ -2222,7 +2706,12 @@ function contractProblems(ast: Node, contract: CodeContract): Array<{ severity: 
   const hooks = itemHooks(ast);
   const lists = hookLists(hooks);
   for (const n of unguardedItemReads(ast))
-    out.push({ severity: 'error', message: 'Read item classes as so_oi?.[plan.id]?.card, optional at every step: the website is given item classes only for the items styled on their own, so a plain read fails for the rest.', node: n });
+    out.push({
+      severity: 'error',
+      message:
+        'Read item classes as so_oi?.[plan.id]?.card, optional at every step: the website is given item classes only for the items styled on their own, so a plain read fails for the rest.',
+      node: n
+    });
   for (const h of hooks) {
     marked.add(h.part);
     if (h.problem === 'unguarded') continue;
@@ -2232,43 +2721,90 @@ function contractProblems(ast: Node, contract: CodeContract): Array<{ severity: 
         message: `Give the “${h.part}” part one item's class inside the list it repeats over, keyed by the item's ID ({#each plans as plan (plan.id)} … class={so_oi?.[plan.id]?.${h.part}}), with the list taken from $props() and inside no other list, snippet or component: otherwise its items are styled together.`,
         node: h.node
       });
-    else if (!Object.hasOwn(lists, h.part)) out.push({ severity: 'warning', message: `The “${h.part}” part takes item classes from more than one list, so its items are styled together. Give each list's element a part of its own.`, node: h.node });
+    else if (!Object.hasOwn(lists, h.part))
+      out.push({
+        severity: 'warning',
+        message: `The “${h.part}” part takes item classes from more than one list, so its items are styled together. Give each list's element a part of its own.`,
+        node: h.node
+      });
     else {
       // The part's shared class names it on the page, so a card can be picked, and carries what every card shares.
       const cls = ((h.host?.attributes as Node[]) ?? []).find((a) => a.type === 'Attribute' && a.name === 'class');
       const shared = new Set<string>();
       if (cls && cls.value !== true) walkAst(cls.value, (v) => void (hookedPart(v) !== null && shared.add(hookedPart(v)!)));
-      if (!shared.has(h.part)) out.push({ severity: 'warning', message: `Give the element with the “${h.part}” item class the part's shared class too (class={[so_o?.${h.part}, so_oi?.[…]?.${h.part}]}), so a single item can be picked on the page and every item can be styled together.`, node: h.node });
+      if (!shared.has(h.part))
+        out.push({
+          severity: 'warning',
+          message: `Give the element with the “${h.part}” item class the part's shared class too (class={[so_o?.${h.part}, so_oi?.[…]?.${h.part}]}), so a single item can be picked on the page and every item can be styled together.`,
+          node: h.node
+        });
     }
   }
   // A marker in a spread is set by the code as it runs, where the website's build cannot take it out.
   walkAst(ast.fragment, (n) => {
-    const spread = n.type === 'SpreadAttribute' && (n.expression as Node)?.type === 'ObjectExpression' ? (((n.expression as Node).properties as Node[]) ?? []) : [];
+    const spread =
+      n.type === 'SpreadAttribute' && (n.expression as Node)?.type === 'ObjectExpression'
+        ? (((n.expression as Node).properties as Node[]) ?? [])
+        : [];
     const keyOf = (k: Node | undefined) => (k?.type === 'Identifier' ? k.name : k?.type === 'Literal' ? k.value : null);
-    if (spread.some((p) => p.type === 'Property' && isCodeMarker(String(keyOf(p.key as Node))))) out.push({ severity: 'error', message: 'Write data-so-part as an attribute of its own (data-so-part="total"), not in a spread: the published site must not carry it.', node: n });
+    if (spread.some((p) => p.type === 'Property' && isCodeMarker(String(keyOf(p.key as Node)))))
+      out.push({
+        severity: 'error',
+        message:
+          'Write data-so-part as an attribute of its own (data-so-part="total"), not in a spread: the published site must not carry it.',
+        node: n
+      });
   });
   for (const { attr, host } of partMarkers(ast.fragment)) {
     const id = markerName(attr);
     if (id === null) {
-      out.push({ severity: 'warning', message: 'Mark a part with its name written out (data-so-part="total"): the editor cannot tell which part an expression names.', node: attr });
+      out.push({
+        severity: 'warning',
+        message: 'Mark a part with its name written out (data-so-part="total"): the editor cannot tell which part an expression names.',
+        node: attr
+      });
       continue;
     }
     if (id === 'root') {
-      out.push({ severity: 'warning', message: 'The root part is the whole component: mark only the elements inside it with data-so-part.', node: attr });
+      out.push({
+        severity: 'warning',
+        message: 'The root part is the whole component: mark only the elements inside it with data-so-part.',
+        node: attr
+      });
       continue;
     }
     marked.add(id);
     if (!Object.hasOwn(parts, id)) {
-      out.push({ severity: PART_ID.test(id) ? 'warning' : 'error', message: PART_ID.test(id) ? `“${id}” is not one of the component's parts yet. Saving adds it.` : `Part names are camelCase words, such as "total" ("${id}").`, node: attr });
+      out.push({
+        severity: PART_ID.test(id) ? 'warning' : 'error',
+        message: PART_ID.test(id)
+          ? `“${id}” is not one of the component's parts yet. Saving adds it.`
+          : `Part names are camelCase words, such as "total" ("${id}").`,
+        node: attr
+      });
       continue;
     }
     // Styles set in the editor reach a part through the class the placement gives it, read in the class's code.
     const cls = (host.attributes as Node[]).find((a) => a.type === 'Attribute' && a.name === 'class');
     const hooks = new Set<string>();
-    if (cls && cls.value !== true) walkAst((Array.isArray(cls.value) ? (cls.value as Node[]) : [cls.value as Node]).filter((v) => v.type === 'ExpressionTag'), (v) => void (hookedPart(v) !== null && hooks.add(hookedPart(v)!)));
-    if (!hooks.has(id)) out.push({ severity: 'warning', message: `Give the element marked “${id}” the part's class (class={so_o?.${id}}), or styles set for it in the editor will not show.`, node: attr });
+    if (cls && cls.value !== true)
+      walkAst(
+        (Array.isArray(cls.value) ? (cls.value as Node[]) : [cls.value as Node]).filter((v) => v.type === 'ExpressionTag'),
+        (v) => void (hookedPart(v) !== null && hooks.add(hookedPart(v)!))
+      );
+    if (!hooks.has(id))
+      out.push({
+        severity: 'warning',
+        message: `Give the element marked “${id}” the part's class (class={so_o?.${id}}), or styles set for it in the editor will not show.`,
+        node: attr
+      });
   }
-  for (const id of Object.keys(parts)) if (id !== 'root' && !marked.has(id)) out.push({ severity: 'warning', message: `The “${parts[id]?.label ?? id}” part is not in the code: give its element the part's class (class={so_o?.${id}}) so it can be styled and picked on the page.` });
+  for (const id of Object.keys(parts))
+    if (id !== 'root' && !marked.has(id))
+      out.push({
+        severity: 'warning',
+        message: `The “${parts[id]?.label ?? id}” part is not in the code: give its element the part's class (class={so_o?.${id}}) so it can be styled and picked on the page.`
+      });
   out.push(...textMarkerProblems(ast, locals, contract.properties));
   return out;
 }
@@ -2279,18 +2815,38 @@ function contractProblems(ast: Node, contract: CodeContract): Array<{ severity: 
  * out cannot be read by the editor; and one naming a property or field the component does not declare, or one that is
  * not text the page can be typed into, offers nothing to type over. Errors all: each is fixed in the code.
  */
-function textMarkerProblems(ast: Node, locals: ReturnType<typeof propsLocals>, properties: CodeContract['properties']): Array<{ severity: CodeProblem['severity']; message: string; node?: Node }> {
+function textMarkerProblems(
+  ast: Node,
+  locals: ReturnType<typeof propsLocals>,
+  properties: CodeContract['properties']
+): Array<{ severity: CodeProblem['severity']; message: string; node?: Node }> {
   const out: Array<{ severity: CodeProblem['severity']; message: string; node?: Node }> = [];
   const hook = locals.get(CODE_TEXT_HOOK);
   const example = `${CODE_TEXT_ATTR}={${hook?.local ?? CODE_TEXT_HOOK}?.('heading')}`;
   // The hook's calls that mark text, which are the only places its name may appear.
   const calls = new Set<Node>();
-  if (hook?.defaulted) out.push({ severity: 'error', message: `Give ${CODE_TEXT_HOOK} no default (let { ${CODE_TEXT_HOOK} } = $props()): the published site is given none, so its text carries no marker.` });
+  if (hook?.defaulted)
+    out.push({
+      severity: 'error',
+      message: `Give ${CODE_TEXT_HOOK} no default (let { ${CODE_TEXT_HOOK} } = $props()): the published site is given none, so its text carries no marker.`
+    });
   walkAst(ast.fragment, (n, around) => {
-    const spread = n.type === 'SpreadAttribute' && (n.expression as Node)?.type === 'ObjectExpression' ? (((n.expression as Node).properties as Node[]) ?? []) : [];
+    const spread =
+      n.type === 'SpreadAttribute' && (n.expression as Node)?.type === 'ObjectExpression'
+        ? (((n.expression as Node).properties as Node[]) ?? [])
+        : [];
     const keyOf = (k: Node | undefined) => (k?.type === 'Identifier' ? k.name : k?.type === 'Literal' ? k.value : null);
     const element = around[around.length - 1]?.type === 'RegularElement';
-    if (spread.some((p) => p.type === 'Property' && (element ? String(keyOf(p.key as Node)).toLowerCase() : keyOf(p.key as Node)) === CODE_TEXT_ATTR)) out.push({ severity: 'error', message: `Write ${CODE_TEXT_ATTR} as an attribute of its own (${example}), not in a spread.`, node: n });
+    if (
+      spread.some(
+        (p) => p.type === 'Property' && (element ? String(keyOf(p.key as Node)).toLowerCase() : keyOf(p.key as Node)) === CODE_TEXT_ATTR
+      )
+    )
+      out.push({
+        severity: 'error',
+        message: `Write ${CODE_TEXT_ATTR} as an attribute of its own (${example}), not in a spread.`,
+        node: n
+      });
     if (n.type !== 'Attribute' || attrName(n, around[around.length - 1]) !== CODE_TEXT_ATTR) return;
     const values = n.value === true ? [] : Array.isArray(n.value) ? (n.value as Node[]) : [n.value as Node];
     let call = values.length === 1 && values[0].type === 'ExpressionTag' ? (values[0].expression as Node) : undefined;
@@ -2302,23 +2858,43 @@ function textMarkerProblems(ast: Node, locals: ReturnType<typeof propsLocals>, p
     const callee = call?.type === 'CallExpression' ? (call.callee as Node) : undefined;
     if (hook && callee?.type === 'Identifier' && callee.name === hook.local) calls.add(callee);
     if (!hook || callee?.type !== 'Identifier' || callee.name !== hook.local) {
-      out.push({ severity: 'error', message: `Mark text through the placement's hook (${example}, with ${CODE_TEXT_HOOK} taken from $props()): any other value would be written into the published site.`, node: n });
+      out.push({
+        severity: 'error',
+        message: `Mark text through the placement's hook (${example}, with ${CODE_TEXT_HOOK} taken from $props()): any other value would be written into the published site.`,
+        node: n
+      });
       return;
     }
     if (!optional || !call!.optional) {
-      out.push({ severity: 'error', message: `Call ${hook.local} with ?. (${example}): the published site is given no hook, and a plain call would fail there.`, node: n });
+      out.push({
+        severity: 'error',
+        message: `Call ${hook.local} with ?. (${example}): the published site is given no hook, and a plain call would fail there.`,
+        node: n
+      });
       return;
     }
     const args = (call!.arguments as Node[]) ?? [];
     const written = args.some((a) => a.type === 'SpreadElement') ? null : literalText(args[0]);
     const path = written === null ? null : parseCodeTextPath(written);
     if (path === null) {
-      out.push({ severity: 'error', message: written === null ? `Name the text marked with its property written out (${example}): the editor cannot tell which property an expression names.` : `“${written}” is not a property (“heading”), an object's field (“featured.title”) or a list's field (“features.title”).`, node: n });
+      out.push({
+        severity: 'error',
+        message:
+          written === null
+            ? `Name the text marked with its property written out (${example}): the editor cannot tell which property an expression names.`
+            : `“${written}” is not a property (“heading”), an object's field (“featured.title”) or a list's field (“features.title”).`,
+        node: n
+      });
       return;
     }
-    const none = (a: Node | undefined) => (a?.type === 'Literal' && a.value === null) || (a?.type === 'Identifier' && a.name === 'undefined');
+    const none = (a: Node | undefined) =>
+      (a?.type === 'Literal' && a.value === null) || (a?.type === 'Identifier' && a.name === 'undefined');
     if (path.field === undefined && args.length !== 1) {
-      out.push({ severity: 'error', message: `“${written}” is a property, not a list's field: mark it without an item (${hook.local}?.('${written}')).`, node: n });
+      out.push({
+        severity: 'error',
+        message: `“${written}” is a property, not a list's field: mark it without an item (${hook.local}?.('${written}')).`,
+        node: n
+      });
       return;
     }
     // A field is an object's, marked without an item, or a list's, marked with its item's ID: the properties say which.
@@ -2330,11 +2906,20 @@ function textMarkerProblems(ast: Node, locals: ReturnType<typeof propsLocals>, p
     }
     if (path.field === undefined) return;
     if (field?.object) {
-      if (args.length !== 1) out.push({ severity: 'error', message: `“${path.prop}” is an object, not a list: mark its field without an item (${hook.local}?.('${written}')).`, node: n });
+      if (args.length !== 1)
+        out.push({
+          severity: 'error',
+          message: `“${path.prop}” is an object, not a list: mark its field without an item (${hook.local}?.('${written}')).`,
+          node: n
+        });
       return;
     }
     if (field?.list ? args.length !== 2 || none(args[1]) : args.length > 2 || (args.length === 2 && none(args[1])))
-      out.push({ severity: 'error', message: `Give the item's ID with a list's field (${hook.local}?.('${written}', item.id)), so the editor knows which item the text is.`, node: n });
+      out.push({
+        severity: 'error',
+        message: `Give the item's ID with a list's field (${hook.local}?.('${written}', item.id)), so the editor knows which item the text is.`,
+        node: n
+      });
   });
   // The hook is the preview's, given to this placement alone. Handed on to a component the code places (by name, in a
   // spread or bound), replaced, or passed to a function or snippet, it could write a marker into the published site,
@@ -2345,22 +2930,47 @@ function textMarkerProblems(ast: Node, locals: ReturnType<typeof propsLocals>, p
     const host = around[around.length - 1];
     if (!placed(host)) return;
     const named = (n.type === 'Attribute' || n.type === 'BindDirective') && n.name === CODE_TEXT_HOOK;
-    const spread = n.type === 'SpreadAttribute' && (n.expression as Node)?.type === 'ObjectExpression' && (((n.expression as Node).properties as Node[]) ?? []).some((p) => p.type === 'Property' && ((p.key as Node)?.type === 'Identifier' ? (p.key as Node).name : (p.key as Node)?.value) === CODE_TEXT_HOOK);
+    const spread =
+      n.type === 'SpreadAttribute' &&
+      (n.expression as Node)?.type === 'ObjectExpression' &&
+      (((n.expression as Node).properties as Node[]) ?? []).some(
+        (p) =>
+          p.type === 'Property' &&
+          ((p.key as Node)?.type === 'Identifier' ? (p.key as Node).name : (p.key as Node)?.value) === CODE_TEXT_HOOK
+      );
     if (named || spread) out.push({ severity: 'error', message: handOn, node: n });
   });
   if (hook) {
-    const props = (a: Node) => a.type === 'VariableDeclarator' && ((a.init as Node | null)?.callee as Node | undefined)?.type === 'Identifier' && ((a.init as Node).callee as Node).name === '$props';
+    const props = (a: Node) =>
+      a.type === 'VariableDeclarator' &&
+      ((a.init as Node | null)?.callee as Node | undefined)?.type === 'Identifier' &&
+      ((a.init as Node).callee as Node).name === '$props';
     for (const root of [ast.instance, ast.fragment])
       walkAst(root, (n, around) => {
-        if (n.type !== 'Identifier' || n.name !== hook.local || calls.has(n) || around.some(props) || around.some((a) => String(a.type).startsWith('TS'))) return;
+        if (
+          n.type !== 'Identifier' ||
+          n.name !== hook.local ||
+          calls.has(n) ||
+          around.some(props) ||
+          around.some((a) => String(a.type).startsWith('TS'))
+        )
+          return;
         const parent = around[around.length - 1];
         // A property of something else (`config.mark`, `{ mark: 1 }`) only shares the name, and so does a name a
         // function, a list's items or a snippet declares for its own values.
-        if ((parent?.type === 'MemberExpression' && parent.property === n && !parent.computed) || (parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n)) return;
+        if (
+          (parent?.type === 'MemberExpression' && parent.property === n && !parent.computed) ||
+          (parent?.type === 'Property' && parent.key === n && !parent.computed && parent.value !== n)
+        )
+          return;
         if (around.some((a) => declares(a, hook.local))) return;
-        const given = around.some((a, i) => (a.type === 'Attribute' || a.type === 'SpreadAttribute' || a.type === 'BindDirective') && placed(around[i - 1]));
-        const replaced = (parent?.type === 'AssignmentExpression' && parent.left === n) || (parent?.type === 'UpdateExpression' && parent.argument === n);
-        const passed = (parent?.type === 'CallExpression' || parent?.type === 'NewExpression') && ((parent.arguments as Node[]) ?? []).includes(n);
+        const given = around.some(
+          (a, i) => (a.type === 'Attribute' || a.type === 'SpreadAttribute' || a.type === 'BindDirective') && placed(around[i - 1])
+        );
+        const replaced =
+          (parent?.type === 'AssignmentExpression' && parent.left === n) || (parent?.type === 'UpdateExpression' && parent.argument === n);
+        const passed =
+          (parent?.type === 'CallExpression' || parent?.type === 'NewExpression') && ((parent.arguments as Node[]) ?? []).includes(n);
         if (given || replaced || passed) out.push({ severity: 'error', message: handOn, node: n });
       });
   }
@@ -2386,7 +2996,8 @@ function declares(scope: Node, name: string): boolean {
 }
 
 /** An attribute's name as it reaches the page: an HTML element's whatever its case, a component's prop as written. */
-const attrName = (attr: Node, host: Node | undefined) => (host?.type === 'RegularElement' ? String(attr.name).toLowerCase() : String(attr.name));
+const attrName = (attr: Node, host: Node | undefined) =>
+  host?.type === 'RegularElement' ? String(attr.name).toLowerCase() : String(attr.name);
 
 /**
  * A code component's source with every editor marker (see shared/code-markers.ts) taken out, as both exports ship it,
@@ -2443,11 +3054,18 @@ function unreadTextHook(ast: Node, markers: ReadonlySet<Node>): { pattern: Node[
   let found: { pattern: Node[]; at: number } | null = null;
   for (const root of [ast.module, ast.instance, ast.fragment])
     walkAst(root, (n, around) => {
-      if (n.type === 'ObjectPattern' && (n.properties as Node[]).includes(prop)) found = { pattern: n.properties as Node[], at: (n.properties as Node[]).indexOf(prop) };
+      if (n.type === 'ObjectPattern' && (n.properties as Node[]).includes(prop))
+        found = { pattern: n.properties as Node[], at: (n.properties as Node[]).indexOf(prop) };
       if (read || n === prop || around.includes(prop) || markers.has(n) || around.some((a) => markers.has(a))) return;
       // A property of something else (`note.so_text`, `{ so_text: 1 }`, a type's member) only shares the name.
       const parent = around[around.length - 1];
-      if (parent && !parent.computed && ((parent.type === 'MemberExpression' && parent.property === n) || ((parent.type === 'Property' || parent.type === 'TSPropertySignature') && parent.key === n && parent.value !== n))) return;
+      if (
+        parent &&
+        !parent.computed &&
+        ((parent.type === 'MemberExpression' && parent.property === n) ||
+          ((parent.type === 'Property' || parent.type === 'TSPropertySignature') && parent.key === n && parent.value !== n))
+      )
+        return;
       // `use:so_text`, `class:so_text` and `<so_text.Part>` read it by a name written on the node itself.
       const named = n.type === 'Identifier' || n.type === 'Component' || /Directive$/.test(String(n.type));
       // `$so_text` subscribes to it as a store.
@@ -2462,7 +3080,7 @@ function commaAfter(body: string, from: number): number | null {
   // One token at a time from where the last ended, so a comment is never read into.
   const skip = /\s+|\/\*[\s\S]*?\*\/|\/\/[^\n\r\u2028\u2029]*/y;
   let at = from;
-  for (skip.lastIndex = at; skip.test(body); ) at = skip.lastIndex;
+  for (skip.lastIndex = at; skip.test(body);) at = skip.lastIndex;
   return body[at] === ',' ? at : null;
 }
 
@@ -2475,7 +3093,11 @@ function propertyCuts(body: string, pattern: Node[], at: number): Array<{ start:
   const end = Number(pattern[at].end);
   const comma = commaAfter(body, end);
   // A comment between the property and its comma: each goes by itself.
-  if (comma !== null && body.slice(end, comma).trim()) return [{ start, end }, { start: comma, end: comma + 1 }];
+  if (comma !== null && body.slice(end, comma).trim())
+    return [
+      { start, end },
+      { start: comma, end: comma + 1 }
+    ];
   const after = comma === null ? end : comma + 1;
   const lineStart = body.lastIndexOf('\n', start - 1) + 1;
   const newline = /^[\t ]*\r?\n/.exec(body.slice(after))?.[0].length;
@@ -2484,7 +3106,12 @@ function propertyCuts(body: string, pattern: Node[], at: number): Array<{ start:
   const previous = at > 0 ? Number(pattern[at - 1].end) : null;
   if (comma === null && previous !== null && /^\s*,\s*$/.test(body.slice(previous, start))) {
     const led = body.indexOf(',', previous);
-    return ownLine ? [{ start: led, end: led + 1 }, { start: lineStart, end: end + newline }] : [{ start: led, end }];
+    return ownLine
+      ? [
+          { start: led, end: led + 1 },
+          { start: lineStart, end: end + newline }
+        ]
+      : [{ start: led, end }];
   }
   if (ownLine) return [{ start: lineStart, end: after + newline }];
   const space = /^[\t ]*/.exec(body.slice(after))![0].length;
@@ -2497,7 +3124,8 @@ function propertyCuts(body: string, pattern: Node[], at: number): Array<{ start:
 function literalText(n: Node | undefined): string | null {
   if (!n) return null;
   if (n.type === 'Literal' && typeof n.value === 'string') return n.value;
-  if (n.type === 'TemplateLiteral' && (n.expressions as Node[]).length === 0) return String(((n.quasis as Node[])[0]?.value as { cooked?: string })?.cooked ?? '');
+  if (n.type === 'TemplateLiteral' && (n.expressions as Node[]).length === 0)
+    return String(((n.quasis as Node[])[0]?.value as { cooked?: string })?.cooked ?? '');
   return null;
 }
 
@@ -2506,7 +3134,9 @@ function searchParamsInPlace(n: Node | undefined): boolean {
   if (n?.type !== 'NewExpression') return false;
   const callee = n.callee as Node;
   const args = n.arguments as Node[];
-  return callee.type === 'Identifier' && callee.name === 'URLSearchParams' && args.length <= 1 && args.every((a) => a.type !== 'SpreadElement');
+  return (
+    callee.type === 'Identifier' && callee.name === 'URLSearchParams' && args.length <= 1 && args.every((a) => a.type !== 'SpreadElement')
+  );
 }
 
 /**
@@ -2522,7 +3152,14 @@ function encodedQueryValue(n: Node | undefined): boolean {
   const args = n.arguments as Node[];
   if (callee.type === 'Identifier' && callee.name === 'encodeURIComponent') return args.length === 1 && args[0].type !== 'SpreadElement';
   if (callee.type === 'Identifier' && callee.name === 'String') return args.length === 1 && searchParamsInPlace(args[0]);
-  return callee.type === 'MemberExpression' && !callee.computed && !callee.optional && nameOf(callee.property as Node, false) === 'toString' && args.length === 0 && searchParamsInPlace(callee.object as Node);
+  return (
+    callee.type === 'MemberExpression' &&
+    !callee.computed &&
+    !callee.optional &&
+    nameOf(callee.property as Node, false) === 'toString' &&
+    args.length === 0 &&
+    searchParamsInPlace(callee.object as Node)
+  );
 }
 
 /** The parts an address is joined from, in order: each side of `+`, or a template's text and values. */
@@ -2531,7 +3168,10 @@ function addressParts(n: Node): Array<{ text: string | null } | { value: Node }>
   if (n.type === 'TemplateLiteral' && (n.expressions as Node[]).length > 0) {
     const quasis = n.quasis as Node[];
     const values = n.expressions as Node[];
-    return quasis.flatMap((q, i) => [{ text: (q.value as { cooked?: string | null }).cooked ?? null }, ...(i < values.length ? [{ value: values[i] }] : [])]);
+    return quasis.flatMap((q, i) => [
+      { text: (q.value as { cooked?: string | null }).cooked ?? null },
+      ...(i < values.length ? [{ value: values[i] }] : [])
+    ]);
   }
   const text = literalText(n);
   return [text !== null ? { text } : { value: n }];
@@ -2611,7 +3251,12 @@ type Val =
  * Where a name's value comes from: an expression (read in the scopes around it), a function (declared in the
  * scopes given), a property or an element of another source.
  */
-type Src = { expr: Node; scope: Node[] } | { fn: Node; scope: Node[] } | { member: Src; key: string | null } | { element: Src; index?: number } | 'unknown';
+type Src =
+  | { expr: Node; scope: Node[] }
+  | { fn: Node; scope: Node[] }
+  | { member: Src; key: string | null }
+  | { element: Src; index?: number }
+  | 'unknown';
 
 interface Bindings {
   /** Names given values outside every function and each block. */
@@ -2641,13 +3286,24 @@ const SAME_ARRAY = new Set(['filter', 'slice', 'toSorted', 'toReversed', 'revers
 const ONE_ELEMENT = new Set(['find', 'findLast', 'at', 'pop', 'shift', 'join']);
 /** Calls that return their argument, or a string much like it. */
 const PASS_THROUGH = new Set(['$state', '$derived', 'String', 'encodeURI', 'decodeURI', 'structuredClone']);
-const STRING_METHODS = new Set(['trim', 'trimStart', 'trimEnd', 'toString', 'toLowerCase', 'toUpperCase', 'valueOf', 'normalize', 'concat']);
+const STRING_METHODS = new Set([
+  'trim',
+  'trimStart',
+  'trimEnd',
+  'toString',
+  'toLowerCase',
+  'toUpperCase',
+  'valueOf',
+  'normalize',
+  'concat'
+]);
 
 /** Text followed per value: a URL or a style is judged by far less, and joined values cannot grow without end. */
 const MAX_TEXT = 1024;
 const strings = (vals: Val[]): string[] => vals.map((v) => (v.kind === 'str' ? v.s : HIDDEN));
 /** The first values, and every one past them that may matter (the step budget bounds how many there are). */
-const keep = <T>(all: T[], matters: (v: T) => boolean): T[] => (all.length <= MAX_VALUES ? all : [...all.slice(0, MAX_VALUES), ...all.slice(MAX_VALUES).filter(matters)]);
+const keep = <T>(all: T[], matters: (v: T) => boolean): T[] =>
+  all.length <= MAX_VALUES ? all : [...all.slice(0, MAX_VALUES), ...all.slice(MAX_VALUES).filter(matters)];
 /** Lists and objects are always kept: one of them may hold the remote URL. */
 /** Each value once: the same list reached two ways is one list, however often a chain of names doubles it. */
 function distinct(vals: Val[]): Val[] {
@@ -2657,20 +3313,25 @@ function distinct(vals: Val[]): Val[] {
     return !seen.has(key) && !!seen.add(key);
   });
 }
-const capped = (vals: Val[]) => keep(distinct(vals), (v) => v.kind === 'arr' || v.kind === 'obj' || (v.kind === 'str' && SUSPICIOUS.test(v.s)));
+const capped = (vals: Val[]) =>
+  keep(distinct(vals), (v) => v.kind === 'arr' || v.kind === 'obj' || (v.kind === 'str' && SUSPICIOUS.test(v.s)));
 /** At most MAX_VALUES strings, the ones that may matter first. */
 function fewest(xs: string[]): string[] {
   const unique = [...new Set(xs)];
-  return unique.length <= MAX_VALUES ? unique : [...unique.filter((v) => SUSPICIOUS.test(v)), ...unique.filter((v) => !SUSPICIOUS.test(v))].slice(0, MAX_VALUES);
+  return unique.length <= MAX_VALUES
+    ? unique
+    : [...unique.filter((v) => SUSPICIOUS.test(v)), ...unique.filter((v) => !SUSPICIOUS.test(v))].slice(0, MAX_VALUES);
 }
 /** Every way two values join (bounded: at most MAX_VALUES of each, and of the result, text clipped to MAX_TEXT). */
 function joinStrings(a: string[], b: string[]): string[] {
   const out = new Set<string>();
-  for (const x of fewest(a)) for (const y of fewest(b)) out.add(x.length >= MAX_TEXT ? x.slice(0, MAX_TEXT) : x + y.slice(0, MAX_TEXT - x.length));
+  for (const x of fewest(a))
+    for (const y of fewest(b)) out.add(x.length >= MAX_TEXT ? x.slice(0, MAX_TEXT) : x + y.slice(0, MAX_TEXT - x.length));
   return fewest([...out]);
 }
 /** Scopes inside `scope` are those of functions and each blocks; a function's own scope covers its parameters and body. */
-const isScope = (n: Node, key: string) => (FUNCTION_TYPES.has(n.type) && (key === 'params' || key === 'body')) || (n.type === 'EachBlock' && (key === 'body' || key === 'key'));
+const isScope = (n: Node, key: string) =>
+  (FUNCTION_TYPES.has(n.type) && (key === 'params' || key === 'body')) || (n.type === 'EachBlock' && (key === 'body' || key === 'key'));
 
 function lookupIn(b: Bindings, name: string, scope: Node[]): Src[] | undefined {
   for (let i = scope.length - 1; i >= 0; i--) {
@@ -2694,9 +3355,22 @@ function bindPattern(into: Map<string, Src[]>, pattern: Node | null | undefined,
     if (!list) into.set(pattern.name as string, [src]);
     else if (list.length < MAX_VALUES) list.push(src);
   } else if (pattern.type === 'ObjectPattern')
-    for (const p of pattern.properties as Node[]) bindPattern(into, p.type === 'RestElement' ? (p.argument as Node) : (p.value as Node), p.type === 'RestElement' ? src : { member: src, key: nameOf(p.key as Node, p.computed) }, scope);
+    for (const p of pattern.properties as Node[])
+      bindPattern(
+        into,
+        p.type === 'RestElement' ? (p.argument as Node) : (p.value as Node),
+        p.type === 'RestElement' ? src : { member: src, key: nameOf(p.key as Node, p.computed) },
+        scope
+      );
   else if (pattern.type === 'ArrayPattern')
-    (pattern.elements as Array<Node | null>).forEach((el, index) => bindPattern(into, el?.type === 'RestElement' ? (el.argument as Node) : el, el?.type === 'RestElement' ? src : { element: src, index }, scope));
+    (pattern.elements as Array<Node | null>).forEach((el, index) =>
+      bindPattern(
+        into,
+        el?.type === 'RestElement' ? (el.argument as Node) : el,
+        el?.type === 'RestElement' ? src : { element: src, index },
+        scope
+      )
+    );
   else if (pattern.type === 'AssignmentPattern') {
     bindPattern(into, pattern.left as Node, src, scope);
     bindPattern(into, pattern.left as Node, { expr: pattern.right as Node, scope }, scope);
@@ -2744,9 +3418,22 @@ function collectBindings(roots: unknown[]): Bindings {
         } else add(b.names, name, src);
       }
     } else if (pattern.type === 'ObjectPattern')
-      for (const p of pattern.properties as Node[]) bind(into, p.type === 'RestElement' ? (p.argument as Node) : (p.value as Node), p.type === 'RestElement' ? src : { member: src, key: nameOf(p.key as Node, p.computed) }, scope);
+      for (const p of pattern.properties as Node[])
+        bind(
+          into,
+          p.type === 'RestElement' ? (p.argument as Node) : (p.value as Node),
+          p.type === 'RestElement' ? src : { member: src, key: nameOf(p.key as Node, p.computed) },
+          scope
+        );
     else if (pattern.type === 'ArrayPattern')
-      (pattern.elements as Array<Node | null>).forEach((el, index) => bind(into, el?.type === 'RestElement' ? (el.argument as Node) : el, el?.type === 'RestElement' ? src : { element: src, index }, scope));
+      (pattern.elements as Array<Node | null>).forEach((el, index) =>
+        bind(
+          into,
+          el?.type === 'RestElement' ? (el.argument as Node) : el,
+          el?.type === 'RestElement' ? src : { element: src, index },
+          scope
+        )
+      );
     else if (pattern.type === 'AssignmentPattern') {
       bind(into, pattern.left as Node, src, scope);
       bind(into, pattern.left as Node, { expr: pattern.right as Node, scope }, scope);
@@ -2765,19 +3452,23 @@ function collectBindings(roots: unknown[]): Bindings {
     if (typeof n.type !== 'string') return;
     if (n.type === 'FunctionDeclaration' && n.id) add(own(fnOwner(scope)), String((n.id as Node).name), { fn: n, scope });
     if (FUNCTION_TYPES.has(n.type)) for (const p of n.params as Node[]) bind(own(n), p, 'unknown', [...scope, n]);
-    else if (n.type === 'VariableDeclarator') bind(own(fnOwner(scope)), n.id as Node, n.init ? { expr: n.init as Node, scope } : 'unknown', scope);
+    else if (n.type === 'VariableDeclarator')
+      bind(own(fnOwner(scope)), n.id as Node, n.init ? { expr: n.init as Node, scope } : 'unknown', scope);
     else if (n.type === 'EachBlock') bind(own(n), n.context as Node, { element: { expr: n.expression as Node, scope } }, scope);
     else if (n.type === 'AssignmentExpression' || n.type === 'CallExpression') later.push({ n, scope });
     else if (n.type === 'RegularElement' || n.type === 'SvelteElement') {
       const tag = n.type === 'RegularElement' ? String(n.name) : typeof n.tag === 'string' ? n.tag : String((n.tag as Node)?.value ?? '');
-      for (const a of n.attributes as Node[]) if (a.type === 'BindDirective' && a.name === 'this' && (a.expression as Node)?.type === 'Identifier') b.elements.set(String((a.expression as Node).name), tag.toLowerCase());
+      for (const a of n.attributes as Node[])
+        if (a.type === 'BindDirective' && a.name === 'this' && (a.expression as Node)?.type === 'Identifier')
+          b.elements.set(String((a.expression as Node).name), tag.toLowerCase());
     }
     for (const k of Object.keys(n)) if (!SKIP_KEYS.has(k)) go(n[k], isScope(n, k) ? [...scope, n] : scope);
   };
   go(roots, []);
   // Assignments first, wherever they are written, so a call reaches a function assigned further down.
   for (const { n, scope } of later)
-    if (n.type === 'AssignmentExpression' && ['=', '+=', '||=', '??='].includes(String(n.operator))) bind(null, n.left as Node, { expr: n.right as Node, scope }, scope);
+    if (n.type === 'AssignmentExpression' && ['=', '+=', '||=', '??='].includes(String(n.operator)))
+      bind(null, n.left as Node, { expr: n.right as Node, scope }, scope);
   for (const { n, scope } of later) {
     if (n.type !== 'CallExpression') continue;
     const callee = n.callee as Node;
@@ -2786,11 +3477,25 @@ function collectBindings(roots: unknown[]): Bindings {
     // array (reduce's second).
     const method = callee.type === 'MemberExpression' ? nameOf(callee.property as Node, callee.computed) : null;
     if (method && ELEMENT_CALLBACKS.has(method) && args[0]) {
-      const callbacks = FUNCTION_TYPES.has(args[0].type) ? [{ fn: args[0], scope }] : args[0].type === 'Identifier' ? (lookupIn(b, args[0].name as string, scope) ?? []).map(functionOf) : [];
-      for (const cb of callbacks) if (cb) bind(own(cb.fn), (cb.fn.params as Node[])[method === 'reduce' ? 1 : 0], { element: { expr: callee.object as Node, scope } }, [...cb.scope, cb.fn]);
+      const callbacks = FUNCTION_TYPES.has(args[0].type)
+        ? [{ fn: args[0], scope }]
+        : args[0].type === 'Identifier'
+          ? (lookupIn(b, args[0].name as string, scope) ?? []).map(functionOf)
+          : [];
+      for (const cb of callbacks)
+        if (cb)
+          bind(own(cb.fn), (cb.fn.params as Node[])[method === 'reduce' ? 1 : 0], { element: { expr: callee.object as Node, scope } }, [
+            ...cb.scope,
+            cb.fn
+          ]);
     }
     // What a local function is called with is what its parameters hold, for code inside it.
-    const targets = callee.type === 'Identifier' ? (lookupIn(b, callee.name as string, scope) ?? []).map(functionOf) : FUNCTION_TYPES.has(callee.type) ? [{ fn: callee, scope }] : [];
+    const targets =
+      callee.type === 'Identifier'
+        ? (lookupIn(b, callee.name as string, scope) ?? []).map(functionOf)
+        : FUNCTION_TYPES.has(callee.type)
+          ? [{ fn: callee, scope }]
+          : [];
     for (const t of targets) {
       if (!t) continue;
       args.forEach((arg, i) => {
@@ -2860,10 +3565,22 @@ function valueReader(b: Bindings): (n: Node | undefined, scope: Node[]) => { val
     }
   };
   const prop = (v: Val, key: string | null, d: number): Val[] =>
-    v.kind === 'obj' ? v.get(key, d) : v.kind === 'arr' ? (key === null ? v.items(d) : /^\d+$/.test(key) ? v.at(Number(key), d) : [UNKNOWN]) : v.kind === 'str' && key === 'href' ? [v] : [UNKNOWN];
-  const elementsOf = (v: Val, d: number, index?: number): Val[] => (v.kind !== 'arr' ? [UNKNOWN] : index === undefined ? v.items(d) : v.at(index, d));
+    v.kind === 'obj'
+      ? v.get(key, d)
+      : v.kind === 'arr'
+        ? key === null
+          ? v.items(d)
+          : /^\d+$/.test(key)
+            ? v.at(Number(key), d)
+            : [UNKNOWN]
+        : v.kind === 'str' && key === 'href'
+          ? [v]
+          : [UNKNOWN];
+  const elementsOf = (v: Val, d: number, index?: number): Val[] =>
+    v.kind !== 'arr' ? [UNKNOWN] : index === undefined ? v.items(d) : v.at(index, d);
   /** The same elements, with positions no longer known. */
-  const unordered = (vals: Val[]): Val[] => vals.map((v) => (v.kind === 'arr' ? { kind: 'arr', items: v.items, at: (_i, d) => v.items(d) } : v));
+  const unordered = (vals: Val[]): Val[] =>
+    vals.map((v) => (v.kind === 'arr' ? { kind: 'arr', items: v.items, at: (_i, d) => v.items(d) } : v));
   const fromSrc = (src: Src, depth: number): Val[] =>
     src === 'unknown' || 'fn' in src
       ? [UNKNOWN]
@@ -2877,7 +3594,13 @@ function valueReader(b: Bindings): (n: Node | undefined, scope: Node[]) => { val
    * call's arguments, the parameters are those arguments alone, not every call's.
    */
   const returned = (fn: Node | undefined, depth: number, scope: Node[], args?: Node[]): Val[] => {
-    const fns = !fn ? [] : FUNCTION_TYPES.has(fn.type) ? [{ fn, scope }] : fn.type === 'Identifier' ? (lookupIn(b, fn.name as string, scope) ?? []).map(functionOf).filter((f): f is { fn: Node; scope: Node[] } => !!f) : [];
+    const fns = !fn
+      ? []
+      : FUNCTION_TYPES.has(fn.type)
+        ? [{ fn, scope }]
+        : fn.type === 'Identifier'
+          ? (lookupIn(b, fn.name as string, scope) ?? []).map(functionOf).filter((f): f is { fn: Node; scope: Node[] } => !!f)
+          : [];
     if (!fns.length) return [UNKNOWN];
     return capped(
       fns.flatMap((f) =>
@@ -2899,7 +3622,9 @@ function valueReader(b: Bindings): (n: Node | undefined, scope: Node[]) => { val
     const d = depth + 1;
     switch (n.type) {
       case 'Literal':
-        return n.value === null || ['string', 'number', 'boolean'].includes(typeof n.value) ? [{ kind: 'str', s: String(n.value).slice(0, MAX_TEXT) }] : [UNKNOWN];
+        return n.value === null || ['string', 'number', 'boolean'].includes(typeof n.value)
+          ? [{ kind: 'str', s: String(n.value).slice(0, MAX_TEXT) }]
+          : [UNKNOWN];
       case 'TemplateLiteral': {
         const exprs = n.expressions as Node[];
         let out = [''];
@@ -2910,7 +3635,12 @@ function valueReader(b: Bindings): (n: Node | undefined, scope: Node[]) => { val
         return out.map((s) => ({ kind: 'str', s }));
       }
       case 'BinaryExpression':
-        return n.operator === '+' ? joinStrings(strings(evaluate(n.left as Node, d, scope)), strings(evaluate(n.right as Node, d, scope))).map((s) => ({ kind: 'str', s })) : [UNKNOWN];
+        return n.operator === '+'
+          ? joinStrings(strings(evaluate(n.left as Node, d, scope)), strings(evaluate(n.right as Node, d, scope))).map((s) => ({
+              kind: 'str',
+              s
+            }))
+          : [UNKNOWN];
       case 'ConditionalExpression':
         return capped([...evaluate(n.consequent as Node, d, scope), ...evaluate(n.alternate as Node, d, scope)]);
       case 'LogicalExpression':
@@ -2928,7 +3658,12 @@ function valueReader(b: Bindings): (n: Node | undefined, scope: Node[]) => { val
         return evaluate((n.expression ?? n.argument) as Node, d, scope);
       case 'ArrayExpression': {
         const els = n.elements as Array<Node | null>;
-        const one = (el: Node | null, at: number): Val[] => (!el ? [] : el.type === 'SpreadElement' ? evaluate(el.argument as Node, at, scope).flatMap((v) => elementsOf(v, at + 1)) : evaluate(el, at, scope));
+        const one = (el: Node | null, at: number): Val[] =>
+          !el
+            ? []
+            : el.type === 'SpreadElement'
+              ? evaluate(el.argument as Node, at, scope).flatMap((v) => elementsOf(v, at + 1))
+              : evaluate(el, at, scope);
         // Every element is read (the step budget bounds a huge list): a cap here could hide the one remote URL.
         const all = (at: number) => once(n, () => els.flatMap((el) => one(el, at)));
         return [
@@ -2936,7 +3671,12 @@ function valueReader(b: Bindings): (n: Node | undefined, scope: Node[]) => { val
             kind: 'arr',
             items: all,
             // A written-out position is that element alone, unless a spread before it shifts the positions.
-            at: (i, at) => (els.slice(0, i + 1).some((e) => e?.type === 'SpreadElement') ? all(at) : els[i] ? once(n, () => evaluate(els[i]!, at, scope)) : [UNKNOWN])
+            at: (i, at) =>
+              els.slice(0, i + 1).some((e) => e?.type === 'SpreadElement')
+                ? all(at)
+                : els[i]
+                  ? once(n, () => evaluate(els[i]!, at, scope))
+                  : [UNKNOWN]
           }
         ];
       }
@@ -2948,10 +3688,12 @@ function valueReader(b: Bindings): (n: Node | undefined, scope: Node[]) => { val
               once(n, () => {
                 const out: Val[] = [];
                 for (const p of n.properties as Node[]) {
-                  if (p.type === 'SpreadElement') for (const v of evaluate(p.argument as Node, at, scope)) for (const w of prop(v, key, at + 1)) out.push(w);
+                  if (p.type === 'SpreadElement')
+                    for (const v of evaluate(p.argument as Node, at, scope)) for (const w of prop(v, key, at + 1)) out.push(w);
                   else {
                     const k = nameOf(p.key as Node, p.computed);
-                    if (key === null || k === null || k === key) for (const v of p.kind === 'init' && !p.method ? evaluate(p.value as Node, at, scope) : [UNKNOWN]) out.push(v);
+                    if (key === null || k === null || k === key)
+                      for (const v of p.kind === 'init' && !p.method ? evaluate(p.value as Node, at, scope) : [UNKNOWN]) out.push(v);
                   }
                 }
                 return out.length ? capped(out) : [UNKNOWN];
@@ -2983,7 +3725,9 @@ function valueReader(b: Bindings): (n: Node | undefined, scope: Node[]) => { val
         return capped(evaluate(n.object as Node, d, scope).flatMap((v) => prop(v, nameOf(n.property as Node, n.computed), d)));
       case 'NewExpression':
         // new URL(path, base) is the base, or the path when that is a full URL.
-        return (n.callee as Node).type === 'Identifier' && (n.callee as Node).name === 'URL' ? capped((n.arguments as Node[]).flatMap((a) => evaluate(a, d, scope))) : [UNKNOWN];
+        return (n.callee as Node).type === 'Identifier' && (n.callee as Node).name === 'URL'
+          ? capped((n.arguments as Node[]).flatMap((a) => evaluate(a, d, scope)))
+          : [UNKNOWN];
       case 'CallExpression': {
         const callee = n.callee as Node;
         const args = n.arguments as Node[];
@@ -3007,20 +3751,35 @@ function valueReader(b: Bindings): (n: Node | undefined, scope: Node[]) => { val
         const method = nameOf(callee.property as Node, callee.computed);
         const obj = callee.object as Node;
         // $state.raw(x), $derived.by(() => x)
-        if (obj.type === 'Identifier' && (obj.name === '$state' || obj.name === '$derived')) return method === 'by' ? returned(args[0], d, scope) : evaluate(args[0], d, scope);
+        if (obj.type === 'Identifier' && (obj.name === '$state' || obj.name === '$derived'))
+          return method === 'by' ? returned(args[0], d, scope) : evaluate(args[0], d, scope);
         if (method === 'map' || method === 'flatMap') {
           const all = (at: number) => returned(args[0], at, scope);
           return [{ kind: 'arr', items: all, at: (_i, at) => all(at) }];
         }
         const base = evaluate(obj, d, scope);
         // slice(start, end) with written-out bounds keeps positions, shifted by start.
-        const bounds = method === 'slice' ? args.map((a) => (a.type === 'Literal' && Number.isInteger(a.value) && (a.value as number) >= 0 ? (a.value as number) : null)) : [];
+        const bounds =
+          method === 'slice'
+            ? args.map((a) => (a.type === 'Literal' && Number.isInteger(a.value) && (a.value as number) >= 0 ? (a.value as number) : null))
+            : [];
         if (method === 'slice' && bounds.every((x) => x !== null)) {
           const [start = 0, end = Infinity] = bounds as number[];
-          return base.map((v): Val => (v.kind === 'arr' ? { kind: 'arr', items: v.items, at: (i, at) => (start + i < end ? v.at(start + i, at) : []) } : v));
+          return base.map((v): Val =>
+            v.kind === 'arr' ? { kind: 'arr', items: v.items, at: (i, at) => (start + i < end ? v.at(start + i, at) : []) } : v
+          );
         }
         if (method && SAME_ARRAY.has(method) && base.some((v) => v.kind === 'arr'))
-          return unordered(capped([...base, ...(method === 'concat' ? args.flatMap((a) => evaluate(a, d, scope).map((v) => (v.kind === 'arr' ? v : { kind: 'arr' as const, items: () => [v], at: () => [v] }))) : [])]));
+          return unordered(
+            capped([
+              ...base,
+              ...(method === 'concat'
+                ? args.flatMap((a) =>
+                    evaluate(a, d, scope).map((v) => (v.kind === 'arr' ? v : { kind: 'arr' as const, items: () => [v], at: () => [v] }))
+                  )
+                : [])
+            ])
+          );
         if (method && ONE_ELEMENT.has(method)) return capped(base.flatMap((v) => (v.kind === 'arr' ? v.items(d) : [v])));
         if (method && STRING_METHODS.has(method)) return capped([...base, ...args.flatMap((a) => evaluate(a, d, scope))]);
         return [UNKNOWN];

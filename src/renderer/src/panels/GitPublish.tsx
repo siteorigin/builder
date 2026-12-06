@@ -1,6 +1,16 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type MutableRefObject } from 'react';
 import { CircleAlert, CircleCheck, GitBranch, Info } from 'lucide-react';
-import { authorEmailProblem, authorNameProblem, DEFAULT_PUBLISH_BRANCH, publishBranchProblem, type GitPublicationAuthor, type GitRemote, type GitRemoteCheckResult, type GitRemoteFailure, type GitRemoteRelation } from '@shared/git-publish';
+import {
+  authorEmailProblem,
+  authorNameProblem,
+  DEFAULT_PUBLISH_BRANCH,
+  publishBranchProblem,
+  type GitPublicationAuthor,
+  type GitRemote,
+  type GitRemoteCheckResult,
+  type GitRemoteFailure,
+  type GitRemoteRelation
+} from '@shared/git-publish';
 import { runsOnNode } from '@shared/deploy-target';
 import type { CloudHostingProviderId } from '@shared/hosting';
 import { api, getState, useStore } from '../store';
@@ -29,7 +39,9 @@ export const GIT_HOSTS: ReadonlyArray<{ name: string; url: string; provider: Clo
  * for the connection it was found through: bring in the pushes made elsewhere (`pull`, from the publication `local`
  * here to the host's `tip`), or publish over the host's own history (`over`, at its `tip`).
  */
-export type BranchAction = { kind: 'pull'; bindingId: string; local: string; tip: string } | { kind: 'over'; bindingId: string; tip: string; host?: (typeof GIT_HOSTS)[number]['provider'] };
+export type BranchAction =
+  | { kind: 'pull'; bindingId: string; local: string; tip: string }
+  | { kind: 'over'; bindingId: string; tip: string; host?: (typeof GIT_HOSTS)[number]['provider'] };
 
 /** What the last action came to: news (`info`), a success, or a failure, said in the section, with what can be done next. */
 type Outcome = { tone: 'ok' | 'info' | 'danger'; message: string; detail?: string; action?: BranchAction };
@@ -40,7 +52,9 @@ const shortCommit = (oid: string) => oid.slice(0, 7);
 function takenAt(iso: string): string {
   const d = new Date(iso);
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return d.toDateString() === new Date().toDateString() ? `today, ${time}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`;
+  return d.toDateString() === new Date().toDateString()
+    ? `today, ${time}`
+    : `${d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`;
 }
 
 /** What the host's branch holds, in the author's words, and what publishing would do to it (#2289). */
@@ -49,14 +63,19 @@ export function relationText(relation: GitRemoteRelation, branch: string, tip: s
     case 'absent':
       return { tone: 'info', message: `The branch “${branch}” isn’t in the repository yet. Pushing makes it.` };
     case 'current':
-      return { tone: 'ok', message: `The branch “${branch}” holds this project’s latest push${tip ? ` (${shortCommit(tip)})` : ''}.`, detail: 'Edits made since go out the next time you push.' };
+      return {
+        tone: 'ok',
+        message: `The branch “${branch}” holds this project’s latest push${tip ? ` (${shortCommit(tip)})` : ''}.`,
+        detail: 'Edits made since go out the next time you push.'
+      };
     case 'behind':
       return { tone: 'info', message: `The branch “${branch}” holds an earlier push of this project. Pushing moves it forward.` };
     case 'ahead':
       return {
         tone: 'info',
         message: `The branch “${branch}” holds pushes made elsewhere since this computer’s last${tip ? ` (${shortCommit(tip)})` : ''}. Pushing keeps them in the branch’s history, with your website as it is now on top.`,
-        detail: 'Pull them to bring them here first. Pulling only reads the branch: it changes nothing at the host, and leaves your website as it is.'
+        detail:
+          'Pull them to bring them here first. Pulling only reads the branch: it changes nothing at the host, and leaves your website as it is.'
       };
     case 'diverged':
       return {
@@ -70,7 +89,12 @@ export function relationText(relation: GitRemoteRelation, branch: string, tip: s
 }
 
 /** What can be done about the branch a check found (#3896), for connection `bindingId`, or nothing. */
-export function branchAction(bindingId: string, relation: GitRemoteRelation, tip: string | null, local: string | null): BranchAction | undefined {
+export function branchAction(
+  bindingId: string,
+  relation: GitRemoteRelation,
+  tip: string | null,
+  local: string | null
+): BranchAction | undefined {
   if (relation === 'ahead' && tip && local) return { kind: 'pull', bindingId, local, tip };
   if (relation === 'diverged' && tip) return { kind: 'over', bindingId, tip };
   return undefined;
@@ -84,7 +108,29 @@ export function branchAction(bindingId: string, relation: GitRemoteRelation, tip
  * The token goes to the main process once, to connect, and is never shown or sent back. One of Publish to web's
  * destinations, beside the hosts.
  */
-export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, onBusy, stopper, shown = true, onConnected }: { workspaceKey: string | undefined; readOnly: boolean; blocked: boolean; otherBusy: boolean; busy: GitBusy | null; onBusy: (b: GitBusy | null) => void; /** Set to how a publish is stopped, for the dialog's Escape. */ stopper?: MutableRefObject<(() => void) | null>; /** Chosen as the destination. */ shown?: boolean; /** Told whether a repository is connected, once that is read: Publish to web opens on it for a project that publishes there. */ onConnected?: (connected: boolean) => void }) {
+export function GitPublish({
+  workspaceKey,
+  readOnly,
+  blocked,
+  otherBusy,
+  busy,
+  onBusy,
+  stopper,
+  shown = true,
+  onConnected
+}: {
+  workspaceKey: string | undefined;
+  readOnly: boolean;
+  blocked: boolean;
+  otherBusy: boolean;
+  busy: GitBusy | null;
+  onBusy: (b: GitBusy | null) => void;
+  /** Set to how a publish is stopped, for the dialog's Escape. */ stopper?: MutableRefObject<(() => void) | null>;
+  /** Chosen as the destination. */ shown?: boolean;
+  /** Told whether a repository is connected, once that is read: Publish to web opens on it for a project that publishes there. */ onConnected?: (
+    connected: boolean
+  ) => void;
+}) {
   const bodyId = useId();
   const formId = useId();
   // Read as the dialog opens, shown or not, so the dialog knows whether this project publishes to a repository; kept
@@ -194,7 +240,13 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
       onBusy(null);
     }
   };
-  const missing = !url.trim() ? 'Give the repository’s https:// address.' : !username.trim() ? 'Give the username to sign in with.' : !token.trim() ? 'Give an access token that can push to the repository.' : null;
+  const missing = !url.trim()
+    ? 'Give the repository’s https:// address.'
+    : !username.trim()
+      ? 'Give the username to sign in with.'
+      : !token.trim()
+        ? 'Give an access token that can push to the repository.'
+        : null;
   // The field a missing value is about: said under the fields and tied to that one.
   const missingField = !url.trim() ? 'url' : !username.trim() ? 'user' : !token.trim() ? 'token' : null;
   const formProblem = branchProblem ?? missing;
@@ -236,7 +288,11 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         setToken('');
         setTried(false);
         setConnectProblem('');
-        say({ tone: 'ok', message: `Connected. Pushing sends the website’s source to the branch “${r.remote?.branch ?? branch}”.`, detail: 'Check what the branch holds before pushing to one with other history.' });
+        say({
+          tone: 'ok',
+          message: `Connected. Pushing sends the website’s source to the branch “${r.remote?.branch ?? branch}”.`,
+          detail: 'Check what the branch holds before pushing to one with other history.'
+        });
       } else if (r.code === 'auth-rejected') {
         // A refused credential is said under the token, with focus there to correct it or paste it again.
         setConnectProblem(r.message);
@@ -277,7 +333,12 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     if (anyBusy || blocked || !remote) return;
     if (over && over.bindingId !== remote.bindingId) return;
     if (!author || editingAuthor) {
-      say({ tone: 'danger', message: author ? 'Save or cancel the change to who you push as first.' : 'Say who you push as first: your name and the email address your Git host knows you by.' });
+      say({
+        tone: 'danger',
+        message: author
+          ? 'Save or cancel the change to who you push as first.'
+          : 'Say who you push as first: your name and the email address your Git host knows you by.'
+      });
       return;
     }
     const opening = workspaceKey;
@@ -300,7 +361,12 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
           // Stopped while the edits were saved: never asked for.
           if (mine.stopped) return STOPPED_EARLY;
           mine.asked = true;
-          return api.project.gitRemotePublish({ bindingId: shown.bindingId, opening, ...(host ? { host: host.provider } : {}), ...(over ? { over: over.tip } : {}) });
+          return api.project.gitRemotePublish({
+            bindingId: shown.bindingId,
+            opening,
+            ...(host ? { host: host.provider } : {}),
+            ...(over ? { over: over.tip } : {})
+          });
         }
       );
       const started = await Promise.race([settled, waiting]);
@@ -312,7 +378,11 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         return;
       }
       if (!started.ok) {
-        say({ tone: 'danger', message: 'The website wasn’t pushed, because a change isn’t saved yet. Save or discard it, then push again.', detail: started.problems.join(' ') });
+        say({
+          tone: 'danger',
+          message: 'The website wasn’t pushed, because a change isn’t saved yet. Save or discard it, then push again.',
+          detail: started.problems.join(' ')
+        });
         return;
       }
       const r = started.value;
@@ -322,16 +392,39 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         if (host) void api.app.openExternal(host.url);
         say({
           tone: 'ok',
-          message: r.uploaded ? (over ? `Published over “${shown.branch}” (${shortCommit(r.commit)}). Its earlier history is kept beneath it.` : `Pushed to “${shown.branch}” (${shortCommit(r.commit)}).`) : `“${shown.branch}” already holds this push (${shortCommit(r.commit)}), so nothing was sent.`,
-          detail: [r.reconciled ? 'The host’s reply was lost, but its branch shows the push arrived.' : host ? `${host.name} is open in your browser: import the repository there, with “${shown.branch}” as its production branch.` : 'A host that builds from this branch can put the website live from it.', ...(r.warnings ?? [])].join(' ')
+          message: r.uploaded
+            ? over
+              ? `Published over “${shown.branch}” (${shortCommit(r.commit)}). Its earlier history is kept beneath it.`
+              : `Pushed to “${shown.branch}” (${shortCommit(r.commit)}).`
+            : `“${shown.branch}” already holds this push (${shortCommit(r.commit)}), so nothing was sent.`,
+          detail: [
+            r.reconciled
+              ? 'The host’s reply was lost, but its branch shows the push arrived.'
+              : host
+                ? `${host.name} is open in your browser: import the repository there, with “${shown.branch}” as its production branch.`
+                : 'A host that builds from this branch can put the website live from it.',
+            ...(r.warnings ?? [])
+          ].join(' ')
         });
       } else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
       else if (r.code === 'diverged') {
         // The branch went its own way: said as a check says it, with publishing over it on offer (#3896).
         // Asked to push for a host to import (#3820): publishing over it is for that host too.
         const action = branchAction(shown.bindingId, 'diverged', r.actual ?? null, null);
-        say({ ...relationText('diverged', shown.branch, r.actual ?? null), ...(action ? { action: action.kind === 'over' && host ? { ...action, host: host.provider } : action } : {}) });
-      } else say({ tone: 'danger', message: r.message, ...(r.code === 'outcome-unknown' ? { detail: 'Check the repository to see whether it arrived.' } : r.code === 'conflict' && over ? { detail: 'Check the branch again to see what it holds now.' } : {}) });
+        say({
+          ...relationText('diverged', shown.branch, r.actual ?? null),
+          ...(action ? { action: action.kind === 'over' && host ? { ...action, host: host.provider } : action } : {})
+        });
+      } else
+        say({
+          tone: 'danger',
+          message: r.message,
+          ...(r.code === 'outcome-unknown'
+            ? { detail: 'Check the repository to see whether it arrived.' }
+            : r.code === 'conflict' && over
+              ? { detail: 'Check the branch again to see what it holds now.' }
+              : {})
+        });
       // What the host took, kept with the connection: read again.
       void load(opening);
     } catch {
@@ -354,12 +447,22 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     try {
       const r = await api.project.gitRemotePull({ bindingId: shown.bindingId, opening, local: action.local, tip: action.tip });
       if (key.current !== opening) return;
-      if (r.ok) say({ tone: 'ok', message: `Pulled “${shown.branch}” (${shortCommit(r.commit)}). The next push builds on it.`, detail: 'Your website wasn’t changed: pushing sends it as it is now.' });
+      if (r.ok)
+        say({
+          tone: 'ok',
+          message: `Pulled “${shown.branch}” (${shortCommit(r.commit)}). The next push builds on it.`,
+          detail: 'Your website wasn’t changed: pushing sends it as it is now.'
+        });
       else if (r.code === 'cancelled') say({ tone: 'info', message: r.message });
       else if (r.code === 'diverged') {
         const over = branchAction(shown.bindingId, 'diverged', r.actual ?? null, null);
         say({ ...relationText('diverged', shown.branch, r.actual ?? null), ...(over ? { action: over } : {}) });
-      } else say({ tone: 'danger', message: r.message, ...(r.code === 'conflict' ? { detail: 'Check the branch again to see what it holds now.' } : {}) });
+      } else
+        say({
+          tone: 'danger',
+          message: r.message,
+          ...(r.code === 'conflict' ? { detail: 'Check the branch again to see what it holds now.' } : {})
+        });
       if (!r.ok && r.code === 'not-bound') void load(opening);
     } catch {
       if (key.current === opening) say({ tone: 'danger', message: 'The branch could not be pulled.' });
@@ -407,24 +510,64 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     }
   };
 
-  const busyText = busy === 'author' ? 'Saving…' : busy === 'connect' ? 'Connecting…' : busy === 'check' ? 'Asking the host what the branch holds…' : busy === 'publish' ? (importing && server ? `Adding the build tools for ${importing.name} if the project lacks them, then pushing…` : 'Preparing the push and sending it…') : busy === 'pull' ? 'Bringing the branch’s pushes here…' : busy === 'disconnect' ? 'Disconnecting…' : '';
+  const busyText =
+    busy === 'author'
+      ? 'Saving…'
+      : busy === 'connect'
+        ? 'Connecting…'
+        : busy === 'check'
+          ? 'Asking the host what the branch holds…'
+          : busy === 'publish'
+            ? importing && server
+              ? `Adding the build tools for ${importing.name} if the project lacks them, then pushing…`
+              : 'Preparing the push and sending it…'
+            : busy === 'pull'
+              ? 'Bringing the branch’s pushes here…'
+              : busy === 'disconnect'
+                ? 'Disconnecting…'
+                : '';
   const shownProblem = tried ? formProblem : branchProblem;
   const shownAuthorProblem = authorTried ? authorProblem : null;
 
   const authorForm = (
-    <form className="git-publish-form git-publish-author" onSubmit={(e) => void saveAuthor(e)} noValidate data-testid="git-publish-author-form">
+    <form
+      className="git-publish-form git-publish-author"
+      onSubmit={(e) => void saveAuthor(e)}
+      noValidate
+      data-testid="git-publish-author-form"
+    >
       <fieldset disabled={anyBusy}>
         <span className="field-hint" id={`${formId}-author-hint`}>
-          Pushed commits name you as their author. Use the name and email of the Git account that can deploy the site: Vercel, for one, builds a private repository’s commits only from authors it knows.
+          Pushed commits name you as their author. Use the name and email of the Git account that can deploy the site: Vercel, for one,
+          builds a private repository’s commits only from authors it knows.
         </span>
         <div className="git-publish-pair">
           <div className="field">
             <label htmlFor={`${formId}-author-name`}>Your name</label>
-            <input id={`${formId}-author-name`} className="input" autoComplete="name" autoFocus={editingAuthor} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorName} aria-invalid={(!!shownAuthorProblem && !!authorNameProblem(authorName)) || undefined} onChange={(e) => setAuthorName(e.target.value)} />
+            <input
+              id={`${formId}-author-name`}
+              className="input"
+              autoComplete="name"
+              autoFocus={editingAuthor}
+              aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')}
+              value={authorName}
+              aria-invalid={(!!shownAuthorProblem && !!authorNameProblem(authorName)) || undefined}
+              onChange={(e) => setAuthorName(e.target.value)}
+            />
           </div>
           <div className="field">
             <label htmlFor={`${formId}-author-email`}>Email</label>
-            <input id={`${formId}-author-email`} className="input" type="email" autoComplete="email" spellCheck={false} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorEmail} aria-invalid={(!!shownAuthorProblem && !authorNameProblem(authorName) && !!authorEmailProblem(authorEmail)) || undefined} onChange={(e) => setAuthorEmail(e.target.value)} />
+            <input
+              id={`${formId}-author-email`}
+              className="input"
+              type="email"
+              autoComplete="email"
+              spellCheck={false}
+              aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')}
+              value={authorEmail}
+              aria-invalid={(!!shownAuthorProblem && !authorNameProblem(authorName) && !!authorEmailProblem(authorEmail)) || undefined}
+              onChange={(e) => setAuthorEmail(e.target.value)}
+            />
           </div>
         </div>
         {shownAuthorProblem && <HostProblem id={`${formId}-author-problem`}>{shownAuthorProblem}</HostProblem>}
@@ -454,16 +597,35 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   const authorFields = (
     <div className="git-publish-author" data-testid="git-publish-author-form">
       <span className="field-hint" id={`${formId}-author-hint`}>
-        The name and email of the Git account that can deploy the site. Vercel, for one, builds a private repository’s commits only from authors it knows.
+        The name and email of the Git account that can deploy the site. Vercel, for one, builds a private repository’s commits only from
+        authors it knows.
       </span>
       <div className="git-publish-pair">
         <div className="field">
           <label htmlFor={`${formId}-author-name`}>Your name</label>
-          <input id={`${formId}-author-name`} className="input" autoComplete="name" aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorName} aria-invalid={(!!shownAuthorProblem && !!authorNameProblem(authorName)) || undefined} onChange={(e) => setAuthorName(e.target.value)} />
+          <input
+            id={`${formId}-author-name`}
+            className="input"
+            autoComplete="name"
+            aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')}
+            value={authorName}
+            aria-invalid={(!!shownAuthorProblem && !!authorNameProblem(authorName)) || undefined}
+            onChange={(e) => setAuthorName(e.target.value)}
+          />
         </div>
         <div className="field">
           <label htmlFor={`${formId}-author-email`}>Email</label>
-          <input id={`${formId}-author-email`} className="input" type="email" autoComplete="email" spellCheck={false} aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')} value={authorEmail} aria-invalid={(!!shownAuthorProblem && !authorNameProblem(authorName) && !!authorEmailProblem(authorEmail)) || undefined} onChange={(e) => setAuthorEmail(e.target.value)} />
+          <input
+            id={`${formId}-author-email`}
+            className="input"
+            type="email"
+            autoComplete="email"
+            spellCheck={false}
+            aria-describedby={[...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ')}
+            value={authorEmail}
+            aria-invalid={(!!shownAuthorProblem && !authorNameProblem(authorName) && !!authorEmailProblem(authorEmail)) || undefined}
+            onChange={(e) => setAuthorEmail(e.target.value)}
+          />
         </div>
       </div>
       {shownAuthorProblem && <HostProblem id={`${formId}-author-problem`}>{shownAuthorProblem}</HostProblem>}
@@ -480,13 +642,24 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   const hostsHelp = (
     <Disclosure className="host-panel-more" summary="Build it at Cloudflare, Netlify or Vercel" testId="git-publish-hosts">
       <p className="host-panel-text">
-        Each can build the site from this repository and publish it on every push, when the repository is on a Git host they connect to, such as GitHub or GitLab. Import the repository there, and choose the branch shown here as its production branch.
-        {server && (remote ? ' This site has a server, which each host builds with its own build tools: Push and import adds them to the project if it lacks them, pushes, then opens the host.' : ' This site has a server, which each host builds with its own build tools: connect the repository first, then push and import from here, which adds them.')}
+        Each can build the site from this repository and publish it on every push, when the repository is on a Git host they connect to,
+        such as GitHub or GitLab. Import the repository there, and choose the branch shown here as its production branch.
+        {server &&
+          (remote
+            ? ' This site has a server, which each host builds with its own build tools: Push and import adds them to the project if it lacks them, pushes, then opens the host.'
+            : ' This site has a server, which each host builds with its own build tools: connect the repository first, then push and import from here, which adds them.')}
       </p>
       <div className="host-connect-links">
         {GIT_HOSTS.map((h) =>
           server ? (
-            <button key={h.name} type="button" className="link-btn host-plan-link" aria-disabled={anyBusy || blocked || readOnly || !remote || undefined} data-testid={`git-publish-import-${h.provider}`} onClick={() => void (!readOnly && remote && publish({ host: h }))}>
+            <button
+              key={h.name}
+              type="button"
+              className="link-btn host-plan-link"
+              aria-disabled={anyBusy || blocked || readOnly || !remote || undefined}
+              data-testid={`git-publish-import-${h.provider}`}
+              onClick={() => void (!readOnly && remote && publish({ host: h }))}
+            >
               Push and import to {h.name}
             </button>
           ) : (
@@ -500,9 +673,21 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   );
   return (
     <section className="git-publish host-panel" aria-labelledby={`${bodyId}-title`} data-testid="git-publish">
-      <HostHead mark={<GitBranch className="host-panel-mark" aria-hidden />} title="Git repository" titleId={`${bodyId}-title`} connected={!!remote} status={remote === undefined ? (open ? 'Checking…' : '') : remote ? `Connected to ${remote.branch}` : 'Not connected'} statusTestId="git-publish-state">
+      <HostHead
+        mark={<GitBranch className="host-panel-mark" aria-hidden />}
+        title="Git repository"
+        titleId={`${bodyId}-title`}
+        connected={!!remote}
+        status={remote === undefined ? (open ? 'Checking…' : '') : remote ? `Connected to ${remote.branch}` : 'Not connected'}
+        statusTestId="git-publish-state"
+      >
         {remote && (
-          <button type="button" className="btn btn-ghost" aria-disabled={anyBusy || readOnly || undefined} onClick={() => void disconnect()}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            aria-disabled={anyBusy || readOnly || undefined}
+            onClick={() => void disconnect()}
+          >
             Disconnect
           </button>
         )}
@@ -526,7 +711,12 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
             </dl>
             {author === undefined ? null : askingAuthor ? authorForm : authorLine}
             <div className="git-publish-actions">
-              <button type="button" className="btn btn-primary" aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => void publish()}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined}
+                onClick={() => void publish()}
+              >
                 Push to branch
               </button>
               <button type="button" className="btn" aria-disabled={anyBusy || undefined} onClick={() => void check()}>
@@ -537,33 +727,90 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         ) : (
           <>
             <form id={formId} className="git-publish-form host-panel-form" onSubmit={(e) => void connect(e)} noValidate>
-              <p className="host-panel-text">Send your website’s SvelteKit source to a branch of a Git repository for a host that builds from it: Cloudflare, Netlify, Vercel, GitLab Pages or your own server. A branch with history of its own is never overwritten.</p>
+              <p className="host-panel-text">
+                Send your website’s SvelteKit source to a branch of a Git repository for a host that builds from it: Cloudflare, Netlify,
+                Vercel, GitLab Pages or your own server. A branch with history of its own is never overwritten.
+              </p>
               <fieldset disabled={anyBusy || readOnly}>
                 <div className="field">
                   <label htmlFor={`${formId}-url`}>Repository address</label>
-                  <input id={`${formId}-url`} className="input" type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://github.com/you/site.git" value={url} aria-invalid={(tried && missingField === 'url') || undefined} aria-describedby={tried && !branchProblem && missingField === 'url' ? `${formId}-problem` : undefined} onChange={(e) => setUrl(e.target.value)} />
+                  <input
+                    id={`${formId}-url`}
+                    className="input"
+                    type="url"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="https://github.com/you/site.git"
+                    value={url}
+                    aria-invalid={(tried && missingField === 'url') || undefined}
+                    aria-describedby={tried && !branchProblem && missingField === 'url' ? `${formId}-problem` : undefined}
+                    onChange={(e) => setUrl(e.target.value)}
+                  />
                 </div>
                 <div className="git-publish-pair">
                   <div className="field">
                     <label htmlFor={`${formId}-user`}>Username</label>
-                    <input id={`${formId}-user`} className="input" autoComplete="off" spellCheck={false} value={username} aria-invalid={(tried && missingField === 'user') || undefined} aria-describedby={tried && !branchProblem && missingField === 'user' ? `${formId}-problem` : undefined} onChange={(e) => setUsername(e.target.value)} />
+                    <input
+                      id={`${formId}-user`}
+                      className="input"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={username}
+                      aria-invalid={(tried && missingField === 'user') || undefined}
+                      aria-describedby={tried && !branchProblem && missingField === 'user' ? `${formId}-problem` : undefined}
+                      onChange={(e) => setUsername(e.target.value)}
+                    />
                   </div>
                   <div className="field">
                     <label htmlFor={`${formId}-token`}>Access token</label>
-                    <input id={`${formId}-token`} className="input" type="password" autoComplete="off" value={token} aria-invalid={!!connectProblem || (tried && missingField === 'token') || undefined} aria-describedby={[...(connectProblem ? [`${formId}-connect-problem`] : []), ...(shownProblem && !branchProblem && missingField === 'token' ? [`${formId}-problem`] : []), `${formId}-token-hint`].join(' ')} onChange={(e) => (setToken(e.target.value), setConnectProblem(''))} />
+                    <input
+                      id={`${formId}-token`}
+                      className="input"
+                      type="password"
+                      autoComplete="off"
+                      value={token}
+                      aria-invalid={!!connectProblem || (tried && missingField === 'token') || undefined}
+                      aria-describedby={[
+                        ...(connectProblem ? [`${formId}-connect-problem`] : []),
+                        ...(shownProblem && !branchProblem && missingField === 'token' ? [`${formId}-problem`] : []),
+                        `${formId}-token-hint`
+                      ].join(' ')}
+                      onChange={(e) => (setToken(e.target.value), setConnectProblem(''))}
+                    />
                   </div>
                 </div>
-                  {connectProblem && <HostProblem id={`${formId}-connect-problem`}>{connectProblem}</HostProblem>}
+                {connectProblem && <HostProblem id={`${formId}-connect-problem`}>{connectProblem}</HostProblem>}
                 {shownProblem && !branchProblem && <HostProblem id={`${formId}-problem`}>{shownProblem}</HostProblem>}
                 <span className="field-hint" id={`${formId}-token-hint`}>
                   The access token is kept on this computer, outside your website’s files, and never shown again.
                 </span>
-                <Disclosure className="host-panel-more" summary="Branch and author" open={moreOpen || !!branchProblem || !!shownAuthorProblem || undefined} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
+                <Disclosure
+                  className="host-panel-more"
+                  summary="Branch and author"
+                  open={moreOpen || !!branchProblem || !!shownAuthorProblem || undefined}
+                  onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}
+                >
                   <div className="field">
                     <label htmlFor={`${formId}-branch`}>Branch</label>
-                    <input id={`${formId}-branch`} className="input" autoComplete="off" spellCheck={false} placeholder="Chosen when connecting" value={branch} aria-invalid={!!branchProblem || undefined} aria-describedby={[...(shownProblem === branchProblem && shownProblem ? [`${formId}-problem`] : []), `${formId}-branch-hint`].join(' ')} onChange={(e) => setBranch(e.target.value)} />
+                    <input
+                      id={`${formId}-branch`}
+                      className="input"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Chosen when connecting"
+                      value={branch}
+                      aria-invalid={!!branchProblem || undefined}
+                      aria-describedby={[
+                        ...(shownProblem === branchProblem && shownProblem ? [`${formId}-problem`] : []),
+                        `${formId}-branch-hint`
+                      ].join(' ')}
+                      onChange={(e) => setBranch(e.target.value)}
+                    />
                     <span className="field-hint" id={`${formId}-branch-hint`}>
-                      Left empty, an empty repository gets its host’s default branch (main when it names none), and one with history gets “{DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as gh-pages, must be empty or hold only this project’s pushes.
+                      Left empty, an empty repository gets its host’s default branch (main when it names none), and one with history gets “
+                      {DEFAULT_PUBLISH_BRANCH}”, a branch of its own. A branch you name, such as gh-pages, must be empty or hold only this
+                      project’s pushes.
                     </span>
                   </div>
                   {author !== undefined && (editingAuthor || author === null ? authorFields : authorLine)}
@@ -593,7 +840,13 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
           </div>
         )}
         {outcome && !busy && (
-          <div ref={outcomeRef} tabIndex={-1} className={`scope-note ${outcome.tone === 'ok' ? 'shared' : outcome.tone === 'info' ? 'instance' : 'danger'} git-publish-outcome`} role={outcome.tone === 'danger' ? 'alert' : 'status'} data-testid="git-publish-outcome">
+          <div
+            ref={outcomeRef}
+            tabIndex={-1}
+            className={`scope-note ${outcome.tone === 'ok' ? 'shared' : outcome.tone === 'info' ? 'instance' : 'danger'} git-publish-outcome`}
+            role={outcome.tone === 'danger' ? 'alert' : 'status'}
+            data-testid="git-publish-outcome"
+          >
             {outcome.tone === 'ok' ? <CircleCheck /> : outcome.tone === 'info' ? <Info /> : <CircleAlert />}
             <div className="export-note-body">
               <strong>{outcome.message}</strong>
@@ -601,11 +854,29 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
               {remote && outcome.action?.bindingId === remote.bindingId && (
                 <div className="git-publish-actions" data-testid="git-publish-recovery">
                   {outcome.action.kind === 'pull' ? (
-                    <button type="button" className="btn" aria-describedby={outcome.detail ? `${bodyId}-detail` : undefined} aria-disabled={anyBusy || readOnly || undefined} onClick={() => outcome.action?.kind === 'pull' && void pull(outcome.action)}>
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-describedby={outcome.detail ? `${bodyId}-detail` : undefined}
+                      aria-disabled={anyBusy || readOnly || undefined}
+                      onClick={() => outcome.action?.kind === 'pull' && void pull(outcome.action)}
+                    >
                       Pull from branch
                     </button>
                   ) : (
-                    <button type="button" className="btn" aria-describedby={outcome.detail ? `${bodyId}-detail` : undefined} aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined} onClick={() => outcome.action?.kind === 'over' && void publish({ over: outcome.action, host: GIT_HOSTS.find((h) => h.provider === (outcome.action?.kind === 'over' ? outcome.action.host : undefined)) })}>
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-describedby={outcome.detail ? `${bodyId}-detail` : undefined}
+                      aria-disabled={anyBusy || blocked || !author || editingAuthor || undefined}
+                      onClick={() =>
+                        outcome.action?.kind === 'over' &&
+                        void publish({
+                          over: outcome.action,
+                          host: GIT_HOSTS.find((h) => h.provider === (outcome.action?.kind === 'over' ? outcome.action.host : undefined))
+                        })
+                      }
+                    >
                       Publish over “{remote.branch}”
                     </button>
                   )}

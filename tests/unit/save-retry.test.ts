@@ -46,10 +46,12 @@ function failOnce(s: ProjectSession, method: string, after?: string) {
 /** Make every read of the file at `path` fail as `code` does, until the returned function puts reads back. */
 function unreadable(path: string, code: string) {
   const read = fsp.readFile.bind(fsp);
-  const spy = vi.spyOn(fsp, 'readFile').mockImplementation(((p: Parameters<typeof fsp.readFile>[0], ...rest: unknown[]) =>
-    String(p) === path
-      ? Promise.reject(Object.assign(new Error(`${code}: cannot read, open '${String(p)}'`), { code, path: String(p) }))
-      : (read as (...a: unknown[]) => Promise<unknown>)(p, ...rest)) as typeof fsp.readFile);
+  const spy = vi
+    .spyOn(fsp, 'readFile')
+    .mockImplementation(((p: Parameters<typeof fsp.readFile>[0], ...rest: unknown[]) =>
+      String(p) === path
+        ? Promise.reject(Object.assign(new Error(`${code}: cannot read, open '${String(p)}'`), { code, path: String(p) }))
+        : (read as (...a: unknown[]) => Promise<unknown>)(p, ...rest)) as typeof fsp.readFile);
   return () => spy.mockRestore();
 }
 
@@ -71,12 +73,22 @@ describe('retrying a save that stopped part way (#3840)', () => {
   it('finishes the save from its journal and saves again, as reopening would leave the project', async () => {
     const { dir, s } = await make();
     const [home, about] = s.state.site.pageOrder;
-    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'First' }] }, { label: 'First' })).ok).toBe(true);
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'First' }] }, { label: 'First' })).ok).toBe(
+      true
+    );
     const revision = s.revision;
     // The documents of the next change cannot be written once its journal is in place.
     failOnce(s, 'publishing', 'placeJournal');
     await expect(
-      s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'One' }, { type: 'page.update', pageId: about, description: 'Two' }] }, { label: 'Two pages' })
+      s.apply(
+        {
+          operations: [
+            { type: 'page.update', pageId: home, description: 'One' },
+            { type: 'page.update', pageId: about, description: 'Two' }
+          ]
+        },
+        { label: 'Two pages' }
+      )
     ).rejects.toThrow(/ENOSPC/);
     expect(s.saveFailure).toMatchObject({ kind: 'unfinished', label: 'Two pages' });
     expect(existsSync(journal(dir))).toBe(true);
@@ -101,7 +113,13 @@ describe('retrying a save that stopped part way (#3840)', () => {
     expect(s.revision).toBe(reopened.revision);
     expect(s.state).toEqual(reopened.state);
     // Announced once, at its revision, with the documents it changed: the editor, its History and the preview follow it.
-    expect(changed).toEqual([expect.objectContaining({ revision: s.revision, label: 'Finish interrupted save', changedDocs: expect.arrayContaining([`siteorigin/pages/${home}.json`, `siteorigin/pages/${about}.json`]) })]);
+    expect(changed).toEqual([
+      expect.objectContaining({
+        revision: s.revision,
+        label: 'Finish interrupted save',
+        changedDocs: expect.arrayContaining([`siteorigin/pages/${home}.json`, `siteorigin/pages/${about}.json`])
+      })
+    ]);
     const strip = (h: ReturnType<ProjectSession['historyInfo']>) => ({ ...h, entries: h.entries.map(({ time: _t, ...e }) => e) });
     expect(strip(s.historyInfo())).toEqual(strip(reopened.historyInfo()));
     expect(s.historyInfo().undoLabel).toBe('Two pages');
@@ -144,7 +162,9 @@ describe('retrying a save that stopped part way (#3840)', () => {
     const { dir, s } = await make();
     const home = s.state.site.homePageId;
     failOnce(s, 'publishing', 'placeJournal');
-    await expect(s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Kept' }] }, { label: 'Describe' })).rejects.toThrow(/ENOSPC/);
+    await expect(
+      s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Kept' }] }, { label: 'Describe' })
+    ).rejects.toThrow(/ENOSPC/);
     const kept = readFileSync(journal(dir), 'utf8');
     // The disk is still full when the save is tried again.
     failOnce(s, 'recoverJournal');
@@ -173,7 +193,9 @@ describe('retrying a save that stopped part way (#3840)', () => {
     const { dir, s } = await make();
     const home = s.state.site.homePageId;
     failOnce(s, 'publishing', 'placeJournal');
-    await expect(s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Replayed' }] }, { label: 'Describe' })).rejects.toThrow(/ENOSPC/);
+    await expect(
+      s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Replayed' }] }, { label: 'Describe' })
+    ).rejects.toThrow(/ENOSPC/);
     // The website's files cannot be written once the journal is finished.
     failOnce(s, 'publishGenerated');
     const first = await s.retrySave();
@@ -205,7 +227,10 @@ describe('retrying a save that stopped part way (#3840)', () => {
     const { dir, s } = await make();
     // An AI request whose document was deleted outside the app: reopened, its file is held for the author.
     await s.beginRun('run_held');
-    await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_held', history: false });
+    await s.apply(
+      { operations: [{ type: 'site.update', name: 'AI name' }] },
+      { label: 'AI', source: 'ai', runId: 'run_held', history: false }
+    );
     rmSync(join(dir, 'siteorigin', 'site.json'));
     await s.releaseLock();
     sessions.push(await ProjectSession.open(dir, 'test'));
@@ -216,7 +241,9 @@ describe('retrying a save that stopped part way (#3840)', () => {
     expect((await again.resolveConflict('siteorigin/site.json', 'restore')).ok).toBe(true);
     // The next save of that file stops part way; Retry writes it, as reopening would, never taking it for still held.
     failOnce(again, 'publishing', 'placeJournal');
-    await expect(again.apply({ operations: [{ type: 'site.update', name: 'After the hold' }] }, { label: 'Rename' })).rejects.toThrow(/ENOSPC/);
+    await expect(again.apply({ operations: [{ type: 'site.update', name: 'After the hold' }] }, { label: 'Rename' })).rejects.toThrow(
+      /ENOSPC/
+    );
     expect((await again.retrySave()).ok).toBe(true);
     expect(again.conflicts).toEqual([]);
     expect(again.state.site.name).toBe('After the hold');
@@ -226,9 +253,21 @@ describe('retrying a save that stopped part way (#3840)', () => {
   it('undoes an AI request a save stopped part way through, as reopening would', async () => {
     const { dir, s } = await make();
     await s.beginRun('run_stopped');
-    expect((await s.apply({ operations: [{ type: 'site.update', name: 'AI name' }] }, { label: 'AI', source: 'ai', runId: 'run_stopped', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'AI name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_stopped', history: false }
+        )
+      ).ok
+    ).toBe(true);
     failOnce(s, 'publishing', 'placeJournal');
-    await expect(s.apply({ operations: [{ type: 'site.update', name: 'AI again' }] }, { label: 'AI', source: 'ai', runId: 'run_stopped', history: false })).rejects.toThrow(/ENOSPC/);
+    await expect(
+      s.apply(
+        { operations: [{ type: 'site.update', name: 'AI again' }] },
+        { label: 'AI', source: 'ai', runId: 'run_stopped', history: false }
+      )
+    ).rejects.toThrow(/ENOSPC/);
     expect(s.saveUnfinished).toBe(true);
     // Retry waits for the request to end; ending, it leaves its rollback to Retry or a reopen.
     expect(await s.retrySave()).toEqual({ ok: false, message: expect.stringMatching(/AI is still working/) });
@@ -250,7 +289,9 @@ describe('retrying a save that stopped part way (#3840)', () => {
     const home = s.state.site.homePageId;
     expect((await s.apply({ operations: [{ type: 'site.update', name: 'Kept in History' }] }, { label: 'Rename' })).ok).toBe(true);
     failOnce(s, 'publishing', 'placeJournal');
-    await expect(s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Replayed' }] }, { label: 'Describe' })).rejects.toThrow(/ENOSPC/);
+    await expect(
+      s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Replayed' }] }, { label: 'Describe' })
+    ).rejects.toThrow(/ENOSPC/);
     const before = s.historyInfo();
     // The drive falters as History is read back.
     const readable = unreadable(join(s.dir, '.siteorigin', 'history', 'history.json'), 'EIO');
@@ -264,15 +305,24 @@ describe('retrying a save that stopped part way (#3840)', () => {
     expect((await s.apply({ operations: [{ type: 'site.update', name: 'Refused' }] }, { label: 'Rename' })).ok).toBe(false);
     // Read once the drive answers: the finished save is the step to undo, with the one before it behind.
     expect((await s.retrySave()).ok).toBe(true);
-    expect(s.historyInfo().entries.map((e) => e.label).slice(-2)).toEqual(['Rename', 'Describe']);
+    expect(
+      s
+        .historyInfo()
+        .entries.map((e) => e.label)
+        .slice(-2)
+    ).toEqual(['Rename', 'Describe']);
   });
 
   it('never writes over a file it cannot read: a new page’s replay waits for it, then keeps the file found there', async () => {
     const { dir, s } = await make();
     failOnce(s, 'publishing', 'placeJournal');
-    await expect(s.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add page' })).rejects.toThrow(/ENOSPC/);
+    await expect(s.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add page' })).rejects.toThrow(
+      /ENOSPC/
+    );
     const journal = join(dir, '.siteorigin', 'journal.json');
-    const created = (JSON.parse(readFileSync(journal, 'utf8')) as { writes: Array<{ path: string; before: string | null }> }).writes.find((w) => w.before === null)!.path;
+    const created = (JSON.parse(readFileSync(journal, 'utf8')) as { writes: Array<{ path: string; before: string | null }> }).writes.find(
+      (w) => w.before === null
+    )!.path;
     // Another app puts a file of its own there meanwhile, which this one cannot read just now.
     const theirs = `${JSON.stringify({ written: 'elsewhere' })}\n`;
     writeFileSync(join(dir, created), theirs);
@@ -295,7 +345,9 @@ describe('retrying a save that stopped part way (#3840)', () => {
     const { dir, s } = await make();
     const home = s.state.site.homePageId;
     failOnce(s, 'publishing', 'placeJournal');
-    await expect(s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Kept for later' }] }, { label: 'Describe' })).rejects.toThrow(/ENOSPC/);
+    await expect(
+      s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Kept for later' }] }, { label: 'Describe' })
+    ).rejects.toThrow(/ENOSPC/);
     const journal = join(dir, '.siteorigin', 'journal.json');
     const [write] = (JSON.parse(readFileSync(journal, 'utf8')) as { writes: Array<{ blob: string }> }).writes;
     const readable = unreadable(join(dir, '.siteorigin', 'history', 'blobs', `${write.blob}.json`), 'EIO');
@@ -315,7 +367,9 @@ describe('retrying a save that stopped part way (#3840)', () => {
     const home = s.state.site.homePageId;
     const path = `siteorigin/pages/${home}.json`;
     failOnce(s, 'publishing', 'placeJournal');
-    await expect(s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Ours' }] }, { label: 'Describe' })).rejects.toThrow(/ENOSPC/);
+    await expect(
+      s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Ours' }] }, { label: 'Describe' })
+    ).rejects.toThrow(/ENOSPC/);
     // Changed outside the app meanwhile.
     const doc = JSON.parse(readFileSync(join(dir, path), 'utf8')) as { title: string };
     const theirs = `${JSON.stringify({ ...doc, title: 'Theirs' }, null, 2)}\n`;
@@ -340,13 +394,19 @@ describe('retrying a save that stopped part way (#3840)', () => {
     const home = s.state.site.homePageId;
     const path = `siteorigin/pages/${home}.json`;
     failOnce(s, 'publishing', 'placeJournal');
-    await expect(s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Ours' }] }, { label: 'Describe' })).rejects.toThrow(/ENOSPC/);
+    await expect(
+      s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Ours' }] }, { label: 'Describe' })
+    ).rejects.toThrow(/ENOSPC/);
     const doc = JSON.parse(readFileSync(join(dir, path), 'utf8')) as { title: string };
     const theirs = `${JSON.stringify({ ...doc, title: 'Theirs' }, null, 2)}\n`;
     writeFileSync(join(dir, path), theirs);
     failOnce(s, 'publishGenerated');
     expect((await s.retrySave()).ok).toBe(false);
-    const [held] = (JSON.parse(readFileSync(join(dir, '.siteorigin', 'conflicts.json'), 'utf8')) as { conflicts: Array<{ path: string; builder: string }> }).conflicts;
+    const [held] = (
+      JSON.parse(readFileSync(join(dir, '.siteorigin', 'conflicts.json'), 'utf8')) as {
+        conflicts: Array<{ path: string; builder: string }>;
+      }
+    ).conflicts;
     expect(held.path).toBe(path);
     // SiteOrigin Builder's version cannot be read as the holds are read back: Retry stops, and the hold stays.
     const readable = unreadable(join(dir, '.siteorigin', 'history', 'blobs', `${held.builder}.json`), 'EIO');
@@ -370,10 +430,19 @@ describe('retrying a save that stopped part way (#3840)', () => {
     const team = Object.keys(s.state.pages).find((id) => !pages.has(id))!;
     const path = `siteorigin/pages/${team}.json`;
     await s.beginRun('run_gone');
-    expect((await s.apply({ operations: [{ type: 'page.remove', pageId: team }] }, { label: 'AI', source: 'ai', runId: 'run_gone', history: false })).ok).toBe(true);
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.remove', pageId: team }] },
+          { label: 'AI', source: 'ai', runId: 'run_gone', history: false }
+        )
+      ).ok
+    ).toBe(true);
     expect(existsSync(join(dir, path))).toBe(false);
     failOnce(s, 'publishing', 'placeJournal');
-    await expect(s.apply({ operations: [{ type: 'site.update', name: 'AI again' }] }, { label: 'AI', source: 'ai', runId: 'run_gone', history: false })).rejects.toThrow(/ENOSPC/);
+    await expect(
+      s.apply({ operations: [{ type: 'site.update', name: 'AI again' }] }, { label: 'AI', source: 'ai', runId: 'run_gone', history: false })
+    ).rejects.toThrow(/ENOSPC/);
     expect(await s.abortRun()).toEqual({ restored: false });
     // Someone puts a page of their own where the AI deleted one, which cannot be read just now.
     const theirs = `${JSON.stringify({ written: 'elsewhere' })}\n`;
@@ -397,9 +466,23 @@ describe('retrying a save that stopped part way (#3840)', () => {
     const { dir, s } = await make();
     const lead = 'src/routes/api/lead/+server.ts';
     await s.beginRun('run_lead');
-    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Solar leads' }] }, { label: 'AI', source: 'ai', runId: 'run_lead', history: false })).ok).toBe(true);
-    expect(await s.writeRunFiles('run_lead', [{ path: lead, expected: null, next: 'export const POST = () => new Response("ok");\n' }])).toEqual({ ok: true });
-    expect(await s.writeRunFiles('run_lead', [{ path: ENV_NAMES_FILE, expected: null, next: '["CRM_URL"]\n' }, { path: ENV_DECLARATIONS_FILE, expected: null, next: ENV_DECLARATIONS }])).toEqual({ ok: true });
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'Solar leads' }] },
+          { label: 'AI', source: 'ai', runId: 'run_lead', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    expect(
+      await s.writeRunFiles('run_lead', [{ path: lead, expected: null, next: 'export const POST = () => new Response("ok");\n' }])
+    ).toEqual({ ok: true });
+    expect(
+      await s.writeRunFiles('run_lead', [
+        { path: ENV_NAMES_FILE, expected: null, next: '["CRM_URL"]\n' },
+        { path: ENV_DECLARATIONS_FILE, expected: null, next: ENV_DECLARATIONS }
+      ])
+    ).toEqual({ ok: true });
     expect(await s.completeRun('AI: Solar lead endpoint')).toBe(true);
     const moved: string[][] = [];
     s.on('run-files', (paths: string[]) => moved.push(paths));

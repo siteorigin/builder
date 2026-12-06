@@ -15,7 +15,10 @@ describe('the client review’s IPC', () => {
     ['captureReviewEdition', 'controller.captureReviewEdition('],
     ['stopReviewCapture', 'controller.stopReviewCapture(id)'],
     ['exportReviewSheet', 'controller.exportReviewSheet('],
-    ['deleteReviewEdition', 'readOnlyReason() ? { ok: false, message: readOnlyReason() } : controller.deleteReviewEdition(editionId, opening)']
+    [
+      'deleteReviewEdition',
+      'readOnlyReason() ? { ok: false, message: readOnlyReason() } : controller.deleteReviewEdition(editionId, opening)'
+    ]
   ])('project.%s invokes project:%s, which the main process hands to the controller', (method, call) => {
     expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
     const at = main.indexOf(`handle('project:${method}'`);

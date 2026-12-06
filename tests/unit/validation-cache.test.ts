@@ -17,7 +17,18 @@ import { trackedNestingChecker } from '@engine/semantic-tags';
 
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const page = (id: string) => ({ kind: 'page' as const, id });
-const IMAGE: AssetRecord = { id: 'a_photo', name: 'photo.jpg', file: 'static/assets/photo.jpg', mime: 'image/jpeg', bytes: 1, width: 1200, height: 800, hash: 'x', kind: 'image', createdAt: '' };
+const IMAGE: AssetRecord = {
+  id: 'a_photo',
+  name: 'photo.jpg',
+  file: 'static/assets/photo.jpg',
+  mime: 'image/jpeg',
+  bytes: 1,
+  width: 1200,
+  height: 800,
+  hash: 'x',
+  kind: 'image',
+  createdAt: ''
+};
 
 /** The cached core, advice, Project health's list and the save gate's problems of `state`, beside a validation of a copy of it alone. */
 function expectFresh(cache: ValidationCache, state: ProjectState) {
@@ -52,7 +63,8 @@ function project() {
   return { s, home: s.site.homePageId, hero: hero.id };
 }
 
-const heading = (home: string, hero: string, text: string): EditOperation => ({ type: 'instance.setProp', owner: page(home), nodeId: hero, prop: 'heading', value: text }) as EditOperation;
+const heading = (home: string, hero: string, text: string): EditOperation =>
+  ({ type: 'instance.setProp', owner: page(home), nodeId: hero, prop: 'heading', value: text }) as EditOperation;
 const altOn = (list: Diagnostic[], id: string) => list.find((d) => d.code === 'ALT_MISSING' && d.owner?.id === id);
 
 describe('a session’s validation keeps what an edit leaves alone (#966)', () => {
@@ -74,22 +86,45 @@ describe('a session’s validation keeps what an edit leaves alone (#966)', () =
     const edits: Array<[string, (st: ProjectState) => ProjectState]> = [
       ['another page renamed', (st) => apply(st, [{ type: 'page.update', pageId: 'pg_two', title: 'Second' } as EditOperation])],
       ['the library changed', (st) => apply(st, [{ type: 'asset.update', assetId: IMAGE.id, name: 'Renamed photo' } as EditOperation])],
-      ['the shared header edited', (st) => {
-        const header = st.site.shell.header;
-        const node = Object.values(header.nodes).find((n) => n.kind === 'instance')!;
-        return apply(st, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: node.id, prop: 'ctaLabel', value: 'Call us' } as EditOperation]);
-      }],
+      [
+        'the shared header edited',
+        (st) => {
+          const header = st.site.shell.header;
+          const node = Object.values(header.nodes).find((n) => n.kind === 'instance')!;
+          return apply(st, [
+            {
+              type: 'instance.setProp',
+              owner: { kind: 'shell', id: 'header' },
+              nodeId: node.id,
+              prop: 'ctaLabel',
+              value: 'Call us'
+            } as EditOperation
+          ]);
+        }
+      ],
       // A card renders as its plain container once something interactive is inside it, wherever that card is shown.
-      ['a card broken on another page', (st) =>
-        apply(st, [
-          { type: 'node.insert', owner: page(home), parentId: null, primitive: 'row', newNodeId: 'n_card01' },
-          { type: 'node.setContent', owner: page(home), nodeId: 'n_card01', field: 'link', value: { type: 'url', target: 'https://example.com' } },
-          { type: 'node.insert', owner: page(home), parentId: 'n_card01', primitive: 'button', newNodeId: 'n_cardbtn' }
-        ] as EditOperation[])],
-      ['the theme packs loaded again', (st) => {
-        registerPacks([...listThemes()]);
-        return apply(st, [heading(home, hero, 'Again')]);
-      }]
+      [
+        'a card broken on another page',
+        (st) =>
+          apply(st, [
+            { type: 'node.insert', owner: page(home), parentId: null, primitive: 'row', newNodeId: 'n_card01' },
+            {
+              type: 'node.setContent',
+              owner: page(home),
+              nodeId: 'n_card01',
+              field: 'link',
+              value: { type: 'url', target: 'https://example.com' }
+            },
+            { type: 'node.insert', owner: page(home), parentId: 'n_card01', primitive: 'button', newNodeId: 'n_cardbtn' }
+          ] as EditOperation[])
+      ],
+      [
+        'the theme packs loaded again',
+        (st) => {
+          registerPacks([...listThemes()]);
+          return apply(st, [heading(home, hero, 'Again')]);
+        }
+      ]
     ];
     for (const [what, edit] of edits) {
       const cache = new ValidationCache();
@@ -114,7 +149,11 @@ describe('a session’s validation keeps what an edit leaves alone (#966)', () =
     delete pages.pg_two;
     const gone = { ...linked, pages, site: { ...linked.site, pageOrder: linked.site.pageOrder.filter((id) => id !== 'pg_two') } };
     expect(gone.pages.pg_one).toBe(linked.pages.pg_one);
-    expect(expectFresh(cache, gone).filter((d) => d.code === 'LINK_BROKEN').map((d) => d.owner?.id)).toEqual(['pg_one']);
+    expect(
+      expectFresh(cache, gone)
+        .filter((d) => d.code === 'LINK_BROKEN')
+        .map((d) => d.owner?.id)
+    ).toEqual(['pg_one']);
   });
 
   it('finds a section link broken on a page the edit left alone, when the edit takes the section away', () => {
@@ -124,9 +163,16 @@ describe('a session’s validation keeps what an edit leaves alone (#966)', () =
       { type: 'node.insert', owner: page('pg_two'), parentId: null, primitive: 'stack', newNodeId: 'n_prices' },
       { type: 'node.setContent', owner: page('pg_two'), nodeId: 'n_prices', field: 'anchor', value: 'prices' },
       { type: 'node.insert', owner: page('pg_one'), primitive: 'button', newNodeId: 'n_to_prices' },
-      { type: 'node.setContent', owner: page('pg_one'), nodeId: 'n_to_prices', field: 'link', value: { type: 'page', target: 'pg_two', anchor: 'prices' } }
+      {
+        type: 'node.setContent',
+        owner: page('pg_one'),
+        nodeId: 'n_to_prices',
+        field: 'link',
+        value: { type: 'page', target: 'pg_two', anchor: 'prices' }
+      }
     ] as EditOperation[]);
-    const missing = (st: ProjectState) => expectFresh(cache, st).filter((d) => d.code === 'LINK_SECTION_MISSING' && d.owner?.id === 'pg_one');
+    const missing = (st: ProjectState) =>
+      expectFresh(cache, st).filter((d) => d.code === 'LINK_SECTION_MISSING' && d.owner?.id === 'pg_one');
     expect(missing(anchored)).toEqual([]);
     const gone = apply(anchored, [{ type: 'node.remove', owner: page('pg_two'), nodeId: 'n_prices' } as EditOperation]);
     expect(gone.pages.pg_one).toBe(anchored.pages.pg_one);
@@ -174,7 +220,21 @@ describe('a session’s validation keeps what an edit leaves alone (#966)', () =
     s = apply(s, [{ type: 'page.create', pageId: 'pg_other', title: 'Other', route: '/other/' } as EditOperation]);
     s = structuredClone(s);
     const { managed } = FOUNDATION_AUTHOR;
-    const make = (componentId: string, name: string, slot: string) => ({ ...managed({ category: 'content', tags: [], icon: 'sparkles', description: '', componentId, name, properties: {}, parts: {}, slots: { [slot]: { label: slot } }, build: (b) => b.el('root', 'div', {}, []) }), owner: 'project' as const });
+    const make = (componentId: string, name: string, slot: string) => ({
+      ...managed({
+        category: 'content',
+        tags: [],
+        icon: 'sparkles',
+        description: '',
+        componentId,
+        name,
+        properties: {},
+        parts: {},
+        slots: { [slot]: { label: slot } },
+        build: (b) => b.el('root', 'div', {}, [])
+      }),
+      owner: 'project' as const
+    });
     const one = make('test.loop-one', 'Loop one', 's');
     const two = make('test.loop-two', 'Loop two', 't');
     const hold = (outer: typeof one, inner: typeof two, outlet: string, slot: string) => {
@@ -199,8 +259,24 @@ describe('a session’s validation keeps what an edit leaves alone (#966)', () =
     place('pg_other', two, 't');
     const cache = new ValidationCache();
     const states = [s];
-    for (const text of ['A', 'B', 'C']) states.push(apply(states.at(-1)!, [{ type: 'node.setContent', owner: page('pg_other'), nodeId: 'txt_pg_other', field: 'text', value: text } as EditOperation]));
-    for (const text of ['D', 'E']) states.push(apply(states.at(-1)!, [{ type: 'node.setContent', owner: page(s.site.homePageId), nodeId: `txt_${s.site.homePageId}`, field: 'text', value: text } as EditOperation]));
+    for (const text of ['A', 'B', 'C'])
+      states.push(
+        apply(states.at(-1)!, [
+          { type: 'node.setContent', owner: page('pg_other'), nodeId: 'txt_pg_other', field: 'text', value: text } as EditOperation
+        ])
+      );
+    for (const text of ['D', 'E'])
+      states.push(
+        apply(states.at(-1)!, [
+          {
+            type: 'node.setContent',
+            owner: page(s.site.homePageId),
+            nodeId: `txt_${s.site.homePageId}`,
+            field: 'text',
+            value: text
+          } as EditOperation
+        ])
+      );
     for (const st of states) expectFresh(cache, st);
     for (const st of [...states].reverse()) expectFresh(cache, st);
     // The walk does meet itself.
@@ -212,17 +288,47 @@ describe('a session’s validation keeps what an edit leaves alone (#966)', () =
   it('gives each state of a run of edits exactly what a validation of it alone gives', () => {
     const { s, home, hero } = project();
     const { managed } = FOUNDATION_AUTHOR;
-    const card = { ...managed({ category: 'content', tags: [], icon: 'sparkles', description: '', componentId: 'test.kept-card', name: 'Kept card', properties: {}, parts: {}, slots: { body: { label: 'Body' } }, build: (b) => b.el('root', 'div', {}, [b.slot('body-slot', 'body')]) }), owner: 'project' as const };
+    const card = {
+      ...managed({
+        category: 'content',
+        tags: [],
+        icon: 'sparkles',
+        description: '',
+        componentId: 'test.kept-card',
+        name: 'Kept card',
+        properties: {},
+        parts: {},
+        slots: { body: { label: 'Body' } },
+        build: (b) => b.el('root', 'div', {}, [b.slot('body-slot', 'body')])
+      }),
+      owner: 'project' as const
+    };
     const steps: Array<(st: ProjectState) => ProjectState> = [
       (st) => apply(st, [heading(home, hero, 'One')]),
       (st) => apply(st, [heading(home, hero, 'Two')]),
       // A section link that goes nowhere, on another page: advice only.
-      (st) => apply(st, [
-        { type: 'node.insert', owner: page('pg_one'), primitive: 'button', newNodeId: 'n_anchor1' },
-        { type: 'node.setContent', owner: page('pg_one'), nodeId: 'n_anchor1', field: 'link', value: { type: 'page', target: 'pg_two', anchor: 'nowhere' } }
-      ] as EditOperation[]),
+      (st) =>
+        apply(st, [
+          { type: 'node.insert', owner: page('pg_one'), primitive: 'button', newNodeId: 'n_anchor1' },
+          {
+            type: 'node.setContent',
+            owner: page('pg_one'),
+            nodeId: 'n_anchor1',
+            field: 'link',
+            value: { type: 'page', target: 'pg_two', anchor: 'nowhere' }
+          }
+        ] as EditOperation[]),
       (st) => apply(st, [{ type: 'page.update', pageId: 'pg_two', title: 'Renamed' } as EditOperation]),
-      (st) => apply(st, [{ type: 'node.setContent', owner: page('pg_two'), nodeId: 'n_pic__two', field: 'image', value: { assetId: IMAGE.id, alt: 'A photo' } } as EditOperation]),
+      (st) =>
+        apply(st, [
+          {
+            type: 'node.setContent',
+            owner: page('pg_two'),
+            nodeId: 'n_pic__two',
+            field: 'image',
+            value: { assetId: IMAGE.id, alt: 'A photo' }
+          } as EditOperation
+        ]),
       (st) => apply(st, [{ type: 'page.create', pageId: 'pg_three', title: 'Three', route: '/three/' } as EditOperation]),
       // A project component of its own, placed on a page, then a heading moved into its slot from outside a list.
       (st) => {
@@ -234,7 +340,18 @@ describe('a session’s validation keeps what an edit leaves alone (#966)', () =
         return next;
       },
       (st) => apply(st, [{ type: 'collection.create', collectionId: 'posts' } as EditOperation]),
-      (st) => apply(st, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'A post', publishedAt: '2026-01-02', draft: false, body: ['Words.'] } as EditOperation]),
+      (st) =>
+        apply(st, [
+          {
+            type: 'entry.create',
+            collectionId: 'posts',
+            entryId: 'en_one',
+            title: 'A post',
+            publishedAt: '2026-01-02',
+            draft: false,
+            body: ['Words.']
+          } as EditOperation
+        ]),
       (st) => apply(st, [heading(home, hero, 'Three')]),
       (st) => apply(st, [{ type: 'page.remove', pageId: 'pg_two', replacementPageId: home } as EditOperation]),
       // The picture gone from the library by hand while pages still show it.

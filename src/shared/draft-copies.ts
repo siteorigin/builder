@@ -57,7 +57,12 @@ const isCopy = (v: unknown): v is DraftCopy => {
   return (
     typeof c.key === 'string' &&
     KEY.test(c.key) &&
-    !(c.key.startsWith('field:') && (unkeptKey(c.key) || (typeof c.text === 'string' && holdsCredential(c.text)) || (typeof c.base === 'string' && holdsCredential(c.base)))) &&
+    !(
+      c.key.startsWith('field:') &&
+      (unkeptKey(c.key) ||
+        (typeof c.text === 'string' && holdsCredential(c.text)) ||
+        (typeof c.base === 'string' && holdsCredential(c.base)))
+    ) &&
     typeof c.label === 'string' &&
     c.label.length <= 1024 &&
     typeof c.text === 'string' &&
@@ -79,7 +84,8 @@ const isCopy = (v: unknown): v is DraftCopy => {
 export function readDraftCopies(v: unknown): DraftCopy[] | null {
   if (!Array.isArray(v)) return null;
   const byKey = new Map<string, DraftCopy>();
-  for (const c of v) if (isCopy(c)) byKey.set(c.key, { key: c.key, label: c.label, text: c.text, base: c.base, revision: c.revision, at: c.at });
+  for (const c of v)
+    if (isCopy(c)) byKey.set(c.key, { key: c.key, label: c.label, text: c.text, base: c.base, revision: c.revision, at: c.at });
   const out: DraftCopy[] = [];
   let bytes = 0;
   for (const c of byKey.values()) {

@@ -74,7 +74,13 @@ interface Rendered {
 const GEN = '\0gen:';
 
 /** Every listed component, generated into one project and bundled for the server. */
-async function bundleComponents(): Promise<{ module: Rendered; files: Map<string, string>; defs: Record<string, ComponentDefinition>; state: ProjectState; dir: string }> {
+async function bundleComponents(): Promise<{
+  module: Rendered;
+  files: Map<string, string>;
+  defs: Record<string, ComponentDefinition>;
+  state: ProjectState;
+  dir: string;
+}> {
   const s = createStarterState('business', 'Test Studio', false);
   const home = s.pages[s.site.homePageId];
   const defs: Record<string, ComponentDefinition> = {};
@@ -114,8 +120,10 @@ async function bundleComponents(): Promise<{ module: Rendered; files: Map<string
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
-          if (id === '\0$app/state') return "export const page = { get route() { return { id: globalThis.soTestRouteId ?? '/' }; }, url: new URL('https://site.test/') };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
+          if (id === '\0$app/state')
+            return "export const page = { get route() { return { id: globalThis.soTestRouteId ?? '/' }; }, url: new URL('https://site.test/') };";
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
@@ -124,7 +132,12 @@ async function bundleComponents(): Promise<{ module: Rendered; files: Map<string
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The components did not bundle');
@@ -162,8 +175,10 @@ async function renderRoute(state: ProjectState, pageId: string): Promise<string>
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
-          if (id === '\0$app/state') return "export const page = { get route() { return { id: globalThis.soTestRouteId ?? '/' }; }, url: new URL('https://site.test/') };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
+          if (id === '\0$app/state')
+            return "export const page = { get route() { return { id: globalThis.soTestRouteId ?? '/' }; }, url: new URL('https://site.test/') };";
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
@@ -172,7 +187,12 @@ async function renderRoute(state: ProjectState, pageId: string): Promise<string>
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The route did not bundle');
@@ -210,20 +230,28 @@ function authoredHtml(componentId: ComponentId, props: Record<string, unknown>):
   return html(componentId, resolveInstanceProps(def, node, { state: bundle.state }));
 }
 
-
-const tags = (markup: string, tag: string) => [...markup.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => m[1]);
+const tags = (markup: string, tag: string) =>
+  [...markup.matchAll(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => m[1]);
 const EMPTY_HEADING = /<h[1-6]\b[^>]*>\s*<\/h[1-6]>/;
 /** Matches an element carrying this exact class (not just a class that starts with it). */
 const classed = (cls: string) => new RegExp(`class="(?:[^"]*\\s)?${cls.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s[^"]*)?"`);
 /** The class the release gives an element of a section, `{block}__{element}` after the section's own class. */
-const partClass = (componentId: ComponentId, element: string) => `${/^<[a-z]+\b[^>]*class="([^" ]+)/.exec(html(componentId).trim())![1]}__${element}`;
+const partClass = (componentId: ComponentId, element: string) =>
+  `${/^<[a-z]+\b[^>]*class="([^" ]+)/.exec(html(componentId).trim())![1]}__${element}`;
 
 describe('stats.row', () => {
   it('puts each label (dt) before its figure (dd)', () => {
-    const out = html('stats.row', { items: [{ id: 'a', value: '15', label: 'Years in practice' }, { id: 'b', value: '98%', label: 'Clients who return' }] });
+    const out = html('stats.row', {
+      items: [
+        { id: 'a', value: '15', label: 'Years in practice' },
+        { id: 'b', value: '98%', label: 'Clients who return' }
+      ]
+    });
     const list = tags(out, 'dl');
     expect(list).toHaveLength(1);
-    const groups = [...list[0].matchAll(new RegExp(`<div class="[^"]*${partClass('stats.row', 'figure')}[^"]*">([\\s\\S]*?)<\\/div>`, 'g'))].map((m) => m[1].replace(/\s+/g, '').replace(/<\/?span[^>]*>/g, ''));
+    const groups = [
+      ...list[0].matchAll(new RegExp(`<div class="[^"]*${partClass('stats.row', 'figure')}[^"]*">([\\s\\S]*?)<\\/div>`, 'g'))
+    ].map((m) => m[1].replace(/\s+/g, '').replace(/<\/?span[^>]*>/g, ''));
     expect(groups).toEqual([
       expect.stringMatching(/^<dt[^>]*>Yearsinpractice<\/dt><dd[^>]*>15<\/dd>$/),
       expect.stringMatching(/^<dt[^>]*>Clientswhoreturn<\/dt><dd[^>]*>98%<\/dd>$/)
@@ -246,7 +274,10 @@ describe('pricing.menu (#2283)', () => {
     out
       .split(/<div class="menu__group\b[^>]*>/)
       .slice(1)
-      .map((g) => ({ label: text(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(g)?.[1] ?? ''), names: [...g.matchAll(/<p class="menu__name\b[^>]*>([\s\S]*?)<\/p>/g)].map((m) => text(m[1])) }));
+      .map((g) => ({
+        label: text(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(g)?.[1] ?? ''),
+        names: [...g.matchAll(/<p class="menu__name\b[^>]*>([\s\S]*?)<\/p>/g)].map((m) => text(m[1]))
+      }));
 
   it('groups the items by category, those without one first, and shows each category once as it is first spelt', () => {
     const out = authoredHtml('pricing.menu', { heading: 'Menu', items: ROWS });
@@ -261,26 +292,49 @@ describe('pricing.menu (#2283)', () => {
     expect(authoredHtml('pricing.menu', { items: ROWS })).toMatch(/<span class="menu__leader\b[^>]*aria-hidden="true"/);
     // An item without a price shows neither it nor the dots leading to it.
     expect(out.match(/menu__leader/g)).toHaveLength(4);
-    expect([...out.matchAll(/<li class="menu__badge\b[^>]*><bdi>([^<]*)<\/bdi><\/li>/g)].map((m) => m[1])).toEqual(['Vegan', 'GF', '45 min', 'حلال']);
+    expect([...out.matchAll(/<li class="menu__badge\b[^>]*><bdi>([^<]*)<\/bdi><\/li>/g)].map((m) => m[1])).toEqual([
+      'Vegan',
+      'GF',
+      '45 min',
+      'حلال'
+    ]);
   });
 
   it('puts the category headings one level below its own', () => {
-    for (const [own, category] of [['h1', 'h2'], ['h2', 'h3'], ['h3', 'h4'], ['h4', 'h5'], ['h5', 'h6'], ['h6', 'h6']])
-      expect(authoredHtml('pricing.menu', { headingLevel: own, items: ROWS }), own).toMatch(new RegExp(`<${own}[^>]*>[\\s\\S]*<${category}[^>]*>Starters</${category}>`));
+    for (const [own, category] of [
+      ['h1', 'h2'],
+      ['h2', 'h3'],
+      ['h3', 'h4'],
+      ['h4', 'h5'],
+      ['h5', 'h6'],
+      ['h6', 'h6']
+    ])
+      expect(authoredHtml('pricing.menu', { headingLevel: own, items: ROWS }), own).toMatch(
+        new RegExp(`<${own}[^>]*>[\\s\\S]*<${category}[^>]*>Starters</${category}>`)
+      );
   });
 
   it('is read by the Markdown, search and checks exactly as its code groups it', () => {
     const def = bundle.defs['pricing.menu'];
     const node: InstanceNode = { id: 'n_test', kind: 'instance', definitionId: def.id, props: { items: ROWS } };
     const read = menuSection(def, { items: ROWS }, node);
-    expect(read.groups.map((g) => ({ label: g.label, names: g.items.map((i) => i.name) }))).toEqual(groups(authoredHtml('pricing.menu', { items: ROWS })));
+    expect(read.groups.map((g) => ({ label: g.label, names: g.items.map((i) => i.name) }))).toEqual(
+      groups(authoredHtml('pricing.menu', { items: ROWS }))
+    );
     expect(read.groups.flatMap((g) => g.items.flatMap((i) => i.badges))).toEqual(['Vegan', 'GF', '45 min', 'حلال']);
-    expect(read.groups.flatMap((g) => g.items.map((i) => [i.price, i.description]))).toEqual([['$50', ''], ['$9', 'With bread'], ['', ''], ['$18', ''], ['$22', '']]);
+    expect(read.groups.flatMap((g) => g.items.map((i) => [i.price, i.description]))).toEqual([
+      ['$50', ''],
+      ['$9', 'With bread'],
+      ['', ''],
+      ['$18', ''],
+      ['$22', '']
+    ]);
     expect(read.categoryLevel).toBe(3);
   });
 
   it('shows no list for a damaged or missing one', () => {
-    for (const items of [null, [], [null, 'x', { id: 'a' }]]) expect(() => html('pricing.menu', { items }), JSON.stringify(items)).not.toThrow();
+    for (const items of [null, [], [null, 'x', { id: 'a' }]])
+      expect(() => html('pricing.menu', { items }), JSON.stringify(items)).not.toThrow();
     expect(html('pricing.menu', { items: [] })).not.toContain('<ul');
   });
 });
@@ -309,7 +363,11 @@ describe('the blocks (#664)', () => {
 
   it('stat card: its label (dt) before its figure (dd), and a note only when it has one', () => {
     const out = html('block.stat');
-    expect(tags(out, 'dl')[0].replace(/\s+/g, '').replace(/<\/?span[^>]*>/g, '')).toMatch(/^<dt[^>]*>Firstmeetingtofinaldrawings<\/dt><dd[^>]*>6–10weeks<\/dd>$/);
+    expect(
+      tags(out, 'dl')[0]
+        .replace(/\s+/g, '')
+        .replace(/<\/?span[^>]*>/g, '')
+    ).toMatch(/^<dt[^>]*>Firstmeetingtofinaldrawings<\/dt><dd[^>]*>6–10weeks<\/dd>$/);
     expect(html('block.stat', { footnote: '' })).not.toMatch(classed(partClass('block.stat', 'footnote')));
     expect(html('block.stat', { footnote: 'Since 2015' })).toContain('>Since 2015<');
   });
@@ -338,7 +396,9 @@ describe('the blocks (#664)', () => {
     expect(out.match(/<input\b(?![^>]*name="_gotcha")[^>]*>/g)).toHaveLength(1);
     expect(out).toMatch(/<input[^>]*type="email"[^>]*name="email"[^>]*required/);
     expect(out).toMatch(/<button class="so-btn so-btn--primary[^"]*" type="submit" disabled[^>]*>\s*<span[^>]*>Sign up<\/span>/);
-    expect(authoredHtml('block.signup', { endpoint: 'https://formspree.io/f/abc123' })).toMatch(/<form[^>]*action="https:\/\/formspree\.io\/f\/abc123"/);
+    expect(authoredHtml('block.signup', { endpoint: 'https://formspree.io/f/abc123' })).toMatch(
+      /<form[^>]*action="https:\/\/formspree\.io\/f\/abc123"/
+    );
   });
 
   it('compact video: a figure with the player, which loads nothing from the host before Play, and a caption only when set', () => {
@@ -347,14 +407,29 @@ describe('the blocks (#664)', () => {
     expect(tags(out, 'a')[0]).toContain('Studio tour');
     // The watch link is the only address of the host: nothing is loaded from it.
     expect(out).toContain('href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"');
-    expect(out.replace(/ href="https:\/\/www\.youtube\.com\/[^"]*"/, '')).not.toMatch(/<iframe|<button|youtube\.com|youtube-nocookie|ytimg/);
+    expect(out.replace(/ href="https:\/\/www\.youtube\.com\/[^"]*"/, '')).not.toMatch(
+      /<iframe|<button|youtube\.com|youtube-nocookie|ytimg/
+    );
     expect(out).not.toContain('<figcaption');
-    expect(tags(authoredHtml('block.video', { caption: 'Our studio, filmed in spring' }), 'figcaption')).toEqual(['Our studio, filmed in spring']);
+    expect(tags(authoredHtml('block.video', { caption: 'Our studio, filmed in spring' }), 'figcaption')).toEqual([
+      'Our studio, filmed in spring'
+    ]);
   });
 });
 
 describe('the audio player (#1945)', () => {
-  const recording = { id: 'a_rec', name: 'Interview', file: 'static/assets/interview-1a2b3c4d.m4a', mime: 'audio/mp4', bytes: 5729, hash: 'h', kind: 'audio' as const, duration: 1.5, originalName: 'Interview.m4a', createdAt: '' };
+  const recording = {
+    id: 'a_rec',
+    name: 'Interview',
+    file: 'static/assets/interview-1a2b3c4d.m4a',
+    mime: 'audio/mp4',
+    bytes: 5729,
+    hash: 'h',
+    kind: 'audio' as const,
+    duration: 1.5,
+    originalName: 'Interview.m4a',
+    createdAt: ''
+  };
   /** As authoredHtml, in a project whose library holds the recording. */
   const played = (componentId: 'media.audio' | 'block.audio', props: Record<string, unknown>) => {
     const def = bundle.defs[componentId];
@@ -378,7 +453,9 @@ describe('the audio player (#1945)', () => {
   });
 
   it('plays an https:// address as it is, and shows no player, in the site, for nothing to play or an address it cannot', () => {
-    expect(played('block.audio', { audio: { url: 'https://cdn.example.org/ep-12.mp3?dl=0' } })).toContain('src="https://cdn.example.org/ep-12.mp3?dl=0"');
+    expect(played('block.audio', { audio: { url: 'https://cdn.example.org/ep-12.mp3?dl=0' } })).toContain(
+      'src="https://cdn.example.org/ep-12.mp3?dl=0"'
+    );
     for (const audio of [{ url: '' }, { url: 'http://cdn.example.org/ep.mp3' }, { assetId: 'a_gone' }]) {
       const out = played('media.audio', { audio });
       expect(out, JSON.stringify(audio)).not.toContain('<audio');
@@ -420,7 +497,13 @@ describe('shell.footer', () => {
     const social = [{ id: 's1', icon: 'instagram', label: 'Instagram', link: { href: 'https://instagram.com/studio' } }];
     const so_o = { link: 'p-link', linkCurrent: 'p-current', brand: 'p-brand' };
     const route = globalThis as { soTestRouteId?: string };
-    const links = { links: [link('about'), link('team')], contact: [link('email'), link('call')], legal: [link('privacy'), link('terms')], social, so_o };
+    const links = {
+      links: [link('about'), link('team')],
+      contact: [link('email'), link('call')],
+      legal: [link('privacy'), link('terms')],
+      social,
+      so_o
+    };
     const labels = ['about', 'team', 'email', 'call', 'privacy', 'terms'];
     try {
       // The page being shown, in each group in turn: its link alone is current.
@@ -428,10 +511,16 @@ describe('shell.footer', () => {
         route.soTestRouteId = `/${shown}`;
         const anchors = [...html('shell.footer', links).matchAll(/<a\b([^>]*)>([^<]*)</g)].map(([, attrs, text]) => [
           text.trim() || 'icon',
-          (attrs.match(/class="([^"]*)"/)?.[1] ?? '').split(/\s+/).filter((c) => c.startsWith('p-')).join(' '),
+          (attrs.match(/class="([^"]*)"/)?.[1] ?? '')
+            .split(/\s+/)
+            .filter((c) => c.startsWith('p-'))
+            .join(' '),
           attrs.match(/aria-current="([^"]*)"/)?.[1] ?? null
         ]);
-        expect(anchors, shown).toEqual([['icon', '', null], ...labels.map((l) => (l === shown ? [l, 'p-link p-current', 'page'] : [l, 'p-link', null]))]);
+        expect(anchors, shown).toEqual([
+          ['icon', '', null],
+          ...labels.map((l) => (l === shown ? [l, 'p-link p-current', 'page'] : [l, 'p-link', null]))
+        ]);
       }
     } finally {
       delete route.soTestRouteId;
@@ -439,8 +528,12 @@ describe('shell.footer', () => {
   });
 
   it('renders a link group only while its list has links', () => {
-    expect(groups(html('shell.footer', { links: [], contact: [link('email')] }))).toEqual([{ tag: 'div', label: undefined, heading: 'Contact', links: ['email'] }]);
-    expect(groups(html('shell.footer', { links: [link('about')], contact: [] }))).toEqual([{ tag: 'nav', label: 'Explore', heading: 'Explore', links: ['about'] }]);
+    expect(groups(html('shell.footer', { links: [], contact: [link('email')] }))).toEqual([
+      { tag: 'div', label: undefined, heading: 'Contact', links: ['email'] }
+    ]);
+    expect(groups(html('shell.footer', { links: [link('about')], contact: [] }))).toEqual([
+      { tag: 'nav', label: 'Explore', heading: 'Explore', links: ['about'] }
+    ]);
     const neither = html('shell.footer', { links: [], contact: [] });
     expect(neither).not.toContain('<nav');
     expect(neither).not.toContain('<h2');
@@ -449,7 +542,15 @@ describe('shell.footer', () => {
   it('shows each column of links that has some under its own heading, as its own navigation, in column order (#3274)', () => {
     const at = (label: string, column?: string) => ({ ...link(label), ...(column ? { column } : {}) });
     // Stored in any order: each link goes to its column, in list order within it; one with no column is in the first.
-    const links = [at('policies', '4'), at('about', '1'), at('ledger', '2'), at('home'), at('privacy', '4'), at('payroll', '2'), at('stray', '9')];
+    const links = [
+      at('policies', '4'),
+      at('about', '1'),
+      at('ledger', '2'),
+      at('home'),
+      at('privacy', '4'),
+      at('payroll', '2'),
+      at('stray', '9')
+    ];
     const headings = { linksHeading: 'Company', links2Heading: 'Products', links3Heading: 'Account', links4Heading: 'Policies' };
     const out = html('shell.footer', { links, contact: [link('email')], ...headings });
     expect(groups(out)).toEqual([
@@ -473,7 +574,9 @@ describe('shell.footer', () => {
     expect(four).toMatch(/class="[^"]*\bfooter--columns footer--groups-5\b/);
     // Two columns alone take two tracks on a tablet, four groups four.
     expect(html('shell.footer', { links: [at('a', '1'), at('b', '3')], contact: [] })).toMatch(/\bfooter--groups-2\b/);
-    expect(html('shell.footer', { links: [at('a', '1'), at('b', '2'), at('c', '3')], contact: [link('email')] })).toMatch(/\bfooter--groups-4\b/);
+    expect(html('shell.footer', { links: [at('a', '1'), at('b', '2'), at('c', '3')], contact: [link('email')] })).toMatch(
+      /\bfooter--groups-4\b/
+    );
     // The page being shown is marked in whichever column holds its link.
     const route = globalThis as { soTestRouteId?: string };
     try {
@@ -483,12 +586,21 @@ describe('shell.footer', () => {
       delete route.soTestRouteId;
     }
     // One column stays the compact footer it always was.
-    expect(html('shell.footer', { links: [at('about'), at('team', '1')], contact: [link('email')], ...headings })).not.toContain('footer--columns');
+    expect(html('shell.footer', { links: [at('about'), at('team', '1')], contact: [link('email')], ...headings })).not.toContain(
+      'footer--columns'
+    );
   });
 
   it('names a column of links without a heading by its number, apart from the others (#3274)', () => {
     const at = (label: string, column: string) => ({ ...link(label), column });
-    const found = groups(html('shell.footer', { links: [at('about', '1'), at('ledger', '2'), at('help', '3')], contact: [], linksHeading: '', links2Heading: ' ' }));
+    const found = groups(
+      html('shell.footer', {
+        links: [at('about', '1'), at('ledger', '2'), at('help', '3')],
+        contact: [],
+        linksHeading: '',
+        links2Heading: ' '
+      })
+    );
     expect(found.map((g) => [g.label, g.heading])).toEqual([
       ['Explore', undefined],
       ['Links, column 2', undefined],
@@ -505,7 +617,14 @@ describe('shell.footer', () => {
 
   it('shows every link in one row, in list order, as one navigation in its one-row layout (#3274)', () => {
     const at = (label: string, column: string) => ({ ...link(label), column });
-    const out = html('shell.footer', { links: [at('policies', '4'), at('about', '1'), at('ledger', '2')], contact: [], linksHeading: 'Company', links2Heading: 'Products', links4Heading: 'Policies', variant_layout: 'minimal' });
+    const out = html('shell.footer', {
+      links: [at('policies', '4'), at('about', '1'), at('ledger', '2')],
+      contact: [],
+      linksHeading: 'Company',
+      links2Heading: 'Products',
+      links4Heading: 'Policies',
+      variant_layout: 'minimal'
+    });
     expect(groups(out)).toEqual([{ tag: 'nav', label: 'Company', heading: 'Company', links: ['policies', 'about', 'ledger'] }]);
     expect(out).not.toContain('footer--columns');
   });
@@ -600,10 +719,13 @@ describe('optional headings', () => {
     }
   });
 
-  it.each(levelled.filter(([id]) => ['contact.form', 'site.search', 'data.table', 'media.video', 'block.signup'].includes(id)))('%s falls back to its own level for a value that names no heading', (componentId, tag) => {
-    const text = `Heading of ${componentId}`;
-    expect(tags(html(componentId, { heading: text, headingLevel: 'div' }), tag)).toEqual([text]);
-  });
+  it.each(levelled.filter(([id]) => ['contact.form', 'site.search', 'data.table', 'media.video', 'block.signup'].includes(id)))(
+    '%s falls back to its own level for a value that names no heading',
+    (componentId, tag) => {
+      const text = `Heading of ${componentId}`;
+      expect(tags(html(componentId, { heading: text, headingLevel: 'div' }), tag)).toEqual([text]);
+    }
+  );
 });
 
 describe('heading levels of the forms, search, table and video (#1898)', () => {
@@ -615,15 +737,19 @@ describe('heading levels of the forms, search, table and video (#1898)', () => {
     ['block.signup', 'h3']
   ];
   for (const pack of ['foundation', 'foundation-alt']) {
-    it.each(LEVELS)(`${pack}'s %s offers Heading 1 to 6, defaulting to its own level, in code the assistant's check accepts`, async (componentId, tag) => {
-      const def = getTheme(pack).components.find((c) => c.componentId === componentId)!;
-      const schema = def.properties.headingLevel;
-      expect(schema).toMatchObject({ type: 'enum', default: tag });
-      expect(schema?.type === 'enum' && schema.options.map((o) => o.value)).toEqual(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
-      for (const level of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) expect(def.source).toMatch(new RegExp(`<${level} data-so-text=\\{so_text\\?\\.\\('heading'\\)\\}`));
-      // A copy the assistant makes of it is held to the strict check, which refuses a computed tag.
-      expect((await checkSvelteSource(def.source!, { strict: true })).filter((p) => /tag is computed/.test(p.message))).toEqual([]);
-    });
+    it.each(LEVELS)(
+      `${pack}'s %s offers Heading 1 to 6, defaulting to its own level, in code the assistant's check accepts`,
+      async (componentId, tag) => {
+        const def = getTheme(pack).components.find((c) => c.componentId === componentId)!;
+        const schema = def.properties.headingLevel;
+        expect(schema).toMatchObject({ type: 'enum', default: tag });
+        expect(schema?.type === 'enum' && schema.options.map((o) => o.value)).toEqual(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+        for (const level of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+          expect(def.source).toMatch(new RegExp(`<${level} data-so-text=\\{so_text\\?\\.\\('heading'\\)\\}`));
+        // A copy the assistant makes of it is held to the strict check, which refuses a computed tag.
+        expect((await checkSvelteSource(def.source!, { strict: true })).filter((p) => /tag is computed/.test(p.message))).toEqual([]);
+      }
+    );
   }
 });
 
@@ -641,17 +767,24 @@ describe('empty wrappers', () => {
     expect(one).toContain('>Kitchen</figcaption>');
   });
 
-  it.each(['features.grid', 'team.grid', 'media.gallery'] as const)('%s keeps the heading group for any one of its texts and drops it when all are cleared', (componentId) => {
-    const intro = classed(partClass(componentId, 'intro'));
-    const none = { eyebrow: '', heading: '', lead: '' };
-    for (const [field, value] of [['eyebrow', 'Eyebrow only'], ['heading', 'Heading only'], ['lead', 'Lead only']]) {
-      const out = html(componentId, { ...none, [field]: value });
-      expect(out).toMatch(intro);
-      expect(out).toContain(`>${value}<`);
+  it.each(['features.grid', 'team.grid', 'media.gallery'] as const)(
+    '%s keeps the heading group for any one of its texts and drops it when all are cleared',
+    (componentId) => {
+      const intro = classed(partClass(componentId, 'intro'));
+      const none = { eyebrow: '', heading: '', lead: '' };
+      for (const [field, value] of [
+        ['eyebrow', 'Eyebrow only'],
+        ['heading', 'Heading only'],
+        ['lead', 'Lead only']
+      ]) {
+        const out = html(componentId, { ...none, [field]: value });
+        expect(out).toMatch(intro);
+        expect(out).toContain(`>${value}<`);
+      }
+      expect(html(componentId, none)).not.toMatch(intro);
+      expect(html(componentId, { ...none, heading: '   ' })).not.toMatch(intro);
     }
-    expect(html(componentId, none)).not.toMatch(intro);
-    expect(html(componentId, { ...none, heading: '   ' })).not.toMatch(intro);
-  });
+  );
 
   it('contact.details keeps its content column for the heading group or the action alone, and drops it when both are cleared', () => {
     const content = classed(partClass('contact.details', 'content'));
@@ -678,21 +811,34 @@ describe('empty wrappers', () => {
 });
 
 describe('empty action rows', () => {
-  it.each(['hero.centered', 'hero.split', 'cta.banner'] as const)('%s renders the actions row for either label and leaves it out when both are cleared', (componentId) => {
-    const actions = classed(partClass(componentId, 'actions'));
-    const buttons = (out: string) => [...out.matchAll(/<(?:a|span)\b[^>]*class="[^"]*so-btn[^"]*"[^>]*>([^<]*)<\/(?:a|span)>/g)].map((m) => m[1]);
-    // Resolved links, as the export passes them: a button shows only with a destination.
-    const to = { href: '/contact/' };
-    for (const [primaryLabel, secondaryLabel] of [['Go', ''], ['', 'More'], ['Go', 'More']]) {
-      const out = html(componentId, { primaryLabel, secondaryLabel, primaryLink: to, secondaryLink: to });
-      expect(out).toMatch(actions);
-      expect(buttons(out)).toEqual([primaryLabel, secondaryLabel].filter(Boolean));
+  it.each(['hero.centered', 'hero.split', 'cta.banner'] as const)(
+    '%s renders the actions row for either label and leaves it out when both are cleared',
+    (componentId) => {
+      const actions = classed(partClass(componentId, 'actions'));
+      const buttons = (out: string) =>
+        [...out.matchAll(/<(?:a|span)\b[^>]*class="[^"]*so-btn[^"]*"[^>]*>([^<]*)<\/(?:a|span)>/g)].map((m) => m[1]);
+      // Resolved links, as the export passes them: a button shows only with a destination.
+      const to = { href: '/contact/' };
+      for (const [primaryLabel, secondaryLabel] of [
+        ['Go', ''],
+        ['', 'More'],
+        ['Go', 'More']
+      ]) {
+        const out = html(componentId, { primaryLabel, secondaryLabel, primaryLink: to, secondaryLink: to });
+        expect(out).toMatch(actions);
+        expect(buttons(out)).toEqual([primaryLabel, secondaryLabel].filter(Boolean));
+      }
+      for (const blank of ['', '  '])
+        expect(html(componentId, { primaryLabel: blank, secondaryLabel: '', primaryLink: to, secondaryLink: to })).not.toMatch(actions);
+      // A label with nowhere to go leaves no button for visitors.
+      expect(buttons(html(componentId, { primaryLabel: 'Go', secondaryLabel: 'More', primaryLink: null, secondaryLink: null }))).toEqual(
+        []
+      );
+      expect(buttons(html(componentId, { primaryLabel: 'Go', secondaryLabel: 'More', primaryLink: to, secondaryLink: null }))).toEqual([
+        'Go'
+      ]);
     }
-    for (const blank of ['', '  ']) expect(html(componentId, { primaryLabel: blank, secondaryLabel: '', primaryLink: to, secondaryLink: to })).not.toMatch(actions);
-    // A label with nowhere to go leaves no button for visitors.
-    expect(buttons(html(componentId, { primaryLabel: 'Go', secondaryLabel: 'More', primaryLink: null, secondaryLink: null }))).toEqual([]);
-    expect(buttons(html(componentId, { primaryLabel: 'Go', secondaryLabel: 'More', primaryLink: to, secondaryLink: null }))).toEqual(['Go']);
-  });
+  );
 });
 
 describe('testimonials.grid', () => {
@@ -715,7 +861,18 @@ describe('team.grid', () => {
   });
 
   it('shows only the portraits people have, with no placeholder boxes, and no role an item leaves out', () => {
-    bundle.state.assets.assets['as_hannah'] = { id: 'as_hannah', name: 'Hannah', file: 'static/media/hannah.jpg', mime: 'image/jpeg', bytes: 1, width: 400, height: 500, hash: 'h', kind: 'image', createdAt: '' } as never;
+    bundle.state.assets.assets['as_hannah'] = {
+      id: 'as_hannah',
+      name: 'Hannah',
+      file: 'static/media/hannah.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 400,
+      height: 500,
+      hash: 'h',
+      kind: 'image',
+      createdAt: ''
+    } as never;
     const out = authoredHtml('team.grid', {
       people: [
         { id: 'a', name: 'Hannah Wells', role: 'Founder', bio: '', portrait: { assetId: 'as_hannah', alt: 'Hannah Wells smiling' } },
@@ -727,11 +884,13 @@ describe('team.grid', () => {
     expect(people).toHaveLength(3);
     expect(out).not.toContain('so-img--placeholder');
     expect(out.match(/<img\b/g)).toHaveLength(1);
-    expect(people[0]).toMatch(/^<img\b[^>]*src="\/media\/hannah\.jpg"[^>]*alt="Hannah Wells smiling"[^>]*\/?> <h3\b[^>]*><span\b[^>]*>Hannah Wells<\/span><\/h3> <p\b[^>]*>Founder<\/p>$/);
+    expect(people[0]).toMatch(
+      /^<img\b[^>]*src="\/media\/hannah\.jpg"[^>]*alt="Hannah Wells smiling"[^>]*\/?> <h3\b[^>]*><span\b[^>]*>Hannah Wells<\/span><\/h3> <p\b[^>]*>Founder<\/p>$/
+    );
     expect(people[1]).toMatch(/^<h3\b[^>]*><span\b[^>]*>Marcus Lee<\/span><\/h3> <p\b[^>]*>Project manager<\/p>$/);
     expect(people[2]).toMatch(/^<h3\b[^>]*><span\b[^>]*>Sofia Alvarez<\/span><\/h3>$/);
   });
-  it('links a name to the person\'s profile when they have a link, and leaves it as text when not', () => {
+  it("links a name to the person's profile when they have a link, and leaves it as text when not", () => {
     const out = html('team.grid', {
       people: [
         { id: 'a', name: 'Hannah Wells', role: '', bio: '', link: { href: 'https://example.com/hannah' } },
@@ -749,11 +908,30 @@ describe('team.grid', () => {
 describe('features.grid (#3284)', () => {
   const cards = (out: string) => [...out.matchAll(/<li class="[^"]*features__card[^"]*">([\s\S]*?)<\/li>/g)].map((m) => m[1]);
   const mark = (card: string) => /<div class="features__mark[^"]*">([\s\S]*?)<\/div>/.exec(card)![1].trim();
-  const card = (id: string, image?: unknown) => ({ id, icon: 'compass', title: `Card ${id}`, description: 'Text.', linkLabel: '', link: { type: 'none', target: '' }, ...(image === undefined ? {} : { image }) });
+  const card = (id: string, image?: unknown) => ({
+    id,
+    icon: 'compass',
+    title: `Card ${id}`,
+    description: 'Text.',
+    linkLabel: '',
+    link: { type: 'none', target: '' },
+    ...(image === undefined ? {} : { image })
+  });
 
   it('shows a card’s own picture in its colours where the icon was: one of a photo’s shape across the card, any other as a mark', () => {
     const asset = (id: string, file: string, mime: string, width: number, height: number) =>
-      (bundle.state.assets.assets[id] = { id, name: id, file, mime, bytes: 1, width, height, hash: id, kind: 'image', createdAt: '' } as never);
+      (bundle.state.assets.assets[id] = {
+        id,
+        name: id,
+        file,
+        mime,
+        bytes: 1,
+        width,
+        height,
+        hash: id,
+        kind: 'image',
+        createdAt: ''
+      } as never);
     asset('as_app', 'static/media/app.svg', 'image/svg+xml', 64, 64);
     asset('as_shot', 'static/media/shot.jpg', 'image/jpeg', 1600, 900);
     asset('as_tall', 'static/media/tall.png', 'image/png', 300, 400);
@@ -774,7 +952,8 @@ describe('features.grid (#3284)', () => {
       ]
     });
     const [app, shot, tall, plain, almost, word, photo, banner] = cards(out).map(mark);
-    const picture = (file: string, alt: string) => new RegExp(`^<img\\b[^>]*src="/media/${file.replace('.', '\\.')}"[^>]*alt="${alt}"[^>]*/?>$`);
+    const picture = (file: string, alt: string) =>
+      new RegExp(`^<img\\b[^>]*src="/media/${file.replace('.', '\\.')}"[^>]*alt="${alt}"[^>]*/?>$`);
     expect(app).toMatch(picture('app.svg', 'Acme Forms'));
     expect(shot).toMatch(picture('shot.jpg', 'The dashboard'));
     expect(tall).toMatch(picture('tall.png', 'A phone'));
@@ -796,7 +975,9 @@ describe('features.grid (#3284)', () => {
     const icon = mark(cards(authoredHtml('features.grid', { items: [card('a')] }))[0]);
     expect(icon).toMatch(/^<svg\b[^>]*>[\s\S]*<\/svg>$/);
     expect(icon).toMatch(classed('features__icon'));
-    const out = authoredHtml('features.grid', { items: [card('a', { assetId: null, alt: '' }), card('b', { assetId: 'as_gone', alt: 'Gone' })] });
+    const out = authoredHtml('features.grid', {
+      items: [card('a', { assetId: null, alt: '' }), card('b', { assetId: 'as_gone', alt: 'Gone' })]
+    });
     expect(out).not.toContain('<img');
     expect(out).not.toContain('so-img--placeholder');
     expect(cards(out).map(mark)).toEqual([icon, icon]);
@@ -832,7 +1013,6 @@ describe('logos.strip', () => {
     expect(oakhurst).toMatch(/^<span\b[^>]*>Oakhurst<\/span>$/);
     expect(bundle.files.get(`${STYLES_DIR}/theme.css`)).toMatch(/\.so-visually-hidden\s*\{[^}]*position:\s*absolute[^}]*clip:/);
   });
-
 });
 
 describe('shell.header', () => {
@@ -853,15 +1033,24 @@ describe('shell.header', () => {
     expect(logoOnly).not.toMatch(/^<a\b[^>]*aria-label=/);
     const decorative = brand(html('shell.header', { siteName: 'Test Studio', logo: { ...logo, decorative: true }, showSiteName: false }));
     expect(decorative).toMatch(/^<a\b[^>]*aria-label="Test Studio"[^>]*><img\b[^>]*alt=""/);
-    const noAlt = brand(html('shell.header', { siteName: ' Test Studio ', logo: { src: '/media/logo.svg', alt: '' }, showSiteName: false }));
+    const noAlt = brand(
+      html('shell.header', { siteName: ' Test Studio ', logo: { src: '/media/logo.svg', alt: '' }, showSiteName: false })
+    );
     expect(noAlt).toMatch(/^<a\b[^>]*aria-label="Test Studio"/);
     const blankName = brand(html('shell.header', { siteName: '  ', logo, showSiteName: true }));
     expect(blankName).toMatch(/^<a\b[^>]*><img\b[^>]*alt="Studio wordmark"[^>]*\/?><\/a>$/);
   });
 
   it('asks for a logo only as wide as its small slot, so a photo logo loads a small copy (#170)', () => {
-    const photo = (width?: number, height?: number) => ({ src: '/assets/dining.jpg', alt: 'Dining room', width, height, srcset: '/assets/dining-160w.jpg 160w, /assets/dining-480w.jpg 480w, /assets/dining.jpg 1536w' });
-    const sizes = (image: Record<string, unknown>) => brand(html('shell.header', { siteName: 'Test Studio', logo: image, showSiteName: false })).match(/<img\b[^>]*\bsizes="([^"]*)"/)?.[1];
+    const photo = (width?: number, height?: number) => ({
+      src: '/assets/dining.jpg',
+      alt: 'Dining room',
+      width,
+      height,
+      srcset: '/assets/dining-160w.jpg 160w, /assets/dining-480w.jpg 480w, /assets/dining.jpg 1536w'
+    });
+    const sizes = (image: Record<string, unknown>) =>
+      brand(html('shell.header', { siteName: 'Test Studio', logo: image, showSiteName: false })).match(/<img\b[^>]*\bsizes="([^"]*)"/)?.[1];
     // 34px tall: a 3:2 photo shows 51px wide.
     expect(sizes(photo(1536, 1024))).toBe('51px');
     // A long wordmark stops at the slot's 160px, and so does a logo whose dimensions are unknown; a tall one is narrow.
@@ -873,8 +1062,15 @@ describe('shell.header', () => {
   });
 
   it('shows the logo at the chosen size, medium by default (#576)', () => {
-    const wordmark = { src: '/assets/mark.png', alt: 'Studio wordmark', width: 2400, height: 400, srcset: '/assets/mark-480w.png 480w, /assets/mark.png 2400w' };
-    const img = (props: Record<string, unknown>) => brand(html('shell.header', { siteName: 'Test Studio', logo: wordmark, showSiteName: false, ...props })).match(/<img\b[^>]*>/)![0];
+    const wordmark = {
+      src: '/assets/mark.png',
+      alt: 'Studio wordmark',
+      width: 2400,
+      height: 400,
+      srcset: '/assets/mark-480w.png 480w, /assets/mark.png 2400w'
+    };
+    const img = (props: Record<string, unknown>) =>
+      brand(html('shell.header', { siteName: 'Test Studio', logo: wordmark, showSiteName: false, ...props })).match(/<img\b[^>]*>/)![0];
     const sizesOf = (tag: string) => tag.match(/\bsizes="([^"]*)"/)?.[1];
     // The default keeps the header every site already has.
     expect(img({})).toMatch(/class="[^"]*\bso-header__logo so-header__logo--medium\b/);
@@ -885,7 +1081,10 @@ describe('shell.header', () => {
     expect(img({ logoSize: 'large' })).toMatch(/\bso-header__logo--large\b/);
     expect(sizesOf(img({ logoSize: 'large' }))).toBe('220px');
     const square = { ...wordmark, width: 400, height: 400 };
-    const squareAt = (logoSize: string) => sizesOf(brand(html('shell.header', { siteName: 'Test Studio', logo: square, showSiteName: false, logoSize })).match(/<img\b[^>]*>/)![0]);
+    const squareAt = (logoSize: string) =>
+      sizesOf(
+        brand(html('shell.header', { siteName: 'Test Studio', logo: square, showSiteName: false, logoSize })).match(/<img\b[^>]*>/)![0]
+      );
     expect(squareAt('small')).toBe('26px');
     expect(squareAt('medium')).toBe('34px');
     expect(squareAt('large')).toBe('46px');
@@ -904,9 +1103,20 @@ describe('shell.header', () => {
       const at = out.indexOf('<div class="so-header__notice');
       if (at < 0) return null;
       const bar = out.slice(at, out.indexOf('<div class="so-header__inner', at));
-      const text = (markup: string) => markup.replace(/<span\b[^>]*aria-hidden="true"[^>]*>[^<]*<\/span>/g, '').replace(/<[^>]+>/g, '').replace(/\u2060/g, '').replace(/\s+/g, ' ').trim();
+      const text = (markup: string) =>
+        markup
+          .replace(/<span\b[^>]*aria-hidden="true"[^>]*>[^<]*<\/span>/g, '')
+          .replace(/<[^>]+>/g, '')
+          .replace(/\u2060/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
       const attr = (attrs: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(attrs)?.[1];
-      const links = [...bar.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attrs, inner]) => ({ href: attr(attrs, 'href'), target: attr(attrs, 'target'), rel: attr(attrs, 'rel'), label: text(inner) }));
+      const links = [...bar.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map(([, attrs, inner]) => ({
+        href: attr(attrs, 'href'),
+        target: attr(attrs, 'target'),
+        rel: attr(attrs, 'rel'),
+        label: text(inner)
+      }));
       return { words: text(bar.replace(/<a\b[\s\S]*?<\/a>/g, '')), links };
     };
     const closed = 'Studio closed on Friday for repairs';
@@ -921,7 +1131,13 @@ describe('shell.header', () => {
 
     it('shows its words in a bar above the brand row, leaving the name, menu and action as they were', () => {
       const menu = [{ id: 'l1', label: 'Contact us', link: { type: 'page', target: contactId() } }];
-      const props = { siteName: 'Test Studio', links: menu, notice: `  ${closed}  `, ctaLabel: 'Book a call', ctaLink: { type: 'page', target: contactId() } };
+      const props = {
+        siteName: 'Test Studio',
+        links: menu,
+        notice: `  ${closed}  `,
+        ctaLabel: 'Book a call',
+        ctaLink: { type: 'page', target: contactId() }
+      };
       const out = authoredHtml('shell.header', props);
       expect(notice(out)).toEqual({ words: closed, links: [] });
       // The bar sits inside the header, before the row holding the brand, the menu button and the menu.
@@ -941,18 +1157,37 @@ describe('shell.header', () => {
         words: closed,
         links: [{ href: '/contact/', target: undefined, rel: undefined, label: 'Opening hours' }]
       });
-      expect(notice(authoredHtml('shell.header', { notice: closed, noticeLabel: 'Opening hours', noticeLink: { type: 'none', target: '' } }))?.links).toEqual([]);
+      expect(
+        notice(authoredHtml('shell.header', { notice: closed, noticeLabel: 'Opening hours', noticeLink: { type: 'none', target: '' } }))
+          ?.links
+      ).toEqual([]);
       expect(notice(authoredHtml('shell.header', { notice: closed, noticeLabel: '  ', noticeLink: link }))?.links).toEqual([]);
       expect(notice(authoredHtml('shell.header', { notice: closed, noticeLink: link }))?.links).toEqual([]);
-      expect(notice(authoredHtml('shell.header', { notice: closed, noticeLabel: ' Opening hours ', noticeLink: link }))?.links).toEqual([{ href: '/contact/', target: undefined, rel: undefined, label: 'Opening hours' }]);
+      expect(notice(authoredHtml('shell.header', { notice: closed, noticeLabel: ' Opening hours ', noticeLink: link }))?.links).toEqual([
+        { href: '/contact/', target: undefined, rel: undefined, label: 'Opening hours' }
+      ]);
       // Clearing the words removes the notice, link and all.
-      for (const blank of ['', '  ']) expect(notice(authoredHtml('shell.header', { notice: blank, noticeLabel: 'Opening hours', noticeLink: link }))).toBeNull();
-      const away = notice(authoredHtml('shell.header', { notice: closed, noticeLabel: 'Map', noticeLink: { type: 'url', target: 'https://maps.example.com/studio', newTab: true } }));
-      expect(away?.links).toEqual([{ href: 'https://maps.example.com/studio', target: '_blank', rel: 'noopener noreferrer', label: 'Map' }]);
+      for (const blank of ['', '  '])
+        expect(notice(authoredHtml('shell.header', { notice: blank, noticeLabel: 'Opening hours', noticeLink: link }))).toBeNull();
+      const away = notice(
+        authoredHtml('shell.header', {
+          notice: closed,
+          noticeLabel: 'Map',
+          noticeLink: { type: 'url', target: 'https://maps.example.com/studio', newTab: true }
+        })
+      );
+      expect(away?.links).toEqual([
+        { href: 'https://maps.example.com/studio', target: '_blank', rel: 'noopener noreferrer', label: 'Map' }
+      ]);
     });
 
     it('says what its links to other sites are, after a new tab’s own tokens (#582)', () => {
-      const shop = (rel: string[], newTab = false) => ({ type: 'url', target: 'https://shop.example/', ...(newTab ? { newTab } : {}), rel });
+      const shop = (rel: string[], newTab = false) => ({
+        type: 'url',
+        target: 'https://shop.example/',
+        ...(newTab ? { newTab } : {}),
+        rel
+      });
       const out = authoredHtml('shell.header', {
         siteName: 'Test Studio',
         notice: closed,
@@ -962,9 +1197,13 @@ describe('shell.header', () => {
         ctaLabel: 'Buy',
         ctaLink: shop(['sponsored'])
       });
-      expect(notice(out)?.links).toEqual([{ href: 'https://shop.example/', target: '_blank', rel: 'noopener noreferrer sponsored', label: 'Sale' }]);
+      expect(notice(out)?.links).toEqual([
+        { href: 'https://shop.example/', target: '_blank', rel: 'noopener noreferrer sponsored', label: 'Sale' }
+      ]);
       expect(out).toMatch(/<a\b[^>]*href="https:\/\/shop\.example\/" rel="nofollow ugc"[^>]*>(?:\s*<span\b[^>]*>)*Shop</);
-      expect(out).toMatch(/<a class="so-btn so-btn--primary so-header__cta[^"]*" href="https:\/\/shop\.example\/" rel="sponsored"[^>]*>Buy<\/a>/);
+      expect(out).toMatch(
+        /<a class="so-btn so-btn--primary so-header__cta[^"]*" href="https:\/\/shop\.example\/" rel="sponsored"[^>]*>Buy<\/a>/
+      );
     });
   });
 
@@ -978,7 +1217,11 @@ describe('shell.header', () => {
       const node: InstanceNode = { id: 'n_test', kind: 'instance', definitionId: def.id, props };
       return html('shell.header', { ...resolveInstanceProps(def, node, { state: bundle.state }), so_o });
     };
-    const partsOf = (cls: string) => cls.split(/\s+/).filter((c) => c.startsWith('p-')).join(' ');
+    const partsOf = (cls: string) =>
+      cls
+        .split(/\s+/)
+        .filter((c) => c.startsWith('p-'))
+        .join(' ');
 
     /** The part classes of every element of the header, in order, by the element's class it is recognised by. */
     const partClasses = (out: string) =>
@@ -1002,7 +1245,10 @@ describe('shell.header', () => {
       { id: 'l3', label: 'Contact', link: link('/contact/') },
       { id: 'l4', label: 'Soon', link: { type: 'none', target: '' } }
     ];
-    const labels = (out: string) => [...out.matchAll(/<a\b[^>]*class="([^"]*so-header__link[^"]*)"[^>]*>[\s\S]*?so-header__label-text[^>]*>([^<]*)</g)].map(([, cls, label]) => [label, partsOf(cls)]);
+    const labels = (out: string) =>
+      [...out.matchAll(/<a\b[^>]*class="([^"]*so-header__link[^"]*)"[^>]*>[\s\S]*?so-header__label-text[^>]*>([^<]*)</g)].map(
+        ([, cls, label]) => [label, partsOf(cls)]
+      );
 
     it('gives each part to the elements it styles: the name, every menu link, the page being shown, and the action', () => {
       const notice = { notice: 'Closed Monday', noticeLabel: 'Hours', noticeLink: link('/contact/') };
@@ -1041,7 +1287,12 @@ describe('shell.header', () => {
     });
 
     it('leaves the Site name part nowhere when only the logo shows', () => {
-      const out = html('shell.header', { siteName: 'Test Studio', logo: { src: '/media/logo.svg', alt: 'Studio' }, showSiteName: false, so_o });
+      const out = html('shell.header', {
+        siteName: 'Test Studio',
+        logo: { src: '/media/logo.svg', alt: 'Studio' },
+        showSiteName: false,
+        so_o
+      });
       expect(out).toContain('<img');
       expect(out).not.toContain('p-brand');
     });
@@ -1089,12 +1340,30 @@ describe('shell.header', () => {
     });
 
     it('keeps a flat menu flat, and a marked link with no link above it at the top level', () => {
-      const flat = nav(authoredHtml('shell.header', { links: [{ id: 'l1', label: 'About', link: link('/about/') }, { id: 'l2', label: 'Contact', link: link('/contact/'), sub: false }] }));
+      const flat = nav(
+        authoredHtml('shell.header', {
+          links: [
+            { id: 'l1', label: 'About', link: link('/about/') },
+            { id: 'l2', label: 'Contact', link: link('/contact/'), sub: false }
+          ]
+        })
+      );
       expect(flat).toBe('<ul class="so-header__list"><li><a href="/about/">About</a></li><li><a href="/contact/">Contact</a></li></ul>');
-      const leading = nav(authoredHtml('shell.header', { links: [{ id: 'l1', label: 'About', link: link('/about/'), sub: true }, { id: 'l2', label: 'Contact', link: link('/contact/'), sub: true }] }));
-      expect(leading).toBe(`<ul class="so-header__list"><li class="so-header__group"><a href="/about/">About</a>${toggle('0', 'About')}<ul id="so-sub:0" class="so-header__sub"><li><a href="/contact/">Contact</a></li></ul></li></ul>`);
+      const leading = nav(
+        authoredHtml('shell.header', {
+          links: [
+            { id: 'l1', label: 'About', link: link('/about/'), sub: true },
+            { id: 'l2', label: 'Contact', link: link('/contact/'), sub: true }
+          ]
+        })
+      );
+      expect(leading).toBe(
+        `<ul class="so-header__list"><li class="so-header__group"><a href="/about/">About</a>${toggle('0', 'About')}<ul id="so-sub:0" class="so-header__sub"><li><a href="/contact/">Contact</a></li></ul></li></ul>`
+      );
       // Items stored before submenus existed have no mark: they are top-level links.
-      expect(nav(authoredHtml('shell.header', { links: [{ id: 'l1', label: 'About', link: link('/about/') }] }))).toBe('<ul class="so-header__list"><li><a href="/about/">About</a></li></ul>');
+      expect(nav(authoredHtml('shell.header', { links: [{ id: 'l1', label: 'About', link: link('/about/') }] }))).toBe(
+        '<ul class="so-header__list"><li><a href="/about/">About</a></li></ul>'
+      );
     });
 
     it('shows a link with nowhere to go as its words, which never jumps to the top (#208)', () => {
@@ -1149,7 +1418,11 @@ describe('shell.header', () => {
 
     it('declares the field that shows a link under the link above', () => {
       const field = bundle.defs['shell.header'].properties.links;
-      expect(field.type === 'list' && field.fields.sub).toMatchObject({ type: 'boolean', default: false, label: 'Show under the link above' });
+      expect(field.type === 'list' && field.fields.sub).toMatchObject({
+        type: 'boolean',
+        default: false,
+        label: 'Show under the link above'
+      });
     });
   });
 
@@ -1200,8 +1473,20 @@ describe('intro.page breadcrumb (#1935)', () => {
       { type: 'site.update', baseUrl: '' },
       { type: 'page.create', pageId: 'pg_systems', title: 'Systems', route: '/systems/' },
       { type: 'page.create', pageId: 'pg_flight', title: 'Flight control', route: '/systems/flight-control/' },
-      { type: 'node.insert', owner: { kind: 'page', id: 'pg_flight' }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs, heading: 'Flight control' } },
-      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs, heading: 'Welcome' } }
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: 'pg_flight' },
+        componentId: 'intro.page',
+        index: 0,
+        props: { showBreadcrumbs, heading: 'Flight control' }
+      },
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: s.site.homePageId },
+        componentId: 'intro.page',
+        index: 0,
+        props: { showBreadcrumbs, heading: 'Welcome' }
+      }
     ]).state;
   }
   const crumbs = (out: string) => /<nav class="intro__breadcrumb\b[^"]*"[^>]*>[\s\S]*?<\/nav>/.exec(out)?.[0];
@@ -1217,8 +1502,12 @@ describe('intro.page breadcrumb (#1935)', () => {
     expect(out.indexOf('<nav class="intro__breadcrumb')).toBeLessThan(out.indexOf('<h1'));
     const items = [...tags(nav, 'li')].map((li) => li.replace(/\s+/g, ' ').trim());
     expect(items).toHaveLength(3);
-    expect(items[0]).toMatch(/^<a class="intro__crumb-link[^"]*" href="\/">[^<]+<\/a><span class="intro__crumb-sep[^"]*" aria-hidden="true">\/<\/span>$/);
-    expect(items[1]).toMatch(/^<a class="intro__crumb-link[^"]*" href="\/systems\/">Systems<\/a><span class="intro__crumb-sep[^"]*" aria-hidden="true">\/<\/span>$/);
+    expect(items[0]).toMatch(
+      /^<a class="intro__crumb-link[^"]*" href="\/">[^<]+<\/a><span class="intro__crumb-sep[^"]*" aria-hidden="true">\/<\/span>$/
+    );
+    expect(items[1]).toMatch(
+      /^<a class="intro__crumb-link[^"]*" href="\/systems\/">Systems<\/a><span class="intro__crumb-sep[^"]*" aria-hidden="true">\/<\/span>$/
+    );
     expect(items[2]).toBe('<span aria-current="page">Flight control</span>');
     expect(tags(nav, 'ol')).toHaveLength(1);
   }, 60_000);
@@ -1229,16 +1518,48 @@ describe('intro.page breadcrumb (#1935)', () => {
     expect(crumbs(await renderRoute(on, on.site.homePageId))).toBeUndefined();
     // Without a page to hand it down (the component on its own), there is nothing to show either.
     expect(crumbs(html('intro.page', { showBreadcrumbs: true }))).toBeUndefined();
-    expect(bundle.defs['intro.page'].properties.showBreadcrumbs).toMatchObject({ type: 'boolean', default: false, label: 'Show breadcrumb' });
+    expect(bundle.defs['intro.page'].properties.showBreadcrumbs).toMatchObject({
+      type: 'boolean',
+      default: false,
+      label: 'Show breadcrumb'
+    });
   }, 60_000);
 });
 
 describe('content.pages', () => {
   it('links every card to its page, named by the page title unless the card has its own, and leaves out a card whose page has gone', () => {
     const s = bundle.state;
-    s.assets.assets.a_kitchen = { id: 'a_kitchen', name: 'kitchen.jpg', file: 'static/assets/kitchen.jpg', mime: 'image/jpeg', bytes: 1, width: 1200, height: 800, hash: 'x', kind: 'image', altSuggestion: 'An oak kitchen', createdAt: '' };
-    s.pages.pg_kitchens = { ...structuredClone(s.pages[s.site.homePageId]), id: 'pg_kitchens', title: 'Kitchen renovations', route: '/projects/kitchens/', seo: { description: 'Three kitchens.', socialImage: 'a_kitchen' }, rootIds: [], nodes: {} };
-    s.pages.pg_gardens = { ...structuredClone(s.pages[s.site.homePageId]), id: 'pg_gardens', title: 'Gardens', route: '/work/gardens/', seo: {}, rootIds: [], nodes: {} };
+    s.assets.assets.a_kitchen = {
+      id: 'a_kitchen',
+      name: 'kitchen.jpg',
+      file: 'static/assets/kitchen.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 1200,
+      height: 800,
+      hash: 'x',
+      kind: 'image',
+      altSuggestion: 'An oak kitchen',
+      createdAt: ''
+    };
+    s.pages.pg_kitchens = {
+      ...structuredClone(s.pages[s.site.homePageId]),
+      id: 'pg_kitchens',
+      title: 'Kitchen renovations',
+      route: '/projects/kitchens/',
+      seo: { description: 'Three kitchens.', socialImage: 'a_kitchen' },
+      rootIds: [],
+      nodes: {}
+    };
+    s.pages.pg_gardens = {
+      ...structuredClone(s.pages[s.site.homePageId]),
+      id: 'pg_gardens',
+      title: 'Gardens',
+      route: '/work/gardens/',
+      seo: {},
+      rootIds: [],
+      nodes: {}
+    };
     const out = authoredHtml('content.pages', {
       heading: 'Projects',
       items: [
@@ -1259,7 +1580,9 @@ describe('content.pages', () => {
     expect(tags(out, 'li')).toHaveLength(3);
     expect(out).not.toContain('A partner with no name.');
     // The page's sharing image shows on its card, described by the library's suggestion; the others have none.
-    expect([...out.matchAll(/<img\b[^>]*>/g)].map((m) => [/src="([^"]+)"/.exec(m[0])?.[1], /alt="([^"]*)"/.exec(m[0])?.[1]])).toEqual([['/assets/kitchen.jpg', 'An oak kitchen']]);
+    expect([...out.matchAll(/<img\b[^>]*>/g)].map((m) => [/src="([^"]+)"/.exec(m[0])?.[1], /alt="([^"]*)"/.exec(m[0])?.[1]])).toEqual([
+      ['/assets/kitchen.jpg', 'An oak kitchen']
+    ]);
     expect(out).toContain('>Three kitchens.<');
     expect(out).toContain('>Our own words.<');
     expect(out).not.toContain('Old project');
@@ -1289,11 +1612,19 @@ describe('dated posts in a list of them', () => {
     // The blog holds these posts alone: the later one added first, and a newer draft the list leaves out.
     if (s.collections?.posts) s.collections.posts.entries = {};
     s = addPosts(s, [
-      { entryId: 'en_spring', title: 'Spring makers announced', publishedAt: '2099-03-02', author: 'Market team', excerpt: 'Twenty new stallholders.' },
+      {
+        entryId: 'en_spring',
+        title: 'Spring makers announced',
+        publishedAt: '2099-03-02',
+        author: 'Market team',
+        excerpt: 'Twenty new stallholders.'
+      },
       { entryId: 'en_winter', title: 'Winter opening hours', publishedAt: '2098-11-14' },
       { entryId: 'en_plans', title: 'Summer plans', publishedAt: '2099-06-01', draft: true }
     ]);
-    s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: list, props: { heading: 'Market news' } }]).state;
+    s = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: list, props: { heading: 'Market news' } }
+    ]).state;
     const route = (id: string, st: ProjectState) => entryRoute(st.collections.posts, st.collections.posts.entries[id]);
     const home = await renderRoute(s, s.site.homePageId);
     expect(cards(home, 'Market news')).toEqual([
@@ -1301,10 +1632,13 @@ describe('dated posts in a list of them', () => {
       [route('en_winter', s), 'Winter opening hours', '2098-11-14', '14 November 2098']
     ]);
     expect(home).not.toContain('Summer plans');
-    const cardOf = (out: string, title: string) => tags(out.slice(out.indexOf('>Market news<')), 'li').find((card) => card.includes(title))!;
+    const cardOf = (out: string, title: string) =>
+      tags(out.slice(out.indexOf('>Market news<')), 'li').find((card) => card.includes(title))!;
     expect(cardOf(home, 'Spring makers announced')).toContain('>Market team<');
     expect(cardOf(home, 'Spring makers announced')).toContain('>Twenty new stallholders.<');
-    const later = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', publishedAt: '2099-04-01' }]).state;
+    const later = applyOperations(s, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', publishedAt: '2099-04-01' }
+    ]).state;
     expect(cards(await renderRoute(later, later.site.homePageId), 'Market news')).toEqual([
       [route('en_winter', later), 'Winter opening hours', '2099-04-01', '1 April 2099'],
       [route('en_spring', later), 'Spring makers announced', '2099-03-02', '2 March 2099']
@@ -1337,7 +1671,10 @@ describe('data.table', () => {
       .replace(/<(th|td|caption) class="[^"]*"/g, '<$1');
   const rendered = (props: Record<string, unknown>) => bare(authoredHtml('data.table', props));
   // A cell of figures alone (a time, a price) takes its own direction in a <bdi>, so it reads as written on any page (#2209).
-  const rowsOf = (out: string) => tags(tags(out, 'tbody')[0], 'tr').map((tr) => [...tr.matchAll(/<(th|td)\b([^>]*)>((?:<bdi>[^<]*<\/bdi>)|[^<]*)<\/\1>/g)].map((m) => `${m[1]}${m[2]}:${m[3]}`));
+  const rowsOf = (out: string) =>
+    tags(tags(out, 'tbody')[0], 'tr').map((tr) =>
+      [...tr.matchAll(/<(th|td)\b([^>]*)>((?:<bdi>[^<]*<\/bdi>)|[^<]*)<\/\1>/g)].map((m) => `${m[1]}${m[2]}:${m[3]}`)
+    );
 
   it('puts every column name in a header cell over its cells, in column order (issue #179)', () => {
     const out = rendered({ table, caption: 'Weekly workshops' });
@@ -1403,14 +1740,27 @@ describe('data.table', () => {
   });
 
   it('shows text as text, and a hand-edited odd table without failing', () => {
-    const odd = rendered({ table: { columns: [{ id: 'col_a', label: '<b>A & {B}</b>' }], rows: [{ id: 'row_1', cells: { col_a: '1 < 2 & {x}' } }] } });
+    const odd = rendered({
+      table: { columns: [{ id: 'col_a', label: '<b>A & {B}</b>' }], rows: [{ id: 'row_1', cells: { col_a: '1 < 2 & {x}' } }] }
+    });
     expect(odd).toContain('<th scope="col">&lt;b>A &amp; {B}&lt;/b></th>');
     expect(odd).toContain('<td>1 &lt; 2 &amp; {x}</td>');
-    const damaged = bare(html('data.table', { table: { columns: [null, { id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: null }, null, { id: 'row_2', cells: { col_a: 'kept' } }] } }));
+    const damaged = bare(
+      html('data.table', {
+        table: {
+          columns: [null, { id: 'col_a', label: 'A' }],
+          rows: [{ id: 'row_1', cells: null }, null, { id: 'row_2', cells: { col_a: 'kept' } }]
+        }
+      })
+    );
     expect(tags(tags(damaged, 'thead')[0], 'th')).toEqual(['A']);
     expect(rowsOf(damaged)).toEqual([['td:'], ['td:kept']]);
     // A label or cell that is not text renders empty instead of failing the page.
-    const odder = bare(html('data.table', { table: { columns: [{ id: 'col_a', label: { toString: null } }], rows: [{ id: 'row_1', cells: { col_a: { toString: null } } }] } }));
+    const odder = bare(
+      html('data.table', {
+        table: { columns: [{ id: 'col_a', label: { toString: null } }], rows: [{ id: 'row_1', cells: { col_a: { toString: null } } }] }
+      })
+    );
     expect(rowsOf(odder)).toEqual([['td:']]);
     expect(() => html('data.table', { table: null })).not.toThrow();
   });
@@ -1429,16 +1779,28 @@ describe('data.table', () => {
           cells: {
             col_class: [{ text: 'Raku', strong: true }, { text: ' firing, ' }, { text: 'outdoors', em: true }],
             col_price: [{ text: '$25.00' }],
-            col_book: [{ text: 'Book', link: { type: 'page', target: about.id } }, { text: ' or ' }, { text: 'call', link: { type: 'tel', target: '+1 555 0100' } }]
+            col_book: [
+              { text: 'Book', link: { type: 'page', target: about.id } },
+              { text: ' or ' },
+              { text: 'call', link: { type: 'tel', target: '+1 555 0100' } }
+            ]
           }
         }
       ]
     };
-    const out = authoredHtml('data.table', { table: priced, rowHeaders: true }).replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+(?=")/g, '');
+    const out = authoredHtml('data.table', { table: priced, rowHeaders: true })
+      .replace(/ class="svelte-[a-z0-9]+"/g, '')
+      .replace(/ svelte-[a-z0-9]+(?=")/g, '');
     // Each header sits over its column's cells, where they sit.
-    const heads = [...tags(out, 'thead')[0].matchAll(/<th class="([^"]*)"/g)].map((m) => m[1].split(' ').filter((c) => c.startsWith('so-table__cell--')));
+    const heads = [...tags(out, 'thead')[0].matchAll(/<th class="([^"]*)"/g)].map((m) =>
+      m[1].split(' ').filter((c) => c.startsWith('so-table__cell--'))
+    );
     expect(heads).toEqual([[], ['so-table__cell--end'], ['so-table__cell--center']]);
-    const cells = [...tags(out, 'tbody')[0].matchAll(/<(th|td) class="([^"]*)"[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => ({ tag: m[1], align: m[2].split(' ').filter((c) => c.startsWith('so-table__cell--')), html: m[3] }));
+    const cells = [...tags(out, 'tbody')[0].matchAll(/<(th|td) class="([^"]*)"[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => ({
+      tag: m[1],
+      align: m[2].split(' ').filter((c) => c.startsWith('so-table__cell--')),
+      html: m[3]
+    }));
     expect(cells.map((c) => [c.tag, c.align])).toEqual([
       ['th', []],
       ['td', ['so-table__cell--end']],
@@ -1450,13 +1812,38 @@ describe('data.table', () => {
     expect(cells[2].html).toMatch(/^<a [^>]*href="\/about\/"[^>]*>Book<\/a> or <a [^>]*href="tel:\+15550100"[^>]*>call<\/a>$/);
     // The figures' column gives every digit the same width: the runtime Table's rules, which Data table draws with.
     const source = TABLE_SVELTE;
-    expect(source).toMatch(/\.so-table__cell:where\(\.so-table__cell--end\)\s*\{[^}]*text-align:\s*end;[^}]*font-variant-numeric:\s*tabular-nums/);
+    expect(source).toMatch(
+      /\.so-table__cell:where\(\.so-table__cell--end\)\s*\{[^}]*text-align:\s*end;[^}]*font-variant-numeric:\s*tabular-nums/
+    );
     expect(source).toMatch(/\.so-table__cell:where\(\.so-table__cell--center\)\s*\{[^}]*text-align:\s*center/);
     // Words in a cell are text, whatever they hold; a link that goes nowhere now leaves its words.
-    const odd = authoredHtml('data.table', { table: { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: '<b>x</b> ', strong: true }, { text: 'gone', link: { type: 'page', target: 'pg_gone' } }] } }] } });
+    const odd = authoredHtml('data.table', {
+      table: {
+        columns: [{ id: 'col_a', label: 'A' }],
+        rows: [
+          {
+            id: 'row_1',
+            cells: {
+              col_a: [
+                { text: '<b>x</b> ', strong: true },
+                { text: 'gone', link: { type: 'page', target: 'pg_gone' } }
+              ]
+            }
+          }
+        ]
+      }
+    });
     expect(odd).toMatch(/<strong>&lt;b>x&lt;\/b><\/strong> gone<\/td>/);
     // A saved column whose ID is not text is left out, so the page still renders.
-    const broken = authoredHtml('data.table', { table: { columns: [{ id: { toString: null }, label: 'Odd' }, { id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: 'kept' }] } }] } });
+    const broken = authoredHtml('data.table', {
+      table: {
+        columns: [
+          { id: { toString: null }, label: 'Odd' },
+          { id: 'col_a', label: 'A' }
+        ],
+        rows: [{ id: 'row_1', cells: { col_a: [{ text: 'kept' }] } }]
+      }
+    });
     expect(tags(tags(broken, 'thead')[0], 'th')).toEqual(['A']);
   });
 });
@@ -1472,21 +1859,56 @@ describe('block.table in a design (#3451)', () => {
     const comp = { kind: 'component' as const, id: design };
     // A design over Foundation's Table block: its heading, then the block showing the design's own `rates`, compact, with row headings.
     const built = applyOperations(created.state, [
-      { type: 'component.setPropSchema', definitionId: design, prop: 'rates', schema: { type: 'table', label: 'Rates', default: { columns: [{ id: 'col_item', label: 'Item' }], rows: [{ id: 'row_a', cells: { col_item: [{ text: 'Design default' }] } }] } } },
+      {
+        type: 'component.setPropSchema',
+        definitionId: design,
+        prop: 'rates',
+        schema: {
+          type: 'table',
+          label: 'Rates',
+          default: {
+            columns: [{ id: 'col_item', label: 'Item' }],
+            rows: [{ id: 'row_a', cells: { col_item: [{ text: 'Design default' }] } }]
+          }
+        }
+      },
       { type: 'node.insert', owner: comp, parentId: rootNodeId, primitive: 'heading', text: 'Our rates' },
-      { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table', props: { rowHeaders: true }, variants: { density: 'compact' } }
+      {
+        type: 'node.insert',
+        owner: comp,
+        parentId: rootNodeId,
+        componentId: 'block.table',
+        props: { rowHeaders: true },
+        variants: { density: 'compact' }
+      }
     ] as never);
     const tableNode = built.results[2].nodeId as string;
     const hours = (rows: Array<[string, Array<Record<string, unknown>>]>) => ({
-      columns: [{ id: 'col_day', label: 'Day' }, { id: 'col_open', label: 'Opens', align: 'end' }],
-      rows: rows.map(([day, open], i) => ({ id: `row_${i}`, cells: { col_day: [{ text: day, ...(i === 0 ? { strong: true } : {}) }], col_open: open } }))
+      columns: [
+        { id: 'col_day', label: 'Day' },
+        { id: 'col_open', label: 'Opens', align: 'end' }
+      ],
+      rows: rows.map(([day, open], i) => ({
+        id: `row_${i}`,
+        cells: { col_day: [{ text: day, ...(i === 0 ? { strong: true } : {}) }], col_open: open }
+      }))
     });
     // Placed twice, each with a table of its own: a block given one fixed table would show the same rows in both.
     const s = applyOperations(built.state, [
       { type: 'node.setBinding', owner: comp, nodeId: tableNode, field: 'prop', prop: 'table', binding: { $prop: 'rates' } },
       { type: 'node.setStyle', owner: comp, nodeId: tableNode, partId: 'rowHead', scope: 'base', property: 'color', value: '#1d4e89' },
       { type: 'node.setStyle', owner: comp, nodeId: tableNode, partId: 'cell', scope: 'base', property: 'paddingBlock', value: '6px' },
-      { type: 'node.insert', owner, definitionId: design, props: { rates: hours([['Monday', [{ text: '9am' }]], ['Saturday', [{ text: 'Book', link: { type: 'page', target: home } }]]]) } },
+      {
+        type: 'node.insert',
+        owner,
+        definitionId: design,
+        props: {
+          rates: hours([
+            ['Monday', [{ text: '9am' }]],
+            ['Saturday', [{ text: 'Book', link: { type: 'page', target: home } }]]
+          ])
+        }
+      },
       { type: 'node.insert', owner, definitionId: design, props: { rates: hours([['Sunday', [{ text: 'Closed' }]]]) } }
     ] as never).state;
     const out = await renderRoute(s, about.id);
@@ -1506,7 +1928,10 @@ describe('block.table in a design (#3451)', () => {
     expect(out).not.toContain('Room plan');
     // The design's part styles reach the cells they name, and only those.
     const opening = (tag: string) => [...out.matchAll(new RegExp(`<${tag}\\b[^>]*>`, 'g'))].map((m) => m[0]);
-    const [rowHeadTags, columnHeadTags] = [opening('th').filter((t) => t.includes('scope="row"')), opening('th').filter((t) => t.includes('scope="col"'))];
+    const [rowHeadTags, columnHeadTags] = [
+      opening('th').filter((t) => t.includes('scope="row"')),
+      opening('th').filter((t) => t.includes('scope="col"'))
+    ];
     expect(rowHeadTags).toHaveLength(3);
     for (const t of rowHeadTags) expect(t).toMatch(classed(rowHead));
     expect(opening('td')).toHaveLength(3);
@@ -1548,7 +1973,14 @@ describe('media.video (issue #73)', () => {
   });
 
   it('shows no player for an empty or unsupported address, and no editor note on the exported page', () => {
-    for (const url of [{ url: '' }, { url: 'https://example.com/tour.html' }, { url: 'http://example.com/tour.mp4' }, { url: '/assets/tour-1a2b3c4d.mp4' }, { url: 'javascript:alert(1)' }, { assetId: 'gone' }]) {
+    for (const url of [
+      { url: '' },
+      { url: 'https://example.com/tour.html' },
+      { url: 'http://example.com/tour.mp4' },
+      { url: '/assets/tour-1a2b3c4d.mp4' },
+      { url: 'javascript:alert(1)' },
+      { assetId: 'gone' }
+    ]) {
       const out = rendered({ heading: 'Take a tour', title: 'Tour', url });
       expect(tags(out, 'h2')).toEqual(['Take a tour']);
       expect(out).not.toMatch(/<button|<iframe|<video|so-video__|data-so-/);
@@ -1569,7 +2001,16 @@ describe('media.video (issue #73)', () => {
   });
 
   describe('video files and posters (#1899)', () => {
-    const clip: AssetRecord = { id: 'a_clip', name: 'Studio tour', file: 'static/assets/studio-tour-1a2b3c4d.mp4', mime: 'video/mp4', bytes: 1000, hash: 'h', kind: 'video', createdAt: '2026-11-29T00:00:00Z' };
+    const clip: AssetRecord = {
+      id: 'a_clip',
+      name: 'Studio tour',
+      file: 'static/assets/studio-tour-1a2b3c4d.mp4',
+      mime: 'video/mp4',
+      bytes: 1000,
+      hash: 'h',
+      kind: 'video',
+      createdAt: '2026-11-29T00:00:00Z'
+    };
     // A picture with web-sized copies in its own format and in WebP.
     const picture: AssetRecord = {
       id: 'a_still',
@@ -1582,12 +2023,17 @@ describe('media.video (issue #73)', () => {
       hash: 'p',
       kind: 'image',
       createdAt: '2026-11-29T00:00:00Z',
-      variants: [640, 1280].map((width) => ({ width, file: `static/assets/studio-1a2b3c4d-${width}w.jpg` })).concat([640, 1280, 1920].map((width) => ({ width, file: `static/assets/studio-1a2b3c4d-${width}w.webp` })))
+      variants: [640, 1280]
+        .map((width) => ({ width, file: `static/assets/studio-1a2b3c4d-${width}w.jpg` }))
+        .concat([640, 1280, 1920].map((width) => ({ width, file: `static/assets/studio-1a2b3c4d-${width}w.webp` })))
     };
     /** The section's HTML for these stored values, against a library that holds the clip. */
     const withClip = (componentId: ComponentId, props: Record<string, unknown>) => {
       const def = bundle.defs[componentId];
-      const state = { ...bundle.state, assets: { ...bundle.state.assets, assets: { ...bundle.state.assets.assets, [clip.id]: clip, [picture.id]: picture } } };
+      const state = {
+        ...bundle.state,
+        assets: { ...bundle.state.assets, assets: { ...bundle.state.assets.assets, [clip.id]: clip, [picture.id]: picture } }
+      };
       return bare(html(componentId, resolveInstanceProps(def, { id: 'n_test', kind: 'instance', definitionId: def.id, props }, { state })));
     };
     const FILE = 'https://media.example.com/tour.mp4?sig=a%2Fb&exp=1';
@@ -1620,13 +2066,21 @@ describe('media.video (issue #73)', () => {
     });
 
     it('shows the poster in a video file’s frame, as one of its web-sized copies', () => {
-      const out = withClip('media.video', { title: 'Tour', url: { assetId: clip.id }, poster: { assetId: picture.id, alt: '', decorative: true } });
+      const out = withClip('media.video', {
+        title: 'Tour',
+        url: { assetId: clip.id },
+        poster: { assetId: picture.id, alt: '', decorative: true }
+      });
       // The smallest WebP copy at least 1280 pixels wide, not the full-size original.
       expect(/<video\b[^>]*\bposter="([^"]+)"/.exec(out)?.[1]).toBe('/assets/studio-1a2b3c4d-1280w.webp');
     });
 
     it('puts the poster behind a YouTube or Vimeo video’s Play button, from the site itself, saying nothing of it to screen readers', () => {
-      const out = withClip('block.video', { title: 'Tour', url: { url: YT }, poster: { assetId: picture.id, alt: 'Ignored', decorative: false } });
+      const out = withClip('block.video', {
+        title: 'Tour',
+        url: { url: YT },
+        poster: { assetId: picture.id, alt: 'Ignored', decorative: false }
+      });
       expect(out).toMatch(/<div class="so-video so-video--poster/);
       const [img] = out.match(/<img\b[^>]*>/) ?? [];
       expect(img).toContain('so-video__poster');
@@ -1643,8 +2097,17 @@ describe('media.video (issue #73)', () => {
 
 describe('media.carousel (issue #381)', () => {
   const bare = (out: string) => out.replace(/ class="svelte-[a-z0-9]+"/g, '').replace(/ svelte-[a-z0-9]+(?=")/g, '');
-  const slide = (id: string, caption: string, link = { type: 'none', target: '' }, alt = '') => ({ id, image: { assetId: null as string | null, alt, decorative: false }, caption, link });
-  const SLIDES = [slide('a', 'Measuring the room'), slide('b', 'Choosing the finishes', { type: 'url', target: 'https://example.com/finishes' }), slide('c', '')];
+  const slide = (id: string, caption: string, link = { type: 'none', target: '' }, alt = '') => ({
+    id,
+    image: { assetId: null as string | null, alt, decorative: false },
+    caption,
+    link
+  });
+  const SLIDES = [
+    slide('a', 'Measuring the room'),
+    slide('b', 'Choosing the finishes', { type: 'url', target: 'https://example.com/finishes' }),
+    slide('c', '')
+  ];
   const rendered = (props: Record<string, unknown>) => bare(authoredHtml('media.carousel', props));
   const list = (out: string) => out.match(/<ul\b([^>]*)>([\s\S]*)<\/ul>/);
 
@@ -1676,7 +2139,18 @@ describe('media.carousel (issue #381)', () => {
   it('names a linked slide with no caption and a decorative or missing picture, so its link is never empty', () => {
     const named = (s: ReturnType<typeof slide>) => tags(tags(list(rendered({ slides: [s] }))![2], 'li')[0], 'a')[0];
     const away = { type: 'url', target: 'https://example.com/a' };
-    bundle.state.assets.assets['as_room'] = { id: 'as_room', name: 'Room', file: 'static/media/room.jpg', mime: 'image/jpeg', bytes: 1, width: 800, height: 600, hash: 'r', kind: 'image', createdAt: '' } as never;
+    bundle.state.assets.assets['as_room'] = {
+      id: 'as_room',
+      name: 'Room',
+      file: 'static/media/room.jpg',
+      mime: 'image/jpeg',
+      bytes: 1,
+      width: 800,
+      height: 600,
+      hash: 'r',
+      kind: 'image',
+      createdAt: ''
+    } as never;
     const decorative = { ...slide('d', '', away), image: { assetId: 'as_room', alt: '', decorative: true } };
     // No picture chosen: the placeholder is named.
     expect(named(slide('p', '', away))).toMatch(/role="img" aria-label="Slide"/);
@@ -1707,7 +2181,9 @@ describe('media.carousel (issue #381)', () => {
     const s = structuredClone(bundle.state);
     s.site.language = 'ar';
     const home = s.pages[s.site.homePageId];
-    const placed = Object.values(home.nodes).find((n) => n.kind === 'instance' && n.definitionId === bundle.defs['media.carousel'].id) as InstanceNode;
+    const placed = Object.values(home.nodes).find(
+      (n) => n.kind === 'instance' && n.definitionId === bundle.defs['media.carousel'].id
+    ) as InstanceNode;
     placed.props = { heading: '', slides: SLIDES };
     home.rootIds = [placed.id];
     expect(list(await renderRoute(s, s.site.homePageId))![1]).toContain('aria-label="الشرائح"');
@@ -1716,7 +2192,8 @@ describe('media.carousel (issue #381)', () => {
 
 describe('styles of one repeated item (#81)', () => {
   /** The opening tag of each element carrying the node's class, in rendered order. */
-  const opening = (out: string, componentId: ComponentId, nodeId: string) => [...out.matchAll(/<(li|div)\b[^>]*>/g)].map((m) => m[0]).filter((t) => classed(partClass(componentId, nodeId)).test(t));
+  const opening = (out: string, componentId: ComponentId, nodeId: string) =>
+    [...out.matchAll(/<(li|div)\b[^>]*>/g)].map((m) => m[0]).filter((t) => classed(partClass(componentId, nodeId)).test(t));
 
   const cases = [
     ['features.grid', 'card', 'items', 'card', { title: 'Reading group' }, { title: 'Poetry evening' }],
@@ -1725,7 +2202,10 @@ describe('styles of one repeated item (#81)', () => {
     ['testimonials.grid', 'featuredCard', 'items', 'card--featured', { quote: 'One', featured: true }, { quote: 'Two', featured: true }]
   ] as const;
   type Case = (typeof cases)[number];
-  const items = (c: Case) => [{ id: 'i_reading', ...c[4] }, { id: 'i_poetry', ...c[5] }];
+  const items = (c: Case) => [
+    { id: 'i_reading', ...c[4] },
+    { id: 'i_poetry', ...c[5] }
+  ];
   /** The item's class for the second item's part, as a placement styling that one item hands it. */
   const so_oi = (c: Case) => ({ i_poetry: { [c[1]]: 'so-oi-test' } });
   /** The opening tags of the part's elements, the items in order or reordered, with that class handed over. */
@@ -1805,7 +2285,8 @@ describe('the Posts section and Featured post (#2626)', () => {
     row('wheel', 'Wheel basics', { date: '2026-04-02', dateLabel: 'April 2, 2026' }),
     row('open', 'Open studio')
   ];
-  const posts = (layout: string, props: Record<string, unknown> = {}) => html('blog.posts', { items: ROWS, variant_layout: layout, ...props });
+  const posts = (layout: string, props: Record<string, unknown> = {}) =>
+    html('blog.posts', { items: ROWS, variant_layout: layout, ...props });
   /** Each card's classes, in order. */
   const cards = (out: string) => [...out.matchAll(/<article class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
   const items = (out: string) => [...out.matchAll(/<li class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
@@ -1814,13 +2295,17 @@ describe('the Posts section and Featured post (#2626)', () => {
     const axis = bundle.defs['blog.posts'].variantAxes!.layout;
     expect(axis).toMatchObject({ prop: 'variant_layout', default: 'grid' });
     expect(Object.keys(axis.options)).toEqual(ARCHIVE_LAYOUTS.filter((l) => l !== 'full'));
-    for (const [id, option] of Object.entries(axis.options)) expect(option.label, id).toBe(ARCHIVE_LAYOUT_OPTIONS[id as keyof typeof ARCHIVE_LAYOUT_OPTIONS].label);
+    for (const [id, option] of Object.entries(axis.options))
+      expect(option.label, id).toBe(ARCHIVE_LAYOUT_OPTIONS[id as keyof typeof ARCHIVE_LAYOUT_OPTIONS].label);
     // Its one Layout: the option Post grid had beside it is gone.
     expect(Object.keys(bundle.defs['blog.posts'].variantAxes!)).toEqual(['tone', 'layout']);
     // Featured post names its two arrangements as the index does.
     const featured = bundle.defs['blog.featured'].variantAxes!.layout;
     expect(featured.default).toBe('image-left');
-    expect(Object.fromEntries(Object.entries(featured.options).map(([id, o]) => [id, o.label]))).toEqual({ 'image-left': ARCHIVE_LAYOUT_OPTIONS['image-left'].label, standard: ARCHIVE_LAYOUT_OPTIONS.standard.label });
+    expect(Object.fromEntries(Object.entries(featured.options).map(([id, o]) => [id, o.label]))).toEqual({
+      'image-left': ARCHIVE_LAYOUT_OPTIONS['image-left'].label,
+      standard: ARCHIVE_LAYOUT_OPTIONS.standard.label
+    });
   });
 
   it('draws every layout with each entry in order, its title the card’s one link, and its date as a date', () => {
@@ -1830,14 +2315,18 @@ describe('the Posts section and Featured post (#2626)', () => {
       const links = [...out.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
       expect(links, layout).toEqual(ROWS.map((r) => [r.pageLink.href, r.title]));
       // Each entry's own date, as a date.
-      expect([...out.matchAll(/<time datetime="([^"]+)"[^>]*>([^<]+)<\/time>/g)].map((m) => [m[1], m[2]]), layout).toEqual(ROWS.map((r) => [r.date, r.dateLabel]));
+      expect(
+        [...out.matchAll(/<time datetime="([^"]+)"[^>]*>([^<]+)<\/time>/g)].map((m) => [m[1], m[2]]),
+        layout
+      ).toEqual(ROWS.map((r) => [r.date, r.dateLabel]));
       expect(EMPTY_HEADING.test(out), layout).toBe(false);
     }
   });
 
   it('puts each picture where its layout does, and none in Text only', () => {
     expect(posts('text')).not.toContain('<img');
-    for (const layout of ['standard', 'image-left', 'image-right', 'alternating', 'grid', 'masonry', 'featured']) expect((posts(layout).match(/<img\b/g) ?? []).length, layout).toBe(3);
+    for (const layout of ['standard', 'image-left', 'image-right', 'alternating', 'grid', 'masonry', 'featured'])
+      expect((posts(layout).match(/<img\b/g) ?? []).length, layout).toBe(3);
     // Each layout's own shape, another chosen, and none in Masonry, which keeps each picture's own.
     expect(posts('standard')).toMatch(classed('posts--shape-16-9'));
     expect(posts('grid')).toMatch(classed('posts--shape-3-2'));
@@ -1849,22 +2338,35 @@ describe('the Posts section and Featured post (#2626)', () => {
     expect(alternating.map((c) => c.includes('posts__card--side'))).toEqual([true, false, true, true]);
     expect(alternating.map((c) => c.includes('posts__card--flip'))).toEqual([false, false, false, true]);
     for (const layout of ['image-left', 'image-right']) {
-      expect(cards(posts(layout)).map((c) => c.includes('posts__card--side')), layout).toEqual([true, false, true, true]);
+      expect(
+        cards(posts(layout)).map((c) => c.includes('posts__card--side')),
+        layout
+      ).toEqual([true, false, true, true]);
       // Their side is the layout's own, whichever way the page's text runs (CSS), never a card's turn.
-      expect(cards(posts(layout)).some((c) => c.includes('posts__card--flip')), layout).toBe(false);
+      expect(
+        cards(posts(layout)).some((c) => c.includes('posts__card--flip')),
+        layout
+      ).toBe(false);
     }
     // Featured first: the newest entry leads across every column, beside its picture; the rest are cards.
     const featured = posts('featured');
     expect(items(featured).map((c) => c.includes('posts__item--lead'))).toEqual([true, false, false, false]);
     expect(cards(featured)[0]).toEqual(expect.arrayContaining(['posts__card--lead', 'posts__card--split']));
-    expect(cards(featured).slice(1).some((c) => c.includes('posts__card--lead'))).toBe(false);
+    expect(
+      cards(featured)
+        .slice(1)
+        .some((c) => c.includes('posts__card--lead'))
+    ).toBe(false);
     // A lead without a picture has its text across the card.
     const bare = cards(html('blog.posts', { items: [ROWS[1], ROWS[0]], variant_layout: 'featured' }));
     expect(bare[0]).toContain('posts__card--lead');
     expect(bare[0]).not.toContain('posts__card--split');
     // The columns chosen, which only the layouts in columns read.
-    for (const layout of ['grid', 'masonry', 'featured']) for (const columns of ['2', '4']) expect(posts(layout, { columns }), `${layout} ${columns}`).toMatch(classed(`posts__list--columns-${columns}`));
-    for (const layout of ['standard', 'image-left', 'text']) expect(posts(layout, { columns: '4' }), layout).toMatch(classed('posts__list--columns-3'));
+    for (const layout of ['grid', 'masonry', 'featured'])
+      for (const columns of ['2', '4'])
+        expect(posts(layout, { columns }), `${layout} ${columns}`).toMatch(classed(`posts__list--columns-${columns}`));
+    for (const layout of ['standard', 'image-left', 'text'])
+      expect(posts(layout, { columns: '4' }), layout).toMatch(classed('posts__list--columns-3'));
   });
 
   it('shows of each entry only what it is set to, and a Read more cue only when asked', () => {
@@ -1874,12 +2376,15 @@ describe('the Posts section and Featured post (#2626)', () => {
     expect(shown(all)).toEqual({ showCategories: true, showAuthor: true, showDate: true, showExcerpt: true });
     expect(all).not.toMatch(classed('posts__more'));
     // Each setting takes its own field out, and only that one.
-    for (const setting of Object.keys(FIELDS)) expect(shown(posts('grid', { [setting]: false })), setting).toEqual({ ...shown(all), [setting]: false });
+    for (const setting of Object.keys(FIELDS))
+      expect(shown(posts('grid', { [setting]: false })), setting).toEqual({ ...shown(all), [setting]: false });
     const bare = posts('grid', { showExcerpt: false, showDate: false, showAuthor: false, showCategories: false });
     expect(bare).not.toMatch(classed('posts__meta'));
     expect(bare).toContain('New kiln');
     // The date alone keeps its line.
-    expect(posts('text', { showAuthor: false })).toMatch(/<p class="posts__meta[^"]*"><span[^>]*><time datetime="2026-04-04"[^>]*>April 4, 2026<\/time><\/span>\s*<\/p>/);
+    expect(posts('text', { showAuthor: false })).toMatch(
+      /<p class="posts__meta[^"]*"><span[^>]*><time datetime="2026-04-04"[^>]*>April 4, 2026<\/time><\/span>\s*<\/p>/
+    );
     // Read more: a cue hidden from screen readers under every entry; the title stays each card's one link.
     const more = posts('grid', { showReadMore: true, readMoreLabel: 'Keep reading' });
     expect(more.match(/<span class="posts__more[^"]*" aria-hidden="true">Keep reading<\/span>/g)).toHaveLength(4);
@@ -1906,7 +2411,15 @@ describe('the Posts section and Featured post (#2626)', () => {
       { entryId: 'en_draft', title: 'Unfinished draft', publishedAt: '2026-04-01', draft: true }
     ]);
     const home = s.site.homePageId;
-    s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.posts', variants: { layout: 'featured' }, props: { heading: 'From the studio' } } as never]).state;
+    s = applyOperations(s, [
+      {
+        type: 'node.insert',
+        owner: { kind: 'page', id: home },
+        componentId: 'blog.posts',
+        variants: { layout: 'featured' },
+        props: { heading: 'From the studio' }
+      } as never
+    ]).state;
     const out = await renderRoute(s, home);
     const section = /<section class="posts\b[\s\S]*?<\/section>/.exec(out)![0];
     expect(section).toMatch(classed('posts--layout-featured'));

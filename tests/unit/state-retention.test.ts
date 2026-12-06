@@ -75,7 +75,9 @@ describe('what a project keeps of states it has left (#1038)', () => {
       const [edited, other] = home.rootIds.filter((id) => home.nodes[id].kind === 'instance');
       generate(a);
       // An edit of one placement copies its page: the other placements are new objects holding the same values.
-      const next = frozen(applyOperations(a, [{ type: 'node.rename', owner: { kind: 'page', id: home.id }, nodeId: edited, name: 'Edited' }]).state);
+      const next = frozen(
+        applyOperations(a, [{ type: 'node.rename', owner: { kind: 'page', id: home.id }, nodeId: edited, name: 'Edited' }]).state
+      );
       expect(next.pages[home.id].nodes[other]).not.toBe(home.nodes[other]);
       generate(next);
       return { ref: new WeakRef((home.nodes[other] as { props: object }).props), next };

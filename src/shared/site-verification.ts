@@ -8,7 +8,13 @@ import type { SiteDoc, SiteVerification } from './types';
 
 /** The services a site can be verified with, in the order Site settings lists them, each with its tag's name. */
 export const VERIFICATION_SERVICES = [
-  { id: 'google', name: 'Google Search Console', short: 'Google', meta: 'google-site-verification', example: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' },
+  {
+    id: 'google',
+    name: 'Google Search Console',
+    short: 'Google',
+    meta: 'google-site-verification',
+    example: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2'
+  },
   { id: 'bing', name: 'Bing Webmaster Tools', short: 'Bing', meta: 'msvalidate.01', example: '0123456789ABCDEF0123456789ABCDEF' }
 ] as const;
 
@@ -34,8 +40,10 @@ export const verificationService = (id: VerificationServiceId): VerificationServ
 function codeProblem(service: VerificationService, code: string): string | null {
   // The TXT record a service gives for verifying a domain by DNS names its tag, then "=" and the code: that code
   // proves nothing in a page's <meta> tag, which needs the HTML tag method's own.
-  if (VERIFICATION_SERVICES.some((s) => code.toLowerCase().startsWith(`${s.meta}=`))) return `This is a DNS record, which goes in your domain’s settings. For the website, choose the HTML tag method in ${service.name} and paste its <meta> tag.`;
-  if (code.length > VERIFICATION_CODE_MAX || !CODE.test(code) || VITE_MARKER.test(code)) return `A ${service.name} verification code is letters and digits, such as ${service.example}. Paste the code, or the whole <meta> tag ${service.name} gives.`;
+  if (VERIFICATION_SERVICES.some((s) => code.toLowerCase().startsWith(`${s.meta}=`)))
+    return `This is a DNS record, which goes in your domain’s settings. For the website, choose the HTML tag method in ${service.name} and paste its <meta> tag.`;
+  if (code.length > VERIFICATION_CODE_MAX || !CODE.test(code) || VITE_MARKER.test(code))
+    return `A ${service.name} verification code is letters and digits, such as ${service.example}. Paste the code, or the whole <meta> tag ${service.name} gives.`;
   return null;
 }
 
@@ -83,7 +91,8 @@ export function readVerification(id: VerificationServiceId, input: string): { co
   const name = (attrs.get('name') ?? '').trim().toLowerCase();
   const other = VERIFICATION_SERVICES.find((s) => s.id !== id && s.meta === name);
   if (other) return { problem: `This is the tag ${other.name} gives. Paste it into ${other.name}’s field.` };
-  if (name !== service.meta || [...attrs.keys()].some((k) => k !== 'name' && k !== 'content')) return { problem: `This is not ${service.name}’s tag. Paste its ${tag} tag, or only the code in its content.` };
+  if (name !== service.meta || [...attrs.keys()].some((k) => k !== 'name' && k !== 'content'))
+    return { problem: `This is not ${service.name}’s tag. Paste its ${tag} tag, or only the code in its content.` };
   const code = (attrs.get('content') ?? '').trim();
   if (!code) return { problem: `The tag has no code in its content. Paste the tag ${service.name} gives, or only its code.` };
   const problem = codeProblem(service, code);
@@ -131,14 +140,23 @@ export function verificationSet(site: Pick<SiteDoc, 'verification'>): Verificati
 export function verificationProblems(site: Pick<SiteDoc, 'verification'>): Array<{ field: string; message: string }> {
   const v: unknown = site.verification;
   if (v === undefined) return [];
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return [{ field: 'verification', message: 'The site’s search engine verification is not a set of codes, so the website is built without it.' }];
+  if (!v || typeof v !== 'object' || Array.isArray(v))
+    return [
+      { field: 'verification', message: 'The site’s search engine verification is not a set of codes, so the website is built without it.' }
+    ];
   const unusable = verificationSet(site)
     .filter((id) => !verificationCode(site, id))
-    .map((id) => ({ field: `verification.${id}`, message: `${verificationService(id).name} has no verification code it can use, so the website is built without it. Enter its code in Site settings.` }));
+    .map((id) => ({
+      field: `verification.${id}`,
+      message: `${verificationService(id).name} has no verification code it can use, so the website is built without it. Enter its code in Site settings.`
+    }));
   // A service Builder does not offer (a misspelt key) writes no tag.
   const unknown = Object.keys(v)
     .filter((k) => !VERIFICATION_SERVICES.some((s) => s.id === k))
-    .map((k) => ({ field: `verification.${k}`, message: `“${k}” is not a search engine Builder verifies with, so the website writes no tag for it. Search engine verification takes ${VERIFICATION_SERVICES.map((s) => s.name).join(' and ')}.` }));
+    .map((k) => ({
+      field: `verification.${k}`,
+      message: `“${k}” is not a search engine Builder verifies with, so the website writes no tag for it. Search engine verification takes ${VERIFICATION_SERVICES.map((s) => s.name).join(' and ')}.`
+    }));
   return [...unusable, ...unknown];
 }
 

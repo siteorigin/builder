@@ -4,7 +4,19 @@
  * site settings, the shared header and footer, and the derived color tokens in step.
  */
 import { z } from 'zod';
-import { APPEAR_PRESETS, COLOR_SCHEME_MODES, MOTION_SPEEDS, PAGE_TRANSITIONS, type InstanceNode, type MotionSpeed, type PageTransition, type SiteMotion, type LinkValue, type ListItem, type ProjectState } from '@shared/types';
+import {
+  APPEAR_PRESETS,
+  COLOR_SCHEME_MODES,
+  MOTION_SPEEDS,
+  PAGE_TRANSITIONS,
+  type InstanceNode,
+  type MotionSpeed,
+  type PageTransition,
+  type SiteMotion,
+  type LinkValue,
+  type ListItem,
+  type ProjectState
+} from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { importedFontStack, projectFontFamilies, stackLeadsWith } from '@shared/fonts';
 import { contrastBetween, evaluatePairs, isFailing, pairsOf, relativeLuminance } from '@shared/contrast';
@@ -12,7 +24,17 @@ import { colorSchemeMode, hasDarkPalette } from '@shared/color-scheme';
 import { siteMotion } from '@shared/motion';
 import { effectiveMotion } from '@catalogue/motion';
 import { parseColor } from '@shared/color';
-import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, darkSection, harmonizePalette, onBrandFor, paletteChanges, paletteSeed, strongShade } from '@shared/palette';
+import {
+  PALETTE_MOODS,
+  PALETTE_MOOD_INFO,
+  darkPins,
+  darkSection,
+  harmonizePalette,
+  onBrandFor,
+  paletteChanges,
+  paletteSeed,
+  strongShade
+} from '@shared/palette';
 import { fontFamilies, installedFonts, resolveFontStack } from '@catalogue/fonts';
 import { FONT_LIBRARY, type LibraryFamily } from '@catalogue/font-library';
 import { effectiveTokens } from '@engine/effective-tokens';
@@ -26,7 +48,17 @@ import { detailPlaces } from '@engine/business-details';
 import { isLanguageCode, siteLanguage, translationGroup } from '@shared/languages';
 import { NOT_FOUND_LIMITS, NOT_FOUND_TEXT_KEYS, ownVisitorText, ownVisitorTextFor } from '@shared/visitor-text';
 import { checkSiteUrl } from '@shared/public-url';
-import { BRAND_PROP, COPYRIGHT_PROP, TAGLINE_PROP, brandLabel, brandPlacements, followsSiteDescription, followsSiteName, siteNameText, taglinePlacements } from '@shared/site-name';
+import {
+  BRAND_PROP,
+  COPYRIGHT_PROP,
+  TAGLINE_PROP,
+  brandLabel,
+  brandPlacements,
+  followsSiteDescription,
+  followsSiteName,
+  siteNameText,
+  taglinePlacements
+} from '@shared/site-name';
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
@@ -73,13 +105,14 @@ export type BrandArgs = z.infer<typeof BRAND_ARGS>;
  * general tool set stays inside the room its window keeps for reads.
  */
 export const BRAND_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, and the site\'s public address, language and link preview image. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
+  "Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, and the site's public address, language and link preview image. Send only what changes. Fonts are the installed ones or the font library's, which choosing adds; an error lists the choices.";
 
 /** A focused run's description, with the site settings its tool also sets (#1950). */
 export const BRAND_FOCUSED_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
+  "Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, the site's public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu's order and the not-found page's wording. Send only what changes. Fonts are the installed ones or the font library's, which choosing adds; an error lists the choices.";
 
-export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), site motion, the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
+export const BRAND_BRIEF =
+  'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), site motion, the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
 
 /** The themes a site can switch to: every installed pack but its own theme and development fixtures. */
 export function brandThemes(state: Pick<ProjectState, 'site'>) {
@@ -112,7 +145,15 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
   return {
     type: 'object',
     properties: {
-      ...(themes.length ? { theme: { type: 'string', enum: themes.map((t) => t.id), description: `Switch the site's design; content stays. ${themes.map((t) => `${t.id}: ${t.description}`).join(' ')}` } } : {}),
+      ...(themes.length
+        ? {
+            theme: {
+              type: 'string',
+              enum: themes.map((t) => t.id),
+              description: `Switch the site's design; content stays. ${themes.map((t) => `${t.id}: ${t.description}`).join(' ')}`
+            }
+          }
+        : {}),
       siteName: { type: 'string', maxLength: 80 },
       tagline: { type: 'string', maxLength: 200 },
       description: { type: 'string', maxLength: 320, description: 'Search engine description of the site.' },
@@ -128,18 +169,24 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
       typeScale: {
         type: 'string',
         enum: [...TYPE_SCALE_CHOICES],
-        description: "Sizes of every heading and text style at once; fonts are kept. compact: modest and dense. balanced: clear steps, for most sites. editorial: large headings, roomy reading text. bold-display: dramatic headlines. theme: the theme's own sizes."
+        description:
+          "Sizes of every heading and text style at once; fonts are kept. compact: modest and dense. balanced: clear steps, for most sites. editorial: large headings, roomy reading text. bold-display: dramatic headlines. theme: the theme's own sizes."
       },
       motionEntrance: {
         type: 'string',
         enum: [...MOTION_ENTRANCE_CHOICES],
-        description: 'How page sections enter unless they or their design choose. "none" turns motion off. "" removes the site\'s own style, so it follows its theme\'s default again.'
+        description:
+          'How page sections enter unless they or their design choose. "none" turns motion off. "" removes the site\'s own style, so it follows its theme\'s default again.'
       },
       motionSpeed: { type: 'string', enum: [...MOTION_SPEEDS], description: 'Of every entrance.' },
       pageTransition: { type: 'string', enum: [...PAGE_TRANSITIONS], description: 'Between pages.' },
       contactEmail: { type: 'string', maxLength: 120 },
       contactPhone: { type: 'string', maxLength: 30 },
-      copyright: { type: 'string', maxLength: 200, description: 'Footer copyright line; {year} is this year. Follows the site name if omitted.' },
+      copyright: {
+        type: 'string',
+        maxLength: 200,
+        description: 'Footer copyright line; {year} is this year. Follows the site name if omitted.'
+      },
       baseUrl: { type: 'string', maxLength: 200, description: 'Public URL or /folder. "" clears it.' },
       language: { type: 'string', maxLength: 20, description: 'Language code, such as "en".' },
       socialImage: { type: 'string', maxLength: 200, description: 'Link preview image assetId. "" removes it.' },
@@ -148,14 +195,26 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
             colorScheme: {
               type: 'string',
               enum: [...COLOR_SCHEME_MODES],
-              description: 'Dark palette: none (single), for devices set to dark (system), or that plus a header Light/Dark switch (toggle).'
+              description:
+                'Dark palette: none (single), for devices set to dark (system), or that plus a header Light/Dark switch (toggle).'
             },
             regenerateDarkPalette: { type: 'boolean', description: 'Remake the dark colors from the light ones.' },
             favicon: { type: 'string', maxLength: 200, description: 'Browser tab icon assetId. "" removes it.' },
             direction: { type: 'string', enum: ['auto', 'ltr', 'rtl'], description: 'auto follows the language.' },
             headerMenuOrder: { type: 'string', enum: ['own', 'follow'], description: 'follow: page links keep the page order.' },
-            ...(offersLanguageSelector(state) ? { languageSelector: { type: 'boolean', description: 'A bar above the header on pages with linked translations, leading to each published version.' } } : {}),
-            notFoundHeading: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundHeading, description: 'Not-found page wording, in the site language; "" restores a default.' },
+            ...(offersLanguageSelector(state)
+              ? {
+                  languageSelector: {
+                    type: 'boolean',
+                    description: 'A bar above the header on pages with linked translations, leading to each published version.'
+                  }
+                }
+              : {}),
+            notFoundHeading: {
+              type: 'string',
+              maxLength: NOT_FOUND_LIMITS.notFoundHeading,
+              description: 'Not-found page wording, in the site language; "" restores a default.'
+            },
             notFoundMessage: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundMessage },
             notFoundLinkLabel: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundLinkLabel }
           }
@@ -177,25 +236,41 @@ const SYSTEM_FONTS = ['system-ui', 'Georgia', 'ui-serif', 'ui-monospace'];
  * families the font library ships that the project has yet to add (#2284), which choosing adds.
  */
 export function installedFontNames(state: ProjectState): string[] {
-  return [...new Set([...installedFonts(state).map((f) => f.name), ...projectFontFamilies(state).map((f) => f.family), ...SYSTEM_FONTS, ...libraryFamiliesToAdd(state).map((f) => f.name)])];
+  return [
+    ...new Set([
+      ...installedFonts(state).map((f) => f.name),
+      ...projectFontFamilies(state).map((f) => f.family),
+      ...SYSTEM_FONTS,
+      ...libraryFamiliesToAdd(state).map((f) => f.name)
+    ])
+  ];
 }
 
-const fontKey = (name: string) => name.trim().replace(/^['"]|['"]$/g, '').replace(/\s+/g, ' ').toLowerCase();
+const fontKey = (name: string) =>
+  name
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
 
 /**
  * The families the font library ships (#2284) that the site can't draw yet: neither the project's own fonts nor its
  * theme's. Choosing one adds its files and licence to the project, as the font picker does.
  */
 export function libraryFamiliesToAdd(state: ProjectState): LibraryFamily[] {
-  const have = new Set([...installedFonts(state).flatMap((f) => [f.name, f.family]), ...projectFontFamilies(state).map((f) => f.family)].map(fontKey));
+  const have = new Set(
+    [...installedFonts(state).flatMap((f) => [f.name, f.family]), ...projectFontFamilies(state).map((f) => f.family)].map(fontKey)
+  );
   return FONT_LIBRARY.filter((f) => !have.has(fontKey(f.name)));
 }
 
 /** A family the font library ships that the site can't draw yet, by the name a font choice gives it. */
-const libraryFamilyToAdd = (state: ProjectState, name: string): LibraryFamily | undefined => libraryFamiliesToAdd(state).find((f) => fontKey(f.name) === fontKey(name));
+const libraryFamilyToAdd = (state: ProjectState, name: string): LibraryFamily | undefined =>
+  libraryFamiliesToAdd(state).find((f) => fontKey(f.name) === fontKey(name));
 
 /** Why a request that can't add fonts can't use a family of the font library. */
-const cannotAdd = (f: LibraryFamily) => `${f.name} is in the font library but not in this project yet, and this request cannot add fonts. Choose an installed font, or ask the user to add ${f.name} from the font picker in Site styles.`;
+const cannotAdd = (f: LibraryFamily) =>
+  `${f.name} is in the font library but not in this project yet, and this request cannot add fonts. Choose an installed font, or ask the user to add ${f.name} from the font picker in Site styles.`;
 
 /**
  * Add the font library's families an edit batch's font choices name (#2284) before the batch is applied, as runs of
@@ -204,23 +279,48 @@ const cannotAdd = (f: LibraryFamily) => `${f.name} is in the font library but no
  * revision the batch now applies on (past the families' own change), or the refusal to send back, with nothing of the
  * batch applied.
  */
-export async function addLibraryFontsFor(ops: EditOperation[], expectedRevision: number, host: ToolHost): Promise<{ ok: true; revision: number; ops: EditOperation[]; families: string[] } | { ok: false; outcome: ToolOutcome }> {
+export async function addLibraryFontsFor(
+  ops: EditOperation[],
+  expectedRevision: number,
+  host: ToolHost
+): Promise<{ ok: true; revision: number; ops: EditOperation[]; families: string[] } | { ok: false; outcome: ToolOutcome }> {
   const state = host.state();
   const stacks: string[] = [];
   for (const op of ops) {
     if (op.type !== 'token.set' && op.type !== 'token.create') continue;
     const v: unknown = op.value;
     if (typeof v === 'string') stacks.push(v);
-    else if (v && typeof v === 'object' && typeof (v as { family?: unknown }).family === 'string') stacks.push((v as { family: string }).family);
+    else if (v && typeof v === 'object' && typeof (v as { family?: unknown }).family === 'string')
+      stacks.push((v as { family: string }).family);
   }
-  const wanted = [...new Map(stacks.flatMap(fontFamilies).map((n) => libraryFamilyToAdd(state, n)).filter((f): f is LibraryFamily => !!f).map((f) => [f.id, f])).values()];
+  const wanted = [
+    ...new Map(
+      stacks
+        .flatMap(fontFamilies)
+        .map((n) => libraryFamilyToAdd(state, n))
+        .filter((f): f is LibraryFamily => !!f)
+        .map((f) => [f.id, f])
+    ).values()
+  ];
   if (!wanted.length) return { ok: true, revision: expectedRevision, ops: [], families: [] };
   const refuse = (outcome: ToolOutcome) => ({ ok: false as const, outcome });
-  if (!host.addLibraryFont) return refuse(toolError('SCOPE_MISMATCH', `${wanted.map(cannotAdd).join(' ')} Nothing in this batch was applied.`, { recoverable: true, revision: host.revision() }));
+  if (!host.addLibraryFont)
+    return refuse(
+      toolError('SCOPE_MISMATCH', `${wanted.map(cannotAdd).join(' ')} Nothing in this batch was applied.`, {
+        recoverable: true,
+        revision: host.revision()
+      })
+    );
   // A batch that would be refused for its revision or its reach adds nothing first: the fonts land only for an edit
   // that can follow them.
   if (expectedRevision !== host.revision())
-    return refuse(toolError('STALE_REVISION', `Expected revision ${expectedRevision} but the project is at ${host.revision()}. Nothing in this batch was applied: read the latest state and try again.`, { revision: host.revision() }));
+    return refuse(
+      toolError(
+        'STALE_REVISION',
+        `Expected revision ${expectedRevision} but the project is at ${host.revision()}. Nothing in this batch was applied: read the latest state and try again.`,
+        { revision: host.revision() }
+      )
+    );
   const reach = host.outsideReach?.(ops);
   if (reach) return refuse(toolError('SCOPE_MISMATCH', reach, { revision: host.revision() }));
   const added: EditOperation[] = [];
@@ -228,12 +328,28 @@ export async function addLibraryFontsFor(ops: EditOperation[], expectedRevision:
   const landed: string[] = [];
   for (const f of wanted) {
     const r = await host.addLibraryFont(f.id);
-    if (!r.ok) return refuse({ ok: false, content: { revision: r.revision, error: { ...r.error, message: `${f.name} could not be added from the font library, so nothing in this batch was applied: ${r.error.message}` } } });
+    if (!r.ok)
+      return refuse({
+        ok: false,
+        content: {
+          revision: r.revision,
+          error: {
+            ...r.error,
+            message: `${f.name} could not be added from the font library, so nothing in this batch was applied: ${r.error.message}`
+          }
+        }
+      });
     added.push(...r.ops);
     if (r.ops.length) landed.push(r.family);
     // Its files matched a family the project already has under a name of the author's own: the batch names that one.
     if (fontKey(r.family) !== fontKey(f.name))
-      return refuse(toolError('INVALID_ARGUMENT', `${f.name} is in this project as "${r.family}", the name the author gave its files. Nothing in this batch was applied: send it again naming "${r.family}" (font stack ${r.stack}).`, { recoverable: true, revision: host.revision() }));
+      return refuse(
+        toolError(
+          'INVALID_ARGUMENT',
+          `${f.name} is in this project as "${r.family}", the name the author gave its files. Nothing in this batch was applied: send it again naming "${r.family}" (font stack ${r.stack}).`,
+          { recoverable: true, revision: host.revision() }
+        )
+      );
   }
   return { ok: true, revision: host.revision(), ops: added, families: [...new Set(landed)] };
 }
@@ -275,7 +391,12 @@ export function contrastRatio(a: RGB, b: RGB): number {
 export function derivedBrandTokens(brand: string, onInverse: string): Record<string, string> {
   const base = toHex(parseHex(brand)!);
   const onBrand = onBrandFor(base);
-  return { 'color.brand': base, 'color.brand-strong': strongShade(base, onBrand), 'color.on-brand': onBrand, 'color.inverse': darkSection(base, onInverse) };
+  return {
+    'color.brand': base,
+    'color.brand-strong': strongShade(base, onBrand),
+    'color.on-brand': onBrand,
+    'color.inverse': darkSection(base, onInverse)
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -304,13 +425,20 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   const issues: FieldIssue[] = [];
   const ops: EditOperation[] = [];
   const warnings: string[] = [];
-  if (!Object.values(args).some((v) => v !== undefined)) return fieldError([{ field: 'arguments', message: 'send at least one brand field' }], 'Nothing was applied.');
+  if (!Object.values(args).some((v) => v !== undefined))
+    return fieldError([{ field: 'arguments', message: 'send at least one brand field' }], 'Nothing was applied.');
 
   // A theme switch goes first, and everything else in the call is worked out against the new theme (its fonts, its
   // colors, its text styles), so the batch reads as one change.
   if (args.theme !== undefined && args.theme !== state.site.themeId) {
     const choices = brandThemes(state);
-    if (!choices.some((t) => t.id === args.theme)) issues.push({ field: 'theme', message: choices.length ? `"${args.theme}" is not an installed theme. Use one of: ${choices.map((t) => t.id).join(', ')}` : `"${args.theme}" is not an installed theme, and there is no other theme to switch to.` });
+    if (!choices.some((t) => t.id === args.theme))
+      issues.push({
+        field: 'theme',
+        message: choices.length
+          ? `"${args.theme}" is not an installed theme. Use one of: ${choices.map((t) => t.id).join(', ')}`
+          : `"${args.theme}" is not an installed theme, and there is no other theme to switch to.`
+      });
     else {
       const op: EditOperation = { type: 'theme.apply', themeId: args.theme };
       try {
@@ -327,7 +455,11 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   // turned off in the same call still keeps its colors, for when it is turned on again; only one left on is checked.
   const mode = colorSchemeMode(state.tokens);
   const nextMode = args.colorScheme ?? mode;
-  if (args.regenerateDarkPalette && nextMode === 'single') issues.push({ field: 'regenerateDarkPalette', message: 'this site has one palette, so there is no dark palette to make. Send colorScheme "system" or "toggle" with it' });
+  if (args.regenerateDarkPalette && nextMode === 'single')
+    issues.push({
+      field: 'regenerateDarkPalette',
+      message: 'this site has one palette, so there is no dark palette to make. Send colorScheme "system" or "toggle" with it'
+    });
   const keepsDark = hasDarkPalette(state.tokens) && !args.regenerateDarkPalette;
   const showsDark = keepsDark && nextMode !== 'single';
 
@@ -336,70 +468,126 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     if (tokens.has(tokenId) && tokens.get(tokenId)!.value !== value) ops.push({ type: 'token.set', tokenId, value });
   };
   const base = args.brandColor === undefined ? null : parseHex(args.brandColor);
-  if (args.brandColor !== undefined && !base) issues.push({ field: 'brandColor', message: `"${args.brandColor}" is not a hex color such as #1f5a4c` });
+  if (args.brandColor !== undefined && !base)
+    issues.push({ field: 'brandColor', message: `"${args.brandColor}" is not a hex color such as #1f5a4c` });
   const accent = args.accentColor === undefined ? null : parseHex(args.accentColor);
-  if (args.accentColor !== undefined && !accent) issues.push({ field: 'accentColor', message: `"${args.accentColor}" is not a hex color such as #d98f48` });
+  if (args.accentColor !== undefined && !accent)
+    issues.push({ field: 'accentColor', message: `"${args.accentColor}" is not a hex color such as #d98f48` });
   if (args.paletteMood !== undefined) {
     // The whole palette from the brand, checked against every pair the theme sets: it replaces the four derived colors.
     const list = [...tokens.values()];
     const seed = base ? toHex(base) : args.brandColor === undefined ? paletteSeed(list) : null;
-    if (args.brandColor === undefined && !seed) issues.push({ field: 'brandColor', message: "this site's brand color cannot be read; send brandColor with the palette mood" });
+    if (args.brandColor === undefined && !seed)
+      issues.push({ field: 'brandColor', message: "this site's brand color cannot be read; send brandColor with the palette mood" });
     if (seed && (args.accentColor === undefined || accent)) {
       const pairs = getTheme(state.site.themeId).contrastPairs ?? [];
-      const palette = harmonizePalette({ brand: seed, mood: args.paletteMood, tokens: list, pairs, accent: accent ? toHex(accent) : undefined });
+      const palette = harmonizePalette({
+        brand: seed,
+        mood: args.paletteMood,
+        tokens: list,
+        pairs,
+        accent: accent ? toHex(accent) : undefined
+      });
       const unreadable = palette.unreadable;
       // The accent is named only when it is what every unreadable pair hangs on, colors that follow it in the palette included.
-      const proposed = list.map((t) => (Object.hasOwn(palette.values, t.id) && t.id !== 'color.accent' ? { ...t, value: palette.values[t.id as keyof typeof palette.values]! } : t));
+      const proposed = list.map((t) =>
+        Object.hasOwn(palette.values, t.id) && t.id !== 'color.accent'
+          ? { ...t, value: palette.values[t.id as keyof typeof palette.values]! }
+          : t
+      );
       const accentPairs = new Set(pairsOf(pairs, 'color.accent', proposed).map((p) => p.id));
       const byAccent = !!accent && unreadable.every((r) => accentPairs.has(r.pair.id));
       const named = unreadable.map((r) => `${r.pair.use.toLowerCase()}${r.status === 'unknown' ? ' (cannot be checked)' : ''}`).join(', ');
-      if (unreadable.length) issues.push({ field: byAccent ? 'accentColor' : 'paletteMood', message: `no ${args.paletteMood} palette keeps ${named} readable in this theme${byAccent ? ' with this accent color; send a lighter accentColor, or leave it out and one is made' : ''}` });
+      if (unreadable.length)
+        issues.push({
+          field: byAccent ? 'accentColor' : 'paletteMood',
+          message: `no ${args.paletteMood} palette keeps ${named} readable in this theme${byAccent ? ' with this accent color; send a lighter accentColor, or leave it out and one is made' : ''}`
+        });
       else {
         // Only what the site does not show already: a link that still lands on the palette's color keeps following.
         const changes = paletteChanges(list, palette.values);
         for (const [id, v] of changes) setToken(id, v);
         // A dark palette visitors see keeps showing what it does: the colors it took from the light ones keep their present values.
         if (keepsDark) {
-          for (const [tokenId, value] of darkPins(list, state.tokens.darkOverrides, changes.map(([id]) => id))) ops.push({ type: 'token.set', tokenId, value, scheme: 'dark' });
+          for (const [tokenId, value] of darkPins(
+            list,
+            state.tokens.darkOverrides,
+            changes.map(([id]) => id)
+          ))
+            ops.push({ type: 'token.set', tokenId, value, scheme: 'dark' });
         }
-        if (palette.adjusted) warnings.push(`${seed} was made ${relativeLuminance(asRgb(parseHex(palette.brand)!)) > relativeLuminance(asRgb(parseHex(seed)!)) ? 'lighter' : 'darker'} (${palette.brand}) so brand-colored links stay readable on the page, cards and sections; no page color can carry it as it was.`);
-        if (palette.page === 'dark') warnings.push(`With ${palette.brand}, this theme's colors read only on dark backgrounds, so the site's backgrounds are now dark.`);
+        if (palette.adjusted)
+          warnings.push(
+            `${seed} was made ${relativeLuminance(asRgb(parseHex(palette.brand)!)) > relativeLuminance(asRgb(parseHex(seed)!)) ? 'lighter' : 'darker'} (${palette.brand}) so brand-colored links stay readable on the page, cards and sections; no page color can carry it as it was.`
+          );
+        if (palette.page === 'dark')
+          warnings.push(
+            `With ${palette.brand}, this theme's colors read only on dark backgrounds, so the site's backgrounds are now dark.`
+          );
         if (showsDark) {
           // Measured on the dark palette as the batch leaves it, against the theme now in use, beside how it read before the call.
           const before = host.state();
           // Only pairs that read before and do not now: one that could not be measured before has no change to report.
-          const was = new Set(evaluatePairs(effectiveTokens(before, 'dark'), getTheme(before.site.themeId).contrastPairs ?? []).filter((r) => r.status !== 'pass').map((r) => r.pair.id));
+          const was = new Set(
+            evaluatePairs(effectiveTokens(before, 'dark'), getTheme(before.site.themeId).contrastPairs ?? [])
+              .filter((r) => r.status !== 'pass')
+              .map((r) => r.pair.id)
+          );
           let fresh: string[] = [];
           try {
-            const after = applyOperations(state, ops.filter((o) => o.type === 'token.set')).state;
-            fresh = evaluatePairs(effectiveTokens(after, 'dark'), pairs).filter((r) => isFailing(r) && !was.has(r.pair.id)).map((r) => r.pair.use.toLowerCase());
+            const after = applyOperations(
+              state,
+              ops.filter((o) => o.type === 'token.set')
+            ).state;
+            fresh = evaluatePairs(effectiveTokens(after, 'dark'), pairs)
+              .filter((r) => isFailing(r) && !was.has(r.pair.id))
+              .map((r) => r.pair.use.toLowerCase());
           } catch {
             // The batch is checked as a whole when it is applied; a refusal there says why.
           }
           const remake = 'regenerateDarkPalette: true makes the dark colors again from the new palette.';
-          warnings.push(fresh.length ? `The dark palette kept its colors, and ${fresh.length === 1 ? 'one pair there is' : `${fresh.length} pairs there are`} now hard to read (${fresh.join(', ')}). ${remake}` : `The dark palette kept its colors. ${remake}`);
+          warnings.push(
+            fresh.length
+              ? `The dark palette kept its colors, and ${fresh.length === 1 ? 'one pair there is' : `${fresh.length} pairs there are`} now hard to read (${fresh.join(', ')}). ${remake}`
+              : `The dark palette kept its colors. ${remake}`
+          );
         }
       }
     }
   } else {
     if (base) {
-      for (const [id, v] of Object.entries(derivedBrandTokens(args.brandColor!, resolvedColor(tokens, 'color.on-inverse') || '#ffffff'))) setToken(id, v);
+      for (const [id, v] of Object.entries(derivedBrandTokens(args.brandColor!, resolvedColor(tokens, 'color.on-inverse') || '#ffffff')))
+        setToken(id, v);
       // The page background may be saved in any form a colour takes (a name, rgb()): only an opaque one is measured.
       const page = parseColor(resolvedColor(tokens, 'color.background'));
       const bg: RGB | null = page && page.a === 1 ? [page.r, page.g, page.b] : null;
-      if (bg && contrastRatio(base, bg) < 3) warnings.push(`${args.brandColor} has low contrast on the page background (${contrastRatio(base, bg).toFixed(1)}:1), so brand-colored text and icons may be hard to read.`);
+      if (bg && contrastRatio(base, bg) < 3)
+        warnings.push(
+          `${args.brandColor} has low contrast on the page background (${contrastRatio(base, bg).toFixed(1)}:1), so brand-colored text and icons may be hard to read.`
+        );
     }
     if (accent) setToken('color.accent', toHex(accent));
   }
   // The font library's families chosen (#2284): added once the whole call checks out, each token then set to the stack
   // the project names it by, in its place among the call's changes.
   const fromLibrary: Array<{ at: number; family: LibraryFamily }> = [];
-  for (const [field, tokenId] of [['headingFont', 'font.display'], ['bodyFont', 'font.body']] as const) {
+  for (const [field, tokenId] of [
+    ['headingFont', 'font.display'],
+    ['bodyFont', 'font.body']
+  ] as const) {
     const name = args[field];
     if (name === undefined) continue;
     const font = fontStackFor(state, name);
     const current = state.tokens.overrides[tokenId];
-    const unknownKind = projectFontFamilies(state).find((f) => !f.category && f.family.toLowerCase() === name.trim().replace(/^['"]|['"]$/g, '').toLowerCase());
+    const unknownKind = projectFontFamilies(state).find(
+      (f) =>
+        !f.category &&
+        f.family.toLowerCase() ===
+          name
+            .trim()
+            .replace(/^['"]|['"]$/g, '')
+            .toLowerCase()
+    );
     const library = 'error' in font ? libraryFamilyToAdd(state, name) : undefined;
     if (library && !host.addLibraryFont) issues.push({ field, message: cannotAdd(library) });
     else if (library) {
@@ -416,12 +604,18 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     // The scale keeps each style's font, so a font changed in this same call still shows in every style.
     const scale = typeScaleOps([...tokens.values()], themeTokens, state.tokens.overrides, args.typeScale);
     const names = scale.unscalable.map((id) => `"${tokens.get(id)?.label ?? id}"`).join(', ');
-    if (!scaleRoles(themeTokens, [...tokens.values()]).length) issues.push({ field: 'typeScale', message: "this site's theme has none of the text styles a type scale sets" });
-    else if (scale.unscalable.length) issues.push({ field: 'typeScale', message: `${names} ${scale.unscalable.length === 1 ? 'has' : 'have'} a font or letter case that cannot be kept; the user can fix ${scale.unscalable.length === 1 ? 'it' : 'them'} in Site styles` });
+    if (!scaleRoles(themeTokens, [...tokens.values()]).length)
+      issues.push({ field: 'typeScale', message: "this site's theme has none of the text styles a type scale sets" });
+    else if (scale.unscalable.length)
+      issues.push({
+        field: 'typeScale',
+        message: `${names} ${scale.unscalable.length === 1 ? 'has' : 'have'} a font or letter case that cannot be kept; the user can fix ${scale.unscalable.length === 1 ? 'it' : 'them'} in Site styles`
+      });
     else ops.push(...scale.ops);
   }
   // After every light color the call sets, so a dark palette made now (the first time, or remade) is made from them.
-  if (nextMode !== mode || args.regenerateDarkPalette) ops.push({ type: 'token.setColorScheme', mode: nextMode, ...(args.regenerateDarkPalette ? { regenerate: true } : {}) });
+  if (nextMode !== mode || args.regenerateDarkPalette)
+    ops.push({ type: 'token.setColorScheme', mode: nextMode, ...(args.regenerateDarkPalette ? { regenerate: true } : {}) });
   // The site's motion style, the one Site styles sets (#3499): what the call leaves out stays as the site shows it (its
   // own style, else its theme's default, after any theme switch above), so a speed alone keeps the entrance and the page
   // transition, and a new style without one changes no section's entrance. Asking for what the theme already gives
@@ -431,8 +625,10 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     const shown = effectiveMotion(state);
     if (args.motionEntrance === '') {
       for (const field of ['motionSpeed', 'pageTransition'] as const)
-        if (args[field] !== undefined) issues.push({ field, message: 'leave it out when motionEntrance is "", which removes the site\'s own motion style' });
-      if (args.motionSpeed === undefined && args.pageTransition === undefined && state.tokens.motion !== undefined) ops.push({ type: 'token.setMotion', motion: null });
+        if (args[field] !== undefined)
+          issues.push({ field, message: 'leave it out when motionEntrance is "", which removes the site\'s own motion style' });
+      if (args.motionSpeed === undefined && args.pageTransition === undefined && state.tokens.motion !== undefined)
+        ops.push({ type: 'token.setMotion', motion: null });
     } else {
       const pageTransition = args.pageTransition ?? shown?.pageTransition ?? 'none';
       const next: SiteMotion = {
@@ -445,13 +641,24 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       // standard speed and pages that change at once) is no change.
       const asksStyle = args.motionEntrance !== undefined || args.motionSpeed !== undefined;
       const was = own ?? (asksStyle && shown ? undefined : (shown ?? { entrance: 'none', speed: 'standard' }));
-      if (next.entrance !== was?.entrance || next.speed !== was?.speed || next.pageTransition !== was?.pageTransition) ops.push({ type: 'token.setMotion', motion: next });
+      if (next.entrance !== was?.entrance || next.speed !== was?.speed || next.pageTransition !== was?.pageTransition)
+        ops.push({ type: 'token.setMotion', motion: next });
     }
   }
   // A dark palette turned on again brings back the colors it had (src/pipeline/apply.ts tokenSetColorScheme).
   const darkKept = state.tokens.darkOverrides;
-  if (mode === 'single' && nextMode !== 'single' && !args.regenerateDarkPalette && !state.tokens.darkPending && darkKept && typeof darkKept === 'object' && Object.keys(darkKept).length)
-    warnings.push("The dark palette came back with its own colors from when it was last on; any it takes from the light palette show today's. regenerateDarkPalette: true makes them all again from the light ones.");
+  if (
+    mode === 'single' &&
+    nextMode !== 'single' &&
+    !args.regenerateDarkPalette &&
+    !state.tokens.darkPending &&
+    darkKept &&
+    typeof darkKept === 'object' &&
+    Object.keys(darkKept).length
+  )
+    warnings.push(
+      "The dark palette came back with its own colors from when it was last on; any it takes from the light palette show today's. regenerateDarkPalette: true makes them all again from the light ones."
+    );
 
   const contactLink = (field: 'contactEmail' | 'contactPhone', value: string | undefined, type: 'email' | 'tel'): LinkValue | null => {
     if (value === undefined) return null;
@@ -486,7 +693,16 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
   // How the site is found and shared, set with the brand so a rebrand ships complete.
   // A value the site already has is left out, so a call that changes nothing says so.
-  const seo: { baseUrl?: string; language?: string; socialImage?: string | null; favicon?: string | null; direction?: 'auto' | 'ltr' | 'rtl'; headerMenuOrder?: 'own' | 'follow'; languageSelector?: boolean; visitorText?: { language: string; text: Record<string, string> } } = {};
+  const seo: {
+    baseUrl?: string;
+    language?: string;
+    socialImage?: string | null;
+    favicon?: string | null;
+    direction?: 'auto' | 'ltr' | 'rtl';
+    headerMenuOrder?: 'own' | 'follow';
+    languageSelector?: boolean;
+    visitorText?: { language: string; text: Record<string, string> };
+  } = {};
   if (args.baseUrl !== undefined) {
     // Checked first and compared as the site keeps it, so a spelling of the same address changes nothing, and an
     // address that cannot be used is refused even when the site already has it.
@@ -500,18 +716,28 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
   if (args.socialImage !== undefined) {
     const id = args.socialImage.trim();
-    if (id && !(Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image')) issues.push({ field: 'socialImage', message: `no library image has the assetId "${id}". Use an assetId search_assets returns, or "" to remove it` });
+    if (id && !(Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image'))
+      issues.push({
+        field: 'socialImage',
+        message: `no library image has the assetId "${id}". Use an assetId search_assets returns, or "" to remove it`
+      });
     else if ((id || null) !== (state.site.socialImage || null)) seo.socialImage = id || null;
   }
   if (args.favicon !== undefined) {
     const id = args.favicon.trim();
-    if (id && !(Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image')) issues.push({ field: 'favicon', message: `no library image has the assetId "${id}". Use an assetId search_assets returns, or "" to remove it` });
+    if (id && !(Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image'))
+      issues.push({
+        field: 'favicon',
+        message: `no library image has the assetId "${id}". Use an assetId search_assets returns, or "" to remove it`
+      });
     else if ((id || null) !== (state.site.favicon || null)) seo.favicon = id || null;
   }
   // The site keeps only what differs from the default: "auto" and "own" are what an absent value means.
   if (args.direction !== undefined && args.direction !== (state.site.direction ?? 'auto')) seo.direction = args.direction;
-  if (args.headerMenuOrder !== undefined && args.headerMenuOrder !== (state.site.headerMenuOrder ?? 'own')) seo.headerMenuOrder = args.headerMenuOrder;
-  if (args.languageSelector !== undefined && args.languageSelector !== (state.site.languageSelector === true)) seo.languageSelector = args.languageSelector;
+  if (args.headerMenuOrder !== undefined && args.headerMenuOrder !== (state.site.headerMenuOrder ?? 'own'))
+    seo.headerMenuOrder = args.headerMenuOrder;
+  if (args.languageSelector !== undefined && args.languageSelector !== (state.site.languageSelector === true))
+    seo.languageSelector = args.languageSelector;
   // The not-found page's wording is the site language's visitor text (shared/visitor-text.ts): the language this call
   // leaves the site in, compared as the site reads it, so wording it already shows (or "" where it has none) changes nothing.
   const wordingLanguage = seo.language ?? siteLanguage(state.site);
@@ -526,8 +752,15 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
 
   // A line asked for goes in every footer that holds one. With a rename, the line is cleared first (an empty line names
   // no site, so the rename never grows a line about to be replaced) and set after it, so it wins as it was asked for.
-  const footers = state.site.shell.footer.rootIds.map((id) => state.site.shell.footer.nodes[id]).filter((n): n is InstanceNode => n?.kind === 'instance' && state.components[n.definitionId]?.properties[COPYRIGHT_PROP]?.type === 'string');
-  const copyright = (value: string): EditOperation[] => footers.filter((n) => args.siteName !== undefined || n.props[COPYRIGHT_PROP] !== value).map((n) => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: n.id, prop: COPYRIGHT_PROP, value }));
+  const footers = state.site.shell.footer.rootIds
+    .map((id) => state.site.shell.footer.nodes[id])
+    .filter(
+      (n): n is InstanceNode => n?.kind === 'instance' && state.components[n.definitionId]?.properties[COPYRIGHT_PROP]?.type === 'string'
+    );
+  const copyright = (value: string): EditOperation[] =>
+    footers
+      .filter((n) => args.siteName !== undefined || n.props[COPYRIGHT_PROP] !== value)
+      .map((n) => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: n.id, prop: COPYRIGHT_PROP, value }));
   if (args.copyright !== undefined && args.siteName !== undefined) ops.push(...copyright(''));
   const details = Object.keys(identity).length ? { identity } : {};
   // The tagline asked for goes in every footer that holds one (#1882). One that follows the description (shared/site-name.ts)
@@ -538,15 +771,34 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   const describes = args.description !== undefined && args.description !== state.site.description;
   const following = describes ? taglines.filter((p) => followsSiteDescription(state, p.node, TAGLINE_PROP) === true) : [];
   const sameWords = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
-  const setTagline = (node: InstanceNode, value: string): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: node.id, prop: TAGLINE_PROP, value });
+  const setTagline = (node: InstanceNode, value: string): EditOperation => ({
+    type: 'instance.setProp',
+    owner: { kind: 'shell', id: 'footer' },
+    nodeId: node.id,
+    prop: TAGLINE_PROP,
+    value
+  });
   for (const p of following) {
-    const required = p.def.properties[TAGLINE_PROP].type === 'string' && !!(p.def.properties[TAGLINE_PROP] as { required?: boolean }).required;
+    const required =
+      p.def.properties[TAGLINE_PROP].type === 'string' && !!(p.def.properties[TAGLINE_PROP] as { required?: boolean }).required;
     if (!sameWords(args.tagline!, state.site.description)) ops.push(setTagline(p.node, args.tagline!));
     else if (!required) ops.push(setTagline(p.node, ''));
   }
-  if (args.siteName !== undefined || args.description !== undefined || (args.tagline !== undefined && !state.site.description) || Object.keys(seo).length || details.identity) {
+  if (
+    args.siteName !== undefined ||
+    args.description !== undefined ||
+    (args.tagline !== undefined && !state.site.description) ||
+    Object.keys(seo).length ||
+    details.identity
+  ) {
     const description = args.description ?? (!state.site.description ? args.tagline : undefined);
-    ops.push({ type: 'site.update', ...(args.siteName !== undefined ? { name: args.siteName } : {}), ...(description !== undefined ? { description } : {}), ...seo, ...details });
+    ops.push({
+      type: 'site.update',
+      ...(args.siteName !== undefined ? { name: args.siteName } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...seo,
+      ...details
+    });
   }
   if (args.copyright !== undefined) ops.push(...copyright(args.copyright));
 
@@ -555,7 +807,10 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   const footer = shellInstance(state, 'footer');
   if (args.siteName !== undefined && siteNameText(args.siteName) !== state.site.name) {
     for (const p of brandPlacements(state))
-      if (followsSiteName(state, p.node, BRAND_PROP) === false) warnings.push(`The ${p.part} keeps its own name, “${brandLabel(p)}”, so it still shows that. Set its siteName with instance.setProp if it should change too.`);
+      if (followsSiteName(state, p.node, BRAND_PROP) === false)
+        warnings.push(
+          `The ${p.part} keeps its own name, “${brandLabel(p)}”, so it still shows that. Set its siteName with instance.setProp if it should change too.`
+        );
   }
   // Compared with what each footer shows (its own words, or its design's): writing the words it already shows would
   // release the mark that keeps an author's tagline through description changes (InstanceNode.keepsText).
@@ -564,10 +819,12 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     if (following.includes(p) || shown !== args.tagline) ops.push(setTagline(p.node, args.tagline!));
   }
   // A footer tagline of another kind (rich text) follows nothing: it takes the words as before.
-  const otherTagline = footer && !taglines.some((p) => p.node === footer) && Object.hasOwn(state.components[footer.definitionId]?.properties ?? {}, TAGLINE_PROP);
+  const otherTagline =
+    footer &&
+    !taglines.some((p) => p.node === footer) &&
+    Object.hasOwn(state.components[footer.definitionId]?.properties ?? {}, TAGLINE_PROP);
   if (args.tagline !== undefined && otherTagline && footer.props[TAGLINE_PROP] !== args.tagline) ops.push(setTagline(footer, args.tagline));
   if (footer) {
-
     const schema = state.components[footer.definitionId]?.properties.contact;
     if (schema?.type === 'list') {
       // The rows the footer shows: its own, or its design's while it keeps none.
@@ -578,17 +835,28 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       // label such as "Call reception" keeps its words, and only the destination behind it changes).
       const owner = { kind: 'shell' as const, id: 'footer' };
       const following = detailPlaces(state, { owner, node: footer }).filter((p) => p.prop === 'contact' && p.kind === 'link' && !p.kept);
-      for (const [link, label, detail] of [[email, args.contactEmail, 'email'], [phone, args.contactPhone, 'telephone']] as const) {
+      for (const [link, label, detail] of [
+        [email, args.contactEmail, 'email'],
+        [phone, args.contactPhone, 'telephone']
+      ] as const) {
         if (!link) continue;
         if (list.some((i) => (i.link as LinkValue | undefined)?.type === link.type)) {
-          if (!following.some((p) => p.detail === detail)) warnings.push(`The footer's ${detail === 'email' ? 'email link opens an address' : 'telephone link dials a number'} of the author's own, so it still does. Change its contact row with instance.setProp if it should open ${label!.trim()} too.`);
-        } else if (room-- > 0) ops.push({ type: 'instance.listInsert', owner, nodeId: footer.id, prop: 'contact', item: { label: label!.trim(), link } });
+          if (!following.some((p) => p.detail === detail))
+            warnings.push(
+              `The footer's ${detail === 'email' ? 'email link opens an address' : 'telephone link dials a number'} of the author's own, so it still does. Change its contact row with instance.setProp if it should open ${label!.trim()} too.`
+            );
+        } else if (room-- > 0)
+          ops.push({ type: 'instance.listInsert', owner, nodeId: footer.id, prop: 'contact', item: { label: label!.trim(), link } });
         else warnings.push(`The footer's contact list is full, so ${label} was not added.`);
       }
     }
   }
 
-  if (!ops.length) return { ok: true, content: { ok: true, revision: host.revision(), note: 'The brand already matches.', ...(warnings.length ? { warnings } : {}) } };
+  if (!ops.length)
+    return {
+      ok: true,
+      content: { ok: true, revision: host.revision(), note: 'The brand already matches.', ...(warnings.length ? { warnings } : {}) }
+    };
   // Only now the call checks out, its library families are added (#2284), one change of the run's each, before the
   // tokens name them: by the name and stack the project gives each, which may be the author's for matching files.
   const added: EditOperation[] = [];
@@ -600,7 +868,16 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       const r = await host.addLibraryFont!(family.id);
       if (!r.ok) {
         const before = added.length ? ' The fonts added before it stay in the project.' : '';
-        return { ok: false, content: { revision: r.revision, error: { ...r.error, message: `${family.name} could not be added from the font library, so nothing else in this call was applied: ${r.error.message}${before}` } } };
+        return {
+          ok: false,
+          content: {
+            revision: r.revision,
+            error: {
+              ...r.error,
+              message: `${family.name} could not be added from the font library, so nothing else in this call was applied: ${r.error.message}${before}`
+            }
+          }
+        };
       }
       added.push(...r.ops);
       if (r.ops.length) landed.push(r.family);
@@ -610,6 +887,22 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     ops[at] = { ...op, value: stack };
   }
   const res = await host.apply(ops, host.revision(), 'Update site brand', callId);
-  if (!res.ok) return applyFailure(res, landed.length ? `The fonts added from the font library (${landed.join(', ')}) stay in the project.` : undefined);
-  return { ok: true, mutated: true, ops: [...added, ...ops], results: [...added.map(() => ({})), ...(res.results ?? [])], content: { ok: true, revision: res.revision, changed: ops.length, ...(landed.length ? { fontsAdded: landed } : {}), ...(warnings.length ? { warnings } : {}) } };
+  if (!res.ok)
+    return applyFailure(
+      res,
+      landed.length ? `The fonts added from the font library (${landed.join(', ')}) stay in the project.` : undefined
+    );
+  return {
+    ok: true,
+    mutated: true,
+    ops: [...added, ...ops],
+    results: [...added.map(() => ({})), ...(res.results ?? [])],
+    content: {
+      ok: true,
+      revision: res.revision,
+      changed: ops.length,
+      ...(landed.length ? { fontsAdded: landed } : {}),
+      ...(warnings.length ? { warnings } : {})
+    }
+  };
 }

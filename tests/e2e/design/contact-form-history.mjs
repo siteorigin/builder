@@ -35,17 +35,24 @@ const ORIGIN = `http://localhost:${PORT}`;
 
 // The site's tools are kept between runs; everything else is generated afresh.
 const tools = existsSync(join(SITE, 'node_modules', '@sveltejs', 'kit', 'package.json'));
-if (existsSync(SITE)) for (const name of readdirSync(SITE)) if (name !== 'node_modules') rmSync(join(SITE, name), { recursive: true, force: true });
+if (existsSync(SITE))
+  for (const name of readdirSync(SITE)) if (name !== 'node_modules') rmSync(join(SITE, name), { recursive: true, force: true });
 mkdirSync(SITE, { recursive: true });
 cpSync(join(ROOT, 'templates/sveltekit-brochure/files'), SITE, { recursive: true });
-const gen = spawnSync('npx', ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/design/export-forms-search-site.ts', SITE], { cwd: ROOT, stdio: 'inherit' });
+const gen = spawnSync('npx', ['tsx', '--tsconfig', 'tsconfig.node.json', 'tests/e2e/design/export-forms-search-site.ts', SITE], {
+  cwd: ROOT,
+  stdio: 'inherit'
+});
 if (gen.status !== 0) throw new Error('the site did not generate');
 if (!tools) {
   const ci = spawnSync('npm', ['ci', '--prefer-offline', '--no-audit', '--no-fund'], { cwd: SITE, stdio: 'inherit' });
   if (ci.status !== 0) throw new Error('the site tools did not install');
 }
 
-const server = spawn(join(SITE, 'node_modules/.bin/vite'), ['dev', '--port', String(PORT), '--strictPort'], { cwd: SITE, stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn(join(SITE, 'node_modules/.bin/vite'), ['dev', '--port', String(PORT), '--strictPort'], {
+  cwd: SITE,
+  stdio: ['ignore', 'pipe', 'pipe']
+});
 let serverLog = '';
 server.stdout.on('data', (d) => (serverLog += d));
 server.stderr.on('data', (d) => (serverLog += d));
@@ -53,7 +60,13 @@ const stop = () => server.exitCode === null && server.kill();
 process.on('exit', stop);
 for (let i = 0; ; i++) {
   if (server.exitCode !== null) throw new Error(`the site's server stopped:\n${serverLog}`);
-  if (await fetch(ORIGIN).then((r) => r.ok, () => false)) break;
+  if (
+    await fetch(ORIGIN).then(
+      (r) => r.ok,
+      () => false
+    )
+  )
+    break;
   if (i > 240) throw new Error(`the site's server never answered:\n${serverLog}`);
   await new Promise((r) => setTimeout(r, 250));
 }
@@ -149,7 +162,9 @@ async function fill(form, phone = true) {
   await form.getByLabel('Email').fill('aroha@example.com');
   if (phone) await form.getByLabel('Phone').fill('021 555 0142');
   await form.getByLabel('Built-in joinery').check();
-  await form.getByLabel('Message').fill('We are after floor-to-ceiling shelves either side of a fireplace, in oak if possible. The room is in a 1920s villa.');
+  await form
+    .getByLabel('Message')
+    .fill('We are after floor-to-ceiling shelves either side of a fireplace, in oak if possible. The room is in a 1920s villa.');
   await form.getByLabel('Send me the occasional studio newsletter').check();
 }
 
@@ -180,12 +195,18 @@ async function leaveWhileSending({ path = '/form-default/', width = WIDTHS.deskt
   await fill(section.locator('form'));
   await section.getByRole('button', { name: /Send/ }).click();
   await posted();
-  if (sending) await shot(sending, section, async () => (await section.locator('form').getAttribute('aria-busy')) === 'true', 'the form is sending');
+  if (sending)
+    await shot(sending, section, async () => (await section.locator('form').getAttribute('aria-busy')) === 'true', 'the form is sending');
   await leave(page);
   if (status !== 'pending') await reply(status);
   await back(page, path);
   const returned = page.locator('main .so-form').first();
-  await shot(name, returned, async () => (await onPage(page, path)()) && answered.join() === (status === 'pending' ? '' : String(status)), `back on ${path} after ${status}`);
+  await shot(
+    name,
+    returned,
+    async () => (await onPage(page, path)()) && answered.join() === (status === 'pending' ? '' : String(status)),
+    `back on ${path} after ${status}`
+  );
   if (then) await then({ page, reply, section: returned, answered, unanswered });
   await context.close();
 }
@@ -204,7 +225,12 @@ await leaveWhileSending({
     await leave(page);
     await back(page, '/form-default/');
     const again = page.locator('main .so-form').first();
-    await shot('back-after-sent-again--default', again, async () => (await onPage(page, '/form-default/')()) && (await again.locator('.so-draft-note').count()) === 1, 'the receipt came back');
+    await shot(
+      'back-after-sent-again--default',
+      again,
+      async () => (await onPage(page, '/form-default/')()) && (await again.locator('.so-draft-note').count()) === 1,
+      'the receipt came back'
+    );
   }
 });
 
@@ -214,7 +240,12 @@ await leaveWhileSending({
   name: 'back-while-sending--default',
   then: async ({ page, reply, section, answered }) => {
     await reply(503);
-    await shot('back-while-sending-then-failed--default', section, async () => answered.join() === '503', 'the held reply failed after returning');
+    await shot(
+      'back-while-sending-then-failed--default',
+      section,
+      async () => answered.join() === '503',
+      'the held reply failed after returning'
+    );
     void page;
   }
 });
@@ -224,7 +255,12 @@ await leaveWhileSending({
   name: 'back-while-sending-2--default',
   then: async ({ reply, section, answered }) => {
     await reply(200);
-    await shot('back-while-sending-then-sent--default', section, async () => answered.join() === '200', 'the held reply went after returning');
+    await shot(
+      'back-while-sending-then-sent--default',
+      section,
+      async () => answered.join() === '200',
+      'the held reply went after returning'
+    );
   }
 });
 
@@ -234,13 +270,18 @@ await leaveWhileSending({
   then: async ({ reply, section, answered, unanswered }) => {
     // The copy is the send still on its way (issue #1840): busy, its answers read-only, and nothing more is sent.
     const form = section.locator('form');
-    if ((await form.getAttribute('aria-busy')) !== 'true' || (await form.getByLabel('Message').isEditable())) throw new Error('The copy given back while sending is not shown sending');
+    if ((await form.getAttribute('aria-busy')) !== 'true' || (await form.getByLabel('Message').isEditable()))
+      throw new Error('The copy given back while sending is not shown sending');
     await form.evaluate((f) => f.requestSubmit());
     await reply(200);
     await shot(
       'back-while-sending-locked-then-sent--default',
       section,
-      async () => answered.join() === '200' && unanswered() === 0 && (await form.getByLabel('Message').inputValue()) === '' && (await form.getAttribute('aria-busy')) !== 'true',
+      async () =>
+        answered.join() === '200' &&
+        unanswered() === 0 &&
+        (await form.getByLabel('Message').inputValue()) === '' &&
+        (await form.getAttribute('aria-busy')) !== 'true',
       'the held reply went, the copy emptied, and it sent nothing more'
     );
   }
@@ -259,7 +300,12 @@ await leaveWhileSending({
     }
     await section.getByRole('button', { name: /Send/ }).click();
     await reply(200);
-    await shot('retry-from-returned--sent', section, async () => answered.join() === '503,200' && /\S/.test(await section.locator('[role=status]').innerText()), 'the retry was sent');
+    await shot(
+      'retry-from-returned--sent',
+      section,
+      async () => answered.join() === '503,200' && /\S/.test(await section.locator('[role=status]').innerText()),
+      'the retry was sent'
+    );
   }
 });
 
@@ -271,7 +317,12 @@ await leaveWhileSending({
   await section.getByRole('button', { name: /Send/ }).click();
   await posted();
   await reply(503);
-  await shot('stay-failure--default', section, async () => answered.join() === '503' && /\S/.test(await section.locator('[role=alert]').innerText()), 'the alert shows');
+  await shot(
+    'stay-failure--default',
+    section,
+    async () => answered.join() === '503' && /\S/.test(await section.locator('[role=alert]').innerText()),
+    'the alert shows'
+  );
   await context.close();
 }
 
@@ -279,7 +330,11 @@ await leaveWhileSending({
 {
   const path = '/signup/';
   const { page, reply, posted, answered, context } = await open(path);
-  const split = () => page.locator('main > *').filter({ has: page.locator('.so-form') }).first();
+  const split = () =>
+    page
+      .locator('main > *')
+      .filter({ has: page.locator('.so-form') })
+      .first();
   await split().scrollIntoViewIfNeeded();
   const card = split().locator('.so-form');
   await card.getByLabel('Email').fill('aroha@example.com');
@@ -289,7 +344,12 @@ await leaveWhileSending({
   await reply(503);
   await back(page, path);
   await split().scrollIntoViewIfNeeded();
-  await shot('signup-back-after-failure--default', split(), async () => (await onPage(page, path)()) && answered.join() === '503', 'back on the signup page after 503');
+  await shot(
+    'signup-back-after-failure--default',
+    split(),
+    async () => (await onPage(page, path)()) && answered.join() === '503',
+    'back on the signup page after 503'
+  );
   await context.close();
 }
 

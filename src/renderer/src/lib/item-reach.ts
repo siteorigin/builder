@@ -8,7 +8,8 @@ import type { OwnerRef } from '@shared/types';
 export const reachByItem = new Map<string, 'all' | 'item'>();
 
 /** The key one card of one placement is remembered by. */
-export const itemReachKey = (owner: OwnerRef, placementId: string, itemId: string) => JSON.stringify([owner.kind, owner.id, placementId, itemId]);
+export const itemReachKey = (owner: OwnerRef, placementId: string, itemId: string) =>
+  JSON.stringify([owner.kind, owner.id, placementId, itemId]);
 
 /** The reach the inspector shows for the card it has open, which can differ from the one remembered (an Undo
  *  removing the card's own styles leaves it showing "This card"). */

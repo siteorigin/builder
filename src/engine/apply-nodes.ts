@@ -1,10 +1,68 @@
 /** Node operations (`node.*`), pattern insertion and component swaps. */
 import { propBindingSchema } from '@shared/bindings';
 import { isLinkedFileKind } from '@shared/document-files';
-import { type ProjectState, type GraphNode, type NodeTree, type InstanceNode, type OwnerRef, type ComponentDefinition, type ListItem, isBinding, type ElementNode, isAppearPreset, slotChildren, conditionRef, isComparison, repeatProp, type LinkValue, type StyleValue, type BackgroundImageValue, isContainerScope, styleScopeKey, type ResponsiveStyles, type StyleScope, type StyleState, type StyleScopeKey, parseStyleScopeKey, type PropSchema, DIVIDER_SHAPES, type DividerNode, ICON_POSITIONS, type IconPosition, ELEMENT_ACTIONS, type ElementAction, type TextTag, isHeadingTag, type ElementTag, isImageAppearPreset, IMAGE_APPEAR_PRESETS, isTextAppearPreset, TEXT_APPEAR_PRESETS, APPEAR_PRESETS, type AppearPreset, isAppearFrom, APPEAR_FROMS, type TextNode, type ImageNode, isAppearDelay, APPEAR_DELAYS, OVERLAY_MODES, type OverlayMode } from '@shared/types';
+import {
+  type ProjectState,
+  type GraphNode,
+  type NodeTree,
+  type InstanceNode,
+  type OwnerRef,
+  type ComponentDefinition,
+  type ListItem,
+  isBinding,
+  type ElementNode,
+  isAppearPreset,
+  slotChildren,
+  conditionRef,
+  isComparison,
+  repeatProp,
+  type LinkValue,
+  type StyleValue,
+  type BackgroundImageValue,
+  isContainerScope,
+  styleScopeKey,
+  type ResponsiveStyles,
+  type StyleScope,
+  type StyleState,
+  type StyleScopeKey,
+  parseStyleScopeKey,
+  type PropSchema,
+  DIVIDER_SHAPES,
+  type DividerNode,
+  ICON_POSITIONS,
+  type IconPosition,
+  ELEMENT_ACTIONS,
+  type ElementAction,
+  type TextTag,
+  isHeadingTag,
+  type ElementTag,
+  isImageAppearPreset,
+  IMAGE_APPEAR_PRESETS,
+  isTextAppearPreset,
+  TEXT_APPEAR_PRESETS,
+  APPEAR_PRESETS,
+  type AppearPreset,
+  isAppearFrom,
+  APPEAR_FROMS,
+  type TextNode,
+  type ImageNode,
+  isAppearDelay,
+  APPEAR_DELAYS,
+  OVERLAY_MODES,
+  type OverlayMode
+} from '@shared/types';
 import type { Op } from '@shared/ops';
 import { normalizeColorText } from '@shared/color-names';
-import { STYLE_PROP_MAP, tokenVar, stateStyleError, isStylePropRef, styleBindingProblem, containerStyleError, validateStyleValue, canonicalStyleValue } from '@shared/styles';
+import {
+  STYLE_PROP_MAP,
+  tokenVar,
+  stateStyleError,
+  isStylePropRef,
+  styleBindingProblem,
+  containerStyleError,
+  validateStyleValue,
+  canonicalStyleValue
+} from '@shared/styles';
 import { shellLanguage } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
@@ -25,7 +83,25 @@ import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources'
 import { takesChoiceSources } from '@shared/form-choice-sources';
 import { hoverPresetRules, HOVER_PRESET_LABELS, hoverPresetProblem, hoverPresetHeld } from '@shared/hover-presets';
 import { hoverPresetTarget } from './hover-presets';
-import { fail, getNode, settledRoot, entranceModifiers, subtreeIds, findParent, enclosingRepeatProp, shellRootOf, displayName, getTree, EngineError, type ParentInfo, childLists, anchorsInUse, anchorCapable, RESERVED_ANCHORS, entranceCapable } from './tree';
+import {
+  fail,
+  getNode,
+  settledRoot,
+  entranceModifiers,
+  subtreeIds,
+  findParent,
+  enclosingRepeatProp,
+  shellRootOf,
+  displayName,
+  getTree,
+  EngineError,
+  type ParentInfo,
+  childLists,
+  anchorsInUse,
+  anchorCapable,
+  RESERVED_ANCHORS,
+  entranceCapable
+} from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, repeatedPartList, placementItems } from '@shared/item-styles';
 import { fillBusinessDetails } from './business-details';
@@ -67,7 +143,11 @@ function startIcon(state: ProjectState, icon: string | undefined): string | unde
  * A basic element as it is inserted: the node itself first, then any nodes inside it (a badge's icon and label, a
  * figure's image and caption), each with an ID of its own.
  */
-export function primitiveNode(state: ProjectState, kind: NonNullable<Op<'node.insert'>['primitive']>, start: PrimitiveStart = {}): GraphNode[] {
+export function primitiveNode(
+  state: ProjectState,
+  kind: NonNullable<Op<'node.insert'>['primitive']>,
+  start: PrimitiveStart = {}
+): GraphNode[] {
   const id = newId('n');
   const space = (t: string) => ({ token: t });
   const { text } = start;
@@ -87,22 +167,56 @@ export function primitiveNode(state: ProjectState, kind: NonNullable<Op<'node.in
     return Object.fromEntries(Object.entries(styles).filter(([prop, v]) => fits(prop, v))) as T;
   };
   if (start.shape !== undefined && kind !== 'divider') fail('Only a divider has a shape.');
-  if (start.icon !== undefined && kind !== 'badge' && !(kind === 'divider' && start.shape === 'icon')) fail('Only a badge, or a divider of shape "icon", starts with an icon.');
+  if (start.icon !== undefined && kind !== 'badge' && !(kind === 'divider' && start.shape === 'icon'))
+    fail('Only a badge, or a divider of shape "icon", starts with an icon.');
   switch (kind) {
     case 'container':
-      return [{ id, kind: 'element', tag: 'div', children: [], styles: { base: { layout: 'stack', gap: space('space.md'), paddingBlock: space('space.lg') } } }];
+      return [
+        {
+          id,
+          kind: 'element',
+          tag: 'div',
+          children: [],
+          styles: { base: { layout: 'stack', gap: space('space.md'), paddingBlock: space('space.lg') } }
+        }
+      ];
     case 'stack':
       return [{ id, kind: 'element', tag: 'div', children: [], styles: { base: { layout: 'stack', gap: space('space.md') } } }];
     case 'row':
-      return [{ id, kind: 'element', tag: 'div', children: [], styles: { base: { layout: 'row', gap: space('space.md'), wrap: true, align: 'center' } } }];
+      return [
+        {
+          id,
+          kind: 'element',
+          tag: 'div',
+          children: [],
+          styles: { base: { layout: 'row', gap: space('space.md'), wrap: true, align: 'center' } }
+        }
+      ];
     case 'grid':
-      return [{ id, kind: 'element', tag: 'div', children: [], styles: { base: { layout: 'grid', columns: 1, gap: space('space.lg') }, desktop: { columns: 3 } } }];
+      return [
+        {
+          id,
+          kind: 'element',
+          tag: 'div',
+          children: [],
+          styles: { base: { layout: 'grid', columns: 1, gap: space('space.lg') }, desktop: { columns: 3 } }
+        }
+      ];
     case 'heading':
       return [{ id, kind: 'text', tag: 'h2', text: text ?? ELEMENT_STUBS.heading, styles: { base: { textStyle: space('text.h2') } } }];
     case 'paragraph':
       return [{ id, kind: 'text', tag: 'p', text: text ?? ELEMENT_STUBS.paragraph, styles: { base: { textStyle: space('text.body') } } }];
     case 'richtext':
-      return [{ id, kind: 'text', tag: 'div', rich: true, text: normalizeRichText(text ?? ELEMENT_STUBS.paragraph, state, 'Rich text'), styles: { base: { textStyle: space('text.body') } } }];
+      return [
+        {
+          id,
+          kind: 'text',
+          tag: 'div',
+          rich: true,
+          text: normalizeRichText(text ?? ELEMENT_STUBS.paragraph, state, 'Rich text'),
+          styles: { base: { textStyle: space('text.body') } }
+        }
+      ];
     case 'slot':
     case 'repeat':
       fail(`A ${kind} needs a component definition and "bind".`);
@@ -123,7 +237,14 @@ export function primitiveNode(state: ProjectState, kind: NonNullable<Op<'node.in
     case 'badge': {
       // A pill that sits in a line of text as well as above a heading: inline, as wide as its label.
       const icon = startIcon(state, start.icon);
-      const label: GraphNode = { id: newId('n'), kind: 'text', tag: 'span', text: text ?? ELEMENT_STUBS.badge, name: 'Label', styles: { base: declared({ textStyle: space('text.eyebrow') }) } };
+      const label: GraphNode = {
+        id: newId('n'),
+        kind: 'text',
+        tag: 'span',
+        text: text ?? ELEMENT_STUBS.badge,
+        name: 'Label',
+        styles: { base: declared({ textStyle: space('text.eyebrow') }) }
+      };
       const lead: GraphNode[] = icon ? [{ id: newId('n'), kind: 'icon', icon, styles: { base: { fontSize: '1em' } } }] : [];
       const styles = {
         base: declared({
@@ -143,12 +264,39 @@ export function primitiveNode(state: ProjectState, kind: NonNullable<Op<'node.in
       return [{ id, kind: 'element', tag: 'span', name: 'Badge', children: [...lead.map((n) => n.id), label.id], styles }, ...lead, label];
     }
     case 'figure': {
-      const image: GraphNode = { id: newId('n'), kind: 'image', image: { assetId: null, alt: '' }, styles: { base: declared({ radius: space('radius.md') }) } };
+      const image: GraphNode = {
+        id: newId('n'),
+        kind: 'image',
+        image: { assetId: null, alt: '' },
+        styles: { base: declared({ radius: space('radius.md') }) }
+      };
       // An empty caption leaves it out; one can be added (or removed) later like any text.
       const caption: GraphNode[] =
-        text === '' ? [] : [{ id: newId('n'), kind: 'text', tag: 'figcaption', name: 'Caption', text: text ?? ELEMENT_STUBS.caption, styles: { base: declared({ textStyle: space('text.small'), color: space('color.muted') }) } }];
+        text === ''
+          ? []
+          : [
+              {
+                id: newId('n'),
+                kind: 'text',
+                tag: 'figcaption',
+                name: 'Caption',
+                text: text ?? ELEMENT_STUBS.caption,
+                styles: { base: declared({ textStyle: space('text.small'), color: space('color.muted') }) }
+              }
+            ];
       const children = [image.id, ...caption.map((n) => n.id)];
-      return [{ id, kind: 'element', tag: 'figure', name: 'Figure', children, styles: { base: declared({ layout: 'stack', gap: space('space.xs') }) } }, image, ...caption];
+      return [
+        {
+          id,
+          kind: 'element',
+          tag: 'figure',
+          name: 'Figure',
+          children,
+          styles: { base: declared({ layout: 'stack', gap: space('space.xs') }) }
+        },
+        image,
+        ...caption
+      ];
     }
   }
 }
@@ -193,7 +341,13 @@ function slotAt(tree: NodeTree, parentId: string | null | undefined, list: strin
  * Content about to land in `list`: what its slot shows now (for the limit check after the edit), and a check to run
  * once it has landed that refuses content the slot does not take, or more than it holds. Lists that are no slot pass.
  */
-export function slotLanding(state: ProjectState, owner: OwnerRef, tree: NodeTree, parentId: string | null | undefined, list: string[]): (added: string[]) => void {
+export function slotLanding(
+  state: ProjectState,
+  owner: OwnerRef,
+  tree: NodeTree,
+  parentId: string | null | undefined,
+  list: string[]
+): (added: string[]) => void {
   const at = slotAt(tree, parentId, list);
   if (!at) return () => {};
   const design = owner.kind === 'component' ? state.components[owner.id] : undefined;
@@ -218,8 +372,12 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
   }
   const landed = slotLanding(state, op.owner, tree, op.parentId, list);
   let nodes: GraphNode[];
-  if ((op.shape !== undefined || op.icon !== undefined) && (!op.primitive || op.primitive === 'slot' || op.primitive === 'repeat')) fail('Only a divider has a shape, and only a badge or a divider of shape "icon" starts with an icon.');
-  if ((op.query !== undefined || op.archive || op.entryList !== undefined) && (op.primitive !== 'repeat' || op.bind !== undefined)) fail('A query (the archive page\'s entries, or an entry\'s list field) is what a collection loop repeats: insert a "repeat" with it, and no "bind".');
+  if ((op.shape !== undefined || op.icon !== undefined) && (!op.primitive || op.primitive === 'slot' || op.primitive === 'repeat'))
+    fail('Only a divider has a shape, and only a badge or a divider of shape "icon" starts with an icon.');
+  if ((op.query !== undefined || op.archive || op.entryList !== undefined) && (op.primitive !== 'repeat' || op.bind !== undefined))
+    fail(
+      'A query (the archive page\'s entries, or an entry\'s list field) is what a collection loop repeats: insert a "repeat" with it, and no "bind".'
+    );
   if (op.primitive === 'repeat' && (op.query !== undefined || op.archive || op.entryList !== undefined)) {
     // A collection loop shows entries anywhere: a page, the header or footer, a layout or a component's design. A
     // repeat over an entry's list field, only in a collection's layout.
@@ -237,7 +395,8 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
   } else {
     let def: ComponentDefinition;
     if (op.definitionId) def = state.components[op.definitionId] ?? fail(`Component definition "${op.definitionId}" is not installed.`);
-    else if (op.packId !== undefined) def = state.components[installComponent(state, themeComponent(op.packId, op.componentId!), op.packId)];
+    else if (op.packId !== undefined)
+      def = state.components[installComponent(state, themeComponent(op.packId, op.componentId!), op.packId)];
     else if (op.componentId) {
       // Always the active theme's implementation (older theme definitions may be retained for existing uses).
       def = state.components[installComponent(state, op.componentId)];
@@ -245,9 +404,16 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
     if (def.category === 'shell') fail('Header and footer are shared across pages and cannot be inserted.');
     // Another theme's component goes in as that theme ships it: an element (a block) inside a section or a slot, never
     // among a page's or a layout's sections. The site theme named outright reads as its bare ID does.
-    if (op.packId !== undefined && op.packId !== state.site.themeId && op.owner.kind !== 'component' && list === tree.rootIds && definitionRole(state, def.id) === 'element')
+    if (
+      op.packId !== undefined &&
+      op.packId !== state.site.themeId &&
+      op.owner.kind !== 'component' &&
+      list === tree.rootIds &&
+      definitionRole(state, def.id) === 'element'
+    )
       fail(`"${def.name}" is an element: place it inside a section or a slot, not among the sections.`);
-    if (op.owner.kind === 'component' && (def.id === op.owner.id || dependsOn(state, def.id, op.owner.id))) fail('A component cannot contain itself.');
+    if (op.owner.kind === 'component' && (def.id === op.owner.id || dependsOn(state, def.id, op.owner.id)))
+      fail('A component cannot contain itself.');
     const chosen: Record<string, string> = {};
     if (op.variant) {
       const found = variantOption(def, op.variant);
@@ -262,7 +428,8 @@ export function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult
         inst.props[k] = normalizePlacedProp(def, k, schema, v, state, `${def.name} → ${schema.label}`);
       }
       // Every field of a new form is new, so each gets a key of its own unless its name already decides one.
-      if (Array.isArray(inst.props.fields) && 'fields' in op.props && namesFormFields(def)) inst.props.fields = settleFormKeys([], inst.props.fields as ListItem[], new Set(), formDefaults(def));
+      if (Array.isArray(inst.props.fields) && 'fields' in op.props && namesFormFields(def))
+        inst.props.fields = settleFormKeys([], inst.props.fields as ListItem[], new Set(), formDefaults(def));
     }
     // The prices the write made up as placeholders, by their places in the values as placed (#3961).
     if (op.samplePrices?.length) writeSamplePrices(inst, def, null, op.samplePrices);
@@ -305,7 +472,9 @@ export function patternInsert(state: ProjectState, op: Op<'pattern.insert'>): Op
   const pageTitle = op.owner.kind === 'page' ? own(state.pages, op.owner.id)?.title : undefined;
   const placed = placeTree(state, pack, pattern.tree, { owner: op.owner, siteName: state.site.name, pageTitle }, `Pattern ${pattern.name}`);
   if (op.owner.kind === 'component')
-    for (const n of Object.values(placed.nodes)) if (n.kind === 'instance' && (n.definitionId === op.owner.id || dependsOn(state, n.definitionId, op.owner.id))) fail('A component cannot contain itself.');
+    for (const n of Object.values(placed.nodes))
+      if (n.kind === 'instance' && (n.definitionId === op.owner.id || dependsOn(state, n.definitionId, op.owner.id)))
+        fail('A component cannot contain itself.');
   const landed = slotLanding(state, op.owner, tree, op.parentId, list);
   Object.assign(tree.nodes, placed.nodes);
   const index = op.index === undefined ? list.length : Math.min(op.index, list.length);
@@ -321,20 +490,35 @@ export function patternInsert(state: ProjectState, op: Op<'pattern.insert'>): Op
  */
 export function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent'>): OpResult {
   const { node, def, tree } = instanceTarget(state, op.owner, op.nodeId);
-  if ((op.componentId === undefined) === (op.definitionId === undefined)) fail('instance.swapComponent needs either componentId or definitionId.');
-  const found = swapTarget(state, op) ?? fail(op.definitionId !== undefined ? `Component definition "${op.definitionId}" is not installed.` : `The theme has no component "${op.componentId}".`);
-  if (op.owner.kind === 'component' && (found.id === op.owner.id || dependsOn(state, found.id, op.owner.id))) fail('A component cannot contain itself.');
+  if ((op.componentId === undefined) === (op.definitionId === undefined))
+    fail('instance.swapComponent needs either componentId or definitionId.');
+  const found =
+    swapTarget(state, op) ??
+    fail(
+      op.definitionId !== undefined
+        ? `Component definition "${op.definitionId}" is not installed.`
+        : `The theme has no component "${op.componentId}".`
+    );
+  if (op.owner.kind === 'component' && (found.id === op.owner.id || dependsOn(state, found.id, op.owner.id)))
+    fail('A component cannot contain itself.');
   // Planned against the definition as installed, with the components it places: a refusal leaves the batch's copy, never the project.
   const target = op.componentId !== undefined ? state.components[installComponent(state, op.componentId)] : found;
   const plan = planSwap(state, op.owner, tree, node, target);
   if (plan.problems.length) fail(plan.problems[0]);
   if (plan.dropped.length && !op.allowDrops) {
     const lost = plan.dropped.map((d) => (d.reason ? `${d.label} (${d.reason})` : d.label));
-    fail(`Changing “${node.name ?? def.name}” to “${target.name}” would drop ${lost.join('; ')}: the new design has no place for ${lost.length === 1 ? 'it' : 'them'}. Pick another design, or remove that content first if it should go.`);
+    fail(
+      `Changing “${node.name ?? def.name}” to “${target.name}” would drop ${lost.join('; ')}: the new design has no place for ${lost.length === 1 ? 'it' : 'them'}. Pick another design, or remove that content first if it should go.`
+    );
   }
   // A form's fields keep the keys their answers were sent under, and fields new to the form get keys of their own.
   if (namesFormFields(target) && Array.isArray(plan.props.fields))
-    plan.props.fields = settleFormKeys(namesFormFields(def) ? oldFormFields(def, node) : [], plan.props.fields as ListItem[], new Set(), formDefaults(target));
+    plan.props.fields = settleFormKeys(
+      namesFormFields(def) ? oldFormFields(def, node) : [],
+      plan.props.fields as ListItem[],
+      new Set(),
+      formDefaults(target)
+    );
   node.definitionId = target.id;
   node.props = plan.props;
   if (plan.anchor) node.anchor = plan.anchor;
@@ -363,7 +547,14 @@ export function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent
   delete node.keepsText;
   // Prices made up as placeholders follow their text to where the new design shows it (#3961).
   carrySamplePrices(node, state.components[node.definitionId]);
-  return { nodeId: node.id, from: node.name ?? def.name, definitionId: target.id, kept: plan.kept.map((k) => k.to), dropped: plan.dropped.map((d) => d.label), restyled: plan.restyled };
+  return {
+    nodeId: node.id,
+    from: node.name ?? def.name,
+    definitionId: target.id,
+    kept: plan.kept.map((k) => k.to),
+    dropped: plan.dropped.map((d) => d.label),
+    restyled: plan.restyled
+  };
 }
 
 /** A form placement's fields as it sends them: its own list, or the one its design gives every placement. */
@@ -380,7 +571,8 @@ function structuralNode(state: ProjectState, owner: OwnerRef, kind: 'slot' | 're
   if (!bind) fail(kind === 'slot' ? 'Name the slot to render with "bind".' : 'Name the list property to repeat with "bind".');
   if (kind === 'slot') {
     if (!own(def.slots ?? {}, bind)) fail(`"${def.name}" has no slot "${bind}". Declare it with component.setSlot first.`);
-    if (Object.values(def.tree!.nodes).some((n) => n.kind === 'slot' && n.slot === bind)) fail(`The "${bind}" slot is already placed in this design.`);
+    if (Object.values(def.tree!.nodes).some((n) => n.kind === 'slot' && n.slot === bind))
+      fail(`The "${bind}" slot is already placed in this design.`);
     return { id: newId('n'), kind: 'slot', slot: bind };
   }
   const schema = own(def.properties, bind);
@@ -396,7 +588,9 @@ export function dependsOn(state: ProjectState, defId: string, targetId: string, 
   seen.add(defId);
   const def = state.components[defId];
   // Code that imports another component's file renders it, whatever it declares.
-  if (def?.kind === 'code') for (const other of Object.values(state.components)) if (codeImports(state, def, other.id) && (other.id === targetId || dependsOn(state, other.id, targetId, seen))) return true;
+  if (def?.kind === 'code')
+    for (const other of Object.values(state.components))
+      if (codeImports(state, def, other.id) && (other.id === targetId || dependsOn(state, other.id, targetId, seen))) return true;
   // Code converted from a managed component still imports what that design used.
   const tree = def?.tree ?? (def?.provenance?.forkedFrom ? state.components[def.provenance.forkedFrom]?.tree : undefined);
   if (!tree) return false;
@@ -410,7 +604,8 @@ export function dependsOn(state: ProjectState, defId: string, targetId: string, 
  * A managed definition renders through its one root: the generator gives `rootIds[0]` the component's classes, its
  * anchor and its variant rules, so nothing may replace it, move it or stand beside it.
  */
-export const ROOT_IS_COMPONENT = (what: string) => `This is the component itself, so it cannot be ${what}. Change what is inside it instead.`;
+export const ROOT_IS_COMPONENT = (what: string) =>
+  `This is the component itself, so it cannot be ${what}. Change what is inside it instead.`;
 
 /*
  * A definition without its one root (see `settledRoot`) can have its top level put right, and only that: an element
@@ -420,7 +615,8 @@ export const ROOT_IS_COMPONENT = (what: string) => `This is the component itself
 
 /** The elements that can hold a design's old top-level elements while it is put right. */
 const HOLDERS: ReadonlySet<string> = new Set(['container', 'stack', 'row', 'grid']);
-const UNSETTLED = 'This design has no single top-level element yet. Insert a container at the top level to hold the others, then move them into it.';
+const UNSETTLED =
+  'This design has no single top-level element yet. Insert a container at the top level to hold the others, then move them into it.';
 
 /** The definition's `root` part is its first top-level element, whichever that is while its top level is put right. */
 export function followRoot(def: ComponentDefinition) {
@@ -435,7 +631,8 @@ export function dropRemovedFromDesign(state: ProjectState, def: ComponentDefinit
       delete def.parts[pid];
       dropPartOverrides(state, def.id, pid);
     }
-  for (const { option: v } of variantOptions(def)) for (const nid of Object.keys(v.styles ?? {})) if (removed.has(nid)) delete v.styles![nid];
+  for (const { option: v } of variantOptions(def))
+    for (const nid of Object.keys(v.styles ?? {})) if (removed.has(nid)) delete v.styles![nid];
 }
 
 export function nodeMove(state: ProjectState, op: Op<'node.move'>): OpResult {
@@ -448,7 +645,8 @@ export function nodeMove(state: ProjectState, op: Op<'node.move'>): OpResult {
   if (def && settled && tree.rootIds[0] === op.nodeId) fail(ROOT_IS_COMPONENT('moved'));
   const target = insertionList(tree, op.parentId, op.slot, state);
   // Until the design has its one root, its top level can be reordered, but nothing more can join it.
-  if (def && target === tree.rootIds && (settled || info.list !== tree.rootIds)) fail(settled ? 'Move it inside the component, not beside its root.' : UNSETTLED);
+  if (def && target === tree.rootIds && (settled || info.list !== tree.rootIds))
+    fail(settled ? 'Move it inside the component, not beside its root.' : UNSETTLED);
   // Only what shows list items, or repeats one, depends on the repeat around it.
   const listed = def ? subtreeIds(tree, op.nodeId).filter((id) => tree.nodes[id].kind === 'repeat' || showsItemField(tree.nodes[id])) : [];
   const listsBefore = def ? new Map(listed.map((id) => [id, enclosingRepeatProp(def, id)])) : undefined;
@@ -485,10 +683,15 @@ function siblingRun(tree: NodeTree, owner: OwnerRef, ids: readonly string[], ver
     return findParent(tree, id) ?? fail(`Node "${id}" is not attached.`);
   });
   const { list, parentId } = at[0];
-  if (at.some((p) => p.list !== list)) fail(`Only elements side by side in one place can be ${verb} together. Pick elements that share a parent.`);
+  if (at.some((p) => p.list !== list))
+    fail(`Only elements side by side in one place can be ${verb} together. Pick elements that share a parent.`);
   const indexes = at.map((p) => p.index).sort((a, b) => a - b);
-  if (indexes[indexes.length - 1] - indexes[0] + 1 !== indexes.length) fail(`Only elements next to each other can be ${verb} together. Pick a run of them with nothing between.`);
-  if (owner.kind !== 'component' && list === tree.rootIds) fail(`Sections at the top of a ${owner.kind === 'template' ? 'layout' : owner.kind === 'shell' ? 'header or footer' : 'page'} can’t be ${verb}. Pick elements inside a section.`);
+  if (indexes[indexes.length - 1] - indexes[0] + 1 !== indexes.length)
+    fail(`Only elements next to each other can be ${verb} together. Pick a run of them with nothing between.`);
+  if (owner.kind !== 'component' && list === tree.rootIds)
+    fail(
+      `Sections at the top of a ${owner.kind === 'template' ? 'layout' : owner.kind === 'shell' ? 'header or footer' : 'page'} can’t be ${verb}. Pick elements inside a section.`
+    );
   return { parentId, list, start: indexes[0], ids: indexes.map((i) => list[i]) };
 }
 
@@ -508,13 +711,19 @@ export function nodeWrap(state: ProjectState, op: Op<'node.wrap'>): OpResult {
   for (const id of run.ids) {
     const n = tree.nodes[id];
     const name = `“${displayName(state, n, def)}”`;
-    if (choosesState(n)) fail(`${name} is one of the buttons that choose what the component shows (its tabs), which are known by the list holding them, so it can’t be wrapped.`);
+    if (choosesState(n))
+      fail(
+        `${name} is one of the buttons that choose what the component shows (its tabs), which are known by the list holding them, so it can’t be wrapped.`
+      );
     // Items enter in turn as the list's own children: one inside a container would enter on its own.
-    if (parent?.kind === 'repeat' && parent.appearStagger) fail(`${name} is an item of a list whose items enter in turn, which a container around it would stop, so it can’t be wrapped.`);
+    if (parent?.kind === 'repeat' && parent.appearStagger)
+      fail(`${name} is an item of a list whose items enter in turn, which a container around it would stop, so it can’t be wrapped.`);
     // A list, or what hides with it, is where the editor shows where its images go while it is empty: a container
     // between it and a group that hides too would hide that.
-    const list = n.kind === 'repeat' || (n.kind === 'element' && n.collapseEmpty && n.children.some((c) => tree.nodes[c]?.kind === 'repeat'));
-    if (hides && list) fail(`${name} is a list, or hides while its list is empty, inside a group that hides when empty too, so it can’t be wrapped there.`);
+    const list =
+      n.kind === 'repeat' || (n.kind === 'element' && n.collapseEmpty && n.children.some((c) => tree.nodes[c]?.kind === 'repeat'));
+    if (hides && list)
+      fail(`${name} is a list, or hides while its list is empty, inside a group that hides when empty too, so it can’t be wrapped there.`);
   }
   const landed = slotLanding(state, op.owner, tree, run.parentId, run.list);
   const wrapper = primitiveNode(state, op.primitive)[0] as ElementNode;
@@ -522,7 +731,12 @@ export function nodeWrap(state: ProjectState, op: Op<'node.wrap'>): OpResult {
   // Inside a group that hides when everything in it is hidden, the new container hides with what it holds, so the group
   // still hides (and a list's placeholder for its images moves to it).
   // A collection's layout hides its containers the same way (by the entry's own values).
-  if ((def || (op.owner.kind === 'template' && !loopMembers(tree).has(parent?.id ?? ''))) && parent?.kind === 'element' && parent.collapseEmpty) wrapper.collapseEmpty = true;
+  if (
+    (def || (op.owner.kind === 'template' && !loopMembers(tree).has(parent?.id ?? ''))) &&
+    parent?.kind === 'element' &&
+    parent.collapseEmpty
+  )
+    wrapper.collapseEmpty = true;
   tree.nodes[wrapper.id] = wrapper;
   run.list.splice(run.start, run.ids.length, wrapper.id);
   landed([wrapper.id]);
@@ -532,7 +746,8 @@ export function nodeWrap(state: ProjectState, op: Op<'node.wrap'>): OpResult {
 }
 
 /** A button that picks one option of a choice the component shows (a tab), known by the list that holds exactly those buttons. */
-const choosesState = (n: GraphNode | undefined) => n?.kind === 'link' && n.stateAction?.op === 'set' && typeof n.stateAction.value === 'string';
+const choosesState = (n: GraphNode | undefined) =>
+  n?.kind === 'link' && n.stateAction?.op === 'set' && typeof n.stateAction.value === 'string';
 
 /**
  * Why a node can't be ungrouped, or null when it is a plain container: one that only lays out what it holds, so taking
@@ -550,28 +765,39 @@ function unwrapProblem(state: ProjectState, def: ComponentDefinition | undefined
   if (!n.children.length) return `${name} is empty, so there is nothing to ungroup. Delete it instead.`;
   if (n.carousel) return `${name} is a carousel, so it can’t be ungrouped. Turn the carousel off first.`;
   if (isBinding(n.tag)) return `${name} takes its tag from a property, so it can’t be ungrouped.`;
-  if (n.tag !== 'div') return `${name} is a ${n.tag} element, which gives what it holds its meaning, so it can’t be ungrouped. Change its tag to div first.`;
-  if (n.link !== undefined || n.action !== undefined) return `${name} is a link or opens something when clicked, so it can’t be ungrouped. Remove its link first.`;
-  if (n.when !== undefined || n.unless !== undefined) return `${name} shows only under a condition, which what it holds would lose, so it can’t be ungrouped. Remove the condition first.`;
+  if (n.tag !== 'div')
+    return `${name} is a ${n.tag} element, which gives what it holds its meaning, so it can’t be ungrouped. Change its tag to div first.`;
+  if (n.link !== undefined || n.action !== undefined)
+    return `${name} is a link or opens something when clicked, so it can’t be ungrouped. Remove its link first.`;
+  if (n.when !== undefined || n.unless !== undefined)
+    return `${name} shows only under a condition, which what it holds would lose, so it can’t be ungrouped. Remove the condition first.`;
   if (n.anchor) return `Links can jump to ${name} by its anchor “${n.anchor}”, so it can’t be ungrouped. Remove the anchor first.`;
   if (n.ariaLabel !== undefined) return `${name} has an accessible name, so it can’t be ungrouped. Remove it first.`;
   // What it holds would follow an outer group, or none, instead of this one.
-  if (n.interactionGroup) return `${name} is an interaction group, whose hover and focus the elements inside it respond to, so it can’t be ungrouped. Turn the group off first.`;
-  if (isAppearPreset(n.appear)) return `${name} has an entrance effect, which what it holds would lose, so it can’t be ungrouped. Remove the effect first.`;
+  if (n.interactionGroup)
+    return `${name} is an interaction group, whose hover and focus the elements inside it respond to, so it can’t be ungrouped. Turn the group off first.`;
+  if (isAppearPreset(n.appear))
+    return `${name} has an entrance effect, which what it holds would lose, so it can’t be ungrouped. Remove the effect first.`;
   const held = n.children.map((c) => (Object.hasOwn(tree.nodes, c) ? tree.nodes[c] : undefined));
   // Hiding while the list inside it is empty is what shows the author where a list's images go meanwhile.
-  if (n.collapseEmpty && held.some((c) => c?.kind === 'repeat')) return `${name} hides while the list inside it is empty, so it can’t be ungrouped. Turn off its hiding when empty first.`;
+  if (n.collapseEmpty && held.some((c) => c?.kind === 'repeat'))
+    return `${name} hides while the list inside it is empty, so it can’t be ungrouped. Turn off its hiding when empty first.`;
   // A list's category pills go just above the element holding it alone.
-  if (held.some((c) => c?.kind === 'repeat' && !!c.filter)) return `${name} holds a list with category filter pills, which go just above it, so it can’t be ungrouped.`;
-  if (held.some(choosesState)) return `${name} holds the buttons that choose what the component shows (its tabs), which are known by this list, so it can’t be ungrouped.`;
+  if (held.some((c) => c?.kind === 'repeat' && !!c.filter))
+    return `${name} holds a list with category filter pills, which go just above it, so it can’t be ungrouped.`;
+  if (held.some(choosesState))
+    return `${name} holds the buttons that choose what the component shows (its tabs), which are known by this list, so it can’t be ungrouped.`;
   // A detached design's option classes (its tone) are what the theme's colours inside it read, as variant styles are.
   const axes = Object.keys(n.detachedFrom?.options ?? {});
-  if (axes.length) return `${name} keeps the “${axes[0]}” look of the component it was detached from, which what it holds takes its colors from, so it can’t be ungrouped.`;
+  if (axes.length)
+    return `${name} keeps the “${axes[0]}” look of the component it was detached from, which what it holds takes its colors from, so it can’t be ungrouped.`;
   if (def) {
     const part = Object.values(def.parts).find((p) => p.nodeId === n.id);
-    if (part) return `${name} is the “${part.label}” part of this component, which placements can style, so it can’t be ungrouped. Remove the part first.`;
+    if (part)
+      return `${name} is the “${part.label}” part of this component, which placements can style, so it can’t be ungrouped. Remove the part first.`;
     const variant = variantOptions(def).find(({ option }) => option.styles && Object.hasOwn(option.styles, n.id));
-    if (variant) return `The “${variant.option.label}” variant styles ${name}, so it can’t be ungrouped. Remove those variant styles first.`;
+    if (variant)
+      return `The “${variant.option.label}” variant styles ${name}, so it can’t be ungrouped. Remove those variant styles first.`;
   }
   return null;
 }
@@ -627,7 +853,14 @@ const KEEP_SHELL = 'The shared header and footer cannot be removed. Edit what th
  * placement's slot content, slot by slot in the order its component declares them (the component's own design is not
  * the placement's to keep). Fails with why when the node holds nothing of its own, or what it holds can't do without it.
  */
-function keptContent(state: ProjectState, owner: OwnerRef, def: ComponentDefinition | undefined, tree: NodeTree, n: GraphNode, at: ParentInfo): string[] {
+function keptContent(
+  state: ProjectState,
+  owner: OwnerRef,
+  def: ComponentDefinition | undefined,
+  tree: NodeTree,
+  n: GraphNode,
+  at: ParentInfo
+): string[] {
   const name = `“${displayName(state, n, def)}”`;
   // A design keeps its one root, and nothing joins its top level (see nodeMove).
   if (def && at.list === tree.rootIds) fail(settledRoot(tree) ? ROOT_IS_COMPONENT('removed') : UNSETTLED);
@@ -642,11 +875,17 @@ function keptContent(state: ProjectState, owner: OwnerRef, def: ComponentDefinit
     for (const [slot, ids] of Object.entries(n.slots ?? {})) {
       // Content left in a slot the component no longer has shows nowhere: kept, it would show again unasked.
       if (!declared.includes(slot) && (!Array.isArray(ids) || ids.length))
-        fail(`${name} holds content in “${slot}”, a slot its component no longer has, so it can’t be kept. Move that content out, or delete ${name} with what it holds.`);
-      if (declared.includes(slot) && ids !== undefined && !Array.isArray(ids)) fail(`The “${slot}” slot of ${name} is damaged, so what it holds can’t be kept. Delete ${name} with what it holds instead.`);
+        fail(
+          `${name} holds content in “${slot}”, a slot its component no longer has, so it can’t be kept. Move that content out, or delete ${name} with what it holds.`
+        );
+      if (declared.includes(slot) && ids !== undefined && !Array.isArray(ids))
+        fail(`The “${slot}” slot of ${name} is damaged, so what it holds can’t be kept. Delete ${name} with what it holds instead.`);
     }
     held = declared.flatMap((slot) => slotChildren(n, slot));
-  } else if (n.kind === 'repeat') fail(`${name} shows what it holds once per list item, so what it holds can’t be kept without it. Delete it with what it holds instead.`);
+  } else if (n.kind === 'repeat')
+    fail(
+      `${name} shows what it holds once per list item, so what it holds can’t be kept without it. Delete it with what it holds instead.`
+    );
   else fail(`${name} holds nothing to keep. Delete it instead.`);
   // Listed twice, under itself, or missing: kept, it would be shown twice or point at nothing.
   if (new Set(held).size !== held.length || held.includes(n.id) || held.some((c) => !Object.hasOwn(tree.nodes, c)))
@@ -654,8 +893,14 @@ function keptContent(state: ProjectState, owner: OwnerRef, def: ComponentDefinit
   const nodes = held.map((c) => tree.nodes[c]);
   // Both are known by the element that holds them: put among others, the tabs would lose their list (or a stray one
   // join another's) and the category pills their place above the list.
-  if (nodes.some(choosesState)) fail(`${name} holds buttons that choose what the component shows (its tabs), which are known by the element holding them, so they can’t be kept without it.`);
-  if (nodes.some((c) => c?.kind === 'repeat' && !!c.filter)) fail(`${name} holds a list with category filter pills, which go just above the element holding the list, so the list can’t be kept without it.`);
+  if (nodes.some(choosesState))
+    fail(
+      `${name} holds buttons that choose what the component shows (its tabs), which are known by the element holding them, so they can’t be kept without it.`
+    );
+  if (nodes.some((c) => c?.kind === 'repeat' && !!c.filter))
+    fail(
+      `${name} holds a list with category filter pills, which go just above the element holding the list, so the list can’t be kept without it.`
+    );
   return held;
 }
 
@@ -674,7 +919,8 @@ export function nodeRemoveKeepContent(state: ProjectState, op: Op<'node.removeKe
   const held = keptContent(state, op.owner, def, tree, n, at);
   const name = `“${displayName(state, n, def)}”`;
   const refused = (e: unknown): never => {
-    if (e instanceof EngineError) e.message = `${e.message} Delete ${name} with what it holds instead, or move that content out of it first.`;
+    if (e instanceof EngineError)
+      e.message = `${e.message} Delete ${name} with what it holds instead, or move that content out of it first.`;
     throw e;
   };
   let placed: string[];
@@ -700,7 +946,8 @@ export function nodeRemoveKeepContent(state: ProjectState, op: Op<'node.removeKe
       }
       // As Insert places an element on a page's top level (insertOps): in a new Section of the theme's.
       try {
-        const sectionId = nodeInsert(state, { type: 'node.insert', owner: op.owner, parentId: null, index, componentId: 'layout.section' }).nodeId as string;
+        const sectionId = nodeInsert(state, { type: 'node.insert', owner: op.owner, parentId: null, index, componentId: 'layout.section' })
+          .nodeId as string;
         const list = insertionList(tree, sectionId, 'content', state);
         const landed = slotLanding(state, op.owner, tree, sectionId, list);
         list.push(...run.ids);
@@ -757,7 +1004,11 @@ function checkMovedItemFields(state: ProjectState, def: ComponentDefinition, lis
       const schema = boundSchema(def, id, b);
       const nested = slot.field === 'prop' && n.kind === 'instance' ? state.components[n.definitionId]?.properties[slot.prop!] : undefined;
       const ok = acceptedTypes(n, slot.field, nested);
-      if (!schema || (ok && !ok.includes(schema.type)) || bindingProblem(state, { node: n, field: slot.field, prop: slot.prop, comparison }, schema))
+      if (
+        !schema ||
+        (ok && !ok.includes(schema.type)) ||
+        bindingProblem(state, { node: n, field: slot.field, prop: slot.prop, comparison }, schema)
+      )
         fail(`${what}, which "${list}" items do not have${schema ? ' in a fitting type' : ''}.`);
     }
   }
@@ -793,7 +1044,12 @@ export function nodeCopy(state: ProjectState, op: Op<'node.copy'>): OpResult {
 
 /** What copied content relies on a component for: its property schema and slots. Its look can change freely. */
 function contentContract(def: ComponentDefinition): string {
-  return JSON.stringify({ properties: Object.keys(def.properties).sort().map((k) => [k, def.properties[k]]), slots: Object.keys(def.slots ?? {}).sort() });
+  return JSON.stringify({
+    properties: Object.keys(def.properties)
+      .sort()
+      .map((k) => [k, def.properties[k]]),
+    slots: Object.keys(def.slots ?? {}).sort()
+  });
 }
 
 function styleTokens(n: GraphNode): string[] {
@@ -801,7 +1057,8 @@ function styleTokens(n: GraphNode): string[] {
   const all = [n.styles, ...(n.kind === 'instance' ? Object.values(n.overrides ?? {}) : []), ...itemStyleRecords(n)];
   for (const rs of all)
     for (const scope of Object.values(rs ?? {}))
-      for (const v of Object.values(scope ?? {})) if (v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string') out.push((v as { token: string }).token);
+      for (const v of Object.values(scope ?? {}))
+        if (v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string') out.push((v as { token: string }).token);
   return out;
 }
 
@@ -821,7 +1078,8 @@ export function captureClipboard(state: ProjectState, pageId: string, nodeIds: s
   const clip: Clipboard = { id: newId('clip'), pageId, tree: { rootIds: roots, nodes: {} }, components: {}, pages: {}, assets: {} };
   for (const id of roots.flatMap((root) => subtreeIds(page, root))) {
     const n = clone(page.nodes[id]);
-    for (const cl of childLists(n)) if (cl.ids.some((c) => !own(page.nodes, c))) fail('Part of this content is missing from the page, so it cannot be copied.');
+    for (const cl of childLists(n))
+      if (cl.ids.some((c) => !own(page.nodes, c))) fail('Part of this content is missing from the page, so it cannot be copied.');
     if (n.kind === 'instance') {
       const def = own(state.components, n.definitionId) ?? fail(`Component definition "${n.definitionId}" is missing.`);
       if (def.category === 'shell') fail('The shared header and footer cannot be copied.');
@@ -836,16 +1094,21 @@ export function captureClipboard(state: ProjectState, pageId: string, nodeIds: s
     if (o.type === 'page' && typeof o.target === 'string') clip.pages[o.target] = own(state.pages, o.target)?.title ?? o.target;
     // A library video a video property plays, or a recording an audio player plays; a lone { assetId } is a background
     // picture too, so the library says which.
-    if (videoAssetId(o) !== undefined && own(state.assets.assets, o.assetId as string)?.kind === 'video') (clip.videos ??= {})[o.assetId as string] = state.assets.assets[o.assetId as string].name;
-    else if (audioAssetId(o) !== undefined && own(state.assets.assets, o.assetId as string)?.kind === 'audio') (clip.recordings ??= {})[o.assetId as string] = state.assets.assets[o.assetId as string].name;
+    if (videoAssetId(o) !== undefined && own(state.assets.assets, o.assetId as string)?.kind === 'video')
+      (clip.videos ??= {})[o.assetId as string] = state.assets.assets[o.assetId as string].name;
+    else if (audioAssetId(o) !== undefined && own(state.assets.assets, o.assetId as string)?.kind === 'audio')
+      (clip.recordings ??= {})[o.assetId as string] = state.assets.assets[o.assetId as string].name;
     else if (typeof o.assetId === 'string') clip.assets[o.assetId] = own(state.assets.assets, o.assetId)?.name ?? o.assetId;
     if (isDocumentLink(o)) (clip.documents ??= {})[o.target] = own(state.assets.assets, o.target)?.name ?? o.target;
-    if (o.type === 'collection' && typeof o.target === 'string') (clip.collections ??= {})[o.target] = own(state.collections ?? {}, o.target)?.settings.name ?? o.target;
-    if (o.type === 'entry' && typeof o.target === 'string') (clip.entries ??= {})[o.target] = findEntry(state, o.target)?.entry.title ?? o.target;
+    if (o.type === 'collection' && typeof o.target === 'string')
+      (clip.collections ??= {})[o.target] = own(state.collections ?? {}, o.target)?.settings.name ?? o.target;
+    if (o.type === 'entry' && typeof o.target === 'string')
+      (clip.entries ??= {})[o.target] = findEntry(state, o.target)?.entry.title ?? o.target;
     Object.values(o).forEach(walk);
   };
   walk(clip.tree.nodes);
-  for (const n of Object.values(clip.tree.nodes)) iconTokenPlaces(n, (id) => ((clip.icons ??= {})[id] = own(state.assets.assets, id)?.name ?? id), state);
+  for (const n of Object.values(clip.tree.nodes))
+    iconTokenPlaces(n, (id) => ((clip.icons ??= {})[id] = own(state.assets.assets, id)?.name ?? id), state);
   return clip;
 }
 
@@ -862,15 +1125,20 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
   for (const [id, c] of Object.entries(clip.components)) {
     const def = own(state.components, id);
     if (!def) gone(`uses the "${c.name}" component`);
-    if (contentContract(def!) !== c.contract) fail(`Nothing was pasted: the content "${c.name}" takes has changed since it was copied. Copy it again.`);
+    if (contentContract(def!) !== c.contract)
+      fail(`Nothing was pasted: the content "${c.name}" takes has changed since it was copied. Copy it again.`);
   }
   for (const [id, title] of Object.entries(clip.pages)) if (!own(state.pages, id)) gone(`links to the "${title}" page`);
   for (const [id, name] of Object.entries(clip.assets)) if (!own(state.assets.assets, id)) gone(`shows the image "${name}"`);
-  for (const [id, name] of Object.entries(clip.recordings ?? {})) if (own(state.assets.assets, id)?.kind !== 'audio') gone(`plays the recording "${name}"`);
-  for (const [id, name] of Object.entries(clip.documents ?? {})) if (!isLinkedFileKind(own(state.assets.assets, id)?.kind)) gone(`links to the document "${name}"`);
-  for (const [id, name] of Object.entries(clip.videos ?? {})) if (own(state.assets.assets, id)?.kind !== 'video') gone(`plays the video "${name}"`);
+  for (const [id, name] of Object.entries(clip.recordings ?? {}))
+    if (own(state.assets.assets, id)?.kind !== 'audio') gone(`plays the recording "${name}"`);
+  for (const [id, name] of Object.entries(clip.documents ?? {}))
+    if (!isLinkedFileKind(own(state.assets.assets, id)?.kind)) gone(`links to the document "${name}"`);
+  for (const [id, name] of Object.entries(clip.videos ?? {}))
+    if (own(state.assets.assets, id)?.kind !== 'video') gone(`plays the video "${name}"`);
   // An SVG shown as an icon must still be one: a new file that is no SVG would leave the icon blank.
-  for (const [id, name] of Object.entries(clip.icons ?? {})) if (!isSvgIconAsset(own(state.assets.assets, id))) gone(`shows the SVG "${name}" as an icon`);
+  for (const [id, name] of Object.entries(clip.icons ?? {}))
+    if (!isSvgIconAsset(own(state.assets.assets, id))) gone(`shows the SVG "${name}" as an icon`);
   // An index turned off since would show the pasted link as words alone, which the next edit of them on the page drops.
   const indexes = clip.collections ? collectionIndexRoutes(state) : {};
   for (const [id, name] of Object.entries(clip.collections ?? {})) if (!Object.hasOwn(indexes, id)) gone(`links to the ${name} index`);
@@ -884,7 +1152,14 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
     if (Array.isArray(v)) return v.forEach(links);
     if (!v || typeof v !== 'object') return;
     const l = v as Partial<LinkValue>;
-    if (l.type === 'collection' && typeof l.target === 'string' && l.term && typeof l.term === 'object' && typeof l.term.taxonomy === 'string' && typeof l.term.id === 'string') {
+    if (
+      l.type === 'collection' &&
+      typeof l.target === 'string' &&
+      l.term &&
+      typeof l.term === 'object' &&
+      typeof l.term.taxonomy === 'string' &&
+      typeof l.term.id === 'string'
+    ) {
       const t = own(state.collections ?? {}, l.target)?.settings.taxonomies;
       if (!t || !own(t, l.term.taxonomy) || !Object.hasOwn(t[l.term.taxonomy].terms ?? {}, l.term.id)) delete l.term;
     }
@@ -908,23 +1183,37 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
     for (const t of styleTokens(n)) if (!tokens.has(t)) gone(`uses the site style "${t}"`);
   }
   // Several copied together go in their order, from the place asked for (or each at the end).
-  const nodeIds = tree.rootIds.map((root, i) => placeCopy(state, tree, root, { ...op, index: op.index === undefined ? undefined : op.index + i, dropAnchors: op.toOwner.kind === 'component' }).nodeId as string);
+  const nodeIds = tree.rootIds.map(
+    (root, i) =>
+      placeCopy(state, tree, root, {
+        ...op,
+        index: op.index === undefined ? undefined : op.index + i,
+        dropAnchors: op.toOwner.kind === 'component'
+      }).nodeId as string
+  );
   return { nodeId: nodeIds[0], nodeIds };
 }
 
 /** Place a copy of `from`'s subtree at `op`'s destination, with new IDs; shared by copy and paste. */
-function placeCopy(state: ProjectState, from: NodeTree, nodeId: string, op: { toOwner: OwnerRef; parentId?: string | null; slot?: string; index?: number; dropAnchors?: boolean }): OpResult {
+function placeCopy(
+  state: ProjectState,
+  from: NodeTree,
+  nodeId: string,
+  op: { toOwner: OwnerRef; parentId?: string | null; slot?: string; index?: number; dropAnchors?: boolean }
+): OpResult {
   const to = editableTree(state, op.toOwner);
   for (const id of subtreeIds(from, nodeId)) {
     const n = from.nodes[id];
     if (n.kind !== 'instance') continue;
     const def = state.components[n.definitionId] ?? fail(`Component definition "${n.definitionId}" is missing.`);
     if (def.category === 'shell') fail('The shared header and footer cannot be copied.');
-    if (op.toOwner.kind === 'component' && (def.id === op.toOwner.id || dependsOn(state, def.id, op.toOwner.id))) fail('A component cannot contain itself.');
+    if (op.toOwner.kind === 'component' && (def.id === op.toOwner.id || dependsOn(state, def.id, op.toOwner.id)))
+      fail('A component cannot contain itself.');
   }
   // A definition keeps its one designated root; a slot belongs to an instance parent.
   if (op.toOwner.kind === 'component' && !op.parentId) fail('Paste inside the component, not beside its root.');
-  if (op.toOwner.kind === 'component') refuseItemStylesInto(state, from, subtreeIds(from, nodeId), 'inside a component every placement shares its items.');
+  if (op.toOwner.kind === 'component')
+    refuseItemStylesInto(state, from, subtreeIds(from, nodeId), 'inside a component every placement shares its items.');
   if (op.slot && !op.parentId) fail('A slot needs the instance that has it as parentId.');
   const list = insertionList(to, op.parentId, op.slot, state);
   const landed = slotLanding(state, op.toOwner, to, op.parentId, list);
@@ -955,13 +1244,25 @@ function checkBackgroundAsset(state: ProjectState, value: BackgroundImageValue) 
   // A scrim may follow a site colour by its variable, but only one the site has: one naming anything else would paint
   // nothing (see the generator's SCRIM_PROPERTY_CSS).
   const missing = typeof value.scrim === 'string' ? missingScrimColor(state, value.scrim) : undefined;
-  if (missing) fail(`Background image scrim names ${missing}, which is not one of the site's colors. Use a site color's variable, such as var(${tokenVar('color.background')}), or a color written out.`);
+  if (missing)
+    fail(
+      `Background image scrim names ${missing}, which is not one of the site's colors. Use a site color's variable, such as var(${tokenVar('color.background')}), or a color written out.`
+    );
 }
 
-const STRUCTURAL_STYLE = 'Lists and slots render no element of their own, so a style on one would show nowhere. Style the container around it to lay out its items, or an element inside it to style each one.';
+const STRUCTURAL_STYLE =
+  'Lists and slots render no element of their own, so a style on one would show nowhere. Style the container around it to lay out its items, or an element inside it to style each one.';
 
 /** Style rules a definition's variant sets on one of its nodes. */
-function variantStyles(state: ProjectState, owner: OwnerRef, nodeId: string, variant: string, partId?: string, axis?: string, clearing = false) {
+function variantStyles(
+  state: ProjectState,
+  owner: OwnerRef,
+  nodeId: string,
+  variant: string,
+  partId?: string,
+  axis?: string,
+  clearing = false
+) {
   if (owner.kind !== 'component') fail('Variants belong to component definitions. Edit the component to style a variant.');
   const tree = editableTree(state, owner);
   const node = getNode(tree, nodeId);
@@ -981,16 +1282,28 @@ function variantStyles(state: ProjectState, owner: OwnerRef, nodeId: string, var
  * definition, or one a code component declares repeats over a list, placed on a page or in the shared header or
  * footer, and an item its list shows now.
  */
-function itemStyleTarget(state: ProjectState, owner: OwnerRef, node: GraphNode, partId: string | undefined, itemId: string): { node: InstanceNode; partId: string; list: string; itemId: string } {
+function itemStyleTarget(
+  state: ProjectState,
+  owner: OwnerRef,
+  node: GraphNode,
+  partId: string | undefined,
+  itemId: string
+): { node: InstanceNode; partId: string; list: string; itemId: string } {
   if (node.kind !== 'instance') fail('"itemId" styles one item of a repeated part of a component; this node is not a component.');
   if (owner.kind === 'component') fail('Only a placement on a page or in the shared header or footer can style one item on its own.');
   const def = own(state.components, node.definitionId) ?? fail(`Component definition "${node.definitionId}" is missing.`);
   if (partId === undefined) fail('"itemId" needs a "partId": name the repeated part to style, such as the card.');
   if (!own(def.parts, partId)) fail(`"${def.name}" has no part "${partId}". Parts: ${Object.keys(def.parts).join(', ')}.`);
   const list = repeatedPartList(def, partId);
-  if (!list) fail(`"${def.parts[partId].label}" in "${def.name}" is not shown once per list item, so it has no single item to style. Leave out itemId to style it everywhere.`);
+  if (!list)
+    fail(
+      `"${def.parts[partId].label}" in "${def.name}" is not shown once per list item, so it has no single item to style. Leave out itemId to style it everywhere.`
+    );
   // A code placement's list connected to a collection shows its entries, which take no item classes of their own.
-  if (def.kind === 'code' && Object.hasOwn(node.listSources ?? {}, list)) fail(`${def.properties[list].label} shows a collection's entries here, so its items are styled together. Leave out itemId, or disconnect the list first.`);
+  if (def.kind === 'code' && Object.hasOwn(node.listSources ?? {}, list))
+    fail(
+      `${def.properties[list].label} shows a collection's entries here, so its items are styled together. Leave out itemId, or disconnect the list first.`
+    );
   const items = placementItems(def, node, list);
   // An item copied from the definition's defaults is found by the default's ID too (see placedItemIndex).
   const at = placedItemIndex(items, owner, node.id, itemId);
@@ -1007,7 +1320,8 @@ function itemStyleTarget(state: ProjectState, owner: OwnerRef, node: GraphNode, 
 export function dropDepartedItemStyles(state: ProjectState) {
   // Looked at without copying them (see ./draft): only a tree with item styles to drop is changed, so copied.
   const site = peek(state as unknown as Record<string, ProjectState['site']>, 'site');
-  if (itemStylesToDrop(site.shell.header) || itemStylesToDrop(site.shell.footer)) for (const tree of [state.site.shell.header, state.site.shell.footer]) dropItemStyles(tree);
+  if (itemStylesToDrop(site.shell.header) || itemStylesToDrop(site.shell.footer))
+    for (const tree of [state.site.shell.header, state.site.shell.footer]) dropItemStyles(tree);
   for (const id of Object.keys(state.pages)) if (itemStylesToDrop(peek(state.pages, id))) dropItemStyles(state.pages[id]);
 }
 
@@ -1029,7 +1343,8 @@ function itemStylesToDrop(tree: NodeTree): boolean {
       // Something empty, as pruneEmptyItemStyles finds it.
       if (!isObject(entry) || !isObject(entry.items)) continue;
       if (!Object.keys(entry.items).length) return true;
-      for (const rs of Object.values(entry.items)) if (!isObject(rs) || !Object.keys(rs).length || Object.values(rs).some((v) => !isObject(v) || !Object.keys(v).length)) return true;
+      for (const rs of Object.values(entry.items))
+        if (!isObject(rs) || !Object.keys(rs).length || Object.values(rs).some((v) => !isObject(v) || !Object.keys(v).length)) return true;
     }
   }
   return false;
@@ -1039,7 +1354,8 @@ function dropItemStyles(tree: NodeTree) {
   for (const n of Object.values(tree.nodes)) {
     if (n.kind !== 'instance' || !n.itemOverrides) continue;
     for (const entry of Object.values(n.itemOverrides)) {
-      if (!entry || typeof entry !== 'object' || !entry.items || typeof entry.items !== 'object' || typeof entry.list !== 'string') continue;
+      if (!entry || typeof entry !== 'object' || !entry.items || typeof entry.items !== 'object' || typeof entry.list !== 'string')
+        continue;
       const stored = Object.hasOwn(n.props, entry.list) ? n.props[entry.list] : undefined;
       if (!Array.isArray(stored)) continue;
       const present = new Set(stored.map((i) => (i && typeof i === 'object' ? (i as ListItem).id : undefined)));
@@ -1051,7 +1367,8 @@ function dropItemStyles(tree: NodeTree) {
 
 export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpResult {
   if (op.axis !== undefined && op.variant === undefined) fail('"axis" needs a "variant": name the option to style.');
-  if (op.itemId !== undefined && op.variant !== undefined) fail('"itemId" styles one item of a placement; variant rules belong to the component definition and apply to every item.');
+  if (op.itemId !== undefined && op.variant !== undefined)
+    fail('"itemId" styles one item of a placement; variant rules belong to the component definition and apply to every item.');
   const tree = editableTree(state, op.owner);
   const node = getNode(tree, op.nodeId);
   // A list or a slot renders what it holds and no element of its own, so a style on it would show nowhere (#3091).
@@ -1074,8 +1391,12 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     // Only a design's own element follows its component's property: a page has none, and a placement's part or item is
     // another component's element, painted by its own rules.
     const def = op.owner.kind === 'component' ? own(state.components, op.owner.id) : undefined;
-    if (!def) fail('Only an element of a managed component\'s design can follow a component property in its styles; a page or the shared header and footer has no properties.');
-    if (op.itemId !== undefined || op.partId !== undefined) fail('A placement\'s part or item cannot follow a component property; style the element in that component\'s own design instead.');
+    if (!def)
+      fail(
+        "Only an element of a managed component's design can follow a component property in its styles; a page or the shared header and footer has no properties."
+      );
+    if (op.itemId !== undefined || op.partId !== undefined)
+      fail("A placement's part or item cannot follow a component property; style the element in that component's own design instead.");
     const problem = styleBindingProblem(def!, node, op.property, op.value);
     if (problem) fail(problem);
     op = { ...op, value: { $prop: op.value.$prop } };
@@ -1090,9 +1411,14 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     // A link is stored token first, its strength only when below full, so equal links compare equal.
     if (typeof op.value === 'object') op = { ...op, value: canonicalStyleValue(op.value) };
     // Column sizes are kept on one line with single spaces, as the inspector's field shows them.
-    if (STYLE_PROP_MAP[op.property].kind === 'tracks' && typeof op.value === 'string') op = { ...op, value: op.value.trim().replace(/\s+/g, ' ') };
+    if (STYLE_PROP_MAP[op.property].kind === 'tracks' && typeof op.value === 'string')
+      op = { ...op, value: op.value.trim().replace(/\s+/g, ' ') };
     // A literal family on an element follows the same rule as a font token; keywords and var() name no family.
-    if (op.property === 'fontFamily' && typeof op.value === 'string' && !/^(inherit|initial|unset|revert|revert-layer|var\(.*)$/i.test(op.value.trim())) {
+    if (
+      op.property === 'fontFamily' &&
+      typeof op.value === 'string' &&
+      !/^(inherit|initial|unset|revert|revert-layer|var\(.*)$/i.test(op.value.trim())
+    ) {
       const font = resolveFontStack(state, op.value);
       if ('error' in font) fail(font.error);
       op = { ...op, value: font.stack };
@@ -1127,7 +1453,8 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
   if (node.kind === 'instance') {
     const def = state.components[node.definitionId] ?? fail('Missing definition.');
     const partId = op.partId ?? 'root';
-    if (partId !== 'root' && !own(def.parts, partId)) fail(`"${def.name}" has no part "${partId}". Parts: ${Object.keys(def.parts).join(', ')}.`);
+    if (partId !== 'root' && !own(def.parts, partId))
+      fail(`"${def.name}" has no part "${partId}". Parts: ${Object.keys(def.parts).join(', ')}.`);
     // Code components take overrides on their root and on parts they declare: the generator hands them the
     // override classes (root through `class`, every part through `so_o`) to place in their markup.
     node.overrides ??= {};
@@ -1155,19 +1482,27 @@ export function nodeSetHoverPreset(state: ProjectState, op: Op<'node.setHoverPre
   const tree = editableTree(state, op.owner);
   const node = getNode(tree, op.nodeId);
   if (node.kind !== 'instance' && op.partId !== undefined) fail('partId only applies to component instances.');
-  const at = { owner: op.owner, nodeId: op.nodeId, ...(op.partId !== undefined ? { partId: op.partId } : {}), ...(op.itemId !== undefined ? { itemId: op.itemId } : {}), scope };
+  const at = {
+    owner: op.owner,
+    nodeId: op.nodeId,
+    ...(op.partId !== undefined ? { partId: op.partId } : {}),
+    ...(op.itemId !== undefined ? { itemId: op.itemId } : {}),
+    scope
+  };
   const rules = hoverPresetRules(op.preset);
   if (op.on) {
     const target = hoverPresetTarget(state.components, tree, node, op.partId);
     if (!target) fail(`This placement has no part "${op.partId ?? 'root'}" to apply ${HOVER_PRESET_LABELS[op.preset]} to.`);
     const problem = hoverPresetProblem(op.preset, target!);
     if (problem) fail(problem);
-    for (const r of rules) nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: r.value });
+    for (const r of rules)
+      nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: r.value });
     return {};
   }
   // Only what still holds the preset's values: a rule changed since keeps its new value.
   const held = hoverPresetHeld(presetStylesOf(state, op, node), op.preset, scope);
-  for (const r of held) nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: null });
+  for (const r of held)
+    nodeSetStyle(state, { type: 'node.setStyle', ...at, ...(r.state ? { state: r.state } : {}), property: r.property, value: null });
   return {};
 }
 
@@ -1178,7 +1513,8 @@ function presetStylesOf(state: ProjectState, op: Op<'node.setHoverPreset'>, node
     const entry = inst.itemOverrides && Object.hasOwn(inst.itemOverrides, partId) ? inst.itemOverrides[partId] : undefined;
     return entry?.list === list && entry.items && Object.hasOwn(entry.items, itemId) ? entry.items[itemId] : undefined;
   }
-  if (node.kind === 'instance') return node.overrides && Object.hasOwn(node.overrides, op.partId ?? 'root') ? node.overrides[op.partId ?? 'root'] : undefined;
+  if (node.kind === 'instance')
+    return node.overrides && Object.hasOwn(node.overrides, op.partId ?? 'root') ? node.overrides[op.partId ?? 'root'] : undefined;
   return 'styles' in node ? node.styles : undefined;
 }
 
@@ -1196,7 +1532,8 @@ function setStyle(styles: Record<string, Record<string, StyleValue>>, scope: str
 
 export function nodeResetStyles(state: ProjectState, op: Op<'node.resetStyles'>): OpResult {
   if (op.axis !== undefined && op.variant === undefined) fail('"axis" needs a "variant": name the option to reset.');
-  if (op.itemId !== undefined && op.variant !== undefined) fail('"itemId" resets one item of a placement; variant rules belong to the component definition.');
+  if (op.itemId !== undefined && op.variant !== undefined)
+    fail('"itemId" resets one item of a placement; variant rules belong to the component definition.');
   const node = getNode(editableTree(state, op.owner), op.nodeId);
   // A size or a state limits the reset to the rules it names; with neither, every rule goes.
   const filtered = op.scope !== undefined || op.state !== undefined;
@@ -1248,7 +1585,9 @@ export function nodeResetStyles(state: ProjectState, op: Op<'node.resetStyles'>)
 function clearStyles(styles: ResponsiveStyles, filter: { scope?: StyleScope; state?: StyleState }) {
   for (const key of Object.keys(styles) as StyleScopeKey[]) {
     const at = parseStyleScopeKey(key);
-    const named = at ? (filter.scope === undefined || at.scope === filter.scope) && (filter.state === undefined || at.state === filter.state) : filter.scope === undefined && filter.state === undefined;
+    const named = at
+      ? (filter.scope === undefined || at.scope === filter.scope) && (filter.state === undefined || at.state === filter.state)
+      : filter.scope === undefined && filter.state === undefined;
     if (named) delete styles[key];
   }
 }
@@ -1270,7 +1609,13 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
     if (field.field !== undefined) {
       // One field of an object's default; its other fields keep theirs.
       const f = propBindingSchema(def.properties, field) ?? fail(`Missing field ${field.field} of ${field.$prop}.`);
-      (schema as { default: unknown }).default = normalizeProp(schema, { [field.field]: schemaFix(f) }, state, `${def.name} → ${schema.label}`, schema.default);
+      (schema as { default: unknown }).default = normalizeProp(
+        schema,
+        { [field.field]: schemaFix(f) },
+        state,
+        `${def.name} → ${schema.label}`,
+        schema.default
+      );
       return true;
     }
     // The default must still fit its schema (a number or choice can be bound to text); an image's description saved
@@ -1300,7 +1645,10 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
     case 'link': {
       if (node.kind !== 'link' && node.kind !== 'element') fail('Only buttons, links and containers have a destination.');
       // A count sent back as it was, from the node or the property default it is bound to, is read rather than checked.
-      const was = isBinding(node.link) && def && '$prop' in node.link ? (propBindingSchema(def.properties, node.link) as { default?: unknown } | undefined)?.default : node.link;
+      const was =
+        isBinding(node.link) && def && '$prop' in node.link
+          ? (propBindingSchema(def.properties, node.link) as { default?: unknown } | undefined)?.default
+          : node.link;
       const val = normalizeLink(v, state, label, { was });
       if (setBound(node.link, () => val)) return {};
       // A container with no destination is no longer a card.
@@ -1315,14 +1663,16 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
     }
     case 'appearance': {
       if (node.kind !== 'link') fail('Only buttons have an appearance.');
-      if (!['primary', 'secondary', 'text', 'light', 'link', 'plain'].includes(String(v))) fail('Appearance must be primary, secondary, text, light, link or plain.');
+      if (!['primary', 'secondary', 'text', 'light', 'link', 'plain'].includes(String(v)))
+        fail('Appearance must be primary, secondary, text, light, link or plain.');
       node.appearance = String(v);
       return {};
     }
     case 'shape': {
       if (node.kind !== 'divider') fail('Only dividers have a shape.');
       const shape = v === null || v === undefined ? 'line' : v;
-      if (typeof shape !== 'string' || !(DIVIDER_SHAPES as readonly string[]).includes(shape)) fail(`A divider's shape must be ${DIVIDER_SHAPES.join(', ')}.`);
+      if (typeof shape !== 'string' || !(DIVIDER_SHAPES as readonly string[]).includes(shape))
+        fail(`A divider's shape must be ${DIVIDER_SHAPES.join(', ')}.`);
       // A plain rule is stored without a shape; only an icon divider keeps its icon.
       if (shape === 'line') delete node.shape;
       else node.shape = shape as NonNullable<DividerNode['shape']>;
@@ -1333,7 +1683,7 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
       if (node.kind === 'divider') {
         if (node.shape !== 'icon') fail('Only a divider of shape "icon" shows an icon.');
         // An icon divider's icon is part of the design: a name, or nothing for the default, never bound.
-        if (v !== null && v !== undefined && typeof v !== 'string') fail('A divider\'s icon is the name of an icon.');
+        if (v !== null && v !== undefined && typeof v !== 'string') fail("A divider's icon is the name of an icon.");
         const icon = startIcon(state, typeof v === 'string' ? v : undefined);
         if (icon) node.icon = icon;
         else delete node.icon;
@@ -1362,13 +1712,17 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
     }
     case 'action': {
       if (node.kind !== 'element') fail('Only containers do something when clicked.');
-      if (typeof v !== 'string' || !(ELEMENT_ACTIONS as string[]).includes(v)) fail(`What a click does must be ${ELEMENT_ACTIONS.join(', ')}.`);
+      if (typeof v !== 'string' || !(ELEMENT_ACTIONS as string[]).includes(v))
+        fail(`What a click does must be ${ELEMENT_ACTIONS.join(', ')}.`);
       if (!setBound(node.action, () => String(v))) node.action = String(v) as ElementAction;
       return {};
     }
     case 'ariaLabel': {
-      if (node.kind !== 'element' && node.kind !== 'icon' && node.kind !== 'link') fail('Only containers, icons, buttons and links have an accessible name.');
-      const text = String(v ?? '').trim().slice(0, 200);
+      if (node.kind !== 'element' && node.kind !== 'icon' && node.kind !== 'link')
+        fail('Only containers, icons, buttons and links have an accessible name.');
+      const text = String(v ?? '')
+        .trim()
+        .slice(0, 200);
       if (setBound(node.ariaLabel, () => text)) return {};
       if (text) node.ariaLabel = text;
       else delete node.ariaLabel;
@@ -1395,19 +1749,27 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
       return {};
     }
     case 'anchor': {
-      if (node.kind === 'repeat' || node.kind === 'slot') fail('Anchors can be set on sections, elements, text, images, buttons, icons and dividers.');
+      if (node.kind === 'repeat' || node.kind === 'slot')
+        fail('Anchors can be set on sections, elements, text, images, buttons, icons and dividers.');
       const a = String(v ?? '').replace(/^#/, '');
       // A section's anchor becomes the id of its component's root element, or where its code places id={so_id}. One
       // its code no longer places can still be cleared.
-      if (a && node.kind === 'instance' && !anchorCapable(state, state.components[node.definitionId])) fail('Anchors can only be set on sections built in the editor, or on code components whose markup places id={so_id}.');
+      if (a && node.kind === 'instance' && !anchorCapable(state, state.components[node.definitionId]))
+        fail('Anchors can only be set on sections built in the editor, or on code components whose markup places id={so_id}.');
       if (a && !/^[A-Za-z][\w-]{0,60}$/.test(a)) fail('Anchors start with a letter and use letters, numbers, - and _.');
-      if (a && anchorsInUse(state, owner, node.id).has(a)) fail(RESERVED_ANCHORS.has(a) ? `"${a}" is used by the site itself. Choose another anchor.` : `Another element on this page already uses the anchor "${a}".`);
+      if (a && anchorsInUse(state, owner, node.id).has(a))
+        fail(
+          RESERVED_ANCHORS.has(a)
+            ? `"${a}" is used by the site itself. Choose another anchor.`
+            : `Another element on this page already uses the anchor "${a}".`
+        );
       if (a) node.anchor = a;
       else delete node.anchor;
       return {};
     }
     case 'interactionGroup': {
-      if (node.kind !== 'element') fail('Only containers can be interaction groups. Pick the card, row or container around what should respond.');
+      if (node.kind !== 'element')
+        fail('Only containers can be interaction groups. Pick the card, row or container around what should respond.');
       if (typeof v !== 'boolean') fail('interactionGroup is true or false.');
       if (v) node.interactionGroup = true;
       else delete node.interactionGroup;
@@ -1420,7 +1782,8 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
         delete (node as { carousel?: unknown }).carousel;
         return {};
       }
-      if (node.kind !== 'element' || !isCarouselTrack({ ...node, carousel: true })) fail('Only a bulleted list (ul) that is not itself a link can be a carousel.');
+      if (node.kind !== 'element' || !isCarouselTrack({ ...node, carousel: true }))
+        fail('Only a bulleted list (ul) that is not itself a link can be a carousel.');
       node.carousel = true;
       return {};
     }
@@ -1428,9 +1791,13 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
       // A component's design leaves a container out by the conditions inside it (generator childrenCondition), and a
       // collection's layout by its entry's (entry-template materializeTemplate). A row of a collection loop is decided
       // only as the page renders, after the layout's containers are settled, so its containers never collapse.
-      if (node.kind !== 'element' || !(def || owner.kind === 'template')) fail('Only containers in a component’s design or a collection’s layout can hide when every item inside is hidden.');
+      if (node.kind !== 'element' || !(def || owner.kind === 'template'))
+        fail('Only containers in a component’s design or a collection’s layout can hide when every item inside is hidden.');
       // One already set there (moved in) can always be turned off.
-      if (v === true && !def && loopMembers(tree).has(node.id)) fail('A container repeated for each entry of a collection list can’t hide when everything inside is hidden. Set it on a container of the layout outside the list.');
+      if (v === true && !def && loopMembers(tree).has(node.id))
+        fail(
+          'A container repeated for each entry of a collection list can’t hide when everything inside is hidden. Set it on a container of the layout outside the list.'
+        );
       if (typeof v !== 'boolean') fail('collapseEmpty is true or false.');
       if (v) node.collapseEmpty = true;
       else delete node.collapseEmpty;
@@ -1444,19 +1811,25 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
         else fail(`An image's entrance is ${IMAGE_APPEAR_PRESETS.join(', ')}, or none.`);
         return {};
       }
-      if (node.kind !== 'element' && node.kind !== 'instance' && node.kind !== 'text') fail('Only sections, containers, images and headings have an entrance.');
+      if (node.kind !== 'element' && node.kind !== 'instance' && node.kind !== 'text')
+        fail('Only sections, containers, images and headings have an entrance.');
       const a = v === null || v === undefined || v === '' ? null : v;
       // A heading reveals its words or lines, or simply shows. One left behind when it stopped being a heading can be cleared.
       if (node.kind === 'text') {
         if (a === null || a === 'none') delete node.appear;
-        else if (!isTextAppearPreset(a)) fail(`A heading’s entrance is ${TEXT_APPEAR_PRESETS.join(', ')} or none: sections and containers fade, lift or scale.`);
-        else if (!wordsCapable(def, node)) fail('Only a heading (h1 to h6, or rich text that is one heading) can reveal its words or lines, never body text.');
+        else if (!isTextAppearPreset(a))
+          fail(`A heading’s entrance is ${TEXT_APPEAR_PRESETS.join(', ')} or none: sections and containers fade, lift or scale.`);
+        else if (!wordsCapable(def, node))
+          fail('Only a heading (h1 to h6, or rich text that is one heading) can reveal its words or lines, never body text.');
         else node.appear = a;
         return {};
       }
       // A section's entrance lands on its component's root element, which managed components place, and code where
       // its markup puts data-appear={so_appear}. One left behind when the component changed can still be cleared.
-      if (a !== null && node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId])) fail('Entrances can only be set on sections built in the editor, or on code components whose markup places data-appear={so_appear}.');
+      if (a !== null && node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId]))
+        fail(
+          'Entrances can only be set on sections built in the editor, or on code components whose markup places data-appear={so_appear}.'
+        );
       if (a !== null && a !== 'none' && !isAppearPreset(a)) fail(`An entrance is ${APPEAR_PRESETS.join(', ')} or none.`);
       // `none` is kept: it turns a design's own entrance off, and the site's motion style for one of a page's top-level
       // sections (engine/entrance.ts). Clearing it goes back to what the design or the site chooses.
@@ -1468,12 +1841,26 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
     case 'appearDelay': {
       const from = op.field === 'appearFrom';
       const clear = v === null || v === undefined || v === '';
-      if (from ? node.kind !== 'element' && node.kind !== 'instance' : node.kind !== 'element' && node.kind !== 'instance' && node.kind !== 'text' && node.kind !== 'image') fail(from ? 'Only sections and containers choose which way their lift travels.' : 'Only sections, containers, images and headings have an entrance to delay.');
+      if (
+        from
+          ? node.kind !== 'element' && node.kind !== 'instance'
+          : node.kind !== 'element' && node.kind !== 'instance' && node.kind !== 'text' && node.kind !== 'image'
+      )
+        fail(
+          from
+            ? 'Only sections and containers choose which way their lift travels.'
+            : 'Only sections, containers, images and headings have an entrance to delay.'
+        );
       // A section's options land with its entrance on its component's root element: managed components place both,
       // code each one its markup places. One left behind when the component changed can still be cleared.
       if (!clear && node.kind === 'instance' && !entranceModifiers(state, state.components[node.definitionId])[from ? 'from' : 'delay'])
-        fail(from ? 'A lift’s direction can only be set on sections built in the editor, or on code components whose markup places data-appear-from={so_appear_from}.' : 'A delay can only be set on sections built in the editor, or on code components whose markup places data-appear-delay={so_appear_delay}.');
-      if (!clear && node.kind === 'text' && !wordsCapable(def, node)) fail('Only a heading (h1 to h6, or rich text that is one heading) has an entrance to delay, never body text.');
+        fail(
+          from
+            ? 'A lift’s direction can only be set on sections built in the editor, or on code components whose markup places data-appear-from={so_appear_from}.'
+            : 'A delay can only be set on sections built in the editor, or on code components whose markup places data-appear-delay={so_appear_delay}.'
+        );
+      if (!clear && node.kind === 'text' && !wordsCapable(def, node))
+        fail('Only a heading (h1 to h6, or rich text that is one heading) has an entrance to delay, never body text.');
       if (from) {
         if (clear) delete (node as ElementNode | InstanceNode).appearFrom;
         else if (isAppearFrom(v)) (node as ElementNode | InstanceNode).appearFrom = v;
@@ -1489,7 +1876,8 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
     case 'overlay': {
       // Whether it can be one (its condition, where it sits) is judged once the whole batch is applied (overlayProblem),
       // so the state, its buttons and the condition can be set in the same batch.
-      if (!def || def.kind !== 'managed' || node.kind !== 'element') fail('Only a container in a component’s design can show over the page as a dialog or drawer.');
+      if (!def || def.kind !== 'managed' || node.kind !== 'element')
+        fail('Only a container in a component’s design can show over the page as a dialog or drawer.');
       if (v === null || v === undefined || v === '') delete node.overlay;
       else if (typeof v === 'string' && (OVERLAY_MODES as readonly string[]).includes(v)) node.overlay = v as OverlayMode;
       else fail(`A dialog or drawer is ${OVERLAY_MODES.join(', ')}, or null to show the container in its place again.`);
@@ -1497,7 +1885,8 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
     }
     case 'webmcpToolName':
     case 'webmcpToolDescription': {
-      if (node.kind !== 'instance' || !isWebMcpForm(own(state.components, node.definitionId))) fail('Only a contact or signup form has a WebMCP tool name and description.');
+      if (node.kind !== 'instance' || !isWebMcpForm(own(state.components, node.definitionId)))
+        fail('Only a contact or signup form has a WebMCP tool name and description.');
       const key = op.field === 'webmcpToolName' ? 'toolName' : 'toolDescription';
       if (v !== null && v !== undefined && typeof v !== 'string') fail(`${op.field} is text, or null for the default.`);
       const text = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
@@ -1506,7 +1895,8 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
         if (text.length > WEBMCP_TYPED_NAME_MAX) fail(`A tool name can be at most ${WEBMCP_TYPED_NAME_MAX} characters.`);
         if (!webMcpToolName(text)) fail('A tool name needs at least one letter or digit.');
       }
-      if (key === 'toolDescription' && text.length > WEBMCP_DESCRIPTION_MAX) fail(`A tool description can be at most ${WEBMCP_DESCRIPTION_MAX} characters.`);
+      if (key === 'toolDescription' && text.length > WEBMCP_DESCRIPTION_MAX)
+        fail(`A tool description can be at most ${WEBMCP_DESCRIPTION_MAX} characters.`);
       // Each is kept only while it holds something, and the pair only while either does.
       const kept = { ...toolOverrides(node) };
       if (text) kept[key] = text;

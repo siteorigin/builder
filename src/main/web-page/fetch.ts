@@ -77,20 +77,36 @@ async function publicAddresses(u: URL, opts: FetchPageOptions, signal: AbortSign
   const look = opts.lookup ?? ((h: string) => systemLookup(h, { all: true }));
   const found = family ? [{ address: host, family }] : await until(look(host), signal).catch(() => [] as Address[]);
   signal.throwIfAborted();
-  if (!found.length) throw new WebPageError('failed', `The site ${host.slice(0, 120)} could not be found. Check the address with the author.`);
+  if (!found.length)
+    throw new WebPageError('failed', `The site ${host.slice(0, 120)} could not be found. Check the address with the author.`);
   const open = opts.isPublic ?? ((ip: string) => isPublicAddress(ip) && !onOwnNetwork(ip));
   // An IPv6 address can be an IPv4 one, through this network's own translator. The name asked always has an address, so
   // no answer, or none in time, leaves that unknown: then only IPv4 is dialled.
-  const probed = found.some((a) => a.family === 6) ? (await until(look(NAT64_PROBE), AbortSignal.any([signal, AbortSignal.timeout(opts.probeMs ?? 3000)])).catch(() => [] as Address[])).map((a) => a.address) : [];
+  const probed = found.some((a) => a.family === 6)
+    ? (
+        await until(look(NAT64_PROBE), AbortSignal.any([signal, AbortSignal.timeout(opts.probeMs ?? 3000)])).catch(() => [] as Address[])
+      ).map((a) => a.address)
+    : [];
   signal.throwIfAborted();
   const dialled = probed.length ? found : found.filter((a) => a.family === 4);
-  if (!dialled.length) throw new WebPageError('failed', 'That site could not be checked as public from this network, so it was not read. Ask the author for the page’s text.');
-  if (!found.every((a) => [a.address, ...translatedBy(a.address, probed)].every(open))) throw new WebPageError('refused', 'That site’s name leads to this computer or a private network, which is never read. Only public web pages can be.');
+  if (!dialled.length)
+    throw new WebPageError(
+      'failed',
+      'That site could not be checked as public from this network, so it was not read. Ask the author for the page’s text.'
+    );
+  if (!found.every((a) => [a.address, ...translatedBy(a.address, probed)].every(open)))
+    throw new WebPageError(
+      'refused',
+      'That site’s name leads to this computer or a private network, which is never read. Only public web pages can be.'
+    );
   return dialled;
 }
 
 /** Ask for `u` at `addresses` alone: the name is for the server and its certificate, and is never looked up again. */
-const ACCEPT = { page: 'text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1', sitemap: 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.1' };
+const ACCEPT = {
+  page: 'text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1',
+  sitemap: 'application/xml,text/xml,text/plain;q=0.9,*/*;q=0.1'
+};
 /** What a robots.txt or sitemap may be sent as, besides a page's own types: XML, and a gzip file (often with no type of its own). */
 const SITEMAP_TYPES = /^(?:text\/xml|application\/xml|application\/[\w.-]+\+xml|application\/(?:x-)?gzip|application\/octet-stream)$/;
 
@@ -106,9 +122,17 @@ function ask(u: URL, addresses: Address[], opts: FetchPageOptions, signal: Abort
       signal,
       maxHeaderSize: 32 * 1024,
       lookup: (_host, o, done) => (o.all ? done(null, addresses) : done(null, addresses[0].address, addresses[0].family)),
-      headers: { host: u.host, 'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)', accept: ACCEPT[opts.kind ?? 'page'], 'accept-language': 'en;q=0.5,*;q=0.4', 'accept-encoding': 'gzip, deflate, br' }
+      headers: {
+        host: u.host,
+        'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)',
+        accept: ACCEPT[opts.kind ?? 'page'],
+        'accept-language': 'en;q=0.5,*;q=0.4',
+        'accept-encoding': 'gzip, deflate, br'
+      }
     });
-    req.setTimeout(IDLE_MS, () => req.destroy(new WebPageError('failed', 'The site took too long to answer. Try again later, or ask the author for the page’s text.')));
+    req.setTimeout(IDLE_MS, () =>
+      req.destroy(new WebPageError('failed', 'The site took too long to answer. Try again later, or ask the author for the page’s text.'))
+    );
     req.on('response', (res) => {
       // Its end is told by whatever reads it: stopped between, it has nobody to tell.
       res.on('error', () => undefined);
@@ -122,7 +146,11 @@ function ask(u: URL, addresses: Address[], opts: FetchPageOptions, signal: Abort
   });
 }
 
-const tooLarge = (max: number) => new WebPageError('failed', `The page is larger than the ${Math.floor(max / (1024 * 1024))} MB that can be read. Read another page, or ask the author for its text.`);
+const tooLarge = (max: number) =>
+  new WebPageError(
+    'failed',
+    `The page is larger than the ${Math.floor(max / (1024 * 1024))} MB that can be read. Read another page, or ask the author for its text.`
+  );
 
 function decoderFor(encoding: string) {
   switch (encoding) {
@@ -175,9 +203,26 @@ async function readBody(res: IncomingMessage, max: number, signal: AbortSignal):
 
 /** A page's bytes as text, in the encoding it says it is in: its byte order mark, then its headers, then its own <meta>. */
 function decode(bytes: Buffer, contentType: string, html: boolean): string {
-  const marked = bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8' : null;
+  const marked =
+    bytes[0] === 0xfe && bytes[1] === 0xff
+      ? 'utf-16be'
+      : bytes[0] === 0xff && bytes[1] === 0xfe
+        ? 'utf-16le'
+        : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+          ? 'utf-8'
+          : null;
   const said = /charset\s*=\s*["']?([\w:.-]{1,40})/i;
-  const meta = html && !marked ? said.exec(/<meta\b[^>]{0,300}charset\s*=\s*["']?[\w:.-]{1,40}/i.exec(bytes.subarray(0, 4096).toString('latin1').replace(/<!--[\s\S]*?(?:-->|$)/g, ''))?.[0] ?? '')?.[1] : undefined;
+  const meta =
+    html && !marked
+      ? said.exec(
+          /<meta\b[^>]{0,300}charset\s*=\s*["']?[\w:.-]{1,40}/i.exec(
+            bytes
+              .subarray(0, 4096)
+              .toString('latin1')
+              .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+          )?.[0] ?? ''
+        )?.[1]
+      : undefined;
   // A <meta> that could be read as ASCII is never in UTF-16, whatever it says.
   for (const label of [marked, said.exec(contentType)?.[1], meta && /^utf-?16/i.test(meta) ? 'utf-8' : meta])
     if (label)
@@ -190,7 +235,10 @@ function decode(bytes: Buffer, contentType: string, html: boolean): string {
 }
 
 /** Whether a page's bytes look like no text at all: only text in UTF-16, which says so, has zeros in it. */
-const binary = (bytes: Buffer, contentType: string): boolean => !(bytes[0] >= 0xfe && bytes[1] >= 0xfe) && !/charset\s*=\s*["']?utf-16(?:le|be)?(?![\w:.-])/i.test(contentType) && bytes.subarray(0, 1024).includes(0);
+const binary = (bytes: Buffer, contentType: string): boolean =>
+  !(bytes[0] >= 0xfe && bytes[1] >= 0xfe) &&
+  !/charset\s*=\s*["']?utf-16(?:le|be)?(?![\w:.-])/i.test(contentType) &&
+  bytes.subarray(0, 1024).includes(0);
 
 export async function fetchPage(address: string, opts: FetchPageOptions = {}): Promise<FetchedPage> {
   const deadline = AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS);
@@ -208,7 +256,8 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
       if (!to) break;
       res.destroy();
       if (hops >= MAX_REDIRECTS) throw new WebPageError('failed', 'The page redirects too many times to be read.');
-      if (!URL.canParse(to, u.href) || new URL(to, u).href.length > 2048) throw new WebPageError('failed', 'The page redirects to an address that cannot be read.');
+      if (!URL.canParse(to, u.href) || new URL(to, u).href.length > 2048)
+        throw new WebPageError('failed', 'The page redirects to an address that cannot be read.');
       const next = new URL(to, u);
       const refused = addressProblem(next) ? null : opts.redirect?.(u, next);
       if (refused) throw new WebPageError('refused', refused);
@@ -218,21 +267,36 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
     const mime = contentType.split(';')[0].trim().toLowerCase();
     const sitemap = opts.kind === 'sitemap';
     const html = !sitemap && (mime === '' || mime === 'text/html' || mime === 'application/xhtml+xml');
-    if (sitemap && mime && !SITEMAP_TYPES.test(mime) && !/^text\/(?:plain|html)$|^application\/xhtml\+xml$/.test(mime)) throw new WebPageError('failed', `It is not a sitemap: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}.`);
-    if (!sitemap && !html && mime !== 'text/plain' && mime !== 'text/markdown') throw new WebPageError('failed', `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`);
+    if (sitemap && mime && !SITEMAP_TYPES.test(mime) && !/^text\/(?:plain|html)$|^application\/xhtml\+xml$/.test(mime))
+      throw new WebPageError(
+        'failed',
+        `It is not a sitemap: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}.`
+      );
+    if (!sitemap && !html && mime !== 'text/plain' && mime !== 'text/markdown')
+      throw new WebPageError(
+        'failed',
+        `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`
+      );
     const sent = await readBody(res, max, signal);
     // A sitemap can be a gzip file of its own, whatever it was sent as: unpacked within the same limit.
     const bytes = sitemap && sent[0] === 0x1f && sent[1] === 0x8b ? gunzipped(sent, max) : sent;
     const body = binary(bytes, contentType) ? null : decode(bytes, contentType, html);
-    if (body === null) throw new WebPageError('failed', 'That address is not a web page: it is a binary file. Only HTML and plain text can be read.');
+    if (body === null)
+      throw new WebPageError('failed', 'That address is not a web page: it is a binary file. Only HTML and plain text can be read.');
     u.hash = '';
     return { url: u.href, status: res.statusCode ?? 0, type: html ? 'html' : 'text', body };
   } catch (e) {
     if (opts.signal?.aborted) throw new WebPageError('cancelled', 'Canceled');
     if (e instanceof WebPageError) throw e;
-    if (deadline.aborted) throw new WebPageError('failed', 'The site took too long to send the page. Try again later, or ask the author for the page’s text.');
+    if (deadline.aborted)
+      throw new WebPageError('failed', 'The site took too long to send the page. Try again later, or ask the author for the page’s text.');
     const code = (e as NodeJS.ErrnoException | null)?.code ?? '';
-    throw new WebPageError('failed', /CERT|SSL|TLS|ALTNAME|SELF_SIGNED|UNABLE_TO/i.test(code) ? 'The site’s security certificate could not be verified, so the page was not read.' : `The page could not be read: the connection failed${/^[A-Z_0-9]{3,40}$/.test(code) ? ` (${code})` : ''}. Try again later, or ask the author for the page’s text.`);
+    throw new WebPageError(
+      'failed',
+      /CERT|SSL|TLS|ALTNAME|SELF_SIGNED|UNABLE_TO/i.test(code)
+        ? 'The site’s security certificate could not be verified, so the page was not read.'
+        : `The page could not be read: the connection failed${/^[A-Z_0-9]{3,40}$/.test(code) ? ` (${code})` : ''}. Try again later, or ask the author for the page’s text.`
+    );
   } finally {
     res?.destroy();
   }

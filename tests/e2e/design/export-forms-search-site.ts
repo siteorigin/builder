@@ -42,7 +42,14 @@ for (const [tone, title] of [
   const id = `pg_form${tone}`;
   apply([
     { type: 'page.create', pageId: id, title, route: `/form-${tone}/` },
-    { type: 'node.insert', owner: on(id), newNodeId: `n_form${tone}`, componentId: 'contact.form', variants: { tone }, props: { endpoint: ENDPOINT, fields: FIELDS } }
+    {
+      type: 'node.insert',
+      owner: on(id),
+      newNodeId: `n_form${tone}`,
+      componentId: 'contact.form',
+      variants: { tone },
+      props: { endpoint: ENDPOINT, fields: FIELDS }
+    }
   ]);
 }
 // The form before it is connected: no endpoint.
@@ -57,8 +64,27 @@ for (const tone of ['default', 'muted', 'inverse']) {
   const split = `n_split${tone}`;
   apply([
     { type: 'node.insert', owner: on('pg_signup'), newNodeId: split, componentId: 'layout.split' },
-    { type: 'node.insert', owner: on('pg_signup'), parentId: split, slot: 'primary', componentId: 'block.callout', props: { heading: 'Studio notes', text: 'Twice a year we write about the pieces leaving the workshop and the timber we are drying for next season.' } },
-    { type: 'node.insert', owner: on('pg_signup'), parentId: split, slot: 'secondary', newNodeId: `n_signup${tone}`, componentId: 'block.signup', variants: { tone }, props: { endpoint: ENDPOINT } }
+    {
+      type: 'node.insert',
+      owner: on('pg_signup'),
+      parentId: split,
+      slot: 'primary',
+      componentId: 'block.callout',
+      props: {
+        heading: 'Studio notes',
+        text: 'Twice a year we write about the pieces leaving the workshop and the timber we are drying for next season.'
+      }
+    },
+    {
+      type: 'node.insert',
+      owner: on('pg_signup'),
+      parentId: split,
+      slot: 'secondary',
+      newNodeId: `n_signup${tone}`,
+      componentId: 'block.signup',
+      variants: { tone },
+      props: { endpoint: ENDPOINT }
+    }
   ]);
 }
 
@@ -67,13 +93,28 @@ for (const tone of ['default', 'muted', 'inverse']) {
   const id = `pg_search${tone}`;
   apply([
     { type: 'page.create', pageId: id, title: `Search ${tone}`, route: `/search-${tone}/` },
-    { type: 'node.insert', owner: on(id), componentId: 'site.search', variants: { tone }, props: { lead: 'Find a project, a service or an answer.' } }
+    {
+      type: 'node.insert',
+      owner: on(id),
+      componentId: 'site.search',
+      variants: { tone },
+      props: { lead: 'Find a project, a service or an answer.' }
+    }
   ]);
 }
 const PROJECTS = [
-  ['Oak kitchen for a harbour cottage', 'A kitchen in quarter-sawn oak with a linen-finish island, made to fit the cottage’s uneven stone walls.'],
-  ['Walnut library shelving', 'Floor-to-ceiling shelving in black walnut, with a rolling ladder and hidden lighting along each oak-lipped shelf.'],
-  ['Restoring a Victorian oak dresser', 'We took a water-damaged dresser back to sound oak, remade two drawers and matched the original shellac.'],
+  [
+    'Oak kitchen for a harbour cottage',
+    'A kitchen in quarter-sawn oak with a linen-finish island, made to fit the cottage’s uneven stone walls.'
+  ],
+  [
+    'Walnut library shelving',
+    'Floor-to-ceiling shelving in black walnut, with a rolling ladder and hidden lighting along each oak-lipped shelf.'
+  ],
+  [
+    'Restoring a Victorian oak dresser',
+    'We took a water-damaged dresser back to sound oak, remade two drawers and matched the original shellac.'
+  ],
   ['Kitchen and joinery services', 'From a single oak worktop to a whole kitchen: how we design, make and fit, and what each stage costs.']
 ];
 PROJECTS.forEach(([title, body], n) => {

@@ -2,7 +2,16 @@
  * How Layers and the breadcrumb name a layer and describe its visibility. Pure functions over the project
  * state, so what a row says (to the eye and to a screen reader) can be tested without rendering it.
  */
-import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementRef,
+  GraphNode,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  ResponsiveStyles
+} from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { isBinding, refKey } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
@@ -32,7 +41,7 @@ function holdersIn(tree: NodeTree) {
   let out = holderLists.get(tree);
   if (!out) {
     out = { exact: new Map(), byKey: new Map() };
-    const add = <K,>(map: Map<K, string[]>, id: K, key: string) => {
+    const add = <K>(map: Map<K, string[]>, id: K, key: string) => {
       const list = map.get(id);
       if (!list) map.set(id, [key]);
       else if (!list.includes(key)) list.push(key);
@@ -58,10 +67,12 @@ export function parentOf(tree: NodeTree, nodeId: string): ParentInfo | null {
   let places = parentLists.get(tree);
   if (!places) {
     places = new Map();
-    if (Array.isArray(tree.rootIds)) for (const [index, id] of tree.rootIds.entries()) if (!places.has(id)) places.set(id, { parentId: null, list: tree.rootIds, index });
+    if (Array.isArray(tree.rootIds))
+      for (const [index, id] of tree.rootIds.entries()) if (!places.has(id)) places.set(id, { parentId: null, list: tree.rootIds, index });
     for (const n of Object.values(tree.nodes))
       for (const cl of listsOf(n))
-        for (const [index, id] of cl.ids.entries()) if (!places.has(id)) places.set(id, { parentId: n.id, slot: cl.slot, list: cl.ids, index });
+        for (const [index, id] of cl.ids.entries())
+          if (!places.has(id)) places.set(id, { parentId: n.id, slot: cl.slot, list: cl.ids, index });
     parentLists.set(tree, places);
   }
   return places.get(nodeId) ?? null;
@@ -104,7 +115,14 @@ export function selectionKeysOf(sel: ElementRef): { key: string; bare: string } 
 }
 
 /** Whether a Layers row (`key` its reference's refKey) is the selection itself. */
-export function isSelectedRow(sel: ElementRef | null, definitionMode: unknown, key: string, owner: OwnerRef, id: string, isDefRoot: boolean): boolean {
+export function isSelectedRow(
+  sel: ElementRef | null,
+  definitionMode: unknown,
+  key: string,
+  owner: OwnerRef,
+  id: string,
+  isDefRoot: boolean
+): boolean {
   if (!sel) return false;
   const keys = selectionKeysOf(sel);
   // In component editing the canvas selects the definition's root through the placement; match it here. A part
@@ -119,10 +137,19 @@ export function isSelectedRow(sel: ElementRef | null, definitionMode: unknown, k
  * container, judged by where the selection's outermost component sits in this tree; or a slot picked for Insert, of
  * this component or of one nested inside it.
  */
-export function holdsSelection(tree: NodeTree, owner: OwnerRef, id: string, sel: ElementRef | null, slotTarget: { owner: OwnerRef; parentId: string } | null): boolean {
+export function holdsSelection(
+  tree: NodeTree,
+  owner: OwnerRef,
+  id: string,
+  sel: ElementRef | null,
+  slotTarget: { owner: OwnerRef; parentId: string } | null
+): boolean {
   const anchor = sel && sel.owner.id === owner.id ? (sel.instancePath[0] ?? sel.nodeId) : null;
   const slotAt = slotTarget && slotTarget.owner.kind === owner.kind && slotTarget.owner.id === owner.id ? slotTarget.parentId : null;
-  return (!!anchor && (anchor === id ? !!sel!.instancePath.length : nodesHolding(tree, anchor).has(id))) || (!!slotAt && (slotAt === id || nodesHolding(tree, slotAt).has(id)));
+  return (
+    (!!anchor && (anchor === id ? !!sel!.instancePath.length : nodesHolding(tree, anchor).has(id))) ||
+    (!!slotAt && (slotAt === id || nodesHolding(tree, slotAt).has(id)))
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -213,8 +240,10 @@ export const SIZES: Size[] = ['phone', 'tablet', 'desktop'];
  */
 type Layer = { styles?: ResponsiveStyles; tier: number; weaker?: ResponsiveStyles[]; partId?: string | null };
 
-const partOf = (def: ComponentDefinition | undefined, nodeId: string) => (def ? Object.entries(def.parts).find(([, p]) => p.nodeId === nodeId)?.[0] : undefined);
-const defOf = (state: ProjectState, n: InstanceNode) => (Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined);
+const partOf = (def: ComponentDefinition | undefined, nodeId: string) =>
+  def ? Object.entries(def.parts).find(([, p]) => p.nodeId === nodeId)?.[0] : undefined;
+const defOf = (state: ProjectState, n: InstanceNode) =>
+  Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
 const present = (list: Array<ResponsiveStyles | undefined>) => list.filter((x): x is ResponsiveStyles => !!x);
 
 /**
@@ -273,7 +302,8 @@ type Decl = { tier: number; media: boolean; order: number; shown: boolean; by: '
 function otherDisplays(props: ResponsiveStyles['base']): boolean[] {
   const out: boolean[] = [];
   if (props?.layout !== undefined) out.push(true);
-  if (typeof props?.customCss === 'string') for (const m of props.customCss.matchAll(/(?:^|[;\s{])display\s*:\s*([^;!}]+)/gi)) out.push(m[1].trim().toLowerCase() !== 'none');
+  if (typeof props?.customCss === 'string')
+    for (const m of props.customCss.matchAll(/(?:^|[;\s{])display\s*:\s*([^;!}]+)/gi)) out.push(m[1].trim().toLowerCase() !== 'none');
   return out;
 }
 
@@ -308,7 +338,8 @@ function displaysAt(layers: Layer[], size: Size): Decl[] {
 function decide(layers: Layer[], size: Size): Decl | null {
   let best: Decl | null = null;
   for (const d of displaysAt(layers, size)) {
-    if (!best || d.tier > best.tier || (d.tier === best.tier && (d.media > best.media || (d.media === best.media && d.order > best.order)))) best = d;
+    if (!best || d.tier > best.tier || (d.tier === best.tier && (d.media > best.media || (d.media === best.media && d.order > best.order))))
+      best = d;
   }
   return best;
 }
@@ -362,7 +393,14 @@ function withEdits(n: GraphNode, edits: VisibilityEdit[]): GraphNode {
  * record the inspector names first and then on the others. Empty when it is already that way, or when nothing
  * a change can write gets it there.
  */
-function plan(state: ProjectState, n: GraphNode, partId: string | undefined, sizes: Size[], hide: boolean, everySize: boolean): VisibilityEdit[] {
+function plan(
+  state: ProjectState,
+  n: GraphNode,
+  partId: string | undefined,
+  sizes: Size[],
+  hide: boolean,
+  everySize: boolean
+): VisibilityEdit[] {
   const writable = visibilityStyles(state, n, partId).filter((l) => l.partId !== null);
   // The record a new setting goes in first: the one Layers and the inspector name ("root" for a placement).
   const main = writable.find((l) => l.partId === (partId ?? (n.kind === 'instance' ? 'root' : undefined))) ?? writable[0];
@@ -462,7 +500,13 @@ function hiddenInPlacement(state: ProjectState, n: InstanceNode, nodeId: string,
     if (v.hiddenAt.includes(size)) {
       const placement = layerLabel(state, n).label;
       const name = `${placement} › ${pid ? def.parts[pid].label : layerLabel(state, node, def).label}`;
-      return { id: n.id, ...(pid ? { part: { id: pid, nodeId: q.parentId } } : {}), name, target: pid ? name : placement, sizes: v.hiddenAt };
+      return {
+        id: n.id,
+        ...(pid ? { part: { id: pid, nodeId: q.parentId } } : {}),
+        name,
+        target: pid ? name : placement,
+        sizes: v.hiddenAt
+      };
     }
   }
   return null;
@@ -499,7 +543,8 @@ export function slotHiddenBy(state: ProjectState, n: InstanceNode, slot: string,
   return slotNode ? hiddenInPlacement(state, n, slotNode.id, size) : null;
 }
 
-const listJoin = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const listJoin = (items: string[]) =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
 /** "on phone", "on phone and tablet", or "at every size". */
 export function sizesText(sizes: Size[]): string {
@@ -528,7 +573,9 @@ export function rowVisibility(state: ProjectState, tree: NodeTree, n: GraphNode,
       const placement = ownVisibility(state, n);
       hiddenBy =
         (nodeId ? hiddenInPlacement(state, n, nodeId, size) : null) ??
-        (placement.hiddenAt.includes(size) ? { id: n.id, name: layerLabel(state, n).label, target: layerLabel(state, n).label, sizes: placement.hiddenAt } : hiddenAncestor(state, tree, n.id, size));
+        (placement.hiddenAt.includes(size)
+          ? { id: n.id, name: layerLabel(state, n).label, target: layerLabel(state, n).label, sizes: placement.hiddenAt }
+          : hiddenAncestor(state, tree, n.id, size));
     } else hiddenBy = hiddenAncestor(state, tree, n.id, size);
   }
   const notes: string[] = [];
@@ -553,7 +600,11 @@ export interface EyeAction {
 export function eyeAction(state: ProjectState, n: GraphNode, size: Size): EyeAction {
   const own = ownVisibility(state, n);
   const face = eyeFace(own, size);
-  const edits = !face.pressed ? everySizeEdits(state, n, true) : own.by[size] === 'size' ? showHereEdits(state, n, size) : everySizeEdits(state, n, false);
+  const edits = !face.pressed
+    ? everySizeEdits(state, n, true)
+    : own.by[size] === 'size'
+      ? showHereEdits(state, n, size)
+      : everySizeEdits(state, n, false);
   return { ...face, edits };
 }
 

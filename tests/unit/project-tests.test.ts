@@ -8,7 +8,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { declaredTestScript, findTestFile, isTestFile, NO_TEST_FILES, runProjectTests, VITEST, withVitestScript, type ProjectTestOptions } from '../../src/main/runtime/project-tests';
+import {
+  declaredTestScript,
+  findTestFile,
+  isTestFile,
+  NO_TEST_FILES,
+  runProjectTests,
+  VITEST,
+  withVitestScript,
+  type ProjectTestOptions
+} from '../../src/main/runtime/project-tests';
 
 const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.json')), 'bin', 'npm-cli.js');
 const dirs: string[] = [];
@@ -29,7 +38,18 @@ const env = () => ({ PATH: '/usr/bin:/bin', HOME: process.env.HOME ?? tmpdir(), 
 function run(dir: string, over: Partial<ProjectTestOptions> = {}) {
   const updates: string[][] = [];
   const abort = new AbortController();
-  const done = runProjectTests({ dir, npmCli, execPath: process.execPath, env: env(), onOutput: (l) => updates.push(l), signal: abort.signal, timeoutMs: 60_000, updateMs: 20, graceMs: 500, ...over });
+  const done = runProjectTests({
+    dir,
+    npmCli,
+    execPath: process.execPath,
+    env: env(),
+    onOutput: (l) => updates.push(l),
+    signal: abort.signal,
+    timeoutMs: 60_000,
+    updateMs: 20,
+    graceMs: 500,
+    ...over
+  });
   return { done, updates, abort, last: () => updates.at(-1) ?? [] };
 }
 
@@ -55,15 +75,34 @@ describe('declaredTestScript', () => {
 
 describe('a project’s first test (#3821)', () => {
   it('knows a test file by the names Vitest runs', () => {
-    for (const path of ['a.test.ts', 'src/lib/helpers.test.ts', 'tests/hello.spec.js', 'src/x.test.mjs', 'src/x.spec.cts', 'src/Card.test.tsx', 'src/y.spec.jsx']) expect(isTestFile(path), path).toBe(true);
-    for (const path of ['src/lib/helpers.ts', 'src/test.ts', 'src/a.test.svelte', 'src/a.test.json', 'src/a.tests.ts', 'src/.test.ts/x']) expect(isTestFile(path), path).toBe(false);
+    for (const path of [
+      'a.test.ts',
+      'src/lib/helpers.test.ts',
+      'tests/hello.spec.js',
+      'src/x.test.mjs',
+      'src/x.spec.cts',
+      'src/Card.test.tsx',
+      'src/y.spec.jsx'
+    ])
+      expect(isTestFile(path), path).toBe(true);
+    for (const path of ['src/lib/helpers.ts', 'src/test.ts', 'src/a.test.svelte', 'src/a.test.json', 'src/a.tests.ts', 'src/.test.ts/x'])
+      expect(isTestFile(path), path).toBe(false);
   });
 
   it('finds a test where Vitest looks, never in packages, hidden folders, the build or static files, or through links', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-find-test-'));
     dirs.push(dir);
     const put = (rel: string) => (mkdirSync(join(dir, dirname(rel)), { recursive: true }), writeFileSync(join(dir, rel), ''));
-    for (const rel of ['node_modules/pkg/a.test.js', 'src/node_modules/b.test.js', '.svelte-kit/c.test.js', '.siteorigin/d.test.js', 'build/e.test.js', 'static/f.test.js', 'src/lib/helpers.ts']) put(rel);
+    for (const rel of [
+      'node_modules/pkg/a.test.js',
+      'src/node_modules/b.test.js',
+      '.svelte-kit/c.test.js',
+      '.siteorigin/d.test.js',
+      'build/e.test.js',
+      'static/f.test.js',
+      'src/lib/helpers.ts'
+    ])
+      put(rel);
     const outside = mkdtempSync(join(tmpdir(), 'so-find-test-outside-'));
     dirs.push(outside);
     writeFileSync(join(outside, 'g.test.js'), '');
@@ -79,10 +118,13 @@ describe('a project’s first test (#3821)', () => {
 
   it('adds the test script that runs Vitest, keeping the rest of package.json and how it is written', () => {
     const tabs = '{\n\t"name": "site",\n\t"scripts": {\n\t\t"dev": "vite dev"\n\t}\n}\n';
-    expect(withVitestScript(tabs)).toBe(`{\n\t"name": "site",\n\t"scripts": {\n\t\t"dev": "vite dev",\n\t\t"test": "${VITEST.script}"\n\t}\n}\n`);
+    expect(withVitestScript(tabs)).toBe(
+      `{\n\t"name": "site",\n\t"scripts": {\n\t\t"dev": "vite dev",\n\t\t"test": "${VITEST.script}"\n\t}\n}\n`
+    );
     expect(withVitestScript('{\n  "name": "site"\n}')).toBe(`{\n  "name": "site",\n  "scripts": {\n    "test": "${VITEST.script}"\n  }\n}`);
     expect(declaredTestScript(withVitestScript(tabs))).toBe('vitest run');
-    for (const broken of ['{ not json', '[]', 'null', '{"scripts": []}', '{"scripts": "x"}']) expect(withVitestScript(broken), broken).toBeNull();
+    for (const broken of ['{ not json', '[]', 'null', '{"scripts": []}', '{"scripts": "x"}'])
+      expect(withVitestScript(broken), broken).toBeNull();
   });
 });
 
@@ -95,7 +137,10 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
   });
 
   it('fails with the script’s own output and exit code, its secrets masked', async () => {
-    const dir = project('node check.mjs', { 'check.mjs': "console.error('AssertionError: expected 404 to be 200');\nconsole.log('stdout marker');\nconsole.log('token=sk-live-abcdefghijklmnop');\nprocess.stdout.write('no line break at the end');\nprocess.exitCode = 3;\n" });
+    const dir = project('node check.mjs', {
+      'check.mjs':
+        "console.error('AssertionError: expected 404 to be 200');\nconsole.log('stdout marker');\nconsole.log('token=sk-live-abcdefghijklmnop');\nprocess.stdout.write('no line break at the end');\nprocess.exitCode = 3;\n"
+    });
     const r = run(dir);
     const outcome = await r.done;
     expect(outcome).toMatchObject({ status: 'failed', exitCode: 3 });
@@ -109,18 +154,27 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
 
   it('says a run that found no test files ran none, rather than that it failed (#2232)', async () => {
     // As Vitest ends a run with nothing to run; the same words from a test that failed are a failure.
-    const empty = project('node check.mjs', { 'check.mjs': "console.error('No test files found, exiting with code 1');\nprocess.exitCode = 1;\n" });
+    const empty = project('node check.mjs', {
+      'check.mjs': "console.error('No test files found, exiting with code 1');\nprocess.exitCode = 1;\n"
+    });
     const r = run(empty);
     expect(await r.done).toEqual({ status: 'not-started', exitCode: null, summary: NO_TEST_FILES });
     expect(r.last()).toContain('No test files found, exiting with code 1');
-    const failing = project('node check.mjs', { 'check.mjs': "console.log('No test files found, exiting with code 1');\nprocess.exitCode = 2;\n" });
+    const failing = project('node check.mjs', {
+      'check.mjs': "console.log('No test files found, exiting with code 1');\nprocess.exitCode = 2;\n"
+    });
     expect(await run(failing).done).toMatchObject({ status: 'failed', exitCode: 2 });
-    const quoted = project('node check.mjs', { 'check.mjs': "console.log('expected \"No test files found\" in the log');\nprocess.exitCode = 1;\n" });
+    const quoted = project('node check.mjs', {
+      'check.mjs': 'console.log(\'expected "No test files found" in the log\');\nprocess.exitCode = 1;\n'
+    });
     expect(await run(quoted).done).toMatchObject({ status: 'failed', exitCode: 1 });
   });
 
   it('ends when npm does, though something it started still holds its output', async () => {
-    const dir = project('node linger.mjs', { 'linger.mjs': "import { spawn } from 'node:child_process';\nimport { writeFileSync } from 'node:fs';\nconst c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });\nwriteFileSync('child.pid', String(c.pid));\nconsole.log('done');\nprocess.exit(0);\n" });
+    const dir = project('node linger.mjs', {
+      'linger.mjs':
+        "import { spawn } from 'node:child_process';\nimport { writeFileSync } from 'node:fs';\nconst c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });\nwriteFileSync('child.pid', String(c.pid));\nconsole.log('done');\nprocess.exit(0);\n"
+    });
     const started = Date.now();
     const r = run(dir, { timeoutMs: 30_000 });
     expect(await r.done).toMatchObject({ status: 'passed', exitCode: 0 });
@@ -131,7 +185,10 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
   });
 
   it('keeps a flood of output to its first failures and its end', async () => {
-    const dir = project('node flood.mjs', { 'flood.mjs': "console.log('FAIL first.test.js');\nfor (let i = 0; i < 20000; i++) console.log('progress ' + i);\nconsole.log('the end');\n" });
+    const dir = project('node flood.mjs', {
+      'flood.mjs':
+        "console.log('FAIL first.test.js');\nfor (let i = 0; i < 20000; i++) console.log('progress ' + i);\nconsole.log('the end');\n"
+    });
     const r = run(dir);
     await r.done;
     const out = r.last();
@@ -143,7 +200,8 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
 
   it('stops at its deadline, with every process it started', async () => {
     const dir = project('node hang.mjs', {
-      'hang.mjs': "import { spawn } from 'node:child_process';\nimport { writeFileSync } from 'node:fs';\nconst child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });\nwriteFileSync('child.pid', String(child.pid));\nconsole.log('waiting');\nsetInterval(() => {}, 1000);\n"
+      'hang.mjs':
+        "import { spawn } from 'node:child_process';\nimport { writeFileSync } from 'node:fs';\nconst child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });\nwriteFileSync('child.pid', String(child.pid));\nconsole.log('waiting');\nsetInterval(() => {}, 1000);\n"
     });
     const r = run(dir, { timeoutMs: 2500 });
     const outcome = await r.done;
@@ -163,10 +221,30 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
     }) as unknown as ProjectTestOptions['spawn'];
     const before = new AbortController();
     before.abort();
-    expect(await runProjectTests({ dir, npmCli, execPath: process.execPath, env: env(), onOutput: () => undefined, signal: before.signal, timeoutMs: 1000, spawn })).toMatchObject({ status: 'cancelled' });
+    expect(
+      await runProjectTests({
+        dir,
+        npmCli,
+        execPath: process.execPath,
+        env: env(),
+        onOutput: () => undefined,
+        signal: before.signal,
+        timeoutMs: 1000,
+        spawn
+      })
+    ).toMatchObject({ status: 'cancelled' });
     // Stopped once it has begun, while the Node it gives the script is still being made.
     const during = new AbortController();
-    const done = runProjectTests({ dir, npmCli, execPath: process.execPath, env: env(), onOutput: () => undefined, signal: during.signal, timeoutMs: 1000, spawn });
+    const done = runProjectTests({
+      dir,
+      npmCli,
+      execPath: process.execPath,
+      env: env(),
+      onOutput: () => undefined,
+      signal: during.signal,
+      timeoutMs: 1000,
+      spawn
+    });
     during.abort();
     expect(await done).toMatchObject({ status: 'cancelled' });
     expect(spawned).toBe(0);
@@ -181,7 +259,17 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
     expect(await r.done).toMatchObject({ status: 'cancelled' });
     const early = new AbortController();
     early.abort();
-    expect(await runProjectTests({ dir, npmCli, execPath: process.execPath, env: env(), onOutput: () => undefined, signal: early.signal, timeoutMs: 1000 })).toMatchObject({ status: 'cancelled' });
+    expect(
+      await runProjectTests({
+        dir,
+        npmCli,
+        execPath: process.execPath,
+        env: env(),
+        onOutput: () => undefined,
+        signal: early.signal,
+        timeoutMs: 1000
+      })
+    ).toMatchObject({ status: 'cancelled' });
   });
 
   it('finds the commands of the website tools wherever the contract says they are (#3819)', async () => {
@@ -213,7 +301,12 @@ describe('runProjectTests on Windows', () => {
     let shim = '';
     const { EventEmitter } = await import('node:events');
     let killed = 0;
-    const npm = Object.assign(new EventEmitter(), { pid: 4242, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: () => (killed++, true) });
+    const npm = Object.assign(new EventEmitter(), {
+      pid: 4242,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      kill: () => (killed++, true)
+    });
     const spawn = ((command: string, args: string[], o: { env?: Record<string, string> }) => {
       calls.push({ command, args, env: o.env });
       if (command.endsWith('taskkill.exe')) {
@@ -226,12 +319,24 @@ describe('runProjectTests on Windows', () => {
       return npm;
     }) as unknown as ProjectTestOptions['spawn'];
     const abort = new AbortController();
-    const done = runProjectTests({ dir, npmCli: 'C:\\app\\npm-cli.js', execPath: 'C:\\Program Files\\100% Builder\\Builder.exe', env: { Path: 'C:\\Windows\\system32', ComSpec: 'C:\\Windows\\system32\\cmd.exe' }, onOutput: () => undefined, signal: abort.signal, timeoutMs: 60_000, platform: 'win32', spawn });
+    const done = runProjectTests({
+      dir,
+      npmCli: 'C:\\app\\npm-cli.js',
+      execPath: 'C:\\Program Files\\100% Builder\\Builder.exe',
+      env: { Path: 'C:\\Windows\\system32', ComSpec: 'C:\\Windows\\system32\\cmd.exe' },
+      onOutput: () => undefined,
+      signal: abort.signal,
+      timeoutMs: 60_000,
+      platform: 'win32',
+      spawn
+    });
     for (let i = 0; i < 100 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
     expect(calls[0]).toMatchObject({ command: 'C:\\Program Files\\100% Builder\\Builder.exe', args: ['C:\\app\\npm-cli.js', 'test'] });
     expect(calls[0].env).toMatchObject({ ELECTRON_RUN_AS_NODE: '1', ComSpec: 'C:\\Windows\\system32\\cmd.exe' });
     expect(calls[0].env?.PATH).toBeUndefined();
-    expect(readFileSync(join(shim, 'node.cmd'), 'utf8')).toBe('@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"C:\\Program Files\\100%% Builder\\Builder.exe" %*\r\n');
+    expect(readFileSync(join(shim, 'node.cmd'), 'utf8')).toBe(
+      '@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"C:\\Program Files\\100%% Builder\\Builder.exe" %*\r\n'
+    );
     abort.abort();
     expect(await done).toMatchObject({ status: 'cancelled' });
     expect(calls[1]).toMatchObject({ args: ['/pid', '4242', '/T', '/F'] });

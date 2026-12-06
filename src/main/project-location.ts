@@ -29,7 +29,9 @@ function realLocation(path: string): string {
 /** The first folder in `path` (its real location) whose name the preview cannot run under, and the characters at fault. */
 export function unservableFolder(path: string): { folder: string; chars: string[] } | null {
   // A Windows long path's own prefix (\\?\C:\…) is not a folder.
-  for (const part of realLocation(path).replace(/^\\\\\?\\/, '').split(sep)) {
+  for (const part of realLocation(path)
+    .replace(/^\\\\\?\\/, '')
+    .split(sep)) {
     const chars = UNSERVABLE_CHARS.filter((c) => part.includes(c));
     if (chars.length) return { folder: part, chars };
   }

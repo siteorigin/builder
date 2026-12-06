@@ -45,7 +45,8 @@ export function collectionIndexAt(state: ProjectState, ref: string): CollectionI
   const trimmed = typeof ref === 'string' ? ref.trim() : '';
   if (!trimmed.startsWith('/')) return null;
   const route = normalizeRoute(trimmed).toLowerCase();
-  for (const [collectionId, at] of Object.entries(collectionIndexRoutes(state))) if (at.toLowerCase() === route) return { collectionId, collection: state.collections[collectionId], route: at };
+  for (const [collectionId, at] of Object.entries(collectionIndexRoutes(state)))
+    if (at.toLowerCase() === route) return { collectionId, collection: state.collections[collectionId], route: at };
   return null;
 }
 

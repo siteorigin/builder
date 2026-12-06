@@ -17,7 +17,15 @@ function count(n: number | undefined, one: string, many = `${one}s`): string | n
 
 /** What a theme brings, in a line: its components and content. */
 export function themeContents(t: ThemePack): string {
-  return [count(t.components.filter((c) => c.category !== 'shell').length, 'component'), count(t.siteKits?.length, 'site kit'), count(t.pageLayouts?.length, 'page layout'), count(t.patterns?.length, 'pattern'), count(t.styleVariations?.length, 'style variation')].filter(Boolean).join(', ');
+  return [
+    count(t.components.filter((c) => c.category !== 'shell').length, 'component'),
+    count(t.siteKits?.length, 'site kit'),
+    count(t.pageLayouts?.length, 'page layout'),
+    count(t.patterns?.length, 'pattern'),
+    count(t.styleVariations?.length, 'style variation')
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
 function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean; onRemove?: () => void }) {
@@ -32,7 +40,15 @@ function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean
       ) : null}
       <span className="my-theme-text">
         <strong>{theme.name}</strong> <span className="muted">{theme.version}</span>
-        {theme.source === 'bundled' ? <span className="chip">Comes with SiteOrigin Builder</span> : theme.source === 'dev' ? <span className="chip">Development release</span> : theme.signed ? <span className="chip">Signed by SiteOrigin</span> : <span className="chip">Installed</span>}
+        {theme.source === 'bundled' ? (
+          <span className="chip">Comes with SiteOrigin Builder</span>
+        ) : theme.source === 'dev' ? (
+          <span className="chip">Development release</span>
+        ) : theme.signed ? (
+          <span className="chip">Signed by SiteOrigin</span>
+        ) : (
+          <span className="chip">Installed</span>
+        )}
         {inUse && <span className="chip">This project’s theme</span>}
         <span className="note">{theme.description}</span>
         <span className="note">{themeContents(theme)}</span>
@@ -58,7 +74,11 @@ function DevThemes({ dirs }: { dirs: string[] }) {
     try {
       const r = await api.app.reloadDevThemes();
       if (!r.ok) toast(r.message, 'error');
-      else if (r.refused) toast(`Development themes reloaded: ${count(r.loaded, 'release') ?? 'no releases'} loaded, ${count(r.refused, 'release')} couldn’t be loaded. Why is listed under Development themes.`, 'error');
+      else if (r.refused)
+        toast(
+          `Development themes reloaded: ${count(r.loaded, 'release') ?? 'no releases'} loaded, ${count(r.refused, 'release')} couldn’t be loaded. Why is listed under Development themes.`,
+          'error'
+        );
       else toast(`Development themes reloaded: ${count(r.loaded, 'release') ?? 'no releases'} loaded.`, 'info');
     } finally {
       setBusy(false);
@@ -70,20 +90,24 @@ function DevThemes({ dirs }: { dirs: string[] }) {
       <div className="scope-note site" role="note">
         <Wrench />
         <span>
-          Themes are read from {dirs.map((d, i) => (
+          Themes are read from{' '}
+          {dirs.map((d, i) => (
             <span key={d}>
               {i > 0 && (i === dirs.length - 1 ? ' and ' : ', ')}
               <code>{d}</code>
             </span>
           ))}
-          , as SITEORIGIN_DEV_PACKS named when SiteOrigin Builder started. Their releases may bring code of their own, and one with the ID of a theme that comes with SiteOrigin Builder takes its place in projects you make or edit now. After you rebuild a release, reload them here.
+          , as SITEORIGIN_DEV_PACKS named when SiteOrigin Builder started. Their releases may bring code of their own, and one with the ID
+          of a theme that comes with SiteOrigin Builder takes its place in projects you make or edit now. After you rebuild a release,
+          reload them here.
         </span>
       </div>
       {refused.length > 0 && (
         <ul className="my-dev-refused">
           {refused.map((r) => (
             <li key={r.dir}>
-              <strong>{r.packId ?? r.dir.split(/[\\/]/).pop()}</strong> couldn’t be loaded: {r.reason} <span className="muted">({r.dir})</span>
+              <strong>{r.packId ?? r.dir.split(/[\\/]/).pop()}</strong> couldn’t be loaded: {r.reason}{' '}
+              <span className="muted">({r.dir})</span>
             </li>
           ))}
         </ul>
@@ -113,14 +137,25 @@ export function MyThemes() {
     setBusy(true);
     try {
       const r = await api.app.installTheme();
-      if (r.ok) toast(`${r.name} ${r.version} ${r.replaced ? 'replaced the installed release' : 'is installed'}. Start a project with it from New project, or use its patterns and layouts in this one.`, 'info');
+      if (r.ok)
+        toast(
+          `${r.name} ${r.version} ${r.replaced ? 'replaced the installed release' : 'is installed'}. Start a project with it from New project, or use its patterns and layouts in this one.`,
+          'info'
+        );
       else if (!('canceled' in r && r.canceled)) toast(r.message, 'error');
     } finally {
       setBusy(false);
     }
   };
   const remove = async (t: ThemePack) => {
-    if (!(await confirmDialog({ title: `Remove ${t.name}?`, body: `Projects made with ${t.name} open read-only until it is installed again. Its file can be installed again any time.`, confirmLabel: 'Remove' }))) return;
+    if (
+      !(await confirmDialog({
+        title: `Remove ${t.name}?`,
+        body: `Projects made with ${t.name} open read-only until it is installed again. Its file can be installed again any time.`,
+        confirmLabel: 'Remove'
+      }))
+    )
+      return;
     const r = await api.app.removeTheme(t.id);
     if (!r.ok) toast(r.message, 'error');
   };
@@ -133,7 +168,10 @@ export function MyThemes() {
   return (
     <div className="my-themes">
       <section>
-        <p className="note">A theme is a coherent set of starting points: components, page layouts, patterns and complete site kits. Use any installed theme’s patterns and layouts in any project; a site switches only between themes of one family, and Redesign moves it to any other.</p>
+        <p className="note">
+          A theme is a coherent set of starting points: components, page layouts, patterns and complete site kits. Use any installed theme’s
+          patterns and layouts in any project; a site switches only between themes of one family, and Redesign moves it to any other.
+        </p>
         <ul className="my-theme-list">
           {themes.map((t) => (
             <ThemeRow key={t.id} theme={t} inUse={t.id === openTheme} onRemove={t.source === 'user' ? () => void remove(t) : undefined} />
@@ -146,7 +184,10 @@ export function MyThemes() {
       {devDirs.length > 0 && <DevThemes dirs={devDirs} />}
       <section>
         <h3 className="settings-group-title">License keys</h3>
-        <p className="note">A theme bought from SiteOrigin comes with a license key, used to download its updates. Keys are kept in this computer’s app data, readable only by you.</p>
+        <p className="note">
+          A theme bought from SiteOrigin comes with a license key, used to download its updates. Keys are kept in this computer’s app data,
+          readable only by you.
+        </p>
         {licenses.length > 0 && (
           <ul className="my-license-list">
             {licenses.map((l) => (
@@ -160,7 +201,14 @@ export function MyThemes() {
           </ul>
         )}
         <div className="my-license-add">
-          <input className="input" aria-label="License key" placeholder="Paste a license key" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void addKey()} />
+          <input
+            className="input"
+            aria-label="License key"
+            placeholder="Paste a license key"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void addKey()}
+          />
           <button type="button" className="btn" onClick={() => void addKey()} disabled={!key.trim()}>
             Add key
           </button>

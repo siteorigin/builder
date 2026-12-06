@@ -16,4 +16,5 @@ export const consentText = (change: Pick<ConsentChange, 'loads'>): string =>
   `The site stops asking visitors for consent, so this loads for every visitor without asking: ${listed(change.loads)}.`;
 
 /** Words in a list, as a sentence reads them: "a", "a and b", "a, b and c". */
-const listed = (words: readonly string[]): string => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : (words[0] ?? ''));
+const listed = (words: readonly string[]): string =>
+  words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : (words[0] ?? '');

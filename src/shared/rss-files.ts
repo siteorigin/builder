@@ -28,7 +28,8 @@ export function isRssPath(path: string): boolean {
 }
 
 /** Whether a collection's entries go in the site's feed: they have pages of their own, and it lists them. */
-export const listedInFeed = (settings: { pages?: unknown; kind?: unknown; rss?: unknown } | undefined): boolean => hasDetailPages(settings) && inSiteFeed(settings);
+export const listedInFeed = (settings: { pages?: unknown; kind?: unknown; rss?: unknown } | undefined): boolean =>
+  hasDetailPages(settings) && inSiteFeed(settings);
 
 /**
  * Whether the website's feed lists an entry: a published entry with a page of its own whose collection is in the feed.
@@ -39,7 +40,15 @@ export const listedInFeed = (settings: { pages?: unknown; kind?: unknown; rss?: 
 export function hasFeedEntries(state: ProjectState): boolean {
   const pages = Object.fromEntries(Object.entries(state.pages).filter(([, p]) => p.draft !== true || p.id === state.site.homePageId));
   const collections = Object.fromEntries(
-    Object.entries(state.collections ?? {}).map(([id, c]) => [id, c?.entries && typeof c.entries === 'object' ? { ...c, entries: Object.fromEntries(Object.entries(c.entries).filter(([, e]) => !!e && typeof e === 'object' && !isDraftEntry(e))) } : c])
+    Object.entries(state.collections ?? {}).map(([id, c]) => [
+      id,
+      c?.entries && typeof c.entries === 'object'
+        ? {
+            ...c,
+            entries: Object.fromEntries(Object.entries(c.entries).filter(([, e]) => !!e && typeof e === 'object' && !isDraftEntry(e)))
+          }
+        : c
+    ])
   );
   return siteEntries({ ...state, pages, collections }).some(({ collection }) => inSiteFeed(collection.settings));
 }

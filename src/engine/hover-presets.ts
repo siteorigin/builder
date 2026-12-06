@@ -15,8 +15,19 @@ function framed(tree: NodeTree, nodeId: string): boolean {
  * What a hover preset would be applied to: `node` in `tree` itself, or for a placement its part `partId` (root by
  * default) as its definition describes it. Null for a placement whose definition or part is missing.
  */
-export function hoverPresetTarget(components: Record<string, ComponentDefinition>, tree: NodeTree, node: GraphNode, partId?: string): PresetTarget | null {
-  if (node.kind !== 'instance') return { kind: node.kind, controls: styleSetFor(node), appearance: node.kind === 'link' ? node.appearance : undefined, framed: framed(tree, node.id) };
+export function hoverPresetTarget(
+  components: Record<string, ComponentDefinition>,
+  tree: NodeTree,
+  node: GraphNode,
+  partId?: string
+): PresetTarget | null {
+  if (node.kind !== 'instance')
+    return {
+      kind: node.kind,
+      controls: styleSetFor(node),
+      appearance: node.kind === 'link' ? node.appearance : undefined,
+      framed: framed(tree, node.id)
+    };
   const def = Object.hasOwn(components, node.definitionId) ? components[node.definitionId] : undefined;
   const id = partId ?? 'root';
   if (!def || !Object.hasOwn(def.parts, id)) return null;

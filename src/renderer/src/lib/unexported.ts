@@ -31,7 +31,14 @@ export function unexportedSentences(c: UnexportedChanges): { changed: string | n
   for (const p of [...c.pages, ...c.entries]) (p.removed ? removed : changed).push(quoted(p.title));
   for (const part of c.shared) {
     if (part.kind === 'endpoint') (part.removed ? removed : changed).push(`the ${part.route} endpoint`);
-    else changed.push(part.kind === 'component' ? `the ${quoted(part.name)} component` : part.kind === 'collection' ? `the ${quoted(part.name)} settings` : SHARED[part.kind]);
+    else
+      changed.push(
+        part.kind === 'component'
+          ? `the ${quoted(part.name)} component`
+          : part.kind === 'collection'
+            ? `the ${quoted(part.name)} settings`
+            : SHARED[part.kind]
+      );
   }
   return {
     changed: changed.length ? `Changed since then: ${namedList(changed)}.` : null,

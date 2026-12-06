@@ -64,7 +64,11 @@ export interface ControllerContext {
   /** Why the website tools cannot build project `s` yet, or null. */
   toolsUnready(s: ProjectSession): Promise<string | null>;
   /** Give project `s` the build tools a site with a server needs for `provider` (#3820); null when it has them now, else why not. */
-  ensureHostTools(s: ProjectSession, provider: HostingProviderId, opts?: { signal?: AbortSignal; onSetup?: () => void; declareOnly?: boolean }): Promise<string | null>;
+  ensureHostTools(
+    s: ProjectSession,
+    provider: HostingProviderId,
+    opts?: { signal?: AbortSignal; onSetup?: () => void; declareOnly?: boolean }
+  ): Promise<string | null>;
   /** Look again at which of project `s`'s asset files are missing. */
   checkAssetFiles(s: ProjectSession): Promise<void>;
   /** Why project `s`'s source content cannot be copied into an export, or null. */
@@ -120,7 +124,11 @@ export interface ControllerContext {
    * the preview's queue; `changed` says the package files changed, and `message` how, or why it could not be done.
    * `warning` says the website tools could not be set up for them.
    */
-  setUpVitest(s: ProjectSession, opening: string, signal?: AbortSignal): Promise<{ ok: boolean; changed?: boolean; message?: string; warning?: string }>;
+  setUpVitest(
+    s: ProjectSession,
+    opening: string,
+    signal?: AbortSignal
+  ): Promise<{ ok: boolean; changed?: boolean; message?: string; warning?: string }>;
 }
 
 /** The coordinators one Controller made together, each reaching the others through this. */

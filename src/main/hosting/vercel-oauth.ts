@@ -153,7 +153,10 @@ export function createVercelOAuth(config: VercelOAuthConfig, opts: VercelOAuthOp
       body = null;
     }
     if (!res.ok) {
-      const error = !!body && typeof body === 'object' && typeof (body as { error?: unknown }).error === 'string' ? (body as { error: string }).error : null;
+      const error =
+        !!body && typeof body === 'object' && typeof (body as { error?: unknown }).error === 'string'
+          ? (body as { error: string }).error
+          : null;
       throw new OAuthRefused(res.status, error);
     }
     return body;
@@ -170,19 +173,33 @@ export function createVercelOAuth(config: VercelOAuthConfig, opts: VercelOAuthOp
     if (v.refresh_token !== undefined && !hostingTokenOk(v.refresh_token)) return null;
     if (needRefresh && v.refresh_token === undefined) return null;
     if (!Number.isSafeInteger(v.expires_in) || (v.expires_in as number) <= 0 || (v.expires_in as number) > 365 * 86_400) return null;
-    return { accessToken: v.access_token, ...(v.refresh_token !== undefined ? { refreshToken: v.refresh_token as string } : {}), expiresAt: asked + (v.expires_in as number) * 1000 };
+    return {
+      accessToken: v.access_token,
+      ...(v.refresh_token !== undefined ? { refreshToken: v.refresh_token as string } : {}),
+      expiresAt: asked + (v.expires_in as number) * 1000
+    };
   }
 
   async function renew(refreshToken: string, signal: AbortSignal): Promise<HostingRenewal> {
     let body: unknown;
     const asked = now();
     try {
-      body = await post(VERCEL_OAUTH_TOKEN_URL, { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: config.clientId }, signal, opts.renewMs ?? VERCEL_OAUTH_RENEW_MS);
+      body = await post(
+        VERCEL_OAUTH_TOKEN_URL,
+        { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: config.clientId },
+        signal,
+        opts.renewMs ?? VERCEL_OAUTH_RENEW_MS
+      );
     } catch (e) {
       // Refused outright: the grant is gone (revoked, expired, or a refresh token already used), and the author signs in
       // again. A busy or failing Vercel (429, 5xx) is never that, whatever its answer says, and neither is a refusal of
       // the app's request or client rather than the grant.
-      const definite = e instanceof OAuthRefused && e.status >= 400 && e.status < 500 && e.status !== 429 && (e.error === 'invalid_grant' || ((e.status === 400 || e.status === 401) && !CLIENT_ERRORS.has(e.error ?? '')));
+      const definite =
+        e instanceof OAuthRefused &&
+        e.status >= 400 &&
+        e.status < 500 &&
+        e.status !== 429 &&
+        (e.error === 'invalid_grant' || ((e.status === 400 || e.status === 401) && !CLIENT_ERRORS.has(e.error ?? '')));
       if (definite) throw new HostingRenewalRefused('Vercel refused to renew the sign-in.');
       // Busy, failing or unreachable: the sign-in is kept for next time.
       throw e;
@@ -207,22 +224,39 @@ export function createVercelOAuth(config: VercelOAuthConfig, opts: VercelOAuthOp
       const state = randomBytes(24).toString('base64url');
       const { verifier, challenge } = pkcePair();
       const url = new URL(VERCEL_OAUTH_AUTHORIZE_URL);
-      url.search = new URLSearchParams({ response_type: 'code', client_id: config.clientId, redirect_uri: redirectUri, scope: VERCEL_OAUTH_SCOPE, state, code_challenge: challenge, code_challenge_method: 'S256' }).toString();
+      url.search = new URLSearchParams({
+        response_type: 'code',
+        client_id: config.clientId,
+        redirect_uri: redirectUri,
+        scope: VERCEL_OAUTH_SCOPE,
+        state,
+        code_challenge: challenge,
+        code_challenge_method: 'S256'
+      }).toString();
       return {
         url: url.href,
         state,
         async finish(code, signal) {
           /** A grant this sign-in will not keep, ended at Vercel: best effort, never waited on, never said. */
-          const end = (t: HostingRenewal) => void revoke({ kind: 'vercel-oauth', accessToken: t.accessToken, refreshToken: t.refreshToken!, expiresAt: t.expiresAt }, AbortSignal.timeout(requestMs)).catch(() => undefined);
+          const end = (t: HostingRenewal) =>
+            void revoke(
+              { kind: 'vercel-oauth', accessToken: t.accessToken, refreshToken: t.refreshToken!, expiresAt: t.expiresAt },
+              AbortSignal.timeout(requestMs)
+            ).catch(() => undefined);
           // Traded on its own time, never cut off by Cancel: Vercel may have issued the grant before its answer came,
           // and an answer read after the sign-in was called off is ended at once rather than left live.
           const exchange = (async (): Promise<HostingAuth> => {
             let body: unknown;
             const asked = now();
             try {
-              body = await post(VERCEL_OAUTH_TOKEN_URL, { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: config.clientId, code_verifier: verifier }, new AbortController().signal);
+              body = await post(
+                VERCEL_OAUTH_TOKEN_URL,
+                { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: config.clientId, code_verifier: verifier },
+                new AbortController().signal
+              );
             } catch (e) {
-              if (e instanceof OAuthRefused && e.status < 500 && e.status !== 429) throw new HostingError('auth-rejected', 'Vercel did not accept the sign-in. Sign in to Vercel again.');
+              if (e instanceof OAuthRefused && e.status < 500 && e.status !== 429)
+                throw new HostingError('auth-rejected', 'Vercel did not accept the sign-in. Sign in to Vercel again.');
               throw new HostingError('failed', 'Vercel could not finish the sign-in just now. Try again in a few minutes.');
             }
             const t = tokensOf(body, true, asked);

@@ -1,10 +1,49 @@
 import './SettingsModal.css';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Server, Palette, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
-import type { AppSettings, CredentialProtection, GitRuntimeInfo, SettingsPatch, ProviderConnectResult, ProviderId, ProviderTestResult } from '@shared/api';
+import {
+  TriangleAlert,
+  Check,
+  CircleAlert,
+  CircleDashed,
+  Cloud,
+  ExternalLink,
+  Eye,
+  History,
+  Info,
+  KeyRound,
+  Laptop,
+  Monitor,
+  Moon,
+  Server,
+  Palette,
+  Settings,
+  Shield,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Trash2
+} from 'lucide-react';
+import type {
+  AppSettings,
+  CredentialProtection,
+  GitRuntimeInfo,
+  SettingsPatch,
+  ProviderConnectResult,
+  ProviderId,
+  ProviderTestResult
+} from '@shared/api';
 import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
-import { keyKnownBroken, LOCAL_REASON, localProblem, modelPickerRows, providerToActivate, setUpRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
+import {
+  keyKnownBroken,
+  LOCAL_REASON,
+  localProblem,
+  modelPickerRows,
+  providerToActivate,
+  setUpRows,
+  type LocalListing,
+  type ModelPickerRow
+} from '../lib/modelPicker';
 import { defaultChatModel, sameChatModel } from '../lib/chatModel';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
@@ -78,7 +117,16 @@ function CodeEditorRow({ editor, onDefault }: { editor: AppSettings['externalEdi
   };
   const app = editor?.kind === 'app' ? editor : null;
   return (
-    <InlineRow id="settings-code-editor" label="Code editor" hint={app ? `The code workspace opens files and the project’s folder in ${app.name}.` : 'The code workspace opens each file in the app your computer uses for it. Choose an editor, such as Visual Studio Code or Cursor, to open files and the project’s folder there.'} error={problem}>
+    <InlineRow
+      id="settings-code-editor"
+      label="Code editor"
+      hint={
+        app
+          ? `The code workspace opens files and the project’s folder in ${app.name}.`
+          : 'The code workspace opens each file in the app your computer uses for it. Choose an editor, such as Visual Studio Code or Cursor, to open files and the project’s folder there.'
+      }
+      error={problem}
+    >
       <div className="settings-code-editor">
         <Tooltip label={app?.path}>
           <span className="settings-code-editor-name">{app ? app.name : 'System default'}</span>
@@ -135,7 +183,8 @@ export function SettingsModal() {
   const testRun = useRef(0);
   // A provider's models, and for a local server its address and saved key, are its setup. Opening another provider's
   // row changes none of them, so a result stays with the provider it describes.
-  const setupOf = (p: ProviderId) => [settings?.ai.models[p] ?? '', p === 'local' ? `${settings?.ai.local.baseURL}\n${keyRevisions.local}` : ''].join('\n');
+  const setupOf = (p: ProviderId) =>
+    [settings?.ai.models[p] ?? '', p === 'local' ? `${settings?.ai.local.baseURL}\n${keyRevisions.local}` : ''].join('\n');
   const testedSetup = JSON.stringify((['siteorigin', 'openai', 'anthropic', 'local'] as const).map(setupOf));
   const lastSetup = useRef(testedSetup);
   useEffect(() => {
@@ -230,7 +279,8 @@ export function SettingsModal() {
     if (providers.some((p) => p.keysProblem)) return;
     if (localConfigured && (localListing.state !== 'listed' || listingAnswered.current !== listingAsked.current)) return;
     landed.current = true;
-    if (!setUpRows(modelPickerRows(providers, settings.ai, localListing), settings.ai.provider).length) setViewed(defaultChatModel(settings.ai).provider);
+    if (!setUpRows(modelPickerRows(providers, settings.ai, localListing), settings.ai.provider).length)
+      setViewed(defaultChatModel(settings.ai).provider);
   }, [settings, tab, providers, localConfigured, localListing]);
   // A test still running when Settings closes describes nothing on screen, and must not switch Chat when it answers.
   useEffect(
@@ -246,7 +296,16 @@ export function SettingsModal() {
   const loaded = !!settings;
   // Asked for one setting (Developer mode, from a chat turn that needed it), focus lands on its switch instead (#1329).
   // Asked for the keyboard shortcuts (Cmd/Ctrl+/, the command menu), on the heading above them (#2267).
-  const focusTarget = modal?.kind !== 'settings' ? null : modal.focus === 'developer-mode' ? DEVELOPER_MODE_SWITCH : modal.focus === 'ai-features' ? AI_FEATURES_SWITCH : modal.focus === 'keyboard-shortcuts' ? SHORTCUT_REFERENCE_HEADING : null;
+  const focusTarget =
+    modal?.kind !== 'settings'
+      ? null
+      : modal.focus === 'developer-mode'
+        ? DEVELOPER_MODE_SWITCH
+        : modal.focus === 'ai-features'
+          ? AI_FEATURES_SWITCH
+          : modal.focus === 'keyboard-shortcuts'
+            ? SHORTCUT_REFERENCE_HEADING
+            : null;
   useEffect(() => {
     if (!loaded) return;
     const target = focusTarget ? document.getElementById(focusTarget) : null;
@@ -264,9 +323,20 @@ export function SettingsModal() {
     const doubt = keyDoubt(p, key);
     if (!doubt) return true;
     const name = providers.find((x) => x.id === p)?.label ?? p;
-    return !!(await confirmDialog({ title: `Save this as the ${name} key?`, body: doubt, details: [{ kind: 'note', text: 'Saving it anyway is fine if you know it is right. A wrong key only shows up later, as a failed request.' }], confirmLabel: 'Save anyway', cancelLabel: 'Keep editing', icon: 'key' }));
+    return !!(await confirmDialog({
+      title: `Save this as the ${name} key?`,
+      body: doubt,
+      details: [
+        { kind: 'note', text: 'Saving it anyway is fine if you know it is right. A wrong key only shows up later, as a failed request.' }
+      ],
+      confirmLabel: 'Save anyway',
+      cancelLabel: 'Keep editing',
+      icon: 'key'
+    }));
   };
-  const unsavedProviders = (Object.keys(keys) as ProviderId[]).filter((p) => keys[p].trim() && !(p === 'local' && localKeyProblem(keys.local)));
+  const unsavedProviders = (Object.keys(keys) as ProviderId[]).filter(
+    (p) => keys[p].trim() && !(p === 'local' && localKeyProblem(keys.local))
+  );
   const nameOf = (p: ProviderId) => providers.find((x) => x.id === p)?.label ?? p;
   // A typed key is never dropped silently: closing with one asks first. Closing never saves one either: a hosted key
   // is saved once Connect has checked it, and a server key by Save key, so a key nothing checked is never kept by
@@ -279,7 +349,11 @@ export function SettingsModal() {
     const [first] = unsavedProviders;
     const many = unsavedProviders.length > 1;
     void confirmDialog({
-      title: many ? 'Discard the keys you typed?' : first === 'local' ? 'Discard the server key you typed?' : `Discard the ${nameOf(first)} key you typed?`,
+      title: many
+        ? 'Discard the keys you typed?'
+        : first === 'local'
+          ? 'Discard the server key you typed?'
+          : `Discard the ${nameOf(first)} key you typed?`,
       body: many
         ? `The keys for ${unsavedProviders.map(nameOf).join(' and ')} haven’t been saved.`
         : first === 'local'
@@ -318,7 +392,9 @@ export function SettingsModal() {
     // key (#1855).
     const listing = listingNow.current;
     const localModel = now.settings.ai.models.local?.trim();
-    const localDead = active === 'local' && (!!localProblem(listing) || (listing.state === 'listed' && !!localModel && !listing.models.includes(localModel)));
+    const localDead =
+      active === 'local' &&
+      (!!localProblem(listing) || (listing.state === 'listed' && !!localModel && !listing.models.includes(localModel)));
     const statuses = localDead ? now.providers.map((p) => (p.id === 'local' ? { ...p, configured: false } : p)) : now.providers;
     const to = [...new Set(candidates.map((p) => providerToActivate(statuses, active, p)).filter((p): p is ProviderId => !!p))];
     if (to.length === 1) void chooseProvider(to[0]);
@@ -371,7 +447,8 @@ export function SettingsModal() {
     } catch (e) {
       setKeyNotice({ provider, kind: 'failed', message: errorText(e) });
       // AI features turned off while it saved: the key's own notice is folded away, so the failure is said here.
-      if (!aiFeaturesOn({ settings: getState().settings })) toast(`Your ${nameOf(provider)} key couldn’t be saved: ${errorText(e)}`, 'error');
+      if (!aiFeaturesOn({ settings: getState().settings }))
+        toast(`Your ${nameOf(provider)} key couldn’t be saved: ${errorText(e)}`, 'error');
       return;
     } finally {
       keyWrite.current = false;
@@ -389,7 +466,9 @@ export function SettingsModal() {
     requestAnimationFrame(() => {
       const at = document.activeElement;
       if (at && at !== document.body && at.isConnected) return;
-      (document.querySelector<HTMLElement>('.settings-status .btn:not([aria-disabled])') ?? document.getElementById('settings-key-replace'))?.focus();
+      (
+        document.querySelector<HTMLElement>('.settings-status .btn:not([aria-disabled])') ?? document.getElementById('settings-key-replace')
+      )?.focus();
     });
   };
   /** Says `text` in the card's live region, again even when it is what it said last. */
@@ -418,7 +497,10 @@ export function SettingsModal() {
     const other: ProviderId = p === 'openai' ? 'anthropic' : 'openai';
     const doubt = keyDoubt(p, submitted);
     if (doubt && !keyDoubt(other, submitted)) {
-      setConnectFailures((f) => ({ ...f, [p]: { edits, model: checked, result: { ok: false, reason: 'key', message: doubt }, foreign: other } }));
+      setConnectFailures((f) => ({
+        ...f,
+        [p]: { edits, model: checked, result: { ok: false, reason: 'key', message: doubt }, foreign: other }
+      }));
       revealProvider(p);
       announce(`This looks like ${withArticle(nameOf(other))} key. Nothing was sent to ${name}.`);
       return;
@@ -538,8 +620,13 @@ export function SettingsModal() {
     const label = status?.label ?? provider;
     const ok = await confirmDialog({
       title: isLocal ? 'Remove the server API key?' : `Remove the ${label} API key?`,
-      body: isLocal ? 'The key is deleted from this computer, and the assistant stops sending one to your model server.' : `The key is deleted from this computer, and the assistant stops working with ${label} until you add one again.`,
-      details: [...(isLocal ? [] : [{ kind: 'note' as const, text: `Without a copy of the key, you’ll need to create a new one at ${label}.` }]), { kind: 'final', text: 'This can’t be undone.' }],
+      body: isLocal
+        ? 'The key is deleted from this computer, and the assistant stops sending one to your model server.'
+        : `The key is deleted from this computer, and the assistant stops working with ${label} until you add one again.`,
+      details: [
+        ...(isLocal ? [] : [{ kind: 'note' as const, text: `Without a copy of the key, you’ll need to create a new one at ${label}.` }]),
+        { kind: 'final', text: 'This can’t be undone.' }
+      ],
       confirmLabel: 'Remove key',
       cancelLabel: 'Keep key',
       tone: 'danger',
@@ -578,12 +665,19 @@ export function SettingsModal() {
   const testedModel = custom && !isLocal ? modelDraft.trim() : model;
   const modelLabelFor = (id: string) => status?.models.find((m) => m.id === id)?.label ?? id;
   const modelLabel = modelLabelFor(model);
-  const signatureFor = (server?: LocalServerStatus, revision = server?.revision ?? 0, keyState: string | number = unsavedKey ? keyEdits[provider] : 'saved', savedKey = keyRevision) =>
-    [provider, server?.url ?? '', testedModel, revision, savedKey, keyState].join('\n');
+  const signatureFor = (
+    server?: LocalServerStatus,
+    revision = server?.revision ?? 0,
+    keyState: string | number = unsavedKey ? keyEdits[provider] : 'saved',
+    savedKey = keyRevision
+  ) => [provider, server?.url ?? '', testedModel, revision, savedKey, keyState].join('\n');
 
   const testingNow = testing === provider && testingWith === [provider, keyEdits[provider], testedModel, keyRevision].join('\n');
   // A provider's own words for a key it refused outright, as opposed to a network or model failure.
-  const keyRejected = (message: string) => /incorrect api key|invalid[ _-](x-)?api[ _-]key|invalid authentication|unauthori[sz]ed|\b401\b|rejected the api key|api key was rejected/i.test(message);
+  const keyRejected = (message: string) =>
+    /incorrect api key|invalid[ _-](x-)?api[ _-]key|invalid authentication|unauthori[sz]ed|\b401\b|rejected the api key|api key was rejected/i.test(
+      message
+    );
   /**
    * What a failed check of `p`'s key means, and the one thing to do about it (#3387): a key the provider refused, an
    * account with no credit, a provider that couldn't be reached or was busy, or anything else in the provider's words.
@@ -608,18 +702,48 @@ export function SettingsModal() {
     // An unchecked key is offered for saving only where there is no key to lose: never over the one in use.
     const later = typed && !replacing ? ', or save the key now and check it later' : '';
     if (cause === 'key')
-      return { cause, title: typed ? `${name} didn’t accept this key.` : `${name} didn’t accept the saved key.`, detail: (typed && keyDoubt(p, typed)) || (typed ? 'Check that you copied all of it, or create a new key and paste it here.' : 'It may have been deleted. Replace it with a new key.') };
+      return {
+        cause,
+        title: typed ? `${name} didn’t accept this key.` : `${name} didn’t accept the saved key.`,
+        detail:
+          (typed && keyDoubt(p, typed)) ||
+          (typed
+            ? 'Check that you copied all of it, or create a new key and paste it here.'
+            : 'It may have been deleted. Replace it with a new key.')
+      };
     if (cause === 'billing')
-      return { cause, title: `Your ${name} account needs credit.`, detail: `The key works, but the account is out of credit or has reached its spending limit. A new account needs prepaid credit before its keys can be used. Add credit or raise the limit, then ${again} again.` };
-    if (cause === 'offline') return { cause, title: `Couldn’t reach ${name}.`, detail: `Check your internet connection, then ${again} again${later}.` };
+      return {
+        cause,
+        title: `Your ${name} account needs credit.`,
+        detail: `The key works, but the account is out of credit or has reached its spending limit. A new account needs prepaid credit before its keys can be used. Add credit or raise the limit, then ${again} again.`
+      };
+    if (cause === 'offline')
+      return { cause, title: `Couldn’t reach ${name}.`, detail: `Check your internet connection, then ${again} again${later}.` };
     if (cause === 'busy') return { cause, title: `${name} is busy right now.`, detail: `Wait a minute, then ${again} again${later}.` };
     if (cause === 'access')
-      return { cause, title: `This ${name} key isn’t allowed to send messages.`, detail: `${name} recognized the key, but its permissions, or its project’s, don’t allow messages to ${modelName}. Check them in your ${name} console, or create a key with full access${typed ? ' and paste it here' : ''}.` };
+      return {
+        cause,
+        title: `This ${name} key isn’t allowed to send messages.`,
+        detail: `${name} recognized the key, but its permissions, or its project’s, don’t allow messages to ${modelName}. Check them in your ${name} console, or create a key with full access${typed ? ' and paste it here' : ''}.`
+      };
     if (cause === 'model')
       return known
-        ? { cause, title: `This ${name} key can’t use ${modelLabel}.`, detail: `${name} recognized the key, but its account or project doesn’t have this model. Check the project’s model access in your ${name} console${typed ? ', or use a key from a project that has it' : ', or choose another model from the chat’s model menu'}.` }
-        : { cause, title: `${name} couldn’t find the model ${checked}.`, detail: 'Check the Model ID below for a typo, or choose a listed model from the chat’s model menu.' };
-    if (cause === 'save') return { cause, title: unchecked ? `The ${name} key couldn’t be saved.` : `The ${name} key works, but it couldn’t be saved.`, detail: saveStep(r.message) };
+        ? {
+            cause,
+            title: `This ${name} key can’t use ${modelLabel}.`,
+            detail: `${name} recognized the key, but its account or project doesn’t have this model. Check the project’s model access in your ${name} console${typed ? ', or use a key from a project that has it' : ', or choose another model from the chat’s model menu'}.`
+          }
+        : {
+            cause,
+            title: `${name} couldn’t find the model ${checked}.`,
+            detail: 'Check the Model ID below for a typo, or choose a listed model from the chat’s model menu.'
+          };
+    if (cause === 'save')
+      return {
+        cause,
+        title: unchecked ? `The ${name} key couldn’t be saved.` : `The ${name} key works, but it couldn’t be saved.`,
+        detail: saveStep(r.message)
+      };
     return { cause, title: `${name} couldn’t answer.`, detail: r.message };
   };
 
@@ -676,43 +800,101 @@ export function SettingsModal() {
     const busy = (title: string, detail?: string): ConnectionView => ({ tone: 'busy', icon: <Spinner decorative />, title, detail });
     const problem = (title: string, detail?: string): ConnectionView => ({ tone: 'problem', icon: <CircleAlert />, title, detail });
     const passed = (title: string, detail?: string): ConnectionView => ({ tone: 'ready', icon: <Check />, title, detail });
-    const neutral = (title: string, detail?: string, icon: ReactNode = <Info />): ConnectionView => ({ tone: 'neutral', icon, title, detail });
+    const neutral = (title: string, detail?: string, icon: ReactNode = <Info />): ConnectionView => ({
+      tone: 'neutral',
+      icon,
+      title,
+      detail
+    });
 
     // An address waiting to be completed or confirmed is the question on screen, ahead of a test or a key: the
     // status's answers are the address's (see the action below), so its title must be too.
     if (server.phase === 'invalid' && server.remoteHost)
-      return neutral('This server is on another machine', `To use ${server.remoteHost}, turn on ‘Allow a server on another machine’ below.${keySaved ? ' Your saved server key goes to it too.' : keyUnknown ? ' So does a server key saved before, once it can be read.' : ''}${server.url ? ` Until then the saved server is ${hostOf(server.url)}.` : ''}`, <TriangleAlert />);
-    if (server.phase === 'invalid') return neutral(server.url ? 'Still using the saved server' : 'No server in use yet', server.url ? `The saved server, ${hostOf(server.url)}, stays in use until the address below is complete.` : 'Enter a valid address to connect.');
+      return neutral(
+        'This server is on another machine',
+        `To use ${server.remoteHost}, turn on ‘Allow a server on another machine’ below.${keySaved ? ' Your saved server key goes to it too.' : keyUnknown ? ' So does a server key saved before, once it can be read.' : ''}${server.url ? ` Until then the saved server is ${hostOf(server.url)}.` : ''}`,
+        <TriangleAlert />
+      );
+    if (server.phase === 'invalid')
+      return neutral(
+        server.url ? 'Still using the saved server' : 'No server in use yet',
+        server.url
+          ? `The saved server, ${hostOf(server.url)}, stays in use until the address below is complete.`
+          : 'Enter a valid address to connect.'
+      );
     if (server.phase === 'pending')
       return neutral(
         server.proposedHost ? `Switch to ${server.proposedHost}?` : 'New address not applied yet',
-        server.proposedHost ? `If you switch, Local model sends your requests and page content${keySaved ? ', and your saved server key,' : keyUnknown ? ', and a server key saved before, once it can be read,' : ''} to ${server.proposedHost}. Current server: ${server.url ? hostOf(server.url) : 'none'}.` : server.url ? `Still using ${server.url}.` : 'Apply it to connect.',
+        server.proposedHost
+          ? `If you switch, Local model sends your requests and page content${keySaved ? ', and your saved server key,' : keyUnknown ? ', and a server key saved before, once it can be read,' : ''} to ${server.proposedHost}. Current server: ${server.url ? hostOf(server.url) : 'none'}.`
+          : server.url
+            ? `Still using ${server.url}.`
+            : 'Apply it to connect.',
         server.proposedHost ? <TriangleAlert /> : undefined
       );
-    if (testingNow) return busy('Testing the connection…', `Listing the models at ${server.url}, then sending ${model ? localModelName(model) : 'the first one'} a short chat request.`);
+    if (testingNow)
+      return busy(
+        'Testing the connection…',
+        `Listing the models at ${server.url}, then sending ${model ? localModelName(model) : 'the first one'} a short chat request.`
+      );
     if (notice?.kind === 'failed') return problem('Could not update the key', notice.message);
     if (server.phase === 'checking') return busy('Checking the server…', server.url);
     // What happened, in the server's words; what to do about the key is said at the key. A model the server lists can
     // still fail to chat, which is why a test sends a request rather than reading the list.
-    const failedTitle = result?.stage === 'chat' ? 'The model did not answer' : result?.draft ? 'This key didn’t pass the test' : 'Connection failed';
-    if (result && !result.ok) return problem(result.draft && keyRejected(result.message) ? 'The server didn’t accept this key' : failedTitle, result.message);
-    if (result?.ok && result.draft) return passed('This key works', status?.keysProblem ? 'It can’t be saved until your saved keys can be read.' : 'Save it to use it in chat.');
+    const failedTitle =
+      result?.stage === 'chat' ? 'The model did not answer' : result?.draft ? 'This key didn’t pass the test' : 'Connection failed';
+    if (result && !result.ok)
+      return problem(result.draft && keyRejected(result.message) ? 'The server didn’t accept this key' : failedTitle, result.message);
+    if (result?.ok && result.draft)
+      return passed(
+        'This key works',
+        status?.keysProblem ? 'It can’t be saved until your saved keys can be read.' : 'Save it to use it in chat.'
+      );
     if (result?.ok) return passed('Connection test passed', result.message.replace(/^Connected\.\s*/, ''));
     if (keyProblem) return problem('This key cannot be used here', keyProblem);
     // A server that is not there, or has nothing loaded, outranks a typed key: the key cannot help with either.
     const serverBlocked = server.phase === 'empty' || (server.phase === 'unreachable' && server.reason !== 'auth');
-    if (unsavedKey && !serverBlocked) return neutral('Key not saved yet', status?.keysProblem ? 'You can test it, but not save it until your saved keys can be read.' : keySaved ? 'Chat keeps using the saved key until you save this one.' : 'Press Save key or Enter to use it in chat.', <KeyRound />);
+    if (unsavedKey && !serverBlocked)
+      return neutral(
+        'Key not saved yet',
+        status?.keysProblem
+          ? 'You can test it, but not save it until your saved keys can be read.'
+          : keySaved
+            ? 'Chat keeps using the saved key until you save this one.'
+            : 'Press Save key or Enter to use it in chat.',
+        <KeyRound />
+      );
     if (server.phase === 'unreachable') {
-      if (server.reason === 'auth') return problem('The server needs an API key', status?.keysProblem ?? 'Add or check it under Advanced server options.');
+      if (server.reason === 'auth')
+        return problem('The server needs an API key', status?.keysProblem ?? 'Add or check it under Advanced server options.');
       // Nothing set up yet is not a fault: the usual first visit, before the model app is running.
-      if (server.reason === 'offline' && server.firstRun) return neutral('Start your model server', `Nothing is answering at ${hostOf(server.url)} yet. Open your model app, start its server and load a model.`, <Server />);
-      if (server.reason === 'offline') return problem('Can’t reach the server', server.remote ? `Nothing answered at ${server.url}. Check that the server is running and that this computer can reach it.` : `Nothing answered at ${server.url}. Start the server in your model app, load a model, then try again.`);
+      if (server.reason === 'offline' && server.firstRun)
+        return neutral(
+          'Start your model server',
+          `Nothing is answering at ${hostOf(server.url)} yet. Open your model app, start its server and load a model.`,
+          <Server />
+        );
+      if (server.reason === 'offline')
+        return problem(
+          'Can’t reach the server',
+          server.remote
+            ? `Nothing answered at ${server.url}. Check that the server is running and that this computer can reach it.`
+            : `Nothing answered at ${server.url}. Start the server in your model app, load a model, then try again.`
+        );
       return problem('Can’t use the server', server.message);
     }
     // What is left is a server with nothing loaded, or one that is ready.
     if (server.phase !== 'ready') return problem('No models loaded', 'Load a model in your server app, then refresh.');
-    if (server.missing) return problem('Your default model isn’t on this server', `${hostOf(server.url)} doesn’t list ${localModelName(model)}. Choose another default model.`);
-    return neutral('Server reachable, not tested yet', `${hostOf(server.url)} lists ${server.models} ${server.models === 1 ? 'model' : 'models'}. Test the connection to check the model replies.`, <Server />);
+    if (server.missing)
+      return problem(
+        'Your default model isn’t on this server',
+        `${hostOf(server.url)} doesn’t list ${localModelName(model)}. Choose another default model.`
+      );
+    return neutral(
+      'Server reachable, not tested yet',
+      `${hostOf(server.url)} lists ${server.models} ${server.models === 1 ? 'model' : 'models'}. Test the connection to check the model replies.`,
+      <Server />
+    );
   };
 
   const connection = (server: LocalServerStatus) => {
@@ -762,7 +944,10 @@ export function SettingsModal() {
     // Going back to the saved server is offered, never urged: the next step while an address is unapplied is in the field.
     const primary = !busy && view.tone !== 'ready' && (!unsavedKey || blocked) && server.phase !== 'invalid';
     // A switch to another machine is a question with two answers, kept together.
-    const keep = server.phase === 'pending' && server.proposedHost ? { label: 'Keep current server', run: () => (server.revert(), focusById('settings-local-url')) } : null;
+    const keep =
+      server.phase === 'pending' && server.proposedHost
+        ? { label: 'Keep current server', run: () => (server.revert(), focusById('settings-local-url')) }
+        : null;
     return (
       <div className={`settings-status ${view.tone}${keep ? ' choice' : ''}`}>
         <span className="settings-status-icon" aria-hidden="true">
@@ -803,7 +988,8 @@ export function SettingsModal() {
 
   // A server key that just failed its test can still be saved, but is no longer the suggested next step. The field
   // note follows the result on screen: a failure for an earlier model or server no longer advises here.
-  const draftFailed = unsavedKey && failedDrafts[provider] === keyEdits[provider] && !!test && !test.ok && test.draft && test.provider === provider;
+  const draftFailed =
+    unsavedKey && failedDrafts[provider] === keyEdits[provider] && !!test && !test.ok && test.draft && test.provider === provider;
   // A local server's optional key, under its Advanced server options.
   const keyField = status && (
     <StackedRow
@@ -815,7 +1001,11 @@ export function SettingsModal() {
         // A failed test is not proof the key is wrong (the network or the model can fail too), so this is a note.
         draftFailed ? (
           <>
-            <span className="settings-note-strong">{keyRejected(test.message) ? 'Paste a new key, then test it.' : 'Paste a corrected key, or test again if the problem was the connection.'}</span>
+            <span className="settings-note-strong">
+              {keyRejected(test.message)
+                ? 'Paste a new key, then test it.'
+                : 'Paste a corrected key, or test again if the problem was the connection.'}
+            </span>
             {replacing[provider] && status.source === 'stored' && ' Saving replaces the key stored now, which can’t be recovered.'}
           </>
         ) : (
@@ -840,7 +1030,14 @@ export function SettingsModal() {
               setKeyEdits((n) => ({ ...n, [provider]: n[provider] + 1 }));
               setKeyNotice(null);
             }}
-            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && keys[provider].trim() && !keyProblem && !status.keysProblem && void saveKey()}
+            onKeyDown={(e) =>
+              e.key === 'Enter' &&
+              !e.nativeEvent.isComposing &&
+              keys[provider].trim() &&
+              !keyProblem &&
+              !status.keysProblem &&
+              void saveKey()
+            }
           />
           <Tooltip label="Show key">
             <button type="button" className="icon-btn" aria-pressed={showKey} aria-label="Show key" onClick={() => setShowKey((v) => !v)}>
@@ -860,7 +1057,12 @@ export function SettingsModal() {
               Cancel
             </button>
           )}
-          <button className={`btn${unsavedKey && !draftFailed && !keyProblem && !keyBusy && !(localBlocked || localServer?.phase === 'pending') ? ' btn-primary' : ''}`} disabled={!unsavedKey || !!keyProblem || !!status.keysProblem} aria-disabled={keyBusy || undefined} onClick={() => void saveKey()}>
+          <button
+            className={`btn${unsavedKey && !draftFailed && !keyProblem && !keyBusy && !(localBlocked || localServer?.phase === 'pending') ? ' btn-primary' : ''}`}
+            disabled={!unsavedKey || !!keyProblem || !!status.keysProblem}
+            aria-disabled={keyBusy || undefined}
+            onClick={() => void saveKey()}
+          >
             {keyBusy ? 'Saving key…' : 'Save key'}
           </button>
         </div>
@@ -885,7 +1087,11 @@ export function SettingsModal() {
         </div>
       )}
       <span className="sr-only" role="status">
-        {keyNotice?.provider === 'local' && keyNotice.kind === 'saved' ? 'Server key saved.' : keyNotice?.provider === 'local' && keyNotice.kind === 'removed' ? 'Server key removed.' : ''}
+        {keyNotice?.provider === 'local' && keyNotice.kind === 'saved'
+          ? 'Server key saved.'
+          : keyNotice?.provider === 'local' && keyNotice.kind === 'removed'
+            ? 'Server key removed.'
+            : ''}
       </span>
     </StackedRow>
   );
@@ -917,7 +1123,9 @@ export function SettingsModal() {
     <div className="settings-provider-note" id="settings-provider-note">
       <Info aria-hidden="true" />
       <span>
-        {provider === 'siteorigin' ? 'Free, within its usage limits: nothing is billed. ' : !isLocal && `${label} bills your account for usage. `}
+        {provider === 'siteorigin'
+          ? 'Free, within its usage limits: nothing is billed. '
+          : !isLocal && `${label} bills your account for usage. `}
         {AI_TEXT_FILE_PRIVACY} {AI_IMAGE_PRIVACY}
       </span>
     </div>
@@ -940,7 +1148,9 @@ export function SettingsModal() {
 
   // The default model (#3393): where every new chat starts, from the same models a chat's own menu lists, for the
   // providers set up now. A chat's menu changes that chat alone.
-  const pickerRows = modelPickerRows(providers, settings.ai, localListing).filter((r): r is Extract<ModelPickerRow, { kind: 'model' }> => r.kind === 'model');
+  const pickerRows = modelPickerRows(providers, settings.ai, localListing).filter(
+    (r): r is Extract<ModelPickerRow, { kind: 'model' }> => r.kind === 'model'
+  );
   const optionKey = (m: { provider: ProviderId; id: string | null }) => JSON.stringify([m.provider, m.id ?? '']);
   // The saved default model, which a chat that does not route sends to, whether or not new chats route (#3866).
   const defaultModel = defaultChatModel({ provider: settings.ai.provider, models: settings.ai.models });
@@ -950,9 +1160,27 @@ export function SettingsModal() {
   // The closed menu stays short: Automatic's model of the moment is named in the row's note instead.
   const gone = (r: Pick<Extract<ModelPickerRow, { kind: 'model' }>, 'description'>) => r.description === 'Not listed by the server now';
   const optionText = (r: Pick<Extract<ModelPickerRow, { kind: 'model' }>, 'provider' | 'id' | 'label' | 'description'>) =>
-    r.provider === 'local' && r.id === null ? 'Automatic' : r.description === 'Custom model ID' ? `${r.label} (custom)` : gone(r) ? `${r.label} (not on the server)` : r.label;
+    r.provider === 'local' && r.id === null
+      ? 'Automatic'
+      : r.description === 'Custom model ID'
+        ? `${r.label} (custom)`
+        : gone(r)
+          ? `${r.label} (not on the server)`
+          : r.label;
   // The default as saved, when the menu does not list it: its provider is not set up, or is still being asked.
-  const unlistedDefault = !defaultListed ? { provider: defaultModel.provider, id: defaultModel.id, label: defaultModel.provider === 'local' ? (defaultModel.id ? localModelName(defaultModel.id) : 'Automatic') : (defaultStatus?.models.find((m) => m.id === defaultModel.id)?.label ?? defaultModel.id ?? 'Default model'), description: undefined } : null;
+  const unlistedDefault = !defaultListed
+    ? {
+        provider: defaultModel.provider,
+        id: defaultModel.id,
+        label:
+          defaultModel.provider === 'local'
+            ? defaultModel.id
+              ? localModelName(defaultModel.id)
+              : 'Automatic'
+            : (defaultStatus?.models.find((m) => m.id === defaultModel.id)?.label ?? defaultModel.id ?? 'Default model'),
+        description: undefined
+      }
+    : null;
   // A local default can't take a message while its server is down or empty, or no longer lists the model: said here
   // as the composer would find it. While the server is still being asked, nothing is claimed either way.
   const problem = localProblem(localListing);
@@ -961,19 +1189,20 @@ export function SettingsModal() {
   const keysLocked = providers.some((p) => p.keysProblem);
   const firstVisit = !setUpRows(pickerRows, settings.ai.provider).length && !keysLocked;
   const where = firstVisit ? 'above' : 'below';
-  const localDown = defaultModel.provider === 'local' && defaultStatus?.configured && localListing.state === 'listed'
-    ? problem === 'auth'
-      ? `Your local server refused its API key, so new chats can’t start. Add the key it needs ${where}, or choose another model.`
-      : problem === 'offline'
-        ? 'Your local server isn’t answering, so new chats can’t start. Start it, or choose another model.'
-        : problem === 'empty'
-          ? 'Your local server has no models loaded, so new chats can’t start. Load one, or choose another model.'
-          : problem === 'other'
-            ? `Your local server can’t list its models, so new chats can’t start. Check it ${where}, or choose another model.`
-            : defaultModel.id && !localListing.models.includes(defaultModel.id)
-              ? `Your local server doesn’t list ${localModelName(defaultModel.id)} now. Choose another model.`
-              : null
-    : null;
+  const localDown =
+    defaultModel.provider === 'local' && defaultStatus?.configured && localListing.state === 'listed'
+      ? problem === 'auth'
+        ? `Your local server refused its API key, so new chats can’t start. Add the key it needs ${where}, or choose another model.`
+        : problem === 'offline'
+          ? 'Your local server isn’t answering, so new chats can’t start. Start it, or choose another model.'
+          : problem === 'empty'
+            ? 'Your local server has no models loaded, so new chats can’t start. Load one, or choose another model.'
+            : problem === 'other'
+              ? `Your local server can’t list its models, so new chats can’t start. Check it ${where}, or choose another model.`
+              : defaultModel.id && !localListing.models.includes(defaultModel.id)
+                ? `Your local server doesn’t list ${localModelName(defaultModel.id)} now. Choose another model.`
+                : null
+      : null;
   // A hosted default whose key this session's last check found unusable (#3387): set up, but it can't take a message.
   const providerName = nameOf(defaultModel.provider);
   const keyTrouble =
@@ -985,32 +1214,51 @@ export function SettingsModal() {
           : `${providerName} didn’t accept its key, so new chats can’t start. Replace it below, or choose another model.`
       : null;
   const defaultBroken = !defaultStatus?.configured || !!localDown || !!keyTrouble;
-  const groups = providers.map((p) => ({ provider: p, rows: pickerRows.filter((r) => r.provider === p.id) })).filter((g) => g.rows.length || unlistedDefault?.provider === g.provider.id);
+  const groups = providers
+    .map((p) => ({ provider: p, rows: pickerRows.filter((r) => r.provider === p.id) }))
+    .filter((g) => g.rows.length || unlistedDefault?.provider === g.provider.id);
   // Nothing set up yet is a first visit, not a fault: the default is named, and the next step is in the providers.
   // No model to choose at all: the menu waits for one. The free tier is always there to choose, so this is rare.
   const noneReady = !pickerRows.length;
   const setUpWord = (p: ProviderId) => (p === 'local' ? `once ${nameOf(p)} is set up` : `once ${nameOf(p)} has a key`);
-  const defaultName = unlistedDefault?.label ?? pickerRows.find((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel))?.label;
+  const defaultName =
+    unlistedDefault?.label ?? pickerRows.find((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel))?.label;
   const defaultHint =
     firstVisit && !localDown
       ? `New chats start with ${defaultName ?? 'this model'} ${setUpWord(defaultModel.provider)}. ${defaultModel.provider === 'local' ? 'Set it up' : 'Add one'} ${where}, choose the free SiteOrigin AI here, or set up another provider.`
       : keysLocked && defaultModel.provider !== 'local' && !defaultStatus?.configured
         ? `New chats start with ${defaultName ?? 'this model'} once your saved keys can be read. The locked-keys message is under ${nameOf(defaultModel.provider)} below.`
         : defaultModel.provider === 'local' && !defaultModel.id && firstLocal
-        ? `New chats start with the local server’s first model, now ${localModelName(firstLocal)}. Any chat can switch in its own model menu.`
-        : 'New chats start with this model. Any chat can switch in its own model menu.';
+          ? `New chats start with the local server’s first model, now ${localModelName(firstLocal)}. Any chat can switch in its own model menu.`
+          : 'New chats start with this model. Any chat can switch in its own model menu.';
   // With automatic routing on (#3866), new chats route: this model waits for routing to be turned off, so nothing
   // about it stops a chat starting. Choosing one here starts new chats with it, as the composer's menu does.
   const routingOn = settings.ai.routing === 'automatic';
   const routedHint = 'New chats route automatically. Choose a model here to start them with it instead, which turns automatic routing off.';
-  const defaultError = !defaultBroken || routingOn ? null : localDown ?? keyTrouble ?? (keysLocked && defaultModel.provider !== 'local' ? `${providerName}’s saved key can’t be read, so new chats can’t start. Choose another model, or see the locked-keys message under ${providerName} below.` : firstVisit ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
+  const defaultError =
+    !defaultBroken || routingOn
+      ? null
+      : (localDown ??
+        keyTrouble ??
+        (keysLocked && defaultModel.provider !== 'local'
+          ? `${providerName}’s saved key can’t be read, so new chats can’t start. Choose another model, or see the locked-keys message under ${providerName} below.`
+          : firstVisit
+            ? null
+            : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`));
   const chooseDefault = (key: string) => {
     const row = pickerRows.find((r) => optionKey(r) === key);
     const patch = row && routingOn ? { ...row.patch, ai: { ...row.patch.ai, routing: 'fixed' as const } } : row?.patch;
     if (patch) void update(patch).catch((e: unknown) => toast(`The default model couldn’t be changed: ${errorText(e)}`, 'error'));
   };
   const defaultRow = (
-    <InlineRow id="settings-default-model" controlId="settings-default-model-select" label="Default model" hint={routingOn ? routedHint : defaultHint} error={defaultError} live>
+    <InlineRow
+      id="settings-default-model"
+      controlId="settings-default-model-select"
+      label="Default model"
+      hint={routingOn ? routedHint : defaultHint}
+      error={defaultError}
+      live
+    >
       <select
         id="settings-default-model-select"
         className="select settings-default-model"
@@ -1057,7 +1305,8 @@ export function SettingsModal() {
   };
   const frontierChoices = FRONTIER_PROVIDERS.map(frontierOption);
   const frontierSaved = settings.ai.frontier ? frontierChoices.find((c) => c.id === settings.ai.frontier) : undefined;
-  const saveRouting = (patch: SettingsPatch) => void update(patch).catch((e: unknown) => toast(`Automatic routing couldn’t be changed: ${errorText(e)}`, 'error'));
+  const saveRouting = (patch: SettingsPatch) =>
+    void update(patch).catch((e: unknown) => toast(`Automatic routing couldn’t be changed: ${errorText(e)}`, 'error'));
   const routingRows = (
     <>
       <div className="settings-row">
@@ -1074,10 +1323,21 @@ export function SettingsModal() {
         controlId="settings-frontier-model-select"
         label="Frontier model"
         hint="Automatic routing never sends a request to a paid provider unless one is chosen here. None keeps every request on SiteOrigin AI and your fine-tuned local model, and turns off escalation to a frontier model."
-        error={frontierSaved && !frontierSaved.ready ? `${nameOf(frontierSaved.id)} has no key, so automatic routing won’t use it. Add one below, or choose another.` : null}
+        error={
+          frontierSaved && !frontierSaved.ready
+            ? `${nameOf(frontierSaved.id)} has no key, so automatic routing won’t use it. Add one below, or choose another.`
+            : null
+        }
         live
       >
-        <select id="settings-frontier-model-select" className="select" aria-describedby="settings-frontier-model-note" aria-invalid={frontierSaved && !frontierSaved.ready ? true : undefined} value={settings.ai.frontier ?? ''} onChange={(e) => saveRouting({ ai: { frontier: isFrontierProvider(e.target.value) ? e.target.value : null } })}>
+        <select
+          id="settings-frontier-model-select"
+          className="select"
+          aria-describedby="settings-frontier-model-note"
+          aria-invalid={frontierSaved && !frontierSaved.ready ? true : undefined}
+          value={settings.ai.frontier ?? ''}
+          onChange={(e) => saveRouting({ ai: { frontier: isFrontierProvider(e.target.value) ? e.target.value : null } })}
+        >
           <option value="">None: never escalate automatically</option>
           {frontierChoices.map((c) => (
             <option key={c.id} value={c.id} disabled={!c.ready && c.id !== settings.ai.frontier}>
@@ -1098,7 +1358,11 @@ export function SettingsModal() {
     // The free tier needs nothing set up: what it showed last, a fault only while the default needs it (#3865).
     if (p.id === 'siteorigin') {
       const said = serviceStatus(p.serviceCheck);
-      return { text: p.serviceCheck ? said.title : 'Free · no key', problem: said.tone === 'problem' && chosen === 'siteorigin', action: 'Edit' };
+      return {
+        text: p.serviceCheck ? said.title : 'Free · no key',
+        problem: said.tone === 'problem' && chosen === 'siteorigin',
+        action: 'Edit'
+      };
     }
     if (p.id === 'local') {
       if (!p.configured) return { text: 'Not set up', action: 'Set up' };
@@ -1109,7 +1373,8 @@ export function SettingsModal() {
       const why = localProblem(localListing);
       // Nothing answering at the untouched default, with no key saved for it and another provider in use, is a server
       // nobody has set up yet: a first run says so, as a hosted provider with no key does (#3769).
-      if (why === 'offline' && !needed && !p.source && !p.keysProblem && localUntouched(settings.ai.local)) return { text: 'Not set up', action: 'Set up' };
+      if (why === 'offline' && !needed && !p.source && !p.keysProblem && localUntouched(settings.ai.local))
+        return { text: 'Not set up', action: 'Set up' };
       if (why) return { text: LOCAL_REASON[why], problem: needed, action: why === 'auth' ? 'Add key' : 'Set up' };
       return { text: localListing.models.length === 1 ? '1 model' : `${localListing.models.length} models`, action: 'Edit' };
     }
@@ -1120,7 +1385,12 @@ export function SettingsModal() {
     // about the key.
     const check = p.keyCheck;
     if (check?.ok) return { text: 'Connected', action: 'Edit' };
-    if (keyKnownBroken(p)) return { text: check?.billing ? 'Needs credit' : check?.reason === 'access' ? 'Key not allowed' : 'Key refused', problem: true, action: 'Edit' };
+    if (keyKnownBroken(p))
+      return {
+        text: check?.billing ? 'Needs credit' : check?.reason === 'access' ? 'Key not allowed' : 'Key refused',
+        problem: true,
+        action: 'Edit'
+      };
     return { text: p.source === 'environment' ? 'Key from environment' : 'Key saved', action: 'Edit' };
   };
   /** Open one provider's setup in place, or close it; the page above it says the same either way. */
@@ -1135,7 +1405,17 @@ export function SettingsModal() {
     p === 'siteorigin' ? (
       <SiteOriginAiSettings status={providers.find((x) => x.id === 'siteorigin')} />
     ) : p === 'local' ? (
-      <LocalModelSettings settings={settings} update={update} keyRevision={keyRevisions.local} keySaved={keySaved} revealKey={(keyNotice?.provider === 'local' && keyNotice.kind === 'failed') || !!keys.local.trim()} status={connection} keyField={keyField} onBlocked={setLocalBlocked} onStatus={onLocalStatus} />
+      <LocalModelSettings
+        settings={settings}
+        update={update}
+        keyRevision={keyRevisions.local}
+        keySaved={keySaved}
+        revealKey={(keyNotice?.provider === 'local' && keyNotice.kind === 'failed') || !!keys.local.trim()}
+        status={connection}
+        keyField={keyField}
+        onBlocked={setLocalBlocked}
+        onStatus={onLocalStatus}
+      />
     ) : (
       hostedCard
     );
@@ -1154,7 +1434,15 @@ export function SettingsModal() {
           <div key={p.id} className={`settings-provider-row${open ? ' open' : ''}`} data-provider={p.id}>
             {/* The whole head is the fold's one button (APG disclosure): its name, what is true now, and while closed
                 the next step, in the words a chat's model menu uses for the same state. */}
-            <button type="button" className="settings-provider-toggle" id={`settings-provider-${p.id}-toggle`} data-autofocus={askedFor === p.id ? '' : undefined} aria-expanded={open} aria-controls={`settings-provider-${p.id}`} onClick={() => toggleProvider(p.id)}>
+            <button
+              type="button"
+              className="settings-provider-toggle"
+              id={`settings-provider-${p.id}-toggle`}
+              data-autofocus={askedFor === p.id ? '' : undefined}
+              aria-expanded={open}
+              aria-controls={`settings-provider-${p.id}`}
+              onClick={() => toggleProvider(p.id)}
+            >
               <DisclosureMark />
               <span className="settings-provider-icon" aria-hidden="true">
                 {p.id === 'local' ? <Laptop /> : p.id === 'siteorigin' ? <Sparkles /> : <Cloud />}
@@ -1167,7 +1455,13 @@ export function SettingsModal() {
               {!open && state.action && <span className="settings-provider-action">{state.action}</span>}
             </button>
             {/* Always in the tree, so the toggle's aria-controls names a real element; its setup is there only while open. */}
-            <div className="settings-provider-body" id={`settings-provider-${p.id}`} role="region" aria-labelledby={`settings-provider-${p.id}-toggle`} hidden={!open}>
+            <div
+              className="settings-provider-body"
+              id={`settings-provider-${p.id}`}
+              role="region"
+              aria-labelledby={`settings-provider-${p.id}-toggle`}
+              hidden={!open}
+            >
               {open && (
                 <>
                   {providerDestination}
@@ -1194,12 +1488,17 @@ export function SettingsModal() {
   const connectingNow = connecting === provider;
   const failedConnect = connectFailures[provider];
   // What a failure said holds until the key, or the model it asked, is changed.
-  const failedNow = !isLocal && failedConnect && failedConnect.edits === keyEdits[provider] && failedConnect.model === checkedModel ? failedConnect : null;
+  const failedNow =
+    !isLocal && failedConnect && failedConnect.edits === keyEdits[provider] && failedConnect.model === checkedModel ? failedConnect : null;
   const foreign = failedNow?.foreign ?? null;
   const failure = !failedNow
     ? null
     : foreign
-      ? { cause: 'foreign', title: `This looks like ${withArticle(nameOf(foreign))} key.`, detail: `${label} keys start with ${provider === 'anthropic' ? 'sk-ant-' : 'sk-'}, so nothing was sent to ${label}. Use it for ${nameOf(foreign)}, or paste your ${label} key here.` }
+      ? {
+          cause: 'foreign',
+          title: `This looks like ${withArticle(nameOf(foreign))} key.`,
+          detail: `${label} keys start with ${provider === 'anthropic' ? 'sk-ant-' : 'sk-'}, so nothing was sent to ${label}. Use it for ${nameOf(foreign)}, or paste your ${label} key here.`
+        }
       : failureCopy(provider, failedNow.result, keys[provider].trim(), !!replacing[provider], !!failedNow.unchecked, failedNow.model);
   // A key of the other provider can't pass here by trying again: Connect is offered again only once the key is edited.
   const retryable = !connectingNow && !!failure && !foreign;
@@ -1207,7 +1506,12 @@ export function SettingsModal() {
   // Another key is being checked or saved: this one waits for it, and says so.
   const lockedElsewhere = keyBusy && !connectingNow;
   // Connect is the page's one primary while a typed key waits for it, and after a failure that trying again can fix.
-  const connectPrimary = canConnect && !connectingNow && !lockedElsewhere && !failedNow?.unchecked && (!failure || ['offline', 'busy', 'save', 'other'].includes(failure.cause));
+  const connectPrimary =
+    canConnect &&
+    !connectingNow &&
+    !lockedElsewhere &&
+    !failedNow?.unchecked &&
+    (!failure || ['offline', 'busy', 'save', 'other'].includes(failure.cause));
   // The field is marked invalid only when the key itself is what's wrong, not the account, the network, the computer,
   // or a typed Model ID (which is marked instead).
   const modelAtFault = !!failure && failure.cause === 'model' && !known;
@@ -1218,7 +1522,11 @@ export function SettingsModal() {
   const billingUrl = provider === 'local' || provider === 'siteorigin' ? null : PROVIDER_BILLING_URLS[provider];
   const external = (text: string, url: string | null, { small = true, primary = false } = {}) => (
     <Tooltip state="Opens in your browser">
-      <button type="button" className={`btn${small ? ' btn-sm' : ''}${primary ? ' btn-primary' : ''}`} onClick={() => url && void api.app.openExternal(url)}>
+      <button
+        type="button"
+        className={`btn${small ? ' btn-sm' : ''}${primary ? ' btn-primary' : ''}`}
+        onClick={() => url && void api.app.openExternal(url)}
+      >
         {text} <ExternalLink aria-hidden="true" />
       </button>
     </Tooltip>
@@ -1260,17 +1568,17 @@ export function SettingsModal() {
       Save anyway
     </button>
   ) : failure?.cause === 'key' ? (
-      external('Get a new key', keyUrl)
-    ) : failure?.cause === 'access' || (failure?.cause === 'model' && known) ? (
-      external(`Open ${label} console`, keyUrl)
-    ) : failure?.cause === 'billing' ? (
-      // Adding credit is the next step; Try again (beside the field) follows it.
-      external('Open billing', billingUrl, { primary: true })
-    ) : (failure?.cause === 'offline' || failure?.cause === 'busy') && !replacing[provider] ? (
-      <button type="button" className="btn btn-sm" aria-disabled={keyBusy || undefined} onClick={() => void saveAnyway()}>
-        Save anyway
-      </button>
-    ) : null;
+    external('Get a new key', keyUrl)
+  ) : failure?.cause === 'access' || (failure?.cause === 'model' && known) ? (
+    external(`Open ${label} console`, keyUrl)
+  ) : failure?.cause === 'billing' ? (
+    // Adding credit is the next step; Try again (beside the field) follows it.
+    external('Open billing', billingUrl, { primary: true })
+  ) : (failure?.cause === 'offline' || failure?.cause === 'busy') && !replacing[provider] ? (
+    <button type="button" className="btn btn-sm" aria-disabled={keyBusy || undefined} onClick={() => void saveAnyway()}>
+      Save anyway
+    </button>
+  ) : null;
   // While replacing, the key in use stays where it is whatever the new one does, and the note keeps saying so.
   const keepsKey = replacing[provider] && (
     <div className="field-hint">
@@ -1362,7 +1670,19 @@ export function SettingsModal() {
         </Tooltip>
         {/* Stays mounted and focusable while it checks, so a keyboard user keeps their place; its width holds the
             longest of its labels, so the row never shifts. */}
-        <Tooltip state={connectingNow ? undefined : lockedElsewhere ? 'Available once the other key has finished.' : canConnect ? undefined : status?.keysProblem ? 'Available once your saved keys can be read.' : 'Paste a key first.'}>
+        <Tooltip
+          state={
+            connectingNow
+              ? undefined
+              : lockedElsewhere
+                ? 'Available once the other key has finished.'
+                : canConnect
+                  ? undefined
+                  : status?.keysProblem
+                    ? 'Available once your saved keys can be read.'
+                    : 'Paste a key first.'
+          }
+        >
           <button
             id="settings-key-connect"
             type="button"
@@ -1381,7 +1701,10 @@ export function SettingsModal() {
               <span className={retryable ? undefined : 'is-hidden'} aria-hidden={!retryable || undefined}>
                 Try again
               </span>
-              <span className={!connectingNow && !retryable ? undefined : 'is-hidden'} aria-hidden={!(!connectingNow && !retryable) || undefined}>
+              <span
+                className={!connectingNow && !retryable ? undefined : 'is-hidden'}
+                aria-hidden={!(!connectingNow && !retryable) || undefined}
+              >
                 Connect
               </span>
               {/* Sized at the filled button's heavier weight, so filling it never widens it either. */}
@@ -1426,7 +1749,15 @@ export function SettingsModal() {
   // One button in every state of a saved key's check (Test connection, Checking…, Check again), always last and keyed,
   // so a keyboard user keeps their place on it while it runs and when it fails.
   const checkButton = (text: string, primary = false) => (
-    <button key="check" id="settings-status-action" type="button" className={`btn${primary && !checkingSaved ? ' btn-primary' : ''}`} aria-disabled={checkingSaved || keyBusy || undefined} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.repeat && e.preventDefault()} onClick={checkingSaved || keyBusy ? undefined : () => void checkSavedKey()}>
+    <button
+      key="check"
+      id="settings-status-action"
+      type="button"
+      className={`btn${primary && !checkingSaved ? ' btn-primary' : ''}`}
+      aria-disabled={checkingSaved || keyBusy || undefined}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && e.repeat && e.preventDefault()}
+      onClick={checkingSaved || keyBusy ? undefined : () => void checkSavedKey()}
+    >
       {checkingSaved ? 'Checking…' : text}
     </button>
   );
@@ -1440,11 +1771,22 @@ export function SettingsModal() {
       : !keySaved
         ? null
         : checkingSaved
-          ? { tone: 'busy', icon: <Spinner decorative />, title: `Checking the key with ${label}…`, detail: `Sending ${known ? modelLabel : 'your custom model'} a short test message.`, actions: [checkButton('')] }
+          ? {
+              tone: 'busy',
+              icon: <Spinner decorative />,
+              title: `Checking the key with ${label}…`,
+              detail: `Sending ${known ? modelLabel : 'your custom model'} a short test message.`,
+              actions: [checkButton('')]
+            }
           : removeFailed
             ? { tone: 'problem', icon: <CircleAlert />, title: 'Couldn’t remove the key', detail: removeFailed }
             : status?.keyCheck?.ok
-              ? { tone: 'ready', icon: <Check />, title: `Connected to ${label}`, detail: `${known ? modelLabel : 'Your custom model'} answered a short test message.` }
+              ? {
+                  tone: 'ready',
+                  icon: <Check />,
+                  title: `Connected to ${label}`,
+                  detail: `${known ? modelLabel : 'Your custom model'} answered a short test message.`
+                }
               : savedFailure
                 ? {
                     tone: 'problem',
@@ -1454,13 +1796,18 @@ export function SettingsModal() {
                     // Each cause's own step leads, with Check again after it; two answers sit under the explanation
                     // rather than beside it, so it keeps its width.
                     stacked: !!savedStep,
-                    actions: [savedStep, checkButton('Check again', !savedStep && (savedFailure.cause === 'offline' || savedFailure.cause === 'busy'))].filter(Boolean) as ReactNode[]
+                    actions: [
+                      savedStep,
+                      checkButton('Check again', !savedStep && (savedFailure.cause === 'offline' || savedFailure.cause === 'busy'))
+                    ].filter(Boolean) as ReactNode[]
                   }
                 : {
                     tone: 'neutral',
                     icon: <Info />,
                     title: `${label} key saved`,
-                    detail: savedUnchecked[provider] ? `Saved without a check. Test the connection once ${label} can be reached.` : `${keyFromEnvironment ? 'Read from your environment. ' : ''}Not checked since SiteOrigin Builder started.`,
+                    detail: savedUnchecked[provider]
+                      ? `Saved without a check. Test the connection once ${label} can be reached.`
+                      : `${keyFromEnvironment ? 'Read from your environment. ' : ''}Not checked since SiteOrigin Builder started.`,
                     actions: [checkButton('Test connection')]
                   };
   const savedKeyRow = (
@@ -1484,12 +1831,20 @@ export function SettingsModal() {
           </button>
         )}
       </div>
-      <div className="field-hint">{keyFromEnvironment ? 'This development build reads the key from your environment.' : 'Stored on this computer, readable only by your user account. Never put in your projects, exports or logs.'}</div>
+      <div className="field-hint">
+        {keyFromEnvironment
+          ? 'This development build reads the key from your environment.'
+          : 'Stored on this computer, readable only by your user account. Never put in your projects, exports or logs.'}
+      </div>
     </div>
   );
   // Developer mode's Model ID, marked when it is what a check couldn't find.
   const modelRow = custom && (
-    <StackedRow controlId="settings-model" label="Model ID" hint="Saved when you press Enter or leave the field. Choose models from the menu on the chat’s message box; choosing a listed one there replaces this ID.">
+    <StackedRow
+      controlId="settings-model"
+      label="Model ID"
+      hint="Saved when you press Enter or leave the field. Choose models from the menu on the chat’s message box; choosing a listed one there replaces this ID."
+    >
       <input
         id="settings-model"
         key={provider}
@@ -1563,7 +1918,11 @@ export function SettingsModal() {
               panel: () => (
                 <>
                   <div className="settings-group">
-                    <InlineRow id="settings-appearance" label="Appearance" hint="How SiteOrigin Builder looks. Your website’s colors are set in Site styles.">
+                    <InlineRow
+                      id="settings-appearance"
+                      label="Appearance"
+                      hint="How SiteOrigin Builder looks. Your website’s colors are set in Site styles."
+                    >
                       <Segmented<AppSettings['appearance']>
                         radio
                         labelledBy="settings-appearance-label"
@@ -1578,9 +1937,20 @@ export function SettingsModal() {
                       />
                     </InlineRow>
                     <div className="settings-row">
-                      <SwitchRow id={DEVELOPER_MODE_SWITCH} checked={settings.developerMode} onChange={(v) => void setDeveloperMode(v)} label="Developer mode" hint="Shows code components and source views, for people comfortable editing Svelte. Code is checked before it’s saved." />
+                      <SwitchRow
+                        id={DEVELOPER_MODE_SWITCH}
+                        checked={settings.developerMode}
+                        onChange={(v) => void setDeveloperMode(v)}
+                        label="Developer mode"
+                        hint="Shows code components and source views, for people comfortable editing Svelte. Code is checked before it’s saved."
+                      />
                     </div>
-                    {settings.developerMode && <CodeEditorRow editor={settings.externalEditor} onDefault={() => void update({ externalEditor: { kind: 'system' } })} />}
+                    {settings.developerMode && (
+                      <CodeEditorRow
+                        editor={settings.externalEditor}
+                        onDefault={() => void update({ externalEditor: { kind: 'system' } })}
+                      />
+                    )}
                     <div className="settings-row">
                       <SwitchRow
                         checked={settings.gitSnapshots}
@@ -1601,14 +1971,20 @@ export function SettingsModal() {
                   {/* Edit with AI's key and how the chat sends are kept while AI features are off, but neither offered nor listed (#3385). */}
                   {aiFeaturesOn({ settings }) && (
                     <div className="settings-group">
-                      <AskAiShortcut binding={settings.shortcuts.askAi} save={async (askAi) => void (await update({ shortcuts: { askAi } }))} />
+                      <AskAiShortcut
+                        binding={settings.shortcuts.askAi}
+                        save={async (askAi) => void (await update({ shortcuts: { askAi } }))}
+                      />
                       <SendKeyChoice sendOnEnter={settings.ai.sendOnEnter} save={(sendOnEnter) => void update({ ai: { sendOnEnter } })} />
                     </div>
                   )}
                   <ShortcutReference askAi={settings.shortcuts.askAi} ai={aiFeaturesOn({ settings })} />
                   <div className="settings-aside">
                     <History aria-hidden="true" />
-                    <span>Each project keeps its last 100 changes, so Undo works even after you reopen it. This history stays on your computer and is never exported.</span>
+                    <span>
+                      Each project keeps its last 100 changes, so Undo works even after you reopen it. This history stays on your computer
+                      and is never exported.
+                    </span>
                   </div>
                 </>
               )
@@ -1672,8 +2048,14 @@ export function SettingsModal() {
 /** How this system names where it keeps the key, and what turning encryption on may ask. */
 const KEY_STORES: Record<string, { label: string; hint: string }> = {
   darwin: { label: 'Encrypt with the macOS Keychain', hint: 'with a key kept in your macOS Keychain. macOS may ask you to allow it.' },
-  win32: { label: 'Encrypt with Windows data protection', hint: 'with a key Windows protects for your user account. Windows doesn’t ask for a password.' },
-  linux: { label: 'Encrypt with your desktop’s keyring', hint: 'with a key kept in your desktop’s keyring, such as GNOME Keyring or KWallet. It may ask you to unlock it.' }
+  win32: {
+    label: 'Encrypt with Windows data protection',
+    hint: 'with a key Windows protects for your user account. Windows doesn’t ask for a password.'
+  },
+  linux: {
+    label: 'Encrypt with your desktop’s keyring',
+    hint: 'with a key kept in your desktop’s keyring, such as GNOME Keyring or KWallet. It may ask you to unlock it.'
+  }
 };
 
 /**
@@ -1711,7 +2093,14 @@ function CredentialProtectionRow() {
   const store = KEY_STORES[api.platform] ?? KEY_STORES.linux!;
   const problem = now?.failed ?? now?.problem;
   // Asking waits for a change still under way, so a Settings opened again during one shows what came of it.
-  const progress = changing !== null ? (changing ? 'Encrypting saved keys and passwords…' : 'Turning encryption off…') : now ? '' : 'Checking how they’re kept…';
+  const progress =
+    changing !== null
+      ? changing
+        ? 'Encrypting saved keys and passwords…'
+        : 'Turning encryption off…'
+      : now
+        ? ''
+        : 'Checking how they’re kept…';
   return (
     <div className="settings-row">
       <SwitchRow
@@ -1770,8 +2159,14 @@ function GitStatus() {
     <span className="field-hint settings-git-status" role="status" data-testid="git-status">
       {status.bundled.ready ? <Check aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
       <span>
-        {status.bundled.ready ? `Built-in Git ${status.bundled.version} is ready. ` : `The built-in Git couldn’t start, so versions can’t be saved until it can: ${status.bundled.reason} `}
-        {system.status === 'present' ? `Git ${system.version} is also installed on this computer.` : system.status === 'unusable' ? 'A Git found on this computer couldn’t be used.' : 'No other Git is needed.'}
+        {status.bundled.ready
+          ? `Built-in Git ${status.bundled.version} is ready. `
+          : `The built-in Git couldn’t start, so versions can’t be saved until it can: ${status.bundled.reason} `}
+        {system.status === 'present'
+          ? `Git ${system.version} is also installed on this computer.`
+          : system.status === 'unusable'
+            ? 'A Git found on this computer couldn’t be used.'
+            : 'No other Git is needed.'}
       </span>
     </span>
   );

@@ -23,7 +23,16 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 
 const inContentMode = (s: ProjectState): ProjectState => ({ ...s, manifest: { ...s.manifest, editingMode: 'content' } });
 
-const image = (id: string): AssetRecord => ({ id, name: id, file: `static/assets/${id}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 10, hash: `hash-${id}`, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' });
+const image = (id: string): AssetRecord => ({
+  id,
+  name: id,
+  file: `static/assets/${id}-1a2b3c4d.jpg`,
+  mime: 'image/jpeg',
+  bytes: 10,
+  hash: `hash-${id}`,
+  kind: 'image',
+  createdAt: '2026-01-01T00:00:00.000Z'
+});
 
 /** A blank site with three library images, a picture element on Home showing `a_once`, and `a_twice` shown twice. */
 function pictures() {
@@ -51,9 +60,15 @@ function pictures() {
 }
 
 /** Whether a node is a picture element showing `assetId`. */
-const showing = (n: GraphNode, assetId: string): n is ImageNode => n.kind === 'image' && (n.image as ImageValue | undefined)?.assetId === assetId;
+const showing = (n: GraphNode, assetId: string): n is ImageNode =>
+  n.kind === 'image' && (n.image as ImageValue | undefined)?.assetId === assetId;
 
-const replace = (assetId: string, extra: Partial<Extract<EditOperation, { type: 'asset.replace' }>> = {}): EditOperation => ({ type: 'asset.replace', assetId, withAssetId: 'a_new', ...extra });
+const replace = (assetId: string, extra: Partial<Extract<EditOperation, { type: 'asset.replace' }>> = {}): EditOperation => ({
+  type: 'asset.replace',
+  assetId,
+  withAssetId: 'a_new',
+  ...extra
+});
 
 async function open(start: ProjectState) {
   const dir = mkdtempSync(join(tmpdir(), 'so-content-copy-'));
@@ -68,7 +83,11 @@ describe('Assets › Replace in Content mode', () => {
     const { state, owner, once } = pictures();
     const content = inContentMode(state);
     // The Inspector's own change of the same picture is allowed, and so is the replacement, everywhere or by its use.
-    expect(contentModeRefusal(content, [{ type: 'node.setContent', owner, nodeId: once, field: 'image', value: { assetId: 'a_new', alt: 'The studio' } }])).toBeNull();
+    expect(
+      contentModeRefusal(content, [
+        { type: 'node.setContent', owner, nodeId: once, field: 'image', value: { assetId: 'a_new', alt: 'The studio' } }
+      ])
+    ).toBeNull();
     expect(contentModeRefusal(content, [replace('a_once')])).toBeNull();
     expect(contentModeRefusal(content, [replace('a_once', { uses: [{ kind: 'node', owner, nodeId: once, path: ['image'] }] })])).toBeNull();
     const s = await open(state);
@@ -82,10 +101,15 @@ describe('Assets › Replace in Content mode', () => {
     const content = inContentMode(state);
     const twice = Object.values(state.pages[owner.id].nodes).find((n) => showing(n, 'a_twice'))!;
     expect(contentModeRefusal(content, [replace('a_twice')])?.message).toMatch(/more than one place.*unlock design editing/i);
-    expect(contentModeRefusal(content, [replace('a_twice', { uses: [{ kind: 'node', owner, nodeId: twice.id, path: ['image'] }] })])?.message).toMatch(/more than one place/);
+    expect(
+      contentModeRefusal(content, [replace('a_twice', { uses: [{ kind: 'node', owner, nodeId: twice.id, path: ['image'] }] })])?.message
+    ).toMatch(/more than one place/);
     const s = await open(state);
     const revision = s.revision;
-    expect(await s.apply({ operations: [replace('a_twice')] }, { label: 'Replace' })).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(await s.apply({ operations: [replace('a_twice')] }, { label: 'Replace' })).toMatchObject({
+      ok: false,
+      error: { code: 'SCOPE_MISMATCH' }
+    });
     expect(s.revision).toBe(revision);
     expect(Object.values(s.state.pages[owner.id].nodes).filter((n) => showing(n, 'a_twice'))).toHaveLength(2);
     await s.close();
@@ -95,26 +119,43 @@ describe('Assets › Replace in Content mode', () => {
     const { state, owner } = pictures();
     const content = inContentMode(state);
     const other = Object.values(state.pages[owner.id].nodes).find((n) => showing(n, 'a_twice'))!;
-    const shown: EditOperation = { type: 'node.setContent', owner, nodeId: other.id, field: 'image', value: { assetId: 'a_once', alt: 'Again' } };
+    const shown: EditOperation = {
+      type: 'node.setContent',
+      owner,
+      nodeId: other.id,
+      field: 'image',
+      value: { assetId: 'a_once', alt: 'Again' }
+    };
     expect(contentModeRefusal(content, [shown])).toBeNull();
     expect(contentModeRefusal(content, [shown, replace('a_once')])).toMatchObject({ operationIndex: 1 });
     expect(contentModeRefusal(content, [replace('a_once'), shown])).toBeNull();
     // A design change before it is still the one named.
-    expect(contentModeRefusal(content, [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }, replace('a_once')])).toMatchObject({ operationIndex: 0 });
+    expect(contentModeRefusal(content, [{ type: 'token.set', tokenId: 'color.brand', value: '#123456' }, replace('a_once')])).toMatchObject(
+      { operationIndex: 0 }
+    );
   });
 
   it('replaces a picture used once in a placement’s list, as its Inspector field does', async () => {
     const { state, owner } = pictures();
     const r = applyOperations(state, [
       { type: 'asset.add', asset: image('a_photo') },
-      { type: 'node.insert', owner, parentId: null, index: 1, componentId: 'media.gallery', props: { images: [{ id: 'g0', image: { assetId: 'a_photo', alt: 'The porch' }, caption: 'Porch' }] } }
+      {
+        type: 'node.insert',
+        owner,
+        parentId: null,
+        index: 1,
+        componentId: 'media.gallery',
+        props: { images: [{ id: 'g0', image: { assetId: 'a_photo', alt: 'The porch' }, caption: 'Porch' }] }
+      }
     ]);
     const gallery = r.results.at(-1)!.nodeId as string;
     expect(imageUses(r.state, 'a_photo')).toHaveLength(1);
     expect(contentModeRefusal(inContentMode(r.state), [replace('a_photo')])).toBeNull();
     const s = await open(r.state);
     expect(await s.apply({ operations: [replace('a_photo')] }, { label: 'Replace' })).toMatchObject({ ok: true });
-    expect(((s.state.pages[owner.id].nodes[gallery] as InstanceNode).props.images as Array<{ image: { assetId: string } }>)[0].image.assetId).toBe('a_new');
+    expect(
+      ((s.state.pages[owner.id].nodes[gallery] as InstanceNode).props.images as Array<{ image: { assetId: string } }>)[0].image.assetId
+    ).toBe('a_new');
     await s.close();
   });
 
@@ -126,14 +167,21 @@ describe('Assets › Replace in Content mode', () => {
     const prop = Object.entries(def.properties).find(([, p]) => p.type === 'image')![0];
     designed.assets.assets.a_default = image('a_default');
     (def.properties[prop] as { default?: unknown }).default = { assetId: 'a_default', alt: '' };
-    expect(imageUses(designed, 'a_default')).toEqual([expect.objectContaining({ place: expect.objectContaining({ definitionId: def.id }) })]);
+    expect(imageUses(designed, 'a_default')).toEqual([
+      expect.objectContaining({ place: expect.objectContaining({ definitionId: def.id }) })
+    ]);
     expect(contentModeRefusal(inContentMode(designed), [replace('a_default')])?.message).toMatch(/^That changes the site’s design\./);
     // Shown on a page too, it is used more than once.
     const both = structuredClone(designed);
     (both.pages[owner.id].nodes[once] as ImageNode).image = { assetId: 'a_default', alt: 'Both' };
     expect(contentModeRefusal(inContentMode(both), [replace('a_default')])?.message).toMatch(/more than one place/);
     const video = structuredClone(state);
-    video.assets.assets.a_clip = { ...image('a_clip'), kind: 'video', mime: 'video/mp4', file: 'static/assets/a_clip-1a2b3c4d.mp4' } as AssetRecord;
+    video.assets.assets.a_clip = {
+      ...image('a_clip'),
+      kind: 'video',
+      mime: 'video/mp4',
+      file: 'static/assets/a_clip-1a2b3c4d.mp4'
+    } as AssetRecord;
     expect(contentModeRefusal(inContentMode(video), [{ type: 'asset.replace', assetId: 'a_clip', withAssetId: 'a_clip' }])).not.toBeNull();
   });
 });
@@ -143,8 +191,12 @@ describe('Find and Replace in Content mode', () => {
   function cards() {
     const state = createStarterState('business', 'Handoff', false);
     const home = state.pages[state.site.homePageId];
-    const node = Object.values(home.nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.features.grid')!;
-    const items = (Array.isArray(node.props.items) ? node.props.items : state.components[node.definitionId].properties.items.default) as Array<{ id: string; title: string }>;
+    const node = Object.values(home.nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.features.grid'
+    )!;
+    const items = (
+      Array.isArray(node.props.items) ? node.props.items : state.components[node.definitionId].properties.items.default
+    ) as Array<{ id: string; title: string }>;
     return { state, owner: { kind: 'page' as const, id: home.id }, nodeId: node.id, item: items[0] };
   }
 
@@ -155,11 +207,17 @@ describe('Find and Replace in Content mode', () => {
     const plan = planReplace(state, matches.slice(0, 1), 'Planning ahead');
     expect(plan.error).toBeUndefined();
     // Sent as a patch of the card's row, with no single field named.
-    const patch = plan.operations.find((o): o is Extract<EditOperation, { type: 'instance.setProp' }> => o.type === 'instance.setProp' && o.itemId !== undefined);
+    const patch = plan.operations.find(
+      (o): o is Extract<EditOperation, { type: 'instance.setProp' }> => o.type === 'instance.setProp' && o.itemId !== undefined
+    );
     expect(patch).toBeDefined();
     expect(patch!.field).toBeUndefined();
     const content = inContentMode(state);
-    expect(contentModeRefusal(content, [{ type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: item.id, field: 'title', value: 'Planning ahead' }])).toBeNull();
+    expect(
+      contentModeRefusal(content, [
+        { type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: item.id, field: 'title', value: 'Planning ahead' }
+      ])
+    ).toBeNull();
     expect(contentModeRefusal(content, plan.operations)).toBeNull();
     const s = await open(state);
     expect(await s.apply({ operations: plan.operations }, { label: 'Replace' })).toMatchObject({ ok: true });
@@ -171,12 +229,21 @@ describe('Find and Replace in Content mode', () => {
   it('checks each field of a row patch as it would be checked alone', () => {
     const { state, owner, nodeId, item } = cards();
     const content = inContentMode(state);
-    const patch = (value: Record<string, unknown>): EditOperation => ({ type: 'instance.setProp', owner, nodeId, prop: 'items', itemId: item.id, value });
+    const patch = (value: Record<string, unknown>): EditOperation => ({
+      type: 'instance.setProp',
+      owner,
+      nodeId,
+      prop: 'items',
+      itemId: item.id,
+      value
+    });
     expect(contentModeRefusal(content, [patch({ title: 'Planning ahead' })])).toBeNull();
     // A field sent back as the card shows it changes nothing.
     expect(contentModeRefusal(content, [patch({ title: 'Planning ahead', icon: (item as Record<string, unknown>).icon })])).toBeNull();
     // A design field changed, or the words cleared, is refused as it would be alone.
-    expect(contentModeRefusal(content, [patch({ title: 'Planning ahead', icon: 'star-of-nowhere' })])?.message).toMatch(/part of the design/);
+    expect(contentModeRefusal(content, [patch({ title: 'Planning ahead', icon: 'star-of-nowhere' })])?.message).toMatch(
+      /part of the design/
+    );
     expect(contentModeRefusal(content, [patch({ title: ' ' })])?.message).toMatch(/clearing them/);
     expect(contentModeRefusal(content, [patch({})])).not.toBeNull();
     // A field sent empty is a change, never one sent back as it was.
@@ -204,16 +271,31 @@ describe('A lone ">" in rich text', () => {
     const home = state.pages[state.site.homePageId];
     const found = Object.values(home.nodes)
       .filter((n): n is InstanceNode => n.kind === 'instance')
-      .flatMap((n) => Object.entries(state.components[n.definitionId].properties).filter(([, p]) => p.type === 'richtext').map(([prop]) => ({ n, prop })))[0];
+      .flatMap((n) =>
+        Object.entries(state.components[n.definitionId].properties)
+          .filter(([, p]) => p.type === 'richtext')
+          .map(([prop]) => ({ n, prop }))
+      )[0];
     expect(found).toBeDefined();
     const s = await open(state);
-    const op: EditOperation = { type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: found.n.id, prop: found.prop, value: '>' };
+    const op: EditOperation = {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: home.id },
+      nodeId: found.n.id,
+      prop: found.prop,
+      value: '>'
+    };
     expect(await s.apply({ operations: [op] }, { label: 'Edit' })).toMatchObject({ ok: true });
     expect((s.state.pages[home.id].nodes[found.n.id] as InstanceNode).props[found.prop]).toEqual([{ type: 'p', spans: [{ text: '>' }] }]);
     // A quote is still saved as one, and a marker with only a break after it, which saves as nothing, clears the text.
     expect(await s.apply({ operations: [{ ...op, value: '> Said' }] }, { label: 'Edit' })).toMatchObject({ ok: true });
-    expect((s.state.pages[home.id].nodes[found.n.id] as InstanceNode).props[found.prop]).toEqual([{ type: 'blockquote', spans: [{ text: 'Said' }] }]);
-    expect(await s.apply({ operations: [{ ...op, value: '>\\' }] }, { label: 'Edit' })).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect((s.state.pages[home.id].nodes[found.n.id] as InstanceNode).props[found.prop]).toEqual([
+      { type: 'blockquote', spans: [{ text: 'Said' }] }
+    ]);
+    expect(await s.apply({ operations: [{ ...op, value: '>\\' }] }, { label: 'Edit' })).toMatchObject({
+      ok: false,
+      error: { code: 'SCOPE_MISMATCH' }
+    });
     await s.close();
   });
 });

@@ -73,7 +73,10 @@ export function signingKey(env: Env): Promise<CryptoKey> | null {
   if (!hasSigningKey(env)) return null;
   const secret = env.SESSION_SIGNING_KEY!.trim();
   if (cachedKey?.secret !== secret) {
-    const key = crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+    const key = crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
+      'sign',
+      'verify'
+    ]);
     cachedKey = { secret, key };
   }
   return cachedKey.key;
@@ -88,7 +91,15 @@ export function relayOrigin(env: Env): string | null | false {
   if (!raw) return null;
   try {
     const url = new URL(raw);
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false;
+    if (
+      (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash
+    )
+      return false;
     return url.origin;
   } catch {
     return false;

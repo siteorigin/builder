@@ -33,9 +33,25 @@ function png(text: string): Buffer {
     return Buffer.concat([head, data, crc]);
   };
   const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('tEXt', Buffer.from(`Author\0${text}`, 'latin1')), chunk('IDAT', Buffer.from([0x78, 0x9c, 0x63, 0, 0, 0, 1, 0, 1])), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('tEXt', Buffer.from(`Author\0${text}`, 'latin1')),
+    chunk('IDAT', Buffer.from([0x78, 0x9c, 0x63, 0, 0, 0, 1, 0, 1])),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
 }
-const record = (file: string, bytes: Buffer): AssetRecord => ({ id: 'img1', name: 'Pic', file, mime: 'image/png', bytes: bytes.length, hash: sha(bytes), kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' }) as AssetRecord;
+const record = (file: string, bytes: Buffer): AssetRecord =>
+  ({
+    id: 'img1',
+    name: 'Pic',
+    file,
+    mime: 'image/png',
+    bytes: bytes.length,
+    hash: sha(bytes),
+    kind: 'image',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  }) as AssetRecord;
 
 describe('reading a library image', () => {
   it('reads exactly the file looked at, and calls it changed when it grew or was replaced meanwhile', async () => {

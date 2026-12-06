@@ -52,7 +52,10 @@ describe('generated component names (#3799)', () => {
     expect(fa).not.toBe(fb);
     const files = generateProject(state);
     const page = files.get('src/routes/+page.svelte') ?? '';
-    const css = [...files].filter(([p]) => p.endsWith('.css')).map(([, t]) => t).join('\n');
+    const css = [...files]
+      .filter(([p]) => p.endsWith('.css'))
+      .map(([, t]) => t)
+      .join('\n');
     defs.forEach((own, i) => {
       const other = defs[1 - i];
       // The page imports each twin's own file and passes it its own heading.
@@ -63,7 +66,9 @@ describe('generated component names (#3799)', () => {
       expect(text).toContain(`so-${defKey(own.id)}__`);
       expect(text).not.toContain(`so-${defKey(other.id)}__`);
       // Its root's own colour reaches its own class, and only that one.
-      const rules = [...css.matchAll(new RegExp(`[^{}]*\\.so-${esc(defKey(own.id))}__root\\b[^{]*\\{[^}]*\\}`, 'g'))].map((m) => m[0]).join('\n');
+      const rules = [...css.matchAll(new RegExp(`[^{}]*\\.so-${esc(defKey(own.id))}__root\\b[^{]*\\{[^}]*\\}`, 'g'))]
+        .map((m) => m[0])
+        .join('\n');
       expect(rules).toContain(COLOURS[i]);
       expect(rules).not.toContain(COLOURS[1 - i]);
     });

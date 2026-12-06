@@ -10,7 +10,15 @@
  * as it is: moving it for one picture would move it for the others too.
  */
 
-import type { BackgroundImageValue, Binding, ComponentDefinition, GraphNode, InstanceNode, ProjectState, ResponsiveStyles } from '@shared/types';
+import type {
+  BackgroundImageValue,
+  Binding,
+  ComponentDefinition,
+  GraphNode,
+  InstanceNode,
+  ProjectState,
+  ResponsiveStyles
+} from '@shared/types';
 import { isBinding } from '@shared/types';
 import { formatFocus, parseFocus, type FocalPoint } from '@shared/focus';
 import { liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -49,7 +57,8 @@ function partImage(def: ComponentDefinition, partId: string): unknown {
   if (def.kind === 'code') return codePartImage(def, partId);
   if (!def.tree || !Object.hasOwn(def.parts, partId)) return null;
   const nodeId = def.parts[partId]?.nodeId;
-  const node: GraphNode | undefined = typeof nodeId === 'string' && Object.hasOwn(def.tree.nodes, nodeId) ? def.tree.nodes[nodeId] : undefined;
+  const node: GraphNode | undefined =
+    typeof nodeId === 'string' && Object.hasOwn(def.tree.nodes, nodeId) ? def.tree.nodes[nodeId] : undefined;
   return node?.kind === 'image' ? node.image : null;
 }
 
@@ -83,11 +92,18 @@ function pictureOf(v: unknown): string | null | undefined {
  * The picture each item of a part's list shows through `$item` field `field`, by item ID: its own, its field's
  * default, or (a page list's card) its linked page's. Null for a list whose items show what they don't hold.
  */
-function itemPictures(state: ProjectState, def: ComponentDefinition, n: InstanceNode, partId: string, field: string): Map<string, string | null | undefined> | null {
+function itemPictures(
+  state: ProjectState,
+  def: ComponentDefinition,
+  n: InstanceNode,
+  partId: string,
+  field: string
+): Map<string, string | null | undefined> | null {
   const list = repeatedPartList(def, partId);
   const schema = list && Object.hasOwn(def.properties, list) ? def.properties[list] : undefined;
   // A computed list's rows, a list handed in by the design around the placement, or a collection's entries.
-  if (!list || schema?.type !== 'list' || schema.feed || isBinding(n.props[list]) || connectedListItems(state, def, n, list) !== undefined) return null;
+  if (!list || schema?.type !== 'list' || schema.feed || isBinding(n.props[list]) || connectedListItems(state, def, n, list) !== undefined)
+    return null;
   const fieldDefault = (schema.fields?.[field] as { default?: unknown } | undefined)?.default;
   return new Map(
     placementItems(def, n, list).map((item) => {
@@ -125,7 +141,8 @@ function movePlacement(state: ProjectState, n: InstanceNode, assetId: string, mo
     // with its item.
     const pictures = [...shown.values()];
     if (pictures.includes(assetId) && pictures.every((a) => a === assetId || a === null)) moveObjectPositions(n.overrides?.[partId], move);
-    for (const [itemId, rs] of Object.entries(liveItemStyles(def, n, partId)?.items ?? {})) if (shown.get(itemId) === assetId) moveObjectPositions(rs, move);
+    for (const [itemId, rs] of Object.entries(liveItemStyles(def, n, partId)?.items ?? {}))
+      if (shown.get(itemId) === assetId) moveObjectPositions(rs, move);
   }
 }
 

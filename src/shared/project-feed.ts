@@ -56,8 +56,7 @@ export interface ObjectPatch {
 /** How a list or a record among the snapshot's other fields changed, matched by the text of its items and members. */
 export type PartPatch =
   /** Each item of the list: the index of the copy's item it is, or -1 for the next of `add`. */
-  | { list: number[]; add?: unknown[] }
-  | { members: { set?: Record<string, unknown>; parts?: Record<string, PartPatch>; keys?: string[] } };
+  { list: number[]; add?: unknown[] } | { members: { set?: Record<string, unknown>; parts?: Record<string, PartPatch>; keys?: string[] } };
 
 /**
  * Where a patch goes below an object: a child named here (or by `*`) is patched in part, any other is sent whole. The
@@ -194,15 +193,15 @@ function diffPart(prev: Texts, next: Texts, value: unknown): PartPatch | undefin
 /** `prev` with `patch` applied, keeping every item and member the patch names as kept. */
 function applyPart(prev: unknown, patch: PartPatch): unknown {
   if ('list' in patch) {
-    if (!Array.isArray(prev)) throw new Error('The project\'s change does not fit the copy held: not a list.');
+    if (!Array.isArray(prev)) throw new Error("The project's change does not fit the copy held: not a list.");
     let n = 0;
     return patch.list.map((i) => {
       if (i < 0) return patch.add![n++];
-      if (i >= prev.length) throw new Error('The project\'s change does not fit the copy held: no such item.');
+      if (i >= prev.length) throw new Error("The project's change does not fit the copy held: no such item.");
       return prev[i];
     });
   }
-  if (!isRecord(prev)) throw new Error('The project\'s change does not fit the copy held: not a record.');
+  if (!isRecord(prev)) throw new Error("The project's change does not fit the copy held: not a record.");
   const { set, parts, keys } = patch.members;
   const out: Record<string, unknown> = {};
   for (const k of keys ?? Object.keys(prev)) {
@@ -246,7 +245,11 @@ export class ProjectFeed {
     }
     let dropped: string[] | undefined;
     for (const k of prev.texts.keys()) if (!texts.has(k)) (dropped ??= []).push(k);
-    const state = diff(prev.snapshot.state as unknown as Record<string, unknown>, snapshot.state as unknown as Record<string, unknown>, STATE);
+    const state = diff(
+      prev.snapshot.state as unknown as Record<string, unknown>,
+      snapshot.state as unknown as Record<string, unknown>,
+      STATE
+    );
     return {
       seq,
       base: prev.seq,
@@ -297,7 +300,8 @@ export class ProjectFeedReader {
     for (const k of Object.keys(change.fields ?? {})) put(snapshot, k, (change.fields as Record<string, unknown>)[k]);
     for (const k of change.dropped ?? []) delete snapshot[k];
     try {
-      for (const k of Object.keys(change.parts ?? {})) put(snapshot, k, applyPart(own(prev, k) ? (prev as unknown as Record<string, unknown>)[k] : undefined, change.parts![k]));
+      for (const k of Object.keys(change.parts ?? {}))
+        put(snapshot, k, applyPart(own(prev, k) ? (prev as unknown as Record<string, unknown>)[k] : undefined, change.parts![k]));
       if (change.state) snapshot.state = apply(prev.state as unknown as Record<string, unknown>, change.state);
     } catch {
       // Never a state the main process does not hold: the whole project is asked for instead.

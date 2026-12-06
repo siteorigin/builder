@@ -25,7 +25,8 @@ function fresh(): ProjectState {
 const GRID = FOUNDATION_AUTHOR.definitionId('project.features');
 const BANNER = FOUNDATION_AUTHOR.definitionId('project.banner');
 const homeOf = (s: ProjectState) => s.pages[s.site.homePageId];
-const placementOf = (s: ProjectState, definitionId: string) => Object.values(homeOf(s).nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === definitionId)!;
+const placementOf = (s: ProjectState, definitionId: string) =>
+  Object.values(homeOf(s).nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === definitionId)!;
 const ctxOf = (s: ProjectState, ...path: string[]) => [`page:${s.site.homePageId}`, ...path].join('|');
 
 it('names a marked part of a code placement, including one repeated item', () => {
@@ -38,13 +39,25 @@ it('names a marked part of a code placement, including one repeated item', () =>
   def.parts.cardTitle.list = 'items';
   const itemId = placementItems(def, grid, 'items')[1].id;
   expect(inspectionRef(s, { ctx: ctxOf(s), node: grid.id, items: '', part: 'cardTitle', partItem: itemId })).toEqual({
-    owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id, partId: 'cardTitle', itemId
+    owner: { kind: 'page', id: s.site.homePageId },
+    nodeId: grid.id,
+    partId: 'cardTitle',
+    itemId
   });
 });
 
 /** Apply a harmless style change through the reference, as the assistant would, and return the state after it. */
 function styleThrough(s: ProjectState, ref: InspectionRef): ProjectState {
-  const op = { type: 'node.setStyle' as const, owner: ref.owner, nodeId: ref.nodeId, ...(ref.partId ? { partId: ref.partId } : {}), ...(ref.itemId ? { itemId: ref.itemId } : {}), scope: 'base' as const, property: 'color', value: '#123456' };
+  const op = {
+    type: 'node.setStyle' as const,
+    owner: ref.owner,
+    nodeId: ref.nodeId,
+    ...(ref.partId ? { partId: ref.partId } : {}),
+    ...(ref.itemId ? { itemId: ref.itemId } : {}),
+    scope: 'base' as const,
+    property: 'color',
+    value: '#123456'
+  };
   // Throws when the operation refuses the reference.
   return applyOperations(s, [op]).state;
 }
@@ -66,9 +79,20 @@ describe('inspection references', () => {
     const s = fresh();
     const grid = placementOf(s, GRID);
     const card = (grid.props.items as Array<{ id: string }>)[0].id;
-    expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'card-text', items: card })).toEqual({ owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id, partId: 'card', itemId: card, match: 'nearest-part' });
+    expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'card-text', items: card })).toEqual({
+      owner: { kind: 'page', id: s.site.homePageId },
+      nodeId: grid.id,
+      partId: 'card',
+      itemId: card,
+      match: 'nearest-part'
+    });
     // Outside every list, the nearest part is the whole component's root, with no item.
-    expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'eyebrow', items: '' })).toEqual({ owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id, partId: 'root', match: 'nearest-part' });
+    expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'eyebrow', items: '' })).toEqual({
+      owner: { kind: 'page', id: s.site.homePageId },
+      nodeId: grid.id,
+      partId: 'root',
+      match: 'nearest-part'
+    });
   });
 
   it('gives a part outside the list no item', () => {
@@ -88,13 +112,21 @@ describe('inspection references', () => {
     expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'root', items: '' })).toEqual({ owner: page, nodeId: grid.id });
     expect(inspectionRef(s, { ctx: ctxOf(s), node: grid.id, items: '' })).toEqual({ owner: page, nodeId: grid.id });
     // Markup inside a design's root that the editor does not address on its own is the root part's.
-    expect(inspectionRef(s, { ctx: ctxOf(s), node: grid.id, items: '', inside: true })).toEqual({ owner: page, nodeId: grid.id, match: 'nearest-part' });
+    expect(inspectionRef(s, { ctx: ctxOf(s), node: grid.id, items: '', inside: true })).toEqual({
+      owner: page,
+      nodeId: grid.id,
+      match: 'nearest-part'
+    });
     // Inside a code component, whose markup the editor does not know element by element, it is the placement's.
     const created = applyOperations(s, [{ type: 'component.createCode', name: 'Note', source: '<p>x</p>\n', properties: {} }]);
     const definitionId = created.results[0].definitionId as string;
     const placed = applyOperations(created.state, [{ type: 'node.insert', owner: page, definitionId }]);
     const code = placed.results[0].nodeId as string;
-    expect(inspectionRef(placed.state, { ctx: ctxOf(placed.state), node: code, items: '', inside: true })).toEqual({ owner: page, nodeId: code, match: 'placement' });
+    expect(inspectionRef(placed.state, { ctx: ctxOf(placed.state), node: code, items: '', inside: true })).toEqual({
+      owner: page,
+      nodeId: code,
+      match: 'placement'
+    });
   });
 
   it('reads item IDs escaped as the preview writes them', () => {
@@ -112,7 +144,11 @@ describe('inspection references', () => {
     expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'card-text', items: `${items[1].id},other` })?.itemId).toBe(items[1].id);
     // Items on an element shown outside every list: the page measured was older than the design.
     expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'heading', items: items[1].id })).toBeNull();
-    expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'card-title', items: 42 } as never)).toEqual({ owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id, partId: 'cardTitle' });
+    expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'card-title', items: 42 } as never)).toEqual({
+      owner: { kind: 'page', id: s.site.homePageId },
+      nodeId: grid.id,
+      partId: 'cardTitle'
+    });
   });
 
   it('names the part of the outer placement that holds a nested component', () => {
@@ -162,7 +198,11 @@ describe('inspection references', () => {
     expect(inside?.itemId).toBeUndefined();
     // Declared as a part of the outer design, the nested component is named by that part.
     outer.parts.promo = { nodeId: inner.id, label: 'Promo' } as (typeof outer.parts)[string];
-    expect(inspectionRef(s, { ctx: ctxOf(s, placed.id, inner.id), node: 'heading', items: '' })).toMatchObject({ nodeId: placed.id, partId: 'promo', match: 'nearest-part' });
+    expect(inspectionRef(s, { ctx: ctxOf(s, placed.id, inner.id), node: 'heading', items: '' })).toMatchObject({
+      nodeId: placed.id,
+      partId: 'promo',
+      match: 'nearest-part'
+    });
   });
 
   it('names a placement by the part its root is declared as, whatever it is called', () => {
@@ -170,11 +210,23 @@ describe('inspection references', () => {
     const banner = placementOf(s, BANNER);
     const def = s.components[BANNER];
     const root = def.tree!.rootIds[0];
-    expect(inspectionRef(s, { ctx: ctxOf(s, banner.id), node: root, items: '' })).toEqual({ owner: { kind: 'page', id: s.site.homePageId }, nodeId: banner.id });
+    expect(inspectionRef(s, { ctx: ctxOf(s, banner.id), node: root, items: '' })).toEqual({
+      owner: { kind: 'page', id: s.site.homePageId },
+      nodeId: banner.id
+    });
     def.parts = Object.fromEntries(Object.entries(def.parts).map(([id, part]) => [id === 'root' ? 'frame' : id, part]));
-    expect(inspectionRef(s, { ctx: ctxOf(s, banner.id), node: root, items: '' })).toEqual({ owner: { kind: 'page', id: s.site.homePageId }, nodeId: banner.id, partId: 'frame' });
+    expect(inspectionRef(s, { ctx: ctxOf(s, banner.id), node: root, items: '' })).toEqual({
+      owner: { kind: 'page', id: s.site.homePageId },
+      nodeId: banner.id,
+      partId: 'frame'
+    });
     // Markup inside that root the editor does not address on its own is the root part's too.
-    expect(inspectionRef(s, { ctx: ctxOf(s, banner.id), node: root, items: '', inside: true })).toEqual({ owner: { kind: 'page', id: s.site.homePageId }, nodeId: banner.id, partId: 'frame', match: 'nearest-part' });
+    expect(inspectionRef(s, { ctx: ctxOf(s, banner.id), node: root, items: '', inside: true })).toEqual({
+      owner: { kind: 'page', id: s.site.homePageId },
+      nodeId: banner.id,
+      partId: 'frame',
+      match: 'nearest-part'
+    });
   });
 
   it('names the node holding markup the editor does not address on its own, and says so', () => {
@@ -184,7 +236,11 @@ describe('inspection references', () => {
     const s = inserted.state;
     const box = inserted.results[0].nodeId as string;
     expect(inspectionRef(s, { ctx: ctxOf(s), node: box, items: '' })).toEqual({ owner: page, nodeId: box });
-    expect(inspectionRef(s, { ctx: ctxOf(s), node: box, items: '', inside: true })).toEqual({ owner: page, nodeId: box, match: 'container' });
+    expect(inspectionRef(s, { ctx: ctxOf(s), node: box, items: '', inside: true })).toEqual({
+      owner: page,
+      nodeId: box,
+      match: 'container'
+    });
   });
 
   it('stops at nodes a hand-edited design left holding each other', () => {
@@ -195,7 +251,11 @@ describe('inspection references', () => {
     def.tree!.nodes.loopB = { id: 'loopB', kind: 'element', tag: 'div', children: ['loopA'] } as never;
     def.parts.loopy = { nodeId: 'loopB', label: 'Loopy' } as (typeof def.parts)[string];
     expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'loopA', items: 'x' })).toBeNull();
-    expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'loopA', items: '' })).toMatchObject({ nodeId: grid.id, partId: 'loopy', match: 'nearest-part' });
+    expect(inspectionRef(s, { ctx: ctxOf(s, grid.id), node: 'loopA', items: '' })).toMatchObject({
+      nodeId: grid.id,
+      partId: 'loopy',
+      match: 'nearest-part'
+    });
   });
 
   it('names nothing for an address the project does not have', () => {
@@ -215,15 +275,30 @@ describe('inspection references', () => {
     const grid = placementOf(s, GRID);
     const report = {
       issues: [
-        { kind: 'overlap', desc: { ctx: ctxOf(s, grid.id), node: 'heading', items: '' }, with: { desc: { ctx: ctxOf(s, grid.id), node: 'grid', items: '' }, text: 'Grid' }, message: 'Overlaps.' },
-        { kind: 'low-contrast', desc: { ctx: ctxOf(s), node: 'gone', items: '' }, ref: { owner: { kind: 'page', id: 'old' }, nodeId: 'old' }, message: 'Pale.' },
+        {
+          kind: 'overlap',
+          desc: { ctx: ctxOf(s, grid.id), node: 'heading', items: '' },
+          with: { desc: { ctx: ctxOf(s, grid.id), node: 'grid', items: '' }, text: 'Grid' },
+          message: 'Overlaps.'
+        },
+        {
+          kind: 'low-contrast',
+          desc: { ctx: ctxOf(s), node: 'gone', items: '' },
+          ref: { owner: { kind: 'page', id: 'old' }, nodeId: 'old' },
+          message: 'Pale.'
+        },
         { kind: 'overlap', desc: {}, with: { desc: {} }, message: 'Odd.' },
         { kind: 'heading-structure', message: 'Two h1.' }
       ]
     };
     attributeFindings(s, report);
     expect(report.issues).toEqual([
-      { kind: 'overlap', ref: { owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id, partId: 'heading' }, with: { ref: { owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id, partId: 'grid' }, text: 'Grid' }, message: 'Overlaps.' },
+      {
+        kind: 'overlap',
+        ref: { owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id, partId: 'heading' },
+        with: { ref: { owner: { kind: 'page', id: s.site.homePageId }, nodeId: grid.id, partId: 'grid' }, text: 'Grid' },
+        message: 'Overlaps.'
+      },
       { kind: 'low-contrast', message: 'Pale.' },
       { kind: 'overlap', with: {}, message: 'Odd.' },
       { kind: 'heading-structure', message: 'Two h1.' }
@@ -237,15 +312,37 @@ describe('inspection references', () => {
     const report = {
       issues: [{ kind: 'overlap', desc: { ctx: ctxOf(s, grid.id), node: 'heading', items: '' }, message: 'Overlaps.' }],
       rhythm: [
-        { kind: 'repeated-layout', sections: { first: 1, last: 3 }, desc: { ctx: ctxOf(s), node: grid.id, items: '' }, with: { desc: { ctx: ctxOf(s), node: 'gone', items: '' } }, message: 'Same layout.' },
-        { kind: 'heading-scale', desc: { ctx: ctxOf(s, grid.id), node: 'heading', items: '' }, with: { desc: { ctx: ctxOf(s, grid.id), node: 'heading', items: '' }, text: 'Title' }, message: 'Large.' }
+        {
+          kind: 'repeated-layout',
+          sections: { first: 1, last: 3 },
+          desc: { ctx: ctxOf(s), node: grid.id, items: '' },
+          with: { desc: { ctx: ctxOf(s), node: 'gone', items: '' } },
+          message: 'Same layout.'
+        },
+        {
+          kind: 'heading-scale',
+          desc: { ctx: ctxOf(s, grid.id), node: 'heading', items: '' },
+          with: { desc: { ctx: ctxOf(s, grid.id), node: 'heading', items: '' }, text: 'Title' },
+          message: 'Large.'
+        }
       ]
     };
     attributeFindings(s, report);
     expect(report.issues).toEqual([{ kind: 'overlap', ref: { owner: page, nodeId: grid.id, partId: 'heading' }, message: 'Overlaps.' }]);
     expect(report.rhythm).toEqual([
-      { kind: 'repeated-layout', sections: { first: 1, last: 3 }, ref: { owner: page, nodeId: grid.id }, with: {}, message: 'Same layout.' },
-      { kind: 'heading-scale', ref: { owner: page, nodeId: grid.id, partId: 'heading' }, with: { ref: { owner: page, nodeId: grid.id, partId: 'heading' }, text: 'Title' }, message: 'Large.' }
+      {
+        kind: 'repeated-layout',
+        sections: { first: 1, last: 3 },
+        ref: { owner: page, nodeId: grid.id },
+        with: {},
+        message: 'Same layout.'
+      },
+      {
+        kind: 'heading-scale',
+        ref: { owner: page, nodeId: grid.id, partId: 'heading' },
+        with: { ref: { owner: page, nodeId: grid.id, partId: 'heading' }, text: 'Title' },
+        message: 'Large.'
+      }
     ]);
     const alone = { rhythm: [{ kind: 'crowded-actions', desc: { ctx: ctxOf(s), node: grid.id, items: '' }, message: 'Buttons.' }, null] };
     attributeFindings(s, alone);

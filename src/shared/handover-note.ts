@@ -5,7 +5,14 @@
  * website. Its recipient sees it once, as a welcome card when the project first opens on their computer, and it stays
  * in Site settings' Project group (#2897). Absent while it is empty.
  */
-import { HOSTING_KIND_LABELS, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDER_LABELS, isHostingProvider, isHostingTargetKind, type HostingSite } from './hosting';
+import {
+  HOSTING_KIND_LABELS,
+  HOSTING_PROVIDER_KINDS,
+  HOSTING_PROVIDER_LABELS,
+  isHostingProvider,
+  isHostingTargetKind,
+  type HostingSite
+} from './hosting';
 import type { HandoverPublication, ProjectHandoverDoc } from './types';
 
 /** Where the note is kept, relative to the project folder. */
@@ -28,18 +35,33 @@ function publicAddress(v: unknown): v is string {
   }
 }
 
-const isText = (v: unknown, max = 256): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
+const isText = (v: unknown, max = 256): v is string =>
+  typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v);
 
 /** `v` as a handover note's record of where the site is published (#2655), or null when it is not one. Only its own fields. */
 export function handoverPublicationOf(v: unknown): HandoverPublication | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
   const p = v as Record<string, unknown>;
-  if (!isHostingProvider(p.provider) || !isHostingTargetKind(p.kind) || !HOSTING_PROVIDER_KINDS[p.provider].includes(p.kind) || !isText(p.siteName)) return null;
+  if (
+    !isHostingProvider(p.provider) ||
+    !isHostingTargetKind(p.kind) ||
+    !HOSTING_PROVIDER_KINDS[p.provider].includes(p.kind) ||
+    !isText(p.siteName)
+  )
+    return null;
   if (p.accountName !== undefined && !isText(p.accountName)) return null;
   if (p.url !== undefined && !publicAddress(p.url)) return null;
-  if (p.deployIds !== undefined && (!Array.isArray(p.deployIds) || p.deployIds.length > 8 || !p.deployIds.every((id) => isText(id)))) return null;
+  if (p.deployIds !== undefined && (!Array.isArray(p.deployIds) || p.deployIds.length > 8 || !p.deployIds.every((id) => isText(id))))
+    return null;
   const deployIds = [...new Set((p.deployIds ?? []) as string[])];
-  return { provider: p.provider, kind: p.kind, siteName: p.siteName, ...(p.accountName ? { accountName: p.accountName as string } : {}), ...(p.url ? { url: p.url as string } : {}), ...(deployIds.length ? { deployIds } : {}) };
+  return {
+    provider: p.provider,
+    kind: p.kind,
+    siteName: p.siteName,
+    ...(p.accountName ? { accountName: p.accountName as string } : {}),
+    ...(p.url ? { url: p.url as string } : {}),
+    ...(deployIds.length ? { deployIds } : {})
+  };
 }
 
 /** Where the note says the site is published, or null. */
@@ -57,9 +79,19 @@ export function publicationSummary(p: HandoverPublication): string {
  * The site `published` names among a host's `sites`, or null: by its kind and name, and by its account's name too when
  * both are known (`accountNames`: each account's name by ID). Names stand in for IDs, which a handover never carries.
  */
-export function publishedSiteIn(published: HandoverPublication | null, provider: HandoverPublication['provider'], sites: readonly HostingSite[], accountNames: ReadonlyMap<string, string>): HostingSite | null {
+export function publishedSiteIn(
+  published: HandoverPublication | null,
+  provider: HandoverPublication['provider'],
+  sites: readonly HostingSite[],
+  accountNames: ReadonlyMap<string, string>
+): HostingSite | null {
   if (!published || published.provider !== provider) return null;
-  const named = sites.filter((s) => s.kind === published.kind && s.name === published.siteName && (!published.accountName || accountNames.get(s.accountId) === published.accountName));
+  const named = sites.filter(
+    (s) =>
+      s.kind === published.kind &&
+      s.name === published.siteName &&
+      (!published.accountName || accountNames.get(s.accountId) === published.accountName)
+  );
   const host = (url: string | null | undefined) => {
     try {
       return url ? new URL(url).host : '';
@@ -68,7 +100,10 @@ export function publishedSiteIn(published: HandoverPublication | null, provider:
     }
   };
   // One match of a name alone, with a live address on another host: another site of that name, so none is marked.
-  if (named.length === 1) return !published.accountName && host(named[0].url) && host(published.url) && host(named[0].url) !== host(published.url) ? null : named[0];
+  if (named.length === 1)
+    return !published.accountName && host(named[0].url) && host(published.url) && host(named[0].url) !== host(published.url)
+      ? null
+      : named[0];
   if (named.length === 0) return null;
   // The same name in several accounts, and no account named: the live address tells them apart, or none is marked.
   const same = named.filter((s) => !!host(s.url) && host(s.url) === host(published.url));

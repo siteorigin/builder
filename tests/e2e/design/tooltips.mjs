@@ -80,7 +80,10 @@ async function shot(state, target, { themes = BOTH } = {}) {
     const x1 = Math.min(vp.width, Math.ceil(Math.max(box.x + box.width, bubble.x + bubble.width) + PAD));
     const y1 = Math.min(vp.height, Math.ceil(Math.max(box.y + box.height, bubble.y + bubble.height) + PAD));
     const path = join(OUT, `${state}--${theme}.png`);
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0, scale: 1 } });
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0, scale: 1 }
+    });
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
     console.log('wrote', path, JSON.stringify(words));
@@ -91,7 +94,10 @@ async function shot(state, target, { themes = BOTH } = {}) {
 
 // ---- A populated project, just opened ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 // The tooltips are the editor's, not the preview's: a preview that is slow to start (a busy machine) waits out its
 // time and the run goes on; the canvas behind a crop then shows its notice instead of the page.

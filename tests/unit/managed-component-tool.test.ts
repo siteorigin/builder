@@ -65,7 +65,8 @@ const errors = (st: ProjectState) => validateState(st).filter((d) => d.severity 
 function compiles(st: ProjectState, defId: string) {
   const def = st.components[defId];
   for (const instrument of [false, true])
-    for (const generate of ['server', 'client'] as const) compile(generateManagedComponent(st, def, { instrument }), { filename: defFile(def), generate, runes: true });
+    for (const generate of ['server', 'client'] as const)
+      compile(generateManagedComponent(st, def, { instrument }), { filename: defFile(def), generate, runes: true });
 }
 
 const tok = (token: string) => ({ token });
@@ -80,7 +81,16 @@ function pricing(extra: Record<string, unknown> = {}) {
     properties: [
       { type: 'string', name: 'heading', label: 'Heading', default: 'Plans' },
       { type: 'richtext', name: 'intro', label: 'Introduction', default: 'Pick the plan that fits.' },
-      { type: 'enum', name: 'level', label: 'Heading level', options: [{ value: 'h2', label: 'H2' }, { value: 'h3', label: 'H3' }], default: 'h2' },
+      {
+        type: 'enum',
+        name: 'level',
+        label: 'Heading level',
+        options: [
+          { value: 'h2', label: 'H2' },
+          { value: 'h3', label: 'H3' }
+        ],
+        default: 'h2'
+      },
       {
         type: 'list',
         name: 'plans',
@@ -95,16 +105,60 @@ function pricing(extra: Record<string, unknown> = {}) {
           { type: 'string', name: 'ctaLabel', label: 'Button text', default: 'Choose' }
         ],
         default: [
-          { id: 'basic', values: [{ field: 'name', value: 'Basic' }, { field: 'price', value: '$9' }, { field: 'ctaLabel', value: 'Start' }] },
-          { values: [{ field: 'name', value: 'Pro' }, { field: 'price', value: '$29' }, { field: 'featured', value: true }, { field: 'ctaLabel', value: 'Go pro' }] }
+          {
+            id: 'basic',
+            values: [
+              { field: 'name', value: 'Basic' },
+              { field: 'price', value: '$9' },
+              { field: 'ctaLabel', value: 'Start' }
+            ]
+          },
+          {
+            values: [
+              { field: 'name', value: 'Pro' },
+              { field: 'price', value: '$29' },
+              { field: 'featured', value: true },
+              { field: 'ctaLabel', value: 'Go pro' }
+            ]
+          }
         ]
       },
-      { type: 'object', name: 'note', label: 'Note', fields: [{ type: 'string', name: 'text', label: 'Text' }, { type: 'link', name: 'link', label: 'Link' }], default: [{ field: 'text', value: 'Prices include tax.' }] }
+      {
+        type: 'object',
+        name: 'note',
+        label: 'Note',
+        fields: [
+          { type: 'string', name: 'text', label: 'Text' },
+          { type: 'link', name: 'link', label: 'Link' }
+        ],
+        default: [{ field: 'text', value: 'Prices include tax.' }]
+      }
     ],
     nodes: [
-      { kind: 'element', id: 'root', tag: 'section', children: ['header', 'list', 'footnote'], styles: [{ property: 'paddingBlock', value: tok('space.xl') }] },
-      { kind: 'element', id: 'header', tag: 'header', children: ['title', 'intro'], styles: [{ property: 'layout', value: 'stack' }, { property: 'gap', value: tok('space.sm') }] },
-      { kind: 'text', id: 'title', tag: { $prop: 'level' }, text: { $prop: 'heading' }, styles: [{ property: 'textStyle', value: tok('text.h2') }] },
+      {
+        kind: 'element',
+        id: 'root',
+        tag: 'section',
+        children: ['header', 'list', 'footnote'],
+        styles: [{ property: 'paddingBlock', value: tok('space.xl') }]
+      },
+      {
+        kind: 'element',
+        id: 'header',
+        tag: 'header',
+        children: ['title', 'intro'],
+        styles: [
+          { property: 'layout', value: 'stack' },
+          { property: 'gap', value: tok('space.sm') }
+        ]
+      },
+      {
+        kind: 'text',
+        id: 'title',
+        tag: { $prop: 'level' },
+        text: { $prop: 'heading' },
+        styles: [{ property: 'textStyle', value: tok('text.h2') }]
+      },
       { kind: 'text', id: 'intro', rich: true, text: { $prop: 'intro' }, when: { $prop: 'intro' } },
       {
         kind: 'element',
@@ -119,7 +173,16 @@ function pricing(extra: Record<string, unknown> = {}) {
         ]
       },
       { kind: 'repeat', id: 'plans', list: 'plans', children: ['card'] },
-      { kind: 'element', id: 'card', tag: 'li', children: ['badge', 'name', 'price', 'cta'], styles: [{ property: 'paddingBlock', value: tok('space.lg') }, { property: 'background', value: tok('color.surface-alt'), state: 'hover' }] },
+      {
+        kind: 'element',
+        id: 'card',
+        tag: 'li',
+        children: ['badge', 'name', 'price', 'cta'],
+        styles: [
+          { property: 'paddingBlock', value: tok('space.lg') },
+          { property: 'background', value: tok('color.surface-alt'), state: 'hover' }
+        ]
+      },
       { kind: 'text', id: 'badge', tag: 'span', text: 'Most popular', when: { ref: { $item: 'featured' }, eq: true } },
       { kind: 'text', id: 'name', tag: 'h3', text: { $item: 'name' } },
       { kind: 'text', id: 'price', tag: 'p', text: { $item: 'price' } },
@@ -134,14 +197,37 @@ function pricing(extra: Record<string, unknown> = {}) {
     ],
     slots: [{ name: 'notes', label: 'Notes', primitives: ['text', 'link'], max: 2 }],
     variantAxes: [
-      { name: 'tone', label: 'Tone', options: [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark', styles: [{ nodeId: 'root', property: 'background', value: tok('color.inverse') }, { nodeId: 'root', property: 'color', value: tok('color.on-inverse') }] }] },
-      { name: 'layout', label: 'Layout', default: 'grid', options: [{ id: 'stack', label: 'Stacked' }, { id: 'grid', label: 'Grid', styles: [{ nodeId: 'list', property: 'columns', value: 2, scope: 'desktop' }] }] }
+      {
+        name: 'tone',
+        label: 'Tone',
+        options: [
+          { id: 'light', label: 'Light' },
+          {
+            id: 'dark',
+            label: 'Dark',
+            styles: [
+              { nodeId: 'root', property: 'background', value: tok('color.inverse') },
+              { nodeId: 'root', property: 'color', value: tok('color.on-inverse') }
+            ]
+          }
+        ]
+      },
+      {
+        name: 'layout',
+        label: 'Layout',
+        default: 'grid',
+        options: [
+          { id: 'stack', label: 'Stacked' },
+          { id: 'grid', label: 'Grid', styles: [{ nodeId: 'list', property: 'columns', value: 2, scope: 'desktop' }] }
+        ]
+      }
     ],
     ...extra
   };
 }
 
-const fields = (content: Record<string, any>) => (content.error.details.fields as Array<{ field: string; message: string }>).map((f) => f.field);
+const fields = (content: Record<string, any>) =>
+  (content.error.details.fields as Array<{ field: string; message: string }>).map((f) => f.field);
 
 /**
  * Whether a value is one the strict subset accepts, as a grammar compiled from it would: types, enums, closed
@@ -151,17 +237,35 @@ function accepts(schema: Record<string, any>, v: unknown): boolean {
   if (Array.isArray(schema.anyOf)) return schema.anyOf.some((b: Record<string, any>) => accepts(b, v));
   if (Array.isArray(schema.enum) && !schema.enum.some((e: unknown) => JSON.stringify(e) === JSON.stringify(v))) return false;
   const type = schema.type;
-  if (type === 'string') return typeof v === 'string' && (schema.minLength === undefined || v.length >= schema.minLength) && (schema.maxLength === undefined || v.length <= schema.maxLength);
+  if (type === 'string')
+    return (
+      typeof v === 'string' &&
+      (schema.minLength === undefined || v.length >= schema.minLength) &&
+      (schema.maxLength === undefined || v.length <= schema.maxLength)
+    );
   if (type === 'number') return typeof v === 'number';
-  if (type === 'integer') return Number.isInteger(v) && (schema.minimum === undefined || (v as number) >= schema.minimum) && (schema.maximum === undefined || (v as number) <= schema.maximum);
+  if (type === 'integer')
+    return (
+      Number.isInteger(v) &&
+      (schema.minimum === undefined || (v as number) >= schema.minimum) &&
+      (schema.maximum === undefined || (v as number) <= schema.maximum)
+    );
   if (type === 'boolean') return typeof v === 'boolean';
   if (type === 'null') return v === null;
   if (type === 'array')
-    return Array.isArray(v) && (schema.minItems === undefined || v.length >= schema.minItems) && (schema.maxItems === undefined || v.length <= schema.maxItems) && v.every((x) => accepts(schema.items, x));
+    return (
+      Array.isArray(v) &&
+      (schema.minItems === undefined || v.length >= schema.minItems) &&
+      (schema.maxItems === undefined || v.length <= schema.maxItems) &&
+      v.every((x) => accepts(schema.items, x))
+    );
   if (type === 'object') {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
     const o = v as Record<string, unknown>;
-    return Object.keys(o).every((k) => Object.hasOwn(schema.properties, k) && accepts(schema.properties[k], o[k])) && (schema.required ?? []).every((k: string) => Object.hasOwn(o, k));
+    return (
+      Object.keys(o).every((k) => Object.hasOwn(schema.properties, k) && accepts(schema.properties[k], o[k])) &&
+      (schema.required ?? []).every((k: string) => Object.hasOwn(o, k))
+    );
   }
   return type === undefined && Array.isArray(schema.enum);
 }
@@ -190,8 +294,21 @@ describe('upsert_managed_component: its schema (#359)', () => {
       pricing({ placeOnPage: { pageId: '/', index: 0 } }),
       { name: 'Deep', nodes: chain },
       { name: 'Quiet', nodes: [{ kind: 'element', id: 'root', appear: 'none' }] },
-      { name: 'Pricing table', repair: true, removeNodes: ['badge'], removeProperties: ['note'], nodes: [{ kind: 'text', id: 'name', tag: 'h3', text: { $item: 'name' } }] },
-      { name: 'Notes', properties: [{ type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } }, { type: 'choices', name: 'topics', label: 'Topics', default: [{ label: 'Kitchens' }] }], nodes: [{ kind: 'element', id: 'root' }] },
+      {
+        name: 'Pricing table',
+        repair: true,
+        removeNodes: ['badge'],
+        removeProperties: ['note'],
+        nodes: [{ kind: 'text', id: 'name', tag: 'h3', text: { $item: 'name' } }]
+      },
+      {
+        name: 'Notes',
+        properties: [
+          { type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } },
+          { type: 'choices', name: 'topics', label: 'Topics', default: [{ label: 'Kitchens' }] }
+        ],
+        nodes: [{ kind: 'element', id: 'root' }]
+      },
       ...COMPONENT_BLUEPRINTS.map((b) => b.args)
     ];
     for (const c of calls) expect(accepts(strict, JSON.parse(JSON.stringify(c))), JSON.stringify(c).slice(0, 80)).toBe(true);
@@ -202,7 +319,13 @@ describe('upsert_managed_component: its schema (#359)', () => {
   });
 
   it("keeps a heading's word reveal and an image's settle entrance out of a focused model's schema, and says the scopes in fewer words", () => {
-    const design = (node: Record<string, unknown>) => ({ name: 'Intro', nodes: [{ kind: 'element', id: 'root', children: ['x'] }, { id: 'x', ...node }] });
+    const design = (node: Record<string, unknown>) => ({
+      name: 'Intro',
+      nodes: [
+        { kind: 'element', id: 'root', children: ['x'] },
+        { id: 'x', ...node }
+      ]
+    });
     const heading = design({ kind: 'text', tag: 'h2', text: 'Hello', appear: 'words' });
     const photo = design({ kind: 'image', image: { assetId: 'a1', alt: 'A kitchen' }, appear: 'settle' });
     const scoped = design({ kind: 'text', text: 'Hi', styles: [{ property: 'color', value: tok('color.text'), scope: 'cq-narrow' }] });
@@ -235,9 +358,16 @@ describe('upsert_managed_component: its schema (#359)', () => {
     const state = createStarterState('business', 'Test', false);
     const names = (r: { tools: Array<{ name: string }> }) => r.tools.map((t) => t.name);
     const home = state.pages[state.site.homePageId];
-    const reads = (r: { tools: Array<{ name: string; parameters: unknown }> }) => JSON.stringify(r.tools.find((t) => t.name === 'read_component')!.parameters);
+    const reads = (r: { tools: Array<{ name: string; parameters: unknown }> }) =>
+      JSON.stringify(r.tools.find((t) => t.name === 'read_component')!.parameters);
     // A design built in the editor, for a run that edits one design (Foundation's sections are code).
-    const def = projectDesign(state, { componentId: 'project.note', name: 'Note', properties: {}, parts: { root: { nodeId: 'root', label: 'Note' } }, build: (b) => b.el('root', 'section', { name: 'Note' }, [b.text('text', 'p', 'A note')]) });
+    const def = projectDesign(state, {
+      componentId: 'project.note',
+      name: 'Note',
+      properties: {},
+      parts: { root: { nodeId: 'root', label: 'Note' } },
+      build: (b) => b.el('root', 'section', { name: 'Note' }, [b.text('text', 'p', 'A note')])
+    });
     for (const capabilities of [
       { toolCalling: 'native' as const, contextWindowTokens: 200_000 },
       { toolCalling: 'native' as const, contextWindowTokens: 32_000 },
@@ -256,13 +386,22 @@ describe('upsert_managed_component: its schema (#359)', () => {
       expect(names(toolsForRun({ ...base, task: 'component' }))[0]).toBe('upsert_managed_component');
       expect(names(toolsForRun({ ...base, ask: true }))).not.toContain('upsert_managed_component');
       expect(names(toolsForRun({ ...base, page: { route: home.route } }))).not.toContain('upsert_managed_component');
-      expect(names(toolsForRun({ ...base, definition: true, definitionTarget: { definitionId: def.id } }))).not.toContain('upsert_managed_component');
+      expect(names(toolsForRun({ ...base, definition: true, definitionTarget: { definitionId: def.id } }))).not.toContain(
+        'upsert_managed_component'
+      );
     }
   });
 
   it('is counted as a constrained model reads it: its signature, not its JSON schema', () => {
     const state = createStarterState('business', 'Test', false);
-    const { tools } = toolsForRun({ state, selection: null, capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 16_384 }, codeEnabled: false, definitionOps: true, componentRequest: true });
+    const { tools } = toolsForRun({
+      state,
+      selection: null,
+      capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 16_384 },
+      codeEnabled: false,
+      definitionOps: true,
+      componentRequest: true
+    });
     expect(estimateRequestTokens('', tools, [], true)).toBe(estimateTokens(envelopeInstructions(tools)));
     // The grammar reads the schemas; the prompt carries only the much shorter signatures.
     expect(estimateRequestTokens('', tools, [], true) * 3).toBeLessThan(estimateRequestTokens('', tools, []));
@@ -272,14 +411,21 @@ describe('upsert_managed_component: its schema (#359)', () => {
 describe('upsert_managed_component: the role Insert gives it (#670)', () => {
   it('keeps the held design when a repair sends its nodes as a JSON string (#2045)', async () => {
     const { s, call } = await session();
-    const nodes = [{ kind: 'element', id: 'root', tag: 'div', children: ['line'] }, { kind: 'divider', id: 'line' }];
+    const nodes = [
+      { kind: 'element', id: 'root', tag: 'div', children: ['line'] },
+      { kind: 'divider', id: 'line' }
+    ];
     expect((await call({ name: 'Banner', nodes: JSON.stringify([{ ...nodes[0], children: ['line', 'gone'] }, nodes[1]]) })).ok).toBe(false);
     // Text that is no list is refused without taking the held rows' place.
     const broken = await call({ name: 'Banner', repair: true, nodes: '[' });
     expect(broken.content.error.message).toContain('nodes: expected a list');
     const repaired = await call({ name: 'Banner', repair: true, nodes: JSON.stringify([nodes[0]]) });
     expect(repaired.ok).toBe(true);
-    expect(Object.values(s.state.components[repaired.content.definitionId].tree!.nodes).map((n) => n.kind).sort()).toEqual(['divider', 'element']);
+    expect(
+      Object.values(s.state.components[repaired.content.definitionId].tree!.nodes)
+        .map((n) => n.kind)
+        .sort()
+    ).toEqual(['divider', 'element']);
   });
 
   it('records insertAs, keeps it through a rebuild that leaves it out, and keeps it for a repair', async () => {
@@ -292,14 +438,18 @@ describe('upsert_managed_component: the role Insert gives it (#670)', () => {
     expect((await call({ ...card, definitionId, description: 'A card.' })).ok).toBe(true);
     expect(s.state.components[definitionId].insertAs).toBe('element');
     // A rejected call's insertAs is held with the rest of it, so the repair need not send it again.
-    expect((await call({ name: 'Banner', insertAs: 'section', nodes: [{ kind: 'element', id: 'root', children: ['gone'] }] })).ok).toBe(false);
+    expect((await call({ name: 'Banner', insertAs: 'section', nodes: [{ kind: 'element', id: 'root', children: ['gone'] }] })).ok).toBe(
+      false
+    );
     const repaired = await call({ name: 'Banner', repair: true, nodes: [{ kind: 'element', id: 'root' }] });
     expect(repaired.ok).toBe(true);
     expect(s.state.components[repaired.content.definitionId].insertAs).toBe('section');
     // A rebuild or a repair that names a role changes it.
     expect((await call({ ...card, definitionId, insertAs: 'section' })).ok).toBe(true);
     expect(s.state.components[definitionId].insertAs).toBe('section');
-    expect((await call({ name: 'Strip', insertAs: 'section', nodes: [{ kind: 'element', id: 'root', children: ['gone'] }] })).ok).toBe(false);
+    expect((await call({ name: 'Strip', insertAs: 'section', nodes: [{ kind: 'element', id: 'root', children: ['gone'] }] })).ok).toBe(
+      false
+    );
     const changed = await call({ name: 'Strip', repair: true, insertAs: 'element', nodes: [{ kind: 'element', id: 'root' }] });
     expect(s.state.components[changed.content.definitionId].insertAs).toBe('element');
     expect(accepts(toStrictSchema(managedComponentSchema()), { ...card, insertAs: 'element' })).toBe(true);
@@ -318,7 +468,14 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect(rootNodeId).toBe('root');
     expect(placed.pageId).toBe(home);
     const def = s.state.components[definitionId];
-    expect(def).toMatchObject({ kind: 'managed', owner: 'project', name: 'Pricing table', description: 'Plans side by side.', category: 'conversion', tags: ['pricing'] });
+    expect(def).toMatchObject({
+      kind: 'managed',
+      owner: 'project',
+      name: 'Pricing table',
+      description: 'Plans side by side.',
+      category: 'conversion',
+      tags: ['pricing']
+    });
     expect(Object.keys(def.properties)).toEqual(['heading', 'intro', 'level', 'plans', 'note']);
     // List items as rows: an ID given is kept, and the fields left out start from their defaults.
     const plans = def.properties.plans as unknown as { default: ListItem[] };
@@ -334,13 +491,24 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect(def.tree!.nodes.badge).toMatchObject({ when: { ref: { $item: 'featured' }, eq: true } });
     expect(def.tree!.nodes.noteText).toMatchObject({ text: { $prop: 'note', field: 'text' } });
     expect((def.tree!.nodes.plans as RepeatNode).list).toEqual({ $prop: 'plans' });
-    expect(def.tree!.nodes.list.styles).toEqual({ base: { layout: 'stack', gap: tok('space.md') }, desktop: { layout: 'grid', columns: 3 } });
-    expect(def.tree!.nodes.card.styles).toEqual({ base: { paddingBlock: tok('space.lg') }, 'base:hover': { background: tok('color.surface-alt') } });
+    expect(def.tree!.nodes.list.styles).toEqual({
+      base: { layout: 'stack', gap: tok('space.md') },
+      desktop: { layout: 'grid', columns: 3 }
+    });
+    expect(def.tree!.nodes.card.styles).toEqual({
+      base: { paddingBlock: tok('space.lg') },
+      'base:hover': { background: tok('color.surface-alt') }
+    });
     expect((def.tree!.nodes.footnote as ElementNode).collapseEmpty).toBe(true);
     expect(Object.keys(def.parts)).toEqual(['root', 'card', 'title']);
     expect(def.slots).toEqual({ notes: { label: 'Notes', primitives: ['text', 'link'], max: 2 } });
-    expect(def.variantAxes!.tone.options.dark.styles).toEqual({ root: { base: { background: tok('color.inverse'), color: tok('color.on-inverse') } } });
-    expect(def.variantAxes!.layout).toMatchObject({ default: 'grid', options: { grid: { styles: { list: { desktop: { columns: 2 } } } } } });
+    expect(def.variantAxes!.tone.options.dark.styles).toEqual({
+      root: { base: { background: tok('color.inverse'), color: tok('color.on-inverse') } }
+    });
+    expect(def.variantAxes!.layout).toMatchObject({
+      default: 'grid',
+      options: { grid: { styles: { list: { desktop: { columns: 2 } } } } }
+    });
     // Placed first on the home page, with its own copies of the default plans.
     const page = s.state.pages[home];
     expect(page.rootIds[0]).toBe(placed.nodeId);
@@ -364,19 +532,26 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     const { s, call } = await session();
     const glass = (alpha: number) => {
       const args = pricing() as { nodes: Array<{ id: string; styles?: unknown[] }> };
-      args.nodes.find((n) => n.id === 'card')!.styles!.push({ property: 'background', value: { token: 'color.surface', alpha } }, { property: 'backdropBlur', value: '12px' });
+      args.nodes
+        .find((n) => n.id === 'card')!
+        .styles!.push({ property: 'background', value: { token: 'color.surface', alpha } }, { property: 'backdropBlur', value: '12px' });
       return args;
     };
     expect(accepts(toStrictSchema(managedComponentSchema()), JSON.parse(JSON.stringify(glass(0.7))))).toBe(true);
     const out = await call(glass(0.7));
     expect(out.ok).toBe(true);
-    expect(s.state.components[out.content.definitionId].tree!.nodes.card.styles?.base).toMatchObject({ background: { token: 'color.surface', alpha: 0.7 }, backdropBlur: '12px' });
+    expect(s.state.components[out.content.definitionId].tree!.nodes.card.styles?.base).toMatchObject({
+      background: { token: 'color.surface', alpha: 0.7 },
+      backdropBlur: '12px'
+    });
     const bad = await call(glass(1.5));
     expect(bad.ok).toBe(false);
     expect(JSON.stringify(bad.content)).toContain('from 0 to 1');
     // A link holds its token and strength only: another key is refused by the tool, not dropped.
     const extra = pricing() as { nodes: Array<{ id: string; styles?: unknown[] }> };
-    extra.nodes.find((n) => n.id === 'card')!.styles!.push({ property: 'background', value: { token: 'color.surface', alpha: 0.5, opacity: 0.5 } });
+    extra.nodes
+      .find((n) => n.id === 'card')!
+      .styles!.push({ property: 'background', value: { token: 'color.surface', alpha: 0.5, opacity: 0.5 } });
     expect((await call(extra)).ok).toBe(false);
   });
 
@@ -409,7 +584,8 @@ describe('upsert_managed_component: building in one call (#359)', () => {
       ].sort()
     );
     // The messages name what is wrong in the model's own terms.
-    const msg = (f: string) => (out.content.error.details.fields as Array<{ field: string; message: string }>).find((x) => x.field === f)!.message;
+    const msg = (f: string) =>
+      (out.content.error.details.fields as Array<{ field: string; message: string }>).find((x) => x.field === f)!.message;
     expect(msg('nodes[2].text')).toMatch(/"headline", which is not one of the properties \(heading, intro, level, plans, note\)/);
     expect(msg('nodes[9].text')).toMatch(/"plans" items have no field "cost"/);
     // A node no children list names, because its parent named another ID, is a second root.
@@ -433,9 +609,20 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     args.variantAxes[0].options[0].id = 'prototype';
     const out = await call(args);
     expect(out.ok).toBe(false);
-    expect(fields(out.content)).toEqual(expect.arrayContaining(['nodes[14].id', 'parts[2].id', 'slots[0].name', 'properties[3].fields[0].name', 'variantAxes[1].name', 'variantAxes[0].options[0].id']));
-    const msg = (f: string) => (out.content.error.details.fields as Array<{ field: string; message: string }>).find((x) => x.field === f)!.message;
-    for (const f of ['nodes[14].id', 'parts[2].id', 'variantAxes[1].name', 'variantAxes[0].options[0].id']) expect(msg(f)).toMatch(/is a reserved name/);
+    expect(fields(out.content)).toEqual(
+      expect.arrayContaining([
+        'nodes[14].id',
+        'parts[2].id',
+        'slots[0].name',
+        'properties[3].fields[0].name',
+        'variantAxes[1].name',
+        'variantAxes[0].options[0].id'
+      ])
+    );
+    const msg = (f: string) =>
+      (out.content.error.details.fields as Array<{ field: string; message: string }>).find((x) => x.field === f)!.message;
+    for (const f of ['nodes[14].id', 'parts[2].id', 'variantAxes[1].name', 'variantAxes[0].options[0].id'])
+      expect(msg(f)).toMatch(/is a reserved name/);
     expect(applies()).toBe(0);
   });
 
@@ -451,7 +638,14 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect(fields(out.content)).toEqual(['nodes[8].text', 'nodes[14].image.alt']);
 
     const typed = pricing();
-    (typed.properties[3] as { default: unknown[] }).default = [{ values: [{ field: 'name', value: 'Basic' }, { field: 'cost', value: '$9' }] }];
+    (typed.properties[3] as { default: unknown[] }).default = [
+      {
+        values: [
+          { field: 'name', value: 'Basic' },
+          { field: 'cost', value: '$9' }
+        ]
+      }
+    ];
     (typed.properties[2] as { default: string }).default = 'h5';
     const second = await call(typed);
     expect(second.ok).toBe(false);
@@ -514,8 +708,22 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect(fields(first.content).sort()).toEqual(['nodes[8].text', 'properties[2].default']);
     expect(first.content.error.message).toMatch(/repair: true/);
 
-    const level = { type: 'enum', name: 'level', label: 'Heading level', options: [{ value: 'h2', label: 'H2' }, { value: 'h3', label: 'H3' }], default: 'h3' };
-    const fixed = await call({ name: 'Pricing table', repair: true, nodes: [{ kind: 'text', id: 'name', tag: 'h3', text: { $item: 'name' } }], properties: [level] });
+    const level = {
+      type: 'enum',
+      name: 'level',
+      label: 'Heading level',
+      options: [
+        { value: 'h2', label: 'H2' },
+        { value: 'h3', label: 'H3' }
+      ],
+      default: 'h3'
+    };
+    const fixed = await call({
+      name: 'Pricing table',
+      repair: true,
+      nodes: [{ kind: 'text', id: 'name', tag: 'h3', text: { $item: 'name' } }],
+      properties: [level]
+    });
     expect(fixed.ok).toBe(true);
     expect(applies()).toBe(1);
     const def = s.state.components[fixed.content.definitionId];
@@ -550,7 +758,10 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect(s.state.components[alpha].tree!.nodes.name).toMatchObject({ tag: 'h4' });
     expect(s.state.components[beta].tree!.nodes.name).toMatchObject({ tag: 'h3', text: { $item: 'name' } });
     // Beta changes after its call was rejected: a repair would put back what that call saw, so it is refused.
-    const r = await s.apply({ operations: [{ type: 'component.rename', definitionId: beta, name: 'Beta', description: 'Changed since.' }] }, { label: 'Edit' });
+    const r = await s.apply(
+      { operations: [{ type: 'component.rename', definitionId: beta, name: 'Beta', description: 'Changed since.' }] },
+      { label: 'Edit' }
+    );
     expect(r.ok).toBe(true);
     const before = structuredClone(s.state.components[beta]);
     const stale = await call({ definitionId: beta, name: 'Beta', repair: true, nodes: [name] });
@@ -574,7 +785,12 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     // Sending "price" once leaves it once; removeNodes takes the badge out of the design, and a property of the same
     // name as a node would stay.
     const card = { kind: 'element', id: 'card', tag: 'li', children: ['name', 'price', 'cta'] };
-    const done = await call({ name: 'Pricing table', repair: true, removeNodes: ['badge'], nodes: [{ kind: 'text', id: 'price', tag: 'p', text: { $item: 'price' } }, card] });
+    const done = await call({
+      name: 'Pricing table',
+      repair: true,
+      removeNodes: ['badge'],
+      nodes: [{ kind: 'text', id: 'price', tag: 'p', text: { $item: 'price' } }, card]
+    });
     expect(done.ok).toBe(true);
     expect(applies()).toBe(1);
     const nodes = s.state.components[done.content.definitionId].tree!.nodes;
@@ -606,7 +822,10 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     const args = pricing();
     args.nodes[3] = { kind: 'text', id: 'intro', tag: 'p', text: long } as never;
     (args.properties[0] as { default: string }).default = long;
-    (args.properties[3] as { default: Array<{ id?: string; values: unknown[] }> }).default[0].values.push({ field: 'price', value: long } as never);
+    (args.properties[3] as { default: Array<{ id?: string; values: unknown[] }> }).default[0].values.push({
+      field: 'price',
+      value: long
+    } as never);
     (args.properties[3] as { default: Array<{ id?: string; values: unknown[] }> }).default[0].values.splice(1, 1);
     const made = await call(args);
     expect(made.ok).toBe(true);
@@ -616,7 +835,10 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     again.nodes[0] = { ...again.nodes[0], appear: 'fade' } as never;
     again.nodes[3] = { kind: 'text', id: 'intro', tag: 'p', text: shown } as never;
     (again.properties[0] as { default: string }).default = shown;
-    (again.properties[3] as { default: Array<{ id?: string; values: unknown[] }> }).default[0].values.splice(1, 1, { field: 'price', value: shown } as never);
+    (again.properties[3] as { default: Array<{ id?: string; values: unknown[] }> }).default[0].values.splice(1, 1, {
+      field: 'price',
+      value: shown
+    } as never);
     again.nodes[8] = { kind: 'text', id: 'name', tag: 'h3', text: 'Plans…' } as never;
     expect((await call(again)).ok).toBe(true);
     const def = s.state.components[id];
@@ -640,15 +862,27 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     bad.nodes[8] = { kind: 'text', id: 'name', tag: 'h3', text: { $item: 'title' } } as never;
     const first = await call(bad);
     expect(fields(first.content)).toEqual(expect.arrayContaining(['properties[5].name']));
-    const msg = (out: { content: Record<string, any> }, f: string) => (out.content.error.details.fields as Array<{ field: string; message: string }>).find((x) => x.field === f)?.message;
+    const msg = (out: { content: Record<string, any> }, f: string) =>
+      (out.content.error.details.fields as Array<{ field: string; message: string }>).find((x) => x.field === f)?.message;
     expect(msg(first, 'properties[5].name')).toMatch(/cannot be repaired by it: send the whole component again/);
     // Mending the node leaves the nameless property where it was, still refused, rather than dropping it unseen.
-    const again = await call({ name: 'Pricing table', repair: true, nodes: [{ kind: 'text', id: 'name', tag: 'h3', text: { $item: 'name' } }] });
+    const again = await call({
+      name: 'Pricing table',
+      repair: true,
+      nodes: [{ kind: 'text', id: 'name', tag: 'h3', text: { $item: 'name' } }]
+    });
     expect(fields(again.content)).toEqual(['properties[5].name']);
     const count = Object.keys(s.state.components).length;
-    const odd = await executeTool('upsert_managed_component', JSON.stringify({ name: 'Cards', repair: true, definitionId: { toString: null } }), { ...{ state: () => s.state, revision: () => s.revision }, macros: newMacroMemory() } as unknown as ToolHost, 'odd');
+    const odd = await executeTool(
+      'upsert_managed_component',
+      JSON.stringify({ name: 'Cards', repair: true, definitionId: { toString: null } }),
+      { ...{ state: () => s.state, revision: () => s.revision }, macros: newMacroMemory() } as unknown as ToolHost,
+      'odd'
+    );
     expect(odd.ok).toBe(false);
-    expect((odd.content as unknown as { error: { details: { fields: Array<{ field: string }> } } }).error.details.fields.map((f) => f.field)).toEqual(['definitionId']);
+    expect(
+      (odd.content as unknown as { error: { details: { fields: Array<{ field: string }> } } }).error.details.fields.map((f) => f.field)
+    ).toEqual(['definitionId']);
     expect(Object.keys(s.state.components)).toHaveLength(count);
   });
 
@@ -669,7 +903,14 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     const made = await call(pricing({ placeOnPage: { pageId: home } }));
     const { definitionId, placed } = made.content;
     const owner = { kind: 'page' as const, id: home };
-    const filled = await s.apply({ operations: [{ type: 'node.insert', owner, parentId: placed.nodeId, slot: 'notes', primitive: 'paragraph', text: 'Prices include tax.' }] }, { label: 'Fill' });
+    const filled = await s.apply(
+      {
+        operations: [
+          { type: 'node.insert', owner, parentId: placed.nodeId, slot: 'notes', primitive: 'paragraph', text: 'Prices include tax.' }
+        ]
+      },
+      { label: 'Fill' }
+    );
     expect(filled.ok).toBe(true);
     const before = structuredClone(s.state);
     const [revision, entries] = [s.revision, s.historyInfo().entries.length];
@@ -695,17 +936,22 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     // The session holds its project frozen: a hand edit is a changed copy put in its place.
     const changed = structuredClone(s.state);
     // Its clicks are counted too (#3614).
-    changed.components[id].tree!.nodes.cta = { ...changed.components[id].tree!.nodes.cta, link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored'], count: { event: 'Shop' } } } as never;
+    changed.components[id].tree!.nodes.cta = {
+      ...changed.components[id].tree!.nodes.cta,
+      link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored'], count: { event: 'Shop' } }
+    } as never;
     s.state = changed;
     expect((await call(pricing({ definitionId: id, nodes: args.nodes }))).ok).toBe(true);
-    expect(s.state.components[id].tree!.nodes.cta).toMatchObject({ link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored'], count: { event: 'Shop' } } });
+    expect(s.state.components[id].tree!.nodes.cta).toMatchObject({
+      link: { type: 'url', target: 'https://shop.example/', newTab: true, rel: ['sponsored'], count: { event: 'Shop' } }
+    });
     // Somewhere else, it is a new link.
     const moved = args.nodes.map((n) => ((n as { id: string }).id === 'cta' ? { ...n, link: 'https://other.example/' } : n));
     expect((await call(pricing({ definitionId: id, nodes: moved }))).ok).toBe(true);
     expect((s.state.components[id].tree!.nodes.cta as { link: unknown }).link).toEqual({ type: 'url', target: 'https://other.example/' });
   });
 
-  it('keeps through a rebuild what the tool has no field for: a slot\'s categories', async () => {
+  it("keeps through a rebuild what the tool has no field for: a slot's categories", async () => {
     const { s, call } = await session();
     const args = pricing();
     args.slots = [{ name: 'notes', label: 'Notes', categories: ['media'] } as never];
@@ -723,7 +969,19 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     const made = await call(pricing());
     expect(made.ok).toBe(true);
     const id = made.content.definitionId;
-    const r = await s.apply({ operations: [{ type: 'component.setPropSchema', definitionId: id, prop: 'heading', schema: { ...s.state.components[id].properties.heading, copyEditable: true } }] }, { label: 'Mark' });
+    const r = await s.apply(
+      {
+        operations: [
+          {
+            type: 'component.setPropSchema',
+            definitionId: id,
+            prop: 'heading',
+            schema: { ...s.state.components[id].properties.heading, copyEditable: true }
+          }
+        ]
+      },
+      { label: 'Mark' }
+    );
     expect(r.ok).toBe(true);
     expect((await call(pricing({ definitionId: id, description: 'Prices.' }))).ok).toBe(true);
     expect(s.state.components[id].properties.heading).toMatchObject({ copyEditable: true });
@@ -741,8 +999,18 @@ describe('upsert_managed_component: building in one call (#359)', () => {
       {
         operations: [
           { type: 'component.setPropSchema', definitionId: id, prop: 'heading', schema: { ...was.heading, sampleDefault: true } },
-          { type: 'component.setPropSchema', definitionId: id, prop: 'plans', schema: { ...plans, sampleDefault: true, fields: { ...plans.fields, name: { ...plans.fields.name, sampleDefault: true } } } },
-          { type: 'component.setPropSchema', definitionId: id, prop: 'note', schema: { ...note, fields: { ...note.fields, text: { ...note.fields.text, sampleDefault: true } } } }
+          {
+            type: 'component.setPropSchema',
+            definitionId: id,
+            prop: 'plans',
+            schema: { ...plans, sampleDefault: true, fields: { ...plans.fields, name: { ...plans.fields.name, sampleDefault: true } } }
+          },
+          {
+            type: 'component.setPropSchema',
+            definitionId: id,
+            prop: 'note',
+            schema: { ...note, fields: { ...note.fields, text: { ...note.fields.text, sampleDefault: true } } }
+          }
         ]
       },
       { label: 'Mark' }
@@ -761,24 +1029,48 @@ describe('upsert_managed_component: building in one call (#359)', () => {
 
   it('keeps through a rebuild that a table is shown to visitors in full (#3443)', async () => {
     const { s, call } = await session();
-    const notes = (extra: Record<string, unknown> = {}) => ({ name: 'Notes', properties: [{ type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } }], nodes: [{ kind: 'element', id: 'root' }], ...extra });
+    const notes = (extra: Record<string, unknown> = {}) => ({
+      name: 'Notes',
+      properties: [{ type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } }],
+      nodes: [{ kind: 'element', id: 'root' }],
+      ...extra
+    });
     const made = await call(notes());
     expect(made.ok).toBe(true);
     const id = made.content.definitionId;
-    const r = await s.apply({ operations: [{ type: 'component.setPropSchema', definitionId: id, prop: 'hours', schema: { ...s.state.components[id].properties.hours, published: true } }] }, { label: 'Mark' });
+    const r = await s.apply(
+      {
+        operations: [
+          {
+            type: 'component.setPropSchema',
+            definitionId: id,
+            prop: 'hours',
+            schema: { ...s.state.components[id].properties.hours, published: true }
+          }
+        ]
+      },
+      { label: 'Mark' }
+    );
     expect(r.ok).toBe(true);
     expect((await call(notes({ definitionId: id, description: 'Opening hours.' }))).ok).toBe(true);
     expect(s.state.components[id].description).toBe('Opening hours.');
     expect(s.state.components[id].properties.hours).toMatchObject({ type: 'table', published: true });
     // Rebuilt as something other than a table, the mark goes with the table.
-    expect((await call(notes({ definitionId: id, properties: [{ type: 'string', name: 'hours', label: 'Hours', default: 'Mon 9–5' }] }))).ok).toBe(true);
+    expect(
+      (await call(notes({ definitionId: id, properties: [{ type: 'string', name: 'hours', label: 'Hours', default: 'Mon 9–5' }] }))).ok
+    ).toBe(true);
     expect(s.state.components[id].properties.hours).toMatchObject({ type: 'string' });
     expect(s.state.components[id].properties.hours).not.toHaveProperty('published');
   });
 
   it('keeps a table’s default through a rebuild that leaves it out, instead of the starter grid (#3452)', async () => {
     const { s, call } = await session();
-    const notes = (extra: Record<string, unknown> = {}) => ({ name: 'Notes', properties: [{ type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } }], nodes: [{ kind: 'element', id: 'root' }], ...extra });
+    const notes = (extra: Record<string, unknown> = {}) => ({
+      name: 'Notes',
+      properties: [{ type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } }],
+      nodes: [{ kind: 'element', id: 'root' }],
+      ...extra
+    });
     const made = await call(notes());
     expect(made.ok).toBe(true);
     const id = made.content.definitionId;
@@ -795,7 +1087,10 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     const made = await call(pricing({ placeOnPage: { pageId: home } }));
     const { definitionId, placed } = made.content;
     const owner = { kind: 'page' as const, id: home };
-    const r = await s.apply({ operations: [{ type: 'instance.setProp', owner, nodeId: placed.nodeId, prop: 'heading', value: 'Our prices' }] }, { label: 'Edit' });
+    const r = await s.apply(
+      { operations: [{ type: 'instance.setProp', owner, nodeId: placed.nodeId, prop: 'heading', value: 'Our prices' }] },
+      { label: 'Edit' }
+    );
     expect(r.ok).toBe(true);
 
     const next = pricing({ definitionId, name: 'Price list', placeOnPage: { pageId: home } });
@@ -834,12 +1129,25 @@ describe('component blueprints (#359)', () => {
     // Asked for outright, the table comes first even beside a card keyword ("features").
     expect(ids('a comparison table like the Features section')).toEqual(['table', 'card-grid']);
     expect(ids('Compare our plans')[0]).toBe('table');
-    for (const request of ['A table of our fees', 'Our weekly class schedule', 'Opening hours', 'Product specs', 'A price list for the salon', 'Price-list'])
+    for (const request of [
+      'A table of our fees',
+      'Our weekly class schedule',
+      'Opening hours',
+      'Product specs',
+      'A price list for the salon',
+      'Price-list'
+    ])
       expect(ids(request)[0], request).toBe('table');
     expect(ids('A component for opening hours')).toEqual(['table']);
     expect(ids('A pricing section with our plans')).toEqual(['card-grid']);
     // "list" alone is a card word, not half of "price list", nor is a "price" and a "list" apart or in two clauses.
-    for (const request of ['A list of prices and plans', 'A price and feature list', 'A list of price options', 'Price. List the plans as cards', 'Three columns of cards'])
+    for (const request of [
+      'A list of prices and plans',
+      'A price and feature list',
+      'A list of price options',
+      'Price. List the plans as cards',
+      'Three columns of cards'
+    ])
       expect(ids(request), request).toEqual(['card-grid']);
     expect(retrieveBlueprints(state, 'A comparison table like the Features section', 1).map((b) => b.id)).toEqual(['table']);
   });
@@ -855,9 +1163,22 @@ describe('component blueprints (#359)', () => {
     const old = { ...state, components: { ...state.components, [themed.id]: { ...themed, properties: rest } } };
     expect(retrieveBlueprints(old, 'A comparison table').map((b) => b.id)).not.toContain('table');
     // So is one whose "table" is not a table: the binding would be refused.
-    const text = { ...state, components: { ...state.components, [themed.id]: { ...themed, properties: { ...themed.properties, table: { type: 'string', label: 'Table', default: '' } } } } } as ProjectState;
+    const text = {
+      ...state,
+      components: {
+        ...state.components,
+        [themed.id]: { ...themed, properties: { ...themed.properties, table: { type: 'string', label: 'Table', default: '' } } }
+      }
+    } as ProjectState;
     expect(retrieveBlueprints(text, 'A comparison table').map((b) => b.id)).not.toContain('table');
-    expect(block).toMatchObject({ kind: 'instance', componentId: 'block.table', props: [{ name: 'table', value: { $prop: 'comparison' } }, { name: 'rowHeaders', value: true }] });
+    expect(block).toMatchObject({
+      kind: 'instance',
+      componentId: 'block.table',
+      props: [
+        { name: 'table', value: { $prop: 'comparison' } },
+        { name: 'rowHeaders', value: true }
+      ]
+    });
   });
 
   it('each builds a component that renders, from its arguments as they are', async () => {
@@ -875,10 +1196,17 @@ describe('component blueprints (#359)', () => {
       // Followed as it is, a blueprint leaves nothing to warn about, on its design or its placement: nothing the
       // reusability check would send the model back for, and no button hidden for want of a link. Rows marked as a
       // sample default are the one thing an author is meant to be told about: they are placeholders to replace.
-      const mine = (d: { owner?: { kind: string; id: string }; nodeId?: string }) => (d.owner?.kind === 'component' && d.owner.id === def.id) || d.nodeId === out.content.placed.nodeId;
+      const mine = (d: { owner?: { kind: string; id: string }; nodeId?: string }) =>
+        (d.owner?.kind === 'component' && d.owner.id === def.id) || d.nodeId === out.content.placed.nodeId;
       const warned = validateState(s.state).filter((d) => d.severity === 'warning' && mine(d));
-      expect(warned.filter((d) => d.code !== 'SAMPLE_DEFAULT').map((d) => d.message), blueprint.id).toEqual([]);
-      expect(warned.filter((d) => d.code === 'SAMPLE_DEFAULT'), blueprint.id).toHaveLength(blueprint.id === 'table' ? 1 : 0);
+      expect(
+        warned.filter((d) => d.code !== 'SAMPLE_DEFAULT').map((d) => d.message),
+        blueprint.id
+      ).toEqual([]);
+      expect(
+        warned.filter((d) => d.code === 'SAMPLE_DEFAULT'),
+        blueprint.id
+      ).toHaveLength(blueprint.id === 'table' ? 1 : 0);
       compiles(s.state, out.content.definitionId);
     }
   });
@@ -888,11 +1216,25 @@ describe('component blueprints (#359)', () => {
     const node = (id: string) => grid.nodes!.find((n) => n.id === id)!;
     expect(node('cards')).toMatchObject({ kind: 'repeat', list: 'cards' });
     expect(node('title')).toMatchObject({ text: { $item: 'title' } });
-    expect((node('grid') as { styles: unknown[] }).styles).toEqual(expect.arrayContaining([{ property: 'columns', value: 1 }, { property: 'columns', value: 2, scope: 'tablet' }, { property: 'columns', value: 3, scope: 'desktop' }]));
-    expect(grid.parts!.map((p) => [p.id, p.nodeId])).toEqual([['heading', 'heading'], ['card', 'card']]);
+    expect((node('grid') as { styles: unknown[] }).styles).toEqual(
+      expect.arrayContaining([
+        { property: 'columns', value: 1 },
+        { property: 'columns', value: 2, scope: 'tablet' },
+        { property: 'columns', value: 3, scope: 'desktop' }
+      ])
+    );
+    expect(grid.parts!.map((p) => [p.id, p.nodeId])).toEqual([
+      ['heading', 'heading'],
+      ['card', 'card']
+    ]);
     for (const b of COMPONENT_BLUEPRINTS) {
       const inverse = b.args.variantAxes![0].options.find((o) => o.id === 'inverse')!;
-      expect(inverse.styles).toEqual(expect.arrayContaining([{ nodeId: 'root', property: 'background', value: tok('color.inverse') }, { nodeId: 'root', property: 'color', value: tok('color.on-inverse') }]));
+      expect(inverse.styles).toEqual(
+        expect.arrayContaining([
+          { nodeId: 'root', property: 'background', value: tok('color.inverse') },
+          { nodeId: 'root', property: 'color', value: tok('color.on-inverse') }
+        ])
+      );
     }
   });
 
@@ -902,12 +1244,14 @@ describe('component blueprints (#359)', () => {
     expect(retrieveBlueprints(state, 'A newsletter signup banner component').map((b) => b.id)).toEqual(['callout']);
     expect(retrieveBlueprints(state, 'Cards in a grid, and a banner').map((b) => b.id)).toEqual(['card-grid', 'callout']);
     expect(retrieveBlueprints(state, 'A section with a quote').map((b) => b.id)).toEqual(['card-grid']);
-    expect(blueprintSection(COMPONENT_BLUEPRINTS[0])).toEqual({ for: COMPONENT_BLUEPRINTS[0].description, upsert_managed_component: COMPONENT_BLUEPRINTS[0].args });
+    expect(blueprintSection(COMPONENT_BLUEPRINTS[0])).toEqual({
+      for: COMPONENT_BLUEPRINTS[0].description,
+      upsert_managed_component: COMPONENT_BLUEPRINTS[0].args
+    });
   });
-
 });
 
-describe('a table shown by the theme\'s Table block (#3456)', () => {
+describe("a table shown by the theme's Table block (#3456)", () => {
   const blueprint = () => structuredClone(COMPONENT_BLUEPRINTS.find((b) => b.id === 'table')!.args) as Record<string, any>;
   const TABLE = 'foundation.block.table';
 
@@ -954,7 +1298,23 @@ describe('a table shown by the theme\'s Table block (#3456)', () => {
     // One cell of the placement, edited by its row and column ID, and nothing else.
     const [row] = shown.value.rows;
     const col = shown.value.columns[2].id;
-    const edited = await host.apply([{ type: 'instance.editTable', owner: { kind: 'page', id: home }, nodeId, prop: 'comparison', action: 'setCell', rowId: row.id, columnId: col, value: '5' }], s.revision, 'Edit a cell', 'edit');
+    const edited = await host.apply(
+      [
+        {
+          type: 'instance.editTable',
+          owner: { kind: 'page', id: home },
+          nodeId,
+          prop: 'comparison',
+          action: 'setCell',
+          rowId: row.id,
+          columnId: col,
+          value: '5'
+        }
+      ],
+      s.revision,
+      'Edit a cell',
+      'edit'
+    );
     expect(edited.ok, JSON.stringify(edited.error)).toBe(true);
     const [after] = tableOccurrences(s.state).filter((o) => o.nodeId === nodeId);
     const expected = structuredClone(shown.value);
@@ -973,7 +1333,12 @@ describe('a table shown by the theme\'s Table block (#3456)', () => {
   it('builds a table property nothing shows, with a hint to bind the block rather than a refusal, and drops the hint once it is bound', async () => {
     const { s, call } = await session();
     const args = blueprint();
-    const unbound = { ...args, nodes: args.nodes.filter((n: { id: string }) => n.id !== 'table').map((n: { id: string; children?: string[] }) => (n.id === 'inner' ? { ...n, children: ['heading', 'intro'] } : n)) };
+    const unbound = {
+      ...args,
+      nodes: args.nodes
+        .filter((n: { id: string }) => n.id !== 'table')
+        .map((n: { id: string; children?: string[] }) => (n.id === 'inner' ? { ...n, children: ['heading', 'intro'] } : n))
+    };
     const made = await call(unbound);
     expect(made.ok, JSON.stringify(made.content)).toBe(true);
     expect(made.content.repairHint).toMatch(/"comparison"/);
@@ -1000,15 +1365,37 @@ describe('UI state in one call (#377)', () => {
       category: 'conversion',
       properties: [{ type: 'string', name: 'heading', label: 'Heading', default: 'Plans' }],
       state: [
-        { type: 'enum', name: 'plan', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }] },
+        {
+          type: 'enum',
+          name: 'plan',
+          label: 'Plan',
+          options: [
+            { value: 'monthly', label: 'Monthly' },
+            { value: 'annual', label: 'Annual' }
+          ]
+        },
         { type: 'boolean', name: 'open', label: 'Details' }
       ],
       nodes: [
         { kind: 'element', id: 'root', tag: 'section', children: ['heading', 'tabs', 'monthly', 'annual', 'more', 'drawer'] },
         { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'heading' } },
         { kind: 'element', id: 'tabs', children: ['monthlyTab', 'annualTab'] },
-        { kind: 'link', id: 'monthlyTab', link: '', label: 'Monthly', appearance: 'secondary', stateAction: { op: 'set', state: 'plan', value: 'monthly' } },
-        { kind: 'link', id: 'annualTab', link: '', label: 'Annual', appearance: 'secondary', stateAction: { op: 'set', state: 'plan', value: 'annual' } },
+        {
+          kind: 'link',
+          id: 'monthlyTab',
+          link: '',
+          label: 'Monthly',
+          appearance: 'secondary',
+          stateAction: { op: 'set', state: 'plan', value: 'monthly' }
+        },
+        {
+          kind: 'link',
+          id: 'annualTab',
+          link: '',
+          label: 'Annual',
+          appearance: 'secondary',
+          stateAction: { op: 'set', state: 'plan', value: 'annual' }
+        },
         { kind: 'element', id: 'monthly', children: ['monthlyPrice'], when: { ref: { $state: 'plan' }, eq: 'monthly' } },
         { kind: 'text', id: 'monthlyPrice', text: '$10 a month' },
         { kind: 'element', id: 'annual', children: ['annualPrice'], when: { ref: { $state: 'plan' }, eq: 'annual' } },
@@ -1025,7 +1412,12 @@ describe('UI state in one call (#377)', () => {
   it('fits the strict schema a constrained model is held to, a state row, an action and a state condition included', () => {
     const strict = toStrictSchema(managedComponentSchema());
     expect(accepts(strict, JSON.parse(JSON.stringify(planSwitch({ placeOnPage: { pageId: '/' } }))))).toBe(true);
-    expect(accepts(strict, { ...planSwitch(), state: [{ type: 'enum', name: 'plan', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }] }] })).toBe(false);
+    expect(
+      accepts(strict, {
+        ...planSwitch(),
+        state: [{ type: 'enum', name: 'plan', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }] }]
+      })
+    ).toBe(false);
     expect(accepts(strict, { ...planSwitch(), state: [{ type: 'toggle', name: 'open', label: 'Open' }] })).toBe(false);
   });
 
@@ -1035,7 +1427,15 @@ describe('UI state in one call (#377)', () => {
     expect(out.ok, JSON.stringify(out.content)).toBe(true);
     const def = s.state.components[out.content.definitionId];
     expect(def.state).toEqual({
-      plan: { type: 'enum', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }], initial: 'monthly' },
+      plan: {
+        type: 'enum',
+        label: 'Plan',
+        options: [
+          { value: 'monthly', label: 'Monthly' },
+          { value: 'annual', label: 'Annual' }
+        ],
+        initial: 'monthly'
+      },
       open: { type: 'boolean', label: 'Details', initial: false }
     });
     expect(def.tree!.nodes.annualTab).toMatchObject({ kind: 'link', stateAction: { state: 'plan', op: 'set', value: 'annual' } });
@@ -1058,24 +1458,54 @@ describe('UI state in one call (#377)', () => {
   it('names each UI state problem by its path, and applies nothing', async () => {
     const { s, call, applies } = await session();
     const nodes = planSwitch().nodes;
-    const withNode = (id: string, patch: Record<string, unknown>) => planSwitch({ nodes: nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) });
+    const withNode = (id: string, patch: Record<string, unknown>) =>
+      planSwitch({ nodes: nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) });
     const fields = async (args: unknown) => {
       const out = await call(args);
       expect(out.ok).toBe(false);
       return out.content.error.details.fields as Array<{ field: string; message: string }>;
     };
-    expect(await fields(withNode('annual', { when: { ref: { $state: 'period' }, eq: 'annual' } }))).toEqual([{ field: `nodes[${nodeAt('annual')}].when`, message: expect.stringMatching(/reads the UI state "period", which is not one of the state \(plan, open\)/) }]);
-    expect(await fields(withNode('annual', { when: { ref: { $state: 'plan' }, eq: 'yearly' } }))).toEqual([{ field: `nodes[${nodeAt('annual')}].when.eq`, message: expect.stringMatching(/"yearly" is not one of the options of "plan" \(monthly, annual\)/) }]);
-    expect(await fields(withNode('drawer', { when: { ref: { $state: 'open' }, eq: 'yes' } }))).toEqual([{ field: `nodes[${nodeAt('drawer')}].when.eq`, message: expect.stringMatching(/"open" is yes\/no: compare it with true or false/) }]);
-    expect(await fields(withNode('annualTab', { stateAction: { op: 'set', state: 'plan', value: 'yearly' } }))).toEqual([{ field: `nodes[${nodeAt('annualTab')}].stateAction`, message: expect.stringMatching(/"annualTab" sets "plan" to "yearly", which is not one of its options/) }]);
-    expect(await fields(withNode('annualTab', { stateAction: { op: 'toggle', state: 'plan' } }))).toEqual([{ field: `nodes[${nodeAt('annualTab')}].stateAction`, message: expect.stringMatching(/toggles the choice "plan"/) }]);
+    expect(await fields(withNode('annual', { when: { ref: { $state: 'period' }, eq: 'annual' } }))).toEqual([
+      {
+        field: `nodes[${nodeAt('annual')}].when`,
+        message: expect.stringMatching(/reads the UI state "period", which is not one of the state \(plan, open\)/)
+      }
+    ]);
+    expect(await fields(withNode('annual', { when: { ref: { $state: 'plan' }, eq: 'yearly' } }))).toEqual([
+      {
+        field: `nodes[${nodeAt('annual')}].when.eq`,
+        message: expect.stringMatching(/"yearly" is not one of the options of "plan" \(monthly, annual\)/)
+      }
+    ]);
+    expect(await fields(withNode('drawer', { when: { ref: { $state: 'open' }, eq: 'yes' } }))).toEqual([
+      { field: `nodes[${nodeAt('drawer')}].when.eq`, message: expect.stringMatching(/"open" is yes\/no: compare it with true or false/) }
+    ]);
+    expect(await fields(withNode('annualTab', { stateAction: { op: 'set', state: 'plan', value: 'yearly' } }))).toEqual([
+      {
+        field: `nodes[${nodeAt('annualTab')}].stateAction`,
+        message: expect.stringMatching(/"annualTab" sets "plan" to "yearly", which is not one of its options/)
+      }
+    ]);
+    expect(await fields(withNode('annualTab', { stateAction: { op: 'toggle', state: 'plan' } }))).toEqual([
+      { field: `nodes[${nodeAt('annualTab')}].stateAction`, message: expect.stringMatching(/toggles the choice "plan"/) }
+    ]);
     const states = planSwitch().state;
-    expect(await fields(planSwitch({ state: [...states, { type: 'boolean', name: 'plan', label: 'Again' }] }))).toEqual([{ field: 'state[2].name', message: '"plan" is listed twice' }]);
-    expect(await fields(planSwitch({ state: [{ type: 'boolean', name: 'heading', label: 'Heading' }, ...states] }))).toEqual([{ field: 'state[0].name', message: expect.stringMatching(/"heading" is already a property/) }]);
-    expect(await fields(planSwitch({ state: [{ ...states[0], initial: 'yearly' }, states[1]] }))).toEqual([{ field: 'state[0].initial', message: expect.stringMatching(/starts as "yearly", which is not one of its options/) }]);
-    expect(await fields(withNode('annual', { when: undefined, unless: { ref: { $state: 'plan' }, ne: 'yearly' } }))).toEqual([{ field: `nodes[${nodeAt('annual')}].unless.ne`, message: expect.stringMatching(/"yearly" is not one of the options of "plan"/) }]);
+    expect(await fields(planSwitch({ state: [...states, { type: 'boolean', name: 'plan', label: 'Again' }] }))).toEqual([
+      { field: 'state[2].name', message: '"plan" is listed twice' }
+    ]);
+    expect(await fields(planSwitch({ state: [{ type: 'boolean', name: 'heading', label: 'Heading' }, ...states] }))).toEqual([
+      { field: 'state[0].name', message: expect.stringMatching(/"heading" is already a property/) }
+    ]);
+    expect(await fields(planSwitch({ state: [{ ...states[0], initial: 'yearly' }, states[1]] }))).toEqual([
+      { field: 'state[0].initial', message: expect.stringMatching(/starts as "yearly", which is not one of its options/) }
+    ]);
+    expect(await fields(withNode('annual', { when: undefined, unless: { ref: { $state: 'plan' }, ne: 'yearly' } }))).toEqual([
+      { field: `nodes[${nodeAt('annual')}].unless.ne`, message: expect.stringMatching(/"yearly" is not one of the options of "plan"/) }
+    ]);
     // A drawer no yes/no state opens is the engine's to refuse, named by its node.
-    expect(await fields(withNode('drawer', { when: undefined }))).toEqual([{ field: `nodes[${nodeAt('drawer')}]`, message: expect.stringMatching(/no yes\/no UI state of the component opens/) }]);
+    expect(await fields(withNode('drawer', { when: undefined }))).toEqual([
+      { field: `nodes[${nodeAt('drawer')}]`, message: expect.stringMatching(/no yes\/no UI state of the component opens/) }
+    ]);
     expect(applies()).toBe(0);
     expect(Object.values(s.state.components).filter((d) => d.owner === 'project')).toEqual([]);
   });
@@ -1084,14 +1514,27 @@ describe('UI state in one call (#377)', () => {
     const { s, call } = await session();
     const made = await call(planSwitch());
     const definitionId = made.content.definitionId as string;
-    const plain = planSwitch().nodes.filter((n) => !['tabs', 'monthlyTab', 'annualTab', 'monthly', 'annual', 'more', 'drawer', 'monthlyPrice', 'annualPrice', 'terms'].includes(n.id)).map((n) => (n.id === 'root' ? { ...n, children: ['heading'] } : n));
+    const plain = planSwitch()
+      .nodes.filter(
+        (n) =>
+          !['tabs', 'monthlyTab', 'annualTab', 'monthly', 'annual', 'more', 'drawer', 'monthlyPrice', 'annualPrice', 'terms'].includes(n.id)
+      )
+      .map((n) => (n.id === 'root' ? { ...n, children: ['heading'] } : n));
     // Rebuilt with no word about its state, its tabs would vanish unseen: refused, naming the field to send.
     const silent = await call({ name: 'Plan switch', definitionId, properties: planSwitch().properties, nodes: plain });
     expect(silent.ok).toBe(false);
-    expect(silent.content.error.details.fields).toEqual([{ field: 'state', message: expect.stringMatching(/\(plan, open\)\. Send state again with the rebuild; an empty list removes it/) }]);
+    expect(silent.content.error.details.fields).toEqual([
+      { field: 'state', message: expect.stringMatching(/\(plan, open\)\. Send state again with the rebuild; an empty list removes it/) }
+    ]);
     // A rebuild that keeps the tabs and drops the drawer describes the state it keeps.
     const kept = await call(
-      planSwitch({ definitionId, state: [planSwitch().state[0]], nodes: planSwitch().nodes.filter((n) => !['more', 'drawer', 'terms'].includes(n.id)).map((n) => (n.id === 'root' ? { ...n, children: ['heading', 'tabs', 'monthly', 'annual'] } : n)) })
+      planSwitch({
+        definitionId,
+        state: [planSwitch().state[0]],
+        nodes: planSwitch()
+          .nodes.filter((n) => !['more', 'drawer', 'terms'].includes(n.id))
+          .map((n) => (n.id === 'root' ? { ...n, children: ['heading', 'tabs', 'monthly', 'annual'] } : n))
+      })
     );
     expect(kept.ok, JSON.stringify(kept.content)).toBe(true);
     expect(Object.keys(s.state.components[definitionId].state!)).toEqual(['plan']);
@@ -1108,10 +1551,19 @@ describe('UI state in one call (#377)', () => {
     const definitionId = made.content.definitionId as string;
     // Down to one button and its drawer, with the plan state given and kept unused; then a rebuild that leaves state out
     // keeps it and may read it again.
-    const drawerOnly = planSwitch().nodes.filter((n) => ['root', 'heading', 'more', 'drawer', 'terms'].includes(n.id)).map((n) => (n.id === 'root' ? { ...n, children: ['heading', 'more', 'drawer'] } : n));
+    const drawerOnly = planSwitch()
+      .nodes.filter((n) => ['root', 'heading', 'more', 'drawer', 'terms'].includes(n.id))
+      .map((n) => (n.id === 'root' ? { ...n, children: ['heading', 'more', 'drawer'] } : n));
     expect((await call(planSwitch({ definitionId, nodes: drawerOnly }))).ok).toBe(true);
-    const back = planSwitch().nodes.map((n) => (n.id === 'annual' ? { ...n, when: undefined, unless: { ref: { $state: 'plan' }, ne: 'annual' } } : n));
-    const unused = planSwitch({ definitionId, nodes: drawerOnly.filter((n) => !['more', 'drawer', 'terms'].includes(n.id)).map((n) => (n.id === 'root' ? { ...n, children: ['heading'] } : n)) });
+    const back = planSwitch().nodes.map((n) =>
+      n.id === 'annual' ? { ...n, when: undefined, unless: { ref: { $state: 'plan' }, ne: 'annual' } } : n
+    );
+    const unused = planSwitch({
+      definitionId,
+      nodes: drawerOnly
+        .filter((n) => !['more', 'drawer', 'terms'].includes(n.id))
+        .map((n) => (n.id === 'root' ? { ...n, children: ['heading'] } : n))
+    });
     expect((await call(unused)).ok).toBe(true);
     const reread = await call({ name: 'Plan switch', definitionId, properties: planSwitch().properties, nodes: back });
     expect(reread.ok, JSON.stringify(reread.content)).toBe(true);
@@ -1130,7 +1582,16 @@ describe('upsert_managed_component: reusing components the site already has (#11
       { kind: 'element', id: 'pill', tag: 'div', children: ['label'], styles: [{ property: 'paddingInline', value: tok('space.sm') }] },
       { kind: 'text', id: 'label', tag: 'span', text: { $prop: 'label' } }
     ],
-    variantAxes: [{ name: 'tone', label: 'Tone', options: [{ id: 'plain', label: 'Plain' }, { id: 'loud', label: 'Loud', styles: [{ nodeId: 'pill', property: 'background', value: tok('color.brand') }] }] }],
+    variantAxes: [
+      {
+        name: 'tone',
+        label: 'Tone',
+        options: [
+          { id: 'plain', label: 'Plain' },
+          { id: 'loud', label: 'Loud', styles: [{ nodeId: 'pill', property: 'background', value: tok('color.brand') }] }
+        ]
+      }
+    ],
     ...extra
   });
   /** A card that places the badge, showing its own badgeText property through it. */
@@ -1143,12 +1604,22 @@ describe('upsert_managed_component: reusing components the site already has (#11
     ],
     nodes: [
       { kind: 'element', id: 'root', tag: 'article', children: ['badge', 'title'] },
-      { kind: 'instance', id: 'badge', definitionId: badgeId, props: [{ name: 'label', value: { $prop: 'badgeText' } }], variants: [{ axis: 'tone', option: 'loud' }], styles: [{ property: 'marginBlockEnd', value: tok('space.sm') }] },
+      {
+        kind: 'instance',
+        id: 'badge',
+        definitionId: badgeId,
+        props: [{ name: 'label', value: { $prop: 'badgeText' } }],
+        variants: [{ axis: 'tone', option: 'loud' }],
+        styles: [{ property: 'marginBlockEnd', value: tok('space.sm') }]
+      },
       { kind: 'text', id: 'title', tag: 'h3', text: { $prop: 'title' } }
     ],
     ...extra
   });
-  const texts = (st: ProjectState, pageId: string) => renderedContent(st, st.pages[pageId]).filter((c) => c.kind === 'text').map((c) => c.value);
+  const texts = (st: ProjectState, pageId: string) =>
+    renderedContent(st, st.pages[pageId])
+      .filter((c) => c.kind === 'text')
+      .map((c) => c.value);
 
   it('places an existing component in a new design, bound to its properties, and the result renders and validates', async () => {
     const { s, call, home } = await session();
@@ -1158,7 +1629,13 @@ describe('upsert_managed_component: reusing components the site already has (#11
     expect(made.ok, JSON.stringify(made.content)).toBe(true);
     const def = s.state.components[made.content.definitionId];
     const inst = def.tree!.nodes.badge as InstanceNode;
-    expect(inst).toMatchObject({ kind: 'instance', definitionId: b.content.definitionId, props: { label: { $prop: 'badgeText' } }, variants: { tone: 'loud' }, overrides: { root: { base: { marginBlockEnd: { token: 'space.sm' } } } } });
+    expect(inst).toMatchObject({
+      kind: 'instance',
+      definitionId: b.content.definitionId,
+      props: { label: { $prop: 'badgeText' } },
+      variants: { tone: 'loud' },
+      overrides: { root: { base: { marginBlockEnd: { token: 'space.sm' } } } }
+    });
     expect(errors(s.state)).toEqual([]);
     compiles(s.state, made.content.definitionId);
     expect(texts(s.state, home)).toEqual(expect.arrayContaining(['Hot', 'Spring sale']));
@@ -1172,7 +1649,11 @@ describe('upsert_managed_component: reusing components the site already has (#11
     expect(texts(s.state, home)).not.toContain('Limited');
     // The badge gains a second line of text and a new style: the card shows both, through the same placement.
     const next = badge({ definitionId: badgeId });
-    next.nodes = [{ ...next.nodes[0], children: ['label', 'note'], styles: [{ property: 'paddingInline', value: tok('space.lg') }] }, next.nodes[1], { kind: 'text', id: 'note', tag: 'span', text: 'Limited' }];
+    next.nodes = [
+      { ...next.nodes[0], children: ['label', 'note'], styles: [{ property: 'paddingInline', value: tok('space.lg') }] },
+      next.nodes[1],
+      { kind: 'text', id: 'note', tag: 'span', text: 'Limited' }
+    ];
     const rebuilt = await call(next);
     expect(rebuilt.ok, JSON.stringify(rebuilt.content)).toBe(true);
     expect(texts(s.state, home)).toEqual(expect.arrayContaining(['Hot', 'Limited']));
@@ -1199,7 +1680,11 @@ describe('upsert_managed_component: reusing components the site already has (#11
     expect(fields(self.content)).toEqual(['nodes[1].definitionId']);
     expect(JSON.stringify(self.content)).toMatch(/cannot contain itself/);
     const loop = badge({ definitionId: badgeId });
-    loop.nodes = [{ ...loop.nodes[0], children: ['label', 'inner'] }, loop.nodes[1], { kind: 'instance', id: 'inner', definitionId: cardId }];
+    loop.nodes = [
+      { ...loop.nodes[0], children: ['label', 'inner'] },
+      loop.nodes[1],
+      { kind: 'instance', id: 'inner', definitionId: cardId }
+    ];
     const cycle = await call(loop);
     expect(fields(cycle.content)).toEqual(['nodes[2].definitionId']);
     expect(JSON.stringify(cycle.content)).toMatch(/already places it/);
@@ -1218,7 +1703,16 @@ describe('upsert_managed_component: reusing components the site already has (#11
     const bad = card(b.content.definitionId, {
       nodes: [
         { kind: 'element', id: 'root', tag: 'article', children: ['badge', 'title'] },
-        { kind: 'instance', id: 'badge', definitionId: b.content.definitionId, props: [{ name: 'colour', value: 'red' }, { name: 'label', value: { $item: 'name' } }], variants: [{ axis: 'tone', option: 'quiet' }] },
+        {
+          kind: 'instance',
+          id: 'badge',
+          definitionId: b.content.definitionId,
+          props: [
+            { name: 'colour', value: 'red' },
+            { name: 'label', value: { $item: 'name' } }
+          ],
+          variants: [{ axis: 'tone', option: 'quiet' }]
+        },
         { kind: 'text', id: 'title', tag: 'h3', text: { $prop: 'title' } }
       ]
     });
@@ -1226,7 +1720,12 @@ describe('upsert_managed_component: reusing components the site already has (#11
     expect(r.ok).toBe(false);
     expect(fields(r.content)).toEqual(['nodes[1].props[0].name', 'nodes[1].props[1].value', 'nodes[1].variants[0]']);
     // A property bound to one of a type the badge's cannot show is named by the engine, by the node.
-    const typed = card(b.content.definitionId, { properties: [{ type: 'boolean', name: 'badgeText', label: 'Badge', default: true }, { type: 'string', name: 'title', label: 'Title' }] });
+    const typed = card(b.content.definitionId, {
+      properties: [
+        { type: 'boolean', name: 'badgeText', label: 'Badge', default: true },
+        { type: 'string', name: 'title', label: 'Title' }
+      ]
+    });
     const t = await call(typed);
     expect(t.ok).toBe(false);
     expect(fields(t.content)).toEqual(['nodes[1]']);
@@ -1238,7 +1737,15 @@ describe('upsert_managed_component: reusing components the site already has (#11
     expect(fields(l.content)).toEqual(['nodes[1]']);
     // An item field inside a repeat of the design's own list is one a placement inside it can show.
     const listed = card(b.content.definitionId, {
-      properties: [{ type: 'list', name: 'offers', label: 'Offers', fields: [{ type: 'string', name: 'tag', label: 'Tag' }], default: [{ values: [{ field: 'tag', value: 'Sale' }] }] }],
+      properties: [
+        {
+          type: 'list',
+          name: 'offers',
+          label: 'Offers',
+          fields: [{ type: 'string', name: 'tag', label: 'Tag' }],
+          default: [{ values: [{ field: 'tag', value: 'Sale' }] }]
+        }
+      ],
       nodes: [
         { kind: 'element', id: 'root', tag: 'ul', children: ['offers'] },
         { kind: 'repeat', id: 'offers', list: 'offers', children: ['item'] },
@@ -1253,13 +1760,37 @@ describe('upsert_managed_component: reusing components the site already has (#11
 
   it('keeps through a rebuild what a placed component holds that the call leaves out, and refuses one whose slot holds content', async () => {
     const { s, call } = await session();
-    const b = await call(badge({ slots: [{ name: 'extra', label: 'Extra', primitives: ['text'] }], nodes: [...badge().nodes.map((n: Record<string, any>) => (n.id === 'pill' ? { ...n, children: ['label', 'extra'] } : n)), { kind: 'slot', id: 'extra', slot: 'extra' }] }));
+    const b = await call(
+      badge({
+        slots: [{ name: 'extra', label: 'Extra', primitives: ['text'] }],
+        nodes: [
+          ...badge().nodes.map((n: Record<string, any>) => (n.id === 'pill' ? { ...n, children: ['label', 'extra'] } : n)),
+          { kind: 'slot', id: 'extra', slot: 'extra' }
+        ]
+      })
+    );
     const badgeId = b.content.definitionId as string;
     const c = await call(card(badgeId));
     const cardId = c.content.definitionId as string;
     const owner = { kind: 'component' as const, id: cardId };
     // A style on the badge's inner part, which the tool has no field for, set by hand.
-    const r = await s.apply({ operations: [{ type: 'component.setPart', definitionId: badgeId, partId: 'label', nodeId: 'label', label: 'Label' }, { type: 'node.setStyle', owner, nodeId: 'badge', partId: 'label', scope: 'base', property: 'color', value: { token: 'color.brand' } }] }, { label: 'Style' });
+    const r = await s.apply(
+      {
+        operations: [
+          { type: 'component.setPart', definitionId: badgeId, partId: 'label', nodeId: 'label', label: 'Label' },
+          {
+            type: 'node.setStyle',
+            owner,
+            nodeId: 'badge',
+            partId: 'label',
+            scope: 'base',
+            property: 'color',
+            value: { token: 'color.brand' }
+          }
+        ]
+      },
+      { label: 'Style' }
+    );
     expect(r.ok, JSON.stringify(r.error)).toBe(true);
     // A long label set by hand, which a read shows shortened.
     const long = 'Limited offer '.repeat(20).trim();
@@ -1280,7 +1811,10 @@ describe('upsert_managed_component: reusing components the site already has (#11
     const inst = s.state.components[cardId].tree!.nodes.badge as InstanceNode;
     expect(inst.props.label).toBe(long);
     expect(inst.variants).toEqual({ tone: 'loud' });
-    expect(inst.overrides).toEqual({ root: { base: { marginBlockEnd: { token: 'space.sm' } } }, label: { base: { color: { token: 'color.brand' } } } });
+    expect(inst.overrides).toEqual({
+      root: { base: { marginBlockEnd: { token: 'space.sm' } } },
+      label: { base: { color: { token: 'color.brand' } } }
+    });
     // Another component at the same node ID is a new placement: none of the badge's values or styles go with it.
     const other = await call(badge({ name: 'Ribbon' }));
     const swapped = card(badgeId, { definitionId: cardId });
@@ -1297,7 +1831,10 @@ describe('upsert_managed_component: reusing components the site already has (#11
     const reset = await call(again);
     expect(reset.ok, JSON.stringify(reset.content)).toBe(true);
     // Content placed in its slot lives in the card's design, which a rebuild replaces whole: refused, never dropped.
-    const filled = await s.apply({ operations: [{ type: 'node.insert', owner, parentId: 'badge', slot: 'extra', primitive: 'paragraph', text: 'Ends Friday' }] }, { label: 'Fill' });
+    const filled = await s.apply(
+      { operations: [{ type: 'node.insert', owner, parentId: 'badge', slot: 'extra', primitive: 'paragraph', text: 'Ends Friday' }] },
+      { label: 'Fill' }
+    );
     expect(filled.ok, JSON.stringify(filled.error)).toBe(true);
     const refused = await call(again);
     expect(refused.ok).toBe(false);
@@ -1308,7 +1845,9 @@ describe('upsert_managed_component: reusing components the site already has (#11
   it('fits the strict schema a constrained model is held to', () => {
     const strict = toStrictSchema(managedComponentSchema());
     expect(accepts(strict, JSON.parse(JSON.stringify(card('proj.badge-abcde'))))).toBe(true);
-    expect(accepts(strict, { name: 'X', nodes: [{ kind: 'instance', id: 'b', definitionId: 'proj.badge-abcde', children: ['x'] }] })).toBe(false);
+    expect(accepts(strict, { name: 'X', nodes: [{ kind: 'instance', id: 'b', definitionId: 'proj.badge-abcde', children: ['x'] }] })).toBe(
+      false
+    );
   });
 });
 
@@ -1354,7 +1893,11 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     const inst = s.state.components[definitionId].tree!.nodes.stat as InstanceNode;
     expect(inst).toMatchObject({ kind: 'instance', definitionId: BLOCK, props: { value: '12' } });
     // A row with no part styles the placement as a whole; the others style the parts they name.
-    expect(inst.overrides).toEqual({ root: { base: { marginBlockStart: tok('space.md') } }, value: { base: { color: tok('color.brand') } }, label: { desktop: { color: tok('color.brand') } } });
+    expect(inst.overrides).toEqual({
+      root: { base: { marginBlockStart: tok('space.md') } },
+      value: { base: { color: tok('color.brand') } },
+      label: { desktop: { color: tok('color.brand') } }
+    });
     expect(s.state.pages[home].nodes[placed.nodeId]).toMatchObject({ kind: 'instance', definitionId });
     expect(errors(s.state)).toEqual([]);
     compiles(s.state, definitionId);
@@ -1386,7 +1929,14 @@ describe('upsert_managed_component: placing and styling a theme block the projec
   it('names a part, a component or a style the block cannot take by its row, installing nothing', async () => {
     const { s, call, applies } = await session();
     const before = applies();
-    const part = await call(band({ styles: [{ property: 'color', value: tok('color.brand') }, { part: 'heading', property: 'color', value: tok('color.brand') }] }));
+    const part = await call(
+      band({
+        styles: [
+          { property: 'color', value: tok('color.brand') },
+          { part: 'heading', property: 'color', value: tok('color.brand') }
+        ]
+      })
+    );
     expect(part.ok).toBe(false);
     expect(fields(part.content)).toEqual(['nodes[2].styles[1].part']);
     expect(JSON.stringify(part.content)).toMatch(/has no part \\"heading\\"/);
@@ -1400,7 +1950,15 @@ describe('upsert_managed_component: placing and styling a theme block the projec
       expect(JSON.stringify(r.content)).toMatch(/by its definitionId .* or by its componentId/);
     }
     // Two rules for the same size of one part, named by the second's own row.
-    const twice = await call(band({ styles: [{ part: 'value', property: 'color', value: tok('color.brand') }, { part: 'label', property: 'color', value: tok('color.text') }, { part: 'value', property: 'color', value: tok('color.text') }] }));
+    const twice = await call(
+      band({
+        styles: [
+          { part: 'value', property: 'color', value: tok('color.brand') },
+          { part: 'label', property: 'color', value: tok('color.text') },
+          { part: 'value', property: 'color', value: tok('color.text') }
+        ]
+      })
+    );
     expect(fields(twice.content)).toEqual(['nodes[2].styles[2]']);
     // A token the site does not have is the engine's to find, once the block is installed on the trial copy.
     const token = await call(band({ styles: [{ part: 'value', property: 'color', value: tok('color.nothing') }] }));
@@ -1424,12 +1982,27 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     // Sent again by its definitionId now that the site has it, with one rule changed and the others left out.
     // An explicit root part is the placement as a whole, as a row with no part is.
     const again = await call(
-      band({ componentId: undefined, definitionId: BLOCK, props: undefined, styles: [{ part: 'value', property: 'color', value: tok('color.text') }, { part: 'root', property: 'paddingBlock', value: tok('space.sm') }] }, { definitionId })
+      band(
+        {
+          componentId: undefined,
+          definitionId: BLOCK,
+          props: undefined,
+          styles: [
+            { part: 'value', property: 'color', value: tok('color.text') },
+            { part: 'root', property: 'paddingBlock', value: tok('space.sm') }
+          ]
+        },
+        { definitionId }
+      )
     );
     expect(again.ok, JSON.stringify(again.content)).toBe(true);
     const inst = s.state.components[definitionId].tree!.nodes.stat as InstanceNode;
     expect(inst.props.value).toBe('12');
-    expect(inst.overrides).toEqual({ root: { base: { marginBlockStart: tok('space.md'), paddingBlock: tok('space.sm') } }, value: { base: { color: tok('color.text') } }, label: { desktop: { color: tok('color.brand') } } });
+    expect(inst.overrides).toEqual({
+      root: { base: { marginBlockStart: tok('space.md'), paddingBlock: tok('space.sm') } },
+      value: { base: { color: tok('color.text') } },
+      label: { desktop: { color: tok('color.brand') } }
+    });
     const rootBound = await call(band({ styles: [{ part: 'root', property: 'color', value: { $prop: 'heading' } }] }, { definitionId }));
     expect(fields(rootBound.content)).toEqual(['nodes[2].styles[0].value']);
     // By its componentId again: the same placement, so it keeps what it holds.
@@ -1448,7 +2021,11 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     expect(accepts(focused, JSON.parse(JSON.stringify(whole({ componentId: undefined, definitionId: BLOCK }))))).toBe(true);
     expect(accepts(focused, JSON.parse(JSON.stringify(whole({}))))).toBe(true);
     expect(accepts(focused, JSON.parse(JSON.stringify(band())))).toBe(false);
-    const partStyled = band({ componentId: undefined, definitionId: BLOCK, styles: [{ part: 'value', property: 'color', value: tok('color.text') }] });
+    const partStyled = band({
+      componentId: undefined,
+      definitionId: BLOCK,
+      styles: [{ part: 'value', property: 'color', value: tok('color.text') }]
+    });
     expect(accepts(focused, JSON.parse(JSON.stringify(partStyled)))).toBe(false);
     expect(MANAGED_COMPONENT_FOCUSED_DESCRIPTION).not.toContain('a style row may name one of its parts');
     expect(MANAGED_COMPONENT_FOCUSED_DESCRIPTION).toContain('componentId "block.table"');

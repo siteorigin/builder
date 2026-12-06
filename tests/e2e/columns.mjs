@@ -17,7 +17,8 @@ const frame = await createProject(win, { name: 'Column Studio', parentDir: join(
 await win.evaluate(() => {
   window.__columnShownRevisions = [];
   window.addEventListener('message', (event) => {
-    if (event.data?.type === 'revisionApplied' && Number.isSafeInteger(event.data.payload?.revision)) window.__columnShownRevisions.push(event.data.payload.revision);
+    if (event.data?.type === 'revisionApplied' && Number.isSafeInteger(event.data.payload?.revision))
+      window.__columnShownRevisions.push(event.data.payload.revision);
   });
 });
 
@@ -29,10 +30,14 @@ const page = async () => {
 const owner = async () => ({ kind: 'page', id: (await snapshot()).site.homePageId });
 /** Changes History holds, applied (it trims old ones by size, which none of these reach). */
 const applied = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).length);
-const shown = () => eventually(async () => {
-  const revision = await win.evaluate(async () => (await window.builder.project.snapshot()).revision);
-  assert.ok(await win.evaluate((at) => window.__columnShownRevisions.includes(at), revision), `the canvas has shown revision ${revision}`);
-}, 30000);
+const shown = () =>
+  eventually(async () => {
+    const revision = await win.evaluate(async () => (await window.builder.project.snapshot()).revision);
+    assert.ok(
+      await win.evaluate((at) => window.__columnShownRevisions.includes(at), revision),
+      `the canvas has shown revision ${revision}`
+    );
+  }, 30000);
 /** The chip on the canvas names what is selected ("Columns actions"); none shows with nothing selected. */
 const chip = () => win.locator('.ov-chip:not(.editing)');
 const selected = async () => ((await chip().count()) ? await chip().first().getAttribute('aria-label') : null);
@@ -41,7 +46,10 @@ const openInsert = async () => {
   if ((await panel.locator('.insert-group[data-group="basics"]').count()) === 0) await win.locator('.rail [aria-label="Insert"]').click();
   await panel.locator('.insert-group[data-group="basics"]').waitFor();
 };
-const tile = (label) => panel.locator('.insert-tile.basic', { has: win.locator('strong', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
+const tile = (label) =>
+  panel.locator('.insert-tile.basic', {
+    has: win.locator('strong', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) })
+  });
 const at = (id) => frame.locator(`[data-so-node="${id}"]`).first();
 /** The element's box in the page, and whether the canvas frames it as an empty container. */
 const boxOf = (id) =>
@@ -60,13 +68,20 @@ const clickMiddle = async (locator) => {
   const scale = box.width / p.width;
   await win.mouse.click(box.x + p.x * scale, box.y + p.y * scale);
 };
-const undo = () => win.locator('.toolbar').getByRole('button', { name: /^Undo\b/ }).click();
+const undo = () =>
+  win
+    .locator('.toolbar')
+    .getByRole('button', { name: /^Undo\b/ })
+    .click();
 
 try {
   step('Insert offers the column layouts below the theme’s sections, beside the Row and the Grid');
   await openInsert();
   const groups = await panel.locator('.insert-group').evaluateAll((els) => els.map((g) => g.dataset.group ?? g.dataset.kind));
-  assert.ok(groups.indexOf('columns') >= 0 && groups.indexOf('columns') > groups.lastIndexOf('section'), `the column layouts come after the sections: ${groups}`);
+  assert.ok(
+    groups.indexOf('columns') >= 0 && groups.indexOf('columns') > groups.lastIndexOf('section'),
+    `the column layouts come after the sections: ${groups}`
+  );
   const columnTiles = await panel.locator('.insert-group[data-group="columns"] .insert-tile strong').allInnerTexts();
   assert.deepEqual(columnTiles, ['2 columns', '3 columns', 'Bento grid', 'Sidebar + main', 'Asymmetric split', 'Row', 'Grid']);
   await panel.locator('.insert-group[data-group="columns"]').screenshot({ path: join(OUT, 'column-layouts.png') });
@@ -98,7 +113,9 @@ try {
   }, 30000);
   await win.screenshot({ path: join(OUT, 'two-columns.png') });
 
-  step('Insert fills the selected first column; a plain click on the second selects it, and Insert fills that: one change, and one Undo, each');
+  step(
+    'Insert fills the selected first column; a plain click on the second selects it, and Insert fills that: one change, and one Undo, each'
+  );
   const fill = async (column, label, tag, click) => {
     if (click) await clickMiddle(at(column));
     const name = (await page()).nodes[column].name;
@@ -113,20 +130,36 @@ try {
       return c.id;
     }, 30000);
     await eventually(async () => assert.equal(await applied(), n + 1, 'one change'), 15000);
-    await eventually(async () => assert.equal(await at(column).evaluate((el, id) => !!el.querySelector(`[data-so-node="${id}"]`), child), true, `${label} shows inside ${name}`), 30000);
+    await eventually(
+      async () =>
+        assert.equal(
+          await at(column).evaluate((el, id) => !!el.querySelector(`[data-so-node="${id}"]`), child),
+          true,
+          `${label} shows inside ${name}`
+        ),
+      30000
+    );
     return child;
   };
   await openInsert();
   await fill(left, 'Heading', 'h2', false);
   await fill(right, 'Paragraph', 'p', true);
   assert.deepEqual((await page()).nodes[gridId].children, columns, 'the Grid still holds just its two columns');
-  await eventually(async () => assert.deepEqual([(await boxOf(left)).framed, (await boxOf(right)).framed], [null, null], 'filled columns lose their frames'), 30000);
+  await eventually(
+    async () =>
+      assert.deepEqual([(await boxOf(left)).framed, (await boxOf(right)).framed], [null, null], 'filled columns lose their frames'),
+    30000
+  );
   await win.screenshot({ path: join(OUT, 'two-columns-filled.png') });
 
   await undo();
   await eventually(async () => {
     const p = await page();
-    assert.deepEqual([p.nodes[left].children.length, p.nodes[right].children.length], [1, 0], 'the first Undo empties the right column alone');
+    assert.deepEqual(
+      [p.nodes[left].children.length, p.nodes[right].children.length],
+      [1, 0],
+      'the first Undo empties the right column alone'
+    );
   }, 15000);
   await eventually(async () => assert.equal((await boxOf(right)).framed, 'Column 2', 'and it is framed again'), 30000);
   await undo();
@@ -198,17 +231,27 @@ try {
     const n = await applied();
     const roots = (await page()).rootIds.length;
     await tile(starter.tile).click();
-    const { gridId: grid, cells, sectionId: section } = await eventually(async () => {
+    const {
+      gridId: grid,
+      cells,
+      sectionId: section
+    } = await eventually(async () => {
       const p = await page();
       const g = Object.values(p.nodes).find((x) => x.kind === 'element' && x.name === starter.tile);
       assert.ok(g, `the ${starter.tile} is on the page`);
-      assert.deepEqual(g.children.map((id) => p.nodes[id].name), starter.cells);
+      assert.deepEqual(
+        g.children.map((id) => p.nodes[id].name),
+        starter.cells
+      );
       const s = Object.values(p.nodes).find((x) => x.kind === 'instance' && x.slots?.content?.includes(g.id));
       assert.ok(s, 'in a new Section');
       return { gridId: g.id, cells: g.children, sectionId: s.id };
     }, 30000);
     await eventually(async () => assert.equal(await applied(), n + 1, 'one change'), 15000);
-    await eventually(async () => assert.equal(await selected(), `${starter.cells[0]} actions`, 'the first cell is selected, ready to fill'), 15000);
+    await eventually(
+      async () => assert.equal(await selected(), `${starter.cells[0]} actions`, 'the first cell is selected, ready to fill'),
+      15000
+    );
     await eventually(async () => {
       const b = await boxes(cells);
       for (const [name, box] of Object.entries(b)) {
@@ -225,19 +268,32 @@ try {
     await fill(cells[1], 'Paragraph', 'p', true);
     await eventually(async () => {
       const b = await boxes(cells);
-      assert.deepEqual(Object.values(b).map((x) => x.framed), starter.cells.map((cell, i) => (i < 2 ? null : cell)), 'filled cells lose their frames, the empty ones keep theirs');
+      assert.deepEqual(
+        Object.values(b).map((x) => x.framed),
+        starter.cells.map((cell, i) => (i < 2 ? null : cell)),
+        'filled cells lose their frames, the empty ones keep theirs'
+      );
     }, 30000);
 
     step(`${starter.tile}: one column on phones, the cells one above the other in order`);
     await showAt('Phone');
     await eventually(async () => {
-      assert.deepEqual(await at(grid).evaluate((el) => [getComputedStyle(el).display, getComputedStyle(el).gridTemplateColumns.split(' ').length]), ['grid', 1], 'one column');
+      assert.deepEqual(
+        await at(grid).evaluate((el) => [getComputedStyle(el).display, getComputedStyle(el).gridTemplateColumns.split(' ').length]),
+        ['grid', 1],
+        'one column'
+      );
       const list = Object.values(await boxes(cells));
       for (let i = 1; i < list.length; i++) {
         near(list[i].x, list[0].x, 'stacked at the same edge', 2);
         assert.ok(list[i].y >= list[i - 1].y + list[i - 1].height, `each below the last: ${JSON.stringify(list)}`);
       }
-      if (starter.tile === 'Sidebar + main') assert.equal(await at(cells[1]).evaluate((el) => getComputedStyle(el).position), 'static', 'the sidebar scrolls with the page on phones');
+      if (starter.tile === 'Sidebar + main')
+        assert.equal(
+          await at(cells[1]).evaluate((el) => getComputedStyle(el).position),
+          'static',
+          'the sidebar scrolls with the page on phones'
+        );
     }, 30000);
     await win.screenshot({ path: join(OUT, `${starter.tile.replace(/\W+/g, '-').toLowerCase()}-phone.png`) });
     await showAt('Desktop');
@@ -246,7 +302,13 @@ try {
     if (starter.tile === 'Sidebar + main') {
       step('Sidebar + main: the sidebar stays pinned below the site header while a long main column scrolls past');
       const tall = await win.evaluate(
-        async ({ host, main }) => (await window.builder.project.apply({ operations: [{ type: 'node.setStyle', owner: host, nodeId: main, scope: 'base', property: 'minHeight', value: '2400px' }] }, { label: 'Long main column' })).ok,
+        async ({ host, main }) =>
+          (
+            await window.builder.project.apply(
+              { operations: [{ type: 'node.setStyle', owner: host, nodeId: main, scope: 'base', property: 'minHeight', value: '2400px' }] },
+              { label: 'Long main column' }
+            )
+          ).ok,
         { host: await owner(), main: cells[0] }
       );
       assert.ok(tall);
@@ -294,7 +356,11 @@ try {
     }
     await eventually(async () => {
       const p = await page();
-      assert.deepEqual(cells.map((id) => p.nodes[id].children.length), starter.cells.map(() => 0), 'the cells are empty again');
+      assert.deepEqual(
+        cells.map((id) => p.nodes[id].children.length),
+        starter.cells.map(() => 0),
+        'the cells are empty again'
+      );
     }, 15000);
     await undo();
     await eventually(async () => {
@@ -322,7 +388,14 @@ try {
     const [one, two] = r.results.map((x) => x.nodeId);
     const fill = await window.builder.project.apply(
       {
-        operations: [one, one, two].map((id, i) => ({ type: 'node.insert', owner: host, parentId: id, slot: 'content', primitive: 'paragraph', text: ['Narrow side', 'Wide side', 'Other section'][i] }))
+        operations: [one, one, two].map((id, i) => ({
+          type: 'node.insert',
+          owner: host,
+          parentId: id,
+          slot: 'content',
+          primitive: 'paragraph',
+          text: ['Narrow side', 'Wide side', 'Other section'][i]
+        }))
       },
       { label: 'Fill them' }
     );
@@ -351,7 +424,12 @@ try {
   await eventually(async () => {
     const css = await inner.evaluate((el) => {
       const s = getComputedStyle(el);
-      return { display: s.display, tracks: s.gridTemplateColumns.split(' ').map(parseFloat), rowGap: parseFloat(s.rowGap), columnGap: parseFloat(s.columnGap) };
+      return {
+        display: s.display,
+        tracks: s.gridTemplateColumns.split(' ').map(parseFloat),
+        rowGap: parseFloat(s.rowGap),
+        columnGap: parseFloat(s.columnGap)
+      };
     });
     assert.equal(css.display, 'grid', JSON.stringify(css));
     assert.equal(css.tracks.length, 2, JSON.stringify(css));
@@ -360,7 +438,12 @@ try {
   }, 30000);
   await eventually(async () => {
     const p = await page();
-    assert.deepEqual(p.nodes[made.one].overrides?.container?.base, { layout: 'grid', gridTemplate: '1fr 2fr', rowGap: { token: 'space.xl' }, columnGap: { token: 'space.sm' } });
+    assert.deepEqual(p.nodes[made.one].overrides?.container?.base, {
+      layout: 'grid',
+      gridTemplate: '1fr 2fr',
+      rowGap: { token: 'space.xl' },
+      columnGap: { token: 'space.sm' }
+    });
     assert.equal(p.nodes[made.two].overrides, undefined, 'the other Section keeps its own layout');
   }, 15000);
   await eventually(async () => assert.match(await columnLayout.locator('.section-head').innerText(), /(^|\D)4 changes/), 15000);
@@ -380,29 +463,61 @@ try {
   step('a grid item shows Column start, Column span and Row span in Layout with every group closed; an item outside a grid does not');
   // The shipped Section is code; grid-child inspection follows the editable tree of a managed Section.
   const gridMade = await win.evaluate(async (host) => {
-    const def = await window.builder.project.apply({ operations: [{ type: 'component.upsert', name: 'Grid Section', properties: {},
-      slots: { content: { label: 'Content' } },
-      parts: { container: { nodeId: 'container', label: 'Container' } },
-      nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['container'] },
-        { kind: 'element', id: 'container', tag: 'div', styles: { base: { layout: 'grid', columns: 2 } }, children: ['content'] },
-        { kind: 'slot', id: 'content', slot: 'content' }] }] }, { label: 'Make grid section' });
+    const def = await window.builder.project.apply(
+      {
+        operations: [
+          {
+            type: 'component.upsert',
+            name: 'Grid Section',
+            properties: {},
+            slots: { content: { label: 'Content' } },
+            parts: { container: { nodeId: 'container', label: 'Container' } },
+            nodes: [
+              { kind: 'element', id: 'root', tag: 'section', children: ['container'] },
+              { kind: 'element', id: 'container', tag: 'div', styles: { base: { layout: 'grid', columns: 2 } }, children: ['content'] },
+              { kind: 'slot', id: 'content', slot: 'content' }
+            ]
+          }
+        ]
+      },
+      { label: 'Make grid section' }
+    );
     if (!def.ok) throw new Error(def.error?.message);
-    const placed = await window.builder.project.apply({ operations: [
-      { type: 'node.insert', owner: host, parentId: null, definitionId: def.results[0].definitionId },
-      { type: 'node.insert', owner: host, parentId: null, definitionId: def.results[0].definitionId }
-    ] }, { label: 'Place grid sections' });
+    const placed = await window.builder.project.apply(
+      {
+        operations: [
+          { type: 'node.insert', owner: host, parentId: null, definitionId: def.results[0].definitionId },
+          { type: 'node.insert', owner: host, parentId: null, definitionId: def.results[0].definitionId }
+        ]
+      },
+      { label: 'Place grid sections' }
+    );
     if (!placed.ok) throw new Error(placed.error?.message);
     const [one, two] = placed.results.map((r) => r.nodeId);
-    const plain = await window.builder.project.apply({ operations: [{ type: 'node.setStyle', owner: host, nodeId: two, partId: 'container', scope: 'base', property: 'layout', value: 'stack' }] }, { label: 'Keep second section stacked' });
+    const plain = await window.builder.project.apply(
+      {
+        operations: [
+          { type: 'node.setStyle', owner: host, nodeId: two, partId: 'container', scope: 'base', property: 'layout', value: 'stack' }
+        ]
+      },
+      { label: 'Keep second section stacked' }
+    );
     if (!plain.ok) throw new Error(plain.error?.message);
-    const filled = await window.builder.project.apply({ operations: [
-      { type: 'node.insert', owner: host, parentId: one, slot: 'content', primitive: 'paragraph', text: 'Grid item' },
-      { type: 'node.insert', owner: host, parentId: two, slot: 'content', primitive: 'paragraph', text: 'Other item' }
-    ] }, { label: 'Fill grid sections' });
+    const filled = await window.builder.project.apply(
+      {
+        operations: [
+          { type: 'node.insert', owner: host, parentId: one, slot: 'content', primitive: 'paragraph', text: 'Grid item' },
+          { type: 'node.insert', owner: host, parentId: two, slot: 'content', primitive: 'paragraph', text: 'Other item' }
+        ]
+      },
+      { label: 'Fill grid sections' }
+    );
     if (!filled.ok) throw new Error(filled.error?.message);
     return { one, two, first: filled.results[0].nodeId, other: filled.results[1].nodeId };
   }, host);
-  const spanRows = inspector.locator('.style-group[data-group="layout"] .style-row:is([data-prop="columnStart"], [data-prop="columnSpan"], [data-prop="rowSpan"])');
+  const spanRows = inspector.locator(
+    '.style-group[data-group="layout"] .style-row:is([data-prop="columnStart"], [data-prop="columnSpan"], [data-prop="rowSpan"])'
+  );
   /** Selects a paragraph inside the Section already selected, or inside another one. */
   const pick = async (section, id) => {
     const branch = layer(section);

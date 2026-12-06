@@ -6,7 +6,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools, seededHostToolsLock } from '../../src/main/runtime/host-tools';
+import {
+  hostToolSpecs,
+  hostToolsFailure,
+  hostToolsLockProblem,
+  hostToolsOf,
+  hostToolsResolvedProblem,
+  missingHostTools,
+  seededHostToolsLock
+} from '../../src/main/runtime/host-tools';
 import { HOST_TOOL_PINS } from '../../src/shared/starter-packages';
 
 /** The starter's package.json, as a new project has it. */
@@ -47,13 +55,18 @@ describe('a host’s build tools (#3820)', () => {
   });
 
   it('asks npm for each at the exact version SiteOrigin Builder pins', () => {
-    expect(hostToolSpecs(['@sveltejs/adapter-cloudflare', 'wrangler'])).toEqual([`@sveltejs/adapter-cloudflare@${HOST_TOOL_PINS['@sveltejs/adapter-cloudflare']}`, `wrangler@${HOST_TOOL_PINS.wrangler}`]);
-    for (const host of ['vercel', 'netlify', 'cloudflare'] as const) expect(hostToolSpecs(hostToolsOf(host))).toHaveLength(hostToolsOf(host).length);
+    expect(hostToolSpecs(['@sveltejs/adapter-cloudflare', 'wrangler'])).toEqual([
+      `@sveltejs/adapter-cloudflare@${HOST_TOOL_PINS['@sveltejs/adapter-cloudflare']}`,
+      `wrangler@${HOST_TOOL_PINS.wrangler}`
+    ]);
+    for (const host of ['vercel', 'netlify', 'cloudflare'] as const)
+      expect(hostToolSpecs(hostToolsOf(host))).toHaveLength(hostToolsOf(host).length);
     expect(() => hostToolSpecs(['left-pad'])).toThrow(/no version of left-pad/);
     // Inherited names are no pins.
     expect(() => hostToolSpecs(['toString'])).toThrow(/no version of toString/);
     expect(() => hostToolSpecs(['wrangler'], { wrangler: '^4.0.0' })).toThrow(/no version of wrangler/);
-    for (const bad of ['4.0.0-..', '04.1.0', '4.1', '4.1.0-']) expect(() => hostToolSpecs(['wrangler'], { wrangler: bad }), bad).toThrow(/no version of wrangler/);
+    for (const bad of ['4.0.0-..', '04.1.0', '4.1', '4.1.0-'])
+      expect(() => hostToolSpecs(['wrangler'], { wrangler: bad }), bad).toThrow(/no version of wrangler/);
     expect(hostToolSpecs(['wrangler'], { wrangler: '4.169.0-beta.1+build.5' })).toEqual(['wrangler@4.169.0-beta.1+build.5']);
   });
 
@@ -67,7 +80,11 @@ describe('a host’s build tools (#3820)', () => {
     expect(seeded.name).toBe(JSON.parse(starterLock).name);
     // The author's own version of a package stays, and nothing of the reference's goes under it.
     const mine = JSON.parse(starterLock);
-    mine.packages['node_modules/@cloudflare/vite-plugin'] = { version: '0.1.0', resolved: 'https://registry.npmjs.org/@cloudflare/vite-plugin/-/vite-plugin-0.1.0.tgz', integrity: 'sha512-mine' };
+    mine.packages['node_modules/@cloudflare/vite-plugin'] = {
+      version: '0.1.0',
+      resolved: 'https://registry.npmjs.org/@cloudflare/vite-plugin/-/vite-plugin-0.1.0.tgz',
+      integrity: 'sha512-mine'
+    };
     const nested = Object.keys(ref).find((p) => p.startsWith('node_modules/') && p.includes('/node_modules/', 'node_modules/'.length));
     const kept = JSON.parse(seededHostToolsLock(JSON.stringify(mine), reference)).packages;
     expect(kept['node_modules/@cloudflare/vite-plugin']).toEqual(mine.packages['node_modules/@cloudflare/vite-plugin']);
@@ -86,7 +103,8 @@ describe('a host’s build tools (#3820)', () => {
     same.packages[parent] = ref[parent];
     expect(JSON.parse(seededHostToolsLock(JSON.stringify(same), reference)).packages[nested!]).toEqual(ref[nested!]);
     // What can't be read, or holds no list of its packages, is left as it is.
-    for (const lock of ['', 'not json', JSON.stringify({ lockfileVersion: 1, dependencies: {} })]) expect(seededHostToolsLock(lock, reference)).toBe(lock);
+    for (const lock of ['', 'not json', JSON.stringify({ lockfileVersion: 1, dependencies: {} })])
+      expect(seededHostToolsLock(lock, reference)).toBe(lock);
     expect(seededHostToolsLock(starterLock, 'not json')).toBe(starterLock);
   });
 
@@ -144,23 +162,79 @@ describe('a host’s build tools (#3820)', () => {
     const lock = (packages: Record<string, object>) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...packages } });
     const kit = { version: '3.4.1', resolved: 'https://registry.npmjs.org/@sveltejs/kit/-/kit-3.4.1.tgz', integrity: 'sha512-kit' };
     const before = lock({ 'node_modules/@sveltejs/kit': kit });
-    const adapter = { version: '7.0.5', resolved: 'https://registry.npmjs.org/@sveltejs/adapter-vercel/-/adapter-vercel-7.0.5.tgz', integrity: 'sha512-a' };
-    expect(hostToolsLockProblem('vercel', before, lock({ 'node_modules/@sveltejs/kit': kit, 'node_modules/@sveltejs/adapter-vercel': adapter }))).toBeNull();
-    const elsewhere = lock({ 'node_modules/@sveltejs/kit': kit, 'node_modules/@sveltejs/adapter-vercel': { ...adapter, resolved: 'https://npm.example.com/@sveltejs/adapter-vercel/-/adapter-vercel-7.0.5.tgz' } });
-    expect(hostToolsLockProblem('vercel', before, elsewhere)).toMatch(/^npm would get @sveltejs\/adapter-vercel from somewhere other than the public npm registry.*Add @sveltejs\/adapter-vercel to package.json yourself/);
-    expect(hostToolsLockProblem('vercel', before, lock({ 'node_modules/@sveltejs/kit': kit, 'node_modules/@sveltejs/adapter-vercel': { ...adapter, integrity: undefined } }))).toMatch(/other than the public npm registry/);
+    const adapter = {
+      version: '7.0.5',
+      resolved: 'https://registry.npmjs.org/@sveltejs/adapter-vercel/-/adapter-vercel-7.0.5.tgz',
+      integrity: 'sha512-a'
+    };
+    expect(
+      hostToolsLockProblem('vercel', before, lock({ 'node_modules/@sveltejs/kit': kit, 'node_modules/@sveltejs/adapter-vercel': adapter }))
+    ).toBeNull();
+    const elsewhere = lock({
+      'node_modules/@sveltejs/kit': kit,
+      'node_modules/@sveltejs/adapter-vercel': {
+        ...adapter,
+        resolved: 'https://npm.example.com/@sveltejs/adapter-vercel/-/adapter-vercel-7.0.5.tgz'
+      }
+    });
+    expect(hostToolsLockProblem('vercel', before, elsewhere)).toMatch(
+      /^npm would get @sveltejs\/adapter-vercel from somewhere other than the public npm registry.*Add @sveltejs\/adapter-vercel to package.json yourself/
+    );
+    expect(
+      hostToolsLockProblem(
+        'vercel',
+        before,
+        lock({ 'node_modules/@sveltejs/kit': kit, 'node_modules/@sveltejs/adapter-vercel': { ...adapter, integrity: undefined } })
+      )
+    ).toMatch(/other than the public npm registry/);
     // A package the project had, moved to another registry by the change, counts too; one left as it was does not.
-    expect(hostToolsLockProblem('vercel', before, lock({ 'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' }, 'node_modules/@sveltejs/adapter-vercel': adapter }))).toMatch(/get @sveltejs\/kit from somewhere other/);
+    expect(
+      hostToolsLockProblem(
+        'vercel',
+        before,
+        lock({
+          'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' },
+          'node_modules/@sveltejs/adapter-vercel': adapter
+        })
+      )
+    ).toMatch(/get @sveltejs\/kit from somewhere other/);
     // A lock with no list of its packages (lockfileVersion 1) can't be checked.
-    expect(hostToolsLockProblem('vercel', before, JSON.stringify({ lockfileVersion: 1, dependencies: { '@sveltejs/adapter-vercel': { version: '7.0.5', resolved: 'https://npm.example.com/a.tgz' } } }))).toMatch(/older kind, which can’t be checked/);
+    expect(
+      hostToolsLockProblem(
+        'vercel',
+        before,
+        JSON.stringify({
+          lockfileVersion: 1,
+          dependencies: { '@sveltejs/adapter-vercel': { version: '7.0.5', resolved: 'https://npm.example.com/a.tgz' } }
+        })
+      )
+    ).toMatch(/older kind, which can’t be checked/);
     const mirrored = lock({ 'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' } });
-    expect(hostToolsLockProblem('vercel', mirrored, lock({ 'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' }, 'node_modules/@sveltejs/adapter-vercel': adapter }))).toBeNull();
+    expect(
+      hostToolsLockProblem(
+        'vercel',
+        mirrored,
+        lock({
+          'node_modules/@sveltejs/kit': { ...kit, resolved: 'https://npm.example.com/kit.tgz' },
+          'node_modules/@sveltejs/adapter-vercel': adapter
+        })
+      )
+    ).toBeNull();
   });
 
   it('says a download that could not reach the registry can be retried by publishing again', () => {
-    expect(hostToolsFailure('netlify', Object.assign(new Error('Installing dependencies failed (exit 1). npm error network'), { code: 'ENOTFOUND' }))).toBe('The build tools for Netlify couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.');
+    expect(
+      hostToolsFailure(
+        'netlify',
+        Object.assign(new Error('Installing dependencies failed (exit 1). npm error network'), { code: 'ENOTFOUND' })
+      )
+    ).toBe('The build tools for Netlify couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.');
     // npm told to work offline by the project's own settings: publishing again alone would fail the same way.
-    expect(hostToolsFailure('vercel', Object.assign(new Error('npm error code ENOTCACHED'), { code: 'ENOTCACHED' }))).toMatch(/npm’s settings \(the project’s \.npmrc, or this computer’s\) tell it to work offline. Turn that off/);
-    expect(hostToolsFailure('vercel', new Error('Installing dependencies failed (exit 1). npm error ERESOLVE'))).toBe('The build tools for Vercel couldn’t be added to the project: npm error ERESOLVE. Publish again to retry.');
+    expect(hostToolsFailure('vercel', Object.assign(new Error('npm error code ENOTCACHED'), { code: 'ENOTCACHED' }))).toMatch(
+      /npm’s settings \(the project’s \.npmrc, or this computer’s\) tell it to work offline. Turn that off/
+    );
+    expect(hostToolsFailure('vercel', new Error('Installing dependencies failed (exit 1). npm error ERESOLVE'))).toBe(
+      'The build tools for Vercel couldn’t be added to the project: npm error ERESOLVE. Publish again to retry.'
+    );
   });
 });

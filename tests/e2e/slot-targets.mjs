@@ -20,13 +20,17 @@ const frame = await createProject(win, { name: 'Corner cafe', parentDir: join(WO
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
 const apply = (operations, label) =>
-  win.evaluate(async ([operations, label]) => {
-    const r = await window.builder.project.apply({ operations, label });
-    if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-    return r.results;
-  }, [operations, label]);
+  win.evaluate(
+    async ([operations, label]) => {
+      const r = await window.builder.project.apply({ operations, label });
+      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+      return r.results;
+    },
+    [operations, label]
+  );
 const undo = () => win.evaluate(() => window.builder.project.undo());
-const newest = () => win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1) ?? null);
+const newest = () =>
+  win.evaluate(async () => (await window.builder.project.snapshot()).history.entries.filter((e) => e.applied).at(-1) ?? null);
 const panel = win.locator('.side-panel-view:not([hidden])');
 const basicTile = (name) => panel.locator('.insert-tile.basic', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
 const chip = async () => (await win.locator('.ov-chip .label').allInnerTexts()).join(' ');
@@ -40,7 +44,8 @@ const slotAdd = (slot) => win.locator(`[data-testid="canvas-add"][data-side="ins
 const quick = win.locator('[data-testid="quick-insert"]');
 const quickSearch = quick.getByRole('combobox');
 const openInsert = async () => {
-  if (!(await panel.locator('.insert-group[data-group="basics"]').isVisible())) await win.getByRole('button', { name: 'Insert', exact: true }).click();
+  if (!(await panel.locator('.insert-group[data-group="basics"]').isVisible()))
+    await win.getByRole('button', { name: 'Insert', exact: true }).click();
   await panel.locator('.insert-group[data-group="basics"]').waitFor();
 };
 
@@ -100,14 +105,22 @@ await win.getByRole('radio', { name: 'Desktop', exact: true }).first().click();
 const pageId = (await snapshot()).site.homePageId;
 const owner = { kind: 'page', id: pageId };
 const home = async () => (await snapshot()).pages[pageId];
-const [{ nodeId: section }] = await apply([{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }], 'Insert section');
+const [{ nodeId: section }] = await apply(
+  [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }],
+  'Insert section'
+);
 const design = (sideStyles) => ({
   type: 'component.upsert',
   name: 'Split',
   insertAs: 'element',
   properties: {},
   nodes: [
-    { kind: 'element', id: 'root', children: ['mainCol', 'sideCol'], styles: { base: { layout: 'grid', columns: 2, gap: { token: 'space.md' } } } },
+    {
+      kind: 'element',
+      id: 'root',
+      children: ['mainCol', 'sideCol'],
+      styles: { base: { layout: 'grid', columns: 2, gap: { token: 'space.md' } } }
+    },
     { kind: 'element', id: 'mainCol', children: ['main'] },
     { kind: 'slot', id: 'main', slot: 'main' },
     { kind: 'element', id: 'sideCol', children: ['side'], ...(sideStyles ? { styles: { base: sideStyles } } : {}) },
@@ -131,7 +144,13 @@ for (const [slot, label] of [
   await win.mouse.click(at.x, at.y);
   await eventually(async () => assert.match(await chip(), new RegExp(`^${label}`), `the chip names ${label}`));
   assert.ok((await win.locator('.ov-selected').count()) >= 1, `${label}’s box is outlined`);
-  await eventually(async () => assert.match(await panel.locator('.insert-where-next').innerText(), new RegExp(`inside\\s+${label} in Split`, "i"), 'the Insert strip says where it goes'));
+  await eventually(async () =>
+    assert.match(
+      await panel.locator('.insert-where-next').innerText(),
+      new RegExp(`inside\\s+${label} in Split`, 'i'),
+      'the Insert strip says where it goes'
+    )
+  );
   if (slot === 'sidebar') await win.screenshot({ path: join(SHOTS, 'slot-targets-selected.png') });
   await basicTile('Paragraph').click();
   await eventually(async () => assert.equal((await slotOf(slot)).length, 1, `the Paragraph is in ${label}`));
@@ -166,7 +185,11 @@ step('a Paragraph dragged from Insert draws a surface for each empty slot, at le
   await undo();
   await eventually(async () => assert.deepEqual(await slotOf('main'), []));
   await marker('main').waitFor();
-  assert.deepEqual({ main: await pageBox(marker('main')), sidebar: await pageBox(marker('sidebar')) }, resting, 'the page lays out as it did before the drag');
+  assert.deepEqual(
+    { main: await pageBox(marker('main')), sidebar: await pageBox(marker('sidebar')) },
+    resting,
+    'the page lays out as it did before the drag'
+  );
 }
 
 step('a Paragraph in Main drags by its grip into Sidebar as one change, keeping itself; Undo puts it back (#658)');
@@ -217,7 +240,9 @@ await marker('sidebar').waitFor();
   await pickUpSelection();
   const at = await pointAt(marker('sidebar'), 0.5, 30);
   await win.mouse.move(at.x, at.y, { steps: 12 });
-  await eventually(async () => assert.match(await dropLabel.innerText(), /Text inside Sidebar in Split/, 'the label names the slot before release'));
+  await eventually(async () =>
+    assert.match(await dropLabel.innerText(), /Text inside Sidebar in Split/, 'the label names the slot before release')
+  );
   assert.ok(await dropTarget.isVisible(), 'Sidebar is outlined');
   await win.screenshot({ path: join(SHOTS, 'slot-targets-move.png') });
   await win.mouse.up();
@@ -241,7 +266,9 @@ step('the Button dragged over Sidebar, which takes only text, is refused there a
   await pickUpSelection();
   const at = await pointAt(marker('sidebar'), 0.5, 30);
   await win.mouse.move(at.x, at.y, { steps: 12 });
-  await eventually(async () => assert.match(await dropReason.innerText(), /“Sidebar” slot of “Split” takes text/, 'the reason shows on the slot'));
+  await eventually(async () =>
+    assert.match(await dropReason.innerText(), /“Sidebar” slot of “Split” takes text/, 'the reason shows on the slot')
+  );
   assert.match(await dropLabel.innerText(), /Can’t move (Button|Link) here/);
   assert.equal(await surface('Sidebar').count(), 0, 'Sidebar is not drawn as a place for it');
   await win.screenshot({ path: join(SHOTS, 'slot-targets-move-refused.png') });
@@ -291,7 +318,10 @@ step('the selected Split shows a + inside Main and one inside Sidebar, each on i
   await eventually(async () => assert.match(await chip(), /^Split/), 10000);
   // The pointer off the page, so only the selection's buttons show.
   await win.mouse.move(2, 2);
-  await eventually(async () => assert.deepEqual([await slotAdd('main').count(), await slotAdd('sidebar').count()], [1, 1], 'one + in each slot'), 10000);
+  await eventually(
+    async () => assert.deepEqual([await slotAdd('main').count(), await slotAdd('sidebar').count()], [1, 1], 'one + in each slot'),
+    10000
+  );
   assert.equal(await slotAdd('main').getAttribute('aria-label'), 'Add inside Main in Split');
   assert.equal(await slotAdd('sidebar').getAttribute('aria-label'), 'Add inside Sidebar in Split');
   await eventually(async () => {
@@ -353,7 +383,9 @@ step('with Sidebar’s column collapsed to no height, a drop below where the col
   // 40 page pixels below the column's top: inside the surface, where the collapsed column shows nothing.
   const at = await pointAt(marker('sidebar'), 0.5, 40);
   await win.mouse.move(at.x, at.y, { steps: 12 });
-  await eventually(async () => assert.match(await dropLabel.innerText(), /Paragraph inside Sidebar in Split/, 'the drop goes into Sidebar'));
+  await eventually(async () =>
+    assert.match(await dropLabel.innerText(), /Paragraph inside Sidebar in Split/, 'the drop goes into Sidebar')
+  );
   const { k } = await frameScale();
   const b = await surface('Sidebar').boundingBox();
   assert.ok(b.height >= 72 * k - 1, `Sidebar’s surface is at least 72px of the page tall though its column has none: ${b.height / k}`);
@@ -372,7 +404,9 @@ step('an Image dragged over Sidebar, which takes only text, says so on Sidebar; 
   await pickUp(basicTile('Image'));
   const at = await pointAt(marker('sidebar'), 0.5, 30);
   await win.mouse.move(at.x, at.y, { steps: 12 });
-  await eventually(async () => assert.match(await dropReason.innerText(), /“Sidebar” slot of “Split” takes text, not an image/, 'the reason shows on the slot'));
+  await eventually(async () =>
+    assert.match(await dropReason.innerText(), /“Sidebar” slot of “Split” takes text, not an image/, 'the reason shows on the slot')
+  );
   assert.equal(await surface('Sidebar').count(), 0, 'Sidebar is not drawn as a place for an Image');
   assert.equal(await surface('Main').count(), 1, 'Main still is');
   await win.screenshot({ path: join(SHOTS, 'slot-targets-refused.png') });
@@ -388,7 +422,9 @@ step('Preview shows no slot placeholder, and no slot address, anywhere on the pa
 {
   await win.locator('.toolbar').getByRole('radio', { name: 'Preview', exact: true }).click();
   await frame.locator('html:not([data-so-editing])').waitFor({ state: 'attached' });
-  await eventually(async () => assert.equal(await frame.locator('[data-so-slot-empty], [data-so-slot-node], [data-so-slot-ctx]').count(), 0));
+  await eventually(async () =>
+    assert.equal(await frame.locator('[data-so-slot-empty], [data-so-slot-node], [data-so-slot-ctx]').count(), 0)
+  );
   await win.locator('.toolbar').getByRole('radio', { name: 'Edit', exact: true }).click();
   await frame.locator('html[data-so-editing]').waitFor({ state: 'attached' });
   await marker('main').waitFor({ timeout: 15000 });

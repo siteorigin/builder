@@ -18,16 +18,24 @@ try {
     await frame.locator('html[data-so-bridge="preview"]').waitFor();
     await frame.locator('html').evaluate(() => (window.percentPathTest = true));
     // The preview canvas is scaled to fit. Activate the real link in the frame.
-    await frame.locator('main').getByRole('link', { name: 'About the studio', exact: true }).first().evaluate((link) => link.click());
+    await frame
+      .locator('main')
+      .getByRole('link', { name: 'About the studio', exact: true })
+      .first()
+      .evaluate((link) => link.click());
     await eventually(async () => assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/about/'));
     assert.equal(await frame.locator('html').evaluate(() => window.percentPathTest), true);
 
     step('add a page while that preview is running');
-    const result = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Workshop details', route: '/workshop-details/', layoutId: 'intro' }] }));
+    const result = await win.evaluate(() =>
+      window.builder.project.apply({
+        operations: [{ type: 'page.create', title: 'Workshop details', route: '/workshop-details/', layoutId: 'intro' }]
+      })
+    );
     assert.equal(result.ok, true, result.error?.message);
     await toolbar.getByRole('radio', { name: 'Edit', exact: true }).click();
     const pages = win.locator('.rail').getByRole('button', { name: 'Pages', exact: true });
-    if (await pages.getAttribute('aria-pressed') !== 'true') await pages.click();
+    if ((await pages.getAttribute('aria-pressed')) !== 'true') await pages.click();
     await win.locator('.side-panel-view:not([hidden]) [data-page]').filter({ hasText: 'Workshop details' }).click();
     await frame.getByRole('heading', { name: 'Workshop details' }).waitFor({ timeout: 20000 });
     await frame.locator('html[data-so-editing]').waitFor();

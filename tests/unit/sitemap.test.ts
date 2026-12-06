@@ -17,18 +17,24 @@ function sitemapOf(s: ProjectState) {
   const xml = generateSitemap(s);
   expect(xml).not.toBeNull();
   expect(assertWellFormed(xml!)).toBe('urlset');
-  expect(xml).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"(?: xmlns:xhtml="http:\/\/www\.w3\.org\/1999\/xhtml")?>\n/);
-  const urls = [...xml!.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(([, body]) => {
-    // One address and at most one date each.
-    expect(body.match(/<loc>/g)).toHaveLength(1);
-    expect((body.match(/<lastmod>/g) ?? []).length).toBeLessThan(2);
-    expect((body.match(/<xhtml:link /g) ?? []).length).toBe([...body.matchAll(/<xhtml:link rel="alternate" hreflang="[^"]+" href="[^"]+"\/>/g)].length);
-    return body;
-  }).map((body) => ({
-    loc: body.match(/<loc>([^<]*)<\/loc>/)![1],
-    lastmod: body.match(/<lastmod>([^<]*)<\/lastmod>/)?.[1] ?? null,
-    links: [...body.matchAll(/<xhtml:link rel="alternate" hreflang="([^"]+)" href="([^"]+)"\/>/g)].map((m) => [m[1], m[2]])
-  }));
+  expect(xml).toMatch(
+    /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"(?: xmlns:xhtml="http:\/\/www\.w3\.org\/1999\/xhtml")?>\n/
+  );
+  const urls = [...xml!.matchAll(/<url>([\s\S]*?)<\/url>/g)]
+    .map(([, body]) => {
+      // One address and at most one date each.
+      expect(body.match(/<loc>/g)).toHaveLength(1);
+      expect((body.match(/<lastmod>/g) ?? []).length).toBeLessThan(2);
+      expect((body.match(/<xhtml:link /g) ?? []).length).toBe(
+        [...body.matchAll(/<xhtml:link rel="alternate" hreflang="[^"]+" href="[^"]+"\/>/g)].length
+      );
+      return body;
+    })
+    .map((body) => ({
+      loc: body.match(/<loc>([^<]*)<\/loc>/)![1],
+      lastmod: body.match(/<lastmod>([^<]*)<\/lastmod>/)?.[1] ?? null,
+      links: [...body.matchAll(/<xhtml:link rel="alternate" hreflang="([^"]+)" href="([^"]+)"\/>/g)].map((m) => [m[1], m[2]])
+    }));
   expect(new Set(urls.map((u) => u.loc)).size, 'each address is listed once').toBe(urls.length);
   return { xml: xml!, urls, at: (loc: string) => urls.find((u) => u.loc === SITE + loc) };
 }
@@ -82,9 +88,19 @@ describe('sitemap.xml', () => {
     // Left out: a page and a post hidden from search engines, a copy of another site's page, a draft.
     for (const gone of ['/thank-you/', '/press/', '/plans/', '/blog/quiet-notes/']) expect(at(gone), gone).toBeUndefined();
     // Pages first in site order, then posts, then the blog's archive.
-    expect(urls.map((u) => u.loc.slice(SITE.length))).toEqual(['/', '/services/', '/opening-day/', '/blog/spring-pottery-classes/', '/blog/']);
+    expect(urls.map((u) => u.loc.slice(SITE.length))).toEqual([
+      '/',
+      '/services/',
+      '/opening-day/',
+      '/blog/spring-pottery-classes/',
+      '/blog/'
+    ]);
 
-    const revised = run(s, { type: 'page.update', pageId: 'pg_opening', updatedAt: '2027-01-20' }, { type: 'page.update', pageId: services, updatedAt: '2027-02-05' });
+    const revised = run(
+      s,
+      { type: 'page.update', pageId: 'pg_opening', updatedAt: '2027-01-20' },
+      { type: 'page.update', pageId: services, updatedAt: '2027-02-05' }
+    );
     expect(sitemapOf(revised).at('/opening-day/')?.lastmod).toBe('2027-01-20');
     expect(sitemapOf(revised).at('/services/')?.lastmod).toBe('2027-02-05');
   });
@@ -120,7 +136,13 @@ describe('sitemap.xml', () => {
     expect(hidden.xml).not.toContain('x-default');
 
     // German a draft, French a copy of an address elsewhere: English is left alone, with no links and no namespace.
-    const alone = sitemapOf(run(s, { type: 'page.update', pageId: 'pg_german', draft: true }, { type: 'page.update', pageId: 'pg_french', canonical: 'https://example.fr/services/' }));
+    const alone = sitemapOf(
+      run(
+        s,
+        { type: 'page.update', pageId: 'pg_german', draft: true },
+        { type: 'page.update', pageId: 'pg_french', canonical: 'https://example.fr/services/' }
+      )
+    );
     expect(alone.at('/de/leistungen/')).toBeUndefined();
     expect(alone.at('/fr/services/')).toBeUndefined();
     expect(alone.at('/services/')?.links).toEqual([]);
@@ -130,7 +152,10 @@ describe('sitemap.xml', () => {
   it('dates a translated page and links its versions on the same entry', () => {
     const { s } = multiLanguage();
     const dated = sitemapOf(run(s, { type: 'page.update', pageId: 'pg_french', updatedAt: '2027-04-01' }));
-    expect(dated.at('/fr/services/')).toMatchObject({ lastmod: '2027-04-01', links: [expect.anything(), expect.anything(), expect.anything(), expect.anything()] });
+    expect(dated.at('/fr/services/')).toMatchObject({
+      lastmod: '2027-04-01',
+      links: [expect.anything(), expect.anything(), expect.anything(), expect.anything()]
+    });
     expect(dated.at('/de/leistungen/')?.lastmod).toBeNull();
   });
 

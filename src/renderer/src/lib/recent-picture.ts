@@ -49,7 +49,8 @@ export function useRecentPicture(dir: string | null, reread: unknown): RecentPic
         const img = new Image();
         img.src = url;
         void img.decode().then(
-          () => (gone ? URL.revokeObjectURL(url) : swap({ dir, token: found.token, url, aspect: img.naturalWidth / img.naturalHeight }, was)),
+          () =>
+            gone ? URL.revokeObjectURL(url) : swap({ dir, token: found.token, url, aspect: img.naturalWidth / img.naturalHeight }, was),
           () => {
             URL.revokeObjectURL(url);
             if (!gone) swap(null, was);

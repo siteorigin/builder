@@ -19,7 +19,11 @@ export function LinkRelControls({ value, onChange }: { value: readonly string[] 
       <legend>Tell search engines this link is</legend>
       {LINK_RELS.map((t) => (
         <label key={t} className="link-rel">
-          <input type="checkbox" checked={on.includes(t)} onChange={(e) => onChange(canonicalRels(e.target.checked ? [...on, t] : on.filter((x) => x !== t)))} />
+          <input
+            type="checkbox"
+            checked={on.includes(t)}
+            onChange={(e) => onChange(canonicalRels(e.target.checked ? [...on, t] : on.filter((x) => x !== t)))}
+          />
           <span>
             {LINK_REL_LABELS[t].label} <span className="link-rel-term">({LINK_REL_LABELS[t].term})</span>
           </span>

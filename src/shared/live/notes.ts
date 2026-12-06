@@ -38,8 +38,12 @@ export function normalizeNoteText(raw: unknown): string | null {
   return normalizeDisplayName(raw, NOTE_TEXT_MAX);
 }
 
-const noteText = z.string().refine((s) => normalizeNoteText(s) === s, { message: `Must be 1 to ${NOTE_TEXT_MAX} characters, trimmed, with no control characters.` });
-const authorName = z.string().refine((s) => normalizeDisplayName(s, DISPLAY_NAME_MAX) === s, { message: `Must be 1 to ${DISPLAY_NAME_MAX} characters.` });
+const noteText = z
+  .string()
+  .refine((s) => normalizeNoteText(s) === s, { message: `Must be 1 to ${NOTE_TEXT_MAX} characters, trimmed, with no control characters.` });
+const authorName = z
+  .string()
+  .refine((s) => normalizeDisplayName(s, DISPLAY_NAME_MAX) === s, { message: `Must be 1 to ${DISPLAY_NAME_MAX} characters.` });
 const pageId = z.string().min(1).max(MAX_ID_LENGTH);
 /** The width, in CSS pixels, of the view a note was written in (#2188), as a live session's presence counts widths. */
 const viewportWidth = z.number().int().min(MIN_VIEWPORT_WIDTH).max(MAX_VIEWPORT_WIDTH);
@@ -71,9 +75,15 @@ export const NOTE_SCHEMA = z
     resolved: z.boolean()
   })
   .strict()
-  .refine((n) => (n.pageId === undefined) !== (n.collectionId === undefined) && (n.entryId === undefined || n.collectionId !== undefined) && (n.target === null || n.pageId !== undefined), {
-    message: 'A note is on a page, or on a collection’s index or one of its entries, and only a page’s note is pinned to an element.'
-  });
+  .refine(
+    (n) =>
+      (n.pageId === undefined) !== (n.collectionId === undefined) &&
+      (n.entryId === undefined || n.collectionId !== undefined) &&
+      (n.target === null || n.pageId !== undefined),
+    {
+      message: 'A note is on a page, or on a collection’s index or one of its entries, and only a page’s note is pinned to an element.'
+    }
+  );
 export type LiveNote = z.infer<typeof NOTE_SCHEMA>;
 
 /** Where a note is: a page and, when pinned to one, an element of it; or a collection's index, or one of its entries (#2186). */
@@ -169,7 +179,10 @@ export function isLiveNotes(value: unknown): value is LiveNotes {
  * A change an AI request made to the notes (#2000), kept on its History step so Undo and Redo take it back and put it
  * back with the request's edits: a note it pinned, whole (Redo pins it again), or one it resolved or reopened.
  */
-export const NOTE_CHANGE_SCHEMA = z.discriminatedUnion('kind', [z.object({ kind: z.literal('pin'), note: NOTE_SCHEMA }).strict(), z.object({ kind: z.literal('resolve'), id: z.string().regex(NOTE_ID_RE), resolved: z.boolean() }).strict()]);
+export const NOTE_CHANGE_SCHEMA = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('pin'), note: NOTE_SCHEMA }).strict(),
+  z.object({ kind: z.literal('resolve'), id: z.string().regex(NOTE_ID_RE), resolved: z.boolean() }).strict()
+]);
 export type NoteChange = z.infer<typeof NOTE_CHANGE_SCHEMA>;
 
 /**
@@ -178,14 +191,19 @@ export type NoteChange = z.infer<typeof NOTE_CHANGE_SCHEMA>;
  * is resolved or reopened only from the state the change left it in, so a note deleted meanwhile stays deleted. A pin
  * that would take the project past MAX_NOTES is not made.
  */
-export function applyNoteChanges(notes: readonly LiveNote[], changes: readonly NoteChange[], direction: 'forward' | 'back'): readonly LiveNote[] {
+export function applyNoteChanges(
+  notes: readonly LiveNote[],
+  changes: readonly NoteChange[],
+  direction: 'forward' | 'back'
+): readonly LiveNote[] {
   let next = notes;
   for (const c of direction === 'forward' ? changes : [...changes].reverse()) {
     if (c.kind === 'pin') {
       const there = next.some((n) => n.id === c.note.id);
       if (direction === 'forward' && !there && next.length < MAX_NOTES) next = [c.note, ...next];
       // Taken back only as it was pinned: one someone resolved since is theirs now, and stays.
-      else if (direction === 'back' && next.some((n) => n.id === c.note.id && n.resolved === c.note.resolved)) next = next.filter((n) => n.id !== c.note.id);
+      else if (direction === 'back' && next.some((n) => n.id === c.note.id && n.resolved === c.note.resolved))
+        next = next.filter((n) => n.id !== c.note.id);
     } else {
       const from = direction === 'forward' ? !c.resolved : c.resolved;
       if (next.some((n) => n.id === c.id && n.resolved === from)) next = next.map((n) => (n.id === c.id ? { ...n, resolved: !from } : n));
@@ -208,7 +226,8 @@ export function quoteNoteFeedback(authorName: string, role: string, text: string
   return `Feedback note from ${plain(authorName)} (${role})${where ? `, pinned on [${where}]` : ''}: “${plain(text)}”`;
 }
 
-const QUOTED_FEEDBACK = /\bFeedback note from [^“”\n]{1,200}? \((?:host|viewer|copy editor|collaborator)\)(?:, pinned on \[[^[\]“”\n]{1,300}\])?: “[^”]*”/gu;
+const QUOTED_FEEDBACK =
+  /\bFeedback note from [^“”\n]{1,200}? \((?:host|viewer|copy editor|collaborator)\)(?:, pinned on \[[^[\]“”\n]{1,300}\])?: “[^”]*”/gu;
 export function withoutNoteFeedback(text: string): string {
   return text.replace(QUOTED_FEEDBACK, '(quoted feedback)');
 }

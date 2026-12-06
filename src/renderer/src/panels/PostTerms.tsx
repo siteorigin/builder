@@ -34,13 +34,17 @@ export function termsManagerTitle(collection: Collection): string {
 
 /** A grouping's terms in the order they are offered. */
 export function termsOf(collection: Collection | undefined, taxonomyId: string): Array<{ id: string; label: string }> {
-  const t = collection?.settings.taxonomies && Object.hasOwn(collection.settings.taxonomies, taxonomyId) ? collection.settings.taxonomies[taxonomyId] : undefined;
+  const t =
+    collection?.settings.taxonomies && Object.hasOwn(collection.settings.taxonomies, taxonomyId)
+      ? collection.settings.taxonomies[taxonomyId]
+      : undefined;
   const terms = t?.terms && typeof t.terms === 'object' ? t.terms : {};
   return Object.entries(terms).map(([id, x]) => ({ id, label: typeof x?.label === 'string' ? x.label : id }));
 }
 
 /** The term of a grouping with this name, ignoring case. */
-const termCalled = (collection: Collection | undefined, taxonomyId: string, label: string) => termsOf(collection, taxonomyId).find((t) => t.label.trim().toLowerCase() === label.trim().toLowerCase());
+const termCalled = (collection: Collection | undefined, taxonomyId: string, label: string) =>
+  termsOf(collection, taxonomyId).find((t) => t.label.trim().toLowerCase() === label.trim().toLowerCase());
 
 /**
  * The answer to a change sent at a revision: applied (with the revision it made), the project moved on
@@ -60,7 +64,11 @@ const KEPT_CHANGING = 'The project kept changing while it was saving.';
 const NOT_SHOWN = 'The latest changes to the project didn’t reach the editor in time.';
 /** Why a change was not saved, beside it: the project's own words when it said why. */
 export const refusalReason = (r: Sent | undefined): string | undefined => (r && !r.ok ? r.error?.message : undefined);
-const refusedFor = (message: string, revision = getState().snapshot?.revision ?? 0): Sent => ({ ok: false, revision, error: { code: 'REFUSED', message } });
+const refusedFor = (message: string, revision = getState().snapshot?.revision ?? 0): Sent => ({
+  ok: false,
+  revision,
+  error: { code: 'REFUSED', message }
+});
 
 /**
  * The categories and tags of the post open in the writer: each term a checkbox, and a name typed below adds a term
@@ -97,7 +105,10 @@ export function PostTermFields({
    * Send the change `make` works out from the post's terms of a grouping as the project has them, again if the project
    * moved on meanwhile. Undefined when there was nothing to change; not ok, with why, when it was refused.
    */
-  const change = (taxonomyId: string, make: (c: Collection, ids: string[]) => { ops: EditOperation[]; label: string } | null): Promise<Sent | undefined> => {
+  const change = (
+    taxonomyId: string,
+    make: (c: Collection, ids: string[]) => { ops: EditOperation[]; label: string } | null
+  ): Promise<Sent | undefined> => {
     // The project it was asked for in, and when: a change waiting its turn while another project opens is never sent
     // to that one.
     const until = performance.now() + STALE_FOR_MS;
@@ -157,21 +168,54 @@ export function PostTermFields({
     chain.current = p.catch(() => undefined);
     // Followed from the moment it is asked for: Publish, Save draft and closing the project wait for it, and closing
     // hears when it was not saved.
-    trackApply(p.then((r) => (r === null || (r && !r.ok) ? { ok: false, message: `A category or tag change was not saved.${refusalReason(r) ? ` ${refusalReason(r)}` : ''}` } : { ok: true }), () => ({ ok: false, message: 'A category or tag change was not saved.' })));
+    trackApply(
+      p.then(
+        (r) =>
+          r === null || (r && !r.ok)
+            ? { ok: false, message: `A category or tag change was not saved.${refusalReason(r) ? ` ${refusalReason(r)}` : ''}` }
+            : { ok: true },
+        () => ({ ok: false, message: 'A category or tag change was not saved.' })
+      )
+    );
     return track(p.catch(() => null));
   };
   const toggle = (taxonomyId: string, termId: string, on: boolean, label: string) =>
     change(taxonomyId, (_c, ids) =>
       ids.includes(termId) === on
         ? null
-        : { ops: [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, terms: { [taxonomyId]: on ? [...ids, termId] : ids.filter((id) => id !== termId) } }], label: `${on ? `File ${entryNounLower(collection)} under` : `Take ${entryNounLower(collection)} out of`} “${label}”` }
+        : {
+            ops: [
+              {
+                type: 'entry.update',
+                collectionId: post.collectionId,
+                entryId: post.entryId,
+                terms: { [taxonomyId]: on ? [...ids, termId] : ids.filter((id) => id !== termId) }
+              }
+            ],
+            label: `${on ? `File ${entryNounLower(collection)} under` : `Take ${entryNounLower(collection)} out of`} “${label}”`
+          }
     );
   const add = (taxonomyId: string, label: string) =>
     change(taxonomyId, (c, ids) => {
       const existing = termCalled(c, taxonomyId, label);
-      if (existing) return ids.includes(existing.id) ? null : { ops: [{ type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, terms: { [taxonomyId]: [...ids, existing.id] } }], label: `File ${entryNounLower(collection)} under “${existing.label}”` };
+      if (existing)
+        return ids.includes(existing.id)
+          ? null
+          : {
+              ops: [
+                {
+                  type: 'entry.update',
+                  collectionId: post.collectionId,
+                  entryId: post.entryId,
+                  terms: { [taxonomyId]: [...ids, existing.id] }
+                }
+              ],
+              label: `File ${entryNounLower(collection)} under “${existing.label}”`
+            };
       // The new term's ID is chosen here, as the engine would choose it, so the post is filed under it in the same step.
-      const terms = (c.settings.taxonomies && Object.hasOwn(c.settings.taxonomies, taxonomyId) ? c.settings.taxonomies[taxonomyId].terms : undefined) ?? {};
+      const terms =
+        (c.settings.taxonomies && Object.hasOwn(c.settings.taxonomies, taxonomyId) ? c.settings.taxonomies[taxonomyId].terms : undefined) ??
+        {};
       const termId = termIdFor(terms, label, undefined, assignedTermIds(c, taxonomyId));
       return {
         ops: [
@@ -237,11 +281,14 @@ function TermChecks({
    */
   const [failures, setFailures] = useState<Failure[]>([]);
   const fail = (f: Failure) => setFailures((all) => [...all.filter((x) => failureKey(x) !== failureKey(f)), f]);
-  const settle = (key: string) => setFailures((all) => (all.some((x) => failureKey(x) === key) ? all.filter((x) => failureKey(x) !== key) : all));
+  const settle = (key: string) =>
+    setFailures((all) => (all.some((x) => failureKey(x) === key) ? all.filter((x) => failureKey(x) !== key) : all));
   const chosenKey = chosen.join('\n');
   useEffect(() => {
     setPending((p) => {
-      const kept = Object.entries(p).filter(([id, x]) => x.landedAt === undefined || (revision < x.landedAt && x.on !== chosen.includes(id)));
+      const kept = Object.entries(p).filter(
+        ([id, x]) => x.landedAt === undefined || (revision < x.landedAt && x.on !== chosen.includes(id))
+      );
       return kept.length === Object.keys(p).length ? p : Object.fromEntries(kept);
     });
   }, [chosenKey, revision]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -313,7 +360,14 @@ function TermChecks({
     setName((n) => (n.trim() === label ? '' : n));
     setAdded({ label: existing?.label ?? label, created });
     // The 13th term moves the field above the list, a new field: the caret goes with it, unless it has moved on.
-    if (hadFocus) requestAnimationFrame(() => (!document.activeElement || document.activeElement === document.body || group.current?.querySelector('.post-terms-add')?.contains(document.activeElement)) && field.current?.focus());
+    if (hadFocus)
+      requestAnimationFrame(
+        () =>
+          (!document.activeElement ||
+            document.activeElement === document.body ||
+            group.current?.querySelector('.post-terms-add')?.contains(document.activeElement)) &&
+          field.current?.focus()
+      );
     return true;
   };
   const picked = terms.filter((t) => ticked(t.id));
@@ -340,7 +394,14 @@ function TermChecks({
     return (
       <label key={t.id} className={`post-term${refusal ? ' failed' : ''}`}>
         {/* Marked while a change to it was refused: the writer counts it as not saved, and Publish waits for it. */}
-        <input type="checkbox" data-term={t.id} checked={ticked(t.id)} aria-invalid={!!refusal || undefined} aria-describedby={refusal ? failedId(refusal) : undefined} onChange={(e) => toggle(t.id, e.target.checked, t.label)} />
+        <input
+          type="checkbox"
+          data-term={t.id}
+          checked={ticked(t.id)}
+          aria-invalid={!!refusal || undefined}
+          aria-describedby={refusal ? failedId(refusal) : undefined}
+          onChange={(e) => toggle(t.id, e.target.checked, t.label)}
+        />
         <span>{t.label}</span>
       </label>
     );
@@ -355,7 +416,12 @@ function TermChecks({
   };
   /** After answering a refusal, the caret on the box it was about (the field when filtering hides it, or for an add). */
   const backTo = (f: Failure) =>
-    requestAnimationFrame(() => ((f.kind === 'toggle' && group.current?.querySelector<HTMLElement>(`input[data-term="${CSS.escape(f.id)}"]`)) || field.current)?.focus());
+    requestAnimationFrame(() =>
+      (
+        (f.kind === 'toggle' && group.current?.querySelector<HTMLElement>(`input[data-term="${CSS.escape(f.id)}"]`)) ||
+        field.current
+      )?.focus()
+    );
   const addRefused = typed ? failures.find((f) => f.kind === 'add' && f.label.toLowerCase() === needle) : undefined;
   const lastAdded = added && terms.find((t) => t.label.trim().toLowerCase() === added.label.toLowerCase());
   // What Enter will do with what is typed, said as it changes (and what the last add did), so it never surprises.
@@ -407,11 +473,20 @@ function TermChecks({
     <p key={failureKey(f)} id={failedId(f)} className="field-error post-terms-failed" role="alert">
       {/* What was not saved, then why: the note the bar above the writer points to ("The note beside it says why"). */}
       <span>
-        {f.kind === 'add' && !f.termId ? `“${f.label}” could not be added.` : f.kind === 'add' || f.on ? `This ${entry} could not be filed under “${f.label}”.` : `This ${entry} could not be taken out of “${f.label}”.`}
+        {f.kind === 'add' && !f.termId
+          ? `“${f.label}” could not be added.`
+          : f.kind === 'add' || f.on
+            ? `This ${entry} could not be filed under “${f.label}”.`
+            : `This ${entry} could not be taken out of “${f.label}”.`}
         {` ${f.why ?? 'It was not saved.'}`}
       </span>
       <span className="post-terms-failed-actions">
-        <button type="button" className="link-btn" aria-disabled={retrying.includes(failureKey(f)) || undefined} onClick={(e) => void retry(f, e.currentTarget)}>
+        <button
+          type="button"
+          className="link-btn"
+          aria-disabled={retrying.includes(failureKey(f)) || undefined}
+          onClick={(e) => void retry(f, e.currentTarget)}
+        >
           Try again<span className="sr-only"> with “{f.label}”</span>
         </button>
         <button type="button" className="link-btn" onClick={() => (settle(failureKey(f)), backTo(f))}>
@@ -447,7 +522,11 @@ function TermChecks({
     <div ref={group} className="post-terms" role="group" aria-labelledby={`${uid}-label`} data-taxonomy={taxonomy.id}>
       <span id={`${uid}-label`} className="post-terms-label">
         {taxonomy.label}
-        {many && <span className="post-terms-count">{picked.length ? `${picked.length} of ${terms.length} chosen` : `${terms.length}, none chosen`}</span>}
+        {many && (
+          <span className="post-terms-count">
+            {picked.length ? `${picked.length} of ${terms.length} chosen` : `${terms.length}, none chosen`}
+          </span>
+        )}
       </span>
       {/* Mounted from the start and in the same place in both layouts, so what it says is heard when it changes. */}
       <span className="sr-only" role="status">
@@ -490,14 +569,24 @@ function TermChecks({
 }
 
 /** A refused change: a box ticked or unticked, or a name added, with why it was refused when that is known. */
-type Failure = ({ kind: 'toggle'; id: string; on: boolean; label: string } | { kind: 'add'; label: string; termId?: string }) & { why?: string };
+type Failure = ({ kind: 'toggle'; id: string; on: boolean; label: string } | { kind: 'add'; label: string; termId?: string }) & {
+  why?: string;
+};
 const failureKey = (f: Failure) => (f.kind === 'toggle' ? `toggle:${f.id}` : `add:${f.label.toLowerCase()}`);
 
 /**
  * Categories and tags of a collection, one grouping per tab: add a term, rename one (its address follows its name,
  * and the entries and lists of entries that use it follow it), or delete one, saying first how many entries it is on.
  */
-export function TermsManager({ collectionId, onClose, onRenamed }: { collectionId: string; onClose: () => void; onRenamed?: (taxonomyId: string, from: string, to: string) => void }) {
+export function TermsManager({
+  collectionId,
+  onClose,
+  onRenamed
+}: {
+  collectionId: string;
+  onClose: () => void;
+  onRenamed?: (taxonomyId: string, from: string, to: string) => void;
+}) {
   const snap = useStore((s) => s.snapshot);
   const uid = useId();
   const [tab, setTab] = useState('categories');
@@ -528,7 +617,11 @@ export function TermsManager({ collectionId, onClose, onRenamed }: { collectionI
         onChange={(v) => void (async () => (!finish.current || (await finish.current())) && setTab(v))()}
         label={termsManagerTitle(collection)}
         idBase={`${uid}-tabs`}
-        options={groupings.map((g) => ({ value: g.id, label: g.label, panel: () => <TermList key={g.id} collection={collection} taxonomy={g} onRenamed={onRenamed} finish={finish} /> }))}
+        options={groupings.map((g) => ({
+          value: g.id,
+          label: g.label,
+          panel: () => <TermList key={g.id} collection={collection} taxonomy={g} onRenamed={onRenamed} finish={finish} />
+        }))}
       />
     </Modal>
   );
@@ -569,7 +662,8 @@ function TermList({
   const archived = !!archiveTaxonomy && hasArchivePages(collection.settings) && collection.settings.termArchives !== false;
   // Only a category's archive has a description of its own to edit here; a tag's says the default wording.
   const describable = archived && archiveTaxonomy === 'categories';
-  const archiveOf = (termId: string) => (archiveTaxonomy ? archiveRoute(collection.settings.route ?? '', { taxonomy: archiveTaxonomy, id: termId }, 1) : '');
+  const archiveOf = (termId: string) =>
+    archiveTaxonomy ? archiveRoute(collection.settings.route ?? '', { taxonomy: archiveTaxonomy, id: termId }, 1) : '';
 
   const taken = name.trim() ? termCalled(collection, taxonomy.id, name) : undefined;
   const create = async () => {
@@ -594,7 +688,12 @@ function TermList({
 
   /** Focus a term's Rename button once the list has drawn, or the new-name field when it is gone. */
   const focusRow = (termId: string | undefined) =>
-    requestAnimationFrame(() => ((termId && document.querySelector<HTMLElement>(`.term-row[data-term="${CSS.escape(termId)}"] .term-rename-btn`)) || addField.current)?.focus());
+    requestAnimationFrame(() =>
+      (
+        (termId && document.querySelector<HTMLElement>(`.term-row[data-term="${CSS.escape(termId)}"] .term-rename-btn`)) ||
+        addField.current
+      )?.focus()
+    );
 
   /** Stop renaming, the caret back on the term's Rename button. */
   const stopEditing = (termId: string) => {
@@ -606,7 +705,9 @@ function TermList({
   /** Set when a rename was asked to save with no name, so the field says it needs one. */
   const [unnamed, setUnnamed] = useState(false);
   /** Another term already called what the rename says (a change of case to its own name is fine). */
-  const clash = editing ? terms.find((t) => t.id !== editing.termId && t.label.trim().toLowerCase() === editing.text.trim().toLowerCase()) : undefined;
+  const clash = editing
+    ? terms.find((t) => t.id !== editing.termId && t.label.trim().toLowerCase() === editing.text.trim().toLowerCase())
+    : undefined;
   /** Save the rename; true when it is saved or there was nothing to save. */
   const rename = async (): Promise<boolean> => {
     if (!editing) return true;
@@ -615,12 +716,18 @@ function TermList({
     const was = terms.find((t) => t.id === editing.termId);
     if (!was) return true;
     // Kept open, the caret in the field, which says why.
-    const stay = () => (requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.term-row.editing .term-name-input')?.focus()), false);
+    const stay = () => (
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.term-row.editing .term-name-input')?.focus()),
+      false
+    );
     if (!label) return (setUnnamed(true), stay());
     if (clash) return stay();
     if (label === was.label) return (stopEditing(was.id), true);
     setBusy(true);
-    const r = await commitOps([{ type: 'collection.renameTerm', collectionId, taxonomyId: taxonomy.id, termId: editing.termId, label }], `Rename ${noun} “${was.label}”`);
+    const r = await commitOps(
+      [{ type: 'collection.renameTerm', collectionId, taxonomyId: taxonomy.id, termId: editing.termId, label }],
+      `Rename ${noun} “${was.label}”`
+    );
     setBusy(false);
     if (!r?.ok) return false;
     const to = (r.results?.[0] as { termId?: string } | undefined)?.termId ?? editing.termId;
@@ -639,9 +746,15 @@ function TermList({
     if (!s || !c || !term) return;
     // A list of posts that chooses it would list nothing without it: said on the row, and again here if asked.
     const uses = termFeedUses(s.state, collectionId, taxonomy.id, termId);
-    if (uses.length) return toast(`${uses.map((u) => u.where).join(', ')} ${uses.length === 1 ? 'lists' : 'list'} ${entries} by “${term.label}”. Choose something else there before deleting it.`, 'error');
+    if (uses.length)
+      return toast(
+        `${uses.map((u) => u.where).join(', ')} ${uses.length === 1 ? 'lists' : 'list'} ${entries} by “${term.label}”. Choose something else there before deleting it.`,
+        'error'
+      );
     const n = entriesWithTerm(c, taxonomy.id, termId).length;
-    const filed = n ? `${count(n)} ${n === 1 ? 'is' : 'are'} filed under it. ${n === 1 ? 'It stays' : 'They stay'}, without this ${noun}.` : `No ${entry} is filed under it.`;
+    const filed = n
+      ? `${count(n)} ${n === 1 ? 'is' : 'are'} filed under it. ${n === 1 ? 'It stays' : 'They stay'}, without this ${noun}.`
+      : `No ${entry} is filed under it.`;
     const ok = await confirmDialog({
       title: `Delete this ${noun}?`,
       body: archived ? `${filed} Its archive page, ${archiveOf(termId)}, goes with it.` : filed,
@@ -655,9 +768,16 @@ function TermList({
     const at = all.findIndex((t) => t.id === termId);
     const neighbour = all[at + 1]?.id ?? all[at - 1]?.id;
     // Against the project the count was read from: a post filed under it meanwhile is counted again.
-    const r = await commitOps([{ type: 'collection.removeTerm', collectionId, taxonomyId: taxonomy.id, termId }], `Delete ${noun} “${term.label}”`, undefined, s.revision, { replanStale: true });
+    const r = await commitOps(
+      [{ type: 'collection.removeTerm', collectionId, taxonomyId: taxonomy.id, termId }],
+      `Delete ${noun} “${term.label}”`,
+      undefined,
+      s.revision,
+      { replanStale: true }
+    );
     if (r && !r.ok) {
-      if (r.error?.code === 'STALE_REVISION') toast(`The ${entries} changed while you were deciding. Delete it again to see how many are filed under it now.`, 'error');
+      if (r.error?.code === 'STALE_REVISION')
+        toast(`The ${entries} changed while you were deciding. Delete it again to see how many are filed under it now.`, 'error');
       return;
     }
     if (r?.ok) {
@@ -706,15 +826,20 @@ function TermList({
         )
       )}
       {!terms.length ? (
-        <p className="terms-empty">
-          {termsEmptyNote(collection, taxonomy)}
-        </p>
+        <p className="terms-empty">{termsEmptyNote(collection, taxonomy)}</p>
       ) : (
         <ul className="terms-list" aria-label={taxonomy.label}>
           {terms.map((t) => {
             const n = entriesWithTerm(collection, taxonomy.id, t.id).length;
             const open = editing?.termId === t.id;
-            const next = open ? termIdFor(collection.settings.taxonomies?.[taxonomy.id]?.terms ?? {}, editing.text, t.id, assignedTermIds(collection, taxonomy.id)) : t.id;
+            const next = open
+              ? termIdFor(
+                  collection.settings.taxonomies?.[taxonomy.id]?.terms ?? {},
+                  editing.text,
+                  t.id,
+                  assignedTermIds(collection, taxonomy.id)
+                )
+              : t.id;
             const moves = open && archived && editing.text.trim() && editing.text.trim() !== t.label && next !== t.id;
             const uses = state ? termFeedUses(state, collectionId, taxonomy.id, t.id) : [];
             const description = collection.settings.taxonomies.categories?.terms[t.id]?.description ?? '';
@@ -725,7 +850,9 @@ function TermList({
                   <input
                     className="input sm term-name-input"
                     aria-label={`New name for “${t.label}”`}
-                    aria-describedby={clash || (unnamed && !editing.text.trim()) ? `${uid}-${t.id}-clash` : moves ? `${uid}-${t.id}-moves` : undefined}
+                    aria-describedby={
+                      clash || (unnamed && !editing.text.trim()) ? `${uid}-${t.id}-clash` : moves ? `${uid}-${t.id}-moves` : undefined
+                    }
                     aria-invalid={!!clash || (unnamed && !editing.text.trim()) || undefined}
                     maxLength={80}
                     value={editing.text}
@@ -743,10 +870,26 @@ function TermList({
                     {archived && !moves ? ` · ${archiveOf(t.id)}` : ''}
                   </span>
                   {!open && describable && site && (
-                    <button type="button" className="term-describe" aria-expanded={describe} aria-controls={`${uid}-${t.id}-describe`} onClick={() => (setDescribing(describe ? null : t.id), describe || requestAnimationFrame(() => document.getElementById(`${uid}-${t.id}-describe`)?.querySelector('textarea')?.focus()))}>
+                    <button
+                      type="button"
+                      className="term-describe"
+                      aria-expanded={describe}
+                      aria-controls={`${uid}-${t.id}-describe`}
+                      onClick={() => (
+                        setDescribing(describe ? null : t.id),
+                        describe ||
+                          requestAnimationFrame(() =>
+                            document.getElementById(`${uid}-${t.id}-describe`)?.querySelector('textarea')?.focus()
+                          )
+                      )}
+                    >
                       <ChevronRight className="term-describe-chevron" aria-hidden="true" />
                       Description<span className="sr-only"> of the “{t.label}” archive</span>
-                      {!describe && <span className={`term-describe-value ellipsis${description ? ' set' : ''}`}>{description ? description : 'Default wording'}</span>}
+                      {!describe && (
+                        <span className={`term-describe-value ellipsis${description ? ' set' : ''}`}>
+                          {description ? description : 'Default wording'}
+                        </span>
+                      )}
                     </button>
                   )}
                 </span>
@@ -762,7 +905,8 @@ function TermList({
                 )}
                 {uses.length > 0 && !open && (
                   <span className="term-blocked" id={`${uid}-${t.id}-blocked`}>
-                    {uses.map((u) => u.where).join(', ')} {uses.length === 1 ? 'lists' : 'list'} {entries} by it. Choose something else there to delete it.
+                    {uses.map((u) => u.where).join(', ')} {uses.length === 1 ? 'lists' : 'list'} {entries} by it. Choose something else
+                    there to delete it.
                   </span>
                 )}
                 {describe && (
@@ -776,14 +920,36 @@ function TermList({
                       keepWhile={() => {
                         // Only while the category has its archive, so a draft hidden by turning archives off is offered to copy.
                         const c = getState().snapshot?.state.collections[collectionId];
-                        return !!c && hasArchivePages(c.settings) && c.settings.termArchives !== false && Object.hasOwn(c.settings.taxonomies?.categories?.terms ?? {}, t.id);
+                        return (
+                          !!c &&
+                          hasArchivePages(c.settings) &&
+                          c.settings.termArchives !== false &&
+                          Object.hasOwn(c.settings.taxonomies?.categories?.terms ?? {}, t.id)
+                        );
                       }}
                       ariaLabel={`Archive description of “${t.label}”, for search engines and link previews`}
                       value={description}
-                      placeholder={defaultArchiveDescription({ site: site!, pages: state?.pages ?? {}, collections: { [collectionId]: collection } }, collectionId, { taxonomy: 'categories', id: t.id })}
-                      onCommit={(v) => commitOps([{ type: 'collection.update', collectionId, termSearch: { taxonomyId: 'categories', termId: t.id, description: v } }], `Change the “${t.label}” archive description`)}
+                      placeholder={defaultArchiveDescription(
+                        { site: site!, pages: state?.pages ?? {}, collections: { [collectionId]: collection } },
+                        collectionId,
+                        { taxonomy: 'categories', id: t.id }
+                      )}
+                      onCommit={(v) =>
+                        commitOps(
+                          [
+                            {
+                              type: 'collection.update',
+                              collectionId,
+                              termSearch: { taxonomyId: 'categories', termId: t.id, description: v }
+                            }
+                          ],
+                          `Change the “${t.label}” archive description`
+                        )
+                      }
                     />
-                    <span className="term-describe-hint">For search engines and link previews of {archiveOf(t.id)}. Left empty, they get the wording shown.</span>
+                    <span className="term-describe-hint">
+                      For search engines and link previews of {archiveOf(t.id)}. Left empty, they get the wording shown.
+                    </span>
                   </span>
                 )}
               </span>
@@ -804,7 +970,14 @@ function TermList({
             ) : (
               <span className="term-actions">
                 <Tooltip label="Rename">
-                  <button className="icon-btn sm term-rename-btn" aria-label={`Rename “${t.label}”`} onClick={() => void (async () => (!editing || (await rename())) && (setDescribing(null), setEditing({ termId: t.id, text: t.label })))()}>
+                  <button
+                    className="icon-btn sm term-rename-btn"
+                    aria-label={`Rename “${t.label}”`}
+                    onClick={() =>
+                      void (async () =>
+                        (!editing || (await rename())) && (setDescribing(null), setEditing({ termId: t.id, text: t.label })))()
+                    }
+                  >
                     <Pencil />
                   </button>
                 </Tooltip>

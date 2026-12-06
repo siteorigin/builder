@@ -7,7 +7,15 @@ import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { P, item } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
-import { notePlace, placeOn, placeToKeep, readPlaces, selectionBack, type PagePlaces, type PlaceView } from '../../src/renderer/src/lib/page-place';
+import {
+  notePlace,
+  placeOn,
+  placeToKeep,
+  readPlaces,
+  selectionBack,
+  type PagePlaces,
+  type PlaceView
+} from '../../src/renderer/src/lib/page-place';
 
 // Resuming at the element last selected on a page (#224): after switching pages, after Preview, and on reopening the
 // project. The places are local workspace state, never part of the site or its Undo history.
@@ -19,8 +27,10 @@ const page = (id: string): OwnerRef => ({ kind: 'page', id });
 const ref = (owner: OwnerRef, nodeId: string, more: Partial<ElementRef> = {}): ElementRef => ({ owner, instancePath: [], nodeId, ...more });
 /** The last section of a page: on Home, the closing call to action. */
 const lastSection = (s: ProjectState, pageId: string) => s.pages[pageId].rootIds.at(-1)!;
-const componentOf = (s: ProjectState, pageId: string, nodeId: string) => s.components[(s.pages[pageId].nodes[nodeId] as InstanceNode).definitionId]?.componentId;
-const sectionNamed = (s: ProjectState, pageId: string, componentId: string) => s.pages[pageId].rootIds.find((id) => componentOf(s, pageId, id) === componentId)!;
+const componentOf = (s: ProjectState, pageId: string, nodeId: string) =>
+  s.components[(s.pages[pageId].nodes[nodeId] as InstanceNode).definitionId]?.componentId;
+const sectionNamed = (s: ProjectState, pageId: string, componentId: string) =>
+  s.pages[pageId].rootIds.find((id) => componentOf(s, pageId, id) === componentId)!;
 const without = (s: ProjectState, pageId: string, nodeId: string) => {
   const next = structuredClone(s);
   delete next.pages[pageId].nodes[nodeId];
@@ -35,9 +45,19 @@ function placeQuotes(s: ProjectState) {
   const def = projectDesign(s, {
     componentId: 'place.quotes',
     name: 'Quotes',
-    properties: { items: P.list('Quotes', 'Quote', { quote: P.str('Quote', 'Lovely'), name: P.str('Name', 'Ana') }, [{ quote: 'Calm and clear', name: 'Ana' }, { quote: 'On time', name: 'Ben' }]) },
+    properties: {
+      items: P.list('Quotes', 'Quote', { quote: P.str('Quote', 'Lovely'), name: P.str('Name', 'Ana') }, [
+        { quote: 'Calm and clear', name: 'Ana' },
+        { quote: 'On time', name: 'Ben' }
+      ])
+    },
     parts: { root: { nodeId: 'root', label: 'Quotes' } },
-    build: (b) => b.el('root', 'section', {}, [b.repeat('quotes', 'items', [b.el('card', 'figure', {}, [b.text('quote', 'blockquote', item('quote')), b.text('name', 'figcaption', item('name'))])])])
+    build: (b) =>
+      b.el('root', 'section', {}, [
+        b.repeat('quotes', 'items', [
+          b.el('card', 'figure', {}, [b.text('quote', 'blockquote', item('quote')), b.text('name', 'figcaption', item('name'))])
+        ])
+      ])
   });
   const node = makeInstance(def);
   s.pages[homeOf(s)].nodes[node.id] = node;
@@ -133,7 +153,15 @@ describe('what Edit selects again after Preview', () => {
 });
 
 describe('noting places as the author works', () => {
-  const view = (s: ProjectState, p: Partial<PlaceView>): PlaceView => ({ snapshot: { workspaceKey: 'w#1', state: s }, pageId: homeOf(s), selection: null, mode: 'edit', definitionMode: null, pagePlaces: {}, ...p });
+  const view = (s: ProjectState, p: Partial<PlaceView>): PlaceView => ({
+    snapshot: { workspaceKey: 'w#1', state: s },
+    pageId: homeOf(s),
+    selection: null,
+    mode: 'edit',
+    definitionMode: null,
+    pagePlaces: {},
+    ...p
+  });
 
   it('remembers each selection on the page shown and forgets it when the author lets it go there', () => {
     const s = starter();
@@ -143,7 +171,10 @@ describe('noting places as the author works', () => {
     const picked = view(s, { selection: cta });
     const places = notePlace(view(s, {}), picked);
     expect(places).toEqual({ [home]: cta });
-    expect(notePlace(picked, { ...picked, selection: { ...cta }, pagePlaces: places }), 'the same element picked again changes nothing').toBe(places);
+    expect(
+      notePlace(picked, { ...picked, selection: { ...cta }, pagePlaces: places }),
+      'the same element picked again changes nothing'
+    ).toBe(places);
     const next = notePlace({ ...picked, pagePlaces: places }, view(s, { selection: intro, pagePlaces: places }));
     expect(next, 'a later pick on the page takes its place').toEqual({ [home]: intro });
     expect(notePlace(view(s, { selection: intro, pagePlaces: next }), view(s, { pagePlaces: next }))).toEqual({});
@@ -218,7 +249,10 @@ describe('places read from the workspace file', () => {
     expect(readPlaces(s, undefined)).toEqual({});
     expect(readPlaces(s, { [home]: { ...cta, itemPath: ['a'] } }), 'a list item is never kept').toEqual({});
     expect(readPlaces(s, { [home]: { ...cta, instancePath: 'no' } })).toEqual({});
-    expect(readPlaces(s, { [home]: ref(page(home), 'quote', { instancePath: [quotes], partId: 'no-such-part' }) }), 'a part the component no longer has').toEqual({});
+    expect(
+      readPlaces(s, { [home]: ref(page(home), 'quote', { instancePath: [quotes], partId: 'no-such-part' }) }),
+      'a part the component no longer has'
+    ).toEqual({});
   });
 });
 
@@ -269,14 +303,26 @@ describe('the editor resumes where the author was', () => {
   let home: string;
   let about: string;
   let revision: number;
-  const open = (state: ProjectState) => store.setState({ snapshot: { state, revision: ++revision, workspaceKey: 'opening#1' } as unknown as ProjectSnapshot });
+  const open = (state: ProjectState) =>
+    store.setState({ snapshot: { state, revision: ++revision, workspaceKey: 'opening#1' } as unknown as ProjectSnapshot });
   const placesSaved = () => saved.filter((x) => x.state.pagePlaces).at(-1);
   beforeEach(() => {
     s = starter();
     home = homeOf(s);
     about = aboutOf(s);
     revision = 0;
-    store.setState({ snapshot: null, pagePlaces: {}, previewReturn: null, selection: null, layerSet: null, mode: 'edit', definitionMode: null, templateMode: null, pageId: home, toasts: [] });
+    store.setState({
+      snapshot: null,
+      pagePlaces: {},
+      previewReturn: null,
+      selection: null,
+      layerSet: null,
+      mode: 'edit',
+      definitionMode: null,
+      templateMode: null,
+      pageId: home,
+      toasts: []
+    });
     open(s);
     saved.length = 0;
   });
@@ -439,7 +485,7 @@ describe('the editor resumes where the author was', () => {
     expect(store.getState().selection).toBeNull();
   });
 
-  it('a pick made while previewing becomes the page\'s place once Edit keeps it', () => {
+  it("a pick made while previewing becomes the page's place once Edit keeps it", () => {
     const cta = ref(page(home), lastSection(s, home));
     const intro = ref(page(home), s.pages[home].rootIds[0]);
     store.setState({ selection: cta });
@@ -451,7 +497,7 @@ describe('the editor resumes where the author was', () => {
     expect(store.getState().selection).toEqual(intro);
   });
 
-  it('Edit after a visitor\'s link saves the page it opened as the one to reopen at', () => {
+  it("Edit after a visitor's link saves the page it opened as the one to reopen at", () => {
     actions.setMode('preview');
     store.setState({ pageId: about, selection: null });
     saved.length = 0;

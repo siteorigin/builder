@@ -66,7 +66,15 @@ function riverside(): WordPressSite {
     authors: [{ login: 'sam', name: 'Sam Baker', slug: 'sam' }],
     terms: [{ id: '2', taxonomy: 'category', slug: 'news', name: 'News' }],
     items: [
-      item({ id: '7', type: 'attachment', status: 'inherit', title: 'Snow day', link: `${home}/snow/`, attachmentUrl: `${home}/wp-content/uploads/2019/03/snow.jpg`, menuOrder: Number('') }),
+      item({
+        id: '7',
+        type: 'attachment',
+        status: 'inherit',
+        title: 'Snow day',
+        link: `${home}/snow/`,
+        attachmentUrl: `${home}/wp-content/uploads/2019/03/snow.jpg`,
+        menuOrder: Number('')
+      }),
       item({
         id: '12',
         type: 'post',
@@ -169,13 +177,23 @@ describe('the WordPress site model (#3696)', () => {
     for (const withPages of [false, true]) {
       const dir = wordpressFolder();
       const fromExport = await readWordPress(join(dir, 'export.xml'), pages, undefined, undefined, withPages);
-      const fromModel = await wordpressSource(riverside(), { label: 'export.xml', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages });
+      const fromModel = await wordpressSource(riverside(), {
+        label: 'export.xml',
+        pictures: folderLookup(dir, realpathSync(dir)),
+        pages,
+        withPages
+      });
       expect(fromModel).toEqual(fromExport);
       // The export is read for what it holds, not as an empty source matching an empty one.
       expect(fromExport.posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Summer plans']);
       expect(fromExport.media.filter((m) => m.path).length).toBe(3);
       expect(fromExport.pages?.map((p) => p.title)).toEqual(withPages ? ['About us'] : undefined);
-      expect(fromExport.posts[0]).toMatchObject({ featured: expect.any(String), author: 'Sam Baker', categories: [{ label: 'News' }, { label: 'Workshops' }], tags: [{ label: 'Bread' }] });
+      expect(fromExport.posts[0]).toMatchObject({
+        featured: expect.any(String),
+        author: 'Sam Baker',
+        categories: [{ label: 'News' }, { label: 'Workshops' }],
+        tags: [{ label: 'Bread' }]
+      });
       expect(fromExport.skipped).toContain('1 post (“Old post”) in the trash or never started.');
     }
   });
@@ -207,7 +225,12 @@ describe('the WordPress site model (#3696)', () => {
         `</channel></rss>`,
       'shop.xml'
     );
-    expect(site).toMatchObject({ url: 'https://shop.example/wp', home: 'https://shop.example/blog/', siteKey: 'https://shop.example/blog', items: [] });
+    expect(site).toMatchObject({
+      url: 'https://shop.example/wp',
+      home: 'https://shop.example/blog/',
+      siteKey: 'https://shop.example/blog',
+      items: []
+    });
     expect(site.terms).toEqual([
       { id: '3', taxonomy: 'category', slug: 'caf%c3%a9', name: 'Café' },
       { id: '4', taxonomy: 'post_tag', slug: 'bread', name: 'Bread' },
@@ -216,7 +239,13 @@ describe('the WordPress site model (#3696)', () => {
   });
 
   it('knows a site’s posts by its address with its installation’s path, and only an http(s) one', () => {
-    expect([wordpressSiteKey('https://old.example/'), wordpressSiteKey('http://old.example/blog//'), wordpressSiteKey('ftp://old.example/'), wordpressSiteKey(''), wordpressSiteKey('not an address')]).toEqual(['https://old.example', 'http://old.example/blog', undefined, undefined, undefined]);
+    expect([
+      wordpressSiteKey('https://old.example/'),
+      wordpressSiteKey('http://old.example/blog//'),
+      wordpressSiteKey('ftp://old.example/'),
+      wordpressSiteKey(''),
+      wordpressSiteKey('not an address')
+    ]).toEqual(['https://old.example', 'http://old.example/blog', undefined, undefined, undefined]);
   });
 
   it('knows a site whose reader gave no site key by its address', async () => {

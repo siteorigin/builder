@@ -22,10 +22,12 @@ const HOME = `${ROOT}/`;
 const ABOUT = `${ROOT}/about/`;
 
 /** `$app/paths` as SvelteKit gives it on the server, relative to the page rendered (`base` ".." on About), and in the browser. */
-const paths = (base: string) => `export const base = ${JSON.stringify(base)}; export const resolve = (p) => base + p; export const asset = (p) => base + "/" + p;`;
+const paths = (base: string) =>
+  `export const base = ${JSON.stringify(base)}; export const resolve = (p) => base + p; export const asset = (p) => base + "/" + p;`;
 const STUBS: Record<string, string> = {
   '\0$app/state': 'export const page = { route: { id: "/" }, url: new URL("https://quay.test/archive/paper.edition_1/") };',
-  '\0$app/navigation': 'export function afterNavigate() {} export function onNavigate() {} export function beforeNavigate() {} export function snapshot() {}'
+  '\0$app/navigation':
+    'export function afterNavigate() {} export function onNavigate() {} export function beforeNavigate() {} export function snapshot() {}'
 };
 
 /**
@@ -90,10 +92,17 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the head links after mo
 
   beforeAll(async () => {
     const files = generateProject(createStarterState('business', 'Quay Paper', false));
-    const [home, about, client] = await Promise.all([bundleLayout(files, 'server', '.'), bundleLayout(files, 'server', '..'), bundleLayout(files, 'client')]);
+    const [home, about, client] = await Promise.all([
+      bundleLayout(files, 'server', '.'),
+      bundleLayout(files, 'server', '..'),
+      bundleLayout(files, 'client')
+    ]);
     script = client;
     dir = mkdtempSync(join(tmpdir(), 'so-head-links-'));
-    for (const [path, server] of [[HOME, home], [ABOUT, about]]) {
+    for (const [path, server] of [
+      [HOME, home],
+      [ABOUT, about]
+    ]) {
       const file = join(dir, `server-${Object.keys(markup).length}.mjs`);
       writeFileSync(file, server);
       markup[path] = ((await import(pathToFileURL(file).href)) as { renderSite: () => { head: string; body: string } }).renderSite();

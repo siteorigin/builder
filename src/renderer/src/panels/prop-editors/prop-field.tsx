@@ -10,12 +10,55 @@ import { unkeptProp } from '@shared/draft-copies';
 import type { TableEdit } from '@engine/table';
 import { formDestinationProp } from '@engine/fresh-site';
 import { TableEditor } from '../TableEditor';
-import { type FieldAction, type LinkPairs, type ListFill, type ListItemNote, type ListOp, type ListOrder, type ListReveal, type ReadValue } from './shared';
+import {
+  type FieldAction,
+  type LinkPairs,
+  type ListFill,
+  type ListItemNote,
+  type ListOp,
+  type ListOrder,
+  type ListReveal,
+  type ReadValue
+} from './shared';
 import { ComputedList } from './computed-list';
 import { ListEditor } from './list-editor';
 import { ScalarField } from './scalar-field';
 
-function PropFieldBody({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, template, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt, tooLong }: {
+function PropFieldBody({
+  name,
+  schema,
+  value,
+  onChange,
+  onField,
+  onList,
+  onTable,
+  read,
+  alive,
+  itemAlive,
+  state,
+  openItem,
+  label,
+  hint,
+  annotate,
+  hiddenFields,
+  itemField,
+  linkPairs,
+  error,
+  action,
+  place,
+  everywhere,
+  template,
+  pickImages,
+  pickOnly,
+  fill,
+  order,
+  refused,
+  setProps,
+  copyOnly,
+  sameTab,
+  typedAt,
+  tooLong
+}: {
   name: string;
   schema: PropSchema;
   value: unknown;
@@ -85,30 +128,96 @@ function PropFieldBody({ name, schema, value, onChange, onField, onList, onTable
   tooLong?: (text: string) => string | undefined;
 }) {
   // Any feed set at all, even a hand-edited one this version does not have, is never offered as items to write.
-  if (schema.type === 'list' && schema.feed !== undefined) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
+  if (schema.type === 'list' && schema.feed !== undefined)
+    return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
   // Fields inside belong to this property of the node around them (see FieldHome).
   if (schema.type === 'list')
     return (
       <FieldHome part={`prop:${name}`} alive={alive}>
-        <ListEditor name={name} schema={schema} items={Array.isArray(value) ? (value as ListItem[]) : []} onList={onList} itemAlive={itemAlive} state={state} openItem={openItem} annotate={annotate} hiddenFields={hiddenFields} itemField={itemField} linkPairs={linkPairs} place={place} read={read} everywhere={everywhere} pickImages={pickImages ?? undefined} pickOnly={pickOnly} fill={fill} order={order} refused={refused} error={refused?.({}) ?? missingNote(schema, value)} />
+        <ListEditor
+          name={name}
+          schema={schema}
+          items={Array.isArray(value) ? (value as ListItem[]) : []}
+          onList={onList}
+          itemAlive={itemAlive}
+          state={state}
+          openItem={openItem}
+          annotate={annotate}
+          hiddenFields={hiddenFields}
+          itemField={itemField}
+          linkPairs={linkPairs}
+          place={place}
+          read={read}
+          everywhere={everywhere}
+          pickImages={pickImages ?? undefined}
+          pickOnly={pickOnly}
+          fill={fill}
+          order={order}
+          refused={refused}
+          error={refused?.({}) ?? missingNote(schema, value)}
+        />
       </FieldHome>
     );
   if (schema.type === 'table')
     return (
       <FieldHome part={`prop:${name}`} alive={alive}>
-        <TableEditor name={name} schema={schema} value={value} pages={state.pages} onTable={onTable} refused={refused?.({})} openRow={openItem} copyOnly={copyOnly} />
+        <TableEditor
+          name={name}
+          schema={schema}
+          value={value}
+          pages={state.pages}
+          onTable={onTable}
+          refused={refused?.({})}
+          openRow={openItem}
+          copyOnly={copyOnly}
+        />
       </FieldHome>
     );
   if (schema.type === 'object')
     return (
       <FieldHome part={`prop:${name}`} alive={alive}>
-        <ObjectEditor name={name} schema={schema} value={value} onField={onField ?? ((f, v, edit) => onChange({ [f]: v }, edit))} state={state} label={label} everywhere={everywhere} error={error ?? refused?.({}) ?? missingNote(schema, value)} action={action} refused={refused && ((field) => refused({ field }))} />
+        <ObjectEditor
+          name={name}
+          schema={schema}
+          value={value}
+          onField={onField ?? ((f, v, edit) => onChange({ [f]: v }, edit))}
+          state={state}
+          label={label}
+          everywhere={everywhere}
+          error={error ?? refused?.({}) ?? missingNote(schema, value)}
+          action={action}
+          refused={refused && ((field) => refused({ field }))}
+        />
       </FieldHome>
     );
   const field = (onLive?: (text: string) => void, onRevert?: () => void) => (
-    <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} template={template} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} onRevert={onRevert} tooLong={tooLong} />
+    <ScalarField
+      schema={schema}
+      value={value}
+      onChange={onChange}
+      read={read}
+      state={state}
+      label={label}
+      hint={hint}
+      error={refused?.({}) ?? error}
+      action={action}
+      everywhere={everywhere}
+      template={template}
+      copyOnly={copyOnly}
+      sameTab={sameTab}
+      onLive={onLive}
+      onRevert={onRevert}
+      tooLong={tooLong}
+    />
   );
-  const shown = typedAt && schema.type === 'string' ? <TypedOnPage at={typedAt} prop={name}>{field}</TypedOnPage> : field();
+  const shown =
+    typedAt && schema.type === 'string' ? (
+      <TypedOnPage at={typedAt} prop={name}>
+        {field}
+      </TypedOnPage>
+    ) : (
+      field()
+    );
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
       {shown}
@@ -127,20 +236,30 @@ export function PropField({ secret, ...props }: Parameters<typeof PropFieldBody>
 
 /** Whether a design's property holds a credential: by its name, or because the design hands it on to a form's
  *  destination or Turnstile key, however deep (engine/fresh-site). */
-export const credentialProp = (components: ProjectState['components'], defId: string, prop: string): boolean => unkeptProp(prop) || formDestinationProp(components, defId, prop);
+export const credentialProp = (components: ProjectState['components'], defId: string, prop: string): boolean =>
+  unkeptProp(prop) || formDestinationProp(components, defId, prop);
 
 /**
  * Shows on the page what is typed into a code placement's text field before it is saved (see lib/reveal). Typing ends
  * when the field is left or goes; Escape cancels it. A save landing meanwhile ends nothing: the field keeps the text
  * being typed, so the page does too.
  */
-function TypedOnPage({ at, prop, children }: { at: ElementRef; prop: string; children: (onLive: (text: string) => void, onRevert: () => void) => ReactNode }) {
+function TypedOnPage({
+  at,
+  prop,
+  children
+}: {
+  at: ElementRef;
+  prop: string;
+  children: (onLive: (text: string) => void, onRevert: () => void) => ReactNode;
+}) {
   const owner = useId();
   const cancelling = useRef(false);
   const end = (cancelled = false) => {
     const t = getState().typedText;
     // Escape also cancels text already left, whose save was refused or is still on its way.
-    if (t?.owner === owner && (t.text !== null || (cancelled && !t.cancelled))) setState({ typedText: { ...t, text: null, cancelled } satisfies TypedText });
+    if (t?.owner === owner && (t.text !== null || (cancelled && !t.cancelled)))
+      setState({ typedText: { ...t, text: null, cancelled } satisfies TypedText });
   };
   useEffect(() => () => end(), [refKey(at), prop]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -151,16 +270,42 @@ function TypedOnPage({ at, prop, children }: { at: ElementRef; prop: string; chi
         cancelling.current = false;
       }}
       onKeyDownCapture={(e) => {
-        if (e.key === 'Escape' && !isImeComposing(e) && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) cancelling.current = true;
+        if (e.key === 'Escape' && !isImeComposing(e) && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement))
+          cancelling.current = true;
       }}
     >
-      {children((text) => setState({ typedText: { owner, ref: at, prop, text } }), () => end(true))}
+      {children(
+        (text) => setState({ typedText: { owner, ref: at, prop, text } }),
+        () => end(true)
+      )}
     </div>
   );
 }
 
 /** An object property: its fields under its name, each edited on its own. */
-function ObjectEditor({ name, schema, value, onField, state, label, everywhere, error, action, refused }: { name: string; schema: ObjectProp; value: unknown; onField: (field: string, v: unknown, edit?: PendingEdit) => unknown; state: ProjectState; label?: string; everywhere?: boolean; error?: string; action?: FieldAction; refused?: (field: string) => string | undefined }) {
+function ObjectEditor({
+  name,
+  schema,
+  value,
+  onField,
+  state,
+  label,
+  everywhere,
+  error,
+  action,
+  refused
+}: {
+  name: string;
+  schema: ObjectProp;
+  value: unknown;
+  onField: (field: string, v: unknown, edit?: PendingEdit) => unknown;
+  state: ProjectState;
+  label?: string;
+  everywhere?: boolean;
+  error?: string;
+  action?: FieldAction;
+  refused?: (field: string) => string | undefined;
+}) {
   const v = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : schema.default;
   const errorId = useId();
   return (
@@ -174,7 +319,14 @@ function ObjectEditor({ name, schema, value, onField, state, label, everywhere, 
         <div key={key} data-object-field={key} style={{ display: 'contents' }}>
           {/* Each field is its own place within the object's (see FieldHome). */}
           <FieldHome part={`field:${key}`}>
-            <ScalarField schema={f} value={Object.hasOwn(v, key) ? v[key] : Object.hasOwn(schema.default, key) ? schema.default[key] : f.default} onChange={(x, edit) => onField(key, x, edit)} state={state} everywhere={everywhere} error={refused?.(key)} />
+            <ScalarField
+              schema={f}
+              value={Object.hasOwn(v, key) ? v[key] : Object.hasOwn(schema.default, key) ? schema.default[key] : f.default}
+              onChange={(x, edit) => onField(key, x, edit)}
+              state={state}
+              everywhere={everywhere}
+              error={refused?.(key)}
+            />
           </FieldHome>
         </div>
       ))}

@@ -19,7 +19,13 @@ const design = (over: Record<string, unknown> = {}) => ({
 
 describe('a design read from a page (#3273)', () => {
   it('cuts long text and long lists, and keeps numbers finite', () => {
-    const d = readWebsiteDesign(design({ title: 'x'.repeat(5000), fonts: { loaded: Array.from({ length: 100 }, (_, i) => `Font ${i}`), body: 'Inter', headings: 'Inter' }, page: { width: 1280, height: 1e308, revealed: Number.NaN } }))!;
+    const d = readWebsiteDesign(
+      design({
+        title: 'x'.repeat(5000),
+        fonts: { loaded: Array.from({ length: 100 }, (_, i) => `Font ${i}`), body: 'Inter', headings: 'Inter' },
+        page: { width: 1280, height: 1e308, revealed: Number.NaN }
+      })
+    )!;
     expect(d.title).toHaveLength(201);
     expect(d.fonts.loaded).toHaveLength(16);
     expect(d.page.height).toBe(0);
@@ -27,7 +33,9 @@ describe('a design read from a page (#3273)', () => {
   });
 
   it('never lets a key change what an object is', () => {
-    const raw = JSON.parse('{"title":"Kloof","page":{"width":1280,"height":900,"revealed":900},"colors":{"background":"#ffffff","text":"#222222","primary":null,"accent":null,"links":null,"palette":[]},"fonts":{"loaded":[],"body":"Inter","headings":"Inter"},"type":{"body":null,"headings":{"__proto__":{"polluted":true},"constructor":{"x":1}}},"surfaces":[],"buttons":[]}');
+    const raw = JSON.parse(
+      '{"title":"Kloof","page":{"width":1280,"height":900,"revealed":900},"colors":{"background":"#ffffff","text":"#222222","primary":null,"accent":null,"links":null,"palette":[]},"fonts":{"loaded":[],"body":"Inter","headings":"Inter"},"type":{"body":null,"headings":{"__proto__":{"polluted":true},"constructor":{"x":1}}},"surfaces":[],"buttons":[]}'
+    );
     const d = readWebsiteDesign(raw)!;
     expect(Object.getPrototypeOf(d.type.headings)).toBe(Object.prototype);
     expect((d.type.headings as Record<string, unknown>).polluted).toBeUndefined();
@@ -42,7 +50,36 @@ describe('a design read from a page (#3273)', () => {
 });
 
 describe('a JPEG picture’s size (#3273)', () => {
-  const frame = (width: number, height: number, before: number[] = []) => Buffer.from([0xff, 0xd8, ...before, 0xff, 0xc0, 0x00, 0x11, 0x08, height >> 8, height & 255, width >> 8, width & 255, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const frame = (width: number, height: number, before: number[] = []) =>
+    Buffer.from([
+      0xff,
+      0xd8,
+      ...before,
+      0xff,
+      0xc0,
+      0x00,
+      0x11,
+      0x08,
+      height >> 8,
+      height & 255,
+      width >> 8,
+      width & 255,
+      0x03,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]);
 
   it('reads the first frame header, past the segments before it', () => {
     expect(jpegSize(frame(768, 1558))).toEqual({ width: 768, height: 1558 });

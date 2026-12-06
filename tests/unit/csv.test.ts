@@ -8,7 +8,8 @@ import { csvSeparator, csvText, parseCsv } from '@shared/csv';
 
 describe('reading a CSV file', () => {
   it('reads quoted fields with separators, quotes and line breaks in them, by any line ending', () => {
-    const text = '﻿code,title,notes\r\nSOIL-101,"Soils, an introduction","Two lines:\r\nthe ""first"" and the second"\nBIO-2,Botany,\rCHEM,"",x\n';
+    const text =
+      '﻿code,title,notes\r\nSOIL-101,"Soils, an introduction","Two lines:\r\nthe ""first"" and the second"\nBIO-2,Botany,\rCHEM,"",x\n';
     expect(parseCsv(text)).toEqual([
       ['code', 'title', 'notes'],
       ['SOIL-101', 'Soils, an introduction', 'Two lines:\r\nthe "first" and the second'],
@@ -18,12 +19,19 @@ describe('reading a CSV file', () => {
   });
 
   it('skips blank lines but keeps a row of empty fields, and reads a last line with no line end', () => {
-    expect(parseCsv('a,b\n\n,\n\n1,2')).toEqual([['a', 'b'], ['', ''], ['1', '2']]);
+    expect(parseCsv('a,b\n\n,\n\n1,2')).toEqual([
+      ['a', 'b'],
+      ['', ''],
+      ['1', '2']
+    ]);
     expect(parseCsv('a\n""\n')).toEqual([['a'], ['']]);
   });
 
   it('reads a quote inside unquoted text as part of it', () => {
-    expect(parseCsv('size,name\n5" tall,Pot')).toEqual([['size', 'name'], ['5" tall', 'Pot']]);
+    expect(parseCsv('size,name\n5" tall,Pot')).toEqual([
+      ['size', 'name'],
+      ['5" tall', 'Pot']
+    ]);
   });
 
   it('reads by the separator the first line uses most, outside quotes', () => {
@@ -31,7 +39,10 @@ describe('reading a CSV file', () => {
     expect(csvSeparator('a\tb\n')).toBe('\t');
     expect(csvSeparator('"a;b",c\n')).toBe(',');
     expect(csvSeparator('title\n')).toBe(',');
-    expect(parseCsv('name;price\nLoaf;"3,50"')).toEqual([['name', 'price'], ['Loaf', '3,50']]);
+    expect(parseCsv('name;price\nLoaf;"3,50"')).toEqual([
+      ['name', 'price'],
+      ['Loaf', '3,50']
+    ]);
     // A quote inside unquoted text opens nothing, there as in the rows; separators in a quoted name are not counted.
     expect(csvSeparator('5" size;title\n')).toBe(';');
     expect(csvSeparator('"a;b;c ""x"" d",e\n')).toBe(',');
@@ -40,11 +51,17 @@ describe('reading a CSV file', () => {
     expect(csvSeparator('slug,title,"S;M;L;XL"\n')).toBe(',');
     // Told from the first row alone, however long the file.
     expect(csvSeparator(`a;b\n"${'x'.repeat(5_000_000)}`)).toBe(';');
-    expect(parseCsv('title;5,"wide;duration\nA;1;2\n')).toEqual([['title', '5,"wide', 'duration'], ['A', '1', '2']]);
+    expect(parseCsv('title;5,"wide;duration\nA;1;2\n')).toEqual([
+      ['title', '5,"wide', 'duration'],
+      ['A', '1', '2']
+    ]);
   });
 
   it('keeps a byte order mark inside a field, edge spaces around unquoted text, and an empty last field', () => {
-    expect(parseCsv('\ufeffa,b\nx\ufeffy, 5" tall \n')).toEqual([['a', 'b'], ['x\ufeffy', ' 5" tall ']]);
+    expect(parseCsv('\ufeffa,b\nx\ufeffy, 5" tall \n')).toEqual([
+      ['a', 'b'],
+      ['x\ufeffy', ' 5" tall ']
+    ]);
     expect(parseCsv('a\n""')).toEqual([['a'], ['']]);
   });
 

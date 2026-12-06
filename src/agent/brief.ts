@@ -67,9 +67,18 @@ export function briefContext(state: Pick<ProjectState, 'brief'>, constrained = f
   const rawNotes = briefText(state.brief, 'notes').trim();
   if (!briefFilled(description) && !briefFilled(rawNotes)) return '';
   // The editor keeps a description within its limit; one written longer by hand is read only that far.
-  if (description.length > TEXT_LIMITS.projectDescription) description = `${description.slice(0, TEXT_LIMITS.projectDescription).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…`;
+  if (description.length > TEXT_LIMITS.projectDescription)
+    description = `${description
+      .slice(0, TEXT_LIMITS.projectDescription)
+      .replace(/[\uD800-\uDBFF]$/, '')
+      .trimEnd()}…`;
   const notes = trimNotes(rawNotes, constrained ? BRIEF_NOTES_CONSTRAINED_TOKENS : BRIEF_NOTES_TOKENS);
-  const body = [description && `Description: ${unframed(description)}`, notes.text && `Notes:\n${unframed(notes.text)}${notes.trimmed ? `\n${NOTES_SHORTENED}` : ''}`].filter(Boolean).join('\n');
+  const body = [
+    description && `Description: ${unframed(description)}`,
+    notes.text && `Notes:\n${unframed(notes.text)}${notes.trimmed ? `\n${NOTES_SHORTENED}` : ''}`
+  ]
+    .filter(Boolean)
+    .join('\n');
   return `${constrained ? FRAMING_CONSTRAINED : FRAMING}\n<project_brief>\n${body}\n</project_brief>`;
 }
 

@@ -2,7 +2,6 @@ import type { ComponentDefinition, GraphNode } from './types';
 import { axesOf } from './variants';
 import { defKey } from './component-paths';
 
-
 /** Identifier suffix for slot snippet names (always prefixed, so reserved words are safe). */
 export function safeIdent(name: string): string {
   return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name) ? name : `_${name.replace(/[^a-zA-Z0-9_]/g, '_')}`;
@@ -23,7 +22,9 @@ export function variantClass(def: ComponentDefinition, axis: string, option: str
  */
 export function nodeAxes(def: ComponentDefinition, nodeId: string): string[] {
   if (nodeId === def.tree?.rootIds[0]) return [];
-  return axesOf(def).flatMap(([axis, a]) => (Object.values(a.options).some((o) => !!o.styles && Object.hasOwn(o.styles, nodeId)) ? [axis] : []));
+  return axesOf(def).flatMap(([axis, a]) =>
+    Object.values(a.options).some((o) => !!o.styles && Object.hasOwn(o.styles, nodeId)) ? [axis] : []
+  );
 }
 /** The prop a design's generated file receives an axis's selected option through. */
 export const variantProp = (axis: string) => `variant_${safeIdent(axis)}`;
@@ -48,7 +49,8 @@ export function detachedClasses(node: Pick<GraphNode, 'detachedFrom'>): string[]
   if (!d || typeof d !== 'object' || !CLASS_KEY.test(String(d.component)) || !CLASS_PART.test(String(d.node))) return [];
   const out = [`so--d-${d.component}__${d.node}`];
   const options = d.options && typeof d.options === 'object' ? d.options : {};
-  for (const axis of Object.keys(options).sort()) if (CLASS_PART.test(axis) && CLASS_PART.test(String(options[axis]))) out.push(`so--d-${d.component}--${axis}-${options[axis]}`);
+  for (const axis of Object.keys(options).sort())
+    if (CLASS_PART.test(axis) && CLASS_PART.test(String(options[axis]))) out.push(`so--d-${d.component}--${axis}-${options[axis]}`);
   return out;
 }
 

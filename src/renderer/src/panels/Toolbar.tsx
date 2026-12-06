@@ -1,10 +1,61 @@
 import './Toolbar.css';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { BookmarkPlus, Check, ChevronDown, ChevronRight, CircleAlert, Component, Copy, FileDown, FilePlus, Plus, Eye, FileText, FolderOpen, FolderSearch, History, House, Keyboard, LayoutGrid, Library, LogOut, Monitor, Moon, MousePointer2, Newspaper, Pencil, Radio, Redo2, SearchCheck, Settings, Settings2, ShieldCheck, Smartphone, Sparkles, Sun, SunMoon, Tablet, Undo2, LoaderCircle, LayoutTemplate } from 'lucide-react';
+import {
+  BookmarkPlus,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  Component,
+  Copy,
+  FileDown,
+  FilePlus,
+  Plus,
+  Eye,
+  FileText,
+  FolderOpen,
+  FolderSearch,
+  History,
+  House,
+  Keyboard,
+  LayoutGrid,
+  Library,
+  LogOut,
+  Monitor,
+  Moon,
+  MousePointer2,
+  Newspaper,
+  Pencil,
+  Radio,
+  Redo2,
+  SearchCheck,
+  Settings,
+  Settings2,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Sun,
+  SunMoon,
+  Tablet,
+  Undo2,
+  LoaderCircle,
+  LayoutTemplate
+} from 'lucide-react';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { projectDisplayName } from '@shared/project-name';
-import { api, editRunStatus, KEYBOARD_SHORTCUTS, openRunThread, projectHistory, setState, setViewport, setZoom, toast, useStore } from '../store';
+import {
+  api,
+  editRunStatus,
+  KEYBOARD_SHORTCUTS,
+  openRunThread,
+  projectHistory,
+  setState,
+  setViewport,
+  setZoom,
+  toast,
+  useStore
+} from '../store';
 import { Segmented, TOOLBAR_MOVED, useMenu, sendCommand, useWindowWidth, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
 import { dismissTooltip, Tooltip } from '../components/Tooltip';
@@ -15,7 +66,14 @@ import { templateOwner } from '@shared/template-view';
 import { previewAddress, previewPlace } from '../lib/preview-place';
 import { ownerLabel } from '@shared/model';
 import { toolbarAnnouncement, useTransitionAnnouncement, type SaveStatus } from '../lib/announce';
-import { VIEWPORT_LIMITS, ZOOM_LEVELS, toolbarTier, TOOLBAR_DETAIL_ROOM, TOOLBAR_PUBLISH_STATE_ROOM, TOOLBAR_SHARE_LABEL_ROOM } from '../lib/layout';
+import {
+  VIEWPORT_LIMITS,
+  ZOOM_LEVELS,
+  toolbarTier,
+  TOOLBAR_DETAIL_ROOM,
+  TOOLBAR_PUBLISH_STATE_ROOM,
+  TOOLBAR_SHARE_LABEL_ROOM
+} from '../lib/layout';
 import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
@@ -39,7 +97,12 @@ import { PublishControls } from './PublishChanges';
  */
 function crumbTarget(bar: HTMLElement | null): HTMLElement | null {
   const shown = (el: HTMLElement | null | undefined) => (el && el.getClientRects().length > 0 ? el : null);
-  return shown(bar?.querySelector<HTMLElement>('button.toolbar-page')) ?? shown(bar?.querySelector<HTMLElement>('button.toolbar-project')) ?? bar?.querySelector<HTMLElement>('.toolbar-mark') ?? null;
+  return (
+    shown(bar?.querySelector<HTMLElement>('button.toolbar-page')) ??
+    shown(bar?.querySelector<HTMLElement>('button.toolbar-project')) ??
+    bar?.querySelector<HTMLElement>('.toolbar-mark') ??
+    null
+  );
 }
 
 /**
@@ -49,7 +112,8 @@ function crumbTarget(bar: HTMLElement | null): HTMLElement | null {
 function leaveHiddenCrumb(bar: HTMLElement | null, was: HTMLElement | null) {
   if (!bar) return;
   const at = document.activeElement;
-  const hidden = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && bar.contains(el) && el.getClientRects().length === 0;
+  const hidden = (el: Element | null): el is HTMLElement =>
+    el instanceof HTMLElement && bar.contains(el) && el.getClientRects().length === 0;
   if (hidden(at) || (hidden(was) && (!at || at === document.body))) crumbTarget(bar)?.focus();
 }
 
@@ -120,7 +184,16 @@ export function Toolbar() {
   const schemeRows = useRef<MenuItem[]>([]);
   // Screen readers hear settled changes only. When the AI finishes they hear how it really ended, and what
   // became of an edit held meanwhile.
-  const settled: SaveStatus = settledState({ failed: !!saveFailure, conflict: hasConflict, runStatus, stopping: stoppingForEdit, handoff, held, drafting, pending: pending > 0 });
+  const settled: SaveStatus = settledState({
+    failed: !!saveFailure,
+    conflict: hasConflict,
+    runStatus,
+    stopping: stoppingForEdit,
+    handoff,
+    held,
+    drafting,
+    pending: pending > 0
+  });
   // A save in flight when the AI finishes is a step on the way, not where it came from: what settles
   // after it is announced from the state before it, so the AI's real outcome is not lost.
   const beforeBusy = useRef<SaveStatus>(settled);
@@ -220,7 +293,8 @@ export function Toolbar() {
     const el = header.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const parts = [...el.querySelectorAll<HTMLElement>(':scope > .toolbar-center, :scope > .toolbar-end')];
-    const measure = () => el.style.setProperty('--toolbar-rest', `${Math.ceil(parts.reduce((sum, p) => sum + p.getBoundingClientRect().width, 0))}px`);
+    const measure = () =>
+      el.style.setProperty('--toolbar-rest', `${Math.ceil(parts.reduce((sum, p) => sum + p.getBoundingClientRect().width, 0))}px`);
     const observer = new ResizeObserver(measure);
     for (const p of parts) observer.observe(p);
     measure();
@@ -231,7 +305,11 @@ export function Toolbar() {
   const replacement = () => {
     const bar = header.current ?? null;
     if (moreMenu && !covered) return bar?.querySelector<HTMLElement>('.toolbar-more');
-    return bar?.querySelector<HTMLElement>('.zoom-btn:not(:disabled)') ?? bar?.querySelector<HTMLElement>('.scheme-btn:not(:disabled)') ?? crumbTarget(bar);
+    return (
+      bar?.querySelector<HTMLElement>('.zoom-btn:not(:disabled)') ??
+      bar?.querySelector<HTMLElement>('.scheme-btn:not(:disabled)') ??
+      crumbTarget(bar)
+    );
   };
   useLayoutEffect(() => {
     const was = focused.current;
@@ -263,17 +341,27 @@ export function Toolbar() {
   // back to plain text a keyboard user on it lands on the page switcher beside it, not on the page body. So does one
   // on the Page menu when a workspace that is not a page (SEO, Content) puts its name in the menu's place.
   const runNow = runPhase(runStatus);
-  const statusActs = !!saveFailure || hasConflict || runNow === 'stopping' || stoppingForEdit || runNow === 'asking' || (!handoff && (!!runNow || held));
+  const statusActs =
+    !!saveFailure || hasConflict || runNow === 'stopping' || stoppingForEdit || runNow === 'asking' || (!handoff && (!!runNow || held));
   // The Page part lists the site's pages while the canvas shows a page (a component or layout opened over one too), or
   // while a post's preview has gone on to one. Over the SEO view or the Content workspace it names that instead.
   const pageMenu = useStore((s) => {
     const w = activeWorkspace(s);
-    return !w || (w === 'preview' && !!s.snapshot && postShown(s.snapshot.state, w, s.post, s.postPreviewAt, s.contentCollection).kind === 'page');
+    return (
+      !w ||
+      (w === 'preview' && !!s.snapshot && postShown(s.snapshot.state, w, s.post, s.postPreviewAt, s.contentCollection).kind === 'page')
+    );
   });
   useLayoutEffect(() => {
     const was = focused.current;
     const active = document.activeElement;
-    if (was && (was.classList.contains('save-state') || was.classList.contains('toolbar-page')) && !was.isConnected && (!active || active === document.body)) crumbTarget(header.current)?.focus();
+    if (
+      was &&
+      (was.classList.contains('save-state') || was.classList.contains('toolbar-page')) &&
+      !was.isConnected &&
+      (!active || active === document.body)
+    )
+      crumbTarget(header.current)?.focus();
     closeIfTriggerGone();
   }, [statusActs, pageMenu]); // eslint-disable-line react-hooks/exhaustive-deps
   // The Project menu also gives way as the crumbs' column narrows (Toolbar.css): with the window, or beside a status
@@ -293,7 +381,14 @@ export function Toolbar() {
   if (!snap) return null;
   const state = snap.state;
   const page = pageId ? state.pages[pageId] : null;
-  const preset = viewport === VIEWPORT_PRESETS.desktop ? 'desktop' : viewport === VIEWPORT_PRESETS.tablet ? 'tablet' : viewport === VIEWPORT_PRESETS.phone ? 'phone' : null;
+  const preset =
+    viewport === VIEWPORT_PRESETS.desktop
+      ? 'desktop'
+      : viewport === VIEWPORT_PRESETS.tablet
+        ? 'tablet'
+        : viewport === VIEWPORT_PRESETS.phone
+          ? 'phone'
+          : null;
   // Shortcut hints name the keys of this platform.
   const keys = (k: string) => shortcutLabel(k, api.platform);
   const conflicts = snap.conflicts.length > 0;
@@ -310,33 +405,105 @@ export function Toolbar() {
   const save: Save = failure
     ? { kind: 'error', icon: <CircleAlert />, text: failure.text, title: failure.title }
     : conflicts
-    ? { kind: 'error', icon: <CircleAlert />, text: 'File conflict', title: 'A project file was changed outside SiteOrigin Builder. Review it in Project health' }
-    : !aiOn && (phase || stoppingForEdit)
-      ? { kind: 'pending', icon: spin, text: 'Undoing AI changes…', title: stoppingForEdit ? 'Your edit is applied once the AI’s changes are undone' : 'Anything the AI changed in its last request is being undone' }
-    : phase === 'stopping' || stoppingForEdit
-      ? { kind: 'ai', icon: ai, text: 'Stopping AI…', title: stoppingForEdit ? 'Your edit is applied once the AI’s changes are undone. Open the AI panel' : 'Anything the AI changed in this request is undone. Open the AI panel' }
-      : phase === 'asking'
-        ? { kind: 'ask', icon: ai, text: 'AI is waiting for you', title: reviewing ? `The AI asked to change ${reviewSubject}. Answer it in the review that is open` : 'The AI asked a question. Answer it in the AI panel' }
-        : handoff
-          ? { kind: 'pending', icon: spin, text: 'Saving…', title: 'Checking and saving your edit' }
-          : phase === 'checking'
-            ? { kind: 'ai', icon: ai, text: 'AI is checking', title: 'The AI’s changes are saved once they pass checks. Open the AI panel' }
-            : phase
-              ? { kind: 'ai', icon: ai, text: 'AI is working', title: 'The AI is editing this site, and its changes are saved once they pass checks. Open the AI panel' }
-              : held
-                ? { kind: 'wait', icon: <Pencil />, text: 'Edit on hold', title: 'An edit you made is waiting for you. Review it below' }
-                : refused
-                  ? { kind: 'pending', icon: <Pencil />, text: 'Not saved', title: refusedNote ?? 'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.' }
-                  : drafting
-                    ? { kind: 'pending', icon: <Pencil />, text: 'Unsaved change', title: workspace === 'write' && writerTyped ? 'Your text is saved as you pause typing' : 'Press Enter or click away to save this change' }
-                    : pending
-                      ? { kind: 'pending', icon: spin, text: 'Saving…', title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer' }
-                      : { kind: 'saved', icon: <Check />, text: 'Saved', title: remoteShell ? 'Your changes are saved on the host’s computer' : 'All changes are saved on this computer' };
+      ? {
+          kind: 'error',
+          icon: <CircleAlert />,
+          text: 'File conflict',
+          title: 'A project file was changed outside SiteOrigin Builder. Review it in Project health'
+        }
+      : !aiOn && (phase || stoppingForEdit)
+        ? {
+            kind: 'pending',
+            icon: spin,
+            text: 'Undoing AI changes…',
+            title: stoppingForEdit
+              ? 'Your edit is applied once the AI’s changes are undone'
+              : 'Anything the AI changed in its last request is being undone'
+          }
+        : phase === 'stopping' || stoppingForEdit
+          ? {
+              kind: 'ai',
+              icon: ai,
+              text: 'Stopping AI…',
+              title: stoppingForEdit
+                ? 'Your edit is applied once the AI’s changes are undone. Open the AI panel'
+                : 'Anything the AI changed in this request is undone. Open the AI panel'
+            }
+          : phase === 'asking'
+            ? {
+                kind: 'ask',
+                icon: ai,
+                text: 'AI is waiting for you',
+                title: reviewing
+                  ? `The AI asked to change ${reviewSubject}. Answer it in the review that is open`
+                  : 'The AI asked a question. Answer it in the AI panel'
+              }
+            : handoff
+              ? { kind: 'pending', icon: spin, text: 'Saving…', title: 'Checking and saving your edit' }
+              : phase === 'checking'
+                ? {
+                    kind: 'ai',
+                    icon: ai,
+                    text: 'AI is checking',
+                    title: 'The AI’s changes are saved once they pass checks. Open the AI panel'
+                  }
+                : phase
+                  ? {
+                      kind: 'ai',
+                      icon: ai,
+                      text: 'AI is working',
+                      title: 'The AI is editing this site, and its changes are saved once they pass checks. Open the AI panel'
+                    }
+                  : held
+                    ? {
+                        kind: 'wait',
+                        icon: <Pencil />,
+                        text: 'Edit on hold',
+                        title: 'An edit you made is waiting for you. Review it below'
+                      }
+                    : refused
+                      ? {
+                          kind: 'pending',
+                          icon: <Pencil />,
+                          text: 'Not saved',
+                          title:
+                            refusedNote ??
+                            'Some text is too long to save. Shorten it where it is marked, or press Escape there to put back the saved text.'
+                        }
+                      : drafting
+                        ? {
+                            kind: 'pending',
+                            icon: <Pencil />,
+                            text: 'Unsaved change',
+                            title:
+                              workspace === 'write' && writerTyped
+                                ? 'Your text is saved as you pause typing'
+                                : 'Press Enter or click away to save this change'
+                          }
+                        : pending
+                          ? {
+                              kind: 'pending',
+                              icon: spin,
+                              text: 'Saving…',
+                              title: remoteShell ? 'Sending your change to the host' : 'Saving to this computer'
+                            }
+                          : {
+                              kind: 'saved',
+                              icon: <Check />,
+                              text: 'Saved',
+                              title: remoteShell
+                                ? 'Your changes are saved on the host’s computer'
+                                : 'All changes are saved on this computer'
+                            };
   // The AI's question goes straight to the answer field, in the thread that asked (#1125); the other AI states land on
   // the AI panel's tab, so a click shows where it went even when the panel was already open.
   const openAi = () => {
     setState({ aiOpen: true });
-    if (save.kind === 'ask') void openRunThread().then((shown) => shown && requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus()));
+    if (save.kind === 'ask')
+      void openRunThread().then(
+        (shown) =>
+          shown && requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('#editor-ai .composer textarea')?.focus())
+      );
     else requestAnimationFrame(() => document.querySelector<HTMLElement>('#editor-ai .ai-column-title')?.focus({ focusVisible: true }));
   };
   // An edit on hold: its row's first choice, with a visible ring even after a click.
@@ -361,19 +528,50 @@ export function Toolbar() {
   const canRedo = snap.history.canRedo && !typed;
   const undoName = typed ? 'Undo typing' : snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo';
   const redoName = snap.history.redoLabel ? `Redo ${snap.history.redoLabel}` : 'Redo';
-  const shown = workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, post, postPreviewAt, listed, contentIndex) : null;
+  const shown =
+    workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, post, postPreviewAt, listed, contentIndex) : null;
   const shownPage = shown?.kind === 'page' && Object.hasOwn(state.pages, shown.pageId) ? state.pages[shown.pageId] : null;
   // The entry or collection in front is drawn as the Content list draws it: a newspaper for articles, else a page, and
   // the library before the first collection and while all of them are shown.
-  const shownCollection = shown?.kind === 'post' ? (shown.ref ? state.collections[shown.ref.collectionId] : contentIndex ? undefined : listedCollection(state, listed, post)) : undefined;
+  const shownCollection =
+    shown?.kind === 'post'
+      ? shown.ref
+        ? state.collections[shown.ref.collectionId]
+        : contentIndex
+          ? undefined
+          : listedCollection(state, listed, post)
+      : undefined;
   const EntryGlyph = !shownCollection ? Library : isArticleCollection(shownCollection) ? Newspaper : FileText;
   // The place the site's preview went to is named in place of the page, component or layout under it.
   const previewed = !shown && !ownName && sitePreviewAt !== null ? previewPlace(state, sitePreviewAt) : null;
-  const defName = !shown && !ownName && !previewed && definitionMode ? (state.components[definitionMode.definitionId]?.name ?? 'Component') : null;
+  const defName =
+    !shown && !ownName && !previewed && definitionMode ? (state.components[definitionMode.definitionId]?.name ?? 'Component') : null;
   // A collection's layout open on the canvas covers the page that was open, which is named again once it is left.
-  const layoutName = !shown && !ownName && !previewed && !definitionMode && templateMode && Object.hasOwn(state.collections, templateMode.collectionId) ? ownerLabel(state, templateOwner(templateMode)) : null;
-  const placeName = seo ? 'SEO' : siteSetting ? 'Site settings' : previewed ? (previewed.kind === 'index' ? previewed.name : previewed.path) : shown ? (shown.kind === 'post' ? shown.title : shown.kind === 'page' ? (shownPage?.title ?? '') : shown.path) : (defName ?? layoutName ?? page?.title ?? '');
-  const isHome = ownName || previewed ? false : shown ? !!shownPage && shownPage.id === state.site.homePageId : !definitionMode && !layoutName && page?.id === state.site.homePageId;
+  const layoutName =
+    !shown && !ownName && !previewed && !definitionMode && templateMode && Object.hasOwn(state.collections, templateMode.collectionId)
+      ? ownerLabel(state, templateOwner(templateMode))
+      : null;
+  const placeName = seo
+    ? 'SEO'
+    : siteSetting
+      ? 'Site settings'
+      : previewed
+        ? previewed.kind === 'index'
+          ? previewed.name
+          : previewed.path
+        : shown
+          ? shown.kind === 'post'
+            ? shown.title
+            : shown.kind === 'page'
+              ? (shownPage?.title ?? '')
+              : shown.path
+          : (defName ?? layoutName ?? page?.title ?? '');
+  const isHome =
+    ownName || previewed
+      ? false
+      : shown
+        ? !!shownPage && shownPage.id === state.site.homePageId
+        : !definitionMode && !layoutName && page?.id === state.site.homePageId;
   // The width is a whole number from 240 to 2560. Anything else is not applied: the field says why and
   // keeps focus after Enter so it can be corrected, or goes back to the current width when left.
   const validWidth = (raw: string) => {
@@ -387,18 +585,35 @@ export function Toolbar() {
     ['light', 'Light colors', <Sun key="light" />],
     ['dark', 'Dark colors', <Moon key="dark" />]
   ] as const;
-  const schemeItems: MenuItem[] = SCHEMES.map(([id, label, icon]) => ({ label, icon, checked: previewScheme === id, onSelect: () => setState({ previewScheme: id }) }));
+  const schemeItems: MenuItem[] = SCHEMES.map(([id, label, icon]) => ({
+    label,
+    icon,
+    checked: previewScheme === id,
+    onSelect: () => setState({ previewScheme: id })
+  }));
   // What Zoom shows: the scale the canvas is drawn at, Fit's too (until the canvas has measured itself, just Fit).
   const zoomText = zoom === 'fit' ? (fitScale !== null ? `${fitScale}%` : 'Fit') : `${Math.round(zoom * 100)}%`;
   const zoomName = zoom === 'fit' ? `fit to window${fitScale !== null ? `, ${fitScale}%` : ''}` : `${Math.round(zoom * 100)}%`;
   const schemeLabel = SCHEMES.find(([id]) => id === previewScheme)![1];
   const zoomItems: MenuItem[] = [
     // Fit's row says the scale it would draw at, so the choice is known before it is made.
-    { label: 'Fit to window', checked: zoom === 'fit', hint: fitScale !== null ? `${fitScale}%` : undefined, onSelect: () => setZoom('fit') },
+    {
+      label: 'Fit to window',
+      checked: zoom === 'fit',
+      hint: fitScale !== null ? `${fitScale}%` : undefined,
+      onSelect: () => setZoom('fit')
+    },
     ...ZOOM_LEVELS.map((z) => ({ label: `${Math.round(z * 100)}%`, checked: zoom === z, onSelect: () => setZoom(z) })),
     // The canvas as a visitor who asks for reduced motion sees it (#3491): the author's view only, never saved.
     { separator: true },
-    { id: 'reduced-motion', label: 'Reduced motion', checked: reducedMotion, toggle: true, description: 'Show the site as visitors who ask for less motion see it.', onSelect: () => setState({ previewReducedMotion: !reducedMotion }) }
+    {
+      id: 'reduced-motion',
+      label: 'Reduced motion',
+      checked: reducedMotion,
+      toggle: true,
+      description: 'Show the site as visitors who ask for less motion see it.',
+      onSelect: () => setState({ previewReducedMotion: !reducedMotion })
+    }
   ];
   // What Zoom's trigger says beside the scale while the canvas shows reduced motion.
   const motionNote = reducedMotion ? '; reduced motion' : '';
@@ -420,7 +635,8 @@ export function Toolbar() {
       setWidthError((n) => n + 1);
       el.select();
     } else {
-      if (reported.current !== widthDraft) toast(`Width not changed: enter a whole number from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px.`, 'error');
+      if (reported.current !== widthDraft)
+        toast(`Width not changed: enter a whole number from ${VIEWPORT_LIMITS.min} to ${VIEWPORT_LIMITS.max} px.`, 'error');
       reported.current = null;
       setWidthError(0);
       setWidthDraft(String(viewport));
@@ -435,7 +651,9 @@ export function Toolbar() {
   moreRows.current = [
     { heading: 'Zoom' },
     ...zoomItems,
-    ...(dualPalette ? [{ separator: true as const }, { heading: 'Preview colors' }, ...schemeItems.map(({ icon: _icon, ...row }) => row)] : [])
+    ...(dualPalette
+      ? [{ separator: true as const }, { heading: 'Preview colors' }, ...schemeItems.map(({ icon: _icon, ...row }) => row)]
+      : [])
   ];
   // The toolbar's left end reads App › Project › Page (#2888), each its own menu. The App menu (the mark) is this
   // computer's: its projects, live sessions it joins, and App settings. A guest in another computer's live session
@@ -464,7 +682,17 @@ export function Toolbar() {
   const lockRows: MenuItem[] = canSetContentMode(snap)
     ? [
         { separator: true },
-        { id: 'content-mode', label: 'Lock design (Content mode)', icon: <ShieldCheck />, checked: designLocked, toggle: true, description: CONTENT_MODE_HINT, disabled: !!lockHeld, hint: lockHeld, onSelect: () => void setContentMode(!designLocked) },
+        {
+          id: 'content-mode',
+          label: 'Lock design (Content mode)',
+          icon: <ShieldCheck />,
+          checked: designLocked,
+          toggle: true,
+          description: CONTENT_MODE_HINT,
+          disabled: !!lockHeld,
+          hint: lockHeld,
+          onSelect: () => void setContentMode(!designLocked)
+        },
         { separator: true }
       ]
     : [];
@@ -485,14 +713,35 @@ export function Toolbar() {
   const addsPages = role ? guestCommand('newpage', role, !snap.readOnly) : !contentMode(snap);
   pageRows.current = [
     { heading: 'Pages' },
-    ...pageMenuItems(state, shown ? (shownPage?.id ?? null) : !previewed && !definitionMode && !layoutName ? pageId : null, (id) => selectPage(id)),
-    ...(addsPages ? [{ separator: true }, { label: 'Add page…', icon: <FilePlus />, disabled: !!snap.readOnly, hint: snap.readOnly ? 'Read-only' : undefined, onSelect: openAddPage }] : [])
+    ...pageMenuItems(state, shown ? (shownPage?.id ?? null) : !previewed && !definitionMode && !layoutName ? pageId : null, (id) =>
+      selectPage(id)
+    ),
+    ...(addsPages
+      ? [
+          { separator: true },
+          {
+            label: 'Add page…',
+            icon: <FilePlus />,
+            disabled: !!snap.readOnly,
+            hint: snap.readOnly ? 'Read-only' : undefined,
+            onSelect: openAddPage
+          }
+        ]
+      : [])
   ];
   // In a narrow window the project's name gives way (Toolbar.css), and the App menu carries the project's actions,
   // under its name, so they read as the project's and not the app's. The arrow keys pass the heading over, so Home, which
   // could be the app's own, says the project's name itself.
   // Read again while the menu is open, so one open when the Project menu goes takes its rows on.
-  appMenuRows.current = !remoteShell && !projectDrawn ? [...appRows.current, { separator: true }, { heading: projectName }, ...projectRows.current.map((row) => (row.label === 'Home' ? { ...row, ariaLabel: `Home, ${projectName}` } : row))] : appRows.current;
+  appMenuRows.current =
+    !remoteShell && !projectDrawn
+      ? [
+          ...appRows.current,
+          { separator: true },
+          { heading: projectName },
+          ...projectRows.current.map((row) => (row.label === 'Home' ? { ...row, ariaLabel: `Home, ${projectName}` } : row))
+        ]
+      : appRows.current;
   // The place in front, with the glyph that says what it is: the home page, a component, a layout, an entry, SEO.
   const placeGlyph = seo ? (
     <SearchCheck aria-hidden="true" />
@@ -525,12 +774,25 @@ export function Toolbar() {
   );
 
   return (
-    <header ref={header} className={`toolbar drag${isMac ? ' mac' : ''}`} data-tier={tier} onFocus={(e) => e.currentTarget.contains(e.target) && (focused.current = e.target)}>
+    <header
+      ref={header}
+      className={`toolbar drag${isMac ? ' mac' : ''}`}
+      data-tier={tier}
+      onFocus={(e) => e.currentTarget.contains(e.target) && (focused.current = e.target)}
+    >
       <div className="toolbar-start">
         {/* App › Project › Page (#2888): the mark opens the App menu, the project's name its own menu, and the page's
             name the site's pages. */}
-        <Tooltip label="App" state={remoteShell ? 'Leave the live session, or App settings' : 'Your projects, live sessions and App settings'}>
-          <button className="toolbar-mark" {...menu.triggerProps('app')} aria-label="App" onClick={(e) => menu.openAt(e.currentTarget, () => appMenuRows.current, 'App')}>
+        <Tooltip
+          label="App"
+          state={remoteShell ? 'Leave the live session, or App settings' : 'Your projects, live sessions and App settings'}
+        >
+          <button
+            className="toolbar-mark"
+            {...menu.triggerProps('app')}
+            aria-label="App"
+            onClick={(e) => menu.openAt(e.currentTarget, () => appMenuRows.current, 'App')}
+          >
             {/* Addo on the button's own face, 2px clear of its edge. */}
             <AppMark size={24} tile={false} />
           </button>
@@ -546,7 +808,11 @@ export function Toolbar() {
               </Tooltip>
             ) : (
               <Tooltip label={named} clipped={named === projectName} state="Home page, project folder, versions and Close project">
-                <button className="toolbar-project" {...menu.triggerProps('project')} onClick={(e) => menu.openAt(e.currentTarget, () => projectRows.current, projectName)}>
+                <button
+                  className="toolbar-project"
+                  {...menu.triggerProps('project')}
+                  onClick={(e) => menu.openAt(e.currentTarget, () => projectRows.current, projectName)}
+                >
                   <strong className="site ellipsis">{projectName}</strong>
                   {/* A working copy shows its site's name too, so two copies of different sites never read alike. */}
                   {projectName !== siteName && (
@@ -564,15 +830,26 @@ export function Toolbar() {
               /
             </span>
             {pageMenu ? (
-              <Tooltip label={defName ? `Editing ${defName} everywhere` : placeName} clipped={!defName} state={defName || layoutName ? 'Switch page' : 'Switch page, or add one'}>
-                <button className="toolbar-page" {...menu.triggerProps('page')} onClick={(e) => menu.openAt(e.currentTarget, () => pageRows.current, 'Pages')}>
+              <Tooltip
+                label={defName ? `Editing ${defName} everywhere` : placeName}
+                clipped={!defName}
+                state={defName || layoutName ? 'Switch page' : 'Switch page, or add one'}
+              >
+                <button
+                  className="toolbar-page"
+                  {...menu.triggerProps('page')}
+                  onClick={(e) => menu.openAt(e.currentTarget, () => pageRows.current, 'Pages')}
+                >
                   {place}
                   <ChevronDown className="chev" aria-hidden="true" />
                 </button>
               </Tooltip>
             ) : (
               // A workspace that is not a page (the SEO view, Content) is named here, and has no page list.
-              <Tooltip label={seo ? 'The SEO view' : siteSetting ? 'Site settings' : `${placeName}, in Content`} state={seo || siteSetting ? 'Esc goes back to the page' : undefined}>
+              <Tooltip
+                label={seo ? 'The SEO view' : siteSetting ? 'Site settings' : `${placeName}, in Content`}
+                state={seo || siteSetting ? 'Esc goes back to the page' : undefined}
+              >
                 <span className="toolbar-page">{place}</span>
               </Tooltip>
             )}
@@ -615,7 +892,13 @@ export function Toolbar() {
               onChange={(v) => setViewport(VIEWPORT_PRESETS[v])}
               onMouseDown={(e) => {
                 const at = document.activeElement;
-                if (e.button === 0 && e.target !== e.currentTarget && (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) && at.closest('#dock-panel-inspect')) e.preventDefault();
+                if (
+                  e.button === 0 &&
+                  e.target !== e.currentTarget &&
+                  (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) &&
+                  at.closest('#dock-panel-inspect')
+                )
+                  e.preventDefault();
               }}
               options={[
                 { value: 'desktop', icon: <Monitor />, name: 'Desktop', tip: '1280 px' },
@@ -666,8 +949,18 @@ export function Toolbar() {
             </label>
             {/* The canvas's view options: its scale, and on a site with a dark palette, which palette it shows. */}
             {!moreMenu && (
-              <Tooltip label="Zoom" state={[zoom === 'fit' ? 'Fit to window' : '', reducedMotion ? 'Reduced motion' : ''].filter(Boolean).join('; ') || undefined}>
-                <button className={`btn btn-sm btn-ghost zoom-btn${reducedMotion ? ' reduced-motion' : ''}`} {...menu.triggerProps('zoom')} aria-label={`Zoom: ${zoomName}${motionNote}`} onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}>
+              <Tooltip
+                label="Zoom"
+                state={
+                  [zoom === 'fit' ? 'Fit to window' : '', reducedMotion ? 'Reduced motion' : ''].filter(Boolean).join('; ') || undefined
+                }
+              >
+                <button
+                  className={`btn btn-sm btn-ghost zoom-btn${reducedMotion ? ' reduced-motion' : ''}`}
+                  {...menu.triggerProps('zoom')}
+                  aria-label={`Zoom: ${zoomName}${motionNote}`}
+                  onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}
+                >
                   <span>{zoomText}</span>
                   <ChevronDown className="chev" aria-hidden="true" />
                 </button>
@@ -675,7 +968,12 @@ export function Toolbar() {
             )}
             {dualPalette && !moreMenu && (
               <Tooltip label={`Preview colors: ${schemeLabel.toLowerCase()}`}>
-                <button className="btn btn-sm btn-ghost scheme-btn" {...menu.triggerProps('scheme')} aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`} onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}>
+                <button
+                  className="btn btn-sm btn-ghost scheme-btn"
+                  {...menu.triggerProps('scheme')}
+                  aria-label={`Preview colors: ${schemeLabel.toLowerCase()}`}
+                  onClick={(e) => menu.openAt(e.currentTarget, () => schemeRows.current, 'Preview colors')}
+                >
                   {SCHEMES.find(([id]) => id === previewScheme)![2]}
                   <ChevronDown className="chev" aria-hidden="true" />
                 </button>
@@ -683,8 +981,17 @@ export function Toolbar() {
             )}
             {/* A narrow window puts Preview colors in Zoom's menu: the trigger still says the scale, and its menu holds both. */}
             {moreMenu && (
-              <Tooltip key="more" label="Zoom and preview colors" state={`${zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}${reducedMotion ? '; reduced motion' : ''}`}>
-                <button className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion ? ' reduced-motion' : ''}`} {...menu.triggerProps('more')} aria-label={`Zoom: ${zoomName}; preview colors: ${schemeLabel.toLowerCase()}${motionNote}`} onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'Zoom and preview colors')}>
+              <Tooltip
+                key="more"
+                label="Zoom and preview colors"
+                state={`${zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}${reducedMotion ? '; reduced motion' : ''}`}
+              >
+                <button
+                  className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion ? ' reduced-motion' : ''}`}
+                  {...menu.triggerProps('more')}
+                  aria-label={`Zoom: ${zoomName}; preview colors: ${schemeLabel.toLowerCase()}${motionNote}`}
+                  onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'Zoom and preview colors')}
+                >
                   <span>{zoomText}</span>
                   <ChevronDown className="chev" aria-hidden="true" />
                 </button>
@@ -698,8 +1005,20 @@ export function Toolbar() {
               value={mode}
               onChange={setMode}
               options={[
-                { value: 'edit', icon: roomForDetail ? <MousePointer2 aria-hidden="true" /> : undefined, label: 'Edit', name: 'Edit', tip: 'Click things on the page to select and change them' },
-                { value: 'preview', icon: roomForDetail ? <Eye aria-hidden="true" /> : undefined, label: 'Preview', name: 'Preview', tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would' }
+                {
+                  value: 'edit',
+                  icon: roomForDetail ? <MousePointer2 aria-hidden="true" /> : undefined,
+                  label: 'Edit',
+                  name: 'Edit',
+                  tip: 'Click things on the page to select and change them'
+                },
+                {
+                  value: 'preview',
+                  icon: roomForDetail ? <Eye aria-hidden="true" /> : undefined,
+                  label: 'Preview',
+                  name: 'Preview',
+                  tip: definitionMode?.studio ? 'Use the component as a visitor would' : 'Use the site as a visitor would'
+                }
               ]}
             />
           </>
@@ -709,12 +1028,22 @@ export function Toolbar() {
       <div className="toolbar-end">
         <Tooltip label={undoName} shortcut="undo" state={canUndo ? undefined : 'Nothing to undo'}>
           {/* Kept in the Tab order while there is nothing to undo, so its tooltip can say so. */}
-          <button className="icon-btn" aria-disabled={!canUndo || undefined} aria-label={undoName} onClick={() => canUndo && history('undo')}>
+          <button
+            className="icon-btn"
+            aria-disabled={!canUndo || undefined}
+            aria-label={undoName}
+            onClick={() => canUndo && history('undo')}
+          >
             <Undo2 />
           </button>
         </Tooltip>
         <Tooltip label={redoName} shortcut="redo" state={canRedo ? undefined : 'Nothing to redo'}>
-          <button className="icon-btn" aria-disabled={!canRedo || undefined} aria-label={redoName} onClick={() => canRedo && history('redo')}>
+          <button
+            className="icon-btn"
+            aria-disabled={!canRedo || undefined}
+            aria-label={redoName}
+            onClick={() => canRedo && history('redo')}
+          >
             <Redo2 />
           </button>
         </Tooltip>

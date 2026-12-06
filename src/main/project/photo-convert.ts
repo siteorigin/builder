@@ -77,7 +77,10 @@ export function heicDecoder(platform: NodeJS.Platform = process.platform, exec: 
         return await use(out);
       } finally {
         // Kept on the list until it is gone, so quitting meanwhile still removes it.
-        await fs.rm(dir, { recursive: true, force: true }).then(() => folders.delete(dir), () => undefined);
+        await fs.rm(dir, { recursive: true, force: true }).then(
+          () => folders.delete(dir),
+          () => undefined
+        );
       }
     }
   };

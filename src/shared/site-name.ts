@@ -74,7 +74,9 @@ export const brandLabel = (p: { node: InstanceNode; def: ComponentDefinition }):
 
 /** A header showing its logo alone shows no name (the shared header's "Show site name" turned off). */
 function nameHidden(def: ComponentDefinition, node: InstanceNode): boolean {
-  const value = (prop: string) => (Object.hasOwn(node.props, prop) ? node.props[prop] : undefined) ?? (Object.hasOwn(def.properties, prop) ? def.properties[prop].default : undefined);
+  const value = (prop: string) =>
+    (Object.hasOwn(node.props, prop) ? node.props[prop] : undefined) ??
+    (Object.hasOwn(def.properties, prop) ? def.properties[prop].default : undefined);
   return value('showSiteName') === false && !!(value('logo') as { assetId?: unknown } | null | undefined)?.assetId;
 }
 
@@ -116,7 +118,8 @@ function says(prop: string, text: string, name: string): boolean {
 }
 
 /** The brand properties a placement keeps through renames (see InstanceNode.keepsText). */
-const kept = (node: InstanceNode): string[] => (Array.isArray(node.keepsText) ? node.keepsText.filter((p): p is string => typeof p === 'string') : []);
+const kept = (node: InstanceNode): string[] =>
+  Array.isArray(node.keepsText) ? node.keepsText.filter((p): p is string => typeof p === 'string') : [];
 
 function setKept(node: InstanceNode, props: Iterable<string>) {
   const list = [...props];
@@ -126,7 +129,11 @@ function setKept(node: InstanceNode, props: Iterable<string>) {
 
 /** An edit of a property makes its text the author's choice again: it follows the site's name if it says it. */
 export function releaseKept(node: InstanceNode, prop: string): void {
-  if (kept(node).includes(prop)) setKept(node, kept(node).filter((p) => p !== prop));
+  if (kept(node).includes(prop))
+    setKept(
+      node,
+      kept(node).filter((p) => p !== prop)
+    );
 }
 
 /**
@@ -162,7 +169,8 @@ export function carrySiteName(state: ProjectState, previous: string, next: strin
       if (!wasKept && says(prop, text, previous)) {
         const renamed = prop === BRAND_PROP ? next : renamedCopyright(text, previous, next)!;
         const max = maxLength(def, prop);
-        if (renamed.length > max) return `The ${part}'s ${def.properties[prop].label.toLowerCase()} follows the site name and holds at most ${max} characters. Use a shorter name, or give the ${part} its own text first.`;
+        if (renamed.length > max)
+          return `The ${part}'s ${def.properties[prop].label.toLowerCase()} follows the site name and holds at most ${max} characters. Use a shorter name, or give the ${part} its own text first.`;
         changes.push(() => (node.props[prop] = renamed));
       } else if (says(prop, text, next)) keep.add(prop);
     }
@@ -177,10 +185,17 @@ export function followNote(state: ProjectState, node: InstanceNode, prop: string
   if (prop === TAGLINE_PROP) return taglineNote(state, node);
   const follows = followsSiteName(state, node, prop);
   if (follows === undefined) return undefined;
-  if (prop === BRAND_PROP) return { follows, text: follows ? 'Follows the site name: renaming the site changes it too.' : 'Its own name: renaming the site leaves it as it is.' };
+  if (prop === BRAND_PROP)
+    return {
+      follows,
+      text: follows ? 'Follows the site name: renaming the site changes it too.' : 'Its own name: renaming the site leaves it as it is.'
+    };
   const said = follows ? 'Names the site, so renaming the site changes it too.' : 'Its own wording: renaming the site leaves it as it is.';
   const line = node.props[prop] ?? state.components[node.definitionId]?.properties[prop]?.default;
-  return { follows, text: typeof line === 'string' && copyrightYearParts(line) ? `${said} {year} shows the year the site is built in.` : said };
+  return {
+    follows,
+    text: typeof line === 'string' && copyrightYearParts(line) ? `${said} {year} shows the year the site is built in.` : said
+  };
 }
 
 /**
@@ -241,12 +256,16 @@ function taglineNote(state: ProjectState, node: InstanceNode): { follows: boolea
   if (follows === undefined) return undefined;
   if (follows) return { follows, text: 'Shows the site’s description, so changing it in Site details changes this too.' };
   const placed = taglinePlacements(state).find((p) => p.node === node)!;
-  return words(shown(placed.def, node, TAGLINE_PROP) ?? '') ? { follows, text: 'Its own wording: changing the site’s description leaves it as it is.' } : undefined;
+  return words(shown(placed.def, node, TAGLINE_PROP) ?? '')
+    ? { follows, text: 'Its own wording: changing the site’s description leaves it as it is.' }
+    : undefined;
 }
 
 /** What the site's description field says about the footer: its tagline shows the description too. */
 export function siteDescriptionNote(state: ProjectState): string | undefined {
-  return taglinePlacements(state).some((p) => followsSiteDescription(state, p.node, TAGLINE_PROP)) ? 'The footer’s tagline shows it too.' : undefined;
+  return taglinePlacements(state).some((p) => followsSiteDescription(state, p.node, TAGLINE_PROP))
+    ? 'The footer’s tagline shows it too.'
+    : undefined;
 }
 
 /**
@@ -258,7 +277,12 @@ export function siteDescriptionNote(state: ProjectState): string | undefined {
  * Returns why the change cannot be carried, changing nothing, when a following tagline can't hold the new description
  * (a design whose tagline is shorter): the author shortens the description, or gives the footer its own tagline first.
  */
-export function carrySiteDescription(state: ProjectState, previous: string, next: string, fit: (def: ComponentDefinition, node: InstanceNode, text: string) => { value: string } | { problem: string }): string | null {
+export function carrySiteDescription(
+  state: ProjectState,
+  previous: string,
+  next: string,
+  fit: (def: ComponentDefinition, node: InstanceNode, text: string) => { value: string } | { problem: string }
+): string | null {
   if (previous === next) return null;
   const changes: Array<() => void> = [];
   for (const { node, def } of taglinePlacements(state)) {
@@ -270,7 +294,8 @@ export function carrySiteDescription(state: ProjectState, previous: string, next
     if (!wasKept && saysDescription(text, previous)) {
       if (words(next)) {
         const written = fit(def, node, next);
-        if ('problem' in written) return `The footer’s tagline shows the site’s description and can’t hold this one: ${written.problem} Use a shorter description, or give the footer its own tagline first.`;
+        if ('problem' in written)
+          return `The footer’s tagline shows the site’s description and can’t hold this one: ${written.problem} Use a shorter description, or give the footer its own tagline first.`;
         changes.push(() => (node.props[TAGLINE_PROP] = written.value));
       }
     } else if (saysDescription(text, next)) keep.add(TAGLINE_PROP);

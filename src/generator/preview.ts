@@ -5,7 +5,16 @@
  */
 import type { ComponentDefinition, InstanceNode, ListItem, ProjectState, UiStateSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { PREVIEW_COMPONENT_STYLES, PREVIEW_META, PREVIEW_MODULE, PREVIEW_NODE_ID, PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES, previewCtx, type ComponentPreviewSpec } from '@shared/component-preview';
+import {
+  PREVIEW_COMPONENT_STYLES,
+  PREVIEW_META,
+  PREVIEW_MODULE,
+  PREVIEW_NODE_ID,
+  PREVIEW_PROJECT_STYLES,
+  PREVIEW_SITE_STYLES,
+  previewCtx,
+  type ComponentPreviewSpec
+} from '@shared/component-preview';
 import { axesOf } from '@shared/variants';
 import { siteDirection, siteLanguage } from '@shared/languages';
 import { catalogueComponent, getTheme } from '@catalogue/index';
@@ -78,13 +87,18 @@ export const OWN_STYLE_FILES: readonly string[] = [...PREVIEW_PROJECT_STYLES, PR
  * any way, so a preview that reaches a code component has the whole library. The site's tokens and base styles come
  * from the project itself (see PREVIEW_PROJECT_STYLES), with the fonts they load. `state` is never changed.
  */
-export function generateComponentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts: ComponentPreviewOptions = {}): ComponentPreview {
+export function generateComponentPreview(
+  state: ProjectState,
+  spec: ComponentPreviewSpec,
+  opts: ComponentPreviewOptions = {}
+): ComponentPreview {
   return inGenerationRun(() => componentPreview(state, spec, opts));
 }
 
 function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts: ComponentPreviewOptions): ComponentPreview {
   const named = [spec.definitionId, spec.componentId].filter((v) => v !== undefined);
-  if (named.length !== 1 || typeof named[0] !== 'string') return { error: 'Name one component to preview: a component definition ID, or a catalog component ID.' };
+  if (named.length !== 1 || typeof named[0] !== 'string')
+    return { error: 'Name one component to preview: a component definition ID, or a catalog component ID.' };
   let shown = state;
   let def: ComponentDefinition | undefined;
   if (spec.definitionId !== undefined) {
@@ -96,7 +110,11 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
     // A catalogue component the project does not have yet is shown as adding it would make it: copied, with what it
     // depends on, into a copy of the documents that holds only the new components beside the project's own.
     if (!Object.hasOwn(state.components, source.id)) {
-      shown = { ...state, components: { ...state.components }, themeLock: { ...state.themeLock, components: { ...state.themeLock.components } } };
+      shown = {
+        ...state,
+        components: { ...state.components },
+        themeLock: { ...state.themeLock, components: { ...state.themeLock.components } }
+      };
       installComponent(shown, spec.componentId!);
     }
     def = shown.components[source.id];
@@ -108,7 +126,8 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
   for (const [axis, option] of Object.entries(spec.variants ?? {})) {
     const a = axes.get(axis);
     if (!a) return { error: `"${def.name}" has no variant axis "${axis}".` };
-    if (typeof option !== 'string' || !Object.hasOwn(a.options, option)) return { error: `"${def.name}" has no option "${String(option)}" on its ${a.label} variant.` };
+    if (typeof option !== 'string' || !Object.hasOwn(a.options, option))
+      return { error: `"${def.name}" has no option "${String(option)}" on its ${a.label} variant.` };
     variants[axis] = option;
   }
 
@@ -119,7 +138,8 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
     const declared = def.kind === 'managed' ? declaredState(def, name) : undefined;
     if (!declared) return { error: `"${def.name}" has no UI state "${name}".` };
     const fits = stateValueFits(declared, value);
-    if (!fits) return { error: `"${def.name}" → ${declared.label || name}: ${JSON.stringify(value)?.slice(0, 80)} is not one of its values.` };
+    if (!fits)
+      return { error: `"${def.name}" → ${declared.label || name}: ${JSON.stringify(value)?.slice(0, 80)} is not one of its values.` };
     if (value !== declared.initial) started[name] = value;
   }
   if (Object.keys(started).length) {
@@ -133,7 +153,13 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
   // same in every preview of it, so an item picked in Component Studio is still there after the next edit. Then the
   // sample values checked and stored as an edit stores them, and the fields of a new form given keys of their own.
   let pageId: string | undefined;
-  const node: InstanceNode = { id: PREVIEW_NODE_ID, kind: 'instance', definitionId: def.id, props: startingProps(def), ...(Object.keys(variants).length ? { variants } : {}) };
+  const node: InstanceNode = {
+    id: PREVIEW_NODE_ID,
+    kind: 'instance',
+    definitionId: def.id,
+    props: startingProps(def),
+    ...(Object.keys(variants).length ? { variants } : {})
+  };
   if (spec.placement) {
     if (spec.props) return { error: 'Show either a placement’s content or sample values, not both.' };
     if (spec.definitionId === undefined) return { error: 'Only a component of the project’s own has placements to show the content of.' };
@@ -160,14 +186,16 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
       return { error: (e as Error).message };
     }
   }
-  if (Array.isArray(node.props.fields) && spec.props && 'fields' in spec.props && namesFormFields(def)) node.props.fields = settleFormKeys([], node.props.fields as ListItem[], new Set(), formDefaults(def));
+  if (Array.isArray(node.props.fields) && spec.props && 'fields' in spec.props && namesFormFields(def))
+    node.props.fields = settleFormKeys([], node.props.fields as ListItem[], new Set(), formDefaults(def));
 
   const module = generateIsolatedInstance(shown, PREVIEW_MODULE, node, previewCtx(def.id), pageId);
   // The preview's icons are the project's and those its sample values name, in place of the library's own.
   const icons = `${RUNTIME_DIR}/icons.js`;
   const library = libraryFiles(shown, { instrument: true, previewOpen: def.id, shopSamples: true }, previewMaker(shown));
   // Tokens, base styles and fonts are the project's own; page styles belong to pages.
-  const unused = (path: string) => path === icons || path.startsWith(`${FONTS_DIR}/`) || (path.startsWith(`${STYLES_DIR}/`) && path !== PREVIEW_COMPONENT_STYLES);
+  const unused = (path: string) =>
+    path === icons || path.startsWith(`${FONTS_DIR}/`) || (path.startsWith(`${STYLES_DIR}/`) && path !== PREVIEW_COMPONENT_STYLES);
   const code = new Set(Object.values(shown.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
   const files: FileMap = new Map();
   const add = (specifier: string): boolean => {
@@ -209,16 +237,19 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
 export function rootedUrls(css: string, file: string): string {
   const dir = file.split('/').slice(0, -1);
   // A string or a comment is passed over whole, so text that only reads like an address (`content: "url(x)"`) stays.
-  return css.replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*[\s\S]*?\*\/)|url\(\s*(['"]?)([^'")]*?)\2\s*\)/g, (m, text: string | undefined, quote: string, rel: string) => {
-    // Already from the root, another site's, inline data, or a fragment: the same from anywhere.
-    if (text !== undefined || !rel || /^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(rel)) return m;
-    const parts = [...dir];
-    for (const seg of rel.split('/')) {
-      if (seg === '..') parts.pop();
-      else if (seg !== '.' && seg !== '') parts.push(seg);
+  return css.replace(
+    /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*[\s\S]*?\*\/)|url\(\s*(['"]?)([^'")]*?)\2\s*\)/g,
+    (m, text: string | undefined, quote: string, rel: string) => {
+      // Already from the root, another site's, inline data, or a fragment: the same from anywhere.
+      if (text !== undefined || !rel || /^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(rel)) return m;
+      const parts = [...dir];
+      for (const seg of rel.split('/')) {
+        if (seg === '..') parts.pop();
+        else if (seg !== '.' && seg !== '') parts.push(seg);
+      }
+      return `url(${quote}/${parts.join('/')}${quote})`;
     }
-    return `url(${quote}/${parts.join('/')}${quote})`;
-  });
+  );
 }
 
 /**
@@ -230,7 +261,11 @@ export function rootedUrls(css: string, file: string): string {
  * own start. An error when either has no such definition, or an axis or property both have has no option or value both
  * take: the two could not show the same thing.
  */
-export function comparisonSpecs(before: ProjectState, after: ProjectState, definitionId: string): { before: ComponentPreviewSpec; after: ComponentPreviewSpec } | { error: string } {
+export function comparisonSpecs(
+  before: ProjectState,
+  after: ProjectState,
+  definitionId: string
+): { before: ComponentPreviewSpec; after: ComponentPreviewSpec } | { error: string } {
   const was = Object.hasOwn(before.components, definitionId) ? before.components[definitionId] : undefined;
   const now = Object.hasOwn(after.components, definitionId) ? after.components[definitionId] : undefined;
   if (!was || !now) return { error: 'The component is not there both before and after the change.' };
@@ -260,12 +295,20 @@ export function comparisonSpecs(before: ProjectState, after: ProjectState, defin
     // Both start from the same value (or none): each shows it as its own start, as an ordinary preview does.
     if (JSON.stringify(then[name]) === JSON.stringify(next[name])) continue;
     // Then a choice both offer, in the earlier one's order.
-    const shared = schema.type === 'enum' && other.type === 'enum' ? schema.options.map((o) => o.value).filter((v) => other.options.some((o) => o.value === v)) : [];
+    const shared =
+      schema.type === 'enum' && other.type === 'enum'
+        ? schema.options.map((o) => o.value).filter((v) => other.options.some((o) => o.value === v))
+        : [];
     const value = [then[name], next[name], ...shared].find(both);
-    if (value === undefined) return { error: `Its ${schema.label || name} property has no sample value both before and after the change take.` };
+    if (value === undefined)
+      return { error: `Its ${schema.label || name} property has no sample value both before and after the change take.` };
     props[name] = value;
   }
-  const spec = (): ComponentPreviewSpec => ({ definitionId, ...(Object.keys(variants).length ? { variants: { ...variants } } : {}), ...(Object.keys(props).length ? { props: structuredClone(props) } : {}) });
+  const spec = (): ComponentPreviewSpec => ({
+    definitionId,
+    ...(Object.keys(variants).length ? { variants: { ...variants } } : {}),
+    ...(Object.keys(props).length ? { props: structuredClone(props) } : {})
+  });
   return { before: spec(), after: spec() };
 }
 

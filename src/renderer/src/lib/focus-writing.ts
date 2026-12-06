@@ -16,7 +16,10 @@ export type FocusWriting = { opening: string; post: PostRef };
 type FocusState = Parameters<typeof activeWorkspace>[0] & {
   screen: string;
   focusWriting: FocusWriting | null;
-  snapshot: { workspaceKey: string; state: { collections: Record<string, { settings: { kind?: unknown }; entries: Record<string, unknown> } | undefined> } } | null;
+  snapshot: {
+    workspaceKey: string;
+    state: { collections: Record<string, { settings: { kind?: unknown }; entries: Record<string, unknown> } | undefined> };
+  } | null;
 };
 
 /** The article the writer shows now, when it is one focus writing mode can be entered for: a body to write, in the editor. */

@@ -29,9 +29,33 @@ function secondTheme(): { pack: ThemePack; files: Map<string, PackFileSource> } 
       description: 'Geometric and crisp, for product teams.',
       contrastPairs: [
         ...(foundation.contrastPairs ?? []),
-        { id: 'eyebrow-background', use: 'Eyebrow labels on the page', fg: 'color.brand', bg: pill('color.brand', 'color.background'), state: 'rest', group: 'brand-text', fixable: false },
-        { id: 'eyebrow-surface-alt', use: 'Eyebrow labels on alternate sections', fg: 'color.brand', bg: pill('color.brand', 'color.surface-alt'), state: 'rest', group: 'brand-text', fixable: false },
-        { id: 'eyebrow-dark', use: 'Eyebrow labels in dark sections', fg: 'color.accent', bg: pill('color.accent', 'color.inverse'), state: 'rest', group: 'dark-accent', fixable: false }
+        {
+          id: 'eyebrow-background',
+          use: 'Eyebrow labels on the page',
+          fg: 'color.brand',
+          bg: pill('color.brand', 'color.background'),
+          state: 'rest',
+          group: 'brand-text',
+          fixable: false
+        },
+        {
+          id: 'eyebrow-surface-alt',
+          use: 'Eyebrow labels on alternate sections',
+          fg: 'color.brand',
+          bg: pill('color.brand', 'color.surface-alt'),
+          state: 'rest',
+          group: 'brand-text',
+          fixable: false
+        },
+        {
+          id: 'eyebrow-dark',
+          use: 'Eyebrow labels in dark sections',
+          fg: 'color.accent',
+          bg: pill('color.accent', 'color.inverse'),
+          state: 'rest',
+          group: 'dark-accent',
+          fixable: false
+        }
       ]
     })
   );
@@ -41,7 +65,13 @@ function secondTheme(): { pack: ThemePack; files: Map<string, PackFileSource> } 
   // wrong theme's files is a missing file, not the same bytes.
   const inter = foundation.fonts.find((f) => f.name === 'Inter')!;
   const own = (file: string) => file.replace(/^fonts\/inter-/, 'fonts/test-mono-');
-  const mono = { ...inter, ...SECOND_THEME_FONT, category: 'monospace' as const, stack: `'${SECOND_THEME_FONT.family}', ui-monospace, monospace`, faces: inter.faces.map((f) => ({ ...f, file: own(f.file) })) };
+  const mono = {
+    ...inter,
+    ...SECOND_THEME_FONT,
+    category: 'monospace' as const,
+    stack: `'${SECOND_THEME_FONT.family}', ui-monospace, monospace`,
+    faces: inter.faces.map((f) => ({ ...f, file: own(f.file) }))
+  };
   const files = new Map(foundation.fonts.flatMap((f) => f.faces).map((face) => [face.file, packFileInfo(foundation.id, face.file)!]));
   for (const face of inter.faces) files.set(own(face.file), packFileInfo(foundation.id, face.file)!);
   return { pack: { ...authored, media: undefined, fonts: [...foundation.fonts, mono], source: 'bundled' }, files };

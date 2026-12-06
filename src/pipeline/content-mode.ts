@@ -54,16 +54,23 @@ const CONTENT_PROP_TYPES: ReadonlySet<PropSchema['type']> = new Set(['string', '
 /** The library's details a client may change: a picture's name and descriptions. */
 const ASSET_FIELDS: ReadonlySet<string> = new Set(['type', 'assetId', 'name', 'description', 'altSuggestion']);
 
-const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && Object.hasOwn(record, key) ? record[key] : undefined);
+const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
+  record && Object.hasOwn(record, key) ? record[key] : undefined;
 
 /**
  * Whether a link value still goes somewhere. Taking a destination away is more than content: a container with none is
  * no longer a card, and a page list leaves out a card that links nowhere.
  */
-const keepsLink = (value: unknown): boolean => !!value && typeof value === 'object' && !Array.isArray(value) && typeof (value as { type?: unknown }).type === 'string' && (value as { type: string }).type !== 'none';
+const keepsLink = (value: unknown): boolean =>
+  !!value &&
+  typeof value === 'object' &&
+  !Array.isArray(value) &&
+  typeof (value as { type?: unknown }).type === 'string' &&
+  (value as { type: string }).type !== 'none';
 
 const LINK_KEPT = 'A link can go somewhere else, but taking it away changes how the page is arranged.';
-const SHOWN_KEPT = 'Words and pictures can be changed, but clearing them takes away what shows them, which changes how the page is arranged.';
+const SHOWN_KEPT =
+  'Words and pictures can be changed, but clearing them takes away what shows them, which changes how the page is arranged.';
 
 /**
  * Whether a value shows something, as the edit gives it: text of more than spaces, rich text or a list with anything in
@@ -100,7 +107,10 @@ function shownValue(node: InstanceNode, schema: PropSchema, op: Extract<EditOper
   const value = Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : (schema as { default?: unknown }).default;
   if (op.field === undefined) return value;
   // An item is named as the engine finds it: its own ID, or the ID its copy has on this placement.
-  if (op.itemId !== undefined) return Array.isArray(value) ? (value as ListItem[])[placedItemIndex(value as ListItem[], op.owner, node.id, op.itemId)]?.[op.field] : undefined;
+  if (op.itemId !== undefined)
+    return Array.isArray(value)
+      ? (value as ListItem[])[placedItemIndex(value as ListItem[], op.owner, node.id, op.itemId)]?.[op.field]
+      : undefined;
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[op.field] : undefined;
 }
 const DESIGN = 'That changes the site’s design.';
@@ -110,7 +120,11 @@ const STRUCTURE = 'That changes how the site is arranged.';
  * Why Content mode refuses this operation in the project as it is, or null when it is content. `formDestination`
  * answers whether a property decides where a contact form sends, which is never content.
  */
-function operationProblem(state: ProjectState, op: EditOperation, formDestination: (definitionId: string, prop: string) => boolean): string | null {
+function operationProblem(
+  state: ProjectState,
+  op: EditOperation,
+  formDestination: (definitionId: string, prop: string) => boolean
+): string | null {
   switch (op.type) {
     case 'page.update': {
       const field = Object.keys(op).find((k) => !PAGE_FIELDS.has(k));
@@ -135,7 +149,14 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
         return keepsLink(op.value) ? null : LINK_KEPT;
       }
       if (op.field === 'ariaLabel') return null;
-      const was = op.field === 'text' && node.kind === 'text' ? node.text : op.field === 'label' && node.kind === 'link' ? node.label : op.field === 'image' && node.kind === 'image' ? node.image : undefined;
+      const was =
+        op.field === 'text' && node.kind === 'text'
+          ? node.text
+          : op.field === 'label' && node.kind === 'link'
+            ? node.label
+            : op.field === 'image' && node.kind === 'image'
+              ? node.image
+              : undefined;
       return shows(was) && !shows(op.value) ? SHOWN_KEPT : null;
     }
     case 'instance.setProp': {
@@ -151,7 +172,15 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       if (!node || node.kind !== 'instance' || !def || !schema) return STRUCTURE;
       // A list item's fields sent together (a row patch, as Find and Replace sends it): each field is checked as it would
       // be sent alone, and one sent back as the item shows it (a link carried along with its words) changes nothing.
-      if (op.itemId !== undefined && op.field === undefined && schema.type === 'list' && op.value && typeof op.value === 'object' && !Array.isArray(op.value) && !isBinding(op.value)) {
+      if (
+        op.itemId !== undefined &&
+        op.field === undefined &&
+        schema.type === 'list' &&
+        op.value &&
+        typeof op.value === 'object' &&
+        !Array.isArray(op.value) &&
+        !isBinding(op.value)
+      ) {
         const fields = Object.entries(op.value);
         for (const [field, value] of fields) {
           const one = { ...op, field, value };
@@ -175,10 +204,15 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       if (!target || !CONTENT_PROP_TYPES.has(target.type)) return `“${(schema.label || op.prop).slice(0, 60)}” is part of the design.`;
       if (isBinding(own(node.props, op.prop)) || carriesBinding(op.value)) return 'That content comes from elsewhere.';
       const showsNow = target.type === 'richtext' ? richTextShows(state, op.value, target.plainAs) : shows(op.value);
-      if (target.type === 'link' ? !keepsLink(op.value) : shows(shownValue(node, schema, op)) && !showsNow) return target.type === 'link' ? LINK_KEPT : SHOWN_KEPT;
+      if (target.type === 'link' ? !keepsLink(op.value) : shows(shownValue(node, schema, op)) && !showsNow)
+        return target.type === 'link' ? LINK_KEPT : SHOWN_KEPT;
       if (formDestination(def.id, op.prop)) return 'Where a contact form sends its messages is part of the site’s setup.';
       // A list filled from a collection chooses its entries by these.
-      if ((ENTRY_QUERY_PROPS as readonly string[]).includes(op.prop) && Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries')) return STRUCTURE;
+      if (
+        (ENTRY_QUERY_PROPS as readonly string[]).includes(op.prop) &&
+        Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries')
+      )
+        return STRUCTURE;
       return null;
     }
     case 'instance.resetProp': {
@@ -192,7 +226,11 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
       const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
       const schema = def ? own(def.properties, op.prop) : undefined;
       if (!schema) return STRUCTURE;
-      return operationProblem(state, { type: 'instance.setProp', owner: op.owner, nodeId: op.nodeId, prop: op.prop, value: (schema as { default?: unknown }).default }, formDestination);
+      return operationProblem(
+        state,
+        { type: 'instance.setProp', owner: op.owner, nodeId: op.nodeId, prop: op.prop, value: (schema as { default?: unknown }).default },
+        formDestination
+      );
     }
     case 'entry.create':
       // An old address kept working, or a record of where a post came from, is the site's setup.
@@ -212,13 +250,21 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
     case 'task.clearCompleted':
       return null;
     case 'asset.add':
-      return op.asset.kind === 'font' || op.asset.font !== undefined || op.asset.fontSource !== undefined ? 'Fonts are part of the site’s design.' : null;
+      return op.asset.kind === 'font' || op.asset.font !== undefined || op.asset.fontSource !== undefined
+        ? 'Fonts are part of the site’s design.'
+        : null;
     case 'asset.update':
       return Object.keys(op).every((k) => ASSET_FIELDS.has(k)) ? null : 'Fonts are part of the site’s design.';
     case 'asset.replace':
       return replaceProblem(state, op, formDestination);
     default:
-      return op.type.startsWith('token.') || op.type.startsWith('theme.') || op.type === 'node.setStyle' || op.type === 'node.resetStyles' || op.type === 'node.setHoverPreset' ? DESIGN : STRUCTURE;
+      return op.type.startsWith('token.') ||
+        op.type.startsWith('theme.') ||
+        op.type === 'node.setStyle' ||
+        op.type === 'node.resetStyles' ||
+        op.type === 'node.setHoverPreset'
+        ? DESIGN
+        : STRUCTURE;
   }
 }
 
@@ -228,7 +274,11 @@ function operationProblem(state: ProjectState, op: EditOperation, formDestinatio
  * a client may change there. A picture used more than once, or one of a design, a style or the site's own settings, is
  * the site's design; each place a client may change is changed there.
  */
-function replaceProblem(state: ProjectState, op: Extract<EditOperation, { type: 'asset.replace' }>, formDestination: (definitionId: string, prop: string) => boolean): string | null {
+function replaceProblem(
+  state: ProjectState,
+  op: Extract<EditOperation, { type: 'asset.replace' }>,
+  formDestination: (definitionId: string, prop: string) => boolean
+): string | null {
   if (own(state.assets.assets, op.assetId)?.kind !== 'image') return STRUCTURE;
   const uses = imageUses(state, op.assetId);
   if (uses.length > 1) return 'This picture is used in more than one place: choose another picture in each place instead.';
@@ -261,7 +311,10 @@ function replaceProblem(state: ProjectState, op: Extract<EditOperation, { type: 
  * mode or every operation is content. Each operation is checked against the project as the ones before it leave it,
  * as the engine applies them: an image added to a post earlier in the batch is a second use of it.
  */
-export function contentModeRefusal(state: ProjectState, operations: readonly EditOperation[]): { message: string; operationIndex: number } | null {
+export function contentModeRefusal(
+  state: ProjectState,
+  operations: readonly EditOperation[]
+): { message: string; operationIndex: number } | null {
   if (!contentModeOn(state)) return null;
   const formDestination = formDestinationLookup(state);
   let operationIndex = -1;

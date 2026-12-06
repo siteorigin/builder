@@ -20,7 +20,20 @@ const SITE = 'http://workspace.test';
 const PREVIEW = 'http://127.0.0.1:47123';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 /** The app's own stylesheets, in its cascade order, for the tests that measure the layout. */
-const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SiteStyles.css', 'panels/SourceModal.css', 'panels/PropSchemaEditor.css', 'panels/CodeWorkspace.css', 'panels/EndpointsPanel.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
+const CSS = [
+  '@layer tokens, reset, base, primitives, layout, components;',
+  ...[
+    'styles/tokens.css',
+    'styles/reset.css',
+    'styles/primitives.css',
+    'styles/layout.css',
+    'panels/SiteStyles.css',
+    'panels/SourceModal.css',
+    'panels/PropSchemaEditor.css',
+    'panels/CodeWorkspace.css',
+    'panels/EndpointsPanel.css'
+  ].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+].join('\n');
 
 const ENTRY = [
   "import { createElement as h, Fragment } from 'react';",
@@ -33,11 +46,11 @@ const ENTRY = [
   // The Properties tab reads the theme's tokens.
   "registerPacks([{ id: 'test', tokens: [] }]);",
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'code-workspace' }, pageId: window.__pageId, runtime: { state: 'ready', url: window.__preview }, settings: { developerMode: window.__dev !== false, ai: {}, externalEditor: { kind: 'system' } }, providers: [], snapshot: { dir: '/projects/site', state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
-  'flushSync(() => createRoot(document.getElementById(\'root\')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start } : {}), h(ConfirmHost, {}))));',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start } : {}), h(ConfirmHost, {}))));",
   // A change to the project from elsewhere (an undo, the AI): the component removed.
   // The project taken over by another window: read-only from now on.
-  "window.__readOnly = (reason) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason } } })));",
-  "window.__remove = (id) => flushSync(() => useStore.setState((s) => { const components = { ...s.snapshot.state.components }; delete components[id]; return { snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, components } } }; }));"
+  'window.__readOnly = (reason) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason } } })));',
+  'window.__remove = (id) => flushSync(() => useStore.setState((s) => { const components = { ...s.snapshot.state.components }; delete components[id]; return { snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, components } } }; }));'
 ].join('\n');
 
 /**
@@ -128,10 +141,26 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'code-workspace', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'code-workspace',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the code workspace did not bundle');
@@ -146,7 +175,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
   let page: Page;
   let errors: string[];
   const source = '<p>Hello</p>\n';
-  const { state } = applyOperations(createStarterState('blank', 'Test Studio', false), [{ type: 'component.createCode', name: 'Greeting', source }]);
+  const { state } = applyOperations(createStarterState('blank', 'Test Studio', false), [
+    { type: 'component.createCode', name: 'Greeting', source }
+  ]);
   const def = Object.values(state.components).find((d) => d.name === 'Greeting')!;
   const home = Object.values(state.pages)[0];
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -163,16 +194,37 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(errors).toEqual([]);
   });
 
-  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean; viewport?: { width: number; height: number }; project?: unknown; source?: string; taken?: string } = {}) => {
+  const open = async (
+    setup: {
+      dev?: boolean;
+      start?: unknown;
+      files?: Record<string, { text: string; hash: string }>;
+      styles?: boolean;
+      viewport?: { width: number; height: number };
+      project?: unknown;
+      source?: string;
+      taken?: string;
+    } = {}
+  ) => {
     const code = setup.source ?? source;
-    page = await (await browser.newContext({ viewport: setup.viewport ?? { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    page = await (
+      await browser.newContext({ viewport: setup.viewport ?? { width: 1400, height: 900 }, reducedMotion: 'reduce' })
+    ).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const files = setup.files ?? { 'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' }, 'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' }, 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' } };
+    const files = setup.files ?? {
+      'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' },
+      'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' },
+      'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' }
+    };
     const globals = `window.__dev = ${json(setup.dev ?? true)}; window.__start = ${json(setup.start ?? null)}; window.__project = ${json(setup.project ?? state)}; window.__pageId = ${json(home.id)}; window.__preview = ${json(PREVIEW)}; window.__files = ${json(files)}; window.__source = ${json({ source: code, hash: sourceHash(code), path: def.sourcePath, editable: true })};${setup.taken ? ` window.__taken = ${setup.taken};` : ''}`;
     await page.route(`${SITE}/**`, (route) => {
-      if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}${globals}</script><script src="/app.js"></script>` });
+      if (new URL(route.request().url()).pathname === '/app.js')
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}${globals}</script><script src="/app.js"></script>`
+      });
     });
     await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE }));
     await page.goto(`${SITE}/`);
@@ -201,7 +253,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.locator('.code-chip.unsaved').waitFor();
     await save(page);
     await page.getByText('Saved to the file.', { exact: true }).waitFor();
-    expect((await calls()).filter((c) => c[0] === 'save')).toEqual([['save', 'src/lib/util.js', 'export const a = 1;\nexport const b = 2;', 'h-util']]);
+    expect((await calls()).filter((c) => c[0] === 'save')).toEqual([
+      ['save', 'src/lib/util.js', 'export const a = 1;\nexport const b = 2;', 'h-util']
+    ]);
     expect((await calls()).some((c) => c[0] === 'validate')).toBe(false);
   });
 
@@ -318,7 +372,11 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // Saved meanwhile by the other window, and kept over by the edits: still asked about before they go.
     await page.evaluate(`window.__files['src/lib/util.js'] = { text: 'export const theirs = true;\\n', hash: 'h-theirs' }`);
     await page.evaluate(`window.dispatchEvent(new Event('focus'))`);
-    await page.getByRole('alert').filter({ hasText: 'This file changed on disk since you started editing it.' }).getByRole('button', { name: 'Keep my edits' }).click();
+    await page
+      .getByRole('alert')
+      .filter({ hasText: 'This file changed on disk since you started editing it.' })
+      .getByRole('button', { name: 'Keep my edits' })
+      .click();
     await page.locator('.cw-file', { hasText: '+server.js' }).click();
     await ask.getByRole('button', { name: 'Keep editing' }).click();
     expect(await page.locator('.cm-content').textContent()).toContain('// mine');
@@ -423,7 +481,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await pane.locator('.ep-code', { hasText: '201 Created' }).waitFor();
     // JSON laid out to read.
     expect(await pane.getByLabel('Response body').textContent()).toBe('{\n  "hello": "world"\n}');
-    expect((await calls()).filter((c) => c[0] === 'send')).toEqual([['send', { method: 'GET', path: '/api/hello?name=Ada', headers: [['content-type', 'application/json']] }, 'w1']]);
+    expect((await calls()).filter((c) => c[0] === 'send')).toEqual([
+      ['send', { method: 'GET', path: '/api/hello?name=Ada', headers: [['content-type', 'application/json']] }, 'w1']
+    ]);
 
     // Another endpoint (in a group, left out of its address): the tester moves to it and the method it answers; nothing
     // was under way, so nothing is called off.
@@ -444,7 +504,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // Changed on disk by another editor while edited here: the tester follows the code on disk, which the preview runs.
     await page.locator('.cm-content').click();
     await page.keyboard.type(' // mine');
-    await page.evaluate(`window.__files['src/routes/api/hello/+server.js'] = { text: 'export function PUT() {}\\n', hash: 'h-theirs' }; window.dispatchEvent(new Event('focus'))`);
+    await page.evaluate(
+      `window.__files['src/routes/api/hello/+server.js'] = { text: 'export function PUT() {}\\n', hash: 'h-theirs' }; window.dispatchEvent(new Event('focus'))`
+    );
     await page.getByRole('alert').filter({ hasText: 'This file changed on disk since you started editing it.' }).waitFor();
     await expect.poll(() => pane.getByRole('combobox', { name: 'Method' }).inputValue()).toBe('PUT');
     await page.getByRole('button', { name: 'Use the newer version' }).click();
@@ -531,7 +593,12 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
   });
 
   it('calls off its request still under way when another endpoint is opened, and drops its answer (#3056)', async () => {
-    await open({ files: { 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-hello' }, 'src/routes/api/book/+server.ts': { text: 'export function POST() {}\n', hash: 'h-book' } } });
+    await open({
+      files: {
+        'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-hello' },
+        'src/routes/api/book/+server.ts': { text: 'export function POST() {}\n', hash: 'h-book' }
+      }
+    });
     await openFile('+server.js');
     const pane = page.locator('.cw-preview');
     await page.evaluate('window.__holdSend = true');
@@ -595,7 +662,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await frame.getAttribute('name')).toMatch(/^so-measure-/);
     expect(await frame.getAttribute('src')).toBe(PREVIEW + home.route);
     await page.locator('.cw-file', { hasText: 'Greeting' }).click();
-    await page.waitForFunction(`document.querySelector('.cw-preview iframe')?.getAttribute('src') === ${json(`${PREVIEW}/__preview/${def.id}`)}`);
+    await page.waitForFunction(
+      `document.querySelector('.cw-preview iframe')?.getAttribute('src') === ${json(`${PREVIEW}/__preview/${def.id}`)}`
+    );
     expect(await calls()).toContainEqual(['prepare', def.id]);
     // Leaving the component lets go of its preview's files.
     await page.locator('.cw-file', { hasText: 'util.js' }).click();
@@ -624,7 +693,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.getByRole('button', { name: 'Checks' }).click();
     await page.getByRole('button', { name: 'Check Svelte files' }).click();
     await page.waitForFunction(`window.__calls.some((c) => c[0] === 'run' && c[1] === 'svelte')`);
-    await page.evaluate(`window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 1, message: 'Unexpected token' }, { file: 'src/routes/+page.svelte', line: 4, message: 'Generated' }], summary: '2 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`);
+    await page.evaluate(
+      `window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 1, message: 'Unexpected token' }, { file: 'src/routes/+page.svelte', line: 4, message: 'Generated' }], summary: '2 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`
+    );
     await page.locator('.cw-check-summary').getByText('2 of 9 Svelte files did not compile.').waitFor();
     // A generated file is named, not opened: it is the app's.
     expect(await page.locator('span.cw-problem', { hasText: 'src/routes/+page.svelte' }).count()).toBe(1);
@@ -638,7 +709,10 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.locator('.cm-content').waitFor();
     await page.getByRole('button', { name: 'Checks' }).click();
     await page.locator('.cw-checks .tabs').waitFor();
-    for (const [tabs, pane] of [['.cw-editor .tabs', '.cw-editor'], ['.cw-checks .tabs', '.cw-checks']]) {
+    for (const [tabs, pane] of [
+      ['.cw-editor .tabs', '.cw-editor'],
+      ['.cw-checks .tabs', '.cw-checks']
+    ]) {
       const t = await box(tabs);
       const p = await box(pane);
       expect(t.x).toBeGreaterThanOrEqual(p.x - 0.5);
@@ -746,10 +820,14 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // The checks' output keeps a few readable lines, scrolled to in its panel.
     await page.getByRole('button', { name: 'Check Svelte files' }).click();
     await page.waitForFunction(`window.__calls.some((c) => c[0] === 'run' && c[1] === 'svelte')`);
-    await page.evaluate(`window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 1, message: 'Unexpected token' }], summary: '1 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`);
+    await page.evaluate(
+      `window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 1, message: 'Unexpected token' }], summary: '1 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`
+    );
     await page.locator('.cw-check-problems').waitFor();
     // The list is sized to its problems: a few readable lines (64px), or all of a shorter list, never squeezed.
-    const fit = (await page.evaluate(`(() => { const l = document.querySelector('.cw-check-problems'); return { height: l.getBoundingClientRect().height, all: l.scrollHeight }; })()`)) as { height: number; all: number };
+    const fit = (await page.evaluate(
+      `(() => { const l = document.querySelector('.cw-check-problems'); return { height: l.getBoundingClientRect().height, all: l.scrollHeight }; })()`
+    )) as { height: number; all: number };
     expect(fit.height).toBeGreaterThanOrEqual(Math.min(64, fit.all));
     // Reached by scrolling the panel, inside the checks.
     await page.evaluate(`(() => { const p = document.querySelector('.cw-checks-panel:not([hidden])'); p.scrollTop = p.scrollHeight; })()`);
@@ -761,7 +839,10 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
   it('previews the defaults edited in Properties before they are saved, and writes them into the code on request (#3152)', async () => {
     const code = `<script>\n\tlet { assumedMinutes = 5 } = $props();\n</script>\n<p>{assumedMinutes} minutes</p>\n`;
     const project = structuredClone(state);
-    Object.assign(project.components[def.id], { source: code, properties: { assumedMinutes: { type: 'number', label: 'Assumed minutes', default: 5 } } });
+    Object.assign(project.components[def.id], {
+      source: code,
+      properties: { assumedMinutes: { type: 'number', label: 'Assumed minutes', default: 5 } }
+    });
     // The check reads the default the code writes, and where it stands, as the app's does.
     const taken = `(code) => { const m = /assumedMinutes = (\\d+)/.exec(code); return { props: [{ name: 'assumedMinutes', default: { value: Number(m[1]), at: [m.index + 17, m.index + m[0].length] } }], handed: false, axes: [] }; }`;
     await open({ project, source: code, taken, start: { kind: 'component', definitionId: def.id } });
@@ -798,7 +879,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
 
   it('shows the saved defaults, and says so, when the preview refuses the edited ones (#3152)', async () => {
     const project = structuredClone(state);
-    Object.assign(project.components[def.id], { properties: { assumedMinutes: { type: 'number', label: 'Assumed minutes', default: 5, max: 10 } } });
+    Object.assign(project.components[def.id], {
+      properties: { assumedMinutes: { type: 'number', label: 'Assumed minutes', default: 5, max: 10 } }
+    });
     await open({ project, start: { kind: 'component', definitionId: def.id } });
     await page.evaluate('window.__refuseProps = true');
     await page.getByRole('tab', { name: /^Properties/ }).click();
@@ -808,10 +891,15 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await field.press('Enter');
     await page.locator('.cw-preview-what', { hasText: 'with its saved defaults' }).waitFor();
     const prepared = (await calls()).filter((c) => c[0] === 'prepare');
-    expect(prepared.slice(-2)).toEqual([['prepare', def.id, { assumedMinutes: 8 }], ['prepare', def.id]]);
+    expect(prepared.slice(-2)).toEqual([
+      ['prepare', def.id, { assumedMinutes: 8 }],
+      ['prepare', def.id]
+    ]);
     // The preview is shown, not an error in its place. (What the stub page throws once loaded is said over the frame,
     // in the overlay, which is not one.)
-    await page.waitForFunction(`document.querySelector('.cw-preview iframe')?.getAttribute('src') === ${json(`${PREVIEW}/__preview/${def.id}`)}`);
+    await page.waitForFunction(
+      `document.querySelector('.cw-preview iframe')?.getAttribute('src') === ${json(`${PREVIEW}/__preview/${def.id}`)}`
+    );
     expect(await page.locator('.cw-preview [role="alert"]:not(.over)').count()).toBe(0);
   });
 
@@ -826,14 +914,32 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
         backgroundImage: { type: 'image', label: 'Background image' },
         showCountdown: { type: 'boolean', label: 'Show countdown', default: true },
         // A list's item fields sit in a narrower table of their own inside its open row.
-        slides: { type: 'list', label: 'Slides', itemLabel: 'Slide', fields: { overlayOpacityLimit: { type: 'number', label: 'Overlay opacity limit', default: 1 } }, default: [] }
+        slides: {
+          type: 'list',
+          label: 'Slides',
+          itemLabel: 'Slide',
+          fields: { overlayOpacityLimit: { type: 'number', label: 'Overlay opacity limit', default: 1 } },
+          default: []
+        }
       }
     });
     const whole = async () =>
-      (await page.evaluate(`[...document.querySelectorAll('.schema-row .schema-label, .schema-row .schema-name')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.value)`)) as string[];
+      (await page.evaluate(
+        `[...document.querySelectorAll('.schema-row .schema-label, .schema-row .schema-name')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.value)`
+      )) as string[];
     // 1440, 1280 and 1024 wide, and 1100 wide at 200% with the files asked for beside the editor.
-    for (const [viewport, files] of [[{ width: 1440, height: 900 }, false], [{ width: 1280, height: 800 }, false], [{ width: 1024, height: 768 }, false], [{ width: 550, height: 800 }, true]] as const) {
-      await open({ styles: true, viewport: files ? { width: 1400, height: 900 } : viewport, project, start: { kind: 'component', definitionId: def.id } });
+    for (const [viewport, files] of [
+      [{ width: 1440, height: 900 }, false],
+      [{ width: 1280, height: 800 }, false],
+      [{ width: 1024, height: 768 }, false],
+      [{ width: 550, height: 800 }, true]
+    ] as const) {
+      await open({
+        styles: true,
+        viewport: files ? { width: 1400, height: 900 } : viewport,
+        project,
+        start: { kind: 'component', definitionId: def.id }
+      });
       if (files) {
         await resize(viewport.width, viewport.height);
         await page.getByRole('button', { name: 'Files', exact: true }).click();
@@ -849,7 +955,10 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       // The component's name in the list stays on one line, cut short with an ellipsis where it has to be.
       const name = page.locator('.cw-file.component .cw-file-name', { hasText: 'ReleaseTime' });
       if (await name.isVisible()) {
-        expect(await page.evaluate(`getComputedStyle(document.querySelector('.cw-file.component .cw-file-name')).whiteSpace`), `at ${viewport.width}px`).toBe('nowrap');
+        expect(
+          await page.evaluate(`getComputedStyle(document.querySelector('.cw-file.component .cw-file-name')).whiteSpace`),
+          `at ${viewport.width}px`
+        ).toBe('nowrap');
         expect((await name.boundingBox())!.height, `at ${viewport.width}px`).toBeLessThan(24);
       }
       expect(errors).toEqual([]);

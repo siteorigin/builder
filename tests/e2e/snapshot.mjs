@@ -65,27 +65,45 @@ try {
   assert.equal(first.context.selection, null, 'nothing is selected yet');
   assert.deepEqual(first.context.preview, { state: 'ready', path: '/', editing: true });
   assert.ok(first.editor.shown + first.preview.shown <= 200, 'the default bounds hold');
-  assert.ok(first.editor.total > first.editor.shown || first.preview.total > first.preview.shown, 'a full outline is larger than one observation');
+  assert.ok(
+    first.editor.total > first.editor.shown || first.preview.total > first.preview.shown,
+    'a full outline is larger than one observation'
+  );
   const editorNodes = flatten(first.editor.nodes);
   const previewNodes = flatten(first.preview.nodes);
-  assert.ok(editorNodes.some((x) => x.role === 'toolbar' && x.name === 'Panels'), 'the editor’s named toolbar is there');
-  assert.ok(editorNodes.some((x) => x.role === 'radio' && x.name === 'Edit' && x.checked === true), 'the selected mode is reported');
+  assert.ok(
+    editorNodes.some((x) => x.role === 'toolbar' && x.name === 'Panels'),
+    'the editor’s named toolbar is there'
+  );
+  assert.ok(
+    editorNodes.some((x) => x.role === 'radio' && x.name === 'Edit' && x.checked === true),
+    'the selected mode is reported'
+  );
   const previewDetail = flatten((await snapshot({ scope: 'preview', maxNodes: 1000 })).preview.nodes);
   const h1 = previewDetail.find((x) => x.role === 'heading' && x.level === 1 && x.name === HEADING && x.ref);
   assert.ok(h1, 'the preview is observed, not an iframe placeholder, with its heading');
   const h1Element = await session.elementFor(h1.ref);
   try {
-    assert.ok(await h1Element.evaluate((el) => el.closest('[data-so-node]')?.getAttribute('data-so-node')), 'the heading belongs to an identified page component');
+    assert.ok(
+      await h1Element.evaluate((el) => el.closest('[data-so-node]')?.getAttribute('data-so-node')),
+      'the heading belongs to an identified page component'
+    );
   } finally {
     await h1Element.dispose();
   }
-  assert.ok(previewNodes.some((x) => x.offscreen), 'mounted content below the fold is reported as out of view');
+  assert.ok(
+    previewNodes.some((x) => x.offscreen),
+    'mounted content below the fold is reported as out of view'
+  );
   assert.equal(first.screenshots.withheld, undefined);
   for (const shot of [first.screenshots.editor, first.screenshots.preview]) {
     assert.ok(shot && shot.path.startsWith(session.paths.artifacts), 'screenshots go in the session’s artifacts');
     assert.deepEqual([...readFileSync(shot.path).subarray(1, 4)], [...Buffer.from('PNG')], `${shot.path} is a PNG`);
   }
-  assert.ok(first.screenshots.preview.clip.width > 100 && first.screenshots.preview.clip.height > 100, 'the preview is captured as it shows in the editor');
+  assert.ok(
+    first.screenshots.preview.clip.width > 100 && first.screenshots.preview.clip.height > 100,
+    'the preview is captured as it shows in the editor'
+  );
 
   step('what the bounds left out is reached by drilling in with a ref, resuming exactly where it stopped');
   const small = await snapshot({ scope: 'preview', maxNodes: 12 });
@@ -94,10 +112,18 @@ try {
   assert.ok(cut, 'a node cut short says how to continue');
   const all = await snapshot({ within: cut.ref, maxNodes: 1000, depth: 0 });
   const everyChild = all.preview.nodes.map((x) => x.ref ?? x.text);
-  assert.deepEqual(everyChild.slice(0, cut.children.length), cut.children.map((x) => x.ref ?? x.text), 'the children shown come first');
+  assert.deepEqual(
+    everyChild.slice(0, cut.children.length),
+    cut.children.map((x) => x.ref ?? x.text),
+    'the children shown come first'
+  );
   const rest = await snapshot({ ...cut.more.continue, depth: 0 });
   assert.equal(rest.within.ref, cut.ref);
-  assert.deepEqual(rest.preview.nodes.map((x) => x.ref ?? x.text), everyChild.slice(cut.children.length), 'the continuation is exactly the children left out');
+  assert.deepEqual(
+    rest.preview.nodes.map((x) => x.ref ?? x.text),
+    everyChild.slice(cut.children.length),
+    'the continuation is exactly the children left out'
+  );
   assert.equal(rest.preview.nodes.length, cut.more.children);
   // The top of a scope continues the same way.
   const top = await snapshot({ scope: 'editor', maxNodes: 3, depth: 0 });
@@ -146,7 +172,11 @@ try {
       await element.dispose();
     }
   })();
-  assert.deepEqual(ok(await call('ui.locate', { ref: heading.node.ref }), 'the ref again').node, heading.node, 'a ref looked at again is the same element');
+  assert.deepEqual(
+    ok(await call('ui.locate', { ref: heading.node.ref }), 'the ref again').node,
+    heading.node,
+    'a ref looked at again is the same element'
+  );
   await press(heading.node.ref);
   // The packed code section owns the heading; clicking it selects the component.
   const section = await eventually(async () => {
@@ -225,7 +255,10 @@ try {
   assert.match(covered.screenshots.withheld, /credential/);
   assert.equal(readdirSync(shotDir).length, pngsBefore, 'no PNG was written');
   // An ordinary field's value is still reported.
-  assert.ok(flatten(typed.result.editor.nodes).some((x) => x.role === 'spinbutton' && x.value === '1280'), 'other values are kept');
+  assert.ok(
+    flatten(typed.result.editor.nodes).some((x) => x.role === 'spinbutton' && x.value === '1280'),
+    'other values are kept'
+  );
   assert.equal(typed.result.context.focus?.name, 'OpenAI API key', 'focus is reported');
   assert.equal(typed.result.context.focus.ref, field.node.ref);
   // Closing with a key typed but not saved asks first: that question is now the topmost dialog.
@@ -299,7 +332,10 @@ try {
   step('opening another project makes every ref from the last one stale');
   const settingsBefore = (await locate({ role: 'button', name: 'Inspector', scope: 'editor' })).node.ref;
   const created = await withTimeout(
-    session.page.evaluate((parentDir) => window.builder.projects.create({ name: 'Second Business', starter: 'business', sampleImages: false, parentDir }), session.paths.projects),
+    session.page.evaluate(
+      (parentDir) => window.builder.projects.create({ name: 'Second Business', starter: 'business', sampleImages: false, parentDir }),
+      session.paths.projects
+    ),
     120000,
     'creating the second project'
   );
@@ -323,14 +359,21 @@ try {
   // A ref in the same form that this session never gave out.
   const [tag] = now.node.ref.split(':');
   const foreign = `${tag === 'ffffff' ? 'eeeeee' : 'ffffff'}:1`;
-  assert.equal(failed(await call('ui.locate', { ref: foreign }), 'STALE_REF', 'a ref this session never gave out').details.reason, 'unknown');
+  assert.equal(
+    failed(await call('ui.locate', { ref: foreign }), 'STALE_REF', 'a ref this session never gave out').details.reason,
+    'unknown'
+  );
 
   step('the projects carry none of the editor’s markers');
   const projectFiles = files(session.paths.projects, ['.siteorigin', 'node_modules']);
-  assert.ok(projectFiles.filter((f) => /\.svelte$/.test(f)).length >= 4, `both projects generated their source (${projectFiles.length} files)`);
+  assert.ok(
+    projectFiles.filter((f) => /\.svelte$/.test(f)).length >= 4,
+    `both projects generated their source (${projectFiles.length} files)`
+  );
   for (const file of projectFiles) {
     const text = readFileSync(file, 'utf8');
-    for (const marker of ['data-so-bridge', 'data-selection', 'data-selected-ref', 'data-opening', 'data-frame', 'siteorigin-bridge']) assert.ok(!text.includes(marker), `${file} has no ${marker}`);
+    for (const marker of ['data-so-bridge', 'data-selection', 'data-selected-ref', 'data-opening', 'data-frame', 'siteorigin-bridge'])
+      assert.ok(!text.includes(marker), `${file} has no ${marker}`);
   }
 
   passed = true;

@@ -4,9 +4,13 @@
  */
 import type { Controller } from '../../src/main/controller';
 
-export type ControllerPart = 'snapshots' | 'notes' | 'lifecycle' | 'external' | 'editing' | 'assets' | 'library' | 'posts' | 'sources' | 'exports' | 'code';
+export type ControllerPart =
+  'snapshots' | 'notes' | 'lifecycle' | 'external' | 'editing' | 'assets' | 'library' | 'posts' | 'sources' | 'exports' | 'code';
 
 /** Coordinator `name` of `c`, as `T`: the members the test reaches, private ones among them. */
-export function partOf<T extends object = Record<string, unknown>>(c: Controller | InstanceType<typeof Controller>, name: ControllerPart): T {
+export function partOf<T extends object = Record<string, unknown>>(
+  c: Controller | InstanceType<typeof Controller>,
+  name: ControllerPart
+): T {
   return (c as unknown as Record<ControllerPart, T>)[name];
 }

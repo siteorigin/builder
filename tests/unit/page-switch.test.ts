@@ -87,9 +87,16 @@ describe('page switchers', () => {
   });
 
   it('puts an exact address first so a result cap cannot drop it', () => {
-    const entries = [...Array.from({ length: 45 }, (_, i) => ({ id: `n${i}`, detail: `/lookbook/collection-${i}/` })), { id: 'exact', detail: '/lookbook/' }];
+    const entries = [
+      ...Array.from({ length: 45 }, (_, i) => ({ id: `n${i}`, detail: `/lookbook/collection-${i}/` })),
+      { id: 'exact', detail: '/lookbook/' }
+    ];
     expect(exactDetailFirst(entries, ' /LOOKBOOK/ ')[0].id).toBe('exact');
-    expect(exactDetailFirst(entries, '/lookbook/').slice(1).map((e) => e.id)).toEqual(entries.slice(0, 45).map((e) => e.id));
+    expect(
+      exactDetailFirst(entries, '/lookbook/')
+        .slice(1)
+        .map((e) => e.id)
+    ).toEqual(entries.slice(0, 45).map((e) => e.id));
     expect(exactDetailFirst(entries, '')).toBe(entries);
     expect(exactDetailFirst(entries, 'lookbook')[0].id).toBe('n0');
   });
@@ -121,7 +128,10 @@ describe('page switchers', () => {
     expect(isAddress('/departments/transport/', 'departments/transport')).toBe(false);
     expect(isAddress('/', '')).toBe(false);
     expect(isAddress(undefined, '/')).toBe(false);
-    const entries = [...Array.from({ length: 45 }, (_, i) => ({ id: `n${i}`, detail: `/departments/transport/route-${i}/` })), { id: 'exact', detail: '/departments/transport/' }];
+    const entries = [
+      ...Array.from({ length: 45 }, (_, i) => ({ id: `n${i}`, detail: `/departments/transport/route-${i}/` })),
+      { id: 'exact', detail: '/departments/transport/' }
+    ];
     expect(exactDetailFirst(entries, '/departments/transport')[0].id).toBe('exact');
   });
 });

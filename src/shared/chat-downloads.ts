@@ -31,7 +31,8 @@ export function downloadFilter(format: DownloadFormat): { name: string; extensio
   return { name: format === 'txt' ? 'Text file' : `${downloadFormatLabel(format)} file`, extensions: [format] };
 }
 
-export const isDownloadFormat = (v: unknown): v is DownloadFormat => typeof v === 'string' && (DOWNLOAD_FORMATS as readonly string[]).includes(v);
+export const isDownloadFormat = (v: unknown): v is DownloadFormat =>
+  typeof v === 'string' && (DOWNLOAD_FORMATS as readonly string[]).includes(v);
 
 /** Names Windows keeps for devices, whatever their extension. */
 const RESERVED = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i;
@@ -82,9 +83,13 @@ const kib = (n: number) => `${Math.round(n / 1024)} KB`;
  */
 export function checkDownloadContent(content: unknown, format: DownloadFormat): { bytes: number } | { error: string } {
   if (typeof content !== 'string' || !content.trim()) return { error: 'The file has no content. Pass the whole file as content.' };
-  if (BINARY.test(content) || LONE_SURROGATE.test(content)) return { error: 'The content holds characters a text file cannot: control characters or half of an emoji. Write it as plain text.' };
+  if (BINARY.test(content) || LONE_SURROGATE.test(content))
+    return { error: 'The content holds characters a text file cannot: control characters or half of an emoji. Write it as plain text.' };
   const bytes = utf8Bytes(content);
-  if (bytes > MAX_DOWNLOAD_BYTES) return { error: `The content is ${kib(bytes)}, more than the ${kib(MAX_DOWNLOAD_BYTES)} a file can be. Make it shorter, or split it into several files.` };
+  if (bytes > MAX_DOWNLOAD_BYTES)
+    return {
+      error: `The content is ${kib(bytes)}, more than the ${kib(MAX_DOWNLOAD_BYTES)} a file can be. Make it shorter, or split it into several files.`
+    };
   if (format === 'json') {
     try {
       JSON.parse(content);

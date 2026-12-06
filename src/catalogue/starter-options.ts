@@ -24,9 +24,18 @@ export interface StarterOption {
   samples?: boolean;
 }
 
-const BLANK: StarterOption = { id: 'blank', name: 'Blank site', description: 'A single empty Home page with the shared header and footer, ready for its first section.' };
+const BLANK: StarterOption = {
+  id: 'blank',
+  name: 'Blank site',
+  description: 'A single empty Home page with the shared header and footer, ready for its first section.'
+};
 // A site for trying every component the theme ships: development runs, unit tests and e2e scripts use it, and a packaged build neither offers nor makes it.
-const SHOWCASE: StarterOption = { id: 'showcase', name: 'Component showcase', description: 'Every component the theme ships, with its defaults: a page for each kind, linked from the shared header and footer.', devOnly: true };
+const SHOWCASE: StarterOption = {
+  id: 'showcase',
+  name: 'Component showcase',
+  description: 'Every component the theme ships, with its defaults: a page for each kind, linked from the shared header and footer.',
+  devOnly: true
+};
 
 /** The starting points a theme offers: its site kits (its default first), an empty site, then the showcase. */
 export function startersFor(themeId?: string): StarterOption[] {
@@ -35,11 +44,20 @@ export function startersFor(themeId?: string): StarterOption[] {
   const first = theme?.defaults?.siteKit;
   kits.sort((a, b) => Number(b.id === first) - Number(a.id === first));
   return [
-    ...kits.map((k): StarterOption => ({ id: k.id, name: k.name, description: k.description, kit: true, preview: k.preview, pages: k.pages.map((p) => p.title), samples: kitMedia(theme!, k).length > 0 })),
+    ...kits.map((k): StarterOption => ({
+      id: k.id,
+      name: k.name,
+      description: k.description,
+      kit: true,
+      preview: k.preview,
+      pages: k.pages.map((p) => p.title),
+      samples: kitMedia(theme!, k).length > 0
+    })),
     BLANK,
     { ...SHOWCASE, samples: !!theme?.media?.length }
   ];
 }
 
 /** Whether a starter fills its images with the theme's sample pictures, when the author asks for them. */
-export const starterTakesSamples = (starter: StarterId, themeId?: string): boolean => !!startersFor(themeId).find((s) => s.id === starter)?.samples;
+export const starterTakesSamples = (starter: StarterId, themeId?: string): boolean =>
+  !!startersFor(themeId).find((s) => s.id === starter)?.samples;

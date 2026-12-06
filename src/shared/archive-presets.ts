@@ -5,7 +5,17 @@
  */
 import { collectionHasBody, collectionKind } from './collections';
 
-export const ARCHIVE_LAYOUTS = ['standard', 'image-left', 'image-right', 'alternating', 'grid', 'masonry', 'featured', 'full', 'text'] as const;
+export const ARCHIVE_LAYOUTS = [
+  'standard',
+  'image-left',
+  'image-right',
+  'alternating',
+  'grid',
+  'masonry',
+  'featured',
+  'full',
+  'text'
+] as const;
 export type ArchiveLayoutId = (typeof ARCHIVE_LAYOUTS)[number];
 
 /** The shape every picture is cropped to, width to height. */
@@ -73,7 +83,9 @@ export interface ResolvedArchivePreset {
 const one = <T>(list: readonly T[], value: unknown): T | undefined => (list.includes(value as T) ? (value as T) : undefined);
 
 export function resolveArchivePreset(settings: { archivePreset?: unknown; hasBody?: unknown; kind?: unknown }): ResolvedArchivePreset {
-  const stored = (settings.archivePreset && typeof settings.archivePreset === 'object' ? settings.archivePreset : {}) as Partial<ArchivePreset>;
+  const stored = (
+    settings.archivePreset && typeof settings.archivePreset === 'object' ? settings.archivePreset : {}
+  ) as Partial<ArchivePreset>;
   const chosen = one(ARCHIVE_LAYOUTS, stored.layout) ?? ARCHIVE_DEFAULT_LAYOUT;
   const layout = chosen === 'full' && !collectionHasBody(settings) ? 'standard' : chosen;
   const options = ARCHIVE_LAYOUT_OPTIONS[layout];
@@ -104,7 +116,8 @@ export function archivePresetProblem(value: unknown): string | null {
   if (Object.keys(v).some((k) => k !== 'layout' && k !== 'columns' && k !== 'imageShape' && k !== 'show')) return bad;
   if (!one(ARCHIVE_LAYOUTS, v.layout)) return `its index layout is not one of ${ARCHIVE_LAYOUTS.join(', ')}.`;
   if (v.columns !== undefined && !one(ARCHIVE_COLUMNS, v.columns)) return `its index columns are not ${ARCHIVE_COLUMNS.join(', ')}.`;
-  if (v.imageShape !== undefined && !one(ARCHIVE_IMAGE_SHAPES, v.imageShape)) return `its index image shape is not one of ${ARCHIVE_IMAGE_SHAPES.join(', ')}.`;
+  if (v.imageShape !== undefined && !one(ARCHIVE_IMAGE_SHAPES, v.imageShape))
+    return `its index image shape is not one of ${ARCHIVE_IMAGE_SHAPES.join(', ')}.`;
   if (v.show === undefined) return null;
   if (!v.show || typeof v.show !== 'object' || Array.isArray(v.show)) return bad;
   return Object.entries(v.show).every(([part, on]) => one(ARCHIVE_SHOWN, part) && typeof on === 'boolean') ? null : bad;

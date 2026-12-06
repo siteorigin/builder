@@ -24,8 +24,12 @@ const roots = async () => {
 };
 const settle = () => win.waitForTimeout(400);
 const history = win.getByRole('dialog', { name: 'History' });
-const rowFor = (label) => history.locator('.history-step', { has: win.locator('.history-step-label', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
-const focusedLabel = () => win.evaluate(() => document.activeElement?.closest('.history-step')?.querySelector('.history-step-label')?.textContent ?? null);
+const rowFor = (label) =>
+  history.locator('.history-step', {
+    has: win.locator('.history-step-label', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) })
+  });
+const focusedLabel = () =>
+  win.evaluate(() => document.activeElement?.closest('.history-step')?.querySelector('.history-step-label')?.textContent ?? null);
 
 step('edits made with the editor’s own controls');
 const start = (await snapshot()).history.entries.length;
@@ -71,14 +75,20 @@ await win.keyboard.down('Enter');
 await win.keyboard.up('Enter');
 await settle();
 assert.equal((await snapshot()).revision, opened, 'the held key undoes nothing');
-assert.deepEqual((await snapshot()).history.entries.slice(start).map((e) => e.applied), [true, true, true, true]);
+assert.deepEqual(
+  (await snapshot()).history.entries.slice(start).map((e) => e.applied),
+  [true, true, true, true]
+);
 const shown = await history.locator('.history-step .history-step-label').allInnerTexts();
 assert.deepEqual(shown.slice(0, 4), [...made].reverse(), 'the newest change comes first');
 const newest = rowFor('Delete Gallery on Home');
 assert.equal(await newest.getAttribute('aria-current'), 'step', 'the newest change is where History stands');
 assert.equal(await newest.getAttribute('tabindex'), '0', 'and it is the list’s one Tab stop');
 assert.equal(await history.locator('.history-step[tabindex="0"]').count(), 1);
-assert.equal(await rowFor('Duplicate Gallery on Home').getAttribute('aria-label'), 'Undo “Duplicate Gallery on Home” and 2 changes after it');
+assert.equal(
+  await rowFor('Duplicate Gallery on Home').getAttribute('aria-label'),
+  'Undo “Duplicate Gallery on Home” and 2 changes after it'
+);
 
 step('the keyboard moves between changes without changing anything, and Enter steps back several');
 const before = (await snapshot()).revision;
@@ -95,36 +105,79 @@ assert.equal(await focusedLabel(), 'Move Gallery down on Home', 'Up moves one ch
 await settle();
 assert.equal((await snapshot()).revision, before, 'moving through the list changes nothing');
 await win.keyboard.press('Enter');
-await eventually(async () => assert.equal(await history.getByRole('status').filter({ hasText: 'Undid 2 changes' }).innerText(), 'Undid 2 changes, back to before “Move Gallery down on Home”.'));
+await eventually(async () =>
+  assert.equal(
+    await history.getByRole('status').filter({ hasText: 'Undid 2 changes' }).innerText(),
+    'Undid 2 changes, back to before “Move Gallery down on Home”.'
+  )
+);
 const back = await snapshot();
 assert.equal(back.revision, before + 1, 'two changes undone in one step');
-assert.deepEqual(back.history.entries.slice(start).map((e) => e.applied), [true, true, false, false]);
+assert.deepEqual(
+  back.history.entries.slice(start).map((e) => e.applied),
+  [true, true, false, false]
+);
 assert.deepEqual(await roots(), rootsDuplicated, 'the copy is back where it was made, before it moved');
 assert.match(await pageText(), /Stepped heading/, 'the older text edit stays');
 assert.equal(await focusedLabel(), 'Move Gallery down on Home', 'focus stays on the change chosen');
-await eventually(async () => assert.equal(await history.locator('.history-step[aria-current="step"] .history-step-label').innerText(), 'Duplicate Gallery on Home', 'History now stands at the duplicate'));
-assert.equal(await rowFor('Move Gallery down on Home').getAttribute('aria-label'), 'Redo “Move Gallery down on Home”', 'the same row now offers to redo it');
+await eventually(async () =>
+  assert.equal(
+    await history.locator('.history-step[aria-current="step"] .history-step-label').innerText(),
+    'Duplicate Gallery on Home',
+    'History now stands at the duplicate'
+  )
+);
+assert.equal(
+  await rowFor('Move Gallery down on Home').getAttribute('aria-label'),
+  'Redo “Move Gallery down on Home”',
+  'the same row now offers to redo it'
+);
 assert.equal(await history.getByRole('button', { name: 'Redo', exact: true }).isEnabled(), true, 'the footer’s Redo is there too');
 
 step('a click redoes several forward in one step');
 await rowFor('Delete Gallery on Home').click();
-await eventually(async () => assert.equal(await history.getByRole('status').filter({ hasText: 'Redid 2 changes' }).innerText(), 'Redid 2 changes, up to “Delete Gallery on Home”.'));
+await eventually(async () =>
+  assert.equal(
+    await history.getByRole('status').filter({ hasText: 'Redid 2 changes' }).innerText(),
+    'Redid 2 changes, up to “Delete Gallery on Home”.'
+  )
+);
 const forward = await snapshot();
 assert.equal(forward.revision, before + 2, 'two changes redone in one step');
-assert.deepEqual(forward.history.entries.slice(start).map((e) => e.applied), [true, true, true, true]);
+assert.deepEqual(
+  forward.history.entries.slice(start).map((e) => e.applied),
+  [true, true, true, true]
+);
 assert.deepEqual(await roots(), rootsAtStart, 'the copy is deleted again');
 assert.equal(forward.history.entries.at(-2).label, 'Move Gallery down on Home', 'the entries between keep their labels');
 
 step('a click steps further back, and what is undone can be redone until a new change is made');
 await rowFor('Duplicate Gallery on Home').click();
-await eventually(async () => assert.equal(await history.getByRole('status').filter({ hasText: 'Undid 3 changes' }).innerText(), 'Undid 3 changes, back to before “Duplicate Gallery on Home”.'));
+await eventually(async () =>
+  assert.equal(
+    await history.getByRole('status').filter({ hasText: 'Undid 3 changes' }).innerText(),
+    'Undid 3 changes, back to before “Duplicate Gallery on Home”.'
+  )
+);
 assert.equal((await snapshot()).revision, before + 3, 'three changes undone in one step');
-assert.deepEqual((await snapshot()).history.entries.slice(start).map((e) => e.applied), [true, false, false, false]);
+assert.deepEqual(
+  (await snapshot()).history.entries.slice(start).map((e) => e.applied),
+  [true, false, false, false]
+);
 assert.equal(await focusedLabel(), 'Duplicate Gallery on Home');
-const renamed = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', name: 'History Steps Studio' }] }, { label: 'Rename site' }));
+const renamed = await win.evaluate(() =>
+  window.builder.project.apply({ operations: [{ type: 'site.update', name: 'History Steps Studio' }] }, { label: 'Rename site' })
+);
 assert.ok(renamed.ok, 'a new change is made');
-await eventually(async () => assert.deepEqual((await labels()).slice(start).map(([l]) => l), [made[0], 'Rename site']));
-await eventually(async () => assert.equal(await history.locator('.history-step', { hasText: 'Gallery on Home' }).count(), 0, 'the undone changes leave the list'));
+await eventually(async () =>
+  assert.deepEqual(
+    (await labels()).slice(start).map(([l]) => l),
+    [made[0], 'Rename site']
+  )
+);
+await eventually(async () =>
+  assert.equal(await history.locator('.history-step', { hasText: 'Gallery on Home' }).count(), 0, 'the undone changes leave the list')
+);
 assert.equal(await history.getByRole('button', { name: 'Redo', exact: true }).isEnabled(), false, 'nothing is left to redo');
 // The row that had focus went with its change: focus goes on to the list, where the keys still work.
 await eventually(async () => assert.equal(await focusedLabel(), 'Rename site', 'focus moves to where History stands'));

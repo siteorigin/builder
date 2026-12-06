@@ -29,5 +29,14 @@ export interface ElementMenuParts {
  * role can't use.
  */
 export function elementMenu(offer: { ai: boolean; structure: boolean }, p: ElementMenuParts): MenuItem[] {
-  return [p.heading, ...p.editText, ...(p.entry ?? []), ...p.selectParent, p.inspect, ...(offer.ai ? [p.ask] : []), ...(offer.structure ? [...(p.style.length ? [{ separator: true }, ...p.style] : []), ...p.structure] : []), ...p.lock];
+  return [
+    p.heading,
+    ...p.editText,
+    ...(p.entry ?? []),
+    ...p.selectParent,
+    p.inspect,
+    ...(offer.ai ? [p.ask] : []),
+    ...(offer.structure ? [...(p.style.length ? [{ separator: true }, ...p.style] : []), ...p.structure] : []),
+    ...p.lock
+  ];
 }

@@ -104,7 +104,11 @@ async function shot(state, check, themes = LIGHT, { full = false, keepPointer = 
     if (hover) await hover.hover();
     else if (!keepPointer) await win.mouse.move(2, HEIGHT - 2);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     if (width !== null) {
       const w = await sidebarWidth();
@@ -125,7 +129,10 @@ const apply = async (operations, label) => {
 
 // ---- Project: a farming magazine with 300 posts ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'The Long Paddock', parentDir: dir, starter: 'business', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'The Long Paddock', parentDir: dir, starter: 'business', sampleImages: false }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 90000 });
 await pause(1200);
@@ -241,7 +248,10 @@ if ((await find.inputValue()) !== '') throw new Error('one Escape from a find re
 // ---- The narrowest sidebar (200px), where the issue's titles were cut to a dozen characters ----
 await setSidebar(200);
 await shot('open-200-panel', '.posts-panel [data-post][aria-selected="true"]', LIGHT, { width: 200 });
-await panel.getByRole('radio', { name: /Drafts/ }).first().click();
+await panel
+  .getByRole('radio', { name: /Drafts/ })
+  .first()
+  .click();
 await pause(300);
 await shot('drafts-200-panel', '.posts-panel [data-post]', LIGHT, { width: 200 });
 if (!(await row('Measuring soil carbon').isVisible())) throw new Error('the draft from last year is not in the Drafts list');

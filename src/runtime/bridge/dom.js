@@ -8,14 +8,32 @@ import { shownPath } from './navigation.js';
 
 export function send(type, payload = {}) {
   if (!sessionId || parentWin === window) return;
-  parentWin.postMessage({ protocolVersion: PROTOCOL, sessionId, navigationId: bridge.navigationId, revision: bridge.revision, type, payload }, '*');
+  parentWin.postMessage(
+    { protocolVersion: PROTOCOL, sessionId, navigationId: bridge.navigationId, revision: bridge.revision, type, payload },
+    '*'
+  );
 }
 
 export function descOf(el) {
-  return { ctx: el.getAttribute('data-so-ctx') || '', node: el.getAttribute('data-so-node') || '', items: el.getAttribute('data-so-items') || '' };
+  return {
+    ctx: el.getAttribute('data-so-ctx') || '',
+    node: el.getAttribute('data-so-node') || '',
+    items: el.getAttribute('data-so-items') || ''
+  };
 }
 export function sameDesc(a, b) {
-  return a === b || (!!a && !!b && a.ctx === b.ctx && a.node === b.node && a.items === b.items && (a.part || '') === (b.part || '') && (a.partItem || '') === (b.partItem || '') && a.slot === b.slot && (a.bind || '') === (b.bind || ''));
+  return (
+    a === b ||
+    (!!a &&
+      !!b &&
+      a.ctx === b.ctx &&
+      a.node === b.node &&
+      a.items === b.items &&
+      (a.part || '') === (b.part || '') &&
+      (a.partItem || '') === (b.partItem || '') &&
+      a.slot === b.slot &&
+      (a.bind || '') === (b.bind || ''))
+  );
 }
 /**
  * The slot an empty slot's placeholder stands for, as the editor names it: its placement's descriptor and the slot's
@@ -23,7 +41,12 @@ export function sameDesc(a, b) {
  */
 function slotDescOf(el) {
   if (!el.hasAttribute('data-so-slot-empty') || !el.hasAttribute('data-so-slot-node')) return null;
-  return { ctx: el.getAttribute('data-so-slot-ctx') || '', node: el.getAttribute('data-so-slot-node') || '', items: el.getAttribute('data-so-slot-items') || '', slot: el.getAttribute('data-so-slot-empty') || '' };
+  return {
+    ctx: el.getAttribute('data-so-slot-ctx') || '',
+    node: el.getAttribute('data-so-slot-node') || '',
+    items: el.getAttribute('data-so-slot-items') || '',
+    slot: el.getAttribute('data-so-slot-empty') || ''
+  };
 }
 /** The innermost of the editor's elements at `target` (itself or the nearest one around it), or null. */
 export function innermost(target) {
@@ -92,7 +115,8 @@ export const markMoved = (e) => !!e.desc.bind && e.el.getAttribute(TEXT_ATTR) !=
  * words are read while the element is still laid out, as a commit reads them (a copy's would run lines together).
  */
 export function keepTyped() {
-  if (bridge.editing && bridge.editing.desc.bind && !markMoved(bridge.editing)) bridge.editing.typed = { el: bridge.editing.el.cloneNode(true), text: bridge.editing.el.innerText };
+  if (bridge.editing && bridge.editing.desc.bind && !markMoved(bridge.editing))
+    bridge.editing.typed = { el: bridge.editing.el.cloneNode(true), text: bridge.editing.el.innerText };
 }
 /** Whether `el` is the text `desc` names: its marker, inside the markup of the code placement `desc` names. */
 export function marksText(el, desc) {
@@ -139,7 +163,11 @@ export function shownText(el) {
  * text, as beginTextEdit requires. Through the prototype: a form's control named "querySelector" would hide the form's own.
  */
 export function typeableText(el) {
-  return el instanceof HTMLElement && !Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) && shownText(el);
+  return (
+    el instanceof HTMLElement &&
+    !Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) &&
+    shownText(el)
+  );
 }
 /** The class prefix an item's own styles take, which the preview gives every item of a code placement's repeated parts. */
 const ITEM_CLASS = 'so-oi-';
@@ -212,8 +240,13 @@ export function pointedAt(target) {
  */
 export function chainFrom(target, parts = false) {
   const chain = [];
-  for (let el = parts ? target instanceof Element ? target : target?.parentElement : innermost(target); el && el !== document.documentElement; el = el.parentElement) {
-    if (el.hasAttribute('data-so-node')) chain.push({ ...descOf(el), tag: el.tagName.toLowerCase(), code: el.hasAttribute('data-so-code') });
+  for (
+    let el = parts ? (target instanceof Element ? target : target?.parentElement) : innermost(target);
+    el && el !== document.documentElement;
+    el = el.parentElement
+  ) {
+    if (el.hasAttribute('data-so-node'))
+      chain.push({ ...descOf(el), tag: el.tagName.toLowerCase(), code: el.hasAttribute('data-so-code') });
     else if (parts) {
       // An empty slot's placeholder names that slot of its placement, innermost.
       const desc = slotDescOf(el) || partDesc(el);
@@ -240,7 +273,10 @@ export function findAll(desc) {
   const els = [...document.querySelectorAll(sel)].filter((el) => !desc.items || (el.getAttribute('data-so-items') || '') === desc.items);
   const part = typeof desc.part === 'string' && desc.part ? desc.part : '';
   // Text a code placement's author marked: every element of its own markup carrying that marker.
-  if (typeof desc.bind === 'string' && desc.bind) return els.filter((el) => el.hasAttribute('data-so-code')).flatMap((el) => [...el.querySelectorAll(`[${TEXT_ATTR}="${cssEscape(desc.bind)}"]`)].filter((t) => partOwner(t) === el));
+  if (typeof desc.bind === 'string' && desc.bind)
+    return els
+      .filter((el) => el.hasAttribute('data-so-code'))
+      .flatMap((el) => [...el.querySelectorAll(`[${TEXT_ATTR}="${cssEscape(desc.bind)}"]`)].filter((t) => partOwner(t) === el));
   if (!part) return els;
   const item = typeof desc.partItem === 'string' ? desc.partItem : '';
   // A marked part of a code placement: every element of that placement's own markup carrying the marker (the
@@ -249,7 +285,11 @@ export function findAll(desc) {
   const marked = `[data-so-part="${cssEscape(part)}"], .${cssEscape(PART_CLASS + part)}`;
   return els
     .filter((el) => el.hasAttribute('data-so-code'))
-    .flatMap((el) => [...el.querySelectorAll(marked)].filter((p) => !p.hasAttribute('data-so-node') && marksPart(p, part) && partOwner(p) === el && (!item || partItemOf(p, el, part) === item)));
+    .flatMap((el) =>
+      [...el.querySelectorAll(marked)].filter(
+        (p) => !p.hasAttribute('data-so-node') && marksPart(p, part) && partOwner(p) === el && (!item || partItemOf(p, el, part) === item)
+      )
+    );
 }
 /** The box an element is laid out as (with display: contents, its first child that shows), and whether its container
  *  lays its items out by CSS order: only a flex or grid container does. */
@@ -288,12 +328,18 @@ export function rectOf(el) {
   // Through the prototype: a form's control named "getBoundingClientRect" would hide the form's own.
   let r = Element.prototype.getBoundingClientRect.call(el);
   if (getComputedStyle(el).display === 'contents') {
-    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    let x1 = Infinity,
+      y1 = Infinity,
+      x2 = -Infinity,
+      y2 = -Infinity;
     // A child that lays out no box either (an image's <picture>) is measured by what is inside it.
     for (const c of Object.getOwnPropertyDescriptor(Element.prototype, 'children').get.call(el)) {
       const cr = rectOf(c);
       if (!cr) continue;
-      x1 = Math.min(x1, cr.x); y1 = Math.min(y1, cr.y); x2 = Math.max(x2, cr.x + cr.width); y2 = Math.max(y2, cr.y + cr.height);
+      x1 = Math.min(x1, cr.x);
+      y1 = Math.min(y1, cr.y);
+      x2 = Math.max(x2, cr.x + cr.width);
+      y2 = Math.max(y2, cr.y + cr.height);
     }
     if (x1 === Infinity) return null;
     return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
@@ -305,7 +351,10 @@ export function rectOf(el) {
 let emptySpaceSheet = null;
 export function setEmptySpace(next) {
   const height = next && Number.isFinite(next.height) ? Math.min(4000, Math.max(0, Math.ceil(next.height))) : 0;
-  bridge.emptySpace = next && typeof next.key === 'string' ? { key: next.key, path: shownPath(), header: Array.isArray(next.header) ? next.header.slice(0, 50) : [] } : null;
+  bridge.emptySpace =
+    next && typeof next.key === 'string'
+      ? { key: next.key, path: shownPath(), header: Array.isArray(next.header) ? next.header.slice(0, 50) : [] }
+      : null;
   if (!emptySpaceSheet) {
     emptySpaceSheet = document.createElement('style');
     document.head.appendChild(emptySpaceSheet);
@@ -330,7 +379,10 @@ export function emptyArea() {
 export function headerBoxes() {
   if (bridge.mode !== 'edit') return [];
   const shell = '[data-so-ctx="shell:header"], [data-so-ctx^="shell:header|"]';
-  return [...document.querySelectorAll(shell)].filter((el) => !el.parentElement?.closest(shell)).map(rectOf).filter((r) => r && r.width && r.height && r.y + r.height > 0 && r.y < innerHeight);
+  return [...document.querySelectorAll(shell)]
+    .filter((el) => !el.parentElement?.closest(shell))
+    .map(rectOf)
+    .filter((r) => r && r.width && r.height && r.y + r.height > 0 && r.y < innerHeight);
 }
 
 /** Read through the prototype, as the getters in readability.js are: a form's control named "hasAttribute" would hide it. */

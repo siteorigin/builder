@@ -1,7 +1,14 @@
 import { useId, useRef } from 'react';
 import { Pencil } from 'lucide-react';
 import { useStore } from '../store';
-import { canRestoreCanvasDraft, checkCanvasDraft, discardCanvasDraft, restoreCanvasDraft, restoringCanvasDraft, type CanvasDraftOffer } from '../lib/canvas-drafts';
+import {
+  canRestoreCanvasDraft,
+  checkCanvasDraft,
+  discardCanvasDraft,
+  restoreCanvasDraft,
+  restoringCanvasDraft,
+  type CanvasDraftOffer
+} from '../lib/canvas-drafts';
 import { CopiedStatus, enterOnKeyUp, useCopyText, useHandOffWhenGone } from './ui';
 
 /**
@@ -57,7 +64,10 @@ export function CanvasDraftRow({ o }: { o: CanvasDraftOffer }) {
             </button>
           )}
           {(!restorable || check.kind !== 'same') && (
-            <button className={`btn btn-sm ${restorable && check.kind !== 'gone' ? 'btn-ghost' : 'btn-primary'}`} onClick={() => copy(o.draft.text)}>
+            <button
+              className={`btn btn-sm ${restorable && check.kind !== 'gone' ? 'btn-ghost' : 'btn-primary'}`}
+              onClick={() => copy(o.draft.text)}
+            >
               {copied ? (copied === 'yes' ? 'Copied' : 'Could not copy') : 'Copy text'}
             </button>
           )}

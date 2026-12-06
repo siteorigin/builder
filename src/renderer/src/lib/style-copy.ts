@@ -7,10 +7,37 @@
  * show and send.
  */
 import type { EditOperation } from '@shared/ops';
-import type { ComponentDefinition, ElementRef, InstanceNode, ListItem, ListProp, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyles, StyleScope, StyleScopeKey, StyleState, StyleValue } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementRef,
+  InstanceNode,
+  ListItem,
+  ListProp,
+  OwnerRef,
+  ProjectState,
+  ResponsiveScope,
+  ResponsiveStyles,
+  StyleScope,
+  StyleScopeKey,
+  StyleState,
+  StyleValue
+} from '@shared/types';
 import { CONTAINER_SCOPES, STYLE_STATES, isContainerScope, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { GRID_CHILD_PROPS } from './grid-child';
-import { CONTAINER_SCOPE_LABEL, STYLE_PROP_MAP, containerStyleError, canonicalStyleValue, isStateStyleProp, offeredStyleProps, placementStyleControls, scrimVars, stateStyleError, styleSetFor, tokenVar, validateStyleValue } from '@shared/styles';
+import {
+  CONTAINER_SCOPE_LABEL,
+  STYLE_PROP_MAP,
+  containerStyleError,
+  canonicalStyleValue,
+  isStateStyleProp,
+  offeredStyleProps,
+  placementStyleControls,
+  scrimVars,
+  stateStyleError,
+  styleSetFor,
+  tokenVar,
+  validateStyleValue
+} from '@shared/styles';
 import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
@@ -21,7 +48,14 @@ import { itemReachKey } from './item-reach';
 
 export const STYLE_SCOPES: ResponsiveScope[] = ['base', 'phone', 'tablet', 'desktop'];
 export const SCOPE_LABELS: Record<ResponsiveScope, string> = { base: 'All sizes', phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
-export const STATE_LABELS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', selected: 'selected', focus: 'focus', active: 'pressed' };
+export const STATE_LABELS: Record<StyleState, string> = {
+  groupHover: 'group hover',
+  groupFocus: 'group focus',
+  hover: 'hover',
+  selected: 'selected',
+  focus: 'focus',
+  active: 'pressed'
+};
 /** A size's resting rule and then its state rules: every rule a paste for that size writes. */
 const keysAt = (scope: StyleScope): StyleScopeKey[] => [scope, ...STYLE_STATES.map((st) => styleScopeKey(scope, st))];
 /** Every rule a set of styles can hold, in the order a paste lists them: the screen sizes', then the container widths'. */
@@ -29,10 +63,12 @@ const ALL_KEYS: StyleScopeKey[] = [...STYLE_SCOPES, ...CONTAINER_SCOPES].flatMap
 const scopeLabel = (scope: StyleScope) => (isContainerScope(scope) ? CONTAINER_SCOPE_LABEL[scope] : SCOPE_LABELS[scope]);
 /** Where a change applies, in words: "Phone", or "All sizes, hover". */
 /** A size range, and its state in brackets so a list of them never reads one as two: "All sizes (hover)". */
-export const changeLabel = (c: { scope: StyleScope; state?: StyleState }) => (c.state ? `${scopeLabel(c.scope)} (${STATE_LABELS[c.state]})` : scopeLabel(c.scope));
+export const changeLabel = (c: { scope: StyleScope; state?: StyleState }) =>
+  c.state ? `${scopeLabel(c.scope)} (${STATE_LABELS[c.state]})` : scopeLabel(c.scope);
 /** The size range alone, for a row that shows the state beside it. */
 export const changeSize = (c: { scope: StyleScope }) => scopeLabel(c.scope);
-const andJoin = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+const andJoin = (items: string[]) =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 
 /** Which sizes a paste writes: every size the copy holds a change for, or only the changes made for one. */
 export type PasteScope = 'every' | ResponsiveScope;
@@ -177,7 +213,9 @@ function whereOf(state: ProjectState, owner: OwnerRef): string {
     return `in the shared ${owner.id}, shown on ${n === 1 ? '1 page' : `${n} pages`}`;
   }
   // A collection's layout is named as one already ("Posts layout"): only a page is called a page.
-  return owner.kind === 'template' || owner.kind === 'archive' ? `on the ${ownerLabel(state, owner)}` : `on the ${ownerLabel(state, owner)} page`;
+  return owner.kind === 'template' || owner.kind === 'archive'
+    ? `on the ${ownerLabel(state, owner)}`
+    : `on the ${ownerLabel(state, owner)} page`;
 }
 
 /** The list a part repeats over: the repeat around it in a design, or the list a code component says it repeats over. */
@@ -206,15 +244,28 @@ function cardName(schema: ListProp, items: ListItem[], index: number): string {
 }
 
 /** The cards that keep styles of their own for a part, in list order. */
-function ownItemsOf(def: ComponentDefinition, inst: InstanceNode, partId: string, cards: { schema: ListProp; items: ListItem[] }): OwnItem[] {
+function ownItemsOf(
+  def: ComponentDefinition,
+  inst: InstanceNode,
+  partId: string,
+  cards: { schema: ListProp; items: ListItem[] }
+): OwnItem[] {
   const styled = liveItemStyles(def, inst, partId)?.items ?? {};
   return cards.items.flatMap((it, i) => {
     const styles = own(styled, it.id);
-    return styles && typeof styles === 'object' && hasRules(styles) ? [{ id: it.id, name: cardName(cards.schema, cards.items, i), styles }] : [];
+    return styles && typeof styles === 'object' && hasRules(styles)
+      ? [{ id: it.id, name: cardName(cards.schema, cards.items, i), styles }]
+      : [];
   });
 }
 
-function partTarget(def: ComponentDefinition, inst: InstanceNode, owner: OwnerRef, partId: string, list: string[] | undefined): StyleTarget {
+function partTarget(
+  def: ComponentDefinition,
+  inst: InstanceNode,
+  owner: OwnerRef,
+  partId: string,
+  list: string[] | undefined
+): StyleTarget {
   const part = own(def.parts, partId);
   const repeat = repeatListOf(def, partId);
   const cards = repeat ? cardsOf(def, inst, partId) : undefined;
@@ -253,7 +304,14 @@ export function styleSelection(state: ProjectState, ref: ElementRef, reach: Reac
     if (!node || node.kind === 'repeat' || node.kind === 'slot') return null;
     if (node.kind !== 'instance') {
       const label = refLabel(state, b);
-      return { kind: 'single', label, where, targets: [{ part: null, label, offered: offeredStyleProps(styleSetFor(node)), styles: node.styles, owner: b.owner, nodeId: node.id }] };
+      return {
+        kind: 'single',
+        label,
+        where,
+        targets: [
+          { part: null, label, offered: offeredStyleProps(styleSetFor(node)), styles: node.styles, owner: b.owner, nodeId: node.id }
+        ]
+      };
     }
     const def = own(state.components, node.definitionId);
     if (!def) return null;
@@ -281,7 +339,15 @@ export function styleSelection(state: ProjectState, ref: ElementRef, reach: Reac
   // A card that has left its list (removed, or an undo took it back) is neither its own style nor the shared one
   // the author picked: nothing is offered until they pick again, as in the inspector.
   if (cards && itemId && index < 0) return null;
-  const words = { partName: t.label.toLowerCase(), itemLabel: repeated.itemLabel.toLowerCase(), listLabel: repeated.label, parent, oneByOne: !!cards, picked: index >= 0, ...(cards ? { count: cards.items.length } : {}) };
+  const words = {
+    partName: t.label.toLowerCase(),
+    itemLabel: repeated.itemLabel.toLowerCase(),
+    listLabel: repeated.label,
+    parent,
+    oneByOne: !!cards,
+    picked: index >= 0,
+    ...(cards ? { count: cards.items.length } : {})
+  };
   // The card it was picked in is styled on its own when Apply to says so for that card (or, with nothing chosen
   // yet, when the card has styles of its own), as the inspector and the canvas's spacing handles do.
   if (cards && itemId && index >= 0) {
@@ -289,12 +355,25 @@ export function styleSelection(state: ProjectState, ref: ElementRef, reach: Reac
     if ((reach(itemReachKey(b.owner, inst.id, itemId)) ?? (mine ? 'item' : 'all')) === 'item') {
       const name = cardName(cards.schema, cards.items, index);
       // "Card “Planning & layout”", or "Card title of “Planning & layout”" for another part of the card.
-      const card = t.label.toLowerCase() === words.itemLabel ? (name.startsWith('“') ? `${t.label} ${name}` : name) : `${t.label} of ${name}`;
+      const card =
+        t.label.toLowerCase() === words.itemLabel ? (name.startsWith('“') ? `${t.label} ${name}` : name) : `${t.label} of ${name}`;
       const { ownItems: _others, ...rest } = t;
-      return { kind: 'single', label: `${card} in ${parent}`, where, targets: [{ ...rest, part: null, itemId, styles: mine, shared: t.styles }], repeat: { ...words, kind: 'item', itemName: name } };
+      return {
+        kind: 'single',
+        label: `${card} in ${parent}`,
+        where,
+        targets: [{ ...rest, part: null, itemId, styles: mine, shared: t.styles }],
+        repeat: { ...words, kind: 'item', itemName: name }
+      };
     }
   }
-  return { kind: 'single', label: `${t.label} in ${parent}`, where, targets: [{ ...t, part: null }], repeat: { ...words, kind: 'every', ...(t.ownItems ? { keeping: t.ownItems.length } : {}) } };
+  return {
+    kind: 'single',
+    label: `${t.label} in ${parent}`,
+    where,
+    targets: [{ ...t, part: null }],
+    repeat: { ...words, kind: 'every', ...(t.ownItems ? { keeping: t.ownItems.length } : {}) }
+  };
 }
 
 const hasRules = (s: ResponsiveStyles | undefined) => ALL_KEYS.some((sc) => Object.keys(s?.[sc] ?? {}).length > 0);
@@ -306,13 +385,17 @@ const hasRules = (s: ResponsiveStyles | undefined) => ALL_KEYS.some((sc) => Obje
 export function captureStyle(state: ProjectState, ref: ElementRef, reach: ReachChoice = noChoice): StyleCopy | null {
   const sel = styleSelection(state, ref, reach);
   if (!sel) return null;
-  const sets = sel.targets.filter((t) => hasRules(t.styles)).map((t) => ({ part: t.part, label: t.label, styles: JSON.parse(JSON.stringify(t.styles)) as ResponsiveStyles }));
+  const sets = sel.targets
+    .filter((t) => hasRules(t.styles))
+    .map((t) => ({ part: t.part, label: t.label, styles: JSON.parse(JSON.stringify(t.styles)) as ResponsiveStyles }));
   return { kind: sel.kind, label: sel.label, sets, vars: effectiveTokens(state).map((t) => tokenVar(t.id)) };
 }
 
 /** Links compare as stored (token first, a strength only below full), so key order and a full strength of 1 are no change. */
 const sameValue = (a: StyleValue | undefined, b: StyleValue | undefined) =>
-  (a && typeof a === 'object') || (b && typeof b === 'object') ? JSON.stringify(a && canonicalStyleValue(a)) === JSON.stringify(b && canonicalStyleValue(b)) : a === b;
+  (a && typeof a === 'object') || (b && typeof b === 'object')
+    ? JSON.stringify(a && canonicalStyleValue(a)) === JSON.stringify(b && canonicalStyleValue(b))
+    : a === b;
 
 /** The site style a value links to, also in the older bare "text.h2" spelling of a text style. */
 function tokenRef(property: string, v: StyleValue): string | null {
@@ -352,7 +435,14 @@ interface Known {
  * as its full stack), or why it can't be written into this project now: the checks the edit makes, so one value
  * never fails the whole paste.
  */
-function prepare(state: ProjectState, known: Known, property: string, v: unknown, inState: StyleState | undefined, inContainer = false): { value: StyleValue; stored: StyleValue } | { error: string } {
+function prepare(
+  state: ProjectState,
+  known: Known,
+  property: string,
+  v: unknown,
+  inState: StyleState | undefined,
+  inContainer = false
+): { value: StyleValue; stored: StyleValue } | { error: string } {
   if (!isStyleValue(v)) return { error: 'The copied value isn’t one the builder can paste.' };
   // A hand-edited document can hold a state value the builder never writes, or a container width's.
   if (inState && !isStateStyleProp(property, inState)) return { error: stateStyleError(property, inState)! };
@@ -375,7 +465,10 @@ function prepare(state: ProjectState, known: Known, property: string, v: unknown
   // and is no longer, is missing.
   if (typeof v === 'string')
     for (const [, name] of v.matchAll(CSS_VAR_RE)) {
-      const metric = known.copied.has(name) || !name.startsWith('--so-text-') ? undefined : TEXT_METRICS.find((m) => name.endsWith(`-${m}`) && known.copied.has(name.slice(0, -m.length - 1)));
+      const metric =
+        known.copied.has(name) || !name.startsWith('--so-text-')
+          ? undefined
+          : TEXT_METRICS.find((m) => name.endsWith(`-${m}`) && known.copied.has(name.slice(0, -m.length - 1)));
       const style = metric ? name.slice(0, -metric.length - 1) : name;
       if (known.copied.has(style) && !known.vars.has(style)) return { error: removed(style.slice(5)) };
     }
@@ -395,11 +488,21 @@ function prepare(state: ProjectState, known: Known, property: string, v: unknown
  * Nothing is promised where a container width's value (the card's own, or the shared style's) can win instead: which
  * one shows depends on the width of the box around the card.
  */
-function sharedShown(t: StyleTarget, sc: StyleScopeKey, property: string, own: (k: StyleScopeKey) => StyleValue | undefined): StyleValue | undefined {
+function sharedShown(
+  t: StyleTarget,
+  sc: StyleScopeKey,
+  property: string,
+  own: (k: StyleScopeKey) => StyleValue | undefined
+): StyleValue | undefined {
   const at = parseStyleScopeKey(sc)!;
   const base = styleScopeKey('base', at.state);
   if (!t.itemId || isContainerScope(at.scope) || (at.scope !== 'base' && own(base) !== undefined)) return undefined;
-  if (CONTAINER_SCOPES.some((c) => own(styleScopeKey(c, at.state)) !== undefined || t.shared?.[styleScopeKey(c, at.state)]?.[property] !== undefined)) return undefined;
+  if (
+    CONTAINER_SCOPES.some(
+      (c) => own(styleScopeKey(c, at.state)) !== undefined || t.shared?.[styleScopeKey(c, at.state)]?.[property] !== undefined
+    )
+  )
+    return undefined;
   return t.shared?.[sc]?.[property] ?? (at.scope === 'base' ? undefined : t.shared?.[base]?.[property]);
 }
 
@@ -410,13 +513,21 @@ function sharedShown(t: StyleTarget, sc: StyleScopeKey, property: string, own: (
  * its All sizes value. Container widths count as sizes: those the paste writes, and those a card has values for,
  * which hold wherever that width does. `before` and `after` read the shared style now and once the paste is done.
  */
-function keptOver(items: OwnItem[], property: string, changes: PasteChange[], before: (k: StyleScopeKey) => StyleValue | undefined, after: (k: StyleScopeKey) => StyleValue | undefined): KeptValue[] {
+function keptOver(
+  items: OwnItem[],
+  property: string,
+  changes: PasteChange[],
+  before: (k: StyleScopeKey) => StyleValue | undefined,
+  after: (k: StyleScopeKey) => StyleValue | undefined
+): KeptValue[] {
   const out: KeptValue[] = [];
   for (const it of items) {
     const seen = new Set<StyleScopeKey>();
     for (const st of new Set(changes.map((c) => c.state))) {
       const base = styleScopeKey('base', st);
-      const widths = CONTAINER_SCOPES.filter((c) => changes.some((x) => x.state === st && x.scope === c) || it.styles[styleScopeKey(c, st)]?.[property] !== undefined);
+      const widths = CONTAINER_SCOPES.filter(
+        (c) => changes.some((x) => x.state === st && x.scope === c) || it.styles[styleScopeKey(c, st)]?.[property] !== undefined
+      );
       for (const size of [...STYLE_SCOPES, ...widths]) {
         const k = styleScopeKey(size, st);
         const used = (read: (k: StyleScopeKey) => StyleValue | undefined) => (size === 'base' ? read(k) : (read(k) ?? read(base)));
@@ -425,14 +536,21 @@ function keptOver(items: OwnItem[], property: string, changes: PasteChange[], be
         if (!mine || seen.has(mine)) continue;
         seen.add(mine);
         const at = parseStyleScopeKey(mine)!;
-        out.push({ id: it.id, name: it.name, scope: at.scope, ...(at.state ? { state: at.state } : {}), value: it.styles[mine]![property] });
+        out.push({
+          id: it.id,
+          name: it.name,
+          scope: at.scope,
+          ...(at.state ? { state: at.state } : {}),
+          value: it.styles[mine]![property]
+        });
       }
     }
   }
   return out;
 }
 
-const scopeList = (s: ResponsiveStyles, property: string) => ALL_KEYS.filter((k) => s[k]?.[property] !== undefined).map((k) => changeLabel(parseStyleScopeKey(k)!));
+const scopeList = (s: ResponsiveStyles, property: string) =>
+  ALL_KEYS.filter((k) => s[k]?.[property] !== undefined).map((k) => changeLabel(parseStyleScopeKey(k)!));
 
 /**
  * What pasting `copy` onto the selection would do. A section pastes onto a section part by part (the same part IDs);
@@ -442,7 +560,14 @@ const scopeList = (s: ResponsiveStyles, property: string) => ALL_KEYS.filter((k)
  * the copy holds for that size are written. A property the copy doesn't set, and every one the destination doesn't
  * offer, is left as it is.
  */
-export function planStylePaste(state: ProjectState, copy: StyleCopy, ref: ElementRef, scope: PasteScope, reach: ReachChoice = noChoice, leftOut?: ReadonlySet<string>): PastePlan {
+export function planStylePaste(
+  state: ProjectState,
+  copy: StyleCopy,
+  ref: ElementRef,
+  scope: PasteScope,
+  reach: ReachChoice = noChoice,
+  leftOut?: ReadonlySet<string>
+): PastePlan {
   const destination = styleSelection(state, ref, reach);
   if (!destination) return { destination, rows: [], operations: [] };
   const now = effectiveTokens(state);
@@ -474,8 +599,12 @@ export function planStylePaste(state: ProjectState, copy: StyleCopy, ref: Elemen
       else if (property === 'customCss') skip('Custom CSS can set several properties at once, so it isn’t pasted. Copy it by hand.');
       // A placement takes spans whatever its design lists: they place it in the box around it. Whether that box is a
       // grid can change with this same paste, and outside one they do nothing. (An element's own set offers them.)
-      else if (!target.offered.includes(property) && !(target.partId && GRID_CHILD_PROPS.includes(property))) skip(`${destination.kind === 'section' ? `${destination.label}’s ${target.label.toLowerCase()}` : destination.label} doesn’t offer ${label.toLowerCase()}.`);
-      else if (!scopes.some((sc) => set.styles[sc]?.[property] !== undefined)) skip(`The copy sets it for ${andJoin(scopeList(set.styles, property))}, not ${SCOPE_LABELS[scope as ResponsiveScope]}.`);
+      else if (!target.offered.includes(property) && !(target.partId && GRID_CHILD_PROPS.includes(property)))
+        skip(
+          `${destination.kind === 'section' ? `${destination.label}’s ${target.label.toLowerCase()}` : destination.label} doesn’t offer ${label.toLowerCase()}.`
+        );
+      else if (!scopes.some((sc) => set.styles[sc]?.[property] !== undefined))
+        skip(`The copy sets it for ${andJoin(scopeList(set.styles, property))}, not ${SCOPE_LABELS[scope as ResponsiveScope]}.`);
       else {
         // Every size the paste writes is checked first: a property with one value that can't be written changes nowhere.
         const wants = new Map<StyleScopeKey, { value: StyleValue; stored: StyleValue }>();
@@ -483,7 +612,14 @@ export function planStylePaste(state: ProjectState, copy: StyleCopy, ref: Elemen
         for (const sc of scopes) {
           const raw: unknown = set.styles[sc]?.[property];
           if (raw === undefined) continue;
-          const ready = prepare(state, known, property, raw, parseStyleScopeKey(sc)?.state, isContainerScope(parseStyleScopeKey(sc)?.scope));
+          const ready = prepare(
+            state,
+            known,
+            property,
+            raw,
+            parseStyleScopeKey(sc)?.state,
+            isContainerScope(parseStyleScopeKey(sc)?.scope)
+          );
           if ('error' in ready) {
             why = ready.error;
             break;
@@ -507,16 +643,48 @@ export function planStylePaste(state: ProjectState, copy: StyleCopy, ref: Elemen
           const at = parseStyleScopeKey(sc)!;
           const where = { scope: at.scope, ...(at.state ? { state: at.state } : {}) };
           // One card: the shared value it shows now where it has none of its own, or once its own is cleared.
-          const shown = want === undefined ? (have !== undefined ? sharedShown(target, sc, property, done) : undefined) : have === undefined ? sharedShown(target, sc, property, now) : undefined;
-          if (want === undefined ? have !== undefined : !sameValue(want.stored, have)) changes.push({ ...where, from: have, ...(want !== undefined ? { to: want.value } : {}), ...(shown !== undefined ? { shared: shown } : {}) });
+          const shown =
+            want === undefined
+              ? have !== undefined
+                ? sharedShown(target, sc, property, done)
+                : undefined
+              : have === undefined
+                ? sharedShown(target, sc, property, now)
+                : undefined;
+          if (want === undefined ? have !== undefined : !sameValue(want.stored, have))
+            changes.push({
+              ...where,
+              from: have,
+              ...(want !== undefined ? { to: want.value } : {}),
+              ...(shown !== undefined ? { shared: shown } : {})
+            });
         }
         // Onto the style every card shares: the cards whose own values for it beat the change.
         const kept = changes.length ? keptOver(target.ownItems ?? [], property, changes, now, done) : [];
         const left = !!changes.length && !!leftOut?.has(pasteRowKey({ part, property }));
-        rows.push({ part, target: at, property, label, status: changes.length ? 'change' : 'same', changes, ...(kept.length && !left ? { kept } : {}), ...(left ? { left } : {}) });
+        rows.push({
+          part,
+          target: at,
+          property,
+          label,
+          status: changes.length ? 'change' : 'same',
+          changes,
+          ...(kept.length && !left ? { kept } : {}),
+          ...(left ? { left } : {})
+        });
         if (!left)
           for (const c of changes)
-            operations.push({ type: 'node.setStyle', owner: target.owner, nodeId: target.nodeId, ...(target.partId ? { partId: target.partId } : {}), ...(target.itemId ? { itemId: target.itemId } : {}), scope: c.scope, ...(c.state ? { state: c.state } : {}), property, value: c.to ?? null });
+            operations.push({
+              type: 'node.setStyle',
+              owner: target.owner,
+              nodeId: target.nodeId,
+              ...(target.partId ? { partId: target.partId } : {}),
+              ...(target.itemId ? { itemId: target.itemId } : {}),
+              scope: c.scope,
+              ...(c.state ? { state: c.state } : {}),
+              property,
+              value: c.to ?? null
+            });
       }
     }
   }

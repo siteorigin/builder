@@ -25,8 +25,34 @@ import git from 'isomorphic-git';
 import { eachAtMost, ensureDir, renameReplacing, safeJoinLooking, syncDir } from '../project/fsutil';
 import { openRegularFile, readAtMost } from '../regular-file';
 import { HOST, repoFs, TMP_PREFIX, type Fault, type RepoFs } from './fs';
-import { KEEP_NOTE, packHolds, packIndex, TMP_IDX_PREFIX, TMP_KEEP_PREFIX, TMP_PACK_PREFIX, writePack, type ObjectType, type PackObject } from './pack';
-import { ADOPTED_FILE, BRANCH_RE, GIT_LIMITS, GitError, OID_RE, VERSIONS_BRANCH, VERSIONS_GITDIR, type BlobInput, type CommitInfo, type CommitInput, type FileInput, type GitLimits, type Identity, type Oid, type TreeEntry } from './protocol';
+import {
+  KEEP_NOTE,
+  packHolds,
+  packIndex,
+  TMP_IDX_PREFIX,
+  TMP_KEEP_PREFIX,
+  TMP_PACK_PREFIX,
+  writePack,
+  type ObjectType,
+  type PackObject
+} from './pack';
+import {
+  ADOPTED_FILE,
+  BRANCH_RE,
+  GIT_LIMITS,
+  GitError,
+  OID_RE,
+  VERSIONS_BRANCH,
+  VERSIONS_GITDIR,
+  type BlobInput,
+  type CommitInfo,
+  type CommitInput,
+  type FileInput,
+  type GitLimits,
+  type Identity,
+  type Oid,
+  type TreeEntry
+} from './protocol';
 
 /** Set when the caller no longer wants the result: checked between files and before a branch moves. */
 export interface CancelToken {
@@ -56,7 +82,12 @@ export interface CompactionLimits {
   batchObjects: number;
   batchBytes: number;
 }
-export const COMPACTION: CompactionLimits = { looseThreshold: 1024, maxObjectBytes: 1024 * 1024, batchObjects: 2048, batchBytes: 8 * 1024 * 1024 };
+export const COMPACTION: CompactionLimits = {
+  looseThreshold: 1024,
+  maxObjectBytes: 1024 * 1024,
+  batchObjects: 2048,
+  batchBytes: 8 * 1024 * 1024
+};
 
 /** What one compaction pass did. */
 export interface CompactResult {
@@ -95,7 +126,8 @@ const MAX_REF_LENGTH = 200;
  * Already compressed (a photo, a video, a font): stored as it is, since compressing it again saves nothing and costs
  * most of the time a version of pictures takes. Git reads an object stored either way.
  */
-const incompressible = (bytes: Uint8Array) => bytes.byteLength >= SAMPLE_BYTES && deflateSync(bytes.subarray(0, SAMPLE_BYTES), { level: 1 }).byteLength > SAMPLE_BYTES * 0.97;
+const incompressible = (bytes: Uint8Array) =>
+  bytes.byteLength >= SAMPLE_BYTES && deflateSync(bytes.subarray(0, SAMPLE_BYTES), { level: 1 }).byteLength > SAMPLE_BYTES * 0.97;
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const isMissing = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException)?.code ?? '');
@@ -122,7 +154,12 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
  * A name as Git compares it with `.git` (its is_hfs_dotgit and is_ntfs_dotgit, which the bundled Git's tree reader
  * follows too): ignored characters dropped, a Windows stream name cut off, case and trailing dots and spaces ignored.
  */
-const gitName = (s: string) => s.replace(HFS_IGNORED, '').split(':')[0].toLowerCase().replace(/[. ]+$/, '');
+const gitName = (s: string) =>
+  s
+    .replace(HFS_IGNORED, '')
+    .split(':')[0]
+    .toLowerCase()
+    .replace(/[. ]+$/, '');
 
 /**
  * Whether a part of a path is one a version cannot hold: empty, `.` or `..`, a backslash, a NUL, a broken character,
@@ -135,17 +172,22 @@ function badSegment(s: string, folder: boolean): boolean {
   if (visible === '.' || visible === '..') return true;
   const name = gitName(s);
   if (name === '.git' || /^\.?git~[1-9]$/.test(name) || name === '.gitmodules' || /^(gitmod|gi7eba)~[1-9]$/.test(name)) return true;
-  return folder && (['.gitattributes', '.gitignore', '.mailmap'].includes(name) || /^(gitatt|gi7d29|gitign|gi250a|mailma|maba30)~[1-9]$/.test(name));
+  return (
+    folder &&
+    (['.gitattributes', '.gitignore', '.mailmap'].includes(name) || /^(gitatt|gi7d29|gitign|gi250a|mailma|maba30)~[1-9]$/.test(name))
+  );
 }
 
 /** A path as a tree holds it, or throws: relative, forward slashes, and no part a version cannot hold (badSegment). */
 export function checkTreePath(path: unknown, limits: GitLimits): string[] {
   if (typeof path !== 'string' || !path) throw new GitError('invalid', 'A file in a version has no path.');
-  if (utf8Bytes(path) > limits.maxPathBytes) throw new GitError('too-large', `The path of ${path.slice(0, 80)}… is too long for a version.`);
+  if (utf8Bytes(path) > limits.maxPathBytes)
+    throw new GitError('too-large', `The path of ${path.slice(0, 80)}… is too long for a version.`);
   const parts = path.split('/');
   if (parts.some((p, i) => badSegment(p, i < parts.length - 1))) throw new GitError('invalid', `${path} is not a path a version can hold.`);
   if (parts.length > limits.maxDepth) throw new GitError('too-large', `${path} is in too many folders for a version.`);
-  if (parts.some((p) => utf8Bytes(p) > MAX_NAME_BYTES)) throw new GitError('too-large', `A name in ${path.slice(0, 80)} is too long for a file.`);
+  if (parts.some((p) => utf8Bytes(p) > MAX_NAME_BYTES))
+    throw new GitError('too-large', `A name in ${path.slice(0, 80)} is too long for a file.`);
   return parts;
 }
 
@@ -153,7 +195,13 @@ export function checkTreePath(path: unknown, limits: GitLimits): string[] {
  * The name two spellings share when a Mac or Windows checkout would put them in one file: `Logo.png` and `logo.png`,
  * composed and decomposed accents, `σ` and `ς`, `logo` and `logo.`.
  */
-const folded = (name: string) => name.replace(HFS_IGNORED, '').normalize('NFC').toUpperCase().toLowerCase().replace(/[. ]+$/, '');
+const folded = (name: string) =>
+  name
+    .replace(HFS_IGNORED, '')
+    .normalize('NFC')
+    .toUpperCase()
+    .toLowerCase()
+    .replace(/[. ]+$/, '');
 
 type Dir = { kind: 'dir'; name: string; children: Map<string, Dir | File> };
 type File = { kind: 'file'; name: string; index: number };
@@ -162,7 +210,16 @@ function identityOk(i: unknown): i is Identity {
   const o = i as Identity;
   // Git's header lines end at a line break, and the bundled Git's reader at any of Unicode's.
   const text = (s: unknown, max: number) => typeof s === 'string' && s.length <= max && !/[\0-\x1f\x7f<>\u2028\u2029]/.test(s);
-  return !!o && text(o.name, 256) && o.name.trim() !== '' && text(o.email, 256) && Number.isSafeInteger(o.timestamp) && o.timestamp >= 0 && Number.isInteger(o.timezoneOffset) && Math.abs(o.timezoneOffset) <= 24 * 60;
+  return (
+    !!o &&
+    text(o.name, 256) &&
+    o.name.trim() !== '' &&
+    text(o.email, 256) &&
+    Number.isSafeInteger(o.timestamp) &&
+    o.timestamp >= 0 &&
+    Number.isInteger(o.timezoneOffset) &&
+    Math.abs(o.timezoneOffset) <= 24 * 60
+  );
 }
 
 /** isomorphic-git's errors in the app's terms. */
@@ -170,8 +227,10 @@ function asGitError(e: unknown): GitError {
   if (e instanceof GitError) return e;
   const code = (e as { code?: string })?.code;
   if (code === 'NotFoundError') return new GitError('not-found', 'That is not in the versions repository.');
-  if (code === 'ObjectTypeError' || code === 'InvalidOidError' || code === 'InvalidFilepathError') return new GitError('invalid', 'That is not the kind of object asked for.');
-  if (['InternalError', 'ParseError', 'DecompressionError', 'UnsafeFilepathError', 'UnknownTransportError'].includes(code ?? '')) return new GitError('corrupt', 'Part of the versions repository is damaged.');
+  if (code === 'ObjectTypeError' || code === 'InvalidOidError' || code === 'InvalidFilepathError')
+    return new GitError('invalid', 'That is not the kind of object asked for.');
+  if (['InternalError', 'ParseError', 'DecompressionError', 'UnsafeFilepathError', 'UnknownTransportError'].includes(code ?? ''))
+    return new GitError('corrupt', 'Part of the versions repository is damaged.');
   return new GitError('failed', `The versions repository could not be used: ${e instanceof Error ? e.message : String(e)}`);
 }
 
@@ -228,13 +287,21 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
    * is read again; null for an index this cannot read (or whose pack is not there). Looked at again once per operation
    * (present), so a pack added or removed meanwhile is seen.
    */
-  type PackView = { stamp: string; pack: string; checksum: string; size: number; spans: Map<Oid, [number, number]>; whole?: Promise<boolean> };
+  type PackView = {
+    stamp: string;
+    pack: string;
+    checksum: string;
+    size: number;
+    spans: Map<Oid, [number, number]>;
+    whole?: Promise<boolean>;
+  };
   let packOrder: Array<PackView | null> = [];
   const packViews = new Map<string, PackView>();
   /** Objects read back from a pack whole and found to be their names' content, with that pack's stamp then. */
   const packedWhole = new Map<Oid, string>();
   let packsRead: Promise<void> | null = null;
-  const fileStamp = (st: { ino: number; size: number; mtimeMs: number; ctimeMs: number }) => `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+  const fileStamp = (st: { ino: number; size: number; mtimeMs: number; ctimeMs: number }) =>
+    `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
   const readPacks = async () => {
     packOrder = [];
     if (!(await realDir(packDir, 'objects/pack'))) {
@@ -309,7 +376,7 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     try {
       const hash = createHash('sha1');
       const chunk = Buffer.alloc(1024 * 1024);
-      for (let at = 0; at < size - 20; ) {
+      for (let at = 0; at < size - 20;) {
         const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, size - 20 - at), at);
         if (bytesRead <= 0) return false;
         hash.update(chunk.subarray(0, bytesRead));
@@ -334,7 +401,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
    * stamp then: reused as they are while the file is still that, read back again once it has changed.
    */
   const intact = new Map<Oid, string>();
-  const stampOf = (st: { ino: number; size: number; mtimeMs: number; ctimeMs: number }) => `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+  const stampOf = (st: { ino: number; size: number; mtimeMs: number; ctimeMs: number }) =>
+    `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
   /** Whether the loose object there (`st`) is whole: known from an earlier look while it is unchanged, or read back now. */
   const wholeAt = async (path: string, oid: Oid, st: Parameters<typeof stampOf>[0]): Promise<boolean> => {
     if (intact.get(oid) === stampOf(st)) return true;
@@ -353,7 +421,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
   const realDir = async (path: string, what: string): Promise<boolean> => {
     const st = await fs.lstat(path).catch((e) => (isMissing(e) ? null : Promise.reject(e)));
     if (!st) return false;
-    if (st.isSymbolicLink() || !st.isDirectory()) throw new GitError('corrupt', `The versions repository is damaged: ${what} is not a folder of its own.`);
+    if (st.isSymbolicLink() || !st.isDirectory())
+      throw new GitError('corrupt', `The versions repository is damaged: ${what} is not a folder of its own.`);
     return true;
   };
   /**
@@ -368,8 +437,11 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     if (!(await realDir(gitdir, VERSIONS_GITDIR))) return false;
     const config = await fs.readFile(join(gitdir, 'config'), 'utf8').catch(() => '');
     const head = await fs.readFile(join(gitdir, 'HEAD'), 'utf8').catch(() => '');
-    if (!/^\s*bare\s*=\s*true\s*$/m.test(config) || !/^ref: refs\/heads\/\S+\n?$/.test(head)) throw new GitError('corrupt', 'The versions repository is damaged: it is not a repository the app made.');
-    for (const d of ['objects', 'refs', 'refs/heads']) if (!(await realDir(join(gitdir, ...d.split('/')), d))) throw new GitError('corrupt', `The versions repository is damaged: it has no ${d} folder.`);
+    if (!/^\s*bare\s*=\s*true\s*$/m.test(config) || !/^ref: refs\/heads\/\S+\n?$/.test(head))
+      throw new GitError('corrupt', 'The versions repository is damaged: it is not a repository the app made.');
+    for (const d of ['objects', 'refs', 'refs/heads'])
+      if (!(await realDir(join(gitdir, ...d.split('/')), d)))
+        throw new GitError('corrupt', `The versions repository is damaged: it has no ${d} folder.`);
     return true;
   };
   const need = async () => {
@@ -497,7 +569,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     try {
       found = await git.readObject({ fs: gfs, gitdir, oid, format: 'content' });
     } catch (e) {
-      if ((e as { code?: string })?.code === 'NotFoundError') throw new GitError('not-found', `A file of the version (${oid}) is not in the versions repository.`);
+      if ((e as { code?: string })?.code === 'NotFoundError')
+        throw new GitError('not-found', `A file of the version (${oid}) is not in the versions repository.`);
       throw e;
     }
     if (found.type !== 'blob') throw new GitError('invalid', `${oid} is not a file in the versions repository.`);
@@ -521,10 +594,15 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     // The very look that found no link on the way is the one kept: a folder swapped for a link after it is a different
     // file when it is opened (readSource).
     if (found.st) return { abs: found.abs, st: found.st };
-    if (found.st === null || !(await fs.lstat(found.abs).catch(() => null))) throw new GitError('not-found', `${String(source)} is not there.`);
-    throw new GitError('invalid', `${String(source)} is not a plain file of this project: it is a link, a folder, or reached through a link.`);
+    if (found.st === null || !(await fs.lstat(found.abs).catch(() => null)))
+      throw new GitError('not-found', `${String(source)} is not there.`);
+    throw new GitError(
+      'invalid',
+      `${String(source)} is not a plain file of this project: it is a link, a folder, or reached through a link.`
+    );
   };
-  const same = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+  const same = (a: BigIntStats, b: BigIntStats) =>
+    a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 
   /** A file's bytes, read only as far as the size it had when it was checked, and refused if it changed meanwhile. */
   const readSource = async (source: string, seen?: { abs: string; st: BigIntStats }): Promise<Uint8Array> => {
@@ -539,9 +617,11 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     }
     const { handle, stat } = opened;
     try {
-      if (!same(await handle.stat({ bigint: true }), checked)) throw new GitError('changed', `${source} changed while the version was being saved.`);
+      if (!same(await handle.stat({ bigint: true }), checked))
+        throw new GitError('changed', `${source} changed while the version was being saved.`);
       const data = await readAtMost(handle, stat.size, stat.size);
-      if (!data || data.byteLength !== stat.size || !same(await handle.stat({ bigint: true }), checked)) throw new GitError('changed', `${source} changed while the version was being saved.`);
+      if (!data || data.byteLength !== stat.size || !same(await handle.stat({ bigint: true }), checked))
+        throw new GitError('changed', `${source} changed while the version was being saved.`);
       return data;
     } finally {
       await handle.close().catch(() => undefined);
@@ -574,7 +654,11 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
   /** Whether the loose object file at `path` inflates to content whose name is `oid`. */
   const holds = async (path: string, oid: Oid): Promise<boolean> => {
     try {
-      return createHash('sha1').update(inflateSync(await fs.readFile(path))).digest('hex') === oid;
+      return (
+        createHash('sha1')
+          .update(inflateSync(await fs.readFile(path)))
+          .digest('hex') === oid
+      );
     } catch {
       return false;
     }
@@ -603,7 +687,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     return null;
   };
   const checkRef = (ref: unknown): string => {
-    if (typeof ref !== 'string' || ref.length > MAX_REF_LENGTH || !BRANCH_RE.test(ref)) throw new GitError('invalid', `${String(ref).slice(0, 80)} is not a branch the app writes.`);
+    if (typeof ref !== 'string' || ref.length > MAX_REF_LENGTH || !BRANCH_RE.test(ref))
+      throw new GitError('invalid', `${String(ref).slice(0, 80)} is not a branch the app writes.`);
     return ref;
   };
   const checkOid = (oid: unknown): Oid => {
@@ -626,7 +711,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       const look = (f: string) => fs.lstat(f, { bigint: true }).catch((e) => (isMissing(e) ? null : Promise.reject(e)));
       const [mine, held] = await Promise.all([look(file), look(lock)]);
       // The lock first, while the file still says whose it is.
-      if (mine && held && mine.dev === held.dev && mine.ino === held.ino) await fs.unlink(lock).catch((e) => (isMissing(e) ? undefined : Promise.reject(e)));
+      if (mine && held && mine.dev === held.dev && mine.ino === held.ino)
+        await fs.unlink(lock).catch((e) => (isMissing(e) ? undefined : Promise.reject(e)));
       await fs.unlink(file).catch((e) => (isMissing(e) ? undefined : Promise.reject(e)));
       cleared = true;
     }
@@ -640,7 +726,10 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
    * back what releases it: the lock removed unless it was renamed onto the branch, then the file.
    */
   const takeLock = async (ref: string, lock: string, content: string): Promise<(renamed: boolean) => Promise<void>> => {
-    const file = join(gitdir, `siteorigin-lock.${HOST}.${process.pid}.${ref.slice('refs/heads/'.length)}.${randomBytes(6).toString('hex')}`);
+    const file = join(
+      gitdir,
+      `siteorigin-lock.${HOST}.${process.pid}.${ref.slice('refs/heads/'.length)}.${randomBytes(6).toString('hex')}`
+    );
     const handle = await fs.open(file, 'wx');
     try {
       await handle.writeFile(content);
@@ -669,7 +758,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
           }
         }
         if (await clearAbandoned(ref, lock, basename(file))) continue;
-        if (performance.now() >= deadline) throw new GitError('locked', 'Another Git is moving this branch of the versions repository; it was not moved.');
+        if (performance.now() >= deadline)
+          throw new GitError('locked', 'Another Git is moving this branch of the versions repository; it was not moved.');
         await sleep(wait);
       }
     } catch (e) {
@@ -701,7 +791,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
           if (!renamed) await fs.unlink(lock).catch(() => undefined);
         };
       }
-      if (performance.now() >= deadline) throw new GitError('locked', 'Another Git is moving this branch of the versions repository; it was not moved.');
+      if (performance.now() >= deadline)
+        throw new GitError('locked', 'Another Git is moving this branch of the versions repository; it was not moved.');
       await sleep(wait);
     }
   };
@@ -722,7 +813,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     const fans = (await fs.readdir(objects).catch(() => [] as string[])).filter((d) => /^[0-9a-f]{2}$/.test(d));
     await eachAtMost(8, fans, async (fan) => {
       if (!(await realDir(join(objects, fan), `objects/${fan}`).catch(() => false))) return;
-      for (const name of await fs.readdir(join(objects, fan)).catch(() => [] as string[])) if (/^[0-9a-f]{38}$/.test(name)) out.add(fan + name);
+      for (const name of await fs.readdir(join(objects, fan)).catch(() => [] as string[]))
+        if (/^[0-9a-f]{38}$/.test(name)) out.add(fan + name);
     });
     return out;
   };
@@ -783,7 +875,7 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
   const namedBy = ({ type, content }: PackObject): Oid[] => {
     const out: Oid[] = [];
     if (type === 'tree') {
-      for (let at = 0; at < content.byteLength; ) {
+      for (let at = 0; at < content.byteLength;) {
         const space = content.indexOf(0x20, at);
         const nul = content.indexOf(0, space);
         if (space < 0 || nul < 0 || nul + 21 > content.byteLength) break;
@@ -809,13 +901,16 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     const picked: Oid[] = [];
     let bytes = 0;
     const seen = new Set<Oid>();
-    const stack: Array<{ oid: Oid; size: number; open: boolean }> = (await refTips()).reverse().map((oid) => ({ oid, size: 0, open: false }));
+    const stack: Array<{ oid: Oid; size: number; open: boolean }> = (await refTips())
+      .reverse()
+      .map((oid) => ({ oid, size: 0, open: false }));
     while (stack.length) {
       const top = stack[stack.length - 1];
       if (top.open) {
         stack.pop();
         if (top.size > compaction.maxObjectBytes) continue;
-        if (picked.length >= compaction.batchObjects || (picked.length && bytes + top.size > compaction.batchBytes)) return { picked, more: true };
+        if (picked.length >= compaction.batchObjects || (picked.length && bytes + top.size > compaction.batchBytes))
+          return { picked, more: true };
         picked.push(top.oid);
         bytes += top.size;
         continue;
@@ -866,7 +961,12 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     parents: [...c.parent],
     message: c.message,
     author: { name: c.author.name, email: c.author.email, timestamp: c.author.timestamp, timezoneOffset: c.author.timezoneOffset },
-    committer: { name: c.committer.name, email: c.committer.email, timestamp: c.committer.timestamp, timezoneOffset: c.committer.timezoneOffset }
+    committer: {
+      name: c.committer.name,
+      email: c.committer.email,
+      timestamp: c.committer.timestamp,
+      timezoneOffset: c.committer.timezoneOffset
+    }
   });
 
   return {
@@ -984,7 +1084,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
         let inline = 0;
         for (const [index, f] of files.entries()) {
           const parts = checkTreePath(f?.path, limits);
-          if (f.mode !== undefined && f.mode !== '100644' && f.mode !== '100755') throw new GitError('invalid', `${f.path} has a mode a version cannot hold.`);
+          if (f.mode !== undefined && f.mode !== '100644' && f.mode !== '100755')
+            throw new GitError('invalid', `${f.path} has a mode a version cannot hold.`);
           if ('bytes' in f) {
             if (!(f.bytes instanceof Uint8Array)) throw new GitError('invalid', `${f.path} has no bytes.`);
             if (f.bytes.byteLength > limits.maxBlobBytes) throw new GitError('too-large', `${f.path} is too large for a version.`);
@@ -999,19 +1100,25 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
             if (loose) looseAtCheck.add(index);
           } else if (typeof (f as { source?: unknown })?.source === 'string') {
             const src = f as { path: string; source: string; sha256?: unknown };
-            if (src.sha256 !== undefined && (typeof src.sha256 !== 'string' || !SHA256_RE.test(src.sha256))) throw new GitError('invalid', `${f.path} has a hash that is not a SHA-256.`);
+            if (src.sha256 !== undefined && (typeof src.sha256 !== 'string' || !SHA256_RE.test(src.sha256)))
+              throw new GitError('invalid', `${f.path} has a hash that is not a SHA-256.`);
             const file = await sourceFile(src.source);
             if (file.st.size > BigInt(limits.maxBlobBytes)) throw new GitError('too-large', `${src.source} is too large for a version.`);
             total += Number(file.st.size);
             seen.push(file);
           } else throw new GitError('invalid', `${String(f?.path)} has no content.`);
-          if (inline > limits.maxInlineBytes || total > limits.maxTotalBytes) throw new GitError('too-large', 'The files are too large together for one version.');
+          if (inline > limits.maxInlineBytes || total > limits.maxTotalBytes)
+            throw new GitError('too-large', 'The files are too large together for one version.');
           let dir = top;
           for (const [i, name] of parts.entries()) {
             const leaf = i === parts.length - 1;
             const key = folded(name);
             const there = dir.children.get(key);
-            if (there && (there.name !== name || leaf || there.kind === 'file')) throw new GitError('invalid', `${f.path} clashes with another file of the version${there.name !== name ? ` (${there.name})` : ''}.`);
+            if (there && (there.name !== name || leaf || there.kind === 'file'))
+              throw new GitError(
+                'invalid',
+                `${f.path} clashes with another file of the version${there.name !== name ? ` (${there.name})` : ''}.`
+              );
             if (leaf) dir.children.set(key, { kind: 'file', index, name });
             else {
               if (!there) dir.children.set(key, { kind: 'dir', name, children: new Map() });
@@ -1031,11 +1138,13 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
             // (another Git pruning what nothing named yet) is not there to rely on.
             const st = await looseExists(f.oid);
             if (st) gfs.reuse(objectPath(f.oid), st.mtimeMs);
-            else if (looseAtCheck.has(index) && !(await isPacked(f.oid))) throw new GitError('changed', `${f.path} was removed from the versions repository while the version was being saved.`);
+            else if (looseAtCheck.has(index) && !(await isPacked(f.oid)))
+              throw new GitError('changed', `${f.path} was removed from the versions repository while the version was being saved.`);
             oids[index] = f.oid;
           } else {
             const bytes = await readSource(f.source, seen[index]);
-            if (f.sha256 !== undefined && createHash('sha256').update(bytes).digest('hex') !== f.sha256) throw new GitError('changed', `${f.source} changed while the version was being saved.`);
+            if (f.sha256 !== undefined && createHash('sha256').update(bytes).digest('hex') !== f.sha256)
+              throw new GitError('changed', `${f.source} changed while the version was being saved.`);
             oids[index] = await blob(bytes);
           }
           if (opts.fault) await opts.fault('file-written', f.path);
@@ -1058,7 +1167,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
           const entries: TreeEntry[] = [];
           for (const child of dir.children.values()) {
             check(token);
-            if (child.kind === 'file') entries.push({ mode: files[child.index].mode ?? '100644', path: child.name, oid: oids[child.index], type: 'blob' });
+            if (child.kind === 'file')
+              entries.push({ mode: files[child.index].mode ?? '100644', path: child.name, oid: oids[child.index], type: 'blob' });
             else entries.push({ mode: '040000', path: child.name, oid: await writeDir(child), type: 'tree' });
           }
           return writeTree(entries);
@@ -1070,18 +1180,26 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       writing(async () => {
         const c = commit ?? ({} as CommitInput);
         checkOid(c.tree);
-        if (!Array.isArray(c.parents) || c.parents.length > 8) throw new GitError('invalid', 'A version’s commit has a list of at most 8 parents.');
+        if (!Array.isArray(c.parents) || c.parents.length > 8)
+          throw new GitError('invalid', 'A version’s commit has a list of at most 8 parents.');
         c.parents.forEach(checkOid);
-        if (!identityOk(c.author) || !identityOk(c.committer)) throw new GitError('invalid', 'A version’s commit needs a name, an address, a time and a time zone for who made it.');
+        if (!identityOk(c.author) || !identityOk(c.committer))
+          throw new GitError('invalid', 'A version’s commit needs a name, an address, a time and a time zone for who made it.');
         if (typeof c.message !== 'string' || c.message.includes('\0')) throw new GitError('invalid', 'A version’s commit needs a message.');
-        if (utf8Bytes(c.message) > limits.maxMessageBytes) throw new GitError('too-large', 'The message is too long for a version’s commit.');
+        if (utf8Bytes(c.message) > limits.maxMessageBytes)
+          throw new GitError('too-large', 'The message is too long for a version’s commit.');
         // A commit names only what is there: its tree, and earlier commits.
         if ((await typeOf(c.tree)) !== 'tree') throw new GitError('not-found', 'The tree of the commit is not in the versions repository.');
-        for (const p of c.parents) if ((await typeOf(p)) !== 'commit') throw new GitError('not-found', 'An earlier commit is not in the versions repository.');
+        for (const p of c.parents)
+          if ((await typeOf(p)) !== 'commit') throw new GitError('not-found', 'An earlier commit is not in the versions repository.');
         for (const oid of [c.tree, ...c.parents]) await relyOn(oid);
         check(token);
         const person = (i: Identity) => ({ name: i.name, email: i.email, timestamp: i.timestamp, timezoneOffset: i.timezoneOffset });
-        return git.writeCommit({ fs: gfs, gitdir, commit: { message: c.message, tree: c.tree, parent: [...c.parents], author: person(c.author), committer: person(c.committer) } });
+        return git.writeCommit({
+          fs: gfs,
+          gitdir,
+          commit: { message: c.message, tree: c.tree, parent: [...c.parents], author: person(c.author), committer: person(c.committer) }
+        });
       }),
 
     readBlob: (oid, filepath) =>
@@ -1137,11 +1255,14 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
             await relyOn(o.oid);
             continue;
           }
-          if (o.type !== 'commit' && o.type !== 'tree' && o.type !== 'blob') throw new GitError('invalid', 'Only commits, folders and files are brought in from a host.');
+          if (o.type !== 'commit' && o.type !== 'tree' && o.type !== 'blob')
+            throw new GitError('invalid', 'Only commits, folders and files are brought in from a host.');
           total += o.object.byteLength;
-          if (o.object.byteLength > limits.maxBlobBytes || total > limits.maxTotalBytes) throw new GitError('too-large', 'The host’s history is too large to bring into the versions repository.');
+          if (o.object.byteLength > limits.maxBlobBytes || total > limits.maxTotalBytes)
+            throw new GitError('too-large', 'The host’s history is too large to bring into the versions repository.');
           const oid = await git.writeObject({ fs: gfs, gitdir, type: o.type, object: o.object, format: 'content' });
-          if (oid !== o.oid) throw new GitError('corrupt', 'The host sent an object that is not what it is named, so nothing of its history was kept.');
+          if (oid !== o.oid)
+            throw new GitError('corrupt', 'The host sent an object that is not what it is named, so nothing of its history was kept.');
           added++;
         }
         check(token);
@@ -1169,12 +1290,14 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
         if (expected !== null) checkOid(expected);
         return serial(async () => {
           await sweep();
-          if ((await typeOf(next)) !== 'commit') throw new GitError('not-found', 'The commit to publish is not in the versions repository.');
+          if ((await typeOf(next)) !== 'commit')
+            throw new GitError('not-found', 'The commit to publish is not in the versions repository.');
           await relyOn(next).then(() => gfs.flush());
           check(token);
           const path = join(gitdir, ...ref.split('/'));
           const dir = dirname(path);
-          if (!(await realDir(join(gitdir, 'refs'), 'refs')) || !(await realDir(dir, dirname(ref)))) throw new GitError('corrupt', 'The versions repository is damaged: it has no refs/heads folder.');
+          if (!(await realDir(join(gitdir, 'refs'), 'refs')) || !(await realDir(dir, dirname(ref))))
+            throw new GitError('corrupt', 'The versions repository is damaged: it has no refs/heads folder.');
           const lock = `${path}.lock`;
           const release = await takeLock(ref, lock, `${next}\n`);
           let renamed = false;

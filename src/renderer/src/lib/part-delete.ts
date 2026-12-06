@@ -4,7 +4,20 @@
  * content comes from elsewhere, and one the design shows whatever its property holds can't be deleted: each says why.
  */
 import type { EditOperation } from '@shared/ops';
-import { conditionHolds, conditionRef, isBinding, type Binding, type ComponentDefinition, type ElementRef, type GraphNode, type InstanceNode, type ListItem, type NodeTree, type ProjectState, type PropSchema } from '@shared/types';
+import {
+  conditionHolds,
+  conditionRef,
+  isBinding,
+  type Binding,
+  type ComponentDefinition,
+  type ElementRef,
+  type GraphNode,
+  type InstanceNode,
+  type ListItem,
+  type NodeTree,
+  type ProjectState,
+  type PropSchema
+} from '@shared/types';
 import { isEmptyPropValue, shownValue } from '@shared/required';
 import { propBindingSchema } from '@shared/bindings';
 import { teaserFields, teaserPage } from '@shared/page-teasers';
@@ -26,10 +39,18 @@ type Own = Exclude<Binding, { $entry: string }>;
 export type PartDelete = { op: Extract<EditOperation, { type: 'instance.setProp' }>; label: string; seen: string } | { why: string };
 
 /** The empty value Delete gives each kind of property a part shows. Any other kind has none. */
-const EMPTY: Partial<Record<PropSchema['type'], unknown>> = { string: '', richtext: [], image: { assetId: null, alt: '' }, link: { type: 'none', target: '' } };
+const EMPTY: Partial<Record<PropSchema['type'], unknown>> = {
+  string: '',
+  richtext: [],
+  image: { assetId: null, alt: '' },
+  link: { type: 'none', target: '' }
+};
 
 const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
-const same = (a: unknown, b: Own): boolean => isBinding(a) && !('$entry' in a) && ('$item' in a ? '$item' in b && a.$item === b.$item : '$prop' in b && a.$prop === b.$prop && a.field === b.field);
+const same = (a: unknown, b: Own): boolean =>
+  isBinding(a) &&
+  !('$entry' in a) &&
+  ('$item' in a ? '$item' in b && a.$item === b.$item : '$prop' in b && a.$prop === b.$prop && a.field === b.field);
 
 /** The properties an element of a design shows as its content: a button's label before its link. */
 function contentOf(node: GraphNode | undefined): unknown[] {
@@ -58,7 +79,8 @@ function readsField(node: GraphNode, b: Own): boolean {
   const { children: _children, ...own } = node as GraphNode & { children?: unknown };
   void _children;
   // A whole object read is a read of each of its fields, and the other way round.
-  const whole = (v: unknown) => isBinding(v) && '$prop' in v && '$prop' in b && v.$prop === b.$prop && (v.field === undefined || b.field === undefined);
+  const whole = (v: unknown) =>
+    isBinding(v) && '$prop' in v && '$prop' in b && v.$prop === b.$prop && (v.field === undefined || b.field === undefined);
   const within = (v: unknown): boolean => same(v, b) || whole(v) || (!!v && typeof v === 'object' && Object.values(v).some(within));
   return within(own);
 }
@@ -81,19 +103,29 @@ function designField(def: ComponentDefinition, nodeId: string): { binding: Own; 
   if (!tree || !node) return null;
   const shown = boundIn(tree, nodeId);
   const goes = (b: Own): boolean => {
-    const schema = '$item' in b ? own((own(def.properties, listPropFor(def, nodeId) ?? '') as { fields?: Record<string, PropSchema> } | undefined)?.fields, b.$item) : propBindingSchema(def.properties, b);
+    const schema =
+      '$item' in b
+        ? own((own(def.properties, listPropFor(def, nodeId) ?? '') as { fields?: Record<string, PropSchema> } | undefined)?.fields, b.$item)
+        : propBindingSchema(def.properties, b);
     if (!schema || !(schema.type in EMPTY)) return false;
     // One property of the whole section shown once per item goes from every item at once.
     if ('$prop' in b && listPropFor(def, nodeId) !== undefined) return false;
     // The outermost element left out with it: a container gated on it too goes with what it holds.
     let gone: string | undefined;
-    for (let id: string | undefined = nodeId; id && own(tree.nodes, id)?.kind !== 'repeat' && id !== tree.rootIds[0] && onlyShows(tree, id, b); id = findParent(tree, id)?.parentId ?? undefined) if (hides(tree.nodes[id], b, EMPTY[schema.type])) gone = id;
+    for (
+      let id: string | undefined = nodeId;
+      id && own(tree.nodes, id)?.kind !== 'repeat' && id !== tree.rootIds[0] && onlyShows(tree, id, b);
+      id = findParent(tree, id)?.parentId ?? undefined
+    )
+      if (hides(tree.nodes[id], b, EMPTY[schema.type])) gone = id;
     if (!gone) return false;
     const inside = new Set<string>();
     const add = (id: string) => void (inside.add(id), childLists(tree.nodes[id]).forEach((l) => l.ids.forEach(add)));
     add(gone);
     // Anything else that reads it would change with it. Another list's field of the same name is another field.
-    return Object.values(tree.nodes).every((n) => inside.has(n.id) || ('$item' in b && listPropFor(def, n.id) !== listPropFor(def, nodeId)) || !readsField(n, b));
+    return Object.values(tree.nodes).every(
+      (n) => inside.has(n.id) || ('$item' in b && listPropFor(def, n.id) !== listPropFor(def, nodeId)) || !readsField(n, b)
+    );
   };
   const gone = shown.find(goes);
   if (gone) return { binding: gone, goes: true };
@@ -103,7 +135,8 @@ function designField(def: ComponentDefinition, nodeId: string): { binding: Own; 
 }
 
 /** Whether a field, left empty, follows the page its card links to, whatever that page has for it now. */
-const followsPageField = (state: ProjectState, schema: Extract<PropSchema, { type: 'list' }>, item: ListItem, field: string) => !!schema.pageTeaser && !!teaserPage(state, schema.pageTeaser, item) && teaserFields(schema.pageTeaser).some(([f]) => f === field);
+const followsPageField = (state: ProjectState, schema: Extract<PropSchema, { type: 'list' }>, item: ListItem, field: string) =>
+  !!schema.pageTeaser && !!teaserPage(state, schema.pageTeaser, item) && teaserFields(schema.pageTeaser).some(([f]) => f === field);
 
 const required = (leaf: PropSchema) => `${leaf.label} is required, so it can’t be deleted. Edit it instead.`;
 
@@ -113,7 +146,9 @@ function partDeleteIn(state: ProjectState, ref: ElementRef): PartDelete | null {
   const name = refLabel(state, ref);
   const { def, instance: inst } = resolveRef(state, ref);
   // A code component's design is its code, with nothing to edit everywhere on the canvas.
-  const design = { why: `${name} is part of the component’s design, so it can’t be deleted here.${def?.kind === 'code' ? '' : ' Edit the component everywhere to change it.'}` };
+  const design = {
+    why: `${name} is part of the component’s design, so it can’t be deleted here.${def?.kind === 'code' ? '' : ' Edit the component everywhere to change it.'}`
+  };
   if (ref.owner.kind === 'component' || ref.instancePath.length > 1) return design;
   if (!def || !inst) return null;
   const found = def.kind === 'code' ? (ref.partId ? codePartField(def, ref.partId) : null) : designField(def, ref.nodeId);
@@ -131,14 +166,20 @@ function partDeleteIn(state: ProjectState, ref: ElementRef): PartDelete | null {
   let item: ListItem | undefined;
   if ('$item' in binding) {
     if (schema.type !== 'list') return design;
-    if (schema.feed || Object.hasOwn(inst.listSources ?? {}, prop)) return { why: `${name} comes from an entry the list shows. Change it in that entry, under Content.` };
+    if (schema.feed || Object.hasOwn(inst.listSources ?? {}, prop))
+      return { why: `${name} comes from an entry the list shows. Change it in that entry, under Content.` };
     const itemId = ref.itemPath?.[ref.itemPath.length - 1];
     leaf = own(schema.fields, binding.$item);
     if (leaf?.required) return { why: required(leaf) };
-    if (leaf && itemId === undefined) return { why: `${name} shows once for each ${schema.itemLabel.toLowerCase()}. Select one on the page to delete it there.` };
+    if (leaf && itemId === undefined)
+      return { why: `${name} shows once for each ${schema.itemLabel.toLowerCase()}. Select one on the page to delete it there.` };
     // A list repeated inside another shows the same items in each of the outer ones.
-    if (ref.itemPath!.length > 1) return { why: `${name} shows in several places at once, so it can’t be deleted in one of them. Clear it in the Inspector.` };
-    item = itemId !== undefined && Array.isArray(held) ? (held as ListItem[])[placedItemIndex(held as ListItem[], ref.owner, inst.id, itemId)] : undefined;
+    if (ref.itemPath!.length > 1)
+      return { why: `${name} shows in several places at once, so it can’t be deleted in one of them. Clear it in the Inspector.` };
+    item =
+      itemId !== undefined && Array.isArray(held)
+        ? (held as ListItem[])[placedItemIndex(held as ListItem[], ref.owner, inst.id, itemId)]
+        : undefined;
     if (!leaf || !item) return design;
     value = Object.hasOwn(item, binding.$item) ? item[binding.$item] : leaf.default;
     target = { itemId, field: binding.$item };
@@ -147,23 +188,49 @@ function partDeleteIn(state: ProjectState, ref: ElementRef): PartDelete | null {
     value = binding.field === undefined ? held : (shownValue(schema, held) as Record<string, unknown> | undefined)?.[binding.field];
     if (binding.field !== undefined) target = { field: binding.field };
   }
-  if (isBinding(held) || isBinding(value)) return { why: `${name} is filled in from somewhere else, so it can’t be deleted here. Change it where it comes from.` };
+  if (isBinding(held) || isBinding(value))
+    return { why: `${name} is filled in from somewhere else, so it can’t be deleted here. Change it where it comes from.` };
   if (!leaf || !Object.hasOwn(EMPTY, leaf.type)) return design;
   const empty = EMPTY[leaf.type];
   // An object that must hold something, with nothing else in it, is required as its last field.
-  const last = schema.required && schema.type === 'object' && '$prop' in binding && binding.field !== undefined && isEmptyPropValue(schema, { ...(shownValue(schema, held) as object), [binding.field]: empty });
+  const last =
+    schema.required &&
+    schema.type === 'object' &&
+    '$prop' in binding &&
+    binding.field !== undefined &&
+    isEmptyPropValue(schema, { ...(shownValue(schema, held) as object), [binding.field]: empty });
   if (leaf.required || last) return { why: required(leaf) };
   if (!found.goes) return design;
   // The link is what gives a card everything it shows of its page.
-  if (item && '$item' in binding && schema.type === 'list' && schema.pageTeaser?.link === binding.$item && teaserPage(state, schema.pageTeaser, item)) return { why: `${name} also gives this card what it shows of the linked page, so it can’t be deleted here. Change the link in the Inspector.` };
+  if (
+    item &&
+    '$item' in binding &&
+    schema.type === 'list' &&
+    schema.pageTeaser?.link === binding.$item &&
+    teaserPage(state, schema.pageTeaser, item)
+  )
+    return {
+      why: `${name} also gives this card what it shows of the linked page, so it can’t be deleted here. Change the link in the Inspector.`
+    };
   if (item && '$item' in binding && schema.type === 'list' && followsPageField(state, schema, item, binding.$item))
-    return { why: isEmptyPropValue(leaf, value) ? `${name} comes from the linked page. Change it in that page’s settings.` : `${name} shows the linked page’s own while it is empty, so it can’t be deleted here.` };
+    return {
+      why: isEmptyPropValue(leaf, value)
+        ? `${name} comes from the linked page. Change it in that page’s settings.`
+        : `${name} shows the linked page’s own while it is empty, so it can’t be deleted here.`
+    };
   // Spaces alone can still show the part, so a text is empty only with nothing in it.
   if (leaf.type === 'string' ? (value ?? '') === '' : isEmptyPropValue(leaf, value)) return { why: `${name} is already empty.` };
   const label = editLabel(state, 'Delete', ref);
   // What the author chose to delete, as it was: the component, the field and what it held.
   const seen = JSON.stringify([def.id, prop, target, value]);
-  return { seen, op: { ...op, ...target, value: structuredClone(empty) }, label: target.itemId !== undefined ? listEditLabel(state, ref.owner, inst.id, prop, { kind: 'clear', itemId: target.itemId, field: target.field!, name }, label) : label };
+  return {
+    seen,
+    op: { ...op, ...target, value: structuredClone(empty) },
+    label:
+      target.itemId !== undefined
+        ? listEditLabel(state, ref.owner, inst.id, prop, { kind: 'clear', itemId: target.itemId, field: target.field!, name }, label)
+        : label
+  };
 }
 
 /**

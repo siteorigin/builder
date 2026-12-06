@@ -87,11 +87,15 @@ export function themeLockEntry(theme: ThemePack): { id: string; version: string;
  * pack, which the lock pins) the installed copy is an older release, or another copy with the same version.
  * Generating it would restyle the site from the wrong pack before anyone edited anything.
  */
-export function themePinProblem(state: { site: { themeId: string }; themeLock?: { theme?: { id: string; version: string; digest?: string } } }): string | null {
+export function themePinProblem(state: {
+  site: { themeId: string };
+  themeLock?: { theme?: { id: string; version: string; digest?: string } };
+}): string | null {
   const id = state.site.themeId;
   const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
   const pack = findTheme(id);
-  if (!pack) return `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}, which is not installed. Install it (a built-in theme comes back by reinstalling SiteOrigin Builder) and restart SiteOrigin Builder to edit the project.`;
+  if (!pack)
+    return `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}, which is not installed. Install it (a built-in theme comes back by reinstalling SiteOrigin Builder) and restart SiteOrigin Builder to edit the project.`;
   // An installed pack is only used with the exact release the project recorded (theme.apply records it).
   if (pack.source === 'user' && !lock?.digest)
     return `This project uses the installed theme "${id}", but its theme lock does not record which copy. Switch to the theme again in a version of the project that records it, or restore siteorigin/theme-lock.json.`;
@@ -128,7 +132,10 @@ export function notShipped(pack: ThemePack | undefined): pack is ThemePack {
  * and the release the project's theme lock records. Null for a theme that ships with the app, which every copy of
  * SiteOrigin Builder has.
  */
-export function installedThemeRequirement(state: { site: { themeId: string }; themeLock?: { theme?: { id: string; version: string } } }): { id: string; name: string; version: string } | null {
+export function installedThemeRequirement(state: {
+  site: { themeId: string };
+  themeLock?: { theme?: { id: string; version: string } };
+}): { id: string; name: string; version: string } | null {
   const pack = findTheme(state.site.themeId);
   // A development release (#3781) is pinned by no digest, so installing a release of it would not open the project:
   // the README and the export name only installed themes.

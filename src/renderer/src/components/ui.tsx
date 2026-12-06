@@ -1,19 +1,96 @@
 import { isImeComposing } from '../lib/ime';
 import { oneLine } from '../lib/one-line';
 import { shortcutLabel } from '../lib/shortcut-keys';
-import { Children, cloneElement, createContext, isValidElement, lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type Ref, type RefObject, type TextareaHTMLAttributes } from 'react';
+import {
+  Children,
+  cloneElement,
+  createContext,
+  isValidElement,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  type TextareaHTMLAttributes
+} from 'react';
 import { ContentLanguageContext } from '../lib/content-language';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { createPortal, flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Info, Pencil, X } from 'lucide-react';
-import { aiActivity, api, applyHeld, commitDraft, copyTextAction, discardHeld, discardUnsent, dismissToast, editRunStatus, markDraft, saveHeldNow, StoreViewContext, toast, undoAvailable, useStore, type HeldEdit, type PendingEdit, type UnsentCard } from '../store';
+import {
+  aiActivity,
+  api,
+  applyHeld,
+  commitDraft,
+  copyTextAction,
+  discardHeld,
+  discardUnsent,
+  dismissToast,
+  editRunStatus,
+  markDraft,
+  saveHeldNow,
+  StoreViewContext,
+  toast,
+  undoAvailable,
+  useStore,
+  type HeldEdit,
+  type PendingEdit,
+  type UnsentCard
+} from '../store';
 import { useTransitionAnnouncement } from '../lib/announce';
-import { afterLanding, appliesLanded, isLeaving, isSettling, registerUnsent, reportRefused, retainRefused, type Refocusable } from '../lib/pending';
+import {
+  afterLanding,
+  appliesLanded,
+  isLeaving,
+  isSettling,
+  registerUnsent,
+  reportRefused,
+  retainRefused,
+  type Refocusable
+} from '../lib/pending';
 import { holdsCredential, unkeptKey } from '@shared/draft-copies';
 import { fieldLabel } from '../lib/edit-label';
 import { heldHeading, heldPrompt, type HeldAction } from '@shared/held';
-import { dropKeptDraft, goneReport, grouped as groupedCount, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
-import { dropDraftCopy, dropDraftCopyLater, keepDraftCopy, onDraftCopiesChange, orphanDraftCopy, recoveredDraftCopy, returnDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy, type CopyCard, type CopyState } from '../lib/draft-copies';
+import {
+  dropKeptDraft,
+  goneReport,
+  grouped as groupedCount,
+  keepDraft,
+  keptDraft,
+  keptDraftKey,
+  keptField,
+  keptOnLeave,
+  keptRefusal,
+  limitNote,
+  notSentReport,
+  tooLongReport,
+  unsavedReport
+} from '../lib/kept-drafts';
+import {
+  dropDraftCopy,
+  dropDraftCopyLater,
+  keepDraftCopy,
+  onDraftCopiesChange,
+  orphanDraftCopy,
+  recoveredDraftCopy,
+  returnDraftCopy,
+  reviewDraftCopy,
+  settleDraftCopy,
+  takeDraftCopy,
+  type CopyCard,
+  type CopyState
+} from '../lib/draft-copies';
 import { useDraftCopyCards } from '../lib/draft-recovery';
 import { runPhase } from '../lib/savestate';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
@@ -28,14 +105,17 @@ import type { ShortcutId } from '../lib/shortcut-reference';
 export { Disclosure, DisclosureMark } from './Disclosure';
 
 // Editable content counts (the code editor's text area is one), so Tab order and wrapping inside a dialog see it.
-const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
 
 /** Whether an element is on screen and can take focus: rendered and visible (not in a hidden panel), enabled,
  *  and not inert. */
-const reachable = (n: HTMLElement) => n.offsetParent !== null && !n.closest('[inert]') && !n.matches(':disabled') && getComputedStyle(n).visibility !== 'hidden';
+const reachable = (n: HTMLElement) =>
+  n.offsetParent !== null && !n.closest('[inert]') && !n.matches(':disabled') && getComputedStyle(n).visibility !== 'hidden';
 /** The Tab stops inside `root` (within `scope` when given): focusable, on screen and not left out of the Tab
  *  order, so a roving group (radios, tabs) counts once, at its current option. */
-const tabStops = (root: HTMLElement, scope?: string) => [...root.querySelectorAll<HTMLElement>(scope ? `${scope} :is(${FOCUSABLE})` : FOCUSABLE)].filter((n) => n.tabIndex >= 0 && reachable(n));
+const tabStops = (root: HTMLElement, scope?: string) =>
+  [...root.querySelectorAll<HTMLElement>(scope ? `${scope} :is(${FOCUSABLE})` : FOCUSABLE)].filter((n) => n.tabIndex >= 0 && reachable(n));
 
 /** The notices' dismiss buttons. They sit outside every dialog, and stay in its Tab order so a notice can be
  *  dismissed from the keyboard while it is open. */
@@ -136,7 +216,8 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
         const at = cycle.indexOf(e.target as HTMLElement);
         // From a notice, on to the next stop; from anywhere else, back in, in the direction pressed (the dialog
         // itself when it has no stops left).
-        const next = at < 0 ? (e.shiftKey ? stops[stops.length - 1] : stops[0]) : cycle[(at + (e.shiftKey ? -1 : 1) + cycle.length) % cycle.length];
+        const next =
+          at < 0 ? (e.shiftKey ? stops[stops.length - 1] : stops[0]) : cycle[(at + (e.shiftKey ? -1 : 1) + cycle.length) % cycle.length];
         (next ?? el).focus();
       }
     };
@@ -149,9 +230,24 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
       if (!openDialogs.length) document.body.classList.remove('dialog-open');
       dialogsChanged();
       const visible = (n: HTMLElement | null) => !!n && document.contains(n) && reachable(n);
-      const inRegion = region && document.contains(region) ? [...region.querySelectorAll<HTMLElement>('textarea, input, [tabindex="0"], button:not([disabled])')].find(visible) : undefined;
-      const rail = fromAi ? [...document.querySelectorAll<HTMLElement>('.rail-right [data-rail][aria-pressed="true"], .rail-right [data-rail][tabindex="0"]')].find(visible) : undefined;
-      const back = visible(opener) && !opener!.closest('[role="menu"]') ? opener : (inRegion ?? rail ?? [...document.querySelectorAll<HTMLElement>('[role="treeitem"][tabindex="0"], [role="option"][aria-selected="true"]')].find(visible) ?? null);
+      const inRegion =
+        region && document.contains(region)
+          ? [...region.querySelectorAll<HTMLElement>('textarea, input, [tabindex="0"], button:not([disabled])')].find(visible)
+          : undefined;
+      const rail = fromAi
+        ? [
+            ...document.querySelectorAll<HTMLElement>('.rail-right [data-rail][aria-pressed="true"], .rail-right [data-rail][tabindex="0"]')
+          ].find(visible)
+        : undefined;
+      const back =
+        visible(opener) && !opener!.closest('[role="menu"]')
+          ? opener
+          : (inRegion ??
+            rail ??
+            [...document.querySelectorAll<HTMLElement>('[role="treeitem"][tabindex="0"], [role="option"][aria-selected="true"]')].find(
+              visible
+            ) ??
+            null);
       // Closed by an action that takes focus where it led (claimDialogFocus): that place moves it.
       if (dialogFocusClaimed()) return;
       // Only restore when focus has nowhere better to be (a dialog action may have focused something new), or is
@@ -179,9 +275,11 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
     if (!items.length && !notices.length) return e.preventDefault();
     const i = items.indexOf(document.activeElement as HTMLElement);
     const outside = i === -1 && (document.activeElement === el || !el.contains(document.activeElement));
-    if (e.shiftKey && ((items.length > 0 && i === 0) || outside)) (e.preventDefault(), (notices[notices.length - 1] ?? items[items.length - 1]).focus());
+    if (e.shiftKey && ((items.length > 0 && i === 0) || outside))
+      (e.preventDefault(), (notices[notices.length - 1] ?? items[items.length - 1]).focus());
     // Focus on a programmatically focusable element (tabindex -1, such as a result region) tabs on natively.
-    else if (!e.shiftKey && ((items.length > 0 && i === items.length - 1) || outside)) (e.preventDefault(), (outside ? (items[0] ?? notices[0]) : (notices[0] ?? items[0])).focus());
+    else if (!e.shiftKey && ((items.length > 0 && i === items.length - 1) || outside))
+      (e.preventDefault(), (outside ? (items[0] ?? notices[0]) : (notices[0] ?? items[0])).focus());
   };
 }
 
@@ -200,7 +298,35 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
  */
 export const DialogHandoff = createContext<HTMLElement | null>(null);
 
-export function Modal({ title, icon, onClose, children, footer, wide, describedBy, busy, onBusyEscape, dismissOnBackdrop = true, actions, closeLabel = 'Close', opener }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; describedBy?: string; busy?: boolean; onBusyEscape?: () => void; dismissOnBackdrop?: boolean; /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode; closeLabel?: string; /** What focus goes back to, when it was captured as the dialog was asked for (after which focus may have moved, as a menu closing moves it): otherwise what has focus as it opens. */ opener?: HTMLElement | null }) {
+export function Modal({
+  title,
+  icon,
+  onClose,
+  children,
+  footer,
+  wide,
+  describedBy,
+  busy,
+  onBusyEscape,
+  dismissOnBackdrop = true,
+  actions,
+  closeLabel = 'Close',
+  opener
+}: {
+  title: ReactNode;
+  icon?: ReactNode;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+  describedBy?: string;
+  busy?: boolean;
+  onBusyEscape?: () => void;
+  dismissOnBackdrop?: boolean;
+  /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode;
+  closeLabel?: string;
+  /** What focus goes back to, when it was captured as the dialog was asked for (after which focus may have moved, as a menu closing moves it): otherwise what has focus as it opens. */ opener?: HTMLElement | null;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // While busy (creating a project, opening a trusted one), only the dialog's own buttons can end it.
@@ -212,8 +338,20 @@ export function Modal({ title, icon, onClose, children, footer, wide, describedB
   return createPortal(
     <StoreViewContext.Provider value={null}>
       <DialogHandoff.Provider value={null}>
-        <div className={`overlay-backdrop${handoff ? ' settled' : ''}`} onMouseDown={(e) => dismissOnBackdrop && e.target === e.currentTarget && close()}>
-          <div ref={ref} tabIndex={-1} className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy} onKeyDown={onKeyDown}>
+        <div
+          className={`overlay-backdrop${handoff ? ' settled' : ''}`}
+          onMouseDown={(e) => dismissOnBackdrop && e.target === e.currentTarget && close()}
+        >
+          <div
+            ref={ref}
+            tabIndex={-1}
+            className={`modal${wide ? ' wide' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={describedBy}
+            onKeyDown={onKeyDown}
+          >
             <div className="modal-head">
               {icon}
               <h2 className="grow" id={titleId}>
@@ -320,15 +458,45 @@ const boxOf = (el: HTMLElement): Box => {
  * modal, so the first press outside (in the page preview too) only closes it. Focus returns to the trigger (else whatever had focus when it opened) unless an action
  * moved it somewhere, such as into a dialog.
  */
-export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, trigger, focusLast, above, beside, portalOwner }: { x: number; y: number; items: MenuItems; onClose: () => void; label?: string; alignEnd?: boolean; returnTo?: MenuReturn; trigger?: HTMLElement; focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string }) {
+export function Menu({
+  x,
+  y,
+  items: source,
+  onClose,
+  label,
+  alignEnd,
+  returnTo,
+  trigger,
+  focusLast,
+  above,
+  beside,
+  portalOwner
+}: {
+  x: number;
+  y: number;
+  items: MenuItems;
+  onClose: () => void;
+  label?: string;
+  alignEnd?: boolean;
+  returnTo?: MenuReturn;
+  trigger?: HTMLElement;
+  focusLast?: boolean;
+  above?: boolean;
+  beside?: boolean;
+  portalOwner?: string;
+}) {
   const contentRef = useRef<HTMLDivElement>(null);
   const idBase = useId();
   // Who gets focus back when the menu closes: the trigger, else whatever had focus when it opened.
-  const opener = useRef<HTMLElement | null>((typeof returnTo === 'function' ? trigger : returnTo) ?? (document.activeElement as HTMLElement | null));
+  const opener = useRef<HTMLElement | null>(
+    (typeof returnTo === 'function' ? trigger : returnTo) ?? (document.activeElement as HTMLElement | null)
+  );
   const returning = useRef(returnTo);
   returning.current = returnTo;
   // If an action removes the opener (Delete removes the chip), focus stays in the same region instead.
-  const region = useRef<HTMLElement | null>(opener.current?.closest<HTMLElement>('.canvas, [role="tabpanel"], .side-panel-view, .toolbar, [role="dialog"]') ?? null);
+  const region = useRef<HTMLElement | null>(
+    opener.current?.closest<HTMLElement>('.canvas, [role="tabpanel"], .side-panel-view, .toolbar, [role="dialog"]') ?? null
+  );
   /** Set when Tab closed the menu: focus then continues from the opener in that direction (APG menu). */
   const tabbed = useRef<0 | 1 | -1>(0);
   const [anchor, setAnchor] = useState<Box>(() => (trigger ? boxOf(trigger) : { left: x, top: y, width: 0, height: 0 }));
@@ -408,7 +576,7 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
       if (it.separator) head = null;
       else if (it.heading) head = headId(it, i);
       else if (it.info) {
-        if (head) ids.push(head), (head = null);
+        if (head) (ids.push(head), (head = null));
         ids.push(infoId(it, i));
       }
     });
@@ -460,7 +628,14 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
         );
         // An unavailable item stays in the arrow-key order (APG menu: disabled items are focusable, so the
         // author can find what exists), but choosing it does nothing and leaves the menu open.
-        const props = { className: `menu-item${it.danger ? ' danger' : ''}${it.muted ? ' muted' : ''}${it.description ? ' described' : ''}`, 'aria-disabled': it.disabled || undefined, 'aria-label': it.ariaLabel, 'aria-describedby': it.ariaLabel && it.description ? `${idBase}-d${i}` : undefined, textValue: it.label, onSelect: (e: Event) => (it.disabled ? e.preventDefault() : choose(it)) };
+        const props = {
+          className: `menu-item${it.danger ? ' danger' : ''}${it.muted ? ' muted' : ''}${it.description ? ' described' : ''}`,
+          'aria-disabled': it.disabled || undefined,
+          'aria-label': it.ariaLabel,
+          'aria-describedby': it.ariaLabel && it.description ? `${idBase}-d${i}` : undefined,
+          textValue: it.label,
+          onSelect: (e: Event) => (it.disabled ? e.preventDefault() : choose(it))
+        };
         const key = keyOf(it, i);
         const inner = (
           <>
@@ -508,7 +683,12 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
     <DropdownMenu.Root open modal onOpenChange={(o) => !o && closeRef.current()}>
       {createPortal(
         <DropdownMenu.Trigger asChild>
-          <span className="menu-anchor" aria-hidden="true" tabIndex={-1} style={{ left: anchor.left, top: anchor.top, width: anchor.width, height: anchor.height }} />
+          <span
+            className="menu-anchor"
+            aria-hidden="true"
+            tabIndex={-1}
+            style={{ left: anchor.left, top: anchor.top, width: anchor.width, height: anchor.height }}
+          />
         </DropdownMenu.Trigger>,
         document.body
       )}
@@ -551,7 +731,7 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
  *  (a toggle included) stays a plain item. */
 function radioRuns(items: MenuItem[], body: ReactNode[], keys: string[]): ReactNode[] {
   const out: ReactNode[] = [];
-  for (let i = 0; i < items.length; ) {
+  for (let i = 0; i < items.length;) {
     if (items[i].checked === undefined || items[i].toggle) {
       out.push(body[i]);
       i++;
@@ -579,7 +759,9 @@ function fallbackIn(region: HTMLElement | null): HTMLElement | null {
 }
 /** Move focus one Tab stop on from `from`, as the Tab that closed a menu would have. */
 function stepTab(from: HTMLElement, dir: 1 | -1) {
-  const stops = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.tabIndex >= 0 && visibleEl(n) && !n.closest('[inert]'));
+  const stops = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (n) => n.tabIndex >= 0 && visibleEl(n) && !n.closest('[inert]')
+  );
   const i = stops.indexOf(from);
   const next = i < 0 ? null : stops[i + dir];
   next?.focus();
@@ -607,7 +789,11 @@ export type MenuItems = MenuItem[] | (() => MenuItem[]);
 /** What a menu button spreads: aria-haspopup, and aria-expanded while its own menu is up. */
 export type MenuTriggerProps = { 'aria-haspopup': 'menu'; 'aria-expanded': boolean; 'data-menu-trigger': string };
 /** A hook's `triggerProps`, handed to triggers rendered further down than the hook's owner (the rows of a tree). */
-export const MenuTriggers = createContext<(key?: string) => MenuTriggerProps>((key = 'menu') => ({ 'aria-haspopup': 'menu', 'aria-expanded': false, 'data-menu-trigger': key }));
+export const MenuTriggers = createContext<(key?: string) => MenuTriggerProps>((key = 'menu') => ({
+  'aria-haspopup': 'menu',
+  'aria-expanded': false,
+  'data-menu-trigger': key
+}));
 
 /**
  * Hook that shows a menu at a position, or below its trigger. A button that opens it spreads `triggerProps(key)`:
@@ -615,18 +801,37 @@ export const MenuTriggers = createContext<(key?: string) => MenuTriggerProps>((k
  * tells apart the buttons that share one hook). primitives.css draws that button pressed in while its menu is up.
  */
 export function useMenu() {
-  const [menu, setMenu] = useState<{ key: number; x: number; y: number; items: MenuItems; label?: string; trigger?: HTMLElement; owner?: string; alignEnd?: boolean; returnTo?: MenuReturn; focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string } | null>(null);
+  const [menu, setMenu] = useState<{
+    key: number;
+    x: number;
+    y: number;
+    items: MenuItems;
+    label?: string;
+    trigger?: HTMLElement;
+    owner?: string;
+    alignEnd?: boolean;
+    returnTo?: MenuReturn;
+    focusLast?: boolean;
+    above?: boolean;
+    beside?: boolean;
+    portalOwner?: string;
+  } | null>(null);
   const close = useCallback(() => setMenu(null), []);
   // The same function until another trigger's menu opens or it closes, so what is handed it (MenuTriggers, which every
   // Layers row reads) changes only then, and a row a selection change leaves alone stays so.
   const owner = menu?.owner;
-  const triggerProps = useCallback((key = 'menu'): MenuTriggerProps => ({ 'aria-haspopup': 'menu', 'aria-expanded': owner === key, 'data-menu-trigger': key }), [owner]);
+  const triggerProps = useCallback(
+    (key = 'menu'): MenuTriggerProps => ({ 'aria-haspopup': 'menu', 'aria-expanded': owner === key, 'data-menu-trigger': key }),
+    [owner]
+  );
   /** Close the menu if its trigger has left the page (a toolbar control that moved into another menu). */
   const closeIfTriggerGone = useCallback(() => setMenu((m) => (m?.trigger && !m.trigger.isConnected ? null : m)), []);
-  const node = menu ? (() => {
-    const { key, owner: _owner, ...props } = menu;
-    return <Menu key={key} {...props} returnTo={menu.returnTo ?? menu.trigger} onClose={close} />;
-  })() : null;
+  const node = menu
+    ? (() => {
+        const { key, owner: _owner, ...props } = menu;
+        return <Menu key={key} {...props} returnTo={menu.returnTo ?? menu.trigger} onClose={close} />;
+      })()
+    : null;
   return {
     node,
     isOpen: !!menu,
@@ -636,18 +841,38 @@ export function useMenu() {
     closeIfTriggerGone,
     /** Open at a point (right-click); focus returns to `returnTo` (the row) on close. With `beside`, the point is the
      *  menu's top left and it shifts up to fit rather than flipping. */
-    open: (x: number, y: number, items: MenuItems, label?: string, returnTo?: MenuReturn, opts?: { beside?: boolean }) => setMenu({ key: ++menuKey, x, y, items, label, returnTo, beside: opts?.beside }),
+    open: (x: number, y: number, items: MenuItems, label?: string, returnTo?: MenuReturn, opts?: { beside?: boolean }) =>
+      setMenu({ key: ++menuKey, x, y, items, label, returnTo, beside: opts?.beside }),
     /** Open below a trigger button; small icon triggers align the menu's right edge with theirs. With
      *  `focusLast` (Up arrow on the trigger), a keyboard-opened menu starts on its last item. With `above`, it opens
      *  over the trigger instead (a control at the foot of a panel, so the menu does not cover what sits under it). With
      *  `beside`, it opens past the sidebar's edge, level with the trigger (a sidebar row's menu, which can then use the
      *  window's whole height and covers none of the rows it acts on). `returnTo` takes focus back instead of the
      *  trigger (a button that hides once its menu closes; as a function, asked when it does, for a trigger that may be gone). */
-    openAt: (el: HTMLElement, items: MenuItems, label?: string, opts?: { focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string; returnTo?: MenuReturn }) => {
+    openAt: (
+      el: HTMLElement,
+      items: MenuItems,
+      label?: string,
+      opts?: { focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string; returnTo?: MenuReturn }
+    ) => {
       if (menu?.trigger === el) return setMenu(null);
       const r = el.getBoundingClientRect();
       const narrow = r.width < 48;
-      setMenu({ key: ++menuKey, x: narrow ? r.right : r.left, y: r.bottom + 4, items, label, trigger: el, owner: el.dataset.menuTrigger, alignEnd: narrow, focusLast: opts?.focusLast, above: opts?.above, beside: opts?.beside, portalOwner: opts?.portalOwner, returnTo: opts?.returnTo });
+      setMenu({
+        key: ++menuKey,
+        x: narrow ? r.right : r.left,
+        y: r.bottom + 4,
+        items,
+        label,
+        trigger: el,
+        owner: el.dataset.menuTrigger,
+        alignEnd: narrow,
+        focusLast: opts?.focusLast,
+        above: opts?.above,
+        beside: opts?.beside,
+        portalOwner: opts?.portalOwner,
+        returnTo: opts?.returnTo
+      });
     }
   };
 }
@@ -690,7 +915,8 @@ export function Tabs<T extends string>({
   const move = (e: React.KeyboardEvent) => {
     if (disabled) return;
     const i = options.findIndex((o) => o.value === value);
-    const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : null;
+    const n =
+      e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : null;
     if (n === null) return;
     e.preventDefault();
     const next = options[(n + options.length) % options.length];
@@ -698,7 +924,15 @@ export function Tabs<T extends string>({
     requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`#${CSS.escape(`${idBase}-tab-${next.value}`)}`)?.focus());
   };
   const panels = options.map((o) => (
-    <div key={o.value} role="tabpanel" id={`${idBase}-panel-${o.value}`} aria-labelledby={`${idBase}-tab-${o.value}`} className={panelClassName} style={panelStyle} hidden={o.value !== value}>
+    <div
+      key={o.value}
+      role="tabpanel"
+      id={`${idBase}-panel-${o.value}`}
+      aria-labelledby={`${idBase}-tab-${o.value}`}
+      className={panelClassName}
+      style={panelStyle}
+      hidden={o.value !== value}
+    >
       {keepMounted || o.value === value ? o.panel() : null}
     </div>
   ));
@@ -707,7 +941,17 @@ export function Tabs<T extends string>({
       <div ref={ref} className={className} role="tablist" aria-label={label} onKeyDown={move}>
         {options.map((o) => {
           const tab = (
-            <button key={o.value} id={`${idBase}-tab-${o.value}`} role="tab" className={className === 'tabs' ? 'tab' : 'dock-tab'} aria-selected={value === o.value} aria-controls={`${idBase}-panel-${o.value}`} aria-disabled={(disabled && value !== o.value) || undefined} tabIndex={value === o.value ? 0 : -1} onClick={() => !disabled && onChange(o.value)}>
+            <button
+              key={o.value}
+              id={`${idBase}-tab-${o.value}`}
+              role="tab"
+              className={className === 'tabs' ? 'tab' : 'dock-tab'}
+              aria-selected={value === o.value}
+              aria-controls={`${idBase}-panel-${o.value}`}
+              aria-disabled={(disabled && value !== o.value) || undefined}
+              tabIndex={value === o.value ? 0 : -1}
+              onClick={() => !disabled && onChange(o.value)}
+            >
               {o.icon}
               {o.label}
               {o.extra}
@@ -732,7 +976,27 @@ export function Tabs<T extends string>({
  * level, so assistive technology can move between sections by heading. The controlled region always exists
  * (hidden while closed) so aria-controls resolves; its children mount only while open.
  */
-export function Section({ title, children, defaultOpen = true, actions, id, scope, level, remember = true, keepMounted }: { title: ReactNode; children: ReactNode; defaultOpen?: boolean; actions?: ReactNode; id?: string; scope?: ReactNode; level?: number; remember?: boolean; /** Keep the fields inside while closed, so text kept in one (refused, unsaved) is still there when it opens. */ keepMounted?: boolean }) {
+export function Section({
+  title,
+  children,
+  defaultOpen = true,
+  actions,
+  id,
+  scope,
+  level,
+  remember = true,
+  keepMounted
+}: {
+  title: ReactNode;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  actions?: ReactNode;
+  id?: string;
+  scope?: ReactNode;
+  level?: number;
+  remember?: boolean;
+  /** Keep the fields inside while closed, so text kept in one (refused, unsaved) is still there when it opens. */ keepMounted?: boolean;
+}) {
   // `remember: false` for a section with nothing in it: closing it says nothing about the others that share its ID.
   const key = id && remember ? `section:${id}` : null;
   const bodyId = useId();
@@ -984,13 +1248,36 @@ const InfoText = ({ id, children }: { id: string; children: ReactNode }) => (
  * at most one visible line under the control, for what the field is doing now; `info` is its optional explanation,
  * behind an info button beside the label (see InfoTip).
  */
-export function Field({ label, children, hint, info, infoLabel, error, extra, action, controlId: explicitId }: { label?: ReactNode; children: ReactNode; hint?: ReactNode; info?: ReactNode; /** The info button's name, when the label is not plain text. */ infoLabel?: string; error?: ReactNode; extra?: ReactNode; /** A control at the end of the label's row, beside the label and never inside it (a field's own AI action). */ action?: ReactNode; controlId?: string }) {
+export function Field({
+  label,
+  children,
+  hint,
+  info,
+  infoLabel,
+  error,
+  extra,
+  action,
+  controlId: explicitId
+}: {
+  label?: ReactNode;
+  children: ReactNode;
+  hint?: ReactNode;
+  info?: ReactNode;
+  /** The info button's name, when the label is not plain text. */ infoLabel?: string;
+  error?: ReactNode;
+  extra?: ReactNode;
+  /** A control at the end of the label's row, beside the label and never inside it (a field's own AI action). */ action?: ReactNode;
+  controlId?: string;
+}) {
   const generated = useId();
   const id = explicitId ?? generated;
   const noteId = `${id}-note`;
   const infoId = `${id}-info`;
   const labelable = (t: unknown) => t === 'input' || t === 'select' || t === 'textarea' || t === DraftInput || t === CodeArea;
-  const only = Children.count(children) === 1 && isValidElement(children) && labelable(children.type) ? (children as ReactElement<Record<string, unknown>>) : null;
+  const only =
+    Children.count(children) === 1 && isValidElement(children) && labelable(children.type)
+      ? (children as ReactElement<Record<string, unknown>>)
+      : null;
   // A composite child (a field plus its buttons) passes controlId and wires `${controlId}-note` itself. A single control
   // keeps an ID of its own, and the label names that one.
   const controlId = (only?.props.id as string | undefined) ?? explicitId ?? (only ? id : undefined);
@@ -1000,7 +1287,9 @@ export function Field({ label, children, hint, info, infoLabel, error, extra, ac
   const own = ((only?.props['aria-describedby'] as string | undefined) ?? '').split(/\s+/).filter(Boolean);
   const described = note && !own.includes(noteId) ? [noteId, ...own] : own;
   const describedBy = (info && !described.includes(infoId) ? [...described, infoId] : described).join(' ') || undefined;
-  const control = only ? cloneElement(only, { id: controlId, 'aria-describedby': describedBy, 'aria-invalid': error ? true : only.props['aria-invalid'] }) : children;
+  const control = only
+    ? cloneElement(only, { id: controlId, 'aria-describedby': describedBy, 'aria-invalid': error ? true : only.props['aria-invalid'] })
+    : children;
   // A composite child (a segmented control, a row of fields) is named as a group by the label instead.
   const grouped = !controlId && !!label && Children.toArray(children).length > 0;
   const groupDescribedBy = [note ? noteId : '', info ? infoId : ''].filter(Boolean).join(' ') || undefined;
@@ -1111,7 +1400,32 @@ export interface SegmentedOption<T extends string> {
  * line under it: for a choice whose options need a word of explanation (where a website publishes, which kind of site
  * it is). The label alone names each option; its detail describes it.
  */
-export function Segmented<T extends string>({ value, options, onChange, full, label, tabs, cards, labelledBy, describedBy, onMouseDown, onRefused }: { value: T | null; options: Array<SegmentedOption<T>>; onChange: (v: T) => void; full?: boolean; label?: string; /** A radio group: the default, said for readers of the call. */ radio?: boolean; tabs?: boolean; /** Radio cards, each with a detail line. */ cards?: boolean; labelledBy?: string; describedBy?: string; onMouseDown?: (e: React.MouseEvent<HTMLDivElement>) => void; /** An unavailable option was pressed: the moment to say why. */ onRefused?: (v: T) => void }) {
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  full,
+  label,
+  tabs,
+  cards,
+  labelledBy,
+  describedBy,
+  onMouseDown,
+  onRefused
+}: {
+  value: T | null;
+  options: Array<SegmentedOption<T>>;
+  onChange: (v: T) => void;
+  full?: boolean;
+  label?: string;
+  /** A radio group: the default, said for readers of the call. */ radio?: boolean;
+  tabs?: boolean;
+  /** Radio cards, each with a detail line. */ cards?: boolean;
+  labelledBy?: string;
+  describedBy?: string;
+  onMouseDown?: (e: React.MouseEvent<HTMLDivElement>) => void;
+  /** An unavailable option was pressed: the moment to say why. */ onRefused?: (v: T) => void;
+}) {
   const cardId = useId();
   const chosen = options.findIndex((o) => o.value === value);
   const firstOn = options.findIndex((o) => !o.disabled);
@@ -1129,7 +1443,8 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
       next = (e.key === 'Home' ? order : order.reverse()).find((i) => !options[i].disabled) ?? -1;
     } else {
       // A horizontal tab list leaves Up and Down to the page.
-      const step = e.key === 'ArrowRight' || (!tabs && e.key === 'ArrowDown') ? 1 : e.key === 'ArrowLeft' || (!tabs && e.key === 'ArrowUp') ? -1 : 0;
+      const step =
+        e.key === 'ArrowRight' || (!tabs && e.key === 'ArrowDown') ? 1 : e.key === 'ArrowLeft' || (!tabs && e.key === 'ArrowUp') ? -1 : 0;
       if (!step || !options.length) return;
       next = start;
       for (let n = 0; n < options.length; n++) {
@@ -1143,17 +1458,35 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
     buttons[next]?.focus();
   };
   return (
-    <div className={`segmented${full ? ' full' : ''}${cards ? ' cards' : ''}`} role={tabs ? 'tablist' : 'radiogroup'} aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy} aria-describedby={describedBy} onKeyDown={move} onMouseDown={onMouseDown}>
+    <div
+      className={`segmented${full ? ' full' : ''}${cards ? ' cards' : ''}`}
+      role={tabs ? 'tablist' : 'radiogroup'}
+      aria-label={labelledBy ? undefined : label}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      onKeyDown={move}
+      onMouseDown={onMouseDown}
+    >
       {options.map((o, i) => {
         const on = value === o.value;
-        const state = tabs ? { role: 'tab', id: o.controls && `${o.controls}-tab`, 'aria-selected': on, 'aria-controls': o.controls } : { role: 'radio', 'aria-checked': on };
+        const state = tabs
+          ? { role: 'tab', id: o.controls && `${o.controls}-tab`, 'aria-selected': on, 'aria-controls': o.controls }
+          : { role: 'radio', 'aria-checked': on };
         const off = o.disabled ? (o.title ? { 'aria-disabled': true } : { disabled: true }) : {};
         // The option's own words (`tip`) when it has them, else its `title` split into a name and what follows it.
         const tip = o.tip ? { label: o.label ? undefined : o.name, shortcut: o.shortcut, state: o.tip } : optionTip(o);
         if (cards)
           return (
             <Tooltip key={o.value} {...tip}>
-              <button type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => !on && !o.disabled && onChange(o.value)} aria-labelledby={`${cardId}-${i}`} aria-describedby={o.detail ? `${cardId}-${i}-detail` : undefined}>
+              <button
+                type="button"
+                {...state}
+                {...off}
+                tabIndex={i === current ? 0 : -1}
+                onClick={() => !on && !o.disabled && onChange(o.value)}
+                aria-labelledby={`${cardId}-${i}`}
+                aria-describedby={o.detail ? `${cardId}-${i}-detail` : undefined}
+              >
                 <span className="seg-card-head">
                   {/* A radio card's own mark, as the New project starters have: the choice never rests on its ring alone. */}
                   {!tabs && (
@@ -1176,7 +1509,14 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
           );
         return (
           <Tooltip key={o.value} {...tip}>
-            <button type="button" {...state} {...off} tabIndex={i === current ? 0 : -1} onClick={() => (o.disabled ? onRefused?.(o.value) : !on && onChange(o.value))} aria-label={o.name ?? (o.label ? undefined : o.title)}>
+            <button
+              type="button"
+              {...state}
+              {...off}
+              tabIndex={i === current ? 0 : -1}
+              onClick={() => (o.disabled ? onRefused?.(o.value) : !on && onChange(o.value))}
+              aria-label={o.name ?? (o.label ? undefined : o.title)}
+            >
               {o.icon}
               {/* A text label reserves its chosen (bold) width, so choosing an option never moves its neighbours. */}
               {typeof o.label === 'string' ? (
@@ -1199,7 +1539,25 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
  * radio group, so one tab stop and the arrow keys) and the hint describes it. Use it wherever a Segmented answers a
  * question the surrounding form does not already ask.
  */
-export function ChoiceField<T extends string>({ label, hint, info, error, value, options, onChange, full }: { label: ReactNode; hint?: ReactNode; info?: ReactNode; /** Why the saved value cannot be used, said in the hint's place; with none chosen, `value` is null. */ error?: ReactNode; value: T | null; options: Array<SegmentedOption<T>>; onChange: (v: T) => void; full?: boolean }) {
+export function ChoiceField<T extends string>({
+  label,
+  hint,
+  info,
+  error,
+  value,
+  options,
+  onChange,
+  full
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  info?: ReactNode;
+  /** Why the saved value cannot be used, said in the hint's place; with none chosen, `value` is null. */ error?: ReactNode;
+  value: T | null;
+  options: Array<SegmentedOption<T>>;
+  onChange: (v: T) => void;
+  full?: boolean;
+}) {
   const id = useId();
   const describedBy = [error ? `${id}-error` : hint ? `${id}-hint` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined;
   const name = (
@@ -1217,7 +1575,15 @@ export function ChoiceField<T extends string>({ label, hint, info, error, value,
       ) : (
         name
       )}
-      <Segmented radio full={full} labelledBy={`${id}-label`} describedBy={describedBy} value={value} options={options} onChange={onChange} />
+      <Segmented
+        radio
+        full={full}
+        labelledBy={`${id}-label`}
+        describedBy={describedBy}
+        value={value}
+        options={options}
+        onChange={onChange}
+      />
       {error ? (
         <div className="field-error" id={`${id}-error`}>
           {error}
@@ -1244,11 +1610,41 @@ export function RequiredMark() {
 }
 
 /** What a field a component requires says while its value is empty: its own, or the default it shows. */
-export const missingNote = (schema: PropSchema, value: unknown): string | undefined => (schema.required && isEmptyPropValue(schema, value) ? `Required, but empty: ${requiredHint(schema)}.` : undefined);
+export const missingNote = (schema: PropSchema, value: unknown): string | undefined =>
+  schema.required && isEmptyPropValue(schema, value) ? `Required, but empty: ${requiredHint(schema)}.` : undefined;
 
-export function Switch({ checked, onChange, label, id, labelledBy, describedBy, disabled: own }: { checked: boolean; onChange: (v: boolean) => void; label?: string; id?: string; labelledBy?: string; describedBy?: string; disabled?: boolean }) {
+export function Switch({
+  checked,
+  onChange,
+  label,
+  id,
+  labelledBy,
+  describedBy,
+  disabled: own
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label?: string;
+  id?: string;
+  labelledBy?: string;
+  describedBy?: string;
+  disabled?: boolean;
+}) {
   const disabled = useContext(LockedFieldsContext) || own;
-  return <button type="button" id={id} className="switch" role="switch" aria-checked={checked} aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy} aria-describedby={describedBy} disabled={disabled} onClick={() => onChange(!checked)} />;
+  return (
+    <button
+      type="button"
+      id={id}
+      className="switch"
+      role="switch"
+      aria-checked={checked}
+      aria-label={labelledBy ? undefined : label}
+      aria-labelledby={labelledBy}
+      aria-describedby={describedBy}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+    />
+  );
 }
 
 /**
@@ -1257,7 +1653,25 @@ export function Switch({ checked, onChange, label, id, labelledBy, describedBy, 
  * it; the info button sits beside the title, outside that label, so opening it leaves the switch alone. The switch is
  * named by the title alone and described by the hint, then the explanation.
  */
-export function SwitchRow({ checked, onChange, label, hint, info, infoLabel, id: explicitId, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: ReactNode; hint?: ReactNode; info?: ReactNode; /** The info button's name, when the label is not plain text. */ infoLabel?: string; id?: string; disabled?: boolean }) {
+export function SwitchRow({
+  checked,
+  onChange,
+  label,
+  hint,
+  info,
+  infoLabel,
+  id: explicitId,
+  disabled
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: ReactNode;
+  hint?: ReactNode;
+  info?: ReactNode;
+  /** The info button's name, when the label is not plain text. */ infoLabel?: string;
+  id?: string;
+  disabled?: boolean;
+}) {
   const generated = useId();
   // A switch a destination focuses has an ID of its own (see open-destination).
   const id = explicitId ?? generated;
@@ -1346,7 +1760,11 @@ export const useLockedFields = () => useContext(LockedFieldsContext);
 export function FieldHome({ root, part, alive, children }: { root?: string; part?: string; alive?: () => boolean; children: ReactNode }) {
   const outer = useContext(FieldHomeContext);
   const within = outer?.alive;
-  const home: Home | null = root ? { key: root, alive } : outer && part ? { key: `${outer.key}|${part}`, alive: alive && within ? () => within() && alive() : (alive ?? within) } : null;
+  const home: Home | null = root
+    ? { key: root, alive }
+    : outer && part
+      ? { key: `${outer.key}|${part}`, alive: alive && within ? () => within() && alive() : (alive ?? within) }
+      : null;
   return <FieldHomeContext.Provider value={home}>{children}</FieldHomeContext.Provider>;
 }
 export const useFieldHome = () => useContext(FieldHomeContext);
@@ -1430,7 +1848,8 @@ export function goToCode(el: HTMLTextAreaElement | null | undefined, line: numbe
   const at = codeOffset(el.value, line, column);
   el.setSelectionRange(at, at);
   const top = (line - 1) * CODE_LINE;
-  if (top < el.scrollTop || top + CODE_LINE + 2 * CODE_PAD > el.scrollTop + el.clientHeight) el.scrollTop = Math.max(0, top - el.clientHeight / 3);
+  if (top < el.scrollTop || top + CODE_LINE + 2 * CODE_PAD > el.scrollTop + el.clientHeight)
+    el.scrollTop = Math.max(0, top - el.clientHeight / 3);
   // Along the line, as wide as the text before the caret shows.
   const x = codeWidth(el, el.value.slice(el.value.lastIndexOf('\n', at - 1) + 1, at));
   const room = el.clientWidth - 48;
@@ -1445,7 +1864,25 @@ export function goToCode(el: HTMLTextAreaElement | null | undefined, line: numbe
  * nears the limit; pressing there keeps the caret in the text, as pressing anywhere in a field does. `mark`: a line a
  * check found a problem on. Which language the field takes is said beside its label (`.code-lang`), not in the frame.
  */
-function CodeFrame({ input, text, rows, mark, status, readOnly, count, children }: { input: RefObject<HTMLTextAreaElement | null>; text: string; rows?: number; mark?: number; status?: string; readOnly?: boolean; count?: ReactNode; children: ReactNode }) {
+function CodeFrame({
+  input,
+  text,
+  rows,
+  mark,
+  status,
+  readOnly,
+  count,
+  children
+}: {
+  input: RefObject<HTMLTextAreaElement | null>;
+  text: string;
+  rows?: number;
+  mark?: number;
+  status?: string;
+  readOnly?: boolean;
+  count?: ReactNode;
+  children: ReactNode;
+}) {
   const lines = codeLines(text);
   const numbers = useMemo(() => Array.from({ length: lines }, (_, i) => i + 1).join('\n'), [lines]);
   const marked = mark && mark <= lines ? mark : 0;
@@ -1478,7 +1915,12 @@ function CodeFrame({ input, text, rows, mark, status, readOnly, count, children 
   };
   const at = (line: number) => ({ top: CODE_PAD + (line - 1) * CODE_LINE });
   return (
-    <span className={`code-field${readOnly ? ' readonly' : ''}`} style={{ '--code-rows': rows ?? 4, '--code-digits': String(lines).length } as CSSProperties} onMouseDown={press} onScrollCapture={follow}>
+    <span
+      className={`code-field${readOnly ? ' readonly' : ''}`}
+      style={{ '--code-rows': rows ?? 4, '--code-digits': String(lines).length } as CSSProperties}
+      onMouseDown={press}
+      onScrollCapture={follow}
+    >
       <span className="code-body">
         {marked > 0 && <span className="code-band" ref={band} style={at(marked)} aria-hidden="true" />}
         <span className="code-gutter" aria-hidden="true">
@@ -1507,7 +1949,13 @@ function CodeFrame({ input, text, rows, mark, status, readOnly, count, children 
  * A field of code that is not a DraftInput (a request's headers and body, a pasted key): a textarea in the frame every
  * field of code shares (CodeFrame), kept exactly as typed. A Field labels and describes it as it would a textarea.
  */
-export function CodeArea({ ref, value, rows, className, ...rest }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value'> & { ref?: Ref<HTMLTextAreaElement>; value: string }) {
+export function CodeArea({
+  ref,
+  value,
+  rows,
+  className,
+  ...rest
+}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value'> & { ref?: Ref<HTMLTextAreaElement>; value: string }) {
   const input = useRef<HTMLTextAreaElement | null>(null);
   const setInput = useCallback(
     (el: HTMLTextAreaElement | null) => {
@@ -1519,7 +1967,17 @@ export function CodeArea({ ref, value, rows, className, ...rest }: Omit<Textarea
   );
   return (
     <CodeFrame input={input} text={value} rows={rows} readOnly={!!rest.readOnly}>
-      <textarea ref={setInput} className={className ? `code-input ${className}` : 'code-input'} rows={rows} spellCheck={false} autoCorrect="off" autoCapitalize="off" autoComplete="off" value={value} {...rest} />
+      <textarea
+        ref={setInput}
+        className={className ? `code-input ${className}` : 'code-input'}
+        rows={rows}
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
+        autoComplete="off"
+        value={value}
+        {...rest}
+      />
     </CodeFrame>
   );
 }
@@ -1780,7 +2238,12 @@ function DraftField({
     }
     holdsCopy.current = true;
     const el = input.current;
-    keepDraftCopy(from.base.workspaceKey, at, { label: labelAt.current ?? unsentLabel(el, nameRef.current || (el ? fieldName(el, ariaLabel) : '')), text, base: from.value, revision: from.base.revision });
+    keepDraftCopy(from.base.workspaceKey, at, {
+      label: labelAt.current ?? unsentLabel(el, nameRef.current || (el ? fieldName(el, ariaLabel) : '')),
+      text,
+      base: from.value,
+      revision: from.base.revision
+    });
   };
   const forget = (sent?: boolean): null => {
     startedAt.current = null;
@@ -1876,7 +2339,14 @@ function DraftField({
     }
     // A field that saved as the author paused, with nothing typed since, follows a change made after that save.
     const at = startedAt.current;
-    if (focused.current && at?.acked !== undefined && !inflight.current && draftRef.current === at.value && (useStore.getState().snapshot?.revision ?? 0) > at.acked) forget();
+    if (
+      focused.current &&
+      at?.acked !== undefined &&
+      !inflight.current &&
+      draftRef.current === at.value &&
+      (useStore.getState().snapshot?.revision ?? 0) > at.acked
+    )
+      forget();
     if (!focused.current) forget();
     if (!startedAt.current) showSaved(value);
   }, [value]);
@@ -1913,7 +2383,9 @@ function DraftField({
     // meanwhile, say): once the AI is idle the edit is built from that, and still checked against where typing began.
     // While it still runs, stopping it takes the project back there, so the edit is built from that instead.
     const build = tooLongRef.current && !useStore.getState().snapshot?.aiBusy ? onCommit : from.commit;
-    const result = aiRan(from) ? commitDraft(from.base, () => build(text), text, { check: true, control: owner.current, refused }) : commitDraft(from.base, () => onCommit(text), text, { control: owner.current, refused, coalesce: coalesce() });
+    const result = aiRan(from)
+      ? commitDraft(from.base, () => build(text), text, { check: true, control: owner.current, refused })
+      : commitDraft(from.base, () => onCommit(text), text, { control: owner.current, refused, coalesce: coalesce() });
     if (result !== false) forget(true);
     return result;
   };
@@ -1939,7 +2411,17 @@ function DraftField({
     stopAutosave();
     const from = startedAt.current;
     const text = draftRef.current;
-    if (inflight.current || !autosaveOn || !mounted.current || !focused.current || cancelled.current || composing.current || !from || text === from.value) return;
+    if (
+      inflight.current ||
+      !autosaveOn ||
+      !mounted.current ||
+      !focused.current ||
+      cancelled.current ||
+      composing.current ||
+      !from ||
+      text === from.value
+    )
+      return;
     // Text still too long waits; text shortened since it was refused saves like any other.
     if (kept.current || projectRefused.current || (limit !== undefined && text.length > limit) || check?.(text)) return;
     if (typeof autosave === 'function' && !autosave(text)) return;
@@ -1964,7 +2446,8 @@ function DraftField({
       if (inflight.current !== token) return;
       inflight.current = null;
       // Typed on while it was on its way: saved in turn. Text the project refused is not sent again until it changes.
-      if (focused.current && startedAt.current && draftRef.current !== text && draftRef.current !== startedAt.current.value) scheduleAutosave();
+      if (focused.current && startedAt.current && draftRef.current !== text && draftRef.current !== startedAt.current.value)
+        scheduleAutosave();
     };
     const saved = (revision: number) => {
       // Once this window holds the project as the save left it, typing on is checked against that: the field's own save
@@ -2004,15 +2487,23 @@ function DraftField({
         return;
       }
       // Left with this very text while it was on its way, which sent nothing: sent now, answered as leaving answers it.
-      commitDraft(sent.base, () => onCommitRef.current(text), text, { control: owner.current, refused: mounted.current ? whenRefused(text, from) : undefined });
+      commitDraft(sent.base, () => onCommitRef.current(text), text, {
+        control: owner.current,
+        refused: mounted.current ? whenRefused(text, from) : undefined
+      });
     };
-    const result = commitDraft(from.base, () => onCommitRef.current(text), text, { control: owner.current, coalesce: coalesce(), saved, refused, tentative: true });
+    const result = commitDraft(from.base, () => onCommitRef.current(text), text, {
+      control: owner.current,
+      coalesce: coalesce(),
+      saved,
+      refused,
+      tentative: true
+    });
     if (result instanceof Promise) {
       // Sent: the project has it once it lands (a refusal keeps the copy again).
       syncCopy(true);
       void result.finally(done);
-    }
-    else {
+    } else {
       // Refused by the field's own rule: it waits for the field to be left. Nothing to write (the project holds this text
       // already, as it keeps it): clean.
       if (result === false) {
@@ -2047,7 +2538,16 @@ function DraftField({
   const longReport = (text: string) => tooLongReport(nameRef.current, text.length, limit!, longWords.current?.(text));
   // Kept as soon as it is refused and kept current as it is edited, so a control of the same place that comes up
   // before this one has gone (the field moved into a group) finds it too.
-  const stash = (text: string, start: DraftStart, refused?: 'check') => field && keepDraft<DraftStart>(field, { text, start, name: nameRef.current, alive: keepWhile, owner: owner.current, ...(refused ? { refused } : {}) });
+  const stash = (text: string, start: DraftStart, refused?: 'check') =>
+    field &&
+    keepDraft<DraftStart>(field, {
+      text,
+      start,
+      name: nameRef.current,
+      alive: keepWhile,
+      owner: owner.current,
+      ...(refused ? { refused } : {})
+    });
   // What this field holds that the project does not have yet, for a project taken away without a settle (a live session
   // that ends while the guest types) to offer back to copy. Reading it commits nothing.
   useEffect(
@@ -2057,7 +2557,11 @@ function DraftField({
         const text = draftRef.current;
         if (!from || cancelled.current || text === from.value) return null;
         const el = input.current;
-        return { key: field ?? generatedKey, label: labelAt.current ?? unsentLabel(el, nameRef.current || (el ? fieldName(el, ariaLabel) : '')), text };
+        return {
+          key: field ?? generatedKey,
+          label: labelAt.current ?? unsentLabel(el, nameRef.current || (el ? fieldName(el, ariaLabel) : '')),
+          text
+        };
       }),
     [] // eslint-disable-line react-hooks/exhaustive-deps
   );
@@ -2184,9 +2688,19 @@ function DraftField({
       // Its copy waits for the field's next showing, which takes it back while the project still holds what it began from.
       const at = copyAtRef.current;
       if (at && from.base && text !== from.value && !holdsCredential(text)) {
-        orphanDraftCopy(from.base.workspaceKey, at, { label: labelAt.current ?? unsentLabel(null, nameRef.current), text, base: from.value, revision: from.base.revision });
+        orphanDraftCopy(from.base.workspaceKey, at, {
+          label: labelAt.current ?? unsentLabel(null, nameRef.current),
+          text,
+          base: from.value,
+          revision: from.base.revision
+        });
       }
-      if (text.trim() && useStore.getState().snapshot?.workspaceKey === from.base?.workspaceKey) toast(`${refusedReport(nameRef.current)} The field went away, so copy it to keep it.`, 'error', copyTextAction(text, labelAt.current ?? unsentLabel(null, nameRef.current)));
+      if (text.trim() && useStore.getState().snapshot?.workspaceKey === from.base?.workspaceKey)
+        toast(
+          `${refusedReport(nameRef.current)} The field went away, so copy it to keep it.`,
+          'error',
+          copyTextAction(text, labelAt.current ?? unsentLabel(null, nameRef.current))
+        );
       return;
     }
     // The project holds that very text by now: nothing is left to keep.
@@ -2326,12 +2840,19 @@ function DraftField({
         el.focus();
       },
       commitNow: (text) => {
-        const from = startedAt.current ?? { base: useStore.getState().snapshot, value: valueRef.current, commit: onCommit, ai: aiActivity() };
+        const from = startedAt.current ?? {
+          base: useStore.getState().snapshot,
+          value: valueRef.current,
+          commit: onCommit,
+          ai: aiActivity()
+        };
         // Nothing to save: the project holds this text already, in its own layout or in this one.
         if (text === from.value || (!startedAt.current && sameTextRef.current?.(text, valueRef.current))) return forget();
         const edit: PendingEdit = { operations: [], separate: true };
         const refused = whenRefused(text, from);
-        const result = aiRan(from) ? commitDraft(from.base, () => from.commit(text, edit), text, { check: true, control: owner.current, refused }) : commitDraft(from.base, () => onCommit(text, edit), text, { control: owner.current, refused });
+        const result = aiRan(from)
+          ? commitDraft(from.base, () => from.commit(text, edit), text, { check: true, control: owner.current, refused })
+          : commitDraft(from.base, () => onCommit(text, edit), text, { control: owner.current, refused });
         if (result !== false) {
           forget(true);
           mark(false);
@@ -2339,7 +2860,8 @@ function DraftField({
         return result;
       }
     };
-  const note = limit !== undefined ? limitNote(draft.length, limit, tooLong, draft.length > limit ? tooLongWords?.(draft) : undefined) : null;
+  const note =
+    limit !== undefined ? limitNote(draft.length, limit, tooLong, draft.length > limit ? tooLongWords?.(draft) : undefined) : null;
   // A box of code: its count is only there (to see and to hear) once the text nears the limit.
   const codeBox = !!code && !!multiline && !wrap;
   const counted = !!note && (!codeBox || note.over || draft.length >= limit! * CODE_COUNT_AT);
@@ -2451,7 +2973,10 @@ function DraftField({
     <input className={code ? `${className} code` : className} type={type} {...common} />
   );
   const count = note && (
-    <div className={`field-count${note.over ? ' field-error' : quietCount && !tooLong && draft.length < limit! * 0.8 ? ' quiet' : ''}`} id={noteId}>
+    <div
+      className={`field-count${note.over ? ' field-error' : quietCount && !tooLong && draft.length < limit! * 0.8 ? ' quiet' : ''}`}
+      id={noteId}
+    >
       {note.text}
     </div>
   );
@@ -2460,7 +2985,15 @@ function DraftField({
   if (codeBox)
     return (
       <span className="code-counted">
-        <CodeFrame input={input} text={draft} rows={rows} mark={code.line} status={readOnly ? 'Read-only' : undefined} readOnly={readOnly} count={counted && !note?.over ? count : null}>
+        <CodeFrame
+          input={input}
+          text={draft}
+          rows={rows}
+          mark={code.line}
+          status={readOnly ? 'Read-only' : undefined}
+          readOnly={readOnly}
+          count={counted && !note?.over ? count : null}
+        >
           {control}
         </CodeFrame>
         {note?.over && count}
@@ -2531,7 +3064,10 @@ export function handOffNoticeFocus(going: HTMLElement) {
   if (back?.isConnected && reachable(back) && !going.contains(back)) return back.focus();
   // Where it came from has gone (the editor it was typed in closed): the screen's first control, never the page itself.
   const root = document.getElementById('root');
-  if (root && !root.inert) tabStops(root).find((n) => !going.contains(n))?.focus();
+  if (root && !root.inert)
+    tabStops(root)
+      .find((n) => !going.contains(n))
+      ?.focus();
 }
 
 /** The control Enter went down on, for one that acts as Enter is let go (see enterOnKeyUp). */
@@ -2731,7 +3267,12 @@ function DraftCopyRow({ c }: { c: CopyCard }) {
             {copied ? (copied === 'yes' ? 'Copied' : 'Could not copy') : 'Copy text'}
           </button>
           {/* Pressed, it takes no focus: the field it discards from is not left first, which would save that very text. */}
-          <button className="btn btn-sm btn-ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => settleDraftCopy(c.key)} {...enterOnKeyUp}>
+          <button
+            className="btn btn-sm btn-ghost"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => settleDraftCopy(c.key)}
+            {...enterOnKeyUp}
+          >
             Discard
           </button>
         </span>
@@ -2797,9 +3338,7 @@ function HeldEditRow({ h, aiRunId }: { h: HeldEdit; aiRunId: string | null }) {
     >
       <Pencil />
       <div className="grow held-body">
-        <span className="held-where">
-          {heldHeading(h.label, h.place)}
-        </span>
+        <span className="held-where">{heldHeading(h.label, h.place)}</span>
         {/* Why it waits comes before what was typed. Only what this edit's state says is announced when it changes,
             not the whole row. */}
         <span role="status">{message}</span>
@@ -2807,7 +3346,12 @@ function HeldEditRow({ h, aiRunId }: { h: HeldEdit; aiRunId: string | null }) {
         <span className="notice-later">Answer once this dialog is closed.</span>
         <span className="held-actions">
           {actions.map((a, i) => (
-            <button key={a} className={`btn btn-sm ${i === 0 && KEEPS_EDIT.has(a) ? 'btn-primary' : 'btn-ghost'}`} onClick={() => run(a)} {...(a === 'discard' ? enterOnKeyUp : {})}>
+            <button
+              key={a}
+              className={`btn btn-sm ${i === 0 && KEEPS_EDIT.has(a) ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => run(a)}
+              {...(a === 'discard' ? enterOnKeyUp : {})}
+            >
               {a === 'copy' && copied ? (copied === 'yes' ? 'Copied' : 'Could not copy') : HELD_LABELS[a]}
             </button>
           ))}
@@ -2874,7 +3418,8 @@ function useActionTimes(toasts: ToastItem[], dialogOpen: boolean, savedRetired: 
   };
   // The last dialog just closed: each notice it held is put back as a new element (re-keyed here, while
   // rendering, so it mounts once), and the live region announces it and its Undo again.
-  if (wasOpen.current && !dialogOpen) for (const [id, t] of until.current) if (t === Infinity && !engaged(id)) round.current.set(id, (round.current.get(id) ?? 0) + 1);
+  if (wasOpen.current && !dialogOpen)
+    for (const [id, t] of until.current) if (t === Infinity && !engaged(id)) round.current.set(id, (round.current.get(id) ?? 0) + 1);
   wasOpen.current = dialogOpen;
   for (const t of toasts) if (t.action) known.current.set(t.id, t);
   // The store takes an error away only for good (dismissed, or said again), and so does a new draft a "saved"
@@ -3018,7 +3563,13 @@ export function Toasts() {
   const liveHolds = (t: ToastItem) => !t.action?.live || toasts.some((n) => n.id === t.id);
   const actionable = (t: ToastItem) => {
     const a = t.action;
-    return !!a && (!a.undoes || undoAvailable(a.undoes, snapshot)) && (!a.stops || aiRunId === a.stops) && (!a.opening || snapshot?.workspaceKey === a.opening) && liveHolds(t);
+    return (
+      !!a &&
+      (!a.undoes || undoAvailable(a.undoes, snapshot)) &&
+      (!a.stops || aiRunId === a.stops) &&
+      (!a.opening || snapshot?.workspaceKey === a.opening) &&
+      liveHolds(t)
+    );
   };
   // A notice the store has retired stays while a dialog's hold or the author's pointer or focus keeps it.
   const kept = times.kept.filter((t) => (!dialogOpen || times.held(t.id)) && (!t.action || actionable(t)));
@@ -3076,7 +3627,10 @@ export function Toasts() {
       const need = el.scrollHeight - (was ? 16 : 0);
       // What the quotes would take back uncrowded: each shows up to three lines, two in a short window.
       const cap = innerHeight <= 780 ? 40 : 60;
-      const regrow = [...el.querySelectorAll<HTMLElement>('.toast.held .held-text')].reduce((sum, q) => sum + Math.max(0, Math.min(q.scrollHeight, cap) - q.clientHeight), 0);
+      const regrow = [...el.querySelectorAll<HTMLElement>('.toast.held .held-text')].reduce(
+        (sum, q) => sum + Math.max(0, Math.min(q.scrollHeight, cap) - q.clientHeight),
+        0
+      );
       const crowded = was ? need + regrow + 24 > room : need > room;
       // Newly crowded, it opens at its foot: the decisions waiting for an answer sit there, unless focus is in a
       // notice, which stays in view.
@@ -3097,7 +3651,9 @@ export function Toasts() {
       setAboveError(hidden.some((n) => n.classList.contains('error')));
       // An action waits while its own button is out of sight (behind the bar or above the stack), whatever shows of
       // the message around it.
-      const covered = crowded ? notices.filter((n) => (n.querySelector('.btn')?.getBoundingClientRect().bottom ?? Infinity) <= top + 2) : [];
+      const covered = crowded
+        ? notices.filter((n) => (n.querySelector('.btn')?.getBoundingClientRect().bottom ?? Infinity) <= top + 2)
+        : [];
       setAboveIds(covered.map((n) => n.dataset.notice ?? '').join(' '));
     };
     remeasure.current = measure;
@@ -3155,68 +3711,67 @@ export function Toasts() {
     else if (dialog) (tabStops(dialog)[0] ?? dialog).focus();
   };
   const renderToast = (t: ToastItem) => (
-          <div
-            key={times.key(t)}
-            className={`toast ${t.kind}`}
-            data-notice={t.id}
-            data-stale={stale.has(t.id) && dialogOpen ? '' : undefined}
-            onMouseEnter={() => times.engage(t, 'hover', true)}
-            onMouseLeave={() => times.engage(t, 'hover', false)}
-            onFocus={() => times.engage(t, 'focus', true)}
-            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && times.engage(t, 'focus', false)}
-          >
-            {t.kind === 'error' ? <CircleAlert /> : t.kind === 'success' ? <CircleCheck /> : <Info />}
-            {/* An error sits in the alert region, not the status one. */}
-            {actionable(t) && t.action!.copies ? (
-              <CopyOffer t={t} text={t.action!.copies.text} />
-            ) : (
-              <span className="grow toast-body">
-                <span className="toast-text" id={`toast-text-${t.id}`}>
-                  {t.text}
-                </span>
-                {actionable(t) && <span className="notice-later">{t.action!.label} once this dialog is closed.</span>}
-              </span>
-            )}
-            {/* An Undo whose change has been undone some other way, or whose project has closed, is withdrawn. */}
-            {actionable(t) &&
-              !t.action!.copies && (
-                <button
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => {
-                    times.forget(t);
-                    t.action!.run();
-                    dismissToast(t.id);
-                  }}
-                >
-                  {t.action!.label}
-                </button>
-              )}
-            <Tooltip label="Dismiss">
-              <button
-                type="button"
-                className="toast-dismiss"
-                aria-label="Dismiss notice"
-                aria-describedby={`toast-text-${t.id}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => dismiss(t, e.currentTarget)}
-                // Enter dismisses as it is let go, as Space does: dismissing moves focus, and a held key's repeats
-                // would then press whatever took it, which in a dialog can be the button that deletes.
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter') return;
-                  e.preventDefault();
-                  if (!e.repeat) pressed.current = e.currentTarget;
-                }}
-                onKeyUp={(e) => {
-                  if (e.key !== 'Enter' || pressed.current !== e.currentTarget) return;
-                  pressed.current = null;
-                  e.currentTarget.click();
-                }}
-              >
-                <X />
-              </button>
-            </Tooltip>
-          </div>
-        );
+    <div
+      key={times.key(t)}
+      className={`toast ${t.kind}`}
+      data-notice={t.id}
+      data-stale={stale.has(t.id) && dialogOpen ? '' : undefined}
+      onMouseEnter={() => times.engage(t, 'hover', true)}
+      onMouseLeave={() => times.engage(t, 'hover', false)}
+      onFocus={() => times.engage(t, 'focus', true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && times.engage(t, 'focus', false)}
+    >
+      {t.kind === 'error' ? <CircleAlert /> : t.kind === 'success' ? <CircleCheck /> : <Info />}
+      {/* An error sits in the alert region, not the status one. */}
+      {actionable(t) && t.action!.copies ? (
+        <CopyOffer t={t} text={t.action!.copies.text} />
+      ) : (
+        <span className="grow toast-body">
+          <span className="toast-text" id={`toast-text-${t.id}`}>
+            {t.text}
+          </span>
+          {actionable(t) && <span className="notice-later">{t.action!.label} once this dialog is closed.</span>}
+        </span>
+      )}
+      {/* An Undo whose change has been undone some other way, or whose project has closed, is withdrawn. */}
+      {actionable(t) && !t.action!.copies && (
+        <button
+          className="btn btn-sm btn-ghost"
+          onClick={() => {
+            times.forget(t);
+            t.action!.run();
+            dismissToast(t.id);
+          }}
+        >
+          {t.action!.label}
+        </button>
+      )}
+      <Tooltip label="Dismiss">
+        <button
+          type="button"
+          className="toast-dismiss"
+          aria-label="Dismiss notice"
+          aria-describedby={`toast-text-${t.id}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => dismiss(t, e.currentTarget)}
+          // Enter dismisses as it is let go, as Space does: dismissing moves focus, and a held key's repeats
+          // would then press whatever took it, which in a dialog can be the button that deletes.
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (!e.repeat) pressed.current = e.currentTarget;
+          }}
+          onKeyUp={(e) => {
+            if (e.key !== 'Enter' || pressed.current !== e.currentTarget) return;
+            pressed.current = null;
+            e.currentTarget.click();
+          }}
+        >
+          <X />
+        </button>
+      </Tooltip>
+    </div>
+  );
   // Rendered outside the app root, so toasts stay readable (and actionable) while a dialog makes the root inert.
   return createPortal(
     <div
@@ -3309,7 +3864,11 @@ export function Toasts() {
 
 /** A loading ring. Inside a labelled control pass `decorative`, so it does not add "Loading" to the control's name. */
 export function Spinner({ large, decorative }: { large?: boolean; decorative?: boolean }) {
-  return decorative ? <span className={`spinner${large ? ' lg' : ''}`} aria-hidden="true" /> : <span className={`spinner${large ? ' lg' : ''}`} role="progressbar" aria-label="Loading" />;
+  return decorative ? (
+    <span className={`spinner${large ? ' lg' : ''}`} aria-hidden="true" />
+  ) : (
+    <span className={`spinner${large ? ' lg' : ''}`} role="progressbar" aria-label="Loading" />
+  );
 }
 
 /**
@@ -3327,7 +3886,14 @@ export function rovingKeys(e: React.KeyboardEvent<HTMLElement>, role: 'option' |
   if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
   const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(`[role="${role}"]`)];
   const i = rows.indexOf((document.activeElement as HTMLElement)?.closest(`[role="${role}"]`) as HTMLElement);
-  const n = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : e.key === 'ArrowDown' ? Math.min(rows.length - 1, i + 1) : Math.max(0, i - 1);
+  const n =
+    e.key === 'Home'
+      ? 0
+      : e.key === 'End'
+        ? rows.length - 1
+        : e.key === 'ArrowDown'
+          ? Math.min(rows.length - 1, i + 1)
+          : Math.max(0, i - 1);
   const next = rows[n];
   if (!next || n === i) return;
   e.preventDefault();
@@ -3344,7 +3910,11 @@ export function useRovingTabStop(ref: React.RefObject<HTMLElement | null>, role:
     if (!rows.length) return;
     // The focused row keeps the tab stop while focus is in the list (focus moved alone, Cmd/Ctrl+arrows); otherwise,
     // of several selected rows, the one marked as the selection itself (data-primary), then any selected.
-    const keep = rows.find((r) => r.contains(document.activeElement)) ?? rows.find((r) => r.dataset.primary === 'true') ?? rows.find((r) => r.getAttribute('aria-selected') === 'true') ?? rows[0];
+    const keep =
+      rows.find((r) => r.contains(document.activeElement)) ??
+      rows.find((r) => r.dataset.primary === 'true') ??
+      rows.find((r) => r.getAttribute('aria-selected') === 'true') ??
+      rows[0];
     for (const r of rows) r.tabIndex = r === keep ? 0 : -1;
   });
 }
@@ -3409,8 +3979,9 @@ export function useGridTabStops(ref: React.RefObject<HTMLElement | null>) {
  *  New project, must not be refused by the guard that blocks shortcuts while an overlay is open). */
 export function afterOverlaysClose(fn: () => void) {
   let frames = 0;
-  const go = () => (openDialogs.length || openMenus.count) && frames++ < 30 ? requestAnimationFrame(go) : fn();
+  const go = () => ((openDialogs.length || openMenus.count) && frames++ < 30 ? requestAnimationFrame(go) : fn());
   requestAnimationFrame(go);
 }
 
-export const sendCommand = (detail: string) => afterOverlaysClose(() => window.dispatchEvent(new CustomEvent('builder-command', { detail })));
+export const sendCommand = (detail: string) =>
+  afterOverlaysClose(() => window.dispatchEvent(new CustomEvent('builder-command', { detail })));

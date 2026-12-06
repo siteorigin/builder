@@ -1,5 +1,26 @@
-import type { AppearDelay, AppearFrom, ComponentDefinition, EntranceEffect, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
-import { repeatProp, STYLE_SCOPES, isAppearDelay, isAppearFrom, isAppearPreset, isBinding, revealsWords, slotFallback } from '@shared/types';
+import type {
+  AppearDelay,
+  AppearFrom,
+  ComponentDefinition,
+  EntranceEffect,
+  ElementNode,
+  GraphNode,
+  InstanceNode,
+  NodeTree,
+  OwnerRef,
+  PageDoc,
+  ProjectState
+} from '@shared/types';
+import {
+  repeatProp,
+  STYLE_SCOPES,
+  isAppearDelay,
+  isAppearFrom,
+  isAppearPreset,
+  isBinding,
+  revealsWords,
+  slotFallback
+} from '@shared/types';
 import { pageParents } from '@shared/page-tree';
 import { collectionLanguage, isHomeVersion, pageLanguage, siteLanguage } from '@shared/languages';
 import { hasArchivePages, hasDetailPages, isDraftEntry } from '@shared/collections';
@@ -39,7 +60,8 @@ export function getTree(state: ProjectState, owner: OwnerRef): NodeTree {
   if (owner.kind === 'archive') {
     const c = Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id] : undefined;
     if (!c) fail(`Collection "${owner.id}" does not exist.`);
-    if (!c.settings.archiveTemplate || typeof c.settings.archiveTemplate !== 'object') fail(`The ${c.settings.name} collection has no archive layout to edit. Start one with "collection.update" and "archiveTemplate".`);
+    if (!c.settings.archiveTemplate || typeof c.settings.archiveTemplate !== 'object')
+      fail(`The ${c.settings.name} collection has no archive layout to edit. Start one with "collection.update" and "archiveTemplate".`);
     return c.settings.archiveTemplate;
   }
   const def = Object.hasOwn(state.components, owner.id) ? state.components[owner.id] : undefined;
@@ -59,7 +81,8 @@ export function childLists(node: GraphNode): Array<{ slot?: string; ids: string[
   // A slot outlet's fallback content (a list damaged by hand is none; validation reports it).
   if (node.kind === 'slot') return slotFallback(node).length ? [{ ids: node.children! }] : [];
   // A slot's list damaged by hand is no list of children (validation reports it).
-  if (node.kind === 'instance') return Object.entries(node.slots ?? {}).flatMap(([slot, ids]) => (Array.isArray(ids) ? [{ slot, ids }] : []));
+  if (node.kind === 'instance')
+    return Object.entries(node.slots ?? {}).flatMap(([slot, ids]) => (Array.isArray(ids) ? [{ slot, ids }] : []));
   return [];
 }
 
@@ -182,7 +205,9 @@ function snippetShowsParameter(source: string, name: string): boolean {
   return [...body.matchAll(/\{([^{}]*)\}/g)].some((m) => read.test(m[1]));
 }
 /** The text hook's call for an item's field (src/shared/code-text.ts): its list, field and the item it names. */
-const ITEM_TEXT_HOOK = new RegExp(`^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\.([A-Za-z][\\w]*)\\1\\s*,\\s*([A-Za-z_$][\\w$]*)\\s*\\.`);
+const ITEM_TEXT_HOOK = new RegExp(
+  `^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\.([A-Za-z][\\w]*)\\1\\s*,\\s*([A-Za-z_$][\\w$]*)\\s*\\.`
+);
 /** The SoLinks of a code source, read once per source. */
 const codeLinkCache = new Map<string, CodeItemLink[]>();
 type CodeItemLink = { list: string; text: string; link: string };
@@ -229,7 +254,8 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     // Content is one short expression, or one snippet given it to lay out (an address with places it may break): a
     // longer run is not read.
     const content = close - tag.end > 400 ? null : ITEM_CONTENT.exec(source.slice(tag.end, close));
-    const shown = content && (content[1] === undefined || snippetShowsParameter(source, content[1])) ? ITEM_FIELD.exec(content[2] ?? content[3]) : null;
+    const shown =
+      content && (content[1] === undefined || snippetShowsParameter(source, content[1])) ? ITEM_FIELD.exec(content[2] ?? content[3]) : null;
     const marker = tag.attrs.get(CODE_TEXT_ATTR);
     const hook = marker && ITEM_TEXT_HOOK.exec(marker);
     const to = tag.attrs.get('link');
@@ -340,7 +366,10 @@ export function codeImportantProps(def: ComponentDefinition): string[] {
  * The shared header instance whose `links` list (label + link items) is the site's menu, if there is one: the menu of
  * the header pages in `language` show, else of the one pages in the site's language show.
  */
-export function headerMenu(state: ProjectState, language?: string): { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> } | null {
+export function headerMenu(
+  state: ProjectState,
+  language?: string
+): { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> } | null {
   return shellMenu(state, 'header', language);
 }
 
@@ -357,7 +386,12 @@ export function headerLogo(state: ProjectState, language?: string): InstanceNode
   for (const root of shownShellRoots(shell, language ?? site, site)) {
     for (const id of subtreeIds(shell, root)) {
       const n = shell.nodes[id];
-      if (n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) && state.components[n.definitionId].properties.logo?.type === 'image') placed.push(n);
+      if (
+        n?.kind === 'instance' &&
+        Object.hasOwn(state.components, n.definitionId) &&
+        state.components[n.definitionId].properties.logo?.type === 'image'
+      )
+        placed.push(n);
     }
   }
   const isHeader = (n: InstanceNode) => {
@@ -380,17 +414,30 @@ export interface MenuRoom {
 }
 
 /** The links a menu shows at its top level: every one but those shown under another (all of them in a flat menu). */
-export function topLevelCount(schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }>, items: ReadonlyArray<unknown>): number {
+export function topLevelCount(
+  schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }>,
+  items: ReadonlyArray<unknown>
+): number {
   return menuGroups(schema) ? shownUnder(items).filter((under) => !under).length : items.length;
 }
 
 /** The room in a menu list holding `items`, counted as the website shows them. */
-export function menuRoom(schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }>, items: ReadonlyArray<unknown>): MenuRoom {
+export function menuRoom(
+  schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }>,
+  items: ReadonlyArray<unknown>
+): MenuRoom {
   const { max, maxTopLevel } = schema;
   const count = items.length;
   const topLevel = topLevelCount(schema, items);
   const more = max === undefined || count < max;
-  return { count, max, topLevel, maxTopLevel, top: more && (maxTopLevel === undefined || topLevel < maxTopLevel), sub: more && menuGroups(schema) };
+  return {
+    count,
+    max,
+    topLevel,
+    maxTopLevel,
+    top: more && (maxTopLevel === undefined || topLevel < maxTopLevel),
+    sub: more && menuGroups(schema)
+  };
 }
 
 /**
@@ -399,7 +446,11 @@ export function menuRoom(schema: Extract<ComponentDefinition['properties'][strin
  * menu, or its list is filled from somewhere else (a binding, or a list connected to a collection), as the engine then
  * adds no link to it.
  */
-export function shellMenuRoom(state: ProjectState, part: 'header' | 'footer', language?: string): ({ links: Array<Record<string, unknown>> } & MenuRoom) | null {
+export function shellMenuRoom(
+  state: ProjectState,
+  part: 'header' | 'footer',
+  language?: string
+): ({ links: Array<Record<string, unknown>> } & MenuRoom) | null {
   const menu = shellMenu(state, part, language);
   if (!menu || isBinding(menu.node.props.links) || (menu.node.listSources && Object.hasOwn(menu.node.listSources, 'links'))) return null;
   const links = menu.node.props.links ?? menu.schema.default ?? [];
@@ -421,7 +472,8 @@ function menuAmong(state: ProjectState, shell: NodeTree, ids: readonly string[])
     if (n?.kind !== 'instance') continue;
     const schema = state.components[n.definitionId]?.properties.links;
     // A computed list fills itself from a collection's entries: a menu link stored in it would never show.
-    if (schema?.type === 'list' && !schema.feed && schema.fields.label?.type === 'string' && schema.fields.link?.type === 'link') return { node: n, schema };
+    if (schema?.type === 'list' && !schema.feed && schema.fields.label?.type === 'string' && schema.fields.link?.type === 'link')
+      return { node: n, schema };
   }
   return null;
 }
@@ -443,7 +495,11 @@ export function shellMenus(state: ProjectState, part: 'header' | 'footer'): Arra
   const shell = state.site.shell[part];
   const out: Array<ShellMenu & { language?: string }> = [];
   for (const mark of ['', ...shellLanguages(shell)]) {
-    const menu = menuAmong(state, shell, shell.rootIds.filter((id) => (shellLanguage(Object.hasOwn(shell.nodes, id) ? shell.nodes[id] : undefined) ?? '') === mark));
+    const menu = menuAmong(
+      state,
+      shell,
+      shell.rootIds.filter((id) => (shellLanguage(Object.hasOwn(shell.nodes, id) ? shell.nodes[id] : undefined) ?? '') === mark)
+    );
     if (menu) out.push(mark ? { ...menu, language: mark } : menu);
   }
   return out;
@@ -476,7 +532,11 @@ export function pageShell(state: ProjectState, page: PageDoc, part: 'header' | '
  * of them show it, the version pages in the site's language show first, with its language mark ('' for none). Pages
  * without a language of their own, an entry's, an archive's and the not-found page show that first one.
  */
-export function shellVersions(state: ProjectState, part: 'header' | 'footer', pages: readonly PageDoc[]): Array<{ mark: string; tree: NodeTree; pages: PageDoc[] }> {
+export function shellVersions(
+  state: ProjectState,
+  part: 'header' | 'footer',
+  pages: readonly PageDoc[]
+): Array<{ mark: string; tree: NodeTree; pages: PageDoc[] }> {
   const tree = state.site.shell[part];
   const marks = shellLanguages(tree);
   if (!marks.length) return [{ mark: '', tree, pages: [...pages] }];
@@ -516,7 +576,12 @@ function collectionShellLanguages(state: ProjectState): string[] {
  * archive's page shows it) or any of them shows it, as the not-found page does; and, while any shows it, each
  * translated Home's language's, as the not-found page shows it at a missing address in that Home's section.
  */
-export function websiteShellMarks(state: ProjectState, part: 'header' | 'footer', pages: readonly PageDoc[], elsewhere = false): Set<string> {
+export function websiteShellMarks(
+  state: ProjectState,
+  part: 'header' | 'footer',
+  pages: readonly PageDoc[],
+  elsewhere = false
+): Set<string> {
   const marks = shellLanguages(state.site.shell[part]);
   const site = siteLanguage(state.site);
   const showing = pages.filter((p) => (part === 'header' ? p.showHeader !== false : p.showFooter !== false));
@@ -525,7 +590,8 @@ export function websiteShellMarks(state: ProjectState, part: 'header' | 'footer'
   // An entry's or an archive's page shows the version its collection's language picks.
   if (elsewhere) languages.push(...collectionShellLanguages(state));
   // A translated Home's alone: the default Home has no section of its own, whatever its language.
-  if (showing.length) for (const p of pages) if (p.id !== state.site.homePageId && isHomeVersion(state, p.id)) languages.push(pageLanguage(state.site, p));
+  if (showing.length)
+    for (const p of pages) if (p.id !== state.site.homePageId && isHomeVersion(state, p.id)) languages.push(pageLanguage(state.site, p));
   return new Set(languages.map((l) => shellMarkFor(marks, l, site)));
 }
 
@@ -551,7 +617,10 @@ export function liveShell(state: ProjectState, pages: readonly PageDoc[]): Proje
     if (!unseen.length) continue;
     changed = true;
     const gone = new Set(unseen.flatMap((id) => subtreeIds(tree, id)));
-    out[part] = { rootIds: tree.rootIds.filter((id) => !gone.has(id)), nodes: Object.fromEntries(Object.entries(tree.nodes).filter(([id]) => !gone.has(id))) };
+    out[part] = {
+      rootIds: tree.rootIds.filter((id) => !gone.has(id)),
+      nodes: Object.fromEntries(Object.entries(tree.nodes).filter(([id]) => !gone.has(id)))
+    };
   }
   return changed ? out : null;
 }
@@ -581,7 +650,12 @@ export const shownUnder = (items: ReadonlyArray<unknown>): boolean[] => items.ma
  * and the menu groups links, under the first top-level link to that whole page, after the links already there;
  * otherwise at the end, at the top level.
  */
-export function headerMenuSlot(state: ProjectState, items: ReadonlyArray<Record<string, unknown>>, pageId: string, menu: ShellMenu | null = headerMenu(state)): { index: number; sub: boolean; under?: string } {
+export function headerMenuSlot(
+  state: ProjectState,
+  items: ReadonlyArray<Record<string, unknown>>,
+  pageId: string,
+  menu: ShellMenu | null = headerMenu(state)
+): { index: number; sub: boolean; under?: string } {
   return headerMenuSlotUnder(state, items, pageParents(Object.values(state.pages)).get(pageId) ?? null, menu);
 }
 
@@ -591,7 +665,12 @@ export function headerMenuSlot(state: ProjectState, items: ReadonlyArray<Record<
  * top-level link, so a page deeper than that joins the submenu its section is in (`deep`), beside its parent's link,
  * rather than the top level (#1931).
  */
-export function headerMenuSlotUnder(state: ProjectState, items: ReadonlyArray<Record<string, unknown>>, parentId: string | null, menu: ShellMenu | null = headerMenu(state)): { index: number; sub: boolean; under?: string; deep?: boolean } {
+export function headerMenuSlotUnder(
+  state: ProjectState,
+  items: ReadonlyArray<Record<string, unknown>>,
+  parentId: string | null,
+  menu: ShellMenu | null = headerMenu(state)
+): { index: number; sub: boolean; under?: string; deep?: boolean } {
   const end = { index: items.length, sub: false };
   // `menu` is the menu the items are in: a language's own header's may group links where another's does not.
   if (!menu || !menuGroups(menu.schema) || !parentId) return end;
@@ -619,9 +698,11 @@ export function allTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: No
     { owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, label: 'Header' },
     { owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, label: 'Footer' }
   ];
-  for (const id of state.site.pageOrder) if (state.pages[id]) out.push({ owner: { kind: 'page', id }, tree: state.pages[id], label: state.pages[id].title });
+  for (const id of state.site.pageOrder)
+    if (state.pages[id]) out.push({ owner: { kind: 'page', id }, tree: state.pages[id], label: state.pages[id].title });
   for (const { owner, tree, label } of templateTrees(state)) out.push({ owner, tree, label });
-  for (const def of Object.values(state.components)) if (def.tree) out.push({ owner: { kind: 'component', id: def.id }, tree: def.tree, label: def.name });
+  for (const def of Object.values(state.components))
+    if (def.tree) out.push({ owner: { kind: 'component', id: def.id }, tree: def.tree, label: def.name });
   return out;
 }
 
@@ -630,10 +711,12 @@ export function templateTrees(state: ProjectState): Array<{ owner: OwnerRef; tre
   const out: Array<{ owner: OwnerRef; tree: NodeTree; label: string }> = [];
   for (const id of Object.keys(state.collections ?? {}).sort()) {
     const t = state.collections[id]?.settings?.template;
-    if (t && typeof t === 'object' && t.nodes && typeof t.nodes === 'object' && Array.isArray(t.rootIds)) out.push({ owner: { kind: 'template', id }, tree: t, label: `${state.collections[id].settings.name} layout` });
+    if (t && typeof t === 'object' && t.nodes && typeof t.nodes === 'object' && Array.isArray(t.rootIds))
+      out.push({ owner: { kind: 'template', id }, tree: t, label: `${state.collections[id].settings.name} layout` });
     // Its archive pages' layout, when it has one of its own.
     const a = state.collections[id]?.settings?.archiveTemplate;
-    if (a && typeof a === 'object' && a.nodes && typeof a.nodes === 'object' && Array.isArray(a.rootIds)) out.push({ owner: { kind: 'archive', id }, tree: a, label: `${state.collections[id].settings.name} archive layout` });
+    if (a && typeof a === 'object' && a.nodes && typeof a.nodes === 'object' && Array.isArray(a.rootIds))
+      out.push({ owner: { kind: 'archive', id }, tree: a, label: `${state.collections[id].settings.name} archive layout` });
   }
   return out;
 }
@@ -644,7 +727,8 @@ export function instancesOf(state: ProjectState, definitionId: string): Array<{ 
   for (const t of allTrees(state)) {
     const nodes = Object.values(t.tree.nodes);
     visited += nodes.length;
-    for (const n of nodes) if (n.kind === 'instance' && n.definitionId === definitionId) out.push({ owner: t.owner, node: n, label: t.label });
+    for (const n of nodes)
+      if (n.kind === 'instance' && n.definitionId === definitionId) out.push({ owner: t.owner, node: n, label: t.label });
   }
   if (countWalk) {
     countWalk('instancesOf');
@@ -694,17 +778,26 @@ export function placementContent(state: ProjectState, definitionId: string, ref:
   if (!node || node.kind !== 'instance' || node.definitionId !== definitionId || !def) return null;
   const out: Record<string, unknown> = {};
   const props = node.props && typeof node.props === 'object' ? node.props : {};
-  for (const [name, value] of Object.entries(props)) if (Object.hasOwn(def.properties, name) && value !== undefined && !readsElsewhere(value)) out[name] = value;
-  const sources = node.listSources && typeof node.listSources === 'object' && !Array.isArray(node.listSources) ? node.listSources : undefined;
-  const choices = node.choiceSources && typeof node.choiceSources === 'object' && !Array.isArray(node.choiceSources) ? node.choiceSources : undefined;
-  return { props: out, ...(sources && Object.keys(sources).length ? { listSources: sources } : {}), ...(choices && Object.keys(choices).length ? { choiceSources: choices } : {}), ...(ref.owner.kind === 'page' ? { pageId: ref.owner.id } : {}) };
+  for (const [name, value] of Object.entries(props))
+    if (Object.hasOwn(def.properties, name) && value !== undefined && !readsElsewhere(value)) out[name] = value;
+  const sources =
+    node.listSources && typeof node.listSources === 'object' && !Array.isArray(node.listSources) ? node.listSources : undefined;
+  const choices =
+    node.choiceSources && typeof node.choiceSources === 'object' && !Array.isArray(node.choiceSources) ? node.choiceSources : undefined;
+  return {
+    props: out,
+    ...(sources && Object.keys(sources).length ? { listSources: sources } : {}),
+    ...(choices && Object.keys(choices).length ? { choiceSources: choices } : {}),
+    ...(ref.owner.kind === 'page' ? { pageId: ref.owner.id } : {})
+  };
 }
 
 /** How many times each definition is placed, counted the way `instancesOf` counts, in one pass over the project. */
 export function placementCounts(state: ProjectState): Record<string, number> {
   // No prototype, so a definition ID such as "constructor" counts from zero like any other.
   const out: Record<string, number> = Object.create(null);
-  for (const t of allTrees(state)) for (const n of Object.values(t.tree.nodes)) if (n.kind === 'instance') out[n.definitionId] = (out[n.definitionId] ?? 0) + 1;
+  for (const t of allTrees(state))
+    for (const n of Object.values(t.tree.nodes)) if (n.kind === 'instance') out[n.definitionId] = (out[n.definitionId] ?? 0) + 1;
   return out;
 }
 
@@ -787,12 +880,16 @@ export function anchorsInUse(state: ProjectState, owner: OwnerRef, exceptNodeId?
       : [
           state.site.shell.header,
           state.site.shell.footer,
-          ...(owner.kind === 'page' || owner.kind === 'template' ? [getTree(state, owner)] : [...Object.values(state.pages), ...templateTrees(state).map((t) => t.tree)])
+          ...(owner.kind === 'page' || owner.kind === 'template'
+            ? [getTree(state, owner)]
+            : [...Object.values(state.pages), ...templateTrees(state).map((t) => t.tree)])
         ];
   const out = new Set(RESERVED_ANCHORS);
   // In the shared header or footer, an anchor of a language's own version never meets one no page shows beside it.
   const apart = owner.kind === 'shell' && exceptNodeId ? shellNodesApart(state, owner.id as 'header' | 'footer', exceptNodeId) : null;
-  for (const t of trees) for (const n of Object.values(t.nodes)) if (n.anchor && !(t === getTree(state, owner) && n.id === exceptNodeId) && !apart?.has(n.id)) out.add(n.anchor);
+  for (const t of trees)
+    for (const n of Object.values(t.nodes))
+      if (n.anchor && !(t === getTree(state, owner) && n.id === exceptNodeId) && !apart?.has(n.id)) out.add(n.anchor);
   return out;
 }
 
@@ -815,7 +912,8 @@ function shellNodesApart(state: ProjectState, part: 'header' | 'footer', nodeId:
   if (at === null) return out;
   const mine = shownIn(parts[part], at);
   for (const tree of [parts.header, parts.footer])
-    for (const root of tree.rootIds) if (![...shownIn(tree, root)].some((l) => mine.has(l))) for (const id of subtreeIds(tree, root)) out.add(id);
+    for (const root of tree.rootIds)
+      if (![...shownIn(tree, root)].some((l) => mine.has(l))) for (const id of subtreeIds(tree, root)) out.add(id);
   return out;
 }
 
@@ -901,7 +999,8 @@ export const SO_APPEAR_DELAY_ATTR = /(?<![\w-])data-appear-delay\s*=\s*\{\s*so_a
  */
 export function entranceModifiers(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): { from: boolean; delay: boolean } {
   if (!def || depth > 10 || !entranceCapable(state, def)) return { from: false, delay: false };
-  if (def.kind === 'code') return { from: placedBeside(def.source, SO_APPEAR_FROM_ATTR), delay: placedBeside(def.source, SO_APPEAR_DELAY_ATTR) };
+  if (def.kind === 'code')
+    return { from: placedBeside(def.source, SO_APPEAR_FROM_ATTR), delay: placedBeside(def.source, SO_APPEAR_DELAY_ATTR) };
   const root = def.tree?.nodes[def.tree.rootIds[0]];
   // A root heading takes its placement's entrance as any root does, a lift and its direction included.
   return root?.kind === 'instance' ? entranceModifiers(state, state.components[root.definitionId], depth + 1) : { from: true, delay: true };
@@ -914,7 +1013,9 @@ export function entranceModifiers(state: ProjectState, def: ComponentDefinition 
 function placedBeside(source: string | undefined, attr: RegExp): boolean {
   // An opening tag, its attribute expressions (`{a > b}`) included; markup commented out places nothing.
   const markup = (source ?? '').replace(/<!--[\s\S]*?-->/g, '');
-  return [...markup.matchAll(/<[A-Za-z](?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*>/g)].some(([tag]) => SO_APPEAR_ATTR.test(tag) && attr.test(tag));
+  return [...markup.matchAll(/<[A-Za-z](?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*>/g)].some(
+    ([tag]) => SO_APPEAR_ATTR.test(tag) && attr.test(tag)
+  );
 }
 
 /** Whether code places its placement's lift direction (`so_appear_from`) beside its entrance. */
@@ -926,7 +1027,11 @@ export const codeTakesDelay = (source: string | undefined): boolean => placedBes
  * What a design chooses for its root's lift direction and wait, which a placement shows unless it chooses its own:
  * its root's own, else, for a root that places another design, that placement's or its design's, each on its own.
  */
-export function designModifiers(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): { from?: AppearFrom; delay?: AppearDelay } {
+export function designModifiers(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  depth = 0
+): { from?: AppearFrom; delay?: AppearDelay } {
   if (!def || def.kind !== 'managed' || !def.tree || depth > 10) return {};
   const root = def.tree.nodes[def.tree.rootIds[0]];
   if (root?.kind === 'text') return isAppearDelay(root.appearDelay) ? { delay: root.appearDelay } : {};

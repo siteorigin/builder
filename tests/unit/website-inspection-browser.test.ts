@@ -13,7 +13,13 @@ import { chromium, type Browser, type BrowserContext, type CDPSession } from 'pl
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CdpPage } from '../../src/main/review-shot';
-import { inspectWebsitePage, PICTURE_MAX_BYTES, PICTURE_MAX_HEIGHT, PICTURE_MAX_WIDTH, type WebsiteInspectionOptions } from '../../src/main/website-inspection';
+import {
+  inspectWebsitePage,
+  PICTURE_MAX_BYTES,
+  PICTURE_MAX_HEIGHT,
+  PICTURE_MAX_WIDTH,
+  type WebsiteInspectionOptions
+} from '../../src/main/website-inspection';
 import { startPublicProxy, type PublicProxy } from '../../src/main/public-proxy';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -73,35 +79,61 @@ beforeAll(async () => {
     if (path === '/never') return; // never answers
     if (path === '/hang.png' || path === '/hang.js') return; // never answers
     if (path === '/blocking')
-      return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Blocking</title><body style="background:#f1ede4"><h1>Before the script</h1><script src="/hang.js"></script><p>Never parsed.</p></body>');
+      return void res
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(
+          '<!doctype html><title>Blocking</title><body style="background:#f1ede4"><h1>Before the script</h1><script src="/hang.js"></script><p>Never parsed.</p></body>'
+        );
     if (path === '/cut') {
       res.writeHead(200, { 'content-type': 'text/html' });
-      res.write('<!doctype html><title>Cut</title><body style="margin:0;background:#123123;color:#ffffff"><h1>Half a page</h1>' + '<p>Words.</p>'.repeat(400));
+      res.write(
+        '<!doctype html><title>Cut</title><body style="margin:0;background:#123123;color:#ffffff"><h1>Half a page</h1>' +
+          '<p>Words.</p>'.repeat(400)
+      );
       return void setTimeout(() => res.socket?.destroy(), 150);
     }
     if (path === '/layout')
       return void res
         .writeHead(200, { 'content-type': 'text/html' })
-        .end('<!doctype html><title>Layout</title><body style="margin:0"><main><div style="background:#fafafa"><section style="background:#0b1f3a;color:#fff;height:400px"><h1>Hero</h1></section><section style="background:#f1ede4;height:300px"><h2>About</h2></section><section style="background:#2e7d32;color:#fff;height:300px"><h2>Join</h2></section></div></main></body>');
+        .end(
+          '<!doctype html><title>Layout</title><body style="margin:0"><main><div style="background:#fafafa"><section style="background:#0b1f3a;color:#fff;height:400px"><h1>Hero</h1></section><section style="background:#f1ede4;height:300px"><h2>About</h2></section><section style="background:#2e7d32;color:#fff;height:300px"><h2>Join</h2></section></div></main></body>'
+        );
     if (path === '/decorated')
       return void res
         .writeHead(200, { 'content-type': 'text/html' })
-        .end('<!doctype html><title>Decorated</title><body style="margin:0"><main><div style="background:#fafafa;position:relative"><div style="position:absolute;inset:0;border:1px solid #ddd"><span>Grid</span></div><section style="background:#0b1f3a;color:#fff;height:400px"><h1>Hero</h1></section><section style="background:#f1ede4;height:400px"><h2>About</h2></section></div></main></body>');
+        .end(
+          '<!doctype html><title>Decorated</title><body style="margin:0"><main><div style="background:#fafafa;position:relative"><div style="position:absolute;inset:0;border:1px solid #ddd"><span>Grid</span></div><section style="background:#0b1f3a;color:#fff;height:400px"><h1>Hero</h1></section><section style="background:#f1ede4;height:400px"><h2>About</h2></section></div></main></body>'
+        );
     if (path === '/columns')
       return void res
         .writeHead(200, { 'content-type': 'text/html' })
-        .end('<!doctype html><title>Columns</title><body style="margin:0"><main><div style="background:linear-gradient(90deg,#0b1f3a,#1d4e89);display:flex;color:#fff"><div style="width:640px;height:420px"><h1>Left</h1></div><div style="width:640px;height:420px"><p>Right</p></div></div></main></body>');
+        .end(
+          '<!doctype html><title>Columns</title><body style="margin:0"><main><div style="background:linear-gradient(90deg,#0b1f3a,#1d4e89);display:flex;color:#fff"><div style="width:640px;height:420px"><h1>Left</h1></div><div style="width:640px;height:420px"><p>Right</p></div></div></main></body>'
+        );
     if (path === '/wrapped')
       return void res
         .writeHead(200, { 'content-type': 'text/html' })
-        .end('<!doctype html><title>Wrapped</title><body style="margin:0;background:#ffffff"><main><div style="background:#0b1f3a;color:#ffffff;padding:120px 40px;min-height:500px"><h1 style="margin:0">One band</h1><p>Its only child of main, painted dark.</p></div></main></body>');
-    if (path === '/held') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Held</title><p>The picture below never arrives, so this page never finishes loading.</p><img src="/hang.png">');
+        .end(
+          '<!doctype html><title>Wrapped</title><body style="margin:0;background:#ffffff"><main><div style="background:#0b1f3a;color:#ffffff;padding:120px 40px;min-height:500px"><h1 style="margin:0">One band</h1><p>Its only child of main, painted dark.</p></div></main></body>'
+        );
+    if (path === '/held')
+      return void res
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(
+          '<!doctype html><title>Held</title><p>The picture below never arrives, so this page never finishes loading.</p><img src="/hang.png">'
+        );
     if (path === '/endless')
       return void res
         .writeHead(200, { 'content-type': 'text/html' })
-        .end('<!doctype html><title>Endless</title><body style="margin:0"><div id="feed"></div><script>const feed = document.getElementById("feed"); const more = () => { const d = document.createElement("div"); d.style.height = "1200px"; d.style.background = "#" + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0"); feed.append(d); }; more(); more(); addEventListener("scroll", more);</script></body>');
+        .end(
+          '<!doctype html><title>Endless</title><body style="margin:0"><div id="feed"></div><script>const feed = document.getElementById("feed"); const more = () => { const d = document.createElement("div"); d.style.height = "1200px"; d.style.background = "#" + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0"); feed.append(d); }; more(); more(); addEventListener("scroll", more);</script></body>'
+        );
     if (path === '/private')
-      return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Private</title><body style="background:#123456"><p>A page whose picture sits on a private address.</p><img src="http://intranet.example.org/secret.png"></body>');
+      return void res
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end(
+          '<!doctype html><title>Private</title><body style="background:#123456"><p>A page whose picture sits on a private address.</p><img src="http://intranet.example.org/secret.png"></body>'
+        );
     res.writeHead(404).end();
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -120,7 +152,14 @@ async function session(context: BrowserContext): Promise<CdpPage> {
   const p = await context.newPage();
   const s: CDPSession = await context.newCDPSession(p);
   const listeners = new Set<(method: string, params: Record<string, unknown>) => void>();
-  const events = ['Network.requestWillBeSent', 'Network.responseReceived', 'Network.loadingFinished', 'Network.loadingFailed', 'Page.loadEventFired', 'Page.domContentEventFired'] as const;
+  const events = [
+    'Network.requestWillBeSent',
+    'Network.responseReceived',
+    'Network.loadingFinished',
+    'Network.loadingFailed',
+    'Page.loadEventFired',
+    'Page.domContentEventFired'
+  ] as const;
   for (const name of events) s.on(name, (params: unknown) => listeners.forEach((l) => l(name, params as Record<string, unknown>)));
   return {
     send: (method, params) => s.send(method as 'Page.enable', params as never),
@@ -159,14 +198,27 @@ describe.skipIf(!browserInstalled)('a website inspected in Chromium', () => {
     expect(design.fonts.loaded).toContain('Fixture Sans');
     expect(design.fonts).toMatchObject({ body: 'Fixture Sans', headings: 'Fixture Sans' });
     expect(design.type.body).toMatchObject({ family: 'Fixture Sans', size: 17, lineHeight: '1.60', color: '#333333' });
-    expect(design.type.headings.h1).toMatchObject({ size: 56, weight: 700, count: 1, color: '#ffffff', sample: 'Architecture with a sense of place' });
+    expect(design.type.headings.h1).toMatchObject({
+      size: 56,
+      weight: 700,
+      count: 1,
+      color: '#ffffff',
+      sample: 'Architecture with a sense of place'
+    });
     expect(design.type.headings.h2).toMatchObject({ size: 36, weight: 600 });
     expect(design.buttons[0]).toMatchObject({ background: '#e4572e', text: '#ffffff', radius: '6px', sample: 'Start a project' });
 
     const [header, hero, ...rest] = design.surfaces;
     // A transparent header over the hero shows the hero's dark blue, so its white links read on it.
     expect(header).toMatchObject({ role: 'header', pinned: true, transparent: true, dark: true, text: '#ffffff' });
-    expect(hero).toMatchObject({ role: 'hero', top: 0, dark: true, gradient: { kind: 'linear', colors: ['#0b1f3a', '#1d4e89'] }, text: '#ffffff', heading: 'Architecture with a sense of place' });
+    expect(hero).toMatchObject({
+      role: 'hero',
+      top: 0,
+      dark: true,
+      gradient: { kind: 'linear', colors: ['#0b1f3a', '#1d4e89'] },
+      text: '#ffffff',
+      heading: 'Architecture with a sense of place'
+    });
     const named = (heading: string) => rest.find((s) => s.heading === heading);
     expect(named('Our practice')).toMatchObject({ role: 'section', background: '#ffffff', dark: false });
     // Shown only once scrolled into view, and only there because the page was scrolled through.
@@ -278,7 +330,12 @@ describe.skipIf(!browserInstalled)('a website reached only through the public pr
   beforeAll(async () => {
     // The fixture site stands in for a public one: its name resolves to this computer, which the test allows alone.
     proxy = await startPublicProxy({
-      lookup: async (host) => (host === 'kloof.example.org' ? [{ address: '127.0.0.1' }] : host === 'intranet.example.org' ? [{ address: '10.0.0.9' }] : Promise.reject(new Error('ENOTFOUND'))),
+      lookup: async (host) =>
+        host === 'kloof.example.org'
+          ? [{ address: '127.0.0.1' }]
+          : host === 'intranet.example.org'
+            ? [{ address: '10.0.0.9' }]
+            : Promise.reject(new Error('ENOTFOUND')),
       allow: (ip) => ip === '127.0.0.1',
       connect: (ip, p) => {
         dials.push(`${ip}:${p}`);
@@ -289,7 +346,11 @@ describe.skipIf(!browserInstalled)('a website reached only through the public pr
   afterAll(async () => proxy?.close());
 
   it('loads the page through the proxy and never connects to a picture on a private address', async () => {
-    const result = await inspect(`http://kloof.example.org:${port()}/private`, { picture: false }, { proxy: { server: `socks5://127.0.0.1:${proxy.port}`, bypass: '<-loopback>' } });
+    const result = await inspect(
+      `http://kloof.example.org:${port()}/private`,
+      { picture: false },
+      { proxy: { server: `socks5://127.0.0.1:${proxy.port}`, bypass: '<-loopback>' } }
+    );
     expect(result).toMatchObject({ ok: true, design: { title: 'Private', colors: { background: '#123456' } } });
     if (result.ok) expect(result.notes.join(' ')).toContain('could not be loaded or were refused');
     expect(dials.length).toBeGreaterThan(0);
@@ -298,7 +359,11 @@ describe.skipIf(!browserInstalled)('a website reached only through the public pr
   });
 
   it('refuses a page whose own address is on this computer', async () => {
-    const result = await inspect(`http://127.0.0.2:${port()}/`, { picture: false, timeoutMs: 8000 }, { proxy: { server: `socks5://127.0.0.1:${proxy.port}`, bypass: '<-loopback>' } });
+    const result = await inspect(
+      `http://127.0.0.2:${port()}/`,
+      { picture: false, timeoutMs: 8000 },
+      { proxy: { server: `socks5://127.0.0.1:${proxy.port}`, bypass: '<-loopback>' } }
+    );
     expect(result).toMatchObject({ ok: false, reason: 'blocked' });
   });
 });

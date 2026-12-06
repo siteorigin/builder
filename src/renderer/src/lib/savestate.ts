@@ -17,7 +17,16 @@ export function runPhase(runStatus: RunStatus | null): 'working' | 'asking' | 'c
  * Where the toolbar's save state settles. `failed`: a save failed, and none has succeeded since. `stopping`: the AI is
  * being stopped to apply a held edit. `handoff`: a held edit is being checked or saved. `held`: one waits for the author.
  */
-export function settledState(s: { failed?: boolean; conflict: boolean; runStatus: RunStatus | null; stopping: boolean; handoff: boolean; held: boolean; drafting: boolean; pending: boolean }): SaveStatus {
+export function settledState(s: {
+  failed?: boolean;
+  conflict: boolean;
+  runStatus: RunStatus | null;
+  stopping: boolean;
+  handoff: boolean;
+  held: boolean;
+  drafting: boolean;
+  pending: boolean;
+}): SaveStatus {
   // Leads every other state: until a save succeeds again, what is on screen is not what is on disk.
   if (s.failed) return 'failed';
   if (s.conflict) return 'conflict';

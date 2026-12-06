@@ -39,7 +39,10 @@ export function sampleSelection(els, boxes) {
   const x = (Math.max(0, b.x) + Math.min(w, b.x + b.width)) / 2;
   const hit = innermost(document.elementFromPoint(x, y));
   const hb = hit && hit !== el && el.contains(hit) ? rectOf(hit) : null;
-  const landmark = hb && hb.height > 0 && hb.y <= y && y <= hb.y + hb.height && hb.x <= x && x <= hb.x + hb.width ? { el: hit, desc: descOf(hit), depth: (y - hb.y) / hb.height } : null;
+  const landmark =
+    hb && hb.height > 0 && hb.y <= y && y <= hb.y + hb.height && hb.x <= x && x <= hb.x + hb.width
+      ? { el: hit, desc: descOf(hit), depth: (y - hb.y) / hb.height }
+      : null;
   keepSample = { ...base, at: y / h, depth: (y - b.y) / b.height, landmark };
 }
 /** The page changed width (`widthChanged`, from `before`) or only height: hold the point the selection showed at the last width. */
@@ -52,7 +55,8 @@ export function holdSelection(widthChanged, before) {
   // Still settling from the last width (a drag through many): the same point is kept. What the browser does to the
   // scroll position for the new width (keeping its own place) is not the author scrolling.
   if (bridge.keepHold && now <= bridge.keepHold.until) Object.assign(bridge.keepHold, { until: now + KEEP_MS, last: null });
-  else if (keepSample && keepSample.width === before && sameDesc(keepSample.desc, bridge.selected)) bridge.keepHold = { ...keepSample, until: now + KEEP_MS, last: null };
+  else if (keepSample && keepSample.width === before && sameDesc(keepSample.desc, bridge.selected))
+    bridge.keepHold = { ...keepSample, until: now + KEEP_MS, last: null };
   else bridge.keepHold = null;
 }
 /** The selection's element the hold is about: the same one while it is on the page, else the one rendered in its place. */
@@ -77,7 +81,14 @@ export function keepInView() {
   if (!k) return;
   // The list item open in the inspector is brought into view by its own reveal, and an element the editor just asked
   // to show by that scroll's own hold (what showed before it was asked for is not the point to keep).
-  if (performance.now() > k.until || bridge.mode !== 'edit' || bridge.editing || bridge.reveal || bridge.shownHold || !sameDesc(k.desc, bridge.selected)) {
+  if (
+    performance.now() > k.until ||
+    bridge.mode !== 'edit' ||
+    bridge.editing ||
+    bridge.reveal ||
+    bridge.shownHold ||
+    !sameDesc(k.desc, bridge.selected)
+  ) {
     bridge.keepHold = null;
     return;
   }
@@ -124,13 +135,18 @@ export function installKeepInView() {
   // means what showed before may be gone by the next change of width: it is measured afresh. A click or a key alone (a
   // shortcut to the command menu, then a width from it) leaves what shows as it is.
   for (const type of ['wheel', 'touchstart']) {
-    window.addEventListener(type, () => {
-      stopKeeping();
-      // A reveal still waiting for its item to show (its list hidden) no longer scrolls the page to it: the author has
-      // gone elsewhere. The item is still brought into its sideways list once that shows.
-      if (bridge.revealScroll) bridge.revealScroll = false;
-      if (bridge.selected) scheduleRects();
-    }, { capture: true, passive: true });
+    window.addEventListener(
+      type,
+      () => {
+        stopKeeping();
+        // A reveal still waiting for its item to show (its list hidden) no longer scrolls the page to it: the author has
+        // gone elsewhere. The item is still brought into its sideways list once that shows.
+        if (bridge.revealScroll) bridge.revealScroll = false;
+        if (bridge.selected) scheduleRects();
+      },
+      { capture: true, passive: true }
+    );
   }
-  for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => (bridge.keepHold = null), { capture: true, passive: true });
+  for (const type of ['pointerdown', 'keydown'])
+    window.addEventListener(type, () => (bridge.keepHold = null), { capture: true, passive: true });
 }

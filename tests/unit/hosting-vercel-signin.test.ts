@@ -27,7 +27,16 @@ vi.mock('electron', () => ({
 
 const { Controller } = await import('../../src/main/controller');
 const { createVercelAdapter, VERCEL_API } = await import('../../src/main/hosting/vercel');
-const { createVercelOAuth, VERCEL_OAUTH, VERCEL_OAUTH_AUTHORIZE_URL, VERCEL_OAUTH_CALLBACK_PATH, VERCEL_OAUTH_REVOKE_URL, VERCEL_OAUTH_SCOPE, VERCEL_OAUTH_TOKEN_URL, vercelOAuthReady } = await import('../../src/main/hosting/vercel-oauth');
+const {
+  createVercelOAuth,
+  VERCEL_OAUTH,
+  VERCEL_OAUTH_AUTHORIZE_URL,
+  VERCEL_OAUTH_CALLBACK_PATH,
+  VERCEL_OAUTH_REVOKE_URL,
+  VERCEL_OAUTH_SCOPE,
+  VERCEL_OAUTH_TOKEN_URL,
+  vercelOAuthReady
+} = await import('../../src/main/hosting/vercel-oauth');
 const { HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../src/main/hosting/credentials');
 type VercelOAuthConfig = import('../../src/main/hosting/vercel-oauth').VercelOAuthConfig;
 
@@ -94,7 +103,8 @@ const browse = (url: string) =>
     req.end();
   });
 
-const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 /**
  * Sign in with Vercel, as a public client meets it: the authorize page gives a code for the redirect, client and
@@ -132,7 +142,14 @@ function fakeVercelSignIn(o: { expiresIn?: number } = {}) {
     oauth.refresh.add(refresh);
     oauth.access.add(access);
     // An ID token, which the app never keeps.
-    return { access_token: access, refresh_token: refresh, id_token: `eyJ.id_token_${n}.sig`, expires_in: oauth.expiresIn, token_type: 'Bearer', scope: VERCEL_OAUTH_SCOPE };
+    return {
+      access_token: access,
+      refresh_token: refresh,
+      id_token: `eyJ.id_token_${n}.sig`,
+      expires_in: oauth.expiresIn,
+      token_type: 'Bearer',
+      scope: VERCEL_OAUTH_SCOPE
+    };
   };
   const fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -140,10 +157,14 @@ function fakeVercelSignIn(o: { expiresIn?: number } = {}) {
       const u = new URL(url);
       const auth = new Headers(init?.headers).get('authorization');
       oauth.api.push({ path: `${u.pathname}${u.search}`, auth });
-      if (oauth.apiRefuses || !auth || !oauth.access.has(auth.replace(/^Bearer /, ''))) return json(401, { error: { code: 'forbidden', message: 'Not authorized' } });
-      if (u.pathname === '/v2/user') return json(200, { user: { id: 'user_sam', username: 'sam', name: 'Sam Example', defaultTeamId: 'team_sam' } });
-      if (u.pathname === '/v2/teams') return json(200, { teams: [{ id: 'team_sam', slug: 'sam', name: 'Sam’s projects' }], pagination: { next: null } });
-      if (u.pathname === '/v10/projects') return json(200, { projects: [{ id: 'prj_books', name: 'bookshop' }], pagination: { next: null } });
+      if (oauth.apiRefuses || !auth || !oauth.access.has(auth.replace(/^Bearer /, '')))
+        return json(401, { error: { code: 'forbidden', message: 'Not authorized' } });
+      if (u.pathname === '/v2/user')
+        return json(200, { user: { id: 'user_sam', username: 'sam', name: 'Sam Example', defaultTeamId: 'team_sam' } });
+      if (u.pathname === '/v2/teams')
+        return json(200, { teams: [{ id: 'team_sam', slug: 'sam', name: 'Sam’s projects' }], pagination: { next: null } });
+      if (u.pathname === '/v10/projects')
+        return json(200, { projects: [{ id: 'prj_books', name: 'bookshop' }], pagination: { next: null } });
       return json(404, { error: { code: 'not_found' } });
     }
     expect(init?.method).toBe('POST');
@@ -165,7 +186,12 @@ function fakeVercelSignIn(o: { expiresIn?: number } = {}) {
       const c = codes.get(form.code);
       codes.delete(form.code);
       if (!c || c.redirectUri !== form.redirect_uri || c.clientId !== form.client_id) return json(400, { error: 'invalid_grant' });
-      if (createHash('sha256').update(form.code_verifier ?? '').digest('base64url') !== c.challenge) return json(400, { error: 'invalid_grant' });
+      if (
+        createHash('sha256')
+          .update(form.code_verifier ?? '')
+          .digest('base64url') !== c.challenge
+      )
+        return json(400, { error: 'invalid_grant' });
       return json(200, issue());
     }
     if (form.grant_type === 'refresh_token') {
@@ -208,7 +234,9 @@ function signInController(ports: number[], o: { expiresIn?: number; config?: Par
   const c = new Controller(() => null);
   controllers.push(c);
   const config: VercelOAuthConfig = { enabled: true, clientId: CLIENT_ID, ports, ...o.config };
-  c.hostingProviders = { vercel: createVercelAdapter({ fetch: (url, init) => fake.fetch(url, init), oauth: config, sleep: async () => undefined }) };
+  c.hostingProviders = {
+    vercel: createVercelAdapter({ fetch: (url, init) => fake.fetch(url, init), oauth: config, sleep: async () => undefined })
+  };
   c.hostingOpenBrowser = fake.openBrowser;
   return { c, ...fake };
 }
@@ -219,12 +247,20 @@ describe('signing in to Vercel through the browser', () => {
   it('opens Vercel’s authorize page with PKCE S256, trades the code the browser brings back, and keeps a Vercel sign-in for the account it reaches', async () => {
     const ports = await freePorts(2);
     const { c, oauth } = signInController(ports);
-    expect((await c.hostingStatus()) as unknown).toMatchObject({ ok: true, connections: expect.arrayContaining([expect.objectContaining({ provider: 'vercel', browserSignIn: true, connected: false })]) });
+    expect((await c.hostingStatus()) as unknown).toMatchObject({
+      ok: true,
+      connections: expect.arrayContaining([expect.objectContaining({ provider: 'vercel', browserSignIn: true, connected: false })])
+    });
 
     const result = await c.hostingSignIn('vercel');
     expect(result).toEqual({
       ok: true,
-      connection: expect.objectContaining({ provider: 'vercel', connected: true, accounts: [{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), name: 'Sam’s projects', method: 'oauth' }], browserSignIn: true }),
+      connection: expect.objectContaining({
+        provider: 'vercel',
+        connected: true,
+        accounts: [{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), name: 'Sam’s projects', method: 'oauth' }],
+        browserSignIn: true
+      }),
       connectionId: expect.stringMatching(/^hc_[0-9a-f]{24}$/),
       accounts: [{ id: 'team_sam', name: 'Sam’s projects' }]
     });
@@ -243,7 +279,15 @@ describe('signing in to Vercel through the browser', () => {
     expect(q.get('state')).toMatch(/^[A-Za-z0-9_-]{32,}$/);
     expect(q.has('code_verifier')).toBe(false);
     // Traded once, as a public client trades it: no secret, the same redirect, and the verifier.
-    expect(oauth.tokenRequests).toEqual([{ grant_type: 'authorization_code', code: expect.any(String), redirect_uri: q.get('redirect_uri'), client_id: CLIENT_ID, code_verifier: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) }]);
+    expect(oauth.tokenRequests).toEqual([
+      {
+        grant_type: 'authorization_code',
+        code: expect.any(String),
+        redirect_uri: q.get('redirect_uri'),
+        client_id: CLIENT_ID,
+        code_verifier: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/)
+      }
+    ]);
     expect(oauth.tokenRequests[0]).not.toHaveProperty('client_secret');
     // Its account was read with the access token, as a pasted token's is.
     expect(oauth.api.some((r) => r.path === '/v2/user' && r.auth === 'Bearer vca_issued_1_a1b2c3d4e5f6a7b8c9d0')).toBe(true);
@@ -252,7 +296,19 @@ describe('signing in to Vercel through the browser', () => {
 
     // Kept in the user's own 0600 file as a Vercel sign-in, with its refresh token and expiry, never the ID token.
     const kept = JSON.parse(fileText()).connections;
-    expect(kept).toEqual([{ id: expect.any(String), provider: 'vercel', accountName: 'Sam’s projects', auth: { kind: 'vercel-oauth', accessToken: 'vca_issued_1_a1b2c3d4e5f6a7b8c9d0', refreshToken: 'vcr_issued_1_f9e8d7c6b5a4f3e2d1c0', expiresAt: expect.any(Number) } }]);
+    expect(kept).toEqual([
+      {
+        id: expect.any(String),
+        provider: 'vercel',
+        accountName: 'Sam’s projects',
+        auth: {
+          kind: 'vercel-oauth',
+          accessToken: 'vca_issued_1_a1b2c3d4e5f6a7b8c9d0',
+          refreshToken: 'vcr_issued_1_f9e8d7c6b5a4f3e2d1c0',
+          expiresAt: expect.any(Number)
+        }
+      }
+    ]);
     expect(kept[0].auth.expiresAt).toBeGreaterThan(Date.now() + 3500_000);
     expect(fileText()).not.toMatch(/id_token/);
     if (process.platform !== 'win32') expect(statSync(join(env.userData, HOSTING_CREDENTIALS_FILE)).mode & 0o777).toBe(0o600);
@@ -289,7 +345,11 @@ describe('signing in to Vercel through the browser', () => {
     const refused = await c.hostingSignIn('vercel');
     expect(refused).toEqual({ ok: false, code: 'auth-rejected', message: 'Vercel did not accept the sign-in. Sign in to Vercel again.' });
     oauth.tokenHook = async () => json(503, { error: 'temporarily_unavailable' });
-    expect(await c.hostingSignIn('vercel')).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not finish the sign-in just now/) });
+    expect(await c.hostingSignIn('vercel')).toMatchObject({
+      ok: false,
+      code: 'failed',
+      message: expect.stringMatching(/could not finish the sign-in just now/)
+    });
     for (const answer of [
       // No refresh token: a sign-in that could not be renewed in an hour is not kept.
       { access_token: 'vca_x_0123456789abcdef', expires_in: 3600, token_type: 'Bearer' },
@@ -300,7 +360,11 @@ describe('signing in to Vercel through the browser', () => {
       { access_token: 'short', refresh_token: 'vcr_x_0123456789abcdef', expires_in: 3600, token_type: 'Bearer' }
     ]) {
       oauth.tokenHook = async () => json(200, answer);
-      expect(await c.hostingSignIn('vercel')).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not be read/) });
+      expect(await c.hostingSignIn('vercel')).toMatchObject({
+        ok: false,
+        code: 'failed',
+        message: expect.stringMatching(/could not be read/)
+      });
     }
     expect(await c.hostingCredentials.list()).toEqual([]);
     expect(JSON.stringify(refused)).not.toMatch(/secret-detail|vca_leaked/);
@@ -317,7 +381,12 @@ describe('signing in to Vercel through the browser', () => {
     const busy = await freePorts(2);
     for (const p of busy) await occupy(p);
     const other = signInController(busy);
-    expect(await other.c.hostingSignIn('vercel')).toEqual({ ok: false, code: 'unavailable', message: expect.stringMatching(/every port.*API token/), fallbackUrl: VERCEL_TOKENS_URL });
+    expect(await other.c.hostingSignIn('vercel')).toEqual({
+      ok: false,
+      code: 'unavailable',
+      message: expect.stringMatching(/every port.*API token/),
+      fallbackUrl: VERCEL_TOKENS_URL
+    });
     expect(other.oauth.opened).toEqual([]);
   });
 
@@ -337,8 +406,17 @@ describe('signing in to Vercel through the browser', () => {
     expect(await waiting).toMatchObject({ ok: false, code: 'cancelled' });
     // The exchange is never cut off: a grant it brings is ended rather than left live.
     expect(aborted).toBe(false);
-    answer(json(200, { access_token: 'vca_late_0123456789abcdef', refresh_token: 'vcr_late_0123456789abcdef', expires_in: 3600, token_type: 'bearer' }));
-    await vi.waitFor(() => expect(oauth.revoked).toEqual([{ token: 'vcr_late_0123456789abcdef', token_type_hint: 'refresh_token', client_id: CLIENT_ID }]));
+    answer(
+      json(200, {
+        access_token: 'vca_late_0123456789abcdef',
+        refresh_token: 'vcr_late_0123456789abcdef',
+        expires_in: 3600,
+        token_type: 'bearer'
+      })
+    );
+    await vi.waitFor(() =>
+      expect(oauth.revoked).toEqual([{ token: 'vcr_late_0123456789abcdef', token_type_hint: 'refresh_token', client_id: CLIENT_ID }])
+    );
     expect(await c.hostingCredentials.list()).toEqual([]);
   });
 
@@ -349,7 +427,11 @@ describe('signing in to Vercel through the browser', () => {
     oauth.apiRefuses = true;
     expect(await c.hostingSignIn('vercel')).toMatchObject({ ok: false, code: 'auth-rejected' });
     expect(await c.hostingCredentials.list()).toEqual([]);
-    await vi.waitFor(() => expect(oauth.revoked).toEqual([{ token: 'vcr_issued_1_f9e8d7c6b5a4f3e2d1c0', token_type_hint: 'refresh_token', client_id: CLIENT_ID }]));
+    await vi.waitFor(() =>
+      expect(oauth.revoked).toEqual([
+        { token: 'vcr_issued_1_f9e8d7c6b5a4f3e2d1c0', token_type_hint: 'refresh_token', client_id: CLIENT_ID }
+      ])
+    );
   });
 
   it('renews the sign-in once for every caller that needs it, keeping the rotated refresh token, and asks to sign in again once Vercel refuses it', async () => {
@@ -360,13 +442,29 @@ describe('signing in to Vercel through the browser', () => {
     oauth.expiresIn = 3600;
     const [conn] = await c.hostingCredentials.list();
     // Three callers at once share one renewal: a rotated refresh token is sent once.
-    const all = await Promise.all([c.hostingCredentials.access(conn.id), c.hostingCredentials.access(conn.id, { provider: 'vercel' }), c.hostingCredentials.access(conn.id)]);
-    for (const renewed of all) expect(renewed).toEqual({ ok: true, token: 'vca_issued_2_a1b2c3d4e5f6a7b8c9d0', expiresAt: expect.any(Number), method: 'oauth' });
-    expect(oauth.tokenRequests.slice(1)).toEqual([{ grant_type: 'refresh_token', refresh_token: 'vcr_issued_1_f9e8d7c6b5a4f3e2d1c0', client_id: CLIENT_ID }]);
-    expect(JSON.parse(fileText()).connections[0].auth).toEqual({ kind: 'vercel-oauth', accessToken: 'vca_issued_2_a1b2c3d4e5f6a7b8c9d0', refreshToken: 'vcr_issued_2_f9e8d7c6b5a4f3e2d1c0', expiresAt: expect.any(Number) });
+    const all = await Promise.all([
+      c.hostingCredentials.access(conn.id),
+      c.hostingCredentials.access(conn.id, { provider: 'vercel' }),
+      c.hostingCredentials.access(conn.id)
+    ]);
+    for (const renewed of all)
+      expect(renewed).toEqual({ ok: true, token: 'vca_issued_2_a1b2c3d4e5f6a7b8c9d0', expiresAt: expect.any(Number), method: 'oauth' });
+    expect(oauth.tokenRequests.slice(1)).toEqual([
+      { grant_type: 'refresh_token', refresh_token: 'vcr_issued_1_f9e8d7c6b5a4f3e2d1c0', client_id: CLIENT_ID }
+    ]);
+    expect(JSON.parse(fileText()).connections[0].auth).toEqual({
+      kind: 'vercel-oauth',
+      accessToken: 'vca_issued_2_a1b2c3d4e5f6a7b8c9d0',
+      refreshToken: 'vcr_issued_2_f9e8d7c6b5a4f3e2d1c0',
+      expiresAt: expect.any(Number)
+    });
     // A refresh token Vercel refuses outright: the connection is removed, once, and the author signs in again.
     oauth.tokenHook = async () => json(400, { error: 'invalid_grant' });
-    expect(await c.hostingCredentials.access(conn.id, { minValidMs: 2 * 3600_000 })).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/Sign in to Vercel again/) });
+    expect(await c.hostingCredentials.access(conn.id, { minValidMs: 2 * 3600_000 })).toMatchObject({
+      ok: false,
+      code: 'auth-rejected',
+      message: expect.stringMatching(/Sign in to Vercel again/)
+    });
     expect(oauth.tokenRequests.at(-1)?.refresh_token).toBe('vcr_issued_2_f9e8d7c6b5a4f3e2d1c0');
     expect(await c.hostingCredentials.list()).toEqual([]);
   });
@@ -404,7 +502,11 @@ describe('signing in to Vercel through the browser', () => {
     const { c, oauth } = signInController(ports);
     await c.hostingSignIn('vercel');
     oauth.access.clear();
-    expect(await c.hostingListSites('vercel')).toMatchObject({ ok: false, code: 'auth-rejected', message: expect.stringMatching(/Sign in to Vercel again/) });
+    expect(await c.hostingListSites('vercel')).toMatchObject({
+      ok: false,
+      code: 'auth-rejected',
+      message: expect.stringMatching(/Sign in to Vercel again/)
+    });
   });
 
   it('revokes the sign-in at Vercel as the author signs out, and signs out here even when Vercel cannot', async () => {
@@ -420,7 +522,11 @@ describe('signing in to Vercel through the browser', () => {
     await c.hostingSignIn('vercel');
     oauth.revoked.length = 0;
     oauth.revokeStatus = 503;
-    expect(await c.hostingDisconnect('vercel')).toMatchObject({ ok: true, connection: { connected: false }, warning: expect.stringMatching(/Vercel could not confirm the sign-in was revoked/) });
+    expect(await c.hostingDisconnect('vercel')).toMatchObject({
+      ok: true,
+      connection: { connected: false },
+      warning: expect.stringMatching(/Vercel could not confirm the sign-in was revoked/)
+    });
     expect(oauth.revoked).toEqual([{ token: 'vcr_issued_2_f9e8d7c6b5a4f3e2d1c0', token_type_hint: 'refresh_token', client_id: CLIENT_ID }]);
     expect(await c.hostingCredentials.list()).toEqual([]);
   });
@@ -432,7 +538,11 @@ describe('signing in to Vercel through the browser', () => {
     if (!signedIn.ok) throw new Error(signedIn.message);
     // A token Vercel takes, pasted to replace the sign-in: refused, and the sign-in kept as it was.
     oauth.access.add('vcp_pasted_0123456789abcdef');
-    expect(await c.hostingConnect('vercel', 'vcp_pasted_0123456789abcdef', signedIn.connectionId)).toMatchObject({ ok: false, code: 'invalid', message: expect.stringMatching(/signing in through the browser/) });
+    expect(await c.hostingConnect('vercel', 'vcp_pasted_0123456789abcdef', signedIn.connectionId)).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      message: expect.stringMatching(/signing in through the browser/)
+    });
     expect(JSON.parse(fileText()).connections.map((x: { auth: { kind: string } }) => x.auth.kind)).toEqual(['vercel-oauth']);
     // Pasted as another account's, it is kept beside the sign-in.
     expect(await c.hostingConnect('vercel', 'vcp_pasted_0123456789abcdef')).toMatchObject({ ok: true });
@@ -452,7 +562,12 @@ describe('Vercel browser sign-in as shipped', () => {
     expect(status.ok && status.connections.find((x) => x.provider === 'vercel')).not.toHaveProperty('browserSignIn');
     let opened = 0;
     c.hostingOpenBrowser = async () => void opened++;
-    expect(await c.hostingSignIn('vercel')).toEqual({ ok: false, code: 'unavailable', message: expect.stringMatching(/API token/), fallbackUrl: VERCEL_TOKENS_URL });
+    expect(await c.hostingSignIn('vercel')).toEqual({
+      ok: false,
+      code: 'unavailable',
+      message: expect.stringMatching(/API token/),
+      fallbackUrl: VERCEL_TOKENS_URL
+    });
     expect(opened).toBe(0);
   });
 
@@ -498,11 +613,20 @@ describe('Vercel browser sign-in as shipped', () => {
         now: () => clock,
         fetch: async () => {
           clock += 5_000;
-          return json(200, { access_token: 'vca_r_0123456789abcdef', refresh_token: 'vcr_r_0123456789abcdef', expires_in: 3600, token_type: 'Bearer' });
+          return json(200, {
+            access_token: 'vca_r_0123456789abcdef',
+            refresh_token: 'vcr_r_0123456789abcdef',
+            expires_in: 3600,
+            token_type: 'Bearer'
+          });
         }
       }
     );
-    expect(await oauth.renew!('vcr_0123456789abcdef', new AbortController().signal)).toEqual({ accessToken: 'vca_r_0123456789abcdef', refreshToken: 'vcr_r_0123456789abcdef', expiresAt: 1_000_000 + 3600_000 });
+    expect(await oauth.renew!('vcr_0123456789abcdef', new AbortController().signal)).toEqual({
+      accessToken: 'vca_r_0123456789abcdef',
+      refreshToken: 'vcr_r_0123456789abcdef',
+      expiresAt: 1_000_000 + 3600_000
+    });
     const { HOSTING_RENEW_TIMEOUT_MS } = await import('../../src/main/hosting/credentials');
     const { VERCEL_OAUTH_RENEW_MS } = await import('../../src/main/hosting/vercel-oauth');
     expect(VERCEL_OAUTH_RENEW_MS).toBeGreaterThan(HOSTING_RENEW_TIMEOUT_MS);

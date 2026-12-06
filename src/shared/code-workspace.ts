@@ -62,10 +62,14 @@ export function codePathProblem(path: unknown): string | null {
   if (path.length > 1024 || /[\0-\x1f\\:*?"<>|]/.test(path)) return 'That is not a file name the workspace can open.';
   const parts = path.split('/');
   if (parts[0] !== 'src' || parts.length < 2) return 'The workspace opens the project’s own code under src/.';
-  for (const part of parts) if (!part || part === '.' || part === '..' || WINDOWS_DEVICE.test(part) || /[. ]$/.test(part)) return 'That is not a file name the workspace can open.';
+  for (const part of parts)
+    if (!part || part === '.' || part === '..' || WINDOWS_DEVICE.test(part) || /[. ]$/.test(part))
+      return 'That is not a file name the workspace can open.';
   // What a listing passes by is never reached by name either: hidden files and folders, and installed packages.
-  if (parts.some((part) => part.startsWith('.') || part === 'node_modules')) return 'The workspace does not open hidden files or installed packages.';
-  if (isAppCodePath(path)) return 'SiteOrigin Builder makes the files in src/lib/siteorigin/: edit a code component from its own entry instead.';
+  if (parts.some((part) => part.startsWith('.') || part === 'node_modules'))
+    return 'The workspace does not open hidden files or installed packages.';
+  if (isAppCodePath(path))
+    return 'SiteOrigin Builder makes the files in src/lib/siteorigin/: edit a code component from its own entry instead.';
   if (!codeLanguage(path)) return 'The workspace opens Svelte, JavaScript, TypeScript, CSS and JSON files.';
   return null;
 }
@@ -136,7 +140,14 @@ export type CodeFileSave = { ok: true; hash: string } | { ok: false; reason: Cod
  * new or renamed one; none after a delete). `warning` says the file change landed but the generated files that follow
  * from it (the generated server hook, a page's route module) could not be brought up to date.
  */
-export type CodeFileChange = { ok: true; path?: string; warning?: string } | { ok: false; reason: CodeFileRefusal; message: string; /** The refusal is about the name a new or renamed file would take, which can be changed. */ target?: true };
+export type CodeFileChange =
+  | { ok: true; path?: string; warning?: string }
+  | {
+      ok: false;
+      reason: CodeFileRefusal;
+      message: string;
+      /** The refusal is about the name a new or renamed file would take, which can be changed. */ target?: true;
+    };
 
 /** What the developer's own code editor opens: a project code file, a code component's file, or the project's folder. */
 export type EditorTarget = { kind: 'file'; path: string } | { kind: 'component'; definitionId: string } | { kind: 'project' };
@@ -145,7 +156,8 @@ export type EditorTarget = { kind: 'file'; path: string } | { kind: 'component';
 export type ExternalEditor = { kind: 'system' } | { kind: 'app'; path: string; name: string };
 
 /** What a hand-off to the developer's code editor came to: done, or why not. */
-export type EditorOpenResult = { ok: true } | { ok: false; message: string; /** The chosen editor could not be started: choose another. */ chooseAgain?: boolean };
+export type EditorOpenResult =
+  { ok: true } | { ok: false; message: string; /** The chosen editor could not be started: choose another. */ chooseAgain?: boolean };
 
 /** The checks the workspace runs on a project. svelte: compile every Svelte file; test: the project's own `npm test`. */
 export type ProjectCheckTask = 'svelte' | 'test';

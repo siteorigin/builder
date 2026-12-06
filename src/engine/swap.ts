@@ -3,7 +3,21 @@
  * content the new design has a place for, and what it would lose. The engine applies the plan; the Inspector shows
  * the same plan before the author confirms, so what it previews is what the change does.
  */
-import type { BindingRef, ComponentDefinition, InstanceNode, ItemStyles, ListConnection, ListItem, ListProp, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema } from '@shared/types';
+import type {
+  BindingRef,
+  ComponentDefinition,
+  InstanceNode,
+  ItemStyles,
+  ListConnection,
+  ListItem,
+  ListProp,
+  NodeTree,
+  OwnerRef,
+  ProjectState,
+  PropSchema,
+  ResponsiveStyles,
+  ScalarPropSchema
+} from '@shared/types';
 import { isBinding, isBindingRef, sameValueType } from '@shared/types';
 import { spanRuns, toRichText, type RichText } from '@shared/richtext';
 import { hasRequired, isEmptyPropValue } from '@shared/required';
@@ -76,7 +90,22 @@ const ALIAS_GROUPS: readonly (readonly string[])[] = [
   ['secondaryLabel'],
   ['secondaryLink'],
   ['image', 'portrait', 'photo', 'picture', 'logo', 'media'],
-  ['items', 'cards', 'plans', 'people', 'members', 'slides', 'images', 'logos', 'features', 'services', 'steps', 'entries', 'tabs', 'points']
+  [
+    'items',
+    'cards',
+    'plans',
+    'people',
+    'members',
+    'slides',
+    'images',
+    'logos',
+    'features',
+    'services',
+    'steps',
+    'entries',
+    'tabs',
+    'points'
+  ]
 ];
 const GROUP_OF = new Map(ALIAS_GROUPS.flatMap((g, i) => g.map((name) => [name.toLowerCase(), i] as const)));
 /**
@@ -98,11 +127,27 @@ function groupIn(rec: Record<string, PropSchema>, name: string, items: boolean):
   const key = name.toLowerCase();
   const g = groups.get(key);
   const second = Object.hasOwn(SECONDARY, key) ? SECONDARY[key] : undefined;
-  return second !== undefined && Object.entries(rec).some(([o, s]) => o !== name && s.type === rec[name]?.type && groups.get(o.toLowerCase()) === g) ? groups.get(second) : g;
+  return second !== undefined &&
+    Object.entries(rec).some(([o, s]) => o !== name && s.type === rec[name]?.type && groups.get(o.toLowerCase()) === g)
+    ? groups.get(second)
+    : g;
 }
 
 /** Kinds that hold what a visitor reads or follows. Yes/no, number, choice and token settings are design choices, not content. */
-const CONTENT_TYPES: ReadonlySet<string> = new Set(['string', 'richtext', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'shopify', 'table', 'list', 'object']);
+const CONTENT_TYPES: ReadonlySet<string> = new Set([
+  'string',
+  'richtext',
+  'link',
+  'image',
+  'video',
+  'audio',
+  'icon',
+  'choices',
+  'shopify',
+  'table',
+  'list',
+  'object'
+]);
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -115,7 +160,14 @@ export function hasContent(schema: PropSchema, v: unknown): boolean {
     case 'icon':
       return typeof v === 'string' ? v.trim() !== '' : typeof v === 'number';
     case 'richtext':
-      return toRichText(v).some((b) => b.type === 'image' || b.type === 'hr' || spanRuns(b).flat().some((s) => s.text.trim() !== ''));
+      return toRichText(v).some(
+        (b) =>
+          b.type === 'image' ||
+          b.type === 'hr' ||
+          spanRuns(b)
+            .flat()
+            .some((s) => s.text.trim() !== '')
+      );
     case 'link': {
       const l = v as { type?: unknown; target?: unknown };
       return typeof l === 'object' && l.type !== 'none' && typeof l.target === 'string' && l.target.trim() !== '';
@@ -157,7 +209,12 @@ function scalarFits(from: ScalarPropSchema | PropSchema, to: ScalarPropSchema | 
  * Which field of `from` each field of `to` takes its value from: the same name first (where it plays the same part:
  * a card's only link is not a second action), then a name of the same alias group, each used once.
  */
-function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<string, S>, fits: (a: S, b: S, sameName: boolean) => boolean, items: boolean): Map<string, string> {
+function matchNames<S extends PropSchema>(
+  from: Record<string, S>,
+  to: Record<string, S>,
+  fits: (a: S, b: S, sameName: boolean) => boolean,
+  items: boolean
+): Map<string, string> {
   const out = new Map<string, string>();
   const used = new Set<string>();
   for (const k of Object.keys(to)) {
@@ -197,12 +254,23 @@ function listFields(from: ListProp, to: ListProp, sameName: boolean): Map<string
   if (from.feed || to.feed || !!from.pageTeaser !== !!to.pageTeaser) return null;
   const map = matchNames<ScalarPropSchema>(from.fields, to.fields, scalarFits, true);
   // Cards of pages show the linked page's own title while theirs is empty: only where both lists read the same fields so.
-  if (from.pageTeaser && to.pageTeaser && (map.get(to.pageTeaser.link) !== from.pageTeaser.link || map.get(to.pageTeaser.title) !== from.pageTeaser.title)) return null;
-  return [...map].some(([k, f]) => CONTENT_TYPES.has(to.fields[k].type) && (sameName || (!WEAK_FIELDS.has(k.toLowerCase()) && !WEAK_FIELDS.has(f.toLowerCase())))) ? map : null;
+  if (
+    from.pageTeaser &&
+    to.pageTeaser &&
+    (map.get(to.pageTeaser.link) !== from.pageTeaser.link || map.get(to.pageTeaser.title) !== from.pageTeaser.title)
+  )
+    return null;
+  return [...map].some(
+    ([k, f]) =>
+      CONTENT_TYPES.has(to.fields[k].type) && (sameName || (!WEAK_FIELDS.has(k.toLowerCase()) && !WEAK_FIELDS.has(f.toLowerCase())))
+  )
+    ? map
+    : null;
 }
 
 function propFits(from: PropSchema, to: PropSchema, sameName: boolean): boolean {
-  if (from.type === 'list' || to.type === 'list') return from.type === 'list' && to.type === 'list' && listFields(from, to, sameName) !== null;
+  if (from.type === 'list' || to.type === 'list')
+    return from.type === 'list' && to.type === 'list' && listFields(from, to, sameName) !== null;
   if (from.type === 'object' || to.type === 'object') return sameShape(from, to);
   return scalarFits(from, to);
 }
@@ -213,8 +281,14 @@ function propFits(from: PropSchema, to: PropSchema, sameName: boolean): boolean 
  */
 function sameShape(from: PropSchema, to: PropSchema): boolean {
   if (from.type !== to.type) return false;
-  const fields = (f: Record<string, ScalarPropSchema>) => JSON.stringify(Object.entries(f).map(([k, x]) => [k, x.type, within(x)]).sort());
-  if ((from.type === 'list' && to.type === 'list') || (from.type === 'object' && to.type === 'object')) return fields(from.fields) === fields(to.fields);
+  const fields = (f: Record<string, ScalarPropSchema>) =>
+    JSON.stringify(
+      Object.entries(f)
+        .map(([k, x]) => [k, x.type, within(x)])
+        .sort()
+    );
+  if ((from.type === 'list' && to.type === 'list') || (from.type === 'object' && to.type === 'object'))
+    return fields(from.fields) === fields(to.fields);
   return sameValueType(from, to);
 }
 
@@ -223,8 +297,18 @@ function sameShape(from: PropSchema, to: PropSchema): boolean {
  * of design leaves behind: on or off, a choice by its label. Undefined for content, a connected value, or a default.
  */
 function changedSetting(schema: PropSchema, v: unknown): string | undefined {
-  if (CONTENT_TYPES.has(schema.type) || v === undefined || isBinding(v) || JSON.stringify(v) === JSON.stringify(schema.default ?? null)) return undefined;
-  const words = schema.type === 'boolean' ? (v ? 'on' : 'off') : schema.type === 'enum' ? (schema.options.find((o) => o.value === v)?.label ?? String(v)) : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  if (CONTENT_TYPES.has(schema.type) || v === undefined || isBinding(v) || JSON.stringify(v) === JSON.stringify(schema.default ?? null))
+    return undefined;
+  const words =
+    schema.type === 'boolean'
+      ? v
+        ? 'on'
+        : 'off'
+      : schema.type === 'enum'
+        ? (schema.options.find((o) => o.value === v)?.label ?? String(v))
+        : typeof v === 'object'
+          ? JSON.stringify(v)
+          : String(v);
   return `${schema.label}: ${words}`;
 }
 
@@ -244,7 +328,13 @@ function plainFromRich(from: ScalarPropSchema, v: unknown, multiline: boolean): 
  * literal paragraphs (nothing in it read as formatting), rich text as plain text when it has no formatting to lose.
  * Checked against the new field's rules; the error says why it does not fit.
  */
-function carryScalar(state: ProjectState, from: ScalarPropSchema, to: ScalarPropSchema, v: unknown, label: string): { value: unknown } | { reason: string } {
+function carryScalar(
+  state: ProjectState,
+  from: ScalarPropSchema,
+  to: ScalarPropSchema,
+  v: unknown,
+  label: string
+): { value: unknown } | { reason: string } {
   if (isBinding(v)) return sameShape(from, to) ? { value: clone(v) } : { reason: 'it is connected to a property of a different kind' };
   let value: unknown = clone(v);
   if (from.type === 'string' && to.type === 'richtext') {
@@ -316,7 +406,8 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
     problems.push(`Its component "${node.definitionId}" is missing.`);
     return plan;
   }
-  if (owner.kind === 'shell' || source.category === 'shell' || target.category === 'shell') problems.push('The shared header and footer keep their own design. Change sections on pages instead.');
+  if (owner.kind === 'shell' || source.category === 'shell' || target.category === 'shell')
+    problems.push('The shared header and footer keep their own design. Change sections on pages instead.');
   if (target.id === source.id) problems.push(`It already shows “${source.name}”.`);
 
   // Properties: each of the new design's takes the content of the old one it matches, or starts at its default.
@@ -392,13 +483,15 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
       // A list the site fills (a collection's posts) goes unless the new design fills one the same way.
       // Connected to a collection, it goes where the connection does (planListSources says when it cannot).
       const connected = !!node.listSources && typeof node.listSources === 'object' && Object.hasOwn(node.listSources, key);
-      if (!connected && !Object.values(target.properties).some((t) => t.type === 'list' && t.feed === schema.feed)) dropped.push({ label: schema.label, reason: "the new design does not fill it from the site's published posts" });
+      if (!connected && !Object.values(target.properties).some((t) => t.type === 'list' && t.feed === schema.feed))
+        dropped.push({ label: schema.label, reason: "the new design does not fill it from the site's published posts" });
       continue;
     }
     const v = effectiveValue(node, key, schema);
     if (CONTENT_TYPES.has(schema.type) && unused.has(key) && !isBinding(v)) {
       // Words the page does not show go like a setting: said only when the author changed them from the design's.
-      if (hasContent(schema, v) && JSON.stringify(v) !== JSON.stringify(schema.default ?? null)) restyled.push(typeof v === 'string' ? `${schema.label}: ${v.trim()}` : schema.label);
+      if (hasContent(schema, v) && JSON.stringify(v) !== JSON.stringify(schema.default ?? null))
+        restyled.push(typeof v === 'string' ? `${schema.label}: ${v.trim()}` : schema.label);
       continue;
     }
     // A setting (a yes/no, a number, a choice) is the design's; one connected to the enclosing design is content.
@@ -416,9 +509,13 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   for (const [axis, v] of Object.entries(node.variants ?? {})) {
     const from = own(source.variantAxes, axis);
     const to = own(target.variantAxes, axis);
-    const fits = typeof v === 'string' ? !!to && !!own(to.options, v) : isBindingRef(v) && !!to && !!from && Object.keys(from.options).every((o) => !!own(to.options, o));
+    const fits =
+      typeof v === 'string'
+        ? !!to && !!own(to.options, v)
+        : isBindingRef(v) && !!to && !!from && Object.keys(from.options).every((o) => !!own(to.options, o));
     if (fits) variants[axis] = clone(v);
-    else if (typeof v !== 'string' || v !== from?.default) restyled.push(`${from?.label ?? axis}: ${typeof v === 'string' ? (own(from?.options, v)?.label ?? v) : 'connected'}`);
+    else if (typeof v !== 'string' || v !== from?.default)
+      restyled.push(`${from?.label ?? axis}: ${typeof v === 'string' ? (own(from?.options, v)?.label ?? v) : 'connected'}`);
   }
   // A choice left at the old design's default keeps that look where the new design defaults to another option.
   for (const [axis, from] of Object.entries(source.variantAxes ?? {})) {
@@ -437,7 +534,10 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   for (const [part, entry] of Object.entries(node.itemOverrides ?? {})) {
     const list = entry && typeof entry === 'object' && typeof entry.list === 'string' ? listTo.get(entry.list) : undefined;
     const present = new Set(Array.isArray(props[list ?? '']) ? (props[list!] as ListItem[]).map((it) => it.id) : []);
-    const items = list && entry.items && typeof entry.items === 'object' ? Object.fromEntries(Object.entries(entry.items).filter(([id]) => present.has(id))) : {};
+    const items =
+      list && entry.items && typeof entry.items === 'object'
+        ? Object.fromEntries(Object.entries(entry.items).filter(([id]) => present.has(id)))
+        : {};
     if (list && own(target.parts, part) && repeatedPartList(target, part) === list) {
       if (Object.keys(items).length) (plan.itemOverrides ??= {})[part] = { list, items: clone(items) };
     } else restyled.push(`Styles of single ${partLabel(part)} items`);
@@ -450,52 +550,83 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
     const was = own(source.slots, slot)?.label ?? slot;
     const decl = own(target.slots, slot);
     if (!decl || slotDeclProblem(decl)) {
-      problems.push(`“${target.name}” has no “${was}” slot for the ${ids.length === 1 ? 'element' : `${ids.length} elements`} in it. Move ${ids.length === 1 ? 'it' : 'them'} out first.`);
+      problems.push(
+        `“${target.name}” has no “${was}” slot for the ${ids.length === 1 ? 'element' : `${ids.length} elements`} in it. Move ${ids.length === 1 ? 'it' : 'them'} out first.`
+      );
       continue;
     }
     const fill = slotFill(state, tree, ids, decl, design);
-    if (fill.refused) problems.push(`The “${decl.label}” slot of “${target.name}” takes ${slotAccepts(decl, state)}, not ${fill.refused.what}.`);
-    else if (decl.max !== undefined && fill.count > decl.max) problems.push(`The “${decl.label}” slot of “${target.name}” holds at most ${decl.max === 1 ? 'one item' : `${decl.max} items`}.`);
+    if (fill.refused)
+      problems.push(`The “${decl.label}” slot of “${target.name}” takes ${slotAccepts(decl, state)}, not ${fill.refused.what}.`);
+    else if (decl.max !== undefined && fill.count > decl.max)
+      problems.push(`The “${decl.label}” slot of “${target.name}” holds at most ${decl.max === 1 ? 'one item' : `${decl.max} items`}.`);
     (plan.slots ??= {})[slot] = [...ids];
   }
   // A design built in the editor may place the slot inside a list this placement leaves empty, which shows nothing:
   // refused where the old design showed that content.
-  const shown = target.kind === 'managed' && target.tree && plan.slots ? shownSlots(target, { ...node, definitionId: target.id, props }, tree) : undefined;
+  const shown =
+    target.kind === 'managed' && target.tree && plan.slots
+      ? shownSlots(target, { ...node, definitionId: target.id, props }, tree)
+      : undefined;
   const wasShown = source.kind === 'managed' && source.tree ? shownSlots(source, node, tree) : undefined;
-  for (const slot of Object.keys(plan.slots ?? {})) if (shown && !shown.has(slot) && (!wasShown || wasShown.has(slot))) problems.push(`“${target.name}” would not show the content in its “${own(target.slots, slot)?.label ?? slot}” slot here.`);
+  for (const slot of Object.keys(plan.slots ?? {}))
+    if (shown && !shown.has(slot) && (!wasShown || wasShown.has(slot)))
+      problems.push(`“${target.name}” would not show the content in its “${own(target.slots, slot)?.label ?? slot}” slot here.`);
   // The slot it sits in must take the new design too.
   const at = findParent(tree, node.id);
   const parent = at?.parentId ? own(tree.nodes, at.parentId) : undefined;
   if (parent?.kind === 'instance' && at?.slot) {
     const decl = slotDecl(state, parent, at.slot);
     if (decl && !takesComponent(decl, target))
-      problems.push(`The “${decl.label}” slot of “${own(state.components, parent.definitionId)?.name ?? 'its component'}” takes ${slotAccepts(decl, state)}, not “${target.name}” (a ${target.category} component).`);
+      problems.push(
+        `The “${decl.label}” slot of “${own(state.components, parent.definitionId)?.name ?? 'its component'}” takes ${slotAccepts(decl, state)}, not “${target.name}” (a ${target.category} component).`
+      );
   }
 
   // In-page links reach the section by its anchor, which a design built in the editor renders on its root and code
   // renders where it places `id={so_id}`; its entrance the same way, code placing it as `data-appear={so_appear}`.
   // A theme design not yet installed brings the theme's designs it places with it when it is.
-  const designs = own(state.components, target.id) ? state : { ...state, components: { ...Object.fromEntries(getTheme(state.site.themeId).components.map((c) => [c.id, c])), ...state.components } };
+  const designs = own(state.components, target.id)
+    ? state
+    : {
+        ...state,
+        components: { ...Object.fromEntries(getTheme(state.site.themeId).components.map((c) => [c.id, c])), ...state.components }
+      };
   const anchors = anchorCapable(designs, target);
   const anchor = node.anchor ?? rootAnchor(state, source);
   const targetAnchor = rootAnchor(designs, target);
-  if (anchor && !anchors) problems.push(`“${target.name}” can’t take the anchor #${anchor} that in-page links use. Clear the anchor first, or pick another design.`);
+  if (anchor && !anchors)
+    problems.push(
+      `“${target.name}” can’t take the anchor #${anchor} that in-page links use. Clear the anchor first, or pick another design.`
+    );
   // The old design's anchor moves onto the placement, unless the new design gives its root one its own links go to.
   else if (!node.anchor && anchor && targetAnchor !== anchor) {
-    if (targetAnchor) dropped.push({ label: `Anchor #${anchor}`, reason: `the new design gives the section its own anchor, #${targetAnchor}` });
+    if (targetAnchor)
+      dropped.push({ label: `Anchor #${anchor}`, reason: `the new design gives the section its own anchor, #${targetAnchor}` });
     else plan.anchor = anchor;
   }
   const entrance = entranceCapable(designs, target);
   plan.keepAppear = entrance;
   const takes = entranceModifiers(designs, target);
-  if ((node.appear && !entrance) || (node.appearFrom && !takes.from) || (node.appearDelay !== undefined && !takes.delay)) restyled.push('Entrance');
+  if ((node.appear && !entrance) || (node.appearFrom && !takes.from) || (node.appearDelay !== undefined && !takes.delay))
+    restyled.push('Entrance');
   // A form's own tool name and description (WebMCP) go with it unless it becomes another form.
   const tool = toolOverrides(node);
-  if ((tool.toolName || tool.toolDescription) && !isWebMcpForm(target)) dropped.push({ label: 'Agent tool name and description', reason: 'only a contact or signup form is a tool for AI agents' });
-  if (node.listSources && typeof node.listSources === 'object' && Object.keys(node.listSources).length) planListSources(state, owner, node, source, plan, listTo, designs);
+  if ((tool.toolName || tool.toolDescription) && !isWebMcpForm(target))
+    dropped.push({ label: 'Agent tool name and description', reason: 'only a contact or signup form is a tool for AI agents' });
+  if (node.listSources && typeof node.listSources === 'object' && Object.keys(node.listSources).length)
+    planListSources(state, owner, node, source, plan, listTo, designs);
   // Questions taking their choices from a collection lose it in a design whose code cannot take them.
-  if (node.choiceSources && typeof node.choiceSources === 'object' && Object.keys(node.choiceSources).length && (!takesChoiceSources(target) || isBinding(props.fields)))
-    dropped.push({ label: 'the collections its questions take their choices from', reason: 'the new design does not read choices from them' });
+  if (
+    node.choiceSources &&
+    typeof node.choiceSources === 'object' &&
+    Object.keys(node.choiceSources).length &&
+    (!takesChoiceSources(target) || isBinding(props.fields))
+  )
+    dropped.push({
+      label: 'the collections its questions take their choices from',
+      reason: 'the new design does not read choices from them'
+    });
   return plan;
 }
 
@@ -505,7 +636,15 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
  * design's list filled the same way. A connection the new list cannot show (a field every item needs left unfilled)
  * goes, said, and the list shows its own items again.
  */
-function planListSources(state: ProjectState, owner: OwnerRef, node: InstanceNode, source: ComponentDefinition, plan: SwapPlan, listTo: Map<string, string>, designs: ProjectState): void {
+function planListSources(
+  state: ProjectState,
+  owner: OwnerRef,
+  node: InstanceNode,
+  source: ComponentDefinition,
+  plan: SwapPlan,
+  listTo: Map<string, string>,
+  designs: ProjectState
+): void {
   const { target, props } = plan;
   const withTarget: ProjectState = { ...designs, components: { ...designs.components, [target.id]: target } };
   const lookup = formDestinationLookup(withTarget);
@@ -513,7 +652,8 @@ function planListSources(state: ProjectState, owner: OwnerRef, node: InstanceNod
   for (const [prop, raw] of Object.entries(node.listSources!)) {
     const fromSchema = own(source.properties, prop);
     const connection = normalizeConnection(raw);
-    const name = (connection && (queryCollectionOf(state, owner, connection.query)?.settings.name ?? connection.query.collectionId)) || 'a collection';
+    const name =
+      (connection && (queryCollectionOf(state, owner, connection.query)?.settings.name ?? connection.query.collectionId)) || 'a collection';
     const label = `${fromSchema?.label ?? prop} from ${name}`;
     const lose = (reason: string) => plan.dropped.push({ label, reason });
     if (!connection || fromSchema?.type !== 'list') {
@@ -525,13 +665,21 @@ function planListSources(state: ProjectState, owner: OwnerRef, node: InstanceNod
     const taken = new Set([...listTo.values(), ...Object.keys(planned)]);
     const free = Object.entries(target.properties).filter(([k, t]) => t.type === 'list' && !taken.has(k)) as Array<[string, ListProp]>;
     const showsFields = (t: ListProp) => matchNames<ScalarPropSchema>(fromSchema.fields, t.fields, scalarFits, true).size > 0;
-    const to = listTo.get(prop) ?? (fromSchema.feed ? (free.find(([k, t]) => k === prop && showsFields(t)) ?? free.find(([, t]) => t.feed === fromSchema.feed) ?? free.find(([, t]) => !t.feed && showsFields(t)))?.[0] : undefined);
+    const to =
+      listTo.get(prop) ??
+      (fromSchema.feed
+        ? (free.find(([k, t]) => k === prop && showsFields(t)) ??
+            free.find(([, t]) => t.feed === fromSchema.feed) ??
+            free.find(([, t]) => !t.feed && showsFields(t)))?.[0]
+        : undefined);
     const toSchema = to === undefined ? undefined : own(target.properties, to);
     if (to === undefined || toSchema?.type !== 'list' || Object.hasOwn(planned, to)) {
       lose('the new design has no list to show the collection');
       continue;
     }
-    const fieldMap = (listTo.has(prop) ? listFields(fromSchema, toSchema, prop === to) : null) ?? matchNames<ScalarPropSchema>(fromSchema.fields, toSchema.fields, scalarFits, true);
+    const fieldMap =
+      (listTo.has(prop) ? listFields(fromSchema, toSchema, prop === to) : null) ??
+      matchNames<ScalarPropSchema>(fromSchema.fields, toSchema.fields, scalarFits, true);
     // An entry field the new item field cannot show (a choice it no longer offers) goes alone, the rest staying connected.
     const collection = queryCollectionOf(state, owner, connection.query);
     const fields: Record<string, string> = {};
@@ -552,13 +700,25 @@ function planListSources(state: ProjectState, owner: OwnerRef, node: InstanceNod
     }
     planned[to] = moved;
     plan.kept.push({ from: label, to: `${toSchema.label} from ${name}` });
-    for (const src of Object.keys(connection.fields)) if (!usedFrom.has(src)) plan.dropped.push({ label: `${label} → ${own(fromSchema.fields, src)?.label ?? src}`, reason: `the new design’s ${toSchema.label} have no place for it` });
+    for (const src of Object.keys(connection.fields))
+      if (!usedFrom.has(src))
+        plan.dropped.push({
+          label: `${label} → ${own(fromSchema.fields, src)?.label ?? src}`,
+          reason: `the new design’s ${toSchema.label} have no place for it`
+        });
   }
   if (Object.keys(planned).length) plan.listSources = planned;
 }
 
 /** Each item of the old list as an item of the new: its ID kept, matched fields carried, the rest at their defaults. */
-function carryList(state: ProjectState, from: ListProp, to: ListProp, fields: Map<string, string>, items: ListItem[], label: string): { items: ListItem[]; carried: number; dropped: SwapLoss[] } {
+function carryList(
+  state: ProjectState,
+  from: ListProp,
+  to: ListProp,
+  fields: Map<string, string>,
+  items: ListItem[],
+  label: string
+): { items: ListItem[]; carried: number; dropped: SwapLoss[] } {
   const dropped = new Map<string, SwapLoss>();
   const lose = (key: string, reason?: string) => {
     if (!dropped.has(key)) dropped.set(key, { label: key === '' ? '' : (from.fields[key]?.label ?? key), ...(reason ? { reason } : {}) });
@@ -588,7 +748,8 @@ function carryList(state: ProjectState, from: ListProp, to: ListProp, fields: Ma
         if (hasContent(fromField, raw)) lose(src, r.reason);
       }
     }
-    for (const [k, f] of Object.entries(from.fields)) if (!usedFrom.has(k) && CONTENT_TYPES.has(f.type) && it && hasContent(f, Object.hasOwn(it, k) ? it[k] : f.default)) lose(k);
+    for (const [k, f] of Object.entries(from.fields))
+      if (!usedFrom.has(k) && CONTENT_TYPES.has(f.type) && it && hasContent(f, Object.hasOwn(it, k) ? it[k] : f.default)) lose(k);
     return item;
   });
   // A list that needs more items than it was given (a required list needs one) starts the rest from its own defaults.
@@ -596,7 +757,10 @@ function carryList(state: ProjectState, from: ListProp, to: ListProp, fields: Ma
   const least = Math.max(to.min ?? 0, to.required ? 1 : 0);
   while (out.length < least) {
     const d = defaults[out.length % Math.max(defaults.length, 1)];
-    out.push({ ...(d ? clone(d) : Object.fromEntries(Object.entries(to.fields).map(([k, f]) => [k, clone(f.default)]))), id: newId('i') } as ListItem);
+    out.push({
+      ...(d ? clone(d) : Object.fromEntries(Object.entries(to.fields).map(([k, f]) => [k, clone(f.default)]))),
+      id: newId('i')
+    } as ListItem);
   }
   return { items: out, carried: kept.length, dropped: [...dropped.values()] };
 }

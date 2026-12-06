@@ -48,13 +48,15 @@ export function languageSelectorSets(state: ProjectState): LanguageChoice[][] {
     seen.add(group);
     const versions = translationVersions(state, page);
     // A set none of whose versions shows the shared header shows the bar nowhere.
-    if (versions.some((v) => showsPart(state.pages[v.pageId], 'header'))) sets.push(versions.map((v) => languageChoice(v, routeId(v.route))));
+    if (versions.some((v) => showsPart(state.pages[v.pageId], 'header')))
+      sets.push(versions.map((v) => languageChoice(v, routeId(v.route))));
   }
   return sets;
 }
 
 /** Whether some page shows the visitor's language selector. */
-export const usesLanguageSelector = (state: ProjectState): boolean => derived(state, 'languageSelectorSets', languageSelectorSets).length > 0;
+export const usesLanguageSelector = (state: ProjectState): boolean =>
+  derived(state, 'languageSelectorSets', languageSelectorSets).length > 0;
 
 /** Versions that can name each other: at least two, no two in the same language. Otherwise none. */
 export function distinctVersions<T extends { language: string }>(members: T[]): T[] {

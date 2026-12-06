@@ -116,7 +116,11 @@ const NOT_EMBEDS = [
 describe('the site’s copies of the map and embed readers', () => {
   let dir: string;
   let map: { readMap: (p: unknown) => MapPlace | null; mapFrameUrl: (p: MapPlace) => string; mapDirectionsUrl: (p: MapPlace) => string };
-  let embed: { parseEmbedUrl: (u: unknown) => { src: string; host: string } | null; embedFrameStyle: (s: unknown, h: unknown) => string; EMBED_SANDBOX: string };
+  let embed: {
+    parseEmbedUrl: (u: unknown) => { src: string; host: string } | null;
+    embedFrameStyle: (s: unknown, h: unknown) => string;
+    EMBED_SANDBOX: string;
+  };
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'so-map-embed-'));
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
@@ -151,7 +155,18 @@ describe('the site’s copies of the map and embed readers', () => {
   });
 
   it('sizes the frame the same way, within the allowed heights', () => {
-    for (const [size, height] of [['16:9', 480], ['4:3', 0], ['1:1', 1], ['fixed', 650], ['fixed', 20], ['fixed', 99999], ['fixed', Number.NaN], ['fixed', '650'], ['odd', 1], [undefined, undefined]] as const) {
+    for (const [size, height] of [
+      ['16:9', 480],
+      ['4:3', 0],
+      ['1:1', 1],
+      ['fixed', 650],
+      ['fixed', 20],
+      ['fixed', 99999],
+      ['fixed', Number.NaN],
+      ['fixed', '650'],
+      ['odd', 1],
+      [undefined, undefined]
+    ] as const) {
       expect(embed.embedFrameStyle(size, height)).toBe(embedFrameStyle(size, height));
     }
     expect(embedFrameStyle('fixed', 650)).toBe('height: 650px');
@@ -163,19 +178,25 @@ describe('the site’s copies of the map and embed readers', () => {
   });
 
   it('import nothing and carry no editor code', () => {
-    for (const js of [MAP_JS, EMBED_JS]) expect(js).not.toMatch(/\bimport\b|\brequire\(|data-so-|__so|siteorigin-bridge|window\.|document\./);
+    for (const js of [MAP_JS, EMBED_JS])
+      expect(js).not.toMatch(/\bimport\b|\brequire\(|data-so-|__so|siteorigin-bridge|window\.|document\./);
   });
 });
 
 describe('the map’s addresses', () => {
   it('puts the marker in the middle of a few streets of OpenStreetMap, and its directions there', () => {
     const place = readMap(OSM)!;
-    expect(mapFrameUrl(place)).toBe('https://www.openstreetmap.org/export/embed.html?bbox=-2.5959%2C51.4505%2C-2.5799%2C51.4585&layer=mapnik&marker=51.4545%2C-2.5879');
+    expect(mapFrameUrl(place)).toBe(
+      'https://www.openstreetmap.org/export/embed.html?bbox=-2.5959%2C51.4505%2C-2.5799%2C51.4585&layer=mapnik&marker=51.4545%2C-2.5879'
+    );
     expect(mapDirectionsUrl(place)).toBe('https://www.openstreetmap.org/directions?route=%3B51.4545%2C-2.5879');
   });
 
   it('writes coordinates to six decimals, and admits a long non-Latin address it builds', () => {
-    expect(readMap({ provider: 'openstreetmap', latitude: '51.45451234', longitude: '-2.58790049' })).toMatchObject({ lat: '51.454512', lon: '-2.5879' });
+    expect(readMap({ provider: 'openstreetmap', latitude: '51.45451234', longitude: '-2.58790049' })).toMatchObject({
+      lat: '51.454512',
+      lon: '-2.5879'
+    });
     const far = mapFrameUrl(readMap({ provider: 'google', address: '東京都'.repeat(100) })!);
     expect(far.length).toBeGreaterThan(2048);
     expect(isMapFrameUrl(far)).toBe(true);
@@ -205,9 +226,17 @@ describe('the map’s addresses', () => {
 
   it('says which setting to fix', () => {
     expect(checkMap({})).toEqual({ status: 'empty' });
-    expect(checkMap({ provider: 'openstreetmap', address: 'Harbour Street' })).toMatchObject({ status: 'unsupported', field: 'latitude', message: expect.stringMatching(/needs the place’s latitude and longitude/) });
+    expect(checkMap({ provider: 'openstreetmap', address: 'Harbour Street' })).toMatchObject({
+      status: 'unsupported',
+      field: 'latitude',
+      message: expect.stringMatching(/needs the place’s latitude and longitude/)
+    });
     expect(checkMap({ latitude: '51', longitude: 'east' })).toMatchObject({ status: 'unsupported', field: 'longitude' });
-    expect(checkMap({ latitude: '', longitude: '-2' })).toMatchObject({ status: 'unsupported', field: 'latitude', message: 'A map needs both the latitude and the longitude.' });
+    expect(checkMap({ latitude: '', longitude: '-2' })).toMatchObject({
+      status: 'unsupported',
+      field: 'latitude',
+      message: 'A map needs both the latitude and the longitude.'
+    });
   });
 });
 
@@ -218,7 +247,8 @@ describe('frames the preview may load', () => {
   const slot = frame('', frame('http://127.0.0.1:5173/contact/', editor));
 
   it('admits exactly a map address the builder writes', () => {
-    for (const props of PLACES) expect(playerFrameAllowed(mapFrameUrl(readMap(props)!), slot, editor, DEV), JSON.stringify(props)).toBe(true);
+    for (const props of PLACES)
+      expect(playerFrameAllowed(mapFrameUrl(readMap(props)!), slot, editor, DEV), JSON.stringify(props)).toBe(true);
     for (const props of PLACES) expect(isMapFrameUrl(mapFrameUrl(readMap(props)!))).toBe(true);
   });
 
@@ -246,13 +276,18 @@ describe('frames the preview may load', () => {
 
 describe('the map and embed helpers', () => {
   it('compile for the browser and the server, for visitors and for the editor', () => {
-    for (const [file, svelte] of [[MAP_FRAME_FILE, mapFrameSvelte], [EMBED_FRAME_FILE, embedFrameSvelte]] as const)
+    for (const [file, svelte] of [
+      [MAP_FRAME_FILE, mapFrameSvelte],
+      [EMBED_FRAME_FILE, embedFrameSvelte]
+    ] as const)
       for (const instrument of [false, true])
-        for (const generate of ['client', 'server'] as const) expect(() => compile(svelte(instrument), { filename: file, generate, runes: true })).not.toThrow();
+        for (const generate of ['client', 'server'] as const)
+          expect(() => compile(svelte(instrument), { filename: file, generate, runes: true })).not.toThrow();
   });
 
   it('keep editor code out of the visitors’ copies', () => {
-    for (const clean of [mapFrameSvelte(false), embedFrameSvelte(false)]) expect(clean).not.toMatch(/data-so-|__siteoriginBridge|MutationObserver|siteorigin|editor/i);
+    for (const clean of [mapFrameSvelte(false), embedFrameSvelte(false)])
+      expect(clean).not.toMatch(/data-so-|__siteoriginBridge|MutationObserver|siteorigin|editor/i);
     const map = mapFrameSvelte(true);
     expect(map).toMatch(/if \(!window\.__siteoriginBridge \|\| document\.documentElement\.hasAttribute\('data-so-editing'\)\) return;/);
     expect(map).toMatch(/attributeFilter: \['data-so-editing'\]/);
@@ -277,7 +312,13 @@ describe('the map and embed helpers', () => {
     expect(clean).toContain('frame?.focus()');
     // No button it cannot act on before the page's script runs, and never an empty frame.
     expect(clean).toMatch(/\{:else if mounted\}\s*<button[\s\S]*?\{:else\}\s*<div class="so-embed__show so-embed__show--waiting">/);
-    expect(EMBED_SANDBOX.split(' ')).toEqual(['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-popups-to-escape-sandbox']);
+    expect(EMBED_SANDBOX.split(' ')).toEqual([
+      'allow-scripts',
+      'allow-same-origin',
+      'allow-forms',
+      'allow-popups',
+      'allow-popups-to-escape-sandbox'
+    ]);
     expect(EMBED_SANDBOX).not.toMatch(/allow-top-navigation|allow-modals|allow-downloads/);
     const dev = embedFrameSvelte(true);
     expect(dev).not.toMatch(/<iframe\s|onclick/);
@@ -303,13 +344,32 @@ describe('the Map and Embed components', () => {
     ['block.map', ['map', 'directions']],
     ['block.embed', ['embed', 'booking']]
   ] as const)('finds %s in Insert by the words authors search for', (componentId, words) => {
-    for (const pack of ['foundation', 'foundation-alt']) expect(catalogueEntries(pack).some((e) => e.componentId === componentId)).toBe(true);
-    for (const q of words) expect(searchCatalogue('foundation', q).map((e) => e.componentId), q).toContain(componentId);
+    for (const pack of ['foundation', 'foundation-alt'])
+      expect(catalogueEntries(pack).some((e) => e.componentId === componentId)).toBe(true);
+    for (const q of words)
+      expect(
+        searchCatalogue('foundation', q).map((e) => e.componentId),
+        q
+      ).toContain(componentId);
   });
 
   it('is placed with no place or content, so nothing is offered to visitors until the author adds their own', () => {
-    expect(placed('media.map').node.props).toMatchObject({ heading: 'Find us', provider: 'openstreetmap', address: '', latitude: '', longitude: '', title: '' });
-    expect(placed('media.embed').node.props).toMatchObject({ heading: 'Book a time', url: '', title: '', size: '16:9', height: 480, clickToLoad: true });
+    expect(placed('media.map').node.props).toMatchObject({
+      heading: 'Find us',
+      provider: 'openstreetmap',
+      address: '',
+      latitude: '',
+      longitude: '',
+      title: ''
+    });
+    expect(placed('media.embed').node.props).toMatchObject({
+      heading: 'Book a time',
+      url: '',
+      title: '',
+      size: '16:9',
+      height: 480,
+      clickToLoad: true
+    });
   });
 
   it('writes each frame into a site that shows one, and only then, before the code that imports it', () => {
@@ -342,7 +402,9 @@ describe('the Map and Embed components', () => {
 
   it('counts a section’s heading in the outline, and a block’s none', () => {
     const map = placed('media.map', { ...OSM, heading: 'Visit the studio', headingLevel: 'h3' });
-    expect(headingOutline(map.s, map.owner.id).some((h) => h.level === 3 && h.text === 'Visit the studio' && h.nodeId === map.nodeId)).toBe(true);
+    expect(headingOutline(map.s, map.owner.id).some((h) => h.level === 3 && h.text === 'Visit the studio' && h.nodeId === map.nodeId)).toBe(
+      true
+    );
     const embed = placed('media.embed', { heading: 'Book a consultation' });
     expect(headingOutline(embed.s, embed.owner.id).some((h) => h.level === 2 && h.text === 'Book a consultation')).toBe(true);
   });
@@ -359,26 +421,43 @@ describe('the Map and Embed components', () => {
 
   it('reports a section with nothing to show, and says what fills it', () => {
     const map = placed('media.map');
-    expect(emptySections(map.s, contact(map.s)).filter((e) => e.nodeId === map.nodeId)).toEqual([expect.objectContaining({ what: 'map', fix: 'Enter the latitude and longitude of the place' })]);
+    expect(emptySections(map.s, contact(map.s)).filter((e) => e.nodeId === map.nodeId)).toEqual([
+      expect.objectContaining({ what: 'map', fix: 'Enter the latitude and longitude of the place' })
+    ]);
     const google = placed('media.map', { provider: 'google' });
     expect(emptySections(google.s, contact(google.s)).find((e) => e.nodeId === google.nodeId)?.fix).toBe('Enter the address of the place');
     const embed = placed('media.embed', { url: 'http://cal.com/x' });
     expect(emptySections(embed.s, contact(embed.s)).find((e) => e.nodeId === embed.nodeId)?.what).toBe('embedded content');
-    for (const [id, props] of [['media.map', OSM], ['media.embed', { url: BOOKING }]] as const) {
+    for (const [id, props] of [
+      ['media.map', OSM],
+      ['media.embed', { url: BOOKING }]
+    ] as const) {
       const ok = placed(id, props);
       expect(emptySections(ok.s, contact(ok.s)).some((e) => e.nodeId === ok.nodeId)).toBe(false);
     }
   });
 
   it('advises on a map that names no place, and on embedded content with no title or no usable address', () => {
-    const codes = (s: ProjectState) => validateState(s).filter((d) => /^(MAP|EMBED)_/.test(d.code)).map((d) => [d.code, d.nodeId]);
+    const codes = (s: ProjectState) =>
+      validateState(s)
+        .filter((d) => /^(MAP|EMBED)_/.test(d.code))
+        .map((d) => [d.code, d.nodeId]);
     const badMap = placed('block.map', { provider: 'openstreetmap', address: 'Harbour Street' });
     expect(codes(badMap.s)).toEqual([['MAP_PLACE_UNSUPPORTED', badMap.nodeId]]);
     const untitled = placed('media.embed', { url: BOOKING });
-    expect(validateState(untitled.s).find((d) => d.code === 'EMBED_TITLE_MISSING')).toMatchObject({ nodeId: untitled.nodeId, message: expect.stringMatching(/has no title\..*“Content from cal\.com”/) });
+    expect(validateState(untitled.s).find((d) => d.code === 'EMBED_TITLE_MISSING')).toMatchObject({
+      nodeId: untitled.nodeId,
+      message: expect.stringMatching(/has no title\..*“Content from cal\.com”/)
+    });
     const unusable = placed('block.embed', { url: '<script src="https://x.example/w.js"></script>', title: 'Book' });
     expect(codes(unusable.s)).toEqual([['EMBED_URL_UNSUPPORTED', unusable.nodeId]]);
-    for (const ok of [placed('media.map', OSM), placed('media.embed', { url: BOOKING, title: 'Book' }), placed('media.map'), placed('media.embed')]) expect(codes(ok.s)).toEqual([]);
+    for (const ok of [
+      placed('media.map', OSM),
+      placed('media.embed', { url: BOOKING, title: 'Book' }),
+      placed('media.map'),
+      placed('media.embed')
+    ])
+      expect(codes(ok.s)).toEqual([]);
   });
 
   it('writes the place and a directions link into the page’s Markdown, and no embedded address', () => {
@@ -389,7 +468,9 @@ describe('the Map and Embed components', () => {
     expect(md).toContain('12 Harbour Street, Bristol BS1 4RN');
     expect(md).toContain(`[Get directions](${mapDirectionsUrl(readMap(GOOGLE)!)})`);
     const embed = placed('media.embed', { heading: 'Book a consultation', url: BOOKING, title: 'Book' });
-    const embedMd = generateProject(applyOperations(embed.s, [{ type: 'site.update', markdownMirrors: true }]).state).get('static/contact/index.html.md')!;
+    const embedMd = generateProject(applyOperations(embed.s, [{ type: 'site.update', markdownMirrors: true }]).state).get(
+      'static/contact/index.html.md'
+    )!;
     expect(embedMd).toContain('## Book a consultation');
     expect(embedMd).not.toContain('cal.com');
   });
@@ -416,10 +497,13 @@ describe('the Map and Embed components', () => {
     }
   });
 
-  it.each(['media.map', 'media.embed', 'block.map', 'block.embed'])('%s passes the code checks a developer’s copy of it would face', async (id) => {
-    const def = catalogueComponent('foundation', id)!;
-    expect((await checkSvelteSource(def.source!)).filter((p) => p.severity === 'error')).toEqual([]);
-  });
+  it.each(['media.map', 'media.embed', 'block.map', 'block.embed'])(
+    '%s passes the code checks a developer’s copy of it would face',
+    async (id) => {
+      const def = catalogueComponent('foundation', id)!;
+      expect((await checkSvelteSource(def.source!)).filter((p) => p.severity === 'error')).toEqual([]);
+    }
+  );
 });
 
 describe('what the inspector says at a map’s and an embed’s fields', () => {
@@ -429,13 +513,20 @@ describe('what the inspector says at a map’s and an embed’s fields', () => {
   });
 
   it('says which map setting keeps the map from showing, and where a map loads from', () => {
-    expect(mapFieldNotes({ provider: 'openstreetmap', latitude: '91', longitude: '0' }).latitude?.error).toMatch(/between -85\.05 and 85\.05.*Visitors see no map until then/);
-    expect(mapFieldNotes(GOOGLE).provider?.hint).toMatch(/from Google Maps only when they press Show map\. The directions link works without it\./);
+    expect(mapFieldNotes({ provider: 'openstreetmap', latitude: '91', longitude: '0' }).latitude?.error).toMatch(
+      /between -85\.05 and 85\.05.*Visitors see no map until then/
+    );
+    expect(mapFieldNotes(GOOGLE).provider?.hint).toMatch(
+      /from Google Maps only when they press Show map\. The directions link works without it\./
+    );
   });
 
   it('says why a paste can’t be shown, where content loads from, and asks for a title', () => {
     expect(embedFieldNotes({ url: 'http://cal.com/x' }).url?.error).toMatch(/secure connection.*Visitors see nothing here until then/);
-    expect(checkEmbedUrl('<iframe srcdoc="x"></iframe>')).toMatchObject({ status: 'unsupported', message: expect.stringMatching(/Paste the address of the content instead/) });
+    expect(checkEmbedUrl('<iframe srcdoc="x"></iframe>')).toMatchObject({
+      status: 'unsupported',
+      message: expect.stringMatching(/Paste the address of the content instead/)
+    });
     const notes = embedFieldNotes({ url: BOOKING, title: '' });
     expect(notes.url?.hint).toMatch(/from cal\.com only when they press Show\. The editor never loads it/);
     expect(notes.title?.error).toMatch(/Add a title/);

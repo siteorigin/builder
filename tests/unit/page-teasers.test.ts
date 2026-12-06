@@ -32,7 +32,19 @@ import { followsPageAt, shownValue } from '@shared/model';
 import { pagesToAdd, teaserFieldNote } from '../../src/renderer/src/lib/page-teasers';
 import { planPageRemoval, reviewPageRemoval } from '../../src/renderer/src/lib/page-removal';
 
-const KITCHEN_IMAGE: AssetRecord = { id: 'a_kitchen', name: 'kitchen.jpg', file: 'static/assets/kitchen.jpg', mime: 'image/jpeg', bytes: 1, width: 1200, height: 800, hash: 'x', kind: 'image', altSuggestion: 'An oak kitchen with a long island', createdAt: '' };
+const KITCHEN_IMAGE: AssetRecord = {
+  id: 'a_kitchen',
+  name: 'kitchen.jpg',
+  file: 'static/assets/kitchen.jpg',
+  mime: 'image/jpeg',
+  bytes: 1,
+  width: 1200,
+  height: 800,
+  hash: 'x',
+  kind: 'image',
+  altSuggestion: 'An oak kitchen with a long island',
+  createdAt: ''
+};
 
 const page = (id: string) => ({ kind: 'page' as const, id });
 
@@ -42,7 +54,12 @@ function portfolio() {
   s.assets.assets[KITCHEN_IMAGE.id] = KITCHEN_IMAGE;
   s = applyOperations(s, [
     { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchens', route: '/projects/kitchens/' },
-    { type: 'page.update', pageId: 'pg_kitchens', description: 'Three kitchens built around how families cook.', socialImage: KITCHEN_IMAGE.id },
+    {
+      type: 'page.update',
+      pageId: 'pg_kitchens',
+      description: 'Three kitchens built around how families cook.',
+      socialImage: KITCHEN_IMAGE.id
+    },
     { type: 'page.create', pageId: 'pg_gardens', title: 'Gardens', route: '/projects/gardens/' },
     { type: 'page.update', pageId: 'pg_gardens', description: 'Planting plans for small gardens.' },
     { type: 'page.create', pageId: 'pg_projects', title: 'Projects', route: '/projects/' }
@@ -54,7 +71,10 @@ function portfolio() {
       componentId: 'content.pages',
       props: {
         heading: 'Our projects',
-        items: [{ pageLink: { type: 'page', target: 'pg_kitchens' } }, { pageLink: { type: 'page', target: 'pg_gardens' }, title: 'Garden rooms', description: 'Our own words about the gardens.' }]
+        items: [
+          { pageLink: { type: 'page', target: 'pg_kitchens' } },
+          { pageLink: { type: 'page', target: 'pg_gardens' }, title: 'Garden rooms', description: 'Our own words about the gardens.' }
+        ]
       }
     }
   ]);
@@ -69,7 +89,12 @@ const itemsOf = (s: ProjectState, n: InstanceNode) => n.props.items as ListItem[
 /** The cards as the generated site is given them. */
 const cards = (s: ProjectState, nodeId: string) => {
   const n = instance(s, 'pg_projects', nodeId);
-  return resolveInstanceProps(defOf(s, n), n, { state: s }).items as Array<{ pageLink: { href: string } | null; title: string; description: string; image: { src: string | null; alt: string } | null }>;
+  return resolveInstanceProps(defOf(s, n), n, { state: s }).items as Array<{
+    pageLink: { href: string } | null;
+    title: string;
+    description: string;
+    image: { src: string | null; alt: string } | null;
+  }>;
 };
 
 const roots: string[] = [];
@@ -101,7 +126,9 @@ async function renderBody(s: ProjectState, pageId: string): Promise<string> {
         .replace(/^\s*import\s+['"][^'"]+\.css['"];?\s*$/gm, '')
     );
   }
-  const Page = (await import(/* @vite-ignore */ join(dir, `${pageFile(s.pages[pageId])}.js`))).default as Component<Record<string, unknown>>;
+  const Page = (await import(/* @vite-ignore */ join(dir, `${pageFile(s.pages[pageId])}.js`))).default as Component<
+    Record<string, unknown>
+  >;
   return render(Page, { props: {} }).body.replace(/<!--[\s\S]*?-->/g, '');
 }
 
@@ -109,7 +136,8 @@ describe('page list section', () => {
   it('is found by the words authors search for, before Gallery', () => {
     const def = catalogueComponent('foundation', 'content.pages')!;
     const hay = `${def.name} ${def.description} ${def.tags.join(' ')}`.toLowerCase();
-    for (const q of ['portfolio', 'page list', 'case study', 'case studies', 'directory', 'project index']) for (const w of q.split(' ')) expect(hay, q).toContain(w);
+    for (const q of ['portfolio', 'page list', 'case study', 'case studies', 'directory', 'project index'])
+      for (const w of q.split(' ')) expect(hay, q).toContain(w);
     // Equal matches keep the catalogue's order, so "portfolio" offers the page list first.
     const order = getTheme('foundation').components.map((c) => c.componentId);
     expect(order.indexOf('content.pages')).toBeGreaterThan(-1);
@@ -141,11 +169,22 @@ describe('page list section', () => {
     ]).state;
     const [kitchens, gardens] = cards(s, nodeId);
     expect(kitchens).toMatchObject({ pageLink: { href: '/projects/kitchens/' }, title: 'Kitchen renovations' });
-    expect(gardens).toMatchObject({ pageLink: { href: '/work/gardens/' }, title: 'Garden rooms', description: 'Our own words about the gardens.' });
+    expect(gardens).toMatchObject({
+      pageLink: { href: '/work/gardens/' },
+      title: 'Garden rooms',
+      description: 'Our own words about the gardens.'
+    });
     // The exported page carries the cards as they read now, in the author's order.
     const source = generateProject(s, { instrument: false }).get(pageFile(s.pages.pg_projects))!;
     const at = (text: string) => source.indexOf(text);
-    for (const text of ['"title":"Kitchen renovations"', '"href":"/projects/kitchens/"', '"title":"Garden rooms"', '"href":"/work/gardens/"', '/assets/kitchen.jpg']) expect(at(text), text).toBeGreaterThan(-1);
+    for (const text of [
+      '"title":"Kitchen renovations"',
+      '"href":"/projects/kitchens/"',
+      '"title":"Garden rooms"',
+      '"href":"/work/gardens/"',
+      '/assets/kitchen.jpg'
+    ])
+      expect(at(text), text).toBeGreaterThan(-1);
     expect(at('"title":"Kitchen renovations"')).toBeLessThan(at('"title":"Garden rooms"'));
     expect(at('"href":"/projects/kitchens/"')).toBeLessThan(at('"href":"/work/gardens/"'));
     expect(source).not.toContain('"title":"Kitchens"');
@@ -161,10 +200,30 @@ describe('page list section', () => {
     const { s: base, nodeId } = portfolio();
     base.assets.assets.a_own = { ...KITCHEN_IMAGE, id: 'a_own', name: 'own.jpg', file: 'static/assets/own.jpg', altSuggestion: undefined };
     const itemId = itemsOf(base, instance(base, 'pg_projects', nodeId))[0].id;
-    const s = applyOperations(base, [{ type: 'instance.setProp', owner: page('pg_projects'), nodeId, prop: 'items', itemId, field: 'image', value: { assetId: 'a_own', alt: 'Our own photo' } }]).state;
+    const s = applyOperations(base, [
+      {
+        type: 'instance.setProp',
+        owner: page('pg_projects'),
+        nodeId,
+        prop: 'items',
+        itemId,
+        field: 'image',
+        value: { assetId: 'a_own', alt: 'Our own photo' }
+      }
+    ]).state;
     expect(cards(s, nodeId)[0].image).toMatchObject({ src: '/assets/own.jpg', alt: 'Our own photo' });
     // Removing it shows the page's image again.
-    const back = applyOperations(s, [{ type: 'instance.setProp', owner: page('pg_projects'), nodeId, prop: 'items', itemId, field: 'image', value: { assetId: null, alt: '' } }]).state;
+    const back = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: page('pg_projects'),
+        nodeId,
+        prop: 'items',
+        itemId,
+        field: 'image',
+        value: { assetId: null, alt: '' }
+      }
+    ]).state;
     expect(cards(back, nodeId)[0].image).toMatchObject({ src: '/assets/kitchen.jpg' });
   });
 
@@ -193,7 +252,9 @@ describe('page list section', () => {
     // A card's own image stored without alt text (hand-edited JSON) is the ordinary literal warning, not a crash.
     const own = structuredClone(s);
     const projects = own.pages.pg_projects;
-    const n = Object.values(projects.nodes).find((x) => x.kind === 'instance' && own.components[x.definitionId]?.componentId === 'content.pages') as InstanceNode;
+    const n = Object.values(projects.nodes).find(
+      (x) => x.kind === 'instance' && own.components[x.definitionId]?.componentId === 'content.pages'
+    ) as InstanceNode;
     (n.props.items as ListItem[])[0].image = { assetId: KITCHEN_IMAGE.id } as never;
     expect(alt(own)).toHaveLength(1);
   });
@@ -213,14 +274,24 @@ describe('deleting a listed page', () => {
     expect(validateState(r.state).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
     expect(itemsOf(s, instance(s, 'pg_projects', nodeId))).toHaveLength(2);
     // The report names the cards that went with it.
-    expect(describeOps(plan.operations!, s, r.state, r.results).map((c) => c.label)).toEqual(['Removed page “Kitchens” and its card on “Projects”']);
+    expect(describeOps(plan.operations!, s, r.state, r.results).map((c) => c.label)).toEqual([
+      'Removed page “Kitchens” and its card on “Projects”'
+    ]);
   });
 
   it('still points ordinary links at the replacement while the card goes, the custom card included', () => {
     const { s: base, nodeId } = portfolio();
     const header = base.site.shell.header;
     const headerId = header.rootIds[0];
-    const s = applyOperations(base, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerId, prop: 'ctaLink', value: { type: 'page', target: 'pg_gardens' } }]).state;
+    const s = applyOperations(base, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: headerId,
+        prop: 'ctaLink',
+        value: { type: 'page', target: 'pg_gardens' }
+      }
+    ]).state;
     expect(pageLinkReferences(s, 'pg_gardens')).toBe(1);
     const review = reviewPageRemoval(s, 'pg_gardens', s.site.homePageId);
     expect(review.uses).toHaveLength(1);
@@ -240,16 +311,29 @@ describe('deleting a listed page', () => {
       category: 'custom',
       tags: [],
       icon: 'square',
-      properties: { items: P.list('Cards', 'Card', { pageLink: P.link('Page'), title: P.str('Title', ''), cta: P.link('Button link') }, [], { titleField: 'title', pageTeaser: { link: 'pageLink', title: 'title' } }) },
+      properties: {
+        items: P.list('Cards', 'Card', { pageLink: P.link('Page'), title: P.str('Title', ''), cta: P.link('Button link') }, [], {
+          titleField: 'title',
+          pageTeaser: { link: 'pageLink', title: 'title' }
+        })
+      },
       parts: { root: { nodeId: 'root', label: 'Section' } },
-      build: (b) => b.el('root', 'ul', {}, [b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.link('button', { $item: 'cta' }, { $item: 'title' }, 'primary')])])])
+      build: (b) =>
+        b.el('root', 'ul', {}, [
+          b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.link('button', { $item: 'cta' }, { $item: 'title' }, 'primary')])])
+        ])
     });
     def.id = 'proj.cta-cards';
     def.owner = 'project';
     s.components[def.id] = def;
     const r = applyOperations(s, [{ type: 'page.create', pageId: 'pg_solo', title: 'Solo', route: '/solo/' }]);
     const home = r.state.pages[r.state.site.homePageId];
-    home.nodes.n_cta = { id: 'n_cta', kind: 'instance', definitionId: def.id, props: { items: [{ id: 'i_1', pageLink: { type: 'page', target: 'pg_solo' }, title: '', cta: { type: 'page', target: 'pg_solo' } }] } };
+    home.nodes.n_cta = {
+      id: 'n_cta',
+      kind: 'instance',
+      definitionId: def.id,
+      props: { items: [{ id: 'i_1', pageLink: { type: 'page', target: 'pg_solo' }, title: '', cta: { type: 'page', target: 'pg_solo' } }] }
+    };
     home.rootIds.push('n_cta');
     expect(pageLinkReferences(r.state, 'pg_solo')).toBe(0);
     expect(pageLinkUses(r.state, 'pg_solo').map((u) => !!u.card)).toEqual([true]);
@@ -266,24 +350,53 @@ describe('deleting a listed page', () => {
       category: 'custom',
       tags: [],
       icon: 'square',
-      properties: { items: P.list('Cards', 'Card', { pageLink: P.link('Page'), title: P.str('Title', '') }, [], { titleField: 'title', pageTeaser: { link: 'pageLink', title: 'title' } }) },
+      properties: {
+        items: P.list('Cards', 'Card', { pageLink: P.link('Page'), title: P.str('Title', '') }, [], {
+          titleField: 'title',
+          pageTeaser: { link: 'pageLink', title: 'title' }
+        })
+      },
       parts: { root: { nodeId: 'root', label: 'Section' } },
-      build: (b) => b.el('root', 'ul', { collapseEmpty: true }, [b.repeat('cards', 'items', [b.el('card', 'li', { when: { $item: 'pageLink' } }, [b.link('link', { $item: 'pageLink' }, { $item: 'title' }, 'plain')])])])
+      build: (b) =>
+        b.el('root', 'ul', { collapseEmpty: true }, [
+          b.repeat('cards', 'items', [
+            b.el('card', 'li', { when: { $item: 'pageLink' } }, [b.link('link', { $item: 'pageLink' }, { $item: 'title' }, 'plain')])
+          ])
+        ])
     });
     def.id = 'proj.bare-cards';
     def.owner = 'project';
     s.components[def.id] = def;
     const r = applyOperations(s, [{ type: 'page.create', pageId: 'pg_a', title: 'A', route: '/a/' }]).state;
     const home = r.pages[r.site.homePageId];
-    home.nodes.n_cards = { id: 'n_cards', kind: 'instance', definitionId: def.id, anchor: 'cards', props: { items: [{ id: 'i_1', pageLink: { type: 'page', target: 'pg_a' }, title: '' }] } };
+    home.nodes.n_cards = {
+      id: 'n_cards',
+      kind: 'instance',
+      definitionId: def.id,
+      anchor: 'cards',
+      props: { items: [{ id: 'i_1', pageLink: { type: 'page', target: 'pg_a' }, title: '' }] }
+    };
     home.rootIds.push('n_cards');
     const headerId = r.site.shell.header.rootIds[0];
-    const linked = applyOperations(r, [{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerId, prop: 'ctaLink', value: { type: 'page', target: 'pg_a', anchor: 'cards' } }]).state;
+    const linked = applyOperations(r, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'shell', id: 'header' },
+        nodeId: headerId,
+        prop: 'ctaLink',
+        value: { type: 'page', target: 'pg_a', anchor: 'cards' }
+      }
+    ]).state;
     // Home shows #cards now, but only through A's own card, which leaves with A.
     expect(reviewPageRemoval(linked, 'pg_a', linked.site.homePageId).missing.map((m) => m.fragment)).toEqual(['cards']);
     expect(planPageRemoval(linked, 'pg_a', linked.site.homePageId, new Map([['cards', '#cards']])).operations).toBeNull();
     // A section with no ID yet that only A's card keeps showing is no place to send them either.
-    home.nodes.n_more = { id: 'n_more', kind: 'instance', definitionId: def.id, props: { items: [{ id: 'i_2', pageLink: { type: 'page', target: 'pg_a' }, title: 'More from A' }] } };
+    home.nodes.n_more = {
+      id: 'n_more',
+      kind: 'instance',
+      definitionId: def.id,
+      props: { items: [{ id: 'i_2', pageLink: { type: 'page', target: 'pg_a' }, title: 'More from A' }] }
+    };
     home.rootIds.push('n_more');
     const withMore = applyOperations(linked, []).state;
     withMore.pages[withMore.site.homePageId].nodes.n_more = structuredClone(home.nodes.n_more);
@@ -291,7 +404,10 @@ describe('deleting a listed page', () => {
     expect(planPageRemoval(withMore, 'pg_a', withMore.site.homePageId, new Map([['cards', 'node:n_more']])).operations).toBeNull();
     const ops = planPageRemoval(linked, 'pg_a', linked.site.homePageId, new Map([['cards', '']])).operations!;
     const after = applyOperations(linked, ops).state;
-    expect((after.site.shell.header.nodes[headerId] as InstanceNode).props.ctaLink).toEqual({ type: 'page', target: after.site.homePageId });
+    expect((after.site.shell.header.nodes[headerId] as InstanceNode).props.ctaLink).toEqual({
+      type: 'page',
+      target: after.site.homePageId
+    });
   });
 
   it('removes a card from a component’s default list too', () => {
@@ -300,9 +416,15 @@ describe('deleting a listed page', () => {
     const def = structuredClone(catalogueComponent('foundation', 'content.pages')!) as ComponentDefinition;
     def.id = 'proj.pages';
     def.owner = 'project';
-    (def.properties.items as ListProp).default = [{ id: 'i_1', pageLink: { type: 'page', target: about }, title: '', description: '', image: { assetId: null, alt: '' } }];
+    (def.properties.items as ListProp).default = [
+      { id: 'i_1', pageLink: { type: 'page', target: about }, title: '', description: '', image: { assetId: null, alt: '' } }
+    ];
     s.components[def.id] = def;
-    expect(pageLinkUses(s, about).filter((u) => u.card).map((u) => [u.label, u.where])).toEqual([['About', 'Page list (default)']]);
+    expect(
+      pageLinkUses(s, about)
+        .filter((u) => u.card)
+        .map((u) => [u.label, u.where])
+    ).toEqual([['About', 'Page list (default)']]);
     const after = applyOperations(s, [{ type: 'page.remove', pageId: about, replacementPageId: s.site.homePageId }]).state;
     expect((after.components[def.id].properties.items as ListProp).default).toEqual([]);
   });
@@ -312,9 +434,16 @@ describe('page list schema', () => {
   const fields = { pageLink: P.link('Page'), title: P.str('Title', ''), note: P.text('Note', ''), photo: P.image('Photo') };
   const s = createStarterState('business', 'T', false);
   it('accepts a mapping of distinct fields of the right types, and refuses anything else', () => {
-    const ok = normalizePropSchema({ type: 'list', label: 'Cards', fields, pageTeaser: { link: 'pageLink', title: 'title', description: 'note', image: 'photo' } }, s, 'cards') as ListProp;
+    const ok = normalizePropSchema(
+      { type: 'list', label: 'Cards', fields, pageTeaser: { link: 'pageLink', title: 'title', description: 'note', image: 'photo' } },
+      s,
+      'cards'
+    ) as ListProp;
     expect(ok.pageTeaser).toEqual({ link: 'pageLink', title: 'title', description: 'note', image: 'photo' });
-    const bad = (pageTeaser: unknown, extra: Record<string, unknown> = {}) => () => normalizePropSchema({ type: 'list', label: 'Cards', fields, pageTeaser, ...extra }, s, 'cards');
+    const bad =
+      (pageTeaser: unknown, extra: Record<string, unknown> = {}) =>
+      () =>
+        normalizePropSchema({ type: 'list', label: 'Cards', fields, pageTeaser, ...extra }, s, 'cards');
     expect(bad({ link: 'title', title: 'title' })).toThrow(/must be a link field/);
     expect(bad({ link: 'pageLink', title: 'photo' })).toThrow(/must be a string field/);
     expect(bad({ link: 'pageLink', title: 'nope' })).toThrow(/is not one of its fields/);
@@ -353,18 +482,31 @@ describe('page list schema', () => {
     // Sent back with what the page shows, the image keeps following the page too.
     const withImage = [{ id: 'i_c', pageLink: { type: 'page', target: 'pg_c' }, title: '', image: { assetId: null, alt: '' } }];
     const showsImage = (it: ListItem) => ({ ...it, title: 'C', image: { assetId: 'a_c', alt: 'A photo' } });
-    expect(withStoredFields(schema, [{ id: 'i_c', image: { assetId: 'a_c', alt: 'A photo' } }], withImage, showsImage).items[0]).toMatchObject({ image: { assetId: null } });
+    expect(
+      withStoredFields(schema, [{ id: 'i_c', image: { assetId: 'a_c', alt: 'A photo' } }], withImage, showsImage).items[0]
+    ).toMatchObject({ image: { assetId: null } });
     // Pointed somewhere else, the card keeps the title it was sent, even one that was its old page's.
-    const moved = withStoredFields(schema, [{ id: 'i_b', pageLink: { type: 'url', target: 'https://partner.example/' }, title: 'About' }], inherited, showsAbout);
+    const moved = withStoredFields(
+      schema,
+      [{ id: 'i_b', pageLink: { type: 'url', target: 'https://partner.example/' }, title: 'About' }],
+      inherited,
+      showsAbout
+    );
     expect(moved.items[0]).toMatchObject({ pageLink: { type: 'url' }, title: 'About' });
     // A page's ID sent as it is names the same page.
-    expect(withStoredFields(schema, [{ id: 'i_b', pageLink: 'pg_b', title: 'About' }], inherited, showsAbout).items[0]).toMatchObject({ title: '' });
+    expect(withStoredFields(schema, [{ id: 'i_b', pageLink: 'pg_b', title: 'About' }], inherited, showsAbout).items[0]).toMatchObject({
+      title: ''
+    });
     // A card an id moved to a page leaves that page's own card to be found by its page.
     const two = [
       { id: 'i_about', pageLink: { type: 'page', target: 'pg_about' }, title: '', description: 'Our story, told our way' },
       { id: 'i_work', pageLink: { type: 'page', target: 'pg_work' }, title: '', description: '' }
     ];
-    const swapped = withStoredFields(schema, [{ id: 'i_work', pageLink: { type: 'page', target: 'pg_about' } }, { pageLink: { type: 'page', target: 'pg_about' } }], two);
+    const swapped = withStoredFields(
+      schema,
+      [{ id: 'i_work', pageLink: { type: 'page', target: 'pg_about' } }, { pageLink: { type: 'page', target: 'pg_about' } }],
+      two
+    );
     expect(swapped.ids).toEqual(['i_work', 'i_about']);
     expect(swapped.items[1]).toMatchObject({ description: 'Our story, told our way' });
     // An id names its card before anything else does.
@@ -382,10 +524,17 @@ describe('editing page list cards', () => {
     const n = instance(s, 'pg_projects', nodeId);
     const [kitchens, gardens] = itemsOf(s, n);
     const schema = listOf(s, n);
-    expect(teaserFieldNote(s, schema, kitchens, 'title')).toEqual({ placeholder: 'Kitchens', hint: 'From Kitchens, and follows it. Type to show different text on this card.' });
+    expect(teaserFieldNote(s, schema, kitchens, 'title')).toEqual({
+      placeholder: 'Kitchens',
+      hint: 'From Kitchens, and follows it. Type to show different text on this card.'
+    });
     expect(teaserFieldNote(s, schema, gardens, 'title')?.hint).toBe('Typed for this card. Clear it to show the page’s title, “Gardens”.');
-    expect(teaserFieldNote(s, schema, kitchens, 'image')?.hint).toBe('Shows Kitchens’s sharing image (kitchen.jpg). Choose an image to show a different one on this card.');
-    expect(teaserFieldNote(s, schema, gardens, 'image')?.hint).toBe('Gardens has no sharing image. Set one in its page settings, or choose an image for this card.');
+    expect(teaserFieldNote(s, schema, kitchens, 'image')?.hint).toBe(
+      'Shows Kitchens’s sharing image (kitchen.jpg). Choose an image to show a different one on this card.'
+    );
+    expect(teaserFieldNote(s, schema, gardens, 'image')?.hint).toBe(
+      'Gardens has no sharing image. Set one in its page settings, or choose an image for this card.'
+    );
     expect(teaserFieldNote(s, schema, kitchens, 'pageLink')?.hint).toMatch(/follows this page/);
     expect(teaserFieldNote(s, { ...schema, pageTeaser: undefined }, kitchens, 'title')).toBeUndefined();
     // Every page not yet listed can be added, except the page the list is on.
@@ -402,7 +551,12 @@ describe('editing page list cards', () => {
       name: 'Project cards',
       properties: structuredClone(defOf(s, n).properties),
       parts: { root: { nodeId: 'root', label: 'Section' } },
-      build: (b) => b.el('root', 'ul', {}, [b.repeat('cards', 'items', [b.el('card-item', 'li', {}, [b.link('card-title', { $item: 'pageLink' }, { $item: 'title' }, 'plain')])])])
+      build: (b) =>
+        b.el('root', 'ul', {}, [
+          b.repeat('cards', 'items', [
+            b.el('card-item', 'li', {}, [b.link('card-title', { $item: 'pageLink' }, { $item: 'title' }, 'plain')])
+          ])
+        ])
     }).id;
     const [kitchens, gardens] = itemsOf(s, n);
     const title = defOf(s, n).tree!.nodes['card-title'] as { label: unknown };
@@ -417,15 +571,32 @@ describe('editing page list cards', () => {
   it('adds a card for a chosen page that shows that page straight away', () => {
     const { s, nodeId } = portfolio();
     const about = s.site.pageOrder.find((id) => s.pages[id].route === '/about/')!;
-    const r = applyOperations(s, [{ type: 'instance.listInsert', owner: page('pg_projects'), nodeId, prop: 'items', item: { pageLink: { type: 'page', target: about } } }]);
+    const r = applyOperations(s, [
+      {
+        type: 'instance.listInsert',
+        owner: page('pg_projects'),
+        nodeId,
+        prop: 'items',
+        item: { pageLink: { type: 'page', target: about } }
+      }
+    ]);
     expect(cards(r.state, nodeId)[2]).toMatchObject({ title: 'About', pageLink: { href: '/about/' } });
   });
 
-  const renamedTitle = (s: ProjectState) => applyOperations(s, [{ type: 'page.update', pageId: 'pg_kitchens', title: 'Kitchen renovations' }]).state;
+  const renamedTitle = (s: ProjectState) =>
+    applyOperations(s, [{ type: 'page.update', pageId: 'pg_kitchens', title: 'Kitchen renovations' }]).state;
 
   it('holds a card edit made while the AI runs against the page the card showed', () => {
     const { s, nodeId } = portfolio();
-    const op = { type: 'instance.setProp' as const, owner: page('pg_projects'), nodeId, prop: 'items', itemId: itemsOf(s, instance(s, 'pg_projects', nodeId))[0].id, field: 'title', value: 'Roof gardens' };
+    const op = {
+      type: 'instance.setProp' as const,
+      owner: page('pg_projects'),
+      nodeId,
+      prop: 'items',
+      itemId: itemsOf(s, instance(s, 'pg_projects', nodeId))[0].id,
+      field: 'title',
+      value: 'Roof gardens'
+    };
     const was = readField(s, op);
     // The AI pointed the card at another page: the raw title is still empty, but the card read differently.
     const moved = structuredClone(s);
@@ -460,10 +631,18 @@ describe('checks read cards as they show', () => {
       tags: [],
       icon: 'square',
       properties: {
-        items: P.list('Cards', 'Card', { page: P.link('Page'), title: P.str('Title', ''), cta: P.link('Button link') }, [], { titleField: 'title', pageTeaser: { link: 'page', title: 'title' } })
+        items: P.list('Cards', 'Card', { page: P.link('Page'), title: P.str('Title', ''), cta: P.link('Button link') }, [], {
+          titleField: 'title',
+          pageTeaser: { link: 'page', title: 'title' }
+        })
       },
       parts: { root: { nodeId: 'root', label: 'Section' } },
-      build: (b) => b.el('root', 'ul', {}, [b.repeat('cards', 'items', [b.el('card', 'li', {}, [b.link('button', { $item: 'cta' }, { $item: 'title' }, 'primary', { when: { $item: 'title' } })])])])
+      build: (b) =>
+        b.el('root', 'ul', {}, [
+          b.repeat('cards', 'items', [
+            b.el('card', 'li', {}, [b.link('button', { $item: 'cta' }, { $item: 'title' }, 'primary', { when: { $item: 'title' } })])
+          ])
+        ])
     });
     def.id = 'proj.cards';
     def.owner = 'project';
@@ -471,7 +650,12 @@ describe('checks read cards as they show', () => {
     s.components[def.id] = def;
     const home = s.pages[s.site.homePageId];
     const about = s.site.pageOrder.find((id) => s.pages[id].route === '/about/')!;
-    const node: InstanceNode = { id: 'n_cards', kind: 'instance', definitionId: def.id, props: { items: [{ id: 'i_1', page: { type: 'page', target: about }, title: '', cta: { type: 'none', target: '' } }] } };
+    const node: InstanceNode = {
+      id: 'n_cards',
+      kind: 'instance',
+      definitionId: def.id,
+      props: { items: [{ id: 'i_1', page: { type: 'page', target: about }, title: '', cta: { type: 'none', target: '' } }] }
+    };
     home.nodes[node.id] = node;
     home.rootIds.push(node.id);
     return { s, home };
@@ -496,7 +680,11 @@ describe('checks read cards as they show', () => {
       category: 'custom',
       tags: [],
       icon: 'square',
-      properties: { rows: P.list('Rows', 'Row', { page: P.link('Page'), title: P.str('Title', ''), cta: P.link('Button link') }, [], { titleField: 'title' }) },
+      properties: {
+        rows: P.list('Rows', 'Row', { page: P.link('Page'), title: P.str('Title', ''), cta: P.link('Button link') }, [], {
+          titleField: 'title'
+        })
+      },
       parts: { root: { nodeId: 'root', label: 'Section' } },
       build: (b) => b.el('root', 'div', {}, [])
     });
@@ -506,7 +694,12 @@ describe('checks read cards as they show', () => {
     (outer.tree!.nodes.root as { children: string[] }).children.push('inner');
     s.components[outer.id] = outer;
     const about = s.site.pageOrder.find((id) => s.pages[id].route === '/about/')!;
-    home.nodes.n_outer = { id: 'n_outer', kind: 'instance', definitionId: outer.id, props: { rows: [{ id: 'i_1', page: { type: 'page', target: about }, title: '', cta: { type: 'none', target: '' } }] } };
+    home.nodes.n_outer = {
+      id: 'n_outer',
+      kind: 'instance',
+      definitionId: outer.id,
+      props: { rows: [{ id: 'i_1', page: { type: 'page', target: about }, title: '', cta: { type: 'none', target: '' } }] }
+    };
     home.rootIds.push('n_outer');
     // The generator hands the outer rows over as they are: the title stays empty, so no button renders.
     const resolved = resolveInstanceProps(outer, home.nodes.n_outer as InstanceNode, { state: s }).rows as Array<{ title: string }>;

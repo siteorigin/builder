@@ -2,7 +2,18 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Mail, Reply, Send, TriangleAlert } from 'lucide-react';
 import { Disclosure, DisclosureMark, Segmented, Spinner } from '../components/ui';
 import { publicUrl } from '@shared/public-url';
-import { formDestinationNote, formName, formSendNote, publishedDestination, shortDestination, testDestination, type FormSend, type PracticeResult, type PreviewForm, type SiteAddress } from '../lib/form-practice';
+import {
+  formDestinationNote,
+  formName,
+  formSendNote,
+  publishedDestination,
+  shortDestination,
+  testDestination,
+  type FormSend,
+  type PracticeResult,
+  type PreviewForm,
+  type SiteAddress
+} from '../lib/form-practice';
 import { useStore } from '../store';
 import { Tooltip } from '../components/Tooltip';
 
@@ -10,7 +21,11 @@ import { Tooltip } from '../components/Tooltip';
  * The last send at a glance, in the panel's two words: a practice send, or a real test. They never look alike: a
  * practice send is neutral and marked with the reply glyph; a real test is boxed in its outcome's colour.
  */
-function outcomeOf(send: FormSend): { lead: string; /** The lead on the folded line, which has no room for the rest. */ short?: string; tone: 'practice' | 'busy' | 'ok' | 'warn' | 'bad' } {
+function outcomeOf(send: FormSend): {
+  lead: string;
+  /** The lead on the folded line, which has no room for the rest. */ short?: string;
+  tone: 'practice' | 'busy' | 'ok' | 'warn' | 'bad';
+} {
   if (send.kind === 'practice') {
     if (send.result === 'sending') return { lead: 'Practice send', tone: 'busy' };
     return { lead: 'Practice send', short: `Practice: ${send.result === 'error' ? 'error' : 'success'} reply`, tone: 'practice' };
@@ -109,7 +124,10 @@ export function FormPractice({
   useEffect(() => {
     const el = folded ? foldedLead.current : outcomeBox.current;
     if (!last || !el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const frames = last.kind === 'live' && !folded ? [{ boxShadow: '0 0 0 3px color-mix(in srgb, var(--tone) 30%, transparent)' }, { boxShadow: '0 0 0 3px transparent' }] : [{ backgroundColor: 'var(--active)' }, { backgroundColor: 'transparent' }];
+    const frames =
+      last.kind === 'live' && !folded
+        ? [{ boxShadow: '0 0 0 3px color-mix(in srgb, var(--tone) 30%, transparent)' }, { boxShadow: '0 0 0 3px transparent' }]
+        : [{ backgroundColor: 'var(--active)' }, { backgroundColor: 'transparent' }];
     el.animate(frames, { duration: 800, easing: 'ease-out' });
   }, [last]); // eslint-disable-line react-hooks/exhaustive-deps
   const titleId = useId();
@@ -132,7 +150,14 @@ export function FormPractice({
   // results that name no address, the warning that a form is not connected, and the pointer to testing a Netlify
   // form on Netlify all keep their line.
   const practiced = !!only && only.service === 'endpoint' && last?.kind === 'practice';
-  const repeated = practiced || (!!only && only.service === 'endpoint' && last?.kind === 'live' && last.id === only.id && ['sending', 'sent', 'refused', 'unreadable'].includes(last.result) && shortDestination(last.destination || only.destination) === shortDestination(only.destination));
+  const repeated =
+    practiced ||
+    (!!only &&
+      only.service === 'endpoint' &&
+      last?.kind === 'live' &&
+      last.id === only.id &&
+      ['sending', 'sent', 'refused', 'unreadable'].includes(last.result) &&
+      shortDestination(last.destination || only.destination) === shortDestination(only.destination));
   return (
     <section
       ref={panel}
@@ -179,14 +204,23 @@ export function FormPractice({
       </div>
       {/* Stays mounted so sends are announced, folded or not. While a confirmation is open the last result steps out
           of view: it is not about the send being decided. */}
-      <div ref={outcomeBox} id={outcomeId} className={`form-practice-outcome${open || folded ? ' sr-only' : ''}`} data-tone={outcome?.tone} data-kind={last?.kind} role="status">
+      <div
+        ref={outcomeBox}
+        id={outcomeId}
+        className={`form-practice-outcome${open || folded ? ' sr-only' : ''}`}
+        data-tone={outcome?.tone}
+        data-kind={last?.kind}
+        role="status"
+      >
         {outcome && last && (
           <>
             <p className="form-practice-lead">
               <OutcomeGlyph tone={outcome.tone} />
               {outcome.lead}
             </p>
-            <p className="form-practice-result">{formSendNote(last, sentFrom, sentFrom && forms.length > 1 ? choiceName(sentFrom) : undefined, site)}</p>
+            <p className="form-practice-result">
+              {formSendNote(last, sentFrom, sentFrom && forms.length > 1 ? choiceName(sentFrom) : undefined, site)}
+            </p>
           </>
         )}
       </div>
@@ -197,14 +231,20 @@ export function FormPractice({
             <p className="form-practice-where">
               {only.service === 'endpoint' ? (
                 <>
-                  When published, this form sends to <strong className="form-practice-dest">{publishedDestination(only.destination, site)}</strong>.
+                  When published, this form sends to{' '}
+                  <strong className="form-practice-dest">{publishedDestination(only.destination, site)}</strong>.
                 </>
               ) : (
                 formDestinationNote(only, site)
               )}
             </p>
           ) : (
-            <Disclosure className="form-practice-forms" open={listOpen} onToggle={(e) => setListOpen(e.currentTarget.open)} summary={`Where the ${forms.length} forms on this page send`}>
+            <Disclosure
+              className="form-practice-forms"
+              open={listOpen}
+              onToggle={(e) => setListOpen(e.currentTarget.open)}
+              summary={`Where the ${forms.length} forms on this page send`}
+            >
               <ul>
                 {forms.map((f) => (
                   <li key={f.id}>
@@ -234,7 +274,14 @@ export function FormPractice({
             </div>
             {live.length > 0 && (
               // Not disabled while a test is on its way, so focus can stay on it after the confirmation closes.
-              <button ref={liveButton} type="button" className="btn btn-sm form-practice-live" aria-disabled={liveBusy || undefined} aria-describedby={liveBusy ? outcomeId : undefined} onClick={() => !liveBusy && setConfirming(live.length > 1 ? '' : live[0].id)}>
+              <button
+                ref={liveButton}
+                type="button"
+                className="btn btn-sm form-practice-live"
+                aria-disabled={liveBusy || undefined}
+                aria-describedby={liveBusy ? outcomeId : undefined}
+                onClick={() => !liveBusy && setConfirming(live.length > 1 ? '' : live[0].id)}
+              >
                 <Send aria-hidden="true" /> Send a real test…
               </button>
             )}
@@ -247,7 +294,9 @@ export function FormPractice({
                 <strong>Send one real test message?</strong>{' '}
                 {target ? (
                   <>
-                    The answers now in {choiceName(target).replace(/^The form/, 'the form')} go to <strong className="form-practice-dest">{testDestination(target.destination, site)}</strong>, as a visitor’s message would.
+                    The answers now in {choiceName(target).replace(/^The form/, 'the form')} go to{' '}
+                    <strong className="form-practice-dest">{testDestination(target.destination, site)}</strong>, as a visitor’s message
+                    would.
                   </>
                 ) : (
                   'Choose the form to send from. Its answers go to that form’s service, as a visitor’s message would.'
@@ -257,7 +306,13 @@ export function FormPractice({
             {live.length > 1 && (
               <label className="form-practice-pick" htmlFor={choose}>
                 <span className="form-practice-label">Form to test</span>
-                <select ref={chooser} id={choose} className="select sm" value={confirming ?? ''} onChange={(e) => setConfirming(e.target.value)}>
+                <select
+                  ref={chooser}
+                  id={choose}
+                  className="select sm"
+                  value={confirming ?? ''}
+                  onChange={(e) => setConfirming(e.target.value)}
+                >
                   <option value="" disabled>
                     Choose a form…
                   </option>

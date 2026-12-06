@@ -15,7 +15,8 @@ import type { EditOperation } from './ops';
  * only by Site settings > Shopify through the main process, which tests the store first (never by the AI, a live
  * session's guest, or the editor's generic edits).
  */
-export const isShopifyOp = (op: Pick<EditOperation, 'type'>): boolean => op.type === 'shopify.connect' || op.type === 'shopify.disconnect' || op.type === 'shopify.remapBinding';
+export const isShopifyOp = (op: Pick<EditOperation, 'type'>): boolean =>
+  op.type === 'shopify.connect' || op.type === 'shopify.disconnect' || op.type === 'shopify.remapBinding';
 
 /**
  * Where a site's Shopify connection stands. `validating` while a test runs; `connected-demo` and `connected-live` once
@@ -23,7 +24,8 @@ export const isShopifyOp = (op: Pick<EditOperation, 'type'>): boolean => op.type
  * credentials are fine); `invalid-credentials` when Shopify refused the token, or has no store at the address;
  * `offline` when Shopify could not be reached; `degraded` when it answered but could not serve now.
  */
-export type ShopifyConnectionState = 'disconnected' | 'validating' | 'connected-demo' | 'connected-live' | 'degraded' | 'invalid-credentials' | 'empty-catalog' | 'offline';
+export type ShopifyConnectionState =
+  'disconnected' | 'validating' | 'connected-demo' | 'connected-live' | 'degraded' | 'invalid-credentials' | 'empty-catalog' | 'offline';
 
 /** What the author can do about a state: each says itself in REMEDIES. */
 export type ShopifyRemedy = 'domain' | 'token' | 'private-token' | 'headless-channel' | 'market' | 'network' | 'store-status' | 'retry';
@@ -33,10 +35,12 @@ export const SHOPIFY_TOKENS_PATH = 'Shopify admin > Sales channels > Headless > 
 
 /** What each remedy tells the author. */
 export const REMEDIES: Record<ShopifyRemedy, string> = {
-  domain: 'Check the store’s address: use its permanent your-store.myshopify.com address (Shopify admin > Settings > Domains), not a custom domain.',
+  domain:
+    'Check the store’s address: use its permanent your-store.myshopify.com address (Shopify admin > Settings > Domains), not a custom domain.',
   token: `Check the public token: copy the Storefront API public access token from ${SHOPIFY_TOKENS_PATH}, or leave it empty to connect without one.`,
   'private-token': `Check the private token: copy the private access token from ${SHOPIFY_TOKENS_PATH}, or leave it empty.`,
-  'headless-channel': 'Publish products and collections to the Headless sales channel: a storefront only sees what is published to its channel.',
+  'headless-channel':
+    'Publish products and collections to the Headless sales channel: a storefront only sees what is published to its channel.',
   market: 'Check that the store sells in the market the site asks for (Shopify admin > Settings > Markets).',
   network: 'Check this computer’s internet connection, then test the connection again.',
   'store-status': 'The store is paused, frozen or locked: check its plan and status in Shopify admin.',
@@ -91,7 +95,8 @@ export interface ShopifyCheck {
 }
 
 /** What a passed test says of a store whose online store still has its password page. */
-export const CHECKOUT_LOCKED_NOTICE = 'This store’s password page is on: while it is, Check out opens that page, and visitors need the store password to buy.';
+export const CHECKOUT_LOCKED_NOTICE =
+  'This store’s password page is on: while it is, Check out opens that page, and visitors need the store password to buy.';
 
 /** Whether a state is a working connection the site can sell from: one that read the store's catalogue. */
 export const isConnectedState = (state: ShopifyConnectionState): boolean => state === 'connected-demo' || state === 'connected-live';
@@ -101,7 +106,11 @@ export const isConnectedState = (state: ShopifyConnectionState): boolean => stat
  * token and no store at the address are bad credentials, no answer is being offline, and anything else Shopify answered
  * is the store or Shopify failing for now. `private` says a private token was sent too. Null for a test called off.
  */
-export function failureCheck(kind: StorefrontErrorKind | 'unknown', mode: ShopifyMode, opts: { private?: boolean; publicToken?: boolean } = {}): Omit<ShopifyCheck, 'checkedAt'> | null {
+export function failureCheck(
+  kind: StorefrontErrorKind | 'unknown',
+  mode: ShopifyMode,
+  opts: { private?: boolean; publicToken?: boolean } = {}
+): Omit<ShopifyCheck, 'checkedAt'> | null {
   switch (kind) {
     case 'aborted':
       return null;
@@ -115,13 +124,26 @@ export function failureCheck(kind: StorefrontErrorKind | 'unknown', mode: Shopif
       if (opts.publicToken) remedies.push('token');
       if (opts.private) remedies.push('private-token');
       remedies.push('headless-channel');
-      return { state: 'invalid-credentials', message: opts.publicToken || opts.private ? 'Shopify refused the token.' : 'Shopify refused the request without a token: this store needs its public token.', remedies: opts.publicToken || opts.private ? remedies : ['token', 'headless-channel'] };
+      return {
+        state: 'invalid-credentials',
+        message:
+          opts.publicToken || opts.private
+            ? 'Shopify refused the token.'
+            : 'Shopify refused the request without a token: this store needs its public token.',
+        remedies: opts.publicToken || opts.private ? remedies : ['token', 'headless-channel']
+      };
     }
     case 'storefront-locked':
       // Only a request without a token meets the password page (shopify/transport.ts): the store's public token gets past it.
-      return { state: 'invalid-credentials', message: 'The store is password-protected: its storefront needs its public token.', remedies: ['token', 'headless-channel'] };
+      return {
+        state: 'invalid-credentials',
+        message: 'The store is password-protected: its storefront needs its public token.',
+        remedies: ['token', 'headless-channel']
+      };
     case 'not-found':
-      return mode === 'mock' ? { state: 'degraded', message: 'The demo store did not answer.', remedies: ['retry'] } : { state: 'invalid-credentials', message: 'Shopify has no store at this address.', remedies: ['domain'] };
+      return mode === 'mock'
+        ? { state: 'degraded', message: 'The demo store did not answer.', remedies: ['retry'] }
+        : { state: 'invalid-credentials', message: 'Shopify has no store at this address.', remedies: ['domain'] };
     case 'shop-unavailable':
       return { state: 'degraded', message: 'The store cannot serve its storefront now.', remedies: ['store-status'] };
     case 'throttled':
@@ -148,7 +170,12 @@ export function catalogueCheck(mode: ShopifyMode, shop: ShopifyShop): Omit<Shopi
       remedies: mode === 'live' ? ['headless-channel', 'market'] : ['retry'],
       shop
     };
-  return { state: mode === 'mock' ? 'connected-demo' : 'connected-live', message: mode === 'mock' ? `Connected to the ${shop.name} demo store.` : `Connected to ${shop.name}.`, remedies: [], shop };
+  return {
+    state: mode === 'mock' ? 'connected-demo' : 'connected-live',
+    message: mode === 'mock' ? `Connected to the ${shop.name} demo store.` : `Connected to ${shop.name}.`,
+    remedies: [],
+    shop
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -164,7 +191,12 @@ export const SHOPIFY_ENV_NAMES: readonly string[] = [SHOPIFY_DOMAIN_ENV, SHOPIFY
 export const SHOPIFY_ENDPOINTS = [
   { route: '/api/shopify/products', handler: 'products', method: 'GET', does: 'a page of the store’s products (?first=20&after=<cursor>)' },
   { route: '/api/shopify/product', handler: 'product', method: 'GET', does: 'one product, by ?handle= or ?id=' },
-  { route: '/api/shopify/cart', handler: 'cart', method: 'POST', does: 'the visitor’s cart: { "action": "get" | "add" | "update" | "remove", … }' }
+  {
+    route: '/api/shopify/cart',
+    handler: 'cart',
+    method: 'POST',
+    does: 'the visitor’s cart: { "action": "get" | "add" | "update" | "remove", … }'
+  }
 ] as const;
 
 /** Where an endpoint's file is. */
@@ -212,7 +244,10 @@ export type ShopifyEndpointsResult = { ok: true; files: string[]; message?: stri
  * author has chosen to deliver a demo of that very connection (`demoFor`, its connection ID), and every page of it then
  * says it is a demo (generator, SHOPIFY_DEMO_NOTE).
  */
-export function shopifyDeliveryStop(connection: { mode?: unknown; connectionId?: unknown } | undefined, demoFor: string | null): string | null {
+export function shopifyDeliveryStop(
+  connection: { mode?: unknown; connectionId?: unknown } | undefined,
+  demoFor: string | null
+): string | null {
   if (!connection || connection.mode !== 'mock') return null;
   if (demoFor !== null && demoFor === connection.connectionId) return null;
   return 'This site sells from a Mock.shop demo store, whose products are samples and whose checkout is not real, so its website is not delivered as a shop. Connect your Shopify store in Site settings > Shopify, or turn on Allow publishing a demo website there to deliver one labeled as a demo.';
@@ -252,7 +287,8 @@ export type ShopifyChange = { ok: true; revision: number; message?: string } | S
  * What a save came to: the connection saved and what its test found. A draft for the same store with no public token
  * pasted keeps the token the site has.
  */
-export type ShopifySaved = { ok: true; revision: number; check: ShopifyCheck; connection: ShopifyConnection; message?: string } | ShopifyFailure;
+export type ShopifySaved =
+  { ok: true; revision: number; check: ShopifyCheck; connection: ShopifyConnection; message?: string } | ShopifyFailure;
 
 /** What installing the endpoints, or replacing their private token, came to: what a test with the token found. */
 export type ShopifyEndpointsChange = { ok: true; files?: string[]; check?: ShopifyCheck } | ShopifyFailure;
@@ -283,4 +319,6 @@ export const SHOPIFY_CREATE_STORE_URL = 'https://www.shopify.com/free-trial';
  * connection tested, over the connection the site had then (`base`, its ID; null for none). `bind`: the one binding
  * looked up, put in one placement's property.
  */
-export type ShopifyWriteGrant = { kind: 'connect'; connection: ShopifyConnection; base: string | null } | { kind: 'bind'; binding: { kind: 'product' | 'collection'; connectionId: string; id: string; handle: string } };
+export type ShopifyWriteGrant =
+  | { kind: 'connect'; connection: ShopifyConnection; base: string | null }
+  | { kind: 'bind'; binding: { kind: 'product' | 'collection'; connectionId: string; id: string; handle: string } };

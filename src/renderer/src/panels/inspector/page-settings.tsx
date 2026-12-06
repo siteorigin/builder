@@ -37,7 +37,10 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
   const leaf = routeLeaf(page.route);
   const branch = new Set([page.id, ...pagesWithin(state.pages, page.id)]);
   /** Why the page cannot move to `to`, or null. */
-  const problem = (to: string) => (to === page.route ? null : (validateRoute(to) ?? (planRouteMove(state, page.id, to, validateRoute) as { error?: string }).error ?? null));
+  const problem = (to: string) =>
+    to === page.route
+      ? null
+      : (validateRoute(to) ?? (planRouteMove(state, page.id, to, validateRoute) as { error?: string }).error ?? null);
   const choices = rows
     .filter((r) => r.id !== state.site.homePageId && !branch.has(r.id))
     .map((r) => {
@@ -52,16 +55,44 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
   const move = (id: string) => {
     const to = id ? choices.find((c) => c.id === id)?.to : atTop;
     if (!to || to === page.route) return;
-    void applyOps([{ type: 'page.update', pageId: page.id, route: to }], id ? `Move page ${page.title} into ${state.pages[id].title}` : `Move page ${page.title} to the top level`, undefined, revision);
+    void applyOps(
+      [{ type: 'page.update', pageId: page.id, route: to }],
+      id ? `Move page ${page.title} into ${state.pages[id].title}` : `Move page ${page.title} to the top level`,
+      undefined,
+      revision
+    );
   };
   const menu = useMenu();
   const controlId = useId();
-  const current = exact ? (parentId ? state.pages[parentId].title : 'Top level') : parentId ? `${state.pages[parentId].title}, at ${page.route}` : `Top level, at ${page.route}`;
+  const current = exact
+    ? parentId
+      ? state.pages[parentId].title
+      : 'Top level'
+    : parentId
+      ? `${state.pages[parentId].title}, at ${page.route}`
+      : `Top level, at ${page.route}`;
   // Each choice says the address the page would take there, or, refused, why it can't go there.
   // An address with folders of its own is where it is now, checked first; choosing its parent moves it straight inside.
   const items = (): MenuItem[] => [
-    ...(exact ? [] : [{ id: ':here', label: `${parentId ? state.pages[parentId].title : 'Top level'}, as it is`, description: page.route, checked: true, onSelect: () => {} }]),
-    { id: ':top', label: 'Top level', description: topErr ?? atTop, disabled: !!topErr, checked: exact && !parentId, onSelect: () => move('') },
+    ...(exact
+      ? []
+      : [
+          {
+            id: ':here',
+            label: `${parentId ? state.pages[parentId].title : 'Top level'}, as it is`,
+            description: page.route,
+            checked: true,
+            onSelect: () => {}
+          }
+        ]),
+    {
+      id: ':top',
+      label: 'Top level',
+      description: topErr ?? atTop,
+      disabled: !!topErr,
+      checked: exact && !parentId,
+      onSelect: () => move('')
+    },
     ...choices.map((c) => ({
       id: c.id,
       label: state.pages[c.id].title,
@@ -127,7 +158,8 @@ function PageStaticHtml({ page, state, upd }: { page: PageDoc; state: ProjectSta
 }
 
 /** Which shared parts a page shows, for its closed section's heading. */
-const shellSummary = (header: boolean, footer: boolean) => (header && footer ? 'Both shown' : header ? 'Header only' : footer ? 'Footer only' : 'Both hidden');
+const shellSummary = (header: boolean, footer: boolean) =>
+  header && footer ? 'Both shown' : header ? 'Header only' : footer ? 'Footer only' : 'Both hidden';
 
 /**
  * A page's Search & sharing settings, under Open in SEO view, where its previews are (#708), with Write or Improve
@@ -158,7 +190,11 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
   const draft = isDraftPage(state, page);
   return (
     <div className="panel-body insp">
-      <Header title={page.title} kind={`${isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} · ${isHome ? '/' : page.route}`} icon={isHome ? <House /> : <FileText />}>
+      <Header
+        title={page.title}
+        kind={`${isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} · ${isHome ? '/' : page.route}`}
+        icon={isHome ? <House /> : <FileText />}
+      >
         {previewing ? (
           <Scope
             tone="local"
@@ -188,7 +224,8 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
           <Field label="Title" error={titleError}>
             {/* An empty title is refused as Address refuses an address: the field stays empty with the reason beside
                 it until a title is typed (or Escape brings the saved one back). */}
-            <DraftInput prose
+            <DraftInput
+              prose
               value={page.title}
               limit={TEXT_LIMITS.pageTitle}
               keep={`page:${page.id}:title`}
@@ -216,10 +253,26 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
       {/* Settings most pages leave alone sit closed, each heading saying where it stands, so Search & sharing is in reach. */}
       <TranslationReview page={page} state={state} />
       <PageLanguage page={page} state={state} />
-      <Section title="Header & footer" id="page-shell" level={LEVEL} defaultOpen={false} scope={shellSummary(showsPart(page, 'header'), showsPart(page, 'footer'))}>
+      <Section
+        title="Header & footer"
+        id="page-shell"
+        level={LEVEL}
+        defaultOpen={false}
+        scope={shellSummary(showsPart(page, 'header'), showsPart(page, 'footer'))}
+      >
         <div className="insp-shell" role="group" aria-label="Shared header and footer on this page">
-          <SwitchRow id="page-show-header" checked={showsPart(page, 'header')} onChange={(v) => upd({ showHeader: v }, v ? 'Show shared header on page' : 'Hide shared header on page')} label="Show shared header" />
-          <SwitchRow id="page-show-footer" checked={showsPart(page, 'footer')} onChange={(v) => upd({ showFooter: v }, v ? 'Show shared footer on page' : 'Hide shared footer on page')} label="Show shared footer" />
+          <SwitchRow
+            id="page-show-header"
+            checked={showsPart(page, 'header')}
+            onChange={(v) => upd({ showHeader: v }, v ? 'Show shared header on page' : 'Hide shared header on page')}
+            label="Show shared header"
+          />
+          <SwitchRow
+            id="page-show-footer"
+            checked={showsPart(page, 'footer')}
+            onChange={(v) => upd({ showFooter: v }, v ? 'Show shared footer on page' : 'Hide shared footer on page')}
+            label="Show shared footer"
+          />
         </div>
         <PageStaticHtml page={page} state={state} upd={upd} />
       </Section>
@@ -227,7 +280,14 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
         <PageSearchSettings page={page} state={state} draft={draft} upd={upd} />
       </Section>
       {/* What the page is for search engines: a service, product or event of the publisher's, with its facts. */}
-      <Section title="Structured data" id="page-structured-data" level={LEVEL} defaultOpen={false} keepMounted scope={structuredSummary(page)}>
+      <Section
+        title="Structured data"
+        id="page-structured-data"
+        level={LEVEL}
+        defaultOpen={false}
+        keepMounted
+        scope={structuredSummary(page)}
+      >
         <StructuredDataFields page={page} upd={upd} />
       </Section>
       {dev && (

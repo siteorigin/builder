@@ -32,7 +32,7 @@ export function nativeStore(userData: string, platform: NodeJS.Platform = proces
  */
 export async function nativeModules(dir: string): Promise<string[]> {
   const found: string[] = [];
-  for (let level = ['node_modules']; level.length; ) {
+  for (let level = ['node_modules']; level.length;) {
     const next: string[] = [];
     for (let i = 0; i < level.length; i += 32)
       await Promise.all(
@@ -62,7 +62,11 @@ export interface SharedNatives {
  * package to name it by, the stored copy is not what its name says, a link cannot be made, or `mayWrite`, asked before
  * each is put in place, says no (the project taken over, or its setup called off). Never throws.
  */
-export async function shareNatives(dir: string, store: string, mayWrite: () => Promise<boolean> = async () => true): Promise<SharedNatives> {
+export async function shareNatives(
+  dir: string,
+  store: string,
+  mayWrite: () => Promise<boolean> = async () => true
+): Promise<SharedNatives> {
   const shared: SharedNatives = { linked: [], added: [], own: [] };
   const files = await nativeModules(dir);
   if (!files.length) return shared;
@@ -75,7 +79,8 @@ export async function shareNatives(dir: string, store: string, mayWrite: () => P
     // A hard link cannot cross volumes.
     return (await fs.stat(store)).dev === (await fs.stat(tools)).dev;
   })().catch(() => false);
-  for (const rel of files) shared[usable ? await share(join(dir, rel), tools, store, mayWrite).catch((): Outcome => 'own') : 'own'].push(rel);
+  for (const rel of files)
+    shared[usable ? await share(join(dir, rel), tools, store, mayWrite).catch((): Outcome => 'own') : 'own'].push(rel);
   return shared;
 }
 
@@ -167,8 +172,14 @@ async function fingerprint(file: string): Promise<{ hash: string; stat: Stats }>
  * The package and version go before it only for a person reading the folder.
  */
 function entryName(pkg: { name: string; version: string }, hash: string): string {
-  const label = `${pkg.name}@${pkg.version}`.replace('/', '+').replace(/[^A-Za-z0-9._@+-]/g, '_').replace(/^\.+/, '').slice(0, 100);
-  return `${label}.${createHash('sha256').update(JSON.stringify([pkg.name, pkg.version, hash])).digest('hex')}.node`;
+  const label = `${pkg.name}@${pkg.version}`
+    .replace('/', '+')
+    .replace(/[^A-Za-z0-9._@+-]/g, '_')
+    .replace(/^\.+/, '')
+    .slice(0, 100);
+  return `${label}.${createHash('sha256')
+    .update(JSON.stringify([pkg.name, pkg.version, hash]))
+    .digest('hex')}.node`;
 }
 
 /** The package a native module belongs to: the nearest package.json above it that names one, within its node_modules. */

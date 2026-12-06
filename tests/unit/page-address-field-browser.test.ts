@@ -52,10 +52,26 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
-    plugins: [{ name: 'page-address', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
-    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+    plugins: [
+      {
+        name: 'page-address',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const files = (Array.isArray(out) ? out[0] : out).output;
   const chunk = files.find((o) => o.type === 'chunk');
@@ -93,9 +109,16 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
 
   async function open(pageId: string): Promise<Page> {
     page = await browser.newPage();
-    await page.route(`${SITE}/`, (route) => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><style>${built.styles}</style></head><body><div id="root"></div></body></html>` }));
+    await page.route(`${SITE}/`, (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html><head><style>${built.styles}</style></head><body><div id="root"></div></body></html>`
+      })
+    );
     await page.goto(`${SITE}/`);
-    await page.evaluate(`window.__project = ${JSON.stringify(site()).replace(/</g, '\\u003c')}; window.__pageId = ${JSON.stringify(pageId)};`);
+    await page.evaluate(
+      `window.__project = ${JSON.stringify(site()).replace(/</g, '\\u003c')}; window.__pageId = ${JSON.stringify(pageId)};`
+    );
     await page.addScriptTag({ content: BRIDGE });
     await page.addScriptTag({ content: built.script });
     return page;

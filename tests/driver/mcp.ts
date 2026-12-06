@@ -58,10 +58,10 @@ export const INVALID_PARAMS = -32602;
 const INSTRUCTIONS = [
   'Drives a disposable, headless copy of the SiteOrigin Builder desktop app, as a person would, for testing it.',
   'Start with session_start (the Welcome screen by default), look with ui_snapshot, ui_locate and ui_waitFor, act with the ui_* tools on the refs those observations give, and end with session_close.',
-  'A ref goes stale when what it named changes (STALE_REF): observe again for a fresh one. Every failure is the driver\'s error { code, message, retryable, details }; details.hint often says what to do next.',
-  'Kinds: observe only reads; act does what a person could, with real input; fixture prepares state no person made through the UI (choosers\' answers, sample files); session manages the run.',
+  "A ref goes stale when what it named changes (STALE_REF): observe again for a fresh one. Every failure is the driver's error { code, message, retryable, details }; details.hint often says what to do next.",
+  "Kinds: observe only reads; act does what a person could, with real input; fixture prepares state no person made through the UI (choosers' answers, sample files); session manages the run.",
   'Screenshots: ui_snapshot with screenshot: true saves them, and evidence_read returns one by its id as an image.',
-  'Outcomes: wait_for waits for a named condition (a save settled, the preview ready, an export finished, ...), project_summary and exports_inspect read the project and the exports independently of the UI, and evidence_log and evidence_save give the run\'s ordered record and a replayable replay.json.',
+  "Outcomes: wait_for waits for a named condition (a save settled, the preview ready, an export finished, ...), project_summary and exports_inspect read the project and the exports independently of the UI, and evidence_log and evidence_save give the run's ordered record and a replayable replay.json.",
   'Requests run one at a time (BUSY otherwise). Once a session has closed (CLOSED), session_close ends it for good and the next session_start starts a new one.'
 ].join('\n');
 
@@ -76,7 +76,22 @@ const KINDS: Record<OpKind, string> = {
 };
 
 /** Observations that leave nothing behind: a snapshot can save screenshots and makes earlier screenshot points stale. */
-const READ_ONLY = new Set<string>(['session.describe', 'window.info', 'menu.list', 'desktop.events', 'files.list', 'ui.locate', 'ui.waitFor', 'evidence.read', 'wait.for', 'project.summary', 'exports.inspect', 'evidence.log', 'assistant.observe', 'assistant.wait']);
+const READ_ONLY = new Set<string>([
+  'session.describe',
+  'window.info',
+  'menu.list',
+  'desktop.events',
+  'files.list',
+  'ui.locate',
+  'ui.waitFor',
+  'evidence.read',
+  'wait.for',
+  'project.summary',
+  'exports.inspect',
+  'evidence.log',
+  'assistant.observe',
+  'assistant.wait'
+]);
 
 export interface McpTool {
   name: string;
@@ -95,8 +110,13 @@ export function listTools(): McpTool[] {
     const schema = INPUT_SCHEMAS[op as OpName];
     if (!schema) throw new Error(`The operation ${op} has no input schema (schemas.ts).`);
     const left = new Set(CONTAINED[op as OpName] ?? []);
-    const properties: Record<string, JsonSchema> = Object.fromEntries(Object.entries((schema.properties ?? {}) as Record<string, JsonSchema>).filter(([k]) => !left.has(k)));
-    properties.timeoutMs = { ...REQUEST_OPTIONS.timeoutMs, description: `${REQUEST_OPTIONS.timeoutMs.description} Default ${spec.defaultTimeoutMs}.` };
+    const properties: Record<string, JsonSchema> = Object.fromEntries(
+      Object.entries((schema.properties ?? {}) as Record<string, JsonSchema>).filter(([k]) => !left.has(k))
+    );
+    properties.timeoutMs = {
+      ...REQUEST_OPTIONS.timeoutMs,
+      description: `${REQUEST_OPTIONS.timeoutMs.description} Default ${spec.defaultTimeoutMs}.`
+    };
     if (spec.usesWindow) properties.expectWindow = { ...REQUEST_OPTIONS.expectWindow };
     const required = ((schema.required ?? []) as string[]).filter((k) => !left.has(k));
     const inputSchema: JsonSchema = { ...schema, properties };
@@ -131,11 +151,21 @@ export function toolResult(reply: Reply): ToolResult {
     const { data, ...meta } = (reply.result ?? {}) as { data?: unknown; mimeType?: string };
     if (typeof data === 'string') {
       const shown = { ...reply, result: { ...meta, image: 'returned as an image block' } };
-      return { content: [{ type: 'image', data, mimeType: meta.mimeType ?? 'image/png' }, { type: 'text', text: JSON.stringify(shown) }], structuredContent: shown };
+      return {
+        content: [
+          { type: 'image', data, mimeType: meta.mimeType ?? 'image/png' },
+          { type: 'text', text: JSON.stringify(shown) }
+        ],
+        structuredContent: shown
+      };
     }
   }
   const structured = reply as unknown as Record<string, unknown>;
-  return { content: [{ type: 'text', text: JSON.stringify(reply) }], structuredContent: structured, ...(reply.ok ? {} : { isError: true as const }) };
+  return {
+    content: [{ type: 'text', text: JSON.stringify(reply) }],
+    structuredContent: structured,
+    ...(reply.ok ? {} : { isError: true as const })
+  };
 }
 
 /**
@@ -153,14 +183,18 @@ function hostLost(op: string, message: string, outcome: 'not-sent' | 'unknown', 
       retryable: false,
       details: {
         outcome,
-        hint: outcome === 'unknown' ? 'Whatever this call did may or may not have happened, and its session is gone: session_start starts a new one.' : 'Nothing was sent. session_start starts a new session.'
+        hint:
+          outcome === 'unknown'
+            ? 'Whatever this call did may or may not have happened, and its session is gone: session_start starts a new one.'
+            : 'Nothing was sent. session_start starts a new session.'
       }
     }
   };
   return { content: [{ type: 'text', text: JSON.stringify(failure) }], structuredContent: failure, isError: true };
 }
 
-const describeExit = (exit: unknown): string => (isRecord(exit) ? `code ${String(exit.code)}, signal ${String(exit.signal)}` : 'no exit status');
+const describeExit = (exit: unknown): string =>
+  isRecord(exit) ? `code ${String(exit.code)}, signal ${String(exit.signal)}` : 'no exit status';
 
 // ---------------------------------------------------------------------------
 // Reading lines
@@ -170,7 +204,11 @@ const describeExit = (exit: unknown): string => (isRecord(exit) ? `code ${String
  * Split a stream into lines, holding at most `max` characters of any one: a longer line is dropped through its
  * newline, unread, and reported once. Ends (once) when the stream ends, closes or fails.
  */
-export function readLines(input: NodeJS.ReadableStream, max: number, on: { line(line: string): void; oversized(): void; end(reason: 'end' | 'error'): void }): void {
+export function readLines(
+  input: NodeJS.ReadableStream,
+  max: number,
+  on: { line(line: string): void; oversized(): void; end(reason: 'end' | 'error'): void }
+): void {
   let buffer = '';
   let dropping = false;
   let ended = false;
@@ -257,7 +295,11 @@ const isId = (v: unknown): v is Id => typeof v === 'string' || (typeof v === 'nu
 const idKey = (id: Id) => `${typeof id}:${id}`;
 const ok = (id: Id, result: unknown): Message => ({ jsonrpc: '2.0', id, result });
 /** An error answer; one to a message whose id could not be read carries none. */
-const fail = (id: Id | null, code: number, message: string): Message => ({ jsonrpc: '2.0', ...(id === null ? {} : { id }), error: { code, message } });
+const fail = (id: Id | null, code: number, message: string): Message => ({
+  jsonrpc: '2.0',
+  ...(id === null ? {} : { id }),
+  error: { code, message }
+});
 
 export class McpServer {
   private readonly opts: ServerOptions;
@@ -296,7 +338,9 @@ export class McpServer {
   /** A line longer than MAX_MESSAGE arrived and was dropped unread (readLines). */
   oversized(): void {
     if (this.ending) return;
-    this.track(Promise.resolve({ message: fail(null, INVALID_REQUEST, `A message may be at most ${MAX_MESSAGE} characters; that one was dropped.`) }));
+    this.track(
+      Promise.resolve({ message: fail(null, INVALID_REQUEST, `A message may be at most ${MAX_MESSAGE} characters; that one was dropped.`) })
+    );
   }
 
   private track(answer: Promise<Answer>) {
@@ -374,10 +418,12 @@ export class McpServer {
   private initialize(id: Id, params: Record<string, unknown>): Message {
     if (this.initialized) return fail(id, INVALID_REQUEST, 'This connection is already initialized.');
     const asked = params.protocolVersion;
-    if (typeof asked !== 'string' || !asked) return fail(id, INVALID_PARAMS, '"protocolVersion" is the MCP revision the client speaks, such as "2025-11-25".');
+    if (typeof asked !== 'string' || !asked)
+      return fail(id, INVALID_PARAMS, '"protocolVersion" is the MCP revision the client speaks, such as "2025-11-25".');
     if (!isRecord(params.capabilities)) return fail(id, INVALID_PARAMS, '"capabilities" is an object: what the client supports.');
     const info = params.clientInfo;
-    if (!isRecord(info) || typeof info.name !== 'string' || !info.name || typeof info.version !== 'string') return fail(id, INVALID_PARAMS, '"clientInfo" is { "name", "version" }: the client\'s own.');
+    if (!isRecord(info) || typeof info.name !== 'string' || !info.name || typeof info.version !== 'string')
+      return fail(id, INVALID_PARAMS, '"clientInfo" is { "name", "version" }: the client\'s own.');
     this.initialized = true;
     const version = (MCP_VERSIONS as readonly string[]).includes(asked) ? asked : MCP_VERSIONS[0];
     const client = info.name;
@@ -463,7 +509,12 @@ export class McpServer {
     }
   }
 
-  private async forward(op: string, args: Record<string, unknown>, options: RequestOptions, call: { cancelled: boolean }): Promise<ToolResult> {
+  private async forward(
+    op: string,
+    args: Record<string, unknown>,
+    options: RequestOptions,
+    call: { cancelled: boolean }
+  ): Promise<ToolResult> {
     const began = Date.now();
     const closing = 'The MCP server is shutting down.';
     if (this.ending) return hostLost(op, closing, 'not-sent', began);
@@ -505,7 +556,9 @@ export class McpServer {
           return host.disconnect();
         })
       );
-      for (const r of ended) if (r.status === 'fulfilled' && isRecord(r.value) && r.value.timedOut) this.log('a session host was still closing when this server stopped waiting; it finishes on its own');
+      for (const r of ended)
+        if (r.status === 'fulfilled' && isRecord(r.value) && r.value.timedOut)
+          this.log('a session host was still closing when this server stopped waiting; it finishes on its own');
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([Promise.allSettled([...this.inFlight]), new Promise((r) => (timer = setTimeout(r, DRAIN_MS)))]);
       clearTimeout(timer);
@@ -543,10 +596,12 @@ export function codexConfig(node = thisNode(), root = REPO_ROOT, platform: NodeJ
     `command = ${toml(node)}`,
     `args = [${toml(MCP_PATH)}]`,
     `cwd = ${toml(root)}`,
-    '# Starting a session can take a few minutes on a cold machine (180 s by default, plus the client\'s grace).',
+    "# Starting a session can take a few minutes on a cold machine (180 s by default, plus the client's grace).",
     'startup_timeout_sec = 30',
     'tool_timeout_sec = 300',
-    ...(platform === 'linux' ? ['# Electron needs the display (run Codex under xvfb-run -a on a machine without one).', 'env_vars = ["DISPLAY", "XAUTHORITY"]'] : []),
+    ...(platform === 'linux'
+      ? ['# Electron needs the display (run Codex under xvfb-run -a on a machine without one).', 'env_vars = ["DISPLAY", "XAUTHORITY"]']
+      : []),
     '# Codex asks before each tool that is not read-only, and `codex exec` refuses them. Uncomment to run them unasked:',
     '# the app is a disposable copy, but in Developer mode it runs code a person writes, with your permissions.',
     '# default_tools_approval_mode = "approve"',
@@ -598,7 +653,7 @@ function main() {
   readLines(process.stdin, MAX_MESSAGE, {
     line: (line) => server.handle(line),
     oversized: () => server.oversized(),
-    end: (reason) => finish(reason === 'error' ? 'the client\'s input failed' : 'the client closed its input')
+    end: (reason) => finish(reason === 'error' ? "the client's input failed" : 'the client closed its input')
   });
   stdout.on('error', () => {
     gone = true;

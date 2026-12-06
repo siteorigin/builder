@@ -3,7 +3,18 @@
  * paths. The one deliberate exception is the user's Unlock, which takes the lock and leaves read-only mode.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -37,7 +48,8 @@ function snapshotTree(root: string): Tree {
       else if (st.isDirectory()) {
         out[rel] = { kind: 'dir', size: 0, mtimeMs: st.mtimeMs };
         walk(p);
-      } else out[rel] = { kind: 'file', size: st.size, mtimeMs: st.mtimeMs, hash: createHash('sha256').update(readFileSync(p)).digest('hex') };
+      } else
+        out[rel] = { kind: 'file', size: st.size, mtimeMs: st.mtimeMs, hash: createHash('sha256').update(readFileSync(p)).digest('hex') };
     }
   };
   walk(root);
@@ -61,13 +73,24 @@ async function makeProject(chat: boolean): Promise<string> {
   await created.close();
   if (chat) {
     mkdirSync(join(dir, CHAT), { recursive: true });
-    writeFileSync(join(dir, CHAT, 'c_saved.json'), JSON.stringify({ id: 'c_saved', title: 'Saved', createdAt: '2026-01-01T00:00:00.000Z', messages: [{ id: 'm_1', role: 'user', text: 'Hello', time: '2026-01-01T00:00:00.000Z' }] }));
+    writeFileSync(
+      join(dir, CHAT, 'c_saved.json'),
+      JSON.stringify({
+        id: 'c_saved',
+        title: 'Saved',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        messages: [{ id: 'm_1', role: 'user', text: 'Hello', time: '2026-01-01T00:00:00.000Z' }]
+      })
+    );
   }
   return dir;
 }
 
 function lockByAnother(dir: string) {
-  writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+  writeFileSync(
+    join(dir, '.siteorigin/lock.json'),
+    JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+  );
 }
 
 /** Records a theme copy this app does not have, so the project opens for inspection only, with nothing to unlock. */
@@ -199,11 +222,17 @@ describe('read-only opens leave saved versions in Git as they are (#1153)', () =
       git.enabled = false;
     }
     expect(existsSync(join(dir, '.siteorigin/versions.git'))).toBe(true);
-    writeFileSync(join(dir, '.siteorigin/versions/restoring.json'), JSON.stringify({ version: 'First', backup: 'Before restoring “First”', time: new Date().toISOString() }));
+    writeFileSync(
+      join(dir, '.siteorigin/versions/restoring.json'),
+      JSON.stringify({ version: 'First', backup: 'Before restoring “First”', time: new Date().toISOString() })
+    );
     // And the version of a restore still being recorded (#1155): a writable open would finish it; this one never reads it.
     const rows = JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8')).versions;
     const row = { ...rows.at(-1), id: 'vpending0000' };
-    writeFileSync(join(dir, '.siteorigin/versions/recording.json'), JSON.stringify({ op: row.id, version: 'First', backup: 'Before restoring “First”', expected: rows.at(-2).git.commit, row }));
+    writeFileSync(
+      join(dir, '.siteorigin/versions/recording.json'),
+      JSON.stringify({ op: row.id, version: 'First', backup: 'Before restoring “First”', expected: rows.at(-2).git.commit, row })
+    );
     lockByAnother(dir);
     const before = snapshotTree(dir);
     const calls = git.calls.length;
@@ -234,7 +263,9 @@ describe('read-only opens leave saved versions in Git as they are (#1153)', () =
     await exercise(session, false);
     expect(snapshotTree(dir)).toEqual(before);
     // Nothing that writes was ever asked of Git: not even making the repository.
-    expect(git.calls.slice(calls).filter((op) => ['init', 'writeBlob', 'writeFiles', 'writeCommit', 'advanceRef'].includes(op))).toEqual([]);
+    expect(git.calls.slice(calls).filter((op) => ['init', 'writeBlob', 'writeFiles', 'writeCommit', 'advanceRef'].includes(op))).toEqual(
+      []
+    );
   });
 });
 
@@ -291,7 +322,10 @@ describe('a document of another format anywhere is found', () => {
     const dir = await makeProject(false);
     const [first] = readdirSync(join(dir, 'siteorigin/pages')).sort();
     const page = JSON.parse(readFileSync(join(dir, 'siteorigin/pages', first), 'utf8'));
-    writeFileSync(join(dir, 'siteorigin/pages/__proto__.json'), JSON.stringify({ ...page, id: '__proto__', schemaVersion: SCHEMA_VERSION + 1 }));
+    writeFileSync(
+      join(dir, 'siteorigin/pages/__proto__.json'),
+      JSON.stringify({ ...page, id: '__proto__', schemaVersion: SCHEMA_VERSION + 1 })
+    );
     const before = snapshotTree(dir);
     const err = await ProjectSession.open(dir, 'me').catch((e) => e);
     expect(err).toBeInstanceOf(ProjectFormatError);

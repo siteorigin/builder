@@ -7,7 +7,17 @@ import { applyOperations } from '@pipeline/apply';
 import { describeOps } from '@agent/report';
 import { executeTool, toolDefinitions, type ToolHost } from '@agent/tools';
 import type { EditOperation } from '@shared/ops';
-import type { AltReview, AssetRecord, ImageNode, ImageUseTarget, ImageValue, InstanceNode, ListItem, OwnerRef, ProjectState } from '@shared/types';
+import type {
+  AltReview,
+  AssetRecord,
+  ImageNode,
+  ImageUseTarget,
+  ImageValue,
+  InstanceNode,
+  ListItem,
+  OwnerRef,
+  ProjectState
+} from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { useKey } from '@engine/image-uses';
@@ -106,7 +116,12 @@ function studio() {
 }
 
 type NodeUse = Extract<ImageUseTarget, { kind: 'node' }>;
-const replaceIn = (uses: ImageUseTarget[]): EditOperation => ({ type: 'asset.replace', assetId: 'a_person1', withAssetId: 'a_publicity', uses });
+const replaceIn = (uses: ImageUseTarget[]): EditOperation => ({
+  type: 'asset.replace',
+  assetId: 'a_person1',
+  withAssetId: 'a_publicity',
+  uses
+});
 
 describe('the uses of an image, one row each', () => {
   it('names each gallery and team row and the field Show opens, in page order', () => {
@@ -114,10 +129,31 @@ describe('the uses of an image, one row each', () => {
     const rows = imageUseRows(state, 'a_person1');
     expect(rows.map(({ icon, where, what, at, field, alt }) => ({ icon, where, what, at, field, alt }))).toEqual([
       { icon: 'page', where: 'Home', what: 'Split hero', at: { owner: home, nodeId: heroId }, field: { prop: 'image' }, alt: PORTRAIT },
-      { icon: 'page', where: 'Home', what: 'Gallery · Image 1: Studio front', at: { owner: home, nodeId: galleryId }, field: { prop: 'images', itemId: 'g1', field: 'image' }, alt: PORTRAIT },
-      { icon: 'page', where: 'Home', what: 'Gallery · Image 2: At work', at: { owner: home, nodeId: galleryId }, field: { prop: 'images', itemId: 'g2', field: 'image' }, alt: 'Hannah sketching at her desk' },
+      {
+        icon: 'page',
+        where: 'Home',
+        what: 'Gallery · Image 1: Studio front',
+        at: { owner: home, nodeId: galleryId },
+        field: { prop: 'images', itemId: 'g1', field: 'image' },
+        alt: PORTRAIT
+      },
+      {
+        icon: 'page',
+        where: 'Home',
+        what: 'Gallery · Image 2: At work',
+        at: { owner: home, nodeId: galleryId },
+        field: { prop: 'images', itemId: 'g2', field: 'image' },
+        alt: 'Hannah sketching at her desk'
+      },
       { icon: 'page', where: 'Work', what: 'Image', at: { owner: work, nodeId: workImageId }, field: undefined, alt: '' },
-      { icon: 'page', where: 'About', what: 'Team · Person 1: Hannah Wells', at: { owner: about, nodeId: teamId }, field: { prop: 'people', itemId: 'p1', field: 'portrait' }, alt: '  Hannah Wells, founder  ' }
+      {
+        icon: 'page',
+        where: 'About',
+        what: 'Team · Person 1: Hannah Wells',
+        at: { owner: about, nodeId: teamId },
+        field: { prop: 'people', itemId: 'p1', field: 'portrait' },
+        alt: '  Hannah Wells, founder  '
+      }
     ]);
     expect(rows.map((r) => r.target)).toEqual([uses.hero, uses.g1, uses.g2, uses.work, uses.team]);
     expect(rows.map((r) => r.key)).toEqual(rows.map((r) => useKey(r.target!)));
@@ -149,7 +185,13 @@ describe('the uses of an image, one row each', () => {
     s.site.socialImage = 'a_person1';
     const rows = imageUseRows(s, 'a_person1').slice(-4);
     expect(rows.map(({ icon, where, what, setting, target }) => ({ icon, where, what, setting, target }))).toEqual([
-      { icon: 'page', where: 'Home', what: 'Sharing image', setting: { pageId: s.site.homePageId }, target: { kind: 'pageSharing', pageId: s.site.homePageId } },
+      {
+        icon: 'page',
+        where: 'Home',
+        what: 'Sharing image',
+        setting: { pageId: s.site.homePageId },
+        target: { kind: 'pageSharing', pageId: s.site.homePageId }
+      },
       { icon: 'page', where: 'Work', what: 'Sharing image', setting: { pageId: workId }, target: { kind: 'pageSharing', pageId: workId } },
       { icon: 'site', where: 'Site', what: 'Browser tab icon', setting: 'site', target: { kind: 'site', field: 'favicon' } },
       { icon: 'site', where: 'Site', what: 'Sharing image', setting: 'site', target: { kind: 'site', field: 'socialImage' } }
@@ -168,7 +210,9 @@ describe('the uses of an image, one row each', () => {
     expect(new Set(rows.map((r) => r.key)).size).toBe(2);
     // Replace everywhere still reaches them.
     const all = applyOperations(s, [{ type: 'asset.replace', assetId: 'a_person1', withAssetId: 'a_publicity' }]).state;
-    expect(((all.pages[home.id].nodes[galleryId] as InstanceNode).props.images as ListItem[]).map((i) => (i.image as ImageValue).assetId)).toEqual(['a_publicity', 'a_publicity', 'a_other']);
+    expect(
+      ((all.pages[home.id].nodes[galleryId] as InstanceNode).props.images as ListItem[]).map((i) => (i.image as ImageValue).assetId)
+    ).toEqual(['a_publicity', 'a_publicity', 'a_other']);
   });
 
   it('shows an image in a project component’s design at its element there, for Component Studio to open (#209)', () => {
@@ -183,7 +227,12 @@ describe('the uses of an image, one row each', () => {
     const designImage = Object.values(def.tree!.nodes).find((n) => n.kind === 'image') as ImageNode;
     designImage.image = { assetId: 'a_person1', alt: '' };
     const row = imageUseRows(s, 'a_person1').find((r) => r.where === 'Portrait band design')!;
-    expect(row).toMatchObject({ icon: 'component', what: 'Image', definitionId, at: { owner: { kind: 'component', id: definitionId }, nodeId: designImage.id } });
+    expect(row).toMatchObject({
+      icon: 'component',
+      what: 'Image',
+      definitionId,
+      at: { owner: { kind: 'component', id: definitionId }, nodeId: designImage.id }
+    });
   });
 
   it('names the property of a project component’s starting image, and the element of its design that changes it (#209)', () => {
@@ -219,7 +268,12 @@ describe('the uses of an image, one row each', () => {
     const second = { ...structuredClone(first), id: `${first.id}-2` };
     def.tree!.nodes[second.id] = second;
     const other: ImageValue = { assetId: 'a_other', alt: '' };
-    def.properties.pair = { type: 'object', label: 'Pair', fields: { a: { type: 'image', label: 'A', default: other }, b: { type: 'image', label: 'B', default: other } }, default: { a: other, b: { assetId: 'a_person1', alt: '' } } };
+    def.properties.pair = {
+      type: 'object',
+      label: 'Pair',
+      fields: { a: { type: 'image', label: 'A', default: other }, b: { type: 'image', label: 'B', default: other } },
+      default: { a: other, b: { assetId: 'a_person1', alt: '' } }
+    };
     first.image = { $prop: 'pair', field: 'a' };
     second.image = { $prop: 'pair', field: 'b' };
     const start = imageUseRows(s, 'a_person1').find((r) => r.definitionId === definitionId && r.prop === 'pair')!;
@@ -238,12 +292,21 @@ describe('the uses of an image, one row each', () => {
     const s = structuredClone(made.state);
     // The same design, owned by the theme: it can't be changed in Component Studio, so it has no element to show.
     s.components[definitionId].owner = 'theme';
-    (Object.values(s.components[definitionId].tree!.nodes).find((n) => n.kind === 'image') as ImageNode).image = { assetId: 'a_person1', alt: '' };
+    (Object.values(s.components[definitionId].tree!.nodes).find((n) => n.kind === 'image') as ImageNode).image = {
+      assetId: 'a_person1',
+      alt: ''
+    };
     const theme = imageUseRows(s, 'a_person1').find((r) => r.where === 'Portrait band design')!;
     expect(theme.definitionId).toBe(definitionId);
     expect(theme.at).toBeUndefined();
     // A starting image belongs to the component, not to one element of its design.
-    const hero = (s.pages[s.site.homePageId].nodes[Object.keys(s.pages[s.site.homePageId].nodes).find((id) => s.components[(s.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split')!] as InstanceNode).definitionId;
+    const hero = (
+      s.pages[s.site.homePageId].nodes[
+        Object.keys(s.pages[s.site.homePageId].nodes).find(
+          (id) => s.components[(s.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split'
+        )!
+      ] as InstanceNode
+    ).definitionId;
     s.components[hero].properties.image.default = { assetId: 'a_person1', alt: '' };
     const start = imageUseRows(s, 'a_person1').find((r) => r.definitionId === hero)!;
     expect(start).toMatchObject({ icon: 'component', where: `${s.components[hero].name} default`, definitionId: hero });
@@ -259,7 +322,11 @@ describe('replacing an image in the places chosen', () => {
     const after = read(r.state);
     // The suggested description follows the new picture; a description of the use's own stays, to check.
     expect(after.hero).toEqual({ assetId: 'a_publicity', alt: PUBLICITY });
-    expect(after.rows).toEqual([{ assetId: 'a_publicity', alt: PUBLICITY }, { assetId: 'a_publicity', alt: 'Hannah sketching at her desk' }, before.rows[2]]);
+    expect(after.rows).toEqual([
+      { assetId: 'a_publicity', alt: PUBLICITY },
+      { assetId: 'a_publicity', alt: 'Hannah sketching at her desk' },
+      before.rows[2]
+    ]);
     expect(after.work).toEqual({ assetId: 'a_publicity', alt: '' });
     // The deliberate exception: untouched, spaces and all.
     expect(after.team).toEqual(before.team);
@@ -293,7 +360,12 @@ describe('replacing an image in the places chosen', () => {
     const workId = s.site.pageOrder.find((id) => s.pages[id].title === 'Work')!;
     s.pages[workId].seo.socialImage = 'a_person1';
     const r2 = applyOperations(s, [replaceIn([{ kind: 'pageSharing', pageId: homeId }])]).state;
-    expect([r2.site.favicon, r2.site.socialImage, r2.pages[homeId].seo.socialImage, r2.pages[workId].seo.socialImage]).toEqual(['a_person1', 'a_person1', 'a_publicity', 'a_person1']);
+    expect([r2.site.favicon, r2.site.socialImage, r2.pages[homeId].seo.socialImage, r2.pages[workId].seo.socialImage]).toEqual([
+      'a_person1',
+      'a_person1',
+      'a_publicity',
+      'a_person1'
+    ]);
     const r4 = applyOperations(s, [replaceIn([{ kind: 'pageSharing', pageId: workId }])]).state;
     expect([r4.pages[homeId].seo.socialImage, r4.pages[workId].seo.socialImage]).toEqual(['a_person1', 'a_publicity']);
     const r3 = applyOperations(s, [replaceIn([{ kind: 'site', field: 'socialImage' }])]).state;
@@ -303,14 +375,28 @@ describe('replacing an image in the places chosen', () => {
   it('replaces nothing when a chosen place no longer shows the image, or is named twice', () => {
     const { state, home, galleryId, uses } = studio();
     // Row g1 removed since the places were chosen: g2, the same image now first in the list, is not taken for it.
-    const removed = applyOperations(state, [{ type: 'instance.listRemove', owner: home, nodeId: galleryId, prop: 'images', itemId: 'g1' }]).state;
+    const removed = applyOperations(state, [
+      { type: 'instance.listRemove', owner: home, nodeId: galleryId, prop: 'images', itemId: 'g1' }
+    ]).state;
     expect(() => applyOperations(removed, [replaceIn([uses.hero, uses.g1])])).toThrow(/no longer shows the image.*Nothing was replaced/);
     // Given another image meanwhile.
-    const other = applyOperations(state, [{ type: 'instance.setProp', owner: home, nodeId: galleryId, prop: 'images', itemId: 'g1', field: 'image', value: { assetId: 'a_other', alt: '' } }]).state;
+    const other = applyOperations(state, [
+      {
+        type: 'instance.setProp',
+        owner: home,
+        nodeId: galleryId,
+        prop: 'images',
+        itemId: 'g1',
+        field: 'image',
+        value: { assetId: 'a_other', alt: '' }
+      }
+    ]).state;
     expect(() => applyOperations(other, [replaceIn([uses.g1])])).toThrow(/no longer shows the image/);
     expect(() => applyOperations(state, [replaceIn([uses.g1, { ...uses.g1, path: [...uses.g1.path] }])])).toThrow(/named twice/);
     // A row by position, or a field that is not an image of it, names nothing.
-    expect(() => applyOperations(state, [replaceIn([{ ...uses.g1, path: ['props', 'images', '0', 'image'] }])])).toThrow(/no longer shows the image/);
+    expect(() => applyOperations(state, [replaceIn([{ ...uses.g1, path: ['props', 'images', '0', 'image'] }])])).toThrow(
+      /no longer shows the image/
+    );
     expect(() => applyOperations(state, [replaceIn([{ kind: 'site', field: 'favicon' }])])).toThrow(/no longer shows the image/);
   });
 
@@ -336,10 +422,18 @@ describe('replacing an image in the places chosen', () => {
     const row = imageUseRows(s, 'a_person1').find((r) => r.what.includes('At work'))!;
     expect([row.what, row.target, row.field]).toEqual(['Gallery · Image 2: At work', null, undefined]);
     expect(() => applyOperations(s, [replaceIn([uses.g2])])).toThrow(/no longer shows the image/);
-    expect(read(applyOperations(s, [replaceIn([uses.g1])]).state).rows.map((i) => i.assetId)).toEqual(['a_publicity', 'a_person1', 'a_other']);
+    expect(read(applyOperations(s, [replaceIn([uses.g1])]).state).rows.map((i) => i.assetId)).toEqual([
+      'a_publicity',
+      'a_person1',
+      'a_other'
+    ]);
     // The same when the row sharing the ID comes first.
     const first = structuredClone(state);
-    ((first.pages[home.id].nodes[galleryId] as InstanceNode).props.images as ListItem[]).unshift({ id: 'g2', image: { assetId: 'a_other', alt: '' }, caption: 'Earlier' });
+    ((first.pages[home.id].nodes[galleryId] as InstanceNode).props.images as ListItem[]).unshift({
+      id: 'g2',
+      image: { assetId: 'a_other', alt: '' },
+      caption: 'Earlier'
+    });
     const moved = imageUseRows(first, 'a_person1').find((r) => r.what.includes('At work'))!;
     expect([moved.what, moved.target]).toEqual(['Gallery · Image 3: At work', null]);
     expect(() => applyOperations(first, [replaceIn([uses.g2])])).toThrow(/no longer shows the image/);
@@ -349,7 +443,9 @@ describe('replacing an image in the places chosen', () => {
     const s = structuredClone(studio().state);
     s.assets.assets.d1 = { ...image('d1', 'Menu'), kind: 'document', mime: 'application/pdf', file: 'static/assets/d1-1a2b3c4d.pdf' };
     s.assets.assets.d2 = { ...image('d2', 'Menu 2'), kind: 'document', mime: 'application/pdf', file: 'static/assets/d2-1a2b3c4d.pdf' };
-    expect(() => applyOperations(s, [{ type: 'asset.replace', assetId: 'd1', withAssetId: 'd2', uses: [{ kind: 'site', field: 'favicon' }] }])).toThrow(/every place it is linked/);
+    expect(() =>
+      applyOperations(s, [{ type: 'asset.replace', assetId: 'd1', withAssetId: 'd2', uses: [{ kind: 'site', field: 'favicon' }] }])
+    ).toThrow(/every place it is linked/);
   });
 
   it('lists only the chosen places with alt text to check, each opening its row', () => {
@@ -357,8 +453,16 @@ describe('replacing an image in the places chosen', () => {
     const r = applyOperations(state, [replaceIn([uses.g2, uses.team])]);
     const listed = altChecks(r.state, 'a_publicity', r.results[0].altReview as AltReview[]);
     expect(listed.map(({ what, field, at }) => ({ what, field, at }))).toEqual([
-      { what: 'Gallery · Image 2: At work', field: { prop: 'images', itemId: 'g2', field: 'image' }, at: { owner: home, nodeId: galleryId } },
-      { what: 'Team · Person 1: Hannah Wells', field: { prop: 'people', itemId: 'p1', field: 'portrait' }, at: expect.objectContaining({ nodeId: expect.any(String) }) }
+      {
+        what: 'Gallery · Image 2: At work',
+        field: { prop: 'images', itemId: 'g2', field: 'image' },
+        at: { owner: home, nodeId: galleryId }
+      },
+      {
+        what: 'Team · Person 1: Hannah Wells',
+        field: { prop: 'people', itemId: 'p1', field: 'portrait' },
+        at: expect.objectContaining({ nodeId: expect.any(String) })
+      }
     ]);
   });
 });
@@ -368,11 +472,17 @@ describe('the AI and replacing in some places', () => {
     const { state, uses } = studio();
     const ops = [replaceIn([uses.hero, uses.g1, uses.g2])];
     const r = applyOperations(state, ops);
-    expect(describeOps(ops, state, r.state, r.results)[0].label).toBe('Replaced “Portrait 1” with “Publicity 1” in 3 chosen places; check the alt text in one place');
+    expect(describeOps(ops, state, r.state, r.results)[0].label).toBe(
+      'Replaced “Portrait 1” with “Publicity 1” in 3 chosen places; check the alt text in one place'
+    );
     const two = [replaceIn([uses.hero, uses.g1])];
-    expect(describeOps(two, state, applyOperations(state, two).state, applyOperations(state, two).results)[0].label).toBe('Replaced “Portrait 1” with “Publicity 1” in 2 chosen places');
+    expect(describeOps(two, state, applyOperations(state, two).state, applyOperations(state, two).results)[0].label).toBe(
+      'Replaced “Portrait 1” with “Publicity 1” in 2 chosen places'
+    );
     const one = [replaceIn([uses.hero])];
-    expect(describeOps(one, state, applyOperations(state, one).state, applyOperations(state, one).results)[0].label).toBe('Replaced “Portrait 1” with “Publicity 1” in one chosen place');
+    expect(describeOps(one, state, applyOperations(state, one).state, applyOperations(state, one).results)[0].label).toBe(
+      'Replaced “Portrait 1” with “Publicity 1” in one chosen place'
+    );
   });
 
   it('is never offered uses, and is refused them', async () => {
@@ -382,9 +492,21 @@ describe('the AI and replacing in some places', () => {
     expect(JSON.stringify(apply)).not.toContain('"uses"');
     const { state, uses } = studio();
     let applied = false;
-    const host = { state: () => state, revision: () => 0, apply: async () => ((applied = true), { ok: true, revision: 1 }) } as unknown as ToolHost;
-    const r = await executeTool('apply_operations', JSON.stringify({ expectedRevision: 0, operations: [replaceIn([uses.hero])] }), host, 'c1');
-    expect(r).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('does not take uses') } } });
+    const host = {
+      state: () => state,
+      revision: () => 0,
+      apply: async () => ((applied = true), { ok: true, revision: 1 })
+    } as unknown as ToolHost;
+    const r = await executeTool(
+      'apply_operations',
+      JSON.stringify({ expectedRevision: 0, operations: [replaceIn([uses.hero])] }),
+      host,
+      'c1'
+    );
+    expect(r).toMatchObject({
+      ok: false,
+      content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringContaining('does not take uses') } }
+    });
     expect(applied).toBe(false);
   });
 });
@@ -399,10 +521,18 @@ describe('replacing in some places in the editor', () => {
     const { state, uses, read } = studio();
     const session = await ProjectSession.create(dir, state);
     const before = read(session.state);
-    const applied = await session.apply({ operations: [replaceIn([uses.hero, uses.g1, uses.g2, uses.work])] }, { label: 'Replace Portrait 1 in 4 places', source: 'user' });
+    const applied = await session.apply(
+      { operations: [replaceIn([uses.hero, uses.g1, uses.g2, uses.work])] },
+      { label: 'Replace Portrait 1 in 4 places', source: 'user' }
+    );
     expect(applied.ok).toBe(true);
     const after = read(session.state);
-    expect([after.hero, ...after.rows.slice(0, 2), after.work].map((v) => v.assetId)).toEqual(['a_publicity', 'a_publicity', 'a_publicity', 'a_publicity']);
+    expect([after.hero, ...after.rows.slice(0, 2), after.work].map((v) => v.assetId)).toEqual([
+      'a_publicity',
+      'a_publicity',
+      'a_publicity',
+      'a_publicity'
+    ]);
     expect(after.team).toEqual(before.team);
     expect((await session.undo()).ok).toBe(true);
     expect(read(session.state)).toEqual(before);
@@ -415,7 +545,10 @@ describe('replacing in some places in the editor', () => {
     dirs.push(dir);
     const { state, home, galleryId, uses, read } = studio();
     const session = await ProjectSession.create(dir, state);
-    await session.apply({ operations: [{ type: 'instance.listRemove', owner: home, nodeId: galleryId, prop: 'images', itemId: 'g2' }] }, { label: 'Remove row', source: 'user' });
+    await session.apply(
+      { operations: [{ type: 'instance.listRemove', owner: home, nodeId: galleryId, prop: 'images', itemId: 'g2' }] },
+      { label: 'Remove row', source: 'user' }
+    );
     const before = read(session.state);
     const applied = await session.apply({ operations: [replaceIn([uses.hero, uses.g2])] }, { label: 'Replace', source: 'user' });
     expect(applied.ok).toBe(false);

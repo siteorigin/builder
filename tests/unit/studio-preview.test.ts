@@ -35,16 +35,39 @@ beforeEach(() => {
   def.owner = 'project';
   state.components[def.id] = def;
   home = state.site.homePageId;
-  store.setState({ screen: 'editor', leaving: false, snapshot: { state, revision: 1, workspaceKey: 'w1' } as unknown as ProjectSnapshot, pageId: home, mode: 'edit', leftTab: 'pages', post: null, postView: 'write', selection: null, previewReturn: null, definitionMode: null, templateMode: null, modal: null });
+  store.setState({
+    screen: 'editor',
+    leaving: false,
+    snapshot: { state, revision: 1, workspaceKey: 'w1' } as unknown as ProjectSnapshot,
+    pageId: home,
+    mode: 'edit',
+    leftTab: 'pages',
+    post: null,
+    postView: 'write',
+    selection: null,
+    previewReturn: null,
+    definitionMode: null,
+    templateMode: null,
+    modal: null
+  });
   expect(actions.openComponentStudio(def.id)).toBe(true);
 });
 
-const part = (): ElementRef => ({ owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: (def as { tree: { rootIds: string[] } }).tree.rootIds[0] });
+const part = (): ElementRef => ({
+  owner: { kind: 'component', id: def.id },
+  instancePath: [],
+  nodeId: (def as { tree: { rootIds: string[] } }).tree.rootIds[0]
+});
 
 describe('Preview in Component Studio', () => {
   it('keeps the component open as it was shown, and Edit returns to what was selected', () => {
     actions.setStudioView({ sample: 'long', variants: { tone: 'inverse' }, states: { open: true } });
-    const chosen: ElementRef = { ...part(), nodeId: Object.values(def.parts).map((p) => p.nodeId).find((id) => id !== part().nodeId)! };
+    const chosen: ElementRef = {
+      ...part(),
+      nodeId: Object.values(def.parts)
+        .map((p) => p.nodeId)
+        .find((id) => id !== part().nodeId)!
+    };
     store.setState({ selection: chosen });
     const studio = store.getState().definitionMode;
     actions.setMode('preview');
@@ -54,7 +77,11 @@ describe('Preview in Component Studio', () => {
     actions.setStudioView({ sample: 'empty' });
     expect(store.getState().definitionMode.studio.sample).toBe('empty');
     actions.setMode('edit');
-    expect(store.getState()).toMatchObject({ mode: 'edit', selection: chosen, definitionMode: { definitionId: def.id, studio: { sample: 'empty', variants: { tone: 'inverse' }, states: { open: true } } } });
+    expect(store.getState()).toMatchObject({
+      mode: 'edit',
+      selection: chosen,
+      definitionMode: { definitionId: def.id, studio: { sample: 'empty', variants: { tone: 'inverse' }, states: { open: true } } }
+    });
   });
 
   it('keeps it open from the toolbar, also once the SEO view over it is left', () => {
@@ -75,7 +102,11 @@ describe('Preview in Component Studio', () => {
   });
 
   it('is left, for the page it was opened from, when the site is what gets previewed', () => {
-    store.setState({ pageId: 'elsewhere', selection: part(), previewReturn: { pageId: home, ref: part(), revision: 1, definitionId: def.id } });
+    store.setState({
+      pageId: 'elsewhere',
+      selection: part(),
+      previewReturn: { pageId: home, ref: part(), revision: 1, definitionId: def.id }
+    });
     actions.leaveStudio();
     expect(store.getState()).toMatchObject({ definitionMode: null, pageId: home, selection: null, previewReturn: null });
   });

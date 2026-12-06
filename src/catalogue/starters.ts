@@ -55,7 +55,9 @@ export function isUntouchedStarterPage(state: ProjectState, pageId: string): boo
 
 /** Records the starter's pages other than Home as it made them, so an import knows one nobody has touched since. */
 function markStarterPages(s: ProjectState): void {
-  const marks = Object.fromEntries(s.site.pageOrder.filter((id) => id !== s.site.homePageId && Object.hasOwn(s.pages, id)).map((id) => [id, starterPageMark(s.pages[id])]));
+  const marks = Object.fromEntries(
+    s.site.pageOrder.filter((id) => id !== s.site.homePageId && Object.hasOwn(s.pages, id)).map((id) => [id, starterPageMark(s.pages[id])])
+  );
   if (Object.keys(marks).length) s.manifest.starterPages = marks;
 }
 
@@ -94,7 +96,9 @@ function emptyState(name: string, themeId?: string): ProjectState {
 function inst(state: ProjectState, componentId: string, props: Record<string, unknown> = {}, variant?: string): InstanceNode {
   const defId = installComponent(state, componentId);
   const def = state.components[defId];
-  const stored = Object.fromEntries(Object.entries(props).map(([k, v]) => [k, Object.hasOwn(def.properties, k) ? canonicalRich(def.properties[k], v) : v]));
+  const stored = Object.fromEntries(
+    Object.entries(props).map(([k, v]) => [k, Object.hasOwn(def.properties, k) ? canonicalRich(def.properties[k], v) : v])
+  );
   return makeInstance(def, stored, variant);
 }
 
@@ -142,14 +146,21 @@ export function starterProblem(starter: StarterId, themeId?: string): string | n
 }
 
 /** The theme's shared header or footer component, when it has one (`shell.header`, `shell.footer`). */
-const shellComponent = (state: ProjectState, part: 'header' | 'footer') => getTheme(state.site.themeId).components.find((c) => c.category === 'shell' && c.componentId === `shell.${part}`);
+const shellComponent = (state: ProjectState, part: 'header' | 'footer') =>
+  getTheme(state.site.themeId).components.find((c) => c.category === 'shell' && c.componentId === `shell.${part}`);
 
 /**
  * A new project's state from a starter, on `themeId` (the default theme when it is not given or not installed): one of
  * the theme's site kits, an empty site, or the showcase. `variation` chooses one of the theme's style variations over
  * the kit's own (null: none).
  */
-export function createStarterState(starter: StarterId, siteName: string, withSampleImages: boolean, themeId?: string, variation?: string | null): ProjectState {
+export function createStarterState(
+  starter: StarterId,
+  siteName: string,
+  withSampleImages: boolean,
+  themeId?: string,
+  variation?: string | null
+): ProjectState {
   const s = emptyState(siteName, themeId);
   const pack = getTheme(s.site.themeId);
   const home = newId('pg');
@@ -160,8 +171,18 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
     s.pages[home] = page(home, 'Home', '/', []);
     s.site.homePageId = home;
     s.site.pageOrder = [home];
-    if (shellComponent(s, 'header')) s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: [{ id: 'i1', label: 'Home', link: pageLink(home) }] }));
-    if (shellComponent(s, 'footer')) s.site.shell.footer = tree(inst(s, 'shell.footer', { siteName, tagline: '', links: [{ id: 'i1', label: 'Home', link: pageLink(home) }], contact: [], copyright: `© {year} ${siteName}.` }));
+    if (shellComponent(s, 'header'))
+      s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: [{ id: 'i1', label: 'Home', link: pageLink(home) }] }));
+    if (shellComponent(s, 'footer'))
+      s.site.shell.footer = tree(
+        inst(s, 'shell.footer', {
+          siteName,
+          tagline: '',
+          links: [{ id: 'i1', label: 'Home', link: pageLink(home) }],
+          contact: [],
+          copyright: `© {year} ${siteName}.`
+        })
+      );
     if (variation) applyVariation(s, pack, variation);
     s.manifest.starterSite = starterSiteMark(s);
     return s;
@@ -170,7 +191,12 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
   if (starter === 'showcase') {
     s.site.description = `${siteName} shows every component of the ${pack.name} theme with its defaults, a page for each kind.`;
     const samples = themeSamples(pack.id);
-    if (withSampleImages) provisionalSamples(s, pack, (pack.media ?? []).map((m) => m.id));
+    if (withSampleImages)
+      provisionalSamples(
+        s,
+        pack,
+        (pack.media ?? []).map((m) => m.id)
+      );
     const site = buildShowcase(s, home, withSampleImages && samples.length ? samples : null);
     s.pages[home] = page(home, 'Home', '/', site.homeNodes);
     for (const p of site.pages) s.pages[p.id] = p;
@@ -184,7 +210,8 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
       if (schema?.type !== 'list') throw new Error(`its ${def.name} has no menu of links.`);
       // Each link is at the top level, so a top-level limit lower than the whole menu's is the one that counts.
       const most = Math.min(schema.max ?? Infinity, schema.maxTopLevel ?? Infinity);
-      if (site.nav.length > most) throw new Error(`its ${def.name} menu holds ${most} links, and the showcase has ${site.nav.length} pages.`);
+      if (site.nav.length > most)
+        throw new Error(`its ${def.name} menu holds ${most} links, and the showcase has ${site.nav.length} pages.`);
       return site.nav.map((n, i) => ({ id: `i${i + 1}`, label: n.label, link: pageLink(n.pageId) }));
     };
     if (header) s.site.shell.header = tree(inst(s, 'shell.header', { siteName, links: links(header) }));

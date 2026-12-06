@@ -23,7 +23,14 @@ class HeldAdapter implements AgentModelAdapter {
   failure: Extract<ModelEvent, { type: 'error' }> | null = null;
   constructor(private reply: string) {}
   capabilities() {
-    return { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+    return {
+      toolCalling: 'native',
+      streaming: true,
+      strictSchemas: false,
+      parallelToolCalls: true,
+      contextWindowTokens: 100000,
+      maxOutputTokens: 32000
+    } as ReturnType<AgentModelAdapter['capabilities']>;
   }
   async *streamTurn(req: CanonicalModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
     this.requests.push(structuredClone(req));
@@ -49,19 +56,36 @@ async function setup(opts: { compileAll?: () => Promise<[]> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'so-turn-model-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
-  const models: Record<string, HeldAdapter> = { 'studio-a': new HeldAdapter('Noted by A.'), 'studio-b': new HeldAdapter('Noted by B.'), 'gpt-6.2-sol': new HeldAdapter('Noted by OpenAI.') };
+  const models: Record<string, HeldAdapter> = {
+    'studio-a': new HeldAdapter('Noted by A.'),
+    'studio-b': new HeldAdapter('Noted by B.'),
+    'gpt-6.2-sol': new HeldAdapter('Noted by OpenAI.')
+  };
   /** What Settings choose now: read once per run, when it starts, as the app does. `auto`: the server picked it. */
   const selected: { provider: ProviderId; model: string; auto?: boolean; localServer?: string } = { provider: 'local', model: 'studio-a' };
   const events: AiEvent[] = [];
   const orch = new Orchestrator({
     session: () => session,
-    adapter: async () => ({ adapter: models[selected.model], model: selected.model, provider: selected.provider, ...(selected.auto ? { auto: true } : {}), ...(selected.localServer ? { localServer: selected.localServer } : {}) }),
+    adapter: async () => ({
+      adapter: models[selected.model],
+      model: selected.model,
+      provider: selected.provider,
+      ...(selected.auto ? { auto: true } : {}),
+      ...(selected.localServer ? { localServer: selected.localServer } : {})
+    }),
     emit: (e) => events.push(e),
     compileAll: opts.compileAll ?? (async () => []),
     inspectLayout: async () => ({ issues: [] }),
     onBusyChange: () => undefined
   });
-  const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, mode: 'ask' };
+  const ctx: ChatContext = {
+    pageId: session.state.site.homePageId,
+    pageTitle: 'Home',
+    selection: null,
+    selectionLabel: null,
+    viewport: 1280,
+    mode: 'ask'
+  };
   const settle = () => expect.poll(() => orch.busy, { timeout: 5000, interval: 5 }).toBe(false);
   const lastTurn = () => orch.conversation!.messages.at(-1)!;
   /** The saved transcript, once it holds `count` messages: it is written after the run ends. */
@@ -88,12 +112,18 @@ describe('the model that handled each turn', () => {
     const sent = await orch.send('A note for studio-a', ctx);
     expect(sent.ok).toBe(true);
     // The running turn names its recipient before the reply comes back, and before the app is told it is running.
-    const stamped = () => events.findIndex((e) => e.kind === 'message' && e.message?.runId === sent.runId && e.message?.model?.id === 'studio-a');
+    const stamped = () =>
+      events.findIndex((e) => e.kind === 'message' && e.message?.runId === sent.runId && e.message?.model?.id === 'studio-a');
     await expect.poll(stamped, { timeout: 5000, interval: 5 }).toBeGreaterThan(-1);
     const running = events.findIndex((e) => e.kind === 'status' && e.runId === sent.runId && e.status === 'running');
     expect(running).toBeGreaterThan(stamped());
     // Only the status that says it started (preparing, sent at once so the app knows which thread it runs in) comes first.
-    expect(events.slice(0, stamped()).filter((e) => e.kind === 'status' && e.runId === sent.runId).map((e) => e.status)).toEqual(['preparing']);
+    expect(
+      events
+        .slice(0, stamped())
+        .filter((e) => e.kind === 'status' && e.runId === sent.runId)
+        .map((e) => e.status)
+    ).toEqual(['preparing']);
     expect(models['studio-a'].requests).toHaveLength(1);
     // Settings now choose studio-b for the next message, while A still works on this one.
     selected.model = 'studio-b';
@@ -140,7 +170,10 @@ describe('the model that handled each turn', () => {
     orch.reset();
     await orch.newConversation();
     const reopened = await orch.openConversation(id);
-    expect(reopened.messages.filter((m) => m.role === 'assistant').map((m) => turnModelText(readTurnModel(m.model)!))).toEqual(['Local model · studio-a', 'OpenAI · GPT-6.2 Sol']);
+    expect(reopened.messages.filter((m) => m.role === 'assistant').map((m) => turnModelText(readTurnModel(m.model)!))).toEqual([
+      'Local model · studio-a',
+      'OpenAI · GPT-6.2 Sol'
+    ]);
     // User messages never claim a model.
     expect(reopened.messages.filter((m) => m.role === 'user').every((m) => m.model === undefined)).toBe(true);
   });
@@ -283,7 +316,11 @@ describe('the model that handled each turn', () => {
     const sent = await orch.send('A note for studio-a', ctx, undefined, { provider: 'local', model: 'studio-a' });
     expect(sent.ok).toBe(true);
     await settle();
-    expect(lastTurn().result).toMatchObject({ status: 'failed', summary: 'Nothing was sent. This message was for Local model · studio-a, but it would now go to Local model · studio-b. Check where your next message goes, then send it again.' });
+    expect(lastTurn().result).toMatchObject({
+      status: 'failed',
+      summary:
+        'Nothing was sent. This message was for Local model · studio-a, but it would now go to Local model · studio-b. Check where your next message goes, then send it again.'
+    });
     expect(lastTurn().model).toBeUndefined();
     expect(models['studio-a'].requests).toHaveLength(0);
     expect(models['studio-b'].requests).toHaveLength(0);
@@ -292,7 +329,9 @@ describe('the model that handled each turn', () => {
     selected.model = 'gpt-6.2-sol';
     await orch.send('Still for studio-b', ctx, undefined, { provider: 'local', model: 'studio-b' });
     await settle();
-    expect(lastTurn().result?.summary).toBe('Nothing was sent. This message was for Local model · studio-b, but it would now go to OpenAI · GPT-6.2 Sol. Check where your next message goes, then send it again.');
+    expect(lastTurn().result?.summary).toBe(
+      'Nothing was sent. This message was for Local model · studio-b, but it would now go to OpenAI · GPT-6.2 Sol. Check where your next message goes, then send it again.'
+    );
     expect(models['gpt-6.2-sol'].requests).toHaveLength(0);
     // Sent where the composer said: it goes ahead. A server's own model not yet known matches whatever it offers.
     await orch.send('For OpenAI', ctx, undefined, { provider: 'openai', model: 'gpt-6.2-sol' });
@@ -307,7 +346,10 @@ describe('the model that handled each turn', () => {
     // A recipient that cannot be read is refused before the message joins the conversation.
     const count = orch.conversation!.messages.length;
     for (const bad of [{ provider: 'gemini', model: 'x' }, { provider: 'local', model: '' }, { provider: 'local' }, 'local'])
-      expect(await orch.send('Hello', ctx, undefined, bad)).toEqual({ ok: false, message: 'Your message could not be read. Try sending it again.' });
+      expect(await orch.send('Hello', ctx, undefined, bad)).toEqual({
+        ok: false,
+        message: 'Your message could not be read. Try sending it again.'
+      });
     expect(orch.conversation!.messages).toHaveLength(count);
   });
 
@@ -319,7 +361,9 @@ describe('the model that handled each turn', () => {
     selected.localServer = remote;
     await orch.send('A note for this computer', ctx, undefined, { provider: 'local', model: 'studio-a', localServer: loopback });
     await settle();
-    expect(lastTurn().result?.summary).toBe('Nothing was sent. This message was for Local model · studio-a, but it would now go to Remote server (10.0.0.5:8080) · studio-a. Check where your next message goes, then send it again.');
+    expect(lastTurn().result?.summary).toBe(
+      'Nothing was sent. This message was for Local model · studio-a, but it would now go to Remote server (10.0.0.5:8080) · studio-a. Check where your next message goes, then send it again.'
+    );
     expect(lastTurn().model).toBeUndefined();
     expect(models['studio-a'].requests).toHaveLength(0);
     // A local recipient that names no server is not sent to one.
@@ -335,7 +379,10 @@ describe('the model that handled each turn', () => {
     const file = await saved(orch.conversation!.id, orch.conversation!.messages.length);
     expect(file.messages.at(-1)?.model).toEqual({ provider: 'local', id: 'studio-a', label: 'studio-a', localServer: remote });
     // A server address that is not one cannot be read.
-    expect(await orch.send('Hello', ctx, undefined, { provider: 'local', model: 'studio-a', localServer: 'not a url' })).toEqual({ ok: false, message: 'Your message could not be read. Try sending it again.' });
+    expect(await orch.send('Hello', ctx, undefined, { provider: 'local', model: 'studio-a', localServer: 'not a url' })).toEqual({
+      ok: false,
+      message: 'Your message could not be read. Try sending it again.'
+    });
   });
 
   it('is left unset when the run never reached a model', async () => {
@@ -350,7 +397,13 @@ describe('the model that handled each turn', () => {
       inspectLayout: async () => ({ issues: [] }),
       onBusyChange: () => undefined
     });
-    await orch.send('Hello', { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    await orch.send('Hello', {
+      pageId: session.state.site.homePageId,
+      pageTitle: 'Home',
+      selection: null,
+      selectionLabel: null,
+      viewport: 1280
+    });
     await expect.poll(() => orch.busy, { timeout: 5000, interval: 5 }).toBe(false);
     const turn = orch.conversation!.messages.at(-1) as ChatMessage;
     expect(turn.result?.status).toBe('failed');
@@ -360,7 +413,11 @@ describe('the model that handled each turn', () => {
 
 describe('readTurnModel', () => {
   it('reads a stored model and refuses anything malformed', () => {
-    expect(readTurnModel({ provider: 'anthropic', id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' })).toEqual({ provider: 'anthropic', id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' });
+    expect(readTurnModel({ provider: 'anthropic', id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' })).toEqual({
+      provider: 'anthropic',
+      id: 'claude-sonnet-5-5',
+      label: 'Claude Sonnet 5.5'
+    });
     // A label that is missing or blank falls back to the ID.
     expect(readTurnModel({ provider: 'local', id: 'studio-a' })).toEqual({ provider: 'local', id: 'studio-a', label: 'studio-a' });
     expect(readTurnModel({ provider: 'local', id: 'studio-a', label: '  ' })?.label).toBe('studio-a');
@@ -371,36 +428,94 @@ describe('readTurnModel', () => {
     expect(readTurnModel({ provider: 'local', id: 'studio-a', unanswered: true })?.unanswered).toBe(true);
     expect(readTurnModel({ provider: 'local', id: 'studio-a', unanswered: 1 })?.unanswered).toBeUndefined();
     // The server a local turn went to is kept as `localServerKey` gives it, and only for a local turn.
-    expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 'http://10.0.0.5:8080/v1' })?.localServer).toBe('http://10.0.0.5:8080/v1');
-    expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 'http://10.0.0.5:8080/v1/' })).toEqual({ provider: 'local', id: 'studio-a', label: 'studio-a' });
+    expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 'http://10.0.0.5:8080/v1' })?.localServer).toBe(
+      'http://10.0.0.5:8080/v1'
+    );
+    expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 'http://10.0.0.5:8080/v1/' })).toEqual({
+      provider: 'local',
+      id: 'studio-a',
+      label: 'studio-a'
+    });
     expect(readTurnModel({ provider: 'local', id: 'studio-a', localServer: 7 })?.localServer).toBeUndefined();
     expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', localServer: 'http://10.0.0.5:8080/v1' })?.localServer).toBeUndefined();
-    for (const bad of [undefined, null, 'studio-a', {}, { provider: 'gemini', id: 'x' }, { provider: 'toString', id: 'x' }, { provider: 'local', id: '' }, { provider: 'local', id: '   ' }, { provider: 'local', id: 7 }]) expect(readTurnModel(bad)).toBeNull();
+    for (const bad of [
+      undefined,
+      null,
+      'studio-a',
+      {},
+      { provider: 'gemini', id: 'x' },
+      { provider: 'toString', id: 'x' },
+      { provider: 'local', id: '' },
+      { provider: 'local', id: '   ' },
+      { provider: 'local', id: 7 }
+    ])
+      expect(readTurnModel(bad)).toBeNull();
   });
 
   it('reads the tier automatic routing chose, and the one an escalated turn was tried on first (#3866)', () => {
     const from = { provider: 'siteorigin', id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' };
-    expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'frontier', escalatedFrom: from })).toEqual({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'frontier', escalatedFrom: from });
+    expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'frontier', escalatedFrom: from })).toEqual({
+      provider: 'openai',
+      id: 'gpt-6.2-sol',
+      label: 'GPT-6.2 Sol',
+      tier: 'frontier',
+      escalatedFrom: from
+    });
     // A tier that is not one, or an escalation without a tier, a reason or a model, reads as none.
     expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', tier: 'premium' })?.tier).toBeUndefined();
     expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', escalatedFrom: from })?.escalatedFrom).toBeUndefined();
-    for (const bad of [{ ...from, reason: 'bored' }, { ...from, tier: 'x' }, { ...from, provider: 'gemini' }, { ...from, id: '' }, 'hosted'])
-      expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', tier: 'frontier', escalatedFrom: bad })).toEqual({ provider: 'openai', id: 'gpt-6.2-sol', label: 'gpt-6.2-sol', tier: 'frontier' });
+    for (const bad of [
+      { ...from, reason: 'bored' },
+      { ...from, tier: 'x' },
+      { ...from, provider: 'gemini' },
+      { ...from, id: '' },
+      'hosted'
+    ])
+      expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', tier: 'frontier', escalatedFrom: bad })).toEqual({
+        provider: 'openai',
+        id: 'gpt-6.2-sol',
+        label: 'gpt-6.2-sol',
+        tier: 'frontier'
+      });
     // A local model it escalated from keeps its server, as a turn does.
-    expect(readTurnModel({ provider: 'openai', id: 'gpt-6.2-sol', tier: 'frontier', escalatedFrom: { provider: 'local', id: 'builder-2b', tier: 'local', reason: 'stalled', localServer: 'http://127.0.0.1:8080/v1' } })?.escalatedFrom).toEqual({ provider: 'local', id: 'builder-2b', label: 'builder-2b', tier: 'local', reason: 'stalled', localServer: 'http://127.0.0.1:8080/v1' });
+    expect(
+      readTurnModel({
+        provider: 'openai',
+        id: 'gpt-6.2-sol',
+        tier: 'frontier',
+        escalatedFrom: { provider: 'local', id: 'builder-2b', tier: 'local', reason: 'stalled', localServer: 'http://127.0.0.1:8080/v1' }
+      })?.escalatedFrom
+    ).toEqual({
+      provider: 'local',
+      id: 'builder-2b',
+      label: 'builder-2b',
+      tier: 'local',
+      reason: 'stalled',
+      localServer: 'http://127.0.0.1:8080/v1'
+    });
   });
 
   it('says a routed turn’s tier, and what an escalated one was handed on from (#3866)', () => {
     expect(turnTierText({})).toBeNull();
     expect(turnTierText({ tier: 'hosted' })).toBe('Free hosted tier');
-    expect(turnTierText({ tier: 'frontier', escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' } })).toBe(
-      'Frontier tier, escalated from SiteOrigin AI · Qwen 4 35B-A4B (Free hosted tier) after its changes failed their checks'
-    );
+    expect(
+      turnTierText({
+        tier: 'frontier',
+        escalatedFrom: { provider: 'siteorigin', id: 'm', label: 'Qwen 4 35B-A4B', tier: 'hosted', reason: 'validation' }
+      })
+    ).toBe('Frontier tier, escalated from SiteOrigin AI · Qwen 4 35B-A4B (Free hosted tier) after its changes failed their checks');
   });
 
   it('reads a routed recipient, which names no one model to check (#3866)', () => {
-    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: true })).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: true });
-    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: 'yes' })).toEqual({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b' });
+    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: true })).toEqual({
+      provider: 'siteorigin',
+      model: 'siteorigin-qwen4-35b-a4b',
+      routed: true
+    });
+    expect(readRecipient({ provider: 'siteorigin', model: 'siteorigin-qwen4-35b-a4b', routed: 'yes' })).toEqual({
+      provider: 'siteorigin',
+      model: 'siteorigin-qwen4-35b-a4b'
+    });
   });
 
   it('shares the replay window with the orchestrator', () => {

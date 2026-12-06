@@ -52,4 +52,3 @@ export function followNotes(): () => void {
     if (reload === again) reload = null;
   };
 }
-

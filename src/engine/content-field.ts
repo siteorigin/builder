@@ -22,7 +22,11 @@ function within(v: unknown, holds: (x: unknown) => boolean, depth = 0): boolean 
  * about: an image with no description, a button's link, a link to a draft), narrowed to the object field or the list
  * item's field it is in. None when no field the Inspector edits holds it.
  */
-export function contentFieldHolding(state: ProjectState, node: GraphNode | undefined, holds: (x: unknown) => boolean): ContentField | undefined {
+export function contentFieldHolding(
+  state: ProjectState,
+  node: GraphNode | undefined,
+  holds: (x: unknown) => boolean
+): ContentField | undefined {
   return contentFieldsHolding(state, node, holds)[0];
 }
 
@@ -44,7 +48,8 @@ export function contentFieldsHolding(state: ProjectState, node: GraphNode | unde
     if (schema.type === 'list' && Array.isArray(v)) {
       for (const item of v as Array<Record<string, unknown>>) {
         if (!item || typeof item !== 'object' || typeof item.id !== 'string') continue;
-        for (const f of Object.keys(schema.fields)) if (Object.hasOwn(item, f) && within(item[f], holds)) out.push({ prop, itemId: item.id, field: f });
+        for (const f of Object.keys(schema.fields))
+          if (Object.hasOwn(item, f) && within(item[f], holds)) out.push({ prop, itemId: item.id, field: f });
       }
     } else if (schema.type === 'object' && v && typeof v === 'object' && !Array.isArray(v) && !holds(v)) {
       const o = v as Record<string, unknown>;

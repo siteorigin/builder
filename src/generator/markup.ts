@@ -3,9 +3,55 @@
  * tree, its interactive controls (tabs, disclosures, pressed buttons, items and dialogs), and the editor's
  * instrumentation, which only the instrumented variant carries.
  */
-import type { AppearDelay, AppearFrom, AppearPreset, Binding, ComponentDefinition, ElementNode, GraphNode, ImageValue, InstanceNode, LinkValue, ListFeed, LinkNode, ListProp, NodeTree, OverlayMode, ProjectState, PropSchema, RepeatSource, ResponsiveStyles, SlotDef, StateAction } from '@shared/types';
+import type {
+  AppearDelay,
+  AppearFrom,
+  AppearPreset,
+  Binding,
+  ComponentDefinition,
+  ElementNode,
+  GraphNode,
+  ImageValue,
+  InstanceNode,
+  LinkValue,
+  ListFeed,
+  LinkNode,
+  ListProp,
+  NodeTree,
+  OverlayMode,
+  ProjectState,
+  PropSchema,
+  RepeatSource,
+  ResponsiveStyles,
+  SlotDef,
+  StateAction
+} from '@shared/types';
 import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
-import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, LIST_FEEDS, TEXT_TAGS, conditionRef, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isBinding, isBindingRef, isHeadingTag, revealsWords, isComparison, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
+import {
+  isCollectionLoop,
+  isRowLoop,
+  repeatProp,
+  CONTAINER_SCOPES,
+  DIVIDER_ICON,
+  ELEMENT_TAGS,
+  LIST_FEEDS,
+  TEXT_TAGS,
+  conditionRef,
+  isAppearDelay,
+  isAppearFrom,
+  isAppearPreset,
+  isImageAppearPreset,
+  isBinding,
+  isBindingRef,
+  isHeadingTag,
+  revealsWords,
+  isComparison,
+  isStateRef,
+  slotChildren,
+  slotFallback,
+  stateInitial,
+  type Condition
+} from '@shared/types';
 import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
 import { gridTemplateShares, wideOnlyStyle, withColumnSizes, stylePropVar, STYLE_BINDING_KINDS } from '@shared/styles';
 import { ICONS } from '@shared/icons';
@@ -31,13 +77,58 @@ import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, entranceModi
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { webMcpOn } from '@shared/webmcp';
 import { declaresFormTool, formTool } from './webmcp';
-import { parentMap, js, indentBlock, RUNTIME_DIR, propLocals, attrJs, itemField, VISITOR_TEXT_FILE, relImport, importName, designCalled, webMcpFormFile, propAttr, propKey, calledFor } from './primitives';
+import {
+  parentMap,
+  js,
+  indentBlock,
+  RUNTIME_DIR,
+  propLocals,
+  attrJs,
+  itemField,
+  VISITOR_TEXT_FILE,
+  relImport,
+  importName,
+  designCalled,
+  webMcpFormFile,
+  propAttr,
+  propKey,
+  calledFor
+} from './primitives';
 import { safeIdent } from '@shared/component-names';
 import { defFile, defKey } from '@shared/component-paths';
-import { type ResolveContext, resolveLink, resolveValue, resolveImage, resolveRichText, ownItems, valueExpr, paragraphFields, placedRows } from './resolve';
+import {
+  type ResolveContext,
+  resolveLink,
+  resolveValue,
+  resolveImage,
+  resolveRichText,
+  ownItems,
+  valueExpr,
+  paragraphFields,
+  placedRows
+} from './resolve';
 import { codeTakesBlocks } from '@shared/component-props';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { boundProps, LIST_EMPTY_CLASS, type UiStateLocal, type FilterGen, stateLocals, FILTER_OFF_CLASS, CHOICE_OFF_CLASS, STATE_OFF_CLASS, appearPlumbing, loopEmptyMessage, sortedBrokenCards, parallaxFrame, CHOICE_GROUP_CLASS, BAND_PATHS, shownClasses, codeParallaxFrame, nestedOverrideClass, nestedStateMarker } from './style-rules';
+import {
+  boundProps,
+  LIST_EMPTY_CLASS,
+  type UiStateLocal,
+  type FilterGen,
+  stateLocals,
+  FILTER_OFF_CLASS,
+  CHOICE_OFF_CLASS,
+  STATE_OFF_CLASS,
+  appearPlumbing,
+  loopEmptyMessage,
+  sortedBrokenCards,
+  parallaxFrame,
+  CHOICE_GROUP_CLASS,
+  BAND_PATHS,
+  shownClasses,
+  codeParallaxFrame,
+  nestedOverrideClass,
+  nestedStateMarker
+} from './style-rules';
 import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass } from '@shared/component-names';
 import { slotIdent, detachedClasses } from '@shared/component-names';
 
@@ -54,7 +145,27 @@ function propVarAttr(ctx: EmitCtx, node: GraphNode): string {
 }
 
 /** Tags whose content is text and phrasing only, where an empty-state message is a span rather than a paragraph. */
-const PHRASING_HOSTS = new Set(['p', 'span', 'a', 'button', 'label', 'strong', 'em', 'small', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'figcaption', 'legend', 'summary', 'caption']);
+const PHRASING_HOSTS = new Set([
+  'p',
+  'span',
+  'a',
+  'button',
+  'label',
+  'strong',
+  'em',
+  'small',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'dt',
+  'figcaption',
+  'legend',
+  'summary',
+  'caption'
+]);
 
 /**
  * A collection list's empty-state message where `nodeId` renders (#2870), as the element it is rendered in can hold
@@ -80,7 +191,9 @@ function emptyMessage(ctx: EmitCtx, nodeId: string, text: string): string {
 function placementEmptyMessage(ctx: EmitCtx, nodeId: string, text: string, when?: string): string {
   const p = pad(ctx);
   const section = !ctx.def && Array.isArray(ctx.tree.rootIds) && ctx.tree.rootIds.includes(nodeId);
-  const message = section ? `${p}<div class="so-container">\n${p}\t<p class="${LIST_EMPTY_CLASS}">{${js(text)}}</p>\n${p}</div>` : emptyMessage(ctx, nodeId, text);
+  const message = section
+    ? `${p}<div class="so-container">\n${p}\t<p class="${LIST_EMPTY_CLASS}">{${js(text)}}</p>\n${p}</div>`
+    : emptyMessage(ctx, nodeId, text);
   return when ? `${p}{#if ${when}}\n${indentBlock(message)}\n${p}{/if}` : message;
 }
 
@@ -212,15 +325,19 @@ function stateActionHandler(ctx: EmitCtx, nodeId: string, action: StateAction | 
       // A choice with optional tabs steps through the options whose tabs are there.
       const gates = ctx.widgets?.gates.get(action.state);
       const options = gates
-        ? `[${s.values.map((v) => {
-            const g = gates.find((x) => x.value === v);
-            return g ? `...(${conditionExpr(ctx, g.gate, false)} ? [${js(v)}] : [])` : js(v);
-          }).join(', ')}]`
+        ? `[${s.values
+            .map((v) => {
+              const g = gates.find((x) => x.value === v);
+              return g ? `...(${conditionExpr(ctx, g.gate, false)} ? [${js(v)}] : [])` : js(v);
+            })
+            .join(', ')}]`
         : js(s.values);
       change = `${s.local} = stepState(${options}, ${stateRead(ctx, action.state)}, ${action.op === 'next' ? 1 : -1}, ${action.wrap === true})`;
     }
   }
-  return opens ? `(event) => {\n${pad(ctx)}\t${opens.opener} = event.currentTarget;\n${pad(ctx)}\t${change};\n${pad(ctx)}}` : `() => (${change})`;
+  return opens
+    ? `(event) => {\n${pad(ctx)}\t${opens.opener} = event.currentTarget;\n${pad(ctx)}\t${change};\n${pad(ctx)}}`
+    : `() => (${change})`;
 }
 
 /**
@@ -236,7 +353,12 @@ function stateRead(ctx: EmitCtx, name: string): string {
  * The state a button's action changes, when the design holds that state and validation accepts the action (an action
  * a hand edit damaged does nothing, as validation reports it).
  */
-function actionState(def: ComponentDefinition, states: Map<string, UiStateLocal> | undefined, action: unknown, nodeId: string | undefined): UiStateLocal | null {
+function actionState(
+  def: ComponentDefinition,
+  states: Map<string, UiStateLocal> | undefined,
+  action: unknown,
+  nodeId: string | undefined
+): UiStateLocal | null {
   if (!action || typeof action !== 'object' || Array.isArray(action)) return null;
   const name = (action as { state?: unknown }).state;
   const s = typeof name === 'string' ? states?.get(name) : undefined;
@@ -341,7 +463,14 @@ function gateKey(c: Condition | undefined): string | null {
  * where one ID could not name it. Such content keeps its condition, so it is simply shown and hidden.
  */
 export function stateWidgets(ctx: EmitCtx): StateWidgets {
-  const out: StateWidgets = { panels: new Map(), lists: new Map(), buttons: new Map(), overlays: new Map(), groups: new Map(), gates: new Map() };
+  const out: StateWidgets = {
+    panels: new Map(),
+    lists: new Map(),
+    buttons: new Map(),
+    overlays: new Map(),
+    groups: new Map(),
+    gates: new Map()
+  };
   const def = ctx.def;
   const tree = def?.tree;
   if (!def || !tree || !ctx.states?.size) return out;
@@ -372,11 +501,21 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
   // A dialog or drawer is always in the page, once (overlayProblem rules out every way it could not be), and so is what
   // is inside it.
   const hosts = Object.values(tree.nodes)
-    .filter((n): n is GraphNode & { kind: 'element'; overlay: OverlayMode } => !!n && typeof n === 'object' && n.kind === 'element' && n.overlay !== undefined && once.has(n.id) && !overlayProblem(def, n))
+    .filter(
+      (n): n is GraphNode & { kind: 'element'; overlay: OverlayMode } =>
+        !!n && typeof n === 'object' && n.kind === 'element' && n.overlay !== undefined && once.has(n.id) && !overlayProblem(def, n)
+    )
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   hosts.forEach((n, i) => {
     const g = booleanStateGuard(def, n)!;
-    out.overlays.set(n.id, { state: g.state, shows: g.shows, mode: n.overlay, dialog: `so_dialog_${i + 1}`, opener: `so_opener_${i + 1}`, snippet: `so_overlay_${i + 1}` });
+    out.overlays.set(n.id, {
+      state: g.state,
+      shows: g.shows,
+      mode: n.overlay,
+      dialog: `so_dialog_${i + 1}`,
+      opener: `so_opener_${i + 1}`,
+      snippet: `so_overlay_${i + 1}`
+    });
     for (const c of n.children) {
       if (!parent.has(c)) parent.set(c, n.id);
       reach(c);
@@ -410,7 +549,9 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
     // only while it shows (a kept panel would print what it holds).
     if (!n || !once.has(n.id) || roots.has(n.id) || (tag && n.anchor) || (n as { overlay?: unknown }).overlay !== undefined) return false;
     if (n.kind === 'text') return !tag && !n.rich;
-    return n.kind === 'element' && !n.collapseEmpty && !rendersAsCard(ctx, n) && !isCarouselTrack(n) && (tag ? isBareTag(ctx, n, tag) : true);
+    return (
+      n.kind === 'element' && !n.collapseEmpty && !rendersAsCard(ctx, n) && !isCarouselTrack(n) && (tag ? isBareTag(ctx, n, tag) : true)
+    );
   };
   // Reached from a root through elements and lists alone, whatever their conditions: content this file's own markup
   // renders, as many times as its lists do (never a card's or a carousel's runtime helper, or a collection loop).
@@ -419,7 +560,8 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
     const n = tree.nodes[id];
     if (!n || plain.has(id)) return;
     plain.add(id);
-    if ((n.kind === 'element' && !rendersAsCard(ctx, n) && !isCarouselTrack(n)) || (n.kind === 'repeat' && !isRowLoop(n))) n.children.forEach(walk);
+    if ((n.kind === 'element' && !rendersAsCard(ctx, n) && !isCarouselTrack(n)) || (n.kind === 'repeat' && !isRowLoop(n)))
+      n.children.forEach(walk);
   };
   tree.rootIds.forEach(walk);
   /**
@@ -437,9 +579,14 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
   };
   /** A button that changes state and goes nowhere: always a real button. */
   const stateButton = (n: GraphNode): n is GraphNode & { kind: 'link'; stateAction: StateAction } =>
-    n.kind === 'link' && !!actionState(def, ctx.states, n.stateAction, n.id) && !isBinding(n.link) && !resolveLink(n.link as LinkValue, ctx.rctx);
+    n.kind === 'link' &&
+    !!actionState(def, ctx.states, n.stateAction, n.id) &&
+    !isBinding(n.link) &&
+    !resolveLink(n.link as LinkValue, ctx.rctx);
   const nodes = Object.values(tree.nodes).filter((n): n is GraphNode => !!n && typeof n === 'object');
-  const guarded = nodes.map((n) => ({ n, g: guard(n) })).filter((x): x is { n: GraphNode; g: { state: string; shows: boolean | string } } => !!x.g);
+  const guarded = nodes
+    .map((n) => ({ n, g: guard(n) }))
+    .filter((x): x is { n: GraphNode; g: { state: string; shows: boolean | string } } => !!x.g);
   const insidePanel = (id: string, panels: Set<string>) => {
     for (let at = parent.get(id), seen = 0; at && seen < 1000; at = parent.get(at), seen++) if (panels.has(at)) return true;
     return false;
@@ -447,7 +594,14 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
   // Every node's container, slot content included, to tell a button inside a dialog from one outside it.
   const within = new Map<string, string>();
   for (const n of nodes) {
-    const lists = n.kind === 'element' || n.kind === 'repeat' ? [n.children] : n.kind === 'instance' ? Object.values(n.slots ?? {}) : n.kind === 'slot' ? [slotFallback(n)] : [];
+    const lists =
+      n.kind === 'element' || n.kind === 'repeat'
+        ? [n.children]
+        : n.kind === 'instance'
+          ? Object.values(n.slots ?? {})
+          : n.kind === 'slot'
+            ? [slotFallback(n)]
+            : [];
     for (const list of lists) if (Array.isArray(list)) for (const c of list) within.set(c, n.id);
   }
   const inside = (id: string, host: string) => {
@@ -458,14 +612,18 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
   const optionalPanel = (n: GraphNode, gate: Condition): boolean => {
     const holder = tree.nodes[gatedChild.get(n.id) ?? ''];
     if (holder?.kind !== 'element' || holder.unless || gateKey(holder.when) !== gateKey(gate)) return false;
-    return n.kind === 'element' && !n.anchor && !n.collapseEmpty && !rendersAsCard(ctx, n) && !isCarouselTrack(n) && isBareTag(ctx, n, 'div');
+    return (
+      n.kind === 'element' && !n.anchor && !n.collapseEmpty && !rendersAsCard(ctx, n) && !isCarouselTrack(n) && isBareTag(ctx, n, 'div')
+    );
   };
   const setValue = (id: string) => {
     const a = (tree.nodes[id] as LinkNode | undefined)?.stateAction;
     return a?.op === 'set' && typeof a.value === 'string' ? a.value : undefined;
   };
   for (const [name, s] of [...ctx.states].sort(([a], [b]) => a.localeCompare(b))) {
-    const buttons = nodes.filter((n) => stateButton(n) && n.stateAction.state === name) as Array<GraphNode & { kind: 'link'; stateAction: StateAction }>;
+    const buttons = nodes.filter((n) => stateButton(n) && n.stateAction.state === name) as Array<
+      GraphNode & { kind: 'link'; stateAction: StateAction }
+    >;
     if (s.schema.type === 'item') {
       const list = s.schema.list;
       // Rendered once in every item of a repeat of the list that shows them all and is itself in the page whenever the
@@ -479,12 +637,22 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
         if (n.kind !== 'element' || n.when || n.unless || rendersAsCard(ctx, n) || isCarouselTrack(n)) return;
         for (const c of n.children) reachItem(c);
       };
-      for (const r of nodes) if (r.kind === 'repeat' && repeatProp(r) === list && once.has(r.id) && !r.when && !r.unless && r.filter === undefined) r.children.forEach(reachItem);
+      for (const r of nodes)
+        if (r.kind === 'repeat' && repeatProp(r) === list && once.has(r.id) && !r.when && !r.unless && r.filter === undefined)
+          r.children.forEach(reachItem);
       // The content shown only while its item is the active one (its one condition), which stays in the page, hidden on
       // screen while another item is active, so printing shows every item's.
       const panels = nodes
         .filter((n) => {
-          if (!perItem.has(n.id) || n.unless !== undefined || !isStateRef(n.when) || n.when.$state !== name || n.anchor || (n as { overlay?: unknown }).overlay !== undefined) return false;
+          if (
+            !perItem.has(n.id) ||
+            n.unless !== undefined ||
+            !isStateRef(n.when) ||
+            n.when.$state !== name ||
+            n.anchor ||
+            (n as { overlay?: unknown }).overlay !== undefined
+          )
+            return false;
           if (n.kind === 'text') return !n.rich;
           return n.kind === 'element' && !n.collapseEmpty && !rendersAsCard(ctx, n) && !isCarouselTrack(n);
         })
@@ -494,7 +662,12 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
       // one that could be missing from its item, or with nothing to show, says whether its item is the active one.
       for (const b of buttons) {
         if (b.stateAction.op !== 'select') continue;
-        out.buttons.set(b.id, panels.length && perItem.has(b.id) && !b.when && !b.unless ? { role: 'item', state: name, panels } : { role: 'pressed', state: name, value: true });
+        out.buttons.set(
+          b.id,
+          panels.length && perItem.has(b.id) && !b.when && !b.unless
+            ? { role: 'item', state: name, panels }
+            : { role: 'pressed', state: name, value: true }
+        );
       }
       continue;
     }
@@ -503,7 +676,8 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
       const [host, o] = overlay;
       for (const b of buttons) {
         const a = b.stateAction;
-        if (!inside(b.id, host) && (a.op === 'toggle' || (a.op === 'set' && a.value === o.shows))) out.buttons.set(b.id, { role: 'dialog', state: name, overlay: host });
+        if (!inside(b.id, host) && (a.op === 'toggle' || (a.op === 'set' && a.value === o.shows)))
+          out.buttons.set(b.id, { role: 'dialog', state: name, overlay: host });
       }
       continue;
     }
@@ -511,10 +685,18 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
       // One list whose children are exactly one "set" button per option, all rendered once: always, or (an optional
       // tab, any but the starting option's) only on a condition that reads a property.
       const initial = s.schema.initial;
-      const setters = buttons.filter((b) => b.stateAction.op === 'set' && once.has(b.id) && !b.unless && !b.anchor && (!b.when || (gateKey(b.when) !== null && b.stateAction.value !== initial)));
+      const setters = buttons.filter(
+        (b) =>
+          b.stateAction.op === 'set' &&
+          once.has(b.id) &&
+          !b.unless &&
+          !b.anchor &&
+          (!b.when || (gateKey(b.when) !== null && b.stateAction.value !== initial))
+      );
       const lists = [...new Set(setters.map((b) => parent.get(b.id)).filter((p): p is string => !!p))].filter((id) => {
         const list = tree.nodes[id];
-        if (!panelHost(list, 'div') || list.kind !== 'element' || list.when || list.unless || list.children.length !== s.values.length) return false;
+        if (!panelHost(list, 'div') || list.kind !== 'element' || list.when || list.unless || list.children.length !== s.values.length)
+          return false;
         const values = list.children.map((c) => (setters.some((b) => b.id === c) ? setValue(c) : undefined));
         return s.values.every((v) => values.includes(v));
       });
@@ -526,7 +708,9 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
           const list = tree.nodes[id] as GraphNode & { kind: 'element' };
           const panels = s.values.map((v) => {
             const gate = tree.nodes[list.children.find((c) => setValue(c) === v)!].when;
-            return guarded.filter(({ n, g }) => g.state === name && g.shows === v && (gate ? optionalPanel(n, gate) : panelHost(n, 'div'))).map(({ n }) => n.id);
+            return guarded
+              .filter(({ n, g }) => g.state === name && g.shows === v && (gate ? optionalPanel(n, gate) : panelHost(n, 'div')))
+              .map(({ n }) => n.id);
           });
           return { list, panels };
         })
@@ -545,11 +729,21 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
         }
         if (gates.length) out.gates.set(name, gates);
       }
-      for (const b of buttons) if (b.stateAction.op === 'set' && !out.buttons.has(b.id)) out.buttons.set(b.id, { role: 'pressed', state: name, value: (b.stateAction as { value: string }).value });
+      for (const b of buttons)
+        if (b.stateAction.op === 'set' && !out.buttons.has(b.id))
+          out.buttons.set(b.id, { role: 'pressed', state: name, value: (b.stateAction as { value: string }).value });
       // A plain div holding only this choice's "set" buttons, each always shown, that make no tab list: a group.
       for (const id of new Set(setters.map((b) => parent.get(b.id)).filter((p): p is string => !!p))) {
         const group = tree.nodes[id];
-        if (out.lists.has(id) || !panelHost(group, 'div') || group.kind !== 'element' || group.when || group.unless || group.children.length < 2) continue;
+        if (
+          out.lists.has(id) ||
+          !panelHost(group, 'div') ||
+          group.kind !== 'element' ||
+          group.when ||
+          group.unless ||
+          group.children.length < 2
+        )
+          continue;
         if (group.children.every((c) => setters.some((b) => b.id === c && !b.when))) out.groups.set(id, name);
       }
       // With a group, what each option its buttons choose shows stays in the page, so a visitor whose browser runs no
@@ -557,19 +751,32 @@ export function stateWidgets(ctx: EmitCtx): StateWidgets {
       // button of a group chooses is never offered there, so its content keeps its condition.
       // A choice that is also a tab list's (tabs, perhaps optional, with a row of shortcuts besides) keeps its panels'
       // rules alone.
-      const offered = [...out.lists.values()].includes(name) ? new Set<string | undefined>() : new Set([...out.groups].filter(([, st]) => st === name).flatMap(([id]) => (tree.nodes[id] as GraphNode & { kind: 'element' }).children.map(setValue)));
-      for (const { n, g } of guarded) if (g.state === name && typeof g.shows === 'string' && offered.has(g.shows) && !out.panels.has(n.id) && choiceHost(n)) out.panels.set(n.id, { state: name, shows: g.shows, choice: true });
+      const offered = [...out.lists.values()].includes(name)
+        ? new Set<string | undefined>()
+        : new Set(
+            [...out.groups]
+              .filter(([, st]) => st === name)
+              .flatMap(([id]) => (tree.nodes[id] as GraphNode & { kind: 'element' }).children.map(setValue))
+          );
+      for (const { n, g } of guarded)
+        if (g.state === name && typeof g.shows === 'string' && offered.has(g.shows) && !out.panels.has(n.id) && choiceHost(n))
+          out.panels.set(n.id, { state: name, shows: g.shows, choice: true });
       continue;
     }
     const toggles = buttons.filter((b) => b.stateAction.op === 'toggle');
     if (!toggles.length) continue;
-    const hosts = (open: boolean) => guarded.filter(({ n, g }) => g.state === name && g.shows === open && panelHost(n)).map(({ n }) => n.id);
+    const hosts = (open: boolean) =>
+      guarded.filter(({ n, g }) => g.state === name && g.shows === open && panelHost(n)).map(({ n }) => n.id);
     const open = hosts(true).length ? true : hosts(false).length ? false : null;
     const panels = open === null ? [] : hosts(open);
     for (const p of panels) out.panels.set(p, { state: name, shows: open! });
     // All of the content stays in the page together, so a jump from one part to another works once it shows.
     const named = panels.filter((p) => !tree.nodes[p]?.anchor);
-    for (const b of toggles) out.buttons.set(b.id, open === null ? { role: 'pressed', state: name, value: true } : { role: 'disclosure', state: name, open, panels: named });
+    for (const b of toggles)
+      out.buttons.set(
+        b.id,
+        open === null ? { role: 'pressed', state: name, value: true } : { role: 'disclosure', state: name, open, panels: named }
+      );
   }
   return out;
 }
@@ -582,7 +789,21 @@ export function keptPanels(state: ProjectState, def: ComponentDefinition, memo: 
   const states = def.kind === 'managed' && def.tree ? stateLocals(def) : new Map<string, UiStateLocal>();
   if (!states.size) return new Set();
   // \`memo\` carries the site's card analysis from one definition to the next within a check.
-  const ctx: EmitCtx = { state, file: defFile(def), imports: new Map(), instrument: false, def, tree: def.tree!, ctxExpr: '', items: [], rctx: { state }, indent: 0, locals: propLocals(def), states, brokenCards: memo.brokenCards };
+  const ctx: EmitCtx = {
+    state,
+    file: defFile(def),
+    imports: new Map(),
+    instrument: false,
+    def,
+    tree: def.tree!,
+    ctxExpr: '',
+    items: [],
+    rctx: { state },
+    indent: 0,
+    locals: propLocals(def),
+    states,
+    brokenCards: memo.brokenCards
+  };
   const widgets = stateWidgets(ctx);
   memo.brokenCards = ctx.brokenCards;
   return new Set([...widgets.panels.keys(), ...widgets.overlays.keys()]);
@@ -592,17 +813,50 @@ export function keptPanels(state: ProjectState, def: ComponentDefinition, memo: 
  * The options of a design's choices that only an optional tab sets, by state, with the property condition the tab
  * shows on (see stateWidgets): a placement where that condition fails can never show the option.
  */
-export function optionalTabGates(state: ProjectState, def: ComponentDefinition, memo: { brokenCards?: Set<string> } = {}): ReadonlyMap<string, ReadonlyArray<{ value: string; gate: Condition }>> {
+export function optionalTabGates(
+  state: ProjectState,
+  def: ComponentDefinition,
+  memo: { brokenCards?: Set<string> } = {}
+): ReadonlyMap<string, ReadonlyArray<{ value: string; gate: Condition }>> {
   const states = def.kind === 'managed' && def.tree ? stateLocals(def) : new Map<string, UiStateLocal>();
   if (!states.size) return new Map();
-  const ctx: EmitCtx = { state, file: defFile(def), imports: new Map(), instrument: false, def, tree: def.tree!, ctxExpr: '', items: [], rctx: { state }, indent: 0, locals: propLocals(def), states, brokenCards: memo.brokenCards };
+  const ctx: EmitCtx = {
+    state,
+    file: defFile(def),
+    imports: new Map(),
+    instrument: false,
+    def,
+    tree: def.tree!,
+    ctxExpr: '',
+    items: [],
+    rctx: { state },
+    indent: 0,
+    locals: propLocals(def),
+    states,
+    brokenCards: memo.brokenCards
+  };
   const gates = stateWidgets(ctx).gates;
   memo.brokenCards = ctx.brokenCards;
   return gates;
 }
 
 /** Tags the browser acts on by their place in the page, whatever their styles: never kept in it hidden. */
-const PRESENCE_TAGS = new Set(['summary', 'legend', 'caption', 'figcaption', 'option', 'optgroup', 'source', 'track', 'title', 'base', 'meta', 'link', 'style', 'script']);
+const PRESENCE_TAGS = new Set([
+  'summary',
+  'legend',
+  'caption',
+  'figcaption',
+  'option',
+  'optgroup',
+  'source',
+  'track',
+  'title',
+  'base',
+  'meta',
+  'link',
+  'style',
+  'script'
+]);
 
 /** Whether an element always renders as \`tag\` (no property chooses its tag). */
 function isBareTag(ctx: EmitCtx, node: GraphNode & { kind: 'element' }, tag: string): boolean {
@@ -752,7 +1006,9 @@ export function filterScript(ctx: EmitCtx): string {
     if (listSchema) ctx.lists = ctx.lists.slice(0, -1);
     const renders = conds.some((c) => c === null) ? null : conds.join(' || ');
     const rows = `(${bindExpr(ctx, r.list)} ?? [])${renders ? `.filter((item) => ${renders})` : ''}`;
-    const on = [r.filter!.when ? conditionExpr(ctx, r.filter!.when, false) : null, `${f.local}_options.length > 1`].filter(Boolean).join(' && ');
+    const on = [r.filter!.when ? conditionExpr(ctx, r.filter!.when, false) : null, `${f.local}_options.length > 1`]
+      .filter(Boolean)
+      .join(' && ');
     const key = `filterKey(${itemField('item', f.field)}${filterOptionsArg(f)})`;
     lines.push(
       `\tlet ${f.local} = $state(null);`,
@@ -765,7 +1021,13 @@ export function filterScript(ctx: EmitCtx): string {
   }
   useImport(ctx, '{ visitorText as so_visitorText }', `${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`);
   // The pills work once the page's script runs: before that (and without it) every item shows and they are disabled.
-  lines.push(`\tconst so_text = so_visitorText();`, `\tlet so_filter_ready = $state(false);`, `\t$effect(() => {`, `\t\tso_filter_ready = true;`, `\t});`);
+  lines.push(
+    `\tconst so_text = so_visitorText();`,
+    `\tlet so_filter_ready = $state(false);`,
+    `\t$effect(() => {`,
+    `\t\tso_filter_ready = true;`,
+    `\t});`
+  );
   return lines.join('\n') + '\n';
 }
 
@@ -801,7 +1063,10 @@ function filterBar(ctx: EmitCtx, f: FilterGen, hidden: string | null): string {
 
 /** The class an item of a filtered list takes while the category chosen is not its own (see FilterGen). */
 function filterItemClass(ctx: EmitCtx, node: GraphNode): string | null {
-  const f = ctx.items.length === 1 ? ctx.filters?.find((x) => x.repeat.children.includes(node.id) && ctx.repeats?.at(-1) === x.repeat.id) : undefined;
+  const f =
+    ctx.items.length === 1
+      ? ctx.filters?.find((x) => x.repeat.children.includes(node.id) && ctx.repeats?.at(-1) === x.repeat.id)
+      : undefined;
   if (!f) return null;
   const item = ctx.items[0];
   return `${f.local}_active !== null && filterKey(${itemField(item, f.field)}${filterOptionsArg(f)}) !== ${f.local}_active && ${js(FILTER_OFF_CLASS)}`;
@@ -816,7 +1081,10 @@ function offClasses(ctx: EmitCtx, node: GraphNode): string[] {
   if (!ctx.widgets?.panels.size) return [];
   const out: string[] = [];
   const panel = ctx.widgets.panels.get(node.id);
-  if (panel) out.push(`!(${conditionExpr(ctx, (node.when ?? node.unless) as Condition, !node.when)}) && ${js(panel.choice ? CHOICE_OFF_CLASS : STATE_OFF_CLASS)}`);
+  if (panel)
+    out.push(
+      `!(${conditionExpr(ctx, (node.when ?? node.unless) as Condition, !node.when)}) && ${js(panel.choice ? CHOICE_OFF_CLASS : STATE_OFF_CLASS)}`
+    );
   if (node.kind !== 'element' || !node.collapseEmpty) return out;
   const present = childrenCondition(ctx, node, new Set(), true);
   const printed = childrenCondition(ctx, node, new Set(), 'print');
@@ -855,7 +1123,6 @@ function bindExpr(ctx: EmitCtx, v: unknown, schema?: PropSchema): string {
   return js(schema ? resolveValue(schema, v, ctx.rctx) : v);
 }
 
-
 /**
  * The local a managed component reads a slot's content from: the prop's own name, unless a component placed in its
  * design has a slot generated under that same name. The design gives such a component a snippet of that name for its
@@ -887,15 +1154,14 @@ function idAttrs(ctx: EmitCtx, nodeId: string): string {
 function itemsExpr(ctx: EmitCtx, nodeId: string): string | null {
   // Each item ID escapes "%" and ",", so an ID with a comma still reads back as one item (see model.ts itemPathOf).
   // Plain string methods: no global a property's name could hide, and nothing that can throw on odd characters.
-  if (ctx.items.length) return `[${ctx.items.map((i) => `(${i}.id + '').replaceAll('%', '%25').replaceAll(',', '%2C')`).join(', ')}].join(',')`;
+  if (ctx.items.length)
+    return `[${ctx.items.map((i) => `(${i}.id + '').replaceAll('%', '%25').replaceAll(',', '%2C')`).join(', ')}].join(',')`;
   return ctx.def && nodeId === ctx.def.tree?.rootIds[0] ? '__so_at' : null;
 }
 function itemsAttr(ctx: EmitCtx, nodeId: string): string {
   const items = itemsExpr(ctx, nodeId);
   return items === null ? '' : items === '__so_at' ? ' data-so-items={__so_at || undefined}' : ` data-so-items={${items}}`;
 }
-
-
 
 function classExpr(ctx: EmitCtx, node: GraphNode, extra: string[] = []): string {
   // An interaction group's element carries the class its group state rules name (see groupStateSelector).
@@ -909,7 +1175,8 @@ function classExpr(ctx: EmitCtx, node: GraphNode, extra: string[] = []): string 
       if (ctx.items.length && repeatedPartList(ctx.def, pid)) parts.push(`so_oi?.[${ctx.items[ctx.items.length - 1]}.id]?.[${js(pid)}]`);
     }
     const root = node.id === ctx.def.tree?.rootIds[0];
-    for (const [axis] of root ? axesOf(ctx.def) : nodeAxes(ctx.def, node.id).map((a) => [a])) parts.push(`\`so-${defKey(ctx.def.id)}--${axis}-\${${variantProp(axis)}}\``);
+    for (const [axis] of root ? axesOf(ctx.def) : nodeAxes(ctx.def, node.id).map((a) => [a]))
+      parts.push(`\`so-${defKey(ctx.def.id)}--${axis}-\${${variantProp(axis)}}\``);
     if (root) parts.push('className');
     // Kept in the page while its state hides it: hidden on screen, shown in print (see stateWidgets).
     parts.push(...offClasses(ctx, node));
@@ -964,7 +1231,11 @@ export type PlacedEntrance = { appear?: AppearPreset | 'none'; from?: AppearFrom
 /** A node's own lift direction and wait (`appearFrom`, `appearDelay`), each only while it is one the editor knows. */
 function ownModifiers(node: GraphNode): { from?: AppearFrom; delay?: AppearDelay } {
   const from = (node.kind === 'element' || node.kind === 'instance') && isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
-  const delay = (node.kind === 'element' || node.kind === 'instance' || node.kind === 'text' || node.kind === 'image') && isAppearDelay(node.appearDelay) ? node.appearDelay : undefined;
+  const delay =
+    (node.kind === 'element' || node.kind === 'instance' || node.kind === 'text' || node.kind === 'image') &&
+    isAppearDelay(node.appearDelay)
+      ? node.appearDelay
+      : undefined;
   return { from, delay };
 }
 
@@ -995,12 +1266,20 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   // A heading reveals its words or lines only while every tag it can render is a heading (a choice of tags may have changed);
   // rich text that is one heading (a link in it) fades in whole.
   const words = node.kind === 'text' && revealsWords(node) && (node.rich || tagChoices(ctx, node).tags.every(isHeadingTag));
-  const own = node.kind === 'element' && isAppearPreset(node.appear) ? node.appear : words && node.kind === 'text' ? (node.rich ? 'fade' : node.appear) : undefined;
+  const own =
+    node.kind === 'element' && isAppearPreset(node.appear)
+      ? node.appear
+      : words && node.kind === 'text'
+        ? node.rich
+          ? 'fade'
+          : node.appear
+        : undefined;
   const mods = ownModifiers(node);
   let out = '';
   if (isDefRoot(ctx, node) && ctx.standalone) {
     const chosen = ctx.standalone.appear === 'none' ? undefined : isAppearPreset(ctx.standalone.appear) ? ctx.standalone.appear : own;
-    if (chosen) out = ` data-appear=${js(chosen)}${modifierAttrs(chosen, ctx.standalone.from ?? mods.from, ctx.standalone.delay ?? mods.delay)}`;
+    if (chosen)
+      out = ` data-appear=${js(chosen)}${modifierAttrs(chosen, ctx.standalone.from ?? mods.from, ctx.standalone.delay ?? mods.delay)}`;
   } else if (isDefRoot(ctx, node)) {
     out = ` data-appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}} data-appear-stagger={so_stagger}`;
     // Its placement's lift direction and wait, else its own: the observer reads them only beside an entrance, and only
@@ -1020,7 +1299,10 @@ export function pad(ctx: EmitCtx): string {
 }
 
 export function emitNodes(ctx: EmitCtx, ids: string[]): string {
-  return ids.map((id) => emitNode(ctx, id)).filter(Boolean).join('\n');
+  return ids
+    .map((id) => emitNode(ctx, id))
+    .filter(Boolean)
+    .join('\n');
 }
 
 function propSchemaFor(ctx: EmitCtx, v: unknown): PropSchema | undefined {
@@ -1048,18 +1330,28 @@ function browseListings(ctx: EmitCtx): Map<string, string[]> {
   const add = (host: string, key: string) => hosts.set(host, [...(hosts.get(host) ?? []), key]);
   const nodes = ctx.tree.nodes && typeof ctx.tree.nodes === 'object' ? ctx.tree.nodes : {};
   const parents = new Map<string, GraphNode>();
-  for (const n of Object.values(nodes)) if (n && typeof n === 'object') for (const cl of childLists(n)) for (const c of cl.ids) parents.set(c, n);
+  for (const n of Object.values(nodes))
+    if (n && typeof n === 'object') for (const cl of childLists(n)) for (const c of cl.ids) parents.set(c, n);
   // What shows and hides what it holds on its own: a slot's own content, a placement's slot content (which its
   // design places where it likes), a list's items, a disclosure, an element hidden at some screen size, a dialog or
   // drawer, a tab panel.
   const boundary = (n: GraphNode) =>
-    n.kind === 'slot' || n.kind === 'repeat' || n.kind === 'instance' || (n.kind === 'element' && n.tag === 'details') || Object.values((n as { styles?: Record<string, unknown> }).styles ?? {}).some((sc) => (sc as { hidden?: unknown } | null)?.hidden === true) || !!ctx.widgets?.panels.has(n.id) || !!ctx.widgets?.overlays.has(n.id);
+    n.kind === 'slot' ||
+    n.kind === 'repeat' ||
+    n.kind === 'instance' ||
+    (n.kind === 'element' && n.tag === 'details') ||
+    Object.values((n as { styles?: Record<string, unknown> }).styles ?? {}).some(
+      (sc) => (sc as { hidden?: unknown } | null)?.hidden === true
+    ) ||
+    !!ctx.widgets?.panels.has(n.id) ||
+    !!ctx.widgets?.overlays.has(n.id);
   // A node shown only while a condition holds keeps the controls with it: the condition encloses them both.
   const gated = (n: GraphNode) => n.when !== undefined || n.unless !== undefined || (n.kind === 'element' && !!n.collapseEmpty);
   // Elements a browse landmark cannot be a child of (a tag a property chooses may be one), and those whose items it
   // would only become one of.
   const invalidParent = (n: GraphNode | undefined) => n?.kind === 'element' && (isBinding(n.tag) || NO_FORM_INSIDE.has(n.tag));
-  const holdsNoForm = (n: GraphNode) => invalidParent(n) || (n.kind === 'element' && (n.styles?.base?.layout === 'row' || n.styles?.base?.layout === 'grid'));
+  const holdsNoForm = (n: GraphNode) =>
+    invalidParent(n) || (n.kind === 'element' && (n.styles?.base?.layout === 'row' || n.styles?.base?.layout === 'grid'));
   const inLink = (n: GraphNode | undefined) => {
     for (let at = n, hops = 0; at && hops < 200; at = parents.get(at.id), hops++) if (isCardLink(at)) return true;
     return false;
@@ -1071,7 +1363,12 @@ function browseListings(ctx: EmitCtx): Map<string, string[]> {
   const hostOf = (start: GraphNode): string | undefined => {
     const chain = [start];
     // Never onto an item a list repeats, where the controls would be one more item each time.
-    for (let host = start, up = parents.get(host.id), hops = 0; up && !gated(host) && !boundary(up) && parents.get(up.id)?.kind !== 'repeat' && (holdsNoForm(up) || inLink(up)) && hops < 200; host = up, up = parents.get(host.id), hops++) chain.push(up);
+    for (
+      let host = start, up = parents.get(host.id), hops = 0;
+      up && !gated(host) && !boundary(up) && parents.get(up.id)?.kind !== 'repeat' && (holdsNoForm(up) || inLink(up)) && hops < 200;
+      host = up, up = parents.get(host.id), hops++
+    )
+      chain.push(up);
     // The highest of them whose parent may hold the controls; none, when none may.
     return [...chain].reverse().find((h) => !invalidParent(parents.get(h.id)) && !inLink(parents.get(h.id)))?.id;
   };
@@ -1094,11 +1391,20 @@ function browseListings(ctx: EmitCtx): Map<string, string[]> {
  * rows that match are known, in the order chosen. The rows and what the controls read of each are declared once in
  * the script; the slot is told what the listing browses, so its host is placed in the controls (see browseWrap).
  */
-function browsedRows(ctx: EmitCtx, slot: BrowseSlot, rows: string, listing: NonNullable<ReturnType<typeof listingBrowse>>, name: string, today?: OnDay): string {
+function browsedRows(
+  ctx: EmitCtx,
+  slot: BrowseSlot,
+  rows: string,
+  listing: NonNullable<ReturnType<typeof listingBrowse>>,
+  name: string,
+  today?: OnDay
+): string {
   const n = slot.n;
   // On one line, which export reads past (see main/export.ts): a line or paragraph separator in an entry's text is
   // written as its escape.
-  const data = js(listing.rows).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const data = js(listing.rows)
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
   if (today) {
     // A listing picked on the visitor's date (see ./today.ts) holds every row it could list, the controls' rows by
     // their place among them; the controls find only among those listed on the day it is, and show the rows they match.
@@ -1135,7 +1441,9 @@ function browseWrap(ctx: EmitCtx, slot: BrowseSlot, inner: string, section: bool
   // Snippets of names no property's local takes, passed by name: inside a snippet called `content`, a design's own
   // property `content` would read the snippet.
   return [
-    ...(section ? [`${p}{#snippet so_listing_frame_${n}(so_bar)}`, `${p}\t<div class="so-container">{@render so_bar()}</div>`, `${p}{/snippet}`] : []),
+    ...(section
+      ? [`${p}{#snippet so_listing_frame_${n}(so_bar)}`, `${p}\t<div class="so-container">{@render so_bar()}</div>`, `${p}{/snippet}`]
+      : []),
     `${p}{#snippet so_listing_${n}(so_matches_${n})}`,
     indentBlock(inner),
     `${p}{/snippet}`,
@@ -1240,8 +1548,7 @@ function renderCondition(ctx: EmitCtx, node: GraphNode, seen: Set<string>, prese
       useImport(ctx, TODAY_IMPORT, `${RUNTIME_DIR}/${TODAY_FILE}`);
       parts.push(`soPickOnDay(${js(loop.today.dates)}, ${js(loop.today.sel)}, ${dayExpr(loop.today)}).length > 0`);
     } else parts.push(js(!!loop?.rows.length));
-  }
-  else if (node.kind === 'repeat') {
+  } else if (node.kind === 'repeat') {
     useImport(ctx, '{ has }', `${RUNTIME_DIR}/util.js`);
     parts.push(`has(${bindExpr(ctx, node.list)})`);
   }
@@ -1251,7 +1558,12 @@ function renderCondition(ctx: EmitCtx, node: GraphNode, seen: Set<string>, prese
 }
 
 /** A collapsing element renders while any child does; a child that always renders (or no children) keeps it. */
-function childrenCondition(ctx: EmitCtx, node: GraphNode & { kind: 'element' }, seen: Set<string>, present: Presence = false): string | null {
+function childrenCondition(
+  ctx: EmitCtx,
+  node: GraphNode & { kind: 'element' },
+  seen: Set<string>,
+  present: Presence = false
+): string | null {
   if (seen.has(node.id)) return null;
   seen.add(node.id);
   const conds: string[] = [];
@@ -1275,7 +1587,13 @@ function labellingHeading(ctx: EmitCtx, node: GraphNode): (GraphNode & { kind: '
   if (!ctx.def || ctx.items.length || node.kind !== 'element' || (node.tag !== 'nav' && !overlay)) return null;
   const first = ctx.tree.nodes[node.children[0]];
   // A heading whose level a property chooses still labels the landmark, whichever level it renders at.
-  if (first?.kind !== 'text' || first.rich || !tagChoices(ctx, first).tags.every((t) => /^h[1-6]$/.test(t) && (overlay || t !== 'h1')) || first.unless) return null;
+  if (
+    first?.kind !== 'text' ||
+    first.rich ||
+    !tagChoices(ctx, first).tags.every((t) => /^h[1-6]$/.test(t) && (overlay || t !== 'h1')) ||
+    first.unless
+  )
+    return null;
   // A dialog is named by a heading that is always there, or by its own name (see overlayLabelAttrs).
   return !first.when || (!overlay && headingGuardedByOwnText(first)) ? first : null;
 }
@@ -1301,7 +1619,10 @@ function landmarkLabel(ctx: EmitCtx, heading: GraphNode & { kind: 'text' }): { b
   useImport(ctx, '{ has }', `${RUNTIME_DIR}/util.js`);
   const shown = `has(${bindExpr(ctx, heading.when as Binding)})`;
   const def = propSchemaFor(ctx, heading.text)?.default;
-  return { by: `${shown} ? ${ref} : undefined`, label: typeof def === 'string' && def.trim() ? `${shown} ? undefined : ${js(def.trim())}` : undefined };
+  return {
+    by: `${shown} ? ${ref} : undefined`,
+    label: typeof def === 'string' && def.trim() ? `${shown} ? undefined : ${js(def.trim())}` : undefined
+  };
 }
 
 /**
@@ -1363,16 +1684,27 @@ function perTag(ctx: EmitCtx, choices: { value?: string; tags: string[] }, rende
   const branches = choices.tags.map((tag) => render(tag));
   ctx.indent--;
   const last = choices.tags.length - 1;
-  return choices.tags
-    .map((tag, i) => (i === 0 ? `${p}{#if ${choices.value} === ${js(tag)}}` : i === last ? `${p}{:else}` : `${p}{:else if ${choices.value} === ${js(tag)}}`) + `\n${branches[i]}`)
-    .join('\n') + `\n${p}{/if}`;
+  return (
+    choices.tags
+      .map(
+        (tag, i) =>
+          (i === 0
+            ? `${p}{#if ${choices.value} === ${js(tag)}}`
+            : i === last
+              ? `${p}{:else}`
+              : `${p}{:else if ${choices.value} === ${js(tag)}}`) + `\n${branches[i]}`
+      )
+      .join('\n') + `\n${p}{/if}`
+  );
 }
 
 /** Whether an element renders as a card link: it has a destination and nothing interactive renders inside it. */
 export function rendersAsCard(ctx: EmitCtx, node: GraphNode): boolean {
   if (!isCardLink(node)) return false;
   ctx.brokenCards ??= new Set(derived(ctx.state, 'brokenCards', sortedBrokenCards));
-  const owner = ctx.def ? { kind: 'component' as const, id: ctx.def.id } : { kind: ctx.ctxExpr.split(':')[0] as 'page' | 'shell', id: ctx.ctxExpr.split(':').slice(1).join(':') };
+  const owner = ctx.def
+    ? { kind: 'component' as const, id: ctx.def.id }
+    : { kind: ctx.ctxExpr.split(':')[0] as 'page' | 'shell', id: ctx.ctxExpr.split(':').slice(1).join(':') };
   return !ctx.brokenCards.has(cardKey({ owner, cardId: node.id }));
 }
 
@@ -1506,7 +1838,8 @@ function slotParentMap(tree: NodeTree): Map<string, { id: string; slot?: string 
   for (const n of Object.values(tree.nodes)) {
     if (n.kind === 'element' || n.kind === 'repeat') for (const c of n.children) out.set(c, { id: n.id });
     else if (n.kind === 'slot') for (const c of slotFallback(n)) out.set(c, { id: n.id });
-    else if (n.kind === 'instance') for (const slot of Object.keys(n.slots ?? {})) for (const c of slotChildren(n, slot)) out.set(c, { id: n.id, slot });
+    else if (n.kind === 'instance')
+      for (const slot of Object.keys(n.slots ?? {})) for (const c of slotChildren(n, slot)) out.set(c, { id: n.id, slot });
   }
   return out;
 }
@@ -1525,12 +1858,20 @@ interface SizingWalk {
  * overrides, and then outside the placement. Repeats and slots render no element of their own. A code component's
  * slots, a slot rendered in two places and an option chosen by a bound property are unknown.
  */
-function sizingBoxes(walk: SizingWalk, tree: NodeTree, nodeId: string, placement: InstanceNode | null, path: string, out: SizingBox[]): void {
+function sizingBoxes(
+  walk: SizingWalk,
+  tree: NodeTree,
+  nodeId: string,
+  placement: InstanceNode | null,
+  path: string,
+  out: SizingBox[]
+): void {
   const def = placement ? walk.state.components[placement.definitionId] : undefined;
   const layers = (id: string, n: GraphNode): SizingBox => {
     const box: SizingBox = [{ styles: n.styles ?? {}, tier: 0 }];
     if (!placement || !def) return box;
-    for (const [axis, a] of axesOf(def)) if (isBindingRef(placement.variants?.[axis]) && Object.values(a.options).some((o) => o.styles?.[id])) walk.unknown = true;
+    for (const [axis, a] of axesOf(def))
+      if (isBindingRef(placement.variants?.[axis]) && Object.values(a.options).some((o) => o.styles?.[id])) walk.unknown = true;
     for (const styles of selectedVariantStyles(def, placement.variants, id)) box.push({ styles, tier: 1 });
     const rootId = def.tree?.rootIds[0];
     for (const partId of Object.keys(placement.overrides ?? {}).sort()) {
@@ -1550,12 +1891,14 @@ function sizingBoxes(walk: SizingWalk, tree: NodeTree, nodeId: string, placement
     if (n.kind === 'element') out.push(layers(at.id, n));
     if (n.kind !== 'instance' || at.slot === undefined) continue;
     const inner = walk.state.components[n.definitionId];
-    const slots = inner?.kind === 'managed' && inner.tree ? Object.values(inner.tree.nodes).filter((x) => x.kind === 'slot' && x.slot === at.slot) : [];
+    const slots =
+      inner?.kind === 'managed' && inner.tree ? Object.values(inner.tree.nodes).filter((x) => x.kind === 'slot' && x.slot === at.slot) : [];
     if (slots.length !== 1 || path.split('/').length > 16) return void (walk.unknown = true);
     sizingBoxes(walk, inner!.tree!, slots[0].id, n, `${path}/${n.id}`, out);
     // What this tree gives the placement (its class, variant styles and overrides) lands on the definition's root,
     // competing with that definition's own rules from another stylesheet: sizing styles there are not read.
-    if (layers(at.id, n).some((l) => Object.values(l.styles).some((st) => st && SIZING_PROPS.some((k) => st[k] !== undefined)))) return void (walk.unknown = true);
+    if (layers(at.id, n).some((l) => Object.values(l.styles).some((st) => st && SIZING_PROPS.some((k) => st[k] !== undefined))))
+      return void (walk.unknown = true);
   }
 }
 
@@ -1580,13 +1923,18 @@ function trackShare(grid: SizingBox, item: SizingBox | undefined, range: SizeRan
     // Spanning (or starting) past the last column adds implicit ones, which can stretch into whatever the shares leave.
     if (k >= tracks.length || start - 1 + k > tracks.length) return 1;
     let widest = 0;
-    for (let i = 0; i + k <= tracks.length; i++) widest = Math.max(widest, tracks.slice(i, i + k).reduce((a, b) => a + b, 0));
+    for (let i = 0; i + k <= tracks.length; i++)
+      widest = Math.max(
+        widest,
+        tracks.slice(i, i + k).reduce((a, b) => a + b, 0)
+      );
     return widest / total;
   };
   const shares: number[] = [];
   const columns = boxStyle(grid, 'columns', range);
   // A column count that is not a whole number makes no columns in CSS: one implicit column holds everything.
-  if (typeof columns === 'number' && columns >= 1) shares.push(Number.isInteger(columns) ? span(Array.from({ length: columns }, () => 1)) : 1);
+  if (typeof columns === 'number' && columns >= 1)
+    shares.push(Number.isInteger(columns) ? span(Array.from({ length: columns }, () => 1)) : 1);
   const template = boxStyle(grid, 'gridTemplate', range);
   if (typeof template === 'string') {
     // Only fr shares divide the grid in known parts; with a column of fixed or content width, any may be the widest.
@@ -1597,11 +1945,27 @@ function trackShare(grid: SizingBox, item: SizingBox | undefined, range: SizeRan
 }
 
 /** Custom CSS properties that only paint: they never change how wide anything is laid out. */
-const PAINT_ONLY_CSS = /^(filter|backdrop-filter|opacity|color|background(-[a-z]+)*|border(-[a-z]+)*|box-shadow|outline(-[a-z]+)*|mix-blend-mode|isolation|transition(-[a-z]+)*|cursor|text-[a-z-]+|font(-[a-z]+)*|letter-spacing|word-spacing|line-height|object-position|image-rendering|pointer-events|user-select|visibility|z-index|caret-color|accent-color|clip-path)$/;
+const PAINT_ONLY_CSS =
+  /^(filter|backdrop-filter|opacity|color|background(-[a-z]+)*|border(-[a-z]+)*|box-shadow|outline(-[a-z]+)*|mix-blend-mode|isolation|transition(-[a-z]+)*|cursor|text-[a-z-]+|font(-[a-z]+)*|letter-spacing|word-spacing|line-height|object-position|image-rendering|pointer-events|user-select|visibility|z-index|caret-color|accent-color|clip-path)$/;
 /** The styles of an image that decide how much of its picture a crop needs. */
 const CROP_PROPS = ['height', 'minHeight', 'maxHeight', 'aspectRatio', 'objectFit'];
 /** The styles that decide how wide an element, or the elements inside it, can be. */
-const SIZING_PROPS = ['layout', 'columns', 'gridTemplate', 'columnStart', 'columnSpan', 'width', 'minWidth', 'maxWidth', 'flexGrow', 'position', 'inset', 'marginInlineStart', 'marginInlineEnd', 'customCss'];
+const SIZING_PROPS = [
+  'layout',
+  'columns',
+  'gridTemplate',
+  'columnStart',
+  'columnSpan',
+  'width',
+  'minWidth',
+  'maxWidth',
+  'flexGrow',
+  'position',
+  'inset',
+  'marginInlineStart',
+  'marginInlineEnd',
+  'customCss'
+];
 
 /**
  * A realistic `sizes` hint for an image: in each range, its share of the grids around it (through the
@@ -1628,10 +1992,12 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
   if (walk.unknown) return null;
   // A container width range can change how wide a box on the way is, or how much of the picture a crop needs, at a
   // width no screen size tells: the default holds.
-  const inContainer = (box: SizingBox, props: string[]) => box.some(({ styles }) => CONTAINER_SCOPES.some((scope) => props.some((prop) => styles[scope]?.[prop] !== undefined)));
+  const inContainer = (box: SizingBox, props: string[]) =>
+    box.some(({ styles }) => CONTAINER_SCOPES.some((scope) => props.some((prop) => styles[scope]?.[prop] !== undefined)));
   if (boxes.some((box) => inContainer(box, SIZING_PROPS)) || inContainer(boxes[0], CROP_PROPS)) return null;
   // A cropped picture (cover) fills its box both ways, so it can need more width than the box has.
-  const asset = node.kind === 'image' && !isBinding(node.image) && node.image?.assetId ? ctx.state.assets.assets[node.image.assetId] : undefined;
+  const asset =
+    node.kind === 'image' && !isBinding(node.image) && node.image?.assetId ? ctx.state.assets.assets[node.image.assetId] : undefined;
   const aspect = asset?.width && asset.height ? asset.width / asset.height : null;
   let gridded = false;
   let ownBound = false;
@@ -1647,8 +2013,10 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
       if (!['static', 'relative', 'sticky', undefined].includes(get('position') as string | undefined)) return null;
       for (const l of box)
         for (const css of [l.styles.base?.customCss, l.styles[range]?.customCss])
-          if (typeof css === 'string' && css.split(';').some((d) => d.trim() && !PAINT_ONLY_CSS.test(d.split(':')[0].trim().toLowerCase()))) return null;
-      for (const side of ['marginInlineStart', 'marginInlineEnd']) if (get(side) !== undefined && get(side) !== 'auto' && px(get(side)) === null) return null;
+          if (typeof css === 'string' && css.split(';').some((d) => d.trim() && !PAINT_ONLY_CSS.test(d.split(':')[0].trim().toLowerCase())))
+            return null;
+      for (const side of ['marginInlineStart', 'marginInlineEnd'])
+        if (get(side) !== undefined && get(side) !== 'auto' && px(get(side)) === null) return null;
       const minWidth = get('minWidth');
       if (minWidth !== undefined && minWidth !== 'auto' && px(minWidth) !== 0) return null;
       const rawWidth = get('width');
@@ -1661,8 +2029,15 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
       // An image sized by its own picture stays inside its parent only through the theme's max-width: 100%, which a
       // max width of its own replaces.
       const intrinsic = i === 0 && (rawWidth === 'auto' || rawWidth === 'fit');
-      if (!sized && !intrinsic && width?.unit !== 'px' && width?.unit !== 'vw' && !(i > 0 && (rawWidth === 'auto' || rawWidth === 'fit'))) return null;
-      if (intrinsic && get('maxWidth') !== undefined && maxPx === null && !(length(get('maxWidth'))?.unit === '%' && length(get('maxWidth'))!.n <= 100)) return null;
+      if (!sized && !intrinsic && width?.unit !== 'px' && width?.unit !== 'vw' && !(i > 0 && (rawWidth === 'auto' || rawWidth === 'fit')))
+        return null;
+      if (
+        intrinsic &&
+        get('maxWidth') !== undefined &&
+        maxPx === null &&
+        !(length(get('maxWidth'))?.unit === '%' && length(get('maxWidth'))!.n <= 100)
+      )
+        return null;
       if (frozen) continue;
       if (i > 0 && get('layout') === 'grid') {
         const t = trackShare(box, boxes[i - 1], range);
@@ -1717,7 +2092,8 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
     const toPx = (v: number) => `${Math.ceil(v - 1e-6)}px`;
     if (cap < Infinity && cap <= share * RANGE_MAX[range]) return toPx(Math.max(cap, floor));
     if (!Number.isFinite(share)) return null;
-    if (floor > share * RANGE_MIN[range] && RANGE_MAX[range] < Infinity) return toPx(Math.max(floor, Math.min(cap, share * RANGE_MAX[range])));
+    if (floor > share * RANGE_MIN[range] && RANGE_MAX[range] < Infinity)
+      return toPx(Math.max(floor, Math.min(cap, share * RANGE_MAX[range])));
     return `${Math.ceil(Math.max(share, floor / RANGE_MIN[range]) * 10000 - 1e-6) / 100}vw`;
   });
   if (at.includes(null) || (ctx.def && !gridded && !ownBound)) return null;
@@ -1762,7 +2138,10 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
         useImport(ctx, 'SoLink', `${RUNTIME_DIR}/Link.svelte`);
         const link = isBinding(node.link) ? bindExpr(ctx, node.link) : js(resolveLink(node.link as LinkValue, ctx.rctx));
         const fallback = choices.tags[choices.tags.length - 1];
-        const tag = choices.tags.length === 1 ? js(fallback) : `${js(choices.tags.slice(0, -1))}.includes(${choices.value}) ? ${choices.value} : ${js(fallback)}`;
+        const tag =
+          choices.tags.length === 1
+            ? js(fallback)
+            : `${js(choices.tags.slice(0, -1))}.includes(${choices.value}) ? ${choices.value} : ${js(fallback)}`;
         return `${p}<SoLink link={${link}} card={${tag}} ${attrs}>${children ? `\n${children}\n${p}` : ''}</SoLink>`;
       }
       // A carousel's list is rendered by the runtime helper, which puts its buttons beside it.
@@ -1770,7 +2149,8 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
         useImport(ctx, 'SoCarousel', `${RUNTIME_DIR}/Carousel.svelte`);
         return `${p}<SoCarousel ${attrs}>${children ? `\n${children}\n${p}` : ''}</SoCarousel>`;
       }
-      if (choices.tags.length === 1) markup = `${q}<${choices.tags[0]} ${attrs}>${children ? `\n${children}\n${q}` : ''}</${choices.tags[0]}>`;
+      if (choices.tags.length === 1)
+        markup = `${q}<${choices.tags[0]} ${attrs}>${children ? `\n${children}\n${q}` : ''}</${choices.tags[0]}>`;
       else {
         // A bound tag renders the children once, from a snippet each possible tag renders.
         ctx.snippets = (ctx.snippets ?? 0) + 1;
@@ -1781,7 +2161,12 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       if (!acting) return markup;
       ctx.indent--;
       useImport(ctx, 'SoAction', `${RUNTIME_DIR}/Action.svelte`);
-      const link = node.link === undefined || node.link === null ? 'null' : isBinding(node.link) ? bindExpr(ctx, node.link) : js(resolveLink(node.link as LinkValue, ctx.rctx));
+      const link =
+        node.link === undefined || node.link === null
+          ? 'null'
+          : isBinding(node.link)
+            ? bindExpr(ctx, node.link)
+            : js(resolveLink(node.link as LinkValue, ctx.rctx));
       return `${p}<SoAction mode={${actionExpr(ctx, node)}} link={${link}} image={${actionImage(ctx, node)}} group={${actionGroup(ctx, node)}}>\n${markup}\n${p}</SoAction>`;
     }
     case 'text': {
@@ -1792,7 +2177,9 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
         const body = ctx.articleBody?.has(node.id) ? [js(ARTICLE_BODY_CLASS)] : [];
         return `${p}<SoRichText value={${val}} class=${classExpr(ctx, node, body)}${anchorAttr(ctx, node)}${ids} />`;
       }
-      const val = isBinding(node.text) ? bindExpr(ctx, node.text) : js(Array.isArray(node.text) ? richTextToPlain(toRichText(node.text)) : node.text);
+      const val = isBinding(node.text)
+        ? bindExpr(ctx, node.text)
+        : js(Array.isArray(node.text) ? richTextToPlain(toRichText(node.text)) : node.text);
       const parentId = parentMap(ctx.tree).get(node.id);
       const parent = parentId ? ctx.tree.nodes[parentId] : undefined;
       const labels = !node.anchor && parent && labellingHeading(ctx, parent)?.id === node.id;
@@ -1833,7 +2220,9 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       const name = nameAttr(ctx, 'aria-label', node.ariaLabel);
       // A button that changes UI state is a real button wherever it has nowhere to go (see the Link helper).
       const role = ctx.widgets?.buttons.get(node.id);
-      const handler = ctx.def ? stateActionHandler(ctx, node.id, node.stateAction, role?.role === 'dialog' ? ctx.widgets!.overlays.get(role.overlay) : undefined) : null;
+      const handler = ctx.def
+        ? stateActionHandler(ctx, node.id, node.stateAction, role?.role === 'dialog' ? ctx.widgets!.overlays.get(role.overlay) : undefined)
+        : null;
       const click = handler ? ` so_control onclick={${handler}}${stateButtonAttrs(ctx, node)}` : '';
       return `${p}<SoLink link={${link}} appearance={${appearance}} class=${classExpr(ctx, node)}${anchorAttr(ctx, node)}${name}${click}${ids}>${linkContent(ctx, node, label)}</SoLink>`;
     }
@@ -1849,7 +2238,10 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
         return `${p}<svg class=${classExpr(ctx, node, [js('so-band'), js(`so-band--${shape}`)])} viewBox="0 0 3584 14" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"${anchorAttr(ctx, node)}${ids}><path d="${BAND_PATHS[shape]}" fill="none" stroke="currentColor" /></svg>`;
       if (shape === 'icon') {
         useImport(ctx, 'SoIcon', `${RUNTIME_DIR}/Icon.svelte`);
-        const icon = typeof node.icon === 'string' && (Object.hasOwn(ICONS, node.icon) || resolveAssetIcon(ctx.state.assets.assets, node.icon)) ? node.icon : DIVIDER_ICON;
+        const icon =
+          typeof node.icon === 'string' && (Object.hasOwn(ICONS, node.icon) || resolveAssetIcon(ctx.state.assets.assets, node.icon))
+            ? node.icon
+            : DIVIDER_ICON;
         return `${p}<div class=${classExpr(ctx, node, [js('so-band-icon')])} aria-hidden="true"${anchorAttr(ctx, node)}${ids}><span class="so-band-icon__rule"></span><SoIcon name={${js(icon)}} /><span class="so-band-icon__rule"></span></div>`;
       }
       // A plain rule is a real separator; a shape there is no drawing for (validation reports it) shows as one.
@@ -1865,7 +2257,8 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       // In an index's own design that visitors browse, a loop over the page's entries shows the rows that match once
       // a visitor uses a control, each entry's row for this loop from the browse index (see buildLayoutBrowseIndex).
       const archive = loop ? ctx.archiveBrowse?.slots.get(node.id) : undefined;
-      if (archive !== undefined) list = `(${ctx.archiveBrowse!.matches} ? ${ctx.archiveBrowse!.matches}.map((so_e) => so_e.loops[${archive}]) : ${list})`;
+      if (archive !== undefined)
+        list = `(${ctx.archiveBrowse!.matches} ? ${ctx.archiveBrowse!.matches}.map((so_e) => so_e.loops[${archive}]) : ${list})`;
       // A query's loop that visitors browse shows the rows of its own that match.
       const slot = loop && loopBrowses(node) ? ctx.browse?.get(`repeat:${node.id}`) : undefined;
       const browsed = slot ? listingBrowse(ctx.state, loop!.collection, loop!.entries) : undefined;
@@ -1890,7 +2283,9 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       // the controls say that themselves.
       const empty = loopEmptyMessage(node);
       const none = empty === undefined || (slot && browsed && !loop!.today) ? '' : emptyMessage(ctx, node.id, empty);
-      const otherwise = none ? `${p}{:else}\n${slot && browsed ? `${p}\t{#if so_rows_${slot.n}.length === 0}\n${indentBlock(indentBlock(none))}\n${p}\t{/if}` : indentBlock(none)}\n` : '';
+      const otherwise = none
+        ? `${p}{:else}\n${slot && browsed ? `${p}\t{#if so_rows_${slot.n}.length === 0}\n${indentBlock(indentBlock(none))}\n${p}\t{/if}` : indentBlock(none)}\n`
+        : '';
       return `${p}{#each ${list} ?? [] as ${v} (${v}.id)}\n${children}\n${otherwise}${p}{/each}`;
     }
     case 'slot': {
@@ -1957,7 +2352,8 @@ function emitOverlay(ctx: EmitCtx, node: GraphNode & { kind: 'element' }, o: Ove
   if (!ctx.instrument) return dialog(p, children ? `\n${children}\n${p}` : '');
   ctx.usesEditing = true;
   const name = overlayName(ctx, o);
-  const peekButton = (q: string) => `${q}<button type="button" class="so-overlay-peek" data-so-editor-only="" data-so-overlay-peek="" aria-controls={${id}} aria-expanded="false">{${js(`${o.mode === 'dialog' ? 'Dialog' : 'Drawer'}: ${name}`)}}</button>`;
+  const peekButton = (q: string) =>
+    `${q}<button type="button" class="so-overlay-peek" data-so-editor-only="" data-so-overlay-peek="" aria-controls={${id}} aria-expanded="false">{${js(`${o.mode === 'dialog' ? 'Dialog' : 'Drawer'}: ${name}`)}}</button>`;
   const render = `\n${p}\t\t{@render ${o.snippet}()}\n${p}\t`;
   // In Component Studio a state previewed open shows the content in place (data-so-overlay-open, which the bridge's
   // styles show), with no button of the editor's own beside it: it closes as the studio previews it closed.
@@ -1990,7 +2386,12 @@ function overlayName(ctx: EmitCtx, o: OverlayGen): string {
 function overlayLabelAttrs(ctx: EmitCtx, node: GraphNode & { kind: 'element' }, o: OverlayGen): string {
   let heading = labellingHeading(ctx, node);
   // A heading left without words names nothing.
-  if (heading && !isBinding(heading.text) && !(Array.isArray(heading.text) ? richTextToPlain(toRichText(heading.text)) : String(heading.text ?? '')).trim()) heading = null;
+  if (
+    heading &&
+    !isBinding(heading.text) &&
+    !(Array.isArray(heading.text) ? richTextToPlain(toRichText(heading.text)) : String(heading.text ?? '')).trim()
+  )
+    heading = null;
   const fallback = js(overlayName(ctx, o));
   const own = node.ariaLabel;
   if (own !== undefined && !isBinding(own) && String(own).trim()) return ` aria-label=${attrJs(String(own).trim())}`;
@@ -2004,7 +2405,9 @@ function overlayLabelAttrs(ctx: EmitCtx, node: GraphNode & { kind: 'element' }, 
   const by = headingIdExpr(ctx, heading);
   const worded = isBinding(heading.text) ? has(heading.text) : null;
   if (!named && !worded) return ` aria-labelledby={${by}}`;
-  const label = named ? `${named} ? ${value} : ${worded ? `${worded} ? undefined : ${fallback}` : 'undefined'}` : `${worded} ? undefined : ${fallback}`;
+  const label = named
+    ? `${named} ? ${value} : ${worded ? `${worded} ? undefined : ${fallback}` : 'undefined'}`
+    : `${worded} ? undefined : ${fallback}`;
   return ` aria-label={${label}} aria-labelledby={${[named && `!${named}`, worded].filter(Boolean).join(' && ')} ? ${by} : undefined}`;
 }
 
@@ -2035,7 +2438,11 @@ export function overlayScript(ctx: EmitCtx): string {
     );
   for (const o of overlays) {
     const open = stateIs(ctx, o.state, o.shows);
-    lines.push(`\tlet ${o.dialog} = $state();`, `\tlet ${o.opener} = null;`, `\t$effect(() => overlayOpen(${o.dialog}, ${ctx.instrument ? `so_previewing && ${open}` : open}));`);
+    lines.push(
+      `\tlet ${o.dialog} = $state();`,
+      `\tlet ${o.opener} = null;`,
+      `\t$effect(() => overlayOpen(${o.dialog}, ${ctx.instrument ? `so_previewing && ${open}` : open}));`
+    );
   }
   lines.push(`\tbeforeNavigate(() => {`);
   for (const o of overlays) lines.push(`\t\t${o.opener} = null;`, `\t\t${ctx.states!.get(o.state)!.local} = ${js(!o.shows)};`);
@@ -2051,7 +2458,8 @@ export function overlayScript(ctx: EmitCtx): string {
 function timeContent(ctx: EmitCtx, node: GraphNode & { kind: 'text' }, val: string): string {
   const dt = node.datetime;
   if (dt === undefined || node.rich) return `{${val}}`;
-  if (!isBinding(dt)) return typeof dt === 'string' && isCalendarDate(dt.trim()) ? `<time datetime={${js(dt.trim())}}>{${val}}</time>` : `{${val}}`;
+  if (!isBinding(dt))
+    return typeof dt === 'string' && isCalendarDate(dt.trim()) ? `<time datetime={${js(dt.trim())}}>{${val}}</time>` : `{${val}}`;
   // A bound value is only a date when it is one: a placement's text that is not leaves the words plain.
   useImport(ctx, '{ isDate }', `${RUNTIME_DIR}/util.js`);
   const expr = bindExpr(ctx, dt);
@@ -2090,7 +2498,10 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   const code = def.kind === 'code' && !design;
   // While the site declares WebMCP tools, a contact form in the visitor's website is the copy of its code that declares
   // its tool, told its name. The editor's preview, and code written from a design, keep the form's own code.
-  const tool = !ctx.instrument && !ctx.standalone && webMcpOn(ctx.state.site) && declaresFormTool(def) ? formTool(ctx.state, node, ctx.def ? undefined : ctx.toolNames?.get(node.id)) : null;
+  const tool =
+    !ctx.instrument && !ctx.standalone && webMcpOn(ctx.state.site) && declaresFormTool(def)
+      ? formTool(ctx.state, node, ctx.def ? undefined : ctx.toolNames?.get(node.id))
+      : null;
   useImport(ctx, name, tool ? webMcpFormFile(def) : defFile(def));
   const attrs: string[] = [];
   if (tool) attrs.push(`so_webmcp={${js(tool)}}`);
@@ -2107,7 +2518,13 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   const empties: Array<{ text: string; when?: string }> = [];
   for (const [propName, schema] of Object.entries(def.properties).sort(([a], [b]) => a.localeCompare(b))) {
     // A form's questions connected to a collection offer the entries it has as the site is written, as plain choices.
-    const raw = withChoiceSources(ctx.state, def, node, propName, Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default);
+    const raw = withChoiceSources(
+      ctx.state,
+      def,
+      node,
+      propName,
+      Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default
+    );
     const rctx = code ? { ...ctx.rctx, forCode: true } : ctx.rctx;
     // A computed list is never bound or stored: on a page it is worked out for that page, and inside a design (which
     // every page shares) it takes the rows the page handed down (`so_pages`).
@@ -2120,7 +2537,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     // one picked on the visitor's date.
     // The shared header's menu, which ends with the links to the site's other languages, says it only while it has none.
     if (listing?.empty !== undefined) {
-      const appended = propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id) ? `${ctx.menuSwitch.expr}.length === 0` : undefined;
+      const appended =
+        propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id) ? `${ctx.menuSwitch.expr}.length === 0` : undefined;
       if (listing.today) {
         useImport(ctx, TODAY_IMPORT, `${RUNTIME_DIR}/${TODAY_FILE}`);
         const none = `soPickOnDay(${js(listing.today.dates)}, ${js(listing.today.sel)}, ${dayExpr(listing.today)}).length === 0`;
@@ -2132,22 +2550,28 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
         ? onDayRows(ctx, items, listing!.today)
         : items
       : feed
-      ? ctx.def
-        ? designRowsExpr(schema, rctx, entryQuery(def.properties, node.props))
-        : js(resolveValue(schema, [], rctx, entryQuery(def.properties, node.props)))
-      : isBinding(raw)
-        ? bindExpr(ctx, raw)
-        : valueExpr(propName, schema, raw, rctx);
+        ? ctx.def
+          ? designRowsExpr(schema, rctx, entryQuery(def.properties, node.props))
+          : js(resolveValue(schema, [], rctx, entryQuery(def.properties, node.props)))
+        : isBinding(raw)
+          ? bindExpr(ctx, raw)
+          : valueExpr(propName, schema, raw, rctx);
     // One visitors browse shows the items of its own that match.
     const slot = listing?.browse ? ctx.browse?.get(`prop:${node.id}|${propName}`) : undefined;
     const browsed = slot ? listingBrowse(ctx.state, listing!.collection, listing!.entries) : undefined;
-    if (slot && browsed) expr = browsedRows(ctx, slot, listing!.today ? items : expr, browsed, listing!.collection!.settings.name, listing!.today);
+    if (slot && browsed)
+      expr = browsedRows(ctx, slot, listing!.today ? items : expr, browsed, listing!.collection!.settings.name, listing!.today);
     // A value bound from the design arrives as blocks; each field the code takes as paragraph strings is converted.
     const fields = code && isBinding(raw) ? paragraphFields(schema) : [];
     if (code && isBinding(raw) && ((schema.type === 'richtext' && !codeTakesBlocks(schema)) || fields.length)) {
       useImport(ctx, '{ richParagraphs }', `${RUNTIME_DIR}/util.js`);
       // An object is converted as the one item of a list.
-      expr = schema.type === 'richtext' ? `richParagraphs(${expr})` : schema.type === 'object' ? `richParagraphs([${expr}], ${js(fields)})[0]` : `richParagraphs(${expr}, ${js(fields)})`;
+      expr =
+        schema.type === 'richtext'
+          ? `richParagraphs(${expr})`
+          : schema.type === 'object'
+            ? `richParagraphs([${expr}], ${js(fields)})[0]`
+            : `richParagraphs(${expr}, ${js(fields)})`;
     }
     // The shared header's menu ends with the links to the site's other languages, for the page shown.
     if (propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id)) expr = `[...(${expr} ?? []), ...${ctx.menuSwitch.expr}]`;
@@ -2244,26 +2668,49 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   }
   // A code placement that turns Parallax on for a part its code frames tells the code which, on a page or in a design.
   if (def.kind === 'code') {
-    const drifting = Object.keys(node.overrides ?? {}).filter((pid) => codeParallaxFrame(calledFor(def, design, pid), pid, node.overrides![pid])).sort();
+    const drifting = Object.keys(node.overrides ?? {})
+      .filter((pid) => codeParallaxFrame(calledFor(def, design, pid), pid, node.overrides![pid]))
+      .sort();
     if (drifting.length) attrs.push(`so_px={${js(Object.fromEntries(drifting.map((pid) => [pid, true])))}}`);
   }
   // Instance overrides at page level are applied through generated override classes. Code components get the
   // same map, and their root override also through `class`, which every code component places on its root.
   // The editor's preview finds each declared part of a code placement by a class of its own (`so-part--total`), given
   // through the same hook its styles take, so a part is picked on the canvas without the code carrying any marker.
-  const partMarks = ctx.instrument && !ctx.def && def.kind === 'code' ? Object.keys(def.parts).filter((pid) => pid !== 'root' && PART_CLASS_ID.test(pid)).sort() : [];
+  const partMarks =
+    ctx.instrument && !ctx.def && def.kind === 'code'
+      ? Object.keys(def.parts)
+          .filter((pid) => pid !== 'root' && PART_CLASS_ID.test(pid))
+          .sort()
+      : [];
   if (!ctx.def && ((node.overrides && Object.keys(node.overrides).length) || partMarks.length)) {
     const map: Record<string, string> = {};
     // A code placement shows a part its code hides through classes, since its stylesheet cannot see those hides.
-    for (const partId of Object.keys(node.overrides ?? {}).sort()) map[partId] = overrideClass(node.id, partId) + shownClasses(def, node.overrides![partId]);
+    for (const partId of Object.keys(node.overrides ?? {}).sort())
+      map[partId] = overrideClass(node.id, partId) + shownClasses(def, node.overrides![partId]);
     for (const pid of partMarks) map[pid] = Object.hasOwn(map, pid) ? `${map[pid]} so-part--${pid}` : `so-part--${pid}`;
-    attrs.push(`so_o={${js(Object.fromEntries(Object.keys(map).sort().map((k) => [k, map[k]])))}}`);
+    attrs.push(
+      `so_o={${js(
+        Object.fromEntries(
+          Object.keys(map)
+            .sort()
+            .map((k) => [k, map[k]])
+        )
+      )}}`
+    );
     if (code && map.root && !Object.hasOwn(def.properties, 'class')) pageClasses.unshift(map.root);
   }
   if (pageClasses.length) attrs.push(`class=${attrJs(pageClasses.join(' '))}`);
   // The editor's preview gives a code placement the hook its code marks typed-over text with (see shared/code-text),
   // where the placement's own properties are what the page edits. The website is given none, so it carries no marker.
-  if (ctx.instrument && !ctx.def && def.kind === 'code' && !Object.hasOwn(def.properties, CODE_TEXT_HOOK) && new RegExp(`\\b${CODE_TEXT_HOOK}\\b`).test(def.source ?? '')) attrs.push(`${CODE_TEXT_HOOK}={${CODE_TEXT_HOOK_JS}}`);
+  if (
+    ctx.instrument &&
+    !ctx.def &&
+    def.kind === 'code' &&
+    !Object.hasOwn(def.properties, CODE_TEXT_HOOK) &&
+    new RegExp(`\\b${CODE_TEXT_HOOK}\\b`).test(def.source ?? '')
+  )
+    attrs.push(`${CODE_TEXT_HOOK}={${CODE_TEXT_HOOK_JS}}`);
   // It also tells code that takes it whether the editor shows the page in Edit (`so_editing`), so motion of the code's
   // own holds still there; the website is given none, so the code never reads the editor's marks on the page.
   if (ctx.instrument && takesEditing(def)) {
@@ -2303,14 +2750,24 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     // A part its code hides is shown again through the same marker classes a page's placement passes. Code converted
     // from a design's file takes these for the parts its code added only; the design's own are below.
     for (const partId of Object.keys(node.overrides ?? {}).sort())
-      if (partId !== 'root' && Object.hasOwn(def.parts, partId) && calledFor(def, design, partId) === def) map[partId] = nestedOverrideClass(ctx.def, node.id, partId) + shownClasses(def, node.overrides![partId]);
+      if (partId !== 'root' && Object.hasOwn(def.parts, partId) && calledFor(def, design, partId) === def)
+        map[partId] = nestedOverrideClass(ctx.def, node.id, partId) + shownClasses(def, node.overrides![partId]);
     // A managed component's inner parts take a class of the design's only for its state rules (see nestedStateMarker).
     if (design)
       for (const partId of Object.keys(node.overrides ?? {}).sort()) {
         const marker = calledFor(def, design, partId) === design ? nestedStateMarker(ctx.def, design, node, partId) : undefined;
         if (marker) map[partId] = marker;
       }
-    if (Object.keys(map).length) attrs.push(`so_o={${js(Object.fromEntries(Object.keys(map).sort().map((k) => [k, map[k]])))}}`);
+    if (Object.keys(map).length)
+      attrs.push(
+        `so_o={${js(
+          Object.fromEntries(
+            Object.keys(map)
+              .sort()
+              .map((k) => [k, map[k]])
+          )
+        )}}`
+      );
   }
   // A managed component's inner parts take a class of the design's only for its state rules (see nestedStateMarker).
   if (ctx.def && def.kind === 'managed') {
@@ -2342,7 +2799,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
         // component shows there of its own: a code component's `{#if slot_x}…{:else}…`, a design's fallback.
         // Component Studio's preview of a design shows that fallback while editing too, where it is edited.
         const studio = ctx.fallbackShown === node.id && designFallback(def, slotName);
-        const marker = ctx.instrument && !studio ? emptySlotMarker(def.slots[slotName], slotName, ctx.def ? '' : slotAddress(ctx, node.id)) : '';
+        const marker =
+          ctx.instrument && !studio ? emptySlotMarker(def.slots[slotName], slotName, ctx.def ? '' : slotAddress(ctx, node.id)) : '';
         if (!marker) continue;
         // Given only while editing, so Preview shows what visitors see.
         ctx.usesEditing = true;
@@ -2367,7 +2825,11 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     slotContent = snippets.join('\n');
   }
   const open = `${p}<${name}\n${attrs.map((a) => `${p}\t${a}`).join('\n')}\n${p}`;
-  let markup = [...beside, slotContent ? `${open}>\n${slotContent}\n${p}</${name}>` : `${open}/>`, ...empties.map((e) => placementEmptyMessage(ctx, node.id, e.text, e.when))].join('\n');
+  let markup = [
+    ...beside,
+    slotContent ? `${open}>\n${slotContent}\n${p}</${name}>` : `${open}/>`,
+    ...empties.map((e) => placementEmptyMessage(ctx, node.id, e.text, e.when))
+  ].join('\n');
   if (ctx.instrument && def.kind === 'code') {
     const c = ctx.def ? '{__so}' : attrJs(ctx.ctxExpr);
     // Which item of which repeated part each item class names, so the canvas picks one card (see codeItemMarks).
@@ -2385,14 +2847,21 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
  * show, for one picked on the visitor's date), so a card picked on the canvas names the entry it shows (#3018). The
  * website is given none of these, and an entry's card takes no style of its own.
  */
-function codeItemMarks(def: ComponentDefinition, node: InstanceNode, design: ComponentDefinition | undefined, ctx: EmitCtx): Record<string, [string, string]> {
+function codeItemMarks(
+  def: ComponentDefinition,
+  node: InstanceNode,
+  design: ComponentDefinition | undefined,
+  ctx: EmitCtx
+): Record<string, [string, string]> {
   const out: Record<string, [string, string]> = {};
   // Code converted from a design's file shows the design's own parts as the design did; only its code's own are marked.
   for (const partId of Object.keys(def.parts).sort()) {
     if (calledFor(def, design, partId) !== def) continue;
     const list = repeatedPartList(def, partId);
     if (!list) continue;
-    const items = Object.hasOwn(node.listSources ?? {}, list) ? (connectedList(ctx.state, def, node, list, ctx.rctx, { onDay: true })?.items ?? []) : placementItems(def, node, list);
+    const items = Object.hasOwn(node.listSources ?? {}, list)
+      ? (connectedList(ctx.state, def, node, list, ctx.rctx, { onDay: true })?.items ?? [])
+      : placementItems(def, node, list);
     for (const item of items) if (typeof item.id === 'string') out[itemOverrideClass(node.id, partId, item.id)] = [partId, item.id];
   }
   return out;
@@ -2400,7 +2869,10 @@ function codeItemMarks(def: ComponentDefinition, node: InstanceNode, design: Com
 
 /** Whether a managed design shows content of its own in a slot a placement leaves empty. */
 function designFallback(def: ComponentDefinition, slot: string): boolean {
-  return def.kind === 'managed' && Object.values(def.tree?.nodes ?? {}).some((n) => n.kind === 'slot' && n.slot === slot && slotFallback(n).length > 0);
+  return (
+    def.kind === 'managed' &&
+    Object.values(def.tree?.nodes ?? {}).some((n) => n.kind === 'slot' && n.slot === slot && slotFallback(n).length > 0)
+  );
 }
 
 /**
@@ -2448,7 +2920,8 @@ const LIST_PLACEHOLDER_TAGS = new Set(['ul', 'ol', 'div']);
  * while editing, styled by the bridge); a clean file never has one.
  */
 function emptyImageListMarker(ctx: EmitCtx, node: GraphNode & { kind: 'element' }): string {
-  if (!ctx.instrument || !ctx.def || typeof node.tag !== 'string' || !LIST_PLACEHOLDER_TAGS.has(node.tag) || node.children.length !== 1) return '';
+  if (!ctx.instrument || !ctx.def || typeof node.tag !== 'string' || !LIST_PLACEHOLDER_TAGS.has(node.tag) || node.children.length !== 1)
+    return '';
   const child = ctx.tree.nodes[node.children[0]];
   if (child?.kind !== 'repeat' || child.when || child.unless) return '';
   const schema = propSchemaFor(ctx, child.list);
@@ -2493,7 +2966,7 @@ export function withEmptyListCue(def: ComponentDefinition, source: string): stri
   const end = out.indexOf('</script>');
   if (end < 0 || /<script\b[^>]*\b(module|context=)/.test(out.slice(0, end))) return source;
   const state = [
-    '\t// The editor\'s preview only: whether the editor shows the page in Edit, for the empty list\'s placeholder.',
+    "\t// The editor's preview only: whether the editor shows the page in Edit, for the empty list's placeholder.",
     '\tlet so_editing = $state(false);',
     '\t$effect(() => {',
     '\t\tconst html = globalThis.document.documentElement;',
@@ -2515,7 +2988,11 @@ export const CODE_EDITING_PROP = 'so_editing';
  * Preview (see editingState). A property of its own by that name is its own.
  */
 function takesEditing(def: ComponentDefinition): boolean {
-  return def.kind === 'code' && !Object.hasOwn(def.properties, CODE_EDITING_PROP) && new RegExp(`\\b${CODE_EDITING_PROP}\\b`).test(def.source ?? '');
+  return (
+    def.kind === 'code' &&
+    !Object.hasOwn(def.properties, CODE_EDITING_PROP) &&
+    new RegExp(`\\b${CODE_EDITING_PROP}\\b`).test(def.source ?? '')
+  );
 }
 
 /** Where the `{/if}` that closes an `{#if}` block opened just before `from` starts, when the block has no `{:else}` of its own; -1 otherwise. */
@@ -2556,17 +3033,21 @@ export function editingState(ctx: EmitCtx): string {
   // What the file's browsed listings show, and what their controls read (see browsedRows).
   const data = ctx.browseData?.length ? `${ctx.browseData.join('\n')}\n` : '';
   if (!ctx.usesEditing) return data;
-  return data + [
-    `\tlet so_editing = $state(false);`,
-    `\t$effect(() => {`,
-    `\t\tconst html = globalThis.document.documentElement;`,
-    `\t\tconst sync = () => (so_editing = html.hasAttribute('data-so-editing'));`,
-    `\t\tsync();`,
-    `\t\tconst watch = new globalThis.MutationObserver(sync);`,
-    `\t\twatch.observe(html, { attributes: true, attributeFilter: ['data-so-editing'] });`,
-    `\t\treturn () => watch.disconnect();`,
-    `\t});`
-  ].join('\n') + '\n';
+  return (
+    data +
+    [
+      `\tlet so_editing = $state(false);`,
+      `\t$effect(() => {`,
+      `\t\tconst html = globalThis.document.documentElement;`,
+      `\t\tconst sync = () => (so_editing = html.hasAttribute('data-so-editing'));`,
+      `\t\tsync();`,
+      `\t\tconst watch = new globalThis.MutationObserver(sync);`,
+      `\t\twatch.observe(html, { attributes: true, attributeFilter: ['data-so-editing'] });`,
+      `\t\treturn () => watch.disconnect();`,
+      `\t});`
+    ].join('\n') +
+    '\n'
+  );
 }
 
 /**
@@ -2685,7 +3166,12 @@ interface RowNeeds {
  * inside it needs in turn. Code gets the entry feeds its source reads by key (code converted from a design keeps its
  * design's reads), since a placement's properties, which choose a feed's entries, are not code's to read.
  */
-function pageRowNeeds(state: ProjectState, def: ComponentDefinition, memo: Map<string, RowNeeds | null> = new Map(), path: Set<string> = new Set()): RowNeeds | null {
+function pageRowNeeds(
+  state: ProjectState,
+  def: ComponentDefinition,
+  memo: Map<string, RowNeeds | null> = new Map(),
+  path: Set<string> = new Set()
+): RowNeeds | null {
   // A design's file converted to code needs the rows the design's file needed, given as the design's were (a design
   // edited to place its own copy is a cycle, which needs nothing more).
   const design = designCalled(state, def);
@@ -2728,7 +3214,12 @@ function codeEntryNeeds(source: string): RowNeeds['entries'] {
 }
 
 /** What a definition's tree needs of its page's rows, whatever kind the definition is (a copy being converted to code is written from its tree). */
-export function treeRowNeeds(state: ProjectState, def: ComponentDefinition, memo: Map<string, RowNeeds | null> = new Map(), path: Set<string> = new Set()): RowNeeds | null {
+export function treeRowNeeds(
+  state: ProjectState,
+  def: ComponentDefinition,
+  memo: Map<string, RowNeeds | null> = new Map(),
+  path: Set<string> = new Set()
+): RowNeeds | null {
   if (!def.tree || path.has(def.id)) return null;
   if (memo.has(def.id)) return memo.get(def.id)!;
   path.add(def.id);
@@ -2769,7 +3260,11 @@ function pageRows(rctx: ResolveContext, needs: RowNeeds): Record<string, unknown
           entries: Object.fromEntries(
             entries.map(([key, { query, max }]) => [
               key,
-              placedRows(rctx, { feed: 'entries', ...(max !== undefined ? { max } : {}) }, query).map((r) => ({ ...r, pageLink: resolveLink(r.pageLink as LinkValue, rctx), image: resolveImage(r.image as ImageValue, rctx) }))
+              placedRows(rctx, { feed: 'entries', ...(max !== undefined ? { max } : {}) }, query).map((r) => ({
+                ...r,
+                pageLink: resolveLink(r.pageLink as LinkValue, rctx),
+                image: resolveImage(r.image as ImageValue, rctx)
+              }))
             ])
           )
         }
@@ -2789,7 +3284,9 @@ function designRowsExpr(schema: ListProp, rctx: ResolveContext, query: EntryQuer
   if (!feed || limit === 0) return '[]';
   // Each row as a directly placed list's item: its ID and the list's own fields, a row's value or the field's default.
   const filled = feedRowFields(feed);
-  const fields = Object.entries(schema.fields).filter(([k]) => k !== 'id').map(([k, f]) => `${js(k)}: ${Object.hasOwn(filled, k) ? `row[${js(k)}]` : js(resolveValue(f, f.default, rctx))}`);
+  const fields = Object.entries(schema.fields)
+    .filter(([k]) => k !== 'id')
+    .map(([k, f]) => `${js(k)}: ${Object.hasOwn(filled, k) ? `row[${js(k)}]` : js(resolveValue(f, f.default, rctx))}`);
   let expr = `(so_pages?.entries?.[${js(entryQueryKey(query, Number.isFinite(limit) ? limit : undefined))}] ?? [])`;
   if (Number.isFinite(limit)) expr += `.slice(0, ${limit})`;
   return `${expr}.map((row) => ({ id: row.id${fields.map((f) => `, ${f}`).join('')} }))`;

@@ -18,7 +18,13 @@ try {
   const launched = await launch(WORK);
   app = launched.app;
   const { win, errors } = launched;
-  await win.evaluate((baseURL) => window.builder.app.setSettings({ ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } } }), server.baseURL);
+  await win.evaluate(
+    (baseURL) =>
+      window.builder.app.setSettings({
+        ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'constrained-json' } }
+      }),
+    server.baseURL
+  );
   await win.reload();
   await win.waitForSelector('.welcome');
   assert.equal((await win.evaluate(() => window.builder.app.getSettings())).developerMode, false, 'Developer mode is off');
@@ -26,15 +32,19 @@ try {
 
   const snapshot = () => win.evaluate(async () => window.builder.project.snapshot());
   const apply = (operations, label) =>
-    win.evaluate(async ([operations, label]) => {
-      const r = await window.builder.project.apply({ operations, label });
-      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-      return r.results;
-    }, [operations, label]);
+    win.evaluate(
+      async ([operations, label]) => {
+        const r = await window.builder.project.apply({ operations, label });
+        if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
+        return r.results;
+      },
+      [operations, label]
+    );
   const inspector = win.locator('#dock-panel-inspect');
   const band = win.locator('.mode-band');
   const openRail = async (name) => {
-    if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+    if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+      await win.locator(`.rail [aria-label="${name}"]`).click();
   };
   const expand = async (title) => {
     const head = inspector.locator('.section-head', { hasText: title }).first();
@@ -110,7 +120,17 @@ try {
   await inspector.getByLabel('Its options, separated by commas').fill('Monthly, Annual');
   await inspector.getByRole('button', { name: 'Add state' }).click();
   await eventually(async () =>
-    assert.deepEqual((await design()).state, { billing: { type: 'enum', label: 'Billing', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }], initial: 'monthly' } })
+    assert.deepEqual((await design()).state, {
+      billing: {
+        type: 'enum',
+        label: 'Billing',
+        options: [
+          { value: 'monthly', label: 'Monthly' },
+          { value: 'annual', label: 'Annual' }
+        ],
+        initial: 'monthly'
+      }
+    })
   );
   await band.locator('[data-studio-state="billing"]').waitFor();
 
@@ -122,7 +142,9 @@ try {
     await selectRow(nodeId);
     await expand('When clicked');
     await inspector.getByLabel('Also changes').selectOption({ label });
-    await eventually(async () => assert.deepEqual((await design()).tree.nodes[nodeId].stateAction, { state: 'billing', op: 'set', value }, `${nodeId} sets billing`));
+    await eventually(async () =>
+      assert.deepEqual((await design()).tree.nodes[nodeId].stateAction, { state: 'billing', op: 'set', value }, `${nodeId} sets billing`)
+    );
   }
 
   step('each panel shows only for its option');
@@ -137,7 +159,9 @@ try {
     // Comparing starts from where the state starts: Monthly.
     await eventually(async () => assert.equal((await design()).tree.nodes[nodeId].when?.eq, 'monthly'));
     if (value !== 'monthly') await inspector.getByLabel('Show when value').selectOption(value);
-    await eventually(async () => assert.deepEqual((await design()).tree.nodes[nodeId].when, { ref: { $state: 'billing' }, eq: value }, `${nodeId} shows for ${value}`));
+    await eventually(async () =>
+      assert.deepEqual((await design()).tree.nodes[nodeId].when, { ref: { $state: 'billing' }, eq: value }, `${nodeId} shows for ${value}`)
+    );
   }
   const shown = (nodeId) => inStudio(` [data-so-node="${nodeId}"]`).first().isVisible();
   await eventually(async () => {
@@ -160,11 +184,21 @@ try {
   const annualText = inStudio(' [data-so-node="annualText"]').first();
   // Picked on the canvas, where it shows now.
   await annualText.dispatchEvent('click');
-  await eventually(async () => assert.equal(await row('annualText').getAttribute('aria-selected'), 'true', 'a click in the preview picks the hidden panel’s text'), 15000);
+  await eventually(
+    async () =>
+      assert.equal(await row('annualText').getAttribute('aria-selected'), 'true', 'a click in the preview picks the hidden panel’s text'),
+    15000
+  );
   await expand('Style');
   await inspector.locator('.style-row[data-prop="textAlign"]').first().locator('select').selectOption('center');
-  await eventually(async () => assert.equal((await design()).tree.nodes.annualText.styles?.base?.textAlign, 'center', 'the style is the design’s own'), 15000);
-  await eventually(async () => assert.equal(await annualText.evaluate((el) => getComputedStyle(el).textAlign), 'center', 'the preview shows it'), 30000);
+  await eventually(
+    async () => assert.equal((await design()).tree.nodes.annualText.styles?.base?.textAlign, 'center', 'the style is the design’s own'),
+    15000
+  );
+  await eventually(
+    async () => assert.equal(await annualText.evaluate((el) => getComputedStyle(el).textAlign), 'center', 'the preview shows it'),
+    30000
+  );
   assert.deepEqual((await snapshot()).state.pages, baseline.state.pages, 'no page changes');
 
   step('a yes/no state shows a container as a drawer, which the toolbar previews open in place to edit');
@@ -173,7 +207,9 @@ try {
   await inspector.getByLabel('Name of the state').fill('Terms open');
   await inspector.getByLabel('Kind of state').selectOption('boolean');
   await inspector.getByRole('button', { name: 'Add state' }).click();
-  await eventually(async () => assert.deepEqual((await design()).state.termsOpen, { type: 'boolean', label: 'Terms open', initial: false }));
+  await eventually(async () =>
+    assert.deepEqual((await design()).state.termsOpen, { type: 'boolean', label: 'Terms open', initial: false })
+  );
   await selectRow('drawer');
   await expand('Conditions');
   await inspector.getByLabel('Show when…', { exact: true }).selectOption('state:termsOpen');
@@ -186,7 +222,10 @@ try {
   await termsOpen.selectOption('true');
   await eventually(async () => assert.equal(await shown('drawerText'), true, 'previewed open, its content shows in place'), 30000);
   await inStudio(' [data-so-node="drawerText"]').first().dispatchEvent('click');
-  await eventually(async () => assert.equal(await row('drawerText').getAttribute('aria-selected'), 'true', 'and can be picked there'), 15000);
+  await eventually(
+    async () => assert.equal(await row('drawerText').getAttribute('aria-selected'), 'true', 'and can be picked there'),
+    15000
+  );
   assert.equal((await design()).state.termsOpen.initial, false, 'visitors still find it closed');
   await termsOpen.selectOption('false');
   await eventually(async () => assert.equal(await shown('drawerText'), false, 'previewed closed again, it is out of sight'), 30000);
@@ -221,12 +260,36 @@ try {
   const seen = [];
   const tabs = {
     name: 'Plan tabs',
-    state: [{ type: 'enum', name: 'plan', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'annual', label: 'Annual' }] }],
+    state: [
+      {
+        type: 'enum',
+        name: 'plan',
+        label: 'Plan',
+        options: [
+          { value: 'monthly', label: 'Monthly' },
+          { value: 'annual', label: 'Annual' }
+        ]
+      }
+    ],
     nodes: [
       { kind: 'element', id: 'root', tag: 'section', children: ['tabs', 'monthly', 'annual'] },
       { kind: 'element', id: 'tabs', children: ['monthlyTab', 'annualTab'] },
-      { kind: 'link', id: 'monthlyTab', link: '', label: 'Monthly', appearance: 'secondary', stateAction: { op: 'set', state: 'plan', value: 'monthly' } },
-      { kind: 'link', id: 'annualTab', link: '', label: 'Annual', appearance: 'secondary', stateAction: { op: 'set', state: 'plan', value: 'annual' } },
+      {
+        kind: 'link',
+        id: 'monthlyTab',
+        link: '',
+        label: 'Monthly',
+        appearance: 'secondary',
+        stateAction: { op: 'set', state: 'plan', value: 'monthly' }
+      },
+      {
+        kind: 'link',
+        id: 'annualTab',
+        link: '',
+        label: 'Annual',
+        appearance: 'secondary',
+        stateAction: { op: 'set', state: 'plan', value: 'annual' }
+      },
       { kind: 'element', id: 'monthly', children: ['monthlyText'], when: { ref: { $state: 'plan' }, eq: 'monthly' } },
       { kind: 'text', id: 'monthlyText', text: 'Billed every month' },
       { kind: 'element', id: 'annual', children: ['annualText'], when: { ref: { $state: 'plan' }, eq: 'annual' } },
@@ -267,13 +330,19 @@ try {
   const built = Object.values(after.state.components).find((d) => d.owner === 'project' && d.name === 'Plan tabs');
   assert.ok(built, 'the component was made');
   assert.equal(built.state.plan.initial, 'monthly');
-  const placement = after.state.pages[home].rootIds.map((id) => after.state.pages[home].nodes[id]).find((n) => n.kind === 'instance' && n.definitionId === built.id);
+  const placement = after.state.pages[home].rootIds
+    .map((id) => after.state.pages[home].nodes[id])
+    .find((n) => n.kind === 'instance' && n.definitionId === built.id);
   assert.ok(placement, 'and placed on the home page');
 
   step('the tabs work in the visitor preview');
   await win.locator('.toolbar').getByRole('radio', { name: 'Preview', exact: true }).click();
   const placed = (sel) => frame.locator(`[data-so-ctx$="|${placement.id}"] ${sel}`).first();
-  await eventually(async () => assert.equal(await frame.locator('html').getAttribute('data-so-bridge'), 'preview', 'the page is previewed as visitors see it'), 30000);
+  await eventually(
+    async () =>
+      assert.equal(await frame.locator('html').getAttribute('data-so-bridge'), 'preview', 'the page is previewed as visitors see it'),
+    30000
+  );
   const annualTab = frame.getByRole('tab', { name: 'Annual' });
   await annualTab.waitFor({ timeout: 30000 });
   assert.equal(await annualTab.getAttribute('aria-selected'), 'false');

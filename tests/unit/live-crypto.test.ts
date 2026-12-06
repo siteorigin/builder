@@ -117,7 +117,15 @@ describe('host challenge-response', () => {
     const keys = await generateHostKeyPair();
     const c = challenge();
     const signature = await signHostChallenge(keys.privateKey, c);
-    for (const bad of [flipBit(signature), signature.slice(1), `${signature}A`, '', 'not a signature', signature.replace(/.$/, '+'), toBase64Url(new Uint8Array(64))])
+    for (const bad of [
+      flipBit(signature),
+      signature.slice(1),
+      `${signature}A`,
+      '',
+      'not a signature',
+      signature.replace(/.$/, '+'),
+      toBase64Url(new Uint8Array(64))
+    ])
       expect(await verifyHostChallenge(keys.publicKey, c, bad)).toBe(false);
     expect(await verifyHostChallenge(keys.publicKey, c, 42 as unknown as string)).toBe(false);
   });
@@ -126,7 +134,8 @@ describe('host challenge-response', () => {
     const keys = await generateHostKeyPair();
     const c = challenge();
     const signature = await signHostChallenge(keys.privateKey, c);
-    for (const key of ['', keys.publicKey.slice(1), `${keys.publicKey}A`, keys.publicKey.replace(/^./, '+')]) expect(await verifyHostChallenge(key, c, signature)).toBe(false);
+    for (const key of ['', keys.publicKey.slice(1), `${keys.publicKey}A`, keys.publicKey.replace(/^./, '+')])
+      expect(await verifyHostChallenge(key, c, signature)).toBe(false);
     expect(await verifyHostChallenge(keys.publicKey, { roomId: 'NOT-A-ROOM', nonce: c.nonce }, signature)).toBe(false);
     expect(await verifyHostChallenge(keys.publicKey, { roomId: c.roomId, nonce: 'short' }, signature)).toBe(false);
     expect(await verifyHostChallenge(keys.publicKey, null as unknown as typeof c, signature)).toBe(false);
@@ -139,7 +148,9 @@ describe('host challenge-response', () => {
 
   it('signs one canonical payload, bound to its context, room and nonce', () => {
     const c = { roomId: 'abcdefghijkmnpqrstuvwxyz', nonce: 'A'.repeat(43) };
-    expect(new TextDecoder().decode(hostChallengeBytes(c)!)).toBe(`siteorigin-live/host-challenge/v1\nabcdefghijkmnpqrstuvwxyz\n${'A'.repeat(43)}`);
+    expect(new TextDecoder().decode(hostChallengeBytes(c)!)).toBe(
+      `siteorigin-live/host-challenge/v1\nabcdefghijkmnpqrstuvwxyz\n${'A'.repeat(43)}`
+    );
   });
 
   it('refuses small-order public keys, in every spelling', async () => {
@@ -178,7 +189,12 @@ describe('host challenge-response', () => {
 
   it('signs and verifies the payload as an independent Ed25519 implementation does', async () => {
     // RFC 8032 test 1's key, and the challenge bytes written out by hand: Node's own Ed25519 signs them.
-    const jwk = { kty: 'OKP', crv: 'Ed25519', d: 'nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A', x: '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo' };
+    const jwk = {
+      kty: 'OKP',
+      crv: 'Ed25519',
+      d: 'nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A',
+      x: '11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo'
+    };
     const c = { roomId: 'abcdefghijkmnpqrstuvwxyz', nonce: toBase64Url(new Uint8Array(32).map((_, i) => i)) };
     const payload = Buffer.from(`siteorigin-live/host-challenge/v1\n${c.roomId}\n${c.nonce}`, 'utf8');
     const expected = toBase64Url(nodeSign(null, payload, createPrivateKey({ key: jwk, format: 'jwk' })));

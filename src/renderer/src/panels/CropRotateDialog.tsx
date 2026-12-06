@@ -1,7 +1,27 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Crop, FileSearch, ImageOff, RectangleHorizontal, RectangleVertical, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
 import type { AssetRecord } from '@shared/types';
-import { CROP_SHAPES, MIN_CROP, cropHandles, dragRect, editSourceOf, fitRatio, nextTurn, roundRect, sameEdit, settleEdit, shapeCrop, turnRect, turnedSize, wholeRect, type CropHandle, type CropRect, type ImageEdit, type QuarterTurn, type Size } from '@shared/image-edit';
+import {
+  CROP_SHAPES,
+  MIN_CROP,
+  cropHandles,
+  dragRect,
+  editSourceOf,
+  fitRatio,
+  nextTurn,
+  roundRect,
+  sameEdit,
+  settleEdit,
+  shapeCrop,
+  turnRect,
+  turnedSize,
+  wholeRect,
+  type CropHandle,
+  type CropRect,
+  type ImageEdit,
+  type QuarterTurn,
+  type Size
+} from '@shared/image-edit';
 import { assetUrl } from '@shared/model';
 import { Modal, Segmented, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -36,10 +56,12 @@ const EDGE_ROOM = 64;
 const TIGHT = 48;
 
 /** The edit an image has now, without its source: what the dialog starts from and compares against. */
-export const currentEdit = (a: AssetRecord): ImageEdit | null => (a.edit ? { rotate: a.edit.rotate, ...(a.edit.crop ? { crop: { ...a.edit.crop } } : {}) } : null);
+export const currentEdit = (a: AssetRecord): ImageEdit | null =>
+  a.edit ? { rotate: a.edit.rotate, ...(a.edit.crop ? { crop: { ...a.edit.crop } } : {}) } : null;
 
 /** A quarter turn said the way the buttons say it: 270° is a quarter turn left. */
-const turnWords = (rotate: QuarterTurn) => (rotate === 90 ? 'rotated 90° right' : rotate === 180 ? 'rotated 180°' : rotate === 270 ? 'rotated 90° left' : '');
+const turnWords = (rotate: QuarterTurn) =>
+  rotate === 90 ? 'rotated 90° right' : rotate === 180 ? 'rotated 180°' : rotate === 270 ? 'rotated 90° left' : '';
 
 /** A shape written the way it is held: 4:3 tall is 3:4. */
 const shapeLabel = (label: string, tall: boolean) => (tall && label.includes(':') ? label.split(':').reverse().join(':') : label);
@@ -177,7 +199,17 @@ export function CropRotateDialog({
   // A drag keeps where it started, and the picture's size, scale and shape as they were then; Escape puts the crop back
   // there. One pointer at a time. A rotation, a shape, Start over or Apply ends it first, so it never mixes two
   // pictures' pixels.
-  const gesture = useRef<{ pointer: number; handle: CropHandle; start: CropRect; x: number; y: number; el: Element; scale: number; bounds: { width: number; height: number }; ratio: number | null } | null>(null);
+  const gesture = useRef<{
+    pointer: number;
+    handle: CropHandle;
+    start: CropRect;
+    x: number;
+    y: number;
+    el: Element;
+    scale: number;
+    bounds: { width: number; height: number };
+    ratio: number | null;
+  } | null>(null);
   const escape = useRef<((e: KeyboardEvent) => void) | null>(null);
   const stopEscape = () => {
     if (escape.current) window.removeEventListener('keydown', escape.current, true);
@@ -273,7 +305,12 @@ export function CropRotateDialog({
           width = Math.min(Math.max(MIN_CROP, width), turned.width);
           height = Math.min(Math.max(MIN_CROP, height), turned.height);
         }
-        next = { x: Math.max(0, Math.min(at.x, turned.width - width)), y: Math.max(0, Math.min(at.y, turned.height - height)), width, height };
+        next = {
+          x: Math.max(0, Math.min(at.x, turned.width - width)),
+          y: Math.max(0, Math.min(at.y, turned.height - height)),
+          width,
+          height
+        };
       }
       framed.current = next;
       return next;
@@ -327,14 +364,30 @@ export function CropRotateDialog({
   const canApply = !busy && changed && shown === 'ok';
   const box = { left: shownRect.x * scale, top: shownRect.y * scale, width: shownRect.width * scale, height: shownRect.height * scale };
   // An edge's own target needs room beside the corners' and, across the frame, room from the opposite edge's.
-  const handles = cropHandles(ratio).filter((h) => h === active || h === grip || (h === 'n' || h === 's' ? box.width >= EDGE_ROOM && box.height >= TIGHT : h === 'e' || h === 'w' ? box.height >= EDGE_ROOM && box.width >= TIGHT : true));
+  const handles = cropHandles(ratio).filter(
+    (h) =>
+      h === active ||
+      h === grip ||
+      (h === 'n' || h === 's'
+        ? box.width >= EDGE_ROOM && box.height >= TIGHT
+        : h === 'e' || h === 'w'
+          ? box.height >= EDGE_ROOM && box.width >= TIGHT
+          : true)
+  );
   const edges = handles.some((h) => h.length === 1);
   const tight = box.width < TIGHT || box.height < TIGHT;
   // The size while dragging: inside the frame when it fits there, else below it or above it, and never off the stage.
   const padY = STAGE_PAD + Math.max(0, OFF_MIN - stage.height) / 2;
   const centre = box.left + box.width / 2;
   const chip = {
-    place: box.height >= 64 && box.width >= CHIP_WIDTH + 24 ? '' : stage.height - box.top - box.height + padY >= 40 ? ' below' : box.top + padY >= 40 ? ' above' : '',
+    place:
+      box.height >= 64 && box.width >= CHIP_WIDTH + 24
+        ? ''
+        : stage.height - box.top - box.height + padY >= 40
+          ? ' below'
+          : box.top + padY >= 40
+            ? ' above'
+            : '',
     shift: Math.min(Math.max(centre, CHIP_WIDTH / 2 - STAGE_PAD), stage.width - CHIP_WIDTH / 2 + STAGE_PAD) - centre
   };
   // With the crop over the whole picture there is nowhere to move it.
@@ -374,7 +427,18 @@ export function CropRotateDialog({
 
   const status = !draft
     ? 'The whole picture, as it was added'
-    : [!changed && was ? 'As it is now' : null, ratio ? (shape === 'original' ? 'Original shape' : shapeLabel(preset.label, portrait)) : draft.crop ? `${(made.width / made.height).toFixed(2).replace(/\.?0+$/, '')}:1` : null, rotate ? turnWords(rotate) : null, `from the ${source.width} × ${source.height} original`]
+    : [
+        !changed && was ? 'As it is now' : null,
+        ratio
+          ? shape === 'original'
+            ? 'Original shape'
+            : shapeLabel(preset.label, portrait)
+          : draft.crop
+            ? `${(made.width / made.height).toFixed(2).replace(/\.?0+$/, '')}:1`
+            : null,
+        rotate ? turnWords(rotate) : null,
+        `from the ${source.width} × ${source.height} original`
+      ]
         .filter(Boolean)
         .join(' · ')
         .replace(/^./, (c) => c.toUpperCase());
@@ -392,8 +456,21 @@ export function CropRotateDialog({
       footer={
         <>
           {was && (
-            <Tooltip state={busy ? undefined : shown === 'failed' ? 'Locate the original first' : 'Shows the picture as it was added, everywhere it is used'} side="top">
-              <button className="btn" disabled={busy || shown === 'failed'} onClick={() => (finish(), setPending('restore'), onApply(null))}>
+            <Tooltip
+              state={
+                busy
+                  ? undefined
+                  : shown === 'failed'
+                    ? 'Locate the original first'
+                    : 'Shows the picture as it was added, everywhere it is used'
+              }
+              side="top"
+            >
+              <button
+                className="btn"
+                disabled={busy || shown === 'failed'}
+                onClick={() => (finish(), setPending('restore'), onApply(null))}
+              >
                 {busy && pending === 'restore' ? <Spinner decorative /> : <Undo2 />} Restore original
               </button>
             </Tooltip>
@@ -432,7 +509,15 @@ export function CropRotateDialog({
                 value: s.id,
                 label: typeof s.ratio === 'number' && s.ratio !== 1 ? shapeLabel(s.label, way) : s.label,
                 disabled: locked,
-                title: locked ? undefined : s.ratio === null ? 'Any shape' : s.ratio === 'source' ? 'The picture’s own shape' : s.ratio === 1 ? 'Square' : `${shapeLabel(s.label, way)}, ${way ? 'taller than wide' : 'wider than tall'}`
+                title: locked
+                  ? undefined
+                  : s.ratio === null
+                    ? 'Any shape'
+                    : s.ratio === 'source'
+                      ? 'The picture’s own shape'
+                      : s.ratio === 1
+                        ? 'Square'
+                        : `${shapeLabel(s.label, way)}, ${way ? 'taller than wide' : 'wider than tall'}`
               }))}
             />
             {directional && (
@@ -441,8 +526,20 @@ export function CropRotateDialog({
                 value={portrait ? 'tall' : 'wide'}
                 onChange={(v) => chooseShape(shape, v === 'tall')}
                 options={[
-                  { value: 'wide', icon: <RectangleHorizontal />, label: 'Wide', disabled: locked, title: locked ? undefined : `${preset.label}, wider than tall` },
-                  { value: 'tall', icon: <RectangleVertical />, label: 'Tall', disabled: locked, title: locked ? undefined : `${shapeLabel(preset.label, true)}, taller than wide` }
+                  {
+                    value: 'wide',
+                    icon: <RectangleHorizontal />,
+                    label: 'Wide',
+                    disabled: locked,
+                    title: locked ? undefined : `${preset.label}, wider than tall`
+                  },
+                  {
+                    value: 'tall',
+                    icon: <RectangleVertical />,
+                    label: 'Tall',
+                    disabled: locked,
+                    title: locked ? undefined : `${shapeLabel(preset.label, true)}, taller than wide`
+                  }
                 ]}
               />
             )}
@@ -454,7 +551,11 @@ export function CropRotateDialog({
             </button>
           </Tooltip>
         </div>
-        <div ref={frame} className="crop-dialog-frame" style={stage.height ? { minHeight: Math.max(stage.height, OFF_MIN) + STAGE_PAD * 2 } : undefined}>
+        <div
+          ref={frame}
+          className="crop-dialog-frame"
+          style={stage.height ? { minHeight: Math.max(stage.height, OFF_MIN) + STAGE_PAD * 2 } : undefined}
+        >
           {!ready && (
             <div className="crop-dialog-off" id={offId}>
               {!src ? (
@@ -492,7 +593,14 @@ export function CropRotateDialog({
             </div>
           )}
           {src && shown !== 'failed' && (
-            <div className={`crop-dialog-stage${ready ? '' : ' is-loading'}`} style={{ width: stage.width, height: stage.height }} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd}>
+            <div
+              className={`crop-dialog-stage${ready ? '' : ' is-loading'}`}
+              style={{ width: stage.width, height: stage.height }}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerEnd}
+              onPointerCancel={onPointerEnd}
+              onLostPointerCapture={onPointerEnd}
+            >
               {/* The picture and the shade over what the crop leaves out are clipped to the picture; the crop's handles
                   are not, so one on the picture's edge keeps its whole target. */}
               <div className="crop-dialog-picture">
@@ -502,7 +610,14 @@ export function CropRotateDialog({
                   draggable={false}
                   onLoad={() => setLoad({ src, state: 'ok' })}
                   onError={() => setLoad({ src, state: 'failed' })}
-                  style={{ width: pic.width, height: pic.height, left: (stage.width - pic.width) / 2, top: (stage.height - pic.height) / 2, transform: `rotate(${rotate}deg)`, imageRendering: scale >= CRISP_ZOOM ? 'pixelated' : undefined }}
+                  style={{
+                    width: pic.width,
+                    height: pic.height,
+                    left: (stage.width - pic.width) / 2,
+                    top: (stage.height - pic.height) / 2,
+                    transform: `rotate(${rotate}deg)`,
+                    imageRendering: scale >= CRISP_ZOOM ? 'pixelated' : undefined
+                  }}
                 />
                 {ready && <span className="crop-dialog-shade" style={box} />}
               </div>
@@ -520,10 +635,7 @@ export function CropRotateDialog({
                   onKeyDown={nudge('move')}
                 >
                   <span className="crop-dialog-thirds" aria-hidden="true" />
-                  {!busy &&
-                    handles.map((h) => (
-                      <span key={`m-${h}`} className={`crop-dialog-mark m-${h}`} aria-hidden="true" />
-                    ))}
+                  {!busy && handles.map((h) => <span key={`m-${h}`} className={`crop-dialog-mark m-${h}`} aria-hidden="true" />)}
                   {!busy &&
                     handles.map((h) => (
                       <button
@@ -554,18 +666,48 @@ export function CropRotateDialog({
             <span className="crop-dialog-times" aria-hidden="true">
               ×
             </span>
-            <CropField mark="H" name="Height in pixels" value={shownRect.height} disabled={locked} onCommit={(n) => setField('height', n)} />
+            <CropField
+              mark="H"
+              name="Height in pixels"
+              value={shownRect.height}
+              disabled={locked}
+              onCommit={(n) => setField('height', n)}
+            />
             <span className="crop-dialog-sep" aria-hidden="true" />
-            <CropField mark="X" name="Left, in pixels from the picture’s left edge" value={shownRect.x} disabled={locked} onCommit={(n) => setField('x', n)} />
-            <CropField mark="Y" name="Top, in pixels from the picture’s top edge" value={shownRect.y} disabled={locked} onCommit={(n) => setField('y', n)} />
+            <CropField
+              mark="X"
+              name="Left, in pixels from the picture’s left edge"
+              value={shownRect.x}
+              disabled={locked}
+              onCommit={(n) => setField('x', n)}
+            />
+            <CropField
+              mark="Y"
+              name="Top, in pixels from the picture’s top edge"
+              value={shownRect.y}
+              disabled={locked}
+              onCommit={(n) => setField('y', n)}
+            />
           </div>
           <p className="crop-dialog-status">{status}</p>
         </div>
         <p className="crop-dialog-hint" id={hintId} hidden={!ready}>
-          {hintFills.current ? `Drag ${edges ? 'a corner or edge' : 'a corner'} in to crop.` : `Drag the frame to move it, or ${edges ? 'a corner or edge' : 'a corner'} to resize.`} Arrow keys nudge it a pixel at a time (Shift for more). Apply changes the picture everywhere it’s used; the original is always kept.
+          {hintFills.current
+            ? `Drag ${edges ? 'a corner or edge' : 'a corner'} in to crop.`
+            : `Drag the frame to move it, or ${edges ? 'a corner or edge' : 'a corner'} to resize.`}{' '}
+          Arrow keys nudge it a pixel at a time (Shift for more). Apply changes the picture everywhere it’s used; the original is always
+          kept.
         </p>
         <span className="sr-only" aria-live="polite">
-          {busy ? (pending === 'restore' ? 'Restoring the original' : 'Applying the crop') : !src ? 'Waiting for the site preview to start' : shown === 'failed' ? 'The original picture couldn’t be shown' : said}
+          {busy
+            ? pending === 'restore'
+              ? 'Restoring the original'
+              : 'Applying the crop'
+            : !src
+              ? 'Waiting for the site preview to start'
+              : shown === 'failed'
+                ? 'The original picture couldn’t be shown'
+                : said}
         </span>
       </div>
     </Modal>
@@ -573,7 +715,19 @@ export function CropRotateDialog({
 }
 
 /** One of the crop's numbers, typed: kept as typed until Enter or leaving the field; the arrow keys step it at once. */
-function CropField({ mark, name, value, disabled, onCommit }: { mark: string; name: string; value: number; disabled: boolean; onCommit: (n: number) => void }) {
+function CropField({
+  mark,
+  name,
+  value,
+  disabled,
+  onCommit
+}: {
+  mark: string;
+  name: string;
+  value: number;
+  disabled: boolean;
+  onCommit: (n: number) => void;
+}) {
   const [typed, setTyped] = useState<string | null>(null);
   const commit = () => {
     if (typed === null) return;

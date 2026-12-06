@@ -46,13 +46,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'inspector-anchor-field',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -75,7 +80,9 @@ function project() {
   const section = r.results[0].nodeId as string;
   const plainDef = s.components[r.results[1].definitionId as string];
   plainDef.source = plainDef.source!.replace(/\s+id=\{\s*so_id[^}]*\}/g, '');
-  const hero = s.pages[home].rootIds.find((id) => s.components[(s.pages[home].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split')!;
+  const hero = s.pages[home].rootIds.find(
+    (id) => s.components[(s.pages[home].nodes[id] as InstanceNode).definitionId]?.componentId === 'hero.split'
+  )!;
   const plain = structuredClone(s);
   (plain.pages[home].nodes[hero] as InstanceNode).definitionId = plainDef.id;
   return { s, plain, home, section, hero };
@@ -105,7 +112,10 @@ describe.skipIf(!browserInstalled)('the Anchor ID of a placed section (#1353)', 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     // Advanced starts closed; open it as a person who opened it before would find it.
@@ -120,7 +130,10 @@ describe.skipIf(!browserInstalled)('the Anchor ID of a placed section (#1353)', 
   /** The labels of the fields Advanced shows for the selected node. */
   const advanced = async (state: ProjectState, nodeId: string) => {
     const selection = { owner: { kind: 'page', id: home }, instancePath: [], nodeId };
-    await page.evaluate(([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel }), [state, selection] as const);
+    await page.evaluate(
+      ([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel }),
+      [state, selection] as const
+    );
     await page.getByLabel('Layer name').waitFor();
     return page.locator('#dock-panel-inspect label').allInnerTexts();
   };

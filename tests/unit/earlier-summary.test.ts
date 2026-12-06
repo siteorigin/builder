@@ -7,7 +7,14 @@ import type { TurnHistory } from '@shared/turns';
 
 const t = '2026-01-01T00:00:00.000Z';
 type Result = NonNullable<ChatMessage['result']>;
-const result = (r: Partial<Result> = {}): Result => ({ status: 'no-changes', summary: 'Done.', changes: [], validation: [], canUndo: false, ...r });
+const result = (r: Partial<Result> = {}): Result => ({
+  status: 'no-changes',
+  summary: 'Done.',
+  changes: [],
+  validation: [],
+  canUndo: false,
+  ...r
+});
 let n = 0;
 const exchange = (asked: string, reply: Partial<ChatMessage> = {}): ChatMessage[] => {
   n++;
@@ -25,7 +32,12 @@ describe('the summary of the earlier conversation', () => {
     const long = [...exchange('Keep it warm, no blue.'), ...short];
     const plan = planReplay(long);
     expect(plan.recent).toEqual(short);
-    expect(plan.summary).toMatchObject({ covered: 2, throughId: long[1].id, omitted: 0, turns: [{ from: 0, asked: 'Keep it warm, no blue.' }] });
+    expect(plan.summary).toMatchObject({
+      covered: 2,
+      throughId: long[1].id,
+      omitted: 0,
+      turns: [{ from: 0, asked: 'Keep it warm, no blue.' }]
+    });
     expect(summaryText(plan.summary!)).toContain('The author asked: "Keep it warm, no blue."');
   });
 
@@ -35,7 +47,12 @@ describe('the summary of the earlier conversation', () => {
         { id: 'q1', text: 'Which accent colour?', choices: ['Blue', 'Amber'], answered: 'Amber' },
         { id: 'q2', text: 'Add prices?', choices: [] }
       ],
-      result: result({ status: 'completed', summary: 'Added Services.', changes: [{ label: 'Created page Services' } as never], canUndo: true })
+      result: result({
+        status: 'completed',
+        summary: 'Added Services.',
+        changes: [{ label: 'Created page Services' } as never],
+        canUndo: true
+      })
     });
     const text = summaryText(summarizeEarlier(msgs, 2)!);
     expect(text).toContain('Asked "Which accent colour?"; the author answered "Amber".');
@@ -48,24 +65,43 @@ describe('the summary of the earlier conversation', () => {
     const runId = changed[1].runId!;
     const summary = summarizeEarlier(changed, 2)!;
     // Another run's step beside it says nothing about this one.
-    const at = (applied: boolean): TurnHistory => ({ entries: [{ runId: 'run_other', applied: !applied }, { runId, applied }] });
+    const at = (applied: boolean): TurnHistory => ({
+      entries: [
+        { runId: 'run_other', applied: !applied },
+        { runId, applied }
+      ]
+    });
     expect(summaryText(summary, at(true))).toContain('Its changes are still in the site.');
     expect(summaryText(summary, at(false))).toContain('Its changes were undone afterwards.');
     expect(summaryText(summary, null)).toContain('Whether its changes are still in the site is not known.');
     // Undone, as an earlier version recorded it, with no History to say whether it was redone.
-    const marked = summarizeEarlier(exchange('Rename', { result: result({ status: 'completed', summary: 'Renamed. (Undone.)', canUndo: false }) }), 2)!;
+    const marked = summarizeEarlier(
+      exchange('Rename', { result: result({ status: 'completed', summary: 'Renamed. (Undone.)', canUndo: false }) }),
+      2
+    )!;
     expect(summaryText(marked, null)).toContain('Its changes were undone afterwards, and may have been redone since.');
     // An unfinished turn says so, and loses the app's own "kept, continue" sentences.
     const kept = ' The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.';
-    const unfinished = summarizeEarlier(exchange('Build three pages', { result: result({ status: 'partial', summary: `Built one page.${kept}`, canUndo: true, incomplete: true }) }), 2)!;
+    const unfinished = summarizeEarlier(
+      exchange('Build three pages', {
+        result: result({ status: 'partial', summary: `Built one page.${kept}`, canUndo: true, incomplete: true })
+      }),
+      2
+    )!;
     const said = summaryText(unfinished, { entries: [{ runId: unfinished.turns[0].runId!, applied: true }] });
     expect(said).toContain('Reply: Built one page. It stopped before it was finished; its changes are still in the site.');
     expect(said).not.toContain('continue');
     // A turn that changed nothing says how it ended.
-    expect(summaryText(summarizeEarlier(exchange('Try', { result: result({ status: 'failed', summary: 'It failed.' }) }), 2)!)).toContain('It failed, and changed nothing.');
-    expect(summaryText(summarizeEarlier(exchange('Look', { result: result({ status: 'no-changes', summary: 'Looked.' }) }), 2)!)).toContain('Reply: Looked. It changed nothing.');
+    expect(summaryText(summarizeEarlier(exchange('Try', { result: result({ status: 'failed', summary: 'It failed.' }) }), 2)!)).toContain(
+      'It failed, and changed nothing.'
+    );
+    expect(summaryText(summarizeEarlier(exchange('Look', { result: result({ status: 'no-changes', summary: 'Looked.' }) }), 2)!)).toContain(
+      'Reply: Looked. It changed nothing.'
+    );
     // One that met a file changed outside the app is never said to have changed nothing, nor to have kept it all.
-    const conflicted = summaryText(summarizeEarlier(exchange('Edit', { result: result({ status: 'conflicted', summary: 'Kept for review.' }) }), 2)!);
+    const conflicted = summaryText(
+      summarizeEarlier(exchange('Edit', { result: result({ status: 'conflicted', summary: 'Kept for review.' }) }), 2)!
+    );
     expect(conflicted).toContain('It ran into a file changed outside the app, so which of its changes remain is not known.');
     expect(conflicted).not.toContain('changed nothing');
   });
@@ -74,11 +110,34 @@ describe('the summary of the earlier conversation', () => {
     const answer = `${'a'.repeat(MAX_REPLAYED_ANSWER)}PRIVATE TAIL`;
     const long = summarizeEarlier(exchange('Paste it', { questions: [{ id: 'q', text: 'The copy?', choices: [], answered: answer }] }), 2)!;
     expect(long.turns[0].answers![0].a).toMatch(/^[a… ]+$/);
-    const images = [{ assetId: 'as_1', name: 'hero' }, { assetId: 'as_2', name: 'hero' }];
-    const picked = summarizeEarlier(exchange('Pick one', { questions: [{ id: 'q', text: 'Which image?', choices: [], images, answered: 'hero', answeredAssetId: 'as_2' }] }), 2)!;
+    const images = [
+      { assetId: 'as_1', name: 'hero' },
+      { assetId: 'as_2', name: 'hero' }
+    ];
+    const picked = summarizeEarlier(
+      exchange('Pick one', {
+        questions: [{ id: 'q', text: 'Which image?', choices: [], images, answered: 'hero', answeredAssetId: 'as_2' }]
+      }),
+      2
+    )!;
     expect(summaryText(picked)).toContain('the author answered "image "hero" (assetId: as_2)"');
     // The author's own image, one the question never offered (#1968), is named by its ID the same way.
-    const own = summarizeEarlier(exchange('Pick one', { questions: [{ id: 'q', text: 'Which image?', choices: [], images, answered: 'mateo', answeredAssetId: 'as_9', answeredImage: { assetId: 'as_9', name: 'mateo' } }] }), 2)!;
+    const own = summarizeEarlier(
+      exchange('Pick one', {
+        questions: [
+          {
+            id: 'q',
+            text: 'Which image?',
+            choices: [],
+            images,
+            answered: 'mateo',
+            answeredAssetId: 'as_9',
+            answeredImage: { assetId: 'as_9', name: 'mateo' }
+          }
+        ]
+      }),
+      2
+    )!;
     expect(summaryText(own)).toContain('the author answered "image "mateo" (assetId: as_9)"');
   });
 
@@ -86,7 +145,10 @@ describe('the summary of the earlier conversation', () => {
     const changes = Array.from({ length: 11 }, (_, i) => ({ label: `Change ${i}` }) as never);
     const turn = summarizeEarlier(exchange('Many', { result: result({ status: 'completed', changes, canUndo: true }) }), 2)!.turns[0];
     expect(turn.changes).toEqual([...Array.from({ length: 8 }, (_, i) => `Change ${i}`), '3 more']);
-    const eight = summarizeEarlier(exchange('Eight', { result: result({ status: 'completed', changes: changes.slice(0, 8), canUndo: true }) }), 2)!.turns[0];
+    const eight = summarizeEarlier(
+      exchange('Eight', { result: result({ status: 'completed', changes: changes.slice(0, 8), canUndo: true }) }),
+      2
+    )!.turns[0];
     expect(eight.changes).toEqual(Array.from({ length: 8 }, (_, i) => `Change ${i}`));
   });
 
@@ -119,9 +181,22 @@ describe('the summary of the earlier conversation', () => {
     // Stored for another transcript, or not readable: built from the messages.
     // A turn that cannot be written out (an answer that is not one, a count that is not) is not reused either, nor
     // one covering more than the window leaves.
-    const broken = [{ ...stored, turns: [{ from: 0, answers: [null] }] }, { ...stored, turns: [{ from: 0, changes: [7] }] }, { ...stored, turns: [{ from: 0, ended: 'maybe' }] }, { ...stored, turns: [{ from: 9 }] }];
+    const broken = [
+      { ...stored, turns: [{ from: 0, answers: [null] }] },
+      { ...stored, turns: [{ from: 0, changes: [7] }] },
+      { ...stored, turns: [{ from: 0, ended: 'maybe' }] },
+      { ...stored, turns: [{ from: 9 }] }
+    ];
     const ahead = { ...stored, covered: 6, throughId: msgs[5].id };
-    for (const other of [{ ...stored, throughId: 'elsewhere' }, { ...stored, covered: 99 }, { ...stored, turns: 'x' }, 'junk', null, ...broken, ahead]) {
+    for (const other of [
+      { ...stored, throughId: 'elsewhere' },
+      { ...stored, covered: 99 },
+      { ...stored, turns: 'x' },
+      'junk',
+      null,
+      ...broken,
+      ahead
+    ]) {
       const plan = planReplay(msgs, other);
       expect(plan.summary?.turns.map((x) => x.asked)).toEqual(['note 0', 'note 1']);
     }

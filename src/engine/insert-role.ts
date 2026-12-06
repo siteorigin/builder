@@ -25,7 +25,9 @@ const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined 
  *  sections says little: Insert used to put every component there.) */
 function placedInside(state: ProjectState, definitionId: string): boolean {
   for (const t of allTrees(state))
-    for (const n of Object.values(t.tree.nodes)) if (n.kind === 'instance' && n.definitionId === definitionId && (t.owner.kind === 'component' || !t.tree.rootIds.includes(n.id))) return true;
+    for (const n of Object.values(t.tree.nodes))
+      if (n.kind === 'instance' && n.definitionId === definitionId && (t.owner.kind === 'component' || !t.tree.rootIds.includes(n.id)))
+        return true;
   return false;
 }
 

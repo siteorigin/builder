@@ -14,7 +14,8 @@ const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir:
 const dir = join(WORK, 'sites', 'harbour-lane-studio');
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const apply = (operations, label) => win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
+const apply = (operations, label) =>
+  win.evaluate(([o, l]) => window.builder.project.apply({ operations: o }, { label: l }), [operations, label]);
 const inspector = () => win.locator('#dock-panel-inspect');
 const siteFile = () => readFileSync(join(dir, 'siteorigin/site.json'), 'utf8');
 const headerProps = async () => {
@@ -22,7 +23,8 @@ const headerProps = async () => {
   return s.site.shell.header.nodes[s.site.shell.header.rootIds[0]].props;
 };
 const openRail = async (name) => {
-  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true') await win.locator(`.rail [aria-label="${name}"]`).click();
+  if ((await win.locator(`.rail [aria-label="${name}"]`).getAttribute('aria-pressed')) !== 'true')
+    await win.locator(`.rail [aria-label="${name}"]`).click();
 };
 
 const NOTICE = 'Studio closed on Friday for repairs';
@@ -30,7 +32,11 @@ const REWORDED = 'Studio closed this Friday for repairs. Back on Saturday.';
 
 const s0 = (await snapshot()).state;
 const contact = s0.site.pageOrder[2];
-assert.deepEqual(s0.site.pageOrder.map((id) => s0.pages[id].title), ['Home', 'About', 'Contact'], 'a three-page business site');
+assert.deepEqual(
+  s0.site.pageOrder.map((id) => s0.pages[id].title),
+  ['Home', 'About', 'Contact'],
+  'a three-page business site'
+);
 const siteName = (await headerProps()).siteName;
 const action = (await headerProps()).ctaLabel;
 assert.ok(siteName && action, 'the header has a site name and an action to keep');
@@ -45,7 +51,13 @@ const selectHeader = async () => {
 step('select the shared header in Layers: the Inspector names the three pages that inherit it');
 await selectHeader();
 const scope = inspector().locator('.insp-scope.shared');
-await eventually(async () => assert.match(await scope.innerText(), /Changes show on all 3 pages that use it: Home, About and Contact\./, 'the scope line names every page'));
+await eventually(async () =>
+  assert.match(
+    await scope.innerText(),
+    /Changes show on all 3 pages that use it: Home, About and Contact\./,
+    'the scope line names every page'
+  )
+);
 const notice = inspector().getByRole('group', { name: 'Notice', exact: true });
 const contactRoute = s0.pages[contact].route;
 // The page is chosen from the link's page list, searched by its address.
@@ -71,10 +83,18 @@ await label.press('Enter');
 // The destination is chosen in the Inspector's own link picker.
 await notice.getByRole('combobox', { name: 'Notice link type', exact: true }).selectOption('page');
 await choosePage(contactRoute);
-await eventually(async () => assert.deepEqual((await headerProps()).noticeLink, { type: 'page', target: contact }, 'the notice links to Contact'));
+await eventually(async () =>
+  assert.deepEqual((await headerProps()).noticeLink, { type: 'page', target: contact }, 'the notice links to Contact')
+);
 // The project has the link before the editor hears of it: the Inspector shows it once it has, and a link type chosen
 // before then would be put back by the news of this one.
-await eventually(async () => assert.equal(await notice.getByRole('button', { name: `Notice page: Contact, ${contactRoute}`, exact: true }).count(), 1, 'the Inspector shows the link to Contact'));
+await eventually(async () =>
+  assert.equal(
+    await notice.getByRole('button', { name: `Notice page: Contact, ${contactRoute}`, exact: true }).count(),
+    1,
+    'the Inspector shows the link to Contact'
+  )
+);
 
 step('a web address the project cannot store is explained beside the field, which keeps it');
 const linkType = notice.getByRole('combobox', { name: 'Notice link type', exact: true });
@@ -83,29 +103,55 @@ const address = notice.getByRole('textbox', { name: 'Notice web address', exact:
 // A saved web address first, then one typed over it that the project cannot store.
 await address.fill('https://example.com/visit');
 await address.press('Enter');
-await eventually(async () => assert.deepEqual((await headerProps()).noticeLink, { type: 'url', target: 'https://example.com/visit' }, 'the web address is stored'));
+await eventually(async () =>
+  assert.deepEqual((await headerProps()).noticeLink, { type: 'url', target: 'https://example.com/visit' }, 'the web address is stored')
+);
 await address.fill('example.com');
 await address.press('Enter');
 const problem = notice.locator('.field-error[role="alert"]');
-await eventually(async () => assert.equal(await problem.innerText(), 'A web address starts with https://, such as https://example.com.', 'the field says what is wrong'));
+await eventually(async () =>
+  assert.equal(
+    await problem.innerText(),
+    'A web address starts with https://, such as https://example.com.',
+    'the field says what is wrong'
+  )
+);
 // Past the moment a refused field would put the saved value back: the typed text stays, marked invalid.
 await win.waitForTimeout(1000);
 assert.equal(await address.inputValue(), 'example.com', 'the field keeps what was typed');
 assert.equal(await address.getAttribute('aria-invalid'), 'true', 'the field is marked invalid');
-assert.ok((await address.getAttribute('aria-describedby')).split(' ').includes(await problem.getAttribute('id')), 'the message describes the field');
+assert.ok(
+  (await address.getAttribute('aria-describedby')).split(' ').includes(await problem.getAttribute('id')),
+  'the message describes the field'
+);
 assert.deepEqual((await headerProps()).noticeLink, { type: 'url', target: 'https://example.com/visit' }, 'nothing is stored');
 await address.fill('https://example.com');
 await address.press('Enter');
-await eventually(async () => assert.deepEqual((await headerProps()).noticeLink, { type: 'url', target: 'https://example.com' }, 'the corrected address is stored'));
+await eventually(async () =>
+  assert.deepEqual((await headerProps()).noticeLink, { type: 'url', target: 'https://example.com' }, 'the corrected address is stored')
+);
 assert.equal(await problem.count(), 0, 'the message goes once the address is good');
 await linkType.selectOption('page');
 await choosePage(contactRoute);
-await eventually(async () => assert.deepEqual((await headerProps()).noticeLink, { type: 'page', target: contact }, 'the notice links to Contact again'));
+await eventually(async () =>
+  assert.deepEqual((await headerProps()).noticeLink, { type: 'page', target: contact }, 'the notice links to Contact again')
+);
 const headerId = s0.site.shell.header.rootIds[0];
 const bar = frame.locator('header.so-header .so-header__notice');
 await eventually(async () => {
-  assert.equal((await bar.innerText()).replace(/\u2060/g, '').replace(/\s+/g, ' ').trim(), `${NOTICE}·Get directions`, 'the canvas shows the notice and its link');
-  assert.equal(new URL(await bar.locator('a').getAttribute('href'), 'http://preview.local').pathname, contactRoute, 'the notice link goes to Contact');
+  assert.equal(
+    (await bar.innerText())
+      .replace(/\u2060/g, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    `${NOTICE}·Get directions`,
+    'the canvas shows the notice and its link'
+  );
+  assert.equal(
+    new URL(await bar.locator('a').getAttribute('href'), 'http://preview.local').pathname,
+    contactRoute,
+    'the notice link goes to Contact'
+  );
 }, 30000);
 await notice.scrollIntoViewIfNeeded();
 await win.screenshot({ path: join(SHOTS, 'header-notice-inspector.png') });
@@ -159,14 +205,20 @@ await eventually(async () => {
   assert.ok(p.toggle.top >= p.notice.bottom - 0.5, 'the menu button sits below the notice');
   assert.equal(p.toggleVisible, true, 'nothing covers the menu button');
   // The notice scrolls away with the page, so jump links clear the brand row that stays.
-  assert.ok(Math.abs(p.offset - (p.header.height - p.notice.height)) <= 1, `jump links clear the brand row (${p.offset} vs ${p.header.height} - ${p.notice.height})`);
+  assert.ok(
+    Math.abs(p.offset - (p.header.height - p.notice.height)) <= 1,
+    `jump links clear the brand row (${p.offset} vs ${p.header.height} - ${p.notice.height})`
+  );
 }, 30000);
 const menuToggle = frame.locator('.so-header__toggle');
 await menuToggle.press('Enter');
 await eventually(async () => {
   const p = await phone();
   // It hangs from the header's bottom edge (inside the header's 1px border, as it always has).
-  assert.ok(p.nav.top >= p.toggle.bottom && p.nav.top >= p.notice.bottom && p.nav.top >= p.header.bottom - 1.5, `the open menu hangs below the notice and the brand row: ${JSON.stringify(p)}`);
+  assert.ok(
+    p.nav.top >= p.toggle.bottom && p.nav.top >= p.notice.bottom && p.nav.top >= p.header.bottom - 1.5,
+    `the open menu hangs below the notice and the brand row: ${JSON.stringify(p)}`
+  );
   assert.equal(p.contactVisible, true, 'the Contact link is reachable in the open menu');
   assert.equal(p.ctaVisible, true, 'the header action is reachable in the open menu');
 }, 15000);
@@ -175,8 +227,10 @@ await menuToggle.press('Enter');
 
 // The longest notice the header takes wraps over several lines; scrolled down the page, it has gone and the brand
 // row, the menu button and the open menu stay on screen.
-const setNotice = (value) => apply([{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerId, prop: 'notice', value }], 'Notice');
-const longest = 'We are closed for essential repairs until the end of the month. Bookings continue by phone and email, and site visits resume once the workshop reopens. Thanks.';
+const setNotice = (value) =>
+  apply([{ type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: headerId, prop: 'notice', value }], 'Notice');
+const longest =
+  'We are closed for essential repairs until the end of the month. Bookings continue by phone and email, and site visits resume once the workshop reopens. Thanks.';
 assert.equal(longest.length, 159);
 assert.equal((await setNotice(`${longest}!!`)).ok, false, 'a notice longer than 160 characters is refused');
 assert.ok((await setNotice(longest)).ok);
@@ -188,14 +242,20 @@ await eventually(async () => {
 await frame.locator('html').evaluate(() => window.scrollTo(0, 600));
 await eventually(async () => {
   const p = await phone();
-  assert.ok(Math.abs(p.header.top + p.notice.height) <= 1, `the header is pinned by its brand row, the notice above the window (${p.header.top} vs ${p.notice.height})`);
+  assert.ok(
+    Math.abs(p.header.top + p.notice.height) <= 1,
+    `the header is pinned by its brand row, the notice above the window (${p.header.top} vs ${p.notice.height})`
+  );
   assert.ok(p.toggle.top >= 0 && p.toggle.bottom <= p.viewHeight, `the menu button is on screen (${p.toggle.top}–${p.toggle.bottom})`);
   assert.equal(p.toggleVisible, true, 'nothing covers the menu button');
 }, 15000);
 await menuToggle.press('Enter');
 await eventually(async () => {
   const p = await phone();
-  assert.ok(p.nav.top >= p.toggle.bottom && p.nav.bottom <= p.viewHeight + 1, `the open menu hangs below the brand row, on screen (${p.nav.top}–${p.nav.bottom} of ${p.viewHeight})`);
+  assert.ok(
+    p.nav.top >= p.toggle.bottom && p.nav.bottom <= p.viewHeight + 1,
+    `the open menu hangs below the brand row, on screen (${p.nav.top}–${p.nav.bottom} of ${p.viewHeight})`
+  );
   assert.equal(p.contactVisible, true, 'the Contact link is reachable under a long notice');
 }, 15000);
 await menuToggle.press('Enter');
@@ -217,7 +277,14 @@ const exportStatic = async (name) => {
     const main = h.slice(h.indexOf('<main id="main"'), h.indexOf('</main>'));
     const bar = head.match(/<div class="so-header__notice[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? null;
     return {
-      notice: bar && bar.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\u2060/g, '').replace(/\s+/g, ' ').trim(),
+      notice:
+        bar &&
+        bar
+          .replace(/<!--[\s\S]*?-->/g, '')
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/\u2060/g, '')
+          .replace(/\s+/g, ' ')
+          .trim(),
       link: bar && (bar.match(/<a\b[^>]*\bhref="([^"]*)"/)?.[1] ?? null),
       name: head.includes(`>${siteName}</span>`) && head.includes('so-header__name'),
       action: new RegExp(`so-header__cta[^>]*>${action}</a>`).test(head),
@@ -234,7 +301,11 @@ for (const rel of ['index.html', 'contact/index.html']) {
   const p = published(rel);
   assert.equal(p.notice, `${REWORDED} · Get directions`, `${rel} shows the notice and its link`);
   assert.match(p.link ?? '', /(^|\/)contact\/$/, `${rel} links the notice to Contact`);
-  assert.deepEqual({ name: p.name, action: p.action, heading: p.heading, inMain: p.inMain, editor: p.editor }, { name: true, action: true, heading: true, inMain: false, editor: false }, `${rel} keeps its name, action and own content`);
+  assert.deepEqual(
+    { name: p.name, action: p.action, heading: p.heading, inMain: p.inMain, editor: p.editor },
+    { name: true, action: true, heading: true, inMain: false, editor: false },
+    `${rel} keeps its name, action and own content`
+  );
 }
 assert.equal(published('about/index.html').notice, `${REWORDED} · Get directions`, 'About inherits it too');
 
@@ -248,7 +319,11 @@ const removed = await exportStatic('export-removed');
 for (const rel of ['index.html', 'contact/index.html', 'about/index.html']) {
   const p = removed(rel);
   assert.equal(p.notice, null, `${rel} no longer shows the notice or its link`);
-  assert.deepEqual({ name: p.name, action: p.action, heading: p.heading, editor: p.editor }, { name: true, action: true, heading: true, editor: false }, `${rel} keeps its name, action and own content`);
+  assert.deepEqual(
+    { name: p.name, action: p.action, heading: p.heading, editor: p.editor },
+    { name: true, action: true, heading: true, editor: false },
+    `${rel} keeps its name, action and own content`
+  );
 }
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

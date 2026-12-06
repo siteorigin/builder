@@ -39,7 +39,7 @@ describe('the files a project can have written by hand (projectFilesIn)', () => 
       'package.json': '{}',
       'vite.config.js': '',
       'jsconfig.json': '{}',
-      '_headers': '/*\n',
+      _headers: '/*\n',
       'README.md': 'not named',
       'siteorigin/pages/home.json': '{}',
       'scripts/sync-sources.mjs': '',
@@ -83,14 +83,43 @@ describe('the files a project can have written by hand (projectFilesIn)', () => 
     expect([...paths].sort()).toEqual(expected);
     expect(seen).toBe(expected.length);
     // What that is, so a listing both find nothing in can't pass.
-    expect(expected).toEqual(expect.arrayContaining(['_headers', 'package.json', 'vite.config.js', 'src/lib/build/helper.js', 'src/routes/blog/first-post/+page.server.js', 'static/foo.tmp/manual.txt', 'static/not-bare/page.txt', 'static/assets/brochure.pdf']));
-    for (const out of ['jsconfig.json', 'README.md', 'svelte.config.js', 'src/.env', 'src/.DS_Store', 'src/routes/notes.tmp', 'src/vendor/lib/index.js', 'src/vendor/other/a.js', 'static/assets/client.pem', 'static/mirror.git/description', 'static/hours-link.txt']) expect(paths, out).not.toContain(out);
+    expect(expected).toEqual(
+      expect.arrayContaining([
+        '_headers',
+        'package.json',
+        'vite.config.js',
+        'src/lib/build/helper.js',
+        'src/routes/blog/first-post/+page.server.js',
+        'static/foo.tmp/manual.txt',
+        'static/not-bare/page.txt',
+        'static/assets/brochure.pdf'
+      ])
+    );
+    for (const out of [
+      'jsconfig.json',
+      'README.md',
+      'svelte.config.js',
+      'src/.env',
+      'src/.DS_Store',
+      'src/routes/notes.tmp',
+      'src/vendor/lib/index.js',
+      'src/vendor/other/a.js',
+      'static/assets/client.pem',
+      'static/mirror.git/description',
+      'static/hours-link.txt'
+    ])
+      expect(paths, out).not.toContain(out);
   });
 
   it('asks only of what a snapshot takes, and leaves out a pruned folder', async () => {
     const root = project({ 'package.json': '{}', 'src/lib/custom/card.svelte': '', 'src/lib/own.js': '', 'static/a.txt': '' });
     const asked: string[] = [];
-    const found = await projectFilesIn(root, TOP, (p) => (asked.push(p), p !== 'static/a.txt'), (dir) => dir === 'src/lib/custom');
+    const found = await projectFilesIn(
+      root,
+      TOP,
+      (p) => (asked.push(p), p !== 'static/a.txt'),
+      (dir) => dir === 'src/lib/custom'
+    );
     expect(found.paths.sort()).toEqual(['package.json', 'src/lib/own.js']);
     expect(asked.sort()).toEqual(['package.json', 'src/lib/own.js', 'static/a.txt']);
     expect(found.seen).toBe(3);

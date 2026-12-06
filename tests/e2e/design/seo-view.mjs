@@ -58,10 +58,17 @@ async function shot(state, check, { themes = THEMES, before, clip, hover } = {})
     if (hover) await win.locator(hover).first().hover({ force: true });
     else await win.mouse.move(2, size.height / 2);
     await pause(200);
-    const visible = await win.locator(check).first().isVisible().catch(() => false);
+    const visible = await win
+      .locator(check)
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render "${check}"; refusing to write`);
     const b = clip ? await win.locator(clip).first().boundingBox() : { x: 0, y: 0, ...size };
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 } });
+    const { data } = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: b.x, y: b.y, width: b.width, height: b.height, scale: 1 }
+    });
     const path = join(OUT, `${state}--${theme}.png`);
     writeFileSync(path, Buffer.from(data, 'base64'));
     written.push(path);
@@ -82,14 +89,24 @@ const scrollView = (top) => win.evaluate((t) => (document.querySelector('.seo-sc
 
 // ---- A populated business site with a blog: one post published, one a draft, sharing set on the site ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }),
+  sites
+);
 await win.waitForSelector('.editor');
 await frame.locator('h1').first().waitFor({ timeout: 120000 });
 await pause(1500);
 await apply(
   [
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio: tours of the new workshop and the materials library', publishedAt: '2027-03-02', draft: false },
+    {
+      type: 'entry.create',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      title: 'Spring open studio: tours of the new workshop and the materials library',
+      publishedAt: '2027-03-02',
+      draft: false
+    },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_winter', title: 'Winter hours', publishedAt: '2026-11-14' }
   ],
   'Add posts'
@@ -98,7 +115,14 @@ const s0 = (await snapshot()).state;
 const about = Object.values(s0.pages).find((p) => p.title === 'About');
 const contact = Object.values(s0.pages).find((p) => /contact/i.test(p.title));
 const image = Object.values(s0.assets.assets).find((a) => a.kind === 'image');
-const ops = [{ type: 'page.update', pageId: about.id, description: 'Meet the designers behind Harbour Lane Studio, and how a calm, practical room comes together from first sketch to fitting.' }];
+const ops = [
+  {
+    type: 'page.update',
+    pageId: about.id,
+    description:
+      'Meet the designers behind Harbour Lane Studio, and how a calm, practical room comes together from first sketch to fitting.'
+  }
+];
 if (image) ops.push({ type: 'site.update', socialImage: image.id });
 if (contact) ops.push({ type: 'page.update', pageId: contact.id, noindex: true });
 await apply(ops, 'Seed search settings');
@@ -189,7 +213,10 @@ await win.keyboard.press('Escape');
 await pause(300);
 await apply(
   [
-    { type: 'site.update', crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/private/'] } },
+    {
+      type: 'site.update',
+      crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/private/'] }
+    },
     { type: 'redirect.add', from: '/old-services/', pageId: about.id },
     { type: 'redirect.add', from: '/team/', to: '/nowhere/' },
     { type: 'redirect.add', from: '/winter/', entryId: 'en_winter' },
@@ -200,7 +227,11 @@ await apply(
 );
 await showRightPanel(win, 'styles');
 await pause(600);
-const section = (title) => win.locator('.dock .section').filter({ has: win.locator('.section-head', { hasText: new RegExp(`^${title}`) }) }).first();
+const section = (title) =>
+  win
+    .locator('.dock .section')
+    .filter({ has: win.locator('.section-head', { hasText: new RegExp(`^${title}`) }) })
+    .first();
 const openSection = async (id, title) => {
   await win.evaluate((i) => window.dispatchEvent(new CustomEvent('inspector-open-section', { detail: { id: i, scroll: false } })), id);
   await pause(400);
@@ -224,7 +255,10 @@ await win.locator('.dock .so-redirect-form button', { hasText: 'Cancel' }).click
 const dir = (await snapshot()).dir;
 await win.evaluate(() => window.builder.projects.close());
 await win.waitForSelector('.welcome');
-writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
+writeFileSync(
+  join(dir, '.siteorigin/lock.json'),
+  JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+);
 const opened = await win.evaluate((d) => window.builder.projects.open(d), dir);
 if (!opened?.ok) throw new Error('could not open read-only: ' + JSON.stringify(opened));
 await win.waitForSelector('.editor');

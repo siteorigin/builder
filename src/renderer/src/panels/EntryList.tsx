@@ -14,7 +14,15 @@ import { SyncTime } from './SourceSyncNote';
 import { isImeComposing } from '../lib/ime';
 import { POST_STATUSES, postSummaries, type PostRow, type PostStatus } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
-import { emptyCollectionNote, emptyCollectionTitle, entryListAnnouncement, entryListCountLine, entryListNoMatch, entryListView, firstEntryLabel } from '../lib/entry-list';
+import {
+  emptyCollectionNote,
+  emptyCollectionTitle,
+  entryListAnnouncement,
+  entryListCountLine,
+  entryListNoMatch,
+  entryListView,
+  firstEntryLabel
+} from '../lib/entry-list';
 import { syncSourceNow } from '../lib/source-sync';
 import { askNewEntry } from '../lib/collection-jumps';
 import { openInContent } from '../lib/actions';
@@ -34,7 +42,18 @@ function matchLine(r: PostRow, words: string[]): { node: React.ReactNode; text: 
     const b = chars.slice(hit - LEAD, hit).indexOf(stop);
     from = b >= 0 ? hit - LEAD + b + (r.matched === 'route' ? 0 : 1) : hit - LEAD;
   }
-  const lead = r.matched === 'author' ? 'By ' : r.matchedLabel ? `${r.matchedLabel}: ` : r.matched === 'route' ? 'Address: ' : r.matched === 'excerpt' ? 'Excerpt: ' : r.matched === 'body' ? 'Text: ' : '';
+  const lead =
+    r.matched === 'author'
+      ? 'By '
+      : r.matchedLabel
+        ? `${r.matchedLabel}: `
+        : r.matched === 'route'
+          ? 'Address: '
+          : r.matched === 'excerpt'
+            ? 'Excerpt: '
+            : r.matched === 'body'
+              ? 'Text: '
+              : '';
   return {
     node: (
       <>
@@ -80,10 +99,19 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const [focused, setFocused] = useState<string | null>(back?.entryId ?? null);
   const collections = state?.collections;
   const view = useMemo(() => entryListView(collection, query, status, collections), [collection, query, status, collections]);
-  const summaries = useMemo(() => (state ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map()), [state, collection]);
+  const summaries = useMemo(
+    () => (state ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map()),
+    [state, collection]
+  );
   // Pictures and dates are the collection's, not the find's: the slots stay as they are however the list is narrowed.
-  const pictured = useMemo(() => !!state && Object.keys(collection.entries).some((e) => !!entryPicture(state, collection, e)), [state, collection]);
-  const datedRows = useMemo(() => Object.values(collection.entries).some((e) => isCalendarDate(isArticleCollection(collection) ? e.publishedAt : e.updatedAt)), [collection]);
+  const pictured = useMemo(
+    () => !!state && Object.keys(collection.entries).some((e) => !!entryPicture(state, collection, e)),
+    [state, collection]
+  );
+  const datedRows = useMemo(
+    () => Object.values(collection.entries).some((e) => isCalendarDate(isArticleCollection(collection) ? e.publishedAt : e.updatedAt)),
+    [collection]
+  );
   /** The list is scrolled under its find and filter: a rule then says rows run on underneath, as the sidebar's does. */
   const [scrolled, setScrolled] = useState(false);
   /** A find or filter narrowed the list since it showed: its status region then says when the whole list is back. */
@@ -188,7 +216,10 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         if (s.post?.entryId !== entryId) return;
         // Its title, or where it can't be changed (a synced entry, a read-only project), the way back to this list.
         const title = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('.post-writer:not([hidden]) .post-title-input');
-        (title && !title.matches(':disabled') ? title : document.querySelector<HTMLElement>('.post-writer:not([hidden]) .post-crumbs li:nth-child(2) button'))?.focus();
+        (title && !title.matches(':disabled')
+          ? title
+          : document.querySelector<HTMLElement>('.post-writer:not([hidden]) .post-crumbs li:nth-child(2) button')
+        )?.focus();
       });
     });
   };
@@ -206,7 +237,14 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const onFindKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e)) return;
     // Unmodified only: Shift, Option or Cmd with an arrow still selects and moves within the find's words.
-    if ((e.key === 'ArrowDown' || (e.key === 'Enter' && needle)) && view.rows.length && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (
+      (e.key === 'ArrowDown' || (e.key === 'Enter' && needle)) &&
+      view.rows.length &&
+      !e.shiftKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey
+    ) {
       // Into the list: the first entry found (Enter opens it straight away, as a find's first answer).
       e.preventDefault();
       if (e.key === 'Enter') return open(view.rows[0].id);
@@ -244,12 +282,17 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         aria-disabled={!canSync || undefined}
         onClick={() => canSync && void syncSourceNow(id, source.id, source.name)}
       >
-        {syncingHere ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />} {syncingHere ? 'Syncing…' : shownFailure ? 'Try again' : 'Sync now'}
+        {syncingHere ? <Spinner decorative /> : <RefreshCw aria-hidden="true" />}{' '}
+        {syncingHere ? 'Syncing…' : shownFailure ? 'Try again' : 'Sync now'}
       </button>
     );
 
   return (
-    <div ref={scrollRef} className={`post-scroll entry-list-scroll${scrolled ? ' scrolled' : ''}`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
+    <div
+      ref={scrollRef}
+      className={`post-scroll entry-list-scroll${scrolled ? ' scrolled' : ''}`}
+      onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+    >
       <section className="entry-list" aria-labelledby={`${uid}-title`}>
         <header className="entry-list-head">
           <div className="entry-list-heading">
@@ -273,7 +316,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                         `Connected to ${sourceName}; its first sync brings its ${plural} in`
                       ) : shownFailure ? (
                         <>
-                          {synced ? 'The last sync' : 'The first sync'} from {sourceName} failed on <SyncTime at={shownFailure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}
+                          {synced ? 'The last sync' : 'The first sync'} from {sourceName} failed on <SyncTime at={shownFailure.at} />.{' '}
+                          {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(shownFailure.code)]}
                         </>
                       ) : (
                         <>
@@ -327,7 +371,12 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                 />
                 {query && (
                   <Tooltip label="Clear">
-                    <button type="button" className="icon-btn sm search-clear" aria-label="Clear find" onClick={() => (clearFind(), findInput.current?.focus())}>
+                    <button
+                      type="button"
+                      className="icon-btn sm search-clear"
+                      aria-label="Clear find"
+                      onClick={() => (clearFind(), findInput.current?.focus())}
+                    >
                       <X />
                     </button>
                   </Tooltip>
@@ -380,7 +429,14 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                 onKeyDown={(e) => {
                   const t = e.target as HTMLElement;
                   // Up from the first entry goes back to the find.
-                  if (e.key === 'ArrowUp' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && t === listRef.current?.querySelector('[role="option"]')) {
+                  if (
+                    e.key === 'ArrowUp' &&
+                    !e.shiftKey &&
+                    !e.metaKey &&
+                    !e.ctrlKey &&
+                    !e.altKey &&
+                    t === listRef.current?.querySelector('[role="option"]')
+                  ) {
                     e.preventDefault();
                     return findInput.current?.focus();
                   }
@@ -416,7 +472,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                   ) : (
                     (why?.node ?? own)
                   );
-                  const spoken = [r.draft ? 'draft' : 'published', when && `${when.label.toLowerCase()}${when.text}`].filter(Boolean).join(', ');
+                  const spoken = [r.draft ? 'draft' : 'published', when && `${when.label.toLowerCase()}${when.text}`]
+                    .filter(Boolean)
+                    .join(', ');
                   return (
                     <div
                       key={r.id}
@@ -425,7 +483,14 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                       aria-selected={false}
                       data-entry={r.id}
                       aria-label={`${r.title}, ${spoken}`}
-                      aria-description={[(inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaries.get(r.id)?.spoken), r.matched === 'route' ? undefined : r.route].filter(Boolean).join('. ') || undefined}
+                      aria-description={
+                        [
+                          (inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaries.get(r.id)?.spoken),
+                          r.matched === 'route' ? undefined : r.route
+                        ]
+                          .filter(Boolean)
+                          .join('. ') || undefined
+                      }
                       tabIndex={r.id === tabStop ? 0 : -1}
                       onFocus={() => (setFocused(r.id), (focusAt.current = view.rows.indexOf(r)))}
                       onBlur={(e) => {

@@ -33,11 +33,29 @@ import { findEntry } from '@shared/collections';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { parseXml } from '../../src/main/posts-import/xml';
-import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan, readerPages } from '../../src/main/posts-import/plan';
+import {
+  checkPlan,
+  importedPageId,
+  knownPosts,
+  planOperations,
+  planPostImport,
+  selectPlan,
+  readerPages
+} from '../../src/main/posts-import/plan';
 import { todayDate } from '../../src/shared/dates';
 import { POST_READ_PHASES } from '../../src/shared/api';
 import { postImportPreview } from '../../src/main/posts-import/preview';
-import { createSourceReader, PROGRESS_EVERY_MS, READ_IDLE_MS, ReadStopped, throttledProgress, type ReadProgress, type ReadReply, type ReadRequest, type ReaderHandle } from '../../src/main/posts-import/client';
+import {
+  createSourceReader,
+  PROGRESS_EVERY_MS,
+  READ_IDLE_MS,
+  ReadStopped,
+  throttledProgress,
+  type ReadProgress,
+  type ReadReply,
+  type ReadRequest,
+  type ReaderHandle
+} from '../../src/main/posts-import/client';
 import { readFrontmatter } from '../../src/main/posts-import/markdown';
 import { markdownToHtml } from '../../src/shared/markdown-html';
 import { readContained } from '../../src/main/posts-import/files';
@@ -75,14 +93,34 @@ function markdownFolder(): string {
 
 const site = (): ProjectState => createStarterState('business', 'Riverside Bakery', false);
 const pages = (s: ProjectState) => Object.fromEntries(Object.values(s.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
-const text = (body: RichText) => body.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : 'items' in b ? b.items.map((i) => i.map((s) => s.text).join('')).join(' | ') : 'rows' in b ? b.rows.map((r) => r.map((c) => c.map((s) => s.text).join('')).join(' · ')).join(' / ') : 'assetId' in b ? `[${b.assetId}]` : '---'));
+const text = (body: RichText) =>
+  body.map((b) =>
+    'spans' in b
+      ? b.spans.map((s) => s.text).join('')
+      : 'items' in b
+        ? b.items.map((i) => i.map((s) => s.text).join('')).join(' | ')
+        : 'rows' in b
+          ? b.rows.map((r) => r.map((c) => c.map((s) => s.text).join('')).join(' · ')).join(' / ')
+          : 'assetId' in b
+            ? `[${b.assetId}]`
+            : '---'
+  );
 
 /** Apply a plan as the commit does, each picture standing in as a library image of its own. */
 let pictures = 0;
 function commit(state: ProjectState, source: ParsedSource, existing: 'skip' | 'update' = 'skip') {
   const plan = selectPlan(planPostImport(state, source, '2026-11-24'), existing);
   expect(plan.problems).toEqual([]);
-  const assets = plan.media.map((m) => ({ id: `a_img${pictures}`, name: m.key, file: `static/assets/img${pictures}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 10, hash: `h${pictures++}`, kind: 'image' as const, createdAt: '2026-01-01T00:00:00.000Z' }));
+  const assets = plan.media.map((m) => ({
+    id: `a_img${pictures}`,
+    name: m.key,
+    file: `static/assets/img${pictures}-1a2b3c4d.jpg`,
+    mime: 'image/jpeg',
+    bytes: 10,
+    hash: `h${pictures++}`,
+    kind: 'image' as const,
+    createdAt: '2026-01-01T00:00:00.000Z'
+  }));
   const ids = new Map(plan.media.map((m, i) => [m.key, assets[i].id]));
   const ops = planOperations(plan, ids, assets);
   // Every operation as the session checks it, and applies what that check gives back.
@@ -109,14 +147,30 @@ describe('reading a WordPress export', () => {
     const [winter, spring, summer] = source.posts;
     expect(winter.author).toBe('Sam Baker');
     expect(winter.excerpt).toBe('A hands-on bread workshop.');
-    expect(winter.categories).toEqual([{ label: 'News', slug: 'news' }, { label: 'Workshops', slug: 'workshops' }]);
+    expect(winter.categories).toEqual([
+      { label: 'News', slug: 'news' },
+      { label: 'Workshops', slug: 'workshops' }
+    ]);
     expect(winter.tags).toEqual([{ label: 'Bread', slug: 'bread' }]);
     expect(spring.categories).toEqual([{ label: 'News', slug: 'news' }]);
-    expect(text(winter.body)).toEqual(['Join us for a bread-making workshop. Read about our spring menu too.', 'What to bring', 'An apron | A big appetite', 'The best loaf in town.', '[m1]', 'https://www.youtube.com/watch?v=abc123']);
+    expect(text(winter.body)).toEqual([
+      'Join us for a bread-making workshop. Read about our spring menu too.',
+      'What to bring',
+      'An apron | A big appetite',
+      'The best loaf in town.',
+      '[m1]',
+      'https://www.youtube.com/watch?v=abc123'
+    ]);
     expect(winter.body[1]).toEqual({ type: 'h2', spans: [{ text: 'What to bring' }] });
     // A link to another post of the export goes to it, by its key.
-    expect(winter.body[0]).toMatchObject({ spans: expect.arrayContaining([{ text: 'spring menu', link: { type: 'entry', target: 'post:wp:13' } }]) });
-    expect(winter.notes).toEqual(['Removed a script.', 'Left out an embedded frame or player (https://ads.example/banner).', 'Kept an embedded video or post as a link to it.']);
+    expect(winter.body[0]).toMatchObject({
+      spans: expect.arrayContaining([{ text: 'spring menu', link: { type: 'entry', target: 'post:wp:13' } }])
+    });
+    expect(winter.notes).toEqual([
+      'Removed a script.',
+      'Left out an embedded frame or player (https://ads.example/banner).',
+      'Kept an embedded video or post as a link to it.'
+    ]);
     // Its gallery shows the one of its two pictures the export lists (the featured snow picture) and says the other is missing.
     expect(text(spring.body)).toEqual(['Our spring menu is here.\nIt has new pastries.', '[m3]', '[m2]', 'Click here for the workshop.']);
     expect(spring.body[1]).toEqual({ type: 'image', assetId: 'm3', alt: 'Rhubarb tart', caption: 'Rhubarb tart' });
@@ -130,13 +184,38 @@ describe('reading a WordPress export', () => {
     // Pictures: the original of a resized upload, the featured picture, and one not beside the export, which keeps its
     // address for the review to offer downloading (#2131); nothing is fetched while reading.
     expect(source.media).toEqual([
-      { key: 'm1', ref: 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg', path: join(dir, 'uploads/2019/03/loaf.jpg'), stamp: expect.any(String) },
-      { key: 'm2', ref: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg', path: join(dir, 'uploads/2019/03/snow.jpg'), stamp: expect.any(String) },
-      { key: 'm3', ref: 'https://riverside.example/wp-content/uploads/2019/04/tart.png', path: join(dir, 'uploads/2019/04/tart.png'), stamp: expect.any(String) },
-      { key: 'm4', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }
+      {
+        key: 'm1',
+        ref: 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg',
+        path: join(dir, 'uploads/2019/03/loaf.jpg'),
+        stamp: expect.any(String)
+      },
+      {
+        key: 'm2',
+        ref: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg',
+        path: join(dir, 'uploads/2019/03/snow.jpg'),
+        stamp: expect.any(String)
+      },
+      {
+        key: 'm3',
+        ref: 'https://riverside.example/wp-content/uploads/2019/04/tart.png',
+        path: join(dir, 'uploads/2019/04/tart.png'),
+        stamp: expect.any(String)
+      },
+      {
+        key: 'm4',
+        ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg',
+        problem: 'it is not in the chosen folder',
+        notFound: true,
+        download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg',
+        picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg'
+      }
     ]);
     expect(winter.featured).toBe('m2');
-    expect(source.skipped).toEqual(['1 page (“About us”): pages come in only when posts are imported into Posts.', '1 post (“Old post”) in the trash or never started.']);
+    expect(source.skipped).toEqual([
+      '1 page (“About us”): pages come in only when posts are imported into Posts.',
+      '1 post (“Old post”) in the trash or never started.'
+    ]);
   });
 
   it('refuses a file that is not a WordPress export, or is damaged, with a reason', async () => {
@@ -144,8 +223,13 @@ describe('reading a WordPress export', () => {
     writeFileSync(join(dir, 'feed.xml'), '<rss><channel><title>Not WordPress</title></channel></rss>');
     await expect(readWordPress(join(dir, 'feed.xml'), {})).rejects.toThrow(/is not a WordPress export\. In WordPress/);
     writeFileSync(join(dir, 'broken.xml'), '<rss><channel><wp:wxr_version>1.2</wp:wxr_version><item></channel></rss>');
-    await expect(readWordPress(join(dir, 'broken.xml'), {})).rejects.toThrow(/broken\.xml is not a WordPress export that can be read: <item> is closed by <\/channel>/);
-    writeFileSync(join(dir, 'lol.xml'), '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><rss>&b;</rss>');
+    await expect(readWordPress(join(dir, 'broken.xml'), {})).rejects.toThrow(
+      /broken\.xml is not a WordPress export that can be read: <item> is closed by <\/channel>/
+    );
+    writeFileSync(
+      join(dir, 'lol.xml'),
+      '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><rss>&b;</rss>'
+    );
     await expect(readWordPress(join(dir, 'lol.xml'), {})).rejects.toThrow(/document type/);
   });
 
@@ -180,14 +264,18 @@ describe('reading a folder of Markdown posts', () => {
       'See the winter hours and our site.'
     ]);
     expect(open.body[1].type).toBe('h2');
-    expect(open.body[5]).toMatchObject({ spans: expect.arrayContaining([{ text: 'the winter hours', link: { type: 'entry', target: 'post:md:winter-hours/index.md' } }]) });
+    expect(open.body[5]).toMatchObject({
+      spans: expect.arrayContaining([{ text: 'the winter hours', link: { type: 'entry', target: 'post:md:winter-hours/index.md' } }])
+    });
     expect(open.notes).toEqual(['Removed a script.', 'Left out an embedded frame or player (https://maps.example/embed).']);
     // The same picture as featured and in the text is one.
     expect(open.featured).toBe('m1');
     expect(bad.draftReason).toBe('its draft setting is not true or false');
     expect(note.draftReason).toBe('it has no publication date');
     // A link by the address another post of the folder ends in.
-    expect(note.body[0]).toMatchObject({ spans: expect.arrayContaining([{ text: 'link to the open day', link: { type: 'entry', target: 'post:md:2019-05-01-open-day.md' } }]) });
+    expect(note.body[0]).toMatchObject({
+      spans: expect.arrayContaining([{ text: 'link to the open day', link: { type: 'entry', target: 'post:md:2019-05-01-open-day.md' } }])
+    });
     expect(winter.tags.map((t) => t.label)).toEqual(['hours']);
     expect(text(winter.body)).toEqual(['We close at four in winter.', '[m2]']);
     expect(source.media.map((m) => [m.key, m.ref, m.path])).toEqual([
@@ -196,13 +284,13 @@ describe('reading a folder of Markdown posts', () => {
     ]);
   });
 
-  it('reads the dates Astro\'s blog starter writes, and other dates written in words, as the day they name (#3655)', async () => {
+  it("reads the dates Astro's blog starter writes, and other dates written in words, as the day they name (#3655)", async () => {
     const posts: Record<string, string> = {
-      'a.md': '---\ntitle: First\npubDate: \'Jul 08 2022\'\nupdatedDate: \'Jul 15 2022\'\n---\nText.',
-      'b.md': '---\ntitle: Second\npubDate: \'Jul 15 2022\'\n---\nText.',
-      'c.md': '---\ntitle: Third\npubDate: \'Jul 22 2022\'\n---\nText.',
-      'd.md': '---\ntitle: Fourth\npubDate: \'Jun 01 2022\'\n---\nText.',
-      'e.md': '---\ntitle: Fifth\npubDate: \'May 15 2022\'\n---\nText.',
+      'a.md': "---\ntitle: First\npubDate: 'Jul 08 2022'\nupdatedDate: 'Jul 15 2022'\n---\nText.",
+      'b.md': "---\ntitle: Second\npubDate: 'Jul 15 2022'\n---\nText.",
+      'c.md': "---\ntitle: Third\npubDate: 'Jul 22 2022'\n---\nText.",
+      'd.md': "---\ntitle: Fourth\npubDate: 'Jun 01 2022'\n---\nText.",
+      'e.md': "---\ntitle: Fifth\npubDate: 'May 15 2022'\n---\nText.",
       'f.md': '---\ntitle: Comma\ndate: June 1, 2024\n---\nText.',
       'g.md': '---\ntitle: Day first\ndate: 1 June 2024 10:30\n---\nText.',
       'h.md': '---\ntitle: Stamp\ndate: 2024-06-01T10:00:00Z\n---\nText.',
@@ -261,7 +349,10 @@ describe('reading a folder of Markdown posts', () => {
     // A date in the file's name still dates a post whose date setting can't be read.
     writeFileSync(join(dir, '2024-05-06-named.md'), '---\ntitle: Named\ndate: soon\n---\nText.');
     // "Café" in Windows-1252: é is the one byte 0xE9, which UTF-8 never has alone.
-    writeFileSync(join(dir, 'e-latin.md'), Buffer.concat([Buffer.from('---\ntitle: Latin\ndate: 2024-01-01\n---\nCaf'), Buffer.from([0xe9]), Buffer.from('.')]));
+    writeFileSync(
+      join(dir, 'e-latin.md'),
+      Buffer.concat([Buffer.from('---\ntitle: Latin\ndate: 2024-01-01\n---\nCaf'), Buffer.from([0xe9]), Buffer.from('.')])
+    );
     writeFileSync(join(dir, 'g-published.md'), '---\ntitle: Published\npublished: 2024-02-30\n---\nText.');
     // Beside a date that can be read, a published date that can't still keeps the post a draft.
     writeFileSync(join(dir, 'g2-both.md'), '---\ntitle: Both\ndate: 2024-03-01\npublished: 2024-02-30\n---\nText.');
@@ -292,8 +383,10 @@ describe('reading a folder of Markdown posts', () => {
   it('names the frontmatter settings a post has no place for, and none it reads (#2790)', async () => {
     const source = await readMarkdownFolder(
       mdFolder({
-        'a-hugo.md': '+++\ntitle = "Hugo gallery sample"\ndate = "2024-04-04"\ndraft = false\ncustom_owner = "ARCHIVE_OWNER_KEEP"\n+++\n{{< gallery >}}\n\nText',
-        'b-jekyll.md': '---\nlayout: post\ntitle: Jekyll\ndate: 2024-04-05\ncustom_owner: ARCHIVE_OWNER_KEEP\nreviewers: [ann, bo]\nmeta:\n  owner: ann\n---\nText',
+        'a-hugo.md':
+          '+++\ntitle = "Hugo gallery sample"\ndate = "2024-04-04"\ndraft = false\ncustom_owner = "ARCHIVE_OWNER_KEEP"\n+++\n{{< gallery >}}\n\nText',
+        'b-jekyll.md':
+          '---\nlayout: post\ntitle: Jekyll\ndate: 2024-04-05\ncustom_owner: ARCHIVE_OWNER_KEEP\nreviewers: [ann, bo]\nmeta:\n  owner: ann\n---\nText',
         // Every name the import reads a setting from, as one generator or another writes it.
         'c-mapped.md': [
           '---',
@@ -339,28 +432,49 @@ describe('reading a folder of Markdown posts', () => {
     const [post] = (
       await readMarkdownFolder(
         mdFolder({
-          'a.md': '+++\ntitle = "Root"\ndate = "2024-04-04"\n[params]\ndraft = true\ntitle = "Not this"\nnote = """\n[fake]\n"""\n[params.social]\nx = 1\n[[credits]]\nname = "A"\n[[credits]]\nname = "B"\n+++\nText'
+          'a.md':
+            '+++\ntitle = "Root"\ndate = "2024-04-04"\n[params]\ndraft = true\ntitle = "Not this"\nnote = """\n[fake]\n"""\n[params.social]\nx = 1\n[[credits]]\nname = "A"\n[[credits]]\nname = "B"\n+++\nText'
         }),
         {}
       )
     ).posts;
-    expect([post.title, post.draft, post.notes]).toEqual(['Root', false, ['Left out its frontmatter settings “params”, “credits”: a post has no place to keep them.']]);
+    expect([post.title, post.draft, post.notes]).toEqual([
+      'Root',
+      false,
+      ['Left out its frontmatter settings “params”, “credits”: a post has no place to keep them.']
+    ]);
     // A value never closed inside a table is the table's: the post's own settings still stand.
-    const [open] = (await readMarkdownFolder(mdFolder({ 'b.md': '+++\ntitle = "Open"\ndate = "2024-04-04"\n[params]\nx = [1,\n+++\nText' }), {})).posts;
-    expect([open.title, open.draft, open.notes]).toEqual(['Open', false, ['Left out its frontmatter setting “params”: a post has no place to keep it.']]);
+    const [open] = (
+      await readMarkdownFolder(mdFolder({ 'b.md': '+++\ntitle = "Open"\ndate = "2024-04-04"\n[params]\nx = [1,\n+++\nText' }), {})
+    ).posts;
+    expect([open.title, open.draft, open.notes]).toEqual([
+      'Open',
+      false,
+      ['Left out its frontmatter setting “params”: a post has no place to keep it.']
+    ]);
   });
 
   it('counts the settings past the first ten, and says no more of one it could not read (#2790)', async () => {
     const long = 'x'.repeat(70);
     const custom = [long, ...Array.from({ length: 11 }, (_, n) => `k${n + 2}`)].map((k) => `${k}: v`).join('\n');
-    const [post] = (await readMarkdownFolder(mdFolder({ 'a.md': `---\ntitle: A\ndate: 2024-04-04\ntwice: 1\nTwice: 2\nparams:\n  x: 1\nParams: other\n${custom}\n---\nText` }), {})).posts;
+    const [post] = (
+      await readMarkdownFolder(
+        mdFolder({ 'a.md': `---\ntitle: A\ndate: 2024-04-04\ntwice: 1\nTwice: 2\nparams:\n  x: 1\nParams: other\n${custom}\n---\nText` }),
+        {}
+      )
+    ).posts;
     const named = [`“${'x'.repeat(60)}…”`, ...Array.from({ length: 9 }, (_, n) => `“k${n + 2}”`)];
     expect(post.notes).toEqual([
       'Some of its settings could not be read (line 5: twice is given twice; line 8: params is given twice).',
       `Left out its frontmatter settings ${named.join(', ')}, and 2 more: a post has no place to keep them.`
     ]);
     // The same in JSON: a nested setting given twice is said once.
-    const [json] = (await readMarkdownFolder(mdFolder({ 'a.md': '{"title": "J", "date": "2024-04-04", "params": {"x": 1}, "Params": "other"}\nText' }), {})).posts;
+    const [json] = (
+      await readMarkdownFolder(
+        mdFolder({ 'a.md': '{"title": "J", "date": "2024-04-04", "params": {"x": 1}, "Params": "other"}\nText' }),
+        {}
+      )
+    ).posts;
     expect(json.notes).toEqual(['Some of its settings could not be read (params is given twice).']);
   });
 
@@ -370,7 +484,10 @@ describe('reading a folder of Markdown posts', () => {
     writeFileSync(join(outside, 'secret.jpg'), 'secret');
     symlinkSync(join(outside, 'secret.jpg'), join(dir, 'images', 'linked.jpg'));
     symlinkSync(outside, join(dir, 'elsewhere'));
-    writeFileSync(join(dir, 'escape.md'), `---\ntitle: Escape\ndate: 2019-01-01\n---\n![a](../${basename(outside)}/secret.jpg) ![b](images/linked.jpg) ![c](elsewhere/secret.jpg) ![d](%2e%2e/x.jpg) ![e](file:///etc/hosts) ![f](https://example.com/x.jpg)`);
+    writeFileSync(
+      join(dir, 'escape.md'),
+      `---\ntitle: Escape\ndate: 2019-01-01\n---\n![a](../${basename(outside)}/secret.jpg) ![b](images/linked.jpg) ![c](elsewhere/secret.jpg) ![d](%2e%2e/x.jpg) ![e](file:///etc/hosts) ![f](https://example.com/x.jpg)`
+    );
     const source = await readMarkdownFolder(dir, {});
     const escape = source.posts.find((p) => p.title === 'Escape')!;
     const keys = escape.body.flatMap((b) => ('assetId' in b ? [b.assetId] : []));
@@ -400,30 +517,73 @@ describe('reading a folder of Markdown posts', () => {
   });
 
   it('reads YAML and TOML frontmatter, passing over what it does not need', () => {
-    expect(readFrontmatter('---\ntitle: \'It\'\'s here\'\ndraft: false\ntags: [a, "b, c"]\nlist:\n- x\n- y\nnested:\n  a: 1\nsummary: >\n  one\n  two\n---\nBody').data).toEqual({ title: "It's here", draft: false, tags: ['a', 'b, c'], list: ['x', 'y'], summary: 'one two' });
+    expect(
+      readFrontmatter(
+        "---\ntitle: 'It''s here'\ndraft: false\ntags: [a, \"b, c\"]\nlist:\n- x\n- y\nnested:\n  a: 1\nsummary: >\n  one\n  two\n---\nBody"
+      ).data
+    ).toEqual({ title: "It's here", draft: false, tags: ['a', 'b, c'], list: ['x', 'y'], summary: 'one two' });
     const twice = readFrontmatter('---\ntitle: a\ntitle: b\n---\n');
     expect(twice.problems).toEqual(['line 3: title is given twice']);
     expect([twice.data.title, twice.unreadable]).toEqual(['a', ['title']]);
     expect(readFrontmatter('---\nnote: |\n  one\n  two\n---\n').data.note).toBe('one\ntwo');
-    expect(readFrontmatter('+++\ntitle = "T"\ndraft = true\n[params]\nx = 1\n+++\nB')).toEqual({ data: { title: 'T', draft: true }, problems: [], unreadable: [], skipped: ['params'], body: 'B' });
+    expect(readFrontmatter('+++\ntitle = "T"\ndraft = true\n[params]\nx = 1\n+++\nB')).toEqual({
+      data: { title: 'T', draft: true },
+      problems: [],
+      unreadable: [],
+      skipped: ['params'],
+      body: 'B'
+    });
     expect(readFrontmatter('No settings').body).toBe('No settings');
   });
 
   it('reads lists written over several lines, with trailing commas and comments (#2181)', () => {
-    const toml = readFrontmatter('+++\ntags = [ # the topics\n  "hugo",\n  # another\n  "a ] # b", # said\n  \'c\',\n]\ncategories = [\n"News"]\ndraft = true\n+++\nB');
-    expect(toml).toEqual({ data: { tags: ['hugo', 'a ] # b', 'c'], categories: ['News'], draft: true }, problems: [], unreadable: [], body: 'B' });
-    const yaml = readFrontmatter('---\ntags: [\n  hugo,  # said\n  # another\n  "static, sites",\n  C#,\n  it\'s,\n]\nkeywords: [a,\n  b]\ndraft: true\n---\nB');
-    expect(yaml).toEqual({ data: { tags: ['hugo', 'static, sites', 'C#', "it's"], keywords: ['a', 'b'], draft: true }, problems: [], unreadable: [], body: 'B' });
+    const toml = readFrontmatter(
+      '+++\ntags = [ # the topics\n  "hugo",\n  # another\n  "a ] # b", # said\n  \'c\',\n]\ncategories = [\n"News"]\ndraft = true\n+++\nB'
+    );
+    expect(toml).toEqual({
+      data: { tags: ['hugo', 'a ] # b', 'c'], categories: ['News'], draft: true },
+      problems: [],
+      unreadable: [],
+      body: 'B'
+    });
+    const yaml = readFrontmatter(
+      '---\ntags: [\n  hugo,  # said\n  # another\n  "static, sites",\n  C#,\n  it\'s,\n]\nkeywords: [a,\n  b]\ndraft: true\n---\nB'
+    );
+    expect(yaml).toEqual({
+      data: { tags: ['hugo', 'static, sites', 'C#', "it's"], keywords: ['a', 'b'], draft: true },
+      problems: [],
+      unreadable: [],
+      body: 'B'
+    });
   });
 
   it('reads TOML text written over several lines (#2181)', () => {
-    const fm = readFrontmatter('+++\nsummary = """\nA "quoted"\\tword, \\\n    run on.\n[not a table]\ndraft = false\n""" # said\nnote = \'\'\'\nC:\\new\n# kept\n\'\'\'\none = """in "quotes\\""""\ndraft = true\n+++\nB');
-    expect(fm).toEqual({ data: { summary: 'A "quoted"\tword, run on.\n[not a table]\ndraft = false\n', note: 'C:\\new\n# kept\n', one: 'in "quotes"', draft: true }, problems: [], unreadable: [], body: 'B' });
+    const fm = readFrontmatter(
+      '+++\nsummary = """\nA "quoted"\\tword, \\\n    run on.\n[not a table]\ndraft = false\n""" # said\nnote = \'\'\'\nC:\\new\n# kept\n\'\'\'\none = """in "quotes\\""""\ndraft = true\n+++\nB'
+    );
+    expect(fm).toEqual({
+      data: {
+        summary: 'A "quoted"\tword, run on.\n[not a table]\ndraft = false\n',
+        note: 'C:\\new\n# kept\n',
+        one: 'in "quotes"',
+        draft: true
+      },
+      problems: [],
+      unreadable: [],
+      body: 'B'
+    });
   });
 
   it('never takes a draft setting from inside, or loses one after, a value that is never closed (#2181)', () => {
     // A setting where an item should be, or the end of the settings: neither list is closed, whatever follows.
-    for (const text of ['+++\ntags = [\n"a",\ndraft = false\n]\n+++\n', '+++\ntags = [[\ndraft = false\n]]\n+++\n', '+++\ntags = [\n"a",\n+++\n', '---\ntags: [a,\ndraft: false,\n---\n', '---\ntags: [a,\nother: value\n]\n---\n', '+++\ntags = {\ndraft = false\n]\n+++\n']) {
+    for (const text of [
+      '+++\ntags = [\n"a",\ndraft = false\n]\n+++\n',
+      '+++\ntags = [[\ndraft = false\n]]\n+++\n',
+      '+++\ntags = [\n"a",\n+++\n',
+      '---\ntags: [a,\ndraft: false,\n---\n',
+      '---\ntags: [a,\nother: value\n]\n---\n',
+      '+++\ntags = {\ndraft = false\n]\n+++\n'
+    ]) {
       const fm = readFrontmatter(text);
       expect([fm.data, fm.unreadable], text).toEqual([{}, ['tags', 'draft', 'published']]);
     }
@@ -443,15 +603,28 @@ describe('reading a folder of Markdown posts', () => {
   });
 
   it('keeps the draft setting around quotes, tags and tables inside a value (#2181)', () => {
-    for (const value of ['[\n  """\ndraft = false\n[example]\n""",\n]', '[\n  { label = "]" },\n  [1, 2],\n]', '{ lines = [\n  [1, 2],\n] }', '{ example = """\n[hidden]\n""" }', '{\n  a = 1,\n}']) {
+    for (const value of [
+      '[\n  """\ndraft = false\n[example]\n""",\n]',
+      '[\n  { label = "]" },\n  [1, 2],\n]',
+      '{ lines = [\n  [1, 2],\n] }',
+      '{ example = """\n[hidden]\n""" }',
+      '{\n  a = 1,\n}'
+    ]) {
       expect(readFrontmatter(`+++\nmeta = ${value}\ndraft = true\n+++\n`).data, value).toEqual({ draft: true });
     }
     expect(readFrontmatter('+++\nmeta = { outer."{key" = "text" }\ndraft = true\nother."}key" = 1\n+++\n').data).toEqual({ draft: true });
     expect(readFrontmatter('+++\nsummary = """a\u2028b\n[example]\n"""\ndraft = true\n+++\n').data.draft).toBe(true);
     expect(readFrontmatter('+++\ndraft = {}\n+++\n').unreadable).toEqual(['draft']);
-    for (const name of ['1', '""', '"a\\"b"']) expect(readFrontmatter(`+++\n${name} = """\n[example]\n"""\ndraft = true\n+++\n`).data, name).toEqual({ draft: true });
-    expect(readFrontmatter('+++\nsummary = """before \\""" after"""\ntags = [\n  "a",# ] said\n  "b",\n]# closing\n+++\n').data).toEqual({ summary: 'before """ after', tags: ['a', 'b'] });
-    expect(readFrontmatter('---\ntags: ["a\\" ]", \'it\'\'s ] # fine\', !!str "c [ d"]\ndraft: true\ntail: g]\n---\n').data).toMatchObject({ tags: ['a" ]', "it's ] # fine", 'c [ d'], draft: true });
+    for (const name of ['1', '""', '"a\\"b"'])
+      expect(readFrontmatter(`+++\n${name} = """\n[example]\n"""\ndraft = true\n+++\n`).data, name).toEqual({ draft: true });
+    expect(readFrontmatter('+++\nsummary = """before \\""" after"""\ntags = [\n  "a",# ] said\n  "b",\n]# closing\n+++\n').data).toEqual({
+      summary: 'before """ after',
+      tags: ['a', 'b']
+    });
+    expect(readFrontmatter('---\ntags: ["a\\" ]", \'it\'\'s ] # fine\', !!str "c [ d"]\ndraft: true\ntail: g]\n---\n').data).toMatchObject({
+      tags: ['a" ]', "it's ] # fine", 'c [ d'],
+      draft: true
+    });
     // An anchored item is not read, and its quoted bracket still is not the list's.
     expect(readFrontmatter('---\ntags: [&e "f ["]\ndraft: true\ntail: g]\n---\n').data).toEqual({ draft: true, tail: 'g]' });
     const odd = readFrontmatter('+++\npublished = """2025-04-12""" junk\n+++\n');
@@ -466,7 +639,12 @@ describe('reading a folder of Markdown posts', () => {
   it('reads JavaScript front matter’s plain values without running it (#3657)', () => {
     // Declarations, without semicolons, after a pattern holding brackets and quotes; under either name for the language.
     for (const fence of ['---js', '---javascript', '--- js']) {
-      expect(readFrontmatter(`${fence}\nconst re = /[),;}'"]/g\nexport const title = \`It's "here"\`\nlet date = new Date("2023-01-23"), draft = false\nvar tags = ["a", 'b', ""]\nconst order = -2\nconst nothing = null\n---\nBody`), fence).toEqual({
+      expect(
+        readFrontmatter(
+          `${fence}\nconst re = /[),;}'"]/g\nexport const title = \`It's "here"\`\nlet date = new Date("2023-01-23"), draft = false\nvar tags = ["a", 'b', ""]\nconst order = -2\nconst nothing = null\n---\nBody`
+        ),
+        fence
+      ).toEqual({
         data: { title: 'It\'s "here"', date: '2023-01-23', draft: false, tags: ['a', 'b'], order: '-2' },
         problems: ['its re is set by JavaScript the import can’t read'],
         unreadable: ['re'],
@@ -475,7 +653,11 @@ describe('reading a folder of Markdown posts', () => {
       });
     }
     // An object literal: a method, a value worked out, a nested one, a quoted name.
-    expect(readFrontmatter('---js\n// The post\n{\n  "title": "Object",\n  permalink(data) { data.page.x = 1; return "/x/"; },\n  date: `${2023}-01-01`,\n  eleventyNavigation: { key: "Home" },\n  draft: true,\n}\n---\n')).toEqual({
+    expect(
+      readFrontmatter(
+        '---js\n// The post\n{\n  "title": "Object",\n  permalink(data) { data.page.x = 1; return "/x/"; },\n  date: `${2023}-01-01`,\n  eleventyNavigation: { key: "Home" },\n  draft: true,\n}\n---\n'
+      )
+    ).toEqual({
       data: { title: 'Object', draft: true },
       problems: ['its permalink is set by JavaScript the import can’t read', 'its date is set by JavaScript the import can’t read'],
       unreadable: ['permalink', 'date', 'eleventynavigation'],
@@ -494,47 +676,109 @@ describe('reading a folder of Markdown posts', () => {
     ];
     for (const code of changing) {
       const fm = readFrontmatter(`---js\n${code}\n---\nBody`);
-      expect([fm.data.draft, fm.unreadable.includes('draft'), fm.script?.includes('draft'), fm.problems.at(-1), fm.body], code).toEqual([undefined, true, true, 'it runs JavaScript that could change its settings', 'Body']);
+      expect([fm.data.draft, fm.unreadable.includes('draft'), fm.script?.includes('draft'), fm.problems.at(-1), fm.body], code).toEqual([
+        undefined,
+        true,
+        true,
+        'it runs JavaScript that could change its settings',
+        'Body'
+      ]);
     }
-    const stale = readFrontmatter('---js\nconst date = "2024-01-01";\nconst draft = false;\nlet title = "Before";\nconst tags = ["a"];\ntags[0] = "b";\ntitle = "After";\n---\n');
-    expect([stale.data, stale.script]).toEqual([{ date: '2024-01-01', draft: false }, ['title', 'tags', 'published', 'pubdate', 'publishdate', 'published_at']]);
+    const stale = readFrontmatter(
+      '---js\nconst date = "2024-01-01";\nconst draft = false;\nlet title = "Before";\nconst tags = ["a"];\ntags[0] = "b";\ntitle = "After";\n---\n'
+    );
+    expect([stale.data, stale.script]).toEqual([
+      { date: '2024-01-01', draft: false },
+      ['title', 'tags', 'published', 'pubdate', 'publishdate', 'published_at']
+    ]);
     // A setting declared without a value, or under another spelling, or by a pattern, is no surer.
-    expect(readFrontmatter('---js\nlet date;\ndate = "2099-01-01";\nconst draft = false;\nconst published = true;\n---\n').script).toContain('date');
+    expect(
+      readFrontmatter('---js\nlet date;\ndate = "2099-01-01";\nconst draft = false;\nconst published = true;\n---\n').script
+    ).toContain('date');
     expect(readFrontmatter('---js\nconst { draft } = { draft: true };\nconst Draft = false;\n---\n').unreadable).toContain('draft');
     // Code that runs may change a list or a Date, even a const one, but not a const's plain text.
-    const runs = readFrontmatter('---js\nconst title = "T";\nconst tags = ["a"];\nconst date = new Date("2020-01-01");\nconst draft = false;\nconst first = (tags[0] = "b", date.setUTCFullYear(2099));\n---\n');
-    expect([runs.data, runs.script]).toEqual([{ title: 'T', draft: false }, ['first', 'tags', 'date', 'published', 'pubdate', 'publishdate', 'published_at']]);
+    const runs = readFrontmatter(
+      '---js\nconst title = "T";\nconst tags = ["a"];\nconst date = new Date("2020-01-01");\nconst draft = false;\nconst first = (tags[0] = "b", date.setUTCFullYear(2099));\n---\n'
+    );
+    expect([runs.data, runs.script]).toEqual([
+      { title: 'T', draft: false },
+      ['first', 'tags', 'date', 'published', 'pubdate', 'publishdate', 'published_at']
+    ]);
     // So may a getter run by taking a value apart, or a name worked out.
-    for (const code of ['let draft = false;\nconst { title } = { get title() { draft = true; return "T"; } };', 'let draft = false;\nconst o = { [key()]: 1 };', 'let draft = false;\nconst x = delete globalThis.y;']) {
+    for (const code of [
+      'let draft = false;\nconst { title } = { get title() { draft = true; return "T"; } };',
+      'let draft = false;\nconst o = { [key()]: 1 };',
+      'let draft = false;\nconst x = delete globalThis.y;'
+    ]) {
       expect(readFrontmatter(`---js\n${code}\n---\n`).unreadable, code).toContain('draft');
     }
-    expect(readFrontmatter('---js\nconst tags = ["a"];\nconst f = () => { tags[0] = "b"; };\nconst x = f();\n---\n').unreadable).toContain('tags');
+    expect(readFrontmatter('---js\nconst tags = ["a"];\nconst f = () => { tags[0] = "b"; };\nconst x = f();\n---\n').unreadable).toContain(
+      'tags'
+    );
     // A spread may give again what was written beside it.
-    expect(readFrontmatter('---js\n{ title: "T", published: true, ...more }\n---\n').unreadable).toEqual(['title', 'published', 'draft', 'date', 'pubdate', 'publishdate', 'published_at']);
+    expect(readFrontmatter('---js\n{ title: "T", published: true, ...more }\n---\n').unreadable).toEqual([
+      'title',
+      'published',
+      'draft',
+      'date',
+      'pubdate',
+      'publishdate',
+      'published_at'
+    ]);
     // Code that runs leaves a const's plain value sure.
-    expect(readFrontmatter('---js\nconst draft = false;\nconst title = String("T");\nconst permalink = (data) => { data.x = 1; return "/x/"; };\n---\n').data).toEqual({ draft: false });
+    expect(
+      readFrontmatter(
+        '---js\nconst draft = false;\nconst title = String("T");\nconst permalink = (data) => { data.x = 1; return "/x/"; };\n---\n'
+      ).data
+    ).toEqual({ draft: false });
     // A function only defined never runs: what it would change stays sure.
-    expect(readFrontmatter('---js\nlet draft = false;\nconst tags = ["a"];\nconst permalink = (data) => { draft = true; data.x = 1; };\n---\n').data).toEqual({ draft: false, tags: ['a'] });
+    expect(
+      readFrontmatter('---js\nlet draft = false;\nconst tags = ["a"];\nconst permalink = (data) => { draft = true; data.x = 1; };\n---\n')
+        .data
+    ).toEqual({ draft: false, tags: ['a'] });
     // Only the language's own `Date` and `undefined`, and a date JavaScript reads as one.
-    expect(readFrontmatter('---js\nconst undefined = true;\nconst draft = undefined;\nconst Date = class {};\nconst date = new Date("2024-01-01");\nconst publishDate = new globalThis.Date("2024-01-01oops");\n---\n').unreadable).toEqual(expect.arrayContaining(['draft', 'date', 'publishdate']));
-    for (const text of ['2024-01-01oops', 'January 1, 2099']) expect(readFrontmatter(`---js\nconst publishDate = new Date("${text}");\n---\n`).unreadable, text).toEqual(['publishdate']);
-    expect(readFrontmatter('---js\nimport { flag as undefined } from "./settings.js";\nconst draft = undefined;\n---\n').unreadable).toContain('draft');
+    expect(
+      readFrontmatter(
+        '---js\nconst undefined = true;\nconst draft = undefined;\nconst Date = class {};\nconst date = new Date("2024-01-01");\nconst publishDate = new globalThis.Date("2024-01-01oops");\n---\n'
+      ).unreadable
+    ).toEqual(expect.arrayContaining(['draft', 'date', 'publishdate']));
+    for (const text of ['2024-01-01oops', 'January 1, 2099'])
+      expect(readFrontmatter(`---js\nconst publishDate = new Date("${text}");\n---\n`).unreadable, text).toEqual(['publishdate']);
+    expect(
+      readFrontmatter('---js\nimport { flag as undefined } from "./settings.js";\nconst draft = undefined;\n---\n').unreadable
+    ).toContain('draft');
     // An object, whole: a semicolon may end it, more code may not; a block of code after a comment is no object.
     expect(readFrontmatter('---js\n{ title: "T", draft: true };\n---\n').data).toEqual({ title: 'T', draft: true });
     expect(readFrontmatter('---js\n/* the post */ { title: "T", draft: true }; // said\n---\n').data).toEqual({ title: 'T', draft: true });
-    expect(readFrontmatter('---js\n{ date: "2020-01-01", draft: false }); const draft = true; ({\n---\nBody')).toMatchObject({ data: {}, unreadable: ['draft', 'published'], body: 'Body' });
-    expect(readFrontmatter('---js\n// a note\n{ let local = 1; }\nconst title = "After a block";\n---\n').data).toEqual({ title: 'After a block' });
+    expect(readFrontmatter('---js\n{ date: "2020-01-01", draft: false }); const draft = true; ({\n---\nBody')).toMatchObject({
+      data: {},
+      unreadable: ['draft', 'published'],
+      body: 'Body'
+    });
+    expect(readFrontmatter('---js\n// a note\n{ let local = 1; }\nconst title = "After a block";\n---\n').data).toEqual({
+      title: 'After a block'
+    });
     expect(readFrontmatter('---js\n/* h */ { date: "2020-01-01" }; // note\u2028const draft = true\n---\n').data.draft).toBe(true);
     expect(readFrontmatter('---js\n{ date: "2020-01-01", date: new Date(2099, 0, 1) }\n---\n').script).toEqual(['date']);
-    for (const text of ['2099-02-30', '2020-01-01T12:00:00Z ']) expect(readFrontmatter(`---js\nconst date = new Date("${text}");\n---\n`).unreadable, text).toEqual(['date']);
+    for (const text of ['2099-02-30', '2020-01-01T12:00:00Z '])
+      expect(readFrontmatter(`---js\nconst date = new Date("${text}");\n---\n`).unreadable, text).toEqual(['date']);
     expect(readFrontmatter('---js\n{ date: "2020-01-01", date: null }\n---\n').unreadable).toEqual(['date']);
-    expect(readFrontmatter(`---js\nconst tags = [${'"a",'.repeat(150000)}];\nconst x = f();\n---\n`).problems).not.toContain('its settings are JavaScript the import can’t read');
+    expect(readFrontmatter(`---js\nconst tags = [${'"a",'.repeat(150000)}];\nconst x = f();\n---\n`).problems).not.toContain(
+      'its settings are JavaScript the import can’t read'
+    );
     // Plain text, a template or a pattern, beside a function only defined, runs nothing.
-    expect(readFrontmatter('---js\nconst title = `T`;\nconst re = /x/;\nlet tags = ["a"];\nconst permalink = (data) => { data.x = 1; tags = []; };\n---\n').data).toEqual({ title: 'T', tags: ['a'] });
+    expect(
+      readFrontmatter(
+        '---js\nconst title = `T`;\nconst re = /x/;\nlet tags = ["a"];\nconst permalink = (data) => { data.x = 1; tags = []; };\n---\n'
+      ).data
+    ).toEqual({ title: 'T', tags: ['a'] });
     // It ends at the first line opening with `---`, the rest of that line being text; an indented one is the code's.
     expect(readFrontmatter('---js\nconst title = "T";\n--- Lead paragraph\n\n---\n').body).toBe(' Lead paragraph\n\n---\n');
     expect(readFrontmatter('---js\nconst title = "T";\n---    [example]: /path\n').body).toBe('    [example]: /path\n');
-    expect(readFrontmatter('---js\nconst summary = `one\n  ---\ntwo`;\n---\nBody')).toMatchObject({ data: { summary: 'one\n  ---\ntwo' }, body: 'Body' });
+    expect(readFrontmatter('---js\nconst summary = `one\n  ---\ntwo`;\n---\nBody')).toMatchObject({
+      data: { summary: 'one\n  ---\ntwo' },
+      body: 'Body'
+    });
     // Nothing in it ever runs, and no depth of code stops the import.
     const g = globalThis as { spy3657?: () => string };
     let calls = 0;
@@ -546,14 +790,22 @@ describe('reading a folder of Markdown posts', () => {
     } finally {
       delete g.spy3657;
     }
-    expect(readFrontmatter(`---js\nconst title = "T";\nconst deep = data${'.x'.repeat(20000)};\n---\nBody`)).toMatchObject({ data: { title: 'T' }, script: ['deep', 'draft', 'published', 'date', 'pubdate', 'publishdate', 'published_at'], body: 'Body' });
+    expect(readFrontmatter(`---js\nconst title = "T";\nconst deep = data${'.x'.repeat(20000)};\n---\nBody`)).toMatchObject({
+      data: { title: 'T' },
+      script: ['deep', 'draft', 'published', 'date', 'pubdate', 'publishdate', 'published_at'],
+      body: 'Body'
+    });
     const twice = readFrontmatter('---js\nconst title = "a";\nvar Title = "b";\n---\n');
     expect([twice.data, twice.unreadable, twice.problems]).toEqual([{}, ['title'], ['title is given twice']]);
     expect(readFrontmatter('---js\n{ title: null, Title: "ok" }\n---\n').data).toEqual({ title: 'ok' });
   });
 
   it('reads the Markdown posts use', () => {
-    expect(markdownToHtml('Para *em* and __strong__ and snake_case_name.\n\n- a\n  - nested\n- b\n\n```\n<b>code</b>\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |')).toBe(
+    expect(
+      markdownToHtml(
+        'Para *em* and __strong__ and snake_case_name.\n\n- a\n  - nested\n- b\n\n```\n<b>code</b>\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |'
+      )
+    ).toBe(
       '<p>Para <em>em</em> and <strong>strong</strong> and snake_case_name.</p>\n<ul><li>a\n<ul><li>nested</li></ul></li><li>b</li></ul>\n<pre>&lt;b&gt;code&lt;/b&gt;</pre>\n<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>'
     );
     expect(markdownToHtml('[ref link][r]\n\n[r]: https://example.com/r')).toBe('<p><a href="https://example.com/r">ref link</a></p>');
@@ -580,7 +832,12 @@ describe('planning an import', () => {
     expect(winter.terms).toEqual({ categories: ['news', 'workshops'], tags: ['bread'] });
     expect(winter.featuredImage).toBe('a_img1');
     expect(winter.excerpt).toBe('A hands-on bread workshop.');
-    expect(winter.body.find((b) => b.type === 'image')).toEqual({ type: 'image', assetId: 'a_img0', alt: 'A fresh loaf', caption: 'Fresh from the oven' });
+    expect(winter.body.find((b) => b.type === 'image')).toEqual({
+      type: 'image',
+      assetId: 'a_img0',
+      alt: 'A fresh loaf',
+      caption: 'Fresh from the oven'
+    });
     // Links between imported posts go to their entries, each way.
     expect(JSON.stringify(winter.body)).toContain(`{"type":"entry","target":"${spring.id}"}`);
     expect(JSON.stringify(spring.body)).toContain(`{"type":"entry","target":"${winter.id}"}`);
@@ -603,12 +860,38 @@ describe('planning an import', () => {
     ]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The draft's missing picture is left out and said.
-    expect(plan.missing).toEqual([{ post: 'Summer plans', key: 'wp:14', picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }]);
+    expect(plan.missing).toEqual([
+      {
+        post: 'Summer plans',
+        key: 'wp:14',
+        picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg',
+        ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg',
+        problem: 'it is not in the chosen folder',
+        notFound: true,
+        download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg'
+      }
+    ]);
     const preview = postImportPreview('r1', plan);
     // Offered for downloading, from the old site alone (#2131).
     expect(preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 });
-    expect(preview).toMatchObject({ id: 'r1', kind: 'wordpress', source: 'export.xml', pictures: 3, redirects: 2, archiveRedirects: { kept: 4, pending: 0, lost: [] }, newTerms: { categories: ['News', 'Workshops'], tags: ['Bread'] }, problems: [] });
-    expect(preview.posts[0]).toMatchObject({ title: 'Winter workshop & tasting', route: '/blog/winter-workshop/', redirectFrom: '/2019/03/winter-workshop/', pictures: 2, categories: ['News', 'Workshops'], tags: ['Bread'] });
+    expect(preview).toMatchObject({
+      id: 'r1',
+      kind: 'wordpress',
+      source: 'export.xml',
+      pictures: 3,
+      redirects: 2,
+      archiveRedirects: { kept: 4, pending: 0, lost: [] },
+      newTerms: { categories: ['News', 'Workshops'], tags: ['Bread'] },
+      problems: []
+    });
+    expect(preview.posts[0]).toMatchObject({
+      title: 'Winter workshop & tasting',
+      route: '/blog/winter-workshop/',
+      redirectFrom: '/2019/03/winter-workshop/',
+      pictures: 2,
+      categories: ['News', 'Workshops'],
+      tags: ['Bread']
+    });
     expect(preview.posts[2].notes).toContain('A picture it shows was not found in the chosen folder, so it was left out.');
   });
 
@@ -617,7 +900,12 @@ describe('planning an import', () => {
     const first = commit(site(), source).after;
     // Another site's posts with the same addresses, into a project that already has these and a page at one old address.
     const s = structuredClone(first);
-    const other = { ...source, site: 'https://other.example', siteKey: 'https://other.example', posts: source.posts.map((p) => ({ ...p, oldPath: p.oldPath === '/2019/04/spring-menu/' ? '/about/' : p.oldPath })) };
+    const other = {
+      ...source,
+      site: 'https://other.example',
+      siteKey: 'https://other.example',
+      posts: source.posts.map((p) => ({ ...p, oldPath: p.oldPath === '/2019/04/spring-menu/' ? '/about/' : p.oldPath }))
+    };
     const { plan, after } = commit(s, other);
     expect(plan.collection.create).toBe(false);
     expect(plan.posts.some((p) => p.existing)).toBe(false);
@@ -626,7 +914,9 @@ describe('planning an import', () => {
       ['spring-menu-2', 'spring-menu'],
       ['summer-plans-2', 'summer-plans']
     ]);
-    expect(plan.posts[0].notes).toContain('Its old address (/2019/03/winter-workshop/) can’t keep working, because it is already the old address of “Winter workshop & tasting”.');
+    expect(plan.posts[0].notes).toContain(
+      'Its old address (/2019/03/winter-workshop/) can’t keep working, because it is already the old address of “Winter workshop & tasting”.'
+    );
     expect(plan.posts[1].notes).toContain('Its old address (/about/) can’t keep working, because it is the address of the page “About”.');
     expect(plan.taxonomies).toBeNull();
     expect(Object.keys(after.collections.posts.entries)).toHaveLength(6);
@@ -646,7 +936,9 @@ describe('planning an import', () => {
     ]);
     const plan = planPostImport(first, await readWordPress(join(dir, 'export.xml'), {}), '2026-11-24');
     expect(plan.problems).toEqual([]);
-    expect(plan.posts.map((p) => [p.title, !!p.existing, p.entryId, p.route])).toEqual(entries.map((e) => [e.title, true, e.id, `/blog/${e.slug}/`]));
+    expect(plan.posts.map((p) => [p.title, !!p.existing, p.entryId, p.route])).toEqual(
+      entries.map((e) => [e.title, true, e.id, `/blog/${e.slug}/`])
+    );
     expect(plan.posts.flatMap((p) => p.notes.filter((n) => /old address/.test(n)))).toEqual([]);
     expect(plan.posts.map((p) => p.wantedSlug)).toEqual([undefined, undefined, undefined]);
     const skip = selectPlan(plan, 'skip');
@@ -661,7 +953,15 @@ describe('planning an import', () => {
     checkPlan(first, update);
     expect(update.problems).toEqual([]);
     const preview = postImportPreview('r2', plan);
-    expect(preview).toMatchObject({ existing: 3, pictures: 0, missing: [], newTerms: { categories: [], tags: [] }, redirects: 0, redirectsLost: 0, problems: [] });
+    expect(preview).toMatchObject({
+      existing: 3,
+      pictures: 0,
+      missing: [],
+      newTerms: { categories: [], tags: [] },
+      redirects: 0,
+      redirectsLost: 0,
+      problems: []
+    });
     expect(preview.posts.map((p) => p.existing)).toEqual([true, true, true]);
     expect(preview.update).toMatchObject({ pictures: 3, problems: [] });
   });
@@ -674,7 +974,9 @@ describe('planning an import', () => {
     const plan = planPostImport(first, await readMarkdownFolder(dir, pages(first)), '2026-11-24');
     expect(plan.problems).toEqual([]);
     // Every post is the entry it was imported as before, at its own address: none comes in again with a numbered slug.
-    expect(plan.posts.map((p) => [p.title, !!p.existing, p.entryId, p.route])).toEqual(entries.map((e) => [e.title, true, e.id, `/blog/${e.slug}/`]));
+    expect(plan.posts.map((p) => [p.title, !!p.existing, p.entryId, p.route])).toEqual(
+      entries.map((e) => [e.title, true, e.id, `/blog/${e.slug}/`])
+    );
     expect(plan.posts.map((p) => p.wantedSlug)).toEqual(entries.map(() => undefined));
     expect(postImportPreview('r2', plan)).toMatchObject({ kind: 'markdown', existing: entries.length, update: { posts: entries.length } });
     expect(selectPlan(plan, 'skip').posts).toEqual([]);
@@ -693,8 +995,15 @@ describe('planning an import', () => {
   });
 
   it('knows a Markdown post by its file in that folder only, and puts a corrected file over its entry (#2241)', async () => {
-    const latin = Buffer.concat([Buffer.from('---\ntitle: Latin notes\ndate: 2024-01-01\n---\nCaf'), Buffer.from([0xe9]), Buffer.from('.')]);
-    const files = { 'content/posts/latin-notes.md': '', 'content/posts/zero-copy-io.md': '---\ntitle: Zero-copy IO\ndate: 2024-01-02\n---\nFast.' };
+    const latin = Buffer.concat([
+      Buffer.from('---\ntitle: Latin notes\ndate: 2024-01-01\n---\nCaf'),
+      Buffer.from([0xe9]),
+      Buffer.from('.')
+    ]);
+    const files = {
+      'content/posts/latin-notes.md': '',
+      'content/posts/zero-copy-io.md': '---\ntitle: Zero-copy IO\ndate: 2024-01-02\n---\nFast.'
+    };
     const dir = mdFolder(files);
     writeFileSync(join(dir, 'content/posts/latin-notes.md'), latin);
     const { after: first } = commit(site(), await readMarkdownFolder(dir, {}));
@@ -708,7 +1017,9 @@ describe('planning an import', () => {
     // The same folder chosen through a link to it is the same folder.
     const alias = join(scratch, `alias-${basename(dir)}`);
     symlinkSync(dir, alias);
-    expect(planPostImport(first, await readMarkdownFolder(alias, {}), '2026-11-24').posts.map((p) => p.entryId)).toEqual(entries.map((e) => e.id));
+    expect(planPostImport(first, await readMarkdownFolder(alias, {}), '2026-11-24').posts.map((p) => p.entryId)).toEqual(
+      entries.map((e) => e.id)
+    );
     // Another folder with the same files is another source: its posts are new, beside the first folder's.
     const other = mdFolder(files);
     writeFileSync(join(other, 'content/posts/latin-notes.md'), latin);
@@ -719,13 +1030,19 @@ describe('planning an import', () => {
     ]);
     // The file saved as UTF-8, as its note asks, and imported again, with a new title and slug: it is known by its file,
     // and put over its own entry, which keeps its address.
-    writeFileSync(join(dir, 'content/posts/latin-notes.md'), '---\ntitle: Notes in Latin-1\nslug: notes-latin\ndate: 2024-01-01\n---\nCafé.');
+    writeFileSync(
+      join(dir, 'content/posts/latin-notes.md'),
+      '---\ntitle: Notes in Latin-1\nslug: notes-latin\ndate: 2024-01-01\n---\nCafé.'
+    );
     const { after } = commit(structuredClone(first), await readMarkdownFolder(dir, {}), 'update');
     expect(Object.keys(after.collections.posts.entries)).toEqual(entries.map((e) => e.id));
     const fixed = after.collections.posts.entries[entries[0].id];
     expect([fixed.title, fixed.slug, text(fixed.body)]).toEqual(['Notes in Latin-1', 'latin-notes', ['Café.']]);
     // A file whose text can't be read this time never empties its entry.
-    writeFileSync(join(dir, 'content/posts/zero-copy-io.md'), `---\ntitle: Zero-copy IO\ndate: 2024-01-02\n---\n${'[x][r] '.repeat(60_000)}\n\n[r]: https://example.org/${'a'.repeat(2000)}`);
+    writeFileSync(
+      join(dir, 'content/posts/zero-copy-io.md'),
+      `---\ntitle: Zero-copy IO\ndate: 2024-01-02\n---\n${'[x][r] '.repeat(60_000)}\n\n[r]: https://example.org/${'a'.repeat(2000)}`
+    );
     const plan = planPostImport(after, await readMarkdownFolder(dir, {}), '2026-11-24');
     expect(plan.posts.map((p) => [p.title, p.existing])).toEqual([
       ['Notes in Latin-1', { draft: false }],
@@ -735,17 +1052,35 @@ describe('planning an import', () => {
   });
 
   it('takes only a folder digest and a relative path in it as where a Markdown post came from (#2241)', async () => {
-    const create = (imported: unknown) => validateOperation({ type: 'entry.create', collectionId: 'posts', entryId: 'en_mdpost1', title: 'Post', imported });
+    const create = (imported: unknown) =>
+      validateOperation({ type: 'entry.create', collectionId: 'posts', entryId: 'en_mdpost1', title: 'Post', imported });
     const folder = '0123456789abcdef01234567';
-    expect(create({ kind: 'markdown', folder, file: 'content/posts/a.md' })).toMatchObject({ ok: true, op: { imported: { kind: 'markdown', folder, file: 'content/posts/a.md' } } });
-    for (const bad of [{ folder: 'nope', file: 'a.md' }, { folder, file: '' }, { folder, file: '../a.md' }, { folder, file: '/a.md' }, { folder, file: 'a\\b.md' }, { folder, file: 'a//b.md' }])
+    expect(create({ kind: 'markdown', folder, file: 'content/posts/a.md' })).toMatchObject({
+      ok: true,
+      op: { imported: { kind: 'markdown', folder, file: 'content/posts/a.md' } }
+    });
+    for (const bad of [
+      { folder: 'nope', file: 'a.md' },
+      { folder, file: '' },
+      { folder, file: '../a.md' },
+      { folder, file: '/a.md' },
+      { folder, file: 'a\\b.md' },
+      { folder, file: 'a//b.md' }
+    ])
       expect(create({ kind: 'markdown', ...bad })).toMatchObject({ ok: false });
     // One damaged by hand is said, and a later import brings its file as a new post.
-    const { after: state } = commit(site(), await readMarkdownFolder(mdFolder({ 'a.md': '---\ntitle: A\ndate: 2024-01-01\n---\nText' }), {}));
+    const { after: state } = commit(
+      site(),
+      await readMarkdownFolder(mdFolder({ 'a.md': '---\ntitle: A\ndate: 2024-01-01\n---\nText' }), {})
+    );
     expect(validateState(state).filter((d) => d.code === 'ENTRY_SOURCE_INVALID')).toEqual([]);
     const [entry] = Object.values(state.collections.posts.entries);
     (entry as { imported?: unknown }).imported = { kind: 'markdown', folder, file: '../a.md' };
-    expect(validateState(state).filter((d) => d.code === 'ENTRY_SOURCE_INVALID').map((d) => d.site)).toEqual(['imported']);
+    expect(
+      validateState(state)
+        .filter((d) => d.code === 'ENTRY_SOURCE_INVALID')
+        .map((d) => d.site)
+    ).toEqual(['imported']);
   });
 
   it('never puts a post whose text could not be read over the one already here', async () => {
@@ -765,7 +1100,10 @@ describe('planning an import', () => {
     const [winter, spring] = Object.values(first.collections.posts.entries);
     expect(winter.featuredImage).toBeDefined();
     // A later export with neither Spring menu nor the Snow day picture Winter's featured picture is.
-    const xml = readFileSync(join(dir, 'export.xml'), 'utf8').replace(/<item>(?:(?!<\/item>)[\s\S])*<title><!\[CDATA\[(?:Spring menu|Snow day)\]\]><\/title>[\s\S]*?<\/item>/g, '');
+    const xml = readFileSync(join(dir, 'export.xml'), 'utf8').replace(
+      /<item>(?:(?!<\/item>)[\s\S])*<title><!\[CDATA\[(?:Spring menu|Snow day)\]\]><\/title>[\s\S]*?<\/item>/g,
+      ''
+    );
     writeFileSync(join(dir, 'later.xml'), xml);
     const source = await readWordPress(join(dir, 'later.xml'), {}, undefined, knownPosts(first));
     expect(source.posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Summer plans']);
@@ -787,7 +1125,19 @@ describe('planning an import', () => {
     const source = await readWordPress(join(dir, 'export.xml'), {});
     // A row with no ID at Winter's old address, read before Winter itself, which has moved.
     source.posts[0].oldPath = '/2019/03/winter-moved/';
-    source.posts.unshift({ key: 'wp:x', from: 'Stray', title: 'Stray', slug: 'stray', date: '2019-01-01', draft: false, categories: [], tags: [], body: [], oldPath: '/2019/03/winter-workshop/', notes: [] });
+    source.posts.unshift({
+      key: 'wp:x',
+      from: 'Stray',
+      title: 'Stray',
+      slug: 'stray',
+      date: '2019-01-01',
+      draft: false,
+      categories: [],
+      tags: [],
+      body: [],
+      oldPath: '/2019/03/winter-workshop/',
+      notes: []
+    });
     const plan = planPostImport(first, source, '2026-11-24');
     expect(plan.posts.map((p) => [p.title, p.existing ? p.entryId : null])).toEqual([
       ['Stray', null],
@@ -799,7 +1149,10 @@ describe('planning an import', () => {
 
   it('never takes a post written in the project, at the address a WordPress post had, for that post', async () => {
     const s = site();
-    const made = applyOperations(s, [{ type: 'collection.create', collectionId: 'posts' }, { type: 'entry.create', collectionId: 'posts', title: 'Our news', slug: 'news', draft: false }]).state;
+    const made = applyOperations(s, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', title: 'Our news', slug: 'news', draft: false }
+    ]).state;
     const source = await readWordPress(join(wordpressFolder(), 'export.xml'), {});
     source.posts[0].oldPath = '/blog/news/';
     const plan = planPostImport(made, source, '2026-11-24');
@@ -818,7 +1171,9 @@ describe('planning an import', () => {
     expect(plan.posts[0].date).toBe(winter.publishedAt);
     expect(plan.posts[0].dateAssigned).toBeUndefined();
     // Winter links to Spring menu, which stays published when skipped, and becomes a draft when updated: said once.
-    expect(plan.posts[0].notes.filter((n) => n.includes('a draft'))).toEqual(['It links to “Spring menu”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.']);
+    expect(plan.posts[0].notes.filter((n) => n.includes('a draft'))).toEqual([
+      'It links to “Spring menu”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.'
+    ]);
     const { after } = commit(structuredClone(first), source, 'update');
     expect(after.collections.posts.entries[winter.id].publishedAt).toBe(winter.publishedAt);
     expect(after.collections.posts.entries[spring.id]).toMatchObject({ publishedAt: '2019-04-09', draft: true });
@@ -840,7 +1195,19 @@ describe('planning an import', () => {
     posts.settings.taxonomies = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`g${i}`, { label: `Group ${i}`, terms: {} }]));
     for (const e of Object.values(posts.entries)) e.terms = {};
     const source = await readWordPress(join(dir, 'export.xml'), {});
-    source.posts.push({ key: 'wp:20', postId: '20', from: 'Autumn', title: 'Autumn', slug: 'autumn', date: '2019-09-01', draft: false, categories: [], tags: [{ label: 'Fresh' }], body: [], notes: [] });
+    source.posts.push({
+      key: 'wp:20',
+      postId: '20',
+      from: 'Autumn',
+      title: 'Autumn',
+      slug: 'autumn',
+      date: '2019-09-01',
+      draft: false,
+      categories: [],
+      tags: [{ label: 'Fresh' }],
+      body: [],
+      notes: []
+    });
     const plan = selectPlan(planPostImport(s, source, '2026-11-24'), 'skip');
     expect(plan.posts.map((p) => [p.title, p.terms])).toEqual([['Autumn', { tags: ['fresh'] }]]);
     expect(Object.keys(plan.taxonomies ?? {})).toContain('tags');
@@ -862,7 +1229,11 @@ describe('planning an import', () => {
   it('links to the posts an export leaves out by ID only within the site’s own installation, never by their address here', async () => {
     const dir = wordpressFolder();
     // The site lives under /a/ on its host.
-    const at = (xml: string) => xml.replace('<wp:base_blog_url>https://riverside.example</wp:base_blog_url>', '<wp:base_blog_url>https://riverside.example/a</wp:base_blog_url>');
+    const at = (xml: string) =>
+      xml.replace(
+        '<wp:base_blog_url>https://riverside.example</wp:base_blog_url>',
+        '<wp:base_blog_url>https://riverside.example/a</wp:base_blog_url>'
+      );
     writeFileSync(join(dir, 'a.xml'), at(readFileSync(join(dir, 'export.xml'), 'utf8')));
     const { after: first } = commit(site(), await readWordPress(join(dir, 'a.xml'), {}));
     const spring = Object.values(first.collections.posts.entries)[1];
@@ -877,7 +1248,9 @@ describe('planning an import', () => {
     expect(await withLink('https://riverside.example/a/?p=13')).toContain(entry);
     expect(await withLink('https://riverside.example/a/index.php?p=13')).toContain(entry);
     // Its query goes with it, as a link to a post the export brings keeps its own.
-    expect(await withLink('https://riverside.example/a/?p=13&amp;utm_source=news')).toContain(`{"type":"entry","target":"${spring.id}","query":"?utm_source=news"}`);
+    expect(await withLink('https://riverside.example/a/?p=13&amp;utm_source=news')).toContain(
+      `{"type":"entry","target":"${spring.id}","query":"?utm_source=news"}`
+    );
     // Another installation on the same host, beside it or under it, has a post 13 of its own.
     expect(await withLink('https://riverside.example/b/?p=13')).not.toContain(entry);
     expect(await withLink('https://riverside.example/a/team/?p=13')).not.toContain(entry);
@@ -900,7 +1273,20 @@ describe('planning an import', () => {
       w.tags = [];
       delete w.excerpt;
       // A post written since, linking to one imported before.
-      source.posts.push({ key: 'wp:20', postId: '20', from: 'Autumn', title: 'Autumn', slug: 'autumn', date: '2019-09-01', draft: false, categories: [{ label: 'Harvest' }], tags: [], body: [{ type: 'p', spans: [{ text: 'See ' }, { text: 'winter', link: { type: 'entry', target: 'post:wp:12' } }] }], oldPath: '/2019/09/autumn/', notes: [] });
+      source.posts.push({
+        key: 'wp:20',
+        postId: '20',
+        from: 'Autumn',
+        title: 'Autumn',
+        slug: 'autumn',
+        date: '2019-09-01',
+        draft: false,
+        categories: [{ label: 'Harvest' }],
+        tags: [],
+        body: [{ type: 'p', spans: [{ text: 'See ' }, { text: 'winter', link: { type: 'entry', target: 'post:wp:12' } }] }],
+        oldPath: '/2019/09/autumn/',
+        notes: []
+      });
       return source;
     };
 
@@ -923,7 +1309,14 @@ describe('planning an import', () => {
     expect(Object.keys(posts.entries)).toHaveLength(4);
     const w = posts.entries[winter.id];
     // The source's own details change; the address, the old address and the draft stay the Builder's.
-    expect([w.title, w.slug, w.draft, w.excerpt, w.terms, text(w.body)]).toEqual(['Winter workshop, revised', winter.slug, false, undefined, { categories: ['news', 'workshops'] }, ['New words.']]);
+    expect([w.title, w.slug, w.draft, w.excerpt, w.terms, text(w.body)]).toEqual([
+      'Winter workshop, revised',
+      winter.slug,
+      false,
+      undefined,
+      { categories: ['news', 'workshops'] },
+      ['New words.']
+    ]);
     expect(w.featuredImage).toBeDefined();
     expect(posts.entries[spring.id].slug).toBe(spring.slug);
     expect(posts.entries[summer.id].draft).toBe(true);
@@ -936,7 +1329,9 @@ describe('planning an import', () => {
     const about = Object.values(s.pages).find((p) => p.route === '/about/')!;
     about.route = '/blog/';
     const source = await readWordPress(join(wordpressFolder(), 'export.xml'), {});
-    expect(planPostImport(s, source).problems).toEqual(['The posts would go to /blog/, which is the address of the page “About”. Move that first, then import again.']);
+    expect(planPostImport(s, source).problems).toEqual([
+      'The posts would go to /blog/, which is the address of the page “About”. Move that first, then import again.'
+    ]);
   });
 
   it('plans a Markdown folder: drafts stay drafts, pictures shared by posts are one', async () => {
@@ -953,15 +1348,40 @@ describe('planning an import', () => {
     expect(after.site.redirects).toBeUndefined();
     expect(plan.media.map((m) => m.ref)).toEqual(['images/oven.png', 'snow.jpg']);
     // The published open day links to a post that arrives as a draft: the review says so.
-    expect(plan.posts[0].notes).toContain('It links to “Winter hours”, which arrives as a draft: publish that post, or change the link, before the website is exported.');
+    expect(plan.posts[0].notes).toContain(
+      'It links to “Winter hours”, which arrives as a draft: publish that post, or change the link, before the website is exported.'
+    );
     // Project health says so too, as the one problem the import leaves: the website export stops on it.
-    expect(validateState(after).filter((d) => d.severity === 'error').map((d) => d.code)).toEqual(['LINK_TO_DRAFT']);
+    expect(
+      validateState(after)
+        .filter((d) => d.severity === 'error')
+        .map((d) => d.code)
+    ).toEqual(['LINK_TO_DRAFT']);
   });
 });
 
 describe('planning an import from a read it may spend', () => {
-  const post = (key: string, over: Partial<SourcePost> = {}): SourcePost => ({ key, from: key, title: key, slug: '', date: '2020-01-01', draft: false, categories: [], tags: [], body: [{ type: 'p', spans: [{ text: 'Words' }] }], notes: [], ...over });
-  const src = (posts: SourcePost[]): ParsedSource => ({ kind: 'markdown', label: 'posts', pictures: folderLookup('/x', '/x').origin, posts, media: [], skipped: [] });
+  const post = (key: string, over: Partial<SourcePost> = {}): SourcePost => ({
+    key,
+    from: key,
+    title: key,
+    slug: '',
+    date: '2020-01-01',
+    draft: false,
+    categories: [],
+    tags: [],
+    body: [{ type: 'p', spans: [{ text: 'Words' }] }],
+    notes: [],
+    ...over
+  });
+  const src = (posts: SourcePost[]): ParsedSource => ({
+    kind: 'markdown',
+    label: 'posts',
+    pictures: folderLookup('/x', '/x').origin,
+    posts,
+    media: [],
+    skipped: []
+  });
   /** A plan's JSON with each entry ID it made named by its post's key, so two plans of one source compare whole. */
   const byKey = (plan: ReturnType<typeof planPostImport>) => {
     let text = JSON.stringify(plan);
@@ -970,7 +1390,10 @@ describe('planning an import from a read it may spend', () => {
   };
 
   it('makes the same plan whether or not it may let go of the posts’ text as read, and lets go of it only when told', async () => {
-    for (const read of [() => readWordPress(join(wordpressFolder(), 'export.xml'), {}), () => readMarkdownFolder(markdownFolder(), pages(site()))]) {
+    for (const read of [
+      () => readWordPress(join(wordpressFolder(), 'export.xml'), {}),
+      () => readMarkdownFolder(markdownFolder(), pages(site()))
+    ]) {
       const kept = await read();
       const spent = structuredClone(kept);
       const before = structuredClone(kept);
@@ -987,13 +1410,25 @@ describe('planning an import from a read it may spend', () => {
 
   it('still tells a published post that it links to one arriving as a draft, from the text as read', () => {
     const big = 'w'.repeat(MAX_ENTRY_CHARS + 1);
-    const link = (target: string) => ({ type: 'p' as const, spans: [{ text: 'see', link: { type: 'entry' as const, target: `post:${target}` } }] });
-    const posts = [post('a', { body: [link('b'), link('b'), link('c'), link('d')] }), post('b', { body: [{ type: 'p', spans: [{ text: big }] }] }), post('c', { draft: true }), post('d')];
+    const link = (target: string) => ({
+      type: 'p' as const,
+      spans: [{ text: 'see', link: { type: 'entry' as const, target: `post:${target}` } }]
+    });
+    const posts = [
+      post('a', { body: [link('b'), link('b'), link('c'), link('d')] }),
+      post('b', { body: [{ type: 'p', spans: [{ text: big }] }] }),
+      post('c', { draft: true }),
+      post('d')
+    ];
     const plain = planPostImport(site(), src(structuredClone(posts)), '2026-11-24');
     const consumed = planPostImport(site(), src(structuredClone(posts)), '2026-11-24', { consume: true });
     expect(consumed.posts[0].notes).toEqual(plain.posts[0].notes);
     // Each draft it links to named once, in the order linked; the published one not at all.
-    expect(consumed.posts[0].notes.filter((n) => n.startsWith('It links to'))).toEqual(['b', 'c'].map((t) => `It links to “${t}”, which arrives as a draft: publish that post, or change the link, before the website is exported.`));
+    expect(consumed.posts[0].notes.filter((n) => n.startsWith('It links to'))).toEqual(
+      ['b', 'c'].map(
+        (t) => `It links to “${t}”, which arrives as a draft: publish that post, or change the link, before the website is exported.`
+      )
+    );
   });
 });
 
@@ -1075,7 +1510,14 @@ describe('the import reader process', () => {
     };
     return { spawn, spawned };
   }
-  const source: ParsedSource = { kind: 'markdown', label: 'posts', pictures: folderLookup('/x', '/x').origin, posts: [], media: [], skipped: [] };
+  const source: ParsedSource = {
+    kind: 'markdown',
+    label: 'posts',
+    pictures: folderLookup('/x', '/x').origin,
+    posts: [],
+    media: [],
+    skipped: []
+  };
 
   it('answers with what the reader read, and ends the reader', async () => {
     const { spawn, spawned } = fakeWorker((m, w) => w.reply({ id: m.id, ok: true, source }));
@@ -1097,13 +1539,23 @@ describe('the import reader process', () => {
     const sent: ReadRequest[] = [];
     const { spawn, spawned } = fakeWorker((m, w) => {
       sent.push(m);
-      w.reply(m.password === 'right' ? { id: m.id, ok: true, source } : { id: m.id, ok: false, error: 'locked', locked: m.password === undefined ? 'required' : 'incorrect' });
+      w.reply(
+        m.password === 'right'
+          ? { id: m.id, ok: true, source }
+          : { id: m.id, ok: false, error: 'locked', locked: m.password === undefined ? 'required' : 'incorrect' }
+      );
     });
     const backup = { format: 'wpress' as const, stamp: '1:2:3:4:5' };
     const reader = createSourceReader(spawn);
-    await expect(reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup })).rejects.toEqual(new BackupLocked(false));
-    await expect(reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup, password: 'wrong' })).rejects.toThrow(expect.objectContaining({ wrong: true }));
-    await expect(reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup, password: 'right' })).resolves.toEqual(source);
+    await expect(reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup })).rejects.toEqual(
+      new BackupLocked(false)
+    );
+    await expect(reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup, password: 'wrong' })).rejects.toThrow(
+      expect.objectContaining({ wrong: true })
+    );
+    await expect(
+      reader.read('wordpress', '/x/site.wpress', {}, undefined, true, undefined, { backup, password: 'right' })
+    ).resolves.toEqual(source);
     // Only to a backup's reader: an export is never sent one.
     await reader.read('wordpress', '/x/export.xml', {}, undefined, true, undefined, { password: 'right' }).catch(() => undefined);
     expect(sent.map((m) => m.password)).toEqual([undefined, 'wrong', 'right', undefined]);
@@ -1163,7 +1615,9 @@ describe('the import reader process', () => {
     await expect(createSourceReader(spawn).read('wordpress', '/x/export.xml', {})).resolves.toEqual(source);
     expect(spawned[0].killed).toBe(true);
     const reported: unknown[] = [];
-    await expect(createSourceReader(spawn, { onStats: (s) => reported.push(s) }).read('wordpress', '/x/export.xml', {})).resolves.toEqual(source);
+    await expect(createSourceReader(spawn, { onStats: (s) => reported.push(s) }).read('wordpress', '/x/export.xml', {})).resolves.toEqual(
+      source
+    );
     // Answered, and left to say what the read cost: then ended.
     expect([reported, spawned[1].killed]).toEqual([[], false]);
     later[0]();
@@ -1194,13 +1648,22 @@ describe('the import reader process: a long read (#3691)', () => {
     };
     return { spawn, readers };
   }
-  const answer: ParsedSource = { kind: 'wordpress', label: 'export.xml', pictures: folderLookup('/x', '/x').origin, posts: [], media: [], skipped: [] };
+  const answer: ParsedSource = {
+    kind: 'wordpress',
+    label: 'export.xml',
+    pictures: folderLookup('/x', '/x').origin,
+    posts: [],
+    media: [],
+    skipped: []
+  };
 
   it('lets a read that keeps reporting progress run past a minute, and passes each report on', async () => {
     vi.useFakeTimers();
     const { spawn, readers } = heldWorker();
     const seen: ReadProgress[] = [];
-    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { onProgress: (p) => seen.push(p) });
+    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {}, undefined, false, undefined, {
+      onProgress: (p) => seen.push(p)
+    });
     // Five minutes, a report every 30 seconds: never quiet for as long as the reader is given.
     for (let i = 1; i <= 10; i++) {
       await vi.advanceTimersByTimeAsync(30_000);
@@ -1216,7 +1679,9 @@ describe('the import reader process: a long read (#3691)', () => {
     vi.useFakeTimers();
     const { spawn, readers } = heldWorker();
     const seen: ReadProgress[] = [];
-    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { onProgress: (p) => seen.push(p) });
+    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {}, undefined, false, undefined, {
+      onProgress: (p) => seen.push(p)
+    });
     await vi.advanceTimersByTimeAsync(READ_IDLE_MS - 1000);
     readers[0].reply({ id: readers[0].id, posts: [{ key: 'k0' } as SourcePost] });
     await vi.advanceTimersByTimeAsync(READ_IDLE_MS - 1000);
@@ -1242,7 +1707,9 @@ describe('the import reader process: a long read (#3691)', () => {
     vi.useFakeTimers();
     const { spawn, readers } = heldWorker();
     const seen: ReadProgress[] = [];
-    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { onProgress: (p) => seen.push(p) });
+    const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {}, undefined, false, undefined, {
+      onProgress: (p) => seen.push(p)
+    });
     const settled = expect(read).rejects.toThrow(/made no progress for 60 seconds/);
     for (let t = 0; t < 7; t++) {
       readers[0].reply({ id: readers[0].id, progress: { phase: 'parse', done: 50, total: 100 } });
@@ -1261,7 +1728,9 @@ describe('the import reader process: a long read (#3691)', () => {
     vi.useFakeTimers();
     const { spawn, readers } = heldWorker();
     const read = createSourceReader(spawn).read('wordpress', '/x/export.xml', {});
-    const settled = expect(read).rejects.toThrow('export.xml stopped being read: the reader made no progress for 60 seconds, so it was ended. The file may be damaged.');
+    const settled = expect(read).rejects.toThrow(
+      'export.xml stopped being read: the reader made no progress for 60 seconds, so it was ended. The file may be damaged.'
+    );
     await vi.advanceTimersByTimeAsync(30_000);
     readers[0].reply({ id: readers[0].id, progress: { phase: 'file', done: 5 } });
     // Quiet from here on: a minute after its last report, not after it started.
@@ -1277,7 +1746,10 @@ describe('the import reader process: a long read (#3691)', () => {
     const reader = createSourceReader(spawn);
     const abort = new AbortController();
     const seen: ReadProgress[] = [];
-    const first = reader.read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { signal: abort.signal, onProgress: (p) => seen.push(p) });
+    const first = reader.read('wordpress', '/x/export.xml', {}, undefined, false, undefined, {
+      signal: abort.signal,
+      onProgress: (p) => seen.push(p)
+    });
     readers[0].reply({ id: readers[0].id, progress: { phase: 'folder', done: 1 } });
     abort.abort();
     await expect(first).rejects.toBeInstanceOf(ReadStopped);
@@ -1292,7 +1764,9 @@ describe('the import reader process: a long read (#3691)', () => {
     readers[1].reply({ id: readers[1].id, ok: true, source: answer });
     await expect(next).resolves.toEqual(answer);
     // A read asked for with its signal already aborted never starts a reader.
-    await expect(reader.read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { signal: abort.signal })).rejects.toBeInstanceOf(ReadStopped);
+    await expect(
+      reader.read('wordpress', '/x/export.xml', {}, undefined, false, undefined, { signal: abort.signal })
+    ).rejects.toBeInstanceOf(ReadStopped);
     expect(readers).toHaveLength(2);
   });
 });
@@ -1311,7 +1785,8 @@ const item = (id: number, fields: Record<string, string>, body = '') =>
     .map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`)
     .join('')}<content:encoded><![CDATA[${body}]]></content:encoded>`;
 
-const meta = (key: string, value: string) => `<wp:postmeta><wp:meta_key>${key}</wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
+const meta = (key: string, value: string) =>
+  `<wp:postmeta><wp:meta_key>${key}</wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
 const published = { title: 'Nitrate', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' };
 const sectionLinks = (state: ProjectState) => validateState(state).filter((d) => d.code === 'LINK_SECTION_MISSING');
 
@@ -1320,7 +1795,10 @@ describe('missing pictures on a local staging site (#2783)', () => {
     `<item><title>${title}</title><link>http://127.0.0.1:49512/${title.toLowerCase()}/</link><content:encoded><![CDATA[<p>${title}.</p><img src="${img}" alt="${title}">]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:status>publish</wp:status><wp:post_date>2020-01-02 00:00:00</wp:post_date><wp:post_type>${type}</wp:post_type></item>`;
   async function planOf(items: string[]) {
     const dir = mkdtempSync(join(scratch, 'wxr-'));
-    writeFileSync(join(dir, 'export.xml'), `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>http://127.0.0.1:49512</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`);
+    writeFileSync(
+      join(dir, 'export.xml'),
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>http://127.0.0.1:49512</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`
+    );
     const state = site();
     const source = await readWordPress(join(dir, 'export.xml'), pages(state), undefined, undefined, true);
     return selectPlan(planPostImport(state, source, '2026-11-24'), 'skip');
@@ -1331,9 +1809,18 @@ describe('missing pictures on a local staging site (#2783)', () => {
       : `it is not in the chosen folder, and its old address (${host}) is on this computer or the local network, which is never downloaded from: copy it into the chosen folder at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets`;
 
   it('leaves a loopback picture out with why instead of offering it, and says when the pictures offered are a page’s', async () => {
-    const plan = await planOf([entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'), entry(2, 'post', 'Shed', 'http://localhost/wp-content/uploads/shed.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]);
+    const plan = await planOf([
+      entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'),
+      entry(2, 'post', 'Shed', 'http://localhost/wp-content/uploads/shed.jpg'),
+      entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')
+    ]);
     expect(plan.missing.map(({ post, ref, problem, download }) => ({ post, ref, problem, download }))).toEqual([
-      { post: 'Visit', ref: 'https://cdn.example/shop.jpg', problem: 'it is on the web (cdn.example), and only pictures in the chosen folder are imported', download: 'https://cdn.example/shop.jpg' },
+      {
+        post: 'Visit',
+        ref: 'https://cdn.example/shop.jpg',
+        problem: 'it is on the web (cdn.example), and only pictures in the chosen folder are imported',
+        download: 'https://cdn.example/shop.jpg'
+      },
       { post: 'Kiln', ref: 'http://127.0.0.1:49512/media/kiln-band.png', problem: local('127.0.0.1:49512'), download: undefined },
       { post: 'Shed', ref: 'http://localhost/wp-content/uploads/shed.jpg', problem: local('localhost'), download: undefined }
     ]);
@@ -1345,16 +1832,35 @@ describe('missing pictures on a local staging site (#2783)', () => {
       ['Kiln', local('127.0.0.1:49512')],
       ['Shed', local('localhost')]
     ]);
-    expect(preview.posts.find((p) => p.title === 'Kiln')!.notes).toContain(`A picture it shows (http://127.0.0.1:49512/media/kiln-band.png) was left out: ${local('127.0.0.1:49512')}.`);
+    expect(preview.posts.find((p) => p.title === 'Kiln')!.notes).toContain(
+      `A picture it shows (http://127.0.0.1:49512/media/kiln-band.png) was left out: ${local('127.0.0.1:49512')}.`
+    );
   });
 
   it('offers nothing when every missing picture is local, and says a picture a post and a page share is both’s', async () => {
-    expect(postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'), entry(3, 'page', 'Visit', 'http://192.168.1.20/shop.jpg')])).downloads).toBeUndefined();
-    const shared = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/shop.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]));
+    expect(
+      postImportPreview(
+        'r1',
+        await planOf([
+          entry(1, 'post', 'Kiln', 'http://127.0.0.1:49512/media/kiln-band.png'),
+          entry(3, 'page', 'Visit', 'http://192.168.1.20/shop.jpg')
+        ])
+      ).downloads
+    ).toBeUndefined();
+    const shared = postImportPreview(
+      'r1',
+      await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/shop.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')])
+    );
     expect(shared.downloads).toEqual({ offered: 1, hosts: ['cdn.example'], from: 'both', downloaded: 0, failed: 0 });
-    const each = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/kiln.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')]));
+    const each = postImportPreview(
+      'r1',
+      await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/kiln.jpg'), entry(3, 'page', 'Visit', 'https://cdn.example/shop.jpg')])
+    );
     expect(each.downloads).toEqual({ offered: 2, hosts: ['cdn.example'], from: 'both', downloaded: 0, failed: 0 });
-    const posts = postImportPreview('r1', await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/kiln.jpg'), entry(3, 'page', 'Visit', 'http://localhost/shop.jpg')]));
+    const posts = postImportPreview(
+      'r1',
+      await planOf([entry(1, 'post', 'Kiln', 'https://cdn.example/kiln.jpg'), entry(3, 'page', 'Visit', 'http://localhost/shop.jpg')])
+    );
     expect(posts.downloads).toEqual({ offered: 1, hosts: ['cdn.example'], from: 'posts', downloaded: 0, failed: 0 });
   });
 });
@@ -1369,25 +1875,40 @@ describe('reading footnotes (#1505)', () => {
     ]);
     const source = await readWordPress(wxr([item(14, published, body) + meta('footnotes', notes)]), {});
     const [post] = source.posts;
-    expect(text(post.body)).toEqual(['Nitrate leaching peaked in October[1] and fell by spring[2].', 'Footnotes', 'Measured at 30 cm with suction lysimeters. | See the paper.']);
+    expect(text(post.body)).toEqual([
+      'Nitrate leaching peaked in October[1] and fell by spring[2].',
+      'Footnotes',
+      'Measured at 30 cm with suction lysimeters. | See the paper.'
+    ]);
     expect(post.body[1]).toEqual({ type: 'h2', spans: [{ text: 'Footnotes' }] });
     expect(post.body[2]).toMatchObject({ type: 'ol' });
     // The numbers are words now: no link left to a place the post no longer has.
     expect(JSON.stringify(post.body[0])).not.toContain('anchor');
     // A link inside a note is kept.
     expect(JSON.stringify(post.body[2])).toContain('https://journal.example/paper');
-    expect(post.notes).toEqual(['Its 2 footnotes are a numbered list under a Footnotes heading, and their numbers no longer link to them.']);
+    expect(post.notes).toEqual([
+      'Its 2 footnotes are a numbered list under a Footnotes heading, and their numbers no longer link to them.'
+    ]);
     const { after } = commit(site(), source);
     expect(sectionLinks(after)).toEqual([]);
   });
 
   it('puts the footnotes at the end when the post has no footnotes block, and says so when the export lost their text', async () => {
     const marker = '<p>Peaked<sup data-fn="fn-1" class="fn"><a href="#fn-1" id="fn-1-link">1</a></sup>.</p>';
-    const kept = await readWordPress(wxr([item(1, published, `<!-- wp:paragraph -->${marker}<!-- /wp:paragraph -->`) + meta('footnotes', JSON.stringify([{ id: 'fn-1', content: 'A note.' }]))]), {});
+    const kept = await readWordPress(
+      wxr([
+        item(1, published, `<!-- wp:paragraph -->${marker}<!-- /wp:paragraph -->`) +
+          meta('footnotes', JSON.stringify([{ id: 'fn-1', content: 'A note.' }]))
+      ]),
+      {}
+    );
     expect(text(kept.posts[0].body)).toEqual(['Peaked[1].', 'Footnotes', 'A note.']);
     expect(kept.posts[0].notes).toEqual(['Its footnote is under a Footnotes heading, and its number no longer links to it.']);
     for (const lost of ['', meta('footnotes', '[{"id":'), meta('footnotes', '[]')]) {
-      const source = await readWordPress(wxr([item(2, published, `<!-- wp:paragraph -->${marker}<!-- /wp:paragraph --><!-- wp:footnotes /-->`) + lost]), {});
+      const source = await readWordPress(
+        wxr([item(2, published, `<!-- wp:paragraph -->${marker}<!-- /wp:paragraph --><!-- wp:footnotes /-->`) + lost]),
+        {}
+      );
       const [post] = source.posts;
       expect(text(post.body)).toEqual(['Peaked[1].']);
       expect(post.notes).toEqual(['The text of its footnote was not in the export: its number is left without a note.']);
@@ -1397,22 +1918,40 @@ describe('reading footnotes (#1505)', () => {
 
   it('keeps the footnotes a list of their own when a list comes just before them, so their numbers stay theirs', async () => {
     const body = `<!-- wp:paragraph -->${'<p>Bring<sup data-fn="fn-a" class="fn"><a href="#fn-a" id="fn-a-link">1</a></sup>:</p>'}<!-- /wp:paragraph --><!-- wp:list {"ordered":true} --><ol><li>Boots</li><li>Gloves</li></ol><!-- /wp:list --><!-- wp:footnotes /-->`;
-    const source = await readWordPress(wxr([item(4, published, body) + meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'Waterproof.' }]))]), {});
+    const source = await readWordPress(
+      wxr([item(4, published, body) + meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'Waterproof.' }]))]),
+      {}
+    );
     expect(text(source.posts[0].body)).toEqual(['Bring[1]:', 'Boots | Gloves', 'Footnotes', 'Waterproof.']);
   });
 
   it('puts the footnotes at the post’s end when it has a footnotes block, never for one its words or code only mention', async () => {
     const body = `<div title="<!-- wp:footnotes /-->"><p>Intro<sup data-fn="fn-a" class="fn"><a href="#fn-a" id="fn-a-link">1</a></sup>.</p></div><pre>Code <!-- wp:footnotes /--> shown</pre><!-- wp:footnotes /--><p>After.</p>`;
-    const source = await readWordPress(wxr([item(5, published, `<!-- wp:paragraph -->${body}`) + meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'A note.' }]))]), {});
+    const source = await readWordPress(
+      wxr([item(5, published, `<!-- wp:paragraph -->${body}`) + meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'A note.' }]))]),
+      {}
+    );
     // A block of code keeps its spaces as written (#1880).
     expect(text(source.posts[0].body)).toEqual(['Intro[1].', 'Code  shown', 'After.', 'Footnotes', 'A note.']);
     // Only a real block shows them: a post that mentions one in code and never numbers its notes shows none.
-    const code = await readWordPress(wxr([item(10, published, `<!-- wp:paragraph --><pre><!-- wp:footnotes /--></pre>`) + meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'A note.' }]))]), {});
+    const code = await readWordPress(
+      wxr([
+        item(10, published, `<!-- wp:paragraph --><pre><!-- wp:footnotes /--></pre>`) +
+          meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'A note.' }]))
+      ]),
+      {}
+    );
     expect(text(code.posts[0].body)).toEqual([]);
     // A footnotes block inside a link, a list, or before a list: the notes are a list of their own, never linked or
     // numbered with another, as the entry keeps them.
     const inside = await readWordPress(
-      wxr([item(8, published, `<!-- wp:paragraph --><p><a href="#contact">Reach us<!-- wp:footnotes /--></a></p><ol><li>One<!-- wp:footnotes /--></li></ol><p>Peaked<sup data-fn="fn-a"><a href="#fn-a">1</a></sup>.</p><!-- wp:footnotes /--><ol><li>Two</li></ol>`) + meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'A note.' }]))]),
+      wxr([
+        item(
+          8,
+          published,
+          `<!-- wp:paragraph --><p><a href="#contact">Reach us<!-- wp:footnotes /--></a></p><ol><li>One<!-- wp:footnotes /--></li></ol><p>Peaked<sup data-fn="fn-a"><a href="#fn-a">1</a></sup>.</p><!-- wp:footnotes /--><ol><li>Two</li></ol>`
+        ) + meta('footnotes', JSON.stringify([{ id: 'fn-a', content: 'A note.' }]))
+      ]),
       {}
     );
     const [post] = inside.posts;
@@ -1430,7 +1969,13 @@ describe('reading footnotes (#1505)', () => {
       { id: 'fn-b', content: '  ' },
       { id: 'fn-c', content: 'Watch [embed]https://video.example/1[/embed]' }
     ]);
-    const source = await readWordPress(wxr([item(6, published, `<!-- wp:paragraph --><p>Claims ${marks}</p><!-- /wp:paragraph --><!-- wp:footnotes /-->`) + meta('footnotes', notes)]), {});
+    const source = await readWordPress(
+      wxr([
+        item(6, published, `<!-- wp:paragraph --><p>Claims ${marks}</p><!-- /wp:paragraph --><!-- wp:footnotes /-->`) +
+          meta('footnotes', notes)
+      ]),
+      {}
+    );
     const list = source.posts[0].body[2];
     expect(list).toMatchObject({ type: 'ol' });
     expect(text([list])).toEqual(['First.\nSecond.\nThird. | — | Watch\nhttps://video.example/1']);
@@ -1439,7 +1984,8 @@ describe('reading footnotes (#1505)', () => {
   });
 
   it('reads a post’s numbers and places as its markup has them, never from its words', async () => {
-    const body = '<!-- wp:paragraph --><p>Write id="contact" and data-fn="x" in the HTML<span name="contact"></span>. <a href="#contact">Contact us</a>. Peaked<sup data-fn=fn-1><a href=#fn-1>1</a></sup>, see <a href="#n2">[2]</a>.</p><!-- /wp:paragraph --><ol><li class="note"id="n2">Two.</li></ol>';
+    const body =
+      '<!-- wp:paragraph --><p>Write id="contact" and data-fn="x" in the HTML<span name="contact"></span>. <a href="#contact">Contact us</a>. Peaked<sup data-fn=fn-1><a href=#fn-1>1</a></sup>, see <a href="#n2">[2]</a>.</p><!-- /wp:paragraph --><ol><li class="note"id="n2">Two.</li></ol>';
     const source = await readWordPress(wxr([item(7, published, body)]), {});
     const [post] = source.posts;
     expect(text(post.body)[0]).toBe('Write id="contact" and data-fn="x" in the HTML. Contact us. Peaked[1], see [2].');
@@ -1447,16 +1993,26 @@ describe('reading footnotes (#1505)', () => {
     expect(links).toContain('"target":"contact"');
     expect(links).not.toContain('fn-1');
     expect(links).not.toContain('n2');
-    expect(post.notes).toEqual(['The text of its footnote was not in the export: its number is left without a note.', 'A link to a place in the post itself (a note number, say) is plain words now: an imported post can’t link within itself.']);
+    expect(post.notes).toEqual([
+      'The text of its footnote was not in the export: its number is left without a note.',
+      'A link to a place in the post itself (a note number, say) is plain words now: an imported post can’t link within itself.'
+    ]);
     expect(sectionLinks(commit(site(), source).after).map((d) => d.message)).toEqual([expect.stringContaining('#contact')]);
     // A note the post never shows names no place of it.
-    const unshown = await readWordPress(wxr([item(9, published, '<!-- wp:paragraph --><p><a href="#contact">Contact us</a></p>') + meta('footnotes', JSON.stringify([{ id: 'fn-z', content: '<span id="contact">Old.</span>' }]))]), {});
+    const unshown = await readWordPress(
+      wxr([
+        item(9, published, '<!-- wp:paragraph --><p><a href="#contact">Contact us</a></p>') +
+          meta('footnotes', JSON.stringify([{ id: 'fn-z', content: '<span id="contact">Old.</span>' }]))
+      ]),
+      {}
+    );
     expect(JSON.stringify(unshown.posts[0].body)).toContain('"target":"contact"');
     expect(unshown.posts[0].notes).toEqual([]);
   });
 
   it('keeps hand-written notes, and unlinks the numbers that went to places in the post itself', async () => {
-    const body = '<p>Yields rose<sup id="ref1"><a href="#note1">[1]</a></sup>. <a href="#contact">Write to us</a>. <a href="javascript:alert(1)">Not this</a>. <a href="javascript:void(0)">Nor this</a>. <a href="#form">The form</a>.</p><form id="form"><input></form>\n\n<ol><li id="note1">From the 2019 survey. <a href="#ref1">↩</a></li></ol>';
+    const body =
+      '<p>Yields rose<sup id="ref1"><a href="#note1">[1]</a></sup>. <a href="#contact">Write to us</a>. <a href="javascript:alert(1)">Not this</a>. <a href="javascript:void(0)">Nor this</a>. <a href="#form">The form</a>.</p><form id="form"><input></form>\n\n<ol><li id="note1">From the 2019 survey. <a href="#ref1">↩</a></li></ol>';
     const source = await readWordPress(wxr([item(3, published, body)]), {});
     const [post] = source.posts;
     // A hand-written note's number is a superscript like any other (see scriptForm): only a block-editor footnote's reads "[1]".
@@ -1469,13 +2025,23 @@ describe('reading footnotes (#1505)', () => {
     // A section the post never had (the site's own, perhaps) is still linked to.
     expect(links).toContain('"target":"contact"');
     // A link dropped for its address is still said as one.
-    expect(post.notes).toEqual(['Removed a form.', 'A superscript or subscript became ordinary text on the line.', '3 links to places in the post itself (its note numbers, say) are plain words now: an imported post can’t link within itself.', 'Kept the words of 2 links whose address could not be kept.']);
+    expect(post.notes).toEqual([
+      'Removed a form.',
+      'A superscript or subscript became ordinary text on the line.',
+      '3 links to places in the post itself (its note numbers, say) are plain words now: an imported post can’t link within itself.',
+      'Kept the words of 2 links whose address could not be kept.'
+    ]);
   });
 });
 
 describe('reading posts in batches', () => {
   it('hands a WordPress export’s posts over as it reads them: the same posts, in the same order, and the rest of the source the same', async () => {
-    const file = wxr(Array.from({ length: 2 * POSTS_PER_BATCH + 20 }, (_, i) => item(i + 1, { title: `Post ${i}`, 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' }, `<p>Text ${i}</p>`)), '<item><wp:post_type>page</wp:post_type><title>About</title></item>');
+    const file = wxr(
+      Array.from({ length: 2 * POSTS_PER_BATCH + 20 }, (_, i) =>
+        item(i + 1, { title: `Post ${i}`, 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' }, `<p>Text ${i}</p>`)
+      ),
+      '<item><wp:post_type>page</wp:post_type><title>About</title></item>'
+    );
     const whole = await readWordPress(file, {});
     const batches: SourcePost[][] = [];
     const rest = await readWordPress(file, {}, (b) => batches.push(b));
@@ -1490,7 +2056,11 @@ describe('reading posts in batches', () => {
 
   it('hands a Markdown folder’s posts over as it reads them, the same way', async () => {
     const dir = mkdtempSync(join(scratch, 'md-batches-'));
-    for (let i = 0; i < POSTS_PER_BATCH + 7; i++) writeFileSync(join(dir, `post-${String(i).padStart(3, '0')}.md`), `---\ntitle: Post ${i}\ndate: 2020-01-02\n---\nText ${i} links to [the next](post-${String(i + 1).padStart(3, '0')}.md).\n`);
+    for (let i = 0; i < POSTS_PER_BATCH + 7; i++)
+      writeFileSync(
+        join(dir, `post-${String(i).padStart(3, '0')}.md`),
+        `---\ntitle: Post ${i}\ndate: 2020-01-02\n---\nText ${i} links to [the next](post-${String(i + 1).padStart(3, '0')}.md).\n`
+      );
     const whole = await readMarkdownFolder(dir, {});
     const batches: SourcePost[][] = [];
     const rest = await readMarkdownFolder(dir, {}, (b) => batches.push(b));
@@ -1503,12 +2073,32 @@ describe('reading posts in batches', () => {
 
 describe('reading a WordPress export: statuses, dates and links', () => {
   it('keeps the old address of a post whose text could not be read, which arrives as a draft (#1501)', async () => {
-    const source = await readWordPress(wxr([item(1, { title: 'Big', link: 'https://old.example/2020/01/big/', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' }, '<b></b>'.repeat(200_001))]), {});
-    expect(source.posts[0]).toMatchObject({ title: 'Big', draft: true, draftReason: 'its text could not be read', oldPath: '/2020/01/big/' });
+    const source = await readWordPress(
+      wxr([
+        item(
+          1,
+          { title: 'Big', link: 'https://old.example/2020/01/big/', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' },
+          '<b></b>'.repeat(200_001)
+        )
+      ]),
+      {}
+    );
+    expect(source.posts[0]).toMatchObject({
+      title: 'Big',
+      draft: true,
+      draftReason: 'its text could not be read',
+      oldPath: '/2020/01/big/'
+    });
   });
 
   it('gives a post with no link no old address, never the Home page’s (#1501)', async () => {
-    const source = await readWordPress(wxr([item(1, { title: 'Unlinked', link: ' ', 'wp:status': 'future', 'wp:post_date': '2030-01-02 00:00:00' }, '<p>Soon</p>'), item(2, { title: 'Bare', 'wp:status': 'draft' }, '<p>Later</p>')]), {});
+    const source = await readWordPress(
+      wxr([
+        item(1, { title: 'Unlinked', link: ' ', 'wp:status': 'future', 'wp:post_date': '2030-01-02 00:00:00' }, '<p>Soon</p>'),
+        item(2, { title: 'Bare', 'wp:status': 'draft' }, '<p>Later</p>')
+      ]),
+      {}
+    );
     expect(source.posts.map((p) => [p.title, p.oldPath])).toEqual([
       ['Unlinked', undefined],
       ['Bare', undefined]
@@ -1564,7 +2154,11 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
     // The review hears which drafts were live: only those are said to have been published on the old site.
     const { plan } = commit(site(), source);
-    expect(postImportPreview('r1', plan).posts.filter((p) => p.wasLive).map((p) => [p.title, p.draft])).toEqual([
+    expect(
+      postImportPreview('r1', plan)
+        .posts.filter((p) => p.wasLive)
+        .map((p) => [p.title, p.draft])
+    ).toEqual([
       ['Open', false],
       ['Locked', true],
       ['No date', true],
@@ -1587,12 +2181,24 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const about = Object.values(s.pages).find((p) => p.route === '/about/')!;
     const source = await readWordPress(
       wxr([
-        item(10, { title: 'First', link: 'https://old.example/blog/2020/first/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p><a href="../second/">next</a> <a href="/?p=88">gone</a> <a href="/about/#team">team</a> <a href="https://old.example/?p=11">by id</a></p>'),
-        item(11, { title: 'Second', link: 'https://old.example/blog/2020/second/', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' })
+        item(
+          10,
+          { title: 'First', link: 'https://old.example/blog/2020/first/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+          '<p><a href="../second/">next</a> <a href="/?p=88">gone</a> <a href="/about/#team">team</a> <a href="https://old.example/?p=11">by id</a></p>'
+        ),
+        item(11, {
+          title: 'Second',
+          link: 'https://old.example/blog/2020/second/',
+          'wp:status': 'publish',
+          'wp:post_date': '2020-01-02 00:00:00'
+        })
       ]),
       pages(s)
     );
-    const links = source.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).filter((x) => x.link).map((x) => [x.text, x.link]);
+    const links = source.posts[0].body
+      .flatMap((b) => ('spans' in b ? b.spans : []))
+      .filter((x) => x.link)
+      .map((x) => [x.text, x.link]);
     expect(links).toEqual([
       ['next', { type: 'entry', target: 'post:wp:11' }],
       ['gone', { type: 'url', target: 'https://old.example/?p=88' }],
@@ -1601,25 +2207,43 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
     // The review lists the link kept to the old site with the import's others, rather than counting it on the post.
     expect(source.posts[0].notes).toEqual([]);
-    expect(postImportPreview('r', planPostImport(s, source, '2026-11-24')).oldSiteLinks).toEqual([{ url: 'https://old.example/?p=88', posts: 1 }]);
+    expect(postImportPreview('r', planPostImport(s, source, '2026-11-24')).oldSiteLinks).toEqual([
+      { url: 'https://old.example/?p=88', posts: 1 }
+    ]);
   });
 
   it('issue 1518: names the old site’s addresses the posts still link to, keeps an old category archive working, and Project health names the rest once the site is at that address', async () => {
     const s = site();
     const soil = '<category domain="category" nicename="soil-science"><![CDATA[Soil science]]></category>';
     const clay = '<category domain="category" nicename="clay"><![CDATA[Clay]]></category>';
-    const post = (id: number, title: string, body: string, extra = soil, status = 'publish') => item(id, { title, link: `https://old.example/2020/${id}/`, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00` }, body) + extra;
+    const post = (id: number, title: string, body: string, extra = soil, status = 'publish') =>
+      item(id, { title, link: `https://old.example/2020/${id}/`, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00` }, body) +
+      extra;
     const source = await readWordPress(
       wxr([
         // The category twice and a relative link to the team page: each address is counted once for the post.
         // A category WordPress called "page" is a category, not a later page of an archive.
-        post(1, 'First', '<p><a href="https://old.example/category/soil-science/">Soil</a>, <a href="/about/team/">the team</a>, <a href="/category/page/">pages</a> and <a href="https://old.example/category/soil-science/">soil again</a>.</p>', soil + '<category domain="category" nicename="page"><![CDATA[Page]]></category>'),
+        post(
+          1,
+          'First',
+          '<p><a href="https://old.example/category/soil-science/">Soil</a>, <a href="/about/team/">the team</a>, <a href="/category/page/">pages</a> and <a href="https://old.example/category/soil-science/">soil again</a>.</p>',
+          soil + '<category domain="category" nicename="page"><![CDATA[Page]]></category>'
+        ),
         // A query WordPress reads nothing by leaves a post's address the post's; a link spelled otherwise than its
         // address is kept is never sent on from an address it doesn't ask for.
-        post(2, 'Second', '<p>Meet <a href="https://old.example/about/team/">the team</a>, read <a href="/2020/1/?m=spring&amp;s=">the first</a>, or <a href="/category/soil-science/page/2/">older soil posts</a> and <a href="/category/Soil-Science/">Soil</a>.</p>'),
+        post(
+          2,
+          'Second',
+          '<p>Meet <a href="https://old.example/about/team/">the team</a>, read <a href="/2020/1/?m=spring&amp;s=">the first</a>, or <a href="/category/soil-science/page/2/">older soil posts</a> and <a href="/category/Soil-Science/">Soil</a>.</p>'
+        ),
         // A category no imported post is filed under has no archive to send visitors to; one only a draft is filed
         // under has one once the draft is published. WordPress read a category by its query, whatever the path.
-        post(3, 'Third', '<p><a href="https://old.example/category/rain/">Rain</a>, <a href="/category/clay/">clay</a>, <a href="/?cat=8">a category</a> and <a href="https://other.example/about/team/">another site</a>.</p>', ''),
+        post(
+          3,
+          'Third',
+          '<p><a href="https://old.example/category/rain/">Rain</a>, <a href="/category/clay/">clay</a>, <a href="/?cat=8">a category</a> and <a href="https://other.example/about/team/">another site</a>.</p>',
+          ''
+        ),
         post(4, 'Fourth', '<p>Clay.</p>', clay, 'draft')
       ]),
       pages(s)
@@ -1641,15 +2265,29 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(postImportPreview('r', plan).posts.map((p) => p.notes)).toEqual([[], [], [], []]);
     const first = Object.values(after.collections.posts.entries).find((e) => e.title === 'First')!;
     const second = Object.values(after.collections.posts.entries).find((e) => e.title === 'Second')!;
-    expect(JSON.stringify(second.body)).toContain(`{"text":"the first","link":{"type":"entry","target":"${first.id}","query":"?m=spring&s="}}`);
+    expect(JSON.stringify(second.body)).toContain(
+      `{"text":"the first","link":{"type":"entry","target":"${first.id}","query":"?m=spring&s="}}`
+    );
     // A category's archive on the website, wherever it is published: its own while a published post is filed under it,
     // else the collection's index (#2278).
-    const linksOf = (title: string) => Object.values(after.collections.posts.entries).find((e) => e.title === title)!.body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [[sp.text, sp.link]] : []));
-    expect(linksOf('First')).toContainEqual(['Soil', { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil-science' } }]);
-    expect(linksOf('First')).toContainEqual(['pages', { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'page' } }]);
+    const linksOf = (title: string) =>
+      Object.values(after.collections.posts.entries)
+        .find((e) => e.title === title)!
+        .body.flatMap((b) => ('spans' in b ? b.spans : []))
+        .flatMap((sp) => (sp.link ? [[sp.text, sp.link]] : []));
+    expect(linksOf('First')).toContainEqual([
+      'Soil',
+      { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil-science' } }
+    ]);
+    expect(linksOf('First')).toContainEqual([
+      'pages',
+      { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'page' } }
+    ]);
     expect(linksOf('Third')).toContainEqual(['clay', { type: 'collection', target: 'posts' }]);
     expect(linksOf('Third')).toContainEqual(['Rain', { type: 'url', target: 'https://old.example/category/rain/' }]);
-    expect(resolveLink({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil-science' } }, { state: after } as never)).toEqual({ href: '/blog/category/soil-science/' });
+    expect(
+      resolveLink({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil-science' } }, { state: after } as never)
+    ).toEqual({ href: '/blog/category/soil-science/' });
     expect(after.site.redirects?.filter((r) => 'to' in r)).toEqual([
       { from: '/category/soil-science/', custom: true, to: '/blog/category/soil-science/', archiveOf: 'posts' },
       { from: '/category/page/', custom: true, to: '/blog/category/page/', archiveOf: 'posts' },
@@ -1661,7 +2299,11 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       ['/category/page/', '/blog/category/page/']
     ]);
     // The category only a draft is filed under waits for its archive, with no warning (#2784).
-    expect(resolveRedirects(after, 'website').problems).toContainEqual({ kind: 'pending', from: '/category/clay/', to: '/blog/category/clay/' });
+    expect(resolveRedirects(after, 'website').problems).toContainEqual({
+      kind: 'pending',
+      from: '/category/clay/',
+      to: '/blog/category/clay/'
+    });
     expect(validateState(after).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     const own = (state: ProjectState) => runSeoAudit(state).filter((f) => f.code === 'SEO_LINK_OWN_MISSING');
@@ -1672,7 +2314,12 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     // the draft-only category's too, until a post filed under it is published.
     const moved = applyOperations(after, [{ type: 'site.update', baseUrl: 'https://old.example' }]).state;
     expect(own(moved).map((f) => [f.severity, f.message])).toEqual([
-      ['warning', expect.stringMatching(/^“(First|Second)” and 1 other place link to https:\/\/old\.example\/about\/team\/, where the website has no page\.$/)],
+      [
+        'warning',
+        expect.stringMatching(
+          /^“(First|Second)” and 1 other place link to https:\/\/old\.example\/about\/team\/, where the website has no page\.$/
+        )
+      ],
       ['warning', '“Third” links to https://old.example/?cat=8, where the website has no page.'],
       ['warning', '“Third” links to https://old.example/category/rain/, where the website has no page.'],
       ['warning', '“Second” links to https://old.example/category/soil-science/page/2/, where the website has no page.']
@@ -1687,32 +2334,69 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(unarchived.archiveRedirects).toEqual([]);
     // Its links to the category go to the collection's index instead.
     expect(unarchived.oldSiteLinks.find((l) => l.url.endsWith('/category/soil-science/'))).toBeUndefined();
-    expect(unarchived.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((sp) => sp.text === 'Soil')?.link).toEqual({ type: 'collection', target: 'posts' });
+    expect(unarchived.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((sp) => sp.text === 'Soil')?.link).toEqual({
+      type: 'collection',
+      target: 'posts'
+    });
     // Into a collection that already has the category under another ID, the old address goes to that one's archive.
-    const named = applyOperations(s, [{ type: 'collection.create', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { soils: { label: 'Soil science' } } } } }]).state;
-    expect(planPostImport(named, source, '2026-11-24').archiveRedirects).toContainEqual({ from: '/category/soil-science/', to: '/blog/category/soils/' });
+    const named = applyOperations(s, [
+      {
+        type: 'collection.create',
+        collectionId: 'posts',
+        taxonomies: { categories: { label: 'Categories', terms: { soils: { label: 'Soil science' } } } }
+      }
+    ]).state;
+    expect(planPostImport(named, source, '2026-11-24').archiveRedirects).toContainEqual({
+      from: '/category/soil-science/',
+      to: '/blog/category/soils/'
+    });
   });
 
   it('names only the old-site links of the posts an import brings, and keeps a category archive only a skipped post brings out', async () => {
     const s = site();
     const cat = (slug: string) => `<category domain="category" nicename="${slug}"><![CDATA[${slug}]]></category>`;
-    const post = (id: number, title: string, body: string, extra: string) => item(id, { title, link: `https://old.example/2020/${id}/`, 'wp:status': 'publish', 'wp:post_date': `2020-01-0${id} 00:00:00` }, body) + extra;
-    const { after: first } = commit(s, await readWordPress(wxr([post(1, 'Old', '<p><a href="https://old.example/about/team/">The team</a>.</p>', cat('soil'))]), pages(s)));
+    const post = (id: number, title: string, body: string, extra: string) =>
+      item(
+        id,
+        { title, link: `https://old.example/2020/${id}/`, 'wp:status': 'publish', 'wp:post_date': `2020-01-0${id} 00:00:00` },
+        body
+      ) + extra;
+    const { after: first } = commit(
+      s,
+      await readWordPress(wxr([post(1, 'Old', '<p><a href="https://old.example/about/team/">The team</a>.</p>', cat('soil'))]), pages(s))
+    );
     // Imported again, the post already here links to a category only it is filed under; a new post links to its own.
     const again = await readWordPress(
       wxr([
-        post(1, 'Old', '<p><a href="https://old.example/about/team/">The team</a> and <a href="https://old.example/category/rain/">rain</a>.</p>', cat('rain')),
-        post(2, 'New', '<p><a href="https://old.example/category/clay/">Clay</a> and <a href="https://old.example/category/rain/">Rain</a>.</p>', cat('clay'))
+        post(
+          1,
+          'Old',
+          '<p><a href="https://old.example/about/team/">The team</a> and <a href="https://old.example/category/rain/">rain</a>.</p>',
+          cat('rain')
+        ),
+        post(
+          2,
+          'New',
+          '<p><a href="https://old.example/category/clay/">Clay</a> and <a href="https://old.example/category/rain/">Rain</a>.</p>',
+          cat('clay')
+        )
       ]),
       pages(first)
     );
     const plan = planPostImport(first, again, '2026-11-24');
-    expect(plan.posts.map((p) => [p.title, !!p.existing])).toEqual([['Old', true], ['New', false]]);
+    expect(plan.posts.map((p) => [p.title, !!p.existing])).toEqual([
+      ['Old', true],
+      ['New', false]
+    ]);
     // The links to the categories' archives go to the website's own (#2278): clay's, which a new post brings whichever
     // is chosen, and rain's, which is there only when the post already here is updated: skipping it, the index.
     const clayLink = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'clay' } };
     const rainLink = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'rain' } };
-    const linksIn = (chosen: typeof plan, title: string) => chosen.posts.find((p) => p.title === title)!.body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [sp.link] : []));
+    const linksIn = (chosen: typeof plan, title: string) =>
+      chosen.posts
+        .find((p) => p.title === title)!
+        .body.flatMap((b) => ('spans' in b ? b.spans : []))
+        .flatMap((sp) => (sp.link ? [sp.link] : []));
     expect(linksIn(selectPlan(plan, 'skip'), 'New')).toEqual([clayLink, { type: 'collection', target: 'posts' }]);
     expect(linksIn(selectPlan(plan, 'update'), 'New')).toEqual([clayLink, rainLink]);
     expect(linksIn(selectPlan(plan, 'update'), 'Old')).toEqual([{ type: 'url', target: 'https://old.example/about/team/' }, rainLink]);
@@ -1746,7 +2430,14 @@ describe('reading a WordPress export: statuses, dates and links', () => {
   it('reports an old tag address with letters it can’t keep, rather than spelling them out (#2210)', async () => {
     const s = site();
     const term = (slug: string, label: string) => `<category domain="post_tag" nicename="${slug}"><![CDATA[${label}]]></category>`;
-    const post = item(1, { title: 'Studio', link: 'https://old.example/2020/1/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>No links.</p>') + term('%c5%93uvres', 'Œuvres') + term('oeuvres', 'Oeuvres plain');
+    const post =
+      item(
+        1,
+        { title: 'Studio', link: 'https://old.example/2020/1/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+        '<p>No links.</p>'
+      ) +
+      term('%c5%93uvres', 'Œuvres') +
+      term('oeuvres', 'Oeuvres plain');
     const plan = planPostImport(s, await readWordPress(wxr([post]), pages(s)), '2026-11-24');
     // The real /tag/oeuvres/ goes to its own tag (numbered, "Œuvres" having taken the plain ID), and the other is lost.
     expect(plan.archiveRedirects).toEqual([{ from: '/tag/oeuvres/', to: '/blog/tag/oeuvres-2/' }]);
@@ -1755,10 +2446,31 @@ describe('reading a WordPress export: statuses, dates and links', () => {
 
   it('issue 3881: keeps each author’s name and archive slug, and sends the old /author/<slug>/ addresses to the collection’s index', async () => {
     const s = site();
-    const author = (login: string, name: string) => `<wp:author><wp:author_login><![CDATA[${login}]]></wp:author_login><wp:author_display_name><![CDATA[${name}]]></wp:author_display_name></wp:author>`;
-    const post = (id: number, title: string, creator: string, status = 'publish') => item(id, { title, link: `https://old.example/2020/${id}/`, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00`, 'dc:creator': creator }, '<p>Text.</p>');
+    const author = (login: string, name: string) =>
+      `<wp:author><wp:author_login><![CDATA[${login}]]></wp:author_login><wp:author_display_name><![CDATA[${name}]]></wp:author_display_name></wp:author>`;
+    const post = (id: number, title: string, creator: string, status = 'publish') =>
+      item(
+        id,
+        {
+          title,
+          link: `https://old.example/2020/${id}/`,
+          'wp:status': status,
+          'wp:post_date': `2020-01-0${id} 00:00:00`,
+          'dc:creator': creator
+        },
+        '<p>Text.</p>'
+      );
     const source = await readWordPress(
-      wxr([post(1, 'First', 'Jane.Doe'), post(2, 'Second', 'jane.doe'), post(3, 'Third', 'sam_o'), post(4, 'Draft only', 'Lee Quinn', 'draft'), post(5, 'No author', '')], author('Jane.Doe', 'Jane Doe') + author('sam_o', 'Sam O’Neil') + author('Lee Quinn', 'Lee Quinn')),
+      wxr(
+        [
+          post(1, 'First', 'Jane.Doe'),
+          post(2, 'Second', 'jane.doe'),
+          post(3, 'Third', 'sam_o'),
+          post(4, 'Draft only', 'Lee Quinn', 'draft'),
+          post(5, 'No author', '')
+        ],
+        author('Jane.Doe', 'Jane Doe') + author('sam_o', 'Sam O’Neil') + author('Lee Quinn', 'Lee Quinn')
+      ),
       pages(s)
     );
     expect(source.posts.map((p) => [p.author, p.authorSlug])).toEqual([
@@ -1770,7 +2482,10 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
     // WordPress strips an "@", and numbers the second of two logins that make one slug, so those are not guessed at.
     const odd = await readWordPress(
-      wxr([post(1, 'A', 'ada@studio'), post(2, 'B', 'x.y'), post(3, 'C', 'x-y')], author('ada@studio', 'Ada') + author('x.y', 'X Dot') + author('x-y', 'X Dash')),
+      wxr(
+        [post(1, 'A', 'ada@studio'), post(2, 'B', 'x.y'), post(3, 'C', 'x-y')],
+        author('ada@studio', 'Ada') + author('x.y', 'X Dot') + author('x-y', 'X Dash')
+      ),
       pages(s)
     );
     expect(odd.posts.map((p) => p.authorSlug)).toEqual(['adastudio', undefined, undefined]);
@@ -1791,17 +2506,30 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     flat.collections.posts.settings.pages = { detail: true, archive: false };
     const noIndex = planPostImport(flat, source, '2026-11-24');
     expect(noIndex.archiveRedirects.filter((r) => r.from.startsWith('/author/'))).toEqual([]);
-    expect(noIndex.archiveRedirectsLost.filter((r) => r.from === '/author/jane-doe/').map((r) => r.reason)).toEqual(['the Posts collection has no index page']);
+    expect(noIndex.archiveRedirectsLost.filter((r) => r.from === '/author/jane-doe/').map((r) => r.reason)).toEqual([
+      'the Posts collection has no index page'
+    ]);
   });
 
   it('issue 1512: keeps every category’s and tag’s old archive address working, counted with the posts’ own', async () => {
     const s = applyOperations(site(), [{ type: 'page.create', pageId: 'pg_rye', title: 'Rye', route: '/tag/rye/' }]).state;
-    const term = (domain: string, slug: string, label: string) => `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
+    const term = (domain: string, slug: string, label: string) =>
+      `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
     const post = (id: number, title: string, terms: string, status = 'publish') =>
-      item(id, { title, link: `https://old.example/2020/${id}/`, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00` }, '<p>No links.</p>') + terms;
+      item(
+        id,
+        { title, link: `https://old.example/2020/${id}/`, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00` },
+        '<p>No links.</p>'
+      ) + terms;
     const source = await readWordPress(
       wxr([
-        post(1, 'Grazing paradox', term('category', 'soil-science', 'Soil science') + term('post_tag', 'nitrogen', 'Nitrogen') + term('post_tag', 'cover-crops', 'Cover crops')),
+        post(
+          1,
+          'Grazing paradox',
+          term('category', 'soil-science', 'Soil science') +
+            term('post_tag', 'nitrogen', 'Nitrogen') +
+            term('post_tag', 'cover-crops', 'Cover crops')
+        ),
         post(2, 'Rye notes', term('category', 'soil-science', 'Soil science') + term('post_tag', 'rye', 'Rye')),
         // A tag only a draft has: its archive comes once the draft is published.
         post(3, 'Later', term('post_tag', 'legumes', 'Legumes'), 'draft')
@@ -1817,7 +2545,11 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
     // A page already at an old tag's address keeps it.
     expect(plan.archiveRedirectsLost).toEqual([{ from: '/tag/rye/', to: '/blog/tag/rye/', reason: 'it is the address of the page “Rye”' }]);
-    expect(postImportPreview('r', plan)).toMatchObject({ redirects: 3, redirectsPending: 1, archiveRedirects: { kept: 4, pending: 1, lost: [{ from: '/tag/rye/', reason: 'it is the address of the page “Rye”' }] } });
+    expect(postImportPreview('r', plan)).toMatchObject({
+      redirects: 3,
+      redirectsPending: 1,
+      archiveRedirects: { kept: 4, pending: 1, lost: [{ from: '/tag/rye/', reason: 'it is the address of the page “Rye”' }] }
+    });
     const live = (state: ProjectState) => resolveRedirects(state, 'website').live.flatMap((r) => ('to' in r.rule ? [[r.from, r.to]] : []));
     expect(live(after)).toEqual([
       ['/category/soil-science/', '/blog/category/soil-science/'],
@@ -1827,7 +2559,11 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(generateHostRedirects(publishedState(after))).toContain('/tag/nitrogen/ /blog/tag/nitrogen/ 301');
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The draft's tag address waits for its archive, as the draft's own does: no warning, and not on the website (#2784).
-    expect(resolveRedirects(after, 'website').problems).toContainEqual({ kind: 'pending', from: '/tag/legumes/', to: '/blog/tag/legumes/' });
+    expect(resolveRedirects(after, 'website').problems).toContainEqual({
+      kind: 'pending',
+      from: '/tag/legumes/',
+      to: '/blog/tag/legumes/'
+    });
     expect(validateState(after).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
     expect(generateHostRedirects(publishedState(after))).not.toContain('/tag/legumes/');
     // Published, the draft's tag has its archive, and its old address leads there.
@@ -1841,19 +2577,37 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const unarchived = planPostImport(flat, source, '2026-11-24');
     expect(unarchived.archiveRedirects).toEqual([]);
     expect(unarchived.archiveRedirectsLost.map((l) => [l.from, l.reason])).toEqual(
-      ['/category/soil-science/', '/tag/nitrogen/', '/tag/cover-crops/', '/tag/rye/', '/tag/legumes/'].map((from) => [from, 'the Posts collection has no category and tag pages'])
+      ['/category/soil-science/', '/tag/nitrogen/', '/tag/cover-crops/', '/tag/rye/', '/tag/legumes/'].map((from) => [
+        from,
+        'the Posts collection has no category and tag pages'
+      ])
     );
     // A site installed under a path had its archives under it too.
-    const under = await readWordPress(wxr([post(1, 'Grazing paradox', term('post_tag', 'nitrogen', 'Nitrogen'))], '<wp:base_blog_url>https://old.example/news</wp:base_blog_url>'), pages(s));
+    const under = await readWordPress(
+      wxr(
+        [post(1, 'Grazing paradox', term('post_tag', 'nitrogen', 'Nitrogen'))],
+        '<wp:base_blog_url>https://old.example/news</wp:base_blog_url>'
+      ),
+      pages(s)
+    );
     expect(planPostImport(s, under, '2026-11-24').archiveRedirects).toEqual([{ from: '/news/tag/nitrogen/', to: '/blog/tag/nitrogen/' }]);
     // A Markdown folder names no old site, so it has no archive addresses to keep.
-    expect(planPostImport(s, { ...source, kind: 'markdown', site: undefined, siteKey: undefined }, '2026-11-24').archiveRedirects).toEqual([]);
+    expect(planPostImport(s, { ...source, kind: 'markdown', site: undefined, siteKey: undefined }, '2026-11-24').archiveRedirects).toEqual(
+      []
+    );
   });
 
   it('issue 1512: keeps an old archive address with the collection when it moves before its post is published, and says which can’t be kept', async () => {
-    const term = (domain: string, slug: string, label: string) => `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
-    const post = (id: number, title: string, terms: string, status = 'publish', link = `https://old.example/2020/${id}/`, body = '<p>No links.</p>') =>
-      item(id, { title, link, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00` }, body) + terms;
+    const term = (domain: string, slug: string, label: string) =>
+      `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
+    const post = (
+      id: number,
+      title: string,
+      terms: string,
+      status = 'publish',
+      link = `https://old.example/2020/${id}/`,
+      body = '<p>No links.</p>'
+    ) => item(id, { title, link, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00` }, body) + terms;
     const s = applyOperations(site(), [{ type: 'redirect.add', from: '/tag/rye/', to: '/' }]).state;
     const source = await readWordPress(
       wxr([
@@ -1877,23 +2631,37 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(after.site.redirects).toContainEqual({ from: '/tag/legumes/', custom: true, to: '/blog/tag/legumes/', archiveOf: 'posts' });
     // Moved before its draft is published, the old address goes with the collection, and works once it is.
     const moved = applyOperations(after, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
-    expect(resolveRedirects(moved, 'website').problems).toContainEqual({ kind: 'pending', from: '/tag/legumes/', to: '/journal/tag/legumes/' });
+    expect(resolveRedirects(moved, 'website').problems).toContainEqual({
+      kind: 'pending',
+      from: '/tag/legumes/',
+      to: '/journal/tag/legumes/'
+    });
     expect(validateState(moved).filter((d) => d.code === 'REDIRECT_PATH_MISSING')).toEqual([]);
     const later = Object.values(moved.collections.posts.entries).find((e) => e.title === 'Later')!;
     const published = applyOperations(moved, [{ type: 'entry.update', collectionId: 'posts', entryId: later.id, draft: false }]).state;
     expect(resolveRedirects(published, 'website').live.find((r) => r.from === '/tag/legumes/')?.to).toBe('/journal/tag/legumes/');
     // An old address the engine keeps for a collection's archive must be one of its archive's.
-    expect(() => applyOperations(after, [{ type: 'redirect.add', from: '/tag/oats/', to: '/about/', archiveOf: 'posts' }])).toThrow(/archive pages/);
-    expect(() => applyOperations(after, [{ type: 'redirect.add', from: '/tag/oats/', to: '/blog/tag/oats/', archiveOf: 'nope' }])).toThrow(/does not exist/);
+    expect(() => applyOperations(after, [{ type: 'redirect.add', from: '/tag/oats/', to: '/about/', archiveOf: 'posts' }])).toThrow(
+      /archive pages/
+    );
+    expect(() => applyOperations(after, [{ type: 'redirect.add', from: '/tag/oats/', to: '/blog/tag/oats/', archiveOf: 'nope' }])).toThrow(
+      /does not exist/
+    );
   });
 
   it('issue 1869: keeps old addresses under the folder the website is published in, never naming that folder twice', async () => {
-    const term = (domain: string, slug: string, label: string) => `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
+    const term = (domain: string, slug: string, label: string) =>
+      `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
     const installed = '<wp:base_blog_url>https://old-poolside.example/reading/</wp:base_blog_url>';
     const export_item =
       item(
         1,
-        { title: 'December reading list', link: 'https://old-poolside.example/reading/2025/12/december-reading-list/', 'wp:status': 'publish', 'wp:post_date': '2025-12-01 00:00:00' },
+        {
+          title: 'December reading list',
+          link: 'https://old-poolside.example/reading/2025/12/december-reading-list/',
+          'wp:status': 'publish',
+          'wp:post_date': '2025-12-01 00:00:00'
+        },
         '<p>See <a href="https://old-poolside.example/reading/category/events/programmes/">the programmes</a>.</p>'
       ) +
       term('category', 'programmes', 'Programmes') +
@@ -1914,11 +2682,24 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(plan.archiveRedirectsLost).toEqual([]);
     // The old address of a category under another is sent on too, and the post's link to it goes to the category's
     // archive on the website (#2278), so the review no longer lists it, skipping or updating.
-    expect(plan.posts[0].body).toEqual([{ type: 'p', spans: [{ text: 'See ' }, { text: 'the programmes', link: { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'programmes' } } }, { text: '.' }] }]);
+    expect(plan.posts[0].body).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'See ' },
+          { text: 'the programmes', link: { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'programmes' } } },
+          { text: '.' }
+        ]
+      }
+    ]);
     expect(plan.oldSiteLinks).toEqual([]);
     expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual([]);
     expect(selectPlan(plan, 'update').oldSiteLinks).toEqual([]);
-    expect(postImportPreview('r', plan)).toMatchObject({ redirects: 1, redirectsLost: 0, archiveRedirects: { kept: 3, pending: 0, lost: [] } });
+    expect(postImportPreview('r', plan)).toMatchObject({
+      redirects: 1,
+      redirectsLost: 0,
+      archiveRedirects: { kept: 3, pending: 0, lost: [] }
+    });
     const rules = generateHostRedirects(publishedState(after))!;
     const route = plan.posts[0].route;
     expect(rules).toContain(`/reading/2025/12/december-reading-list/ /reading${route} 301`);
@@ -1927,7 +2708,10 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(rules).not.toContain('/reading/reading/');
     // Read again, the post is known by its old address, and links to it go to its entry.
     const known = knownPosts(after);
-    expect(known).toMatchObject({ paths: { '/2025/12/december-reading-list/': { site: 'https://old-poolside.example/reading' } }, mount: '/reading' });
+    expect(known).toMatchObject({
+      paths: { '/2025/12/december-reading-list/': { site: 'https://old-poolside.example/reading' } },
+      mount: '/reading'
+    });
     expect(planPostImport(after, await readWordPress(export_, pages(after), undefined, known), '2026-11-24').archiveRedirects).toEqual([]);
     // A later export leaves the post out: links to it go to its entry, and links to a page of the website to that page.
     const entry = Object.values(after.collections.posts.entries)[0];
@@ -1935,11 +2719,23 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const linking = (links: string) =>
       item(
         2,
-        { title: 'January reading list', link: 'https://old-poolside.example/reading/2026/01/january-reading-list/', 'wp:status': 'publish', 'wp:post_date': '2026-01-01 00:00:00' },
+        {
+          title: 'January reading list',
+          link: 'https://old-poolside.example/reading/2026/01/january-reading-list/',
+          'wp:status': 'publish',
+          'wp:post_date': '2026-01-01 00:00:00'
+        },
         `<p>${links}<a href="https://old-poolside.example/reading/category/workshops/">workshops</a> <a href="https://old-poolside.example/reading/category/events/workshops/">events</a></p>`
       ) + term('category', 'workshops', 'Workshops');
     const later = await readWordPress(
-      wxr([linking('<a href="https://old-poolside.example/reading/2025/12/december-reading-list/">December</a> <a href="/reading/about/#team">team</a> <a href="/reading%2Fabout/">escaped</a> ')], installed),
+      wxr(
+        [
+          linking(
+            '<a href="https://old-poolside.example/reading/2025/12/december-reading-list/">December</a> <a href="/reading/about/#team">team</a> <a href="/reading%2Fabout/">escaped</a> '
+          )
+        ],
+        installed
+      ),
       pages(after),
       undefined,
       known
@@ -1954,10 +2750,16 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     });
     // With the earlier post read again alongside a new one, skipping or updating, every archive link the new post keeps
     // (the category's own, met twice, and the one under another) goes to the category's archive on the website.
-    const again = planPostImport(after, await readWordPress(wxr([export_item, linking('')], installed), pages(after), undefined, known), '2026-11-24');
+    const again = planPostImport(
+      after,
+      await readWordPress(wxr([export_item, linking('')], installed), pages(after), undefined, known),
+      '2026-11-24'
+    );
     expect(again.posts.map((pp) => !!pp.existing)).toEqual([true, false]);
     const workshops = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'workshops' } };
-    expect(again.posts[1].body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [[sp.text, sp.link]] : []))).toEqual([
+    expect(
+      again.posts[1].body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [[sp.text, sp.link]] : []))
+    ).toEqual([
       ['workshops', workshops],
       ['events', workshops]
     ]);
@@ -1971,17 +2773,37 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(away.posts[0].lostAddress).toBe('/reading/2025/12/december-reading-list/');
     expect(away.archiveRedirects).toEqual([]);
     expect(away.archiveRedirectsLost.map((l) => [l.from, l.reason])).toEqual(
-      ['/reading/category/programmes/', '/reading/tag/night-reading/', '/reading/category/events/programmes/'].map((from) => [from, 'it is outside /library/, where the website is published'])
+      ['/reading/category/programmes/', '/reading/tag/night-reading/', '/reading/category/events/programmes/'].map((from) => [
+        from,
+        'it is outside /library/, where the website is published'
+      ])
     );
-    expect(away.posts[0].notes).toContain('Its old address (/reading/2025/12/december-reading-list/) can’t keep working, because it is outside /library/, where the website is published.');
-    expect(postImportPreview('r', away)).toMatchObject({ redirects: 0, redirectsLost: 1, archiveRedirects: { kept: 0, lost: expect.arrayContaining([{ from: '/reading/tag/night-reading/', reason: expect.any(String) }]) } });
+    expect(away.posts[0].notes).toContain(
+      'Its old address (/reading/2025/12/december-reading-list/) can’t keep working, because it is outside /library/, where the website is published.'
+    );
+    expect(postImportPreview('r', away)).toMatchObject({
+      redirects: 0,
+      redirectsLost: 1,
+      archiveRedirects: { kept: 0, lost: expect.arrayContaining([{ from: '/reading/tag/night-reading/', reason: expect.any(String) }]) }
+    });
     // The post's link to the category goes to its archive on the website all the same, in the folder it is in (#2278).
     expect(selectPlan(away, 'skip').oldSiteLinks).toEqual([]);
-    expect(away.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((sp) => sp.link)?.link).toEqual({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'programmes' } });
+    expect(away.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((sp) => sp.link)?.link).toEqual({
+      type: 'collection',
+      target: 'posts',
+      term: { taxonomy: 'categories', id: 'programmes' }
+    });
     // Read again with a new post, skipping lists only the addresses the new post's terms can't keep.
     const { after: awayAfter } = commit(elsewhere, await readWordPress(export_, pages(elsewhere)));
-    const awayAgain = planPostImport(awayAfter, await readWordPress(wxr([export_item, linking('')], installed), pages(awayAfter), undefined, knownPosts(awayAfter)), '2026-11-24');
-    expect(selectPlan(awayAgain, 'skip').archiveRedirectsLost.map((l) => l.from)).toEqual(['/reading/category/workshops/', '/reading/category/events/workshops/']);
+    const awayAgain = planPostImport(
+      awayAfter,
+      await readWordPress(wxr([export_item, linking('')], installed), pages(awayAfter), undefined, knownPosts(awayAfter)),
+      '2026-11-24'
+    );
+    expect(selectPlan(awayAgain, 'skip').archiveRedirectsLost.map((l) => l.from)).toEqual([
+      '/reading/category/workshops/',
+      '/reading/category/events/workshops/'
+    ]);
     expect(selectPlan(awayAgain, 'update').archiveRedirectsLost.map((l) => l.from)).toHaveLength(5);
     // A linked archive address with a part that reads as two once decoded is no category's, and is never kept.
     const escaped = wxr([export_item.replace('/reading/category/events/programmes/', '/reading/category/events%2Fprogrammes/')], installed);
@@ -1993,8 +2815,16 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const capital = applyOperations(site(), [{ type: 'site.update', baseUrl: 'https://old-poolside.example/Reading' }]).state;
     const capitalExport = wxr(
       [
-        item(1, { title: 'December reading list', link: 'https://old-poolside.example/Reading/2025/12/december-reading-list/', 'wp:status': 'publish', 'wp:post_date': '2025-12-01 00:00:00' }, '<p>See <a href="https://old-poolside.example/Reading/category/events/programmes/">the programmes</a>.</p>') +
-          term('category', 'programmes', 'Programmes')
+        item(
+          1,
+          {
+            title: 'December reading list',
+            link: 'https://old-poolside.example/Reading/2025/12/december-reading-list/',
+            'wp:status': 'publish',
+            'wp:post_date': '2025-12-01 00:00:00'
+          },
+          '<p>See <a href="https://old-poolside.example/Reading/category/events/programmes/">the programmes</a>.</p>'
+        ) + term('category', 'programmes', 'Programmes')
       ],
       '<wp:base_blog_url>https://old-poolside.example/Reading/</wp:base_blog_url>'
     );
@@ -2007,19 +2837,32 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const root = at('https://old-poolside.example');
     const rooted = planPostImport(root, await readWordPress(export_, pages(root)), '2026-11-24');
     expect(rooted.posts[0].redirectFrom).toBe('/reading/2025/12/december-reading-list/');
-    expect(rooted.archiveRedirects.map((r) => r.from)).toEqual(['/reading/category/programmes/', '/reading/tag/night-reading/', '/reading/category/events/programmes/']);
+    expect(rooted.archiveRedirects.map((r) => r.from)).toEqual([
+      '/reading/category/programmes/',
+      '/reading/tag/night-reading/',
+      '/reading/category/events/programmes/'
+    ]);
   });
 
   it('issue 1512: keeps the archive addresses of the terms each post keeps, inside the site’s installation, waiting as the posts imported leave them', async () => {
     const s = site();
-    const term = (domain: string, slug: string, label: string) => `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
+    const term = (domain: string, slug: string, label: string) =>
+      `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
     const post = (id: number, title: string, terms: string, status = 'publish', body = '<p>No links.</p>') =>
-      item(id, { title, link: `https://old.example/news/2020/${id}/`, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00` }, body) + terms;
+      item(
+        id,
+        { title, link: `https://old.example/news/2020/${id}/`, 'wp:status': status, 'wp:post_date': `2020-01-0${id} 00:00:00` },
+        body
+      ) + terms;
     const installed = '<wp:base_blog_url>https://old.example/news</wp:base_blog_url>';
     // A draft with more tags than a post keeps: the last is not brought, so its address is not kept.
     const many = Array.from({ length: 51 }, (_, i) => term('post_tag', `t${i + 1}`, `Tag ${i + 1}`)).join('');
-    const links = '<p><a href="https://old.example/news/category/farming/soil/">Soil</a> and <a href="https://old.example/category/soil/">another site’s</a>.</p>';
-    const source = await readWordPress(wxr([post(1, 'Soil', term('category', 'soil', 'Soil'), 'publish', links), post(2, 'Many', many, 'draft')], installed), pages(s));
+    const links =
+      '<p><a href="https://old.example/news/category/farming/soil/">Soil</a> and <a href="https://old.example/category/soil/">another site’s</a>.</p>';
+    const source = await readWordPress(
+      wxr([post(1, 'Soil', term('category', 'soil', 'Soil'), 'publish', links), post(2, 'Many', many, 'draft')], installed),
+      pages(s)
+    );
     const plan = planPostImport(s, source, '2026-11-24');
     const froms = plan.archiveRedirects.map((r) => r.from);
     expect(froms.slice(0, 2)).toEqual(['/news/category/soil/', '/news/tag/t1/']);
@@ -2031,30 +2874,55 @@ describe('reading a WordPress export: statuses, dates and links', () => {
 
     // Imported again: one post already here gains a category a new draft has too.
     const { after: first } = commit(s, await readWordPress(wxr([post(1, 'Soil', '')], installed), pages(s)));
-    const again = await readWordPress(wxr([post(1, 'Soil', term('category', 'loam', 'Loam')), post(3, 'Draft', term('category', 'loam', 'Loam'), 'draft')], installed), pages(first));
+    const again = await readWordPress(
+      wxr([post(1, 'Soil', term('category', 'loam', 'Loam')), post(3, 'Draft', term('category', 'loam', 'Loam'), 'draft')], installed),
+      pages(first)
+    );
     const both = planPostImport(first, again, '2026-11-24');
     const preview = postImportPreview('r', both);
     // Skipping, only the draft is filed under it, so its archive waits; updating, the published post is too.
     expect(preview.archiveRedirects).toEqual({ kept: 1, pending: 1, lost: [] });
     expect(preview.update?.archiveRedirects).toEqual({ kept: 1, pending: 0, lost: [] });
     // With nothing new to import, skipping keeps no address.
-    const onlyOld = planPostImport(first, await readWordPress(wxr([post(1, 'Soil', term('category', 'loam', 'Loam'))], installed), pages(first)), '2026-11-24');
+    const onlyOld = planPostImport(
+      first,
+      await readWordPress(wxr([post(1, 'Soil', term('category', 'loam', 'Loam'))], installed), pages(first)),
+      '2026-11-24'
+    );
     expect(selectPlan(onlyOld, 'skip').archiveRedirects).toEqual([]);
     expect(selectPlan(onlyOld, 'update').archiveRedirects).toEqual([{ from: '/news/category/loam/', to: '/blog/category/loam/' }]);
     // An installation at a path spelled in another script is read as routes spell it.
     const native = await readWordPress(
-      wxr([post(1, 'Soil', term('category', 'soil', 'Soil'), 'publish', '<p><a href="https://old.example/%E6%97%A5%E8%A8%98/category/farming/soil/">Soil</a>.</p>')], '<wp:base_blog_url>https://old.example/%E6%97%A5%E8%A8%98</wp:base_blog_url>'),
+      wxr(
+        [
+          post(
+            1,
+            'Soil',
+            term('category', 'soil', 'Soil'),
+            'publish',
+            '<p><a href="https://old.example/%E6%97%A5%E8%A8%98/category/farming/soil/">Soil</a>.</p>'
+          )
+        ],
+        '<wp:base_blog_url>https://old.example/%E6%97%A5%E8%A8%98</wp:base_blog_url>'
+      ),
       pages(s)
     );
-    expect(planPostImport(s, native, '2026-11-24').archiveRedirects.map((r) => r.from)).toEqual(['/日記/category/soil/', '/日記/category/farming/soil/']);
+    expect(planPostImport(s, native, '2026-11-24').archiveRedirects.map((r) => r.from)).toEqual([
+      '/日記/category/soil/',
+      '/日記/category/farming/soil/'
+    ]);
   });
 
   it('keeps a nested WordPress category alias when the collection moves into the original installation path', async () => {
     const s = site();
     const old = '/news/category/farming/soil/';
     const regular = '/news/category/soil/';
-    const post = item(1, { title: 'Tidal soil', link: 'https://old.example/news/2020/soil/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
-      `<p><a href="https://old.example${old}">Soil</a>.</p>`) + '<category domain="category" nicename="soil">Soil</category>';
+    const post =
+      item(
+        1,
+        { title: 'Tidal soil', link: 'https://old.example/news/2020/soil/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+        `<p><a href="https://old.example${old}">Soil</a>.</p>`
+      ) + '<category domain="category" nicename="soil">Soil</category>';
     const source = await readWordPress(wxr([post], '<wp:base_blog_url>https://old.example/news</wp:base_blog_url>'), pages(s));
     const { after } = commit(s, source);
     const alias = (state: ProjectState) => resolveRedirects(state, 'website').live.find((rule) => rule.from === old)?.to;
@@ -2071,10 +2939,16 @@ describe('reading a WordPress export: statuses, dates and links', () => {
   });
 
   it('can import a nested WordPress category alias under an existing collection that uses the original installation path', async () => {
-    const s = applyOperations(site(), [{ type: 'collection.create', collectionId: 'posts', kind: 'editorial', name: 'Posts', route: '/news/' }]).state;
+    const s = applyOperations(site(), [
+      { type: 'collection.create', collectionId: 'posts', kind: 'editorial', name: 'Posts', route: '/news/' }
+    ]).state;
     const old = '/news/category/farming/soil/';
-    const post = item(1, { title: 'Tidal soil', link: 'https://old.example/news/2020/soil/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
-      `<p><a href="https://old.example${old}">Soil</a>.</p>`) + '<category domain="category" nicename="soil">Soil</category>';
+    const post =
+      item(
+        1,
+        { title: 'Tidal soil', link: 'https://old.example/news/2020/soil/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+        `<p><a href="https://old.example${old}">Soil</a>.</p>`
+      ) + '<category domain="category" nicename="soil">Soil</category>';
     const source = await readWordPress(wxr([post], '<wp:base_blog_url>https://old.example/news</wp:base_blog_url>'), pages(s));
     const { plan, after } = commit(s, source);
     expect(plan.archiveRedirectsLost).toEqual([]);
@@ -2082,15 +2956,28 @@ describe('reading a WordPress export: statuses, dates and links', () => {
   });
 
   it('issue 1512: reads each old archive address once, as the website follows it, and names terms as before', async () => {
-    const term = (domain: string, slug: string, label: string) => `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
-    const post = (id: number, title: string, terms: string) => item(id, { title, link: `https://old.example/2020/${id}/`, 'wp:status': 'publish', 'wp:post_date': `2020-01-0${id} 00:00:00` }, '<p>No links.</p>') + terms;
+    const term = (domain: string, slug: string, label: string) =>
+      `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
+    const post = (id: number, title: string, terms: string) =>
+      item(
+        id,
+        { title, link: `https://old.example/2020/${id}/`, 'wp:status': 'publish', 'wp:post_date': `2020-01-0${id} 00:00:00` },
+        '<p>No links.</p>'
+      ) + terms;
     // An old address already leading on, through another, to the archive it would go to: it works, and is left so.
     const s = applyOperations(site(), [
       { type: 'redirect.add', from: '/old-rye/', to: '/blog/tag/rye/' },
       { type: 'redirect.add', from: '/tag/rye/', to: '/old-rye/' }
     ]).state;
     // Two terms whose WordPress IDs read as one address once folded: the first has it, with the posts that bring it.
-    const source = await readWordPress(wxr([post(1, 'Bread', term('post_tag', 'rye', 'Rye')), post(2, 'Grain', term('post_tag', 'ｒｙｅ', 'Rye grain')), post(3, 'Tokyo', term('post_tag', 'constructor', '東京'))]), pages(s));
+    const source = await readWordPress(
+      wxr([
+        post(1, 'Bread', term('post_tag', 'rye', 'Rye')),
+        post(2, 'Grain', term('post_tag', 'ｒｙｅ', 'Rye grain')),
+        post(3, 'Tokyo', term('post_tag', 'constructor', '東京'))
+      ]),
+      pages(s)
+    );
     const plan = planPostImport(s, source, '2026-11-24');
     expect(plan.archiveRedirectsLost).toEqual([]);
     expect(plan.archiveRedirects.map((r) => r.from)).not.toContain('/tag/rye/');
@@ -2101,18 +2988,35 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     // A name no ID can be falls back as it always has: only a device's name is numbered.
     expect(plan.newTermIds.tags).toEqual(['rye', 'rye-grain', 'term']);
     // A site installed at a path no route can spell has no archive addresses to keep.
-    const odd = await readWordPress(wxr([post(1, 'Bread', term('post_tag', 'oats', 'Oats'))], '<wp:base_blog_url>https://old.example/a%2Fb</wp:base_blog_url>'), pages(s));
+    const odd = await readWordPress(
+      wxr([post(1, 'Bread', term('post_tag', 'oats', 'Oats'))], '<wp:base_blog_url>https://old.example/a%2Fb</wp:base_blog_url>'),
+      pages(s)
+    );
     expect(planPostImport(s, odd, '2026-11-24')).toMatchObject({ archiveRedirects: [], archiveRedirectsLost: [] });
   });
 
   it('says when a featured picture is not in the export', async () => {
-    const source = await readWordPress(wxr([item(1, { title: 'Pictured', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, 'Text') + '<wp:postmeta><wp:meta_key>_thumbnail_id</wp:meta_key><wp:meta_value>99</wp:meta_value></wp:postmeta>']), {});
+    const source = await readWordPress(
+      wxr([
+        item(1, { title: 'Pictured', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, 'Text') +
+          '<wp:postmeta><wp:meta_key>_thumbnail_id</wp:meta_key><wp:meta_value>99</wp:meta_value></wp:postmeta>'
+      ]),
+      {}
+    );
     expect(source.posts[0].featured).toBeUndefined();
-    expect(source.posts[0].notes).toContain('Its featured picture was left out: the export does not include it. Export All content to bring pictures’ details along.');
+    expect(source.posts[0].notes).toContain(
+      'Its featured picture was left out: the export does not include it. Export All content to bring pictures’ details along.'
+    );
   });
 
   it('brings SVG drawings as pictures, which the import rebuilds as Assets does (#3876)', async () => {
-    const path = wxr([item(1, { title: 'Logo', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<img src="https://old.example/wp-content/uploads/logo.svg" alt="Logo">')]);
+    const path = wxr([
+      item(
+        1,
+        { title: 'Logo', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+        '<img src="https://old.example/wp-content/uploads/logo.svg" alt="Logo">'
+      )
+    ]);
     mkdirSync(join(path, '..', 'uploads'));
     writeFileSync(join(path, '..', 'uploads', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
     const source = await readWordPress(path, {});
@@ -2125,7 +3029,8 @@ describe('reading a WordPress export: statuses, dates and links', () => {
 describe('reading a WordPress export: galleries (#1513)', () => {
   const attachment = (id: number, url: string, extra = '') =>
     `<wp:post_id>${id}</wp:post_id><wp:post_type>attachment</wp:post_type><wp:attachment_url><![CDATA[${url}]]></wp:attachment_url>${extra}`;
-  const alt = (text: string) => `<wp:postmeta><wp:meta_key>_wp_attachment_image_alt</wp:meta_key><wp:meta_value><![CDATA[${text}]]></wp:meta_value></wp:postmeta>`;
+  const alt = (text: string) =>
+    `<wp:postmeta><wp:meta_key>_wp_attachment_image_alt</wp:meta_key><wp:meta_value><![CDATA[${text}]]></wp:meta_value></wp:postmeta>`;
   const published = { title: 'Gallery', 'wp:status': 'publish', 'wp:post_date': '2018-01-02 00:00:00' };
   const withUploads = (path: string, files: string[]) => {
     for (const f of files) {
@@ -2141,7 +3046,11 @@ describe('reading a WordPress export: galleries (#1513)', () => {
         attachment(5000, 'https://site.example/wp-content/uploads/2018/01/g1-100.jpg', alt('First "pic" <b>')),
         attachment(5001, 'https://site.example/wp-content/uploads/2018/01/g2-100.jpg'),
         attachment(5002, 'https://site.example/wp-content/uploads/2018/01/g3-100.jpg'),
-        item(1, published, 'Before.\n\n[caption]<img src="https://site.example/wp-content/uploads/2018/01/g2-100.jpg" alt="Solo"> Solo[/caption]\n\n[gallery ids="5002,5000,5002,5001" columns="3"]\n\nAfter.')
+        item(
+          1,
+          published,
+          'Before.\n\n[caption]<img src="https://site.example/wp-content/uploads/2018/01/g2-100.jpg" alt="Solo"> Solo[/caption]\n\n[gallery ids="5002,5000,5002,5001" columns="3"]\n\nAfter.'
+        )
       ]),
       ['g1-100.jpg', 'g2-100.jpg', 'g3-100.jpg']
     );
@@ -2167,23 +3076,47 @@ describe('reading a WordPress export: galleries (#1513)', () => {
     );
     const [post] = (await readWordPress(path, {})).posts;
     expect(text(post.body)).toEqual(['[m1]']);
-    expect(post.notes).toEqual(['Left out 4 pictures of 2 galleries (1 of 2, 3 of 3): the export does not include them. Export All content to bring pictures’ details along.']);
+    expect(post.notes).toEqual([
+      'Left out 4 pictures of 2 galleries (1 of 2, 3 of 3): the export does not include them. Export All content to bring pictures’ details along.'
+    ]);
   });
 
   it('counts a picture two galleries go without once (#3647)', async () => {
     const path = withUploads(wxr([item(1, published, '[gallery ids="7,8"]\n\n[gallery ids="8"]')]), []);
     const [post] = (await readWordPress(path, {})).posts;
-    expect(post.notes).toEqual(['Left out 2 pictures of 2 galleries (2 of 2, 1 of 1): the export does not include them. Export All content to bring pictures’ details along.']);
+    expect(post.notes).toEqual([
+      'Left out 2 pictures of 2 galleries (2 of 2, 1 of 1): the export does not include them. Export All content to bring pictures’ details along.'
+    ]);
   });
 
   it('shows a gallery that names no pictures with the pictures attached to its post, in their order', async () => {
     const path = withUploads(
       wxr([
-        attachment(5005, 'https://site.example/wp-content/uploads/2018/01/g3-100.jpg', '<wp:post_parent>1</wp:post_parent><wp:menu_order>2</wp:menu_order>'),
-        attachment(5000, 'https://site.example/wp-content/uploads/2018/01/g1-100.jpg', '<wp:post_parent>1</wp:post_parent><wp:menu_order>2</wp:menu_order>'),
-        attachment(5001, 'https://site.example/wp-content/uploads/2018/01/g2-100.jpg', '<wp:post_parent>1</wp:post_parent><wp:menu_order>1</wp:menu_order>'),
-        attachment(5007, 'https://site.example/wp-content/uploads/2018/01/g4%2Ejpg?download=menu.pdf', '<wp:post_parent>1</wp:post_parent><wp:menu_order>3</wp:menu_order>'),
-        attachment(5004, 'https://site.example/wp-content/uploads/2018/01/menu.pdf', '<wp:post_parent>1</wp:post_parent><wp:post_mime_type>application/pdf</wp:post_mime_type>'),
+        attachment(
+          5005,
+          'https://site.example/wp-content/uploads/2018/01/g3-100.jpg',
+          '<wp:post_parent>1</wp:post_parent><wp:menu_order>2</wp:menu_order>'
+        ),
+        attachment(
+          5000,
+          'https://site.example/wp-content/uploads/2018/01/g1-100.jpg',
+          '<wp:post_parent>1</wp:post_parent><wp:menu_order>2</wp:menu_order>'
+        ),
+        attachment(
+          5001,
+          'https://site.example/wp-content/uploads/2018/01/g2-100.jpg',
+          '<wp:post_parent>1</wp:post_parent><wp:menu_order>1</wp:menu_order>'
+        ),
+        attachment(
+          5007,
+          'https://site.example/wp-content/uploads/2018/01/g4%2Ejpg?download=menu.pdf',
+          '<wp:post_parent>1</wp:post_parent><wp:menu_order>3</wp:menu_order>'
+        ),
+        attachment(
+          5004,
+          'https://site.example/wp-content/uploads/2018/01/menu.pdf',
+          '<wp:post_parent>1</wp:post_parent><wp:post_mime_type>application/pdf</wp:post_mime_type>'
+        ),
         attachment(5006, 'https://site.example/wp-content/uploads/2018/01/song.mp3', '<wp:post_parent>1</wp:post_parent>'),
         attachment(5003, 'https://site.example/wp-content/uploads/2018/01/other.jpg', '<wp:post_parent>2</wp:post_parent>'),
         item(1, published, '[gallery]'),
@@ -2196,14 +3129,21 @@ describe('reading a WordPress export: galleries (#1513)', () => {
     // By menu order, then by ID; the document and the sound are no pictures of the gallery, and a picture's address
     // is judged by its file's name, not its query.
     expect(text(one.body)).toEqual(['[m1]', '[m2]', '[m3]', '[m4]']);
-    expect(source.media.map((m) => m.ref.split('/').pop())).toEqual(['g2-100.jpg', 'g1-100.jpg', 'g3-100.jpg', 'g4%2Ejpg?download=menu.pdf']);
+    expect(source.media.map((m) => m.ref.split('/').pop())).toEqual([
+      'g2-100.jpg',
+      'g1-100.jpg',
+      'g3-100.jpg',
+      'g4%2Ejpg?download=menu.pdf'
+    ]);
     expect(one.notes).toEqual([]);
     expect(text(two.body)).toEqual(['Text']);
     expect(two.notes).toEqual(['Left out a gallery: the export lists no pictures for it.']);
   });
 
   it('keeps a picture’s description as written, ignores exclude beside ids, and caps what a post’s galleries bring', async () => {
-    const many = Array.from({ length: 300 }, (_, i) => attachment(6000 + i, `https://site.example/wp-content/uploads/2018/01/p${i}.jpg`, '<wp:post_parent>1</wp:post_parent>'));
+    const many = Array.from({ length: 300 }, (_, i) =>
+      attachment(6000 + i, `https://site.example/wp-content/uploads/2018/01/p${i}.jpg`, '<wp:post_parent>1</wp:post_parent>')
+    );
     const path = withUploads(
       wxr([
         item(1, published, '[gallery ids="5000" exclude="5000"]\n\n[gallery]\n\n[gallery]'),
@@ -2237,7 +3177,13 @@ describe('reading a WordPress export: galleries (#1513)', () => {
       ['g1-100.jpg', 'g2-100.jpg', 'g3-100.jpg']
     );
     const source = await readWordPress(path, {});
-    const refs = (p: SourcePost) => p.body.map((b) => source.media.find((m) => 'assetId' in b && m.key === b.assetId)?.ref.split('/').pop());
+    const refs = (p: SourcePost) =>
+      p.body.map((b) =>
+        source.media
+          .find((m) => 'assetId' in b && m.key === b.assetId)
+          ?.ref.split('/')
+          .pop()
+      );
     const [named, closed, included, long, half, gone, later] = source.posts;
     expect(refs(later)).toEqual(['g1-100.jpg']);
     expect(refs(named)).toEqual(['g1-100.jpg']);
@@ -2245,8 +3191,12 @@ describe('reading a WordPress export: galleries (#1513)', () => {
     expect(refs(included)).toEqual(['g2-100.jpg']);
     // A gallery naming hundreds of pictures is still one gallery.
     expect([long.body.length, long.notes]).toEqual([400, []]);
-    expect(half.notes).toEqual(['Left out 1 of a gallery’s 2 pictures: the export does not include it. Export All content to bring pictures’ details along.']);
-    expect(gone.notes).toEqual(['Left out a gallery’s picture: the export does not include it. Export All content to bring pictures’ details along.']);
+    expect(half.notes).toEqual([
+      'Left out 1 of a gallery’s 2 pictures: the export does not include it. Export All content to bring pictures’ details along.'
+    ]);
+    expect(gone.notes).toEqual([
+      'Left out a gallery’s picture: the export does not include it. Export All content to bring pictures’ details along.'
+    ]);
   });
 });
 
@@ -2262,7 +3212,10 @@ function mdFolder(files: Record<string, string>): string {
 
 describe('reading Markdown posts: drafts, dates and text', () => {
   it('reads a quote of two paragraphs as one quote (#3644)', async () => {
-    const source = await readMarkdownFolder(mdFolder({ 'quote.md': '---\ntitle: Quote\ndate: 2020-01-01\n---\n> First\n>\n> Second\n\nAfter.' }), {});
+    const source = await readMarkdownFolder(
+      mdFolder({ 'quote.md': '---\ntitle: Quote\ndate: 2020-01-01\n---\n> First\n>\n> Second\n\nAfter.' }),
+      {}
+    );
     expect(source.posts[0].body).toEqual([
       { type: 'blockquote', spans: [{ text: 'First\nSecond' }] },
       { type: 'p', spans: [{ text: 'After.' }] }
@@ -2289,7 +3242,10 @@ describe('reading Markdown posts: drafts, dates and text', () => {
   });
 
   it('takes the date its settings give over its name, and a name’s date only when the calendar has it', async () => {
-    const source = await readMarkdownFolder(mdFolder({ '2023-02-30-notes.md': 'Notes', '2019-05-01-later.md': '---\ndate: 2019-06-02\n---\nText' }), {});
+    const source = await readMarkdownFolder(
+      mdFolder({ '2023-02-30-notes.md': 'Notes', '2019-05-01-later.md': '---\ndate: 2019-06-02\n---\nText' }),
+      {}
+    );
     expect(source.posts.map((p) => [p.from, p.date, p.slug])).toEqual([
       ['2019-05-01-later.md', '2019-06-02', 'later'],
       ['2023-02-30-notes.md', null, 'notes']
@@ -2297,7 +3253,9 @@ describe('reading Markdown posts: drafts, dates and text', () => {
   });
 
   it('keeps code as written: an indented block, and a reference inside a fence', async () => {
-    const html = markdownToHtml('Intro\n\n    <a href="https://x.example/">not a link</a>\n\n```\n[ref]: https://sample.example/\n```\n\n[manual][ref]\n\n[ref]: https://real.example/');
+    const html = markdownToHtml(
+      'Intro\n\n    <a href="https://x.example/">not a link</a>\n\n```\n[ref]: https://sample.example/\n```\n\n[manual][ref]\n\n[ref]: https://real.example/'
+    );
     expect(html).toContain('<pre>&lt;a href="https://x.example/"&gt;not a link&lt;/a&gt;</pre>');
     expect(html).toContain('<pre>[ref]: https://sample.example/</pre>');
     expect(html).toContain('<a href="https://real.example/">manual</a>');
@@ -2311,7 +3269,10 @@ describe('reading Markdown posts: drafts, dates and text', () => {
 
   it('stops a post whose references would grow it past what a post holds, and keeps it a draft', async () => {
     const long = `https://example.org/${'a'.repeat(2000)}`;
-    const source = await readMarkdownFolder(mdFolder({ 'big.md': `---\ntitle: Big\ndate: 2020-01-01\n---\n${'[x][r] '.repeat(60_000)}\n\n[r]: ${long}` }), {});
+    const source = await readMarkdownFolder(
+      mdFolder({ 'big.md': `---\ntitle: Big\ndate: 2020-01-01\n---\n${'[x][r] '.repeat(60_000)}\n\n[r]: ${long}` }),
+      {}
+    );
     expect(source.posts[0]).toMatchObject({ title: 'Big', draft: true, draftReason: 'its text could not be read', body: [] });
     expect(source.posts[0].notes[0]).toMatch(/^Its text could not be read: its text is too long to read\./);
   });
@@ -2327,7 +3288,8 @@ describe('reading Markdown posts: drafts, dates and text', () => {
 
 import { htmlToRichText } from '../../src/main/posts-import/html';
 import { linkFromTarget } from '@shared/richtext';
-const htmlToRichTextFromMarkdown = (md: string) => htmlToRichText(markdownToHtml(md), { image: () => null, link: (h, t) => linkFromTarget(h, {}, t) });
+const htmlToRichTextFromMarkdown = (md: string) =>
+  htmlToRichText(markdownToHtml(md), { image: () => null, link: (h, t) => linkFromTarget(h, {}, t) });
 
 describe('reading only inside the chosen folder', () => {
   it('refuses a link to a file inside the folder, and a folder beside it that shares its name’s start', async () => {
@@ -2387,13 +3349,38 @@ describe('reading only inside the chosen folder', () => {
 });
 
 describe('planning an import: limits, drafts and the review', () => {
-  const post = (key: string, over: Partial<SourcePost> = {}): SourcePost => ({ key, from: key, title: key, slug: '', date: '2020-01-01', draft: false, categories: [], tags: [], body: [{ type: 'p', spans: [{ text: 'Words' }] }], notes: [], ...over });
-  const src = (posts: SourcePost[], media: ParsedSource['media'] = []): ParsedSource => ({ kind: 'markdown', label: 'posts', pictures: folderLookup('/x', '/x').origin, posts, media, skipped: [] });
+  const post = (key: string, over: Partial<SourcePost> = {}): SourcePost => ({
+    key,
+    from: key,
+    title: key,
+    slug: '',
+    date: '2020-01-01',
+    draft: false,
+    categories: [],
+    tags: [],
+    body: [{ type: 'p', spans: [{ text: 'Words' }] }],
+    notes: [],
+    ...over
+  });
+  const src = (posts: SourcePost[], media: ParsedSource['media'] = []): ParsedSource => ({
+    kind: 'markdown',
+    label: 'posts',
+    pictures: folderLookup('/x', '/x').origin,
+    posts,
+    media,
+    skipped: []
+  });
 
   it('keeps a draft’s old address too, numbers two posts that want one slug, and reuses a term whatever its case', () => {
     const s = site();
     const first = commit(s, src([post('a', { slug: 'news', categories: [{ label: 'Local News' }] })])).after;
-    const { plan, after } = commit(first, src([post('b', { slug: 'same', draft: true, oldPath: '/old-b/' }), post('c', { slug: 'same', categories: [{ label: 'local news' }] })]));
+    const { plan, after } = commit(
+      first,
+      src([
+        post('b', { slug: 'same', draft: true, oldPath: '/old-b/' }),
+        post('c', { slug: 'same', categories: [{ label: 'local news' }] })
+      ])
+    );
     expect(plan.posts.map((p) => [p.slug, p.wantedSlug, p.redirectFrom])).toEqual([
       ['same', undefined, '/old-b/'],
       ['same-2', 'same', undefined]
@@ -2411,12 +3398,17 @@ describe('planning an import: limits, drafts and the review', () => {
   it('brings a 20,000-word long read whole and published, with its pictures', () => {
     // 168 paragraphs of 20,040 words, 113,398 characters: a magazine's long read, as the report measured it.
     const words = Array.from({ length: 20_040 }, (_, i) => ['harbour', 'light', 'over', 'the', 'water', 'and', 'nets'][i % 7]);
-    const paragraphs = Array.from({ length: 168 }, (_, i) => words.slice(Math.floor((i * words.length) / 168), Math.floor(((i + 1) * words.length) / 168)).join(' '));
+    const paragraphs = Array.from({ length: 168 }, (_, i) =>
+      words.slice(Math.floor((i * words.length) / 168), Math.floor(((i + 1) * words.length) / 168)).join(' ')
+    );
     const pad = 113_398 - paragraphs.join('').length;
     paragraphs[0] = `${'w'.repeat(pad)} ${paragraphs[0]}`.slice(1);
     expect(paragraphs.join('').length).toBe(113_398);
     const media = [{ key: 'm1', ref: 'a.jpg', path: '/x/a.jpg' }];
-    const body: RichText = [...paragraphs.map((text) => ({ type: 'p' as const, spans: [{ text }] })), { type: 'image', assetId: 'm1', alt: 'The harbour at dusk', caption: 'The last boat in.' }];
+    const body: RichText = [
+      ...paragraphs.map((text) => ({ type: 'p' as const, spans: [{ text }] })),
+      { type: 'image', assetId: 'm1', alt: 'The harbour at dusk', caption: 'The last boat in.' }
+    ];
     const { plan, after } = commit(site(), src([post('long', { body, oldPath: '/2024/05/twenty-k/' })], media));
     expect(plan.posts[0]).toMatchObject({ draft: false, redirectFrom: '/2024/05/twenty-k/' });
     expect(plan.posts[0].draftReason).toBeUndefined();
@@ -2434,7 +3426,21 @@ describe('planning an import: limits, drafts and the review', () => {
   it('keeps a post whose text had to be cut as a draft, importing only the pictures it still shows', () => {
     const big = 'x'.repeat(MAX_ENTRY_CHARS + 1);
     const media = [{ key: 'm1', ref: 'a.jpg', path: '/x/a.jpg' }];
-    const plan = planPostImport(site(), src([post('long', { body: [{ type: 'p', spans: [{ text: big }] }, { type: 'image', assetId: 'm1', alt: '' }] })], media), '2026-11-24');
+    const plan = planPostImport(
+      site(),
+      src(
+        [
+          post('long', {
+            body: [
+              { type: 'p', spans: [{ text: big }] },
+              { type: 'image', assetId: 'm1', alt: '' }
+            ]
+          })
+        ],
+        media
+      ),
+      '2026-11-24'
+    );
     expect(plan.posts[0]).toMatchObject({ draft: true, draftReason: 'its text was longer than a post holds, so it was cut', body: [] });
     expect(plan.media).toEqual([]);
     expect(plan.problems).toEqual([]);
@@ -2444,7 +3450,12 @@ describe('planning an import: limits, drafts and the review', () => {
     const big = 'x'.repeat(MAX_ENTRY_CHARS + 1);
     const posts = [
       post('live', { slug: 'live', oldPath: '/2025/11/live/' }),
-      post('scheduled', { slug: 'scheduled', draft: true, draftReason: 'it was scheduled', oldPath: '/2025/11/why-sorghum-in-a-dry-decade-2/' }),
+      post('scheduled', {
+        slug: 'scheduled',
+        draft: true,
+        draftReason: 'it was scheduled',
+        oldPath: '/2025/11/why-sorghum-in-a-dry-decade-2/'
+      }),
       post('long', { slug: 'long', body: [{ type: 'p', spans: [{ text: big }] }], oldPath: '/2025/10/long-read/' })
     ];
     const { plan, after } = commit(site(), src(posts));
@@ -2464,7 +3475,9 @@ describe('planning an import: limits, drafts and the review', () => {
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The website sends visitors only to what it has: the drafts' old addresses wait for them.
     expect(publishedState(after).site.redirects).toEqual([{ from: '/2025/11/live/', entryId: id('live') }]);
-    const { state: published } = applyOperations(after, [{ type: 'entry.update', collectionId: 'posts', entryId: id('scheduled'), draft: false }]);
+    const { state: published } = applyOperations(after, [
+      { type: 'entry.update', collectionId: 'posts', entryId: id('scheduled'), draft: false }
+    ]);
     expect(publishedState(published).site.redirects).toEqual([
       { from: '/2025/11/live/', entryId: id('live') },
       { from: '/2025/11/why-sorghum-in-a-dry-decade-2/', entryId: id('scheduled') }
@@ -2472,24 +3485,49 @@ describe('planning an import: limits, drafts and the review', () => {
   });
 
   it('says when a draft’s old address can’t be kept, as for a published post (#1501)', () => {
-    const plan = planPostImport(site(), src([post('a', { slug: 'a', oldPath: '/same/' }), post('b', { slug: 'b', draft: true, oldPath: '/same/' })]), '2026-11-24');
+    const plan = planPostImport(
+      site(),
+      src([post('a', { slug: 'a', oldPath: '/same/' }), post('b', { slug: 'b', draft: true, oldPath: '/same/' })]),
+      '2026-11-24'
+    );
     expect(plan.posts.map((p) => [p.redirectFrom, p.lostAddress])).toEqual([
       [undefined, '/same/'],
       [undefined, '/same/']
     ]);
-    expect(plan.posts[1].notes.join(' ')).toMatch(/Its old address \(\/same\/\) can’t keep working, because another imported post had it too/);
+    expect(plan.posts[1].notes.join(' ')).toMatch(
+      /Its old address \(\/same\/\) can’t keep working, because another imported post had it too/
+    );
     expect(postImportPreview('r', plan)).toMatchObject({ redirects: 0, redirectsPending: 0, redirectsLost: 2 });
   });
 
   it('says what it shortened', () => {
     const media = [{ key: 'm1', ref: 'a.jpg', path: '/x/a.jpg' }];
-    const plan = planPostImport(site(), src([post('p', { author: 'A'.repeat(81), categories: [{ label: 'C'.repeat(81) }], body: [{ type: 'image', assetId: 'm1', alt: 'd'.repeat(301), caption: 'c'.repeat(301) }] })], media), '2026-11-24');
-    expect(plan.posts[0].notes).toEqual(['Its author’s name was shortened to 80 characters.', 'A picture’s description or caption was shortened to 300 characters.', 'A category or tag name was shortened to 80 characters.']);
+    const plan = planPostImport(
+      site(),
+      src(
+        [
+          post('p', {
+            author: 'A'.repeat(81),
+            categories: [{ label: 'C'.repeat(81) }],
+            body: [{ type: 'image', assetId: 'm1', alt: 'd'.repeat(301), caption: 'c'.repeat(301) }]
+          })
+        ],
+        media
+      ),
+      '2026-11-24'
+    );
+    expect(plan.posts[0].notes).toEqual([
+      'Its author’s name was shortened to 80 characters.',
+      'A picture’s description or caption was shortened to 300 characters.',
+      'A category or tag name was shortened to 80 characters.'
+    ]);
     expect(plan.problems).toEqual([]);
   });
 
   it('stops on too many tags quickly, without adding past the limit', () => {
-    const posts = Array.from({ length: 1000 }, (_, i) => post(`p${i}`, { tags: Array.from({ length: 20 }, (_, k) => ({ label: `tag ${i}-${k}` })) }));
+    const posts = Array.from({ length: 1000 }, (_, i) =>
+      post(`p${i}`, { tags: Array.from({ length: 20 }, (_, k) => ({ label: `tag ${i}-${k}` })) })
+    );
     const t0 = performance.now();
     const plan = planPostImport(site(), src(posts), '2026-11-24');
     expect(performance.now() - t0).toBeLessThan(5000);
@@ -2508,7 +3546,9 @@ describe('planning an import: limits, drafts and the review', () => {
   it('keeps no old address at the new blog’s own address, without stopping the import', () => {
     const plan = planPostImport(site(), src([post('p', { slug: 'news', oldPath: '/blog/' })]), '2026-11-24');
     expect(plan.problems).toEqual([]);
-    expect(plan.posts[0].notes).toContain('Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.');
+    expect(plan.posts[0].notes).toContain(
+      'Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.'
+    );
   });
 
   it('refuses at review what the session would refuse at commit', () => {
@@ -2544,7 +3584,16 @@ describe('planning an import: limits, drafts and the review', () => {
     const frozen = structuredClone(before);
     const plan = planPostImport(before, source, '2026-11-24');
     const ids = new Map(plan.media.map((m) => [m.key, `a_${m.key}`]));
-    const assets = plan.media.map((m) => ({ id: `a_${m.key}`, name: m.key, file: `static/assets/${m.key}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 10, hash: m.key, kind: 'image' as const, createdAt: '2026-01-01T00:00:00.000Z' }));
+    const assets = plan.media.map((m) => ({
+      id: `a_${m.key}`,
+      name: m.key,
+      file: `static/assets/${m.key}-1a2b3c4d.jpg`,
+      mime: 'image/jpeg',
+      bytes: 10,
+      hash: m.key,
+      kind: 'image' as const,
+      createdAt: '2026-01-01T00:00:00.000Z'
+    }));
     // The operations given are copied first, unless they are the batch's own.
     const clone = vi.spyOn(globalThis, 'structuredClone');
     const given = planOperations(plan, ids, assets);
@@ -2569,7 +3618,21 @@ describe('planning an import: limits, drafts and the review', () => {
       { key: 'm1', ref: 'photo.jpg', path: '/x/photo.jpg' },
       { key: 'm2', ref: './photo.jpg', path: '/x/photo.jpg' }
     ];
-    const plan = planPostImport(site(), src([post('p', { body: [{ type: 'image', assetId: 'm1', alt: '' }, { type: 'image', assetId: 'm2', alt: '' }] })], media), '2026-11-24');
+    const plan = planPostImport(
+      site(),
+      src(
+        [
+          post('p', {
+            body: [
+              { type: 'image', assetId: 'm1', alt: '' },
+              { type: 'image', assetId: 'm2', alt: '' }
+            ]
+          })
+        ],
+        media
+      ),
+      '2026-11-24'
+    );
     expect(postImportPreview('r', plan).pictures).toBe(1);
   });
 });
@@ -2578,7 +3641,12 @@ describe('the import reader process: what it asks and how it stops', () => {
   it('sends the project’s pages, and stop() ends every read in progress', async () => {
     const sent: ReadRequest[] = [];
     let killed = 0;
-    const spawn = (): ReaderHandle => ({ postMessage: (m: ReadRequest) => void sent.push(m), on: () => undefined, kill: () => (killed++, true) }) as unknown as ReaderHandle;
+    const spawn = (): ReaderHandle =>
+      ({
+        postMessage: (m: ReadRequest) => void sent.push(m),
+        on: () => undefined,
+        kill: () => (killed++, true)
+      }) as unknown as ReaderHandle;
     const reader = createSourceReader(spawn, { idleMs: 5000 });
     const pagesMap = { pg_1: { id: 'pg_1', route: '/about/' } };
     const backup = { format: 'duplicator' as const, stamp: '1:2:3:4' };
@@ -2599,7 +3667,13 @@ describe('the import reader process: what it asks and how it stops', () => {
       ['wordpress', '/x/riverside.zip', {}, undefined]
     ]);
     // A backup of the whole site (#3704) or an export packed in a ZIP file (#3702) is said to the reader as it is.
-    expect(sent.map((m) => [m.backup, m.zip])).toEqual([[undefined, undefined], [undefined, undefined], [undefined, undefined], [backup, undefined], [undefined, zip]]);
+    expect(sent.map((m) => [m.backup, m.zip])).toEqual([
+      [undefined, undefined],
+      [undefined, undefined],
+      [undefined, undefined],
+      [backup, undefined],
+      [undefined, zip]
+    ]);
     reader.stop();
     for (const r of reads) await expect(r).rejects.toThrow('The import was stopped.');
     expect(killed).toBe(5);
@@ -2628,13 +3702,20 @@ describe('second review: drafts, sizes and links read as written', () => {
   it('keeps the tags and summary written over several lines, and a draft after them a draft (#2181)', async () => {
     const source = await readMarkdownFolder(
       mdFolder({
-        'hugo.md': '+++\ntitle = "Hugo"\ndate = 2025-04-12\nsummary = """\nA multi-line summary written in standard TOML.\n"""\ntags = [\n  "hugo",\n  "static-sites",\n]\n+++\nText',
+        'hugo.md':
+          '+++\ntitle = "Hugo"\ndate = 2025-04-12\nsummary = """\nA multi-line summary written in standard TOML.\n"""\ntags = [\n  "hugo",\n  "static-sites",\n]\n+++\nText',
         'kept.md': '+++\ntitle = "Kept"\ndate = 2025-04-11\nparams.example = """\n[example]\ndraft = false\n"""\ndraft = true\n+++\nText'
       }),
       {}
     );
     const [hugo, kept] = [...source.posts].sort((a, b) => a.title.localeCompare(b.title));
-    expect(hugo).toMatchObject({ title: 'Hugo', draft: false, excerpt: 'A multi-line summary written in standard TOML.', tags: [{ label: 'hugo' }, { label: 'static-sites' }], notes: [] });
+    expect(hugo).toMatchObject({
+      title: 'Hugo',
+      draft: false,
+      excerpt: 'A multi-line summary written in standard TOML.',
+      tags: [{ label: 'hugo' }, { label: 'static-sites' }],
+      notes: []
+    });
     expect([kept.title, kept.draft]).toEqual(['Kept', true]);
   });
 
@@ -2645,7 +3726,16 @@ describe('second review: drafts, sizes and links read as written', () => {
   });
 
   it('keeps what an export names within what a post holds', async () => {
-    const source = await readWordPress(wxr([item(1, { title: 'T'.repeat(50_000), 'wp:post_name': 's'.repeat(200_000), 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, 'Text')]), {});
+    const source = await readWordPress(
+      wxr([
+        item(
+          1,
+          { title: 'T'.repeat(50_000), 'wp:post_name': 's'.repeat(200_000), 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+          'Text'
+        )
+      ]),
+      {}
+    );
     expect([source.posts[0].title.length, source.posts[0].slug.length]).toEqual([1000, 400]);
     const t0 = performance.now();
     const plan = planPostImport(site(), source, '2026-11-24');
@@ -2654,13 +3744,26 @@ describe('second review: drafts, sizes and links read as written', () => {
   });
 
   it('never links a ?p= address to the post it is read from', async () => {
-    const source = await readWordPress(wxr([item(5, { title: 'Here', link: 'https://old.example/post/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p><a href="?p=88">gone</a></p>')]), {});
-    expect(source.posts[0].body[0]).toMatchObject({ spans: [{ text: 'gone', link: { type: 'url', target: 'https://old.example/post/?p=88' } }] });
+    const source = await readWordPress(
+      wxr([
+        item(
+          5,
+          { title: 'Here', link: 'https://old.example/post/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+          '<p><a href="?p=88">gone</a></p>'
+        )
+      ]),
+      {}
+    );
+    expect(source.posts[0].body[0]).toMatchObject({
+      spans: [{ text: 'gone', link: { type: 'url', target: 'https://old.example/post/?p=88' } }]
+    });
   });
 
   it('keeps a Markdown comment hidden and an address’s query as written', () => {
     expect(htmlToRichTextFromMarkdown('before <!-- <em>note</em> --> after')).toEqual([{ type: 'p', spans: [{ text: 'before after' }] }]);
-    expect(htmlToRichTextFromMarkdown('[go](https://example.org/?a=1&copy=2)')[0]).toMatchObject({ spans: [{ link: { target: 'https://example.org/?a=1&copy=2' } }] });
+    expect(htmlToRichTextFromMarkdown('[go](https://example.org/?a=1&copy=2)')[0]).toMatchObject({
+      spans: [{ link: { target: 'https://example.org/?a=1&copy=2' } }]
+    });
   });
 
   it('counts what a table’s references add against the post’s budget', () => {
@@ -2676,12 +3779,36 @@ describe('second review: drafts, sizes and links read as written', () => {
       media: [],
       skipped: [],
       posts: [
-        { key: 'a', from: 'a', title: 'A', slug: 'a', date: '2020-01-01', draft: false, categories: [], tags: [], notes: [], body: [{ type: 'p', spans: [{ text: 'See B', link: { type: 'entry', target: 'post:b' } }] }] },
-        { key: 'b', from: 'b', title: 'B', slug: 'b', date: '2020-01-01', draft: false, categories: [], tags: [], notes: [], body: [{ type: 'p', spans: [{ text: 'x'.repeat(MAX_ENTRY_CHARS + 1) }] }] }
+        {
+          key: 'a',
+          from: 'a',
+          title: 'A',
+          slug: 'a',
+          date: '2020-01-01',
+          draft: false,
+          categories: [],
+          tags: [],
+          notes: [],
+          body: [{ type: 'p', spans: [{ text: 'See B', link: { type: 'entry', target: 'post:b' } }] }]
+        },
+        {
+          key: 'b',
+          from: 'b',
+          title: 'B',
+          slug: 'b',
+          date: '2020-01-01',
+          draft: false,
+          categories: [],
+          tags: [],
+          notes: [],
+          body: [{ type: 'p', spans: [{ text: 'x'.repeat(MAX_ENTRY_CHARS + 1) }] }]
+        }
       ]
     };
     const plan = planPostImport(site(), src2, '2026-11-24');
-    expect(plan.posts[0].notes).toContain('It links to “B”, which arrives as a draft: publish that post, or change the link, before the website is exported.');
+    expect(plan.posts[0].notes).toContain(
+      'It links to “B”, which arrives as a draft: publish that post, or change the link, before the website is exported.'
+    );
   });
 });
 
@@ -2704,7 +3831,16 @@ describe('last review: what a draft setting, an address or a name can hide', () 
 
   it('keeps no old address longer than a site’s addresses can be, and plans quickly', async () => {
     const path = `/${'a'.repeat(3_000_000)}/`;
-    const source = await readWordPress(wxr([item(1, { title: 'Long', link: `https://old.example${path}`, 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, 'Text')]), {});
+    const source = await readWordPress(
+      wxr([
+        item(
+          1,
+          { title: 'Long', link: `https://old.example${path}`, 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+          'Text'
+        )
+      ]),
+      {}
+    );
     expect(source.posts[0].oldPath).toBeUndefined();
     const t0 = performance.now();
     planPostImport(site(), source, '2026-11-24');
@@ -2717,12 +3853,29 @@ describe('last review: what a draft setting, an address or a name can hide', () 
 
   it('titles a post by its name when its first heading can’t be read, and reads the rest of the folder', async () => {
     const heading = `# ${`<http://x.example/${'&'.repeat(2000)}>`.repeat(900)}`;
-    const source = await readMarkdownFolder(mdFolder({ 'huge-heading.md': `${heading}\n\nText`, 'fine.md': '---\ntitle: Fine\ndate: 2020-01-01\n---\nText' }), {});
+    const source = await readMarkdownFolder(
+      mdFolder({ 'huge-heading.md': `${heading}\n\nText`, 'fine.md': '---\ntitle: Fine\ndate: 2020-01-01\n---\nText' }),
+      {}
+    );
     expect(source.posts.map((p) => p.title)).toEqual(['Fine', 'huge heading']);
   });
 
   it('reads an excerpt whose words come after a lot of markup', async () => {
-    const source = await readWordPress(wxr([item(1, { title: 'E', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00', 'excerpt:encoded': `${'<span></span>'.repeat(3000)}The words.` }, 'Text')]), {});
+    const source = await readWordPress(
+      wxr([
+        item(
+          1,
+          {
+            title: 'E',
+            'wp:status': 'publish',
+            'wp:post_date': '2020-01-01 00:00:00',
+            'excerpt:encoded': `${'<span></span>'.repeat(3000)}The words.`
+          },
+          'Text'
+        )
+      ]),
+      {}
+    );
     expect(source.posts[0].excerpt).toBe('The words.');
   });
 
@@ -2731,9 +3884,17 @@ describe('last review: what a draft setting, an address or a name can hide', () 
     const source = await readWordPress(
       wxr([
         // A classic post: the teaser, the marker (with its own link words), then the rest.
-        item(1, { title: 'Classic', ...day }, 'Our <strong>winter</strong> menu is here.\n\n[caption id="a"]A loaf[/caption]\n<!--more Keep reading-->\nThe full menu.'),
+        item(
+          1,
+          { title: 'Classic', ...day },
+          'Our <strong>winter</strong> menu is here.\n\n[caption id="a"]A loaf[/caption]\n<!--more Keep reading-->\nThe full menu.'
+        ),
         // A block-editor post: WordPress wraps the classic marker in its More block.
-        item(2, { title: 'Blocks', ...day }, '<!-- wp:paragraph -->\n<p>Spring opening hours.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:more {"customText":"Hours"} -->\n<!--more Hours-->\n<!-- /wp:more -->\n\n<!-- wp:paragraph -->\n<p>Every day but Monday.</p>\n<!-- /wp:paragraph -->'),
+        item(
+          2,
+          { title: 'Blocks', ...day },
+          '<!-- wp:paragraph -->\n<p>Spring opening hours.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:more {"customText":"Hours"} -->\n<!--more Hours-->\n<!-- /wp:more -->\n\n<!-- wp:paragraph -->\n<p>Every day but Monday.</p>\n<!-- /wp:paragraph -->'
+        ),
         // The export’s own excerpt comes first.
         item(3, { title: 'Written', ...day, 'excerpt:encoded': 'The written excerpt.' }, 'Teaser.<!--more-->Rest.'),
         // No marker, or nothing but markup before it: no excerpt.
@@ -2743,8 +3904,16 @@ describe('last review: what a draft setting, an address or a name can hide', () 
         item(6, { title: 'Boxed', ...day }, '[box]Lead.<!--more-->Rest.[/box]'),
         // WordPress's own marker only, as WordPress finds it: not a comment that mentions more, a More block's name in an
         // example or a marker never closed.
-        item(7, { title: 'Aside', ...day }, '<p>Text.</p><!-- more below --><pre><code>Example <!-- wp:more /--> code.</code></pre><!--more'),
-        item(8, { title: 'Example', ...day }, '<p>Intro.</p><pre><code>Example <!-- wp:more /--> code.</code></pre><p>Still lead.</p><!--more-->Rest.')
+        item(
+          7,
+          { title: 'Aside', ...day },
+          '<p>Text.</p><!-- more below --><pre><code>Example <!-- wp:more /--> code.</code></pre><!--more'
+        ),
+        item(
+          8,
+          { title: 'Example', ...day },
+          '<p>Intro.</p><pre><code>Example <!-- wp:more /--> code.</code></pre><p>Still lead.</p><!--more-->Rest.'
+        )
       ]),
       {}
     );
@@ -2765,8 +3934,17 @@ describe('last review: what a draft setting, an address or a name can hide', () 
   it('maps a link with a tracking query by its path, and reads no RSS date whose time is not one', async () => {
     const source = await readWordPress(
       wxr([
-        item(10, { title: 'First', link: 'https://old.example/blog/first/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p><a href="https://old.example/blog/second/?utm_source=mail">next</a></p>'),
-        item(11, { title: 'Second', link: 'https://old.example/blog/second/', 'wp:status': 'publish', pubDate: 'Thu, 02 Jan 2020 99:99:99 +0000' })
+        item(
+          10,
+          { title: 'First', link: 'https://old.example/blog/first/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+          '<p><a href="https://old.example/blog/second/?utm_source=mail">next</a></p>'
+        ),
+        item(11, {
+          title: 'Second',
+          link: 'https://old.example/blog/second/',
+          'wp:status': 'publish',
+          pubDate: 'Thu, 02 Jan 2020 99:99:99 +0000'
+        })
       ]),
       {}
     );
@@ -2776,21 +3954,53 @@ describe('last review: what a draft setting, an address or a name can hide', () 
 
   it('keeps two names that differ before 80 characters as two terms', () => {
     const base = 'word '.repeat(14);
-    const plan = planPostImport(site(), { kind: 'markdown', label: 'p', pictures: folderLookup('/x', '/x').origin, media: [], skipped: [], posts: [{ key: 'a', from: 'a', title: 'A', slug: 'a', date: '2020-01-01', draft: false, notes: [], tags: [], body: [], categories: [{ label: `${base}alphabetical` }, { label: `${base}alphanumeric` }] }] }, '2026-11-24');
+    const plan = planPostImport(
+      site(),
+      {
+        kind: 'markdown',
+        label: 'p',
+        pictures: folderLookup('/x', '/x').origin,
+        media: [],
+        skipped: [],
+        posts: [
+          {
+            key: 'a',
+            from: 'a',
+            title: 'A',
+            slug: 'a',
+            date: '2020-01-01',
+            draft: false,
+            notes: [],
+            tags: [],
+            body: [],
+            categories: [{ label: `${base}alphabetical` }, { label: `${base}alphanumeric` }]
+          }
+        ]
+      },
+      '2026-11-24'
+    );
     expect(Object.keys(plan.termLabels.categories)).toHaveLength(2);
   });
 
   it('keeps a numeric reference without its semicolon as written in an address', () => {
-    expect(htmlToRichTextFromMarkdown('[go](https://example.org/?q=&#65)')[0]).toMatchObject({ spans: [{ link: { target: 'https://example.org/?q=&#65' } }] });
+    expect(htmlToRichTextFromMarkdown('[go](https://example.org/?q=&#65)')[0]).toMatchObject({
+      spans: [{ link: { target: 'https://example.org/?q=&#65' } }]
+    });
   });
 });
 
 describe('reading a static site folder (#1517)', () => {
-  const pictures = (source: ParsedSource) => source.media.map((m) => [m.ref, m.path && source.pictures.kind === 'folder' ? m.path.slice(source.pictures.root.length + 1) : undefined, m.problem]);
+  const pictures = (source: ParsedSource) =>
+    source.media.map((m) => [
+      m.ref,
+      m.path && source.pictures.kind === 'folder' ? m.path.slice(source.pictures.root.length + 1) : undefined,
+      m.problem
+    ]);
 
   it('reads a Jekyll site’s _posts and finds its pictures at the site’s root', async () => {
     const dir = mdFolder({
-      '_posts/2020-01-01-jekyll-post.md': '---\ntitle: Jekyll post\nimage: /assets/img/cover.jpg\n---\n![A cover](/assets/img/cover.jpg) ![Beside](beside.jpg) [Next](2020-02-01-later.md)',
+      '_posts/2020-01-01-jekyll-post.md':
+        '---\ntitle: Jekyll post\nimage: /assets/img/cover.jpg\n---\n![A cover](/assets/img/cover.jpg) ![Beside](beside.jpg) [Next](2020-02-01-later.md)',
       '_posts/2020-02-01-later.md': '---\ntitle: Later\n---\nText',
       '_posts/beside.jpg': 'jpg',
       'assets/img/cover.jpg': 'jpg',
@@ -2934,8 +4144,20 @@ describe('what a link between imported posts says after its file (#1545)', () =>
       { type: 'anchor', target: 'intro' }
     ]);
     const notes = commit(s, source).plan.posts[0].notes;
-    for (const [href, count] of [['/about/?x=1#nowhere', 1], ['/about/#nowhere', 1], ['/about/#1st', 1], ['#intro', 1], ['#1st', 1], ['./missing.md?x=1', 1], ['intake.md', 0], ['/blog/intake/', 0]] as const)
-      expect(notes.filter((n) => n.startsWith(`The link “${href}”`)), href).toHaveLength(count);
+    for (const [href, count] of [
+      ['/about/?x=1#nowhere', 1],
+      ['/about/#nowhere', 1],
+      ['/about/#1st', 1],
+      ['#intro', 1],
+      ['#1st', 1],
+      ['./missing.md?x=1', 1],
+      ['intake.md', 0],
+      ['/blog/intake/', 0]
+    ] as const)
+      expect(
+        notes.filter((n) => n.startsWith(`The link “${href}”`)),
+        href
+      ).toHaveLength(count);
     // The link without a query or section is counted with the others whose address could not be kept, once.
     expect(notes).toContain('Kept the words of a link whose address could not be kept.');
   });
@@ -2944,7 +4166,13 @@ describe('what a link between imported posts says after its file (#1545)', () =>
     const s = site();
     const about = Object.values(s.pages).find((p) => p.route === '/about/')!;
     const section = [...pageIds(s, about.id)].at(-1)!;
-    const source = await readMarkdownFolder(mdFolder({ 'first.md': dated('First', `[there](/about/#${section}) [both](./intake.md?a=1\\&b=2) [literal](./intake.md?c=&amp\\;d=3)`), 'intake.md': dated('Intake', 'Text.') }), pages(s));
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'first.md': dated('First', `[there](/about/#${section}) [both](./intake.md?a=1\\&b=2) [literal](./intake.md?c=&amp\\;d=3)`),
+        'intake.md': dated('Intake', 'Text.')
+      }),
+      pages(s)
+    );
     expect(spans(source.posts[0].body).map((x) => x.link)).toEqual([
       { type: 'page', target: about.id, anchor: section },
       { type: 'entry', target: 'post:md:intake.md', query: '?a=1&b=2' },
@@ -2956,7 +4184,10 @@ describe('what a link between imported posts says after its file (#1545)', () =>
   it('links a Markdown file written from a folder above the post, the nearest one first (Eleventy input folder)', async () => {
     const source = await readMarkdownFolder(
       mdFolder({
-        'content/blog/secondpost.md': dated('Second', '[a](/blog/firstpost.md) [b](blog/thirdpost.md) [c](/content/blog/firstpost.md) [d](/nowhere.md)'),
+        'content/blog/secondpost.md': dated(
+          'Second',
+          '[a](/blog/firstpost.md) [b](blog/thirdpost.md) [c](/content/blog/firstpost.md) [d](/nowhere.md)'
+        ),
         'content/blog/firstpost.md': dated('First', 'Text.'),
         'content/blog/thirdpost.md': dated('Third', 'Text.')
       }),
@@ -2970,7 +4201,7 @@ describe('what a link between imported posts says after its file (#1545)', () =>
     ]);
   });
 
-  it('reads a link from the chosen folder first and a post\'s permalink before any folder above it', async () => {
+  it("reads a link from the chosen folder first and a post's permalink before any folder above it", async () => {
     const source = await readMarkdownFolder(
       mdFolder({
         'target.md': dated('Root target', 'Text.'),
@@ -2999,7 +4230,11 @@ describe('what a link between imported posts says after its file (#1545)', () =>
   it('keeps a WordPress link’s query, less the ID that found the post', async () => {
     const source = await readWordPress(
       wxr([
-        item(10, { title: 'First', link: 'https://old.example/first/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<a href="/second/?a=1&amp;a=%23&amp;b=">pretty</a> <a href="/?p=11&amp;utm_source=mail">by id</a> <a href="/?page_id=11">selector only</a> <a href="/?page_id=11&amp;view=compact&amp;?page_id=keep">page selector</a> <a href="/second/#more">section</a> <a href="https://elsewhere.example/?p=11#x">out</a>'),
+        item(
+          10,
+          { title: 'First', link: 'https://old.example/first/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+          '<a href="/second/?a=1&amp;a=%23&amp;b=">pretty</a> <a href="/?p=11&amp;utm_source=mail">by id</a> <a href="/?page_id=11">selector only</a> <a href="/?page_id=11&amp;view=compact&amp;?page_id=keep">page selector</a> <a href="/second/#more">section</a> <a href="https://elsewhere.example/?p=11#x">out</a>'
+        ),
         item(11, { title: 'Second', link: 'https://old.example/second/', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00' })
       ]),
       {}
@@ -3017,9 +4252,18 @@ describe('what a link between imported posts says after its file (#1545)', () =>
   });
 
   it('keeps the query through the text form, the writer, a replaced post and the Markdown mirror', async () => {
-    const source = await readMarkdownFolder(mdFolder({ 'first.md': dated('First', '[b](<./intake.md?file=a%2Fb&t=(1)>)'), 'intake.md': dated('Intake', 'Text.'), 'other.md': dated('Other', 'Text.') }), {});
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'first.md': dated('First', '[b](<./intake.md?file=a%2Fb&t=(1)>)'),
+        'intake.md': dated('Intake', 'Text.'),
+        'other.md': dated('Other', 'Text.')
+      }),
+      {}
+    );
     const { after } = commit(site(), source);
-    const [first, intake, other] = ['First', 'Intake', 'Other'].map((t) => Object.values(after.collections.posts.entries).find((e) => e.title === t)!);
+    const [first, intake, other] = ['First', 'Intake', 'Other'].map((t) =>
+      Object.values(after.collections.posts.entries).find((e) => e.title === t)!
+    );
     const link = { type: 'entry', target: intake.id, query: '?file=a%2Fb&t=(1)' };
     expect(spans(first.body)[0].link).toEqual(link);
 
@@ -3027,15 +4271,19 @@ describe('what a link between imported posts says after its file (#1545)', () =>
     expect(written).toContain(`(<entry:${intake.id}?file=a%2Fb&t=(1)>)`);
     expect(normalizeRichText(written, after, 'Body', undefined, { article: true })).toEqual(first.body);
     expect(articleLinks(after).link(linkToTarget(spans(first.body)[0].link!, after.pages), false, [])).toEqual(link);
-    for (const query of ['x=1', '?x#y', 5])
-      expect(() => normalizeLink({ ...link, query }, after, 'Link')).toThrow(/query/);
+    for (const query of ['x=1', '?x#y', 5]) expect(() => normalizeLink({ ...link, query }, after, 'Link')).toThrow(/query/);
     expect(() => normalizeRichText(`[b](entry:${intake.id}?x#y)`, after, 'Body', undefined, { article: true })).toThrow(/does not exist/);
 
     expect(siteHref(after, '/', `/blog/café/${link.query}`)).toBe(`./blog/caf%C3%A9/${link.query}`);
-    expect(siteHref({ ...after, site: { ...after.site, baseUrl: 'https://example.com' } }, '/', `/blog/café/${link.query}`)).toBe(`https://example.com/blog/caf%C3%A9/${link.query}`);
+    expect(siteHref({ ...after, site: { ...after.site, baseUrl: 'https://example.com' } }, '/', `/blog/café/${link.query}`)).toBe(
+      `https://example.com/blog/caf%C3%A9/${link.query}`
+    );
 
     const replaced = (replacement: object) =>
-      spans(applyOperations(after, [{ type: 'entry.remove', collectionId: 'posts', entryId: intake.id, ...replacement } as EditOperation]).state.collections.posts.entries[first.id].body)[0].link;
+      spans(
+        applyOperations(after, [{ type: 'entry.remove', collectionId: 'posts', entryId: intake.id, ...replacement } as EditOperation]).state
+          .collections.posts.entries[first.id].body
+      )[0].link;
     expect(replaced({ replacementEntryId: other.id })).toEqual({ ...link, target: other.id });
     expect(replaced({ replacementPageId: after.site.homePageId })).toEqual({ type: 'page', target: after.site.homePageId });
   });
@@ -3047,8 +4295,24 @@ describe('importing posts into a collection other than Posts (#1917)', () => {
     let s = site();
     s = applyOperations(s, [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/notices/' },
-      { type: 'collection.create', collectionId: 'courses', name: 'Courses', kind: 'structured', hasBody: false, pages: { detail: true, archive: true }, route: '/courses/' }
+      {
+        type: 'collection.create',
+        collectionId: 'notices',
+        name: 'Notices',
+        kind: 'editorial',
+        hasBody: true,
+        pages: { detail: true, archive: true },
+        route: '/notices/'
+      },
+      {
+        type: 'collection.create',
+        collectionId: 'courses',
+        name: 'Courses',
+        kind: 'structured',
+        hasBody: false,
+        pages: { detail: true, archive: true },
+        route: '/courses/'
+      }
     ] as EditOperation[]).state;
     return s;
   };
@@ -3059,14 +4323,29 @@ describe('importing posts into a collection other than Posts (#1917)', () => {
     const plan = planPostImport(s, source, '2026-11-24', { collectionId: 'notices' });
     expect(plan.problems).toEqual([]);
     expect(plan.collection).toEqual({ id: 'notices', name: 'Notices', route: '/notices/', create: false });
-    expect(plan.posts.map((p) => p.route)).toEqual(['/notices/open-day/', '/notices/bad-draft/', '/notices/no-settings/', '/notices/winter-hours/']);
+    expect(plan.posts.map((p) => p.route)).toEqual([
+      '/notices/open-day/',
+      '/notices/bad-draft/',
+      '/notices/no-settings/',
+      '/notices/winter-hours/'
+    ]);
     expect(postImportPreview('r', plan).collection).toEqual({ id: 'notices', name: 'Notices', route: '/notices/', create: false });
     const ops = planOperations(plan, new Map(plan.media.map((m) => [m.key, 'a_x'])), []);
     expect(ops.some((o) => o.type === 'collection.create')).toBe(false);
-    expect(ops.filter((o) => o.type === 'entry.create').every((o) => (o as { collectionId: string }).collectionId === 'notices')).toBe(true);
+    expect(ops.filter((o) => o.type === 'entry.create').every((o) => (o as { collectionId: string }).collectionId === 'notices')).toBe(
+      true
+    );
     const { state: after } = applyOperations(s, planOperations(plan, new Map(), []));
-    expect(Object.values(after.collections.notices.entries).map((e) => e.title)).toEqual(['Open day: meet the bakers', 'Broken setting', 'A note without settings', 'Winter hours']);
-    expect(after.collections.notices.settings.taxonomies.categories.terms).toEqual({ events: { label: 'Events' }, news: { label: 'News' } });
+    expect(Object.values(after.collections.notices.entries).map((e) => e.title)).toEqual([
+      'Open day: meet the bakers',
+      'Broken setting',
+      'A note without settings',
+      'Winter hours'
+    ]);
+    expect(after.collections.notices.settings.taxonomies.categories.terms).toEqual({
+      events: { label: 'Events' },
+      news: { label: 'News' }
+    });
     expect(Object.keys(after.collections.posts.entries)).toEqual([]);
   });
 
@@ -3075,29 +4354,64 @@ describe('importing posts into a collection other than Posts (#1917)', () => {
     const dir = wordpressFolder();
     const first = planPostImport(s, await readWordPress(join(dir, 'export.xml'), pages(s)), '2026-11-24', { collectionId: 'notices' });
     expect(first.problems).toEqual([]);
-    const { state: after } = applyOperations(s, planOperations(first, new Map(first.media.map((m, i) => [m.key, `a_${i}`])), first.media.map((m, i) => ({ id: `a_${i}`, name: m.key, file: `static/assets/n${i}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 1, hash: `n${i}`, kind: 'image' as const, createdAt: '' }))));
+    const { state: after } = applyOperations(
+      s,
+      planOperations(
+        first,
+        new Map(first.media.map((m, i) => [m.key, `a_${i}`])),
+        first.media.map((m, i) => ({
+          id: `a_${i}`,
+          name: m.key,
+          file: `static/assets/n${i}-1a2b3c4d.jpg`,
+          mime: 'image/jpeg',
+          bytes: 1,
+          hash: `n${i}`,
+          kind: 'image' as const,
+          createdAt: ''
+        }))
+      )
+    );
     // Imported again into the same collection: every post is known; into Posts, every one is new there.
-    const again = planPostImport(after, await readWordPress(join(dir, 'export.xml'), pages(after), undefined, knownPosts(after, 'notices')), '2026-11-24', { collectionId: 'notices' });
+    const again = planPostImport(
+      after,
+      await readWordPress(join(dir, 'export.xml'), pages(after), undefined, knownPosts(after, 'notices')),
+      '2026-11-24',
+      { collectionId: 'notices' }
+    );
     expect(again.posts.length).toBeGreaterThan(0);
     expect(again.posts.every((p) => p.existing)).toBe(true);
-    expect(planPostImport(after, await readWordPress(join(dir, 'export.xml'), pages(after)), '2026-11-24').posts.some((p) => p.existing)).toBe(false);
+    expect(
+      planPostImport(after, await readWordPress(join(dir, 'export.xml'), pages(after)), '2026-11-24').posts.some((p) => p.existing)
+    ).toBe(false);
     // The posts imported before are linked to in whichever collection holds them.
     const ids = Object.values(knownPosts(after, 'posts').ids)[0];
     expect(Object.values(ids).every((id) => Object.hasOwn(after.collections.notices.entries, id))).toBe(true);
     // Imported into both, a post is linked to in the collection imported into, by its ID and by an old address alike,
     // whichever copy the address was kept for.
-    const intoPosts = planPostImport(after, await readWordPress(join(dir, 'export.xml'), pages(after)), '2026-11-24', { collectionId: 'posts' });
+    const intoPosts = planPostImport(after, await readWordPress(join(dir, 'export.xml'), pages(after)), '2026-11-24', {
+      collectionId: 'posts'
+    });
     expect(intoPosts.problems).toEqual([]);
-    const { state: both } = applyOperations(after, planOperations(intoPosts, new Map(intoPosts.media.map((m, i) => [m.key, `a_${i}`])), []));
-    for (const [into, other] of [['posts', 'notices'], ['notices', 'posts']] as const) {
+    const { state: both } = applyOperations(
+      after,
+      planOperations(intoPosts, new Map(intoPosts.media.map((m, i) => [m.key, `a_${i}`])), [])
+    );
+    for (const [into, other] of [
+      ['posts', 'notices'],
+      ['notices', 'posts']
+    ] as const) {
       const known = knownPosts(both, into);
       const linked = [...Object.values(Object.values(known.ids)[0]), ...Object.values(known.paths).map((p) => p.entryId)];
       expect(Object.keys(known.paths).length).toBeGreaterThan(0);
-      expect(linked.every((id) => Object.hasOwn(both.collections[into].entries, id) && !Object.hasOwn(both.collections[other].entries, id))).toBe(true);
+      expect(
+        linked.every((id) => Object.hasOwn(both.collections[into].entries, id) && !Object.hasOwn(both.collections[other].entries, id))
+      ).toBe(true);
       // Each old address goes to the copy of the very post it was kept for.
       for (const [from, to] of Object.entries(known.paths)) {
         const kept = both.site.redirects!.find((r) => r.from.toLowerCase() === from)!;
-        const owner = Object.values(both.collections).flatMap((c) => Object.values(c.entries)).find((e) => e.id === kept.entryId)!;
+        const owner = Object.values(both.collections)
+          .flatMap((c) => Object.values(c.entries))
+          .find((e) => e.id === kept.entryId)!;
         // The same post: its address on the old site is kept by the copy that has it working.
         const { address: _address, ...post } = owner.imported!;
         expect(both.collections[into].entries[to.entryId].imported).toMatchObject(post);
@@ -3109,25 +4423,42 @@ describe('importing posts into a collection other than Posts (#1917)', () => {
     const s = twoCollections();
     s.collections.notices.settings.pages = { detail: false, archive: false };
     const source = await readMarkdownFolder(markdownFolder(), pages(s));
-    expect(planPostImport(s, source, '2026-11-24', { collectionId: 'notices' }).problems).toEqual(['The Notices collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.']);
+    expect(planPostImport(s, source, '2026-11-24', { collectionId: 'notices' }).problems).toEqual([
+      'The Notices collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.'
+    ]);
   });
 
   it('refuses a collection of records, a synced one, and one no longer in the project, naming why', async () => {
     const s = twoCollections();
     const source = await readMarkdownFolder(markdownFolder(), pages(s));
-    expect(planPostImport(s, structuredClone(source), '2026-11-24', { collectionId: 'courses' }).problems).toEqual(['The Courses collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.']);
+    expect(planPostImport(s, structuredClone(source), '2026-11-24', { collectionId: 'courses' }).problems).toEqual([
+      'The Courses collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.'
+    ]);
     const synced = structuredClone(s);
     synced.collections.notices.settings.sourceId = 'feed';
-    expect(planPostImport(synced, structuredClone(source), '2026-11-24', { collectionId: 'notices' }).problems).toEqual(['The Notices collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.']);
-    expect(planPostImport(s, structuredClone(source), '2026-11-24', { collectionId: 'gone' }).problems).toEqual(['That collection is no longer in the project. Choose Import… in the collection to import into.']);
+    expect(planPostImport(synced, structuredClone(source), '2026-11-24', { collectionId: 'notices' }).problems).toEqual([
+      'The Notices collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.'
+    ]);
+    expect(planPostImport(s, structuredClone(source), '2026-11-24', { collectionId: 'gone' }).problems).toEqual([
+      'That collection is no longer in the project. Choose Import… in the collection to import into.'
+    ]);
     // Named, even Posts must be there; only the import asked for with no collection makes it.
     const none = site();
-    expect(planPostImport(none, structuredClone(source), '2026-11-24', { collectionId: 'posts' }).problems).toEqual(['That collection is no longer in the project. Choose Import… in the collection to import into.']);
-    expect(planPostImport(none, structuredClone(source), '2026-11-24', { collectionId: null }).collection).toEqual({ id: 'posts', name: 'Posts', route: '/blog/', create: true });
+    expect(planPostImport(none, structuredClone(source), '2026-11-24', { collectionId: 'posts' }).problems).toEqual([
+      'That collection is no longer in the project. Choose Import… in the collection to import into.'
+    ]);
+    expect(planPostImport(none, structuredClone(source), '2026-11-24', { collectionId: null }).collection).toEqual({
+      id: 'posts',
+      name: 'Posts',
+      route: '/blog/',
+      create: true
+    });
     // Articles with no text of their own have nowhere to put the posts' text.
     const bodiless = structuredClone(s);
     bodiless.collections.notices.settings.hasBody = false;
-    expect(planPostImport(bodiless, structuredClone(source), '2026-11-24', { collectionId: 'notices' }).problems).toEqual(['Entries of the Notices collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.']);
+    expect(planPostImport(bodiless, structuredClone(source), '2026-11-24', { collectionId: 'notices' }).problems).toEqual([
+      'Entries of the Notices collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.'
+    ]);
   });
 });
 
@@ -3141,7 +4472,17 @@ describe('importing a WordPress export’s pages (#1847)', () => {
   /** A page's sections, top to bottom, as their component and texts. */
   const sectionsOf = (state: ProjectState, route: string) => {
     const p = at(state, route)!;
-    return p.rootIds.map((id) => p.nodes[id]).map((n) => (n.kind === 'instance' ? [state.components[n.definitionId].componentId, n.props.heading ?? null, Array.isArray(n.props.body) ? text(n.props.body as RichText) : null] : [n.kind]));
+    return p.rootIds
+      .map((id) => p.nodes[id])
+      .map((n) =>
+        n.kind === 'instance'
+          ? [
+              state.components[n.definitionId].componentId,
+              n.props.heading ?? null,
+              Array.isArray(n.props.body) ? text(n.props.body as RichText) : null
+            ]
+          : [n.kind]
+      );
   };
   const read = (file: string, s: ProjectState) => readWordPress(file, readerPages(s), undefined, knownPosts(s), true);
   const isListBlockLike = (b: RichText[number]): b is Extract<RichText[number], { items: unknown }> => 'items' in b;
@@ -3150,11 +4491,32 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const s = site();
     const source = await read(
       wxr([
-        item(1, { title: 'Spring open day', link: 'https://old.example/2020/spring/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p>Join us. <a href="https://old.example/membership/">Become a member</a>.</p>'),
-        item(2, { title: 'Summer fair', link: 'https://old.example/2020/summer/', 'wp:status': 'publish', 'wp:post_date': '2020-06-01 00:00:00' }, '<p>Stalls and music.</p>'),
+        item(
+          1,
+          {
+            title: 'Spring open day',
+            link: 'https://old.example/2020/spring/',
+            'wp:status': 'publish',
+            'wp:post_date': '2020-03-01 00:00:00'
+          },
+          '<p>Join us. <a href="https://old.example/membership/">Become a member</a>.</p>'
+        ),
+        item(
+          2,
+          { title: 'Summer fair', link: 'https://old.example/2020/summer/', 'wp:status': 'publish', 'wp:post_date': '2020-06-01 00:00:00' },
+          '<p>Stalls and music.</p>'
+        ),
         item(3, { title: 'Autumn plans', link: 'https://old.example/?p=3', 'wp:status': 'draft' }, '<p>Coming soon.</p>'),
-        page(20, live('Membership', 'membership', 'https://old.example/membership/'), '<h2>Join</h2><p>Members get <strong>early</strong> tickets. See the <a href="/accessibility/">access guide</a>.</p>'),
-        page(21, live('Accessibility', 'accessibility', 'https://old.example/accessibility/'), '<p>Step-free entrance.</p><ul><li>Ramps</li><li>Lifts</li></ul>'),
+        page(
+          20,
+          live('Membership', 'membership', 'https://old.example/membership/'),
+          '<h2>Join</h2><p>Members get <strong>early</strong> tickets. See the <a href="/accessibility/">access guide</a>.</p>'
+        ),
+        page(
+          21,
+          live('Accessibility', 'accessibility', 'https://old.example/accessibility/'),
+          '<p>Step-free entrance.</p><ul><li>Ramps</li><li>Lifts</li></ul>'
+        ),
         page(22, live('Programme archive', 'programme-archive', 'https://old.example/programme-archive/'), '<p>Past programmes.</p>')
       ]),
       s
@@ -3170,8 +4532,20 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const access = at(after, '/accessibility/')!;
     expect(membership.id).toBe(importedPageId('https://old.example', '20'));
     // The same WordPress ID on another site, or another installation on the same host, is another page.
-    expect(new Set([membership.id, importedPageId('https://other.example', '20'), importedPageId('https://old.example/news', '20'), importedPageId('https://old.example', '21')]).size).toBe(4);
-    expect([membership.title, membership.draft, access.title, at(after, '/programme-archive/')?.title]).toEqual(['Membership', undefined, 'Accessibility', 'Programme archive']);
+    expect(
+      new Set([
+        membership.id,
+        importedPageId('https://other.example', '20'),
+        importedPageId('https://old.example/news', '20'),
+        importedPageId('https://old.example', '21')
+      ]).size
+    ).toBe(4);
+    expect([membership.title, membership.draft, access.title, at(after, '/programme-archive/')?.title]).toEqual([
+      'Membership',
+      undefined,
+      'Accessibility',
+      'Programme archive'
+    ]);
     // The title in the page's introduction, the text below it, its section heading the text section's (#2773).
     expect(sectionsOf(after, '/membership/')).toEqual([
       ['intro.page', 'Membership', null],
@@ -3206,7 +4580,11 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const s = site();
     const source = await read(
       wxr([
-        page(30, live('Classes', 'classes', 'https://old.example/classes/'), '<p>Our classes.</p><h2>Wheel <em>basics</em></h2><p>Centring the clay.</p><h3>Tools</h3><p>A sponge.</p><h2>Glazing</h2><p>Colours.</p><h3>Firing</h3><p>The kiln.</p>')
+        page(
+          30,
+          live('Classes', 'classes', 'https://old.example/classes/'),
+          '<p>Our classes.</p><h2>Wheel <em>basics</em></h2><p>Centring the clay.</p><h3>Tools</h3><p>A sponge.</p><h2>Glazing</h2><p>Colours.</p><h3>Firing</h3><p>The kiln.</p>'
+        )
       ]),
       s
     );
@@ -3232,7 +4610,14 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const s = site();
     const groups = Array.from({ length: 10 }, (_, i) => `<h2>Part ${i}</h2><p>Words ${i}.</p>`).join('');
     const long = 'Long '.repeat(600).trim();
-    const source = await read(wxr([page(31, live('Parts', 'parts', 'https://old.example/parts/'), groups), page(32, live('Long', 'long', 'https://old.example/long/'), `<h2>${long}</h2><p>Under it.</p>`), page(35, live('Book', 'book', 'https://old.example/book/'), '<h2><a href="https://shop.example/">Book now</a></h2><p>Seats.</p>')]), s);
+    const source = await read(
+      wxr([
+        page(31, live('Parts', 'parts', 'https://old.example/parts/'), groups),
+        page(32, live('Long', 'long', 'https://old.example/long/'), `<h2>${long}</h2><p>Under it.</p>`),
+        page(35, live('Book', 'book', 'https://old.example/book/'), '<h2><a href="https://shop.example/">Book now</a></h2><p>Seats.</p>')
+      ]),
+      s
+    );
     const { plan, after } = commit(s, source);
     // The eight text sections a page is given, each headed: the last two parts go on in the last section.
     expect(sectionsOf(after, '/parts/').slice(1)).toEqual([
@@ -3256,19 +4641,37 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const def = catalogueComponent(s.site.themeId, 'content.text')!;
     const { heading: _heading, ...properties } = (s.components[def.id] ?? def).properties;
     s.components[def.id] = { ...(s.components[def.id] ?? def), properties };
-    const { plan, after } = commit(s, await read(wxr([page(34, live('Plain', 'plain', 'https://old.example/plain/'), '<p>Intro.</p><h2>Details</h2><p>Words.</p>')]), s));
+    const { plan, after } = commit(
+      s,
+      await read(wxr([page(34, live('Plain', 'plain', 'https://old.example/plain/'), '<p>Intro.</p><h2>Details</h2><p>Words.</p>')]), s)
+    );
     expect(plan.pageText).not.toHaveProperty('heading');
     expect(sectionsOf(after, '/plain/').slice(1)).toEqual([['content.text', null, ['Intro.', 'Details', 'Words.']]]);
-    expect((at(after, '/plain/')!.nodes[at(after, '/plain/')!.rootIds[1]] as unknown as { props: { body: RichText } }).props.body.map((b) => b.type)).toEqual(['p', 'h3', 'p']);
+    expect(
+      (at(after, '/plain/')!.nodes[at(after, '/plain/')!.rootIds[1]] as unknown as { props: { body: RichText } }).props.body.map(
+        (b) => b.type
+      )
+    ).toEqual(['p', 'h3', 'p']);
   });
 
   it('updating a page puts the source’s section headings over its text sections’ headings, and takes away one the source no longer has (#2773)', async () => {
     const s = site();
-    const { after: first } = commit(s, await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<h2>Visit</h2><p>Open daily.</p>')]), s));
+    const { after: first } = commit(
+      s,
+      await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<h2>Visit</h2><p>Open daily.</p>')]), s)
+    );
     expect(sectionsOf(first, '/studio/')[1]).toEqual(['content.text', 'Visit', ['Open daily.']]);
-    const { after: renamed } = commit(first, await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<h2>Come by</h2><p>Open daily.</p>')]), first), 'update');
+    const { after: renamed } = commit(
+      first,
+      await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<h2>Come by</h2><p>Open daily.</p>')]), first),
+      'update'
+    );
     expect(sectionsOf(renamed, '/studio/')[1]).toEqual(['content.text', 'Come by', ['Open daily.']]);
-    const { after } = commit(renamed, await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<p>Open daily.</p>')]), renamed), 'update');
+    const { after } = commit(
+      renamed,
+      await read(wxr([page(33, live('Studio', 'studio', 'https://old.example/studio/'), '<p>Open daily.</p>')]), renamed),
+      'update'
+    );
     expect(sectionsOf(after, '/studio/').slice(1)).toEqual([['content.text', '', ['Open daily.']]]);
   });
 
@@ -3280,7 +4683,11 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const source = await read(
       wxr([
         // The site's own address is Home's here; WordPress's front page, by its ID, is the page imported from it.
-        item(1, { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p><a href="https://old.example/">Home</a> and <a href="/?page_id=10">welcome</a>.</p>'),
+        item(
+          1,
+          { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+          '<p><a href="https://old.example/">Home</a> and <a href="/?page_id=10">welcome</a>.</p>'
+        ),
         // WordPress's front page is at the site's own address, as Home is here.
         page(10, live('Welcome', 'home', 'https://old.example/'), '<p>Welcome to the bakery.</p>'),
         page(11, live('About us', 'about', 'https://old.example/about/'), '<p>Our story.</p>'),
@@ -3309,9 +4716,13 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     ]);
     const notes = Object.fromEntries(plan.pages.map((p) => [p.title, p.notes]));
     // WordPress's front page (#2279): its old address is still the website's own, at Home, so nothing is lost.
-    expect(notes['Welcome']).toEqual(['It was the old website’s front page. Its old address (/) stays with the Home page, so this page is at /home/.']);
+    expect(notes['Welcome']).toEqual([
+      'It was the old website’s front page. Its old address (/) stays with the Home page, so this page is at /home/.'
+    ]);
     expect(plan.pages.find((p) => p.title === 'Welcome')!.frontPage).toBe(true);
-    expect(notes['About us']).toEqual([`Its old address (/about/) can’t keep working, because it is the address of the page “${about.title}”.`]);
+    expect(notes['About us']).toEqual([
+      `Its old address (/about/) can’t keep working, because it is the address of the page “${about.title}”.`
+    ]);
     expect(notes['Visit']).toEqual(['Its old address (/old-visit/) can’t keep working, because it is already a redirect to /contact/.']);
     expect(notes['Blog']).toEqual(['Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.']);
     expect(notes['Deep']).toEqual([]);
@@ -3353,15 +4764,32 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       ordered(81, 'Loop two', 'loop-two', 80, 21)
     ]);
     const { after } = commit(s, await read(file, s));
-    expect(titles(after)).toEqual(['Home', 'Orphan', 'About', 'Services', 'Emergency', 'Drains', 'Contact', 'Zinc', 'Loop one', 'Loop two']);
+    expect(titles(after)).toEqual([
+      'Home',
+      'Orphan',
+      'About',
+      'Services',
+      'Emergency',
+      'Drains',
+      'Contact',
+      'Zinc',
+      'Loop one',
+      'Loop two'
+    ]);
 
     // A later export's new page inside one already here goes at the end of its section; the author's order stands.
-    const moved = applyOperations(after, [{ type: 'page.reorder', pageIds: [...after.site.pageOrder].sort((a, b) => after.pages[a].title.localeCompare(after.pages[b].title)) }]).state;
+    const moved = applyOperations(after, [
+      { type: 'page.reorder', pageIds: [...after.site.pageOrder].sort((a, b) => after.pages[a].title.localeCompare(after.pages[b].title)) }
+    ]).state;
     const services = at(moved, '/services/')!.id;
     const rest = moved.site.pageOrder.filter((id) => !moved.pages[id].route.startsWith('/services/'));
     const block = [services, at(moved, '/services/drains/')!.id, at(moved, '/services/emergency/')!.id];
     const arranged = applyOperations(moved, [{ type: 'page.reorder', pageIds: [rest[0], ...block, ...rest.slice(1)] }]).state;
-    const later = wxr([ordered(30, 'Services', 'services', 0, 2), ordered(34, 'Taps', 'taps', 30, 5, 'https://old.example/services/taps/'), ordered(33, 'Boilers', 'boilers', 30, 1, 'https://old.example/services/boilers/')]);
+    const later = wxr([
+      ordered(30, 'Services', 'services', 0, 2),
+      ordered(34, 'Taps', 'taps', 30, 5, 'https://old.example/services/taps/'),
+      ordered(33, 'Boilers', 'boilers', 30, 1, 'https://old.example/services/boilers/')
+    ]);
     for (const existing of ['skip', 'update'] as const) {
       const again = commit(arranged, await read(later, arranged), existing).after;
       const expected = titles(arranged);
@@ -3373,9 +4801,22 @@ describe('importing a WordPress export’s pages (#1847)', () => {
   it('puts new pages under ones already here at the end of their sections, whether or not the export names them (#2155)', async () => {
     const s = createStarterState('blank', 'Plumbing', false);
     const under = (slug: string) => `https://old.example/${slug}/`;
-    const { after } = commit(s, await read(wxr([ordered(30, 'Services', 'services', 0, 1), ordered(31, 'Heating', 'heating', 30, 1, under('services/heating')), ordered(40, 'Contact', 'contact', 0, 2)]), s));
+    const { after } = commit(
+      s,
+      await read(
+        wxr([
+          ordered(30, 'Services', 'services', 0, 1),
+          ordered(31, 'Heating', 'heating', 30, 1, under('services/heating')),
+          ordered(40, 'Contact', 'contact', 0, 2)
+        ]),
+        s
+      )
+    );
     // Neither parent is in the later export, and the deeper page comes first by menu order.
-    const later = wxr([ordered(32, 'Boilers', 'boilers', 31, 1, under('services/heating/boilers')), ordered(33, 'Taps', 'taps', 30, 2, under('services/taps'))]);
+    const later = wxr([
+      ordered(32, 'Boilers', 'boilers', 31, 1, under('services/heating/boilers')),
+      ordered(33, 'Taps', 'taps', 30, 2, under('services/taps'))
+    ]);
     expect(titles(commit(after, await read(later, after)).after)).toEqual(['Home', 'Services', 'Heating', 'Boilers', 'Taps', 'Contact']);
     // Addresses that don't nest would split the section, so those go last, in their order.
     const flat = wxr([ordered(36, 'Sinks', 'sinks', 30, 2), ordered(35, 'Showers', 'showers', 30, 1)]);
@@ -3385,14 +4826,30 @@ describe('importing a WordPress export’s pages (#1847)', () => {
   it('plans a new page named to follow none where the engine lists it, so the pages after it keep their sections (#2693)', async () => {
     const s = createStarterState('blank', 'Plumbing', false);
     const under = (slug: string) => `https://old.example/${slug}/`;
-    const first = commit(s, await read(wxr([ordered(50, 'About', 'about', 0, 1), ordered(51, 'Team', 'team', 50, 1, under('about/team')), ordered(40, 'Contact', 'contact', 0, 2)]), s)).after;
+    const first = commit(
+      s,
+      await read(
+        wxr([
+          ordered(50, 'About', 'about', 0, 1),
+          ordered(51, 'Team', 'team', 50, 1, under('about/team')),
+          ordered(40, 'Contact', 'contact', 0, 2)
+        ]),
+        s
+      )
+    ).after;
     // Team listed apart from About, before Contact, as a project saved before #2716 could have it.
     const id = (route: string) => at(first, route)!.id;
-    const apart = { ...first, site: { ...first.site, pageOrder: [first.site.homePageId, id('/about/team/'), id('/contact/'), id('/about/')] } };
+    const apart = {
+      ...first,
+      site: { ...first.site, pageOrder: [first.site.homePageId, id('/about/team/'), id('/contact/'), id('/about/')] }
+    };
     expect(titles(apart)).toEqual(['Home', 'Team', 'Contact', 'About']);
     // Alice's parent is not in the export, so she follows no page named; History is inside About. The import lists
     // About's section whole, each page after the one it is inside (#2716).
-    const later = wxr([ordered(52, 'Alice', 'alice', 999, 1, under('about/team/alice')), ordered(53, 'History', 'history', 50, 2, under('about/history'))]);
+    const later = wxr([
+      ordered(52, 'Alice', 'alice', 999, 1, under('about/team/alice')),
+      ordered(53, 'History', 'history', 50, 2, under('about/history'))
+    ]);
     const after = commit(apart, await read(later, apart)).after;
     expect(titles(after)).toEqual(['Home', 'Contact', 'About', 'Team', 'Alice', 'History']);
     // A new top-level page first by menu order, then one inside About: Team, listed apart, stays ahead of the new page.
@@ -3403,10 +4860,23 @@ describe('importing a WordPress export’s pages (#1847)', () => {
   it('lists a new page inside the page its address is in, not after its WordPress parent’s section (#2716)', async () => {
     const s = createStarterState('blank', 'Plumbing', false);
     const under = (slug: string) => `https://old.example/${slug}/`;
-    const first = commit(s, await read(wxr([ordered(50, 'About', 'about', 0, 1), ordered(51, 'Team', 'team', 50, 1, under('about/team')), ordered(40, 'Contact', 'contact', 0, 2)]), s)).after;
+    const first = commit(
+      s,
+      await read(
+        wxr([
+          ordered(50, 'About', 'about', 0, 1),
+          ordered(51, 'Team', 'team', 50, 1, under('about/team')),
+          ordered(40, 'Contact', 'contact', 0, 2)
+        ]),
+        s
+      )
+    ).after;
     expect(titles(first)).toEqual(['Home', 'About', 'Team', 'Contact']);
     // Alice's WordPress parent is History, but her address is inside Team: she is listed in Team's section.
-    const later = wxr([ordered(53, 'History', 'history', 50, 2, under('about/history')), ordered(54, 'Alice', 'alice', 53, 1, under('about/team/alice'))]);
+    const later = wxr([
+      ordered(53, 'History', 'history', 50, 2, under('about/history')),
+      ordered(54, 'Alice', 'alice', 53, 1, under('about/team/alice'))
+    ]);
     const after = commit(first, await read(later, first)).after;
     expect(titles(after)).toEqual(['Home', 'About', 'Team', 'Alice', 'History', 'Contact']);
     expect(pageRows(after.pages, after.site.pageOrder).map((r) => r.id)).toEqual(after.site.pageOrder);
@@ -3417,7 +4887,11 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const under = (slug: string) => `https://old.example/${slug}/`;
     const first = commit(s, await read(wxr([ordered(50, 'About', 'about', 0, 1), ordered(40, 'Contact', 'contact', 0, 2)]), s)).after;
     // Beta's WordPress parent is About and Alpha's is Team, yet both addresses are inside Team, made in the same import.
-    const later = wxr([ordered(60, 'Beta', 'beta', 50, 2, under('about/team/beta')), ordered(61, 'Team', 'team', 50, 3, under('about/team')), ordered(62, 'Alpha', 'alpha', 61, 1, under('about/team/alpha'))]);
+    const later = wxr([
+      ordered(60, 'Beta', 'beta', 50, 2, under('about/team/beta')),
+      ordered(61, 'Team', 'team', 50, 3, under('about/team')),
+      ordered(62, 'Alpha', 'alpha', 61, 1, under('about/team/alpha'))
+    ]);
     const { plan, after } = commit(first, await read(later, first));
     // Planned in the order Pages lists them once made.
     expect(plan.pages.filter((p) => !p.existing).map((p) => p.title)).toEqual(['Team', 'Alpha', 'Beta']);
@@ -3438,26 +4912,49 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const home = s.site.homePageId;
     const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
     expect(plan.frontPage).toEqual({ title: 'Welcome', into: true, sections: 0 });
-    expect(plan.pages.map((p) => [p.pageId === home, p.route, p.redirectFrom])).toEqual([[true, '/', undefined], [false, '/about/', undefined]]);
+    expect(plan.pages.map((p) => [p.pageId === home, p.route, p.redirectFrom])).toEqual([
+      [true, '/', undefined],
+      [false, '/about/', undefined]
+    ]);
     const after = applyOperations(s, planOperations(plan, new Map())).state;
-    expect(Object.values(after.pages).map((p) => p.route).sort()).toEqual(['/', '/about/']);
+    expect(
+      Object.values(after.pages)
+        .map((p) => p.route)
+        .sort()
+    ).toEqual(['/', '/about/']);
     expect(after.pages[home].title).toBe('Welcome');
-    expect(sectionsOf(after, '/')).toEqual([['intro.page', 'Welcome', null], ['content.text', '', ['Welcome to the plumbers.']]]);
-    expect(at(after, '/about/')!.nodes.n_wptext1).toMatchObject({ props: { body: [{ spans: [{ link: { type: 'page', target: home } }, { text: '.' }] }] } });
+    expect(sectionsOf(after, '/')).toEqual([
+      ['intro.page', 'Welcome', null],
+      ['content.text', '', ['Welcome to the plumbers.']]
+    ]);
+    expect(at(after, '/about/')!.nodes.n_wptext1).toMatchObject({
+      props: { body: [{ spans: [{ link: { type: 'page', target: home } }, { text: '.' }] }] }
+    });
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
-    expect(applyOperations(after, [{ type: 'page.duplicate', pageId: home }]).state.pages).toSatisfy((all: ProjectState['pages']) => Object.values(all).filter((p) => p.importedFrom).length === 1);
+    expect(applyOperations(after, [{ type: 'page.duplicate', pageId: home }]).state.pages).toSatisfy(
+      (all: ProjectState['pages']) => Object.values(all).filter((p) => p.importedFrom).length === 1
+    );
 
     // The same export again: Home is that page, left as it is or updated, never a second one.
     const again = planPostImport(after, await read(file, after), '2026-11-24', { frontPage: 'home' });
     expect(again.frontPage).toBeUndefined();
-    expect(again.pages.map((p) => [p.pageId === home, !!p.existing])).toEqual([[true, true], [false, true]]);
+    expect(again.pages.map((p) => [p.pageId === home, !!p.existing])).toEqual([
+      [true, true],
+      [false, true]
+    ]);
     expect(selectPlan(again, 'skip').pages).toEqual([]);
     const changed = wxr([front('<p>New words.</p>')]);
     const updated = commit(after, await read(changed, after), 'update').after;
     expect(Object.keys(updated.pages)).toEqual(Object.keys(after.pages));
-    expect(sectionsOf(updated, '/')).toEqual([['intro.page', 'Welcome', null], ['content.text', '', ['New words.']]]);
+    expect(sectionsOf(updated, '/')).toEqual([
+      ['intro.page', 'Welcome', null],
+      ['content.text', '', ['New words.']]
+    ]);
     // A later export without it still links to Home by its ID.
-    const only = await read(wxr([page(12, live('Visit', 'visit', 'https://old.example/visit/'), '<p><a href="/?page_id=10">Start</a>.</p>')]), after);
+    const only = await read(
+      wxr([page(12, live('Visit', 'visit', 'https://old.example/visit/'), '<p><a href="/?page_id=10">Start</a>.</p>')]),
+      after
+    );
     expect(only.pages![0].body).toMatchObject([{ spans: [{ link: { type: 'page', target: home } }, { text: '.' }] }]);
   });
 
@@ -3467,7 +4964,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const file = wxr([front()]);
     const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
     expect(plan.frontPage).toEqual({ title: 'Welcome', into: true, sections: home.rootIds.length });
-    expect(plan.pages[0].notes).toContain(`It was the old website’s front page, so it goes into the Home page. Its text is added below the ${home.rootIds.length} sections Home has already.`);
+    expect(plan.pages[0].notes).toContain(
+      `It was the old website’s front page, so it goes into the Home page. Its text is added below the ${home.rootIds.length} sections Home has already.`
+    );
     const after = applyOperations(s, planOperations(plan, new Map())).state;
     expect(after.pages[home.id].rootIds).toEqual([...home.rootIds, 'n_wptext1']);
     expect(Object.keys(after.pages)).toEqual(Object.keys(s.pages));
@@ -3477,23 +4976,32 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const blank = createStarterState('blank', 'Plumbing', false);
     const home = blank.site.homePageId;
     const s = applyOperations(blank, [{ type: 'page.update', pageId: home, noindex: true }]).state;
-    const file = wxr([page(10, live('Welcome', 'home', 'https://old.example/'), `<p>Hello.</p>`) + meta('_yoast_wpseo_meta-robots-noindex', '2')]);
+    const file = wxr([
+      page(10, live('Welcome', 'home', 'https://old.example/'), `<p>Hello.</p>`) + meta('_yoast_wpseo_meta-robots-noindex', '2')
+    ]);
     const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
     expect(applyOperations(s, planOperations(plan, new Map())).state.pages[home].seo.noindex).toBeUndefined();
     // A reset is no setting of its own, so the review counts none (#2775); a title of its own counts.
     expect(postImportPreview('r', plan).pageSearchSettings).toBe(0);
-    const titled = wxr([page(10, live('Welcome', 'home', 'https://old.example/'), `<p>Hello.</p>`) + meta('_yoast_wpseo_title', 'Plumbing, fixed')]);
+    const titled = wxr([
+      page(10, live('Welcome', 'home', 'https://old.example/'), `<p>Hello.</p>`) + meta('_yoast_wpseo_title', 'Plumbing, fixed')
+    ]);
     const titledPlan = planPostImport(s, await read(titled, s), '2026-11-24', { frontPage: 'home' });
     expect(titledPlan.pages.map((p) => !!p.intoHome)).toEqual([true]);
     expect(postImportPreview('r', titledPlan).pageSearchSettings).toBe(1);
 
-    const held = applyOperations(blank, [{ type: 'node.insert', newNodeId: 'n_wptext1', owner: { kind: 'page', id: home }, componentId: 'content.text', props: {} }]).state;
+    const held = applyOperations(blank, [
+      { type: 'node.insert', newNodeId: 'n_wptext1', owner: { kind: 'page', id: home }, componentId: 'content.text', props: {} }
+    ]).state;
     expect(planPostImport(held, await read(wxr([front()]), held), '2026-11-24', { frontPage: 'home' }).frontPage).toBeUndefined();
   });
 
   it('gives Home’s introduction no empty value for a field its design requires (#2155)', async () => {
     const s = createStarterState('blank', 'Plumbing', false);
-    const withIntro = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'intro.page', props: {}, newNodeId: 'n_intro' }, { type: 'node.remove', owner: { kind: 'page', id: s.site.homePageId }, nodeId: 'n_intro' }]).state;
+    const withIntro = applyOperations(s, [
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'intro.page', props: {}, newNodeId: 'n_intro' },
+      { type: 'node.remove', owner: { kind: 'page', id: s.site.homePageId }, nodeId: 'n_intro' }
+    ]).state;
     Object.values(withIntro.components).find((c) => c.componentId === 'intro.page')!.properties.eyebrow.required = true;
     const plan = planPostImport(withIntro, await read(wxr([front()]), withIntro), '2026-11-24', { frontPage: 'home' });
     expect(plan.pages[0].intoHome!.intro).toEqual({ heading: 'Welcome', lead: '' });
@@ -3513,19 +5021,49 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     /** The export of a WordPress site installed at `home` on old.example. */
     const exported = (home: string, items: string[]) => {
       const file = wxr(items);
-      writeFileSync(file, readFileSync(file, 'utf8').replace('<link>https://old.example</link>', `<link>https://old.example${home}</link>`));
+      writeFileSync(
+        file,
+        readFileSync(file, 'utf8').replace('<link>https://old.example</link>', `<link>https://old.example${home}</link>`)
+      );
       return file;
     };
-    const rows = (plan: ReturnType<typeof planPostImport>) => plan.pages.map((p) => [p.title, p.route, p.lostAddress ?? null, p.frontPage ?? false, p.notes]);
+    const rows = (plan: ReturnType<typeof planPostImport>) =>
+      plan.pages.map((p) => [p.title, p.route, p.lostAddress ?? null, p.frontPage ?? false, p.notes]);
     // WordPress in the same folder: its front page is the website's own address, which Home keeps.
-    const folder = commit(s, await read(exported('/news', [page(10, live('Welcome', 'welcome', 'https://old.example/news/'), '<p>Hello.</p>')]), s)).plan;
-    expect(rows(folder)).toEqual([['Welcome', '/welcome/', null, true, ['It was the old website’s front page. Its old address (/news/) stays with the Home page, so this page is at /welcome/.']]]);
+    const folder = commit(
+      s,
+      await read(exported('/news', [page(10, live('Welcome', 'welcome', 'https://old.example/news/'), '<p>Hello.</p>')]), s)
+    ).plan;
+    expect(rows(folder)).toEqual([
+      [
+        'Welcome',
+        '/welcome/',
+        null,
+        true,
+        ['It was the old website’s front page. Its old address (/news/) stays with the Home page, so this page is at /welcome/.']
+      ]
+    ]);
     expect(postImportPreview('r', folder).pageAddresses).toEqual({ kept: 0, pending: 0, lost: 0 });
     // WordPress at the host's root: a page that happens to be at the folder was never its front page, and its front page
     // is outside the website.
-    const root = commit(s, await read(exported('', [page(10, live('Welcome', 'welcome', 'https://old.example/'), '<p>Hello.</p>'), page(11, live('News', 'news', 'https://old.example/news/'), '<p>Latest.</p>')]), s)).plan;
+    const root = commit(
+      s,
+      await read(
+        exported('', [
+          page(10, live('Welcome', 'welcome', 'https://old.example/'), '<p>Hello.</p>'),
+          page(11, live('News', 'news', 'https://old.example/news/'), '<p>Latest.</p>')
+        ]),
+        s
+      )
+    ).plan;
     expect(rows(root)).toEqual([
-      ['Welcome', '/welcome/', '/', false, ['Its old address (/) can’t keep working, because it is outside /news/, where the website is published.']],
+      [
+        'Welcome',
+        '/welcome/',
+        '/',
+        false,
+        ['Its old address (/) can’t keep working, because it is outside /news/, where the website is published.']
+      ],
       ['News', '/news/', '/news/', false, ['Its old address (/news/) can’t keep working, because it is the Home page.']]
     ]);
     expect(postImportPreview('r', root).pageAddresses).toEqual({ kept: 0, pending: 0, lost: 2 });
@@ -3548,10 +5086,18 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const about = at(s, '/about/')!;
     const contact = at(s, '/contact/')!;
     // Its marks survive the project being saved and read back.
-    expect([isUntouchedStarterPage(JSON.parse(JSON.stringify(s)), about.id), isUntouchedStarterPage(s, contact.id), isUntouchedStarterPage(s, s.site.homePageId)]).toEqual([true, true, false]);
+    expect([
+      isUntouchedStarterPage(JSON.parse(JSON.stringify(s)), about.id),
+      isUntouchedStarterPage(s, contact.id),
+      isUntouchedStarterPage(s, s.site.homePageId)
+    ]).toEqual([true, true, false]);
     const file = wxr([
       page(11, live('About us', 'about', 'https://old.example/about/'), '<p>Our story.</p>'),
-      page(12, live('Contact', 'contact', 'https://old.example/contact/'), '<p>Call us. <a href="https://old.example/about/">About</a>.</p>'),
+      page(
+        12,
+        live('Contact', 'contact', 'https://old.example/contact/'),
+        '<p>Call us. <a href="https://old.example/about/">About</a>.</p>'
+      ),
       page(13, live('Menu', 'menu', 'https://old.example/menu/'), '<p>Bread.</p>')
     ]);
     const aboutId = importedPageId('https://old.example', '11');
@@ -3575,19 +5121,39 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // Chosen for About: it takes the starter page's ID and address, nothing sent on and nothing lost.
     const { plan, after } = await replacing(s, file, [aboutKey]);
     expect(plan.starterPages!.map((p) => p.into)).toEqual([true, false]);
-    expect(plan.pages.map((p) => [p.title, p.pageId === about.id, p.route, p.redirectFrom ?? null, p.lostAddress ?? null, !!p.liveAddress])).toEqual([
+    expect(
+      plan.pages.map((p) => [p.title, p.pageId === about.id, p.route, p.redirectFrom ?? null, p.lostAddress ?? null, !!p.liveAddress])
+    ).toEqual([
       ['About us', true, '/about/', null, null, true],
       ['Contact', false, '/contact-2/', null, '/contact/', false],
       ['Menu', false, '/menu/', null, null, true]
     ]);
-    expect(plan.pages[0].notes).toContain('It takes the place of the starter’s page “About” at /about/, whose sections it replaces. Every link to that page leads here.');
-    expect(postImportPreview('r', plan)).toMatchObject({ pageAddresses: { kept: 2, pending: 0, lost: 1 }, starterPages: plan.starterPages });
+    expect(plan.pages[0].notes).toContain(
+      'It takes the place of the starter’s page “About” at /about/, whose sections it replaces. Every link to that page leads here.'
+    );
+    expect(postImportPreview('r', plan)).toMatchObject({
+      pageAddresses: { kept: 2, pending: 0, lost: 1 },
+      starterPages: plan.starterPages
+    });
     // A choice made for another starter page, or for none, puts nothing in its place.
-    expect((await replacing(s, file, [`${aboutId}>${contact.id}`, aboutId])).plan.pages.map((p) => p.route)).toEqual(['/about-2/', '/contact-2/', '/menu/']);
+    expect((await replacing(s, file, [`${aboutId}>${contact.id}`, aboutId])).plan.pages.map((p) => p.route)).toEqual([
+      '/about-2/',
+      '/contact-2/',
+      '/menu/'
+    ]);
 
     const page2 = after.pages[about.id];
-    expect([page2.title, page2.route, page2.importedFrom, page2.liveAddress, page2.seo.description]).toEqual(['About us', '/about/', aboutId, '/about/', undefined]);
-    expect(sectionsOf(after, '/about/')).toEqual([['intro.page', 'About us', null], ['content.text', '', ['Our story.']]]);
+    expect([page2.title, page2.route, page2.importedFrom, page2.liveAddress, page2.seo.description]).toEqual([
+      'About us',
+      '/about/',
+      aboutId,
+      '/about/',
+      undefined
+    ]);
+    expect(sectionsOf(after, '/about/')).toEqual([
+      ['intro.page', 'About us', null],
+      ['content.text', '', ['Our story.']]
+    ]);
     // None of the starter's sections is left on it, and the starter's other page is as it was.
     expect(about.rootIds.some((id) => Object.hasOwn(page2.nodes, id))).toBe(false);
     expect(after.pages[contact.id]).toEqual(contact);
@@ -3595,7 +5161,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // Listed where the starter page was, ahead of the new pages.
     expect(after.site.pageOrder.slice(0, 3)).toEqual(s.site.pageOrder);
     // The menus and the imported page's link lead to it, where it was.
-    const header = Object.values(after.site.shell.header.nodes)[0] as unknown as { props: { links: Array<{ label: string; link: { target: string } }> } };
+    const header = Object.values(after.site.shell.header.nodes)[0] as unknown as {
+      props: { links: Array<{ label: string; link: { target: string } }> };
+    };
     expect(header.props.links.find((l) => l.label === 'About')!.link.target).toBe(about.id);
     expect(JSON.stringify(at(after, '/contact-2/')!.nodes)).toContain(`"target":"${about.id}"`);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
@@ -3603,22 +5171,41 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // own address, and offers nothing.
     expect(isUntouchedStarterPage(after, about.id)).toBe(false);
     const again = planPostImport(after, await read(file, after), '2026-11-24', { replaceStarter: [aboutKey, contactKey] });
-    expect(again.pages.map((p) => [p.title, p.pageId === about.id, p.route, !!p.existing])).toEqual([['About us', true, '/about/', true], ['Contact', false, '/contact-2/', true], ['Menu', false, '/menu/', true]]);
+    expect(again.pages.map((p) => [p.title, p.pageId === about.id, p.route, !!p.existing])).toEqual([
+      ['About us', true, '/about/', true],
+      ['Contact', false, '/contact-2/', true],
+      ['Menu', false, '/menu/', true]
+    ]);
     expect(again.starterPages).toBeUndefined();
-    const updated = commit(after, await read(wxr([page(11, live('About us', 'about', 'https://old.example/about/'), '<p>New story.</p>')]), after), 'update').after;
-    expect(sectionsOf(updated, '/about/')).toEqual([['intro.page', 'About us', null], ['content.text', '', ['New story.']]]);
+    const updated = commit(
+      after,
+      await read(wxr([page(11, live('About us', 'about', 'https://old.example/about/'), '<p>New story.</p>')]), after),
+      'update'
+    ).after;
+    expect(sectionsOf(updated, '/about/')).toEqual([
+      ['intro.page', 'About us', null],
+      ['content.text', '', ['New story.']]
+    ]);
 
     // Both chosen: neither address is lost.
     const both = await replacing(s, file, [aboutKey, contactKey]);
-    expect(both.plan.pages.map((p) => [p.route, p.lostAddress ?? null])).toEqual([['/about/', null], ['/contact/', null], ['/menu/', null]]);
+    expect(both.plan.pages.map((p) => [p.route, p.lostAddress ?? null])).toEqual([
+      ['/about/', null],
+      ['/contact/', null],
+      ['/menu/', null]
+    ]);
     expect(Object.keys(both.after.pages).sort()).toEqual([...Object.keys(s.pages), importedPageId('https://old.example', '13')].sort());
   });
 
   it('never offers to replace a starter page anyone changed, a page of the author’s, Home, or for a page that can’t stand published there (#3097)', async () => {
     const s = site();
     const about = at(s, '/about/')!;
-    const aboutPage = (fields: Record<string, string> = {}, body = '<p>Our story.</p>') => page(11, { ...live('About us', 'about', 'https://old.example/about/'), ...fields }, body);
-    const offered = async (state: ProjectState, items: string[]) => planPostImport(state, await read(wxr(items), state), '2026-11-24', { replaceStarter: [`${importedPageId('https://old.example', '11')}>${about.id}`] });
+    const aboutPage = (fields: Record<string, string> = {}, body = '<p>Our story.</p>') =>
+      page(11, { ...live('About us', 'about', 'https://old.example/about/'), ...fields }, body);
+    const offered = async (state: ProjectState, items: string[]) =>
+      planPostImport(state, await read(wxr(items), state), '2026-11-24', {
+        replaceStarter: [`${importedPageId('https://old.example', '11')}>${about.id}`]
+      });
 
     expect((await offered(s, [aboutPage()])).starterPages).toHaveLength(1);
     // Its search description written, a section's words changed, or a section moved: the author's page now.
@@ -3634,26 +5221,49 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       expect(plan.pages[0].pageId).not.toBe(about.id);
     }
     // Changed and changed back, it is the starter's again.
-    const undone = applyOperations(applyOperations(s, [{ type: 'page.update', pageId: about.id, title: 'Us' }] as EditOperation[]).state, [{ type: 'page.update', pageId: about.id, title: 'About' }] as EditOperation[]).state;
+    const undone = applyOperations(applyOperations(s, [{ type: 'page.update', pageId: about.id, title: 'Us' }] as EditOperation[]).state, [
+      { type: 'page.update', pageId: about.id, title: 'About' }
+    ] as EditOperation[]).state;
     expect((await offered(undone, [aboutPage()])).starterPages).toHaveLength(1);
     // A page of the author's at the address, which the starter never made.
-    const blank = applyOperations(createStarterState('blank', 'Riverside Bakery', false), [{ type: 'page.create', title: 'About', route: '/about/', layoutId: 'intro' }] as EditOperation[]).state;
+    const blank = applyOperations(createStarterState('blank', 'Riverside Bakery', false), [
+      { type: 'page.create', title: 'About', route: '/about/', layoutId: 'intro' }
+    ] as EditOperation[]).state;
     expect((await offered(blank, [aboutPage()])).starterPages).toBeUndefined();
     // A draft there, one whose text was too long and is made a draft, or two pages of the export with that address.
     expect((await offered(s, [aboutPage({ 'wp:status': 'draft' })])).starterPages).toBeUndefined();
-    expect((await offered(s, [aboutPage({}, Array.from({ length: 90 }, (_, i) => `<p>${`Paragraph ${i} `.padEnd(1990, 'x')}</p>`).join(''))])).starterPages).toBeUndefined();
-    const twice = await offered(s, [aboutPage(), page(14, live('About again', 'about-again', 'https://old.example/about/'), '<p>Again.</p>')]);
+    expect(
+      (await offered(s, [aboutPage({}, Array.from({ length: 90 }, (_, i) => `<p>${`Paragraph ${i} `.padEnd(1990, 'x')}</p>`).join(''))]))
+        .starterPages
+    ).toBeUndefined();
+    const twice = await offered(s, [
+      aboutPage(),
+      page(14, live('About again', 'about-again', 'https://old.example/about/'), '<p>Again.</p>')
+    ]);
     expect(twice.starterPages).toBeUndefined();
     expect(twice.pages.every((p) => p.pageId !== about.id)).toBe(true);
     // Its old address spelled otherwise than the starter page's, which the website would not keep.
-    expect((await offered(s, [page(11, live('About us', 'About', 'https://old.example/About/'), '<p>Our story.</p>')])).starterPages).toBeUndefined();
+    expect(
+      (await offered(s, [page(11, live('About us', 'About', 'https://old.example/About/'), '<p>Our story.</p>')])).starterPages
+    ).toBeUndefined();
     // A link to one of its sections, which would go with them.
-    const anchored = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: s.site.homePageId }, nodeId: s.pages[s.site.homePageId].rootIds[0], prop: 'primaryLink', value: { type: 'page', target: about.id, anchor: 'team' } }] as EditOperation[]).state;
+    const anchored = applyOperations(s, [
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: s.site.homePageId },
+        nodeId: s.pages[s.site.homePageId].rootIds[0],
+        prop: 'primaryLink',
+        value: { type: 'page', target: about.id, anchor: 'team' }
+      }
+    ] as EditOperation[]).state;
     expect(isUntouchedStarterPage(anchored, about.id)).toBe(true);
     expect((await offered(anchored, [aboutPage()])).starterPages).toBeUndefined();
     // Exported before as a page of its own and since undone: it takes its own ID back, and with it the addresses it had.
     const exported = structuredClone(s);
-    exported.published = { ...exported.published, pages: { '/about-2/': importedPageId('https://old.example', '11') } } as ProjectState['published'];
+    exported.published = {
+      ...exported.published,
+      pages: { '/about-2/': importedPageId('https://old.example', '11') }
+    } as ProjectState['published'];
     expect((await offered(exported, [aboutPage()])).starterPages).toBeUndefined();
     // Home is filled only as the old front page (#2155).
     const home = await offered(s, [page(11, live('Welcome', 'welcome', 'https://old.example/'), '<p>Hi.</p>')]);
@@ -3692,10 +5302,36 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const s = site();
     const source = await read(
       wxr([
-        item(1, { title: 'Spring menu', link: 'https://old.example/2020/spring-menu/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p><a href="https://old.example/?page_id=20">Visit</a> or <a href="/hours/">hours</a>.</p>'),
-        item(2, { title: 'Winter menu', link: 'https://old.example/2020/winter-menu/', 'wp:status': 'draft', 'wp:post_date': '2020-12-01 00:00:00' }, '<p>Cold.</p>'),
-        page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/?p=1&amp;utm_source=page">the spring menu</a>, <a href="https://old.example/2020/winter-menu/">the winter menu</a> and <a href="/?page_id=21#times">our hours</a>.</p>'),
-        page(21, { ...live('Hours', 'hours', 'https://old.example/hours/'), 'wp:status': 'draft' }, '<p>Open daily. Back to <a href="https://old.example/visit/">visiting</a>.</p>')
+        item(
+          1,
+          {
+            title: 'Spring menu',
+            link: 'https://old.example/2020/spring-menu/',
+            'wp:status': 'publish',
+            'wp:post_date': '2020-03-01 00:00:00'
+          },
+          '<p><a href="https://old.example/?page_id=20">Visit</a> or <a href="/hours/">hours</a>.</p>'
+        ),
+        item(
+          2,
+          {
+            title: 'Winter menu',
+            link: 'https://old.example/2020/winter-menu/',
+            'wp:status': 'draft',
+            'wp:post_date': '2020-12-01 00:00:00'
+          },
+          '<p>Cold.</p>'
+        ),
+        page(
+          20,
+          live('Visit', 'visit', 'https://old.example/visit/'),
+          '<p>See <a href="/?p=1&amp;utm_source=page">the spring menu</a>, <a href="https://old.example/2020/winter-menu/">the winter menu</a> and <a href="/?page_id=21#times">our hours</a>.</p>'
+        ),
+        page(
+          21,
+          { ...live('Hours', 'hours', 'https://old.example/hours/'), 'wp:status': 'draft' },
+          '<p>Open daily. Back to <a href="https://old.example/visit/">visiting</a>.</p>'
+        )
       ]),
       s
     );
@@ -3708,7 +5344,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       { type: 'page', target: visit.id },
       { type: 'page', target: hours.id }
     ]);
-    expect(plan.posts[0].notes).toEqual(['It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.']);
+    expect(plan.posts[0].notes).toEqual([
+      'It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.'
+    ]);
     const winter = Object.values(after.collections.posts.entries).find((e) => e.title === 'Winter menu')!;
     const visitBody = (visit.nodes[visit.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
     // The page's links to the posts go to their entries, by ID and by address, a query going with one as a post's does.
@@ -3718,7 +5356,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       { type: 'page', target: hours.id }
     ]);
     // The website sends them to the posts' pages, under the folder it is published in too, never to the old site.
-    expect(resolveLink({ type: 'entry', target: spring.id, query: '?utm_source=page' }, { state: after } as never)).toEqual({ href: '/blog/spring-menu/?utm_source=page' });
+    expect(resolveLink({ type: 'entry', target: spring.id, query: '?utm_source=page' }, { state: after } as never)).toEqual({
+      href: '/blog/spring-menu/?utm_source=page'
+    });
     const visitPlan = plan.pages.find((p) => p.title === 'Visit')!;
     expect(visitPlan.notes).toEqual([
       'The link “/?page_id=21#times” opens its page at the top: an imported page has no section “#times” to go to.',
@@ -3728,7 +5368,11 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // Nothing of the pages' links is left on the old site.
     expect(plan.oldSiteLinks).toEqual([]);
     // What each note warned of: the website can't be exported until Hours is published or the links change.
-    expect(validateState(after).filter((d) => d.severity === 'error').map((d) => [d.code, d.owner])).toEqual([
+    expect(
+      validateState(after)
+        .filter((d) => d.severity === 'error')
+        .map((d) => [d.code, d.owner])
+    ).toEqual([
       ['LINK_TO_DRAFT', { kind: 'page', id: visit.id }],
       ['LINK_TO_DRAFT', { kind: 'page', id: visit.id }],
       ['LINK_TO_DRAFT', { kind: 'entry', id: spring.id }]
@@ -3738,12 +5382,23 @@ describe('importing a WordPress export’s pages (#1847)', () => {
   it('links a page to the categories’ and tags’ archives on the website, by their old addresses and queries (#2278)', async () => {
     // Published under a folder of another host: nothing may lead back to the old site.
     const s = applyOperations(site(), [{ type: 'site.update', baseUrl: 'https://new.example/staging' }]).state;
-    const terms = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category><category domain="post_tag" nicename="nitrogen"><![CDATA[Nitrogen]]></category>';
-    const channel = '<wp:category><wp:term_id>3</wp:term_id><wp:category_nicename>soil</wp:category_nicename><wp:cat_name><![CDATA[Soil]]></wp:cat_name></wp:category>';
+    const terms =
+      '<category domain="category" nicename="soil"><![CDATA[Soil]]></category><category domain="post_tag" nicename="nitrogen"><![CDATA[Nitrogen]]></category>';
+    const channel =
+      '<wp:category><wp:term_id>3</wp:term_id><wp:category_nicename>soil</wp:category_nicename><wp:cat_name><![CDATA[Soil]]></wp:cat_name></wp:category>';
     const source = await read(
       wxr(
         [
-          item(1, { title: 'Soil notes', link: 'https://old.example/2020/soil-notes/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p>Notes.</p>') + terms,
+          item(
+            1,
+            {
+              title: 'Soil notes',
+              link: 'https://old.example/2020/soil-notes/',
+              'wp:status': 'publish',
+              'wp:post_date': '2020-03-01 00:00:00'
+            },
+            '<p>Notes.</p>'
+          ) + terms,
           page(
             20,
             live('Visit', 'visit', 'https://old.example/visit/'),
@@ -3755,7 +5410,10 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       s
     );
     // The reader keeps the address as written: only the plan knows whether the website has the archive.
-    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.text === 'Soil')!.link).toEqual({ type: 'url', target: 'https://old.example/?cat=3' });
+    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.text === 'Soil')!.link).toEqual({
+      type: 'url',
+      target: 'https://old.example/?cat=3'
+    });
     const { plan, after } = commit(s, source);
     const visit = at(after, '/visit/')!;
     const notes = Object.values(after.collections.posts.entries)[0];
@@ -3770,7 +5428,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       // Another site's archive at the same path is that site's.
       ['a partner', { type: 'url', target: 'https://partner.example/category/soil/' }]
     ]);
-    expect(resolveLink({ type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'nitrogen' } }, { state: after } as never)).toEqual({ href: '/blog/tag/nitrogen/' });
+    expect(
+      resolveLink({ type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'nitrogen' } }, { state: after } as never)
+    ).toEqual({ href: '/blog/tag/nitrogen/' });
     expect(plan.oldSiteLinks.map((l) => l.url)).toEqual(['https://old.example/?cat=3&paged=2', 'https://old.example/?cat=99']);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
@@ -3778,47 +5438,158 @@ describe('importing a WordPress export’s pages (#1847)', () => {
   it('links a later export’s page to the archive of a category an earlier import brought (#2278)', async () => {
     const s = site();
     const soil = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category>';
-    const first = commit(s, await read(wxr([item(1, { title: 'Soil notes', link: 'https://old.example/2020/soil-notes/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p>Notes.</p>') + soil]), s)).after;
-    const { after } = commit(first, await read(wxr([page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="https://old.example/category/soil/">soil</a>.</p>')]), first));
+    const first = commit(
+      s,
+      await read(
+        wxr([
+          item(
+            1,
+            {
+              title: 'Soil notes',
+              link: 'https://old.example/2020/soil-notes/',
+              'wp:status': 'publish',
+              'wp:post_date': '2020-03-01 00:00:00'
+            },
+            '<p>Notes.</p>'
+          ) + soil
+        ]),
+        s
+      )
+    ).after;
+    const { after } = commit(
+      first,
+      await read(
+        wxr([
+          page(
+            20,
+            live('Visit', 'visit', 'https://old.example/visit/'),
+            '<p>See <a href="https://old.example/category/soil/">soil</a>.</p>'
+          )
+        ]),
+        first
+      )
+    );
     const visit = at(after, '/visit/')!;
     const body = (visit.nodes[visit.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
-    expect(body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } });
+    expect(body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({
+      type: 'collection',
+      target: 'posts',
+      term: { taxonomy: 'categories', id: 'soil' }
+    });
     // Another site's category of the same name is another category: its link stays that site's.
-    const other = commit(first, await read(wxr([page(30, live('Partners', 'partners', 'https://second.example/partners/'), '<p>See <a href="https://second.example/category/soil/">soil</a>.</p>')], '<wp:base_blog_url>https://second.example</wp:base_blog_url>'), first)).after;
+    const other = commit(
+      first,
+      await read(
+        wxr(
+          [
+            page(
+              30,
+              live('Partners', 'partners', 'https://second.example/partners/'),
+              '<p>See <a href="https://second.example/category/soil/">soil</a>.</p>'
+            )
+          ],
+          '<wp:base_blog_url>https://second.example</wp:base_blog_url>'
+        ),
+        first
+      )
+    ).after;
     const partners = at(other, '/partners/')!;
     const theirs = (partners.nodes[partners.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
-    expect(theirs.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'url', target: 'https://second.example/category/soil/' });
+    expect(theirs.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({
+      type: 'url',
+      target: 'https://second.example/category/soil/'
+    });
   });
 
   it('numbers a post whose slug is a name Windows keeps for a device, so the website can be built there', async () => {
     const s = site();
-    const con = item(1, { title: 'Con', 'wp:post_name': 'con', link: 'https://old.example/con/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
+    const con = item(
+      1,
+      {
+        title: 'Con',
+        'wp:post_name': 'con',
+        link: 'https://old.example/con/',
+        'wp:status': 'publish',
+        'wp:post_date': '2020-01-01 00:00:00'
+      },
+      '<p>Hello.</p>'
+    );
     const { after } = commit(s, await read(wxr([con]), s));
     expect(Object.values(after.collections.posts.entries).map((e) => e.slug)).toEqual(['con-2']);
   });
 
   it('says a page’s link to a post already here waits once updating makes that post a draft (#2278)', async () => {
     const s = site();
-    const post = (status: string) => item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/blog/news/', 'wp:status': status, 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
+    const post = (status: string) =>
+      item(
+        1,
+        {
+          title: 'News',
+          'wp:post_name': 'news',
+          link: 'https://old.example/blog/news/',
+          'wp:status': status,
+          'wp:post_date': '2020-01-01 00:00:00'
+        },
+        '<p>Hello.</p>'
+      );
     const first = commit(s, await read(wxr([post('publish')]), s)).after;
     expect(Object.values(first.collections.posts.entries)[0].slug).toBe('news');
-    const plan = planPostImport(first, await read(wxr([post('private'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')]), first), '2026-11-24');
+    const plan = planPostImport(
+      first,
+      await read(
+        wxr([
+          post('private'),
+          page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')
+        ]),
+        first
+      ),
+      '2026-11-24'
+    );
     const news = Object.values(first.collections.posts.entries)[0];
     // The page links to the post's entry, wherever the website is published, never the old site's address.
-    expect(plan.pages[0].sections.flat().flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'entry', target: news.id });
+    expect(
+      plan.pages[0].sections
+        .flat()
+        .flatMap((b) => ('spans' in b ? b.spans : []))
+        .find((x) => x.link)!.link
+    ).toEqual({ type: 'entry', target: news.id });
     expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual([]);
     expect(selectPlan(plan, 'update').oldSiteLinks).toEqual([]);
-    expect(plan.pages[0].notes).toEqual(['It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.']);
+    expect(plan.pages[0].notes).toEqual([
+      'It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.'
+    ]);
     // A page already here, updated, is told so too.
-    const both = commit(first, await read(wxr([post('publish'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>Hello.</p>')]), first)).after;
-    const again = planPostImport(both, await read(wxr([post('private'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')]), both), '2026-11-24');
-    expect(selectPlan(again, 'update').pages[0]).toMatchObject({ existing: expect.anything(), notes: expect.arrayContaining(['It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.']) });
+    const both = commit(
+      first,
+      await read(wxr([post('publish'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>Hello.</p>')]), first)
+    ).after;
+    const again = planPostImport(
+      both,
+      await read(
+        wxr([
+          post('private'),
+          page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')
+        ]),
+        both
+      ),
+      '2026-11-24'
+    );
+    expect(selectPlan(again, 'update').pages[0]).toMatchObject({
+      existing: expect.anything(),
+      notes: expect.arrayContaining([
+        'It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.'
+      ])
+    });
   });
 
   it('knows the pages of an export imported before, wherever they are now, and skipping them leaves them as they are', async () => {
     const s = site();
     const file = wxr([
-      item(1, { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>See <a href="/membership/">membership</a>.</p>'),
+      item(
+        1,
+        { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+        '<p>See <a href="/membership/">membership</a>.</p>'
+      ),
       page(20, live('Membership', 'membership', 'https://old.example/membership/'), '<p>Join.</p>')
     ]);
     const first = commit(s, await read(file, s)).after;
@@ -3831,16 +5602,56 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const again = planPostImport(moved, await read(file, moved), '2026-11-24');
     expect(again.problems).toEqual([]);
     // As updating it would leave it, at its own address: the export's title and text.
-    expect(again.pages.map((p) => [p.pageId, p.title, p.route, p.existing])).toEqual([[membership.id, 'Membership', '/join/', { draft: false, textNodes: ['n_wptext1'], newTextNodes: [], textIndex: 2, galleries: [], textGaps: [0], rootIds: [moved.pages[membership.id].rootIds[0], 'n_wptext1'] }]]);
+    expect(again.pages.map((p) => [p.pageId, p.title, p.route, p.existing])).toEqual([
+      [
+        membership.id,
+        'Membership',
+        '/join/',
+        {
+          draft: false,
+          textNodes: ['n_wptext1'],
+          newTextNodes: [],
+          textIndex: 2,
+          galleries: [],
+          textGaps: [0],
+          rootIds: [moved.pages[membership.id].rootIds[0], 'n_wptext1']
+        }
+      ]
+    ]);
     const preview = postImportPreview('r', again);
     // Updating it would keep its WordPress address working (#2276), but the author's page has it now.
-    expect(preview.pages).toEqual([{ title: 'Membership', from: 'Membership', route: '/join/', draft: false, draftHere: false, oldPath: '/membership/', lostAddress: '/membership/', existing: true, notes: ['Its old address (/membership/) can’t keep working, because it is the address of the page “Members”.'] }]);
+    expect(preview.pages).toEqual([
+      {
+        title: 'Membership',
+        from: 'Membership',
+        route: '/join/',
+        draft: false,
+        draftHere: false,
+        oldPath: '/membership/',
+        lostAddress: '/membership/',
+        existing: true,
+        notes: ['Its old address (/membership/) can’t keep working, because it is the address of the page “Members”.']
+      }
+    ]);
     expect(preview.pageAddresses).toEqual({ kept: 0, pending: 0, lost: 0 });
     // A later export without the page: a new post's link to it by its ID still goes to it, where it now is.
-    const later = wxr([item(2, { title: 'Later', link: 'https://old.example/2020/later/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' }, '<p>See <a href="/?page_id=20">membership</a>.</p>')]);
+    const later = wxr([
+      item(
+        2,
+        { title: 'Later', link: 'https://old.example/2020/later/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' },
+        '<p>See <a href="/?page_id=20">membership</a>.</p>'
+      )
+    ]);
     const laterPlan = planPostImport(moved, await read(later, moved), '2026-11-24');
-    expect(laterPlan.posts.find((p) => p.title === 'Later')!.body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'page', target: membership.id });
-    expect(planOperations(selectPlan(again, 'skip'), new Map()).filter((op) => op.type.startsWith('page.') || op.type === 'node.insert')).toEqual([]);
+    expect(
+      laterPlan.posts
+        .find((p) => p.title === 'Later')!
+        .body.flatMap((b) => ('spans' in b ? b.spans : []))
+        .find((x) => x.link)!.link
+    ).toEqual({ type: 'page', target: membership.id });
+    expect(
+      planOperations(selectPlan(again, 'skip'), new Map()).filter((op) => op.type.startsWith('page.') || op.type === 'node.insert')
+    ).toEqual([]);
     // Undone, the page comes in again, as new.
     expect(planPostImport(s, await read(file, s), '2026-11-24').pages[0].existing).toBeUndefined();
   });
@@ -3849,13 +5660,19 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const s = site();
     s.pages[s.site.homePageId] = { ...s.pages[s.site.homePageId] };
     const blog = applyOperations(s, [{ type: 'page.create', title: 'Blog', route: '/blog/' }] as EditOperation[]).state;
-    const { plan, after } = commit(blog, await read(wxr([page(10, live('Contact', 'contact-us', 'https://old.example/contact-us/'), '<p>Call us.</p>')]), blog));
+    const { plan, after } = commit(
+      blog,
+      await read(wxr([page(10, live('Contact', 'contact-us', 'https://old.example/contact-us/'), '<p>Call us.</p>')]), blog)
+    );
     expect(plan.posts).toEqual([]);
     expect(at(after, '/contact-us/')!.title).toBe('Contact');
     expect(Object.keys(after.collections)).toEqual(Object.keys(blog.collections));
     expect(planPostImport(blog, await read(wxr([]), blog), '2026-11-24').problems).toEqual(['export.xml has no posts or pages to import.']);
     // With no posts, the blog's address is no one's: a page may have it.
-    const free = commit(site(), await read(wxr([page(11, live('Blog', 'blog', 'https://old.example/blog/'), '<p>Our notes.</p>')]), site()));
+    const free = commit(
+      site(),
+      await read(wxr([page(11, live('Blog', 'blog', 'https://old.example/blog/'), '<p>Our notes.</p>')]), site())
+    );
     expect([free.plan.pages[0].route, free.after.collections]).toEqual(['/blog/', site().collections]);
   });
 
@@ -3866,21 +5683,36 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const { after } = commit(s, pagesOnly);
     expect(at(after, '/contact-us/')!.title).toBe('Contact');
     expect(after.collections.posts.settings).toEqual(s.collections.posts.settings);
-    const withPost = await read(wxr([item(1, published), page(10, live('Contact', 'contact-us', 'https://old.example/contact-us/'), '<p>Call us.</p>')]), s);
-    expect(planPostImport(s, withPost, '2026-11-24').problems).toEqual(['Entries of the Posts collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.']);
+    const withPost = await read(
+      wxr([item(1, published), page(10, live('Contact', 'contact-us', 'https://old.example/contact-us/'), '<p>Call us.</p>')]),
+      s
+    );
+    expect(planPostImport(s, withPost, '2026-11-24').problems).toEqual([
+      'Entries of the Posts collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.'
+    ]);
   });
 
   it('never takes a post that has no old address for Home, nor gives a page’s link to it the site’s own address', async () => {
     const s = site();
     const source = await read(
       wxr([
-        item(7, { title: 'Menu', link: '', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Back <a href="https://old.example/">home</a>.</p>'),
+        item(
+          7,
+          { title: 'Menu', link: '', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+          '<p>Back <a href="https://old.example/">home</a>.</p>'
+        ),
         page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/?p=7">the menu</a>.</p>')
       ]),
       s
     );
-    expect(source.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'page', target: s.site.homePageId });
-    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'entry', target: 'post:wp:7' });
+    expect(source.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({
+      type: 'page',
+      target: s.site.homePageId
+    });
+    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({
+      type: 'entry',
+      target: 'post:wp:7'
+    });
   });
 
   it('keeps a long page’s text in sections that each hold it, says what a page’s text can’t keep, and cuts what is past them', async () => {
@@ -3888,8 +5720,16 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const para = (i: number) => `<p>${`Paragraph ${i} `.padEnd(1990, 'x')}</p>`;
     const long = Array.from({ length: 25 }, (_, i) => para(i)).join('');
     const huge = Array.from({ length: 90 }, (_, i) => para(i)).join('');
-    const extras = '<p>Intro.</p><figure><img src="https://old.example/wp-content/uploads/a.jpg" alt="A"></figure><table><tr><td>Mon</td><td>9–5</td></tr></table><pre>code</pre><hr><ul><li>One<ul><li>Two</li></ul></li></ul>';
-    const source = await read(wxr([page(10, live('Long', 'long', 'https://old.example/long/'), long), page(11, live('Huge', 'huge', 'https://old.example/huge/'), huge), page(12, live('Mixed', 'mixed', 'https://old.example/mixed/'), extras)]), s);
+    const extras =
+      '<p>Intro.</p><figure><img src="https://old.example/wp-content/uploads/a.jpg" alt="A"></figure><table><tr><td>Mon</td><td>9–5</td></tr></table><pre>code</pre><hr><ul><li>One<ul><li>Two</li></ul></li></ul>';
+    const source = await read(
+      wxr([
+        page(10, live('Long', 'long', 'https://old.example/long/'), long),
+        page(11, live('Huge', 'huge', 'https://old.example/huge/'), huge),
+        page(12, live('Mixed', 'mixed', 'https://old.example/mixed/'), extras)
+      ]),
+      s
+    );
     const { plan, after } = commit(s, source);
     const [longPage, hugePage, mixed] = plan.pages;
     expect(longPage.sections.map((b) => b.length)).toEqual([10, 10, 5]);
@@ -3921,23 +5761,35 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     s.site.droppedAddresses = [{ from: '/legacy/', pageId: dropped }];
     const source = await read(
       wxr([
-        item(1, { title: 'Guide notes', link: 'https://old.example/2021/guide/', 'wp:status': 'publish', 'wp:post_date': '2021-01-01 00:00:00' }, '<p>Notes.</p>'),
+        item(
+          1,
+          { title: 'Guide notes', link: 'https://old.example/2021/guide/', 'wp:status': 'publish', 'wp:post_date': '2021-01-01 00:00:00' },
+          '<p>Notes.</p>'
+        ),
         page(20, live('Guide', 'guides', 'https://old.example/guides/'), '<p>The guide.</p>'),
         page(21, live('Blog', 'blog', 'https://old.example/blog/'), '<p>News.</p>'),
         page(22, live('Legacy', 'legacy-page', 'https://old.example/legacy-page/'), '<p>Old.</p>'),
-        item(2, { title: 'Legacy notes', link: 'https://old.example/legacy/', 'wp:status': 'publish', 'wp:post_date': '2021-01-02 00:00:00' }, '<p>Notes.</p>')
+        item(
+          2,
+          { title: 'Legacy notes', link: 'https://old.example/legacy/', 'wp:status': 'publish', 'wp:post_date': '2021-01-02 00:00:00' },
+          '<p>Notes.</p>'
+        )
       ]),
       s
     );
     const { plan, after } = commit(s, source);
-    expect(plan.posts[0].notes).toContain('Its old address (/2021/guide/) can’t keep working, because it is already the old address of “Guide”.');
+    expect(plan.posts[0].notes).toContain(
+      'Its old address (/2021/guide/) can’t keep working, because it is already the old address of “Guide”.'
+    );
     expect(plan.posts[1].redirectFrom).toBe('/legacy/');
     expect(plan.pages.map((p) => [p.title, p.route, p.redirectFrom ?? null, p.lostAddress ?? null])).toEqual([
       ['Guide', '/guides/', null, null],
       ['Blog', '/blog-2/', null, '/blog/'],
       ['Legacy', '/legacy-page/', null, null]
     ]);
-    expect(plan.pages[1].notes).toEqual(['Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.']);
+    expect(plan.pages[1].notes).toEqual([
+      'Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.'
+    ]);
     // The website sends the guide's old address on to it again, and none to the blog's page.
     expect(redirectRecords(after).filter((r) => r.pageId)).toEqual([{ from: '/2021/guide/', pageId: guide }]);
   });
@@ -3947,7 +5799,11 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const words = Array.from({ length: 2500 }, (_, i) => `word${String(i).padStart(4, '0')}`).join(' ');
     const source = await read(
       wxr([
-        item(1, { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>See <a href="/plans/">our plans</a>.</p>'),
+        item(
+          1,
+          { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' },
+          '<p>See <a href="/plans/">our plans</a>.</p>'
+        ),
         page(10, live('Essay', 'essay', 'https://old.example/essay/'), `<p>${words}</p>`),
         page(11, live('Support', 'support', 'https://old.example/archive/2024/aux/venues/support/'), '<p>Help.</p>'),
         // Nor a page's own address: it goes beside it, numbered.
@@ -3957,24 +5813,47 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     );
     const { plan } = commit(s, source);
     const [essay, support, aux] = plan.pages;
-    expect([aux.route, aux.lostAddress, aux.notes]).toEqual(['/help/aux-2/', '/help/aux/', ['Its old address (/help/aux/) can’t keep working, because “aux” can’t be the name of a folder on every computer.']]);
+    expect([aux.route, aux.lostAddress, aux.notes]).toEqual([
+      '/help/aux-2/',
+      '/help/aux/',
+      ['Its old address (/help/aux/) can’t keep working, because “aux” can’t be the name of a folder on every computer.']
+    ]);
     expect([essay.draft, essay.sections.map((x) => x.length)]).toEqual([false, [1, 1]]);
-    expect(essay.sections.flat().map((b) => ('spans' in b ? b.spans.map((x) => x.text).join('') : '')).join(' ')).toBe(words);
+    expect(
+      essay.sections
+        .flat()
+        .map((b) => ('spans' in b ? b.spans.map((x) => x.text).join('') : ''))
+        .join(' ')
+    ).toBe(words);
     expect(essay.notes).toEqual(['A paragraph or list longer than a text section holds was parted in two or more: check where.']);
     expect([support.route, support.lostAddress]).toEqual(['/support/', '/archive/2024/aux/venues/support/']);
-    expect(support.notes).toEqual(['Its old address (/archive/2024/aux/venues/support/) can’t keep working, because “aux” can’t be the name of a folder on every computer.']);
-    expect(plan.posts[0].notes).toEqual(['It links to the page “Plans”, which is a draft: publish that page, or change the link, before the website is exported.']);
+    expect(support.notes).toEqual([
+      'Its old address (/archive/2024/aux/venues/support/) can’t keep working, because “aux” can’t be the name of a folder on every computer.'
+    ]);
+    expect(plan.posts[0].notes).toEqual([
+      'It links to the page “Plans”, which is a draft: publish that page, or change the link, before the website is exported.'
+    ]);
   });
 
   it('parts a list or paragraph longer than a section holds, keeps a heading with its text, and counts sections by their blocks too', async () => {
     const s = site();
     const items = Array.from({ length: 201 }, (_, i) => `<li>${`Programme ${i} `.padEnd(100, 'x')}</li>`).join('');
-    const many = Array.from({ length: 499 }, (_, i) => `<p>Line ${i}</p>`).join('') + '<h3>Last part</h3><p>After the heading.</p><hr><p>End.</p>';
-    const source = await read(wxr([page(10, live('Archive', 'archive', 'https://old.example/archive/'), `<ul>${items}</ul><p>Contact us for more.</p>`), page(11, live('Many', 'many', 'https://old.example/many/'), many)]), s);
+    const many =
+      Array.from({ length: 499 }, (_, i) => `<p>Line ${i}</p>`).join('') + '<h3>Last part</h3><p>After the heading.</p><hr><p>End.</p>';
+    const source = await read(
+      wxr([
+        page(10, live('Archive', 'archive', 'https://old.example/archive/'), `<ul>${items}</ul><p>Contact us for more.</p>`),
+        page(11, live('Many', 'many', 'https://old.example/many/'), many)
+      ]),
+      s
+    );
     const { plan, after } = commit(s, source);
     const [archive, manyPage] = plan.pages;
     // The list goes on in a second section, the paragraph after it with it: nothing is cut.
-    expect([archive.draft, archive.sections.map((x) => x.map((b) => (isListBlockLike(b) ? b.items.length : b.type)))]).toEqual([false, [[200], [1, 'p']]]);
+    expect([archive.draft, archive.sections.map((x) => x.map((b) => (isListBlockLike(b) ? b.items.length : b.type)))]).toEqual([
+      false,
+      [[200], [1, 'p']]
+    ]);
     expect(sectionsOf(after, '/archive/').length).toBe(3);
     // 499 lines and a heading fill a section's 500 blocks: the heading goes on with the text under it.
     expect(manyPage.sections.map((x) => x.length)).toEqual([499, 3]);
@@ -3983,7 +5862,8 @@ describe('importing a WordPress export’s pages (#1847)', () => {
   });
 
   describe('a page’s pictures (#2230)', () => {
-    const attachment = (id: number, url: string, extra = '') => `<wp:post_id>${id}</wp:post_id><wp:post_type>attachment</wp:post_type><wp:attachment_url><![CDATA[${url}]]></wp:attachment_url>${extra}`;
+    const attachment = (id: number, url: string, extra = '') =>
+      `<wp:post_id>${id}</wp:post_id><wp:post_type>attachment</wp:post_type><wp:attachment_url><![CDATA[${url}]]></wp:attachment_url>${extra}`;
     const upload = (f: string) => `https://old.example/wp-content/uploads/2020/01/${f}`;
     /** `file` with each of `files` in the uploads folder beside it. */
     const withUploads = (file: string, files: string[]) => {
@@ -3993,7 +5873,13 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     };
     const pageAt = (state: ProjectState, route: string) => {
       const p = at(state, route)!;
-      return p.rootIds.map((id) => p.nodes[id]).flatMap((n) => (n.kind === 'instance' ? [{ componentId: state.components[n.definitionId].componentId, props: n.props as Record<string, unknown> }] : []));
+      return p.rootIds
+        .map((id) => p.nodes[id])
+        .flatMap((n) =>
+          n.kind === 'instance'
+            ? [{ componentId: state.components[n.definitionId].componentId, props: n.props as Record<string, unknown> }]
+            : []
+        );
     };
     const assetOf = (state: ProjectState, name: string) => Object.values(state.assets.assets).find((a) => a.name.endsWith(name))?.id;
 
@@ -4001,7 +5887,13 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const s = site();
       const many = Array.from({ length: 25 }, (_, i) => `p${i}.jpg`);
       const body = `<p>Intro.</p><figure><img src="${upload('a.jpg')}" alt="Shop front"><figcaption>Our shop</figcaption></figure><img src="${upload('b.jpg')}" alt="Oven"><p>Middle.</p><img src="${upload('gone.jpg')}" alt="Gone"><p>End.</p>`;
-      const file = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), body), page(11, live('Work', 'work', 'https://old.example/work/'), many.map((f) => `<img src="${upload(f)}" alt="${f}">`).join(''))]), ['a.jpg', 'b.jpg', ...many]);
+      const file = withUploads(
+        wxr([
+          page(10, live('Visit', 'visit', 'https://old.example/visit/'), body),
+          page(11, live('Work', 'work', 'https://old.example/work/'), many.map((f) => `<img src="${upload(f)}" alt="${f}">`).join(''))
+        ]),
+        ['a.jpg', 'b.jpg', ...many]
+      );
       const { plan, after } = commit(s, await read(file, s));
       const [visit, work] = plan.pages;
       // The text, the two pictures one after another in one gallery, then the rest of the text: a picture not found
@@ -4009,7 +5901,17 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       expect(visit.sections.map((x) => text(x))).toEqual([['Intro.'], ['[m1]', '[m2]'], ['Middle.', 'End.']]);
       expect([visit.draft, visit.notes]).toEqual([false, ['A picture it shows was not found in the chosen folder, so it was left out.']]);
       // Offered for downloading from the old site, as a post's is (#2131).
-      expect(plan.missing).toEqual([{ post: 'Visit', key: 'wp:10', picture: `url:${upload('gone.jpg')}`, ref: upload('gone.jpg'), problem: NOT_IN_FOLDER, notFound: true, download: upload('gone.jpg') }]);
+      expect(plan.missing).toEqual([
+        {
+          post: 'Visit',
+          key: 'wp:10',
+          picture: `url:${upload('gone.jpg')}`,
+          ref: upload('gone.jpg'),
+          problem: NOT_IN_FOLDER,
+          notFound: true,
+          download: upload('gone.jpg')
+        }
+      ]);
       const sections = pageAt(after, '/visit/');
       expect(sections.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery', 'content.text']);
       // The gallery shows no words of its own, as the text sections don't.
@@ -4038,9 +5940,13 @@ describe('importing a WordPress export’s pages (#1847)', () => {
           attachment(501, upload('featured.jpg')),
           attachment(502, upload('lost.jpg')),
           // Yoast's picture by its attachment, before the featured picture.
-          page(10, live('Yoast', 'yoast', 'https://old.example/yoast/'), '<p>A.</p>') + meta('_yoast_wpseo_opengraph-image-id', '500') + meta('_thumbnail_id', '501'),
+          page(10, live('Yoast', 'yoast', 'https://old.example/yoast/'), '<p>A.</p>') +
+            meta('_yoast_wpseo_opengraph-image-id', '500') +
+            meta('_thumbnail_id', '501'),
           // Rank Math's address, not in the chosen folder: the featured picture instead, and said.
-          page(11, live('Rank', 'rank', 'https://old.example/rank/'), '<p>B.</p>') + meta('rank_math_facebook_image', upload('away.jpg')) + meta('_thumbnail_id', '501'),
+          page(11, live('Rank', 'rank', 'https://old.example/rank/'), '<p>B.</p>') +
+            meta('rank_math_facebook_image', upload('away.jpg')) +
+            meta('_thumbnail_id', '501'),
           // SEOPress's address alone.
           page(12, live('Press', 'press', 'https://old.example/press/'), '<p>C.</p>') + meta('_seopress_social_fb_img', upload('og.jpg')),
           // A featured picture the export does not list.
@@ -4048,22 +5954,37 @@ describe('importing a WordPress export’s pages (#1847)', () => {
           // One listed but not found, and nothing to share instead.
           page(14, live('Lost', 'lost', 'https://old.example/lost/'), '<p>E.</p>') + meta('_thumbnail_id', '502'),
           // Yoast's attachment not in the folder, but the size of it Yoast kept the address of is.
-          page(15, live('Sized', 'sized', 'https://old.example/sized/'), '<p>F.</p>') + meta('_yoast_wpseo_opengraph-image-id', '502') + meta('_yoast_wpseo_opengraph-image', upload('sized-300x200.jpg'))
+          page(15, live('Sized', 'sized', 'https://old.example/sized/'), '<p>F.</p>') +
+            meta('_yoast_wpseo_opengraph-image-id', '502') +
+            meta('_yoast_wpseo_opengraph-image', upload('sized-300x200.jpg'))
         ]),
         ['og.jpg', 'featured.jpg', 'sized-300x200.jpg']
       );
       const { plan, after } = commit(s, await read(file, s));
       const shared = (route: string) => at(after, route)!.seo.socialImage ?? null;
-      expect([shared('/yoast/'), shared('/rank/'), shared('/press/'), shared('/unlisted/'), shared('/lost/'), shared('/sized/')]).toEqual([assetOf(after, 'm1'), assetOf(after, 'm2'), assetOf(after, 'm1'), null, null, assetOf(after, plan.pages[5].socialImage!)]);
+      expect([shared('/yoast/'), shared('/rank/'), shared('/press/'), shared('/unlisted/'), shared('/lost/'), shared('/sized/')]).toEqual([
+        assetOf(after, 'm1'),
+        assetOf(after, 'm2'),
+        assetOf(after, 'm1'),
+        null,
+        null,
+        assetOf(after, plan.pages[5].socialImage!)
+      ]);
       expect(plan.media.find((m) => m.key === plan.pages[5].socialImage)?.ref).toBe(upload('sized-300x200.jpg'));
       const notes = Object.fromEntries(plan.pages.map((p) => [p.title, p.notes]));
       expect(notes).toEqual({
         Yoast: [],
-        Rank: [`Its sharing picture (${upload('away.jpg')}) was left out: ${NOT_IN_FOLDER}. It is shared with ${upload('featured.jpg')} instead.`],
+        Rank: [
+          `Its sharing picture (${upload('away.jpg')}) was left out: ${NOT_IN_FOLDER}. It is shared with ${upload('featured.jpg')} instead.`
+        ],
         Press: [],
-        Unlisted: ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'],
+        Unlisted: [
+          'Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'
+        ],
         Lost: [`Its sharing picture (${upload('lost.jpg')}) was left out: ${NOT_IN_FOLDER}.`],
-        Sized: [`Its sharing picture (${upload('lost.jpg')}) was left out: ${NOT_IN_FOLDER}. It is shared with ${upload('sized-300x200.jpg')} instead.`]
+        Sized: [
+          `Its sharing picture (${upload('lost.jpg')}) was left out: ${NOT_IN_FOLDER}. It is shared with ${upload('sized-300x200.jpg')} instead.`
+        ]
       });
       expect(plan.missing.map((m) => [m.post, m.ref])).toEqual([
         ['Rank', upload('away.jpg')],
@@ -4077,7 +5998,18 @@ describe('importing a WordPress export’s pages (#1847)', () => {
 
     it('shares a post with its SEO plugin’s picture, and says which it could not find (#3645)', async () => {
       const s = site();
-      const post = (id: number, title: string) => item(id, { title, 'wp:post_name': title.toLowerCase(), link: `https://old.example/2020/${title.toLowerCase()}/`, 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>A.</p>');
+      const post = (id: number, title: string) =>
+        item(
+          id,
+          {
+            title,
+            'wp:post_name': title.toLowerCase(),
+            link: `https://old.example/2020/${title.toLowerCase()}/`,
+            'wp:status': 'publish',
+            'wp:post_date': '2020-01-01 00:00:00'
+          },
+          '<p>A.</p>'
+        );
       const file = withUploads(
         wxr([
           attachment(500, upload('og.jpg')),
@@ -4112,10 +6044,24 @@ describe('importing a WordPress export’s pages (#1847)', () => {
 
     it('replaces a post’s sharing picture on an update only with one it brings (#3645)', async () => {
       const s = site();
-      const post = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
+      const post = item(
+        1,
+        {
+          title: 'News',
+          'wp:post_name': 'news',
+          link: 'https://old.example/2020/news/',
+          'wp:status': 'publish',
+          'wp:post_date': '2020-01-01 00:00:00'
+        },
+        '<p>Hello.</p>'
+      );
       const shares = (f: string) => post + meta('rank_math_facebook_image', upload(f)) + meta('_thumbnail_id', '501');
-      const exported = async (state: ProjectState, f: string, files: string[]) => read(withUploads(wxr([attachment(501, upload('featured.jpg')), shares(f)]), ['featured.jpg', ...files]), state);
-      const entry = (state: ProjectState) => Object.values(state.collections).flatMap((c) => Object.values(c.entries)).find((e) => e.title === 'News')!;
+      const exported = async (state: ProjectState, f: string, files: string[]) =>
+        read(withUploads(wxr([attachment(501, upload('featured.jpg')), shares(f)]), ['featured.jpg', ...files]), state);
+      const entry = (state: ProjectState) =>
+        Object.values(state.collections)
+          .flatMap((c) => Object.values(c.entries))
+          .find((e) => e.title === 'News')!;
       const named = (state: ProjectState, id: string | undefined) => (id ? state.assets.assets[id].name : null);
       const first = commit(s, await exported(s, 'og.jpg', ['og.jpg']));
       const original = entry(first.after).seo!.socialImage!;
@@ -4138,7 +6084,18 @@ describe('importing a WordPress export’s pages (#1847)', () => {
 
     it('names a picture a post both features and is shared with once among the missing, and keeps an unread post’s (#3645)', async () => {
       const s = site();
-      const post = (id: number, title: string, body: string) => item(id, { title, 'wp:post_name': title.toLowerCase(), link: `https://old.example/2020/${title.toLowerCase()}/`, 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, body);
+      const post = (id: number, title: string, body: string) =>
+        item(
+          id,
+          {
+            title,
+            'wp:post_name': title.toLowerCase(),
+            link: `https://old.example/2020/${title.toLowerCase()}/`,
+            'wp:status': 'publish',
+            'wp:post_date': '2020-01-01 00:00:00'
+          },
+          body
+        );
       const file = withUploads(
         wxr([
           attachment(500, upload('og.jpg')),
@@ -4156,19 +6113,43 @@ describe('importing a WordPress export’s pages (#1847)', () => {
 
       // A post already here that can't be read this time is left as it is, so its picture is neither wanted nor missed.
       const readable = commit(s, await read(withUploads(wxr([post(3, 'Later', '<p>C.</p>')]), []), s)).after;
-      const broken = post(3, 'Later', '') + meta('panels_data', 'a:1:{s:7:"widgets";') + meta('_yoast_wpseo_opengraph-image', upload('gone.jpg'));
+      const broken =
+        post(3, 'Later', '') + meta('panels_data', 'a:1:{s:7:"widgets";') + meta('_yoast_wpseo_opengraph-image', upload('gone.jpg'));
       const again = planPostImport(readable, await read(withUploads(wxr([broken]), []), readable), '2026-11-24');
       expect([again.posts[0].existing?.unread, again.posts[0].socialImage, again.missing]).toEqual([true, undefined, []]);
     });
 
     it('brings the pages’ pictures however the posts already here go', async () => {
       const s = site();
-      const post = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, `<p>Hello.</p><img src="${upload('b.jpg')}" alt="B">`);
+      const post = item(
+        1,
+        {
+          title: 'News',
+          'wp:post_name': 'news',
+          link: 'https://old.example/2020/news/',
+          'wp:status': 'publish',
+          'wp:post_date': '2020-01-01 00:00:00'
+        },
+        `<p>Hello.</p><img src="${upload('b.jpg')}" alt="B">`
+      );
       const first = commit(s, await read(withUploads(wxr([post]), ['b.jpg']), s)).after;
-      const file = withUploads(wxr([post, page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('gone.jpg')}" alt="Gone">`)]), ['a.jpg', 'b.jpg']);
+      const file = withUploads(
+        wxr([
+          post,
+          page(
+            10,
+            live('Visit', 'visit', 'https://old.example/visit/'),
+            `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('gone.jpg')}" alt="Gone">`
+          )
+        ]),
+        ['a.jpg', 'b.jpg']
+      );
       const source = await read(file, first);
       // Skipping the post already here leaves its picture out; the page's comes either way.
-      for (const [existing, brought] of [['skip', [upload('a.jpg')]], ['update', [upload('b.jpg'), upload('a.jpg')]]] as const) {
+      for (const [existing, brought] of [
+        ['skip', [upload('a.jpg')]],
+        ['update', [upload('b.jpg'), upload('a.jpg')]]
+      ] as const) {
         const { plan, after } = commit(first, structuredClone(source), existing);
         expect([plan.media.map((m) => m.ref).sort(), plan.missing.map((m) => m.ref)]).toEqual([[...brought].sort(), [upload('gone.jpg')]]);
         expect(pageAt(after, '/visit/').map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery']);
@@ -4181,8 +6162,16 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const first = commit(s, await read(visit(`<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><p>Bye.</p>`), s)).after;
       const made = pageAt(first, '/visit/');
       expect(made.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery', 'content.text']);
-      const { plan, after } = commit(first, await read(visit(`<p>Hello.</p><img src="${upload('a.jpg')}" alt="A"><p>Later.</p>`), first), 'update');
-      expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media]).toEqual([[['Hello.'], ['Later.']], ['A picture in its text was left out: updating a page already here changes only its text.'], []]);
+      const { plan, after } = commit(
+        first,
+        await read(visit(`<p>Hello.</p><img src="${upload('a.jpg')}" alt="A"><p>Later.</p>`), first),
+        'update'
+      );
+      expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media]).toEqual([
+        [['Hello.'], ['Later.']],
+        ['A picture in its text was left out: updating a page already here changes only its text.'],
+        []
+      ]);
       const updated = pageAt(after, '/visit/');
       expect(updated.map((x) => [x.componentId, Array.isArray(x.props.body) ? text(x.props.body as RichText) : null])).toEqual([
         ['intro.page', null],
@@ -4198,14 +6187,26 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const s = site();
       const visit = (body: string) => withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), body)]), ['a.jpg']);
       const img = `<img src="${upload('a.jpg')}" alt="A">`;
-      const layout = (state: ProjectState) => pageAt(state, '/visit/').map((x) => (x.componentId === 'media.gallery' ? 'gallery' : Array.isArray(x.props.body) ? text(x.props.body as RichText).join(' ') : x.componentId));
+      const layout = (state: ProjectState) =>
+        pageAt(state, '/visit/').map((x) =>
+          x.componentId === 'media.gallery'
+            ? 'gallery'
+            : Array.isArray(x.props.body)
+              ? text(x.props.body as RichText).join(' ')
+              : x.componentId
+        );
       // Its first text gone: the text after the gallery stays after it.
       const first = commit(s, await read(visit(`<p>A.</p>${img}<p>B.</p>`), s)).after;
       expect(layout(commit(first, await read(visit(`${img}<p>B2.</p>`), first), 'update').after)).toEqual(['intro.page', 'gallery', 'B2.']);
       // Text new before a gallery the page starts with goes before it.
       const leading = commit(s, await read(visit(`${img}<p>B.</p>`), s)).after;
       expect(layout(leading)).toEqual(['intro.page', 'gallery', 'B.']);
-      expect(layout(commit(leading, await read(visit(`<p>A.</p>${img}<p>B2.</p>`), leading), 'update').after)).toEqual(['intro.page', 'A.', 'gallery', 'B2.']);
+      expect(layout(commit(leading, await read(visit(`<p>A.</p>${img}<p>B2.</p>`), leading), 'update').after)).toEqual([
+        'intro.page',
+        'A.',
+        'gallery',
+        'B2.'
+      ]);
       // A picture the first import could not find made no gallery, and parts nothing: its text stays in one section.
       const gone = `<img src="${upload('gone.jpg')}" alt="Gone">`;
       const missing = commit(s, await read(visit(`<p>A.</p>${gone}<p>B.</p>`), s)).after;
@@ -4224,26 +6225,46 @@ describe('importing a WordPress export’s pages (#1847)', () => {
         return t;
       };
       const ten = Array.from({ length: 10 }, (_, i) => `p${i}.jpg`);
-      const file = withUploads(wxr([page(10, live('Work', 'work', 'https://old.example/work/'), ten.map((f) => `<img src="${upload(f)}" alt="${f}">`).join(''))]), ten);
+      const file = withUploads(
+        wxr([page(10, live('Work', 'work', 'https://old.example/work/'), ten.map((f) => `<img src="${upload(f)}" alt="${f}">`).join(''))]),
+        ten
+      );
       const t = shaped(2, 3);
       const even = planPostImport(t, await read(file, t), '2026-11-24');
       expect([even.problems, even.pages[0].sections.map((x) => x.length), even.pages[0].notes]).toEqual([[], [3, 3, 2, 2], []]);
       // Three a gallery exactly: as many full ones as there are, the one picture over left out.
       const three = shaped(3, 3);
       const exact = planPostImport(three, await read(file, three), '2026-11-24');
-      expect([exact.pages[0].sections.map((x) => x.length), exact.pages[0].notes]).toEqual([[3, 3, 3], ['A picture in its text was left out: the site’s gallery shows at least 3 pictures together.']]);
+      expect([exact.pages[0].sections.map((x) => x.length), exact.pages[0].notes]).toEqual([
+        [3, 3, 3],
+        ['A picture in its text was left out: the site’s gallery shows at least 3 pictures together.']
+      ]);
       const none = shaped(0, 0);
       expect(planPostImport(none, await read(file, none), '2026-11-24').pageGallery).toBeNull();
       // Nine runs of pictures: the ninth past the most galleries is left out, and the text either side goes on as one.
-      const runs = `<img src="${upload('p0.jpg')}" alt="A">` + Array.from({ length: 8 }, (_, i) => `<p>Part ${i}.</p><img src="${upload('p0.jpg')}" alt="A">`).join('') + '<p>End.</p>';
+      const runs =
+        `<img src="${upload('p0.jpg')}" alt="A">` +
+        Array.from({ length: 8 }, (_, i) => `<p>Part ${i}.</p><img src="${upload('p0.jpg')}" alt="A">`).join('') +
+        '<p>End.</p>';
       const many = withUploads(wxr([page(11, live('Runs', 'runs', 'https://old.example/runs/'), runs)]), ['p0.jpg']);
       const { plan, after } = commit(s, await read(many, s));
       const [paged] = plan.pages;
       // Updating it from the same export leaves it as it is: its text parts where its galleries are, and fits.
-      const layout = (state: ProjectState) => pageAt(state, '/runs/').map((x) => (x.componentId === 'media.gallery' ? 'gallery' : Array.isArray(x.props.body) ? text(x.props.body as RichText).join(' ') : x.componentId));
+      const layout = (state: ProjectState) =>
+        pageAt(state, '/runs/').map((x) =>
+          x.componentId === 'media.gallery'
+            ? 'gallery'
+            : Array.isArray(x.props.body)
+              ? text(x.props.body as RichText).join(' ')
+              : x.componentId
+        );
       const again = commit(after, await read(many, after), 'update');
       expect([layout(again.after), again.plan.pages[0].draft]).toEqual([layout(after), false]);
-      expect([paged.draft, paged.notes, paged.sections.filter((x) => !x.every((b) => b.type === 'image')).map((x) => text(x).join(' '))]).toEqual([
+      expect([
+        paged.draft,
+        paged.notes,
+        paged.sections.filter((x) => !x.every((b) => b.type === 'image')).map((x) => text(x).join(' '))
+      ]).toEqual([
         false,
         ['A picture past the 8 galleries a page is given was left out.'],
         ['Part 0.', 'Part 1.', 'Part 2.', 'Part 3.', 'Part 4.', 'Part 5.', 'Part 6.', 'Part 7. End.']
@@ -4255,25 +6276,74 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const gallery = Object.values(s.components).find((c) => c.componentId === 'media.gallery');
       // A design whose gallery takes no pictures as a list.
       const def = gallery ?? createStarterState('business', 'x', false).components['foundation.media.gallery'];
-      s.components['foundation.media.gallery'] = { ...(def ?? { id: 'foundation.media.gallery', componentId: 'media.gallery' }), properties: { heading: { type: 'string', label: 'Heading', default: '' } } } as unknown as ProjectState['components'][string];
-      const file = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('a.jpg')}" alt="A">`)]), ['a.jpg']);
+      s.components['foundation.media.gallery'] = {
+        ...(def ?? { id: 'foundation.media.gallery', componentId: 'media.gallery' }),
+        properties: { heading: { type: 'string', label: 'Heading', default: '' } }
+      } as unknown as ProjectState['components'][string];
+      const file = withUploads(
+        wxr([
+          page(
+            10,
+            live('Visit', 'visit', 'https://old.example/visit/'),
+            `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('a.jpg')}" alt="A">`
+          )
+        ]),
+        ['a.jpg']
+      );
       const plan = planPostImport(s, await read(file, s), '2026-11-24', { check: false });
-      expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media, plan.pageGallery]).toEqual([[['Hi.']], ['2 pictures in its text were left out: the site’s design has no gallery to show them in.'], [], null]);
+      expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media, plan.pageGallery]).toEqual([
+        [['Hi.']],
+        ['2 pictures in its text were left out: the site’s design has no gallery to show them in.'],
+        [],
+        null
+      ]);
       // A gallery made to show at least two: a picture alone is left out, and two together go in one. Its shorter
       // captions are kept to: neither would let the import go ahead.
       const t = site();
       const theirs = catalogueComponent(t.site.themeId, 'media.gallery')!;
       const images = theirs.properties.images as Extract<(typeof theirs.properties)[string], { type: 'list' }>;
-      t.components[theirs.id] = { ...theirs, properties: { ...theirs.properties, images: { ...images, min: 2, fields: { ...images.fields, caption: { type: 'string', label: 'Caption', default: '', maxLength: 5 } } } } };
-      const pair = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><p>Mid.</p><figure><img src="${upload('b.jpg')}" alt="B"><figcaption>Our shop</figcaption></figure><img src="${upload('a.jpg')}" alt="A">`)]), ['a.jpg', 'b.jpg']);
+      t.components[theirs.id] = {
+        ...theirs,
+        properties: {
+          ...theirs.properties,
+          images: {
+            ...images,
+            min: 2,
+            fields: { ...images.fields, caption: { type: 'string', label: 'Caption', default: '', maxLength: 5 } }
+          }
+        }
+      };
+      const pair = withUploads(
+        wxr([
+          page(
+            10,
+            live('Visit', 'visit', 'https://old.example/visit/'),
+            `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><p>Mid.</p><figure><img src="${upload('b.jpg')}" alt="B"><figcaption>Our shop</figcaption></figure><img src="${upload('a.jpg')}" alt="A">`
+          )
+        ]),
+        ['a.jpg', 'b.jpg']
+      );
       const { plan: two, after } = commit(t, await read(pair, t));
       expect([two.pages[0].sections.map((x) => text(x)), two.pages[0].notes]).toEqual([
-        [['Hi.', 'Mid.'], ['[m2]', '[m1]']],
-        ['A picture in its text was left out: the site’s gallery shows at least 2 pictures together.', 'A picture’s caption was shortened to the 5 characters the site’s gallery takes.']
+        [
+          ['Hi.', 'Mid.'],
+          ['[m2]', '[m1]']
+        ],
+        [
+          'A picture in its text was left out: the site’s gallery shows at least 2 pictures together.',
+          'A picture’s caption was shortened to the 5 characters the site’s gallery takes.'
+        ]
       ]);
       expect(pageAt(after, '/visit/')[2].props.images).toMatchObject([{ caption: 'Our…' }, { caption: '' }]);
       // Updating it from the same export: the picture left out parts nothing, and the text stays around the gallery.
-      const layout = (state: ProjectState) => pageAt(state, '/visit/').map((x) => (x.componentId === 'media.gallery' ? 'gallery' : Array.isArray(x.props.body) ? text(x.props.body as RichText).join(' ') : x.componentId));
+      const layout = (state: ProjectState) =>
+        pageAt(state, '/visit/').map((x) =>
+          x.componentId === 'media.gallery'
+            ? 'gallery'
+            : Array.isArray(x.props.body)
+              ? text(x.props.body as RichText).join(' ')
+              : x.componentId
+        );
       expect(layout(after)).toEqual(['intro.page', 'Hi. Mid.', 'gallery']);
       expect(layout(commit(after, await read(pair, after), 'update').after)).toEqual(['intro.page', 'Hi. Mid.', 'gallery']);
     });
@@ -4285,8 +6355,28 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const file = withUploads(wxr([page(10, live('Parts', 'parts', 'https://old.example/parts/'), runs + tail)]), ['a.jpg']);
       const { plan } = commit(s, await read(file, s));
       const [parts] = plan.pages;
-      expect(parts.sections.map((x) => (x.every((b) => b.type === 'image') ? 'gallery' : x.length))).toEqual([1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery']);
-      expect([parts.draft, parts.notes]).toEqual([true, ['Its text was longer than a page holds, so it ends after 8 of its 509 paragraphs.']]);
+      expect(parts.sections.map((x) => (x.every((b) => b.type === 'image') ? 'gallery' : x.length))).toEqual([
+        1,
+        'gallery',
+        1,
+        'gallery',
+        1,
+        'gallery',
+        1,
+        'gallery',
+        1,
+        'gallery',
+        1,
+        'gallery',
+        1,
+        'gallery',
+        1,
+        'gallery'
+      ]);
+      expect([parts.draft, parts.notes]).toEqual([
+        true,
+        ['Its text was longer than a page holds, so it ends after 8 of its 509 paragraphs.']
+      ]);
     });
   });
 });
@@ -4356,14 +6446,19 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       ]);
       const { plan, after } = commit(site(), source);
       expect(postImportPreview('r1', plan).posts[0]).toMatchObject({ draft: true, draftReason: 'it was scheduled, not yet published' });
-      expect(Object.values(after.collections.posts.entries).find((e) => e.title === 'named')).toMatchObject({ draft: true, publishedAt: '2027-08-15' });
+      expect(Object.values(after.collections.posts.entries).find((e) => e.title === 'named')).toMatchObject({
+        draft: true,
+        publishedAt: '2027-08-15'
+      });
     } finally {
       vi.useRealTimers();
     }
   });
 
   it('spells out only the first reasons when every picture brings its own', async () => {
-    const dir = mdFolder({ 'one.md': post('title: One\ndate: 2020-01-01', [1, 2, 3, 4, 5, 5].map((n) => `![w](https://host${n}.example/w.jpg)`).join('\n\n')) });
+    const dir = mdFolder({
+      'one.md': post('title: One\ndate: 2020-01-01', [1, 2, 3, 4, 5, 5].map((n) => `![w](https://host${n}.example/w.jpg)`).join('\n\n'))
+    });
     const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
     expect(plan.posts[0].notes).toHaveLength(4);
     expect(plan.posts[0].notes[3]).toBe('2 more pictures it shows were left out for other reasons.');
@@ -4397,13 +6492,21 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     // Each resized file for itself, and one file once however its path is written.
     expect([preview.missing.length, preview.missingCount]).toEqual([4, 3]);
     const inline = '![i](data:image/png;base64,AAAA)';
-    const data = mdFolder({ 'a/one.md': post('title: One\ndate: 2020-01-01', inline), 'b/two.md': post('title: Two\ndate: 2020-01-02', inline) });
+    const data = mdFolder({
+      'a/one.md': post('title: One\ndate: 2020-01-01', inline),
+      'b/two.md': post('title: Two\ndate: 2020-01-02', inline)
+    });
     const alike = postImportPreview('r', planPostImport(site(), await readMarkdownFolder(data, {})));
     expect([alike.missing.length, alike.missingCount]).toEqual([2, 1]);
   });
 
   it('counts pictures left out for the same reason together', async () => {
-    const dir = mdFolder({ 'one.md': post('title: One\ndate: 2020-01-01', '![a](a.bmp)\n\n![b](b.bmp)\n\n![c](c.bmp)'), 'a.bmp': 'BM', 'b.bmp': 'BM', 'c.bmp': 'BM' });
+    const dir = mdFolder({
+      'one.md': post('title: One\ndate: 2020-01-01', '![a](a.bmp)\n\n![b](b.bmp)\n\n![c](c.bmp)'),
+      'a.bmp': 'BM',
+      'b.bmp': 'BM',
+      'c.bmp': 'BM'
+    });
     expect(planPostImport(site(), await readMarkdownFolder(dir, {})).posts[0].notes).toEqual([
       '3 pictures it shows (a.bmp and 2 more) were left out, each because it is not a picture the library takes (JPEG, PNG, WebP, GIF, AVIF or SVG).'
     ]);
@@ -4441,9 +6544,18 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
 
   it('keeps a WordPress featured picture’s description on the entry, and a gallery picture’s caption', async () => {
     const items = (loafAlt: string) => [
-      picture(5000, 'loaf.jpg', `${meta('_wp_attachment_image_alt', loafAlt)}<excerpt:encoded><![CDATA[Baked at <em>dawn</em> &amp; sold by &lt;noon&gt;]]></excerpt:encoded>`),
-      picture(5001, 'tart.jpg', `<excerpt:encoded><![CDATA[<a href="https://credit.example/${'x'.repeat(1200)}">Photo credit</a> &#xE000;0&#xE001;]]></excerpt:encoded>`),
-      item(1, { ...published, title: 'Loaf' }, 'Text\n\n[gallery ids="5000,5001"]\n\n<pre><img src="x.jpg" alt="Code"></pre>') + featured(5000),
+      picture(
+        5000,
+        'loaf.jpg',
+        `${meta('_wp_attachment_image_alt', loafAlt)}<excerpt:encoded><![CDATA[Baked at <em>dawn</em> &amp; sold by &lt;noon&gt;]]></excerpt:encoded>`
+      ),
+      picture(
+        5001,
+        'tart.jpg',
+        `<excerpt:encoded><![CDATA[<a href="https://credit.example/${'x'.repeat(1200)}">Photo credit</a> &#xE000;0&#xE001;]]></excerpt:encoded>`
+      ),
+      item(1, { ...published, title: 'Loaf' }, 'Text\n\n[gallery ids="5000,5001"]\n\n<pre><img src="x.jpg" alt="Code"></pre>') +
+        featured(5000),
       item(2, { ...published, title: 'Tart' }, 'Text') + featured(5001)
     ];
     const source = await readWordPress(exportWith(items('A loaf  on\na board')), {});
@@ -4474,16 +6586,27 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The same picture, its description since removed at the source: the entry's goes too, back to the library's.
     const asset = first.collections.posts.entries[entries[0].id].featuredImage!;
-    const bare = selectPlan(planPostImport(first, await readWordPress(exportWith(items('')), {}, undefined, knownPosts(first)), '2026-11-24'), 'update');
+    const bare = selectPlan(
+      planPostImport(first, await readWordPress(exportWith(items('')), {}, undefined, knownPosts(first)), '2026-11-24'),
+      'update'
+    );
     const cleared = applyOperations(first, planOperations(bare, new Map(bare.media.map((m) => [m.key, asset])), [])).state;
     expect(cleared.collections.posts.entries[entries[0].id]).toMatchObject({ featuredImage: asset });
     expect(cleared.collections.posts.entries[entries[0].id].featuredImageAlt).toBeUndefined();
     // A featured picture the later export lacks keeps the entry's picture and its description.
-    const lacking = await readWordPress(exportWith(items('A rye loaf').filter((i) => !i.includes('loaf.jpg'))), {}, undefined, knownPosts(first));
+    const lacking = await readWordPress(
+      exportWith(items('A rye loaf').filter((i) => !i.includes('loaf.jpg'))),
+      {},
+      undefined,
+      knownPosts(first)
+    );
     expect(lacking.posts[0].featuredLost).toBe(true);
     const kept = selectPlan(planPostImport(first, lacking, '2026-11-24'), 'update');
     const keptState = applyOperations(first, planOperations(kept, new Map(kept.media.map((m) => [m.key, asset])), [])).state;
-    expect(keptState.collections.posts.entries[entries[0].id]).toMatchObject({ featuredImage: asset, featuredImageAlt: 'A loaf on a board' });
+    expect(keptState.collections.posts.entries[entries[0].id]).toMatchObject({
+      featuredImage: asset,
+      featuredImageAlt: 'A loaf on a board'
+    });
   });
 
   it('reads a Markdown post’s featured picture description from its frontmatter', async () => {
@@ -4517,13 +6640,26 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
       ['Nulls', 'Plain']
     ]);
     const { after } = commit(site(), source);
-    expect(Object.values(after.collections.posts.entries).map((e) => e.featuredImageAlt)).toEqual(['The cover', 'An image, described', 'Featured', 'Plain', undefined, undefined, 'The image', 'Plain', 'Named image', 'Plain']);
+    expect(Object.values(after.collections.posts.entries).map((e) => e.featuredImageAlt)).toEqual([
+      'The cover',
+      'An image, described',
+      'Featured',
+      'Plain',
+      undefined,
+      undefined,
+      'The image',
+      'Plain',
+      'Named image',
+      'Plain'
+    ]);
   });
 
   it('reads Astro and Hugo frontmatter: heroImage, images, revision dates, canonical and noindex, and .html post links', async () => {
     const md = (settings: string, body = 'Text') => `---\n${settings}\ndate: 2020-01-01\n---\n${body}`;
     const dir = mdFolder({
-      'astro.md': md('title: Astro\nheroImage: ./hero.jpg\nheroImage_alt: Hero\nupdatedDate: 2021-02-03\ncanonicalUrl: https://Example.com/astro\nnoindex: true'),
+      'astro.md': md(
+        'title: Astro\nheroImage: ./hero.jpg\nheroImage_alt: Hero\nupdatedDate: 2021-02-03\ncanonicalUrl: https://Example.com/astro\nnoindex: true'
+      ),
       'hugo.md': md('title: Hugo\nimages:\n  - hero.jpg\n  - other.jpg\nlastmod: 2021-05-06T10:00:00Z\ncanonical: not a url'),
       'jekyll.md': md('title: Jekyll\nlast_modified_at: 2022-07-08 10:00:00'),
       // A cover wins over a remote `images` entry, and `release.html.md` keeps its own name.
@@ -4536,7 +6672,11 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
     });
     const source = await readMarkdownFolder(dir, {});
     const by = (t: string) => source.posts.find((p) => p.title === t)!;
-    expect(by('Astro')).toMatchObject({ updatedAt: '2021-02-03', featuredAlt: 'Hero', seo: { canonical: 'https://example.com/astro', noindex: true } });
+    expect(by('Astro')).toMatchObject({
+      updatedAt: '2021-02-03',
+      featuredAlt: 'Hero',
+      seo: { canonical: 'https://example.com/astro', noindex: true }
+    });
     expect(by('Astro').featured).toBeTruthy();
     expect(by('Hugo').featured).toBeTruthy();
     expect(by('Both').featured).toBeTruthy();
@@ -4553,7 +6693,13 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
   });
 
   it('shortens a featured picture’s description to what an entry holds, and says so', async () => {
-    const source = await readMarkdownFolder(mdFolder({ 'a.md': `---\ntitle: Long\ndate: 2020-01-01\nimage: a.jpg\nimage_alt: ${'word '.repeat(100)}\n---\nText`, 'a.jpg': 'jpg' }), {});
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'a.md': `---\ntitle: Long\ndate: 2020-01-01\nimage: a.jpg\nimage_alt: ${'word '.repeat(100)}\n---\nText`,
+        'a.jpg': 'jpg'
+      }),
+      {}
+    );
     const plan = planPostImport(site(), source, '2026-11-24');
     expect(TEXT_LIMITS.imageAlt).toBe(300);
     expect(plan.posts[0].featuredAlt).toBe(`${Array(60).fill('word').join(' ')}…`);
@@ -4567,7 +6713,8 @@ describe('updating the posts and pages of a WordPress export imported before (#2
       .map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`)
       .join('')}<content:encoded><![CDATA[${body}]]></content:encoded>`;
   const read = (file: string, s: ProjectState) => readWordPress(file, pages(s), undefined, knownPosts(s), true);
-  const news = (status: string, link = 'https://old.example/2020/news/') => item(1, { title: 'News', 'wp:post_name': 'news', link, 'wp:status': status, 'wp:post_date': '2030-01-01 00:00:00' }, '<p>Hello.</p>');
+  const news = (status: string, link = 'https://old.example/2020/news/') =>
+    item(1, { title: 'News', 'wp:post_name': 'news', link, 'wp:status': status, 'wp:post_date': '2030-01-01 00:00:00' }, '<p>Hello.</p>');
   const entryOf = (s: ProjectState) => Object.values(s.collections.posts.entries).find((e) => e.title === 'News')!;
 
   it('publishes a scheduled or draft post already here that the export now has published, and only when updating it', async () => {
@@ -4576,9 +6723,21 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     const id = entryOf(first).id;
     expect(entryOf(first).draft).toBe(true);
     // A published post written since links to it.
-    const again = await read(wxr([news('publish'), item(2, { title: 'Later', link: 'https://old.example/2020/later/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' }, '<p>See <a href="https://old.example/2020/news/">the news</a>.</p>')]), first);
+    const again = await read(
+      wxr([
+        news('publish'),
+        item(
+          2,
+          { title: 'Later', link: 'https://old.example/2020/later/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' },
+          '<p>See <a href="https://old.example/2020/news/">the news</a>.</p>'
+        )
+      ]),
+      first
+    );
     const plan = planPostImport(first, again, '2026-11-24');
-    expect(plan.posts.find((p) => p.title === 'Later')!.notes).toEqual(['It links to “News”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.']);
+    expect(plan.posts.find((p) => p.title === 'Later')!.notes).toEqual([
+      'It links to “News”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.'
+    ]);
     const row = postImportPreview('r', plan).posts.find((p) => p.title === 'News')!;
     expect([row.draft, row.draftHere]).toEqual([false, true]);
     // Skipping it leaves it a draft; updating it publishes it, and its old address works at once.
@@ -4589,7 +6748,9 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     expect(findEntry(updated, id)!.entry.draft).toBe(false);
     // And one the export has as a draft again goes back to being one, its old address waiting for it.
     const redrafted = await read(wxr([news('draft')]), updated);
-    expect(selectPlan(planPostImport(updated, redrafted, '2026-11-24'), 'update').postAddresses['/2020/news/']).toMatchObject({ pending: true });
+    expect(selectPlan(planPostImport(updated, redrafted, '2026-11-24'), 'update').postAddresses['/2020/news/']).toMatchObject({
+      pending: true
+    });
     expect(selectPlan(planPostImport(updated, redrafted, '2026-11-24'), 'skip').postAddresses['/2020/news/']).not.toHaveProperty('pending');
     expect(findEntry(commit(updated, redrafted, 'update').after, id)!.entry.draft).toBe(true);
   });
@@ -4610,7 +6771,10 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     const first = commit(s, await read(wxr([news('publish')]), s)).after;
     const id = entryOf(first).id;
     const route = `/blog/${entryOf(first).slug}/`;
-    const kept = (state: ProjectState) => redirectRecords(state).flatMap((r) => (r.entryId === id ? [r.from] : [])).sort();
+    const kept = (state: ProjectState) =>
+      redirectRecords(state)
+        .flatMap((r) => (r.entryId === id ? [r.from] : []))
+        .sort();
     expect(kept(first)).toEqual(['/2020/news/']);
     // The same address again needs nothing.
     expect(planPostImport(first, await read(wxr([news('publish')]), first), '2026-11-24').posts[0]).not.toHaveProperty('redirectFrom');
@@ -4626,7 +6790,13 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     // Updated again, nothing more to keep.
     expect(planPostImport(updated, renamed, '2026-11-24').posts[0]).not.toHaveProperty('redirectFrom');
     // A new page of the same export at that address keeps it: the post's goes, and says why.
-    const taken = await read(wxr([news('publish', 'https://old.example/story/'), page(20, { title: 'About', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': 'publish' }, '<p>Us.</p>')]), first);
+    const taken = await read(
+      wxr([
+        news('publish', 'https://old.example/story/'),
+        page(20, { title: 'About', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': 'publish' }, '<p>Us.</p>')
+      ]),
+      first
+    );
     const clash = planPostImport(first, taken, '2026-11-24');
     expect(clash.pages[0].route).toBe('/story/');
     expect(clash.posts[0].redirectFrom).toBeUndefined();
@@ -4637,14 +6807,27 @@ describe('updating the posts and pages of a WordPress export imported before (#2
 
   it('updates a page already here in place: its title, heading, status, search settings and the text the import made, keeping sections of the author’s own', async () => {
     const s = site();
-    const about = (fields: Record<string, string>, body: string, ...metas: string[]) => page(20, { title: 'About', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': 'publish', ...fields }, body) + metas.join('');
+    const about = (fields: Record<string, string>, body: string, ...metas: string[]) =>
+      page(20, { title: 'About', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': 'publish', ...fields }, body) +
+      metas.join('');
     const first = commit(s, await read(wxr([about({}, '<p>Old words.</p>')]), s)).after;
     const id = importedPageId('https://old.example', '20');
     expect(first.pages[id].rootIds.slice(1)).toEqual(['n_wptext1']);
     // The author adds a section of their own under the imported text.
-    const own = applyOperations(first, [{ type: 'node.insert', newNodeId: 'n_mine1', owner: { kind: 'page', id }, componentId: 'content.text', props: { heading: 'Ours', body: 'Kept.' } }] as EditOperation[]).state;
+    const own = applyOperations(first, [
+      {
+        type: 'node.insert',
+        newNodeId: 'n_mine1',
+        owner: { kind: 'page', id },
+        componentId: 'content.text',
+        props: { heading: 'Ours', body: 'Kept.' }
+      }
+    ] as EditOperation[]).state;
     const long = Array.from({ length: 4 }, (_, i) => `<p>${`part${i} `.repeat(1200)}</p>`).join('');
-    const again = await read(wxr([about({ title: 'About us', 'wp:status': 'private' }, long, meta('_yoast_wpseo_title', 'About the bakery'))]), own);
+    const again = await read(
+      wxr([about({ title: 'About us', 'wp:status': 'private' }, long, meta('_yoast_wpseo_title', 'About the bakery'))]),
+      own
+    );
     const plan = planPostImport(own, again, '2026-11-24');
     expect(postImportPreview('r', plan).update).toMatchObject({ posts: 0, pages: 1 });
     // Skipped, it stays as it is.
@@ -4668,7 +6851,8 @@ describe('updating the posts and pages of a WordPress export imported before (#2
 
   it('updates the Home page keeping its heading as the author wrote it, and never puts over it what the export keeps private', async () => {
     const s = site();
-    const welcome = (title: string, status: string, body: string) => page(20, { title, 'wp:post_name': 'welcome', link: 'https://old.example/welcome/', 'wp:status': status }, body);
+    const welcome = (title: string, status: string, body: string) =>
+      page(20, { title, 'wp:post_name': 'welcome', link: 'https://old.example/welcome/', 'wp:status': status }, body);
     const first = commit(s, await read(wxr([welcome('Welcome', 'publish', '<p>Hi.</p>')]), s)).after;
     const id = importedPageId('https://old.example', '20');
     const intro = first.pages[id].rootIds[0];
@@ -4683,7 +6867,9 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     // Made private at the source: its secret text is never published as the Home page.
     const hidden = await read(wxr([welcome('Members only', 'private', '<p>Secret.</p>')]), updated);
     const plan = planPostImport(updated, hidden, '2026-11-24');
-    expect(plan.pages[0].notes).toEqual([`It is the website’s Home page, which can’t be a draft, and ${hidden.pages![0].draftReason}: updating leaves it as it is.`]);
+    expect(plan.pages[0].notes).toEqual([
+      `It is the website’s Home page, which can’t be a draft, and ${hidden.pages![0].draftReason}: updating leaves it as it is.`
+    ]);
     expect(postImportPreview('r', plan).update).toMatchObject({ pages: 0 });
     expect(commit(updated, hidden, 'update').after.pages[id]).toEqual(updated.pages[id]);
   });
@@ -4700,14 +6886,19 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     }
     // A post's is checked as a new post's old address is: no deeper than a route can be.
     const posted = commit(s, await read(wxr([news('publish')]), s)).after;
-    const deep = planPostImport(posted, await read(wxr([news('publish', 'https://old.example/company/about/regions/africa/team/')]), posted), '2026-11-24').posts[0];
+    const deep = planPostImport(
+      posted,
+      await read(wxr([news('publish', 'https://old.example/company/about/regions/africa/team/')]), posted),
+      '2026-11-24'
+    ).posts[0];
     expect(deep.redirectFrom).toBeUndefined();
     expect(deep.lostAddress).toBe('/company/about/regions/africa/team/');
   });
 
   it('leaves a text section the author wrapped or changed into another kind of section, and names new ones apart from every node', async () => {
     const s = site();
-    const story = (body: string) => page(21, { title: 'Story', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': 'publish' }, body);
+    const story = (body: string) =>
+      page(21, { title: 'Story', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': 'publish' }, body);
     const first = commit(s, await read(wxr([story('<p>Old.</p>')]), s)).after;
     const id = importedPageId('https://old.example', '21');
     // Its imported text changed into a section of another kind, keeping its name.
@@ -4727,11 +6918,21 @@ describe('updating the posts and pages of a WordPress export imported before (#2
 
   it('sets the heading of the introduction alone, never a section of the author’s that shows the same words', async () => {
     const s = site();
-    const story = (title: string) => page(22, { title, 'wp:post_name': 'tale', link: 'https://old.example/tale/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const story = (title: string) =>
+      page(22, { title, 'wp:post_name': 'tale', link: 'https://old.example/tale/', 'wp:status': 'publish' }, '<p>Words.</p>');
     const first = commit(s, await read(wxr([story('Tale')]), s)).after;
     const id = importedPageId('https://old.example', '22');
     const intro = first.pages[id].rootIds[0];
-    const mine = applyOperations(first, [{ type: 'node.insert', newNodeId: 'n_mine2', owner: { kind: 'page', id }, index: 0, componentId: 'content.text', props: { heading: 'Tale', body: 'Ours.' } }] as EditOperation[]).state;
+    const mine = applyOperations(first, [
+      {
+        type: 'node.insert',
+        newNodeId: 'n_mine2',
+        owner: { kind: 'page', id },
+        index: 0,
+        componentId: 'content.text',
+        props: { heading: 'Tale', body: 'Ours.' }
+      }
+    ] as EditOperation[]).state;
     const p = commit(mine, await read(wxr([story('A longer tale')]), mine), 'update').after.pages[id];
     const heading = (nid: string) => (p.nodes[nid] as unknown as { props: { heading: string } }).props.heading;
     expect([heading('n_mine2'), heading(intro)]).toEqual(['Tale', 'A longer tale']);
@@ -4761,7 +6962,11 @@ describe('updating the posts and pages of a WordPress export imported before (#2
 
   it('keeps an imported page’s WordPress address working when the page moves before any export (#3092)', async () => {
     const s = site();
-    const about = page(31, { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const about = page(
+      31,
+      { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' },
+      '<p>Words.</p>'
+    );
     const first = commit(s, await read(wxr([about]), s)).after;
     const id = importedPageId('https://old.example', '31');
     expect([first.pages[id].route, first.published?.pages ?? {}]).toEqual(['/about-us/', {}]);
@@ -4775,8 +6980,16 @@ describe('updating the posts and pages of a WordPress export imported before (#2
 
   it('keeps no WordPress address the author let go of, nor one a page was never live at (#3092)', async () => {
     const s = site();
-    const about = page(31, { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' }, '<p>Words.</p>');
-    const hidden = page(32, { title: 'Hidden', 'wp:post_name': 'hidden', link: 'https://old.example/hidden/', 'wp:status': 'private' }, '<p>Words.</p>');
+    const about = page(
+      31,
+      { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' },
+      '<p>Words.</p>'
+    );
+    const hidden = page(
+      32,
+      { title: 'Hidden', 'wp:post_name': 'hidden', link: 'https://old.example/hidden/', 'wp:status': 'private' },
+      '<p>Words.</p>'
+    );
     const first = commit(s, await read(wxr([about, hidden]), s)).after;
     const id = importedPageId('https://old.example', '31');
     const priv = importedPageId('https://old.example', '32');
@@ -4800,23 +7013,48 @@ describe('updating the posts and pages of a WordPress export imported before (#2
 
   it('marks no page live at an address it was imported away from (#3092)', async () => {
     const s = site();
-    const about = page(31, { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const about = page(
+      31,
+      { title: 'About us', 'wp:post_name': 'about-us', link: 'https://old.example/about-us/', 'wp:status': 'publish' },
+      '<p>Words.</p>'
+    );
     // Its address taken here already, it lands elsewhere and was never live where it is.
-    const clash = page(33, { title: 'Clash', 'wp:post_name': 'about', link: 'https://old.example/about/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const clash = page(
+      33,
+      { title: 'Clash', 'wp:post_name': 'about', link: 'https://old.example/about/', 'wp:status': 'publish' },
+      '<p>Words.</p>'
+    );
     const first = commit(s, await read(wxr([about, clash]), s)).after;
     const clashed = first.pages[importedPageId('https://old.example', '33')];
-    expect([first.pages[importedPageId('https://old.example', '31')].liveAddress, clashed.route === '/about/', clashed.liveAddress]).toEqual(['/about-us/', false, undefined]);
+    expect([
+      first.pages[importedPageId('https://old.example', '31')].liveAddress,
+      clashed.route === '/about/',
+      clashed.liveAddress
+    ]).toEqual(['/about-us/', false, undefined]);
   });
 
   it('gives an old category address a post already here now has to the category’s archive, skipping or updating it', async () => {
     const s = site();
     const filed = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category>';
     const first = commit(s, await read(wxr([news('publish')]), s)).after;
-    const again = await read(wxr([news('publish', 'https://old.example/category/soil/'), item(2, { title: 'Dirt', link: 'https://old.example/2020/dirt/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' }, '<p>Dirt.</p>') + filed]), first);
+    const again = await read(
+      wxr([
+        news('publish', 'https://old.example/category/soil/'),
+        item(
+          2,
+          { title: 'Dirt', link: 'https://old.example/2020/dirt/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' },
+          '<p>Dirt.</p>'
+        ) + filed
+      ]),
+      first
+    );
     const plan = planPostImport(first, again, '2026-11-24');
     expect(plan.posts[0].redirectFrom).toBeUndefined();
-    expect(plan.posts[0].notes).toEqual(['Its old address (/category/soil/) can’t keep working, because it is the old address of a category’s or tag’s archive the import keeps.']);
-    for (const mode of ['skip', 'update'] as const) expect(selectPlan(plan, mode).archiveRedirects.map((r) => r.from)).toEqual(['/category/soil/']);
+    expect(plan.posts[0].notes).toEqual([
+      'Its old address (/category/soil/) can’t keep working, because it is the old address of a category’s or tag’s archive the import keeps.'
+    ]);
+    for (const mode of ['skip', 'update'] as const)
+      expect(selectPlan(plan, mode).archiveRedirects.map((r) => r.from)).toEqual(['/category/soil/']);
     commit(first, again, 'update');
   });
 
@@ -4824,10 +7062,35 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     const s = site();
     const first = commit(s, await read(wxr([news('publish')]), s)).after;
     const id = entryOf(first).id;
-    const set = applyOperations(first, [{ type: 'entry.update', collectionId: 'posts', entryId: id, noindex: true, canonical: 'https://elsewhere.example/news/', seoTitle: 'Mine' }]).state;
-    const listed = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2030-01-01 00:00:00' }, '<p>Hello.</p>') + meta('_yoast_wpseo_meta-robots-noindex', '2') + meta('_yoast_wpseo_canonical', 'https://old.example/2020/news/');
+    const set = applyOperations(first, [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: id,
+        noindex: true,
+        canonical: 'https://elsewhere.example/news/',
+        seoTitle: 'Mine'
+      }
+    ]).state;
+    const listed =
+      item(
+        1,
+        {
+          title: 'News',
+          'wp:post_name': 'news',
+          link: 'https://old.example/2020/news/',
+          'wp:status': 'publish',
+          'wp:post_date': '2030-01-01 00:00:00'
+        },
+        '<p>Hello.</p>'
+      ) +
+      meta('_yoast_wpseo_meta-robots-noindex', '2') +
+      meta('_yoast_wpseo_canonical', 'https://old.example/2020/news/');
     const again = await read(wxr([listed]), set);
-    expect(findEntry(commit(set, again, 'skip').after, id)!.entry.seo).toMatchObject({ noindex: true, canonical: 'https://elsewhere.example/news/' });
+    expect(findEntry(commit(set, again, 'skip').after, id)!.entry.seo).toMatchObject({
+      noindex: true,
+      canonical: 'https://elsewhere.example/news/'
+    });
     const seo = findEntry(commit(set, again, 'update').after, id)!.entry.seo ?? {};
     expect([seo.noindex ?? false, seo.canonical ?? '', seo.title]).toEqual([false, '', 'Mine']);
     // A new post said so takes nothing new.
@@ -4836,9 +7099,14 @@ describe('updating the posts and pages of a WordPress export imported before (#2
 
   it('warns of a link to a post or page already here that updating makes a draft, by whatever address the link has', async () => {
     const s = site();
-    const story = (status: string) => page(24, { title: 'Story', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': status }, '<p>Words.</p>');
+    const story = (status: string) =>
+      page(24, { title: 'Story', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': status }, '<p>Words.</p>');
     const first = commit(s, await read(wxr([news('publish'), story('publish')]), s)).after;
-    const linker = item(3, { title: 'Links', link: 'https://old.example/2020/links/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p><a href="https://old.example/2020/news/">News</a> and <a href="https://old.example/story/">our story</a>.</p>');
+    const linker = item(
+      3,
+      { title: 'Links', link: 'https://old.example/2020/links/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' },
+      '<p><a href="https://old.example/2020/news/">News</a> and <a href="https://old.example/story/">our story</a>.</p>'
+    );
     const again = await read(wxr([news('private', 'https://old.example/2021/news/'), story('private'), linker]), first);
     const notes = planPostImport(first, again, '2026-11-24').posts.find((p) => p.title === 'Links')!.notes;
     expect(notes).toEqual([
@@ -4877,7 +7145,10 @@ describe('an imported blog moved before the website is exported (#3093)', () => 
   });
 
   it('keeps an old site’s address the entry took for its own when it moves on again', async () => {
-    const source = await readWordPress(wxr([item(22, { ...published, title: 'Hello', 'wp:post_name': 'hello', link: 'https://old.example/journal/hello/' })]), {});
+    const source = await readWordPress(
+      wxr([item(22, { ...published, title: 'Hello', 'wp:post_name': 'hello', link: 'https://old.example/journal/hello/' })]),
+      {}
+    );
     const { after } = commit(site(), source);
     expect(after.site.redirects).toContainEqual({ from: '/journal/hello/', entryId: expect.any(String) });
     // At /journal/ the post has that address again; moved on to /notes/, it is kept working once more.
@@ -4903,16 +7174,36 @@ describe('how far a read has got (#3691)', () => {
 
   it('a WordPress export says it is reading the file, its XML, sorting it out, its posts, then looking for their pictures', async () => {
     const seen: ReadProgress[] = [];
-    const posts = Array.from({ length: 3 }, (_, i) => item(i + 1, { ...published, title: `Post ${i}` }, i ? '' : '<img src="https://old.example/wp-content/uploads/a.jpg"><img src="https://old.example/wp-content/uploads/b.jpg">'));
+    const posts = Array.from({ length: 3 }, (_, i) =>
+      item(
+        i + 1,
+        { ...published, title: `Post ${i}` },
+        i ? '' : '<img src="https://old.example/wp-content/uploads/a.jpg"><img src="https://old.example/wp-content/uploads/b.jpg">'
+      )
+    );
     const file = wxr(posts);
     await readWordPress(file, {}, undefined, undefined, false, undefined, (p) => seen.push(p));
     expect(steps(seen)).toEqual(['file', 'parse', 'index', 'items', 'pictures']);
     const size = readFileSync(file).length;
-    expect(seen.filter((p) => p.phase === 'file')).toEqual([{ phase: 'file', done: 0 }, { phase: 'file', done: size, total: size }]);
+    expect(seen.filter((p) => p.phase === 'file')).toEqual([
+      { phase: 'file', done: 0 },
+      { phase: 'file', done: size, total: size }
+    ]);
     const of = (phase: string) => seen.filter((p) => p.phase === phase).map((p) => [p.done, p.total]);
-    expect(of('index')).toEqual([[0, 3], [1, 3], [2, 3]]);
-    expect(of('items')).toEqual([[0, 3], [1, 3], [2, 3]]);
-    expect(of('pictures')).toEqual([[0, 2], [1, 2]]);
+    expect(of('index')).toEqual([
+      [0, 3],
+      [1, 3],
+      [2, 3]
+    ]);
+    expect(of('items')).toEqual([
+      [0, 3],
+      [1, 3],
+      [2, 3]
+    ]);
+    expect(of('pictures')).toEqual([
+      [0, 2],
+      [1, 2]
+    ]);
   });
 
   it('a folder of Markdown posts says it is looking through the folder, reading the files, then the posts', async () => {
@@ -4927,7 +7218,12 @@ describe('how far a read has got (#3691)', () => {
     expect(new Set(folder).size).toBe(folder.length);
     expect(folder.length).toBeGreaterThanOrEqual(6);
     const of = (phase: string) => seen.filter((p) => p.phase === phase).map((p) => [p.done, p.total]);
-    for (const phase of ['files', 'index', 'items']) expect(of(phase)).toEqual([[0, 3], [1, 3], [2, 3]]);
+    for (const phase of ['files', 'index', 'items'])
+      expect(of(phase)).toEqual([
+        [0, 3],
+        [1, 3],
+        [2, 3]
+      ]);
   });
 
   it('a long XML text reports its parse as it goes, from inside it', () => {
@@ -4942,7 +7238,11 @@ describe('how far a read has got (#3691)', () => {
   it('the reader sends a new step at once, and more of one at most every so often, never the same again', () => {
     let now = 0;
     const sent: ReadProgress[] = [];
-    const report = throttledProgress((p) => sent.push(p), () => now, 250);
+    const report = throttledProgress(
+      (p) => sent.push(p),
+      () => now,
+      250
+    );
     report({ phase: 'parse', done: 0, total: 10 });
     // An earlier step is never sent.
     report({ phase: 'file', done: 5 });
@@ -4967,7 +7267,10 @@ describe('how far a read has got (#3691)', () => {
     // A quarter of a second, unless told otherwise.
     const byDefault: ReadProgress[] = [];
     const clock = { t: 0 };
-    const send = throttledProgress((p) => byDefault.push(p), () => clock.t);
+    const send = throttledProgress(
+      (p) => byDefault.push(p),
+      () => clock.t
+    );
     send({ phase: 'files', done: 0 });
     clock.t = PROGRESS_EVERY_MS - 1;
     send({ phase: 'files', done: 1 });

@@ -9,7 +9,17 @@
  */
 import { type BigIntStats, existsSync, lstatSync, mkdtempSync, readlinkSync, realpathSync, promises as fs } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { copyFresh, copyProjectSource, copyTree, type EntryType, inBatches, inProjectSource, isHandoverNote, isPrivateProjectFile, isSourcesFolder } from '../export';
+import {
+  copyFresh,
+  copyProjectSource,
+  copyTree,
+  type EntryType,
+  inBatches,
+  inProjectSource,
+  isHandoverNote,
+  isPrivateProjectFile,
+  isSourcesFolder
+} from '../export';
 import { perf } from '../perf';
 import { stampOf, statTrusted } from '../project/stable-read';
 import { realFileInside } from '../../runtime/policy';
@@ -121,10 +131,21 @@ export class KeptTools {
     let reused: Map<string, string> | null = null;
     // Whatever is in the slot goes with this export's staging folder unless it is the copy this process kept.
     const held = join(dirname(dest), 'tools');
-    if (await fs.rename(this.slot, held).then(() => true, () => false))
+    if (
+      await fs.rename(this.slot, held).then(
+        () => true,
+        () => false
+      )
+    )
       if (kept && (await folderId(held)) === kept.slot && (await folderId(join(held, 'node_modules'))) === kept.tools)
         // On Windows a file of it may still be in use: the tools are then copied afresh.
-        if (await fs.rename(join(held, 'node_modules'), to).then(() => true, () => false)) reused = kept.stamps;
+        if (
+          await fs.rename(join(held, 'node_modules'), to).then(
+            () => true,
+            () => false
+          )
+        )
+          reused = kept.stamps;
     let made: Map<string, string>;
     try {
       made = await syncTools(from, to, reused ?? new Map(), Date.now(), settleMs);
@@ -139,7 +160,12 @@ export class KeptTools {
   }
 
   /** Put the copy in `to` in the slot in one rename. One that cannot go back stays, to be removed with its staging. */
-  private async keep(dest: string, to: string, ids: { dest: string | null; tools: string | null }, stamps: Map<string, string>): Promise<void> {
+  private async keep(
+    dest: string,
+    to: string,
+    ids: { dest: string | null; tools: string | null },
+    stamps: Map<string, string>
+  ): Promise<void> {
     try {
       if (!ids.dest || !ids.tools) return;
       const box = await fs.mkdtemp(join(dirname(dest), 'tools-'));
@@ -209,8 +235,15 @@ async function syncTools(from: string, to: string, was: Map<string, string>, now
   const made = new Set<string>();
   // A folder already there must be a real one (a name that differs only in case can be anything on some disks).
   const mkdir = async (r: string) => {
-    if (await fs.mkdir(join(to, r)).then(() => true, (e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? false : Promise.reject(e)))) made.add(r);
-    else if (!(await fs.lstat(join(to, r))).isDirectory()) throw Object.assign(new Error(`${join(to, r)} is not a folder.`), { code: 'EEXIST' });
+    if (
+      await fs.mkdir(join(to, r)).then(
+        () => true,
+        (e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? false : Promise.reject(e))
+      )
+    )
+      made.add(r);
+    else if (!(await fs.lstat(join(to, r))).isDirectory())
+      throw Object.assign(new Error(`${join(to, r)} is not a folder.`), { code: 'EEXIST' });
   };
   if ((await fs.lstat(to).catch(() => null))?.isDirectory()) await clear('');
   else await mkdir('');
@@ -228,7 +261,8 @@ async function syncTools(from: string, to: string, was: Map<string, string>, now
     }
     if (st?.isFile()) {
       const stamp = stampOf(st);
-      if (there?.isFile() && there.nlink === 1n && there.mode === st.mode && was.get(r) === `${stamp} ${stampOf(there)}`) return void stamps.set(r, was.get(r)!);
+      if (there?.isFile() && there.nlink === 1n && there.mode === st.mode && was.get(r) === `${stamp} ${stampOf(there)}`)
+        return void stamps.set(r, was.get(r)!);
       if (there) await fs.rm(dst, { recursive: true, force: true });
       await copyFresh(src, dst);
       perf.count('export.filesCopied');
@@ -236,7 +270,8 @@ async function syncTools(from: string, to: string, was: Map<string, string>, now
       // that changed while it was copied, and a copy whose own times could not show a later change.
       if (!statTrusted(st, now, settleMs)) return;
       const [copy, again] = await Promise.all([fs.lstat(dst, { bigint: true }), fs.lstat(src, { bigint: true }).catch(() => null)]);
-      if (again && stampOf(again) === stamp && copy.size === st.size && copy.nlink === 1n && copy.mode === st.mode && fineChangeTime(copy)) stamps.set(r, `${stamp} ${stampOf(copy)}`);
+      if (again && stampOf(again) === stamp && copy.size === st.size && copy.nlink === 1n && copy.mode === st.mode && fineChangeTime(copy))
+        stamps.set(r, `${stamp} ${stampOf(copy)}`);
       return;
     }
     // A link the copy already has as the project has it stays; anything else is copied as copyTree copies it.
@@ -310,8 +345,17 @@ export async function syncPreviewStage(project: string, stage: string): Promise<
   // they: a folder is neither, whatever its name.
   // So do external sources' settings (#676), which the site never reads (see copyProjectSource).
   // And the handover note (#2406), which is no part of the website.
-  const privateFile = (root: string, p: string) => (isPrivateProjectFile(root, p) || isHandoverNote(root, p)) && !lstatSync(p, { throwIfNoEntry: false })?.isDirectory();
-  const sources = await mirror(project, stage, (root, p) => inProjectSource(root, p) && !privateFile(root, p) && !isSourcesFolder(root, p) && !(dirname(p) === root && BUILD_CONFIG.has(relative(root, p).toLowerCase())));
+  const privateFile = (root: string, p: string) =>
+    (isPrivateProjectFile(root, p) || isHandoverNote(root, p)) && !lstatSync(p, { throwIfNoEntry: false })?.isDirectory();
+  const sources = await mirror(
+    project,
+    stage,
+    (root, p) =>
+      inProjectSource(root, p) &&
+      !privateFile(root, p) &&
+      !isSourcesFolder(root, p) &&
+      !(dirname(p) === root && BUILD_CONFIG.has(relative(root, p).toLowerCase()))
+  );
   const now = new Date();
   const touched: string[] = [];
   for (const rel of variants) {
@@ -319,7 +363,13 @@ export async function syncPreviewStage(project: string, stage: string): Promise<
     const file = join(stage, ...rel.split('/'));
     // Only a real source file of the copy is touched; nothing the copy links to.
     if (!inProjectSource(stage, file) || !(await fs.lstat(file).catch(() => null))?.isFile()) continue;
-    if (await fs.utimes(file, now, now).then(() => true, () => false)) touched.push(rel);
+    if (
+      await fs.utimes(file, now, now).then(
+        () => true,
+        () => false
+      )
+    )
+      touched.push(rel);
   }
   // The copy's files this changed (project-relative), so its preview takes them as one update.
   return [...sources, ...touched];
@@ -409,7 +459,8 @@ export async function sweepPreviewStages(root: string): Promise<void> {
     const pid = Number(STAGE_RE.exec(name)?.[1]);
     if (!pid || (pid !== process.pid && running(pid))) continue;
     const dir = join(root, name);
-    if (!(await fs.lstat(join(dir, ...STAGE_MARK)).catch(() => null))?.isFile() || existsSync(join(dir, '.siteorigin', 'lock.json'))) continue;
+    if (!(await fs.lstat(join(dir, ...STAGE_MARK)).catch(() => null))?.isFile() || existsSync(join(dir, '.siteorigin', 'lock.json')))
+      continue;
     await removePreviewStage(dir).catch(() => undefined);
   }
 }

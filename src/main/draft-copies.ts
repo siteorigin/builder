@@ -106,7 +106,9 @@ export function createDraftCopies(opts: DraftCopiesOptions) {
   const sweep = async (file: string) => {
     const name = basename(file);
     const left = await fs.readdir(opts.root()).catch(() => [] as string[]);
-    await Promise.all(left.filter((f) => f.startsWith(`.${name}.`) && f.endsWith('.tmp')).map((f) => fs.rm(join(opts.root(), f), { force: true })));
+    await Promise.all(
+      left.filter((f) => f.startsWith(`.${name}.`) && f.endsWith('.tmp')).map((f) => fs.rm(join(opts.root(), f), { force: true }))
+    );
   };
 
   return {
@@ -134,7 +136,8 @@ export function createDraftCopies(opts: DraftCopiesOptions) {
      *  not above the last write's, or a set that is not well formed; false too when it could not be written. */
     keep(opening: unknown, token: unknown, seq: unknown, copies: unknown): Promise<boolean> {
       const w = writer;
-      if (!w || token !== w.token || opening !== w.opening || typeof seq !== 'number' || !Number.isInteger(seq) || seq <= w.seq) return Promise.resolve(false);
+      if (!w || token !== w.token || opening !== w.opening || typeof seq !== 'number' || !Number.isInteger(seq) || seq <= w.seq)
+        return Promise.resolve(false);
       if (opts.project(opening)?.projectId !== w.projectId) return Promise.resolve(false);
       const read = readDraftCopies(copies);
       if (!read) return Promise.resolve(false);

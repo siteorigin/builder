@@ -24,7 +24,18 @@ import { bridge } from './bridge-script';
 
 const GEN = '\0gen:';
 const VIEW = { width: 1280, height: 720 };
-const HERO: AssetRecord = { id: 'a_hero', name: 'Harbour', file: 'static/assets/harbour.jpg', mime: 'image/jpeg', bytes: 1, width: 2400, height: 1600, hash: 'h', kind: 'image', createdAt: '' };
+const HERO: AssetRecord = {
+  id: 'a_hero',
+  name: 'Harbour',
+  file: 'static/assets/harbour.jpg',
+  mime: 'image/jpeg',
+  bytes: 1,
+  width: 2400,
+  height: 1600,
+  hash: 'h',
+  kind: 'image',
+  createdAt: ''
+};
 
 /**
  * A home page with only these: a tall spacer, a band 480px tall, set to Overflow Hidden, whose filling photograph (with
@@ -37,7 +48,8 @@ function site(): ProjectState {
   s.assets.assets.a_hero = structuredClone(HERO);
   const home = s.pages[s.site.homePageId];
   for (const id of home.rootIds) delete home.nodes[id];
-  const spacer = (id: string): ElementNode => ({ id, kind: 'element', tag: 'div', children: [], styles: { base: { minHeight: '1200px' } } }) as ElementNode;
+  const spacer = (id: string): ElementNode =>
+    ({ id, kind: 'element', tag: 'div', children: [], styles: { base: { minHeight: '1200px' } } }) as ElementNode;
   home.nodes.n_top = spacer('n_top');
   home.nodes.n_mid = spacer('n_mid');
   home.nodes.n_end = spacer('n_end');
@@ -47,7 +59,14 @@ function site(): ProjectState {
     kind: 'element',
     tag: 'section',
     children: ['n_title'],
-    styles: { base: { minHeight: '480px', overflow: 'hidden', backgroundImage: { assetId: 'a_hero', position: '50% 40%', scrim: 'rgba(0, 0, 0, 0.7)' }, parallax: 'subtle' } }
+    styles: {
+      base: {
+        minHeight: '480px',
+        overflow: 'hidden',
+        backgroundImage: { assetId: 'a_hero', position: '50% 40%', scrim: 'rgba(0, 0, 0, 0.7)' },
+        parallax: 'subtle'
+      }
+    }
   } as ElementNode;
   home.nodes.n_pic = {
     id: 'n_pic',
@@ -56,10 +75,22 @@ function site(): ProjectState {
     styles: { base: { width: '800px', aspectRatio: '16/9', objectFit: 'cover', radius: '12px', parallax: 'standard' } },
     appear: 'settle'
   } as ImageNode;
-  const loose = (id: string, parallax?: string): ImageNode => ({ id, kind: 'image', image: { assetId: 'a_hero', alt: 'The harbour' }, styles: { base: { aspectRatio: '4/3', objectFit: 'cover', ...(parallax ? { parallax } : {}) } } }) as ImageNode;
+  const loose = (id: string, parallax?: string): ImageNode =>
+    ({
+      id,
+      kind: 'image',
+      image: { assetId: 'a_hero', alt: 'The harbour' },
+      styles: { base: { aspectRatio: '4/3', objectFit: 'cover', ...(parallax ? { parallax } : {}) } }
+    }) as ImageNode;
   home.nodes.n_loose = loose('n_loose', 'subtle');
   home.nodes.n_bare = loose('n_bare');
-  home.nodes.n_stack = { id: 'n_stack', kind: 'element', tag: 'div', children: ['n_loose', 'n_bare'], styles: { base: { layout: 'stack', align: 'center' } } } as ElementNode;
+  home.nodes.n_stack = {
+    id: 'n_stack',
+    kind: 'element',
+    tag: 'div',
+    children: ['n_loose', 'n_bare'],
+    styles: { base: { layout: 'stack', align: 'center' } }
+  } as ElementNode;
   home.rootIds = ['n_top', 'n_band', 'n_mid', 'n_pic', 'n_end', 'n_stack'];
   return s;
 }
@@ -88,7 +119,8 @@ async function renderRoute(files: Map<string, string>, route: string): Promise<s
           if (id === '\0entry') return entry;
           if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
           if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
+          if (id === '\0$app/navigation')
+            return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
@@ -97,7 +129,12 @@ async function renderRoute(files: Map<string, string>, route: string): Promise<s
         }
       }
     ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
+    build: {
+      write: false,
+      ssr: true,
+      minify: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } }
+    }
   })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
   const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('The route did not bundle');
@@ -105,7 +142,10 @@ async function renderRoute(files: Map<string, string>, route: string): Promise<s
   try {
     const file = join(dir, 'route.mjs');
     writeFileSync(file, chunk.code);
-    const mod = (await import(pathToFileURL(file).href)) as { render: (c: unknown, o: { props: Record<string, unknown> }) => { body: string }; Page: unknown };
+    const mod = (await import(pathToFileURL(file).href)) as {
+      render: (c: unknown, o: { props: Record<string, unknown> }) => { body: string };
+      Page: unknown;
+    };
     return mod.render(mod.Page, { props: {} }).body.replace(/<!--[\s\S]*?-->/g, '');
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -119,7 +159,9 @@ beforeAll(async () => {
   const s = site();
   const files = generateProject(s);
   // The site's stylesheets, then each component's own styles (SoImage's frame among them), as the built site ships them.
-  const scoped = [...files].filter(([path]) => path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
+  const scoped = [...files]
+    .filter(([path]) => path.endsWith('.svelte'))
+    .map(([path, source]) => compile(source, { filename: path, generate: 'client', runes: true }).css?.code ?? '');
   css = [...['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? ''), ...scoped].join('\n');
   body = await renderRoute(files, pageFile(s.pages[s.site.homePageId]));
 }, 60_000);
@@ -186,7 +228,10 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
     const { sheet = css, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: VIEW, javaScriptEnabled: true, ...contextOptions });
     const page = await context.newPage();
-    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${sheet}</style></head><body style="margin:0"><main id="main">${body}</main></body></html>`, { waitUntil: 'domcontentloaded' });
+    await page.setContent(
+      `<!doctype html><html><head><meta charset="utf-8"><style>${sheet}</style></head><body style="margin:0"><main id="main">${body}</main></body></html>`,
+      { waitUntil: 'domcontentloaded' }
+    );
     return { page, close: () => context.close() };
   }
 
@@ -203,7 +248,9 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
 
   it('renders the framed image and the band’s layer, with no script on the page', () => {
     // The picture also settles in: its frame takes the entrance (a fade), so the picture inside never stops drifting.
-    expect(body).toMatch(/<span class="so-img so-img-frame so-px-frame so-n-n_pic[^"]*"[^>]*data-appear="settle"[^>]*>\s*<picture class="so-img-mask[^"]*">\s*(?:<source [^>]*>\s*)*<img (?![^>]*data-appear)/);
+    expect(body).toMatch(
+      /<span class="so-img so-img-frame so-px-frame so-n-n_pic[^"]*"[^>]*data-appear="settle"[^>]*>\s*<picture class="so-img-mask[^"]*">\s*(?:<source [^>]*>\s*)*<img (?![^>]*data-appear)/
+    );
     expect(body).toMatch(/<section class="so-n-n_band so-px"[^>]*><span class="so-px-layer" aria-hidden="true"><\/span>/);
     expect(body).not.toContain('<script');
   });
@@ -251,7 +298,10 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
       ['in a browser without scroll timelines', { sheet: 'unsupported' }]
     ] as const) {
       it(`keeps ${name} still and framed ${still}`, async () => {
-        const sheet = 'sheet' in options ? css.replaceAll('@supports (animation-timeline: view())', '@supports (animation-timeline: no-such-timeline())') : css;
+        const sheet =
+          'sheet' in options
+            ? css.replaceAll('@supports (animation-timeline: view())', '@supports (animation-timeline: no-such-timeline())')
+            : css;
         const { page, close } = await open({ ...('reducedMotion' in options ? { reducedMotion: options.reducedMotion } : {}), sheet });
         try {
           if ('media' in options) await page.emulateMedia({ media: 'print' });
@@ -317,7 +367,12 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
         return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>editor</title>' });
       });
       await page.goto(`${origin}/`);
-      const result = await page.evaluate<{ issues: InspectionIssue[]; checked: number; layer: string; hostImage: string }>(`new Promise((done, fail) => {
+      const result = await page.evaluate<{
+        issues: InspectionIssue[];
+        checked: number;
+        layer: string;
+        hostImage: string;
+      }>(`new Promise((done, fail) => {
         const frame = document.createElement('iframe');
         frame.name = 'so-test';
         frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');

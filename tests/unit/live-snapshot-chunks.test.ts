@@ -40,7 +40,14 @@ describe('live snapshot parts', () => {
     expect(parts.every((p) => p.bytes === Buffer.byteLength(JSON.stringify(value)))).toBe(true);
     // Each part, in the largest frame that carries one, is within the limit.
     for (const part of parts) {
-      const frame = encodeFrame('host-to-relay', { type: 'rpc:response', guestId: 'g'.repeat(64), requestId: 'r'.repeat(64), method: 'project.snapshot', ok: true, result: part });
+      const frame = encodeFrame('host-to-relay', {
+        type: 'rpc:response',
+        guestId: 'g'.repeat(64),
+        requestId: 'r'.repeat(64),
+        method: 'project.snapshot',
+        ok: true,
+        result: part
+      });
       expect(frame.ok).toBe(true);
       expect(Buffer.byteLength((frame as { frame: string }).frame)).toBeLessThanOrEqual(MAX_FRAME_BYTES);
     }

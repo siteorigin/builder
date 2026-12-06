@@ -44,13 +44,18 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {
         name: 'font-select',
         enforce: 'pre',
-        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
       }
     ],
@@ -79,7 +84,13 @@ describe.skipIf(!browserInstalled)("FontSelect's fallback for imported fonts (#1
   let page: Page;
   let errors: string[];
   const state = createStarterState('business', 'Fonts', false);
-  for (const a of [face('lora', 'Lora'), face('serif4', 'Source Serif 4', 'serif'), face('plex', 'IBM Plex Mono', 'monospace'), face('kw', 'Serif')]) state.assets.assets[a.id] = a;
+  for (const a of [
+    face('lora', 'Lora'),
+    face('serif4', 'Source Serif 4', 'serif'),
+    face('plex', 'IBM Plex Mono', 'monospace'),
+    face('kw', 'Serif')
+  ])
+    state.assets.assets[a.id] = a;
   const project = JSON.stringify(state).replace(/</g, '\\u003c');
   const theme = JSON.stringify(findTheme(state.site.themeId)).replace(/</g, '\\u003c');
 
@@ -96,7 +107,10 @@ describe.skipIf(!browserInstalled)("FontSelect's fallback for imported fonts (#1
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__stack = ${JSON.stringify(stack)}; window.__follows = ${JSON.stringify(follows)};</script><script src="/app.js"></script>` })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${project}; window.__stack = ${JSON.stringify(stack)}; window.__follows = ${JSON.stringify(follows)};</script><script src="/app.js"></script>`
+          })
     );
     await page.goto(`${SITE}/`);
     await page.locator('#font').waitFor();
@@ -114,7 +128,9 @@ describe.skipIf(!browserInstalled)("FontSelect's fallback for imported fonts (#1
 
   it('offers each imported font with a fallback of its kind, and asks for none when the kind is known', async () => {
     await open("'Source Serif 4', Georgia, 'Times New Roman', serif");
-    const values = await page.evaluate<string[][]>(`[...document.querySelectorAll('#font optgroup[label="Imported fonts"] option')].map((o) => [o.textContent, o.value])`);
+    const values = await page.evaluate<string[][]>(
+      `[...document.querySelectorAll('#font optgroup[label="Imported fonts"] option')].map((o) => [o.textContent, o.value])`
+    );
     expect(values).toEqual([
       ['IBM Plex Mono', "'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace"],
       ['Lora', "'Lora', system-ui, sans-serif"],

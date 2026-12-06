@@ -86,7 +86,11 @@ const FRAGMENT = /^[a-z][a-z0-9-]*$/;
 const ref = (id: string): JsonObject => ({ '@id': id });
 /** JSON with object keys in order, so values that differ only in key order are the same value, written the same way. */
 const canonical = (v: JsonValue): string =>
-  JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+  JSON.stringify(v, (_k, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x
+  );
 const same = (a: JsonValue, b: JsonValue) => canonical(a) === canonical(b);
 const byJson = (a: JsonValue, b: JsonValue) => (canonical(a) < canonical(b) ? -1 : canonical(a) > canonical(b) ? 1 : 0);
 const copyOf = <T extends JsonValue>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -104,7 +108,8 @@ const PUBLISHER_FRAGMENT: Record<EntityKind, string> = { Organization: 'organiza
  */
 export function graphIds(root: string, url: string, kind: EntityKind = 'Organization'): GraphIds {
   const id = (at: string, fragment: string) => {
-    if (!FRAGMENT.test(fragment)) throw new Error(`“${fragment}” is not a graph ID fragment: lowercase letters, digits and hyphens, starting with a letter.`);
+    if (!FRAGMENT.test(fragment))
+      throw new Error(`“${fragment}” is not a graph ID fragment: lowercase letters, digits and hyphens, starting with a letter.`);
     return `${at}#${fragment}`;
   };
   const publisher = id(root, PUBLISHER_FRAGMENT[kind] ?? 'organization');
@@ -147,12 +152,27 @@ export function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDoc
   const route = meta.route.toLowerCase();
   // The Home page in another language heads its language's trail: a page's own language picks it, and an entry or
   // archive page (which is in the site's language) takes the one whose address its own is inside.
-  const versions = resolver.published().filter((d) => d.subject.kind === 'page' && d.subject.pageId !== site.homePageId && isHomeVersion(state, d.subject.pageId));
+  const versions = resolver
+    .published()
+    .filter((d) => d.subject.kind === 'page' && d.subject.pageId !== site.homePageId && isHomeVersion(state, d.subject.pageId));
   const pageOf = (d: GraphDocument) => (d.subject.kind === 'page' ? d.subject.pageId : '');
-  const ofPage = () => (languageKey(meta.language) === languageKey(pageLanguage(site, home ?? {})) ? undefined : versions.find((d) => languageKey(d.language) === languageKey(meta.language)));
+  const ofPage = () =>
+    languageKey(meta.language) === languageKey(pageLanguage(site, home ?? {}))
+      ? undefined
+      : versions.find((d) => languageKey(d.language) === languageKey(meta.language));
   const inside = () => versions.filter((d) => route.startsWith(d.route.toLowerCase())).sort((a, b) => b.route.length - a.route.length)[0];
-  const local: GraphDocument | undefined = atHome ? (here === site.homePageId ? undefined : meta) : meta.subject.kind === 'page' ? ofPage() : inside();
-  const out: TrailStep[] = [local ? { name: pageName(pageOf(local)) || local.title, route: local.route } : { name: (home && pageName(home.id)) || seoText(site.name) || homeName, route: '/' }];
+  const local: GraphDocument | undefined = atHome
+    ? here === site.homePageId
+      ? undefined
+      : meta
+    : meta.subject.kind === 'page'
+      ? ofPage()
+      : inside();
+  const out: TrailStep[] = [
+    local
+      ? { name: pageName(pageOf(local)) || local.title, route: local.route }
+      : { name: (home && pageName(home.id)) || seoText(site.name) || homeName, route: '/' }
+  ];
   if (atHome) return out;
   const steps: Array<{ route: string; name: string }> = [];
   for (const doc of resolver.published()) {
@@ -174,11 +194,13 @@ export function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDoc
   // inside), and a later page of a category's or tag's archive inside its first page.
   if (meta.subject.kind === 'archive') {
     const { collectionId, term, page } = meta.subject;
-    const own = (a: ArchivePage) => a.collectionId === collectionId && (a.term === undefined || (!!term && sameTerm(a.term, term) && page > 1));
+    const own = (a: ArchivePage) =>
+      a.collectionId === collectionId && (a.term === undefined || (!!term && sameTerm(a.term, term) && page > 1));
     const outer = (a: ArchivePage) => a.collectionId !== collectionId && a.term === undefined && route.startsWith(a.route.toLowerCase());
     for (const a of archives()) {
       const r = a.route.toLowerCase();
-      if (a.page === 1 && r !== route && (own(a) || outer(a)) && !steps.some((s) => s.route.toLowerCase() === r)) steps.push({ route: a.route, name: archiveWords(state, a).name });
+      if (a.page === 1 && r !== route && (own(a) || outer(a)) && !steps.some((s) => s.route.toLowerCase() === r))
+        steps.push({ route: a.route, name: archiveWords(state, a).name });
     }
   }
   steps.sort((a, b) => a.route.length - b.route.length);
@@ -276,7 +298,12 @@ function coreNodes(state: ProjectState, resolver: SeoResolver, meta: GraphDocume
   const breadcrumb: GraphNode = {
     '@type': 'BreadcrumbList',
     '@id': ids.breadcrumb,
-    itemListElement: trail(state, resolver, meta, root).map((step, i) => ({ '@type': 'ListItem', position: i + 1, name: step.name, item: root.replace(/\/$/, '') + routeUrl(step.route) }))
+    itemListElement: trail(state, resolver, meta, root).map((step, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: step.name,
+      item: root.replace(/\/$/, '') + routeUrl(step.route)
+    }))
   };
   return [organization, website, webpage, breadcrumb];
 }
@@ -314,7 +341,9 @@ const isAbsolute = (id: string) => {
 
 /** Whether a value holds `@included` anywhere: a contributor adds those entities as nodes of its own instead. */
 const includes = (value: JsonValue): boolean =>
-  Array.isArray(value) ? value.some(includes) : !!value && typeof value === 'object' && Object.entries(value).some(([k, v]) => k === '@included' || includes(v));
+  Array.isArray(value)
+    ? value.some(includes)
+    : !!value && typeof value === 'object' && Object.entries(value).some(([k, v]) => k === '@included' || includes(v));
 
 /**
  * The connected graph for one document, with what each contributor adds. Null when the document carries no
@@ -327,16 +356,31 @@ const includes = (value: JsonValue): boolean =>
  * setting a property to a second value; a reference that is not an absolute address, or to one of the graph's own IDs
  * that no node has; and a node linked to nothing else in the graph.
  */
-export function buildSeoGraph(state: ProjectState, resolver: SeoResolver, subject: SeoSubject, contributors: readonly GraphContributor[] = []): SeoGraph | null {
+export function buildSeoGraph(
+  state: ProjectState,
+  resolver: SeoResolver,
+  subject: SeoSubject,
+  contributors: readonly GraphContributor[] = []
+): SeoGraph | null {
   return graphOf(state, resolver, resolver.resolve(subject), contributors);
 }
 
 /** The connected graph of one page of a collection's index or category archive, as buildSeoGraph builds a page's. */
-export function buildArchiveGraph(state: ProjectState, resolver: SeoResolver, meta: ArchiveSeo, contributors: readonly GraphContributor[] = []): SeoGraph | null {
+export function buildArchiveGraph(
+  state: ProjectState,
+  resolver: SeoResolver,
+  meta: ArchiveSeo,
+  contributors: readonly GraphContributor[] = []
+): SeoGraph | null {
   return graphOf(state, resolver, meta, contributors);
 }
 
-function graphOf(state: ProjectState, resolver: SeoResolver, meta: GraphDocument | null, contributors: readonly GraphContributor[]): SeoGraph | null {
+function graphOf(
+  state: ProjectState,
+  resolver: SeoResolver,
+  meta: GraphDocument | null,
+  contributors: readonly GraphContributor[]
+): SeoGraph | null {
   const base = publicUrl(state.site);
   if (!meta?.visibility.jsonLd || !meta.url || !base) return null;
   const root = `${base}/`;
@@ -377,13 +421,16 @@ function graphOf(state: ProjectState, resolver: SeoResolver, meta: GraphDocument
   for (const { id, set, add, from } of extensions) {
     const node = nodes.get(id) as JsonObject | undefined;
     if (!node) throw new Error(`Graph contributor ${from + 1} extends ${id}, which the graph does not have.`);
-    for (const k of [...Object.keys(set ?? {}), ...Object.keys(add ?? {})]) if (k === '@id' || k === '@context') throw new Error(`Graph contributor ${from + 1} tried to change ${k} of ${id}.`);
-    if (includes(set ?? {}) || includes(add ?? {})) throw new Error(`Graph contributor ${from + 1} extends ${id} with @included entities: add them as nodes of their own.`);
+    for (const k of [...Object.keys(set ?? {}), ...Object.keys(add ?? {})])
+      if (k === '@id' || k === '@context') throw new Error(`Graph contributor ${from + 1} tried to change ${k} of ${id}.`);
+    if (includes(set ?? {}) || includes(add ?? {}))
+      throw new Error(`Graph contributor ${from + 1} extends ${id} with @included entities: add them as nodes of their own.`);
     for (const [k, v] of Object.entries(set ?? {})) {
       const pending = sets.get(node) ?? new Map<string, JsonValue>();
       sets.set(node, pending);
       const had = pending.has(k) ? pending.get(k)! : node[k];
-      if (had !== undefined && !same(had, v)) throw new Error(`Graph contributor ${from + 1} sets ${k} of ${id}, which already has another value.`);
+      if (had !== undefined && !same(had, v))
+        throw new Error(`Graph contributor ${from + 1} sets ${k} of ${id}, which already has another value.`);
       pending.set(k, ordered(v));
     }
     for (const [k, v] of Object.entries(add ?? {})) {
@@ -405,12 +452,16 @@ function graphOf(state: ProjectState, resolver: SeoResolver, meta: GraphDocument
   const graph = [...core, ...added.sort((a, b) => (a['@id'] < b['@id'] ? -1 : a['@id'] > b['@id'] ? 1 : 0))];
   // References are absolute addresses, and one to an ID of this graph names a node it has (or one described in place).
   // An entity is described once: in place in one spot, or as a node of the graph that others refer to.
-  const said = graph.map((node) => ({ id: node['@id'], ...mentions(Object.fromEntries(Object.entries(node).filter(([k]) => k !== '@id'))) }));
+  const said = graph.map((node) => ({
+    id: node['@id'],
+    ...mentions(Object.fromEntries(Object.entries(node).filter(([k]) => k !== '@id')))
+  }));
   const inline = new Map<string, string>();
   for (const { id, inline: described } of said)
     for (const x of described) {
       if (!isAbsolute(x)) throw new Error(`${id} describes ${x}, which is not an absolute address.`);
-      if (local(x) && !own(x)) throw new Error(`${id} describes ${x}, which is not an ID of this site or document: make it with ids.site or ids.page.`);
+      if (local(x) && !own(x))
+        throw new Error(`${id} describes ${x}, which is not an ID of this site or document: make it with ids.site or ids.page.`);
       if (nodes.has(x)) throw new Error(`${id} describes ${x} in place, which the graph already has: refer to it instead.`);
       if (inline.has(x)) throw new Error(`${id} describes ${x}, which ${inline.get(x)} describes too: describe it once and refer to it.`);
       inline.set(x, id);
@@ -424,13 +475,23 @@ function graphOf(state: ProjectState, resolver: SeoResolver, meta: GraphDocument
   // entities nodes describe in place, which are linked to the node that holds them.
   const links = new Map<string, Set<string>>();
   const link = (a: string, b: string) => {
-    for (const [x, y] of [[a, b], [b, a]]) (links.get(x) ?? links.set(x, new Set()).get(x)!).add(y);
+    for (const [x, y] of [
+      [a, b],
+      [b, a]
+    ])
+      (links.get(x) ?? links.set(x, new Set()).get(x)!).add(y);
   };
   // Only the graph's own entities link nodes: two nodes naming the same address elsewhere are not linked by it.
-  for (const { id, refs, inline: described } of said) for (const x of [...refs, ...described]) if (nodes.has(x) || inline.has(x)) link(id, x);
+  for (const { id, refs, inline: described } of said)
+    for (const x of [...refs, ...described]) if (nodes.has(x) || inline.has(x)) link(id, x);
   const reached = new Set(core.map((n) => n['@id']));
-  for (const queue = [...reached]; queue.length; ) for (const next of links.get(queue.pop()!) ?? []) if (!reached.has(next) && reached.add(next)) queue.push(next);
-  for (const node of added) if (!reached.has(node['@id'])) throw new Error(`${node['@id']} is linked to nothing else in the graph: refer to it, or have it refer to one of the graph's entities.`);
+  for (const queue = [...reached]; queue.length;)
+    for (const next of links.get(queue.pop()!) ?? []) if (!reached.has(next) && reached.add(next)) queue.push(next);
+  for (const node of added)
+    if (!reached.has(node['@id']))
+      throw new Error(
+        `${node['@id']} is linked to nothing else in the graph: refer to it, or have it refer to one of the graph's entities.`
+      );
   return { '@context': SCHEMA_CONTEXT, '@graph': graph };
 }
 

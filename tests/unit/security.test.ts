@@ -47,9 +47,40 @@ describe('preview server policy', () => {
     const dir = tmp();
     const denied = (_d: string, abs: string) => deny(abs);
     const deny = await denier(dir);
-    for (const f of ['.siteorigin/history/blobs/abc.json', '.siteorigin/lock.json', '.env', '.env.local', '.dev.vars', '.dev.vars.production', 'worker/.dev.vars', '.wrangler/state/v3/kv.bin', 'worker/.wrangler/tmp/bundle.js', 'server.key', 'cert.pem', 'id.p12', '.git/config', '.npmrc', '.yarnrc.yml', 'siteorigin/brief.json', 'siteorigin/brief.json~', 'siteorigin/.brief.json.swp', 'siteorigin/#brief.json#', 'siteorigin/brief.json.bak'])
+    for (const f of [
+      '.siteorigin/history/blobs/abc.json',
+      '.siteorigin/lock.json',
+      '.env',
+      '.env.local',
+      '.dev.vars',
+      '.dev.vars.production',
+      'worker/.dev.vars',
+      '.wrangler/state/v3/kv.bin',
+      'worker/.wrangler/tmp/bundle.js',
+      'server.key',
+      'cert.pem',
+      'id.p12',
+      '.git/config',
+      '.npmrc',
+      '.yarnrc.yml',
+      'siteorigin/brief.json',
+      'siteorigin/brief.json~',
+      'siteorigin/.brief.json.swp',
+      'siteorigin/#brief.json#',
+      'siteorigin/brief.json.bak'
+    ])
       expect(denied(dir, `${dir}/${f}`), f).toBe(true);
-    for (const f of ['src/routes/+page.svelte', 'functions/api/hello.ts', 'wrangler.toml', 'wrangler.jsonc', 'static/assets/logo.png', 'siteorigin/site.json', 'siteorigin/client-brief.json', 'src/lib/siteorigin/client-brief.json']) expect(denied(dir, `${dir}/${f}`), f).toBe(false);
+    for (const f of [
+      'src/routes/+page.svelte',
+      'functions/api/hello.ts',
+      'wrangler.toml',
+      'wrangler.jsonc',
+      'static/assets/logo.png',
+      'siteorigin/site.json',
+      'siteorigin/client-brief.json',
+      'src/lib/siteorigin/client-brief.json'
+    ])
+      expect(denied(dir, `${dir}/${f}`), f).toBe(false);
     expect(previewFsPolicy(dir)).toMatchObject({ strict: true, allow: [dir] });
   });
 
@@ -102,7 +133,12 @@ describe('preview server policy', () => {
     mkdirSync(join(root, 'public'));
     writeFileSync(join(root, 'public', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
     writeFileSync(join(root, 'index.html'), '<!doctype html><title>x</title>');
-    type Res = { setHeader(k: string, v: string): void; removeHeader(k: string): void; writeHead(s: number, h?: Record<string, string>): void; end(b: string): void };
+    type Res = {
+      setHeader(k: string, v: string): void;
+      removeHeader(k: string): void;
+      writeHead(s: number, h?: Record<string, string>): void;
+      end(b: string): void;
+    };
     // Like SvelteKit's asset server: registered first, answers static files itself and never calls next().
     // And pages that set a content policy of their own, the two ways a response can.
     const project = {
@@ -140,15 +176,33 @@ describe('preview server policy', () => {
         });
       }
     };
-    const server = await createServer({ root, configFile: false, logLevel: 'silent', appType: 'mpa', publicDir: 'public', plugins: [project, framePolicyPlugin('frame-ancestors app://editor')], server: { host: '127.0.0.1', port: 0, ws: false } });
+    const server = await createServer({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      appType: 'mpa',
+      publicDir: 'public',
+      plugins: [project, framePolicyPlugin('frame-ancestors app://editor')],
+      server: { host: '127.0.0.1', port: 0, ws: false }
+    });
     try {
       await server.listen();
       const { port } = server.httpServer!.address() as { port: number };
       const get = async (path: string) => {
         const res = await fetch(`http://127.0.0.1:${port}${path}`);
-        return { status: res.status, body: await res.text(), csp: res.headers.get('content-security-policy'), oac: res.headers.get('origin-agent-cluster') };
+        return {
+          status: res.status,
+          body: await res.text(),
+          csp: res.headers.get('content-security-policy'),
+          oac: res.headers.get('origin-agent-cluster')
+        };
       };
-      const expected: Array<[string, number, string]> = [['/early.txt', 200, 'early'], ['/logo.svg', 200, '<svg'], ['/index.html', 200, '<title>x</title>'], ['/missing', 404, '']];
+      const expected: Array<[string, number, string]> = [
+        ['/early.txt', 200, 'early'],
+        ['/logo.svg', 200, '<svg'],
+        ['/index.html', 200, '<title>x</title>'],
+        ['/missing', 404, '']
+      ];
       for (const [path, status, body] of expected) {
         const r = await get(path);
         // Every response, so every page the preview serves asks for a renderer of its own origin (#1808).

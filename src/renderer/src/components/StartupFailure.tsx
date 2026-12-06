@@ -99,7 +99,10 @@ export function CatalogueFailed({ message }: { message: string }) {
       }
     >
       <p className="failure-safe">Your projects are safe.</p>
-      <p>SiteOrigin Builder could not read its list of themes, so it cannot show the editor. Reload to try reading the list again. If that does not work, quit and open SiteOrigin Builder again.</p>
+      <p>
+        SiteOrigin Builder could not read its list of themes, so it cannot show the editor. Reload to try reading the list again. If that
+        does not work, quit and open SiteOrigin Builder again.
+      </p>
     </FailureScreen>
   );
 }

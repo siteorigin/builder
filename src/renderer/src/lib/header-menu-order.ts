@@ -11,11 +11,16 @@ export type HeaderMenuOrder = 'own' | 'follow';
 
 export const HEADER_MENU_ORDERS: ReadonlyArray<{ value: HeaderMenuOrder; label: string; hint: string }> = [
   { value: 'own', label: 'Own order', hint: 'The menu keeps the order you give it. Moving a page in Pages leaves it as it is.' },
-  { value: 'follow', label: 'Follow page order', hint: 'Links to pages stay in the same order as Pages, and move with them. Other links and submenus keep their places.' }
+  {
+    value: 'follow',
+    label: 'Follow page order',
+    hint: 'Links to pages stay in the same order as Pages, and move with them. Other links and submenus keep their places.'
+  }
 ];
 
 /** Why a menu that follows the pages offers no move of its own. */
-export const FOLLOWING_MOVE_NOTE = 'Links to pages follow the order in Pages, and other links and submenus keep their places. To move a link here, choose Own order.';
+export const FOLLOWING_MOVE_NOTE =
+  'Links to pages follow the order in Pages, and other links and submenus keep their places. To move a link here, choose Own order.';
 
 /**
  * Choose the header menu's order. Following the pages when the menu's page links are in another order first shows
@@ -49,7 +54,12 @@ export async function setHeaderMenuOrder(mode: HeaderMenuOrder): Promise<boolean
   const label = mode === 'follow' ? 'Header menu follows page order' : 'Header menu keeps its own order';
   // Following is decided on the menu as it was read (shown, or already in order): a project that has changed since is
   // chosen again, so a reorder still saving never moves the menu unseen.
-  const r = await commitOps([{ type: 'site.update', headerMenuOrder: mode }], label, undefined, mode === 'follow' ? now.revision : undefined);
+  const r = await commitOps(
+    [{ type: 'site.update', headerMenuOrder: mode }],
+    label,
+    undefined,
+    mode === 'follow' ? now.revision : undefined
+  );
   if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return false;
   toast(
     mode === 'follow'

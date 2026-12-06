@@ -69,7 +69,10 @@ async function shot(state, check, { themes = BOTH, area = 'dock', keepPointer = 
     await setTheme(theme);
     if (!keepPointer) await win.mouse.move(W / 2, 140);
     await pause(200);
-    const visible = await check.first().isVisible().catch(() => false);
+    const visible = await check
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!visible) await win.screenshot({ path: join(OUT, `${state}--${theme}.failed.jpg`), type: 'jpeg' });
     if (!visible) throw new Error(`state "${state}" (${theme}) did not render its check; refusing to write`);
     const path = join(OUT, `${state}--${theme}.png`);
@@ -88,10 +91,31 @@ await app.evaluate(({ ipcMain, BrowserWindow }) => {
   globalThis.__joinAi = null;
   globalThis.__joinSend = send;
   globalThis.__aiSent = [];
-  for (const ch of ['remote:join', 'remote:leave', 'remote:state', 'remote:snapshot', 'remote:presence', 'remote:apply', 'remote:ai', 'remote:aiSend', 'remote:aiStop', 'remote:aiAnswer', 'remote:notes']) ipcMain.removeHandler(ch);
+  for (const ch of [
+    'remote:join',
+    'remote:leave',
+    'remote:state',
+    'remote:snapshot',
+    'remote:presence',
+    'remote:apply',
+    'remote:ai',
+    'remote:aiSend',
+    'remote:aiStop',
+    'remote:aiAnswer',
+    'remote:notes'
+  ])
+    ipcMain.removeHandler(ch);
   ipcMain.handle('remote:state', () => globalThis.__joinState);
   ipcMain.handle('remote:join', (_e, opts) => {
-    globalThis.__joinState = { phase: 'joining', joinId: `join-${Date.now()}`, relayUrl: 'https://siteorigin.link', roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe', displayName: opts.displayName, hostConnected: false, reconnecting: false };
+    globalThis.__joinState = {
+      phase: 'joining',
+      joinId: `join-${Date.now()}`,
+      relayUrl: 'https://siteorigin.link',
+      roomId: 'r7kq2mxa9pzt4hn8wbc3vdfe',
+      displayName: opts.displayName,
+      hostConnected: false,
+      reconnecting: false
+    };
     send('remote:state', globalThis.__joinState);
     return { ok: true, state: globalThis.__joinState };
   });
@@ -129,10 +153,13 @@ async function remote(patch) {
 
 /** This guest's requests to the host's AI, as the main process sends them. */
 async function ai(access, turns = [], activeRunId = null) {
-  await app.evaluate((_m, next) => {
-    globalThis.__joinAi = { joinId: globalThis.__joinState.joinId, ...next };
-    globalThis.__joinSend('remote:ai', globalThis.__joinAi);
-  }, { access, turns, activeRunId });
+  await app.evaluate(
+    (_m, next) => {
+      globalThis.__joinAi = { joinId: globalThis.__joinState.joinId, ...next };
+      globalThis.__joinSend('remote:ai', globalThis.__joinAi);
+    },
+    { access, turns, activeRunId }
+  );
   await pause(350);
 }
 
@@ -160,7 +187,10 @@ const admitted = () => ({
 
 // ---- A project of this computer's: its documents stand in for the host's ----
 const sites = join(WORK, 'sites');
-await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }), sites);
+await win.evaluate(
+  (dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: false }),
+  sites
+);
 await win.waitForSelector('.editor');
 await pause(2500);
 const hostState = await win.evaluate(async () => (await window.builder.project.snapshot()).state);
@@ -169,7 +199,10 @@ await win.waitForSelector('.welcome');
 await pause(600);
 
 // ---- Join as a collaborator and open the AI panel ----
-await app.evaluate((_m, state) => (globalThis.__joinHost = { revision: 1, state, readOnly: false, aiBusy: false, runtime: { state: 'starting' } }), hostState);
+await app.evaluate(
+  (_m, state) => (globalThis.__joinHost = { revision: 1, state, readOnly: false, aiBusy: false, runtime: { state: 'starting' } }),
+  hostState
+);
 await win.evaluate(() => window.dispatchEvent(new CustomEvent('builder-command', { detail: 'join-live' })));
 await win.locator('.modal .join-live').waitFor();
 {
@@ -206,7 +239,11 @@ const EDIT = {
   status: 'completed',
   activities: [done('Reading Home'), done('Updating content'), done('Checking Home at phone width')],
   question: null,
-  result: { status: 'completed', summary: '', changes: [{ label: 'Changed the Split hero’s heading' }, { label: 'Shortened the Split hero’s intro text' }] }
+  result: {
+    status: 'completed',
+    summary: '',
+    changes: [{ label: 'Changed the Split hero’s heading' }, { label: 'Shortened the Split hero’s intro text' }]
+  }
 };
 const ASKED = {
   runId: 'r2',
@@ -228,7 +265,12 @@ const SETUP = {
   status: 'failed',
   activities: [],
   question: null,
-  result: { status: 'failed', summary: 'The host’s AI isn’t set up to take this request right now. Ask the host to check their AI settings.', changes: [], setupFailure: true }
+  result: {
+    status: 'failed',
+    summary: 'The host’s AI isn’t set up to take this request right now. Ask the host to check their AI settings.',
+    changes: [],
+    setupFailure: true
+  }
 };
 const STOPPED = {
   runId: 'r4',
@@ -255,9 +297,24 @@ const ASKING = {
   reply: '',
   status: 'awaiting-input',
   activities: [done('Reading Home'), done('Inspecting the selected element')],
-  question: { id: 'q1', text: 'This needs a change to the site’s button styles, which every page uses. Allow changes across the whole site?', choices: ['Yes, allow changes across the whole site', 'No, only change the selection'], widen: true }
+  question: {
+    id: 'q1',
+    text: 'This needs a change to the site’s button styles, which every page uses. Allow changes across the whole site?',
+    choices: ['Yes, allow changes across the whole site', 'No, only change the selection'],
+    widen: true
+  }
 };
-const WIDENED = { ...WORKING, widened: true, reply: '', answers: [{ question: ASKING.question.text, answer: 'Yes, allow changes across the whole site' }], activities: [done('Reading Home'), done('Inspecting the selected element'), { label: 'Updating the site’s button styles', status: 'running' }] };
+const WIDENED = {
+  ...WORKING,
+  widened: true,
+  reply: '',
+  answers: [{ question: ASKING.question.text, answer: 'Yes, allow changes across the whole site' }],
+  activities: [
+    done('Reading Home'),
+    done('Inspecting the selected element'),
+    { label: 'Updating the site’s button styles', status: 'running' }
+  ]
+};
 
 // ---- 1. AI off ----
 await ai({ allowed: false, turnsLeft: null });
@@ -300,7 +357,11 @@ if (await scopeButton.isVisible().catch(() => false)) {
   await shot('draft-site', panel.locator('.scope-chip.site'));
   await box.fill('');
   await scopeButton.click();
-  await win.locator('[role="menu"]').last().getByRole('menuitemradio', { name: /This page/ }).click();
+  await win
+    .locator('[role="menu"]')
+    .last()
+    .getByRole('menuitemradio', { name: /This page/ })
+    .click();
   await pause(250);
 } else skipped.push('scope-menu', 'draft-site');
 
@@ -370,7 +431,9 @@ if (sent.length) console.log('requests sent during the capture:', JSON.stringify
 await app.close();
 rmSync(WORK, { recursive: true, force: true });
 const files = readdirSync(OUT).filter((f) => f.endsWith('.png'));
-console.log(`wrote ${written.length} captures (${files.length} PNGs in ${OUT})${skipped.length ? `; not on this panel: ${skipped.join(', ')}` : ''}`);
+console.log(
+  `wrote ${written.length} captures (${files.length} PNGs in ${OUT})${skipped.length ? `; not on this panel: ${skipped.join(', ')}` : ''}`
+);
 if (errors.length) {
   console.error('page errors:\n' + errors.join('\n'));
   process.exit(1);

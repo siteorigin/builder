@@ -48,8 +48,40 @@ const PLUGIN_KEYS =
 export type CustomFieldType = 'string' | 'number' | 'boolean' | 'date' | 'link';
 
 /** The words a credential's key holds, alone or as a pair: a key with one is never offered, even when it is a field. */
-const SECRET_WORDS = new Set(['token', 'tokens', 'secret', 'secrets', 'password', 'passwords', 'passwd', 'passphrase', 'pass', 'pwd', 'pw', 'auth', 'oauth', 'apikey', 'jwt', 'bearer', 'credential', 'credentials', 'licensekey', 'privatekey', 'accesskey', 'secretkey']);
-const SECRET_PAIRS = new Set(['api key', 'app key', 'license key', 'licence key', 'private key', 'access key', 'signing key', 'client secret']);
+const SECRET_WORDS = new Set([
+  'token',
+  'tokens',
+  'secret',
+  'secrets',
+  'password',
+  'passwords',
+  'passwd',
+  'passphrase',
+  'pass',
+  'pwd',
+  'pw',
+  'auth',
+  'oauth',
+  'apikey',
+  'jwt',
+  'bearer',
+  'credential',
+  'credentials',
+  'licensekey',
+  'privatekey',
+  'accesskey',
+  'secretkey'
+]);
+const SECRET_PAIRS = new Set([
+  'api key',
+  'app key',
+  'license key',
+  'licence key',
+  'private key',
+  'access key',
+  'signing key',
+  'client secret'
+]);
 
 /**
  * Whether `key` names a credential (`stripe_api_key`, `oauthAccessToken`, `JWTToken`, `db_pass`), by its words, split at
@@ -88,7 +120,10 @@ export function keptFieldMeta(meta: PostMeta, acf: ReadonlyMap<string, AcfField>
 /** What the review keeps of an `acf-field` item's settings: its type, all customFieldsOf reads of them. */
 export function acfSettingsKept(content: string): string {
   const settings = phpUnserialize(content.slice(0, 100_000));
-  const type = settings && typeof settings === 'object' && !Array.isArray(settings) && typeof settings.type === 'string' ? settings.type.slice(0, 40) : '';
+  const type =
+    settings && typeof settings === 'object' && !Array.isArray(settings) && typeof settings.type === 'string'
+      ? settings.type.slice(0, 40)
+      : '';
   return type ? `a:1:{s:4:"type";s:${new TextEncoder().encode(type).length}:"${type}";}` : '';
 }
 
@@ -121,7 +156,8 @@ const ACF_CONTAINERS = new Set(['repeater', 'flexible_content', 'group', 'clone'
 export function acfFieldOf(item: WordPressItem, fieldIds: ReadonlySet<string>): [string, AcfField] | null {
   if (item.type !== 'acf-field' || !/^field_[A-Za-z0-9]+$/.test(item.slug)) return null;
   const settings = phpUnserialize(item.content.slice(0, 100_000));
-  const type = settings && typeof settings === 'object' && !Array.isArray(settings) && typeof settings.type === 'string' ? settings.type : '';
+  const type =
+    settings && typeof settings === 'object' && !Array.isArray(settings) && typeof settings.type === 'string' ? settings.type : '';
   if (!type) return null;
   return [item.slug, { type, label: item.title.replace(/\s+/g, ' ').trim().slice(0, 80), nested: fieldIds.has(item.parent) }];
 }
@@ -177,13 +213,15 @@ export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField
   }
   // Only keys some row of it was found under: a count alone is a number.
   const rows = new Set<string>();
-  for (const key of meta.keys()) for (const m of key.matchAll(/(?=_(\d+)_.)/g)) if (rowOf(key, key.slice(0, m.index), Number(m[1]))) rows.add(key.slice(0, m.index));
+  for (const key of meta.keys())
+    for (const m of key.matchAll(/(?=_(\d+)_.)/g)) if (rowOf(key, key.slice(0, m.index), Number(m[1]))) rows.add(key.slice(0, m.index));
   const inside = (key: string) => {
     // Under a container: the key itself, or any `_` in it closing one's name (keys are short; containers can be many).
     if (containers.has(key)) return true;
     for (let at = key.indexOf('_'); at > 0; at = key.indexOf('_', at + 1)) if (containers.has(key.slice(0, at))) return true;
     if (rows.has(key)) return true;
-    for (const m of key.matchAll(/(?=_(\d+)_.)/g)) if (rows.has(key.slice(0, m.index)) && rowOf(key, key.slice(0, m.index), Number(m[1]))) return true;
+    for (const m of key.matchAll(/(?=_(\d+)_.)/g))
+      if (rows.has(key.slice(0, m.index)) && rowOf(key, key.slice(0, m.index), Number(m[1]))) return true;
     return false;
   };
   const out: SourceFields = {};

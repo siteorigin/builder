@@ -213,7 +213,11 @@ interface FactProps {
  * only its own fact, so an edit landing after the page became another type is refused, never turning it back.
  * Returns the field's control and what to say under it, for a Field or a group to place.
  */
-function useFact({ pageId, type, fact, stored, saved, set }: FactProps, ariaLabel?: string, opts: { unit?: string; describe?: boolean } = {}) {
+function useFact(
+  { pageId, type, fact, stored, saved, set }: FactProps,
+  ariaLabel?: string,
+  opts: { unit?: string; describe?: boolean } = {}
+) {
   const { label, wrap } = FACT_FIELDS[fact];
   const value = factText(stored[fact]);
   const [problem, setProblem] = useState<DraftProblem | null>(null);
@@ -256,7 +260,11 @@ function useFact({ pageId, type, fact, stored, saved, set }: FactProps, ariaLabe
     return set({ [fact]: c.value } as StructuredDataPatch, `Change ${(fact === 'price' ? 'price' : label).toLowerCase()}`);
   };
   const fix = suggestion ? (
-    <button type="button" className="link-btn field-fix" onClick={() => (problem ? handle.current?.commit(suggestion) : repairWith(suggestion))}>
+    <button
+      type="button"
+      className="link-btn field-fix"
+      onClick={() => (problem ? handle.current?.commit(suggestion) : repairWith(suggestion))}
+    >
       Use {suggestion}
       {opts.unit ? ` ${opts.unit}` : ''}
     </button>
@@ -459,7 +467,11 @@ function EventDate(props: {
   const unreadable = !parts && (
     <span>
       The saved {noun} <bdi>“{factText(raw)}”</bdi> isn’t a date. Choose the date again.
-      <button type="button" className="link-btn field-fix" onClick={() => void set({ [fact]: '' } as StructuredDataPatch, `Clear event ${noun}`)}>
+      <button
+        type="button"
+        className="link-btn field-fix"
+        onClick={() => void set({ [fact]: '' } as StructuredDataPatch, `Clear event ${noun}`)}
+      >
         Clear it
       </button>
     </span>
@@ -536,7 +548,13 @@ function offsetWords(o: string): string {
 }
 
 /** An event's when and where: its start and end, the time zone their times are in, and its location. */
-function EventFields(props: Omit<FactProps, 'fact' | 'saved'> & { found: StructuredInspection; availabilityField: ReactNode; savedProblem: (fact: StructuredFact) => string | undefined }) {
+function EventFields(
+  props: Omit<FactProps, 'fact' | 'saved'> & {
+    found: StructuredInspection;
+    availabilityField: ReactNode;
+    savedProblem: (fact: StructuredFact) => string | undefined;
+  }
+) {
   const { stored, set, found, availabilityField, savedProblem } = props;
   const problem = (fact: StructuredFact) => found.issues.find((i) => i.field === fact && !i.blocking)?.message;
   const start = problem('startDate') ? null : eventParts(found.facts.startDate ?? '');
@@ -567,7 +585,17 @@ function EventFields(props: Omit<FactProps, 'fact' | 'saved'> & { found: Structu
         <div className="sd-group-head" id="page-structured-when">
           When
         </div>
-        <EventDate pageId={props.pageId} fact="startDate" raw={stored.startDate} value={found.facts.startDate} problem={problem('startDate')} zone={endZone ?? ''} set={set} required hint="Leave the time empty for an all-day event." />
+        <EventDate
+          pageId={props.pageId}
+          fact="startDate"
+          raw={stored.startDate}
+          value={found.facts.startDate}
+          problem={problem('startDate')}
+          zone={endZone ?? ''}
+          set={set}
+          required
+          hint="Leave the time empty for an all-day event."
+        />
         <EventDate
           pageId={props.pageId}
           fact="endDate"
@@ -585,7 +613,12 @@ function EventFields(props: Omit<FactProps, 'fact' | 'saved'> & { found: Structu
         />
         {(startZone !== undefined || endZone !== undefined) && (
           <Field label="Time zone" hint={zoneHint}>
-            <select id="page-structured-zone" className="select" value={zone} onChange={(e) => !e.target.value.startsWith(':') && changeZone(e.target.value)}>
+            <select
+              id="page-structured-zone"
+              className="select"
+              value={zone}
+              onChange={(e) => !e.target.value.startsWith(':') && changeZone(e.target.value)}
+            >
               {mixed && (
                 <option value=":mixed" disabled>
                   {`Start ${offsetLabel(startZone)}, end ${offsetLabel(endZone)}`}
@@ -620,7 +653,14 @@ function EventFields(props: Omit<FactProps, 'fact' | 'saved'> & { found: Structu
           Tickets
         </div>
         <p className="field-hint sd-group-hint">Optional. Search engines show a ticketed event’s price and where to book.</p>
-        <PriceGroup key="Event:price" {...props} currency={found.facts.currency} optional savedPrice={savedProblem('price')} savedCurrency={savedProblem('currency')} />
+        <PriceGroup
+          key="Event:price"
+          {...props}
+          currency={found.facts.currency}
+          optional
+          savedPrice={savedProblem('price')}
+          savedCurrency={savedProblem('currency')}
+        />
         {availabilityField}
         <FactField key="Event:offerUrl" {...props} fact="offerUrl" saved={savedProblem('offerUrl')} />
       </div>
@@ -654,7 +694,13 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
   const noAddress = useStore((s) => !!s.snapshot && !publicUrl(s.snapshot.state.site));
   // A draft is left out of the export altogether, so nothing it says reaches search engines yet either.
   const draft = useStore((s) => !!s.snapshot && isDraftPage(s.snapshot.state, page));
-  const held = draft ? 'Draft · left out of the export' : noAddress ? 'Needs the site’s public URL' : page.seo?.noindex ? 'Hidden from search engines' : null;
+  const held = draft
+    ? 'Draft · left out of the export'
+    : noAddress
+      ? 'Needs the site’s public URL'
+      : page.seo?.noindex
+        ? 'Hidden from search engines'
+        : null;
   const raw: unknown = page.seo && typeof page.seo === 'object' ? page.seo.structuredData : undefined;
   const found = inspectPageStructuredData(raw);
   const stored = isRecord(raw) ? raw : {};
@@ -665,7 +711,9 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
   const set: SetFact = (patch, label) => upd({ structuredData: patch }, label);
   const facts = type === 'WebPage' ? [] : STRUCTURED_FACTS[type];
   // What another type would remove: this type's saved facts, or whatever was saved beside a type the editor doesn't know.
-  const removes = unusable ? Object.keys(stored).some((k) => k !== 'type' && written(stored, k as StructuredFact)) : facts.some((k) => written(stored, k));
+  const removes = unusable
+    ? Object.keys(stored).some((k) => k !== 'type' && written(stored, k as StructuredFact))
+    : facts.some((k) => written(stored, k));
   const savedProblem = (fact: StructuredFact) => found.issues.find((i) => i.field === fact && !i.blocking)?.message;
   // As the website reads it; one saved that can't be used is shown as itself, so choosing Not stated clears it.
   const badAvailability = found.issues.find((i) => i.field === 'availability');
@@ -695,7 +743,14 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
         )
       }
     >
-      <select id="page-structured-availability" className="select" value={availability} onChange={(e) => !e.target.value.startsWith(':') && set({ availability: e.target.value as ProductAvailability | '' }, 'Change availability')}>
+      <select
+        id="page-structured-availability"
+        className="select"
+        value={availability}
+        onChange={(e) =>
+          !e.target.value.startsWith(':') && set({ availability: e.target.value as ProductAvailability | '' }, 'Change availability')
+        }
+      >
         {badAvailability && (
           <option value=":saved" disabled>
             {factText(stored.availability)}
@@ -713,7 +768,13 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
 
   const { add, fix } = needs(stored, found.issues);
   // Saved details the website leaves out while the rest are included.
-  const left = [...new Set(found.issues.filter((i) => !i.blocking && i.field !== 'type').map((i) => FIXES[i.field] ?? STRUCTURED_FACT_LABELS[i.field as StructuredFact].toLowerCase()))];
+  const left = [
+    ...new Set(
+      found.issues
+        .filter((i) => !i.blocking && i.field !== 'type')
+        .map((i) => FIXES[i.field] ?? STRUCTURED_FACT_LABELS[i.field as StructuredFact].toLowerCase())
+    )
+  ];
   // How many details stand between the page and its structured data: each is marked at its own field below.
   const need = add.length + new Set(fix.map((i) => i.field)).size;
   const status: ReactNode =
@@ -743,7 +804,14 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
     ) : (
       <span className="sd-status" data-structured-missing>
         <CircleDashed aria-hidden="true" />
-        <span>Not included yet · {add.length === 1 && !fix.length ? `add ${NEEDS[add[0].field] ?? add[0].message}` : need ? `${need} ${need === 1 ? 'detail' : 'details'} to add or correct below` : 'correct the details below'}</span>
+        <span>
+          Not included yet ·{' '}
+          {add.length === 1 && !fix.length
+            ? `add ${NEEDS[add[0].field] ?? add[0].message}`
+            : need
+              ? `${need} ${need === 1 ? 'detail' : 'details'} to add or correct below`
+              : 'correct the details below'}
+        </span>
       </span>
     );
 
@@ -807,12 +875,20 @@ export function StructuredDataFields({ page, upd }: { page: PageDoc; upd: Upd })
       )}
       {type === 'Product' && (
         <>
-          <PriceGroup key="Product:price" {...common} currency={found.facts.currency} savedPrice={savedProblem('price')} savedCurrency={savedProblem('currency')} />
+          <PriceGroup
+            key="Product:price"
+            {...common}
+            currency={found.facts.currency}
+            savedPrice={savedProblem('price')}
+            savedCurrency={savedProblem('currency')}
+          />
           {availabilityField}
           <FactField key="Product:offerUrl" {...common} fact="offerUrl" saved={savedProblem('offerUrl')} />
         </>
       )}
-      {type === 'Event' && <EventFields key="Event" {...common} found={found} availabilityField={availabilityField} savedProblem={savedProblem} />}
+      {type === 'Event' && (
+        <EventFields key="Event" {...common} found={found} availabilityField={availabilityField} savedProblem={savedProblem} />
+      )}
     </div>
   );
 }

@@ -158,7 +158,10 @@ await findFolder({ paths: [moved] });
 await trustPrompt().waitFor();
 assert.match(await trustPrompt().innerText(), /Mill Road/);
 // Made on this computer and only moved: the reason covers a new folder, not only another computer (#809).
-assert.match(await trustPrompt().innerText(), /hasn’t opened this project from this folder before\. It may have come from another computer, or been moved or copied here\./);
+assert.match(
+  await trustPrompt().innerText(),
+  /hasn’t opened this project from this folder before\. It may have come from another computer, or been moved or copied here\./
+);
 await trustPrompt().getByRole('button', { name: 'Cancel' }).click();
 await trustPrompt().waitFor({ state: 'detached' });
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');
@@ -233,7 +236,9 @@ assert.deepEqual(await listed(), [
 ]);
 assert.equal(await tipOver(win.locator('.recent-card').first()), `Mill Road\n${archived}`);
 assert.equal(await tipOver(missingCard().locator('.recent-card')), `Mill Road\n${other}`);
-await missingCard().getByRole('button', { name: /^Remove Mill Road.* from recent projects$/ }).click();
+await missingCard()
+  .getByRole('button', { name: /^Remove Mill Road.* from recent projects$/ })
+  .click();
 await eventually(async () => assert.deepEqual(await listed(), [[archived, false]]));
 await eventually(async () => assert.equal(await missingCard().count(), 0, 'the missing card is gone'));
 assert.equal(await win.locator('.recent-card').count(), 1);

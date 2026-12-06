@@ -61,9 +61,12 @@ function failureReason(e: unknown, projectDir: string): { what: string; fix?: st
 export function saveFailureMessage(e: unknown, projectDir: string, kind: WriteFailure): string {
   const why = failureReason(e, projectDir);
   const then = (rest: string) => (why.fix ? `${why.fix}, then ${rest}` : rest.charAt(0).toUpperCase() + rest.slice(1));
-  if (kind === 'unfinished') return `That change is not saved yet: ${why.what}. ${then('choose Retry in Project health to finish saving it.')}`;
-  if (kind === 'landed') return `That change is saved, but saving did not finish: ${why.what}. ${then('choose Retry in Project health to finish.')}`;
-  if (kind === 'blocked') return `That change could not be saved: ${why.what}. ${then('choose Retry in Project health, and save this change again.')}`;
+  if (kind === 'unfinished')
+    return `That change is not saved yet: ${why.what}. ${then('choose Retry in Project health to finish saving it.')}`;
+  if (kind === 'landed')
+    return `That change is saved, but saving did not finish: ${why.what}. ${then('choose Retry in Project health to finish.')}`;
+  if (kind === 'blocked')
+    return `That change could not be saved: ${why.what}. ${then('choose Retry in Project health, and save this change again.')}`;
   return `That change could not be saved: ${why.what}.${why.fix ? ` ${why.fix}, then try again.` : ''}`;
 }
 
@@ -86,12 +89,24 @@ const systemError = (e: unknown) => /^E[A-Z0-9]+$/.test(String((e as { code?: un
  * wrote nothing of it. Any other error is thrown as it is. An AI run's save is never answered this way: its failure
  * ends the run, which rolls back.
  */
-export async function written(session: { readonly dir: string; readonly revision: number; writeFailure(e: unknown): WriteFailure | null }, applying: Promise<ApplyResult>): Promise<ApplyResult> {
+export async function written(
+  session: { readonly dir: string; readonly revision: number; writeFailure(e: unknown): WriteFailure | null },
+  applying: Promise<ApplyResult>
+): Promise<ApplyResult> {
   try {
     return await applying;
   } catch (e) {
     const kind = session.writeFailure(e) ?? (systemError(e) ? 'failed' : null);
     if (!kind) throw e;
-    return { ok: false, revision: session.revision, error: { code: 'SAVE_FAILED', message: saveFailureMessage(e, session.dir, kind), recoverable: kind === 'failed', details: { save: kind } } };
+    return {
+      ok: false,
+      revision: session.revision,
+      error: {
+        code: 'SAVE_FAILED',
+        message: saveFailureMessage(e, session.dir, kind),
+        recoverable: kind === 'failed',
+        details: { save: kind }
+      }
+    };
   }
 }

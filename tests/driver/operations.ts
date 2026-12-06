@@ -26,7 +26,8 @@ const OPS = {
     defaultTimeoutMs: DEFAULT_STARTUP_MS,
     needsApp: false,
     usesWindow: false,
-    summary: 'Start the built app headless in a new profile and workspace, at Welcome or with a named fixture project. Its deadline covers the whole start; one that passes ends the session.'
+    summary:
+      'Start the built app headless in a new profile and workspace, at Welcome or with a named fixture project. Its deadline covers the whole start; one that passes ends the session.'
   },
   'session.describe': {
     kind: 'session',
@@ -47,21 +48,24 @@ const OPS = {
     defaultTimeoutMs: 10_000,
     needsApp: true,
     usesWindow: true,
-    summary: 'Close the bound editor window, as its close button does: the editor may first ask about unsaved work. On macOS the app keeps running with no window.'
+    summary:
+      'Close the bound editor window, as its close button does: the editor may first ask about unsaved work. On macOS the app keeps running with no window.'
   },
   'menu.list': {
     kind: 'observe',
     defaultTimeoutMs: 10_000,
     needsApp: true,
     usesWindow: false,
-    summary: 'The native application menu: every item with its label path, id, role, enabled and visible state, accelerator, and whether menu.invoke can choose it.'
+    summary:
+      'The native application menu: every item with its label path, id, role, enabled and visible state, accelerator, and whether menu.invoke can choose it.'
   },
   'menu.invoke': {
     kind: 'act',
     defaultTimeoutMs: 10_000,
     needsApp: true,
     usesWindow: true,
-    summary: 'Choose an application menu item by its label path (["File", "Open Project…"]) through its own handler, for the bound editor window or, with none open, for none. Refused when it is missing, hidden, disabled or a system role.'
+    summary:
+      'Choose an application menu item by its label path (["File", "Open Project…"]) through its own handler, for the bound editor window or, with none open, for none. Refused when it is missing, hidden, disabled or a system role.'
   },
   'desktop.setAnswers': {
     kind: 'fixture',
@@ -76,14 +80,16 @@ const OPS = {
     defaultTimeoutMs: 10_000,
     needsApp: true,
     usesWindow: false,
-    summary: 'What happened at the desktop after a cursor: each chooser shown and how it was answered, links, reveals and paths the app handed to the system, menu items chosen and answers set or expired. Also the answers still waiting.'
+    summary:
+      'What happened at the desktop after a cursor: each chooser shown and how it was answered, links, reveals and paths the app handed to the system, menu items chosen and answers set or expired. Also the answers still waiting.'
   },
   'files.stageImport': {
     kind: 'fixture',
     defaultTimeoutMs: 10_000,
     needsApp: true,
     usesWindow: false,
-    summary: 'Copy a sample image into the session’s imports/ folder under a new name, for a chooser to be answered with. Never replaces a file.'
+    summary:
+      'Copy a sample image into the session’s imports/ folder under a new name, for a chooser to be answered with. Never replaces a file.'
   },
   'files.list': {
     kind: 'observe',
@@ -105,7 +111,8 @@ const OPS = {
     defaultTimeoutMs: 15_000,
     needsApp: true,
     usesWindow: true,
-    summary: 'One element, by role and name (in a region or within a ref) or by a ref seen before, as it is now: its ref, states, box, regions and page ids. Several matches answer AMBIGUOUS_TARGET with candidates; an outdated ref, STALE_REF.'
+    summary:
+      'One element, by role and name (in a region or within a ref) or by a ref seen before, as it is now: its ref, states, box, regions and page ids. Several matches answer AMBIGUOUS_TARGET with candidates; an outdated ref, STALE_REF.'
   },
   'ui.waitFor': {
     kind: 'observe',
@@ -120,7 +127,8 @@ const OPS = {
     defaultTimeoutMs: 15_000,
     needsApp: true,
     usesWindow: false,
-    summary: 'One screenshot an observation saved, by its evidence id ({ id }: screenshots.editor.id or .preview.id), as base64 PNG with its size and hash. Every screenshot of the session can be read until it closes; none while a credential is known.'
+    summary:
+      'One screenshot an observation saved, by its evidence id ({ id }: screenshots.editor.id or .preview.id), as base64 PNG with its size and hash. Every screenshot of the session can be read until it closes; none while a credential is known.'
   },
   'ui.click': {
     kind: 'act',
@@ -142,35 +150,40 @@ const OPS = {
     defaultTimeoutMs: 15_000,
     needsApp: true,
     usesWindow: true,
-    summary: 'Replace the text of a field or of text being edited ({ target: { ref }, text }; empty text clears it): the focus goes to it, everything in it is selected and the text is inserted as typing would. Nothing is committed.'
+    summary:
+      'Replace the text of a field or of text being edited ({ target: { ref }, text }; empty text clears it): the focus goes to it, everything in it is selected and the text is inserted as typing would. Nothing is committed.'
   },
   'ui.type': {
     kind: 'act',
     defaultTimeoutMs: 30_000,
     needsApp: true,
     usesWindow: true,
-    summary: 'Type text key by key ({ text, target?: { ref } }): into the target, keeping its caret when it already has the focus, or into what has the focus, which must take text. Stops if the focus moves while typing.'
+    summary:
+      'Type text key by key ({ text, target?: { ref } }): into the target, keeping its caret when it already has the focus, or into what has the focus, which must take text. Stops if the focus moves while typing.'
   },
   'ui.select': {
     kind: 'act',
     defaultTimeoutMs: 15_000,
     needsApp: true,
     usesWindow: true,
-    summary: 'Choose one option of a single-choice <select> ({ target: { ref }, option: { label } or { value } }) after putting the focus on it, as a person would. Other lists are chosen in with ui.click.'
+    summary:
+      'Choose one option of a single-choice <select> ({ target: { ref }, option: { label } or { value } }) after putting the focus on it, as a person would. Other lists are chosen in with ui.click.'
   },
   'ui.press': {
     kind: 'act',
     defaultTimeoutMs: 15_000,
     needsApp: true,
     usesWindow: true,
-    summary: 'Press one key chord ({ key: "Escape" | "Shift+Tab" | "ControlOrMeta+z" | ..., target?: { ref } }): on the target, after putting the focus on it, or on what has the focus now. The whole chord is checked before any key goes down.'
+    summary:
+      'Press one key chord ({ key: "Escape" | "Shift+Tab" | "ControlOrMeta+z" | ..., target?: { ref } }): on the target, after putting the focus on it, or on what has the focus now. The whole chord is checked before any key goes down.'
   },
   'ui.scroll': {
     kind: 'act',
     defaultTimeoutMs: 15_000,
     needsApp: true,
     usesWindow: true,
-    summary: 'Turn the mouse wheel over a target that is in view ({ target, deltaX?, deltaY? } in CSS pixels): what scrolls is what a person\'s wheel would scroll there.'
+    summary:
+      "Turn the mouse wheel over a target that is in view ({ target, deltaX?, deltaY? } in CSS pixels): what scrolls is what a person's wheel would scroll there."
   },
   'ui.drag': {
     kind: 'act',
@@ -178,15 +191,14 @@ const OPS = {
     needsApp: true,
     usesWindow: true,
     summary:
-      'Press on `from`, move to `to` (a drop target) or `by` an offset in the editor window\'s CSS pixels (a resize handle), in `steps` moves, and release: { from, to? | by?: { x, y }, steps? }. Both ends are checked before the button goes down; a drag that stops part way is cancelled (Escape) where it started.'
+      "Press on `from`, move to `to` (a drop target) or `by` an offset in the editor window's CSS pixels (a resize handle), in `steps` moves, and release: { from, to? | by?: { x, y }, steps? }. Both ends are checked before the button goes down; a drag that stops part way is cancelled (Escape) where it started."
   },
   'wait.for': {
     kind: 'observe',
     defaultTimeoutMs: 30_000,
     needsApp: true,
     usesWindow: true,
-    summary:
-      `Wait, within the request's timeoutMs, for a named condition: { condition: ${CONDITIONS.join(' | ')}, ...its params }. ui.present / ui.absent take ui.locate's role, name, exact, region, within, scope; ui.context takes screen, mode, dialog (a name, or null); preview.ready takes path; save.settled (the editor shows Saved, and with changed (default true) the project moved on since the last input); project.revision takes atLeast (default: above the revision before the last input); export.finished (an export finished or failed since the last input: outcome exported | failed); outcome.terminal takes since: input | start (the app exited, the window closed, a page error, a preview failure). Answers with what met it, or TIMEOUT (retryable) with details: the pending condition, the last sample, an observation and the page, preview and app errors.`
+    summary: `Wait, within the request's timeoutMs, for a named condition: { condition: ${CONDITIONS.join(' | ')}, ...its params }. ui.present / ui.absent take ui.locate's role, name, exact, region, within, scope; ui.context takes screen, mode, dialog (a name, or null); preview.ready takes path; save.settled (the editor shows Saved, and with changed (default true) the project moved on since the last input); project.revision takes atLeast (default: above the revision before the last input); export.finished (an export finished or failed since the last input: outcome exported | failed); outcome.terminal takes since: input | start (the app exited, the window closed, a page error, a preview failure). Answers with what met it, or TIMEOUT (retryable) with details: the pending condition, the last sample, an observation and the page, preview and app errors.`
   },
   'project.summary': {
     kind: 'observe',
@@ -210,7 +222,7 @@ const OPS = {
     needsApp: false,
     usesWindow: false,
     summary:
-      'The session\'s ordered record of requests after a cursor ({ after?: seq, limit?: 1-200 }): each with its class (setup, input, observation, session), args, the targets of an input as role, name and region, and how it ended. Bounded: dropped counts entries let go.'
+      "The session's ordered record of requests after a cursor ({ after?: seq, limit?: 1-200 }): each with its class (setup, input, observation, session), args, the targets of an input as role, name and region, and how it ended. Bounded: dropped counts entries let go."
   },
   'evidence.save': {
     kind: 'observe',
@@ -218,7 +230,7 @@ const OPS = {
     needsApp: false,
     usesWindow: false,
     summary:
-      'Write replay.json into the session\'s artifacts and return it: the build, the fixture and provider scenario, every recorded step, the latest observation (with screenshots unless withheld or screenshot: false), the last failure, page errors and app output that read as trouble, and the artifacts. Credentials and host paths are left out. A session closing with its artifacts kept writes one too.'
+      "Write replay.json into the session's artifacts and return it: the build, the fixture and provider scenario, every recorded step, the latest observation (with screenshots unless withheld or screenshot: false), the last failure, page errors and app output that read as trouble, and the artifacts. Credentials and host paths are left out. A session closing with its artifacts kept writes one too."
   },
   'assistant.script': {
     kind: 'fixture',
@@ -256,7 +268,8 @@ const OPS = {
     defaultTimeoutMs: 60_000,
     needsApp: false,
     usesWindow: false,
-    summary: 'Quit the app (killing it if it does not quit in time), end every process it started and remove the run-owned data, keeping artifacts when asked.'
+    summary:
+      'Quit the app (killing it if it does not quit in time), end every process it started and remove the run-owned data, keeping artifacts when asked.'
   }
 } satisfies Record<string, OpSpec>;
 
@@ -267,5 +280,12 @@ export type OpName = keyof typeof OPS;
 export const OPERATIONS: Record<string, OpSpec> = OPS;
 
 export function capabilities(): Capability[] {
-  return Object.entries(OPERATIONS).map(([op, s]) => ({ op, kind: s.kind, defaultTimeoutMs: s.defaultTimeoutMs, needsApp: s.needsApp, usesWindow: s.usesWindow, summary: s.summary }));
+  return Object.entries(OPERATIONS).map(([op, s]) => ({
+    op,
+    kind: s.kind,
+    defaultTimeoutMs: s.defaultTimeoutMs,
+    needsApp: s.needsApp,
+    usesWindow: s.usesWindow,
+    summary: s.summary
+  }));
 }

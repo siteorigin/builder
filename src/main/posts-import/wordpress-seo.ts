@@ -37,24 +37,64 @@ export interface SeoItem {
 }
 
 /** What a placeholder can stand for, whatever a plugin calls it. */
-type Value = 'title' | 'site' | 'sep' | 'page' | 'excerpt' | 'shortExcerpt' | 'ownExcerpt' | 'categories' | 'category' | 'primary' | 'chosen' | 'tags' | 'tag' | 'date' | 'modified' | 'author';
+type Value =
+  | 'title'
+  | 'site'
+  | 'sep'
+  | 'page'
+  | 'excerpt'
+  | 'shortExcerpt'
+  | 'ownExcerpt'
+  | 'categories'
+  | 'category'
+  | 'primary'
+  | 'chosen'
+  | 'tags'
+  | 'tag'
+  | 'date'
+  | 'modified'
+  | 'author';
 
 /** Placeholders all three plugins are read by: a post's title, the site's name, the separator, and the page number (none on a post's own page). */
-const COMMON: Record<string, Value> = { title: 'title', post_title: 'title', sitename: 'site', sitetitle: 'site', site_title: 'site', sep: 'sep', page: 'page' };
+const COMMON: Record<string, Value> = {
+  title: 'title',
+  post_title: 'title',
+  sitename: 'site',
+  sitetitle: 'site',
+  site_title: 'site',
+  sep: 'sep',
+  page: 'page'
+};
 
 /**
  * Each plugin's meta keys, in the order they are read, how it writes a placeholder: `%%title%%` (Yoast, SEOPress),
  * or `%title%` and `%date(F j, Y)%` (Rank Math, whose names are lowercase), so other text with percent signs stays text;
  * and what its own placeholders stand for (a plugin's `category` is every category, or only one).
  */
-const PLUGINS: ReadonlyArray<{ name: string; title: string; description: string; canonical: string; token: RegExp; names: Record<string, Value> }> = [
+const PLUGINS: ReadonlyArray<{
+  name: string;
+  title: string;
+  description: string;
+  canonical: string;
+  token: RegExp;
+  names: Record<string, Value>;
+}> = [
   {
     name: 'Yoast SEO',
     title: '_yoast_wpseo_title',
     description: '_yoast_wpseo_metadesc',
     canonical: '_yoast_wpseo_canonical',
     token: /%%([a-z0-9_]+)%%/gi,
-    names: { excerpt: 'excerpt', excerpt_only: 'ownExcerpt', category: 'categories', primary_category: 'primary', tag: 'tags', date: 'date', modified: 'modified', name: 'author' }
+    names: {
+      excerpt: 'excerpt',
+      excerpt_only: 'ownExcerpt',
+      category: 'categories',
+      primary_category: 'primary',
+      tag: 'tags',
+      date: 'date',
+      modified: 'modified',
+      name: 'author'
+    }
   },
   {
     name: 'Rank Math',
@@ -62,7 +102,18 @@ const PLUGINS: ReadonlyArray<{ name: string; title: string; description: string;
     description: 'rank_math_description',
     canonical: 'rank_math_canonical_url',
     token: /%([a-z_]+)(?:\(([^()%]*)\))?%/g,
-    names: { excerpt: 'excerpt', excerpt_only: 'ownExcerpt', category: 'category', categories: 'categories', tag: 'tag', tags: 'tags', date: 'date', modified: 'modified', name: 'author', post_author: 'author' }
+    names: {
+      excerpt: 'excerpt',
+      excerpt_only: 'ownExcerpt',
+      category: 'category',
+      categories: 'categories',
+      tag: 'tag',
+      tags: 'tags',
+      date: 'date',
+      modified: 'modified',
+      name: 'author',
+      post_author: 'author'
+    }
   },
   {
     name: 'SEOPress',
@@ -70,7 +121,16 @@ const PLUGINS: ReadonlyArray<{ name: string; title: string; description: string;
     description: '_seopress_titles_desc',
     canonical: '_seopress_robots_canonical',
     token: /%%([a-z0-9_]+)%%/gi,
-    names: { excerpt: 'shortExcerpt', post_excerpt: 'shortExcerpt', post_category: 'chosen', post_tag: 'tag', date: 'date', post_date: 'date', post_modified_date: 'modified', post_author: 'author' }
+    names: {
+      excerpt: 'shortExcerpt',
+      post_excerpt: 'shortExcerpt',
+      post_category: 'chosen',
+      post_tag: 'tag',
+      date: 'date',
+      post_date: 'date',
+      post_modified_date: 'modified',
+      post_author: 'author'
+    }
   }
 ];
 
@@ -129,12 +189,15 @@ function writeDay(day: string, language: string, format: string | undefined): st
   if (!format) return full.format(at);
   const [year, month, date] = day.split('-');
   /** A name as it reads beside the day, which in some languages is not how it reads alone. */
-  const named = (options: Intl.DateTimeFormatOptions, type: 'month' | 'weekday') => parts({ year: 'numeric', day: 'numeric', ...options }).formatToParts(at).find((p) => p.type === type)?.value ?? '';
+  const named = (options: Intl.DateTimeFormatOptions, type: 'month' | 'weekday') =>
+    parts({ year: 'numeric', day: 'numeric', ...options })
+      .formatToParts(at)
+      .find((p) => p.type === type)?.value ?? '';
   const english = full.resolvedOptions().locale.startsWith('en');
   const letters: Record<string, () => string> = {
     d: () => date,
     j: () => String(Number(date)),
-    S: () => (english ? ({ one: 'st', two: 'nd', few: 'rd' } as Record<string, string>)[ORDINALS.select(Number(date))] ?? 'th' : ''),
+    S: () => (english ? (({ one: 'st', two: 'nd', few: 'rd' } as Record<string, string>)[ORDINALS.select(Number(date))] ?? 'th') : ''),
     D: () => named({ month: 'long', weekday: 'short' }, 'weekday'),
     l: () => named({ month: 'long', weekday: 'long' }, 'weekday'),
     m: () => month,
@@ -188,7 +251,13 @@ function valueOf(value: Value, meta: PostMeta, about: SeoItem, format: string | 
       // A mark the export can't place (a Posts export lists no categories' IDs) is never guessed past. Where it lists
       // every category the post is in, a mark naming none of them is stale, and the first stands.
       const marked = metaText(meta, '_seopress_robots_primary_cat');
-      if (!only && /^[1-9]\d*$/.test(marked) && !about.categorySlugs.has(marked) && !about.categories.every((c) => c.slug && about.listedSlugs.has(c.slug))) return undefined;
+      if (
+        !only &&
+        /^[1-9]\d*$/.test(marked) &&
+        !about.categorySlugs.has(marked) &&
+        !about.categories.every((c) => c.slug && about.listedSlugs.has(c.slug))
+      )
+        return undefined;
       return (only ?? primaryCategory(meta, '_seopress_robots_primary_cat', about) ?? about.categories[0])?.label;
     }
     case 'tags':
@@ -226,7 +295,8 @@ function fill(raw: string, plugin: (typeof PLUGINS)[number], meta: PostMeta, abo
     if (said) used.add(value);
   }
   const words = text.replace(plugin.token, '').replace(/[\s\-–—|·•:]+/g, '');
-  if (isTitle && !words && used.has('title') && used.has('site') && [...used].every((v) => v === 'title' || v === 'site' || v === 'sep')) return { stock: true };
+  if (isTitle && !words && used.has('title') && used.has('site') && [...used].every((v) => v === 'title' || v === 'site' || v === 'sep'))
+    return { stock: true };
   const filled = text.replace(plugin.token, (whole) => found.get(whole) ?? '');
   // A placeholder used many times never makes more text than a value read.
   return { text: filled.replace(/\s+/g, ' ').trim().slice(0, META_CHARS) };
@@ -251,7 +321,11 @@ function robots(meta: PostMeta): { noindex?: boolean; conflict?: true } {
   if (yoast === '1') said.push(true);
   else if (yoast === '2') said.push(false);
   // Rank Math keeps its directives as a PHP-serialized list of words: `a:1:{i:0;s:7:"noindex";}`.
-  const rank = [...metaText(meta, 'rank_math_robots').slice(0, META_CHARS).matchAll(/s:\d+:"([^"]*)"/g)].map((m) => m[1].toLowerCase());
+  const rank = [
+    ...metaText(meta, 'rank_math_robots')
+      .slice(0, META_CHARS)
+      .matchAll(/s:\d+:"([^"]*)"/g)
+  ].map((m) => m[1].toLowerCase());
   if (rank.includes('noindex')) said.push(true);
   else if (rank.includes('index')) said.push(false);
   if (metaText(meta, '_seopress_robots_index').toLowerCase() === 'yes') said.push(true);
@@ -266,7 +340,12 @@ function robots(meta: PostMeta): { noindex?: boolean; conflict?: true } {
  * the item, which fills the plugins' placeholders, and `ownLink` the post's address on the old site, which a canonical address naming it leaves to
  * the new site (each page tells search engines its own).
  */
-export function wordpressSeo(meta: PostMeta, about: SeoItem, ownLink: string, siteOrigin: string | undefined): { seo?: SourceSeo; notes: string[] } {
+export function wordpressSeo(
+  meta: PostMeta,
+  about: SeoItem,
+  ownLink: string,
+  siteOrigin: string | undefined
+): { seo?: SourceSeo; notes: string[] } {
   const seo: SourceSeo = {};
   const notes: string[] = [];
   for (const field of ['title', 'description'] as const) {
@@ -311,14 +390,20 @@ export function wordpressSeo(meta: PostMeta, about: SeoItem, ownLink: string, si
     if (!raw) continue;
     const check = checkCanonicalUrl(raw);
     if (!check.ok || !check.url) {
-      if (!canonicalKept) canonicalRefused ??= `Its canonical address (${raw.slice(0, 200)}) was left out: ${check.ok ? 'it is empty' : check.message.charAt(0).toLowerCase() + check.message.slice(1).replace(/\.$/, '')}.`;
+      if (!canonicalKept)
+        canonicalRefused ??= `Its canonical address (${raw.slice(0, 200)}) was left out: ${check.ok ? 'it is empty' : check.message.charAt(0).toLowerCase() + check.message.slice(1).replace(/\.$/, '')}.`;
       continue;
     }
     const url = new URL(check.url);
     if (canonicalKept) {
       // Another plugin naming another address (#2785), however it ends its path or escapes its letters.
       if (!sameAddress(url, canonicalKept.url)) {
-        notes.push(disagree('canonical address', seo.canonical === '' ? 'its page gives its own new address' : `${canonicalKept.plugin.name}’s was kept`));
+        notes.push(
+          disagree(
+            'canonical address',
+            seo.canonical === '' ? 'its page gives its own new address' : `${canonicalKept.plugin.name}’s was kept`
+          )
+        );
         break;
       }
       continue;
@@ -331,13 +416,19 @@ export function wordpressSeo(meta: PostMeta, about: SeoItem, ownLink: string, si
       continue;
     }
     seo.canonical = check.url;
-    if (siteOrigin && url.origin === siteOrigin) notes.push(`Its canonical address (${check.url}) is on the old site: change it in Search & sharing if the new site replaces that address.`);
+    if (siteOrigin && url.origin === siteOrigin)
+      notes.push(
+        `Its canonical address (${check.url}) is on the old site: change it in Search & sharing if the new site replaces that address.`
+      );
   }
   if (canonicalRefused) notes.push(canonicalRefused);
   const r = robots(meta);
   // Listing it said outright too, so an update clears a noindex the post or page has (#2276).
   if (r.noindex !== undefined) seo.noindex = r.noindex;
-  if (r.conflict) notes.push('Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.');
+  if (r.conflict)
+    notes.push(
+      'Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.'
+    );
   return { ...(Object.keys(seo).length ? { seo } : {}), notes };
 }
 

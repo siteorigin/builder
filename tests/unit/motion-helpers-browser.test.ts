@@ -12,10 +12,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { MotionSpeed } from '@shared/types';
 import { motionCss, motionJs } from '@generator/motion';
 
-const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ENGINES = (
+  [
+    ['chromium', chromium],
+    ['webkit', webkit]
+  ] as Array<[string, BrowserType]>
+).filter(([, engine]) => existsSync(engine.executablePath()));
 
 const HEADING = 'Homes built around the way you live';
-const LOGOS = Array.from({ length: 8 }, (_, i) => `<li>${i ? '' : '<canvas width="40" height="20"></canvas>'}<a href="#logo-${i}" id="logo-${i}">Logo ${i + 1}</a></li>`).join('');
+const LOGOS = Array.from(
+  { length: 8 },
+  (_, i) => `<li>${i ? '' : '<canvas width="40" height="20"></canvas>'}<a href="#logo-${i}" id="logo-${i}">Logo ${i + 1}</a></li>`
+).join('');
 
 /** A page taller than the screen, with something on screen at once and each helper's element below it. */
 const BODY = `
@@ -83,12 +91,17 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
   });
 
   /** The page with the helpers started, or without them (`script: false`). */
-  async function open(options: BrowserContextOptions & { instrument?: boolean; before?: string; script?: boolean; speed?: MotionSpeed; rules?: boolean } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+  async function open(
+    options: BrowserContextOptions & { instrument?: boolean; before?: string; script?: boolean; speed?: MotionSpeed; rules?: boolean } = {}
+  ): Promise<{ page: Page; close: () => Promise<void> }> {
     const { instrument, before = '', script: run = true, speed = 'standard', rules = true, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
     const script = run ? `<script type="module">${before}\n${motionJs(instrument)}\n${START}</script>` : '';
-    await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${PAGE_CSS}\n${rules ? motionCss(speed) : ''}</style></head><body>${BODY}${script}</body></html>`, { waitUntil: 'domcontentloaded' });
+    await page.setContent(
+      `<!doctype html><html><head><meta charset="utf-8"><style>${PAGE_CSS}\n${rules ? motionCss(speed) : ''}</style></head><body>${BODY}${script}</body></html>`,
+      { waitUntil: 'domcontentloaded' }
+    );
     if (run) await page.waitForFunction('window.__ready === true');
     return { page, close: () => context.close() };
   }
@@ -98,14 +111,16 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
   const armed = (page: Page) => page.waitForFunction(`document.getElementById('card').getAttribute('data-so-reveal') === 'waiting'`);
   /** Gives the helpers time to have armed anything they were going to (they wait for the page to settle). */
   const settled = (page: Page) => page.waitForTimeout(450);
-  const scrollTo = (page: Page, sel: string, block = 'center') => page.evaluate(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: ${JSON.stringify(block)} })`);
+  const scrollTo = (page: Page, sel: string, block = 'center') =>
+    page.evaluate(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: ${JSON.stringify(block)} })`);
   const named = (page: Page, text: string) => page.getByRole('heading', { name: text, exact: true }).count();
 
   it('shows everything as written without JavaScript', async () => {
     // WebKit cannot open a page with JavaScript turned off here; leaving the helpers out is the same page to it.
     const { page, close } = await open({ script: false, ...(name === 'webkit' ? {} : { javaScriptEnabled: false }) });
     try {
-      for (const sel of ['#seen', '#card', '#list li:nth-child(2)', '#heading']) expect(await read(page, sel), sel).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+      for (const sel of ['#seen', '#card', '#list li:nth-child(2)', '#heading'])
+        expect(await read(page, sel), sel).toMatchObject({ state: null, opacity: '1', animation: 'none' });
       expect(await traces(page)).toEqual(STILL);
     } finally {
       await close();
@@ -138,9 +153,13 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
   });
 
   it('arms what is below the screen even while a list elsewhere keeps changing', async () => {
-    const { page, close } = await open({ before: `setInterval(() => document.getElementById('list').append(Object.assign(document.createElement('li'), { textContent: 'More' })), 50);` });
+    const { page, close } = await open({
+      before: `setInterval(() => document.getElementById('list').append(Object.assign(document.createElement('li'), { textContent: 'More' })), 50);`
+    });
     try {
-      await page.waitForFunction(`document.getElementById('card').getAttribute('data-so-reveal') === 'waiting'`, undefined, { timeout: 2000 });
+      await page.waitForFunction(`document.getElementById('card').getAttribute('data-so-reveal') === 'waiting'`, undefined, {
+        timeout: 2000
+      });
     } finally {
       await close();
     }
@@ -159,7 +178,9 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       expect(await Promise.all(items.map(async (sel) => (await read(page, sel)).step))).toEqual([null, '1', '2']);
       // An item added later, once the page settles, waits for its turn too if it is below the screen.
       await page.evaluate(`document.getElementById('list').append(Object.assign(document.createElement('li'), { textContent: 'Four' }))`);
-      await page.waitForFunction(`!document.querySelector('#list li:nth-child(3)').hasAttribute('data-so-reveal')`, undefined, { timeout: 4000 });
+      await page.waitForFunction(`!document.querySelector('#list li:nth-child(3)').hasAttribute('data-so-reveal')`, undefined, {
+        timeout: 4000
+      });
       await settled(page);
       // In view as it arrives, it shows at once.
       expect(await read(page, '#list li:nth-child(4)')).toMatchObject({ state: null, opacity: '1' });
@@ -178,7 +199,9 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.waitForFunction(`document.getElementById('heading').getAttribute('data-so-reveal') === 'running'`);
       expect((await traces(page)).words).toBe(HEADING.split(' ').length);
       // One after another.
-      const delays = await page.evaluate<number[]>(`[...document.querySelectorAll('[data-so-word]')].map((w) => parseFloat(w.style.getPropertyValue('--so-word-delay')))`);
+      const delays = await page.evaluate<number[]>(
+        `[...document.querySelectorAll('[data-so-word]')].map((w) => parseFloat(w.style.getPropertyValue('--so-word-delay')))`
+      );
       expect(delays[0]).toBe(0);
       for (let i = 1; i < delays.length; i++) expect(delays[i], String(i)).toBeGreaterThan(delays[i - 1]);
       // The words are the heading's own text: one heading, with its whole name.
@@ -230,21 +253,35 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
 		revealWords(document.getElementById('slow'), { delay: 2 })
 	];
 })()`);
-      await page.waitForFunction(`['down', 'subtle', 'late', 'capped', 'slow'].every((id) => document.getElementById(id).getAttribute('data-so-reveal') === 'waiting')`);
+      await page.waitForFunction(
+        `['down', 'subtle', 'late', 'capped', 'slow'].every((id) => document.getElementById(id).getAttribute('data-so-reveal') === 'waiting')`
+      );
       expect(await read(page, '#down')).toMatchObject({ effect: 'lift', opacity: '0' });
       expect(await read(page, '#subtle')).toMatchObject({ effect: 'scale' });
-      expect(await page.evaluate(`[document.getElementById('down').getAttribute('data-so-reveal-from'), document.getElementById('late').getAttribute('data-so-reveal-from')]`)).toEqual(['above', 'above']);
+      expect(
+        await page.evaluate(
+          `[document.getElementById('down').getAttribute('data-so-reveal-from'), document.getElementById('late').getAttribute('data-so-reveal-from')]`
+        )
+      ).toEqual(['above', 'above']);
       await page.evaluate('scrollTo(0, 1300)');
-      await page.waitForFunction(`['down', 'subtle', 'late', 'capped', 'slow'].every((id) => document.getElementById(id).getAttribute('data-so-reveal') === 'running')`);
+      await page.waitForFunction(
+        `['down', 'subtle', 'late', 'capped', 'slow'].every((id) => document.getElementById(id).getAttribute('data-so-reveal') === 'running')`
+      );
       // A lift from above comes down; the others keep their own effect.
       expect(await read(page, '#down')).toMatchObject({ animation: 'so-motion-fade, so-motion-drop', step: null });
       expect(await read(page, '#subtle')).toMatchObject({ animation: 'so-motion-fade, so-motion-scale' });
       expect(await read(page, '#late')).toMatchObject({ animation: 'so-motion-fade' });
       // Each waits its own steps (one element each, so no place in a list), never more than three.
-      expect(await page.evaluate(`['down', 'subtle', 'late', 'capped'].map((id) => document.getElementById(id).getAttribute('data-so-reveal-step'))`)).toEqual([null, '1', '2', '3']);
+      expect(
+        await page.evaluate(
+          `['down', 'subtle', 'late', 'capped'].map((id) => document.getElementById(id).getAttribute('data-so-reveal-step'))`
+        )
+      ).toEqual([null, '1', '2', '3']);
       expect(await page.evaluate(`getComputedStyle(document.getElementById('late')).animationDelay`)).toBe('0.18s');
       // A heading's words wait out its delay too.
-      expect(await page.evaluate(`parseFloat(document.querySelector('#slow [data-so-word]').style.getPropertyValue('--so-word-delay'))`)).toBe(180);
+      expect(
+        await page.evaluate(`parseFloat(document.querySelector('#slow [data-so-word]').style.getPropertyValue('--so-word-delay'))`)
+      ).toBe(180);
       await page.waitForFunction(`!document.querySelector('[data-so-reveal-from], #slow[data-so-reveal]')`, undefined, { timeout: 5000 });
     } finally {
       await close();
@@ -258,7 +295,9 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       /** Where the band is once the page has scrolled to `y`: the progress it shows, and the one its place on screen gives. */
       const at = async (y: number) => {
         await page.evaluate(`scrollTo(0, ${y})`);
-        await page.waitForFunction(`(() => { const box = document.getElementById('band').getBoundingClientRect(); const want = Math.min(1, Math.max(0, (innerHeight - box.top) / (innerHeight + box.height))); return Math.abs(Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress')) - want) < 0.001; })()`);
+        await page.waitForFunction(
+          `(() => { const box = document.getElementById('band').getBoundingClientRect(); const want = Math.min(1, Math.max(0, (innerHeight - box.top) / (innerHeight + box.height))); return Math.abs(Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress')) - want) < 0.001; })()`
+        );
         return page.evaluate<string>(`document.getElementById('band').style.getPropertyValue('--so-scroll-progress')`);
       };
       // From 0 as its top reaches the bottom of the screen, to 1 as its bottom leaves the top.
@@ -275,9 +314,12 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.waitForFunction(`Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress')) > 0.3`);
       // Moved down while wholly on screen (no edge of the screen crossed, its size the same), it follows too.
       const placed = `(() => { const box = document.getElementById('band').getBoundingClientRect(); const want = Math.min(1, Math.max(0, (innerHeight - box.top) / (innerHeight + box.height))); return Math.abs(Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress')) - want) < 0.001; })()`;
-      await page.evaluate(`document.body.style.overflowAnchor = 'none'; document.getElementById('band').scrollIntoView({ block: 'center' })`);
+      await page.evaluate(
+        `document.body.style.overflowAnchor = 'none'; document.getElementById('band').scrollIntoView({ block: 'center' })`
+      );
       await page.waitForFunction(placed);
-      const progress = () => page.evaluate<number>(`Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress'))`);
+      const progress = () =>
+        page.evaluate<number>(`Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress'))`);
       const was = await progress();
       await page.evaluate(`document.querySelector('#heading + div').style.height = '300px'`);
       expect(await page.evaluate(`document.getElementById('band').getBoundingClientRect().bottom < innerHeight`)).toBe(true);
@@ -310,7 +352,19 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
         };
       })()`);
       // Eight logos of 100px and their 16px gaps, then one more gap before the copy: 928px, at the brisk pace of 60px/s.
-      expect(ticker).toEqual({ rows: 2, hidden: 'true', inert: false, tabbable: 0, ids: 0, names: Array.from({ length: 8 }, (_, i) => `Logo ${i + 1}`), shift: '-928px', duration: '15.47s', animation: 'so-motion-marquee', gap: 16, drawn: [204, 0, 0, 255] });
+      expect(ticker).toEqual({
+        rows: 2,
+        hidden: 'true',
+        inert: false,
+        tabbable: 0,
+        ids: 0,
+        names: Array.from({ length: 8 }, (_, i) => `Logo ${i + 1}`),
+        shift: '-928px',
+        duration: '15.47s',
+        animation: 'so-motion-marquee',
+        gap: 16,
+        drawn: [204, 0, 0, 255]
+      });
       // Only the row is there for assistive technology.
       expect(await page.getByRole('link', { name: 'Logo 1', exact: true }).count()).toBe(1);
       // The row moves: its place on screen changes with time, as its animation runs.
@@ -326,7 +380,8 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       expect(await page.evaluate(`getComputedStyle(document.getElementById('row')).animationPlayState`)).toBe('running');
       // Pointed at, it pauses too.
       await scrollTo(page, '#ticker');
-      const states = () => page.evaluate<string[]>(`[...document.getElementById('ticker').children].map((el) => getComputedStyle(el).animationPlayState)`);
+      const states = () =>
+        page.evaluate<string[]>(`[...document.getElementById('ticker').children].map((el) => getComputedStyle(el).animationPlayState)`);
       await page.hover('#ticker');
       expect(await states()).toEqual(['paused', 'paused']);
       await page.mouse.move(0, 0);
@@ -341,11 +396,17 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
     try {
       await page.waitForFunction(`document.getElementById('ticker').getAttribute('data-so-marquee') === 'moving'`);
       // As Svelte adds an item to the list it renders.
-      await page.evaluate(`document.getElementById('row').insertAdjacentHTML('beforeend', '<li><a href="#logo-8" id="logo-8">Logo 9</a></li>')`);
+      await page.evaluate(
+        `document.getElementById('row').insertAdjacentHTML('beforeend', '<li><a href="#logo-8" id="logo-8">Logo 9</a></li>')`
+      );
       await page.waitForFunction(`document.querySelector('#ticker > ul:last-child').children.length === 9`);
       expect(await page.evaluate(`document.getElementById('ticker').style.getPropertyValue('--so-marquee-shift')`)).toBe('-1044px');
       // The copy keeps step with the row it closes the loop for.
-      expect(await page.evaluate<boolean>(`(() => { const [a, b] = [...document.getElementById('ticker').children].map((r) => r.getAnimations()[0]); return Math.abs(a.currentTime - b.currentTime) < 50; })()`)).toBe(true);
+      expect(
+        await page.evaluate<boolean>(
+          `(() => { const [a, b] = [...document.getElementById('ticker').children].map((r) => r.getAnimations()[0]); return Math.abs(a.currentTime - b.currentTime) < 50; })()`
+        )
+      ).toBe(true);
       // A name changed in the same moment the component pauses the strip still reaches the copy.
       await page.evaluate(`document.querySelector('#logo-2').textContent = 'Renamed'; window.__made.ticker.update({ paused: true })`);
       await page.waitForFunction(`document.querySelector('#ticker > ul:last-child li:nth-child(3) a').textContent === 'Renamed'`);
@@ -398,7 +459,9 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.evaluate(`document.activeElement.blur()`);
       await page.evaluate(`document.getElementById('logo-4').after(Object.assign(document.createElement('input'), { size: 1 }))`);
       await page.waitForFunction(`!!document.querySelector('#ticker > ul:last-child input')`);
-      const field = await page.evaluate(`(() => { const input = document.querySelector('#ticker > ul:last-child input'); input.focus(); return { inert: input.inert, focused: document.activeElement === input }; })()`);
+      const field = await page.evaluate(
+        `(() => { const input = document.querySelector('#ticker > ul:last-child input'); input.focus(); return { inert: input.inert, focused: document.activeElement === input }; })()`
+      );
       expect(field).toEqual({ inert: true, focused: false });
       await page.evaluate(`document.querySelector('#row input').remove()`);
       await page.waitForFunction(`!document.querySelector('#ticker input')`);
@@ -438,7 +501,9 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
 
   it('starts a reversed strip with the row itself in view, and turns without a jump', async () => {
     // A row the component sizes to its strip (a flex basis of 100%) still moves at its own width.
-    const { page, close } = await open({ before: `window.__tickerOptions = { reverse: true, paused: true }; document.getElementById('row').style.cssText = 'flex-basis: 100%; min-width: 0';` });
+    const { page, close } = await open({
+      before: `window.__tickerOptions = { reverse: true, paused: true }; document.getElementById('row').style.cssText = 'flex-basis: 100%; min-width: 0';`
+    });
     try {
       await page.waitForFunction(`document.getElementById('ticker').getAttribute('data-so-marquee') === 'moving'`);
       // Where each row is drawn, against the strip's own start.
@@ -453,11 +518,15 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       expect(await shown()).toEqual({ first: 'true', shift: '-928px', row: 0, copy: -928 });
       // A quarter of the way along, turned forwards and back: each time the picture stays where it was (the row and the
       // copy look alike, so one takes the other's place).
-      await page.evaluate(`for (const a of document.getElementById('ticker').getAnimations({ subtree: true })) a.currentTime = a.effect.getComputedTiming().duration / 4`);
+      await page.evaluate(
+        `for (const a of document.getElementById('ticker').getAnimations({ subtree: true })) a.currentTime = a.effect.getComputedTiming().duration / 4`
+      );
       const before = await shown();
       expect(before).toMatchObject({ row: 232, copy: -696 });
       await page.evaluate(`window.__made.ticker.update({ paused: true })`);
-      await page.waitForFunction(`!document.getElementById('ticker').hasAttribute('data-so-marquee-reverse') && document.getElementById('ticker').lastElementChild.hasAttribute('aria-hidden')`);
+      await page.waitForFunction(
+        `!document.getElementById('ticker').hasAttribute('data-so-marquee-reverse') && document.getElementById('ticker').lastElementChild.hasAttribute('aria-hidden')`
+      );
       expect(await shown()).toMatchObject({ first: null, row: before.copy, copy: before.row });
       // Turned back while the row's colour changes and the site's speed changes with it.
       await page.evaluate(`(() => {
@@ -528,7 +597,8 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
     try {
       await armed(page);
       await page.emulateMedia({ media: 'print' });
-      for (const sel of ['#card', '#list li:nth-child(2)', '#heading']) expect(await read(page, sel), sel).toMatchObject({ opacity: '1', animation: 'none' });
+      for (const sel of ['#card', '#list li:nth-child(2)', '#heading'])
+        expect(await read(page, sel), sel).toMatchObject({ opacity: '1', animation: 'none' });
       // The marquee lets go once the browser says the page is printing: the row as written, no copy.
       await page.waitForFunction(`document.querySelectorAll('#ticker > ul').length === 1`);
       expect(await traces(page)).toMatchObject({ rows: 1, tickerStyle: 'width: 400px;', rowStyle: null });
@@ -545,7 +615,10 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
   });
 
   it('holds still in the editor’s Edit mode and plays in Preview', async () => {
-    const { page, close } = await open({ instrument: true, before: `window.__siteoriginBridge = true; document.documentElement.setAttribute('data-so-editing', '');` });
+    const { page, close } = await open({
+      instrument: true,
+      before: `window.__siteoriginBridge = true; document.documentElement.setAttribute('data-so-editing', '');`
+    });
     try {
       await settled(page);
       expect(await traces(page)).toEqual(STILL);

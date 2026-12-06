@@ -27,7 +27,8 @@ const MIN_CARD = 220;
 const GAP = 16;
 
 /** The axes a board can show: those with more than one option to compare. */
-export const boardAxes = (def: Pick<ComponentDefinition, 'variantAxes'>) => axesOf(def).filter(([, a]) => Object.keys(a.options).length > 1);
+export const boardAxes = (def: Pick<ComponentDefinition, 'variantAxes'>) =>
+  axesOf(def).filter(([, a]) => Object.keys(a.options).length > 1);
 
 /** Open the board on `axis` of the component in the studio. */
 export function openStudioBoard(axis: string) {
@@ -47,7 +48,19 @@ export function chooseBoardFrame(definitionId: string, axis: string, option: str
   setStudioView(studioBoardChoice(view, axis, option));
 }
 
-export function StudioBoard({ def, url, viewport, scheme, bottom = 0 }: { def: ComponentDefinition; url: string | null; viewport: number; scheme?: PaletteScheme; bottom?: number }) {
+export function StudioBoard({
+  def,
+  url,
+  viewport,
+  scheme,
+  bottom = 0
+}: {
+  def: ComponentDefinition;
+  url: string | null;
+  viewport: number;
+  scheme?: PaletteScheme;
+  bottom?: number;
+}) {
   const uid = useId();
   const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
   const styled = useStore((s) => s.variantStyle);
@@ -79,7 +92,10 @@ export function StudioBoard({ def, url, viewport, scheme, bottom = 0 }: { def: C
       requestAnimationFrame(() => {
         const s = getState().definitionMode?.studio;
         const chosen = s && !s.board ? chosenAxis.current : null;
-        const back = (chosen && document.querySelector<HTMLElement>(`.studio-controls [data-studio-axis="${CSS.escape(chosen)}"]`)) || document.querySelector<HTMLElement>('.studio-controls [data-studio-board-open]') || document.querySelector<HTMLElement>('.mode-band-done');
+        const back =
+          (chosen && document.querySelector<HTMLElement>(`.studio-controls [data-studio-axis="${CSS.escape(chosen)}"]`)) ||
+          document.querySelector<HTMLElement>('.studio-controls [data-studio-board-open]') ||
+          document.querySelector<HTMLElement>('.mode-band-done');
         if (document.activeElement === document.body || document.activeElement === null) back?.focus();
       });
     };
@@ -97,7 +113,15 @@ export function StudioBoard({ def, url, viewport, scheme, bottom = 0 }: { def: C
   const close = () => setStudioView({ board: undefined });
   const headingId = `${uid}-heading`;
   return (
-    <div className="studio-board" ref={ref} tabIndex={-1} role="region" aria-labelledby={headingId} data-testid="studio-board" style={bottom ? { bottom } : undefined}>
+    <div
+      className="studio-board"
+      ref={ref}
+      tabIndex={-1}
+      role="region"
+      aria-labelledby={headingId}
+      data-testid="studio-board"
+      style={bottom ? { bottom } : undefined}
+    >
       <div className="studio-board-head">
         <h2 id={headingId} className="studio-board-title">
           Every {board.label} option of {def.name}
@@ -116,7 +140,12 @@ export function StudioBoard({ def, url, viewport, scheme, bottom = 0 }: { def: C
         )}
         <span className="studio-board-note">
           {viewport} px wide, with the same content. Choose one to edit it.
-          {board.hidden > 0 && <strong data-testid="studio-board-hidden"> {board.hidden === 1 ? '1 more option is not shown.' : `${board.hidden} more options are not shown.`}</strong>}
+          {board.hidden > 0 && (
+            <strong data-testid="studio-board-hidden">
+              {' '}
+              {board.hidden === 1 ? '1 more option is not shown.' : `${board.hidden} more options are not shown.`}
+            </strong>
+          )}
         </span>
         <Tooltip label="Back to one option" state="Esc also closes the board">
           <button type="button" className="icon-btn" aria-label="Close the board" aria-keyshortcuts="Escape" onClick={close}>
@@ -126,8 +155,23 @@ export function StudioBoard({ def, url, viewport, scheme, bottom = 0 }: { def: C
       </div>
       <ul className="studio-board-row" style={{ gap: GAP, padding: GAP }}>
         {board.frames.map((f) => (
-          <li key={`${board.axis}:${f.option}`} className={`studio-board-card${f.current ? ' current' : ''}`} style={{ width: card }} data-studio-board-option={f.option}>
-            <BoardFrame frame={f} name={def.name} url={url} revision={revision} viewport={viewport} scale={scale} height={frameH} scheme={scheme} onChoose={() => ((chosenAxis.current = board.axis), chooseBoardFrame(def.id, board.axis, f.option))} />
+          <li
+            key={`${board.axis}:${f.option}`}
+            className={`studio-board-card${f.current ? ' current' : ''}`}
+            style={{ width: card }}
+            data-studio-board-option={f.option}
+          >
+            <BoardFrame
+              frame={f}
+              name={def.name}
+              url={url}
+              revision={revision}
+              viewport={viewport}
+              scale={scale}
+              height={frameH}
+              scheme={scheme}
+              onChoose={() => ((chosenAxis.current = board.axis), chooseBoardFrame(def.id, board.axis, f.option))}
+            />
           </li>
         ))}
       </ul>
@@ -136,7 +180,17 @@ export function StudioBoard({ def, url, viewport, scheme, bottom = 0 }: { def: C
 }
 
 /** One option's frame (IsolatedFrame), under the button that chooses it. */
-function BoardFrame({ frame, name, url, revision, viewport, scale, height, scheme, onChoose }: {
+function BoardFrame({
+  frame,
+  name,
+  url,
+  revision,
+  viewport,
+  scale,
+  height,
+  scheme,
+  onChoose
+}: {
   frame: StudioBoardFrame;
   name: string;
   url: string | null;
@@ -149,12 +203,30 @@ function BoardFrame({ frame, name, url, revision, viewport, scale, height, schem
 }) {
   return (
     <>
-      <button type="button" className="studio-board-choose" onClick={onChoose} aria-label={`Edit ${frame.label}${frame.current ? ', shown now' : ''}`}>
+      <button
+        type="button"
+        className="studio-board-choose"
+        onClick={onChoose}
+        aria-label={`Edit ${frame.label}${frame.current ? ', shown now' : ''}`}
+      >
         <span className="studio-board-label">{frame.label}</span>
         {frame.current && <span className="studio-board-badge">Shown</span>}
       </button>
       {/* The frame chooses too, for the pointer; the button above is the way for the keyboard and screen readers. */}
-      <IsolatedFrame spec={frame.spec} title={`${name}, ${frame.label}`} what="This option" url={url} revision={revision} viewport={viewport} scale={scale} height={height} scheme={scheme} prefix="studio-board" onClick={onChoose} forms />
+      <IsolatedFrame
+        spec={frame.spec}
+        title={`${name}, ${frame.label}`}
+        what="This option"
+        url={url}
+        revision={revision}
+        viewport={viewport}
+        scale={scale}
+        height={height}
+        scheme={scheme}
+        prefix="studio-board"
+        onClick={onChoose}
+        forms
+      />
     </>
   );
 }

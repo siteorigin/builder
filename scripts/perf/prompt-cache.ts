@@ -47,9 +47,16 @@ const unmarked = (block: unknown): unknown => {
   return rest;
 };
 
-const isMarked = (block: unknown): boolean => !!block && typeof block === 'object' && !Array.isArray(block) && (block as Json).cache_control != null;
+const isMarked = (block: unknown): boolean =>
+  !!block && typeof block === 'object' && !Array.isArray(block) && (block as Json).cache_control != null;
 
-function rendered(model: string, parts: Array<{ json: string; marked: boolean; run?: string; message?: number }>, systemAt: number, messagesAt: number, topLevel: boolean): RenderedRequest {
+function rendered(
+  model: string,
+  parts: Array<{ json: string; marked: boolean; run?: string; message?: number }>,
+  systemAt: number,
+  messagesAt: number,
+  topLevel: boolean
+): RenderedRequest {
   const blocks: string[] = [];
   const bytes: number[] = [];
   const hashes: string[] = [];
@@ -70,13 +77,23 @@ function rendered(model: string, parts: Array<{ json: string; marked: boolean; r
   });
   // A top-level marker caches the last block of the request.
   if (topLevel && parts.length && !breakpoints.includes(parts.length - 1)) breakpoints.push(parts.length - 1);
-  return { blocks, bytes, hashes, units, breakpoints, markers: parts.filter((p) => p.marked).length + (topLevel ? 1 : 0), systemAt, messagesAt };
+  return {
+    blocks,
+    bytes,
+    hashes,
+    units,
+    breakpoints,
+    markers: parts.filter((p) => p.marked).length + (topLevel ? 1 : 0),
+    systemAt,
+    messagesAt
+  };
 }
 
 /** A Messages API request body as Anthropic reads it. Text given as a string is the text block it stands for. */
 export function renderMessages(body: Json): RenderedRequest {
   const parts: Array<{ json: string; marked: boolean; run?: string; message?: number }> = [];
-  for (const t of (body.tools as unknown[] | undefined) ?? []) parts.push({ json: JSON.stringify(['tool', unmarked(t)]), marked: isMarked(t) });
+  for (const t of (body.tools as unknown[] | undefined) ?? [])
+    parts.push({ json: JSON.stringify(['tool', unmarked(t)]), marked: isMarked(t) });
   const systemAt = parts.length;
   const system = typeof body.system === 'string' ? [{ type: 'text', text: body.system }] : ((body.system as unknown[] | undefined) ?? []);
   for (const s of system) parts.push({ json: JSON.stringify(['system', unmarked(s)]), marked: isMarked(s) });
@@ -85,7 +102,12 @@ export function renderMessages(body: Json): RenderedRequest {
     const content = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : ((m.content as unknown[]) ?? []);
     content.forEach((c, j) => {
       const type = (c as Json)?.type;
-      parts.push({ json: JSON.stringify([m.role, j === 0, unmarked(c)]), marked: isMarked(c), run: type === 'tool_use' || type === 'tool_result' ? String(type) : undefined, message: k });
+      parts.push({
+        json: JSON.stringify([m.role, j === 0, unmarked(c)]),
+        marked: isMarked(c),
+        run: type === 'tool_use' || type === 'tool_result' ? String(type) : undefined,
+        message: k
+      });
     });
   });
   return rendered(String(body.model ?? ''), parts, systemAt, messagesAt, body.cache_control != null);
@@ -127,7 +149,9 @@ export function changedParts(prev: RenderedRequest, next: RenderedRequest): { to
   const slice = (r: RenderedRequest, from: number, to: number) => r.blocks.slice(from, to).join('\n');
   const end = (r: RenderedRequest) => r.trailingAt ?? r.blocks.length;
   const tools = slice(prev, 0, prev.systemAt) !== slice(next, 0, next.systemAt);
-  const system = slice(prev, prev.systemAt, prev.messagesAt) + slice(prev, end(prev), prev.blocks.length) !== slice(next, next.systemAt, next.messagesAt) + slice(next, end(next), next.blocks.length);
+  const system =
+    slice(prev, prev.systemAt, prev.messagesAt) + slice(prev, end(prev), prev.blocks.length) !==
+    slice(next, next.systemAt, next.messagesAt) + slice(next, end(next), next.blocks.length);
   const had = end(prev) - prev.messagesAt;
   const history = slice(prev, prev.messagesAt, end(prev)) !== slice(next, next.messagesAt, next.messagesAt + had);
   return { tools, system, history };

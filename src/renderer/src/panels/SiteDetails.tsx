@@ -22,7 +22,27 @@ import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
-import { BUSINESS_TYPES, ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkCuisineList, checkAreaList, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isBusinessType, isEntityKind, isFoodBusiness, type Checked, type IdentityPatch } from '@shared/site-identity';
+import {
+  BUSINESS_TYPES,
+  ENTITY_KIND_LABELS,
+  ENTITY_KINDS,
+  IDENTITY_LIMITS,
+  checkCoordinates,
+  checkCuisineList,
+  checkAreaList,
+  checkEmail,
+  checkHoursList,
+  checkProfileUrl,
+  checkProfiles,
+  checkTelephone,
+  checkTwitterHandle,
+  coordinatesText,
+  isBusinessType,
+  isEntityKind,
+  isFoodBusiness,
+  type Checked,
+  type IdentityPatch
+} from '@shared/site-identity';
 
 /** Site details, wherever the author has gone since: Keep editing returns to a field in it. */
 const revealSiteDetails = () => void openSiteSettings(null, { group: 'details' });
@@ -35,7 +55,9 @@ const PUBLIC_URL_INFO =
 function publicUrlProblem(text: string): DraftProblem | null {
   const c = checkSiteUrl(text);
   if (c.ok) return null;
-  return c.suggestion ? { message: c.message, suggestion: c.suggestion, fix: /^http:/i.test(text.trim()) ? 'Use https://' : 'Add https://' } : { message: c.message };
+  return c.suggestion
+    ? { message: c.message, suggestion: c.suggestion, fix: /^http:/i.test(text.trim()) ? 'Use https://' : 'Add https://' }
+    : { message: c.message };
 }
 
 /**
@@ -43,7 +65,33 @@ function publicUrlProblem(text: string): DraftProblem | null {
  * reason, the value still saved, and a correction when there is one, until it is corrected or discarded (Escape).
  * A saved value that can't be used (saved by hand or by an earlier version) is pointed out the same way.
  */
-function CheckedField({ label, hint, info, value: saved, check, onCommit, unusable, className, placeholder, id, multiline, rows }: { id?: string; label: string; hint?: ReactNode; info?: ReactNode; value: unknown; check: (v: string) => DraftProblem | null; onCommit: (v: string) => unknown; unusable: string; className?: string; placeholder?: string; multiline?: boolean; rows?: number }) {
+function CheckedField({
+  label,
+  hint,
+  info,
+  value: saved,
+  check,
+  onCommit,
+  unusable,
+  className,
+  placeholder,
+  id,
+  multiline,
+  rows
+}: {
+  id?: string;
+  label: string;
+  hint?: ReactNode;
+  info?: ReactNode;
+  value: unknown;
+  check: (v: string) => DraftProblem | null;
+  onCommit: (v: string) => unknown;
+  unusable: string;
+  className?: string;
+  placeholder?: string;
+  multiline?: boolean;
+  rows?: number;
+}) {
   // A value of another kind (written by hand into the project's files) is shown as text, to be corrected.
   const value = typeof saved === 'string' ? saved : saved == null ? '' : JSON.stringify(saved);
   const [problem, setProblem] = useState<DraftProblem | null>(null);
@@ -58,7 +106,14 @@ function CheckedField({ label, hint, info, value: saved, check, onCommit, unusab
         {shown.message}{' '}
         {problem ? (
           <span className="field-saved">
-            Not saved. {value ? <>The saved value is still <bdi>{value}</bdi>.</> : 'Nothing is saved here yet.'}
+            Not saved.{' '}
+            {value ? (
+              <>
+                The saved value is still <bdi>{value}</bdi>.
+              </>
+            ) : (
+              'Nothing is saved here yet.'
+            )}
           </span>
         ) : (
           unusable
@@ -73,7 +128,20 @@ function CheckedField({ label, hint, info, value: saved, check, onCommit, unusab
   );
   return (
     <Field label={label} hint={hint} info={info} error={error}>
-      <DraftInput id={id} className={className} value={value} placeholder={placeholder} multiline={multiline} rows={rows} check={check} onProblem={setProblem} onDirty={setDirty} reveal={revealSiteDetails} handle={handle} onCommit={onCommit} />
+      <DraftInput
+        id={id}
+        className={className}
+        value={value}
+        placeholder={placeholder}
+        multiline={multiline}
+        rows={rows}
+        check={check}
+        onProblem={setProblem}
+        onDirty={setDirty}
+        reveal={revealSiteDetails}
+        handle={handle}
+        onCommit={onCommit}
+      />
     </Field>
   );
 }
@@ -124,7 +192,6 @@ function siteNameCheck(state: ProjectState) {
   };
 }
 
-
 /** A check's refusal as a field shows it. */
 const refusalOf = <T,>(c: Checked<T>): DraftProblem | null => (c.ok ? null : { message: c.message });
 /**
@@ -140,7 +207,15 @@ const linesOf = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x ===
  * name, home page, logo, profiles elsewhere and contact details, and a local business's service areas, hours, prices and place on the
  * map. Each field saves on its own, and text it can't take stays in it with the reason, as the Public URL does.
  */
-function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState; workspaceKey?: string; onPatch: (patch: IdentityPatch) => unknown }) {
+function IdentityFields({
+  state,
+  workspaceKey,
+  onPatch
+}: {
+  state: ProjectState;
+  workspaceKey?: string;
+  onPatch: (patch: IdentityPatch) => unknown;
+}) {
   const uid = useId();
   const raw: unknown = state.site.identity;
   const identity = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Partial<Record<keyof SiteIdentity, unknown>>;
@@ -158,10 +233,25 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
       </h3>
       <Field
         label="Published by"
-        hint={kind === 'LocalBusiness' && (identity.areaServed || identity.openingHours || identity.hoursNote || identity.priceRange || identity.geo || identity.businessType) ? 'Another kind clears service areas, hours, prices and map position' : undefined}
+        hint={
+          kind === 'LocalBusiness' &&
+          (identity.areaServed ||
+            identity.openingHours ||
+            identity.hoursNote ||
+            identity.priceRange ||
+            identity.geo ||
+            identity.businessType)
+            ? 'Another kind clears service areas, hours, prices and map position'
+            : undefined
+        }
         info="Who search engines and AI answer engines are told the site belongs to."
       >
-        <select id="site-identity-kind" className="select" value={kind} onChange={(e) => onPatch({ kind: isEntityKind(e.target.value) ? e.target.value : null })}>
+        <select
+          id="site-identity-kind"
+          className="select"
+          value={kind}
+          onChange={(e) => onPatch({ kind: isEntityKind(e.target.value) ? e.target.value : null })}
+        >
           <option value="">Organization (default)</option>
           {ENTITY_KINDS.map((k) => (
             <option key={k} value={k}>
@@ -171,7 +261,14 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
         </select>
       </Field>
       <Field label="Name" hint={textOf(identity.name).trim() ? undefined : 'Uses the site name until you give another'}>
-        <DraftInput id="site-identity-name" value={textOf(identity.name)} placeholder={state.site.name} limit={IDENTITY_LIMITS.name} quietCount onCommit={(v) => onPatch({ name: v.trim() || null })} />
+        <DraftInput
+          id="site-identity-name"
+          value={textOf(identity.name)}
+          placeholder={state.site.name}
+          limit={IDENTITY_LIMITS.name}
+          quietCount
+          onCommit={(v) => onPatch({ name: v.trim() || null })}
+        />
       </Field>
       <CheckedField
         key={key('url')}
@@ -192,7 +289,11 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
         state={state}
         value={textOf(identity.logo) || null}
         onChange={(id) => onPatch({ logo: id })}
-        hint={kind === 'Person' ? 'Tells search engines who publishes the site, and shows on its holding pages. Not the header’s logo.' : 'Square. Tells search engines who publishes the site, and shows on its holding pages. Not the header’s logo.'}
+        hint={
+          kind === 'Person'
+            ? 'Tells search engines who publishes the site, and shows on its holding pages. Not the header’s logo.'
+            : 'Square. Tells search engines who publishes the site, and shows on its holding pages. Not the header’s logo.'
+        }
       />
       <CheckedField
         key={key('profiles')}
@@ -208,13 +309,48 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
         unusable={unusable}
         onCommit={(v) => commitChecked(checkProfiles(v), (sameAs) => onPatch({ sameAs }))}
       />
-      <CheckedField key={key('x')} id="site-identity-x" label="X handle" value={identity.twitterSite} placeholder="@" check={(v) => refusalOf(checkTwitterHandle(v))} unusable={unusable} onCommit={(v) => commitChecked(checkTwitterHandle(v), (handle) => onPatch({ twitterSite: handle || null }))} />
+      <CheckedField
+        key={key('x')}
+        id="site-identity-x"
+        label="X handle"
+        value={identity.twitterSite}
+        placeholder="@"
+        check={(v) => refusalOf(checkTwitterHandle(v))}
+        unusable={unusable}
+        onCommit={(v) => commitChecked(checkTwitterHandle(v), (handle) => onPatch({ twitterSite: handle || null }))}
+      />
       <h4 className="ssv-card-part">Contact</h4>
       <Field label="Address" info={shownAt('address')}>
-        <DraftInput id="site-identity-address" value={textOf(identity.address)} limit={IDENTITY_LIMITS.address} quietCount onCommit={(v) => onPatch({ address: v.trim() || null })} />
+        <DraftInput
+          id="site-identity-address"
+          value={textOf(identity.address)}
+          limit={IDENTITY_LIMITS.address}
+          quietCount
+          onCommit={(v) => onPatch({ address: v.trim() || null })}
+        />
       </Field>
-      <CheckedField key={key('telephone')} id="site-identity-telephone" label="Telephone" hint="With the country code" info={shownAt('telephone')} placeholder="+27 21 555 0134" value={identity.telephone} check={(v) => refusalOf(checkTelephone(v))} unusable={unusable} onCommit={(v) => commitChecked(checkTelephone(v), (telephone) => onPatch({ telephone: telephone || null }))} />
-      <CheckedField key={key('email')} id="site-identity-email" label="Email" info={shownAt('email')} value={identity.email} check={(v) => refusalOf(checkEmail(v))} unusable={unusable} onCommit={(v) => commitChecked(checkEmail(v), (email) => onPatch({ email: email || null }))} />
+      <CheckedField
+        key={key('telephone')}
+        id="site-identity-telephone"
+        label="Telephone"
+        hint="With the country code"
+        info={shownAt('telephone')}
+        placeholder="+27 21 555 0134"
+        value={identity.telephone}
+        check={(v) => refusalOf(checkTelephone(v))}
+        unusable={unusable}
+        onCommit={(v) => commitChecked(checkTelephone(v), (telephone) => onPatch({ telephone: telephone || null }))}
+      />
+      <CheckedField
+        key={key('email')}
+        id="site-identity-email"
+        label="Email"
+        info={shownAt('email')}
+        value={identity.email}
+        check={(v) => refusalOf(checkEmail(v))}
+        unusable={unusable}
+        onCommit={(v) => commitChecked(checkEmail(v), (email) => onPatch({ email: email || null }))}
+      />
       {kind === 'LocalBusiness' && (
         <>
           <h4 className="ssv-card-part">Local business</h4>
@@ -237,7 +373,9 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
             id="site-identity-hours"
             label="Opening hours"
             hint="One period per line"
-            info={['Days then hours, such as Mon-Fri 9am-5pm, Saturday 10:00-14:00 or Mo-Fr 09:00-17:00.', shownAt('openingHours')].filter(Boolean).join(' ')}
+            info={['Days then hours, such as Mon-Fri 9am-5pm, Saturday 10:00-14:00 or Mo-Fr 09:00-17:00.', shownAt('openingHours')]
+              .filter(Boolean)
+              .join(' ')}
             placeholder="Mon-Fri 9am-5pm"
             value={linesOf(identity.openingHours)}
             multiline
@@ -246,11 +384,31 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
             unusable={unusable}
             onCommit={(v) => commitChecked(checkHoursList(v), (openingHours) => onPatch({ openingHours }))}
           />
-          <Field label="Hours note" info={['Shown with the opening hours, or on its own for a business with no fixed hours, such as By appointment only. Search engines read only the periods.', shownAt('openingHours')].filter(Boolean).join(' ')}>
-            <DraftInput id="site-identity-hours-note" placeholder="By appointment only" value={textOf(identity.hoursNote)} limit={IDENTITY_LIMITS.hoursNote} quietCount onCommit={(v) => onPatch({ hoursNote: v.trim() || null })} />
+          <Field
+            label="Hours note"
+            info={[
+              'Shown with the opening hours, or on its own for a business with no fixed hours, such as By appointment only. Search engines read only the periods.',
+              shownAt('openingHours')
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          >
+            <DraftInput
+              id="site-identity-hours-note"
+              placeholder="By appointment only"
+              value={textOf(identity.hoursNote)}
+              limit={IDENTITY_LIMITS.hoursNote}
+              quietCount
+              onCommit={(v) => onPatch({ hoursNote: v.trim() || null })}
+            />
           </Field>
           <Field label="Business type" info="The Schema.org type search engines are told it is, such as Restaurant or Dentist.">
-            <select id="site-identity-business-type" className="select" value={isBusinessType(identity.businessType) ? identity.businessType : ''} onChange={(e) => onPatch({ businessType: isBusinessType(e.target.value) ? e.target.value : null })}>
+            <select
+              id="site-identity-business-type"
+              className="select"
+              value={isBusinessType(identity.businessType) ? identity.businessType : ''}
+              onChange={(e) => onPatch({ businessType: isBusinessType(e.target.value) ? e.target.value : null })}
+            >
               <option value="">Local business (general)</option>
               {BUSINESS_TYPES.map(([type, label]) => (
                 <option key={type} value={type}>
@@ -300,7 +458,14 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
             </>
           )}
           <Field label="Price range">
-            <DraftInput id="site-identity-price" placeholder="$$ or R100–R400" value={textOf(identity.priceRange)} limit={IDENTITY_LIMITS.priceRange} quietCount onCommit={(v) => onPatch({ priceRange: v.trim() || null })} />
+            <DraftInput
+              id="site-identity-price"
+              placeholder="$$ or R100–R400"
+              value={textOf(identity.priceRange)}
+              limit={IDENTITY_LIMITS.priceRange}
+              quietCount
+              onCommit={(v) => onPatch({ priceRange: v.trim() || null })}
+            />
           </Field>
           <CheckedField
             key={key('geo')}
@@ -323,7 +488,13 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
  * The site's name and default search description in each of its other languages: pages in one end their default title
  * with its name and fall back to its description. A field left empty uses the site's own, which it shows as its placeholder.
  */
-function LocalizedSiteFields({ state, onPatch }: { state: ProjectState; onPatch: (patch: { language: string; name?: string; description?: string }) => void }) {
+function LocalizedSiteFields({
+  state,
+  onPatch
+}: {
+  state: ProjectState;
+  onPatch: (patch: { language: string; name?: string; description?: string }) => void;
+}) {
   const languages = otherSiteLanguages(state);
   if (!languages.length) return null;
   const site = state.site;
@@ -341,11 +512,40 @@ function LocalizedSiteFields({ state, onPatch }: { state: ProjectState; onPatch:
         };
         return (
           <div key={key} role="group" aria-label={`Site name and description in ${named}`}>
-            <Field label={`Site name in ${named}`} info={`Pages in ${named} end their default title with this name. Left empty, they use the name shown in the field.`}>
-              <DraftInput id={`site-name-${key}`} lang={language} dir={dir} limit={SITE_TEXT_LIMITS.name} quietCount keep={`site:siteText:${key}:name`} keepWhile={alive} value={own.name ?? ''} placeholder={inheritedSiteText(site, language, 'name')} onCommit={(v) => onPatch({ language, name: v })} />
+            <Field
+              label={`Site name in ${named}`}
+              info={`Pages in ${named} end their default title with this name. Left empty, they use the name shown in the field.`}
+            >
+              <DraftInput
+                id={`site-name-${key}`}
+                lang={language}
+                dir={dir}
+                limit={SITE_TEXT_LIMITS.name}
+                quietCount
+                keep={`site:siteText:${key}:name`}
+                keepWhile={alive}
+                value={own.name ?? ''}
+                placeholder={inheritedSiteText(site, language, 'name')}
+                onCommit={(v) => onPatch({ language, name: v })}
+              />
             </Field>
-            <Field label={`Search description in ${named}`} info={`Pages in ${named} without a description of their own use this one. Left empty, they use the description shown in the field.`}>
-              <DraftInput id={`site-description-${key}`} lang={language} dir={dir} multiline limit={SITE_TEXT_LIMITS.description} quietCount keep={`site:siteText:${key}:description`} keepWhile={alive} value={own.description ?? ''} placeholder={inheritedSiteText(site, language, 'description')} onCommit={(v) => onPatch({ language, description: v })} />
+            <Field
+              label={`Search description in ${named}`}
+              info={`Pages in ${named} without a description of their own use this one. Left empty, they use the description shown in the field.`}
+            >
+              <DraftInput
+                id={`site-description-${key}`}
+                lang={language}
+                dir={dir}
+                multiline
+                limit={SITE_TEXT_LIMITS.description}
+                quietCount
+                keep={`site:siteText:${key}:description`}
+                keepWhile={alive}
+                value={own.description ?? ''}
+                placeholder={inheritedSiteText(site, language, 'description')}
+                onCommit={(v) => onPatch({ language, description: v })}
+              />
             </Field>
           </div>
         );
@@ -390,90 +590,127 @@ export function SiteDetailsFields() {
   const site = st.site;
   // The newest website export said it had no public URL to build from, and one is saved now: it needs exporting again.
   const lastSite = snap.recentExports?.find((e) => e.kind === 'site');
-  const urlSinceExport = !!publicUrl(site) && !!lastSite?.notes?.some((n) => n.destination?.kind === 'site' && n.destination.field === 'baseUrl');
+  const urlSinceExport =
+    !!publicUrl(site) && !!lastSite?.notes?.some((n) => n.destination?.kind === 'site' && n.destination.field === 'baseUrl');
   const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
   return (
     <>
-        <section className="ssv-card" aria-labelledby="site-details-website">
-          <h3 className="ssv-card-title" id="site-details-website">
-            Website
-          </h3>
-          <CheckedField key={`name-${snap?.workspaceKey}`} id="site-name" label="Site name" info={siteNameNote(st)} value={site.name} check={siteNameCheck(st)} unusable="" onCommit={(v) => (v.trim() ? updSite({ name: v.trim() }) : false)} />
-          {/* Visitors' words for the whole site, apart from the project's private description and a page's own. */}
-          <Field label="Default search description" info={siteDescriptionNote(st)}>
-            <DraftInput id="site-description" multiline limit={TEXT_LIMITS.siteDescription} keep="site:description" value={site.description} onCommit={(v) => updSite({ description: v })} />
-          </Field>
-          <LocalizedSiteFields state={st} onPatch={(siteText) => updSite({ siteText })} />
-          {/* Keyed by the project's opening: text one project refused never shows in the next. */}
-          <CheckedField
-            key={`url-${snap?.workspaceKey}`}
-            id="site-public-url"
-            label="Public URL"
-            hint={urlSinceExport ? 'Export again to include it' : siteMount(site) ? `Served from the ${siteMount(site)} folder` : undefined}
-            info={`${PUBLIC_URL_INFO}${urlSinceExport ? ' The website you last exported was built without it.' : ''}`}
-            value={site.baseUrl}
-            placeholder="https://example.com"
-            check={publicUrlProblem}
-            unusable="The website is built without it until it is corrected."
-            onCommit={(v) => updSite({ baseUrl: v.trim() })}
+      <section className="ssv-card" aria-labelledby="site-details-website">
+        <h3 className="ssv-card-title" id="site-details-website">
+          Website
+        </h3>
+        <CheckedField
+          key={`name-${snap?.workspaceKey}`}
+          id="site-name"
+          label="Site name"
+          info={siteNameNote(st)}
+          value={site.name}
+          check={siteNameCheck(st)}
+          unusable=""
+          onCommit={(v) => (v.trim() ? updSite({ name: v.trim() }) : false)}
+        />
+        {/* Visitors' words for the whole site, apart from the project's private description and a page's own. */}
+        <Field label="Default search description" info={siteDescriptionNote(st)}>
+          <DraftInput
+            id="site-description"
+            multiline
+            limit={TEXT_LIMITS.siteDescription}
+            keep="site:description"
+            value={site.description}
+            onCommit={(v) => updSite({ description: v })}
           />
-        </section>
-        <section className="ssv-card" aria-labelledby="site-details-language">
-          <h3 className="ssv-card-title" id="site-details-language">
-            Language and direction
-          </h3>
-          <CheckedField
-            key={`lang-${snap?.workspaceKey}`}
-            label="Language"
-            hint={namedLanguage(siteLanguage(site))}
-            info="Type a language or a code, such as Spanish or en-AU."
-            className="input ss-lang"
-            value={site.language}
-            check={siteLanguageCheck(st)}
-            unusable="The website is built in English (en) until it is corrected."
-            onCommit={(v) => updSite({ language: languageTyped(v) })}
+        </Field>
+        <LocalizedSiteFields state={st} onPatch={(siteText) => updSite({ siteText })} />
+        {/* Keyed by the project's opening: text one project refused never shows in the next. */}
+        <CheckedField
+          key={`url-${snap?.workspaceKey}`}
+          id="site-public-url"
+          label="Public URL"
+          hint={urlSinceExport ? 'Export again to include it' : siteMount(site) ? `Served from the ${siteMount(site)} folder` : undefined}
+          info={`${PUBLIC_URL_INFO}${urlSinceExport ? ' The website you last exported was built without it.' : ''}`}
+          value={site.baseUrl}
+          placeholder="https://example.com"
+          check={publicUrlProblem}
+          unusable="The website is built without it until it is corrected."
+          onCommit={(v) => updSite({ baseUrl: v.trim() })}
+        />
+      </section>
+      <section className="ssv-card" aria-labelledby="site-details-language">
+        <h3 className="ssv-card-title" id="site-details-language">
+          Language and direction
+        </h3>
+        <CheckedField
+          key={`lang-${snap?.workspaceKey}`}
+          label="Language"
+          hint={namedLanguage(siteLanguage(site))}
+          info="Type a language or a code, such as Spanish or en-AU."
+          className="input ss-lang"
+          value={site.language}
+          check={siteLanguageCheck(st)}
+          unusable="The website is built in English (en) until it is corrected."
+          onCommit={(v) => updSite({ language: languageTyped(v) })}
+        />
+        <div id="site-direction">
+          <ChoiceField
+            label="Text direction"
+            full
+            value={site.direction === 'ltr' || site.direction === 'rtl' ? site.direction : 'auto'}
+            options={[
+              { value: 'auto', label: 'Automatic' },
+              { value: 'ltr', label: 'Left to right' },
+              { value: 'rtl', label: 'Right to left' }
+            ]}
+            hint={directionHint(site, shownPageId && Object.hasOwn(st.pages, shownPageId) ? st.pages[shownPageId] : null)}
+            onChange={(direction) => updSite({ direction })}
           />
-          <div id="site-direction">
-            <ChoiceField
-              label="Text direction"
-              full
-              value={site.direction === 'ltr' || site.direction === 'rtl' ? site.direction : 'auto'}
-              options={[
-                { value: 'auto', label: 'Automatic' },
-                { value: 'ltr', label: 'Left to right' },
-                { value: 'rtl', label: 'Right to left' }
-              ]}
-              hint={directionHint(site, shownPageId && Object.hasOwn(st.pages, shownPageId) ? st.pages[shownPageId] : null)}
-              onChange={(direction) => updSite({ direction })}
-            />
-          </div>
-          <SwitchRow
-            id="site-language-switcher"
-            checked={site.languageSwitcher === true}
-            onChange={(v) => updSite({ languageSwitcher: v })}
-            label="Language switcher in the header"
-            hint="Links to the other languages at the end of the header’s menu"
-            infoLabel="Language switcher in the header"
-            info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
-          />
-          <SwitchRow
-            id="site-language-selector"
-            checked={site.languageSelector === true}
-            onChange={(v) => updSite({ languageSelector: v })}
-            label="Language selector"
-            hint={site.languageSelector === true && !languageSelectorSets(st).length ? 'No page shows it yet: it shows on pages with the header and a published translation (Translations in Page settings).' : 'A bar above the header on pages that have translations'}
-            info="Each language is listed by its own name."
-          />
-        </section>
-        <section className="ssv-card" aria-labelledby="site-details-images">
-          <h3 className="ssv-card-title" id="site-details-images">
-            Images
-          </h3>
-          <SiteImage id="site-favicon" title="Favicon" plain="favicon" state={st} value={site.favicon} onChange={(id) => updSite({ favicon: id })} hint="Square, larger than 48 × 48 pixels" />
-          <SiteImage id="site-social-image" title="Social sharing image" plain="social" state={st} value={site.socialImage} onChange={(id) => updSite({ socialImage: id })} hint={socialCrop ? `Wide, about 1200 × 630 pixels. ${socialCrop}` : 'Wide, about 1200 × 630 pixels'} />
-          <BrandingLinks />
-        </section>
-        <IdentityFields state={st} workspaceKey={snap?.workspaceKey} onPatch={(identity) => updSite({ identity })} />
+        </div>
+        <SwitchRow
+          id="site-language-switcher"
+          checked={site.languageSwitcher === true}
+          onChange={(v) => updSite({ languageSwitcher: v })}
+          label="Language switcher in the header"
+          hint="Links to the other languages at the end of the header’s menu"
+          infoLabel="Language switcher in the header"
+          info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
+        />
+        <SwitchRow
+          id="site-language-selector"
+          checked={site.languageSelector === true}
+          onChange={(v) => updSite({ languageSelector: v })}
+          label="Language selector"
+          hint={
+            site.languageSelector === true && !languageSelectorSets(st).length
+              ? 'No page shows it yet: it shows on pages with the header and a published translation (Translations in Page settings).'
+              : 'A bar above the header on pages that have translations'
+          }
+          info="Each language is listed by its own name."
+        />
+      </section>
+      <section className="ssv-card" aria-labelledby="site-details-images">
+        <h3 className="ssv-card-title" id="site-details-images">
+          Images
+        </h3>
+        <SiteImage
+          id="site-favicon"
+          title="Favicon"
+          plain="favicon"
+          state={st}
+          value={site.favicon}
+          onChange={(id) => updSite({ favicon: id })}
+          hint="Square, larger than 48 × 48 pixels"
+        />
+        <SiteImage
+          id="site-social-image"
+          title="Social sharing image"
+          plain="social"
+          state={st}
+          value={site.socialImage}
+          onChange={(id) => updSite({ socialImage: id })}
+          hint={socialCrop ? `Wide, about 1200 × 630 pixels. ${socialCrop}` : 'Wide, about 1200 × 630 pixels'}
+        />
+        <BrandingLinks />
+      </section>
+      <IdentityFields state={st} workspaceKey={snap?.workspaceKey} onPatch={(identity) => updSite({ identity })} />
     </>
   );
 }

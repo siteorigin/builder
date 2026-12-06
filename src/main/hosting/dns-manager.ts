@@ -26,21 +26,56 @@ const SQUARESPACE = company('Squarespace', 'https://support.squarespace.com/hc/e
  * nameserver domain several companies use is listed with each of them, or left out (nsone.net) and said as it is.
  */
 const KNOWN: { under?: string[]; is?: RegExp; companies: DnsCompany[] }[] = [
-  { under: ['ns.cloudflare.com', 'foundationdns.com', 'foundationdns.net', 'foundationdns.org'], companies: [company('Cloudflare', 'https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/')] },
+  {
+    under: ['ns.cloudflare.com', 'foundationdns.com', 'foundationdns.net', 'foundationdns.org'],
+    companies: [company('Cloudflare', 'https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/')]
+  },
   { under: ['domaincontrol.com'], companies: [company('GoDaddy', 'https://www.godaddy.com/en/help/manage-dns-records-680')] },
-  { under: ['registrar-servers.com', 'namecheaphosting.com'], companies: [company('Namecheap', 'https://www.namecheap.com/support/knowledgebase/article.aspx/434/2237/how-do-i-set-up-host-records-for-a-domain')] },
+  {
+    under: ['registrar-servers.com', 'namecheaphosting.com'],
+    companies: [
+      company(
+        'Namecheap',
+        'https://www.namecheap.com/support/knowledgebase/article.aspx/434/2237/how-do-i-set-up-host-records-for-a-domain'
+      )
+    ]
+  },
   { under: ['squarespacedns.com'], companies: [SQUARESPACE] },
   // Domains that were at Google Domains are Squarespace's now, on the same nameservers as Google Cloud DNS.
-  { is: /^ns-cloud-[a-z]\d+\.googledomains\.com$/, companies: [company('Google Cloud DNS', 'https://docs.cloud.google.com/dns/docs/records'), SQUARESPACE] },
-  { is: /^ns-\d+\.awsdns-\d+\.(?:com|net|org|co\.uk)$/, companies: [company('Amazon Route 53', 'https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/RRSchanges_console.html')] },
-  { under: ['azure-dns.com', 'azure-dns.net', 'azure-dns.org', 'azure-dns.info'], companies: [company('Azure DNS', 'https://learn.microsoft.com/azure/dns/dns-getstarted-portal')] },
-  { under: ['digitalocean.com'], companies: [company('DigitalOcean', 'https://docs.digitalocean.com/products/networking/dns/getting-started/quickstart/')] },
+  {
+    is: /^ns-cloud-[a-z]\d+\.googledomains\.com$/,
+    companies: [company('Google Cloud DNS', 'https://docs.cloud.google.com/dns/docs/records'), SQUARESPACE]
+  },
+  {
+    is: /^ns-\d+\.awsdns-\d+\.(?:com|net|org|co\.uk)$/,
+    companies: [company('Amazon Route 53', 'https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/RRSchanges_console.html')]
+  },
+  {
+    under: ['azure-dns.com', 'azure-dns.net', 'azure-dns.org', 'azure-dns.info'],
+    companies: [company('Azure DNS', 'https://learn.microsoft.com/azure/dns/dns-getstarted-portal')]
+  },
+  {
+    under: ['digitalocean.com'],
+    companies: [company('DigitalOcean', 'https://docs.digitalocean.com/products/networking/dns/getting-started/quickstart/')]
+  },
   { under: ['wixdns.net'], companies: [company('Wix', 'https://support.wix.com/en/article/editing-dns-records-in-your-wix-account')] },
-  { under: ['dns-parking.com'], companies: [company('Hostinger', 'https://www.hostinger.com/support/1583249-how-to-manage-dns-records-at-hostinger/')] },
-  { under: ['ui-dns.com', 'ui-dns.de', 'ui-dns.org', 'ui-dns.biz'], companies: [company('IONOS', 'https://www.ionos.com/help/domains/dns-settings/')] },
-  { under: ['bluehost.com'], companies: [company('Bluehost', 'https://www.bluehost.com/hosting/help/dns-management-add-edit-or-delete-dns-entries/1000')] },
+  {
+    under: ['dns-parking.com'],
+    companies: [company('Hostinger', 'https://www.hostinger.com/support/1583249-how-to-manage-dns-records-at-hostinger/')]
+  },
+  {
+    under: ['ui-dns.com', 'ui-dns.de', 'ui-dns.org', 'ui-dns.biz'],
+    companies: [company('IONOS', 'https://www.ionos.com/help/domains/dns-settings/')]
+  },
+  {
+    under: ['bluehost.com'],
+    companies: [company('Bluehost', 'https://www.bluehost.com/hosting/help/dns-management-add-edit-or-delete-dns-entries/1000')]
+  },
   { under: ['hostgator.com'], companies: [company('HostGator', 'https://www.hostgator.com/help/article/changing-dns-records')] },
-  { under: ['dreamhost.com'], companies: [company('DreamHost', 'https://help.dreamhost.com/hc/en-us/articles/360035516812-Adding-custom-DNS-records')] },
+  {
+    under: ['dreamhost.com'],
+    companies: [company('DreamHost', 'https://help.dreamhost.com/hc/en-us/articles/360035516812-Adding-custom-DNS-records')]
+  },
   { under: ['siteground.net'], companies: [company('SiteGround', 'https://www.siteground.com/kb/manage-dns-records')] },
   { under: ['ovh.net'], companies: [company('OVHcloud', 'https://docs.ovhcloud.com/en/guides/web-cloud/domains/dns-zone-records')] },
   { under: ['gandi.net'], companies: [company('Gandi', 'https://docs.gandi.net/en/domain_names/common_operations/dns_records.html')] },
@@ -48,9 +83,18 @@ const KNOWN: { under?: string[]; is?: RegExp; companies: DnsCompany[] }[] = [
   { under: ['hover.com'], companies: [company('Hover', 'https://support.hover.com/support/solutions/articles/201000064728')] },
   { under: ['vercel-dns.com'], companies: [company('Vercel', 'https://vercel.com/docs/domains/managing-dns-records')] },
   { under: ['wordpress.com'], companies: [company('WordPress.com', 'https://wordpress.com/support/domains/custom-dns/')] },
-  { under: ['worldnic.com'], companies: [company('Network Solutions', 'https://www.networksolutions.com/help/article/manage-dns-adns-records')] },
-  { under: ['dnsimple.com', 'dnsimple-edge.com', 'dnsimple-edge.net', 'dnsimple-edge.io', 'dnsimple-edge.org'], companies: [company('DNSimple', 'https://support.dnsimple.com/articles/how-to-add-dns-records/')] },
-  { under: ['ns.hetzner.com', 'ns.hetzner.de'], companies: [company('Hetzner', 'https://docs.hetzner.com/networking/dns/getting-started/adding-records/')] }
+  {
+    under: ['worldnic.com'],
+    companies: [company('Network Solutions', 'https://www.networksolutions.com/help/article/manage-dns-adns-records')]
+  },
+  {
+    under: ['dnsimple.com', 'dnsimple-edge.com', 'dnsimple-edge.net', 'dnsimple-edge.io', 'dnsimple-edge.org'],
+    companies: [company('DNSimple', 'https://support.dnsimple.com/articles/how-to-add-dns-records/')]
+  },
+  {
+    under: ['ns.hetzner.com', 'ns.hetzner.de'],
+    companies: [company('Hetzner', 'https://docs.hetzner.com/networking/dns/getting-started/adding-records/')]
+  }
 ];
 
 const HOST_NAME = /^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9-]{2,63}$/;
@@ -100,7 +144,11 @@ function publicDns(): DnsQuestions {
  * Who runs the DNS every one of `names` is kept in, or null when that can't be said: a lookup failed or took too long,
  * or the names are kept in different zones.
  */
-export async function dnsManagerOf(names: readonly string[], dns: DnsQuestions = publicDns(), withinMs = LOOKUP_MS): Promise<DnsManager | null> {
+export async function dnsManagerOf(
+  names: readonly string[],
+  dns: DnsQuestions = publicDns(),
+  withinMs = LOOKUP_MS
+): Promise<DnsManager | null> {
   let over = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
@@ -111,7 +159,9 @@ export async function dnsManagerOf(names: readonly string[], dns: DnsQuestions =
     }, withinMs);
   });
   try {
-    const all = Promise.all([...new Set(names)].map((n) => lookUp(n, dns, () => over))).then((found) => (found[0] && found.every((f) => f?.zone === found[0]!.zone) ? found[0] : null));
+    const all = Promise.all([...new Set(names)].map((n) => lookUp(n, dns, () => over))).then((found) =>
+      found[0] && found.every((f) => f?.zone === found[0]!.zone) ? found[0] : null
+    );
     return await Promise.race([all, late]);
   } catch {
     return null;
